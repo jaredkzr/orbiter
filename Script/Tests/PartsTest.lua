@@ -68,8 +68,8 @@ local function main()
 	check("single", same and pd:get_partcount() > 1, string.format("ShuttlePBDef has the ShuttlePB's %d automatic parts", pc:get_partcount()))
 
 	-- ---- per-part collision: none, given hulls (a definition written here)
-	os.execute("mkdir -p Vessels/PartsCollideTest")
-	local f = io.open("Vessels/PartsCollideTest/vessel.def", "w")
+	os.execute("mkdir -p TestVessels/PartsCollideTest")
+	local f = io.open("TestVessels/PartsCollideTest/vessel.def", "w")
 	f:write([==[{ "format": 1, "class": "PartsCollideTest", "meta": {"description": "Written by Script/Tests/PartsTest.lua"}, "size": 4,
 	  "parts": [ {"id": "core", "mesh": "ShuttlePB", "mass": 500, "inertia": [2, 2, 1]},
 	             {"id": "ghost", "parent": "core", "mesh": "Cyl", "pos": [3, 0, 0], "mass": 50, "inertia": "auto", "collision": "none"},

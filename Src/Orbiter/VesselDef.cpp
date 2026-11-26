@@ -609,7 +609,7 @@ bool Parse (const std::string &text, VesselDef &def, std::vector<Finding> &findi
 	o.Sub("gear", [&](const json &x, const std::string &p) { ReadGear(x, p, c, def.gear); });
 	o.List("docks", [&](const json &x, const std::string &p) {
 		Dock d; Obj d_(x, p, c);
-		d_.Str("id", d.id, true); d_.Arr("pos", d.pos, true); d_.Arr("dir", d.dir, true); d_.Arr("rot", d.rot, true);
+		d_.Str("id", d.id, true); d_.Arr("pos", d.pos, true); d_.Arr("dir", d.dir); d_.Arr("rot", d.rot); // (dir default [0,0,1], rot [0,1,0])
 		d_.Bool("ids", d.ids);
 		int ch; if (d_.Int("idsChannel", ch)) d.idsChannel = ch;
 		d_.Str("requires", d.requires_);
@@ -619,7 +619,7 @@ bool Parse (const std::string &text, VesselDef &def, std::vector<Finding> &findi
 	o.List("attachments", [&](const json &x, const std::string &p) {
 		Attachment a; Obj a_(x, p, c);
 		a_.Str("id", a.id, true); a_.Bool("toParent", a.toParent);
-		a_.Arr("pos", a.pos, true); a_.Arr("dir", a.dir, true); a_.Arr("rot", a.rot, true);
+		a_.Arr("pos", a.pos, true); a_.Arr("dir", a.dir); a_.Arr("rot", a.rot); // (dir default [0,0,1], rot [0,1,0])
 		a_.Str("tag", a.tag); a_.Bool("loose", a.loose);
 		a.extra = a_.Rest();
 		def.attachments.push_back(std::move(a));
@@ -657,6 +657,15 @@ Vec3 Placement::Apply (const Vec3 &p) const
 	return { pos[0] + lin[0]*p[0] + lin[1]*p[1] + lin[2]*p[2],
 	         pos[1] + lin[3]*p[0] + lin[4]*p[1] + lin[5]*p[2],
 	         pos[2] + lin[6]*p[0] + lin[7]*p[1] + lin[8]*p[2] };
+}
+
+Vec3 Placement::Unapply (const Vec3 &p) const
+{
+	// (rot^T (p - pos) / scale: rot is orthonormal, mirrored or not)
+	Vec3 q{p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]};
+	return { (rot[0]*q[0] + rot[3]*q[1] + rot[6]*q[2]) / scale,
+	         (rot[1]*q[0] + rot[4]*q[1] + rot[7]*q[2]) / scale,
+	         (rot[2]*q[0] + rot[5]*q[1] + rot[8]*q[2]) / scale };
 }
 
 Vec3 Placement::ApplyDir (const Vec3 &d) const
@@ -763,7 +772,7 @@ MassProps ComputeMassProps (const VesselDef &def, const AutoInertia &autoInertia
 		bool autoOk = d.inertiaAuto && autoInertia && autoInertia(d, cen, Ia);
 		Vec3 c = pl.pos;
 		Vec3 ac = autoOk ? pl.Apply(cen) : pl.pos; // (the solid's centroid)
-		if (d.cg) { c = *d.cg; if (pl.mirrored) c[0] = -c[0]; }
+		if (d.cg) c = pl.Apply(*d.cg); // (the part's frame)
 		else if (autoOk) c = ac;
 		m.partCg[i] = c;
 		if (d.inertia) {
@@ -1345,7 +1354,7 @@ json ToJson (const VesselDef &d)
 			continue;
 		}
 		if (!p.mesh.empty()) x["mesh"] = p.mesh;
-		x["pos"] = V(p.pos);
+		if (p.pos != Vec3{0, 0, 0}) x["pos"] = V(p.pos);
 		if (p.rot != Vec3{0, 0, 0}) x["rot"] = V(p.rot);
 		if (p.scale != 1.0) x["scale"] = p.scale;
 		if (!p.nodes.empty()) {
@@ -1362,8 +1371,9 @@ json ToJson (const VesselDef &d)
 			x["nodes"] = l;
 		}
 		if (p.visibility != "external") x["visibility"] = p.visibility;
-		x["mass"] = p.mass;
-		if (p.cg) x["cg"] = V(*p.cg);
+		if (p.mass != 0.0) x["mass"] = p.mass;
+		// (cg: the part's origin by default - unless "auto" takes the hulls' centroid)
+		if (p.cg && (*p.cg != Vec3{0, 0, 0} || p.inertiaAuto)) x["cg"] = V(*p.cg);
 		if (p.inertia) x["inertia"] = V(*p.inertia);
 		else if (p.inertiaAuto) x["inertia"] = "auto";
 		if (p.collision == "none") x["collision"] = "none";
@@ -1419,7 +1429,7 @@ json ToJson (const VesselDef &d)
 			json x = json::object();
 			x["id"] = t.id; x["pos"] = V(t.pos); x["dir"] = V(t.dir);
 			x["thrust"] = t.thrust; x["isp"] = t.isp;
-			if (t.ispRef) { x["ispRef"] = *t.ispRef; x["pRef"] = t.pRef; }
+			if (t.ispRef) { x["ispRef"] = *t.ispRef; if (t.pRef != Thruster().pRef) x["pRef"] = t.pRef; }
 			if (!t.tank.empty()) x["tank"] = t.tank;
 			if (!t.exhausts.empty()) {
 				json ea = json::array();
@@ -1546,7 +1556,8 @@ json ToJson (const VesselDef &d)
 					json t = json::object();
 					if (!p.part.empty()) t["part"] = p.part; // [parts]
 					t["pos"] = V(p.pos); t["stiffness"] = p.stiffness; t["damping"] = p.damping;
-					t["mu"] = p.mu; t["muLng"] = p.muLng;
+					if (p.mu != TouchdownPoint().mu) t["mu"] = p.mu;
+					if (p.muLng != TouchdownPoint().muLng) t["muLng"] = p.muLng;
 					Extra(t, p.extra);
 					pts.push_back(t);
 				}
@@ -1566,7 +1577,9 @@ json ToJson (const VesselDef &d)
 		json l = json::array();
 		for (const auto &k : d.docks) {
 			json x = json::object();
-			x["id"] = k.id; x["pos"] = V(k.pos); x["dir"] = V(k.dir); x["rot"] = V(k.rot);
+			x["id"] = k.id; x["pos"] = V(k.pos);
+			if (k.dir != Vec3{0, 0, 1}) x["dir"] = V(k.dir);
+			if (k.rot != Vec3{0, 1, 0}) x["rot"] = V(k.rot);
 			if (k.ids) x["ids"] = true;
 			if (k.idsChannel) x["idsChannel"] = *k.idsChannel;
 			if (!k.requires_.empty()) x["requires"] = k.requires_;
@@ -1582,7 +1595,9 @@ json ToJson (const VesselDef &d)
 			json x = json::object();
 			x["id"] = a.id;
 			if (a.toParent) x["toParent"] = true;
-			x["pos"] = V(a.pos); x["dir"] = V(a.dir); x["rot"] = V(a.rot);
+			x["pos"] = V(a.pos);
+			if (a.dir != Vec3{0, 0, 1}) x["dir"] = V(a.dir);
+			if (a.rot != Vec3{0, 1, 0}) x["rot"] = V(a.rot);
 			if (!a.tag.empty()) x["tag"] = a.tag;
 			if (a.loose) x["loose"] = true;
 			Extra(x, a.extra);
@@ -1597,12 +1612,24 @@ json ToJson (const VesselDef &d)
 			json x = json::object();
 			x["id"] = s.id; x["type"] = s.type; x["pos"] = V(s.pos);
 			if (s.type == "beacon") {
-				x["shape"] = s.shape; x["colour"] = V(s.colour); x["size"] = s.size; x["falloff"] = s.falloff;
+				const Light def;
+				if (s.shape != def.shape) x["shape"] = s.shape;
+				if (s.colour != def.colour) x["colour"] = V(s.colour);
+				if (s.size != def.size) x["size"] = s.size;
+				if (s.falloff != def.falloff) x["falloff"] = s.falloff;
 				if (s.period != 0.0) { x["period"] = s.period; x["duration"] = s.duration; x["tofs"] = s.tofs; }
 			} else {
-				if (s.type == "spot") { x["dir"] = V(s.dir); x["umbra"] = s.umbra; x["penumbra"] = s.penumbra; }
-				x["range"] = s.range; x["attenuation"] = V(s.attenuation);
-				x["diffuse"] = V(s.diffuse); x["specular"] = V(s.specular); x["ambient"] = V(s.ambient);
+				const Light def;
+				if (s.type == "spot") {
+					x["dir"] = V(s.dir);
+					if (s.umbra != def.umbra) x["umbra"] = s.umbra;
+					if (s.penumbra != def.penumbra) x["penumbra"] = s.penumbra;
+				}
+				if (s.range != def.range) x["range"] = s.range;
+				if (s.attenuation != def.attenuation) x["attenuation"] = V(s.attenuation);
+				if (s.diffuse != def.diffuse) x["diffuse"] = V(s.diffuse);
+				if (s.specular != def.specular) x["specular"] = V(s.specular);
+				if (s.ambient != def.ambient) x["ambient"] = V(s.ambient);
 				if (!s.intensityChannel.empty()) x["intensity"] = s.intensityChannel;
 				else if (s.intensity != 1.0) x["intensity"] = s.intensity;
 				if (s.visibility != "external") x["visibility"] = s.visibility;

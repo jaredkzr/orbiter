@@ -15,9 +15,7 @@
     {
       "id": "core",
       "mesh": "DG/deltaglider_ns",
-      "pos": [0.0, 0.0, 0.0],
       "mass": 11000.0,
-      "cg": [0.0, 0.0, 0.0],
       "inertia": [15.5, 22.1, 7.7]
     }
   ],
@@ -39,7 +37,6 @@
       "thrust": 160000.0,
       "isp": 40000.0,
       "ispRef": 32000.0,
-      "pRef": 101400.0,
       "tank": "main",
       "exhausts": [
         {
@@ -94,7 +91,6 @@
       "thrust": 160000.0,
       "isp": 40000.0,
       "ispRef": 32000.0,
-      "pRef": 101400.0,
       "tank": "main",
       "exhausts": [
         {
@@ -149,7 +145,6 @@
       "thrust": 34000.0,
       "isp": 40000.0,
       "ispRef": 32000.0,
-      "pRef": 101400.0,
       "tank": "main",
       "exhausts": [
         {
@@ -166,7 +161,6 @@
       "thrust": 34000.0,
       "isp": 40000.0,
       "ispRef": 32000.0,
-      "pRef": 101400.0,
       "tank": "main",
       "exhausts": [
         {
@@ -183,7 +177,6 @@
       "thrust": 110000.0,
       "isp": 40000.0,
       "ispRef": 32000.0,
-      "pRef": 101400.0,
       "tank": "main",
       "exhausts": [
         {
@@ -240,7 +233,6 @@
       "thrust": 36263.73626373626,
       "isp": 40000.0,
       "ispRef": 32000.0,
-      "pRef": 101400.0,
       "tank": "main",
       "exhausts": [
         {
@@ -278,7 +270,6 @@
       "thrust": 36263.73626373626,
       "isp": 40000.0,
       "ispRef": 32000.0,
-      "pRef": 101400.0,
       "tank": "main",
       "exhausts": [
         {
@@ -968,85 +959,63 @@
             "pos": [-3.5, -2.57, -1.0],
             "stiffness": 1000000.0,
             "damping": 100000.0,
-            "mu": 3.0,
             "muLng": 0.2
           },
           {
             "pos": [3.5, -2.57, -1.0],
             "stiffness": 1000000.0,
             "damping": 100000.0,
-            "mu": 3.0,
             "muLng": 0.2
           },
           {
             "pos": [-8.5, -0.3, -7.05],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [8.5, -0.3, -7.05],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [-8.5, -0.4, -3.0],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [8.5, -0.4, -3.0],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [-8.85, 2.3, -5.05],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [8.85, 2.3, -5.05],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [-8.85, 2.3, -7.05],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [8.85, 2.3, -7.05],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [0.0, 2.0, 6.2],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [0.0, -0.6, 10.65],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           }
         ]
       },
@@ -1058,92 +1027,69 @@
             "pos": [0.0, -1.5, 9.0],
             "stiffness": 10000000.0,
             "damping": 100000.0,
-            "mu": 3.0,
             "muLng": 3.0
           },
           {
             "pos": [-6.0, -0.8, -5.0],
             "stiffness": 10000000.0,
             "damping": 100000.0,
-            "mu": 3.0,
             "muLng": 3.0
           },
           {
             "pos": [3.0, -1.2, -5.0],
             "stiffness": 10000000.0,
             "damping": 100000.0,
-            "mu": 3.0,
             "muLng": 3.0
           },
           {
             "pos": [-8.5, -0.3, -7.05],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [8.5, -0.3, -7.05],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [-8.5, -0.4, -3.0],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [8.5, -0.4, -3.0],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [-8.85, 2.3, -5.05],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [8.85, 2.3, -5.05],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [-8.85, 2.3, -7.05],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [8.85, 2.3, -7.05],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [0.0, 2.0, 6.2],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           },
           {
             "pos": [0.0, -0.6, 10.65],
             "stiffness": 10000000.0,
-            "damping": 100000.0,
-            "mu": 3.0,
-            "muLng": 0.0
+            "damping": 100000.0
           }
         ]
       }
@@ -1154,8 +1100,6 @@
     {
       "id": "nose",
       "pos": [0.0, -0.49, 10.076],
-      "dir": [0.0, 0.0, 1.0],
-      "rot": [0.0, 1.0, 0.0],
       "requires": "anim:nosecone >= 1"
     }
   ],
@@ -1185,7 +1129,6 @@
       "type": "beacon",
       "pos": [0.0, 0.5, -7.5],
       "shape": "diffuse",
-      "colour": [1.0, 1.0, 1.0],
       "size": 0.3,
       "falloff": 0.4,
       "on": "switch:nav"
@@ -1221,7 +1164,6 @@
       "type": "beacon",
       "pos": [-8.9, 2.5, -5.4],
       "shape": "star",
-      "colour": [1.0, 1.0, 1.0],
       "size": 0.55,
       "falloff": 0.6,
       "period": 1.13,
@@ -1234,7 +1176,6 @@
       "type": "beacon",
       "pos": [8.9, 2.5, -5.4],
       "shape": "star",
-      "colour": [1.0, 1.0, 1.0],
       "size": 0.55,
       "falloff": 0.6,
       "period": 1.13,
@@ -1247,7 +1188,6 @@
       "type": "beacon",
       "pos": [2.5, -0.5, 6.5],
       "shape": "star",
-      "colour": [1.0, 1.0, 1.0],
       "size": 0.3,
       "falloff": 0.6,
       "on": "switch:landing > 0"
@@ -1260,7 +1200,6 @@
       "attenuation": [0.001, 0.0, 0.002],
       "diffuse": [0.9, 0.8, 1.0, 0.0],
       "specular": [1.9, 0.8, 1.0, 0.0],
-      "ambient": [0.0, 0.0, 0.0, 0.0],
       "intensity": "group:main"
     },
     {
@@ -1268,13 +1207,8 @@
       "type": "spot",
       "pos": [0.3, 0.3, 8.5],
       "dir": [0.0, 0.0, 1.0],
-      "umbra": 30.0,
       "penumbra": 60.0,
       "range": 150.0,
-      "attenuation": [0.001, 0.0, 0.001],
-      "diffuse": [1.0, 1.0, 1.0, 0.0],
-      "specular": [1.0, 1.0, 1.0, 0.0],
-      "ambient": [0.0, 0.0, 0.0, 0.0],
       "visibility": "always",
       "on": "switch:landing == 1"
     },
@@ -1287,9 +1221,6 @@
       "penumbra": 40.0,
       "range": 5000.0,
       "attenuation": [0.001, 1e-05, 2e-07],
-      "diffuse": [1.0, 1.0, 1.0, 0.0],
-      "specular": [1.0, 1.0, 1.0, 0.0],
-      "ambient": [0.0, 0.0, 0.0, 0.0],
       "visibility": "always",
       "on": "switch:landing == 2"
     }

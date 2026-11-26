@@ -214,6 +214,19 @@ TEST_CASE("Mass properties of rotated, scaled and mirrored parts", "[VesselDef][
 	m = ComputeMassProps(d);
 	CHECK_THAT(m.offdiag[0], WithinAbs(0, 1e-9));
 
+	// a cg given in the part's frame: turned and scaled with it, mirrored
+	// for the mirror image (the wing: rot z -90, so its +y is +x)
+	d.parts[1].rot = {0, 0, -90};
+	d.parts[1].scale = 2;
+	d.parts[1].cg = Vec3{0, 0.5, 0};
+	m = ComputeMassProps(d);
+	CheckVec(m.partCg[1], {4, 0, 0});
+	CheckVec(m.partCg[2], {-4, 0, 0});
+	CheckVec(PlacementOf(d, d.parts[1]).Unapply(m.partCg[1]), {0, 0.5, 0});
+	CheckVec(PlacementOf(d, d.parts[2]).Unapply(m.partCg[2]), {0, 0.5, 0});
+	d.parts[1].scale = 1;
+	d.parts[1].cg.reset();
+
 	// "auto": a unit cube's solid, about its centroid, scaled by 2
 	VesselDef c;
 	Part p; p.id = "box"; p.mass = 10; p.inertiaAuto = true; p.scale = 2; p.pos = {1, 0, 0};

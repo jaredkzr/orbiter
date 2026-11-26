@@ -450,10 +450,10 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.VesselDefPlaybackTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED VdefRecording ENVIRONMENT "ORBITER_DAMAGE=0")
 	set_tests_properties(Scenario.VesselDefLandingTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
 	# vessel definitions built from parts (stage 5): the test vessel
-	# (Tests/Parts/PartsTest, copied to the build tree's Vessels/): its
+	# (Tests/Parts/PartsTest, copied to the build tree's TestVessels/): its
 	# structure, a collision, a break-up at its joints (damage on) saved and
 	# loaded (PART_LOST), afloat on a calm sea
-	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Parts/PartsTest/vessel.def ${ORBITER_BINARY_ROOT_DIR}/Vessels/PartsTest/vessel.def COPYONLY)
+	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Parts/PartsTest/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/PartsTest/vessel.def COPYONLY)
 	set_tests_properties(Scenario.PartsTest PROPERTIES TIMEOUT 120 FIXTURES_SETUP PartsRoundtrip ENVIRONMENT "ORBITER_DAMAGE=1")
 	add_test(
 		NAME "Scenario.PartsLoadTest"
@@ -485,7 +485,15 @@ if (ORBITER_TEST_EXE)
 	)
 	set_tests_properties(Scenario.VesselLogicLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED VlogicRoundtrip)
 	# the Lua HST sample ported to a definition and a logic script (Vessels/HSTDef) against the sample
-	configure_file(${CMAKE_SOURCE_DIR}/Orbitersdk/samples/Lua/HST/HST.lua.cfg ${ORBITER_BINARY_ROOT_DIR}/Config/Vessels/HST.lua.cfg COPYONLY)
+	# (its class cfg in TestConfig/Vessels, which only the tests read -
+	# ORBITER_CONFIG_PATH - not in Config/Vessels: the scenario builder lists
+	# only real classes; ScriptVessel reads its script relative to Config/Vessels)
+	set(_hst ${CMAKE_SOURCE_DIR}/Orbitersdk/samples/Lua/HST/HST.lua.cfg)
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_hst})
+	file(READ ${_hst} _hst_text)
+	string(REPLACE "Script = HST.lua.cfg" "Script = ../../TestConfig/Vessels/HST.lua.cfg" _hst_text "${_hst_text}")
+	file(WRITE ${ORBITER_BINARY_ROOT_DIR}/TestConfig/Vessels/HST.lua.cfg "${_hst_text}")
+	file(REMOVE ${ORBITER_BINARY_ROOT_DIR}/Config/Vessels/HST.lua.cfg) # (where it was copied before)
 	set_tests_properties(Scenario.VesselLogicHSTTest PROPERTIES TIMEOUT 180 ENVIRONMENT "ORBITER_DAMAGE=0")
 	set_tests_properties(Scenario.WaterSinkTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 	set_tests_properties(Scenario.WaterWarpTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0")
@@ -1169,8 +1177,10 @@ endforeach()
 
 # Every test: the tests' own vessel definitions (copied here, or written by
 # their scripts) are in TestVessels/, which only the tests read
-# (ORBITER_VESSEL_PATH): the build's Vessels/ holds the real ships alone
+# (ORBITER_VESSEL_PATH): the build's Vessels/ holds the real ships alone;
+# test-only class cfgs likewise in TestConfig/Vessels (ORBITER_CONFIG_PATH)
 get_property(_orbiter_tests DIRECTORY PROPERTY TESTS)
 foreach(_t ${_orbiter_tests})
 	set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT "ORBITER_VESSEL_PATH=TestVessels")
+	set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT "ORBITER_CONFIG_PATH=TestConfig")
 endforeach()

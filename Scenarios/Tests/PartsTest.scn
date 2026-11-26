@@ -1,7 +1,7 @@
 BEGIN_HYPERDESC
 <h1>A vessel built from parts</h1>
 PartsTest (Tests/Parts/PartsTest/vessel.def, copied to the build tree's
-Vessels/): stock meshes placed by position, rotation and scale, two side
+TestVessels/): stock meshes placed by position, rotation and scale, two side
 pods (one the mirror image of the other) with probes, a fin on top. In
 orbit: its structure is its part tree; a ShuttlePB let drift down onto
 its fin stops where the fin's rotated and scaled hulls are; C fires its

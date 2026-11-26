@@ -99,7 +99,7 @@ struct Part {
 	std::vector<Node> nodes;         // [parts] (the part's frame)
 	std::string visibility = "external"; // external | cockpit | vc | always | never (+ "+extpass")
 	double mass = 0.0;               // dry mass [kg]
-	std::optional<Vec3> cg;          // the part's centre of gravity (design frame) [m]; default pos
+	std::optional<Vec3> cg;          // the part's centre of gravity, in the part's frame [m]; default its origin ([0,0,0]; with "auto" inertia, the hulls' centroid)
 	std::optional<Vec3> inertia;     // principal moments per unit mass about cg [m^2] (the part's axes)
 	bool inertiaAuto = false;        // [parts] "inertia": "auto": from its collision hulls as solids (and the cg, when not given)
 	std::string collision = "auto";  // [parts] auto (from the mesh) | none | hulls (given)
@@ -121,6 +121,7 @@ struct Placement {
 	double scale = 1.0;
 	bool mirrored = false;
 	Vec3 Apply (const Vec3 &p) const;     // a point of the part, design frame
+	Vec3 Unapply (const Vec3 &p) const;   // a design-frame point, in the part's frame
 	Vec3 ApplyDir (const Vec3 &d) const;  // a direction (rotated, not scaled)
 };
 Mat3 RotationDeg (const Vec3 &rotDeg);    // Rz * Ry * Rx (x first), Orbiter's sense (as an animation's rotate)

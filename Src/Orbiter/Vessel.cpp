@@ -52,6 +52,7 @@
 #include "VesselFx.h" // (fx lane)
 #include "StackBreak.h"
 #include <fstream>
+#include <sstream>
 #include <functional>
 #include <random>
 #include <iomanip>
@@ -256,6 +257,33 @@ Vessel::~Vessel ()
 
 // ==============================================================
 
+// Further folders of vessel class cfgs (<dir>/Vessels/<class>.cfg), after
+// Config/: ORBITER_CONFIG_PATH (':' or ';' between them; the tests' own
+// classes, TestConfig, kept out of Config/Vessels so that the scenario
+// builder lists only real ones)
+static bool OpenExtraClassConfig (ifstream &f, const char *classname)
+{
+	static const std::vector<std::string> dirs = [] {
+		std::vector<std::string> d;
+		const char *e = getenv ("ORBITER_CONFIG_PATH");
+		std::string s = e ? e : "", x;
+		std::stringstream ss (s);
+		while (std::getline (ss, x, s.find (';') != std::string::npos ? ';' : ':')) {
+			while (!x.empty() && (x.back() == '/' || x.back() == '\\')) x.pop_back();
+			if (!x.empty()) d.push_back (x);
+		}
+		return d;
+	}();
+	for (const std::string &d : dirs) {
+		std::string path = d + "/Vessels/" + classname + ".cfg";
+		f.clear ();
+		f.open (path);
+		if (f.good()) return true;
+	}
+	f.clear ();
+	return false;
+}
+
 bool Vessel::ClassExists (const char *classname)
 {
 	if (!classname || !*classname) return false;
@@ -265,7 +293,9 @@ bool Vessel::ClassExists (const char *classname)
 	ifstream f (g_pOrbiter->ConfigPath (cbuf));
 	if (f.good()) return true;
 	ifstream g (g_pOrbiter->ConfigPath (cbuf + 8));
-	return g.good();
+	if (g.good()) return true;
+	ifstream h;
+	return OpenExtraClassConfig (h, classname);
 }
 
 bool Vessel::OpenConfigFile (ifstream &cfgfile) const
@@ -280,6 +310,9 @@ bool Vessel::OpenConfigFile (ifstream &cfgfile) const
 	// next search in $CONFIGDIR
 	cfgfile.open (g_pOrbiter->ConfigPath (cbuf+8));
 	if (cfgfile.good()) return true;
+	cfgfile.clear();
+	// then in ORBITER_CONFIG_PATH's folders
+	if (OpenExtraClassConfig (cfgfile, classname ? classname : name.c_str())) return true;
 	else {
 		cfgfile.clear();
 		LOGOUT_ERR_FILENOTFOUND_MSG(g_pOrbiter->ConfigPath(cbuf + 8), "No vessel class configuration file found for: %s", classname ? classname : name.c_str());
@@ -308,7 +341,7 @@ bool Vessel::OpenClassConfig (ifstream &cfgfile)
 	if (!cfgfile.good()) {
 		cfgfile.clear();
 		cfgfile.open (g_pOrbiter->ConfigPath (cbuf + 8));
-		if (!cfgfile.good()) cfgfile.clear();
+		if (!cfgfile.good()) cfgfile.clear(), OpenExtraClassConfig (cfgfile, classname ? classname : name.c_str());
 	}
 	return true;
 }

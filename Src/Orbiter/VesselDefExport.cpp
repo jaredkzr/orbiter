@@ -147,7 +147,15 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 				d.parts.push_back(p);
 			}
 		}
-		if (core.cg && *core.cg == core.pos) core.cg.reset(); // (the default: the part's position)
+		{ // (the vessel's centre of gravity, the origin, in the core part's frame; left out at its default, the part's origin)
+			Placement pl;
+			pl.pos = core.pos, pl.rot = RotationDeg(core.rot), pl.scale = core.scale;
+			for (int k = 0; k < 9; k++) pl.lin[k] = pl.rot[k] * pl.scale;
+			Vec3 c = pl.Unapply(Vec3{0, 0, 0});
+			for (double &x : c) if (std::fabs(x) < 1e-12) x = 0.0;
+			if (c == Vec3{0, 0, 0}) core.cg.reset();
+			else core.cg = c;
+		}
 		d.parts.insert(d.parts.begin(), core);
 	}
 
