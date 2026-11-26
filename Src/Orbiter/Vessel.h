@@ -1608,6 +1608,20 @@ protected:
 
 	const char *GetMeshName (UINT idx) const;
 	Vector GetMeshOffset (UINT idx) const; // offset of a mesh in vessel coordinates
+	// [parts] mesh instance transforms (MeshTransform.cpp): p_vessel = L p_mesh + ofs,
+	// L = rot * scale (rot orthonormal, det -1 allowed: a mirrored instance)
+	bool SetMeshTransform (UINT idx, const Vector &ofs, const Matrix &rot, double scale);
+	Matrix GetMeshLinear (UINT idx) const;       // L (the identity without a transform)
+	bool MeshTransformed (UINT idx) const;       // L is not the identity
+	Vector MeshToVessel (UINT idx, const Vector &p) const;   // a point of the mesh, in the vessel frame
+	Vector VesselToMesh (UINT idx, const Vector &p) const;   // a point of the vessel frame, in the mesh's
+	Vector VesselDirToMesh (UINT idx, const Vector &d) const; // a direction (not normalised: rays keep their parameter)
+	// [parts] a mesh's collision hulls: mode 0 from the mesh (default), 1 none,
+	// 2 the given point sets (mesh frame; each made convex)
+	bool SetMeshCollision (UINT idx, int mode, const std::vector<std::vector<Vector>> *hulls = nullptr);
+	// [parts] the structure given as parts and joints (Structure.h); nullptr: automatic
+	void SetExplicitStructure (const structure::Explicit *ex);
+	const std::vector<int> &HullMesh () const { Hulls (); return hull_mesh; } // [parts] the mesh each hull was made from (-1: not from a mesh)
 	// returns mesh name for on-demand mesh, or NULL for pre-loaded mesh
 
 	Mesh *CopyMeshFromTemplate (UINT idx);
@@ -1839,6 +1853,9 @@ private:
 	// collision hulls and the mesh state they were made for
 	mutable std::vector<collision::Hull> hulls;
 	mutable std::vector<Vector> hull_meshofs;
+	mutable std::vector<Matrix> hull_meshlin;   // [parts] (and the transforms: made again when they change)
+	mutable std::vector<int> hull_mesh;         // [parts] the mesh of each hull (-1 none)
+	std::unique_ptr<structure::Explicit> structure_explicit; // [parts] the given parts and joints (none: automatic)
 	mutable DWORD_PTR hull_crc = 0;
 	mutable bool hulls_valid = false;
 	mutable unsigned hull_gen = 0;               // (counts the hulls made)
@@ -1912,6 +1929,7 @@ private:
 	bool silent_break = false;                   // (parts lost read from a scenario: no debris, no push, no message)
 	std::vector<int> saved_lost;                 // (scenario: DAMAGE, DESTROYED)
 	size_t saved_nparts = 0;
+	std::vector<std::string> saved_lost_names;   // [parts] (scenario: PART_LOST <id>)
 	bool saved_destroyed = false;
 	void ApplySavedDamage ();
 	// the parts lost in a scenario (after the module made the vessel)
@@ -1923,6 +1941,9 @@ private:
 		DWORD group;
 		const void *grp;                         // (its GroupSpec)
 		Vector ofs;                              // the mesh's offset
+		Matrix lin = Matrix (1,0,0, 0,1,0, 0,0,1); // [parts] its rotation times scale
+		bool xf = false;                         // [parts] lin is not the identity
+		Vector P (const Vector &p) const { return xf ? mul (lin, p) + ofs : p + ofs; } // a mesh point, vessel frame
 	};
 	void ExternalGroups (std::vector<ExtGroup> &eg) const;
 	mutable std::map<std::pair<UINT,DWORD>, size_t> group_tri; // (the structure's first triangle of each external group)
@@ -2033,6 +2054,10 @@ private:
 		Str64 meshname;    // mesh file names for the visual
 		MESHHANDLE hMesh;  // pointer to preloaded mesh, if present
 		VECTOR3 meshofs;   // mesh offset in vessel coords
+		Matrix meshlin = Matrix (1,0,0, 0,1,0, 0,0,1); // [parts] rotation times scale (det < 0: mirrored): p_vessel = meshlin p_mesh + meshofs
+		bool meshxf = false; // [parts] meshlin is not the identity
+		int collide = 0;     // [parts] its collision hulls: 0 from the mesh, 1 none, 2 the given ones (hullPts)
+		std::vector<std::vector<Vector>> hullPts; // [parts] (mesh frame)
 		DWORD_PTR crc;         // mesh id
 		WORD vismode;      // visibility mode: 1=external only, 2=internal only, 3=both
 	} **meshlist;

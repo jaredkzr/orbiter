@@ -69,7 +69,27 @@ namespace structure {
 		double strength = 0.0;   ///< [N] the joint's strength (0: core part)
 		double spread = 1.0;     ///< (its variation)
 		bool fixed = false;      ///< (strength given in the class's configuration)
+		double maxTemp = MAXTEMP;///< [K] it fails this hot ([parts]: its own, or the class's)
+		double coreRef = 0.0;    ///< [N] [parts] a given (weak-link) joint: the load the core side of it takes before the vessel breaks up (0: its strength)
 		std::vector<int> children;
+	};
+
+	/// [parts] A structure given as parts and joints (a vessel definition's
+	/// part tree), instead of the automatic partition: each part is the
+	/// triangles and hulls of its meshes; it hangs from its parent by a joint
+	struct ExplicitPart {
+		std::string name;        ///< the definition's part id (stable: scenarios name lost parts by it)
+		int parent = -1;         ///< index of its parent (parents before children; the root first, -1)
+		std::vector<int> meshes; ///< the vessel's meshes that are this part
+		double mass = 0.0;       ///< [kg] (the parts' masses are scaled to the empty mass)
+		Vector cg;               ///< [m] vessel frame
+		double loadFactor = 0.0; ///< [g] (0: the class's)
+		double strength = 0.0;   ///< [N] the joint's strength (0: from the design load cases)
+		double maxTemp = 0.0;    ///< [K] (0: the class's)
+		bool leaf = false;       ///< (recorded; the tree is given)
+	};
+	struct Explicit {
+		std::vector<ExplicitPart> parts;
 	};
 
 	/// Settings of a vessel class (Config/Damage/<class>.cfg)
@@ -114,10 +134,21 @@ namespace structure {
 		void Build (const std::vector<convex::Polytope> &hulls, const std::vector<Triangle> &tris,
 			double emass, double size, const ClassConfig &cfg, uint64_t seed);
 
+		/// [parts] Built from given parts and joints (Explicit): hulls and
+		/// their meshes (hullMesh: -1 for a hull not made from a mesh), the
+		/// triangles (each the part of its mesh), as Build otherwise
+		void BuildExplicit (const std::vector<convex::Polytope> &hulls, const std::vector<int> &hullMesh,
+			const std::vector<Triangle> &tris, double emass, double size, const ClassConfig &cfg, uint64_t seed,
+			const Explicit &ex);
+		bool IsExplicit () const { return explicit_; } ///< [parts] built by BuildExplicit
+		/// [parts] the part named so (-1 if none)
+		int PartNamed (const std::string &name) const;
+
 		const std::vector<Part> &Parts () const { return parts; }
 		bool Indestructible () const { return indestructible; }
 		double CrushPressure () const { return crushPressure; } ///< (0: the planet's)
 		double MaxTemp () const { return maxTemp; }             ///< [K]
+		double MaxTemp (int j) const { return j >= 0 && j < (int)parts.size() ? parts[j].maxTemp : maxTemp; } ///< [K] part j's
 
 		/// A design load case: forces F on the parts (vessel frame; one per
 		/// part) while the vessel accelerates at a (without gravity); extra:
@@ -156,6 +187,7 @@ namespace structure {
 		double crushPressure = 0.0;
 		double loadFactor = LOADFACTOR, safety = SAFETY, landingLoad = LANDING_LF;
 		double maxTemp = MAXTEMP;
+		bool explicit_ = false;
 	};
 
 	/// Signed distance of p from a convex polytope (< 0 inside; outside: a

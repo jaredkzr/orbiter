@@ -118,11 +118,25 @@ void VVessel::InsertMesh (UINT idx)
 	const char *mname = vessel->GetMeshName (idx);
 	std::string meshName = mname ? std::string (mname) : gc->MeshName (hMesh);
 	if (!meshName.empty()) rec.mesh->ApplyMaterialConfig (gc->Materials(), meshName);
-	vessel->GetMeshOffset (idx, rec.ofs);
+	ReadMeshTransform (idx);
 	rec.visMode = vessel->GetMeshVisibilityMode (idx);
 	rec.grpTransform.assign (rec.mesh->nGroup(), Mat4::Identity());
 	rec.grpVisible.assign (rec.mesh->nGroup(), 1);
 	damageVersion = 0; // (a new mesh: the parts broken off hidden again)
+}
+
+void VVessel::ReadMeshTransform (UINT idx)
+{
+	// [parts] the mesh's offset, rotation and scale (VESSEL::SetMeshTransform)
+	MeshRec &rec = meshes[idx];
+	MATRIX3 L = _M(1, 0, 0, 0, 1, 0, 0, 0, 1);
+	if (!vessel->GetMeshTransform (idx, rec.ofs, L)) vessel->GetMeshOffset (idx, rec.ofs);
+	rec.xf = Mat4::FromRotTrans (L, rec.ofs);
+	rec.xfInv = rec.xf.AffineInverse ();
+	double det = L.m11*(L.m22*L.m33 - L.m23*L.m32) - L.m12*(L.m21*L.m33 - L.m23*L.m31) + L.m13*(L.m21*L.m32 - L.m22*L.m31);
+	rec.mirrored = det < 0.0;
+	// (a mirror turns the triangles over: drawn with their corners in the other order)
+	if (rec.mesh) rec.mesh->SetMirrored (rec.mirrored);
 }
 
 MESHHANDLE VVessel::GetMesh (UINT idx)
@@ -147,7 +161,7 @@ int VVessel::VisEvent (DWORD msg, DWORD_PTR context)
 		return 1;
 	case EVENT_VESSEL_MESHOFS:
 		if ((UINT)context < meshes.size())
-			vessel->GetMeshOffset ((UINT)context, meshes[(UINT)context].ofs);
+			ReadMeshTransform ((UINT)context);
 		return 1;
 	case EVENT_VESSEL_RESETANIM:
 	case EVENT_VESSEL_CLEARANIM:
@@ -263,6 +277,7 @@ void VVessel::CutGroups ()
 		if (!rec.mesh || !(rec.visMode & MESHVIS_EXTERNAL)) continue;
 		MESHHANDLE hm = rec.mesh->Template ();
 		if (!hm) continue;
+		if (rec.mirrored) continue; // [parts] (a mirrored mesh's triangles are not cut: its parts are whole meshes)
 		uint32_t ng = std::min (rec.mesh->nGroup(), (uint32_t)rec.hidden.size());
 		rec.cutState.assign (ng, {}), rec.cutKeep.assign (ng, {}), rec.cutLose.assign (ng, {});
 		for (uint32_t g = 0; g < ng; g++) {
@@ -279,6 +294,7 @@ void VVessel::CutGroups ()
 		const uint32_t g = jb.g;
 		MESHGROUP *mg = jb.mg;
 		std::vector<BYTE> &mask = rec.hidden[g];
+		auto sideOf = [&] (const VECTOR3 &p) { return side (rec.xf.TransformPoint (p)); }; // [parts] (the mesh's frame -> the vessel's)
 		{
 			std::vector<uint8_t> &state = rec.cutState[g];
 			state.assign (mask.size(), 0);
@@ -291,7 +307,7 @@ void VVessel::CutGroups ()
 					else v[j] = mg->Vtx[i];
 				}
 				if (!ok) continue;
-				int r = fracture::Cut (v, rec.ofs, side, field.Resolution(), rec.cutKeep[g], rec.cutLose[g]);
+				int r = fracture::Cut (v, _V(0, 0, 0), sideOf, field.Resolution(), rec.cutKeep[g], rec.cutLose[g]);
 				bool hid = mask[k] == 1;
 				if ((r == 0 && !hid) || (r == 1 && hid)) continue; // (as it was)
 				if (r != 2) (r ? rec.cutLose[g] : rec.cutKeep[g]).insert ((r ? rec.cutLose[g] : rec.cutKeep[g]).end(), v, v + 3);
@@ -328,6 +344,7 @@ void VVessel::BuildWalls ()
 		for (size_t g = 0; g < rec.hidden.size() && g < rec.wallWatch.size(); g++)
 			if (!rec.hidden[g].empty()) rec.wallWatch[g] = 1;
 		if (!rec.mesh || !damageVersion || !(rec.visMode & MESHVIS_EXTERNAL)) continue;
+		if (rec.mirrored) continue; // [parts] (no walls in a mirrored mesh: its parts are whole meshes)
 		MESHHANDLE hm = rec.mesh->Template ();
 		if (!hm) continue;
 		for (uint32_t g = 0; g < rec.mesh->nGroup() && g < rec.hidden.size(); g++) {
@@ -353,8 +370,8 @@ void VVessel::BuildWalls ()
 					if (i >= mg->nVtx) { ok = false; break; }
 					const NTVERTEX &vx = mg->Vtx[i];
 					VECTOR3 p = _V(vx.x, vx.y, vx.z);
-					t.p[j] = M.TransformPoint (p) + rec.ofs;
-					nm += M.TransformPoint (p + _V(vx.nx, vx.ny, vx.nz)) - M.TransformPoint (p);
+					t.p[j] = rec.xf.TransformPoint (M.TransformPoint (p));
+					nm += rec.xf.TransformPoint (M.TransformPoint (p + _V(vx.nx, vx.ny, vx.nz))) - t.p[j];
 				}
 				if (!ok || length (nm) < 1e-9) continue;
 				t.n = unit (nm);
@@ -369,12 +386,12 @@ void VVessel::BuildWalls ()
 					const std::vector<NTVERTEX> &pc = kept ? rec.cutKeep[g] : rec.cutLose[g];
 					for (size_t k = 0; k + 2 < pc.size(); k += 3) {
 						fracture::Tri t;
-						for (int j = 0; j < 3; j++) t.p[j] = M.TransformPoint (_V(pc[k + j].x, pc[k + j].y, pc[k + j].z)) + rec.ofs;
+						for (int j = 0; j < 3; j++) t.p[j] = rec.xf.TransformPoint (M.TransformPoint (_V(pc[k + j].x, pc[k + j].y, pc[k + j].z)));
 						VECTOR3 nm = crossp (t.p[1] - t.p[0], t.p[2] - t.p[0]);
 						if (length (nm) < 1e-12) continue;
 						VECTOR3 vn = _V(pc[k].nx + pc[k + 1].nx + pc[k + 2].nx, pc[k].ny + pc[k + 1].ny + pc[k + 2].ny, pc[k].nz + pc[k + 1].nz + pc[k + 2].nz);
 						t.n = unit (nm);
-						if (dotp (t.n, M.TransformPoint (vn) - M.TransformPoint (_V(0, 0, 0))) < 0.0) t.n = -t.n;
+						if (dotp (t.n, rec.xf.TransformPoint (M.TransformPoint (vn)) - rec.xf.TransformPoint (M.TransformPoint (_V(0, 0, 0)))) < 0.0) t.n = -t.n;
 						t.src = src;
 						t.kept = kept != 0;
 						tris.push_back (t);
@@ -417,8 +434,9 @@ void VVessel::BuildWalls ()
 		Mat4 Mi = g < rec.grpTransform.size() ? rec.grpTransform[g].AffineInverse () : Mat4::Identity();
 		VECTOR3 o = Mi.TransformPoint (_V(0, 0, 0));
 		for (NTVERTEX &vx : walls[s]) {
-			VECTOR3 p = Mi.TransformPoint (_V(vx.x, vx.y, vx.z) - rec.ofs);
-			VECTOR3 n = unit (Mi.TransformPoint (_V(vx.nx, vx.ny, vx.nz)) - o);
+			VECTOR3 p = Mi.TransformPoint (rec.xfInv.TransformPoint (_V(vx.x, vx.y, vx.z)));
+			VECTOR3 nv = rec.xfInv.TransformPoint (_V(vx.nx, vx.ny, vx.nz)) - rec.xfInv.TransformPoint (_V(0, 0, 0)); // [parts]
+			VECTOR3 n = unit (Mi.TransformPoint (nv) - o);
 			vx.x = (float)p.x, vx.y = (float)p.y, vx.z = (float)p.z;
 			vx.nx = (float)n.x, vx.ny = (float)n.y, vx.nz = (float)n.z;
 		}
@@ -638,7 +656,7 @@ void VVessel::Render (RenderPass pass)
 		else
 			visible = (rec.visMode & MESHVIS_COCKPIT) || (vc && (rec.visMode & MESHVIS_VC)) || (rec.visMode & MESHVIS_EXTPASS);
 		if (!visible) continue;
-		Mat4 meshMv = mv * Mat4::Translation (rec.ofs);
+		Mat4 meshMv = mv * rec.xf;
 		scene->DrawMesh (rec.mesh.get(), meshMv, pass, &rec.grpTransform, &rec.grpVisible,
 			(m < ovr.size() && !ovr[m].empty()) ? &ovr[m] : nullptr,
 			rec.prevGrpTransform.size() == rec.grpTransform.size() ? &rec.prevGrpTransform : nullptr);
@@ -699,7 +717,7 @@ void VVessel::DrawPlasma (PlasmaRenderer &pr)
 	for (size_t m = 0; m < meshes.size(); m++) {
 		MeshRec &rec = meshes[m];
 		if (!rec.mesh || !(rec.visMode & MESHVIS_EXTERNAL)) continue;
-		pr.AddMesh (i, rec.mesh.get(), mv * Mat4::Translation (rec.ofs), &rec.grpTransform, &rec.grpVisible);
+		pr.AddMesh (i, rec.mesh.get(), mv * rec.xf, &rec.grpTransform, &rec.grpVisible);
 	}
 }
 
@@ -912,6 +930,7 @@ void VDebris::CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<P
 	// structure's parts are)
 	std::vector<DEBRISGROUP> dgs (info.ngroup);
 	std::vector<VECTOR3> vofs (info.ngroup);
+	std::vector<Mat4> vxf (info.ngroup, Mat4::Identity ()); // [parts] (the mesh's placement in the vessel)
 	std::vector<uint8_t> found (info.ngroup, 0);
 	// (the vessel's meshes: found by WarmSource on the main thread when
 	// built on a thread - a mesh not loaded yet is loaded there, not here
@@ -919,8 +938,15 @@ void VDebris::CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<P
 	if (!warm) SourceMeshes (src);
 	for (DWORD i = 0; i < info.ngroup; i++) {
 		if (!oapiGetDebrisGroup (hObj, i, &dgs[i]) || !dgs[i].hMesh) continue;
+		// ([parts] by its index in the vessel, where known: a mesh may be there more than once)
+		int mi = dgs[i].mesh;
+		if (mi >= 0 && mi < (int)srcMeshes.size() && srcMeshes[mi].hm == dgs[i].hMesh) {
+			const SrcMesh &sm = srcMeshes[mi];
+			if (!sm.mirrored) vofs[i] = sm.ofs, vxf[i] = sm.xf, found[i] = 1; // (a mirrored mesh's triangles are not cut)
+			continue;
+		}
 		for (const SrcMesh &sm : srcMeshes)
-			if (sm.hm == dgs[i].hMesh) { vofs[i] = sm.ofs; found[i] = 1; break; }
+			if (sm.hm == dgs[i].hMesh) { if (!sm.mirrored) vofs[i] = sm.ofs, vxf[i] = sm.xf, found[i] = 1; break; }
 	}
 	// its parts (not known for pieces from scenarios: those lost where its
 	// triangles are)
@@ -959,12 +985,20 @@ void VDebris::CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<P
 				else v[j] = mg->Vtx[x];
 			}
 			if (!ok) continue;
-			int r = fracture::Cut (v, vofs[i], side, field.Resolution(), c.keep, c.lose);
+			const Mat4 &X = vxf[i];
+			int r = fracture::Cut (v, _V(0, 0, 0), [&] (const VECTOR3 &p) { return side (X.TransformPoint (p)); }, field.Resolution(), c.keep, c.lose);
 			if (r != 2) (r ? c.lose : c.keep).insert ((r ? c.lose : c.keep).end(), v, v + 3);
 		}
-		// (in the piece's frame)
+		// (in the piece's frame: [parts] placed as the group's mesh is)
+		Mat4 P = Mat4::FromRotTrans (dg.lin, dg.ofs);
+		VECTOR3 p0 = P.TransformPoint (_V(0, 0, 0));
 		for (auto *pc : { &c.keep, &c.lose })
-			for (NTVERTEX &x : *pc) x.x += (float)dg.ofs.x, x.y += (float)dg.ofs.y, x.z += (float)dg.ofs.z;
+			for (NTVERTEX &x : *pc) {
+				VECTOR3 q = P.TransformPoint (_V(x.x, x.y, x.z)), nn = P.TransformPoint (_V(x.nx, x.ny, x.nz)) - p0;
+				if (length (nn) > 0.0) nn = unit (nn);
+				x.x = (float)q.x, x.y = (float)q.y, x.z = (float)q.z;
+				x.nx = (float)nn.x, x.ny = (float)nn.y, x.nz = (float)nn.z;
+			}
 	}
 }
 
@@ -984,8 +1018,10 @@ void VDebris::SourceMeshes (const VESSEL *src)
 		if (!hm)
 			if (const char *name = src->GetMeshName (m)) hm = oapiLoadMeshGlobal (name);
 		VECTOR3 ofs{};
-		src->GetMeshOffset (m, ofs);
-		srcMeshes.push_back ({ hm, ofs });
+		MATRIX3 L = _M(1, 0, 0, 0, 1, 0, 0, 0, 1);
+		if (!src->GetMeshTransform (m, ofs, L)) src->GetMeshOffset (m, ofs);
+		double det = L.m11*(L.m22*L.m33 - L.m23*L.m32) - L.m12*(L.m21*L.m33 - L.m23*L.m31) + L.m13*(L.m21*L.m32 - L.m22*L.m31);
+		srcMeshes.push_back ({ hm, ofs, Mat4::FromRotTrans (L, ofs), det < 0.0 });
 	}
 }
 
@@ -2661,10 +2697,10 @@ void VVessel::RenderShadow (ShadowMap &sm)
 	Mat4 model = Mat4::FromRotTrans (grot, gpos - sm.Centre());
 	for (auto &rec : meshes)
 		if (rec.mesh && (rec.visMode & MESHVIS_EXTERNAL)) {
-			sm.DrawMesh (rec.mesh.get(), model * Mat4::Translation (rec.ofs), &rec.grpTransform, &rec.grpVisible);
+			sm.DrawMesh (rec.mesh.get(), model * rec.xf, &rec.grpTransform, &rec.grpVisible);
 			if (rec.walls) {
 				WallTransforms (rec);
-				sm.DrawMesh (rec.walls.get(), model * Mat4::Translation (rec.ofs), &wallTf, &wallVis);
+				sm.DrawMesh (rec.walls.get(), model * rec.xf, &wallTf, &wallVis);
 			}
 		}
 }
@@ -2712,7 +2748,7 @@ double VVessel::LightExit (const LightEmitter *le)
 	double exit = 0.0;
 	for (auto &rec : meshes)
 		if (rec.mesh && (rec.visMode & MESHVIS_EXTERNAL))
-			exit = std::max (exit, rec.mesh->RayExit (p - rec.ofs, d, 2.0 * size));
+			exit = std::max (exit, rec.mesh->RayExit (rec.xfInv.TransformPoint (p), rec.xfInv.TransformPoint (d) - rec.xfInv.TransformPoint (_V(0, 0, 0)), 2.0 * size));
 	if (exit > 0.0) exit += 0.05;
 	lightExit[le] = exit;
 	return exit;
@@ -2896,11 +2932,18 @@ namespace {
 		t = maxDist;
 		for (auto &m : meshes) {
 			const VkMesh *mesh = nullptr;
-			VECTOR3 mo{};
-			if (!ofs (m, mesh, mo) || !mesh) continue;
+			Mat4 mx = Mat4::Identity (); // [parts] the mesh's placement (offset, rotation, scale)
+			if (!ofs (m, mesh, mx) || !mesh) continue;
 			double tm;
 			VECTOR3 nm;
-			if (mesh->RayHit (lo - mo, ld, t, tm, nm)) t = tm, n = mul (rot, nm), found = true;
+			Mat4 mi = mx.AffineInverse ();
+			VECTOR3 o0 = mi.TransformPoint (_V(0, 0, 0));
+			// (in the mesh's frame; the direction not normalised, so the ray's parameter is the same)
+			if (mesh->RayHit (mi.TransformPoint (lo), mi.TransformPoint (ld) - o0, t, tm, nm)) {
+				// (the normal back: by the inverse transpose)
+				VECTOR3 nv = _V(mi.m[0]*nm.x + mi.m[1]*nm.y + mi.m[2]*nm.z, mi.m[4]*nm.x + mi.m[5]*nm.y + mi.m[6]*nm.z, mi.m[8]*nm.x + mi.m[9]*nm.y + mi.m[10]*nm.z);
+				t = tm, n = mul (rot, length (nv) > 0.0 ? unit (nv) : nm), found = true;
+			}
 		}
 		return found;
 	}
@@ -2912,9 +2955,9 @@ bool VVessel::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double
 	VECTOR3 c = gpos - o;
 	double along = std::clamp (dotp (c, d), 0.0, maxDist);
 	if (length (c - d * along) > size) return false;
-	return MeshesRayHit (meshes, [](const MeshRec &r, const VkMesh *&m, VECTOR3 &ofs) {
+	return MeshesRayHit (meshes, [](const MeshRec &r, const VkMesh *&m, Mat4 &xf) {
 		if (!(r.visMode & MESHVIS_EXTERNAL)) return false;
-		m = r.mesh.get(), ofs = r.ofs;
+		m = r.mesh.get(), xf = r.xf;
 		return true;
 	}, gpos, grot, o, d, maxDist, t, n);
 }
@@ -4560,7 +4603,7 @@ bool VBase::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &
 	MATRIX3 grot;
 	scene->ObservedPos (hBase, gpos);
 	oapiGetRotationMatrix (hBase, &grot);
-	auto get = [](const std::unique_ptr<VkMesh> &p, const VkMesh *&m, VECTOR3 &ofs) { m = p.get(), ofs = _V(0, 0, 0); return true; };
+	auto get = [](const std::unique_ptr<VkMesh> &p, const VkMesh *&m, Mat4 &xf) { m = p.get(), xf = Mat4::Identity (); return true; };
 	double t1, t2;
 	VECTOR3 n1, n2;
 	bool h1 = MeshesRayHit (ground, get, gpos, grot, o, d, maxDist, t1, n1);

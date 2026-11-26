@@ -217,6 +217,9 @@ DLLEXPORT bool oapiGetDebrisGroup (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp)
 	grp->nvtx = (DWORD)g.vtx.size();
 	grp->edge = g.edge.size() * 3 == g.vtx.size() ? g.edge.data() : nullptr;
 	grp->ofs = _V(g.ofs.x, g.ofs.y, g.ofs.z);
+	const double *L = g.lin.data; // [parts]
+	grp->lin = _M(L[0], L[1], L[2], L[3], L[4], L[5], L[6], L[7], L[8]);
+	grp->mesh = g.meshIdx;
 	return true;
 }
 

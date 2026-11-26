@@ -52,6 +52,7 @@
 #include "VesselFx.h" // (fx lane)
 #include "StackBreak.h"
 #include <fstream>
+#include <sstream>
 #include <functional>
 #include <random>
 #include <iomanip>
@@ -256,6 +257,33 @@ Vessel::~Vessel ()
 
 // ==============================================================
 
+// Further folders of vessel class cfgs (<dir>/Vessels/<class>.cfg), after
+// Config/: ORBITER_CONFIG_PATH (':' or ';' between them; the tests' own
+// classes, TestConfig, kept out of Config/Vessels so that the scenario
+// builder lists only real ones)
+static bool OpenExtraClassConfig (ifstream &f, const char *classname)
+{
+	static const std::vector<std::string> dirs = [] {
+		std::vector<std::string> d;
+		const char *e = getenv ("ORBITER_CONFIG_PATH");
+		std::string s = e ? e : "", x;
+		std::stringstream ss (s);
+		while (std::getline (ss, x, s.find (';') != std::string::npos ? ';' : ':')) {
+			while (!x.empty() && (x.back() == '/' || x.back() == '\\')) x.pop_back();
+			if (!x.empty()) d.push_back (x);
+		}
+		return d;
+	}();
+	for (const std::string &d : dirs) {
+		std::string path = d + "/Vessels/" + classname + ".cfg";
+		f.clear ();
+		f.open (path);
+		if (f.good()) return true;
+	}
+	f.clear ();
+	return false;
+}
+
 bool Vessel::ClassExists (const char *classname)
 {
 	if (!classname || !*classname) return false;
@@ -265,7 +293,9 @@ bool Vessel::ClassExists (const char *classname)
 	ifstream f (g_pOrbiter->ConfigPath (cbuf));
 	if (f.good()) return true;
 	ifstream g (g_pOrbiter->ConfigPath (cbuf + 8));
-	return g.good();
+	if (g.good()) return true;
+	ifstream h;
+	return OpenExtraClassConfig (h, classname);
 }
 
 bool Vessel::OpenConfigFile (ifstream &cfgfile) const
@@ -280,6 +310,9 @@ bool Vessel::OpenConfigFile (ifstream &cfgfile) const
 	// next search in $CONFIGDIR
 	cfgfile.open (g_pOrbiter->ConfigPath (cbuf+8));
 	if (cfgfile.good()) return true;
+	cfgfile.clear();
+	// then in ORBITER_CONFIG_PATH's folders
+	if (OpenExtraClassConfig (cfgfile, classname ? classname : name.c_str())) return true;
 	else {
 		cfgfile.clear();
 		LOGOUT_ERR_FILENOTFOUND_MSG(g_pOrbiter->ConfigPath(cbuf + 8), "No vessel class configuration file found for: %s", classname ? classname : name.c_str());
@@ -308,7 +341,7 @@ bool Vessel::OpenClassConfig (ifstream &cfgfile)
 	if (!cfgfile.good()) {
 		cfgfile.clear();
 		cfgfile.open (g_pOrbiter->ConfigPath (cbuf + 8));
-		if (!cfgfile.good()) cfgfile.clear();
+		if (!cfgfile.good()) cfgfile.clear(), OpenExtraClassConfig (cfgfile, classname ? classname : name.c_str());
 	}
 	return true;
 }
@@ -3511,6 +3544,8 @@ UINT Vessel::InsertMesh (const char *mname, UINT idx, const VECTOR3 *ofs)
 
 	meshlist[idx]->hMesh = 0; // no preloaded mesh
 	meshlist[idx]->vismode = MESHVIS_EXTERNAL; // external view only by default
+	meshlist[idx]->meshlin = Matrix (1,0,0, 0,1,0, 0,0,1), meshlist[idx]->meshxf = false; // [parts]
+	meshlist[idx]->collide = 0, meshlist[idx]->hullPts.clear();
 	meshlist[idx]->crc = 0;
 	for (i = 0; i < strlen(mname); i++)
 		*((BYTE*)&meshlist[idx]->crc + (i%4)) += (BYTE)mname[i];
@@ -3539,6 +3574,8 @@ UINT Vessel::InsertMesh (MESHHANDLE hMesh, UINT idx, const VECTOR3 *ofs)
 
 	meshlist[idx]->hMesh = hMesh; // pointer to preloaded mesh
 	meshlist[idx]->vismode = MESHVIS_EXTERNAL; // external view only by default
+	meshlist[idx]->meshlin = Matrix (1,0,0, 0,1,0, 0,0,1), meshlist[idx]->meshxf = false; // [parts]
+	meshlist[idx]->collide = 0, meshlist[idx]->hullPts.clear();
 	meshlist[idx]->crc = (DWORD_PTR)hMesh;
 	mesh_crc += meshlist[idx]->crc; // encode mesh pointer
 	for (i = 0; i < sizeof(ofs); i++)
@@ -4278,7 +4315,14 @@ void Vessel::UpdateThrustForces ()
 			}
 
 			//if (finished && ++killrot_delay > 8) // add a delay to improve performance at high time acceleration
-			if (s0->omega.length() < 1e-5)
+			// (done when still about the axes it can turn: a vessel without a
+			// moment about an axis - a gimballed engine's roll - cannot stop
+			// a drift about it, and the mode would never end)
+			Vector w (s0->omega);
+			if (mam[0] <= 0.0 && mam[1] <= 0.0) w.x = 0.0;
+			if (mam[2] <= 0.0 && mam[3] <= 0.0) w.y = 0.0;
+			if (mam[4] <= 0.0 && mam[5] <= 0.0) w.z = 0.0;
+			if (w.length() < 1e-5)
 				ClrNavMode (NAVMODE_KILLROT);
 
 			//sprintf (DBG_MSG, "vrot: x=%e, y=%e, z=%e", vrot.x, vrot.y, vrot.z);
@@ -4858,15 +4902,19 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 const std::vector<collision::Hull> &Vessel::Hulls () const
 {
 	// (made again when the meshes change)
-	bool valid = hulls_valid && hull_crc == mesh_crc && hull_meshofs.size() == nmesh;
-	for (UINT i = 0; valid && i < nmesh; i++)
+	bool valid = hulls_valid && hull_crc == mesh_crc && hull_meshofs.size() == nmesh && hull_meshlin.size() == nmesh;
+	for (UINT i = 0; valid && i < nmesh; i++) {
 		if (!meshlist[i] || hull_meshofs[i].dist2 (MakeVector (meshlist[i]->meshofs)) > 0.0) valid = false;
+		else for (int k = 0; k < 9; k++) if (hull_meshlin[i].data[k] != meshlist[i]->meshlin.data[k]) { valid = false; break; } // [parts]
+	}
 	if (valid) return hulls;
 
 	hulls.clear();
+	hull_mesh.clear();
 	hull_meshofs.assign (nmesh, Vector(0,0,0));
+	hull_meshlin.assign (nmesh, Matrix (1,0,0, 0,1,0, 0,0,1));
 	for (UINT i = 0; i < nmesh; i++)
-		if (meshlist[i]) hull_meshofs[i] = MakeVector (meshlist[i]->meshofs);
+		if (meshlist[i]) hull_meshofs[i] = MakeVector (meshlist[i]->meshofs), hull_meshlin[i] = meshlist[i]->meshlin;
 	hull_crc = mesh_crc;
 	hulls_valid = true;
 	hull_gen++;
@@ -4875,13 +4923,24 @@ const std::vector<collision::Hull> &Vessel::Hulls () const
 	bool found = collision::ClassHulls (classname, hulls);
 	if (!found && hulls_custom) hulls = custom_hulls, found = true;
 	if (found) {
+		hull_mesh.assign (hulls.size(), -1);
 		for (const collision::Hull &h : hulls) hull_bound = std::max (hull_bound, h.centre.length() + h.radius + collision::SKIN);
 		return hulls;
 	}
 
 	for (UINT i = 0; i < nmesh; i++) {
 		MeshList *ml = meshlist[i];
-		if (!ml || !(ml->vismode & MESHVIS_EXTERNAL)) continue;
+		if (!ml || !(ml->vismode & MESHVIS_EXTERNAL) || ml->collide == 1) continue;
+		if (ml->collide == 2) { // [parts] given hulls (mesh frame)
+			for (const std::vector<Vector> &pts : ml->hullPts) {
+				std::vector<Vector> q;
+				for (const Vector &p : pts) q.push_back (MeshToVessel (i, p));
+				if (q.empty()) continue;
+				hulls.push_back (collision::MakeHull (q));
+				hull_mesh.push_back ((int)i);
+			}
+			continue;
+		}
 		// (the mesh template, or the globally loaded mesh of that name: read
 		// only, and not copied, which would release its textures when deleted)
 		const Mesh *mesh = ml->hMesh ? (const Mesh*)ml->hMesh :
@@ -4895,8 +4954,12 @@ const std::vector<collision::Hull> &Vessel::Hulls () const
 			sprintf (cbuf, "@%p/%u/%u", (void*)ml->hMesh, (unsigned)mesh->nGroup(), (unsigned)nv);
 			key = cbuf;
 		}
-		for (const collision::Hull &h : collision::MeshHulls (key, *mesh))
-			hulls.push_back (collision::Offset (h, hull_meshofs[i]));
+		// (made in the mesh's own frame - cached by the mesh, whatever its
+		// transform - then placed)
+		for (const collision::Hull &h : collision::MeshHulls (key, *mesh)) {
+			hulls.push_back (ml->meshxf ? collision::Transform (h, hull_meshlin[i], hull_meshofs[i]) : collision::Offset (h, hull_meshofs[i]));
+			hull_mesh.push_back ((int)i);
+		}
 	}
 	hull_bound = 0.0;
 	for (const collision::Hull &h : hulls) hull_bound = std::max (hull_bound, h.centre.length() + h.radius + collision::SKIN);
@@ -4914,7 +4977,7 @@ void Vessel::ExternalGroups (std::vector<ExtGroup> &eg) const
 		if (!mesh) continue;
 		for (DWORD g = 0; g < mesh->nGroup(); g++) {
 			const GroupSpec *grp = const_cast<Mesh*>(mesh)->GetGroup (g);
-			if (grp) eg.push_back ({ i, mesh, g, grp, MakeVector (ml->meshofs) });
+			if (grp) eg.push_back ({ i, mesh, g, grp, MakeVector (ml->meshofs), ml->meshlin, ml->meshxf });
 		}
 	}
 }
@@ -4976,13 +5039,16 @@ const structure::Model &Vessel::Structure () const
 		group_tri[{e.mesh, e.group}] = tris.size();
 		for (DWORD k = 0; k + 2 < grp->nIdx; k += 3) {
 			const NTVERTEX *v[3] = { grp->Vtx + grp->Idx[k], grp->Vtx + grp->Idx[k+1], grp->Vtx + grp->Idx[k+2] };
-			tris.push_back ({ Vector (v[0]->x, v[0]->y, v[0]->z) + e.ofs, Vector (v[1]->x, v[1]->y, v[1]->z) + e.ofs,
-				Vector (v[2]->x, v[2]->y, v[2]->z) + e.ofs, (int)e.mesh, (int)e.group });
+			tris.push_back ({ e.P (Vector (v[0]->x, v[0]->y, v[0]->z)), e.P (Vector (v[1]->x, v[1]->y, v[1]->z)),
+				e.P (Vector (v[2]->x, v[2]->y, v[2]->z)), (int)e.mesh, (int)e.group });
 		}
 	}
 	uint64_t seed = 1469598103934665603ull; // (FNV-1a of the name: the same parts each time)
 	for (char c : name) seed = (seed ^ (unsigned char)c) * 1099511628211ull;
-	structure_.Build (h, tris, emass, size, structure::ReadClassConfig (classname), seed);
+	if (structure_explicit) // [parts] the definition's parts and joints
+		structure_.BuildExplicit (h, hull_mesh, tris, emass, size, structure::ReadClassConfig (classname), seed, *structure_explicit);
+	else
+		structure_.Build (h, tris, emass, size, structure::ReadClassConfig (classname), seed);
 
 	// design load cases of the vessel's own forces: the joints carry them
 	// at the design load factor (aerodynamic forces along each axis, shared
@@ -5094,7 +5160,7 @@ int Vessel::BreakPart (int part, double vsep)
 					Vector p[3];
 					for (int j = 0; j < 3; j++) {
 						const NTVERTEX &v = grp->Vtx[grp->Idx[k+j]];
-						p[j] = Vector (v.x + e.ofs.x, v.y + e.ofs.y, v.z + e.ofs.z);
+						p[j] = e.P (Vector (v.x, v.y, v.z));
 					}
 					double a = 0.5 * crossp (p[1]-p[0], p[2]-p[0]).length();
 					Vector sum (p[0] + p[1] + p[2]);
@@ -5104,12 +5170,15 @@ int Vessel::BreakPart (int part, double vsep)
 				}
 				continue;
 			}
-			if (gi < 0) gi = (int)groups.size(), groups.push_back ({ e.meshp, e.group, {}, {}, e.ofs, {} });
+			if (gi < 0) {
+				gi = (int)groups.size(), groups.push_back ({ e.meshp, e.group, {}, {}, e.ofs, {} });
+				groups[gi].lin = e.lin, groups[gi].xf = e.xf, groups[gi].meshIdx = (int)e.mesh; // [parts]
+			}
 			groups[gi].tris.push_back (k / 3);
 			groups[gi].edge.push_back ((sm.TriangleNeighbours (t) & ~pieceMask) ? 1.0f : 0.0f);
 			for (int j = 0; j < 3; j++) {
-				NTVERTEX v = grp->Vtx[grp->Idx[k+j]];
-				v.x += (float)e.ofs.x, v.y += (float)e.ofs.y, v.z += (float)e.ofs.z;
+				// ([parts] placed as the mesh is: a mirrored one's triangles turned over)
+				NTVERTEX v = Debris::Place (grp->Vtx[grp->Idx[k + Debris::Corner (groups[gi], j)]], groups[gi]);
 				groups[gi].vtx.push_back (v);
 				pts[sl].push_back (Vector (v.x, v.y, v.z));
 			}
@@ -5560,7 +5629,10 @@ void Vessel::UpdateStructuralLoads ()
 		if (PartLost ((int)j) || parts[j].strength <= 0.0) continue;
 		double r = L[j].length() / parts[j].strength;
 		part_load[j] = (float)r;
-		if (parts[j].parent == 0 && r > coreMax) coreMax = r, worst = (int)j;
+		// ([parts] a given weak link at the core breaks alone, up to what
+		// the core's side of it is designed for)
+		double rc = parts[j].coreRef > parts[j].strength ? L[j].length() / parts[j].coreRef : r;
+		if (parts[j].parent == 0 && rc > coreMax) coreMax = rc, worst = (int)j;
 	}
 	double g = a.length() / structure::G0;
 	if (coreMax > structure::CORE_FACTOR) {
@@ -5707,8 +5779,8 @@ double Vessel::HeatFraction () const
 	if (sm.Indestructible() || sm.MaxTemp() <= 0.0) return 0.0;
 	double hot = 0.0;
 	for (size_t j = 0; j < part_temp.size() && j < sm.Parts().size(); j++)
-		if (!PartLost ((int)j)) hot = std::max (hot, part_temp[j]);
-	return hot / sm.MaxTemp();
+		if (!PartLost ((int)j) && sm.MaxTemp ((int)j) > 0.0) hot = std::max (hot, part_temp[j] / sm.MaxTemp ((int)j)); // ([parts] each its own)
+	return hot;
 }
 
 void Vessel::UpdateHeating ()
@@ -5746,7 +5818,7 @@ void Vessel::UpdateHeating ()
 		double k = EPS * SIGMA * A;
 		double dT = h * (HEAT_SHARE*q*Ain - k*(T*T*T*T - Ta*Ta*Ta*Ta)) / C / (1.0 + h*4.0*k*T*T*T / C);
 		part_temp[j] = std::max (T + dT, std::min (Ta, T));
-		if (part_temp[j] > sm.MaxTemp() && (hottest < 0 || part_temp[j] > part_temp[hottest])) hottest = (int)j;
+		if (part_temp[j] > sm.MaxTemp ((int)j) && (hottest < 0 || part_temp[j] > part_temp[hottest])) hottest = (int)j;
 	}
 	if (hottest < 0) return;
 	char cbuf[256];
@@ -5774,8 +5846,17 @@ void Vessel::UpdateHeating ()
 
 void Vessel::ApplySavedDamage ()
 {
-	if (saved_lost.empty() && !saved_destroyed) return;
+	if (saved_lost.empty() && saved_lost_names.empty() && !saved_destroyed) return;
 	const std::vector<structure::Part> &parts = Structure().Parts();
+	if (!saved_lost_names.empty()) { // [parts] PART_LOST <id>: by name, whatever the number of parts
+		for (const std::string &n : saved_lost_names) {
+			int j = structure_.PartNamed (n);
+			if (j > 0) saved_lost.push_back (j);
+			else LOGOUT_WARN ("%s: PART_LOST %s: %s", name.c_str(), n.c_str(), j == 0 ? "the root part is not lost alone (DESTROYED): ignored" : "no such part: ignored");
+		}
+		saved_lost_names.clear();
+		saved_nparts = parts.size();
+	}
 	if (saved_nparts != parts.size()) {
 		LOGOUT_WARN ("%s: the damage in the scenario is for %d parts, the vessel has %d: ignored", name.c_str(), (int)saved_nparts, (int)parts.size());
 	} else {
@@ -7499,7 +7580,11 @@ void Vessel::WriteDefault (ostream &ofs) const
 	}
 
 	// parts lost (the number of parts first: they must match when read)
-	if (!part_lost.empty()) {
+	if (!part_lost.empty() && structure_.IsExplicit()) { // [parts] given parts: by their ids
+		const std::vector<structure::Part> &sp = structure_.Parts();
+		for (size_t j = 0; j < part_lost.size() && j < sp.size(); j++)
+			if (part_lost[j]) ofs << "  PART_LOST " << sp[j].name << endl;
+	} else if (!part_lost.empty()) {
 		ofs << "  DAMAGE " << part_lost.size();
 		for (size_t j = 0; j < part_lost.size(); j++)
 			if (part_lost[j]) ofs << ' ' << j;

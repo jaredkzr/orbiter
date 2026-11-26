@@ -78,6 +78,9 @@ namespace collision {
 
 	/// A hull moved by ofs (e.g. a mesh's offset in its vessel)
 	Hull Offset (const Hull &h, const Vector &ofs);
+	/// [parts] A hull placed by a linear map L (rotation times scale, maybe
+	/// mirrored) and then moved by ofs (a mesh's transform in its vessel)
+	Hull Transform (const Hull &h, const Matrix &L, const Vector &ofs);
 
 } // namespace collision
 

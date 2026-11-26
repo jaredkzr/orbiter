@@ -149,8 +149,8 @@ TEST_CASE("Mass properties come from the parts", "[VesselDef]")
 	CHECK_THAT(m.pmi[0], WithinAbs((1000*(1+9.0) + 3000*(4+1.0)) / 4000, 1e-12));
 	CHECK_THAT(m.pmi[1], WithinAbs((1000*(2+9.0) + 3000*(5+1.0)) / 4000, 1e-12));
 	CHECK_THAT(m.pmi[2], WithinAbs((1000*3.0 + 3000*6.0) / 4000, 1e-12));
-	// a part's own cg, not its mesh position
-	d.parts[1].cg = Vec3{0, 0, 0};
+	// a part's own cg, not its mesh position (in the part's frame: 2 m ahead of b's origin)
+	d.parts[1].cg = Vec3{0, 0, 2};
 	m = ComputeMassProps(d);
 	CHECK_THAT(m.cg[2], WithinAbs(0.5, 1e-12));
 }

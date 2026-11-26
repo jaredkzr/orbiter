@@ -2433,6 +2433,8 @@ typedef struct {
 	DWORD nvtx;           ///< number of vertices
 	const float *edge;    ///< for each triangle: 1 at the fracture (charred), 0 not (NULL: none known)
 	VECTOR3 ofs;          ///< the mesh's offset in the piece's frame (the group's vertices are its own plus this)
+	MATRIX3 lin;          ///< the mesh's rotation times scale (the group's vertices are lin times its own plus ofs; the identity unless the vessel set a mesh transform)
+	int mesh;             ///< the mesh's index in the vessel it broke off (-1: not known, e.g. from a scenario)
 } DEBRISGROUP;
 
 #define DEBRIS_ATREST 0x0001 ///< at rest on the ground

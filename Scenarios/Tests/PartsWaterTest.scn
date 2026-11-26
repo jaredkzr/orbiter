@@ -1,0 +1,42 @@
+BEGIN_HYPERDESC
+<h1>A vessel built from parts afloat</h1>
+Over the open Atlantic on a calm sea (run with ORBITER_SEA_WIND=0):
+PartsTest (its meshes rotated, scaled and mirrored) and a ShuttlePB, let
+go 4 m above the water, float upright at rest. PartsTest's displaced
+volume is that of its parts' hulls as placed (measured against the
+ShuttlePB's own), and it floats level across: its mirrored pod floats as
+its other pod.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/PartsWaterTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship W
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET W
+  MODE Extern
+  POS 4 30 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+W:PartsTest
+  STATUS Landed Earth
+  POS -70.0000 28.0000
+  HEADING 0.00
+  TANK main 0.5
+END
+PB:ShuttlePB
+  STATUS Landed Earth
+  POS -70.0015 28.0000
+  HEADING 0.00
+  PRPLEVEL 0:0.500
+END
+END_SHIPS
