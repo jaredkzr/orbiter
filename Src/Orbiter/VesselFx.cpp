@@ -739,17 +739,18 @@ void ExportFx (const VESSEL *cv, vdef::VesselDef &d, std::vector<std::string> &n
 		for (UINT i : exhausts[k]) { PLUMESPEC s; v->GetExhaustPlume(i, &s); ps.push_back(s); }
 		bool agree = true;
 		for (size_t i = 1; i < ps.size(); i++) if (!same(ps[i], ps[0])) agree = false;
+		// (a key that is "auto", the default, is left out, as the canonical writer does)
+		auto put = [](vdef::json &bag, const char *k, const vdef::json &j) { if (!vdef::fx::IsAuto(j)) bag[k] = j; };
 		if (ps.empty() || agree) {
-			t.extra["plume"] = vdef::fx::PlumeJson(PlumeOf(ps.empty() ? Clean(nullptr) : ps[0]));
+			put(t.extra, "plume", vdef::fx::PlumeJson(PlumeOf(ps.empty() ? Clean(nullptr) : ps[0])));
 		} else {
-			t.extra["plume"] = "auto";
 			for (size_t i = 0; i < ps.size() && i < t.exhausts.size(); i++)
-				t.exhausts[i].extra["plume"] = vdef::fx::PlumeJson(PlumeOf(ps[i]));
+				put(t.exhausts[i].extra, "plume", vdef::fx::PlumeJson(PlumeOf(ps[i])));
 		}
 		// sound
 		vdef::fx::Sound s;
 		if (const ThrusterSound *ts = SoundOf(vv, th)) { s.given = true; s.level = ts->level; s.pitch = ts->pitch; s.file = ts->file; }
-		t.extra["sound"] = vdef::fx::SoundJson(s);
+		put(t.extra, "sound", vdef::fx::SoundJson(s));
 		// light
 		vdef::fx::Light l;
 		double inten = 1.0;
@@ -767,7 +768,7 @@ void ExportFx (const VESSEL *cv, vdef::VesselDef &d, std::vector<std::string> &n
 			for (DWORD i = 0; i < v->LightEmitterCount(); i++)
 				if (v->GetLightEmitter(i) == le) lightIds.push_back("light" + std::to_string(i + 1));
 		}
-		t.extra["light"] = vdef::fx::LightJson(l);
+		put(t.extra, "light", vdef::fx::LightJson(l));
 		// gimbal (the nominal direction, not the deflected one)
 		double range, rate;
 		if (v->GetThrusterGimbal(th, &range, &rate)) {

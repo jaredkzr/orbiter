@@ -88,12 +88,15 @@ Plume ParsePlume (const json &j, const std::string &path, std::vector<Finding> *
 // Check every fx key of the definition (called by vdef::Validate)
 void Validate (const VesselDef &def, std::vector<Finding> &findings);
 
-// As JSON, for the writer and the exporter ("auto" when nothing is set)
+// As JSON, for the writer and the exporter ("auto" when nothing is set;
+// fields equal to their defaults left out). The exporter leaves out a key
+// that is "auto" (IsAuto).
 json PlumeJson (const Plume &p);
 json SoundJson (const Sound &s);
 json LightJson (const Light &l);
 json GimbalJson (const Gimbal &g);
 json VesselSoundJson (const VesselSound &s);
+inline bool IsAuto (const json &j) { return j.is_string() && j.get<std::string>() == "auto"; }
 
 } // namespace fx
 } // namespace vdef

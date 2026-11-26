@@ -102,6 +102,27 @@ TEST_CASE("Engine look and sound keys survive a canonical write", "[VesselDefFx]
 	CHECK(fx::SoundJson(fx::Sound()) == "auto");
 	CHECK(fx::LightJson(fx::Light()) == "auto");
 	CHECK(fx::GimbalJson(fx::Gimbal()).is_null());
+	// (fields equal to their defaults are left out)
+	fx::Sound sd; sd.given = true;
+	CHECK(fx::SoundJson(sd) == json::object());
+	sd.pitch = 0.9;
+	CHECK(fx::SoundJson(sd) == json({{"pitch", 0.9}}));
+	fx::Light ld; ld.mode = "spec";
+	CHECK(fx::LightJson(ld) == json::object());
+	ld.range = 300;
+	CHECK(fx::LightJson(ld) == json({{"range", 300.0}}));
+	fx::Gimbal gd; gd.given = true; gd.range = 5;
+	CHECK(fx::GimbalJson(gd) == json({{"range", 5.0}}));
+	CHECK(fx::IsAuto(fx::PlumeJson(fx::Plume())));
+	CHECK_FALSE(fx::IsAuto(fx::LightJson(ld)));
+	// ... and read back as declared
+	Thruster t;
+	t.extra["sound"] = json::object();
+	t.extra["light"] = json::object();
+	fx::ThrusterFx tf = fx::ParseThruster(t);
+	CHECK(tf.sound.given);
+	CHECK(tf.light.mode == "spec");
+	CHECK(tf.light.range == 200.0);
 }
 
 TEST_CASE("Bad engine look and sound keys are reported by path", "[VesselDefFx]")

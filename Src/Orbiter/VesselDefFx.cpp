@@ -270,9 +270,9 @@ json PlumeJson (const Plume &p)
 json SoundJson (const Sound &s)
 {
 	if (!s.given) return "auto";
-	json o = json::object();
-	o["level"] = s.level;
-	o["pitch"] = s.pitch;
+	json o = json::object();  // (defaults left out: {} is a declared sound as synthesized)
+	if (s.level != 1.0) o["level"] = s.level;
+	if (s.pitch != 1.0) o["pitch"] = s.pitch;
 	if (!s.file.empty()) o["file"] = s.file;
 	return o;
 }
@@ -280,12 +280,13 @@ json SoundJson (const Sound &s)
 json LightJson (const Light &l)
 {
 	if (l.mode != "spec") return l.mode;
+	const Light def;           // (defaults left out: {} is a white light of range 200)
 	json o = json::object();
-	o["range"] = l.range;
-	o["colour"] = V(l.colour);
-	o["intensity"] = l.intensity;
+	if (l.range != def.range) o["range"] = l.range;
+	if (l.colour != def.colour) o["colour"] = V(l.colour);
+	if (l.intensity != def.intensity) o["intensity"] = l.intensity;
 	if (l.pos) o["pos"] = V(*l.pos);
-	o["attenuation"] = V(l.attenuation);
+	if (l.attenuation != def.attenuation) o["attenuation"] = V(l.attenuation);
 	return o;
 }
 
@@ -294,7 +295,7 @@ json GimbalJson (const Gimbal &g)
 	if (!g.given) return nullptr;
 	json o = json::object();
 	o["range"] = g.range;
-	o["rate"] = g.rate;
+	if (g.rate != Gimbal().rate) o["rate"] = g.rate;
 	if (!g.animPitch.empty() || !g.animYaw.empty()) {
 		json a = json::object();
 		if (!g.animPitch.empty()) a["pitch"] = g.animPitch;

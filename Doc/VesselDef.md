@@ -518,10 +518,15 @@ exporter writes a `Config/Sound` file's `Anim =` lines there.
 "sound": { "engine_level": 1.2, "rumble": 1.5, "voice": "XRSound-Kestrel.cfg" }
 ```
 
-The exporter writes these keys for any vessel: `"auto"` when nothing is
-declared, the resolved values where a `Config/VK/Plumes` or `Config/Sound`
+The exporter writes these keys where they are not the default: the
+declared or resolved values where a `Config/VK/Plumes` or `Config/Sound`
 file applies (e.g. Atlantis's main engines: `"plume": {"scale": 1.15}`),
 thruster lights on their thrusters, and the class's XRSound cfg as `voice`.
+A key that is `"auto"`, and a field equal to its default (a sound's
+`level` and `pitch` 1, a light's `range` 200, white `colour`,
+`intensity` 1 and default `attenuation`, a gimbal's `rate` 30), is left
+out, as the canonical writer does elsewhere: `"sound": {}` is a sound
+declared as synthesized, `"light": {}` a white light of range 200.
 
 ### Cockpit
 
