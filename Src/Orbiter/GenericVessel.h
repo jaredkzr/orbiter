@@ -25,6 +25,11 @@ std::string DefPath (const char *classname);
 // VESSEL, so a bad definition is not fatal)
 VESSEL *Create (OBJHANDLE hVessel, int flightmodel, const std::string &defpath);
 
+// [creator] The editor's unsaved definition of a class: vessels of the
+// class made while it is set are built from this text, not from the file at
+// defpath (meshes are still found beside the file). Empty text: none.
+void SetDefOverride (const std::string &defpath, const std::string &text);
+
 // Delete one made by Create (VESSEL has no virtual destructor)
 void Destroy (VESSEL *v);
 

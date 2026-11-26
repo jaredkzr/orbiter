@@ -1,0 +1,44 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// =======================================================================
+// Creator mode (the vessel editor): its entry points for the rest of
+// Orbiter. The launchpad's Create page asks for the hangar
+// (RequestHangar); the session loop then runs the hangar and the flights
+// started from it (Orbiter::RunCreator, Creator/HangarSession.cpp);
+// Orbiter::Launch tells it when a session is ready (SessionStarted).
+//
+// Test automation (environment): ORBITER_CREATOR_HANGAR=<Class>[:orbit]
+// opens the hangar at start, without the launchpad; ORBITER_CREATOR_DIR=<dir>
+// (relative to the Orbiter folder) puts new ships there, not in Vessels/.
+// =======================================================================
+
+#ifndef __CREATOR_H
+#define __CREATOR_H
+
+#include <string>
+
+namespace creator {
+
+	/// Where the hangar stands
+	enum Env { GROUND, ORBIT };
+
+	/// The launchpad's: open the hangar for this class when the launchpad closes
+	void RequestHangar (const std::string &cls, Env env);
+	/// A hangar is asked for (the launchpad's, or the environment's at start)
+	bool Requested ();
+
+	/// A session has been set up (Orbiter::Launch): the hangar's user
+	/// interface starts here when the session is the hangar's
+	void SessionStarted ();
+
+	/// Where new ships go: Vessels (tests: ORBITER_CREATOR_DIR, e.g. TestVessels,
+	/// which must be in ORBITER_VESSEL_PATH too)
+	const std::string &ShipsDir ();
+
+	/// The class edited last ("" none): the launchpad's page selects it
+	const std::string &LastClass ();
+
+} // namespace creator
+
+#endif // !__CREATOR_H

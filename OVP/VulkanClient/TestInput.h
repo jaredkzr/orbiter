@@ -21,6 +21,7 @@
 //   wheel <notches>            mouse wheel at the cursor
 //   key <name>                 key press and release (SDL key names: M, F5, Delete, ...)
 //   keydown|keyup <name>       (modifiers: Left Shift, Left Ctrl)
+//   text <string>              typed text (into the focused text field)
 //   screenshot <file>          capture the next frame
 //   lua <code>                 run Lua code; check(name, cond, msg) logs
 //                              PASS/FAIL and counts failures

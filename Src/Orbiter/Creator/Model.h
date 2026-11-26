@@ -1,0 +1,143 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// =======================================================================
+// Creator mode: the editor's model of a ship - the definition being
+// edited (with undo, redo and its saved state), what is selected, the
+// figures and checks shown beside it, and the edits that are more than
+// setting a field (a new ship from a mesh, automatic RCS groups, a mirror
+// twin, touchdown points from the mesh's bounds). Works on the definition
+// alone (VesselDef.h): no session needed, so it is unit tested
+// (Tests/Creator.Model.cpp).
+// =======================================================================
+
+#ifndef __CREATOR_MODEL_H
+#define __CREATOR_MODEL_H
+
+#include "VesselDef.h"
+#include <string>
+#include <vector>
+
+namespace creator {
+
+	using vdef::Vec3;
+
+	// ---- what is selected ------------------------------------------------
+
+	enum class Kind {
+		NONE, GENERAL, MASS, CAMERA,            // the ship
+		TANK, THRUSTER, GROUPS,                 // propulsion
+		GEAR, DOCK, ATTACH,                     // ground and docking
+		AERO,                                   // flight
+		LIGHT, SOUND,                           // look and sound
+		ANIM, ACTION                            // behaviour
+	};
+	struct Selection {
+		Kind kind = Kind::NONE;
+		std::string id;   // the element (a touchdown set's id for GEAR)
+		int point = -1;   // GEAR: the point of the set (-1: the set)
+		bool operator== (const Selection &o) const { return kind == o.kind && id == o.id && point == o.point; }
+		bool operator!= (const Selection &o) const { return !(*this == o); }
+	};
+	/// The element a finding's path names ("thrusters/main/tank" -> the thruster main)
+	Selection SelectionOf (const std::string &path);
+	/// Whether the element still exists
+	bool Exists (const vdef::VesselDef &def, const Selection &s);
+
+	// ---- the document ----------------------------------------------------
+
+	struct Document {
+		vdef::VesselDef def;     // being edited (the inspector writes into it; Commit after)
+		std::string path;        // Vessels/<Class>/vessel.def
+		bool readOnly = false;   // an example ship: Duplicate to edit
+		bool fresh = false;      // made from a mesh just now (the hangar finishes it: aero from the shape)
+
+		/// Read a definition file; false: err says why
+		bool Load (const std::string &path, std::string &err);
+		/// After def was changed: an undo step if it differs from the last step
+		/// (returns true then)
+		bool Commit ();
+		/// Back to the last committed state (an edit abandoned)
+		void Revert ();
+		bool CanUndo () const { return !undo.empty(); }
+		bool CanRedo () const { return !redo.empty(); }
+		void Undo ();
+		void Redo ();
+		/// Unsaved changes
+		bool Dirty () const { return current != saved; }
+		/// Write the file (the canonical writer); false: err says why
+		bool Save (std::string &err);
+		/// The canonical text of the committed state
+		const std::string &Text () const { return current; }
+		/// The folder (Vessels/<Class>)
+		std::string Dir () const;
+
+	private:
+		std::string current, saved;
+		std::vector<std::string> undo, redo;
+		void Set (const std::string &text);
+	};
+
+	// ---- figures ---------------------------------------------------------
+
+	struct Figures {
+		double dry = 0, fuel = 0, full = 0;      // [kg]
+		Vec3 cg{};                               // design frame
+		double dv = 0;                           // main engines, vacuum, full tanks [m/s]
+		double twrMain = 0, twrHover = 0;        // on Earth (sea-level thrust) with full tanks
+		bool hasMain = false, hasHover = false;
+		bool hasCot = false;                     // the main engines' centre of thrust
+		Vec3 cot{}, cotDir{};
+		double cotOffset = 0;                    // the thrust line's distance from the CG [m]
+		bool hasCol = false;                     // the wings' centre of lift (vertical airfoils, by area)
+		Vec3 col{};
+		double colMargin = 0;                    // CG minus CoL along z [m] (> 0: the lift acts behind the CG: stable)
+		double colChord = 0;                     // their mean chord [m]
+	};
+	Figures ComputeFigures (const vdef::VesselDef &def);
+
+	// ---- checks ----------------------------------------------------------
+
+	struct Check {
+		enum Level { ERROR, WARNING, TIP } level;
+		std::string text, path;
+	};
+	/// The definition's validation and the editor's own checks, errors first
+	std::vector<Check> RunChecks (const vdef::VesselDef &def);
+
+	// ---- edits -----------------------------------------------------------
+
+	/// An id not yet used in the list of that kind: base, base2, base3 ...
+	std::string NewId (const vdef::VesselDef &def, Kind kind, const std::string &base);
+	/// Fill the twelve RCS groups from the thrusters' directions and places
+	/// (torque about the CG; those in main, retro or hover are left out).
+	/// Returns how many thrusters were given a group.
+	int AutoRcs (vdef::VesselDef &def);
+	/// The x-mirrored twin's position and direction
+	inline Vec3 MirrorX (const Vec3 &v) { return Vec3{ -v[0], v[1], v[2] }; }
+	/// The id of a twin: main1 -> main2, left -> right, x -> x_m
+	std::string TwinId (const vdef::VesselDef &def, Kind kind, const std::string &id);
+
+	/// A mesh's extent and volume, for a new ship
+	struct MeshInfo {
+		Vec3 lo{}, hi{};    // bounding box (mesh frame) [m]
+		double volume = 0;  // its hulls' volume [m^3]
+		size_t triangles = 0;
+	};
+	/// The density a new ship's empty mass is estimated with [kg/m^3 of hull volume]
+	constexpr double DENSITY = 100.0;
+	double EstimateMass (const MeshInfo &m);
+	/// Touchdown points under a box: a nose point and two mains (wheels), lowest y
+	vdef::TouchdownSet GearFromBounds (const Vec3 &lo, const Vec3 &hi, double mass);
+	/// A new ship: one part with the mesh (its CG the box's centre, its
+	/// inertia a box's), touchdown points under it, a cockpit camera at the
+	/// front top, nothing else
+	vdef::VesselDef Starter (const std::string &cls, const std::string &title, const std::string &mesh,
+		const MeshInfo &m, double mass);
+
+	/// A class name made of letters, digits, '_' and '-' (a folder name)
+	bool ValidClassName (const std::string &cls);
+
+} // namespace creator
+
+#endif // !__CREATOR_MODEL_H

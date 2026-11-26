@@ -409,6 +409,8 @@ private:
 	bool RunLaunchpad (std::string &scenario);  // false: exit the application
 	bool RunBackdrop (std::string &scenario);   // the launchpad over a live scene; false: exit
 	void RunSession (const std::string &scenario);
+	void RunCreator ();                         // [creator] the hangar and the flights started from it (Creator/HangarSession.cpp)
+	bool RunHangar ();                          // [creator] the hangar's session; true: a flight asked for
 	void ApplyVideoSettings ();                 // the window's size and mode from the configuration
 	char platformKstate[256];                   // current key state
 	std::vector<DIDEVICEOBJECTDATA> platformKbuf; // key events since the last frame

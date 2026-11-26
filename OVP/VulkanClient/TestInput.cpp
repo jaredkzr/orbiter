@@ -409,6 +409,18 @@ void TestInput::Step (SDL_Window *window, bool instantOnly)
 			Key (window, args, cmd == "keydown");
 			pc++;
 			return;
+		} else if (cmd == "text") { // [creator] typed text (a text input event)
+			static std::string typed; // (the event points at it until it is handled, the next frame)
+			typed = args;
+			SDL_Event e;
+			SDL_zero (e);
+			e.type = SDL_EVENT_TEXT_INPUT;
+			e.text.timestamp = SDL_GetTicksNS ();
+			e.text.windowID = SDL_GetWindowID (window);
+			e.text.text = typed.c_str ();
+			SDL_PushEvent (&e);
+			pc++;
+			return;
 		} else if (cmd == "screenshot") {
 			screenshot = args;
 			result = Json (args);

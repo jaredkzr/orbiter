@@ -1,0 +1,205 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// Creator mode's model (Src/Orbiter/Creator/Model.h), without a session:
+// automatic RCS groups against the stock ships' hand-made ones, the
+// figures, the checks, a new ship from a mesh's box, the document's undo,
+// redo and saving, and finding paths to selections.
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include "Creator/Model.h"
+#include <cstdio>
+#include <fstream>
+#include <set>
+#include <algorithm>
+#include <cmath>
+
+using namespace creator;
+using Catch::Matchers::WithinRel;
+using Catch::Matchers::WithinAbs;
+
+namespace {
+	vdef::VesselDef Load (const char *cls)
+	{
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		std::string p = std::string (SOURCE_DIR) + "/Vessels/" + cls + "/vessel.def";
+		REQUIRE (vdef::ParseFile (p, d, f));
+		return d;
+	}
+	std::set<std::string> Set (const std::vector<std::string> &v) { return std::set<std::string> (v.begin(), v.end()); }
+}
+
+TEST_CASE ("Auto RCS gives the stock ships' own groups", "[creator]")
+{
+	for (const char *cls : { "ShuttlePBDef", "DGDef" }) {
+		INFO (cls);
+		vdef::VesselDef d = Load (cls);
+		auto stock = d.groups.rcs;
+		int n = AutoRcs (d);
+		CHECK (n > 0);
+		for (const char *g : vdef::RCS_GROUPS) {
+			INFO (g);
+			std::set<std::string> want = stock.count (g) ? Set (stock.at (g)) : std::set<std::string> ();
+			std::set<std::string> got = d.groups.rcs.count (g) ? Set (d.groups.rcs.at (g)) : std::set<std::string> ();
+			// (rotation exactly; translation may use more: the DG leaves its
+			// wingtip thrusters out of up and down, though they push that way)
+			bool translation = std::string (g) == "up" || std::string (g) == "down" || std::string (g) == "left" ||
+				std::string (g) == "right" || std::string (g) == "forward" || std::string (g) == "back";
+			if (std::string (cls) == "DGDef" && translation)
+				CHECK (std::includes (got.begin(), got.end(), want.begin(), want.end()));
+			else CHECK (got == want);
+		}
+	}
+}
+
+TEST_CASE ("Figures", "[creator]")
+{
+	vdef::VesselDef d = Load ("DGDef");
+	Figures f = ComputeFigures (d);
+	vdef::MassProps mp = vdef::ComputeMassProps (d);
+	CHECK_THAT (f.dry, WithinRel (mp.mass, 1e-12));
+	double fuel = 0;
+	for (auto &t : d.tanks) fuel += t.capacity;
+	CHECK_THAT (f.full, WithinRel (mp.mass + fuel, 1e-12));
+	REQUIRE (f.hasMain);
+	CHECK (f.hasHover);
+	CHECK (f.dv > 1000);
+	CHECK (f.twrMain > 0.5);
+	REQUIRE (f.hasCot);
+	CHECK (f.cotOffset < 0.2);      // the DG's main engines push through the CG
+	CHECK (f.cotDir[2] > 0.99);
+	REQUIRE (f.hasCol);
+	CHECK (f.colChord > 0);
+
+	// delta-v by hand for a simple case
+	vdef::VesselDef s;
+	s.className = "T";
+	vdef::Part p; p.id = "core"; p.mass = 1000; p.inertia = Vec3{ 1, 1, 1 };
+	s.parts.push_back (p);
+	vdef::Tank t; t.id = "main"; t.capacity = 1000;
+	s.tanks.push_back (t);
+	vdef::Thruster th; th.id = "e"; th.pos = { 0, 0, -1 }; th.dir = { 0, 0, 1 }; th.thrust = 2e4; th.isp = 3000; th.tank = "main";
+	s.thrusters.push_back (th);
+	s.groups.main = { "e" };
+	Figures g = ComputeFigures (s);
+	CHECK_THAT (g.dv, WithinRel (3000 * std::log (2.0), 1e-12));
+	CHECK_THAT (g.twrMain, WithinRel (2e4 / (2000 * 9.80665), 1e-12));
+}
+
+TEST_CASE ("A new ship from a mesh's box", "[creator]")
+{
+	MeshInfo m;
+	m.lo = { -4, -1.5, -8 };
+	m.hi = { 4, 2, 9 };
+	m.volume = 120;
+	double mass = EstimateMass (m);
+	CHECK_THAT (mass, WithinRel (12000.0, 1e-12));
+	vdef::VesselDef d = Starter ("Kestrel", "Kestrel", "kestrel", m, mass);
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	CHECK_FALSE (vdef::HasErrors (f));
+	REQUIRE (d.gear.sets.size () == 1);
+	CHECK (d.gear.sets[0].points.size () == 3);
+	CHECK (d.gear.sets[0].points[0].pos[1] == -1.5);
+	// it stands: no check says it tips
+	for (const Check &c : RunChecks (d)) {
+		INFO (c.text);
+		CHECK (c.level != Check::ERROR);
+		CHECK (c.text.find ("tips over") == std::string::npos);
+	}
+	// round trip through the canonical text
+	vdef::VesselDef r;
+	REQUIRE (vdef::Parse (vdef::Write (d), r, f));
+	CHECK (vdef::Write (r) == vdef::Write (d));
+	CHECK (ValidClassName ("Kestrel_2-b"));
+	CHECK_FALSE (ValidClassName ("a/b"));
+	CHECK_FALSE (ValidClassName (""));
+}
+
+TEST_CASE ("Checks", "[creator]")
+{
+	MeshInfo m; m.lo = { -1, -1, -1 }; m.hi = { 1, 1, 1 }; m.volume = 8;
+	vdef::VesselDef d = Starter ("C", "C", "c", m, 800);
+	auto has = [&](const char *text) {
+		for (const Check &c : RunChecks (d)) if (c.text.find (text) != std::string::npos) return true;
+		return false;
+	};
+	CHECK (has ("No engines yet"));
+	// a thruster with no tank: the validator's warning; and no tanks at all: an error
+	vdef::Thruster th; th.id = "h"; th.pos = { 0, -1, 0 }; th.dir = { 0, 1, 0 }; th.thrust = 1000; th.isp = 3000;
+	d.thrusters.push_back (th);
+	d.groups.hover = { "h" };
+	std::vector<Check> cs = RunChecks (d);
+	bool tankWarn = false, noTanks = false;
+	for (auto &c : cs) {
+		if (c.path == "thrusters/h/tank" && c.level == Check::WARNING) tankWarn = true;
+		if (c.path == "tanks" && c.level == Check::ERROR) noTanks = true;
+	}
+	CHECK (tankWarn);
+	CHECK (noTanks);
+	CHECK (cs.front ().level == Check::ERROR); // (errors first)
+	// the CG moved outside the footprint
+	d.parts[0].cg = Vec3{ 0, 0, 5 };
+	CHECK (has ("tips over"));
+}
+
+TEST_CASE ("Ids and selections", "[creator]")
+{
+	vdef::VesselDef d = Load ("DGDef");
+	CHECK (NewId (d, Kind::THRUSTER, "main") == "main");
+	CHECK (NewId (d, Kind::THRUSTER, "main1") == "main11");
+	CHECK (NewId (d, Kind::THRUSTER, "booster") == "booster");
+	CHECK (NewId (d, Kind::DOCK, "nose") == "nose1");
+	CHECK (TwinId (d, Kind::LIGHT, "nav_l") == "nav_r1"); // (nav_r is taken)
+	CHECK (TwinId (d, Kind::THRUSTER, "main1") == "main3");
+
+	Selection s = SelectionOf ("thrusters/main1/tank");
+	CHECK (s.kind == Kind::THRUSTER);
+	CHECK (s.id == "main1");
+	s = SelectionOf ("gear/sets/wheels/points/#2");
+	CHECK (s.kind == Kind::GEAR);
+	CHECK (s.id == "wheels");
+	CHECK (s.point == 2);
+	CHECK (Exists (d, s));
+	CHECK (SelectionOf ("groups/rcs/pitchup").kind == Kind::GROUPS);
+	CHECK (SelectionOf ("meta/thumbnail").kind == Kind::GENERAL);
+	CHECK (SelectionOf ("cockpit").kind == Kind::CAMERA);
+	CHECK_FALSE (Exists (d, SelectionOf ("thrusters/nothere")));
+}
+
+TEST_CASE ("The document: undo, redo, saving", "[creator]")
+{
+	std::string path = "Creator.Model.test.def";
+	{
+		std::ofstream o (path);
+		o << vdef::Write (Load ("ShuttlePBDef"));
+	}
+	Document doc;
+	std::string err;
+	REQUIRE (doc.Load (path, err));
+	CHECK_FALSE (doc.Dirty ());
+	CHECK_FALSE (doc.CanUndo ());
+	double m0 = doc.def.parts[0].mass;
+	doc.def.parts[0].mass = m0 + 100;
+	CHECK (doc.Commit ());
+	CHECK_FALSE (doc.Commit ()); // (nothing new)
+	CHECK (doc.Dirty ());
+	doc.def.parts[0].mass = m0 + 200;
+	doc.Revert ();
+	CHECK (doc.def.parts[0].mass == m0 + 100);
+	doc.Undo ();
+	CHECK (doc.def.parts[0].mass == m0);
+	CHECK_FALSE (doc.Dirty ());
+	doc.Redo ();
+	CHECK (doc.def.parts[0].mass == m0 + 100);
+	REQUIRE (doc.Save (err));
+	CHECK_FALSE (doc.Dirty ());
+	Document again;
+	REQUIRE (again.Load (path, err));
+	CHECK (again.def.parts[0].mass == m0 + 100);
+	again.readOnly = true;
+	CHECK_FALSE (again.Save (err));
+	std::remove (path.c_str ());
+}

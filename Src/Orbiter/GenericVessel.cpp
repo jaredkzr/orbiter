@@ -656,11 +656,25 @@ std::string DefPath (const char *classname)
 	return std::string();
 }
 
+// [creator] the editor's unsaved definitions, by file
+static std::map<std::string, std::string> &DefOverrides ()
+{
+	static std::map<std::string, std::string> m;
+	return m;
+}
+
+void SetDefOverride (const std::string &defpath, const std::string &text)
+{
+	if (text.empty()) DefOverrides().erase(defpath);
+	else DefOverrides()[defpath] = text;
+}
+
 VESSEL *Create (OBJHANDLE hVessel, int flightmodel, const std::string &defpath)
 {
 	VesselDef def;
 	std::vector<Finding> f;
-	bool ok = ParseFile(defpath, def, f);
+	auto ov = DefOverrides().find(defpath); // [creator]
+	bool ok = ov != DefOverrides().end() ? Parse(ov->second, def, f) : ParseFile(defpath, def, f);
 	if (ok) Validate(def, f);
 	for (const auto &x : f)
 		if (x.level == Finding::ERROR) LOGOUT_ERR("%s: %s", defpath.c_str(), ToString(x).c_str());

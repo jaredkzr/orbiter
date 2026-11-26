@@ -26,6 +26,7 @@
 #include "Platform.h"
 #include "posix/OrbiterInput.h"
 #include "LaunchpadPosix.h"
+#include "Creator/Creator.h" // [creator]
 #include "DlgMgr.h"
 #include "Keymap.h"
 #include "Replay.h"
@@ -129,7 +130,8 @@ INT Orbiter::Run ()
 	std::string next; // (Restart, Load quicksave: launched at once, launchpad or not)
 	do {
 		if (!next.empty ()) scenario = next, next.clear ();
-		else if (launchpad && !(backdrop () ? RunBackdrop (scenario) : RunLaunchpad (scenario))) break;
+		else if (!creator::Requested () && launchpad && !(backdrop () ? RunBackdrop (scenario) : RunLaunchpad (scenario))) break;
+		if (creator::Requested ()) { RunCreator (); continue; } // [creator] the hangar (the launchpad's Create page)
 		RunSession (scenario);
 		next = TakeRelaunch ();
 		if (launchpad) printf ("Launchpad: session %d closed\n", ++nsession);
@@ -237,6 +239,7 @@ bool Orbiter::RunLaunchpad (std::string &scenario)
 	dlg->DelEntry (&lpdlg);
 	delete dlg;
 
+	if (action == PosixLaunchpad::HANGAR) return true; // [creator] (creator::Requested: the hangar next)
 	if (action != PosixLaunchpad::LAUNCH) return false;
 	scenario = m_pPosixLaunchpad->Scenario ();
 	ApplyVideoSettings ();
@@ -320,6 +323,7 @@ bool Orbiter::RunBackdrop (std::string &scenario)
 		if (std::filesystem::exists (m_pPosixLaunchpad->PreviewScenario (), ec)) scn = m_pPosixLaunchpad->PreviewScenario ();
 	}
 
+	if (action == PosixLaunchpad::HANGAR) return true; // [creator] (creator::Requested: the hangar next)
 	if (action != PosixLaunchpad::LAUNCH) return false;
 	scenario = m_pPosixLaunchpad->Scenario ();
 	ApplyVideoSettings ();

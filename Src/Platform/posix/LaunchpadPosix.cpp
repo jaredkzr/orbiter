@@ -10,6 +10,7 @@
 #include "UiTheme.h"
 #include "IconsLucide.h"
 #include "ScenarioBuilder.h"
+#include "CreatorPage.h" // [creator]
 #include "UiAnchor.h"
 #include <algorithm>
 #include <cmath>
@@ -227,6 +228,7 @@ PosixLaunchpad::~PosixLaunchpad ()
 
 void PosixLaunchpad::ReleaseResources ()
 {
+	if (creator) creator->ReleaseResources (); // [creator]
 	if (image) {
 		if (auto *gc = orbiter->GetGraphicsClient()) gc->clbkReleaseSurface (image);
 		image = NULL;
@@ -237,6 +239,7 @@ void PosixLaunchpad::ReleaseResources ()
 
 void PosixLaunchpad::Refresh ()
 {
+	if (creator) creator->Refresh (); // [creator]
 	frame = 0;
 	scanned = false;
 	modulesScanned = false;
@@ -613,6 +616,13 @@ PosixLaunchpad::Action PosixLaunchpad::Draw (bool backdrop)
 		}
 		break;
 	}
+	case CREATOR: { // [creator]
+		if (!creator) creator = std::make_unique<CreatorPage> (orbiter);
+		CreatorPage::Result r = creator->Draw (x, top, w, h);
+		if (r == CreatorPage::HANGAR) action = HANGAR;
+		else if (r == CreatorPage::FLY) { selScenario = creator->Flight (); scanned = false; action = LAUNCH; }
+		break;
+	}
 	default: break;
 	}
 	if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_Q, false)) exitRequest = true;
@@ -674,8 +684,8 @@ void PosixLaunchpad::DrawHeader (float x, float y, float w)
 
 	// pages, right-aligned, and the power button
 	// (in the header's order: the builder beside the scenarios)
-	static const char *names[NPAGE] = { "Scenarios", "Build", "Settings", "Add-ons", "About" };
-	static const Page pages[NPAGE] = { SCENARIOS, BUILDER, SETTINGS, ADDONS, ABOUT };
+	static const char *names[NPAGE] = { "Scenarios", "Build", "Create", "Settings", "Add-ons", "About" }; // [creator] Create
+	static const Page pages[NPAGE] = { SCENARIOS, BUILDER, CREATOR, SETTINGS, ADDONS, ABOUT };
 	float gap = ui::Px (30);
 	ui::PushFont (f.medium, ui::SIZE_LARGE);
 	float tw = 0;

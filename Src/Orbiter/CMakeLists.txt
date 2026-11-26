@@ -186,6 +186,17 @@ set(common_src
 	${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
 )
 
+# [creator] Creator mode (the vessel editor, Creator/): a list of its own, for merging
+set(creator_src
+	Creator/Model.cpp
+	Creator/Viewport.cpp
+	Creator/HangarSession.cpp
+	Creator/HangarUI.cpp
+	Creator/HangarView.cpp
+	Creator/Inspector.cpp
+)
+list(APPEND common_src ${creator_src})
+
 set(Orbiter_includes
 	${CMAKE_CURRENT_SOURCE_DIR}
 	${CMAKE_SOURCE_DIR}/Src/Platform
@@ -258,4 +269,7 @@ configure_file(about.hpp.in about.hpp @ONLY)
 # The vessel definition sources (and only they) include the vendored JSON parser
 set_source_files_properties(VesselDef.cpp VesselDefExpr.cpp VesselDefExport.cpp VesselDefAero.cpp GenericVessel.cpp GenericParts.cpp GenericBehaviour.cpp
 	VesselDefLogic.cpp GenericVesselLogic.cpp VesselDefFx.cpp VesselFx.cpp
+	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+# [creator] (the editor works on vessel definitions)
+set_source_files_properties(${creator_src}
 	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
