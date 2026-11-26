@@ -67,6 +67,34 @@ local function main()
 	end
 	check("single", same and pd:get_partcount() > 1, string.format("ShuttlePBDef has the ShuttlePB's %d automatic parts", pc:get_partcount()))
 
+	-- ---- per-part collision: none, given hulls (a definition written here)
+	os.execute("mkdir -p Vessels/PartsCollideTest")
+	local f = io.open("Vessels/PartsCollideTest/vessel.def", "w")
+	f:write([==[{ "format": 1, "class": "PartsCollideTest", "meta": {"description": "Written by Script/Tests/PartsTest.lua"}, "size": 4,
+	  "parts": [ {"id": "core", "mesh": "ShuttlePB", "mass": 500, "inertia": [2, 2, 1]},
+	             {"id": "ghost", "parent": "core", "mesh": "Cyl", "pos": [3, 0, 0], "mass": 50, "inertia": "auto", "collision": "none"},
+	             {"id": "box", "parent": "core", "mesh": "Cyl", "pos": [-3, 0, 0], "rot": [0, 0, 90], "mass": 50, "inertia": "auto",
+	              "collision": {"hulls": [ [[-1, 0, -1], [1, 0, -1], [-1, 1, -1], [1, 1, -1], [-1, 0, 1], [1, 0, 1], [-1, 1, 1], [1, 1, 1]] ]},
+	              "drag": {"cw": 1, "area": 2}} ] }
+]==])
+	f:close()
+	local sk = a:get_status(1)
+	sk.rpos = vec.add(sk.rpos, {x = 0, y = 3000, z = 0}) -- (well away from the others)
+	local hk = oapi.create_vessel("K", "PartsCollideTest", sk)
+	check("collision", hk ~= nil, "PartsCollideTest created from the written definition")
+	if hk then
+		local k = vessel.get_interface(hk)
+		local kp = parts(k)
+		local nh = 0
+		for i = 0, k:get_partcount() - 1 do nh = nh + kp[i].nhull end
+		check("collision", kp.ghost ~= nil and kp.ghost.nhull == 0 and kp.box ~= nil and kp.box.nhull == 1 and nh == k:get_collisionhullcount(),
+			string.format("\"none\": %s hulls, given: %s hull (of %d)", kp.ghost and kp.ghost.nhull or "-", kp.box and kp.box.nhull or "-", k:get_collisionhullcount()))
+		-- (its "auto" centre of gravity: the given hull's centroid, turned with the part)
+		check("collision", kp.box ~= nil and kp.box.cg.x < kp.core.cg.x - 2, string.format("the given hull's part on its side (cg x %.2f)", kp.box and kp.box.cg.x or 0))
+		oapi.del_vessel(hk)
+		proc.wait_frames(1)
+	end
+
 	-- ---- another vessel meets the fin's hulls: B let drift down onto A
 	-- from 7 m above its fin, same attitude, at 0.3 m/s
 	local sa = a:get_status(2)
