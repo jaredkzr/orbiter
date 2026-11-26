@@ -1,0 +1,61 @@
+BEGIN_HYPERDESC
+<h1>Docked stacks afloat</h1>
+A Space Shuttle stack (orbiter, external tank and two boosters, docked) and
+two delta-gliders docked nose to nose are let go just above a calm sea (no
+wind: no swell). Each vessel of a stack meets the water on its own (its
+buoyancy, drag and slam summed onto the stack): the stacks must float at
+the surface, come to rest, and stay docked, with the damage model on or
+off (Script/Tests/StackFloatTest).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/StackFloatTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship REF
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET REF
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+STS:Atlantis
+  STATUS Orbiting Earth
+  RPOS 3221640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  AROT 110.000 -10.000 80.000
+  PRPLEVEL 0:1.000000
+  CONFIGURATION 1
+  GEAR 0 0.0000
+END
+PAIRA:DeltaGlider
+  STATUS Orbiting Earth
+  RPOS 3231640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  AROT 0 0 0
+  PRPLEVEL 0:0.200 1:1.000
+  DOCKINFO 0:0,PAIRB
+END
+PAIRB:DeltaGlider
+  STATUS Orbiting Earth
+  RPOS 3231640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  AROT 0 0 0
+  PRPLEVEL 0:0.200 1:1.000
+  DOCKINFO 0:0,PAIRA
+END
+REF:ShuttlePB
+  STATUS Landed Earth
+  POS -70.0000 28.0000
+  HEADING 0.00
+  PRPLEVEL 0:0.500
+END
+END_SHIPS

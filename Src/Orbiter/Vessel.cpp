@@ -48,6 +48,7 @@
 #include "Cities.h"
 #include "Debris.h"
 #include "Replay.h"
+#include "StackBreak.h"
 #include <fstream>
 #include <functional>
 #include <random>
@@ -5446,6 +5447,7 @@ void Vessel::UpdateStructuralLoads ()
 	Vector tau (Amom + contact_tau);
 	Vector alpha (tau.x / I.x, tau.y / I.y, tau.z / I.z);
 	const Vector &w = s0->omega;
+	StackBreak::AttachmentLoads (this, a, alpha, w); // (its payloads: torn loose when overloaded)
 	double mextra = mass - StructMass(); // (propellant and payloads: at the core)
 
 	// the load of each joint: what accelerates the parts beyond it beyond
@@ -5713,6 +5715,7 @@ void Vessel::ApplySavedDamage ()
 void Vessel::Destroy (const char *reason)
 {
 	if (destroyed || supervessel || attach) return;
+	StackBreak::ParentDestroyed (this, reason); // (its payloads let go: StackBreak.h)
 	const std::vector<structure::Part> &parts = Structure().Parts();
 	if (part_lost.size() != parts.size()) part_lost.assign (parts.size(), 0);
 	destroyed = true;

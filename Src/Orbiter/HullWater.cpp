@@ -384,10 +384,10 @@ double Submerged (const Model &m, const Vector &p0, const Vector &up, Vector *ce
 {
 	double vol = 0.0;
 	Vector c;
-	const double v = m.h * m.h * m.h;
 	for (const Cell &x : m.cells) {
+		const double hc = x.s > 0.0 ? x.s : m.h, v = hc * hc * hc;
 		double d = dotp (p0 - x.c, up); // (depth of the centre)
-		double f = std::clamp (0.5 + d / m.h, 0.0, 1.0);
+		double f = std::clamp (0.5 + d / hc, 0.0, 1.0);
 		if (f <= 0.0) continue;
 		vol += f * x.w * v;
 		c += x.c * (f * x.w * v);

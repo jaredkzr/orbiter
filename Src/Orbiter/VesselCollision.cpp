@@ -346,7 +346,23 @@ void VesselCollider::Resolve (double h)
 	std::vector<Vector> P, L;
 	std::vector<contact::Body> pre (bodies); // (the velocities before)
 	contact::Solve (pts, bodies, h, &P, &L);
-	for (VesselBase *v : dynamic) v->ContactsResolved (pts, index[v], h, &pre);
+	// (docked stacks first: one whose docks fail in the step (StackBreak.h)
+	// takes none of its contacts' response, nor do the bodies it touched -
+	// nor their loads: its pieces meet them on their own in the next step)
+	std::vector<char> skip (bodies.size(), 0);
+	for (VesselBase *v : dynamic)
+		if (v->IsStack ()) v->ContactsResolved (pts, index[v], h, &pre);
+	for (VesselBase *v : dynamic) {
+		if (!v->StackBreaking ()) continue;
+		int i = index[v];
+		skip[i] = 1;
+		for (const contact::Point &p : pts) {
+			if (p.a == i && p.b >= 0) skip[p.b] = 1;
+			if (p.b == i && p.a >= 0) skip[p.a] = 1;
+		}
+	}
+	for (VesselBase *v : dynamic)
+		if (!v->IsStack () && !skip[index[v]]) v->ContactsResolved (pts, index[v], h, &pre);
 	// (who touches whom: the Docking MFD shows a vessel pressed against its target)
 	for (size_t k = 0; k < pts.size(); k++) {
 		const contact::Point &p = pts[k];
@@ -364,7 +380,7 @@ void VesselCollider::Resolve (double h)
 		bool touched = P[i].length() || L[i].length() || b.vp.length() || b.wp.length();
 		v->contact_force = tmul (v->StartState().R, P[i]/h);
 		v->contact_moment = tmul (v->StartState().R, L[i]/h);
-		if (!touched) continue;
+		if (!touched || skip[i]) continue;
 		// (close to a planet's surface: positions relative to the turning ground)
 		bool ground = v->proxybody && v->sp.alt < 2.0*v->Size() + 1e3;
 		v->ApplyContactVelocity (bodies[i], h, ground);

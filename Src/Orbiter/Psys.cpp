@@ -23,6 +23,7 @@
 #include "Element.h"
 #include "Vessel.h"
 #include "SuperVessel.h"
+#include "StackBreak.h"
 #include "Log.h"
 #include "Audio/AudioSystem.h"
 
@@ -549,6 +550,7 @@ size_t PlanetarySystem::AddVessel (Vessel *_vessel)
 bool PlanetarySystem::DelVessel (Vessel *_vessel)
 {
 	collider.Forget (_vessel);
+	StackBreak::Forget (_vessel);
 	size_t i;
 	for (i = 0; i < vessels.size(); i++) {
 		if (vessels[i] == _vessel)
@@ -1012,6 +1014,7 @@ void PlanetarySystem::FinaliseUpdate ()
 	for (i = 0; i < bodies.size(); i++) bodies[i]->EndStateUpdate ();
 	for (Debris *d : debris) d->EndStateUpdate ();
 	for (i = 0; i < supervessels.size(); i++) supervessels[i]->PostUpdate ();
+	StackBreak::Execute (); // (docked stacks torn apart in the step, payloads let go)
 	for (i = 0; i < vessels.size(); i++) vessels[i]->PostUpdate ();
 	for (Debris *d : debris) d->PostUpdate ();
 	for (size_t j = debris.size(); j-- > 0; )

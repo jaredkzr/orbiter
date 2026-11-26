@@ -364,6 +364,7 @@ public:
 	void clbkSaveState (FILEHANDLE scn);
 	void clbkPostCreation ();
 	void clbkFocusChanged (bool getfocus, OBJHANDLE hNewVessel, OBJHANDLE hOldVessel);
+	void clbkDockEvent (int dock, OBJHANDLE mate);
 	void clbkPreStep (double simt, double simdt, double mjd);
 	bool clbkPlaybackEvent (double simt, double event_t, const char *event_type, const char *event);
 	int  clbkConsumeBufferedKey (DWORD key, bool down, char *kstate);
