@@ -9,7 +9,11 @@ file wins over `Config/Vessels/<Class>.cfg`, which may then be absent.
 The reader is `Src/Orbiter/VesselDef.{h,cpp}` (parse, validate, write),
 the runtime `Src/Orbiter/GenericVessel.{h,cpp}`, the exporter
 `Src/Orbiter/VesselDefExport.cpp` (`VESSEL::ExportDefinition`, Lua
-`v:export_def(path)`). Unit tests: `Tests/VesselDef.Format.cpp`.
+`v:export_def(path)`), the behaviour (channels, animations, actions)
+`Src/Orbiter/GenericBehaviour.{h,cpp}` with the expression and key
+parser `Src/Orbiter/VesselDefExpr.{h,cpp}`. Unit tests:
+`Tests/VesselDef.Format.cpp`. An example with behaviour:
+`Vessels/DGDef` (a delta-glider defined by data).
 
 ## Conventions
 
@@ -20,7 +24,7 @@ the runtime `Src/Orbiter/GenericVessel.{h,cpp}`, the exporter
 - **Unknown keys are kept.** Any key the reader does not know, at any level,
   is stored with its object and written back unchanged. The validator
   reports it (a warning, or an info for the sections reserved for later
-  stages: `structure`, `hydro`, `actions`, `logic`, `collision`,
+  stages: `structure`, `hydro`, `logic`, `collision`,
   `plumes`).
 - **Stable ids.** Every element of a list has an `id` (a string, unique
   within its list). Elements refer to each other by id, never by position;
@@ -61,6 +65,8 @@ the runtime `Src/Orbiter/GenericVessel.{h,cpp}`, the exporter
 | `attachments` | [Attachment] | | attachment points |
 | `lights` | [Light] | | beacons, point and spot lights |
 | `animations` | [Animation] | | mesh animations |
+| `switches` | [Switch] | | crew switches (`switch:<id>`) |
+| `actions` | [Action] | | what keys (and later panels) do |
 | `cockpit` | Cockpit | | camera |
 
 ### meta
@@ -179,8 +185,9 @@ positions, `"rcs": "auto"`, is stage 5.)
   (rotation axis and sense); `delay` [s] from neutral to full; `anim` the
   animation id it drives.
 - **Drag element**: an extra drag `factor` at `ref`, scaled by a value in
-  0..1. `channel` names what drives it (stage 2, e.g. `anim:gear`); until
-  channels exist the fixed `value` (default 0) is used.
+  0..1. `channel` is a channel expression that drives it (e.g.
+  `anim:gear`: the gear's drag grows as it comes down); without one the
+  fixed `value` (default 0) is used.
 - **body**: Orbiter's legacy aero model and body data: `cw` (drag
   coefficients for +z, -z, x and y motion; used only by vessels without
   airfoils), `wingAspect`, `wingEffectiveness`, `crossSections` [m²]
@@ -226,16 +233,30 @@ tables). Angles in degrees with `Deg` in the key, slopes per radian.
 A touchdown set is at least three points (the first three not in a line,
 they define the vessel's ground plane); `stiffness` [N/m], `damping`
 [N s/m], `mu` (lateral friction), `muLng` (longitudinal friction of the
-first three points, the "wheels"). Format 1 uses the first set. A set's
-`when` (a channel expression, stage 2) chooses the set in use, e.g. gear
-up or down. Without a set Orbiter's three default points apply.
-`wheelBrake`: maximum brake force [N]; `nosewheelSteering`.
+first three points, the "wheels"). Without a set Orbiter's three default
+points apply. `wheelBrake`: maximum brake force [N]; `nosewheelSteering`.
+
+Several sets switch by channels: each step the set in use is the first
+whose `when` (a channel expression) holds, else the first set without a
+`when` (or `"when": "default"`); a set's `nosewheelSteering` applies
+while it is in use. The DGDef's gear:
+
+```json
+"sets": [ { "id": "wheels", "when": "anim:gear >= 1", "nosewheelSteering": true, "points": [...] },
+          { "id": "belly", "nosewheelSteering": false, "points": [...] } ]
+```
+
+A vessel on the ground whose set changes is set down on the new points
+(raising the gear on the ground drops a DGDef onto its belly).
 
 ### Dock
 
 `id`, `pos`, `dir` (approach direction, out of the port), `rot` (the
 port's "up", perpendicular to `dir`), `ids` (true: an instrument docking
-system transmitter), `idsChannel` (0..639).
+system transmitter), `idsChannel` (0..639), `requires` (a channel
+expression: the port captures only while it holds, e.g.
+`"anim:nosecone >= 1"`; while it does not, the port is solid, and a
+vessel meeting it collides instead of docking).
 
 ### Attachment
 
@@ -255,31 +276,137 @@ decides what may attach); `loose`.
   "intensity": 1, "visibility": "external", "on": false }
 ```
 
-`type` `beacon`, `point` or `spot`; `on` (lit at creation). Beacon:
+`type` `beacon`, `point` or `spot`; `on` (lit at creation; or a channel
+expression that switches it each step, e.g. `"switch:nav"`,
+`"switch:landing == 2"`). Beacon:
 `shape` (`compact`, `diffuse`, `star`), `colour`, `size` [m], `falloff`,
 strobe `period`, `duration`, `tofs` [s] (period 0: steady). Point and
 spot: `range` [m], `attenuation` (constant, linear, quadratic), colours,
-`intensity` (0..1), `visibility` (`external`, `cockpit`, `always`); spot:
+`intensity` (0..1, or a channel expression it follows, e.g.
+`"group:main"` for an engine glow), `visibility` (`external`, `cockpit`, `always`); spot:
 `dir`, `umbra` and `penumbra` (full cone angles, degrees).
 
 ### Animation
 
 ```json
-{ "id": "elevator", "initial": 0.5, "components": [
-    { "id": "elev_l", "part": "core", "groups": [2], "type": "rotate",
-      "ref": [-1.3, -0.725, -1.5], "axis": [-0.9619, -0.2735, 0], "angle": -30,
-      "range": [0, 1], "parent": null } ] }
+{ "id": "gear", "initial": 1, "start": 1, "duration": 6.6667, "sound": "gear", "legacyKey": "GEAR",
+  "components": [
+    { "part": "core", "groups": ["NWheelStrut1", "NWheelStrut2"], "type": "rotate",
+      "ref": [0, -1.048, 8.561], "axis": [1, 0, 0], "angle": -95, "range": [0.3, 1] } ] }
 ```
 
-`initial`: the state the mesh is modelled in. A component moves `groups`
-(mesh group indices) of its `part`'s mesh: `rotate` (`ref`, `axis`,
-`angle` in degrees), `translate` (`shift`) or `scale` (`ref`, `scale`),
-over the animation states `range` [from, to]. `ref` and `shift` are in the
-part's mesh frame. `parent` names another component (by its `id`) whose
-motion this one follows. Format 1 creates the animations (control
-surfaces drive theirs); animation state, actions and keys are stage 2.
-Mesh groups by *label* (the `.msh` LABEL names) instead of index are
-planned.
+| key | type | default | meaning |
+|---|---|---|---|
+| `id` | string | required | also its channel, `anim:<id>` |
+| `initial` | number | 0 | the state the mesh is modelled in |
+| `start` | number | `initial` | the state at creation |
+| `duration` | number | | [s] from 0 to 1; 0: at once |
+| `loop` | bool | false | `play` runs it round and round |
+| `sound` | string | | `motor`, `door`, `gear` (`none`): the actuator's sound while it moves (`oapiAudioAnimation`) |
+| `soundLevel` | number | 1 | |
+| `legacyKey` | string | | a module's scenario keyword, read as `<key> <state> <speed>` (the DG's `GEAR`, `NOSECONE`): a module vessel's scenario lines work for its definition |
+| `components` | [Component] | | |
+
+A component moves `groups` of its `part`'s mesh: mesh group LABELs (the
+`.msh` file's `LABEL` lines, strings) or group indices (integers), mixed
+as needed; `rotate` (`ref`, `axis`, `angle` in degrees), `translate`
+(`shift`) or `scale` (`ref`, `scale`), over the animation states `range`
+[from, to]. `ref` and `shift` are in the part's mesh frame. `parent`
+names another component (by its `id`) whose motion this one follows.
+
+The exporter writes a module's animations as created: groups by LABEL
+where the mesh file has one (else by index), and an animation's state at
+export as its `start`; durations, keys and actions are the module's code
+and are not captured.
+
+**The core runs an animation** that has a `duration` or a `start`, a
+`legacyKey`, or that an action moves: it has a state (0..1), a target
+and a speed (1/`duration`), and is OPENING, CLOSING, OPEN, CLOSED,
+STOPPED (part-way, at rest) or PLAYING (a loop). Other animations are
+left to what drives them (a control surface's `anim`).
+
+### Switch
+
+`{"id": "landing", "label": "Landing / docking light", "positions": 3, "initial": 0}`
+
+A value the crew sets (`switch:<id>`): `initial` (0), `positions` (2: off
+and on). Toggling steps to the next position, round.
+
+### Action
+
+```json
+{ "id": "gear", "label": "Landing gear up/down", "key": "G",
+  "do": {"toggle": "gear"}, "enabledWhen": "!contact || anim:gear >= 1", "event": "GEAR" }
+{ "id": "lights", "key": ["Ctrl+N", "Shift+Num 0"],
+  "do": [ {"toggle": "switch:nav"}, {"set": "switch:landing", "value": 0} ] }
+```
+
+| key | type | meaning |
+|---|---|---|
+| `id` | string | required |
+| `label` | string | the key sheet's text (default the id) |
+| `key` | string or [string] | `G`, `Ctrl+B`, `Shift+Num 0`, `Alt+F1`, `Num .`, `Space`, `Up` ... (Orbiter's keymap names such as `NUMPAD0` too); modifiers `Ctrl+`, `Alt+`, `Shift+` must match exactly |
+| `do` | object or [object] | the effects, in order |
+| `enabledWhen` | string | a channel expression; the key does nothing while it does not hold |
+| `event` | string | the flight recorder's event type (default `ACTION`) |
+
+Effects: `{"toggle": "<anim>"}` (open or opening: close; else open, as
+the DG's gear); `{"set": "<anim>", "value": v}` (move to v);
+`{"play": "<anim>"}` (open; a `loop` animation runs on);
+`{"stop": "<anim>"}`; the same with `switch:<id>` and `state:<id>`
+(toggle: the next position; set: the value);
+`{"thrusterGroup": "<group>", "level": l}` or `"add": dl` (`main`,
+`retro`, `hover`, the twelve RCS names, user groups);
+`{"lua": "fn"}` (reserved for logic.lua, not run by this build). An
+animation may be named `gear` or `anim:gear`.
+
+- **Keys.** The focus vessel's actions take their keys before Orbiter's
+  own (as a module's `clbkConsumeBufferedKey`); a key whose action is not
+  enabled is used up all the same.
+- **The key sheet** (Alt+F1) lists a definition vessel's actions with
+  keys, `label` and key names, instead of a `<class>.keys` file.
+- **Recording.** Each action run is recorded as `<event> <id> <v1> <v2>
+  ...`, the values its effects resolved to (the new target, position or
+  level), e.g. `GEAR gear 0`. Played back (`clbkPlaybackEvent`), the
+  values are applied as recorded: no toggling, no `enabledWhen`.
+
+### Channels and expressions
+
+A **channel** is one named value of the vessel:
+
+| channel | value |
+|---|---|
+| `anim:<id>` | the animation's state, 0..1 |
+| `switch:<id>` | the switch's position |
+| `state:<id>` | a `logic.state` value |
+| `thruster:<id>` | the thruster's level |
+| `group:<name>` | a thruster group's level (`main`, `retro`, `hover`, RCS names, user groups) |
+| `tank:<id>` | the tank's fill, 0..1 |
+| `dock:<id>` | 1 while the port is docked |
+| `landed`, `contact` | 1 while landed (at rest), while touching the ground |
+| `dynp`, `alt`, `mach`, `airspeed` | dynamic pressure [Pa], altitude [m], Mach number, airspeed [m/s] |
+
+An **expression** combines them: numbers, `true`/`false`, channel names,
+comparisons `<` `<=` `>` `>=` `==` `!=`, `!`, `&&`, `||` and parentheses.
+Its value is a number (a comparison or logical operator gives 0 or 1; a
+number counts as true when it is not 0); a bare channel gives its value.
+Expressions are used by `when`, `enabledWhen`, `requires`, a light's
+`on` and `intensity`, and a drag element's `channel`. The validator
+checks the syntax and that every channel exists. Bindings are evaluated
+after each step; a drag element's value lives in a slot the vessel owns
+(the core reads it by pointer), so nothing outside the vessel dangles.
+
+**State values** are declared under `logic.state` (stage 3 lets Lua set
+them; actions can already): `[{"id": "mode", "type": "int",
+"default": 0, "saved": true}]`.
+
+**From code:** `oapiVesselChannel (hVessel, name, &value)`,
+`oapiSetVesselChannel (hVessel, name, value)` (`anim:` sets the target:
+it moves at its speed; `switch:`, `state:` at once),
+`oapiVesselAction (hVessel, id)`; in Lua `v:get_channel(name)`,
+`v:set_channel(name, value)`, `v:do_action(id)`. (Also new:
+`oapiSetRecorder (on, name)`, Lua `oapi.set_recorder(on [, name])`, the
+flight recorder from code.)
 
 ### Engine look and sound
 
@@ -335,20 +462,19 @@ up to `range` degrees from `dir`, at up to `rate` deg/s (30; 0: at once),
 to give the rotation the attitude controls ask for: the rotation groups'
 levels (autopilots, keys on a vessel with attitude thrusters) and, on the
 vessel in focus, the manual controls. A thruster at the CG turns nothing.
-`anim` names the animation to turn with it; animations have no state yet,
-so it is kept and not driven.
+`anim` names the animation to turn with it; it is kept and not driven yet
+(one animation cannot show a two-axis deflection; see the fx report).
 
 **Top-level `sound`**: the keys of `Config/Sound/<class>.cfg`
 (`engine_level`, `engine_pitch`, `rumble`, `whine`, `crackle`, `rcs_level`,
-`rcs_pitch`, `air_level`, `contact_level`: factors 0..10),
-`animations` (`{ "<animation id>": "motor"|"door"|"gear" | {"kind", "level"} }`:
-a motor's sound while it moves), and `voice`, an XRSound cfg (beside the
-definition, else in `XRSound/`) read in place of `XRSound/XRSound-<class>.cfg`
-(callouts, animation sounds, engine files).
+`rcs_pitch`, `air_level`, `contact_level`: factors 0..10) and `voice`, an
+XRSound cfg (beside the definition, else in `XRSound/`) read in place of
+`XRSound/XRSound-<class>.cfg` (callouts, animation sounds, engine files).
+An animation's motor sound is the animation's own `sound` (Animation); the
+exporter writes a `Config/Sound` file's `Anim =` lines there.
 
 ```json
-"sound": { "engine_level": 1.2, "rumble": 1.5, "animations": {"gear": "gear"},
-           "voice": "XRSound-Kestrel.cfg" }
+"sound": { "engine_level": 1.2, "rumble": 1.5, "voice": "XRSound-Kestrel.cfg" }
 ```
 
 The exporter writes these keys for any vessel: `"auto"` when nothing is
@@ -371,7 +497,19 @@ and adds id-addressed lines and the definition's hash:
   DEFHASH 9f3a01c4be2d77e0
   TANK main 0.85
   THRUST main 0.5
+  ANIM gear 0.5950 CLOSING
+  ANIM nosecone 1.0000 OPEN
+  ANIM airbrake 0.3000 OPENING 0.6000
+  SWITCH nav 1
+  STATE mode 2
 ```
+
+`ANIM <id> <state> <OPENING|CLOSING|OPEN|CLOSED|STOPPED|PLAYING> [<target>]`
+for each animation the core runs (the target only when it is not the
+end the animation moves to), `SWITCH <id> <value>` for each switch,
+`STATE <id> <value>` for each saved state. A vessel saved mid-way goes on
+moving when loaded. An `ANIM` line by index (`ANIM 2 1.0 OPEN`) and an
+animation's `legacyKey` line (`GEAR 1 0.15`) are read too.
 
 `DEFHASH` is the hash of the canonical definition (64-bit FNV-1a). On
 load, a different hash (the class changed since the save) is logged and
@@ -384,11 +522,14 @@ are still read.
 - Parts beyond rigid meshes with offsets: `transform.rot`/`scale`, `nodes`,
   `mirrorOf`, per-part `structure`, `collision`, `drag` (stages 5, C6, C7).
 - `inertia: "auto"`, `collision: "auto"`, `drag: "auto"`, `rcs: "auto"`.
-- Channels and the expression grammar; `gear.sets[].when`, drag element
-  `channel`, light `intensity` bound to a channel (stage 2, C3).
-- `actions` (keys, events, toggles), animation state and save (stage 2, C4).
+- `DOCKINFO`, `IDS` and `ATTACHED` scenario lines are still by index
+  (the core reads them across vessels).
+- Exhaust and particle levels bound to channels; light position and
+  direction bound to channels (`SetPositionRef`/`SetDirectionRef`).
+- Lua actions (`{"lua": "fn"}`) and Lua setting `state:` values (stage 3).
+- Panel widgets bound to actions and channels (`cockpit.panel2d`).
 - Airfoil `lua` models (stage 3); automatic aero from shape (`GetAutoAero`, the aero work) as a model type.
-- A gimbal's `anim` (needs animation state, the behaviour lane).
+- A gimbal's `anim` (kept, not driven yet).
 - `structure`, `hydro` (stage 5 and later).
 - `cockpit.mfds`, `panel2d`, `vc` (stage 6), `logic` and Lua hooks
   (stage 3).

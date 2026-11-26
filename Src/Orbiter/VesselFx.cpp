@@ -600,11 +600,6 @@ void ApplyDef (VESSEL *v, const vdef::VesselDef &def, const std::map<std::string
 		fx->hasSound = true;
 		fx->sound.tune = vs.tune;
 		fx->sound.source = defPath;
-		for (const auto &a : vs.animations) {
-			auto it = anims.find(a.anim);
-			if (it == anims.end()) { LOGOUT_WARN("Vessel class %s: sound: no animation \"%s\"", cls, a.anim.c_str()); continue; }
-			fx->sound.anims.push_back({it->second, AnimKind(a.kind), a.level});
-		}
 		if (!vs.voice.empty()) {
 			std::string f = FileExists(dir + "/" + vs.voice) ? dir + "/" + vs.voice : "XRSound/" + vs.voice;
 			if (!FileExists(f) && FileExists(vs.voice)) f = vs.voice;
@@ -622,9 +617,9 @@ void ApplyDef (VESSEL *v, const vdef::VesselDef &def, const std::map<std::string
 				if (k.first == d.first && k.second != d.second)
 					LOGOUT_WARN("Vessel class %s: sound/%s = %g in the definition wins over %s (%g)", cls, d.first.c_str(), d.second, fpath.c_str(), k.second);
 		for (const auto &k : fanims)
-			for (const auto &d : fx->sound.anims)
-				if (k.anim == d.anim)
-					LOGOUT_WARN("Vessel class %s: the definition's sound of animation %u wins over %s", cls, d.anim, fpath.c_str());
+			for (const vdef::Animation &a : def.animations)
+				if (!a.sound.empty() && anims.count(a.id) && anims.at(a.id) == k.anim)
+					LOGOUT_WARN("Vessel class %s: animation %s's sound in the definition wins over %s", cls, a.id.c_str(), fpath.c_str());
 	}
 	if (nPlume + nSound + nLight + nGimbal || vs.given)
 		LOGOUT("Vessel class %s: engine look and sound declared: %d plumes, %d sounds, %d lights, %d gimbals%s",
@@ -717,11 +712,13 @@ void ExportFx (const VESSEL *cv, vdef::VesselDef &d, std::vector<std::string> &n
 		}
 	}
 	vs.tune = tune;
+	// (animations' sounds: on the animations, the behaviour lane's "sound" key)
 	for (const auto &a : anims) {
-		static const char *kind[4] = {"", "motor", "door", "gear"};
+		static const char *kind[4] = {"none", "motor", "door", "gear"};
 		std::string id = "anim" + std::to_string(a.anim); // (the exporter's ids)
-		if (!d.FindAnimation(id)) { notes.push_back("sound: animation " + std::to_string(a.anim) + " is not exported (its sound is dropped)"); continue; }
-		vs.animations.push_back({id, kind[std::clamp(a.kind, 0, 3)], a.level});
+		auto it = std::find_if(d.animations.begin(), d.animations.end(), [&](const vdef::Animation &x) { return x.id == id; });
+		if (it == d.animations.end()) { notes.push_back("sound: animation " + std::to_string(a.anim) + " is not exported (its sound is dropped)"); continue; }
+		if (it->sound.empty()) { it->sound = kind[std::clamp(a.kind, 0, 3)]; it->soundLevel = a.level; }
 	}
 	std::string voice = VoiceCfgOf(d.className);
 	if (!voice.empty()) {
@@ -734,7 +731,7 @@ void ExportFx (const VESSEL *cv, vdef::VesselDef &d, std::vector<std::string> &n
 		orbiter::platform::ResolvePathInPlace(buf);
 		if (FileExists(buf)) vs.voice = std::string("XRSound-") + d.className + ".cfg";
 	}
-	if (!vs.tune.empty() || !vs.animations.empty() || !vs.voice.empty())
+	if (!vs.tune.empty() || !vs.voice.empty())
 		d.extra["sound"] = vdef::fx::VesselSoundJson(vs);
 }
 

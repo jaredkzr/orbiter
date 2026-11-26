@@ -8,6 +8,9 @@
 // touchdown set, lights, body aero, control surfaces, animations, camera).
 // Every element is kept in an id -> handle table; the scenario state is
 // written by id (TANK, THRUST) with the definition's hash (DEFHASH).
+// Stage 2: the behaviour (channels, animations run by the core, actions on
+// keys, recorded and played back, ANIM / SWITCH / STATE lines, bindings to
+// drag, touchdown sets, docks and lights) is GenericBehaviour.cpp's.
 
 #include "GenericVessel.h"
 #include "Orbiter.h"
@@ -15,8 +18,11 @@
 #include "VesselDef.h"
 #include "VesselDefAero.h"
 #include "VesselFx.h" // (fx lane)
+#include "VesselDefExpr.h"
+#include "GenericBehaviour.h"
 #include "Log.h"
 #include "Platform.h"
+#include "Psys.h"
 #include <cmath>
 #include <cstring>
 #include <deque>
@@ -26,6 +32,7 @@
 #include <sstream>
 
 extern Orbiter *g_pOrbiter;
+extern PlanetarySystem *g_psys;
 
 using namespace vdef;
 
@@ -94,6 +101,12 @@ public:
 	void clbkSetClassCaps (FILEHANDLE cfg) override;
 	void clbkSaveState (FILEHANDLE scn) override;
 	void clbkLoadStateEx (FILEHANDLE scn, void *status) override;
+	void clbkPostCreation () override;
+	void clbkPostStep (double simt, double simdt, double mjd) override;
+	int clbkConsumeBufferedKey (DWORD key, bool down, char *kstate) override;
+	bool clbkPlaybackEvent (double simt, double event_t, const char *event_type, const char *event) override;
+
+	generic_vessel::Behaviour *GetBehaviour () { return behaviour.get(); }
 
 private:
 	// a design-frame position, about the centre of gravity
@@ -116,6 +129,8 @@ private:
 	std::map<std::string, ATTACHMENTHANDLE> attachH;
 	std::map<std::string, BEACONLIGHTSPEC*> beaconH;
 	std::map<std::string, LightEmitter*> lightH;
+	std::map<std::string, THGROUP_HANDLE> userGroupH;
+	std::map<std::string, std::string> meshFile;  // part id -> mesh file path (for group labels)
 
 	// storage the API keeps pointers to
 	std::deque<BEACONLIGHTSPEC> beaconSpec;
@@ -123,6 +138,8 @@ private:
 	std::deque<std::vector<UINT>> groupStore;
 	std::vector<std::unique_ptr<MGROUP_TRANSFORM>> transforms;
 	std::deque<double> dragValue;
+
+	std::unique_ptr<generic_vessel::Behaviour> behaviour; // (stage 2: made at the end of clbkSetClassCaps)
 };
 
 std::string GenericVessel::MeshName (const std::string &mesh) const
@@ -161,6 +178,7 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 		UINT idx = AddMesh(name.c_str(), &ofs);
 		SetMeshVisibilityMode(idx, VisMode(p.visibility));
 		meshIdx[p.id] = idx;
+		meshFile[p.id] = g_pOrbiter->MeshPath(name.c_str());
 	}
 
 	// ---- tanks
@@ -194,11 +212,11 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	}
 
 	// ---- thruster groups
-	auto group = [&](const std::vector<std::string> &ids, THGROUP_TYPE type) {
-		if (ids.empty()) return;
+	auto group = [&](const std::vector<std::string> &ids, THGROUP_TYPE type) -> THGROUP_HANDLE {
+		if (ids.empty()) return NULL;
 		std::vector<THRUSTER_HANDLE> h;
 		for (const auto &id : ids) h.push_back(thrusterH[id]);
-		CreateThrusterGroup(h.data(), (int)h.size(), type);
+		return CreateThrusterGroup(h.data(), (int)h.size(), type);
 	};
 	group(def.groups.main, THGROUP_MAIN);
 	group(def.groups.retro, THGROUP_RETRO);
@@ -207,7 +225,7 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 		auto it = def.groups.rcs.find(RCS_GROUPS[i]);
 		if (it != def.groups.rcs.end()) group(it->second, (THGROUP_TYPE)(THGROUP_ATT_PITCHUP + i));
 	}
-	for (const auto &u : def.groups.user) group(u.second, THGROUP_USER);
+	for (const auto &u : def.groups.user) userGroupH[u.first] = group(u.second, THGROUP_USER);
 
 	// ---- animations (before the control surfaces, which drive them)
 	BuildAnimations();
@@ -248,7 +266,8 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	if (b.yawMomentScale) SetYawMomentScale(*b.yawMomentScale);
 	if (b.trimScale) SetTrimScale(*b.trimScale);
 
-	// ---- gear: the first touchdown set
+	// ---- gear: the first touchdown set (the behaviour chooses by `when`
+	// once the vessel's state is known: GenericBehaviour.cpp)
 	if (!def.gear.sets.empty()) {
 		const TouchdownSet &s = def.gear.sets[0];
 		std::vector<TOUCHDOWNVTX> v(s.points.size());
@@ -307,6 +326,11 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	if (def.cockpit.cameraPos) SetCameraOffset(P(*def.cockpit.cameraPos));
 	if (def.cockpit.cameraDir) SetCameraDefaultDirection(Unit(*def.cockpit.cameraDir));
 
+	// ---- behaviour (stage 2)
+	generic_vessel::Tables tb{&animIdx, &tankH, &thrusterH, &dockH, &beaconH, &lightH, &userGroupH, &dragValue, mp.cg};
+	behaviour.reset(new generic_vessel::Behaviour(this, def, tb));
+	behaviour->SetClassCaps();
+
 	LOGOUT("Vessel class %s: built from %s (%d parts, %d tanks, %d thrusters; empty mass %g kg, CG [%g %g %g])",
 		cls, defPath.c_str(), (int)def.parts.size(), (int)def.tanks.size(), (int)def.thrusters.size(),
 		mp.mass, mp.cg[0], mp.cg[1], mp.cg[2]);
@@ -338,6 +362,18 @@ void GenericVessel::BuildAnimations ()
 			if (ok) {
 				groupStore.emplace_back(c.groups.begin(), c.groups.end());
 				std::vector<UINT> &g = groupStore.back();
+				if (!c.groupLabels.empty()) { // mesh group LABELs: from the part's mesh file
+					static std::map<std::string, std::map<std::string, int>> labelCache;
+					const std::string &file = meshFile[c.part];
+					auto lc = labelCache.find(file);
+					if (lc == labelCache.end()) lc = labelCache.emplace(file, ReadMeshGroupLabels(file)).first;
+					for (const auto &l : c.groupLabels) {
+						auto gi = lc->second.find(l);
+						if (gi != lc->second.end()) g.push_back((UINT)gi->second);
+						else LOGOUT_WARN("Vessel class %s: animation component of part %s: the mesh %s has no group labelled \"%s\"",
+							def.className.c_str(), c.part.c_str(), file.c_str(), l.c_str());
+					}
+				}
 				UINT *gp = g.empty() ? nullptr : g.data();
 				MGROUP_TRANSFORM *t;
 				if (c.type == "rotate") t = new MGROUP_ROTATE(mesh, gp, (UINT)g.size(), V(c.ref), Unit(c.axis), (float)(c.angle * RAD));
@@ -370,6 +406,7 @@ void GenericVessel::clbkSaveState (FILEHANDLE scn)
 		snprintf(line, sizeof(line), "  THRUST %s %.6g", t.id.c_str(), lvl);
 		oapiWriteLine(scn, line);
 	}
+	if (behaviour) behaviour->SaveState(scn); // ANIM, SWITCH, STATE
 }
 
 void GenericVessel::clbkLoadStateEx (FILEHANDLE scn, void *status)
@@ -399,7 +436,7 @@ void GenericVessel::clbkLoadStateEx (FILEHANDLE scn, void *status)
 			for (; i < def.thrusters.size(); i++) if (def.thrusters[i].id == id) { found = true; break; }
 			if (found) thrust.push_back({i, v});
 			else LOGOUT_WARN("Vessel %s (%s): no thruster \"%s\" in the definition (line skipped)", GetName(), cls, id);
-		} else {
+		} else if (!(behaviour && behaviour->ParseLine(line))) { // (ANIM, SWITCH, STATE, an animation's legacy key)
 			ParseScenarioLineEx(line, status); // (the core's lines, the old index lines too)
 		}
 	}
@@ -422,9 +459,64 @@ void GenericVessel::clbkLoadStateEx (FILEHANDLE scn, void *status)
 	}
 }
 
+void GenericVessel::clbkPostCreation ()
+{
+	if (behaviour) behaviour->PostCreation();
+}
+
+void GenericVessel::clbkPostStep (double simt, double simdt, double mjd)
+{
+	if (behaviour) behaviour->PostStep(simt, simdt);
+}
+
+int GenericVessel::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
+{
+	return behaviour ? behaviour->ConsumeBufferedKey(key, down, kstate) : 0;
+}
+
+bool GenericVessel::clbkPlaybackEvent (double simt, double event_t, const char *event_type, const char *event)
+{
+	return behaviour ? behaviour->PlaybackEvent(event_type, event) : false;
+}
+
 // =======================================================================
 
 namespace generic_vessel {
+
+// The GenericVessel's behaviour, if hVessel is one
+static Behaviour *Of (OBJHANDLE hVessel)
+{
+	if (!hVessel || !g_psys || !g_psys->isVessel((Vessel*)hVessel)) return nullptr;
+	Vessel *vs = (Vessel*)hVessel;
+	if (!vs->DefCreated()) return nullptr;
+	return static_cast<GenericVessel*>(vs->GetModuleInterface())->GetBehaviour();
+}
+
+bool GetChannel (OBJHANDLE hVessel, const char *name, double &value)
+{
+	Behaviour *b = Of(hVessel);
+	return b && name && b->Channel(name, value);
+}
+
+bool SetChannel (OBJHANDLE hVessel, const char *name, double value)
+{
+	Behaviour *b = Of(hVessel);
+	return b && name && b->SetChannel(name, value);
+}
+
+bool RunAction (OBJHANDLE hVessel, const char *id)
+{
+	Behaviour *b = Of(hVessel);
+	return b && id && b->RunAction(id);
+}
+
+bool KeyHelp (OBJHANDLE hVessel, std::vector<std::pair<std::string, std::string>> &rows)
+{
+	Behaviour *b = Of(hVessel);
+	if (!b) return false;
+	rows = b->KeyHelp();
+	return true;
+}
 
 std::string DefPath (const char *classname)
 {
@@ -458,3 +550,22 @@ void Destroy (VESSEL *v)
 }
 
 } // namespace generic_vessel
+
+// The API (OrbiterAPI.h): a definition vessel's channels and actions
+DLLEXPORT bool oapiVesselChannel (OBJHANDLE hVessel, const char *name, double *value)
+{
+	double v = 0;
+	if (!generic_vessel::GetChannel(hVessel, name, v)) return false;
+	if (value) *value = v;
+	return true;
+}
+
+DLLEXPORT bool oapiSetVesselChannel (OBJHANDLE hVessel, const char *name, double value)
+{
+	return generic_vessel::SetChannel(hVessel, name, value);
+}
+
+DLLEXPORT bool oapiVesselAction (OBJHANDLE hVessel, const char *action)
+{
+	return generic_vessel::RunAction(hVessel, action);
+}

@@ -9,6 +9,8 @@
 #define __GENERICVESSEL_H
 
 #include <string>
+#include <utility>
+#include <vector>
 #include "OrbiterAPI.h"
 
 class VESSEL;
@@ -25,6 +27,16 @@ VESSEL *Create (OBJHANDLE hVessel, int flightmodel, const std::string &defpath);
 
 // Delete one made by Create (VESSEL has no virtual destructor)
 void Destroy (VESSEL *v);
+
+// A definition vessel's behaviour (stage 2; false if hVessel is not one,
+// or the name is unknown): channels by name (anim:gear, switch:nav,
+// landed, ...); setting anim:<id> sets its target (it moves at its
+// speed), switch:<id> and state:<id> their values; actions by id
+// (enabledWhen applies); the key sheet's rows (label, keys)
+bool GetChannel (OBJHANDLE hVessel, const char *name, double &value);
+bool SetChannel (OBJHANDLE hVessel, const char *name, double value);
+bool RunAction (OBJHANDLE hVessel, const char *id);
+bool KeyHelp (OBJHANDLE hVessel, std::vector<std::pair<std::string, std::string>> &rows);
 
 } // namespace generic_vessel
 

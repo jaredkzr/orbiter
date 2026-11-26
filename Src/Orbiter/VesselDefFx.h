@@ -10,7 +10,7 @@
 //   thrusters[].sound    "auto" | { level, pitch, file }
 //   thrusters[].light    "auto" | "none" | { range, colour, intensity, pos, attenuation }
 //   thrusters[].gimbal   null | { range, rate, anim }
-//   sound                { engine_level, ..., animations: { <anim id>: kind | {kind, level} }, voice }
+//   sound                { engine_level, ..., voice }   (an animation's sound: animations[].sound)
 //
 // The keys live in the elements' "extra" bags (VesselDef keeps unknown keys),
 // so the core reader needs no change: this file parses, validates and
@@ -63,7 +63,7 @@ struct Gimbal {
 	bool given = false;
 	double range = 0.0;              // [deg]
 	double rate = 30.0;              // [deg/s] (0: at once)
-	std::string anim;                // animation id (driven when animations have state; kept)
+	std::string anim;                // animation id (kept; not driven yet)
 };
 
 struct ThrusterFx {
@@ -74,16 +74,9 @@ struct ThrusterFx {
 	Gimbal gimbal;
 };
 
-struct AnimSound {
-	std::string anim;                // animation id
-	std::string kind;                // motor | door | gear
-	double level = 1.0;
-};
-
 struct VesselSound {
 	bool given = false;
 	std::vector<std::pair<std::string, double>> tune;  // TUNE_KEYS
-	std::vector<AnimSound> animations;
 	std::string voice;               // an XRSound cfg (beside the def, or under XRSound/)
 };
 

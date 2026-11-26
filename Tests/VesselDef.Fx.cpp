@@ -27,8 +27,7 @@ static const char *DEF = R"({
   ],
   "groups": {"main": ["main"], "rcs": {"pitchup": ["rcs"]}},
   "animations": [ {"id": "gimbal"}, {"id": "gear"} ],
-  "sound": {"engine_level": 1.2, "rumble": 1.5, "animations": {"gear": "gear", "gimbal": {"kind": "motor", "level": 0.5}},
-            "voice": "XRSound-FxKestrel.cfg"}
+  "sound": {"engine_level": 1.2, "rumble": 1.5, "voice": "XRSound-FxKestrel.cfg"}
 })";
 
 static bool Has (const std::vector<Finding> &f, Finding::Level lvl, const std::string &path)
@@ -82,9 +81,6 @@ TEST_CASE("Engine look and sound keys parse", "[VesselDefFx]")
 	CHECK(s.given);
 	REQUIRE(s.tune.size() == 2);
 	CHECK(s.tune[0].first == "engine_level");
-	REQUIRE(s.animations.size() == 2);
-	CHECK(s.animations[1].kind == "motor");
-	CHECK_THAT(s.animations[1].level, WithinAbs(0.5, 1e-12));
 	CHECK(s.voice == "XRSound-FxKestrel.cfg");
 }
 
@@ -138,6 +134,6 @@ TEST_CASE("Bad engine look and sound keys are reported by path", "[VesselDefFx]"
 	CHECK(Has(f, Finding::ERROR, "thrusters/main/gimbal/anim"));
 	CHECK(Has(f, Finding::ERROR, "sound/engine_level"));
 	CHECK(Has(f, Finding::ERROR, "sound/rumble"));
-	CHECK(Has(f, Finding::ERROR, "sound/animations/nope"));
+	CHECK(Has(f, Finding::WARNING, "sound/animations"));   // (an animation's own "sound")
 	CHECK(Has(f, Finding::WARNING, "sound/bass"));
 }

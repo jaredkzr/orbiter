@@ -206,21 +206,7 @@ VesselSound ParseSound (const VesselDef &def, std::vector<Finding> *findings)
 			if (!it->is_string()) out.Error(p, "must be a file name (an XRSound cfg)");
 			else s.voice = it->get<std::string>();
 		} else if (k == "animations") {
-			if (!it->is_object()) { out.Error(p, "must be an object: { <animation id>: \"motor\"|\"door\"|\"gear\" | {kind, level} }"); continue; }
-			for (auto a = it->begin(); a != it->end(); ++a) {
-				AnimSound as;
-				as.anim = a.key();
-				std::string ap = p + "/" + a.key();
-				if (a->is_string()) as.kind = a->get<std::string>();
-				else if (a->is_object()) {
-					Unknown(*a, {"kind", "level"}, ap, out);
-					Str(*a, "kind", ap, out, as.kind);
-					if (Num(*a, "level", ap, out, as.level) && as.level < 0) out.Error(ap + "/level", "must be >= 0");
-				} else { out.Error(ap, "must be a kind or {kind, level}"); continue; }
-				if (as.kind != "motor" && as.kind != "door" && as.kind != "gear") { out.Error(ap, "kind must be motor, door or gear"); continue; }
-				if (!def.FindAnimation(as.anim)) out.Error(ap, "no animation \"" + as.anim + "\"");
-				s.animations.push_back(as);
-			}
+			out.Warn(p, "not used: an animation's sound is its own \"sound\" and \"soundLevel\" (animations[])");
 		} else out.Warn(p, "unknown key: kept, not used");
 	}
 	return s;
@@ -238,7 +224,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 			out.Info(p + "/plume", "the thruster has no exhausts: nothing is drawn for it");
 		if (x.gimbal.given && !x.gimbal.anim.empty()) {
 			if (!def.FindAnimation(x.gimbal.anim)) out.Error(p + "/gimbal/anim", "no animation \"" + x.gimbal.anim + "\"");
-			else out.Info(p + "/gimbal/anim", "animations have no state in this build: the gimbal turns the thrust, not the mesh");
+			else out.Info(p + "/gimbal/anim", "not driven yet: the gimbal turns the thrust, not the mesh");
 		}
 	}
 	ParseSound(def, &findings);
@@ -304,14 +290,6 @@ json VesselSoundJson (const VesselSound &s)
 {
 	json o = json::object();
 	for (const auto &t : s.tune) o[t.first] = t.second;
-	if (!s.animations.empty()) {
-		json a = json::object();
-		for (const auto &x : s.animations) {
-			if (x.level == 1.0) a[x.anim] = x.kind;
-			else a[x.anim] = json{{"kind", x.kind}, {"level", x.level}};
-		}
-		o["animations"] = a;
-	}
 	if (!s.voice.empty()) o["voice"] = s.voice;
 	return o;
 }

@@ -1202,6 +1202,7 @@ void Interpreter::LoadAPI ()
 		{"openfile", oapi_openfile},
 		{"closefile", oapi_closefile},
 		{"savescenario", oapi_savescenario},
+		{"set_recorder", oapi_set_recorder},
 		{"writeline", oapi_writeline},
 		// {"writelog", oapi_writelog}, // see "write_log" above!
 		// {"writelogv", oapi_writelogv}, //  ???
@@ -8892,6 +8893,24 @@ Note: The file name is always calculated relative from the default orbiter scena
 @tparam string desc scenario description
 @treturn boolean _true_ if scenario could be written successfully, _false_ if an error occurred.
 */
+/***
+Start or stop the flight recorder (fork addition).
+
+@function set_recorder
+@tparam bool on true: start recording, false: stop
+@tparam[opt] string name the recording's name (Flights/<name>/ and
+  Scenarios/Playback/<name>.scn); default the scenario's. An existing
+  recording of that name is replaced.
+@treturn bool true if the recorder is now as asked
+*/
+int Interpreter::oapi_set_recorder (lua_State* L)
+{
+	bool on = lua_toboolean(L, 1);
+	const char *name = lua_gettop(L) >= 2 && lua_isstring(L, 2) ? lua_tostring(L, 2) : NULL;
+	lua_pushboolean(L, oapiSetRecorder(on, name));
+	return 1;
+}
+
 int Interpreter::oapi_savescenario (lua_State* L)
 {
 	ASSERT_STRING(L, 1);

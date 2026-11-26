@@ -186,8 +186,9 @@ struct TouchdownPoint {
 
 struct TouchdownSet {
 	std::string id;
-	std::string when;                // "" or "default": the set in use (stage 1 uses the first)
+	std::string when;                // a channel expression: the first set whose `when` holds is used; "" or "default": the fallback
 	std::vector<TouchdownPoint> points;
+	std::optional<bool> nosewheelSteering; // while the set is in use
 	json extra = json::object();
 };
 
@@ -203,6 +204,7 @@ struct Dock {
 	Vec3 pos{}, dir{0, 0, 1}, rot{0, 1, 0};
 	bool ids = false;                // instrument docking system transmitter
 	std::optional<int> idsChannel;   // 0..639
+	std::string requires_;           // a channel expression: the port captures only while it holds ("" always)
 	json extra = json::object();
 };
 
@@ -220,6 +222,7 @@ struct Light {
 	std::string type;                // beacon | point | spot
 	Vec3 pos{};
 	bool on = true;
+	std::string onWhen;              // "on" given as a channel expression ("" none: the fixed `on`)
 	// beacon
 	std::string shape = "compact";   // compact | diffuse | star
 	Vec3 colour{1, 1, 1};
@@ -231,6 +234,7 @@ struct Light {
 	double umbra = 30, penumbra = 45; // full cone angles [deg]
 	Vec4 diffuse{1, 1, 1, 0}, specular{1, 1, 1, 0}, ambient{0, 0, 0, 0};
 	double intensity = 1.0;
+	std::string intensityChannel;    // "intensity" given as a channel expression ("" none: the fixed value)
 	std::string visibility = "external"; // external | cockpit | always
 	json extra = json::object();
 };
@@ -239,6 +243,7 @@ struct AnimComponent {
 	std::string id;                  // optional; needed only as a parent
 	std::string part;                // the part whose mesh it moves ("" none: a transform-only component)
 	std::vector<int> groups;         // mesh group indices
+	std::vector<std::string> groupLabels; // mesh group LABELs (resolved against the part's mesh file)
 	std::string type;                // rotate | translate | scale
 	Vec3 ref{}, axis{1, 0, 0}, shift{}, scale{1, 1, 1};  // in the part's (mesh) frame
 	double angle = 0;                // rotate [deg]
@@ -250,7 +255,40 @@ struct AnimComponent {
 struct Animation {
 	std::string id;
 	double initial = 0;              // state the mesh is modelled in
+	std::optional<double> start;     // state at creation (default: initial)
+	std::optional<double> duration;  // [s] from 0 to 1: the core runs the animation (actions, ANIM lines)
+	bool loop = false;               // "play" runs it round and round (0..1, again from 0)
+	std::string sound;               // motor | door | gear | none: the actuator's sound while it moves
+	double soundLevel = 1.0;
+	std::string legacyKey;           // a module's scenario keyword read as "<key> <state> <speed>" (e.g. GEAR)
 	std::vector<AnimComponent> components;
+	json extra = json::object();
+};
+
+struct Switch {                      // a switch: a value 0..positions-1 the crew sets (switch:<id>)
+	std::string id;
+	std::string label;
+	double initial = 0;
+	int positions = 2;
+	json extra = json::object();
+};
+
+struct ActionEffect {                // one thing an action does
+	std::string op;                  // toggle | set | play | stop | thrusterGroup | lua
+	std::string target;              // animation id (or anim:<id>), switch:<id>, state:<id>; a thruster group; a Lua function
+	std::optional<double> value;     // set: the value; thrusterGroup: the level
+	std::optional<double> add;       // thrusterGroup: a change of level
+	json extra = json::object();
+};
+
+struct Action {
+	std::string id;
+	std::string label;               // for the key sheet and panels
+	std::vector<std::string> keys;   // "G", "Ctrl+B" (one or several)
+	std::vector<ActionEffect> effects;
+	bool doList = false;             // "do" was written as a list
+	std::string enabledWhen;         // a channel expression ("" always)
+	std::string event;               // the recorder's event type (default ACTION)
 	json extra = json::object();
 };
 
@@ -282,6 +320,8 @@ struct VesselDef {
 	std::vector<Attachment> attachments;
 	std::vector<Light> lights;
 	std::vector<Animation> animations;
+	std::vector<Switch> switches;
+	std::vector<Action> actions;
 	Cockpit cockpit;
 	json extra = json::object();     // unknown and deferred top-level keys
 
@@ -290,6 +330,8 @@ struct VesselDef {
 	const Tank *FindTank (const std::string &id) const;
 	const Thruster *FindThruster (const std::string &id) const;
 	const Animation *FindAnimation (const std::string &id) const;
+	const Switch *FindSwitch (const std::string &id) const;
+	const Action *FindAction (const std::string &id) const;
 };
 
 // Mass properties composed from the parts (parallel-axis theorem; the

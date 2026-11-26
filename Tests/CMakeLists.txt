@@ -151,25 +151,25 @@ set_tests_properties(Water.Hydro PROPERTIES TIMEOUT 120)
 
 # Vessel definitions (Vessels/<Class>/vessel.def): parse, validate, write
 add_executable(VesselDef.Format VesselDef.Format.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
 target_include_directories(VesselDef.Format PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(VesselDef.Format PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(VesselDef.Format Catch2::Catch2WithMain)
 set_target_properties(VesselDef.Format PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME VesselDef.Format COMMAND $<TARGET_FILE:VesselDef.Format>)
 set_tests_properties(VesselDef.Format PROPERTIES TIMEOUT 60)
-# ... and a command-line tool for them (check, fmt, mass, hash)
 # ... the engine look and sound keys (VesselDefFx)
 add_executable(VesselDef.Fx VesselDef.Fx.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
 target_include_directories(VesselDef.Fx PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_link_libraries(VesselDef.Fx Catch2::Catch2WithMain)
 set_target_properties(VesselDef.Fx PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME VesselDef.Fx COMMAND $<TARGET_FILE:VesselDef.Fx>)
 set_tests_properties(VesselDef.Fx PROPERTIES TIMEOUT 60)
 
+# ... and a command-line tool for them (check, fmt, mass, hash)
 add_executable(VesselDefTool ${CMAKE_SOURCE_DIR}/Utils/VesselDefTool/VesselDefTool.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
 target_include_directories(VesselDefTool PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 set_target_properties(VesselDefTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 
@@ -423,6 +423,23 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.VesselDefLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED VdefRoundtrip)
+	# ... their behaviour (stage 2): keys, animations, bindings, docking; saved
+	# mid-animation and loaded; recorded and played back; landing on the gear or the belly
+	set_tests_properties(Scenario.VesselDefBehaviourTest PROPERTIES TIMEOUT 120 FIXTURES_SETUP VdefBehaviourRoundtrip ENVIRONMENT "ORBITER_DAMAGE=0")
+	add_test(
+		NAME "Scenario.VesselDefBehaviourLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/VdefBehaviourRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.VesselDefBehaviourLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED VdefBehaviourRoundtrip ENVIRONMENT "ORBITER_DAMAGE=0")
+	set_tests_properties(Scenario.VesselDefRecordTest PROPERTIES TIMEOUT 60 FIXTURES_SETUP VdefRecording ENVIRONMENT "ORBITER_DAMAGE=0")
+	add_test(
+		NAME "Scenario.VesselDefPlaybackTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Playback/VdefRecord.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.VesselDefPlaybackTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED VdefRecording ENVIRONMENT "ORBITER_DAMAGE=0")
+	set_tests_properties(Scenario.VesselDefLandingTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
 	set_tests_properties(Scenario.WaterSinkTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 	set_tests_properties(Scenario.WaterWarpTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0")
 	# docked stacks (StackBreak.h): crashing - apart at their docks with the
