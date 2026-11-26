@@ -5,6 +5,11 @@ class cfg: `Vessels/<Class>/vessel.def`, with the class's meshes (and later
 textures, sounds and an optional `logic.lua`) beside it. When the file
 exists, Orbiter builds the vessel itself (a *generic vessel*, no DLL); the
 file wins over `Config/Vessels/<Class>.cfg`, which may then be absent.
+Definitions are looked for in `Vessels/`, then in the folders of the
+environment variable `ORBITER_VESSEL_PATH` (relative to the Orbiter folder;
+`:` or `;` between them). The tests keep their own definitions in
+`TestVessels/` this way (every ctest sets `ORBITER_VESSEL_PATH=TestVessels`),
+so the build's `Vessels/` holds only the real ships.
 
 The reader is `Src/Orbiter/VesselDef.{h,cpp}` (parse, validate, write),
 the runtime `Src/Orbiter/GenericVessel.{h,cpp}` (and its logic scripts,

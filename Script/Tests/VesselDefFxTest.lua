@@ -58,8 +58,8 @@ local function main()
 	proc.wait_frames(2)
 
 	-- ---- the definition, and side files it must win over (field by field)
-	check("files", write("Vessels/VdefFx/vessel.def", DEF), "definition written")
-	write("Vessels/VdefFx/XRSound-VdefFx.cfg", "[SYSTEM]\n")
+	check("files", write("TestVessels/VdefFx/vessel.def", DEF), "definition written")
+	write("TestVessels/VdefFx/XRSound-VdefFx.cfg", "[SYSTEM]\n")
 	write("Config/VK/Plumes/VdefFx.cfg", "; written by Script/Tests/VesselDefFxTest.lua\nTHRUSTER main SCALE 3 LENGTH 1.7 BRIGHTNESS 2\n")
 	write("Config/Sound/VdefFx.cfg", "; written by Script/Tests/VesselDefFxTest.lua\nengine_level = 3\n")
 	local ref = vessel.get_interface("REF")
@@ -127,8 +127,8 @@ local function main()
 	check("gimbal", wg.x * wr.x > 0 and math.abs(wg.x) > 10 * math.abs(wr.x), "pitches the way the pitch-up thrusters do, harder")
 	-- (the export while deflected writes the nominal direction)
 	local text = nil
-	local ok, notes = g:export_def("Vessels/VdefFx_rt/vessel.def")
-	text = read("Vessels/VdefFx_rt/vessel.def")
+	local ok, notes = g:export_def("TestVessels/VdefFx_rt/vessel.def")
+	text = read("TestVessels/VdefFx_rt/vessel.def")
 	check("export", ok and text ~= nil, "the definition exported")
 	check("export", has(text, '"type": "kerolox"') and has(text, '"length": 1.7') and has(text, '"smoke": "none"') and has(text, '"type": "hydrolox"'),
 		"the plumes, resolved per exhaust (they differ)")
@@ -147,8 +147,8 @@ local function main()
 	check("gimbal", near(gb.deflection, 0, 1e-12) and near(d.z, 1, 1e-12), "back to nominal without a command")
 
 	-- ---- the round trip: the exported definition builds the same look
-	local rt = read("Vessels/VdefFx_rt/vessel.def")
-	if rt then write("Vessels/VdefFxRt/vessel.def", (rt:gsub('"class": "VdefFx"', '"class": "VdefFxRt"'))) end
+	local rt = read("TestVessels/VdefFx_rt/vessel.def")
+	if rt then write("TestVessels/VdefFxRt/vessel.def", (rt:gsub('"class": "VdefFx"', '"class": "VdefFxRt"'))) end
 	st.rpos = vec.add(st.rpos, {x = 0, y = 0, z = 400})
 	local h = oapi.create_vessel("FXRT", "VdefFxRt", st)
 	local rtv = h and vessel.get_interface(h)
@@ -178,11 +178,11 @@ local function main()
 	local ps = srb:get_exhaustplume(0)
 	check("Atlantis_SRB", ps and ps.type == "solid" and near(ps.scale, 1.9) and near(ps.length, 4.0),
 		"exhaust 0: solid, scale 1.9, length 4 (Config/VK/Plumes/Atlantis_SRB.cfg)")
-	ok = atl:export_def("Vessels/AtlantisFx_rt/vessel.def")
-	text = read("Vessels/AtlantisFx_rt/vessel.def")
+	ok = atl:export_def("TestVessels/AtlantisFx_rt/vessel.def")
+	text = read("TestVessels/AtlantisFx_rt/vessel.def")
 	check("Atlantis", ok and has(text, '"scale": 1.15') and not has(text, '"auto"'), "exported: the file's scale on the main engines; \"auto\" (the default) left out elsewhere")
-	ok = srb:export_def("Vessels/AtlantisSrbFx_rt/vessel.def")
-	text = read("Vessels/AtlantisSrbFx_rt/vessel.def")
+	ok = srb:export_def("TestVessels/AtlantisSrbFx_rt/vessel.def")
+	text = read("TestVessels/AtlantisSrbFx_rt/vessel.def")
 	check("Atlantis_SRB", ok and has(text, '"type": "solid"') and has(text, '"scale": 1.9') and has(text, '"length": 4'), "exported: the file's plume")
 end
 

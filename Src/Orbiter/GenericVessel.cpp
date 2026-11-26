@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -583,7 +584,30 @@ std::string DefPath (const char *classname)
 	char buf[512];
 	snprintf(buf, sizeof(buf), "Vessels/%s/vessel.def", classname);
 	orbiter::platform::ResolvePathInPlace(buf);
-	return FileExists(buf) ? std::string(buf) : std::string();
+	if (FileExists(buf)) return std::string(buf);
+	// further folders of definitions, ORBITER_VESSEL_PATH (':' or ';' between them;
+	// relative to the Orbiter folder): the tests' own (TestVessels), kept out of
+	// Vessels/ so that only real ships are listed and installed
+	static const std::vector<std::string> extra = [] {
+		std::vector<std::string> dirs;
+		const char *e = getenv("ORBITER_VESSEL_PATH");
+		std::string s = e ? e : "", d;
+		std::stringstream ss(s);
+		while (std::getline(ss, d, s.find(';') != std::string::npos ? ';' : ':')) {
+			while (!d.empty() && (d.back() == '/' || d.back() == '\\')) d.pop_back();
+			if (d.empty()) continue;
+			std::error_code ec; // (a mesh beside a definition is named relative to Meshes/: the folder must be relative)
+			if (std::filesystem::path(d).is_absolute()) d = std::filesystem::relative(d, std::filesystem::current_path(ec), ec).generic_string();
+			if (!d.empty()) dirs.push_back(d);
+		}
+		return dirs;
+	}();
+	for (const auto &dir : extra) {
+		snprintf(buf, sizeof(buf), "%s/%s/vessel.def", dir.c_str(), classname);
+		orbiter::platform::ResolvePathInPlace(buf);
+		if (FileExists(buf)) return std::string(buf);
+	}
+	return std::string();
 }
 
 VESSEL *Create (OBJHANDLE hVessel, int flightmodel, const std::string &defpath)

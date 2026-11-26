@@ -47,14 +47,14 @@ local function main()
 			-- the getters (fork additions) agree with the file's counts
 			log(string.format("%s: %d airfoils, %d control surfaces, %d drag elements, %d particle streams",
 				class, v:get_airfoil_count(), v:get_controlsurfacecount(), v:get_dragelementcount(), v:get_particlestreamcount()))
-			-- and back: a vessel of the exported definition (Vessels/<class>_rt
+			-- and back: a vessel of the exported definition (TestVessels/<class>_rt
 			-- in the build tree) has what the exported one has
 			local fi = io.open(path)
 			local text = fi and fi:read("*a")
 			if fi then fi:close() end
 			local rtcls = class .. "_rt"
-			os.execute("mkdir -p 'Vessels/" .. rtcls .. "'")
-			local fo = io.open("Vessels/" .. rtcls .. "/vessel.def", "w")
+			os.execute("mkdir -p 'TestVessels/" .. rtcls .. "'")
+			local fo = io.open("TestVessels/" .. rtcls .. "/vessel.def", "w")
 			if fo and text then fo:write(text); fo:close() end
 			st.rpos = vec.add(st.rpos, vec.mul(up, 150))
 			local h2 = oapi.create_vessel(name .. "_RT", rtcls, st)

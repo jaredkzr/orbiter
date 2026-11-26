@@ -9,7 +9,7 @@ local function check(name, cond, msg)
 end
 local function near(a, b, tol) return a ~= nil and b ~= nil and math.abs(a - b) <= (tol or 1e-9) end
 
-local DIR = "Vessels"
+local DIR = "TestVessels" -- (the tests' own folder: ORBITER_VESSEL_PATH)
 
 local DEF = [[{
   "format": 1,
