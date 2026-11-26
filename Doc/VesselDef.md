@@ -449,7 +449,8 @@ difference is logged. (Parser: `Src/Orbiter/VesselDefFx.{h,cpp}`; runtime:
 `v:set_thrusterplume(th, spec)`, `v:set_exhaustplume(idx, spec)` (the
 fields of `get_exhaustplume`; nil: none), `v:set_thrustersound(th, level
 [, pitch, file])`, `v:add_thrusterlight(th, {pos, range, att0, att1, att2,
-colour, intensity})`, `v:set_thrustergimbal(th, range [, rate])` and the `get_` ones.)
+colour, intensity})`, `v:set_thrustergimbal(th, range, rate [, pitchanim,
+yawanim])` and the `get_` ones.)
 
 ```json
 { "id": "main", "pos": [0, 0, -4], "dir": [0, 0, 1], "thrust": 3e5, "isp": 3300, "tank": "main",
@@ -487,13 +488,23 @@ thruster's level: `range` [m] (200), `colour` (white), `intensity` at full
 thrust (1), `pos` (the thruster's), `attenuation` ([1e-3, 0, 2e-3]). It
 adds to the flame's own light (as the delta-glider's engine light does).
 
-**`gimbal`** (null or `{range, rate, anim}`): the thrust direction turns
-up to `range` degrees from `dir`, at up to `rate` deg/s (30; 0: at once),
-to give the rotation the attitude controls ask for: the rotation groups'
-levels (autopilots, keys on a vessel with attitude thrusters) and, on the
-vessel in focus, the manual controls. A thruster at the CG turns nothing.
-`anim` names the animation to turn with it; it is kept and not driven yet
-(one animation cannot show a two-axis deflection; see the fx report).
+**`gimbal`** (null or `{range, rate, anim: {pitch, yaw}}`): the thrust
+direction turns up to `range` degrees from `dir`, at up to `rate` deg/s
+(30; 0: at once), to give the rotation the attitude controls ask for: the
+rotation groups' levels (autopilots, keys on a vessel with attitude
+thrusters) and, on the vessel in focus, the manual controls. A rotation
+group with no thrusters keeps the levels set on it for the gimbals, and
+the autopilots (kill rotation, prograde, ...) take the gimbals' moment as
+its strength, so a vessel whose only attitude control is a gimballed
+engine answers them while the engine fires (a roll the gimbals cannot
+give is left alone). A thruster at the CG turns nothing.
+`anim` names the animations the deflection drives: `pitch` and `yaw`
+(either may be left out), each at 0.5 when the thrust is along `dir` and 0
+and 1 at full deflection one way and the other. For an engine along +z,
+pitch turns the thrust toward +y and yaw toward +x (in general the yaw axis
+is the vessel's x made perpendicular to `dir`, z if `dir` is along x, and
+pitch is across both). A single animation id (stage 2's form) is read as
+the pitch, with a warning.
 
 **Top-level `sound`**: the keys of `Config/Sound/<class>.cfg`
 (`engine_level`, `engine_pitch`, `rumble`, `whine`, `crackle`, `rcs_level`,
@@ -652,7 +663,6 @@ are still read.
   (`SetPositionRef`/`SetDirectionRef`).
 - Panel widgets bound to actions and channels (`cockpit.panel2d`).
 - Automatic aero from shape (`GetAutoAero`, the aero work) as a model type.
-- A gimbal's `anim` (kept, not driven yet).
 - `structure`, `hydro` (stage 5 and later).
 - `cockpit.mfds`, `panel2d`, `vc` (stage 6).
 - Logic: panel, VC and MFD callbacks, playback events, and the script's

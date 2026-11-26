@@ -746,6 +746,30 @@ public:
 	bool GetThrusterGimbal (THRUSTER_HANDLE th, double *range, double *rate, double *defl = 0) const;
 
 	/**
+	 * \brief Animations a gimbal's deflection drives (fork addition): state
+	 *   0.5 at the nominal direction, 0 and 1 at full deflection each way.
+	 * \param th thruster handle
+	 * \param pitchAnim, yawAnim animation indices ((UINT)-1: none)
+	 * \note Pitch and yaw as GetThrusterGimbalAngles.
+	 */
+	bool SetThrusterGimbalAnim (THRUSTER_HANDLE th, UINT pitchAnim, UINT yawAnim);
+
+	/**
+	 * \brief The animations a gimbal drives (fork addition; (UINT)-1: none).
+	 * \return false if not gimballed
+	 */
+	bool GetThrusterGimbalAnim (THRUSTER_HANDLE th, UINT *pitchAnim, UINT *yawAnim) const;
+
+	/**
+	 * \brief A gimbal's present deflection as pitch and yaw angles [rad]
+	 *   (fork addition). The yaw axis is the vessel's x made perpendicular to
+	 *   the nominal thrust direction (z if that is along x); for an engine
+	 *   along +z, pitch > 0 turns the thrust toward +y and yaw > 0 toward +x.
+	 * \return false if not gimballed
+	 */
+	bool GetThrusterGimbalAngles (THRUSTER_HANDLE th, double *pitch, double *yaw) const;
+
+	/**
 	 * \brief Set friction coefficients for ground contact.
 	 * \param mu_lng friction coefficient in longitudinal direction.
 	 * \param mu_lat friction coefficient in lateral direction.

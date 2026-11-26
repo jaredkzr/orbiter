@@ -178,7 +178,18 @@ ThrusterFx ParseThruster (const Thruster &t, std::vector<Finding> *findings)
 			if (!Num(g, "range", gp, out, x.gimbal.range)) out.Error(gp + "/range", "missing (the largest deflection [deg])");
 			else if (x.gimbal.range < 0 || x.gimbal.range > 45) out.Error(gp + "/range", "must be within 0..45 deg");
 			if (Num(g, "rate", gp, out, x.gimbal.rate) && x.gimbal.rate < 0) out.Error(gp + "/rate", "must be >= 0");
-			Str(g, "anim", gp, out, x.gimbal.anim);
+			if (g.contains("anim")) {
+				const json &a = g["anim"];
+				std::string ap = gp + "/anim";
+				if (a.is_object()) {
+					Unknown(a, {"pitch", "yaw"}, ap, out);
+					Str(a, "pitch", ap, out, x.gimbal.animPitch);
+					Str(a, "yaw", ap, out, x.gimbal.animYaw);
+				} else if (a.is_string()) { // (stage 2's single id: the pitch)
+					x.gimbal.animPitch = a.get<std::string>();
+					out.Warn(ap, "a single animation is read as the pitch: write {\"pitch\": ..., \"yaw\": ...}");
+				} else if (!a.is_null()) out.Error(ap, "must be {\"pitch\": <animation>, \"yaw\": <animation>}");
+			}
 		} else if (!g.is_null()) out.Error(gp, "must be null or an object");
 	}
 	return x;
@@ -222,9 +233,11 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		for (const Plume &e : x.exhaustPlumes) anyPlume |= e.given;
 		if (anyPlume && t.exhausts.empty())
 			out.Info(p + "/plume", "the thruster has no exhausts: nothing is drawn for it");
-		if (x.gimbal.given && !x.gimbal.anim.empty()) {
-			if (!def.FindAnimation(x.gimbal.anim)) out.Error(p + "/gimbal/anim", "no animation \"" + x.gimbal.anim + "\"");
-			else out.Info(p + "/gimbal/anim", "not driven yet: the gimbal turns the thrust, not the mesh");
+		if (x.gimbal.given) {
+			if (!x.gimbal.animPitch.empty() && !def.FindAnimation(x.gimbal.animPitch))
+				out.Error(p + "/gimbal/anim/pitch", "no animation \"" + x.gimbal.animPitch + "\"");
+			if (!x.gimbal.animYaw.empty() && !def.FindAnimation(x.gimbal.animYaw))
+				out.Error(p + "/gimbal/anim/yaw", "no animation \"" + x.gimbal.animYaw + "\"");
 		}
 	}
 	ParseSound(def, &findings);
@@ -282,7 +295,12 @@ json GimbalJson (const Gimbal &g)
 	json o = json::object();
 	o["range"] = g.range;
 	o["rate"] = g.rate;
-	if (!g.anim.empty()) o["anim"] = g.anim;
+	if (!g.animPitch.empty() || !g.animYaw.empty()) {
+		json a = json::object();
+		if (!g.animPitch.empty()) a["pitch"] = g.animPitch;
+		if (!g.animYaw.empty()) a["yaw"] = g.animYaw;
+		o["anim"] = a;
+	}
 	return o;
 }
 

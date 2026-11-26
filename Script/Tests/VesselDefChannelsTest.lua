@@ -127,7 +127,7 @@ local function main()
 	check("lua", v:add_thrusterlight(ref:get_thrusterhandle(0)) == nil, "not another vessel's thruster")
 	check("lua", v:set_thrustergimbal(th, math.rad(5), math.rad(20)), "set_thrustergimbal")
 	local g = v:get_thrustergimbal(th)
-	check("lua", g and near(g.range, math.rad(5)) and near(g.rate, math.rad(20)), "its gimbal")
+	check("lua", g and near(g.range, math.rad(5)) and near(g.rate, math.rad(20)) and near(g.pitch, 0) and near(g.yaw, 0), "its gimbal")
 end
 
 local ok, err = xpcall(main, debug.traceback)

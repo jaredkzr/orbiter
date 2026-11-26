@@ -1848,7 +1848,9 @@ A thruster's gimbal (fork addition; VESSEL::GetThrusterGimbal).
 
 @function get_thrustergimbal
 @tparam handle th thruster handle
-@treturn table|nil {range, rate [rad, rad/s], deflection [rad] now}; nil: not gimballed
+@treturn table|nil {range, rate [rad, rad/s], deflection [rad] now, pitch, yaw
+  (its angles [rad]), pitchanim, yawanim (the animations it drives, if any)};
+  nil: not gimballed
 */
 int Interpreter::v_get_thrustergimbal (lua_State *L)
 {
@@ -1862,6 +1864,14 @@ int Interpreter::v_get_thrustergimbal (lua_State *L)
 	lua_pushnumber(L, range); lua_setfield(L, -2, "range");
 	lua_pushnumber(L, rate); lua_setfield(L, -2, "rate");
 	lua_pushnumber(L, defl); lua_setfield(L, -2, "deflection");
+	double p = 0, y = 0;
+	v->GetThrusterGimbalAngles(th, &p, &y);
+	lua_pushnumber(L, p); lua_setfield(L, -2, "pitch");
+	lua_pushnumber(L, y); lua_setfield(L, -2, "yaw");
+	UINT ap = (UINT)-1, ay = (UINT)-1;
+	v->GetThrusterGimbalAnim(th, &ap, &ay);
+	if (ap != (UINT)-1) { lua_pushinteger(L, ap); lua_setfield(L, -2, "pitchanim"); }
+	if (ay != (UINT)-1) { lua_pushinteger(L, ay); lua_setfield(L, -2, "yawanim"); }
 	return 1;
 }
 
@@ -2040,6 +2050,8 @@ give the rotation the attitude controls and autopilots ask for.
 @tparam handle th thruster handle
 @tparam number range [rad] (0: not gimballed)
 @tparam[opt=0] number rate [rad/s] (0: at once)
+@tparam[opt] int pitchanim animation the pitch deflection drives (0.5 nominal, 0 and 1 full each way)
+@tparam[opt] int yawanim the same for the yaw deflection
 @treturn bool false if th is not a thruster of the vessel
 */
 int Interpreter::v_set_thrustergimbal (lua_State *L)
@@ -2050,7 +2062,13 @@ int Interpreter::v_set_thrustergimbal (lua_State *L)
 	THRUSTER_HANDLE th = (THRUSTER_HANDLE)luamtd_tolightuserdata_safe(L, 2, funcname);
 	double range = luamtd_tonumber_safe(L, 3, funcname);
 	double rate = lua_gettop(L) >= 4 && lua_isnumber(L, 4) ? lua_tonumber(L, 4) : 0.0;
-	lua_pushboolean(L, v->SetThrusterGimbal(th, range, rate));
+	bool ok = v->SetThrusterGimbal(th, range, rate);
+	if (ok && lua_gettop(L) >= 5) {
+		UINT ap = lua_isnumber(L, 5) ? (UINT)lua_tointeger(L, 5) : (UINT)-1;
+		UINT ay = lua_gettop(L) >= 6 && lua_isnumber(L, 6) ? (UINT)lua_tointeger(L, 6) : (UINT)-1;
+		v->SetThrusterGimbalAnim(th, ap, ay);
+	}
+	lua_pushboolean(L, ok);
 	return 1;
 }
 
