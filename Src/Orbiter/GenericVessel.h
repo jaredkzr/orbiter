@@ -1,0 +1,31 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// The core's hook for vessels defined by data (Vessels/<Class>/vessel.def):
+// the class is built by a GenericVessel (GenericVessel.cpp), no module.
+// This header is light on purpose (no JSON): Vessel.cpp includes it.
+
+#ifndef __GENERICVESSEL_H
+#define __GENERICVESSEL_H
+
+#include <string>
+#include "OrbiterAPI.h"
+
+class VESSEL;
+
+namespace generic_vessel {
+
+// The class's definition file, if there is one ("" if not)
+std::string DefPath (const char *classname);
+
+// A GenericVessel for the definition: nullptr if the file cannot be read or
+// is invalid (the reasons are logged; the caller falls back to a plain
+// VESSEL, so a bad definition is not fatal)
+VESSEL *Create (OBJHANDLE hVessel, int flightmodel, const std::string &defpath);
+
+// Delete one made by Create (VESSEL has no virtual destructor)
+void Destroy (VESSEL *v);
+
+} // namespace generic_vessel
+
+#endif // !__GENERICVESSEL_H

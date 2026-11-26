@@ -1,0 +1,60 @@
+BEGIN_HYPERDESC
+<h1>A vessel definition flies as its module</h1>
+Far out of the ecliptic (0.7 AU above it: no air, gravity the same for all
+to 1e-9 m/s^2), at rest and 20 km apart (across the main thrust: they must not meet): the C++ ShuttlePB (PB), the hand-cleaned
+definition Vessels/ShuttlePBDef (PBD), and the Lua ScriptPB (SPB). The
+script exports PB and SPB at run time (Vessels/ShuttlePB_rt, ScriptPB_rt
+in the build tree) and adds a vessel of each exported class (PBX, SPBX).
+All fly the same 52 s of main, hover, RCS rotation and translation
+inputs (the focus is on a fifth vessel, CAM: the focus vessel's RCS
+follows the user's controls); each definition vessel's motion relative to its start must match
+its module's: position, velocity, attitude, rotation rate and mass.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/VesselDefParityTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship CAM
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET CAM
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+CAM:ShuttlePB
+  STATUS Orbiting Sun
+  RPOS 9.990e10 1.000e11 0
+  RVEL 0 0 0
+  AROT 0 0 0
+END
+PB:ShuttlePB
+  STATUS Orbiting Sun
+  RPOS 1.000e11 1.000e11 0
+  RVEL 0 0 0
+  AROT 0 0 0
+  PRPLEVEL 0:1.000
+END
+PBD:ShuttlePBDef
+  STATUS Orbiting Sun
+  RPOS 1.00002e11 1.000e11 0
+  RVEL 0 0 0
+  AROT 0 0 0
+  TANK main 1.0
+END
+SPB:ScriptPB
+  STATUS Orbiting Sun
+  RPOS 1.00004e11 1.000e11 0
+  RVEL 0 0 0
+  AROT 0 0 0
+  PRPLEVEL 0:1.000
+END
+END_SHIPS

@@ -48,6 +48,7 @@
 #include "Cities.h"
 #include "Debris.h"
 #include "Replay.h"
+#include "GenericVessel.h"
 #include <fstream>
 #include <functional>
 #include <random>
@@ -100,7 +101,7 @@ Vessel::Vessel (const PlanetarySystem *psys, const char *_name, const char *_cla
 	strcpy (classname, _classname);
 
 	ifstream classf;
-	if (!OpenConfigFile (classf))
+	if (!OpenClassConfig (classf))
 		g_pOrbiter->TerminateOnError(); // PANIC!
 
 	// Set defaults
@@ -134,7 +135,7 @@ Vessel::Vessel (const PlanetarySystem *psys, const char *_name, const char *_cla
 	strcpy (classname, _classname);
 
 	ifstream classf;
-	if (!OpenConfigFile (classf))
+	if (!OpenClassConfig (classf))
 		g_pOrbiter->TerminateOnError(); // PANIC!
 
 	// Set defaults
@@ -176,7 +177,7 @@ Vessel::Vessel (const PlanetarySystem *psys, const char *_name, const char *_cla
 	strcpy (classname, _classname);
 
 	ifstream classf;
-	if (!OpenConfigFile (classf))
+	if (!OpenClassConfig (classf))
 		g_pOrbiter->TerminateOnError(); // PANIC!
 
 	// Set defaults
@@ -207,7 +208,10 @@ Vessel::~Vessel ()
 	FRecorder_Clear();
 	ClearDockDefinitions ();
 	if (modIntf.ovcExit) modIntf.ovcExit(modIntf.v);
-	if (modIntf.coreCreated) delete modIntf.v;
+	if (modIntf.coreCreated) {
+		if (modIntf.defCreated) generic_vessel::Destroy (modIntf.v);
+		else delete modIntf.v;
+	}
 	if (classname) {
 		delete []classname;
 		classname = NULL;
@@ -252,6 +256,7 @@ Vessel::~Vessel ()
 bool Vessel::ClassExists (const char *classname)
 {
 	if (!classname || !*classname) return false;
+	if (!generic_vessel::DefPath (classname).empty()) return true;
 	char cbuf[256];
 	snprintf (cbuf, sizeof (cbuf), "Vessels\\%s", classname);
 	ifstream f (g_pOrbiter->ConfigPath (cbuf));
@@ -281,6 +286,23 @@ bool Vessel::OpenConfigFile (ifstream &cfgfile) const
 	}
 }
 
+bool Vessel::OpenClassConfig (ifstream &cfgfile)
+{
+	// a vessel definition wins; a cfg beside it is optional (and not fatal
+	// when missing)
+	defPath = generic_vessel::DefPath (classname ? classname : name.c_str());
+	if (defPath.empty()) return OpenConfigFile (cfgfile);
+	char cbuf[256];
+	snprintf (cbuf, sizeof (cbuf), "Vessels\\%s", classname ? classname : name.c_str());
+	cfgfile.open (g_pOrbiter->ConfigPath (cbuf));
+	if (!cfgfile.good()) {
+		cfgfile.clear();
+		cfgfile.open (g_pOrbiter->ConfigPath (cbuf + 8));
+		if (!cfgfile.good()) cfgfile.clear();
+	}
+	return true;
+}
+
 // ==============================================================
 
 void Vessel::SetClassCaps (ifstream &classf)
@@ -289,8 +311,13 @@ void Vessel::SetClassCaps (ifstream &classf)
 	if (modIntf.v->Version() >= 1)      // VESSEL2 interface
 		((VESSEL2*)modIntf.v)->clbkSetClassCaps ((FILEHANDLE)&classf);
 
-	// Read specs from class or vessel cfg file
-	ReadGenericCaps (classf);
+	// Read specs from class or vessel cfg file (not for a definition's
+	// vessel: the definition wins over a cfg beside it)
+	if (modIntf.defCreated) {
+		if (classf.is_open())
+			LOGOUT_WARN ("Vessel class %s: Vessels/%s/vessel.def is used; the class cfg's vessel parameters are ignored", classname, classname);
+	} else
+		ReadGenericCaps (classf);
 }
 
 // ==============================================================
@@ -7197,7 +7224,15 @@ bool Vessel::LoadModule (ifstream &classf)
 	ClearModule();
 	modIntf.v = 0;
 	modIntf.coreCreated = false;
+	modIntf.defCreated = false;
 	flightmodel = g_pOrbiter->Cfg()->CfgLogicPrm.FlightModelLevel;
+	if (!defPath.empty()) { // a vessel definition: built by the core, no module
+		if ((modIntf.v = generic_vessel::Create ((OBJHANDLE)this, flightmodel, defPath))) {
+			modIntf.coreCreated = modIntf.defCreated = true;
+			return true;
+		}
+		defPath.clear(); // (invalid: logged; a plain vessel, or the cfg's module)
+	}
 	if (found = GetItemString (classf, "Module", cbuf)) {
 		found = RegisterModule (cbuf);
 		if (!found) {
@@ -7445,7 +7480,9 @@ void Vessel::WriteDefault (ostream &ofs) const
 	}
 	if (destroyed) ofs << "  DESTROYED" << endl;
 
-	for (i =  0, needlabel = true; i < ntank; i++) {
+	// (a definition's vessel writes these by id: GenericVessel)
+	needlabel = true;
+	if (!modIntf.defCreated) for (i =  0; i < ntank; i++) {
 		double lvl;
 		if (lvl = GetPropellantLevel (tank[i])) {
 			if (needlabel) { ofs << "  PRPLEVEL"; needlabel = false; }
@@ -7454,7 +7491,8 @@ void Vessel::WriteDefault (ostream &ofs) const
 	}
 	if (!needlabel) ofs << endl;
 
-	for (i = 0, needlabel = true; i < m_thruster.size(); i++)
+	needlabel = true;
+	if (!modIntf.defCreated) for (i = 0; i < m_thruster.size(); i++)
 		if (m_thruster[i]->level_permanent) {
 			if (needlabel) { ofs << "  THLEVEL"; needlabel = false; }
 			ofs << ' ' << i << ':' << m_thruster[i]->level_permanent;

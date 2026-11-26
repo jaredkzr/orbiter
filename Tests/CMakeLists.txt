@@ -158,6 +158,11 @@ target_link_libraries(VesselDef.Format Catch2::Catch2WithMain)
 set_target_properties(VesselDef.Format PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME VesselDef.Format COMMAND $<TARGET_FILE:VesselDef.Format>)
 set_tests_properties(VesselDef.Format PROPERTIES TIMEOUT 60)
+# ... and a command-line tool for them (check, fmt, mass, hash)
+add_executable(VesselDefTool ${CMAKE_SOURCE_DIR}/Utils/VesselDefTool/VesselDefTool.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp)
+target_include_directories(VesselDefTool PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+set_target_properties(VesselDefTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 
 # Rotating black holes: Kerr spacetime, geodesics, observers
 add_executable(Kerr.Geodesics Kerr.Geodesics.cpp
@@ -376,6 +381,16 @@ if (ORBITER_TEST_EXE)
 	# real water: a calm sea (no swell) for the floating test
 	set_tests_properties(Scenario.WaterFloatTest PROPERTIES ENVIRONMENT "ORBITER_SEA_WIND=0;ORBITER_DAMAGE=0")
 	set_tests_properties(Scenario.WaterEntryTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=0")
+	# vessel definitions: in the air and on the water (a calm sea)
+	set_tests_properties(Scenario.VesselDefFlightTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_SEA_WIND=0")
+	# ... their state saved by id: the save test writes the scenario the load test runs (in the build tree)
+	set_tests_properties(Scenario.VesselDefSaveTest PROPERTIES FIXTURES_SETUP VdefRoundtrip ENVIRONMENT "ORBITER_DAMAGE=0")
+	add_test(
+		NAME "Scenario.VesselDefLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/VdefRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.VesselDefLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED VdefRoundtrip)
 	set_tests_properties(Scenario.WaterSinkTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 	set_tests_properties(Scenario.WaterWarpTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0")
 	# (the destruction test needs the damage model on)

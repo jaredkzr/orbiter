@@ -233,6 +233,7 @@ class Vessel: public VesselBase {
 	friend class Instrument_Docking;
 	friend class Instrument_Comms;
 	friend class HUD_Docking;
+	friend class GenericVessel;
 
 public:
 	Vessel (const PlanetarySystem *psys, const char *_name, const char *_classname, const VESSELSTATUS &status);
@@ -1619,7 +1620,13 @@ protected:
 		VESSEL_Init ovcInit;
 		VESSEL_Exit ovcExit;
 		bool coreCreated;
+		bool defCreated;   // a GenericVessel, built from defPath (fork addition)
 	} modIntf;
+	std::string defPath;   // the class's vessel definition (Vessels/<Class>/vessel.def), "" none
+
+	bool OpenClassConfig (std::ifstream &cfgfile);
+	// The class's definition and configuration: a definition file, with or
+	// without a cfg (then optional), else the cfg (false: neither)
 
 	TOUCHDOWN_VTX *HullvtxFirst ();
 	TOUCHDOWN_VTX *HullvtxNext ();

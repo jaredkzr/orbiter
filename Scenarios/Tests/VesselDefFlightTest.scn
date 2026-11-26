@@ -1,0 +1,49 @@
+BEGIN_HYPERDESC
+<h1>A vessel definition in the air and on the water</h1>
+Over the open Atlantic on a calm sea (run with ORBITER_SEA_WIND=0).
+Drag: the definition ShuttlePBDef (no airfoils yet: Orbiter's legacy body
+drag) and a definition the script writes (Vessels/VdefDragTest in the build
+tree, other drag coefficients and cross sections) fall from 2 km, moving
+sideways; their drag must be the legacy model's for their definitions'
+numbers. Water: ShuttlePBDef and the C++ ShuttlePB, let go 4 m above the
+sea, must float upright at rest, at the same height (same mesh, same mass).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/VesselDefFlightTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship PB
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET PB
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+PB:ShuttlePB
+  STATUS Landed Earth
+  POS -70.0000 28.0000
+  HEADING 0.00
+  PRPLEVEL 0:0.500
+END
+PBD:ShuttlePBDef
+  STATUS Landed Earth
+  POS -70.0015 28.0000
+  HEADING 0.00
+  TANK main 0.5
+END
+FALL:ShuttlePBDef
+  STATUS Landed Earth
+  POS -70.0200 28.0200
+  HEADING 30.00
+  TANK main 0.5
+END
+END_SHIPS

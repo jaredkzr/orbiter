@@ -1,0 +1,449 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// GenericVessel: a vessel class built by the core from its definition file
+// Vessels/<Class>/vessel.def (Doc/VesselDef.md), with no module. Stage 1 of
+// the vessel definition plan: a static vessel (mass from parts, tanks,
+// thrusters and groups, exhaust, particle streams, docks, attachments, one
+// touchdown set, lights, body aero, control surfaces, animations, camera).
+// Every element is kept in an id -> handle table; the scenario state is
+// written by id (TANK, THRUST) with the definition's hash (DEFHASH).
+
+#include "GenericVessel.h"
+#include "Orbiter.h"
+#include "Vessel.h"
+#include "VesselDef.h"
+#include "Log.h"
+#include "Platform.h"
+#include <cmath>
+#include <cstring>
+#include <deque>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <sstream>
+
+extern Orbiter *g_pOrbiter;
+
+using namespace vdef;
+
+namespace {
+
+VECTOR3 V (const Vec3 &v) { return _V(v[0], v[1], v[2]); }
+VECTOR3 Unit (const Vec3 &v)
+{
+	double n = std::sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
+	return n > 0 ? _V(v[0]/n, v[1]/n, v[2]/n) : _V(0, 0, 1);
+}
+
+bool FileExists (const std::string &p)
+{
+	std::ifstream f(p);
+	return f.good();
+}
+
+WORD VisMode (const std::string &s)
+{
+	WORD m = 0;
+	std::stringstream ss(s);
+	std::string t;
+	while (std::getline(ss, t, '+')) {
+		if (t == "external") m |= MESHVIS_EXTERNAL;
+		else if (t == "cockpit") m |= MESHVIS_COCKPIT;
+		else if (t == "always") m |= MESHVIS_ALWAYS;
+		else if (t == "vc") m |= MESHVIS_VC;
+		else if (t == "extpass") m |= MESHVIS_EXTPASS;
+	}
+	return m;
+}
+
+PARTICLESTREAMSPEC SpecOf (const StreamSpec &s)
+{
+	PARTICLESTREAMSPEC p;
+	memset(&p, 0, sizeof(p));
+	p.srcsize = s.size; p.srcrate = s.rate; p.v0 = s.v0; p.srcspread = s.spread;
+	p.lifetime = s.lifetime; p.growthrate = s.growth; p.atmslowdown = s.atmSlowdown;
+	p.ltype = (s.lighting == "diffuse" ? PARTICLESTREAMSPEC::DIFFUSE : PARTICLESTREAMSPEC::EMISSIVE);
+	static const char *lm[] = {"flat", "lin", "sqrt", "plin", "psqrt"};
+	p.levelmap = PARTICLESTREAMSPEC::LVL_LIN;
+	for (int i = 0; i < 5; i++) if (s.levelMap == lm[i]) p.levelmap = (PARTICLESTREAMSPEC::LEVELMAP)i;
+	p.lmin = s.lmin; p.lmax = s.lmax;
+	static const char *am[] = {"flat", "plin", "plog"};
+	p.atmsmap = PARTICLESTREAMSPEC::ATM_FLAT;
+	for (int i = 0; i < 3; i++) if (s.atmMap == am[i]) p.atmsmap = (PARTICLESTREAMSPEC::ATMSMAP)i;
+	p.amin = s.amin; p.amax = s.amax;
+	if (!s.texture.empty()) p.tex = oapiRegisterParticleTexture((char*)s.texture.c_str());
+	return p;
+}
+
+} // namespace
+
+// =======================================================================
+
+class GenericVessel: public VESSEL4 {
+public:
+	GenericVessel (OBJHANDLE hVessel, int flightmodel, VesselDef &&d, const std::string &path)
+	: VESSEL4 (hVessel, flightmodel), def (std::move(d)), defPath (path)
+	{
+		hash = Hash (def);
+		mp = ComputeMassProps (def);
+	}
+
+	void clbkSetClassCaps (FILEHANDLE cfg) override;
+	void clbkSaveState (FILEHANDLE scn) override;
+	void clbkLoadStateEx (FILEHANDLE scn, void *status) override;
+
+private:
+	// a design-frame position, about the centre of gravity
+	VECTOR3 P (const Vec3 &v) const { return _V(v[0] - mp.cg[0], v[1] - mp.cg[1], v[2] - mp.cg[2]); }
+	std::string MeshName (const std::string &mesh) const;
+	void BuildAnimations ();
+
+	VesselDef def;
+	std::string defPath, hash;
+	MassProps mp;
+
+	// id -> handle tables
+	std::map<std::string, UINT> meshIdx;          // part id -> mesh index
+	std::map<std::string, PROPELLANT_HANDLE> tankH;
+	std::map<std::string, THRUSTER_HANDLE> thrusterH;
+	std::map<std::string, UINT> animIdx;
+	std::map<std::string, AIRFOILHANDLE> airfoilH;
+	std::map<std::string, CTRLSURFHANDLE> surfaceH;
+	std::map<std::string, DOCKHANDLE> dockH;
+	std::map<std::string, ATTACHMENTHANDLE> attachH;
+	std::map<std::string, BEACONLIGHTSPEC*> beaconH;
+	std::map<std::string, LightEmitter*> lightH;
+
+	// storage the API keeps pointers to
+	std::deque<BEACONLIGHTSPEC> beaconSpec;
+	std::deque<VECTOR3> vecStore;
+	std::deque<std::vector<UINT>> groupStore;
+	std::vector<std::unique_ptr<MGROUP_TRANSFORM>> transforms;
+	std::deque<double> dragValue;
+};
+
+std::string GenericVessel::MeshName (const std::string &mesh) const
+{
+	// beside the definition first, then Meshes/
+	std::string dir = defPath.substr(0, defPath.find_last_of('/'));
+	if (FileExists(dir + "/" + mesh + ".msh")) {
+		std::string rel = "../" + dir + "/" + mesh; // (mesh names are relative to Meshes/)
+		if (FileExists(g_pOrbiter->MeshPath(rel.c_str()))) return rel;
+	}
+	if (FileExists(g_pOrbiter->MeshPath(mesh.c_str()))) return mesh;
+	return "";
+}
+
+void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
+{
+	const char *cls = def.className.c_str();
+
+	// ---- body
+	if (def.size) SetSize(*def.size);
+	if (def.clipRadius) SetClipRadius(*def.clipRadius);
+	if (def.albedo) SetAlbedoRGB(V(*def.albedo));
+	SetEnableFocus(def.meta.focusable);
+	SetEmptyMass(mp.mass);
+	SetPMI(_V(mp.pmi[0], mp.pmi[1], mp.pmi[2]));
+
+	// ---- meshes
+	for (const Part &p : def.parts) {
+		if (p.mesh.empty()) continue;
+		std::string name = MeshName(p.mesh);
+		if (name.empty()) {
+			LOGOUT_ERR("Vessel class %s: part %s: mesh %s not found (Vessels/%s or Meshes/); the part has no mesh", cls, p.id.c_str(), p.mesh.c_str(), cls);
+			continue;
+		}
+		VECTOR3 ofs = P(p.pos);
+		UINT idx = AddMesh(name.c_str(), &ofs);
+		SetMeshVisibilityMode(idx, VisMode(p.visibility));
+		meshIdx[p.id] = idx;
+	}
+
+	// ---- tanks
+	for (const Tank &t : def.tanks)
+		tankH[t.id] = CreatePropellantResource(t.capacity, t.capacity * t.initial, t.efficiency);
+
+	// ---- thrusters, their flames and streams
+	for (const Thruster &t : def.thrusters) {
+		PROPELLANT_HANDLE ph = t.tank.empty() ? NULL : tankH[t.tank];
+		THRUSTER_HANDLE th = t.ispRef
+			? CreateThruster(P(t.pos), Unit(t.dir), t.thrust, ph, t.isp, *t.ispRef, t.pRef)
+			: CreateThruster(P(t.pos), Unit(t.dir), t.thrust, ph, t.isp);
+		thrusterH[t.id] = th;
+		for (const Exhaust &e : t.exhausts) {
+			EXHAUSTSPEC es;
+			memset(&es, 0, sizeof(es));
+			es.th = th;
+			VECTOR3 pos, ldir;
+			if (e.pos) { pos = P(*e.pos); es.lpos = &pos; es.flags |= EXHAUST_CONSTANTPOS; }
+			if (e.dir) { VECTOR3 u = Unit(*e.dir); ldir = -u; es.ldir = &ldir; es.flags |= EXHAUST_CONSTANTDIR; }
+			es.lsize = e.length; es.wsize = e.width; es.lofs = e.offset; es.modulate = e.modulate;
+			if (!e.texture.empty()) es.tex = oapiRegisterExhaustTexture((char*)e.texture.c_str());
+			AddExhaust(&es); // (copies the position and direction)
+		}
+		for (const Stream &s : t.streams) {
+			PARTICLESTREAMSPEC ps = SpecOf(s.spec);
+			if (s.dir) LOGOUT_WARN("Vessel class %s: thruster %s: a stream's fixed direction is not supported (it follows the thruster)", cls, t.id.c_str());
+			if (s.pos) AddExhaustStream(th, P(*s.pos), &ps);
+			else AddExhaustStream(th, &ps);
+		}
+	}
+
+	// ---- thruster groups
+	auto group = [&](const std::vector<std::string> &ids, THGROUP_TYPE type) {
+		if (ids.empty()) return;
+		std::vector<THRUSTER_HANDLE> h;
+		for (const auto &id : ids) h.push_back(thrusterH[id]);
+		CreateThrusterGroup(h.data(), (int)h.size(), type);
+	};
+	group(def.groups.main, THGROUP_MAIN);
+	group(def.groups.retro, THGROUP_RETRO);
+	group(def.groups.hover, THGROUP_HOVER);
+	for (int i = 0; i < 12; i++) {
+		auto it = def.groups.rcs.find(RCS_GROUPS[i]);
+		if (it != def.groups.rcs.end()) group(it->second, (THGROUP_TYPE)(THGROUP_ATT_PITCHUP + i));
+	}
+	for (const auto &u : def.groups.user) group(u.second, THGROUP_USER);
+
+	// ---- animations (before the control surfaces, which drive them)
+	BuildAnimations();
+
+	// ---- aero
+	for (const Airfoil &a : def.aero.airfoils) {
+		std::string type = a.model.value("type", "");
+		// (the coefficient models come with the aero work, plan item C2)
+		LOGOUT_WARN("Vessel class %s: airfoil %s: model type \"%s\" is not supported by this build; the airfoil is not created",
+			cls, a.id.c_str(), type.c_str());
+	}
+	static const char *ctrl[6] = {"elevator", "rudder", "aileron", "flap", "elevatortrim", "ruddertrim"};
+	static const char *axes[5] = {"auto", "+y", "-y", "+x", "-x"};
+	for (const Surface &s : def.aero.surfaces) {
+		int type = 0, axis = 0;
+		for (int i = 0; i < 6; i++) if (s.type == ctrl[i]) type = i;
+		for (int i = 0; i < 5; i++) if (s.axis == axes[i]) axis = i;
+		UINT anim = s.anim.empty() || !animIdx.count(s.anim) ? (UINT)-1 : animIdx[s.anim];
+		surfaceH[s.id] = CreateControlSurface3((AIRCTRL_TYPE)type, s.area, s.dcl, P(s.ref), axis, s.delay, anim);
+	}
+	for (const DragElement &e : def.aero.dragElements) {
+		dragValue.push_back(e.value);
+		CreateVariableDragElement(&dragValue.back(), e.factor, P(e.ref));
+	}
+	const BodyAero &b = def.aero.body;
+	if (b.cw) SetCW((*b.cw)[0], (*b.cw)[1], (*b.cw)[2], (*b.cw)[3]);
+	if (b.wingAspect) SetWingAspect(*b.wingAspect);
+	if (b.wingEffectiveness) SetWingEffectiveness(*b.wingEffectiveness);
+	if (b.crossSections) SetCrossSections(V(*b.crossSections));
+	if (b.rotDrag) SetRotDrag(V(*b.rotDrag));
+	if (b.pitchMomentScale) SetPitchMomentScale(*b.pitchMomentScale);
+	if (b.yawMomentScale) SetYawMomentScale(*b.yawMomentScale);
+	if (b.trimScale) SetTrimScale(*b.trimScale);
+
+	// ---- gear: the first touchdown set
+	if (!def.gear.sets.empty()) {
+		const TouchdownSet &s = def.gear.sets[0];
+		std::vector<TOUCHDOWNVTX> v(s.points.size());
+		for (size_t i = 0; i < v.size(); i++) {
+			const TouchdownPoint &p = s.points[i];
+			v[i].pos = P(p.pos); v[i].stiffness = p.stiffness; v[i].damping = p.damping;
+			v[i].mu = p.mu; v[i].mu_lng = p.muLng;
+		}
+		SetTouchdownPoints(v.data(), (DWORD)v.size());
+	}
+	if (def.gear.wheelBrake) SetMaxWheelbrakeForce(*def.gear.wheelBrake);
+	if (def.gear.nosewheelSteering) SetNosewheelSteering(*def.gear.nosewheelSteering);
+
+	// ---- docks, attachments
+	for (const vdef::Dock &d : def.docks) {
+		DOCKHANDLE h = CreateDock(P(d.pos), Unit(d.dir), Unit(d.rot));
+		if (d.ids) {
+			EnableIDS(h, true);
+			if (d.idsChannel) SetIDSChannel(h, (DWORD)*d.idsChannel);
+		}
+		dockH[d.id] = h;
+	}
+	for (const Attachment &a : def.attachments)
+		attachH[a.id] = CreateAttachment(a.toParent, P(a.pos), Unit(a.dir), Unit(a.rot), a.tag.c_str(), a.loose);
+
+	// ---- lights
+	for (const vdef::Light &l : def.lights) {
+		if (l.type == "beacon") {
+			vecStore.push_back(P(l.pos));
+			VECTOR3 *pos = &vecStore.back();
+			vecStore.push_back(V(l.colour));
+			VECTOR3 *col = &vecStore.back();
+			DWORD shape = l.shape == "diffuse" ? BEACONSHAPE_DIFFUSE : l.shape == "star" ? BEACONSHAPE_STAR : BEACONSHAPE_COMPACT;
+			beaconSpec.push_back({shape, pos, col, l.size, l.falloff, l.period, l.duration, l.tofs, l.on});
+			AddBeacon(&beaconSpec.back());
+			beaconH[l.id] = &beaconSpec.back();
+		} else {
+			COLOUR4 dc = {(float)l.diffuse[0], (float)l.diffuse[1], (float)l.diffuse[2], (float)l.diffuse[3]};
+			COLOUR4 sc = {(float)l.specular[0], (float)l.specular[1], (float)l.specular[2], (float)l.specular[3]};
+			COLOUR4 ac = {(float)l.ambient[0], (float)l.ambient[1], (float)l.ambient[2], (float)l.ambient[3]};
+			LightEmitter *le = l.type == "spot"
+				? AddSpotLight(P(l.pos), Unit(l.dir), l.range, l.attenuation[0], l.attenuation[1], l.attenuation[2], l.umbra * RAD, l.penumbra * RAD, dc, sc, ac)
+				: AddPointLight(P(l.pos), l.range, l.attenuation[0], l.attenuation[1], l.attenuation[2], dc, sc, ac);
+			if (!le) continue;
+			le->SetIntensity(l.intensity);
+			le->SetVisibility(l.visibility == "cockpit" ? LightEmitter::VIS_COCKPIT : l.visibility == "always" ? LightEmitter::VIS_ALWAYS : LightEmitter::VIS_EXTERNAL);
+			le->Activate(l.on);
+			lightH[l.id] = le;
+		}
+	}
+
+	// ---- cockpit
+	if (def.cockpit.cameraPos) SetCameraOffset(P(*def.cockpit.cameraPos));
+	if (def.cockpit.cameraDir) SetCameraDefaultDirection(Unit(*def.cockpit.cameraDir));
+
+	LOGOUT("Vessel class %s: built from %s (%d parts, %d tanks, %d thrusters; empty mass %g kg, CG [%g %g %g])",
+		cls, defPath.c_str(), (int)def.parts.size(), (int)def.tanks.size(), (int)def.thrusters.size(),
+		mp.mass, mp.cg[0], mp.cg[1], mp.cg[2]);
+}
+
+void GenericVessel::BuildAnimations ()
+{
+	std::map<std::string, ANIMATIONCOMPONENT_HANDLE> compH;
+	struct Pending { UINT anim; const AnimComponent *c; };
+	std::vector<Pending> pending;
+	for (const Animation &a : def.animations) {
+		UINT ai = CreateAnimation(a.initial);
+		animIdx[a.id] = ai;
+		for (const AnimComponent &c : a.components) pending.push_back({ai, &c});
+	}
+	// parents before children (a parent may come later in the file)
+	while (!pending.empty()) {
+		size_t before = pending.size();
+		for (size_t i = 0; i < pending.size(); ) {
+			const AnimComponent &c = *pending[i].c;
+			if (!c.parent.empty() && !compH.count(c.parent)) { i++; continue; }
+			UINT mesh = (UINT)-1;
+			bool ok = true;
+			if (!c.part.empty()) {
+				auto m = meshIdx.find(c.part);
+				if (m == meshIdx.end()) ok = false; // (its mesh is missing: logged)
+				else mesh = m->second;
+			}
+			if (ok) {
+				groupStore.emplace_back(c.groups.begin(), c.groups.end());
+				std::vector<UINT> &g = groupStore.back();
+				UINT *gp = g.empty() ? nullptr : g.data();
+				MGROUP_TRANSFORM *t;
+				if (c.type == "rotate") t = new MGROUP_ROTATE(mesh, gp, (UINT)g.size(), V(c.ref), Unit(c.axis), (float)(c.angle * RAD));
+				else if (c.type == "scale") t = new MGROUP_SCALE(mesh, gp, (UINT)g.size(), V(c.ref), V(c.scale));
+				else t = new MGROUP_TRANSLATE(mesh, gp, (UINT)g.size(), V(c.shift));
+				transforms.emplace_back(t);
+				ANIMATIONCOMPONENT_HANDLE parent = c.parent.empty() ? NULL : compH[c.parent];
+				ANIMATIONCOMPONENT_HANDLE h = AddAnimationComponent(pending[i].anim, c.range[0], c.range[1], t, parent);
+				if (!c.id.empty()) compH[c.id] = h;
+			}
+			pending.erase(pending.begin() + i);
+		}
+		if (pending.size() == before) break; // (unresolved parents: the validator reports them)
+	}
+}
+
+void GenericVessel::clbkSaveState (FILEHANDLE scn)
+{
+	VESSEL4::clbkSaveState(scn); // (the core's lines, without PRPLEVEL and THLEVEL: see Vessel::idState)
+	char line[256];
+	snprintf(line, sizeof(line), "  DEFHASH %s", hash.c_str());
+	oapiWriteLine(scn, line);
+	for (const Tank &t : def.tanks) {
+		snprintf(line, sizeof(line), "  TANK %s %.6g", t.id.c_str(), GetPropellantMass(tankH[t.id]) / std::max(t.capacity, 1e-30));
+		if (t.capacity > 0) oapiWriteLine(scn, line);
+	}
+	for (const Thruster &t : def.thrusters) {
+		double lvl = vessel->m_thruster.empty() ? 0.0 : ((ThrustSpec*)thrusterH[t.id])->level_permanent;
+		if (lvl == 0.0) continue;
+		snprintf(line, sizeof(line), "  THRUST %s %.6g", t.id.c_str(), lvl);
+		oapiWriteLine(scn, line);
+	}
+}
+
+void GenericVessel::clbkLoadStateEx (FILEHANDLE scn, void *status)
+{
+	VESSELSTATUS2 *vs = (VESSELSTATUS2*)status;
+	std::vector<VESSELSTATUS2::FUELSPEC> fuel;
+	std::vector<VESSELSTATUS2::THRUSTSPEC> thrust;
+	const char *cls = def.className.c_str();
+	char *line;
+	while (oapiReadScenario_nextline(scn, line)) {
+		char key[32] = "", id[128] = "";
+		double v = 0;
+		int n = sscanf(line, " %31s %127s %lf", key, id, &v);
+		if (n >= 2 && !strcmp(key, "DEFHASH")) {
+			if (hash != id)
+				LOGOUT_WARN("Vessel %s (%s): the class definition changed since the scenario was saved (DEFHASH %s, now %s): its state is applied by id",
+					GetName(), cls, id, hash.c_str());
+		} else if (n == 3 && !strcmp(key, "TANK")) {
+			DWORD i = 0;
+			bool found = false;
+			for (; i < def.tanks.size(); i++) if (def.tanks[i].id == id) { found = true; break; }
+			if (found) fuel.push_back({i, v});
+			else LOGOUT_WARN("Vessel %s (%s): no tank \"%s\" in the definition (line skipped)", GetName(), cls, id);
+		} else if (n == 3 && !strcmp(key, "THRUST")) {
+			DWORD i = 0;
+			bool found = false;
+			for (; i < def.thrusters.size(); i++) if (def.thrusters[i].id == id) { found = true; break; }
+			if (found) thrust.push_back({i, v});
+			else LOGOUT_WARN("Vessel %s (%s): no thruster \"%s\" in the definition (line skipped)", GetName(), cls, id);
+		} else {
+			ParseScenarioLineEx(line, status); // (the core's lines, the old index lines too)
+		}
+	}
+	// (the id lines after any PRPLEVEL / THLEVEL index lines: they win)
+	if (!fuel.empty()) {
+		VESSELSTATUS2::FUELSPEC *f = new VESSELSTATUS2::FUELSPEC[vs->nfuel + fuel.size()];
+		for (DWORD i = 0; i < vs->nfuel; i++) f[i] = vs->fuel[i];
+		for (size_t i = 0; i < fuel.size(); i++) f[vs->nfuel + i] = fuel[i];
+		if (vs->nfuel) delete []vs->fuel;
+		vs->fuel = f;
+		vs->nfuel += (DWORD)fuel.size();
+	}
+	if (!thrust.empty()) {
+		VESSELSTATUS2::THRUSTSPEC *t = new VESSELSTATUS2::THRUSTSPEC[vs->nthruster + thrust.size()];
+		for (DWORD i = 0; i < vs->nthruster; i++) t[i] = vs->thruster[i];
+		for (size_t i = 0; i < thrust.size(); i++) t[vs->nthruster + i] = thrust[i];
+		if (vs->nthruster) delete []vs->thruster;
+		vs->thruster = t;
+		vs->nthruster += (DWORD)thrust.size();
+	}
+}
+
+// =======================================================================
+
+namespace generic_vessel {
+
+std::string DefPath (const char *classname)
+{
+	if (!classname || !*classname) return "";
+	char buf[512];
+	snprintf(buf, sizeof(buf), "Vessels/%s/vessel.def", classname);
+	orbiter::platform::ResolvePathInPlace(buf);
+	return FileExists(buf) ? std::string(buf) : std::string();
+}
+
+VESSEL *Create (OBJHANDLE hVessel, int flightmodel, const std::string &defpath)
+{
+	VesselDef def;
+	std::vector<Finding> f;
+	bool ok = ParseFile(defpath, def, f);
+	if (ok) Validate(def, f);
+	for (const auto &x : f)
+		if (x.level == Finding::ERROR) LOGOUT_ERR("%s: %s", defpath.c_str(), ToString(x).c_str());
+		else if (x.level == Finding::WARNING) LOGOUT_WARN("%s: %s", defpath.c_str(), ToString(x).c_str());
+		else LOGOUT_FINE("%s: %s", defpath.c_str(), ToString(x).c_str());
+	if (!ok || HasErrors(f)) {
+		LOGOUT_ERR("%s: the vessel definition has errors; the vessel is created without it", defpath.c_str());
+		return nullptr;
+	}
+	return new GenericVessel(hVessel, flightmodel, std::move(def), defpath);
+}
+
+void Destroy (VESSEL *v)
+{
+	delete static_cast<GenericVessel*>(v);
+}
+
+} // namespace generic_vessel

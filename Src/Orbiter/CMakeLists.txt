@@ -118,6 +118,7 @@ set(common_src
 	VesselIntrospect.cpp
 	VesselDef.cpp
 	VesselDefExport.cpp
+	GenericVessel.cpp
 	Vesselbase.cpp
 	Vesselstatus.cpp
 # Surface base classes
@@ -241,5 +242,5 @@ string(TIMESTAMP VERSION "%y%m%d")
 configure_file(about.hpp.in about.hpp @ONLY)
 
 # The vessel definition sources (and only they) include the vendored JSON parser
-set_source_files_properties(VesselDef.cpp VesselDefExport.cpp
+set_source_files_properties(VesselDef.cpp VesselDefExport.cpp GenericVessel.cpp
 	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)

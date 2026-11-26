@@ -1,0 +1,45 @@
+BEGIN_HYPERDESC
+<h1>A vessel definition's state saved by id</h1>
+Two ShuttlePBDef vessels in low Earth orbit. OLD comes with the index lines
+of a module vessel (PRPLEVEL, THLEVEL): they must still be read. Then PBD's
+tank and main engine are set and the scenario saved (Scenarios/Tests/
+VdefRoundtrip.scn in the build tree): a definition vessel writes its tank
+and thruster state by id (TANK main, THRUST main) with the definition's
+hash (DEFHASH), and no index lines. Scenario.VesselDefLoadTest loads it.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/VesselDefSaveTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship PBD
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET PBD
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+PBD:ShuttlePBDef
+  STATUS Orbiting Earth
+  RPOS 6778000 0 0
+  RVEL 0 0 7668.6
+  AROT 0 0 0
+  TANK main 1.0
+END
+OLD:ShuttlePBDef
+  STATUS Orbiting Earth
+  RPOS 6778000 0 5000
+  RVEL 0 0 7668.6
+  AROT 0 0 0
+  PRPLEVEL 0:0.420000
+  THLEVEL 2:0.25
+END
+END_SHIPS
