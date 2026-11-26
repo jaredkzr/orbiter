@@ -525,6 +525,11 @@ void Planner::Start (Status::Job job, std::function<void()> work)
 		}
 		busy = false;
 	});
+	// a fixed-step run is repeatable: the job is done before the simulation
+	// goes on, its result applied at the next step (on a thread of its own it
+	// came back after as many steps as the machine took, and the flight
+	// differed from run to run: TransferMarsFlightTest)
+	if (td.FixedStep () > 0.0) Join ();
 }
 
 std::vector<const CelestialBody*> Planner::Targets () const

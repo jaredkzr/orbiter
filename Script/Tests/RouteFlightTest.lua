@@ -39,11 +39,14 @@ local function main()
 
 	-- fly: time warp between the burns, real time near them and while a
 	-- correction is computed; the lowest altitude at Venus
+	-- (bounded by the simulation's time, not the machine's: the run is
+	-- repeatable, a loaded machine only slower)
 	local t0 = oapi.get_systime()
 	local lastlog = 0
 	local done = nil
 	local venusAlt = 1e30
-	while oapi.get_systime () - t0 < 900 do
+	local tmax = (ti.arr_mjd or 0) > mjd0 and ti.arr_mjd - mjd0 + 120 or 2000 -- [days]
+	while oapi.get_simmjd () - mjd0 < tmax do
 		if not done and ti.plan_valid and ti.next_mjd == 0 and v:get_maneuvernodecount () == 0 and ti.job == 0 then done = oapi.get_simmjd () end
 		if done and oapi.get_simmjd () > done + 0.1 then break end
 		ti = oapi.transfer_info(hv)

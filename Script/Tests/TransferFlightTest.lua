@@ -36,10 +36,13 @@ local function main()
 
 	-- fly: time warp between the burns, real time near them and while a
 	-- correction is computed
+	-- (bounded by the simulation's time, not the machine's: the run is
+	-- repeatable, a loaded machine only slower)
 	local t0 = oapi.get_systime()
+	local simt0 = oapi.get_simmjd ()
 	local lastlog = 0
 	local done = nil -- (when the last burn was flown)
-	while oapi.get_systime () - t0 < 240 do
+	while oapi.get_simmjd () - simt0 < 60 do
 		if not done and ti.plan_valid and ti.next_mjd == 0 and v:get_maneuvernodecount () == 0 and ti.job == 0 then done = oapi.get_simmjd () end
 		if done and oapi.get_simmjd () > done + 0.1 then break end
 		ti = oapi.transfer_info(hv)
