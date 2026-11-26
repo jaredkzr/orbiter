@@ -782,6 +782,15 @@ protected:
 	static int v_get_partcount (lua_State *L);
 	static int v_get_partinfo (lua_State *L);
 	static int v_get_waterstate (lua_State *L);
+	static int v_get_airfoilcount (lua_State *L);
+	static int v_get_airfoilinfo (lua_State *L);
+	static int v_get_controlsurfacecount (lua_State *L);
+	static int v_get_controlsurfaceinfo (lua_State *L);
+	static int v_get_dragelementcount (lua_State *L);
+	static int v_get_dragelementinfo (lua_State *L);
+	static int v_get_particlestreamcount (lua_State *L);
+	static int v_get_particlestreaminfo (lua_State *L);
+	static int v_export_def (lua_State *L);
 	static int v_get_partat (lua_State *L);
 	static int v_break_part (lua_State *L);
 	static int v_add_maneuvernode (lua_State *L);

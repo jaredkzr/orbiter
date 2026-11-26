@@ -474,8 +474,8 @@ void Vessel::ReadGenericCaps (ifstream &ifs)
 		MESHHANDLE mesh = (MESHHANDLE)g_pOrbiter->LoadMeshGlobal(cbuf);
 		if (mesh)
 			AddMesh(mesh);
-		else
-			g_pOrbiter->TerminateOnError(); // we assume that vessel meshes are required
+		else // (not fatal: the vessel flies without its mesh; fork change, plan item C1)
+			LOGOUT_ERR ("Vessel class %s: mesh %s not found; the vessel has no mesh", classname, cbuf);
 	}
 
 	if (GetItemString (ifs, "CollisionHull", cbuf))
@@ -2302,10 +2302,11 @@ bool Vessel::DelExhaust (UINT idx)
 
 oapi::ParticleStream *Vessel::AddParticleStream (PARTICLESTREAMSPEC *pss, const Vector &pos, const Vector &dir, double *lvl)
 {
-	if (!g_pOrbiter->Cfg()->CfgVisualPrm.bParticleStreams) return 0;
+	if (!g_pOrbiter->Cfg()->CfgVisualPrm.bParticleStreams) { PsRecordAdd (1, 0, pss, &pos, &dir, lvl, 0); return 0; }
 	oapi::GraphicsClient *gc = g_pOrbiter->GetGraphicsClient ();
-	if (!gc) return 0;
+	if (!gc) { PsRecordAdd (1, 0, pss, &pos, &dir, lvl, 0); return 0; }
 	oapi::ParticleStream *ps = gc->clbkCreateExhaustStream (pss, (OBJHANDLE)this, lvl, MakeVECTOR3(pos), MakeVECTOR3(-dir));
+	PsRecordAdd (1, 0, pss, &pos, &dir, lvl, ps);
 	if (!ps) return 0; // not supported by the graphics client
 
 	oapi::ParticleStream **tmp = new oapi::ParticleStream*[ncontrail+1]; TRACENEW
@@ -2322,10 +2323,11 @@ oapi::ParticleStream *Vessel::AddParticleStream (PARTICLESTREAMSPEC *pss, const 
 
 oapi::ParticleStream *Vessel::AddExhaustStream (ThrustSpec *ts, PARTICLESTREAMSPEC *pss, const Vector *pos, const Vector *dir)
 {
-	if (!g_pOrbiter->Cfg()->CfgVisualPrm.bParticleStreams) return 0;
+	if (!g_pOrbiter->Cfg()->CfgVisualPrm.bParticleStreams) { PsRecordAdd (0, ts, pss, pos, dir, 0, 0); return 0; }
 	oapi::GraphicsClient *gc = g_pOrbiter->GetGraphicsClient ();
-	if (!gc) return 0;
+	if (!gc) { PsRecordAdd (0, ts, pss, pos, dir, 0, 0); return 0; }
 	oapi::ParticleStream *ps = gc->clbkCreateExhaustStream (pss, (OBJHANDLE)this, &ts->level, &ts->ref, &ts->dir);
+	PsRecordAdd (0, ts, pss, pos, dir, 0, ps);
 	if (!ps) return 0; // not supported by the graphics client
 
 	oapi::ParticleStream **tmp = new oapi::ParticleStream*[ncontrail+1]; TRACENEW
@@ -2360,6 +2362,7 @@ bool Vessel::DelExhaustStream (oapi::ParticleStream *ep)
 		if (contrail[i] == ep) break;
 	if (i == ncontrail) return false;
 
+	PsRecordDel (ep);
 	ep->Detach();
 	// we detach the contrail from its source, but leave it
 	// to the scene to delete it once all particles have expired
@@ -2380,10 +2383,12 @@ bool Vessel::DelExhaustStream (oapi::ParticleStream *ep)
 
 oapi::ParticleStream *Vessel::AddReentryStream (PARTICLESTREAMSPEC *pss)
 {
-	if (!g_pOrbiter->Cfg()->CfgVisualPrm.bParticleStreams) return 0;
+	int kind = psDefaultReentry ? 3 : 2;
+	if (!g_pOrbiter->Cfg()->CfgVisualPrm.bParticleStreams) { PsRecordAdd (kind, 0, pss, 0, 0, 0, 0); return 0; }
 	oapi::GraphicsClient *gc = g_pOrbiter->GetGraphicsClient ();
-	if (!gc) return 0;
+	if (!gc) { PsRecordAdd (kind, 0, pss, 0, 0, 0, 0); return 0; }
 	oapi::ParticleStream *ps = gc->clbkCreateReentryStream (pss, (OBJHANDLE)this);
+	PsRecordAdd (kind, 0, pss, 0, 0, 0, ps);
 	if (!ps) return 0; // not supported by the graphics client
 
 	oapi::ParticleStream **tmp = new oapi::ParticleStream*[nreentrystream+1]; TRACENEW
@@ -2406,7 +2411,38 @@ void Vessel::SetDefaultReentryStream ()
 		//PARTICLESTREAMSPEC::ATM_PLIN, reentry.plimit, 2*reentry.plimit
 		PARTICLESTREAMSPEC::ATM_PLOG, 2e8, 1e11
 	};
+	psDefaultReentry = true;
 	AddReentryStream (&plasmastream);
+	psDefaultReentry = false;
+}
+
+// ==============================================================
+// particle streams as defined (fork addition: GetParticleStreamInfo)
+
+void Vessel::PsRecordAdd (int kind, ThrustSpec *ts, const PARTICLESTREAMSPEC *pss, const Vector *pos, const Vector *dir, const double *lvl, oapi::ParticleStream *ps)
+{
+	PsRecord r;
+	memset (&r.info, 0, sizeof (r.info));
+	r.info.kind = kind;
+	r.info.th = (THRUSTER_HANDLE)ts;
+	if (pss) r.info.spec = *pss;
+	r.info.fixedPos = (pos != 0);
+	r.info.fixedDir = (dir != 0);
+	if (pos) r.info.pos = MakeVECTOR3 (*pos);
+	else if (ts) r.info.pos = ts->ref;
+	if (dir) r.info.dir = MakeVECTOR3 (*dir);
+	else if (ts) r.info.dir = ts->dir;
+	r.info.level = (kind == 0 && ts ? &ts->level : lvl);
+	r.info.created = (ps != 0);
+	r.ps = ps;
+	psrec.push_back (r);
+}
+
+void Vessel::PsRecordDel (oapi::ParticleStream *ps)
+{
+	if (!ps) return;
+	for (size_t i = 0; i < psrec.size(); i++)
+		if (psrec[i].ps == ps) { psrec.erase (psrec.begin() + i); return; }
 }
 
 // ==============================================================
@@ -2421,6 +2457,7 @@ bool Vessel::DelReentryStream (oapi::ParticleStream *ep)
 		if (reentrystream[i] == ep) break;
 	if (i == nreentrystream) return false;
 
+	PsRecordDel (ep);
 	ep->Detach();
 	// we detach the contrail from its source, but leave it
 	// to the scene to delete it once all particles have expired
@@ -8960,7 +8997,15 @@ void VESSEL::GetTouchdownPoints (VECTOR3 &pt1, VECTOR3 &pt2, VECTOR3 &pt3) const
 bool VESSEL::GetTouchdownPoint (TOUCHDOWNVTX &tdvtx, DWORD idx) const
 {
 	if (idx < vessel->ntouchdown_vtx) {
-		memcpy(&tdvtx, vessel->touchdown_vtx+idx, sizeof(TOUCHDOWNVTX));
+		// (field by field: the internal TOUCHDOWN_VTX has a compression
+		// factor between damping and mu; a memcpy gave mu = compression and
+		// mu_lng = mu)
+		const TOUCHDOWN_VTX &t = vessel->touchdown_vtx[idx];
+		tdvtx.pos = MakeVECTOR3 (t.pos);
+		tdvtx.stiffness = t.stiffness;
+		tdvtx.damping = t.damping;
+		tdvtx.mu = t.mu;
+		tdvtx.mu_lng = t.mu_lng;
 		return true;
 	} else return false;
 }

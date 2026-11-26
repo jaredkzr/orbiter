@@ -81,7 +81,7 @@ the runtime `Src/Orbiter/GenericVessel.{h,cpp}`, the exporter
 | `parent` | string | "" | parent part id; exactly one part has none (the root) |
 | `mesh` | string | "" | mesh file without `.msh`; looked up beside the def first (`Vessels/<Class>/<mesh>.msh`), then in `Meshes/` |
 | `pos` | [x,y,z] | [0,0,0] | the mesh's offset |
-| `visibility` | string | external | `external`, `cockpit`, `vc`, `always`, `never`, each optionally `+extpass` |
+| `visibility` | string | external | flags joined by `+`: `external`, `cockpit`, `always` (both), `vc`, `extpass`, or `never`; e.g. `external+vc+extpass` |
 | `mass` | number | 0 | dry mass [kg] |
 | `cg` | [x,y,z] | `pos` | the part's centre of gravity |
 | `inertia` | [x,y,z] | point mass | principal moments of inertia **per unit mass** about the part's CG [m²] (Orbiter's PMI convention) |

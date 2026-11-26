@@ -1701,6 +1701,13 @@ private:
 	DWORD ncontrail;
 	oapi::ParticleStream **reentrystream;
 	DWORD nreentrystream;
+	// particle streams as defined (also where the client made none): for
+	// GetParticleStreamInfo (fork addition)
+	struct PsRecord { PARTICLESTREAMINFO info; oapi::ParticleStream *ps; };
+	std::vector<PsRecord> psrec;
+	bool psDefaultReentry = false; // (in SetDefaultReentryStream)
+	void PsRecordAdd (int kind, ThrustSpec *ts, const PARTICLESTREAMSPEC *pss, const Vector *pos, const Vector *dir, const double *lvl, oapi::ParticleStream *ps);
+	void PsRecordDel (oapi::ParticleStream *ps);
 
 	// propellant resource specs
 	TankSpec **tank;                             // list of propellant resource definitions

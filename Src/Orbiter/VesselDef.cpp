@@ -574,8 +574,14 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		if (p.mass < 0) c.Error(pp + "/mass", "must be >= 0");
 		if (p.mass > 0 && !p.inertia) c.Warn(pp + "/inertia", "not given: the part counts as a point mass");
 		if (p.inertia) for (double v : *p.inertia) if (v < 0) { c.Error(pp + "/inertia", "moments must be >= 0"); break; }
-		if (!OneOf(p.visibility, {"external", "cockpit", "vc", "always", "never", "external+extpass", "cockpit+extpass", "vc+extpass", "always+extpass"}))
-			c.Error(pp + "/visibility", "unknown visibility \"" + p.visibility + "\"");
+		{
+			std::stringstream vs(p.visibility);
+			std::string tok;
+			bool good = !p.visibility.empty();
+			while (std::getline(vs, tok, '+'))
+				if (!OneOf(tok, {"external", "cockpit", "vc", "always", "never", "extpass"})) good = false;
+			if (!good) c.Error(pp + "/visibility", "unknown visibility \"" + p.visibility + "\" (flags external, cockpit, always, vc, never, extpass joined by '+')");
+		}
 	}
 	if (def.parts.empty()) c.Error("parts", "a vessel needs at least one part");
 	else if (nroot != 1) c.Error("parts", "exactly one part must be the root (no parent); found " + std::to_string(nroot));
@@ -612,7 +618,8 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		if (Len(t.dir) < 1e-9) c.Error(p + "/dir", "must not be zero");
 		else if (std::fabs(Len(t.dir) - 1.0) > 1e-3) c.Info(p + "/dir", "is not a unit vector (it is normalised)");
 		if (t.thrust < 0) c.Error(p + "/thrust", "must be >= 0");
-		if (t.isp <= 0) c.Error(p + "/isp", "must be > 0");
+		if (t.isp < 0) c.Error(p + "/isp", "must be > 0");
+		else if (t.isp == 0 && !t.tank.empty()) c.Warn(p + "/isp", "is 0: Orbiter uses its default Isp (5e4 m/s) instead");
 		if (t.ispRef && (*t.ispRef <= 0 || *t.ispRef > t.isp)) c.Error(p + "/ispRef", "must be > 0 and no more than isp");
 		if (t.pRef <= 0) c.Error(p + "/pRef", "must be > 0");
 		if (t.tank.empty()) c.Warn(p + "/tank", "no tank: the thruster gives no thrust");

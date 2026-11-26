@@ -580,6 +580,108 @@ public:
 	void ClearManeuverNodes () const;
 
 	/**
+	 * \brief Returns the number of airfoils (fork addition).
+	 * \sa GetAirfoilHandleByIndex, GetAirfoilParam, GetAirfoilOrientation
+	 */
+	DWORD GetAirfoilCount () const;
+
+	/**
+	 * \brief Returns the handle of an airfoil by its index (fork addition).
+	 * \param idx airfoil index (>= 0, < GetAirfoilCount())
+	 * \return airfoil handle (NULL if idx is out of range)
+	 */
+	AIRFOILHANDLE GetAirfoilHandleByIndex (DWORD idx) const;
+
+	/**
+	 * \brief Returns an airfoil's orientation (fork addition).
+	 * \param hAirfoil airfoil handle
+	 * \param align receives LIFT_VERTICAL or LIFT_HORIZONTAL
+	 * \return false if the handle is not an airfoil of this vessel
+	 * \note GetAirfoilParam returns the rest of the airfoil's parameters.
+	 */
+	bool GetAirfoilOrientation (AIRFOILHANDLE hAirfoil, AIRFOIL_ORIENTATION &align) const;
+
+	/**
+	 * \brief Returns the number of aerodynamic control surfaces (fork addition).
+	 * \sa GetControlSurfaceHandleByIndex, GetControlSurfaceParams
+	 */
+	DWORD GetControlSurfaceCount () const;
+
+	/**
+	 * \brief Returns the handle of a control surface by its index (fork addition).
+	 * \param idx index (>= 0, < GetControlSurfaceCount())
+	 * \return handle (NULL if idx is out of range)
+	 */
+	CTRLSURFHANDLE GetControlSurfaceHandleByIndex (DWORD idx) const;
+
+	/**
+	 * \brief Returns a control surface's definition (fork addition): the
+	 *   parameters of CreateControlSurface3.
+	 * \param hCtrlSurf control surface handle
+	 * \param type, area, dCl, ref, axis, delay, anim receive the parameters
+	 *   (any may be NULL); axis is the axis as set (AIRCTRL_AXIS_AUTO resolved),
+	 *   anim is (UINT)-1 for none
+	 * \return false if the handle is not a control surface of this vessel
+	 */
+	bool GetControlSurfaceParams (CTRLSURFHANDLE hCtrlSurf, AIRCTRL_TYPE *type, double *area, double *dCl,
+		VECTOR3 *ref, int *axis, double *delay, UINT *anim) const;
+
+	/**
+	 * \brief Returns the number of variable drag elements (fork addition).
+	 * \sa CreateVariableDragElement, GetVariableDragElement
+	 */
+	DWORD GetVariableDragElementCount () const;
+
+	/**
+	 * \brief Returns a variable drag element's definition (fork addition).
+	 * \param idx index (>= 0, < GetVariableDragElementCount())
+	 * \param factor receives the drag factor (may be NULL)
+	 * \param ref receives the attack point (may be NULL)
+	 * \param drag receives the pointer to the drag magnitude the element
+	 *   follows (may be NULL)
+	 * \return false if idx is out of range
+	 */
+	bool GetVariableDragElement (DWORD idx, double *factor, VECTOR3 *ref, const double **drag) const;
+
+	/**
+	 * \brief Returns the number of particle streams the vessel has defined
+	 *   (exhaust, level-bound and reentry streams; fork addition).
+	 * \note Streams are counted as defined, also where the graphics client
+	 *   made none (no client, or particle streams turned off).
+	 * \sa GetParticleStreamInfo
+	 */
+	DWORD GetParticleStreamCount () const;
+
+	/**
+	 * \brief Returns a particle stream's definition (fork addition).
+	 * \param idx index (>= 0, < GetParticleStreamCount())
+	 * \param info receives the definition (see \ref PARTICLESTREAMINFO)
+	 * \return false if idx is out of range
+	 */
+	bool GetParticleStreamInfo (DWORD idx, PARTICLESTREAMINFO &info) const;
+
+	/**
+	 * \brief Returns the maximum wheel brake force (fork addition).
+	 * \sa SetMaxWheelbrakeForce
+	 */
+	double GetMaxWheelbrakeForce () const;
+
+	/**
+	 * \brief Writes the vessel's definition as a vessel definition file
+	 *   (Vessels/<Class>/vessel.def format, see Doc/VesselDef.md; fork
+	 *   addition), read through the vessel's getters.
+	 * \param path file to write
+	 * \param notes receives what could not be captured, one item per line
+	 *   (may be NULL)
+	 * \param nlen size of the notes buffer
+	 * \return false if the file could not be written
+	 * \note Behaviour (a module's code: keys, autopilots, panels, saved
+	 *   state) and values bound by pointer (airfoil coefficient functions,
+	 *   drag elements, levels) are not captured; the notes list them.
+	 */
+	bool ExportDefinition (const char *path, char *notes = 0, int nlen = 0) const;
+
+	/**
 	 * \brief Set friction coefficients for ground contact.
 	 * \param mu_lng friction coefficient in longitudinal direction.
 	 * \param mu_lat friction coefficient in lateral direction.

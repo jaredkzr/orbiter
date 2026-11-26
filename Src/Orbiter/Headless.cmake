@@ -100,6 +100,9 @@ set(headless_src
 	VesselManeuver.cpp
 	Vessel.cpp
 	VesselWater.cpp
+	VesselIntrospect.cpp
+	VesselDef.cpp
+	VesselDefExport.cpp
 	Vesselbase.cpp
 	Vesselstatus.cpp
 # Surface base classes
@@ -254,3 +257,7 @@ install(TARGETS Orbiter OrbiterCore
 string(TIMESTAMP DATE "%d %b %Y")
 string(TIMESTAMP VERSION "%y%m%d")
 configure_file(about.hpp.in about.hpp @ONLY)
+
+# The vessel definition sources (and only they) include the vendored JSON parser
+set_source_files_properties(VesselDef.cpp VesselDefExport.cpp
+	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)

@@ -6,6 +6,8 @@
 #include "Interpreter.h"
 #include "VesselAPI.h"
 #include "MFDAPI.h"
+#include <vector>
+#include <cstring>
 
 
 /*
@@ -258,6 +260,15 @@ void Interpreter::LoadVesselAPI ()
 		{"get_partcount", v_get_partcount},
 		{"get_partinfo", v_get_partinfo},
 		{"get_waterstate", v_get_waterstate},
+		{"get_airfoilcount", v_get_airfoilcount},
+		{"get_airfoilinfo", v_get_airfoilinfo},
+		{"get_controlsurfacecount", v_get_controlsurfacecount},
+		{"get_controlsurfaceinfo", v_get_controlsurfaceinfo},
+		{"get_dragelementcount", v_get_dragelementcount},
+		{"get_dragelementinfo", v_get_dragelementinfo},
+		{"get_particlestreamcount", v_get_particlestreamcount},
+		{"get_particlestreaminfo", v_get_particlestreaminfo},
+		{"export_def", v_export_def},
 		{"get_partat", v_get_partat},
 		{"break_part", v_break_part},
 		{"add_maneuvernode", v_add_maneuvernode},
@@ -1484,6 +1495,224 @@ int Interpreter::v_get_waterstate (lua_State *L)
 	lua_pushvector(L, w.force);       lua_setfield(L, -2, "force");
 	lua_pushinteger(L, w.substeps);   lua_setfield(L, -2, "substeps");
 	return 1;
+}
+
+/***
+Number of airfoils (fork addition).
+
+@function get_airfoilcount
+@treturn int number of airfoils
+@see vessel:get_airfoilinfo
+*/
+int Interpreter::v_get_airfoilcount (lua_State *L)
+{
+	VESSEL *v = lua_tovessel_safe(L, 1, "get_airfoilcount");
+	lua_pushinteger(L, v->GetAirfoilCount());
+	return 1;
+}
+
+/***
+An airfoil's definition (fork addition).
+
+Fields: orientation (LIFT.VERTICAL or LIFT.HORIZONTAL), ref (vector [m]),
+chord [m], area [m^2], aspect. (The coefficient function is code.)
+
+@function get_airfoilinfo
+@tparam int idx airfoil index (>= 0)
+@treturn table definition (nil if idx is out of range)
+*/
+int Interpreter::v_get_airfoilinfo (lua_State *L)
+{
+	static const char *funcname = "get_airfoilinfo";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
+	AIRFOILHANDLE h = idx >= 0 ? v->GetAirfoilHandleByIndex((DWORD)idx) : NULL;
+	if (!h) { lua_pushnil(L); return 1; }
+	AIRFOIL_ORIENTATION align = LIFT_VERTICAL;
+	v->GetAirfoilOrientation(h, align);
+	VECTOR3 ref; AirfoilCoeffFunc cf; void *ctx; double c, S, A;
+	v->GetAirfoilParam(h, &ref, &cf, &ctx, &c, &S, &A);
+	lua_newtable(L);
+	lua_pushinteger(L, (int)align); lua_setfield(L, -2, "orientation");
+	lua_pushvector(L, ref);         lua_setfield(L, -2, "ref");
+	lua_pushnumber(L, c);           lua_setfield(L, -2, "chord");
+	lua_pushnumber(L, S);           lua_setfield(L, -2, "area");
+	lua_pushnumber(L, A);           lua_setfield(L, -2, "aspect");
+	return 1;
+}
+
+/***
+Number of aerodynamic control surfaces (fork addition).
+
+@function get_controlsurfacecount
+@treturn int number of control surfaces
+@see vessel:get_controlsurfaceinfo
+*/
+int Interpreter::v_get_controlsurfacecount (lua_State *L)
+{
+	VESSEL *v = lua_tovessel_safe(L, 1, "get_controlsurfacecount");
+	lua_pushinteger(L, v->GetControlSurfaceCount());
+	return 1;
+}
+
+/***
+A control surface's definition (fork addition).
+
+Fields: type (AIRCTRL), area [m^2], dcl, ref (vector [m]), axis (AIRCTRL_AXIS),
+delay [s], anim (animation index, -1 for none).
+
+@function get_controlsurfaceinfo
+@tparam int idx control surface index (>= 0)
+@treturn table definition (nil if idx is out of range)
+*/
+int Interpreter::v_get_controlsurfaceinfo (lua_State *L)
+{
+	static const char *funcname = "get_controlsurfaceinfo";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
+	CTRLSURFHANDLE h = idx >= 0 ? v->GetControlSurfaceHandleByIndex((DWORD)idx) : NULL;
+	AIRCTRL_TYPE type; double area, dcl, delay; VECTOR3 ref; int axis; UINT anim;
+	if (!h || !v->GetControlSurfaceParams(h, &type, &area, &dcl, &ref, &axis, &delay, &anim)) { lua_pushnil(L); return 1; }
+	lua_newtable(L);
+	lua_pushinteger(L, (int)type);  lua_setfield(L, -2, "type");
+	lua_pushnumber(L, area);        lua_setfield(L, -2, "area");
+	lua_pushnumber(L, dcl);         lua_setfield(L, -2, "dcl");
+	lua_pushvector(L, ref);         lua_setfield(L, -2, "ref");
+	lua_pushinteger(L, axis);       lua_setfield(L, -2, "axis");
+	lua_pushnumber(L, delay);       lua_setfield(L, -2, "delay");
+	lua_pushinteger(L, anim == (UINT)-1 ? -1 : (int)anim); lua_setfield(L, -2, "anim");
+	return 1;
+}
+
+/***
+Number of variable drag elements (fork addition).
+
+@function get_dragelementcount
+@treturn int number of drag elements
+@see vessel:get_dragelementinfo
+*/
+int Interpreter::v_get_dragelementcount (lua_State *L)
+{
+	VESSEL *v = lua_tovessel_safe(L, 1, "get_dragelementcount");
+	lua_pushinteger(L, v->GetVariableDragElementCount());
+	return 1;
+}
+
+/***
+A variable drag element (fork addition).
+
+Fields: factor, ref (vector [m]), value (the current drag magnitude it follows).
+
+@function get_dragelementinfo
+@tparam int idx drag element index (>= 0)
+@treturn table definition (nil if idx is out of range)
+*/
+int Interpreter::v_get_dragelementinfo (lua_State *L)
+{
+	static const char *funcname = "get_dragelementinfo";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
+	double factor; VECTOR3 ref; const double *drag;
+	if (idx < 0 || !v->GetVariableDragElement((DWORD)idx, &factor, &ref, &drag)) { lua_pushnil(L); return 1; }
+	lua_newtable(L);
+	lua_pushnumber(L, factor);              lua_setfield(L, -2, "factor");
+	lua_pushvector(L, ref);                 lua_setfield(L, -2, "ref");
+	lua_pushnumber(L, drag ? *drag : 0.0);  lua_setfield(L, -2, "value");
+	return 1;
+}
+
+/***
+Number of particle streams the vessel defined (fork addition).
+
+@function get_particlestreamcount
+@treturn int number of streams (exhaust, level-bound and reentry streams)
+@see vessel:get_particlestreaminfo
+*/
+int Interpreter::v_get_particlestreamcount (lua_State *L)
+{
+	VESSEL *v = lua_tovessel_safe(L, 1, "get_particlestreamcount");
+	lua_pushinteger(L, v->GetParticleStreamCount());
+	return 1;
+}
+
+/***
+A particle stream's definition (fork addition).
+
+Fields: kind (0 exhaust stream of a thruster, 1 level-bound, 2 reentry,
+3 the default reentry stream), thruster (handle, kind 0), pos, dir
+(vectors), fixedpos, fixeddir, created (booleans), and the spec:
+srcsize, srcrate, v0, srcspread, lifetime, growthrate, atmslowdown,
+ltype, levelmap, lmin, lmax, atmsmap, amin, amax.
+
+@function get_particlestreaminfo
+@tparam int idx stream index (>= 0)
+@treturn table definition (nil if idx is out of range)
+*/
+int Interpreter::v_get_particlestreaminfo (lua_State *L)
+{
+	static const char *funcname = "get_particlestreaminfo";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
+	PARTICLESTREAMINFO pi;
+	if (idx < 0 || !v->GetParticleStreamInfo((DWORD)idx, pi)) { lua_pushnil(L); return 1; }
+	lua_newtable(L);
+	lua_pushinteger(L, pi.kind);              lua_setfield(L, -2, "kind");
+	if (pi.th) { lua_pushlightuserdata(L, pi.th); lua_setfield(L, -2, "thruster"); }
+	lua_pushvector(L, pi.pos);                lua_setfield(L, -2, "pos");
+	lua_pushvector(L, pi.dir);                lua_setfield(L, -2, "dir");
+	lua_pushboolean(L, pi.fixedPos);          lua_setfield(L, -2, "fixedpos");
+	lua_pushboolean(L, pi.fixedDir);          lua_setfield(L, -2, "fixeddir");
+	lua_pushboolean(L, pi.created);           lua_setfield(L, -2, "created");
+	lua_pushnumber(L, pi.spec.srcsize);       lua_setfield(L, -2, "srcsize");
+	lua_pushnumber(L, pi.spec.srcrate);       lua_setfield(L, -2, "srcrate");
+	lua_pushnumber(L, pi.spec.v0);            lua_setfield(L, -2, "v0");
+	lua_pushnumber(L, pi.spec.srcspread);     lua_setfield(L, -2, "srcspread");
+	lua_pushnumber(L, pi.spec.lifetime);      lua_setfield(L, -2, "lifetime");
+	lua_pushnumber(L, pi.spec.growthrate);    lua_setfield(L, -2, "growthrate");
+	lua_pushnumber(L, pi.spec.atmslowdown);   lua_setfield(L, -2, "atmslowdown");
+	lua_pushinteger(L, (int)pi.spec.ltype);   lua_setfield(L, -2, "ltype");
+	lua_pushinteger(L, (int)pi.spec.levelmap);lua_setfield(L, -2, "levelmap");
+	lua_pushnumber(L, pi.spec.lmin);          lua_setfield(L, -2, "lmin");
+	lua_pushnumber(L, pi.spec.lmax);          lua_setfield(L, -2, "lmax");
+	lua_pushinteger(L, (int)pi.spec.atmsmap); lua_setfield(L, -2, "atmsmap");
+	lua_pushnumber(L, pi.spec.amin);          lua_setfield(L, -2, "amin");
+	lua_pushnumber(L, pi.spec.amax);          lua_setfield(L, -2, "amax");
+	return 1;
+}
+
+/***
+Write the vessel's definition as a vessel definition file (fork addition;
+Doc/VesselDef.md), read through the vessel's getters.
+
+@function export_def
+@tparam string path file to write
+@treturn bool true if written
+@treturn table what could not be captured (a list of strings)
+*/
+int Interpreter::v_export_def (lua_State *L)
+{
+	static const char *funcname = "export_def";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	const char *path = luaL_checkstring(L, 2);
+	std::vector<char> notes(65536, 0);
+	bool ok = v->ExportDefinition(path, notes.data(), (int)notes.size());
+	lua_pushboolean(L, ok);
+	lua_newtable(L);
+	int n = 0;
+	const char *p = notes.data();
+	while (*p) {
+		const char *e = strchr(p, '\n');
+		size_t len = e ? (size_t)(e - p) : strlen(p);
+		lua_pushlstring(L, p, len);
+		lua_rawseti(L, -2, ++n);
+		p += len + (e ? 1 : 0);
+	}
+	return 2;
 }
 
 int Interpreter::v_get_partinfo (lua_State *L)

@@ -2259,6 +2259,22 @@ typedef struct {
 	bool autoburn;   ///< flown by the burn autopilot
 } MANEUVERNODE;
 
+/**
+ * \brief Particle stream as defined by a vessel (fork addition)
+ * \sa VESSEL::GetParticleStreamCount, VESSEL::GetParticleStreamInfo
+ */
+typedef struct {
+	int kind;                ///< 0: exhaust stream of a thruster, 1: particle stream with its own level, 2: reentry stream, 3: the default reentry stream
+	THRUSTER_HANDLE th;      ///< the thruster (kind 0), else NULL
+	PARTICLESTREAMSPEC spec; ///< the stream's parameters as defined
+	bool fixedPos;           ///< pos is a fixed position (kind 0: else the thruster's)
+	bool fixedDir;           ///< dir is a fixed direction (kind 0: else the thruster's)
+	VECTOR3 pos;             ///< source position [m] (vessel frame)
+	VECTOR3 dir;             ///< emission direction
+	const double *level;     ///< the level the stream follows (kind 1: the module's variable)
+	bool created;            ///< the graphics client made the stream (false: none, or particle streams are off)
+} PARTICLESTREAMINFO;
+
 
 // ===========================================================================
 /// \ingroup defines
