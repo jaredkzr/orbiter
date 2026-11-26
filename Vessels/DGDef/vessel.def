@@ -5,6 +5,7 @@
     "title": "Delta-glider (definition)",
     "description": "A DeltaGlider-like ship defined entirely by data: the stage-1 export of the DeltaGlider (mass, thrusters, tanks, airfoils, control surfaces) plus its behaviour from the C++ module as data: landing gear (switches the touchdown points, adds drag), nose cone (gates the docking port, adds drag), airbrake, navigation, strobe and landing/docking lights, all on keys, saved and recorded.",
     "author": "Orbiter fork (behaviour lane, stage 2)",
+    "thumbnail": "thumbnail.jpg",
     "tags": ["test", "example", "deltaglider"]
   },
   "size": 10.0,
