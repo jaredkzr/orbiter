@@ -25,7 +25,7 @@ class CreatorPage; // [creator]
 class PosixLaunchpad {
 public:
 	/// (PREVIEW: the scene behind the launchpad is to show PreviewScenario())
-	enum Action { NONE, LAUNCH, EXIT, PREVIEW };
+	enum Action { NONE, LAUNCH, EXIT, PREVIEW, HANGAR }; // [creator] HANGAR: the Create page opens the hangar (creator::RequestHangar)
 
 	explicit PosixLaunchpad (Orbiter *orbiter);
 	~PosixLaunchpad ();

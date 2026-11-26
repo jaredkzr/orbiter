@@ -1,0 +1,115 @@
+# Creator mode's hangar (Src/Orbiter/Creator), opened on a test ship
+# (Tests/Creator/CreatorEdit, a ShuttlePB without attitude groups;
+# ORBITER_CREATOR_HANGAR): the outliner, Auto RCS, a thruster's move
+# handle dragged, undo and redo, mirror and delete, touchdown points from
+# the mesh, aerodynamics from the shape, the checks list, the drop test,
+# the test fire, saving (with the ship's picture), the question on leaving
+# unsaved. Each edit respawns the ship: the checks read the live vessel and
+# the saved file.
+
+timeout 60
+waitfor @hangar.save
+wait 40
+lua function ship () return vessel.get_focusinterface () end
+lua function def () local f = io.open ("TestVessels/CreatorEdit/vessel.def", "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+lua function thy (i) return ship ():get_thrusterpos (ship ():get_thrusterhandle (i)).y end
+lua check ("class", ship ():get_classname () == "CreatorEdit", ship ():get_classname ())
+lua check ("thrusters", ship ():get_thrustercount () == 16, tostring (ship ():get_thrustercount ()))
+lua check ("no rcs", ship ():get_groupthrustercount (THGROUP.ATT_PITCHUP) == 0, "pitch up group not empty")
+
+# Auto RCS: the twelve groups from where the thrusters push
+click "@hangar.cat.Groups"
+waitfor @hangar.autorcs
+click @hangar.autorcs
+wait 10
+lua check ("auto rcs", ship ():get_groupthrustercount (THGROUP.ATT_PITCHUP) == 4 and ship ():get_groupthrustercount (THGROUP.ATT_BANKLEFT) == 4, string.format ("pitch up %d, bank left %d", ship ():get_groupthrustercount (THGROUP.ATT_PITCHUP), ship ():get_groupthrustercount (THGROUP.ATT_BANKLEFT)))
+
+# a thruster's handle dragged up, then undone and redone
+click "@hangar.cat.Thrusters"
+waitfor @hangar.el.main
+click @hangar.el.main
+waitfor @hangar.handle.y
+lua y0 = thy (0)
+drag @hangar.handle.y @hangar.handle.y+0,-80 20
+wait 10
+lua y1 = thy (0)
+lua check ("drag", y1 > y0 + 0.2, string.format ("y %.3f -> %.3f", y0, y1))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 10
+lua check ("undo", math.abs (thy (0) - y0) < 1e-6, string.format ("y %.3f", thy (0)))
+keydown Left Ctrl
+key Y
+keyup Left Ctrl
+wait 10
+lua check ("redo", math.abs (thy (0) - y1) < 1e-6, string.format ("y %.3f", thy (0)))
+
+# mirror: a twin on the other side; then deleted
+click @hangar.mirror
+wait 10
+lua check ("mirror", ship ():get_thrustercount () == 17, tostring (ship ():get_thrustercount ()))
+click @hangar.delete
+wait 10
+lua check ("delete", ship ():get_thrustercount () == 16, tostring (ship ():get_thrustercount ()))
+
+# touchdown points from the mesh
+click "@hangar.cat.Gear"
+waitfor @hangar.el.skids
+click @hangar.el.skids
+waitfor @hangar.gear.frommesh
+click @hangar.gear.frommesh
+wait 10
+lua check ("gear from the mesh", ship ():get_touchdownpointcount () == 3, tostring (ship ():get_touchdownpointcount ()))
+
+# aerodynamics from the shape
+click "@hangar.cat.Aerodynamics"
+waitfor "@ui:From the shape"
+click "@ui:From the shape"
+wait 10
+lua check ("aero from the shape", ship ():get_airfoil_count () == 2, tostring (ship ():get_airfoil_count ()))
+
+# the checks: the list opens, a finding selects its element
+click @hangar.checks
+waitfor @hangar.check.0
+click @hangar.check.0
+wait 5
+
+# the drop test: let go above where it stood, settles, back where it stood
+lua check ("held", ship ():get_flightstatus () % 2 == 1, "not landed in the hangar")
+click @hangar.drop
+wait 5
+lua check ("dropping", ship ():get_flightstatus () % 2 == 0, "still landed")
+wait 1100
+lua check ("reset after the drop", ship ():get_flightstatus () % 2 == 1, "not landed again")
+
+# the test fire: the main engine burns, the ship stays put
+lua alt0 = ship ():get_altitude ()
+click @hangar.fire.main
+wait 20
+lua check ("firing", ship ():get_thrustergrouplevel (THGROUP.MAIN) > 0.99, tostring (ship ():get_thrustergrouplevel (THGROUP.MAIN)))
+lua check ("held while firing", math.abs (ship ():get_altitude () - alt0) < 0.5, string.format ("altitude %.2f -> %.2f", alt0, ship ():get_altitude ()))
+wait 200
+lua check ("fire over", ship ():get_thrustergrouplevel (THGROUP.MAIN) < 0.01, tostring (ship ():get_thrustergrouplevel (THGROUP.MAIN)))
+
+# saving: the file, its picture
+lua check ("not saved yet", not def ():find ('"pitchup"'), "the file has the edits before Save")
+click @hangar.save
+wait 80
+lua check ("saved", def ():find ('"pitchup"') ~= nil and def ():find ('"generated"') ~= nil, "the edits are not in the file")
+lua check ("picture", io.open ("TestVessels/CreatorEdit/thumbnail.png", "r") ~= nil, "no thumbnail.png")
+lua check ("picture named", def ():find ('"thumbnail.png"') ~= nil, "meta.thumbnail not set")
+
+# leaving with unsaved changes asks first
+click "@hangar.cat.Thrusters"
+waitfor @hangar.el.hover
+click @hangar.el.hover
+waitfor @hangar.mirror
+click @hangar.mirror
+wait 5
+click @hangar.leave
+waitfor @hangar.leave.save
+click "@ui:Cancel"
+wait 10
+lua check ("stayed", ship ():get_classname () == "CreatorEdit", "left the hangar")
+exit

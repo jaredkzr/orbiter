@@ -1332,6 +1332,8 @@ protected:
 public:
 	/// a vessel class's configuration file is there (where OpenConfigFile looks)
 	static bool ClassExists (const char *classname);
+	/// [creator] How it would float on a still sea (FloatEquilibrium): the CG's height above the water [m], pitch, roll [rad]; false if it sinks
+	bool FloatTrim (double &cgelev, double &pitch, double &roll) const { return FloatEquilibrium (cgelev, pitch, roll); }
 private:
 	// returns configuration file for the vessel
 	// This first looks in Config\Vessels, then in Config

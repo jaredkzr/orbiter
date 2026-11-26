@@ -1,0 +1,785 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// =======================================================================
+// Creator mode: the hangar's session (Orbiter::RunCreator, RunHangar), the
+// ship held in it and respawned after each edit, the drop test and the
+// test fire, the ship's picture, the flights started from the hangar, and
+// the mesh's geometry for picking and the overlays.
+// =======================================================================
+
+#include "Hangar.h"
+#include "Orbiter.h"
+#include "Vessel.h"
+#include "Psys.h"
+#include "Camera.h"
+#include "DlgMgr.h"
+#include "Mesh.h"
+#include "CollisionHull.h"
+#include "GenericVessel.h"
+#include "Log.h"
+#include "Hydro.h"
+#include "TimeData.h"
+#include "Util.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <sstream>
+
+namespace fs = std::filesystem;
+
+extern Orbiter *g_pOrbiter;
+extern PlanetarySystem *g_psys;
+extern Vessel *g_focusobj;
+extern TimeData td;
+
+namespace creator {
+
+namespace {
+	// where the hangar stands: the KSC apron in the morning; or in orbit
+	constexpr double HANGAR_MJD = 51981.6008401528;
+	constexpr double HANGAR_LNG = -80.6756450, HANGAR_LAT = 28.5225700, HANGAR_HDG = 153.89;
+	constexpr double ORBIT_MJD = 51982.5292925579;
+	const char *ORBIT_STATE =
+		"  RPOS 3626158.96 4307928.18 -3325004.36\n"
+		"  RVEL 6623.108 -3432.497 2656.884\n"
+		"  AROT -52.67 -56.93 90.32\n";
+	// the 3/4 view (Locked camera: angles in the ship's frame) [deg]
+	constexpr double VIEW_PHI = 165.0, VIEW_THT = 30.0;
+	constexpr double DROP_HEIGHT = 1.0;  // [m] the drop test lets go this far above where it stood
+	constexpr double DROP_MAX = 15.0;    // [s] the drop test gives up after this
+	constexpr double FIRE_TIME = 3.0;    // [s] a test fire
+
+	std::unique_ptr<HangarDlg> &Dlg () { static std::unique_ptr<HangarDlg> d; return d; }
+	std::string &Last () { static std::string s; return s; }
+
+	Vector V (const Vec3 &a) { return Vector (a[0], a[1], a[2]); }
+
+	std::string ShipName () { return "HANGAR-" + std::to_string (H().serial); }
+
+	void Status (const std::string &s, bool error = false)
+	{
+		Hangar &h = H();
+		h.status = s, h.statusError = error, h.statusT = 0;
+		if (error) LOGOUT_WARN ("Creator: %s", s.c_str());
+		else LOGOUT ("Creator: %s", s.c_str());
+	}
+
+	// ---- the ship's geometry (design frame), made again when its meshes change ----
+	struct Geometry {
+		std::string key;
+		std::vector<Vector> tri;                       // triangles, three points each
+		std::vector<collision::Hull> hulls;
+		std::vector<std::pair<Vector, Vector>> creases;
+	};
+	Geometry &Geo ()
+	{
+		static Geometry g;
+		const vdef::VesselDef &def = H().doc.def;
+		std::string key;
+		for (const auto &p : def.parts)
+			key += p.mesh + "@" + std::to_string (p.pos[0]) + "," + std::to_string (p.pos[1]) + "," + std::to_string (p.pos[2]) + ";";
+		if (key == g.key) return g;
+		g = Geometry ();
+		g.key = key;
+		std::string dir = H().doc.Dir ();
+		for (const auto &p : def.parts) {
+			if (p.mesh.empty()) continue;
+			std::string name;
+			std::error_code ec;
+			if (fs::exists (dir + "/" + p.mesh + ".msh", ec)) name = "../" + dir + "/" + p.mesh; // (as GenericVessel names it)
+			else name = p.mesh;
+			if (!fs::exists (g_pOrbiter->MeshPath (name.c_str()), ec)) continue;
+			const Mesh *mesh = g_pOrbiter->LoadMeshGlobal (name.c_str());
+			if (!mesh) continue;
+			Vector ofs = V(p.pos);
+			for (DWORD gi = 0; gi < mesh->nGroup(); gi++) {
+				const GroupSpec *gs = const_cast<Mesh*>(mesh)->GetGroup (gi);
+				if (!gs || (gs->UsrFlag & collision::GRP_HIDDEN)) continue;
+				for (DWORD k = 0; k + 2 < gs->nIdx; k += 3)
+					for (int j = 0; j < 3; j++) {
+						const NTVERTEX &v = gs->Vtx[gs->Idx[k + j]];
+						g.tri.push_back (Vector (v.x, v.y, v.z) + ofs);
+					}
+			}
+			for (const collision::Hull &hh : collision::MeshHulls (name, *mesh))
+				g.hulls.push_back (collision::Offset (hh, ofs));
+		}
+		// (the hulls' creases: edges between faces at an angle; the rest is noise)
+		for (const collision::Hull &hh : g.hulls) {
+			std::map<std::pair<int, int>, Vector> seen;
+			for (const convex::Face &fc : hh.f)
+				for (size_t i = 0; i < fc.idx.size(); i++) {
+					int a = fc.idx[i], b = fc.idx[(i + 1) % fc.idx.size()];
+					std::pair<int, int> k (std::min (a, b), std::max (a, b));
+					auto it = seen.find (k);
+					if (it == seen.end ()) seen[k] = fc.n;
+					else if (dotp (it->second, fc.n) < std::cos (25.0 * RAD)) g.creases.push_back ({ hh.v[a], hh.v[b] });
+				}
+		}
+		return g;
+	}
+
+	// the camera at the ship (Locked: angles in its frame)
+	void SetView (double rd, double phi, double tht)
+	{
+		Vessel *v = Ship ();
+		if (!v) return;
+		oapiCameraAttach ((OBJHANDLE)v, 0);
+		CameraMode_Track m;
+		m.SetTrackMode (CameraMode_Track::TM_LOCKED);
+		m.SetPosition (rd, phi, tht);
+		oapiSetCameraMode (m);
+	}
+
+	// the hangar's scenario (a session of its own; not saved)
+	std::string HangarScenario ()
+	{
+		Hangar &h = H();
+		std::error_code ec;
+		fs::create_directories ("Config/Creator", ec);
+		std::string path = fs::absolute ("Config/Creator/Hangar.scn", ec).string ();
+		std::ofstream o (path);
+		std::string name = ShipName ();
+		o << "; Creator mode's hangar (Src/Orbiter/Creator): written each time it opens\n"
+		  << "BEGIN_ENVIRONMENT\n  System Sol\n  Date MJD " << std::to_string (h.env == ORBIT ? ORBIT_MJD : HANGAR_MJD) << "\nEND_ENVIRONMENT\n\n"
+		  << "BEGIN_FOCUS\n  Ship " << name << "\nEND_FOCUS\n\n"
+		  << "BEGIN_CAMERA\n  TARGET " << name << "\n  MODE Extern\n  POS 2.60 " << VIEW_PHI << " " << VIEW_THT
+		  << "\n  TRACKMODE TargetRelative\n  FOV 40.00\nEND_CAMERA\n\n"
+		  << "BEGIN_SHIPS\n" << name << ":" << h.cls << "\n";
+		if (h.env == ORBIT) o << "  STATUS Orbiting Earth\n" << ORBIT_STATE;
+		else o << "  STATUS Landed Earth\n  POS " << HANGAR_LNG << " " << HANGAR_LAT << "\n  HEADING " << HANGAR_HDG << "\n";
+		o << "END\nEND_SHIPS\n";
+		return o.good () ? path : std::string ();
+	}
+
+	// the ship's tank lines, all at a fuel fraction
+	std::string TankLines (const vdef::VesselDef &def, double fuel)
+	{
+		std::string s;
+		char buf[128];
+		for (const auto &t : def.tanks) {
+			snprintf (buf, sizeof(buf), "  TANK %s %.3f\n", t.id.c_str(), fuel);
+			s += buf;
+		}
+		return s;
+	}
+}
+
+Hangar &H ()
+{
+	static Hangar h;
+	return h;
+}
+
+const std::string &LastClass () { return Last (); }
+
+const std::string &ShipsDir ()
+{
+	static const std::string d = [] {
+		const char *e = getenv ("ORBITER_CREATOR_DIR");
+		std::string s = e && *e ? e : "Vessels";
+		while (!s.empty() && s.back() == '/') s.pop_back ();
+		return s;
+	}();
+	return d;
+}
+
+void RequestHangar (const std::string &cls, Env env)
+{
+	Hangar &h = H();
+	h.cls = cls, h.env = env, h.requested = true;
+}
+
+bool Requested ()
+{
+	static bool envChecked = false;
+	if (!envChecked) { // (tests: ORBITER_CREATOR_HANGAR=<Class>[:orbit], at start)
+		envChecked = true;
+		if (const char *e = getenv ("ORBITER_CREATOR_HANGAR")) {
+			std::string s (e);
+			if (!s.empty()) {
+				size_t k = s.find (':');
+				RequestHangar (s.substr (0, k), k != std::string::npos && s.substr (k + 1) == "orbit" ? ORBIT : GROUND);
+			}
+		}
+	}
+	return H().requested;
+}
+
+Vessel *Ship ()
+{
+	Hangar &h = H();
+	if (!h.ship || !g_psys) return nullptr;
+	for (DWORD i = 0; i < g_psys->nVessel(); i++)
+		if ((OBJHANDLE)g_psys->GetVessel (i) == h.ship) return g_psys->GetVessel (i);
+	h.ship = nullptr;
+	return nullptr;
+}
+
+Vec3 Cg ()
+{
+	return vdef::ComputeMassProps (H().doc.def).cg;
+}
+
+void Changed ()
+{
+	Hangar &h = H();
+	h.checks = RunChecks (h.doc.def);
+	h.fig = ComputeFigures (h.doc.def);
+	if (!Exists (h.doc.def, h.sel)) h.sel = Selection ();
+	h.respawn = true;
+}
+
+void Edited ()
+{
+	if (H().doc.Commit ()) Changed ();
+}
+
+// =======================================================================
+// The session
+
+void SessionStarted ()
+{
+	Hangar &h = H();
+	if (!h.inSession || !g_pOrbiter || !g_pOrbiter->DlgMgr ()) return;
+	h.ship = g_focusobj ? (OBJHANDLE)g_focusobj : nullptr;
+	h.heldValid = false;
+	h.hold = Hangar::HELD;
+	h.fireT = 0;
+	Dlg ().reset (new HangarDlg ());
+	g_pOrbiter->DlgMgr ()->AddEntry (Dlg ().get ());
+	g_pOrbiter->DlgMgr ()->SetExclusive (Dlg ().get ());
+	FrameShip ();
+}
+
+namespace {
+	// after the step: the hold, the drop test, the test fire, the picture's frames
+	void Step ()
+	{
+		Hangar &h = H();
+		Vessel *v = Ship ();
+		h.statusT += td.SysDT;
+		if (!v) return;
+		VESSEL *vi = v->GetModuleInterface ();
+		if (!vi) return;
+		// where it stands, once it stands
+		if (!h.heldValid && h.hold == Hangar::HELD && h.fireT <= 0) {
+			bool landed = (vi->GetFlightStatus () & 1) != 0;
+			if (h.env == ORBIT || landed) {
+				memset (&h.held, 0, sizeof(h.held));
+				h.held.version = 2;
+				vi->GetStatusEx (&h.held);
+				// (a landed state holds its attitude in the horizon's frame, its
+				// altitude in vrot: as a free state, the global attitude, at rest)
+				h.heldFree = h.held;
+				h.heldFree.status = 0;
+				h.heldFree.flag = 0;
+				EulerAngles (v->GRot (), h.heldFree.arot);
+				h.heldFree.vrot = _V(0, 0, 0);
+				h.heldValid = true;
+				// floating? (the waterline overlay)
+				double y, th, ph;
+				h.floatKnown = true;
+				h.floats = v->FloatTrim (y, th, ph);
+				h.floatDepth = y, h.floatPitch = th, h.floatRoll = ph;
+			}
+		}
+		// a ship just made from a mesh: its aerodynamics from its shape (then saved)
+		if (h.doc.fresh && h.heldValid) {
+			h.doc.fresh = false;
+			if (AeroFromShape (0.03)) {
+				std::string err;
+				if (h.doc.Save (err)) generic_vessel::SetDefOverride (h.doc.path, "");
+			}
+		}
+		// the test fire: the group burns, the ship is put back each step
+		if (h.fireT > 0) {
+			static const THGROUP_TYPE grp[3] = { THGROUP_MAIN, THGROUP_HOVER, THGROUP_RETRO };
+			h.fireT -= td.SimDT;
+			if (h.heldValid) {
+				VESSELSTATUS2 s = h.heldFree; // (free: its place, its velocity, no rotation)
+				vi->DefSetStateEx (&s);
+			}
+			vi->SetThrusterGroupLevel (grp[h.fireGroup], h.fireT > 0 ? 1.0 : 0.0);
+			if (h.fireT <= 0) { h.fireT = 0; ResetHold (); }
+		}
+		// the drop test: settled when at rest on the ground
+		if (h.hold == Hangar::DROPPING) {
+			h.dropT += td.SimDT;
+			VECTOR3 vel, vr;
+			vi->GetGroundspeedVector (FRAME_HORIZON, vel);
+			vi->GetAngularVel (vr);
+			bool still = length (vel) < 0.05 && length (vr) < 0.01 && (vi->GetFlightStatus () & 1 || vi->GetAltitude (ALTMODE_GROUND) < 50);
+			h.settleT = still ? h.settleT + td.SimDT : 0;
+			if (h.settleT > 1.0 || h.dropT > DROP_MAX) {
+				char buf[200];
+				double pitch = vi->GetPitch () * DEG, bank = vi->GetBank () * DEG;
+				if (h.dropT > DROP_MAX) snprintf (buf, sizeof(buf), "Still moving after %.0f s", DROP_MAX);
+				else if (std::fabs (bank) > 30 || std::fabs (pitch) > 45) snprintf (buf, sizeof(buf), "Tipped over: pitch %.0f°, bank %.0f°", pitch, bank);
+				else snprintf (buf, sizeof(buf), "Settled in %.1f s: the CG %.2f m above the ground, pitch %.1f°, bank %.1f°",
+					h.dropT, vi->GetAltitude (ALTMODE_GROUND), pitch, bank);
+				h.dropResult = buf;
+				h.hold = Hangar::SETTLED;
+				h.settleT = 0;
+				Status (buf);
+			}
+		} else if (h.hold == Hangar::SETTLED) {
+			h.settleT += td.SimDT;
+			if (h.settleT > 4.0) ResetHold (); // (then back where it stood)
+		}
+	}
+
+	// after the frame: a respawn asked for, the picture's next stage
+	void AfterFrame ()
+	{
+		Hangar &h = H();
+		// the picture: set the view, let it settle, a frame without the user interface, back
+		if (h.shot) {
+			h.shot++;
+			if (h.shot == 2 && h.shotFixed) {
+				h.camDist = oapiCameraTargetDist ();
+				SetView (2.4, VIEW_PHI * RAD, VIEW_THT * RAD);
+			}
+			if (h.shot == 40) h.hideUi = true; // (the next frame is drawn without it)
+			if (h.shot == 41) {
+				std::string base = h.doc.Dir () + "/thumbnail";
+				std::error_code ec;
+				fs::remove (base + ".png", ec);
+				oapiSaveSurface (base.c_str(), NULL, oapi::IMAGE_PNG);
+			}
+			if (h.shot >= 43) {
+				h.hideUi = false;
+				h.shot = 0;
+				if (h.shotFixed && h.camDist > 0) {
+					Vessel *v = Ship ();
+					if (v) SetView (h.camDist / std::max (1.0, v->Size ()), VIEW_PHI * RAD, VIEW_THT * RAD);
+				}
+				Status ("Picture taken: " + h.doc.Dir () + "/thumbnail.png");
+			}
+		}
+		if (!h.respawn) return;
+		h.respawn = false;
+		std::vector<vdef::Finding> f;
+		vdef::Validate (h.doc.def, f);
+		if (vdef::HasErrors (f)) {
+			Status ("Not respawned: the definition has errors (Checks)", true);
+			return;
+		}
+		generic_vessel::SetDefOverride (h.doc.path, h.doc.Dirty () ? h.doc.Text () : std::string ());
+		Vessel *old = Ship ();
+		VESSELSTATUS2 vs;
+		memset (&vs, 0, sizeof(vs));
+		vs.version = 2;
+		if (h.heldValid && (h.env == GROUND || h.hold != Hangar::HELD || h.fireT > 0)) vs = h.held;
+		else if (old) old->GetModuleInterface ()->GetStatusEx (&vs);
+		else return;
+		vs.flag = 0;
+		vs.nfuel = vs.nthruster = vs.ndockinfo = 0;
+		vs.fuel = nullptr, vs.thruster = nullptr, vs.dockinfo = nullptr;
+		double dist = oapiCameraTargetDist ();
+		h.serial++;
+		OBJHANDLE nv = oapiCreateVesselEx (ShipName ().c_str(), h.cls.c_str(), &vs);
+		if (!nv) { Status ("Could not respawn the ship", true); return; }
+		oapiSetFocusObject (nv);
+		if (old) oapiDeleteVessel ((OBJHANDLE)old, nv);
+		h.ship = nv;
+		h.hold = Hangar::HELD;
+		h.fireT = 0;
+		h.heldValid = false;
+		Vessel *v = Ship ();
+		if (v && dist > 0) SetView (dist / std::max (1.0, v->Size ()), VIEW_PHI * RAD, VIEW_THT * RAD);
+	}
+}
+
+void FrameShip (double rd)
+{
+	SetView (rd, VIEW_PHI * RAD, VIEW_THT * RAD);
+}
+
+void ResetHold ()
+{
+	Hangar &h = H();
+	Vessel *v = Ship ();
+	h.hold = Hangar::HELD;
+	h.settleT = h.dropT = 0;
+	if (!v || !h.heldValid) return;
+	VESSEL *vi = v->GetModuleInterface ();
+	vi->SetThrusterGroupLevel (THGROUP_MAIN, 0);
+	vi->SetThrusterGroupLevel (THGROUP_HOVER, 0);
+	vi->SetThrusterGroupLevel (THGROUP_RETRO, 0);
+	VESSELSTATUS2 s = h.held;
+	s.flag = 0;
+	vi->DefSetStateEx (&s);
+}
+
+void DropTest ()
+{
+	Hangar &h = H();
+	Vessel *v = Ship ();
+	if (!v || !h.heldValid || h.env != GROUND) return;
+	VESSEL *vi = v->GetModuleInterface ();
+	VESSELSTATUS2 s = h.heldFree;
+	// (up from where it stood, at rest on the turning Earth)
+	VECTOR3 up = unit (s.rpos);
+	s.rpos += up * DROP_HEIGHT;
+	vi->DefSetStateEx (&s);
+	h.hold = Hangar::DROPPING;
+	h.dropT = h.settleT = 0;
+	h.dropResult.clear ();
+	Status ("Drop test: released 1 m above where it stood");
+}
+
+void TestFire (int group)
+{
+	Hangar &h = H();
+	if (!Ship () || !h.heldValid) return;
+	if (h.hold != Hangar::HELD) ResetHold ();
+	h.fireGroup = group;
+	h.fireT = FIRE_TIME;
+}
+
+bool Save ()
+{
+	Hangar &h = H();
+	if (h.doc.readOnly) { Status ("An example ship: duplicate it to change it", true); return false; }
+	if (h.doc.def.meta.thumbnail.empty ()) {
+		h.doc.def.meta.thumbnail = "thumbnail.png";
+		Edited ();
+	}
+	std::string err;
+	if (!h.doc.Save (err)) { Status (err, true); return false; }
+	generic_vessel::SetDefOverride (h.doc.path, "");
+	Last () = h.cls;
+	Status ("Saved " + h.doc.path);
+	TakePicture (true);
+	return true;
+}
+
+void TakePicture (bool fixed)
+{
+	Hangar &h = H();
+	if (h.shot) return;
+	h.shot = 1;
+	h.shotFixed = fixed;
+}
+
+bool AeroFromShape (double margin)
+{
+	Hangar &h = H();
+	Vessel *v = Ship ();
+	if (!v) return false;
+	AUTOAERO aa;
+	if (!v->GetModuleInterface ()->GetAutoAero (&aa, margin)) { Status ("Could not work out the aerodynamics from the shape", true); return false; }
+	Vec3 cg = Cg ();
+	vdef::Aero &ae = h.doc.def.aero;
+	ae.airfoils.clear ();
+	auto add = [&](const AUTOAEROWING &w, const char *id, const char *orient) {
+		if (w.S <= 0) return;
+		vdef::Airfoil a;
+		a.id = id, a.orientation = orient;
+		a.ref = { w.ref.x + cg[0], w.ref.y + cg[1], w.ref.z + cg[2] };
+		a.chord = w.c, a.area = w.S, a.aspect = w.A;
+		const AIRFOILFLATPLATE &p = w.model;
+		a.model = vdef::json::object ();
+		a.model["type"] = "flatplate";
+		a.model["liftSlope"] = p.liftSlope; a.model["aspect"] = p.aspect; a.model["aoa0Deg"] = p.aoa0 * DEG;
+		a.model["stallDeg"] = p.stall * DEG; a.model["stallWidthDeg"] = p.stallWidth * DEG;
+		a.model["cd0"] = p.cd0; a.model["cd90"] = p.cd90; a.model["oswald"] = p.oswald;
+		a.model["cm0"] = p.cm0; a.model["cmSlope"] = p.cmSlope; a.model["cpAft"] = p.cpAft;
+		if (p.waveCd > 0) a.model["wave"] = { {"m1", p.waveM1}, {"m2", p.waveM2}, {"m3", p.waveM3}, {"cd", p.waveCd} };
+		else a.model["wave"] = false;
+		a.extra["generated"] = "shape"; // [creator] (made from the shape: made again when it changes)
+		ae.airfoils.push_back (a);
+	};
+	add (aa.wing, "wing", "vertical");
+	add (aa.fin, "fin", "horizontal");
+	ae.body.crossSections = Vec3{ aa.cs.x, aa.cs.y, aa.cs.z };
+	ae.body.rotDrag = Vec3{ aa.rotdrag.x, aa.rotdrag.y, aa.rotdrag.z };
+	h.doc.def.aero.extra["margin"] = margin; // (kept with the aero, for the panel)
+	Edited ();
+	char buf[128];
+	snprintf (buf, sizeof(buf), "Aerodynamics from the shape: wing %.1f m², fin %.1f m²", aa.wing.S, aa.fin.S);
+	Status (buf);
+	return true;
+}
+
+bool GearFromHulls (vdef::TouchdownSet &s)
+{
+	const Geometry &g = Geo ();
+	if (g.hulls.empty() && g.tri.empty()) return false;
+	Vector lo (1e30, 1e30, 1e30), hi (-1e30, -1e30, -1e30);
+	auto grow = [&](const Vector &p) {
+		lo.x = std::min (lo.x, p.x), lo.y = std::min (lo.y, p.y), lo.z = std::min (lo.z, p.z);
+		hi.x = std::max (hi.x, p.x), hi.y = std::max (hi.y, p.y), hi.z = std::max (hi.z, p.z);
+	};
+	if (!g.hulls.empty()) { for (auto &hh : g.hulls) for (auto &p : hh.v) grow (p); }
+	else for (auto &p : g.tri) grow (p);
+	std::string id = s.id;
+	s = GearFromBounds (Vec3{ lo.x, lo.y, lo.z }, Vec3{ hi.x, hi.y, hi.z }, std::max (1.0, ComputeFigures (H().doc.def).full));
+	s.id = id;
+	return true;
+}
+
+bool PickMesh (const Vector &org, const Vector &dir, Vector &hit, Vector &normal)
+{
+	const Geometry &g = Geo ();
+	double best = 1e30;
+	for (size_t i = 0; i + 2 < g.tri.size(); i += 3) {
+		const Vector &a = g.tri[i], &b = g.tri[i + 1], &c = g.tri[i + 2];
+		// (Moeller-Trumbore)
+		Vector e1 = b - a, e2 = c - a, p = crossp (dir, e2);
+		double det = dotp (e1, p);
+		if (std::fabs (det) < 1e-12) continue;
+		double inv = 1.0 / det;
+		Vector t = org - a;
+		double u = dotp (t, p) * inv;
+		if (u < 0 || u > 1) continue;
+		Vector q = crossp (t, e1);
+		double w = dotp (dir, q) * inv;
+		if (w < 0 || u + w > 1) continue;
+		double d = dotp (e2, q) * inv;
+		if (d > 1e-4 && d < best) {
+			best = d;
+			hit = org + dir * d;
+			normal = crossp (e1, e2).unit ();
+			if (dotp (normal, dir) > 0) normal = -normal;
+		}
+	}
+	return best < 1e30;
+}
+
+bool MeshBox (const std::string &meshName, MeshInfo &info)
+{
+	Mesh mesh;
+	{
+		std::ifstream ifs (g_pOrbiter->MeshPath (meshName.c_str()));
+		if (!ifs) return false;
+		ifs >> mesh;
+	}
+	bool any = false;
+	Vector lo (1e30, 1e30, 1e30), hi (-1e30, -1e30, -1e30);
+	info.triangles = 0;
+	for (DWORD gi = 0; gi < mesh.nGroup(); gi++) {
+		const GroupSpec *gs = mesh.GetGroup (gi);
+		if (!gs || (gs->UsrFlag & collision::GRP_HIDDEN)) continue;
+		info.triangles += gs->nIdx / 3;
+		for (DWORD k = 0; k < gs->nVtx; k++) {
+			const NTVERTEX &v = gs->Vtx[k];
+			lo.x = std::min (lo.x, (double)v.x), lo.y = std::min (lo.y, (double)v.y), lo.z = std::min (lo.z, (double)v.z);
+			hi.x = std::max (hi.x, (double)v.x), hi.y = std::max (hi.y, (double)v.y), hi.z = std::max (hi.z, (double)v.z);
+			any = true;
+		}
+	}
+	if (!any) return false;
+	info.lo = { lo.x, lo.y, lo.z };
+	info.hi = { hi.x, hi.y, hi.z };
+	info.volume = 0;
+	for (const collision::Hull &hh : collision::MeshHulls (meshName, mesh)) info.volume += hh.volume;
+	return true;
+}
+
+bool ShipBox (Vector &lo, Vector &hi)
+{
+	const Geometry &g = Geo ();
+	if (g.tri.empty()) return false;
+	lo = Vector (1e30, 1e30, 1e30), hi = Vector (-1e30, -1e30, -1e30);
+	for (const Vector &p : g.tri) {
+		lo.x = std::min (lo.x, p.x), lo.y = std::min (lo.y, p.y), lo.z = std::min (lo.z, p.z);
+		hi.x = std::max (hi.x, p.x), hi.y = std::max (hi.y, p.y), hi.z = std::max (hi.z, p.z);
+	}
+	return true;
+}
+
+std::vector<std::string> MeshGroups ()
+{
+	std::vector<std::string> out;
+	const vdef::VesselDef &def = H().doc.def;
+	if (def.parts.empty() || def.parts[0].mesh.empty()) return out;
+	std::string dir = H().doc.Dir (), mesh = def.parts[0].mesh;
+	std::error_code ec;
+	std::string file = fs::exists (dir + "/" + mesh + ".msh", ec) ? dir + "/" + mesh + ".msh" : std::string (g_pOrbiter->MeshPath (mesh.c_str()));
+	std::ifstream in (file);
+	std::string line, label;
+	while (std::getline (in, line)) {
+		if (line.compare (0, 5, "LABEL") == 0) {
+			label = line.substr (5);
+			label.erase (0, label.find_first_not_of (" \t"));
+			while (!label.empty() && (label.back() == '\r' || label.back() == ' ')) label.pop_back ();
+		} else if (line.compare (0, 4, "GEOM") == 0) {
+			out.push_back (label);
+			label.clear ();
+		}
+	}
+	return out;
+}
+
+const std::vector<std::pair<Vector, Vector>> &HullCreases ()
+{
+	return Geo ().creases;
+}
+
+void HullSection (const Vector &n, double d, std::vector<std::pair<Vector, Vector>> &segs)
+{
+	segs.clear ();
+	for (const collision::Hull &hh : Geo ().hulls)
+		for (const convex::Face &fc : hh.f) {
+			Vector pts[2]; int k = 0;
+			for (size_t i = 0; i < fc.idx.size() && k < 2; i++) {
+				const Vector &a = hh.v[fc.idx[i]], &b = hh.v[fc.idx[(i + 1) % fc.idx.size()]];
+				double da = dotp (n, a) - d, db = dotp (n, b) - d;
+				if (da * db < 0) pts[k++] = a + (b - a) * (da / (da - db));
+			}
+			if (k == 2) segs.push_back ({ pts[0], pts[1] });
+		}
+}
+
+bool Waterline (Vector &n, double &d)
+{
+	Hangar &h = H();
+	if (!h.floatKnown || !h.floats) return false;
+	// (floating: body -> local R = Rx (pitch) Rz (roll); the water's up in the body frame)
+	Matrix R = hydro::TrimMatrix (h.floatPitch, h.floatRoll);
+	n = tmul (R, Vector (0, 1, 0));
+	Vec3 cg = Cg ();
+	d = -h.floatDepth + dotp (n, Vector (cg[0], cg[1], cg[2]));
+	return true;
+}
+
+// =======================================================================
+// Flights
+
+bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, int where, double fuel, std::string &rel, std::string &err)
+{
+	std::error_code ec;
+	fs::create_directories ("Scenarios/Creator", ec);
+	rel = "Creator/" + cls;
+	std::string path = "Scenarios/" + rel + ".scn";
+	std::ofstream o (path);
+	if (!o) { err = "cannot write " + path; return false; }
+	std::string title = def.meta.title.empty () ? cls : def.meta.title;
+	static const char *place[6] = { "where it stood in the hangar", "on the runway at Cape Canaveral", "on a pad at Cape Canaveral",
+		"in a 300 km orbit", "at Brighton Beach on the Moon", "on the sea off Cape Canaveral" };
+	if (where == 0 && env == ORBIT) where = 3;
+	bool orbit = where == 3;
+	o << "BEGIN_DESC\n" << title << ": a test flight from the hangar (creator mode), " << place[where] << ".\nEND_DESC\n\n"
+	  << "BEGIN_ENVIRONMENT\n  System Sol\n  Date MJD " << std::to_string (orbit ? ORBIT_MJD : HANGAR_MJD) << "\nEND_ENVIRONMENT\n\n"
+	  << "BEGIN_FOCUS\n  Ship " << cls << "\nEND_FOCUS\n\n"
+	  << "BEGIN_CAMERA\n  TARGET " << cls << "\n  MODE Extern\n  POS 2.60 " << VIEW_PHI << " 20.00\n  TRACKMODE TargetRelative\n  FOV 50.00\nEND_CAMERA\n\n"
+	  << "BEGIN_SHIPS\n" << cls << ":" << cls << "\n";
+	switch (where) {
+	case 0: o << "  STATUS Landed Earth\n  POS " << HANGAR_LNG << " " << HANGAR_LAT << "\n  HEADING " << HANGAR_HDG << "\n"; break;
+	case 1: o << "  STATUS Landed Earth\n  POS -80.6825040 28.5968040\n  HEADING 330.01\n"; break; // (SLF runway 33, as Mission 1's DG)
+	case 2: o << "  STATUS Landed Earth\n  BASE Cape Canaveral:1\n  HEADING 0\n"; break;
+	case 3: o << "  STATUS Orbiting Earth\n" << ORBIT_STATE; break;
+	case 4: o << "  STATUS Landed Moon\n  BASE Brighton Beach:1\n  HEADING 0\n"; break;
+	default: o << "  STATUS Landed Earth\n  POS -80.4000000 28.5000000\n  HEADING 90.00\n"; break; // (the Atlantic, 25 km offshore)
+	}
+	o << TankLines (def, fuel) << "END\nEND_SHIPS\n";
+	if (!o.good ()) { err = "cannot write " + path; return false; }
+	return true;
+}
+
+bool Fly (int where, double fuel)
+{
+	Hangar &h = H();
+	if (h.doc.Dirty () || h.doc.def.meta.thumbnail.empty ()) {
+		if (h.doc.readOnly) { Status ("An example ship: it flies as it was saved", false); }
+		else if (!Save ()) return false;
+	}
+	std::string rel, err;
+	if (!WriteFlight (h.cls, h.doc.def, h.env, where, fuel, rel, err)) { Status (err, true); return false; }
+	std::error_code ec;
+	h.flight = fs::absolute ("Scenarios/" + rel + ".scn", ec).string ();
+	h.outcome = Hangar::FLY;
+	return true;
+}
+
+} // namespace creator
+
+// =======================================================================
+// The session loop's part (Orbiter members: OrbiterPosix.cpp's Run calls
+// RunCreator when the hangar is asked for)
+
+#ifndef _WIN32
+void Orbiter::RunCreator ()
+{
+	using namespace creator;
+	Hangar &h = H();
+	h.requested = false;
+	// the ship's definition
+	std::string path = generic_vessel::DefPath (h.cls.c_str());
+	std::string err;
+	if (path.empty() || !h.doc.Load (path, err)) {
+		LOGOUT_ERR ("Creator: no definition for class %s (%s)", h.cls.c_str(), err.c_str());
+		return;
+	}
+	static const char *examples[] = { "DGDef", "ShuttlePBDef", "HSTDef" };
+	h.doc.readOnly = std::find_if (std::begin (examples), std::end (examples), [&](const char *e) { return h.cls == e; }) != std::end (examples);
+	h.sel = Selection ();
+	Changed ();
+	h.respawn = false;
+	Last () = h.cls;
+	for (;;) {
+		if (!RunHangar ()) break;  // (left, or the application ends)
+		// a flight from the hangar, then back to it
+		RunSession (h.flight);
+		std::string next;
+		while (!(next = TakeRelaunch ()).empty() && !bFastExit && !bExitRequested) RunSession (next); // (Restart, quickload)
+		if (bFastExit || bExitRequested || !h.backToHangar) break;
+		printf ("Creator: back in the hangar\n");
+	}
+	generic_vessel::SetDefOverride (h.doc.path, "");
+	printf ("Creator: left the hangar\n");
+}
+
+bool Orbiter::RunHangar ()
+{
+	using namespace creator;
+	Hangar &h = H();
+	std::string scn = HangarScenario ();
+	if (scn.empty()) { LOGOUT_ERR ("Creator: cannot write the hangar's scenario"); return false; }
+	generic_vessel::SetDefOverride (h.doc.path, h.doc.Dirty () ? h.doc.Text () : std::string ());
+	ApplyVideoSettings ();
+	h.outcome = Hangar::STAY;
+	h.inSession = true;
+	h.confirmLeave = false;
+	bBackdrop = true; // (not saved, no flight input, no overlays: the backdrop's rules)
+	Launch (scn.c_str());
+	printf ("Creator: hangar open (%s)\n", h.cls.c_str());
+	while (bSession && (h.outcome == Hangar::STAY || (h.shot && h.outcome != Hangar::QUIT))) { // (a picture being taken: finished first)
+		if (BeginTimeStep (bRunning)) {
+			UpdateWorld ();
+			Step ();
+			EndTimeStep (bRunning); // (window events)
+			if (!bSession) break;
+			platformKbuf.clear (); // (keys go to the editor)
+			Render3DEnvironment ();
+			AfterFrame ();
+		}
+		if (bPlatformClose) {
+			bPlatformClose = false;
+			h.outcome = Hangar::QUIT;
+		}
+	}
+	if (!bSession && h.outcome == Hangar::STAY) h.outcome = Hangar::QUIT; // (e.g. --maxframes)
+	if (pDlgMgr && Dlg ()) {
+		pDlgMgr->SetExclusive (nullptr);
+		pDlgMgr->DelEntry (Dlg ().get ());
+	}
+	if (bSession) {
+		PreCloseSession ();
+		CloseSession ();
+	}
+	Dlg ().reset ();
+	bBackdrop = false;
+	h.inSession = false;
+	h.ship = nullptr;
+	if (h.outcome == Hangar::QUIT) bExitRequested = true;
+	return h.outcome == Hangar::FLY;
+}
+#endif

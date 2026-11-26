@@ -1,0 +1,459 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+#include "Model.h"
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstring>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
+
+namespace creator {
+
+namespace {
+	using vdef::VesselDef;
+	Vec3 Sub (const Vec3 &a, const Vec3 &b) { return { a[0] - b[0], a[1] - b[1], a[2] - b[2] }; }
+	Vec3 Add (const Vec3 &a, const Vec3 &b) { return { a[0] + b[0], a[1] + b[1], a[2] + b[2] }; }
+	Vec3 Mul (const Vec3 &a, double f) { return { a[0] * f, a[1] * f, a[2] * f }; }
+	double Dot (const Vec3 &a, const Vec3 &b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+	Vec3 Cross (const Vec3 &a, const Vec3 &b) { return { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] }; }
+	double Len (const Vec3 &a) { return std::sqrt (Dot (a, a)); }
+	Vec3 Unit (const Vec3 &a) { double l = Len (a); return l > 0 ? Mul (a, 1.0 / l) : Vec3{ 0, 0, 1 }; }
+	constexpr double G0 = 9.80665;
+
+	template <typename T> bool HasId (const std::vector<T> &v, const std::string &id)
+	{
+		return std::any_of (v.begin(), v.end(), [&](const T &e) { return e.id == id; });
+	}
+
+	// the thrust a thruster gives at sea level [N] (its Isp falls with pressure)
+	double SeaLevelThrust (const vdef::Thruster &t)
+	{
+		if (t.ispRef && t.isp > 0) return t.thrust * (*t.ispRef / t.isp); // (Orbiter: the thrust falls with the Isp; pRef ~ sea level)
+		return t.thrust;
+	}
+}
+
+// =======================================================================
+// Selection
+
+Selection SelectionOf (const std::string &path)
+{
+	std::vector<std::string> seg;
+	std::stringstream ss (path);
+	std::string s;
+	while (std::getline (ss, s, '/')) seg.push_back (s);
+	Selection r;
+	if (seg.empty()) return r;
+	const std::string &a = seg[0];
+	std::string id = seg.size() > 1 ? seg[1] : "";
+	if (a == "meta" || a == "class" || a == "format" || a == "size" || a == "requires") r.kind = Kind::GENERAL;
+	else if (a == "parts") r.kind = Kind::MASS;
+	else if (a == "cockpit") r.kind = Kind::CAMERA;
+	else if (a == "tanks") r.kind = Kind::TANK, r.id = id;
+	else if (a == "thrusters") r.kind = Kind::THRUSTER, r.id = id;
+	else if (a == "groups") r.kind = Kind::GROUPS;
+	else if (a == "gear") {
+		r.kind = Kind::GEAR;
+		if (id == "sets" && seg.size() > 2) {
+			r.id = seg[2];
+			if (seg.size() > 4 && seg[3] == "points" && seg[4].size() > 1 && seg[4][0] == '#') r.point = atoi (seg[4].c_str() + 1);
+		}
+	}
+	else if (a == "docks") r.kind = Kind::DOCK, r.id = id;
+	else if (a == "attachments") r.kind = Kind::ATTACH, r.id = id;
+	else if (a == "aero") r.kind = Kind::AERO;
+	else if (a == "lights") r.kind = Kind::LIGHT, r.id = id;
+	else if (a == "sound") r.kind = Kind::SOUND;
+	else if (a == "animations") r.kind = Kind::ANIM, r.id = id;
+	else if (a == "actions" || a == "switches" || a == "states") r.kind = Kind::ACTION, r.id = a == "actions" ? id : "";
+	else r.kind = Kind::GENERAL;
+	return r;
+}
+
+bool Exists (const VesselDef &def, const Selection &s)
+{
+	switch (s.kind) {
+	case Kind::TANK: return HasId (def.tanks, s.id);
+	case Kind::THRUSTER: return HasId (def.thrusters, s.id);
+	case Kind::GEAR: {
+		if (s.id.empty()) return true;
+		for (const auto &g : def.gear.sets)
+			if (g.id == s.id) return s.point < (int)g.points.size();
+		return false;
+	}
+	case Kind::DOCK: return HasId (def.docks, s.id);
+	case Kind::ATTACH: return HasId (def.attachments, s.id);
+	case Kind::LIGHT: return HasId (def.lights, s.id);
+	case Kind::ANIM: return s.id.empty() || HasId (def.animations, s.id);
+	case Kind::ACTION: return s.id.empty() || HasId (def.actions, s.id);
+	default: return true;
+	}
+}
+
+// =======================================================================
+// The document
+
+bool Document::Load (const std::string &p, std::string &err)
+{
+	std::vector<vdef::Finding> f;
+	VesselDef d;
+	if (!vdef::ParseFile (p, d, f)) {
+		err = "cannot read " + p;
+		for (const auto &x : f) if (x.level == vdef::Finding::ERROR) { err += ": " + vdef::ToString (x); break; }
+		return false;
+	}
+	path = p;
+	def = std::move (d);
+	current = saved = vdef::Write (def);
+	undo.clear (), redo.clear ();
+	return true;
+}
+
+void Document::Set (const std::string &text)
+{
+	std::vector<vdef::Finding> f;
+	VesselDef d;
+	if (vdef::Parse (text, d, f)) def = std::move (d);
+	current = text;
+}
+
+bool Document::Commit ()
+{
+	std::string t = vdef::Write (def);
+	if (t == current) return false;
+	undo.push_back (current);
+	if (undo.size() > 200) undo.erase (undo.begin());
+	redo.clear ();
+	current = t; // (def stays as it is: the inspector holds pointers into it this frame)
+	return true;
+}
+
+void Document::Revert ()
+{
+	Set (current);
+}
+
+void Document::Undo ()
+{
+	if (undo.empty()) return;
+	redo.push_back (current);
+	std::string t = undo.back ();
+	undo.pop_back ();
+	Set (t);
+}
+
+void Document::Redo ()
+{
+	if (redo.empty()) return;
+	undo.push_back (current);
+	std::string t = redo.back ();
+	redo.pop_back ();
+	Set (t);
+}
+
+bool Document::Save (std::string &err)
+{
+	if (readOnly) { err = "an example ship: duplicate it to change it"; return false; }
+	std::string tmp = path + ".tmp";
+	{
+		std::ofstream o (tmp, std::ios::binary);
+		o << current;
+		if (!o.good()) { err = "cannot write " + tmp; return false; }
+	}
+	if (std::rename (tmp.c_str(), path.c_str()) != 0) { err = "cannot replace " + path; return false; }
+	saved = current;
+	return true;
+}
+
+std::string Document::Dir () const
+{
+	size_t k = path.find_last_of ('/');
+	return k == std::string::npos ? std::string (".") : path.substr (0, k);
+}
+
+// =======================================================================
+// Figures
+
+Figures ComputeFigures (const VesselDef &def)
+{
+	Figures fg;
+	vdef::MassProps mp = vdef::ComputeMassProps (def);
+	fg.dry = mp.mass;
+	fg.cg = mp.cg;
+	for (const auto &t : def.tanks) fg.fuel += t.capacity;
+	fg.full = fg.dry + fg.fuel;
+
+	// (axis: the part of the thrust that counts, -1 all of it)
+	auto group = [&](const std::vector<std::string> &ids, int axis, double &twr, bool &has) {
+		double f = 0;
+		for (const auto &id : ids)
+			if (const vdef::Thruster *t = def.FindThruster (id))
+				if (!t->tank.empty()) f += SeaLevelThrust (*t) * (axis < 0 ? 1.0 : std::max (0.0, Unit (t->dir)[axis]));
+		has = f > 0;
+		twr = fg.full > 0 ? f / (fg.full * G0) : 0;
+	};
+	group (def.groups.main, -1, fg.twrMain, fg.hasMain);
+	group (def.groups.hover, 1, fg.twrHover, fg.hasHover);
+
+	// main engines: delta-v (their tanks burnt), centre of thrust
+	double tsum = 0, msum = 0;
+	std::set<std::string> tanks;
+	Vec3 c{}, F{};
+	for (const auto &id : def.groups.main) {
+		const vdef::Thruster *t = def.FindThruster (id);
+		if (!t || t->thrust <= 0) continue;
+		tsum += t->thrust;
+		if (t->isp > 0) msum += t->thrust / t->isp;
+		if (!t->tank.empty()) tanks.insert (t->tank);
+		c = Add (c, Mul (t->pos, t->thrust));
+		F = Add (F, Mul (Unit (t->dir), t->thrust));
+	}
+	if (tsum > 0) {
+		double burn = 0;
+		for (const auto &t : def.tanks) if (tanks.count (t.id)) burn += t.capacity;
+		double isp = msum > 0 ? tsum / msum : 0;
+		if (fg.full > burn && burn > 0) fg.dv = isp * std::log (fg.full / (fg.full - burn));
+		fg.hasCot = true;
+		fg.cot = Mul (c, 1.0 / tsum);
+		fg.cotDir = Unit (F);
+		fg.cotOffset = Len (Cross (Sub (fg.cg, fg.cot), fg.cotDir));
+	}
+
+	// the wings' centre of lift: the vertical (lift) airfoils, by area
+	double asum = 0, chord = 0;
+	Vec3 l{};
+	for (const auto &a : def.aero.airfoils) {
+		if (a.orientation != "vertical") continue;
+		double w = a.area > 0 ? a.area : 1.0;
+		asum += w;
+		l = Add (l, Mul (a.ref, w));
+		chord += a.chord * w;
+	}
+	if (asum > 0) {
+		fg.hasCol = true;
+		fg.col = Mul (l, 1.0 / asum);
+		fg.colMargin = fg.cg[2] - fg.col[2];
+		fg.colChord = chord / asum;
+	}
+	return fg;
+}
+
+// =======================================================================
+// Checks
+
+std::vector<Check> RunChecks (const VesselDef &def)
+{
+	std::vector<Check> out;
+	std::vector<vdef::Finding> f;
+	vdef::Validate (def, f);
+	for (const auto &x : f) {
+		Check::Level l = x.level == vdef::Finding::ERROR ? Check::ERROR : x.level == vdef::Finding::WARNING ? Check::WARNING : Check::TIP;
+		if (x.path == "gear" && def.gear.sets.empty()) continue; // (said below, in the editor's words)
+		if (x.path == "groups/rcs" && def.groups.rcs.empty()) continue;
+		// (the editor's own marks: aerodynamics made from the shape, and its margin)
+		if (x.path == "aero/margin" || (x.path.size () > 10 && x.path.compare (x.path.size () - 10, 10, "/generated") == 0)) continue;
+		std::string msg = x.message;
+		if (!msg.empty()) msg[0] = (char)toupper ((unsigned char)msg[0]);
+		out.push_back ({ l, msg, x.path });
+	}
+	Figures fg = ComputeFigures (def);
+	auto add = [&](Check::Level l, const std::string &t, const std::string &p) { out.push_back ({ l, t, p }); };
+
+	if (def.thrusters.empty()) add (Check::TIP, "No engines yet: add a thruster (Thrusters, +)", "thrusters");
+	else {
+		if (def.groups.main.empty() && def.groups.hover.empty()) add (Check::TIP, "No main or hover engines: put a thruster in the main group", "groups/main");
+		if (def.tanks.empty()) add (Check::ERROR, "No tanks: the engines have nothing to burn", "tanks");
+		if (def.groups.rcs.empty()) add (Check::TIP, "No attitude thrusters (RCS): Groups, Auto RCS fills them from the thrusters", "groups/rcs");
+	}
+	if (fg.hasHover && fg.twrHover < 1.0)
+		add (Check::WARNING, "The hover engines cannot lift it on Earth (thrust/weight " + std::to_string (fg.twrHover).substr (0, 4) + ")", "groups/hover");
+	if (fg.hasCol && fg.colMargin < 0)
+		add (Check::WARNING, "The lift acts ahead of the CG: unstable in pitch (move the wings' reference aft, or the CG forward)", "aero");
+
+	if (def.gear.sets.empty()) add (Check::TIP, "No touchdown points: it rests on Orbiter's default three (Gear, From the mesh)", "gear");
+	else {
+		// the first set without a condition is the one it stands on: the CG
+		// over its footprint (the first three points)?
+		const vdef::TouchdownSet *s = nullptr;
+		for (const auto &g : def.gear.sets) if (g.when.empty() || g.when == "default") { s = &g; break; }
+		if (!s) s = &def.gear.sets[0];
+		if (s->points.size() >= 3) {
+			const Vec3 &a = s->points[0].pos, &b = s->points[1].pos, &c = s->points[2].pos;
+			double area = 0.5 * Len (Cross (Sub (b, a), Sub (c, a)));
+			double side = std::max ({ Len (Sub (b, a)), Len (Sub (c, b)), Len (Sub (a, c)) });
+			if (area > 1e-6 && area < 0.02 * side * side)
+				add (Check::WARNING, "Touchdown points 1, 2 and 3 are nearly in a line: it may tip over", "gear/sets/" + s->id);
+			// (in the x-z plane: inside the triangle?)
+			auto sgn = [](const Vec3 &p, const Vec3 &q, const Vec3 &r) { return (p[0] - r[0]) * (q[2] - r[2]) - (q[0] - r[0]) * (p[2] - r[2]); };
+			double d1 = sgn (fg.cg, a, b), d2 = sgn (fg.cg, b, c), d3 = sgn (fg.cg, c, a);
+			bool neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
+			if (area > 1e-6 && neg && pos)
+				add (Check::WARNING, "The CG is outside touchdown points 1, 2 and 3: it tips over on the ground", "gear/sets/" + s->id);
+		}
+	}
+	if (def.docks.empty()) add (Check::TIP, "No docking port", "docks");
+	if (!def.cockpit.cameraPos) add (Check::TIP, "No cockpit camera: the cockpit view is at the CG", "cockpit");
+	if (def.meta.thumbnail.empty()) add (Check::TIP, "No picture yet: taken with the next Save", "meta/thumbnail");
+
+	std::stable_sort (out.begin(), out.end(), [](const Check &a, const Check &b) { return a.level < b.level; });
+	return out;
+}
+
+// =======================================================================
+// Edits
+
+namespace {
+	bool Used (const VesselDef &def, Kind kind, const std::string &id)
+	{
+		switch (kind) {
+		case Kind::TANK: return HasId (def.tanks, id);
+		case Kind::THRUSTER: return HasId (def.thrusters, id);
+		case Kind::GEAR: return HasId (def.gear.sets, id);
+		case Kind::DOCK: return HasId (def.docks, id);
+		case Kind::ATTACH: return HasId (def.attachments, id);
+		case Kind::LIGHT: return HasId (def.lights, id);
+		case Kind::ANIM: return HasId (def.animations, id);
+		case Kind::ACTION: return HasId (def.actions, id);
+		default: return false;
+		}
+	}
+	// base1, base2, ...: the first free
+	std::string Numbered (const VesselDef &def, Kind kind, const std::string &base)
+	{
+		for (int i = 1; ; i++) {
+			std::string id = base + std::to_string (i);
+			if (!Used (def, kind, id)) return id;
+		}
+	}
+}
+
+std::string NewId (const VesselDef &def, Kind kind, const std::string &base)
+{
+	if (!base.empty() && !Used (def, kind, base)) return base;
+	return Numbered (def, kind, base);
+}
+
+std::string TwinId (const VesselDef &def, Kind kind, const std::string &id)
+{
+	auto swap = [](std::string s, const char *a, const char *b) {
+		size_t k = s.find (a);
+		if (k != std::string::npos) return s.replace (k, strlen (a), b);
+		k = s.find (b);
+		if (k != std::string::npos) return s.replace (k, strlen (b), a);
+		return std::string ();
+	};
+	for (auto p : { std::make_pair ("_l", "_r"), std::make_pair ("left", "right"), std::make_pair ("Left", "Right") }) {
+		std::string t = swap (id, p.first, p.second);
+		if (!t.empty()) return NewId (def, kind, t);
+	}
+	// a trailing number: the next free one
+	size_t k = id.find_last_not_of ("0123456789");
+	std::string base = id.substr (0, k + 1);
+	return base.empty() ? NewId (def, kind, id + "_m") : Numbered (def, kind, base);
+}
+
+int AutoRcs (VesselDef &def)
+{
+	vdef::MassProps mp = vdef::ComputeMassProps (def);
+	std::set<std::string> big (def.groups.main.begin(), def.groups.main.end());
+	big.insert (def.groups.retro.begin(), def.groups.retro.end());
+	big.insert (def.groups.hover.begin(), def.groups.hover.end());
+	std::map<std::string, std::vector<std::string>> g;
+	int n = 0;
+	for (const auto &t : def.thrusters) {
+		if (big.count (t.id)) continue;
+		Vec3 d = Unit (t.dir), r = Sub (t.pos, mp.cg);
+		Vec3 tq = Cross (r, d); // (per newton) [m]
+		double tmax = std::max ({ std::fabs (tq[0]), std::fabs (tq[1]), std::fabs (tq[2]) });
+		bool any = false;
+		// rotation: about each axis where it turns well enough (as the stock ships, a
+		// thruster may serve two axes)
+		static const char *rot[3][2] = { { "pitchdown", "pitchup" }, { "yawright", "yawleft" }, { "bankleft", "bankright" } };
+		for (int a = 0; a < 3; a++)
+			if (std::fabs (tq[a]) > 0.05 && std::fabs (tq[a]) >= 0.25 * tmax) {
+				// (tau_x < 0: pitch up; tau_y < 0: yaw left; tau_z > 0: bank left)
+				g[rot[a][tq[a] > 0 ? 0 : 1]].push_back (t.id);
+				any = true;
+			}
+		// translation: along the axis it pushes along
+		static const char *tr[3][2] = { { "right", "left" }, { "up", "down" }, { "forward", "back" } };
+		for (int a = 0; a < 3; a++)
+			if (std::fabs (d[a]) > 0.7) { g[tr[a][d[a] > 0 ? 0 : 1]].push_back (t.id); any = true; }
+		if (any) n++;
+	}
+	def.groups.rcs.clear ();
+	for (auto &e : g) def.groups.rcs[e.first] = e.second;
+	return n;
+}
+
+double EstimateMass (const MeshInfo &m)
+{
+	double v = m.volume;
+	if (v <= 0) v = 0.3 * (m.hi[0] - m.lo[0]) * (m.hi[1] - m.lo[1]) * (m.hi[2] - m.lo[2]);
+	double kg = DENSITY * v;
+	// (rounded: 2 significant digits)
+	if (kg <= 0) return 1000;
+	double e = std::pow (10.0, std::floor (std::log10 (kg)) - 1);
+	return std::round (kg / e) * e;
+}
+
+vdef::TouchdownSet GearFromBounds (const Vec3 &lo, const Vec3 &hi, double mass)
+{
+	vdef::TouchdownSet s;
+	s.id = "gear";
+	double len = hi[2] - lo[2], w = hi[0] - lo[0], cx = 0.5 * (lo[0] + hi[0]);
+	// stiffness: settles 5 cm under its weight on Earth; damping: about critical / 2
+	double k = std::max (1e3, mass * G0 / (3 * 0.05));
+	double d = std::max (1e2, std::sqrt (k * mass / 3.0));
+	auto pt = [&](double x, double z, double mu, double muLng) {
+		vdef::TouchdownPoint p;
+		p.pos = { x, lo[1], z };
+		p.stiffness = std::round (k), p.damping = std::round (d), p.mu = mu, p.muLng = muLng;
+		return p;
+	};
+	s.points.push_back (pt (cx, lo[2] + 0.85 * len, 1.6, 0.1));
+	s.points.push_back (pt (cx - 0.3 * w, lo[2] + 0.3 * len, 3.0, 0.2));
+	s.points.push_back (pt (cx + 0.3 * w, lo[2] + 0.3 * len, 3.0, 0.2));
+	return s;
+}
+
+vdef::VesselDef Starter (const std::string &cls, const std::string &title, const std::string &mesh,
+	const MeshInfo &m, double mass)
+{
+	VesselDef d;
+	d.className = cls;
+	d.meta.title = title;
+	d.meta.description = "Made in the hangar from " + mesh + ".msh.";
+	Vec3 ext = Sub (m.hi, m.lo), c = Mul (Add (m.lo, m.hi), 0.5);
+	d.size = 0.5 * std::max ({ ext[0], ext[1], ext[2] });
+	vdef::Part p;
+	p.id = "core";
+	p.mesh = mesh;
+	p.mass = mass;
+	p.cg = c;
+	// (a box's moments per unit mass, a little less: mass is thinner at the ends)
+	p.inertia = Vec3{ 0.7 * (ext[1] * ext[1] + ext[2] * ext[2]) / 12.0,
+	                  0.7 * (ext[0] * ext[0] + ext[2] * ext[2]) / 12.0,
+	                  0.7 * (ext[0] * ext[0] + ext[1] * ext[1]) / 12.0 };
+	for (double &v : *p.inertia) v = std::round (v * 100) / 100;
+	d.parts.push_back (p);
+	d.gear.sets.push_back (GearFromBounds (m.lo, m.hi, mass));
+	d.cockpit.cameraPos = Vec3{ c[0], m.lo[1] + 0.75 * ext[1], m.lo[2] + 0.85 * ext[2] };
+	d.cockpit.cameraDir = Vec3{ 0, 0, 1 };
+	return d;
+}
+
+bool ValidClassName (const std::string &cls)
+{
+	if (cls.empty() || cls.size() > 60) return false;
+	for (char ch : cls)
+		if (!isalnum ((unsigned char)ch) && ch != '_' && ch != '-') return false;
+	return true;
+}
+
+} // namespace creator

@@ -1,0 +1,74 @@
+# Creator mode from the launchpad (Src/Platform/posix/CreatorPage.h): a new
+# ship made from the ShuttlePB mesh on the Create page (into TestVessels:
+# ORBITER_CREATOR_DIR), marked up in the hangar (a tank, an engine placed
+# on the mesh), saved, flown from the runway, back in the hangar when the
+# flight ends, and listed on the launchpad after leaving.
+
+timeout 60
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.search
+click @creator.new.search
+text ShuttlePB
+wait 5
+waitfor @creator.mesh.ShuttlePB
+click @creator.mesh.ShuttlePB
+wait 5
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text CreatorNew
+wait 3
+click @creator.new.create
+
+# the hangar: the new ship, its mesh copied, its aerodynamics from its shape
+waitfor @hangar.save
+wait 60
+lua function ship () return vessel.get_focusinterface () end
+lua function def () local f = io.open ("TestVessels/CreatorNew/vessel.def", "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+lua check ("hangar", ship ():get_classname () == "CreatorNew", ship ():get_classname ())
+lua check ("mesh copied", io.open ("TestVessels/CreatorNew/ShuttlePB.msh", "r") ~= nil, "no mesh in the folder")
+lua check ("starter", def ():find ('"mesh": "ShuttlePB"') ~= nil and ship ():get_touchdownpointcount () == 3, "not the starter definition")
+lua check ("aero", def ():find ('"generated"') ~= nil and ship ():get_airfoil_count () == 2, "no aerodynamics from the shape")
+
+# a tank and an engine, the engine placed on the mesh with a click
+click @hangar.add
+waitfor @hangar.add.Tanks
+click @hangar.add.Tanks
+wait 10
+click @hangar.add
+waitfor @hangar.add.Thrusters
+click @hangar.add.Thrusters
+wait 10
+click @hangar.ship
+wait 10
+lua check ("engine", ship ():get_thrustercount () == 1 and ship ():get_propellantcount () == 1, string.format ("%d thrusters, %d tanks", ship ():get_thrustercount (), ship ():get_propellantcount ()))
+lua p = ship ():get_thrusterpos (ship ():get_thrusterhandle (0)); check ("placed on the mesh", math.abs (p.x) + math.abs (p.y) + math.abs (p.z) > 0.3, string.format ("at %.2f %.2f %.2f", p.x, p.y, p.z))
+click @hangar.save
+wait 80
+lua check ("saved", def ():find ('"thrusters"') ~= nil, "no thrusters in the file")
+
+# fly it from the runway
+click @hangar.fly
+waitfor "@hangar.fly.Runway"
+click "@hangar.fly.Runway"
+click @hangar.fly.go
+wait 60
+lua check ("flight", ship ():get_classname () == "CreatorNew" and ship ():get_name () == "CreatorNew", ship ():get_name ())
+lua check ("scenario", io.open ("Scenarios/Creator/CreatorNew.scn", "r") ~= nil, "no flight scenario")
+lua check ("on the runway", ship ():get_flightstatus () % 2 == 1, "not landed")
+# the flight ends (the flight menu): back in the hangar
+click 400,400
+key Escape
+waitfor "@ui:Quit to launchpad"
+click "@ui:Quit to launchpad"
+waitfor @hangar.save
+wait 30
+lua check ("back in the hangar", ship ():get_classname () == "CreatorNew" and ship ():get_name () ~= "CreatorNew", ship ():get_name ())
+
+# leaving: the launchpad lists the ship
+click @hangar.leave
+waitfor @creator.ship.CreatorNew
+wait 10
+exit

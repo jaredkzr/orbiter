@@ -1,0 +1,201 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// =======================================================================
+// Creator mode: the hangar - a session of its own (Orbiter::RunHangar,
+// HangarSession.cpp) with the ship being edited held in it, and the
+// editor's user interface over it (HangarDlg: HangarUI.cpp, the panels;
+// Inspector.cpp, the selected element's settings; HangarView.cpp, the
+// marks, handles and camera in the 3D view).
+//
+// Each committed edit is checked and the ship respawned from the edited
+// definition (in memory: generic_vessel::SetDefOverride) where it stood;
+// Save writes Vessels/<Class>/vessel.def and its picture.
+// =======================================================================
+
+#ifndef __CREATOR_HANGAR_H
+#define __CREATOR_HANGAR_H
+
+#include "Creator.h"
+#include "Model.h"
+#include "OrbiterAPI.h"
+#include "Vecmat.h"
+#include "imgui.h"
+#include <string>
+#include <vector>
+
+class Vessel;
+
+namespace creator {
+
+	// ---- the state of the creator (across the hangar's sessions and the
+	// flights started from it) ---------------------------------------------
+
+	struct Hangar {
+		// what was asked for
+		std::string cls;
+		Env env = GROUND;
+		bool requested = false;
+
+		// the ship being edited
+		Document doc;
+		Selection sel;
+		std::vector<Check> checks;
+		Figures fig;
+		bool floats = false, floatKnown = false; // (the live ship's: FloatTrim)
+		double floatDepth = 0, floatPitch = 0, floatRoll = 0; // the CG's height above the water [m], its trim [rad]
+
+		// the session
+		bool inSession = false;
+		OBJHANDLE ship = nullptr;  // the ship as it is now
+		int serial = 0;            // (its name: one per respawn)
+		bool respawn = false;      // respawn after this frame
+		std::string status;        // the last thing done ("Saved", an error)
+		bool statusError = false;
+		double statusT = 0;
+
+		// how the session ends
+		enum Outcome { STAY, LEAVE, FLY, QUIT } outcome = STAY;
+		std::string flight;        // FLY: the scenario (absolute path)
+		bool backToHangar = true;
+		bool confirmLeave = false; // (leaving with unsaved changes: asked)
+
+		// held, dropped, fired
+		enum Hold { HELD, DROPPING, SETTLED } hold = HELD;
+		double dropT = 0, settleT = 0;
+		std::string dropResult;
+		bool heldValid = false;
+		VESSELSTATUS2 held;        // where it stands (landed) or flies (orbit)
+		VESSELSTATUS2 heldFree;    // the same as a free flight state (global attitude): for the drop and the test fire
+		double fireT = 0;          // a test fire's time left [s] (0: none)
+		int fireGroup = 0;         // 0 main, 1 hover, 2 retro
+
+		// the picture (thumbnail): a few frames' work
+		int shot = 0;              // 0 none; 1.. its stages
+		bool shotFixed = true;     // the fixed 3/4 view (else the current one)
+		bool hideUi = false;       // (this frame: no user interface, for the picture)
+		double camDist = 0, camPhi = 0, camTht = 0; // (the view before the picture)
+
+		// the 3D view's tools
+		int tool = 0;              // 0 select, 1 move, 2 place on mesh
+		bool overlay[5] = { true, true, false, false, false }; // CG, thrust, lift, hulls, water
+	};
+	Hangar &H ();
+
+	/// After the document changed (committed, undone): checks, figures, a respawn
+	void Changed ();
+	/// Commit the inspector's edit of the document (if it differs)
+	void Edited ();
+	/// The live ship (nullptr if none)
+	Vessel *Ship ();
+	/// Point the camera at the ship from a 3/4 view, rd ship sizes away
+	void FrameShip (double rd = 2.6);
+	/// Save the definition (and take its picture); false: H().status says why
+	bool Save ();
+	/// Take the ship's picture (fixed: from the 3/4 view)
+	void TakePicture (bool fixed);
+	/// Start a flight: where (0 here, 1 runway, 2 pad, 3 orbit, 4 Moon, 5 water), fuel 0..1
+	bool Fly (int where, double fuel);
+	/// Release the ship to settle on its gear (ground); back where it stood
+	void DropTest ();
+	void ResetHold ();
+	/// Fire a group for a few seconds, held in place (0 main, 1 hover, 2 retro)
+	void TestFire (int group);
+	/// Aerodynamics from the ship's shape (the 3 % margin), into the document
+	bool AeroFromShape (double margin = 0.03);
+	/// Touchdown points from the ship's collision hulls (the lowest points)
+	bool GearFromHulls (vdef::TouchdownSet &s);
+	/// The ship's design-frame CG (the vessel frame's origin)
+	Vec3 Cg ();
+
+	/// A ray against the ship's mesh (design frame): the nearest hit, its
+	/// surface normal (towards the ray's origin); false if it misses
+	bool PickMesh (const Vector &org, const Vector &dir, Vector &hit, Vector &normal);
+	/// The mesh's box and hull volume (design frame), for a new ship
+	bool MeshBox (const std::string &meshName, MeshInfo &info);
+	/// The ship's box (design frame), from its mesh; false if it has none
+	bool ShipBox (Vector &lo, Vector &hi);
+	/// The labels of the ship's mesh's groups (its first part's mesh; "" where a group has none)
+	std::vector<std::string> MeshGroups ();
+	/// The ship's collision hulls' creases (design frame), made when the ship changes
+	const std::vector<std::pair<Vector, Vector>> &HullCreases ();
+	/// The hulls cut by a plane (design frame: the points p with n.p = d)
+	void HullSection (const Vector &n, double d, std::vector<std::pair<Vector, Vector>> &segs);
+	/// The water's plane while it floats (design frame): false if it sinks or is not known
+	bool Waterline (Vector &n, double &d);
+	/// A flight's scenario (Scenarios/Creator/<cls>.scn): where (as Fly), fuel 0..1; rel: its name for the launchpad
+	bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, int where, double fuel, std::string &rel, std::string &err);
+
+	/// Element edits (Inspector.cpp): a new element of a kind (selected), the
+	/// selected one deleted, duplicated or mirrored (x) - each one commit
+	void AddElement (Kind kind);
+	void DeleteSelected ();
+	void DuplicateSelected (bool mirror);
+	/// The kind's name in the outliner ("Thrusters")
+	const char *KindName (Kind kind);
+
+	// ---- the editor's user interface ----------------------------------------
+
+	class HangarDlg : public ImGuiDialog {
+	public:
+		HangarDlg ();
+		void OnDraw () override {}
+		void Display () override;
+
+	private:
+		// HangarUI.cpp
+		void DrawTopBar ();
+		void DrawOutliner ();
+		void DrawChecks ();
+		void DrawFigures ();
+		void DrawFly ();
+		void DrawLeave ();
+		void DrawAddMenu ();
+		void DrawHoldBar ();
+		void Shortcuts ();
+		// Inspector.cpp
+		void DrawInspector ();
+		void InspectGeneral ();
+		void InspectMass ();
+		void InspectCamera ();
+		void InspectTank ();
+		void InspectThruster ();
+		void InspectGroups ();
+		void InspectGear ();
+		void InspectDock ();
+		void InspectAttach ();
+		void InspectAero ();
+		void InspectLight ();
+		void InspectSound ();
+		void InspectAnim ();
+		void InspectAction ();
+		// HangarView.cpp
+		void DrawView ();
+		void ViewInput ();
+		/// The selected element's position (design frame); false if it has none
+		bool SelPos (Vector &p) const;
+		void SetSelPos (const Vector &p);
+
+		// layout [pixels] (each frame)
+		float top = 0, lw = 0, rw = 0, m = 0, chkH = 0;
+		ImVec2 ds;
+		ImVec2 flyBtn;
+		bool flyOpen = false, checksOpen = false, addOpen = false;
+		int flyWhere = 0;
+		float flyFuel = 100;
+		// the view's drag: of a handle (axis 0..2), of the camera, none
+		int dragAxis = -1;
+		bool dragCam = false;
+		Vector dragStart;          // the element's position when the drag began
+		ImVec2 dragMouse;          // the mouse then
+		ImVec2 dragDir;            // the axis on the screen (unit), its pixels per metre
+		float dragPpm = 1;
+		// the view's marks for picking: screen position -> selection
+		struct Pick { ImVec2 s; Selection sel; };
+		std::vector<Pick> picks;
+		bool overView = false;     // the mouse is over the 3D view (no panel)
+	};
+
+} // namespace creator
+
+#endif // !__CREATOR_HANGAR_H

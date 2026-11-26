@@ -228,6 +228,7 @@ PosixLaunchpad::~PosixLaunchpad ()
 
 void PosixLaunchpad::ReleaseResources ()
 {
+	if (creator) creator->ReleaseResources (); // [creator]
 	if (image) {
 		if (auto *gc = orbiter->GetGraphicsClient()) gc->clbkReleaseSurface (image);
 		image = NULL;
@@ -238,6 +239,7 @@ void PosixLaunchpad::ReleaseResources ()
 
 void PosixLaunchpad::Refresh ()
 {
+	if (creator) creator->Refresh (); // [creator]
 	frame = 0;
 	scanned = false;
 	modulesScanned = false;
@@ -616,7 +618,9 @@ PosixLaunchpad::Action PosixLaunchpad::Draw (bool backdrop)
 	}
 	case CREATOR: { // [creator]
 		if (!creator) creator = std::make_unique<CreatorPage> (orbiter);
-		creator->Draw (x, top, w, h);
+		CreatorPage::Result r = creator->Draw (x, top, w, h);
+		if (r == CreatorPage::HANGAR) action = HANGAR;
+		else if (r == CreatorPage::FLY) { selScenario = creator->Flight (); scanned = false; action = LAUNCH; }
 		break;
 	}
 	default: break;

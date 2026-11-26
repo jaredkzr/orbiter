@@ -185,10 +185,15 @@ set(common_src
 )
 
 # [creator] Creator mode (the vessel editor, Creator/): a list of its own, for merging
-list(APPEND common_src
+set(creator_src
+	Creator/Model.cpp
 	Creator/Viewport.cpp
-	Creator/HangarMockup.cpp
+	Creator/HangarSession.cpp
+	Creator/HangarUI.cpp
+	Creator/HangarView.cpp
+	Creator/Inspector.cpp
 )
+list(APPEND common_src ${creator_src})
 
 set(Orbiter_includes
 	${CMAKE_CURRENT_SOURCE_DIR}
@@ -264,5 +269,5 @@ set_source_files_properties(VesselDef.cpp VesselDefExpr.cpp VesselDefExport.cpp 
 	VesselDefLogic.cpp GenericVesselLogic.cpp VesselDefFx.cpp VesselFx.cpp
 	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 # [creator] (the editor works on vessel definitions)
-set_source_files_properties(Creator/HangarMockup.cpp
+set_source_files_properties(${creator_src}
 	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)

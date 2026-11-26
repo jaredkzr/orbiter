@@ -167,6 +167,16 @@ set_target_properties(VesselDef.Fx PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITE
 add_test(NAME VesselDef.Fx COMMAND $<TARGET_FILE:VesselDef.Fx>)
 set_tests_properties(VesselDef.Fx PROPERTIES TIMEOUT 60)
 
+# [creator] Creator mode's model (Src/Orbiter/Creator/Model.h): auto RCS, figures, checks, the document
+add_executable(Creator.Model Creator.Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
+target_include_directories(Creator.Model PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+target_compile_definitions(Creator.Model PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(Creator.Model Catch2::Catch2WithMain)
+set_target_properties(Creator.Model PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Creator.Model COMMAND $<TARGET_FILE:Creator.Model> WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
+set_tests_properties(Creator.Model PROPERTIES TIMEOUT 60)
+
 # ... and a command-line tool for them (check, fmt, mass, hash)
 add_executable(VesselDefTool ${CMAKE_SOURCE_DIR}/Utils/VesselDefTool/VesselDefTool.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
@@ -1007,6 +1017,30 @@ if (ORBITER_TEST_EXE)
 			set_tests_properties(Input.${test_name} PROPERTIES TIMEOUT 120
 				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_VK_TEST_INPUT=${InputTest}")
 		endforeach()
+
+		# [creator] Creator mode (Src/Orbiter/Creator, Src/Platform/posix/CreatorPage.h),
+		# driven by scripted input (Tests/Creator/*.input; Tests/Creator/CreatorTest.cmake
+		# makes the ship's folder in TestVessels fresh and removes it after):
+		# the hangar on a test ship, and a new ship made on the launchpad, flown, back
+		add_test(
+			NAME "Creator.Hangar"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=CreatorEdit "-DFIXTURE=${CMAKE_SOURCE_DIR}/Tests/Creator/CreatorEdit"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.Hangar PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_CREATOR_HANGAR=CreatorEdit;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Hangar.input")
+		add_test(
+			NAME "Creator.NewShip"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=CreatorNew -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.NewShip PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/NewShip.input")
 
 		# Sound in the instant replay (Tests/Audio/Replay.input): a burn heard
 		# from the cockpit, and again when the replay plays it

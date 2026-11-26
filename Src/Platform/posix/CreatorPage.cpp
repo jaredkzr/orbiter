@@ -2,54 +2,132 @@
 // Licensed under the MIT License
 
 #include "CreatorPage.h"
+#include "Creator/Hangar.h"
+#include "Orbiter.h"
+#include "GraphicsAPI.h"
+#include "GenericVessel.h"
 #include "UiTheme.h"
 #include "UiAnchor.h"
 #include "IconsLucide.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
-#include <filesystem>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <sstream>
 
 namespace fs = std::filesystem;
 
+namespace {
+	// the stock ships defined by data: examples, read-only (Duplicate to edit)
+	const char *EXAMPLES[] = { "DGDef", "ShuttlePBDef", "HSTDef" };
+	bool IsExample (const std::string &cls)
+	{
+		for (const char *e : EXAMPLES) if (cls == e) return true;
+		return false;
+	}
+
+	std::string Lower (std::string s) { for (char &c : s) c = (char)tolower ((unsigned char)c); return s; }
+
+	// a label over a control (dimmed, small)
+	void FieldLabel (const char *text)
+	{
+		ui::PushFont (ui::GetFonts().medium, ui::SIZE_SMALL);
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::TEXT_DIM));
+		ImGui::TextUnformatted (text);
+		ImGui::PopStyleColor ();
+		ui::PopFont ();
+	}
+
+	// the second of two groups side by side, level with the first
+	void NextColumn ()
+	{
+		float y = ImGui::GetItemRectMin().y;
+		ImGui::SameLine ();
+		ImGui::SetCursorScreenPos (ImVec2(ImGui::GetCursorScreenPos().x, y));
+		ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset = 0.0f;
+	}
+
+	std::string Fmt (const char *fmt, double v) { char b[64]; snprintf (b, sizeof(b), fmt, v); return b; }
+	std::string Mass (double kg) { return kg >= 1000 ? Fmt ("%.1f t", kg / 1000) : Fmt ("%.0f kg", kg); }
+
+	const char *FLY_PLACES[6] = { "The hangar's spot (Cape Canaveral)", "Runway, Cape Canaveral SLF 33", "Launch pad, Cape Canaveral",
+		"Orbit, 300 km", "Moon, Brighton Beach", "Water, off the Cape" };
+}
+
 CreatorPage::CreatorPage (Orbiter *orbiter): orbiter(orbiter)
 {
-	// (design screenshots: ORBITER_CREATOR_MOCKUP=new opens the new ship's dialog)
-	if (const char *m = getenv ("ORBITER_CREATOR_MOCKUP")) newShip = !strcmp (m, "new");
+	// (screenshots: ORBITER_CREATOR_PAGE=new opens the new ship's dialog)
+	if (const char *m = getenv ("ORBITER_CREATOR_PAGE")) newShip = !strcmp (m, "new");
+}
+
+CreatorPage::~CreatorPage ()
+{
+	ReleaseResources ();
+}
+
+void CreatorPage::ReleaseResources ()
+{
+	if (image) {
+		if (auto *gc = orbiter->GetGraphicsClient ()) gc->clbkReleaseSurface (image);
+		image = NULL;
+	}
+	imageFor.clear ();
 }
 
 void CreatorPage::Scan ()
 {
+	std::string keep = sel < (int)ships.size() ? ships[sel].cls : creator::LastClass ();
+	if (!creator::LastClass ().empty() && scanned == false) keep = creator::LastClass ();
 	ships.clear ();
 	std::error_code ec;
-	for (auto &e : fs::directory_iterator ("Vessels", ec)) {
+	for (auto &e : fs::directory_iterator (creator::ShipsDir (), ec)) {
 		if (!e.is_directory ()) continue;
 		std::string cls = e.path().filename().string();
-		if (!fs::exists (e.path() / "vessel.def")) continue;
-		// (test outputs in the build tree are not ships of the user's)
-		if (cls.size() > 3 && cls.compare (cls.size() - 3, 3, "_rt") == 0) continue;
-		if (cls.rfind ("Vdef", 0) == 0 || cls.rfind ("AudioDef", 0) == 0 || cls.rfind ("Vlogic", 0) == 0) continue; // (mockup: test outputs)
+		std::string path = creator::ShipsDir () + "/" + cls + "/vessel.def";
+		if (!fs::exists (path, ec)) continue;
 		Ship s;
 		s.cls = cls;
-		s.title = cls;
+		s.example = IsExample (cls);
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		if (vdef::ParseFile (path, d, f)) {
+			s.title = d.meta.title;
+			s.description = d.meta.description;
+			if (!d.meta.thumbnail.empty()) s.thumbnail = creator::ShipsDir () + "/" + cls + "/" + d.meta.thumbnail;
+			for (const creator::Check &c : creator::RunChecks (d))
+				if (c.level == creator::Check::ERROR) s.errors++;
+				else if (c.level == creator::Check::WARNING) s.warnings++;
+			creator::Figures fg = creator::ComputeFigures (d);
+			s.full = fg.full, s.fuel = fg.fuel, s.dv = fg.dv, s.twr = fg.twrMain;
+			s.ntanks = (int)d.tanks.size(), s.nthrusters = (int)d.thrusters.size();
+			s.nmain = (int)d.groups.main.size(), s.nhover = (int)d.groups.hover.size();
+			std::set<std::string> rcs;
+			for (auto &g : d.groups.rcs) rcs.insert (g.second.begin(), g.second.end());
+			s.nrcs = (int)rcs.size();
+			s.ndocks = (int)d.docks.size(), s.nattach = (int)d.attachments.size();
+		} else s.errors = 1;
+		if (s.title.empty()) s.title = cls;
 		ships.push_back (s);
 	}
-	std::sort (ships.begin(), ships.end(), [](const Ship &a, const Ship &b) { return a.cls < b.cls; });
-	// (placeholder content for the mockup)
-	for (auto &s : ships) {
-		if (s.cls == "DGDef") s.title = "Delta-glider (data)", s.detail = "11.0 t  ·  21 thrusters", s.warnings = 0;
-		else if (s.cls == "ShuttlePBDef") s.title = "Shuttle PB (data)", s.detail = "0.9 t  ·  16 thrusters", s.warnings = 1;
-		else if (s.cls == "HSTDef") s.title = "Hubble Space Telescope", s.detail = "10.4 t  ·  logic.lua", s.warnings = 0;
-	}
-	Ship k; k.cls = "Kestrel"; k.title = "Kestrel"; k.detail = "6.2 t  ·  not flown yet"; k.errors = 1; k.warnings = 2;
-	ships.insert (ships.begin(), k);
+	// yours first, then the examples; by title
+	std::sort (ships.begin(), ships.end(), [](const Ship &a, const Ship &b) {
+		if (a.example != b.example) return !a.example;
+		return Lower (a.title) < Lower (b.title);
+	});
+	sel = 0;
+	for (size_t i = 0; i < ships.size(); i++) if (ships[i].cls == keep) sel = (int)i;
 	scanned = true;
+	ReleaseResources ();
 }
 
 CreatorPage::Result CreatorPage::Draw (float x, float y, float w, float h)
 {
+	Result res = NONE;
 	if (!scanned) Scan ();
 	float gap = ui::Px (20);
 	float lw = std::clamp (w * 0.27f, ui::Px (340), ui::Px (520));
@@ -57,44 +135,63 @@ CreatorPage::Result CreatorPage::Draw (float x, float y, float w, float h)
 	if (lw + rw + gap > w) rw = w - lw - gap;
 
 	ImGui::SetCursorScreenPos (ImVec2(x, y));
-	if (ui::BeginPanel ("##cships", ImVec2(lw, h))) DrawList (lw, h);
+	if (ui::BeginPanel ("##cships", ImVec2(lw, h))) DrawList (res);
 	ui::EndPanel ();
 
 	ImGui::SetCursorScreenPos (ImVec2(x + w - rw, y));
-	if (ui::BeginPanel ("##cpreview", ImVec2(rw, h))) DrawPreview (rw, h);
+	if (ui::BeginPanel ("##cpreview", ImVec2(rw, h))) DrawPreview (res);
 	ui::EndPanel ();
 
-	if (newShip) DrawNewShip ();
-	return NONE;
+	if (newShip) DrawNewShip (res);
+	if (dupOpen) DrawDuplicate ();
+	return res;
 }
 
-void CreatorPage::DrawList (float w, float h)
+void CreatorPage::DrawList (Result &res)
 {
 	const ui::Fonts &f = ui::GetFonts();
 	float bh = ImGui::GetFrameHeight () * 1.5f;
 	ImGui::PushStyleVar (ImGuiStyleVar_FrameRounding, ui::Px (8));
-	if (ui::PrimaryButton (ICON_LC_PLUS "  New ship from a mesh", ImVec2(-FLT_MIN, bh))) newShip = true;
+	if (ui::PrimaryButton (ICON_LC_PLUS "  New ship from a mesh", ImVec2(-FLT_MIN, bh))) {
+		newShip = true;
+		newError.clear ();
+	}
 	ImGui::PopStyleVar ();
 	uianchor::SetItem ("creator.new");
 	ImGui::Dummy (ImVec2(0, ui::Px (6)));
 	ui::SearchField ("##cfilter", "Search ships", filter, sizeof(filter));
 	ImGui::Dummy (ImVec2(0, ui::Px (4)));
+	std::string flt = Lower (filter);
 
 	ImGui::BeginChild ("##clist", ImVec2(0, 0), ImGuiChildFlags_None);
-	ui::SectionHeader ("Your ships");
+	bool header = false, exHeader = false;
 	for (size_t i = 0; i < ships.size(); i++) {
-		if (i == 1) {
-			ImGui::Dummy (ImVec2(0, ui::Px (8)));
-			ui::SectionHeader ("Examples");
-		}
 		const Ship &s = ships[i];
+		if (!flt.empty() && Lower (s.title).find (flt) == std::string::npos && Lower (s.cls).find (flt) == std::string::npos) continue;
+		if (!s.example && !header) { ui::SectionHeader ("Your ships"); header = true; }
+		if (s.example && !exHeader) {
+			if (header) ImGui::Dummy (ImVec2(0, ui::Px (8)));
+			ui::SectionHeader ("Examples (duplicate to edit)");
+			exHeader = true;
+		}
 		char detail[64] = "";
 		if (s.errors) snprintf (detail, sizeof(detail), "%d error%s", s.errors, s.errors > 1 ? "s" : "");
 		else if (s.warnings) snprintf (detail, sizeof(detail), "%d warning%s", s.warnings, s.warnings > 1 ? "s" : "");
 		ImGui::PushID ((int)i);
-		if (ui::ListRow ("##ship", i == 0 ? ICON_LC_PENCIL_RULER : ICON_LC_ROCKET, s.title.c_str(), detail, sel == (int)i))
-			sel = (int)i;
+		bool act = false;
+		if (ui::ListRow ("##ship", s.example ? ICON_LC_ROCKET : ICON_LC_PENCIL_RULER, s.title.c_str(), detail, sel == (int)i, &act,
+			s.errors ? ui::WARNING : s.warnings ? ui::CAUTION : ui::TEXT_DIM))
+			sel = (int)i, status.clear ();
+		uianchor::SetItem (("creator.ship." + s.cls).c_str());
 		ImGui::PopID ();
+		if (act) {
+			creator::RequestHangar (s.cls, creator::GROUND);
+			res = HANGAR;
+		}
+	}
+	if (!header) {
+		ImGui::Dummy (ImVec2(0, ui::Px (6)));
+		ui::TextDim ("No ships of your own yet: make one from a mesh, or duplicate an example.");
 	}
 	ImGui::Dummy (ImVec2(0, ui::Px (10)));
 	ui::PushFont (f.body, ui::SIZE_SMALL);
@@ -104,95 +201,324 @@ void CreatorPage::DrawList (float w, float h)
 	ImGui::EndChild ();
 }
 
-void CreatorPage::DrawPreview (float w, float h)
+void CreatorPage::DrawImage (float w, const Ship &s)
+{
+	if (imageFor != s.thumbnail) {
+		ReleaseResources ();
+		imageFor = s.thumbnail;
+		auto *gc = orbiter->GetGraphicsClient ();
+		std::error_code ec;
+		if (gc && !s.thumbnail.empty() && fs::exists (s.thumbnail, ec)) {
+			image = gc->clbkLoadSurface (s.thumbnail.c_str(), OAPISURFACE_TEXTURE, true);
+			imageW = imageH = 0;
+			if (image) gc->clbkGetSurfaceSize (image, &imageW, &imageH);
+		}
+	}
+	float h = w * 9.0f / 16.0f;
+	ImVec2 p0 = ImGui::GetCursorScreenPos (), p1 (p0.x + w, p0.y + h);
+	ImDrawList *dl = ImGui::GetWindowDrawList ();
+	auto *gc = orbiter->GetGraphicsClient ();
+	ImTextureID id = (image && imageW && imageH && gc) ? (ImTextureID)gc->clbkImGuiSurfaceTexture (image) : ImTextureID();
+	if (id) {
+		float ia = (float)imageW / imageH, fa = w / h;
+		ImVec2 uv0 (0, 0), uv1 (1, 1);
+		if (ia > fa) { float c = (1.0f - fa / ia) * 0.5f; uv0.x = c, uv1.x = 1.0f - c; }
+		else         { float c = (1.0f - ia / fa) * 0.5f; uv0.y = c, uv1.y = 1.0f - c; }
+		dl->AddImageRounded (ImTextureRef(id), p0, p1, uv0, uv1, IM_COL32_WHITE, ui::Px (8));
+	} else {
+		dl->AddRectFilledMultiColor (p0, p1, ui::Col32 (ui::RAISED), ui::Col32 (ui::RAISED), ui::Col32 (ui::BACKDROP), ui::Col32 (ui::BACKDROP));
+		ui::PushFont (ui::GetFonts().body, ui::SIZE_DISPLAY * 1.6f);
+		ImVec2 is = ImGui::CalcTextSize (ICON_LC_ROCKET);
+		dl->AddText (ImVec2((p0.x + p1.x - is.x) * 0.5f, (p0.y + p1.y - is.y) * 0.5f - ui::Px (10)), ui::Col32 (ui::TEXT_FAINT), ICON_LC_ROCKET);
+		ui::PopFont ();
+		ui::PushFont (ui::GetFonts().body, ui::SIZE_SMALL);
+		const char *note = "No picture yet: the hangar takes one when the ship is saved";
+		ImVec2 ns = ImGui::CalcTextSize (note);
+		dl->AddText (ImVec2((p0.x + p1.x - ns.x) * 0.5f, p1.y - ns.y - ui::Px (14)), ui::Col32 (ui::TEXT_FAINT), note);
+		ui::PopFont ();
+	}
+	dl->AddRect (p0, p1, ui::Col32 (ui::LINE), ui::Px (8));
+	ImGui::Dummy (ImVec2(w, h));
+}
+
+void CreatorPage::DrawPreview (Result &res)
 {
 	const ui::Fonts &f = ui::GetFonts();
-	if (sel >= (int)ships.size()) return;
-	const Ship &s = ships[sel];
-	float iw = ImGui::GetContentRegionAvail().x;
-
-	// the ship's picture (rendered in the hangar when it is saved)
-	{
-		ImVec2 p = ImGui::GetCursorScreenPos ();
-		ImVec2 q (p.x + iw, p.y + iw * 9.0f / 16.0f);
-		ImDrawList *dl = ImGui::GetWindowDrawList ();
-		dl->AddRectFilledMultiColor (p, q, ui::Col32 (ui::RAISED), ui::Col32 (ui::RAISED), ui::Col32 (ui::BACKDROP), ui::Col32 (ui::BACKDROP));
-		dl->AddRect (p, q, ui::Col32 (ui::LINE), ui::Px (6));
-		ui::PushFont (f.body, ui::SIZE_DISPLAY * 1.6f);
-		ImVec2 is = ImGui::CalcTextSize (ICON_LC_ROCKET);
-		dl->AddText (ImVec2((p.x + q.x - is.x) * 0.5f, (p.y + q.y - is.y) * 0.5f - ui::Px (10)), ui::Col32 (ui::TEXT_FAINT), ICON_LC_ROCKET);
-		ui::PopFont ();
-		ui::PushFont (f.body, ui::SIZE_SMALL);
-		const char *note = "[placeholder]  the hangar's picture of the ship, taken when it is saved";
-		ImVec2 ns = ImGui::CalcTextSize (note);
-		dl->AddText (ImVec2((p.x + q.x - ns.x) * 0.5f, q.y - ns.y - ui::Px (14)), ui::Col32 (ui::TEXT_FAINT), note);
-		ui::PopFont ();
-		ImGui::Dummy (ImVec2(iw, q.y - p.y));
+	if (sel >= (int)ships.size()) {
+		ui::TextDim ("Make a ship from a mesh: New ship, on the left.");
+		return;
 	}
-
+	const Ship &s = ships[sel];
+	float bh = ImGui::GetFrameHeight () * 1.5f, sp = ImGui::GetStyle().ItemSpacing.x;
+	float footer = bh * 2 + ui::Px (16) + ImGui::GetTextLineHeightWithSpacing ();
+	ImGui::BeginChild ("##cprevbody", ImVec2(0, -footer), ImGuiChildFlags_None);
+	DrawImage (ImGui::GetContentRegionAvail().x, s);
 	ImGui::Dummy (ImVec2(0, ui::Px (6)));
 	ui::PushFont (f.strong, ui::SIZE_TITLE);
 	ImGui::TextUnformatted (s.title.c_str());
 	ui::PopFont ();
 	ui::PushFont (f.mono, ui::SIZE_SMALL);
 	ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::TEXT_DIM));
-	ImGui::Text ("Vessels/%s/vessel.def", s.cls.c_str());
+	ImGui::Text ("%s/%s/vessel.def", creator::ShipsDir ().c_str(), s.cls.c_str());
 	ImGui::PopStyleColor ();
 	ui::PopFont ();
 	ImGui::Dummy (ImVec2(0, ui::Px (4)));
-	if (s.errors) { ui::Badge ("1 error", ui::WARNING); ImGui::SameLine (); }
-	if (s.warnings) { ui::Badge (s.warnings == 1 ? "1 warning" : "2 warnings", ui::CAUTION); ImGui::SameLine (); }
+	char b[64];
+	if (s.errors) { snprintf (b, sizeof(b), "%d error%s", s.errors, s.errors > 1 ? "s" : ""); ui::Badge (b, ui::WARNING); ImGui::SameLine (); }
+	if (s.warnings) { snprintf (b, sizeof(b), "%d warning%s", s.warnings, s.warnings > 1 ? "s" : ""); ui::Badge (b, ui::CAUTION); ImGui::SameLine (); }
 	if (!s.errors && !s.warnings) { ui::Badge ("Ready to fly", ui::SUCCESS); ImGui::SameLine (); }
-	ui::Badge ("Single mesh", ui::TEXT_DIM);
+	ui::Badge (s.example ? "Example, read-only" : "Your ship", ui::TEXT_DIM);
 	ImGui::Dummy (ImVec2(0, ui::Px (6)));
 
 	ui::SectionHeader ("At a glance");
 	if (ImGui::BeginTable ("##cglance", 2, ImGuiTableFlags_SizingStretchSame)) {
-		auto cell = [&](const char *label, const char *value) {
+		auto cell = [&](const char *label, const std::string &value) {
 			ImGui::TableNextColumn ();
-			ui::PushFont (f.medium, ui::SIZE_SMALL);
-			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::TEXT_DIM));
-			ImGui::TextUnformatted (label);
-			ImGui::PopStyleColor ();
-			ui::PopFont ();
+			FieldLabel (label);
 			ui::PushFont (f.mono, ui::SIZE_BODY);
-			ImGui::TextUnformatted (value);
+			ImGui::TextUnformatted (value.c_str());
 			ui::PopFont ();
 			ImGui::Dummy (ImVec2(0, ui::Px (4)));
 		};
-		cell ("Mass, full", "6.2 t");             cell ("Fuel", "2.4 t in 2 tanks");
-		cell ("Delta-v (vacuum)", "3.1 km/s");    cell ("Thrust / weight (Earth)", "1.38");
-		cell ("Engines", "2 main, 2 hover, 12 RCS"); cell ("Docks, attachments", "1, 0");
+		cell ("Mass, full", Mass (s.full));
+		cell ("Fuel", Mass (s.fuel) + " in " + std::to_string (s.ntanks) + (s.ntanks == 1 ? " tank" : " tanks"));
+		cell ("Delta-v (vacuum)", s.dv > 0 ? Fmt ("%.2f km/s", s.dv / 1000) : "-");
+		cell ("Thrust / weight (Earth)", s.twr > 0 ? Fmt ("%.2f", s.twr) : "-");
+		cell ("Engines", std::to_string (s.nmain) + " main, " + std::to_string (s.nhover) + " hover, " + std::to_string (s.nrcs) + " RCS");
+		cell ("Docks, attachments", std::to_string (s.ndocks) + ", " + std::to_string (s.nattach));
 		ImGui::EndTable ();
 	}
-	ui::SectionHeader ("Description");
-	ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::TEXT, 0.86f));
-	ImGui::TextWrapped ("[placeholder] The ship's meta description, as written in the hangar's Ship panel.");
-	ImGui::PopStyleColor ();
+	if (!s.description.empty()) {
+		ui::SectionHeader ("Description");
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::TEXT, 0.86f));
+		ImGui::TextWrapped ("%s", s.description.c_str());
+		ImGui::PopStyleColor ();
+	}
+	ui::ScrollFade ();
+	ImGui::EndChild ();
 
-	// actions at the bottom
-	float bh = ImGui::GetFrameHeight () * 1.5f, sp = ImGui::GetStyle().ItemSpacing.x;
-	float by = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y - ImGui::GetStyle().WindowPadding.y - bh;
-	ImGui::SetCursorScreenPos (ImVec2(ImGui::GetCursorScreenPos().x, by));
-	float bw = (ImGui::GetContentRegionAvail().x - 3 * sp) / 4.0f;
-	ui::SecondaryButton (ICON_LC_COPY "  Duplicate", ImVec2(bw * 0.85f, bh));
+	// the status line, the flight's start, the actions
+	if (!status.empty()) {
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (statusError ? ui::WARNING : ui::TEXT_DIM));
+		ImGui::TextUnformatted (status.c_str());
+		ImGui::PopStyleColor ();
+	} else ImGui::Dummy (ImVec2(0, ImGui::GetTextLineHeight ()));
+	float bw = (ImGui::GetContentRegionAvail().x - sp) * 0.5f;
+	ImGui::SetNextItemWidth (bw);
+	ImGui::PushStyleVar (ImGuiStyleVar_FramePadding, ImVec2(ui::Px (12), (bh - ImGui::GetFontSize ()) * 0.5f));
+	if (ui::BeginCombo ("##cflywhere", FLY_PLACES[flyWhere])) {
+		for (int i = 0; i < 6; i++) if (ui::ComboItem (FLY_PLACES[i], flyWhere == i)) flyWhere = i;
+		ui::EndCombo ();
+	}
+	ImGui::PopStyleVar ();
 	ImGui::SameLine ();
-	ui::SecondaryButton (ICON_LC_FOLDER "  Files", ImVec2(bw * 0.7f, bh));
+	if (ui::SecondaryButton (ICON_LC_PLAY "  Fly", ImVec2(-FLT_MIN, bh))) {
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> fd;
+		std::string rel, err;
+		if (!vdef::ParseFile (creator::ShipsDir () + "/" + s.cls + "/vessel.def", d, fd)) status = "Cannot read the ship's definition", statusError = true;
+		else if (!creator::WriteFlight (s.cls, d, creator::GROUND, flyWhere, 1.0, rel, err)) status = err, statusError = true;
+		else { flight = rel; res = FLY; }
+	}
+	uianchor::SetItem ("creator.fly");
+	float b3 = (ImGui::GetContentRegionAvail().x - 2 * sp) / 3.0f;
+	if (ui::SecondaryButton (ICON_LC_COPY "  Duplicate", ImVec2(b3 * 0.8f, bh))) {
+		dupOpen = true;
+		dupError.clear ();
+		snprintf (dupName, sizeof(dupName), "%s%s", s.cls.c_str(), s.example ? "Mine" : "2");
+	}
+	uianchor::SetItem ("creator.duplicate");
 	ImGui::SameLine ();
-	ui::SecondaryButton (ICON_LC_PLAY "  Fly", ImVec2(bw * 0.85f, bh));
+	if (ui::SecondaryButton (ICON_LC_FOLDER "  Files", ImVec2(b3 * 0.6f, bh))) {
+		std::error_code ec;
+		std::string cmd = "xdg-open \"" + fs::absolute (creator::ShipsDir () + "/" + s.cls, ec).string () + "\" >/dev/null 2>&1 &";
+		if (std::system (cmd.c_str ()) != 0) status = creator::ShipsDir () + "/" + s.cls + "/", statusError = false;
+	}
 	ImGui::SameLine ();
 	ImGui::PushStyleVar (ImGuiStyleVar_FrameRounding, ui::Px (8));
-	ui::PrimaryButton (ICON_LC_WAREHOUSE "  Open in hangar", ImVec2(-FLT_MIN, bh));
+	if (ui::PrimaryButton (s.example ? ICON_LC_WAREHOUSE "  Look in the hangar" : ICON_LC_WAREHOUSE "  Open in hangar", ImVec2(-FLT_MIN, bh))) {
+		creator::RequestHangar (s.cls, creator::GROUND);
+		res = HANGAR;
+	}
 	ImGui::PopStyleVar ();
 	uianchor::SetItem ("creator.open");
 }
 
-void CreatorPage::DrawNewShip ()
+// ---- duplicating -------------------------------------------------------------
+
+bool CreatorPage::Duplicate (const std::string &from, const std::string &to, std::string &err)
+{
+	if (!creator::ValidClassName (to)) { err = "A class name is letters, digits, _ and -"; return false; }
+	std::error_code ec;
+	if (fs::exists (creator::ShipsDir () + "/" + to, ec) || !generic_vessel::DefPath (to.c_str()).empty()) { err = creator::ShipsDir () + "/" + to + " exists already"; return false; }
+	fs::copy (creator::ShipsDir () + "/" + from, creator::ShipsDir () + "/" + to, fs::copy_options::recursive, ec);
+	if (ec) { err = "Cannot copy the folder: " + ec.message (); return false; }
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> f;
+	std::string path = creator::ShipsDir () + "/" + to + "/vessel.def";
+	if (!vdef::ParseFile (path, d, f)) { err = "Cannot read the copy's definition"; return false; }
+	d.className = to;
+	d.meta.title = (d.meta.title.empty () ? from : d.meta.title) + " (copy)";
+	if (!vdef::WriteFile (path, d)) { err = "Cannot write " + path; return false; }
+	return true;
+}
+
+void CreatorPage::DrawDuplicate ()
 {
 	const ui::Fonts &f = ui::GetFonts();
+	if (ui::ModalDim ("##cdupdim")) dupOpen = false;
+	const ImGuiViewport *vp = ImGui::GetMainViewport ();
+	ImVec2 size (ui::Px (520), 0);
+	ImGui::SetNextWindowPos (ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.4f), 0, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize (size);
+	ImGui::PushStyleColor (ImGuiCol_WindowBg, ui::Col (ui::WINDOW, 1.0f));
+	ImGui::PushStyleVar (ImGuiStyleVar_WindowPadding, ImVec2(ui::Px (24), ui::Px (20)));
+	ImGui::PushStyleVar (ImGuiStyleVar_WindowRounding, ui::Px (12));
+	ImGui::Begin ("##cdup", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+	ui::BringToFront ();
+	ImGui::PopStyleVar (2);
+	ImGui::PopStyleColor ();
+	const Ship &s = ships[sel];
+	ui::PushFont (f.strong, ui::SIZE_TITLE);
+	ImGui::Text ("Duplicate %s", s.title.c_str());
+	ui::PopFont ();
+	ui::TextDim ("A copy of its folder, as a ship of your own.");
+	ImGui::Dummy (ImVec2(0, ui::Px (6)));
+	FieldLabel ("Class of the copy (its folder's name)");
+	ImGui::SetNextItemWidth (-FLT_MIN);
+	ImGui::InputText ("##cdupname", dupName, sizeof(dupName));
+	uianchor::SetItem ("creator.duplicate.name");
+	if (!dupError.empty ()) {
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::WARNING));
+		ImGui::TextWrapped ("%s", dupError.c_str());
+		ImGui::PopStyleColor ();
+	}
+	ImGui::Dummy (ImVec2(0, ui::Px (8)));
+	float bh = ImGui::GetFrameHeight () * 1.4f, bw = ui::Px (140);
+	ImGui::SetCursorPosX (ImGui::GetContentRegionMax().x - 2 * bw - ImGui::GetStyle().ItemSpacing.x);
+	if (ui::SecondaryButton ("Cancel", ImVec2(bw, bh))) dupOpen = false;
+	ImGui::SameLine ();
+	if (ui::PrimaryButton (ICON_LC_COPY "  Duplicate", ImVec2(bw, bh))) {
+		if (Duplicate (s.cls, dupName, dupError)) {
+			std::string to = dupName;
+			dupOpen = false;
+			scanned = false;
+			Scan ();
+			for (size_t i = 0; i < ships.size(); i++) if (ships[i].cls == to) sel = (int)i;
+			status = "Duplicated: Vessels/" + to, statusError = false;
+		}
+	}
+	uianchor::SetItem ("creator.duplicate.ok");
+	ImGui::End ();
+}
+
+// ---- a new ship from a mesh ------------------------------------------------------
+
+void CreatorPage::ScanMeshes ()
+{
+	meshes.clear ();
+	std::error_code ec;
+	for (auto it = fs::recursive_directory_iterator ("Meshes", ec); it != fs::recursive_directory_iterator (); it.increment (ec)) {
+		if (ec) break;
+		if (!it->is_regular_file () || Lower (it->path().extension().string()) != ".msh") continue;
+		std::string rel = fs::relative (it->path(), "Meshes", ec).generic_string ();
+		meshes.push_back (rel.substr (0, rel.size() - 4));
+	}
+	std::sort (meshes.begin(), meshes.end(), [](const std::string &a, const std::string &b) { return Lower (a) < Lower (b); });
+	meshesScanned = true;
+}
+
+void CreatorPage::SelectMesh (const std::string &name)
+{
+	meshSel = name;
+	if (infoFor == name) return;
+	infoFor = name;
+	creator::MeshInfo mi;
+	infoOk = creator::MeshBox (name, mi);
+	if (infoOk) {
+		for (int i = 0; i < 3; i++) infoLo[i] = mi.lo[i], infoHi[i] = mi.hi[i];
+		infoVolume = mi.volume, infoTriangles = mi.triangles;
+		mass = (float)creator::EstimateMass (mi);
+	}
+	// a class name from the mesh's (its letters and digits)
+	std::string stem = name.substr (name.find_last_of ('/') + 1), cls;
+	for (char c : stem) if (isalnum ((unsigned char)c) || c == '_' || c == '-') cls += c;
+	if (cls.empty()) cls = "MyShip";
+	cls[0] = (char)toupper ((unsigned char)cls[0]);
+	std::string base = cls;
+	std::error_code ec;
+	for (int i = 2; fs::exists (creator::ShipsDir () + "/" + cls, ec); i++) cls = base + std::to_string (i);
+	snprintf (className, sizeof(className), "%s", cls.c_str());
+	snprintf (title, sizeof(title), "%s", cls.c_str());
+}
+
+bool CreatorPage::CreateShip (std::string &err)
+{
+	std::string cls = className;
+	if (meshSel.empty()) { err = "Choose a mesh"; return false; }
+	if (!infoOk) { err = "The mesh cannot be read"; return false; }
+	if (!creator::ValidClassName (cls)) { err = "A class name is letters, digits, _ and -"; return false; }
+	std::error_code ec;
+	if (fs::exists (creator::ShipsDir () + "/" + cls, ec) || !generic_vessel::DefPath (cls.c_str()).empty()) { err = creator::ShipsDir () + "/" + cls + " exists already"; return false; }
+	std::string dir = creator::ShipsDir () + "/" + cls;
+	fs::create_directories (dir, ec);
+	if (ec) { err = "Cannot make " + dir; return false; }
+	std::string stem = meshSel.substr (meshSel.find_last_of ('/') + 1);
+	std::string partMesh = meshSel; // (in Meshes/, unless copied)
+	if (copyMesh) {
+		// the mesh, and its textures beside it (the copy names them there: Textures/../<dir>/<file>)
+		std::ifstream in (orbiter->MeshPath (meshSel.c_str()));
+		std::ofstream out (dir + "/" + stem + ".msh");
+		if (!in || !out) { err = "Cannot copy the mesh"; return false; }
+		std::string line;
+		int ntex = -1;
+		while (std::getline (in, line)) {
+			if (ntex < 0 && line.compare (0, 8, "TEXTURES") == 0) { ntex = atoi (line.c_str() + 8); out << line << "\n"; continue; }
+			if (ntex > 0) {
+				ntex--;
+				std::istringstream ls (line);
+				std::string tex, flag;
+				ls >> tex >> flag;
+				if (!tex.empty() && tex != "0") {
+					std::string src = tex;
+					std::replace (src.begin(), src.end(), '\\', '/');
+					std::string file = src.substr (src.find_last_of ('/') + 1);
+					fs::path from = fs::path ("Textures") / src;
+					if (fs::exists (from, ec)) {
+						fs::copy_file (from, fs::path (dir) / file, fs::copy_options::overwrite_existing, ec);
+						// (its companion maps: <name>_norm.dds, _spec, ...)
+						std::string base = fs::path (file).stem ().string ();
+						for (auto &e : fs::directory_iterator (from.parent_path (), ec)) {
+							std::string n = e.path().filename().string();
+							if (n.size() > base.size() + 1 && n.compare (0, base.size() + 1, base + "_") == 0)
+								fs::copy_file (e.path(), fs::path (dir) / n, fs::copy_options::overwrite_existing, ec);
+						}
+						tex = "../" + dir + "/" + file;
+					}
+					out << tex << (flag.empty() ? "" : " " + flag) << "\n";
+					continue;
+				}
+			}
+			out << line << "\n";
+		}
+		if (!out.good()) { err = "Cannot copy the mesh"; return false; }
+		partMesh = stem;
+	}
+	creator::MeshInfo mi;
+	for (int i = 0; i < 3; i++) mi.lo[i] = infoLo[i], mi.hi[i] = infoHi[i];
+	mi.volume = infoVolume, mi.triangles = infoTriangles;
+	vdef::VesselDef d = creator::Starter (cls, title[0] ? title : cls.c_str(), partMesh, mi, std::max (1.0f, mass));
+	if (!vdef::WriteFile (dir + "/vessel.def", d)) { err = "Cannot write " + dir + "/vessel.def"; return false; }
+	return true;
+}
+
+void CreatorPage::DrawNewShip (Result &res)
+{
+	const ui::Fonts &f = ui::GetFonts();
+	if (!meshesScanned) ScanMeshes ();
 	if (ui::ModalDim ("##cnewdim")) newShip = false;
 	const ImGuiViewport *vp = ImGui::GetMainViewport ();
-	ImVec2 size (ui::Px (760), ui::Px (720));
+	ImVec2 size (ui::Px (780), ui::Px (800));
 	ImGui::SetNextWindowPos (ImVec2(vp->Pos.x + (vp->Size.x - size.x) * 0.5f, vp->Pos.y + (vp->Size.y - size.y) * 0.5f));
 	ImGui::SetNextWindowSize (size);
 	ImGui::PushStyleColor (ImGuiCol_WindowBg, ui::Col (ui::WINDOW, 1.0f));
@@ -210,45 +536,71 @@ void CreatorPage::DrawNewShip ()
 
 	ui::SectionHeader ("1   Mesh");
 	ui::SearchField ("##cmeshf", "Search meshes", meshFilter, sizeof(meshFilter));
-	static const char *meshes[][2] = {
-		{ "Kestrel/kestrel", "Meshes/Kestrel/kestrel.msh  ·  14.2 x 3.8 x 18.0 m" },
-		{ "ShuttleA", "Meshes/ShuttleA.msh  ·  24.0 x 8.1 x 19.6 m" },
-		{ "ShuttlePB", "Meshes/ShuttlePB.msh  ·  7.1 x 2.5 x 8.7 m" },
-		{ "DG/deltaglider", "Meshes/DG/deltaglider.msh  ·  17.8 x 5.2 x 18.0 m" },
-		{ "Dragonfly/Dragonfly", "Meshes/Dragonfly/Dragonfly.msh  ·  9.4 x 7.0 x 15.2 m" },
-	};
-	ImGui::BeginChild ("##cmeshes", ImVec2(0, ui::Px (190)), ImGuiChildFlags_None);
-	for (int i = 0; i < 5; i++) {
-		ImGui::PushID (i);
-		if (ui::ListRow ("##m", ICON_LC_BOX, meshes[i][0], meshes[i][1], meshSel == i)) meshSel = i;
+	uianchor::SetItem ("creator.new.search");
+	std::string flt = Lower (meshFilter);
+	ImGui::BeginChild ("##cmeshes", ImVec2(0, ui::Px (200)), ImGuiChildFlags_None);
+	int shown = 0;
+	for (size_t i = 0; i < meshes.size() && shown < 400; i++) {
+		if (!flt.empty() && Lower (meshes[i]).find (flt) == std::string::npos) continue;
+		shown++;
+		ImGui::PushID ((int)i);
+		std::string detail = "Meshes/" + meshes[i] + ".msh";
+		if (ui::ListRow ("##m", ICON_LC_BOX, meshes[i].c_str(), detail.c_str(), meshSel == meshes[i])) { SelectMesh (meshes[i]); meshPath[0] = '\0'; }
+		uianchor::SetItem (("creator.mesh." + meshes[i]).c_str());
 		ImGui::PopID ();
 	}
+	if (!shown) ui::TextDim ("No mesh matches.");
 	ui::ScrollFade ();
 	ImGui::EndChild ();
 	ImGui::SetNextItemWidth (-FLT_MIN);
-	ImGui::InputTextWithHint ("##cmeshpath", ICON_LC_FOLDER "  Or a file: /path/to/ship.msh", meshPath, sizeof(meshPath));
+	if (ImGui::InputTextWithHint ("##cmeshpath", ICON_LC_FOLDER "  Or a file: /path/to/ship.msh", meshPath, sizeof(meshPath), ImGuiInputTextFlags_EnterReturnsTrue)) {
+		std::error_code ec;
+		fs::path p (meshPath);
+		if (fs::exists (p, ec) && Lower (p.extension().string()) == ".msh") {
+			std::string rel = fs::relative (fs::absolute (p, ec), fs::absolute ("Meshes", ec), ec).generic_string ();
+			if (!rel.empty()) SelectMesh (rel.substr (0, rel.size() - 4));
+		} else newError = "No .msh file there";
+	}
+	// what the mesh is
+	if (!meshSel.empty()) {
+		ui::PushFont (f.mono, ui::SIZE_SMALL);
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (infoOk ? ui::TEXT_DIM : ui::WARNING));
+		if (infoOk) ImGui::Text ("%s:  %.1f x %.1f x %.1f m,  %zu triangles,  hulls %.0f m³", meshSel.c_str(),
+			infoHi[0] - infoLo[0], infoHi[1] - infoLo[1], infoHi[2] - infoLo[2], infoTriangles, infoVolume);
+		else ImGui::Text ("%s: cannot be read", meshSel.c_str());
+		ImGui::PopStyleColor ();
+		ui::PopFont ();
+	}
 
-	ui::SectionHeader ("2   Name");
+	ui::SectionHeader ("2   Name and mass");
 	float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
 	ImGui::BeginGroup ();
-	ui::TextDim ("Class (the folder's name)");
+	FieldLabel ("Class (the folder's name)");
 	ImGui::SetNextItemWidth (half);
 	ImGui::InputText ("##ccls", className, sizeof(className));
+	uianchor::SetItem ("creator.new.class");
 	ImGui::EndGroup ();
-	{ // (level with the first group: SameLine would align with its last line)
-		float y = ImGui::GetItemRectMin().y;
-		ImGui::SameLine ();
-		ImGui::SetCursorScreenPos (ImVec2(ImGui::GetCursorScreenPos().x, y));
-		ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset = 0.0f;
-	}
+	NextColumn ();
 	ImGui::BeginGroup ();
-	ui::TextDim ("Title");
+	FieldLabel ("Title");
 	ImGui::SetNextItemWidth (half);
 	ImGui::InputText ("##ctitle", title, sizeof(title));
 	ImGui::EndGroup ();
+	ImGui::BeginGroup ();
+	FieldLabel ("Empty mass");
+	ImGui::SetNextItemWidth (half);
+	ImGui::DragFloat ("##cmass", &mass, std::max (1.0f, mass * 0.005f), 1.0f, 1e9f, "%.0f kg");
+	ImGui::EndGroup ();
+	NextColumn ();
+	ImGui::BeginGroup ();
+	ImGui::Dummy (ImVec2(0, ImGui::GetTextLineHeight ()));
+	ui::PushFont (f.body, ui::SIZE_SMALL);
+	ui::TextDim ("Estimated: %.0f kg per m³ of hull volume", creator::DENSITY);
+	ui::PopFont ();
+	ImGui::EndGroup ();
 	ui::PushFont (f.mono, ui::SIZE_SMALL);
 	ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::TEXT_DIM));
-	ImGui::Text ("Vessels/%s/vessel.def", className);
+	ImGui::Text ("%s/%s/vessel.def", creator::ShipsDir ().c_str(), className);
 	ImGui::PopStyleColor ();
 	ui::PopFont ();
 
@@ -256,17 +608,34 @@ void CreatorPage::DrawNewShip ()
 	static const char *envs[] = { ICON_LC_WAREHOUSE "  Hangar on the ground", ICON_LC_ORBIT "  Hangar in orbit" };
 	ui::Segmented ("##cenv", envs, 2, &hangarEnv);
 	ImGui::Dummy (ImVec2(0, ui::Px (2)));
-	ui::Toggle ("Copy the mesh into the ship's folder", &copyMesh);
+	ui::Toggle ("Copy the mesh and its textures into the ship's folder", &copyMesh);
 
 	float bh = ImGui::GetFrameHeight () * 1.5f, sp = ImGui::GetStyle().ItemSpacing.x;
 	float by = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y - ImGui::GetStyle().WindowPadding.y - bh;
+	if (!newError.empty ()) {
+		ImGui::SetCursorScreenPos (ImVec2(ImGui::GetCursorScreenPos().x, by - ImGui::GetTextLineHeightWithSpacing () - ui::Px (6)));
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::WARNING));
+		ImGui::TextUnformatted (newError.c_str());
+		ImGui::PopStyleColor ();
+	}
 	ImGui::SetCursorScreenPos (ImVec2(ImGui::GetCursorScreenPos().x, by));
 	float bw = ui::Px (140);
 	ImGui::SetCursorPosX (ImGui::GetContentRegionMax().x - 2 * bw - ui::Px (110) - sp);
 	if (ui::SecondaryButton ("Cancel", ImVec2(bw, bh))) newShip = false;
 	ImGui::SameLine ();
 	ImGui::PushStyleVar (ImGuiStyleVar_FrameRounding, ui::Px (8));
-	ui::PrimaryButton (ICON_LC_WAREHOUSE "  Create and open", ImVec2(-FLT_MIN, bh));
+	ImGui::BeginDisabled (meshSel.empty() || !infoOk);
+	if (ui::PrimaryButton (ICON_LC_WAREHOUSE "  Create and open", ImVec2(-FLT_MIN, bh))) {
+		if (CreateShip (newError)) {
+			creator::RequestHangar (className, hangarEnv ? creator::ORBIT : creator::GROUND);
+			creator::H().doc.fresh = true;
+			newShip = false;
+			scanned = false;
+			res = HANGAR;
+		}
+	}
+	ImGui::EndDisabled ();
 	ImGui::PopStyleVar ();
+	uianchor::SetItem ("creator.new.create");
 	ImGui::End ();
 }
