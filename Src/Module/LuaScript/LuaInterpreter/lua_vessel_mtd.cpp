@@ -321,6 +321,13 @@ void Interpreter::LoadVesselAPI ()
 		{"create_airfoil", v_create_airfoil},
 		{"edit_airfoil", v_edit_airfoil},
 		{"del_airfoil", v_del_airfoil},
+		{"create_airfoil_model", v_create_airfoil_model},
+		{"set_airfoil_model", v_set_airfoil_model},
+		{"get_airfoil_count", v_get_airfoil_count},
+		{"get_airfoil", v_get_airfoil},
+		{"get_airfoil_info", v_get_airfoil_info},
+		{"eval_airfoil", v_eval_airfoil},
+		{"sample_airfoil", v_sample_airfoil},
 		{"create_controlsurface", v_create_controlsurface},
 		{"del_controlsurface", v_del_controlsurface},
 		{"get_adcmode", v_get_adcmode},
@@ -4023,7 +4030,11 @@ int Interpreter::v_edit_airfoil (lua_State *L)
 
 	if (flag & 0x02) { // only update the context if we want to change the callback
 		AirfoilContext* ac;
+		AIRFOILINFO info;
+		if (v->GetAirfoilInfo(hAirfoil, &info) && info.model != AIRFOILMODEL_CALLBACK)
+			return luaL_error(L, "edit_airfoil: a data airfoil's coefficients are changed with set_airfoil_model");
 		if (v->GetAirfoilParam(hAirfoil, NULL, NULL, (void**)&ac, NULL, NULL, NULL)) {
+			if (!ac) return luaL_error(L, "edit_airfoil: not an airfoil made in Lua");
 			int funcref;
 			if (lua_isstring(L, 5)) {
 				const char* fname = luamtd_tostring_safe(L, 5, funcname);

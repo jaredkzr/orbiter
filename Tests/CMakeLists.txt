@@ -149,6 +149,17 @@ set_target_properties(Water.Hydro PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER
 add_test(NAME Water.Hydro COMMAND $<TARGET_FILE:Water.Hydro>)
 set_tests_properties(Water.Hydro PROPERTIES TIMEOUT 120)
 
+# Data airfoil models: tables (to the bit as the equivalent callback),
+# monotone cubic interpolation, the flat plate, sampling the stock wings
+add_executable(Aero.Airfoils Aero.Airfoils.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/AirfoilModel.cpp)
+target_include_directories(Aero.Airfoils PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${ORBITER_SOURCE_SDK_INCLUDE_DIR}
+	$<TARGET_PROPERTY:lua::lib,INTERFACE_INCLUDE_DIRECTORIES>)
+target_link_libraries(Aero.Airfoils Catch2::Catch2WithMain)
+set_target_properties(Aero.Airfoils PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Aero.Airfoils COMMAND $<TARGET_FILE:Aero.Airfoils>)
+set_tests_properties(Aero.Airfoils PROPERTIES TIMEOUT 60)
+
 # Rotating black holes: Kerr spacetime, geodesics, observers
 add_executable(Kerr.Geodesics Kerr.Geodesics.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Kerr.cpp

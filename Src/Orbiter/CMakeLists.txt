@@ -114,6 +114,8 @@ set(common_src
 	Replay.cpp
 	VesselManeuver.cpp
 	Vessel.cpp
+	VesselAero.cpp
+	AirfoilModel.cpp
 	VesselWater.cpp
 	Vesselbase.cpp
 	Vesselstatus.cpp

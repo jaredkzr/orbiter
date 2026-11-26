@@ -1,0 +1,73 @@
+BEGIN_HYPERDESC
+<h1>Data airfoils</h1>
+The airfoils of delta-gliders and Shuttle-PBs read through Lua, sampled
+into tables and put back as tables: a table twin glides as its callback
+original does (against a second original as the control), and table and
+flat-plate models round-trip through Lua.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/AeroTableTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship CAM
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET CAM
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+DG_A:DeltaGlider
+  STATUS Landed Earth
+  POS -70.0000 28.0000
+  HEADING 90.00
+  GEAR 0 0.0000
+  PRPLEVEL 0:0.200 1:1.000
+END
+DG_B:DeltaGlider
+  STATUS Landed Earth
+  POS -69.9800 28.0000
+  HEADING 90.00
+  GEAR 0 0.0000
+  PRPLEVEL 0:0.200 1:1.000
+END
+DG_T:DeltaGlider
+  STATUS Landed Earth
+  POS -69.9600 28.0000
+  HEADING 90.00
+  GEAR 0 0.0000
+  PRPLEVEL 0:0.200 1:1.000
+END
+PB_A:ShuttlePB
+  STATUS Landed Earth
+  POS -70.0000 27.9800
+  HEADING 90.00
+  PRPLEVEL 0:0.200
+END
+PB_B:ShuttlePB
+  STATUS Landed Earth
+  POS -69.9800 27.9800
+  HEADING 90.00
+  PRPLEVEL 0:0.200
+END
+PB_T:ShuttlePB
+  STATUS Landed Earth
+  POS -69.9600 27.9800
+  HEADING 90.00
+  PRPLEVEL 0:0.200
+END
+CAM:ShuttlePB
+  STATUS Landed Earth
+  POS -70.0000 27.9500
+  HEADING 90.00
+  PRPLEVEL 0:0.200
+END
+END_SHIPS
