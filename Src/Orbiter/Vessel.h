@@ -25,6 +25,7 @@
 #include <vector>
 #include <map>
 #include <fstream>
+#include <memory>
 
 #include "Vesselbase.h"
 #include "Log.h"
@@ -34,6 +35,7 @@
 
 class Elements;
 class Debris;
+namespace aero { class Model; }
 class CelestialBody;
 class Planet;
 class PlanetarySystem;
@@ -116,6 +118,7 @@ typedef struct {      // airfoil definition
 	double c;             //   airfoil chord length
 	double S;             //   reference area (wing)
 	double A;             //   aspect ratio (b^2/S with wingspan b)
+	std::shared_ptr<const aero::Model> model; // data airfoil: its model (then cf = aero::ModelCoeffFunc, context = the model); none: a callback (VesselAero.cpp)
 } AirfoilSpec;
 
 typedef struct {      // airfoil control surface definition
@@ -839,6 +842,16 @@ public:
 
 	void ClearAirfoilDefinitions ();
 	// Remove all airfoil lift,drag definitions
+
+	// data airfoils, enumeration, evaluation, sampling (VesselAero.cpp)
+	AirfoilSpec *CreateAirfoil (AIRFOIL_ORIENTATION align, const Vector &ref, std::shared_ptr<const aero::Model> model, double c, double S, double A);
+	bool SetAirfoilModel (AirfoilSpec *af, std::shared_ptr<const aero::Model> model);
+	DWORD AirfoilCount () const { return nairfoil; }
+	AirfoilSpec *GetAirfoil (DWORD i) const { return i < nairfoil ? airfoil[i] : 0; }
+	bool IsAirfoil (const AirfoilSpec *af) const;
+	bool EvalAirfoil (const AirfoilSpec *af, double aoa, double M, double Re, double *cl, double *cm, double *cd) const;
+	void AirfoilEdited (AirfoilSpec *af, DWORD flag);
+	void ExternalTriangles (std::vector<Vector> &tri, std::vector<Vector> *nrm = 0) const; // the external meshes' triangles (vessel frame: 3 vertices each; nrm: a normal each, from the vertex normals)
 
 	CtrlsurfSpec *CreateControlSurface (AIRCTRL_TYPE ctrl, double area, double dCl, const Vector &ref, int axis, double delay = 1.0, UINT anim = (UINT)-1);
 	// Create a new control surface definition of the specified type

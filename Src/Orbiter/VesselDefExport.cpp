@@ -8,9 +8,12 @@
 
 #include "Vessel.h"
 #include "VesselDef.h"
+#include "VesselDefAero.h"
 #include "Log.h"
+#include "Config.h"
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <cstring>
 #include <set>
 #include <sstream>
@@ -304,21 +307,54 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 	if (nanim) note("animations: their states and what moves them (keys, logic) are behaviour (stage 2)");
 
 	// ---- aero
+	// (a Lua vessel's airfoil functions run in its own interpreter, which
+	// the exporter, called from a script, must not enter: not sampled)
+	bool luaVessel = false;
+	{
+		std::ifstream cf;
+		char mod[256];
+		if (v->OpenConfigFile(cf) && GetItemString(cf, "Module", mod)) luaVessel = !_stricmp(mod, "ScriptVessel");
+	}
 	for (DWORD i = 0; i < GetAirfoilCount(); i++) {
-		AIRFOILHANDLE h = GetAirfoilHandleByIndex(i);
+		AIRFOILHANDLE h = GetAirfoilHandle(i);
+		AIRFOILINFO info;
+		if (!GetAirfoilInfo(h, &info)) continue;
 		Airfoil a;
 		a.id = "airfoil" + std::to_string(i);
-		AIRFOIL_ORIENTATION align = LIFT_VERTICAL;
-		GetAirfoilOrientation(h, align);
-		a.orientation = (align == LIFT_HORIZONTAL ? "horizontal" : "vertical");
-		VECTOR3 ref; AirfoilCoeffFunc cf; void *ctx; double c, S, A;
-		GetAirfoilParam(h, &ref, &cf, &ctx, &c, &S, &A);
-		a.ref = V3(ref); a.chord = c; a.area = S; a.aspect = A;
-		a.model = json::object();
-		a.model["type"] = "callback";
-		a.model["captured"] = false;
+		if (info.align == FORCE_AND_MOMENT) {
+			note("airfoil " + a.id + ": a force-and-moment airfoil (CreateAirfoil4) has no slot");
+			continue;
+		}
+		a.orientation = (info.align == LIFT_HORIZONTAL ? "horizontal" : "vertical");
+		a.ref = V3(info.ref); a.chord = info.c; a.area = info.S; a.aspect = info.A;
+		AIRFOILTABLE tbl;
+		AIRFOILFLATPLATE fp;
+		if (info.model == AIRFOILMODEL_TABLE && GetAirfoilTable(h, &tbl)) a.model = AirfoilModelJson(tbl);
+		else if (info.model == AIRFOILMODEL_FLATPLATE && GetAirfoilFlatPlate(h, &fp)) a.model = AirfoilModelJson(fp);
+		else {
+			// a callback: sampled into a table (exact at its knots; the
+			// aero work's default tolerances)
+			AIRFOILSAMPLEERR err;
+			if (!luaVessel && SampleAirfoil(h, &tbl, 0, &err)) {
+				a.model = AirfoilModelJson(tbl);
+				json smp = json::object();
+				smp["from"] = "callback";
+				smp["maxErr"] = json::object({{"cl", Round7(err.cl)}, {"cm", Round7(err.cm)}, {"cd", Round7(err.cd)}});
+				if (err.reDependent) smp["reDependent"] = true;
+				a.extra["sampled"] = smp;
+				char buf[256];
+				snprintf(buf, sizeof(buf), "airfoil %s: its coefficient function sampled into a table of %d knots (largest differences cl %.1e, cm %.1e, cd %.1e%s)",
+					a.id.c_str(), (int)tbl.aoa.size(), err.cl, err.cm, err.cd, err.reDependent ? "; it depends on the Reynolds number, which the table drops" : "");
+				note(buf);
+			} else {
+				a.model = json::object();
+				a.model["type"] = "callback";
+				a.model["captured"] = false;
+				note("airfoil " + a.id + (luaVessel ? ": coefficients are a Lua function of the vessel's script, not sampled" : ": coefficients are a module function that could not be sampled")
+					+ " (geometry kept; model \"callback (not captured)\")");
+			}
+		}
 		d.aero.airfoils.push_back(a);
-		note("airfoil " + a.id + ": coefficients are a module function (geometry kept; model \"callback (not captured)\")");
 	}
 	static const char *ctrlName[6] = {"elevator", "rudder", "aileron", "flap", "elevatortrim", "ruddertrim"};
 	static const char *axisName[5] = {"auto", "+y", "-y", "+x", "-x"};

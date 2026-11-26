@@ -782,8 +782,6 @@ protected:
 	static int v_get_partcount (lua_State *L);
 	static int v_get_partinfo (lua_State *L);
 	static int v_get_waterstate (lua_State *L);
-	static int v_get_airfoilcount (lua_State *L);
-	static int v_get_airfoilinfo (lua_State *L);
 	static int v_get_controlsurfacecount (lua_State *L);
 	static int v_get_controlsurfaceinfo (lua_State *L);
 	static int v_get_dragelementcount (lua_State *L);
@@ -935,6 +933,14 @@ protected:
 	static int v_create_airfoil (lua_State *L);
 	static int v_edit_airfoil (lua_State *L);
 	static int v_del_airfoil (lua_State *L);
+	static int v_create_airfoil_model (lua_State *L);   // (data airfoils: lua_vessel_aero.cpp)
+	static int v_set_airfoil_model (lua_State *L);
+	static int v_get_airfoil_count (lua_State *L);
+	static int v_get_airfoil (lua_State *L);
+	static int v_get_airfoil_info (lua_State *L);
+	static int v_eval_airfoil (lua_State *L);
+	static int v_sample_airfoil (lua_State *L);
+	static int v_get_autoaero (lua_State *L);
 	static int v_create_controlsurface (lua_State *L);
 	static int v_del_controlsurface (lua_State *L);
 	static int v_get_adcmode (lua_State *L);

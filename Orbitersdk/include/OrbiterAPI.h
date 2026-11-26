@@ -1754,6 +1754,153 @@ typedef enum {
 } AIRFOIL_ORIENTATION;
 //@}
 
+// ===========================================================================
+/// \ingroup defines
+/// \defgroup airfoilmodel Data airfoil models (fork addition)
+// ===========================================================================
+//@{
+/**
+ * \brief Where an airfoil's coefficients come from (VESSEL::GetAirfoilModelType)
+ * \note Data models (table, flat plate) can be read back, saved and edited;
+ *   a callback cannot (but it can be sampled into a table:
+ *   VESSEL::SampleAirfoil).
+ */
+#define AIRFOILMODEL_CALLBACK  0 ///< a callback function (CreateAirfoil .. CreateAirfoil4)
+#define AIRFOILMODEL_TABLE     1 ///< tabulated over angle of attack, optionally Mach (\ref AIRFOILTABLE)
+#define AIRFOILMODEL_FLATPLATE 2 ///< parametric thin wing / flat plate (\ref AIRFOILFLATPLATE)
+
+#define AIRFOIL_INTERP_LINEAR 0  ///< piecewise linear between knots (as the stock callbacks)
+#define AIRFOIL_INTERP_PCHIP  1  ///< monotone piecewise cubic (Fritsch-Carlson): continuous slope, no overshoot
+
+/**
+ * \brief Airfoil coefficients as a table (VESSEL::CreateAirfoilTable)
+ * \note cl, cm and cd are given at the knots of angle of attack (and of Mach
+ *   number, if mach is not empty) and interpolated between them: along the
+ *   angle of attack as set by interp, along Mach linearly. Outside the knots
+ *   the end values hold. The angle of attack passed to an airfoil is in
+ *   (-pi, pi], so the knots should span -pi .. pi.
+ * \note With a Mach axis, the coefficient arrays hold aoa.size()*mach.size()
+ *   values, Mach-major: v[im*aoa.size() + ia]. Without, aoa.size() values.
+ * \note Two optional terms are added to the interpolated cd:
+ *   - machDragCd over machDragM (interpolated linearly, end values held):
+ *     drag that depends on Mach only, such as the stock wave drag;
+ *   - induced drag cl^2/(pi inducedA inducedE) on the interpolated cl, if
+ *     inducedA and inducedE are both > 0 (as oapiGetInducedDrag).
+ * \note The Reynolds number is not used.
+ */
+struct AIRFOILTABLE {
+	std::vector<double> aoa;        ///< angle of attack knots [rad], strictly increasing, at least 2
+	std::vector<double> mach;       ///< Mach knots, strictly increasing (empty: no Mach axis)
+	std::vector<double> cl;         ///< lift coefficient at the knots
+	std::vector<double> cm;         ///< moment coefficient at the knots
+	std::vector<double> cd;         ///< drag coefficient at the knots
+	int interp = AIRFOIL_INTERP_LINEAR; ///< interpolation along the angle of attack (AIRFOIL_INTERP_*)
+	std::vector<double> machDragM;  ///< Mach knots of the Mach drag (strictly increasing; empty: none)
+	std::vector<double> machDragCd; ///< drag added at those Mach numbers
+	double inducedA = 0.0;          ///< aspect ratio for induced drag (0: none)
+	double inducedE = 0.0;          ///< Oswald efficiency factor for induced drag (0: none)
+};
+
+/**
+ * \brief A parametric airfoil: a thin wing in attached flow below the stall,
+ *   a flat plate above it (VESSEL::CreateAirfoilFlatPlate)
+ * \note With a = d(cl)/d(aoa), sigma the blend from attached (0) to separated
+ *   flow (1) over stallWidth, centred half a stallWidth beyond +-stall (so
+ *   that the lift peaks at about the stall angle), CN = cd90 sin(aoa), and
+ *   aoa' = aoa - aoa0:
+ *   - cl = (1-sigma) a aoa' + sigma CN cos(aoa)
+ *   - cd = cd0 + (1-sigma) (a aoa')^2/(pi A e) + sigma CN sin(aoa) + wave drag
+ *   - cm = (1-sigma) (cm0 + cmSlope aoa') - sigma cpAft CN
+ * \note A default-constructed AIRFOILFLATPLATE is a plausible small wing of
+ *   the airfoil's aspect ratio.
+ * \note Broadside (aoa 90 deg) the drag coefficient is cd0 + cd90.
+ */
+struct AIRFOILFLATPLATE {
+	double liftSlope = 0.0;    ///< d(cl)/d(aoa) in attached flow [1/rad] (0: from the aspect ratio, 2 pi A/(2 + sqrt(A^2+4)))
+	double aspect = 0.0;       ///< aspect ratio for the lift slope and induced drag (0: the airfoil's A)
+	double aoa0 = 0.0;         ///< zero-lift angle of attack [rad] (cambered wings: negative)
+	double stall = 15.0*RAD;   ///< stall angle of attack (about that of the most lift), from aoa0 [rad]
+	double stallWidth = 4.0*RAD; ///< angle over which the flow separates (sigma 0.12 .. 0.88) [rad]
+	double cd0 = 0.02;         ///< zero-lift (profile) drag coefficient
+	double cd90 = 1.2;         ///< normal-force coefficient of the plate in separated flow: drag broadside (aoa 90 deg), above cd0
+	double oswald = 0.7;       ///< Oswald efficiency factor for induced drag
+	double cm0 = 0.0;          ///< moment coefficient at zero lift
+	double cmSlope = 0.0;      ///< d(cm)/d(aoa) in attached flow [1/rad] (< 0: stable about the reference point)
+	double cpAft = 0.0;        ///< how far aft of the reference point the centre of pressure moves in separated flow [chords]
+	double waveM1 = 0.75, waveM2 = 1.0, waveM3 = 1.1; ///< wave drag Mach numbers (as oapiGetWaveDrag)
+	double waveCd = 0.04;      ///< wave drag peak (0: none)
+};
+
+/**
+ * \brief An airfoil's definition (VESSEL::GetAirfoilInfo)
+ */
+struct AIRFOILINFO {
+	AIRFOIL_ORIENTATION align = LIFT_VERTICAL; ///< lift direction (LIFT_VERTICAL, LIFT_HORIZONTAL or FORCE_AND_MOMENT)
+	VECTOR3 ref = { 0, 0, 0 }; ///< centre of pressure in vessel coordinates [m]
+	double c = 0.0;            ///< chord length [m]
+	double S = 0.0;            ///< wing area [m^2] (0: the vessel's projected cross sections)
+	double A = 0.0;            ///< aspect ratio
+	int model = AIRFOILMODEL_CALLBACK; ///< where its coefficients come from (AIRFOILMODEL_*)
+};
+
+/**
+ * \brief An airfoil derived from a vessel's shape (\ref AUTOAERO)
+ */
+struct AUTOAEROWING {
+	VECTOR3 ref = { 0, 0, 0 }; ///< reference point [m]: the aerodynamic centre, or aft of the CG by the stable margin
+	VECTOR3 ac = { 0, 0, 0 };  ///< the shape's aerodynamic centre [m] (ahead of the CG: unstable)
+	double c = 0.0;            ///< mean aerodynamic chord [m]
+	double S = 0.0;            ///< area [m^2] (0: none)
+	double A = 0.0;            ///< aspect ratio
+	AIRFOILFLATPLATE model;    ///< coefficients
+};
+
+/**
+ * \brief Aerodynamics derived from a vessel's shape (VESSEL::GetAutoAero;
+ *   a prototype)
+ * \note From the external meshes' silhouettes: the planform and the side
+ *   view as thin wings in a vortex lattice (lift slope, aerodynamic centre),
+ *   the stall from the aspect ratio, profile drag from the wetted area
+ *   (Raymer's equivalent skin friction 0.004) and the blunt base, induced
+ *   drag with partial leading-edge suction, the centre of pressure at the
+ *   area's centroid in separated flow, wave drag from the frontal area,
+ *   rotational damping from the silhouettes turning (at 150 m/s).
+ */
+struct AUTOAERO {
+	AUTOAEROWING wing;           ///< the LIFT_VERTICAL airfoil: the planform
+	AUTOAEROWING fin;            ///< the LIFT_HORIZONTAL airfoil: the side view
+	VECTOR3 cs = { 0, 0, 0 };    ///< cross sections (silhouette areas along x, y, z) [m^2] (SetCrossSections)
+	VECTOR3 rotdrag = { 0, 0, 0 }; ///< rotational damping (SetRotDrag)
+	double wetted = 0.0;         ///< wetted area [m^2]
+	double base = 0.0;           ///< blunt base area (aft-facing) [m^2]
+};
+
+/**
+ * \brief How VESSEL::SampleAirfoil samples an airfoil into a table
+ */
+struct AIRFOILSAMPLING {
+	double step = 0.25*RAD;    ///< dense grid of angle of attack the knots are chosen from [rad]
+	double tolCl = 1e-4;       ///< largest difference to the airfoil allowed on that grid: lift ...
+	double tolCm = 1e-5;       ///< ... moment ...
+	double tolCd = 1e-4;       ///< ... drag
+	double machMax = 30.0;     ///< Mach range sampled (0 .. machMax)
+	double Re = 1e7;           ///< Reynolds number passed to the callback
+};
+
+/**
+ * \brief How well a sampled table follows its airfoil (VESSEL::SampleAirfoil)
+ * \note Measured on a grid of angle of attack 25 times finer than the
+ *   sampling step, at the Mach knots and half-way between them.
+ */
+struct AIRFOILSAMPLEERR {
+	double cl = 0.0, cm = 0.0, cd = 0.0;          ///< largest absolute difference
+	double clRms = 0.0, cmRms = 0.0, cdRms = 0.0; ///< root mean square difference
+	double clRange = 0.0, cdRange = 0.0;          ///< the airfoil's range of cl and cd (to judge the errors by)
+	bool machAxis = false;     ///< the table has a Mach axis (cl or cm depend on Mach, or the drag's Mach dependence differs between angles)
+	bool reDependent = false;  ///< the callback gives other values at another Reynolds number (not captured)
+};
+//@}
+
 
 // ===========================================================================
 /// \ingroup defines

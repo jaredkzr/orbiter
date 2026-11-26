@@ -6,7 +6,7 @@ must succeed, give a definition the validator accepts, and list what it
 could not capture. The files go to Testing/vdef-export in the build tree
 (or $VDEF_EXPORT_DIR), with a report of what was not captured. Then a
 vessel is made from each exported definition (Vessels/&lt;class&gt;_rt in the
-build tree): it must have the same thrusters, tanks, docks, attachments,
+build tree): it must have the same thrusters, airfoils, tanks, docks, attachments,
 lights, control surfaces, drag elements, touchdown points, meshes, flames,
 streams, mass, size and inertia.
 END_HYPERDESC

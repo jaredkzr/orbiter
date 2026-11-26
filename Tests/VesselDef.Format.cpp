@@ -178,3 +178,31 @@ TEST_CASE("The shipped definitions are valid and canonical", "[VesselDef]")
 	INFO(n << " definitions");
 	SUCCEED();
 }
+
+TEST_CASE("Airfoil models are checked", "[VesselDef]")
+{
+	const char *base = R"({"format": 1, "class": "X", "parts": [{"id": "a", "mass": 1, "inertia": [1, 1, 1]}],
+	  "aero": {"airfoils": [
+	    {"id": "wing", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
+	     "model": {"type": "table", "aoaDeg": [-180, 0, 180], "cl": [0, 0.1, 0], "cm": [0, 0, 0], "cd": [0.03, 0.03, 0.03]}},
+	    {"id": "machw", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
+	     "model": {"type": "table", "aoaDeg": [-180, 180], "mach": [0.5, 2], "cl": [[0, 0], [0, 0]], "cm": [[0, 0], [0, 0]], "cd": [[0, 0], [0, 1]]}},
+	    {"id": "fin", "orientation": "horizontal", "ref": [0, 0, -4], "chord": 5, "area": 15, "aspect": 1.5,
+	     "model": {"type": "flatplate", "stallDeg": 12, "wave": false}},
+	    {"id": "bad", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
+	     "model": {"type": "table", "aoaDeg": [0, 0], "cl": [0], "cm": [0, 0], "cd": [0, 0]}},
+	    {"id": "old", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
+	     "model": {"type": "callback", "captured": false}} ]}})";
+	VesselDef d;
+	std::vector<Finding> f;
+	REQUIRE(Parse(base, d, f));
+	Validate(d, f);
+	for (const auto &x : f) INFO(ToString(x));
+	CHECK_FALSE(HasPath(f, Finding::ERROR, "aero/airfoils/wing/model/cl"));
+	CHECK_FALSE(HasPath(f, Finding::ERROR, "aero/airfoils/machw/model/cd"));
+	CHECK(HasPath(f, Finding::ERROR, "aero/airfoils/bad/model/aoaDeg"));
+	CHECK(HasPath(f, Finding::ERROR, "aero/airfoils/bad/model/cl"));
+	CHECK(HasPath(f, Finding::WARNING, "aero/airfoils/old/model"));
+	// the model is kept as written
+	CHECK_THAT(Write(d), ContainsSubstring("\"stallDeg\": 12"));
+}

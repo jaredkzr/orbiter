@@ -59,16 +59,25 @@ local function main()
 	if not f then os.execute("mkdir -p Vessels/VdefDragTest"); f = io.open("Vessels/VdefDragTest/vessel.def", "w") end
 	check("drag", f ~= nil, "definition written")
 	if f then f:write(DRAGDEF); f:close() end
-	local fall = vessel.get_interface("FALL")
-	local st = fall:get_status(1)
+	-- (and the ShuttlePB's body numbers without its airfoils: with airfoils
+	-- the legacy drag model is not used)
+	os.execute("mkdir -p Vessels/VdefDragTest2")
+	f = io.open("Vessels/VdefDragTest2/vessel.def", "w")
+	if f then f:write((DRAGDEF:gsub("VdefDragTest", "VdefDragTest2"):gsub('"cw": %[0.2, 0.25, 0.6, 0.8%], "crossSections": %[4, 9, 2.5%]',
+		'"cw": [0.1, 0.3, 0.3, 0.3], "crossSections": [10.5, 15.0, 5.8]'))); f:close() end
+	local anchor = vessel.get_interface("FALL")
+	local st = anchor:get_status(1)
+	local hf = oapi.create_vessel("FALLD", "VdefDragTest2", st)
 	st.rpos = vec.add(st.rpos, {x = 400, y = 0, z = 0})
 	local hd = oapi.create_vessel("DRAG", "VdefDragTest", st)
-	check("drag", hd ~= nil, "VdefDragTest created from the written definition")
+	check("drag", hd ~= nil and hf ~= nil, "VdefDragTest and VdefDragTest2 created from the written definitions")
 	local drag = vessel.get_interface(hd)
+	local fall = vessel.get_interface(hf)
+	oapi.del_vessel(anchor)
 	release(fall, 2000, {x = 8, y = -60, z = 4})
 	release(drag, 2000, {x = -6, y = -60, z = 5})
 	local cases = {
-		{ name = "FALL (ShuttlePBDef)", v = fall, cs = {10.5, 15.0, 5.8}, cw = {0.1, 0.3, 0.3, 0.3} },
+		{ name = "FALLD (VdefDragTest2)", v = fall, cs = {10.5, 15.0, 5.8}, cw = {0.1, 0.3, 0.3, 0.3} },
 		{ name = "DRAG (VdefDragTest)", v = drag, cs = {4, 9, 2.5}, cw = {0.2, 0.25, 0.6, 0.8} },
 	}
 	-- (summed over 40 steps: the air is gusty, and the drag is the step's
@@ -95,6 +104,51 @@ local function main()
 		check(c.name, math.abs(rx - 1) > 0.08, string.format("and not for the other definition's numbers (off by %.1f%%)", 100 * math.abs(rx - 1)))
 	end
 	oapi.del_vessel(fall); oapi.del_vessel(drag)
+
+	-- ---- aero parity: the definition's sampled airfoils fly as the
+	-- module's callbacks. Three gliders 3 km up at 150 m/s, 300 m apart
+	-- across the flight path: the C++ ShuttlePB (A), ShuttlePBDef (B) and a
+	-- second C++ ShuttlePB (C, the control: how much the gusts alone move
+	-- two identical gliders apart). 20 s, no inputs.
+	do
+		local pb = vessel.get_interface("PB")
+		local base = pb:get_status(1)
+		local up = vec.unit(vec.sub(pb:get_globalpos(), oapi.get_globalpos(earth)))
+		local east = vec.unit(vec.crossp({x = 0, y = 1, z = 0}, up))
+		local north = vec.crossp(up, east)
+		local g = {}
+		for i, def in ipairs({ {"A", "ShuttlePB"}, {"B", "ShuttlePBDef"}, {"C", "ShuttlePB"} }) do
+			local st = pb:get_status(1)
+			st.status = 0
+			st.rpos = vec.add(vec.add(st.rpos, vec.mul(up, 3000)), vec.mul(east, 300 * i))
+			st.rvel = vec.add(st.rvel, vec.mul(north, 150))
+			st.vrot = {x = 0, y = 0, z = 0}
+			local h = oapi.create_vessel("GLIDE_" .. def[1], def[2], st)
+			g[def[1]] = vessel.get_interface(h)
+		end
+		proc.wait_frames(1)
+		local h0 = {}
+		for n, v in pairs(g) do h0[n] = height(v) end
+		local t0 = oapi.get_simtime()
+		while oapi.get_simtime() - t0 < 20.0 do proc.wait_frames(1) end
+		local r = {}
+		for n, v in pairs(g) do
+			r[n] = { dh = height(v) - h0[n], as = v:get_airspeed(), pitch = v:get_pitch(), aoa = v:get_aoa(), lift = v:get_lift() }
+			log(string.format("glider %s (%s): height change %.3f m, airspeed %.3f m/s, pitch %.3f deg, aoa %.3f deg, lift %.1f N",
+				n, v:get_classname(), r[n].dh, r[n].as, math.deg(r[n].pitch), math.deg(r[n].aoa), r[n].lift))
+		end
+		local function diff(a, b) return math.abs(r[a].dh - r[b].dh), math.abs(r[a].as - r[b].as), math.abs(r[a].pitch - r[b].pitch) end
+		local dh, das, dp = diff("A", "B")
+		local ch, cas, cp = diff("A", "C")
+		log(string.format("definition vs module: height %.4f m, airspeed %.4f m/s, pitch %.5f deg; control (module vs module): %.4f m, %.4f m/s, %.5f deg",
+			dh, das, math.deg(dp), ch, cas, math.deg(cp)))
+		-- (the gusts differ 300 m apart, so the control sets the scale; the
+		-- table's knots match the callbacks exactly and its drag within
+		-- 1.5e-4 between them: no more than the gusts)
+		check("glide", dh < math.max(3 * ch, 0.05) and das < math.max(3 * cas, 0.01) and dp < math.max(3 * cp, math.rad(0.05)),
+			"the definition glides as the module (within 3x the control's gust differences)")
+		for _, v in pairs(g) do oapi.del_vessel(v:get_handle()) end
+	end
 
 	-- ---- water: the definition floats as its module does
 	local ves = { PB = vessel.get_interface("PB"), PBD = vessel.get_interface("PBD") }

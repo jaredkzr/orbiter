@@ -166,13 +166,14 @@ positions, `"rcs": "auto"`, is stage 5.)
 ```
 
 - **Airfoil**: `orientation` `vertical` (lift in the y-z plane) or
-  `horizontal`; `ref` the centre of pressure; `chord` [m], `area` [m²],
-  `aspect` (span²/area); `model` an object with a `type`. The coefficient
-  models (`table`, `flatplate`, a callback sampled into a table) belong to
-  the aero work (plan C2) and are specified there. The exporter writes
-  `{"type": "callback", "captured": false}` for a module's C callback: the
-  geometry is kept, the coefficients are not. This build creates no airfoil
-  for a model type it does not know (a logged warning).
+  `horizontal`; `ref` the centre of pressure; `chord` [m], `area` [m²]
+  (0: Orbiter's projected cross sections), `aspect` (span²/area); `model`
+  an object with a `type` (see *Airfoil models* below). The exporter
+  samples a module's coefficient callback into a `table` (exact at its
+  knots; an airfoil's `sampled` object records the largest differences
+  between the knots). A Lua vessel's airfoil functions are not sampled
+  (they run in the vessel's interpreter): `{"type": "callback",
+  "captured": false}`, which keeps the geometry and creates no airfoil.
 - **Control surface**: `type` `elevator`, `rudder`, `aileron`, `flap`,
   `elevatortrim`, `ruddertrim`; `area` [m²]; `dcl` (lift coefficient
   change at full deflection); `ref`; `axis` `auto`, `+x`, `-x`, `+y`, `-y`
@@ -185,6 +186,35 @@ positions, `"rcs": "auto"`, is stage 5.)
   coefficients for +z, -z, x and y motion; used only by vessels without
   airfoils), `wingAspect`, `wingEffectiveness`, `crossSections` [m²]
   (x, y, z), `rotDrag` (rotation drag per axis), the moment scales.
+
+### Airfoil models
+
+The keys of the data airfoils (the aero work, `CreateAirfoilTable`,
+`CreateAirfoilFlatPlate`; Lua `create_airfoil_model` takes the same
+tables). Angles in degrees with `Deg` in the key, slopes per radian.
+
+```json
+"model": { "type": "table", "interp": "linear",
+           "aoaDeg": [-180, -60, -30, -2, 15, 20, 25, 60, 180],
+           "cl": [...], "cm": [...], "cd": [...],
+           "mach": [0.5, 2.0],
+           "machDrag": { "mach": [0, 0.75, 1, 1.1, 5], "cd": [0, 0, 0.04, 0.04, 0.009] },
+           "induced": { "aspect": 1.5, "oswald": 0.7 } }
+"model": { "type": "flatplate", "liftSlope": 0, "aspect": 0, "aoa0Deg": 0,
+           "stallDeg": 15, "stallWidthDeg": 4, "cd0": 0.02, "cd90": 1.2,
+           "oswald": 0.7, "cm0": 0, "cmSlope": 0, "cpAft": 0,
+           "wave": { "m1": 0.75, "m2": 1.0, "m3": 1.1, "cd": 0.04 } }
+```
+
+- `table`: `aoaDeg` strictly increasing, at least two knots (normally
+  -180..180); `cl`, `cm`, `cd` one value per knot, or, with a `mach`
+  axis, one row per Mach knot; `interp` `linear` (default, as the stock
+  callbacks) or `pchip` (monotone cubic); optional `machDrag` (drag added
+  over Mach) and `induced` (cd += cl²/(π aspect oswald)).
+- `flatplate`: every key optional (the defaults shown); `liftSlope` 0:
+  from the aspect ratio; `wave` false: no wave drag.
+- `callback` (exporter only: not captured) and `lua` (`{"type": "lua",
+  "fn": "vlift"}`, stage 3) create no airfoil in this build.
 
 ### Gear
 
@@ -283,7 +313,7 @@ are still read.
 - Channels and the expression grammar; `gear.sets[].when`, drag element
   `channel`, light `intensity` bound to a channel (stage 2, C3).
 - `actions` (keys, events, toggles), animation state and save (stage 2, C4).
-- Airfoil coefficient models (the aero work, C2).
+- Airfoil `lua` models (stage 3); automatic aero from shape (`GetAutoAero`, the aero work) as a model type.
 - Thruster `plume`, `sound`, `light`, `gimbal`; top-level `sound` (C9).
 - `structure`, `hydro` (stage 5 and later).
 - `cockpit.mfds`, `panel2d`, `vc` (stage 6), `logic` and Lua hooks

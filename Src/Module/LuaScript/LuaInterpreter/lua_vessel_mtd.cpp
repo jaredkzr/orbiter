@@ -260,8 +260,6 @@ void Interpreter::LoadVesselAPI ()
 		{"get_partcount", v_get_partcount},
 		{"get_partinfo", v_get_partinfo},
 		{"get_waterstate", v_get_waterstate},
-		{"get_airfoilcount", v_get_airfoilcount},
-		{"get_airfoilinfo", v_get_airfoilinfo},
 		{"get_controlsurfacecount", v_get_controlsurfacecount},
 		{"get_controlsurfaceinfo", v_get_controlsurfaceinfo},
 		{"get_dragelementcount", v_get_dragelementcount},
@@ -332,6 +330,14 @@ void Interpreter::LoadVesselAPI ()
 		{"create_airfoil", v_create_airfoil},
 		{"edit_airfoil", v_edit_airfoil},
 		{"del_airfoil", v_del_airfoil},
+		{"create_airfoil_model", v_create_airfoil_model},
+		{"set_airfoil_model", v_set_airfoil_model},
+		{"get_airfoil_count", v_get_airfoil_count},
+		{"get_airfoil", v_get_airfoil},
+		{"get_airfoil_info", v_get_airfoil_info},
+		{"eval_airfoil", v_eval_airfoil},
+		{"sample_airfoil", v_sample_airfoil},
+		{"get_autoaero", v_get_autoaero},
 		{"create_controlsurface", v_create_controlsurface},
 		{"del_controlsurface", v_del_controlsurface},
 		{"get_adcmode", v_get_adcmode},
@@ -1494,51 +1500,6 @@ int Interpreter::v_get_waterstate (lua_State *L)
 	lua_pushnumber(L, w.tWet);        lua_setfield(L, -2, "twet");
 	lua_pushvector(L, w.force);       lua_setfield(L, -2, "force");
 	lua_pushinteger(L, w.substeps);   lua_setfield(L, -2, "substeps");
-	return 1;
-}
-
-/***
-Number of airfoils (fork addition).
-
-@function get_airfoilcount
-@treturn int number of airfoils
-@see vessel:get_airfoilinfo
-*/
-int Interpreter::v_get_airfoilcount (lua_State *L)
-{
-	VESSEL *v = lua_tovessel_safe(L, 1, "get_airfoilcount");
-	lua_pushinteger(L, v->GetAirfoilCount());
-	return 1;
-}
-
-/***
-An airfoil's definition (fork addition).
-
-Fields: orientation (LIFT.VERTICAL or LIFT.HORIZONTAL), ref (vector [m]),
-chord [m], area [m^2], aspect. (The coefficient function is code.)
-
-@function get_airfoilinfo
-@tparam int idx airfoil index (>= 0)
-@treturn table definition (nil if idx is out of range)
-*/
-int Interpreter::v_get_airfoilinfo (lua_State *L)
-{
-	static const char *funcname = "get_airfoilinfo";
-	AssertMtdMinPrmCount(L, 2, funcname);
-	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
-	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
-	AIRFOILHANDLE h = idx >= 0 ? v->GetAirfoilHandleByIndex((DWORD)idx) : NULL;
-	if (!h) { lua_pushnil(L); return 1; }
-	AIRFOIL_ORIENTATION align = LIFT_VERTICAL;
-	v->GetAirfoilOrientation(h, align);
-	VECTOR3 ref; AirfoilCoeffFunc cf; void *ctx; double c, S, A;
-	v->GetAirfoilParam(h, &ref, &cf, &ctx, &c, &S, &A);
-	lua_newtable(L);
-	lua_pushinteger(L, (int)align); lua_setfield(L, -2, "orientation");
-	lua_pushvector(L, ref);         lua_setfield(L, -2, "ref");
-	lua_pushnumber(L, c);           lua_setfield(L, -2, "chord");
-	lua_pushnumber(L, S);           lua_setfield(L, -2, "area");
-	lua_pushnumber(L, A);           lua_setfield(L, -2, "aspect");
 	return 1;
 }
 
@@ -4252,7 +4213,11 @@ int Interpreter::v_edit_airfoil (lua_State *L)
 
 	if (flag & 0x02) { // only update the context if we want to change the callback
 		AirfoilContext* ac;
+		AIRFOILINFO info;
+		if (v->GetAirfoilInfo(hAirfoil, &info) && info.model != AIRFOILMODEL_CALLBACK)
+			return luaL_error(L, "edit_airfoil: a data airfoil's coefficients are changed with set_airfoil_model");
 		if (v->GetAirfoilParam(hAirfoil, NULL, NULL, (void**)&ac, NULL, NULL, NULL)) {
+			if (!ac) return luaL_error(L, "edit_airfoil: not an airfoil made in Lua");
 			int funcref;
 			if (lua_isstring(L, 5)) {
 				const char* fname = luamtd_tostring_safe(L, 5, funcname);

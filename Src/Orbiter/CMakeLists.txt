@@ -114,10 +114,14 @@ set(common_src
 	Replay.cpp
 	VesselManeuver.cpp
 	Vessel.cpp
+	VesselAero.cpp
+	AirfoilModel.cpp
+	AutoAero.cpp
 	VesselWater.cpp
 	VesselIntrospect.cpp
 	VesselDef.cpp
 	VesselDefExport.cpp
+	VesselDefAero.cpp
 	GenericVessel.cpp
 	Vesselbase.cpp
 	Vesselstatus.cpp
@@ -242,5 +246,5 @@ string(TIMESTAMP VERSION "%y%m%d")
 configure_file(about.hpp.in about.hpp @ONLY)
 
 # The vessel definition sources (and only they) include the vendored JSON parser
-set_source_files_properties(VesselDef.cpp VesselDefExport.cpp GenericVessel.cpp
+set_source_files_properties(VesselDef.cpp VesselDefExport.cpp VesselDefAero.cpp GenericVessel.cpp
 	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)

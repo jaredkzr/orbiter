@@ -2,32 +2,12 @@
 // Licensed under the MIT License
 
 // Getters for a vessel's definition that the API lacked (fork additions,
-// plan item C11): airfoils by index, control surfaces, variable drag
+// plan item C11): control surfaces, variable drag
 // elements, particle streams, the wheel brake force. Used by the
 // definition exporter (VesselDefExport.cpp), tools and the Lua bindings.
 
 #include "Vessel.h"
 #include "Util.h"
-
-DWORD VESSEL::GetAirfoilCount () const
-{
-	return vessel->nairfoil;
-}
-
-AIRFOILHANDLE VESSEL::GetAirfoilHandleByIndex (DWORD idx) const
-{
-	return idx < vessel->nairfoil ? (AIRFOILHANDLE)vessel->airfoil[idx] : NULL;
-}
-
-bool VESSEL::GetAirfoilOrientation (AIRFOILHANDLE hAirfoil, AIRFOIL_ORIENTATION &align) const
-{
-	for (DWORD i = 0; i < vessel->nairfoil; i++)
-		if ((AIRFOILHANDLE)vessel->airfoil[i] == hAirfoil) {
-			align = vessel->airfoil[i]->align;
-			return true;
-		}
-	return false;
-}
 
 DWORD VESSEL::GetControlSurfaceCount () const
 {

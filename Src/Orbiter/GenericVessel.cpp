@@ -13,6 +13,7 @@
 #include "Orbiter.h"
 #include "Vessel.h"
 #include "VesselDef.h"
+#include "VesselDefAero.h"
 #include "Log.h"
 #include "Platform.h"
 #include <cmath>
@@ -212,10 +213,16 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 
 	// ---- aero
 	for (const Airfoil &a : def.aero.airfoils) {
-		std::string type = a.model.value("type", "");
-		// (the coefficient models come with the aero work, plan item C2)
-		LOGOUT_WARN("Vessel class %s: airfoil %s: model type \"%s\" is not supported by this build; the airfoil is not created",
-			cls, a.id.c_str(), type.c_str());
+		AIRFOILTABLE tbl;
+		AIRFOILFLATPLATE fp;
+		std::string err;
+		AIRFOIL_ORIENTATION align = (a.orientation == "horizontal" ? LIFT_HORIZONTAL : LIFT_VERTICAL);
+		int kind = AirfoilModelFromJson(a.model, tbl, fp, err);
+		AIRFOILHANDLE h = NULL;
+		if (kind == AIRFOILMODEL_TABLE) h = CreateAirfoilTable(align, P(a.ref), tbl, a.chord, a.area, a.aspect, &err);
+		else if (kind == AIRFOILMODEL_FLATPLATE) h = CreateAirfoilFlatPlate(align, P(a.ref), fp, a.chord, a.area, a.aspect, &err);
+		if (h) airfoilH[a.id] = h;
+		else LOGOUT_WARN("Vessel class %s: airfoil %s is not created: %s", cls, a.id.c_str(), err.c_str());
 	}
 	static const char *ctrl[6] = {"elevator", "rudder", "aileron", "flap", "elevatortrim", "ruddertrim"};
 	static const char *axes[5] = {"auto", "+y", "-y", "+x", "-x"};

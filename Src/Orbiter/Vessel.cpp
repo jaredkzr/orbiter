@@ -1887,8 +1887,8 @@ bool Vessel::GetAirfoilParam (AirfoilSpec *af, VECTOR3 *ref, AirfoilCoeffFunc *c
 	for (DWORD i = 0; i < nairfoil; i++) {
 		if (af == airfoil[i]) {
 			if (ref)     *ref     = MakeVECTOR3(af->ref);
-			if (cf)      *cf      = af->cf;
-			if (context) *context = af->context;
+			if (cf)      *cf      = af->model ? 0 : af->cf;      // (a data airfoil: no callback of the caller's)
+			if (context) *context = af->model ? 0 : af->context;
 			if (c)       *c       = af->c;
 			if (S)       *S       = af->S;
 			if (A)       *A       = af->A;
@@ -1907,6 +1907,7 @@ void Vessel::EditAirfoil (AirfoilSpec *af, DWORD flag, const Vector &ref, Airfoi
 	if (flag & 0x04) af->c  = c;
 	if (flag & 0x08) af->S  = S;
 	if (flag & 0x10) af->A  = A;
+	AirfoilEdited (af, flag);
 }
 
 // ==============================================================

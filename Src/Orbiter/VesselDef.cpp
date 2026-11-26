@@ -688,7 +688,37 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 	for (const auto &a : def.aero.airfoils) {
 		std::string p = "aero/airfoils/" + a.id;
 		if (!OneOf(a.orientation, {"vertical", "horizontal"})) c.Error(p + "/orientation", "must be vertical or horizontal");
-		if (a.chord <= 0 || a.area <= 0 || a.aspect <= 0) c.Error(p, "chord, area and aspect must be > 0");
+		if (a.chord <= 0 || a.area < 0 || a.aspect <= 0) c.Error(p, "chord and aspect must be > 0, area >= 0 (0: the cross sections)");
+		std::string type = a.model.value("type", "");
+		std::string mp = p + "/model";
+		if (type == "table") {
+			auto nums = [](const json &j) {
+				if (!j.is_array()) return false;
+				for (const auto &x : j) if (!x.is_number()) return false;
+				return true;
+			};
+			const json &m = a.model;
+			size_t na = 0, rows = 1;
+			if (!m.contains("aoaDeg") || !nums(m["aoaDeg"]) || m["aoaDeg"].size() < 2) c.Error(mp + "/aoaDeg", "an array of at least 2 angles [deg]");
+			else {
+				na = m["aoaDeg"].size();
+				for (size_t i = 1; i < na; i++)
+					if (!(m["aoaDeg"][i].get<double>() > m["aoaDeg"][i-1].get<double>())) { c.Error(mp + "/aoaDeg", "must increase strictly"); break; }
+			}
+			if (m.contains("mach")) { if (!nums(m["mach"]) || m["mach"].empty()) c.Error(mp + "/mach", "an array of Mach numbers"); else rows = m["mach"].size(); }
+			for (const char *k : {"cl", "cm", "cd"}) {
+				if (!m.contains(k) || !m[k].is_array()) { c.Error(mp + "/" + k, "missing (an array)"); continue; }
+				const json &v = m[k];
+				bool ok = rows == 1 ? (nums(v) && v.size() == na) : (v.size() == rows);
+				if (ok && rows > 1) for (const auto &r : v) if (!nums(r) || r.size() != na) ok = false;
+				if (!ok && na) c.Error(mp + "/" + k, rows == 1 ? "one value per aoaDeg knot" : "one row per Mach knot, one value per aoaDeg knot each");
+			}
+			if (m.contains("interp") && m["interp"] != "linear" && m["interp"] != "pchip") c.Error(mp + "/interp", "linear or pchip");
+		} else if (type == "flatplate") {
+			// (every key optional)
+		} else if (type == "callback") c.Warn(mp, "a module's coefficient function, not captured: the airfoil is not created");
+		else if (type == "lua") c.Info(mp, "Lua airfoil functions come with logic.lua (stage 3): the airfoil is not created");
+		else c.Error(mp + "/type", "unknown model type \"" + type + "\" (table, flatplate)");
 	}
 	for (const auto &s : def.aero.surfaces) {
 		std::string p = "aero/surfaces/" + s.id;
@@ -1130,6 +1160,17 @@ void DumpTo (const json &j, std::string &out, int indent)
 			for (size_t i = 0; i < j.size(); i++) line += (i ? ", " : "") + j[i].dump();
 			line += "]";
 			if (line.size() + indent * 2 <= 100) { out += line; return; }
+			// a long list of numbers (an airfoil table): wrapped, several a line
+			out += "[\n" + pad1;
+			size_t col = pad1.size();
+			for (size_t i = 0; i < j.size(); i++) {
+				std::string item = j[i].dump() + (i + 1 < j.size() ? "," : "");
+				if (col > pad1.size() && col + 1 + item.size() > 100) { out += "\n" + pad1; col = pad1.size(); }
+				else if (col > pad1.size()) { out += " "; col++; }
+				out += item; col += item.size();
+			}
+			out += "\n" + pad + "]";
+			return;
 		}
 		out += "[\n";
 		for (size_t i = 0; i < j.size(); i++) {

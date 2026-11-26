@@ -164,6 +164,29 @@ add_executable(VesselDefTool ${CMAKE_SOURCE_DIR}/Utils/VesselDefTool/VesselDefTo
 target_include_directories(VesselDefTool PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 set_target_properties(VesselDefTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 
+# Data airfoil models: tables (to the bit as the equivalent callback),
+# monotone cubic interpolation, the flat plate, sampling the stock wings
+add_executable(Aero.Airfoils Aero.Airfoils.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/AirfoilModel.cpp)
+target_include_directories(Aero.Airfoils PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${ORBITER_SOURCE_SDK_INCLUDE_DIR}
+	$<TARGET_PROPERTY:lua::lib,INTERFACE_INCLUDE_DIRECTORIES>)
+target_link_libraries(Aero.Airfoils Catch2::Catch2WithMain)
+set_target_properties(Aero.Airfoils PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Aero.Airfoils COMMAND $<TARGET_FILE:Aero.Airfoils>)
+set_tests_properties(Aero.Airfoils PROPERTIES TIMEOUT 60)
+
+# Aerodynamics from shape: the vortex lattice against known wings,
+# silhouettes and wetted area of boxes, the stable margin
+add_executable(Aero.Shape Aero.Shape.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/AutoAero.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
+target_include_directories(Aero.Shape PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${ORBITER_SOURCE_SDK_INCLUDE_DIR}
+	$<TARGET_PROPERTY:lua::lib,INTERFACE_INCLUDE_DIRECTORIES>)
+target_link_libraries(Aero.Shape Catch2::Catch2WithMain)
+set_target_properties(Aero.Shape PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Aero.Shape COMMAND $<TARGET_FILE:Aero.Shape>)
+set_tests_properties(Aero.Shape PROPERTIES TIMEOUT 60)
+
 # Rotating black holes: Kerr spacetime, geodesics, observers
 add_executable(Kerr.Geodesics Kerr.Geodesics.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Kerr.cpp
@@ -959,6 +982,14 @@ if (ORBITER_TEST_EXE)
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_LENS_CHECK=30;ORBITER_VK_SKY_OBSERVER=10,0,0"
 			PASS_REGULAR_EXPRESSION "lens check at r = [0-9.]+ M: .* ok"
 			FAIL_REGULAR_EXPRESSION "FAILED")
+		# Aerodynamics from shape against the stock vessels' (an evaluation:
+		# polars and flights in its log; fails only if it breaks)
+		add_test(
+			NAME "Aero.AutoEval"
+			COMMAND ${ORBITER_TEST_EXE} "--scenariox=${CMAKE_SOURCE_DIR}/Tests/Aero/AutoEval.scn" "--fixedstep=0.02"
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Aero.AutoEval PROPERTIES TIMEOUT 300)
 		# Nyx's donor star where the scene draws it (light-time, aberration)
 		# and where the lens trace sees it: at rest relative to the hole, and
 		# moving with the star (0.07 c: the relativistic view)

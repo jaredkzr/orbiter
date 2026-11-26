@@ -46,7 +46,7 @@ local function main()
 			check(class, bad == 0, string.format("is valid (%d items not captured)", #notes))
 			-- the getters (fork additions) agree with the file's counts
 			log(string.format("%s: %d airfoils, %d control surfaces, %d drag elements, %d particle streams",
-				class, v:get_airfoilcount(), v:get_controlsurfacecount(), v:get_dragelementcount(), v:get_particlestreamcount()))
+				class, v:get_airfoil_count(), v:get_controlsurfacecount(), v:get_dragelementcount(), v:get_particlestreamcount()))
 			-- and back: a vessel of the exported definition (Vessels/<class>_rt
 			-- in the build tree) has what the exported one has
 			local fi = io.open(path)
@@ -89,6 +89,9 @@ local function main()
 				if not notestr:find("made in code") then good = same("meshes", v:get_meshcount(), w:get_meshcount()) and good end
 				if not notestr:find("exhaust %d+: not tied") then good = same("exhausts", v:get_exhaustcount(), w:get_exhaustcount()) and good end
 				good = same("thruster particle streams", streams(v), streams(w)) and good
+				if not notestr:find("not sampled") and not notestr:find("could not be sampled") and not notestr:find("force%-and%-moment") then
+					good = same("airfoils", v:get_airfoil_count(), w:get_airfoil_count()) and good
+				end
 				check(class, good, "round trip: the definition's vessel has the same elements, mass, size and inertia")
 				oapi.del_vessel(h2)
 				proc.wait_frames(2)

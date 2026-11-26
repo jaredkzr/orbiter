@@ -580,28 +580,6 @@ public:
 	void ClearManeuverNodes () const;
 
 	/**
-	 * \brief Returns the number of airfoils (fork addition).
-	 * \sa GetAirfoilHandleByIndex, GetAirfoilParam, GetAirfoilOrientation
-	 */
-	DWORD GetAirfoilCount () const;
-
-	/**
-	 * \brief Returns the handle of an airfoil by its index (fork addition).
-	 * \param idx airfoil index (>= 0, < GetAirfoilCount())
-	 * \return airfoil handle (NULL if idx is out of range)
-	 */
-	AIRFOILHANDLE GetAirfoilHandleByIndex (DWORD idx) const;
-
-	/**
-	 * \brief Returns an airfoil's orientation (fork addition).
-	 * \param hAirfoil airfoil handle
-	 * \param align receives LIFT_VERTICAL or LIFT_HORIZONTAL
-	 * \return false if the handle is not an airfoil of this vessel
-	 * \note GetAirfoilParam returns the rest of the airfoil's parameters.
-	 */
-	bool GetAirfoilOrientation (AIRFOILHANDLE hAirfoil, AIRFOIL_ORIENTATION &align) const;
-
-	/**
 	 * \brief Returns the number of aerodynamic control surfaces (fork addition).
 	 * \sa GetControlSurfaceHandleByIndex, GetControlSurfaceParams
 	 */
@@ -1865,6 +1843,140 @@ public:
 	 * \sa DelAirfoil, CreateAirfoil, CreateAirfoil2, CreateAirfoil3
 	 */
 	void ClearAirfoilDefinitions () const;
+
+	/**
+	 * \brief Creates an airfoil whose coefficients are a table (fork addition).
+	 * \param align orientation of the lift vector (LIFT_VERTICAL or LIFT_HORIZONTAL)
+	 * \param ref centre of pressure in vessel coordinates [<b>m</b>]
+	 * \param tbl the coefficients (see \ref AIRFOILTABLE; copied)
+	 * \param c chord length [m]
+	 * \param S wing area [m<sup>2</sup>]
+	 * \param A wing aspect ratio
+	 * \param err if not NULL, receives what is wrong with tbl (empty if nothing)
+	 * \return Handle for the new airfoil (NULL if tbl is not valid or align is FORCE_AND_MOMENT)
+	 * \note The airfoil acts as one made by CreateAirfoil3 with a callback
+	 *   that returns the table's interpolated values: a table with the knots
+	 *   and values of a piecewise linear callback gives the same forces.
+	 * \note Unlike a callback, the table can be read back (GetAirfoilTable).
+	 * \sa CreateAirfoilFlatPlate, SetAirfoilTable, GetAirfoilTable, SampleAirfoil
+	 */
+	AIRFOILHANDLE CreateAirfoilTable (AIRFOIL_ORIENTATION align, const VECTOR3 &ref, const AIRFOILTABLE &tbl, double c, double S, double A, std::string *err = 0) const;
+
+	/**
+	 * \brief Creates an airfoil whose coefficients follow a parametric thin
+	 *   wing / flat plate model (fork addition).
+	 * \param align orientation of the lift vector (LIFT_VERTICAL or LIFT_HORIZONTAL)
+	 * \param ref centre of pressure in vessel coordinates [<b>m</b>]
+	 * \param fp the model's parameters (see \ref AIRFOILFLATPLATE; the defaults make a plausible small wing)
+	 * \param c chord length [m]
+	 * \param S wing area [m<sup>2</sup>]
+	 * \param A wing aspect ratio (the model's, where fp.aspect is 0)
+	 * \param err if not NULL, receives what is wrong with fp (empty if nothing)
+	 * \return Handle for the new airfoil (NULL if fp is not valid or align is FORCE_AND_MOMENT)
+	 * \sa CreateAirfoilTable, SetAirfoilFlatPlate, GetAirfoilFlatPlate
+	 */
+	AIRFOILHANDLE CreateAirfoilFlatPlate (AIRFOIL_ORIENTATION align, const VECTOR3 &ref, const AIRFOILFLATPLATE &fp, double c, double S, double A, std::string *err = 0) const;
+
+	/**
+	 * \brief Gives an existing airfoil (callback or data) a table as its
+	 *   coefficients (fork addition).
+	 * \return false if the handle or the table is not valid, or the airfoil
+	 *   is a FORCE_AND_MOMENT one
+	 * \note Its orientation, centre of pressure, chord, area and aspect
+	 *   ratio are kept. A callback's context is no longer used (a Lua
+	 *   airfoil's small context and its function reference are then not
+	 *   released).
+	 */
+	bool SetAirfoilTable (AIRFOILHANDLE hAirfoil, const AIRFOILTABLE &tbl, std::string *err = 0) const;
+
+	/**
+	 * \brief Gives an existing airfoil a flat plate model as its
+	 *   coefficients (fork addition). See SetAirfoilTable.
+	 */
+	bool SetAirfoilFlatPlate (AIRFOILHANDLE hAirfoil, const AIRFOILFLATPLATE &fp, std::string *err = 0) const;
+
+	/**
+	 * \brief Returns the number of the vessel's airfoils (fork addition).
+	 * \sa GetAirfoilHandle, GetAirfoilInfo
+	 */
+	DWORD GetAirfoilCount () const;
+
+	/**
+	 * \brief Returns the handle of an airfoil by index (fork addition).
+	 * \param idx airfoil index (>= 0, < GetAirfoilCount(); in creation order)
+	 * \return handle (NULL if idx is out of range)
+	 */
+	AIRFOILHANDLE GetAirfoilHandle (DWORD idx) const;
+
+	/**
+	 * \brief Returns an airfoil's definition (fork addition).
+	 * \param hAirfoil airfoil handle
+	 * \param info receives orientation, centre of pressure, chord, area,
+	 *   aspect ratio and the kind of model (see \ref AIRFOILINFO)
+	 * \return false if the handle is not valid
+	 */
+	bool GetAirfoilInfo (AIRFOILHANDLE hAirfoil, AIRFOILINFO *info) const;
+
+	/**
+	 * \brief Returns the table of a table airfoil (fork addition).
+	 * \return false if the handle is not valid or the airfoil has no table
+	 *   (a callback or flat plate: see SampleAirfoil)
+	 */
+	bool GetAirfoilTable (AIRFOILHANDLE hAirfoil, AIRFOILTABLE *tbl) const;
+
+	/**
+	 * \brief Returns the parameters of a flat plate airfoil (fork addition).
+	 * \return false if the handle is not valid or the airfoil is not a flat plate
+	 * \note The parameters are returned as given (0 for "the airfoil's aspect
+	 *   ratio" stays 0).
+	 */
+	bool GetAirfoilFlatPlate (AIRFOILHANDLE hAirfoil, AIRFOILFLATPLATE *fp) const;
+
+	/**
+	 * \brief Evaluates an airfoil's coefficients (fork addition).
+	 * \param hAirfoil airfoil handle
+	 * \param aoa angle of attack (slip angle, for LIFT_HORIZONTAL) [rad]
+	 * \param M Mach number
+	 * \param Re Reynolds number
+	 * \param cl, cm, cd receive the lift, moment and drag coefficients
+	 * \return false if the handle is not valid or the airfoil is a
+	 *   FORCE_AND_MOMENT one
+	 * \note A callback is called as the vessel's force code calls it.
+	 */
+	bool EvalAirfoil (AIRFOILHANDLE hAirfoil, double aoa, double M, double Re, double *cl, double *cm, double *cd) const;
+
+	/**
+	 * \brief Samples an airfoil (callback or data) into a table (fork addition).
+	 * \param hAirfoil airfoil handle
+	 * \param tbl receives the table: linear, knots over -pi .. pi chosen so
+	 *   that it follows the airfoil within the tolerances; Mach: none if the
+	 *   airfoil does not depend on it, a Mach drag if only its drag does (by
+	 *   the same amount at every angle), else a Mach axis
+	 * \param opt sampling grid and tolerances (NULL: the defaults of \ref AIRFOILSAMPLING)
+	 * \param err if not NULL, receives how well the table follows the airfoil
+	 * \return false if the handle is not valid or the airfoil is a
+	 *   FORCE_AND_MOMENT one
+	 * \note The airfoil is not changed (SetAirfoilTable does that).
+	 */
+	bool SampleAirfoil (AIRFOILHANDLE hAirfoil, AIRFOILTABLE *tbl, const AIRFOILSAMPLING *opt = 0, AIRFOILSAMPLEERR *err = 0) const;
+
+	/**
+	 * \brief Derives aerodynamics from the vessel's shape (fork addition; a
+	 *   prototype).
+	 * \param aa receives two flat-plate airfoils (planform and side view),
+	 *   cross sections and rotational damping (see \ref AUTOAERO)
+	 * \param stableMargin the airfoils' reference points are put at least
+	 *   this far aft of the centre of gravity [mean chords], so that the
+	 *   vessel is stable in pitch and yaw (< 0: at the shape's aerodynamic
+	 *   centres, wherever they are; a shape with its aerodynamic centre ahead
+	 *   of the CG then tumbles)
+	 * \return false if the vessel has no external mesh
+	 * \note Nothing is applied to the vessel: to fly with it, create the two
+	 *   airfoils (CreateAirfoilFlatPlate with LIFT_VERTICAL for aa->wing and
+	 *   LIFT_HORIZONTAL for aa->fin) and set the cross sections and the
+	 *   rotational damping.
+	 */
+	bool GetAutoAero (AUTOAERO *aa, double stableMargin = 0.03) const;
 
 	/**
 	 * \brief Creates an aerodynamic control surface.
