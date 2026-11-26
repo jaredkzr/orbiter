@@ -35,10 +35,12 @@ lua check ("aero", def ():find ('"generated"') ~= nil and ship ():get_airfoil_co
 # a tank and an engine, the engine placed on the mesh with a click
 click @hangar.add
 waitfor @hangar.add.Tanks
+wait 3
 click @hangar.add.Tanks
 wait 10
 click @hangar.add
 waitfor @hangar.add.Thrusters
+wait 3
 click @hangar.add.Thrusters
 wait 10
 click @hangar.ship
@@ -55,6 +57,7 @@ waitfor "@hangar.fly.Runway"
 click "@hangar.fly.Runway"
 click @hangar.fly.go
 wait 60
+lua function ship () return vessel.get_focusinterface () end
 lua check ("flight", ship ():get_classname () == "CreatorNew" and ship ():get_name () == "CreatorNew", ship ():get_name ())
 lua check ("scenario", io.open ("Scenarios/Creator/CreatorNew.scn", "r") ~= nil, "no flight scenario")
 lua check ("on the runway", ship ():get_flightstatus () % 2 == 1, "not landed")
@@ -65,6 +68,7 @@ waitfor "@ui:Quit to launchpad"
 click "@ui:Quit to launchpad"
 waitfor @hangar.save
 wait 30
+lua function ship () return vessel.get_focusinterface () end
 lua check ("back in the hangar", ship ():get_classname () == "CreatorNew" and ship ():get_name () ~= "CreatorNew", ship ():get_name ())
 
 # leaving: the launchpad lists the ship

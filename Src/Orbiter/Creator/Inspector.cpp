@@ -120,7 +120,7 @@ namespace {
 		return r;
 	}
 	/// One of a list (strings): committed at once
-	bool Pick (const char *label, std::string &v, const std::vector<std::string> &items, const char *none = nullptr, const char *anchor = nullptr)
+	bool Choose (const char *label, std::string &v, const std::vector<std::string> &items, const char *none = nullptr, const char *anchor = nullptr)
 	{
 		if (label && *label) FieldLabel (label);
 		ImGui::PushID (label);
@@ -593,8 +593,8 @@ void HangarDlg::InspectMass ()
 	ui::SectionHeader ("Empty mass");
 	Num ("Mass, without fuel", &p.mass, "%.0f kg", std::max (1.0, p.mass * 0.002), 0.1, 1e12, -FLT_MIN, "hangar.mass");
 	ui::SectionHeader ("Centre of gravity");
-	Vec3 cg = p.cg ? *p.cg : p.pos;
-	if (VecField ("Position [m] (the mesh's frame)", cg)) p.cg = cg;
+	Vec3 cg = p.cg.value_or (Vec3{ 0, 0, 0 });
+	if (VecField ("Position [m] (the part's frame: its mesh's)", cg)) p.cg = cg;
 	ui::TextDim ("Drag its handles in the view, or the CG symbol.");
 	ui::SectionHeader ("Inertia");
 	Vec3 in = p.inertia ? *p.inertia : Vec3{ 0, 0, 0 };
@@ -675,7 +675,7 @@ void HangarDlg::InspectThruster ()
 	ImGui::EndGroup ();
 	if (Switch ("Weaker in air (the Isp falls with pressure)", &sl)) { if (sl) t->ispRef = 0.8 * t->isp; else t->ispRef.reset (); Edited (); }
 	std::vector<std::string> tanks = Ids (d.tanks);
-	Pick ("Tank", t->tank, tanks, "None (no thrust)", "hangar.thruster.tank");
+	Choose ("Tank", t->tank, tanks, "None (no thrust)", "hangar.thruster.tank");
 	if (t->isp > 0 && t->thrust > 0) ui::TextDim ("Burns %.2f kg/s.", t->thrust / t->isp);
 	ui::SectionHeader ("Groups");
 	static const char *gn[3] = { "Main", "Hover", "Retro" };
@@ -707,7 +707,7 @@ void HangarDlg::InspectThruster ()
 	json &pl = Obj (t->extra, "plume");
 	std::string type = pl.contains ("type") && pl["type"].is_string () ? pl["type"].get<std::string> () : "";
 	static const std::vector<std::string> types = { "hypergolic", "kerolox", "methalox", "hydrolox", "solid", "ion", "plasma", "rcs", "coldgas" };
-	if (Pick ("Plume", type, types, "Automatic (from the Isp)")) {
+	if (Choose ("Plume", type, types, "Automatic (from the Isp)")) {
 		if (type.empty ()) pl.erase ("type"); else pl["type"] = type;
 		if (pl.empty ()) t->extra.erase ("plume");
 		Edited ();
@@ -981,7 +981,7 @@ void HangarDlg::InspectAero ()
 		Num2 ("Area", &s.area, "%.2f m²", 0.01, "Lift change at full", &s.dcl, "%.2f", 0.01, 0, -10);
 		VecField ("Where [m]", s.ref);
 		std::vector<std::string> anims = AnimIds ();
-		Pick ("Animation it moves", s.anim, anims, "None");
+		Choose ("Animation it moves", s.anim, anims, "None");
 		ImGui::PopID ();
 	}
 	static const char *stypes[] = { "elevator", "rudder", "aileron", "flap", "elevatortrim", "ruddertrim" };
@@ -1020,7 +1020,7 @@ void HangarDlg::InspectLight ()
 	if (!l) return;
 	ImGui::BeginChild ("##il", ImVec2(0, 0));
 	static const std::vector<std::string> types = { "beacon", "point", "spot" };
-	Pick ("Kind", l->type, types);
+	Choose ("Kind", l->type, types);
 	VecField ("Position [m]", l->pos);
 	if (l->type == "beacon") {
 		FieldLabel ("Colour");
@@ -1029,7 +1029,7 @@ void HangarDlg::InspectLight ()
 		if (ImGui::ColorEdit3 ("##col", c, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) l->colour = { c[0], c[1], c[2] };
 		if (ImGui::IsItemDeactivatedAfterEdit ()) Edited ();
 		static const std::vector<std::string> shapes = { "compact", "diffuse", "star" };
-		Pick ("Shape", l->shape, shapes);
+		Choose ("Shape", l->shape, shapes);
 		Num2 ("Size", &l->size, "%.2f m", 0.01, "Falloff", &l->falloff, "%.2f", 0.01, 0, 0);
 		Num2 ("Flashes every", &l->period, "%.2f s", 0.01, "for", &l->duration, "%.2f s", 0.01, 0, 0);
 	} else {
@@ -1074,7 +1074,7 @@ void HangarDlg::InspectSound ()
 		if (t.thrust < 0.02 * std::max (1.0, h.fig.full * 9.81)) continue; // (the engines: attitude thrusters keep theirs)
 		json &pl = Obj (t.extra, "plume");
 		std::string type = pl.contains ("type") && pl["type"].is_string () ? pl["type"].get<std::string> () : "";
-		if (Pick (t.id.c_str(), type, types, "Automatic (from the Isp)")) {
+		if (Choose (t.id.c_str(), type, types, "Automatic (from the Isp)")) {
 			if (type.empty ()) pl.erase ("type"); else pl["type"] = type;
 			if (pl.empty ()) t.extra.erase ("plume");
 			Edited ();
@@ -1104,7 +1104,7 @@ void HangarDlg::InspectAnim ()
 		if (Num ("Starts at", &st, "%.2f", 0.01, 0, 1, w)) a->start = st;
 	}
 	static const std::vector<std::string> sounds = { "motor", "door", "gear", "none" };
-	Pick ("Sound while it moves", a->sound, sounds, "None");
+	Choose ("Sound while it moves", a->sound, sounds, "None");
 	Switch ("Loops (play runs it round)", &a->loop);
 	// preview on the live ship
 	Vessel *ship = Ship ();
@@ -1123,7 +1123,7 @@ void HangarDlg::InspectAnim ()
 		ImGui::PushID ((int)ci);
 		ui::SectionHeader (("Moves " + std::to_string (ci + 1)).c_str());
 		static const std::vector<std::string> types = { "rotate", "translate" };
-		Pick ("How", c.type, types);
+		Choose ("How", c.type, types);
 		// the mesh's groups: by label where they have one
 		FieldLabel ("Mesh groups");
 		ImGui::SetNextItemWidth (-FLT_MIN);
@@ -1190,16 +1190,16 @@ void HangarDlg::InspectAction ()
 		ImGui::PushID ((int)i);
 		ui::SectionHeader (("Does " + std::to_string (i + 1)).c_str());
 		static const std::vector<std::string> ops = { "toggle", "set", "play", "stop", "thrusterGroup" };
-		Pick ("What", e.op, ops);
+		Choose ("What", e.op, ops);
 		if (e.op == "thrusterGroup") {
 			std::vector<std::string> grps = { "main", "retro", "hover" };
 			for (const char *r : vdef::RCS_GROUPS) grps.push_back (r);
 			for (auto &g : d.groups.user) grps.push_back (g.first);
-			Pick ("Group", e.target, grps);
+			Choose ("Group", e.target, grps);
 			double lv = e.value.value_or (1);
 			if (Num ("Level", &lv, "%.2f", 0.01, 0, 1)) e.value = lv;
 		} else {
-			Pick ("On", e.target, targets, "Nothing");
+			Choose ("On", e.target, targets, "Nothing");
 			if (e.op == "set") { double v = e.value.value_or (1); if (Num ("To", &v, "%.2f", 0.01)) e.value = v; }
 		}
 		if (a->effects.size () > 1 && ui::SecondaryButton (ICON_LC_TRASH_2 "  Remove this")) { a->effects.erase (a->effects.begin() + i); Edited (); ImGui::PopID (); break; }

@@ -42,7 +42,9 @@ bool HangarDlg::SelPos (Vector &p) const
 	case Kind::ATTACH: for (auto &t : d.attachments) if (t.id == s.id) { p = V(t.pos); return true; } break;
 	case Kind::LIGHT: for (auto &t : d.lights) if (t.id == s.id) { p = V(t.pos); return true; } break;
 	case Kind::CAMERA: if (d.cockpit.cameraPos) { p = V(*d.cockpit.cameraPos); return true; } break;
-	case Kind::MASS: if (!d.parts.empty()) { p = V(d.parts[0].cg ? *d.parts[0].cg : d.parts[0].pos); return true; } break;
+	case Kind::MASS: // (the first part's CG: in the part's frame)
+		if (!d.parts.empty()) { p = V(vdef::PlacementOf (d, d.parts[0]).Apply (d.parts[0].cg.value_or (Vec3{ 0, 0, 0 }))); return true; }
+		break;
 	case Kind::GEAR:
 		for (auto &g : d.gear.sets)
 			if (g.id == s.id && s.point >= 0 && s.point < (int)g.points.size()) { p = V(g.points[s.point].pos); return true; }
@@ -63,7 +65,7 @@ void HangarDlg::SetSelPos (const Vector &p)
 	case Kind::ATTACH: for (auto &t : d.attachments) if (t.id == s.id) t.pos = W(p); break;
 	case Kind::LIGHT: for (auto &t : d.lights) if (t.id == s.id) t.pos = W(p); break;
 	case Kind::CAMERA: d.cockpit.cameraPos = W(p); break;
-	case Kind::MASS: if (!d.parts.empty()) d.parts[0].cg = W(p); break;
+	case Kind::MASS: if (!d.parts.empty()) d.parts[0].cg = vdef::PlacementOf (d, d.parts[0]).Unapply (W(p)); break;
 	case Kind::GEAR:
 		for (auto &g : d.gear.sets)
 			if (g.id == s.id && s.point >= 0 && s.point < (int)g.points.size()) g.points[s.point].pos = W(p);
@@ -244,7 +246,8 @@ void HangarDlg::DrawView ()
 		if (v.Project (ct, s)) {
 			dl->AddCircleFilled (s, ui::Px (6), Rgb (THRUST));
 			char t[96]; snprintf (t, sizeof(t), ICON_LC_FLAME "  Thrust  %.2f m off the CG", h.fig.cotOffset);
-			Label (dl, ImVec2(s.x + ui::Px (12), s.y + ui::Px (20)), Rgb (THRUST), t);
+			float tw = ImGui::CalcTextSize (t).x;
+			Label (dl, ImVec2(s.x - tw - ui::Px (16), s.y - ui::Px (22)), Rgb (THRUST), t); // (left and above: the selected thruster's label is right and below)
 		}
 	}
 	// ---- centre of lift (the wings)

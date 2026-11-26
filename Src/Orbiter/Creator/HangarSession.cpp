@@ -82,7 +82,8 @@ namespace {
 		const vdef::VesselDef &def = H().doc.def;
 		std::string key;
 		for (const auto &p : def.parts)
-			key += p.mesh + "@" + std::to_string (p.pos[0]) + "," + std::to_string (p.pos[1]) + "," + std::to_string (p.pos[2]) + ";";
+			key += p.mesh + "@" + std::to_string (p.pos[0]) + "," + std::to_string (p.pos[1]) + "," + std::to_string (p.pos[2])
+				+ "/" + std::to_string (p.rot[0]) + "," + std::to_string (p.rot[1]) + "," + std::to_string (p.rot[2]) + "/" + std::to_string (p.scale) + p.mirrorOf + ";";
 		if (key == g.key) return g;
 		g = Geometry ();
 		g.key = key;
@@ -96,18 +97,25 @@ namespace {
 			if (!fs::exists (g_pOrbiter->MeshPath (name.c_str()), ec)) continue;
 			const Mesh *mesh = g_pOrbiter->LoadMeshGlobal (name.c_str());
 			if (!mesh) continue;
-			Vector ofs = V(p.pos);
+			// (the part's placement: offset, and rotation and scale [parts])
+			vdef::Placement pl = vdef::PlacementOf (def, p);
+			bool plain = pl.lin == vdef::Mat3{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+			auto at = [&](double x, double y, double z) { Vec3 q = pl.Apply (Vec3{ x, y, z }); return Vector (q[0], q[1], q[2]); };
 			for (DWORD gi = 0; gi < mesh->nGroup(); gi++) {
 				const GroupSpec *gs = const_cast<Mesh*>(mesh)->GetGroup (gi);
 				if (!gs || (gs->UsrFlag & collision::GRP_HIDDEN)) continue;
 				for (DWORD k = 0; k + 2 < gs->nIdx; k += 3)
 					for (int j = 0; j < 3; j++) {
 						const NTVERTEX &v = gs->Vtx[gs->Idx[k + j]];
-						g.tri.push_back (Vector (v.x, v.y, v.z) + ofs);
+						g.tri.push_back (at (v.x, v.y, v.z));
 					}
 			}
-			for (const collision::Hull &hh : collision::MeshHulls (name, *mesh))
-				g.hulls.push_back (collision::Offset (hh, ofs));
+			for (const collision::Hull &hh : collision::MeshHulls (name, *mesh)) {
+				if (plain) { g.hulls.push_back (collision::Offset (hh, V(p.pos))); continue; }
+				std::vector<Vector> pts;
+				for (const Vector &q : hh.v) pts.push_back (at (q.x, q.y, q.z));
+				g.hulls.push_back (collision::MakeHull (pts));
+			}
 		}
 		// (the hulls' creases: edges between faces at an angle; the rest is noise)
 		for (const collision::Hull &hh : g.hulls) {
@@ -367,7 +375,8 @@ namespace {
 		std::vector<vdef::Finding> f;
 		vdef::Validate (h.doc.def, f);
 		if (vdef::HasErrors (f)) {
-			Status ("Not respawned: the definition has errors (Checks)", true);
+			for (const auto &x : f)
+				if (x.level == vdef::Finding::ERROR) { Status ("Not respawned: " + vdef::ToString (x), true); break; }
 			return;
 		}
 		generic_vessel::SetDefOverride (h.doc.path, h.doc.Dirty () ? h.doc.Text () : std::string ());

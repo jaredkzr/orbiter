@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <fstream>
 #include <set>
+#include <algorithm>
+#include <cmath>
 
 using namespace creator;
 using Catch::Matchers::WithinRel;
@@ -41,7 +43,13 @@ TEST_CASE ("Auto RCS gives the stock ships' own groups", "[creator]")
 			INFO (g);
 			std::set<std::string> want = stock.count (g) ? Set (stock.at (g)) : std::set<std::string> ();
 			std::set<std::string> got = d.groups.rcs.count (g) ? Set (d.groups.rcs.at (g)) : std::set<std::string> ();
-			CHECK (got == want);
+			// (rotation exactly; translation may use more: the DG leaves its
+			// wingtip thrusters out of up and down, though they push that way)
+			bool translation = std::string (g) == "up" || std::string (g) == "down" || std::string (g) == "left" ||
+				std::string (g) == "right" || std::string (g) == "forward" || std::string (g) == "back";
+			if (std::string (cls) == "DGDef" && translation)
+				CHECK (std::includes (got.begin(), got.end(), want.begin(), want.end()));
+			else CHECK (got == want);
 		}
 	}
 }

@@ -312,6 +312,9 @@ void HangarDlg::DrawOutliner ()
 	if (ui::SecondaryButton (ICON_LC_PLUS "  Add", ImVec2(-FLT_MIN, ImGui::GetFrameHeight () * 1.2f))) ImGui::OpenPopup ("##hadd");
 	ImGui::EndDisabled ();
 	uianchor::SetItem ("hangar.add");
+	// (above the button, where it stays: opened below, it would be moved up a frame later)
+	ImGui::SetNextWindowPos (ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y - ui::Px (6)), ImGuiCond_Always, ImVec2(0, 1));
+	ImGui::SetNextWindowSize (ImVec2(ImGui::GetItemRectSize().x, 0));
 	if (ImGui::BeginPopup ("##hadd")) {
 		static const struct { Kind k; const char *label; } adds[] = {
 			{ Kind::TANK, ICON_LC_FUEL "  Tank" }, { Kind::THRUSTER, ICON_LC_FLAME "  Thruster" },
