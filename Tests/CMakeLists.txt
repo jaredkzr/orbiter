@@ -449,6 +449,19 @@ if (ORBITER_TEST_EXE)
 	)
 	set_tests_properties(Scenario.VesselDefPlaybackTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED VdefRecording ENVIRONMENT "ORBITER_DAMAGE=0")
 	set_tests_properties(Scenario.VesselDefLandingTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
+	# vessel definitions built from parts (stage 5): the test vessel
+	# (Tests/Parts/PartsTest, copied to the build tree's Vessels/): its
+	# structure, a collision, a break-up at its joints (damage on) saved and
+	# loaded (PART_LOST), afloat on a calm sea
+	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Parts/PartsTest/vessel.def ${ORBITER_BINARY_ROOT_DIR}/Vessels/PartsTest/vessel.def COPYONLY)
+	set_tests_properties(Scenario.PartsTest PROPERTIES TIMEOUT 120 FIXTURES_SETUP PartsRoundtrip ENVIRONMENT "ORBITER_DAMAGE=1")
+	add_test(
+		NAME "Scenario.PartsLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/PartsRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.PartsLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED PartsRoundtrip ENVIRONMENT "ORBITER_DAMAGE=1")
+	set_tests_properties(Scenario.PartsWaterTest PROPERTIES TIMEOUT 150 ENVIRONMENT "ORBITER_SEA_WIND=0;ORBITER_DAMAGE=0")
 	# vessel definitions' logic scripts (GenericVesselLogic.cpp): the test
 	# vessel (Tests/VesselLogic, copied to the build tree's Vessels/), hooks,
 	# state, channels, the sandbox and its limits; the same with full access;

@@ -39,5 +39,14 @@
       {"part": "pod_r", "pos": [0, -1.1, 0], "stiffness": 4e5, "damping": 2e4, "mu": 1.6, "muLng": 0.1},
       {"part": "pod_l", "pos": [0, -1.1, 0], "stiffness": 4e5, "damping": 2e4, "mu": 1.6, "muLng": 0.1},
       {"part": "tank", "pos": [0, 0.5, -1], "stiffness": 4e5, "damping": 2e4, "mu": 1.6, "muLng": 0.1} ] } ] },
+  "animations": [
+    // (pivots and axes in the part's own frame: the fin folds about its base,
+    // the probes sweep forward, the mirrored one as the mirror image)
+    { "id": "fold", "duration": 2, "components": [
+      { "part": "fin", "groups": [0, 1, 2, 3, 4, 5, 6], "type": "rotate", "ref": [-2.6, 0, 3.333], "axis": [0, 0, 1], "angle": -90 } ] },
+    { "id": "sweep", "duration": 2, "components": [
+      { "part": "probe_r", "groups": [0], "type": "rotate", "ref": [0, 0, 0], "axis": [1, 0, 0], "angle": 60 },
+      { "part": "probe_l", "groups": [0], "type": "rotate", "ref": [0, 0, 0], "axis": [1, 0, 0], "angle": 60 } ] }
+  ],
   "cockpit": { "camera": { "pos": [0, 1.0, 2.0] } }
 }

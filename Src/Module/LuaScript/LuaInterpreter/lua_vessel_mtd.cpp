@@ -536,6 +536,8 @@ void Interpreter::LoadVesselAPI ()
 		{"shift_mesh", v_shift_mesh},
 		{"shift_meshes", v_shift_meshes},
 		{"get_meshoffset", v_get_meshoffset },
+		{"set_meshtransform", v_set_meshtransform }, // [parts]
+		{"get_meshtransform", v_get_meshtransform }, // [parts]
 		{"get_devmesh", v_get_devmesh },
 		{"set_mesh_visibility_mode", v_set_mesh_visibility_mode },
 
@@ -8451,6 +8453,53 @@ int Interpreter::v_get_meshoffset(lua_State* L)
 	if (ok) lua_pushvector(L, ofs);
 	else lua_pushnil(L);
 	return 1;
+}
+
+/***
+Place a mesh by an offset, a rotation and a uniform scale (a mesh instance transform).
+
+@function set_meshtransform
+@tparam int idx mesh index (&ge; 0)
+@tparam vector ofs mesh offset [<b>m</b>]
+@tparam matrix rot rotation matrix (orthonormal; determinant -1: the mirror image)
+@tparam[opt=1] number scale uniform scale (&gt; 0)
+@treturn bool _true_ on success
+@see vessel:get_meshtransform, vessel:get_meshoffset
+*/
+int Interpreter::v_set_meshtransform(lua_State* L)
+{
+	static const char* funcname = "set_meshtransform";
+	AssertMtdMinPrmCount(L, 4, funcname);
+	VESSEL* v = lua_tovessel_safe(L, 1, funcname);
+	UINT idx = (UINT)luamtd_tointeger_safe(L, 2, funcname);
+	VECTOR3 ofs = lua_tovector_safe(L, 3, funcname);
+	MATRIX3 rot = lua_tomatrix_safe(L, 4, funcname);
+	double scale = lua_gettop(L) >= 5 ? luamtd_tonumber_safe(L, 5, funcname) : 1.0;
+	lua_pushboolean(L, v->SetMeshTransform(idx, ofs, rot, scale));
+	return 1;
+}
+
+/***
+A mesh's placement: p_vessel = lin * p_mesh + ofs.
+
+@function get_meshtransform
+@tparam int idx mesh index (&ge; 0)
+@return (<i><b>@{types.vector|vector}</b></i>) mesh offset [<b>m</b>], or _nil_ if index out of range
+@return (<i><b>@{types.matrix|matrix}</b></i>) rotation times scale
+@see vessel:set_meshtransform
+*/
+int Interpreter::v_get_meshtransform(lua_State* L)
+{
+	static const char* funcname = "get_meshtransform";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL* v = lua_tovessel_safe(L, 1, funcname);
+	UINT idx = (UINT)luamtd_tointeger_safe(L, 2, funcname);
+	VECTOR3 ofs;
+	MATRIX3 lin;
+	if (!v->GetMeshTransform(idx, ofs, lin)) { lua_pushnil(L); return 1; }
+	lua_pushvector(L, ofs);
+	lua_pushmatrix(L, lin);
+	return 2;
 }
 
 /***

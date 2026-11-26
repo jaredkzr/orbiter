@@ -744,7 +744,9 @@ namespace structure {
 			if (pt.parent < 0) { pt.strength = 0.0; continue; }
 			pt.spread = 1.0 + STRENGTH_SPREAD * (2.0 * Uniform (seed, i) - 1.0);
 			pt.strength = pt.loadFactor * cfg.safety * G0 * pt.subtreeMass * pt.spread;
-			if (ex.parts[i].strength > 0.0) pt.strength = ex.parts[i].strength, pt.fixed = true;
+			// (a strength given is the joint's own, a weak link: what the core
+			// side takes before the vessel breaks up is the design's)
+			if (ex.parts[i].strength > 0.0) pt.coreRef = pt.strength, pt.strength = ex.parts[i].strength, pt.fixed = true;
 			else if (cfg.strength > 0.0) pt.strength = std::max (pt.strength, cfg.strength * pt.spread);
 		}
 	}

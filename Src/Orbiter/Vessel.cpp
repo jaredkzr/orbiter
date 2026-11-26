@@ -5585,7 +5585,10 @@ void Vessel::UpdateStructuralLoads ()
 		if (PartLost ((int)j) || parts[j].strength <= 0.0) continue;
 		double r = L[j].length() / parts[j].strength;
 		part_load[j] = (float)r;
-		if (parts[j].parent == 0 && r > coreMax) coreMax = r, worst = (int)j;
+		// ([parts] a given weak link at the core breaks alone, up to what
+		// the core's side of it is designed for)
+		double rc = parts[j].coreRef > parts[j].strength ? L[j].length() / parts[j].coreRef : r;
+		if (parts[j].parent == 0 && rc > coreMax) coreMax = rc, worst = (int)j;
 	}
 	double g = a.length() / structure::G0;
 	if (coreMax > structure::CORE_FACTOR) {

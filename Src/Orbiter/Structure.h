@@ -70,6 +70,7 @@ namespace structure {
 		double spread = 1.0;     ///< (its variation)
 		bool fixed = false;      ///< (strength given in the class's configuration)
 		double maxTemp = MAXTEMP;///< [K] it fails this hot ([parts]: its own, or the class's)
+		double coreRef = 0.0;    ///< [N] [parts] a given (weak-link) joint: the load the core side of it takes before the vessel breaks up (0: its strength)
 		std::vector<int> children;
 	};
 
