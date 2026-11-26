@@ -9,6 +9,7 @@
 #include "Vessel.h"
 #include "VesselDef.h"
 #include "VesselDefAero.h"
+#include "VesselFx.h" // (fx lane)
 #include "Log.h"
 #include "Config.h"
 #include <cmath>
@@ -489,6 +490,9 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 		d.cockpit.cameraPos = V3(co);
 		d.cockpit.cameraDir = V3(cd);
 	}
+
+	// ---- (fx lane) engine look and sound on the thrusters; the vessel's sound (VesselFx.cpp)
+	vfx::ExportFx(this, d, nc);
 
 	// ---- checks and output
 	std::vector<Finding> f;

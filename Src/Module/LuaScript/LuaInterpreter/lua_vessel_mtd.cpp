@@ -267,6 +267,10 @@ void Interpreter::LoadVesselAPI ()
 		{"get_particlestreamcount", v_get_particlestreamcount},
 		{"get_particlestreaminfo", v_get_particlestreaminfo},
 		{"export_def", v_export_def},
+		{"get_exhaustplume", v_get_exhaustplume},     // (fx lane)
+		{"get_thrustersound", v_get_thrustersound},
+		{"get_thrusterlight", v_get_thrusterlight},
+		{"get_thrustergimbal", v_get_thrustergimbal},
 		{"get_partat", v_get_partat},
 		{"break_part", v_break_part},
 		{"add_maneuvernode", v_add_maneuvernode},
@@ -1674,6 +1678,119 @@ int Interpreter::v_export_def (lua_State *L)
 		p += len + (e ? 1 : 0);
 	}
 	return 2;
+}
+
+// ---- (fx lane) engine look and sound declared on thrusters (VesselFx.cpp)
+
+/***
+The plume look of an exhaust as the graphics client draws it: the class's
+Config/VK/Plumes rules, the thruster's and the exhaust's declarations
+(fork addition; VESSEL::GetExhaustPlume).
+
+@function get_exhaustplume
+@tparam int idx exhaust index (0-based)
+@treturn table|nil fields set: type, scale, length, brightness, smoke
+  ("auto", "none", "spec") with smokecolour, smokeopacity, smokelife,
+  smoketrail (negative: the type's), light ("auto", "none"); nil if idx is
+  out of range
+*/
+int Interpreter::v_get_exhaustplume (lua_State *L)
+{
+	static const char *funcname = "get_exhaustplume";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
+	PLUMESPEC s;
+	if (idx < 0 || !v->GetExhaustPlume((UINT)idx, &s)) { lua_pushnil(L); return 1; }
+	lua_newtable(L);
+	if (s.flags & PLUMEF_TYPE) { lua_pushstring(L, s.type); lua_setfield(L, -2, "type"); }
+	if (s.flags & PLUMEF_SCALE) { lua_pushnumber(L, s.scale); lua_setfield(L, -2, "scale"); }
+	if (s.flags & PLUMEF_LENGTH) { lua_pushnumber(L, s.length); lua_setfield(L, -2, "length"); }
+	if (s.flags & PLUMEF_BRIGHTNESS) { lua_pushnumber(L, s.brightness); lua_setfield(L, -2, "brightness"); }
+	if (s.flags & PLUMEF_SMOKE) {
+		lua_pushstring(L, s.smoke == PLUMESMOKE_NONE ? "none" : s.smoke == PLUMESMOKE_SPEC ? "spec" : "auto"); lua_setfield(L, -2, "smoke");
+		lua_pushvector(L, _V(s.smokeColour[0], s.smokeColour[1], s.smokeColour[2])); lua_setfield(L, -2, "smokecolour");
+		lua_pushnumber(L, s.smokeOpacity); lua_setfield(L, -2, "smokeopacity");
+		lua_pushnumber(L, s.smokeLife); lua_setfield(L, -2, "smokelife");
+		lua_pushnumber(L, s.smokeTrail); lua_setfield(L, -2, "smoketrail");
+	}
+	if (s.flags & PLUMEF_LIGHT) { lua_pushstring(L, s.light == PLUMELIGHT_NONE ? "none" : "auto"); lua_setfield(L, -2, "light"); }
+	return 1;
+}
+
+/***
+A thruster's declared sound (fork addition; VESSEL::GetThrusterSound).
+
+@function get_thrustersound
+@tparam handle th thruster handle
+@treturn table|nil {level, pitch, file}; nil: none declared
+*/
+int Interpreter::v_get_thrustersound (lua_State *L)
+{
+	static const char *funcname = "get_thrustersound";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	THRUSTER_HANDLE th = (THRUSTER_HANDLE)luamtd_tolightuserdata_safe(L, 2, funcname);
+	double level, pitch;
+	char file[512];
+	if (!v->GetThrusterSound(th, &level, &pitch, file, sizeof(file))) { lua_pushnil(L); return 1; }
+	lua_newtable(L);
+	lua_pushnumber(L, level); lua_setfield(L, -2, "level");
+	lua_pushnumber(L, pitch); lua_setfield(L, -2, "pitch");
+	lua_pushstring(L, file); lua_setfield(L, -2, "file");
+	return 1;
+}
+
+/***
+The light a thruster's level drives (fork addition; VESSEL::GetThrusterLight).
+
+@function get_thrusterlight
+@tparam handle th thruster handle
+@treturn table|nil {intensity (at full thrust), current (its intensity now),
+  colour, range, pos, attenuation}; nil: none
+*/
+int Interpreter::v_get_thrusterlight (lua_State *L)
+{
+	static const char *funcname = "get_thrusterlight";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	THRUSTER_HANDLE th = (THRUSTER_HANDLE)luamtd_tolightuserdata_safe(L, 2, funcname);
+	double inten = 0.0;
+	COLOUR4 col;
+	LightEmitter *le = v->GetThrusterLight(th, &inten, &col);
+	if (!le) { lua_pushnil(L); return 1; }
+	const PointLight *pl = (const PointLight*)le;
+	lua_newtable(L);
+	lua_pushnumber(L, inten); lua_setfield(L, -2, "intensity");
+	lua_pushnumber(L, le->GetIntensity()); lua_setfield(L, -2, "current");
+	lua_pushvector(L, _V(col.r, col.g, col.b)); lua_setfield(L, -2, "colour");
+	lua_pushnumber(L, pl->GetRange()); lua_setfield(L, -2, "range");
+	lua_pushvector(L, le->GetPosition()); lua_setfield(L, -2, "pos");
+	const double *att = pl->GetAttenuation();
+	lua_pushvector(L, _V(att[0], att[1], att[2])); lua_setfield(L, -2, "attenuation");
+	return 1;
+}
+
+/***
+A thruster's gimbal (fork addition; VESSEL::GetThrusterGimbal).
+
+@function get_thrustergimbal
+@tparam handle th thruster handle
+@treturn table|nil {range, rate [rad, rad/s], deflection [rad] now}; nil: not gimballed
+*/
+int Interpreter::v_get_thrustergimbal (lua_State *L)
+{
+	static const char *funcname = "get_thrustergimbal";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	THRUSTER_HANDLE th = (THRUSTER_HANDLE)luamtd_tolightuserdata_safe(L, 2, funcname);
+	double range, rate, defl;
+	if (!v->GetThrusterGimbal(th, &range, &rate, &defl)) { lua_pushnil(L); return 1; }
+	lua_newtable(L);
+	lua_pushnumber(L, range); lua_setfield(L, -2, "range");
+	lua_pushnumber(L, rate); lua_setfield(L, -2, "rate");
+	lua_pushnumber(L, defl); lua_setfield(L, -2, "deflection");
+	return 1;
 }
 
 int Interpreter::v_get_partinfo (lua_State *L)

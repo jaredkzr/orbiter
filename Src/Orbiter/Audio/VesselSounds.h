@@ -112,6 +112,11 @@ private:
 		double maxth = 0.0;        // their summed rating [N]
 		double p0 = 0.0;           // its pressure at full, at its reference distance [Pa] (before its tune)
 		EmitterId em;              // (a RocketSynth's, or an RcsSynth's)
+		// (fx lane) its thrusters' declared sound (VesselFx: VESSEL::SetThrusterSound,
+		// a definition's thruster "sound"): factors, and a recording looped in
+		// place of the synthesizer (a ClipSynth's emitter)
+		double levelF = 1.0, pitchF = 1.0;
+		bool clip = false;
 	};
 	struct PerVessel {
 		Vessel *v;                 // (while ref is alive)

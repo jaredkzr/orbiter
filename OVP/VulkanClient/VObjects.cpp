@@ -3010,11 +3010,11 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 				vessel->GetName (), (unsigned)i, pd.level, th0, pd.delivered, phys, pa);
 		PlumeInfo info{};
 		if (pr.Add (pd, id, &info) >= 0) {
-			EmitSmoke (i, (int)type, pd, info, dt);
+			EmitSmoke (i, (int)type, o, pd, info, dt);
 			EmitDust (i, (int)type, pd, dt);
 			AddPlumePoint (info, (int)type);
 			// (a flame lights its surroundings; cold gas does not glow)
-			if (type != PlumeType::ColdGas) {
+			if (type != PlumeType::ColdGas && !o.noLight) { // (or declared: "light": "none")
 				// (the smoke leaving the flame's end lit by it from there: the
 				// light points stop at its hot part (HOT_LENGTH), the smoke 100 m
 				// on was dark - from afar a dull trail under the flame, and from
@@ -3052,7 +3052,7 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 				// where it lands. Faded by the free end's height alone, the dust
 				// under it on the pad was dark until the ship had climbed a
 				// flame's length; the smoky ones keep their dark pad cloud)
-				if (info.hit && PlumeConfig::Class (type).smokeOpacity <= 0.0f)
+				if (info.hit && o.Apply (PlumeConfig::Class (type)).smokeOpacity <= 0.0f)
 					lit = std::max (lit, std::clamp (info.heat * info.coverage, 0.0, 1.0));
 				float endSmoke = (float)(SmokeShare (info) * lit * (END_DENSE + (1.0 - END_DENSE) * (1.0 - std::clamp ((airP - 0.3) / 0.3, 0.0, 1.0))));
 				PlumeLight pl{ { scene->GlobalPos (info.lightPos[0]), scene->GlobalPos (info.lightPos[1]), scene->GlobalPos (info.lightPos[2]) },
@@ -3098,13 +3098,13 @@ void VVessel::AddPlumePoint (const PlumeInfo &info, int type)
 	plumePoints.insert (plumePoints.end (), { q[0], q[1], q[2], q[0], q[2], q[3] });
 }
 
-void VVessel::EmitSmoke (DWORD idx, int type, const PlumeDraw &pd, const PlumeInfo &info, double dt)
+void VVessel::EmitSmoke (DWORD idx, int type, const PlumeOverride &o, const PlumeDraw &pd, const PlumeInfo &info, double dt)
 {
 	ParticleSystem *sys = scene->Particles ();
 	if (!sys || !sys->enabled) return;
 	if (idx >= smoke.size()) smoke.resize (idx + 1);
 	SmokeRing &r = smoke[idx];
-	const PlumeClass &c = PlumeConfig::Class ((PlumeType)type);
+	const PlumeClass c = o.Apply (PlumeConfig::Class ((PlumeType)type)); // (the declared smoke: none, or its colour, opacity, life, trail)
 	double air = pd.ambientPressure / 101325.0;
 	double t = c.smokeAir1 > c.smokeAir0 ? std::clamp ((air - c.smokeAir0) / (c.smokeAir1 - c.smokeAir0), 0.0, 1.0) : (air > c.smokeAir0 ? 1.0 : 0.0);
 	double fade = c.smokeOpacity * t * t * (3.0 - 2.0 * t) * pd.level;

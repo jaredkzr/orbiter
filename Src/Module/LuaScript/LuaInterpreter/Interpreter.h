@@ -789,6 +789,11 @@ protected:
 	static int v_get_particlestreamcount (lua_State *L);
 	static int v_get_particlestreaminfo (lua_State *L);
 	static int v_export_def (lua_State *L);
+	// (fx lane) engine look and sound declared on thrusters
+	static int v_get_exhaustplume (lua_State *L);
+	static int v_get_thrustersound (lua_State *L);
+	static int v_get_thrusterlight (lua_State *L);
+	static int v_get_thrustergimbal (lua_State *L);
 	static int v_get_partat (lua_State *L);
 	static int v_break_part (lua_State *L);
 	static int v_add_maneuvernode (lua_State *L);

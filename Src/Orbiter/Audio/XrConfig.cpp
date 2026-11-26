@@ -3,6 +3,8 @@
 
 #include "XrConfig.h"
 #include "AudioSystem.h"
+#include "VesselFx.h" // (fx lane: a definition's voice cfg)
+#include "Log.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -83,7 +85,14 @@ const XrConfig &XrConfig::For (const std::string &cls)
 	if (it != cache.end ()) return *it->second;
 	auto c = std::make_unique<XrConfig>();
 	c->Read ("XRSound/XRSound.cfg");
-	if (!cls.empty ()) c->Read ("XRSound/XRSound-" + cls + ".cfg");
+	if (!cls.empty ()) {
+		// (fx lane) a vessel definition's "sound": {"voice": ...} in place of XRSound-<class>.cfg
+		const std::string decl = vfx::VoiceCfgOf (cls), own = "XRSound/XRSound-" + cls + ".cfg";
+		if (!decl.empty () && c->Read (decl)) {
+			if (decl != own && !System::FindSound (own).empty ())
+				LOGOUT_WARN ("XRSound: class %s: the definition's voice %s wins over %s", cls.c_str (), decl.c_str (), own.c_str ());
+		} else c->Read (own);
+	}
 	return *(cache[cls] = std::move (c));
 }
 

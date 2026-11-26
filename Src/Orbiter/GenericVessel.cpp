@@ -14,6 +14,7 @@
 #include "Vessel.h"
 #include "VesselDef.h"
 #include "VesselDefAero.h"
+#include "VesselFx.h" // (fx lane)
 #include "Log.h"
 #include "Platform.h"
 #include <cmath>
@@ -298,6 +299,9 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 			lightH[l.id] = le;
 		}
 	}
+
+	// ---- (fx lane) engine look, sound, lights and gimbals declared on the thrusters (VesselFx.cpp)
+	vfx::ApplyDef(this, def, thrusterH, animIdx, defPath, [this](const Vec3 &v) { return P(v); });
 
 	// ---- cockpit
 	if (def.cockpit.cameraPos) SetCameraOffset(P(*def.cockpit.cameraPos));

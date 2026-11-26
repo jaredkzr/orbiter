@@ -629,6 +629,48 @@ typedef struct {
 } EXHAUSTSPEC;
 
 /**
+ * \ingroup defines
+ * \defgroup plumeflag Bitflags for PLUMESPEC flags field (fork addition): the fields set
+ * \sa PLUMESPEC
+ */
+//@{
+#define PLUMEF_TYPE       0x0001 ///< type is set
+#define PLUMEF_SCALE      0x0002 ///< scale is set
+#define PLUMEF_LENGTH     0x0004 ///< length is set
+#define PLUMEF_BRIGHTNESS 0x0008 ///< brightness is set
+#define PLUMEF_SMOKE      0x0010 ///< smoke (and its spec) is set
+#define PLUMEF_LIGHT      0x0020 ///< light is set
+//@}
+#define PLUMESMOKE_AUTO 0 ///< the engine type's smoke
+#define PLUMESMOKE_NONE 1 ///< no smoke
+#define PLUMESMOKE_SPEC 2 ///< the engine type's smoke with the fields of the spec that are >= 0
+#define PLUMELIGHT_AUTO 0 ///< the flame lights its surroundings as the client draws it
+#define PLUMELIGHT_NONE 1 ///< the flame casts no light
+
+/**
+ * \brief An engine plume's look, declared for a thruster or an exhaust
+ *   (fork addition): read by the graphics client in place of its own choice
+ *   (inferred from the thruster's Isp and thrust). Client-neutral: the
+ *   engine type is a name the client knows (the Vulkan client's: ion,
+ *   plasma, hydrolox, methalox, kerolox, hypergolic, solid, rcs, coldgas,
+ *   texture). Fields not flagged in \a flags are the client's.
+ * \sa VESSEL::SetThrusterPlume, VESSEL::SetExhaustPlume, VESSEL::GetExhaustPlume
+ */
+typedef struct {
+	DWORD flags;           ///< PLUMEF_* bits: the fields set
+	char type[32];         ///< engine type name
+	double scale;          ///< nozzle size factor (radius and length)
+	double length;         ///< length factor
+	double brightness;     ///< brightness factor (of the flame drawn and of the light it casts)
+	int smoke;             ///< PLUMESMOKE_*
+	double smokeColour[3]; ///< (PLUMESMOKE_SPEC) colour 0..1 (negative: the type's)
+	double smokeOpacity;   ///< (PLUMESMOKE_SPEC) opacity of a puff 0..1 (negative: the type's)
+	double smokeLife;      ///< (PLUMESMOKE_SPEC) lifetime [s] (negative: the type's)
+	double smokeTrail;     ///< (PLUMESMOKE_SPEC) strength of the long trail left in the air, 0 none, 1 a solid motor's (negative: the type's)
+	int light;             ///< PLUMELIGHT_*
+} PLUMESPEC;
+
+/**
  * \brief Particle stream parameters
  * \note The following mapping methods (LEVELMAP) between stream
  *   level L and opacity a are supported:

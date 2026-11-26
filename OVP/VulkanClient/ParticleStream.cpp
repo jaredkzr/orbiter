@@ -141,11 +141,12 @@ void VkParticleStream::DecideMode ()
 	// the thruster's exhaust drawn as a plume volume (the core points both
 	// an exhaust's and its streams' level at the thruster's level)
 	int type = -1;
+	PlumeOverride po;
 	for (DWORD i = 0, n = v->GetExhaustCount (); i < n && level && plumes; i++) {
 		EXHAUSTSPEC es;
 		if (!v->GetExhaustSpec (i, &es) || !es.th || es.level != level) continue;
-		PlumeOverride o = plumes->config.Get (v, i);
-		type = o.type >= 0 ? o.type : (int)PlumeConfig::Infer (v, es.th);
+		po = plumes->config.Get (v, i);
+		type = po.type >= 0 ? po.type : (int)PlumeConfig::Infer (v, es.th);
 		if (type != (int)PlumeType::Texture) break;
 	}
 	bool plume = type >= 0 && type != (int)PlumeType::Texture;
@@ -161,7 +162,7 @@ void VkParticleStream::DecideMode ()
 	// exhaust stream on a thruster whose class makes smoke is not drawn too
 	// (two columns of different look, stopped at the flame's flank). The
 	// condensation trails of liquid engines stay contrails
-	if (plume && PlumeConfig::Class ((PlumeType)type).smokeOpacity > 0.0f && !(contrailTex && type != (int)PlumeType::Solid)) {
+	if (plume && po.Apply (PlumeConfig::Class ((PlumeType)type)).smokeOpacity > 0.0f && !(contrailTex && type != (int)PlumeType::Solid)) {
 		mode = Mode::Suppressed;
 		return;
 	}

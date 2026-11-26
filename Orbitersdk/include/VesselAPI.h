@@ -659,6 +659,92 @@ public:
 	 */
 	bool ExportDefinition (const char *path, char *notes = 0, int nlen = 0) const;
 
+	// ---- Engine look and sound declared on a thruster (fork addition;
+	// vessel definitions' thruster "plume", "sound", "light", "gimbal"; Src/Orbiter/VesselFx.cpp)
+
+	/**
+	 * \brief Declares the plume look of all exhausts of a thruster (fork addition).
+	 * \param th thruster handle
+	 * \param spec the look (NULL: none declared, the client's own)
+	 * \note An exhaust's own declaration (SetExhaustPlume) wins field by field.
+	 *   Declared fields win over the class's Config/VK/Plumes file (a
+	 *   difference is logged).
+	 */
+	bool SetThrusterPlume (THRUSTER_HANDLE th, const PLUMESPEC *spec);
+
+	/**
+	 * \brief Declares the plume look of one exhaust (fork addition).
+	 * \param idx exhaust index (as GetExhaustSpec)
+	 * \param spec the look (NULL: none declared)
+	 */
+	bool SetExhaustPlume (UINT idx, const PLUMESPEC *spec);
+
+	/**
+	 * \brief The plume look of an exhaust as the graphics client should draw
+	 *   it (fork addition): the class's Config/VK/Plumes rules, then its
+	 *   thruster's declaration, then its own.
+	 * \param idx exhaust index
+	 * \param spec receives the look (flags 0: nothing set, the client's choice)
+	 * \return false if idx is out of range
+	 */
+	bool GetExhaustPlume (UINT idx, PLUMESPEC *spec) const;
+
+	/**
+	 * \brief A thruster's sound (fork addition): factors on the loudness and
+	 *   pitch of the engine sound synthesized for it, or a recording looped in
+	 *   its place, as loud as the thruster's level.
+	 * \param th thruster handle
+	 * \param level loudness factor (1: as synthesized)
+	 * \param pitch pitch factor
+	 * \param file a recording (NULL or "": synthesized)
+	 */
+	bool SetThrusterSound (THRUSTER_HANDLE th, double level, double pitch, const char *file = 0);
+
+	/**
+	 * \brief A thruster's sound as set (fork addition; defaults 1, 1, "").
+	 * \return false if no sound was set for it
+	 */
+	bool GetThrusterSound (THRUSTER_HANDLE th, double *level, double *pitch, char *file = 0, int flen = 0) const;
+
+	/**
+	 * \brief A point light that follows a thruster's level (fork addition):
+	 *   as bright as the thruster fires (times \a intensity), removed with the
+	 *   thruster. The core binds it; no pointer to keep.
+	 * \param th thruster handle
+	 * \param pos the light's position [m] (vessel frame)
+	 * \param range, att0, att1, att2 as AddPointLight
+	 * \param col the light's colour (diffuse and specular)
+	 * \param intensity at full thrust
+	 */
+	LightEmitter *AddThrusterLight (THRUSTER_HANDLE th, const VECTOR3 &pos, double range, double att0, double att1, double att2, COLOUR4 col, double intensity);
+
+	/**
+	 * \brief The light a thruster's level drives (AddThrusterLight; fork addition).
+	 * \param intensity receives its intensity at full thrust (may be NULL)
+	 * \param col receives its colour (may be NULL)
+	 * \return the light (NULL: none)
+	 */
+	LightEmitter *GetThrusterLight (THRUSTER_HANDLE th, double *intensity = 0, COLOUR4 *col = 0) const;
+
+	/**
+	 * \brief A gimballed thruster (fork addition): its thrust direction turns
+	 *   up to \a range from its nominal direction, at up to \a rate, to give
+	 *   the rotation the attitude controls ask for (the rotation thruster
+	 *   groups' levels, and the manual controls of the vessel in focus).
+	 * \param th thruster handle
+	 * \param range [rad] (0: not gimballed; the nominal direction again)
+	 * \param rate [rad/s] (0: at once)
+	 */
+	bool SetThrusterGimbal (THRUSTER_HANDLE th, double range, double rate);
+
+	/**
+	 * \brief A thruster's gimbal (fork addition).
+	 * \param range, rate as set (may be NULL)
+	 * \param defl receives the present deflection [rad] (may be NULL)
+	 * \return false if not gimballed
+	 */
+	bool GetThrusterGimbal (THRUSTER_HANDLE th, double *range, double *rate, double *defl = 0) const;
+
 	/**
 	 * \brief Set friction coefficients for ground contact.
 	 * \param mu_lng friction coefficient in longitudinal direction.

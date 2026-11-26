@@ -20,7 +20,7 @@ the runtime `Src/Orbiter/GenericVessel.{h,cpp}`, the exporter
 - **Unknown keys are kept.** Any key the reader does not know, at any level,
   is stored with its object and written back unchanged. The validator
   reports it (a warning, or an info for the sections reserved for later
-  stages: `structure`, `hydro`, `sound`, `actions`, `logic`, `collision`,
+  stages: `structure`, `hydro`, `actions`, `logic`, `collision`,
   `plumes`).
 - **Stable ids.** Every element of a list has an `id` (a string, unique
   within its list). Elements refer to each other by id, never by position;
@@ -132,9 +132,8 @@ Stream: `pos` (default the thruster's), `dir`, `spec`:
 `atmMap` (`flat`, `plin`, `plog`; `amin`/`amax`), `texture` (default
 smoke). These are `PARTICLESTREAMSPEC`'s fields.
 
-Reserved on a thruster for stage 2 (§4.2 of the plan; kept, not used yet):
-`plume` (type, scale, brightness, smoke for the Vulkan client), `sound`,
-`light`, `gimbal`.
+A thruster's look and sound: `plume`, `sound`, `light`, `gimbal` (see
+*Engine look and sound* below).
 
 ### Groups
 
@@ -282,6 +281,81 @@ surfaces drive theirs); animation state, actions and keys are stage 2.
 Mesh groups by *label* (the `.msh` LABEL names) instead of index are
 planned.
 
+### Engine look and sound
+
+Everything about an engine's look and sound is declared on its thruster.
+`"auto"` (or leaving the key out) is the inference every vessel gets: the
+Vulkan client picks the engine type from the thruster's Isp, thrust and
+group, the audio synthesizes its roar from its thrust and Isp. A
+definition needs no `Config/VK/Plumes` or `Config/Sound` file; where one
+exists for the same class, the definition wins field by field and the
+difference is logged. (Parser: `Src/Orbiter/VesselDefFx.{h,cpp}`; runtime:
+`Src/Orbiter/VesselFx.{h,cpp}`, the SDK's `PLUMESPEC` and
+`VESSEL::SetThrusterPlume`, `SetExhaustPlume`, `GetExhaustPlume`,
+`SetThrusterSound`, `AddThrusterLight`, `SetThrusterGimbal`.)
+
+```json
+{ "id": "main", "pos": [0, 0, -4], "dir": [0, 0, 1], "thrust": 3e5, "isp": 3300, "tank": "main",
+  "exhausts": [ {"length": 12, "width": 1.6, "plume": {"length": 1.4}} ],
+  "plume":  { "type": "kerolox", "scale": 1.2, "length": 1, "brightness": 1,
+              "smoke": {"colour": [0.6, 0.5, 0.4], "opacity": 0.4, "life": 10, "trail": 0.5},
+              "light": "auto" },
+  "sound":  { "level": 1.2, "pitch": 0.9, "file": "engine.wav" },
+  "light":  { "range": 300, "colour": [1, 0.7, 0.4], "intensity": 1.5, "pos": [0, 0, -12],
+              "attenuation": [1e-3, 0, 2e-3] },
+  "gimbal": { "range": 6, "rate": 20 } }
+```
+
+**`plume`** (`"auto"` or an object; also on an exhaust, where it wins field
+by field over its thruster's):
+
+| key | type | default | meaning |
+|---|---|---|---|
+| `type` | string | auto | the client's engine type: `ion`, `plasma`, `hydrolox`, `methalox`, `kerolox`, `hypergolic`, `solid`, `rcs`, `coldgas`, `texture` (the exhaust's own flame texture). Another name is a warning; the client infers then |
+| `scale` | number | 1 | nozzle size factor (radius and length) |
+| `length` | number | 1 | length factor |
+| `brightness` | number | 1 | brightness factor (the flame and the light it casts) |
+| `smoke` | `"auto"`, `"none"`, object | auto | the engine type's smoke; none (no smoke, no long trail; condensation trails stay); or the type's with `colour` [r,g,b], `opacity` (0..1), `life` [s], `trail` (0 none, 1 a solid motor's) changed |
+| `light` | `"auto"`, `"none"` | auto | `none`: the flame lights nothing around it |
+
+**`sound`** (`"auto"` or `{level, pitch, file}`): factors on the loudness
+and pitch of the roar synthesized for it (attitude thrusters: their
+pulses), or `file`, a recording (beside the definition, else a sound path)
+looped in place of the roar, as loud as the thruster fires. Thrusters with
+different sounds are never clustered into one voice.
+
+**`light`**: `"auto"` (the client's flame light only), `"none"` (not even
+that: as `plume.light`), or a point light the core drives with the
+thruster's level: `range` [m] (200), `colour` (white), `intensity` at full
+thrust (1), `pos` (the thruster's), `attenuation` ([1e-3, 0, 2e-3]). It
+adds to the flame's own light (as the delta-glider's engine light does).
+
+**`gimbal`** (null or `{range, rate, anim}`): the thrust direction turns
+up to `range` degrees from `dir`, at up to `rate` deg/s (30; 0: at once),
+to give the rotation the attitude controls ask for: the rotation groups'
+levels (autopilots, keys on a vessel with attitude thrusters) and, on the
+vessel in focus, the manual controls. A thruster at the CG turns nothing.
+`anim` names the animation to turn with it; animations have no state yet,
+so it is kept and not driven.
+
+**Top-level `sound`**: the keys of `Config/Sound/<class>.cfg`
+(`engine_level`, `engine_pitch`, `rumble`, `whine`, `crackle`, `rcs_level`,
+`rcs_pitch`, `air_level`, `contact_level`: factors 0..10),
+`animations` (`{ "<animation id>": "motor"|"door"|"gear" | {"kind", "level"} }`:
+a motor's sound while it moves), and `voice`, an XRSound cfg (beside the
+definition, else in `XRSound/`) read in place of `XRSound/XRSound-<class>.cfg`
+(callouts, animation sounds, engine files).
+
+```json
+"sound": { "engine_level": 1.2, "rumble": 1.5, "animations": {"gear": "gear"},
+           "voice": "XRSound-Kestrel.cfg" }
+```
+
+The exporter writes these keys for any vessel: `"auto"` when nothing is
+declared, the resolved values where a `Config/VK/Plumes` or `Config/Sound`
+file applies (e.g. Atlantis's main engines: `"plume": {"scale": 1.15}`),
+thruster lights on their thrusters, and the class's XRSound cfg as `voice`.
+
 ### Cockpit
 
 `camera`: `pos` (the cockpit camera's position), `dir` (its default view
@@ -314,7 +388,7 @@ are still read.
   `channel`, light `intensity` bound to a channel (stage 2, C3).
 - `actions` (keys, events, toggles), animation state and save (stage 2, C4).
 - Airfoil `lua` models (stage 3); automatic aero from shape (`GetAutoAero`, the aero work) as a model type.
-- Thruster `plume`, `sound`, `light`, `gimbal`; top-level `sound` (C9).
+- A gimbal's `anim` (needs animation state, the behaviour lane).
 - `structure`, `hydro` (stage 5 and later).
 - `cockpit.mfds`, `panel2d`, `vc` (stage 6), `logic` and Lua hooks
   (stage 3).

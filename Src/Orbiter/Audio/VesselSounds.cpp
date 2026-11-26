@@ -7,6 +7,9 @@
 #include "RocketSynth.h"
 #include "RcsSynth.h"
 #include "WindSynth.h"
+#include "ClipSynth.h"
+#include "Assets.h"
+#include "VesselFx.h" // (fx lane: thrusters' declared sounds)
 #include "ContactVoices.h"
 #include "AudioSystem.h"
 #include "Vessel.h"
@@ -147,7 +150,8 @@ void VesselSounds::Build (PerVessel &pv)
 	pv.nth = nth;
 
 	// clusters: engines by place and direction, attitude thrusters by place
-	struct Proto { std::vector<int> th; V3 pos; V3 dir; double maxth = 0.0, isp = 0.0; };
+	struct Proto { std::vector<int> th; V3 pos; V3 dir; double maxth = 0.0, isp = 0.0;
+		double levelF = 1.0, pitchF = 1.0; std::string file; };   // (fx lane: the thrusters' declared sound; only alike ones cluster)
 	std::vector<Proto> eng, att;
 	const double engR = std::max (3.0, 0.15 * size), attR = std::max (2.5, 0.25 * size);
 	for (DWORD i = 0; i < nth; i++) {
@@ -159,6 +163,10 @@ void VesselSounds::Build (PerVessel &pv)
 		if (F <= 0.0) continue;
 		double isp = vi->GetThrusterIsp0 (th);
 		bool rcs = IsRcs (vi, th);
+		const vfx::ThrusterSound *ds = vfx::SoundOf (pv.v, th);
+		const double lf = ds ? ds->level : 1.0, pf = ds ? ds->pitch : 1.0;
+		const std::string file = ds ? ds->file : std::string ();
+		if (!file.empty ()) rcs = false;   // (a recording: looped as an engine's)
 		auto &list = rcs ? att : eng;
 		double R = rcs ? attR : engR;
 		Proto *into = nullptr;
@@ -166,6 +174,7 @@ void VesselSounds::Build (PerVessel &pv)
 			V3 c = p.pos * (1.0 / p.maxth);
 			if ((c - ToV3 (r)).Len () > R) continue;
 			if (!rcs && (p.dir * (1.0 / p.maxth)).Dot (ToV3 (d)) < 0.9) continue;
+			if (p.levelF != lf || p.pitchF != pf || p.file != file) continue;
 			into = &p;
 			break;
 		}
@@ -173,11 +182,12 @@ void VesselSounds::Build (PerVessel &pv)
 			// (too many: into the nearest)
 			double best = 1e30;
 			for (auto &p : list) {
+				if (p.file != file) continue;   // (a recording and a synthesizer never share)
 				double dd = (p.pos * (1.0 / p.maxth) - ToV3 (r)).Len ();
 				if (dd < best) best = dd, into = &p;
 			}
 		}
-		if (!into) list.push_back (Proto ()), into = &list.back ();
+		if (!into) { list.push_back (Proto ()), into = &list.back (); into->levelF = lf, into->pitchF = pf, into->file = file; }
 		into->th.push_back ((int)i);
 		into->pos = into->pos + ToV3 (r) * F;
 		into->dir = into->dir + ToV3 (d) * F;
@@ -188,8 +198,16 @@ void VesselSounds::Build (PerVessel &pv)
 	for (auto &p : eng) {
 		Cluster c;
 		c.th = p.th, c.maxth = p.maxth;
-		auto synth = RocketSynth::Make (engine, seed++);
-		if (!synth) continue;
+		c.levelF = p.levelF, c.pitchF = p.pitchF;
+		// (fx lane) a recording of its own: looped, as loud as the throttle (UpdateVessel)
+		ClipRef clip;
+		if (!p.file.empty ()) {
+			const std::string path = System::FindSound (p.file);
+			if (!path.empty ()) clip = Assets::Get ().Load (path, engine.SampleRate (), 1);
+			if (!clip) fprintf (stderr, "Audio: %s: no recording %s (its engine is synthesized)\n", pv.v->Name (), p.file.c_str ());
+		}
+		auto synth = clip ? nullptr : RocketSynth::Make (engine, seed++);
+		if (!synth && !clip) continue;
 		double ve = std::min (p.isp / p.maxth, VE_MAX);
 		double D = 0.5 * std::sqrt (p.maxth / 1e5);     // (the nozzle: 0.5 m at 100 kN)
 		EmitterDesc d;
@@ -201,14 +219,22 @@ void VesselSounds::Build (PerVessel &pv)
 		d.refDist = (float)std::max (3.0, 5.0 * D);
 		double p0 = PressureAt (JetPower (p.maxth, ve), d.refDist);
 		c.p0 = p0;
-		d.level = (float)(tune.engineLevel * p0 / P_FULL / ROCKET_RMS);
+		d.level = (float)(tune.engineLevel * c.levelF * p0 / P_FULL / ROCKET_RMS);
 		d.hull = (float)HULL_ENGINE;
 		d.name = std::string (pv.v->Name ()) + " engine " + std::to_string (pv.engines.size ());
+		if (clip) {
+			// (as loud as the synthesizer would be, if the recording is about as loud as its RMS)
+			d.level = 0.0f;
+			c.clip = true;
+			c.em = world.Add (d, MakeClipSource (engine, clip, true));
+			if (c.em) pv.engines.push_back (c);
+			continue;
+		}
 		RocketSynth::Params rp;
-		rp.peak = RocketSynth::PeakFor (p.maxth);
+		rp.peak = (float)(p.pitchF * RocketSynth::PeakFor (p.maxth));
 		rp.crackle = 0.3f;
 		rp.rumble = RocketSynth::RumbleFor (p.maxth / p.th.size ());
-		rp.pump = RocketSynth::PumpFor (p.maxth / p.th.size ());
+		rp.pump = (float)(p.pitchF * RocketSynth::PumpFor (p.maxth / p.th.size ()));
 		synth->Set (rp);
 		c.em = world.Add (d, std::move (synth));
 		if (c.em) pv.engines.push_back (c);
@@ -216,6 +242,7 @@ void VesselSounds::Build (PerVessel &pv)
 	for (auto &p : att) {
 		Cluster c;
 		c.th = p.th, c.maxth = p.maxth;
+		c.levelF = p.levelF, c.pitchF = p.pitchF;
 		auto synth = RcsSynth::Make (engine, seed++);
 		if (!synth) continue;
 		double ve = std::min (p.isp / p.maxth, VE_RCS_MAX);
@@ -229,10 +256,10 @@ void VesselSounds::Build (PerVessel &pv)
 		for (int i : p.th) Fmax = std::max (Fmax, vi2->GetThrusterMax0 (vi2->GetThrusterHandleByIndex (i)));
 		double p0 = PressureAt (2.0 * JetPower (Fmax, ve), d.refDist);
 		c.p0 = p0;
-		d.level = (float)(tune.rcsLevel * p0 / P_FULL / RCS_RMS);
+		d.level = (float)(tune.rcsLevel * c.levelF * p0 / P_FULL / RCS_RMS);
 		d.hull = (float)HULL_RCS;
 		d.name = std::string (pv.v->Name ()) + " rcs " + std::to_string (pv.rcs.size ());
-		synth->Set (0.0f, (float)(tune.rcsPitch * RocketSynth::PeakFor (Fmax)));
+		synth->Set (0.0f, (float)(tune.rcsPitch * c.pitchF * RocketSynth::PeakFor (Fmax)));
 		c.em = world.Add (d, std::move (synth));
 		if (c.em) pv.rcs.push_back (c);
 	}
@@ -285,20 +312,28 @@ void VesselSounds::UpdateVessel (PerVessel &pv)
 			lv += vi->GetThrusterLevel (th) * vi->GetThrusterMax0 (th);
 		}
 		Emitter *em = world.Get (c.em);
+		if (em && c.clip) {
+			// (fx lane) a recording: as loud as the throttle when the sound now arriving left it
+			em->Push (t, Floats<1>{{(float)(lv / c.maxth)}});
+			const float th = em->Recalled<Floats<1>> ()[0];
+			em->SetPitch ((float)(tune.enginePitch * c.pitchF));
+			em->SetLevel (cfg.on[SOUND_ENGINES] ? (float)(th * tune.engineLevel * c.levelF * c.p0 / P_FULL / ROCKET_RMS) : 0.0f);
+			continue;
+		}
 		RocketSynth *rocket = world.Synth<RocketSynth> (c.em);
 		if (!em || !rocket) continue;
 		// (as heard: when the sound now arriving left it)
 		em->Push (t, Floats<1>{{(float)(lv / c.maxth)}});   // (the throttle)
 		RocketSynth::Params rp;
 		rp.level = em->Recalled<Floats<1>> ()[0];
-		rp.peak = (float)(tune.enginePitch * RocketSynth::PeakFor (c.maxth));
+		rp.peak = (float)(tune.enginePitch * c.pitchF * RocketSynth::PeakFor (c.maxth));
 		rp.crackle = (float)(0.3 * tune.crackle);
 		rp.rumble = (float)(tune.rumble * RocketSynth::RumbleFor (c.maxth / c.th.size ()));
 		rp.whine = (float)(0.15 * tune.whine);
-		rp.pump = (float)(tune.enginePitch * RocketSynth::PumpFor (c.maxth / c.th.size ()));
+		rp.pump = (float)(tune.enginePitch * c.pitchF * RocketSynth::PumpFor (c.maxth / c.th.size ()));
 		rocket->Set (rp);
 		// (its tune, on or off: as they are now)
-		em->SetLevel (cfg.on[SOUND_ENGINES] ? (float)(tune.engineLevel * c.p0 / P_FULL / ROCKET_RMS) : 0.0f);
+		em->SetLevel (cfg.on[SOUND_ENGINES] ? (float)(tune.engineLevel * c.levelF * c.p0 / P_FULL / ROCKET_RMS) : 0.0f);
 	}
 	for (auto &c : pv.rcs) {
 		double lv = 0.0, Fmax = 0.0;
@@ -312,8 +347,8 @@ void VesselSounds::UpdateVessel (PerVessel &pv)
 		RcsSynth *rcs = world.Synth<RcsSynth> (c.em);
 		if (!em || !rcs) continue;
 		em->Push (t, Floats<1>{{(float)lv}});
-		rcs->Set (em->Recalled<Floats<1>> ()[0], (float)(tune.rcsPitch * RocketSynth::PeakFor (Fmax)));
-		em->SetLevel (cfg.on[SOUND_RCS] ? (float)(tune.rcsLevel * c.p0 / P_FULL / RCS_RMS) : 0.0f);
+		rcs->Set (em->Recalled<Floats<1>> ()[0], (float)(tune.rcsPitch * c.pitchF * RocketSynth::PeakFor (Fmax)));
+		em->SetLevel (cfg.on[SOUND_RCS] ? (float)(tune.rcsLevel * c.levelF * c.p0 / P_FULL / RCS_RMS) : 0.0f);
 	}
 	Emitter *wind = world.Get (pv.wind);
 	WindSynth *windSynth = world.Synth<WindSynth> (pv.wind);
@@ -410,6 +445,14 @@ VesselSounds::VesselConfig &VesselSounds::Config (const Vessel *v)
 			}
 		} else {
 			c.tune.Set (key, atof (val.c_str ()));
+		}
+	}
+	// (fx lane) a definition's (or module's) declared sound block wins over the file
+	if (const vfx::SoundDecl *sd = vfx::SoundDeclOf (v)) {
+		for (const auto &k : sd->tune) c.tune.Set (k.first, k.second);
+		for (const auto &a : sd->anims) {
+			c.anims.erase (std::remove_if (c.anims.begin (), c.anims.end (), [&](const AnimSound &x) { return x.anim == a.anim; }), c.anims.end ());
+			if (a.kind) c.anims.push_back ({a.anim, a.kind, (float)a.level});
 		}
 	}
 	return c;

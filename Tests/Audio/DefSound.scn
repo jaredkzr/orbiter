@@ -1,0 +1,45 @@
+BEGIN_HYPERDESC
+Audio test: a vessel definition's declared sound (Script/Tests/AudioDefSound).
+Three definitions alike but for their sound, on KSC's runway, heard from
+300 m: AudioDefPlain (nothing declared), AudioDefTune (the sound block's
+engine_level 0.1, over a Config/Sound file's 1.0) and AudioDefThr (the main
+thruster's sound level 0.1). Each fires its engine for 3 s in turn; the
+second and third must be 20 dB under the first. (The definitions:
+Tests/Audio/DefSound, copied into the build tree.)
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51984.65
+  Script Tests/AudioDefSound
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship TUNE
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET TUNE
+  MODE Extern
+  POS 4.0 -20.0 -30
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+PLAIN:AudioDefPlain
+  STATUS Landed Earth
+  POS -80.6825940 28.5965240
+  HEADING 330.01
+END
+TUNE:AudioDefTune
+  STATUS Landed Earth
+  POS -80.6825940 28.5969240
+  HEADING 330.01
+END
+THR:AudioDefThr
+  STATUS Landed Earth
+  POS -80.6825940 28.5973240
+  HEADING 330.01
+END
+END_SHIPS

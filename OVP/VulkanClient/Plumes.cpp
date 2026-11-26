@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <set>
 #include <sstream>
 
 #include "plume.vert.h"
@@ -127,70 +128,49 @@ PlumeType PlumeConfig::Infer (VESSEL *v, void *thp)
 	return thrust >= 3e5 ? PlumeType::Solid : PlumeType::Hypergolic;
 }
 
-const std::vector<PlumeConfig::Rule> &PlumeConfig::Rules (const std::string &cls)
+bool PlumeConfig::ReentryLegacy (VESSEL *v)
 {
-	auto it = rules.find (cls);
-	if (it != rules.end()) return it->second;
-	std::vector<Rule> &list = rules[cls];
+	const char *cn = v->GetClassName ();
+	std::string cls = cn ? cn : "";
+	auto it = reentryLegacy.find (cls);
+	if (it != reentryLegacy.end()) return it->second;
+	// (ReentryLegacy [=] TRUE|FALSE: for the whole class; the file's other
+	// lines are the core's, VESSEL::GetExhaustPlume)
+	bool legacy = false;
 	std::string path = "Config/VK/Plumes/" + cls + ".cfg";
-	for (auto &c : path) if (c == '\\') c = '/';
 	std::ifstream f (path);
 	std::string line;
 	while (std::getline (f, line)) {
 		if (auto c = line.find (';'); c != std::string::npos) line.resize (c);
 		std::istringstream ss (line);
-		std::string tag;
-		if (!(ss >> tag)) continue;
-		tag = Lower (tag);
-		Rule r;
-		std::string tok;
-		if (tag == "reentrylegacy") { // (ReentryLegacy [=] TRUE|FALSE: for the whole class)
-			std::string val;
-			if ((ss >> val) && val == "=") ss >> val;
-			val = Lower (val);
-			reentryLegacy[cls] = val == "true" || val == "1" || val == "yes";
-			continue;
-		}
-		if (tag == "exhaust") r.group = -2;
-		else if (tag == "thruster") {
-			if (!(ss >> tok)) continue;
-			tok = Lower (tok);
-			if (tok == "main") r.group = THGROUP_MAIN;
-			else if (tok == "retro") r.group = THGROUP_RETRO;
-			else if (tok == "hover") r.group = THGROUP_HOVER;
-			else if (tok == "attitude" || tok == "rcs") r.group = THGROUP_ATT_PITCHUP;
-			else if (tok == "all") r.group = -1;
-			else { oapiWriteLogV ("VulkanClient: %s: unknown thruster group %s", path.c_str(), tok.c_str()); continue; }
-		} else continue;
-		// indices, then key/value pairs
-		while (ss >> tok) {
-			if (isdigit ((unsigned char)tok[0])) { r.indices.push_back (atoi (tok.c_str())); continue; }
-			std::string key = Lower (tok), val;
-			if (!(ss >> val)) break;
-			if (key == "type") {
-				std::string t = Lower (val);
-				for (int k = 0; k < (int)PlumeType::Count; k++)
-					if (t == classes[k].name) r.o.type = k, r.hasType = true;
-				if (!r.hasType) oapiWriteLogV ("VulkanClient: %s: unknown plume type %s", path.c_str(), val.c_str());
-			}
-			else if (key == "scale") r.o.scale = (float)atof (val.c_str()), r.hasScale = true;
-			else if (key == "length") r.o.length = (float)atof (val.c_str()), r.hasLength = true;
-			else if (key == "brightness") r.o.brightness = (float)atof (val.c_str()), r.hasBrightness = true;
-			else oapiWriteLogV ("VulkanClient: %s: unknown plume setting %s", path.c_str(), tok.c_str());
-		}
-		list.push_back (r);
+		std::string tag, val;
+		if (!(ss >> tag) || Lower (tag) != "reentrylegacy") continue;
+		if ((ss >> val) && val == "=") ss >> val;
+		val = Lower (val);
+		legacy = val == "true" || val == "1" || val == "yes";
 	}
-	if (!list.empty()) oapiWriteLogV ("VulkanClient: plume configuration %s: %zu rules", path.c_str(), list.size());
-	return list;
+	return reentryLegacy[cls] = legacy;
 }
 
-bool PlumeConfig::ReentryLegacy (VESSEL *v)
+int PlumeConfig::TypeNamed (const char *name)
 {
-	const char *cn = v->GetClassName ();
-	std::string cls = cn ? cn : "";
-	Rules (cls); // (reads the class's file once)
-	auto it = reentryLegacy.find (cls);
-	return it != reentryLegacy.end() && it->second;
+	std::string t = Lower (name ? name : "");
+	for (int k = 0; k < (int)PlumeType::Count; k++)
+		if (t == classes[k].name) return k;
+	return -1;
+}
+
+PlumeClass PlumeOverride::Apply (const PlumeClass &c) const
+{
+	PlumeClass o = c;
+	if (smoke == PLUMESMOKE_NONE) o.smokeOpacity = 0.0f, o.trail = 0.0f;
+	else if (smoke == PLUMESMOKE_SPEC) {
+		for (int k = 0; k < 3; k++) if (smokeAlbedo[k] >= 0.0f) o.smokeAlbedo[k] = smokeAlbedo[k];
+		if (smokeOpacity >= 0.0f) o.smokeOpacity = smokeOpacity;
+		if (smokeLife > 0.0f) o.smokeLife = smokeLife;
+		if (smokeTrail >= 0.0f) o.trail = smokeTrail;
+	}
+	return o;
 }
 
 PlumeOverride PlumeConfig::Get (VESSEL *v, unsigned idx)
@@ -202,29 +182,30 @@ PlumeOverride PlumeConfig::Get (VESSEL *v, unsigned idx)
 	static int forced = -2;
 	if (forced == -2) {
 		forced = -1;
-		if (const char *e = getenv ("ORBITER_VK_PLUME_TYPE"))
-			for (int k = 0; k < (int)PlumeType::Count; k++)
-				if (Lower (e) == classes[k].name) forced = k;
+		if (const char *e = getenv ("ORBITER_VK_PLUME_TYPE")) forced = TypeNamed (e);
 	}
 	if (forced >= 0 && Infer (v, es.th) != PlumeType::RCS) o.type = forced;
-	const char *cn = v->GetClassName ();
-	const std::vector<Rule> &list = Rules (cn ? cn : "");
-	for (const Rule &r : list) {
-		bool match;
-		if (r.group == -2) match = r.indices.empty() || std::find (r.indices.begin(), r.indices.end(), (int)idx) != r.indices.end();
-		else if (r.group == -1) match = true;
+	// the declared look (a vessel definition, the module), over the class's
+	// Config/VK/Plumes rules: resolved by the core
+	PLUMESPEC s;
+	if (!v->GetExhaustPlume (idx, &s) || !s.flags) return o;
+	if (s.flags & PLUMEF_TYPE) {
+		int k = TypeNamed (s.type);
+		if (k >= 0) o.type = k;
 		else {
-			int i = -1;
-			if (r.group == THGROUP_ATT_PITCHUP) i = es.th ? AttitudeIndex (v, es.th) : -1;
-			else if (es.th) InGroup (v, (THGROUP_TYPE)r.group, es.th, &i);
-			match = i >= 0 && (r.indices.empty() || std::find (r.indices.begin(), r.indices.end(), i) != r.indices.end());
+			static std::set<std::string> told;
+			if (told.insert (s.type).second) oapiWriteLogV ("VulkanClient: unknown plume type %s (inferred instead)", s.type);
 		}
-		if (!match) continue;
-		if (r.hasType) o.type = r.o.type;
-		if (r.hasScale) o.scale = r.o.scale;
-		if (r.hasLength) o.length = r.o.length;
-		if (r.hasBrightness) o.brightness = r.o.brightness;
 	}
+	if (s.flags & PLUMEF_SCALE) o.scale = (float)s.scale;
+	if (s.flags & PLUMEF_LENGTH) o.length = (float)s.length;
+	if (s.flags & PLUMEF_BRIGHTNESS) o.brightness = (float)s.brightness;
+	if (s.flags & PLUMEF_SMOKE) {
+		o.smoke = s.smoke;
+		for (int k = 0; k < 3; k++) o.smokeAlbedo[k] = (float)s.smokeColour[k];
+		o.smokeOpacity = (float)s.smokeOpacity, o.smokeLife = (float)s.smokeLife, o.smokeTrail = (float)s.smokeTrail;
+	}
+	if (s.flags & PLUMEF_LIGHT) o.noLight = s.light == PLUMELIGHT_NONE;
 	return o;
 }
 

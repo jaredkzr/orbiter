@@ -49,6 +49,7 @@
 #include "Debris.h"
 #include "Replay.h"
 #include "GenericVessel.h"
+#include "VesselFx.h" // (fx lane)
 #include "StackBreak.h"
 #include <fstream>
 #include <functional>
@@ -218,6 +219,7 @@ Vessel::~Vessel ()
 		classname = NULL;
 	}
 	ClearMeshes();
+	vfx::Destroy (m_fx); // (fx lane: its thruster lights go with the light emitters below)
 	ClearThrusterDefinitions();
 	ClearPropellantResources();
 	ClearAirfoilDefinitions();
@@ -1425,6 +1427,7 @@ bool Vessel::DelThruster (ThrustSpec *ts)
 	ThrustSpec **tmp;
 	ThrustGroupSpec *tgs;
 
+	if (m_fx) m_fx->OnDelThruster (this, ts); // (fx lane: its light, plume, sound, gimbal)
 	// remove all exhaust specs which link to this thruster
 	for (i = nexhaust-1; (int)i >= 0; i--) {
 		if (exhaust[i]->level == &ts->level)
@@ -1503,6 +1506,7 @@ void Vessel::GetThrusterMoment (const ThrustSpec *ts, Vector &F, Vector &T) cons
 void Vessel::ClearThrusterDefinitions ()
 {
 	// delete all thrusters, thruster groups and exhaust render definitions
+	if (m_fx) m_fx->OnClearThrusters (this); // (fx lane)
 	
 	DWORD grp;
 	ThrustGroupSpec *tgs;
@@ -1536,6 +1540,8 @@ void Vessel::ClearThrusterDefinitions ()
 void Vessel::ClearExhaustDefinitions ()
 {
 	DWORD i;
+
+	if (m_fx) m_fx->OnClearExhausts (); // (fx lane)
 
 	// delete exhaust definitions
 	if (nexhaust) {
@@ -2308,6 +2314,7 @@ bool Vessel::DelExhaust (UINT idx)
 	for (i = 0; i < nexhaust; i++)
 		if (idx == exhaust[i]->id) break;
 	if (i == nexhaust) return false; // not found
+	if (m_fx) m_fx->OnDelExhaust (exhaust[i]); // (fx lane)
 	if (exhaust[i]->level && (exhaust[i]->flags & EXHAUST_CONSTANTLEVEL))
 		delete exhaust[i]->level;
 	if (exhaust[i]->lpos && (exhaust[i]->flags & EXHAUST_CONSTANTPOS))
@@ -4351,6 +4358,9 @@ void Vessel::UpdateThrustForces ()
 
 	// record previous fuel mass
 	for (j = 0; j < ntank; j++) tank[j]->pmass = tank[j]->mass;
+
+	// (fx lane) gimballed thrusters turn to the attitude commands
+	if (m_fx) m_fx->StepGimbals (this, td.SimDT);
 
 	// update thruster-induced forces
 	m_bThrustEngaged = false;

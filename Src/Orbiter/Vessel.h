@@ -36,6 +36,7 @@
 class Elements;
 class Debris;
 namespace aero { class Model; }
+namespace vfx { class VesselFx; } // (fx lane: VesselFx.h)
 class CelestialBody;
 class Planet;
 class PlanetarySystem;
@@ -238,6 +239,7 @@ class Vessel: public VesselBase {
 	friend class Instrument_Comms;
 	friend class HUD_Docking;
 	friend class GenericVessel;
+	friend class vfx::VesselFx; // (fx lane)
 
 public:
 	Vessel (const PlanetarySystem *psys, const char *_name, const char *_classname, const VESSELSTATUS &status);
@@ -1637,6 +1639,7 @@ protected:
 		bool defCreated;   // a GenericVessel, built from defPath (fork addition)
 	} modIntf;
 	std::string defPath;   // the class's vessel definition (Vessels/<Class>/vessel.def), "" none
+	vfx::VesselFx *m_fx = nullptr; // (fx lane) engine look, sound, lights and gimbals declared per thruster (VesselFx.cpp); null: none
 
 	bool OpenClassConfig (std::ifstream &cfgfile);
 	// The class's definition and configuration: a definition file, with or

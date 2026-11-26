@@ -25,12 +25,22 @@ class VkTexture;
 
 enum class PlumeType { Ion, Plasma, Hydrolox, Methalox, Kerolox, Hypergolic, Solid, RCS, ColdGas, Texture, Count };
 
-/// Per-exhaust settings from the vessel's plume configuration
+struct PlumeClass;
+
+/// Per-exhaust settings: the vessel's declared plume (VESSEL::GetExhaustPlume:
+/// a vessel definition's thruster "plume", the module's SetThrusterPlume, and
+/// the class's Config/VK/Plumes rules, resolved by the core)
 struct PlumeOverride {
 	int type = -1;          // PlumeType, -1: inferred
 	float scale = 1.0f;     // nozzle size factor
 	float length = 1.0f;    // plume length factor
 	float brightness = 1.0f;
+	int smoke = 0;          // PLUMESMOKE_* (auto, none, spec)
+	float smokeAlbedo[3] = { -1.0f, -1.0f, -1.0f }; // (spec; negative: the class's)
+	float smokeOpacity = -1.0f, smokeLife = -1.0f, smokeTrail = -1.0f;
+	bool noLight = false;   // the flame casts no light (PLUMELIGHT_NONE)
+	/// the engine class with this exhaust's smoke settings
+	PlumeClass Apply (const PlumeClass &c) const;
 };
 
 /// Physical and visual parameters of an engine class
@@ -103,8 +113,11 @@ struct PlumeInfo {
 
 class PlumeConfig {
 public:
-	/// Settings of exhaust idx of the vessel (class configuration, if any)
+	/// Settings of exhaust idx of the vessel (declared, or the class's
+	/// configuration file: VESSEL::GetExhaustPlume; ORBITER_VK_PLUME_TYPE)
 	PlumeOverride Get (VESSEL *v, unsigned idx);
+	/// The engine type of a name (-1: none)
+	static int TypeNamed (const char *name);
 	static const PlumeClass &Class (PlumeType t);
 	static PlumeType Infer (VESSEL *v, void *th);
 	/// the class keeps its add-on reentry particle streams (and no VK
@@ -112,15 +125,9 @@ public:
 	bool ReentryLegacy (VESSEL *v);
 
 private:
-	struct Rule {
-		int group = -1;               // -2: exhaust indices, -1: all, else THGROUP_* (attitude: 3)
-		std::vector<int> indices;     // empty: all
-		PlumeOverride o;
-		bool hasType = false, hasScale = false, hasLength = false, hasBrightness = false;
-	};
-	const std::vector<Rule> &Rules (const std::string &cls);
-	std::map<std::string, std::vector<Rule>> rules;
-	std::map<std::string, bool> reentryLegacy; // (filled with the rules)
+	// (the THRUSTER and EXHAUST rules of Config/VK/Plumes/<class>.cfg are
+	// the core's, VesselFx.cpp: the client reads the class line ReentryLegacy)
+	std::map<std::string, bool> reentryLegacy;
 };
 
 /// One plume to draw (filled by the vessel visual)

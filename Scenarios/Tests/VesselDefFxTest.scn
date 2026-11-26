@@ -1,0 +1,56 @@
+BEGIN_HYPERDESC
+<h1>A vessel definition's engine look and sound</h1>
+The script writes a definition (Vessels/VdefFx in the build tree) whose
+thrusters declare their plume, sound, light and gimbal, and a vessel sound
+block, plus a Config/VK/Plumes and a Config/Sound file for the same class
+that the definition must win over field by field. Checked through the
+getters: the plumes the client is given (an exhaust's own plume over its
+thruster's, the file's fields where the definition is silent), the sound,
+the light following the thruster's level, the gimbal turning the thrust to
+a pitch command (the same way as the attitude thrusters turn it), and the
+exporter writing the keys back. The stock regression: Atlantis's main
+engines and an Atlantis SRB keep their Config/VK/Plumes settings, and the
+exporter writes them as resolved values (Script/Tests/VesselDefFxTest).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/VesselDefFxTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship REF
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET REF
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+REF:ShuttlePB
+  STATUS Orbiting Earth
+  RPOS 3221640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  AROT 110.000 -10.000 80.000
+END
+ATL:Atlantis
+  STATUS Orbiting Earth
+  RPOS 3241640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  AROT 110.000 -10.000 80.000
+  CONFIGURATION 3
+  GEAR 0 0.0000
+  CARGODOOR 0 0.0000
+END
+SRB:Atlantis_SRB
+  STATUS Orbiting Earth
+  RPOS 3261640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  AROT 110.000 -10.000 80.000
+END
+END_SHIPS

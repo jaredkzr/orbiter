@@ -5,6 +5,7 @@
 // Doc/VesselDef.md).
 
 #include "VesselDef.h"
+#include "VesselDefFx.h" // (fx lane)
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -801,13 +802,15 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 	}
 
 	// sections this build keeps but does not use yet
-	static const char *deferred[] = {"structure", "hydro", "sound", "actions", "logic", "collision", "plumes"};
+	static const char *deferred[] = {"structure", "hydro", "actions", "logic", "collision", "plumes"};
 	for (auto it = def.extra.begin(); it != def.extra.end(); ++it) {
+		if (it.key() == "sound") continue; // (fx lane: VesselDefFx)
 		bool known = false;
 		for (const char *d : deferred) if (it.key() == d) known = true;
 		if (known) c.Info(it.key(), "reserved for a later stage: kept, not used by this build");
 		else c.Warn(it.key(), "unknown key: kept, not used");
 	}
+	fx::Validate(def, findings); // (fx lane: engine look and sound keys, VesselDefFx.cpp)
 }
 
 // =====================================================================

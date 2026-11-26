@@ -151,7 +151,7 @@ set_tests_properties(Water.Hydro PROPERTIES TIMEOUT 120)
 
 # Vessel definitions (Vessels/<Class>/vessel.def): parse, validate, write
 add_executable(VesselDef.Format VesselDef.Format.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
 target_include_directories(VesselDef.Format PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(VesselDef.Format PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(VesselDef.Format Catch2::Catch2WithMain)
@@ -159,8 +159,17 @@ set_target_properties(VesselDef.Format PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${OR
 add_test(NAME VesselDef.Format COMMAND $<TARGET_FILE:VesselDef.Format>)
 set_tests_properties(VesselDef.Format PROPERTIES TIMEOUT 60)
 # ... and a command-line tool for them (check, fmt, mass, hash)
+# ... the engine look and sound keys (VesselDefFx)
+add_executable(VesselDef.Fx VesselDef.Fx.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
+target_include_directories(VesselDef.Fx PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+target_link_libraries(VesselDef.Fx Catch2::Catch2WithMain)
+set_target_properties(VesselDef.Fx PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME VesselDef.Fx COMMAND $<TARGET_FILE:VesselDef.Fx>)
+set_tests_properties(VesselDef.Fx PROPERTIES TIMEOUT 60)
+
 add_executable(VesselDefTool ${CMAKE_SOURCE_DIR}/Utils/VesselDefTool/VesselDefTool.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
 target_include_directories(VesselDefTool PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 set_target_properties(VesselDefTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 
@@ -537,6 +546,31 @@ if (ORBITER_TEST_EXE)
 			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 		)
 		set_tests_properties(Audio.MoonLiftoffCheck PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED AudioMoonLiftoff)
+
+		# A vessel definition's declared sound (VesselDefFx): three definitions
+		# alike but for their sound, each firing for 3 s, heard from 300 m -
+		# AudioDefPlain, AudioDefTune (its sound block's engine_level 0.1 over a
+		# Config/Sound file's 1.0), AudioDefThr (its thruster's sound level 0.1):
+		# the second and third 20 dB under the first (the definitions copied
+		# into the build tree, not shipped)
+		foreach(cls AudioDefPlain AudioDefTune AudioDefThr)
+			configure_file(${CMAKE_SOURCE_DIR}/Tests/Audio/DefSound/${cls}.def ${ORBITER_BINARY_ROOT_DIR}/Vessels/${cls}/vessel.def COPYONLY)
+		endforeach()
+		configure_file(${CMAKE_SOURCE_DIR}/Tests/Audio/DefSound/AudioDefTune.cfg ${ORBITER_BINARY_ROOT_DIR}/Config/Sound/AudioDefTune.cfg COPYONLY)
+		add_test(
+			NAME "Audio.DefSound"
+			COMMAND ${ORBITER_TEST_EXE} "--scenariox=${CMAKE_SOURCE_DIR}/Tests/Audio/DefSound.scn" "--fixedstep=0.02"
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Audio.DefSound PROPERTIES TIMEOUT 120 FIXTURES_SETUP AudioDefSound
+			ENVIRONMENT "ORBITER_AUDIO_RENDER=${ORBITER_BINARY_ROOT_DIR}/Audio.DefSound.wav;ORBITER_AUDIO_REALISM=physical;ORBITER_DAMAGE=0;ORBITER_AUDIO_CALLOUTS=0;ORBITER_AUDIO_AMBIENCE=0;ORBITER_AUDIO_RADIO=0")
+		add_test(
+			NAME "Audio.DefSoundCheck"
+			COMMAND ${AUDIO_ANALYZE} "${ORBITER_BINARY_ROOT_DIR}/Audio.DefSound.wav" --duration 13.5 --no-clip
+				--level 0.2:0.8:all:-inf:-90 --level 2.2:3.8:all:-35:-3 --level 6.2:7.8:all:-55:-23 --level 10.2:11.8:all:-55:-23
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Audio.DefSoundCheck PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED AudioDefSound)
 
 		# Contacts (Vessel::SoundContacts, ContactVoices: the recorded takes of
 		# Sound/Contacts, on by default): a delta-glider set down

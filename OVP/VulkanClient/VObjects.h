@@ -190,7 +190,7 @@ private:
 	std::vector<PlumeLight> plumeLights;
 	/// distant flames drawn as points of light this frame (CollectPlumes, RenderExhaust)
 	std::vector<PVtx> plumePoints;
-	void EmitSmoke (DWORD idx, int type, const struct PlumeDraw &pd, const struct PlumeInfo &info, double dt);
+	void EmitSmoke (DWORD idx, int type, const struct PlumeOverride &o, const struct PlumeDraw &pd, const struct PlumeInfo &info, double dt);
 	void AddPlumePoint (const struct PlumeInfo &info, int type);
 };
 
