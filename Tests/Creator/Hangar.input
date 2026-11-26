@@ -77,20 +77,23 @@ wait 5
 
 # the drop test: let go above where it stood, settles, back where it stood
 lua check ("held", ship ():get_flightstatus () % 2 == 1, "not landed in the hangar")
+lua alt_stood = ship ():get_altitude ()
 click @hangar.drop
 wait 5
 lua check ("dropping", ship ():get_flightstatus () % 2 == 0, "still landed")
 wait 1100
 lua check ("reset after the drop", ship ():get_flightstatus () % 2 == 1, "not landed again")
+lua check ("where it stood", math.abs (ship ():get_altitude () - alt_stood) < 0.3, string.format ("altitude %.2f, stood at %.2f", ship ():get_altitude (), alt_stood))
 
 # the test fire: the main engine burns, the ship stays put
 lua alt0 = ship ():get_altitude ()
 click @hangar.fire.main
 wait 20
 lua check ("firing", ship ():get_thrustergrouplevel (THGROUP.MAIN) > 0.99, tostring (ship ():get_thrustergrouplevel (THGROUP.MAIN)))
-lua check ("held while firing", math.abs (ship ():get_altitude () - alt0) < 0.5, string.format ("altitude %.2f -> %.2f", alt0, ship ():get_altitude ()))
+lua check ("held while firing", math.abs (ship ():get_altitude () - alt_stood) < 0.5, string.format ("altitude %.2f -> %.2f", alt0, ship ():get_altitude ()))
 wait 200
 lua check ("fire over", ship ():get_thrustergrouplevel (THGROUP.MAIN) < 0.01, tostring (ship ():get_thrustergrouplevel (THGROUP.MAIN)))
+lua check ("where it stood after the fire", math.abs (ship ():get_altitude () - alt_stood) < 0.3, string.format ("altitude %.2f, stood at %.2f", ship ():get_altitude (), alt_stood))
 
 # saving: the file, its picture
 lua check ("not saved yet", not def ():find ('"pitchup"'), "the file has the edits before Save")

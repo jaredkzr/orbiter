@@ -66,7 +66,7 @@ namespace creator {
 		std::string dropResult;
 		bool heldValid = false;
 		VESSELSTATUS2 held;        // where it stands (landed) or flies (orbit)
-		VESSELSTATUS2 heldFree;    // the same as a free flight state (global attitude): for the drop and the test fire
+		VESSELSTATUS2 fireState;   // in orbit: where a test fire started (it is put back there each step)
 		double fireT = 0;          // a test fire's time left [s] (0: none)
 		int fireGroup = 0;         // 0 main, 1 hover, 2 retro
 

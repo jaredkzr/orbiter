@@ -53,6 +53,11 @@ namespace {
 	constexpr double DROP_HEIGHT = 1.0;  // [m] the drop test lets go this far above where it stood
 	constexpr double DROP_MAX = 15.0;    // [s] the drop test gives up after this
 	constexpr double FIRE_TIME = 3.0;    // [s] a test fire
+	// (a free state set at the ground's height meets Orbiter's ground handling,
+	// which sets it on the bare terrain - under a base's flattened ground: a
+	// little above, it is free)
+	constexpr double FIRE_LIFT = 0.5;    // [m] a test fire holds the ship this far above where it stood
+	constexpr double RESET_LIFT = 0.2;   // [m] and back where it stood, from this far above
 
 	std::unique_ptr<HangarDlg> &Dlg () { static std::unique_ptr<HangarDlg> d; return d; }
 	std::string &Last () { static std::string s; return s; }
@@ -60,6 +65,44 @@ namespace {
 	Vector V (const Vec3 &a) { return Vector (a[0], a[1], a[2]); }
 
 	std::string ShipName () { return "HANGAR-" + std::to_string (H().serial); }
+
+	// Where the ship stands, in its planet's turning frame: a free state made
+	// from it at any time is the ship at rest on that spot now. (Setting a
+	// landed state again puts the ship on the bare terrain's elevation,
+	// under a base's flattened ground; and a free state kept from earlier is
+	// elsewhere: the Earth turns.)
+	struct Anchor {
+		Body *body = nullptr;
+		Vector p, v;      // position, velocity relative to the body, in its frame
+		Matrix R;         // the ship's attitude in the body's frame
+	} anchor;
+
+	void CaptureAnchor (Vessel *ship)
+	{
+		VESSEL *vi = ship->GetModuleInterface ();
+		anchor.body = (Body*)vi->GetSurfaceRef ();
+		if (!anchor.body) return;
+		const Matrix &Rb = anchor.body->GRot ();
+		anchor.p = tmul (Rb, ship->GPos () - anchor.body->GPos ());
+		anchor.v = tmul (Rb, ship->GVel () - anchor.body->GVel ());
+		anchor.R = transp (Rb) * ship->GRot ();
+	}
+
+	bool AnchoredState (VESSELSTATUS2 &s, double up = 0)
+	{
+		if (!anchor.body) return false;
+		memset (&s, 0, sizeof(s));
+		s.version = 2;
+		s.rbody = (OBJHANDLE)anchor.body;
+		const Matrix &Rb = anchor.body->GRot ();
+		Vector p = mul (Rb, anchor.p), v = mul (Rb, anchor.v);
+		p += p.unit () * up;
+		s.rpos = _V(p.x, p.y, p.z);
+		s.rvel = _V(v.x, v.y, v.z);
+		EulerAngles (Rb * anchor.R, s.arot);
+		s.status = 0;
+		return true;
+	}
 
 	void Status (const std::string &s, bool error = false)
 	{
@@ -275,28 +318,6 @@ namespace {
 		if (!v) return;
 		VESSEL *vi = v->GetModuleInterface ();
 		if (!vi) return;
-		// where it stands, once it stands
-		if (!h.heldValid && h.hold == Hangar::HELD && h.fireT <= 0) {
-			bool landed = (vi->GetFlightStatus () & 1) != 0;
-			if (h.env == ORBIT || landed) {
-				memset (&h.held, 0, sizeof(h.held));
-				h.held.version = 2;
-				vi->GetStatusEx (&h.held);
-				// (a landed state holds its attitude in the horizon's frame, its
-				// altitude in vrot: as a free state, the global attitude, at rest)
-				h.heldFree = h.held;
-				h.heldFree.status = 0;
-				h.heldFree.flag = 0;
-				EulerAngles (v->GRot (), h.heldFree.arot);
-				h.heldFree.vrot = _V(0, 0, 0);
-				h.heldValid = true;
-				// floating? (the waterline overlay)
-				double y, th, ph;
-				h.floatKnown = true;
-				h.floats = v->FloatTrim (y, th, ph);
-				h.floatDepth = y, h.floatPitch = th, h.floatRoll = ph;
-			}
-		}
 		// a ship just made from a mesh: its aerodynamics from its shape (then saved)
 		if (h.doc.fresh && h.heldValid) {
 			h.doc.fresh = false;
@@ -305,47 +326,76 @@ namespace {
 				if (h.doc.Save (err)) generic_vessel::SetDefOverride (h.doc.path, "");
 			}
 		}
-		// the test fire: the group burns, the ship is put back each step
-		if (h.fireT > 0) {
-			static const THGROUP_TYPE grp[3] = { THGROUP_MAIN, THGROUP_HOVER, THGROUP_RETRO };
-			h.fireT -= td.SimDT;
-			if (h.heldValid) {
-				VESSELSTATUS2 s = h.heldFree; // (free: its place, its velocity, no rotation)
-				vi->DefSetStateEx (&s);
-			}
-			vi->SetThrusterGroupLevel (grp[h.fireGroup], h.fireT > 0 ? 1.0 : 0.0);
-			if (h.fireT <= 0) { h.fireT = 0; ResetHold (); }
-		}
-		// the drop test: settled when at rest on the ground
-		if (h.hold == Hangar::DROPPING) {
-			h.dropT += td.SimDT;
-			VECTOR3 vel, vr;
-			vi->GetGroundspeedVector (FRAME_HORIZON, vel);
-			vi->GetAngularVel (vr);
-			bool still = length (vel) < 0.05 && length (vr) < 0.01 && (vi->GetFlightStatus () & 1 || vi->GetAltitude (ALTMODE_GROUND) < 50);
-			h.settleT = still ? h.settleT + td.SimDT : 0;
-			if (h.settleT > 1.0 || h.dropT > DROP_MAX) {
-				char buf[200];
-				double pitch = vi->GetPitch () * DEG, bank = vi->GetBank () * DEG;
-				if (h.dropT > DROP_MAX) snprintf (buf, sizeof(buf), "Still moving after %.0f s", DROP_MAX);
-				else if (std::fabs (bank) > 30 || std::fabs (pitch) > 45) snprintf (buf, sizeof(buf), "Tipped over: pitch %.0f°, bank %.0f°", pitch, bank);
-				else snprintf (buf, sizeof(buf), "Settled in %.1f s: the CG %.2f m above the ground, pitch %.1f°, bank %.1f°",
-					h.dropT, vi->GetAltitude (ALTMODE_GROUND), pitch, bank);
-				h.dropResult = buf;
-				h.hold = Hangar::SETTLED;
-				h.settleT = 0;
-				Status (buf);
-			}
-		} else if (h.hold == Hangar::SETTLED) {
-			h.settleT += td.SimDT;
-			if (h.settleT > 4.0) ResetHold (); // (then back where it stood)
-		}
 	}
 
 	// after the frame: a respawn asked for, the picture's next stage
 	void AfterFrame ()
 	{
 		Hangar &h = H();
+		// (the hold works here, after the frame, as the user interface's calls
+		// do: in the step, between the update and its end, a landed ship's
+		// and its planet's states are not of one time, and a state set there
+		// lands it 230 m off)
+		if (Vessel *v = Ship ()) {
+			VESSEL *vi = v->GetModuleInterface ();
+			// where it stands, once it stands - and again each step it stands
+			// held (the ground under it may come later: a base's flattened
+			// ground, finer elevation tiles)
+			if (h.hold == Hangar::HELD && h.fireT <= 0 && (h.env == GROUND ? (vi->GetFlightStatus () & 1) != 0 : !h.heldValid)) {
+				memset (&h.held, 0, sizeof(h.held));
+				h.held.version = 2;
+				vi->GetStatusEx (&h.held);
+				CaptureAnchor (v);
+				if (!h.heldValid) {
+					// floating? (the waterline overlay)
+					double y, th, ph;
+					h.floatKnown = true;
+					h.floats = v->FloatTrim (y, th, ph);
+					h.floatDepth = y, h.floatPitch = th, h.floatRoll = ph;
+				}
+				h.heldValid = true;
+			}
+			// the test fire: the group burns, the ship is put back each step
+			if (h.fireT > 0) {
+				static const THGROUP_TYPE grp[3] = { THGROUP_MAIN, THGROUP_HOVER, THGROUP_RETRO };
+				h.fireT -= td.SimDT;
+				if (h.heldValid) {
+					// (put back each step: on the ground, just above where it stood,
+					// at rest on the turning Earth (the anchor); in orbit, where the
+					// fire started)
+					VESSELSTATUS2 s = h.fireState;
+					if (h.env == GROUND) AnchoredState (s, FIRE_LIFT);
+					s.flag = 0;
+					vi->DefSetStateEx (&s);
+				}
+				vi->SetThrusterGroupLevel (grp[h.fireGroup], h.fireT > 0 ? 1.0 : 0.0);
+				if (h.fireT <= 0) { h.fireT = 0; ResetHold (); }
+			}
+			// the drop test: settled when at rest on the ground
+			if (h.hold == Hangar::DROPPING) {
+				h.dropT += td.SimDT;
+				VECTOR3 vel, vr;
+				vi->GetGroundspeedVector (FRAME_HORIZON, vel);
+				vi->GetAngularVel (vr);
+				bool still = length (vel) < 0.05 && length (vr) < 0.01 && (vi->GetFlightStatus () & 1 || vi->GetAltitude (ALTMODE_GROUND) < 50);
+				h.settleT = still ? h.settleT + td.SimDT : 0;
+				if (h.settleT > 1.0 || h.dropT > DROP_MAX) {
+					char buf[200];
+					double pitch = vi->GetPitch () * DEG, bank = vi->GetBank () * DEG;
+					if (h.dropT > DROP_MAX) snprintf (buf, sizeof(buf), "Still moving after %.0f s", DROP_MAX);
+					else if (std::fabs (bank) > 30 || std::fabs (pitch) > 45) snprintf (buf, sizeof(buf), "Tipped over: pitch %.0f°, bank %.0f°", pitch, bank);
+					else snprintf (buf, sizeof(buf), "Settled in %.1f s: the CG %.2f m above the ground, pitch %.1f°, bank %.1f°",
+						h.dropT, vi->GetAltitude (ALTMODE_GROUND), pitch, bank);
+					h.dropResult = buf;
+					h.hold = Hangar::SETTLED;
+					h.settleT = 0;
+					Status (buf);
+				}
+			} else if (h.hold == Hangar::SETTLED) {
+				h.settleT += td.SimDT;
+				if (h.settleT > 4.0) ResetHold (); // (then back where it stood)
+			}
+		}
 		// the picture: set the view, let it settle, a frame without the user interface, back
 		if (h.shot) {
 			h.shot++;
@@ -422,6 +472,8 @@ void ResetHold ()
 	vi->SetThrusterGroupLevel (THGROUP_HOVER, 0);
 	vi->SetThrusterGroupLevel (THGROUP_RETRO, 0);
 	VESSELSTATUS2 s = h.held;
+	if (h.env == ORBIT) { if (h.fireState.version == 2) s = h.fireState; }
+	else AnchoredState (s, RESET_LIFT); // (just above where it stood, at rest: it settles on its points)
 	s.flag = 0;
 	vi->DefSetStateEx (&s);
 }
@@ -432,10 +484,10 @@ void DropTest ()
 	Vessel *v = Ship ();
 	if (!v || !h.heldValid || h.env != GROUND) return;
 	VESSEL *vi = v->GetModuleInterface ();
-	VESSELSTATUS2 s = h.heldFree;
-	// (up from where it stood, at rest on the turning Earth)
-	VECTOR3 up = unit (s.rpos);
-	s.rpos += up * DROP_HEIGHT;
+	// (now - the Earth turns: a state from earlier is elsewhere - as a free
+	// state: the global attitude, at rest on the turning Earth, up 1 m)
+	VESSELSTATUS2 s;
+	if (!AnchoredState (s, DROP_HEIGHT)) return;
 	vi->DefSetStateEx (&s);
 	h.hold = Hangar::DROPPING;
 	h.dropT = h.settleT = 0;
@@ -450,6 +502,9 @@ void TestFire (int group)
 	if (h.hold != Hangar::HELD) ResetHold ();
 	h.fireGroup = group;
 	h.fireT = FIRE_TIME;
+	memset (&h.fireState, 0, sizeof(h.fireState));
+	h.fireState.version = 2;
+	Ship ()->GetModuleInterface ()->GetStatusEx (&h.fireState);
 }
 
 bool Save ()

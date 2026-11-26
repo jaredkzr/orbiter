@@ -289,6 +289,14 @@ tables). Angles in degrees with `Deg` in the key, slopes per radian.
   are logged).
 - `callback` (exporter only: not captured) creates no airfoil.
 
+**Made in the hangar** (creator mode, `Src/Orbiter/Creator`): "From the
+shape" aerodynamics (`VESSEL::GetAutoAero`, with a stability margin) are
+written as ordinary `flatplate` airfoils plus `body.crossSections` and
+`rotDrag`. The editor marks them with two keys the reader keeps as unknown
+keys (no validator note for these two): an airfoil's `"generated": "shape"`
+(made again when the mesh or the CG changes) and `aero.margin` (the margin
+used, a fraction of the mean chord, e.g. 0.03).
+
 ### Gear
 
 ```json

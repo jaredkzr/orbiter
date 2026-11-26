@@ -85,20 +85,26 @@ void CreatorPage::Scan ()
 	if (!creator::LastClass ().empty() && scanned == false) keep = creator::LastClass ();
 	ships.clear ();
 	std::error_code ec;
-	for (auto &e : fs::directory_iterator (creator::ShipsDir (), ec)) {
+	// (Vessels/, and the creator's folder if it is another: tests)
+	std::vector<std::string> roots = { "Vessels" };
+	if (creator::ShipsDir () != "Vessels") roots.push_back (creator::ShipsDir ());
+	for (const std::string &root : roots)
+	for (auto &e : fs::directory_iterator (root, ec)) {
 		if (!e.is_directory ()) continue;
 		std::string cls = e.path().filename().string();
-		std::string path = creator::ShipsDir () + "/" + cls + "/vessel.def";
+		std::string path = root + "/" + cls + "/vessel.def";
 		if (!fs::exists (path, ec)) continue;
+		if (std::any_of (ships.begin(), ships.end(), [&](const Ship &x) { return x.cls == cls; })) continue;
 		Ship s;
 		s.cls = cls;
+		s.dir = root + "/" + cls;
 		s.example = IsExample (cls);
 		vdef::VesselDef d;
 		std::vector<vdef::Finding> f;
 		if (vdef::ParseFile (path, d, f)) {
 			s.title = d.meta.title;
 			s.description = d.meta.description;
-			if (!d.meta.thumbnail.empty()) s.thumbnail = creator::ShipsDir () + "/" + cls + "/" + d.meta.thumbnail;
+			if (!d.meta.thumbnail.empty()) s.thumbnail = s.dir + "/" + d.meta.thumbnail;
 			for (const creator::Check &c : creator::RunChecks (d))
 				if (c.level == creator::Check::ERROR) s.errors++;
 				else if (c.level == creator::Check::WARNING) s.warnings++;
@@ -155,6 +161,7 @@ void CreatorPage::DrawList (Result &res)
 	if (ui::PrimaryButton (ICON_LC_PLUS "  New ship from a mesh", ImVec2(-FLT_MIN, bh))) {
 		newShip = true;
 		newError.clear ();
+		titleAuto = true;
 	}
 	ImGui::PopStyleVar ();
 	uianchor::SetItem ("creator.new");
@@ -259,7 +266,7 @@ void CreatorPage::DrawPreview (Result &res)
 	ui::PopFont ();
 	ui::PushFont (f.mono, ui::SIZE_SMALL);
 	ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::TEXT_DIM));
-	ImGui::Text ("%s/%s/vessel.def", creator::ShipsDir ().c_str(), s.cls.c_str());
+	ImGui::Text ("%s/vessel.def", s.dir.c_str());
 	ImGui::PopStyleColor ();
 	ui::PopFont ();
 	ImGui::Dummy (ImVec2(0, ui::Px (4)));
@@ -316,7 +323,7 @@ void CreatorPage::DrawPreview (Result &res)
 		vdef::VesselDef d;
 		std::vector<vdef::Finding> fd;
 		std::string rel, err;
-		if (!vdef::ParseFile (creator::ShipsDir () + "/" + s.cls + "/vessel.def", d, fd)) status = "Cannot read the ship's definition", statusError = true;
+		if (!vdef::ParseFile (s.dir + "/vessel.def", d, fd)) status = "Cannot read the ship's definition", statusError = true;
 		else if (!creator::WriteFlight (s.cls, d, creator::GROUND, flyWhere, 1.0, rel, err)) status = err, statusError = true;
 		else { flight = rel; res = FLY; }
 	}
@@ -331,8 +338,8 @@ void CreatorPage::DrawPreview (Result &res)
 	ImGui::SameLine ();
 	if (ui::SecondaryButton (ICON_LC_FOLDER "  Files", ImVec2(b3 * 0.6f, bh))) {
 		std::error_code ec;
-		std::string cmd = "xdg-open \"" + fs::absolute (creator::ShipsDir () + "/" + s.cls, ec).string () + "\" >/dev/null 2>&1 &";
-		if (std::system (cmd.c_str ()) != 0) status = creator::ShipsDir () + "/" + s.cls + "/", statusError = false;
+		std::string cmd = "xdg-open \"" + fs::absolute (s.dir, ec).string () + "\" >/dev/null 2>&1 &";
+		if (std::system (cmd.c_str ()) != 0) status = s.dir + "/", statusError = false;
 	}
 	ImGui::SameLine ();
 	ImGui::PushStyleVar (ImGuiStyleVar_FrameRounding, ui::Px (8));
@@ -351,14 +358,14 @@ bool CreatorPage::Duplicate (const std::string &from, const std::string &to, std
 	if (!creator::ValidClassName (to)) { err = "A class name is letters, digits, _ and -"; return false; }
 	std::error_code ec;
 	if (fs::exists (creator::ShipsDir () + "/" + to, ec) || !generic_vessel::DefPath (to.c_str()).empty()) { err = creator::ShipsDir () + "/" + to + " exists already"; return false; }
-	fs::copy (creator::ShipsDir () + "/" + from, creator::ShipsDir () + "/" + to, fs::copy_options::recursive, ec);
+	fs::copy (from, creator::ShipsDir () + "/" + to, fs::copy_options::recursive, ec);
 	if (ec) { err = "Cannot copy the folder: " + ec.message (); return false; }
 	vdef::VesselDef d;
 	std::vector<vdef::Finding> f;
 	std::string path = creator::ShipsDir () + "/" + to + "/vessel.def";
 	if (!vdef::ParseFile (path, d, f)) { err = "Cannot read the copy's definition"; return false; }
 	d.className = to;
-	d.meta.title = (d.meta.title.empty () ? from : d.meta.title) + " (copy)";
+	d.meta.title = (d.meta.title.empty () ? fs::path (from).filename ().string () : d.meta.title) + " (copy)";
 	if (!vdef::WriteFile (path, d)) { err = "Cannot write " + path; return false; }
 	return true;
 }
@@ -399,7 +406,7 @@ void CreatorPage::DrawDuplicate ()
 	if (ui::SecondaryButton ("Cancel", ImVec2(bw, bh))) dupOpen = false;
 	ImGui::SameLine ();
 	if (ui::PrimaryButton (ICON_LC_COPY "  Duplicate", ImVec2(bw, bh))) {
-		if (Duplicate (s.cls, dupName, dupError)) {
+		if (Duplicate (s.dir, dupName, dupError)) {
 			std::string to = dupName;
 			dupOpen = false;
 			scanned = false;
@@ -449,7 +456,7 @@ void CreatorPage::SelectMesh (const std::string &name)
 	std::error_code ec;
 	for (int i = 2; fs::exists (creator::ShipsDir () + "/" + cls, ec); i++) cls = base + std::to_string (i);
 	snprintf (className, sizeof(className), "%s", cls.c_str());
-	snprintf (title, sizeof(title), "%s", cls.c_str());
+	if (titleAuto) snprintf (title, sizeof(title), "%s", cls.c_str());
 }
 
 bool CreatorPage::CreateShip (std::string &err)
@@ -577,14 +584,15 @@ void CreatorPage::DrawNewShip (Result &res)
 	ImGui::BeginGroup ();
 	FieldLabel ("Class (the folder's name)");
 	ImGui::SetNextItemWidth (half);
-	ImGui::InputText ("##ccls", className, sizeof(className));
+	bool clsEdited = ImGui::InputText ("##ccls", className, sizeof(className));
 	uianchor::SetItem ("creator.new.class");
+	if (clsEdited && titleAuto) snprintf (title, sizeof(title), "%s", className); // (the title follows until it is typed)
 	ImGui::EndGroup ();
 	NextColumn ();
 	ImGui::BeginGroup ();
 	FieldLabel ("Title");
 	ImGui::SetNextItemWidth (half);
-	ImGui::InputText ("##ctitle", title, sizeof(title));
+	if (ImGui::InputText ("##ctitle", title, sizeof(title))) titleAuto = false;
 	ImGui::EndGroup ();
 	ImGui::BeginGroup ();
 	FieldLabel ("Empty mass");

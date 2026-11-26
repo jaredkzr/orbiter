@@ -43,7 +43,7 @@ public:
 	void ReleaseResources ();
 
 	struct Ship {
-		std::string cls, title, description, thumbnail;
+		std::string cls, dir, title, description, thumbnail; // (dir: its folder, Vessels/<cls>)
 		bool example = false;
 		int errors = 0, warnings = 0;
 		double full = 0, fuel = 0, dv = 0, twr = 0;
@@ -91,6 +91,7 @@ private:
 	float mass = 0;                // [kg] (estimated, editable)
 	char className[64] = "";
 	char title[64] = "";
+	bool titleAuto = true;         // (the title follows the class until typed)
 	int hangarEnv = 0;
 	bool copyMesh = true;
 	std::string newError;
