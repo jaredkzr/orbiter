@@ -240,7 +240,7 @@ static const char *BEHAVIOUR = R"({
     {"id": "spin", "key": "Alt+R", "do": {"play": "radar"}},
     {"id": "ullage", "do": {"thrusterGroup": "ullage", "level": 1}},
     {"id": "mode", "do": {"set": "state:mode", "value": 2}} ],
-  "logic": {"state": [ {"id": "mode", "type": "int", "default": 1} ]}
+  "states": [ {"id": "mode", "type": "int", "initial": 1} ]
 })";
 
 TEST_CASE("Channel expressions parse and evaluate", "[VesselDef][Expr]")
@@ -289,6 +289,21 @@ TEST_CASE("Key names", "[VesselDef][Keys]")
 	REQUIRE(ParseKey("Alt+Ctrl+F12", k, err));
 	CHECK((k.code == 0x58 && k.ctrl && k.alt));
 	CHECK(KeyLabel(k) == "Ctrl+Alt+F12");
+	// Orbiter's own keys (the default keymap)
+	REQUIRE(ParseKey("T", k, err));
+	CHECK(std::string(OrbiterKeyFunction(k)) == "IncSimSpeed");
+	REQUIRE(ParseKey("Ctrl+Num +", k, err));
+	CHECK(std::string(OrbiterKeyFunction(k)) == "IncMainThrust");
+	for (const char *s : {"[", "Num *", "Ctrl+Print", "PgDn", "Ctrl+Alt+Down", "Alt+F9", "Num 5"}) {
+		INFO(s);
+		REQUIRE(ParseKey(s, k, err));
+		CHECK(OrbiterKeyFunction(k) != nullptr);
+	}
+	for (const char *s : {"G", "K", "B", "Ctrl+B", "Ctrl+N", "Ctrl+Y", "Ctrl+L"}) { // (DGDef's)
+		INFO(s);
+		REQUIRE(ParseKey(s, k, err));
+		CHECK(OrbiterKeyFunction(k) == nullptr);
+	}
 	CHECK_FALSE(ParseKey("Hyper+G", k, err));
 	CHECK_FALSE(ParseKey("Banana", k, err));
 }
@@ -300,6 +315,9 @@ TEST_CASE("Mesh group labels", "[VesselDef][Labels]")
 	CHECK(l["NWheelStrut1"] == 97);
 	CHECK(l["LUAileron1"] == 30);
 	CHECK(l["NConeDock"] == 51);
+	// the DG's mesh without scramjets: the same groups, the same labels (metadata only)
+	auto ns = ReadMeshGroupLabels(std::string(SOURCE_DIR) + "/Src/Vessel/DeltaGlider/Meshes/deltaglider_ns.msh");
+	CHECK(ns == l);
 	CHECK(ReadMeshGroupLabels("/no/such/file.msh").empty());
 }
 
@@ -327,6 +345,7 @@ TEST_CASE("Behaviour parses, validates and writes back", "[VesselDef][Behaviour]
 	CHECK(*d.actions[3].effects[0].value == 1);
 	CHECK(States(d).size() == 1);
 	CHECK(States(d)[0].value == 1);
+	CHECK(d.states[0].type == "int");
 	// written back: the same definition
 	VesselDef d2;
 	std::vector<Finding> f2;
@@ -352,6 +371,8 @@ TEST_CASE("Behaviour errors name the element", "[VesselDef][Behaviour]")
 	sub("\"thrusterGroup\": \"ullage\"", "\"thrusterGroup\": \"nogroup\"");
 	sub("\"sound\": \"gear\"", "\"sound\": \"klaxon\"");
 	sub("\"positions\": 3, \"initial\": 2", "\"positions\": 3, \"initial\": 5");
+	sub("\"key\": \"G\"", "\"key\": \"Ctrl+P\"");
+	sub("{\"id\": \"mode\", \"type\": \"int\", \"initial\": 1}", "{\"id\": \"mode\", \"type\": \"int\", \"initial\": 1.5}");
 	VesselDef d;
 	std::vector<Finding> f;
 	REQUIRE(Parse(t, d, f));
@@ -365,6 +386,8 @@ TEST_CASE("Behaviour errors name the element", "[VesselDef][Behaviour]")
 	CHECK(HasPath(f, Finding::ERROR, "actions/ullage/do/thrusterGroup"));
 	CHECK(HasPath(f, Finding::ERROR, "animations/gear/sound"));
 	CHECK(HasPath(f, Finding::ERROR, "switches/land/initial"));
+	CHECK(HasPath(f, Finding::WARNING, "actions/gear/key")); // (Ctrl+P: Orbiter's Pause)
+	CHECK(HasPath(f, Finding::ERROR, "states/mode/initial"));
 	// an action without "do"
 	VesselDef d2;
 	std::vector<Finding> f2;

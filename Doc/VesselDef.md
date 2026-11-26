@@ -66,6 +66,7 @@ parser `Src/Orbiter/VesselDefExpr.{h,cpp}`. Unit tests:
 | `lights` | [Light] | | beacons, point and spot lights |
 | `animations` | [Animation] | | mesh animations |
 | `switches` | [Switch] | | crew switches (`switch:<id>`) |
+| `states` | [State] | | values of the vessel's own (`state:<id>`) |
 | `actions` | [Action] | | what keys (and later panels) do |
 | `cockpit` | Cockpit | | camera |
 
@@ -346,7 +347,7 @@ and on). Toggling steps to the next position, round.
 |---|---|---|
 | `id` | string | required |
 | `label` | string | the key sheet's text (default the id) |
-| `key` | string or [string] | `G`, `Ctrl+B`, `Shift+Num 0`, `Alt+F1`, `Num .`, `Space`, `Up` ... (Orbiter's keymap names such as `NUMPAD0` too); modifiers `Ctrl+`, `Alt+`, `Shift+` must match exactly |
+| `key` | string or [string] | `G`, `Ctrl+B`, `Shift+Num 0`, `Alt+F1`, `Num .`, `Space`, `Up` ... (Orbiter's keymap names such as `NUMPAD0` too); modifiers `Ctrl+`, `Alt+`, `Shift+` must match exactly. The validator warns when a key is one of Orbiter's own (default keymap): the vessel's action would take it |
 | `do` | object or [object] | the effects, in order |
 | `enabledWhen` | string | a channel expression; the key does nothing while it does not hold |
 | `event` | string | the flight recorder's event type (default `ACTION`) |
@@ -379,7 +380,7 @@ A **channel** is one named value of the vessel:
 |---|---|
 | `anim:<id>` | the animation's state, 0..1 |
 | `switch:<id>` | the switch's position |
-| `state:<id>` | a `logic.state` value |
+| `state:<id>` | a `states` value |
 | `thruster:<id>` | the thruster's level |
 | `group:<name>` | a thruster group's level (`main`, `retro`, `hover`, RCS names, user groups) |
 | `tank:<id>` | the tank's fill, 0..1 |
@@ -397,9 +398,12 @@ checks the syntax and that every channel exists. Bindings are evaluated
 after each step; a drag element's value lives in a slot the vessel owns
 (the core reads it by pointer), so nothing outside the vessel dangles.
 
-**State values** are declared under `logic.state` (stage 3 lets Lua set
-them; actions can already): `[{"id": "mode", "type": "int",
-"default": 0, "saved": true}]`.
+**State values** are declared in the top-level `states` list and work
+without Lua (actions set them; stage 3 lets Lua set them too; a script's
+own saved state is declared here as well):
+`"states": [{"id": "mode", "label": "Flight mode", "type": "int", "initial": 0, "saved": true}]`.
+`type` is `number` (default), `int` or `bool` (0/1; `initial` may be
+true/false); `saved` (default true) writes `STATE <id> <v>`.
 
 **From code:** `oapiVesselChannel (hVessel, name, &value)`,
 `oapiSetVesselChannel (hVessel, name, value)` (`anim:` sets the target:

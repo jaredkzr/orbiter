@@ -444,6 +444,18 @@ void ReadSwitch (const json &j, const std::string &p, Ctx &c, Switch &w)
 	w.extra = o.Rest();
 }
 
+void ReadState (const json &j, const std::string &p, Ctx &c, State &s)
+{
+	Obj o(j, p, c);
+	o.Str("id", s.id, true);
+	o.Str("label", s.label);
+	o.Str("type", s.type);
+	if (o.Has("initial") && o.j["initial"].is_boolean()) { bool b = false; o.Bool("initial", b); s.initial = b ? 1 : 0; }
+	else o.Num("initial", s.initial);
+	o.Bool("saved", s.saved);
+	s.extra = o.Rest();
+}
+
 void ReadEffect (const json &j, const std::string &p, Ctx &c, ActionEffect &e)
 {
 	Obj o(j, p, c);
@@ -539,6 +551,7 @@ bool Parse (const std::string &text, VesselDef &def, std::vector<Finding> &findi
 	o.List("lights", [&](const json &x, const std::string &p) { Light v; ReadLight(x, p, c, v); def.lights.push_back(std::move(v)); });
 	o.List("animations", [&](const json &x, const std::string &p) { Animation v; ReadAnimation(x, p, c, v); def.animations.push_back(std::move(v)); });
 	o.List("switches", [&](const json &x, const std::string &p) { Switch v; ReadSwitch(x, p, c, v); def.switches.push_back(std::move(v)); });
+	o.List("states", [&](const json &x, const std::string &p) { State v; ReadState(x, p, c, v); def.states.push_back(std::move(v)); });
 	o.List("actions", [&](const json &x, const std::string &p) { Action v; ReadAction(x, p, c, v); def.actions.push_back(std::move(v)); });
 	o.Sub("cockpit", [&](const json &x, const std::string &p) {
 		Obj co(x, p, c);
@@ -642,6 +655,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 	UniqueIds(def.lights, "lights", c);
 	UniqueIds(def.animations, "animations", c);
 	UniqueIds(def.switches, "switches", c);
+	UniqueIds(def.states, "states", c);
 	UniqueIds(def.actions, "actions", c);
 	// channel expressions
 	auto expr = [&](const std::string &path, const std::string &text) {
@@ -905,6 +919,14 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		else if (w.initial < 0 || w.initial > w.positions - 1) c.Error(p + "/initial", "must be within 0.." + std::to_string(w.positions - 1));
 	}
 
+	// states
+	for (const auto &st : def.states) {
+		std::string p = "states/" + st.id;
+		if (!OneOf(st.type, {"number", "int", "bool"})) c.Error(p + "/type", "must be number, int or bool");
+		else if (st.type == "bool" && st.initial != 0 && st.initial != 1) c.Error(p + "/initial", "a bool is 0 or 1 (false or true)");
+		else if (st.type == "int" && st.initial != std::floor(st.initial)) c.Error(p + "/initial", "an int has no fraction");
+	}
+
 	// actions
 	{
 		std::set<std::string> states;
@@ -917,6 +939,8 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 				Key key; std::string err;
 				if (!ParseKey(k, key, err)) { c.Error(p + "/key", err); continue; }
 				std::string lbl = KeyLabel(key);
+				if (const char *fn = OrbiterKeyFunction(key))
+					c.Warn(p + "/key", lbl + " is Orbiter's key for " + fn + ": the vessel's action takes it from Orbiter while the vessel has the focus");
 				auto it = keyOwner.find(lbl);
 				if (it != keyOwner.end()) c.Warn(p + "/key", lbl + " is also action \"" + it->second + "\"'s key: only the first one listed runs");
 				else keyOwner[lbl] = a.id;
@@ -943,7 +967,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 					if (!def.FindSwitch(t.substr(7))) c.Error(ep, "no switch \"" + t.substr(7) + "\"");
 					if (e.op == "play" || e.op == "stop") c.Error(ep, e.op + " runs an animation, not a switch");
 				} else if (t.compare(0, 6, "state:") == 0) {
-					if (!states.count(t.substr(6))) c.Error(ep, "no state \"" + t.substr(6) + "\" (logic.state)");
+					if (!states.count(t.substr(6))) c.Error(ep, "no state \"" + t.substr(6) + "\"");
 					if (e.op == "play" || e.op == "stop") c.Error(ep, e.op + " runs an animation, not a state");
 				} else {
 					if (t.compare(0, 5, "anim:") == 0) t = t.substr(5);
@@ -1299,6 +1323,21 @@ json ToJson (const VesselDef &d)
 			l.push_back(x);
 		}
 		o["switches"] = l;
+	}
+
+	if (!d.states.empty()) {
+		json l = json::array();
+		for (const auto &st : d.states) {
+			json x = json::object();
+			x["id"] = st.id;
+			if (!st.label.empty()) x["label"] = st.label;
+			if (st.type != "number") x["type"] = st.type;
+			if (st.initial != 0.0) x["initial"] = st.initial;
+			if (!st.saved) x["saved"] = false;
+			Extra(x, st.extra);
+			l.push_back(x);
+		}
+		o["states"] = l;
 	}
 
 	if (!d.actions.empty()) {

@@ -170,20 +170,9 @@ const char *const FLIGHT_CHANNELS[] = {
 std::vector<StateDecl> States (const VesselDef &def)
 {
 	std::vector<StateDecl> r;
-	auto it = def.extra.find("logic");
-	if (it == def.extra.end() || !it->is_object()) return r;
-	auto st = it->find("state");
-	if (st == it->end() || !st->is_array()) return r;
-	for (const auto &e : *st) {
-		if (!e.is_object() || !e.contains("id") || !e["id"].is_string()) continue;
+	for (const auto &st : def.states) {
 		StateDecl d;
-		d.id = e["id"].get<std::string>();
-		if (e.contains("type") && e["type"].is_string()) d.type = e["type"].get<std::string>();
-		if (e.contains("default")) {
-			if (e["default"].is_number()) d.value = e["default"].get<double>();
-			else if (e["default"].is_boolean()) d.value = e["default"].get<bool>() ? 1 : 0;
-		}
-		if (e.contains("saved") && e["saved"].is_boolean()) d.saved = e["saved"].get<bool>();
+		d.id = st.id; d.type = st.type; d.value = st.initial; d.saved = st.saved;
 		r.push_back(d);
 	}
 	return r;
@@ -321,6 +310,114 @@ std::string KeyLabel (const Key &key)
 	char buf[16];
 	snprintf(buf, sizeof(buf), "key 0x%02X", key.code);
 	return m + buf;
+}
+
+// Orbiter's default keymap (Src/Orbiter/Keymap.cpp, lkeyspec), as key
+// labels: a vessel's key shadows these (the focus vessel gets a key first)
+namespace {
+const struct { const char *key, *fn; } ORBITER_KEYS[] = {
+	{"Alt+Left", "CockpitCamRotateLeft"},
+	{"Alt+Right", "CockpitCamRotateRight"},
+	{"Alt+Up", "CockpitCamRotateUp"},
+	{"Alt+Down", "CockpitCamRotateDown"},
+	{"Ctrl+Alt+Down", "CockpitCamDontLean"},
+	{"Ctrl+Alt+Up", "CockpitCamLeanForward"},
+	{"Ctrl+Alt+Left", "CockpitCamLeanLeft"},
+	{"Ctrl+Alt+Right", "CockpitCamLeanRight"},
+	{"Home", "CockpitResetCam"},
+	{"Left", "PanelShiftLeft / GroundCamTiltLeft"},
+	{"Right", "PanelShiftRight / GroundCamTiltRight"},
+	{"Up", "PanelShiftUp / GroundCamTiltUp"},
+	{"Down", "PanelShiftDown / GroundCamTiltDown"},
+	{"Ctrl+Left", "PanelSwitchLeft / TrackCamRotateLeft"},
+	{"Ctrl+Right", "PanelSwitchRight / TrackCamRotateRight"},
+	{"Ctrl+Up", "PanelSwitchUp / TrackCamRotateUp"},
+	{"Ctrl+Down", "PanelSwitchDown / TrackCamRotateDown"},
+	{"PgDn", "TrackCamAdvance"},
+	{"PgUp", "TrackCamRetreat"},
+	{"Ctrl+Num +", "IncMainThrust"},
+	{"Ctrl+Num -", "DecMainThrust"},
+	{"Num *", "KillMainRetroThrust"},
+	{"Num +", "OverrideFullMainThrust"},
+	{"Num -", "OverrideFullRetroThrust"},
+	{"Num 0", "IncHoverThrust"},
+	{"Num .", "DecHoverThrust"},
+	{"Ctrl+Num /", "RCSEnable"},
+	{"Num /", "RCSMode"},
+	{"Num 2", "RCSPitchUp / RCSUp"},
+	{"Num 8", "RCSPitchDown / RCSDown"},
+	{"Num 1", "RCSYawLeft / RCSLeft"},
+	{"Num 3", "RCSYawRight / RCSRight"},
+	{"Num 4", "RCSBankLeft"},
+	{"Num 6", "RCSBankRight / RCSForward"},
+	{"Num 9", "RCSBack"},
+	{"Ctrl+Num 2", "LPRCSPitchUp / LPRCSUp"},
+	{"Ctrl+Num 8", "LPRCSPitchDown / LPRCSDown"},
+	{"Ctrl+Num 1", "LPRCSYawLeft / LPRCSLeft"},
+	{"Ctrl+Num 3", "LPRCSYawRight / LPRCSRight"},
+	{"Ctrl+Num 4", "LPRCSBankLeft"},
+	{"Ctrl+Num 6", "LPRCSBankRight / LPRCSForward"},
+	{"Ctrl+Num 9", "LPRCSBack"},
+	{"A", "NMHoldAltitude"},
+	{"L", "NMHLevel"},
+	{"[", "NMPrograde"},
+	{"]", "NMRetrograde"},
+	{";", "NMNormal"},
+	{"'", "NMAntinormal"},
+	{"Num 5", "NMKillrot"},
+	{"Ctrl+D", "Undock"},
+	{"Del", "IncElevatorTrim"},
+	{"Ins", "DecElevatorTrim"},
+	{",", "WheelbrakeLeft"},
+	{".", "WheelbrakeRight"},
+	{"Ctrl+H", "HUD"},
+	{"H", "HUDMode"},
+	{"Ctrl+R", "HUDReference"},
+	{"Ctrl+Alt+R", "HUDTarget"},
+	{"Alt+H", "HUDColour"},
+	{"T", "IncSimSpeed"},
+	{"R", "DecSimSpeed"},
+	{"X", "IncFOV"},
+	{"Z", "DecFOV"},
+	{"Ctrl+X", "StepIncFOV"},
+	{"Ctrl+Z", "StepDecFOV"},
+	{"F4", "MainMenu"},
+	{"Alt+F1", "DlgHelp"},
+	{"Ctrl+F1", "DlgCamera"},
+	{"Ctrl+F2", "DlgSimspeed"},
+	{"Ctrl+F4", "DlgCustomCmd"},
+	{"Ctrl+F9", "DlgVisualHelpers"},
+	{"Ctrl+F5", "DlgRecorder"},
+	{"Ctrl+I", "DlgInfo"},
+	{"Ctrl+M", "DlgMap"},
+	{"F1", "ToggleCamInternal"},
+	{"F2", "ToggleTrackMode"},
+	{"F8", "TogglePanelMode"},
+	{"F9", "TogglePlanetarium"},
+	{"Alt+F9", "ToggleSurfaceLabels"},
+	{"Ctrl+C", "ToggleRecPlay"},
+	{"Ctrl+P", "Pause"},
+	{"Ctrl+S", "Quicksave"},
+	{"Ctrl+Q", "Quit"},
+	{"F3", "DlgSelectVessel"},
+	{"Ctrl+F3", "SelectPrevVessel"},
+	{"Ctrl+Print", "DlgCapture"},
+	{"F6", "DlgOptions"},
+	{"M", "MapView"},
+	{"F5", "Replay"},
+};
+} // namespace
+
+const char *OrbiterKeyFunction (const Key &key)
+{
+	static std::vector<std::pair<Key, const char*>> keys;
+	if (keys.empty())
+		for (const auto &k : ORBITER_KEYS) {
+			Key x; std::string err;
+			if (ParseKey(k.key, x, err)) keys.push_back({x, k.fn});
+		}
+	for (const auto &k : keys) if (k.first == key) return k.second;
+	return nullptr;
 }
 
 // =====================================================================
