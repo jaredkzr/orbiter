@@ -801,6 +801,7 @@ void SuperVessel::CollectGroundContacts (const StateVectors &s, const StateVecto
 void SuperVessel::Update (bool force)
 {
 	stepStart.Set (*s0); // (StartState: s0 is s1, at the step's end once updated)
+	breaking = false;
 	DWORD i;
 	bool grot_changed = false;
 	bool el_updated = false;;

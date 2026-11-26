@@ -235,6 +235,12 @@ protected:
 
 	virtual void WakeFromContact () {}
 
+	virtual bool StackBreaking () const { return false; }
+	virtual bool IsStack () const { return false; } // (a SuperVessel)
+	// A docked stack whose docks failed under the step's contacts or water
+	// (StackBreak.h): it does not take their response; it comes apart after
+	// the update and its pieces meet the impact on their own
+
 	virtual bool InPlayback () const { return false; }
 
 	virtual double CollisionRadius () const { return -1.0; }

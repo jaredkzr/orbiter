@@ -113,7 +113,7 @@ void Forces (const Model &m, const Surface &s, const Body &b, Result &r, double 
 	// next is found, as the contact solver does, so that together they can't
 	// reverse the body's motion through the water)
 	Vector vv (b.v), wl (mul (b.R, b.w));
-	const double hc = m.h, vc = hc * hc * hc;
+	auto cellSize = [&](const Cell &c) { return c.s > 0.0 ? c.s : m.h; }; // (a stack's cells: each its vessel's size)
 	Vector F, T; // (local frame; T about the CG)
 	auto add = [&](const Vector &f, const Vector &p, int part, bool drag) {
 		F += f;
@@ -133,6 +133,7 @@ void Forces (const Model &m, const Surface &s, const Body &b, Result &r, double 
 	depth.resize (m.cells.size());
 	for (size_t i = 0; i < m.cells.size(); i++) {
 		const Cell &c = m.cells[i];
+		const double hc = cellSize (c), vc = hc * hc * hc;
 		Vector p (b.x + mul (b.R, c.c));
 		double d = s.Height (p.x, p.z) - p.y;
 		depth[i] = d;
@@ -146,9 +147,10 @@ void Forces (const Model &m, const Surface &s, const Body &b, Result &r, double 
 		// (heave damping per unit waterplane area: ZETA of critical for the heave)
 		double ca = 2.0 * ZETA * sqrt (s.rho * s.g * M / awp);
 		for (size_t i = 0; i < m.cells.size(); i++) {
+			const Cell &c = m.cells[i];
+			const double hc = cellSize (c);
 			double f = 0.5 + depth[i] / hc;
 			if (f <= 0.0 || f >= 1.0) continue;
-			const Cell &c = m.cells[i];
 			Vector p (b.x + mul (b.R, c.c));
 			Vector rc (p - xcg);
 			double vr = (vv + crossp (wl, rc)).y - s.Vel (p.x, p.z, 0.0).y;
@@ -172,9 +174,10 @@ void Forces (const Model &m, const Surface &s, const Body &b, Result &r, double 
 		{
 			double Ix = 0.0, Iz = 0.0, Sx = 0.0, Sz = 0.0;
 			for (size_t i = 0; i < m.cells.size(); i++) {
+				const Cell &c = m.cells[i];
+				const double hc = cellSize (c);
 				double f = 0.5 + depth[i] / hc;
 				if (f <= 0.0 || f >= 1.0) continue;
-				const Cell &c = m.cells[i];
 				Vector p (b.x + mul (b.R, c.c));
 				Vector rc (p - xcg);
 				double a = c.w * hc * hc;

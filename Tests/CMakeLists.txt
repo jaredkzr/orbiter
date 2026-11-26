@@ -416,6 +416,13 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.VesselDefLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED VdefRoundtrip)
 	set_tests_properties(Scenario.WaterSinkTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 	set_tests_properties(Scenario.WaterWarpTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0")
+	# docked stacks (StackBreak.h): crashing - apart at their docks with the
+	# damage model on (Damage.StackCrashTest), whole without - and afloat
+	# on a calm sea
+	set_tests_properties(Scenario.StackCrashTest PROPERTIES TIMEOUT 180)
+	set_tests_properties(Scenario.StackFloatTest PROPERTIES TIMEOUT 180 ENVIRONMENT "ORBITER_SEA_WIND=0")
+	# the Shuttle's ascent through booster and tank separation (no stack torn apart by staging)
+	set_tests_properties(Scenario.StackAscentTest PROPERTIES TIMEOUT 300)
 	# (the destruction test needs the damage model on)
 	set_tests_properties(Scenario.DestructionTest Scenario.FocusLossTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=1")
 	# the Shuttle's boosters into the sea at time acceleration, damage model on

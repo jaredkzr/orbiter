@@ -33,6 +33,7 @@ namespace hydro {
 		Vector c;      ///< centre of its filled share (body frame)
 		double w;      ///< filled share of the cube (0-1: cut by the hulls' faces)
 		int part;      ///< structural part (-1: none)
+		double s = 0.0;///< its cube's size [m] (0: the model's h; a docked stack's model joins its vessels' models)
 	};
 
 	struct Panel {

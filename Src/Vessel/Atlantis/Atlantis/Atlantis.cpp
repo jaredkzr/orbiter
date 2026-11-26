@@ -1658,6 +1658,20 @@ void Atlantis::clbkPostCreation ()
 }
 
 // --------------------------------------------------------------
+// A dock engaged or released: the tank torn away (a crash with the damage
+// model on: the stack comes apart at its docks) is no longer ours, nor its
+// propellant (the tank may be deleted); as at separation
+// --------------------------------------------------------------
+void Atlantis::clbkDockEvent (int dock, OBJHANDLE mate)
+{
+	if (!mate && dock == 1 && pET) {
+		pET = NULL;
+		EnableSSME (false);
+		SetDefaultPropellantResource (ph_oms);
+	}
+}
+
+// --------------------------------------------------------------
 // Vessel gains or loses input focus
 // --------------------------------------------------------------
 void Atlantis::clbkFocusChanged (bool getfocus, OBJHANDLE newv, OBJHANDLE oldv)

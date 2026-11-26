@@ -41,6 +41,10 @@
 
 #include "Vesselbase.h"
 #include "Vessel.h"
+#include "HullWater.h"
+#include <memory>
+#include <vector>
+#include <cstdint>
 
 typedef struct {     // vessel component specs
 	Vessel *vessel;     // vessel pointer
@@ -54,6 +58,7 @@ typedef struct {     // vessel component specs
 
 class SuperVessel: public VesselBase {
 	friend class Vessel;
+	friend class StackBreak;
 
 public:
 	SuperVessel (Vessel *vessel);
@@ -176,6 +181,18 @@ protected:
 	TOUCHDOWN_VTX *HullvtxNext ();
 	// hull vertex iterator: returns first/next hull vertex in supervessel frame
 
+	// Breaking apart on a destructive impact, and the water (StackBreak.cpp)
+	void ContactsResolved (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre = nullptr) override;
+	bool StackBreaking () const override { return breaking; }
+	bool IsStack () const override { return true; }
+	void Impacted (const Vector &gpos, const Vector &gvel, double speed) override;
+	void HydroStep (double h) override;
+	const hydro::Model *WaterModel () const override;
+	Vector WaterCG () const override { return Vector (0, 0, 0); } // (the model is about the centre of gravity)
+	int WaterParts () const override { return (int)nv; }         // (its "parts": the components)
+	void WaterLoads (const hydro::Result &r, double h) override;
+	void TakeFloat () override;
+
 private:
 	bool RemoveEntry (const Vessel *v);
 	// remove vessel v from vlist
@@ -231,6 +248,11 @@ private:
 
 	TOUCHDOWN_VTX hullvtx; // used by hull vertex iterator
 	DWORD next_hullvessel; // used by hull vertex iterator
+
+	bool breaking = false;              // docks failed in this step (StackBreak)
+	std::vector<Vector> water_Xf;       // the water's loads on the docks, per component, low-passed (StackBreak)
+	mutable std::unique_ptr<hydro::Model> water_cg; // the components' water models joined, about the centre of gravity
+	mutable uint64_t water_key = 0;     // (what it was joined from)
 };
 
 #endif // !__SUPERVESSEL_H

@@ -79,6 +79,7 @@ set(common_src
 	BlackHole.cpp
 # Vessel classes
 	FlightRecorder.cpp
+	StackBreak.cpp
 	SuperVessel.cpp
 	ContactSolver.cpp
 	CollisionHull.cpp
