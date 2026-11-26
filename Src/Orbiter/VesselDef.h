@@ -1,0 +1,331 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// =======================================================================
+// VesselDef: a vessel definition (Vessels/<Class>/vessel.def), format 1.
+//
+// Parse -> validate -> write canonical JSON. Pure data: no Orbiter
+// dependency, usable without a running simulation (tools, editor, tests).
+// The schema is described in Doc/VesselDef.md.
+//
+// Every element carries a stable string id; findings name the element by
+// a path such as "thrusters/main" so a UI can select it. Keys the reader
+// does not know are kept (each object's "extra" bag) and written back.
+//
+// Include this header only from the vessel-definition sources: it pulls
+// in the vendored nlohmann/json.
+// =======================================================================
+
+#ifndef __VESSELDEF_H
+#define __VESSELDEF_H
+
+#include <array>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+#include <cstdint>
+#include "nlohmann/json.hpp"
+
+namespace vdef {
+
+using json = nlohmann::ordered_json;
+using Vec3 = std::array<double, 3>;
+using Vec4 = std::array<double, 4>;
+
+constexpr int FORMAT_VERSION = 1;  // the newest format this build reads and writes
+
+// ---------------------------------------------------------------------
+// Findings of the parser and the validator
+
+struct Finding {
+	enum Level { ERROR, WARNING, INFO } level;
+	std::string path;     // element path: "thrusters/main", "parts/core/mass", "" (the file)
+	std::string message;
+};
+std::string ToString (const Finding &f);
+bool HasErrors (const std::vector<Finding> &f);
+
+// ---------------------------------------------------------------------
+// Elements
+
+struct Meta {
+	std::string title, description, author, thumbnail;
+	std::vector<std::string> tags;
+	bool focusable = true;
+	json extra = json::object();
+};
+
+struct Part {
+	std::string id;
+	std::string parent;              // "" for the root part
+	std::string mesh;                // mesh file name (Meshes/<mesh>.msh, or beside the def)
+	Vec3 pos{};                      // mesh offset (design frame) [m]
+	std::string visibility = "external"; // external | cockpit | vc | always | never (+ "+extpass")
+	double mass = 0.0;               // dry mass [kg]
+	std::optional<Vec3> cg;          // the part's centre of gravity (design frame) [m]; default pos
+	std::optional<Vec3> inertia;     // principal moments per unit mass about cg [m^2]
+	json extra = json::object();
+};
+
+struct Tank {
+	std::string id;
+	double capacity = 0.0;           // [kg]
+	double efficiency = 1.0;
+	double initial = 1.0;            // fill fraction at creation
+	json extra = json::object();
+};
+
+struct Exhaust {                     // a legacy exhaust flame
+	double length = 0.0, width = 0.0;// [m]
+	std::optional<Vec3> pos;         // default: the thruster's
+	std::optional<Vec3> dir;         // exhaust (outflow) direction; default: -thrust dir
+	double offset = 0.0;             // longitudinal offset [m]
+	double modulate = 0.0;           // random intensity variation 0..1
+	std::string texture;             // exhaust texture name ("" default)
+	json extra = json::object();
+};
+
+struct StreamSpec {                  // PARTICLESTREAMSPEC
+	double size = 1, rate = 1, v0 = 0, spread = 0, lifetime = 1, growth = 0, atmSlowdown = 0;
+	std::string lighting = "emissive";   // emissive | diffuse
+	std::string levelMap = "lin";        // flat | lin | sqrt | plin | psqrt
+	double lmin = 0, lmax = 1;
+	std::string atmMap = "flat";         // flat | plin | plog
+	double amin = 0, amax = 1;
+	std::string texture;
+	json extra = json::object();
+};
+
+struct Stream {                      // a particle stream on a thruster
+	std::optional<Vec3> pos;         // default: the thruster's
+	std::optional<Vec3> dir;
+	StreamSpec spec;
+	json extra = json::object();
+};
+
+struct Thruster {
+	std::string id;
+	Vec3 pos{}, dir{0, 0, 1};        // design frame; dir is the thrust direction
+	double thrust = 0.0;             // vacuum thrust [N]
+	double isp = 0.0;                // vacuum Isp [m/s]
+	std::optional<double> ispRef;    // Isp at pRef [m/s] (pressure-dependent thrust and Isp)
+	double pRef = 101.4e3;           // [Pa]
+	std::string tank;                // tank id ("" none)
+	std::vector<Exhaust> exhausts;
+	std::vector<Stream> streams;
+	json extra = json::object();
+};
+
+// rcs group names in canonical order (THGROUP_ATT_PITCHUP .. THGROUP_ATT_BACK)
+extern const char *const RCS_GROUPS[12];
+
+struct Groups {
+	std::vector<std::string> main, retro, hover;
+	std::map<std::string, std::vector<std::string>> rcs;          // key: one of RCS_GROUPS
+	std::vector<std::pair<std::string, std::vector<std::string>>> user;
+	json extra = json::object();
+	bool Empty () const { return main.empty() && retro.empty() && hover.empty() && rcs.empty() && user.empty() && extra.empty(); }
+};
+
+struct Airfoil {
+	std::string id;
+	std::string orientation = "vertical"; // vertical | horizontal
+	Vec3 ref{};
+	double chord = 0, area = 0, aspect = 0;
+	json model = json::object();     // {"type": ...}; owned by the aero models
+	json extra = json::object();
+};
+
+struct Surface {                     // an aerodynamic control surface
+	std::string id;
+	std::string type;                // elevator | rudder | aileron | flap | elevatortrim | ruddertrim
+	double area = 0, dcl = 0;
+	Vec3 ref{};
+	std::string axis = "auto";       // auto | +x | -x | +y | -y
+	double delay = 1.0;              // [s] neutral to full deflection
+	std::string anim;                // animation id ("" none)
+	json extra = json::object();
+};
+
+struct DragElement {
+	std::string id;
+	double factor = 0;
+	Vec3 ref{};
+	std::string channel;             // what drives it (stage 2); "" none
+	double value = 0;                // its fixed value while channels are not available
+	json extra = json::object();
+};
+
+struct BodyAero {                    // the legacy (no airfoil) aero model and body parameters
+	std::optional<Vec4> cw;          // z+, z-, x, y
+	std::optional<double> wingAspect, wingEffectiveness;
+	std::optional<Vec3> crossSections, rotDrag;
+	std::optional<double> pitchMomentScale, yawMomentScale, trimScale;
+	json extra = json::object();
+	bool Empty () const;
+};
+
+struct Aero {
+	std::vector<Airfoil> airfoils;
+	std::vector<Surface> surfaces;
+	std::vector<DragElement> dragElements;
+	BodyAero body;
+	json extra = json::object();
+	bool Empty () const { return airfoils.empty() && surfaces.empty() && dragElements.empty() && body.Empty() && extra.empty(); }
+};
+
+struct TouchdownPoint {
+	Vec3 pos{};
+	double stiffness = 0, damping = 0; // [N/m], [N s/m]
+	double mu = 3.0;                 // lateral friction coefficient
+	double muLng = 0.0;              // longitudinal friction coefficient (TOUCHDOWNVTX::mu_lng)
+	json extra = json::object();
+};
+
+struct TouchdownSet {
+	std::string id;
+	std::string when;                // "" or "default": the set in use (stage 1 uses the first)
+	std::vector<TouchdownPoint> points;
+	json extra = json::object();
+};
+
+struct Gear {
+	std::vector<TouchdownSet> sets;
+	std::optional<double> wheelBrake;     // max wheel brake force [N]
+	std::optional<bool> nosewheelSteering;
+	json extra = json::object();
+};
+
+struct Dock {
+	std::string id;
+	Vec3 pos{}, dir{0, 0, 1}, rot{0, 1, 0};
+	bool ids = false;                // instrument docking system transmitter
+	std::optional<int> idsChannel;   // 0..639
+	json extra = json::object();
+};
+
+struct Attachment {
+	std::string id;
+	bool toParent = false;           // true: this vessel's point to attach to a parent
+	Vec3 pos{}, dir{0, 0, 1}, rot{0, 1, 0};
+	std::string tag;                 // Orbiter attachment id string (up to 7 characters)
+	bool loose = false;
+	json extra = json::object();
+};
+
+struct Light {
+	std::string id;
+	std::string type;                // beacon | point | spot
+	Vec3 pos{};
+	bool on = true;
+	// beacon
+	std::string shape = "compact";   // compact | diffuse | star
+	Vec3 colour{1, 1, 1};
+	double size = 1, falloff = 0.5, period = 0, duration = 0, tofs = 0;
+	// point, spot
+	Vec3 dir{0, 0, 1};
+	double range = 100;
+	Vec3 attenuation{1e-3, 0, 1e-3};
+	double umbra = 30, penumbra = 45; // full cone angles [deg]
+	Vec4 diffuse{1, 1, 1, 0}, specular{1, 1, 1, 0}, ambient{0, 0, 0, 0};
+	double intensity = 1.0;
+	std::string visibility = "external"; // external | cockpit | always
+	json extra = json::object();
+};
+
+struct AnimComponent {
+	std::string id;                  // optional; needed only as a parent
+	std::string part;                // the part whose mesh it moves ("" none: a transform-only component)
+	std::vector<int> groups;         // mesh group indices
+	std::string type;                // rotate | translate | scale
+	Vec3 ref{}, axis{1, 0, 0}, shift{}, scale{1, 1, 1};  // in the part's (mesh) frame
+	double angle = 0;                // rotate [deg]
+	double range[2] = {0, 1};        // animation states where it runs
+	std::string parent;              // component id
+	json extra = json::object();
+};
+
+struct Animation {
+	std::string id;
+	double initial = 0;              // state the mesh is modelled in
+	std::vector<AnimComponent> components;
+	json extra = json::object();
+};
+
+struct Cockpit {
+	std::optional<Vec3> cameraPos, cameraDir;
+	json cameraExtra = json::object();
+	json extra = json::object();
+	bool Empty () const { return !cameraPos && !cameraDir && cameraExtra.empty() && extra.empty(); }
+};
+
+// ---------------------------------------------------------------------
+// The definition
+
+struct VesselDef {
+	int format = FORMAT_VERSION;
+	std::string className;
+	Meta meta;
+	std::vector<std::string> requires_;
+	std::optional<double> size;          // mean radius [m]
+	std::optional<double> clipRadius;
+	std::optional<Vec3> albedo;
+	std::vector<Part> parts;
+	std::vector<Tank> tanks;
+	std::vector<Thruster> thrusters;
+	Groups groups;
+	Aero aero;
+	Gear gear;
+	std::vector<Dock> docks;
+	std::vector<Attachment> attachments;
+	std::vector<Light> lights;
+	std::vector<Animation> animations;
+	Cockpit cockpit;
+	json extra = json::object();     // unknown and deferred top-level keys
+
+	// look-ups by id (nullptr: none)
+	const Part *FindPart (const std::string &id) const;
+	const Tank *FindTank (const std::string &id) const;
+	const Thruster *FindThruster (const std::string &id) const;
+	const Animation *FindAnimation (const std::string &id) const;
+};
+
+// Mass properties composed from the parts (parallel-axis theorem; the
+// products of inertia the offsets make are dropped: Orbiter's PMI is
+// diagonal).
+struct MassProps {
+	double mass = 0;                 // [kg]
+	Vec3 cg{};                       // design frame [m]
+	Vec3 pmi{};                      // per unit mass, about cg [m^2]
+	Vec3 offdiag{};                  // dropped products (xy, yz, zx) per unit mass [m^2]
+};
+MassProps ComputeMassProps (const VesselDef &def);
+
+// Parse a definition (comments are allowed). Returns false on a syntax or
+// type error (findings say where); unknown keys go to the extra bags.
+bool Parse (const std::string &text, VesselDef &def, std::vector<Finding> &findings);
+bool ParseFile (const std::string &path, VesselDef &def, std::vector<Finding> &findings);
+
+// Check references, ranges and physical sense. Findings carry element paths.
+void Validate (const VesselDef &def, std::vector<Finding> &findings);
+
+// Canonical JSON: keys in schema order, unknown keys after them (sorted),
+// short numeric arrays on one line, 2-space indent, LF line ends.
+std::string Write (const VesselDef &def);
+bool WriteFile (const std::string &path, const VesselDef &def);
+
+// The definition as a JSON document (the canonical key order)
+json ToJson (const VesselDef &def);
+
+// 64-bit FNV-1a of the canonical text, as 16 hex digits (scenario DEFHASH)
+std::string Hash (const VesselDef &def);
+std::string HashText (const std::string &text);
+
+// The canonical writer for any document
+std::string Dump (const json &j);
+
+} // namespace vdef
+
+#endif // !__VESSELDEF_H

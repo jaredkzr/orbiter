@@ -149,6 +149,16 @@ set_target_properties(Water.Hydro PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER
 add_test(NAME Water.Hydro COMMAND $<TARGET_FILE:Water.Hydro>)
 set_tests_properties(Water.Hydro PROPERTIES TIMEOUT 120)
 
+# Vessel definitions (Vessels/<Class>/vessel.def): parse, validate, write
+add_executable(VesselDef.Format VesselDef.Format.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp)
+target_include_directories(VesselDef.Format PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+target_compile_definitions(VesselDef.Format PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(VesselDef.Format Catch2::Catch2WithMain)
+set_target_properties(VesselDef.Format PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME VesselDef.Format COMMAND $<TARGET_FILE:VesselDef.Format>)
+set_tests_properties(VesselDef.Format PROPERTIES TIMEOUT 60)
+
 # Rotating black holes: Kerr spacetime, geodesics, observers
 add_executable(Kerr.Geodesics Kerr.Geodesics.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Kerr.cpp

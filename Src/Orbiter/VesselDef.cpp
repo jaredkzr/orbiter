@@ -1,0 +1,1176 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// VesselDef: parse, validate and write vessel definitions (see VesselDef.h,
+// Doc/VesselDef.md).
+
+#include "VesselDef.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <functional>
+#include <set>
+#include <sstream>
+
+namespace vdef {
+
+const char *const RCS_GROUPS[12] = {
+	"pitchup", "pitchdown", "yawleft", "yawright", "bankleft", "bankright",
+	"right", "left", "up", "down", "forward", "back"
+};
+
+std::string ToString (const Finding &f)
+{
+	static const char *lvl[3] = { "error", "warning", "info" };
+	std::string s = lvl[f.level];
+	if (!f.path.empty()) s += " [" + f.path + "]";
+	return s + ": " + f.message;
+}
+
+bool HasErrors (const std::vector<Finding> &f)
+{
+	for (const auto &x : f) if (x.level == Finding::ERROR) return true;
+	return false;
+}
+
+bool BodyAero::Empty () const
+{
+	return !cw && !wingAspect && !wingEffectiveness && !crossSections && !rotDrag
+		&& !pitchMomentScale && !yawMomentScale && !trimScale && extra.empty();
+}
+
+const Part *VesselDef::FindPart (const std::string &id) const
+{
+	for (const auto &p : parts) if (p.id == id) return &p;
+	return nullptr;
+}
+const Tank *VesselDef::FindTank (const std::string &id) const
+{
+	for (const auto &t : tanks) if (t.id == id) return &t;
+	return nullptr;
+}
+const Thruster *VesselDef::FindThruster (const std::string &id) const
+{
+	for (const auto &t : thrusters) if (t.id == id) return &t;
+	return nullptr;
+}
+const Animation *VesselDef::FindAnimation (const std::string &id) const
+{
+	for (const auto &a : animations) if (a.id == id) return &a;
+	return nullptr;
+}
+
+// =====================================================================
+// Reading
+
+namespace {
+
+struct Ctx {
+	std::vector<Finding> &f;
+	bool ok = true;
+	void Error (const std::string &path, const std::string &msg) { f.push_back({Finding::ERROR, path, msg}); ok = false; }
+	void Warn (const std::string &path, const std::string &msg) { f.push_back({Finding::WARNING, path, msg}); }
+	void Info (const std::string &path, const std::string &msg) { f.push_back({Finding::INFO, path, msg}); }
+};
+
+std::string Join (const std::string &a, const std::string &b)
+{
+	return a.empty() ? b : a + "/" + b;
+}
+
+// one JSON object being read: known keys are taken, the rest is "extra"
+class Obj {
+public:
+	Obj (const json &j, std::string path, Ctx &c): j(j), path(std::move(path)), c(c) {}
+
+	bool Has (const char *k) const { return j.contains(k); }
+	const json *Get (const char *k) { used.insert(k); auto it = j.find(k); return it == j.end() ? nullptr : &*it; }
+	std::string P (const char *k) const { return Join(path, k); }
+
+	bool Num (const char *k, double &v, bool req = false) {
+		const json *x = Get(k);
+		if (!x || x->is_null()) { if (req) c.Error(P(k), "missing (a number)"); return false; }
+		if (!x->is_number()) { c.Error(P(k), "must be a number"); return false; }
+		v = x->get<double>();
+		if (!std::isfinite(v)) { c.Error(P(k), "must be finite"); return false; }
+		return true;
+	}
+	bool Num (const char *k, std::optional<double> &v) {
+		double d; if (Num(k, d)) { v = d; return true; } return false;
+	}
+	bool Int (const char *k, int &v, bool req = false) {
+		const json *x = Get(k);
+		if (!x || x->is_null()) { if (req) c.Error(P(k), "missing (an integer)"); return false; }
+		if (!x->is_number_integer()) { c.Error(P(k), "must be an integer"); return false; }
+		v = x->get<int>();
+		return true;
+	}
+	bool Bool (const char *k, bool &v) {
+		const json *x = Get(k);
+		if (!x || x->is_null()) return false;
+		if (!x->is_boolean()) { c.Error(P(k), "must be true or false"); return false; }
+		v = x->get<bool>();
+		return true;
+	}
+	bool Str (const char *k, std::string &v, bool req = false) {
+		const json *x = Get(k);
+		if (!x || x->is_null()) { if (req) c.Error(P(k), "missing (a string)"); return false; }
+		if (!x->is_string()) { c.Error(P(k), "must be a string"); return false; }
+		v = x->get<std::string>();
+		return true;
+	}
+	template<size_t N> bool Arr (const char *k, std::array<double, N> &v, bool req = false) {
+		const json *x = Get(k);
+		if (!x || x->is_null()) { if (req) c.Error(P(k), "missing (an array of " + std::to_string(N) + " numbers)"); return false; }
+		return ArrOf(*x, P(k), v);
+	}
+	template<size_t N> bool Arr (const char *k, std::optional<std::array<double, N>> &v) {
+		std::array<double, N> a; if (Arr(k, a)) { v = a; return true; } return false;
+	}
+	template<size_t N> bool ArrOf (const json &x, const std::string &p, std::array<double, N> &v) {
+		if (!x.is_array() || x.size() != N) { c.Error(p, "must be an array of " + std::to_string(N) + " numbers"); return false; }
+		for (size_t i = 0; i < N; i++) {
+			if (!x[i].is_number()) { c.Error(p, "must be an array of " + std::to_string(N) + " numbers"); return false; }
+			v[i] = x[i].get<double>();
+		}
+		return true;
+	}
+	bool StrList (const char *k, std::vector<std::string> &v) {
+		const json *x = Get(k);
+		if (!x || x->is_null()) return false;
+		return StrListOf(*x, P(k), v);
+	}
+	bool StrListOf (const json &x, const std::string &p, std::vector<std::string> &v) {
+		if (!x.is_array()) { c.Error(p, "must be an array of strings"); return false; }
+		for (const auto &e : x) {
+			if (!e.is_string()) { c.Error(p, "must be an array of strings"); return false; }
+			v.push_back(e.get<std::string>());
+		}
+		return true;
+	}
+	// array of objects; f(object, path) for each
+	void List (const char *k, const std::function<void(const json &, const std::string &)> &fn) {
+		const json *x = Get(k);
+		if (!x || x->is_null()) return;
+		if (!x->is_array()) { c.Error(P(k), "must be an array"); return; }
+		for (size_t i = 0; i < x->size(); i++) {
+			const json &e = (*x)[i];
+			// the path names the element by its id where it has one
+			std::string p = P(k) + "/";
+			if (e.is_object() && e.contains("id") && e["id"].is_string()) p += e["id"].get<std::string>();
+			else p += "#" + std::to_string(i);
+			if (!e.is_object()) { c.Error(p, "must be an object"); continue; }
+			fn(e, p);
+		}
+	}
+	bool Sub (const char *k, const std::function<void(const json &, const std::string &)> &fn) {
+		const json *x = Get(k);
+		if (!x || x->is_null()) return false;
+		if (!x->is_object()) { c.Error(P(k), "must be an object"); return false; }
+		fn(*x, P(k));
+		return true;
+	}
+	json Rest () const {
+		json r = json::object();
+		for (auto it = j.begin(); it != j.end(); ++it)
+			if (!used.count(it.key())) r[it.key()] = it.value();
+		return r;
+	}
+
+	const json &j;
+	std::string path;
+	Ctx &c;
+	std::set<std::string> used;
+};
+
+void ReadMeta (const json &j, const std::string &p, Ctx &c, Meta &m)
+{
+	Obj o(j, p, c);
+	o.Str("title", m.title);
+	o.Str("description", m.description);
+	o.Str("author", m.author);
+	o.Str("thumbnail", m.thumbnail);
+	o.StrList("tags", m.tags);
+	o.Bool("focusable", m.focusable);
+	m.extra = o.Rest();
+}
+
+void ReadPart (const json &j, const std::string &p, Ctx &c, Part &x)
+{
+	Obj o(j, p, c);
+	o.Str("id", x.id, true);
+	o.Str("parent", x.parent);
+	o.Str("mesh", x.mesh);
+	o.Arr("pos", x.pos);
+	o.Str("visibility", x.visibility);
+	o.Num("mass", x.mass);
+	o.Arr("cg", x.cg);
+	o.Arr("inertia", x.inertia);
+	x.extra = o.Rest();
+}
+
+void ReadTank (const json &j, const std::string &p, Ctx &c, Tank &x)
+{
+	Obj o(j, p, c);
+	o.Str("id", x.id, true);
+	o.Num("capacity", x.capacity, true);
+	o.Num("efficiency", x.efficiency);
+	o.Num("initial", x.initial);
+	x.extra = o.Rest();
+}
+
+void ReadStreamSpec (const json &j, const std::string &p, Ctx &c, StreamSpec &s)
+{
+	Obj o(j, p, c);
+	o.Num("size", s.size); o.Num("rate", s.rate); o.Num("v0", s.v0); o.Num("spread", s.spread);
+	o.Num("lifetime", s.lifetime); o.Num("growth", s.growth); o.Num("atmSlowdown", s.atmSlowdown);
+	o.Str("lighting", s.lighting); o.Str("levelMap", s.levelMap);
+	o.Num("lmin", s.lmin); o.Num("lmax", s.lmax);
+	o.Str("atmMap", s.atmMap); o.Num("amin", s.amin); o.Num("amax", s.amax);
+	o.Str("texture", s.texture);
+	s.extra = o.Rest();
+}
+
+void ReadThruster (const json &j, const std::string &p, Ctx &c, Thruster &x)
+{
+	Obj o(j, p, c);
+	o.Str("id", x.id, true);
+	o.Arr("pos", x.pos, true);
+	o.Arr("dir", x.dir, true);
+	o.Num("thrust", x.thrust, true);
+	o.Num("isp", x.isp, true);
+	o.Num("ispRef", x.ispRef);
+	o.Num("pRef", x.pRef);
+	o.Str("tank", x.tank);
+	o.List("exhausts", [&](const json &e, const std::string &ep) {
+		Exhaust ex; Obj eo(e, ep, c);
+		eo.Num("length", ex.length, true); eo.Num("width", ex.width, true);
+		eo.Arr("pos", ex.pos); eo.Arr("dir", ex.dir);
+		eo.Num("offset", ex.offset); eo.Num("modulate", ex.modulate);
+		eo.Str("texture", ex.texture);
+		ex.extra = eo.Rest();
+		x.exhausts.push_back(std::move(ex));
+	});
+	o.List("streams", [&](const json &e, const std::string &ep) {
+		Stream st; Obj so(e, ep, c);
+		so.Arr("pos", st.pos); so.Arr("dir", st.dir);
+		if (!so.Sub("spec", [&](const json &sj, const std::string &sp) { ReadStreamSpec(sj, sp, c, st.spec); }))
+			c.Error(so.P("spec"), "missing (an object)");
+		st.extra = so.Rest();
+		x.streams.push_back(std::move(st));
+	});
+	x.extra = o.Rest();
+}
+
+void ReadGroups (const json &j, const std::string &p, Ctx &c, Groups &g)
+{
+	Obj o(j, p, c);
+	o.StrList("main", g.main);
+	o.StrList("retro", g.retro);
+	o.StrList("hover", g.hover);
+	o.Sub("rcs", [&](const json &r, const std::string &rp) {
+		Obj ro(r, rp, c);
+		for (const char *k : RCS_GROUPS) {
+			std::vector<std::string> v;
+			if (ro.StrList(k, v)) g.rcs[k] = v;
+		}
+		json rest = ro.Rest();
+		for (auto it = rest.begin(); it != rest.end(); ++it)
+			c.Error(Join(rp, it.key()), "not an RCS group (pitchup, pitchdown, yawleft, yawright, bankleft, bankright, right, left, up, down, forward, back)");
+	});
+	o.Sub("user", [&](const json &u, const std::string &up) {
+		for (auto it = u.begin(); it != u.end(); ++it) {
+			std::vector<std::string> v;
+			Obj dummy(u, up, c);
+			if (dummy.StrListOf(it.value(), Join(up, it.key()), v)) g.user.emplace_back(it.key(), v);
+		}
+	});
+	g.extra = o.Rest();
+}
+
+void ReadAero (const json &j, const std::string &p, Ctx &c, Aero &a)
+{
+	Obj o(j, p, c);
+	o.List("airfoils", [&](const json &e, const std::string &ep) {
+		Airfoil af; Obj ao(e, ep, c);
+		ao.Str("id", af.id, true);
+		ao.Str("orientation", af.orientation);
+		ao.Arr("ref", af.ref, true);
+		ao.Num("chord", af.chord, true); ao.Num("area", af.area, true); ao.Num("aspect", af.aspect, true);
+		const json *m = ao.Get("model");
+		if (!m) c.Error(ao.P("model"), "missing (an object with a \"type\")");
+		else if (!m->is_object() || !m->contains("type") || !(*m)["type"].is_string()) c.Error(ao.P("model"), "must be an object with a \"type\"");
+		else af.model = *m;
+		af.extra = ao.Rest();
+		a.airfoils.push_back(std::move(af));
+	});
+	o.List("surfaces", [&](const json &e, const std::string &ep) {
+		Surface s; Obj so(e, ep, c);
+		so.Str("id", s.id, true); so.Str("type", s.type, true);
+		so.Num("area", s.area, true); so.Num("dcl", s.dcl, true);
+		so.Arr("ref", s.ref, true);
+		so.Str("axis", s.axis); so.Num("delay", s.delay); so.Str("anim", s.anim);
+		s.extra = so.Rest();
+		a.surfaces.push_back(std::move(s));
+	});
+	o.List("dragElements", [&](const json &e, const std::string &ep) {
+		DragElement d; Obj d_(e, ep, c);
+		d_.Str("id", d.id, true); d_.Num("factor", d.factor, true); d_.Arr("ref", d.ref, true);
+		d_.Str("channel", d.channel); d_.Num("value", d.value);
+		d.extra = d_.Rest();
+		a.dragElements.push_back(std::move(d));
+	});
+	o.Sub("body", [&](const json &b, const std::string &bp) {
+		Obj bo(b, bp, c);
+		bo.Arr("cw", a.body.cw);
+		bo.Num("wingAspect", a.body.wingAspect);
+		bo.Num("wingEffectiveness", a.body.wingEffectiveness);
+		bo.Arr("crossSections", a.body.crossSections);
+		bo.Arr("rotDrag", a.body.rotDrag);
+		bo.Num("pitchMomentScale", a.body.pitchMomentScale);
+		bo.Num("yawMomentScale", a.body.yawMomentScale);
+		bo.Num("trimScale", a.body.trimScale);
+		a.body.extra = bo.Rest();
+	});
+	a.extra = o.Rest();
+}
+
+void ReadGear (const json &j, const std::string &p, Ctx &c, Gear &g)
+{
+	Obj o(j, p, c);
+	o.List("sets", [&](const json &e, const std::string &ep) {
+		TouchdownSet s; Obj so(e, ep, c);
+		so.Str("id", s.id, true);
+		so.Str("when", s.when);
+		const json *pts = so.Get("points");
+		if (!pts) c.Error(so.P("points"), "missing (an array of points)");
+		else if (!pts->is_array()) c.Error(so.P("points"), "must be an array of points");
+		else for (size_t i = 0; i < pts->size(); i++) {
+			std::string pp = so.P("points") + "/#" + std::to_string(i);
+			if (!(*pts)[i].is_object()) { c.Error(pp, "must be an object"); continue; }
+			TouchdownPoint t; Obj to((*pts)[i], pp, c);
+			to.Arr("pos", t.pos, true);
+			to.Num("stiffness", t.stiffness, true); to.Num("damping", t.damping, true);
+			to.Num("mu", t.mu); to.Num("muLng", t.muLng);
+			t.extra = to.Rest();
+			s.points.push_back(std::move(t));
+		}
+		s.extra = so.Rest();
+		g.sets.push_back(std::move(s));
+	});
+	o.Num("wheelBrake", g.wheelBrake);
+	bool b; if (o.Bool("nosewheelSteering", b)) g.nosewheelSteering = b;
+	g.extra = o.Rest();
+}
+
+void ReadLight (const json &j, const std::string &p, Ctx &c, Light &l)
+{
+	Obj o(j, p, c);
+	o.Str("id", l.id, true);
+	o.Str("type", l.type, true);
+	o.Arr("pos", l.pos, true);
+	o.Bool("on", l.on);
+	if (l.type == "beacon") {
+		o.Str("shape", l.shape); o.Arr("colour", l.colour);
+		o.Num("size", l.size); o.Num("falloff", l.falloff);
+		o.Num("period", l.period); o.Num("duration", l.duration); o.Num("tofs", l.tofs);
+	} else {
+		if (l.type == "spot") { o.Arr("dir", l.dir, true); o.Num("umbra", l.umbra); o.Num("penumbra", l.penumbra); }
+		o.Num("range", l.range); o.Arr("attenuation", l.attenuation);
+		o.Arr("diffuse", l.diffuse); o.Arr("specular", l.specular); o.Arr("ambient", l.ambient);
+		o.Num("intensity", l.intensity); o.Str("visibility", l.visibility);
+	}
+	l.extra = o.Rest();
+}
+
+void ReadAnimation (const json &j, const std::string &p, Ctx &c, Animation &a)
+{
+	Obj o(j, p, c);
+	o.Str("id", a.id, true);
+	o.Num("initial", a.initial);
+	o.List("components", [&](const json &e, const std::string &ep) {
+		AnimComponent k; Obj ko(e, ep, c);
+		ko.Str("id", k.id); ko.Str("part", k.part);
+		if (const json *g = ko.Get("groups")) {
+			if (!g->is_array()) c.Error(ko.P("groups"), "must be an array of group indices");
+			else for (const auto &gi : *g) {
+				if (!gi.is_number_integer() || gi.get<int>() < 0) { c.Error(ko.P("groups"), "must be an array of group indices (integers >= 0)"); break; }
+				k.groups.push_back(gi.get<int>());
+			}
+		}
+		ko.Str("type", k.type, true);
+		if (k.type == "rotate") { ko.Arr("ref", k.ref, true); ko.Arr("axis", k.axis, true); ko.Num("angle", k.angle, true); }
+		else if (k.type == "translate") ko.Arr("shift", k.shift, true);
+		else if (k.type == "scale") { ko.Arr("ref", k.ref, true); ko.Arr("scale", k.scale, true); }
+		std::array<double, 2> r{0, 1};
+		if (ko.Arr("range", r)) { k.range[0] = r[0]; k.range[1] = r[1]; }
+		ko.Str("parent", k.parent);
+		k.extra = ko.Rest();
+		a.components.push_back(std::move(k));
+	});
+	a.extra = o.Rest();
+}
+
+} // namespace
+
+bool Parse (const std::string &text, VesselDef &def, std::vector<Finding> &findings)
+{
+	def = VesselDef();
+	Ctx c{findings};
+	json j;
+	try {
+		j = json::parse(text, nullptr, true, true); // (comments allowed)
+	} catch (const json::parse_error &e) {
+		c.Error("", std::string("JSON syntax: ") + e.what());
+		return false;
+	}
+	if (!j.is_object()) { c.Error("", "the definition must be a JSON object"); return false; }
+
+	Obj o(j, "", c);
+	if (!o.Int("format", def.format, true)) return false;
+	if (def.format < 1 || def.format > FORMAT_VERSION) {
+		c.Error("format", "format " + std::to_string(def.format) + " is not supported (this build reads 1.." + std::to_string(FORMAT_VERSION) + ")");
+		return false;
+	}
+	o.Str("class", def.className, true);
+	o.Sub("meta", [&](const json &x, const std::string &p) { ReadMeta(x, p, c, def.meta); });
+	o.StrList("requires", def.requires_);
+	o.Num("size", def.size);
+	o.Num("clipRadius", def.clipRadius);
+	o.Arr("albedo", def.albedo);
+	o.List("parts", [&](const json &x, const std::string &p) { Part v; ReadPart(x, p, c, v); def.parts.push_back(std::move(v)); });
+	o.List("tanks", [&](const json &x, const std::string &p) { Tank v; ReadTank(x, p, c, v); def.tanks.push_back(std::move(v)); });
+	o.List("thrusters", [&](const json &x, const std::string &p) { Thruster v; ReadThruster(x, p, c, v); def.thrusters.push_back(std::move(v)); });
+	o.Sub("groups", [&](const json &x, const std::string &p) { ReadGroups(x, p, c, def.groups); });
+	o.Sub("aero", [&](const json &x, const std::string &p) { ReadAero(x, p, c, def.aero); });
+	o.Sub("gear", [&](const json &x, const std::string &p) { ReadGear(x, p, c, def.gear); });
+	o.List("docks", [&](const json &x, const std::string &p) {
+		Dock d; Obj d_(x, p, c);
+		d_.Str("id", d.id, true); d_.Arr("pos", d.pos, true); d_.Arr("dir", d.dir, true); d_.Arr("rot", d.rot, true);
+		d_.Bool("ids", d.ids);
+		int ch; if (d_.Int("idsChannel", ch)) d.idsChannel = ch;
+		d.extra = d_.Rest();
+		def.docks.push_back(std::move(d));
+	});
+	o.List("attachments", [&](const json &x, const std::string &p) {
+		Attachment a; Obj a_(x, p, c);
+		a_.Str("id", a.id, true); a_.Bool("toParent", a.toParent);
+		a_.Arr("pos", a.pos, true); a_.Arr("dir", a.dir, true); a_.Arr("rot", a.rot, true);
+		a_.Str("tag", a.tag); a_.Bool("loose", a.loose);
+		a.extra = a_.Rest();
+		def.attachments.push_back(std::move(a));
+	});
+	o.List("lights", [&](const json &x, const std::string &p) { Light v; ReadLight(x, p, c, v); def.lights.push_back(std::move(v)); });
+	o.List("animations", [&](const json &x, const std::string &p) { Animation v; ReadAnimation(x, p, c, v); def.animations.push_back(std::move(v)); });
+	o.Sub("cockpit", [&](const json &x, const std::string &p) {
+		Obj co(x, p, c);
+		co.Sub("camera", [&](const json &cam, const std::string &cp) {
+			Obj ca(cam, cp, c);
+			ca.Arr("pos", def.cockpit.cameraPos); ca.Arr("dir", def.cockpit.cameraDir);
+			def.cockpit.cameraExtra = ca.Rest();
+		});
+		def.cockpit.extra = co.Rest();
+	});
+	def.extra = o.Rest();
+	return c.ok;
+}
+
+bool ParseFile (const std::string &path, VesselDef &def, std::vector<Finding> &findings)
+{
+	std::ifstream f(path, std::ios::binary);
+	if (!f) { findings.push_back({Finding::ERROR, "", "cannot open " + path}); return false; }
+	std::stringstream ss; ss << f.rdbuf();
+	return Parse(ss.str(), def, findings);
+}
+
+// =====================================================================
+// Mass properties
+
+MassProps ComputeMassProps (const VesselDef &def)
+{
+	MassProps m;
+	for (const auto &p : def.parts) {
+		Vec3 c = p.cg ? *p.cg : p.pos;
+		m.mass += p.mass;
+		for (int i = 0; i < 3; i++) m.cg[i] += p.mass * c[i];
+	}
+	if (m.mass <= 0) return m;
+	for (int i = 0; i < 3; i++) m.cg[i] /= m.mass;
+	double I[3] = {0, 0, 0}, P[3] = {0, 0, 0};
+	for (const auto &p : def.parts) {
+		Vec3 c = p.cg ? *p.cg : p.pos;
+		double d[3] = { c[0]-m.cg[0], c[1]-m.cg[1], c[2]-m.cg[2] };
+		Vec3 pmi = p.inertia ? *p.inertia : Vec3{0, 0, 0};
+		I[0] += p.mass * (pmi[0] + d[1]*d[1] + d[2]*d[2]);
+		I[1] += p.mass * (pmi[1] + d[0]*d[0] + d[2]*d[2]);
+		I[2] += p.mass * (pmi[2] + d[0]*d[0] + d[1]*d[1]);
+		P[0] += p.mass * d[0]*d[1];
+		P[1] += p.mass * d[1]*d[2];
+		P[2] += p.mass * d[2]*d[0];
+	}
+	for (int i = 0; i < 3; i++) { m.pmi[i] = I[i] / m.mass; m.offdiag[i] = P[i] / m.mass; }
+	return m;
+}
+
+// =====================================================================
+// Validation
+
+namespace {
+
+double Len (const Vec3 &v) { return std::sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]); }
+Vec3 Sub (const Vec3 &a, const Vec3 &b) { return {a[0]-b[0], a[1]-b[1], a[2]-b[2]}; }
+Vec3 Cross (const Vec3 &a, const Vec3 &b) { return {a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]}; }
+double Dot (const Vec3 &a, const Vec3 &b) { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }
+
+template<class T> void UniqueIds (const std::vector<T> &v, const std::string &kind, Ctx &c)
+{
+	std::set<std::string> seen;
+	for (size_t i = 0; i < v.size(); i++) {
+		const std::string &id = v[i].id;
+		std::string p = kind + "/" + (id.empty() ? "#" + std::to_string(i) : id);
+		if (id.empty()) c.Error(p, "has no id");
+		else if (!seen.insert(id).second) c.Error(p, "duplicate id \"" + id + "\"");
+	}
+}
+
+bool OneOf (const std::string &s, std::initializer_list<const char *> l)
+{
+	for (const char *x : l) if (s == x) return true;
+	return false;
+}
+
+} // namespace
+
+void Validate (const VesselDef &def, std::vector<Finding> &findings)
+{
+	Ctx c{findings};
+
+	if (def.className.empty()) c.Error("class", "is empty");
+	for (const auto &r : def.requires_)
+		c.Error("requires", "this build does not provide \"" + r + "\"");
+	if (def.size && *def.size <= 0) c.Error("size", "must be > 0");
+	if (!def.size) c.Info("size", "not given: the default (10 m) is used");
+
+	// ids
+	UniqueIds(def.parts, "parts", c);
+	UniqueIds(def.tanks, "tanks", c);
+	UniqueIds(def.thrusters, "thrusters", c);
+	UniqueIds(def.aero.airfoils, "aero/airfoils", c);
+	UniqueIds(def.aero.surfaces, "aero/surfaces", c);
+	UniqueIds(def.aero.dragElements, "aero/dragElements", c);
+	UniqueIds(def.gear.sets, "gear/sets", c);
+	UniqueIds(def.docks, "docks", c);
+	UniqueIds(def.attachments, "attachments", c);
+	UniqueIds(def.lights, "lights", c);
+	UniqueIds(def.animations, "animations", c);
+
+	// parts: one tree
+	int nroot = 0;
+	for (const auto &p : def.parts) {
+		std::string pp = "parts/" + p.id;
+		if (p.parent.empty()) nroot++;
+		else if (!def.FindPart(p.parent)) c.Error(pp + "/parent", "no part \"" + p.parent + "\"");
+		if (p.mass < 0) c.Error(pp + "/mass", "must be >= 0");
+		if (p.mass > 0 && !p.inertia) c.Warn(pp + "/inertia", "not given: the part counts as a point mass");
+		if (p.inertia) for (double v : *p.inertia) if (v < 0) { c.Error(pp + "/inertia", "moments must be >= 0"); break; }
+		if (!OneOf(p.visibility, {"external", "cockpit", "vc", "always", "never", "external+extpass", "cockpit+extpass", "vc+extpass", "always+extpass"}))
+			c.Error(pp + "/visibility", "unknown visibility \"" + p.visibility + "\"");
+	}
+	if (def.parts.empty()) c.Error("parts", "a vessel needs at least one part");
+	else if (nroot != 1) c.Error("parts", "exactly one part must be the root (no parent); found " + std::to_string(nroot));
+	for (const auto &p : def.parts) { // cycles
+		std::set<std::string> seen{p.id};
+		const Part *q = &p;
+		while (q && !q->parent.empty()) {
+			if (!seen.insert(q->parent).second) { c.Error("parts/" + p.id + "/parent", "the part tree has a cycle"); break; }
+			q = def.FindPart(q->parent);
+		}
+	}
+	MassProps mp = ComputeMassProps(def);
+	if (!def.parts.empty() && mp.mass <= 0) c.Error("parts", "the empty mass (the sum of the parts' masses) must be > 0");
+	if (mp.mass > 0) {
+		for (double v : mp.pmi) if (v <= 0) { c.Warn("parts", "a principal moment of inertia is zero: give the parts inertia"); break; }
+		double imax = std::max({mp.pmi[0], mp.pmi[1], mp.pmi[2]});
+		for (double v : mp.offdiag) if (std::fabs(v) > 0.05 * imax) {
+			c.Info("parts", "the parts' layout has products of inertia that Orbiter's diagonal inertia drops");
+			break;
+		}
+	}
+
+	// tanks
+	for (const auto &t : def.tanks) {
+		std::string p = "tanks/" + t.id;
+		if (t.capacity < 0) c.Error(p + "/capacity", "must be >= 0");
+		if (t.efficiency <= 0) c.Error(p + "/efficiency", "must be > 0");
+		if (t.initial < 0 || t.initial > 1) c.Error(p + "/initial", "must be within 0..1");
+	}
+
+	// thrusters
+	for (const auto &t : def.thrusters) {
+		std::string p = "thrusters/" + t.id;
+		if (Len(t.dir) < 1e-9) c.Error(p + "/dir", "must not be zero");
+		else if (std::fabs(Len(t.dir) - 1.0) > 1e-3) c.Info(p + "/dir", "is not a unit vector (it is normalised)");
+		if (t.thrust < 0) c.Error(p + "/thrust", "must be >= 0");
+		if (t.isp <= 0) c.Error(p + "/isp", "must be > 0");
+		if (t.ispRef && (*t.ispRef <= 0 || *t.ispRef > t.isp)) c.Error(p + "/ispRef", "must be > 0 and no more than isp");
+		if (t.pRef <= 0) c.Error(p + "/pRef", "must be > 0");
+		if (t.tank.empty()) c.Warn(p + "/tank", "no tank: the thruster gives no thrust");
+		else if (!def.FindTank(t.tank)) c.Error(p + "/tank", "no tank \"" + t.tank + "\"");
+		for (size_t i = 0; i < t.exhausts.size(); i++) {
+			const Exhaust &e = t.exhausts[i];
+			std::string ep = p + "/exhausts/#" + std::to_string(i);
+			if (e.length <= 0 || e.width <= 0) c.Error(ep, "length and width must be > 0");
+			if (e.dir && Len(*e.dir) < 1e-9) c.Error(ep + "/dir", "must not be zero");
+			if (e.modulate < 0 || e.modulate > 1) c.Error(ep + "/modulate", "must be within 0..1");
+		}
+		for (size_t i = 0; i < t.streams.size(); i++) {
+			const StreamSpec &s = t.streams[i].spec;
+			std::string sp = p + "/streams/#" + std::to_string(i) + "/spec";
+			if (!OneOf(s.lighting, {"emissive", "diffuse"})) c.Error(sp + "/lighting", "must be emissive or diffuse");
+			if (!OneOf(s.levelMap, {"flat", "lin", "sqrt", "plin", "psqrt"})) c.Error(sp + "/levelMap", "must be flat, lin, sqrt, plin or psqrt");
+			if (!OneOf(s.atmMap, {"flat", "plin", "plog"})) c.Error(sp + "/atmMap", "must be flat, plin or plog");
+			if (s.size <= 0 || s.rate < 0 || s.lifetime <= 0) c.Error(sp, "size and lifetime must be > 0, rate >= 0");
+		}
+	}
+
+	// groups
+	auto checkGroup = [&](const std::string &p, const std::vector<std::string> &ids) {
+		std::set<std::string> seen;
+		for (const auto &id : ids) {
+			if (!def.FindThruster(id)) c.Error(p, "no thruster \"" + id + "\"");
+			else if (!seen.insert(id).second) c.Error(p, "thruster \"" + id + "\" is listed twice");
+		}
+	};
+	checkGroup("groups/main", def.groups.main);
+	checkGroup("groups/retro", def.groups.retro);
+	checkGroup("groups/hover", def.groups.hover);
+	for (const auto &g : def.groups.rcs) checkGroup("groups/rcs/" + g.first, g.second);
+	for (const auto &g : def.groups.user) checkGroup("groups/user/" + g.first, g.second);
+	if (!def.thrusters.empty() && def.groups.rcs.empty())
+		c.Info("groups/rcs", "no RCS groups: attitude control by thrusters is not available");
+	else if (!def.groups.rcs.empty()) {
+		const char *rot[6] = {"pitchup", "pitchdown", "yawleft", "yawright", "bankleft", "bankright"};
+		for (const char *r : rot)
+			if (!def.groups.rcs.count(r) || def.groups.rcs.at(r).empty())
+				c.Warn(std::string("groups/rcs/") + r, "empty: no rotation control about this axis");
+	}
+	// main thrust line vs the centre of gravity
+	if (mp.mass > 0 && !def.groups.main.empty()) {
+		Vec3 F{0, 0, 0}, T{0, 0, 0};
+		for (const auto &id : def.groups.main) {
+			const Thruster *t = def.FindThruster(id);
+			if (!t || Len(t->dir) < 1e-9) continue;
+			double n = Len(t->dir);
+			Vec3 f{t->dir[0]/n*t->thrust, t->dir[1]/n*t->thrust, t->dir[2]/n*t->thrust};
+			Vec3 tq = Cross(Sub(t->pos, mp.cg), f);
+			for (int i = 0; i < 3; i++) { F[i] += f[i]; T[i] += tq[i]; }
+		}
+		double fn = Len(F);
+		if (fn > 0) {
+			double arm = Len(T) / fn; // [m] offset of the thrust line from the CG
+			double rad = def.size ? *def.size : 10.0;
+			if (arm > 0.02 * rad)
+				c.Warn("groups/main", "the main thrust line misses the centre of gravity by " + std::to_string(arm) + " m: it turns the vessel");
+		}
+	}
+
+	// aero
+	std::set<std::string> anims;
+	for (const auto &a : def.animations) anims.insert(a.id);
+	for (const auto &a : def.aero.airfoils) {
+		std::string p = "aero/airfoils/" + a.id;
+		if (!OneOf(a.orientation, {"vertical", "horizontal"})) c.Error(p + "/orientation", "must be vertical or horizontal");
+		if (a.chord <= 0 || a.area <= 0 || a.aspect <= 0) c.Error(p, "chord, area and aspect must be > 0");
+	}
+	for (const auto &s : def.aero.surfaces) {
+		std::string p = "aero/surfaces/" + s.id;
+		if (!OneOf(s.type, {"elevator", "rudder", "aileron", "flap", "elevatortrim", "ruddertrim"})) c.Error(p + "/type", "unknown control surface type \"" + s.type + "\"");
+		if (!OneOf(s.axis, {"auto", "+x", "-x", "+y", "-y"})) c.Error(p + "/axis", "must be auto, +x, -x, +y or -y");
+		if (s.area <= 0) c.Error(p + "/area", "must be > 0");
+		if (s.delay < 0) c.Error(p + "/delay", "must be >= 0");
+		if (!s.anim.empty() && !anims.count(s.anim)) c.Error(p + "/anim", "no animation \"" + s.anim + "\"");
+	}
+	for (const auto &d : def.aero.dragElements)
+		if (!d.channel.empty()) c.Info("aero/dragElements/" + d.id + "/channel", "channels are not available yet: the fixed value is used");
+	if (!def.aero.airfoils.empty() && def.aero.body.cw)
+		c.Info("aero/body/cw", "the vessel has airfoils: the legacy drag coefficients are not used in flight");
+
+	// gear
+	for (size_t i = 0; i < def.gear.sets.size(); i++) {
+		const TouchdownSet &s = def.gear.sets[i];
+		std::string p = "gear/sets/" + s.id;
+		if (i > 0) c.Info(p, "only the first touchdown set is used (switched sets come with channels)");
+		if (s.points.size() < 3) { c.Error(p + "/points", "needs at least 3 points"); continue; }
+		Vec3 n = Cross(Sub(s.points[1].pos, s.points[0].pos), Sub(s.points[2].pos, s.points[0].pos));
+		if (Len(n) < 1e-6) c.Error(p + "/points", "the first three points must not be in a line");
+		for (size_t k = 0; k < s.points.size(); k++)
+			if (s.points[k].stiffness <= 0 || s.points[k].damping < 0) {
+				c.Error(p + "/points/#" + std::to_string(k), "stiffness must be > 0 and damping >= 0");
+				break;
+			}
+	}
+	if (def.gear.sets.empty()) c.Info("gear", "no touchdown points: Orbiter's default three are used");
+
+	// docks and attachments
+	for (const auto &d : def.docks) {
+		std::string p = "docks/" + d.id;
+		if (Len(d.dir) < 1e-9 || Len(d.rot) < 1e-9) c.Error(p, "dir and rot must not be zero");
+		else if (std::fabs(Dot(d.dir, d.rot)) > 1e-3 * Len(d.dir) * Len(d.rot)) c.Error(p, "dir and rot must be perpendicular");
+		if (d.idsChannel && (*d.idsChannel < 0 || *d.idsChannel > 639)) c.Error(p + "/idsChannel", "must be within 0..639");
+	}
+	for (const auto &a : def.attachments) {
+		std::string p = "attachments/" + a.id;
+		if (Len(a.dir) < 1e-9 || Len(a.rot) < 1e-9) c.Error(p, "dir and rot must not be zero");
+		else if (std::fabs(Dot(a.dir, a.rot)) > 1e-3 * Len(a.dir) * Len(a.rot)) c.Error(p, "dir and rot must be perpendicular");
+		if (a.tag.size() > 7) c.Error(p + "/tag", "at most 7 characters");
+	}
+	if (def.docks.empty()) c.Info("docks", "no docking ports");
+
+	// lights
+	for (const auto &l : def.lights) {
+		std::string p = "lights/" + l.id;
+		if (!OneOf(l.type, {"beacon", "point", "spot"})) { c.Error(p + "/type", "must be beacon, point or spot"); continue; }
+		if (l.type == "beacon") {
+			if (!OneOf(l.shape, {"compact", "diffuse", "star"})) c.Error(p + "/shape", "must be compact, diffuse or star");
+			if (l.size <= 0) c.Error(p + "/size", "must be > 0");
+		} else {
+			if (l.range <= 0) c.Error(p + "/range", "must be > 0");
+			if (!OneOf(l.visibility, {"external", "cockpit", "always"})) c.Error(p + "/visibility", "must be external, cockpit or always");
+			if (l.type == "spot" && (l.umbra < 0 || l.penumbra < l.umbra || l.penumbra > 180)) c.Error(p, "spot cone: 0 <= umbra <= penumbra <= 180 deg");
+		}
+	}
+
+	// animations
+	for (const auto &a : def.animations) {
+		std::string p = "animations/" + a.id;
+		std::set<std::string> cids;
+		for (const auto &k : a.components) if (!k.id.empty() && !cids.insert(k.id).second) c.Error(p, "duplicate component id \"" + k.id + "\"");
+		for (size_t i = 0; i < a.components.size(); i++) {
+			const AnimComponent &k = a.components[i];
+			std::string kp = p + "/components/" + (k.id.empty() ? "#" + std::to_string(i) : k.id);
+			if (!OneOf(k.type, {"rotate", "translate", "scale"})) c.Error(kp + "/type", "must be rotate, translate or scale");
+			if (!k.part.empty() && !def.FindPart(k.part)) c.Error(kp + "/part", "no part \"" + k.part + "\"");
+			if (!k.part.empty() && def.FindPart(k.part) && def.FindPart(k.part)->mesh.empty()) c.Error(kp + "/part", "the part has no mesh");
+			if (k.type == "rotate" && Len(k.axis) < 1e-9) c.Error(kp + "/axis", "must not be zero");
+			if (k.range[0] < 0 || k.range[1] > 1 || k.range[0] >= k.range[1]) c.Error(kp + "/range", "must be 0 <= from < to <= 1");
+			if (!k.parent.empty()) {
+				// parents: any component of any animation
+				bool found = false;
+				for (const auto &a2 : def.animations) for (const auto &k2 : a2.components) if (k2.id == k.parent) found = true;
+				if (!found) c.Error(kp + "/parent", "no component \"" + k.parent + "\"");
+			}
+		}
+	}
+
+	// sections this build keeps but does not use yet
+	static const char *deferred[] = {"structure", "hydro", "sound", "actions", "logic", "collision", "plumes"};
+	for (auto it = def.extra.begin(); it != def.extra.end(); ++it) {
+		bool known = false;
+		for (const char *d : deferred) if (it.key() == d) known = true;
+		if (known) c.Info(it.key(), "reserved for a later stage: kept, not used by this build");
+		else c.Warn(it.key(), "unknown key: kept, not used");
+	}
+}
+
+// =====================================================================
+// Writing
+
+namespace {
+
+json V (const Vec3 &v) { return json::array({v[0], v[1], v[2]}); }
+json V (const Vec4 &v) { return json::array({v[0], v[1], v[2], v[3]}); }
+
+// unknown keys after the known ones, sorted
+void Extra (json &o, const json &extra)
+{
+	std::vector<std::string> keys;
+	for (auto it = extra.begin(); it != extra.end(); ++it) if (!o.contains(it.key())) keys.push_back(it.key());
+	std::sort(keys.begin(), keys.end());
+	for (const auto &k : keys) o[k] = extra[k];
+}
+
+json StreamSpecJson (const StreamSpec &s)
+{
+	json o = json::object();
+	o["size"] = s.size; o["rate"] = s.rate; o["v0"] = s.v0; o["spread"] = s.spread;
+	o["lifetime"] = s.lifetime; o["growth"] = s.growth; o["atmSlowdown"] = s.atmSlowdown;
+	o["lighting"] = s.lighting; o["levelMap"] = s.levelMap;
+	if (s.levelMap == "plin" || s.levelMap == "psqrt") { o["lmin"] = s.lmin; o["lmax"] = s.lmax; }
+	o["atmMap"] = s.atmMap;
+	if (s.atmMap != "flat") { o["amin"] = s.amin; o["amax"] = s.amax; }
+	if (!s.texture.empty()) o["texture"] = s.texture;
+	Extra(o, s.extra);
+	return o;
+}
+
+} // namespace
+
+json ToJson (const VesselDef &d)
+{
+	json o = json::object();
+	o["format"] = d.format;
+	o["class"] = d.className;
+	{
+		json m = json::object();
+		if (!d.meta.title.empty()) m["title"] = d.meta.title;
+		if (!d.meta.description.empty()) m["description"] = d.meta.description;
+		if (!d.meta.author.empty()) m["author"] = d.meta.author;
+		if (!d.meta.thumbnail.empty()) m["thumbnail"] = d.meta.thumbnail;
+		if (!d.meta.tags.empty()) m["tags"] = d.meta.tags;
+		if (!d.meta.focusable) m["focusable"] = false;
+		Extra(m, d.meta.extra);
+		if (!m.empty()) o["meta"] = m;
+	}
+	if (!d.requires_.empty()) o["requires"] = d.requires_;
+	if (d.size) o["size"] = *d.size;
+	if (d.clipRadius) o["clipRadius"] = *d.clipRadius;
+	if (d.albedo) o["albedo"] = V(*d.albedo);
+
+	json parts = json::array();
+	for (const auto &p : d.parts) {
+		json x = json::object();
+		x["id"] = p.id;
+		if (!p.parent.empty()) x["parent"] = p.parent;
+		if (!p.mesh.empty()) x["mesh"] = p.mesh;
+		x["pos"] = V(p.pos);
+		if (p.visibility != "external") x["visibility"] = p.visibility;
+		x["mass"] = p.mass;
+		if (p.cg) x["cg"] = V(*p.cg);
+		if (p.inertia) x["inertia"] = V(*p.inertia);
+		Extra(x, p.extra);
+		parts.push_back(x);
+	}
+	o["parts"] = parts;
+
+	if (!d.tanks.empty()) {
+		json a = json::array();
+		for (const auto &t : d.tanks) {
+			json x = json::object();
+			x["id"] = t.id; x["capacity"] = t.capacity;
+			if (t.efficiency != 1.0) x["efficiency"] = t.efficiency;
+			if (t.initial != 1.0) x["initial"] = t.initial;
+			Extra(x, t.extra);
+			a.push_back(x);
+		}
+		o["tanks"] = a;
+	}
+
+	if (!d.thrusters.empty()) {
+		json a = json::array();
+		for (const auto &t : d.thrusters) {
+			json x = json::object();
+			x["id"] = t.id; x["pos"] = V(t.pos); x["dir"] = V(t.dir);
+			x["thrust"] = t.thrust; x["isp"] = t.isp;
+			if (t.ispRef) { x["ispRef"] = *t.ispRef; x["pRef"] = t.pRef; }
+			if (!t.tank.empty()) x["tank"] = t.tank;
+			if (!t.exhausts.empty()) {
+				json ea = json::array();
+				for (const auto &e : t.exhausts) {
+					json ex = json::object();
+					ex["length"] = e.length; ex["width"] = e.width;
+					if (e.pos) ex["pos"] = V(*e.pos);
+					if (e.dir) ex["dir"] = V(*e.dir);
+					if (e.offset != 0.0) ex["offset"] = e.offset;
+					if (e.modulate != 0.0) ex["modulate"] = e.modulate;
+					if (!e.texture.empty()) ex["texture"] = e.texture;
+					Extra(ex, e.extra);
+					ea.push_back(ex);
+				}
+				x["exhausts"] = ea;
+			}
+			if (!t.streams.empty()) {
+				json sa = json::array();
+				for (const auto &s : t.streams) {
+					json sx = json::object();
+					if (s.pos) sx["pos"] = V(*s.pos);
+					if (s.dir) sx["dir"] = V(*s.dir);
+					sx["spec"] = StreamSpecJson(s.spec);
+					Extra(sx, s.extra);
+					sa.push_back(sx);
+				}
+				x["streams"] = sa;
+			}
+			Extra(x, t.extra);
+			a.push_back(x);
+		}
+		o["thrusters"] = a;
+	}
+
+	if (!d.groups.Empty()) {
+		json g = json::object();
+		if (!d.groups.main.empty()) g["main"] = d.groups.main;
+		if (!d.groups.retro.empty()) g["retro"] = d.groups.retro;
+		if (!d.groups.hover.empty()) g["hover"] = d.groups.hover;
+		if (!d.groups.rcs.empty()) {
+			json r = json::object();
+			for (const char *k : RCS_GROUPS) { auto it = d.groups.rcs.find(k); if (it != d.groups.rcs.end()) r[k] = it->second; }
+			g["rcs"] = r;
+		}
+		if (!d.groups.user.empty()) {
+			json u = json::object();
+			for (const auto &p : d.groups.user) u[p.first] = p.second;
+			g["user"] = u;
+		}
+		Extra(g, d.groups.extra);
+		o["groups"] = g;
+	}
+
+	if (!d.aero.Empty()) {
+		json a = json::object();
+		if (!d.aero.airfoils.empty()) {
+			json l = json::array();
+			for (const auto &f : d.aero.airfoils) {
+				json x = json::object();
+				x["id"] = f.id; x["orientation"] = f.orientation; x["ref"] = V(f.ref);
+				x["chord"] = f.chord; x["area"] = f.area; x["aspect"] = f.aspect;
+				x["model"] = f.model;
+				Extra(x, f.extra);
+				l.push_back(x);
+			}
+			a["airfoils"] = l;
+		}
+		if (!d.aero.surfaces.empty()) {
+			json l = json::array();
+			for (const auto &s : d.aero.surfaces) {
+				json x = json::object();
+				x["id"] = s.id; x["type"] = s.type; x["area"] = s.area; x["dcl"] = s.dcl; x["ref"] = V(s.ref);
+				if (s.axis != "auto") x["axis"] = s.axis;
+				if (s.delay != 1.0) x["delay"] = s.delay;
+				if (!s.anim.empty()) x["anim"] = s.anim;
+				Extra(x, s.extra);
+				l.push_back(x);
+			}
+			a["surfaces"] = l;
+		}
+		if (!d.aero.dragElements.empty()) {
+			json l = json::array();
+			for (const auto &e : d.aero.dragElements) {
+				json x = json::object();
+				x["id"] = e.id; x["factor"] = e.factor; x["ref"] = V(e.ref);
+				if (!e.channel.empty()) x["channel"] = e.channel;
+				if (e.value != 0.0) x["value"] = e.value;
+				Extra(x, e.extra);
+				l.push_back(x);
+			}
+			a["dragElements"] = l;
+		}
+		if (!d.aero.body.Empty()) {
+			const BodyAero &b = d.aero.body;
+			json x = json::object();
+			if (b.cw) x["cw"] = V(*b.cw);
+			if (b.wingAspect) x["wingAspect"] = *b.wingAspect;
+			if (b.wingEffectiveness) x["wingEffectiveness"] = *b.wingEffectiveness;
+			if (b.crossSections) x["crossSections"] = V(*b.crossSections);
+			if (b.rotDrag) x["rotDrag"] = V(*b.rotDrag);
+			if (b.pitchMomentScale) x["pitchMomentScale"] = *b.pitchMomentScale;
+			if (b.yawMomentScale) x["yawMomentScale"] = *b.yawMomentScale;
+			if (b.trimScale) x["trimScale"] = *b.trimScale;
+			Extra(x, b.extra);
+			a["body"] = x;
+		}
+		Extra(a, d.aero.extra);
+		o["aero"] = a;
+	}
+
+	if (!d.gear.sets.empty() || d.gear.wheelBrake || d.gear.nosewheelSteering || !d.gear.extra.empty()) {
+		json g = json::object();
+		if (!d.gear.sets.empty()) {
+			json l = json::array();
+			for (const auto &s : d.gear.sets) {
+				json x = json::object();
+				x["id"] = s.id;
+				if (!s.when.empty()) x["when"] = s.when;
+				json pts = json::array();
+				for (const auto &p : s.points) {
+					json t = json::object();
+					t["pos"] = V(p.pos); t["stiffness"] = p.stiffness; t["damping"] = p.damping;
+					t["mu"] = p.mu; t["muLng"] = p.muLng;
+					Extra(t, p.extra);
+					pts.push_back(t);
+				}
+				x["points"] = pts;
+				Extra(x, s.extra);
+				l.push_back(x);
+			}
+			g["sets"] = l;
+		}
+		if (d.gear.wheelBrake) g["wheelBrake"] = *d.gear.wheelBrake;
+		if (d.gear.nosewheelSteering) g["nosewheelSteering"] = *d.gear.nosewheelSteering;
+		Extra(g, d.gear.extra);
+		o["gear"] = g;
+	}
+
+	if (!d.docks.empty()) {
+		json l = json::array();
+		for (const auto &k : d.docks) {
+			json x = json::object();
+			x["id"] = k.id; x["pos"] = V(k.pos); x["dir"] = V(k.dir); x["rot"] = V(k.rot);
+			if (k.ids) x["ids"] = true;
+			if (k.idsChannel) x["idsChannel"] = *k.idsChannel;
+			Extra(x, k.extra);
+			l.push_back(x);
+		}
+		o["docks"] = l;
+	}
+
+	if (!d.attachments.empty()) {
+		json l = json::array();
+		for (const auto &a : d.attachments) {
+			json x = json::object();
+			x["id"] = a.id;
+			if (a.toParent) x["toParent"] = true;
+			x["pos"] = V(a.pos); x["dir"] = V(a.dir); x["rot"] = V(a.rot);
+			if (!a.tag.empty()) x["tag"] = a.tag;
+			if (a.loose) x["loose"] = true;
+			Extra(x, a.extra);
+			l.push_back(x);
+		}
+		o["attachments"] = l;
+	}
+
+	if (!d.lights.empty()) {
+		json l = json::array();
+		for (const auto &s : d.lights) {
+			json x = json::object();
+			x["id"] = s.id; x["type"] = s.type; x["pos"] = V(s.pos);
+			if (s.type == "beacon") {
+				x["shape"] = s.shape; x["colour"] = V(s.colour); x["size"] = s.size; x["falloff"] = s.falloff;
+				if (s.period != 0.0) { x["period"] = s.period; x["duration"] = s.duration; x["tofs"] = s.tofs; }
+			} else {
+				if (s.type == "spot") { x["dir"] = V(s.dir); x["umbra"] = s.umbra; x["penumbra"] = s.penumbra; }
+				x["range"] = s.range; x["attenuation"] = V(s.attenuation);
+				x["diffuse"] = V(s.diffuse); x["specular"] = V(s.specular); x["ambient"] = V(s.ambient);
+				if (s.intensity != 1.0) x["intensity"] = s.intensity;
+				if (s.visibility != "external") x["visibility"] = s.visibility;
+			}
+			if (!s.on) x["on"] = false;
+			Extra(x, s.extra);
+			l.push_back(x);
+		}
+		o["lights"] = l;
+	}
+
+	if (!d.animations.empty()) {
+		json l = json::array();
+		for (const auto &a : d.animations) {
+			json x = json::object();
+			x["id"] = a.id;
+			if (a.initial != 0.0) x["initial"] = a.initial;
+			json cl = json::array();
+			for (const auto &k : a.components) {
+				json y = json::object();
+				if (!k.id.empty()) y["id"] = k.id;
+				if (!k.part.empty()) y["part"] = k.part;
+				if (!k.groups.empty()) y["groups"] = k.groups;
+				y["type"] = k.type;
+				if (k.type == "rotate") { y["ref"] = V(k.ref); y["axis"] = V(k.axis); y["angle"] = k.angle; }
+				else if (k.type == "translate") y["shift"] = V(k.shift);
+				else if (k.type == "scale") { y["ref"] = V(k.ref); y["scale"] = V(k.scale); }
+				if (k.range[0] != 0.0 || k.range[1] != 1.0) y["range"] = json::array({k.range[0], k.range[1]});
+				if (!k.parent.empty()) y["parent"] = k.parent;
+				Extra(y, k.extra);
+				cl.push_back(y);
+			}
+			x["components"] = cl;
+			Extra(x, a.extra);
+			l.push_back(x);
+		}
+		o["animations"] = l;
+	}
+
+	if (!d.cockpit.Empty()) {
+		json c = json::object();
+		if (d.cockpit.cameraPos || d.cockpit.cameraDir || !d.cockpit.cameraExtra.empty()) {
+			json cam = json::object();
+			if (d.cockpit.cameraPos) cam["pos"] = V(*d.cockpit.cameraPos);
+			if (d.cockpit.cameraDir) cam["dir"] = V(*d.cockpit.cameraDir);
+			Extra(cam, d.cockpit.cameraExtra);
+			c["camera"] = cam;
+		}
+		Extra(c, d.cockpit.extra);
+		o["cockpit"] = c;
+	}
+
+	Extra(o, d.extra);
+	return o;
+}
+
+namespace {
+
+bool Scalar (const json &j) { return !j.is_object() && !j.is_array(); }
+
+void DumpTo (const json &j, std::string &out, int indent)
+{
+	std::string pad(indent * 2, ' ');
+	std::string pad1((indent + 1) * 2, ' ');
+	if (j.is_object()) {
+		if (j.empty()) { out += "{}"; return; }
+		out += "{\n";
+		size_t i = 0;
+		for (auto it = j.begin(); it != j.end(); ++it, ++i) {
+			out += pad1 + json(it.key()).dump() + ": ";
+			DumpTo(it.value(), out, indent + 1);
+			out += (i + 1 < j.size() ? ",\n" : "\n");
+		}
+		out += pad + "}";
+	} else if (j.is_array()) {
+		if (j.empty()) { out += "[]"; return; }
+		// a short list of scalars on one line
+		bool flat = std::all_of(j.begin(), j.end(), Scalar);
+		if (flat) {
+			std::string line = "[";
+			for (size_t i = 0; i < j.size(); i++) line += (i ? ", " : "") + j[i].dump();
+			line += "]";
+			if (line.size() + indent * 2 <= 100) { out += line; return; }
+		}
+		out += "[\n";
+		for (size_t i = 0; i < j.size(); i++) {
+			out += pad1;
+			DumpTo(j[i], out, indent + 1);
+			out += (i + 1 < j.size() ? ",\n" : "\n");
+		}
+		out += pad + "]";
+	} else {
+		out += j.dump();
+	}
+}
+
+} // namespace
+
+std::string Dump (const json &j)
+{
+	std::string s;
+	DumpTo(j, s, 0);
+	s += "\n";
+	return s;
+}
+
+std::string Write (const VesselDef &def)
+{
+	return Dump(ToJson(def));
+}
+
+bool WriteFile (const std::string &path, const VesselDef &def)
+{
+	std::ofstream f(path, std::ios::binary);
+	if (!f) return false;
+	f << Write(def);
+	return (bool)f;
+}
+
+std::string HashText (const std::string &text)
+{
+	uint64_t h = 0xcbf29ce484222325ull;
+	for (unsigned char ch : text) { h ^= ch; h *= 0x100000001b3ull; }
+	char buf[17];
+	snprintf(buf, sizeof(buf), "%016llx", (unsigned long long)h);
+	return buf;
+}
+
+std::string Hash (const VesselDef &def)
+{
+	return HashText(Write(def));
+}
+
+} // namespace vdef
