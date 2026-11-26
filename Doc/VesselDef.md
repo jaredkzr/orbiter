@@ -551,7 +551,7 @@ group with no thrusters keeps the levels set on it for the gimbals, and
 the autopilots (kill rotation, prograde, ...) take the gimbals' moment as
 its strength, so a vessel whose only attitude control is a gimballed
 engine answers them while the engine fires (a roll the gimbals cannot
-give is left alone). A thruster at the CG turns nothing.
+give is left alone; kill rotation ends once the axes it can turn are still). A thruster at the CG turns nothing.
 `anim` names the animations the deflection drives: `pitch` and `yaw`
 (either may be left out), each at 0.5 when the thrust is along `dir` and 0
 and 1 at full deflection one way and the other. For an engine along +z,
