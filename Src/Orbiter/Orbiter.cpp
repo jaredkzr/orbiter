@@ -33,6 +33,7 @@
 #include "DlgFlightMenu.h"
 #include "DlgKeyHelp.h"
 #include "DlgMgr.h"
+#include "Creator/Creator.h" // [creator]
 #include "Psys.h"
 #include "Debris.h"
 #include "Base.h"
@@ -931,6 +932,8 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 
 	if (m_pConsole)
 		m_pConsole->EchoIntro();
+
+	creator::SessionStarted (); // [creator] the hangar's user interface
 
 	// the MFD windows of the last session
 	if (mfdWindows && !bBackdrop)

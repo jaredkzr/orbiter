@@ -20,6 +20,7 @@
 class Orbiter;
 class SettingsUI;
 class ScenarioBuilder;
+class CreatorPage; // [creator]
 
 class PosixLaunchpad {
 public:
@@ -73,7 +74,7 @@ public:
 	static ScenarioInfo ReadInfo (const std::string &path);
 
 private:
-	enum Page { SCENARIOS, SETTINGS, ADDONS, ABOUT, BUILDER, NPAGE }; // (ORBITER_LAUNCHPAD_TAB's numbers)
+	enum Page { SCENARIOS, SETTINGS, ADDONS, ABOUT, BUILDER, CREATOR, NPAGE }; // (ORBITER_LAUNCHPAD_TAB's numbers; [creator] CREATOR: 5)
 
 	struct Node {
 		std::string name;  // display name
@@ -123,6 +124,7 @@ private:
 	int settingsPage = 0; // (kept between runs)
 	std::unique_ptr<class SettingsUI> settings; // (the settings screen, shared with the flight's Settings dialog)
 	std::unique_ptr<ScenarioBuilder> builder;   // (made when its page is first shown)
+	std::unique_ptr<CreatorPage> creator;       // [creator] creator mode's page (made when first shown)
 	std::string previewScenario;
 	int buildTest = 0; // (ORBITER_LAUNCHPAD_BUILD: 1 to do, 2.. done: frames since)
 	std::vector<std::string> recent; // recently launched scenarios, the latest first

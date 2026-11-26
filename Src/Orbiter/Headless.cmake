@@ -212,6 +212,14 @@ set(headless_src
 	${PLATFORM_DIR}/posix/ScenarioBuilder.cpp
 )
 
+# [creator] Creator mode (the vessel editor, Creator/; its launchpad page): a list of its own, for merging
+set(creator_src
+	Creator/Viewport.cpp
+	Creator/HangarMockup.cpp
+	${PLATFORM_DIR}/posix/CreatorPage.cpp
+)
+list(APPEND headless_src ${creator_src})
+
 # The simulation core is a shared library, so that plugin modules and tests
 # can link against the Orbiter API (on Windows, they link Orbiter.exe's
 # import library instead).
@@ -273,4 +281,7 @@ configure_file(about.hpp.in about.hpp @ONLY)
 # The vessel definition sources (and only they) include the vendored JSON parser
 set_source_files_properties(VesselDef.cpp VesselDefExpr.cpp VesselDefExport.cpp VesselDefAero.cpp GenericVessel.cpp GenericBehaviour.cpp
 	VesselDefLogic.cpp GenericVesselLogic.cpp VesselDefFx.cpp VesselFx.cpp
+	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+# [creator] (the editor works on vessel definitions)
+set_source_files_properties(Creator/HangarMockup.cpp
 	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
