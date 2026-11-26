@@ -199,7 +199,8 @@ local function main()
 	for _, c in ipairs({ "DG", "PB", "AT" }) do
 		local s, x = V[c .. "_S"], V[c .. "_X"]
 		local raw = x:get_autoaero(-1)
-		local aa = x:get_autoaero()
+		-- (AERO_MARGIN: the stable margin flown, default the API's; < 0: the raw centres)
+		local aa = x:get_autoaero(tonumber(os.getenv("AERO_MARGIN") or ""))
 		for i = 0, s:get_airfoil_count() - 1 do
 			local f = s:get_airfoil_info(s:get_airfoil(i))
 			log(string.format("AUTO %s stock airfoil %d (%s): ref %s c %.2f S %.1f A %.2f", c, i, f.align == LIFT.VERTICAL and "vertical" or "horizontal", vstr(f.ref), f.c, f.S, f.A))
