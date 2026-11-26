@@ -328,6 +328,7 @@ void Interpreter::LoadVesselAPI ()
 		{"get_airfoil_info", v_get_airfoil_info},
 		{"eval_airfoil", v_eval_airfoil},
 		{"sample_airfoil", v_sample_airfoil},
+		{"get_autoaero", v_get_autoaero},
 		{"create_controlsurface", v_create_controlsurface},
 		{"del_controlsurface", v_del_controlsurface},
 		{"get_adcmode", v_get_adcmode},

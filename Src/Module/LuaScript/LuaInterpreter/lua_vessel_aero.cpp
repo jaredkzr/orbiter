@@ -425,3 +425,39 @@ int Interpreter::v_sample_airfoil (lua_State *L)
 	lua_pushboolean (L, e.reDependent); lua_setfield (L, -2, "reDependent");
 	return 2;
 }
+
+/***
+Derives aerodynamics from the vessel's shape (a prototype).
+
+Nothing is applied to the vessel. To fly with it: create the two airfoils
+(LIFT.VERTICAL with wing, LIFT.HORIZONTAL with fin) with create_airfoil_model,
+and set_crosssections(cs), set_rotdrag(rotdrag).
+@function get_autoaero
+@tparam[opt] number margin stable margin: reference points at least this far aft of the CG [mean chords] (default 0.03; < 0: at the shape's aerodynamic centres)
+@treturn table wing, fin (each: ref, ac (the shape's aerodynamic centre), c, S, A, model (a flatplate model)), cs, rotdrag (vectors), wetted, base (numbers); nil if the vessel has no external mesh
+*/
+int Interpreter::v_get_autoaero (lua_State *L)
+{
+	static const char *funcname = "get_autoaero";
+	VESSEL *v = lua_tovessel_safe (L, 1, funcname);
+	double margin = lua_isnumber (L, 2) ? lua_tonumber (L, 2) : 0.03;
+	AUTOAERO aa;
+	if (!v->GetAutoAero (&aa, margin)) { lua_pushnil (L); return 1; }
+	lua_newtable (L);
+	auto wing = [L](const AUTOAEROWING &w) {
+		lua_newtable (L);
+		lua_pushvector (L, w.ref); lua_setfield (L, -2, "ref");
+		lua_pushvector (L, w.ac); lua_setfield (L, -2, "ac");
+		lua_pushnumber (L, w.c); lua_setfield (L, -2, "c");
+		lua_pushnumber (L, w.S); lua_setfield (L, -2, "S");
+		lua_pushnumber (L, w.A); lua_setfield (L, -2, "A");
+		PushFlatPlate (L, w.model); lua_setfield (L, -2, "model");
+	};
+	wing (aa.wing); lua_setfield (L, -2, "wing");
+	wing (aa.fin); lua_setfield (L, -2, "fin");
+	lua_pushvector (L, aa.cs); lua_setfield (L, -2, "cs");
+	lua_pushvector (L, aa.rotdrag); lua_setfield (L, -2, "rotdrag");
+	lua_pushnumber (L, aa.wetted); lua_setfield (L, -2, "wetted");
+	lua_pushnumber (L, aa.base); lua_setfield (L, -2, "base");
+	return 1;
+}

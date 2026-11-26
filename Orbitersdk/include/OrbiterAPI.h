@@ -1844,6 +1844,38 @@ struct AIRFOILINFO {
 };
 
 /**
+ * \brief An airfoil derived from a vessel's shape (\ref AUTOAERO)
+ */
+struct AUTOAEROWING {
+	VECTOR3 ref = { 0, 0, 0 }; ///< reference point [m]: the aerodynamic centre, or aft of the CG by the stable margin
+	VECTOR3 ac = { 0, 0, 0 };  ///< the shape's aerodynamic centre [m] (ahead of the CG: unstable)
+	double c = 0.0;            ///< mean aerodynamic chord [m]
+	double S = 0.0;            ///< area [m^2] (0: none)
+	double A = 0.0;            ///< aspect ratio
+	AIRFOILFLATPLATE model;    ///< coefficients
+};
+
+/**
+ * \brief Aerodynamics derived from a vessel's shape (VESSEL::GetAutoAero;
+ *   a prototype)
+ * \note From the external meshes' silhouettes: the planform and the side
+ *   view as thin wings in a vortex lattice (lift slope, aerodynamic centre),
+ *   the stall from the aspect ratio, profile drag from the wetted area
+ *   (Raymer's equivalent skin friction 0.004) and the blunt base, induced
+ *   drag with partial leading-edge suction, the centre of pressure at the
+ *   area's centroid in separated flow, wave drag from the frontal area,
+ *   rotational damping from the silhouettes turning (at 150 m/s).
+ */
+struct AUTOAERO {
+	AUTOAEROWING wing;           ///< the LIFT_VERTICAL airfoil: the planform
+	AUTOAEROWING fin;            ///< the LIFT_HORIZONTAL airfoil: the side view
+	VECTOR3 cs = { 0, 0, 0 };    ///< cross sections (silhouette areas along x, y, z) [m^2] (SetCrossSections)
+	VECTOR3 rotdrag = { 0, 0, 0 }; ///< rotational damping (SetRotDrag)
+	double wetted = 0.0;         ///< wetted area [m^2]
+	double base = 0.0;           ///< blunt base area (aft-facing) [m^2]
+};
+
+/**
  * \brief How VESSEL::SampleAirfoil samples an airfoil into a table
  */
 struct AIRFOILSAMPLING {

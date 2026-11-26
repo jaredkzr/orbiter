@@ -101,6 +101,7 @@ set(headless_src
 	Vessel.cpp
 	VesselAero.cpp
 	AirfoilModel.cpp
+	AutoAero.cpp
 	VesselWater.cpp
 	Vesselbase.cpp
 	Vesselstatus.cpp

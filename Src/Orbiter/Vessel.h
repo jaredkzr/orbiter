@@ -850,6 +850,7 @@ public:
 	bool IsAirfoil (const AirfoilSpec *af) const;
 	bool EvalAirfoil (const AirfoilSpec *af, double aoa, double M, double Re, double *cl, double *cm, double *cd) const;
 	void AirfoilEdited (AirfoilSpec *af, DWORD flag);
+	void ExternalTriangles (std::vector<Vector> &tri, std::vector<Vector> *nrm = 0) const; // the external meshes' triangles (vessel frame: 3 vertices each; nrm: a normal each, from the vertex normals)
 
 	CtrlsurfSpec *CreateControlSurface (AIRCTRL_TYPE ctrl, double area, double dCl, const Vector &ref, int axis, double delay = 1.0, UINT anim = (UINT)-1);
 	// Create a new control surface definition of the specified type

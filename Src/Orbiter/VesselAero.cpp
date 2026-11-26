@@ -9,6 +9,8 @@
 
 #include "Vessel.h"
 #include "AirfoilModel.h"
+#include "AutoAero.h"
+#include "Mesh.h"
 #include "Log.h"
 #include "Util.h"
 
@@ -178,4 +180,53 @@ bool VESSEL::SampleAirfoil (AIRFOILHANDLE hAirfoil, AIRFOILTABLE *tbl, const AIR
 		v->EvalAirfoil (af, aoa, M, Re, cl, cm, cd);
 	}, o, tbl, err);
 	return true;
+}
+
+bool VESSEL::GetAutoAero (AUTOAERO *aa, double stableMargin) const
+{
+	if (!aa) return false;
+	std::vector<Vector> tri, nrm;
+	vessel->ExternalTriangles (tri, &nrm);
+	aero::AutoAeroResult r;
+	aero::AutoAeroOptions opt;
+	opt.stableMargin = stableMargin;
+	if (!aero::ComputeAutoAero (tri, &nrm, opt, &r)) return false;
+	auto wing = [](const aero::AutoWing &w, AUTOAEROWING &o) {
+		o.ref = MakeVECTOR3 (w.ref);
+		o.ac = MakeVECTOR3 (w.ac);
+		o.c = w.c, o.S = w.S, o.A = w.A;
+		o.model = w.model;
+	};
+	*aa = AUTOAERO();
+	wing (r.wing, aa->wing);
+	wing (r.fin, aa->fin);
+	aa->cs = MakeVECTOR3 (r.cs);
+	aa->rotdrag = MakeVECTOR3 (r.rotdrag);
+	aa->wetted = r.wetted;
+	aa->base = r.base;
+	return true;
+}
+
+// =======================================================================
+
+void Vessel::ExternalTriangles (std::vector<Vector> &tri, std::vector<Vector> *nrm) const
+{
+	tri.clear();
+	if (nrm) nrm->clear();
+	std::vector<ExtGroup> eg;
+	ExternalGroups (eg);
+	for (const ExtGroup &g : eg) {
+		const GroupSpec *grp = (const GroupSpec*)g.grp;
+		for (DWORD k = 0; k + 2 < grp->nIdx; k += 3) {
+			const WORD *i = grp->Idx + k;
+			if (i[0] >= grp->nVtx || i[1] >= grp->nVtx || i[2] >= grp->nVtx) continue;
+			Vector n;
+			for (int q = 0; q < 3; q++) {
+				const NTVERTEX &v = grp->Vtx[i[q]];
+				tri.push_back (Vector (v.x, v.y, v.z) + g.ofs);
+				n += Vector (v.nx, v.ny, v.nz);
+			}
+			if (nrm) nrm->push_back (n); // (outward: as the vertex normals)
+		}
+	}
 }

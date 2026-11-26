@@ -1880,6 +1880,24 @@ public:
 	bool SampleAirfoil (AIRFOILHANDLE hAirfoil, AIRFOILTABLE *tbl, const AIRFOILSAMPLING *opt = 0, AIRFOILSAMPLEERR *err = 0) const;
 
 	/**
+	 * \brief Derives aerodynamics from the vessel's shape (fork addition; a
+	 *   prototype).
+	 * \param aa receives two flat-plate airfoils (planform and side view),
+	 *   cross sections and rotational damping (see \ref AUTOAERO)
+	 * \param stableMargin the airfoils' reference points are put at least
+	 *   this far aft of the centre of gravity [mean chords], so that the
+	 *   vessel is stable in pitch and yaw (< 0: at the shape's aerodynamic
+	 *   centres, wherever they are; a shape with its aerodynamic centre ahead
+	 *   of the CG then tumbles)
+	 * \return false if the vessel has no external mesh
+	 * \note Nothing is applied to the vessel: to fly with it, create the two
+	 *   airfoils (CreateAirfoilFlatPlate with LIFT_VERTICAL for aa->wing and
+	 *   LIFT_HORIZONTAL for aa->fin) and set the cross sections and the
+	 *   rotational damping.
+	 */
+	bool GetAutoAero (AUTOAERO *aa, double stableMargin = 0.03) const;
+
+	/**
 	 * \brief Creates an aerodynamic control surface.
 	 * \param type control surface type (see \ref airctrltype)
 	 * \param area control surface area [m<sup>2</sup>]

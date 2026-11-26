@@ -933,6 +933,7 @@ protected:
 	static int v_get_airfoil_info (lua_State *L);
 	static int v_eval_airfoil (lua_State *L);
 	static int v_sample_airfoil (lua_State *L);
+	static int v_get_autoaero (lua_State *L);
 	static int v_create_controlsurface (lua_State *L);
 	static int v_del_controlsurface (lua_State *L);
 	static int v_get_adcmode (lua_State *L);

@@ -79,6 +79,16 @@ local function lua_api_checks(dg)
 	local ok = pcall(function() dg:edit_airfoil(hf, 2, {x=0, y=0, z=0}, function() return 0, 0, 0 end, 1, 1, 1) end)
 	check("api", not ok, "edit_airfoil does not swap a data airfoil's callback")
 	check("api", dg:del_airfoil(hf) and dg:get_airfoil_count() == 2, "a data airfoil is deleted")
+
+	-- aerodynamics from the shape (the DG's stock cross sections are its silhouettes)
+	local aa, raw, cs = dg:get_autoaero(), dg:get_autoaero(-1), dg:get_crosssections()
+	check("auto", aa and math.abs(aa.cs.x / cs.x - 1) < 0.05 and math.abs(aa.cs.y / cs.y - 1) < 0.05 and math.abs(aa.cs.z / cs.z - 1) < 0.05,
+		string.format("silhouettes %.1f %.1f %.1f against the stock cross sections %.1f %.1f %.1f", aa.cs.x, aa.cs.y, aa.cs.z, cs.x, cs.y, cs.z))
+	check("auto", aa.wing.model.type == "flatplate" and aa.wing.S > 150 and aa.wing.A > 1 and aa.wing.A < 3 and aa.wetted > aa.wing.S, string.format("wing: S %.0f, A %.2f, wetted %.0f", aa.wing.S, aa.wing.A, aa.wetted))
+	check("auto", raw.wing.ref.z == raw.wing.ac.z and raw.wing.ac.z > 0, string.format("raw: the planform's centre %.2f m ahead of the CG", raw.wing.ac.z))
+	check("auto", aa.wing.ref.z < 0 and aa.fin.ref.z < 0 and math.abs(aa.wing.ref.z + 0.03 * aa.wing.c) < 1e-9, "stable margin: both reference points 0.03 chords aft of the CG")
+	local ha = dg:create_airfoil_model(LIFT.VERTICAL, aa.wing.ref, aa.wing.model, aa.wing.c, aa.wing.S, aa.wing.A)
+	check("auto", ha ~= nil and dg:get_airfoil_info(ha).model.liftSlope == aa.wing.model.liftSlope and dg:del_airfoil(ha), "its model makes an airfoil")
 end
 
 -- sample each airfoil of v into a table, put the tables on twin t
