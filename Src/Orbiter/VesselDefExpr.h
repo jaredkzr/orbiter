@@ -64,8 +64,8 @@ bool CheckChannel (const VesselDef &def, const std::string &name, std::string &w
 bool CheckExpr (const VesselDef &def, const std::string &text, std::string &why);
 
 // ---------------------------------------------------------------------
-// The state values a definition declares (logic.state: [{id, type,
-// default, saved}]): readable as state:<id>, saved as STATE <id> <v>
+// The state values a definition declares (states: [{id, type, initial,
+// saved}]): readable as state:<id>, saved as STATE <id> <v>
 
 struct StateDecl {
 	std::string id;
@@ -87,6 +87,8 @@ struct Key {
 };
 bool ParseKey (const std::string &text, Key &key, std::string &err);
 std::string KeyLabel (const Key &key); // "Ctrl+B", "Num 0" (the key sheet's style)
+// The Orbiter function a key has in the default keymap (nullptr: none)
+const char *OrbiterKeyFunction (const Key &key);
 
 // ---------------------------------------------------------------------
 // Mesh group labels: the LABEL lines of a .msh file, label -> group index

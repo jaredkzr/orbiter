@@ -273,6 +273,15 @@ struct Switch {                      // a switch: a value 0..positions-1 the cre
 	json extra = json::object();
 };
 
+struct State {                       // a value of the vessel's own (state:<id>): set by actions, Lua (stage 3)
+	std::string id;
+	std::string label;
+	std::string type = "number";     // number | int | bool
+	double initial = 0;
+	bool saved = true;               // written as STATE <id> <v>
+	json extra = json::object();
+};
+
 struct ActionEffect {                // one thing an action does
 	std::string op;                  // toggle | set | play | stop | thrusterGroup | lua
 	std::string target;              // animation id (or anim:<id>), switch:<id>, state:<id>; a thruster group; a Lua function
@@ -321,6 +330,7 @@ struct VesselDef {
 	std::vector<Light> lights;
 	std::vector<Animation> animations;
 	std::vector<Switch> switches;
+	std::vector<State> states;
 	std::vector<Action> actions;
 	Cockpit cockpit;
 	json extra = json::object();     // unknown and deferred top-level keys

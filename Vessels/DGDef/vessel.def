@@ -13,7 +13,7 @@
   "parts": [
     {
       "id": "core",
-      "mesh": "DG/deltaglider",
+      "mesh": "DG/deltaglider_ns",
       "pos": [0.0, 0.0, 0.0],
       "mass": 11000.0,
       "cg": [0.0, 0.0, 0.0],
