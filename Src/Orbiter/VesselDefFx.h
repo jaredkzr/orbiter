@@ -9,7 +9,7 @@
 //   thrusters[].exhausts[].plume   (the same, for one exhaust: wins field by field)
 //   thrusters[].sound    "auto" | { level, pitch, file }
 //   thrusters[].light    "auto" | "none" | { range, colour, intensity, pos, attenuation }
-//   thrusters[].gimbal   null | { range, rate, anim }
+//   thrusters[].gimbal   null | { range, rate, anim: {pitch, yaw} }
 //   sound                { engine_level, ..., voice }   (an animation's sound: animations[].sound)
 //
 // The keys live in the elements' "extra" bags (VesselDef keeps unknown keys),
@@ -63,7 +63,7 @@ struct Gimbal {
 	bool given = false;
 	double range = 0.0;              // [deg]
 	double rate = 30.0;              // [deg/s] (0: at once)
-	std::string anim;                // animation id (kept; not driven yet)
+	std::string animPitch, animYaw;  // animation ids the deflection drives ("" none): 0.5 nominal, 0 and 1 full each way
 };
 
 struct ThrusterFx {
@@ -88,12 +88,15 @@ Plume ParsePlume (const json &j, const std::string &path, std::vector<Finding> *
 // Check every fx key of the definition (called by vdef::Validate)
 void Validate (const VesselDef &def, std::vector<Finding> &findings);
 
-// As JSON, for the writer and the exporter ("auto" when nothing is set)
+// As JSON, for the writer and the exporter ("auto" when nothing is set;
+// fields equal to their defaults left out). The exporter leaves out a key
+// that is "auto" (IsAuto).
 json PlumeJson (const Plume &p);
 json SoundJson (const Sound &s);
 json LightJson (const Light &l);
 json GimbalJson (const Gimbal &g);
 json VesselSoundJson (const VesselSound &s);
+inline bool IsAuto (const json &j) { return j.is_string() && j.get<std::string>() == "auto"; }
 
 } // namespace fx
 } // namespace vdef

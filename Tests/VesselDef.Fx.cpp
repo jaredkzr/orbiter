@@ -21,12 +21,12 @@ static const char *DEF = R"({
                "smoke": {"colour": [0.6, 0.5, 0.4], "opacity": 0.4, "life": 10, "trail": 0.5}},
      "sound": {"level": 1.5, "pitch": 0.8, "file": "engine.wav"},
      "light": {"range": 300, "colour": [1, 0.7, 0.4], "intensity": 1.5, "pos": [0, 0, -12]},
-     "gimbal": {"range": 6, "rate": 20, "anim": "gimbal"}},
+     "gimbal": {"range": 6, "rate": 20, "anim": {"pitch": "gimbal", "yaw": "gimbalYaw"}}},
     {"id": "rcs", "pos": [0, 0, 3], "dir": [0, 1, 0], "thrust": 100, "isp": 3000, "tank": "main",
      "plume": "auto", "sound": "auto", "light": "none"}
   ],
   "groups": {"main": ["main"], "rcs": {"pitchup": ["rcs"]}},
-  "animations": [ {"id": "gimbal"}, {"id": "gear"} ],
+  "animations": [ {"id": "gimbal"}, {"id": "gimbalYaw"}, {"id": "gear"} ],
   "sound": {"engine_level": 1.2, "rumble": 1.5, "voice": "XRSound-FxKestrel.cfg"}
 })";
 
@@ -45,7 +45,7 @@ TEST_CASE("Engine look and sound keys parse", "[VesselDefFx]")
 	for (const auto &x : f) INFO(ToString(x));
 	CHECK_FALSE(HasErrors(f));
 	CHECK_FALSE(Has(f, Finding::INFO, "sound"));   // (no longer "reserved for a later stage")
-	CHECK(Has(f, Finding::INFO, "thrusters/main/gimbal/anim")); // (kept, not driven yet)
+	CHECK_FALSE(Has(f, Finding::WARNING, "thrusters/main/gimbal/anim"));
 
 	fx::ThrusterFx m = fx::ParseThruster(d.thrusters[0]);
 	CHECK(m.plume.given);
@@ -70,6 +70,9 @@ TEST_CASE("Engine look and sound keys parse", "[VesselDefFx]")
 	CHECK_THAT(m.light.attenuation[2], WithinAbs(2e-3, 1e-15)); // (the default)
 	CHECK(m.gimbal.given);
 	CHECK_THAT(m.gimbal.range, WithinAbs(6, 1e-12));
+	CHECK(m.gimbal.animPitch == "gimbal");
+	CHECK(m.gimbal.animYaw == "gimbalYaw");
+	CHECK(fx::GimbalJson(m.gimbal)["anim"] == json({{"pitch", "gimbal"}, {"yaw", "gimbalYaw"}}));
 
 	fx::ThrusterFx r = fx::ParseThruster(d.thrusters[1]);
 	CHECK_FALSE(r.plume.given);
@@ -99,6 +102,27 @@ TEST_CASE("Engine look and sound keys survive a canonical write", "[VesselDefFx]
 	CHECK(fx::SoundJson(fx::Sound()) == "auto");
 	CHECK(fx::LightJson(fx::Light()) == "auto");
 	CHECK(fx::GimbalJson(fx::Gimbal()).is_null());
+	// (fields equal to their defaults are left out)
+	fx::Sound sd; sd.given = true;
+	CHECK(fx::SoundJson(sd) == json::object());
+	sd.pitch = 0.9;
+	CHECK(fx::SoundJson(sd) == json({{"pitch", 0.9}}));
+	fx::Light ld; ld.mode = "spec";
+	CHECK(fx::LightJson(ld) == json::object());
+	ld.range = 300;
+	CHECK(fx::LightJson(ld) == json({{"range", 300.0}}));
+	fx::Gimbal gd; gd.given = true; gd.range = 5;
+	CHECK(fx::GimbalJson(gd) == json({{"range", 5.0}}));
+	CHECK(fx::IsAuto(fx::PlumeJson(fx::Plume())));
+	CHECK_FALSE(fx::IsAuto(fx::LightJson(ld)));
+	// ... and read back as declared
+	Thruster t;
+	t.extra["sound"] = json::object();
+	t.extra["light"] = json::object();
+	fx::ThrusterFx tf = fx::ParseThruster(t);
+	CHECK(tf.sound.given);
+	CHECK(tf.light.mode == "spec");
+	CHECK(tf.light.range == 200.0);
 }
 
 TEST_CASE("Bad engine look and sound keys are reported by path", "[VesselDefFx]")
@@ -113,7 +137,7 @@ TEST_CASE("Bad engine look and sound keys are reported by path", "[VesselDefFx]"
 	     "plume": {"type": "antimatter", "smoke": "lots", "light": "bright", "glow": 1},
 	     "sound": {"pitch": 0},
 	     "light": {"range": -5, "colour": [1, 1]},
-	     "gimbal": {"range": 90, "anim": "nope"}} ],
+	     "gimbal": {"range": 90, "anim": {"pitch": "nope", "roll": "x"}}} ],
 	  "groups": {"main": ["main"]},
 	  "sound": {"engine_level": 20, "rumble": "loud", "animations": {"nope": "gear"}, "bass": 1}
 	})";
@@ -131,9 +155,22 @@ TEST_CASE("Bad engine look and sound keys are reported by path", "[VesselDefFx]"
 	CHECK(Has(f, Finding::ERROR, "thrusters/main/light/range"));
 	CHECK(Has(f, Finding::ERROR, "thrusters/main/light/colour"));
 	CHECK(Has(f, Finding::ERROR, "thrusters/main/gimbal/range"));
-	CHECK(Has(f, Finding::ERROR, "thrusters/main/gimbal/anim"));
+	CHECK(Has(f, Finding::ERROR, "thrusters/main/gimbal/anim/pitch"));
+	CHECK(Has(f, Finding::WARNING, "thrusters/main/gimbal/anim/roll"));
 	CHECK(Has(f, Finding::ERROR, "sound/engine_level"));
 	CHECK(Has(f, Finding::ERROR, "sound/rumble"));
 	CHECK(Has(f, Finding::WARNING, "sound/animations"));   // (an animation's own "sound")
 	CHECK(Has(f, Finding::WARNING, "sound/bass"));
+}
+
+TEST_CASE("A gimbal's single animation (stage 2) is read as its pitch", "[VesselDefFx]")
+{
+	Thruster t;
+	t.id = "e";
+	t.extra["gimbal"] = json::parse(R"({"range": 5, "anim": "tilt"})");
+	std::vector<Finding> f;
+	fx::ThrusterFx x = fx::ParseThruster(t, &f);
+	CHECK(x.gimbal.animPitch == "tilt");
+	CHECK(x.gimbal.animYaw.empty());
+	CHECK(Has(f, Finding::WARNING, "thrusters/e/gimbal/anim"));
 }

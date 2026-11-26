@@ -627,6 +627,26 @@ private:
 
 	// visuals
 	std::map<OBJHANDLE, std::unique_ptr<VObject>> visuals;
+	// ... iterated in the order of Orbiter's object list (vessels by creation,
+	// then debris), not of their handles: the handles are addresses, whose
+	// order changes from run to run (ASLR, a thread's heap) and with unrelated
+	// code - and the order the visuals update in is the order their smoke is
+	// emitted and their shared random numbers drawn (OrderVisuals)
+	using VisualEntry = std::map<OBJHANDLE, std::unique_ptr<VObject>>::value_type;
+	std::vector<VisualEntry*> visualOrder;
+	struct VisualRange {
+		const std::vector<VisualEntry*> &v;
+		struct It {
+			VisualEntry *const *p;
+			VisualEntry &operator* () const { return **p; }
+			It &operator++ () { ++p; return *this; }
+			bool operator!= (const It &o) const { return p != o.p; }
+		};
+		It begin () const { return { v.data () }; }
+		It end () const { return { v.data () + v.size () }; }
+	};
+	VisualRange Visuals () const { return { visualOrder }; }
+	void OrderVisuals ();
 	class VkTexture *fireTex = nullptr, *sparkTex = nullptr, *fragTex = nullptr, *fireballTex[6] = {};
 	OBJHANDLE hSun = nullptr;
 	float objLight = 1.0f;

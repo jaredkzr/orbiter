@@ -1,5 +1,5 @@
 // The test vessel of Scenario.VesselLogicTest (Tests/VesselLogic; copied to
-// the build tree's Vessels/ by Tests/CMakeLists.txt): a ShuttlePB with a
+// the build tree's TestVessels/ by Tests/CMakeLists.txt): a ShuttlePB with a
 // logic script that uses every hook, declared state, channels, a Lua
 // airfoil, a Lua action and a module beside it.
 {

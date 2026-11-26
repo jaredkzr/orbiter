@@ -5,6 +5,11 @@ class cfg: `Vessels/<Class>/vessel.def`, with the class's meshes (and later
 textures, sounds and an optional `logic.lua`) beside it. When the file
 exists, Orbiter builds the vessel itself (a *generic vessel*, no DLL); the
 file wins over `Config/Vessels/<Class>.cfg`, which may then be absent.
+Definitions are looked for in `Vessels/`, then in the folders of the
+environment variable `ORBITER_VESSEL_PATH` (relative to the Orbiter folder;
+`:` or `;` between them). The tests keep their own definitions in
+`TestVessels/` this way (every ctest sets `ORBITER_VESSEL_PATH=TestVessels`),
+so the build's `Vessels/` holds only the real ships.
 
 The reader is `Src/Orbiter/VesselDef.{h,cpp}` (parse, validate, write),
 the runtime `Src/Orbiter/GenericVessel.{h,cpp}` (and its logic scripts,
@@ -132,9 +137,14 @@ at creation (1). A scenario's `TANK` / `PRPLEVEL` lines override `initial`.
 Exhaust: `length`, `width` [m] (required); `pos` (default the thruster's,
 following it); `dir` (the *outflow* direction, default minus the thrust
 direction); `offset` (longitudinal offset [m]); `modulate` (0..1 random
-flicker); `texture` (an exhaust texture name; default the standard one).
+flicker); `texture` (an exhaust texture name; default the standard one);
+`level` (a channel expression that drives the flame in place of the
+thruster's level, 0..1: a vent `"switch:vent"`, a glow `"state:heat"`).
 
-Stream: `pos` (default the thruster's), `dir`, `spec`:
+Stream: `pos` (default the thruster's), `dir` (the outflow direction;
+only with a `level`), `level` (a channel expression that drives the stream
+in place of the thruster's level: the stream then stays at `pos`, flowing
+along `dir`, default minus the thrust direction), `spec`:
 `size` [m], `rate` [1/s], `v0` [m/s], `spread`, `lifetime` [s], `growth`
 [m/s], `atmSlowdown`, `lighting` (`emissive`/`diffuse`), `levelMap`
 (`flat`, `lin`, `sqrt`, `plin`, `psqrt`; `lmin`/`lmax` for the last two),
@@ -363,7 +373,8 @@ Effects: `{"toggle": "<anim>"}` (open or opening: close; else open, as
 the DG's gear); `{"set": "<anim>", "value": v}` (move to v);
 `{"play": "<anim>"}` (open; a `loop` animation runs on);
 `{"stop": "<anim>"}`; the same with `switch:<id>` and `state:<id>`
-(toggle: the next position; set: the value);
+(toggle: the next position; set: the value), and `set` or `toggle` with
+`thruster:<id>`, `group:<name>` (a level) and `tank:<id>` (a fill);
 `{"thrusterGroup": "<group>", "level": l}` or `"add": dl` (`main`,
 `retro`, `hover`, the twelve RCS names, user groups);
 `{"lua": "fn"}` (the logic script's function `fn(action, playback)`;
@@ -395,13 +406,20 @@ A **channel** is one named value of the vessel:
 | `dock:<id>` | 1 while the port is docked |
 | `landed`, `contact` | 1 while landed (at rest), while touching the ground |
 | `dynp`, `alt`, `mach`, `airspeed` | dynamic pressure [Pa], altitude [m], Mach number, airspeed [m/s] |
+| `groundspeed`, `aoa` | speed over the ground [m/s], angle of attack [rad] |
+
+The channels that can be set: `anim:<id>` (its target), `switch:<id>`,
+`state:<id>`, `thruster:<id>` and `group:<name>` (level 0..1), `tank:<id>`
+(fill 0..1). Data actions, expressions, the API and the logic script use
+this one set.
 
 An **expression** combines them: numbers, `true`/`false`, channel names,
 comparisons `<` `<=` `>` `>=` `==` `!=`, `!`, `&&`, `||` and parentheses.
 Its value is a number (a comparison or logical operator gives 0 or 1; a
 number counts as true when it is not 0); a bare channel gives its value.
 Expressions are used by `when`, `enabledWhen`, `requires`, a light's
-`on` and `intensity`, and a drag element's `channel`. The validator
+`on` and `intensity`, a drag element's `channel`, and an exhaust's or a
+stream's `level`. The validator
 checks the syntax and that every channel exists. Bindings are evaluated
 after each step; a drag element's value lives in a slot the vessel owns
 (the core reads it by pointer), so nothing outside the vessel dangles.
@@ -415,7 +433,7 @@ true/false); `saved` (default true) writes `STATE <id> <v>`.
 
 **From code:** `oapiVesselChannel (hVessel, name, &value)`,
 `oapiSetVesselChannel (hVessel, name, value)` (`anim:` sets the target:
-it moves at its speed; `switch:`, `state:` at once),
+it moves at its speed; the others at once),
 `oapiVesselAction (hVessel, id)`; in Lua `v:get_channel(name)`,
 `v:set_channel(name, value)`, `v:do_action(id)`. (Also new:
 `oapiSetRecorder (on, name)`, Lua `oapi.set_recorder(on [, name])`, the
@@ -432,7 +450,12 @@ exists for the same class, the definition wins field by field and the
 difference is logged. (Parser: `Src/Orbiter/VesselDefFx.{h,cpp}`; runtime:
 `Src/Orbiter/VesselFx.{h,cpp}`, the SDK's `PLUMESPEC` and
 `VESSEL::SetThrusterPlume`, `SetExhaustPlume`, `GetExhaustPlume`,
-`SetThrusterSound`, `AddThrusterLight`, `SetThrusterGimbal`.)
+`SetThrusterSound`, `AddThrusterLight`, `SetThrusterGimbal`; in Lua
+`v:set_thrusterplume(th, spec)`, `v:set_exhaustplume(idx, spec)` (the
+fields of `get_exhaustplume`; nil: none), `v:set_thrustersound(th, level
+[, pitch, file])`, `v:add_thrusterlight(th, {pos, range, att0, att1, att2,
+colour, intensity})`, `v:set_thrustergimbal(th, range, rate [, pitchanim,
+yawanim])` and the `get_` ones.)
 
 ```json
 { "id": "main", "pos": [0, 0, -4], "dir": [0, 0, 1], "thrust": 3e5, "isp": 3300, "tank": "main",
@@ -470,13 +493,23 @@ thruster's level: `range` [m] (200), `colour` (white), `intensity` at full
 thrust (1), `pos` (the thruster's), `attenuation` ([1e-3, 0, 2e-3]). It
 adds to the flame's own light (as the delta-glider's engine light does).
 
-**`gimbal`** (null or `{range, rate, anim}`): the thrust direction turns
-up to `range` degrees from `dir`, at up to `rate` deg/s (30; 0: at once),
-to give the rotation the attitude controls ask for: the rotation groups'
-levels (autopilots, keys on a vessel with attitude thrusters) and, on the
-vessel in focus, the manual controls. A thruster at the CG turns nothing.
-`anim` names the animation to turn with it; it is kept and not driven yet
-(one animation cannot show a two-axis deflection; see the fx report).
+**`gimbal`** (null or `{range, rate, anim: {pitch, yaw}}`): the thrust
+direction turns up to `range` degrees from `dir`, at up to `rate` deg/s
+(30; 0: at once), to give the rotation the attitude controls ask for: the
+rotation groups' levels (autopilots, keys on a vessel with attitude
+thrusters) and, on the vessel in focus, the manual controls. A rotation
+group with no thrusters keeps the levels set on it for the gimbals, and
+the autopilots (kill rotation, prograde, ...) take the gimbals' moment as
+its strength, so a vessel whose only attitude control is a gimballed
+engine answers them while the engine fires (a roll the gimbals cannot
+give is left alone). A thruster at the CG turns nothing.
+`anim` names the animations the deflection drives: `pitch` and `yaw`
+(either may be left out), each at 0.5 when the thrust is along `dir` and 0
+and 1 at full deflection one way and the other. For an engine along +z,
+pitch turns the thrust toward +y and yaw toward +x (in general the yaw axis
+is the vessel's x made perpendicular to `dir`, z if `dir` is along x, and
+pitch is across both). A single animation id (stage 2's form) is read as
+the pitch, with a warning.
 
 **Top-level `sound`**: the keys of `Config/Sound/<class>.cfg`
 (`engine_level`, `engine_pitch`, `rumble`, `whine`, `crackle`, `rcs_level`,
@@ -490,10 +523,15 @@ exporter writes a `Config/Sound` file's `Anim =` lines there.
 "sound": { "engine_level": 1.2, "rumble": 1.5, "voice": "XRSound-Kestrel.cfg" }
 ```
 
-The exporter writes these keys for any vessel: `"auto"` when nothing is
-declared, the resolved values where a `Config/VK/Plumes` or `Config/Sound`
+The exporter writes these keys where they are not the default: the
+declared or resolved values where a `Config/VK/Plumes` or `Config/Sound`
 file applies (e.g. Atlantis's main engines: `"plume": {"scale": 1.15}`),
 thruster lights on their thrusters, and the class's XRSound cfg as `voice`.
+A key that is `"auto"`, and a field equal to its default (a sound's
+`level` and `pitch` 1, a light's `range` 200, white `colour`,
+`intensity` 1 and default `attenuation`, a gimbal's `rate` 30), is left
+out, as the canonical writer does elsewhere: `"sound": {}` is a sound
+declared as synthesized, `"light": {}` a white light of range 200.
 
 ### Cockpit
 
@@ -563,9 +601,7 @@ plays it back (it is recorded as the action's other effects are).
 - `channel(name)` returns a channel's value (a number; nil if there is no
   such channel); `channel(name, value)` sets it (an error if it cannot be
   set). The vessel's channels (Channels and expressions; `anim:` sets the
-  target, as `oapiSetVesselChannel`); in addition the logic sets
-  `thruster:<id>`, `group:<name>` (level) and `tank:<id>` (fill 0..1) and
-  reads `groundspeed` and `aoa`.
+  target, as `oapiSetVesselChannel`), the same set data actions use.
 - `def`: `class`, `dir` (the vessel's folder), `cg` (positions in the
   definition are in the design frame; the vessel frame's origin is `cg`),
   `restricted`.
@@ -633,11 +669,10 @@ are still read.
 - `inertia: "auto"`, `collision: "auto"`, `drag: "auto"`, `rcs: "auto"`.
 - `DOCKINFO`, `IDS` and `ATTACHED` scenario lines are still by index
   (the core reads them across vessels).
-- Exhaust and particle levels bound to channels; light position and
-  direction bound to channels (`SetPositionRef`/`SetDirectionRef`).
+- Light position and direction bound to channels
+  (`SetPositionRef`/`SetDirectionRef`).
 - Panel widgets bound to actions and channels (`cockpit.panel2d`).
 - Automatic aero from shape (`GetAutoAero`, the aero work) as a model type.
-- A gimbal's `anim` (kept, not driven yet).
 - `structure`, `hydro` (stage 5 and later).
 - `cockpit.mfds`, `panel2d`, `vc` (stage 6).
 - Logic: panel, VC and MFD callbacks, playback events, and the script's

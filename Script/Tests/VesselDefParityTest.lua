@@ -38,8 +38,8 @@ local function main()
 	-- run-time export and a vessel of each exported class (60 and 80 km
 	-- along x from PB), at rest as the others
 	local function clone(src, cls, name, dx)
-		local ok, notes = src:export_def("Vessels/" .. cls .. "/vessel.def")
-		check(name, ok, "exported " .. src:get_name() .. " to Vessels/" .. cls .. " (" .. #notes .. " items not captured)")
+		local ok, notes = src:export_def("TestVessels/" .. cls .. "/vessel.def")
+		check(name, ok, "exported " .. src:get_name() .. " to TestVessels/" .. cls .. " (" .. #notes .. " items not captured)")
 		local st = src:get_status(1)
 		st.rpos = vec.add(st.rpos, {x = dx, y = 0, z = 0})
 		st.vrot = {x = 0, y = 0, z = 0}

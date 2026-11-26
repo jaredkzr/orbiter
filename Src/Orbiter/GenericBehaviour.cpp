@@ -84,6 +84,11 @@ Behaviour::Behaviour (VESSEL4 *v, const VesselDef &def, const Tables &t)
 		Compile(d.channel, b, "aero/dragElements/" + d.id + "/channel");
 		drag.push_back(std::move(b));
 	}
+	if (t.levels)
+		for (const auto &l : *t.levels) {
+			Bound b;
+			if (Compile(l.expr, b, l.what)) levels.push_back({std::move(b), l.slot});
+		}
 	for (const auto &s : def.gear.sets) {
 		GearSet g;
 		g.fallback = s.when.empty() || s.when == "default";
@@ -126,7 +131,8 @@ Behaviour::Ref Behaviour::Resolve (const std::string &name) const
 	Ref r;
 	static const struct { const char *n; Ref::Kind k; } flight[] = {
 		{"landed", Ref::LANDED}, {"contact", Ref::CONTACT}, {"dynp", Ref::DYNP},
-		{"alt", Ref::ALT}, {"mach", Ref::MACH}, {"airspeed", Ref::AIRSPEED}
+		{"alt", Ref::ALT}, {"mach", Ref::MACH}, {"airspeed", Ref::AIRSPEED},
+		{"groundspeed", Ref::GROUNDSPEED}, {"aoa", Ref::AOA}
 	};
 	for (const auto &f : flight) if (name == f.n) { r.kind = f.k; return r; }
 	size_t c = name.find(':');
@@ -149,6 +155,11 @@ Behaviour::Ref Behaviour::Resolve (const std::string &name) const
 		if (it != t.dockH->end()) { r.kind = Ref::DOCK; r.h = it->second; }
 	} else if (kind == "group") {
 		if (Group(id)) { r.kind = Ref::GROUP; r.h = Group(id); }
+		// (a standard group is set by its type: the core's attitude commands, gimbals)
+		if (id == "main") r.i = THGROUP_MAIN;
+		else if (id == "retro") r.i = THGROUP_RETRO;
+		else if (id == "hover") r.i = THGROUP_HOVER;
+		else for (int g = 0; g < 12; g++) if (id == RCS_GROUPS[g]) r.i = THGROUP_ATT_PITCHUP + g;
 	}
 	return r;
 }
@@ -182,6 +193,8 @@ double Behaviour::Value (const Ref &r) const
 	case Ref::ALT:      return v->GetAltitude();
 	case Ref::MACH:     return v->GetMachNumber();
 	case Ref::AIRSPEED: return v->GetAirspeed();
+	case Ref::GROUNDSPEED: return v->GetGroundspeed();
+	case Ref::AOA:      return v->GetAOA();
 	default:            return 0.0;
 	}
 }
@@ -217,8 +230,20 @@ bool Behaviour::Channel (const std::string &name, double &val) const
 
 bool Behaviour::SetChannel (const std::string &name, double val)
 {
+	if (!std::isfinite(val)) return false;
 	Ref r = Resolve(name);
+	const double l = std::min(1.0, std::max(0.0, val));
 	switch (r.kind) {
+	case Ref::THRUSTER:
+		v->SetThrusterLevel((THRUSTER_HANDLE)r.h, l);
+		return true;
+	case Ref::GROUP:
+		if (r.i >= 0) v->SetThrusterGroupLevel((THGROUP_TYPE)r.i, l);
+		else v->SetThrusterGroupLevel((THGROUP_HANDLE)r.h, l);
+		return true;
+	case Ref::TANK:
+		v->SetPropellantMass((PROPELLANT_HANDLE)r.h, l * v->GetPropellantMaxMass((PROPELLANT_HANDLE)r.h));
+		return true;
 	case Ref::ANIM:
 		anims[r.i].operated = true;
 		anims[r.i].playing = false;
@@ -289,7 +314,7 @@ double Behaviour::Resolve (const ActionEffect &e)
 		return std::min(1.0, std::max(0.0, l));
 	}
 	if (e.op == "lua") return 0.0;
-	if (tg.compare(0, 7, "switch:") == 0 || tg.compare(0, 6, "state:") == 0) {
+	if (tg.find(':') != std::string::npos && tg.compare(0, 5, "anim:") != 0) { // (switch:, state:, thruster:, group:, tank:)
 		Ref r = Resolve(tg);
 		if (r.kind == Ref::NONE) return 0.0;
 		double cur = Value(r);
@@ -322,7 +347,7 @@ void Behaviour::Apply (const ActionEffect &e, double val)
 		warnedLua = true;
 		return;
 	}
-	if (tg.compare(0, 7, "switch:") == 0 || tg.compare(0, 6, "state:") == 0) {
+	if (tg.find(':') != std::string::npos && tg.compare(0, 5, "anim:") != 0) { // (switch:, state:, thruster:, group:, tank:)
 		SetChannel(tg, val);
 		return;
 	}
@@ -459,6 +484,11 @@ void Behaviour::UpdateBindings (bool force)
 	// drag elements: the slots the core reads
 	for (size_t i = 0; i < drag.size() && i < t.dragValue->size(); i++)
 		if (!drag[i].Empty()) (*t.dragValue)[i] = Eval(drag[i]);
+	// exhaust and stream levels (0..1)
+	for (auto &l : levels) {
+		double x = Eval(l.first);
+		*l.second = std::isfinite(x) ? std::min(1.0, std::max(0.0, x)) : 0.0;
+	}
 
 	SelectTouchdownSet(force);
 

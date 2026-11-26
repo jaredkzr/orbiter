@@ -31,10 +31,8 @@
 //   require, package, debug, ...); no limits.
 //
 // Channels. channel(name) and state.<id> (= channel "state:<id>", typed as
-// the definition declares it) ask the vessel's channels (the behaviour's);
-// what they do not set or have, the logic resolves here: setting
-// thruster:<id>, group:<name> (level) and tank:<id> (fill 0..1), and
-// reading groundspeed and aoa.
+// the definition declares it) are the vessel's channels (the behaviour's
+// set, which data actions and expressions use as well).
 
 #include "GenericVesselLogic.h"
 #include "VesselDef.h"
@@ -855,67 +853,17 @@ void VesselLogic::RunAction (const std::string &fn, const std::string &action, b
 	d->PCall(where.c_str(), 2, 0, &d->nerrAction);
 }
 
-// ---- channels (the built-in names; a channel source first)
+// ---- channels: the vessel's (the behaviour's channel set, Doc/VesselDef.md
+// "Channels and expressions"); the logic has none of its own
 
 bool VesselLogic::GetChannel (const std::string &name, double &x)
 {
-	if (channels && channels->GetChannel(name, x)) return true;
-	VESSEL *v = d->v;
-	size_t c = name.find(':');
-	if (c != std::string::npos) {
-		std::string ns = name.substr(0, c), id = name.substr(c + 1);
-		if (ns == "anim") { auto it = d->ids.anims.find(id); if (it == d->ids.anims.end()) return false; x = v->GetAnimation((UINT)it->second); return true; }
-		if (ns == "thruster") { auto it = d->ids.thrusters.find(id); if (it == d->ids.thrusters.end()) return false; x = v->GetThrusterLevel((THRUSTER_HANDLE)it->second); return true; }
-		if (ns == "tank") {
-			auto it = d->ids.tanks.find(id);
-			if (it == d->ids.tanks.end()) return false;
-			double m = v->GetPropellantMaxMass((PROPELLANT_HANDLE)it->second);
-			x = m > 0 ? v->GetPropellantMass((PROPELLANT_HANDLE)it->second) / m : 0;
-			return true;
-		}
-		if (ns == "group") {
-			auto t = d->groupType.find(id);
-			if (t != d->groupType.end()) { x = v->GetThrusterGroupLevel(t->second); return true; }
-			auto u = d->ids.userGroups.find(id);
-			if (u != d->ids.userGroups.end()) { x = v->GetThrusterGroupLevel((THGROUP_HANDLE)u->second); return true; }
-		}
-		return false;
-	}
-	if (name == "landed") { x = (v->GetFlightStatus() & 1) ? 1 : 0; return true; }
-	if (name == "alt") { x = v->GetAltitude(); return true; }
-	if (name == "dynp") { x = v->GetDynPressure(); return true; }
-	if (name == "mach") { x = v->GetMachNumber(); return true; }
-	if (name == "airspeed") { x = v->GetAirspeed(); return true; }
-	if (name == "groundspeed") { x = v->GetGroundspeed(); return true; }
-	if (name == "aoa") { x = v->GetAOA(); return true; }
-	return false;
+	return channels && channels->GetChannel(name, x);
 }
 
 bool VesselLogic::SetChannel (const std::string &name, double x)
 {
-	if (channels && channels->SetChannel(name, x)) return true;
-	if (!std::isfinite(x)) return false;
-	VESSEL *v = d->v;
-	size_t c = name.find(':');
-	if (c == std::string::npos) return false;
-	std::string ns = name.substr(0, c), id = name.substr(c + 1);
-	if (ns == "anim") { auto it = d->ids.anims.find(id); if (it == d->ids.anims.end()) return false; return v->SetAnimation((UINT)it->second, std::min(1.0, std::max(0.0, x))); }
-	if (ns == "thruster") { auto it = d->ids.thrusters.find(id); if (it == d->ids.thrusters.end()) return false; v->SetThrusterLevel((THRUSTER_HANDLE)it->second, std::min(1.0, std::max(0.0, x))); return true; }
-	if (ns == "tank") {
-		auto it = d->ids.tanks.find(id);
-		if (it == d->ids.tanks.end()) return false;
-		PROPELLANT_HANDLE h = (PROPELLANT_HANDLE)it->second;
-		v->SetPropellantMass(h, std::min(1.0, std::max(0.0, x)) * v->GetPropellantMaxMass(h));
-		return true;
-	}
-	if (ns == "group") {
-		double l = std::min(1.0, std::max(0.0, x));
-		auto t = d->groupType.find(id);
-		if (t != d->groupType.end()) { v->SetThrusterGroupLevel(t->second, l); return true; }
-		auto u = d->ids.userGroups.find(id);
-		if (u != d->ids.userGroups.end()) { v->SetThrusterGroupLevel((THGROUP_HANDLE)u->second, l); return true; }
-	}
-	return false;
+	return channels && channels->SetChannel(name, x);
 }
 
 } // namespace generic_vessel

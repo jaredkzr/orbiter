@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -152,6 +153,8 @@ private:
 	std::deque<std::vector<UINT>> groupStore;
 	std::vector<std::unique_ptr<MGROUP_TRANSFORM>> transforms;
 	std::deque<double> dragValue;
+	std::deque<double> levelValue;   // exhaust and stream levels driven by channels
+	std::vector<generic_vessel::LevelSlot> levelSlots;
 
 	std::unique_ptr<generic_vessel::Behaviour> behaviour; // (stage 2: made at the end of clbkSetClassCaps)
 
@@ -224,11 +227,23 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 			if (e.dir) { VECTOR3 u = Unit(*e.dir); ldir = -u; es.ldir = &ldir; es.flags |= EXHAUST_CONSTANTDIR; }
 			es.lsize = e.length; es.wsize = e.width; es.lofs = e.offset; es.modulate = e.modulate;
 			if (!e.texture.empty()) es.tex = oapiRegisterExhaustTexture((char*)e.texture.c_str());
+			if (!e.level.empty()) { // (driven by a channel expression: the behaviour writes the slot)
+				levelValue.push_back(0.0);
+				es.level = &levelValue.back();
+				levelSlots.push_back({e.level, "thrusters/" + t.id + "/exhausts/#" + std::to_string(&e - t.exhausts.data()) + "/level", es.level});
+			}
 			AddExhaust(&es); // (copies the position and direction)
 		}
 		for (const Stream &s : t.streams) {
 			PARTICLESTREAMSPEC ps = SpecOf(s.spec);
-			if (s.dir) LOGOUT_WARN("Vessel class %s: thruster %s: a stream's fixed direction is not supported (it follows the thruster)", cls, t.id.c_str());
+			if (!s.level.empty()) { // (driven by a channel expression: a stream of its own, at a fixed place)
+				levelValue.push_back(0.0);
+				levelSlots.push_back({s.level, "thrusters/" + t.id + "/streams/#" + std::to_string(&s - t.streams.data()) + "/level", &levelValue.back()});
+				VECTOR3 out = s.dir ? Unit(*s.dir) : -Unit(t.dir); // (the outflow direction)
+				AddParticleStream(&ps, s.pos ? P(*s.pos) : P(t.pos), out, &levelValue.back());
+				continue;
+			}
+			if (s.dir) LOGOUT_WARN("Vessel class %s: thruster %s: a stream's fixed direction is not supported (it follows the thruster; give it a \"level\" to fix it)", cls, t.id.c_str());
 			if (s.pos) AddExhaustStream(th, P(*s.pos), &ps);
 			else AddExhaustStream(th, &ps);
 		}
@@ -351,7 +366,7 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	if (def.cockpit.cameraDir) SetCameraDefaultDirection(Unit(*def.cockpit.cameraDir));
 
 	// ---- behaviour (stage 2)
-	generic_vessel::Tables tb{&animIdx, &tankH, &thrusterH, &dockH, &beaconH, &lightH, &userGroupH, &dragValue, mp.cg};
+	generic_vessel::Tables tb{&animIdx, &tankH, &thrusterH, &dockH, &beaconH, &lightH, &userGroupH, &dragValue, &levelSlots, mp.cg};
 	behaviour.reset(new generic_vessel::Behaviour(this, def, tb));
 	behaviour->SetClassCaps();
 	// ---- [logic] the logic block: the script, its "lua" airfoils and actions
@@ -569,7 +584,30 @@ std::string DefPath (const char *classname)
 	char buf[512];
 	snprintf(buf, sizeof(buf), "Vessels/%s/vessel.def", classname);
 	orbiter::platform::ResolvePathInPlace(buf);
-	return FileExists(buf) ? std::string(buf) : std::string();
+	if (FileExists(buf)) return std::string(buf);
+	// further folders of definitions, ORBITER_VESSEL_PATH (':' or ';' between them;
+	// relative to the Orbiter folder): the tests' own (TestVessels), kept out of
+	// Vessels/ so that only real ships are listed and installed
+	static const std::vector<std::string> extra = [] {
+		std::vector<std::string> dirs;
+		const char *e = getenv("ORBITER_VESSEL_PATH");
+		std::string s = e ? e : "", d;
+		std::stringstream ss(s);
+		while (std::getline(ss, d, s.find(';') != std::string::npos ? ';' : ':')) {
+			while (!d.empty() && (d.back() == '/' || d.back() == '\\')) d.pop_back();
+			if (d.empty()) continue;
+			std::error_code ec; // (a mesh beside a definition is named relative to Meshes/: the folder must be relative)
+			if (std::filesystem::path(d).is_absolute()) d = std::filesystem::relative(d, std::filesystem::current_path(ec), ec).generic_string();
+			if (!d.empty()) dirs.push_back(d);
+		}
+		return dirs;
+	}();
+	for (const auto &dir : extra) {
+		snprintf(buf, sizeof(buf), "%s/%s/vessel.def", dir.c_str(), classname);
+		orbiter::platform::ResolvePathInPlace(buf);
+		if (FileExists(buf)) return std::string(buf);
+	}
+	return std::string();
 }
 
 VESSEL *Create (OBJHANDLE hVessel, int flightmodel, const std::string &defpath)

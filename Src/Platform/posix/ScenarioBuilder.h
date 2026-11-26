@@ -16,7 +16,10 @@
 // What there is to choose from is read from the configuration files (the
 // planetary systems, their bodies with their axes and rotation, the bases
 // of their base directories with pads and runways, the vessel classes
-// with their docking ports): no session is needed.
+// with their docking ports): no session is needed. Classes defined by data
+// (Vessels/<Class>/vessel.def) are listed by their title, with their
+// description and thumbnail; their ports, gear and docked state come from
+// the definition. Other classes: their cfg, and a table of the stock ones.
 // =======================================================================
 
 #ifndef __SCENARIOBUILDER_H
@@ -32,6 +35,7 @@ public:
 	enum Result { NONE, PREVIEW, LAUNCH };
 
 	explicit ScenarioBuilder (Orbiter *orbiter);
+	~ScenarioBuilder ();
 
 	/// Draw the builder in the rectangle given (within the launchpad's
 	/// window). canPreview: a scene is drawn behind the launchpad, which
@@ -65,6 +69,14 @@ public:
 		std::vector<BaseRec> bases;
 	};
 	enum Where { AT_BASE, ON_SURFACE, IN_ORBIT, BESIDE, DOCKED, NWHERE };
+	struct ClassRec {
+		std::string name, label;           // as scenarios name it; as the list shows it
+		int docks = 1;                     // its docking ports
+		std::string gearUp, gearDown;      // its lines for the gear ("": it has none the builder knows)
+		std::vector<std::string> docked;   // per port: its lines while docked there ("" none)
+		bool def = false;                  // defined by data (Vessels/<name>/vessel.def)
+		std::string description, thumbnail; // (a definition's meta; the thumbnail's path)
+	};
 	struct Ship {
 		char name[40] = "";
 		int cls = 0;
@@ -96,6 +108,9 @@ private:
 	int Docks (int cls) const;
 	void ReadBases (Body &b);
 	void ReadClasses ();
+	void ReadDefClasses (std::vector<ClassRec> &found);
+	const ClassRec *Class (int cls) const;
+	void DrawClassInfo (const Ship &s, float w);
 	void DrawGeneral (float w);
 	void DrawShips (float w);
 	void DrawShip (Ship &s, int idx, float w);
@@ -111,8 +126,12 @@ private:
 	Orbiter *orbiter;
 	std::string cfgDir, scnDir;
 	std::vector<Body> bodies;
-	std::vector<std::string> classes;
-	std::vector<int> classDocks; // (their docking ports)
+	std::vector<std::string> classes;      // (as scenarios name them)
+	std::vector<std::string> classLabels;  // (as the list shows them: a definition's title)
+	std::vector<ClassRec> classRecs; // (their ports, gear and docked lines, description, thumbnail)
+	void *thumb = nullptr;                 // (the class shown's thumbnail: a SURFHANDLE)
+	std::string thumbFor;
+	int thumbW = 0, thumbH = 0;
 	std::vector<std::string> systems;
 	int sysSel = 0;
 	std::vector<Ship> ships;

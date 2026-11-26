@@ -278,8 +278,9 @@ string(TIMESTAMP DATE "%d %b %Y")
 string(TIMESTAMP VERSION "%y%m%d")
 configure_file(about.hpp.in about.hpp @ONLY)
 
-# The vessel definition sources (and only they) include the vendored JSON parser
+# The vessel definition sources (and only they, and the scenario builder that reads them) include the vendored JSON parser
 set_source_files_properties(VesselDef.cpp VesselDefExpr.cpp VesselDefExport.cpp VesselDefAero.cpp GenericVessel.cpp GenericBehaviour.cpp
+	${PLATFORM_DIR}/posix/ScenarioBuilder.cpp
 	VesselDefLogic.cpp GenericVesselLogic.cpp VesselDefFx.cpp VesselFx.cpp
 	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 # [creator] (the editor works on vessel definitions)

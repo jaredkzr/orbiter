@@ -148,6 +148,7 @@ void VesselSounds::Build (PerVessel &pv)
 	const double size = pv.v->Size ();
 	const DWORD nth = vi->GetThrusterCount ();
 	pv.nth = nth;
+	pv.soundGen = vfx::SoundGen (pv.v);
 
 	// clusters: engines by place and direction, attitude thrusters by place
 	struct Proto { std::vector<int> th; V3 pos; V3 dir; double maxth = 0.0, isp = 0.0;
@@ -302,7 +303,7 @@ void VesselSounds::UpdateVessel (PerVessel &pv)
 	const double t = now;
 	VESSEL *vi = pv.v->GetModuleInterface ();
 	if (!vi) return;
-	if (vi->GetThrusterCount () != pv.nth) Build (pv);
+	if (vi->GetThrusterCount () != pv.nth || vfx::SoundGen (pv.v) != pv.soundGen) Build (pv);
 	VesselConfig &cfg = Config (pv.v);
 	const Tune &tune = cfg.tune;
 	for (auto &c : pv.engines) {

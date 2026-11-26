@@ -78,6 +78,19 @@ if pad and rwy and surf and orb and near then
 		check("overflight", math.abs(slng - blng) < 0.5 and math.abs(slat - blat) < 0.5 and v.y > -1e9,
 			string.format("over %.2f %.2f at 10 min (the base: %.2f %.2f), %.0f km up", slng, slat, blng, blat, (vec.length(p) - R) / 1e3))
 	end
+	-- a ship defined by data (Vessels/DGDef): its gear and docked lines from its definition
+	local dsf, ddk = ship("DEFSURF"), ship("DEFDOCK")
+	if oapi.get_objhandle("DEFSURF") or io.open("Vessels/DGDef/vessel.def") then
+		check("definition ships", dsf ~= nil and ddk ~= nil, "made")
+		if dsf then
+			check("definition gear", dsf:get_channel("anim:gear") == 0, "DEFSURF's gear up as set (ANIM gear 0 CLOSED): " .. tostring(dsf:get_channel("anim:gear")))
+		end
+		if ddk then
+			local mate = ddk:get_dockstatus(ddk:get_dockhandle(0))
+			check("definition docked", mate ~= nil and ddk:get_channel("anim:nosecone") == 1,
+				string.format("DEFDOCK %s, nose cone %s (its port's condition)", mate and "docked" or "not docked", tostring(ddk:get_channel("anim:nosecone"))))
+		end
+	end
 end
 io.stdout:write("Scenario builder: check " .. (ok and "passed" or "failed") .. "\n")
 io.stdout:flush()
