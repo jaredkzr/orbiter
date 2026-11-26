@@ -1,0 +1,574 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// The behaviour of a vessel definition: channels, animations, actions,
+// bindings, scenario lines (see GenericBehaviour.h, Doc/VesselDef.md).
+
+#include "GenericBehaviour.h"
+#include "Log.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <sstream>
+
+using namespace vdef;
+
+namespace generic_vessel {
+
+// (the key table of VesselDefExpr is in DirectInput scan codes, as OAPI_KEY_*)
+static_assert(OAPI_KEY_G == 0x22 && OAPI_KEY_NUMPAD0 == 0x52 && OAPI_KEY_DECIMAL == 0x53 && OAPI_KEY_F12 == 0x58 && OAPI_KEY_DELETE == 0xD3,
+	"VesselDefExpr's key codes are OAPI_KEY_* codes");
+
+namespace {
+
+int AnimSound (const std::string &s)
+{
+	if (s == "motor") return AUDIO_ANIM_MOTOR;
+	if (s == "door") return AUDIO_ANIM_DOOR;
+	if (s == "gear") return AUDIO_ANIM_GEAR;
+	return AUDIO_ANIM_NONE;
+}
+
+bool IEq (const char *a, const char *b)
+{
+	for (; *a && *b; a++, b++) if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+	return *a == *b;
+}
+
+} // namespace
+
+// =======================================================================
+
+Behaviour::Behaviour (VESSEL4 *v, const VesselDef &def, const Tables &t)
+: v(v), def(def), t(t)
+{
+	// animations: which ones the core runs
+	std::map<std::string, bool> acted;
+	for (const auto &a : def.actions)
+		for (const auto &e : a.effects) {
+			if (e.op == "thrusterGroup" || e.op == "lua") continue;
+			std::string tg = e.target;
+			if (tg.compare(0, 5, "anim:") == 0) tg = tg.substr(5);
+			acted[tg] = true;
+		}
+	for (const auto &a : def.animations) {
+		Anim x;
+		x.def = &a;
+		auto it = t.animIdx->find(a.id);
+		x.idx = it != t.animIdx->end() ? it->second : 0;
+		x.operated = a.duration || a.start || acted.count(a.id) || !a.legacyKey.empty();
+		x.state = x.target = a.start ? *a.start : a.initial;
+		x.speed = a.duration && *a.duration > 0 ? 1.0 / *a.duration : 0.0;
+		anims.push_back(x);
+	}
+	for (const auto &w : def.switches) switches.push_back(w.initial);
+	states = States(def);
+
+	// actions
+	for (const auto &a : def.actions) {
+		Act x;
+		x.def = &a;
+		for (const auto &k : a.keys) {
+			Key key; std::string err;
+			if (ParseKey(k, key, err)) x.keys.push_back(key);
+			else LOGOUT_WARN("Vessel class %s: action %s: %s", def.className.c_str(), a.id.c_str(), err.c_str());
+		}
+		Compile(a.enabledWhen, x.enabled, "actions/" + a.id + "/enabledWhen");
+		actions.push_back(std::move(x));
+	}
+
+	// bindings
+	for (const auto &d : def.aero.dragElements) {
+		Bound b;
+		Compile(d.channel, b, "aero/dragElements/" + d.id + "/channel");
+		drag.push_back(std::move(b));
+	}
+	for (const auto &s : def.gear.sets) {
+		GearSet g;
+		g.fallback = s.when.empty() || s.when == "default";
+		if (!g.fallback) Compile(s.when, g.when, "gear/sets/" + s.id + "/when");
+		for (const auto &p : s.points) {
+			TOUCHDOWNVTX tv;
+			tv.pos = _V(p.pos[0] - t.cg[0], p.pos[1] - t.cg[1], p.pos[2] - t.cg[2]);
+			tv.stiffness = p.stiffness; tv.damping = p.damping; tv.mu = p.mu; tv.mu_lng = p.muLng;
+			g.vtx.push_back(tv);
+		}
+		gearSets.push_back(std::move(g));
+	}
+	for (const auto &d : def.docks) {
+		if (d.requires_.empty()) continue;
+		auto it = t.dockH->find(d.id);
+		if (it == t.dockH->end()) continue;
+		DockGate g;
+		g.h = it->second;
+		if (Compile(d.requires_, g.req, "docks/" + d.id + "/requires")) docks.push_back(std::move(g));
+	}
+	for (const auto &l : def.lights) {
+		if (l.onWhen.empty() && l.intensityChannel.empty()) continue;
+		LightBind b;
+		auto bi = t.beaconH->find(l.id);
+		if (bi != t.beaconH->end()) b.beacon = bi->second;
+		auto li = t.lightH->find(l.id);
+		if (li != t.lightH->end()) b.le = li->second;
+		if (!b.beacon && !b.le) continue;
+		Compile(l.onWhen, b.on, "lights/" + l.id + "/on");
+		Compile(l.intensityChannel, b.intensity, "lights/" + l.id + "/intensity");
+		lights.push_back(std::move(b));
+	}
+}
+
+// -----------------------------------------------------------------------
+// Channels
+
+Behaviour::Ref Behaviour::Resolve (const std::string &name) const
+{
+	Ref r;
+	static const struct { const char *n; Ref::Kind k; } flight[] = {
+		{"landed", Ref::LANDED}, {"contact", Ref::CONTACT}, {"dynp", Ref::DYNP},
+		{"alt", Ref::ALT}, {"mach", Ref::MACH}, {"airspeed", Ref::AIRSPEED}
+	};
+	for (const auto &f : flight) if (name == f.n) { r.kind = f.k; return r; }
+	size_t c = name.find(':');
+	if (c == std::string::npos) return r;
+	std::string kind = name.substr(0, c), id = name.substr(c + 1);
+	if (kind == "anim") {
+		for (size_t i = 0; i < anims.size(); i++) if (anims[i].def->id == id) { r.kind = Ref::ANIM; r.i = (int)i; }
+	} else if (kind == "switch") {
+		for (size_t i = 0; i < def.switches.size(); i++) if (def.switches[i].id == id) { r.kind = Ref::SWITCH; r.i = (int)i; }
+	} else if (kind == "state") {
+		for (size_t i = 0; i < states.size(); i++) if (states[i].id == id) { r.kind = Ref::STATE; r.i = (int)i; }
+	} else if (kind == "thruster") {
+		auto it = t.thrusterH->find(id);
+		if (it != t.thrusterH->end()) { r.kind = Ref::THRUSTER; r.h = it->second; }
+	} else if (kind == "tank") {
+		auto it = t.tankH->find(id);
+		if (it != t.tankH->end()) { r.kind = Ref::TANK; r.h = it->second; }
+	} else if (kind == "dock") {
+		auto it = t.dockH->find(id);
+		if (it != t.dockH->end()) { r.kind = Ref::DOCK; r.h = it->second; }
+	} else if (kind == "group") {
+		if (Group(id)) { r.kind = Ref::GROUP; r.h = Group(id); }
+	}
+	return r;
+}
+
+THGROUP_HANDLE Behaviour::Group (const std::string &name) const
+{
+	if (name == "main") return v->GetThrusterGroupHandle(THGROUP_MAIN);
+	if (name == "retro") return v->GetThrusterGroupHandle(THGROUP_RETRO);
+	if (name == "hover") return v->GetThrusterGroupHandle(THGROUP_HOVER);
+	for (int i = 0; i < 12; i++) if (name == RCS_GROUPS[i]) return v->GetThrusterGroupHandle((THGROUP_TYPE)(THGROUP_ATT_PITCHUP + i));
+	auto it = t.userGroupH->find(name);
+	return it != t.userGroupH->end() ? it->second : NULL;
+}
+
+double Behaviour::Value (const Ref &r) const
+{
+	switch (r.kind) {
+	case Ref::ANIM:     return anims[r.i].state;
+	case Ref::SWITCH:   return switches[r.i];
+	case Ref::STATE:    return states[r.i].value;
+	case Ref::THRUSTER: return v->GetThrusterLevel((THRUSTER_HANDLE)r.h);
+	case Ref::GROUP:    return v->GetThrusterGroupLevel((THGROUP_HANDLE)r.h);
+	case Ref::TANK: {
+		double m = v->GetPropellantMaxMass((PROPELLANT_HANDLE)r.h);
+		return m > 0 ? v->GetPropellantMass((PROPELLANT_HANDLE)r.h) / m : 0.0;
+	}
+	case Ref::DOCK:     return v->GetDockStatus((DOCKHANDLE)r.h) ? 1.0 : 0.0;
+	case Ref::LANDED:   return (v->GetFlightStatus() & 1) ? 1.0 : 0.0;
+	case Ref::CONTACT:  return v->GroundContact() ? 1.0 : 0.0;
+	case Ref::DYNP:     return v->GetDynPressure();
+	case Ref::ALT:      return v->GetAltitude();
+	case Ref::MACH:     return v->GetMachNumber();
+	case Ref::AIRSPEED: return v->GetAirspeed();
+	default:            return 0.0;
+	}
+}
+
+bool Behaviour::Compile (const std::string &text, Bound &b, const std::string &what)
+{
+	std::string err;
+	if (!b.e.Parse(text, err)) {
+		LOGOUT_WARN("Vessel class %s: %s: %s", def.className.c_str(), what.c_str(), err.c_str());
+		return false;
+	}
+	b.refs.clear();
+	for (const auto &ch : b.e.Channels()) {
+		Ref r = Resolve(ch);
+		if (r.kind == Ref::NONE) LOGOUT_WARN("Vessel class %s: %s: unknown channel \"%s\" (reads 0)", def.className.c_str(), what.c_str(), ch.c_str());
+		b.refs.push_back(r);
+	}
+	return true;
+}
+
+double Behaviour::Eval (const Bound &b) const
+{
+	return b.e.Eval([&](int i) { return Value(b.refs[i]); });
+}
+
+bool Behaviour::Channel (const std::string &name, double &val) const
+{
+	Ref r = Resolve(name);
+	if (r.kind == Ref::NONE) return false;
+	val = Value(r);
+	return true;
+}
+
+bool Behaviour::SetChannel (const std::string &name, double val)
+{
+	Ref r = Resolve(name);
+	switch (r.kind) {
+	case Ref::ANIM:
+		anims[r.i].operated = true;
+		anims[r.i].playing = false;
+		SetTarget(anims[r.i], std::min(1.0, std::max(0.0, val)));
+		return true;
+	case Ref::SWITCH:
+		switches[r.i] = val;
+		UpdateBindings(false);
+		return true;
+	case Ref::STATE:
+		states[r.i].value = val;
+		UpdateBindings(false);
+		return true;
+	default:
+		return false;
+	}
+}
+
+// -----------------------------------------------------------------------
+// Animations
+
+Behaviour::Anim *Behaviour::FindAnim (const std::string &id)
+{
+	std::string a = id.compare(0, 5, "anim:") == 0 ? id.substr(5) : id;
+	for (auto &x : anims) if (x.def->id == a) return &x;
+	return nullptr;
+}
+
+void Behaviour::SetTarget (Anim &a, double target)
+{
+	a.target = target;
+	if (a.speed <= 0.0) { a.state = target; Show(a); } // (instantaneous)
+}
+
+int Behaviour::Dir (const Anim &a) const
+{
+	if (a.playing) return 1;
+	return a.target > a.state ? 1 : a.target < a.state ? -1 : 0;
+}
+
+const char *Behaviour::Status (const Anim &a) const
+{
+	if (a.playing) return "PLAYING";
+	int d = Dir(a);
+	if (d > 0) return "OPENING";
+	if (d < 0) return "CLOSING";
+	return a.state >= 1.0 ? "OPEN" : a.state <= 0.0 ? "CLOSED" : "STOPPED";
+}
+
+void Behaviour::Show (Anim &a, bool force)
+{
+	if (!force && a.state == a.shown) return;
+	v->SetAnimation(a.idx, a.state);
+	a.shown = a.state;
+}
+
+// -----------------------------------------------------------------------
+// Actions
+
+double Behaviour::Resolve (const ActionEffect &e)
+{
+	const std::string &tg = e.target;
+	if (e.op == "thrusterGroup") {
+		THGROUP_HANDLE g = Group(tg);
+		double l = g ? v->GetThrusterGroupLevel(g) : 0.0;
+		if (e.value) l = *e.value;
+		if (e.add) l += *e.add;
+		return std::min(1.0, std::max(0.0, l));
+	}
+	if (e.op == "lua") return 0.0;
+	if (tg.compare(0, 7, "switch:") == 0 || tg.compare(0, 6, "state:") == 0) {
+		Ref r = Resolve(tg);
+		if (r.kind == Ref::NONE) return 0.0;
+		double cur = Value(r);
+		if (e.op == "set") return e.value ? *e.value : cur;
+		if (r.kind == Ref::SWITCH) { // toggle: the next position, round
+			int n = std::max(2, def.switches[r.i].positions);
+			return std::fmod(std::floor(cur + 0.5) + 1.0, (double)n);
+		}
+		return cur != 0.0 ? 0.0 : 1.0;
+	}
+	Anim *a = FindAnim(tg);
+	if (!a) return 0.0;
+	if (e.op == "toggle") return (Dir(*a) > 0 || (Dir(*a) == 0 && a->state >= 1.0)) ? 0.0 : 1.0; // (as the DG's gear: open or opening -> close)
+	if (e.op == "set") return e.value ? *e.value : a->target;
+	if (e.op == "play") return 1.0;
+	if (e.op == "stop") return a->state;
+	return 0.0;
+}
+
+void Behaviour::Apply (const ActionEffect &e, double val)
+{
+	const std::string &tg = e.target;
+	if (e.op == "thrusterGroup") {
+		if (THGROUP_HANDLE g = Group(tg)) v->SetThrusterGroupLevel(g, val);
+		return;
+	}
+	if (e.op == "lua") {
+		// (logic.lua functions come with the Lua hooks, stage 3)
+		if (!warnedLua) LOGOUT_WARN("Vessel %s (%s): Lua actions are not run by this build", v->GetName(), def.className.c_str());
+		warnedLua = true;
+		return;
+	}
+	if (tg.compare(0, 7, "switch:") == 0 || tg.compare(0, 6, "state:") == 0) {
+		SetChannel(tg, val);
+		return;
+	}
+	Anim *a = FindAnim(tg);
+	if (!a) return;
+	a->operated = true;
+	if (e.op == "play" && a->def->loop) { a->playing = true; return; }
+	if (e.op == "stop") { a->playing = false; a->target = a->state; return; }
+	a->playing = false;
+	SetTarget(*a, std::min(1.0, std::max(0.0, val)));
+}
+
+void Behaviour::Run (const Act &a)
+{
+	std::ostringstream rec;
+	rec << a.def->id;
+	for (const auto &e : a.def->effects) {
+		double val = Resolve(e);
+		Apply(e, val);
+		char buf[32];
+		snprintf(buf, sizeof(buf), " %.6g", val);
+		rec << buf;
+	}
+	UpdateBindings(false);
+	std::string type = a.def->event.empty() ? "ACTION" : a.def->event;
+	v->RecordEvent(type.c_str(), rec.str().c_str()); // (only while the recorder runs)
+}
+
+bool Behaviour::RunAction (const std::string &id)
+{
+	for (const auto &a : actions) {
+		if (a.def->id != id) continue;
+		if (!a.enabled.Empty() && !a.enabled.e.True([&](int i) { return Value(a.enabled.refs[i]); })) return false;
+		Run(a);
+		return true;
+	}
+	return false;
+}
+
+int Behaviour::ConsumeBufferedKey (DWORD key, bool down, char *kstate)
+{
+	if (!down || actions.empty()) return 0;
+	Key k;
+	k.code = (int)key;
+	k.ctrl = KEYMOD_CONTROL(kstate);
+	k.alt = KEYMOD_ALT(kstate);
+	k.shift = KEYMOD_SHIFT(kstate);
+	for (const auto &a : actions) {
+		bool match = false;
+		for (const auto &x : a.keys) if (x == k) match = true;
+		if (!match) continue;
+		if (!a.enabled.Empty() && !a.enabled.e.True([&](int i) { return Value(a.enabled.refs[i]); })) {
+			LOGOUT_FINE("Vessel %s: action %s is not enabled now (%s)", v->GetName(), a.def->id.c_str(), a.def->enabledWhen.c_str());
+			return 1; // (the key is the vessel's all the same)
+		}
+		Run(a);
+		return 1;
+	}
+	return 0;
+}
+
+bool Behaviour::PlaybackEvent (const char *type, const char *event)
+{
+	std::istringstream ss(event ? event : "");
+	std::string id;
+	if (!(ss >> id)) return false;
+	for (const auto &a : actions) {
+		if (a.def->id != id) continue;
+		std::string t = a.def->event.empty() ? "ACTION" : a.def->event;
+		if (!IEq(t.c_str(), type)) continue;
+		for (const auto &e : a.def->effects) { // (the recorded values: no enabledWhen, no toggling)
+			double val;
+			if (!(ss >> val)) break;
+			Apply(e, val);
+		}
+		UpdateBindings(false);
+		return true;
+	}
+	return false;
+}
+
+std::vector<std::pair<std::string, std::string>> Behaviour::KeyHelp () const
+{
+	std::vector<std::pair<std::string, std::string>> rows;
+	for (const auto &a : actions) {
+		if (a.keys.empty()) continue;
+		std::string keys;
+		for (const auto &k : a.keys) keys += (keys.empty() ? "" : "  ") + KeyLabel(k);
+		rows.push_back({a.def->label.empty() ? a.def->id : a.def->label, keys});
+	}
+	return rows;
+}
+
+// -----------------------------------------------------------------------
+// Per step
+
+void Behaviour::SetClassCaps ()
+{
+	for (const auto &a : anims) {
+		int kind = AnimSound(a.def->sound);
+		if (kind != AUDIO_ANIM_NONE) oapiAudioAnimation(v->GetHandle(), a.idx, kind, a.def->soundLevel);
+	}
+}
+
+void Behaviour::PostCreation ()
+{
+	for (auto &a : anims) if (a.operated || a.state != a.def->initial) Show(a, true);
+	UpdateBindings(true);
+}
+
+void Behaviour::PostStep (double simt, double simdt)
+{
+	for (auto &a : anims) {
+		if (!a.operated) continue;
+		if (a.playing) {
+			a.state = a.speed > 0 ? std::fmod(a.state + simdt * a.speed, 1.0) : 1.0;
+			a.target = a.state;
+		} else if (a.state != a.target) {
+			double d = a.speed > 0 ? simdt * a.speed : 1.0;
+			if (a.target > a.state) a.state = std::min(a.target, a.state + d);
+			else a.state = std::max(a.target, a.state - d);
+		}
+		Show(a);
+	}
+	UpdateBindings(false);
+}
+
+void Behaviour::UpdateBindings (bool force)
+{
+	// drag elements: the slots the core reads
+	for (size_t i = 0; i < drag.size() && i < t.dragValue->size(); i++)
+		if (!drag[i].Empty()) (*t.dragValue)[i] = Eval(drag[i]);
+
+	SelectTouchdownSet(force);
+
+	for (auto &d : docks) {
+		int open = Eval(d.req) != 0.0 ? 1 : 0;
+		if (open != d.open || force) {
+			oapiSetAutoCapture(d.h, open != 0);
+			d.open = open;
+		}
+	}
+
+	for (auto &l : lights) {
+		if (!l.on.Empty()) {
+			bool on = Eval(l.on) != 0.0;
+			if (l.beacon) l.beacon->active = on;
+			if (l.le && (l.le->IsActive() != on || force)) l.le->Activate(on);
+		}
+		if (!l.intensity.Empty() && l.le)
+			l.le->SetIntensity(std::min(1.0, std::max(0.0, Eval(l.intensity))));
+	}
+}
+
+void Behaviour::SelectTouchdownSet (bool force)
+{
+	if (gearSets.size() < 2 && !(force && gearSets.size() == 1)) return;
+	int sel = -1, fallback = -1;
+	for (size_t i = 0; i < gearSets.size(); i++) {
+		if (gearSets[i].fallback) { if (fallback < 0) fallback = (int)i; continue; }
+		if (Eval(gearSets[i].when) != 0.0) { sel = (int)i; break; }
+	}
+	if (sel < 0) sel = fallback;
+	if (sel < 0) sel = gearSet >= 0 ? gearSet : 0; // (no set holds and none is the fallback: keep the one in use)
+	if (sel == gearSet && !force) return;
+	const GearSet &g = gearSets[sel];
+	if (g.vtx.size() >= 3) v->SetTouchdownPoints(g.vtx.data(), (DWORD)g.vtx.size());
+	const auto &s = def.gear.sets[sel];
+	if (s.nosewheelSteering) v->SetNosewheelSteering(*s.nosewheelSteering);
+	gearSet = sel;
+}
+
+// -----------------------------------------------------------------------
+// Scenario lines
+
+void Behaviour::SaveState (FILEHANDLE scn)
+{
+	char line[256];
+	for (const auto &a : anims) {
+		if (!a.operated) continue;
+		int d = Dir(a);
+		if (d != 0 && !a.playing && a.target != (d > 0 ? 1.0 : 0.0))
+			snprintf(line, sizeof(line), "  ANIM %s %.4f %s %.4f", a.def->id.c_str(), a.state, Status(a), a.target);
+		else
+			snprintf(line, sizeof(line), "  ANIM %s %.4f %s", a.def->id.c_str(), a.state, Status(a));
+		oapiWriteLine(scn, line);
+	}
+	for (size_t i = 0; i < switches.size(); i++) {
+		snprintf(line, sizeof(line), "  SWITCH %s %.6g", def.switches[i].id.c_str(), switches[i]);
+		oapiWriteLine(scn, line);
+	}
+	for (const auto &s : states) {
+		if (!s.saved) continue;
+		snprintf(line, sizeof(line), "  STATE %s %.10g", s.id.c_str(), s.value);
+		oapiWriteLine(scn, line);
+	}
+}
+
+bool Behaviour::ParseLine (const char *line)
+{
+	char key[64] = "", id[128] = "", w3[32] = "";
+	double val = 0, val4 = 0;
+	int n = sscanf(line, " %63s %127s %lf %31s %lf", key, id, &val, w3, &val4);
+	if (n < 2) return false;
+	const char *cls = def.className.c_str();
+	if (!strcmp(key, "ANIM")) {
+		if (n < 3) return true;
+		Anim *a = FindAnim(id);
+		if (!a) { // (an old line by index)
+			char *end;
+			long i = strtol(id, &end, 10);
+			if (*end == '\0' && i >= 0 && i < (long)anims.size()) a = &anims[i];
+		}
+		if (!a) { LOGOUT_WARN("Vessel %s (%s): no animation \"%s\" in the definition (line skipped)", v->GetName(), cls, id); return true; }
+		a->operated = true;
+		a->state = a->target = std::min(1.0, std::max(0.0, val));
+		a->playing = false;
+		if (n >= 4) {
+			if (!strcmp(w3, "OPENING")) a->target = 1.0;
+			else if (!strcmp(w3, "CLOSING")) a->target = 0.0;
+			else if (!strcmp(w3, "PLAYING")) a->playing = true;
+			if (n >= 5 && (!strcmp(w3, "OPENING") || !strcmp(w3, "CLOSING"))) a->target = std::min(1.0, std::max(0.0, val4));
+		}
+		return true;
+	}
+	if (!strcmp(key, "SWITCH") || !strcmp(key, "STATE")) {
+		if (n < 3) return true;
+		bool sw = key[1] == 'W';
+		Ref r = Resolve(std::string(sw ? "switch:" : "state:") + id);
+		if (r.kind == Ref::NONE) LOGOUT_WARN("Vessel %s (%s): no %s \"%s\" in the definition (line skipped)", v->GetName(), cls, sw ? "switch" : "state", id);
+		else if (sw) switches[r.i] = val;
+		else states[r.i].value = val;
+		return true;
+	}
+	// a module's own keyword for an animation: "<KEY> <state> <speed>" (as AnimState2)
+	for (auto &a : anims) {
+		if (a.def->legacyKey.empty() || strcmp(key, a.def->legacyKey.c_str())) continue;
+		double st = 0, sp = 0;
+		sscanf(line, " %*s %lf %lf", &st, &sp);
+		a.operated = true;
+		a.playing = false;
+		a.state = std::min(1.0, std::max(0.0, st));
+		a.target = sp > 0 ? 1.0 : sp < 0 ? 0.0 : a.state;
+		return true;
+	}
+	return false;
+}
+
+} // namespace generic_vessel

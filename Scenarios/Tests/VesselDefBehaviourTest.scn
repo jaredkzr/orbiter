@@ -1,0 +1,82 @@
+BEGIN_HYPERDESC
+<h1>A vessel definition's behaviour (stage 2)</h1>
+DGDef, a delta-glider-like ship defined by data, in low Earth orbit.
+GL's keys run its landing gear (G), airbrake (B, Ctrl+B) and lights
+(Ctrl+N, Ctrl+L); the gear switches the touchdown points and the gear's
+drag; the engine glow follows the main engines. DA and DB meet nose to
+nose with DA's nose cone closed (no docking), DC and DD with both open
+(they dock). LEG has a module's GEAR line and an old ANIM line by index;
+GHOST's class has no definition and no cfg (a plain vessel, not fatal).
+The state is saved mid-animation (Scenarios/Tests/VdefBehaviourRoundtrip.scn
+in the build tree): Scenario.VesselDefBehaviourLoadTest loads it.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/VesselDefBehaviourTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship GL
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET GL
+  MODE Extern
+  POS 4 0 -40
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+GL:DGDef
+  STATUS Orbiting Earth
+  RPOS 6778000 0 0
+  RVEL 0 0 7668.6
+  AROT 0 0 0
+  TANK main 1.0
+  TANK rcs 1.0
+END
+DA:DGDef
+  STATUS Orbiting Earth
+  RPOS 6778000 0 3000
+  RVEL 0 0 7668.6
+  AROT 0 0 0
+END
+DB:DGDef
+  STATUS Orbiting Earth
+  RPOS 6778000 0 3021.352
+  RVEL 0 0 7668.5
+  AROT 0 180 0
+  ANIM nosecone 1.0 OPEN
+END
+DC:DGDef
+  STATUS Orbiting Earth
+  RPOS 6778000 0 6000
+  RVEL 0 0 7668.6
+  AROT 0 0 0
+  ANIM nosecone 1.0 OPEN
+END
+DD:DGDef
+  STATUS Orbiting Earth
+  RPOS 6778000 0 6021.352
+  RVEL 0 0 7668.5
+  AROT 0 180 0
+  ANIM nosecone 1.0 OPEN
+END
+LEG:DGDef
+  STATUS Orbiting Earth
+  RPOS 6778000 3000 0
+  RVEL 0 0 7668.6
+  AROT 0 0 0
+  GEAR 0.5000 -0.1500
+  ANIM 2 1.0000 OPEN
+END
+GHOST:VdefNoSuchClass
+  STATUS Orbiting Earth
+  RPOS 6778000 -3000 0
+  RVEL 0 0 7668.6
+  AROT 0 0 0
+END
+END_SHIPS

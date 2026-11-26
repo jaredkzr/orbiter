@@ -1,0 +1,51 @@
+BEGIN_HYPERDESC
+<h1>A vessel definition lands on its gear or its belly</h1>
+Two DGDef ships on the Shuttle Landing Facility: GW with its landing gear
+down, GB with it up (the definition's touchdown sets: "wheels" while the
+gear is down, "belly" otherwise). Each hovers up and drops back: GW lands
+on its wheels, GB on its belly. GB cannot lower its gear on the ground;
+GW can raise it, and settles onto its belly. (The focus is CAM, a
+ShuttlePB aside: the focus vessel's hover follows the user's controls.)
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/VesselDefLandingTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship CAM
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET GW
+  MODE Extern
+  POS 4 0 -40
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+GW:DGDef
+  STATUS Landed Earth
+  POS -80.6838740 28.5988713
+  HEADING 330.01
+  TANK main 0.05
+  TANK rcs 1.0
+END
+GB:DGDef
+  STATUS Landed Earth
+  POS -80.6864339 28.6027658
+  HEADING 330.01
+  TANK main 0.05
+  TANK rcs 1.0
+  ANIM gear 0.0000 CLOSED
+END
+CAM:ShuttlePB
+  STATUS Landed Earth
+  POS -80.6800 28.5950
+  HEADING 330.01
+  PRPLEVEL 0:0.200
+END
+END_SHIPS

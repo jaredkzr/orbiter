@@ -5,6 +5,7 @@
 // Doc/VesselDef.md).
 
 #include "VesselDef.h"
+#include "VesselDefExpr.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -58,6 +59,16 @@ const Thruster *VesselDef::FindThruster (const std::string &id) const
 const Animation *VesselDef::FindAnimation (const std::string &id) const
 {
 	for (const auto &a : animations) if (a.id == id) return &a;
+	return nullptr;
+}
+const Switch *VesselDef::FindSwitch (const std::string &id) const
+{
+	for (const auto &s : switches) if (s.id == id) return &s;
+	return nullptr;
+}
+const Action *VesselDef::FindAction (const std::string &id) const
+{
+	for (const auto &a : actions) if (a.id == id) return &a;
 	return nullptr;
 }
 
@@ -343,6 +354,7 @@ void ReadGear (const json &j, const std::string &p, Ctx &c, Gear &g)
 		TouchdownSet s; Obj so(e, ep, c);
 		so.Str("id", s.id, true);
 		so.Str("when", s.when);
+		bool nws; if (so.Bool("nosewheelSteering", nws)) s.nosewheelSteering = nws;
 		const json *pts = so.Get("points");
 		if (!pts) c.Error(so.P("points"), "missing (an array of points)");
 		else if (!pts->is_array()) c.Error(so.P("points"), "must be an array of points");
@@ -370,7 +382,8 @@ void ReadLight (const json &j, const std::string &p, Ctx &c, Light &l)
 	o.Str("id", l.id, true);
 	o.Str("type", l.type, true);
 	o.Arr("pos", l.pos, true);
-	o.Bool("on", l.on);
+	if (o.Has("on") && o.j["on"].is_string()) o.Str("on", l.onWhen); // (a channel expression)
+	else o.Bool("on", l.on);
 	if (l.type == "beacon") {
 		o.Str("shape", l.shape); o.Arr("colour", l.colour);
 		o.Num("size", l.size); o.Num("falloff", l.falloff);
@@ -379,7 +392,9 @@ void ReadLight (const json &j, const std::string &p, Ctx &c, Light &l)
 		if (l.type == "spot") { o.Arr("dir", l.dir, true); o.Num("umbra", l.umbra); o.Num("penumbra", l.penumbra); }
 		o.Num("range", l.range); o.Arr("attenuation", l.attenuation);
 		o.Arr("diffuse", l.diffuse); o.Arr("specular", l.specular); o.Arr("ambient", l.ambient);
-		o.Num("intensity", l.intensity); o.Str("visibility", l.visibility);
+		if (o.Has("intensity") && o.j["intensity"].is_string()) o.Str("intensity", l.intensityChannel);
+		else o.Num("intensity", l.intensity);
+		o.Str("visibility", l.visibility);
 	}
 	l.extra = o.Rest();
 }
@@ -389,13 +404,20 @@ void ReadAnimation (const json &j, const std::string &p, Ctx &c, Animation &a)
 	Obj o(j, p, c);
 	o.Str("id", a.id, true);
 	o.Num("initial", a.initial);
+	o.Num("start", a.start);
+	o.Num("duration", a.duration);
+	o.Bool("loop", a.loop);
+	o.Str("sound", a.sound);
+	o.Num("soundLevel", a.soundLevel);
+	o.Str("legacyKey", a.legacyKey);
 	o.List("components", [&](const json &e, const std::string &ep) {
 		AnimComponent k; Obj ko(e, ep, c);
 		ko.Str("id", k.id); ko.Str("part", k.part);
 		if (const json *g = ko.Get("groups")) {
-			if (!g->is_array()) c.Error(ko.P("groups"), "must be an array of group indices");
+			if (!g->is_array()) c.Error(ko.P("groups"), "must be an array of mesh group labels or indices");
 			else for (const auto &gi : *g) {
-				if (!gi.is_number_integer() || gi.get<int>() < 0) { c.Error(ko.P("groups"), "must be an array of group indices (integers >= 0)"); break; }
+				if (gi.is_string()) { k.groupLabels.push_back(gi.get<std::string>()); continue; }
+				if (!gi.is_number_integer() || gi.get<int>() < 0) { c.Error(ko.P("groups"), "must be an array of mesh group labels (strings) or indices (integers >= 0)"); break; }
 				k.groups.push_back(gi.get<int>());
 			}
 		}
@@ -409,6 +431,58 @@ void ReadAnimation (const json &j, const std::string &p, Ctx &c, Animation &a)
 		k.extra = ko.Rest();
 		a.components.push_back(std::move(k));
 	});
+	a.extra = o.Rest();
+}
+
+void ReadSwitch (const json &j, const std::string &p, Ctx &c, Switch &w)
+{
+	Obj o(j, p, c);
+	o.Str("id", w.id, true);
+	o.Str("label", w.label);
+	o.Num("initial", w.initial);
+	o.Int("positions", w.positions);
+	w.extra = o.Rest();
+}
+
+void ReadEffect (const json &j, const std::string &p, Ctx &c, ActionEffect &e)
+{
+	Obj o(j, p, c);
+	static const char *ops[] = {"toggle", "set", "play", "stop", "thrusterGroup", "lua"};
+	for (const char *op : ops) {
+		if (!o.Has(op)) continue;
+		if (!e.op.empty()) { c.Error(p, std::string("one of toggle, set, play, stop, thrusterGroup, lua per effect (also \"") + op + "\")"); break; }
+		e.op = op;
+		o.Str(op, e.target, true);
+	}
+	if (e.op.empty()) c.Error(p, "needs one of toggle, set, play, stop, thrusterGroup, lua");
+	o.Num("value", e.value);
+	o.Num("add", e.add);
+	if (o.Has("level")) o.Num("level", e.value); // (thrusterGroup: "level" is "value")
+	e.extra = o.Rest();
+}
+
+void ReadAction (const json &j, const std::string &p, Ctx &c, Action &a)
+{
+	Obj o(j, p, c);
+	o.Str("id", a.id, true);
+	o.Str("label", a.label);
+	if (const json *k = o.Get("key")) {
+		if (k->is_string()) a.keys.push_back(k->get<std::string>());
+		else o.StrListOf(*k, o.P("key"), a.keys);
+	}
+	if (const json *d = o.Get("do")) {
+		if (d->is_object()) { ActionEffect e; ReadEffect(*d, o.P("do"), c, e); a.effects.push_back(std::move(e)); }
+		else if (d->is_array()) {
+			a.doList = true;
+			for (size_t i = 0; i < d->size(); i++) {
+				std::string ep = o.P("do") + "/#" + std::to_string(i);
+				if (!(*d)[i].is_object()) { c.Error(ep, "must be an object"); continue; }
+				ActionEffect e; ReadEffect((*d)[i], ep, c, e); a.effects.push_back(std::move(e));
+			}
+		} else c.Error(o.P("do"), "must be an object or an array of objects");
+	} else c.Error(o.P("do"), "missing (what the action does)");
+	o.Str("enabledWhen", a.enabledWhen);
+	o.Str("event", a.event);
 	a.extra = o.Rest();
 }
 
@@ -450,6 +524,7 @@ bool Parse (const std::string &text, VesselDef &def, std::vector<Finding> &findi
 		d_.Str("id", d.id, true); d_.Arr("pos", d.pos, true); d_.Arr("dir", d.dir, true); d_.Arr("rot", d.rot, true);
 		d_.Bool("ids", d.ids);
 		int ch; if (d_.Int("idsChannel", ch)) d.idsChannel = ch;
+		d_.Str("requires", d.requires_);
 		d.extra = d_.Rest();
 		def.docks.push_back(std::move(d));
 	});
@@ -463,6 +538,8 @@ bool Parse (const std::string &text, VesselDef &def, std::vector<Finding> &findi
 	});
 	o.List("lights", [&](const json &x, const std::string &p) { Light v; ReadLight(x, p, c, v); def.lights.push_back(std::move(v)); });
 	o.List("animations", [&](const json &x, const std::string &p) { Animation v; ReadAnimation(x, p, c, v); def.animations.push_back(std::move(v)); });
+	o.List("switches", [&](const json &x, const std::string &p) { Switch v; ReadSwitch(x, p, c, v); def.switches.push_back(std::move(v)); });
+	o.List("actions", [&](const json &x, const std::string &p) { Action v; ReadAction(x, p, c, v); def.actions.push_back(std::move(v)); });
 	o.Sub("cockpit", [&](const json &x, const std::string &p) {
 		Obj co(x, p, c);
 		co.Sub("camera", [&](const json &cam, const std::string &cp) {
@@ -564,6 +641,13 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 	UniqueIds(def.attachments, "attachments", c);
 	UniqueIds(def.lights, "lights", c);
 	UniqueIds(def.animations, "animations", c);
+	UniqueIds(def.switches, "switches", c);
+	UniqueIds(def.actions, "actions", c);
+	// channel expressions
+	auto expr = [&](const std::string &path, const std::string &text) {
+		std::string why;
+		if (!text.empty() && !CheckExpr(def, text, why)) c.Error(path, why);
+	};
 
 	// parts: one tree
 	int nroot = 0;
@@ -729,7 +813,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		if (!s.anim.empty() && !anims.count(s.anim)) c.Error(p + "/anim", "no animation \"" + s.anim + "\"");
 	}
 	for (const auto &d : def.aero.dragElements)
-		if (!d.channel.empty()) c.Info("aero/dragElements/" + d.id + "/channel", "channels are not available yet: the fixed value is used");
+		expr("aero/dragElements/" + d.id + "/channel", d.channel);
 	if (!def.aero.airfoils.empty() && def.aero.body.cw)
 		c.Info("aero/body/cw", "the vessel has airfoils: the legacy drag coefficients are not used in flight");
 
@@ -737,7 +821,12 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 	for (size_t i = 0; i < def.gear.sets.size(); i++) {
 		const TouchdownSet &s = def.gear.sets[i];
 		std::string p = "gear/sets/" + s.id;
-		if (i > 0) c.Info(p, "only the first touchdown set is used (switched sets come with channels)");
+		if (s.when != "default") expr(p + "/when", s.when);
+		if (i > 0 && (s.when.empty() || s.when == "default") && def.gear.sets.size() > 1) {
+			bool earlierDefault = false;
+			for (size_t k = 0; k < i; k++) if (def.gear.sets[k].when.empty() || def.gear.sets[k].when == "default") earlierDefault = true;
+			if (earlierDefault) c.Warn(p + "/when", "a second set without a condition is never used");
+		}
 		if (s.points.size() < 3) { c.Error(p + "/points", "needs at least 3 points"); continue; }
 		Vec3 n = Cross(Sub(s.points[1].pos, s.points[0].pos), Sub(s.points[2].pos, s.points[0].pos));
 		if (Len(n) < 1e-6) c.Error(p + "/points", "the first three points must not be in a line");
@@ -755,6 +844,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		if (Len(d.dir) < 1e-9 || Len(d.rot) < 1e-9) c.Error(p, "dir and rot must not be zero");
 		else if (std::fabs(Dot(d.dir, d.rot)) > 1e-3 * Len(d.dir) * Len(d.rot)) c.Error(p, "dir and rot must be perpendicular");
 		if (d.idsChannel && (*d.idsChannel < 0 || *d.idsChannel > 639)) c.Error(p + "/idsChannel", "must be within 0..639");
+		expr(p + "/requires", d.requires_);
 	}
 	for (const auto &a : def.attachments) {
 		std::string p = "attachments/" + a.id;
@@ -768,6 +858,8 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 	for (const auto &l : def.lights) {
 		std::string p = "lights/" + l.id;
 		if (!OneOf(l.type, {"beacon", "point", "spot"})) { c.Error(p + "/type", "must be beacon, point or spot"); continue; }
+		expr(p + "/on", l.onWhen);
+		expr(p + "/intensity", l.intensityChannel);
 		if (l.type == "beacon") {
 			if (!OneOf(l.shape, {"compact", "diffuse", "star"})) c.Error(p + "/shape", "must be compact, diffuse or star");
 			if (l.size <= 0) c.Error(p + "/size", "must be > 0");
@@ -783,6 +875,11 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		std::string p = "animations/" + a.id;
 		std::set<std::string> cids;
 		for (const auto &k : a.components) if (!k.id.empty() && !cids.insert(k.id).second) c.Error(p, "duplicate component id \"" + k.id + "\"");
+		if (a.duration && *a.duration < 0) c.Error(p + "/duration", "must be >= 0 [s]");
+		if (a.start && (*a.start < 0 || *a.start > 1)) c.Error(p + "/start", "must be within 0..1");
+		if (!a.sound.empty() && !OneOf(a.sound, {"motor", "door", "gear", "none"})) c.Error(p + "/sound", "must be motor, door, gear or none");
+		if (a.soundLevel < 0) c.Error(p + "/soundLevel", "must be >= 0");
+		for (char ch : a.legacyKey) if (ch == ' ' || ch == '\t') { c.Error(p + "/legacyKey", "one word"); break; }
 		for (size_t i = 0; i < a.components.size(); i++) {
 			const AnimComponent &k = a.components[i];
 			std::string kp = p + "/components/" + (k.id.empty() ? "#" + std::to_string(i) : k.id);
@@ -790,6 +887,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 			if (!k.part.empty() && !def.FindPart(k.part)) c.Error(kp + "/part", "no part \"" + k.part + "\"");
 			if (!k.part.empty() && def.FindPart(k.part) && def.FindPart(k.part)->mesh.empty()) c.Error(kp + "/part", "the part has no mesh");
 			if (k.type == "rotate" && Len(k.axis) < 1e-9) c.Error(kp + "/axis", "must not be zero");
+			if (!k.groupLabels.empty() && k.part.empty()) c.Error(kp + "/groups", "group labels need a part (whose mesh has them)");
 			if (k.range[0] < 0 || k.range[1] > 1 || k.range[0] >= k.range[1]) c.Error(kp + "/range", "must be 0 <= from < to <= 1");
 			if (!k.parent.empty()) {
 				// parents: any component of any animation
@@ -800,8 +898,66 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		}
 	}
 
+	// switches
+	for (const auto &w : def.switches) {
+		std::string p = "switches/" + w.id;
+		if (w.positions < 2) c.Error(p + "/positions", "must be >= 2");
+		else if (w.initial < 0 || w.initial > w.positions - 1) c.Error(p + "/initial", "must be within 0.." + std::to_string(w.positions - 1));
+	}
+
+	// actions
+	{
+		std::set<std::string> states;
+		for (const auto &st : States(def)) states.insert(st.id);
+		std::map<std::string, std::string> keyOwner; // key label -> action
+		for (const auto &a : def.actions) {
+			std::string p = "actions/" + a.id;
+			expr(p + "/enabledWhen", a.enabledWhen);
+			for (const auto &k : a.keys) {
+				Key key; std::string err;
+				if (!ParseKey(k, key, err)) { c.Error(p + "/key", err); continue; }
+				std::string lbl = KeyLabel(key);
+				auto it = keyOwner.find(lbl);
+				if (it != keyOwner.end()) c.Warn(p + "/key", lbl + " is also action \"" + it->second + "\"'s key: only the first one listed runs");
+				else keyOwner[lbl] = a.id;
+			}
+			for (const char ch : a.event) if (ch == ' ' || ch == '\t') { c.Error(p + "/event", "one word"); break; }
+			for (size_t i = 0; i < a.effects.size(); i++) {
+				const ActionEffect &e = a.effects[i];
+				std::string ep = p + "/do" + (a.doList ? "/#" + std::to_string(i) : "");
+				if (e.op.empty()) continue; // (reported)
+				if (e.op == "thrusterGroup") {
+					static const char *std_[] = {"main", "retro", "hover"};
+					bool found = false;
+					for (const char *g : std_) if (e.target == g) found = true;
+					for (const char *g : RCS_GROUPS) if (e.target == g) found = true;
+					for (const auto &u : def.groups.user) if (e.target == u.first) found = true;
+					if (!found) c.Error(ep + "/thrusterGroup", "no thruster group \"" + e.target + "\"");
+					if (!e.value && !e.add) c.Error(ep, "needs a level (or add)");
+					if (e.value && (*e.value < 0 || *e.value > 1)) c.Error(ep + "/level", "must be within 0..1");
+					continue;
+				}
+				if (e.op == "lua") { c.Info(ep, "Lua actions come with logic.lua (stage 3): not run by this build"); continue; }
+				std::string t = e.target;
+				if (t.compare(0, 7, "switch:") == 0) {
+					if (!def.FindSwitch(t.substr(7))) c.Error(ep, "no switch \"" + t.substr(7) + "\"");
+					if (e.op == "play" || e.op == "stop") c.Error(ep, e.op + " runs an animation, not a switch");
+				} else if (t.compare(0, 6, "state:") == 0) {
+					if (!states.count(t.substr(6))) c.Error(ep, "no state \"" + t.substr(6) + "\" (logic.state)");
+					if (e.op == "play" || e.op == "stop") c.Error(ep, e.op + " runs an animation, not a state");
+				} else {
+					if (t.compare(0, 5, "anim:") == 0) t = t.substr(5);
+					if (!def.FindAnimation(t)) c.Error(ep, "no animation \"" + t + "\"");
+				}
+				if (e.op == "set" && !e.value) c.Error(ep, "set needs a value");
+				if (e.op == "set" && e.value && e.target.compare(0, 7, "switch:") != 0 && e.target.compare(0, 6, "state:") != 0 && (*e.value < 0 || *e.value > 1))
+					c.Error(ep + "/value", "an animation's state is within 0..1");
+			}
+		}
+	}
+
 	// sections this build keeps but does not use yet
-	static const char *deferred[] = {"structure", "hydro", "sound", "actions", "logic", "collision", "plumes"};
+	static const char *deferred[] = {"structure", "hydro", "sound", "logic", "collision", "plumes"};
 	for (auto it = def.extra.begin(); it != def.extra.end(); ++it) {
 		bool known = false;
 		for (const char *d : deferred) if (it.key() == d) known = true;
@@ -1018,6 +1174,7 @@ json ToJson (const VesselDef &d)
 				json x = json::object();
 				x["id"] = s.id;
 				if (!s.when.empty()) x["when"] = s.when;
+				if (s.nosewheelSteering) x["nosewheelSteering"] = *s.nosewheelSteering;
 				json pts = json::array();
 				for (const auto &p : s.points) {
 					json t = json::object();
@@ -1045,6 +1202,7 @@ json ToJson (const VesselDef &d)
 			x["id"] = k.id; x["pos"] = V(k.pos); x["dir"] = V(k.dir); x["rot"] = V(k.rot);
 			if (k.ids) x["ids"] = true;
 			if (k.idsChannel) x["idsChannel"] = *k.idsChannel;
+			if (!k.requires_.empty()) x["requires"] = k.requires_;
 			Extra(x, k.extra);
 			l.push_back(x);
 		}
@@ -1078,10 +1236,12 @@ json ToJson (const VesselDef &d)
 				if (s.type == "spot") { x["dir"] = V(s.dir); x["umbra"] = s.umbra; x["penumbra"] = s.penumbra; }
 				x["range"] = s.range; x["attenuation"] = V(s.attenuation);
 				x["diffuse"] = V(s.diffuse); x["specular"] = V(s.specular); x["ambient"] = V(s.ambient);
-				if (s.intensity != 1.0) x["intensity"] = s.intensity;
+				if (!s.intensityChannel.empty()) x["intensity"] = s.intensityChannel;
+				else if (s.intensity != 1.0) x["intensity"] = s.intensity;
 				if (s.visibility != "external") x["visibility"] = s.visibility;
 			}
-			if (!s.on) x["on"] = false;
+			if (!s.onWhen.empty()) x["on"] = s.onWhen;
+			else if (!s.on) x["on"] = false;
 			Extra(x, s.extra);
 			l.push_back(x);
 		}
@@ -1094,12 +1254,23 @@ json ToJson (const VesselDef &d)
 			json x = json::object();
 			x["id"] = a.id;
 			if (a.initial != 0.0) x["initial"] = a.initial;
+			if (a.start) x["start"] = *a.start;
+			if (a.duration) x["duration"] = *a.duration;
+			if (a.loop) x["loop"] = true;
+			if (!a.sound.empty()) x["sound"] = a.sound;
+			if (a.soundLevel != 1.0) x["soundLevel"] = a.soundLevel;
+			if (!a.legacyKey.empty()) x["legacyKey"] = a.legacyKey;
 			json cl = json::array();
 			for (const auto &k : a.components) {
 				json y = json::object();
 				if (!k.id.empty()) y["id"] = k.id;
 				if (!k.part.empty()) y["part"] = k.part;
-				if (!k.groups.empty()) y["groups"] = k.groups;
+				if (!k.groups.empty() || !k.groupLabels.empty()) {
+					json g = json::array();
+					for (int i : k.groups) g.push_back(i);
+					for (const auto &l : k.groupLabels) g.push_back(l);
+					y["groups"] = g;
+				}
 				y["type"] = k.type;
 				if (k.type == "rotate") { y["ref"] = V(k.ref); y["axis"] = V(k.axis); y["angle"] = k.angle; }
 				else if (k.type == "translate") y["shift"] = V(k.shift);
@@ -1114,6 +1285,47 @@ json ToJson (const VesselDef &d)
 			l.push_back(x);
 		}
 		o["animations"] = l;
+	}
+
+	if (!d.switches.empty()) {
+		json l = json::array();
+		for (const auto &w : d.switches) {
+			json x = json::object();
+			x["id"] = w.id;
+			if (!w.label.empty()) x["label"] = w.label;
+			if (w.initial != 0.0) x["initial"] = w.initial;
+			if (w.positions != 2) x["positions"] = w.positions;
+			Extra(x, w.extra);
+			l.push_back(x);
+		}
+		o["switches"] = l;
+	}
+
+	if (!d.actions.empty()) {
+		json l = json::array();
+		for (const auto &a : d.actions) {
+			json x = json::object();
+			x["id"] = a.id;
+			if (!a.label.empty()) x["label"] = a.label;
+			if (a.keys.size() == 1) x["key"] = a.keys[0];
+			else if (!a.keys.empty()) x["key"] = a.keys;
+			json dl = json::array();
+			for (const auto &e : a.effects) {
+				json y = json::object();
+				y[e.op.empty() ? std::string("toggle") : e.op] = e.target;
+				if (e.value) y[e.op == "thrusterGroup" ? "level" : "value"] = *e.value;
+				if (e.add) y["add"] = *e.add;
+				Extra(y, e.extra);
+				dl.push_back(y);
+			}
+			if (a.doList || dl.size() != 1) x["do"] = dl;
+			else x["do"] = dl[0];
+			if (!a.enabledWhen.empty()) x["enabledWhen"] = a.enabledWhen;
+			if (!a.event.empty()) x["event"] = a.event;
+			Extra(x, a.extra);
+			l.push_back(x);
+		}
+		o["actions"] = l;
 	}
 
 	if (!d.cockpit.Empty()) {

@@ -913,6 +913,14 @@ DLLEXPORT void oapiReplaySeek (double mjd)
 	r->ShowNow ();
 }
 
+DLLEXPORT bool oapiSetRecorder (bool on, const char *name)
+{
+	int st = g_pOrbiter->RecorderStatus ();
+	if (st == 2) return false;            // (a playback runs)
+	if ((st == 1) == on) return true;     // (as asked already)
+	return g_pOrbiter->ToggleRecorder (true, false, name) && (g_pOrbiter->RecorderStatus () == 1) == on;
+}
+
 DLLEXPORT void oapiSetAutoCapture(DOCKHANDLE hDock, bool enable)
 {
 	((PortSpec*)hDock)->autodock = enable;
