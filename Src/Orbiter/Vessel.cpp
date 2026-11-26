@@ -4278,7 +4278,14 @@ void Vessel::UpdateThrustForces ()
 			}
 
 			//if (finished && ++killrot_delay > 8) // add a delay to improve performance at high time acceleration
-			if (s0->omega.length() < 1e-5)
+			// (done when still about the axes it can turn: a vessel without a
+			// moment about an axis - a gimballed engine's roll - cannot stop
+			// a drift about it, and the mode would never end)
+			Vector w (s0->omega);
+			if (mam[0] <= 0.0 && mam[1] <= 0.0) w.x = 0.0;
+			if (mam[2] <= 0.0 && mam[3] <= 0.0) w.y = 0.0;
+			if (mam[4] <= 0.0 && mam[5] <= 0.0) w.z = 0.0;
+			if (w.length() < 1e-5)
 				ClrNavMode (NAVMODE_KILLROT);
 
 			//sprintf (DBG_MSG, "vrot: x=%e, y=%e, z=%e", vrot.x, vrot.y, vrot.z);

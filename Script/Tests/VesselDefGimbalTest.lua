@@ -1,6 +1,7 @@
 -- A vessel definition's gimbal (Scenarios/Tests/VesselDefGimbalTest.scn): its
 -- pitch and yaw animations, and the autopilots on a vessel whose only
--- attitude control is the gimbal.
+-- attitude control is the gimbal (kill rotation ends though the roll it
+-- cannot control drifts).
 
 local failed = false
 local function log(s) oapi.write_log("VesselDefGimbalTest: " .. s) end
@@ -95,6 +96,7 @@ local function main()
 		w0.x, w0.y, w0.z, w1.x, w1.y, w1.z, math.deg(maxdefl), tostring(v:get_navmode(NAVMODE.KILLROT))))
 	check("killrot", maxdefl > math.rad(1), "the autopilot turns the gimbal")
 	check("killrot", math.abs(w1.x) < 0.1 * math.abs(w0.x) and math.abs(w1.y) < 0.1 * math.abs(w0.y), "and the rotation is stopped")
+	check("killrot", not v:get_navmode(NAVMODE.KILLROT), "and the mode has ended (the roll it cannot stop left alone)")
 	v:set_navmode(NAVMODE.KILLROT, false)
 
 	-- ---- prograde: the nose turned to the velocity and held there
