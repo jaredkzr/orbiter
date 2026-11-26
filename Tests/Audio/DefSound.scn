@@ -4,7 +4,7 @@ Three definitions alike but for their sound, on KSC's runway, heard from
 300 m: AudioDefPlain (nothing declared), AudioDefTune (the sound block's
 engine_level 0.1, over a Config/Sound file's 1.0) and AudioDefThr (the main
 thruster's sound level 0.1). Each fires its engine for 3 s in turn; the
-second and third must be 20 dB under the first. (The definitions:
+second and third must be some 18 dB under the first (a 20 dB gain). (The definitions:
 Tests/Audio/DefSound, copied into the build tree.)
 END_HYPERDESC
 
@@ -31,15 +31,18 @@ PLAIN:AudioDefPlain
   STATUS Landed Earth
   POS -80.6825940 28.5965240
   HEADING 330.01
+  TANK main 1.0
 END
 TUNE:AudioDefTune
   STATUS Landed Earth
   POS -80.6825940 28.5969240
   HEADING 330.01
+  TANK main 1.0
 END
 THR:AudioDefThr
   STATUS Landed Earth
   POS -80.6825940 28.5973240
   HEADING 330.01
+  TANK main 1.0
 END
 END_SHIPS

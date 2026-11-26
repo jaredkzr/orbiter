@@ -568,7 +568,8 @@ if (ORBITER_TEST_EXE)
 		# alike but for their sound, each firing for 3 s, heard from 300 m -
 		# AudioDefPlain, AudioDefTune (its sound block's engine_level 0.1 over a
 		# Config/Sound file's 1.0), AudioDefThr (its thruster's sound level 0.1):
-		# the second and third 20 dB under the first (the definitions copied
+		# the second and third some 18 dB under the first (a 20 dB gain step, the
+		# listening level's compression; measured -23.0, -41.4, -41.6 dBFS) (the definitions copied
 		# into the build tree, not shipped)
 		foreach(cls AudioDefPlain AudioDefTune AudioDefThr)
 			configure_file(${CMAKE_SOURCE_DIR}/Tests/Audio/DefSound/${cls}.def ${ORBITER_BINARY_ROOT_DIR}/Vessels/${cls}/vessel.def COPYONLY)
@@ -583,8 +584,8 @@ if (ORBITER_TEST_EXE)
 			ENVIRONMENT "ORBITER_AUDIO_RENDER=${ORBITER_BINARY_ROOT_DIR}/Audio.DefSound.wav;ORBITER_AUDIO_REALISM=physical;ORBITER_DAMAGE=0;ORBITER_AUDIO_CALLOUTS=0;ORBITER_AUDIO_AMBIENCE=0;ORBITER_AUDIO_RADIO=0")
 		add_test(
 			NAME "Audio.DefSoundCheck"
-			COMMAND ${AUDIO_ANALYZE} "${ORBITER_BINARY_ROOT_DIR}/Audio.DefSound.wav" --duration 13.5 --no-clip
-				--level 0.2:0.8:all:-inf:-90 --level 2.2:3.8:all:-35:-3 --level 6.2:7.8:all:-55:-23 --level 10.2:11.8:all:-55:-23
+			COMMAND ${AUDIO_ANALYZE} "${ORBITER_BINARY_ROOT_DIR}/Audio.DefSound.wav" --duration 13.0 --no-clip
+				--level 0.2:0.8:all:-inf:-90 --level 2.2:3.8:all:-28:-18 --level 6.2:7.8:all:-46:-37 --level 10.2:11.8:all:-46:-37
 			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 		)
 		set_tests_properties(Audio.DefSoundCheck PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED AudioDefSound)

@@ -12,7 +12,8 @@ oapi.write_log("AudioDefSound: listening")
 for i, name in ipairs({"PLAIN", "TUNE", "THR"}) do
 	local v = vessel.get_interface(name)
 	local t0 = 1.0 + 4.0 * (i - 1)
-	at(t0); v:set_thrustergrouplevel(THGROUP.MAIN, 1.0); oapi.write_log("AudioDefSound: " .. name .. " on")
+	at(t0); v:set_thrustergrouplevel(THGROUP.MAIN, 1.0)
+	at(t0 + 0.5); oapi.write_log(string.format("AudioDefSound: %s on: level %.2f, fuel %.0f kg", name, v:get_thrustergrouplevel(THGROUP.MAIN), v:get_totalpropellantmass()))
 	at(t0 + 3.0); v:set_thrustergrouplevel(THGROUP.MAIN, 0.0); oapi.write_log("AudioDefSound: " .. name .. " off")
 end
 at(13.5); oapi.exit(0)
