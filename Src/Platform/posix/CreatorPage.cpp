@@ -636,7 +636,6 @@ void CreatorPage::DrawNewShip (Result &res)
 	if (ui::PrimaryButton (ICON_LC_WAREHOUSE "  Create and open", ImVec2(-FLT_MIN, bh))) {
 		if (CreateShip (newError)) {
 			creator::RequestHangar (className, hangarEnv ? creator::ORBIT : creator::GROUND);
-			creator::H().doc.fresh = true;
 			newShip = false;
 			scanned = false;
 			res = HANGAR;

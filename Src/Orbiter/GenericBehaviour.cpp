@@ -6,6 +6,8 @@
 
 #include "GenericBehaviour.h"
 #include "Log.h"
+#include "MenuInfoBar.h" // [creator] (flightevent: a refused key's message)
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -403,6 +405,14 @@ int Behaviour::ConsumeBufferedKey (DWORD key, bool down, char *kstate)
 		if (!match) continue;
 		if (!a.enabled.Empty() && !a.enabled.e.True([&](int i) { return Value(a.enabled.refs[i]); })) {
 			LOGOUT_FINE("Vessel %s: action %s is not enabled now (%s)", v->GetName(), a.def->id.c_str(), a.def->enabledWhen.c_str());
+			// [creator] a short message, at most every 2 s per action (a held key repeats)
+			double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+			auto it = refusedShown.find(a.def->id);
+			if (it == refusedShown.end() || now - it->second > 2.0) {
+				refusedShown[a.def->id] = now;
+				std::string title = (a.def->label.empty() ? a.def->id : a.def->label) + ": not available now";
+				flightevent::Post(flightevent::INFO, title.c_str(), nullptr, nullptr, nullptr, 2.5);
+			}
 			return 1; // (the key is the vessel's all the same)
 		}
 		Run(a);

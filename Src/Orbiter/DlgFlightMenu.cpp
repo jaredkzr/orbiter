@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include "DlgFlightMenu.h"
+#include "Creator/Creator.h" // [creator]
 #include "Orbiter.h"
 #include "TimeData.h"
 #include "DlgMgr.h"
@@ -228,7 +229,7 @@ void DlgFlightMenu::Display ()
 		PostMessage (g_pOrbiter->GetRenderWnd (), WM_CLOSE, 0, 0);
 	}
 #else
-	if (Entry (ICON_LC_LOG_OUT, "Quit to launchpad")) {
+	if (Entry (ICON_LC_LOG_OUT, creator::FlightFromHangar () ? "Back to the hangar" : "Quit to launchpad")) { // [creator]
 		close = true;
 		g_pOrbiter->PlatformCloseRequest ();
 	}

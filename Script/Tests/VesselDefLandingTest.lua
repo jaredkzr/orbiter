@@ -37,6 +37,24 @@ local function main()
 
 	-- no gear down on the ground
 	check("refused", not gb:do_action("gear"), "GB cannot lower its gear on the ground (enabledWhen)")
+	-- its key: refused with a short message, once for a key pressed twice in a row (rate-limited)
+	local function logtext()
+		local f = io.open(os.getenv("ORBITER_LOG") or "Orbiter.log", "r")
+		if not f then return "" end
+		local t = f:read("*a"); f:close(); return t
+	end
+	local function count(t, pat) local n = 0; for _ in t:gmatch(pat) do n = n + 1 end return n end
+	local n0 = count(logtext(), "not available now")
+	oapi.set_focusobject("GB")
+	proc.wait_frames(2)
+	oapi.simulatebufferedkey(OAPI_KEY.G)
+	proc.wait_frames(2)
+	oapi.simulatebufferedkey(OAPI_KEY.G)
+	proc.wait_frames(2)
+	local t = logtext()
+	check("refused key", gb:get_channel("anim:gear") == 0, "G on GB: the gear stays up")
+	check("refused message", count(t, "not available now") - n0 == 1 and t:find(": not available now") ~= nil,
+		string.format("one \"not available now\" message for two presses (%d)", count(t, "not available now") - n0))
 	oapi.set_focusobject("GW")
 	proc.wait_frames(2)
 	oapi.simulatebufferedkey(OAPI_KEY.G) -- (GW, the focus now: allowed - its gear is down - but undone at once)

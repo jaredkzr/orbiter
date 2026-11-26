@@ -13,6 +13,7 @@
 #include "Vessel.h"
 #include "Psys.h"
 #include "Camera.h"
+#include "GraphicsAPI.h"
 #include "DlgMgr.h"
 #include "Mesh.h"
 #include "CollisionHull.h"
@@ -236,6 +237,13 @@ Hangar &H ()
 
 const std::string &LastClass () { return Last (); }
 
+namespace { bool inFlight = false; } // (a flight from the hangar is running)
+
+bool FlightFromHangar ()
+{
+	return inFlight && H().backToHangar;
+}
+
 const std::string &ShipsDir ()
 {
 	static const std::string d = [] {
@@ -323,16 +331,6 @@ namespace {
 		Vessel *v = Ship ();
 		h.statusT += td.SysDT;
 		if (!v) return;
-		VESSEL *vi = v->GetModuleInterface ();
-		if (!vi) return;
-		// a ship just made from a mesh: its aerodynamics from its shape (then saved)
-		if (h.doc.fresh && h.heldValid) {
-			h.doc.fresh = false;
-			if (AeroFromShape (0.03)) {
-				std::string err;
-				if (h.doc.Save (err)) generic_vessel::SetDefOverride (h.doc.path, "");
-			}
-		}
 	}
 
 	// after the frame: a respawn asked for, the picture's next stage
@@ -412,10 +410,13 @@ namespace {
 			}
 			if (h.shot == 40) h.hideUi = true; // (the next frame is drawn without it)
 			if (h.shot == 41) {
-				std::string base = h.doc.Dir () + "/thumbnail";
+				// (960 x 540 JPEG, as the stock definitions' pictures)
+				std::string file = h.doc.Dir () + "/" + PICTURE;
 				std::error_code ec;
-				fs::remove (base + ".png", ec);
-				oapiSaveSurface (base.c_str(), NULL, oapi::IMAGE_PNG);
+				fs::remove (file, ec);
+				fs::remove (h.doc.Dir () + "/thumbnail.png", ec); // (an older full-window picture)
+				oapi::GraphicsClient *gc = g_pOrbiter->GetGraphicsClient ();
+				if (!gc || !gc->clbkSaveFrameScaled (file.c_str(), PICTURE_W, PICTURE_H, 0.85f)) h.shotFailed = true;
 			}
 			if (h.shot >= 43) {
 				h.hideUi = false;
@@ -424,7 +425,9 @@ namespace {
 					Vessel *v = Ship ();
 					if (v) SetView (h.camDist / std::max (1.0, v->Size ()), VIEW_PHI * RAD, VIEW_THT * RAD);
 				}
-				Status ("Picture taken: " + h.doc.Dir () + "/thumbnail.png");
+				if (h.shotFailed) Status ("This graphics client cannot take pictures", true);
+				else Status ("Picture taken: " + h.doc.Dir () + "/" + PICTURE);
+				h.shotFailed = false;
 			}
 		}
 		if (!h.respawn) return;
@@ -518,8 +521,8 @@ bool Save ()
 {
 	Hangar &h = H();
 	if (h.doc.readOnly) { Status ("An example ship: duplicate it to change it", true); return false; }
-	if (h.doc.def.meta.thumbnail.empty ()) {
-		h.doc.def.meta.thumbnail = "thumbnail.png";
+	if (h.doc.def.meta.thumbnail != PICTURE) { // (none yet, or an older thumbnail.png)
+		h.doc.def.meta.thumbnail = PICTURE;
 		Edited ();
 	}
 	std::string err;
@@ -571,7 +574,7 @@ bool AeroFromShape (double margin)
 	add (aa.fin, "fin", "horizontal");
 	ae.body.crossSections = Vec3{ aa.cs.x, aa.cs.y, aa.cs.z };
 	ae.body.rotDrag = Vec3{ aa.rotdrag.x, aa.rotdrag.y, aa.rotdrag.z };
-	h.doc.def.aero.extra["margin"] = margin; // (kept with the aero, for the panel)
+	h.doc.def.aero.extra.erase ("margin"); // (an older editor's: the margin is fixed now)
 	Edited ();
 	char buf[128];
 	snprintf (buf, sizeof(buf), "Aerodynamics from the shape: wing %.1f m², fin %.1f m²", aa.wing.S, aa.fin.S);
@@ -758,7 +761,7 @@ bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, i
 bool Fly (int where, double fuel)
 {
 	Hangar &h = H();
-	if (h.doc.Dirty () || h.doc.def.meta.thumbnail.empty ()) {
+	if (h.doc.Dirty () || h.doc.def.meta.thumbnail != PICTURE) {
 		if (h.doc.readOnly) { Status ("An example ship: it flies as it was saved", false); }
 		else if (!Save ()) return false;
 	}
@@ -798,9 +801,11 @@ void Orbiter::RunCreator ()
 	for (;;) {
 		if (!RunHangar ()) break;  // (left, or the application ends)
 		// a flight from the hangar, then back to it
+		inFlight = true;
 		RunSession (h.flight);
 		std::string next;
 		while (!(next = TakeRelaunch ()).empty() && !bFastExit && !bExitRequested) RunSession (next); // (Restart, quickload)
+		inFlight = false;
 		if (bFastExit || bExitRequested || !h.backToHangar) break;
 		printf ("Creator: back in the hangar\n");
 	}

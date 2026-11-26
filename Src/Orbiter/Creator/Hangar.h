@@ -74,6 +74,7 @@ namespace creator {
 		int shot = 0;              // 0 none; 1.. its stages
 		bool shotFixed = true;     // the fixed 3/4 view (else the current one)
 		bool hideUi = false;       // (this frame: no user interface, for the picture)
+		bool shotFailed = false;   // (the client cannot take one)
 		double camDist = 0, camPhi = 0, camTht = 0; // (the view before the picture)
 
 		// the 3D view's tools
@@ -81,6 +82,10 @@ namespace creator {
 		bool overlay[5] = { true, true, false, false, false }; // CG, thrust, lift, hulls, water
 	};
 	Hangar &H ();
+
+	/// The ship's picture: beside its definition, 960 x 540, JPEG
+	constexpr const char *PICTURE = "thumbnail.jpg";
+	constexpr unsigned PICTURE_W = 960, PICTURE_H = 540;
 
 	/// After the document changed (committed, undone): checks, figures, a respawn
 	void Changed ();
@@ -101,8 +106,10 @@ namespace creator {
 	void ResetHold ();
 	/// Fire a group for a few seconds, held in place (0 main, 1 hover, 2 retro)
 	void TestFire (int group);
-	/// Aerodynamics from the ship's shape (the 3 % margin), into the document
-	bool AeroFromShape (double margin = 0.03);
+	/// Aerodynamics from the ship's shape, into the document: forced stable,
+	/// the lift a fixed margin of a mean chord behind the CG (no re-entry trim)
+	constexpr double SHAPE_MARGIN = 0.03;
+	bool AeroFromShape (double margin = SHAPE_MARGIN);
 	/// Touchdown points from the ship's collision hulls (the lowest points)
 	bool GearFromHulls (vdef::TouchdownSet &s);
 	/// The ship's design-frame CG (the vessel frame's origin)

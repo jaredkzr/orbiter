@@ -275,6 +275,8 @@ std::vector<Check> RunChecks (const VesselDef &def)
 	if (fg.hasCol && fg.colMargin < 0)
 		add (Check::WARNING, "The lift acts ahead of the CG: unstable in pitch (move the wings' reference aft, or the CG forward)", "aero");
 
+	if (def.aero.airfoils.empty())
+		add (Check::TIP, "No aerodynamics: it will not fly in air (Aerodynamics: choose a model)", "aero");
 	if (def.gear.sets.empty()) add (Check::TIP, "No touchdown points: it rests on Orbiter's default three (Gear, From the mesh)", "gear");
 	else {
 		// the first set without a condition is the one it stands on: the CG

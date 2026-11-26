@@ -567,6 +567,20 @@ public:
 	{ return false; }
 
 	/**
+	 * \brief Save the frame being rendered, scaled down to a picture of a given size
+	 * \param fname image file path relative to orbiter root directory (with its
+	 *   extension: .jpg or .png)
+	 * \param width, height the picture's size [pixels]; the frame is cropped to
+	 *   its aspect ratio (about its centre) and filtered down
+	 * \param quality JPEG quality (0-1)
+	 * \return true if the picture will be written (after the frame is presented)
+	 * \default Nothing, returns false
+	 * \note [creator] The hangar's ship pictures (Vessels/<Class>/thumbnail.jpg).
+	 */
+	virtual bool clbkSaveFrameScaled (const char *fname, DWORD width, DWORD height, float quality = 0.85f)
+	{ return false; }
+
+	/**
 	 * \brief Texture release request
 	 *
 	 * Called by Orbiter when a previously loaded texture can be released

@@ -573,7 +573,7 @@ void HangarDlg::InspectGeneral ()
 	ui::SectionHeader ("Picture");
 	ui::TextDim (d.meta.thumbnail.empty () ? "None yet: taken from a 3/4 view with the next Save." : ("%s (taken again with each Save)"), d.meta.thumbnail.c_str());
 	if (ui::SecondaryButton (ICON_LC_CAMERA "  Take picture (this view)", ImVec2(-FLT_MIN, 0))) {
-		if (d.meta.thumbnail.empty ()) { d.meta.thumbnail = "thumbnail.png"; Edited (); }
+		if (d.meta.thumbnail != PICTURE) { d.meta.thumbnail = PICTURE; Edited (); }
 		TakePicture (false);
 	}
 	uianchor::SetItem ("hangar.picture");
@@ -883,9 +883,8 @@ void HangarDlg::InspectAero ()
 	static const char *models[] = { "From the shape", "Flat plate", "Table", "None" };
 	ui::Segmented ("##aem", models, 4, &pick);
 	uianchor::SetItem ("hangar.aero.model");
-	double margin = Get (ae.extra, "margin", 0.03);
 	if (pick != model) {
-		if (pick == 0) AeroFromShape (margin);
+		if (pick == 0) AeroFromShape ();
 		else if (pick == 3) { ae.airfoils.clear (); ae.extra.erase ("margin"); Edited (); }
 		else if (pick == 1) {
 			if (ae.airfoils.empty ()) {
@@ -911,13 +910,8 @@ void HangarDlg::InspectAero ()
 		return;
 	}
 	if (model == 0) {
-		ui::TextDim ("Worked out from the mesh's silhouettes; the lift acts a margin of a mean chord behind the CG, so that it flies stable.");
-		double pc = margin * 100;
-		FieldLabel ("Stability margin");
-		ImGui::SetNextItemWidth (-FLT_MIN);
-		ImGui::DragScalar ("##margin", ImGuiDataType_Double, &pc, 0.05f, nullptr, nullptr, "%.1f %%");
-		if (ImGui::IsItemDeactivatedAfterEdit ()) AeroFromShape (std::clamp (pc, 0.0, 30.0) / 100);
-		if (ui::SecondaryButton (ICON_LC_SPARKLES "  Work it out again (after the mesh or CG changed)", ImVec2(-FLT_MIN, 0))) AeroFromShape (margin);
+		ui::TextDim ("Worked out from the mesh's silhouettes; the lift acts %.0f %% of a mean chord behind the CG, so that it flies stable. No trim for re-entry.", SHAPE_MARGIN * 100);
+		if (ui::SecondaryButton (ICON_LC_SPARKLES "  Work it out again (after the mesh or CG changed)", ImVec2(-FLT_MIN, 0))) AeroFromShape ();
 		uianchor::SetItem ("hangar.aero.again");
 	} else if (model == 3) {
 		ui::TextDim ("No wings: the ship has Orbiter's simple body drag (below). Choose From the shape for a ship that flies in air.");

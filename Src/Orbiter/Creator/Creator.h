@@ -36,6 +36,10 @@ namespace creator {
 	/// which must be in ORBITER_VESSEL_PATH too)
 	const std::string &ShipsDir ();
 
+	/// A flight started from the hangar is running, and it ends back in the
+	/// hangar (the flight menu says so)
+	bool FlightFromHangar ();
+
 	/// The class edited last ("" none): the launchpad's page selects it
 	const std::string &LastClass ();
 

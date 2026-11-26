@@ -22,7 +22,7 @@ text CreatorNew
 wait 3
 click @creator.new.create
 
-# the hangar: the new ship, its mesh copied, its aerodynamics from its shape
+# the hangar: the new ship, its mesh copied, no aerodynamics yet
 waitfor @hangar.save
 wait 60
 lua function ship () return vessel.get_focusinterface () end
@@ -30,7 +30,7 @@ lua function def () local f = io.open ("TestVessels/CreatorNew/vessel.def", "r")
 lua check ("hangar", ship ():get_classname () == "CreatorNew", ship ():get_classname ())
 lua check ("mesh copied", io.open ("TestVessels/CreatorNew/ShuttlePB.msh", "r") ~= nil, "no mesh in the folder")
 lua check ("starter", def ():find ('"mesh": "ShuttlePB"') ~= nil and ship ():get_touchdownpointcount () == 3, "not the starter definition")
-lua check ("aero", def ():find ('"generated"') ~= nil and ship ():get_airfoil_count () == 2, "no aerodynamics from the shape")
+lua check ("no aero", def ():find ('"airfoils"') == nil and ship ():get_airfoil_count () == 0, "a new ship has aerodynamics")
 
 # a tank and an engine, the engine placed on the mesh with a click
 click @hangar.add
@@ -64,8 +64,8 @@ lua check ("on the runway", ship ():get_flightstatus () % 2 == 1, "not landed")
 # the flight ends (the flight menu): back in the hangar
 click 400,400
 key Escape
-waitfor "@ui:Quit to launchpad"
-click "@ui:Quit to launchpad"
+waitfor "@ui:Back to the hangar"
+click "@ui:Back to the hangar"
 waitfor @hangar.save
 wait 30
 lua function ship () return vessel.get_focusinterface () end

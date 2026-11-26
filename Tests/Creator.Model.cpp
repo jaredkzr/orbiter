@@ -95,7 +95,7 @@ TEST_CASE ("A new ship from a mesh's box", "[creator]")
 	m.hi = { 4, 2, 9 };
 	m.volume = 120;
 	double mass = EstimateMass (m);
-	CHECK_THAT (mass, WithinRel (12000.0, 1e-12));
+	CHECK_THAT (mass, WithinRel (9000.0, 1e-12)); // (75 kg per m^3 of hull)
 	vdef::VesselDef d = Starter ("Kestrel", "Kestrel", "kestrel", m, mass);
 	std::vector<vdef::Finding> f;
 	vdef::Validate (d, f);
@@ -127,6 +127,11 @@ TEST_CASE ("Checks", "[creator]")
 		return false;
 	};
 	CHECK (has ("No engines yet"));
+	// no aerodynamics: a tip, not a warning
+	CHECK (d.aero.airfoils.empty ());
+	bool aeroTip = false;
+	for (const Check &c : RunChecks (d)) if (c.path == "aero" && c.text.find ("No aerodynamics") != std::string::npos) aeroTip = c.level == Check::TIP;
+	CHECK (aeroTip);
 	// a thruster with no tank: the validator's warning; and no tanks at all: an error
 	vdef::Thruster th; th.id = "h"; th.pos = { 0, -1, 0 }; th.dir = { 0, 1, 0 }; th.thrust = 1000; th.isp = 3000;
 	d.thrusters.push_back (th);

@@ -10,6 +10,11 @@
 #define STBI_NO_HDR
 #define STBI_NO_LINEAR
 #include "stb_image.h"
+// (stb_image_write for JPEG only, likewise private)
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -216,4 +221,34 @@ bool image::ReadJPG (const std::string &path, uint32_t &w, uint32_t &h, std::vec
 	rgba.assign (px, px + (size_t)iw * ih * 4);
 	stbi_image_free (px);
 	return true;
+}
+
+bool image::WriteJPG (const std::string &path, uint32_t w, uint32_t h, const uint8_t *rgb, int quality)
+{
+	return stbi_write_jpg (path.c_str(), (int)w, (int)h, 3, rgb, quality) != 0;
+}
+
+std::vector<uint8_t> image::Scaled (const uint8_t *rgb, uint32_t sw, uint32_t sh, uint32_t w, uint32_t h)
+{
+	// the source's part with the picture's aspect, about its centre
+	double sa = (double)sw / sh, a = (double)w / h;
+	double cw = sw, ch = sh;
+	if (sa > a) cw = sh * a; else ch = sw / a;
+	double x0 = (sw - cw) * 0.5, y0 = (sh - ch) * 0.5;
+	std::vector<uint8_t> out ((size_t)w * h * 3);
+	double fx = cw / w, fy = ch / h;
+	for (uint32_t y = 0; y < h; y++) {
+		uint32_t ya = (uint32_t)(y0 + y * fy), yb = std::max (ya + 1, (uint32_t)(y0 + (y + 1) * fy));
+		yb = std::min (yb, sh);
+		for (uint32_t x = 0; x < w; x++) {
+			uint32_t xa = (uint32_t)(x0 + x * fx), xb = std::max (xa + 1, (uint32_t)(x0 + (x + 1) * fx));
+			xb = std::min (xb, sw);
+			uint32_t sum[3] = { 0, 0, 0 }, n = 0;
+			for (uint32_t yy = ya; yy < yb; yy++)
+				for (uint32_t xx = xa; xx < xb; xx++, n++)
+					for (int c = 0; c < 3; c++) sum[c] += rgb[((size_t)yy * sw + xx) * 3 + c];
+			for (int c = 0; c < 3; c++) out[((size_t)y * w + x) * 3 + c] = (uint8_t)(n ? (sum[c] + n / 2) / n : 0);
+		}
+	}
+	return out;
 }

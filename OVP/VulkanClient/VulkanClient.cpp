@@ -877,6 +877,34 @@ bool VulkanClient::clbkSaveSurfaceToImage (SURFHANDLE surf, const char *fname,
 	return true;
 }
 
+// [creator] A picture of the frame being rendered (the hangar's ship
+// pictures): cropped to the picture's aspect, filtered down, JPEG or PNG
+// by the name's extension
+bool VulkanClient::clbkSaveFrameScaled (const char *fname, DWORD width, DWORD height, float quality)
+{
+	if (!fname || !ready || !width || !height) return false;
+	std::string path (fname);
+	std::replace (path.begin(), path.end(), '\\', '/');
+	std::string ext = path.size() > 4 ? path.substr (path.size() - 4) : std::string ();
+	for (char &c : ext) c = (char)tolower ((unsigned char)c);
+	bool png = ext == ".png";
+	int q = std::clamp ((int)(quality * 100.0f + 0.5f), 1, 100);
+	ctx.RequestCapture ([path, width, height, png, q](const uint8_t *px, uint32_t w, uint32_t h, VkFormat fmt) {
+		bool bgr = (fmt == VK_FORMAT_B8G8R8A8_SRGB || fmt == VK_FORMAT_B8G8R8A8_UNORM);
+		std::vector<uint8_t> rgb ((size_t)w * h * 3);
+		for (size_t i = 0; i < (size_t)w * h; i++) {
+			rgb[i*3+0] = px[i*4 + (bgr ? 2 : 0)];
+			rgb[i*3+1] = px[i*4 + 1];
+			rgb[i*3+2] = px[i*4 + (bgr ? 0 : 2)];
+		}
+		uint32_t ow = std::min<uint32_t> (width, w), oh = std::min<uint32_t> (height, h);
+		std::vector<uint8_t> pic = image::Scaled (rgb.data(), w, h, ow, oh);
+		bool ok = png ? image::WritePNG (path, ow, oh, pic.data()) : image::WriteJPG (path, ow, oh, pic.data(), q);
+		if (!ok) oapiWriteLogError ("VulkanClient: could not write %s", path.c_str());
+	});
+	return true;
+}
+
 // ======================================================================
 // Render parameters
 

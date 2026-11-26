@@ -50,7 +50,6 @@ namespace creator {
 		vdef::VesselDef def;     // being edited (the inspector writes into it; Commit after)
 		std::string path;        // Vessels/<Class>/vessel.def
 		bool readOnly = false;   // an example ship: Duplicate to edit
-		bool fresh = false;      // made from a mesh just now (the hangar finishes it: aero from the shape)
 
 		/// Read a definition file; false: err says why
 		bool Load (const std::string &path, std::string &err);
@@ -125,7 +124,7 @@ namespace creator {
 		size_t triangles = 0;
 	};
 	/// The density a new ship's empty mass is estimated with [kg/m^3 of hull volume]
-	constexpr double DENSITY = 100.0;
+	constexpr double DENSITY = 75.0;
 	double EstimateMass (const MeshInfo &m);
 	/// Touchdown points under a box: a nose point and two mains (wheels), lowest y
 	vdef::TouchdownSet GearFromBounds (const Vec3 &lo, const Vec3 &hi, double mass);

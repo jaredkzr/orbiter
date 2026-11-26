@@ -100,9 +100,10 @@ lua check ("where it stood after the fire", math.abs (ship ():get_altitude () - 
 lua check ("not saved yet", not def ():find ('"pitchup"'), "the file has the edits before Save")
 click @hangar.save
 wait 80
-lua check ("saved", def ():find ('"pitchup"') ~= nil and def ():find ('"generated"') ~= nil, "the edits are not in the file")
-lua check ("picture", io.open ("TestVessels/CreatorEdit/thumbnail.png", "r") ~= nil, "no thumbnail.png")
-lua check ("picture named", def ():find ('"thumbnail.png"') ~= nil, "meta.thumbnail not set")
+lua check ("saved", def ():find ('"pitchup"') ~= nil and def ():find ('"generated"') ~= nil and def ():find ('"margin"') == nil, "the edits are not in the file")
+lua function jpgsize (p) local f = io.open (p, "rb"); if not f then return nil end local d = f:read ("*a"); f:close (); local i = d:find ("\255\192", 1, true) or d:find ("\255\194", 1, true); if not i then return 0, 0 end return d:byte (i + 7) * 256 + d:byte (i + 8), d:byte (i + 5) * 256 + d:byte (i + 6) end
+lua pw, ph = jpgsize ("TestVessels/CreatorEdit/thumbnail.jpg"); check ("picture", pw == 960 and ph == 540, string.format ("thumbnail.jpg %s x %s", tostring (pw), tostring (ph)))
+lua check ("picture named", def ():find ('"thumbnail.jpg"') ~= nil, "meta.thumbnail not set")
 
 # leaving with unsaved changes asks first
 click "@hangar.cat.Thrusters"

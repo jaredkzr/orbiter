@@ -24,6 +24,11 @@ namespace image {
 	/// Write 8-bit RGB pixels (rows top to bottom) as a PNG file
 	/// fast: quick compression (larger files), e.g. for video frames
 	bool WritePNG (const std::string &path, uint32_t w, uint32_t h, const uint8_t *rgb, bool fast = false);
+	/// An RGB image as a baseline JPEG (quality 1..100)
+	bool WriteJPG (const std::string &path, uint32_t w, uint32_t h, const uint8_t *rgb, int quality = 85);
+	/// An RGB image cropped about its centre to the aspect of w x h and
+	/// filtered down to that size (an area average; w, h no larger than the source)
+	std::vector<uint8_t> Scaled (const uint8_t *rgb, uint32_t sw, uint32_t sh, uint32_t w, uint32_t h);
 
 } // namespace image
 

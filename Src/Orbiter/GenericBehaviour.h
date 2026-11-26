@@ -136,6 +136,7 @@ private:
 	std::vector<double> switches;    // values, as def.switches
 	std::vector<vdef::StateDecl> states; // values in .value
 	std::vector<Act> actions;
+	std::map<std::string, double> refusedShown; // [creator] action id -> when "not available now" was last shown [s, steady clock]
 
 	// bindings
 	std::vector<Bound> drag;         // as def.aero.dragElements
