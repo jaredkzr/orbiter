@@ -59,8 +59,10 @@ InterpreterList::Environment::~Environment()
 			CloseHandle (hThread);
 #else
 			std::thread *thread = static_cast<std::thread*>(hThread);
-			for (int i = 0; i < 100 && !threadDone; i++)
-				std::this_thread::sleep_for (std::chrono::milliseconds (10));
+			// (a closing thread is done within a millisecond: polled at 1 ms, not
+			// 10 - deleting a scripted vessel held the frame up 10 ms)
+			for (int i = 0; i < 1000 && !threadDone; i++)
+				std::this_thread::sleep_for (std::chrono::milliseconds (1));
 			if (threadDone) {
 				thread->join();
 			} else {
