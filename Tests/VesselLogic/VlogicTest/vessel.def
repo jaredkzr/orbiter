@@ -22,19 +22,19 @@
     { "id": "lamp", "type": "spot", "pos": [0, -1, 2], "dir": [0, -0.3, 1], "range": 100, "umbra": 20, "penumbra": 40, "on": false } ],
   "animations": [ { "id": "door", "components": [
     { "part": "core", "groups": [2], "type": "rotate", "ref": [0, 0, 0], "axis": [1, 0, 0], "angle": 10 } ] } ],
+  "states": [
+    { "id": "pre", "type": "int" },
+    { "id": "post", "type": "int" },
+    { "id": "ratio", "type": "number", "initial": 0.5 },
+    { "id": "armed", "type": "bool", "initial": false },
+    { "id": "keys", "type": "int" },
+    { "id": "pings", "type": "int" },
+    { "id": "navseen", "type": "int" },
+    { "id": "hud", "type": "int" },
+    { "id": "scratch", "type": "number", "initial": 7, "saved": false } ],
   "actions": [ { "id": "ping", "label": "Ping the logic", "key": "P", "do": { "lua": "on_ping" } } ],
   "logic": {
     "script": "logic.lua",
     "hooks": ["setclasscaps", "postcreation", "prestep", "poststep", "navprocess", "drawhud",
-              "consumebufferedkey", "savestate", "loadstate", "destroy"],
-    "state": [
-      { "id": "pre", "type": "int" },
-      { "id": "post", "type": "int" },
-      { "id": "ratio", "type": "number", "default": 0.5 },
-      { "id": "armed", "type": "bool", "default": false },
-      { "id": "keys", "type": "int" },
-      { "id": "pings", "type": "int" },
-      { "id": "navseen", "type": "int" },
-      { "id": "hud", "type": "int" },
-      { "id": "scratch", "type": "number", "default": 7, "saved": false } ] }
+              "consumebufferedkey", "savestate", "loadstate", "destroy"] }
 }

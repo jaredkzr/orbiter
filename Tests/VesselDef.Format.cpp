@@ -241,7 +241,7 @@ static const char *BEHAVIOUR = R"({
     {"id": "spin", "key": "Alt+R", "do": {"play": "radar"}},
     {"id": "ullage", "do": {"thrusterGroup": "ullage", "level": 1}},
     {"id": "mode", "do": {"set": "state:mode", "value": 2}} ],
-  "logic": {"state": [ {"id": "mode", "type": "int", "default": 1} ]}
+  "states": [ {"id": "mode", "type": "int", "initial": 1} ]
 })";
 
 TEST_CASE("Channel expressions parse and evaluate", "[VesselDef][Expr]")
@@ -290,6 +290,21 @@ TEST_CASE("Key names", "[VesselDef][Keys]")
 	REQUIRE(ParseKey("Alt+Ctrl+F12", k, err));
 	CHECK((k.code == 0x58 && k.ctrl && k.alt));
 	CHECK(KeyLabel(k) == "Ctrl+Alt+F12");
+	// Orbiter's own keys (the default keymap)
+	REQUIRE(ParseKey("T", k, err));
+	CHECK(std::string(OrbiterKeyFunction(k)) == "IncSimSpeed");
+	REQUIRE(ParseKey("Ctrl+Num +", k, err));
+	CHECK(std::string(OrbiterKeyFunction(k)) == "IncMainThrust");
+	for (const char *s : {"[", "Num *", "Ctrl+Print", "PgDn", "Ctrl+Alt+Down", "Alt+F9", "Num 5"}) {
+		INFO(s);
+		REQUIRE(ParseKey(s, k, err));
+		CHECK(OrbiterKeyFunction(k) != nullptr);
+	}
+	for (const char *s : {"G", "K", "B", "Ctrl+B", "Ctrl+N", "Ctrl+Y", "Ctrl+L"}) { // (DGDef's)
+		INFO(s);
+		REQUIRE(ParseKey(s, k, err));
+		CHECK(OrbiterKeyFunction(k) == nullptr);
+	}
 	CHECK_FALSE(ParseKey("Hyper+G", k, err));
 	CHECK_FALSE(ParseKey("Banana", k, err));
 }
@@ -301,6 +316,9 @@ TEST_CASE("Mesh group labels", "[VesselDef][Labels]")
 	CHECK(l["NWheelStrut1"] == 97);
 	CHECK(l["LUAileron1"] == 30);
 	CHECK(l["NConeDock"] == 51);
+	// the DG's mesh without scramjets: the same groups, the same labels (metadata only)
+	auto ns = ReadMeshGroupLabels(std::string(SOURCE_DIR) + "/Src/Vessel/DeltaGlider/Meshes/deltaglider_ns.msh");
+	CHECK(ns == l);
 	CHECK(ReadMeshGroupLabels("/no/such/file.msh").empty());
 }
 
@@ -328,6 +346,7 @@ TEST_CASE("Behaviour parses, validates and writes back", "[VesselDef][Behaviour]
 	CHECK(*d.actions[3].effects[0].value == 1);
 	CHECK(States(d).size() == 1);
 	CHECK(States(d)[0].value == 1);
+	CHECK(d.states[0].type == "int");
 	// written back: the same definition
 	VesselDef d2;
 	std::vector<Finding> f2;
@@ -353,6 +372,8 @@ TEST_CASE("Behaviour errors name the element", "[VesselDef][Behaviour]")
 	sub("\"thrusterGroup\": \"ullage\"", "\"thrusterGroup\": \"nogroup\"");
 	sub("\"sound\": \"gear\"", "\"sound\": \"klaxon\"");
 	sub("\"positions\": 3, \"initial\": 2", "\"positions\": 3, \"initial\": 5");
+	sub("\"key\": \"G\"", "\"key\": \"Ctrl+P\"");
+	sub("{\"id\": \"mode\", \"type\": \"int\", \"initial\": 1}", "{\"id\": \"mode\", \"type\": \"int\", \"initial\": 1.5}");
 	VesselDef d;
 	std::vector<Finding> f;
 	REQUIRE(Parse(t, d, f));
@@ -366,6 +387,8 @@ TEST_CASE("Behaviour errors name the element", "[VesselDef][Behaviour]")
 	CHECK(HasPath(f, Finding::ERROR, "actions/ullage/do/thrusterGroup"));
 	CHECK(HasPath(f, Finding::ERROR, "animations/gear/sound"));
 	CHECK(HasPath(f, Finding::ERROR, "switches/land/initial"));
+	CHECK(HasPath(f, Finding::WARNING, "actions/gear/key")); // (Ctrl+P: Orbiter's Pause)
+	CHECK(HasPath(f, Finding::ERROR, "states/mode/initial"));
 	// an action without "do"
 	VesselDef d2;
 	std::vector<Finding> f2;
@@ -379,9 +402,7 @@ TEST_CASE("The logic block is checked", "[VesselDef][Logic]")
 	  "aero": {"airfoils": [ {"id": "wing", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
 	     "model": {"type": "lua", "fn": "vlift"}} ]},
 	  "actions": [ {"id": "ap", "key": "Ctrl+A", "do": {"lua": "autopilot"}} ],
-	  "logic": {"script": "logic.lua", "hooks": ["prestep", "drawhud", "savestate"],
-	            "state": [ {"id": "mode", "type": "int", "default": 2}, {"id": "on", "type": "bool", "default": true},
-	                       {"id": "t", "saved": false} ]}})";
+	  "logic": {"script": "logic.lua", "hooks": ["prestep", "drawhud", "savestate"]}})";
 	VesselDef d;
 	std::vector<Finding> f;
 	REQUIRE(Parse(good, d, f));
@@ -395,12 +416,6 @@ TEST_CASE("The logic block is checked", "[VesselDef][Logic]")
 	CHECK(lg.hooks[HOOK_PRESTEP]);
 	CHECK(lg.hooks[HOOK_DRAWHUD]);
 	CHECK_FALSE(lg.hooks[HOOK_POSTSTEP]);
-	REQUIRE(lg.state.size() == 3);
-	CHECK(lg.state[0].type == LogicState::INT);
-	CHECK(lg.state[0].num == 2);
-	CHECK(lg.state[1].num == 1);
-	CHECK(lg.state[2].type == LogicState::NUMBER);
-	CHECK_FALSE(lg.state[2].saved);
 	// the block is kept as written
 	CHECK_THAT(Write(d), ContainsSubstring("\"hooks\": [\"prestep\", \"drawhud\", \"savestate\"]"));
 
@@ -409,8 +424,7 @@ TEST_CASE("The logic block is checked", "[VesselDef][Logic]")
 	     "model": {"type": "lua"}} ]},
 	  "actions": [ {"id": "ap", "key": "Ctrl+A", "do": {"lua": "not a name"}} ],
 	  "logic": {"script": "../other/logic.lua", "hooks": ["prestep", "nosuchhook"], "extra": 1,
-	            "state": [ {"id": "mode", "type": "int", "default": 2.5}, {"id": "mode"}, {"id": "2x"},
-	                       {"id": "s", "type": "string"}, {"id": "q", "type": "quaternion"} ]}})";
+	            "state": [ {"id": "mode", "type": "int"} ]}})";
 	VesselDef b;
 	f.clear();
 	REQUIRE(Parse(bad, b, f));
@@ -419,20 +433,16 @@ TEST_CASE("The logic block is checked", "[VesselDef][Logic]")
 	CHECK(HasPath(f, Finding::ERROR, "logic/script"));
 	CHECK(HasPath(f, Finding::ERROR, "logic/hooks"));
 	CHECK(HasPath(f, Finding::WARNING, "logic/extra"));
-	CHECK(HasPath(f, Finding::ERROR, "logic/state/mode/default"));
-	CHECK(HasPath(f, Finding::ERROR, "logic/state/mode"));      // duplicate
-	CHECK(HasPath(f, Finding::ERROR, "logic/state/2x/id"));
-	CHECK(HasPath(f, Finding::ERROR, "logic/state/s/type"));
+	CHECK(HasPath(f, Finding::WARNING, "logic/state")); // (no longer read: the top-level "states")
 	CHECK(HasPath(f, Finding::ERROR, "actions/ap/do/lua"));
-	CHECK(HasPath(f, Finding::ERROR, "logic/state/q/type"));
 	CHECK(HasPath(f, Finding::ERROR, "aero/airfoils/wing/model/fn"));
 
-	// a "lua" airfoil needs a script; a block without one is state only
+	// a "lua" airfoil and a "lua" action need a script
 	const char *noscript = R"({"format": 1, "class": "X", "parts": [{"id": "a", "mass": 1, "inertia": [1, 1, 1]}],
 	  "aero": {"airfoils": [ {"id": "wing", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
 	     "model": {"type": "lua", "fn": "vlift"}} ]},
 	  "actions": [ {"id": "ap", "key": "Ctrl+A", "do": {"lua": "autopilot"}} ],
-	  "logic": {"state": [ {"id": "mode", "type": "int"} ]}})";
+	  "logic": {}})";
 	VesselDef c;
 	f.clear();
 	REQUIRE(Parse(noscript, c, f));
@@ -442,6 +452,6 @@ TEST_CASE("The logic block is checked", "[VesselDef][Logic]")
 	CHECK_FALSE(HasPath(f, Finding::ERROR, "logic"));
 	Logic lc;
 	CHECK(ParseLogic(c, lc, f));
+	CHECK(lc.present);
 	CHECK(lc.script.empty());
-	CHECK(lc.state.size() == 1);
 }

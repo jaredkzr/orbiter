@@ -2,8 +2,8 @@
 // Licensed under the MIT License
 
 // A vessel definition's logic block (Doc/VesselDef.md, "Logic"): the
-// optional Lua script beside the definition, the hooks it implements, and
-// the state it declares. Reading and checking only (no Lua, no Orbiter):
+// optional Lua script beside the definition and the hooks it implements
+// (its state is the top-level "states" list's). Reading and checking only (no Lua, no Orbiter):
 // the unit tests and VesselDefTool use it as the core does. The runtime is
 // GenericVesselLogic.cpp.
 //
@@ -28,25 +28,11 @@ enum LogicHook {
 extern const char *const LOGIC_HOOK_NAMES[HOOK_COUNT];
 int LogicHookIndex (const std::string &name); // -1: unknown
 
-// A declared state variable (logic.state[]; checked here while the
-// declarations live in the logic block - the behaviour reads them with
-// vdef::States and owns their values and STATE lines)
-struct LogicState {
-	enum Type { NUMBER, INT, BOOL };
-	std::string id;
-	Type type = NUMBER;
-	double num = 0;        // the default (BOOL as 0/1)
-	bool saved = true;     // written to the scenario (STATE <id> <value>)
-};
-const char *LogicStateTypeName (LogicState::Type t);
-
 struct Logic {
 	bool present = false;             // the definition has a logic block
 	std::string script;               // file beside the definition ("" : none, no interpreter)
 	bool hooks[HOOK_COUNT] = {};
 	std::vector<std::string> hookList; // as written
-	std::vector<LogicState> state;
-	const LogicState *FindState (const std::string &id) const;
 };
 
 // The logic block of a definition (def.extra["logic"]). Returns false on

@@ -23,21 +23,6 @@ int LogicHookIndex (const std::string &name)
 	return -1;
 }
 
-const char *LogicStateTypeName (LogicState::Type t)
-{
-	switch (t) {
-	case LogicState::INT: return "int";
-	case LogicState::BOOL: return "bool";
-	default: return "number";
-	}
-}
-
-const LogicState *Logic::FindState (const std::string &id) const
-{
-	for (const auto &s : state) if (s.id == id) return &s;
-	return nullptr;
-}
-
 namespace {
 
 // a Lua identifier (state ids are fields of the script's `state` table and
@@ -97,54 +82,8 @@ bool ParseLogic (const VesselDef &def, Logic &out, std::vector<Finding> &f)
 			out.hookList.push_back(n);
 		}
 	}
-	if (j.contains("state") && !j["state"].is_null()) {
-		if (!j["state"].is_array()) err("logic/state", "must be an array");
-		else {
-			std::set<std::string> ids;
-			for (size_t i = 0; i < j["state"].size(); i++) {
-				const json &s = j["state"][i];
-				std::string p = "logic/state/#" + std::to_string(i);
-				if (!s.is_object()) { err(p, "must be an object"); continue; }
-				LogicState st;
-				if (!s.contains("id") || !s["id"].is_string()) { err(p + "/id", "missing (a string)"); continue; }
-				st.id = s["id"].get<std::string>();
-				p = "logic/state/" + st.id;
-				if (!IsName(st.id)) err(p + "/id", "must be a name (letters, digits, _; not starting with a digit)");
-				if (!ids.insert(st.id).second) err(p, "duplicate id");
-				std::string type = s.contains("type") && s["type"].is_string() ? s["type"].get<std::string>() : "number";
-				if (s.contains("type") && !s["type"].is_string()) err(p + "/type", "must be a string");
-				if (type == "number") st.type = LogicState::NUMBER;
-				else if (type == "int") st.type = LogicState::INT;
-				else if (type == "bool") st.type = LogicState::BOOL;
-				else err(p + "/type", "unknown type \"" + type + "\" (number, int, bool)");
-				if (s.contains("default") && !s["default"].is_null()) {
-					const json &d = s["default"];
-					switch (st.type) {
-					case LogicState::NUMBER:
-						if (!d.is_number() || !std::isfinite(d.get<double>())) err(p + "/default", "must be a number");
-						else st.num = d.get<double>();
-						break;
-					case LogicState::INT:
-						if (!d.is_number_integer()) err(p + "/default", "must be an integer");
-						else st.num = (double)d.get<long long>();
-						break;
-					case LogicState::BOOL:
-						if (!d.is_boolean()) err(p + "/default", "must be true or false");
-						else st.num = d.get<bool>() ? 1 : 0;
-						break;
-					}
-				}
-				if (s.contains("saved") && !s["saved"].is_null()) {
-					if (!s["saved"].is_boolean()) err(p + "/saved", "must be true or false");
-					else st.saved = s["saved"].get<bool>();
-				}
-				for (auto k = s.begin(); k != s.end(); ++k)
-					if (k.key() != "id" && k.key() != "type" && k.key() != "default" && k.key() != "saved")
-						warn(p + "/" + k.key(), "unknown key: kept, not used");
-				out.state.push_back(st);
-			}
-		}
-	}
+	if (j.contains("state"))
+		warn("logic/state", "no longer read: declare state in the top-level \"states\" list (the script uses it as state.<id>)");
 	for (auto k = j.begin(); k != j.end(); ++k)
 		if (k.key() != "script" && k.key() != "hooks" && k.key() != "state")
 			warn("logic/" + k.key(), "unknown key: kept, not used");
@@ -157,8 +96,8 @@ void ValidateLogic (const VesselDef &def, std::vector<Finding> &f)
 {
 	Logic lg;
 	ParseLogic(def, lg, f);
-	if (lg.present && lg.script.empty() && lg.state.empty())
-		f.push_back({Finding::INFO, "logic", "neither a script nor state: the block does nothing"});
+	if (lg.present && lg.script.empty())
+		f.push_back({Finding::INFO, "logic", "no script: the block does nothing"});
 	// actions whose effect is a function of the logic script
 	for (const auto &a : def.actions)
 		for (size_t i = 0; i < a.effects.size(); i++) {

@@ -113,40 +113,33 @@
       ]
     }
   ],
+  "states": [
+    {
+      "id": "ant_status",
+      "type": "int"
+    },
+    {
+      "id": "ant_proc"
+    },
+    {
+      "id": "hatch_status",
+      "type": "int"
+    },
+    {
+      "id": "hatch_proc"
+    },
+    {
+      "id": "array_status",
+      "type": "int",
+      "initial": 1.0
+    },
+    {
+      "id": "array_proc",
+      "initial": 1.0
+    }
+  ],
   "logic": {
     "script": "logic.lua",
-    "hooks": ["postcreation", "poststep", "consumebufferedkey", "loadstate"],
-    "state": [
-      {
-        "id": "ant_status",
-        "type": "int",
-        "default": 0
-      },
-      {
-        "id": "ant_proc",
-        "type": "number",
-        "default": 0
-      },
-      {
-        "id": "hatch_status",
-        "type": "int",
-        "default": 0
-      },
-      {
-        "id": "hatch_proc",
-        "type": "number",
-        "default": 0
-      },
-      {
-        "id": "array_status",
-        "type": "int",
-        "default": 1
-      },
-      {
-        "id": "array_proc",
-        "type": "number",
-        "default": 1
-      }
-    ]
+    "hooks": ["postcreation", "poststep", "consumebufferedkey", "loadstate"]
   }
 }

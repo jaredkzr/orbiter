@@ -21,10 +21,10 @@ end
 local f = io.open("Vessels/ShuttlePBDef/vessel.def")
 local base = f:read("*a")
 f:close()
-local function make(cls, logic, script)
+local function make(cls, logic, script, states)
 	os.execute("mkdir -p Vessels/" .. cls)
 	local d = base:gsub('"class": "ShuttlePBDef"', '"class": "' .. cls .. '"')
-	d = d:gsub("\n}%s*$", ',\n  "logic": ' .. logic .. "\n}\n")
+	d = d:gsub("\n}%s*$", ',\n  "states": ' .. states .. ',\n  "logic": ' .. logic .. "\n}\n")
 	local o = io.open("Vessels/" .. cls .. "/vessel.def", "w")
 	o:write(d)
 	o:close()
@@ -32,7 +32,7 @@ local function make(cls, logic, script)
 	o:write(script)
 	o:close()
 end
-make("VlogicBench", '{"script": "logic.lua", "hooks": ["prestep", "poststep"], "state": [{"id": "n", "type": "int"}, {"id": "t"}]}', [[
+make("VlogicBench", '{"script": "logic.lua", "hooks": ["prestep", "poststep"]}', [[
 function prestep(simt, simdt, mjd)
 	state.t = simt
 	local alt = channel("alt")
@@ -41,8 +41,8 @@ end
 function poststep(simt, simdt, mjd)
 	state.n = state.n + 1
 end
-]])
-make("VlogicBenchIdle", '{"script": "logic.lua", "state": [{"id": "n", "type": "int"}]}', "-- no hooks\n")
+]], '[{"id": "n", "type": "int"}, {"id": "t"}]')
+make("VlogicBenchIdle", '{"script": "logic.lua"}', "-- no hooks\n", '[{"id": "n", "type": "int"}]')
 
 local anchor = vessel.get_interface("ANCHOR")
 local FRAMES = 300
