@@ -310,6 +310,12 @@ const ThrusterSound *SoundOf (const Vessel *v, THRUSTER_HANDLE th)
 	return r && r->hasSound ? &r->sound : nullptr;
 }
 
+unsigned SoundGen (const Vessel *v)
+{
+	VesselFx *fx = VesselFx::Fx(v);
+	return fx ? fx->soundGen : 0;
+}
+
 const SoundDecl *SoundDeclOf (const Vessel *v)
 {
 	VesselFx *fx = VesselFx::Fx(v);
@@ -391,7 +397,9 @@ bool VESSEL::GetExhaustPlume (UINT idx, PLUMESPEC *spec) const
 bool VESSEL::SetThrusterSound (THRUSTER_HANDLE th, double level, double pitch, const char *file)
 {
 	if (!vfx::HasThruster(vessel, th)) return false;
-	ThrusterRec &r = VesselFx::Of(vessel, true)->th[th];
+	VesselFx *fx = VesselFx::Of(vessel, true);
+	fx->soundGen++;
+	ThrusterRec &r = fx->th[th];
 	r.hasSound = true;
 	r.sound.level = std::max(0.0, level);
 	r.sound.pitch = std::max(0.01, pitch);

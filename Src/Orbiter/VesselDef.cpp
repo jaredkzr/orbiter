@@ -262,6 +262,7 @@ void ReadThruster (const json &j, const std::string &p, Ctx &c, Thruster &x)
 		eo.Arr("pos", ex.pos); eo.Arr("dir", ex.dir);
 		eo.Num("offset", ex.offset); eo.Num("modulate", ex.modulate);
 		eo.Str("texture", ex.texture);
+		eo.Str("level", ex.level);
 		ex.extra = eo.Rest();
 		x.exhausts.push_back(std::move(ex));
 	});
@@ -270,6 +271,7 @@ void ReadThruster (const json &j, const std::string &p, Ctx &c, Thruster &x)
 		so.Arr("pos", st.pos); so.Arr("dir", st.dir);
 		if (!so.Sub("spec", [&](const json &sj, const std::string &sp) { ReadStreamSpec(sj, sp, c, st.spec); }))
 			c.Error(so.P("spec"), "missing (an object)");
+		so.Str("level", st.level);
 		st.extra = so.Rest();
 		x.streams.push_back(std::move(st));
 	});
@@ -730,6 +732,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 			if (e.length <= 0 || e.width <= 0) c.Error(ep, "length and width must be > 0");
 			if (e.dir && Len(*e.dir) < 1e-9) c.Error(ep + "/dir", "must not be zero");
 			if (e.modulate < 0 || e.modulate > 1) c.Error(ep + "/modulate", "must be within 0..1");
+			expr(ep + "/level", e.level);
 		}
 		for (size_t i = 0; i < t.streams.size(); i++) {
 			const StreamSpec &s = t.streams[i].spec;
@@ -738,6 +741,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 			if (!OneOf(s.levelMap, {"flat", "lin", "sqrt", "plin", "psqrt"})) c.Error(sp + "/levelMap", "must be flat, lin, sqrt, plin or psqrt");
 			if (!OneOf(s.atmMap, {"flat", "plin", "plog"})) c.Error(sp + "/atmMap", "must be flat, plin or plog");
 			if (s.size <= 0 || s.rate < 0 || s.lifetime <= 0) c.Error(sp, "size and lifetime must be > 0, rate >= 0");
+			expr(p + "/streams/#" + std::to_string(i) + "/level", t.streams[i].level);
 		}
 	}
 
@@ -971,12 +975,17 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 				} else if (t.compare(0, 6, "state:") == 0) {
 					if (!states.count(t.substr(6))) c.Error(ep, "no state \"" + t.substr(6) + "\"");
 					if (e.op == "play" || e.op == "stop") c.Error(ep, e.op + " runs an animation, not a state");
+				} else if (t.compare(0, 9, "thruster:") == 0 || t.compare(0, 6, "group:") == 0 || t.compare(0, 5, "tank:") == 0) {
+					std::string why;
+					if (!CheckChannel(def, t, why)) c.Error(ep, why);
+					if (e.op == "play" || e.op == "stop") c.Error(ep, e.op + " runs an animation, not a level");
+					if (e.op == "set" && e.value && (*e.value < 0 || *e.value > 1)) c.Error(ep + "/value", "a level or fill is within 0..1");
 				} else {
 					if (t.compare(0, 5, "anim:") == 0) t = t.substr(5);
 					if (!def.FindAnimation(t)) c.Error(ep, "no animation \"" + t + "\"");
 				}
 				if (e.op == "set" && !e.value) c.Error(ep, "set needs a value");
-				if (e.op == "set" && e.value && e.target.compare(0, 7, "switch:") != 0 && e.target.compare(0, 6, "state:") != 0 && (*e.value < 0 || *e.value > 1))
+				if (e.op == "set" && e.value && (e.target.find(':') == std::string::npos || e.target.compare(0, 5, "anim:") == 0) && (*e.value < 0 || *e.value > 1))
 					c.Error(ep + "/value", "an animation's state is within 0..1");
 			}
 		}
@@ -1099,6 +1108,7 @@ json ToJson (const VesselDef &d)
 					if (e.offset != 0.0) ex["offset"] = e.offset;
 					if (e.modulate != 0.0) ex["modulate"] = e.modulate;
 					if (!e.texture.empty()) ex["texture"] = e.texture;
+					if (!e.level.empty()) ex["level"] = e.level;
 					Extra(ex, e.extra);
 					ea.push_back(ex);
 				}
@@ -1111,6 +1121,7 @@ json ToJson (const VesselDef &d)
 					if (s.pos) sx["pos"] = V(*s.pos);
 					if (s.dir) sx["dir"] = V(*s.dir);
 					sx["spec"] = StreamSpecJson(s.spec);
+					if (!s.level.empty()) sx["level"] = s.level;
 					Extra(sx, s.extra);
 					sa.push_back(sx);
 				}

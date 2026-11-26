@@ -164,6 +164,8 @@ const char *const FLIGHT_CHANNELS[] = {
 	"alt",       // altitude above the surface [m]
 	"mach",      // Mach number
 	"airspeed",  // speed relative to the air [m/s]
+	"groundspeed", // speed over the ground [m/s]
+	"aoa",       // angle of attack [rad]
 	nullptr
 };
 
@@ -183,7 +185,7 @@ bool CheckChannel (const VesselDef &def, const std::string &name, std::string &w
 	for (int i = 0; FLIGHT_CHANNELS[i]; i++) if (name == FLIGHT_CHANNELS[i]) return true;
 	size_t c = name.find(':');
 	if (c == std::string::npos) {
-		why = "unknown channel \"" + name + "\" (anim:, switch:, state:, thruster:, group:, tank:, dock:<id>, or landed, contact, dynp, alt, mach, airspeed)";
+		why = "unknown channel \"" + name + "\" (anim:, switch:, state:, thruster:, group:, tank:, dock:<id>, or landed, contact, dynp, alt, mach, airspeed, groundspeed, aoa)";
 		return false;
 	}
 	std::string kind = name.substr(0, c), id = name.substr(c + 1);

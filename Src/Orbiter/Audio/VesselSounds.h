@@ -122,6 +122,7 @@ private:
 		Vessel *v;                 // (while ref is alive)
 		BodyRef ref;
 		size_t nth = 0;            // thrusters when the clusters were made
+		unsigned soundGen = 0;     // their declared sounds then (vfx::SoundGen)
 		std::vector<Cluster> engines, rcs;
 		EmitterId wind;            // (a WindSynth's)
 		ContactModel contacts;     // what its contacts do (the moments, the levels)

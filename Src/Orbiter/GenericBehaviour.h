@@ -30,6 +30,14 @@
 
 namespace generic_vessel {
 
+// A level the core reads by pointer (an exhaust's, a particle stream's),
+// driven by a channel expression: the slot is the GenericVessel's
+struct LevelSlot {
+	std::string expr;                // the channel expression
+	std::string what;                // its path in the definition (for log lines)
+	double *slot;
+};
+
 // The GenericVessel's id -> handle tables the behaviour reads
 struct Tables {
 	const std::map<std::string, UINT> *animIdx;
@@ -40,6 +48,7 @@ struct Tables {
 	const std::map<std::string, LightEmitter*> *lightH;
 	const std::map<std::string, THGROUP_HANDLE> *userGroupH;
 	std::deque<double> *dragValue;   // one slot per aero.dragElements entry, in order
+	const std::vector<LevelSlot> *levels; // exhausts and streams with a "level" expression
 	vdef::Vec3 cg;                   // the design frame's CG (positions are about it)
 };
 
@@ -58,7 +67,8 @@ public:
 	// channels by name (anim:gear, switch:nav, landed, ...): false if unknown
 	bool Channel (const std::string &name, double &v) const;
 	// set: anim:<id> (its target: it moves there at its speed), switch:<id>,
-	// state:<id>
+	// state:<id>, thruster:<id> and group:<name> (level 0..1), tank:<id>
+	// (fill 0..1); false if unknown or read-only
 	bool SetChannel (const std::string &name, double v);
 	// run an action as if its key were pressed (enabledWhen applies): false
 	// if there is no such action or it is not enabled now
@@ -74,8 +84,9 @@ public:
 private:
 	// a channel compiled to what it reads
 	struct Ref {
-		enum Kind { NONE, ANIM, SWITCH, STATE, THRUSTER, GROUP, TANK, DOCK, LANDED, CONTACT, DYNP, ALT, MACH, AIRSPEED } kind = NONE;
-		int i = -1;                  // animation, switch or state index
+		enum Kind { NONE, ANIM, SWITCH, STATE, THRUSTER, GROUP, TANK, DOCK, LANDED, CONTACT, DYNP, ALT, MACH, AIRSPEED,
+			GROUNDSPEED, AOA } kind = NONE;
+		int i = -1;                  // animation, switch or state index; a standard group's THGROUP_TYPE
 		void *h = nullptr;           // thruster, tank, dock, group handle
 	};
 	Ref Resolve (const std::string &name) const;
@@ -128,6 +139,7 @@ private:
 
 	// bindings
 	std::vector<Bound> drag;         // as def.aero.dragElements
+	std::vector<std::pair<Bound, double*>> levels; // exhaust and stream levels
 	struct GearSet { Bound when; bool fallback; std::vector<TOUCHDOWNVTX> vtx; };
 	std::vector<GearSet> gearSets;
 	int gearSet = -1;                // the set in use

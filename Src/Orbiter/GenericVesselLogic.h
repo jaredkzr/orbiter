@@ -35,8 +35,7 @@ namespace generic_vessel {
 // state: the vessel's channels (Doc/VesselDef.md, "Channels": anim:<id>,
 // switch:<id>, state:<id>, thruster:<id>, group:<name>, tank:<id>,
 // dock:<id>, landed, dynp, alt, ...). The GenericVessel passes its
-// behaviour's; names it does not set (thruster:, group:, tank:) and a few
-// flight values it does not have the logic resolves itself.
+// behaviour's: one channel set for data actions, expressions and Lua.
 class ChannelSource {
 public:
 	virtual ~ChannelSource () {}
@@ -90,7 +89,7 @@ public:
 	// an action's {"lua": fn} effect: fn(action, playback)
 	void RunAction (const std::string &fn, const std::string &action, bool playback);
 
-	// ---- channels (the source's first)
+	// ---- channels (the vessel's: the channel source)
 	bool GetChannel (const std::string &name, double &value);
 	bool SetChannel (const std::string &name, double value);
 

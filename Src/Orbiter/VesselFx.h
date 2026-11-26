@@ -68,6 +68,7 @@ public:
 	std::map<const EXHAUSTSPEC*, PLUMESPEC> exh;
 	bool hasSound = false;
 	SoundDecl sound;
+	unsigned soundGen = 0;             // counts SetThrusterSound calls (the audio makes its clusters again)
 
 	static VesselFx *Of (Vessel *v, bool create);
 	// (the vessel's, null: none; and whether th is one of its thrusters)
@@ -89,6 +90,8 @@ void Destroy (VesselFx *&fx);
 
 // ---- for the audio (null: nothing declared)
 const ThrusterSound *SoundOf (const Vessel *v, THRUSTER_HANDLE th);
+// changes when a thruster's sound is set (0: never)
+unsigned SoundGen (const Vessel *v);
 const SoundDecl *SoundDeclOf (const Vessel *v);
 // a class's voice cfg declared by its definition ("" none; XrConfig reads it in place of XRSound-<class>.cfg)
 std::string VoiceCfgOf (const std::string &cls);
