@@ -10,6 +10,7 @@
 // written by id (TANK, THRUST) with the definition's hash (DEFHASH).
 
 #include "GenericVessel.h"
+#include "GenericVesselLogic.h" // [logic]
 #include "Orbiter.h"
 #include "Vessel.h"
 #include "VesselDef.h"
@@ -94,6 +95,22 @@ public:
 	void clbkSaveState (FILEHANDLE scn) override;
 	void clbkLoadStateEx (FILEHANDLE scn, void *status) override;
 
+	// ---- [logic] the logic script's hooks (GenericVesselLogic.cpp; the
+	// logic lane). One call each; the keys go to the logic after the
+	// definition's own actions, when there are some.
+	void clbkPostCreation () override { if (logic) logic->PostCreation(); }
+	void clbkPreStep (double simt, double simdt, double mjd) override { if (logic) logic->PreStep(simt, simdt, mjd); }
+	void clbkPostStep (double simt, double simdt, double mjd) override { if (logic) logic->PostStep(simt, simdt, mjd); }
+	int clbkNavProcess (int mode) override { return logic ? logic->NavProcess(mode) : mode; }
+	bool clbkDrawHUD (int mode, const HUDPAINTSPEC *hps, oapi::Sketchpad *skp) override
+	{ bool r = VESSEL4::clbkDrawHUD(mode, hps, skp); if (logic) logic->DrawHUD(mode, hps, skp); return r; }
+	void clbkRenderHUD (int mode, const HUDPAINTSPEC *hps, SURFHANDLE hTex) override
+	{ VESSEL4::clbkRenderHUD(mode, hps, hTex); if (logic) logic->RenderHUD(mode, hps, hTex); }
+	int clbkConsumeBufferedKey (DWORD key, bool down, char *kstate) override { return logic ? logic->ConsumeBufferedKey(key, down, kstate) : 0; }
+	int clbkConsumeDirectKey (char *kstate) override { return logic ? logic->ConsumeDirectKey(kstate) : 0; }
+	void clbkDockEvent (int dock, OBJHANDLE mate) override { if (logic) logic->DockEvent(dock, mate); }
+	int clbkGeneric (int msgid, int prm, void *context) override { return logic ? logic->Generic(msgid, prm, context) : 0; }
+
 private:
 	// a design-frame position, about the centre of gravity
 	VECTOR3 P (const Vec3 &v) const { return _V(v[0] - mp.cg[0], v[1] - mp.cg[1], v[2] - mp.cg[2]); }
@@ -122,6 +139,8 @@ private:
 	std::deque<std::vector<UINT>> groupStore;
 	std::vector<std::unique_ptr<MGROUP_TRANSFORM>> transforms;
 	std::deque<double> dragValue;
+
+	std::unique_ptr<generic_vessel::VesselLogic> logic; // [logic] (none without a logic block)
 };
 
 std::string GenericVessel::MeshName (const std::string &mesh) const
@@ -219,6 +238,7 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 		AIRFOIL_ORIENTATION align = (a.orientation == "horizontal" ? LIFT_HORIZONTAL : LIFT_VERTICAL);
 		int kind = AirfoilModelFromJson(a.model, tbl, fp, err);
 		AIRFOILHANDLE h = NULL;
+		if (a.model.value("type", "") == "lua") continue; // [logic] a function of the logic script: made by the logic
 		if (kind == AIRFOILMODEL_TABLE) h = CreateAirfoilTable(align, P(a.ref), tbl, a.chord, a.area, a.aspect, &err);
 		else if (kind == AIRFOILMODEL_FLATPLATE) h = CreateAirfoilFlatPlate(align, P(a.ref), fp, a.chord, a.area, a.aspect, &err);
 		if (h) airfoilH[a.id] = h;
@@ -303,6 +323,19 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	if (def.cockpit.cameraPos) SetCameraOffset(P(*def.cockpit.cameraPos));
 	if (def.cockpit.cameraDir) SetCameraDefaultDirection(Unit(*def.cockpit.cameraDir));
 
+	// ---- [logic] the logic block: declared state, the script and its "lua" airfoils
+	{
+		generic_vessel::LogicIds ids;
+		using LI = generic_vessel::LogicIds;
+		LI::Copy(thrusterH, ids.thrusters); LI::Copy(tankH, ids.tanks); LI::Copy(dockH, ids.docks);
+		LI::Copy(attachH, ids.attachments); LI::Copy(airfoilH, ids.airfoils); LI::Copy(surfaceH, ids.surfaces);
+		LI::Copy(beaconH, ids.beacons); LI::Copy(lightH, ids.lights);
+		LI::CopyIdx(animIdx, ids.anims); LI::CopyIdx(meshIdx, ids.meshes);
+		for (int i = 0; i < 3; i++) ids.cg[i] = mp.cg[i];
+		logic = generic_vessel::VesselLogic::Create(this, def, defPath, ids);
+		for (const auto &x : ids.airfoils) airfoilH[x.first] = (AIRFOILHANDLE)x.second;
+	}
+
 	LOGOUT("Vessel class %s: built from %s (%d parts, %d tanks, %d thrusters; empty mass %g kg, CG [%g %g %g])",
 		cls, defPath.c_str(), (int)def.parts.size(), (int)def.tanks.size(), (int)def.thrusters.size(),
 		mp.mass, mp.cg[0], mp.cg[1], mp.cg[2]);
@@ -366,6 +399,7 @@ void GenericVessel::clbkSaveState (FILEHANDLE scn)
 		snprintf(line, sizeof(line), "  THRUST %s %.6g", t.id.c_str(), lvl);
 		oapiWriteLine(scn, line);
 	}
+	if (logic) logic->SaveState(scn); // [logic] STATE lines, then the script's savestate
 }
 
 void GenericVessel::clbkLoadStateEx (FILEHANDLE scn, void *status)
@@ -395,6 +429,7 @@ void GenericVessel::clbkLoadStateEx (FILEHANDLE scn, void *status)
 			for (; i < def.thrusters.size(); i++) if (def.thrusters[i].id == id) { found = true; break; }
 			if (found) thrust.push_back({i, v});
 			else LOGOUT_WARN("Vessel %s (%s): no thruster \"%s\" in the definition (line skipped)", GetName(), cls, id);
+		} else if (logic && logic->LoadStateLine(line)) { // [logic] STATE lines, the script's own lines
 		} else {
 			ParseScenarioLineEx(line, status); // (the core's lines, the old index lines too)
 		}

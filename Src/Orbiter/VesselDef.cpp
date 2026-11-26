@@ -5,6 +5,7 @@
 // Doc/VesselDef.md).
 
 #include "VesselDef.h"
+#include "VesselDefLogic.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -717,7 +718,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		} else if (type == "flatplate") {
 			// (every key optional)
 		} else if (type == "callback") c.Warn(mp, "a module's coefficient function, not captured: the airfoil is not created");
-		else if (type == "lua") c.Info(mp, "Lua airfoil functions come with logic.lua (stage 3): the airfoil is not created");
+		else if (type == "lua") {} // (a function of the logic script: ValidateLogic)
 		else c.Error(mp + "/type", "unknown model type \"" + type + "\" (table, flatplate)");
 	}
 	for (const auto &s : def.aero.surfaces) {
@@ -800,11 +801,15 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		}
 	}
 
+	// the logic block (and the "lua" airfoil models): VesselDefLogic.cpp
+	ValidateLogic(def, findings);
+
 	// sections this build keeps but does not use yet
-	static const char *deferred[] = {"structure", "hydro", "sound", "actions", "logic", "collision", "plumes"};
+	static const char *deferred[] = {"structure", "hydro", "sound", "actions", "collision", "plumes"};
 	for (auto it = def.extra.begin(); it != def.extra.end(); ++it) {
 		bool known = false;
 		for (const char *d : deferred) if (it.key() == d) known = true;
+		if (it.key() == "logic") continue; // (ValidateLogic)
 		if (known) c.Info(it.key(), "reserved for a later stage: kept, not used by this build");
 		else c.Warn(it.key(), "unknown key: kept, not used");
 	}

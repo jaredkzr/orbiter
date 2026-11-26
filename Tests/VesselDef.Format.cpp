@@ -5,6 +5,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include "VesselDef.h"
+#include "VesselDefLogic.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -205,4 +206,78 @@ TEST_CASE("Airfoil models are checked", "[VesselDef]")
 	CHECK(HasPath(f, Finding::WARNING, "aero/airfoils/old/model"));
 	// the model is kept as written
 	CHECK_THAT(Write(d), ContainsSubstring("\"stallDeg\": 12"));
+}
+
+TEST_CASE("The logic block is checked", "[VesselDef][Logic]")
+{
+	const char *good = R"({"format": 1, "class": "X", "parts": [{"id": "a", "mass": 1, "inertia": [1, 1, 1]}],
+	  "aero": {"airfoils": [ {"id": "wing", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
+	     "model": {"type": "lua", "fn": "vlift"}} ]},
+	  "logic": {"script": "logic.lua", "hooks": ["prestep", "drawhud", "savestate"],
+	            "state": [ {"id": "mode", "type": "int", "default": 2}, {"id": "on", "type": "bool", "default": true},
+	                       {"id": "label", "type": "string", "default": "x y"}, {"id": "t", "saved": false} ]}})";
+	VesselDef d;
+	std::vector<Finding> f;
+	REQUIRE(Parse(good, d, f));
+	Validate(d, f);
+	for (const auto &x : f) INFO(ToString(x));
+	CHECK_FALSE(HasErrors(f));
+	Logic lg;
+	REQUIRE(ParseLogic(d, lg, f));
+	CHECK(lg.present);
+	CHECK(lg.script == "logic.lua");
+	CHECK(lg.hooks[HOOK_PRESTEP]);
+	CHECK(lg.hooks[HOOK_DRAWHUD]);
+	CHECK_FALSE(lg.hooks[HOOK_POSTSTEP]);
+	REQUIRE(lg.state.size() == 4);
+	CHECK(lg.state[0].type == LogicState::INT);
+	CHECK(lg.state[0].num == 2);
+	CHECK(lg.state[1].num == 1);
+	CHECK(lg.state[2].str == "x y");
+	CHECK(lg.state[3].type == LogicState::NUMBER);
+	CHECK_FALSE(lg.state[3].saved);
+	// STATE line values
+	CHECK(LogicStateValueText(lg.state[0], 2, "") == "2");
+	CHECK(LogicStateValueText(lg.state[1], 0, "") == "0");
+	CHECK(LogicStateValueText(lg.state[2], 0, "a b") == "a b");
+	CHECK(LogicStateValueText(lg.state[3], 0.1, "") == "0.10000000000000001");
+	// the block is kept as written
+	CHECK_THAT(Write(d), ContainsSubstring("\"hooks\": [\"prestep\", \"drawhud\", \"savestate\"]"));
+
+	const char *bad = R"({"format": 1, "class": "X", "parts": [{"id": "a", "mass": 1, "inertia": [1, 1, 1]}],
+	  "aero": {"airfoils": [ {"id": "wing", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
+	     "model": {"type": "lua"}} ]},
+	  "logic": {"script": "../other/logic.lua", "hooks": ["prestep", "nosuchhook"], "extra": 1,
+	            "state": [ {"id": "mode", "type": "int", "default": 2.5}, {"id": "mode"}, {"id": "2x"},
+	                       {"id": "s", "type": "string", "default": "a\nb"}, {"id": "q", "type": "quaternion"} ]}})";
+	VesselDef b;
+	f.clear();
+	REQUIRE(Parse(bad, b, f));
+	Validate(b, f);
+	for (const auto &x : f) INFO(ToString(x));
+	CHECK(HasPath(f, Finding::ERROR, "logic/script"));
+	CHECK(HasPath(f, Finding::ERROR, "logic/hooks"));
+	CHECK(HasPath(f, Finding::WARNING, "logic/extra"));
+	CHECK(HasPath(f, Finding::ERROR, "logic/state/mode/default"));
+	CHECK(HasPath(f, Finding::ERROR, "logic/state/mode"));      // duplicate
+	CHECK(HasPath(f, Finding::ERROR, "logic/state/2x/id"));
+	CHECK(HasPath(f, Finding::ERROR, "logic/state/s/default"));
+	CHECK(HasPath(f, Finding::ERROR, "logic/state/q/type"));
+	CHECK(HasPath(f, Finding::ERROR, "aero/airfoils/wing/model/fn"));
+
+	// a "lua" airfoil needs a script; a block without one is state only
+	const char *noscript = R"({"format": 1, "class": "X", "parts": [{"id": "a", "mass": 1, "inertia": [1, 1, 1]}],
+	  "aero": {"airfoils": [ {"id": "wing", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
+	     "model": {"type": "lua", "fn": "vlift"}} ]},
+	  "logic": {"state": [ {"id": "mode", "type": "int"} ]}})";
+	VesselDef c;
+	f.clear();
+	REQUIRE(Parse(noscript, c, f));
+	Validate(c, f);
+	CHECK(HasPath(f, Finding::ERROR, "aero/airfoils/wing/model"));
+	CHECK_FALSE(HasPath(f, Finding::ERROR, "logic"));
+	Logic lc;
+	CHECK(ParseLogic(c, lc, f));
+	CHECK(lc.script.empty());
+	CHECK(lc.state.size() == 1);
 }

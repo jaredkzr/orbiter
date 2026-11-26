@@ -151,7 +151,8 @@ set_tests_properties(Water.Hydro PROPERTIES TIMEOUT 120)
 
 # Vessel definitions (Vessels/<Class>/vessel.def): parse, validate, write
 add_executable(VesselDef.Format VesselDef.Format.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp)
 target_include_directories(VesselDef.Format PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(VesselDef.Format PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(VesselDef.Format Catch2::Catch2WithMain)
@@ -160,7 +161,8 @@ add_test(NAME VesselDef.Format COMMAND $<TARGET_FILE:VesselDef.Format>)
 set_tests_properties(VesselDef.Format PROPERTIES TIMEOUT 60)
 # ... and a command-line tool for them (check, fmt, mass, hash)
 add_executable(VesselDefTool ${CMAKE_SOURCE_DIR}/Utils/VesselDefTool/VesselDefTool.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp)
 target_include_directories(VesselDefTool PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 set_target_properties(VesselDefTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 
@@ -414,6 +416,31 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.VesselDefLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED VdefRoundtrip)
+	# vessel definitions' logic scripts (GenericVesselLogic.cpp): the test
+	# vessel (Tests/VesselLogic, copied to the build tree's Vessels/), hooks,
+	# state, channels, the sandbox and its limits; the same with full access;
+	# the state saved and loaded (the save test writes the scenario the load
+	# test runs)
+	foreach(f vessel.def logic.lua helper.lua)
+		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/VesselLogic/VlogicTest/${f} ${ORBITER_BINARY_ROOT_DIR}/Vessels/VlogicTest/${f} COPYONLY)
+	endforeach()
+	set_tests_properties(Scenario.VesselLogicTest PROPERTIES TIMEOUT 120 FIXTURES_SETUP VlogicRoundtrip
+		ENVIRONMENT "ORBITER_LOGIC_MAXSTEPS=5;ORBITER_LOGIC_MAXMEM=16;ORBITER_DAMAGE=0")
+	add_test(
+		NAME "Scenario.VesselLogicFullTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${CMAKE_SOURCE_DIR}/Scenarios/Tests/VesselLogicTest.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.VesselLogicFullTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_LOGIC_ACCESS=full;VLOGIC_NO_SAVE=1")
+	add_test(
+		NAME "Scenario.VesselLogicLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/VlogicRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.VesselLogicLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED VlogicRoundtrip)
+	# the Lua HST sample ported to a definition and a logic script (Vessels/HSTDef) against the sample
+	configure_file(${CMAKE_SOURCE_DIR}/Orbitersdk/samples/Lua/HST/HST.lua.cfg ${ORBITER_BINARY_ROOT_DIR}/Config/Vessels/HST.lua.cfg COPYONLY)
+	set_tests_properties(Scenario.VesselLogicHSTTest PROPERTIES TIMEOUT 180 ENVIRONMENT "ORBITER_DAMAGE=0")
 	set_tests_properties(Scenario.WaterSinkTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 	set_tests_properties(Scenario.WaterWarpTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0")
 	# docked stacks (StackBreak.h): crashing - apart at their docks with the

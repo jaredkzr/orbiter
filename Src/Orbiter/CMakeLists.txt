@@ -124,6 +124,8 @@ set(common_src
 	VesselDefExport.cpp
 	VesselDefAero.cpp
 	GenericVessel.cpp
+	GenericVesselLogic.cpp
+	VesselDefLogic.cpp
 	Vesselbase.cpp
 	Vesselstatus.cpp
 # Surface base classes
@@ -194,6 +196,7 @@ set(Orbiter_common_libs
 	version.lib
 	${HTML_HELP_LIBRARY}
 	zlib
+	lua::lib # (vessel definitions' logic scripts: GenericVesselLogic.cpp)
 	${HTMLHELP_LIB}
 	$<TARGET_FILE:Orbitersdk>
 	$<TARGET_FILE:DlgCtrl>
@@ -248,4 +251,5 @@ configure_file(about.hpp.in about.hpp @ONLY)
 
 # The vessel definition sources (and only they) include the vendored JSON parser
 set_source_files_properties(VesselDef.cpp VesselDefExport.cpp VesselDefAero.cpp GenericVessel.cpp
+	VesselDefLogic.cpp GenericVesselLogic.cpp
 	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)

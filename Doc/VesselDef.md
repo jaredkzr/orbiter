@@ -7,7 +7,8 @@ exists, Orbiter builds the vessel itself (a *generic vessel*, no DLL); the
 file wins over `Config/Vessels/<Class>.cfg`, which may then be absent.
 
 The reader is `Src/Orbiter/VesselDef.{h,cpp}` (parse, validate, write),
-the runtime `Src/Orbiter/GenericVessel.{h,cpp}`, the exporter
+the runtime `Src/Orbiter/GenericVessel.{h,cpp}` (and its logic scripts,
+`Src/Orbiter/GenericVesselLogic.{h,cpp}`, `VesselDefLogic.{h,cpp}`), the exporter
 `Src/Orbiter/VesselDefExport.cpp` (`VESSEL::ExportDefinition`, Lua
 `v:export_def(path)`). Unit tests: `Tests/VesselDef.Format.cpp`.
 
@@ -20,7 +21,7 @@ the runtime `Src/Orbiter/GenericVessel.{h,cpp}`, the exporter
 - **Unknown keys are kept.** Any key the reader does not know, at any level,
   is stored with its object and written back unchanged. The validator
   reports it (a warning, or an info for the sections reserved for later
-  stages: `structure`, `hydro`, `sound`, `actions`, `logic`, `collision`,
+  stages: `structure`, `hydro`, `sound`, `actions`, `collision`,
   `plumes`).
 - **Stable ids.** Every element of a list has an `id` (a string, unique
   within its list). Elements refer to each other by id, never by position;
@@ -62,6 +63,7 @@ the runtime `Src/Orbiter/GenericVessel.{h,cpp}`, the exporter
 | `lights` | [Light] | | beacons, point and spot lights |
 | `animations` | [Animation] | | mesh animations |
 | `cockpit` | Cockpit | | camera |
+| `logic` | Logic | | a Lua script, its hooks, declared state |
 
 ### meta
 
@@ -214,8 +216,13 @@ tables). Angles in degrees with `Deg` in the key, slopes per radian.
   over Mach) and `induced` (cd += cl²/(π aspect oswald)).
 - `flatplate`: every key optional (the defaults shown); `liftSlope` 0:
   from the aspect ratio; `wave` false: no wave drag.
-- `callback` (exporter only: not captured) and `lua` (`{"type": "lua",
-  "fn": "vlift"}`, stage 3) create no airfoil in this build.
+- `lua`: `{"type": "lua", "fn": "vlift"}`, the coefficients are a function
+  of the logic script (see Logic), called as a ScriptVessel's:
+  `fn(hVessel, aoa, M, Re)` returns `cl, cm, cd` (aoa in radians). The
+  definition needs `logic.script`. Lua airfoils are made after the data
+  ones. A function that raises an error gives 0, 0, 0 (the first errors
+  are logged).
+- `callback` (exporter only: not captured) creates no airfoil.
 
 ### Gear
 
@@ -288,6 +295,95 @@ planned.
 `camera`: `pos` (the cockpit camera's position), `dir` (its default view
 direction). Format 1 uses the generic glass cockpit.
 
+### Logic
+
+```json
+"logic": { "script": "logic.lua",
+           "hooks": ["prestep", "poststep", "navprocess", "drawhud"],
+           "state": [ {"id": "mode", "type": "int", "default": 0, "saved": true} ] }
+```
+
+The behaviour data cannot express (autopilots, custom systems, HUD) goes in
+a Lua script beside the definition. One interpreter per vessel, made only if
+`script` is set (the ScriptVessel machinery: LuaInline's interpreter with
+the vessel API). The script's top level runs once, when the vessel is made:
+it should define functions and constants; set-up that needs the vessel goes
+in `setclasscaps`.
+
+| key | type | default | meaning |
+|---|---|---|---|
+| `script` | string | "" | a file in the vessel's folder (relative, no `..`); "" : no interpreter (state only) |
+| `hooks` | [string] | [] | the hooks the script implements; one not listed is not called (logged) |
+| `state` | [State] | [] | declared state: in the scenario, readable by channels |
+
+**Hooks** are global functions of the script, named as listed:
+
+| hook | arguments | returns | when |
+|---|---|---|---|
+| `setclasscaps` | | | the end of the vessel's set-up (ids ready, Lua airfoils made) |
+| `postcreation` | | | after the scenario's lines are read |
+| `prestep`, `poststep` | simt, simdt, mjd | | each step |
+| `navprocess` | mode (bits of the active nav modes) | the modes the core still runs | each step (VESSEL4::clbkNavProcess) |
+| `drawhud` | mode, hps {W, H, CX, CY, Scale, Markersize}, skp | | after the default HUD is drawn |
+| `renderhud` | mode, hps, hTex | | after the default HUD is rendered |
+| `consumebufferedkey` | key, down, kstate | true if taken | a key (after the definition's actions, when they exist) |
+| `consumedirectkey` | kstate | true if taken | each frame (focus vessel) |
+| `savestate` | scn | | after the STATE lines (write with `oapi.writescenario_*`) |
+| `loadstate` | line | true if taken | each scenario line no one else took (the core's own lines too: return false for them) |
+| `dockevent` | dock id (or nil), mate handle (or nil), dock index | | docking, undocking |
+| `partlost` | {part, nparts, mass, debris} | | a part broke off (VMSG_PARTLOST) |
+| `splashdown` | {entrySpeed, slamMax, accMax, submerged, afloat, flooded} | | the vessel came down on water (VMSG_SPLASHDOWN) |
+| `destroy` | | | the vessel is deleted (`vi` is no longer valid; `state` and `def` are) |
+
+An error in a hook is logged (the first three of each hook) and the
+vessel goes on; `navprocess` then returns the modes unchanged.
+
+**The script's environment:**
+- `vi`: the vessel (the Lua vessel API, as a ScriptVessel's `vi`).
+- `ids`: the definition's elements by id: `ids.thrusters.main`,
+  `ids.tanks`, `ids.docks`, `ids.attachments`, `ids.airfoils`,
+  `ids.surfaces` (handles); `ids.groups` (the standard groups as
+  `THGROUP.*` values by name: `main`, `pitchup`, ...; user groups by
+  handle); `ids.anims`, `ids.meshes` (indices for `vi:set_animation`,
+  ...); `ids.lights` (light emitter objects); `ids.beacons` (tables whose
+  fields `active`, `size`, `falloff`, `period`, `duration`, `tofs` are the
+  beacon's).
+- `state`: the declared state, `state.mode` / `state.mode = 2`. Types are
+  checked (an int must be integral, a bool a boolean, a string one line);
+  an id not declared is an error.
+- `channel(name)` returns a channel's value (a number; nil if there is no
+  such channel); `channel(name, value)` sets it (an error if it does not
+  exist or is read-only). Names: `state:<id>`, `anim:<id>` (0..1),
+  `thruster:<id>` (level), `group:<name>` (level), `tank:<id>` (fill
+  0..1); read-only `landed` (0/1), `alt`, `dynp`, `mach`, `airspeed`,
+  `groundspeed`, `aoa`. The vessel's own channels (`switch:<id>`, ...)
+  come first when the definition has them (the core's `ChannelSource`).
+- `def`: `class`, `dir` (the vessel's folder), `cg` (positions in the
+  definition are in the design frame; the vessel frame's origin is `cg`),
+  `restricted`.
+- `require("name")` loads `name.lua` from the vessel's folder (dots for
+  subfolders), as source.
+
+**Sandbox.** By default the script runs in a restricted environment: the
+Lua base functions without `load`, `loadstring`, `loadfile`, `dofile`,
+`getfenv`, `setfenv`; `math`, `string`, `table`, `coroutine`, `os.time`,
+`os.clock`, `os.date`, `os.difftime`; the API (`oapi` without `openfile`,
+`closefile`, `savescenario`, `save_scenario`, `save_surface`,
+`replay_export`, `open_help`, `exit`; `vessel`, `vec`, `mat`, `bit`,
+`term`, `audio`, `xrsound`, the constant tables, `_V` and the other
+helpers); no `io`, `debug`, `package`, `proc`. `vi:export_def` is
+removed. A call into the script may run 50 million Lua instructions
+(`ORBITER_LOGIC_MAXSTEPS`, in millions) and the interpreter may use 64 MB
+(`ORBITER_LOGIC_MAXMEM`, in MB); beyond them the call fails as a Lua
+error. `ORBITER_LOGIC_ACCESS=full` (an environment variable, for local
+development) gives the script the interpreter's full globals and no
+limits.
+
+**State** (`state[]`): `id` (a name: letters, digits, `_`), `type`
+(`number`, `int`, `bool`, `string`; default `number`), `default` (0,
+false or ""), `saved` (default true). Declared state exists without a
+script too (for channels). The scenario lines are below.
+
 ## Scenario state of a def vessel
 
 A def vessel writes Orbiter's standard lines (STATUS, POS, ...,
@@ -298,7 +394,15 @@ and adds id-addressed lines and the definition's hash:
   DEFHASH 9f3a01c4be2d77e0
   TANK main 0.85
   THRUST main 0.5
+  STATE mode 2
+  STATE label the rest of the line
 ```
+
+`STATE <id> <value>` is a declared logic state (`logic.state`, saved):
+numbers as `%.17g`, ints as integers, bools as 0/1, strings as the rest of
+the line. A STATE line whose id is not declared is left to the next reader
+(the core ignores it); a bad value keeps the default (logged). The logic
+script's own lines (its `savestate`) follow the STATE lines.
 
 `DEFHASH` is the hash of the canonical definition (64-bit FNV-1a). On
 load, a different hash (the class changed since the save) is logged and
@@ -314,8 +418,10 @@ are still read.
 - Channels and the expression grammar; `gear.sets[].when`, drag element
   `channel`, light `intensity` bound to a channel (stage 2, C3).
 - `actions` (keys, events, toggles), animation state and save (stage 2, C4).
-- Airfoil `lua` models (stage 3); automatic aero from shape (`GetAutoAero`, the aero work) as a model type.
+- Automatic aero from shape (`GetAutoAero`, the aero work) as a model type.
 - Thruster `plume`, `sound`, `light`, `gimbal`; top-level `sound` (C9).
 - `structure`, `hydro` (stage 5 and later).
-- `cockpit.mfds`, `panel2d`, `vc` (stage 6), `logic` and Lua hooks
-  (stage 3).
+- `cockpit.mfds`, `panel2d`, `vc` (stage 6).
+- Logic: panel, VC and MFD callbacks, playback events, and the script's
+  functions as methods of the vessel for other scripts (ScriptVessel's
+  exports) are not hooks yet.
