@@ -67,6 +67,7 @@ class XRSound;
 struct AirfoilContext {
 	lua_State *L;
 	int funcref;
+	int nerr = 0; // errors of the callback (the first few are logged)
 };
 
 struct VesselMFDContext {

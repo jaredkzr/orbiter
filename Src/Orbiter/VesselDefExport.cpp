@@ -307,14 +307,11 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 	if (nanim) note("animations: their states and what moves them (keys, logic) are behaviour (stage 2)");
 
 	// ---- aero
-	// (a Lua vessel's airfoil functions run in its own interpreter, which
-	// the exporter, called from a script, must not enter: not sampled)
-	bool luaVessel = false;
-	{
-		std::ifstream cf;
-		char mod[256];
-		if (v->OpenConfigFile(cf) && GetItemString(cf, "Module", mod)) luaVessel = !_stricmp(mod, "ScriptVessel");
-	}
+	// (a Lua vessel's airfoil functions are sampled too: they run in the
+	// vessel's interpreter, whose thread is idle while a script or the
+	// Orbiter thread holds the turn. Sampling ScriptPB once crashed: its
+	// functions failed at -pi and LuaInterpreter's AirfoilFunc then broke
+	// the interpreter's stack - both fixed)
 	for (DWORD i = 0; i < GetAirfoilCount(); i++) {
 		AIRFOILHANDLE h = GetAirfoilHandle(i);
 		AIRFOILINFO info;
@@ -335,7 +332,7 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 			// a callback: sampled into a table (exact at its knots; the
 			// aero work's default tolerances)
 			AIRFOILSAMPLEERR err;
-			if (!luaVessel && SampleAirfoil(h, &tbl, 0, &err)) {
+			if (SampleAirfoil(h, &tbl, 0, &err)) {
 				a.model = AirfoilModelJson(tbl);
 				json smp = json::object();
 				smp["from"] = "callback";
@@ -350,7 +347,7 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 				a.model = json::object();
 				a.model["type"] = "callback";
 				a.model["captured"] = false;
-				note("airfoil " + a.id + (luaVessel ? ": coefficients are a Lua function of the vessel's script, not sampled" : ": coefficients are a module function that could not be sampled")
+				note("airfoil " + a.id + ": coefficients are a function that could not be sampled"
 					+ " (geometry kept; model \"callback (not captured)\")");
 			}
 		}

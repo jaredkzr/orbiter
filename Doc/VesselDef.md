@@ -171,9 +171,10 @@ positions, `"rcs": "auto"`, is stage 5.)
   an object with a `type` (see *Airfoil models* below). The exporter
   samples a module's coefficient callback into a `table` (exact at its
   knots; an airfoil's `sampled` object records the largest differences
-  between the knots). A Lua vessel's airfoil functions are not sampled
-  (they run in the vessel's interpreter): `{"type": "callback",
-  "captured": false}`, which keeps the geometry and creates no airfoil.
+  between the knots). A Lua vessel's airfoil functions (ScriptVessel) are
+  sampled the same way. A function that cannot be sampled is written as
+  `{"type": "callback", "captured": false}`, which keeps the geometry and
+  creates no airfoil.
 - **Control surface**: `type` `elevator`, `rudder`, `aileron`, `flap`,
   `elevatortrim`, `ruddertrim`; `area` [m²]; `dcl` (lift coefficient
   change at full deflection); `ref`; `axis` `auto`, `+x`, `-x`, `+y`, `-y`
