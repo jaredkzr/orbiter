@@ -5,6 +5,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include "VesselDef.h"
+#include "VesselDefLogic.h"
 #include "VesselDefExpr.h"
 #include <filesystem>
 #include <fstream>
@@ -393,4 +394,64 @@ TEST_CASE("Behaviour errors name the element", "[VesselDef][Behaviour]")
 	std::vector<Finding> f2;
 	Parse(R"({"format": 1, "class": "X", "parts": [{"id": "a", "mass": 1}], "actions": [{"id": "x", "key": "G"}]})", d2, f2);
 	CHECK(HasPath(f2, Finding::ERROR, "actions/x/do"));
+}
+
+TEST_CASE("The logic block is checked", "[VesselDef][Logic]")
+{
+	const char *good = R"({"format": 1, "class": "X", "parts": [{"id": "a", "mass": 1, "inertia": [1, 1, 1]}],
+	  "aero": {"airfoils": [ {"id": "wing", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
+	     "model": {"type": "lua", "fn": "vlift"}} ]},
+	  "actions": [ {"id": "ap", "key": "Ctrl+A", "do": {"lua": "autopilot"}} ],
+	  "logic": {"script": "logic.lua", "hooks": ["prestep", "drawhud", "savestate"]}})";
+	VesselDef d;
+	std::vector<Finding> f;
+	REQUIRE(Parse(good, d, f));
+	Validate(d, f);
+	for (const auto &x : f) INFO(ToString(x));
+	CHECK_FALSE(HasErrors(f));
+	Logic lg;
+	REQUIRE(ParseLogic(d, lg, f));
+	CHECK(lg.present);
+	CHECK(lg.script == "logic.lua");
+	CHECK(lg.hooks[HOOK_PRESTEP]);
+	CHECK(lg.hooks[HOOK_DRAWHUD]);
+	CHECK_FALSE(lg.hooks[HOOK_POSTSTEP]);
+	// the block is kept as written
+	CHECK_THAT(Write(d), ContainsSubstring("\"hooks\": [\"prestep\", \"drawhud\", \"savestate\"]"));
+
+	const char *bad = R"({"format": 1, "class": "X", "parts": [{"id": "a", "mass": 1, "inertia": [1, 1, 1]}],
+	  "aero": {"airfoils": [ {"id": "wing", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
+	     "model": {"type": "lua"}} ]},
+	  "actions": [ {"id": "ap", "key": "Ctrl+A", "do": {"lua": "not a name"}} ],
+	  "logic": {"script": "../other/logic.lua", "hooks": ["prestep", "nosuchhook"], "extra": 1,
+	            "state": [ {"id": "mode", "type": "int"} ]}})";
+	VesselDef b;
+	f.clear();
+	REQUIRE(Parse(bad, b, f));
+	Validate(b, f);
+	for (const auto &x : f) INFO(ToString(x));
+	CHECK(HasPath(f, Finding::ERROR, "logic/script"));
+	CHECK(HasPath(f, Finding::ERROR, "logic/hooks"));
+	CHECK(HasPath(f, Finding::WARNING, "logic/extra"));
+	CHECK(HasPath(f, Finding::WARNING, "logic/state")); // (no longer read: the top-level "states")
+	CHECK(HasPath(f, Finding::ERROR, "actions/ap/do/lua"));
+	CHECK(HasPath(f, Finding::ERROR, "aero/airfoils/wing/model/fn"));
+
+	// a "lua" airfoil and a "lua" action need a script
+	const char *noscript = R"({"format": 1, "class": "X", "parts": [{"id": "a", "mass": 1, "inertia": [1, 1, 1]}],
+	  "aero": {"airfoils": [ {"id": "wing", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
+	     "model": {"type": "lua", "fn": "vlift"}} ]},
+	  "actions": [ {"id": "ap", "key": "Ctrl+A", "do": {"lua": "autopilot"}} ],
+	  "logic": {}})";
+	VesselDef c;
+	f.clear();
+	REQUIRE(Parse(noscript, c, f));
+	Validate(c, f);
+	CHECK(HasPath(f, Finding::ERROR, "aero/airfoils/wing/model"));
+	CHECK(HasPath(f, Finding::ERROR, "actions/ap/do"));
+	CHECK_FALSE(HasPath(f, Finding::ERROR, "logic"));
+	Logic lc;
+	CHECK(ParseLogic(c, lc, f));
+	CHECK(lc.present);
+	CHECK(lc.script.empty());
 }

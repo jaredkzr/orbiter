@@ -5,6 +5,7 @@
 // Doc/VesselDef.md).
 
 #include "VesselDef.h"
+#include "VesselDefLogic.h"
 #include "VesselDefFx.h" // (fx lane)
 #include "VesselDefExpr.h"
 #include <algorithm>
@@ -816,7 +817,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		} else if (type == "flatplate") {
 			// (every key optional)
 		} else if (type == "callback") c.Warn(mp, "a module's coefficient function, not captured: the airfoil is not created");
-		else if (type == "lua") c.Info(mp, "Lua airfoil functions come with logic.lua (stage 3): the airfoil is not created");
+		else if (type == "lua") {} // (a function of the logic script: ValidateLogic)
 		else c.Error(mp + "/type", "unknown model type \"" + type + "\" (table, flatplate)");
 	}
 	for (const auto &s : def.aero.surfaces) {
@@ -962,7 +963,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 					if (e.value && (*e.value < 0 || *e.value > 1)) c.Error(ep + "/level", "must be within 0..1");
 					continue;
 				}
-				if (e.op == "lua") { c.Info(ep, "Lua actions come with logic.lua (stage 3): not run by this build"); continue; }
+				if (e.op == "lua") continue; // (a function of the logic script: ValidateLogic)
 				std::string t = e.target;
 				if (t.compare(0, 7, "switch:") == 0) {
 					if (!def.FindSwitch(t.substr(7))) c.Error(ep, "no switch \"" + t.substr(7) + "\"");
@@ -981,12 +982,16 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		}
 	}
 
+	// the logic block (and the "lua" airfoil models and actions): VesselDefLogic.cpp
+	ValidateLogic(def, findings);
+
 	// sections this build keeps but does not use yet
-	static const char *deferred[] = {"structure", "hydro", "logic", "collision", "plumes"};
+	static const char *deferred[] = {"structure", "hydro", "collision", "plumes"};
 	for (auto it = def.extra.begin(); it != def.extra.end(); ++it) {
 		if (it.key() == "sound") continue; // (fx lane: VesselDefFx)
 		bool known = false;
 		for (const char *d : deferred) if (it.key() == d) known = true;
+		if (it.key() == "logic") continue; // (ValidateLogic)
 		if (known) c.Info(it.key(), "reserved for a later stage: kept, not used by this build");
 		else c.Warn(it.key(), "unknown key: kept, not used");
 	}

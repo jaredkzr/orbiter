@@ -1,0 +1,48 @@
+BEGIN_HYPERDESC
+<h1>The Lua HST sample as a vessel definition</h1>
+LUA, the sample HST.lua (Orbitersdk/samples/Lua/HST, a ScriptVessel), and
+DEF, its port Vessels/HSTDef (vessel.def and logic.lua), 2 km apart in low
+Earth orbit, from the sample's scenario lines (ANT, HATCH, FOLD: read by the
+port's loadstate). The same keys (Ctrl+1, Ctrl+2, Ctrl+3) go to both; their
+antennas, hatches and arrays must move alike (Script/Tests/VesselLogicHSTTest),
+and the port's state is saved as STATE lines.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51983.0162227896
+  Script Tests/VesselLogicHSTTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship DEF
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET DEF
+  MODE Extern
+  POS 3 40 -10
+  TRACKMODE TargetRelative
+  FOV 40.00
+END_CAMERA
+
+BEGIN_SHIPS
+LUA:HST.lua
+  STATUS Orbiting Earth
+  RPOS 6930000 0 0
+  RVEL 0 0 7584
+  AROT 0 0 0
+  ANT 0 0
+  HATCH 0 0
+  FOLD 0 0.4
+END
+DEF:HSTDef
+  STATUS Orbiting Earth
+  RPOS 6930000 0 2000
+  RVEL 0 0 7584
+  AROT 0 0 0
+  ANT 0 0
+  HATCH 0 0
+  FOLD 0 0.4
+END
+END_SHIPS

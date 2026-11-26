@@ -4258,13 +4258,24 @@ void AirfoilFunc (VESSEL *v, double aoa, double M, double Re,
 	lua_pushnumber (L, Re);                     // Reynolds number
 
 	// call the script callback function
-	Interpreter::LuaCall(L, 4, 3);
+	// (the first errors logged, later ones quietly)
+	int top = lua_gettop (L) - 5;               // (the stack as it was)
+	int res = ac->nerr < 3 ? Interpreter::LuaCall(L, 4, 3) : lua_pcall(L, 4, 3, 0);
+	if (res != 0) {
+		// (an error leaves one value, its message, not three: reading and
+		// popping three underflowed the interpreter's stack, which crashed
+		// it a few calls later - sampling ScriptPB's airfoil at -pi)
+		*cl = *cm = *cd = 0.0;
+		if (++ac->nerr == 3) oapiWriteLogError ("Lua airfoil: further errors of this coefficient function are not logged");
+		lua_settop (L, top);
+		return;
+	}
 
 	// retrieve results
 	*cl = lua_tonumber (L,-3);
 	*cm = lua_tonumber (L,-2);
 	*cd = lua_tonumber (L,-1);
-	lua_pop(L,3);
+	lua_settop (L, top);
 }
 
 /***

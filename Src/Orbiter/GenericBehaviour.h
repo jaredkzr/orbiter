@@ -18,6 +18,7 @@
 #define __GENERICBEHAVIOUR_H
 
 #include <deque>
+#include <functional>
 #include <map>
 #include <string>
 #include <utility>
@@ -65,6 +66,10 @@ public:
 
 	// the key sheet: label, keys ("Ctrl+B  B")
 	std::vector<std::pair<std::string, std::string>> KeyHelp () const;
+
+	// [logic] runs an action's {"lua": fn} effect: the logic script's
+	// function, the action's id, whether a recording plays it back
+	std::function<void (const std::string &fn, const std::string &action, bool playback)> luaAction;
 
 private:
 	// a channel compiled to what it reads
@@ -131,6 +136,8 @@ private:
 	struct LightBind { BEACONLIGHTSPEC *beacon = nullptr; LightEmitter *le = nullptr; Bound on, intensity; };
 	std::vector<LightBind> lights;
 	bool warnedLua = false;
+	const std::string *runningAction = nullptr; // [logic] (the action Apply works for)
+	bool playingBack = false;
 };
 
 } // namespace generic_vessel

@@ -13,6 +13,7 @@
 // drag, touchdown sets, docks and lights) is GenericBehaviour.cpp's.
 
 #include "GenericVessel.h"
+#include "GenericVesselLogic.h" // [logic]
 #include "Orbiter.h"
 #include "Vessel.h"
 #include "VesselDef.h"
@@ -108,6 +109,19 @@ public:
 
 	generic_vessel::Behaviour *GetBehaviour () { return behaviour.get(); }
 
+	// ---- [logic] the logic script's hooks (GenericVesselLogic.cpp; the
+	// logic lane). One call each; the post-creation, post-step and key
+	// calls are in the behaviour's callbacks below, after the behaviour.
+	void clbkPreStep (double simt, double simdt, double mjd) override { if (logic) logic->PreStep(simt, simdt, mjd); }
+	int clbkNavProcess (int mode) override { return logic ? logic->NavProcess(mode) : mode; }
+	bool clbkDrawHUD (int mode, const HUDPAINTSPEC *hps, oapi::Sketchpad *skp) override
+	{ bool r = VESSEL4::clbkDrawHUD(mode, hps, skp); if (logic) logic->DrawHUD(mode, hps, skp); return r; }
+	void clbkRenderHUD (int mode, const HUDPAINTSPEC *hps, SURFHANDLE hTex) override
+	{ VESSEL4::clbkRenderHUD(mode, hps, hTex); if (logic) logic->RenderHUD(mode, hps, hTex); }
+	int clbkConsumeDirectKey (char *kstate) override { return logic ? logic->ConsumeDirectKey(kstate) : 0; }
+	void clbkDockEvent (int dock, OBJHANDLE mate) override { if (logic) logic->DockEvent(dock, mate); }
+	int clbkGeneric (int msgid, int prm, void *context) override { return logic ? logic->Generic(msgid, prm, context) : 0; }
+
 private:
 	// a design-frame position, about the centre of gravity
 	VECTOR3 P (const Vec3 &v) const { return _V(v[0] - mp.cg[0], v[1] - mp.cg[1], v[2] - mp.cg[2]); }
@@ -140,6 +154,15 @@ private:
 	std::deque<double> dragValue;
 
 	std::unique_ptr<generic_vessel::Behaviour> behaviour; // (stage 2: made at the end of clbkSetClassCaps)
+
+	// [logic] the logic script (none without a logic block); it reads and
+	// writes the behaviour's channels
+	struct Channels: generic_vessel::ChannelSource {
+		GenericVessel *gv;
+		bool GetChannel (const std::string &n, double &x) override { return gv->behaviour && gv->behaviour->Channel(n, x); }
+		bool SetChannel (const std::string &n, double x) override { return gv->behaviour && gv->behaviour->SetChannel(n, x); }
+	} logicChannels;
+	std::unique_ptr<generic_vessel::VesselLogic> logic;
 };
 
 std::string GenericVessel::MeshName (const std::string &mesh) const
@@ -238,6 +261,7 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 		AIRFOIL_ORIENTATION align = (a.orientation == "horizontal" ? LIFT_HORIZONTAL : LIFT_VERTICAL);
 		int kind = AirfoilModelFromJson(a.model, tbl, fp, err);
 		AIRFOILHANDLE h = NULL;
+		if (a.model.value("type", "") == "lua") continue; // [logic] a function of the logic script: made by the logic
 		if (kind == AIRFOILMODEL_TABLE) h = CreateAirfoilTable(align, P(a.ref), tbl, a.chord, a.area, a.aspect, &err);
 		else if (kind == AIRFOILMODEL_FLATPLATE) h = CreateAirfoilFlatPlate(align, P(a.ref), fp, a.chord, a.area, a.aspect, &err);
 		if (h) airfoilH[a.id] = h;
@@ -330,6 +354,21 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	generic_vessel::Tables tb{&animIdx, &tankH, &thrusterH, &dockH, &beaconH, &lightH, &userGroupH, &dragValue, mp.cg};
 	behaviour.reset(new generic_vessel::Behaviour(this, def, tb));
 	behaviour->SetClassCaps();
+	// ---- [logic] the logic block: the script, its "lua" airfoils and actions
+	{
+		generic_vessel::LogicIds ids;
+		using LI = generic_vessel::LogicIds;
+		LI::Copy(thrusterH, ids.thrusters); LI::Copy(tankH, ids.tanks); LI::Copy(dockH, ids.docks);
+		LI::Copy(attachH, ids.attachments); LI::Copy(airfoilH, ids.airfoils); LI::Copy(surfaceH, ids.surfaces);
+		LI::Copy(beaconH, ids.beacons); LI::Copy(lightH, ids.lights);
+		LI::Copy(userGroupH, ids.userGroups); LI::CopyIdx(animIdx, ids.anims); LI::CopyIdx(meshIdx, ids.meshes);
+		for (int i = 0; i < 3; i++) ids.cg[i] = mp.cg[i];
+		logicChannels.gv = this;
+		logic = generic_vessel::VesselLogic::Create(this, def, defPath, ids, &logicChannels);
+		if (logic) behaviour->luaAction = [this](const std::string &fn, const std::string &action, bool playback) {
+			logic->RunAction(fn, action, playback); };
+		for (const auto &x : ids.airfoils) airfoilH[x.first] = (AIRFOILHANDLE)x.second;
+	}
 
 	LOGOUT("Vessel class %s: built from %s (%d parts, %d tanks, %d thrusters; empty mass %g kg, CG [%g %g %g])",
 		cls, defPath.c_str(), (int)def.parts.size(), (int)def.tanks.size(), (int)def.thrusters.size(),
@@ -407,6 +446,7 @@ void GenericVessel::clbkSaveState (FILEHANDLE scn)
 		oapiWriteLine(scn, line);
 	}
 	if (behaviour) behaviour->SaveState(scn); // ANIM, SWITCH, STATE
+	if (logic) logic->SaveState(scn); // [logic] the script's own lines (savestate)
 }
 
 void GenericVessel::clbkLoadStateEx (FILEHANDLE scn, void *status)
@@ -436,7 +476,9 @@ void GenericVessel::clbkLoadStateEx (FILEHANDLE scn, void *status)
 			for (; i < def.thrusters.size(); i++) if (def.thrusters[i].id == id) { found = true; break; }
 			if (found) thrust.push_back({i, v});
 			else LOGOUT_WARN("Vessel %s (%s): no thruster \"%s\" in the definition (line skipped)", GetName(), cls, id);
-		} else if (!(behaviour && behaviour->ParseLine(line))) { // (ANIM, SWITCH, STATE, an animation's legacy key)
+		} else if (behaviour && behaviour->ParseLine(line)) { // (ANIM, SWITCH, STATE, an animation's legacy key)
+		} else if (logic && logic->LoadStateLine(line)) { // [logic] the script's own lines (loadstate)
+		} else {
 			ParseScenarioLineEx(line, status); // (the core's lines, the old index lines too)
 		}
 	}
@@ -462,16 +504,19 @@ void GenericVessel::clbkLoadStateEx (FILEHANDLE scn, void *status)
 void GenericVessel::clbkPostCreation ()
 {
 	if (behaviour) behaviour->PostCreation();
+	if (logic) logic->PostCreation(); // [logic]
 }
 
 void GenericVessel::clbkPostStep (double simt, double simdt, double mjd)
 {
 	if (behaviour) behaviour->PostStep(simt, simdt);
+	if (logic) logic->PostStep(simt, simdt, mjd); // [logic]
 }
 
 int GenericVessel::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
 {
-	return behaviour ? behaviour->ConsumeBufferedKey(key, down, kstate) : 0;
+	if (behaviour && behaviour->ConsumeBufferedKey(key, down, kstate)) return 1;
+	return logic ? logic->ConsumeBufferedKey(key, down, kstate) : 0; // [logic] after the definition's actions
 }
 
 bool GenericVessel::clbkPlaybackEvent (double simt, double event_t, const char *event_type, const char *event)

@@ -316,9 +316,9 @@ void Behaviour::Apply (const ActionEffect &e, double val)
 		if (THGROUP_HANDLE g = Group(tg)) v->SetThrusterGroupLevel(g, val);
 		return;
 	}
-	if (e.op == "lua") {
-		// (logic.lua functions come with the Lua hooks, stage 3)
-		if (!warnedLua) LOGOUT_WARN("Vessel %s (%s): Lua actions are not run by this build", v->GetName(), def.className.c_str());
+	if (e.op == "lua") { // [logic] a function of the logic script (GenericVesselLogic.cpp)
+		if (luaAction) luaAction(e.target, runningAction ? *runningAction : std::string(), playingBack);
+		else if (!warnedLua) LOGOUT_WARN("Vessel %s (%s): a Lua action, but the vessel has no logic script", v->GetName(), def.className.c_str());
 		warnedLua = true;
 		return;
 	}
@@ -339,6 +339,7 @@ void Behaviour::Run (const Act &a)
 {
 	std::ostringstream rec;
 	rec << a.def->id;
+	runningAction = &a.def->id; // [logic]
 	for (const auto &e : a.def->effects) {
 		double val = Resolve(e);
 		Apply(e, val);
@@ -346,6 +347,7 @@ void Behaviour::Run (const Act &a)
 		snprintf(buf, sizeof(buf), " %.6g", val);
 		rec << buf;
 	}
+	runningAction = nullptr;
 	UpdateBindings(false);
 	std::string type = a.def->event.empty() ? "ACTION" : a.def->event;
 	v->RecordEvent(type.c_str(), rec.str().c_str()); // (only while the recorder runs)
@@ -393,11 +395,13 @@ bool Behaviour::PlaybackEvent (const char *type, const char *event)
 		if (a.def->id != id) continue;
 		std::string t = a.def->event.empty() ? "ACTION" : a.def->event;
 		if (!IEq(t.c_str(), type)) continue;
+		runningAction = &a.def->id, playingBack = true; // [logic]
 		for (const auto &e : a.def->effects) { // (the recorded values: no enabledWhen, no toggling)
 			double val;
 			if (!(ss >> val)) break;
 			Apply(e, val);
 		}
+		runningAction = nullptr, playingBack = false;
 		UpdateBindings(false);
 		return true;
 	}

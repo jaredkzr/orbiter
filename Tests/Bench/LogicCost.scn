@@ -1,0 +1,30 @@
+BEGIN_DESC
+Benchmark: the per-vessel cost of vessel definitions' logic scripts (one Lua interpreter each). 1, 10 and 100 vessels of a ShuttlePB definition without logic, with a logic script whose prestep and poststep do a little work, with a script but no hooks, and of the ScriptVessel ShuttlePB, in low Earth orbit; frame time, memory and threads (Script Bench/logic_cost). Run headless: ./Orbiter --scenariox=Tests/Bench/LogicCost.scn --fixedstep=0.02
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Script Bench/logic_cost
+  Date MJD 51982.6685767396
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship ANCHOR
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET ANCHOR
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+ANCHOR:ShuttlePBDef
+  STATUS Orbiting Earth
+  RPOS 6778000 0 0
+  RVEL 0 0 7668.6
+  AROT 0 0 0
+END
+END_SHIPS
