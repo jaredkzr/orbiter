@@ -633,6 +633,13 @@ void Interpreter::lua_pushvessel (lua_State *L, VESSEL *v)
 {
 	lua_pushlightuserdata(L,v);         // use object pointer as key
 	lua_gettable(L,LUA_REGISTRYINDEX);  // retrieve object from registry
+	if (!lua_isnil(L,-1) && deadVessels.erase(v)) {
+		// (the registry's object is a deleted vessel's whose memory the
+		// new vessel reuses: not known any more, nor its extensions. Made
+		// anew.)
+		lua_pop(L,1);
+		lua_pushnil(L);
+	}
 	if (lua_isnil(L,-1)) {              // object not found
 		lua_pop(L,1);                   // pop nil
 		VESSEL **pv = (VESSEL**)lua_newuserdata(L,sizeof(VESSEL*));
@@ -1884,6 +1891,7 @@ void Interpreter::DeleteVessel (OBJHANDLE hVessel)
 {
 	VESSEL *v = oapiGetVesselInterface(hVessel);
 	knownVessels.erase(v);
+	deadVessels.insert(v);
 }
 
 Interpreter *Interpreter::GetInterpreter (lua_State *L)

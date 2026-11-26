@@ -1276,6 +1276,7 @@ private:
 	void *postcontext;
 
 	static inline std::unordered_set<VESSEL *>knownVessels; // for lua_isvessel
+	static inline std::unordered_set<VESSEL *>deadVessels;  // deleted (a new vessel may get the same address)
 
 
 	static int lua_tointeger_safe (lua_State *L, int idx, int prmno, const char *funcname);

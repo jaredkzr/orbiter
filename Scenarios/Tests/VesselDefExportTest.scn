@@ -4,7 +4,11 @@ Every stock vessel class is created in turn, 2 km above the Cape, and its
 definition written with vessel:export_def (Doc/VesselDef.md): the export
 must succeed, give a definition the validator accepts, and list what it
 could not capture. The files go to Testing/vdef-export in the build tree
-(or $VDEF_EXPORT_DIR), with a report of what was not captured.
+(or $VDEF_EXPORT_DIR), with a report of what was not captured. Then a
+vessel is made from each exported definition (Vessels/&lt;class&gt;_rt in the
+build tree): it must have the same thrusters, tanks, docks, attachments,
+lights, control surfaces, drag elements, touchdown points, meshes, flames,
+streams, mass, size and inertia.
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT

@@ -1,5 +1,6 @@
 -- Vessel definitions exported (Scenarios/Tests/VesselDefExportTest.scn):
--- each stock class created 2 km up, exported with vessel:export_def, deleted.
+-- each stock class created 2 km up, exported with vessel:export_def; then a
+-- vessel of the exported definition, which must have the same elements.
 
 local failed = false
 local function log(s) oapi.write_log("VesselDefExportTest: " .. s) end
@@ -46,8 +47,54 @@ local function main()
 			-- the getters (fork additions) agree with the file's counts
 			log(string.format("%s: %d airfoils, %d control surfaces, %d drag elements, %d particle streams",
 				class, v:get_airfoilcount(), v:get_controlsurfacecount(), v:get_dragelementcount(), v:get_particlestreamcount()))
+			-- and back: a vessel of the exported definition (Vessels/<class>_rt
+			-- in the build tree) has what the exported one has
+			local fi = io.open(path)
+			local text = fi and fi:read("*a")
+			if fi then fi:close() end
+			local rtcls = class .. "_rt"
+			os.execute("mkdir -p 'Vessels/" .. rtcls .. "'")
+			local fo = io.open("Vessels/" .. rtcls .. "/vessel.def", "w")
+			if fo and text then fo:write(text); fo:close() end
+			st.rpos = vec.add(st.rpos, vec.mul(up, 150))
+			local h2 = oapi.create_vessel(name .. "_RT", rtcls, st)
+			check(class, h2 ~= nil, "a vessel of the exported definition is made")
+			if h2 then
+				local w = vessel.get_interface(h2)
+				local notestr = table.concat(notes, "\n")
+				local function same(what, a, b, tol)
+					local ok = tol and math.abs(a - b) <= tol or a == b
+					if not ok then check(class, false, string.format("round trip: %s %s, from its definition %s", what, tostring(a), tostring(b))) end
+					return ok
+				end
+				local function streams(x)
+					local n = 0
+					for k = 0, x:get_particlestreamcount() - 1 do if x:get_particlestreaminfo(k).kind == 0 then n = n + 1 end end
+					return n
+				end
+				local good = true
+				good = same("thrusters", v:get_thrustercount(), w:get_thrustercount()) and good
+				good = same("tanks", v:get_propellantcount(), w:get_propellantcount()) and good
+				good = same("docks", v:get_dockcount(), w:get_dockcount()) and good
+				good = same("parent attachments", v:get_attachmentcount(true), w:get_attachmentcount(true)) and good
+				good = same("child attachments", v:get_attachmentcount(false), w:get_attachmentcount(false)) and good
+				good = same("lights", v:get_lightemittercount(), w:get_lightemittercount()) and good
+				good = same("control surfaces", v:get_controlsurfacecount(), w:get_controlsurfacecount()) and good
+				good = same("drag elements", v:get_dragelementcount(), w:get_dragelementcount()) and good
+				good = same("touchdown points", v:get_touchdownpointcount(), w:get_touchdownpointcount()) and good
+				good = same("empty mass", v:get_emptymass(), w:get_emptymass(), 1e-9 * v:get_emptymass()) and good
+				good = same("size", v:get_size(), w:get_size(), 1e-12) and good
+				local p1, p2 = v:get_pmi(), w:get_pmi()
+				good = same("inertia", vec.length(vec.sub(p1, p2)), 0, 1e-9 * vec.length(p1)) and good
+				if not notestr:find("made in code") then good = same("meshes", v:get_meshcount(), w:get_meshcount()) and good end
+				if not notestr:find("exhaust %d+: not tied") then good = same("exhausts", v:get_exhaustcount(), w:get_exhaustcount()) and good end
+				good = same("thruster particle streams", streams(v), streams(w)) and good
+				check(class, good, "round trip: the definition's vessel has the same elements, mass, size and inertia")
+				oapi.del_vessel(h2)
+				proc.wait_frames(2)
+			end
 			oapi.del_vessel(h)
-			proc.wait_frames(1)
+			proc.wait_frames(2)
 		end
 	end
 	local f = io.open(outdir .. "/NOT_CAPTURED.md", "w")
