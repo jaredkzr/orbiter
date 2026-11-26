@@ -51,7 +51,14 @@ struct ThrusterRec {
 	double range = 0.0, rate = 0.0;    // [rad], [rad/s]
 	VECTOR3 nominal{0, 0, 1};          // the thrust direction without deflection
 	VECTOR3 defl{0, 0, 0};             // present deflection: perpendicular to nominal, length = angle [rad]
+	UINT animPitch = (UINT)-1, animYaw = (UINT)-1; // animations the deflection drives (-1 none)
 };
+
+// A gimbal's deflection as pitch and yaw angles [rad]: the yaw axis is the
+// vessel's x made perpendicular to the nominal thrust direction (z if the
+// thrust is along x); pitch is the turn across both (toward +y for an
+// engine along +z), yaw the turn toward +x
+void GimbalAngles (const ThrusterRec &r, double &pitch, double &yaw);
 
 struct AnimSound { unsigned anim; int kind; double level; };  // (AUDIO_ANIM_* kinds)
 
@@ -68,6 +75,7 @@ public:
 	std::map<const EXHAUSTSPEC*, PLUMESPEC> exh;
 	bool hasSound = false;
 	SoundDecl sound;
+	unsigned soundGen = 0;             // counts SetThrusterSound calls (the audio makes its clusters again)
 
 	static VesselFx *Of (Vessel *v, bool create);
 	// (the vessel's, null: none; and whether th is one of its thrusters)
@@ -80,6 +88,10 @@ public:
 	void OnDelExhaust (const EXHAUSTSPEC *es);
 	void OnClearExhausts ();
 	void StepGimbals (Vessel *v, double dt);
+	// a level set on a rotation group (THGROUP_TYPE calls: autopilots, keys,
+	// API): kept for the gimbals when the group has no thrusters to hold it
+	void GroupCommand (Vessel *v, THGROUP_TYPE g, double level, bool singleStep, bool add);
+	double cmdLevel[6] = {}, cmdStep[6] = {}; // (PITCHUP .. BANKRIGHT: permanent, this step's)
 
 	// the light still the vessel's (a module may have deleted it)
 	static bool LightAlive (const Vessel *v, const LightEmitter *le);
@@ -89,6 +101,8 @@ void Destroy (VesselFx *&fx);
 
 // ---- for the audio (null: nothing declared)
 const ThrusterSound *SoundOf (const Vessel *v, THRUSTER_HANDLE th);
+// changes when a thruster's sound is set (0: never)
+unsigned SoundGen (const Vessel *v);
 const SoundDecl *SoundDeclOf (const Vessel *v);
 // a class's voice cfg declared by its definition ("" none; XrConfig reads it in place of XRSound-<class>.cfg)
 std::string VoiceCfgOf (const std::string &cls);

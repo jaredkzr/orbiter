@@ -147,6 +147,7 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 				d.parts.push_back(p);
 			}
 		}
+		if (core.cg && *core.cg == core.pos) core.cg.reset(); // (the default: the part's position)
 		d.parts.insert(d.parts.begin(), core);
 	}
 

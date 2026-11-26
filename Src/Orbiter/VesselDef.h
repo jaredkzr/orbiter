@@ -149,6 +149,7 @@ struct Exhaust {                     // a legacy exhaust flame
 	double offset = 0.0;             // longitudinal offset [m]
 	double modulate = 0.0;           // random intensity variation 0..1
 	std::string texture;             // exhaust texture name ("" default)
+	std::string level;               // a channel expression that drives it in place of the thruster's level ("" none)
 	json extra = json::object();
 };
 
@@ -167,6 +168,7 @@ struct Stream {                      // a particle stream on a thruster
 	std::optional<Vec3> pos;         // default: the thruster's
 	std::optional<Vec3> dir;
 	StreamSpec spec;
+	std::string level;               // a channel expression that drives it in place of the thruster's level ("" none)
 	json extra = json::object();
 };
 

@@ -55,14 +55,14 @@ local function main()
 	check("sea", sp ~= nil and sp.hs < 0.01, sp and string.format("calm (Hs %.3f m)", sp.hs) or "no sea")
 
 	-- ---- drag
-	local f = io.open("Vessels/VdefDragTest/vessel.def", "w")
-	if not f then os.execute("mkdir -p Vessels/VdefDragTest"); f = io.open("Vessels/VdefDragTest/vessel.def", "w") end
+	local f = io.open("TestVessels/VdefDragTest/vessel.def", "w")
+	if not f then os.execute("mkdir -p TestVessels/VdefDragTest"); f = io.open("TestVessels/VdefDragTest/vessel.def", "w") end
 	check("drag", f ~= nil, "definition written")
 	if f then f:write(DRAGDEF); f:close() end
 	-- (and the ShuttlePB's body numbers without its airfoils: with airfoils
 	-- the legacy drag model is not used)
-	os.execute("mkdir -p Vessels/VdefDragTest2")
-	f = io.open("Vessels/VdefDragTest2/vessel.def", "w")
+	os.execute("mkdir -p TestVessels/VdefDragTest2")
+	f = io.open("TestVessels/VdefDragTest2/vessel.def", "w")
 	if f then f:write((DRAGDEF:gsub("VdefDragTest", "VdefDragTest2"):gsub('"cw": %[0.2, 0.25, 0.6, 0.8%], "crossSections": %[4, 9, 2.5%]',
 		'"cw": [0.1, 0.3, 0.3, 0.3], "crossSections": [10.5, 15.0, 5.8]'))); f:close() end
 	local anchor = vessel.get_interface("FALL")

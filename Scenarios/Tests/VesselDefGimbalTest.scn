@@ -1,0 +1,35 @@
+BEGIN_HYPERDESC
+<h1>A vessel definition's gimbal: its animation and the autopilots</h1>
+The script writes a definition (VdefGimbal) whose only attitude control
+is its gimballed main engine (no attitude thrusters), with a pitch and a
+yaw animation. A pitch and a yaw command turn the engine and its
+animations (0.5 nominal); the kill-rotation autopilot stops a tumble
+through the gimbal alone (Script/Tests/VesselDefGimbalTest).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/VesselDefGimbalTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship REF
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET REF
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+REF:ShuttlePB
+  STATUS Orbiting Earth
+  RPOS 3221640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  AROT 110.000 -10.000 80.000
+END
+END_SHIPS

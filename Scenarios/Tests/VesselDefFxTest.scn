@@ -1,6 +1,6 @@
 BEGIN_HYPERDESC
 <h1>A vessel definition's engine look and sound</h1>
-The script writes a definition (Vessels/VdefFx in the build tree) whose
+The script writes a definition (TestVessels/VdefFx in the build tree) whose
 thrusters declare their plume, sound, light and gimbal, and a vessel sound
 block, plus a Config/VK/Plumes and a Config/Sound file for the same class
 that the definition must win over field by field. Checked through the

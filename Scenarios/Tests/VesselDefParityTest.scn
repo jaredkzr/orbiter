@@ -3,7 +3,7 @@ BEGIN_HYPERDESC
 Far out of the ecliptic (0.7 AU above it: no air, gravity the same for all
 to 1e-9 m/s^2), at rest and 20 km apart (across the main thrust: they must not meet): the C++ ShuttlePB (PB), the hand-cleaned
 definition Vessels/ShuttlePBDef (PBD), and the Lua ScriptPB (SPB). The
-script exports PB and SPB at run time (Vessels/ShuttlePB_rt, ScriptPB_rt
+script exports PB and SPB at run time (TestVessels/ShuttlePB_rt, ScriptPB_rt
 in the build tree) and adds a vessel of each exported class (PBX, SPBX).
 All fly the same 52 s of main, hover, RCS rotation and translation
 inputs (the focus is on a fifth vessel, CAM: the focus vessel's RCS

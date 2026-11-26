@@ -1,0 +1,35 @@
+BEGIN_HYPERDESC
+<h1>A vessel definition's channels: one set for data, expressions and Lua</h1>
+The script writes a definition (VdefChan) and checks its channels from
+data actions and from Lua: thruster, group and tank levels set, ground
+speed and angle of attack read, an exhaust and a particle stream driven by
+channel expressions, and the Lua setters of the engine look and sound
+(plume, sound, light, gimbal) (Script/Tests/VesselDefChannelsTest).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/VesselDefChannelsTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship REF
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET REF
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+REF:ShuttlePB
+  STATUS Orbiting Earth
+  RPOS 3221640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  AROT 110.000 -10.000 80.000
+END
+END_SHIPS

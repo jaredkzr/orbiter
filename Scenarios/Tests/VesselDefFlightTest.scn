@@ -1,7 +1,7 @@
 BEGIN_HYPERDESC
 <h1>A vessel definition in the air and on the water</h1>
 Over the open Atlantic on a calm sea (run with ORBITER_SEA_WIND=0).
-Drag: two definitions the script writes (Vessels/VdefDragTest, VdefDragTest2
+Drag: two definitions the script writes (TestVessels/VdefDragTest, VdefDragTest2
 in the build tree: no airfoils, so Orbiter's legacy body drag; one with the
 ShuttlePB's body numbers, one with others) fall from 2 km, moving
 sideways; their drag must be the legacy model's for their definitions'

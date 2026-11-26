@@ -1732,6 +1732,7 @@ bool Vessel::IsGroupThruster(ThrustGroupSpec* tgs, ThrustSpec* ts) const
 
 void Vessel::SetThrusterGroupLevel(THGROUP_TYPE thgt, double level)
 {
+	if (m_fx) m_fx->GroupCommand (this, thgt, level, false, false); // (gimbals answer a rotation group without thrusters)
 	ThrustGroupSpec* tgs = GetThrusterGroup(thgt);
 	if (tgs)
 		SetThrusterGroupLevel(tgs, level);
@@ -1741,6 +1742,7 @@ void Vessel::SetThrusterGroupLevel(THGROUP_TYPE thgt, double level)
 
 void Vessel::SetThrusterGroupOverride(THGROUP_TYPE thgt, double level)
 {
+	if (m_fx) m_fx->GroupCommand (this, thgt, level, true, false); // (gimbals answer a rotation group without thrusters)
 	ThrustGroupSpec* tgs = GetThrusterGroup(thgt);
 	if (tgs)
 		SetThrusterGroupOverride(tgs, level);
@@ -1762,6 +1764,7 @@ void Vessel::IncThrusterGroupLevel(ThrustGroupSpec *tgs, double dlevel)
 
 void Vessel::IncThrusterGroupLevel(THGROUP_TYPE thgt, double dlevel)
 {
+	if (m_fx) m_fx->GroupCommand (this, thgt, dlevel, false, true); // (gimbals answer a rotation group without thrusters)
 	ThrustGroupSpec* tgs = GetThrusterGroup(thgt);
 	if (tgs)
 		IncThrusterGroupLevel(tgs, dlevel);
@@ -1771,6 +1774,7 @@ void Vessel::IncThrusterGroupLevel(THGROUP_TYPE thgt, double dlevel)
 
 void Vessel::IncThrusterGroupOverride(THGROUP_TYPE thgt, double dlevel)
 {
+	if (m_fx) m_fx->GroupCommand (this, thgt, dlevel, true, true); // (gimbals answer a rotation group without thrusters)
 	ThrustGroupSpec* tgs = GetThrusterGroup(thgt);
 	if (tgs)
 		IncThrusterGroupOverride(tgs, dlevel);

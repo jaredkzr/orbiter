@@ -7,6 +7,9 @@
 #include "UiTheme.h"
 #include "UiAnchor.h"
 #include "IconsLucide.h"
+#include "VesselDef.h"
+#include "VesselDefExpr.h"
+#include "GraphicsAPI.h"
 #include "imgui.h"
 #include <algorithm>
 #include <cmath>
@@ -109,7 +112,8 @@ namespace {
 		return ch;
 	}
 
-	// what the builder knows of the stock classes' own scenario lines
+	// what the builder knows of the stock classes' own scenario lines (classes
+	// without a definition; a definition says it itself: ReadDefClasses)
 	struct ClassLines { const char *cls; const char *gearUp, *gearDown, *docked; int docks; };
 	const ClassLines CLASS_LINES[] = {
 		{ "DeltaGlider", "GEAR 0 0.0000", "GEAR 1 1.0000", "NOSECONE 1 1.0000", 1 },
@@ -177,7 +181,8 @@ ScenarioBuilder::ScenarioBuilder (Orbiter *o) : orbiter (o)
 	// a first ship: a delta-glider (if there is one) on the first base of Earth
 	Ship s;
 	snprintf (s.name, sizeof(s.name), "GL-01");
-	for (int i = 0; i < (int)classes.size(); i++) if (IEq (classes[i], "DeltaGlider")) s.cls = i;
+	const char *first = getenv ("ORBITER_BUILDER_CLASS"); // (tests, screenshots: another class)
+	for (int i = 0; i < (int)classes.size(); i++) if (IEq (classes[i], first && *first ? first : "DeltaGlider")) s.cls = i;
 	for (int i = 0; i < (int)bodies.size(); i++) if (bodies[i].name == "Earth") s.body = i;
 	if (s.body < (int)bodies.size()) {
 		ReadBases (bodies[s.body]);
@@ -318,8 +323,9 @@ void ScenarioBuilder::ReadBases (Body &b)
 void ScenarioBuilder::ReadClasses ()
 {
 	classes.clear ();
-	classDocks.clear ();
-	std::vector<std::pair<std::string, int>> found;
+	classLabels.clear ();
+	classRecs.clear ();
+	std::vector<ClassRec> found;
 	std::error_code ec;
 	std::string root = cfgDir + "/Vessels";
 	for (auto it = fs::recursive_directory_iterator (root, ec); !ec && it != fs::recursive_directory_iterator (); it.increment (ec)) {
@@ -344,11 +350,90 @@ void ScenarioBuilder::ReadClasses ()
 				if (in && !t.empty()) nd++;
 			}
 		}
-		if (nd < 0) { const ClassLines *cl = LinesOf (rel); nd = cl ? cl->docks : 1; }
-		found.push_back ({ rel, nd });
+		const ClassLines *cl = LinesOf (rel);
+		if (nd < 0) nd = cl ? cl->docks : 1;
+		ClassRec r;
+		r.name = r.label = rel;
+		r.docks = nd;
+		if (cl && cl->gearUp) r.gearUp = cl->gearUp, r.gearDown = cl->gearDown;
+		r.docked.assign (std::max (nd, 0), cl && cl->docked ? cl->docked : "");
+		found.push_back (r);
 	}
-	std::sort (found.begin(), found.end());
-	for (auto &f : found) classes.push_back (f.first), classDocks.push_back (f.second);
+	// classes defined by data: a definition wins over a cfg of the same class
+	std::vector<ClassRec> defs;
+	ReadDefClasses (defs);
+	for (ClassRec &d : defs) {
+		auto it = std::find_if (found.begin(), found.end(), [&](const ClassRec &c) { return IEq (c.name, d.name.c_str()); });
+		if (it != found.end()) *it = d;
+		else found.push_back (d);
+	}
+	std::sort (found.begin(), found.end(), [](const ClassRec &a, const ClassRec &b) { return a.name < b.name; });
+	for (auto &f : found) classes.push_back (f.name), classLabels.push_back (f.label);
+	classRecs = std::move (found);
+}
+
+void ScenarioBuilder::ReadDefClasses (std::vector<ClassRec> &found)
+{
+	// Vessels/<Class>/vessel.def (beside the Orbiter folder's Config)
+	std::error_code ec;
+	for (auto it = fs::directory_iterator ("Vessels", ec); !ec && it != fs::directory_iterator (); it.increment (ec)) {
+		if (!it->is_directory (ec)) continue;
+		fs::path file = it->path() / "vessel.def";
+		if (!fs::exists (file, ec)) continue;
+		vdef::VesselDef def;
+		std::vector<vdef::Finding> f;
+		if (!vdef::ParseFile (file.generic_string(), def, f)) continue; // (a broken definition: not offered)
+		ClassRec r;
+		r.def = true;
+		r.name = it->path().filename().generic_string();
+		r.label = def.meta.title.empty() ? r.name : def.meta.title + "  (" + r.name + ")";
+		r.description = def.meta.description;
+		if (!def.meta.thumbnail.empty()) {
+			fs::path t = it->path() / def.meta.thumbnail;
+			if (fs::exists (t, ec)) r.thumbnail = t.generic_string();
+		}
+		r.docks = (int)def.docks.size();
+		// the gear: the animation with the legacy key GEAR, else the one a touchdown set's
+		// condition reads; open (1) is down, as the delta-glider's
+		std::string gear;
+		for (const auto &a : def.animations) if (IEq (a.legacyKey, "GEAR")) { gear = a.id; break; }
+		for (size_t k = 0; gear.empty() && k < def.gear.sets.size(); k++) {
+			vdef::Expr e;
+			std::string err;
+			if (def.gear.sets[k].when.empty() || !e.Parse (def.gear.sets[k].when, err)) continue;
+			for (const auto &ch : e.Channels ())
+				if (ch.compare (0, 5, "anim:") == 0 && def.FindAnimation (ch.substr (5))) { gear = ch.substr (5); break; }
+		}
+		if (!gear.empty()) r.gearUp = "ANIM " + gear + " 0.0000 CLOSED", r.gearDown = "ANIM " + gear + " 1.0000 OPEN";
+		// docked at a port: what its capture needs (the animations and switches its
+		// condition reads, open / on)
+		for (const auto &d : def.docks) {
+			std::string lines;
+			vdef::Expr e;
+			std::string err;
+			if (!d.requires_.empty() && e.Parse (d.requires_, err)) {
+				for (const auto &ch : e.Channels ()) {
+					std::string l;
+					if (ch.compare (0, 5, "anim:") == 0) l = "ANIM " + ch.substr (5) + " 1.0000 OPEN";
+					else if (ch.compare (0, 7, "switch:") == 0) l = "SWITCH " + ch.substr (7) + " 1";
+					else if (ch.compare (0, 6, "state:") == 0) l = "STATE " + ch.substr (6) + " 1";
+					if (!l.empty() && lines.find (l) == std::string::npos) lines += (lines.empty() ? "" : "\n  ") + l;
+				}
+			}
+			r.docked.push_back (lines);
+		}
+		found.push_back (r);
+	}
+}
+
+const ScenarioBuilder::ClassRec *ScenarioBuilder::Class (int cls) const
+{
+	return cls >= 0 && cls < (int)classRecs.size() ? &classRecs[cls] : nullptr;
+}
+
+ScenarioBuilder::~ScenarioBuilder ()
+{
+	if (thumb) if (auto *gc = orbiter->GetGraphicsClient()) gc->clbkReleaseSurface ((SURFHANDLE)thumb);
 }
 
 // =======================================================================
@@ -466,7 +551,8 @@ bool ScenarioBuilder::OrbitAngles (const Ship &s, const Body &b, double &lan, do
 
 int ScenarioBuilder::Docks (int cls) const
 {
-	return cls >= 0 && cls < (int)classDocks.size() ? classDocks[cls] : 0;
+	const ClassRec *r = Class (cls);
+	return r ? r->docks : 0;
 }
 
 std::string ScenarioBuilder::ShipText (const Ship &s) const
@@ -542,10 +628,20 @@ std::string ScenarioBuilder::ShipText (const Ship &s) const
 			di += c, docked = true;
 		}
 	if (!di.empty()) out += "  DOCKINFO" + di + "\n";
-	if (const ClassLines *cl = LinesOf (cls)) {
+	if (const ClassRec *cr = Class (s.cls)) {
 		bool down = s.gear == 2 || (s.gear == 0 && landed);
-		if (cl->gearUp) out += std::string ("  ") + (down ? cl->gearDown : cl->gearUp) + "\n";
-		if (docked && cl->docked) out += std::string ("  ") + cl->docked + "\n";
+		if (!cr->gearUp.empty()) out += "  " + (down ? cr->gearDown : cr->gearUp) + "\n";
+		// (docked: what the port it is docked at needs - its own, and those others are docked to)
+		std::vector<int> ports;
+		if (s.where == DOCKED && !landed && s.beside >= 0 && s.beside < (int)ships.size()) ports.push_back (s.port);
+		for (const Ship &o : ships)
+			if (&o != &s && o.where == DOCKED && o.beside >= 0 && o.beside < (int)ships.size() && &ships[o.beside] == &s && !landed) ports.push_back (o.tport);
+		std::string done;
+		for (int pt : ports)
+			if (docked && pt >= 0 && pt < (int)cr->docked.size() && !cr->docked[pt].empty() && done.find (cr->docked[pt]) == std::string::npos) {
+				out += "  " + cr->docked[pt] + "\n";
+				done += cr->docked[pt] + "\n";
+			}
 	}
 	{
 		std::istringstream is (s.extra);
@@ -658,6 +754,16 @@ void ScenarioBuilder::MakeTestScenario ()
 	Ship &ov = add ("OVER", IN_ORBIT);
 	ov.orbitBy = 1, ov.obase = base.base, ov.alt = 350.0, ov.inc = 51.6, ov.passMin = 10.0;
 	ships[3].fuel = 50.0; // (not one on a pad: those are refuelled there)
+	// a ship defined by data (its gear and docked lines from the definition): on the
+	// surface with its gear up; docked to the one beside the orbiter (its nose cone open)
+	int dg = -1;
+	for (int i = 0; i < (int)classes.size(); i++) if (IEq (classes[i], "DGDef")) dg = i;
+	if (dg >= 0) {
+		Ship &dsf = add ("DEFSURF", ON_SURFACE);
+		dsf.cls = dg, dsf.lng = -117.01, dsf.lat = 35.0, dsf.heading = 90.0, dsf.gear = 1;
+		Ship &ddk = add ("DEFDOCK", DOCKED);
+		ddk.cls = dg, ddk.beside = 4;
+	}
 	focus = 3, sel = 3;
 }
 
@@ -798,7 +904,8 @@ void ScenarioBuilder::DrawShip (Ship &s, int idx, float w)
 	Label ("Name", lw);
 	ImGui::InputText ("##sname", s.name, sizeof(s.name), ImGuiInputTextFlags_CharsNoBlank);
 	Label ("Class", lw);
-	Choice ("##class", &s.cls, classes, "(no vessel classes found)");
+	Choice ("##class", &s.cls, classLabels, "(no vessel classes found)");
+	DrawClassInfo (s, w);
 	Label ("In focus", lw);
 	bool f = idx == focus;
 	if (ui::Toggle ("##focus", &f) && f) focus = idx;
@@ -949,8 +1056,8 @@ void ScenarioBuilder::DrawShip (Ship &s, int idx, float w)
 	ui::SectionHeader ("Its state");
 	Label ("Fuel [%]", lw);
 	Number ("##fuel", &s.fuel, "%.0f", 0.0, 100.0);
-	const ClassLines *cl = s.cls < (int)classes.size() ? LinesOf (classes[s.cls]) : nullptr;
-	if (cl && cl->gearUp) {
+	const ClassRec *cr = Class (s.cls);
+	if (cr && !cr->gearUp.empty()) {
 		Label ("Landing gear", lw);
 		static const char *gr[3] = { "As it starts", "Up", "Down" };
 		ui::Segmented ("##gear", gr, 3, &s.gear);
@@ -958,6 +1065,44 @@ void ScenarioBuilder::DrawShip (Ship &s, int idx, float w)
 	Label ("Further lines", lw);
 	ImGui::InputTextMultiline ("##extra", s.extra, sizeof(s.extra), ImVec2(-FLT_MIN, ImGui::GetTextLineHeight () * 3.5f));
 	if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Lines of the ship's scenario block as its class reads them,\none a line (e.g. AIRLOCK 1 1.0000)");
+}
+
+void ScenarioBuilder::DrawClassInfo (const Ship &s, float w)
+{
+	// a class defined by data: its description and thumbnail under the list
+	const ClassRec *cr = Class (s.cls);
+	std::string want = cr ? cr->thumbnail : "";
+	if (want != thumbFor) {
+		auto *gc = orbiter->GetGraphicsClient();
+		if (thumb && gc) gc->clbkReleaseSurface ((SURFHANDLE)thumb);
+		thumb = nullptr, thumbW = thumbH = 0;
+		thumbFor = want;
+		if (!want.empty() && gc) {
+			thumb = gc->clbkLoadSurface (want.c_str(), OAPISURFACE_TEXTURE, true);
+			DWORD tw = 0, th = 0;
+			if (thumb) gc->clbkGetSurfaceSize ((SURFHANDLE)thumb, &tw, &th);
+			thumbW = (int)tw, thumbH = (int)th;
+		}
+	}
+	if (!cr || !cr->def) return;
+	float lw = ui::Px (168);
+	ImGui::Dummy (ImVec2(lw, 0));
+	ImGui::SameLine (lw);
+	ImGui::BeginGroup ();
+	auto *gc = orbiter->GetGraphicsClient();
+	ImTextureID id = (thumb && thumbW && thumbH && gc) ? (ImTextureID)gc->clbkImGuiSurfaceTexture ((SURFHANDLE)thumb) : ImTextureID();
+	if (id) {
+		float tw = std::min (w - lw, ui::Px (240)), th = tw * thumbH / (float)thumbW;
+		ImVec2 p0 = ImGui::GetCursorScreenPos ();
+		ImGui::GetWindowDrawList()->AddImageRounded (ImTextureRef(id), p0, ImVec2(p0.x + tw, p0.y + th), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, ui::Px (6));
+		ImGui::Dummy (ImVec2(tw, th + ui::Px (4)));
+	}
+	if (!cr->description.empty()) {
+		ImGui::PushTextWrapPos (0.0f);
+		ui::TextDim ("%s", cr->description.c_str());
+		ImGui::PopTextWrapPos ();
+	}
+	ImGui::EndGroup ();
 }
 
 ScenarioBuilder::Result ScenarioBuilder::Draw (float x, float y, float w, float h, bool canPreview)

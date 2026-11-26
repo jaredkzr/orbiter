@@ -796,6 +796,12 @@ protected:
 	static int v_get_thrustersound (lua_State *L);
 	static int v_get_thrusterlight (lua_State *L);
 	static int v_get_thrustergimbal (lua_State *L);
+	static int v_get_exhaustlevel (lua_State *L);
+	static int v_set_thrusterplume (lua_State *L);   // (consolidate lane) the setters
+	static int v_set_exhaustplume (lua_State *L);
+	static int v_set_thrustersound (lua_State *L);
+	static int v_add_thrusterlight (lua_State *L);
+	static int v_set_thrustergimbal (lua_State *L);
 	static int v_get_channel (lua_State *L);
 	static int v_set_channel (lua_State *L);
 	static int v_do_action (lua_State *L);

@@ -20,19 +20,19 @@ local function main()
 
 	-- bad definitions are not fatal: a syntax error (the vessel is made
 	-- without its definition), a missing mesh (the vessel has none)
-	os.execute("mkdir -p Vessels/VdefBroken Vessels/VdefNoMesh")
-	local f = io.open("Vessels/VdefBroken/vessel.def", "w")
+	os.execute("mkdir -p TestVessels/VdefBroken TestVessels/VdefNoMesh")
+	local f = io.open("TestVessels/VdefBroken/vessel.def", "w")
 	f:write('{ "format": 1, "class": "VdefBroken", "parts": [ {"id": "a", "mass": 1 ')
 	f:close()
-	f = io.open("Vessels/VdefNoMesh/vessel.def", "w")
+	f = io.open("TestVessels/VdefNoMesh/vessel.def", "w")
 	f:write('{ "format": 1, "class": "VdefNoMesh", "size": 2, "parts": [ {"id": "a", "mesh": "NoSuchMesh", "mass": 100, "inertia": [1, 1, 1]} ] }\n')
 	f:close()
 	-- mass from parts, re-expressed about the centre of gravity: a 100 kg
 	-- part at z = +2 and a 300 kg one at z = -2 have their CG at z = -1; a
 	-- thruster at z = -5 (design) is at -4 about it, the first part's mesh
 	-- (at +2) at +3, a dock at y = 1, z = -1 at y = 1, z = 0
-	os.execute("mkdir -p Vessels/VdefParts")
-	f = io.open("Vessels/VdefParts/vessel.def", "w")
+	os.execute("mkdir -p TestVessels/VdefParts")
+	f = io.open("TestVessels/VdefParts/vessel.def", "w")
 	f:write([[{ "format": 1, "class": "VdefParts", "size": 3,
 	  "parts": [ {"id": "a", "mesh": "ShuttlePB", "pos": [0, 0, 2], "mass": 100, "inertia": [1, 1, 1]},
 	             {"id": "b", "parent": "a", "pos": [0, 0, -2], "mass": 300, "inertia": [1, 1, 1]} ],

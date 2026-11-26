@@ -463,12 +463,12 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.PartsLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED PartsRoundtrip ENVIRONMENT "ORBITER_DAMAGE=1")
 	set_tests_properties(Scenario.PartsWaterTest PROPERTIES TIMEOUT 150 ENVIRONMENT "ORBITER_SEA_WIND=0;ORBITER_DAMAGE=0")
 	# vessel definitions' logic scripts (GenericVesselLogic.cpp): the test
-	# vessel (Tests/VesselLogic, copied to the build tree's Vessels/), hooks,
+	# vessel (Tests/VesselLogic, copied to the build tree's TestVessels/), hooks,
 	# state, channels, the sandbox and its limits; the same with full access;
 	# the state saved and loaded (the save test writes the scenario the load
 	# test runs)
 	foreach(f vessel.def logic.lua helper.lua)
-		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/VesselLogic/VlogicTest/${f} ${ORBITER_BINARY_ROOT_DIR}/Vessels/VlogicTest/${f} COPYONLY)
+		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/VesselLogic/VlogicTest/${f} ${ORBITER_BINARY_ROOT_DIR}/TestVessels/VlogicTest/${f} COPYONLY)
 	endforeach()
 	set_tests_properties(Scenario.VesselLogicTest PROPERTIES TIMEOUT 120 FIXTURES_SETUP VlogicRoundtrip
 		ENVIRONMENT "ORBITER_LOGIC_MAXSTEPS=5;ORBITER_LOGIC_MAXMEM=16;ORBITER_DAMAGE=0")
@@ -619,7 +619,7 @@ if (ORBITER_TEST_EXE)
 		# listening level's compression; measured -23.0, -41.4, -41.6 dBFS) (the definitions copied
 		# into the build tree, not shipped)
 		foreach(cls AudioDefPlain AudioDefTune AudioDefThr)
-			configure_file(${CMAKE_SOURCE_DIR}/Tests/Audio/DefSound/${cls}.def ${ORBITER_BINARY_ROOT_DIR}/Vessels/${cls}/vessel.def COPYONLY)
+			configure_file(${CMAKE_SOURCE_DIR}/Tests/Audio/DefSound/${cls}.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/${cls}/vessel.def COPYONLY)
 		endforeach()
 		configure_file(${CMAKE_SOURCE_DIR}/Tests/Audio/DefSound/AudioDefTune.cfg ${ORBITER_BINARY_ROOT_DIR}/Config/Sound/AudioDefTune.cfg COPYONLY)
 		add_test(
@@ -1165,4 +1165,12 @@ file(MAKE_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}/Testing/logs)
 get_property(_orbiter_tests DIRECTORY PROPERTY TESTS)
 foreach(_t ${_orbiter_tests})
 	set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT "ORBITER_LOG=${ORBITER_BINARY_ROOT_DIR}/Testing/logs/${_t}.log" "ORBITER_NO_SAVE=1")
+endforeach()
+
+# Every test: the tests' own vessel definitions (copied here, or written by
+# their scripts) are in TestVessels/, which only the tests read
+# (ORBITER_VESSEL_PATH): the build's Vessels/ holds the real ships alone
+get_property(_orbiter_tests DIRECTORY PROPERTY TESTS)
+foreach(_t ${_orbiter_tests})
+	set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT "ORBITER_VESSEL_PATH=TestVessels")
 endforeach()

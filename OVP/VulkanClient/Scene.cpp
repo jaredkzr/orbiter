@@ -24,6 +24,8 @@
 #include <chrono>
 #include <random>
 #include <set>
+#include <unordered_map>
+#include <cstdint>
 #include "VObjects.h"
 #include "VkMesh.h"
 #include "VkTexture.h"
@@ -401,7 +403,7 @@ bool Scene::Init ()
 		VECTOR3 o = camPos + mul (camRot, vo), d = mul (camRot, vd);
 		bool found = false;
 		t = maxDist;
-		for (auto &it : visuals) {
+		for (auto &it : Visuals ()) {
 			if (it.second->Id () == owner) continue;
 			double ti;
 			VECTOR3 ni;
@@ -547,6 +549,7 @@ void Scene::Shutdown ()
 	ctx->WaitIdle ();
 	for (auto &it : visuals) gc->UnregisterVisObject (it.first);
 	visuals.clear();
+	visualOrder.clear ();
 	ctx->Drain (); // releases deferred by the visuals use the shared renderers' pools
 	if (tiles) tiles->Shutdown ();
 	tiles.reset();
@@ -1154,6 +1157,19 @@ void Scene::DeleteVisual (OBJHANDLE hObj)
 	if (it == visuals.end()) return;
 	gc->UnregisterVisObject (hObj);
 	visuals.erase (it);
+	OrderVisuals ();
+}
+
+void Scene::OrderVisuals ()
+{
+	std::unordered_map<OBJHANDLE, size_t> rank;
+	DWORD n = oapiGetObjectCount (), nd = oapiGetDebrisCount ();
+	for (DWORD i = 0; i < n; i++) rank[oapiGetObjectByIndex (i)] = i;
+	for (DWORD i = 0; i < nd; i++) rank.emplace (oapiGetDebrisByIndex (i), (size_t)n + i);
+	visualOrder.clear ();
+	for (auto &it : visuals) visualOrder.push_back (&it);
+	auto r = [&](const VisualEntry *e) { auto k = rank.find (e->first); return k != rank.end () ? k->second : SIZE_MAX; };
+	std::stable_sort (visualOrder.begin (), visualOrder.end (), [&](const VisualEntry *a, const VisualEntry *b) { return r (a) < r (b); });
 }
 
 void Scene::Update ()
@@ -1237,8 +1253,9 @@ void Scene::Update ()
 		if (dynamic_cast<VDebris*>(it->second.get()) && !debris.count (it->first)) it = visuals.erase (it);
 		else ++it;
 	}
+	OrderVisuals ();
 
-	for (auto &it : visuals) {
+	for (auto &it : Visuals ()) {
 		if (!joined && std::find (made.begin (), made.end (), it.second.get ()) != made.end ()) join ();
 		it.second->Update();
 	}
@@ -1423,7 +1440,7 @@ void Scene::UpdateCamera ()
 		VECTOR3 dO = n.origin - p.origin;
 		if (p.valid && (dO.x != 0.0 || dO.y != 0.0 || dO.z != 0.0)) {
 			prevCamPos -= dO;
-			for (auto &it : visuals) it.second->ShiftPrev (dO);
+			for (auto &it : Visuals ()) it.second->ShiftPrev (dO);
 			vkframe::Carry c = frameState.FrameCarry ();
 			oapiWriteLogV ("VulkanClient: global frame's origin moved %.6g m: the carry's shift %.6g m (camera's move in G as read %.6g m), |T| %.6g m",
 				length (dO), length (c.shift), length (n.cam - p.cam), c.dist);
@@ -1901,7 +1918,7 @@ bool Scene::WarmUpStep (bool report)
 {
 	frameNo++;
 	bool busy = false;
-	for (auto &it : visuals)
+	for (auto &it : Visuals ())
 		if (VPlanet *vp = dynamic_cast<VPlanet*> (it.second.get ())) busy = vp->WarmUp (report) || busy;
 	return busy;
 }
@@ -1917,7 +1934,7 @@ void Scene::RenderShadows ()
 	// planet surfaces select their tiles and upload data first (transfers
 	// end rendering scopes, and shadow maps are cleared when bound)
 	for (double &m : prepMs) m = 0.0;
-	for (auto &it : visuals) it.second->PrepareFrame ();
+	for (auto &it : Visuals ()) it.second->PrepareFrame ();
 	// (the frame-time log: "prepare" the planets' tiles, scatter, cities and
 	// clouds; its parts "prep terrain" etc. are within it, not added to it)
 	ctx->CpuMark ("prepare");
@@ -1937,7 +1954,7 @@ void Scene::RenderShadows ()
 	VECTOR3 sp = light.pos; // (the light: the Sun, or a star near the camera)
 	auto render = [&](int i, const VECTOR3 &centre, double radius) {
 		shadows[i]->Begin (centre, radius, unit (sp - centre));
-		for (auto &it : visuals) it.second->RenderShadow (*shadows[i]);
+		for (auto &it : Visuals ()) it.second->RenderShadow (*shadows[i]);
 		shadows[i]->End ();
 		shadowValid[i] = true;
 	};
@@ -2360,7 +2377,7 @@ void Scene::BeginFrame ()
 	// engine plumes (reflections march through them)
 	auto tc0 = std::chrono::steady_clock::now ();
 	plumes->BeginFrame (oapiGetSimTime ());
-	for (auto &it : visuals) it.second->CollectPlumes (*plumes);
+	for (auto &it : Visuals ()) it.second->CollectPlumes (*plumes);
 	{
 		// (ORBITER_VK_PROFILE: CPU time of the plume collection, surface tests included)
 		static const bool profile = getenv ("ORBITER_VK_PROFILE") && atoi (getenv ("ORBITER_VK_PROFILE"));
@@ -2376,10 +2393,10 @@ void Scene::BeginFrame ()
 	// crash fireballs (marched as volumes)
 	fireballs->BeginFrame (particles->PxPerRad ());
 	if (fireballs->enabled)
-		for (auto &it : visuals) it.second->CollectFireballs (*fireballs);
+		for (auto &it : Visuals ()) it.second->CollectFireballs (*fireballs);
 	// the hot air of fireballs and site fires (the heat shimmer)
 	if (plumes->shimmer) {
-		for (auto &it : visuals) it.second->CollectHeat (*plumes);
+		for (auto &it : Visuals ()) it.second->CollectHeat (*plumes);
 		if (crashFires) crashFires->CollectHeat (this, *plumes);
 	}
 
@@ -2646,7 +2663,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		if (shadowValid[i]) shadowUniforms (*shadows[i], fu.shadowMat[i], fu.shadowParams[i]);
 	// local light sources, nearest to the camera first
 	std::vector<LightSource> ls;
-	for (auto &it : visuals) it.second->CollectLights (ls);
+	for (auto &it : Visuals ()) it.second->CollectLights (ls);
 	if (crashFires) crashFires->CollectLights (this, ls);
 	// lightning in a gas giant's storms (the flashes of the last frame)
 	for (const VolumetricClouds::Flash &fl : vclouds->Flashes ()) {
@@ -2792,7 +2809,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	// and landing pads
 	std::vector<RunwayGpu> rws;
 	std::vector<PadGpu> pads;
-	for (auto &it : visuals) it.second->CollectGroundMarks (rws, pads);
+	for (auto &it : Visuals ()) it.second->CollectGroundMarks (rws, pads);
 	memcpy (fu.runways, rws.data(), std::min (rws.size(), (size_t)MAX_RUNWAYS) * sizeof(RunwayGpu));
 	memcpy (fu.pads, pads.data(), std::min (pads.size(), (size_t)MAX_PADS) * sizeof(PadGpu));
 }
@@ -2818,7 +2835,7 @@ void Scene::RenderPrepass ()
 	// (planet surfaces were prepared before the shadow maps)
 	vkc::Target sd = ctx->SceneDepthTarget ();
 	ao->BeginPrepass (reuse ? &sd : nullptr);
-	for (auto &it : visuals) {
+	for (auto &it : Visuals ()) {
 		objOwner = it.second->Id ();
 		VECTOR3 v{};
 		if (it.second->Handle ()) oapiGetGlobalVel (it.second->Handle (), &v);
@@ -2954,12 +2971,12 @@ void Scene::RenderProbe ()
 	ctx->BindScene (true);
 	// (no stars: at the probe's resolution they would cover the sky with
 	// speckle, and their reflections are too faint to see)
-	for (auto &it : visuals) it.second->RenderSky ();
-	for (auto &it : visuals)
+	for (auto &it : Visuals ()) it.second->RenderSky ();
+	for (auto &it : Visuals ())
 		if (it.first != hT) it.second->Render (RenderPass::Opaque);
 	ctx->GpuMark ("probe opaque");
 	ctx->BindScene (true);
-	for (auto &it : visuals) // cloud layers (vessel exhaust and glass are left out)
+	for (auto &it : Visuals ()) // cloud layers (vessel exhaust and glass are left out)
 		if (dynamic_cast<VPlanet*>(it.second.get())) it.second->Render (RenderPass::Transparent);
 	ctx->SetSceneRedirect (nullptr, nullptr);
 	probe->StoreFace (f);
@@ -3175,7 +3192,7 @@ void Scene::Render ()
 	stars->SetView (vp);
 
 	std::vector<VObject*> list;
-	for (auto &it : visuals) list.push_back (it.second.get());
+	for (auto &it : Visuals ()) list.push_back (it.second.get());
 
 	// skies of planetary atmospheres, over the stars: their uniforms now
 	// (the scene's shaders read them), the passes after the opaque scene,
@@ -3352,7 +3369,7 @@ VkImageView Scene::ResolveTemporal (VkExtent2D &size)
 	memcpy (prevProj, proj, sizeof(prevProj));
 	prevProj[8] = prevProj[9] = 0.0f;
 	havePrev = true;
-	for (auto &it : visuals) it.second->StorePrev ();
+	for (auto &it : Visuals ()) it.second->StorePrev ();
 	return out;
 }
 

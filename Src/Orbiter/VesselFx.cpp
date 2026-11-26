@@ -272,8 +272,26 @@ void VesselFx::StepGimbals (Vessel *v, double dt)
 		double lvl = 0.0;
 		for (const ThrustSpec *ts : v->m_thrusterGroupDef[grp].ts)
 			lvl = std::max(lvl, std::clamp(ts->level_permanent + ts->level_override, 0.0, 1.0));
+		if (v->m_thrusterGroupDef[grp].ts.empty()) // (no thrusters hold the level: the commands kept for the gimbals)
+			lvl = std::max(lvl, std::clamp(cmdLevel[g] + cmdStep[g], 0.0, 1.0));
 		if (manual) lvl = std::max(lvl, v->modIntf.v->GetManualControlLevel(grp, MANCTRL_ROTMODE));
 		T += axis[g] * lvl;
+		cmdStep[g] = 0.0;
+	}
+	// a rotation group without thrusters: the gimbals' moment is the
+	// autopilots' (Vessel::max_angular_moment), at the thrust they give now
+	for (int g = 0; g < 6; g++) {
+		if (!v->m_thrusterGroupDef[THGROUP_ATT_PITCHUP + g].ts.empty()) continue;
+		double M = 0.0;
+		for (auto &t : th) {
+			const ThrusterRec &r = t.second;
+			if (!r.hasGimbal) continue;
+			const ThrustSpec *ts = (const ThrustSpec*)t.first;
+			VECTOR3 m = crossp(ts->ref, axis[g]);
+			m -= r.nominal * dotp(m, r.nominal);
+			M += ts->maxth0 * std::max(ts->level, 0.05) * sin(r.range) * length(m); // (5% when off: no division by 0)
+		}
+		v->max_angular_moment[g] = M;
 	}
 	double Tn = length(T);
 	for (auto &t : th) {
@@ -286,11 +304,13 @@ void VesselFx::StepGimbals (Vessel *v, double dt)
 		if (Tn > 1e-9 && rr > 1e-6) {
 			// a deflection e (across the thrust) turns the thrust F by F e,
 			// a torque crossp (F e, r): e = crossp (r, T) / |r|^2 gives the
-			// part of T across r (a thruster at the CG turns nothing)
+			// part of T across r (a thruster at the CG turns nothing). The
+			// deflection is as large as that part asks for: a command it
+			// cannot give (a roll for an engine on the roll axis) adds nothing
 			VECTOR3 e = crossp(ts->ref, T) / rr;
 			e -= d0 * dotp(e, d0);
 			double en = length(e);
-			if (en > 1e-9) target = e * (r.range * std::min(1.0, Tn) / en);
+			if (en > 1e-9) target = e * (r.range * std::min(1.0, en * sqrt(rr)) / en);
 		}
 		VECTOR3 step = target - r.defl;
 		double sn = length(step), smax = r.rate > 0.0 ? r.rate * dt : 1e30;
@@ -298,7 +318,34 @@ void VesselFx::StepGimbals (Vessel *v, double dt)
 		r.defl += step;
 		double a = length(r.defl);
 		ts->dir = a > 1e-12 ? Unit(d0 * cos(a) + r.defl * (sin(a) / a)) : d0;
+		// the animations it drives: 0.5 nominal, 0 and 1 at full deflection each way
+		if ((r.animPitch != (UINT)-1 || r.animYaw != (UINT)-1) && r.range > 0.0) {
+			double p, y;
+			GimbalAngles(r, p, y);
+			if (r.animPitch != (UINT)-1) v->SetAnimation(r.animPitch, std::clamp(0.5 + 0.5 * p / r.range, 0.0, 1.0));
+			if (r.animYaw != (UINT)-1) v->SetAnimation(r.animYaw, std::clamp(0.5 + 0.5 * y / r.range, 0.0, 1.0));
+		}
 	}
+}
+
+void VesselFx::GroupCommand (Vessel *v, THGROUP_TYPE g, double level, bool singleStep, bool add)
+{
+	if (g < THGROUP_ATT_PITCHUP || g > THGROUP_ATT_BANKRIGHT || !std::isfinite(level)) return;
+	if (!v->m_thrusterGroupDef[g].ts.empty()) return;
+	int i = g - THGROUP_ATT_PITCHUP;
+	double &x = singleStep ? cmdStep[i] : cmdLevel[i];
+	x = std::clamp(add ? x + level : level, singleStep ? -1.0 : 0.0, 1.0);
+}
+
+void GimbalAngles (const ThrusterRec &r, double &pitch, double &yaw)
+{
+	const VECTOR3 &d0 = r.nominal;
+	VECTOR3 ex = _V(1, 0, 0) - d0 * d0.x;
+	if (length(ex) < 1e-3) ex = _V(0, 0, 1) - d0 * d0.z;
+	VECTOR3 ey = Unit(ex);
+	VECTOR3 ep = crossp(d0, ey);
+	pitch = dotp(r.defl, ep);
+	yaw = dotp(r.defl, ey);
 }
 
 // =======================================================================
@@ -308,6 +355,12 @@ const ThrusterSound *SoundOf (const Vessel *v, THRUSTER_HANDLE th)
 {
 	const ThrusterRec *r = v ? Rec(v, th) : nullptr;
 	return r && r->hasSound ? &r->sound : nullptr;
+}
+
+unsigned SoundGen (const Vessel *v)
+{
+	VesselFx *fx = VesselFx::Fx(v);
+	return fx ? fx->soundGen : 0;
 }
 
 const SoundDecl *SoundDeclOf (const Vessel *v)
@@ -391,7 +444,9 @@ bool VESSEL::GetExhaustPlume (UINT idx, PLUMESPEC *spec) const
 bool VESSEL::SetThrusterSound (THRUSTER_HANDLE th, double level, double pitch, const char *file)
 {
 	if (!vfx::HasThruster(vessel, th)) return false;
-	ThrusterRec &r = VesselFx::Of(vessel, true)->th[th];
+	VesselFx *fx = VesselFx::Of(vessel, true);
+	fx->soundGen++;
+	ThrusterRec &r = fx->th[th];
 	r.hasSound = true;
 	r.sound.level = std::max(0.0, level);
 	r.sound.pitch = std::max(0.01, pitch);
@@ -446,6 +501,35 @@ bool VESSEL::SetThrusterGimbal (THRUSTER_HANDLE th, double range, double rate)
 	r.rate = std::max(0.0, rate);
 	r.nominal = vfx::Unit(ts->dir);
 	r.defl = _V(0, 0, 0);
+	return true;
+}
+
+bool VESSEL::SetThrusterGimbalAnim (THRUSTER_HANDLE th, UINT pitchAnim, UINT yawAnim)
+{
+	if (!vfx::HasThruster(vessel, th)) return false;
+	ThrusterRec &r = VesselFx::Of(vessel, true)->th[th];
+	r.animPitch = pitchAnim;
+	r.animYaw = yawAnim;
+	return true;
+}
+
+bool VESSEL::GetThrusterGimbalAnim (THRUSTER_HANDLE th, UINT *pitchAnim, UINT *yawAnim) const
+{
+	const ThrusterRec *r = vfx::Rec(vessel, th);
+	if (!r || !r->hasGimbal) return false;
+	if (pitchAnim) *pitchAnim = r->animPitch;
+	if (yawAnim) *yawAnim = r->animYaw;
+	return true;
+}
+
+bool VESSEL::GetThrusterGimbalAngles (THRUSTER_HANDLE th, double *pitch, double *yaw) const
+{
+	const ThrusterRec *r = vfx::Rec(vessel, th);
+	if (!r || !r->hasGimbal) return false;
+	double p, y;
+	vfx::GimbalAngles(*r, p, y);
+	if (pitch) *pitch = p;
+	if (yaw) *yaw = y;
 	return true;
 }
 
@@ -589,6 +673,9 @@ void ApplyDef (VESSEL *v, const vdef::VesselDef &def, const std::map<std::string
 		}
 		if (x.gimbal.given) {
 			v->SetThrusterGimbal(th, x.gimbal.range * RAD, x.gimbal.rate * RAD);
+			auto anim = [&](const std::string &id) { auto a = anims.find(id); return id.empty() || a == anims.end() ? (UINT)-1 : a->second; };
+			UINT ap = anim(x.gimbal.animPitch), ay = anim(x.gimbal.animYaw);
+			if (ap != (UINT)-1 || ay != (UINT)-1) v->SetThrusterGimbalAnim(th, ap, ay);
 			nGimbal++;
 		}
 	}
@@ -652,17 +739,18 @@ void ExportFx (const VESSEL *cv, vdef::VesselDef &d, std::vector<std::string> &n
 		for (UINT i : exhausts[k]) { PLUMESPEC s; v->GetExhaustPlume(i, &s); ps.push_back(s); }
 		bool agree = true;
 		for (size_t i = 1; i < ps.size(); i++) if (!same(ps[i], ps[0])) agree = false;
+		// (a key that is "auto", the default, is left out, as the canonical writer does)
+		auto put = [](vdef::json &bag, const char *k, const vdef::json &j) { if (!vdef::fx::IsAuto(j)) bag[k] = j; };
 		if (ps.empty() || agree) {
-			t.extra["plume"] = vdef::fx::PlumeJson(PlumeOf(ps.empty() ? Clean(nullptr) : ps[0]));
+			put(t.extra, "plume", vdef::fx::PlumeJson(PlumeOf(ps.empty() ? Clean(nullptr) : ps[0])));
 		} else {
-			t.extra["plume"] = "auto";
 			for (size_t i = 0; i < ps.size() && i < t.exhausts.size(); i++)
-				t.exhausts[i].extra["plume"] = vdef::fx::PlumeJson(PlumeOf(ps[i]));
+				put(t.exhausts[i].extra, "plume", vdef::fx::PlumeJson(PlumeOf(ps[i])));
 		}
 		// sound
 		vdef::fx::Sound s;
 		if (const ThrusterSound *ts = SoundOf(vv, th)) { s.given = true; s.level = ts->level; s.pitch = ts->pitch; s.file = ts->file; }
-		t.extra["sound"] = vdef::fx::SoundJson(s);
+		put(t.extra, "sound", vdef::fx::SoundJson(s));
 		// light
 		vdef::fx::Light l;
 		double inten = 1.0;
@@ -680,7 +768,7 @@ void ExportFx (const VESSEL *cv, vdef::VesselDef &d, std::vector<std::string> &n
 			for (DWORD i = 0; i < v->LightEmitterCount(); i++)
 				if (v->GetLightEmitter(i) == le) lightIds.push_back("light" + std::to_string(i + 1));
 		}
-		t.extra["light"] = vdef::fx::LightJson(l);
+		put(t.extra, "light", vdef::fx::LightJson(l));
 		// gimbal (the nominal direction, not the deflected one)
 		double range, rate;
 		if (v->GetThrusterGimbal(th, &range, &rate)) {
