@@ -1804,7 +1804,8 @@ public:
 	 *   is a FORCE_AND_MOMENT one
 	 * \note Its orientation, centre of pressure, chord, area and aspect
 	 *   ratio are kept. A callback's context is no longer used (a Lua
-	 *   airfoil's function stays referenced until the airfoil is deleted).
+	 *   airfoil's small context and its function reference are then not
+	 *   released).
 	 */
 	bool SetAirfoilTable (AIRFOILHANDLE hAirfoil, const AIRFOILTABLE &tbl, std::string *err = 0) const;
 
