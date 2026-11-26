@@ -204,6 +204,13 @@ namespace {
 		  << "BEGIN_SHIPS\n" << name << ":" << h.cls << "\n";
 		if (h.env == ORBIT) o << "  STATUS Orbiting Earth\n" << ORBIT_STATE;
 		else o << "  STATUS Landed Earth\n  POS " << HANGAR_LNG << " " << HANGAR_LAT << "\n  HEADING " << HANGAR_HDG << "\n";
+		// (its tanks as the definition fills them: without TANK lines a
+		// scenario's vessel starts empty, and a test fire shows nothing)
+		char buf[128];
+		for (const auto &t : h.doc.def.tanks) {
+			snprintf (buf, sizeof(buf), "  TANK %s %.3f\n", t.id.c_str(), t.initial);
+			o << buf;
+		}
 		o << "END\nEND_SHIPS\n";
 		return o.good () ? path : std::string ();
 	}

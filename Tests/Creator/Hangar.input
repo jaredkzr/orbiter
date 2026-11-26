@@ -16,6 +16,7 @@ lua function thy (i) return ship ():get_thrusterpos (ship ():get_thrusterhandle 
 lua check ("class", ship ():get_classname () == "CreatorEdit", ship ():get_classname ())
 lua check ("thrusters", ship ():get_thrustercount () == 16, tostring (ship ():get_thrustercount ()))
 lua check ("no rcs", ship ():get_groupthrustercount (THGROUP.ATT_PITCHUP) == 0, "pitch up group not empty")
+lua check ("tanks filled", ship ():get_totalpropellantmass () > 700, string.format ("%.0f kg of fuel", ship ():get_totalpropellantmass ()))
 
 # Auto RCS: the twelve groups from where the thrusters push
 click "@hangar.cat.Groups"
