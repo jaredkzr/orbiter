@@ -99,7 +99,9 @@ bool Instrument_Planner::Update (double upDTscale)
 	if (transfer::Planner *pl = Planner ()) {
 		transfer::Status st = pl->GetStatus ();
 		if (st.serial != lastSerial) {
-			// switch to the page of the result
+			// switch to the page of the result (the job that made it: in a
+			// fixed-step run it is done before this MFD ever sees it running)
+			if (st.done != transfer::Status::IDLE) lastJob = st.done;
 			bool routes = pl->GetRoute ().valid;
 			if (lastJob == transfer::Status::SEARCH && page == PG_SETUP) page = routes ? PG_ROUTE : PG_CHART;
 			if (lastJob == transfer::Status::SEARCH && routes && page == PG_CHART) page = PG_ROUTE;

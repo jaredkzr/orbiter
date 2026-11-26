@@ -239,6 +239,7 @@ namespace transfer {
 		float progress = 0.0f;            ///< 0..1
 		std::string message;              ///< last result or error
 		unsigned int serial = 0;          ///< incremented with each new result
+		Job done = IDLE;                  ///< the job whose result the serial last counted (IDLE: another change)
 	};
 
 	// ===================================================================

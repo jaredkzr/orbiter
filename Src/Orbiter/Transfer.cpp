@@ -520,6 +520,7 @@ void Planner::Start (Status::Job job, std::function<void()> work)
 		if (!status.message.empty() && !abort)
 			oapiWriteLogV ("Transfer planner (%s): %s", vessel->Name(), status.message.c_str());
 		if (!planPending) { // (else when the simulation thread has applied the plan)
+			status.done = status.job;
 			status.job = Status::IDLE;
 			status.serial++;
 		}
@@ -830,6 +831,7 @@ void Planner::Select (double dep, double tof)
 		bodies->Ejection (s, td.MJD1 + 120.0 / DAY);
 		selected = s;
 		Launches (*bodies, s, launch);
+		status.done = Status::IDLE;
 		status.serial++;
 		return;
 	}
@@ -839,6 +841,7 @@ void Planner::Select (double dep, double tof)
 		bodies->Ejection (s, td.MJD1 + 120.0 / DAY);
 		selected = s;
 		Launches (*bodies, s, launch);
+		status.done = Status::IDLE;
 		status.serial++;
 	}
 }
@@ -853,13 +856,14 @@ void Planner::UpdateLaunch ()
 	Solution s;
 	if (!route.valid && selected.valid && bodies->Evaluate (selected.dep, selected.tof, s)) selected = s;
 	Launches (*bodies, selected, launch);
+	status.done = Status::IDLE;
 	status.serial++;
 }
 
 void Planner::SelectLaunch (int i)
 {
 	std::lock_guard<std::mutex> lock (mtx);
-	if (i >= 0 && i < (int)launch.opp.size()) launch.sel = i, status.serial++;
+	if (i >= 0 && i < (int)launch.opp.size()) launch.sel = i, status.done = Status::IDLE, status.serial++;
 }
 
 LaunchPlan Planner::Launch () const { std::lock_guard<std::mutex> lock (mtx); return launch; }
@@ -2188,6 +2192,7 @@ void Planner::Clear ()
 		if (i >= 0) vessel->DelManeuverNode ((DWORD)i);
 	}
 	plan = Plan ();
+	status.done = Status::IDLE;
 	status.serial++;
 }
 
@@ -2237,6 +2242,7 @@ void Planner::Update ()
 				}
 			}
 			plan = pendingPlan;
+			status.done = status.job;
 			status.job = Status::IDLE;
 			status.serial++;
 		}
