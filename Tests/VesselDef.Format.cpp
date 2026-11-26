@@ -6,6 +6,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include "VesselDef.h"
 #include "VesselDefLogic.h"
+#include "VesselDefExpr.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -208,14 +209,179 @@ TEST_CASE("Airfoil models are checked", "[VesselDef]")
 	CHECK_THAT(Write(d), ContainsSubstring("\"stallDeg\": 12"));
 }
 
+// ---------------------------------------------------------------------
+// Stage 2: behaviour as data
+
+static const char *BEHAVIOUR = R"({
+  "format": 1, "class": "Gull",
+  "parts": [ {"id": "core", "mesh": "DG/deltaglider", "mass": 1000, "inertia": [1, 1, 1]} ],
+  "tanks": [ {"id": "main", "capacity": 100} ],
+  "thrusters": [ {"id": "m", "pos": [0, 0, -2], "dir": [0, 0, 1], "thrust": 1000, "isp": 3000, "tank": "main"} ],
+  "groups": {"main": ["m"], "user": {"ullage": ["m"]}},
+  "aero": {"dragElements": [ {"id": "gear", "factor": 0.8, "ref": [0, -1, 0], "channel": "anim:gear"} ]},
+  "gear": {"sets": [
+    {"id": "wheels", "when": "anim:gear >= 1", "nosewheelSteering": true, "points": [
+      {"pos": [0, -2, 2], "stiffness": 1e6, "damping": 1e5}, {"pos": [-1, -2, -1], "stiffness": 1e6, "damping": 1e5},
+      {"pos": [1, -2, -1], "stiffness": 1e6, "damping": 1e5}]},
+    {"id": "belly", "points": [
+      {"pos": [0, -1, 2], "stiffness": 1e6, "damping": 1e5}, {"pos": [-1, -1, -1], "stiffness": 1e6, "damping": 1e5},
+      {"pos": [1, -1, -1], "stiffness": 1e6, "damping": 1e5}]} ]},
+  "docks": [ {"id": "nose", "pos": [0, 0, 3], "dir": [0, 0, 1], "rot": [0, 1, 0], "requires": "anim:cone >= 1"} ],
+  "lights": [ {"id": "nav", "type": "beacon", "pos": [1, 0, 0], "on": "switch:nav"},
+              {"id": "glow", "type": "point", "pos": [0, 0, -3], "intensity": "group:main"} ],
+  "animations": [
+    {"id": "gear", "initial": 1, "start": 1, "duration": 6, "sound": "gear", "legacyKey": "GEAR", "components": [
+      {"part": "core", "groups": ["NWheelStrut1", 101], "type": "rotate", "ref": [0, -1, 8.5], "axis": [1, 0, 0], "angle": -95, "range": [0.3, 1]} ]},
+    {"id": "cone", "duration": 20, "components": []},
+    {"id": "radar", "duration": 4, "loop": true, "components": []} ],
+  "switches": [ {"id": "nav", "label": "Navigation lights"}, {"id": "land", "positions": 3, "initial": 2} ],
+  "actions": [
+    {"id": "gear", "label": "Gear", "key": "G", "do": {"toggle": "gear"}, "enabledWhen": "!contact || anim:gear >= 1", "event": "GEAR"},
+    {"id": "lights", "key": ["Ctrl+N", "Shift+Num 0"], "do": [ {"toggle": "switch:nav"}, {"set": "switch:land", "value": 0} ]},
+    {"id": "spin", "key": "Alt+R", "do": {"play": "radar"}},
+    {"id": "ullage", "do": {"thrusterGroup": "ullage", "level": 1}},
+    {"id": "mode", "do": {"set": "state:mode", "value": 2}} ],
+  "logic": {"state": [ {"id": "mode", "type": "int", "default": 1} ]}
+})";
+
+TEST_CASE("Channel expressions parse and evaluate", "[VesselDef][Expr]")
+{
+	std::map<std::string, double> v{{"anim:gear", 0.5}, {"landed", 1}, {"switch:nav", 0}, {"alt", -3}};
+	auto eval = [&](const std::string &t) {
+		Expr e; std::string err;
+		REQUIRE(e.Parse(t, err));
+		return e.Eval([&](int i) { return v[e.Channels()[i]]; });
+	};
+	CHECK(eval("anim:gear") == 0.5);
+	CHECK(eval("anim:gear >= 0.5") == 1);
+	CHECK(eval("anim:gear > 0.5") == 0);
+	CHECK(eval("!landed") == 0);
+	CHECK(eval("!landed || anim:gear >= 1") == 0);
+	CHECK(eval("landed && (switch:nav == 0)") == 1);
+	CHECK(eval("alt < -2.5 && alt != -3.1") == 1);
+	CHECK(eval("-alt") == 3);
+	CHECK(eval("true && !false") == 1);
+	Expr e; std::string err;
+	CHECK(e.Parse("", err));
+	CHECK(e.Empty());
+	CHECK_FALSE(e.Parse("anim:gear >=", err));
+	CHECK_FALSE(e.Parse("(landed", err));
+	CHECK_FALSE(e.Parse("a = b", err));
+	CHECK_THAT(err, ContainsSubstring("a = b"));
+	REQUIRE(e.Parse("anim:gear >= 1 && anim:gear >= 0 || landed", err));
+	CHECK(e.Channels().size() == 2); // (each channel once)
+}
+
+TEST_CASE("Key names", "[VesselDef][Keys]")
+{
+	Key k; std::string err;
+	REQUIRE(ParseKey("G", k, err));
+	CHECK((k.code == 0x22 && !k.ctrl && !k.alt && !k.shift));
+	REQUIRE(ParseKey("Ctrl+B", k, err));
+	CHECK((k.code == 0x30 && k.ctrl));
+	CHECK(KeyLabel(k) == "Ctrl+B");
+	REQUIRE(ParseKey("shift+num 0", k, err));
+	CHECK((k.code == 0x52 && k.shift));
+	CHECK(KeyLabel(k) == "Shift+Num 0");
+	REQUIRE(ParseKey("Num +", k, err));
+	CHECK((k.code == 0x4E && !k.shift));
+	REQUIRE(ParseKey("NUMPAD7", k, err));
+	CHECK(k.code == 0x47);
+	REQUIRE(ParseKey("Alt+Ctrl+F12", k, err));
+	CHECK((k.code == 0x58 && k.ctrl && k.alt));
+	CHECK(KeyLabel(k) == "Ctrl+Alt+F12");
+	CHECK_FALSE(ParseKey("Hyper+G", k, err));
+	CHECK_FALSE(ParseKey("Banana", k, err));
+}
+
+TEST_CASE("Mesh group labels", "[VesselDef][Labels]")
+{
+	auto l = ReadMeshGroupLabels(std::string(SOURCE_DIR) + "/Src/Vessel/DeltaGlider/Meshes/deltaglider.msh");
+	// (as the DG's generated meshres.h: GRP_NWheelStrut1 97, GRP_LUAileron1 30, GRP_NConeDock 51)
+	CHECK(l["NWheelStrut1"] == 97);
+	CHECK(l["LUAileron1"] == 30);
+	CHECK(l["NConeDock"] == 51);
+	CHECK(ReadMeshGroupLabels("/no/such/file.msh").empty());
+}
+
+TEST_CASE("Behaviour parses, validates and writes back", "[VesselDef][Behaviour]")
+{
+	VesselDef d;
+	std::vector<Finding> f;
+	REQUIRE(Parse(BEHAVIOUR, d, f));
+	Validate(d, f);
+	for (const auto &x : f) INFO(ToString(x));
+	CHECK_FALSE(HasErrors(f));
+	REQUIRE(d.animations.size() == 3);
+	CHECK(*d.animations[0].duration == 6);
+	CHECK(d.animations[0].legacyKey == "GEAR");
+	CHECK(d.animations[0].components[0].groupLabels == std::vector<std::string>{"NWheelStrut1"});
+	CHECK(d.animations[0].components[0].groups == std::vector<int>{101});
+	CHECK(d.lights[0].onWhen == "switch:nav");
+	CHECK(d.lights[1].intensityChannel == "group:main");
+	CHECK(d.docks[0].requires_ == "anim:cone >= 1");
+	CHECK(*d.gear.sets[0].nosewheelSteering);
+	REQUIRE(d.actions.size() == 5);
+	CHECK(d.actions[1].keys.size() == 2);
+	CHECK(d.actions[1].effects.size() == 2);
+	CHECK(d.actions[3].effects[0].op == "thrusterGroup");
+	CHECK(*d.actions[3].effects[0].value == 1);
+	CHECK(States(d).size() == 1);
+	CHECK(States(d)[0].value == 1);
+	// written back: the same definition
+	VesselDef d2;
+	std::vector<Finding> f2;
+	REQUIRE(Parse(Write(d), d2, f2));
+	CHECK(Write(d2) == Write(d));
+	CHECK_THAT(Write(d), ContainsSubstring("\"on\": \"switch:nav\""));
+	CHECK_THAT(Write(d), ContainsSubstring("\"groups\": [101, \"NWheelStrut1\"]"));
+	CHECK_THAT(Write(d), ContainsSubstring("\"key\": [\"Ctrl+N\", \"Shift+Num 0\"]"));
+	CHECK_THAT(Write(d), ContainsSubstring("\"thrusterGroup\": \"ullage\""));
+	CHECK(d2.actions[3].effects[0].value == 1.0);
+}
+
+TEST_CASE("Behaviour errors name the element", "[VesselDef][Behaviour]")
+{
+	std::string t = BEHAVIOUR;
+	auto sub = [&](const std::string &a, const std::string &b) { size_t p = t.find(a); REQUIRE(p != std::string::npos); t.replace(p, a.size(), b); };
+	sub("\"channel\": \"anim:gear\"", "\"channel\": \"anim:gears\"");
+	sub("\"when\": \"anim:gear >= 1\"", "\"when\": \"anim:gear >=\"");
+	sub("\"requires\": \"anim:cone >= 1\"", "\"requires\": \"bogus:x\"");
+	sub("\"key\": \"Alt+R\"", "\"key\": \"Alt+Banana\"");
+	sub("{\"toggle\": \"gear\"}", "{\"toggle\": \"nogear\"}");
+	sub("{\"set\": \"switch:land\", \"value\": 0}", "{\"set\": \"switch:noland\", \"value\": 0}");
+	sub("\"thrusterGroup\": \"ullage\"", "\"thrusterGroup\": \"nogroup\"");
+	sub("\"sound\": \"gear\"", "\"sound\": \"klaxon\"");
+	sub("\"positions\": 3, \"initial\": 2", "\"positions\": 3, \"initial\": 5");
+	VesselDef d;
+	std::vector<Finding> f;
+	REQUIRE(Parse(t, d, f));
+	Validate(d, f);
+	CHECK(HasPath(f, Finding::ERROR, "aero/dragElements/gear/channel"));
+	CHECK(HasPath(f, Finding::ERROR, "gear/sets/wheels/when"));
+	CHECK(HasPath(f, Finding::ERROR, "docks/nose/requires"));
+	CHECK(HasPath(f, Finding::ERROR, "actions/spin/key"));
+	CHECK(HasPath(f, Finding::ERROR, "actions/gear/do"));
+	CHECK(HasPath(f, Finding::ERROR, "actions/lights/do/#1"));
+	CHECK(HasPath(f, Finding::ERROR, "actions/ullage/do/thrusterGroup"));
+	CHECK(HasPath(f, Finding::ERROR, "animations/gear/sound"));
+	CHECK(HasPath(f, Finding::ERROR, "switches/land/initial"));
+	// an action without "do"
+	VesselDef d2;
+	std::vector<Finding> f2;
+	Parse(R"({"format": 1, "class": "X", "parts": [{"id": "a", "mass": 1}], "actions": [{"id": "x", "key": "G"}]})", d2, f2);
+	CHECK(HasPath(f2, Finding::ERROR, "actions/x/do"));
+}
+
 TEST_CASE("The logic block is checked", "[VesselDef][Logic]")
 {
 	const char *good = R"({"format": 1, "class": "X", "parts": [{"id": "a", "mass": 1, "inertia": [1, 1, 1]}],
 	  "aero": {"airfoils": [ {"id": "wing", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
 	     "model": {"type": "lua", "fn": "vlift"}} ]},
+	  "actions": [ {"id": "ap", "key": "Ctrl+A", "do": {"lua": "autopilot"}} ],
 	  "logic": {"script": "logic.lua", "hooks": ["prestep", "drawhud", "savestate"],
 	            "state": [ {"id": "mode", "type": "int", "default": 2}, {"id": "on", "type": "bool", "default": true},
-	                       {"id": "label", "type": "string", "default": "x y"}, {"id": "t", "saved": false} ]}})";
+	                       {"id": "t", "saved": false} ]}})";
 	VesselDef d;
 	std::vector<Finding> f;
 	REQUIRE(Parse(good, d, f));
@@ -229,27 +395,22 @@ TEST_CASE("The logic block is checked", "[VesselDef][Logic]")
 	CHECK(lg.hooks[HOOK_PRESTEP]);
 	CHECK(lg.hooks[HOOK_DRAWHUD]);
 	CHECK_FALSE(lg.hooks[HOOK_POSTSTEP]);
-	REQUIRE(lg.state.size() == 4);
+	REQUIRE(lg.state.size() == 3);
 	CHECK(lg.state[0].type == LogicState::INT);
 	CHECK(lg.state[0].num == 2);
 	CHECK(lg.state[1].num == 1);
-	CHECK(lg.state[2].str == "x y");
-	CHECK(lg.state[3].type == LogicState::NUMBER);
-	CHECK_FALSE(lg.state[3].saved);
-	// STATE line values
-	CHECK(LogicStateValueText(lg.state[0], 2, "") == "2");
-	CHECK(LogicStateValueText(lg.state[1], 0, "") == "0");
-	CHECK(LogicStateValueText(lg.state[2], 0, "a b") == "a b");
-	CHECK(LogicStateValueText(lg.state[3], 0.1, "") == "0.10000000000000001");
+	CHECK(lg.state[2].type == LogicState::NUMBER);
+	CHECK_FALSE(lg.state[2].saved);
 	// the block is kept as written
 	CHECK_THAT(Write(d), ContainsSubstring("\"hooks\": [\"prestep\", \"drawhud\", \"savestate\"]"));
 
 	const char *bad = R"({"format": 1, "class": "X", "parts": [{"id": "a", "mass": 1, "inertia": [1, 1, 1]}],
 	  "aero": {"airfoils": [ {"id": "wing", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
 	     "model": {"type": "lua"}} ]},
+	  "actions": [ {"id": "ap", "key": "Ctrl+A", "do": {"lua": "not a name"}} ],
 	  "logic": {"script": "../other/logic.lua", "hooks": ["prestep", "nosuchhook"], "extra": 1,
 	            "state": [ {"id": "mode", "type": "int", "default": 2.5}, {"id": "mode"}, {"id": "2x"},
-	                       {"id": "s", "type": "string", "default": "a\nb"}, {"id": "q", "type": "quaternion"} ]}})";
+	                       {"id": "s", "type": "string"}, {"id": "q", "type": "quaternion"} ]}})";
 	VesselDef b;
 	f.clear();
 	REQUIRE(Parse(bad, b, f));
@@ -261,7 +422,8 @@ TEST_CASE("The logic block is checked", "[VesselDef][Logic]")
 	CHECK(HasPath(f, Finding::ERROR, "logic/state/mode/default"));
 	CHECK(HasPath(f, Finding::ERROR, "logic/state/mode"));      // duplicate
 	CHECK(HasPath(f, Finding::ERROR, "logic/state/2x/id"));
-	CHECK(HasPath(f, Finding::ERROR, "logic/state/s/default"));
+	CHECK(HasPath(f, Finding::ERROR, "logic/state/s/type"));
+	CHECK(HasPath(f, Finding::ERROR, "actions/ap/do/lua"));
 	CHECK(HasPath(f, Finding::ERROR, "logic/state/q/type"));
 	CHECK(HasPath(f, Finding::ERROR, "aero/airfoils/wing/model/fn"));
 
@@ -269,12 +431,14 @@ TEST_CASE("The logic block is checked", "[VesselDef][Logic]")
 	const char *noscript = R"({"format": 1, "class": "X", "parts": [{"id": "a", "mass": 1, "inertia": [1, 1, 1]}],
 	  "aero": {"airfoils": [ {"id": "wing", "orientation": "vertical", "ref": [0, 0, 0], "chord": 2, "area": 2, "aspect": 2.5,
 	     "model": {"type": "lua", "fn": "vlift"}} ]},
+	  "actions": [ {"id": "ap", "key": "Ctrl+A", "do": {"lua": "autopilot"}} ],
 	  "logic": {"state": [ {"id": "mode", "type": "int"} ]}})";
 	VesselDef c;
 	f.clear();
 	REQUIRE(Parse(noscript, c, f));
 	Validate(c, f);
 	CHECK(HasPath(f, Finding::ERROR, "aero/airfoils/wing/model"));
+	CHECK(HasPath(f, Finding::ERROR, "actions/ap/do"));
 	CHECK_FALSE(HasPath(f, Finding::ERROR, "logic"));
 	Logic lc;
 	CHECK(ParseLogic(c, lc, f));

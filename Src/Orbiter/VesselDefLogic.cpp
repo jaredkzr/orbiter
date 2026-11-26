@@ -28,7 +28,6 @@ const char *LogicStateTypeName (LogicState::Type t)
 	switch (t) {
 	case LogicState::INT: return "int";
 	case LogicState::BOOL: return "bool";
-	case LogicState::STRING: return "string";
 	default: return "number";
 	}
 }
@@ -117,8 +116,7 @@ bool ParseLogic (const VesselDef &def, Logic &out, std::vector<Finding> &f)
 				if (type == "number") st.type = LogicState::NUMBER;
 				else if (type == "int") st.type = LogicState::INT;
 				else if (type == "bool") st.type = LogicState::BOOL;
-				else if (type == "string") st.type = LogicState::STRING;
-				else err(p + "/type", "unknown type \"" + type + "\" (number, int, bool, string)");
+				else err(p + "/type", "unknown type \"" + type + "\" (number, int, bool)");
 				if (s.contains("default") && !s["default"].is_null()) {
 					const json &d = s["default"];
 					switch (st.type) {
@@ -133,13 +131,6 @@ bool ParseLogic (const VesselDef &def, Logic &out, std::vector<Finding> &f)
 					case LogicState::BOOL:
 						if (!d.is_boolean()) err(p + "/default", "must be true or false");
 						else st.num = d.get<bool>() ? 1 : 0;
-						break;
-					case LogicState::STRING:
-						if (!d.is_string()) err(p + "/default", "must be a string");
-						else {
-							st.str = d.get<std::string>();
-							if (st.str.find_first_of("\r\n") != std::string::npos) err(p + "/default", "must be one line");
-						}
 						break;
 					}
 				}
@@ -168,6 +159,15 @@ void ValidateLogic (const VesselDef &def, std::vector<Finding> &f)
 	ParseLogic(def, lg, f);
 	if (lg.present && lg.script.empty() && lg.state.empty())
 		f.push_back({Finding::INFO, "logic", "neither a script nor state: the block does nothing"});
+	// actions whose effect is a function of the logic script
+	for (const auto &a : def.actions)
+		for (size_t i = 0; i < a.effects.size(); i++) {
+			const ActionEffect &e = a.effects[i];
+			if (e.op != "lua") continue;
+			std::string p = "actions/" + a.id + "/do" + (a.doList ? "/#" + std::to_string(i) : "");
+			if (!IsName(e.target)) f.push_back({Finding::ERROR, p + "/lua", "the name of a function of the logic script"});
+			if (lg.script.empty()) f.push_back({Finding::ERROR, p, "a \"lua\" effect needs a logic script (logic.script)"});
+		}
 	// airfoils whose coefficients are a function of the logic script
 	for (const auto &a : def.aero.airfoils) {
 		if (!a.model.is_object() || a.model.value("type", "") != "lua") continue;
@@ -176,17 +176,6 @@ void ValidateLogic (const VesselDef &def, std::vector<Finding> &f)
 			f.push_back({Finding::ERROR, p + "/fn", "missing (the name of a function of the logic script)"});
 		if (lg.script.empty())
 			f.push_back({Finding::ERROR, p, "a \"lua\" model needs a logic script (logic.script)"});
-	}
-}
-
-std::string LogicStateValueText (const LogicState &s, double num, const std::string &str)
-{
-	char buf[64];
-	switch (s.type) {
-	case LogicState::INT: snprintf(buf, sizeof(buf), "%.0f", num); return buf;
-	case LogicState::BOOL: return num != 0 ? "1" : "0";
-	case LogicState::STRING: return str;
-	default: snprintf(buf, sizeof(buf), "%.17g", num); return buf;
 	}
 }
 

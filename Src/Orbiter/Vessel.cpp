@@ -292,7 +292,14 @@ bool Vessel::OpenClassConfig (ifstream &cfgfile)
 	// a vessel definition wins; a cfg beside it is optional (and not fatal
 	// when missing)
 	defPath = generic_vessel::DefPath (classname ? classname : name.c_str());
-	if (defPath.empty()) return OpenConfigFile (cfgfile);
+	if (defPath.empty()) {
+		// (no definition and no cfg: not fatal; a plain vessel with the
+		// default caps, and an error in the log)
+		if (OpenConfigFile (cfgfile)) return true;
+		LOGOUT_ERR ("Vessel %s: no class configuration for class %s: the vessel is created as a plain vessel with default parameters",
+			name.c_str(), classname ? classname : name.c_str());
+		return true;
+	}
 	char cbuf[256];
 	snprintf (cbuf, sizeof (cbuf), "Vessels\\%s", classname ? classname : name.c_str());
 	cfgfile.open (g_pOrbiter->ConfigPath (cbuf));
@@ -5989,8 +5996,10 @@ void Vessel::CollectHulls (const StateVectors &s, std::vector<collision::HullRef
 
 void Vessel::CollectFreePorts (const StateVectors &s, std::vector<collision::Port> &ports) const
 {
+	// (a port that does not capture - auto capture off, e.g. a definition's
+	// closed nose cone - is solid: no docking clearance about it)
 	for (DWORD i = 0; i < ndock; i++)
-		if (!dock[i]->mate && !PortLost (i)) ports.push_back (PortState (s, i));
+		if (!dock[i]->mate && !PortLost (i) && dock[i]->autodock) ports.push_back (PortState (s, i));
 }
 
 void Vessel::DockRefused (DWORD port, Vessel *mate, DWORD mateport, int reason, double value, double limit)

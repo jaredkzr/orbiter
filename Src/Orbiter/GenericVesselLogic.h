@@ -4,8 +4,9 @@
 // The logic of a generic vessel (Doc/VesselDef.md, "Logic"): an optional
 // Lua script beside the definition (logic.script) for the behaviour data
 // cannot express - autopilots, custom systems, HUD - with the hooks it
-// lists, and the state the definition declares (logic.state), saved as
-// STATE <id> <value> lines.
+// lists. It reads and writes the vessel's channels (the behaviour's:
+// GenericBehaviour.cpp), declared state among them (state:<id>), and runs
+// the definition's {"lua": fn} action effects.
 //
 // One Lua interpreter per vessel, made only if the block names a script
 // (the ScriptVessel machinery: an interpreter of LuaInline, the vessel API
@@ -30,12 +31,12 @@ namespace vdef { struct VesselDef; }
 
 namespace generic_vessel {
 
-// Named values a logic script reads and writes with channel(name): the
-// definition's channels (plan 4.2: anim:<id>, thruster:<id>, group:<name>,
-// tank:<id>, switch:<id>, state:<id>, landed, dynp, alt, ...). The logic
-// has a built-in source for the names it can resolve itself (see
-// GenericVesselLogic.cpp, "Channels"); the vessel's channel registry, when
-// there is one, is set with VesselLogic::SetChannelSource and asked first.
+// Named values a logic script reads and writes with channel(name) and
+// state: the vessel's channels (Doc/VesselDef.md, "Channels": anim:<id>,
+// switch:<id>, state:<id>, thruster:<id>, group:<name>, tank:<id>,
+// dock:<id>, landed, dynp, alt, ...). The GenericVessel passes its
+// behaviour's; names it does not set (thruster:, group:, tank:) and a few
+// flight values it does not have the logic resolves itself.
 class ChannelSource {
 public:
 	virtual ~ChannelSource () {}
@@ -50,7 +51,8 @@ public:
 // frame; cg is the shift to Orbiter's vessel frame.
 struct LogicIds {
 	std::map<std::string, const void*> thrusters, tanks, docks, attachments,
-		airfoils, surfaces, beacons, lights;  // handles (beacons: BEACONLIGHTSPEC*, lights: LightEmitter*)
+		airfoils, surfaces, beacons, lights,  // handles (beacons: BEACONLIGHTSPEC*, lights: LightEmitter*)
+		userGroups;                           // user thruster groups by name
 	std::map<std::string, int> anims, meshes; // animation and mesh indices
 	double cg[3] = {0, 0, 0};
 	template<class M> static void Copy (const M &from, std::map<std::string, const void*> &to)
@@ -61,13 +63,13 @@ struct LogicIds {
 
 class VesselLogic {
 public:
-	// The logic of a definition: nullptr if it has no logic block, or the
-	// block is not valid (logged). An interpreter is made only if the block
-	// names a script; a script that fails to load leaves the state, without
-	// hooks (logged). Called at the end of clbkSetClassCaps: makes the "lua"
-	// airfoils, then calls the setclasscaps hook.
+	// The logic of a definition: nullptr if it has no logic block or no
+	// script, or the block is not valid (logged). A script that fails to
+	// load leaves the vessel without hooks (logged). Called at the end of
+	// clbkSetClassCaps, after the behaviour is made: makes the "lua"
+	// airfoils (into ids.airfoils), then calls the setclasscaps hook.
 	static std::unique_ptr<VesselLogic> Create (VESSEL *v, const vdef::VesselDef &def,
-		const std::string &defPath, LogicIds &ids);
+		const std::string &defPath, LogicIds &ids, ChannelSource *channels);
 	~VesselLogic ();
 
 	// ---- the vessel's callbacks
@@ -81,20 +83,14 @@ public:
 	int ConsumeDirectKey (char *kstate);
 	void DockEvent (int dock, OBJHANDLE mate);
 	int Generic (int msgid, int prm, void *context);
-	// STATE lines (declared state), then the script's savestate
+	// the script's own lines (savestate), after the behaviour's
 	void SaveState (FILEHANDLE scn);
-	// true if the line was the logic's: a STATE line of a declared state, or
-	// a line the script's loadstate took
+	// true if the script's loadstate took the line
 	bool LoadStateLine (const char *line);
+	// an action's {"lua": fn} effect: fn(action, playback)
+	void RunAction (const std::string &fn, const std::string &action, bool playback);
 
-	// ---- declared state (logic.state), also without a script
-	bool HasState (const std::string &id) const;
-	bool GetState (const std::string &id, double &value) const;      // number, int, bool (0/1)
-	bool SetState (const std::string &id, double value);             // false: unknown id or a string
-	bool GetStateText (const std::string &id, std::string &value) const; // any type, as a STATE line writes it
-
-	// ---- channels
-	void SetChannelSource (ChannelSource *src) { channels = src; }
+	// ---- channels (the source's first)
 	bool GetChannel (const std::string &name, double &value);
 	bool SetChannel (const std::string &name, double value);
 

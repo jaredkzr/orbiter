@@ -10,6 +10,7 @@
 #include "Vessel.h"
 #include "Config.h"
 #include "Platform.h"
+#include "GenericVessel.h"
 #include <fstream>
 #include <algorithm>
 #include <cctype>
@@ -308,7 +309,9 @@ void DlgKeyHelp::Display ()
 	struct Shown { std::string title; const char *icon; std::vector<std::pair<std::string,std::string>> rows; };
 	std::vector<Shown> all;
 	if (g_focusobj && !g_focusobj->Destroyed ()) {
-		const auto &vk = VesselKeys (g_focusobj->ClassName ());
+		// (a vessel defined by data: its actions' keys; else the class's .keys file)
+		std::vector<std::pair<std::string,std::string>> dk;
+		const auto &vk = generic_vessel::KeyHelp ((OBJHANDLE)g_focusobj, dk) ? dk : VesselKeys (g_focusobj->ClassName ());
 		if (!vk.empty ()) all.push_back ({std::string (g_focusobj->ClassName ()) + " (this vessel)", ICON_LC_ROCKET, vk});
 	}
 	for (auto &g : groups) {

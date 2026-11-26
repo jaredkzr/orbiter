@@ -28,13 +28,14 @@ enum LogicHook {
 extern const char *const LOGIC_HOOK_NAMES[HOOK_COUNT];
 int LogicHookIndex (const std::string &name); // -1: unknown
 
-// A declared state variable (logic.state[])
+// A declared state variable (logic.state[]; checked here while the
+// declarations live in the logic block - the behaviour reads them with
+// vdef::States and owns their values and STATE lines)
 struct LogicState {
-	enum Type { NUMBER, INT, BOOL, STRING };
+	enum Type { NUMBER, INT, BOOL };
 	std::string id;
 	Type type = NUMBER;
-	double num = 0;        // the default (NUMBER, INT, BOOL as 0/1)
-	std::string str;       // the default (STRING)
+	double num = 0;        // the default (BOOL as 0/1)
 	bool saved = true;     // written to the scenario (STATE <id> <value>)
 };
 const char *LogicStateTypeName (LogicState::Type t);
@@ -52,12 +53,9 @@ struct Logic {
 // errors (findings say where); no block: true and present = false.
 bool ParseLogic (const VesselDef &def, Logic &out, std::vector<Finding> &findings);
 
-// Check the logic block and what refers to it (airfoil models of type
-// "lua"); called by Validate.
+// Check the logic block and what refers to it (airfoil models and action
+// effects of type "lua"); called by Validate.
 void ValidateLogic (const VesselDef &def, std::vector<Finding> &findings);
-
-// A STATE line's value for a state variable (as written to a scenario)
-std::string LogicStateValueText (const LogicState &s, double num, const std::string &str);
 
 } // namespace vdef
 

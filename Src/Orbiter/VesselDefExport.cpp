@@ -9,6 +9,8 @@
 #include "Vessel.h"
 #include "VesselDef.h"
 #include "VesselDefAero.h"
+#include "VesselDefExpr.h"
+#include "Orbiter.h"
 #include "Log.h"
 #include "Config.h"
 #include <cmath>
@@ -19,6 +21,8 @@
 #include <sstream>
 
 using namespace vdef;
+
+extern Orbiter *g_pOrbiter;
 
 namespace {
 
@@ -89,6 +93,7 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 	// ---- parts: the whole vessel's mass in the root, one part per mesh
 	VECTOR3 pmi; GetPMI(pmi);
 	std::vector<std::string> meshPart(v->nmesh); // mesh index -> part id
+	std::vector<std::map<int, std::string>> meshLabels(v->nmesh); // mesh index -> its group labels (by group index)
 	{
 		Part core;
 		core.id = "core";
@@ -110,6 +115,10 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 				continue;
 			}
 			std::string vis = VisName(ml->vismode);
+			{ // (animations name groups by LABEL where the mesh file has them)
+				for (const auto &l : ReadMeshGroupLabels(g_pOrbiter->MeshPath(name.c_str())))
+					if (!meshLabels[i].count(l.second)) meshLabels[i][l.second] = l.first;
+			}
 			if (!rootMesh) {
 				core.mesh = name; core.pos = V3(ml->meshofs); core.visibility = vis;
 				meshPart[i] = core.id;
@@ -264,6 +273,7 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 		Animation a;
 		a.id = "anim" + std::to_string(i);
 		a.initial = anim[i].defstate;
+		if (anim[i].state != anim[i].defstate) a.start = anim[i].state; // (the state as at export)
 		for (UINT j = 0; j < anim[i].ncomp; j++) {
 			const ANIMATIONCOMP *ac = anim[i].comp[j];
 			const MGROUP_TRANSFORM *tr = ac->trans;
@@ -278,7 +288,13 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 			}
 			if (tr->mesh < meshPart.size() && !meshPart[tr->mesh].empty()) k.part = meshPart[tr->mesh];
 			else if (tr->mesh != (UINT)-1) { note(tag + ": its mesh " + std::to_string(tr->mesh) + " is not in the definition"); continue; }
-			if (tr->grp) for (UINT g = 0; g < tr->ngrp; g++) k.groups.push_back((int)tr->grp[g]);
+			if (tr->grp) for (UINT g = 0; g < tr->ngrp; g++) {
+				// a group's LABEL if its mesh file has one (stable across mesh edits), else its index
+				const std::map<int, std::string> *ml = tr->mesh < meshLabels.size() ? &meshLabels[tr->mesh] : nullptr;
+				auto li = ml ? ml->find((int)tr->grp[g]) : std::map<int, std::string>::const_iterator();
+				if (ml && li != ml->end()) k.groupLabels.push_back(li->second);
+				else k.groups.push_back((int)tr->grp[g]);
+			}
 			switch (tr->Type()) {
 			case MGROUP_TRANSFORM::ROTATE: {
 				const MGROUP_ROTATE *r = (const MGROUP_ROTATE*)tr;
@@ -304,7 +320,7 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 		}
 		d.animations.push_back(a);
 	}
-	if (nanim) note("animations: their states and what moves them (keys, logic) are behaviour (stage 2)");
+	if (nanim) note("animations: components and states as at export; what moves them (keys, speeds, logic: the def's duration and actions) is the module's code");
 
 	// ---- aero
 	// (a Lua vessel's airfoil functions are sampled too: they run in the

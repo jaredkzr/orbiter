@@ -3971,11 +3971,48 @@ OAPIFUNC void oapiReplayCinematic (bool on);
 OAPIFUNC void oapiSetAutoCapture(DOCKHANDLE hDock, bool enable);
 
 /**
+ * \brief Starts or stops the flight recorder (fork addition).
+ * \param on true: start recording (Flights/<name>/, and the playback
+ *   scenario Scenarios/Playback/<name>.scn); false: stop
+ * \param name the recording's name (NULL: the recorder dialog's, or the
+ *   scenario's); an existing recording of that name is replaced
+ * \return false while a playback runs, or if the recording could not start.
+ */
+OAPIFUNC bool oapiSetRecorder (bool on, const char *name = NULL);
+
+/**
 * \brief Get the vessel a docking port belongs to.
 * \param hDock dock handle
 * \return Vessel owning the docking port.
 */
 OAPIFUNC OBJHANDLE oapiGetDockOwner(DOCKHANDLE hDock);
+
+/**
+ * \brief A value of a vessel defined by data (Vessels/<Class>/vessel.def,
+ *   Doc/VesselDef.md): one of its channels (fork addition).
+ * \param hVessel vessel handle
+ * \param name channel name: anim:<id>, switch:<id>, state:<id>,
+ *   thruster:<id>, group:<name>, tank:<id>, dock:<id>, or landed,
+ *   contact, dynp, alt, mach, airspeed
+ * \param value receives the value
+ * \return false if the vessel is not a definition's, or the name unknown.
+ */
+OAPIFUNC bool oapiVesselChannel (OBJHANDLE hVessel, const char *name, double *value);
+
+/**
+ * \brief Sets a channel of a vessel defined by data (fork addition):
+ *   anim:<id> sets the animation's target (it moves there at its speed);
+ *   switch:<id> and state:<id> take the value at once.
+ * \return false if the vessel is not a definition's, or the channel cannot be set.
+ */
+OAPIFUNC bool oapiSetVesselChannel (OBJHANDLE hVessel, const char *name, double value);
+
+/**
+ * \brief Runs an action of a vessel defined by data, as if its key were
+ *   pressed (its enabledWhen applies; it is recorded) (fork addition).
+ * \return false if there is no such action, or it is not enabled now.
+ */
+OAPIFUNC bool oapiVesselAction (OBJHANDLE hVessel, const char *action);
 
 /**
  * \brief Returns the position of the current focus object in the global reference frame.

@@ -1,7 +1,7 @@
 // The test vessel of Scenario.VesselLogicTest (Tests/VesselLogic; copied to
 // the build tree's Vessels/ by Tests/CMakeLists.txt): a ShuttlePB with a
-// logic script that uses every hook, declared state of each type, channels,
-// a Lua airfoil and a module beside it.
+// logic script that uses every hook, declared state, channels, a Lua
+// airfoil, a Lua action and a module beside it.
 {
   "format": 1,
   "class": "VlogicTest",
@@ -22,6 +22,7 @@
     { "id": "lamp", "type": "spot", "pos": [0, -1, 2], "dir": [0, -0.3, 1], "range": 100, "umbra": 20, "penumbra": 40, "on": false } ],
   "animations": [ { "id": "door", "components": [
     { "part": "core", "groups": [2], "type": "rotate", "ref": [0, 0, 0], "axis": [1, 0, 0], "angle": 10 } ] } ],
+  "actions": [ { "id": "ping", "label": "Ping the logic", "key": "P", "do": { "lua": "on_ping" } } ],
   "logic": {
     "script": "logic.lua",
     "hooks": ["setclasscaps", "postcreation", "prestep", "poststep", "navprocess", "drawhud",
@@ -29,16 +30,11 @@
     "state": [
       { "id": "pre", "type": "int" },
       { "id": "post", "type": "int" },
-      { "id": "phase", "type": "string", "default": "none" },
-      { "id": "sandbox", "type": "string" },
-      { "id": "ids", "type": "string" },
       { "id": "ratio", "type": "number", "default": 0.5 },
       { "id": "armed", "type": "bool", "default": false },
       { "id": "keys", "type": "int" },
+      { "id": "pings", "type": "int" },
       { "id": "navseen", "type": "int" },
       { "id": "hud", "type": "int" },
-      { "id": "limits", "type": "string" },
-      { "id": "custom", "type": "string" },
-      { "id": "channels", "type": "string" },
       { "id": "scratch", "type": "number", "default": 7, "saved": false } ] }
 }

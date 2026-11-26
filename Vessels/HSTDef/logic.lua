@@ -4,7 +4,7 @@
 -- the three animations); this script keeps the sample's behaviour: the
 -- hi-gain antenna, the telescope hatch and the solar arrays open and close
 -- on Ctrl+1, Ctrl+2 and Ctrl+3 at the sample's speeds. Their status and
--- position are the definition's declared state (logic.state), saved as
+-- position are the definition's declared state (state:<id> channels), saved as
 -- STATE lines instead of the sample's ANT, HATCH and FOLD lines, which are
 -- still read (loadstate).
 

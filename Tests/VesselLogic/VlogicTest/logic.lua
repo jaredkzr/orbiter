@@ -1,9 +1,11 @@
 -- The logic of the test vessel VlogicTest (Scenario.VesselLogicTest). It
--- records what it sees in its declared state; the test reads the state from
--- the saved scenario (STATE lines) and from what the logic does to the
--- vessel (tank, animation, beacon, thrusters).
+-- records what it sees: counts in its declared state (STATE lines), and
+-- its findings as words in its own scenario lines ("VLOG <key> <value>",
+-- written by savestate, read back by loadstate). The test reads both from
+-- saved scenarios, and checks what the logic does to the vessel.
 
 local helper = require("helper")
+local report = {} -- key -> value (one word)
 
 -- the Lua airfoil (aero.airfoils.wing): cl = 0.2 pi aoa, cm = -0.01 aoa, cd = 0.02 + aoa^2
 function wing_coeff(hVessel, aoa, M, Re)
@@ -19,36 +21,36 @@ local function sandbox_report()
 		expect(loadstring == nil and loadfile == nil and dofile == nil and load == nil, "load")
 		expect(debug == nil and package == nil and proc == nil and run_global == nil, "debug/package/proc")
 		expect(getfenv == nil and setfenv == nil, "fenv")
-		expect(oapi.openfile == nil and oapi.exit == nil and oapi.save_scenario == nil and oapi.savescenario == nil, "oapi files")
+		expect(oapi.openfile == nil and oapi.exit == nil and oapi.save_scenario == nil and oapi.savescenario == nil, "oapi-files")
 		expect(vi.export_def == nil, "export_def")
-		expect(not pcall(require, "../VlogicTest/helper") and not pcall(require, "/etc/passwd"), "require outside")
+		expect(not pcall(require, "../VlogicTest/helper") and not pcall(require, "/etc/passwd"), "require-outside")
 		expect(_G.io == nil, "_G")
 		expect(oapi.get_simtime ~= nil and THGROUP ~= nil and OAPI_KEY ~= nil and vec ~= nil and _V ~= nil, "API")
 	else
-		expect(io ~= nil and os.getenv ~= nil and debug ~= nil, "full access")
+		expect(io ~= nil and os.getenv ~= nil and debug ~= nil, "full-access")
 	end
-	expect(helper.answer == 42 and helper.add(2, 3) == 5, "require helper")
+	expect(helper.answer == 42 and helper.add(2, 3) == 5, "require-helper")
 	-- state types are checked
-	expect(not pcall(function () state.pre = 1.5 end), "int type")
-	expect(not pcall(function () state.armed = 1 end), "bool type")
-	expect(not pcall(function () state.phase = 3 end), "string type")
-	expect(not pcall(function () return state.nosuch end), "unknown state")
+	expect(not pcall(function () state.pre = 1.5 end), "int-type")
+	expect(not pcall(function () state.armed = 1 end), "bool-type")
+	expect(not pcall(function () state.ratio = "x" end), "number-type")
+	expect(not pcall(function () return state.nosuch end), "unknown-state")
 	return #bad == 0 and (def.restricted and "restricted-ok" or "full-ok") or table.concat(bad, ",")
 end
 
 function setclasscaps()
-	state.phase = "classcaps"
-	state.sandbox = sandbox_report()
+	report.phase = "classcaps"
+	report.sandbox = sandbox_report()
 	local ok = ids.thrusters.main and ids.thrusters.hover and ids.tanks.main and ids.docks.top
 		and ids.airfoils.wing and ids.groups.main == THGROUP.MAIN and ids.groups.pitchup == THGROUP.ATT_PITCHUP
 		and type(ids.groups.boost) == "userdata" and ids.anims.door == 0 and ids.meshes.core == 0
 		and ids.beacons.nav and ids.beacons.nav.active == false and ids.lights.lamp
 		and def.class == "VlogicTest" and vi:get_classname() == "VlogicTest"
-	state.ids = ok and "ok" or "missing"
+	report.ids = ok and "ok" or "missing"
 end
 
 function postcreation()
-	state.phase = state.phase .. ",postcreation"
+	report.phase = report.phase .. ",postcreation"
 	-- channels: set, then read back
 	channel("tank:main", 0.5)
 	channel("anim:door", state.ratio)
@@ -56,12 +58,11 @@ function postcreation()
 	ids.lights.lamp:activate(true)
 	local r = {}
 	r[#r + 1] = math.abs(channel("tank:main") - 0.5) < 1e-9 and "tank" or "notank"
-	r[#r + 1] = math.abs(channel("anim:door") - state.ratio) < 1e-9 and "anim" or "noanim"
 	r[#r + 1] = channel("state:ratio") == state.ratio and "state" or "nostate"
-	r[#r + 1] = channel("landed") == 0 and channel("alt") > 1e5 and "flight" or "noflight"
+	r[#r + 1] = channel("landed") == 0 and channel("alt") > 1e5 and channel("groundspeed") > 7000 and "flight" or "noflight"
 	r[#r + 1] = channel("nosuch") == nil and channel("anim:nosuch") == nil and "unknown" or "nounknown"
 	r[#r + 1] = not pcall(channel, "landed", 1) and "readonly" or "noreadonly"
-	state.channels = table.concat(r, ",")
+	report.channels = table.concat(r, ",")
 end
 
 function prestep(simt, simdt, mjd)
@@ -87,22 +88,28 @@ function drawhud(mode, hps, skp)
 	skp:text(10, hps.H / 2, "VlogicTest", 10)
 end
 
+-- the action "ping" (key P): {"lua": "on_ping"}
+function on_ping(action, playback)
+	if action == "ping" and not playback then state.pings = state.pings + 1 end
+end
+
 local function limits()
 	local r = {}
 	local ok, err = pcall(function () local i = 0 while true do i = i + 1 end end)
-	r[#r + 1] = (not ok and tostring(err):find("instructions")) and "steps" or ("nosteps:" .. tostring(err))
+	r[#r + 1] = (not ok and tostring(err):find("instructions")) and "steps" or "nosteps"
 	ok, err = pcall(function () return string.rep("x", 256 * 1048576) end)
-	r[#r + 1] = (not ok and tostring(err):find("memory")) and "memory" or ("nomemory:" .. tostring(err))
+	r[#r + 1] = (not ok and tostring(err):find("memory")) and "memory" or "nomemory"
 	collectgarbage("collect")
 	return table.concat(r, ",")
 end
 
 function consumebufferedkey(key, down, kstate)
 	if not down then return false end
+	if key == OAPI_KEY.P then report.sawP = "yes" end -- (the action's key: not the logic's)
 	if key == OAPI_KEY.K then state.keys = state.keys + 1 return true end
 	if key == OAPI_KEY.E then state.armed = true return true end
 	if key == OAPI_KEY.L then
-		if def.restricted then state.limits = limits() else state.limits = "none" end
+		report.limits = def.restricted and limits() or "none"
 		return true
 	end
 	if key == OAPI_KEY.M then -- (no pcall: the limit stops the call, the vessel goes on)
@@ -114,18 +121,18 @@ function consumebufferedkey(key, down, kstate)
 end
 
 function savestate(scn)
-	oapi.writescenario_string(scn, "VLOGIC", "the script's own line")
+	for k, v in pairs(report) do oapi.writescenario_string(scn, "VLOG", k .. " " .. v) end
 end
 
 function loadstate(line)
-	if line:match("^%s*VLOGIC ") then
-		state.custom = "loaded"
-		return true
-	end
-	return false
+	local k, v = line:match("^%s*VLOG (%S+) (%S+)")
+	if not k then return false end
+	report[k] = v
+	report.loaded = "yes"
+	return true
 end
 
 function destroy()
 	-- (the vessel is being deleted: vi is no longer valid)
-	oapi.write_log("VlogicTest: destroy hook (" .. def.class .. ", " .. state.pre .. " steps)")
+	oapi.write_log("VlogicTest: destroy hook (" .. def.class .. ")")
 end

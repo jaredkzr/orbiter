@@ -662,6 +662,7 @@ protected:
 	static int oapi_openfile (lua_State* L);
 	static int oapi_closefile (lua_State* L);
 	static int oapi_savescenario (lua_State* L);
+	static int oapi_set_recorder (lua_State* L);
 	static int oapi_writeline (lua_State* L);
 	// static int oapi_writelog (lua_State * L);    // see oapiWriteLog(lua_State* L) above!
 	// static int oapi_writelogv (lua_State * L);
@@ -790,6 +791,9 @@ protected:
 	static int v_get_particlestreamcount (lua_State *L);
 	static int v_get_particlestreaminfo (lua_State *L);
 	static int v_export_def (lua_State *L);
+	static int v_get_channel (lua_State *L);
+	static int v_set_channel (lua_State *L);
+	static int v_do_action (lua_State *L);
 	static int v_get_partat (lua_State *L);
 	static int v_break_part (lua_State *L);
 	static int v_add_maneuvernode (lua_State *L);

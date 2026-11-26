@@ -1147,6 +1147,7 @@ public:
 	const BEACONLIGHTSPEC *GetBeacon (DWORD idx) const;
 
 	inline VESSEL *GetModuleInterface () { return modIntf.v; }
+	inline bool DefCreated () const { return modIntf.defCreated; } // a GenericVessel (Vessels/<Class>/vessel.def)
 	// Return module interface for vessel. Guaranteed to exist even if the
 	// vessle class isn't managed by a module
 

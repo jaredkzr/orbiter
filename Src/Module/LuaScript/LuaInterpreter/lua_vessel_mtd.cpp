@@ -267,6 +267,9 @@ void Interpreter::LoadVesselAPI ()
 		{"get_particlestreamcount", v_get_particlestreamcount},
 		{"get_particlestreaminfo", v_get_particlestreaminfo},
 		{"export_def", v_export_def},
+		{"get_channel", v_get_channel},
+		{"set_channel", v_set_channel},
+		{"do_action", v_do_action},
 		{"get_partat", v_get_partat},
 		{"break_part", v_break_part},
 		{"add_maneuvernode", v_add_maneuvernode},
@@ -1674,6 +1677,67 @@ int Interpreter::v_export_def (lua_State *L)
 		p += len + (e ? 1 : 0);
 	}
 	return 2;
+}
+
+/***
+A channel of a vessel defined by data (fork addition; Doc/VesselDef.md,
+"Channels"): anim:<id>, switch:<id>, state:<id>, thruster:<id>,
+group:<name>, tank:<id>, dock:<id>, or landed, contact, dynp, alt, mach,
+airspeed.
+
+@function get_channel
+@tparam string name channel name
+@treturn number value (nil if the vessel is not a definition's, or the name unknown)
+*/
+int Interpreter::v_get_channel (lua_State *L)
+{
+	static const char *funcname = "get_channel";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	const char *name = luaL_checkstring(L, 2);
+	double val;
+	if (oapiVesselChannel(v->GetHandle(), name, &val)) lua_pushnumber(L, val);
+	else lua_pushnil(L);
+	return 1;
+}
+
+/***
+Set a channel of a vessel defined by data (fork addition): anim:<id> sets
+the animation's target (it moves there at its speed), switch:<id> and
+state:<id> take the value at once.
+
+@function set_channel
+@tparam string name channel name
+@tparam number value
+@treturn bool true if set
+*/
+int Interpreter::v_set_channel (lua_State *L)
+{
+	static const char *funcname = "set_channel";
+	AssertMtdMinPrmCount(L, 3, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	const char *name = luaL_checkstring(L, 2);
+	double val = luaL_checknumber(L, 3);
+	lua_pushboolean(L, oapiSetVesselChannel(v->GetHandle(), name, val));
+	return 1;
+}
+
+/***
+Run an action of a vessel defined by data, as if its key were pressed
+(fork addition): its enabledWhen applies, and it is recorded.
+
+@function do_action
+@tparam string id action id
+@treturn bool true if it ran (false: no such action, or not enabled now)
+*/
+int Interpreter::v_do_action (lua_State *L)
+{
+	static const char *funcname = "do_action";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	const char *id = luaL_checkstring(L, 2);
+	lua_pushboolean(L, oapiVesselAction(v->GetHandle(), id));
+	return 1;
 }
 
 int Interpreter::v_get_partinfo (lua_State *L)

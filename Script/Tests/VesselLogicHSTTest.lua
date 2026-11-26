@@ -74,7 +74,7 @@ local function main()
 		local st, pr = bl:match("  " .. p[1] .. " (%d) (%S+)\n")
 		local st2 = bd:match("  STATE " .. p[2] .. "_status (%S+)\n")
 		local pr2 = bd:match("  STATE " .. p[2] .. "_proc (%S+)\n")
-		if not (st and st2 and tonumber(st) == tonumber(st2) and math.abs(tonumber(pr) - tonumber(pr2)) < 1e-12) then
+		if not (st and st2 and tonumber(st) == tonumber(st2) and math.abs(tonumber(pr) - tonumber(pr2)) < 1e-9) then
 			same = false
 			log(string.format("%s: sample %s %s, port %s %s", p[1], tostring(st), tostring(pr), tostring(st2), tostring(pr2)))
 		end

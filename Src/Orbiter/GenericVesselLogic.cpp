@@ -30,14 +30,16 @@
 //   environment reads through to the interpreter's globals (io, os,
 //   require, package, debug, ...); no limits.
 //
-// Channels. channel(name) asks the vessel's channel source (when the
-// behaviour work sets one), then the built-in names resolved here: state:<id>,
-// anim:<id>, thruster:<id>, group:<name>, tank:<id> (fill 0..1), and the
-// flight values landed, alt, dynp, mach, airspeed, groundspeed, aoa.
+// Channels. channel(name) and state.<id> (= channel "state:<id>", typed as
+// the definition declares it) ask the vessel's channels (the behaviour's);
+// what they do not set or have, the logic resolves here: setting
+// thruster:<id>, group:<name> (level) and tank:<id> (fill 0..1), and
+// reading groundspeed and aoa.
 
 #include "GenericVesselLogic.h"
 #include "VesselDef.h"
 #include "VesselDefLogic.h"
+#include "VesselDefExpr.h"
 #include "Log.h"
 #include "VesselAPI.h"
 #include <algorithm>
@@ -201,11 +203,9 @@ struct VesselLogic::Impl {
 	VESSEL *v = nullptr;
 	std::string cls, dir;
 	vdef::Logic lg;
-	std::vector<double> num;              // state values (lg.state order)
-	std::vector<std::string> str;
+	std::vector<vdef::StateDecl> states;  // declared state (types; the values are the channels')
 	LogicIds ids;
 	std::map<std::string, THGROUP_TYPE> groupType;
-	std::map<std::string, THGROUP_HANDLE> userGroup;
 
 	// the interpreter (a script only)
 	INTERPRETERHANDLE hInterp = 0;
@@ -215,6 +215,7 @@ struct VesselLogic::Impl {
 	bool live = false;                    // the script loaded; hooks are called
 	bool hookOn[HOOK_COUNT] = {};
 	int nerr[HOOK_COUNT] = {};
+	int nerrAction = 0;
 	long long steps = 0, maxSteps = 0;   // instructions in this call, the limit
 	// the interpreter's memory: its allocator, wrapped (restricted: a limit
 	// while the script runs; an allocation over it fails as a Lua error)
@@ -229,7 +230,7 @@ struct VesselLogic::Impl {
 
 	int StateIndex (const std::string &id) const
 	{
-		for (size_t i = 0; i < lg.state.size(); i++) if (lg.state[i].id == id) return (int)i;
+		for (size_t i = 0; i < states.size(); i++) if (states[i].id == id) return (int)i;
 		return -1;
 	}
 	const char *Name () const { return v ? v->GetName() : "?"; }
@@ -272,12 +273,11 @@ int StateGet (lua_State *L)
 	VesselLogic::Impl *d = (VesselLogic::Impl*)lua_touserdata(L, lua_upvalueindex(1));
 	const char *id = luaL_checkstring(L, 2);
 	int i = d->StateIndex(id);
-	if (i < 0) return luaL_error(L, "state: no \"%s\" in the definition's logic.state", id);
-	switch (d->lg.state[i].type) {
-	case LogicState::BOOL: lua_pushboolean(L, d->num[i] != 0); break;
-	case LogicState::STRING: lua_pushstring(L, d->str[i].c_str()); break;
-	default: lua_pushnumber(L, d->num[i]);
-	}
+	double x = 0;
+	if (i < 0 || !d->self->GetChannel(std::string("state:") + id, x))
+		return luaL_error(L, "state: no \"%s\" declared in the definition", id);
+	if (d->states[i].type == "bool") lua_pushboolean(L, x != 0);
+	else lua_pushnumber(L, x);
 	return 1;
 }
 
@@ -286,29 +286,18 @@ int StateSet (lua_State *L)
 	VesselLogic::Impl *d = (VesselLogic::Impl*)lua_touserdata(L, lua_upvalueindex(1));
 	const char *id = luaL_checkstring(L, 2);
 	int i = d->StateIndex(id);
-	if (i < 0) return luaL_error(L, "state: no \"%s\" in the definition's logic.state", id);
-	const LogicState &s = d->lg.state[i];
-	switch (s.type) {
-	case LogicState::NUMBER:
-		if (lua_type(L, 3) != LUA_TNUMBER) return luaL_error(L, "state.%s: a number expected", id);
-		d->num[i] = lua_tonumber(L, 3);
-		break;
-	case LogicState::INT: {
-		double x = lua_type(L, 3) == LUA_TNUMBER ? lua_tonumber(L, 3) : NAN;
-		if (!(x == std::floor(x))) return luaL_error(L, "state.%s: an integer expected", id);
-		d->num[i] = x;
-		} break;
-	case LogicState::BOOL:
+	if (i < 0) return luaL_error(L, "state: no \"%s\" declared in the definition", id);
+	const std::string &type = d->states[i].type;
+	double x;
+	if (type == "bool") {
 		if (lua_type(L, 3) != LUA_TBOOLEAN) return luaL_error(L, "state.%s: true or false expected", id);
-		d->num[i] = lua_toboolean(L, 3) ? 1 : 0;
-		break;
-	case LogicState::STRING: {
-		if (lua_type(L, 3) != LUA_TSTRING) return luaL_error(L, "state.%s: a string expected", id);
-		std::string v = lua_tostring(L, 3);
-		if (v.find_first_of("\r\n") != std::string::npos) return luaL_error(L, "state.%s: one line expected", id);
-		d->str[i] = v;
-		} break;
+		x = lua_toboolean(L, 3) ? 1 : 0;
+	} else {
+		if (lua_type(L, 3) != LUA_TNUMBER) return luaL_error(L, "state.%s: a number expected", id);
+		x = lua_tonumber(L, 3);
+		if (type == "int" && x != std::floor(x)) return luaL_error(L, "state.%s: an integer expected", id);
 	}
+	if (!d->self->SetChannel(std::string("state:") + id, x)) return luaL_error(L, "state.%s: not set", id);
 	return 0;
 }
 
@@ -506,7 +495,7 @@ void VesselLogic::Impl::PushIds ()
 	// groups: the standard ones by type (THGROUP.*), user groups by handle
 	lua_newtable(L);
 	for (const auto &g : groupType) { lua_pushnumber(L, g.second); lua_setfield(L, -2, g.first.c_str()); }
-	for (const auto &g : userGroup) { lua_pushlightuserdata(L, g.second); lua_setfield(L, -2, g.first.c_str()); }
+	for (const auto &g : ids.userGroups) { lua_pushlightuserdata(L, (void*)g.second); lua_setfield(L, -2, g.first.c_str()); }
 	lua_setfield(L, -2, "groups");
 	// lights: the API's light emitter objects (vi:get_lightemitter)
 	lua_newtable(L);
@@ -664,53 +653,42 @@ VesselLogic::~VesselLogic ()
 	if (d->hInterp) oapiDelInterpreter(d->hInterp);
 }
 
-std::unique_ptr<VesselLogic> VesselLogic::Create (VESSEL *v, const vdef::VesselDef &def, const std::string &defPath, LogicIds &ids)
+std::unique_ptr<VesselLogic> VesselLogic::Create (VESSEL *v, const vdef::VesselDef &def, const std::string &defPath, LogicIds &ids, ChannelSource *channels)
 {
 	std::vector<Finding> f;
 	vdef::Logic lg;
 	bool ok = ParseLogic(def, lg, f);
-	if (!lg.present) return nullptr;
+	if (!lg.present || (ok && lg.script.empty())) return nullptr;
 	if (!ok) {
 		for (const auto &x : f) if (x.level == Finding::ERROR) LOGOUT_ERR("%s: %s", defPath.c_str(), ToString(x).c_str());
 		LOGOUT_ERR("%s: the logic block has errors; the vessel has no logic", defPath.c_str());
 		return nullptr;
 	}
 	std::unique_ptr<VesselLogic> lgc(new VesselLogic);
+	lgc->channels = channels;
 	Impl *d = lgc->d.get();
 	d->v = v;
 	d->cls = def.className;
 	d->dir = defPath.substr(0, defPath.find_last_of('/'));
 	d->lg = lg;
 	d->ids = ids;
-	for (const auto &s : lg.state) { d->num.push_back(s.num); d->str.push_back(s.str); }
+	d->states = vdef::States(def);
 
 	// thruster groups by name
 	d->groupType["main"] = THGROUP_MAIN;
 	d->groupType["retro"] = THGROUP_RETRO;
 	d->groupType["hover"] = THGROUP_HOVER;
 	for (int i = 0; i < 12; i++) d->groupType[RCS_GROUPS[i]] = (THGROUP_TYPE)(THGROUP_ATT_PITCHUP + i);
-	{
-		// (user groups: GenericVessel makes them in the definition's order,
-		// the vessel's only user groups at this point)
-		DWORD k = 0;
-		for (const auto &u : def.groups.user) {
-			if (u.second.empty()) continue;
-			THGROUP_HANDLE h = v->GetUserThrusterGroupHandleByIndex(k++);
-			if (h) d->userGroup[u.first] = h;
-		}
-	}
 
-	if (!lg.script.empty()) {
-		std::string path = d->dir + "/" + lg.script;
-		std::ifstream fs(path);
-		if (!fs.good()) LOGOUT_ERR("Vessel %s (%s): logic: script %s not found", d->Name(), d->cls.c_str(), path.c_str());
-		else {
-			fs.close();
-			d->live = d->InitInterpreter(path, def);
-			if (!d->live) LOGOUT_ERR("Vessel %s (%s): logic: %s did not load; the vessel runs without its script", d->Name(), d->cls.c_str(), path.c_str());
-			else LOGOUT("Vessel %s (%s): logic %s loaded (%s environment, %d KB)", d->Name(), d->cls.c_str(), lg.script.c_str(),
-				d->restricted ? "restricted" : "full-access", lua_gc(d->L, LUA_GCCOUNT, 0));
-		}
+	std::string path = d->dir + "/" + lg.script;
+	std::ifstream fs(path);
+	if (!fs.good()) LOGOUT_ERR("Vessel %s (%s): logic: script %s not found", d->Name(), d->cls.c_str(), path.c_str());
+	else {
+		fs.close();
+		d->live = d->InitInterpreter(path, def);
+		if (!d->live) LOGOUT_ERR("Vessel %s (%s): logic: %s did not load; the vessel runs without its script", d->Name(), d->cls.c_str(), path.c_str());
+		else LOGOUT("Vessel %s (%s): logic %s loaded (%s environment, %d KB)", d->Name(), d->cls.c_str(), lg.script.c_str(),
+			d->restricted ? "restricted" : "full-access", lua_gc(d->L, LUA_GCCOUNT, 0));
 	}
 	d->MakeLuaAirfoils(def);
 	ids = d->ids; // (with the Lua airfoils)
@@ -837,18 +815,10 @@ int VesselLogic::Generic (int msgid, int prm, void *context)
 	return 0;
 }
 
-// ---- scenario state
+// ---- scenario state: the script's own lines
 
 void VesselLogic::SaveState (FILEHANDLE scn)
 {
-	for (size_t i = 0; i < d->lg.state.size(); i++) {
-		const LogicState &s = d->lg.state[i];
-		if (!s.saved) continue;
-		std::string line = "  STATE " + s.id;
-		std::string val = LogicStateValueText(s, d->num[i], d->str[i]);
-		if (!val.empty()) line += " " + val;
-		oapiWriteLine(scn, (char*)line.c_str());
-	}
 	if (d->Begin(HOOK_SAVESTATE)) {
 		lua_pushlightuserdata(d->L, scn);
 		d->End(HOOK_SAVESTATE, 1, 0);
@@ -857,38 +827,6 @@ void VesselLogic::SaveState (FILEHANDLE scn)
 
 bool VesselLogic::LoadStateLine (const char *line)
 {
-	const char *p = line;
-	while (*p == ' ' || *p == '\t') p++;
-	if (!strncmp(p, "STATE", 5) && (p[5] == ' ' || p[5] == '\t')) {
-		p += 5;
-		while (*p == ' ' || *p == '\t') p++;
-		const char *e = p;
-		while (*e && *e != ' ' && *e != '\t') e++;
-		std::string id(p, e);
-		int i = d->StateIndex(id);
-		if (i >= 0) {
-			while (*e == ' ' || *e == '\t') e++;
-			std::string val(e);
-			while (!val.empty() && (val.back() == ' ' || val.back() == '\t' || val.back() == '\r' || val.back() == '\n')) val.pop_back();
-			const LogicState &s = d->lg.state[i];
-			bool ok = true;
-			if (s.type == LogicState::STRING) d->str[i] = val;
-			else if (s.type == LogicState::BOOL) {
-				if (val == "1" || val == "true") d->num[i] = 1;
-				else if (val == "0" || val == "false") d->num[i] = 0;
-				else ok = false;
-			} else {
-				char *end;
-				double x = strtod(val.c_str(), &end);
-				if (end == val.c_str() || *end || !std::isfinite(x) || (s.type == LogicState::INT && x != std::floor(x))) ok = false;
-				else d->num[i] = x;
-			}
-			if (!ok) LOGOUT_WARN("Vessel %s (%s): STATE %s: \"%s\" is not a valid %s (the default is kept)",
-				d->Name(), d->cls.c_str(), id.c_str(), val.c_str(), LogicStateTypeName(s.type));
-			return true;
-		}
-		// (not a declared state: someone else's, or gone from the definition)
-	}
 	if (!d->Begin(HOOK_LOADSTATE)) return false;
 	lua_pushstring(d->L, line);
 	if (!d->End(HOOK_LOADSTATE, 1, 1)) return false;
@@ -897,38 +835,24 @@ bool VesselLogic::LoadStateLine (const char *line)
 	return r;
 }
 
-// ---- declared state
+// ---- actions: {"lua": fn} -> fn(action, playback)
 
-bool VesselLogic::HasState (const std::string &id) const { return d->StateIndex(id) >= 0; }
-
-bool VesselLogic::GetState (const std::string &id, double &value) const
+void VesselLogic::RunAction (const std::string &fn, const std::string &action, bool playback)
 {
-	int i = d->StateIndex(id);
-	if (i < 0 || d->lg.state[i].type == LogicState::STRING) return false;
-	value = d->num[i];
-	return true;
-}
-
-bool VesselLogic::SetState (const std::string &id, double value)
-{
-	int i = d->StateIndex(id);
-	if (i < 0 || !std::isfinite(value)) return false;
-	switch (d->lg.state[i].type) {
-	case LogicState::STRING: return false;
-	case LogicState::INT: value = std::round(value); break;
-	case LogicState::BOOL: value = value != 0 ? 1 : 0; break;
-	default: break;
+	if (!d->live) return;
+	lua_State *L = d->L;
+	lua_rawgeti(L, LUA_REGISTRYINDEX, d->envRef);
+	lua_getfield(L, -1, fn.c_str());
+	lua_remove(L, -2);
+	if (!lua_isfunction(L, -1)) {
+		lua_pop(L, 1);
+		LOGOUT_WARN("Vessel %s (%s): action %s: the logic script has no function \"%s\"", d->Name(), d->cls.c_str(), action.c_str(), fn.c_str());
+		return;
 	}
-	d->num[i] = value;
-	return true;
-}
-
-bool VesselLogic::GetStateText (const std::string &id, std::string &value) const
-{
-	int i = d->StateIndex(id);
-	if (i < 0) return false;
-	value = LogicStateValueText(d->lg.state[i], d->num[i], d->str[i]);
-	return true;
+	lua_pushstring(L, action.c_str());
+	lua_pushboolean(L, playback);
+	std::string where = "action " + action + " (" + fn + ")";
+	d->PCall(where.c_str(), 2, 0, &d->nerrAction);
 }
 
 // ---- channels (the built-in names; a channel source first)
@@ -940,7 +864,6 @@ bool VesselLogic::GetChannel (const std::string &name, double &x)
 	size_t c = name.find(':');
 	if (c != std::string::npos) {
 		std::string ns = name.substr(0, c), id = name.substr(c + 1);
-		if (ns == "state") return GetState(id, x);
 		if (ns == "anim") { auto it = d->ids.anims.find(id); if (it == d->ids.anims.end()) return false; x = v->GetAnimation((UINT)it->second); return true; }
 		if (ns == "thruster") { auto it = d->ids.thrusters.find(id); if (it == d->ids.thrusters.end()) return false; x = v->GetThrusterLevel((THRUSTER_HANDLE)it->second); return true; }
 		if (ns == "tank") {
@@ -953,8 +876,8 @@ bool VesselLogic::GetChannel (const std::string &name, double &x)
 		if (ns == "group") {
 			auto t = d->groupType.find(id);
 			if (t != d->groupType.end()) { x = v->GetThrusterGroupLevel(t->second); return true; }
-			auto u = d->userGroup.find(id);
-			if (u != d->userGroup.end()) { x = v->GetThrusterGroupLevel(u->second); return true; }
+			auto u = d->ids.userGroups.find(id);
+			if (u != d->ids.userGroups.end()) { x = v->GetThrusterGroupLevel((THGROUP_HANDLE)u->second); return true; }
 		}
 		return false;
 	}
@@ -976,7 +899,6 @@ bool VesselLogic::SetChannel (const std::string &name, double x)
 	size_t c = name.find(':');
 	if (c == std::string::npos) return false;
 	std::string ns = name.substr(0, c), id = name.substr(c + 1);
-	if (ns == "state") return SetState(id, x);
 	if (ns == "anim") { auto it = d->ids.anims.find(id); if (it == d->ids.anims.end()) return false; return v->SetAnimation((UINT)it->second, std::min(1.0, std::max(0.0, x))); }
 	if (ns == "thruster") { auto it = d->ids.thrusters.find(id); if (it == d->ids.thrusters.end()) return false; v->SetThrusterLevel((THRUSTER_HANDLE)it->second, std::min(1.0, std::max(0.0, x))); return true; }
 	if (ns == "tank") {
@@ -990,8 +912,8 @@ bool VesselLogic::SetChannel (const std::string &name, double x)
 		double l = std::min(1.0, std::max(0.0, x));
 		auto t = d->groupType.find(id);
 		if (t != d->groupType.end()) { v->SetThrusterGroupLevel(t->second, l); return true; }
-		auto u = d->userGroup.find(id);
-		if (u != d->userGroup.end()) { v->SetThrusterGroupLevel(u->second, l); return true; }
+		auto u = d->ids.userGroups.find(id);
+		if (u != d->ids.userGroups.end()) { v->SetThrusterGroupLevel((THGROUP_HANDLE)u->second, l); return true; }
 	}
 	return false;
 }

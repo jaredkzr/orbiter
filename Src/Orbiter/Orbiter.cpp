@@ -1852,11 +1852,11 @@ const char *Orbiter::GetDefRecordName (void) const
 	const char *playbackdir = pState->PlaybackDir();
 	int i;
 	for (i = strlen(playbackdir)-1; i > 0; i--)
-		if (playbackdir[i-1] == '\\') break;
+		if (playbackdir[i-1] == '\\' || playbackdir[i-1] == '/') break;
 	return playbackdir+i;
 }
 
-bool Orbiter::ToggleRecorder (bool force, bool append)
+bool Orbiter::ToggleRecorder (bool force, bool append, const char *name)
 {
 	if (bPlayback) return true; // don't allow recording during playback
 
@@ -1866,7 +1866,9 @@ bool Orbiter::ToggleRecorder (bool force, bool append)
 	char cbuf[256];
 	bool bStartRecorder = !bRecord;
 	if (bStartRecorder) {
-		if (pDlg) {
+		if (name && *name) {
+			sname = name;
+		} else if (pDlg) {
 			pDlg->GetRecordName (cbuf, 256);
 			sname = cbuf;
 		} else sname = GetDefRecordName();
