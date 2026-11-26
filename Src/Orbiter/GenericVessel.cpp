@@ -21,6 +21,7 @@
 #include "VesselFx.h" // (fx lane)
 #include "VesselDefExpr.h"
 #include "GenericBehaviour.h"
+#include "GenericParts.h" // [parts]
 #include "Log.h"
 #include "Platform.h"
 #include "Psys.h"
@@ -96,7 +97,15 @@ public:
 	: VESSEL4 (hVessel, flightmodel), def (std::move(d)), defPath (path)
 	{
 		hash = Hash (def);
-		mp = ComputeMassProps (def);
+		ResolvePartFrames (def); // [parts] (positions in a part's frame -> the design frame)
+		// [parts] "inertia": "auto": from the part's hulls
+		mp = ComputeMassProps (def, [this](const Part &p, Vec3 &c, Mat3 &I) {
+			std::string name = p.mesh.empty() ? std::string() : MeshName (p.mesh);
+			bool ok = generic_parts::PartInertia (p, name, c, I);
+			if (!ok) LOGOUT_WARN ("Vessel class %s: part %s: \"inertia\": \"auto\" has no solid to come from (no mesh or hulls): a point mass",
+				def.className.c_str(), p.id.c_str());
+			return ok;
+		});
 	}
 
 	void clbkSetClassCaps (FILEHANDLE cfg) override;
@@ -152,6 +161,7 @@ private:
 	std::deque<std::vector<UINT>> groupStore;
 	std::vector<std::unique_ptr<MGROUP_TRANSFORM>> transforms;
 	std::deque<double> dragValue;
+	std::deque<double> partDragValue; // [parts] (each part's drag element: 1)
 
 	std::unique_ptr<generic_vessel::Behaviour> behaviour; // (stage 2: made at the end of clbkSetClassCaps)
 
@@ -189,19 +199,46 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	SetEmptyMass(mp.mass);
 	SetPMI(_V(mp.pmi[0], mp.pmi[1], mp.pmi[2]));
 
-	// ---- meshes
+	// ---- meshes ([parts] placed by position, rotation and scale; a mirror
+	// part's the mirror image of its source's)
 	for (const Part &p : def.parts) {
-		if (p.mesh.empty()) continue;
-		std::string name = MeshName(p.mesh);
+		const Part &d = DataOf(def, p);
+		if (d.mesh.empty()) continue;
+		std::string name = MeshName(d.mesh);
 		if (name.empty()) {
-			LOGOUT_ERR("Vessel class %s: part %s: mesh %s not found (Vessels/%s or Meshes/); the part has no mesh", cls, p.id.c_str(), p.mesh.c_str(), cls);
+			LOGOUT_ERR("Vessel class %s: part %s: mesh %s not found (Vessels/%s or Meshes/); the part has no mesh", cls, p.id.c_str(), d.mesh.c_str(), cls);
 			continue;
 		}
-		VECTOR3 ofs = P(p.pos);
+		Placement pl = PlacementOf(def, p);
+		VECTOR3 ofs = P(pl.pos);
 		UINT idx = AddMesh(name.c_str(), &ofs);
-		SetMeshVisibilityMode(idx, VisMode(p.visibility));
+		SetMeshVisibilityMode(idx, VisMode(d.visibility));
+		if (pl.mirrored || pl.scale != 1.0 || d.rot != Vec3{0, 0, 0}) {
+			const Mat3 &R = pl.rot;
+			if (!SetMeshTransform(idx, ofs, _M(R[0], R[1], R[2], R[3], R[4], R[5], R[6], R[7], R[8]), pl.scale))
+				LOGOUT_WARN("Vessel class %s: part %s: the mesh transform was refused", cls, p.id.c_str());
+		}
+		if (d.collision == "none") vessel->SetMeshCollision(idx, 1);
+		else if (d.collision == "hulls") {
+			std::vector<std::vector<Vector>> hl;
+			for (const auto &h : d.hulls) {
+				hl.emplace_back();
+				for (const Vec3 &q : h) hl.back().push_back(Vector(q[0], q[1], q[2]));
+			}
+			vessel->SetMeshCollision(idx, 2, &hl);
+		}
 		meshIdx[p.id] = idx;
 		meshFile[p.id] = g_pOrbiter->MeshPath(name.c_str());
+	}
+	// [parts] the part tree as the structure (its joints break), when it has
+	// two parts or more with mass and a mesh; else the automatic parts
+	{
+		structure::Explicit ex;
+		std::map<std::string, unsigned> mi(meshIdx.begin(), meshIdx.end());
+		if (generic_parts::MakeStructure(def, mp, mi, ex)) {
+			vessel->SetExplicitStructure(&ex);
+			LOGOUT("Vessel class %s: structure from the part tree (%d parts)", cls, (int)ex.parts.size());
+		} else vessel->SetExplicitStructure(nullptr);
 	}
 
 	// ---- tanks
@@ -279,6 +316,15 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	for (const DragElement &e : def.aero.dragElements) {
 		dragValue.push_back(e.value);
 		CreateVariableDragElement(&dragValue.back(), e.factor, P(e.ref));
+	}
+	// [parts] each part's own drag (at its ref, the part's frame; default its
+	// centre of gravity): lost with the part
+	for (size_t i = 0; i < def.parts.size(); i++) {
+		const Part &d = DataOf(def, def.parts[i]);
+		if (!d.drag || d.drag->cw * d.drag->area <= 0) continue;
+		Vec3 ref = d.drag->ref ? PlacementOf(def, def.parts[i]).Apply(*d.drag->ref) : mp.partCg[i];
+		partDragValue.push_back(1.0);
+		CreateVariableDragElement(&partDragValue.back(), d.drag->cw * d.drag->area, P(ref));
 	}
 	const BodyAero &b = def.aero.body;
 	if (b.cw) SetCW((*b.cw)[0], (*b.cw)[1], (*b.cw)[2], (*b.cw)[3]);

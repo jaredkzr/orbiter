@@ -158,6 +158,15 @@ target_link_libraries(VesselDef.Format Catch2::Catch2WithMain)
 set_target_properties(VesselDef.Format PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME VesselDef.Format COMMAND $<TARGET_FILE:VesselDef.Format>)
 set_tests_properties(VesselDef.Format PROPERTIES TIMEOUT 60)
+# ... parts: transforms, mirror images, nodes and attachments, per-part keys, mass of rotated parts
+add_executable(VesselDef.Parts VesselDef.Parts.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
+target_include_directories(VesselDef.Parts PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+target_compile_definitions(VesselDef.Parts PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(VesselDef.Parts Catch2::Catch2WithMain)
+set_target_properties(VesselDef.Parts PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME VesselDef.Parts COMMAND $<TARGET_FILE:VesselDef.Parts>)
+set_tests_properties(VesselDef.Parts PROPERTIES TIMEOUT 60)
 # ... the engine look and sound keys (VesselDefFx)
 add_executable(VesselDef.Fx VesselDef.Fx.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)

@@ -8,6 +8,7 @@
 
 #include "Vessel.h"
 #include "VesselDef.h"
+#include <functional>
 #include "VesselDefAero.h"
 #include "VesselFx.h" // (fx lane)
 #include "VesselDefExpr.h"
@@ -69,6 +70,17 @@ StreamSpec StreamSpecOf (const PARTICLESTREAMSPEC &p)
 	return s;
 }
 
+// [parts] a mesh's rotation and scale as its part's rot and scale
+void ExportMeshTransform (bool xf, const double *L, Part &p, UINT i, const std::function<void(const std::string &)> &note)
+{
+	if (!xf) return;
+	Mat3 lin{L[0], L[1], L[2], L[3], L[4], L[5], L[6], L[7], L[8]};
+	if (!FromLinear(lin, p.rot, p.scale)) {
+		p.rot = Vec3{0, 0, 0}, p.scale = 1.0;
+		note("mesh " + std::to_string(i) + ": a mirrored transform (written unmirrored: give the part mirrorOf by hand)");
+	}
+}
+
 } // namespace
 
 bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
@@ -122,6 +134,7 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 			}
 			if (!rootMesh) {
 				core.mesh = name; core.pos = V3(ml->meshofs); core.visibility = vis;
+				ExportMeshTransform(ml->meshxf, ml->meshlin.data, core, i, note); // [parts]
 				meshPart[i] = core.id;
 				rootMesh = true;
 			} else {
@@ -129,6 +142,7 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 				p.id = "mesh" + std::to_string(++nextra);
 				p.parent = "core";
 				p.mesh = name; p.pos = V3(ml->meshofs); p.visibility = vis;
+				ExportMeshTransform(ml->meshxf, ml->meshlin.data, p, i, note); // [parts]
 				meshPart[i] = p.id;
 				d.parts.push_back(p);
 			}

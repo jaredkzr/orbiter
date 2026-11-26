@@ -212,14 +212,85 @@ void ReadMeta (const json &j, const std::string &p, Ctx &c, Meta &m)
 void ReadPart (const json &j, const std::string &p, Ctx &c, Part &x)
 {
 	Obj o(j, p, c);
+	for (auto it = j.begin(); it != j.end(); ++it) x.given.push_back(it.key());
 	o.Str("id", x.id, true);
 	o.Str("parent", x.parent);
+	o.Sub("attach", [&](const json &a, const std::string &ap) { // [parts]
+		Obj ao(a, ap, c);
+		std::string to;
+		if (ao.Str("to", to, true)) {
+			if (!x.parent.empty() && x.parent != to) c.Error(ap + "/to", "differs from \"parent\" (\"" + x.parent + "\")");
+			x.parent = to;
+		}
+		ao.Str("node", x.attachNode);
+		ao.Str("at", x.attachAt);
+		x.attachObj = true;
+		x.attachExtra = ao.Rest(); // (unknown keys of attach: kept)
+	});
+	o.Str("mirrorOf", x.mirrorOf);
 	o.Str("mesh", x.mesh);
 	o.Arr("pos", x.pos);
+	o.Arr("rot", x.rot);
+	o.Num("scale", x.scale);
+	o.List("nodes", [&](const json &e, const std::string &ep) {
+		Node n; Obj no(e, ep, c);
+		no.Str("id", n.id, true);
+		no.Arr("pos", n.pos, true);
+		no.Arr("dir", n.dir);
+		no.Arr("up", n.up);
+		no.Num("size", n.size);
+		n.extra = no.Rest();
+		x.nodes.push_back(std::move(n));
+	});
 	o.Str("visibility", x.visibility);
 	o.Num("mass", x.mass);
 	o.Arr("cg", x.cg);
-	o.Arr("inertia", x.inertia);
+	if (const json *in = o.Get("inertia")) {
+		if (in->is_string()) {
+			if (in->get<std::string>() == "auto") x.inertiaAuto = true;
+			else c.Error(o.P("inertia"), "must be \"auto\" or an array of 3 numbers");
+		} else if (!in->is_null()) {
+			Vec3 v; if (o.ArrOf(*in, o.P("inertia"), v)) x.inertia = v;
+		}
+	}
+	if (const json *co = o.Get("collision")) {
+		if (co->is_string()) {
+			x.collision = co->get<std::string>();
+			if (x.collision != "auto" && x.collision != "none") c.Error(o.P("collision"), "must be \"auto\", \"none\" or {\"hulls\": [...]}");
+		} else if (co->is_object()) {
+			x.collision = "hulls";
+			Obj ho(*co, o.P("collision"), c);
+			const json *hl = ho.Get("hulls");
+			if (!hl || !hl->is_array() || hl->empty()) c.Error(ho.P("hulls"), "must be an array of hulls (each an array of points)");
+			else for (size_t i = 0; i < hl->size(); i++) {
+				std::string hp = ho.P("hulls") + "/#" + std::to_string(i);
+				const json &h = (*hl)[i];
+				if (!h.is_array() || h.empty()) { c.Error(hp, "must be an array of points"); continue; }
+				std::vector<Vec3> pts;
+				for (const json &q : h) { Vec3 v; if (ho.ArrOf(q, hp, v)) pts.push_back(v); }
+				x.hulls.push_back(std::move(pts));
+			}
+			x.collisionExtra = ho.Rest();
+		} else if (!co->is_null()) c.Error(o.P("collision"), "must be \"auto\", \"none\" or {\"hulls\": [...]}");
+	}
+	if (const json *dr = o.Get("drag")) {
+		if (dr->is_string()) {
+			if (dr->get<std::string>() != "auto") c.Error(o.P("drag"), "must be \"auto\" or {\"cw\", \"area\"}");
+		} else if (dr->is_object()) {
+			PartDrag d; Obj d_(*dr, o.P("drag"), c);
+			d_.Num("cw", d.cw, true); d_.Num("area", d.area, true); d_.Arr("ref", d.ref);
+			d.extra = d_.Rest();
+			x.drag = d;
+		} else if (!dr->is_null()) c.Error(o.P("drag"), "must be \"auto\" or {\"cw\", \"area\"}");
+	}
+	o.Sub("structure", [&](const json &st, const std::string &sp) {
+		Obj so(st, sp, c);
+		so.Num("strength", x.structure.strength);
+		so.Num("loadFactor", x.structure.loadFactor);
+		so.Num("maxTemp", x.structure.maxTemp);
+		so.Bool("leaf", x.structure.leaf);
+		x.structure.extra = so.Rest();
+	});
 	x.extra = o.Rest();
 }
 
@@ -364,6 +435,7 @@ void ReadGear (const json &j, const std::string &p, Ctx &c, Gear &g)
 			std::string pp = so.P("points") + "/#" + std::to_string(i);
 			if (!(*pts)[i].is_object()) { c.Error(pp, "must be an object"); continue; }
 			TouchdownPoint t; Obj to((*pts)[i], pp, c);
+			to.Str("part", t.part); // [parts]
 			to.Arr("pos", t.pos, true);
 			to.Num("stiffness", t.stiffness, true); to.Num("damping", t.damping, true);
 			to.Num("mu", t.mu); to.Num("muLng", t.muLng);
@@ -577,31 +649,151 @@ bool ParseFile (const std::string &path, VesselDef &def, std::vector<Finding> &f
 }
 
 // =====================================================================
+// [parts] Placements
+Vec3 Placement::Apply (const Vec3 &p) const
+{
+	return { pos[0] + lin[0]*p[0] + lin[1]*p[1] + lin[2]*p[2],
+	         pos[1] + lin[3]*p[0] + lin[4]*p[1] + lin[5]*p[2],
+	         pos[2] + lin[6]*p[0] + lin[7]*p[1] + lin[8]*p[2] };
+}
+
+Vec3 Placement::ApplyDir (const Vec3 &d) const
+{
+	return { rot[0]*d[0] + rot[1]*d[1] + rot[2]*d[2],
+	         rot[3]*d[0] + rot[4]*d[1] + rot[5]*d[2],
+	         rot[6]*d[0] + rot[7]*d[1] + rot[8]*d[2] };
+}
+
+namespace {
+Mat3 MatMul (const Mat3 &a, const Mat3 &b)
+{
+	Mat3 r{};
+	for (int i = 0; i < 3; i++)
+		for (int j = 0; j < 3; j++)
+			for (int k = 0; k < 3; k++) r[i*3 + j] += a[i*3 + k] * b[k*3 + j];
+	return r;
+}
+Mat3 Transpose (const Mat3 &a) { return {a[0], a[3], a[6], a[1], a[4], a[7], a[2], a[5], a[8]}; }
+const Mat3 MIRROR{-1, 0, 0, 0, 1, 0, 0, 0, 1}; // (in the x = 0 plane)
+}
+
+Mat3 RotationDeg (const Vec3 &r)
+{
+	const double D = 3.14159265358979323846 / 180.0;
+	double cx = std::cos(r[0]*D), sx = std::sin(r[0]*D), cy = std::cos(r[1]*D), sy = std::sin(r[1]*D), cz = std::cos(r[2]*D), sz = std::sin(r[2]*D);
+	Mat3 Rx{1, 0, 0, 0, cx, -sx, 0, sx, cx};
+	Mat3 Ry{cy, 0, sy, 0, 1, 0, -sy, 0, cy};
+	Mat3 Rz{cz, -sz, 0, sz, cz, 0, 0, 0, 1};
+	return MatMul(Rz, MatMul(Ry, Rx));
+}
+
+bool FromLinear (const Mat3 &L, Vec3 &r, double &scale)
+{
+	double det = L[0]*(L[4]*L[8] - L[5]*L[7]) - L[1]*(L[3]*L[8] - L[5]*L[6]) + L[2]*(L[3]*L[7] - L[4]*L[6]);
+	if (det <= 0) return false;
+	scale = std::cbrt(det);
+	Mat3 R;
+	for (int i = 0; i < 9; i++) R[i] = L[i] / scale;
+	Mat3 RtR = MatMul(Transpose(R), R);
+	for (int i = 0; i < 9; i++) if (std::fabs(RtR[i] - (i % 4 == 0 ? 1.0 : 0.0)) > 1e-6) return false;
+	const double D = 180.0 / 3.14159265358979323846;
+	// (R = Rz Ry Rx: R31 = -sin y, R32 = cos y sin x, R33 = cos y cos x, R21 = sin z cos y, R11 = cos z cos y)
+	double sy = std::max(-1.0, std::min(1.0, -R[6]));
+	r[1] = std::asin(sy) * D;
+	if (std::fabs(sy) < 0.999999) {
+		r[0] = std::atan2(R[7], R[8]) * D;
+		r[2] = std::atan2(R[3], R[0]) * D;
+	} else { // (gimbal lock: x and z turn about one axis)
+		r[0] = std::atan2(-R[5], R[4]) * D;
+		r[2] = 0;
+	}
+	for (double &a : r) if (std::fabs(a) < 1e-9) a = 0;
+	return true;
+}
+
+const Part &DataOf (const VesselDef &def, const Part &p)
+{
+	if (p.mirrorOf.empty()) return p;
+	const Part *s = def.FindPart(p.mirrorOf);
+	return (s && s->mirrorOf.empty()) ? *s : p;
+}
+
+Placement PlacementOf (const VesselDef &def, const Part &p)
+{
+	const Part &d = DataOf(def, p);
+	Placement pl;
+	pl.pos = d.pos;
+	pl.rot = RotationDeg(d.rot);
+	pl.scale = d.scale > 0 ? d.scale : 1.0;
+	if (&d != &p) { // (the mirror image of its source)
+		pl.pos[0] = -pl.pos[0];
+		pl.rot = MatMul(MIRROR, pl.rot);
+		pl.mirrored = true;
+	}
+	for (int i = 0; i < 9; i++) pl.lin[i] = pl.rot[i] * pl.scale;
+	return pl;
+}
+
+void ResolvePartFrames (VesselDef &def)
+{
+	for (TouchdownSet &s : def.gear.sets)
+		for (TouchdownPoint &t : s.points) {
+			if (t.part.empty()) continue;
+			if (const Part *p = def.FindPart(t.part)) t.pos = PlacementOf(def, *p).Apply(t.pos);
+			t.part.clear();
+		}
+}
+
+// =====================================================================
 // Mass properties
 
-MassProps ComputeMassProps (const VesselDef &def)
+MassProps ComputeMassProps (const VesselDef &def, const AutoInertia &autoInertia)
 {
 	MassProps m;
-	for (const auto &p : def.parts) {
-		Vec3 c = p.cg ? *p.cg : p.pos;
-		m.mass += p.mass;
-		for (int i = 0; i < 3; i++) m.cg[i] += p.mass * c[i];
+	size_t n = def.parts.size();
+	std::vector<Mat3> I(n, Mat3{});  // each part's inertia per unit mass about its cg (design axes)
+	m.partCg.assign(n, Vec3{});
+	for (size_t i = 0; i < n; i++) {
+		const Part &p = def.parts[i];
+		const Part &d = DataOf(def, p);
+		Placement pl = PlacementOf(def, p);
+		Vec3 cen{}; Mat3 Ia{};
+		bool autoOk = d.inertiaAuto && autoInertia && autoInertia(d, cen, Ia);
+		Vec3 c = pl.pos;
+		Vec3 ac = autoOk ? pl.Apply(cen) : pl.pos; // (the solid's centroid)
+		if (d.cg) { c = *d.cg; if (pl.mirrored) c[0] = -c[0]; }
+		else if (autoOk) c = ac;
+		m.partCg[i] = c;
+		if (d.inertia) {
+			Mat3 D{(*d.inertia)[0], 0, 0, 0, (*d.inertia)[1], 0, 0, 0, (*d.inertia)[2]};
+			I[i] = MatMul(pl.rot, MatMul(D, Transpose(pl.rot)));
+		} else if (autoOk) {
+			Mat3 R = MatMul(pl.rot, MatMul(Ia, Transpose(pl.rot)));
+			double s2 = pl.scale * pl.scale;
+			for (int k = 0; k < 9; k++) R[k] *= s2;
+			// (about the given cg, if not the centroid)
+			double r[3] = {c[0] - ac[0], c[1] - ac[1], c[2] - ac[2]}, r2 = r[0]*r[0] + r[1]*r[1] + r[2]*r[2];
+			for (int a = 0; a < 3; a++)
+				for (int b = 0; b < 3; b++) R[a*3 + b] += (a == b ? r2 : 0.0) - r[a]*r[b];
+			I[i] = R;
+		}
+		m.mass += d.mass;
+		for (int k = 0; k < 3; k++) m.cg[k] += d.mass * c[k];
 	}
 	if (m.mass <= 0) return m;
-	for (int i = 0; i < 3; i++) m.cg[i] /= m.mass;
-	double I[3] = {0, 0, 0}, P[3] = {0, 0, 0};
-	for (const auto &p : def.parts) {
-		Vec3 c = p.cg ? *p.cg : p.pos;
-		double d[3] = { c[0]-m.cg[0], c[1]-m.cg[1], c[2]-m.cg[2] };
-		Vec3 pmi = p.inertia ? *p.inertia : Vec3{0, 0, 0};
-		I[0] += p.mass * (pmi[0] + d[1]*d[1] + d[2]*d[2]);
-		I[1] += p.mass * (pmi[1] + d[0]*d[0] + d[2]*d[2]);
-		I[2] += p.mass * (pmi[2] + d[0]*d[0] + d[1]*d[1]);
-		P[0] += p.mass * d[0]*d[1];
-		P[1] += p.mass * d[1]*d[2];
-		P[2] += p.mass * d[2]*d[0];
+	for (int k = 0; k < 3; k++) m.cg[k] /= m.mass;
+	Mat3 T{};
+	for (size_t i = 0; i < n; i++) {
+		double pm = DataOf(def, def.parts[i]).mass;
+		const Vec3 &c = m.partCg[i];
+		double d[3] = {c[0] - m.cg[0], c[1] - m.cg[1], c[2] - m.cg[2]}, d2 = d[0]*d[0] + d[1]*d[1] + d[2]*d[2];
+		for (int a = 0; a < 3; a++)
+			for (int b = 0; b < 3; b++)
+				T[a*3 + b] += pm * (I[i][a*3 + b] + (a == b ? d2 : 0.0) - d[a]*d[b]);
 	}
-	for (int i = 0; i < 3; i++) { m.pmi[i] = I[i] / m.mass; m.offdiag[i] = P[i] / m.mass; }
+	for (int k = 0; k < 3; k++) m.pmi[k] = T[k*4] / m.mass;
+	// (the products dropped: xy, yz, zx, as positive products sum m x y)
+	m.offdiag = {-T[1] / m.mass, -T[5] / m.mass, -T[6] / m.mass};
 	return m;
 }
 
@@ -669,10 +861,28 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 	int nroot = 0;
 	for (const auto &p : def.parts) {
 		std::string pp = "parts/" + p.id;
+		if (p.id.find_first_of(" \t\r\n") != std::string::npos) c.Error(pp, "a part's id is one word (scenarios name lost parts by it: PART_LOST <id>)");
 		if (p.parent.empty()) nroot++;
-		else if (!def.FindPart(p.parent)) c.Error(pp + "/parent", "no part \"" + p.parent + "\"");
+		else if (!def.FindPart(p.parent)) c.Error(pp + (p.attachObj ? "/attach/to" : "/parent"), "no part \"" + p.parent + "\"");
+		else if (p.parent == p.id) c.Error(pp + "/parent", "a part cannot be attached to itself");
+		// [parts] mirror images: of a part that is not one itself; they take everything from it
+		const Part &d = DataOf(def, p);
+		if (!p.mirrorOf.empty()) {
+			const Part *s = def.FindPart(p.mirrorOf);
+			if (!s) c.Error(pp + "/mirrorOf", "no part \"" + p.mirrorOf + "\"");
+			else if (s == &p) c.Error(pp + "/mirrorOf", "a part cannot mirror itself");
+			else if (!s->mirrorOf.empty()) c.Error(pp + "/mirrorOf", "\"" + p.mirrorOf + "\" is a mirror image itself: mirror its source");
+			for (const std::string &k : p.given)
+				if (!OneOf(k, {"id", "mirrorOf", "parent", "attach"}) && OneOf(k, {"mesh", "pos", "rot", "scale", "nodes", "visibility", "mass", "cg",
+					"inertia", "collision", "drag", "structure"}))
+					c.Error(pp + "/" + k, "a mirror image takes \"" + k + "\" from the part it mirrors");
+		}
 		if (p.mass < 0) c.Error(pp + "/mass", "must be >= 0");
-		if (p.mass > 0 && !p.inertia) c.Warn(pp + "/inertia", "not given: the part counts as a point mass");
+		if (!(p.scale > 0)) c.Error(pp + "/scale", "must be > 0");
+		if (p.mirrorOf.empty()) {
+			if (p.mass > 0 && !p.inertia && !p.inertiaAuto) c.Warn(pp + "/inertia", "not given: the part counts as a point mass");
+			if (p.inertiaAuto && p.mesh.empty() && p.collision != "hulls") c.Warn(pp + "/inertia", "\"auto\" needs a mesh or collision hulls: the part counts as a point mass");
+		}
 		if (p.inertia) for (double v : *p.inertia) if (v < 0) { c.Error(pp + "/inertia", "moments must be >= 0"); break; }
 		{
 			std::stringstream vs(p.visibility);
@@ -682,6 +892,48 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 				if (!OneOf(tok, {"external", "cockpit", "vc", "always", "never", "extpass"})) good = false;
 			if (!good) c.Error(pp + "/visibility", "unknown visibility \"" + p.visibility + "\" (flags external, cockpit, always, vc, never, extpass joined by '+')");
 		}
+		// [parts] nodes: unique ids, a direction
+		UniqueIds(p.nodes, pp + "/nodes", c);
+		for (const Node &n : p.nodes) {
+			std::string np = pp + "/nodes/" + n.id;
+			if (Len(n.dir) < 1e-9) c.Error(np + "/dir", "must not be zero");
+			if (n.up && Len(*n.up) < 1e-9) c.Error(np + "/up", "must not be zero");
+			else if (n.up && Len(n.dir) > 1e-9 && std::fabs(Dot(*n.up, n.dir)) > 1e-3 * Len(*n.up) * Len(n.dir)) c.Warn(np + "/up", "is not perpendicular to dir");
+			if (n.size && *n.size <= 0) c.Error(np + "/size", "must be > 0");
+		}
+		// [parts] attachment: to a node of the parent; its own node there meets it
+		if (!p.attachNode.empty() && p.parent.empty()) c.Error(pp + "/attach/node", "an attachment node needs a part to attach to");
+		if (!p.attachAt.empty() && p.attachNode.empty()) c.Error(pp + "/attach/at", "its own node needs the parent's node (attach.node)");
+		if (const Part *par = def.FindPart(p.parent)) {
+			const Part &pd = DataOf(def, *par);
+			const Node *pn = nullptr, *own = nullptr;
+			for (const Node &n : pd.nodes) if (n.id == p.attachNode) pn = &n;
+			for (const Node &n : d.nodes) if (n.id == p.attachAt) own = &n;
+			if (!p.attachNode.empty() && !pn) c.Error(pp + "/attach/node", "part \"" + p.parent + "\" has no node \"" + p.attachNode + "\"");
+			if (!p.attachAt.empty() && !own) c.Error(pp + "/attach/at", "the part has no node \"" + p.attachAt + "\"");
+			if (pn && own) { // (they meet: same place, facing each other)
+				Placement a = PlacementOf(def, *par), b = PlacementOf(def, p);
+				Vec3 pa = a.Apply(pn->pos), pb = b.Apply(own->pos);
+				double gap = Len(Sub(pa, pb));
+				if (gap > 0.01) {
+					char buf[64]; snprintf(buf, sizeof(buf), "%.3g m", gap);
+					c.Warn(pp + "/attach", std::string("its node \"") + p.attachAt + "\" is " + buf + " from \"" + p.parent + "\"'s node \"" + p.attachNode + "\"");
+				}
+				Vec3 da = a.ApplyDir(pn->dir), db = b.ApplyDir(own->dir);
+				if (Len(da) > 1e-9 && Len(db) > 1e-9 && Dot(da, db) / (Len(da) * Len(db)) > -0.999)
+					c.Warn(pp + "/attach", "its node \"" + p.attachAt + "\" does not face \"" + p.parent + "\"'s node \"" + p.attachNode + "\" (directions opposite)");
+			}
+		}
+		// [parts] collision, drag, structure
+		if (p.collision == "hulls")
+			for (size_t i = 0; i < p.hulls.size(); i++)
+				if (p.hulls[i].empty()) c.Error(pp + "/collision/hulls/#" + std::to_string(i), "has no points");
+		if (p.collision == "hulls" && p.mesh.empty() && p.mirrorOf.empty()) c.Error(pp + "/collision", "collision hulls need the part to have a mesh (they go with it)");
+		if (p.drag && (p.drag->cw < 0 || p.drag->area < 0)) c.Error(pp + "/drag", "cw and area must be >= 0");
+		if (p.structure.strength && *p.structure.strength <= 0) c.Error(pp + "/structure/strength", "must be > 0");
+		if (p.structure.loadFactor && *p.structure.loadFactor <= 0) c.Error(pp + "/structure/loadFactor", "must be > 0");
+		if (p.structure.maxTemp && *p.structure.maxTemp <= 0) c.Error(pp + "/structure/maxTemp", "must be > 0");
+		if (p.parent.empty() && (p.structure.strength || p.structure.loadFactor)) c.Warn(pp + "/structure", "the root part has no joint: strength and loadFactor are not used");
 	}
 	if (def.parts.empty()) c.Error("parts", "a vessel needs at least one part");
 	else if (nroot != 1) c.Error("parts", "exactly one part must be the root (no parent); found " + std::to_string(nroot));
@@ -693,16 +945,24 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 			q = def.FindPart(q->parent);
 		}
 	}
+	// [parts] touchdown points in a part's frame
+	for (const auto &s : def.gear.sets)
+		for (size_t k = 0; k < s.points.size(); k++)
+			if (!s.points[k].part.empty() && !def.FindPart(s.points[k].part))
+				c.Error("gear/sets/" + s.id + "/points/#" + std::to_string(k) + "/part", "no part \"" + s.points[k].part + "\"");
 	MassProps mp = ComputeMassProps(def);
+	bool anyAuto = false;
+	for (const auto &p : def.parts) if (DataOf(def, p).inertiaAuto) anyAuto = true;
 	if (!def.parts.empty() && mp.mass <= 0) c.Error("parts", "the empty mass (the sum of the parts' masses) must be > 0");
 	if (mp.mass > 0) {
-		for (double v : mp.pmi) if (v <= 0) { c.Warn("parts", "a principal moment of inertia is zero: give the parts inertia"); break; }
+		if (!anyAuto) for (double v : mp.pmi) if (v <= 0) { c.Warn("parts", "a principal moment of inertia is zero: give the parts inertia"); break; }
 		double imax = std::max({mp.pmi[0], mp.pmi[1], mp.pmi[2]});
 		for (double v : mp.offdiag) if (std::fabs(v) > 0.05 * imax) {
 			c.Info("parts", "the parts' layout has products of inertia that Orbiter's diagonal inertia drops");
 			break;
 		}
 	}
+	if (anyAuto) c.Info("parts", "\"inertia\": \"auto\" is computed from the parts' hulls at load (the validator counts those parts as point masses)");
 
 	// tanks
 	for (const auto &t : def.tanks) {
@@ -844,7 +1104,11 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 			if (earlierDefault) c.Warn(p + "/when", "a second set without a condition is never used");
 		}
 		if (s.points.size() < 3) { c.Error(p + "/points", "needs at least 3 points"); continue; }
-		Vec3 n = Cross(Sub(s.points[1].pos, s.points[0].pos), Sub(s.points[2].pos, s.points[0].pos));
+		auto at = [&](const TouchdownPoint &t) { // ([parts] in the design frame)
+			const Part *pp = t.part.empty() ? nullptr : def.FindPart(t.part);
+			return pp ? PlacementOf(def, *pp).Apply(t.pos) : t.pos;
+		};
+		Vec3 n = Cross(Sub(at(s.points[1]), at(s.points[0])), Sub(at(s.points[2]), at(s.points[0])));
 		if (Len(n) < 1e-6) c.Error(p + "/points", "the first three points must not be in a line");
 		for (size_t k = 0; k < s.points.size(); k++)
 			if (s.points[k].stiffness <= 0 || s.points[k].damping < 0) {
@@ -901,7 +1165,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 			std::string kp = p + "/components/" + (k.id.empty() ? "#" + std::to_string(i) : k.id);
 			if (!OneOf(k.type, {"rotate", "translate", "scale"})) c.Error(kp + "/type", "must be rotate, translate or scale");
 			if (!k.part.empty() && !def.FindPart(k.part)) c.Error(kp + "/part", "no part \"" + k.part + "\"");
-			if (!k.part.empty() && def.FindPart(k.part) && def.FindPart(k.part)->mesh.empty()) c.Error(kp + "/part", "the part has no mesh");
+			if (!k.part.empty() && def.FindPart(k.part) && DataOf(def, *def.FindPart(k.part)).mesh.empty()) c.Error(kp + "/part", "the part has no mesh");
 			if (k.type == "rotate" && Len(k.axis) < 1e-9) c.Error(kp + "/axis", "must not be zero");
 			if (!k.groupLabels.empty() && k.part.empty()) c.Error(kp + "/groups", "group labels need a part (whose mesh has them)");
 			if (k.range[0] < 0 || k.range[1] > 1 || k.range[0] >= k.range[1]) c.Error(kp + "/range", "must be 0 <= from < to <= 1");
@@ -1056,13 +1320,72 @@ json ToJson (const VesselDef &d)
 	for (const auto &p : d.parts) {
 		json x = json::object();
 		x["id"] = p.id;
-		if (!p.parent.empty()) x["parent"] = p.parent;
+		// [parts] the attachment: "attach" with a node (or as given), else "parent"
+		if (!p.parent.empty() && (p.attachObj || !p.attachNode.empty() || !p.attachAt.empty())) {
+			json a = json::object();
+			a["to"] = p.parent;
+			if (!p.attachNode.empty()) a["node"] = p.attachNode;
+			if (!p.attachAt.empty()) a["at"] = p.attachAt;
+			Extra(a, p.attachExtra);
+			x["attach"] = a;
+		} else if (!p.parent.empty()) x["parent"] = p.parent;
+		if (!p.mirrorOf.empty()) { // (a mirror image: the rest is its source's)
+			x["mirrorOf"] = p.mirrorOf;
+			Extra(x, p.extra);
+			parts.push_back(x);
+			continue;
+		}
 		if (!p.mesh.empty()) x["mesh"] = p.mesh;
 		x["pos"] = V(p.pos);
+		if (p.rot != Vec3{0, 0, 0}) x["rot"] = V(p.rot);
+		if (p.scale != 1.0) x["scale"] = p.scale;
+		if (!p.nodes.empty()) {
+			json l = json::array();
+			for (const Node &n : p.nodes) {
+				json y = json::object();
+				y["id"] = n.id; y["pos"] = V(n.pos);
+				if (n.dir != Vec3{0, 0, 1}) y["dir"] = V(n.dir);
+				if (n.up) y["up"] = V(*n.up);
+				if (n.size) y["size"] = *n.size;
+				Extra(y, n.extra);
+				l.push_back(y);
+			}
+			x["nodes"] = l;
+		}
 		if (p.visibility != "external") x["visibility"] = p.visibility;
 		x["mass"] = p.mass;
 		if (p.cg) x["cg"] = V(*p.cg);
 		if (p.inertia) x["inertia"] = V(*p.inertia);
+		else if (p.inertiaAuto) x["inertia"] = "auto";
+		if (p.collision == "none") x["collision"] = "none";
+		else if (p.collision == "hulls") {
+			json hl = json::array();
+			for (const auto &h : p.hulls) {
+				json q = json::array();
+				for (const Vec3 &v : h) q.push_back(V(v));
+				hl.push_back(q);
+			}
+			json co = json::object();
+			co["hulls"] = hl;
+			Extra(co, p.collisionExtra);
+			x["collision"] = co;
+		}
+		if (p.drag) {
+			json dr = json::object();
+			dr["cw"] = p.drag->cw; dr["area"] = p.drag->area;
+			if (p.drag->ref) dr["ref"] = V(*p.drag->ref);
+			Extra(dr, p.drag->extra);
+			x["drag"] = dr;
+		}
+		if (!p.structure.Empty()) {
+			json st = json::object();
+			if (p.structure.strength) st["strength"] = *p.structure.strength;
+			if (p.structure.loadFactor) st["loadFactor"] = *p.structure.loadFactor;
+			if (p.structure.maxTemp) st["maxTemp"] = *p.structure.maxTemp;
+			if (p.structure.leaf) st["leaf"] = true;
+			Extra(st, p.structure.extra);
+			x["structure"] = st;
+		}
 		Extra(x, p.extra);
 		parts.push_back(x);
 	}
@@ -1210,6 +1533,7 @@ json ToJson (const VesselDef &d)
 				json pts = json::array();
 				for (const auto &p : s.points) {
 					json t = json::object();
+					if (!p.part.empty()) t["part"] = p.part; // [parts]
 					t["pos"] = V(p.pos); t["stiffness"] = p.stiffness; t["damping"] = p.damping;
 					t["mu"] = p.mu; t["muLng"] = p.muLng;
 					Extra(t, p.extra);

@@ -495,6 +495,10 @@ void Debris::Write (std::ostream &os) const
 	}
 	for (const Group &g : groups) {
 		os << "  GROUP " << g.mesh->GetName() << ' ' << g.group << ' ' << g.ofs.x << ' ' << g.ofs.y << ' ' << g.ofs.z;
+		if (g.xf) { // [parts] the mesh's rotation times scale
+			os << " L";
+			for (int i = 0; i < 9; i++) os << ' ' << g.lin.data[i];
+		}
 		// (triangle indices, runs as a-b)
 		for (size_t i = 0; i < g.tris.size(); ) {
 			size_t j = i;
@@ -511,6 +515,22 @@ void Debris::Write (std::ostream &os) const
 		os << '\n';
 	}
 	os << "END\n";
+}
+
+NTVERTEX Debris::Place (const NTVERTEX &v, const Group &g)
+{
+	NTVERTEX x = v;
+	if (g.xf) {
+		Vector p (mul (g.lin, Vector (v.x, v.y, v.z)) + g.ofs);
+		Vector n (mul (g.lin, Vector (v.nx, v.ny, v.nz)));
+		// (a mirror keeps outward normals outward; only the corners' order is turned over)
+		double l = n.length ();
+		if (l > 0.0) n /= l;
+		x.x = (float)p.x, x.y = (float)p.y, x.z = (float)p.z;
+		x.nx = (float)n.x, x.ny = (float)n.y, x.nz = (float)n.z;
+	} else
+		x.x += (float)g.ofs.x, x.y += (float)g.ofs.y, x.z += (float)g.ofs.z;
+	return x;
 }
 
 Debris *Debris::Read (std::istream &is, const std::string &name)
@@ -539,6 +559,14 @@ Debris *Debris::Read (std::istream &is, const std::string &name)
 			Group g;
 			std::string meshname;
 			ss >> meshname >> g.group >> g.ofs.x >> g.ofs.y >> g.ofs.z;
+			{ // [parts] "L m11 .. m33": the mesh's rotation times scale
+				std::streampos at = ss.tellg ();
+				std::string l;
+				if (ss >> l && l == "L") {
+					for (int i = 0; i < 9; i++) ss >> g.lin.data[i];
+					g.xf = true;
+				} else ss.clear (), ss.seekg (at);
+			}
 			g.mesh = g_pOrbiter->LoadMeshGlobal (meshname.c_str());
 			GroupSpec *grp = g.mesh ? const_cast<Mesh*>(g.mesh)->GetGroup (g.group) : nullptr;
 			if (!grp) { LOGOUT_WARN ("Debris %s: no group %u in mesh %s", name.c_str(), (unsigned)g.group, meshname.c_str()); return nullptr; }
@@ -550,11 +578,8 @@ Debris *Debris::Read (std::istream &is, const std::string &name)
 				if (n < 2) b = a;
 				for (unsigned k = a; k <= b && 3*k+2 < grp->nIdx; k++) {
 					g.tris.push_back (k);
-					for (int j = 0; j < 3; j++) {
-						NTVERTEX x = grp->Vtx[grp->Idx[3*k+j]];
-						x.x += (float)g.ofs.x, x.y += (float)g.ofs.y, x.z += (float)g.ofs.z;
-						g.vtx.push_back (x);
-					}
+					for (int j = 0; j < 3; j++)
+						g.vtx.push_back (Place (grp->Vtx[grp->Idx[3*k + Corner (g, j)]], g));
 				}
 			}
 			groups.push_back (std::move (g));

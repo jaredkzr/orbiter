@@ -447,6 +447,21 @@ void VkMesh::SetHiddenTriangles (uint32_t grp, const uint8_t *mask)
 		ctx->UpdateBuffer (ibuf.buffer, g.firstIndex * sizeof(uint16_t), idx.data() + g.firstIndex, g.nIndex * sizeof(uint16_t));
 }
 
+void VkMesh::SetMirrored (bool on)
+{
+	if (on == mirrored) return;
+	mirrored = on;
+	for (std::vector<uint16_t> *v : { &idx, &idx0 })
+		if (!v->empty())
+			for (const Group &g : groups)
+				for (uint32_t k = g.firstIndex; k + 2 < g.firstIndex + g.nIndex && k + 2 < v->size(); k += 3)
+					std::swap ((*v)[k + 1], (*v)[k + 2]);
+	haveBvh = false;
+	geomVersion++;
+	if (ibuf.buffer && !idx.empty())
+		ctx->UpdateBuffer (ibuf.buffer, 0, idx.data(), idx.size() * sizeof(uint16_t));
+}
+
 int VkMesh::EditGroup (DWORD grp, GROUPEDITSPEC *ges)
 {
 	if (grp >= groups.size()) return 1;

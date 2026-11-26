@@ -40,7 +40,17 @@ public:
 		std::vector<DWORD> tris;   ///< the triangles' indices in the group (scenarios)
 		Vector ofs;                ///< the mesh's offset in the debris frame
 		std::vector<float> edge;   ///< for each triangle: at the fracture (1) or not (0)
+		Matrix lin = Matrix (1,0,0, 0,1,0, 0,0,1); ///< [parts] the mesh's rotation times scale (p = lin p_mesh + ofs)
+		bool xf = false;           ///< [parts] lin is not the identity
+		int meshIdx = -1;          ///< [parts] the mesh's index in the vessel it came from (-1: not known)
 	};
+	/// [parts] A mesh vertex placed by its group's transform (position and
+	/// normal; the offset added)
+	static NTVERTEX Place (const NTVERTEX &v, const Group &g);
+	/// [parts] The mesh corner for a placed triangle's corner j (a mirrored
+	/// mesh's triangles are turned over, to face out)
+	static int Corner (const Group &g, int j) { return (g.xf && Det (g.lin) < 0.0 && j) ? 3 - j : j; }
+	static double Det (const Matrix &m) { return m.m11*(m.m22*m.m33 - m.m23*m.m32) - m.m12*(m.m21*m.m33 - m.m23*m.m31) + m.m13*(m.m21*m.m32 - m.m22*m.m31); }
 
 	/// A piece of mass m, centre of gravity at cg in the vessel's frame,
 	/// given the vessel's state s (global frame). groups: the triangles,

@@ -330,7 +330,7 @@ uint64_t Vessel::WaterPose (std::vector<std::pair<Matrix,Vector>> *hullXf) const
 		};
 		for (size_t e = 0; e < eg.size(); e++) {
 			const GroupSpec *g = (const GroupSpec*)eg[e].grp;
-			for (DWORD k = 0; k < g->nVtx; k++) vtx[key (Vector (g->Vtx[k].x, g->Vtx[k].y, g->Vtx[k].z) + eg[e].ofs)] = (int)e;
+			for (DWORD k = 0; k < g->nVtx; k++) vtx[key (eg[e].P (Vector (g->Vtx[k].x, g->Vtx[k].y, g->Vtx[k].z)))] = (int)e;
 		}
 		for (size_t h = 0; h < hl.size(); h++) {
 			std::unordered_map<int,int> votes;
@@ -369,9 +369,18 @@ uint64_t Vessel::WaterPose (std::vector<std::pair<Matrix,Vector>> *hullXf) const
 				MGROUP_TRANSFORM *tr = c->trans;
 				if (!tr || !tr->grp || !tr->ngrp || tr->mesh == LOCALVERTEXLIST || tr->mesh >= nmesh || !meshlist[tr->mesh]) continue;
 				Xf M = comp (c);
-				// (in the vessel frame: the mesh's offset)
+				// (in the vessel frame: the mesh's offset, and [parts] its
+				// transform X: V = X M X^-1)
 				Vector ofs (MakeVector (meshlist[tr->mesh]->meshofs));
 				Xf V { M.R, M.t + ofs - mul (M.R, ofs) };
+				if (meshlist[tr->mesh]->meshxf) {
+					const Matrix &L = meshlist[tr->mesh]->meshlin;
+					Matrix Li (L.m11, L.m21, L.m31, L.m12, L.m22, L.m32, L.m13, L.m23, L.m33); // (L^T / s^2 = L^-1)
+					double s2 = L.m11*L.m11 + L.m21*L.m21 + L.m31*L.m31;
+					for (int q = 0; q < 9; q++) Li.data[q] /= s2;
+					Matrix R (L * M.R * Li);
+					V = { R, mul (L, M.t) + ofs - mul (R, ofs) };
+				}
 				for (UINT k = 0; k < tr->ngrp; k++) {
 					auto keyg = std::make_pair ((int)tr->mesh, (int)tr->grp[k]);
 					auto it = gx.find (keyg);

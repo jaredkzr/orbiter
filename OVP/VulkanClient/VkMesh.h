@@ -104,6 +104,11 @@ public:
 	/// one entry per triangle of the template's group (1: hidden); null
 	/// shows them all again
 	void SetHiddenTriangles (uint32_t grp, const uint8_t *mask);
+	/// [parts] Drawn with a mirroring transform: every triangle's corners in
+	/// the other order, so that its outside faces out (front faces are
+	/// clockwise) once mirrored
+	void SetMirrored (bool on);
+	bool Mirrored () const { return mirrored; }
 
 	bool SetTexture (DWORD texidx, VkTexture *tex);
 	int GetGroupData (DWORD grp, GROUPREQUESTSPEC *grs) const;
@@ -141,6 +146,7 @@ private:
 	void BuildBvh () const;
 	std::vector<uint16_t> idx;
 	std::vector<uint16_t> idx0;                    // (the indices before triangles were hidden)
+	bool mirrored = false;                         // [parts] (SetMirrored)
 	std::vector<std::vector<uint32_t>> triOrder;   // per group: the template's triangle at each position (if reordered)
 	std::vector<VkTexture*> cfgTextures; // textures loaded for the material configuration
 };

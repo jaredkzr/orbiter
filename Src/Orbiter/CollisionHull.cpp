@@ -37,6 +37,17 @@ namespace collision {
 		return o;
 	}
 
+	Hull Transform (const Hull &h, const Matrix &L, const Vector &ofs)
+	{
+		// (a rotation, scale or mirror of a convex hull is the hull of its
+		// vertices moved: made again, which keeps its faces' winding and
+		// planes right whatever L is)
+		std::vector<Vector> pts;
+		pts.reserve (h.v.size());
+		for (const Vector &p : h.v) pts.push_back (mul (L, p) + ofs);
+		return MakeHull (pts);
+	}
+
 	namespace {
 		const uint32_t CACHE_VERSION = 2; // (of the decomposition: cached results of other versions are made again)
 

@@ -144,6 +144,7 @@ namespace structure {
 		double emass, double size, const ClassConfig &cfg, uint64_t seed)
 	{
 		parts.clear();
+		explicit_ = false;
 		triCell.clear();
 		cellNbr.clear();
 		crushPressure = cfg.crushPressure;
@@ -207,6 +208,7 @@ namespace structure {
 			core.name = "core";
 			core.mass = core.subtreeMass = emass;
 			core.loadFactor = cfg.loadFactor;
+			core.maxTemp = cfg.maxTemp;
 			core.radius = size;
 			for (int h = 0; h < nh; h++) core.hulls.push_back (h);
 			parts.push_back (core);
@@ -514,6 +516,7 @@ namespace structure {
 			pt.cg = lp[l];
 			pt.mass = emass * la[l] / wtot;
 			pt.loadFactor = cfg.loadFactor;
+			pt.maxTemp = cfg.maxTemp;
 		}
 		for (int e = 0; e < ne; e++) {
 			Part &pt = parts[cellPart[e]];
@@ -597,6 +600,159 @@ namespace structure {
 			else if (cfg.strength > 0.0) // (the class's: at least this, still varied a little - inner joints carry more)
 				pt.strength = std::max (pt.strength, cfg.strength * pt.spread);
 		}
+	}
+
+	// =======================================================================
+	// [parts] A structure given as parts and joints
+
+	void Model::BuildExplicit (const std::vector<convex::Polytope> &hulls, const std::vector<int> &hullMesh,
+		const std::vector<Triangle> &tris, double emass, double size, const ClassConfig &cfg, uint64_t seed,
+		const Explicit &ex)
+	{
+		parts.clear();
+		triCell.clear();
+		cellNbr.clear();
+		cells.clear();
+		cellPart.clear();
+		cellIndex.clear();
+		explicit_ = true;
+		crushPressure = cfg.crushPressure;
+		loadFactor = cfg.loadFactor, safety = cfg.safety, landingLoad = cfg.landingLoad;
+		maxTemp = cfg.maxTemp;
+		indestructible = cfg.indestructible;
+		const int np = (int)ex.parts.size();
+		hullPart.assign (hulls.size(), 0);
+		triPart.assign (tris.size(), 0);
+		if (!np) return;
+
+		// each mesh's part
+		std::map<int,int> meshPart;
+		for (int i = 0; i < np; i++)
+			for (int m : ex.parts[i].meshes) meshPart[m] = i;
+		auto partOfMesh = [&](int m) { auto it = meshPart.find (m); return it == meshPart.end() ? 0 : it->second; };
+
+		// the parts, as given (their masses shared out as the empty mass)
+		parts.resize (np);
+		double msum = 0.0;
+		for (const ExplicitPart &e : ex.parts) msum += std::max (e.mass, 0.0);
+		double mscale = msum > 0.0 ? emass / msum : 0.0;
+		for (int i = 0; i < np; i++) {
+			const ExplicitPart &e = ex.parts[i];
+			Part &pt = parts[i];
+			pt.name = e.name;
+			pt.parent = i == 0 ? -1 : (e.parent >= 0 && e.parent < i ? e.parent : 0);
+			pt.mass = msum > 0.0 ? std::max (e.mass, 0.0) * mscale : emass / np;
+			pt.cg = e.cg;
+			pt.loadFactor = e.loadFactor > 0.0 ? e.loadFactor : cfg.loadFactor;
+			pt.maxTemp = e.maxTemp > 0.0 ? e.maxTemp : cfg.maxTemp;
+		}
+
+		// the surface in cells (PartAt, and the triangles at a joint): each
+		// cell the part with most of the area in it; each triangle its mesh's part
+		cellSize = std::clamp (size / 25.0, 0.05, 2.0);
+		const double cs = cellSize;
+		std::map<Cell,int> cellIdx;
+		std::vector<std::map<int,double>> cellArea;
+		auto cellAt = [&](const Vector &x) {
+			Cell c ((int)std::floor (x.x / cs), (int)std::floor (x.y / cs), (int)std::floor (x.z / cs));
+			auto it = cellIdx.find (c);
+			if (it != cellIdx.end()) return it->second;
+			int i = (int)cells.size();
+			cellIdx[c] = i;
+			cells.push_back (Vector ((std::get<0>(c) + 0.5) * cs, (std::get<1>(c) + 0.5) * cs, (std::get<2>(c) + 0.5) * cs));
+			cellArea.emplace_back ();
+			return i;
+		};
+		triCell.resize (tris.size());
+		for (size_t t = 0; t < tris.size(); t++) {
+			const Triangle &tr = tris[t];
+			int part = partOfMesh (tr.mesh);
+			triPart[t] = part;
+			double a = 0.5 * crossp (tr.b - tr.a, tr.c - tr.a).length();
+			parts[part].area += a;
+			triCell[t] = cellAt ((tr.a + tr.b + tr.c) / 3.0);
+			double emax = std::max ({(tr.b - tr.a).length(), (tr.c - tr.b).length(), (tr.a - tr.c).length()});
+			int n = std::clamp ((int)std::ceil (emax / cs), 1, 64);
+			int ns = (n + 1) * (n + 2) / 2;
+			for (int i = 0; i <= n; i++)
+				for (int j = 0; i + j <= n; j++) {
+					double u = (double)i / n, v = (double)j / n;
+					cellArea[cellAt (tr.a + (tr.b - tr.a) * u + (tr.c - tr.a) * v)][part] += a / ns;
+				}
+		}
+		const int ne = (int)cells.size();
+		cellPart.assign (ne, 0);
+		for (int e = 0; e < ne; e++) {
+			double best = -1.0;
+			for (const auto &pa : cellArea[e]) if (pa.second > best) best = pa.second, cellPart[e] = pa.first;
+			cellIndex[CellKey ((int)std::floor (cells[e].x / cs), (int)std::floor (cells[e].y / cs), (int)std::floor (cells[e].z / cs))] = e;
+		}
+		cellNbr.assign (ne, 0);
+		for (const auto &ci : cellIdx) {
+			const Cell &c = ci.first;
+			int e = ci.second;
+			for (const auto &pa : cellArea[e]) if (pa.first < 64) cellNbr[e] |= 1ull << pa.first;
+			for (int dx = -1; dx <= 1; dx++)
+				for (int dy = -1; dy <= 1; dy++)
+					for (int dz = -1; dz <= 1; dz++) {
+						auto it = cellIdx.find (Cell (std::get<0>(c) + dx, std::get<1>(c) + dy, std::get<2>(c) + dz));
+						if (it != cellIdx.end() && cellPart[it->second] < 64) cellNbr[e] |= 1ull << cellPart[it->second];
+					}
+		}
+		for (int e = 0; e < ne; e++) {
+			Part &pt = parts[cellPart[e]];
+			pt.radius = std::max (pt.radius, (cells[e] - pt.cg).length() + 0.87 * cs);
+		}
+
+		// projected areas (as Build)
+		for (size_t t = 0; t < tris.size(); t++) {
+			const Triangle &tr = tris[t];
+			Vector n (crossp (tr.b - tr.a, tr.c - tr.a));
+			if (n.length() <= 0.0) continue;
+			Vector c ((tr.a + tr.b + tr.c) / 3.0);
+			Part &pt = parts[triPart[t]];
+			for (int j = 0; j < 3; j++) {
+				double w = 0.25 * std::abs (n.data[j]);
+				pt.proj.data[j] += w;
+				pt.projc[j] += c * w;
+			}
+		}
+		for (Part &pt : parts)
+			for (int j = 0; j < 3; j++)
+				pt.projc[j] = pt.proj.data[j] > 0.0 ? pt.projc[j] / pt.proj.data[j] : pt.cg;
+
+		// the hulls: each the part of its mesh (else the part nearest its centre)
+		for (size_t h = 0; h < hulls.size(); h++) {
+			int m = h < hullMesh.size() ? hullMesh[h] : -1;
+			int part = m >= 0 && meshPart.count (m) ? meshPart[m] : PartAt (hulls[h].centre);
+			if (part < 0) part = 0;
+			hullPart[h] = part;
+			parts[part].hulls.push_back ((int)h);
+			parts[part].radius = std::max (parts[part].radius, (hulls[h].centre - parts[part].cg).length() + hulls[h].radius);
+		}
+
+		// joints (as Build): the given strengths are fixed
+		for (int i = np - 1; i >= 0; i--) {
+			parts[i].subtreeMass += parts[i].mass;
+			if (parts[i].parent >= 0) {
+				parts[parts[i].parent].subtreeMass += parts[i].subtreeMass;
+				parts[parts[i].parent].children.insert (parts[parts[i].parent].children.begin(), i);
+			}
+		}
+		for (int i = 0; i < np; i++) {
+			Part &pt = parts[i];
+			if (pt.parent < 0) { pt.strength = 0.0; continue; }
+			pt.spread = 1.0 + STRENGTH_SPREAD * (2.0 * Uniform (seed, i) - 1.0);
+			pt.strength = pt.loadFactor * cfg.safety * G0 * pt.subtreeMass * pt.spread;
+			if (ex.parts[i].strength > 0.0) pt.strength = ex.parts[i].strength, pt.fixed = true;
+			else if (cfg.strength > 0.0) pt.strength = std::max (pt.strength, cfg.strength * pt.spread);
+		}
+	}
+
+	int Model::PartNamed (const std::string &name) const
+	{
+		for (size_t i = 0; i < parts.size(); i++) if (parts[i].name == name) return (int)i;
+		return -1;
 	}
 
 	void Model::DesignCase (const std::vector<Vector> &F, const Vector &a, double extra)

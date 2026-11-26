@@ -4183,6 +4183,36 @@ public:
 	bool GetMeshOffset (UINT idx, VECTOR3 &ofs) const;
 
 	/**
+	 * \brief Places a mesh by an offset, a rotation and a uniform scale (a
+	 *   mesh instance transform): a point p of the mesh is at
+	 *   scale * rot * p + ofs in the vessel frame.
+	 * \param idx mesh index (0 <= idx < GetMeshCount())
+	 * \param ofs mesh offset [<b>m</b>] (as ShiftMesh: replaces it)
+	 * \param rot rotation matrix (orthonormal; a determinant of -1, a rotation
+	 *   and a mirror, places the mirror image of the mesh)
+	 * \param scale uniform scale factor (> 0)
+	 * \return false if idx is not a mesh, or rot is not orthonormal, or scale <= 0
+	 * \note The mesh's animations stay in its own frame (their reference
+	 *   points and axes are transformed with it). Its collision hulls, the
+	 *   vessel's structure and water model follow. A graphics client asks for
+	 *   the transform with GetMeshTransform (a client that reads only
+	 *   GetMeshOffset shows the mesh unrotated).
+	 * \sa GetMeshTransform, GetMeshOffset, ShiftMesh
+	 */
+	bool SetMeshTransform (UINT idx, const VECTOR3 &ofs, const MATRIX3 &rot, double scale = 1.0) const;
+
+	/**
+	 * \brief A mesh's placement in the vessel frame: p_vessel = lin * p_mesh + ofs
+	 * \param idx mesh index
+	 * \param[out] ofs mesh offset [<b>m</b>]
+	 * \param[out] lin rotation times scale (the identity without a transform;
+	 *   determinant < 0: mirrored)
+	 * \return true if idx refers to a valid mesh
+	 * \sa SetMeshTransform
+	 */
+	bool GetMeshTransform (UINT idx, VECTOR3 &ofs, MATRIX3 &lin) const;
+
+	/**
 	 * \brief Number of meshes
 	 *
 	 * Returns the number of meshes currently defined for the vessel
