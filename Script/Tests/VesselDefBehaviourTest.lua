@@ -82,6 +82,13 @@ local function main()
 	check("save", oapi.savescenario("Tests/VdefBehaviourRoundtrip", "Saved by VesselDefBehaviourTest"), string.format("scenario saved with the gear at %.4f", gsave))
 	check("mid", gsave > 0.2 and gsave < 0.8, string.format("the gear is mid-way (%.4f)", gsave))
 	check("mid", near(gearDrag(gl), gsave, 1e-9), string.format("the gear's drag follows it (%.4f)", gearDrag(gl)))
+	-- the exporter: animations with the mesh's group labels, states as at export
+	local ok, notes = gl:export_def("VdefBehaviourExport.def")
+	local fe = io.open("VdefBehaviourExport.def")
+	local ex = fe and fe:read("*a") or ""
+	if fe then fe:close() end
+	check("export", ok and ex:find('"NWheelStrut1"') ~= nil and ex:find('"NConeTL1"') ~= nil, "groups exported by LABEL")
+	check("export", ex:find('"start": 0%.5') ~= nil, "the gear's state at export as its start")
 
 	proc.wait_simdt(5)
 	check("gear up", ch(gl, "anim:gear") == 0, string.format("the gear is up (%.4f)", ch(gl, "anim:gear")))

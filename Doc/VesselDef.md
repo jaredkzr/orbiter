@@ -315,6 +315,11 @@ as needed; `rotate` (`ref`, `axis`, `angle` in degrees), `translate`
 [from, to]. `ref` and `shift` are in the part's mesh frame. `parent`
 names another component (by its `id`) whose motion this one follows.
 
+The exporter writes a module's animations as created: groups by LABEL
+where the mesh file has one (else by index), and an animation's state at
+export as its `start`; durations, keys and actions are the module's code
+and are not captured.
+
 **The core runs an animation** that has a `duration` or a `start`, a
 `legacyKey`, or that an action moves: it has a state (0..1), a target
 and a speed (1/`duration`), and is OPENING, CLOSING, OPEN, CLOSED,
