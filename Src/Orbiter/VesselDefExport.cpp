@@ -8,6 +8,7 @@
 
 #include "Vessel.h"
 #include "VesselDef.h"
+#include <functional>
 #include "VesselDefAero.h"
 #include "VesselFx.h" // (fx lane)
 #include "VesselDefExpr.h"
@@ -69,6 +70,17 @@ StreamSpec StreamSpecOf (const PARTICLESTREAMSPEC &p)
 	return s;
 }
 
+// [parts] a mesh's rotation and scale as its part's rot and scale
+void ExportMeshTransform (bool xf, const double *L, Part &p, UINT i, const std::function<void(const std::string &)> &note)
+{
+	if (!xf) return;
+	Mat3 lin{L[0], L[1], L[2], L[3], L[4], L[5], L[6], L[7], L[8]};
+	if (!FromLinear(lin, p.rot, p.scale)) {
+		p.rot = Vec3{0, 0, 0}, p.scale = 1.0;
+		note("mesh " + std::to_string(i) + ": a mirrored transform (written unmirrored: give the part mirrorOf by hand)");
+	}
+}
+
 } // namespace
 
 bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
@@ -122,6 +134,7 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 			}
 			if (!rootMesh) {
 				core.mesh = name; core.pos = V3(ml->meshofs); core.visibility = vis;
+				ExportMeshTransform(ml->meshxf, ml->meshlin.data, core, i, note); // [parts]
 				meshPart[i] = core.id;
 				rootMesh = true;
 			} else {
@@ -129,11 +142,20 @@ bool VESSEL::ExportDefinition (const char *path, char *notes, int nlen) const
 				p.id = "mesh" + std::to_string(++nextra);
 				p.parent = "core";
 				p.mesh = name; p.pos = V3(ml->meshofs); p.visibility = vis;
+				ExportMeshTransform(ml->meshxf, ml->meshlin.data, p, i, note); // [parts]
 				meshPart[i] = p.id;
 				d.parts.push_back(p);
 			}
 		}
-		if (core.cg && *core.cg == core.pos) core.cg.reset(); // (the default: the part's position)
+		{ // (the vessel's centre of gravity, the origin, in the core part's frame; left out at its default, the part's origin)
+			Placement pl;
+			pl.pos = core.pos, pl.rot = RotationDeg(core.rot), pl.scale = core.scale;
+			for (int k = 0; k < 9; k++) pl.lin[k] = pl.rot[k] * pl.scale;
+			Vec3 c = pl.Unapply(Vec3{0, 0, 0});
+			for (double &x : c) if (std::fabs(x) < 1e-12) x = 0.0;
+			if (c == Vec3{0, 0, 0}) core.cg.reset();
+			else core.cg = c;
+		}
 		d.parts.insert(d.parts.begin(), core);
 	}
 

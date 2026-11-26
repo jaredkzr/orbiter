@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 #include <cstdint>
+#include <functional>
 #include "nlohmann/json.hpp"
 
 namespace vdef {
@@ -57,17 +58,82 @@ struct Meta {
 	json extra = json::object();
 };
 
-struct Part {
+// [parts] An attachment node of a part (its own frame: it moves with the part)
+struct Node {
 	std::string id;
-	std::string parent;              // "" for the root part
-	std::string mesh;                // mesh file name (Meshes/<mesh>.msh, or beside the def)
-	Vec3 pos{};                      // mesh offset (design frame) [m]
-	std::string visibility = "external"; // external | cockpit | vc | always | never (+ "+extpass")
-	double mass = 0.0;               // dry mass [kg]
-	std::optional<Vec3> cg;          // the part's centre of gravity (design frame) [m]; default pos
-	std::optional<Vec3> inertia;     // principal moments per unit mass about cg [m^2]
+	Vec3 pos{};
+	Vec3 dir{0, 0, 1};               // out of the part
+	std::optional<Vec3> up;          // the node's "up", perpendicular to dir (roll)
+	std::optional<double> size;      // [m] (the editor's; a joint's size)
 	json extra = json::object();
 };
+
+// [parts] A part's joint to its parent (structure, damage)
+struct PartStructure {
+	std::optional<double> strength;  // [N] the joint's strength (fixed; default: from the design load cases)
+	std::optional<double> loadFactor;// [g] design load factor of the joint (default: the class's)
+	std::optional<double> maxTemp;   // [K] the part fails this hot (default: the class's)
+	bool leaf = false;               // nothing hangs from it
+	json extra = json::object();
+	bool Empty () const { return !strength && !loadFactor && !maxTemp && !leaf && extra.empty(); }
+};
+
+// [parts] A part's extra drag (a drag element at its ref, lost with it)
+struct PartDrag {
+	double cw = 0.0, area = 0.0;     // drag coefficient, reference area [m^2]: factor cw * area
+	std::optional<Vec3> ref;         // the part's frame (default: its centre of gravity)
+	json extra = json::object();
+};
+
+struct Part {
+	std::string id;
+	std::string parent;              // "" for the root part ("attach.to" when written as attach)
+	std::string attachNode;          // [parts] the node of the parent it is attached at ("" none)
+	std::string attachAt;            // [parts] its own node there ("" none)
+	bool attachObj = false;          // [parts] given as "attach" (written so)
+	std::string mesh;                // mesh file name (Meshes/<mesh>.msh, or beside the def)
+	Vec3 pos{};                      // mesh offset (design frame) [m]
+	Vec3 rot{};                      // [parts] rotation [deg]: about x, then y, then z (the design frame's axes)
+	double scale = 1.0;              // [parts] uniform scale (> 0)
+	std::string mirrorOf;            // [parts] the mirror image (in x = 0) of this part ("" none): its mesh, transform, mass, nodes ... mirrored
+	std::vector<Node> nodes;         // [parts] (the part's frame)
+	std::string visibility = "external"; // external | cockpit | vc | always | never (+ "+extpass")
+	double mass = 0.0;               // dry mass [kg]
+	std::optional<Vec3> cg;          // the part's centre of gravity, in the part's frame [m]; default its origin ([0,0,0]; with "auto" inertia, the hulls' centroid)
+	std::optional<Vec3> inertia;     // principal moments per unit mass about cg [m^2] (the part's axes)
+	bool inertiaAuto = false;        // [parts] "inertia": "auto": from its collision hulls as solids (and the cg, when not given)
+	std::string collision = "auto";  // [parts] auto (from the mesh) | none | hulls (given)
+	std::vector<std::vector<Vec3>> hulls; // [parts] collision "hulls": point sets (the part's frame), each made convex
+	std::optional<PartDrag> drag;    // [parts] none: "auto" (the vessel's body aero only)
+	PartStructure structure;         // [parts]
+	std::vector<std::string> given;  // [parts] the keys the file gave (a mirror part may give only id, mirrorOf, attach/parent)
+	json attachExtra = json::object(), collisionExtra = json::object(); // [parts] (their unknown keys)
+	json extra = json::object();
+};
+
+// [parts] A part's placement: a point p of its frame (its mesh) is at
+// pos + lin p in the design frame; lin = rot * scale (* the mirror)
+using Mat3 = std::array<double, 9>;  // row-major
+struct Placement {
+	Vec3 pos{};
+	Mat3 lin{1, 0, 0, 0, 1, 0, 0, 0, 1};
+	Mat3 rot{1, 0, 0, 0, 1, 0, 0, 0, 1}; // (rotation, times the mirror for a mirror part)
+	double scale = 1.0;
+	bool mirrored = false;
+	Vec3 Apply (const Vec3 &p) const;     // a point of the part, design frame
+	Vec3 Unapply (const Vec3 &p) const;   // a design-frame point, in the part's frame
+	Vec3 ApplyDir (const Vec3 &d) const;  // a direction (rotated, not scaled)
+};
+Mat3 RotationDeg (const Vec3 &rotDeg);    // Rz * Ry * Rx (x first), Orbiter's sense (as an animation's rotate)
+// rot [deg] and scale of a linear map rot * scale (RotationDeg's inverse);
+// false if it is not one (mirrored, or not a rotation times a scale)
+bool FromLinear (const Mat3 &lin, Vec3 &rotDeg, double &scale);
+// The part whose data a part takes: its mirror source, or itself
+const Part &DataOf (const struct VesselDef &def, const Part &p);
+Placement PlacementOf (const struct VesselDef &def, const Part &p);
+// The positions given in a part's frame (touchdown points' "part") moved to
+// the design frame (the runtime's copy: done after the hash)
+void ResolvePartFrames (struct VesselDef &def);
 
 struct Tank {
 	std::string id;
@@ -179,6 +245,7 @@ struct Aero {
 };
 
 struct TouchdownPoint {
+	std::string part;                // [parts] pos is in this part's frame ("" the design frame)
 	Vec3 pos{};
 	double stiffness = 0, damping = 0; // [N/m], [N s/m]
 	double mu = 3.0;                 // lateral friction coefficient
@@ -354,8 +421,13 @@ struct MassProps {
 	Vec3 cg{};                       // design frame [m]
 	Vec3 pmi{};                      // per unit mass, about cg [m^2]
 	Vec3 offdiag{};                  // dropped products (xy, yz, zx) per unit mass [m^2]
+	std::vector<Vec3> partCg;        // [parts] each part's centre of gravity (design frame), as def.parts
 };
-MassProps ComputeMassProps (const VesselDef &def);
+// [parts] "inertia": "auto": a part's solid (its hulls) in its own frame,
+// unscaled: centroid and inertia tensor per unit mass about it (row-major).
+// False if not known (the part then counts as a point mass at its cg).
+using AutoInertia = std::function<bool (const Part &part, Vec3 &centroid, Mat3 &inertia)>;
+MassProps ComputeMassProps (const VesselDef &def, const AutoInertia &autoInertia = nullptr);
 
 // Parse a definition (comments are allowed). Returns false on a syntax or
 // type error (findings say where); unknown keys go to the extra bags.

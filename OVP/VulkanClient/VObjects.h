@@ -108,6 +108,9 @@ private:
 	struct MeshRec {
 		std::unique_ptr<VkMesh> mesh;
 		VECTOR3 ofs{};
+		Mat4 xf = Mat4::Identity ();    // [parts] the mesh's placement in the vessel (offset, rotation, scale: VESSEL::GetMeshTransform)
+		Mat4 xfInv = Mat4::Identity (); // (its inverse)
+		bool mirrored = false;          // (xf mirrors: the mesh's triangles drawn turned over)
 		WORD visMode = MESHVIS_EXTERNAL;
 		std::vector<Mat4> grpTransform; // animation transforms per group
 		std::vector<Mat4> prevGrpTransform; // ... in the last frame (motion vectors)
@@ -123,6 +126,7 @@ private:
 		std::vector<std::vector<uint8_t>> cutState;
 		std::vector<std::vector<NTVERTEX>> cutKeep, cutLose;
 	};
+	void ReadMeshTransform (UINT idx); // [parts]
 	void CutGroups ();
 	void BuildWalls ();
 	bool wallsDirty = false;
@@ -225,7 +229,7 @@ private:
 	bool hidden = false;
 	std::unique_ptr<VkMesh> mesh;
 	std::vector<VkMesh::Part> built; // (Build's, for Finish)
-	struct SrcMesh { MESHHANDLE hm; VECTOR3 ofs; };
+	struct SrcMesh { MESHHANDLE hm; VECTOR3 ofs; Mat4 xf; bool mirrored; };
 	std::vector<SrcMesh> srcMeshes;  // (WarmSource's: the source vessel's meshes, for CutPiece)
 	bool warm = false;
 	DEBRISINFO info{};

@@ -43,8 +43,9 @@ parser `Src/Orbiter/VesselDefExpr.{h,cpp}`. Unit tests:
 - **Design frame.** Positions are given in the *design frame* the meshes
   are modelled in. The loader composes the centre of gravity from the parts
   and shifts every position by it once at load, so that Orbiter's "the CG is
-  the origin" holds without `ShiftCG`. (Exceptions: animation `ref`s are in
-  the mesh frame of their part, see Animations.)
+  the origin" holds without `ShiftCG`. (Exceptions, in a part's own frame:
+  a part's `cg`, nodes, collision hulls and drag `ref`, animation `ref`s,
+  and touchdown points given with `part`; see Part.)
 - **Versioning.** `format` is an integer. A reader accepts formats up to its
   own (`FORMAT_VERSION`, now 1) and refuses newer ones. `requires` lists
   engine capabilities a def needs; this build provides none, so any entry
@@ -86,29 +87,76 @@ parser `Src/Orbiter/VesselDefExpr.{h,cpp}`. Unit tests:
 
 ```json
 { "id": "core", "mesh": "ShuttlePB", "pos": [0, 0, 0], "mass": 500,
-  "cg": [0, 0, 0], "inertia": [2.28, 2.31, 0.79] }
+  "inertia": [2.28, 2.31, 0.79] }
 ```
 
 | key | type | default | meaning |
 |---|---|---|---|
-| `id` | string | required | |
+| `id` | string | required | one word (scenarios name a lost part by it: `PART_LOST <id>`) |
 | `parent` | string | "" | parent part id; exactly one part has none (the root) |
+| `attach` | object | | `{to, node, at}`: the parent part (as `parent`), the parent's node it is attached at, and its own node that meets it (both optional) |
 | `mesh` | string | "" | mesh file without `.msh`; looked up beside the def first (`Vessels/<Class>/<mesh>.msh`), then in `Meshes/` |
-| `pos` | [x,y,z] | [0,0,0] | the mesh's offset |
+| `pos` | [x,y,z] | [0,0,0] | the part's (its mesh's) origin in the design frame |
+| `rot` | [x,y,z] | [0,0,0] | rotation [deg]: about x, then y, then z (the design frame's axes), each in Orbiter's sense, as an animation's `rotate` (+90 about z turns +x into +y) |
+| `scale` | number | 1 | uniform scale (> 0) |
+| `mirrorOf` | string | "" | the part is the mirror image of that part in the x = 0 plane (see below) |
+| `nodes` | [Node] | | attachment nodes, in the part's frame |
 | `visibility` | string | external | flags joined by `+`: `external`, `cockpit`, `always` (both), `vc`, `extpass`, or `never`; e.g. `external+vc+extpass` |
 | `mass` | number | 0 | dry mass [kg] |
-| `cg` | [x,y,z] | `pos` | the part's centre of gravity |
-| `inertia` | [x,y,z] | point mass | principal moments of inertia **per unit mass** about the part's CG [m²] (Orbiter's PMI convention) |
+| `cg` | [x,y,z] | [0,0,0] | the part's centre of gravity, **in the part's frame** (it moves, turns and scales with the part); default the part's origin, or with `"inertia": "auto"` its hulls' centroid |
+| `inertia` | [x,y,z] or `"auto"` | point mass | principal moments of inertia **per unit mass** about the part's CG [m²], about the part's own axes (they turn with `rot`); `"auto"`: from the part's collision hulls as uniform solids (overlaps count twice), as placed (scaled), and its `cg` their centroid unless given |
+| `collision` | `"auto"`, `"none"`, object | auto | the part's collision hulls: made from its mesh, none, or `{"hulls": [[[x,y,z], ...], ...]}` (point sets in the part's frame, each made convex) |
+| `drag` | `"auto"` or object | auto | `{cw, area, ref}`: a drag element of factor `cw * area` at `ref` (the part's frame; default its CG), lost with the part; `"auto"`: none (the vessel's body aero) |
+| `structure` | object | | the part's joint to its parent: `strength` [N] (fixed: a weak link), `loadFactor` [g], `maxTemp` [K] (the part fails this hot), `leaf` (bool); defaults from the class (Config/Damage) |
+
+**Placement.** A point p of the part's frame (its mesh) is at
+`pos + scale * R p` in the design frame, R = Rz(rot.z) Ry(rot.y) Rx(rot.x).
+The mesh is placed so (it is not copied: every instance of a mesh shares it),
+and everything made from it follows: its collision hulls, the structure's
+triangles, the water model, its debris. (Any vessel can place a mesh so:
+`VESSEL::SetMeshTransform (idx, ofs, rot, scale)`, `GetMeshTransform`; Lua
+`v:set_meshtransform(idx, ofs, rot, scale)`, `v:get_meshtransform(idx)`.
+Code: `Src/Orbiter/MeshTransform.cpp`, the part tree as the structure
+`Src/Orbiter/GenericParts.cpp`.) An animation component's `ref`,
+`axis` and `shift` are in the part's frame (the mesh's), so they turn and
+scale with it. A touchdown point may be given in a part's frame (`part`).
+
+**Node**: `id` (unique within the part), `pos`, `dir` (out of the part,
+default [0,0,1]), `up` (roll, perpendicular to `dir`), `size` [m] (the
+editor's). Nodes are in the part's frame. A part attached with
+`"attach": {"to": "core", "node": "aft", "at": "front"}` should have its
+node `front` where `core`'s node `aft` is, facing it: the validator warns
+when they are more than 1 cm apart or do not face each other. The file
+keeps the parts' transforms; the nodes record how they were joined (the
+editor snaps them).
+
+**Mirror images.** `"mirrorOf": "pod_r"` makes the part the mirror image of
+`pod_r` in the plane x = 0: its mesh, transform (mirrored: the mesh drawn
+as its mirror image), mass, `cg` (in its frame: mirrored with it), inertia, nodes, collision,
+drag and structure are `pod_r`'s. It gives only `id`, `mirrorOf` and its
+attachment (`parent` or `attach`); a part cannot mirror a mirror image.
+Animation components and touchdown points may name it; their positions are
+in its frame (that of the part it mirrors), so they move as mirror images.
 
 The vessel's empty mass is the sum of the parts' masses. Its CG is their
-mass-weighted mean, and its PMI the parts' moments moved to that CG by the
-parallel-axis theorem, divided by the empty mass. Orbiter's inertia is
-diagonal: products of inertia the layout makes are dropped (the validator
-says when they are large). A part with no mesh is a mass only (ballast,
-equipment); a part with mass 0 is a mesh only (a cockpit or VC mesh).
+mass-weighted mean, and its PMI the parts' inertia tensors (turned with
+the parts) moved to that CG by the parallel-axis theorem, divided by the
+empty mass. Orbiter's inertia is diagonal: products of inertia are dropped
+(the validator says when they are large). A part with no mesh is a mass
+only (ballast, equipment); a part with mass 0 is a mesh only (a cockpit or
+VC mesh).
 
-Format 1 parts are rigidly fixed to each other; `parent` records the tree
-the structure and editor will use (stage 5).
+**Structure (damage).** A vessel with two or more parts that have mass and
+an external mesh breaks at its parts' joints: each such part is a part of
+the structure (its meshes' triangles and hulls), hung from its parent by a
+joint. The others (no mass, no external mesh) belong to the nearest such
+part above them. A joint's strength comes from the design load cases (the
+class's load factor, Config/Damage/<class>.cfg) unless `structure.strength`
+gives it; a given strength at the root is a weak link: overloaded, the
+part breaks off alone (the vessel breaks up only when the root's side of
+the joint, as designed, is overloaded). A vessel with one such part (a
+single-mesh ship) keeps the automatic partition of its mesh. A part lost is
+saved as `PART_LOST <id>`.
 
 ### Tank
 
@@ -249,7 +297,8 @@ tables). Angles in degrees with `Deg` in the key, slopes per radian.
           "wheelBrake": 2e5, "nosewheelSteering": true }
 ```
 
-A touchdown set is at least three points (the first three not in a line,
+A point's `part` (optional) gives its `pos` in that part's frame (it
+moves with the part's placement; e.g. a landing leg's foot). A touchdown set is at least three points (the first three not in a line,
 they define the vessel's ground plane); `stiffness` [N/m], `damping`
 [N s/m], `mu` (lateral friction), `muLng` (longitudinal friction of the
 first three points, the "wheels"). Without a set Orbiter's three default
@@ -270,8 +319,8 @@ A vessel on the ground whose set changes is set down on the new points
 
 ### Dock
 
-`id`, `pos`, `dir` (approach direction, out of the port), `rot` (the
-port's "up", perpendicular to `dir`), `ids` (true: an instrument docking
+`id`, `pos`, `dir` (approach direction, out of the port; default
+[0,0,1]), `rot` (the port's "up", perpendicular to `dir`; default [0,1,0]), `ids` (true: an instrument docking
 system transmitter), `idsChannel` (0..639), `requires` (a channel
 expression: the port captures only while it holds, e.g.
 `"anim:nosecone >= 1"`; while it does not, the port is solid, and a
@@ -281,7 +330,7 @@ vessel meeting it collides instead of docking).
 
 `id`; `toParent` (true: this vessel's point by which it hangs from a
 parent; false: a point where a child hangs); `pos`, `dir`, `rot` (as a
-dock); `tag` (Orbiter's attachment id string, at most 7 characters, which
+dock, with the same defaults); `tag` (Orbiter's attachment id string, at most 7 characters, which
 decides what may attach); `loose`.
 
 ### Light
@@ -654,6 +703,11 @@ end the animation moves to), `SWITCH <id> <value>` for each switch,
 moving when loaded. An `ANIM` line by index (`ANIM 2 1.0 OPEN`) and an
 animation's `legacyKey` line (`GEAR 1 0.15`) are read too.
 
+`PART_LOST <id>` (one line each) names the parts a vessel built from parts
+has lost (its structure is its part tree; a vessel with the automatic
+partition writes Orbiter's `DAMAGE <nparts> <index> ...`). A part no longer
+in the definition is skipped with a warning.
+
 The logic script's own lines (its `savestate`) follow these.
 
 `DEFHASH` is the hash of the canonical definition (64-bit FNV-1a). On
@@ -664,16 +718,18 @@ are still read.
 
 ## What format 1 does not cover yet (plan §4.2, later stages)
 
-- Parts beyond rigid meshes with offsets: `transform.rot`/`scale`, `nodes`,
-  `mirrorOf`, per-part `structure`, `collision`, `drag` (stages 5, C6, C7).
-- `inertia: "auto"`, `collision: "auto"`, `drag: "auto"`, `rcs: "auto"`.
+- Non-uniform part scale; positions other than touchdown points given in
+  a part's frame (thrusters, docks, lights: `part` keys); a joint's
+  position and stiffness (joints are rigid; only their strength counts).
+- `drag: "auto"` from the part's shape, `rcs: "auto"`.
+- Top-level `structure` (class settings: the class's Config/Damage file is
+  read) and `hydro`.
 - `DOCKINFO`, `IDS` and `ATTACHED` scenario lines are still by index
   (the core reads them across vessels).
 - Light position and direction bound to channels
   (`SetPositionRef`/`SetDirectionRef`).
 - Panel widgets bound to actions and channels (`cockpit.panel2d`).
 - Automatic aero from shape (`GetAutoAero`, the aero work) as a model type.
-- `structure`, `hydro` (stage 5 and later).
 - `cockpit.mfds`, `panel2d`, `vc` (stage 6).
 - Logic: panel, VC and MFD callbacks, playback events, and the script's
   functions as methods of the vessel for other scripts (ScriptVessel's

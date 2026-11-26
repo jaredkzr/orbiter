@@ -373,18 +373,19 @@ bool VirtualCockpit::MFDAt (int x, int y, int &id, float &u, float &v, bool unbo
 		if (!mesh) continue;
 		GroupSpec *grp = mesh->GetGroup (ngroup);
 		if (!grp || grp->nIdx < 3) continue;
-		Vector o (cpos - vessel->GetMeshOffset (nmesh)); // ray origin in mesh coordinates
+		Vector o (vessel->VesselToMesh (nmesh, cpos)); // ray origin in mesh coordinates
+		Vector md (vessel->VesselDirToMesh (nmesh, ldir)); // [parts] (and direction: the same ray parameter)
 		for (DWORD t = 0; t + 2 < grp->nIdx; t += 3) {
 			const NTVERTEX &a = grp->Vtx[grp->Idx[t]], &b = grp->Vtx[grp->Idx[t+1]], &c = grp->Vtx[grp->Idx[t+2]];
 			Vector p0 (a.x, a.y, a.z), e1 (Vector (b.x, b.y, b.z) - p0), e2 (Vector (c.x, c.y, c.z) - p0);
 			// Moller-Trumbore
-			Vector pv (crossp (ldir, e2));
+			Vector pv (crossp (md, e2));
 			double det = dotp (e1, pv);
 			if (fabs (det) < 1e-12) continue;
 			Vector tv (o - p0);
 			double b1 = dotp (tv, pv) / det;
 			Vector qv (crossp (tv, e1));
-			double b2 = dotp (ldir, qv) / det;
+			double b2 = dotp (md, qv) / det;
 			double dist = dotp (e2, qv) / det;
 			if (dist <= 0.0) continue;
 			if (!unbounded && (b1 < 0.0 || b2 < 0.0 || b1 + b2 > 1.0)) continue;
@@ -423,7 +424,7 @@ bool VirtualCockpit::MFDToScreen (int id, float u, float v, float &x, float &y)
 		if (b1 < -1e-6 || b2 < -1e-6 || b1 + b2 > 1.0 + 1e-6) continue;
 		double b0 = 1.0 - b1 - b2;
 		Vector p (b0*a.x + b1*b.x + b2*c.x, b0*a.y + b1*b.y + b2*c.y, b0*a.z + b1*b.z + b2*c.z);
-		Vector g (vessel->GPos() + mul (vessel->GRot(), p + vessel->GetMeshOffset (nmesh)));
+		Vector g (vessel->GPos() + mul (vessel->GRot(), vessel->MeshToVessel (nmesh, p)));
 		double sx, sy;
 		if (!g_camera->GlobalToViewport (g, sx, sy)) return false;
 		x = (float)sx, y = (float)sy;

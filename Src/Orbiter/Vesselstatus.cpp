@@ -380,6 +380,11 @@ bool Vessel::ParseScenarioLineDirect (char *line)
 			AddManeuverNode (n);
 		}
 		return true;
+	} else if (!_strnicmp (line, "PART_LOST", 9)) { // [parts] a part lost, by its id (a definition's given parts)
+		std::istringstream ss (line+9);
+		std::string id;
+		if (ss >> id) saved_lost_names.push_back (id);
+		return true;
 	} else if (!_strnicmp (line, "DAMAGE", 6)) { // parts lost: number of parts, then the indices of those lost
 		std::istringstream ss (line+6);
 		ss >> saved_nparts;

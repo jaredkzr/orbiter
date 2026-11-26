@@ -1096,6 +1096,8 @@ protected:
 	static int v_shift_mesh (lua_State *L);
 	static int v_shift_meshes (lua_State *L);
 	static int v_get_meshoffset (lua_State *L);
+	static int v_set_meshtransform (lua_State *L); // [parts]
+	static int v_get_meshtransform (lua_State *L);
 	static int v_get_devmesh(lua_State* L);
 	static int v_set_mesh_visibility_mode(lua_State* L);
 

@@ -1,0 +1,63 @@
+BEGIN_HYPERDESC
+<h1>A vessel built from parts</h1>
+PartsTest (Tests/Parts/PartsTest/vessel.def, copied to the build tree's
+TestVessels/): stock meshes placed by position, rotation and scale, two side
+pods (one the mirror image of the other) with probes, a fin on top. In
+orbit: its structure is its part tree; a ShuttlePB let drift down onto
+its fin stops where the fin's rotated and scaled hulls are; C fires its
+engine, gently and then at full thrust, and loses both pods (with their
+probes) at their joints, their strength given in the definition (run
+with ORBITER_DAMAGE=1). The scenario is then saved as
+Tests/PartsRoundtrip (build tree) for Scenario.PartsLoadTest. A
+single-mesh definition (ShuttlePBDef) keeps the automatic parts of the
+C++ ShuttlePB.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/PartsTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship A
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET A
+  MODE Extern
+  POS 4 30 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+A:PartsTest
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 200.0 51982.6685767396
+  AROT 0 0 0
+  TANK main 0.5
+END
+B:ShuttlePB
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 200.5 51982.6685767396
+  AROT 0 0 0
+  PRPLEVEL 0:1.000
+END
+C:PartsTest
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 205.0 51982.6685767396
+  AROT 0 0 0
+  TANK main 0.5
+END
+PBD:ShuttlePBDef
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 210.0 51982.6685767396
+  AROT 0 0 0
+END
+PBC:ShuttlePB
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 215.0 51982.6685767396
+  AROT 0 0 0
+END
+END_SHIPS
