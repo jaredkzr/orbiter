@@ -194,6 +194,22 @@ target_link_libraries(Creator.Model Catch2::Catch2WithMain)
 set_target_properties(Creator.Model PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME Creator.Model COMMAND $<TARGET_FILE:Creator.Model> WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
 set_tests_properties(Creator.Model PROPERTIES TIMEOUT 60)
+# [stages] the Stages workbench's model (Src/Orbiter/Creator/StageModel.h): pieces placed by the
+# joints, stage groups, the staged burn against hand sums, the preview, the written sequence
+add_executable(Creator.Stages Creator.Stages.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/StageModel.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
+target_include_directories(Creator.Stages PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+target_link_libraries(Creator.Stages Catch2::Catch2WithMain)
+set_target_properties(Creator.Stages PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Creator.Stages COMMAND $<TARGET_FILE:Creator.Stages> WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
+set_tests_properties(Creator.Stages PROPERTIES TIMEOUT 60)
+# [flightlog] the flight log's pure parts: goals, the flights folder (Src/Orbiter/Creator/FlightGoals.h, FlightFolder.h)
+add_executable(Creator.Flight Creator.Flight.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/FlightGoals.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/FlightFolder.cpp)
+target_include_directories(Creator.Flight PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+target_link_libraries(Creator.Flight Catch2::Catch2WithMain)
+set_target_properties(Creator.Flight PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Creator.Flight COMMAND $<TARGET_FILE:Creator.Flight>)
+set_tests_properties(Creator.Flight PROPERTIES TIMEOUT 60)
 
 # ... and a command-line tool for them (check, fmt, mass, hash)
 add_executable(VesselDefTool ${CMAKE_SOURCE_DIR}/Utils/VesselDefTool/VesselDefTool.cpp
@@ -1113,6 +1129,19 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.HangarAuto PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_CREATOR_HANGAR=CreatorAuto;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/HangarAuto.input")
+		# [stages] the Stages workbench on a two-stage ship (Tests/Creator/CreatorStages) in the
+		# orbit hangar: two groups, the sequence written from the stack, a member's definition
+		# edited, the sequence run (two vessels), Save writes both, reopened: the same tree; the pad
+		add_test(
+			NAME "Creator.StagesHangar"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=CreatorStages "-DFIXTURE=${CMAKE_SOURCE_DIR}/Tests/Creator/CreatorStages"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.StagesHangar PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=CreatorStages:orbit;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/StagesHangar.input")
 		add_test(
 			NAME "Creator.NewShip"
 			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
@@ -1122,6 +1151,24 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.NewShip PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/NewShip.input")
+		# [flightlog] the flight log (Src/Orbiter/Creator/FlightLog.h): the stack test rocket
+		# flown from the hangar's pad by a test's pilot pressing keys - started over from the
+		# test-flight card, then to orbit - its log checked (columns in range, the inputs at
+		# the keys' times, the delta-v book within 2 %, events, restart points, goals), then
+		# flown on from a restart point (the same masses and speeds); Tests/Creator/FlightLogTest.cmake
+		find_package(Python3 COMPONENTS Interpreter)
+		if (Python3_FOUND)
+			add_test(
+				NAME "Creator.FlightLog"
+				COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+					"-DSRC=${CMAKE_SOURCE_DIR}" -DCLASS=FlightLogRocket "-DPYTHON=${Python3_EXECUTABLE}"
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/FlightLogTest.cmake
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Creator.FlightLog PROPERTIES TIMEOUT 4000
+				PASS_REGULAR_EXPRESSION "FlightLogTest: passed" FAIL_REGULAR_EXPRESSION "FlightLogTest: failed"
+				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_NO_SCATTER=1;ORBITER_DAMAGE=0")
+		endif()
 
 		# Sound in the instant replay (Tests/Audio/Replay.input): a burn heard
 		# from the cockpit, and again when the replay plays it

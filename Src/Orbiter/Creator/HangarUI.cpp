@@ -10,6 +10,7 @@
 // =======================================================================
 
 #include "Hangar.h"
+#include "Stages.h" // [stages]
 #include "UiTheme.h"
 #include "UiAnchor.h"
 #include "IconsLucide.h"
@@ -91,15 +92,18 @@ void HangarDlg::Display ()
 	ds = ImGui::GetIO().DisplaySize;
 	m = ui::Px (14);
 	top = ui::Px (60);
-	lw = ui::Px (300);
+	lw = ui::Px (300) + stages::RailWidth (); // [stages] (the rail, left of the left panel)
 	rw = ui::Px (400);
 	chkH = checksOpen ? ui::Px (262) : ui::Px (48);
 	Shortcuts ();
 	ViewInput ();
 	DrawView ();
 	DrawTopBar ();
-	DrawOutliner ();
-	DrawInspector ();
+	// [stages] the rail; the workbench's panels (Systems: v1's outliner and inspector)
+	stages::Layout lay{ top, m, lw, rw, chkH, ds };
+	stages::DrawRail (lay);
+	if (stages::GetBench () == stages::SYSTEMS) { DrawOutliner (); DrawInspector (); }
+	else stages::DrawBench (lay);
 	DrawFigures ();
 	DrawHoldBar ();
 	DrawViewBar (); // [m0]
@@ -116,7 +120,7 @@ void HangarDlg::Shortcuts ()
 	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_Z, false)) { if (h.doc.CanUndo ()) { h.doc.Undo (); Changed (); } }
 	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_Y, false)) { if (h.doc.CanRedo ()) { h.doc.Redo (); Changed (); } }
 	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_S, false)) Save ();
-	if (ImGui::IsKeyPressed (ImGuiKey_Delete, false) && !h.doc.readOnly) DeleteSelected ();
+	if (ImGui::IsKeyPressed (ImGuiKey_Delete, false) && !h.doc.readOnly && stages::GetBench () == stages::SYSTEMS) DeleteSelected (); // [stages]
 	if (ImGui::IsKeyPressed (ImGuiKey_Escape, false)) {
 		if (flyOpen) flyOpen = false;
 		else if (h.confirmLeave) h.confirmLeave = false;
@@ -158,7 +162,7 @@ void HangarDlg::DrawTopBar ()
 		ui::PushFont (f.medium, ui::SIZE_SMALL);
 		if (h.doc.readOnly) {
 			dl->AddText (ImVec2(hx, cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (ui::TEXT_DIM), ICON_LC_EYE "  Example: read-only");
-		} else if (h.doc.Dirty ()) {
+		} else if (stages::Dirty ()) { // [stages] (any of a staged ship's definitions)
 			dl->AddCircleFilled (ImVec2(hx + ui::Px (4), cy), ui::Px (4), ui::Col32 (ui::CAUTION));
 			dl->AddText (ImVec2(hx + ui::Px (14), cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (ui::CAUTION), "Unsaved changes");
 		}
@@ -213,7 +217,7 @@ void HangarDlg::DrawTopBar ()
 		ImGui::SameLine (0, ui::Px (10));
 		ImGui::SetCursorScreenPos (ImVec2(ImGui::GetCursorScreenPos().x, cy - ImGui::GetFrameHeight () * 0.5f));
 		if (ui::IconButton (ICON_LC_LOG_OUT, "Back to the launchpad")) {
-			if (h.doc.Dirty () && !h.doc.readOnly) h.confirmLeave = true;
+			if (stages::Dirty ()) h.confirmLeave = true; // [stages]
 			else h.outcome = Hangar::LEAVE;
 		}
 		uianchor::SetItem ("hangar.leave");
@@ -244,7 +248,9 @@ void HangarDlg::DrawOutliner ()
 	Hangar &h = H();
 	const vdef::VesselDef &d = h.doc.def;
 	float y = top + m;
-	if (!BeginArea ("##houtline", ImVec2(m, y), ImVec2(lw, ds.y - y - m))) { ImGui::End (); return; }
+	float rail = stages::RailWidth (); // [stages] (right of the rail)
+	if (!BeginArea ("##houtline", ImVec2(m + rail, y), ImVec2(lw - rail, ds.y - y - m))) { ImGui::End (); return; }
+	stages::DrawOutlinerBanner (); // [stages] (a staged ship: which definition)
 
 	auto category = [&](const char *icon, Kind k, int count) {
 		char cnt[16] = "";
@@ -420,6 +426,15 @@ void HangarDlg::DrawViewBar ()
 		ImGui::EndChild ();
 		if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Upright: up is the local vertical (a rocket on its tail)\nShip axes: the view turns with the ship");
 		ui::TextDim ("Shift+drag or middle drag: pan   F: frame");
+		// [stages] where the hangar stands: moved, it opens again there
+		static const char *places[] = { ICON_LC_WAREHOUSE "  Ground", ICON_LC_ROCKET "  Pad", ICON_LC_ORBIT "  Orbit" };
+		static const Env envOf[3] = { GROUND, PAD, ORBIT };
+		int place = H().env == PAD ? 1 : H().env == ORBIT ? 2 : 0;
+		ImGui::BeginChild ("##place", ImVec2(w - ui::Px (32), ImGui::GetFrameHeight ()), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+		if (ui::Segmented ("##placeseg", places, 3, &place)) stages::MoveTo (envOf[place]);
+		ImGui::EndChild ();
+		uianchor::SetItem ("hangar.place");
+		if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Where the hangar stands: the KSC apron, on the pad upright on a launch stand, or in orbit");
 	}
 	ImGui::End ();
 }

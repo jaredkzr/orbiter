@@ -9,6 +9,7 @@
 // =======================================================================
 
 #include "Hangar.h"
+#include "Stages.h" // [stages]
 #include "Orbiter.h"
 #include "Vessel.h"
 #include "Psys.h"
@@ -23,6 +24,7 @@
 #include "Hydro.h"
 #include "TimeData.h"
 #include "Util.h"
+#include "FlightLog.h" // [flightlog]
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -208,17 +210,10 @@ namespace {
 		  << "BEGIN_FOCUS\n  Ship " << name << "\nEND_FOCUS\n\n"
 		  << "BEGIN_CAMERA\n  TARGET " << name << "\n  MODE Extern\n  POS 2.60 " << VIEW_PHI << " " << VIEW_THT
 		  << "\n  TRACKMODE TargetRelative\n  FOV 40.00\nEND_CAMERA\n\n"
-		  << "BEGIN_SHIPS\n" << name << ":" << h.cls << "\n";
-		if (h.env == ORBIT) o << "  STATUS Orbiting Earth\n" << ORBIT_STATE;
-		else o << "  STATUS Landed Earth\n  POS " << HANGAR_LNG << " " << HANGAR_LAT << "\n  HEADING " << HANGAR_HDG << "\n";
-		// (its tanks as the definition fills them: without TANK lines a
-		// scenario's vessel starts empty, and a test fire shows nothing)
-		char buf[128];
-		for (const auto &t : h.doc.def.tanks) {
-			snprintf (buf, sizeof(buf), "  TANK %s %.3f\n", t.id.c_str(), t.initial);
-			o << buf;
-		}
-		o << "END\nEND_SHIPS\n";
+		  << "BEGIN_SHIPS\n";
+		// [stages] the ship (the stack's preview, or the member edited), its tanks; on the pad its stand
+		stages::ScenarioShips (o, name, ORBIT_STATE, HANGAR_LNG, HANGAR_LAT, HANGAR_HDG);
+		o << "END_SHIPS\n";
 		return o.good () ? path : std::string ();
 	}
 
@@ -276,7 +271,8 @@ bool Requested ()
 			std::string s (e);
 			if (!s.empty()) {
 				size_t k = s.find (':');
-				RequestHangar (s.substr (0, k), k != std::string::npos && s.substr (k + 1) == "orbit" ? ORBIT : GROUND);
+				RequestHangar (s.substr (0, k), k != std::string::npos && s.substr (k + 1) == "orbit" ? ORBIT
+					: k != std::string::npos && s.substr (k + 1) == "pad" ? PAD : GROUND); // [stages] (:pad)
 			}
 		}
 	}
@@ -324,6 +320,8 @@ Vec3 Cg ()
 {
 	// [m0] with the "inertia": "auto" parts' solids, as the runtime's CG (the
 	// vessel frame's origin): the marks sit where the ship's elements are
+	Vec3 c;
+	if (stages::SpawnCg (c)) return c; // [stages] (the stack's preview held: its CG)
 	return vdef::ComputeMassProps (H().doc.def, AutoInertia ()).cg;
 }
 
@@ -334,7 +332,7 @@ bool CameraUpright ()
 	// (by itself: on the ground, a ship standing on its tail - its z axis
 	// near the local vertical - is seen upright; else in its own axes)
 	// (decided once a session, so a drop test that tips it does not turn the view)
-	if (h.env != GROUND) return (h.camUpright = 0) != 0;
+	if (h.env == ORBIT) return (h.camUpright = 0) != 0; // [stages] (the pad too)
 	Vessel *v = Ship ();
 	if (!v || !v->ProxyBody ()) return false;
 	Vector up = (v->GPos () - v->ProxyBody ()->GPos ()).unit ();
@@ -359,6 +357,7 @@ void Changed ()
 	Hangar &h = H();
 	h.checks = RunChecks (h.doc.def, AutoInertia ());
 	h.fig = ComputeFigures (h.doc.def, AutoInertia ());
+	stages::Changed (); // [stages] (the stages' model, its checks)
 	if (!Exists (h.doc.def, h.sel)) h.sel = Selection ();
 	h.respawn = true;
 }
@@ -374,6 +373,7 @@ void Edited ()
 void SessionStarted ()
 {
 	Hangar &h = H();
+	flightlog::SessionStarted (); // [flightlog] (a hangar flight's recording begins)
 	if (!h.inSession || !g_pOrbiter || !g_pOrbiter->DlgMgr ()) return;
 	h.ship = g_focusobj ? (OBJHANDLE)g_focusobj : nullptr;
 	h.heldValid = false;
@@ -382,6 +382,7 @@ void SessionStarted ()
 	Dlg ().reset (new HangarDlg ());
 	g_pOrbiter->DlgMgr ()->AddEntry (Dlg ().get ());
 	g_pOrbiter->DlgMgr ()->SetExclusive (Dlg ().get ());
+	stages::SessionStarted (); // [stages] (on the pad: the stand takes the ship)
 	h.camUpright = -1; // [m0] (chosen by itself until the user picks)
 	FrameShip ();
 }
@@ -427,7 +428,7 @@ namespace {
 			if (h.fireT > 0) {
 				static const THGROUP_TYPE grp[3] = { THGROUP_MAIN, THGROUP_HOVER, THGROUP_RETRO };
 				h.fireT -= td.SimDT;
-				if (h.heldValid) {
+				if (h.heldValid && !stages::OnStand ()) { // [stages] (on the stand: it holds the ship)
 					// (put back each step: on the ground, just above where it stood,
 					// at rest on the turning Earth (the anchor); in orbit, where the
 					// fire started)
@@ -493,6 +494,7 @@ namespace {
 				h.shotFailed = false;
 			}
 		}
+		stages::AfterFrame (); // [stages] (a test of the steps)
 		if (!h.respawn) return;
 		h.respawn = false;
 		std::vector<vdef::Finding> f;
@@ -502,7 +504,7 @@ namespace {
 				if (x.level == vdef::Finding::ERROR) { Status ("Not respawned: " + vdef::ToString (x), true); break; }
 			return;
 		}
-		generic_vessel::SetDefOverride (h.doc.path, h.doc.Dirty () ? h.doc.Text () : std::string ());
+		stages::SetOverrides (); // [stages] (every definition's unsaved text; the stack's preview)
 		Vessel *old = Ship ();
 		VESSELSTATUS2 vs;
 		memset (&vs, 0, sizeof(vs));
@@ -513,10 +515,12 @@ namespace {
 		vs.flag = 0;
 		vs.nfuel = vs.nthruster = vs.ndockinfo = 0;
 		vs.fuel = nullptr, vs.thruster = nullptr, vs.dockinfo = nullptr;
+		stages::BeforeSpawn ((OBJHANDLE)old, vs); // [stages] (a test's stack gone; back where it stood)
 		double dist = oapiCameraTargetDist ();
 		h.serial++;
-		OBJHANDLE nv = oapiCreateVesselEx (ShipName ().c_str(), h.cls.c_str(), &vs);
+		OBJHANDLE nv = oapiCreateVesselEx (ShipName ().c_str(), stages::SpawnClass ().c_str(), &vs); // [stages] (the member edited)
 		if (!nv) { Status ("Could not respawn the ship", true); return; }
+		stages::AfterSpawn (nv); // [stages] (on the stand)
 		oapiSetFocusObject (nv);
 		if (old) oapiDeleteVessel ((OBJHANDLE)old, nv);
 		h.ship = nv;
@@ -534,7 +538,7 @@ void FrameShip (double rd)
 	// [m0] upright (a rocket on its tail): about the middle of its box, from
 	// further off and lower, so all of its height is in view
 	Vector lo, hi;
-	if (CameraUpright () && ShipBox (lo, hi)) {
+	if (CameraUpright () && (stages::ViewBox (lo, hi) || ShipBox (lo, hi))) { // [stages] (the whole stack)
 		Vec3 cg = Cg ();
 		if (g_camera) g_camera->SetPivot ((lo + hi) * 0.5 - Vector (cg[0], cg[1], cg[2]));
 		SetView (rd * UPRIGHT_DIST, VIEW_PHI * RAD, UPRIGHT_THT * RAD);
@@ -554,6 +558,7 @@ void ResetHold ()
 	vi->SetThrusterGroupLevel (THGROUP_MAIN, 0);
 	vi->SetThrusterGroupLevel (THGROUP_HOVER, 0);
 	vi->SetThrusterGroupLevel (THGROUP_RETRO, 0);
+	if (stages::OnStand ()) return; // [stages] (the stand holds it where it stood)
 	VESSELSTATUS2 s = h.held;
 	if (h.env == ORBIT) { if (h.fireState.version == 2) s = h.fireState; }
 	else AnchoredState (s, RESET_LIFT); // (just above where it stood, at rest: it settles on its points)
@@ -594,6 +599,14 @@ bool Save ()
 {
 	Hangar &h = H();
 	if (h.doc.readOnly) { Status ("An example ship: duplicate it to change it", true); return false; }
+	if (!stages::Active ().empty ()) { // [stages] a member's definition in hand: it and every other written (the ship's picture kept)
+		std::string err;
+		if (h.doc.Dirty () && !h.doc.Save (err)) { Status (err, true); return false; }
+		generic_vessel::SetDefOverride (h.doc.path, "");
+		if (!stages::SaveOthers ()) return false;
+		Status ("Saved " + h.doc.path + " and the ship's other definitions");
+		return true;
+	}
 	if (h.doc.def.meta.thumbnail != PICTURE) { // (none yet, or an older thumbnail.png)
 		h.doc.def.meta.thumbnail = PICTURE;
 		Edited ();
@@ -601,6 +614,7 @@ bool Save ()
 	std::string err;
 	if (!h.doc.Save (err)) { Status (err, true); return false; }
 	generic_vessel::SetDefOverride (h.doc.path, "");
+	if (!stages::SaveOthers ()) return false; // [stages] (every member's definition)
 	Last () = h.cls;
 	Status ("Saved " + h.doc.path);
 	TakePicture (true);
@@ -812,9 +826,13 @@ bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, i
 	static const char *place[6] = { "where it stood in the hangar", "on the runway at Cape Canaveral", "on a pad at Cape Canaveral",
 		"in a 300 km orbit", "at Brighton Beach on the Moon", "on the sea off Cape Canaveral" };
 	if (where == 0 && env == ORBIT) where = 3;
+	if (where == 0 && env == PAD) where = 2; // [stages] (here: the pad)
 	bool orbit = where == 3;
+	// [flightlog] (test automation: ORBITER_CREATOR_FLIGHT_SCRIPT=<script> flies it - a test's pilot pressing keys)
+	const char *script = getenv ("ORBITER_CREATOR_FLIGHT_SCRIPT");
+	std::string scriptLine = script && *script ? std::string ("  Script ") + script + "\n" : std::string ();
 	o << "BEGIN_DESC\n" << title << ": a test flight from the hangar (creator mode), " << place[where] << ".\nEND_DESC\n\n"
-	  << "BEGIN_ENVIRONMENT\n  System Sol\n  Date MJD " << std::to_string (orbit ? ORBIT_MJD : HANGAR_MJD) << "\nEND_ENVIRONMENT\n\n"
+	  << "BEGIN_ENVIRONMENT\n  System Sol\n  Date MJD " << std::to_string (orbit ? ORBIT_MJD : HANGAR_MJD) << "\n" << scriptLine << "END_ENVIRONMENT\n\n"
 	  << "BEGIN_FOCUS\n  Ship " << cls << "\nEND_FOCUS\n\n"
 	  << "BEGIN_CAMERA\n  TARGET " << cls << "\n  MODE Extern\n  POS 2.60 " << VIEW_PHI << " 20.00\n  TRACKMODE TargetRelative\n  FOV 50.00\nEND_CAMERA\n\n"
 	  << "BEGIN_SHIPS\n" << cls << ":" << cls << "\n";
@@ -834,7 +852,8 @@ bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, i
 bool Fly (int where, double fuel)
 {
 	Hangar &h = H();
-	if (h.doc.Dirty () || h.doc.def.meta.thumbnail != PICTURE) {
+	stages::ActivateShip (); // [stages] (the ship flies, its stack with it)
+	if (stages::Dirty () || h.doc.def.meta.thumbnail != PICTURE) {
 		if (h.doc.readOnly) { Status ("An example ship: it flies as it was saved", false); }
 		else if (!Save ()) return false;
 	}
@@ -869,19 +888,28 @@ void Orbiter::RunCreator ()
 	h.doc.readOnly = std::find_if (std::begin (examples), std::end (examples), [&](const char *e) { return h.cls == e; }) != std::end (examples);
 	h.sel = Selection ();
 	Changed ();
+	stages::Open (); // [stages] (its members' definitions, the stages' model)
 	h.respawn = false;
 	Last () = h.cls;
 	for (;;) {
-		if (!RunHangar ()) break;  // (left, or the application ends)
+		if (!RunHangar ()) {
+			if (h.outcome == Hangar::MOVE && !bFastExit && !bExitRequested) continue; // [stages] (the hangar moved: open again there)
+			break;  // (left, or the application ends)
+		}
 		// a flight from the hangar, then back to it
 		inFlight = true;
+		stages::FlightOverrides (); // [stages] (the ship flies as written: not the stack's preview the hangar held)
+		flightlog::Arm (h.cls, h.doc.Dir ()); // [flightlog] (each session from here on: a recorded flight)
 		RunSession (h.flight);
 		std::string next;
 		while (!(next = TakeRelaunch ()).empty() && !bFastExit && !bExitRequested) RunSession (next); // (Restart, quickload)
+		flightlog::Disarm (); // [flightlog]
 		inFlight = false;
 		if (bFastExit || bExitRequested || !h.backToHangar) break;
 		printf ("Creator: back in the hangar\n");
 	}
+	stages::ActivateShip (); // [stages]
+	stages::ClearOverrides ();
 	generic_vessel::SetDefOverride (h.doc.path, "");
 	printf ("Creator: left the hangar\n");
 }
@@ -892,7 +920,7 @@ bool Orbiter::RunHangar ()
 	Hangar &h = H();
 	std::string scn = HangarScenario ();
 	if (scn.empty()) { LOGOUT_ERR ("Creator: cannot write the hangar's scenario"); return false; }
-	generic_vessel::SetDefOverride (h.doc.path, h.doc.Dirty () ? h.doc.Text () : std::string ());
+	stages::SetOverrides (); // [stages] (every definition's unsaved text; the stack's preview)
 	ApplyVideoSettings ();
 	h.outcome = Hangar::STAY;
 	h.inSession = true;

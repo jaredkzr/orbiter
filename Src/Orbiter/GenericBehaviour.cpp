@@ -8,6 +8,7 @@
 #include "VesselDefStack.h" // [stacks]
 #include "Log.h"
 #include "MenuInfoBar.h" // [creator] (flightevent: a refused key's message)
+#include "Creator/FlightLog.h" // [flightlog] (the test flight's log: action keys)
 #include <chrono>
 #include <algorithm>
 #include <cmath>
@@ -512,6 +513,7 @@ int Behaviour::ConsumeBufferedKey (DWORD key, bool down, char *kstate)
 			}
 			return 1; // (the key is the vessel's all the same)
 		}
+		creator::flightlog::Note(v->GetHandle(), creator::flightlog::ACTION, a.def->id, a.def->label, true); // [flightlog]
 		Run(a);
 		return 1;
 	}

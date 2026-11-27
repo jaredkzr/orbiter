@@ -64,6 +64,8 @@ lua check ("on the runway", ship ():get_flightstatus () % 2 == 1, "not landed")
 # the flight ends (the flight menu): back in the hangar
 click 400,400
 key Escape
+# [flightlog] (the flight menu's: the test-flight card has one too)
+waitfor "@ui:Resume"
 waitfor "@ui:Back to the hangar"
 click "@ui:Back to the hangar"
 waitfor @hangar.save

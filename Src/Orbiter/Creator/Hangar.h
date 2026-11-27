@@ -55,7 +55,7 @@ namespace creator {
 		double statusT = 0;
 
 		// how the session ends
-		enum Outcome { STAY, LEAVE, FLY, QUIT } outcome = STAY;
+		enum Outcome { STAY, LEAVE, FLY, QUIT, MOVE } outcome = STAY; // [stages] MOVE: opened again where env says
 		std::string flight;        // FLY: the scenario (absolute path)
 		bool backToHangar = true;
 		bool confirmLeave = false; // (leaving with unsaved changes: asked)

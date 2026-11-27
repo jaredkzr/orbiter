@@ -102,6 +102,7 @@ void CreatorPage::Scan ()
 		vdef::VesselDef d;
 		std::vector<vdef::Finding> f;
 		if (vdef::ParseFile (path, d, f)) {
+			if (!d.meta.focusable) continue; // [stages] (not a ship to fly: the launch stand)
 			s.title = d.meta.title;
 			s.description = d.meta.description;
 			if (!d.meta.thumbnail.empty()) s.thumbnail = s.dir + "/" + d.meta.thumbnail;
@@ -613,8 +614,8 @@ void CreatorPage::DrawNewShip (Result &res)
 	ui::PopFont ();
 
 	ui::SectionHeader ("3   Start");
-	static const char *envs[] = { ICON_LC_WAREHOUSE "  Hangar on the ground", ICON_LC_ORBIT "  Hangar in orbit" };
-	ui::Segmented ("##cenv", envs, 2, &hangarEnv);
+	static const char *envs[] = { ICON_LC_WAREHOUSE "  On the ground", ICON_LC_ROCKET "  On the pad, upright", ICON_LC_ORBIT "  In orbit" }; // [stages] (the pad)
+	ui::Segmented ("##cenv", envs, 3, &hangarEnv);
 	ImGui::Dummy (ImVec2(0, ui::Px (2)));
 	ui::Toggle ("Copy the mesh and its textures into the ship's folder", &copyMesh);
 
@@ -635,7 +636,7 @@ void CreatorPage::DrawNewShip (Result &res)
 	ImGui::BeginDisabled (meshSel.empty() || !infoOk);
 	if (ui::PrimaryButton (ICON_LC_WAREHOUSE "  Create and open", ImVec2(-FLT_MIN, bh))) {
 		if (CreateShip (newError)) {
-			creator::RequestHangar (className, hangarEnv ? creator::ORBIT : creator::GROUND);
+			creator::RequestHangar (className, hangarEnv == 2 ? creator::ORBIT : hangarEnv == 1 ? creator::PAD : creator::GROUND); // [stages]
 			newShip = false;
 			scanned = false;
 			res = HANGAR;
