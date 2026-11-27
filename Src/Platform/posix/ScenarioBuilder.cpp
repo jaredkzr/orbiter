@@ -388,6 +388,14 @@ void ScenarioBuilder::ReadDefClasses (std::vector<ClassRec> &found)
 		r.name = it->path().filename().generic_string();
 		r.label = def.meta.title.empty() ? r.name : def.meta.title + "  (" + r.name + ")";
 		r.description = def.meta.description;
+		// [stacks] a staged ship is one entry: its stack (the member classes in its sub-folders, not
+		// listed) is made with it (Doc/VesselDef.md "Stacks and staging")
+		auto st = def.extra.find ("stack");
+		if (st != def.extra.end () && st->is_object () && st->contains ("members") && (*st)["members"].is_array () && !(*st)["members"].empty ()) {
+			size_t n = (*st)["members"].size ();
+			r.description += std::string (r.description.empty () ? "" : "\n") + "A staged ship: its stack of " + std::to_string (n)
+				+ (n == 1 ? " more vessel" : " more vessels") + " is made with it, docked.";
+		}
 		if (!def.meta.thumbnail.empty()) {
 			fs::path t = it->path() / def.meta.thumbnail;
 			if (fs::exists (t, ec)) r.thumbnail = t.generic_string();

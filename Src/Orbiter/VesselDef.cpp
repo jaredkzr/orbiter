@@ -8,6 +8,7 @@
 #include "VesselDefLogic.h"
 #include "VesselDefFx.h" // (fx lane)
 #include "VesselDefExpr.h"
+#include "VesselDefStack.h" // [stacks]
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -535,6 +536,12 @@ void ReadState (const json &j, const std::string &p, Ctx &c, State &s)
 void ReadEffect (const json &j, const std::string &p, Ctx &c, ActionEffect &e)
 {
 	Obj o(j, p, c);
+	if (const char *sop = stack::ActionOp(j)) { // [stacks] a staging effect (VesselDefStack.cpp): its value kept as written
+		e.op = sop;
+		e.target = o.Get(sop)->dump();
+		e.extra = o.Rest();
+		return;
+	}
 	static const char *ops[] = {"toggle", "set", "play", "stop", "thrusterGroup", "lua"};
 	for (const char *op : ops) {
 		if (!o.Has(op)) continue;
@@ -1241,6 +1248,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 					continue;
 				}
 				if (e.op == "lua") continue; // (a function of the logic script: ValidateLogic)
+				if (stack::IsOp(e.op)) { stack::ValidateActionEffect(def, e, ep, findings); continue; } // [stacks]
 				std::string t = e.target;
 				if (t.compare(0, 7, "switch:") == 0) {
 					if (!def.FindSwitch(t.substr(7))) c.Error(ep, "no switch \"" + t.substr(7) + "\"");
@@ -1274,10 +1282,12 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		bool known = false;
 		for (const char *d : deferred) if (it.key() == d) known = true;
 		if (it.key() == "logic") continue; // (ValidateLogic)
+		if (it.key() == "stack" || it.key() == "sequence") continue; // [stacks] (stack::Validate)
 		if (known) c.Info(it.key(), "reserved for a later stage: kept, not used by this build");
 		else c.Warn(it.key(), "unknown key: kept, not used");
 	}
 	fx::Validate(def, findings); // (fx lane: engine look and sound keys, VesselDefFx.cpp)
+	stack::Validate(def, findings); // [stacks] the stack, the sequence, joint docks (VesselDefStack.cpp)
 }
 
 // =====================================================================
@@ -1721,7 +1731,8 @@ json ToJson (const VesselDef &d)
 			json dl = json::array();
 			for (const auto &e : a.effects) {
 				json y = json::object();
-				y[e.op.empty() ? std::string("toggle") : e.op] = e.target;
+				if (stack::IsOp(e.op)) y[e.op] = stack::ActionValue(e); // [stacks] (its value as written)
+				else y[e.op.empty() ? std::string("toggle") : e.op] = e.target;
 				if (e.value) y[e.op == "thrusterGroup" ? "level" : "value"] = *e.value;
 				if (e.add) y["add"] = *e.add;
 				Extra(y, e.extra);

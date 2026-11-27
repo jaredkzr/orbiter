@@ -14,6 +14,7 @@
 #include "OrbiterAPI.h"
 
 class VESSEL;
+namespace vdef { struct VesselDef; } // [stacks]
 
 namespace generic_vessel {
 
@@ -42,6 +43,9 @@ bool GetChannel (OBJHANDLE hVessel, const char *name, double &value);
 bool SetChannel (OBJHANDLE hVessel, const char *name, double value);
 bool RunAction (OBJHANDLE hVessel, const char *id);
 bool KeyHelp (OBJHANDLE hVessel, std::vector<std::pair<std::string, std::string>> &rows);
+
+// [stacks] a definition vessel's definition (nullptr: hVessel is not one)
+const vdef::VesselDef *DefOf (OBJHANDLE hVessel);
 
 } // namespace generic_vessel
 

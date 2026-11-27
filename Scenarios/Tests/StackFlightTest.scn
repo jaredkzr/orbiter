@@ -1,0 +1,44 @@
+BEGIN_DESC
+A staged definition ship flown to orbit by a test script pressing Space
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>A staged ship to orbit</h1>
+The stack test rocket (Tests/Stacks/StackRocket, copied to the build
+tree's TestVessels/), named R and made on the ground without its stack:
+its first stage and two boosters are made and docked at their joints.
+The script (Script/Tests/StackFlightTest) presses Space to light the
+first stage and the boosters, steers by the ship's attitude commands
+(passed to the first stage's gimbals), lets the boosters drop by
+themselves, presses Space to separate stage 1 (the ship's engine lights
+2 s later), sees the fairing leave as debris above 110 km and flies on to
+orbit. It saves the scenario during the wait (Tests/StackFlightRoundtrip,
+build tree) for Scenario.StackFlightLoadTest.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/StackFlightTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship R
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET R
+  MODE Extern
+  POS 6 20 -60
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+R:StackRocket
+  STATUS Landed Earth
+  POS -80.6838740 28.5988713
+  HEADING 0.00
+  TANK main 1
+END
+END_SHIPS

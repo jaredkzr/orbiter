@@ -81,15 +81,22 @@ public:
 	// function, the action's id, whether a recording plays it back
 	std::function<void (const std::string &fn, const std::string &action, bool playback)> luaAction;
 
+	// [stacks] the stack's channels (stack:<member>.<channel>, stage:step)
+	// and the staging effects of actions (VesselStack.cpp)
+	std::function<bool (const std::string &name, double &v)> stackChannel;
+	std::function<bool (const std::string &name, double v)> stackSetChannel;
+	std::function<void (const vdef::ActionEffect &e, bool playback)> stackEffect;
+
 private:
 	// a channel compiled to what it reads
 	struct Ref {
 		enum Kind { NONE, ANIM, SWITCH, STATE, THRUSTER, GROUP, TANK, DOCK, LANDED, CONTACT, DYNP, ALT, MACH, AIRSPEED,
-			GROUNDSPEED, AOA } kind = NONE;
+			GROUNDSPEED, AOA, STACK /* [stacks] */ } kind = NONE;
 		int i = -1;                  // animation, switch or state index; a standard group's THGROUP_TYPE
 		void *h = nullptr;           // thruster, tank, dock, group handle
 	};
 	Ref Resolve (const std::string &name) const;
+	mutable std::vector<std::string> stackNames; // [stacks] (the STACK channels' names, by Ref::i)
 	double Value (const Ref &r) const;
 
 	struct Bound {                   // an expression with its channels resolved

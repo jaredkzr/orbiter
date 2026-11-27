@@ -35,6 +35,7 @@
 
 class Elements;
 class Debris;
+class VesselStack; // [stacks]
 namespace aero { class Model; }
 namespace vfx { class VesselFx; } // (fx lane: VesselFx.h)
 class CelestialBody;
@@ -240,6 +241,7 @@ class Vessel: public VesselBase {
 	friend class HUD_Docking;
 	friend class GenericVessel;
 	friend class vfx::VesselFx; // (fx lane)
+	friend class VesselStack; // [stacks] (VesselStack.cpp)
 
 public:
 	Vessel (const PlanetarySystem *psys, const char *_name, const char *_classname, const VESSELSTATUS &status);
@@ -1656,6 +1658,7 @@ protected:
 		bool defCreated;   // a GenericVessel, built from defPath (fork addition)
 	} modIntf;
 	std::string defPath;   // the class's vessel definition (Vessels/<Class>/vessel.def), "" none
+	VesselStack *stack_rt = nullptr; // [stacks] a definition ship's stack and sequence (VesselStack.cpp); null: none
 	vfx::VesselFx *m_fx = nullptr; // (fx lane) engine look, sound, lights and gimbals declared per thruster (VesselFx.cpp); null: none
 
 	bool OpenClassConfig (std::ifstream &cfgfile);
@@ -1926,6 +1929,7 @@ private:
 	Debris *wreck = nullptr;                     // the largest piece of its wreck
 	Debris *last_debris = nullptr;               // (BreakPart: the piece made)
 	bool breaking_up = false;                    // (Destroy: the core part breaks off too)
+	bool jettison_break = false;                 // [stacks] (BreakPart for a deliberate jettison: a docked vessel too)
 	bool silent_break = false;                   // (parts lost read from a scenario: no debris, no push, no message)
 	std::vector<int> saved_lost;                 // (scenario: DAMAGE, DESTROYED)
 	size_t saved_nparts = 0;

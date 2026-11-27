@@ -1,0 +1,40 @@
+BEGIN_DESC
+A staged definition ship comes down hard: whole without damage, apart at its joints with it
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>A staged ship crashes</h1>
+The stack test rocket (Tests/Stacks/StackRocket), made on the ground with
+its stack, lifts off on Space, tips over, drops one fairing petal while
+docked (an action's jettison: a debris body whatever the Damage option),
+cuts its throttle and comes down on its side (Script/Tests/StackDropTest).
+With damage off nothing else breaks and the stack stays docked; with
+damage on (Damage.StackDropTest) it comes apart at its joints.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/StackDropTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship R
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET R
+  MODE Extern
+  POS 6 20 -60
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+R:StackRocket
+  STATUS Landed Earth
+  POS -80.6838740 28.5988713
+  HEADING 0.00
+  TANK main 1
+END
+END_SHIPS

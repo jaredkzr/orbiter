@@ -1,0 +1,21 @@
+// The stack test rocket's strap-on booster (class StackRocket/B, two of
+// them): one engine, no control of its own; joined at its side.
+{
+  "format": 1,
+  "class": "StackRocket/B",
+  "meta": { "title": "Stack test rocket: booster" },
+  "size": 12,
+  "parts": [ { "id": "core", "mesh": "booster", "mass": 3000, "inertia": [37, 37, 0.5] } ],
+  "tanks": [ { "id": "fuel", "capacity": 20000 } ],
+  "thrusters": [
+    { "id": "main", "pos": [0, 0, -13.6], "dir": [0, 0, 1], "thrust": 800000, "isp": 2600, "ispRef": 2400, "tank": "fuel",
+      "exhausts": [ { "length": 14, "width": 1.6 } ] }
+  ],
+  "groups": { "main": ["main"] },
+  "aero": { "body": { "cw": [0.3, 0.6, 1.2, 1.2], "crossSections": [45, 45, 3.1] } },
+  "gear": { "sets": [ { "id": "base", "points": [
+    { "pos": [0, 1, -13.6], "stiffness": 5e6, "damping": 5e5 },
+    { "pos": [0.866, -0.5, -13.6], "stiffness": 5e6, "damping": 5e5 },
+    { "pos": [-0.866, -0.5, -13.6], "stiffness": 5e6, "damping": 5e5 } ] } ] },
+  "docks": [ { "id": "side", "pos": [1.0, 0, 0.2], "dir": [1, 0, 0], "rot": [0, 0, 1], "joint": true } ]
+}

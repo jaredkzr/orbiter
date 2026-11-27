@@ -5,6 +5,7 @@
 // bindings, scenario lines (see GenericBehaviour.h, Doc/VesselDef.md).
 
 #include "GenericBehaviour.h"
+#include "VesselDefStack.h" // [stacks]
 #include "Log.h"
 #include "MenuInfoBar.h" // [creator] (flightevent: a refused key's message)
 #include <chrono>
@@ -137,6 +138,12 @@ Behaviour::Ref Behaviour::Resolve (const std::string &name) const
 		{"groundspeed", Ref::GROUNDSPEED}, {"aoa", Ref::AOA}
 	};
 	for (const auto &f : flight) if (name == f.n) { r.kind = f.k; return r; }
+	if (name == "stage:step" || name.compare(0, 6, "stack:") == 0) { // [stacks] (VesselStack.cpp's)
+		r.kind = Ref::STACK;
+		r.i = (int)(std::find(stackNames.begin(), stackNames.end(), name) - stackNames.begin());
+		if (r.i == (int)stackNames.size()) stackNames.push_back(name);
+		return r;
+	}
 	size_t c = name.find(':');
 	if (c == std::string::npos) return r;
 	std::string kind = name.substr(0, c), id = name.substr(c + 1);
@@ -197,6 +204,7 @@ double Behaviour::Value (const Ref &r) const
 	case Ref::AIRSPEED: return v->GetAirspeed();
 	case Ref::GROUNDSPEED: return v->GetGroundspeed();
 	case Ref::AOA:      return v->GetAOA();
+	case Ref::STACK: { double x = 0.0; if (stackChannel) stackChannel(stackNames[r.i], x); return x; } // [stacks]
 	default:            return 0.0;
 	}
 }
@@ -226,6 +234,7 @@ bool Behaviour::Channel (const std::string &name, double &val) const
 {
 	Ref r = Resolve(name);
 	if (r.kind == Ref::NONE) return false;
+	if (r.kind == Ref::STACK) return stackChannel && stackChannel(name, val); // [stacks] (false: no such member)
 	val = Value(r);
 	return true;
 }
@@ -259,6 +268,8 @@ bool Behaviour::SetChannel (const std::string &name, double val)
 		states[r.i].value = val;
 		UpdateBindings(false);
 		return true;
+	case Ref::STACK: // [stacks]
+		return stackSetChannel && stackSetChannel(stackNames[r.i], val);
 	default:
 		return false;
 	}
@@ -315,7 +326,7 @@ double Behaviour::Resolve (const ActionEffect &e)
 		if (e.add) l += *e.add;
 		return std::min(1.0, std::max(0.0, l));
 	}
-	if (e.op == "lua") return 0.0;
+	if (e.op == "lua" || vdef::stack::IsOp(e.op)) return 0.0; // ([stacks] a staging effect: no value)
 	if (tg.find(':') != std::string::npos && tg.compare(0, 5, "anim:") != 0) { // (switch:, state:, thruster:, group:, tank:)
 		Ref r = Resolve(tg);
 		if (r.kind == Ref::NONE) return 0.0;
@@ -341,6 +352,10 @@ void Behaviour::Apply (const ActionEffect &e, double val)
 	const std::string &tg = e.target;
 	if (e.op == "thrusterGroup") {
 		if (THGROUP_HANDLE g = Group(tg)) v->SetThrusterGroupLevel(g, val);
+		return;
+	}
+	if (vdef::stack::IsOp(e.op)) { // [stacks] a staging effect (VesselStack.cpp)
+		if (stackEffect) stackEffect(e, playingBack);
 		return;
 	}
 	if (e.op == "lua") { // [logic] a function of the logic script (GenericVesselLogic.cpp)

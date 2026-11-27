@@ -22,6 +22,8 @@
 #include "VesselDefExpr.h"
 #include "GenericBehaviour.h"
 #include "GenericParts.h" // [parts]
+#include "VesselStack.h" // [stacks]
+#include "VesselDefStack.h" // [stacks]
 #include "Log.h"
 #include "Platform.h"
 #include "Psys.h"
@@ -118,6 +120,8 @@ public:
 	bool clbkPlaybackEvent (double simt, double event_t, const char *event_type, const char *event) override;
 
 	generic_vessel::Behaviour *GetBehaviour () { return behaviour.get(); }
+	const VesselDef &GetDef () const { return def; } // [stacks]
+	VesselStack *GetStack () { return stack.get(); } // [stacks]
 
 	// ---- [logic] the logic script's hooks (GenericVesselLogic.cpp; the
 	// logic lane). One call each; the post-creation, post-step and key
@@ -130,6 +134,7 @@ public:
 	{ VESSEL4::clbkRenderHUD(mode, hps, hTex); if (logic) logic->RenderHUD(mode, hps, hTex); }
 	int clbkConsumeDirectKey (char *kstate) override { return logic ? logic->ConsumeDirectKey(kstate) : 0; }
 	void clbkDockEvent (int dock, OBJHANDLE mate) override { if (logic) logic->DockEvent(dock, mate); }
+	~GenericVessel () { stack.reset(); } // [stacks] (before the definition it reads)
 	int clbkGeneric (int msgid, int prm, void *context) override { return logic ? logic->Generic(msgid, prm, context) : 0; }
 
 private:
@@ -176,6 +181,7 @@ private:
 		bool SetChannel (const std::string &n, double x) override { return gv->behaviour && gv->behaviour->SetChannel(n, x); }
 	} logicChannels;
 	std::unique_ptr<generic_vessel::VesselLogic> logic;
+	std::unique_ptr<VesselStack> stack; // [stacks] the stack and the sequence (VesselStack.cpp; none without)
 };
 
 std::string GenericVessel::MeshName (const std::string &mesh) const
@@ -374,6 +380,7 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 			if (d.idsChannel) SetIDSChannel(h, (DWORD)*d.idsChannel);
 		}
 		dockH[d.id] = h;
+		if (vdef::stack::IsJointDock(d)) oapiSetAutoCapture(h, false); // [stacks] a joint: never captures (only its stack docks it)
 	}
 	for (const Attachment &a : def.attachments)
 		attachH[a.id] = CreateAttachment(a.toParent, P(a.pos), Unit(a.dir), Unit(a.rot), a.tag.c_str(), a.loose);
@@ -429,6 +436,14 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 		if (logic) behaviour->luaAction = [this](const std::string &fn, const std::string &action, bool playback) {
 			logic->RunAction(fn, action, playback); };
 		for (const auto &x : ids.airfoils) airfoilH[x.first] = (AIRFOILHANDLE)x.second;
+	}
+
+	// ---- [stacks] the stack and the sequence (VesselStack.cpp)
+	stack.reset(VesselStack::Create(this, def, {&thrusterH, &dockH, &attachH, &userGroupH}));
+	if (stack) {
+		behaviour->stackChannel = [this](const std::string &n, double &x) { return stack->Channel(n, x); };
+		behaviour->stackSetChannel = [this](const std::string &n, double x) { return stack->SetChannel(n, x); };
+		behaviour->stackEffect = [this](const ActionEffect &e, bool playback) { stack->Effect(e, playback); };
 	}
 
 	LOGOUT("Vessel class %s: built from %s (%d parts, %d tanks, %d thrusters; empty mass %g kg, CG [%g %g %g])",
@@ -507,6 +522,7 @@ void GenericVessel::clbkSaveState (FILEHANDLE scn)
 		oapiWriteLine(scn, line);
 	}
 	if (behaviour) behaviour->SaveState(scn); // ANIM, SWITCH, STATE
+	if (stack) stack->SaveState(scn); // [stacks] STACK, STACK_LIT, STACK_SHIP, STAGE_STEP
 	if (logic) logic->SaveState(scn); // [logic] the script's own lines (savestate)
 }
 
@@ -538,6 +554,7 @@ void GenericVessel::clbkLoadStateEx (FILEHANDLE scn, void *status)
 			if (found) thrust.push_back({i, v});
 			else LOGOUT_WARN("Vessel %s (%s): no thruster \"%s\" in the definition (line skipped)", GetName(), cls, id);
 		} else if (behaviour && behaviour->ParseLine(line)) { // (ANIM, SWITCH, STATE, an animation's legacy key)
+		} else if (stack && stack->ParseLine(line)) { // [stacks] (STACK, STACK_LIT, STACK_SHIP, STAGE_STEP)
 		} else if (logic && logic->LoadStateLine(line)) { // [logic] the script's own lines (loadstate)
 		} else {
 			ParseScenarioLineEx(line, status); // (the core's lines, the old index lines too)
@@ -566,17 +583,20 @@ void GenericVessel::clbkPostCreation ()
 {
 	if (behaviour) behaviour->PostCreation();
 	if (logic) logic->PostCreation(); // [logic]
+	if (stack) stack->PostCreation(); // [stacks] (the members made and docked, or found)
 }
 
 void GenericVessel::clbkPostStep (double simt, double simdt, double mjd)
 {
 	if (behaviour) behaviour->PostStep(simt, simdt);
 	if (logic) logic->PostStep(simt, simdt, mjd); // [logic]
+	if (stack) stack->PostStep(simt, simdt); // [stacks] the sequence, the stages following the ship
 }
 
 int GenericVessel::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
 {
 	if (behaviour && behaviour->ConsumeBufferedKey(key, down, kstate)) return 1;
+	if (stack && stack->ConsumeKey(key, down, kstate)) return 1; // [stacks] the Stage key (Space)
 	return logic ? logic->ConsumeBufferedKey(key, down, kstate) : 0; // [logic] after the definition's actions
 }
 
@@ -621,7 +641,17 @@ bool KeyHelp (OBJHANDLE hVessel, std::vector<std::pair<std::string, std::string>
 	Behaviour *b = Of(hVessel);
 	if (!b) return false;
 	rows = b->KeyHelp();
+	if (VesselStack *st = static_cast<GenericVessel*>(((Vessel*)hVessel)->GetModuleInterface())->GetStack()) st->KeyHelp(rows); // [stacks]
 	return true;
+}
+
+// [stacks] a definition vessel's definition
+const VesselDef *DefOf (OBJHANDLE hVessel)
+{
+	if (!hVessel || !g_psys || !g_psys->isVessel((Vessel*)hVessel)) return nullptr;
+	Vessel *vs = (Vessel*)hVessel;
+	if (!vs->DefCreated()) return nullptr;
+	return &static_cast<GenericVessel*>(vs->GetModuleInterface())->GetDef();
 }
 
 std::string DefPath (const char *classname)

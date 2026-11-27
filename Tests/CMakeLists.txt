@@ -151,7 +151,7 @@ set_tests_properties(Water.Hydro PROPERTIES TIMEOUT 120)
 
 # Vessel definitions (Vessels/<Class>/vessel.def): parse, validate, write
 add_executable(VesselDef.Format VesselDef.Format.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
 target_include_directories(VesselDef.Format PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(VesselDef.Format PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(VesselDef.Format Catch2::Catch2WithMain)
@@ -160,7 +160,7 @@ add_test(NAME VesselDef.Format COMMAND $<TARGET_FILE:VesselDef.Format>)
 set_tests_properties(VesselDef.Format PROPERTIES TIMEOUT 60)
 # ... parts: transforms, mirror images, nodes and attachments, per-part keys, mass of rotated parts
 add_executable(VesselDef.Parts VesselDef.Parts.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
 target_include_directories(VesselDef.Parts PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(VesselDef.Parts PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(VesselDef.Parts Catch2::Catch2WithMain)
@@ -169,16 +169,25 @@ add_test(NAME VesselDef.Parts COMMAND $<TARGET_FILE:VesselDef.Parts>)
 set_tests_properties(VesselDef.Parts PROPERTIES TIMEOUT 60)
 # ... the engine look and sound keys (VesselDefFx)
 add_executable(VesselDef.Fx VesselDef.Fx.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
 target_include_directories(VesselDef.Fx PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_link_libraries(VesselDef.Fx Catch2::Catch2WithMain)
 set_target_properties(VesselDef.Fx PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME VesselDef.Fx COMMAND $<TARGET_FILE:VesselDef.Fx>)
 set_tests_properties(VesselDef.Fx PROPERTIES TIMEOUT 60)
+# [stacks] ... a staged ship's stack and sequence, the staging effects, the stack's channels (VesselDefStack)
+add_executable(VesselDef.Stack VesselDef.Stack.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
+target_include_directories(VesselDef.Stack PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+target_compile_definitions(VesselDef.Stack PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(VesselDef.Stack Catch2::Catch2WithMain)
+set_target_properties(VesselDef.Stack PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME VesselDef.Stack COMMAND $<TARGET_FILE:VesselDef.Stack>)
+set_tests_properties(VesselDef.Stack PROPERTIES TIMEOUT 60)
 
 # [creator] Creator mode's model (Src/Orbiter/Creator/Model.h): auto RCS, figures, checks, the document
 add_executable(Creator.Model Creator.Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
 target_include_directories(Creator.Model PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(Creator.Model PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(Creator.Model Catch2::Catch2WithMain)
@@ -188,7 +197,7 @@ set_tests_properties(Creator.Model PROPERTIES TIMEOUT 60)
 
 # ... and a command-line tool for them (check, fmt, mass, hash)
 add_executable(VesselDefTool ${CMAKE_SOURCE_DIR}/Utils/VesselDefTool/VesselDefTool.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
 target_include_directories(VesselDefTool PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 set_target_properties(VesselDefTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 
@@ -514,6 +523,22 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.StackFloatTest PROPERTIES TIMEOUT 180 ENVIRONMENT "ORBITER_SEA_WIND=0")
 	# the Shuttle's ascent through booster and tank separation (no stack torn apart by staging)
 	set_tests_properties(Scenario.StackAscentTest PROPERTIES TIMEOUT 300)
+	# [stacks] a staged definition ship (VesselStack.h; the test rocket Tests/Stacks/StackRocket,
+	# copied to the build tree's TestVessels/): made on the pad with its stack and flown to
+	# orbit by a script pressing Space, saved mid-sequence and loaded (StackFlightLoadTest);
+	# a hard landing with a petal dropped as debris (whole with damage off, apart at its
+	# joints with it on: Damage.StackDropTest)
+	foreach(f vessel.def s2core.msh payload.msh petal.msh S1/vessel.def S1/s1core.msh B/vessel.def B/booster.msh)
+		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Stacks/StackRocket/${f} ${ORBITER_BINARY_ROOT_DIR}/TestVessels/StackRocket/${f} COPYONLY)
+	endforeach()
+	set_tests_properties(Scenario.StackFlightTest PROPERTIES TIMEOUT 600 FIXTURES_SETUP StackFlightRoundtrip ENVIRONMENT "ORBITER_NO_SCATTER=1")
+	add_test(
+		NAME "Scenario.StackFlightLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/StackFlightRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.StackFlightLoadTest PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED StackFlightRoundtrip ENVIRONMENT "ORBITER_NO_SCATTER=1;ORBITER_DAMAGE=0")
+	set_tests_properties(Scenario.StackDropTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_NO_SCATTER=1")
 	# (the destruction test needs the damage model on)
 	set_tests_properties(Scenario.DestructionTest Scenario.FocusLossTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=1")
 	# the Shuttle's boosters into the sea at time acceleration, damage model on

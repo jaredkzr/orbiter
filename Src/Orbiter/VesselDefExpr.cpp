@@ -5,6 +5,7 @@
 // (see VesselDefExpr.h).
 
 #include "VesselDefExpr.h"
+#include "VesselDefStack.h" // [stacks]
 #include "VesselDef.h"
 #include <cctype>
 #include <cmath>
@@ -182,6 +183,7 @@ std::vector<StateDecl> States (const VesselDef &def)
 
 bool CheckChannel (const VesselDef &def, const std::string &name, std::string &why)
 {
+	if (int r = stack::CheckChannel(def, name, why); r >= 0) return r != 0; // [stacks] stack:<member>.<channel>, stage:step
 	for (int i = 0; FLIGHT_CHANNELS[i]; i++) if (name == FLIGHT_CHANNELS[i]) return true;
 	size_t c = name.find(':');
 	if (c == std::string::npos) {

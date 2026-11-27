@@ -51,6 +51,7 @@
 #include "GenericVessel.h"
 #include "VesselFx.h" // (fx lane)
 #include "StackBreak.h"
+#include "VesselStack.h" // [stacks]
 #include <fstream>
 #include <sstream>
 #include <functional>
@@ -883,7 +884,7 @@ void Vessel::ModulePostCreation ()
 	// (set down with the touchdown points of its class; the module changed
 	// them for the state it was loaded in - a glider's gear up: set down
 	// again on those, rather than dropped onto them)
-	if (landed && td_gen != gen)
+	if (landed && td_gen != gen && !supervessel) // ([stacks] docked by its module meanwhile: the stack stands as it was set)
 		InitLanded (proxyplanet, sp.lng, sp.lat, sp.dir);
 	ApplySavedDamage ();
 }
@@ -4177,6 +4178,7 @@ double Vessel::MaxAngularMoment (int axis) const
 {
 	dCHECK(axis >= 0 && axis < 6, "Invalid axis index.")
 
+	if (stack_rt && stack_rt->Forwarding()) return stack_rt->AngularMoment (axis); // [stacks] the ignited stages' authority too
 	if (!supervessel) return max_angular_moment[axis];
 	Vector vcg;
 	VECTOR3 M = {0,0,0};
@@ -5110,7 +5112,7 @@ int Vessel::BreakPart (int part, double vsep)
 {
 	const structure::Model &sm = Structure();
 	const std::vector<structure::Part> &parts = sm.Parts();
-	if (part < 0 || (part == 0 && !breaking_up) || part >= (int)parts.size() || supervessel || attach) return 0;
+	if (part < 0 || (part == 0 && !breaking_up) || part >= (int)parts.size() || (supervessel && !jettison_break) || attach) return 0; // [stacks] (a jettison: docked too)
 	if (part_lost.size() != parts.size()) part_lost.assign (parts.size(), 0);
 	if (part_lost[part]) return 0;
 

@@ -724,6 +724,148 @@ the state is applied by id: an id no longer in the definition is skipped
 with a warning. The old index lines (`PRPLEVEL 0:0.85`, `THLEVEL 0:0.5`)
 are still read.
 
+## Stacks and staging (design 5, M5)
+
+A staged ship is several vessels docked at **joints**: the ship (the
+vessel the player flies, the class the scenario names) and its stack
+**members**, each a definition of its own. One folder holds them all, a
+sub-folder per member, and a member's class is its path:
+
+```
+Vessels/Meridian/vessel.def        the ship: "stack" and "sequence"
+Vessels/Meridian/S1/vessel.def     class Meridian/S1
+Vessels/Meridian/B/vessel.def      class Meridian/B (used twice)
+```
+
+The reader is `Src/Orbiter/VesselDefStack.{h,cpp}`, the runtime
+`Src/Orbiter/VesselStack.{h,cpp}`. The test rocket is
+`Tests/Stacks/StackRocket` (a second stage with a fairing, a first stage,
+two boosters).
+
+### stack
+
+```json
+"stack": {
+  "members": [
+    { "id": "s1", "class": "Meridian/S1" },
+    { "id": "bl", "class": "Meridian/B" }, { "id": "br", "class": "Meridian/B", "mirror": true } ],
+  "joints": [
+    { "id": "sep1",  "a": "ship:aft", "b": "s1:top",  "push": 1.5 },
+    { "id": "sepbl", "a": "s1:left",  "b": "bl:side", "push": 2.0, "spin": 8 } ] }
+```
+
+| key | type | default | meaning |
+|---|---|---|---|
+| `members` | [Member] | | `id` (one word, no `.` or `:`, not `ship`, `main`, `retro` or `hover`), `class`; `mirror` (kept; the member is placed by its joint, turned, never mirrored) |
+| `joints` | [Joint] | | `id`; `a`, `b`: `<member>:<dock id>` (`ship:<dock id>` for this vessel); `push` [m/s] (0.5): the separation speed; `spin` [deg/s] (0): the leaving piece is turned, nose away from the ship |
+
+A **joint dock** is an ordinary `docks` entry with `"joint": true`: it
+never captures by itself (only its stack docks it) and is not meant for
+docking (no `ids`). The validator warns when a joint uses a dock of the
+ship that is not marked.
+
+- **Made with the ship.** A ship made without its stack (a scenario block
+  without `STACK made`, the scenario builder, `oapiCreateVessel`) makes its
+  members, named `<ship>-<member id>`, and docks them at the joints, the
+  ship first. A member already docked there, or a vessel of the member's
+  name and class, is used rather than made. A landed ship's stack is set
+  down on its lowest touchdown points.
+- **One entry.** The scenario builder lists the ship alone (the members'
+  sub-folders are not listed) and says that its stack is made with it.
+- **Found again.** Loaded from a scenario (`STACK made`), the members are
+  found through the joints' docks, else by name.
+- **Who commands.** While a member the sequence has ignited is docked, it
+  follows the ship: the ship's main, retro and hover levels, and its
+  attitude commands (keys, joystick, autopilots), turned into the
+  member's frame, go to its RCS groups, its gimbals and its control
+  surfaces. The autopilots (kill rotation, prograde, level ...) take the
+  ignited members' authority, about the stack's centre of gravity, as the
+  ship's. While members are docked (and while the ship's own engines wait
+  for their step) the ship's thruster groups hold its commands: they keep
+  the throttle the stages follow, also when the ship has no engine of its
+  own.
+- **The ship's own engines** (main, retro, hover) are held while a member
+  is docked, and lit once none is (on its own, a ship flies as without a
+  stack). An `ignite` or `shutdown` of `ship` (or of `main`, `retro`,
+  `hover`) sets them for good; a group that a step of the sequence
+  ignites stays dark until that step.
+- **A separated member** is on its own: its engines are cut and it no
+  longer follows the ship. Its own definition may give it more (a
+  sequence, a logic script).
+
+### sequence
+
+```json
+"sequence": [
+  { "id": "liftoff",  "label": "Ignite",           "do": { "ignite": ["s1", "bl", "br"] } },
+  { "id": "boosters", "label": "Drop the boosters", "auto": "stack:bl.tank:fuel <= 0",
+    "do": { "separate": ["sepbl", "sepbr"] } },
+  { "id": "stage1",   "label": "Separate stage 1",
+    "do": [ { "shutdown": "s1" }, { "separate": "sep1" }, { "wait": 2 }, { "ignite": "ship" } ] },
+  { "id": "fairing",  "label": "Drop the fairing", "auto": "alt > 110000",
+    "do": { "jettison": ["petal_l", "petal_r"], "push": 2 } } ]
+```
+
+| key | type | meaning |
+|---|---|---|
+| `id` | string | one word, not `end` (the scenario names the step due) |
+| `label` | string | shown when the step runs |
+| `do` | object or [object] | its effects, in order |
+| `auto` | string | a channel expression: while the step is due, it runs by itself when this holds |
+| `enabledWhen` | string | a channel expression: the Stage key does nothing while it does not hold |
+
+**The Stage key** runs the step due: **Space**, unbound in flight by
+default. A vessel with a sequence and no action of its own that runs it
+(`{"stage": "next"}`) gets it on Space (the key sheet shows it); an
+action with a `stage` effect takes over (its own key). A step under way (a
+`wait`) is finished before the next one runs.
+
+**Effects** (in a step's `do`, and in any action's except where said):
+
+| effect | meaning |
+|---|---|
+| `{"ignite": t}` | `t` (an id or a list): a member (it follows the ship's commands; at a closed throttle the throttle is opened to full), `ship` (the ship's own main, retro and hover), `main`, `retro`, `hover` (one of them), or a user group of the ship (level 1) |
+| `{"shutdown": t}` | the same, off (a member's engines cut) |
+| `{"separate": t, "push": v, "spin": w}` | joints (`push` and `spin` default to the joint's), or docks of the ship (undocked with a push, 0.5 m/s by default) |
+| `{"jettison": parts, "push": v}` | the parts leave as **debris bodies** through the part-break system, **whatever the Damage option**, pushed off sideways at `v` (1 m/s); each needs a mesh and a mass, and is not the root. Saved as any lost part (`PART_LOST <id>`, the piece in the debris list). With damage off nothing else changes: the piece falls, floats and lands, breaks no further and harms nothing |
+| `{"release": attachments, "push": v}` | a child attached there is let go; at a point by which this ship hangs (`toParent`), its parent lets it go |
+| `{"wait": s}` | the step's next effects run `s` seconds later (in an action: nothing) |
+| `{"action": id}` | runs one of the ship's actions (steps only) |
+| `{"stage": "next"}` | runs the step due (actions only) |
+
+A vessel without a stack may have a sequence too (drop tanks as debris,
+chutes).
+
+### Channels
+
+| channel | value |
+|---|---|
+| `stack:<member>.<channel>` | a member's channel (read, and set where the member's channel can be): `stack:s1.tank:main`; 0 once the member is gone |
+| `stage:step` | the number of steps run (the index of the step due, from 0) |
+
+The validator checks the member's id; the member's channel is checked
+when it flies (it is its own definition's).
+
+### Scenario lines
+
+```
+  STACK made
+  STACK_LIT s1 bl br
+  STACK_SHIP auto auto auto 1 0 0
+  STAGE_STEP stage1 3 1.2400
+```
+
+`STACK made`: the stack exists (or existed): it is never made again.
+`STACK_LIT`: the members ignited. `STACK_SHIP`: the ship's own main,
+retro and hover (`auto`, `on`, `off`) and the commands its stages follow
+(main, retro, hover levels). `STAGE_STEP <id>`: the step due (`end`: all
+run); `STAGE_STEP <id> <effect> <time left>`: a step under way, at its
+effect (0-based) after a `wait` with that much left. The members write
+their own blocks and the usual `DOCKINFO` lines.
+
+A recording played back does not run the staging effects again (the
+recording undocks itself).
+
 ## What format 1 does not cover yet (plan §4.2, later stages)
 
 - Non-uniform part scale; positions other than touchdown points given in
