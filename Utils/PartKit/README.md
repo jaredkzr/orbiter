@@ -1,0 +1,143 @@
+# The stock parts kit's tools
+
+How a part of the stock kit (`Parts/Stock`, `Meshes/Kit/Stock`,
+`Textures/Kit/Stock`) is made: Blender driven by committed Python builders,
+CC0 materials, nothing painted by hand, the same bytes from the same
+scripts. Design: `out/vessel-format/design5/DESIGN.md`, section 2.3.
+
+| File | Does |
+|---|---|
+| `kitdefs.py` | what the tools share: the diameter ladder and side counts, the standard joint ring, the shared materials, the decal sheet's layout, budgets, engine families |
+| `mattex.py` | the eight shared materials and the decal sheet (DDS with maps), and the plain surfaces the family sheets are baked from (PNG, work folder) |
+| `partlib.py` | the builder library (inside Blender): shapes, materials, the scene conventions, baking, the exporter |
+| `parts/<type>.py` | one builder per part type: every size and look |
+| `blender_build.py` | what Blender runs for one part type |
+| `partkit.py` | the driver: `fetch`, `textures`, `build <type or all> [--blend DIR]`, `verify` |
+| `kitread.py` | reads part files; makes `vessel.def` pieces from a part (as the editor's catalogue will) |
+| `part_check.py` | the validator (no Blender; runs in ctest as `Kit.PartCheck`) |
+| `partshow.py` | review pictures and bin tiles, rendered in the game |
+| `pilotdef.py` | writes the pilot ship's definition (`Tests/Kit/KitPilot/vessel.def`) from the part files |
+| `sources.json` | the CC0 downloads: URL, licence, SHA-256 |
+
+```
+python3 -m venv out/assetvenv && out/assetvenv/bin/pip install quicktex numpy pillow scipy
+out/assetvenv/bin/python Utils/PartKit/partkit.py fetch       # CC0 scans -> out/partkit-src (checksums verified)
+out/assetvenv/bin/python Utils/PartKit/partkit.py textures    # shared materials, decals -> Textures/Kit/Stock
+out/assetvenv/bin/python Utils/PartKit/partkit.py build all   # meshes, part files, family sheets, rings.json, kit.json
+python3 Utils/PartKit/part_check.py all
+out/assetvenv/bin/python Utils/PartKit/partkit.py verify      # two full builds give the same bytes
+out/assetvenv/bin/python Utils/PartKit/partshow.py part tank_30x06_p --views hangar,close
+```
+
+Blender 5.3 (`/snap/bin/blender`), run with `-t 8`. Work files go to
+`out/partkit-work` (not committed); `.blend` files are build products
+(`--blend DIR` keeps them for inspection).
+
+## Frames
+
+A part's frame is Orbiter's: left-handed, x right, y up, z forward, metres.
+
+- **Stack part:** its axis is +z, its aft node at the origin.
+- **Surface-mounted part:** the mount plane is y = 0, +y away from the
+  host, +z towards the host's nose; the mount node is at the origin with
+  `dir` (0, -1, 0). A base plate's skirt reaches 3 cm below the plane.
+
+The Blender scene holds the same model with y and z exchanged (Orbiter
+(x, y, z) = Blender (x, z, y)), as `Utils/BlenderMsh` does. Builders give
+part-frame coordinates; `partlib` converts.
+
+## Scene conventions
+
+What the exporter reads (`partlib.export_collection`, `write_mesh`). A part
+modelled by hand to these conventions goes through the same exporter and
+validator.
+
+| In the scene | Named | Becomes |
+|---|---|---|
+| A collection per size and look | free; property `orb_mesh` (the mesh name), `orb_class` (`small`, `medium`, `hero`) | one `.msh` and one size entry |
+| Drawn mesh objects in it | free; `orb_label` is the group's label, `orb_index` orders the groups, `orb_lod` false drops it from `_lod1`, `orb_flag` 0x100 marks thin detail the hulls need not cover | mesh groups: objects with the same material and label are merged |
+| Their material | properties `orb_mat_name`, `orb_mat_diffuse`, `orb_mat_ambient`, `orb_mat_specular`, `orb_mat_power`, `orb_mat_emissive`, `orb_tex` (`Kit\Stock\<name>.dds`) | the `.msh` material and texture; a diffuse alpha below 0.999 blends (decals, glass) |
+| An object with `orb_groups` (a JSON list of labels) and a face attribute `label` | (the baked atlas object) | one group per label |
+| Child collection `high...` | | detailed twins, baked into the family sheet, not exported |
+| Child collection `hulls...` | mesh objects | `hulls`: each object's vertices, a convex point set |
+| Mesh `volume.tank`, `volume.cabin` | closed | `volumes` [m3] |
+| Empty `node.<id>.<kind>` | kind `stack`, `side`, `mount`; local z along `dir` (out of the part), local y `up`; property `size` | `nodes` |
+| Empty `thr.<id>` | local z along the exhaust, at the nozzle's exit plane; property `group` | `thrusters` (`dir` is the thrust direction) |
+| Empty `td.<id>` | on the foot's sole | `touchdown` |
+| Empties `dock`, `light.<id>`, `view.<id>`, `exhaust.<id>`, `panel.<id>` | local z the direction | the part file's `dock`, `lights`, `views`, `exhausts`, `panels` |
+| Empty `anim.<animation>.<component>` | at the pivot, local z the axis; properties `groups` (JSON list of labels), `angle` [deg] or `shift`, `range`, `parent` | `animations` (the definition's components: `ref`, `axis`, `angle`) |
+
+Differences from the design's table, on purpose: animations are pivot
+empties with properties (no Blender actions); the numbers come from the
+builder's `build ()` return value (for a hand-made scene, a text block or
+the part file edited afterwards), not a `DATA` block in the scene. A
+builder makes one scene per size and look, not one per type.
+
+## A builder
+
+`parts/<type>.py` gives `TYPE` (the part file's type-level fields: `type`,
+`title`, `category`, `class`, `looks`, `makes`, ...), `REFS` (public-domain
+photographs it took proportions and details from: title, URL; linked, never
+copied), `sizes ()` (a list of `{id, title, ...}`) and `build (part, size,
+look)`, which makes the scene through `part` and returns the size's numbers
+(`mass` and its rule, `cg`, `inertia`, `drag`, `structure`, for engines
+`thrust`, `family`, ...). `parts/tank.py` is the pattern for a big skin,
+`parts/engine_kero_l.py` for a baked hero part, `parts/leg.py` for a
+mechanism.
+
+**Shapes** (`partlib`): `lathe (profile, n, tiles=...)`, `tube`, `rod`,
+`box`, `prism`, `sphere`, `torus`, `ring_of`, `bolt`, `bolts_on_circle`,
+`joint_ring`, `along`, `move`, `rot`, `join`. They return bmeshes in the
+part frame, with outward normals by the right-hand rule on the numbers.
+`lathe`: a profile given with z increasing has its outside away from the
+axis; reverse it (or `flip`) for an inner wall.
+
+**Materials:**
+- `shared ('kit_skin', tint)`: a tiling material in world units (512 texels
+  per metre). `lathe (..., tiles=tiles_about (R))` maps it about a round
+  part, `uv_box` by the faces' directions. For big skins: tanks, adapters,
+  bells.
+- `zone ('base_metal', tint, wear=..., dirt=..., grad=...)`: a surface of a
+  baked part. All `zone` pieces of a part are joined, laid out on the
+  part's family sheet and baked from their detailed twins (`bake (part,
+  sheet, size, work)`): the twins are the pieces with their edges rounded
+  (`bevel=`), plus bake-only detail (`part.add_high`: bolt heads, ribs,
+  weld beads). Baked: colour with crevice dirt and edge wear, normals,
+  roughness, metalness, ambient occlusion. `partkit.py` composes the
+  sheet's maps (`<sheet>.dds`, `_norm`, `_rghn`, `_metal`).
+- `plain (name, colour, alpha)`: untextured (glass).
+- `DECAL` with `decal_cyl`, `decal_flat`, `decal_patch`: marks from the
+  decal sheet on quads lifted 3 mm off the skin.
+
+A `.msh` vertex has one texture coordinate, so a surface is either tiled
+(shared material) or unique (family sheet), never both.
+
+**Rules** (the validator holds them): every stack node ends in
+`joint_ring`; round parts have `kitdefs.sides (diameter)` sides; hulls are
+convex and cover the drawn mesh within 3 cm without standing 5 cm proud
+(`part.hull_exempt` for legs and trusses; `detail=True` pieces are not
+counted); a group stays under 65 000 vertices; triangle budgets by class;
+a thruster point lies on its nozzle's exit plane, a touchdown point on the
+foot; every texture is DDS with its maps; every source is in
+`Parts/Stock/CREDITS.md`.
+
+## Textures
+
+- Shared materials, 1024 px for 2 m: `kit_skin`, `kit_foam`,
+  `kit_stiffened`, `kit_nozzle`, `kit_metal`, `kit_tiles`, `kit_blanket`,
+  `kit_composite`. u runs around a round part, v along it (stringers and
+  tubes run along v).
+- Family sheets, baked: 2048 px for engines and pods, 1024 px otherwise.
+- `kit_decals` (2048 x 1024, DXT5): `kitdefs.DECALS`.
+- Formats: colour DXT1 (DXT5 with alpha), `_rghn` (smoothness) and `_metal`
+  DXT1 read from green, `_norm` ATI2 with x along +u and y along +v. The
+  Vulkan client loads the maps only beside a DDS colour texture.
+
+## Review
+
+`partshow.py part <mesh> --views hangar,close,...` stands the part on the
+Cape's pad in daylight and renders it in the game (offscreen, under the
+Orbiter lock; all views in one run). `partshow.py tiles` renders the bin's
+256 x 256 pictures (`Parts/Stock/pictures`). A part counts as done when the
+user has approved its sheet beside photographs of the same kind of
+hardware (design 5, 2.3.7).
