@@ -34,6 +34,7 @@
 #include "DlgKeyHelp.h"
 #include "DlgMgr.h"
 #include "Creator/Creator.h" // [creator]
+#include "Creator/FlightLog.h" // [flightlog]
 #include "Psys.h"
 #include "Debris.h"
 #include "Base.h"
@@ -970,6 +971,7 @@ void Orbiter::CloseSession ()
 {
 	DWORD i;
 
+	creator::flightlog::SessionEnding (); // [flightlog] (a hangar flight's log is finished)
 	if (replay) replay->Exit (); // (the live state is saved)
 	bSession = false;
 	if (m_audio) m_audio->EndSession ();
@@ -2279,6 +2281,7 @@ void Orbiter::ModulePostStep ()
 	// broadcast to vessels
 	for (DWORD i = 0; i < g_psys->nVessel(); i++)
 		g_psys->GetVessel(i)->ModulePostStep (td.SimT1, td.SimDT, td.MJD1);
+	creator::flightlog::Step (); // [flightlog] (a hangar flight's log)
 
 	// broadcast to modules
 	for (auto it = m_Plugin.begin(); it != m_Plugin.end(); it++)

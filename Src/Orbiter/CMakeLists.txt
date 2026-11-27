@@ -196,6 +196,11 @@ set(creator_src
 	Creator/HangarUI.cpp
 	Creator/HangarView.cpp
 	Creator/Inspector.cpp
+	# [flightlog] the flight log, the goals, the test-flight card
+	Creator/FlightLog.cpp
+	Creator/FlightFolder.cpp
+	Creator/FlightGoals.cpp
+	Creator/FlightCard.cpp
 )
 # [stages] the Stages workbench and the rail (design 5, M6)
 list(APPEND creator_src

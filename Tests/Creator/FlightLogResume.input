@@ -1,0 +1,11 @@
+# [flightlog] Creator.FlightLog, run 2: the hangar flies on at once from a
+# restart point of the flight to orbit (ORBITER_CREATOR_FLY_FROM); the pilot
+# checks it flies on and opens the flight menu; back in the hangar.
+
+timeout 300
+waitfor "@ui:Resume"
+click "@ui:Back to the hangar"
+timeout 120
+waitfor @hangar.save
+wait 30
+exit

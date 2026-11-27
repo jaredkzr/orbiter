@@ -16,6 +16,7 @@
 #include "MenuInfoBar.h" // (flightevent)
 #include "Log.h"
 #include "Util.h"
+#include "Creator/FlightLog.h" // [flightlog] (the test flight's log: steps, separations, jettisons)
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -377,6 +378,7 @@ struct VesselStack::Impl {
 			}
 		}
 		LOGOUT("Vessel %s: separated %s (%s leaves, %.2f m/s, %.1f deg/s)", ShipName().c_str(), t.c_str(), leaving->Name(), push, spin);
+		creator::flightlog::Note(v->GetHandle(), creator::flightlog::SEPARATE, t, leaving->Name(), false); // [flightlog]
 		Locate();
 		Compose(false);
 	}
@@ -414,6 +416,7 @@ struct VesselStack::Impl {
 			v->RecordEvent("JETTISON", ev);
 		}
 		LOGOUT("Vessel %s: jettisoned %s (%d parts, %.0f kg) as debris", ShipName().c_str(), id.c_str(), n, m);
+		creator::flightlog::Note(v->GetHandle(), creator::flightlog::JETTISON, id, "", false); // [flightlog]
 	}
 
 	void Release (const std::string &id, double push)
@@ -469,10 +472,11 @@ struct VesselStack::Impl {
 			Apply(e);
 		}
 	}
-	void Run (int i)
+	void Run (int i, bool key = false)
 	{
 		const Step &st = steps[i];
 		LOGOUT("Vessel %s: stage step %d of %d: %s", ShipName().c_str(), i + 1, (int)steps.size(), st.id.c_str());
+		creator::flightlog::Note(v->GetHandle(), creator::flightlog::STEP, st.id, st.label, key); // [flightlog]
 		if (Notify()) {
 			std::string title = "Stage: " + (st.label.empty() ? st.id : st.label);
 			std::string detail = "Step " + std::to_string(i + 1) + " of " + std::to_string(steps.size());
@@ -501,7 +505,7 @@ struct VesselStack::Impl {
 			}
 			return false;
 		}
-		Run(next);
+		Run(next, key); // ([flightlog] key: the Stage key ran it)
 		return true;
 	}
 
