@@ -123,6 +123,7 @@ struct Placement {
 	Vec3 Apply (const Vec3 &p) const;     // a point of the part, design frame
 	Vec3 Unapply (const Vec3 &p) const;   // a design-frame point, in the part's frame
 	Vec3 ApplyDir (const Vec3 &d) const;  // a direction (rotated, not scaled)
+	Vec3 UnapplyDir (const Vec3 &d) const;// [m0] a design-frame direction, in the part's frame
 };
 Mat3 RotationDeg (const Vec3 &rotDeg);    // Rz * Ry * Rx (x first), Orbiter's sense (as an animation's rotate)
 // rot [deg] and scale of a linear map rot * scale (RotationDeg's inverse);
@@ -131,9 +132,23 @@ bool FromLinear (const Mat3 &lin, Vec3 &rotDeg, double &scale);
 // The part whose data a part takes: its mirror source, or itself
 const Part &DataOf (const struct VesselDef &def, const Part &p);
 Placement PlacementOf (const struct VesselDef &def, const Part &p);
-// The positions given in a part's frame (touchdown points' "part") moved to
-// the design frame (the runtime's copy: done after the hash)
-void ResolvePartFrames (struct VesselDef &def);
+// [m0] Which part each element given in a part's frame is on ("part"), by
+// element id (the touchdown points by set and point index)
+struct ElementParts {
+	std::map<std::string, std::string> thrusters, docks, attachments, lights, airfoils, surfaces, dragElements;
+	std::string camera;
+	std::map<std::pair<std::string, int>, std::string> touchdown; // (set id, point index) -> part
+	bool Empty () const { return thrusters.empty() && docks.empty() && attachments.empty() && lights.empty() && airfoils.empty()
+		&& surfaces.empty() && dragElements.empty() && camera.empty() && touchdown.empty(); }
+};
+// The positions and directions given in a part's frame ("part" on touchdown
+// points, thrusters with their exhausts, streams and light, docks,
+// attachments, lights, airfoils, control surfaces, drag elements and the
+// cockpit camera) moved to the design frame, and "part" cleared (the
+// runtime's copy: done after the hash). owners: which part each was on.
+void ResolvePartFrames (struct VesselDef &def, ElementParts *owners = nullptr);
+// [m0] A copy of the definition with its part frames resolved (the editor's figures, marks)
+struct VesselDef Resolved (const struct VesselDef &def);
 
 struct Tank {
 	std::string id;
@@ -175,6 +190,7 @@ struct Stream {                      // a particle stream on a thruster
 
 struct Thruster {
 	std::string id;
+	std::string part;                // [m0] pos, dir (and its exhausts', streams', light's) in this part's frame ("" the design frame)
 	Vec3 pos{}, dir{0, 0, 1};        // design frame; dir is the thrust direction
 	double thrust = 0.0;             // vacuum thrust [N]
 	double isp = 0.0;                // vacuum Isp [m/s]
@@ -199,6 +215,7 @@ struct Groups {
 
 struct Airfoil {
 	std::string id;
+	std::string part;                // [m0] ref in this part's frame ("" the design frame)
 	std::string orientation = "vertical"; // vertical | horizontal
 	Vec3 ref{};
 	double chord = 0, area = 0, aspect = 0;
@@ -208,6 +225,7 @@ struct Airfoil {
 
 struct Surface {                     // an aerodynamic control surface
 	std::string id;
+	std::string part;                // [m0] ref in this part's frame
 	std::string type;                // elevator | rudder | aileron | flap | elevatortrim | ruddertrim
 	double area = 0, dcl = 0;
 	Vec3 ref{};
@@ -219,6 +237,7 @@ struct Surface {                     // an aerodynamic control surface
 
 struct DragElement {
 	std::string id;
+	std::string part;                // [m0] ref in this part's frame
 	double factor = 0;
 	Vec3 ref{};
 	std::string channel;             // what drives it (stage 2); "" none
@@ -270,6 +289,7 @@ struct Gear {
 
 struct Dock {
 	std::string id;
+	std::string part;                // [m0] pos, dir, rot in this part's frame
 	Vec3 pos{}, dir{0, 0, 1}, rot{0, 1, 0};
 	bool ids = false;                // instrument docking system transmitter
 	std::optional<int> idsChannel;   // 0..639
@@ -279,6 +299,7 @@ struct Dock {
 
 struct Attachment {
 	std::string id;
+	std::string part;                // [m0] pos, dir, rot in this part's frame
 	bool toParent = false;           // true: this vessel's point to attach to a parent
 	Vec3 pos{}, dir{0, 0, 1}, rot{0, 1, 0};
 	std::string tag;                 // Orbiter attachment id string (up to 7 characters)
@@ -288,6 +309,7 @@ struct Attachment {
 
 struct Light {
 	std::string id;
+	std::string part;                // [m0] pos, dir in this part's frame
 	std::string type;                // beacon | point | spot
 	Vec3 pos{};
 	bool on = true;
@@ -372,9 +394,10 @@ struct Action {
 
 struct Cockpit {
 	std::optional<Vec3> cameraPos, cameraDir;
+	std::string cameraPart;          // [m0] the camera's pos and dir in this part's frame
 	json cameraExtra = json::object();
 	json extra = json::object();
-	bool Empty () const { return !cameraPos && !cameraDir && cameraExtra.empty() && extra.empty(); }
+	bool Empty () const { return !cameraPos && !cameraDir && cameraPart.empty() && cameraExtra.empty() && extra.empty(); }
 };
 
 // ---------------------------------------------------------------------

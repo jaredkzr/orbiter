@@ -1,0 +1,85 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// =======================================================================
+// [stacks] A definition ship's stack and sequence at run time (design 5,
+// M5; Doc/VesselDef.md "Stacks and staging"):
+// - the stack: the member vessels, made and docked at the joints when the
+//   ship is made without them (a scenario, the scenario builder,
+//   oapiCreateVessel), found again by their docks when loaded;
+// - command forwarding: while docked, the stages the sequence has ignited
+//   follow the ship's main, retro and hover levels and its attitude
+//   commands (gimbals, RCS groups, control surfaces), and the ship's
+//   autopilots see their control authority;
+// - the sequence: the steps the Stage key (Space) runs, or that run by
+//   themselves on a condition, and their effects (ignite, shutdown,
+//   separate, jettison as debris whatever the Damage option, wait,
+//   release, action); STAGE_STEP and the stack's lines in the scenario;
+// - the channels stack:<member>.<channel> and stage:step.
+//
+// A GenericVessel (GenericVessel.cpp) owns one, through small marked
+// hooks; the core asks it for the autopilots' authority (Vessel.cpp's
+// MaxAngularMoment). Light on purpose: Vessel.cpp includes it.
+// =======================================================================
+
+#ifndef __VESSELSTACK_H
+#define __VESSELSTACK_H
+
+#include "OrbiterAPI.h"
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+class VESSEL4;
+namespace vdef { struct VesselDef; struct ActionEffect; }
+
+class VesselStack {
+public:
+	// The GenericVessel's id -> handle tables
+	struct Handles {
+		const std::map<std::string, THRUSTER_HANDLE> *thrusters;
+		const std::map<std::string, DOCKHANDLE> *docks;
+		const std::map<std::string, ATTACHMENTHANDLE> *attachments;
+		const std::map<std::string, THGROUP_HANDLE> *userGroups;
+	};
+
+	// One for a definition with a stack or a sequence (nullptr: neither).
+	// Made at the end of clbkSetClassCaps (its command thrusters with it).
+	static VesselStack *Create (VESSEL4 *ship, const vdef::VesselDef &def, const Handles &h);
+	~VesselStack ();
+
+	void PostCreation ();            // the members made and docked, or found
+	void PostStep (double simt, double simdt);
+	void SaveState (FILEHANDLE scn); // STACK, STACK_LIT, STACK_SHIP, STAGE_STEP
+	bool ParseLine (const char *line);
+	bool ConsumeKey (DWORD key, bool down, char *kstate); // the Stage key (Space), unless an action has it
+	void KeyHelp (std::vector<std::pair<std::string, std::string>> &rows) const;
+
+	// an action's staging effect (GenericBehaviour.cpp); played back: nothing
+	// (the recording replays the undocking itself, and the jettisons by
+	// their own events)
+	void Effect (const vdef::ActionEffect &e, bool playback);
+	// a recording's event played back: JETTISON <part> <push> (the part
+	// leaves again; the recorder writes one for each jettison)
+	bool PlaybackEvent (const char *type, const char *event);
+
+	// stack:<member>.<channel>, stage:step (false: unknown)
+	bool Channel (const std::string &name, double &v) const;
+	bool SetChannel (const std::string &name, double v);
+
+	// (the core) ignited stages are docked and follow the ship: the
+	// autopilots' authority is the stack's (Vessel::MaxAngularMoment)
+	bool Forwarding () const { return forwarding; }
+	double AngularMoment (int axis) const { return axis >= 0 && axis < 6 ? mamCore[axis] : 0.0; }
+
+private:
+	VesselStack ();
+	struct Impl;
+	std::unique_ptr<Impl> d;
+	bool forwarding = false;
+	double mamCore[6] = {0, 0, 0, 0, 0, 0};
+};
+
+#endif // !__VESSELSTACK_H

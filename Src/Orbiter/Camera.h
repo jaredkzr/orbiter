@@ -189,6 +189,11 @@ public:
 	/// Show the view at once (no blend from the last one)
 	void CancelBlend () { blend.on = false; }
 
+	/// [m0] The point the tracking modes orbit, in the target's frame (the
+	/// creator's hangar pans the view so; default its origin). Kept until set again.
+	void SetPivot (const Vector &p) { pivot = p; }
+	const Vector &Pivot () const { return pivot; }
+
 	/// The next (dir > 0) or previous tracking mode for the target
 	void CycleTrackMode (int dir);
 	/// Whether a tracking mode applies to the current target
@@ -414,6 +419,7 @@ private:
 	double  flybyReturn = -1.0; // (the distance before Flyby, eased back to when leaving it)
 	double  yawT, pitchT;  // yaw and pitch requested (ephi and etheta ease towards them)
 	Matrix  lockQ, lockQT; // Locked: camera rotation relative to the target (current, requested)
+	Vector  pivot;         // [m0] (SetPivot)
 	Matrix  frame;         // the tracking frame (columns x, up, forward; global)
 	int     frameKind = -1;// the mode whose frame it is (-1: none yet)
 	bool    autoOrbital = false; // Auto: in the orbital frame

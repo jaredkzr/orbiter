@@ -33,7 +33,7 @@ local DEF = [[{
     {"id": "dump", "do": {"set": "tank:main", "value": 0.25}},
     {"id": "grp", "do": {"toggle": "group:main"}},
     {"id": "slow", "do": {"set": "switch:vent", "value": 1}, "enabledWhen": "groundspeed < 1"},
-    {"id": "fast", "do": {"set": "state:smoke", "value": 0.75}, "enabledWhen": "groundspeed > 1000 && aoa > -4"}
+    {"id": "fast", "do": {"set": "state:smoke", "value": 0.75}, "enabledWhen": "groundspeed > 1000 && abs(aoa) <= 180"}
   ]
 }
 ]]
@@ -72,7 +72,7 @@ local function main()
 	proc.wait_frames(2)
 	local gs, aoa = v:get_channel("groundspeed"), v:get_channel("aoa")
 	check("read", near(gs, v:get_groundspeed(), 1e-3) and gs > 1000, "groundspeed " .. tostring(gs))
-	check("read", near(aoa, v:get_aoa(), 1e-9), "aoa " .. tostring(aoa))
+	check("read", near(aoa, v:get_aoa() * DEG, 1e-9), "aoa " .. tostring(aoa) .. " deg (the API's in radians: " .. tostring(v:get_aoa()) .. ")")
 
 	-- ---- data actions set them too
 	check("action", v:do_action("burn") and near(v:get_thrusterlevel(th), 0.5), "burn: thruster:main 0.5")
@@ -81,7 +81,7 @@ local function main()
 	check("action", v:do_action("grp") and near(v:get_thrustergrouplevel(THGROUP.MAIN), 1), "grp toggles group:main on")
 	check("action", v:do_action("grp") and near(v:get_thrustergrouplevel(THGROUP.MAIN), 0), "... and off")
 	check("expr", not v:do_action("slow"), "slow: not enabled in orbit (groundspeed < 1)")
-	check("expr", v:do_action("fast") and near(v:get_channel("state:smoke"), 0.75), "fast: enabled (groundspeed > 1000 && aoa > -4)")
+	check("expr", v:do_action("fast") and near(v:get_channel("state:smoke"), 0.75), "fast: enabled (groundspeed > 1000 && abs(aoa) <= 180)")
 
 	-- ---- an exhaust and a stream bound to channels
 	proc.wait_frames(2)
@@ -91,6 +91,10 @@ local function main()
 	proc.wait_frames(2)
 	check("exhaust", near(v:get_exhaustlevel(1), 1) and near(v:get_exhaustlevel(0), 0.4, 1e-9),
 		string.format("vent on: its exhaust 1 (%.2f), the main flame its thruster's (%.2f)", v:get_exhaustlevel(1), v:get_exhaustlevel(0)))
+	-- [m0b] the felt acceleration: the burn along +z (12 kN on its mass), nothing across
+	local want = 0.4 * 30000 / v:get_mass() / 9.80665
+	check("load", near(v:get_channel("loadz"), want, 0.01 * want) and math.abs(v:get_channel("load")) < 0.01,
+		string.format("burning in orbit: loadz %.4f g (thrust/mass %.4f g), load %.4f g", v:get_channel("loadz"), want, v:get_channel("load")))
 	v:set_channel("switch:vent", 0)
 	v:set_channel("thruster:main", 0)
 	proc.wait_frames(2)

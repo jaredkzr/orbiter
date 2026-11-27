@@ -45,7 +45,8 @@ parser `Src/Orbiter/VesselDefExpr.{h,cpp}`. Unit tests:
   and shifts every position by it once at load, so that Orbiter's "the CG is
   the origin" holds without `ShiftCG`. (Exceptions, in a part's own frame:
   a part's `cg`, nodes, collision hulls and drag `ref`, animation `ref`s,
-  and touchdown points given with `part`; see Part.)
+  and touchdown points and other elements given with `part`; see Part and
+  *Elements in a part's frame*.)
 - **Versioning.** `format` is an integer. A reader accepts formats up to its
   own (`FORMAT_VERSION`, now 1) and refuses newer ones. `requires` lists
   engine capabilities a def needs; this build provides none, so any entry
@@ -157,6 +158,34 @@ part breaks off alone (the vessel breaks up only when the root's side of
 the joint, as designed, is overloaded). A vessel with one such part (a
 single-mesh ship) keeps the automatic partition of its mesh. A part lost is
 saved as `PART_LOST <id>`.
+
+### Elements in a part's frame (`part`)
+
+Thrusters, docks, attachments, lights, airfoils, control surfaces, drag
+elements and the cockpit camera may name a part, as touchdown points can:
+
+```json
+{ "id": "s1e3", "part": "s1engines", "pos": [0.9, 0, -2.55], "dir": [0, 0, 1], "thrust": 860000, "isp": 3050, "tank": "s1" }
+```
+
+Their positions (`pos`, `ref`) and directions (`dir`, `rot`) are then in that
+part's frame: placed as its mesh is (`pos + scale * R p`), directions turned
+with it (a mirror part's as mirror images). A thruster's exhausts, streams
+and engine light (`light.pos`) are in its part's frame too. The cockpit
+camera takes it as `"camera": {"part": "pod", "pos": [...], "dir": [...]}`
+(without a `pos`, at the part's origin). The file keeps them as written; the
+runtime places them once at load. Without `part` an element is in the
+design frame, as before.
+
+**Lost with the part.** When the part breaks off (or a part above it does:
+the element is on the nearest part of the structure at or above the part it
+names), its elements stop: a thruster gives no thrust (its flames, streams
+and light go out), a control surface and a drag element no longer act, an
+airfoil is removed, a dock lets go and docks no more, an attachment lets its
+child go (or is let go by its parent), a light goes out and stays out.
+Elements without `part` are still found by where they are. In a vessel with
+the automatic partition (one structural part) `part` only places them. The
+channel `part:<id>` is 1 while the part is attached.
 
 ### Tank
 
@@ -463,7 +492,8 @@ A **channel** is one named value of the vessel:
 | `dock:<id>` | 1 while the port is docked |
 | `landed`, `contact` | 1 while landed (at rest), while touching the ground |
 | `dynp`, `alt`, `mach`, `airspeed` | dynamic pressure [Pa], altitude [m], Mach number, airspeed [m/s] |
-| `groundspeed`, `aoa` | speed over the ground [m/s], angle of attack [rad] |
+| `groundspeed`, `aoa` | speed over the ground [m/s], angle of attack [deg] (as the other angle channels; the API's `GetAOA` is in radians) |
+| (more) | see *Arithmetic and more channels* below |
 
 The channels that can be set: `anim:<id>` (its target), `switch:<id>`,
 `state:<id>`, `thruster:<id>` and `group:<name>` (level 0..1), `tank:<id>`
@@ -487,6 +517,28 @@ own saved state is declared here as well):
 `"states": [{"id": "mode", "label": "Flight mode", "type": "int", "initial": 0, "saved": true}]`.
 `type` is `number` (default), `int` or `bool` (0/1; `initial` may be
 true/false); `saved` (default true) writes `STATE <id> <v>`.
+
+### Arithmetic and more channels (design 5)
+
+Expressions also have arithmetic: `+ - * /` and unary minus (`*` `/`
+before `+` `-`, both before the comparisons), and the functions `min(a, b,
+...)`, `max(a, b, ...)`, `abs(x)`, `clamp(x, lo, hi)`:
+`"value": "tank:s2 * 100"`, `"when": "clamp(dv / 1000, 0, 9) > 1"`. A
+division by 0 gives 0. A `-` right after a channel with an id belongs to
+the id (`tank:s2-1` is the tank `s2-1`): write `tank:s2 - 1`; after a
+flight value it is a minus (`alt-100`).
+
+Read-only channels:
+
+| channel | value |
+|---|---|
+| `vspeed` | vertical speed over the ground [m/s], up > 0 |
+| `pitch`, `bank`, `heading` | attitude over the local horizon [deg]; heading 0..360 |
+| `load`, `loadz` | the felt acceleration (all forces but the weight), as an accelerometer reads it, along the vessel's +y (an aircraft's load factor) and +z (a rocket's axial load) [g]: 1 at rest on the ground on Earth (the ground carries the weight; on the Moon 0.17), the contact forces while it touches down, 0 coasting; measured over the last step (the velocity's change less gravity's) |
+| `apoapsis`, `periapsis` | altitude of the orbit's apses over the reference body's mean radius [m]; `apoapsis` -1 on an open orbit |
+| `met` | mission elapsed time [s]: from lift-off (the first step not landed; a vessel created in flight, from then); 0 before. Saved as `MET <s>` |
+| `dv` | delta-v left in the main engines' tanks at their vacuum Isp [m/s] |
+| `part:<id>` | 1 while the part is attached, 0 once it has broken off |
 
 **From code:** `oapiVesselChannel (hVessel, name, &value)`,
 `oapiSetVesselChannel (hVessel, name, value)` (`anim:` sets the target:
@@ -687,6 +739,20 @@ behaviour's (`STATE` lines). Anything else is the script's own (plain Lua
 variables, or its own scenario lines with `savestate`/`loadstate`). A
 `logic.state` list is no longer read (a warning).
 
+## The editor's keys (design 5)
+
+The creator writes a few keys of its own. They have no meaning in flight;
+the reader keeps them, the writer writes them back, and the validator
+checks their shape only (no "unknown key" note):
+
+| key | on | meaning |
+|---|---|---|
+| `kit` | a part | a kit part `{type, size, look, version, edited[], sym}` or a shape `{shape, params, edited[], sym}`; an object naming a `type` or a `shape` (`edited` a list) |
+| `from` | any element | the part id (or list of ids) that made it; a part no longer there is a warning |
+| `attach.surface` | a part | `{pos, normal}` in the parent's frame: a surface attachment (needs a parent) |
+| `generated` | an airfoil | `"shape"` or `"parts"` (another value is a warning) |
+| `stageColour`, `guide` | `meta` | the editor's own (any value) |
+
 ## Scenario state of a def vessel
 
 A def vessel writes Orbiter's standard lines (STATUS, POS, ...,
@@ -724,11 +790,162 @@ the state is applied by id: an id no longer in the definition is skipped
 with a warning. The old index lines (`PRPLEVEL 0:0.85`, `THLEVEL 0:0.5`)
 are still read.
 
+## Stacks and staging (design 5, M5)
+
+A staged ship is several vessels docked at **joints**: the ship (the
+vessel the player flies, the class the scenario names) and its stack
+**members**, each a definition of its own. One folder holds them all, a
+sub-folder per member, and a member's class is its path:
+
+```
+Vessels/Meridian/vessel.def        the ship: "stack" and "sequence"
+Vessels/Meridian/S1/vessel.def     class Meridian/S1
+Vessels/Meridian/B/vessel.def      class Meridian/B (used twice)
+```
+
+The reader is `Src/Orbiter/VesselDefStack.{h,cpp}`, the runtime
+`Src/Orbiter/VesselStack.{h,cpp}`. The test rocket is
+`Tests/Stacks/StackRocket` (a second stage with a fairing, a first stage,
+two boosters).
+
+### stack
+
+```json
+"stack": {
+  "members": [
+    { "id": "s1", "class": "Meridian/S1" },
+    { "id": "bl", "class": "Meridian/B" }, { "id": "br", "class": "Meridian/B", "mirror": true } ],
+  "joints": [
+    { "id": "sep1",  "a": "ship:aft", "b": "s1:top",  "push": 1.5 },
+    { "id": "sepbl", "a": "s1:left",  "b": "bl:side", "push": 2.0, "spin": 8 } ] }
+```
+
+| key | type | default | meaning |
+|---|---|---|---|
+| `members` | [Member] | | `id` (one word, no `.` or `:`, not `ship`, `main`, `retro` or `hover`), `class`; `mirror` (the editor's: no meaning at run time, where a member is placed by its joint, turned, never mirrored) |
+| `joints` | [Joint] | | `id`; `a`, `b`: `<member>:<dock id>` (`ship:<dock id>` for this vessel); `push` [m/s] (0.5): the separation speed; `spin` [deg/s] (0): the leaving piece is turned, nose away from the ship |
+
+A **joint dock** is an ordinary `docks` entry with `"joint": true`: it
+never captures by itself (only its stack docks it) and is not meant for
+docking (no `ids`). The validator warns when a joint uses a dock of the
+ship that is not marked.
+
+- **Made with the ship.** A ship made without its stack (a scenario block
+  without `STACK made`, the scenario builder, `oapiCreateVessel`) makes its
+  members, named `<ship>-<member id>`, and docks them at the joints, the
+  ship first. A member already docked there, or a vessel of the member's
+  name and class, is used rather than made. A landed ship's stack is set
+  down on its lowest touchdown points.
+- **One entry.** The scenario builder lists the ship alone (the members'
+  sub-folders are not listed) and says that its stack is made with it.
+- **Found again.** Loaded from a scenario (`STACK made`), the members are
+  found through the joints' docks, else by name.
+- **Who commands.** While a member the sequence has ignited is docked, it
+  follows the ship: the ship's main, retro and hover levels, and its
+  attitude commands (keys, joystick, autopilots), turned into the
+  member's frame, go to its RCS groups and its gimbals. The control
+  surfaces (fins) of every docked member, ignited or not, follow the
+  attitude commands from lift-off. The autopilots (kill rotation, prograde, level ...) take the
+  ignited members' authority, about the stack's centre of gravity, as the
+  ship's. While members are docked (and while the ship's own engines wait
+  for their step) the ship's thruster groups hold its commands: they keep
+  the throttle the stages follow, also when the ship has no engine of its
+  own.
+- **The ship's own engines** (main, retro, hover) are held while a member
+  is docked, and lit once none is (on its own, a ship flies as without a
+  stack). An `ignite` or `shutdown` of `ship` (or of `main`, `retro`,
+  `hover`) sets them for good; a group that a step of the sequence
+  ignites stays dark until that step.
+- **A separated member** is on its own: it no longer follows the ship,
+  and its engines keep the levels they had (no engine is cut: a booster
+  still burning burns until it is empty or is commanded; shut a stage
+  down in the step that separates it). Its fins go neutral. While the
+  pieces still overlap where they were joined they do not collide; once
+  apart they do. Should they close in along the joint while they still
+  overlap (a stage still burning catching up with the ship), the faces
+  that meet along the joint collide again (pushed apart slowly): the stage
+  pushes the ship, it never passes into it. Its own definition may give it more (a sequence, a
+  logic script).
+
+### sequence
+
+```json
+"sequence": [
+  { "id": "liftoff",  "label": "Ignite",           "do": { "ignite": ["s1", "bl", "br"] } },
+  { "id": "boosters", "label": "Drop the boosters", "auto": "stack:bl.tank:fuel <= 0.01",
+    "do": { "separate": ["sepbl", "sepbr"] } },
+  { "id": "stage1",   "label": "Separate stage 1",
+    "do": [ { "shutdown": "s1" }, { "separate": "sep1" }, { "wait": 2 }, { "ignite": "ship" } ] },
+  { "id": "fairing",  "label": "Drop the fairing", "auto": "alt > 110000",
+    "do": { "jettison": ["petal_l", "petal_r"], "push": 2 } } ]
+```
+
+| key | type | meaning |
+|---|---|---|
+| `id` | string | one word, not `end` (the scenario names the step due) |
+| `label` | string | shown when the step runs |
+| `do` | object or [object] | its effects, in order |
+| `auto` | string | a channel expression: while the step is due, it runs by itself when this holds |
+| `enabledWhen` | string | a channel expression: the Stage key does nothing while it does not hold |
+
+**The Stage key** runs the step due: **Space**, unbound in flight by
+default. A vessel with a sequence and no action of its own that runs it
+(`{"stage": "next"}`) gets it on Space (the key sheet shows it); an
+action with a `stage` effect takes over (its own key). A step under way (a
+`wait`) is finished before the next one runs.
+
+**Effects** (in a step's `do`, and in any action's except where said):
+
+| effect | meaning |
+|---|---|
+| `{"ignite": t}` | `t` (an id or a list): a member (it follows the ship's commands, at the throttle the pilot has set: at a closed throttle nothing burns yet), `ship` (the ship's own main, retro and hover, at that throttle), `main`, `retro`, `hover` (one of them), or a user group of the ship (level 1) |
+| `{"shutdown": t}` | the same, off (a member's engines cut, and it no longer follows) |
+| `{"separate": t, "push": v, "spin": w}` | joints (`push` and `spin` default to the joint's), or docks of the ship (undocked with a push, 0.5 m/s by default) |
+| `{"jettison": parts, "push": v}` | the parts leave as **debris bodies** through the part-break system, **whatever the Damage option**, pushed off sideways at `v` (1 m/s); each needs a mesh and a mass, and is not the root. Saved as any lost part (`PART_LOST <id>`, the piece in the debris list). With damage off nothing else changes: the piece falls, floats and lands, breaks no further and harms nothing |
+| `{"release": attachments, "push": v}` | a child attached there is let go; at a point by which this ship hangs (`toParent`), its parent lets it go |
+| `{"wait": s}` | the step's next effects run `s` seconds later (in an action: nothing) |
+| `{"action": id}` | runs one of the ship's actions (steps only) |
+| `{"stage": "next"}` | runs the step due (actions only) |
+
+A vessel without a stack may have a sequence too (drop tanks as debris,
+chutes).
+
+### Channels
+
+| channel | value |
+|---|---|
+| `stack:<member>.<channel>` | a member's channel (read, and set where the member's channel can be): `stack:s1.tank:main`; 0 once the member is gone |
+| `stage:step` | the number of steps run (the index of the step due, from 0) |
+
+The validator checks the member's id; the member's channel is checked
+when it flies (it is its own definition's).
+
+### Scenario lines
+
+```
+  STACK made
+  STACK_LIT s1 bl br
+  STACK_SHIP auto auto auto 1 0 0
+  STAGE_STEP stage1 3 1.2400
+```
+
+`STACK made`: the stack exists (or existed): it is never made again.
+`STACK_LIT`: the members ignited. `STACK_SHIP`: the ship's own main,
+retro and hover (`auto`, `on`, `off`) and the commands its stages follow
+(main, retro, hover levels). `STAGE_STEP <id>`: the step due (`end`: all
+run); `STAGE_STEP <id> <effect> <time left>`: a step under way, at its
+effect (0-based) after a `wait` with that much left. The members write
+their own blocks and the usual `DOCKINFO` lines.
+
+**Recording.** A jettison is recorded as an event of the ship,
+`JETTISON <part> <push>`, and played back: the part leaves again as a
+debris body. During playback the sequence does not run (no `auto` steps,
+no Stage key): the recording's own events undock and jettison.
+
 ## What format 1 does not cover yet (plan §4.2, later stages)
 
-- Non-uniform part scale; positions other than touchdown points given in
-  a part's frame (thrusters, docks, lights: `part` keys); a joint's
-  position and stiffness (joints are rigid; only their strength counts).
+- Non-uniform part scale; a joint's position and stiffness (joints are
+  rigid; only their strength counts).
 - `drag: "auto"` from the part's shape, `rcs: "auto"`.
 - Top-level `structure` (class settings: the class's Config/Damage file is
   read) and `hydro`.

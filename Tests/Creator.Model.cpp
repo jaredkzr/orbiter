@@ -208,3 +208,29 @@ TEST_CASE ("The document: undo, redo, saving", "[creator]")
 	CHECK_FALSE (again.Save (err));
 	std::remove (path.c_str ());
 }
+
+TEST_CASE ("Figures count auto-inertia solids and part frames", "[Creator][m0]")
+{
+	// [m0] a heavy "inertia": "auto" part whose solid is 10 m ahead of its
+	// origin: the CG the editor shows must be the runtime's (the solid's), and
+	// a thruster given in a part's frame is placed before it counts
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::Parse (R"({"format": 1, "class": "Auto", "size": 10,
+	  "parts": [ {"id": "core", "mesh": "ShuttlePB", "mass": 1000, "inertia": [1, 1, 1]},
+	             {"id": "tank", "parent": "core", "mesh": "Cyl", "pos": [0, 0, 2], "mass": 3000, "inertia": "auto"} ],
+	  "tanks": [ {"id": "main", "capacity": 1000} ],
+	  "thrusters": [ {"id": "main", "part": "tank", "pos": [0, 0, -2], "dir": [0, 0, 1], "thrust": 1e5, "isp": 3000, "tank": "main"} ],
+	  "groups": {"main": ["main"]} })", d, f));
+	auto solid = [](const vdef::Part &p, Vec3 &c, vdef::Mat3 &I) {
+		if (p.id != "tank") return false;
+		c = { 0, 0, 10 };
+		I = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+		return true;
+	};
+	Figures plain = ComputeFigures (d), real = ComputeFigures (d, solid);
+	CHECK_THAT (plain.cg[2], WithinAbs (1.5, 1e-9));           // (tank at its origin, z 2)
+	CHECK_THAT (real.cg[2], WithinAbs (0.75 * 12, 1e-9));      // (its solid at z 12)
+	CHECK_THAT (real.cot[2], WithinAbs (0.0, 1e-9));           // (the thruster: tank's frame, z 2 - 2)
+	CHECK_THAT (real.cotOffset, WithinAbs (0.0, 1e-9));        // (on the axis)
+}

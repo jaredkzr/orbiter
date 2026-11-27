@@ -29,6 +29,15 @@ local function main()
 		check("pieces", d ~= nil and d.name == p.name and math.abs(d.mass - p.mass) < 1e-3,
 			string.format("%s: %s kg", p.name, d and string.format("%.3f", d.mass) or "missing"))
 	end
+	-- [m0] the pods' jets (in the lost pods' frames) still stop, the part: channels say so, met goes on
+	local f0 = c:get_totalpropellantmass()
+	c:set_thrusterlevel(c:get_thrusterhandle(1), 1)
+	c:set_thrusterlevel(c:get_thrusterhandle(2), 1)
+	proc.wait_frames(3)
+	local l = c:get_thrusterlevel(c:get_thrusterhandle(1)) + c:get_thrusterlevel(c:get_thrusterhandle(2))
+	check("C", l == 0 and math.abs(c:get_totalpropellantmass() - f0) < 1e-9, string.format("the lost pods' jets stop (levels %.2f)", l))
+	check("C", c:get_channel("part:pod_r") == 0 and c:get_channel("part:core") == 1, "part:pod_r 0, part:core 1")
+	check("C", c:get_channel("met") >= e.met, string.format("met %.2f s (saved %.2f)", c:get_channel("met"), e.met))
 	-- (and the intact vessel A as it was: all its parts)
 	local a = vessel.get_interface("A")
 	local any = 0

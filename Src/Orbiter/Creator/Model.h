@@ -93,7 +93,10 @@ namespace creator {
 		double colMargin = 0;                    // CG minus CoL along z [m] (> 0: the lift acts behind the CG: stable)
 		double colChord = 0;                     // their mean chord [m]
 	};
-	Figures ComputeFigures (const vdef::VesselDef &def);
+	/// [m0] autoInertia: the solids of "inertia": "auto" parts (as the runtime's,
+	/// GenericParts; none: those parts count as point masses at their origins).
+	/// Elements given in a part's frame are placed first (vdef::Resolved).
+	Figures ComputeFigures (const vdef::VesselDef &def, const vdef::AutoInertia &autoInertia = nullptr);
 
 	// ---- checks ----------------------------------------------------------
 
@@ -102,7 +105,7 @@ namespace creator {
 		std::string text, path;
 	};
 	/// The definition's validation and the editor's own checks, errors first
-	std::vector<Check> RunChecks (const vdef::VesselDef &def);
+	std::vector<Check> RunChecks (const vdef::VesselDef &def, const vdef::AutoInertia &autoInertia = nullptr);
 
 	// ---- edits -----------------------------------------------------------
 
@@ -111,7 +114,7 @@ namespace creator {
 	/// Fill the twelve RCS groups from the thrusters' directions and places
 	/// (torque about the CG; those in main, retro or hover are left out).
 	/// Returns how many thrusters were given a group.
-	int AutoRcs (vdef::VesselDef &def);
+	int AutoRcs (vdef::VesselDef &def, const vdef::AutoInertia &autoInertia = nullptr);
 	/// The x-mirrored twin's position and direction
 	inline Vec3 MirrorX (const Vec3 &v) { return Vec3{ -v[0], v[1], v[2] }; }
 	/// The id of a twin: main1 -> main2, left -> right, x -> x_m

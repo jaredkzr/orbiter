@@ -59,6 +59,7 @@ typedef struct {     // vessel component specs
 class SuperVessel: public VesselBase {
 	friend class Vessel;
 	friend class StackBreak;
+	friend class VesselStack; // [stacks]
 
 public:
 	SuperVessel (Vessel *vessel);

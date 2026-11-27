@@ -51,6 +51,7 @@
 #include "GenericVessel.h"
 #include "VesselFx.h" // (fx lane)
 #include "StackBreak.h"
+#include "VesselStack.h" // [stacks]
 #include <fstream>
 #include <sstream>
 #include <functional>
@@ -883,7 +884,7 @@ void Vessel::ModulePostCreation ()
 	// (set down with the touchdown points of its class; the module changed
 	// them for the state it was loaded in - a glider's gear up: set down
 	// again on those, rather than dropped onto them)
-	if (landed && td_gen != gen)
+	if (landed && td_gen != gen && !supervessel) // ([stacks] docked by its module meanwhile: the stack stands as it was set)
 		InitLanded (proxyplanet, sp.lng, sp.lat, sp.dir);
 	ApplySavedDamage ();
 }
@@ -4177,6 +4178,7 @@ double Vessel::MaxAngularMoment (int axis) const
 {
 	dCHECK(axis >= 0 && axis < 6, "Invalid axis index.")
 
+	if (stack_rt && stack_rt->Forwarding()) return stack_rt->AngularMoment (axis); // [stacks] the ignited stages' authority too
 	if (!supervessel) return max_angular_moment[axis];
 	Vector vcg;
 	VECTOR3 M = {0,0,0};
@@ -5110,7 +5112,7 @@ int Vessel::BreakPart (int part, double vsep)
 {
 	const structure::Model &sm = Structure();
 	const std::vector<structure::Part> &parts = sm.Parts();
-	if (part < 0 || (part == 0 && !breaking_up) || part >= (int)parts.size() || supervessel || attach) return 0;
+	if (part < 0 || (part == 0 && !breaking_up) || part >= (int)parts.size() || (supervessel && !jettison_break) || attach) return 0; // [stacks] (a jettison: docked too)
 	if (part_lost.size() != parts.size()) part_lost.assign (parts.size(), 0);
 	if (part_lost[part]) return 0;
 
@@ -5343,11 +5345,30 @@ bool Vessel::PartShown (int part) const
 
 int Vessel::ElementPart (const void *e, const Vector &ref) const
 {
+	if (!element_pin.empty ()) { // [m0] pinned to its part
+		auto pin = element_pin.find (e);
+		if (pin != element_pin.end ()) {
+			if (pin->second.second == -2) {
+				pin->second.second = -1;
+				for (const std::string &n : pin->second.first) {
+					int j = Structure ().PartNamed (n);
+					if (j >= 0) { pin->second.second = j; break; }
+				}
+			}
+			if (pin->second.second >= 0) return pin->second.second;
+		}
+	}
 	auto it = element_part.find (e);
 	if (it != element_part.end() && it->second.first.dist2 (ref) == 0.0) return it->second.second;
 	int part = Structure().PartAt (ref);
 	element_part[e] = { ref, part };
 	return part;
+}
+
+void Vessel::PinElementPart (const void *e, const std::vector<std::string> &parts) // [m0]
+{
+	if (parts.empty ()) element_pin.erase (e);
+	else element_pin[e] = { parts, -2 };
 }
 
 void Vessel::RecordForce (const Vector &F, const void *e, const Vector &ref)

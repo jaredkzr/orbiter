@@ -1691,6 +1691,7 @@ void Camera::UpdateTrack (double dt)
 	Matrix rel (extmode == CAMERA_LOCKED ? lockQ : camrig::YawPitch (ephi, etheta));
 	grot.Set (F * rel);
 	gspos.Set (Col (grot, 2) * (-rdist * target->Size()));
+	if (pivot.x || pivot.y || pivot.z) gspos += mul (target->GRot(), pivot); // [m0] (about the pivot)
 	gpos.Set (gspos + target->GPos());
 	GPOS = MakeVECTOR3 (gpos);
 }

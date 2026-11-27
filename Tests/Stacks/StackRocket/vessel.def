@@ -1,0 +1,65 @@
+// The stack test rocket (Scenario.StackFlightTest, StackFlightLoadTest,
+// StackCrashTest; copied to the build tree's TestVessels/): the ship is the
+// second stage with its payload under a two-petal fairing; its stack is a
+// first stage (S1) with two strap-on boosters (B). Space runs the sequence.
+{
+  "format": 1,
+  "class": "StackRocket",
+  "meta": { "title": "Stack test rocket", "description": "A two-stage rocket with two boosters and a fairing (the stacks lane's test)." },
+  "size": 8,
+  "parts": [
+    { "id": "core", "mesh": "s2core", "mass": 2200, "inertia": [7.75, 7.75, 2.0] },
+    { "id": "payload", "parent": "core", "mesh": "payload", "mass": 600, "cg": [0, 0, 5.4], "inertia": [1.0, 1.0, 0.7], "structure": { "loadFactor": 15 } },
+    { "id": "petal_l", "parent": "core", "mesh": "petal", "mass": 150, "cg": [-1.2, 0, 8.0], "inertia": [4.0, 4.0, 1.0], "structure": { "loadFactor": 15 } },
+    { "id": "petal_r", "parent": "core", "mirrorOf": "petal_l" }
+  ],
+  "tanks": [ { "id": "main", "capacity": 12000 } ],
+  "thrusters": [
+    { "id": "main", "pos": [0, 0, -6.6], "dir": [0, 0, 1], "thrust": 180000, "isp": 3400, "ispRef": 2900, "tank": "main",
+      "exhausts": [ { "length": 9, "width": 1.3 } ] },
+    { "id": "pu_f", "pos": [0, 0, 3], "dir": [0, 1, 0], "thrust": 3000, "isp": 2500, "tank": "main" },
+    { "id": "pu_a", "pos": [0, 0, -5], "dir": [0, -1, 0], "thrust": 3000, "isp": 2500, "tank": "main" },
+    { "id": "pd_f", "pos": [0, 0, 3], "dir": [0, -1, 0], "thrust": 3000, "isp": 2500, "tank": "main" },
+    { "id": "pd_a", "pos": [0, 0, -5], "dir": [0, 1, 0], "thrust": 3000, "isp": 2500, "tank": "main" },
+    { "id": "yl_f", "pos": [0, 0, 3], "dir": [-1, 0, 0], "thrust": 3000, "isp": 2500, "tank": "main" },
+    { "id": "yl_a", "pos": [0, 0, -5], "dir": [1, 0, 0], "thrust": 3000, "isp": 2500, "tank": "main" },
+    { "id": "yr_f", "pos": [0, 0, 3], "dir": [1, 0, 0], "thrust": 3000, "isp": 2500, "tank": "main" },
+    { "id": "yr_a", "pos": [0, 0, -5], "dir": [-1, 0, 0], "thrust": 3000, "isp": 2500, "tank": "main" },
+    { "id": "bl_p", "pos": [2, 0, 0], "dir": [0, 1, 0], "thrust": 2000, "isp": 2500, "tank": "main" },
+    { "id": "bl_m", "pos": [-2, 0, 0], "dir": [0, -1, 0], "thrust": 2000, "isp": 2500, "tank": "main" },
+    { "id": "br_p", "pos": [2, 0, 0], "dir": [0, -1, 0], "thrust": 2000, "isp": 2500, "tank": "main" },
+    { "id": "br_m", "pos": [-2, 0, 0], "dir": [0, 1, 0], "thrust": 2000, "isp": 2500, "tank": "main" }
+  ],
+  "groups": {
+    "main": ["main"],
+    "rcs": {
+      "pitchup": ["pu_f", "pu_a"], "pitchdown": ["pd_f", "pd_a"],
+      "yawleft": ["yl_f", "yl_a"], "yawright": ["yr_f", "yr_a"],
+      "bankleft": ["bl_p", "bl_m"], "bankright": ["br_p", "br_m"]
+    }
+  },
+  "aero": { "body": { "cw": [0.3, 0.6, 1.2, 1.2], "crossSections": [70, 70, 12.6] } },
+  "gear": { "sets": [ { "id": "base", "points": [
+    { "pos": [0, 2, -6.6], "stiffness": 3e6, "damping": 3e5 },
+    { "pos": [1.732, -1, -6.6], "stiffness": 3e6, "damping": 3e5 },
+    { "pos": [-1.732, -1, -6.6], "stiffness": 3e6, "damping": 3e5 } ] } ] },
+  "docks": [ { "id": "aft", "pos": [0, 0, -5.0], "dir": [0, 0, -1], "rot": [0, 1, 0], "joint": true } ],
+  "stack": {
+    "members": [
+      { "id": "s1", "class": "StackRocket/S1" },
+      { "id": "bl", "class": "StackRocket/B" },
+      { "id": "br", "class": "StackRocket/B", "mirror": true } ],
+    "joints": [
+      { "id": "sep1", "a": "ship:aft", "b": "s1:top", "push": 1.5 },
+      { "id": "sepbl", "a": "s1:left", "b": "bl:side", "push": 2, "spin": 8 },
+      { "id": "sepbr", "a": "s1:right", "b": "br:side", "push": 2, "spin": 8 } ] },
+  "sequence": [
+    { "id": "liftoff", "label": "Ignite", "do": { "ignite": ["s1", "bl", "br"] } },
+    { "id": "boosters", "label": "Drop the boosters", "auto": "stack:bl.tank:fuel <= 0", "do": { "separate": ["sepbl", "sepbr"] } },
+    { "id": "stage1", "label": "Separate stage 1", "do": [ { "separate": "sep1" }, { "wait": 2 }, { "ignite": "ship" } ] },
+    { "id": "fairing", "label": "Drop the fairing", "auto": "alt > 110000", "do": { "jettison": ["petal_l", "petal_r"], "push": 2 } }
+  ],
+  "actions": [
+    { "id": "petal", "label": "Drop one fairing petal (test)", "do": { "jettison": "petal_l", "push": 2 } }
+  ]
+}

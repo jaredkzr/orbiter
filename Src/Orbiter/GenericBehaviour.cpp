@@ -5,6 +5,7 @@
 // bindings, scenario lines (see GenericBehaviour.h, Doc/VesselDef.md).
 
 #include "GenericBehaviour.h"
+#include "VesselDefStack.h" // [stacks]
 #include "Log.h"
 #include "MenuInfoBar.h" // [creator] (flightevent: a refused key's message)
 #include <chrono>
@@ -89,7 +90,7 @@ Behaviour::Behaviour (VESSEL4 *v, const VesselDef &def, const Tables &t)
 	if (t.levels)
 		for (const auto &l : *t.levels) {
 			Bound b;
-			if (Compile(l.expr, b, l.what)) levels.push_back({std::move(b), l.slot});
+			if (Compile(l.expr, b, l.what)) { levels.push_back({std::move(b), l.slot}); levelPart.push_back(l.part); } // ([m0] its part)
 		}
 	for (const auto &s : def.gear.sets) {
 		GearSet g;
@@ -119,10 +120,42 @@ Behaviour::Behaviour (VESSEL4 *v, const VesselDef &def, const Tables &t)
 		auto li = t.lightH->find(l.id);
 		if (li != t.lightH->end()) b.le = li->second;
 		if (!b.beacon && !b.le) continue;
+		if (t.lightPart) { auto lp = t.lightPart->find(l.id); if (lp != t.lightPart->end()) b.part = lp->second; } // [m0]
 		Compile(l.onWhen, b.on, "lights/" + l.id + "/on");
 		Compile(l.intensityChannel, b.intensity, "lights/" + l.id + "/intensity");
 		lights.push_back(std::move(b));
 	}
+}
+
+// -----------------------------------------------------------------------
+// [m0b] The felt acceleration (vessel frame) [m/s^2], as an accelerometer
+// reads it: the change of velocity over the last step less gravity's. (The
+// core's force vector misses the ground's push while the contact solver
+// holds a vessel on its points.) At rest on the ground the ground carries
+// the weight: minus gravity's acceleration.
+
+VECTOR3 Behaviour::Felt () const
+{
+	VECTOR3 W;
+	double m = v->GetMass();
+	if (m <= 0 || !v->GetWeightVector(W)) return _V(0, 0, 0);
+	VECTOR3 g = W / m;
+	if ((v->GetFlightStatus() & 1) || !feltOk) return -g;
+	return feltDv - g;
+}
+
+void Behaviour::StepFelt (double simdt)
+{
+	VECTOR3 vel;
+	v->GetGlobalVel(vel);
+	if (feltT >= 0 && simdt > 0) {
+		MATRIX3 R;
+		v->GetRotationMatrix(R);
+		feltDv = tmul(R, (vel - feltVel) / simdt); // (global -> vessel frame)
+		feltOk = true;
+	}
+	feltVel = vel;
+	feltT = simdt;
 }
 
 // -----------------------------------------------------------------------
@@ -134,9 +167,19 @@ Behaviour::Ref Behaviour::Resolve (const std::string &name) const
 	static const struct { const char *n; Ref::Kind k; } flight[] = {
 		{"landed", Ref::LANDED}, {"contact", Ref::CONTACT}, {"dynp", Ref::DYNP},
 		{"alt", Ref::ALT}, {"mach", Ref::MACH}, {"airspeed", Ref::AIRSPEED},
-		{"groundspeed", Ref::GROUNDSPEED}, {"aoa", Ref::AOA}
+		{"groundspeed", Ref::GROUNDSPEED}, {"aoa", Ref::AOA},
+		// [m0]
+		{"vspeed", Ref::VSPEED}, {"pitch", Ref::PITCH}, {"bank", Ref::BANK}, {"heading", Ref::HEADING},
+		{"load", Ref::LOAD}, {"loadz", Ref::LOADZ}, {"apoapsis", Ref::APOAPSIS}, {"periapsis", Ref::PERIAPSIS},
+		{"met", Ref::MET}, {"dv", Ref::DV}
 	};
 	for (const auto &f : flight) if (name == f.n) { r.kind = f.k; return r; }
+	if (name == "stage:step" || name.compare(0, 6, "stack:") == 0) { // [stacks] (VesselStack.cpp's)
+		r.kind = Ref::STACK;
+		r.i = (int)(std::find(stackNames.begin(), stackNames.end(), name) - stackNames.begin());
+		if (r.i == (int)stackNames.size()) stackNames.push_back(name);
+		return r;
+	}
 	size_t c = name.find(':');
 	if (c == std::string::npos) return r;
 	std::string kind = name.substr(0, c), id = name.substr(c + 1);
@@ -155,6 +198,8 @@ Behaviour::Ref Behaviour::Resolve (const std::string &name) const
 	} else if (kind == "dock") {
 		auto it = t.dockH->find(id);
 		if (it != t.dockH->end()) { r.kind = Ref::DOCK; r.h = it->second; }
+	} else if (kind == "part") { // [m0] 1 while attached
+		for (size_t i = 0; i < def.parts.size(); i++) if (def.parts[i].id == id) { r.kind = Ref::PART; r.i = (int)i; }
 	} else if (kind == "group") {
 		if (Group(id)) { r.kind = Ref::GROUP; r.h = Group(id); }
 		// (a standard group is set by its type: the core's attitude commands, gimbals)
@@ -196,7 +241,52 @@ double Behaviour::Value (const Ref &r) const
 	case Ref::MACH:     return v->GetMachNumber();
 	case Ref::AIRSPEED: return v->GetAirspeed();
 	case Ref::GROUNDSPEED: return v->GetGroundspeed();
-	case Ref::AOA:      return v->GetAOA();
+	// [m0]
+	case Ref::VSPEED: {
+		VECTOR3 g;
+		return v->GetGroundspeedVector(FRAME_HORIZON, g) ? g.y : 0.0;
+	}
+	case Ref::PITCH:    return v->GetPitch() * DEG;
+	case Ref::BANK:     return v->GetBank() * DEG;
+	case Ref::HEADING: {
+		double h = 0;
+		return oapiGetHeading(v->GetHandle(), &h) ? h * DEG : 0.0;
+	}
+	case Ref::LOAD: case Ref::LOADZ: { // (the felt acceleration, as an accelerometer: Felt)
+		VECTOR3 a = Felt();
+		return (r.kind == Ref::LOAD ? a.y : a.z) / 9.80665; // (standard g)
+	}
+	case Ref::AOA:      return v->GetAOA() * DEG; // ([m0b] degrees, as the other angles)
+	case Ref::APOAPSIS: case Ref::PERIAPSIS: {
+		double d = 0;
+		OBJHANDLE ref = r.kind == Ref::APOAPSIS ? v->GetApDist(d) : v->GetPeDist(d);
+		if (!ref) return 0.0;
+		if (r.kind == Ref::APOAPSIS) {
+			ELEMENTS el;
+			if (!v->GetElements(ref, el) || el.e >= 1.0 || !std::isfinite(d) || d <= 0) return -1.0; // (an open orbit)
+		}
+		return d - oapiGetSize(ref);
+	}
+	case Ref::MET:      return metOn ? simNow - metStart : 0.0;
+	case Ref::DV: { // (the main engines: their tanks burnt, at their vacuum Isp)
+		DWORD n = v->GetGroupThrusterCount(THGROUP_MAIN);
+		double fsum = 0, msum = 0, prop = 0;
+		std::vector<PROPELLANT_HANDLE> seen;
+		for (DWORD i = 0; i < n; i++) {
+			THRUSTER_HANDLE th = v->GetGroupThruster(THGROUP_MAIN, i);
+			double f = v->GetThrusterMax0(th), isp = v->GetThrusterIsp0(th);
+			if (f <= 0 || isp <= 0) continue;
+			PROPELLANT_HANDLE ph = v->GetThrusterResource(th);
+			if (!ph) continue;
+			fsum += f, msum += f / isp;
+			if (std::find(seen.begin(), seen.end(), ph) == seen.end()) { seen.push_back(ph); prop += v->GetPropellantMass(ph); }
+		}
+		double m = v->GetMass();
+		if (msum <= 0 || prop <= 0 || m <= prop) return 0.0;
+		return fsum / msum * std::log(m / (m - prop));
+	}
+	case Ref::PART:     return Lost(r.i) ? 0.0 : 1.0;
+	case Ref::STACK: { double x = 0.0; if (stackChannel) stackChannel(stackNames[r.i], x); return x; } // [stacks]
 	default:            return 0.0;
 	}
 }
@@ -226,6 +316,7 @@ bool Behaviour::Channel (const std::string &name, double &val) const
 {
 	Ref r = Resolve(name);
 	if (r.kind == Ref::NONE) return false;
+	if (r.kind == Ref::STACK) return stackChannel && stackChannel(name, val); // [stacks] (false: no such member)
 	val = Value(r);
 	return true;
 }
@@ -259,6 +350,8 @@ bool Behaviour::SetChannel (const std::string &name, double val)
 		states[r.i].value = val;
 		UpdateBindings(false);
 		return true;
+	case Ref::STACK: // [stacks]
+		return stackSetChannel && stackSetChannel(stackNames[r.i], val);
 	default:
 		return false;
 	}
@@ -315,7 +408,7 @@ double Behaviour::Resolve (const ActionEffect &e)
 		if (e.add) l += *e.add;
 		return std::min(1.0, std::max(0.0, l));
 	}
-	if (e.op == "lua") return 0.0;
+	if (e.op == "lua" || vdef::stack::IsOp(e.op)) return 0.0; // ([stacks] a staging effect: no value)
 	if (tg.find(':') != std::string::npos && tg.compare(0, 5, "anim:") != 0) { // (switch:, state:, thruster:, group:, tank:)
 		Ref r = Resolve(tg);
 		if (r.kind == Ref::NONE) return 0.0;
@@ -341,6 +434,10 @@ void Behaviour::Apply (const ActionEffect &e, double val)
 	const std::string &tg = e.target;
 	if (e.op == "thrusterGroup") {
 		if (THGROUP_HANDLE g = Group(tg)) v->SetThrusterGroupLevel(g, val);
+		return;
+	}
+	if (vdef::stack::IsOp(e.op)) { // [stacks] a staging effect (VesselStack.cpp)
+		if (stackEffect) stackEffect(e, playingBack);
 		return;
 	}
 	if (e.op == "lua") { // [logic] a function of the logic script (GenericVesselLogic.cpp)
@@ -474,6 +571,11 @@ void Behaviour::PostCreation ()
 
 void Behaviour::PostStep (double simt, double simdt)
 {
+	// [m0] mission elapsed time: from lift-off (or the first step in flight)
+	simNow = simt;
+	if (metLoaded >= 0) { metStart = simt - metLoaded; metLoaded = -1; metOn = true; }
+	if (!metOn && !(v->GetFlightStatus() & 1)) { metStart = simt; metOn = true; }
+	StepFelt(simdt); // [m0b]
 	for (auto &a : anims) {
 		if (!a.operated) continue;
 		if (a.playing) {
@@ -492,12 +594,16 @@ void Behaviour::PostStep (double simt, double simdt)
 void Behaviour::UpdateBindings (bool force)
 {
 	// drag elements: the slots the core reads
-	for (size_t i = 0; i < drag.size() && i < t.dragValue->size(); i++)
+	for (size_t i = 0; i < drag.size() && i < t.dragValue->size(); i++) {
 		if (!drag[i].Empty()) (*t.dragValue)[i] = Eval(drag[i]);
+		if (t.dragPart && i < t.dragPart->size() && Lost((*t.dragPart)[i])) (*t.dragValue)[i] = 0.0; // [m0] broken off
+	}
 	// exhaust and stream levels (0..1)
-	for (auto &l : levels) {
+	for (size_t i = 0; i < levels.size(); i++) {
+		auto &l = levels[i];
 		double x = Eval(l.first);
 		*l.second = std::isfinite(x) ? std::min(1.0, std::max(0.0, x)) : 0.0;
+		if (Lost(levelPart[i])) *l.second = 0.0; // [m0] on a part broken off
 	}
 
 	SelectTouchdownSet(force);
@@ -511,6 +617,11 @@ void Behaviour::UpdateBindings (bool force)
 	}
 
 	for (auto &l : lights) {
+		if (Lost(l.part)) { // [m0] on a part broken off: out
+			if (l.beacon) l.beacon->active = false;
+			if (l.le && l.le->IsActive()) l.le->Activate(false);
+			continue;
+		}
 		if (!l.on.Empty()) {
 			bool on = Eval(l.on) != 0.0;
 			if (l.beacon) l.beacon->active = on;
@@ -563,6 +674,10 @@ void Behaviour::SaveState (FILEHANDLE scn)
 		snprintf(line, sizeof(line), "  STATE %s %.10g", s.id.c_str(), s.value);
 		oapiWriteLine(scn, line);
 	}
+	if (metOn || metLoaded >= 0) { // [m0]
+		snprintf(line, sizeof(line), "  MET %.3f", metLoaded >= 0 ? metLoaded : simNow - metStart);
+		oapiWriteLine(scn, line);
+	}
 }
 
 bool Behaviour::ParseLine (const char *line)
@@ -572,6 +687,7 @@ bool Behaviour::ParseLine (const char *line)
 	int n = sscanf(line, " %63s %127s %lf %31s %lf", key, id, &val, w3, &val4);
 	if (n < 2) return false;
 	const char *cls = def.className.c_str();
+	if (!strcmp(key, "MET")) { metLoaded = std::max(0.0, atof(id)); return true; } // [m0]
 	if (!strcmp(key, "ANIM")) {
 		if (n < 3) return true;
 		Anim *a = FindAnim(id);

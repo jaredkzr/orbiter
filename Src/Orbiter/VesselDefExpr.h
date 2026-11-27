@@ -11,10 +11,14 @@
 // flight values landed, contact, dynp, alt, mach, airspeed.
 //
 // An *expression* combines channels: numbers, true/false, channel names,
-// comparisons (< <= > >= == !=), ! (not), && (and), || (or), parentheses.
-// Its value is a number; a comparison or a logical operator gives 0 or 1,
-// and a number is true when it is not 0. A bare channel name gives the
-// channel's value (e.g. a drag element bound to "anim:gear").
+// arithmetic (+ - * /, unary minus; [m0]), the functions min(a, b, ...),
+// max(a, b, ...), abs(x), clamp(x, lo, hi) [m0], comparisons (< <= > >=
+// == !=), ! (not), && (and), || (or), parentheses. Its value is a number;
+// a comparison or a logical operator gives 0 or 1, and a number is true
+// when it is not 0. A bare channel name gives the channel's value (e.g. a
+// drag element bound to "anim:gear"). Division by 0 gives 0. A '-' right
+// after a channel with an id ("tank:s2-1") is part of the id: write
+// "tank:s2 - 1".
 // =======================================================================
 
 #ifndef __VESSELDEFEXPR_H
@@ -44,8 +48,9 @@ public:
 	bool True (const std::function<double(int)> &value) const { return Eval(value) != 0.0; }
 
 private:
-	enum Op { NUM, CH, NOT, NEG, AND, OR, LT, LE, GT, GE, EQ, NE };
-	struct Node { Op op; double v; int a, b; };
+	enum Op { NUM, CH, NOT, NEG, AND, OR, LT, LE, GT, GE, EQ, NE,
+		ADD, SUB, MUL, DIV, ABS, MIN, MAX, CLAMP }; // ([m0] arithmetic)
+	struct Node { Op op; double v; int a, b; std::vector<int> args; }; // (args: MIN, MAX, CLAMP)
 	double EvalNode (int n, const std::function<double(int)> &value) const;
 	std::vector<Node> nodes;
 	std::vector<std::string> channels;
@@ -54,7 +59,8 @@ private:
 	friend struct ExprParser;
 };
 
-// The flight values a channel name may be (landed, contact, dynp, ...)
+// The flight values a channel name may be (landed, contact, dynp, ...;
+// [m0] vspeed, pitch, bank, heading, load, loadz, apoapsis, periapsis, met, dv)
 extern const char *const FLIGHT_CHANNELS[];
 
 // Is `name` a channel of this definition? (false: `why` says why not)

@@ -749,7 +749,7 @@ void HangarDlg::InspectGroups ()
 	list ("Retro:", d.groups.retro);
 	ui::SectionHeader ("Attitude (RCS)");
 	if (ui::PrimaryButton (ICON_LC_SPARKLES "  Auto RCS: groups from where they push", ImVec2(-FLT_MIN, 0))) {
-		int n = AutoRcs (d);
+		int n = AutoRcs (d, AutoInertia ()); // ([m0] the CG as the runtime's)
 		Edited ();
 		h.status = std::to_string (n) + " thrusters put in attitude groups";
 		h.statusError = false, h.statusT = 0;

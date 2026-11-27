@@ -204,6 +204,8 @@ void VesselCollider::Resolve (double h)
 			if ((r.a == A && r.b == B) || (r.a == B && r.b == A)) rel = &r;
 		if (rel && rel->piece && !rel->settled && td.SimT0 - rel->t > SETTLE_T && SpeedBound (A, B, ra, rb) < SETTLE_V)
 			rel->settled = true;
+		if (rel && rel->closing && !rel->settled && dotp (rel->b == B ? B->GVel() - A->GVel() : A->GVel() - B->GVel(), rel->dir) < -0.1)
+			rel->settled = true; // [stacks] (a separated stage closing in along its joint at > 0.1 m/s: they collide, pushed apart slowly)
 		bool touching = false;
 
 		// contacts of hull x (of vessel X) with hull y (of vessel Y)
@@ -217,6 +219,10 @@ void VesselCollider::Resolve (double h)
 				// (released from each other: no contacts while any parts touch)
 				for (int k = 0; k < mf.npt; k++) if (mf.sep[k] < collision::SKIN) touching = true;
 				if (!rel->settled) return;
+				// [stacks] (a stage closing in again along the joint: only faces that meet
+				// along it - the joint's own; parts nested at the joint, an engine bell in
+				// an interstage, would only push them sideways or hold them together)
+				if (rel->closing && std::fabs (dotp (mf.n, rel->dir)) < 0.7) return;
 			}
 			for (int k = 0; k < mf.npt; k++) {
 				const Vector &g = mf.pt[k];        // the point (relative to O)
@@ -396,11 +402,12 @@ void VesselCollider::Resolve (double h)
 
 // ==============================================================
 
-void VesselCollider::Released (VesselBase *parent, VesselBase *payload, bool piece)
+void VesselCollider::Released (VesselBase *parent, VesselBase *payload, bool piece, const Vector *apart)
 {
 	if (!parent || !payload || parent == payload) return;
 	Release r;
 	r.a = parent, r.b = payload, r.piece = piece, r.t = td.SimT0;
+	if (apart && apart->length() > 0.0) r.closing = true, r.dir = apart->unit(); // [stacks]
 	releases.push_back (r);
 }
 
