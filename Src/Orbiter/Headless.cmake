@@ -226,6 +226,12 @@ set(creator_src
 	Creator/Inspector.cpp
 	${PLATFORM_DIR}/posix/CreatorPage.cpp
 )
+# [stages] the Stages workbench and the rail (design 5, M6)
+list(APPEND creator_src
+	Creator/StageModel.cpp
+	Creator/StagesSession.cpp
+	Creator/StagesUI.cpp
+)
 list(APPEND headless_src ${creator_src})
 
 # The simulation core is a shared library, so that plugin modules and tests

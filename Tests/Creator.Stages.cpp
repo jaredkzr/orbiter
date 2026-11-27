@@ -1,0 +1,264 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// [stages] Creator mode's Stages workbench model (Src/Orbiter/Creator/StageModel.h),
+// without a session: the pieces placed by the joints' docks, the stage groups,
+// the staged burn on paper against hand sums (two boosters beside a core, a
+// core stage, the ship), the preview definition, the sequence written from
+// the stack, and the tree's description after writing and reading back.
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include "Creator/StageModel.h"
+#include <cmath>
+#include <map>
+
+using namespace creator::stages;
+using Catch::Matchers::WithinRel;
+using Catch::Matchers::WithinAbs;
+
+namespace {
+	// the ship (an upper stage), a first stage, two boosters of one class
+	const char *SHIP = R"({ "format": 1, "class": "T", "size": 4,
+	  "parts": [ { "id": "core", "mass": 1000, "inertia": [1, 1, 1] },
+	             { "id": "fairing", "parent": "core", "mass": 300, "cg": [0, 0, 3], "inertia": [1, 1, 1] } ],
+	  "tanks": [ { "id": "t", "capacity": 4000 } ],
+	  "thrusters": [ { "id": "main", "pos": [0, 0, -2], "dir": [0, 0, 1], "thrust": 100000, "isp": 3000, "tank": "t" } ],
+	  "groups": { "main": ["main"] },
+	  "gear": { "sets": [ { "id": "base", "points": [ { "pos": [0, 1, -2], "stiffness": 1e6, "damping": 1e5 }, { "pos": [0.866, -0.5, -2], "stiffness": 1e6, "damping": 1e5 }, { "pos": [-0.866, -0.5, -2], "stiffness": 1e6, "damping": 1e5 } ] } ] },
+	  "docks": [ { "id": "aft", "pos": [0, 0, -2], "dir": [0, 0, -1], "rot": [0, 1, 0], "joint": true } ],
+	  "stack": { "members": [ { "id": "s1", "class": "T/S1" }, { "id": "bl", "class": "T/B" }, { "id": "br", "class": "T/B", "mirror": true } ],
+	             "joints": [ { "id": "sep1", "a": "ship:aft", "b": "s1:top", "push": 1.5 },
+	                         { "id": "sepbl", "a": "s1:left", "b": "bl:side", "push": 2, "spin": 8 },
+	                         { "id": "sepbr", "a": "s1:right", "b": "br:side", "push": 2, "spin": 8 } ] },
+	  "sequence": [
+	    { "id": "liftoff", "label": "Ignite", "do": { "ignite": ["s1", "bl", "br"] } },
+	    { "id": "boosters", "label": "Drop the boosters", "auto": "stack:bl.tank:fuel <= 0", "do": { "separate": ["sepbl", "sepbr"] } },
+	    { "id": "stage1", "label": "Separate stage 1", "do": [ { "separate": "sep1" }, { "wait": 2 }, { "ignite": "ship" } ] },
+	    { "id": "fairing", "label": "Drop the fairing", "auto": "alt > 110000", "do": { "jettison": "fairing" } } ] })";
+	const char *S1 = R"({ "format": 1, "class": "T/S1", "size": 6,
+	  "parts": [ { "id": "core", "mass": 5000, "inertia": [1, 1, 1] } ],
+	  "tanks": [ { "id": "main", "capacity": 20000 } ],
+	  "thrusters": [ { "id": "e", "pos": [0, 0, -5], "dir": [0, 0, 1], "thrust": 400000, "isp": 2800, "ispRef": 2500, "tank": "main" } ],
+	  "groups": { "main": ["e"] },
+	  "gear": { "sets": [ { "id": "base", "points": [ { "pos": [0, 1, -5], "stiffness": 1e6, "damping": 1e5 }, { "pos": [0.866, -0.5, -5], "stiffness": 1e6, "damping": 1e5 }, { "pos": [-0.866, -0.5, -5], "stiffness": 1e6, "damping": 1e5 } ] } ] },
+	  "docks": [ { "id": "top", "pos": [0, 0, 5], "dir": [0, 0, 1], "rot": [0, 1, 0], "joint": true },
+	             { "id": "left", "pos": [-2, 0, 0], "dir": [-1, 0, 0], "rot": [0, 0, 1], "joint": true },
+	             { "id": "right", "pos": [2, 0, 0], "dir": [1, 0, 0], "rot": [0, 0, 1], "joint": true } ] })";
+	const char *B = R"({ "format": 1, "class": "T/B", "size": 4,
+	  "parts": [ { "id": "core", "mass": 1000, "inertia": [1, 1, 1] } ],
+	  "tanks": [ { "id": "fuel", "capacity": 6000 } ],
+	  "thrusters": [ { "id": "e", "pos": [0, 0, -4], "dir": [0, 0, 1], "thrust": 300000, "isp": 2500, "ispRef": 2300, "tank": "fuel" } ],
+	  "groups": { "main": ["e"] },
+	  "gear": { "sets": [ { "id": "base", "points": [ { "pos": [0, 1, -4.5], "stiffness": 1e6, "damping": 1e5 }, { "pos": [0.866, -0.5, -4.5], "stiffness": 1e6, "damping": 1e5 }, { "pos": [-0.866, -0.5, -4.5], "stiffness": 1e6, "damping": 1e5 } ] } ] },
+	  "docks": [ { "id": "side", "pos": [1, 0, 0], "dir": [1, 0, 0], "rot": [0, 0, 1], "joint": true } ] })";
+
+	vdef::VesselDef Parse (const char *text)
+	{
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		bool ok = vdef::Parse (text, d, f);
+		for (const auto &x : f) if (x.level == vdef::Finding::ERROR) UNSCOPED_INFO (vdef::ToString (x));
+		REQUIRE (ok);
+		return d;
+	}
+	struct Fixture {
+		vdef::VesselDef ship = Parse (SHIP), s1 = Parse (S1), b = Parse (B);
+		std::map<std::string, const vdef::VesselDef*> members{ { "s1", &s1 }, { "bl", &b }, { "br", &b } };
+	};
+	constexpr double G0 = 9.80665;
+}
+
+TEST_CASE ("Pieces are placed as Orbiter docks them, and grouped by stage", "[stages]")
+{
+	Fixture f;
+	Model m = Build (f.ship, f.members);
+	REQUIRE (m.problems.empty ());
+	REQUIRE (m.pieces.size () == 4);
+	const Piece &s1 = m.pieces[m.PieceOf ("s1")], &bl = m.pieces[m.PieceOf ("bl")], &br = m.pieces[m.PieceOf ("br")];
+	CHECK (s1.placed);
+	CHECK_THAT (s1.T.t[2], WithinAbs (-7.0, 1e-9));   // the ship's aft dock (z -2) on the stage's top (z 5)
+	CHECK_THAT (s1.T.R[0], WithinAbs (1.0, 1e-9));
+	CHECK (s1.axial);
+	CHECK_THAT (bl.T.t[0], WithinAbs (-3.0, 1e-9));   // the left dock (x -2) on the booster's side (x 1)
+	CHECK_THAT (bl.T.t[2], WithinAbs (-7.0, 1e-9));
+	CHECK_THAT (br.T.t[0], WithinAbs (3.0, 1e-9));
+	CHECK_THAT (br.T.R[0], WithinAbs (-1.0, 1e-9));   // turned half round to face the right dock
+	CHECK_THAT (br.T.R[4], WithinAbs (-1.0, 1e-9));
+	CHECK (!bl.axial);
+	CHECK (bl.parent == m.PieceOf ("s1"));
+	CHECK (bl.joint == "sepbl");
+	// the cards: the ship, stage 1, the boosters together
+	REQUIRE (m.groups.size () == 3);
+	CHECK (m.groups[0].title == "The ship");
+	CHECK (m.groups[1].title == "Stage 1");
+	CHECK (m.groups[2].title == "Boosters");
+	CHECK (m.groups[2].pieces.size () == 2);
+}
+
+TEST_CASE ("Staged delta-v against hand sums, boosters beside the core", "[stages]")
+{
+	Fixture f;
+	Model m = Build (f.ship, f.members);
+	const Burn &b = m.burn;
+	// by hand: (1) stage 1 and both boosters burn until the boosters are dry,
+	// 6000 kg at 120 kg/s each: 50 s
+	double mdS1 = 400000.0 / 2800, mdB = 300000.0 / 2500;
+	double m0 = 1000 + 300 + 4000 + 5000 + 20000 + 2 * (1000 + 6000);  // 44300 on the pad
+	double tB = 6000 / mdB;
+	double m1 = m0 - tB * (mdS1 + 2 * mdB);
+	double F1 = 400000 + 2 * 300000, md1 = mdS1 + 2 * mdB;
+	double dv1 = F1 / md1 * std::log (m0 / m1);
+	double F1sl = mdS1 * 2500 + 2 * mdB * 2300;
+	double dv1sl = F1sl / md1 * std::log (m0 / m1);
+	// (2) the boosters go (their dry 2 x 1000 kg); stage 1 burns the rest of its tank
+	double m2 = m1 - 2000, s1left = 20000 - tB * mdS1, m3 = m2 - s1left;
+	double dv2 = 2800 * std::log (m2 / m3), dv2sl = 2500 * std::log (m2 / m3);
+	// (3) stage 1 goes at burnout (the Stage key); the ship burns its 4000 kg,
+	// the fairing still on (its step waits for an altitude: not known on paper)
+	double m4 = m3 - 5000, m5 = m4 - 4000;
+	double dv3 = 3000 * std::log (m4 / m5);
+
+	CHECK_THAT (b.padMass, WithinRel (m0, 1e-9));
+	REQUIRE (b.phases.size () == 3);
+	CHECK_THAT (b.phases[0].t1, WithinRel (tB, 1e-6));
+	CHECK_THAT (b.phases[0].dvVac, WithinRel (dv1, 1e-6));
+	CHECK_THAT (b.phases[1].dvVac, WithinRel (dv2, 1e-6));
+	CHECK_THAT (b.phases[2].dvVac, WithinRel (dv3, 1e-6));
+	CHECK_THAT (b.dvVac, WithinRel (dv1 + dv2 + dv3, 1e-6));
+	CHECK_THAT (b.dvSl, WithinRel (dv1sl + dv2sl + dv3, 1e-6)); // (the ship is not a lift-off stage: vacuum)
+	CHECK_THAT (b.twrLiftoff, WithinRel (F1sl / (m0 * G0), 1e-9));
+	// the cards: the boosters are credited with the phase they burn in (beside stage 1)
+	const Group &gs = m.groups[0], &g1 = m.groups[1], &gb = m.groups[2];
+	CHECK_THAT (gb.dvVac, WithinRel (dv1, 1e-6));
+	CHECK_THAT (gb.dvSl, WithinRel (dv1sl, 1e-6));
+	REQUIRE (gb.with.size () == 1);
+	CHECK (gb.with[0] == 1);
+	CHECK_THAT (g1.dvVac, WithinRel (dv2, 1e-6));
+	CHECK_THAT (g1.dvSl, WithinRel (dv2sl, 1e-6));
+	CHECK_THAT (gs.dvVac, WithinRel (dv3, 1e-6));
+	CHECK (g1.seaLevel);
+	CHECK (gb.seaLevel);
+	CHECK (!gs.seaLevel);
+	CHECK_THAT (g1.burnTime, WithinRel (tB + s1left / mdS1, 1e-6));
+	CHECK_THAT (gs.twr, WithinRel (100000 / (m4 * G0), 1e-9));
+	CHECK (gb.leaves == 1);
+	CHECK (g1.leaves == 2);
+	// when the steps run; the fairing's (an altitude) only once nothing burns
+	REQUIRE (b.stepT.size () == 4);
+	CHECK_THAT (b.stepT[1], WithinRel (tB, 1e-6));
+	CHECK_THAT (b.stepT[3], WithinRel (b.phases[2].t1, 1e-9));
+}
+
+TEST_CASE ("Boosters dropped at a fill fraction: the step runs when it holds", "[stages]")
+{
+	Fixture f;
+	auto &seq = f.ship.extra["sequence"];
+	seq[1]["auto"] = "stack:br.tank:fuel <= 0.25";
+	Model m = Build (f.ship, f.members);
+	double mdB = 300000.0 / 2500;
+	CHECK_THAT (m.burn.stepT[1], WithinRel (0.75 * 6000 / mdB, 1e-6));
+	// the boosters leave with a quarter of their fuel: it is not counted
+	double mdS1 = 400000.0 / 2800, t = 0.75 * 6000 / mdB;
+	double m0 = 44300, m1 = m0 - t * (mdS1 + 2 * mdB);
+	CHECK_THAT (m.burn.phases[1].m0, WithinRel (m1 - 2 * (1000 + 1500), 1e-6));
+}
+
+TEST_CASE ("A sequence written from the stack burns as the hand-written one", "[stages]")
+{
+	Fixture f;
+	Model m = Build (f.ship, f.members);
+	vdef::json seq = WriteSequence (m);
+	REQUIRE (seq.size () == 3);
+	CHECK (seq[0]["do"][0]["ignite"] == vdef::json::array ({ "s1", "bl", "br" }));
+	CHECK (seq[1]["auto"] == "stack:bl.tank:fuel <= 0");
+	CHECK (seq[1]["do"][0]["separate"] == vdef::json::array ({ "sepbl", "sepbr" }));
+	CHECK (seq[2]["label"] == "Separate stage 1");
+	CHECK (seq[2]["do"][1]["separate"] == "sep1");
+	CHECK (seq[2]["do"][3]["ignite"] == "ship");
+	vdef::VesselDef w = f.ship;
+	w.extra["sequence"] = seq;
+	w.parts.pop_back (); // (no fairing: compare with the same mass)
+	vdef::VesselDef h = f.ship;
+	h.parts.pop_back ();
+	h.extra["sequence"].erase (3);
+	Model mw = Build (w, f.members), mh = Build (h, f.members);
+	CHECK_THAT (mw.burn.dvVac, WithinRel (mh.burn.dvVac, 1e-9));
+	std::vector<vdef::Finding> fd;
+	vdef::Validate (w, fd);
+	for (const auto &x : fd) CHECK (x.level != vdef::Finding::ERROR);
+}
+
+TEST_CASE ("The preview merges the pieces into the ship's frame", "[stages]")
+{
+	Fixture f;
+	Model m = Build (f.ship, f.members);
+	vdef::VesselDef p = Preview (m, [](const std::string &mb, const std::string &mesh) { return mb + "/" + mesh; }, true);
+	CHECK (p.extra.count ("stack") == 0);
+	CHECK (p.extra.count ("sequence") == 0);
+	CHECK (p.parts.size () == 2 + 3);
+	CHECK (p.FindPart ("br_core") != nullptr);
+	CHECK (p.FindPart ("br_core")->parent == "core");
+	CHECK_THAT (p.FindPart ("br_core")->pos[0], WithinAbs (3.0, 1e-9));
+	CHECK_THAT (std::fabs (p.FindPart ("br_core")->rot[2]), WithinAbs (180.0, 1e-6));
+	CHECK (p.tanks.size () == 4);
+	// the engines lit at lift-off: stage 1 and the boosters (the ship waits for its step)
+	CHECK (p.groups.main == std::vector<std::string> ({ "s1_e", "bl_e", "br_e" }));
+	const vdef::Thruster *e = p.FindThruster ("br_e");
+	REQUIRE (e);
+	CHECK_THAT (e->pos[2], WithinAbs (-11.0, 1e-9));
+	CHECK (e->tank == "br_fuel");
+	// it stands on stage 1's points (the lowest: z -12; the boosters' -11.5), held there by the stand
+	REQUIRE (p.gear.sets.size () == 1);
+	CHECK_THAT (p.gear.sets[0].points[0].pos[2], WithinAbs (-12.0, 1e-9));
+	REQUIRE (!p.attachments.empty ());
+	CHECK (p.attachments.back ().id == "stand");
+	CHECK (p.attachments.back ().toParent);
+	CHECK_THAT (p.attachments.back ().dir[2], WithinAbs (-1.0, 1e-9));
+	std::vector<vdef::Finding> fd;
+	vdef::Validate (p, fd);
+	for (const auto &x : fd) { INFO (vdef::ToString (x)); CHECK (x.level != vdef::Finding::ERROR); }
+	CHECK_THAT (vdef::ComputeMassProps (p).mass, WithinRel (1300 + 5000 + 2000, 1e-9));
+}
+
+TEST_CASE ("The tree is the same after writing and reading back", "[stages]")
+{
+	Fixture f;
+	Model m = Build (f.ship, f.members);
+	std::string before = Describe (m);
+	vdef::VesselDef again;
+	std::vector<vdef::Finding> fd;
+	REQUIRE (vdef::Parse (vdef::Write (f.ship), again, fd));
+	vdef::VesselDef s1, b;
+	REQUIRE (vdef::Parse (vdef::Write (f.s1), s1, fd));
+	REQUIRE (vdef::Parse (vdef::Write (f.b), b, fd));
+	Model m2 = Build (again, { { "s1", &s1 }, { "bl", &b }, { "br", &b } });
+	CHECK (Describe (m2) == before);
+	CHECK (before.find ("group Boosters: bl(T/B) br(T/B)") != std::string::npos);
+	// a step's JSON as the editor writes it reads back the same
+	vdef::stack::Stack st;
+	std::vector<vdef::stack::Step> steps;
+	REQUIRE (vdef::stack::Read (again, st, steps));
+	vdef::json seq = vdef::json::array ();
+	for (const auto &s : steps) seq.push_back (StepJson (s));
+	again.extra["sequence"] = seq;
+	Model m3 = Build (again, { { "s1", &s1 }, { "bl", &b }, { "br", &b } });
+	CHECK (Describe (m3) == before);
+}
+
+TEST_CASE ("Checks: a stage that cannot lift, a stage never separated", "[stages]")
+{
+	Fixture f;
+	f.ship.extra["sequence"].erase (2); // (stage 1 never separates; the ship never lights)
+	f.s1.thrusters[0].thrust = 40000;
+	f.b.thrusters[0].thrust = 30000;
+	Model m = Build (f.ship, f.members);
+	auto c = Checks (m);
+	bool lift = false, never = false;
+	for (const auto &x : c) {
+		if (x.text.find ("cannot leave the pad") != std::string::npos) lift = true;
+		if (x.text.find ("Stage 1 is never separated") != std::string::npos) never = true;
+	}
+	CHECK (lift);
+	CHECK (never);
+}

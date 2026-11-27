@@ -79,6 +79,7 @@ struct VesselStack::Impl {
 	double waitLeft = 0.0;
 	std::vector<Expr> autoExpr, enabledExpr;
 	bool stageAction = false;        // an action runs the sequence: the Stage key is the action's
+	bool holdAuto = false;           // [stages] (the hangar's tests: no step runs by itself)
 	double lastRefused = -1e9;
 
 	Vessel *Ship () const { return (Vessel*)v->GetHandle(); }
@@ -708,7 +709,7 @@ void VesselStack::PostStep (double simt, double simdt)
 	if (x.running >= 0) {
 		x.waitLeft -= simdt;
 		if (x.waitLeft <= 0.0) { x.waitLeft = 0.0; x.Continue(); }
-	} else if (x.next < (int)x.steps.size() && !x.autoExpr[x.next].Empty() && x.Eval(x.autoExpr[x.next]) != 0.0) {
+	} else if (!x.holdAuto && x.next < (int)x.steps.size() && !x.autoExpr[x.next].Empty() && x.Eval(x.autoExpr[x.next]) != 0.0) { // [stages] (held: not by itself)
 		x.Run(x.next);
 	}
 	if (!x.stack.members.empty()) x.Forward();
@@ -786,6 +787,18 @@ bool VesselStack::ConsumeKey (DWORD key, bool down, char *kstate)
 	x.RunNext(true);
 	return true;
 }
+
+// [stages] the hangar's tests
+bool VesselStack::RunStep (int i)
+{
+	if (d->running >= 0 || i < 0 || i >= (int)d->steps.size()) return false;
+	d->Run(i);
+	return true;
+}
+bool VesselStack::Running () const { return d->running >= 0; }
+int VesselStack::Due () const { return d->next; }
+int VesselStack::Steps () const { return (int)d->steps.size(); }
+void VesselStack::HoldAuto (bool hold) { d->holdAuto = hold; }
 
 void VesselStack::KeyHelp (std::vector<std::pair<std::string, std::string>> &rows) const
 {

@@ -9,7 +9,7 @@
 // Orbiter::Launch tells it when a session is ready (SessionStarted).
 //
 // Test automation (environment): ORBITER_CREATOR_HANGAR=<Class>[:orbit]
-// opens the hangar at start, without the launchpad; ORBITER_CREATOR_DIR=<dir>
+// opens the hangar at start, without the launchpad ([stages] :pad on the pad); ORBITER_CREATOR_DIR=<dir>
 // (relative to the Orbiter folder) puts new ships there, not in Vessels/.
 // =======================================================================
 
@@ -20,8 +20,8 @@
 
 namespace creator {
 
-	/// Where the hangar stands
-	enum Env { GROUND, ORBIT };
+	/// Where the hangar stands ([stages] PAD: on the Cape Canaveral pad, upright on the launch stand)
+	enum Env { GROUND, ORBIT, PAD };
 
 	/// The launchpad's: open the hangar for this class when the launchpad closes
 	void RequestHangar (const std::string &cls, Env env);

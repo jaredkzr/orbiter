@@ -197,6 +197,12 @@ set(creator_src
 	Creator/HangarView.cpp
 	Creator/Inspector.cpp
 )
+# [stages] the Stages workbench and the rail (design 5, M6)
+list(APPEND creator_src
+	Creator/StageModel.cpp
+	Creator/StagesSession.cpp
+	Creator/StagesUI.cpp
+)
 list(APPEND common_src ${creator_src})
 
 set(Orbiter_includes

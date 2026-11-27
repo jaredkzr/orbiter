@@ -11,6 +11,7 @@
 // =======================================================================
 
 #include "Hangar.h"
+#include "Stages.h" // [stages]
 #include "Viewport.h"
 #include "Vessel.h"
 #include "UiTheme.h"
@@ -160,6 +161,7 @@ void HangarDlg::DrawView ()
 {
 	Hangar &h = H();
 	picks.clear ();
+	if (!stages::ShowMarks ()) return; // [stages] (Systems' marks; Stages draws its brackets)
 	Vessel *ship = Ship ();
 	View v;
 	if (!ship || !v.Begin (ship)) return;

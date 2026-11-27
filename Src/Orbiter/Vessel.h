@@ -1224,6 +1224,7 @@ public:
 	inline Vessel *ProxyVessel() const { return proxyvessel; }
 
 	inline SuperVessel *SuperStruct() const { return supervessel; }
+	inline VesselStack *StackRt() const { return stack_rt; } // [stages] (the hangar's tests: Creator/StagesSession.cpp)
 	inline void SetSuperStruct (SuperVessel *sv) { supervessel = sv; }
 
 	bool GetSuperStructCG (Vector &cg) const;

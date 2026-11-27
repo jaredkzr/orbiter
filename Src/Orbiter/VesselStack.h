@@ -69,6 +69,16 @@ public:
 	bool Channel (const std::string &name, double &v) const;
 	bool SetChannel (const std::string &name, double v);
 
+	// [stages] the hangar's tests (Creator/StagesSession.cpp): run a step now (as
+	// the Stage key would, false while one is under way), whether one is under
+	// way, the step due, and holding the steps that run by themselves (while
+	// held, no "auto" step runs: the hangar runs them one by one)
+	bool RunStep (int i);
+	bool Running () const;
+	int Due () const;
+	int Steps () const;
+	void HoldAuto (bool hold);
+
 	// (the core) ignited stages are docked and follow the ship: the
 	// autopilots' authority is the stack's (Vessel::MaxAngularMoment)
 	bool Forwarding () const { return forwarding; }

@@ -1,0 +1,92 @@
+# [stages] Creator mode's Stages workbench (Src/Orbiter/Creator/Stages.h) on a
+# two-stage test ship (Tests/Creator/CreatorStages: the ship and its first
+# stage, class CreatorStages/S1), in the orbit hangar:
+# - it opens in Stages with two stage groups; the hangar holds the merged
+#   preview (one vessel: no member is made while building);
+# - the sequence is written from the stack, a step renamed;
+# - the first stage's own definition edited (Systems: a light added);
+# - "Run the sequence" swaps in the real docked stack and runs the steps:
+#   two vessels exist, apart; "Back where it stood" holds the preview again;
+# - Save writes both definitions; leaving and opening the ship again from
+#   the launchpad gives the same tree (the tree's hash in the log);
+# - the hangar moved to the pad: the ship stands on the launch stand.
+
+timeout 60
+waitfor @hangar.save
+wait 60
+lua function ship () return vessel.get_focusinterface () end
+lua function file (p) local f = io.open (p, "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+lua function trees (when) local out = { n = 0 } for h, rest in file (os.getenv ("ORBITER_LOG") or "Orbiter.log"):gmatch ("stages tree " .. when .. " (%x+) (%b())") do out.n = out.n + 1; out[out.n] = { h = h, rest = rest } end return out end
+
+# two groups, the preview held
+waitfor @hangar.stage.1
+lua local t = trees ("opened"); check ("two groups", t.n == 1 and t[1].rest:find ("2 groups, 2 pieces, 0 steps") ~= nil, t.n > 0 and t[t.n].rest or "no tree in the log")
+lua check ("preview", vessel.get_count () == 1 and ship ():get_thrustercount () == 6 and ship ():get_classname () == "CreatorStages", string.format ("%d vessels, %d thrusters", vessel.get_count (), ship ():get_thrustercount ()))
+
+# the sequence from the stack; the second step renamed
+click @hangar.seq.write
+waitfor @hangar.step.2
+wait 10
+click @hangar.step.2
+wait 5
+click @hangar.step.label
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Drop stage 1
+key Return
+wait 10
+
+# the first stage's definition: a light (Systems, its own document)
+click @hangar.stage.edit.1
+wait 30
+waitfor @hangar.add
+lua check ("editing stage 1", ship ():get_classname () == "CreatorStages/S1" and vessel.get_count () == 1, ship ():get_classname ())
+click @hangar.add
+waitfor @hangar.add.Lights
+wait 3
+click @hangar.add.Lights
+wait 20
+
+# back to Stages (the ship) and run the sequence in orbit
+click @hangar.rail.Stages
+wait 30
+lua check ("the ship again", ship ():get_classname () == "CreatorStages" and vessel.get_count () == 1, ship ():get_classname ())
+click @hangar.test.run
+waitfor @hangar.test.back
+wait 650
+lua local n = vessel.get_count (); local d = 0; if n == 2 then local a = oapi.get_globalpos (vessel.get_handle (0)); local b = oapi.get_globalpos (vessel.get_handle (1)); d = math.sqrt ((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a.z - b.z) ^ 2) end; check ("two vessels apart", n == 2 and d > 30, string.format ("%d vessels, %.1f m between", n, d))
+lua check ("the sequence ran", file (os.getenv ("ORBITER_LOG") or "Orbiter.log"):find ("test done: The sequence ran: 2 vessels apart") ~= nil, "no 'test done' in the log")
+click @hangar.test.back
+wait 30
+lua check ("back where it stood", vessel.get_count () == 1 and ship ():get_thrustercount () == 6, string.format ("%d vessels", vessel.get_count ()))
+
+# Save writes both definitions
+click @hangar.save
+wait 80
+lua local d = file ("TestVessels/CreatorStages/vessel.def"); check ("sequence saved", d:find ('"sequence"') ~= nil and d:find ("Drop stage 1") ~= nil, "no sequence in the ship's file")
+lua check ("member saved", file ("TestVessels/CreatorStages/S1/vessel.def"):find ('"lights"') ~= nil, "no light in the first stage's file")
+lua local t = trees ("saved"); check ("tree saved", t.n >= 1 and t[t.n].rest:find ("2 groups, 2 pieces, 2 steps") ~= nil, t.n > 0 and t[t.n].rest or "no saved tree")
+
+# leave, and open it again from the launchpad: the same tree
+click @hangar.leave
+waitfor @creator.ship.CreatorStages
+wait 10
+click @creator.ship.CreatorStages
+wait 5
+click @creator.open
+waitfor @hangar.save
+wait 40
+lua function file (p) local f = io.open (p, "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+lua function trees (when) local out = { n = 0 } for h, rest in file (os.getenv ("ORBITER_LOG") or "Orbiter.log"):gmatch ("stages tree " .. when .. " (%x+) (%b())") do out.n = out.n + 1; out[out.n] = { h = h, rest = rest } end return out end
+lua local s, o = trees ("saved"), trees ("opened"); check ("same tree", s.n >= 1 and o.n == 2 and s[s.n].h == o[2].h, string.format ("saved %s, opened %s", s.n > 0 and s[s.n].h or "-", o.n > 1 and o[2].h or "-"))
+
+# on the pad, upright on the launch stand
+click "@ui:Pad"
+waitfor @hangar.save
+wait 60
+lua function ship () return vessel.get_focusinterface () end
+lua function file (p) local f = io.open (p, "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+lua check ("on the stand", vessel.get_count () == 2 and file (os.getenv ("ORBITER_LOG") or "Orbiter.log"):find ("the ship stands on the launch stand") ~= nil, string.format ("%d vessels", vessel.get_count ()))
+lua local R = oapi.get_rotationmatrix (ship ():get_handle ()); local p = oapi.get_globalpos (ship ():get_handle ()); local e = oapi.get_globalpos (oapi.get_objhandle ("Earth")); local u = { p.x - e.x, p.y - e.y, p.z - e.z }; local l = math.sqrt (u[1] ^ 2 + u[2] ^ 2 + u[3] ^ 2); local c = (R.m13 * u[1] + R.m23 * u[2] + R.m33 * u[3]) / l; check ("upright", c > 0.98, string.format ("its axis against the vertical: cos %.3f", c))
+exit

@@ -1,0 +1,27 @@
+// [stages] The launch stand (design 5, 4.6): a concrete table on four legs
+// over a flame hole, with hold-down posts. A rocket in the hangar's pad
+// place stands on it, held at its attachment "hold" by the rocket's own
+// toParent attachment "stand" under its lowest touchdown points. Not a ship
+// to fly (not focusable). Mesh: Utils/LaunchStand/make_stand.py.
+{
+  "format": 1,
+  "class": "LaunchStand",
+  "meta": {
+    "title": "Launch stand",
+    "description": "A table over a flame hole that holds a rocket upright on the pad, 6 m above the ground.",
+    "focusable": false
+  },
+  "size": 10,
+  "parts": [
+    { "id": "stand", "mesh": "stand", "mass": 1500000, "cg": [0, 3, 0], "inertia": [30, 30, 30] }
+  ],
+  "gear": { "sets": [ { "id": "feet", "points": [
+    { "pos": [0, 0, 6], "stiffness": 3e9, "damping": 1e8, "mu": 5 },
+    { "pos": [-6, 0, -6], "stiffness": 3e9, "damping": 1e8, "mu": 5 },
+    { "pos": [6, 0, -6], "stiffness": 3e9, "damping": 1e8, "mu": 5 },
+    { "pos": [-6, 0, 6], "stiffness": 3e9, "damping": 1e8, "mu": 5 },
+    { "pos": [6, 0, 6], "stiffness": 3e9, "damping": 1e8, "mu": 5 } ] } ] },
+  "attachments": [
+    { "id": "hold", "pos": [0, 6, 0], "dir": [0, 1, 0], "rot": [0, 0, 1], "tag": "STAND" }
+  ]
+}
