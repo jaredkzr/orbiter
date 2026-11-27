@@ -861,7 +861,10 @@ ship that is not marked.
   still burning burns until it is empty or is commanded; shut a stage
   down in the step that separates it). Its fins go neutral. While the
   pieces still overlap where they were joined they do not collide; once
-  apart they do. Its own definition may give it more (a sequence, a
+  apart they do. Should they close in along the joint while they still
+  overlap (a stage still burning catching up with the ship), the faces
+  that meet along the joint collide again (pushed apart slowly): the stage
+  pushes the ship, it never passes into it. Its own definition may give it more (a sequence, a
   logic script).
 
 ### sequence

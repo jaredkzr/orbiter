@@ -11,8 +11,10 @@ The script (Script/Tests/StackFlightTest) moves the first stage's fins
 with the ship's attitude commands before ignition, presses Space (at a
 closed throttle nothing burns), opens the throttle, steers by the ship's
 attitude commands (passed to the first stage's gimbals), lets the
-boosters drop by themselves while still burning, presses Space to
-separate stage 1 (the ship's engine lights 2 s later), sees the fairing
+boosters drop by themselves when empty, throttles down to 2 % and
+presses Space to separate stage 1 while it still burns (no engine is
+cut: it pushes the ship from behind, never passing into it; the ship's
+engine lights 2 s later at that throttle), sees the fairing
 leave as debris above 110 km and flies on to orbit. It saves the
 scenario during the wait (Tests/StackFlightRoundtrip, build tree) for
 Scenario.StackFlightLoadTest.

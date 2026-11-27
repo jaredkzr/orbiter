@@ -55,8 +55,8 @@
       { "id": "sepbr", "a": "s1:right", "b": "br:side", "push": 2, "spin": 8 } ] },
   "sequence": [
     { "id": "liftoff", "label": "Ignite", "do": { "ignite": ["s1", "bl", "br"] } },
-    { "id": "boosters", "label": "Drop the boosters", "auto": "stack:bl.tank:fuel <= 0.01", "do": { "separate": ["sepbl", "sepbr"] } },
-    { "id": "stage1", "label": "Separate stage 1", "do": [ { "shutdown": "s1" }, { "separate": "sep1" }, { "wait": 2 }, { "ignite": "ship" } ] },
+    { "id": "boosters", "label": "Drop the boosters", "auto": "stack:bl.tank:fuel <= 0", "do": { "separate": ["sepbl", "sepbr"] } },
+    { "id": "stage1", "label": "Separate stage 1", "do": [ { "separate": "sep1" }, { "wait": 2 }, { "ignite": "ship" } ] },
     { "id": "fairing", "label": "Drop the fairing", "auto": "alt > 110000", "do": { "jettison": ["petal_l", "petal_r"], "push": 2 } }
   ],
   "actions": [

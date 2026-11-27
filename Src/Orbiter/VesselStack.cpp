@@ -307,18 +307,23 @@ struct VesselStack::Impl {
 
 	// pieces that were joined overlap there (an engine bell in an interstage):
 	// no contacts between them until they are apart
-	static void Released (Vessel *a, Vessel *b)
+	// (the direction they came apart along: out of a's joint dock; should
+	// they close in along it while they still overlap - a stage still
+	// burning - they collide again)
+	static void Released (Vessel *a, Vessel *b, int port)
 	{
 		VesselBase *pa = a->supervessel ? (VesselBase*)a->supervessel : (VesselBase*)a;
 		VesselBase *pb = b->supervessel ? (VesselBase*)b->supervessel : (VesselBase*)b;
-		if (pa != pb) g_psys->Collider().Released(pa, pb);
+		if (pa == pb) return;
+		Vector dir (port >= 0 && (DWORD)port < a->ndock ? mul(a->GRot(), a->dock[port]->dir) : b->GPos() - a->GPos());
+		g_psys->Collider().Released(pa, pb, false, &dir);
 	}
 	// (loaded: joints apart may still overlap, as when they came apart)
 	void ReleaseApart ()
 	{
 		for (const auto &j : stack.joints) {
 			Vessel *a = Core(VesselOf(j.a.member)), *b = Core(VesselOf(j.b.member));
-			if (a && b && !Docked(a, b)) Released(a, b);
+			if (a && b && !Docked(a, b)) Released(a, b, DockIndex(VesselOf(j.a.member), j.a.dock));
 		}
 	}
 
@@ -347,7 +352,7 @@ struct VesselStack::Impl {
 		if (!va || !vb || pa < 0 || va->dock[pa]->mate != vb) { LOGOUT("Vessel %s: separate %s: not joined (already apart)", ShipName().c_str(), t.c_str()); return; }
 		va->Undock(pa, nullptr, push);
 		Vessel *leaving = (va == s || Docked(va, s)) ? vb : va;
-		Released(va, vb);
+		Released(va, vb, pa);
 		// turned away: its nose (+z) towards where it goes (out from the ship); a
 		// piece leaving along its length rolls
 		if (spin > 0.0) {

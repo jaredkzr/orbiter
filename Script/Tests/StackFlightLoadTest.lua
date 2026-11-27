@@ -2,8 +2,9 @@
 -- StackFlightRoundtrip.scn, saved by StackFlightTest in the build tree, in
 -- the 2 s wait after stage 1's separation): the stack is not made again,
 -- the step under way goes on (the ship's engine lights when the wait is
--- over), the stages follow the saved throttle, and the ship flies on to
--- orbit, dropping its fairing as debris on the way.
+-- over, at the saved throttle; the pilot throttles up), stage 1 still
+-- burning behind it, and the ship flies on to orbit, dropping its fairing
+-- as debris on the way.
 
 local G = dofile("Script/Tests/StackGuide.lua")
 local failed = false
@@ -35,9 +36,11 @@ local function main()
 		local t = oapi.get_simtime() - t0
 		local alt = R:get_altitude(ALTMODE.GROUND)
 		if tLit then G.steer(R, G.insert(R, 160e3, 180e3)) end
-		if not tLit and R:get_thrusterlevel(thMain) > 0.5 then
+		if not tLit and R:get_thrusterlevel(thMain) > 0 then
 			tLit = t
 			check("wait", t > 0.5 and t < 2.1, string.format("the step went on: the engine lit %.2f s after loading", t))
+			check("wait", math.abs(R:get_thrusterlevel(thMain) - 0.02) < 1e-6, string.format("at the throttle saved (%.3f)", R:get_thrusterlevel(thMain)))
+			R:set_thrustergrouplevel(THGROUP.MAIN, 1)
 		end
 		if not tFair and ch(R, "stage:step") == 4 then tFair = t; check("fairing", alt > 110e3, string.format("dropped at %.0f km", alt / 1000)) end
 		if tLit and G.pe(R) > 130e3 then R:set_thrustergrouplevel(THGROUP.MAIN, 0); tOrbit = t; break end
