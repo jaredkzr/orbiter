@@ -492,7 +492,7 @@ A **channel** is one named value of the vessel:
 | `dock:<id>` | 1 while the port is docked |
 | `landed`, `contact` | 1 while landed (at rest), while touching the ground |
 | `dynp`, `alt`, `mach`, `airspeed` | dynamic pressure [Pa], altitude [m], Mach number, airspeed [m/s] |
-| `groundspeed`, `aoa` | speed over the ground [m/s], angle of attack [rad] |
+| `groundspeed`, `aoa` | speed over the ground [m/s], angle of attack [deg] (as the other angle channels; the API's `GetAOA` is in radians) |
 | (more) | see *Arithmetic and more channels* below |
 
 The channels that can be set: `anim:<id>` (its target), `switch:<id>`,
@@ -534,7 +534,7 @@ Read-only channels:
 |---|---|
 | `vspeed` | vertical speed over the ground [m/s], up > 0 |
 | `pitch`, `bank`, `heading` | attitude over the local horizon [deg]; heading 0..360 |
-| `load`, `loadz` | the felt acceleration (all forces but the weight) along the vessel's +y (an aircraft's load factor) and +z (a rocket's axial load) [g]; 0 at rest on the ground |
+| `load`, `loadz` | the felt acceleration (all forces but the weight), as an accelerometer reads it, along the vessel's +y (an aircraft's load factor) and +z (a rocket's axial load) [g]: 1 at rest on the ground on Earth (the ground carries the weight; on the Moon 0.17), the contact forces while it touches down, 0 coasting; measured over the last step (the velocity's change less gravity's) |
 | `apoapsis`, `periapsis` | altitude of the orbit's apses over the reference body's mean radius [m]; `apoapsis` -1 on an open orbit |
 | `met` | mission elapsed time [s]: from lift-off (the first step not landed; a vessel created in flight, from then); 0 before. Saved as `MET <s>` |
 | `dv` | delta-v left in the main engines' tanks at their vacuum Isp [m/s] |

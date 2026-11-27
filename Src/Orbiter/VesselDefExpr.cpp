@@ -236,13 +236,13 @@ const char *const FLIGHT_CHANNELS[] = {
 	"mach",      // Mach number
 	"airspeed",  // speed relative to the air [m/s]
 	"groundspeed", // speed over the ground [m/s]
-	"aoa",       // angle of attack [rad]
+	"aoa",       // angle of attack [deg] ([m0b]: was rad)
 	// [m0] (design 5, 7.4)
 	"vspeed",    // vertical speed over the ground [m/s] (up: > 0)
 	"pitch",     // pitch over the local horizon [deg]
 	"bank",      // bank [deg]
 	"heading",   // heading [deg] 0..360
-	"load",      // the felt acceleration along the vessel's +y (an aircraft's load factor) [g]
+	"load",      // the felt acceleration along the vessel's +y (an aircraft's load factor; 1 at rest on Earth) [g]
 	"loadz",     // the felt acceleration along the vessel's +z (a rocket's axial load) [g]
 	"apoapsis",  // apoapsis altitude over the reference body's mean radius [m]; -1 on an open orbit
 	"periapsis", // periapsis altitude [m]
