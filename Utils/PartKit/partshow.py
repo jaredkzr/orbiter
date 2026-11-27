@@ -74,7 +74,8 @@ def show_def (mesh, anim_states):
 	r = max (3.0, w)
 	d = {'format': 1, 'class': 'KitShow_' + mesh, 'meta': {'title': 'Kit part ' + mesh}, 'size': round (max (h, w) / 2, 2),
 		'parts': [{'id': 'base', 'mass': 5e5, 'cg': mid, 'inertia': [10, 10, 10]}, part],
-		'gear': {'sets': [{'id': 'floor', 'points': [{'pos': [r * x, r * y, lo[2]], 'stiffness': 4e7, 'damping': 4e6, 'mu': 3, 'muLng': 3}
+		'gear': {'sets': [{'id': 'floor', 'points': [{'pos': [r * x, r * y, lo[2] - 5e5 * 9.81 / (3 * 4e7)], 'stiffness': 4e7,   # [fix by leg] the floor springs sink 4 cm under the base's 500 t: the points start that much lower, so the part's lowest point rests on the ground
+			 'damping': 4e6, 'mu': 3, 'muLng': 3}
 			for x, y in ((0, 1), (0.866, -0.5), (-0.866, -0.5))]}]},
 		'cockpit': {'camera': {'pos': [0, 0, 0]}}}
 	lines = []

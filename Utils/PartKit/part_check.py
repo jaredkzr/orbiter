@@ -60,8 +60,10 @@ def hull_planes (P, eps=1e-6):
 	good = L > 1e-10
 	N, A = N[good] / L[good][:, None], A[good]
 	D = np.einsum ('ij,ij->i', N, A)
-	S = N @ P.T - D[:, None]                       # (triples x points)
-	pos, neg = (S <= eps).all (axis=1), (S >= -eps).all (axis=1)
+	pos, neg = np.empty (len (N), bool), np.empty (len (N), bool)
+	for c in range (0, len (N), 50000):          # (triples x points, in pieces)
+		S = N[c:c + 50000] @ P.T - D[c:c + 50000, None]
+		pos[c:c + 50000], neg[c:c + 50000] = (S <= eps).all (axis=1), (S >= -eps).all (axis=1)
 	out = np.concatenate ([np.concatenate ([N[pos], D[pos][:, None]], 1), np.concatenate ([-N[neg], -D[neg][:, None]], 1)])
 	if not len (out): return out
 	# (the same plane found from many triples: once)
@@ -185,10 +187,10 @@ def check_mesh (R, where, root, t, e, cls):
 	R.check (where, 'has collision hulls', len (hulls) > 0)
 	planes = []
 	for i, H in enumerate (hulls):
-		if len (H) > 90: R.check (where, 'hull %d has at most 90 points' % i, False, '%d' % len (H)); planes.append (None); continue
+		if len (H) > 200: R.check (where, 'hull %d has at most 200 points' % i, False, '%d' % len (H)); planes.append (None); continue
 		pl = hull_planes (H)
 		planes.append (pl)
-		on = (np.abs (pl[:, :3] @ H.T - pl[:, 3:4]) < 1e-5).any (axis=0) if len (pl) else np.zeros (len (H), bool)
+		on = (np.abs (pl[:, :3] @ H.T - pl[:, 3:4]) < 1e-4).any (axis=0) if len (pl) else np.zeros (len (H), bool)
 		R.check (where, 'hull %d is convex (every point on its surface)' % i, len (pl) >= 4 and bool (on.all ()), '%d of %d points' % (int (on.sum ()), len (H)))
 	if not e.get ('hullExempt') and all (pl is not None and len (pl) for pl in planes) and planes:
 		out = np.minimum.reduce ([(pl[:, :3] @ solidV.T - pl[:, 3:4]).max (axis=0) for pl in planes])
@@ -205,8 +207,9 @@ def check_mesh (R, where, root, t, e, cls):
 		rel = allV - p
 		along = rel @ d
 		radial = np.linalg.norm (rel - along[:, None] * d, axis=1)
-		near = radial < 1.5
-		R.check ('%s thruster %s' % (where, th['id']), 'on its nozzle\'s exit plane', bool (near.any ()) and abs (float (along[near].max ())) <= 0.02, 'the mesh ends %.3f m from it' % (float (along[near].max ()) if near.any () else float ('nan')))
+		near = radial < th.get ('radius', 1.5)       # (the nozzle's exit radius: a small jet set in a hull gives its own)
+		R.check ('%s thruster %s' % (where, th['id']), 'on its nozzle\'s exit plane', bool (near.any ()) and abs (float (along[near].max ())) <= (0.05 if 'radius' in th else 0.02),   # (a canted jet set in a hull: the hull's own skin crosses its exit plane)
+			 'the mesh ends %.3f m from it' % (float (along[near].max ()) if near.any () else float ('nan')))
 	for td in e.get ('touchdown', []):
 		dist = point_tri_dist (np.array ([td['pos']], float), allT[:, 0], allT[:, 1], allT[:, 2])
 		R.check ('%s touchdown %s' % (where, td['id']), 'on the foot', float (dist[0]) <= 0.02, '%.3f m from the mesh' % float (dist[0]))

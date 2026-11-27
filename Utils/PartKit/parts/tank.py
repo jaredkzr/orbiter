@@ -25,10 +25,11 @@ TYPE = {
 
 # what the proportions and details were taken from (public domain, NASA; linked, not copied)
 REFS = [
-	('S-IVB stage in assembly: skirts, weld lands, tunnel', 'https://images.nasa.gov/details/6754387'),
-	('Saturn V S-II stage: stiffened skirts, systems tunnel', 'https://images.nasa.gov/details/6864561'),
-	('External tank: sprayed foam, ribbed intertank, lines on standoffs', 'https://images.nasa.gov/details/KSC-08pd1296'),
-	('Delta II first stage: painted tank, raceway', 'https://images.nasa.gov/details/KSC-07pd2298'),
+	('Saturn S-IVB stage hoisted: painted tank, stiffened skirts, tunnel', 'https://images.nasa.gov/details/6758383'),
+	('S-IVB aft end in assembly: aft skirt, dome, thrust structure', 'https://images.nasa.gov/details/6757813'),
+	("Shuttle stack on the pad: the external tank's sprayed foam, ribbed intertank, lines", 'https://images.nasa.gov/details/KSC-2009-5437'),
+	('A liquid oxygen tank barrel in production: weld lands, bare metal', 'https://images.nasa.gov/details/MAF_20220210_CS3_LoxAftBarrel12'),
+	('Delta II first stage erected: painted tank, raceway, skirts', 'https://images.nasa.gov/details/VAFB-20180608-PH_PNC01_0171'),
 ]
 
 SKIRT = 0.60     # each skirt's length [m]
@@ -82,6 +83,18 @@ def stringer_skirt (R, z0, z1, n, k, i0, i1, ramp_hi, h=0.024):
 	import bmesh
 	bmesh.ops.remove_doubles (bm, verts=bm.verts[:], dist=1e-6)
 	# (the stringers' blunt ends at the ring)
+	bm.normal_update ()
+	return bm
+
+def orient_out (bm, centre):
+	"""an open shell's faces turned to face away from a point inside it (recalc_face_normals is free to
+	choose either side of an open shell, and does not choose the same one every run)"""
+	c = pl.Vector (centre)
+	bm.normal_update ()
+	flip = [f for f in bm.faces if f.normal.dot (f.calc_center_median () - c) < 0]
+	if flip:
+		import bmesh
+		bmesh.ops.reverse_faces (bm, faces=flip)
 	bm.normal_update ()
 	return bm
 
@@ -148,8 +161,7 @@ def build (part, sz, look):
 		b = pl.new_bm ()
 		vt = [b.verts.new (p) for p in tip]; ve = [b.verts.new (p) for p in end]
 		b.faces.new ([vt[0], vt[1], ve[2], ve[3]]); b.faces.new ([vt[0], ve[3], ve[0]]); b.faces.new ([vt[1], ve[1], ve[2]])
-		import bmesh
-		bmesh.ops.recalc_face_normals (b, faces=b.faces[:])
+		orient_out (b, (0.0, 0.0, (za + zb) / 2))
 		race = pl.join (race, b)
 	part.add (pl.uv_box (race), FOAM_SKIN if foam else WHITE, 'raceway', smooth=20)
 	straps = []
@@ -199,13 +211,13 @@ def build (part, sz, look):
 			f = b.faces.new ([rows[0][i], rows[0][i + 1], rows[1][i + 1], rows[1][i]])
 			f[chl] = 2
 			for loop, (u, v) in zip (f.loops, ((i, 0), (i + 1, 0), (i + 1, 1), (i, 1))): loop[uvl].uv = (0.1 + u * w / m / pl.T, 0.1 + v * hgt / pl.T)
-		# its edge: a rim down to the skin
-		import bmesh
-		ext = bmesh.ops.extrude_edge_only (b, edges=[e for e in b.edges if e.is_boundary])
-		for v in [g for g in ext['geom'] if isinstance (g, bmesh.types.BMVert)]:
-			r = math.hypot (v.co.x, v.co.y)
-			v.co.x *= (R - 0.002) / r; v.co.y *= (R - 0.002) / r
-		bmesh.ops.recalc_face_normals (b, faces=b.faces[:])
+		# its edge: a rim down to the skin (each face wound by hand: the same bytes every build)
+		per = rows[0] + rows[1][::-1]
+		low = [b.verts.new ((v.co.x * (R - 0.002) / math.hypot (v.co.x, v.co.y), v.co.y * (R - 0.002) / math.hypot (v.co.x, v.co.y), v.co.z)) for v in per]
+		for q in range (len (per)):
+			q1 = (q + 1) % len (per)
+			b.faces.new ([per[q1], per[q], low[q], low[q1]])
+		b.normal_update ()
 		bl = []
 		for i in range (0, m + 1, 2):
 			for zz in (zc - hgt / 2 + 0.025, zc + hgt / 2 - 0.025):
@@ -240,8 +252,7 @@ def build (part, sz, look):
 			rings.append ([b.verts.new ((width / 2 * sc * math.cos (math.pi * j / 6), y, -0.01 + (height + 0.01) * sc * math.sin (math.pi * j / 6))) for j in range (7)])
 		for i in range (6):
 			for j in range (6): b.faces.new ([rings[i][j], rings[i][j + 1], rings[i + 1][j + 1], rings[i + 1][j]])
-		import bmesh
-		bmesh.ops.recalc_face_normals (b, faces=b.faces[:])
+		orient_out (b, (0.0, 0.0, -0.3))
 		return b
 	fair = SKIRT_WHITE if not foam else FOAM_SKIN
 	for azd in (60.0, 240.0):

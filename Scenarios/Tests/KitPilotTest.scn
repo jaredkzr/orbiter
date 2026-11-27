@@ -1,0 +1,44 @@
+BEGIN_HYPERDESC
+<h1>The kit pilot ship</h1>
+KitPilot (Tests/Kit/KitPilot/vessel.def, written by Utils/PartKit/pilotdef.py
+from the stock kit's part files and copied to the build tree's
+TestVessels/): the five pilot parts of the stock parts kit as one ship.
+PAD stands on its four legs at the Cape and test-fires its engine at low
+thrust; ORB, in orbit with its legs folded, deploys them with G and fires
+at full thrust. Every part's collision hulls are the part file's (none is
+made by decomposing a mesh).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51981.6008401528
+  Script Tests/KitPilotTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship ORB
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET ORB
+  MODE Extern
+  POS 4 30 20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+PAD:KitPilot
+  STATUS Landed Earth
+  POS -80.6756450 28.5225700
+  HEADING 153.89
+  TANK main 0.6
+END
+ORB:KitPilot
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 200.0 51981.6008401528
+  AROT 0 0 0
+  TANK main 0.5
+  ANIM gear 0.0000 CLOSED
+END
+END_SHIPS

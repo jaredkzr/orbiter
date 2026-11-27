@@ -1,0 +1,157 @@
+{
+  "type": "tank",
+  "title": "Tank",
+  "category": "Tanks",
+  "class": "medium",
+  "looks": { "painted": "White paint", "insulated": "Foam insulation" },
+  "propellant": {
+    "choices": ["kerosene", "hydrogen", "fusion"],
+    "byLook": { "painted": "kerosene", "insulated": "hydrogen" }
+  },
+  "surface": "host",
+  "makes": {
+    "tank": { "fill": 0.96 }
+  },
+  "version": 1,
+  "refs": [
+    { "title": "Saturn S-IVB stage hoisted: painted tank, stiffened skirts, tunnel", "url": "https://images.nasa.gov/details/6758383" },
+    { "title": "S-IVB aft end in assembly: aft skirt, dome, thrust structure", "url": "https://images.nasa.gov/details/6757813" },
+    { "title": "Shuttle stack on the pad: the external tank's sprayed foam, ribbed intertank, lines", "url": "https://images.nasa.gov/details/KSC-2009-5437" },
+    { "title": "A liquid oxygen tank barrel in production: weld lands, bare metal", "url": "https://images.nasa.gov/details/MAF_20220210_CS3_LoxAftBarrel12" },
+    { "title": "Delta II first stage erected: painted tank, raceway, skirts", "url": "https://images.nasa.gov/details/VAFB-20180608-PH_PNC01_0171" }
+  ],
+  "sizes": [
+    {
+      "id": "30x03",
+      "title": "3.0 m, short",
+      "diameter": 3,
+      "length": 3,
+      "mesh": { "painted": "Kit/Stock/tank_30x03_p", "insulated": "Kit/Stock/tank_30x03_i" },
+      "picture": { "painted": "tank_30x03_p.jpg", "insulated": "tank_30x03_i.jpg" },
+      "nodes": [
+        {
+          "id": "aft",
+          "kind": "stack",
+          "pos": [0, 0, 0],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 3
+        },
+        {
+          "id": "fwd",
+          "kind": "stack",
+          "pos": [0, 0, 3],
+          "dir": [0, 0, 1],
+          "up": [0, 1, 0],
+          "size": 3
+        }
+      ],
+      "hulls": [
+        [[1.517, 0, 0], [1.4653, 0.3926, 0], [1.3137, 0.7585, 0], [1.0727, 1.0727, 0], [0.7585, 1.3137, 0], [0.3926, 1.4653, 0], [0, 1.517, 0], [-0.3926, 1.4653, 0], [-0.7585, 1.3137, 0], [-1.0727, 1.0727, 0], [-1.3137, 0.7585, 0], [-1.4653, 0.3926, 0], [-1.517, 0, 0], [-1.4653, -0.3926, 0], [-1.3137, -0.7585, 0], [-1.0727, -1.0727, 0], [-0.7585, -1.3137, 0], [-0.3926, -1.4653, 0], [0, -1.517, 0], [0.3926, -1.4653, 0], [0.7585, -1.3137, 0], [1.0727, -1.0727, 0], [1.3137, -0.7585, 0], [1.4653, -0.3926, 0], [1.517, 0, 3], [1.4653, 0.3926, 3], [1.3137, 0.7585, 3], [1.0727, 1.0727, 3], [0.7585, 1.3137, 3], [0.3926, 1.4653, 3], [0, 1.517, 3], [-0.3926, 1.4653, 3], [-0.7585, 1.3137, 3], [-1.0727, 1.0727, 3], [-1.3137, 0.7585, 3], [-1.4653, 0.3926, 3], [-1.517, 0, 3], [-1.4653, -0.3926, 3], [-1.3137, -0.7585, 3], [-1.0727, -1.0727, 3], [-0.7585, -1.3137, 3], [-0.3926, -1.4653, 3], [0, -1.517, 3], [0.3926, -1.4653, 3], [0.7585, -1.3137, 3], [1.0727, -1.0727, 3], [1.3137, -0.7585, 3], [1.4653, -0.3926, 3]],
+        [[-0.11, 1.45, 0.3], [-0.11, 1.45, 2.7], [-0.11, 1.565, 0.3], [-0.11, 1.565, 2.7], [0.11, 1.45, 0.3], [0.11, 1.45, 2.7], [0.11, 1.565, 0.3], [0.11, 1.565, 2.7]]
+      ],
+      "volumes": { "tank": 17.142 },
+      "tris": { "painted": 9772, "insulated": 9750 },
+      "trisLod1": { "painted": 2182, "insulated": 2160 },
+      "groups": {
+        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
+        "insulated": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"]
+      },
+      "mass": { "painted": 690, "insulated": 810 },
+      "massRule": { "painted": "wall area 44.5 m2 x 15 kg/m2 + 4 % fittings", "insulated": "wall area 44.5 m2 x 17.5 (foam) kg/m2 + 4 % fittings" },
+      "cg": [0, 0, 1.5],
+      "inertia": "auto",
+      "drag": { "cw": 0.5, "area": 7.069 },
+      "structure": { "loadFactor": 6 },
+      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+    },
+    {
+      "id": "30x06",
+      "title": "3.0 m, medium",
+      "diameter": 3,
+      "length": 6,
+      "mesh": { "painted": "Kit/Stock/tank_30x06_p", "insulated": "Kit/Stock/tank_30x06_i" },
+      "picture": { "painted": "tank_30x06_p.jpg", "insulated": "tank_30x06_i.jpg" },
+      "nodes": [
+        {
+          "id": "aft",
+          "kind": "stack",
+          "pos": [0, 0, 0],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 3
+        },
+        {
+          "id": "fwd",
+          "kind": "stack",
+          "pos": [0, 0, 6],
+          "dir": [0, 0, 1],
+          "up": [0, 1, 0],
+          "size": 3
+        }
+      ],
+      "hulls": [
+        [[1.517, 0, 0], [1.4653, 0.3926, 0], [1.3137, 0.7585, 0], [1.0727, 1.0727, 0], [0.7585, 1.3137, 0], [0.3926, 1.4653, 0], [0, 1.517, 0], [-0.3926, 1.4653, 0], [-0.7585, 1.3137, 0], [-1.0727, 1.0727, 0], [-1.3137, 0.7585, 0], [-1.4653, 0.3926, 0], [-1.517, 0, 0], [-1.4653, -0.3926, 0], [-1.3137, -0.7585, 0], [-1.0727, -1.0727, 0], [-0.7585, -1.3137, 0], [-0.3926, -1.4653, 0], [0, -1.517, 0], [0.3926, -1.4653, 0], [0.7585, -1.3137, 0], [1.0727, -1.0727, 0], [1.3137, -0.7585, 0], [1.4653, -0.3926, 0], [1.517, 0, 6], [1.4653, 0.3926, 6], [1.3137, 0.7585, 6], [1.0727, 1.0727, 6], [0.7585, 1.3137, 6], [0.3926, 1.4653, 6], [0, 1.517, 6], [-0.3926, 1.4653, 6], [-0.7585, 1.3137, 6], [-1.0727, 1.0727, 6], [-1.3137, 0.7585, 6], [-1.4653, 0.3926, 6], [-1.517, 0, 6], [-1.4653, -0.3926, 6], [-1.3137, -0.7585, 6], [-1.0727, -1.0727, 6], [-0.7585, -1.3137, 6], [-0.3926, -1.4653, 6], [0, -1.517, 6], [0.3926, -1.4653, 6], [0.7585, -1.3137, 6], [1.0727, -1.0727, 6], [1.3137, -0.7585, 6], [1.4653, -0.3926, 6]],
+        [[-0.11, 1.45, 0.3], [-0.11, 1.45, 5.7], [-0.11, 1.565, 0.3], [-0.11, 1.565, 5.7], [0.11, 1.45, 0.3], [0.11, 1.45, 5.7], [0.11, 1.565, 0.3], [0.11, 1.565, 5.7]]
+      ],
+      "volumes": { "tank": 37.515 },
+      "tris": { "painted": 10184, "insulated": 10162 },
+      "trisLod1": { "painted": 2214, "insulated": 2192 },
+      "groups": {
+        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
+        "insulated": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"]
+      },
+      "mass": { "painted": 1140, "insulated": 1330 },
+      "massRule": { "painted": "wall area 72.8 m2 x 15 kg/m2 + 4 % fittings", "insulated": "wall area 72.8 m2 x 17.5 (foam) kg/m2 + 4 % fittings" },
+      "cg": [0, 0, 3],
+      "inertia": "auto",
+      "drag": { "cw": 0.5, "area": 7.069 },
+      "structure": { "loadFactor": 6 },
+      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+    },
+    {
+      "id": "30x12",
+      "title": "3.0 m, long",
+      "diameter": 3,
+      "length": 12,
+      "mesh": { "painted": "Kit/Stock/tank_30x12_p", "insulated": "Kit/Stock/tank_30x12_i" },
+      "picture": { "painted": "tank_30x12_p.jpg", "insulated": "tank_30x12_i.jpg" },
+      "nodes": [
+        {
+          "id": "aft",
+          "kind": "stack",
+          "pos": [0, 0, 0],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 3
+        },
+        {
+          "id": "fwd",
+          "kind": "stack",
+          "pos": [0, 0, 12],
+          "dir": [0, 0, 1],
+          "up": [0, 1, 0],
+          "size": 3
+        }
+      ],
+      "hulls": [
+        [[1.517, 0, 0], [1.4653, 0.3926, 0], [1.3137, 0.7585, 0], [1.0727, 1.0727, 0], [0.7585, 1.3137, 0], [0.3926, 1.4653, 0], [0, 1.517, 0], [-0.3926, 1.4653, 0], [-0.7585, 1.3137, 0], [-1.0727, 1.0727, 0], [-1.3137, 0.7585, 0], [-1.4653, 0.3926, 0], [-1.517, 0, 0], [-1.4653, -0.3926, 0], [-1.3137, -0.7585, 0], [-1.0727, -1.0727, 0], [-0.7585, -1.3137, 0], [-0.3926, -1.4653, 0], [0, -1.517, 0], [0.3926, -1.4653, 0], [0.7585, -1.3137, 0], [1.0727, -1.0727, 0], [1.3137, -0.7585, 0], [1.4653, -0.3926, 0], [1.517, 0, 12], [1.4653, 0.3926, 12], [1.3137, 0.7585, 12], [1.0727, 1.0727, 12], [0.7585, 1.3137, 12], [0.3926, 1.4653, 12], [0, 1.517, 12], [-0.3926, 1.4653, 12], [-0.7585, 1.3137, 12], [-1.0727, 1.0727, 12], [-1.3137, 0.7585, 12], [-1.4653, 0.3926, 12], [-1.517, 0, 12], [-1.4653, -0.3926, 12], [-1.3137, -0.7585, 12], [-1.0727, -1.0727, 12], [-0.7585, -1.3137, 12], [-0.3926, -1.4653, 12], [0, -1.517, 12], [0.3926, -1.4653, 12], [0.7585, -1.3137, 12], [1.0727, -1.0727, 12], [1.3137, -0.7585, 12], [1.4653, -0.3926, 12]],
+        [[-0.11, 1.45, 0.3], [-0.11, 1.45, 11.7], [-0.11, 1.565, 0.3], [-0.11, 1.565, 11.7], [0.11, 1.45, 0.3], [0.11, 1.45, 11.7], [0.11, 1.565, 0.3], [0.11, 1.565, 11.7]]
+      ],
+      "volumes": { "tank": 78.262 },
+      "tris": { "painted": 11206, "insulated": 11184 },
+      "trisLod1": { "painted": 2311, "insulated": 2289 },
+      "groups": {
+        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
+        "insulated": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"]
+      },
+      "mass": { "painted": 2020, "insulated": 2350 },
+      "massRule": { "painted": "wall area 129.4 m2 x 15 kg/m2 + 4 % fittings", "insulated": "wall area 129.4 m2 x 17.5 (foam) kg/m2 + 4 % fittings" },
+      "cg": [0, 0, 6],
+      "inertia": "auto",
+      "drag": { "cw": 0.5, "area": 7.069 },
+      "structure": { "loadFactor": 6 },
+      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+    }
+  ]
+}

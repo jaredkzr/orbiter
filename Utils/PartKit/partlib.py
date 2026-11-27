@@ -618,9 +618,12 @@ class Part:
 		assert kind in ('stack', 'side', 'mount')
 		return self._empty ('node.%s.%s' % (id, kind), pos, dir, up, size=float (size))
 
-	def thruster (self, id, pos, exhaust_dir, group='main'):
-		"""an engine's point: at the nozzle's exit plane, z along the exhaust"""
-		return self._empty ('thr.%s' % id, pos, exhaust_dir, group=group)
+	def thruster (self, id, pos, exhaust_dir, group='main', radius=None):
+		"""an engine's point: at the nozzle's exit plane, z along the exhaust; radius: the nozzle's exit
+		radius [m] (give it for small jets set in a hull: the validator looks for the exit plane within it)"""
+		p = {'group': group}
+		if radius is not None: p['radius'] = float (radius)
+		return self._empty ('thr.%s' % id, pos, exhaust_dir, **p)
 
 	def touchdown (self, id, pos): return self._empty ('td.%s' % id, pos)
 	def dock (self, pos, dir, up=None): return self._empty ('dock', pos, dir, up)
@@ -664,11 +667,13 @@ def bake (part, sheet_name, size, work, samples=24, margin=6, region=(0.0, 0.0, 
 	lows = [o for o in part.col.objects if _drawn (o) and o.get ('orb_kind') == 'zone']
 	lows.sort (key=lambda o: o.name)
 	labels = []
+	lflags = {}   # [fix by engine_kero_l] a label's flag (detail=True) survives the join into the atlas
 	bm = bmesh.new ()
 	lab = None
 	for o in lows:
 		l = o['orb_label']
 		if l not in labels: labels.append (l)
+		lflags[l] = lflags.get (l, int (o.get ('orb_flag', 0))) & int (o.get ('orb_flag', 0))
 		n0 = len (bm.faces)
 		bm.from_mesh (o.data)
 		if lab is None: lab = bm.faces.layers.int.new ('label')
@@ -687,6 +692,7 @@ def bake (part, sheet_name, size, work, samples=24, margin=6, region=(0.0, 0.0, 
 	at = bpy.data.objects.new ('atlas', me)
 	part.col.objects.link (at)
 	at['orb_groups'] = json.dumps (labels)
+	at['orb_group_flags'] = json.dumps ([lflags.get (l, 0) for l in labels])   # [fix by engine_kero_l]
 	at['orb_kind'] = 'sheet'; at['orb_index'] = 100
 	sm = sheet (sheet_name)
 	me.materials.clear (); me.materials.append (blender_material (sm))
@@ -834,8 +840,9 @@ def _groups_of (col, lod):
 			put ((ob.get ('orb_label', ob.name), mat), g.vtx, g.tri)
 			flags[(ob.get ('orb_label', ob.name), mat)] = int (ob.get ('orb_flag', 0))
 		else:
-			for label, (vtx, tri) in zip (labels, _split_by_label (ob, deps, len (labels))):
-				if tri: put ((label, mat), vtx, tri)
+			gfl = json.loads (ob['orb_group_flags']) if 'orb_group_flags' in ob else [0] * len (labels)   # [fix by engine_kero_l]
+			for label, fl, (vtx, tri) in zip (labels, gfl, _split_by_label (ob, deps, len (labels))):
+				if tri: put ((label, mat), vtx, tri); flags[(label, mat)] = fl
 		if md is not None:
 			ob.modifiers.remove (md)
 			if labels: old = ob.data; ob.data = keep; bpy.data.meshes.remove (old)
@@ -925,7 +932,9 @@ def export_collection (col):
 		pos, z, y = _frame (e)
 		p = e.name.split ('.')
 		if p[0] == 'node': nodes.append ({'id': p[1], 'kind': p[2], 'pos': pos, 'dir': z, 'up': y, 'size': rnd (e['size'])})
-		elif p[0] == 'thr': thr.append ({'id': p[1], 'pos': pos, 'dir': rnd ([-c for c in z]), 'group': e.get ('group', 'main')})
+		elif p[0] == 'thr':
+			thr.append ({'id': p[1], 'pos': pos, 'dir': rnd ([-c for c in z]), 'group': e.get ('group', 'main')})
+			if 'radius' in e: thr[-1]['radius'] = rnd (e['radius'])
 		elif p[0] == 'td': td.append ({'id': p[1], 'pos': pos})
 		elif p[0] == 'dock': d['dock'] = {'pos': pos, 'dir': z, 'up': y}
 		elif p[0] == 'light': lights.append (dict ({'id': p[1], 'pos': pos, 'dir': z}, **{k: (list (e[k]) if hasattr (e[k], '__len__') and not isinstance (e[k], str) else e[k]) for k in e.keys () if not k.startswith ('_')}))

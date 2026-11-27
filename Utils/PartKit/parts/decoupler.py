@@ -21,9 +21,9 @@ TYPE = {
 }
 
 REFS = [
-	('Spacecraft separation clamp band (Marman band) being fitted', 'https://images.nasa.gov/details/KSC-97PC1374'),
-	('Payload attach fitting and clamp band, Delta II', 'https://images.nasa.gov/details/KSC-04pd1466'),
-	('Orion stage adapter: ring frames and bolt circles', 'https://images.nasa.gov/details/KSC-20200714-PH-KLS01_0027'),
+	('A spacecraft on its payload adapter: clamp band, separation ring', 'https://images.nasa.gov/details/PIA26460'),
+	('Orion stage adapter: a short ring structure, flanges', 'https://images.nasa.gov/details/MSFC-1700823'),
+	('Launch vehicle stage adapter in build: ring frames, bolt circles', 'https://images.nasa.gov/details/MSFC-1501362'),
 ]
 
 H = 0.26   # the decoupler's height [m]

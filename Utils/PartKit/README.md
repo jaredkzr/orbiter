@@ -109,6 +109,14 @@ axis; reverse it (or `flip`) for an inner wall.
 - `DECAL` with `decal_cyl`, `decal_flat`, `decal_patch`: marks from the
   decal sheet on quads lifted 3 mm off the skin.
 
+**Animations** (`part.pivot`): the mesh is modelled in state 1. The game
+multiplies every component that names a group, each with its parent's
+motion: a piece that needs several consecutive turns while riding on a
+parent chains them (each the parent of the next) and names its group on
+the last one only (`parts/leg.py`). Open shells: wind the faces by hand;
+`recalc_face_normals` does not pick the same side of an open shell every
+run, which breaks the same-bytes rule.
+
 A `.msh` vertex has one texture coordinate, so a surface is either tiled
 (shared material) or unique (family sheet), never both.
 

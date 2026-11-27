@@ -472,6 +472,12 @@ if (ORBITER_TEST_EXE)
 	)
 	set_tests_properties(Scenario.PartsLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED PartsRoundtrip ENVIRONMENT "ORBITER_DAMAGE=1")
 	set_tests_properties(Scenario.PartsWaterTest PROPERTIES TIMEOUT 150 ENVIRONMENT "ORBITER_SEA_WIND=0;ORBITER_DAMAGE=0")
+	# [kit] the stock parts kit's pilot ship (design 5, M1): a definition of the
+	# five pilot parts (Tests/Kit/KitPilot, written by Utils/PartKit/pilotdef.py
+	# from Parts/Stock/*.part; copied to the build tree's TestVessels/). It loads
+	# with the part files' hulls, stands on its legs, test-fires, deploys its legs
+	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Kit/KitPilot/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/KitPilot/vessel.def COPYONLY)
+	set_tests_properties(Scenario.KitPilotTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
 	# vessel definitions' logic scripts (GenericVesselLogic.cpp): the test
 	# vessel (Tests/VesselLogic, copied to the build tree's TestVessels/), hooks,
 	# state, channels, the sandbox and its limits; the same with full access;
@@ -1208,6 +1214,21 @@ get_property(_orbiter_tests DIRECTORY PROPERTY TESTS)
 foreach(_t ${_orbiter_tests})
 	set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT "ORBITER_LOG=${ORBITER_BINARY_ROOT_DIR}/Testing/logs/${_t}.log" "ORBITER_NO_SAVE=1")
 endforeach()
+
+# [kit] The stock parts kit (Parts/Stock, Meshes/Kit/Stock, Textures/Kit/Stock):
+# the validator's checks that need no Blender (Utils/PartKit/part_check.py:
+# joint rings, hulls, budgets, textures and their maps, element points, sane
+# numbers, credits), and the pilot ship's definition against the part files.
+# They need Python 3 with numpy (skipped without).
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+	add_test(NAME Kit.PartCheck COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Utils/PartKit/part_check.py all
+		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+	set_tests_properties(Kit.PartCheck PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+	add_test(NAME Kit.PilotDef COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Utils/PartKit/pilotdef.py --check
+		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+	set_tests_properties(Kit.PilotDef PROPERTIES TIMEOUT 60)
+endif()
 
 # Every test: the tests' own vessel definitions (copied here, or written by
 # their scripts) are in TestVessels/, which only the tests read
