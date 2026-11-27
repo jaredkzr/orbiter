@@ -942,6 +942,67 @@ their own blocks and the usual `DOCKINFO` lines.
 debris body. During playback the sequence does not run (no `auto` steps,
 no Stage key): the recording's own events undock and jettison.
 
+## Test flights: the flight log (design 5, M7)
+
+Not part of the definition: the files Creator mode writes beside it when
+a ship is flown from the hangar (`Src/Orbiter/Creator/FlightLog.h`). Every
+session of a hangar flight is one flight, `Vessels/<Class>/flights/<n>/`
+(numbered on; the last 20 are kept, and any whose `flight.json` says
+`"starred": true`):
+
+| File | Holds |
+|---|---|
+| `flight.json` | the flight's number, class, title, when, `simt0` (the simulation time it began at), the scenario it began from, `start` (each vessel's mass, speed, place and tanks), `defs` (the files and their `hash`: flights of an unchanged ship share it), `from` (a restart point it was flown on from) with `resumed` (each vessel's mass and speed loaded against the restart point's), `events`, `restarts`, `dv`, `summary`, `goals` (each one's `status` and `value`), `vessels` (each vessel followed and its `columns`), `outcome` (`in orbit`, `landed`, `destroyed`, `started over`, `never left the ground`, `in flight`) |
+| `data.bin` | `ORBFLOG1`, then records: uint32 vessel (its index in `vessels`), uint32 n, float64 t [s since `simt0`], n float32 values |
+| `def/` | the definitions as flown: `vessel.def`, and each stack member's (`S1/vessel.def`) |
+| `start.scn` | the scenario it began from |
+| `restart/<name>.scn` | restart points: the whole state as a scenario, at lift-off (`liftoff`), after each sequence step (`step-<id>`), at cut-off (`cutoff`) and at the first apoapsis (`apoapsis`) |
+
+**Columns** (ten rows a second, for the ship, its stack's members while
+docked, and the members after they leave until they come down, break up or
+are 50 km from the ship): `lat lng` [deg], `alt downrange` [m],
+`airspeed groundspeed orbspeed vspeed` [m/s], `pitch bank heading aoa slip`
+[deg], `mass` [kg], `thrust drag lift` [N], `dynp` [Pa], `mach`,
+`load loadz` [g, the felt acceleration], `skintemp` [K, the hottest part;
+0 without the damage model], `apoapsis periapsis` [m above the surface;
+apoapsis -1 on an open orbit], `main retro hover` (group levels),
+`tank:<id>` (fill 0..1). The ship's rows go on with the delta-v book,
+`dv_delivered dv_gained dv_gravity dv_drag dv_steering` [m/s, running sums],
+and the pilot's inputs: `in_main in_retro in_hover` (throttles),
+`in_pitch in_yaw in_bank` (attitude commands, -1..1), `in_trim`,
+`in_rcsmode` (0 off, 1 rotation, 2 translation), `in_nav` (bit m: navigation
+mode m on), `in_warp` (time acceleration).
+
+**The delta-v book.** Each step, with the stack's thrust T, its other
+forces A, its mass M, gravity g and its velocity v over the ground (the
+classic ascent book, in the frame turning with the body: g takes the
+centrifugal pull too, and the Coriolis force, across v, adds nothing):
+`delivered += |T|/M dt`, `gained += d|v|`, `gravity += -g.v̂ dt`,
+`drag += -A/M.v̂ dt`, `steering += (|T|/M - T/M.v̂) dt`; the four make up the
+delivered sum. While it stands on the ground its thrust is all gravity loss.
+`gained` is speed over the ground: the body's own turning (about 400 m/s
+eastwards at the Cape) is not in it.
+
+**Events** (`t` in seconds since the start): `start`, `liftoff`, `step`
+(`id`, `label`, `step` number, `by`: `key` or `itself`), `separate` (the
+joint), `jettison` (the part), `action` (an action key), `input` (`what`:
+`nav` with `mode` and `on`, `rcs` with `mode`, `warp`, `main`/`retro`/`hover`
+with `value`; a ramp is one event from its start to `tEnd`), `engine on`,
+`engine out` (`out of propellant` or `shut down`), `cutoff` (the stack's
+engines off for 3 s; its `t` is when they went off), `apoapsis` (coasting),
+`orbit` (the lowest point where the air is thinner than 1e-6 kg/m³,
+about 95 km over the Earth, or 10 km over an airless body),
+`part lost`, `left` (a member no longer docked), `touchdown` or
+`splashdown` (`speed`, `vspeed`, `lat`, `lng`), `came down` and
+`left behind` (a stage no longer followed), `destroyed` / `broke up`
+(`reason`), `max q`, `max load`, `end`.
+
+**Goals** live in `Vessels/<Class>/flights/goals.json` (see
+`Src/Orbiter/Creator/FlightGoals.h` for the kinds: `orbit`, `highest`,
+`land`, `maxLoad`, `maxQ`, `maxTemp`, `stageLeft`, `attached`, `duration`;
+each may have a `label`). They are checked live on the test-flight card and
+written with each flight.
+
 ## What format 1 does not cover yet (plan §4.2, later stages)
 
 - Non-uniform part scale; a joint's position and stiffness (joints are

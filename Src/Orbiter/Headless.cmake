@@ -224,6 +224,11 @@ set(creator_src
 	Creator/HangarUI.cpp
 	Creator/HangarView.cpp
 	Creator/Inspector.cpp
+	# [flightlog] the flight log, the goals, the test-flight card
+	Creator/FlightLog.cpp
+	Creator/FlightFolder.cpp
+	Creator/FlightGoals.cpp
+	Creator/FlightCard.cpp
 	${PLATFORM_DIR}/posix/CreatorPage.cpp
 )
 list(APPEND headless_src ${creator_src})

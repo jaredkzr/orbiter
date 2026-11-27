@@ -23,6 +23,7 @@
 #include "Hydro.h"
 #include "TimeData.h"
 #include "Util.h"
+#include "FlightLog.h" // [flightlog]
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -374,6 +375,7 @@ void Edited ()
 void SessionStarted ()
 {
 	Hangar &h = H();
+	flightlog::SessionStarted (); // [flightlog] (a hangar flight's recording begins)
 	if (!h.inSession || !g_pOrbiter || !g_pOrbiter->DlgMgr ()) return;
 	h.ship = g_focusobj ? (OBJHANDLE)g_focusobj : nullptr;
 	h.heldValid = false;
@@ -813,8 +815,11 @@ bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, i
 		"in a 300 km orbit", "at Brighton Beach on the Moon", "on the sea off Cape Canaveral" };
 	if (where == 0 && env == ORBIT) where = 3;
 	bool orbit = where == 3;
+	// [flightlog] (test automation: ORBITER_CREATOR_FLIGHT_SCRIPT=<script> flies it - a test's pilot pressing keys)
+	const char *script = getenv ("ORBITER_CREATOR_FLIGHT_SCRIPT");
+	std::string scriptLine = script && *script ? std::string ("  Script ") + script + "\n" : std::string ();
 	o << "BEGIN_DESC\n" << title << ": a test flight from the hangar (creator mode), " << place[where] << ".\nEND_DESC\n\n"
-	  << "BEGIN_ENVIRONMENT\n  System Sol\n  Date MJD " << std::to_string (orbit ? ORBIT_MJD : HANGAR_MJD) << "\nEND_ENVIRONMENT\n\n"
+	  << "BEGIN_ENVIRONMENT\n  System Sol\n  Date MJD " << std::to_string (orbit ? ORBIT_MJD : HANGAR_MJD) << "\n" << scriptLine << "END_ENVIRONMENT\n\n"
 	  << "BEGIN_FOCUS\n  Ship " << cls << "\nEND_FOCUS\n\n"
 	  << "BEGIN_CAMERA\n  TARGET " << cls << "\n  MODE Extern\n  POS 2.60 " << VIEW_PHI << " 20.00\n  TRACKMODE TargetRelative\n  FOV 50.00\nEND_CAMERA\n\n"
 	  << "BEGIN_SHIPS\n" << cls << ":" << cls << "\n";
@@ -875,9 +880,11 @@ void Orbiter::RunCreator ()
 		if (!RunHangar ()) break;  // (left, or the application ends)
 		// a flight from the hangar, then back to it
 		inFlight = true;
+		flightlog::Arm (h.cls, h.doc.Dir ()); // [flightlog] (each session from here on: a recorded flight)
 		RunSession (h.flight);
 		std::string next;
 		while (!(next = TakeRelaunch ()).empty() && !bFastExit && !bExitRequested) RunSession (next); // (Restart, quickload)
+		flightlog::Disarm (); // [flightlog]
 		inFlight = false;
 		if (bFastExit || bExitRequested || !h.backToHangar) break;
 		printf ("Creator: back in the hangar\n");

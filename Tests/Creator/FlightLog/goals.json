@@ -1,0 +1,11 @@
+{
+  "goals": [
+    { "kind": "orbit", "periapsis": 120000, "body": "Earth" },
+    { "kind": "highest", "altitude": 120000 },
+    { "kind": "maxLoad", "g": 8 },
+    { "kind": "maxQ", "pa": 1000, "label": "Air pressure never above 1 kPa (fails on purpose)" },
+    { "kind": "stageLeft", "stage": "ship", "dv": 100, "at": "orbit" },
+    { "kind": "attached", "part": "payload" },
+    { "kind": "duration", "seconds": 3600 }
+  ]
+}
