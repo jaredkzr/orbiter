@@ -34,9 +34,6 @@ namespace flightlog {
 
 namespace {
 
-// the stages' bar colours (sRGB), bottom stage first
-const unsigned STAGE_RGB[] = { 0xB48CF0, 0x6CCB8A, 0xF0A04B, 0x5EC8E5, 0xE57A9A, 0xC8C864 };
-
 class CardDlg : public ImGuiDialog {
 public:
 	CardDlg (): ImGuiDialog ("Test flight") { active = true; }
@@ -151,7 +148,6 @@ void CardDlg::Display ()
 		if (!L.stages.empty ()) {
 			ImGui::Dummy (ImVec2(0, ui::Px (4)));
 			ui::SectionHeader ("Stages");
-			int i = 0;
 			for (const auto &s : L.stages) {
 				float a = s.gone ? 0.45f : 1.0f;
 				ui::PushFont (f.medium, ui::SIZE_SMALL + 0.5f);
@@ -174,9 +170,8 @@ void CardDlg::Display ()
 				dl->AddRectFilled (p, ImVec2(p.x + bw, p.y + bh), ui::Col32 (ui::RAISED), bh * 0.5f);
 				float fill = (float)std::clamp (s.fill, 0.0, 1.0);
 				if (fill > 0) dl->AddRectFilled (p, ImVec2(p.x + bw * fill, p.y + bh),
-					ImGui::GetColorU32 (ui::Srgb (STAGE_RGB[i % (sizeof(STAGE_RGB) / sizeof(STAGE_RGB[0]))], a)), bh * 0.5f);
+					ImGui::GetColorU32 (ui::Srgb (s.rgb, a)), bh * 0.5f);
 				ImGui::Dummy (ImVec2(bw, bh + ui::Px (6)));
-				i++;
 			}
 		}
 		// the next step and its key

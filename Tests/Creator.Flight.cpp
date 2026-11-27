@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <unistd.h>
+#include "zlib.h"
 
 namespace fs = std::filesystem;
 using namespace creator;
@@ -139,9 +140,11 @@ TEST_CASE ("flights folder: the definitions' hash, data.bin read back", "[flight
 			uint32_t hdr[2] = { i % 2, 2 };
 			double t = 0.1 * i;
 			float v[2] = { (float)i, (float)(i * 2) };
+			unsigned char b[8]; // (by byte plane; a plain file reads as well as a gzipped one)
+			for (int k = 0; k < 2; k++) for (int j = 0; j < 4; j++) b[j * 2 + k] = ((unsigned char*)v)[4 * k + j];
 			std::fwrite (hdr, sizeof(hdr), 1, f);
 			std::fwrite (&t, sizeof(t), 1, f);
-			std::fwrite (v, sizeof(float), 2, f);
+			std::fwrite (b, 1, 8, f);
 		}
 		std::fclose (f);
 	}
@@ -153,4 +156,44 @@ TEST_CASE ("flights folder: the definitions' hash, data.bin read back", "[flight
 	CHECK (r[2].t == Approx (0.2));
 	CHECK (r[2].v[1] == 4.0f);
 	fs::remove (p);
+}
+
+TEST_CASE ("flights folder: data.bin gzipped, a docked member's rows made from the ship's", "[flight]")
+{
+	fs::path d = fs::temp_directory_path () / ("creator_flight_exp_" + std::to_string (::getpid ()));
+	fs::remove_all (d);
+	fs::create_directories (d);
+	std::ofstream (d / "flight.json") << R"({ "vessels": [
+		{ "name": "R", "member": "ship", "columns": ["lat", "alt", "orbspeed", "mass", "tank:main"] },
+		{ "name": "R-s1", "member": "s1", "columns": ["lat", "alt", "orbspeed", "mass", "thrust", "tank:main"],
+		  "dockedColumns": ["dalt", "mass", "thrust", "flags", "tank:main"] } ] })";
+	gzFile g = gzopen ((d / "data.bin").string ().c_str (), "wb6");
+	gzwrite (g, flightfolder::MAGIC, 8);
+	auto rec = [&](uint32_t v, uint32_t n, double t, std::vector<float> x) {
+		uint32_t h[2] = { v, n };
+		gzwrite (g, h, sizeof(h)); gzwrite (g, &t, sizeof(t));
+		std::vector<unsigned char> b (4 * x.size ()); // (by byte plane, as the recorder writes)
+		const unsigned char *p = (const unsigned char*)x.data ();
+		for (size_t k = 0; k < x.size (); k++) for (int j = 0; j < 4; j++) b[j * x.size () + k] = p[4 * k + j];
+		gzwrite (g, b.data (), (unsigned)b.size ());
+	};
+	rec (0, 5, 0.0, { 28.5f, 40.0f, 410.0f, 15000.0f, 1.0f });
+	rec (1, 5 | 0x80000000u, 0.0, { -25.0f, 66000.0f, 1.6e6f, 1.0f, 1.0f }); // (docked: under the ship)
+	rec (0, 5, 0.1, { 28.5f, 45.0f, 412.0f, 15000.0f, 1.0f });
+	rec (1, 6, 0.1, { 28.49f, 19.0f, 405.0f, 65000.0f, 0.0f, 0.5f }); // (on its own)
+	gzclose (g);
+	std::vector<flightfolder::Table> T;
+	std::string err;
+	REQUIRE (flightfolder::ReadFlight (d.string (), T, err));
+	REQUIRE (T.size () == 2);
+	REQUIRE (T[1].rows.size () == 2);
+	CHECK (T[1].docked[0] == 1);
+	CHECK (T[1].rows[0][T[1].Col ("lat")] == 28.5f);      // (the ship's)
+	CHECK (T[1].rows[0][T[1].Col ("alt")] == 15.0f);      // (the ship's + dalt)
+	CHECK (T[1].rows[0][T[1].Col ("orbspeed")] == 410.0f);
+	CHECK (T[1].rows[0][T[1].Col ("mass")] == 66000.0f);  // (its own)
+	CHECK (T[1].rows[0][T[1].Col ("thrust")] == 1.6e6f);
+	CHECK (T[1].rows[1][T[1].Col ("tank:main")] == 0.5f);
+	CHECK (T[1].docked[1] == 0);
+	fs::remove_all (d);
 }

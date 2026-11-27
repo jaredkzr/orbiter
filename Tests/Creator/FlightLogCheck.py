@@ -14,6 +14,7 @@
 #
 # Prints "FlightLogCheck: PASS|FAIL <what>" lines; exit code 1 on any failure.
 
+import gzip
 import json
 import math
 import os
@@ -36,18 +37,51 @@ def load(fdir, n):
 
 
 def read_data(path):
+    """data.bin (gzip): records (vessel, t, docked, values)"""
     recs = []
-    with open(path, "rb") as f:
-        if f.read(8) != b"ORBFLOG1":
+    with gzip.open(path, "rb") as f:
+        if f.read(8) != b"ORBFLOG2":
             raise ValueError("not a flight's data")
         while True:
             h = f.read(16)
             if len(h) < 16:
                 break
             v, n, t = struct.unpack("<IId", h)
-            vals = struct.unpack("<%df" % n, f.read(4 * n))
-            recs.append((v, t, vals))
+            docked = bool(n & 0x80000000)
+            n &= 0x7fffffff
+            b = f.read(4 * n)  # (by byte plane: all first bytes, then all second ...)
+            vals = struct.unpack("<%df" % n, bytes(b[j * n + k] for k in range(n) for j in range(4)))
+            recs.append((v, t, docked, vals))
     return recs
+
+
+def expand(vessels, recs):
+    """each vessel's rows under its full columns: a docked member's made from the
+    ship's row of the same time (its motion), alt = the ship's + dalt, and its own values"""
+    rows = [[] for _ in vessels]
+    ship_at = {}
+    scol = {c: i for i, c in enumerate(vessels[0]["columns"])}
+    for v, t, docked, vals in recs:
+        if not docked:
+            rows[v].append((t, vals, False))
+            if v == 0:
+                ship_at[t] = vals
+            continue
+        sr = ship_at.get(t)
+        if sr is None:
+            continue
+        dc = vessels[v]["dockedColumns"]
+        own = dict(zip(dc, vals))
+        full = []
+        for c in vessels[v]["columns"]:
+            x = sr[scol[c]] if c in scol else 0.0
+            if c in own:
+                x = own[c]
+            if c == "alt":
+                x = sr[scol["alt"]] + own["dalt"]
+            full.append(x)
+        rows[v].append((t, tuple(full), True))
+    return rows
 
 
 # each column's range (inclusive); tank:* are fills 0..1
@@ -63,6 +97,10 @@ RANGES = {
     "in_main": (0, 1), "in_retro": (0, 1), "in_hover": (0, 1), "in_pitch": (-1, 1), "in_yaw": (-1, 1), "in_bank": (-1, 1),
     "in_trim": (-1, 1), "in_rcsmode": (0, 2), "in_nav": (0, 255), "in_warp": (0.01, 100000),
 }
+
+
+def ev_all(f):
+    return f["events"]
 
 
 def ascent(fdir, keys_path):
@@ -86,9 +124,8 @@ def ascent(fdir, keys_path):
     recs = read_data(os.path.join(fdir, "2", "data.bin"))
     vessels = f2["vessels"]
     check("data", len(vessels) == 4 and vessels[0]["member"] == "ship", "4 vessels followed: %s" % ", ".join(v["name"] for v in vessels))
-    rows = [[] for _ in vessels]
-    for v, t, vals in recs:
-        rows[v].append((t, vals))
+    rows = [[(t, vals) for t, vals, _ in r] for r in expand(vessels, recs)]
+    docked_rows = [[d for _, _, d in r] for r in expand(vessels, recs)]
     bad = []
     for i, v in enumerate(vessels):
         cols = v["columns"]
@@ -121,6 +158,43 @@ def ascent(fdir, keys_path):
     for i, v in enumerate(vessels[1:], 1):
         check("followed", not v["docked"] and len(rows[i]) > 0 and rows[i][-1][0] > (f2["summary"]["duration"] * 0.15),
               "%s left the ship and was followed for %.0f s (%s)" % (v["name"], rows[i][-1][0] if rows[i] else -1, "still followed" if v["followed"] else "no longer"))
+
+    # ---- docked members: slim rows, their motion made from the ship's; no jump where they leave
+    for i, v in enumerate(vessels[1:], 1):
+        d = docked_rows[i]
+        nd = sum(d)
+        k = d.index(False) if False in d else len(d)
+        ok = nd > 100 and all(d[:k]) and not any(d[k:]) and k < len(d)
+        msg = "%s: %d rows made from the ship's while docked, then %d of its own" % (v["name"], nd, len(d) - nd)
+        if ok:
+            mc = {c: j for j, c in enumerate(v["columns"])}
+            (t0, a), (t1, b) = rows[i][k - 1], rows[i][k]
+            dt = t1 - t0
+            jumps = {
+                "alt": (abs(b[mc["alt"]] - a[mc["alt"]]), 2 * abs(a[mc["vspeed"]]) * dt + 3),
+                "orbspeed": (abs(b[mc["orbspeed"]] - a[mc["orbspeed"]]), 60 * dt + 4),  # (its push and burn)
+                "mass": (abs(b[mc["mass"]] - a[mc["mass"]]), max(0.05 * a[mc["mass"]], 500) * dt + 1),  # (burning: up to 500 kg/s)
+                "lat": (abs(b[mc["lat"]] - a[mc["lat"]]) * 1.1e5, abs(a[mc["groundspeed"]]) * dt * 1.5 + 50),
+                "pitch": (abs(b[mc["pitch"]] - a[mc["pitch"]]), 5),
+            }
+            worse = [n for n, (x, lim) in jumps.items() if x > lim]
+            ok = not worse
+            msg += "; at %.1f s it leaves with no jump (%s)" % (t1, ", ".join("%s %.3g" % (n, x) for n, (x, _) in jumps.items())) if ok else \
+                "; jumps where it leaves: %s" % ", ".join("%s %.3g > %.3g" % (n, jumps[n][0], jumps[n][1]) for n in worse)
+        check("docked", ok, msg)
+    size = os.path.getsize(os.path.join(fdir, "2", "data.bin"))
+    check("size", size < 650e3, "data.bin %.0f kB (aim: about 500 kB)" % (size / 1000))
+    # ---- the load: no jump when time acceleration changes (in orbit, warped and back)
+    tw = [e["t"] for e in ev_all(f2) if e["type"] == "input" and e.get("what") == "warp"]
+    orb = [abs(vals[col["loadz"]]) + abs(vals[col["load"]]) for t, vals in ship if tw and t > tw[0] - 2]
+    check("load", orb and max(orb) < 0.3, "in orbit, time acceleration up and down: the felt load at most %.3f g" % (max(orb) if orb else -1))
+    # ---- the summary: what the Earth's turning gave
+    fr = f2["summary"].get("freeFromRotation")
+    sm = f2["summary"]
+    check("rotation", fr is not None and abs(sm["speedGround"] + fr - sm["speedInertial"]) < 0.01 and -480 < fr < 480
+          and abs(f2["dv"]["rotation"] - fr) < 1e-6,
+          "free from the Earth's rotation: %+.1f m/s (over the ground %.1f + it = inertial %.1f)" %
+          (fr if fr is not None else 0, sm.get("speedGround", 0), sm.get("speedInertial", 0)))
 
     # ---- the inputs against the keys pressed, and when
     with open(keys_path) as f:
@@ -200,6 +274,11 @@ def ascent(fdir, keys_path):
     check("defs", sorted(files) == ["B/vessel.def", "S1/vessel.def", "vessel.def"] and all(os.path.isfile(os.path.join(d, x)) for x in files)
           and len(f2["hash"]) == 16 and f2["hash"] == f1["hash"], "def/: %s, hash %s (the same as flight 1's)" % (files, f2["hash"]))
     check("defs", os.path.isfile(os.path.join(fdir, "2", "start.scn")), "start.scn")
+
+    # ---- the stage bars: the stages' own titles, the Stages workbench's colours
+    st = {x["title"]: (x["colour"], sorted(x["members"])) for x in f2.get("stages", [])}
+    want_st = {"Stack test rocket": ("#4FC3F7", ["ship"]), "First stage": ("#F2A33A", ["s1"]), "Booster x2": ("#6FD08C", ["bl", "br"])}
+    check("stages", st == want_st, "stage bars: %s" % st)
 
     # ---- the goals
     g = {x["kind"]: x["status"] for x in f2["goals"]}

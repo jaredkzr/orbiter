@@ -80,6 +80,8 @@ namespace flightlog {
 			std::string value;                   // "3.22 km/s", "66 s left", "separated"
 			bool gone = false;                   // left the ship
 			bool burning = false;
+			unsigned rgb = 0x4FC3F7;             // the Stages workbench's colour for it (sRGB)
+			double fuel = 0, cap = 0;            // [kg] (its pieces together)
 		};
 		std::vector<StageRow> stages;
 		bool hasSequence = false;

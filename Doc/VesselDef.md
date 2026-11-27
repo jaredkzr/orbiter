@@ -953,7 +953,7 @@ session of a hangar flight is one flight, `Vessels/<Class>/flights/<n>/`
 | File | Holds |
 |---|---|
 | `flight.json` | the flight's number, class, title, when, `simt0` (the simulation time it began at), the scenario it began from, `start` (each vessel's mass, speed, place and tanks), `defs` (the files and their `hash`: flights of an unchanged ship share it), `from` (a restart point it was flown on from) with `resumed` (each vessel's mass and speed loaded against the restart point's), `events`, `restarts`, `dv`, `summary`, `goals` (each one's `status` and `value`), `vessels` (each vessel followed and its `columns`), `outcome` (`in orbit`, `landed`, `destroyed`, `started over`, `never left the ground`, `in flight`) |
-| `data.bin` | `ORBFLOG1`, then records: uint32 vessel (its index in `vessels`), uint32 n, float64 t [s since `simt0`], n float32 values |
+| `data.bin` | gzip; inside, `ORBFLOG2`, then records: uint32 vessel (its index in `vessels`), uint32 n (its top bit set: a docked member's row, see below), float64 t [s since `simt0`], n float32 values written by byte plane (every value's first byte, then every second byte ...) |
 | `def/` | the definitions as flown: `vessel.def`, and each stack member's (`S1/vessel.def`) |
 | `start.scn` | the scenario it began from |
 | `restart/<name>.scn` | restart points: the whole state as a scenario, at lift-off (`liftoff`), after each sequence step (`step-<id>`), at cut-off (`cutoff`) and at the first apoapsis (`apoapsis`) |
@@ -973,6 +973,16 @@ and the pilot's inputs: `in_main in_retro in_hover` (throttles),
 `in_rcsmode` (0 off, 1 rotation, 2 translation), `in_nav` (bit m: navigation
 mode m on), `in_warp` (time acceleration).
 
+**A docked member's rows** are slim: only what differs from the ship, its
+`dockedColumns` in `flight.json`: `dalt` (its height less the ship's) [m],
+`mass thrust drag lift skintemp`, `main retro hover`, `flags` (1 docked,
+2 its engines burn, 4 on the ground, 8 a part of it lost) and its
+`tank:<id>`. Read back, its full row is the ship's row of the same time
+(the member moves with the ship: position, speeds, attitude, air data,
+orbit, load) with `alt` = the ship's + `dalt` and its own values put in
+(`FlightFolder.h`'s `ReadFlight`, `Tests/Creator/FlightLogCheck.py`'s
+`expand`). Once it leaves, its rows are full again.
+
 **The delta-v book.** Each step, with the stack's thrust T, its other
 forces A, its mass M, gravity g and its velocity v over the ground (the
 classic ascent book, in the frame turning with the body: g takes the
@@ -980,8 +990,11 @@ centrifugal pull too, and the Coriolis force, across v, adds nothing):
 `delivered += |T|/M dt`, `gained += d|v|`, `gravity += -g.v̂ dt`,
 `drag += -A/M.v̂ dt`, `steering += (|T|/M - T/M.v̂) dt`; the four make up the
 delivered sum. While it stands on the ground its thrust is all gravity loss.
-`gained` is speed over the ground: the body's own turning (about 400 m/s
-eastwards at the Cape) is not in it.
+`gained` is speed over the ground: the body's own turning is not in it.
+The summary's `freeFromRotation` (also `dv.rotation`) is what that turning
+adds to the speed at the end, `speedInertial - speedGround` (about +400 m/s
+eastwards from the Cape, little northwards, a loss westwards): the speed
+about the body's centre can be read off as `speedGround + freeFromRotation`.
 
 **Events** (`t` in seconds since the start): `start`, `liftoff`, `step`
 (`id`, `label`, `step` number, `by`: `key` or `itself`), `separate` (the
@@ -990,8 +1003,10 @@ joint), `jettison` (the part), `action` (an action key), `input` (`what`:
 with `value`; a ramp is one event from its start to `tEnd`), `engine on`,
 `engine out` (`out of propellant` or `shut down`), `cutoff` (the stack's
 engines off for 3 s; its `t` is when they went off), `apoapsis` (coasting),
-`orbit` (the lowest point where the air is thinner than 1e-6 kg/m³,
-about 95 km over the Earth, or 10 km over an airless body),
+`orbit` (the lowest point at or above the edge of space: for the Earth the
+Kármán line, 100 km above the mean radius; for another body with air the
+height where its air is as thin as the Earth's at the Kármán line,
+5.6e-7 kg/m³; over an airless body 10 km),
 `part lost`, `left` (a member no longer docked), `touchdown` or
 `splashdown` (`speed`, `vspeed`, `lat`, `lng`), `came down` and
 `left behind` (a stage no longer followed), `destroyed` / `broke up`

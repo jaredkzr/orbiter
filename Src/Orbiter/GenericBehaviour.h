@@ -175,6 +175,7 @@ private:
 	void StepFelt (double simdt);
 	VECTOR3 feltVel{0, 0, 0}, feltDv{0, 0, 0};
 	double feltT = -1;
+	double feltWarp = 0;             // [flightlog] the time acceleration of the last step (a step that changes it is not measured)
 	bool feltOk = false;
 	bool Lost (int part) const { return part >= 0 && t.partLost && part < (int)t.partLost->size() && (*t.partLost)[part]; }
 	const std::string *runningAction = nullptr; // [logic] (the action Apply works for)
