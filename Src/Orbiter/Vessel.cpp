@@ -5345,11 +5345,30 @@ bool Vessel::PartShown (int part) const
 
 int Vessel::ElementPart (const void *e, const Vector &ref) const
 {
+	if (!element_pin.empty ()) { // [m0] pinned to its part
+		auto pin = element_pin.find (e);
+		if (pin != element_pin.end ()) {
+			if (pin->second.second == -2) {
+				pin->second.second = -1;
+				for (const std::string &n : pin->second.first) {
+					int j = Structure ().PartNamed (n);
+					if (j >= 0) { pin->second.second = j; break; }
+				}
+			}
+			if (pin->second.second >= 0) return pin->second.second;
+		}
+	}
 	auto it = element_part.find (e);
 	if (it != element_part.end() && it->second.first.dist2 (ref) == 0.0) return it->second.second;
 	int part = Structure().PartAt (ref);
 	element_part[e] = { ref, part };
 	return part;
+}
+
+void Vessel::PinElementPart (const void *e, const std::vector<std::string> &parts) // [m0]
+{
+	if (parts.empty ()) element_pin.erase (e);
+	else element_pin[e] = { parts, -2 };
 }
 
 void Vessel::RecordForce (const Vector &F, const void *e, const Vector &ref)

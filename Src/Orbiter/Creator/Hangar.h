@@ -78,7 +78,8 @@ namespace creator {
 		double camDist = 0, camPhi = 0, camTht = 0; // (the view before the picture)
 
 		// the 3D view's tools
-		int tool = 0;              // 0 select, 1 move, 2 place on mesh
+		int tool = 0;              // 0 select, 1 move, 2 place on mesh, 3 rotate ([m0])
+		int camUpright = -1;       // [m0] the view: 1 upright (up the local vertical), 0 the ship's axes, -1 by itself
 		bool overlay[5] = { true, true, false, false, false }; // CG, thrust, lift, hulls, water
 	};
 	Hangar &H ();
@@ -112,8 +113,17 @@ namespace creator {
 	bool AeroFromShape (double margin = SHAPE_MARGIN);
 	/// Touchdown points from the ship's collision hulls (the lowest points)
 	bool GearFromHulls (vdef::TouchdownSet &s);
-	/// The ship's design-frame CG (the vessel frame's origin)
+	/// The ship's design-frame CG (the vessel frame's origin; [m0] with the
+	/// "inertia": "auto" parts' solids, as the runtime's)
 	Vec3 Cg ();
+	/// [m0] The solids of "inertia": "auto" parts, as the runtime finds them
+	vdef::AutoInertia AutoInertia ();
+	/// [m0] The view: upright (Free: up the local vertical; a rocket on its
+	/// tail) or in the ship's axes (Locked)
+	bool CameraUpright ();
+	void SetCameraUpright (bool upright);
+	/// [m0] Move the point the camera orbits by d (the ship's frame) [m]; F resets it
+	void PanView (const Vector &d);
 
 	/// A ray against the ship's mesh (design frame): the nearest hit, its
 	/// surface normal (towards the ray's origin); false if it misses
@@ -182,6 +192,11 @@ namespace creator {
 		/// The selected element's position (design frame); false if it has none
 		bool SelPos (Vector &p) const;
 		void SetSelPos (const Vector &p);
+		/// [m0] The selected element's direction (and its "up": docks,
+		/// attachments) in the design frame; false if it has none
+		bool SelDir (Vector &dir, Vector *up) const;
+		void SetSelDir (const Vector &dir, const Vector &up);
+		void DrawViewBar ();       // [m0] HangarUI.cpp: upright / ship's axes
 
 		// layout [pixels] (each frame)
 		float top = 0, lw = 0, rw = 0, m = 0, chkH = 0;
@@ -197,6 +212,13 @@ namespace creator {
 		ImVec2 dragMouse;          // the mouse then
 		ImVec2 dragDir;            // the axis on the screen (unit), its pixels per metre
 		float dragPpm = 1;
+		// [m0] a rotate handle being dragged (axis 0..2), the camera being panned
+		int rotAxis = -1;
+		Vector rotDir0, rotUp0;    // the element's direction and up when the drag began
+		Vector rotK;               // the axis the angle turns about
+		ImVec2 rotC;               // the ring's centre on the screen
+		double rotA = 0, rotLast = 0, rotSign = 1, rotShown = 0; // the angle so far, the last mouse angle, its sense, the angle applied
+		bool dragPan = false;
 		// the view's marks for picking: screen position -> selection
 		struct Pick { ImVec2 s; Selection sel; };
 		std::vector<Pick> picks;

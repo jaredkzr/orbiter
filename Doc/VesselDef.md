@@ -45,7 +45,8 @@ parser `Src/Orbiter/VesselDefExpr.{h,cpp}`. Unit tests:
   and shifts every position by it once at load, so that Orbiter's "the CG is
   the origin" holds without `ShiftCG`. (Exceptions, in a part's own frame:
   a part's `cg`, nodes, collision hulls and drag `ref`, animation `ref`s,
-  and touchdown points given with `part`; see Part.)
+  and touchdown points and other elements given with `part`; see Part and
+  *Elements in a part's frame*.)
 - **Versioning.** `format` is an integer. A reader accepts formats up to its
   own (`FORMAT_VERSION`, now 1) and refuses newer ones. `requires` lists
   engine capabilities a def needs; this build provides none, so any entry
@@ -157,6 +158,34 @@ part breaks off alone (the vessel breaks up only when the root's side of
 the joint, as designed, is overloaded). A vessel with one such part (a
 single-mesh ship) keeps the automatic partition of its mesh. A part lost is
 saved as `PART_LOST <id>`.
+
+### Elements in a part's frame (`part`)
+
+Thrusters, docks, attachments, lights, airfoils, control surfaces, drag
+elements and the cockpit camera may name a part, as touchdown points can:
+
+```json
+{ "id": "s1e3", "part": "s1engines", "pos": [0.9, 0, -2.55], "dir": [0, 0, 1], "thrust": 860000, "isp": 3050, "tank": "s1" }
+```
+
+Their positions (`pos`, `ref`) and directions (`dir`, `rot`) are then in that
+part's frame: placed as its mesh is (`pos + scale * R p`), directions turned
+with it (a mirror part's as mirror images). A thruster's exhausts, streams
+and engine light (`light.pos`) are in its part's frame too. The cockpit
+camera takes it as `"camera": {"part": "pod", "pos": [...], "dir": [...]}`
+(without a `pos`, at the part's origin). The file keeps them as written; the
+runtime places them once at load. Without `part` an element is in the
+design frame, as before.
+
+**Lost with the part.** When the part breaks off (or a part above it does:
+the element is on the nearest part of the structure at or above the part it
+names), its elements stop: a thruster gives no thrust (its flames, streams
+and light go out), a control surface and a drag element no longer act, an
+airfoil is removed, a dock lets go and docks no more, an attachment lets its
+child go (or is let go by its parent), a light goes out and stays out.
+Elements without `part` are still found by where they are. In a vessel with
+the automatic partition (one structural part) `part` only places them. The
+channel `part:<id>` is 1 while the part is attached.
 
 ### Tank
 
@@ -464,6 +493,7 @@ A **channel** is one named value of the vessel:
 | `landed`, `contact` | 1 while landed (at rest), while touching the ground |
 | `dynp`, `alt`, `mach`, `airspeed` | dynamic pressure [Pa], altitude [m], Mach number, airspeed [m/s] |
 | `groundspeed`, `aoa` | speed over the ground [m/s], angle of attack [rad] |
+| (more) | see *Arithmetic and more channels* below |
 
 The channels that can be set: `anim:<id>` (its target), `switch:<id>`,
 `state:<id>`, `thruster:<id>` and `group:<name>` (level 0..1), `tank:<id>`
@@ -487,6 +517,28 @@ own saved state is declared here as well):
 `"states": [{"id": "mode", "label": "Flight mode", "type": "int", "initial": 0, "saved": true}]`.
 `type` is `number` (default), `int` or `bool` (0/1; `initial` may be
 true/false); `saved` (default true) writes `STATE <id> <v>`.
+
+### Arithmetic and more channels (design 5)
+
+Expressions also have arithmetic: `+ - * /` and unary minus (`*` `/`
+before `+` `-`, both before the comparisons), and the functions `min(a, b,
+...)`, `max(a, b, ...)`, `abs(x)`, `clamp(x, lo, hi)`:
+`"value": "tank:s2 * 100"`, `"when": "clamp(dv / 1000, 0, 9) > 1"`. A
+division by 0 gives 0. A `-` right after a channel with an id belongs to
+the id (`tank:s2-1` is the tank `s2-1`): write `tank:s2 - 1`; after a
+flight value it is a minus (`alt-100`).
+
+Read-only channels:
+
+| channel | value |
+|---|---|
+| `vspeed` | vertical speed over the ground [m/s], up > 0 |
+| `pitch`, `bank`, `heading` | attitude over the local horizon [deg]; heading 0..360 |
+| `load`, `loadz` | the felt acceleration (all forces but the weight) along the vessel's +y (an aircraft's load factor) and +z (a rocket's axial load) [g]; 0 at rest on the ground |
+| `apoapsis`, `periapsis` | altitude of the orbit's apses over the reference body's mean radius [m]; `apoapsis` -1 on an open orbit |
+| `met` | mission elapsed time [s]: from lift-off (the first step not landed; a vessel created in flight, from then); 0 before. Saved as `MET <s>` |
+| `dv` | delta-v left in the main engines' tanks at their vacuum Isp [m/s] |
+| `part:<id>` | 1 while the part is attached, 0 once it has broken off |
 
 **From code:** `oapiVesselChannel (hVessel, name, &value)`,
 `oapiSetVesselChannel (hVessel, name, value)` (`anim:` sets the target:
@@ -687,6 +739,20 @@ behaviour's (`STATE` lines). Anything else is the script's own (plain Lua
 variables, or its own scenario lines with `savestate`/`loadstate`). A
 `logic.state` list is no longer read (a warning).
 
+## The editor's keys (design 5)
+
+The creator writes a few keys of its own. They have no meaning in flight;
+the reader keeps them, the writer writes them back, and the validator
+checks their shape only (no "unknown key" note):
+
+| key | on | meaning |
+|---|---|---|
+| `kit` | a part | a kit part `{type, size, look, version, edited[], sym}` or a shape `{shape, params, edited[], sym}`; an object naming a `type` or a `shape` (`edited` a list) |
+| `from` | any element | the part id (or list of ids) that made it; a part no longer there is a warning |
+| `attach.surface` | a part | `{pos, normal}` in the parent's frame: a surface attachment (needs a parent) |
+| `generated` | an airfoil | `"shape"` or `"parts"` (another value is a warning) |
+| `stageColour`, `guide` | `meta` | the editor's own (any value) |
+
 ## Scenario state of a def vessel
 
 A def vessel writes Orbiter's standard lines (STATUS, POS, ...,
@@ -868,9 +934,8 @@ recording undocks itself).
 
 ## What format 1 does not cover yet (plan §4.2, later stages)
 
-- Non-uniform part scale; positions other than touchdown points given in
-  a part's frame (thrusters, docks, lights: `part` keys); a joint's
-  position and stiffness (joints are rigid; only their strength counts).
+- Non-uniform part scale; a joint's position and stiffness (joints are
+  rigid; only their strength counts).
 - `drag: "auto"` from the part's shape, `rcs: "auto"`.
 - Top-level `structure` (class settings: the class's Config/Damage file is
   read) and `hydro`.

@@ -31,23 +31,43 @@ namespace {
 	constexpr unsigned THRUST = 0xF2A33A, LIFT = 0x6FE3B4, WATER = 0x3FA9F5, HULL = 0x8FD3FF;
 }
 
+// [m0] an element given in a part's frame: that part's placement (none: the design frame)
+vdef::Placement FrameOf (const vdef::VesselDef &d, const std::string &part)
+{
+	if (!part.empty ())
+		if (const vdef::Part *p = d.FindPart (part)) return vdef::PlacementOf (d, *p);
+	return vdef::Placement ();
+}
+
+bool HasPartFrames (const vdef::VesselDef &d)
+{
+	for (auto &t : d.thrusters) if (!t.part.empty ()) return true;
+	for (auto &t : d.docks) if (!t.part.empty ()) return true;
+	for (auto &t : d.attachments) if (!t.part.empty ()) return true;
+	for (auto &t : d.lights) if (!t.part.empty ()) return true;
+	for (auto &t : d.aero.airfoils) if (!t.part.empty ()) return true;
+	for (auto &g : d.gear.sets) for (auto &q : g.points) if (!q.part.empty ()) return true;
+	return !d.cockpit.cameraPart.empty ();
+}
+
 bool HangarDlg::SelPos (Vector &p) const
 {
 	const Hangar &h = H();
 	const vdef::VesselDef &d = h.doc.def;
 	const Selection &s = h.sel;
+	auto at = [&](const std::string &part, const Vec3 &q) { p = V(FrameOf (d, part).Apply (q)); return true; }; // ([m0] in its part's frame)
 	switch (s.kind) {
-	case Kind::THRUSTER: for (auto &t : d.thrusters) if (t.id == s.id) { p = V(t.pos); return true; } break;
-	case Kind::DOCK: for (auto &t : d.docks) if (t.id == s.id) { p = V(t.pos); return true; } break;
-	case Kind::ATTACH: for (auto &t : d.attachments) if (t.id == s.id) { p = V(t.pos); return true; } break;
-	case Kind::LIGHT: for (auto &t : d.lights) if (t.id == s.id) { p = V(t.pos); return true; } break;
-	case Kind::CAMERA: if (d.cockpit.cameraPos) { p = V(*d.cockpit.cameraPos); return true; } break;
+	case Kind::THRUSTER: for (auto &t : d.thrusters) if (t.id == s.id) return at (t.part, t.pos); break;
+	case Kind::DOCK: for (auto &t : d.docks) if (t.id == s.id) return at (t.part, t.pos); break;
+	case Kind::ATTACH: for (auto &t : d.attachments) if (t.id == s.id) return at (t.part, t.pos); break;
+	case Kind::LIGHT: for (auto &t : d.lights) if (t.id == s.id) return at (t.part, t.pos); break;
+	case Kind::CAMERA: if (d.cockpit.cameraPos) return at (d.cockpit.cameraPart, *d.cockpit.cameraPos); break;
 	case Kind::MASS: // (the first part's CG: in the part's frame)
 		if (!d.parts.empty()) { p = V(vdef::PlacementOf (d, d.parts[0]).Apply (d.parts[0].cg.value_or (Vec3{ 0, 0, 0 }))); return true; }
 		break;
 	case Kind::GEAR:
 		for (auto &g : d.gear.sets)
-			if (g.id == s.id && s.point >= 0 && s.point < (int)g.points.size()) { p = V(g.points[s.point].pos); return true; }
+			if (g.id == s.id && s.point >= 0 && s.point < (int)g.points.size()) return at (g.points[s.point].part, g.points[s.point].pos);
 		break;
 	default: break;
 	}
@@ -59,19 +79,79 @@ void HangarDlg::SetSelPos (const Vector &p)
 	Hangar &h = H();
 	vdef::VesselDef &d = h.doc.def;
 	const Selection &s = h.sel;
+	auto in = [&](const std::string &part) { return FrameOf (d, part).Unapply (W(p)); }; // ([m0] into its part's frame)
 	switch (s.kind) {
-	case Kind::THRUSTER: for (auto &t : d.thrusters) if (t.id == s.id) t.pos = W(p); break;
-	case Kind::DOCK: for (auto &t : d.docks) if (t.id == s.id) t.pos = W(p); break;
-	case Kind::ATTACH: for (auto &t : d.attachments) if (t.id == s.id) t.pos = W(p); break;
-	case Kind::LIGHT: for (auto &t : d.lights) if (t.id == s.id) t.pos = W(p); break;
-	case Kind::CAMERA: d.cockpit.cameraPos = W(p); break;
+	case Kind::THRUSTER: for (auto &t : d.thrusters) if (t.id == s.id) t.pos = in (t.part); break;
+	case Kind::DOCK: for (auto &t : d.docks) if (t.id == s.id) t.pos = in (t.part); break;
+	case Kind::ATTACH: for (auto &t : d.attachments) if (t.id == s.id) t.pos = in (t.part); break;
+	case Kind::LIGHT: for (auto &t : d.lights) if (t.id == s.id) t.pos = in (t.part); break;
+	case Kind::CAMERA: d.cockpit.cameraPos = in (d.cockpit.cameraPart); break;
 	case Kind::MASS: if (!d.parts.empty()) d.parts[0].cg = vdef::PlacementOf (d, d.parts[0]).Unapply (W(p)); break;
 	case Kind::GEAR:
 		for (auto &g : d.gear.sets)
-			if (g.id == s.id && s.point >= 0 && s.point < (int)g.points.size()) g.points[s.point].pos = W(p);
+			if (g.id == s.id && s.point >= 0 && s.point < (int)g.points.size()) g.points[s.point].pos = in (g.points[s.point].part);
 		break;
 	default: break;
 	}
+}
+
+bool HangarDlg::SelDir (Vector &dir, Vector *up) const
+{
+	const Hangar &h = H();
+	const vdef::VesselDef &d = h.doc.def;
+	const Selection &s = h.sel;
+	auto get = [&](const std::string &part, const Vec3 &a, const Vec3 *b) {
+		vdef::Placement pl = FrameOf (d, part);
+		dir = V(pl.ApplyDir (a));
+		if (up) *up = b ? V(pl.ApplyDir (*b)) : Vector ();
+		return dir.length () > 1e-9;
+	};
+	switch (s.kind) {
+	case Kind::THRUSTER: for (auto &t : d.thrusters) if (t.id == s.id) return get (t.part, t.dir, nullptr); break;
+	case Kind::DOCK: for (auto &t : d.docks) if (t.id == s.id) return get (t.part, t.dir, &t.rot); break;
+	case Kind::ATTACH: for (auto &t : d.attachments) if (t.id == s.id) return get (t.part, t.dir, &t.rot); break;
+	case Kind::LIGHT: for (auto &t : d.lights) if (t.id == s.id && t.type == "spot") return get (t.part, t.dir, nullptr); break;
+	case Kind::CAMERA:
+		if (d.cockpit.cameraPos) return get (d.cockpit.cameraPart, d.cockpit.cameraDir.value_or (Vec3{ 0, 0, 1 }), nullptr);
+		break;
+	default: break;
+	}
+	return false;
+}
+
+void HangarDlg::SetSelDir (const Vector &dir, const Vector &up)
+{
+	Hangar &h = H();
+	vdef::VesselDef &d = h.doc.def;
+	const Selection &s = h.sel;
+	auto in = [&](const std::string &part, const Vector &v) { // (a unit vector, rounded: 1e-6)
+		Vec3 r = FrameOf (d, part).UnapplyDir (W(v.unit ()));
+		for (double &c : r) c = std::round (c * 1e6) / 1e6;
+		return r;
+	};
+	switch (s.kind) {
+	case Kind::THRUSTER: for (auto &t : d.thrusters) if (t.id == s.id) t.dir = in (t.part, dir); break;
+	case Kind::DOCK: for (auto &t : d.docks) if (t.id == s.id) { t.dir = in (t.part, dir); t.rot = in (t.part, up); } break;
+	case Kind::ATTACH: for (auto &t : d.attachments) if (t.id == s.id) { t.dir = in (t.part, dir); t.rot = in (t.part, up); } break;
+	case Kind::LIGHT: for (auto &t : d.lights) if (t.id == s.id) t.dir = in (t.part, dir); break;
+	case Kind::CAMERA: d.cockpit.cameraDir = in (d.cockpit.cameraPart, dir); break;
+	default: break;
+	}
+}
+
+namespace {
+	// [m0] the rotate handle: a ring about each axis through p, radius r
+	void RingBasis (int ax, Vector &u, Vector &w)
+	{
+		Vector e[3] = { Vector (1, 0, 0), Vector (0, 1, 0), Vector (0, 0, 1) };
+		u = e[(ax + 1) % 3], w = e[(ax + 2) % 3];
+	}
+	// v turned by a about k (k = u x w: u turns towards w for a > 0)
+	Vector Turn (const Vector &v, const Vector &k, double a)
+	{
+		return v * std::cos (a) + crossp (k, v) * std::sin (a) + k * (dotp (k, v) * (1.0 - std::cos (a)));
+	}
+	double Wrap (double a) { while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 * PI; return a; }
 }
 
 // =======================================================================
@@ -83,7 +163,11 @@ void HangarDlg::DrawView ()
 	Vessel *ship = Ship ();
 	View v;
 	if (!ship || !v.Begin (ship)) return;
-	const vdef::VesselDef &def = h.doc.def;
+	// ([m0] the marks of elements given in a part's frame: placed)
+	vdef::VesselDef placed;
+	const bool framed = HasPartFrames (h.doc.def);
+	if (framed) placed = vdef::Resolved (h.doc.def);
+	const vdef::VesselDef &def = framed ? placed : h.doc.def;
 	Vec3 cg3 = Cg ();
 	Vector cg = V(cg3);
 	auto L = [&](const Vec3 &p) { return V(p) - cg; }; // design frame -> vessel frame
@@ -176,6 +260,18 @@ void HangarDlg::DrawView ()
 			char lbl[96]; snprintf (lbl, sizeof(lbl), "%s  ·  %.0f kN", t.id.c_str(), t.thrust / 1000);
 			if (v.Project (p, sp)) Label (dl, ImVec2(sp.x + ui::Px (18), sp.y + ui::Px (24)), ui::Col32 (ui::TEXT), lbl);
 		}
+	}
+	// [m0] (tests: where the live ship has its thrusters, hangar.live.<id>: the
+	// marks above should be there)
+	if (uianchor::Enabled ()) {
+		VESSEL *vi = ship->GetModuleInterface ();
+		if (vi->GetThrusterCount () == def.thrusters.size ())
+			for (size_t i = 0; i < def.thrusters.size (); i++) {
+				VECTOR3 r;
+				vi->GetThrusterRef (vi->GetThrusterHandleByIndex ((DWORD)i), r);
+				ImVec2 sp;
+				if (v.Project (Vector (r.x, r.y, r.z), sp)) uianchor::Set (("hangar.live." + def.thrusters[i].id).c_str(), sp.x, sp.y);
+			}
 	}
 	// ---- docks and attachments: a ring and the way out
 	for (const auto &dk : def.docks) {
@@ -274,9 +370,31 @@ void HangarDlg::DrawView ()
 		pick (Vector (0, 0, 0), ss);
 	}
 
+	// ---- [m0] the rotate handle: a ring about each axis (its direction turns)
+	Vector sp, sd, su;
+	if (h.tool == 3 && SelPos (sp) && SelDir (sd, &su)) {
+		Vector p = sp - cg;
+		double len = std::max (0.6, 0.18 * (def.size ? *def.size : 10.0));
+		for (int ax = 0; ax < 3; ax++) {
+			bool hot = rotAxis == ax;
+			Ring (v, dl, p, Vector (ax == 0, ax == 1, ax == 2), len, AxisColour (ax, hot || rotAxis < 0 ? 1.0f : 0.35f), hot ? 4.0f : 3.0f, 64);
+			Vector u, w;
+			RingBasis (ax, u, w);
+			ImVec2 s; // (tests: a point on each ring, hangar.rotate.x|y|z)
+			if (v.Project (p + (u + w) * (len * 0.70710678), s)) {
+				uianchor::Set ((std::string ("hangar.rotate.") + (char)('x' + ax)).c_str(), s.x, s.y);
+				if (rotAxis < 0) dl->AddText (ImVec2(s.x + ui::Px (6), s.y - ui::Px (8)), AxisColour (ax), AXIS[ax]);
+			}
+		}
+		Arrow (v, dl, p, p + sd.unit () * (len * 1.25), accent, 3.0f, ui::Px (14)); // (the direction it turns)
+		if (rotAxis >= 0) {
+			char t[32]; snprintf (t, sizeof(t), "%+.1f°", rotShown * DEG);
+			ImVec2 mp = ImGui::GetIO().MousePos;
+			Label (dl, ImVec2(mp.x + ui::Px (18), mp.y + ui::Px (14)), AxisColour (rotAxis), t);
+		}
+	}
 	// ---- the move handles on the selected element
-	Vector sp;
-	if (SelPos (sp) && h.tool != 2) {
+	if (h.tool != 2 && h.tool != 3 && SelPos (sp)) {
 		Vector p = sp - cg;
 		double len = std::max (0.6, 0.18 * (def.size ? *def.size : 10.0));
 		for (int ax = 0; ax < 3; ax++) {
@@ -306,15 +424,50 @@ void HangarDlg::ViewInput ()
 	Vector cg = V(Cg ());
 	ImVec2 mp = io.MousePos;
 
-	// the camera: drag (left on empty space, or right) orbits, the wheel zooms
+	// the camera: drag (left on empty space, or right) orbits, the wheel zooms;
+	// [m0] a middle drag, or a drag with Shift, pans (F frames the ship again)
 	if (dragCam) {
 		if (io.MouseDown[0] || io.MouseDown[1]) {
-			if (io.MouseDelta.x != 0) oapiCameraRotAzimuth (-io.MouseDelta.x * 0.006);
-			if (io.MouseDelta.y != 0) oapiCameraRotPolar (io.MouseDelta.y * 0.006);
+			if (io.KeyShift) dragPan = true, dragCam = false; // (Shift during an orbit: pans from here)
+			else {
+				if (io.MouseDelta.x != 0) oapiCameraRotAzimuth (-io.MouseDelta.x * 0.006);
+				if (io.MouseDelta.y != 0) oapiCameraRotPolar (io.MouseDelta.y * 0.006);
+			}
 		} else dragCam = false;
 	}
+	if (dragPan) {
+		if (io.MouseDown[0] || io.MouseDown[1] || io.MouseDown[2]) {
+			if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) {
+				// (the point orbited moves with the mouse: metres per pixel at its distance)
+				double dist = std::max (0.5, oapiCameraTargetDist ());
+				double mpp = dist / std::max (1.0, v.f);
+				Vector dc (-io.MouseDelta.x * mpp, io.MouseDelta.y * mpp, 0.0);
+				PanView (tmul (v.vrot, mul (v.crot, dc)));
+			}
+		} else dragPan = false;
+		return;
+	}
 	if (overView && io.MouseWheel != 0) oapiCameraScaleDist (std::pow (0.88, io.MouseWheel));
-	if (overView && ImGui::IsMouseClicked (ImGuiMouseButton_Right)) dragCam = true;
+	if (overView && ImGui::IsMouseClicked (ImGuiMouseButton_Right)) { dragCam = true; dragPan = io.KeyShift; }
+	if (overView && ImGui::IsMouseClicked (ImGuiMouseButton_Middle)) dragPan = true;
+
+	// [m0] a rotate handle being dragged: the angle about the ring's centre on the screen
+	if (rotAxis >= 0) {
+		if (io.MouseDown[0]) {
+			double a = std::atan2 (mp.y - rotC.y, mp.x - rotC.x);
+			rotA += Wrap (a - rotLast);
+			rotLast = a;
+			double ang = rotSign * rotA;
+			double step = io.KeyShift ? 15.0 * RAD : io.KeyCtrl ? 5.0 * RAD : 0.0;
+			if (step > 0) ang = std::round (ang / step) * step;
+			rotShown = ang;
+			SetSelDir (Turn (rotDir0, rotK, ang), rotUp0.length () > 1e-9 ? Turn (rotUp0, rotK, ang) : Vector ());
+		} else {
+			rotAxis = -1;
+			Edited ();
+		}
+		return;
+	}
 
 	// a handle being dragged: along its axis on the screen
 	if (dragAxis >= 0) {
@@ -334,9 +487,56 @@ void HangarDlg::ViewInput ()
 	}
 	if (!overView || !ImGui::IsMouseClicked (ImGuiMouseButton_Left)) return;
 
+	// [m0] a rotate handle's ring under the mouse?
+	Vector sp, sd, su;
+	if (h.tool == 3 && SelPos (sp) && SelDir (sd, &su)) {
+		Vector p = sp - cg;
+		double len = std::max (0.6, 0.18 * (h.doc.def.size ? *h.doc.def.size : 10.0));
+		int best = -1;
+		float bd = ui::Px (9) * ui::Px (9);
+		for (int ax = 0; ax < 3; ax++) {
+			Vector u, w;
+			RingBasis (ax, u, w);
+			ImVec2 prev;
+			bool hasPrev = false;
+			for (int i = 0; i <= 64; i++) {
+				double t = 2 * PI * i / 64;
+				ImVec2 q;
+				bool ok = v.Project (p + (u * std::cos (t) + w * std::sin (t)) * len, q);
+				if (ok && hasPrev) {
+					float dx = q.x - prev.x, dy = q.y - prev.y, l2 = dx * dx + dy * dy;
+					float k = l2 > 0 ? std::clamp (((mp.x - prev.x) * dx + (mp.y - prev.y) * dy) / l2, 0.0f, 1.0f) : 0.0f;
+					float ex = prev.x + k * dx - mp.x, ey = prev.y + k * dy - mp.y;
+					if (ex * ex + ey * ey < bd) bd = ex * ex + ey * ey, best = ax;
+				}
+				prev = q, hasPrev = ok;
+			}
+		}
+		ImVec2 c;
+		if (best >= 0 && v.Project (p, c)) {
+			if (h.doc.readOnly) { h.status = "An example ship: duplicate it to change it", h.statusError = true, h.statusT = 0; return; }
+			Vector u, w;
+			RingBasis (best, u, w);
+			rotK = crossp (u, w).unit ();
+			// (the sense: does a turn from u towards w go round the screen one way or the other)
+			ImVec2 q0, q1;
+			double e = 0.2;
+			rotSign = 1;
+			if (v.Project (p + u * len, q0) && v.Project (p + (u * std::cos (e) + w * std::sin (e)) * len, q1)) {
+				double a0 = std::atan2 (q0.y - c.y, q0.x - c.x), a1 = std::atan2 (q1.y - c.y, q1.x - c.x);
+				rotSign = Wrap (a1 - a0) >= 0 ? 1 : -1;
+			}
+			rotAxis = best;
+			rotC = c;
+			rotDir0 = sd, rotUp0 = su;
+			rotA = 0, rotShown = 0;
+			rotLast = std::atan2 (mp.y - c.y, mp.x - c.x);
+			return;
+		}
+	}
+
 	// a handle under the mouse?
-	Vector sp;
-	if (SelPos (sp) && h.tool != 2) {
+	if (h.tool != 3 && SelPos (sp) && h.tool != 2) {
 		Vector p = sp - cg;
 		double len = std::max (0.6, 0.18 * (h.doc.def.size ? *h.doc.def.size : 10.0));
 		ImVec2 a;
@@ -367,26 +567,23 @@ void HangarDlg::ViewInput ()
 		if (!SelPos (sp)) { h.status = "Place on mesh: select a thruster, dock, light, touchdown point or the camera first"; h.statusError = false; h.statusT = 0; return; }
 		if (h.doc.readOnly) { h.status = "An example ship: duplicate it to change it", h.statusError = true, h.statusT = 0; return; }
 		if (!PickMesh (org, dir, hit, n)) return;
-		vdef::VesselDef &d = h.doc.def;
 		const Selection &s = h.sel;
-		Vec3 nn = W(n);
+		// (positions and directions through SetSelPos, SetSelDir: [m0] in the element's part's frame)
 		switch (s.kind) {
-		case Kind::THRUSTER: for (auto &t : d.thrusters) if (t.id == s.id) { t.pos = W(hit); t.dir = W(-n); } break; // (it pushes into the surface)
-		case Kind::DOCK:
-			for (auto &t : d.docks) if (t.id == s.id) {
-				t.pos = W(hit); t.dir = nn;
-				Vector up = std::fabs (n.y) < 0.9 ? Vector (0, 1, 0) : Vector (0, 0, 1);
-				t.rot = W((up - n * dotp (up, n)).unit ());
-			}
-			break;
-		case Kind::ATTACH:
-			for (auto &t : d.attachments) if (t.id == s.id) {
-				t.pos = W(hit); t.dir = nn;
-				Vector up = std::fabs (n.z) < 0.9 ? Vector (0, 0, 1) : Vector (0, 1, 0);
-				t.rot = W((up - n * dotp (up, n)).unit ());
-			}
-			break;
-		case Kind::LIGHT: for (auto &t : d.lights) if (t.id == s.id) { t.pos = W(hit + n * 0.05); if (t.type == "spot") t.dir = nn; } break;
+		case Kind::THRUSTER: SetSelPos (hit); SetSelDir (-n, Vector ()); break; // (it pushes into the surface)
+		case Kind::DOCK: {
+			Vector up = std::fabs (n.y) < 0.9 ? Vector (0, 1, 0) : Vector (0, 0, 1);
+			SetSelPos (hit); SetSelDir (n, (up - n * dotp (up, n)).unit ());
+			} break;
+		case Kind::ATTACH: {
+			Vector up = std::fabs (n.z) < 0.9 ? Vector (0, 0, 1) : Vector (0, 1, 0);
+			SetSelPos (hit); SetSelDir (n, (up - n * dotp (up, n)).unit ());
+			} break;
+		case Kind::LIGHT: {
+			SetSelPos (hit + n * 0.05);
+			Vector dd;
+			if (SelDir (dd, nullptr)) SetSelDir (n, Vector ()); // (a spot light faces out)
+			} break;
 		default: SetSelPos (hit); break;
 		}
 		Edited ();
@@ -400,6 +597,7 @@ void HangarDlg::ViewInput ()
 		if (d2 < best) best = d2, hitPick = &p;
 	}
 	if (hitPick) h.sel = hitPick->sel;
+	else if (io.KeyShift) dragPan = true; // [m0] (Shift+drag on empty space: pan)
 	else dragCam = true;
 }
 

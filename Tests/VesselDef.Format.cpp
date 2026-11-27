@@ -7,6 +7,7 @@
 #include "VesselDef.h"
 #include "VesselDefLogic.h"
 #include "VesselDefExpr.h"
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -454,4 +455,217 @@ TEST_CASE("The logic block is checked", "[VesselDef][Logic]")
 	CHECK(ParseLogic(c, lc, f));
 	CHECK(lc.present);
 	CHECK(lc.script.empty());
+}
+
+// =======================================================================
+// [m0] Design 5 groundwork: expression arithmetic and the new channels,
+// elements in a part's frame, the editor's keys
+
+namespace {
+const char *PARTS_M0 = R"({
+  "format": 1, "class": "M0", "size": 3,
+  "parts": [
+    {"id": "core", "mesh": "ShuttlePB", "mass": 500, "inertia": [1, 1, 1]},
+    {"id": "pod_r", "parent": "core", "mesh": "Cyl", "pos": [3, 0, 0], "rot": [0, 0, -90], "scale": 2, "mass": 50, "inertia": [1, 1, 1]},
+    {"id": "pod_l", "mirrorOf": "pod_r", "parent": "core"}
+  ],
+  "tanks": [ {"id": "main", "capacity": 100} ],
+  "thrusters": [
+    {"id": "r", "part": "pod_r", "pos": [0, 1, 0], "dir": [0, 0, 1], "thrust": 100, "isp": 3000, "tank": "main",
+     "exhausts": [ {"length": 1, "width": 0.2, "pos": [0, 1, -1], "dir": [0, 0, -1]} ],
+     "light": {"pos": [0, 2, 0]}},
+    {"id": "l", "part": "pod_l", "pos": [0, 1, 0], "dir": [1, 0, 0], "thrust": 100, "isp": 3000, "tank": "main"},
+    {"id": "plain", "pos": [0, 0, -2], "dir": [0, 0, 1], "thrust": 100, "isp": 3000, "tank": "main"}
+  ],
+  "docks": [ {"id": "nose", "part": "pod_r", "pos": [0, 0, 1], "dir": [0, 1, 0], "rot": [1, 0, 0]} ],
+  "attachments": [ {"id": "hp", "part": "pod_l", "pos": [0, 0.5, 0], "dir": [0, 1, 0], "rot": [0, 0, 1]} ],
+  "lights": [ {"id": "tip", "part": "pod_l", "type": "spot", "pos": [0, 1, 0], "dir": [0, 1, 0]} ],
+  "aero": { "airfoils": [ {"id": "fin", "part": "pod_r", "orientation": "vertical", "ref": [0, 1, 0], "chord": 1, "area": 1, "aspect": 1,
+                           "model": {"type": "flatplate"}} ],
+            "dragElements": [ {"id": "d", "part": "pod_r", "factor": 1, "ref": [0, 1, 0]} ] },
+  "cockpit": { "camera": {"part": "pod_r", "pos": [0, 0, 0.5], "dir": [0, 1, 0]} }
+})";
+}
+
+TEST_CASE("Arithmetic in channel expressions", "[VesselDef][Expr][m0]")
+{
+	std::map<std::string, double> v{{"tank:s2", 0.25}, {"alt", 1000}, {"tank:s2-1", 7}, {"vspeed", -3}};
+	auto eval = [&](const std::string &t) {
+		Expr e; std::string err;
+		INFO(t);
+		REQUIRE(e.Parse(t, err));
+		return e.Eval([&](int i) { return v[e.Channels()[i]]; });
+	};
+	CHECK(eval("tank:s2 * 100") == 25);
+	CHECK(eval("1 + 2 * 3") == 7);           // (* before +)
+	CHECK(eval("(1 + 2) * 3") == 9);
+	CHECK(eval("10 - 4 - 3") == 3);          // (left to right)
+	CHECK(eval("8 / 4 / 2") == 1);
+	CHECK(eval("1 / 0") == 0);               // (division by 0: 0)
+	CHECK(eval("-alt + 1") == -999);
+	CHECK(eval("2 * -3") == -6);
+	CHECK(eval("alt-100") == 900);           // (no ':': the '-' is minus)
+	CHECK(eval("tank:s2-1") == 7);           // (after a ':': part of the id, as before)
+	CHECK(eval("tank:s2 - 1") == -0.75);
+	CHECK(eval("alt / 1000 > 0.5") == 1);    // (comparisons after arithmetic)
+	CHECK(eval("tank:s2 * 100 < 30 && alt > 500") == 1);
+	CHECK(eval("min(3, alt, 2)") == 2);
+	CHECK(eval("max(tank:s2, 0.1)") == 0.25);
+	CHECK(eval("abs(vspeed)") == 3);
+	CHECK(eval("clamp(alt / 100, 0, 5)") == 5);
+	CHECK(eval("clamp(-vspeed - 10, 0, 5)") == 0);
+	CHECK(eval("!landed + 1") == 2);         // ('!' binds tighter)
+	Expr e; std::string err;
+	CHECK_FALSE(e.Parse("clamp(1, 2)", err));
+	CHECK_THAT(err, ContainsSubstring("clamp"));
+	CHECK_FALSE(e.Parse("abs 3", err));
+	CHECK_FALSE(e.Parse("1 +", err));
+	CHECK_FALSE(e.Parse("min(1, 2", err));
+	REQUIRE(e.Parse("max(alt, alt * 2) + alt", err));
+	CHECK(e.Channels().size() == 1);
+}
+
+TEST_CASE("The new read-only channels are known", "[VesselDef][Expr][m0]")
+{
+	VesselDef d;
+	std::vector<Finding> f;
+	REQUIRE(Parse(PARTS_M0, d, f));
+	std::string why;
+	for (const char *ch : {"vspeed", "pitch", "bank", "heading", "load", "loadz", "apoapsis", "periapsis", "met", "dv", "part:pod_l", "part:core"}) {
+		INFO(ch);
+		CHECK(CheckChannel(d, ch, why));
+	}
+	CHECK_FALSE(CheckChannel(d, "part:wing", why));
+	CHECK_THAT(why, ContainsSubstring("no part"));
+	CHECK(CheckExpr(d, "periapsis > 140000 && clamp(dv / 1000, 0, 9) > 1", why));
+	CHECK_FALSE(CheckExpr(d, "alt-x > 0", why)); // (alt minus x: no channel x)
+}
+
+TEST_CASE("Elements in a part's frame", "[VesselDef][m0]")
+{
+	VesselDef d;
+	std::vector<Finding> f;
+	REQUIRE(Parse(PARTS_M0, d, f));
+	Validate(d, f);
+	for (const auto &x : f) INFO(ToString(x));
+	CHECK_FALSE(HasErrors(f));
+	// written as given, and read back the same
+	std::string text = Write(d);
+	CHECK_THAT(text, ContainsSubstring("\"part\": \"pod_r\""));
+	VesselDef d2;
+	std::vector<Finding> f2;
+	REQUIRE(Parse(text, d2, f2));
+	CHECK(Write(d2) == text);
+	CHECK(d2.thrusters[0].part == "pod_r");
+	CHECK(d2.cockpit.cameraPart == "pod_r");
+
+	ElementParts owners;
+	VesselDef r = d;
+	ResolvePartFrames(r, &owners);
+	auto near = [](const Vec3 &a, const Vec3 &b) {
+		for (int i = 0; i < 3; i++) if (std::fabs(a[i] - b[i]) > 1e-9) return false;
+		return true;
+	};
+	// pod_r: rot z -90 (its +y is the design frame's +x), scale 2, at [3,0,0]
+	CHECK(near(r.thrusters[0].pos, {5, 0, 0}));
+	CHECK(near(r.thrusters[0].dir, {0, 0, 1}));
+	CHECK(near(*r.thrusters[0].exhausts[0].pos, {5, 0, -2}));
+	CHECK(near(*r.thrusters[0].exhausts[0].dir, {0, 0, -1}));
+	{
+		const json &lp = r.thrusters[0].extra["light"]["pos"];
+		CHECK(near({lp[0].get<double>(), lp[1].get<double>(), lp[2].get<double>()}, {7, 0, 0})); // (the engine's light, fx)
+	}
+	// pod_l: the mirror image: its +y is -x, its +x (turned: -y, mirrored) is -y... as a mirror image
+	CHECK(near(r.thrusters[1].pos, {-5, 0, 0}));
+	Placement pr = PlacementOf(d, d.parts[1]);
+	Vec3 xr = pr.ApplyDir({1, 0, 0});
+	CHECK(near(r.thrusters[1].dir, {-xr[0], xr[1], xr[2]})); // (the mirror of pod_r's)
+	CHECK(near(r.thrusters[2].pos, {0, 0, -2}));             // (no part: as given)
+	CHECK(near(r.docks[0].pos, {3, 0, 2}));
+	CHECK(near(r.docks[0].dir, {1, 0, 0}));
+	CHECK(near(r.docks[0].rot, pr.ApplyDir({1, 0, 0})));
+	CHECK(near(r.attachments[0].pos, {-4, 0, 0}));
+	CHECK(near(r.lights[0].pos, {-5, 0, 0}));
+	CHECK(near(r.lights[0].dir, {-1, 0, 0}));
+	CHECK(near(r.aero.airfoils[0].ref, {5, 0, 0}));
+	CHECK(near(r.aero.dragElements[0].ref, {5, 0, 0}));
+	CHECK(near(*r.cockpit.cameraPos, {3, 0, 1}));
+	CHECK(near(*r.cockpit.cameraDir, {1, 0, 0}));
+	// "part" cleared, and recorded
+	CHECK(r.thrusters[0].part.empty());
+	CHECK(r.cockpit.cameraPart.empty());
+	CHECK(owners.thrusters.at("r") == "pod_r");
+	CHECK(owners.thrusters.at("l") == "pod_l");
+	CHECK(owners.thrusters.count("plain") == 0);
+	CHECK(owners.docks.at("nose") == "pod_r");
+	CHECK(owners.lights.at("tip") == "pod_l");
+	CHECK(owners.camera == "pod_r");
+	// Resolved: a copy, the definition kept
+	CHECK(near(Resolved(d).thrusters[0].pos, {5, 0, 0}));
+	CHECK(d.thrusters[0].part == "pod_r");
+	// a part that does not exist
+	json j = json::parse(PARTS_M0, nullptr, true, true);
+	j["thrusters"][0]["part"] = "wing";
+	j["lights"][0]["part"] = "wing";
+	VesselDef b;
+	f.clear();
+	REQUIRE(Parse(j.dump(), b, f));
+	Validate(b, f);
+	auto has = [&](Finding::Level l, const std::string &p) {
+		for (const auto &x : f) if (x.level == l && x.path == p) return true;
+		return false;
+	};
+	CHECK(has(Finding::ERROR, "thrusters/r/part"));
+	CHECK(has(Finding::ERROR, "lights/tip/part"));
+}
+
+TEST_CASE("The editor's keys are accepted", "[VesselDef][m0]")
+{
+	json j = json::parse(PARTS_M0, nullptr, true, true);
+	j["meta"] = {{"title", "M0"}, {"stageColour", {{"s1", "#ff8800"}}}, {"guide", {{"step", 3}}}};
+	j["parts"][1]["kit"] = {{"type", "tank"}, {"size", "2.0x4"}, {"look", "white"}, {"version", 1}, {"edited", {"mass"}}, {"sym", "radial4"}};
+	j["parts"][0]["kit"] = {{"shape", "loft"}, {"params", {{"sections", 4}}}, {"edited", json::array()}};
+	j["parts"][1]["attach"] = {{"to", "core"}, {"surface", {{"pos", {1, 0, 0}}, {"normal", {1, 0, 0}}}}};
+	j["thrusters"][0]["from"] = "pod_r";
+	j["docks"][0]["from"] = {"pod_r", "core"};
+	j["tanks"][0]["from"] = "core";
+	j["aero"]["airfoils"][0]["generated"] = "parts";
+	VesselDef d;
+	std::vector<Finding> f;
+	REQUIRE(Parse(j.dump(), d, f));
+	Validate(d, f);
+	for (const auto &x : f) {
+		INFO(ToString(x));
+		CHECK(x.message.find("unknown key") == std::string::npos);
+		CHECK(x.level != Finding::ERROR);
+		for (const char *k : {"/kit", "/from", "/surface", "/generated", "stageColour", "guide"}) CHECK(x.path.find(k) == std::string::npos);
+	}
+	// kept as written
+	std::string text = Write(d);
+	for (const char *k : {"\"kit\"", "\"from\"", "\"surface\"", "\"generated\": \"parts\"", "\"stageColour\"", "\"guide\""})
+		CHECK_THAT(text, ContainsSubstring(k));
+	VesselDef d2;
+	std::vector<Finding> f2;
+	REQUIRE(Parse(text, d2, f2));
+	CHECK(Write(d2) == text);
+
+	// their shapes are checked
+	j["parts"][1]["kit"] = "tank";
+	j["parts"][1]["attach"]["surface"] = {{"pos", {1, 0, 0}}};
+	j["thrusters"][0]["from"] = "nowhere";
+	j["docks"][0]["from"] = 3;
+	j["aero"]["airfoils"][0]["generated"] = "hand";
+	VesselDef b;
+	f.clear();
+	REQUIRE(Parse(j.dump(), b, f));
+	Validate(b, f);
+	auto has = [&](Finding::Level l, const std::string &p) {
+		for (const auto &x : f) if (x.level == l && x.path == p) return true;
+		return false;
+	};
+	CHECK(has(Finding::ERROR, "parts/pod_r/kit"));
+	CHECK(has(Finding::ERROR, "parts/pod_r/attach/surface"));
+	CHECK(has(Finding::WARNING, "thrusters/r/from"));
+	CHECK(has(Finding::ERROR, "docks/nose/from"));
+	CHECK(has(Finding::WARNING, "aero/airfoils/fin/generated"));
 }

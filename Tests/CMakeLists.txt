@@ -1087,6 +1087,18 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.Hangar PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_CREATOR_HANGAR=CreatorEdit;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Hangar.input")
+		# [m0] the hangar on a ship whose CG comes from an "inertia": "auto"
+		# part: the marks sit on the live ship's elements; part frames, rotate
+		add_test(
+			NAME "Creator.HangarAuto"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=CreatorAuto "-DFIXTURE=${CMAKE_SOURCE_DIR}/Tests/Creator/CreatorAuto"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.HangarAuto PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_CREATOR_HANGAR=CreatorAuto;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/HangarAuto.input")
 		add_test(
 			NAME "Creator.NewShip"
 			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"

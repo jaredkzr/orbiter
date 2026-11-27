@@ -1379,6 +1379,11 @@ private:
 	// that has broken off
 	int ElementPart (const void *e, const Vector &ref) const;
 	// the part an element at ref is on (cached per element)
+	void PinElementPart (const void *e, const std::vector<std::string> &parts);
+	// [m0] an element is on a named part whatever its position (a
+	// definition's element given in a part's frame): the first of parts
+	// (the part, then those above it) that is a part of the structure.
+	// Empty: by its position again
 	void ContactsResolved (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre = nullptr) override;
 	/// What the step's contacts sound like (to the audio system)
 	void SoundContacts (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre) const;
@@ -1885,6 +1890,7 @@ private:
 	} dmg;
 	void UpdateDamageEffects ();
 	mutable std::map<const void*, std::pair<Vector,int>> element_part; // (ElementPart cache)
+	mutable std::map<const void*, std::pair<std::vector<std::string>, int>> element_pin; // [m0] (PinElementPart: names, the part found; -2 not yet)
 	// the water (VesselWater.cpp)
 	const hydro::Model *WaterModel () const override;
 	Vector WaterCG () const override { return dmg.cg; }

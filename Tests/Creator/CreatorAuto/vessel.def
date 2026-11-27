@@ -1,0 +1,27 @@
+// The hangar's auto-inertia test ship (Tests/Creator, Creator.HangarAuto):
+// a ShuttlePB with a heavy "inertia": "auto" part whose solid (its given
+// hull) lies 6 m ahead of its origin, so the runtime's CG is far from the
+// one the parts' origins would give; a thruster in that part's frame.
+{
+  "format": 1,
+  "class": "CreatorAuto",
+  "meta": {"title": "Creator auto-inertia ship", "description": "Creator.HangarAuto's ship: its CG comes from a part's solid."},
+  "size": 6,
+  "parts": [
+    {"id": "core", "mesh": "ShuttlePB", "mass": 500, "inertia": [2.28, 2.31, 0.79]},
+    {"id": "nose", "parent": "core", "mesh": "Cyl", "pos": [0, 0, 0], "mass": 2000, "inertia": "auto",
+     "collision": {"hulls": [ [[-0.5, -0.5, 5], [0.5, -0.5, 5], [-0.5, 0.5, 5], [0.5, 0.5, 5],
+                               [-0.5, -0.5, 7], [0.5, -0.5, 7], [-0.5, 0.5, 7], [0.5, 0.5, 7]] ]}}
+  ],
+  "tanks": [ {"id": "main", "capacity": 400} ],
+  "thrusters": [
+    {"id": "aft", "pos": [0, 0, -4], "dir": [0, 0, 1], "thrust": 20000, "isp": 3000, "tank": "main"},
+    {"id": "tip", "part": "nose", "pos": [0, 0.6, 6], "dir": [0, 1, 0], "thrust": 500, "isp": 3000, "tank": "main"}
+  ],
+  "groups": {"main": ["aft"]},
+  "gear": {"sets": [ {"id": "skids", "points": [
+    {"pos": [0, -1.5, 8], "stiffness": 3e5, "damping": 3e4, "mu": 1.6, "muLng": 1},
+    {"pos": [-2, -1.5, -2], "stiffness": 3e5, "damping": 3e4, "mu": 3, "muLng": 1},
+    {"pos": [2, -1.5, -2], "stiffness": 3e5, "damping": 3e4, "mu": 3, "muLng": 1} ]} ]},
+  "cockpit": {"camera": {"pos": [0, 1, 2]}}
+}

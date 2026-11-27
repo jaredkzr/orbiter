@@ -18,6 +18,7 @@
 #include "Mesh.h"
 #include "CollisionHull.h"
 #include "GenericVessel.h"
+#include "GenericParts.h" // [m0] ("inertia": "auto" as the runtime's)
 #include "Log.h"
 #include "Hydro.h"
 #include "TimeData.h"
@@ -37,6 +38,7 @@ extern Orbiter *g_pOrbiter;
 extern PlanetarySystem *g_psys;
 extern Vessel *g_focusobj;
 extern TimeData td;
+extern Camera *g_camera;
 
 namespace creator {
 
@@ -51,6 +53,7 @@ namespace {
 		"  AROT -52.67 -56.93 90.32\n";
 	// the 3/4 view (Locked camera: angles in the ship's frame) [deg]
 	constexpr double VIEW_PHI = 165.0, VIEW_THT = 30.0;
+	constexpr double UPRIGHT_DIST = 1.35, UPRIGHT_THT = 12.0; // [m0] (the upright view: further off, lower)
 	constexpr double DROP_HEIGHT = 1.0;  // [m] the drop test lets go this far above where it stood
 	constexpr double DROP_MAX = 15.0;    // [s] the drop test gives up after this
 	constexpr double FIRE_TIME = 3.0;    // [s] a test fire
@@ -176,14 +179,17 @@ namespace {
 		return g;
 	}
 
-	// the camera at the ship (Locked: angles in its frame)
+	double ViewTht () { return (CameraUpright () ? UPRIGHT_THT : VIEW_THT) * RAD; } // [m0]
+
+	// the camera at the ship (Locked: angles in its frame; [m0] Upright:
+	// Free, up the local vertical, angles about it)
 	void SetView (double rd, double phi, double tht)
 	{
 		Vessel *v = Ship ();
 		if (!v) return;
 		oapiCameraAttach ((OBJHANDLE)v, 0);
 		CameraMode_Track m;
-		m.SetTrackMode (CameraMode_Track::TM_LOCKED);
+		m.SetTrackMode (CameraUpright () ? CameraMode_Track::TM_FREE : CameraMode_Track::TM_LOCKED);
 		m.SetPosition (rd, phi, tht);
 		oapiSetCameraMode (m);
 	}
@@ -287,16 +293,72 @@ Vessel *Ship ()
 	return nullptr;
 }
 
+vdef::AutoInertia AutoInertia ()
+{
+	// [m0] the parts' solids as the runtime finds them (GenericVessel: the
+	// mesh beside the definition, else in Meshes/; GenericParts::PartInertia),
+	// each mesh's once
+	return [](const vdef::Part &p, Vec3 &c, vdef::Mat3 &I) {
+		struct Solid { bool ok; Vec3 c; vdef::Mat3 I; };
+		static std::map<std::string, Solid> cache;
+		std::string name;
+		if (!p.mesh.empty()) {
+			std::error_code ec;
+			std::string dir = H().doc.Dir ();
+			if (fs::exists (dir + "/" + p.mesh + ".msh", ec)) name = "../" + dir + "/" + p.mesh;
+			else if (fs::exists (g_pOrbiter->MeshPath (p.mesh.c_str()), ec)) name = p.mesh;
+		}
+		if (p.collision == "hulls" || name.empty()) return generic_parts::PartInertia (p, name, c, I); // (given hulls: cheap)
+		auto it = cache.find (name);
+		if (it == cache.end()) {
+			Solid s{};
+			s.ok = generic_parts::PartInertia (p, name, s.c, s.I);
+			it = cache.emplace (name, s).first;
+		}
+		c = it->second.c, I = it->second.I;
+		return it->second.ok;
+	};
+}
+
 Vec3 Cg ()
 {
-	return vdef::ComputeMassProps (H().doc.def).cg;
+	// [m0] with the "inertia": "auto" parts' solids, as the runtime's CG (the
+	// vessel frame's origin): the marks sit where the ship's elements are
+	return vdef::ComputeMassProps (H().doc.def, AutoInertia ()).cg;
+}
+
+bool CameraUpright ()
+{
+	Hangar &h = H();
+	if (h.camUpright >= 0) return h.camUpright != 0;
+	// (by itself: on the ground, a ship standing on its tail - its z axis
+	// near the local vertical - is seen upright; else in its own axes)
+	// (decided once a session, so a drop test that tips it does not turn the view)
+	if (h.env != GROUND) return (h.camUpright = 0) != 0;
+	Vessel *v = Ship ();
+	if (!v || !v->ProxyBody ()) return false;
+	Vector up = (v->GPos () - v->ProxyBody ()->GPos ()).unit ();
+	h.camUpright = std::fabs (dotp (mul (v->GRot (), Vector (0, 0, 1)), up)) > 0.7 ? 1 : 0;
+	return h.camUpright != 0;
+}
+
+void SetCameraUpright (bool upright)
+{
+	Hangar &h = H();
+	h.camUpright = upright ? 1 : 0;
+	FrameShip ();
+}
+
+void PanView (const Vector &d)
+{
+	if (g_camera) g_camera->SetPivot (g_camera->Pivot () + d);
 }
 
 void Changed ()
 {
 	Hangar &h = H();
-	h.checks = RunChecks (h.doc.def);
-	h.fig = ComputeFigures (h.doc.def);
+	h.checks = RunChecks (h.doc.def, AutoInertia ());
+	h.fig = ComputeFigures (h.doc.def, AutoInertia ());
 	if (!Exists (h.doc.def, h.sel)) h.sel = Selection ();
 	h.respawn = true;
 }
@@ -320,6 +382,7 @@ void SessionStarted ()
 	Dlg ().reset (new HangarDlg ());
 	g_pOrbiter->DlgMgr ()->AddEntry (Dlg ().get ());
 	g_pOrbiter->DlgMgr ()->SetExclusive (Dlg ().get ());
+	h.camUpright = -1; // [m0] (chosen by itself until the user picks)
 	FrameShip ();
 }
 
@@ -406,7 +469,7 @@ namespace {
 			h.shot++;
 			if (h.shot == 2 && h.shotFixed) {
 				h.camDist = oapiCameraTargetDist ();
-				SetView (2.4, VIEW_PHI * RAD, VIEW_THT * RAD);
+				FrameShip (2.4); // ([m0] upright: framed as such)
 			}
 			if (h.shot == 40) h.hideUi = true; // (the next frame is drawn without it)
 			if (h.shot == 41) {
@@ -423,7 +486,7 @@ namespace {
 				h.shot = 0;
 				if (h.shotFixed && h.camDist > 0) {
 					Vessel *v = Ship ();
-					if (v) SetView (h.camDist / std::max (1.0, v->Size ()), VIEW_PHI * RAD, VIEW_THT * RAD);
+					if (v) SetView (h.camDist / std::max (1.0, v->Size ()), VIEW_PHI * RAD, ViewTht ());
 				}
 				if (h.shotFailed) Status ("This graphics client cannot take pictures", true);
 				else Status ("Picture taken: " + h.doc.Dir () + "/" + PICTURE);
@@ -461,12 +524,22 @@ namespace {
 		h.fireT = 0;
 		h.heldValid = false;
 		Vessel *v = Ship ();
-		if (v && dist > 0) SetView (dist / std::max (1.0, v->Size ()), VIEW_PHI * RAD, VIEW_THT * RAD);
+		if (v && dist > 0) SetView (dist / std::max (1.0, v->Size ()), VIEW_PHI * RAD, ViewTht ());
 	}
 }
 
 void FrameShip (double rd)
 {
+	if (g_camera) g_camera->SetPivot (Vector ()); // [m0] (panned: back to the ship)
+	// [m0] upright (a rocket on its tail): about the middle of its box, from
+	// further off and lower, so all of its height is in view
+	Vector lo, hi;
+	if (CameraUpright () && ShipBox (lo, hi)) {
+		Vec3 cg = Cg ();
+		if (g_camera) g_camera->SetPivot ((lo + hi) * 0.5 - Vector (cg[0], cg[1], cg[2]));
+		SetView (rd * UPRIGHT_DIST, VIEW_PHI * RAD, UPRIGHT_THT * RAD);
+		return;
+	}
 	SetView (rd, VIEW_PHI * RAD, VIEW_THT * RAD);
 }
 
@@ -847,6 +920,7 @@ bool Orbiter::RunHangar ()
 		pDlgMgr->SetExclusive (nullptr);
 		pDlgMgr->DelEntry (Dlg ().get ());
 	}
+	if (g_camera) g_camera->SetPivot (Vector ()); // [m0] (the hangar's pan)
 	if (bSession) {
 		PreCloseSession ();
 		CloseSession ();

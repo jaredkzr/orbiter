@@ -23,7 +23,9 @@ local function det(m)
 	return m.m11 * (m.m22 * m.m33 - m.m23 * m.m32) - m.m12 * (m.m21 * m.m33 - m.m23 * m.m31) + m.m13 * (m.m21 * m.m32 - m.m22 * m.m31)
 end
 
+local met0
 local function main()
+	met0 = oapi.get_simtime()
 	proc.wait_frames(2)
 	local a, b, c = vessel.get_interface("A"), vessel.get_interface("B"), vessel.get_interface("C")
 
@@ -155,9 +157,44 @@ local function main()
 	local fuel = f0 - c:get_totalpropellantmass()
 	check("break", math.abs(m0 - fuel - 240 - c:get_mass()) < 1e-3, string.format("C's mass %.3f kg: %.3f less the pieces and %.3f kg burned", c:get_mass(), m0, fuel))
 
+	-- ---- [m0] elements in a part's frame: placed with the part, and they stop with it
+	local jr, jl = a:get_thrusterhandle(1), a:get_thrusterhandle(2)
+	local cg = a:get_meshtransform(0) -- (core's mesh is at the design origin: its offset is the design origin in the vessel frame)
+	local pr = a:get_thrusterpos(jr)
+	-- (pod_r's frame: [0, 0, -3.5] turned 90 deg about y, scaled 0.4, at [4.12, -0.76, 0]: [2.72, -0.76, 0])
+	check("frames", math.abs(pr.x - (2.72 + cg.x)) < 1e-6 and math.abs(pr.y - (-0.76 + cg.y)) < 1e-6 and math.abs(pr.z - cg.z) < 1e-6,
+		string.format("jet_r at %.3f %.3f %.3f in the vessel frame (pod_r's frame placed)", pr.x, pr.y, pr.z))
+	local pl = a:get_thrusterpos(jl)
+	check("frames", math.abs(pl.x + pr.x - 2 * cg.x) < 1e-6 and math.abs(pl.y - pr.y) < 1e-9, "jet_l the mirror image of jet_r")
+	local function fire(v, lvl)
+		v:set_thrusterlevel(v:get_thrusterhandle(1), lvl)
+		v:set_thrusterlevel(v:get_thrusterhandle(2), lvl)
+	end
+	fire(a, 1)
+	proc.wait_frames(3)
+	local la = a:get_thrusterlevel(jr) + a:get_thrusterlevel(jl)
+	fire(a, 0)
+	check("frames", la > 1.99, string.format("A's pod jets fire (levels %.2f)", la))
+	check("frames", a:get_channel("part:pod_r") == 1 and a:get_channel("part:probe_l") == 1, "A's parts attached (part: channels 1)")
+	local fc = c:get_totalpropellantmass()
+	fire(c, 1)
+	proc.wait_frames(3)
+	local lc = c:get_thrusterlevel(c:get_thrusterhandle(1)) + c:get_thrusterlevel(c:get_thrusterhandle(2))
+	fire(c, 0)
+	check("lost", lc == 0 and math.abs(c:get_totalpropellantmass() - fc) < 1e-9,
+		string.format("C's pod jets, on its lost pods, stop: levels %.2f, %.4f kg burned", lc, fc - c:get_totalpropellantmass()))
+	check("lost", c:get_channel("part:pod_r") == 0 and c:get_channel("part:probe_l") == 0 and c:get_channel("part:core") == 1,
+		string.format("part: channels (pod_r %s, probe_l %s, core %s)", tostring(c:get_channel("part:pod_r")), tostring(c:get_channel("part:probe_l")), tostring(c:get_channel("part:core"))))
+	-- (the new read-only channels: an orbit about 400 km up)
+	local pe, ap, met = c:get_channel("periapsis"), c:get_channel("apoapsis"), c:get_channel("met")
+	check("channels", pe > 330e3 and pe < 410e3 and ap >= pe - 1 and ap > 390e3 and ap < 440e3, -- (osculating: the Earth is not round)
+		string.format("periapsis %.0f m, apoapsis %.0f m", pe, ap))
+	check("channels", met > 3 and math.abs(met - (oapi.get_simtime() - met0)) < 0.5, string.format("met %.2f s (in flight from the start)", met))
+	check("channels", c:get_channel("dv") > 0 and math.abs(c:get_channel("loadz")) < 0.01, string.format("dv %.1f m/s, coasting: loadz %.4f g", c:get_channel("dv"), c:get_channel("loadz")))
+
 	-- ---- saved: the lost parts by id, for PartsLoadTest
 	local e = io.open("Script/Tests/PartsRoundtrip_expect.lua", "w")
-	e:write(string.format("return { mass = %.6f, lost = %q, pieces = {", c:get_mass(), table.concat(flags, "")))
+	e:write(string.format("return { mass = %.6f, met = %.3f, lost = %q, pieces = {", c:get_mass(), c:get_channel("met"), table.concat(flags, "")))
 	for _, d in ipairs(pieces) do e:write(string.format(" {name = %q, mass = %.6f},", d.name, d.mass)) end
 	e:write(" } }\n")
 	e:close()
@@ -174,6 +211,7 @@ local function main()
 	check("save", n == 1 and s:find("PART_LOST pod_r") and s:find("PART_LOST probe_l") and not s:find("  DAMAGE "),
 		"the lost parts by id (PART_LOST), not by index")
 	check("save", s:find("BEGIN_DEBRIS") and s:find("GROUP [^\n]* L ") ~= nil, "the pieces' groups with their meshes' transforms")
+	check("save", s:find("  MET %d") ~= nil, "the mission elapsed time saved (MET)")
 end
 
 local ok, err = xpcall(main, debug.traceback)
