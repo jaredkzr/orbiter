@@ -898,6 +898,7 @@ void Orbiter::RunCreator ()
 		}
 		// a flight from the hangar, then back to it
 		inFlight = true;
+		stages::FlightOverrides (); // [stages] (the ship flies as written: not the stack's preview the hangar held)
 		flightlog::Arm (h.cls, h.doc.Dir ()); // [flightlog] (each session from here on: a recorded flight)
 		RunSession (h.flight);
 		std::string next;

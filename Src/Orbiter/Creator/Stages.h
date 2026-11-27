@@ -75,6 +75,8 @@ namespace stages {
 	/// Before a spawn: every document's unsaved text, and the preview / the stand's attachment
 	void SetOverrides ();
 	void ClearOverrides ();
+	/// Before a flight: the definitions as written (or their unsaved text), never the preview
+	void FlightOverrides ();
 	/// The class spawned (the ship's, or the member's being edited)
 	std::string SpawnClass ();
 	/// The definition the spawned vessel is made from (the preview ...)

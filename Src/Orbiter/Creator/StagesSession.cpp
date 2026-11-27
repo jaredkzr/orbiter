@@ -319,6 +319,15 @@ void ClearOverrides ()
 	generic_vessel::SetDefOverride (H().doc.path, "");
 }
 
+void FlightOverrides ()
+{
+	State &s = S();
+	Hangar &h = H();
+	for (size_t i = 0; i < s.entries.size (); i++)
+		if (Document *d = DocAt ((int)i)) generic_vessel::SetDefOverride (d->path, d->Dirty () ? d->Text () : std::string ());
+	generic_vessel::SetDefOverride (h.doc.path, h.doc.Dirty () ? h.doc.Text () : std::string ());
+}
+
 std::string SpawnClass ()
 {
 	State &s = S();

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-# [stages] The launch stand's plain mesh (Vessels/LaunchStand/stand.msh): a
+# [stages] The launch stand (Vessels/LaunchStand: a stock definition, canonical,
+# not focusable; design 5, 4.6) and its plain mesh (stand.msh): a
 # concrete table on four legs with a square flame hole in the middle and four
 # steel hold-down posts round it. A rocket stands on the table's top over the
-# hole (its attachment "hold", 6 m up). Frame: y up, the origin on the ground
+# hole, held at the stand's attachment "hold" (6 m up) by its own toParent
+# attachment "stand" (the hangar adds it under its lowest touchdown points). Frame: y up, the origin on the ground
 # under the hole's middle. The committed .msh is this script's output:
 #   python3 -I Utils/LaunchStand/make_stand.py
 import os
