@@ -822,7 +822,7 @@ two boosters).
 
 | key | type | default | meaning |
 |---|---|---|---|
-| `members` | [Member] | | `id` (one word, no `.` or `:`, not `ship`, `main`, `retro` or `hover`), `class`; `mirror` (kept; the member is placed by its joint, turned, never mirrored) |
+| `members` | [Member] | | `id` (one word, no `.` or `:`, not `ship`, `main`, `retro` or `hover`), `class`; `mirror` (the editor's: no meaning at run time, where a member is placed by its joint, turned, never mirrored) |
 | `joints` | [Joint] | | `id`; `a`, `b`: `<member>:<dock id>` (`ship:<dock id>` for this vessel); `push` [m/s] (0.5): the separation speed; `spin` [deg/s] (0): the leaving piece is turned, nose away from the ship |
 
 A **joint dock** is an ordinary `docks` entry with `"joint": true`: it
@@ -843,8 +843,9 @@ ship that is not marked.
 - **Who commands.** While a member the sequence has ignited is docked, it
   follows the ship: the ship's main, retro and hover levels, and its
   attitude commands (keys, joystick, autopilots), turned into the
-  member's frame, go to its RCS groups, its gimbals and its control
-  surfaces. The autopilots (kill rotation, prograde, level ...) take the
+  member's frame, go to its RCS groups and its gimbals. The control
+  surfaces (fins) of every docked member, ignited or not, follow the
+  attitude commands from lift-off. The autopilots (kill rotation, prograde, level ...) take the
   ignited members' authority, about the stack's centre of gravity, as the
   ship's. While members are docked (and while the ship's own engines wait
   for their step) the ship's thruster groups hold its commands: they keep
@@ -855,16 +856,20 @@ ship that is not marked.
   stack). An `ignite` or `shutdown` of `ship` (or of `main`, `retro`,
   `hover`) sets them for good; a group that a step of the sequence
   ignites stays dark until that step.
-- **A separated member** is on its own: its engines are cut and it no
-  longer follows the ship. Its own definition may give it more (a
-  sequence, a logic script).
+- **A separated member** is on its own: it no longer follows the ship,
+  and its engines keep the levels they had (no engine is cut: a booster
+  still burning burns until it is empty or is commanded; shut a stage
+  down in the step that separates it). Its fins go neutral. While the
+  pieces still overlap where they were joined they do not collide; once
+  apart they do. Its own definition may give it more (a sequence, a
+  logic script).
 
 ### sequence
 
 ```json
 "sequence": [
   { "id": "liftoff",  "label": "Ignite",           "do": { "ignite": ["s1", "bl", "br"] } },
-  { "id": "boosters", "label": "Drop the boosters", "auto": "stack:bl.tank:fuel <= 0",
+  { "id": "boosters", "label": "Drop the boosters", "auto": "stack:bl.tank:fuel <= 0.01",
     "do": { "separate": ["sepbl", "sepbr"] } },
   { "id": "stage1",   "label": "Separate stage 1",
     "do": [ { "shutdown": "s1" }, { "separate": "sep1" }, { "wait": 2 }, { "ignite": "ship" } ] },
@@ -890,8 +895,8 @@ action with a `stage` effect takes over (its own key). A step under way (a
 
 | effect | meaning |
 |---|---|
-| `{"ignite": t}` | `t` (an id or a list): a member (it follows the ship's commands; at a closed throttle the throttle is opened to full), `ship` (the ship's own main, retro and hover), `main`, `retro`, `hover` (one of them), or a user group of the ship (level 1) |
-| `{"shutdown": t}` | the same, off (a member's engines cut) |
+| `{"ignite": t}` | `t` (an id or a list): a member (it follows the ship's commands, at the throttle the pilot has set: at a closed throttle nothing burns yet), `ship` (the ship's own main, retro and hover, at that throttle), `main`, `retro`, `hover` (one of them), or a user group of the ship (level 1) |
+| `{"shutdown": t}` | the same, off (a member's engines cut, and it no longer follows) |
 | `{"separate": t, "push": v, "spin": w}` | joints (`push` and `spin` default to the joint's), or docks of the ship (undocked with a push, 0.5 m/s by default) |
 | `{"jettison": parts, "push": v}` | the parts leave as **debris bodies** through the part-break system, **whatever the Damage option**, pushed off sideways at `v` (1 m/s); each needs a mesh and a mass, and is not the root. Saved as any lost part (`PART_LOST <id>`, the piece in the debris list). With damage off nothing else changes: the piece falls, floats and lands, breaks no further and harms nothing |
 | `{"release": attachments, "push": v}` | a child attached there is let go; at a point by which this ship hangs (`toParent`), its parent lets it go |
@@ -929,8 +934,10 @@ run); `STAGE_STEP <id> <effect> <time left>`: a step under way, at its
 effect (0-based) after a `wait` with that much left. The members write
 their own blocks and the usual `DOCKINFO` lines.
 
-A recording played back does not run the staging effects again (the
-recording undocks itself).
+**Recording.** A jettison is recorded as an event of the ship,
+`JETTISON <part> <push>`, and played back: the part leaves again as a
+debris body. During playback the sequence does not run (no `auto` steps,
+no Stage key): the recording's own events undock and jettison.
 
 ## What format 1 does not cover yet (plan §4.2, later stages)
 

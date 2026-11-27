@@ -539,6 +539,14 @@ if (ORBITER_TEST_EXE)
 	)
 	set_tests_properties(Scenario.StackFlightLoadTest PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED StackFlightRoundtrip ENVIRONMENT "ORBITER_NO_SCATTER=1;ORBITER_DAMAGE=0")
 	set_tests_properties(Scenario.StackDropTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_NO_SCATTER=1")
+	# ... recorded and played back: a jettison replays (StackRecordTest writes the recording StackPlaybackTest plays)
+	set_tests_properties(Scenario.StackRecordTest PROPERTIES TIMEOUT 120 FIXTURES_SETUP StackRecording ENVIRONMENT "ORBITER_NO_SCATTER=1;ORBITER_DAMAGE=0")
+	add_test(
+		NAME "Scenario.StackPlaybackTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Playback/StackRecord.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.StackPlaybackTest PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED StackRecording ENVIRONMENT "ORBITER_NO_SCATTER=1;ORBITER_DAMAGE=0")
 	# (the destruction test needs the damage model on)
 	set_tests_properties(Scenario.DestructionTest Scenario.FocusLossTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=1")
 	# the Shuttle's boosters into the sea at time acceleration, damage model on

@@ -7,13 +7,15 @@ BEGIN_HYPERDESC
 The stack test rocket (Tests/Stacks/StackRocket, copied to the build
 tree's TestVessels/), named R and made on the ground without its stack:
 its first stage and two boosters are made and docked at their joints.
-The script (Script/Tests/StackFlightTest) presses Space to light the
-first stage and the boosters, steers by the ship's attitude commands
-(passed to the first stage's gimbals), lets the boosters drop by
-themselves, presses Space to separate stage 1 (the ship's engine lights
-2 s later), sees the fairing leave as debris above 110 km and flies on to
-orbit. It saves the scenario during the wait (Tests/StackFlightRoundtrip,
-build tree) for Scenario.StackFlightLoadTest.
+The script (Script/Tests/StackFlightTest) moves the first stage's fins
+with the ship's attitude commands before ignition, presses Space (at a
+closed throttle nothing burns), opens the throttle, steers by the ship's
+attitude commands (passed to the first stage's gimbals), lets the
+boosters drop by themselves while still burning, presses Space to
+separate stage 1 (the ship's engine lights 2 s later), sees the fairing
+leave as debris above 110 km and flies on to orbit. It saves the
+scenario during the wait (Tests/StackFlightRoundtrip, build tree) for
+Scenario.StackFlightLoadTest.
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT

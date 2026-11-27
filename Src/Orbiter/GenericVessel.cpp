@@ -706,6 +706,7 @@ int GenericVessel::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
 
 bool GenericVessel::clbkPlaybackEvent (double simt, double event_t, const char *event_type, const char *event)
 {
+	if (stack && stack->PlaybackEvent(event_type, event)) return true; // [stacks] (JETTISON)
 	return behaviour ? behaviour->PlaybackEvent(event_type, event) : false;
 }
 

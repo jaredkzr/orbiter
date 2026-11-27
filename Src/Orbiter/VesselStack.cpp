@@ -17,6 +17,7 @@
 #include "Log.h"
 #include "Util.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 
@@ -285,10 +286,9 @@ struct VesselStack::Impl {
 			if (!mv) { LOGOUT_WARN("Vessel %s: %s %s: the member is gone", ShipName().c_str(), on ? "ignite" : "shutdown", t.c_str()); return; }
 			if (on && !Docked(mv, s)) { LOGOUT_WARN("Vessel %s: ignite %s: not docked (on its own)", ShipName().c_str(), t.c_str()); return; }
 			m->ignited = on;
-			if (on) {
-				if (cmd[0] && CommandLevel(0) <= 0.0) s->SetThrusterGroupLevel(THGROUP_MAIN, 1.0); // (lit at a closed throttle: full)
-				mv->SetThrusterGroupLevel(THGROUP_MAIN, CommandLevel(0));
-			} else
+			if (on) // (at the throttle the pilot has set: a closed throttle lights nothing yet)
+				for (int g = 0; g < 3; g++) mv->SetThrusterGroupLevel((THGROUP_TYPE)g, CommandLevel(g));
+			else
 				for (int g = 0; g < 3; g++) mv->SetThrusterGroupLevel((THGROUP_TYPE)g, 0.0);
 			return;
 		}
@@ -297,9 +297,7 @@ struct VesselStack::Impl {
 		for (int g = 0; g < 3; g++) if (t == STD_GROUPS[g]) g0 = g1 = g;
 		if (g0 >= 0) {
 			for (int g = g0; g <= g1; g++) lit[g] = on ? ON : OFF;
-			double l = CommandLevel(0);
-			Compose(false);
-			if (on && g0 == 0 && l <= 0.0) s->SetThrusterGroupLevel(THGROUP_MAIN, 1.0);
+			Compose(false); // (lit at the throttle the pilot has set)
 			return;
 		}
 		auto u = h.userGroups->find(t);
@@ -361,11 +359,16 @@ struct VesselStack::Impl {
 			li->GetAngularVel(w);
 			li->SetAngularVel(w + _V(ax.x, ax.y, ax.z) * (spin * RAD));
 		}
+		// on its own: its engines keep the levels they had (a booster still burning burns on
+		// until it is empty or commanded), they no longer follow the ship; its fins go neutral
 		for (auto &m : members) {
 			Vessel *mv = Core(m.h);
 			if (!mv || !(mv == leaving || Docked(mv, leaving))) continue;
-			if (m.ignited) for (int g = 0; g < 3; g++) mv->SetThrusterGroupLevel((THGROUP_TYPE)g, 0.0); // (on its own: its engines cut)
 			m.ignited = false;
+			if (mv->nctrlsurf) {
+				VESSEL *mi = mv->GetModuleInterface();
+				for (AIRCTRL_TYPE c : {AIRCTRL_ELEVATOR, AIRCTRL_RUDDER, AIRCTRL_AILERON}) mi->SetControlSurfaceLevel(c, 0.0, true);
+			}
 		}
 		LOGOUT("Vessel %s: separated %s (%s leaves, %.2f m/s, %.1f deg/s)", ShipName().c_str(), t.c_str(), leaving->Name(), push, spin);
 		Locate();
@@ -399,6 +402,11 @@ struct VesselStack::Impl {
 			s->AddVelocity(dir * (-push * m / M)); // (no change docked: the composite moves it)
 		}
 		if (SuperVessel *sv = s->supervessel) { sv->ResetMassAndCG(); sv->CalcPMI(); } // (its mass and inertia without the piece)
+		if (!s->InPlayback()) { // (the flight recorder: played back, the part leaves again)
+			char ev[160];
+			snprintf(ev, sizeof(ev), "%s %.4g", id.c_str(), push);
+			v->RecordEvent("JETTISON", ev);
+		}
 		LOGOUT("Vessel %s: jettisoned %s (%d parts, %.0f kg) as debris", ShipName().c_str(), id.c_str(), n, m);
 	}
 
@@ -492,10 +500,12 @@ struct VesselStack::Impl {
 	}
 
 	// ---------------------------------------------------------------
-	// Forwarding: the ignited stages docked follow the ship's commands
+	// Forwarding: the ignited stages docked follow the ship's commands; the
+	// fins of every docked stage follow its attitude commands from lift-off
 	void Forward ()
 	{
 		Vessel *s = Ship();
+		Fins();
 		bool fwd = false;
 		for (const auto &m : members) if (m.ignited && m.docked) fwd = true;
 		if (!fwd) {
@@ -529,14 +539,28 @@ struct VesselStack::Impl {
 				if (a > 1e-9) mv->IncThrusterGroupOverride((THGROUP_TYPE)(THGROUP_ATT_PITCHUP + g), std::min(a, 1.0));
 				if (b > 1e-9) mv->IncThrusterGroupOverride((THGROUP_TYPE)(THGROUP_ATT_RIGHT + g), std::min(b, 1.0));
 			}
-			if (mv->nctrlsurf) { // (elevator, rudder, ailerons: as the core's attitude controls)
-				VESSEL *mi = mv->GetModuleInterface();
-				mi->SetControlSurfaceLevel(AIRCTRL_ELEVATOR, std::max(-1.0, std::min(1.0, Tm.x)), true);
-				mi->SetControlSurfaceLevel(AIRCTRL_RUDDER, std::max(-1.0, std::min(1.0, -Tm.y)), true);
-				mi->SetControlSurfaceLevel(AIRCTRL_AILERON, std::max(-1.0, std::min(1.0, Tm.z)), true);
-			}
 		}
 		Authority();
+	}
+
+	// the control surfaces of every docked member (ignited or not): elevator,
+	// rudder, ailerons, as the core's attitude controls, in the member's frame
+	void Fins ()
+	{
+		if (!anyDocked) return;
+		Vessel *s = Ship();
+		Vector T;
+		for (int g = 0; g < 6; g++) if (cmd[3 + g]) T += ROT_AXIS[g] * cmd[3 + g]->level;
+		Vector Tg (mul(s->GRot(), T));
+		for (auto &m : members) {
+			Vessel *mv = m.docked ? Core(m.h) : nullptr;
+			if (!mv || !mv->nctrlsurf) continue;
+			Vector Tm (tmul(mv->GRot(), Tg));
+			VESSEL *mi = mv->GetModuleInterface();
+			mi->SetControlSurfaceLevel(AIRCTRL_ELEVATOR, std::max(-1.0, std::min(1.0, Tm.x)), true);
+			mi->SetControlSurfaceLevel(AIRCTRL_RUDDER, std::max(-1.0, std::min(1.0, -Tm.y)), true);
+			mi->SetControlSurfaceLevel(AIRCTRL_AILERON, std::max(-1.0, std::min(1.0, Tm.z)), true);
+		}
 	}
 
 	// The autopilots' authority: the ship's own attitude thrusters and the
@@ -673,6 +697,7 @@ void VesselStack::PostStep (double simt, double simdt)
 {
 	Impl &x = *d;
 	if (!x.stack.members.empty()) x.Locate();
+	if (x.Ship()->InPlayback()) return; // (a recording plays: its own events stage it)
 	x.Compose(false);
 	// the sequence: a wait under way, else the step due when its condition holds
 	if (x.running >= 0) {
@@ -770,6 +795,18 @@ void VesselStack::Effect (const ActionEffect &a, bool playback)
 	if (!FromAction(a, e, err)) { LOGOUT_WARN("Vessel %s: %s: %s", d->ShipName().c_str(), a.op.c_str(), err.c_str()); return; }
 	if (e.op == "wait") return;
 	d->Apply(e);
+}
+
+bool VesselStack::PlaybackEvent (const char *type, const char *event)
+{
+	if (!type) return false;
+	const char *k = "JETTISON";
+	for (const char *p = type; *p || *k; p++, k++) if (toupper((unsigned char)*p) != *k) return false;
+	char id[128] = "";
+	double push = 1.0;
+	if (sscanf(event ? event : "", " %127s %lf", id, &push) < 1) return true;
+	d->Jettison(id, push);
+	return true;
 }
 
 bool VesselStack::Channel (const std::string &name, double &val) const

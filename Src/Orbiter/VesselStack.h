@@ -58,8 +58,12 @@ public:
 	void KeyHelp (std::vector<std::pair<std::string, std::string>> &rows) const;
 
 	// an action's staging effect (GenericBehaviour.cpp); played back: nothing
-	// (the recording replays the undocking itself)
+	// (the recording replays the undocking itself, and the jettisons by
+	// their own events)
 	void Effect (const vdef::ActionEffect &e, bool playback);
+	// a recording's event played back: JETTISON <part> <push> (the part
+	// leaves again; the recorder writes one for each jettison)
+	bool PlaybackEvent (const char *type, const char *event);
 
 	// stack:<member>.<channel>, stage:step (false: unknown)
 	bool Channel (const std::string &name, double &v) const;

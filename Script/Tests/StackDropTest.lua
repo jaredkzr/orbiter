@@ -33,6 +33,7 @@ local function main()
 	local dmg = R:get_damagemodel() ~= 0
 	log("damage model " .. (dmg and "on" or "off"))
 	local m0 = R:get_mass()
+	R:set_thrustergrouplevel(THGROUP.MAIN, 1)
 	oapi.simulatebufferedkey(OAPI_KEY.SPACE)
 	local t0 = oapi.get_simtime()
 	local cut, dropped, vmax = false, false, 0

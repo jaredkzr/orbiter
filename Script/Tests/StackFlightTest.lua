@@ -1,12 +1,15 @@
 -- A staged definition ship flown to orbit (Scenarios/Tests/StackFlightTest.scn):
 -- the test rocket (Tests/Stacks/StackRocket) is made on the ground with its
--- stack (a first stage and two boosters docked at their joints), lifts off
--- when Space runs its first step, steers with the first stage's gimbals
--- (the ship's attitude commands, passed on), drops its boosters by itself
--- when they are empty, separates stage 1 on Space (a wait of 2 s before its
--- own engine lights), drops the fairing as debris above 110 km and reaches
--- orbit. Saved during the wait as Tests/StackFlightRoundtrip (build tree)
--- for StackFlightLoadTest. Run with damage off and on (nothing breaks).
+-- stack (a first stage and two boosters docked at their joints). Before
+-- ignition the first stage's fins answer the ship's attitude commands; Space
+-- runs the first step at a closed throttle (nothing burns) and the throttle
+-- lights the stages. It steers with the first stage's gimbals (the ship's
+-- attitude commands, passed on), drops its boosters by itself while they
+-- still burn (they burn out on their own and never come back into the
+-- stack), separates stage 1 on Space (a wait of 2 s before its own engine
+-- lights), drops the fairing as debris above 110 km and reaches orbit.
+-- Saved during the wait as Tests/StackFlightRoundtrip (build tree) for
+-- StackFlightLoadTest. Run with damage off and on (nothing breaks).
 
 local G = dofile("Script/Tests/StackGuide.lua")
 local failed = false
@@ -42,12 +45,22 @@ local function main()
 	proc.wait_simdt(8)
 	check("stack", R:get_flightstatus() % 2 == 1 and math.abs(S1:get_altitude(ALTMODE.GROUND) - h0) < 0.05,
 		string.format("at rest, landed (status %d)", R:get_flightstatus()))
-	-- ---- step 1: ignite (at a closed throttle: opened to full)
+	-- ---- the first stage's fins answer the ship's attitude commands before ignition
+	R:set_thrustergrouplevel(THGROUP.ATT_PITCHUP, 1)
+	proc.wait_simdt(1.5)
+	local fin = S1:get_adclevel(AIRCTRL.ELEVATOR)
+	R:set_thrustergrouplevel(THGROUP.ATT_PITCHUP, 0)
+	check("fins", fin > 0.5 and S1:get_thrustergrouplevel(THGROUP.MAIN) == 0, string.format("on the pad, pitch up: the first stage's elevator %.2f, its engines still dark", fin))
+	proc.wait_simdt(1.5)
+	-- ---- step 1: ignite at the throttle the pilot has set (closed: nothing lights yet)
 	key()
 	proc.wait_frames(2)
-	check("ignite", ch(R, "stage:step") == 1 and R:get_thrustergrouplevel(THGROUP.MAIN) == 1, "Space ran step 1; the throttle is full")
+	check("ignite", ch(R, "stage:step") == 1 and R:get_thrustergrouplevel(THGROUP.MAIN) == 0 and S1:get_thrustergrouplevel(THGROUP.MAIN) == 0,
+		"Space ran step 1 at a closed throttle: nothing burns")
+	R:set_thrustergrouplevel(THGROUP.MAIN, 1)
+	proc.wait_frames(2)
 	check("ignite", S1:get_thrustergrouplevel(THGROUP.MAIN) > 0.99 and BL:get_thrustergrouplevel(THGROUP.MAIN) > 0.99 and BR:get_thrustergrouplevel(THGROUP.MAIN) > 0.99,
-		"the first stage and the boosters follow it")
+		"throttle up: the first stage and the boosters follow it")
 	check("ignite", R:get_thrusterlevel(thMain) == 0, "the ship's own engine waits")
 
 	local t0 = oapi.get_simtime()
@@ -64,13 +77,28 @@ local function main()
 		local elev = tLit and G.insert(R, 160e3, 180e3) or G.target(alt)
 		if tSep and not tLit then G.release(R) else G.steer(R, elev) end
 		if tLift and t > 15 and not tSep then worstPitchErr = math.max(worstPitchErr, math.abs(math.deg(R:get_pitch()) - elev)) end
-		-- boosters: by themselves when empty
+		-- boosters: by themselves when nearly empty, still burning
 		if not tBoost and ch(R, "dock:aft") == 1 and ch(S1, "dock:left") == 0 and ch(S1, "dock:right") == 0 then
 			tBoost = t
-			proc.wait_frames(5)
-			local wl = BL:get_angvel()
 			check("boosters", ch(R, "stage:step") == 2 and ch(R, "dock:aft") == 1, string.format("dropped by themselves at %.1f s (step %s), stage 1 still docked", t, tostring(ch(R, "stage:step"))))
-			check("boosters", BL:get_thrustergrouplevel(THGROUP.MAIN) == 0 and math.abs(wl.y) > math.rad(3), string.format("on their own: engines cut, turned away (%.1f deg/s)", math.deg(wl.y)))
+			check("boosters", BL:get_thrustergrouplevel(THGROUP.MAIN) > 0.99 and BR:get_thrustergrouplevel(THGROUP.MAIN) > 0.99, "on their own, still burning at the throttle they had")
+			-- they burn out on their own and never come back into the stack: their distance from
+			-- stage 1's axis only grows (no contacts while they overlap, then apart)
+			local function side(b) local p = S1:global2local(b:get_globalpos()); return math.sqrt(p.x * p.x + p.y * p.y) end
+			local d0, dmin, w0 = math.min(side(BL), side(BR)), 1e9, R:get_angvel()
+			local f0 = BL:get_propellantmass(BL:get_propellanthandle(0))
+			local wmax = 0
+			for i = 1, 200 do
+				proc.wait_frames(1)
+				G.steer(R, G.target(R:get_altitude(ALTMODE.GROUND)))
+				dmin = math.min(dmin, side(BL), side(BR))
+				local w = R:get_angvel()
+				wmax = math.max(wmax, math.abs(w.x - w0.x), math.abs(w.y - w0.y), math.abs(w.z - w0.z))
+			end
+			local wl = BL:get_angvel()
+			check("boosters", f0 > 0 and BL:get_propellantmass(BL:get_propellanthandle(0)) < 1, string.format("burned their last %.0f kg after separation", f0))
+			check("boosters", dmin >= d0 - 0.05 and math.min(side(BL), side(BR)) > d0 + 5, string.format("moved away from the stack (%.2f m from its axis, then at least %.2f, now %.1f)", d0, dmin, math.min(side(BL), side(BR))))
+			check("boosters", math.deg(wmax) < 3 and math.abs(wl.y) > math.rad(3), string.format("the stack undisturbed (its rate changed %.2f deg/s); the boosters turned away (%.1f deg/s)", math.deg(wmax), math.deg(wl.y)))
 		end
 		-- stage 1: Space when it is empty
 		if tBoost and not tSep and (ch(R, "stack:s1.tank:main") or 1) < 0.002 then

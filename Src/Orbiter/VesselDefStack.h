@@ -28,7 +28,7 @@ namespace stack {
 struct Member {
 	std::string id;                  // one word, not "ship"
 	std::string cls;                 // its class ("Ship/S1": Vessels/Ship/S1/vessel.def)
-	bool mirror = false;             // (kept; placed by its joint, turned, never mirrored)
+	bool mirror = false;             // (the editor's; at run time a member is placed by its joint, turned, never mirrored)
 };
 
 struct JointEnd {
