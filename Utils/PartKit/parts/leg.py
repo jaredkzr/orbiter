@@ -1,30 +1,45 @@
 # Copyright (c) Martin Schweiger
 # Licensed under the MIT License
 
-"""Landing leg: a deployable A-frame leg with an over-centre folding brace,
-in two sizes (large, for 3 m stages; small, for 2 m landers).
+"""Landing leg: a three-strut leg in the manner of lunar landers' gear, in
+two sizes (large, for 3 m stages; small, for 2 m landers).
 
-Built as deployable gear is: a strongback plate bolted to the host carries
-two hinge clevises low down (the main hinge H1) and one lug high up (H2).
-The main leg is an A-frame of two carbon tubes bonded into machined end
-fittings, meeting in an apex block that carries the shock strut (barrel,
-polished piston) and, on a ball joint, the dished foot pad. A two-link brace
-(an upper fork from H2, a lower bar pinned to a clevis on the frame's cross
-tube at C) folds flat along the host under the stowed frame and stands in
-line, on its stop plate, when the leg is down. A rotary actuator at H2
-drives the upper link; an uplock hook on the plate holds a roller on the
-frame's lower cross tube.
+A stout primary strut (a foil-wrapped outer cylinder, a polished piston:
+the shock stroke) runs from an upper hard point on the host down and out to
+a broad dished footpad on a ball joint. Two side braces, a wide V seen from
+outside, run from two lower hard points to the primary strut, where they
+are pinned to a carriage that rides on two rails along the outer cylinder.
+Deployed, the carriage sits locked against a collar clamped to the
+cylinder (the downlock), and the three struts are a rigid tripod.
 
-The mechanism is planar (the part's y-z plane) and worked out here
-(Linkage): the frame turns linearly with the animation state, the links'
-angles come from two-link inverse kinematics, given to the game as rotations
-over consecutive ranges of the state (PIECES of them, the knots put where
-the knee's two halves would part most).
+The base is three small fittings, each on its own foot with its own skirt:
+the upper one (the primary strut's hinge, with the rotary deploy actuator)
+on the mount plane, the two lower ones on feet that follow the round hull
+the size is made for (3 m, 2 m): each foot's plate is tangent to that hull
+at its own place and its skirt reaches 3 cm below it there.
+
+The mechanism (why a carriage): the leg folds UP against the host, the
+primary strut turning about its upper hinge. A point of the strut then
+moves AWAY from the lower hard points all the way (2.9 times as far when
+stowed as when deployed, for the large leg), so a brace from below cannot
+be a folding knee that stands straight when the leg is down (straight is
+the longest a brace can be), nor a plain telescope. So it is built as an
+umbrella is: the braces are rigid and turn about the lower hard points'
+common axis, and their meeting point runs along the strut. All axes are
+parallel to x (the two braces' hard points share one axis, so the splayed
+pair turns as one rigid V), which the game shows exactly: the strut turns
+linearly with the animation state; the V's angle and the carriage's place
+along the strut follow from the geometry (Linkage) and are given as
+rotations and shifts over consecutive ranges of the state (PIECES of them,
+the knots put where the carriage's pin and the V's eye would part most).
+The pad turns on its ball as the leg folds, to lie flatter against the host.
 
 A baked part: one family sheet per size (leg_l, leg_s).
 """
 
-import math
+import math, os
+import numpy as np
+import bpy, bmesh
 import partlib as pl
 import kitdefs as kd
 
@@ -40,39 +55,62 @@ TYPE = {
 
 # what the construction and the surfaces were taken from (public domain, NASA; linked, not copied)
 REFS = [
+	('Lunar module on the surface: primary strut, side braces, foil wrap, pads', 'https://images.nasa.gov/details/as11-40-5927'),
+	('Lunar module footpad on the surface: dished pad wrapped in foil, the strut\'s lower end', 'https://images.nasa.gov/details/as11-40-5917'),
+	('Lunar module in flight with its gear down: the tripod\'s proportions', 'https://images.nasa.gov/details/as9-21-3199'),
 	('Lander on its legs in assembly: bare metal struts, telescoping primary strut, dished pads', 'https://images.nasa.gov/details/PIA22572'),
 	('Lander leg test article: machined joints, hinge fittings, tubular links', 'https://images.nasa.gov/details/PIA26010'),
-	('Lunar module on the surface: primary strut, folding side braces, pads', 'https://images.nasa.gov/details/as11-40-5927'),
-	('Lunar module footpad on the surface: dished pad, ball joint, dust', 'https://images.nasa.gov/details/as11-40-5917'),
-	('Lunar module in flight with its gear down: struts and braces in line', 'https://images.nasa.gov/details/as9-21-3199'),
 	('Surveyor footpad on the lunar soil', 'https://images.nasa.gov/details/PIA02978'),
+	('Lunar module strut and footpad on the surface: the foil wrap about the lower end of the strut and over the pad', 'https://images.nasa.gov/details/as16-107-17442'),
+	('Lunar module forward leg: the foil wrap of the primary strut and its tapes', 'https://images.nasa.gov/details/as11-40-5899'),
+	('Lunar module in flight with its gear down: primary strut and side braces', 'https://images.nasa.gov/details/as09-21-3212'),
 ]
 
-PIECES = 12      # pieces of each link's rotation over the animation
-KNEE_TOL = 0.005 # the knee's two halves stay this close [m]
+PIECES = 20      # pieces of the V's rotation and of the carriage's travel over the animation (the half-way state is a knot)
+PIN_TOL = 0.005  # the carriage's pin and the V's eye stay this close [m]
+PAD_BY = 0.45    # the pad has turned to its landing attitude by this state
 
 def sizes ():
 	return [
 		{'id': 'l', 'title': 'Large', 'for': 3.0,
-			'_p': dict (W=0.25, z0=-0.70, z1=0.90, H1=(0.175, -0.52), H2z=0.75, sole=(2.5, -4.0), hb=0.12, padR=0.27, Bs_y=0.24, c=2.0, e=0.12,
-				xh=0.195, rs=0.050, ta=3.0, xa=0.072, rbar=0.078, rpis=0.048, tb=3.52, lugt=0.016, bd=0.070, ux=0.052, ut=0.020, lt=0.040, rpin=0.022,
-				tx=0.50, rx=0.028, bolt=0.011, ract=0.045, ystow=0.60, mload=5000.0, defl=0.04)},
+			'_p': dict (f=1.0, node=0.5, U=(0.24, 0.55), HL=(0.12, -0.75), xs=0.85, sole=(2.5, -4.0), hb=0.16, padR=0.45, ro=0.100, rpis=0.072, ra=0.062,
+				Bs_y=0.315, s0=0.34, ptilt=50.0, ystow=0.66, n=28, mload=5000.0, defl=0.04)},
 		{'id': 's', 'title': 'Small', 'for': 2.0,
-			'_p': dict (W=0.15, z0=-0.40, z1=0.50, H1=(0.136, -0.30), H2z=0.40, sole=(1.4, -2.2), hb=0.09, padR=0.19, Bs_y=0.182, c=1.10, e=0.088,
-				xh=0.112, rs=0.036, ta=1.52, xa=0.052, rbar=0.058, rpis=0.037, tb=1.84, lugt=0.013, bd=0.056, ux=0.040, ut=0.016, lt=0.030, rpin=0.017,
-				tx=0.33, rx=0.021, bolt=0.009, ract=0.034, ystow=0.45, mload=1250.0, defl=0.03)},
+			'_p': dict (f=0.64, node=0.3, U=(0.155, 0.33), HL=(0.08, -0.42), xs=0.52, sole=(1.4, -2.2), hb=0.10, padR=0.275, ro=0.064, rpis=0.046, ra=0.040,
+				Bs_y=0.205, s0=0.22, ptilt=50.0, ystow=0.43, n=24, mload=1250.0, defl=0.03)},
 	]
 
-ALU = pl.zone ('base_metal', (0.80, 0.81, 0.83), 'alu', wear=0.25, dirt=0.55)
-ALODINE = pl.zone ('base_steel', (1.22, 1.04, 0.60), 'alodine', wear=0.5, dirt=0.4, rough=-0.1, metal=0.9, bump=0.5)
-PAINT = pl.zone ('base_paint', (0.80, 0.81, 0.80), 'paint', wear=0.8, dirt=0.65)
-CARBON = pl.zone ('base_composite', (1.0, 1.0, 1.0), 'carbon', dirt=0.4)
-STEEL = pl.zone ('base_steel', (0.72, 0.72, 0.75), 'steel', dirt=0.7, dirt_col=(0.03, 0.025, 0.02))
-CHROME = pl.zone ('base_metal', (0.97, 0.97, 0.98), 'chrome', rough=-0.75, dirt=0.15, metal=1.0, bump=0.0, scale=4.0)
-DARK = pl.zone ('base_metal', (0.10, 0.11, 0.13), 'anodised', wear=0.7, dirt=0.3, rough=0.15)
-RUBBER = pl.zone ('base_rubber', (1.0, 1.0, 1.0), 'rubber', dirt=0.3)
-PADM = pl.zone ('base_metal', (0.66, 0.64, 0.60), 'pad', wear=0.5, dirt=1.0, dirt_col=(0.20, 0.16, 0.12), rough=0.3)
-SOLE = pl.zone ('base_steel', (0.50, 0.46, 0.42), 'sole', dirt=1.0, dirt_col=(0.18, 0.14, 0.10), rough=0.3)
+ALU = pl.zone ('base_metal', (0.80, 0.81, 0.83), 'alu')
+BRIGHT = pl.zone ('base_metal', (0.93, 0.94, 0.96), 'machined', rough=-0.12)
+ALODINE = pl.zone ('base_steel', (1.22, 1.04, 0.60), 'alodine', rough=-0.1, metal=0.9, bump=0.5)
+PAINT = pl.zone ('base_paint', (0.84, 0.85, 0.84), 'paint')
+STEEL = pl.zone ('base_steel', (0.72, 0.72, 0.75), 'steel')
+CHROME = pl.zone ('base_metal', (0.97, 0.97, 0.98), 'chrome', rough=-0.75, metal=1.0, bump=0.0, scale=4.0)
+DARK = pl.zone ('base_metal', (0.10, 0.11, 0.13), 'anodised', rough=0.15)
+RUBBER = pl.zone ('base_rubber', (1.0, 1.0, 1.0), 'rubber')
+FOIL = pl.zone ('base_foil', (1.0, 0.62, 0.17), 'foil', metal=0.88, rough=0.06)
+FOIL_S = pl.zone ('base_foil', (0.93, 0.94, 0.96), 'foil_silver', metal=1.0, rough=0.04)
+TAPE = pl.zone ('base_metal', (0.93, 0.93, 0.95), 'tape', rough=-0.25, metal=1.0, bump=0.3)
+TAPE_K = pl.zone ('base_paint', (0.95, 0.60, 0.16), 'tape_amber', rough=-0.2)
+SOLE = pl.zone ('base_steel', (0.62, 0.61, 0.60), 'sole', rough=0.2)
+
+def foil_material (zone):
+	"""a foil's Blender material. mattex's base_foil colour map comes out all but black (its mean is 3 of
+	255), which would bake a black blanket whatever the tint: while that is so, the tint alone is the
+	colour (the map's crinkles still come through its height and smoothness maps)"""
+	bm_ = pl.blender_material (zone)
+	nt = bm_.node_tree
+	for nd in nt.nodes:
+		if nd.type == 'TEX_IMAGE' and nd.image and nd.image.name.split ('.')[0] == 'base_foil':
+			a = np.empty (nd.image.size[0] * nd.image.size[1] * 4, np.float32)
+			nd.image.pixels.foreach_get (a)
+			if float (a.reshape (-1, 4)[:, :3].mean ()) < 0.1:
+				for l in list (nt.links):
+					if l.from_node == nd and l.to_node.type == 'MIX':
+						sock = l.to_socket
+						nt.links.remove (l)
+						sock.default_value = (1.0, 1.0, 1.0, 1.0)
+	return bm_
 
 
 # ----------------------------------------------------------------------
@@ -87,59 +125,40 @@ def _ang (a): return math.atan2 (a[1], a[0])
 def _dir (a): return (math.cos (a), math.sin (a))
 
 class Linkage:
-	"""H1: the frame's hinge; B: the foot's ball, deployed; Bs_y: the ball's distance from the host, stowed;
-	c: the collar's distance along the frame from H1; e: the collar pin's offset from the frame's centreline
-	(towards the brace); H2z: the brace's upper hinge's height. The links' lengths a (upper) and b (lower):
-	a + b = |C - H2| deployed (in line), a - b = |C - H2| stowed (folded flat, the knee above both); H2 lies
-	straight below the stowed C, so the folded brace runs along the host."""
-	def __init__ (self, H1, H2z, B, Bs_y, c, e):
-		self.H1, self.B = H1, B
-		self.L = _len (_sub (B, H1))
-		self.th1 = _ang (_sub (B, H1))
-		self.th0 = math.acos ((Bs_y - H1[0]) / self.L)
-		u = _dir (self.th1)
-		self.C1 = _add (H1, _add (_mul (u, c), _mul ((-u[1], u[0]), e)))
-		C0 = self.C (0.0)
-		self.H2 = (C0[0], H2z)
-		D1, D0 = _len (_sub (self.C1, self.H2)), _len (_sub (C0, self.H2))
-		self.a, self.b = (D1 + D0) / 2, (D1 - D0) / 2
-		self.phi1, self.psi1 = self.angles (1.0)
+	"""U: the primary strut's hinge; HL: the braces' hinge axis; B: the foot's ball, deployed; Bs_y: the ball's
+	distance from the host, stowed; s0: the carriage's distance from U along the strut, stowed (which sets the
+	braces' length v: longer than |U - HL|, so the carriage never reaches the hinge)."""
+	def __init__ (self, U, HL, B, Bs_y, s0):
+		self.U, self.HL, self.B = U, HL, B
+		self.L = _len (_sub (B, U))
+		self.th1 = _ang (_sub (B, U))
+		self.th0 = math.acos ((Bs_y - U[0]) / self.L)
+		self.w = _sub (U, HL)
+		self.v = _len (_sub (_add (U, _mul (_dir (self.th0), s0)), HL))
+		assert self.v > _len (self.w) + 0.5 * s0
+		self.c1, self.psi1 = self.c (1.0), self.psi (1.0)
 	def frame (self, s): return self.th0 + (self.th1 - self.th0) * s
-	def turn (self, P, s):
-		"""a point of the frame (given deployed) at state s"""
-		return _add (self.H1, _rot2 (_sub (P, self.H1), self.frame (s) - self.th1))
-	def C (self, s): return self.turn (self.C1, s)
-	def pose (self, s):
-		"""(C, the knee, the upper link's angle, the lower link's angle from C to the knee): the branch with
-		the knee on the side away from the frame's hinge (the brace swings out above the frame)"""
-		C = self.C (s); v = _sub (C, self.H2)
-		D = min (max (_len (v), self.a - self.b), self.a + self.b)
-		al = math.acos (max (-1.0, min (1.0, (self.a ** 2 + D * D - self.b ** 2) / (2 * self.a * D))))
-		phi = _ang (v) + al
-		K = _add (self.H2, _mul (_dir (phi), self.a))
-		return C, K, phi, _ang (_sub (K, C))
-	def angles (self, s):
-		"""(the upper link's angle, the lower link's angle relative to the frame), continuous in s"""
-		C, K, phi, chi = self.pose (s)
-		psi = chi - self.frame (s)
-		while psi < -0.5: psi += 2 * math.pi
-		while psi > 2 * math.pi - 0.5: psi -= 2 * math.pi
-		return phi, psi
+	def c (self, s):
+		"""the carriage's pin: its distance from U along the strut (where the strut's line meets the circle
+		of radius v about HL, on the foot's side)"""
+		u = _dir (self.frame (s))
+		wu = self.w[0] * u[0] + self.w[1] * u[1]
+		return -wu + math.sqrt (wu * wu - self.w[0] ** 2 - self.w[1] ** 2 + self.v ** 2)
+	def P (self, s, c=None): return _add (self.U, _mul (_dir (self.frame (s)), self.c (s) if c is None else c))
+	def psi (self, s): return _ang (_sub (self.P (s), self.HL))
 	def linear (self, knots, s):
-		"""the two angles as the game shows them: linear between the knots"""
-		i = max (k for k in range (len (knots) - 1) if knots[k] <= s)
-		f = (s - knots[i]) / (knots[i + 1] - knots[i])
-		p0, q0 = self.angles (knots[i]); p1, q1 = self.angles (knots[i + 1])
-		return p0 + (p1 - p0) * f, q0 + (q1 - q0) * f
+		"""(the carriage's place, the V's angle) as the game shows them: linear between the knots"""
+		if s >= 1.0: return self.c1, self.psi1
+		i = max (j for j in range (len (knots) - 1) if knots[j] <= s)
+		t = (s - knots[i]) / (knots[i + 1] - knots[i])
+		return self.c (knots[i]) + (self.c (knots[i + 1]) - self.c (knots[i])) * t, self.psi (knots[i]) + (self.psi (knots[i + 1]) - self.psi (knots[i])) * t
 	def gap (self, knots, s):
-		"""how far the knee's two halves are apart at state s"""
-		p, q = self.linear (knots, s)
-		Ku = _add (self.H2, _mul (_dir (p), self.a))
-		Kl = _add (self.C (s), _mul (_dir (q + self.frame (s)), self.b))
-		return _len (_sub (Ku, Kl))
+		"""how far the carriage's pin and the V's eye are apart at state s"""
+		c, q = self.linear (knots, s)
+		return _len (_sub (self.P (s, c), _add (self.HL, _mul (_dir (q), self.v))))
 	def knots (self, n, samples=2000):
-		"""n pieces: a knot added where the knee parts most, again and again; (knots, the worst gap left)"""
-		kn = [0.0, 1.0]
+		"""n pieces: a knot added where the pin and the eye part most, again and again; (knots, the worst gap left)"""
+		kn = [0.0, 0.5, 1.0]
 		while len (kn) < n + 1:
 			worst = max ((self.gap (kn, i / samples), i / samples) for i in range (samples))
 			kn = sorted (kn + [worst[1]])
@@ -165,6 +184,7 @@ def circle2 (c, r, n=20, a0=0.0, a1=360.0):
 
 def xprism (outline, x0, x1):
 	"""an outline [(y, z), ...] in the mechanism's plane, extruded from x0 to x1"""
+	if x1 < x0: x0, x1 = x1, x0
 	b = pl.prism (outline, x1 - x0)
 	return pl.transform (b, pl.Matrix (((0, 0, 1, x0), (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1))))
 
@@ -175,10 +195,6 @@ def yprism (outline, y0, y1):
 
 def xcyl (x0, x1, c, r, n=20, dens=1.0):
 	return pl.rod ((x0, c[0], c[1]), (x1, c[0], c[1]), r, n=n, dens=dens)
-
-def stadium (p0, p1, r0, r1, x0, x1, n=20):
-	"""a flat link: the hull of two circles in the plane, between x0 and x1"""
-	return xprism (hull2 (circle2 (p0, r0, n) + circle2 (p1, r1, n)), x0, x1)
 
 def xpin (x0, x1, c, r, head=True):
 	"""a pin along x with a hexagon head and a nut"""
@@ -194,414 +210,421 @@ def ybolt (x, z, y, r, washer=True):
 	"""a bolt head standing on the plane y, its axis +y"""
 	return pl.move (pl.rot (pl.bolt (r, r * 0.8, washer=washer), 'x', -90), (x, y, z))
 
-def thin (bm, test, dens=0.12):
-	"""faces nobody sees (test (normal, centre)) take little of the sheet"""
-	dl = bm.faces.layers.float['dens']
-	bm.normal_update ()
-	for f in bm.faces:
-		if test (f.normal, f.calc_center_median ()): f[dl] = dens
-	return bm
-
 def lay (bm, P, phi, x=0.0):
 	"""a piece built in a link's frame (z along the link, y across it in the plane, x sideways), laid
 	from the plane's point P in the direction phi [rad]; +y becomes the direction phi - 90 deg"""
 	pl.rot (bm, 'x', math.degrees (phi) - 90.0)
 	return pl.move (bm, (x, P[0], P[1]))
 
+def _hash (i, k, seed=0.0):
+	x = math.sin (i * 12.9898 + k * 78.233 + seed * 37.719) * 43758.5453
+	return x - math.floor (x)
+
+def foil_wrap (r, z0, z1, n, seg, amp, seed=0.0, dens=1.0):
+	"""a foil blanket wrapped about a cylinder (about z): a tube whose rings bulge and sag (the folds that
+	catch the light; the fine crinkles are the surface's), cinched under a tape every fifth ring and at both
+	ends; (the blanket, the tapes' places)"""
+	K = max (2, int (round ((z1 - z0) / seg)))
+	bm = pl.lathe ([(r, z0 + (z1 - z0) * j / K) for j in range (K + 1)], n, dens=dens)
+	for q in bm.verts:
+		j = int (round ((q.co.z - z0) / (z1 - z0) * K))
+		a = math.atan2 (q.co.y, q.co.x)
+		i = int (round (a / (2 * math.pi) * n)) % n
+		if j % 5 == 0 or j == K: d = -0.35 * amp          # (cinched under a tape)
+		else: d = amp * (1.3 * _hash (i, j, seed) - 0.5) + 0.5 * amp * math.sin (3 * a + 2.1 * j + seed) + (0.5 * amp if j % 5 in (2, 3) else 0.0)
+		s = (r + d) / math.hypot (q.co.x, q.co.y)
+		q.co.x *= s; q.co.y *= s
+	bm.normal_update ()
+	return bm, [z0 + (z1 - z0) * j / K for j in range (0, K, 5) if K - j > 2] + [z1]
+
+def planes_of (bm):
+	"""the planes (n, d) of a convex piece's hull: inside is n.p < d"""
+	b = bmesh.new ()
+	for q in bm.verts: b.verts.new (q.co)
+	bmesh.ops.convex_hull (b, input=b.verts[:])
+	b.normal_update ()
+	c = sum ((q.co for q in b.verts), pl.Vector ((0, 0, 0))) / len (b.verts)
+	out = []
+	for fc in b.faces:
+		nn = fc.normal.copy ()
+		d = nn.dot (fc.verts[0].co)
+		if nn.dot (c) > d: nn, d = -nn, -d
+		out.append ((nn.x, nn.y, nn.z, d))
+	b.free ()
+	return np.array (out)
+
 
 # ----------------------------------------------------------------------
 
 def build (part, sz, look):
 	p = sz['_p']
-	g = lambda k: p[k]
-	W, z0, z1, H1 = g ('W'), g ('z0'), g ('z1'), g ('H1')
-	sole = g ('sole')
-	B = (sole[0], sole[1] + g ('hb'))
-	k = Linkage (H1, g ('H2z'), B, g ('Bs_y'), g ('c'), g ('e'))
-	H2, C1, a, b, L = k.H2, k.C1, k.a, k.b, k.L
-	th1, phi1 = k.th1, k.phi1
-	chi1 = phi1 + math.pi             # the lower link, from C to the knee
-	K1 = _add (H2, _mul (_dir (phi1), a))
+	g = lambda key: p[key]
+	f = g ('f')
+	m = lambda val: val * f
+	big = sz['id'] == 'l'
+	U, HL, xs, sole = g ('U'), g ('HL'), g ('xs'), g ('sole')
+	R, hb = g ('padR'), g ('hb')
+	B = (sole[0], sole[1] + hb)
+	k = Linkage (U, HL, B, g ('Bs_y'), g ('s0'))
+	L, th1, th0, c1, v, psi1 = k.L, k.th1, k.th0, k.c1, k.v, k.psi1
+	P1 = k.P (1.0)
 	knots, worst = k.knots (PIECES)
-	# the mechanism's checks
-	assert abs (_len (_sub (C1, H2)) - (a + b)) < 1e-9 and abs (_len (_sub (k.C (0), H2)) - (a - b)) < 1e-9
-	assert _len (_sub (_add (C1, _mul (_dir (chi1), b)), K1)) < 1e-6, 'deployed: the links are in line'
-	C0, K0, f0, x0 = k.pose (0.0)
-	assert abs (K0[0] - H2[0]) < 1e-6 and K0[1] > C0[1] > H2[1] > H1[1], 'stowed: the knee along the host, above both hinges'
-	assert worst < KNEE_TOL, 'knee apart by %.1f mm' % (worst * 1000)
-	for i in range (0, 201):
-		C, K, f, x = k.pose (i / 200)
-		# (just off the fold the knee leans a little towards the host before it swings out: it must stay clear)
-		assert K[0] > g ('bd') / 2 + 0.012 and C[0] > H2[0] - 2e-3, 'the brace passes through the host'
-		# (the knee stays on the brace's side of the frame: nothing passes through the A-frame)
-		u = _dir (k.frame (i / 200))
-		assert (-u[1]) * (K[0] - H1[0]) + u[0] * (K[1] - H1[1]) > g ('e') - 1e-3, 'the knee crosses the frame'
-	print ('PARTKIT leg_%s mechanism: L %.3f, frame %.2f deg, a %.3f, b %.3f, H2 (%.3f, %.3f), C (%.3f, %.3f), knee within %.1f mm over %d pieces' % (
-		sz['id'], L, math.degrees (th1 - k.th0), a, b, H2[0], H2[1], C1[0], C1[1], worst * 1000, PIECES))
+	assert worst < PIN_TOL, 'the carriage\'s pin and the V\'s eye part by %.1f mm' % (worst * 1000)
+	assert abs (k.c (0.0) - g ('s0')) < 1e-9 and abs (_len (_sub (P1, HL)) - v) < 1e-9
+	# (just off the fold the strut passes the line from the braces' axis through its hinge: the carriage is nearest the hinge there)
+	assert min (k.c (i / 400) for i in range (401)) > g ('s0') - 0.012 * f, 'the carriage runs off the rails\' upper end'
+	# the pad on its ball: sole horizontal when the leg is down (its axis, sole to ball, is +z); stowed it leans
+	# ptilt from the strut's axis
+	rho1 = math.pi / 2 - (th1 + math.pi)
+	pad_turn = rho1 + math.radians (g ('ptilt'))
+	print ('PARTKIT leg_%s mechanism: strut %.3f m, turns %.2f deg; braces %.3f m, turn %.2f deg; carriage from %.3f to %.3f m along the strut; pin within %.1f mm over %d pieces; pad turns %.1f deg' % (
+		sz['id'], L, math.degrees (th1 - th0), v, math.degrees (psi1 - k.psi (0.0)), k.c (0.0), c1, worst * 1000, PIECES, math.degrees (pad_turn)))
+	foil_material (FOIL); foil_material (FOIL_S)
 
-	verts = {}
-	def put (bm, mat, label, **kw):
+	verts, fixed = {}, []
+	def put (bm, mat, label, solid=False, **kw):
 		if bm is None: return
-		verts.setdefault (label, []).extend ((v.co.x, v.co.y, v.co.z) for v in bm.verts)
+		if label == 'base':
+			if solid: fixed.append (planes_of (bm))
+		else: verts.setdefault (label, []).extend ((q.co.x, q.co.y, q.co.z) for q in bm.verts)
 		part.add (bm, mat, label, **kw)
 	def high (bm, mat): part.add_high (bm, mat)
 
-	rs, rpin, lugt, bd, ux, ut, lt, bolt = g ('rs'), g ('rpin'), g ('lugt'), g ('bd'), g ('ux'), g ('ut'), g ('lt'), g ('bolt')
-	yt = 0.020          # the plate's upper face
-	big = sz['id'] == 'l'
+	ro, rpis, ra, n = g ('ro'), g ('rpis'), g ('ra'), g ('n')
+	yt = 0.022 if big else 0.016       # a foot plate's upper face
+	bolt = 0.011 if big else 0.008
+	rpin = m (0.028)
+	Rh = sz['for'] / 2                  # the round hull the side feet are made for
 
-	# ------------------------------------------------------------ the base (fixed)
-	ch = 0.04 if big else 0.028
+	# ------------------------------------------------------------ the base: three fittings on three feet
 	def plate_outline (w, za, zb, c):
 		return [(-w + c, za), (w - c, za), (w, za + c), (w, zb - c), (w - c, zb), (-w + c, zb), (-w, zb - c), (-w, za + c)]
-	# the foot sunk into the host (a skirt to 3 cm below the mount plane), the strongback on it
-	put (thin (yprism (plate_outline (W + 0.022, z0 - 0.022, z1 + 0.022, ch), -0.030, 0.006), lambda n, c: n.y < -0.5), PAINT, 'base', bevel=0.003)
-	put (thin (yprism (plate_outline (W, z0, z1, ch), 0.004, yt), lambda n, c: n.y < -0.5), PAINT, 'base', bevel=0.003)
-	# two stiffening ribs along the plate's edges, cross ribs under the hinges
-	rib = 0.016 if big else 0.012
+	# the upper fitting: a foot sunk into the host (its skirt to 3 cm below the mount plane), two ears carrying
+	# the primary strut's hinge pin, the rotary deploy actuator on one ear and the angle sensor on the other
+	uw, uz, ch = m (0.17), m (0.24), m (0.035)
+	put (yprism (plate_outline (uw + 0.02, U[1] - uz - 0.02, U[1] + uz + 0.02, ch), -0.030, 0.006), PAINT, 'base', bevel=0.003)
+	put (yprism (plate_outline (uw, U[1] - uz, U[1] + uz, ch), 0.004, yt), PAINT, 'base', solid=True, bevel=0.003)
+	lw, ew = m (0.043), m (0.030)       # the strut's lug (half width), an ear
+	xe = lw + 0.004 + ew / 2
+	rboss = m (0.075)
+	ear = hull2 (circle2 (U, rboss, 28) + [(yt - 0.002, U[1] - m (0.20)), (yt - 0.002, U[1] + m (0.20))])
 	for sx in (-1, 1):
-		put (pl.box (rib, 0.018, z1 - z0 - 2.4 * ch, (sx * (W - 0.035), yt + 0.008, (z0 + z1) / 2), bevel=0.003), PAINT, 'base', bevel=0.002)
-	for zc in (H1[1] + 0.20, (H1[1] + H2[1]) / 2 + 0.12, H2[1] - 0.16):
-		put (pl.box (2 * (W - 0.035) - rib, 0.012, rib, (0, yt + 0.005, zc)), PAINT, 'base', bevel=0.002)
-	# the plate's bolts to the host: the perimeter row (in the bake), at the hinges real heads
-	rows = []
-	nz = int ((z1 - z0 - 0.12) / 0.11)
-	for i in range (nz + 1):
-		zc = z0 + 0.06 + (z1 - z0 - 0.12) * i / nz
-		for sx in (-1, 1): rows.append (ybolt (sx * (W - 0.012), zc, yt, bolt * 0.62))
-	nx = max (2, int ((2 * W - 0.14) / 0.10))
-	for i in range (nx + 1):
-		xc = -W + 0.07 + (2 * W - 0.14) * i / nx
-		for zc in (z0 + 0.014, z1 - 0.014): rows.append (ybolt (xc, zc, yt, bolt * 0.62))
+		put (xprism (ear, sx * xe - ew / 2, sx * xe + ew / 2), ALODINE, 'base', solid=True, bevel=0.003)
+		# (a raised boss about the pin, a flange foot along the plate)
+		put (xcyl (sx * (xe + ew / 2 - 0.001), sx * (xe + ew / 2 + m (0.008)), U, rboss * 0.72, 24), ALODINE, 'base', bevel=0.002)
+		put (pl.box (m (0.05), m (0.014), m (0.44), (sx * (xe + ew / 2 + m (0.02)), yt + m (0.007), U[1]), bevel=0.003), ALODINE, 'base', bevel=0.002)
+		put (pl.join (*[ybolt (sx * (xe + ew / 2 + m (0.024)), U[1] + dz * m (0.19), yt + m (0.014), bolt) for dz in (-1, -0.36, 0.36, 1)]), STEEL, 'base', lod=False, high=False)
+	put (pl.box (2 * xe, m (0.045), m (0.36), (0, yt + m (0.022), U[1]), bevel=0.004), ALODINE, 'base', solid=True, bevel=0.003)       # (the web between the ears)
+	xo = xe + ew / 2 + m (0.008)
+	put (xpin (-xo - m (0.012), xo + m (0.004), U, rpin), STEEL, 'base', lod=False)
+	ract = m (0.056)
+	xa0, xa1 = xo + 0.002, xo + m (0.125)
+	la = xa1 - xa0
+	act = pl.lathe ([(ract * 0.5, 0), (ract * 1.22, 0.0), (ract * 1.22, la * 0.10), (ract, la * 0.12), (ract, la * 0.62), (ract * 1.1, la * 0.62), (ract * 1.1, la * 0.74),
+		(ract * 0.86, la * 0.76), (ract * 0.86, la - 0.006), (ract * 0.78, la), (0, la)], 28)
+	put (pl.move (pl.rot (act, 'y', 90), (xa0, U[0], U[1])), DARK, 'base', solid=True, bevel=0.002)
+	put (pl.move (pl.rot (pl.bolts_on_circle (ract * 1.08, 8, la * 0.10, r=bolt * 0.5, h=bolt * 0.4), 'y', 90), (xa0, U[0], U[1])), STEEL, 'base', lod=False, high=False)
+	sen = pl.lathe ([(ract * 0.66, 0), (ract * 0.66, m (0.034)), (ract * 0.48, m (0.042)), (0, m (0.042))], 18)
+	put (pl.move (pl.rot (sen, 'y', -90), (-xo - m (0.012), U[0], U[1])), DARK, 'base', bevel=0.002)
+	# (the plate's bolts to the host; the harness: a connector on the plate, cables to the actuator and the sensor)
+	put (pl.join (*[ybolt (sx * (uw - m (0.03)), U[1] + dz * (uz - m (0.035)), yt, bolt) for sx in (-1, 1) for dz in (-1, 1)]), STEEL, 'base', lod=False, high=False)
+	rows = [ybolt (dx * uw * 0.42, U[1] + dz * (uz - m (0.022)), yt, bolt * 0.7) for dx in (-1, 0, 1) for dz in (-1, 1)]
+	rows += [ybolt (sx * (uw + 0.010), U[1] + dz * uz * 0.5, 0.006, bolt * 0.5, washer=False) for sx in (-1, 1) for dz in (-1.5, -0.5, 0.5, 1.5)]
 	high (pl.join (*rows), STEEL)
-	rows = []
-	for i in range (int ((z1 - z0) / 0.16) + 1):
-		zc = z0 + 0.02 + (z1 - z0 - 0.04) * i / int ((z1 - z0) / 0.16)
-		for sx in (-1, 1): rows.append (ybolt (sx * (W + 0.011), zc, 0.006, bolt * 0.5, washer=False))
-	high (pl.join (*rows), STEEL)
+	cz = U[1] - uz + m (0.075)
+	rl = 0.006 if big else 0.0045
+	for sx, xend in ((1, (xa0 + xa1) / 2), (-1, -xo - m (0.03))):
+		cxn = sx * (uw - m (0.045))
+		con = pl.lathe ([(m (0.019), 0), (m (0.019), m (0.02)), (m (0.015), m (0.024)), (m (0.015), m (0.04)), (0.0, m (0.04))], 12)
+		put (pl.move (pl.rot (con, 'x', -90), (cxn, yt + m (0.012), cz)), ALU, 'base', lod=False, bevel=0.0015)
+		put (pl.box (m (0.055), m (0.012), m (0.055), (cxn, yt + m (0.006), cz), bevel=0.002), ALU, 'base', lod=False, bevel=0.0015)
+		put (pl.tube ([(cxn, yt + m (0.05), cz), (cxn, yt + m (0.085), cz), (cxn, yt + m (0.085), U[1] - m (0.11)), (xend, U[0] - ract * 0.55, U[1] - m (0.11)), (xend, U[0] - ract * 0.55, U[1] - ract * 0.6)],
+			rl, n=8, bend=m (0.03)), RUBBER, 'base', lod=False)
 
-	# the main hinge H1: a clevis for each strut (two ears on a foot), the pin with head and nut
-	eye_r = rs * 0.92            # the strut's eye
-	eye_w = 0.030 if big else 0.023
-	ear_r = eye_r + 0.012
+	# the two lower fittings, one for each brace: a foot tangent to the round hull at its own place (skirt
+	# 3 cm below the hull there), a single thick lug standing on it, its pin along x
+	al = math.asin (xs / Rh)
+	ys = -(Rh - math.sqrt (Rh * Rh - xs * xs))      # the hull's surface at the foot's middle
+	lt_ = m (0.050)                                   # the lug's thickness
+	rlug = m (0.058)
+	fw, fz = m (0.27), m (0.36)
+	foot_hull = []
 	for sx in (-1, 1):
-		xc = sx * g ('xh')
-		for sd in (-1, 1):
-			xe = xc + sd * (eye_w + 0.004 + lugt / 2)
-			out = hull2 (circle2 (H1, ear_r, 24) + [(yt, H1[1] - ear_r * 3.0), (yt, H1[1] + ear_r * 2.0)])
-			put (xprism (out, xe - lugt / 2, xe + lugt / 2), ALODINE, 'base', bevel=0.003)
-		fw = eye_w + lugt + 0.03
-		put (pl.box (2 * fw, 0.014, ear_r * 6.2, (xc, yt + 0.007, H1[1] - ear_r * 0.5), bevel=0.003), ALODINE, 'base', bevel=0.002)
-		put (xpin (xc - eye_w - lugt - 0.012, xc + eye_w + lugt + 0.012, H1, rpin), STEEL, 'base', lod=False)
-		bl = [ybolt (xc + dx * (fw - 0.014), H1[1] - ear_r * 0.5 + dz * ear_r * 2.6, yt + 0.014, bolt) for dx in (-1, 1) for dz in (-1, 1)]
-		put (pl.join (*bl), STEEL, 'base', lod=False, high=False)
-	# the brace's hinge H2: a lug between the upper link's two bars, the rotary deploy actuator beside it
-	lug_w = ux - ut / 2 - 0.004
-	out = hull2 (circle2 (H2, bd / 2 + 0.006, 24) + [(yt, H2[1] - bd * 1.5), (yt, H2[1] + bd * 1.5)])
-	put (xprism (out, -lug_w, lug_w), ALODINE, 'base', bevel=0.003)
-	put (pl.box (2 * lug_w + 0.05, 0.012, bd * 3.6, (0, yt + 0.006, H2[1]), bevel=0.003), ALODINE, 'base', bevel=0.002)
-	xo = ux + ut / 2 + 0.006
-	put (xpin (-xo - 0.004, xo, H2, rpin * 0.9), STEEL, 'base', lod=False)
-	ra = g ('ract')
-	xa0, xa1 = xo + 0.004, min (W - 0.01, xo + (0.15 if big else 0.105))
-	act = pl.lathe ([(ra * 0.55, 0), (ra * 0.9, 0.0), (ra * 0.9, 0.012), (ra, 0.016), (ra, (xa1 - xa0) * 0.62), (ra * 1.12, (xa1 - xa0) * 0.62), (ra * 1.12, (xa1 - xa0) * 0.74),
-		(ra * 0.86, (xa1 - xa0) * 0.76), (ra * 0.86, (xa1 - xa0) - 0.006), (ra * 0.80, xa1 - xa0), (0, xa1 - xa0)], 28)
-	put (pl.move (pl.rot (act, 'y', 90), (xa0, H2[0], H2[1])), DARK, 'base', bevel=0.002)
-	high (pl.move (pl.rot (pl.bolts_on_circle (ra * 0.99, 8, (xa1 - xa0) * 0.74, r=0.005, h=0.004), 'y', 90), (xa0, H2[0], H2[1])), STEEL)
-	# (its saddle on the plate, two bolts)
-	xs = (xa0 + xa1) / 2
-	put (pl.box ((xa1 - xa0) * 0.5, H2[0] - yt, ra * 1.3, (xs, (H2[0] + yt) / 2, H2[1]), bevel=0.004), ALODINE, 'base', bevel=0.002)
-	put (pl.box ((xa1 - xa0) * 0.62, 0.010, ra * 3.4, (xs, yt + 0.005, H2[1]), bevel=0.003), ALODINE, 'base', bevel=0.002)
-	put (pl.join (*[ybolt (xs, H2[1] + dz * ra * 1.35, yt + 0.010, bolt * 0.8) for dz in (-1, 1)]), STEEL, 'base', lod=False, high=False)
-	# (the angle sensor on the other side)
-	sen = pl.lathe ([(ra * 0.62, 0), (ra * 0.62, 0.03), (ra * 0.45, 0.036), (0, 0.036)], 16)
-	put (pl.move (pl.rot (sen, 'y', -90), (-xo - 0.004, H2[0], H2[1])), DARK, 'base', bevel=0.002)
+		def onfoot (bm):
+			pl.rot (bm, 'z', -sx * math.degrees (al))
+			return pl.move (bm, (sx * xs, ys, HL[1]))
+		put (onfoot (pl.box (fw + 0.036, 0.036, fz + 0.036, (0, -0.012, 0), bevel=0.01)), PAINT, 'base', bevel=0.003)
+		put (onfoot (pl.box (fw, yt - 0.004, fz, (0, (yt + 0.004) / 2, 0), bevel=0.012)), PAINT, 'base', bevel=0.003)
+		put (onfoot (pl.box (m (0.13), m (0.03), m (0.31), (0, yt + m (0.015), 0), bevel=0.004)), ALODINE, 'base', bevel=0.003)
+		put (onfoot (pl.join (*[ybolt (dx * (fw / 2 - m (0.032)), dz * (fz / 2 - m (0.035)), yt, bolt) for dx in (-1, 1) for dz in (-1, 1)])), STEEL, 'base', lod=False, high=False)
+		high (onfoot (pl.join (*[ybolt (dx * m (0.045), dz * m (0.125), yt + m (0.03), bolt * 0.7) for dx in (-1, 1) for dz in (-1, 0, 1)])), STEEL)
+		lug = hull2 (circle2 (HL, rlug, 28) + [(ys - 0.02, HL[1] - m (0.15)), (ys - 0.02, HL[1] + m (0.15))])
+		put (xprism (lug, sx * xs - lt_ / 2, sx * xs + lt_ / 2), ALODINE, 'base', solid=True, bevel=0.004)
+		put (xcyl (sx * xs - lt_ / 2 - m (0.003), sx * xs + lt_ / 2 + m (0.003), HL, rlug * 0.8, 24), ALODINE, 'base', bevel=0.002)
+		# (a gusset each side of the lug's middle, down to the foot)
+		gw, ta_ = m (0.115), math.tan (al)
+		for dz in (-1, 1):
+			gs = pl.prism ([(sx * xs - gw, ys + yt - 0.004 + sx * gw * ta_), (sx * xs + gw, ys + yt - 0.004 - sx * gw * ta_), (sx * xs + lt_ / 2, HL[0] - rlug * 1.5), (sx * xs - lt_ / 2, HL[0] - rlug * 1.5)], m (0.014))
+			put (pl.move (gs, (0, 0, HL[1] + dz * m (0.085) - m (0.007))), ALODINE, 'base', bevel=0.002)
+		foot_hull.append ([tuple (q.co) for q in onfoot (pl.box (fw + 0.036, 0.054, fz + 0.036, (0, -0.003, 0))).verts] +
+			[(sx * xs + dx * lt_ / 2, HL[0] + dy * rlug, HL[1] + dz * rlug) for dx in (-1, 1) for dy in (-1, 1) for dz in (-1, 1)])
 
-	# the uplock: a hook between two cheeks on the plate, holding the roller on the frame's lower cross tube
-	# when the leg is up; a small release cylinder
-	tx = g ('tx')
-	U0 = k.turn (_add (H1, _mul (_dir (th1), tx)), 0.0)        # the cross tube's centre, stowed
-	rol_off = g ('rx') + 0.030                                  # the roller hangs under the tube
-	R0 = (U0[0] - rol_off, U0[1])
-	rr = 0.016 if big else 0.013
-	chk = 0.008
-	for sx in (-1, 1):
-		out = hull2 (circle2 ((R0[0] - 0.004, R0[1] - 0.035), rr + 0.012, 16) + [(yt, R0[1] - 0.11), (yt, R0[1] + 0.03)])
-		put (xprism (out, sx * 0.024 - chk / 2, sx * 0.024 + chk / 2), ALODINE, 'base', bevel=0.002)
-	# (the hook: a jaw over the roller's place, pivoted between the cheeks)
-	hook = [(R0[0] - 0.030, R0[1] - 0.050), (R0[0] + rr + 0.016, R0[1] - 0.050), (R0[0] + rr + 0.016, R0[1] + rr + 0.004), (R0[0] + 0.002, R0[1] + rr + 0.012),
-		(R0[0] + 0.002, R0[1] + rr - 0.002), (R0[0] + rr + 0.004, R0[1] + rr - 0.006), (R0[0] + rr + 0.004, R0[1] - rr - 0.004), (R0[0] - 0.030, R0[1] - rr - 0.010)]
-	put (xprism (hook, -0.016, 0.016), STEEL, 'base', bevel=0.002)
-	put (xpin (-0.036, 0.036, (R0[0] - 0.004, R0[1] - 0.035), 0.007), STEEL, 'base', lod=False)
-	put (pl.box (0.09, 0.010, 0.17, (0, yt + 0.005, R0[1] - 0.04), bevel=0.003), ALODINE, 'base', bevel=0.002)
-	rel0, rel1 = (0.0, yt + 0.030, R0[1] - 0.20), (0.0, R0[0] - 0.020, R0[1] - 0.060)
-	put (pl.rod (rel0, (0.0, rel0[1] + (rel1[1] - rel0[1]) * 0.6, rel0[2] + (rel1[2] - rel0[2]) * 0.6), 0.014, n=14), DARK, 'base', bevel=0.002)
-	put (pl.rod (rel0, rel1, 0.006, n=10), CHROME, 'base')
-	put (pl.box (0.04, 0.03, 0.04, (0, yt + 0.015, R0[1] - 0.215), bevel=0.004), ALODINE, 'base', bevel=0.002)
-
-	# hydraulics: a manifold block on the plate, lines to the actuator and the uplock's cylinder, the supply
-	# through a bulkhead fitting into the host; an electrical connector with its harness to the sensor
-	mz = (H1[1] + H2[1]) / 2 + 0.02
-	mx = W - 0.085 if big else W - 0.062
-	msz = (0.07, 0.045, 0.11) if big else (0.05, 0.035, 0.08)
-	put (pl.box (msz[0], msz[1], msz[2], (mx, yt + msz[1] / 2, mz), bevel=0.005), ALU, 'base', bevel=0.003)
-	high (pl.join (*[ybolt (mx + dx * (msz[0] / 2 - 0.010), mz + dz * (msz[2] / 2 - 0.010), yt + msz[1], 0.0045) for dx in (-1, 1) for dz in (-1, 1)]), STEEL)
-	rl = 0.0065 if big else 0.0055
-	yl = yt + rl + 0.004
-	def line (pts, mat=STEEL):
-		put (pl.tube (pts, rl, n=8, bend=0.025), mat, 'base', lod=False)
-		# (a union nut at each end)
-		for q, q2 in ((pts[0], pts[1]), (pts[-1], pts[-2])):
-			d = pl.Vector (q2) - pl.Vector (q)
-			put (pl.along (pl.lathe ([(rl * 1.9, 0.0), (rl * 1.9, 0.016), (rl * 1.3, 0.020)], 6, caps=(True, False)), q, pl.Vector (q) + d.normalized ()), ALU, 'base', lod=False, high=False)
-	ytop = yt + msz[1] * 0.55
-	# (to the actuator: two lines, pressure and return)
-	for dx in (-0.014, 0.014):
-		line ([(mx + dx, ytop, mz + msz[2] / 2), (mx + dx, ytop, H2[1] - ra * 1.9), (xs + dx, H2[0] - ra * 0.2, H2[1] - ra * 1.9), (xs + dx, H2[0] - ra * 0.2, H2[1] - ra * 0.80)])
-	# (to the uplock's cylinder)
-	line ([(mx - msz[0] / 2, ytop, mz - msz[2] * 0.2), (0.055, ytop, mz - msz[2] * 0.2), (0.055, yl, R0[1] - 0.215), (0.02, yt + 0.015, R0[1] - 0.215)])
-	# (the supply and return, down to a bulkhead fitting)
-	zb = z0 + (0.13 if big else 0.09)
-	for dx in (-0.014, 0.014):
-		line ([(mx + dx, ytop, mz - msz[2] / 2), (mx + dx, yl, mz - msz[2] / 2 - 0.06), (mx + dx, yl, zb + 0.05), (mx + dx, yt + 0.004, zb)])
-		put (pl.move (pl.rot (pl.lathe ([(0.017, 0), (0.017, 0.006), (0.011, 0.006), (0.011, 0.016)], 6, caps=(False, True)), 'x', -90), (mx + dx, yt, zb)), ALU, 'base', lod=False, high=False)
-	# (clips on the lines)
-	clips = []
-	zc = zb + 0.10
-	while zc < mz - msz[2] / 2 - 0.10:
-		clips.append (pl.box (0.062, 2 * rl + 0.008, 0.014, (mx, yt + rl + 0.004, zc)))
-		zc += 0.13
-	if clips: put (pl.join (*clips), ALU, 'base', lod=False, bevel=0.002)
-	# (the connector and the harness, on the other side)
-	cx = -(W - 0.075) if big else -(W - 0.055)
-	cz = H2[1] - (0.30 if big else 0.21)
-	put (pl.box (0.05, 0.03, 0.06, (cx, yt + 0.015, cz), bevel=0.004), DARK, 'base', bevel=0.002)
-	con = pl.lathe ([(0.016, 0), (0.016, 0.022), (0.013, 0.024), (0.013, 0.034), (0.0, 0.034)], 12)
-	put (pl.move (con, (cx, yt + 0.016, cz + 0.03)), ALU, 'base', lod=False)
-	put (pl.tube ([(cx, yt + 0.016, cz + 0.064), (cx, yt + 0.012, H2[1] - bd * 2.2), (-xo - 0.022, yt + 0.012, H2[1] - bd * 2.2), (-xo - 0.022, H2[0] - ra * 0.3, H2[1] - ra * 0.5)], 0.006, n=8, bend=0.03),
-		RUBBER, 'base', lod=False)
-	# a stencil beside the hinge line
-	th = 0.045 if big else 0.032
-	part.add (pl.decal_flat ('txt_caution', (-th * 2.5, yt, H1[1] + ear_r * 2.0 + 0.05), (1, 0, 0), (0, 0, 1), th, lift=0.002), pl.DECAL, 'decals')
-
-	# ------------------------------------------------------------ the frame (turns about H1), in its own
-	# coordinates: z along it from H1, y its underside (towards the host when the leg is up), -y the brace's side
+	# ------------------------------------------------------------ the primary strut (turns about U), in its
+	# own coordinates: z along it from U, +y its underside (towards the lower hard points), x sideways
 	fr = {}
 	def F (bm, mat): fr.setdefault (mat, []).append (bm)
-	ta, xa, xh = g ('ta'), g ('xa'), g ('xh')
-	def sx_at (t): return xh + (xa - xh) * t / ta
-	sock = rs + (0.010 if big else 0.008)
+	def Fhigh (bm, mat): high (lay (bm, U, th1), mat)
+	rfo = ro + m (0.016)               # the foil blanket's mean radius
+	ri = ro + m (0.032)                # the carriage's ring clears the blanket and the harness
+	rq = ri + m (0.020)
+	hl = m (0.10)                      # the carriage's half length
+	xr, rt = ro + m (0.035), m (0.011) # the rails: their middle, half their thickness
+	rfl = ro + m (0.032)
+	# the head: the lug between the ears, its neck, a cone to the flange the cylinder is bolted to
+	F (xprism (hull2 (circle2 ((0, 0), m (0.058), 24) + [(-m (0.062), m (0.15)), (m (0.062), m (0.15))]), -lw, lw), ALODINE)
+	F (xcyl (-lw - 0.002, lw + 0.002, (0, 0), m (0.047), 24), ALODINE)
+	t_f0, t_f1 = m (0.200), m (0.226)
+	F (pl.lathe ([(m (0.060), m (0.105)), (m (0.078), m (0.13)), (ro + m (0.006), t_f0 - m (0.012)), (rfl, t_f0 - m (0.012)), (rfl, t_f1), (ro, t_f1)], n, caps=(True, False)), ALODINE)
+	F (pl.bolts_on_circle (ro + m (0.02), 10, t_f0 - m (0.012), r=bolt * 0.55, h=bolt * 0.45, down=True), STEEL)
+	# the outer cylinder's blanket: gold foil, taped at its ends and along its length, between the rails
+	z_f0, z_f1 = t_f1 + m (0.012), c1 - hl - m (0.035)
+	famp = m (0.011)
+	wrap, tapes = foil_wrap (rfo, z_f0, z_f1, n, m (0.085), famp, seed=1.0 if big else 2.0, dens=0.85)
+	F (wrap, FOIL)
+	rtp = rfo - 0.35 * famp + m (0.0025)
+	for i, zt in enumerate (tapes):
+		zt += m (0.012) if i == 0 else -m (0.012) if i == len (tapes) - 1 else 0.0
+		F (pl.lathe ([(rtp - m (0.004), zt - m (0.017)), (rtp, zt - m (0.014)), (rtp, zt + m (0.014)), (rtp - m (0.004), zt + m (0.017))], n, dens=0.7), TAPE)
+	# the cylinder where it shows: under the carriage's place, and below the collar to the gland
+	tg = 0.735 * L
+	z_c0, z_c1 = c1 + hl + m (0.006), c1 + hl + m (0.092)      # the collar
+	F (pl.lathe ([(ro, z_f1 - m (0.01)), (ro, tg - m (0.085))], n, dens=0.8), PAINT)
+	# the rails the carriage rides on, one each side, on standoffs through the blanket
+	z_r0, z_r1 = t_f1 + m (0.008), z_c0 + m (0.01)
 	for sx in (-1, 1):
-		P0, P1 = pl.Vector ((sx * xh, 0, 0)), pl.Vector ((sx * xa, 0, ta))
-		d = (P1 - P0).normalized ()
-		# the eye in the clevis, its neck, the socket the tube is bonded into (a row of rivets, in the bake)
-		F (pl.rod ((sx * xh - eye_w, 0, 0), (sx * xh + eye_w, 0, 0), eye_r, n=24), ALU)
-		neck = hull2 (circle2 ((0, 0), eye_r * 0.98, 20) + [(-sock * 0.9, eye_r * 2.1), (sock * 0.9, eye_r * 2.1)])
-		F (xprism (neck, sx * xh - eye_w * 0.8, sx * xh + eye_w * 0.8), ALU)
-		s0, s1 = eye_r * 1.7, eye_r * 1.7 + (0.19 if big else 0.14)
-		F (pl.along (pl.lathe ([(sock * 0.8, 0), (sock, 0.012), (sock, s1 - s0 - 0.02), (rs + 0.003, s1 - s0)], 24, caps=(True, False)), P0 + d * s0, P1), ALU)
-		high (lay (pl.along (pl.bolts_on_circle (sock, 10, (s1 - s0) * 0.72, r=0.004, h=0.0025, outward=True), P0 + d * s0, P1), H1, th1), STEEL)
-		# the tube
-		F (pl.rod (P0 + d * (s1 - 0.03), P1 - d * (0.16 if big else 0.12), rs, n=24, caps=False, dens=0.62), CARBON)
-		# the socket at the apex
-		e0 = (P1 - P0).length - (0.30 if big else 0.22)
-		F (pl.along (pl.lathe ([(rs + 0.003, 0), (sock, 0.02), (sock, 0.29 if big else 0.21)], 24), P0 + d * e0, P1), ALU)
-		high (lay (pl.along (pl.bolts_on_circle (sock, 10, 0.05, r=0.004, h=0.0025, outward=True), P0 + d * e0, P1), H1, th1), STEEL)
-	# the touchdown sensor's harness along one strut's back: from a connector on the hinge fitting to the
-	# sensor's box on the apex block, tied to the tube
-	P0, P1 = pl.Vector ((xh, 0, 0)), pl.Vector ((xa, 0, ta))
-	d = (P1 - P0).normalized ()
-	off = pl.Vector ((0, -(rs + 0.007), 0))
-	ha, hb_ = eye_r * 1.7 + (0.10 if big else 0.07), (P1 - P0).length - (0.12 if big else 0.09)
-	F (pl.tube ([P0 + d * ha + off * 1.25, P0 + d * (ha + 0.12) + off, P0 + d * (hb_ - 0.14) + off, P0 + d * hb_ + off * 1.35], 0.0055, n=6, bend=0.03), RUBBER)
-	F (pl.along (pl.lathe ([(0.011, 0), (0.011, 0.03), (0.008, 0.034)], 10, caps=(True, True)), P0 + d * (ha - 0.03) + off * 1.25, P0 + d * ha + off * 1.25), ALU)
-	nt = int ((hb_ - ha - 0.3) / (0.42 if big else 0.30))
-	for i in range (nt + 1):
-		q = P0 + d * (ha + 0.2 + (hb_ - ha - 0.4) * i / max (1, nt))
-		F (pl.along (pl.lathe ([(rs + 0.0015, 0), (rs + 0.0035, 0.001), (rs + 0.0035, 0.011), (rs + 0.0015, 0.012)], 24), q, q + d), STEEL)
-		F (pl.box (0.018, 0.012, 0.016, tuple (q + d * 0.006 + off * 1.05)), STEEL)
-	F (pl.box (0.05, 0.03, 0.07, (xa * 0.6, -(sock + 0.008) - 0.015, ta - 0.02), bevel=0.004), DARK)
-	# the apex block: the two sockets' roots and the shock strut's head
-	rbar, rpis, tb = g ('rbar'), g ('rpis'), g ('tb')
-	aw = xa + sock + 0.012
-	apex = [(-aw, ta - 0.10), (aw, ta - 0.10), (aw, ta + 0.03), (rbar + 0.012, ta + 0.13), (-rbar - 0.012, ta + 0.13), (-aw, ta + 0.03)]
-	ab = pl.prism (apex, 2 * sock + 0.016)
-	# (prism: (x, z) outline extruded along the local y)
-	pl.transform (ab, pl.Matrix (((1, 0, 0, 0), (0, 0, 1, -sock - 0.008), (0, 1, 0, 0), (0, 0, 0, 1))))
-	F (ab, ALU)
-	high (lay (pl.join (*[pl.move (pl.rot (pl.bolt (bolt * 0.8, bolt * 0.6, washer=True), 'x', 90 * sy), (dx * aw * 0.55, -sy * (sock + 0.008), ta - 0.03)) for dx in (-1, 1) for sy in (-1, 1)]), H1, th1), STEEL)
-	# the shock strut: barrel with its gland nut, the polished piston, the ball stud
-	F (pl.lathe ([(rbar * 0.95, ta + 0.10), (rbar, ta + 0.14), (rbar, tb - 0.085), (rbar + 0.010, tb - 0.080), (rbar + 0.010, tb - 0.020), (rbar * 0.92, tb - 0.012),
-		(rpis + 0.010, tb - 0.004), (rpis + 0.004, tb)], 28, sectors=2), ALU)
-	F (pl.lathe ([(rbar + 0.0105, tb - 0.070), (rbar + 0.016, tb - 0.066), (rbar + 0.016, tb - 0.034), (rbar + 0.0105, tb - 0.030)], 12), STEEL)    # (the gland nut's flats)
-	F (pl.lathe ([(rpis + 0.004, tb - 0.001), (rpis + 0.006, tb + 0.006), (rpis + 0.001, tb + 0.010)], 24), RUBBER)        # (the wiper)
-	rball = rpis * 0.95
-	F (pl.lathe ([(rpis, tb), (rpis, L - rball * 1.9)], 24), CHROME)
-	F (pl.lathe ([(rpis, L - rball * 1.9 - 0.004), (rpis + 0.008, L - rball * 1.9), (rpis + 0.008, L - rball * 1.5), (rball * 0.62, L - rball * 1.1), (rball * 0.62, L - rball * 0.5)], 24), STEEL)
-	# (the charge valve and its guard on the barrel's upper side)
-	tv = ta + 0.24
-	F (pl.rod ((0, -rbar + 0.004, tv), (0, -rbar - 0.030, tv), 0.009, n=10), STEEL)
-	F (pl.rod ((0, -rbar - 0.024, tv), (0, -rbar - 0.040, tv), 0.006, n=8), ALU)
-	F (pl.box (0.05, 0.012, 0.07, (0, -rbar - 0.002, tv), bevel=0.003), ALU)
-	# (a band clamp with the placard's plate, further down)
-	F (pl.lathe ([(rbar + 0.001, tb - 0.20), (rbar + 0.005, tb - 0.198), (rbar + 0.005, tb - 0.172), (rbar + 0.001, tb - 0.17)], 28), STEEL)
-	# the lower cross tube with the uplock's roller, and the collar's cross tube with the brace's clevis
-	rx = g ('rx')
-	def cross (t, r):
-		xe = sx_at (t)
-		F (pl.rod ((-xe, 0, t), (xe, 0, t), r, n=18), ALU)
-		for sx in (-1, 1):
-			F (pl.rod ((sx * (xe - rs - 0.012), 0, t), (sx * (xe + 0.002), 0, t), r + 0.008, n=18, caps=True), ALU)      # (the saddle on the strut)
-			F (pl.along (pl.lathe ([(rs + 0.002, 0), (rs + 0.007, 0.002), (rs + 0.007, 2 * r + 0.040), (rs + 0.002, 2 * r + 0.042)], 24),
-				pl.Vector ((sx * sx_at (t - r - 0.021), 0, t - r - 0.021)), pl.Vector ((sx * xa, 0, ta))), ALU)                # (a clamp band about the strut)
-	cross (tx, rx)
-	# (the roller on two tabs under the tube: local +y)
+		F (pl.box (2 * rt, m (0.044), z_r1 - z_r0, (sx * xr, 0, (z_r0 + z_r1) / 2), dens=0.6), DARK)
+		nst = max (3, int (round ((z_r1 - z_r0) / m (0.40))))
+		F (pl.join (*[pl.box (xr - rt - ro + m (0.012), m (0.036), m (0.06), (sx * (ro - m (0.012) + xr - rt) / 2, 0, z_r0 + m (0.045) + (z_r1 - z_r0 - m (0.09)) * i / nst)) for i in range (nst + 1)]), ALU)
+		Fhigh (pl.join (*[pl.move (pl.rot (pl.bolt (bolt * 0.42, bolt * 0.3), 'y', 90 * sx), (sx * (xr + rt), dy * m (0.012), z_r0 + m (0.045) + (z_r1 - z_r0 - m (0.09)) * i / nst)) for i in range (nst + 1) for dy in (-1, 1)]), STEEL)
+	# the collar clamped to the cylinder: the carriage's stop, with the downlock's two latch boxes (a pawl in
+	# each takes the carriage's shoe), their sensor and its harness up the strut's back
+	F (pl.lathe ([(ro + 0.001, z_c0), (rq, z_c0), (rq + m (0.006), z_c0 + m (0.012)), (rq + m (0.006), z_c1 - m (0.012)), (rq, z_c1), (ro + 0.001, z_c1)], n), ALU)
+	Fhigh (pl.bolts_on_circle ((ro + rq) / 2, 12, z_c1, r=bolt * 0.5, h=bolt * 0.4), STEEL)
+	F (pl.box (m (0.05), m (0.04), z_c1 - z_c0 - m (0.02), (0, -(rq + m (0.012)), (z_c0 + z_c1) / 2), bevel=m (0.004)), ALU)                 # (the clamp's ears, on the strut's back)
+	F (pl.rod ((-m (0.034), -(rq + m (0.016)), (z_c0 + z_c1) / 2), (m (0.034), -(rq + m (0.016)), (z_c0 + z_c1) / 2), bolt * 0.62, n=6), STEEL)
 	for sx in (-1, 1):
-		F (xprism (hull2 (circle2 ((rol_off, tx), rr * 0.9, 12) + circle2 ((0, tx), rx + 0.004, 16)), sx * 0.033 - 0.004, sx * 0.033 + 0.004), ALU)
-	F (xcyl (-0.026, 0.026, (rol_off, tx), rr, 16), STEEL)
-	F (xpin (-0.040, 0.040, (rol_off, tx), 0.006), STEEL)
-	c, e = g ('c'), g ('e')
-	rc = rx + 0.006
-	cross (c, rc)
-	cl_t = 0.012 if big else 0.010
-	for sx in (-1, 1):
-		xe = sx * (lt / 2 + 0.004 + cl_t / 2)
-		F (xprism (hull2 (circle2 ((-e, c), bd / 2 + 0.004, 20) + circle2 ((0, c), rc + 0.014, 20)), xe - cl_t / 2, xe + cl_t / 2), ALODINE)
-	F (xpin (-(lt / 2 + cl_t + 0.014), lt / 2 + cl_t + 0.014, (-e, c), rpin * 0.9), STEEL)
-	F (pl.rod ((-(lt / 2 + cl_t + 0.03), 0, c), (lt / 2 + cl_t + 0.03, 0, c), rc + 0.010, n=18), ALODINE)
+		xb = sx * (xr + m (0.012))
+		F (pl.box (m (0.066), m (0.10), z_c1 - z_c0 + m (0.03), (xb, 0, (z_c0 + z_c1) / 2 + m (0.015)), bevel=m (0.006)), DARK)
+		F (xprism ([(m (0.012), z_c0 - m (0.03)), (m (0.034), z_c0 - m (0.03)), (m (0.034), z_c0 + 0.002), (m (0.012), z_c0 + 0.002)], xb - m (0.012), xb + m (0.012)), STEEL)        # (the pawl)
+		Fhigh (pl.join (*[pl.move (pl.rot (pl.bolt (bolt * 0.45, bolt * 0.3), 'y', 90 * sx), (xb + sx * m (0.033), dy * m (0.034), (z_c0 + z_c1) / 2 + m (0.015) + dz * m (0.036))) for dy in (-1, 1) for dz in (-1, 1)]), STEEL)
+	rh_ = rfo + m (0.0095)
+	xh_ = m (0.042)
+	F (pl.tube ([(xh_, -ro - m (0.03), t_f0 - m (0.05)), (xh_, -rh_, t_f1 + m (0.06)), (xh_, -rh_, z_c0 - m (0.05)), (xh_, -(rq + m (0.030)), z_c0 + m (0.02)), (xr * 0.8, -(rq + m (0.022)), z_c0 + m (0.045))],
+		0.0045 if big else 0.0035, n=6, bend=m (0.03), dens=0.5), RUBBER)
+	# the gland: its nut and wiper; the polished piston (the shock stroke), the stud and the ball
+	F (pl.lathe ([(ro, tg - m (0.09)), (ro + m (0.011), tg - m (0.084)), (ro + m (0.011), tg - m (0.022)), (ro * 0.95, tg - m (0.012)), (rpis + m (0.010), tg - m (0.004)), (rpis + m (0.004), tg)], n), ALU)
+	F (pl.lathe ([(ro + m (0.0115), tg - m (0.072)), (ro + m (0.019), tg - m (0.068)), (ro + m (0.019), tg - m (0.034)), (ro + m (0.0115), tg - m (0.030))], 12), STEEL)
+	F (pl.lathe ([(rpis + m (0.004), tg - 0.001), (rpis + m (0.007), tg + m (0.007)), (rpis + 0.001, tg + m (0.011))], n), RUBBER)
+	rball = rpis * 0.92
+	t_p1 = L - rball * 2.3
+	F (pl.lathe ([(rpis, tg), (rpis, t_p1)], n, dens=0.45), CHROME)
+	F (pl.lathe ([(rpis, t_p1 - m (0.05)), (rpis + m (0.007), t_p1 - m (0.046)), (rpis + m (0.007), t_p1), (rball * 0.40, L - rball * 1.2), (rball * 0.40, L - rball * 0.6)], n), STEEL)
+	F (pl.sphere (rball, (0, 0, L), 20, 10), CHROME)
+	# (the charge valve under its guard, a band clamp)
+	tv = tg - m (0.30)
+	F (pl.rod ((0, -ro + 0.004, tv), (0, -ro - m (0.030), tv), m (0.010), n=10), STEEL)
+	F (pl.rod ((0, -ro - m (0.024), tv), (0, -ro - m (0.042), tv), m (0.0065), n=8), ALU)
+	F (pl.box (m (0.056), m (0.012), m (0.08), (0, -ro - m (0.002), tv), bevel=m (0.003)), ALU)
+	F (pl.lathe ([(ro + 0.001, tg - m (0.20)), (ro + m (0.005), tg - m (0.198)), (ro + m (0.005), tg - m (0.172)), (ro + 0.001, tg - m (0.17))], n), STEEL)
 	for mat, bms in fr.items ():
-		put (lay (pl.join (*bms), H1, th1), mat, 'frame', bevel=0.0025 if mat in (ALU, ALODINE) else 0.0, smooth=35)
+		put (lay (pl.join (*bms), U, th1), mat, 'primary', bevel=0.0025 if mat in (ALU, ALODINE, DARK) else 0.0, smooth=50 if mat is FOIL else 35)
+	# (a warning band about the cylinder below the collar: its seam on the underside)
+	hz = m (0.05)
+	Rb = ro + 0.0005
+	part.add (lay (pl.decal_cyl ('hazard', Rb, z_c1 + m (0.07), hz, 270.0, wrap=True, reps=2 * math.pi * Rb / (hz * 16.0), lift=0.002), U, th1), pl.DECAL, 'primary_marks')
 
-	# ------------------------------------------------------------ the pad, on the ball (rigid with the frame)
-	R, hb = g ('padR'), g ('hb')
-	zs = sole[1]
-	rb = rball * 1.45       # the socket's cup
-	dish = [(0.0, zs), (R * 0.70, zs), (R * 0.88, zs + R * 0.07), (R * 0.985, zs + R * 0.20), (R, zs + R * 0.26), (R - 0.004, zs + R * 0.275)]
-	inner = [(R - 0.010, zs + R * 0.262), (R * 0.955, zs + R * 0.20), (R * 0.86, zs + R * 0.09), (R * 0.69, zs + 0.016), (rb * 1.5, zs + 0.016)]
-	put (pl.move (pl.lathe (dish, 48, sectors=2), (0, sole[0], 0)), SOLE, 'pad')
-	put (pl.move (pl.lathe ([dish[-1]] + inner, 48, sectors=2), (0, sole[0], 0)), PADM, 'pad')
-	cup = [(rb * 1.5, zs + 0.016), (rb * 1.5, zs + 0.028), (rb * 1.12, zs + 0.034), (rb * 1.12, B[1] - rball * 0.25), (rb, B[1] + rball * 0.10), (rball * 0.86, B[1] + rball * 0.10),
-		(rball * 0.86, B[1] - rball * 0.2), (0.0, B[1] - rball * 0.2)]
-	put (pl.move (pl.lathe (cup, 28, sectors=2), (0, sole[0], 0)), ALU, 'pad', bevel=0.002)
-	put (pl.sphere (rball, (0, B[0], B[1]), 24, 12), CHROME, 'pad')
-	high (pl.move (pl.bolts_on_circle (rb * 1.31, 8, zs + 0.028, r=0.0055, h=0.004), (0, sole[0], 0)), STEEL)
-	# (ribs from the cup to the rim, a ring half-way)
-	nr = 12 if big else 10
-	def ribm (i, ang):
-		# (two convex pieces: over the flat floor, and up the dish's wall to the rim)
-		th_ = 0.007 if big else 0.006
-		M = pl.Matrix (((1, 0, 0, 0), (0, 0, 1, -th_ / 2), (0, 1, 0, 0), (0, 0, 0, 1)))
-		o1 = [(rb * 1.1, zs + 0.012), (R * 0.70, zs + 0.012), (R * 0.70, zs + R * 0.16), (rb * 1.1, zs + hb * 0.62)]
-		o2 = [(R * 0.70, zs + 0.012), (R * 0.86, zs + R * 0.085), (R * 0.95, zs + R * 0.19), (R * 0.962, zs + R * 0.25), (R * 0.70, zs + R * 0.16)]
-		return pl.join (pl.transform (pl.prism (o1, th_), M), pl.transform (pl.prism (o2, th_), M))
-	put (pl.move (pl.ring_of (nr, ribm, a0=15.0), (0, sole[0], 0)), PADM, 'pad', bevel=0.0015)
-	put (pl.move (pl.lathe ([(R * 0.50, zs + 0.014), (R * 0.50, zs + 0.040), (R * 0.515, zs + 0.040), (R * 0.515, zs + 0.014)], 40), (0, sole[0], 0)), PADM, 'pad')
-
-	# ------------------------------------------------------------ the brace's upper link: two bars from H2
-	# to the knee, tied by spacers and a web over the part the lower link does not fold onto
-	up = {}
-	def U (bm, mat): up.setdefault (mat, []).append (bm)
-	rbo = bd / 2 + 0.008
+	# ------------------------------------------------------------ the carriage (rides along the strut): a ring
+	# about the blanket with a shoe on each rail, a trunnion on each shoe for a brace's eye
+	ca = {}
+	def Cg (bm, mat): ca.setdefault (mat, []).append (bm)
+	Cg (pl.lathe ([(ri, c1 - hl * 0.8), (rq, c1 - hl * 0.8), (rq, c1 + hl * 0.8), (ri, c1 + hl * 0.8), (ri, c1 - hl * 0.8)], n), BRIGHT)
+	xsh = xr + m (0.045)                # the shoe's outer face
+	eye_w = m (0.050)
+	cx = xsh + m (0.016) + eye_w / 2    # the brace's eye
 	for sx in (-1, 1):
-		U (stadium ((0, 0), (0, a), bd / 2, bd / 2, sx * ux - ut / 2, sx * ux + ut / 2), ALODINE)
-		for t in (0.0, a):
-			U (xcyl (sx * ux - ut / 2 - 0.003, sx * ux + ut / 2 + 0.003, (0, t), rbo, 24), ALODINE)
-		# (lightening pockets: sunk panels, in the bake as raised rims would be wrong: a flange line each side)
-	free = a - b - rbo - 0.03          # the stretch the folded lower link leaves free
-	U (pl.box (2 * ux - ut, 0.008, free - rbo - 0.02, (0, 0, (rbo + 0.02 + free) / 2)), ALODINE)
-	for t in (rbo + 0.03, free - 0.01):
-		U (xcyl (-ux + ut / 2, ux - ut / 2, (0, t), 0.014 if big else 0.011, 14), ALU)
-	nb = max (3, int (a / 0.22))
-	high (lay (pl.join (*[pl.move (pl.rot (pl.bolt (0.005, 0.003), 'y', 90 * sx), (sx * (ux + ut / 2), 0, a * (i + 0.5) / nb)) for i in range (nb) for sx in (-1, 1)]), H2, phi1), STEEL)
-	# the knee's pin
-	U (xpin (-ux - ut / 2 - 0.012, ux + ut / 2 + 0.012, (0, a), rpin * 0.85), STEEL)
-	for mat, bms in up.items ():
-		put (lay (pl.join (*bms), H2, phi1), mat, 'brace_upper', bevel=0.0025 if mat is ALODINE else 0.0, smooth=35)
+		Cg (pl.box (xsh - ro - m (0.014), m (0.092), 2 * hl, (sx * (xsh + ro + m (0.014)) / 2, 0, c1), bevel=m (0.006)), BRIGHT)
+		Cg (pl.rod ((sx * (xsh - 0.002), 0, c1), (sx * (xsh + m (0.012)), 0, c1), m (0.044), n=22), BRIGHT)
+		Cg (pl.rod ((sx * xsh, 0, c1), (sx * (cx + eye_w / 2 + m (0.010)), 0, c1), rpin * 0.86, n=12), STEEL)
+		hd = pl.lathe ([(rpin * 1.6, 0), (rpin * 1.6, rpin * 0.25), (rpin * 1.3, rpin * 0.25), (rpin * 1.3, rpin * 0.95), (0, rpin * 0.95)], 6)
+		Cg (pl.move (pl.rot (hd, 'y', 90 * sx), (sx * (cx + eye_w / 2 + m (0.006)), 0, c1)), STEEL)
+		high (lay (pl.join (*[pl.move (pl.rot (pl.bolt (bolt * 0.5, bolt * 0.35), 'y', 90 * sx), (sx * xsh, dy * m (0.034), c1 + dz * hl * 0.78)) for dy in (-1, 1) for dz in (-1, 1)]), U, th1), STEEL)
+	for mat, bms in ca.items ():
+		put (lay (pl.join (*bms), U, th1), mat, 'carriage', bevel=0.0025 if mat is BRIGHT else 0.0, smooth=35)
 
-	# ------------------------------------------------------------ the brace's lower link: one bar from the
-	# collar's pin C to the knee, between the upper link's bars when folded; its stop plate lands on the
-	# upper bars' backs when the links come into line, the lock's spring box on it
-	lo = {}
-	def Lw (bm, mat): lo.setdefault (mat, []).append (bm)
-	Lw (stadium ((0, 0), (0, b), bd / 2 - 0.004, bd / 2 - 0.004, -lt / 2, lt / 2), ALODINE)
-	for t in (0.0, b):
-		Lw (xcyl (-lt / 2 - 0.003, lt / 2 + 0.003, (0, t), bd / 2 + 0.002, 24), ALODINE)
-	sp_w = ux + ut / 2 + 0.006
-	ys = bd / 2 + 0.004                  # (the link's +y here is the brace's back: away from the frame's hinge)
-	Lw (pl.box (2 * sp_w, 0.012, 0.24 if big else 0.18, (0, ys + 0.006, b + 0.035)), STEEL)
-	Lw (pl.box (lt, 0.03, 0.07, (0, bd / 2 + 0.002, b - 0.075)), ALODINE)
-	Lw (pl.rod ((0, ys + 0.012 + 0.016, b - 0.07), (0, ys + 0.012 + 0.016, b + 0.07), 0.015, n=14), DARK)        # (the lock's spring box)
-	Lw (pl.box (0.036, 0.016, 0.03, (0, ys + 0.018, b - 0.06)), ALU)
-	Lw (pl.box (0.036, 0.016, 0.03, (0, ys + 0.018, b + 0.06)), ALU)
-	high (lay (pl.join (*[pl.move (pl.rot (pl.bolt (0.005, 0.0035, washer=True), 'x', -90), (dx * (sp_w - 0.012), ys + 0.012, b + dz)) for dx in (-1, 1) for dz in (-0.05, 0.12 if big else 0.09)]), C1, chi1), STEEL)
-	for mat, bms in lo.items ():
-		put (lay (pl.join (*bms), C1, chi1), mat, 'brace_lower', bevel=0.0025, smooth=35)
+	# ------------------------------------------------------------ the two side braces (one rigid V about the
+	# lower hard points' axis): a fork on the lug, an adjusting barrel, the tube, an eye on the carriage's trunnion
+	br = {}
+	def Bg (bm, mat): br.setdefault (mat, []).append (bm)
+	sock = ra + m (0.008)
+	pt = m (0.018)                      # a fork's prong
+	us = _dir (psi1); ns_ = (-us[1], us[0])
+	def sp (t, w): return _add (HL, _add (_mul (us, t), _mul (ns_, w)))
+	for sx in (-1, 1):
+		A3 = pl.Vector ((sx * xs, HL[0], HL[1])); T3 = pl.Vector ((sx * cx, P1[0], P1[1]))
+		d = (T3 - A3).normalized ()
+		la_ = (T3 - A3).length
+		prong = hull2 (circle2 (HL, m (0.052), 24) + [sp (m (0.105), -m (0.046)), sp (m (0.105), m (0.046))])
+		for sd in (-1, 1):
+			xp = sx * xs + sd * (lt_ / 2 + m (0.004) + pt / 2)
+			Bg (xprism (prong, xp - pt / 2, xp + pt / 2), BRIGHT)
+		go = lt_ / 2 + m (0.004) + pt
+		shift = abs (d.x) * m (0.15)
+		Bg (xprism ([sp (m (0.088), -m (0.05)), sp (m (0.15), -m (0.05)), sp (m (0.15), m (0.05)), sp (m (0.088), m (0.05))], sx * xs + sx * go, sx * xs - sx * (shift + m (0.058))), BRIGHT)
+		Bg (pl.rod (A3 + d * m (0.135), A3 + d * m (0.25), m (0.052), n=20, r2=sock), BRIGHT)
+		Bg (xpin (sx * xs - go - m (0.012), sx * xs + go + m (0.012), HL, rpin * 0.9), STEEL)
+		# (the barrel that sets the brace's length: hexagon flats, a lock nut at each end)
+		t0 = m (0.25)
+		Bg (pl.along (pl.lathe ([(sock, 0), (sock, m (0.05)), (ra + m (0.004), m (0.058))], 20), A3 + d * t0, T3), BRIGHT)
+		Bg (pl.along (pl.lathe ([(ra + m (0.012), 0), (ra + m (0.016), m (0.004)), (ra + m (0.016), m (0.026)), (ra + m (0.012), m (0.03))], 6), A3 + d * (t0 + m (0.065)), T3), STEEL)
+		Bg (pl.along (pl.lathe ([(ra + m (0.004), 0), (ra + m (0.009), m (0.006)), (ra + m (0.009), m (0.115)), (ra + m (0.004), m (0.121))], 8), A3 + d * (t0 + m (0.10)), T3), DARK)
+		Bg (pl.along (pl.lathe ([(ra + m (0.012), 0), (ra + m (0.016), m (0.004)), (ra + m (0.016), m (0.026)), (ra + m (0.012), m (0.03))], 6), A3 + d * (t0 + m (0.226)), T3), STEEL)
+		# the tube, its socket and the eye at the carriage
+		e0 = la_ - m (0.30)
+		Bg (pl.rod (A3 + d * (t0 + m (0.05)), A3 + d * (t0 + m (0.30)), ra, n=20, caps=False, dens=0.6), ALU)
+		# (the tube's blanket: silver foil, taped)
+		wrap, tapes = foil_wrap (ra + m (0.007), 0.0, e0 + m (0.012) - (t0 + m (0.275)), 20, m (0.08), m (0.006), seed=3.0 + sx, dens=0.8)
+		Bg (pl.along (wrap, A3 + d * (t0 + m (0.275)), T3), FOIL_S)
+		rtb = ra + m (0.007) - 0.35 * m (0.006) + m (0.002)
+		for zt in tapes[1:-1]:
+			Bg (pl.along (pl.lathe ([(rtb - m (0.003), -m (0.015)), (rtb, -m (0.012)), (rtb, m (0.012)), (rtb - m (0.003), m (0.015))], 20, dens=0.7), A3 + d * (t0 + m (0.275) + zt), T3), TAPE_K)
+		Bg (pl.along (pl.lathe ([(ra + 0.002, 0), (sock, m (0.02)), (sock, m (0.14)), (m (0.036), m (0.21)), (m (0.036), m (0.27))], 20), A3 + d * e0, T3), BRIGHT)
+		high (pl.along (pl.bolts_on_circle (sock, 8, m (0.08), r=0.004, h=0.0025, outward=True), A3 + d * e0, T3), STEEL)
+		Bg (xcyl (sx * (cx - eye_w / 2), sx * (cx + eye_w / 2), P1, m (0.046), 22), BRIGHT)
+	for mat, bms in br.items ():
+		put (pl.join (*bms), mat, 'braces', bevel=0.0025 if mat in (ALU, BRIGHT, DARK) else 0.0, smooth=50 if mat is FOIL_S else 35)
+
+	# ------------------------------------------------------------ the pad, on the ball (turns on it as the leg
+	# folds): a spun dish with a rolled rim, radial ribs from the ball's socket to the rim, foil over its top
+	zs = sole[1]
+	npad = 44 if big else 36
+	rr = m (0.016)                      # the rim's roll
+	hr = 0.22 * R                       # the rim's height
+	th_d = m (0.011)
+	rcup = rball * 1.9
+	def onpad (bm): return pl.move (bm, (0, sole[0], 0))
+	dish = [(0.0, zs), (0.60 * R, zs), (0.75 * R, zs + 0.03 * R), (0.88 * R, zs + 0.09 * R), (0.96 * R, zs + 0.17 * R), (R, zs + hr)]
+	roll = [(R + rr * 0.9, zs + hr + rr * 0.35), (R + rr, zs + hr + rr * 1.1), (R + rr * 0.45, zs + hr + rr * 1.9), (R - rr * 0.5, zs + hr + rr * 1.9), (R - rr * 1.2, zs + hr + rr * 1.1), (R - rr * 1.3, zs + hr + rr * 0.1)]
+	put (onpad (pl.lathe (dish, npad, sectors=2, dens=0.7)), SOLE, 'pad')
+	put (onpad (pl.lathe ([dish[-1]] + roll, npad, sectors=2)), ALU, 'pad')
+	# (the blanket over the dish's inside, taped under the rim and about the socket)
+	inner = [(R - rr * 1.25, zs + hr + rr * 0.2), (0.945 * R, zs + 0.17 * R + th_d), (0.865 * R, zs + 0.09 * R + th_d), (0.74 * R, zs + 0.03 * R + th_d), (0.59 * R, zs + th_d), (0.40 * R, zs + th_d), (rcup * 0.95, zs + th_d)]
+	fb = pl.lathe (inner, npad, sectors=2)
+	for q in fb.verts:
+		rq_ = math.hypot (q.co.x, q.co.y)
+		if rq_ > 0.93 * R or rq_ < rcup: continue
+		a = math.atan2 (q.co.y, q.co.x)
+		q.co.z += m (0.004) + m (0.006) * (1.3 * _hash (int (round (a / (2 * math.pi) * npad)) % npad, int (round (rq_ * 100)), 5.0) - 0.4) + m (0.003) * math.sin (5 * a + 20 * rq_)
+	fb.normal_update ()
+	put (onpad (fb), FOIL, 'pad', smooth=50)
+	put (onpad (pl.lathe ([(R - rr * 1.3, zs + hr + rr * 0.1), (0.955 * R, zs + 0.195 * R + th_d + m (0.006)), (0.925 * R, zs + 0.15 * R + th_d + m (0.008))], npad)), TAPE, 'pad')
+	# (the socket: a cup, the ball's seat and its retaining ring, open wide for the pad to swing)
+	cup = [(rcup, zs + th_d - 0.002), (rcup, B[1] - rball * 0.55), (rball * 1.28, B[1] - rball * 0.30), (rball * 1.28, B[1] + rball * 0.30), (rball * 0.96, B[1] + rball * 0.30),
+		(rball * 0.90, B[1] - rball * 0.1), (0.0, B[1] - rball * 0.35)]
+	put (onpad (pl.lathe (cup, 28, sectors=2)), ALU, 'pad', bevel=0.002)
+	high (onpad (pl.bolts_on_circle (rball * 1.62, 8, B[1] - rball * 0.44, r=bolt * 0.5, h=bolt * 0.4)), STEEL)
+	nr = 8
+	def ribm (i, ang):
+		tr_ = m (0.009)
+		M = pl.Matrix (((1, 0, 0, 0), (0, 0, 1, -tr_ / 2), (0, 1, 0, 0), (0, 0, 0, 1)))
+		o1 = [(rcup * 0.98, zs + th_d), (0.59 * R, zs + th_d), (0.59 * R, zs + 0.085 * R + th_d), (rcup * 0.98, B[1] - rball * 0.6)]
+		o2 = [(0.59 * R, zs + th_d), (0.74 * R, zs + 0.03 * R + th_d), (0.865 * R, zs + 0.09 * R + th_d), (0.94 * R, zs + 0.165 * R + th_d), (0.95 * R, zs + hr + rr * 0.6), (0.59 * R, zs + 0.085 * R + th_d)]
+		return pl.join (pl.transform (pl.prism (o1, tr_), M), pl.transform (pl.prism (o2, tr_), M))
+	put (onpad (pl.ring_of (nr, ribm, a0=22.5)), ALU, 'pad', bevel=0.0015)
 
 	# ------------------------------------------------------------ the poses checked on the model's points
+	V_ = {lab: np.array (vs) for lab, vs in verts.items ()}
+	def turn (Pts, c, a):
+		y, z = Pts[:, 1] - c[0], Pts[:, 2] - c[1]
+		return np.stack ([Pts[:, 0], c[0] + y * math.cos (a) - z * math.sin (a), c[1] + y * math.sin (a) + z * math.cos (a)], 1)
+	u1 = _dir (th1)
 	def posed (s):
-		"""the moving groups' points at state s, as the game turns them (the links linear between knots)"""
-		pu, qu = k.linear (knots, s) if s < 1 else k.angles (1.0)
-		out = {}
+		"""the moving groups' points at state s, as the game moves them (linear between the knots)"""
+		cs, qs = k.linear (knots, s)
 		dth = k.frame (s) - th1
-		for lab in ('frame', 'pad'):
-			out[lab] = [(x,) + _add (H1, _rot2 (_sub ((y, z), H1), dth)) for x, y, z in verts[lab]]
-		out['brace_upper'] = [(x,) + _add (H2, _rot2 (_sub ((y, z), H2), pu - phi1)) for x, y, z in verts['brace_upper']]
-		out['brace_lower'] = [(x,) + _add (H1, _rot2 (_sub (_add (C1, _rot2 (_sub ((y, z), C1), qu - k.psi1)), H1), dth)) for x, y, z in verts['brace_lower']]
+		out = {'primary': turn (V_['primary'], U, dth)}
+		out['pad'] = turn (turn (V_['pad'], B, -pad_turn * (1.0 - min (s / PAD_BY, 1.0))), U, dth)
+		out['carriage'] = turn (V_['carriage'] - np.array ([0.0, u1[0], u1[1]]) * (c1 - cs), U, dth)
+		out['braces'] = turn (V_['braces'], HL, qs - psi1)
 		return out
 	st = posed (0.0)
-	lo_y = {lab: min (v[1] for v in vs) for lab, vs in st.items ()}
-	hi_y = {lab: max (v[1] for v in vs) for lab, vs in st.items ()}
-	print ('PARTKIT leg_%s stowed: y from %s to %s; top z %.2f' % (sz['id'], {l: round (v, 3) for l, v in lo_y.items ()}, {l: round (v, 3) for l, v in hi_y.items ()},
-		max (v[2] for vs in st.values () for v in vs)))
-	assert min (lo_y.values ()) > 0.015, 'stowed: something below the mount plane'
+	lo_y = {lab: float (vs[:, 1].min ()) for lab, vs in st.items ()}
+	hi_y = {lab: float (vs[:, 1].max ()) for lab, vs in st.items ()}
+	print ('PARTKIT leg_%s stowed: y from %s to %s; top z %.2f' % (sz['id'], {l: round (q, 3) for l, q in lo_y.items ()}, {l: round (q, 3) for l, q in hi_y.items ()},
+		max (float (vs[:, 2].max ()) for vs in st.values ())))
 	assert max (hi_y.values ()) < g ('ystow'), 'stowed: standing too far off the host'
-	for s in (0.0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9):
-		for lab, vs in posed (s).items ():
-			assert all (v[1] > yt - 1e-4 for v in vs if z0 - 0.03 < v[2] < z1 + 0.03 and abs (v[0]) < W + 0.03) , 'state %.2f: %s passes through the base plate' % (s, lab)
-			assert all (v[1] > 0.0 for v in vs), 'state %.2f: %s passes through the host' % (s, lab)
-	assert abs (min (v[2] for v in verts['pad']) - zs) < 1e-6
+	for s in [0.0, 0.004, 0.01, 0.02, 0.035] + [i / 40 for i in range (2, 40)]:
+		ps = posed (s)
+		for lab, vs in ps.items ():
+			assert float (vs[:, 1].min ()) > 0.012, 'state %.3f: %s passes through the host (y %.3f)' % (s, lab, float (vs[:, 1].min ()))
+			for pln in fixed:
+				ins = (vs @ pln[:, :3].T - pln[:, 3] < -0.002).all (axis=1)
+				assert not ins.any (), 'state %.3f: %s passes through a base fitting' % (s, lab)
+		# (the braces and the pad stay clear of the strut: its blanket and rails, its piston)
+		uu = _dir (k.frame (s)); nn = (-uu[1], uu[0])
+		for lab, rmin, ta, tb in (('braces', xr + rt + 0.002, t_f1, tg), ('pad', rpis + 0.001, tg, L - rball * 1.3)):
+			vs = ps[lab]
+			t = (vs[:, 1] - U[0]) * uu[0] + (vs[:, 2] - U[1]) * uu[1]
+			w = (vs[:, 1] - U[0]) * nn[0] + (vs[:, 2] - U[1]) * nn[1]
+			bad = (t > ta) & (t < tb) & (np.hypot (vs[:, 0], w) < rmin)
+			assert not bad.any (), 'state %.3f: %s passes through the strut' % (s, lab)
+	assert abs (float (V_['pad'][:, 2].min ()) - zs) < 1e-6
 
 	# ------------------------------------------------------------ the sheet, the nodes, the animation
-	pl.bake (part, 'leg_' + sz['id'], 1024, pl._work)
+	if not os.environ.get ('LEG_NOBAKE'): pl.bake (part, 'leg_' + sz['id'], 1024, pl._work)
 	part.hull_exempt = True
-	part.node ('mount', 'mount', (0, 0, 0), (0, -1, 0), g ('W') * 2, up=(0, 0, 1))
+	part.node ('mount', 'mount', (0, 0, 0), (0, -1, 0), g ('node'), up=(0, 0, 1))
 	part.touchdown ('foot', (0, sole[0], sole[1]))
-	part.pivot ('deploy', 'frame', ['frame', 'pad'], (0, H1[0], H1[1]), (1, 0, 0), angle=math.degrees (th1 - k.th0), range_=(0.0, 1.0))
+	part.pivot ('deploy', 'primary', ['primary', 'primary_marks'], (0, U[0], U[1]), (1, 0, 0), angle=math.degrees (th1 - th0), range_=(0.0, 1.0))
+	part.pivot ('deploy', 'pad', ['pad'], (0, B[0], B[1]), (1, 0, 0), angle=math.degrees (pad_turn), range_=(0.0, PAD_BY), parent='primary')
 	for i in range (PIECES):
-		p0, q0 = k.angles (knots[i]); p1, q1 = k.angles (knots[i + 1])
-		part.pivot ('deploy', 'upper%02d' % i, ['brace_upper'], (0, H2[0], H2[1]), (1, 0, 0), angle=math.degrees (p1 - p0), range_=(knots[i], knots[i + 1]))
-		# (the lower link's pieces are a chain under the frame, the link's group on the last one only: a group
-		# named by several components that share a parent would be given the parent's turn once for each)
-		part.pivot ('deploy', 'lower%02d' % i, ['brace_lower'] if i == PIECES - 1 else [], (0, C1[0], C1[1]), (1, 0, 0), angle=math.degrees (q1 - q0),
-			range_=(knots[i], knots[i + 1]), parent='frame' if i == 0 else 'lower%02d' % (i - 1))
+		# (the V turns about a fixed axis: its pieces all name its group. The carriage's pieces are a chain
+		# under the strut, its group on the last one only: a group named by several components that share a
+		# parent would be given the parent's turn once for each)
+		part.pivot ('deploy', 'brace%02d' % i, ['braces'], (0, HL[0], HL[1]), (1, 0, 0), angle=math.degrees (k.psi (knots[i + 1]) - k.psi (knots[i])), range_=(knots[i], knots[i + 1]))
+		dc = k.c (knots[i + 1]) - k.c (knots[i])
+		part.pivot ('deploy', 'carriage%02d' % i, ['carriage'] if i == PIECES - 1 else [], (0, P1[0], P1[1]), (1, 0, 0), shift=(0.0, u1[0] * dc, u1[1] * dc),
+			range_=(knots[i], knots[i + 1]), parent='primary' if i == 0 else 'carriage%02d' % (i - 1))
 
-	# collision shapes (deployed): the plate, the A-frame, the shock strut, the brace, the pad
-	part.hull_box ((-W - 0.022, -0.03, z0 - 0.022), (W + 0.022, yt + 0.02, z1 + 0.022))
+	# collision shapes (deployed): the three fittings, the strut, the two braces, the pad
+	part.hull ([(sx * (uw + 0.02), yy, U[1] + dz * (uz + 0.02)) for sx in (-1, 1) for yy in (-0.03, yt) for dz in (-1, 1)] +
+		[(sx * (xe + ew / 2), U[0] + dy * rboss, U[1] + dz * rboss) for sx in (-1, 1) for dy in (-1, 1) for dz in (-1, 1)])
+	for pts in foot_hull: part.hull (pts)
 	def P3 (x, q): return (x, q[0], q[1])
-	u = _dir (th1); n = (-u[1], u[0])
-	def fp (t, w): return _add (H1, _add (_mul (u, t), _mul (n, w)))
-	part.hull ([P3 (sx * (xh + rs), fp (0.0, w)) for sx in (-1, 1) for w in (-rs, rs)] + [P3 (sx * (xa + rs), fp (ta, w)) for sx in (-1, 1) for w in (-rs, rs)])
-	part.hull ([P3 (sx * rbar, fp (t, w)) for sx in (-1, 1) for w in (-rbar, rbar) for t in (ta, L - rball)])
-	ub = _dir (phi1); nb_ = (-ub[1], ub[0])
-	part.hull ([P3 (sx * (ux + ut / 2), _add (H2, _add (_mul (ub, t), _mul (nb_, w)))) for sx in (-1, 1) for w in (-bd / 2, bd / 2) for t in (0.0, a + b)])
-	part.hull ([(R * math.cos (2 * math.pi * i / 16), sole[0] + R * math.sin (2 * math.pi * i / 16), zz) for i in range (16) for zz in (zs + R * 0.26,)] +
-		[(R * 0.72 * math.cos (2 * math.pi * i / 16), sole[0] + R * 0.72 * math.sin (2 * math.pi * i / 16), zs) for i in range (16)] + [(0, B[0], B[1] + rball)])
+	nu = (-u1[1], u1[0])
+	def fp (t, w): return _add (U, _add (_mul (u1, t), _mul (nu, w)))
+	part.hull ([P3 (sx * ro, fp (t, w)) for sx in (-1, 1) for w in (-ro, ro) for t in (0.0, tg)] + [P3 (sx * rpis, fp (t, w)) for sx in (-1, 1) for w in (-rpis, rpis) for t in (tg, L)])
+	for sx in (-1, 1):
+		A3 = pl.Vector ((sx * xs, HL[0], HL[1])); T3 = pl.Vector ((sx * cx, P1[0], P1[1]))
+		part.hull ([tuple (q + pl.Vector ((dx * ra, dy * ns_[0] * ra, dy * ns_[1] * ra))) for q in (A3, T3) for dx in (-1, 1) for dy in (-1, 1)])
+	part.hull ([(R * math.cos (2 * math.pi * i / 16), sole[0] + R * math.sin (2 * math.pi * i / 16), zs + hr) for i in range (16)] +
+		[(R * 0.62 * math.cos (2 * math.pi * i / 16), sole[0] + R * 0.62 * math.sin (2 * math.pi * i / 16), zs) for i in range (16)] + [(0, B[0], B[1] + rball)])
 
-	# the numbers. Mass: 11 kg x (hinge to foot length [m]) squared (struts, brace and fittings sized by a load
-	# that grows with the leg's length squared), rounded to 5 kg. CG: deployed, 0.36 of the way from the main
-	# hinge to the foot (the plate and the brace near the hinge, the pad at the far end).
-	mass = 5.0 * round (11.0 * L * L / 5.0)
-	cgp = _add (H1, _mul (_sub (B, H1), 0.36))
+	# the numbers. Mass: 10 kg x (hinge to foot length [m]) squared (struts, braces and fittings sized by a load
+	# that grows with the leg's length squared), rounded to 5 kg. CG: deployed, 0.40 of the way from the upper
+	# hinge to the foot (the fittings and the braces near the host, the pad at the far end).
+	mass = 5.0 * round (10.0 * L * L / 5.0)
+	cgp = _add (U, _mul (_sub (B, U), 0.40))
 	# the touchdown spring: this leg's share of the ship (a quarter of 20 t, or of 5 t) sinks 'defl' at rest;
 	# damping 0.8 of critical for that mass
-	m = g ('mload')
-	stiff = m * 9.81 / g ('defl')
-	damp = 0.8 * 2.0 * math.sqrt (stiff * m)
+	ml = g ('mload')
+	stiff = ml * 9.81 / g ('defl')
+	damp = 0.8 * 2.0 * math.sqrt (stiff * ml)
 	return {
-		'mass': mass, 'massRule': '11 kg x (hinge-to-foot length %.2f m) squared' % L,
+		'mass': mass, 'massRule': '10 kg x (hinge-to-foot length %.2f m) squared' % L,
 		'cg': [0, pl.rnd (cgp[0], 2), pl.rnd (cgp[1], 2)], 'inertia': 'auto',
 		'structure': {'loadFactor': 6},
 		'touchdownSpec': {'stiffness': float ('%.3g' % stiff), 'damping': float ('%.3g' % damp), 'mu': 1.0},
 		'reach': {'out': sole[0], 'down': -sole[1]},
-		'mechanism': {'frameLength': pl.rnd (L, 4), 'upperLink': pl.rnd (a, 4), 'lowerLink': pl.rnd (b, 4), 'pieces': PIECES, 'kneeWithin': pl.rnd (worst, 4)},
+		'mechanism': {'strutLength': pl.rnd (L, 4), 'braceLength': pl.rnd (v, 4), 'carriageTravel': pl.rnd (c1 - k.c (0.0), 4), 'pieces': PIECES, 'pinWithin': pl.rnd (worst, 4),
+			'hullDiameter': sz['for'], 'braceSpread': pl.rnd (2 * xs, 3)},
 	}

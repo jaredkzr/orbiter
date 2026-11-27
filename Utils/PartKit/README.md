@@ -102,12 +102,26 @@ axis; reverse it (or `flip`) for an inner wall.
   part's family sheet and baked from their detailed twins (`bake (part,
   sheet, size, work)`): the twins are the pieces with their edges rounded
   (`bevel=`), plus bake-only detail (`part.add_high`: bolt heads, ribs,
-  weld beads). Baked: colour with crevice dirt and edge wear, normals,
+  weld beads). Baked: colour, normals,
   roughness, metalness, ambient occlusion. `partkit.py` composes the
   sheet's maps (`<sheet>.dds`, `_norm`, `_rghn`, `_metal`).
 - `plain (name, colour, alpha)`: untextured (glass).
 - `DECAL` with `decal_cyl`, `decal_flat`, `decal_patch`: marks from the
   decal sheet on quads lifted 3 mm off the skin.
+
+**Factory clean** (binding for the whole kit, the user's M1 review): every
+part looks new. `kitdefs.FACTORY_CLEAN` makes `partlib` ignore every
+zone's `dirt` and `wear`; builders add no soot, stain, scorch or frost
+decals, no charred or patchy tints, no chipped paint. Engines and thruster
+nozzles carry heat tint only. Richness comes from construction (seams,
+tapes, fasteners, brackets, lines, blankets, labels), material contrast
+(paint, bare metal, foil, cloth, glass), bevels and baked occlusion
+(`kitdefs.BAKED_AO`).
+
+**Looks:** a type's `looks` are whole variants of every size, one mesh
+each (`tank`: `painted`, the plain white default; `roll`, the same with
+black and white roll-pattern quarters on its skirts; `insulated`, sprayed
+foam). A marking scheme is a look of its own, never part of the default.
 
 **Animations** (`part.pivot`): the mesh is modelled in state 1. The game
 multiplies every component that names a group, each with its parent's
@@ -126,7 +140,9 @@ convex and cover the drawn mesh within 3 cm without standing 5 cm proud
 (`part.hull_exempt` for legs and trusses; `detail=True` pieces are not
 counted); a group stays under 65 000 vertices; triangle budgets by class;
 a thruster point lies on its nozzle's exit plane, a touchdown point on the
-foot; every texture is DDS with its maps; every source is in
+foot; no moving piece passes through a fixed one (each animation at nine
+states from 0 to 1: every moving group's vertices against the solid of
+every group the animation leaves alone, 1 cm inset); every texture is DDS with its maps; every source is in
 `Parts/Stock/CREDITS.md`.
 
 ## Textures
@@ -136,6 +152,8 @@ foot; every texture is DDS with its maps; every source is in
   `kit_composite`. u runs around a round part, v along it (stringers and
   tubes run along v).
 - Family sheets, baked: 2048 px for engines and pods, 1024 px otherwise.
+  A 2048 sheet's smoothness and metalness maps are written at 1024
+  (`kitdefs.SHEET_MAP_SIZE`): 9.6 MB a sheet, not 14.
 - `kit_decals` (2048 x 1024, DXT5): `kitdefs.DECALS`.
 - Formats: colour DXT1 (DXT5 with alpha), `_rghn` (smoothness) and `_metal`
   DXT1 read from green, `_norm` ATI2 with x along +u and y along +v. The

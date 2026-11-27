@@ -87,8 +87,17 @@ def decal_uv (name):
 	W, H = DECAL_SIZE
 	return ((x + 0.5) / W, (y + 0.5) / H, (x + w - 0.5) / W, (y + h - 0.5) / H)
 
+# The kit's finish (the M1 review): factory clean. Baked zones get no crevice
+# dirt and no edge wear (partlib ignores a zone's dirt and wear); engines keep
+# their heat tint; no soot, stain or scorch decals. Baked occlusion stays, as
+# shading, at this strength.
+FACTORY_CLEAN = True
+BAKED_AO = 0.55
+# a 2048 family sheet's smoothness and metalness maps are written at this size
+SHEET_MAP_SIZE = 1024
+
 # triangle budgets by class (2.3.2)
-BUDGET = {'small': (300, 5000), 'medium': (2000, 12000), 'hero': (8000, 30000)}
+BUDGET = {'small': (300, 5000), 'medium': (2000, 15000), 'hero': (8000, 30000)}   # (medium: 15 000 since the M1 review)
 MAX_GROUP_VERTICES = 65000
 
 # engine families (decision 3): Isp at sea level and in vacuum [s], throttle

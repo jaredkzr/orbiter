@@ -4,21 +4,24 @@
 """Crew pod: a three-seat conical capsule on the 2.0 m ring, with a 0.9 m
 ring forward (for a docking port or a parachute pack).
 
-An original, generic design, built as capsules are: an ablator heat shield
-of blocks with compression pads, nested in the aft ring frame; a charred
-shoulder; a conical pressure-vessel backshell under thermal protection
-panels (rows of coated panels with gap filler between them, plugged
-fasteners, tape over the main joints); a forward tunnel section; five
-framed windows with recessed glass (two forward-looking rendezvous windows
-in wedge recesses, two side windows, one in the hatch); a side hatch with
-its frame, hinges, latches and handle; four clusters of recessed, scarfed
-attitude thruster ports in heat-stained steel panels; an umbilical plate,
-vents, antenna patches, grab handles, a hatch lamp.
+An original, generic design in the manner of current crew capsules, new
+from the factory: a dark ablator heat shield of blocks with fine filled
+joints and compression pads, carried round a shallow shoulder in gores; a
+white conical backshell of a few large coated thermal panels of unequal
+sizes, their joints taped (the tape is the shell's own surface: the panels
+lie on it in the bake), a flush plug inside each corner; a band of
+reflective tape at the backshell's edge and at the forward bay's step; the
+forward bay's four light covers with two flush mortar covers; five windows
+with thin dark frames, flush, and recessed glass; a flush side hatch
+outlined by its joint, with a small window, latch points and a grab
+recess; four attitude thruster pods (three scarfed nozzles each in the
+floor of a shallow metal-lined pocket, heat-tinted lips); a thin umbilical
+plate, flush vents, antenna patches, two optical sensors, a hatch lamp.
 
 Everything except the joint rings, the glass and the decals is baked into
-the family sheet 'pod' (2048 px). The panels, fasteners, tape, shield
-blocks and bolt heads exist only in the bake; frames, hatch, ports,
-recesses and fittings are real geometry.
+the family sheet 'pod' (2048 px). The panels, plugs, tape, shield blocks
+and latch points exist only in the bake; frames, hatch, pockets, nozzles
+and fittings are real geometry.
 
 The surface is modelled flat and laid on the cone: Surf develops the cone
 into a plane (an isometry), Patch gives local metres about a point of it,
@@ -44,11 +47,13 @@ TYPE = {
 
 # what the construction and the surface finish were taken from (public domain, NASA; linked, not copied)
 REFS = [
-	('Apollo 11 command module lowered to the recovery ship\'s deck: flown backshell, windows, hatch, thruster ports', 'https://images.nasa.gov/details/S69-21294'),
-	('Apollo 9 command module in orbit: taped backshell, open hatch, window frames, handrails', 'https://images.nasa.gov/details/as09-20-3064'),
-	('Artemis II Orion after recovery: backshell panels, plugs, shoulder, window covers', 'https://images.nasa.gov/details/KSC-20260418-KED03-0002'),
-	('Gemini 12 during EVA: shingles, window recess, hatch edge, handrail', 'https://images.nasa.gov/details/s66-62920'),
-	('Orion heat shield: ablator, shoulder, compression pads', 'https://images.nasa.gov/details/jsc2022e044405'),
+	('Orion crew module in processing: white backshell panels, taped joints, thin black window frames', 'https://images.nasa.gov/details/KSC-20240223-PH-RNS01_0003'),
+	('Orion crew modules in the checkout building: proportions, shoulder, the new heat shield\'s edge', 'https://images.nasa.gov/details/KSC-20230623-PH-MBR01_0001'),
+	('Orion heat shield, new, on its stand: an even surface, a clean rim', 'https://images.nasa.gov/details/KSC-20220120-PH-FMX01_0063'),
+	('Crew capsule on its launcher at the pad: a white capsule at ship distance', 'https://images.nasa.gov/details/NHQ202005210010'),
+	('Crew capsule lifted at the port after its flight: the cone\'s shape, panel layout, windows, thruster pods', 'https://images.nasa.gov/details/KSC-20190309-PH_ILW01_0179'),
+	('Orion heat shield: ablator blocks, shoulder, compression pads', 'https://images.nasa.gov/details/jsc2022e044405'),
+	('Artemis II Orion after recovery: backshell panels, plugs, window frames', 'https://images.nasa.gov/details/KSC-20260418-KED03-0002'),
 ]
 
 def sizes ():
@@ -60,37 +65,30 @@ NOBAKE = bool (os.environ.get ('POD_NOBAKE'))
 # materials
 
 METAL = pl.shared ('kit_metal', (1, 1, 1), 'metal')
-SOOT = (0.60, 0.55, 0.49)
-def _tps (i, t):
-	return pl.zone ('base_paint', t, 'tps%d' % i, wear=0.55, wear_col=(0.33, 0.31, 0.28), wear_metal=0.0, dirt=0.7, rough=0.10,
-		grad=(1.05, 0.28, tuple (a * b for a, b in zip (t, SOOT))))
-# (the thermal panels: each a shade of its own, as coated tiles and blankets differ batch to batch)
-TPS = [_tps (i, t) for i, t in enumerate (((0.80, 0.80, 0.78), (0.74, 0.73, 0.70), (0.68, 0.69, 0.70), (0.84, 0.83, 0.80), (0.76, 0.74, 0.68),
-	(0.62, 0.62, 0.61), (0.71, 0.70, 0.66), (0.78, 0.79, 0.80), (0.52, 0.52, 0.52)))]
-PATCH = pl.zone ('base_cloth', (0.92, 0.91, 0.88), 'patch', dirt=0.6)
-GAP = pl.zone ('base_rubber', (4.2, 3.9, 3.5), 'gap', dirt=0.6)
-PLUG = pl.zone ('base_paint', (0.56, 0.56, 0.55), 'plug', dirt=0.5, grad=(1.05, 0.28, (0.36, 0.33, 0.30)))
-TAPE = pl.zone ('base_metal', (0.93, 0.93, 0.95), 'tape', rough=0.10, dirt=0.35)
-FRAME = pl.zone ('base_metal', (0.60, 0.61, 0.64), 'frame', wear=0.5, dirt=0.7, rough=0.12)
-STEEL = pl.zone ('base_steel', (1.05, 0.92, 0.80), 'thruster_plate', dirt=0.8, wear=0.3)
-LIP = pl.zone ('base_steel', (0.75, 0.62, 0.55), 'lip', dirt=0.8, wear=0.5)
-NOZ = pl.zone ('base_steel', (0.30, 0.26, 0.24), 'nozzle', dirt=0.9, rough=0.3)
-ABL = pl.zone ('base_ablator', (0.66, 0.63, 0.60), 'ablator', dirt=0.6)
-ABL2 = pl.zone ('base_ablator', (0.52, 0.50, 0.49), 'ablator2', dirt=0.6)
-SHO = pl.zone ('base_ablator', (0.74, 0.66, 0.60), 'shoulder', dirt=0.7, grad=(0.07, 0.25, (0.58, 0.54, 0.52)))
-PAD = pl.zone ('base_composite', (2.2, 2.2, 2.2), 'pad', dirt=0.6)
-DOOR = pl.zone ('base_paint', (0.84, 0.84, 0.83), 'door', wear=0.5, dirt=0.7, rough=0.04)
-DOOR2 = pl.zone ('base_paint', (0.77, 0.77, 0.77), 'door2', wear=0.5, dirt=0.7, rough=0.04)
-SEAL = pl.zone ('base_rubber', (1.0, 1.0, 1.0), 'seal', dirt=0.4)
-INT = pl.zone ('base_rubber', (0.7, 0.75, 0.9), 'inside', dirt=0.0)
-HANDLE = pl.shared ('kit_metal', (0.86, 0.72, 0.40), 'handle')    # (shared: thin detail the hulls need not cover keeps its flag only outside the bake)
-ANT = pl.zone ('base_cloth', (0.84, 0.75, 0.58), 'antenna', dirt=0.6)
-TUN = pl.zone ('base_paint', (0.44, 0.45, 0.47), 'tunnel', wear=0.6, dirt=0.7, rough=0.08)
-TUN2 = pl.zone ('base_paint', (0.30, 0.31, 0.33), 'tunnel2', wear=0.6, dirt=0.7, rough=0.08)
-DECK = pl.zone ('base_metal', (0.45, 0.46, 0.48), 'deck', dirt=0.7, rough=0.2, wear=0.3)
-CONN = pl.zone ('base_metal', (0.80, 0.76, 0.62), 'connector', dirt=0.8, wear=0.3)
-RED = pl.zone ('base_paint', (0.62, 0.10, 0.07), 'red', wear=0.5, dirt=0.5)
-GLASS = pl.plain ('glass', (0.045, 0.06, 0.075), alpha=0.55, power=90.0)
+# (the thermal panels: white, each batch of coating a hair different)
+TPS = [pl.zone ('base_paint', t, 'tps%d' % i, rough=0.06) for i, t in enumerate (((0.93, 0.93, 0.92), (0.905, 0.91, 0.91), (0.945, 0.94, 0.93), (0.92, 0.92, 0.925)))]
+SEAM = pl.zone ('base_paint', (0.69, 0.70, 0.72), 'seam', rough=-0.15)         # satin tape over the panel joints (not metal: the sheet's metal map is too coarse for a line this fine)
+FOIL = pl.zone ('base_paint', (0.95, 0.95, 0.97), 'foil', rough=-0.3, metal=0.35)   # reflective tape: smooth (brushed metal read as streaks)
+PLUG = pl.zone ('base_paint', (0.80, 0.80, 0.80), 'plug')
+DOOR = pl.zone ('base_paint', (0.935, 0.935, 0.93), 'door', rough=0.04)
+SEAL = pl.zone ('base_rubber', (0.6, 0.6, 0.6), 'seal')
+WFR = pl.zone ('base_metal', (0.13, 0.13, 0.14), 'frame', rough=0.05)          # black anodised
+REV = pl.zone ('base_paint', (0.10, 0.10, 0.11), 'reveal')
+INT = pl.zone ('base_rubber', (0.7, 0.75, 0.9), 'inside')
+PODM = pl.zone ('base_metal', (0.88, 0.88, 0.90), 'pod_metal', rough=0.10, metal=0.5)   # satin machined metal
+POCK = pl.zone ('base_paint', (0.89, 0.89, 0.885), 'pocket', rough=0.06)        # the thruster pockets' coated liner
+LATCH = pl.zone ('base_metal', (0.30, 0.30, 0.32), 'latch')
+LIP = pl.zone ('base_steel', (1.30, 1.12, 0.85), 'lip')                        # heat tint: straw
+NOZ = pl.zone ('base_steel', (0.66, 0.58, 0.64), 'nozzle', rough=0.15)         # ... to a dull blue-brown inside
+CONN = pl.zone ('base_metal', (0.92, 0.92, 0.94), 'connector')
+ANT = pl.zone ('base_cloth', (0.86, 0.85, 0.80), 'antenna')
+OPT = pl.zone ('base_paint', (0.03, 0.035, 0.05), 'optic', rough=-0.45)
+ABL = pl.zone ('base_ablator', (0.25, 0.275, 0.31), 'ablator')                 # new ablator: an even dark grey
+ABL2 = pl.zone ('base_ablator', (0.22, 0.245, 0.28), 'ablator2')
+SGAP = pl.zone ('base_rubber', (2.2, 2.2, 2.2), 'shield_joint')                # the filler in the shield's joints
+PAD = pl.zone ('base_composite', (1.6, 1.6, 1.6), 'pad')
+DECK = pl.zone ('base_metal', (0.62, 0.63, 0.65), 'deck', rough=0.2)
+GLASS = pl.plain ('glass', (0.03, 0.04, 0.055), alpha=0.6, power=90.0)
 LENS = pl.plain ('lens', (0.95, 0.93, 0.85), power=80.0, emissive=(0.35, 0.33, 0.28))
 
 
@@ -134,7 +132,11 @@ class Patch:
 	def __call__ (p, x, y, h=0.0): return p.s.P (*p.azz (x, y), h)
 	def to (p, outline, ref):
 		"""an outline of this patch in the surface's plane about ref"""
-		return [p.s.dev (*p.azz (x, y), ref) for x, y in outline]
+		out = []
+		for x, y in outline:
+			az, z = p.azz (x, y)
+			out.append (p.s.dev (ref + ((az - ref + 180.0) % 360.0 - 180.0), z, ref))   # (the nearer way round)
+		return out
 	def frame (p, x=0.0, y=0.0, h=0.0, turn=0.0):
 		"""the matrix placing a rigid shape built in (x right, y up, z out) at a point; turn [deg] about z first"""
 		e = 1e-3
@@ -405,12 +407,14 @@ def planar_uv (bm, off=(0.0, 0.0)):
 # ----------------------------------------------------------------------
 # the pod
 
-Z_CONE0, R_CONE0 = 0.25, 1.022
-Z_CONE1, R_CONE1 = 1.80, 0.50
-R_TUN, Z_TUN0, Z_TUN1 = 0.45, 1.845, 2.38
+Z_CONE0, R_CONE0 = 0.27, 1.026       # the backshell: a 16 degree cone ...
+Z_CONE1, R_CONE1 = 1.74, 0.600
+Z_FWD0, R_FWD0 = 1.764, 0.585        # ... and the forward bay's covers, a little steeper, up to the 0.9 m ring
+Z_FWD1, R_FWD1 = 2.38, 0.45
 LEN = 2.45
-PANEL_H = 0.004      # the thermal panels' height over the shell (in the bake)
-GAPW = 0.009         # the joint between panels
+PANEL_H = 0.0012     # the thermal panels' height over the shell (in the bake)
+SEAMW = 0.008        # the taped joint between panels
+SGAPW = 0.006        # the joint between the shield's blocks
 
 def azrect (surf, ref, a0, a1, z0, z1, da=2.8125):
 	"""the outline of a station band between two azimuths, in the plane about ref"""
@@ -429,13 +433,23 @@ def azgrid (surf, ref, a0, a1, z0, z1, da=2.8125, dz=0.06):
 def slab (surf, a0, a1, z0, z1, h, holes=(), da=2.8125, base=-0.001):
 	"""a bake-only panel on a station band: holes are (patch, outline) pairs"""
 	ref = (a0 + a1) / 2
-	hs = [p.to (o, ref) for p, o in holes if abs ((p.az - ref + 180.0) % 360.0 - 180.0) < (a1 - a0) / 2 + 60.0]
+	hs = [p.to (o, ref) for p, o in holes if p.s is surf and abs ((p.az - ref + 180.0) % 360.0 - 180.0) < (a1 - a0) / 2 + 60.0]
 	return region (surf.at (ref), azrect (surf, ref, a0, a1, z0, z1, da), hs, azgrid (surf, ref, a0, a1, z0, z1, da), h=h, skirt=h - base, tol=0.012)
 
+class Sub:
+	"""a patch about another point of itself"""
+	def __init__ (s, p, dx, dy): s.p, s.dx, s.dy = p, dx, dy
+	def __call__ (s, x, y, h=0.0): return s.p (x + s.dx, y + s.dy, h)
+
+class Off:
+	"""a patch seen from a floor sunk by d under the surface"""
+	def __init__ (s, p, d): s.p, s.d = p, d
+	def __call__ (s, x, y, h=0.0): return s.p (x, y, h - s.d)
+	def dir (s, x, y, v): return s.p.dir (x, y, v)
+
 def build (part, sz, look):
-	rng = random.Random (20)
 	cone = Surf (R_CONE0, Z_CONE0, R_CONE1, Z_CONE1)
-	tun = Surf (R_TUN, Z_TUN0, R_TUN, Z_TUN1)
+	fwd = Surf (R_FWD0, Z_FWD0, R_FWD1, Z_FWD1)
 	keep = []      # (patch, outline): where the thermal panels are cut away
 	holes = []     # (patch, outline): openings in the shell
 	highs = []     # (bmesh, material): bake-only detail
@@ -446,8 +460,8 @@ def build (part, sz, look):
 		part.add (ring, METAL, 'rings')
 		part.add (bolts, METAL, 'ring_bolts', lod=False)
 
-	# ---- the heat shield: a spherical cap inside the aft ring, blocks of ablator with gap filler between
-	# them, six compression pads; its shoulder comes up to the ring's flange
+	# ---- the heat shield: a spherical cap inside the aft ring, blocks of new ablator with fine filled
+	# joints, six compression pads; its rim comes up to the ring's flange
 	RC, ZS = 2.775, -0.17
 	def capz (r): return ZS + RC - math.sqrt (RC * RC - r * r)
 	def fsh (x, y, h=0.0):
@@ -456,39 +470,38 @@ def build (part, sz, look):
 		return Vector ((x, y, capz (r))) + n * h
 	prof = [(0.0, ZS)] + [(r, capz (r)) for r in (0.12, 0.25, 0.38, 0.50, 0.62, 0.72, 0.81, 0.88)]
 	sh = planar_uv (pl.lathe (prof, 64))
-	part.add (setdens (sh, 0.75), GAP, 'shield', smooth=60)
-	# (the shoulder: a tight turn up to the flange's inner edge)
+	part.add (setdens (sh, 0.75), SGAP, 'shield', smooth=60)
 	z88 = capz (0.88)
 	rim = [(0.88, z88), (0.905, z88 + 0.008), (0.925, z88 + 0.025), (0.936, z88 + 0.05), (0.939, 0.024)]
 	part.add (setdens (pl.lathe (rim, 64, sectors=2), 0.75), ABL2, 'shield', smooth=60, bevel=0.003)
 	pads = [(0.74 * math.cos (math.radians (a)), 0.74 * math.sin (math.radians (a))) for a in range (30, 390, 60)]
 	padholes = [oval (0.062, 0.062, 20, x, y) for x, y in pads]
-	def block (r0, r1, a0, a1, mat, hh=0.005):
-		g = GAPW / 2
+	def block (r0, r1, a0, a1, mat, hh=0.004):
+		g = SGAPW / 2
 		da0, da1 = math.degrees (g / max (r0, 0.05)), math.degrees (g / r1)
 		n = max (2, round ((a1 - a0) / 3.0))
 		out = [((r1 - g) * math.cos (math.radians (a0 + da1 + (a1 - a0 - 2 * da1) * i / n)), (r1 - g) * math.sin (math.radians (a0 + da1 + (a1 - a0 - 2 * da1) * i / n))) for i in range (n + 1)]
 		if r0 > 0: out += [((r0 + g) * math.cos (math.radians (a1 - da0 - (a1 - a0 - 2 * da0) * i / n)), (r0 + g) * math.sin (math.radians (a1 - da0 - (a1 - a0 - 2 * da0) * i / n))) for i in range (n + 1)]
 		b = bbox (out)
 		highs.append ((region (fsh, out, padholes, grid (b[0], b[1], b[2], b[3], 0.06), h=hh, skirt=hh + 0.001, tol=0.015), mat))
-	block (0.0, 0.17, 0.0, 360.0, ABL)
-	for r0, r1, cnt, off in ((0.17, 0.42, 8, 0.0), (0.42, 0.66, 14, 9.0), (0.66, 0.875, 20, 3.0)):
+	block (0.0, 0.19, 0.0, 360.0, ABL)
+	for r0, r1, cnt, off in ((0.19, 0.45, 6, 0.0), (0.45, 0.68, 10, 11.0), (0.68, 0.875, 14, 4.0)):
 		for i in range (cnt):
-			block (r0, r1, off + 360.0 * i / cnt, off + 360.0 * (i + 1) / cnt, ABL if rng.random () < 0.6 else ABL2)
+			block (r0, r1, off + 360.0 * i / cnt, off + 360.0 * (i + 1) / cnt, ABL if (i * 7 + cnt) % 3 else ABL2)
 	for x, y in pads:
-		p = pl.lathe ([(0.055, -0.002), (0.055, 0.004), (0.040, 0.004), (0.040, 0.0015), (0.012, 0.0015), (0.012, 0.004), (0.0, 0.004)], 20)
+		p = pl.lathe ([(0.055, -0.002), (0.055, 0.003), (0.040, 0.003), (0.040, 0.0015), (0.012, 0.0015), (0.012, 0.003), (0.0, 0.003)], 20)
 		highs.append ((drape (pl.move (p, (x, y, 0)), fsh), PAD))
 
-	# ---- the shoulder: charred ablator from the ring's lip to the backshell's edge
-	sho = [(1.0, 0.07), (1.016, 0.095), (1.032, 0.14), (1.040, 0.19), (1.037, 0.232), (1.034, 0.25), (R_CONE0, Z_CONE0)]
-	part.add (pl.lathe (sho, 64, sectors=4), GAP, 'shoulder', smooth=50)
+	# ---- the shoulder: the shield's ablator carried round a shallow curve from the ring's lip to the
+	# backshell's edge, in twelve gores
+	sho = [(1.0, 0.07), (1.014, 0.088), (1.028, 0.118), (1.037, 0.155), (1.040, 0.195), (1.037, 0.235), (1.031, 0.255), (R_CONE0, Z_CONE0)]
+	part.add (pl.lathe (sho, 64, sectors=4), SGAP, 'shoulder', smooth=50)
 	def fsho (a0, a1, lift):
-		"""a shoulder segment (bake only)"""
-		g = math.degrees (GAPW / 2 / 1.03)
-		pr = [(r + lift * 0.97, z + lift * 0.2) for r, z in sho[:6]]
-		pr = [(pr[0][0] - lift - 0.001, pr[0][1] + 0.004)] + [(pr[0][0], pr[0][1] + 0.004)] + pr[1:-1] + [(pr[-1][0], pr[-1][1] - 0.004), (pr[-1][0] - lift - 0.001, pr[-1][1] - 0.004)]
+		"""a shoulder gore (bake only)"""
+		g = math.degrees (SGAPW / 2 / 1.03)
+		pr = [(r + lift * 0.97, z + lift * 0.2) for r, z in sho[:-1]]
+		pr = [(pr[0][0] - lift - 0.001, pr[0][1] + 0.004)] + [(pr[0][0], pr[0][1] + 0.004)] + pr[1:-1] + [(pr[-1][0], pr[-1][1] - 0.003), (pr[-1][0] - lift - 0.001, pr[-1][1] - 0.003)]
 		b = pl.lathe (pr, max (2, round ((a1 - a0) / 2.8125)), a0=a0 + g, a1=a1 - g)
-		# (its two ends)
 		ends = []
 		for a in (a0 + g, a1 - g):
 			c, s = math.cos (math.radians (a)), math.sin (math.radians (a))
@@ -499,58 +512,62 @@ def build (part, sz, look):
 			ends.append (e)
 		bmesh.ops.reverse_faces (ends[1], faces=ends[1].faces[:])
 		return weld (pl.join (b, *ends))
-	for i in range (16):
-		highs.append ((fsho (11.25 + 22.5 * i, 11.25 + 22.5 * (i + 1), 0.005), SHO))
-	# (plugs over the shield's tie bolts)
-	highs.append ((pl.ring_of (16, lambda i, a: pl.move (pl.rot (pl.lathe ([(0.022, 0.0), (0.022, 0.0085), (0.016, 0.0085), (0.016, 0.006), (0.0, 0.006)], 12), 'y', 90), (1.036, 0, 0.165)), a0=0.0), PAD))
+	for i in range (12):
+		highs.append ((fsho (7.5 + 30.0 * i, 7.5 + 30.0 * (i + 1), 0.004), ABL if i % 4 else ABL2))
 
 	# ---- features of the backshell (patches)
-	hatch = Patch (cone, 90.0, 0.94)
-	DW, DH, DR = 0.62, 0.70, 0.12
-	door_o = rrect (DW, DH, DR, 5, 6, 8)
-	seat_o = rrect (DW + 0.030, DH + 0.030, DR + 0.015, 5, 6, 8)
-	hframe_o = rrect (DW + 0.128, DH + 0.128, DR + 0.064, 5, 6, 8)
+	hatch = Patch (cone, 90.0, 0.95)
+	DW, DH, DR = 0.60, 0.68, 0.15
+	door_o = rrect (DW, DH, DR, 6, 6, 8)
+	seat_o = rrect (DW + 0.012, DH + 0.012, DR + 0.006, 6, 6, 8)
 	holes.append ((hatch, seat_o))
-	keep.append ((hatch, rrect (DW + 0.136, DH + 0.136, DR + 0.068, 5, 6, 8)))
+	keep.append ((hatch, rrect (DW + 0.024, DH + 0.024, DR + 0.012, 6, 6, 8)))
 
-	# windows: (patch, glass outline, kind)
-	FW = 0.045     # a window frame's width
+	# windows: (patch, glass (width, height, corner), kind)
+	FW = 0.012     # a window frame's width
 	windows = []
-	for az in (22.5, 157.5):
-		windows.append ((Patch (cone, az, 1.02), (0.24, 0.24, 0.07), 'side'))
-	for az in (60.0, 120.0):
-		windows.append ((Patch (cone, az, 1.56), (0.21, 0.28, 0.06), 'fwd'))
+	for az in (15.0, 165.0):
+		windows.append ((Patch (cone, az, 1.00), (0.25, 0.25, 0.085), 'side'))
+	for az in (50.0, 130.0):
+		windows.append ((Patch (cone, az, 1.36), (0.24, 0.31, 0.09), 'fwd'))
 	for wp, (w, h, r), kind in windows:
-		holes.append ((wp, rrect (w + 0.03, h + 0.03, r + 0.015, 4, 3, 3)))
-		keep.append ((wp, rrect (w + 2 * FW + 0.008, h + 2 * FW + 0.008, r + FW + 0.004, 4, 3, 3)))
+		holes.append ((wp, rrect (w + 0.006, h + 0.006, r + 0.003, 5, 3, 3)))
+		keep.append ((wp, rrect (w + 2 * FW + 0.006, h + 2 * FW + 0.006, r + FW + 0.003, 5, 3, 3)))
 
-	# thruster clusters: three scarfed ports each in a steel panel
-	RE, RT, NL = 0.050, 0.016, 0.15      # exit radius, throat radius, nozzle length
+	# thruster pods: three scarfed nozzles each in the floor of a shallow pocket
+	RE, RT, NL = 0.042, 0.014, 0.13      # exit radius, throat radius, nozzle length
+	PKW, PKH, DP = 0.47, 0.25, 0.018     # the pocket's mouth and depth
+	pk_o = rrect (PKW, PKH, 0.07, 5, 6, 3)
+	fl_o = rrect (PKW - 0.044, PKH - 0.044, 0.05, 5, 6, 3)
+	trim_o = rrect (PKW + 0.010, PKH + 0.010, 0.075, 5, 6, 3)
 	clusters = []
 	for k, az in enumerate ((45.0, 135.0, 225.0, 315.0)):
 		cp = Patch (cone, az, 0.485)
-		ports = [(-0.125, 0.015, 180.0, 42.0), (0.125, 0.015, 0.0, 42.0), (0.0, -0.055, 270.0, 28.0)]   # x, y, cant direction [deg from +x], cant
+		ports = [(-0.118, 0.014, 180.0, 42.0), (0.118, 0.014, 0.0, 42.0), (0.0, -0.045, 270.0, 28.0)]   # x, y, cant direction [deg from +x], cant
 		clusters.append ((k, cp, ports))
-		plate_o = rrect (0.50, 0.29, 0.07, 5, 6, 3)
-		keep.append ((cp, rrect (0.510, 0.300, 0.075, 5, 6, 3)))
-		for x, y, cd, cant in ports:
-			a = RE / math.cos (math.radians (cant))
-			holes.append ((cp, oval (a + 0.008, RE + 0.008, 20, x, y, cd)))
+		holes.append ((cp, pk_o))
+		keep.append ((cp, rrect (PKW + 0.016, PKH + 0.016, 0.078, 5, 6, 3)))
 
-	# the umbilical plate, vents, antenna patches
+	# the umbilical plate, vents, antenna patches, optical sensors, the hatch lamp
 	umb = Patch (cone, 270.0, 0.50)
-	umb_o = rrect (0.34, 0.22, 0.03, 3, 5, 3)
-	keep.append ((umb, rrect (0.348, 0.228, 0.034, 3, 5, 3)))
-	vents = [Patch (cone, 200.0, 1.40), Patch (cone, 340.0, 1.40), Patch (cone, 247.5, 0.98), Patch (cone, 292.5, 0.98)]
+	umb_o = rrect (0.30, 0.18, 0.03, 3, 5, 3)
+	keep.append ((umb, rrect (0.308, 0.188, 0.034, 3, 5, 3)))
+	vents = [Patch (cone, 196.0, 1.50), Patch (cone, 344.0, 1.46), Patch (cone, 238.0, 0.93), Patch (cone, 304.0, 0.97)]
 	for vp in vents:
-		holes.append ((vp, oval (0.034, 0.034, 16)))
-		keep.append ((vp, oval (0.058, 0.058, 20)))
-	ants = [Patch (cone, 0.0, 1.50), Patch (cone, 180.0, 1.50), Patch (cone, 270.0, 1.47)]
-	for ap in ants: keep.append ((ap, rrect (0.228, 0.228, 0.034, 3, 3, 3)))
-	lamp = Patch (cone, 90.0, 1.405)
-	keep.append ((lamp, rrect (0.108, 0.068, 0.012, 2, 2, 2)))
+		holes.append ((vp, oval (0.022, 0.022, 16)))
+		keep.append ((vp, oval (0.035, 0.035, 20)))
+	ants = [(Patch (cone, 0.0, 1.50), (0.20, 0.13)), (Patch (cone, 180.0, 1.14), (0.14, 0.20)), (Patch (cone, 266.0, 1.48), (0.16, 0.16))]
+	for ap, (w, h) in ants: keep.append ((ap, rrect (w + 0.008, h + 0.008, 0.029, 3, 3, 3)))
+	optics = [Patch (cone, 322.5, 1.50), Patch (cone, 314.0, 1.50)]
+	for op in optics: keep.append ((op, oval (0.043, 0.043, 20)))
+	lamp = Patch (cone, 90.0, 1.37)
+	# (flush service panels: a fine joint, a plug inside each corner)
+	access = [(Patch (cone, 224.0, 1.00), (0.24, 0.17)), (Patch (cone, 300.0, 1.44), (0.15, 0.20)), (Patch (cone, 186.0, 0.55), (0.20, 0.13)), (Patch (cone, 2.0, 0.56), (0.16, 0.18))]
+	for sp, (w, h) in access: keep.append ((sp, rrect (w + 0.008, h + 0.008, 0.024, 3, 3, 3)))
+	keep.append ((lamp, rrect (0.078, 0.048, 0.012, 2, 2, 2)))
 
-	# ---- the backshell's shell: one triangulation of the developed cone, the openings cut out
+	# ---- the backshell's shell: one triangulation of the developed cone, the openings cut out. Its
+	# surface is the joints' tape: the panels lie on it (bake only)
 	REF = 112.5
 	NZ = 16
 	zs = [Z_CONE0 + (Z_CONE1 - Z_CONE0) * k / NZ for k in range (NZ + 1)]
@@ -567,138 +584,98 @@ def build (part, sz, look):
 		return (u + 10.0 * s, v)
 	shell = region (cone.at (REF), outer, [p.to (o, REF) for p, o in holes], pts, lines=lines, uvf=shell_uv, tol=0.022)
 	weld (shell)
-	part.add (shell, GAP, 'shell', smooth=40)
+	part.add (shell, SEAM, 'shell', smooth=40)
 
-	# ---- the thermal panels (bake only): three rows, each panel a tint of its own, plugged fasteners
-	zr = [0.292, 0.50, 0.70, 0.93, 1.16, 1.38, 1.59, 1.795]
-	rows = [(zr[i], zr[i + 1], cnt, off) for i, (cnt, off) in enumerate (((20, 0.0), (18, 7.0), (16, 11.25), (14, 3.0), (12, 15.0), (12, 0.0), (10, 12.0)))]
-	plugs, patches = [], []
-	for ri, (z0, z1, cnt, a00) in enumerate (rows):
-		for i in range (cnt):
-			b0, b1 = a00 + 360.0 * i / cnt, a00 + 360.0 * (i + 1) / cnt
-			g0 = math.degrees (GAPW / 2 / cone.r ((z0 + z1) / 2))
-			zz0, zz1 = z0 + GAPW / 2, z1 - GAPW / 2
-			# (most panels are of the common shades; a few are darker or newer)
-			mat = TPS[rng.randrange (5)] if rng.random () < 0.78 else TPS[5 + rng.randrange (4)]
-			highs.append ((slab (cone, b0 + g0, b1 - g0, zz0, zz1, PANEL_H, keep), mat))
-			# fasteners: plugged holes inside the corners and at mid-length
-			ref = (b0 + b1) / 2
-			kh = [p.to (o, ref) for p, o in keep if abs ((p.az - ref + 180.0) % 360.0 - 180.0) < 90.0]
-			m = 0.035
-			ma = math.degrees (m / cone.r ((z0 + z1) / 2))
-			cand = [(aa, zz) for zz in (z0 + m, z1 - m) for aa in (b0 + ma, (b0 + b1) / 2, b1 - ma)]
-			for aa, zz in cand:
-				d = cone.dev (aa, zz, ref)
-				if any (inside (d, o) or min ((d[0] - q[0]) ** 2 + (d[1] - q[1]) ** 2 for q in o) < 0.012 ** 2 for o in kh): continue
-				plugs.append ((aa, zz))
-			# (a repair patch on some)
-			if rng.random () < 0.16:
-				pa, pz = b0 + (b1 - b0) * rng.uniform (0.3, 0.7), z0 + (z1 - z0) * rng.uniform (0.35, 0.65)
-				pp = Patch (cone, pa, pz)
-				o = rrect (rng.uniform (0.06, 0.12), rng.uniform (0.05, 0.09), 0.008, 2, 2, 2)
-				d = [pp.to (o, ref)]
-				if not any (inside (q, k_) for q in d[0] for k_ in kh) and not any (inside (q, d[0]) for k_ in kh for q in k_):
-					highs.append ((plate (pp, o, PANEL_H + 0.0012, PANEL_H - 0.0005), PATCH))
-	pb = []
-	for aa, zz in plugs:
-		b = pl.lathe ([(0.0085, 0.0), (0.0085, 0.0016), (0.0050, 0.0016), (0.0050, 0.0006), (0.0, 0.0006)], 8)
-		M = Patch (cone, aa, zz).frame (0, 0, PANEL_H)
-		pb.append (pl.transform (b, M))
-	highs.append ((pl.join (*pb), PLUG))
-	# tape over two of the row joints, in lengths that overlap (cut away round the hatch and the windows)
-	for zt in (0.70, 1.16):
-		n = 6
-		for i in range (n):
-			b0, b1 = 360.0 * i / n + 17.0, 360.0 * (i + 1) / n + 17.6
-			highs.append ((slab (cone, b0, b1, zt - 0.024 - 0.002 * (i % 2), zt + 0.024 + 0.003 * (i % 2), PANEL_H + 0.0012 + 0.0006 * (i % 2), keep, base=PANEL_H - 0.001), TAPE))
-	# ... and at the backshell's edge above the shoulder
-	for i in range (6):
-		highs.append ((slab (cone, 60.0 * i, 60.0 * i + 60.4, 0.252, 0.288 + 0.002 * (i % 2), PANEL_H + 0.0012 + 0.0006 * (i % 2), base=-0.001), TAPE))
+	# ---- the thermal panels (bake only): a few large coated panels of unequal sizes, their joints taped;
+	# a flush fastener plug inside each corner
+	ZB, ZT = 0.338, Z_CONE1 - 0.004
+	layout = [   # a sector's azimuths, then its rows: (z0, z1, [azimuth breaks])
+		(30.0, 150.0, [(ZB, 0.74, [30.0, 90.0, 150.0]), (0.74, ZT, [30.0, 64.0, 116.0, 150.0])]),
+		(150.0, 210.0, [(ZB, 0.80, [150.0, 210.0]), (0.80, 1.38, [150.0, 210.0]), (1.38, ZT, [150.0, 210.0])]),
+		(210.0, 330.0, [(ZB, 0.70, [210.0, 246.0, 294.0, 330.0]), (0.70, 1.20, [210.0, 262.0, 330.0]), (1.20, ZT, [210.0, 286.0, 330.0])]),
+		(330.0, 390.0, [(ZB, 0.80, [330.0, 390.0]), (0.80, 1.25, [330.0, 390.0]), (1.25, ZT, [330.0, 390.0])]),
+	]
+	plugs = []
+	def panel (surf, b0, b1, z0, z1, mat, kp, m=0.045):
+		g0 = math.degrees (SEAMW / 2 / surf.r ((z0 + z1) / 2))
+		highs.append ((slab (surf, b0 + g0, b1 - g0, z0 + SEAMW / 2, z1 - SEAMW / 2, PANEL_H, kp), mat))
+		ref = (b0 + b1) / 2
+		kh = [p.to (o, ref) for p, o in kp if p.s is surf and abs ((p.az - ref + 180.0) % 360.0 - 180.0) < 100.0]
+		cand = []
+		for zz in (z0 + m, z1 - m):
+			ma = math.degrees (m / surf.r (zz))
+			cand += [(b0 + ma, zz), (b1 - ma, zz)]
+			if math.radians (b1 - b0) * surf.r (zz) > 0.75: cand.append (((b0 + b1) / 2, zz))
+		if z1 - z0 > 0.75:
+			ma = math.degrees (m / surf.r ((z0 + z1) / 2))
+			cand += [(b0 + ma, (z0 + z1) / 2), (b1 - ma, (z0 + z1) / 2)]
+		for aa, zz in cand:
+			d = surf.dev (aa, zz, ref)
+			if any (inside (d, o) or min ((d[0] - q[0]) ** 2 + (d[1] - q[1]) ** 2 for q in o) < 0.02 ** 2 for o in kh): continue
+			plugs.append ((surf, aa, zz))
+	n = 0
+	for s0, s1, rows in layout:
+		for z0, z1, br in rows:
+			for b0, b1 in zip (br[:-1], br[1:]):
+				panel (cone, b0, b1, z0, z1, TPS[(n * 3 + n // 4) % len (TPS)], keep)
+				n += 1
+	# a band of reflective tape at the backshell's edge above the shoulder, in lengths that overlap
+	for i in range (5):
+		highs.append ((slab (cone, 72.0 * i + 20.0, 72.0 * i + 92.3, Z_CONE0 + 0.003, ZB - 0.004 + 0.001 * (i % 2), PANEL_H + 0.0003 * (i % 2), base=-0.001), FOIL))
 
-	# ---- the hatch
+	# ---- the hatch: a flush door outlined by its joint; a small window, latch points, a grab recess
 	f = hatch
-	part.add (weld (pl.join (loft (f, seat_o, 0.0, seat_o, -0.036, 'in', dens=0.6), loft (f, seat_o, -0.036, rrect (DW - 0.06, DH - 0.06, DR - 0.03, 5, 6, 8), -0.036, 'up', dens=0.6))),
+	part.add (weld (pl.join (loft (f, seat_o, 0.0, seat_o, -0.030, 'in', dens=0.6), loft (f, seat_o, -0.030, rrect (DW - 0.05, DH - 0.05, DR - 0.025, 6, 6, 8), -0.030, 'up', dens=0.6))),
 		SEAL, 'hatch_seat', smooth=40)
-	hw = (0.0, 0.135)                         # the hatch window's centre
-	WR = 0.092                                # its glass radius
-	hd = (0.17, -0.13)                        # the handle's dish
-	win_o = oval (WR + 0.012, WR + 0.012, 28, *hw)
-	dish_o = oval (0.068, 0.068, 20, *hd)
+	hw = (0.0, 0.13)                          # the hatch window's centre
+	WR = 0.080                                # its glass radius
+	gc = (0.17, -0.20)                        # the grab recess
+	win_o = oval (WR + 0.004, WR + 0.004, 28, *hw)
+	grab_o = rrect (0.13, 0.055, 0.022, 3, 3, 2, *gc)
+	grab_i = rrect (0.112, 0.037, 0.013, 3, 3, 2, *gc)
 	b = bbox (door_o)
-	door = region (f, door_o, [win_o, dish_o], grid (b[0], b[1], b[2], b[3], 0.07), h=0.006, skirt=0.040, wall_dens=0.6)
-	part.add (weld (door), DOOR, 'hatch', smooth=40, bevel=0.004)
-	# (the door's face panel, its edge fasteners, latch covers: bake only)
-	face_o = rrect (DW - 0.07, DH - 0.07, DR - 0.035, 5, 6, 8)
-	highs.append ((region (f, face_o, [oval (WR + 0.052, WR + 0.052, 28, *hw), oval (0.085, 0.085, 20, *hd)], grid (b[0], b[1], b[2], b[3], 0.05), h=0.0085, skirt=0.003), DOOR2))
-	highs.append ((studs (f, along_outline (rrect (DW - 0.035, DH - 0.035, DR - 0.0175, 5, 6, 8), 0.075), 0.006, 0.0022, 0.006), FRAME))
-	for lx, ly in ((-0.20, 0.26), (0.20, 0.26), (0.245, 0.05), (-0.20, -0.26), (0.06, -0.285), (-0.245, -0.08)):
-		o = rrect (0.07, 0.04, 0.008, 2, 2, 2, lx, ly)
-		highs.append ((plate (f, o, 0.0115, 0.008), FRAME))
-		highs.append ((studs (f, [(lx - 0.024, ly), (lx + 0.024, ly)], 0.0045, 0.002, 0.0115, 6), FRAME))
+	door = region (f, door_o, [win_o, grab_o], grid (b[0], b[1], b[2], b[3], 0.07), h=PANEL_H, skirt=0.030, wall_dens=0.6)
+	part.add (weld (door), DOOR, 'hatch', smooth=40, bevel=0.0012)
+	part.add (weld (pl.join (loft (f, grab_o, PANEL_H, grab_i, -0.022, 'in'), region (f, grab_i, h=-0.022))), LATCH, 'hatch', smooth=40)
+	for lx, ly, tn in ((-0.19, 0.30, 0), (0.19, 0.30, 0), (0.262, 0.03, 1), (-0.262, 0.03, 1), (-0.19, -0.30, 0), (0.05, -0.305, 0)):
+		o = rrect (0.016, 0.036, 0.006, 2, 2, 2, lx, ly) if tn else rrect (0.036, 0.016, 0.006, 2, 2, 2, lx, ly)
+		highs.append ((plate (f, o, PANEL_H + 0.0004, PANEL_H - 0.0004), LATCH))
 	# (a pressure equalisation valve)
-	highs.append ((drape (pl.move (pl.lathe ([(0.024, 0.0), (0.024, 0.004), (0.016, 0.004), (0.016, 0.002), (0.006, 0.002), (0.006, 0.005), (0.0, 0.005)], 14), (-0.17, -0.20, 0.0085)), f), RED))
-	# the frame round the opening
-	part.add (band (f, seat_o, hframe_o, 0.010, 0.0, -0.002), FRAME, 'frames', smooth=40, bevel=0.003)
-	highs.append ((studs (f, along_outline (rrect (DW + 0.080, DH + 0.080, DR + 0.040, 5, 6, 8), 0.062), 0.0078, 0.0030, 0.010), FRAME))
-	# hinges on the left: a leaf on the frame, a leaf on the door, the barrel over the gap
-	for hy in (-0.19, 0.19):
-		hx = -DW / 2 - 0.0075
-		hb = pl.join (pl.box (0.060, 0.105, 0.007, (-0.036, 0, 0.0135), bevel=0.002), pl.box (0.070, 0.105, 0.007, (0.040, 0, 0.0115), bevel=0.002),
-			pl.rod ((0, -0.058, 0.021), (0, 0.058, 0.021), 0.0115, n=10))
-		part.add (place (hb, f, hx, hy), FRAME, 'fittings', smooth=40, bevel=0.0015, lod=False)
-		highs.append ((studs (f, [(hx + dx, hy + dy) for dx in (-0.045, 0.052) for dy in (-0.035, 0.0, 0.035)], 0.0045, 0.002, 0.0165 if True else 0, 6), FRAME))
-	# the handle in its dish
-	dish = pl.join (loft (f, dish_o, 0.006, oval (0.050, 0.050, 20, *hd), -0.026, 'in'), region (f, oval (0.050, 0.050, 20, *hd), h=-0.026))
-	part.add (weld (dish), FRAME, 'hatch', smooth=40)
-	hdl = pl.join (pl.rod ((-0.046, 0, -0.012), (0.046, 0, -0.012), 0.0085, n=8), pl.lathe ([(0.018, -0.026), (0.018, -0.004), (0.0, -0.004)], 10),
-		pl.box (0.03, 0.012, 0.006, (0.04, 0, -0.004)))
-	part.add (place (hdl, f, hd[0], hd[1], turn=35.0), RED, 'fittings', smooth=40, lod=False)
+	highs.append ((drape (pl.move (pl.lathe ([(0.017, 0.0), (0.017, 0.0012), (0.011, 0.0012), (0.011, 0.0004), (0.0, 0.0004)], 16), (-0.17, -0.21, PANEL_H)), f), PODM))
 
-	# ---- windows: a bolted frame, the glass set back, a dark pocket behind it
-	def window (wp, glass_o, frame_o, depth, top, label='frames', retainer=0.86, base=0.0):
-		"""depth: how far the glass lies under the surface (a number, or a function of x, y)"""
-		D = (lambda x, y: -depth (x, y)) if callable (depth) else -depth
-		D2 = (lambda x, y: -depth (x, y) - 0.16) if callable (depth) else -depth - 0.16
-		Dg = (lambda x, y: -depth (x, y) + 0.004) if callable (depth) else -depth + 0.004
-		Dr = (lambda x, y: -depth (x, y) + 0.010) if callable (depth) else -depth + 0.010
+	# ---- windows: a thin dark frame, flush; the glass set back in its reveal, a dark pocket behind it
+	def window (wp, glass_o, frame_o, depth, top, base=0.0, retainer=0.90):
+		D, D2, Dg, Dr = -depth, -depth - 0.16, -depth + 0.003, -depth + 0.006
 		n = len (glass_o)
 		cx, cy = sum (p[0] for p in glass_o) / n, sum (p[1] for p in glass_o) / n
 		sc = lambda o, k: [(cx + (x - cx) * k, cy + (y - cy) * k) for x, y in o]
-		part.add (band (wp, glass_o, frame_o, top, base, None), FRAME, label, smooth=40, bevel=0.003)
+		part.add (band (wp, glass_o, frame_o, top, base, None), WFR, 'frames', smooth=40, bevel=0.001)
 		# (the reveal down to the glass, and the retainer on it)
 		part.add (weld (pl.join (loft (wp, glass_o, base, glass_o, D, 'in'), loft (wp, glass_o, Dr, sc (glass_o, retainer), Dr, 'up'),
-			loft (wp, sc (glass_o, retainer), Dr, sc (glass_o, retainer), D, 'in'))), TUN, 'reveals', smooth=40, bevel=0.002)
-		highs.append ((studs (wp, along_outline (sc (glass_o, (1 + retainer) / 2), 0.05), 0.0035, 0.0015, 0.0, 6) if not callable (depth) else pl.new_bm (), FRAME))
-		lean = lambda hh: (lambda x, y, h=0.0: wp (x, y, (hh (x, y) if callable (hh) else hh) + h))
+			loft (wp, sc (glass_o, retainer), Dr, sc (glass_o, retainer), D, 'in'))), REV, 'reveals', smooth=40, bevel=0.001)
+		lean = lambda hh: (lambda x, y, h=0.0: wp (x, y, hh + h))
 		part.add (region (lean (Dg), glass_o), GLASS, 'glass', smooth=None)
 		pocket = pl.join (loft (wp, sc (glass_o, 0.99), D, sc (glass_o, 0.75), D2, 'in', dens=0.25), region (lean (D2), sc (glass_o, 0.75), dens=0.25))
 		part.add (pocket, INT, 'inside', smooth=40, lod=False)
-		highs.append ((studs (wp, along_outline ([((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip (glass_o, frame_o)], 0.052), 0.0068, 0.0028, top), FRAME))
 	for wp, (w, h, r), kind in windows:
-		go, fo = rrect (w, h, r, 4, 3, 3), rrect (w + 2 * FW, h + 2 * FW, r + FW, 4, 3, 3)
-		if kind == 'side': window (wp, go, fo, 0.026, 0.011)
-		else:
-			# (a wedge recess: the glass leans forward, deepest at its upper edge)
-			window (wp, go, fo, lambda x, y, h=h: 0.022 + (y + h / 2) / h * 0.075, 0.011)
-	# the hatch's window: its frame stands on the door
-	class Sub:
-		def __init__ (s, p, dx, dy): s.p, s.dx, s.dy = p, dx, dy
-		def __call__ (s, x, y, h=0.0): return s.p (x + s.dx, y + s.dy, h)
-	window (Sub (hatch, *hw), oval (WR, WR, 28), oval (WR + 0.042, WR + 0.042, 28), 0.020, 0.0145, base=0.004)
+		window (wp, rrect (w, h, r, 5, 3, 3), rrect (w + 2 * FW, h + 2 * FW, r + FW, 5, 3, 3), 0.016, PANEL_H + 0.002)
+	# the hatch's window: its frame lies on the door
+	window (Sub (hatch, *hw), oval (WR, WR, 28), oval (WR + 0.010, WR + 0.010, 28), 0.016, PANEL_H + 0.002, base=0.0)
 
-	# ---- thruster clusters
+	# ---- thruster pods
 	thr = []
 	for k, cp, ports in clusters:
-		plate_o = rrect (0.50, 0.29, 0.07, 5, 6, 3)
+		cf = Off (cp, DP)
+		part.add (band (cp, pk_o, trim_o, PANEL_H + 0.001, 0.0, -0.002), PODM, 'ports', smooth=40, bevel=0.001)
 		ph = []
 		for x, y, cd, cant in ports:
 			a = RE / math.cos (math.radians (cant))
 			c, s = math.cos (math.radians (cd)), math.sin (math.radians (cd))
 			ex_o = oval (a, RE, 20, x, y, cd)
-			lip_o = oval (a + 0.022, RE + 0.022, 20, x, y, cd)
-			ph.append (oval (a + 0.018, RE + 0.018, 20, x, y, cd))
-			part.add (band (cp, ex_o, lip_o, 0.0095, 0.0, -0.004), LIP, 'ports', smooth=40, bevel=0.003)
-			# the nozzle: a bell lying back along its axis under the skin, cut off flush (scarfed)
+			lip_o = oval (a + 0.007, RE + 0.007, 20, x, y, cd)
+			ph.append (oval (a + 0.003, RE + 0.003, 20, x, y, cd))
+			part.add (band (cf, ex_o, lip_o, 0.003, 0.0, -0.004), LIP, 'ports', smooth=40, bevel=0.001)
+			# the nozzle: a bell lying back along its axis under the floor, cut off flush (scarfed)
 			sn, cs = math.sin (math.radians (cant)), math.cos (math.radians (cant))
 			def ring_at (t, rr):
 				"""the bell's section at the fraction t of its length"""
@@ -706,125 +683,107 @@ def build (part, sz, look):
 				return oval (rr / cs, rr, 20, x - c * sn * d, y - s * sn * d, cd), -0.004 - cs * d
 			r1, h1 = ring_at (0.45, RE * 0.62)
 			r2, h2 = ring_at (1.0, RT)
-			nz = pl.join (loft (cp, ex_o, -0.004, r1, h1, 'in', dens=0.6), loft (cp, r1, h1, r2, h2, 'in', dens=0.6), region (cp, r2, h=h2, dens=0.6))
+			nz = pl.join (loft (cf, ex_o, -0.004, r1, h1, 'in', dens=0.6), loft (cf, r1, h1, r2, h2, 'in', dens=0.6), region (cf, r2, h=h2, dens=0.6))
 			part.add (weld (nz), NOZ, 'ports', smooth=50)
 			e = cp.dir (x, y, (c * sn, s * sn, cs))
 			# (the jet's point: on its axis where the bell's wall, within 4 cm of the axis, ends)
 			back = 0.45 * NL - 0.62 * RE * math.tan (math.radians (cant))
-			thr.append (('r%d%s' % (k + 1, 'abc'[len (thr) % 3]), cp (x, y, -0.004) - e * back, e))
-		b = bbox (plate_o)
-		highs.append ((region (cp, plate_o, ph, grid (b[0], b[1], b[2], b[3], 0.05), h=0.0065, skirt=0.0075, tol=0.012), STEEL))
-		highs.append ((studs (cp, along_outline (rrect (0.455, 0.245, 0.05, 5, 6, 3), 0.058), 0.0055, 0.0025, 0.0065), LIP))
-		for x, y, cd, cant in ports:
-			a = RE / math.cos (math.radians (cant))
-			highs.append ((studs (cp, along_outline (oval (a + 0.0125, RE + 0.0125, 20, x, y, cd), 0.045), 0.0035, 0.0018, 0.0095, 6), FRAME))
-	for tid, pos, e in thr: part.thruster (tid, pos, e, group='rcs', radius=0.04)
+			thr.append (('r%d%s' % (k + 1, 'abc'[len (thr) % 3]), cf (x, y, -0.004) - e * back, e))
+		b = bbox (fl_o)
+		pocket = pl.join (loft (cp, pk_o, 0.0, fl_o, -DP, 'in'), region (cf, fl_o, ph, grid (b[0], b[1], b[2], b[3], 0.05), tol=0.012))
+		part.add (weld (pocket), POCK, 'ports', smooth=40, bevel=0.001)
+		highs.append ((studs (cf, [(sx * 0.178, sy * 0.078) for sx in (-1, 1) for sy in (-1, 1)], 0.0045, 0.0012, 0.0, 6), LATCH))
+	for tid, pos, e in thr: part.thruster (tid, pos, e, group='rcs', radius=0.033)
 
-	# ---- the umbilical plate: a machined plate with electrical and fluid connectors
+	# ---- the umbilical plate: a thin machined plate, flush, with capped electrical and fluid connectors
 	f = umb
 	b = bbox (umb_o)
-	part.add (weld (plate (f, umb_o, 0.012, 0.0, pts=grid (b[0], b[1], b[2], b[3], 0.09))), FRAME, 'frames', smooth=40, bevel=0.003)
-	conns = [(-0.105, 0.045, 0.026), (-0.035, 0.045, 0.026), (0.035, 0.045, 0.026), (-0.105, -0.04, 0.020), (-0.045, -0.04, 0.020), (0.105, 0.0, 0.040)]
+	part.add (weld (plate (f, umb_o, 0.004, 0.0, pts=grid (b[0], b[1], b[2], b[3], 0.09))), PODM, 'frames', smooth=40, bevel=0.001)
+	conns = [(-0.09, 0.036, 0.022), (-0.03, 0.036, 0.022), (0.03, 0.036, 0.022), (-0.09, -0.04, 0.016), (-0.04, -0.04, 0.016), (0.09, -0.004, 0.034)]
 	for x, y, r in conns:
-		cb = pl.lathe ([(r, 0.0), (r, 0.011), (r * 0.78, 0.014), (r * 0.78, 0.004), (0.0, 0.004)], 14)
-		part.add (place (cb, f, x, y, 0.012), CONN, 'fittings', smooth=40, bevel=0.0015, lod=False)
-		highs.append ((place (pl.ring_of (6, lambda i, a, r=r: pl.move (pl.bolt (r * 0.11, 0.006, 6), (r * 0.45, 0, 0.004))), f, x, y, 0.012), DECK))
-	highs.append ((studs (f, along_outline (rrect (0.31, 0.19, 0.02, 3, 5, 3), 0.06), 0.006, 0.003, 0.012), DECK))
+		cb = pl.lathe ([(r, 0.0), (r, 0.007), (r * 0.8, 0.009), (r * 0.8, 0.003), (0.0, 0.003)], 14)
+		part.add (place (cb, f, x, y, 0.004), CONN, 'fittings', smooth=40, bevel=0.001, lod=False)
+		highs.append ((place (pl.ring_of (4, lambda i, a, r=r: pl.move (pl.bolt (r * 0.10, 0.004, 6), (r * 0.45, 0, 0.003))), f, x, y, 0.004), LATCH))
+	highs.append ((studs (f, [(sx * 0.132, sy * 0.072) for sx in (-1, 1) for sy in (-1, 1)], 0.0045, 0.0012, 0.004, 6), LATCH))
 
-	# ---- vents: a ring round a short dark duct
+	# ---- vents: a thin ring, flush, round a short dark duct
 	for vp in vents:
-		part.add (band (vp, oval (0.030, 0.030, 16), oval (0.054, 0.054, 16), 0.0085, 0.0, -0.002), FRAME, 'ports', smooth=40, bevel=0.002)
-		part.add (weld (pl.join (loft (vp, oval (0.030, 0.030, 16), -0.002, oval (0.024, 0.024, 16), -0.07, 'in', dens=0.5), region (vp, oval (0.024, 0.024, 16), h=-0.07, dens=0.5))),
-			NOZ, 'ports', smooth=50, lod=False)
-		highs.append ((studs (vp, oval (0.042, 0.042, 6), 0.0035, 0.002, 0.0085, 6), FRAME))
+		part.add (band (vp, oval (0.021, 0.021, 16), oval (0.031, 0.031, 16), PANEL_H + 0.001, 0.0, -0.002), PODM, 'ports', smooth=40, bevel=0.001)
+		part.add (weld (pl.join (loft (vp, oval (0.021, 0.021, 16), -0.002, oval (0.017, 0.017, 16), -0.05, 'in', dens=0.5), region (vp, oval (0.017, 0.017, 16), h=-0.05, dens=0.5))),
+			REV, 'ports', smooth=50, lod=False)
 
-	# ---- antenna patches: a flush dielectric cover, screwed down
-	for ap in ants:
-		o = rrect (0.22, 0.22, 0.03, 3, 3, 3)
+	# ---- antenna patches: a flush dielectric cover, screwed down at its corners
+	for ap, (w, h) in ants:
+		o = rrect (w, h, 0.025, 3, 3, 3)
 		b = bbox (o)
-		part.add (weld (plate (ap, o, 0.009, 0.0, pts=grid (b[0], b[1], b[2], b[3], 0.08))), ANT, 'frames', smooth=40, bevel=0.003)
-		highs.append ((studs (ap, along_outline (rrect (0.19, 0.19, 0.02, 3, 3, 3), 0.062), 0.0045, 0.0018, 0.009, 6), FRAME))
+		part.add (weld (plate (ap, o, 0.003, 0.0, pts=grid (b[0], b[1], b[2], b[3], 0.08))), ANT, 'frames', smooth=40, bevel=0.001)
+		highs.append ((studs (ap, [(sx * (w / 2 - 0.02), sy * (h / 2 - 0.02)) for sx in (-1, 1) for sy in (-1, 1)], 0.004, 0.0008, 0.003, 6), PLUG))
 
-	# ---- the hatch lamp
-	lb = pl.join (pl.box (0.10, 0.06, 0.024, (0, 0, 0.012), bevel=0.004))
-	part.add (place (lb, lamp), FRAME, 'fittings', smooth=40, bevel=0.002)
-	part.add (place (pl.box (0.066, 0.034, 0.004, (0, -0.004, 0.0255)), lamp), LENS, 'lamp', smooth=None)
-	lpos = lamp (0.0, -0.004, 0.03)
+	# ---- service panels (bake only)
+	for i, (sp, (w, h)) in enumerate (access):
+		highs.append ((plate (sp, rrect (w, h, 0.02, 3, 3, 3), PANEL_H, -0.001, pts=grid (-w / 2, -h / 2, w / 2, h / 2, 0.035)), TPS[(i + 2) % len (TPS)]))
+		for sx in (-1, 1):
+			for sy in (-1, 1): plugs.append ((sp, sx * (w / 2 - 0.022), sy * (h / 2 - 0.022)))
+
+	# ---- optical sensors: a dark window in a thin ring (bake only)
+	for op in optics:
+		highs.append ((drape (pl.lathe ([(0.039, 0.0), (0.039, 0.0028), (0.030, 0.0028), (0.030, 0.0)], 24), op), PODM))
+		highs.append ((drape (pl.lathe ([(0.030, 0.0), (0.030, 0.0012), (0.0, 0.0012)], 24), op), OPT))
+
+	# ---- the hatch lamp: a small flush housing
+	part.add (place (pl.box (0.07, 0.04, 0.010, (0, 0, 0.005), bevel=0.003), lamp), DOOR, 'fittings', smooth=40, bevel=0.001)
+	part.add (place (pl.box (0.048, 0.020, 0.003, (0, -0.002, 0.0105)), lamp), LENS, 'lamp', smooth=None)
+	lpos = lamp (0.0, -0.002, 0.016)
 	part.light ('hatch', lpos, tuple (lamp.dir (0, 0, (0.0, -0.5, 0.86))), kind='spot', colour=[1.0, 0.95, 0.85], range=8.0, cone=80.0)
 
-	# ---- grab handles: a bent tube on two feet
-	def handle (p, x, y, L, turn):
-		t = pl.tube ([(-L / 2, 0, 0.004), (-L / 2, 0, 0.058), (L / 2, 0, 0.058), (L / 2, 0, 0.004)], 0.0105, n=8, bend=0.022)
-		feet = pl.join (pl.box (0.05, 0.036, 0.007, (-L / 2, 0, 0.0075), bevel=0.002), pl.box (0.05, 0.036, 0.007, (L / 2, 0, 0.0075), bevel=0.002))
-		part.add (pl.uv_box (place (pl.join (t, feet), p, x, y, 0.0, turn)), HANDLE, 'handles', smooth=40, detail=True, lod=False)
-	handle (hatch, 0.435, 0.06, 0.34, 90.0)
-	handle (hatch, -0.455, 0.06, 0.34, 90.0)
-	handle (Patch (cone, 90.0, 1.60), 0.0, 0.0, 0.26, 0.0)
-
-	# ---- the collar and the tunnel
-	col = [(R_CONE1, Z_CONE1), (0.503, 1.812), (0.500, 1.832), (0.486, 1.850), (0.462, 1.857), (0.449, 1.857)]
-	part.add (pl.lathe (col, 64, sectors=2), FRAME, 'collar', smooth=40, bevel=0.003)
-	highs.append ((pl.bolts_on_circle (0.5035, 48, 1.822, r=0.0055, h=0.003, outward=True), DECK))
-	part.add (pl.lathe ([(R_TUN, Z_TUN0), (R_TUN, Z_TUN1)], 48, sectors=2), GAP, 'tunnel', smooth=40)
-	# (the tunnel's covers: parachute bays and access panels, bake only)
-	tk = []
-	for a0, a1, mat in ((0, 70, TUN), (70, 110, TPS[0]), (110, 180, TUN2), (180, 250, TUN), (250, 290, TPS[2]), (290, 360, TUN2)):
-		g = math.degrees (GAPW / 2 / R_TUN)
-		highs.append ((slab (tun, a0 + g, a1 - g, 1.868, 2.372, PANEL_H, da=3.75), mat))
-		m = math.degrees (0.03 / R_TUN)
-		n = max (2, round (math.radians (a1 - a0) * R_TUN / 0.09))
-		for q in range (n + 1):
-			for zz in (1.898, 2.342): tk.append ((a0 + m + (a1 - a0 - 2 * m) * q / n, zz))
-		for q in range (1, 5):
-			for aa in (a0 + m, a1 - m): tk.append ((aa, 1.898 + (2.342 - 1.898) * q / 5))
-	# (parachute mortar covers and a pair of vent grilles)
-	for aa in (20.0, 160.0, 215.0, 325.0):
-		mp = Patch (tun, aa, 2.13)
-		highs.append ((drape (pl.lathe ([(0.085, 0.0), (0.085, 0.004), (0.070, 0.004), (0.070, 0.0025), (0.0, 0.0025)], 24), lambda x, y, h, mp=mp: mp (x, y, h + PANEL_H)), FRAME))
-		highs.append ((studs (mp, oval (0.0775, 0.0775, 10), 0.0045, 0.002, PANEL_H + 0.004, 6), DECK))
-	for aa in (270.0,):
-		mp = Patch (tun, aa, 2.13)
-		for k in range (5):
-			highs.append ((plate (mp, rrect (0.10, 0.012, 0.004, 2, 2, 2, 0.0, -0.05 + 0.025 * k), PANEL_H + 0.003, PANEL_H), DECK))
-	tb = []
-	for aa, zz in tk:
-		tb.append (pl.transform (pl.bolt (0.0055, 0.0022, 8), Patch (tun, aa, zz).frame (0, 0, PANEL_H)))
-	highs.append ((pl.join (*tb), FRAME))
-	for i in range (4):
-		highs.append ((slab (tun, 90.0 * i, 90.0 * i + 90.5, 1.858, 1.886 + 0.002 * (i % 2), PANEL_H + 0.0012 + 0.0005 * (i % 2), da=3.75), TAPE))
-	handle (Patch (tun, 55.0, 2.12), 0.0, 0.0, 0.26, 90.0)
-	handle (Patch (tun, 125.0, 2.12), 0.0, 0.0, 0.26, 90.0)
+	# ---- the forward bay: a small step taped in reflective foil, then four light covers up to the ring
+	col = [(R_CONE1, Z_CONE1), (R_CONE1 + 0.001, Z_CONE1 + 0.007), (R_CONE1 - 0.002, Z_CONE1 + 0.016), (R_CONE1 - 0.008, Z_FWD0), (R_FWD0 - 0.001, Z_FWD0)]
+	part.add (pl.lathe (col, 64, sectors=2), FOIL, 'collar', smooth=40, bevel=0.002)
+	part.add (pl.lathe ([(R_FWD0, Z_FWD0), (R_FWD1, Z_FWD1)], 64, sectors=2), SEAM, 'tunnel', smooth=40)
+	keepf = []
+	mortars = [Patch (fwd, 160.0, 2.07), Patch (fwd, 340.0, 2.07)]
+	for mp in mortars: keepf.append ((mp, oval (0.079, 0.079, 24)))
+	for i, (a0, a1) in enumerate (((25.0, 115.0), (115.0, 205.0), (205.0, 295.0), (295.0, 385.0))):
+		panel (fwd, a0, a1, Z_FWD0 + 0.010, Z_FWD1 - 0.004, TPS[(i * 2 + 1) % len (TPS)], keepf, m=0.04)
+	# (parachute mortar covers: flush discs, six plugs each)
+	for mp in mortars:
+		highs.append ((plate (mp, oval (0.074, 0.074, 24), PANEL_H + 0.0004, -0.001, pts=grid (-0.074, -0.074, 0.074, 0.074, 0.03)), TPS[1]))
+		for q in range (6): plugs.append ((mp, 0.058 * math.cos (math.radians (60 * q)), 0.058 * math.sin (math.radians (60 * q))))
+	pb = []
+	for pg in plugs:
+		b = pl.lathe ([(0.006, 0.0), (0.006, 0.0006), (0.0035, 0.0006), (0.0035, 0.0002), (0.0, 0.0002)], 8)
+		if isinstance (pg[0], Surf): M = Patch (pg[0], pg[1], pg[2]).frame (0, 0, PANEL_H)
+		else: M = pg[0].frame (pg[1], pg[2], PANEL_H + 0.0004)
+		pb.append (pl.transform (b, M))
+	highs.append ((pl.join (*pb), PLUG))
 	# (the forward deck inside the ring: a bolted cover with the tunnel's hatch ring)
 	deck = [(0.39, LEN - 0.025), (0.39, LEN - 0.050), (0.31, LEN - 0.050), (0.31, LEN - 0.034), (0.27, LEN - 0.034), (0.27, LEN - 0.046), (0.0, LEN - 0.046)]
 	part.add (planar_uv (pl.lathe (deck, 48), (40.0, 0.0)), DECK, 'deck', smooth=40, bevel=0.003)
-	highs.append ((pl.bolts_on_circle (0.35, 24, LEN - 0.050, r=0.007, h=0.004), FRAME))
-	highs.append ((pl.bolts_on_circle (0.29, 18, LEN - 0.034, r=0.006, h=0.003), FRAME))
-	highs.append ((pl.lathe ([(0.20, LEN - 0.047), (0.20, LEN - 0.042), (0.185, LEN - 0.042), (0.185, LEN - 0.047)], 36), TUN))
-	highs.append ((pl.bolts_on_circle (0.14, 6, LEN - 0.046, r=0.012, h=0.004), FRAME))
+	highs.append ((pl.bolts_on_circle (0.35, 24, LEN - 0.050, r=0.007, h=0.004), PODM))
+	highs.append ((pl.bolts_on_circle (0.29, 18, LEN - 0.034, r=0.006, h=0.003), PODM))
+	highs.append ((pl.lathe ([(0.20, LEN - 0.047), (0.20, LEN - 0.042), (0.185, LEN - 0.042), (0.185, LEN - 0.047)], 36), PODM))
+	highs.append ((pl.bolts_on_circle (0.14, 6, LEN - 0.046, r=0.012, h=0.004), PODM))
 
 	for bm_, mat in highs:
-		if len (bm_.faces): part.add_high (bm_, mat, bevel=0.0012 if mat in TPS or mat in (ABL, ABL2, SHO, STEEL, DOOR2, TUN, TUN2) else 0.0)
+		if len (bm_.faces): part.add_high (bm_, mat, bevel=0.0007 if mat in TPS or mat in (ABL, ABL2, FOIL) else 0.0)
 
-	# ---- markings (decal quads) and soot
+	# ---- markings (decal quads): a flag, the rescue arrow at the hatch, a few stencils
 	if not os.environ.get ('POD_NODECALS'):
 		D = lambda bm_: part.add (bm_, pl.DECAL, 'decals')
-		D (decal_ring (cone, 'soot_band', 0.256, 0.44, 4, lift=0.0045))
-		D (decal (hatch, 'txt_rescue', -0.61, -0.12, 0.30, lift=0.0065, nx=5))
-		D (decal (hatch, 'flag_us', 0.60, -0.12, 0.26, lift=0.0065, nx=5))
-		D (decal (hatch, 'txt_hatch', 0.0, -0.075, 0.17, lift=0.0105, nx=3))
+		D (decal (hatch, 'txt_rescue', -0.56, -0.07, 0.24, lift=0.004, nx=5))
+		D (decal (hatch, 'flag_us', 0.56, -0.07, 0.22, lift=0.004, nx=5))
+		D (decal (hatch, 'txt_hatch', 0.0, -0.02, 0.12, lift=0.004, nx=3))
 		for k, cp, ports in clusters:
-			D (decal (cp, 'scorch', -0.385, 0.02, 0.20, 0.30, turn=-90.0, lift=0.0075, nx=3, ny=4))
-			D (decal (cp, 'scorch', 0.385, 0.02, 0.20, 0.30, turn=90.0, lift=0.0075, nx=3, ny=4))
-			D (decal (cp, 'scorch', 0.0, -0.215, 0.16, 0.10, turn=0.0, lift=0.0075, nx=3, ny=2))
-			D (decal (cp, 'txt_caution', 0.0, 0.185, 0.16, lift=0.0065, nx=3))
-		D (decal (vents[0], 'txt_vent', 0.0, 0.085, 0.10, lift=0.0065))
-		D (decal (vents[1], 'txt_vent', 0.0, 0.085, 0.10, lift=0.0065))
-		D (decal (vents[2], 'stain', 0.0, -0.11, 0.16, 0.20, lift=0.0055))
-		D (decal (vents[3], 'soot_streak', 0.0, -0.17, 0.10, 0.30, turn=180.0, lift=0.0055, ny=4))
-		D (decal (umb, 'hazard', 0.0, 0.135, 0.34, 0.022, lift=0.0065, nx=5))
-		D (decal (umb, 'txt_nostep', -0.02, -0.15, 0.16, lift=0.0065, nx=3))
-		D (decal (Patch (tun, 90.0, 2.12), 'txt_dock', 0.0, 0.10, 0.13, lift=0.0065, nx=3))
-		D (decal (Patch (tun, 90.0, 2.12), 'arrow', 0.0, 0.03, 0.10, turn=90.0, lift=0.0065))
+			D (decal (cp, 'txt_caution', 0.0, 0.165, 0.12, lift=0.004, nx=3))
+		D (decal (vents[0], 'txt_vent', 0.0, 0.06, 0.08, lift=0.004))
+		D (decal (vents[1], 'txt_vent', 0.0, 0.06, 0.08, lift=0.004))
+		# (the side away from the hatch: its vents and the umbilical's fill and drain connectors are named)
+		D (decal (vents[2], 'txt_vent', 0.0, 0.06, 0.08, lift=0.004))
+		D (decal (vents[3], 'txt_vent', 0.0, 0.06, 0.08, lift=0.004))
+		D (decal (umb, 'txt_fill', -0.09, 0.125, 0.07, lift=0.004))
+		D (decal (umb, 'txt_drain', 0.09, 0.125, 0.09, lift=0.004))
+		D (decal (Patch (fwd, 90.0, 2.10), 'txt_dock', 0.0, 0.07, 0.11, lift=0.004, nx=3))
+		D (decal (Patch (fwd, 90.0, 2.10), 'arrow', 0.0, 0.0, 0.09, turn=90.0, lift=0.004))
 
 	# ---- the bake
 	if not NOBAKE:
@@ -843,7 +802,7 @@ def build (part, sz, look):
 	cab = pl.lathe ([(0.0, 0.10), (0.88, 0.10), (0.93, 0.28), (0.44, 1.78), (0.39, 2.38), (0.0, 2.38)], 32)
 	part.volume ('cabin', cab)
 	part.hull_lathe ([(1.014, 0.0), (1.040, 0.15), (1.040, 0.22), (R_CONE1 + 0.004, Z_CONE1)], 20)
-	part.hull_lathe ([(R_CONE1 + 0.004, Z_CONE1), (0.464, 1.86), (0.464, LEN)], 20)
+	part.hull_lathe ([(R_CONE1 + 0.004, Z_CONE1), (0.464, 2.40), (0.464, LEN)], 20)
 	part.hull_lathe ([(0.94, 0.03), (0.90, capz (0.90)), (0.62, capz (0.62)), (0.32, capz (0.32)), (0.0, ZS)], 20)
 	# pressure vessel and backshell 1150 kg + heat shield 380 kg + systems (life support, avionics, attitude
 	# system, recovery gear) 1100 kg + crew allowance 3 x 90 kg

@@ -17,8 +17,8 @@ import kitdefs as kd
 
 TYPE = {
 	'type': 'tank', 'title': 'Tank', 'category': 'Tanks', 'class': 'medium',
-	'looks': {'painted': 'White paint', 'insulated': 'Foam insulation'},
-	'propellant': {'choices': ['kerosene', 'hydrogen', 'fusion'], 'byLook': {'painted': 'kerosene', 'insulated': 'hydrogen'}},
+	'looks': {'painted': 'White paint', 'roll': 'White paint, roll pattern', 'insulated': 'Foam insulation'},
+	'propellant': {'choices': ['kerosene', 'hydrogen', 'fusion'], 'byLook': {'painted': 'kerosene', 'roll': 'kerosene', 'insulated': 'hydrogen'}},
 	'surface': 'host',
 	'makes': {'tank': {'fill': 0.96}},
 }
@@ -120,7 +120,7 @@ def build (part, sz, look):
 	# painted look carries its roll pattern on them, black quarters
 	for za, zb, black, hi in ((lip, SKIRT - 0.07, (1, 3), True), (L - SKIRT + 0.07, L - lip, (0, 2), False)):
 		for q in range (4):
-			m = skirt if foam else (SKIRT_BLACK if q in black else SKIRT_WHITE)
+			m = skirt if foam else (SKIRT_BLACK if (q in black and look == 'roll') else SKIRT_WHITE)
 			part.add (stringer_skirt (R, za, zb, n, k, q * n // 4, (q + 1) * n // 4, hi), m, 'skirts', smooth=30)
 		# (a plain band joins the stringers' ends to the barrel)
 	part.add (pl.lathe ([(R, SKIRT - 0.07), (R, SKIRT)], n, tiles=k), skin, 'barrel')
@@ -262,17 +262,15 @@ def build (part, sz, look):
 	blade = pl.rot (pl.move (pl.transform (blade, pl.Matrix (((0, 1, 0, 0), (0, 0, 1, 0), (1, 0, 0, 0), (0, 0, 0, 1)))), (R + 0.02, 0, L - 0.33)), 'z', 100.0)
 	part.add (pl.uv_box (blade), DARK, 'antenna', detail=True, smooth=20)
 
-	# markings: a flag, stencils at the fittings, roll marks; streaks below the ports
+	# markings: a flag, stencils at the fittings; the roll pattern look: black quarters on the skirts, roll marks
 	ztop = L - SKIRT - 0.95
 	flag_r = R + 0.004 + (0.0 if True else 0)
 	part.add (pl.decal_cyl ('flag_us', R, ztop, 0.50, 0.0, lift=0.004), pl.DECAL, 'decals')
 	part.add (pl.decal_cyl ('txt_vent', R, L - SKIRT - 0.62, 0.07, 180.0, lift=0.004), pl.DECAL, 'decals')
 	part.add (pl.decal_cyl ('txt_fill', R, SKIRT + 0.60, 0.06, 181.0, lift=0.004), pl.DECAL, 'decals')
 	part.add (pl.decal_cyl ('txt_drain', R, SKIRT + 0.585, 0.055, 167.0, lift=0.004), pl.DECAL, 'decals')
-	part.add (pl.decal_cyl ('stain', R, SKIRT + 0.02, 0.46, 180.0, width=0.30, lift=0.0035), pl.DECAL, 'decals')
-	part.add (pl.decal_cyl ('stain', R, L - SKIRT - 0.92, 0.50, 180.0, width=0.26, lift=0.0035), pl.DECAL, 'decals')
 	if not foam:
-		for azd in (45.0, 225.0):
+		for azd in ((45.0, 225.0) if look == 'roll' else ()):
 			part.add (pl.decal_cyl ('checker', R, L - SKIRT - 0.42, 0.24, azd, lift=0.004), pl.DECAL, 'decals')
 		part.add (pl.decal_cyl ('txt_nostep', R, L - 0.40, 0.06, 20.0, lift=0.004), pl.DECAL, 'decals')
 

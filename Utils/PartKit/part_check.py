@@ -18,7 +18,8 @@ Fails (exit 1) when, for any size and look of a part type:
   - a hull is not convex, the hulls miss more than 3 cm of the drawn mesh, or a hull stands more than 5 cm
     proud of it (parts flagged hullExempt, and groups flagged as detail, are not held to the cover rule);
   - a thruster point is not on its nozzle's exit plane, or a touchdown point is not on the foot;
-  - a moving piece passes through the mount plane during its animation (surface-mounted parts);
+  - a moving piece passes through a fixed one during its animation (sampled states, 1 cm inset), or
+    through the mount plane of a surface-mounted part;
   - mass, volume or thrust is outside the sane ranges;
   - a picture is missing, a source is missing from CREDITS.md, or rings.json is not the tools' table.
 Needs numpy (exit 77, a skipped test, without it).
@@ -101,6 +102,28 @@ def point_tri_dist (P, A, Bq, C, chunk=64):
 		out[s:s + chunk] = np.minimum.reduce (cand).min (axis=1)
 	return out
 
+def inside (P, A, Bq, C):
+	"""which points lie inside the solid the triangles bound: the parity of crossings along three rays, by
+	majority (the pieces of a part are not always watertight)"""
+	votes = np.zeros (len (P), int)
+	for d in ((0.5774, 0.5774, 0.5774), (-0.8018, 0.2673, 0.5345), (0.2182, -0.8729, 0.4364)):
+		d = np.array (d)
+		e1, e2 = Bq - A, C - A
+		h = np.cross (d, e2)
+		a = np.einsum ('tj,tj->t', e1, h)
+		ok = np.abs (a) > 1e-12
+		f = np.where (ok, 1.0 / np.where (ok, a, 1.0), 0.0)
+		cnt = np.zeros (len (P), int)
+		for c0 in range (0, len (P), 256):
+			sv = P[c0:c0 + 256][:, None, :] - A[None]
+			u = f * np.einsum ('ptj,tj->pt', sv, h)
+			q = np.cross (sv, e1[None])
+			v = f * (q @ d)
+			t = f * np.einsum ('ptj,tj->pt', q, e2)
+			cnt[c0:c0 + 256] = (ok[None] & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 1e-9)).sum (axis=1)
+		votes += cnt % 2
+	return votes >= 2
+
 def dds_ok (path):
 	try:
 		with open (path, 'rb') as f: h = f.read (128)
@@ -112,6 +135,25 @@ def rot_about (P, ref, axis, deg):
 	t = math.radians (deg)
 	Q = P - ref
 	return ref + Q * math.cos (t) + np.cross (a, Q) * math.sin (t) + a * (Q @ a)[:, None] * (1 - math.cos (t))
+
+def pose (an, comps, label, V, st):
+	"""a group's vertices at the animation state st (the mesh is modelled in state 1): each component is
+	turned back by what it has not yet turned; the group's own components first (about pivots in the
+	modelled pose), then those they ride on"""
+	mine = [c for c in an['components'] if label in c['groups']]
+	seq, seen = list (mine), {c['id'] for c in mine}
+	for c in mine:
+		q = c
+		while 'parent' in q:
+			q = comps[q['parent']]
+			if q['id'] not in seen: seen.add (q['id']); seq.append (q)
+	P = V.copy ()
+	for q in seq:
+		a0, b0 = q['range']
+		done = min (max ((st - a0) / (b0 - a0), 0.0), 1.0) if b0 > a0 else 1.0
+		if q['type'] == 'rotate': P = rot_about (P, np.array (q['ref'], float), q['axis'], -q['angle'] * (1.0 - done))
+		else: P = P - np.array (q['shift'], float) * (1.0 - done)
+	return P
 
 def check_mesh (R, where, root, t, e, cls):
 	path = os.path.join (root, 'Meshes', e['mesh'] + '.msh')
@@ -216,11 +258,33 @@ def check_mesh (R, where, root, t, e, cls):
 
 	# animations: no moving vertex through the mount plane (y = 0) of a surface-mounted part
 	mount = [nd for nd in e.get ('nodes', []) if nd['kind'] == 'mount']
+	opaque = {g.label for g, V, UV, Tq, alpha, tex in groups if alpha >= 0.999}
 	for an in e.get ('animations', []):
 		comps = {c['id']: c for c in an['components']}
 		labels = {g.label for g, V, Tq in drawn}
 		for c in an['components']:
 			for l in c['groups']: R.check ('%s animation %s' % (where, an['id']), 'component %s moves a group that exists: %s' % (c['id'], l), l in labels)
+		# every moving piece against every fixed one (design 5, 2.3.6): a moving piece's vertices may not
+		# go more than 1 cm into the fixed pieces' solid in any sampled state
+		moving = {l for c in an['components'] for l in c['groups']}
+		fixedT = [V[Tq] for g, V, Tq in drawn if g.label not in moving and g.label in opaque]
+		deep, nsamp = 0, 0
+		if fixedT:
+			FT = np.concatenate (fixedT)
+			for st in (0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0):
+				for g, V, Tq in drawn:
+					if g.label not in moving or g.label not in opaque: continue
+					P = V[::max (1, len (V) // 400)]
+					P = pose (an, comps, g.label, P, st)
+					lo_, hi_ = FT.reshape (-1, 3).min (axis=0) - 0.02, FT.reshape (-1, 3).max (axis=0) + 0.02
+					P = P[((P >= lo_) & (P <= hi_)).all (axis=1)]
+					nsamp += len (P)
+					if not len (P): continue
+					ins = inside (P, FT[:, 0], FT[:, 1], FT[:, 2])
+					if ins.any ():
+						dd = point_tri_dist (P[ins], FT[:, 0], FT[:, 1], FT[:, 2])
+						deep += int ((dd > 0.01).sum ())
+			R.check ('%s animation %s' % (where, an['id']), 'no moving piece passes through a fixed one (1 cm inset)', deep <= max (2, nsamp // 200), '%d of %d sampled points inside' % (deep, nsamp))
 		if not mount: continue
 		worst = 0.0
 		for st in (0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875):

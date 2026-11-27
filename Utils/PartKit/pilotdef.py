@@ -12,9 +12,9 @@ nodes and hulls, so nothing is decomposed at load.
 
 The ship (its z axis the stack's, standing on its tail): a 3.0 m tank, the
 large kerosene engine under it, four large legs on the tank's aft skirt, a
-2.0 m stack decoupler and the crew pod on top. Thrusters have no part
-frame yet (design 5, 7.1: M0), so the engine's thruster is placed in the
-design frame from the engine part's own point.
+2.0 m stack decoupler and the crew pod on top. The engine's thruster, the
+pod's twelve attitude jets and the cockpit camera are given in their
+parts' frames (design 5, 7.1).
 """
 
 import json, math, os, sys
@@ -75,23 +75,68 @@ def build ():
 			if 'parent' in c: c['parent'] = '%s_%s' % (lid, c['parent'])
 			comps.append (c)
 	view = pod['views'][0]
+	# the thrusters, each in its part's frame (design 5, 7.1): the engine's, and the pod's attitude jets
+	thrusters = [{'id': 'main', 'part': 'engine', 'pos': th['pos'], 'dir': th['dir'], 'thrust': eng['thrust'], 'isp': round (fam['ispVac'] * kd.G0, 1),
+		'ispRef': round (fam['ispSl'] * kd.G0, 1), 'tank': 'main',
+		'exhausts': [{'length': 14, 'width': 1.5}], 'plume': {'type': fam['plume']}, 'gimbal': eng.get ('gimbal', {'range': 6, 'rate': 20}), 'from': 'engine'}]
+	jets = [t for t in pod.get ('thrusters', []) if t.get ('group') == 'rcs']
+	for t in jets:
+		thrusters.append ({'id': t['id'], 'part': 'pod', 'pos': t['pos'], 'dir': t['dir'], 'thrust': RCS_THRUST, 'isp': round (RCS_ISP * kd.G0, 1), 'tank': 'rcs',
+			'plume': {'type': 'rcs'}, 'from': 'pod'})
+	groups = {'main': ['main']}
+	if jets: groups['rcs'] = rcs_groups ([(t['id'], kr.place ((0, 0, zp), (0, 0, 0), t['pos']), t['dir']) for t in jets], cg_of (parts))
 	d = {
 		'format': 1, 'class': 'KitPilot',
 		'meta': {'title': 'Kit pilot ship', 'description': 'The five pilot parts of the stock kit: crew pod, stack decoupler, 3.0 m tank, large kerosene engine, four landing legs',
 			'author': 'Utils/PartKit/pilotdef.py'},
 		'size': 7,
 		'parts': parts,
-		'tanks': [{'id': 'main', 'capacity': capacity, 'from': ['tank']}],
-		'thrusters': [{'id': 'main', 'pos': th['pos'], 'dir': th['dir'], 'thrust': eng['thrust'], 'isp': round (fam['ispVac'] * kd.G0, 1),
-			'ispRef': round (fam['ispSl'] * kd.G0, 1), 'tank': 'main',
-			'exhausts': [{'length': 14, 'width': 1.5}], 'plume': {'type': fam['plume']}, 'gimbal': eng.get ('gimbal', {'range': 6, 'rate': 20}), 'from': 'engine'}],
-		'groups': {'main': ['main']},
+		'tanks': [{'id': 'main', 'capacity': capacity, 'from': ['tank']}, {'id': 'rcs', 'capacity': RCS_PROPELLANT, 'from': ['pod']}],
+		'thrusters': thrusters,
+		'groups': groups,
 		'gear': {'sets': [{'id': 'legs', 'when': 'anim:gear >= 1', 'points': feet}, {'id': 'nozzle', 'points': belly}]},
 		'animations': [{'id': 'gear', 'initial': 1, 'start': 1, 'duration': 4.0, 'sound': 'gear', 'components': comps}],
 		'actions': [{'id': 'gear', 'label': 'Landing legs up/down', 'key': 'G', 'do': {'toggle': 'gear'}, 'enabledWhen': '!contact'}],
-		'cockpit': {'camera': {'pos': kr.place ((0, 0, zp), (0, 0, 0), view['pos']), 'dir': view['dir']}},
+		'cockpit': {'camera': {'part': 'pod', 'pos': view['pos'], 'dir': view['dir']}},
 	}
 	return d
+
+RCS_THRUST, RCS_ISP, RCS_PROPELLANT = 400.0, 220.0, 120.0     # an attitude jet [N], [s]; the pod's attitude propellant [kg]
+
+def cg_of (parts):
+	m = sum (p['mass'] for p in parts)
+	c = [0.0, 0.0, 0.0]
+	for p in parts:
+		q = kr.place (p.get ('pos', (0, 0, 0)), p.get ('rot', (0, 0, 0)), p.get ('cg', (0, 0, 0)))
+		for i in range (3): c[i] += p['mass'] * q[i] / m
+	return c
+
+def rcs_groups (jets, cg):
+	"""Orbiter's twelve attitude groups from where the jets are and push (id, position, thrust direction;
+	design frame: +x right, +y up, +z forward). A jet is in a group when it gives at least 35 % of the
+	most any jet gives to that motion."""
+	eff = {}
+	for jid, p, f in jets:
+		x, y, z = [p[i] - cg[i] for i in range (3)]
+		pitch = z * f[1] - y * f[2]          # nose towards +y
+		yaw = z * f[0] - x * f[2]            # nose towards +x (right)
+		bank = x * f[1] - y * f[0]           # right side up (a roll to the left)
+		eff[jid] = {'pitchup': pitch, 'pitchdown': -pitch, 'yawright': yaw, 'yawleft': -yaw, 'bankleft': bank, 'bankright': -bank,
+			'right': f[0], 'left': -f[0], 'up': f[1], 'down': -f[1], 'forward': f[2], 'back': -f[2]}
+	out = {}
+	for g in ('pitchup', 'pitchdown', 'yawleft', 'yawright', 'bankleft', 'bankright', 'right', 'left', 'up', 'down', 'forward', 'back'):
+		top = max (e[g] for e in eff.values ())
+		out[g] = [jid for jid, _, _ in jets if top > 1e-6 and eff[jid][g] >= 0.35 * top]
+	return out
+
+def _thr_line (d, parts, i, cg):
+	t = d['thrusters'][i]
+	part = next (p for p in parts if p['id'] == t['part'])
+	pos = kr.place (part.get ('pos', (0, 0, 0)), part.get ('rot', (0, 0, 0)), t['pos'])
+	dr = kr.turn (part.get ('rot', (0, 0, 0)), t['dir'])
+	n = math.sqrt (sum (c * c for c in dr))
+	return '\t\t{ id = "%s", index = %d, pos = {x = %.5f, y = %.5f, z = %.5f}, dir = {x = %.6f, y = %.6f, z = %.6f} },' % (
+		t['id'], i, pos[0] - cg[0], pos[1] - cg[1], pos[2] - cg[2], dr[0] / n, dr[1] / n, dr[2] / n)
 
 def expect (d):
 	"""what the scenario test holds the loaded ship to (Script/Tests/KitPilot_expect.lua)"""
@@ -106,8 +151,10 @@ def expect (d):
 	fz = kr.place (leg['pos'], leg['rot'], foot['pos'])[2]
 	lines = ['-- written by Utils/PartKit/pilotdef.py with Tests/Kit/KitPilot/vessel.def: do not edit', 'return {',
 		'\tnparts = %d,' % len (parts), '\templtymass = 0,'.replace ('empltymass = 0', 'emptymass = %s' % json.dumps (m)),
-		'\tthrust = %s,' % json.dumps (d['thrusters'][0]['thrust']),
+		'\tthrust = %s, nthrusters = %d,' % (json.dumps (d['thrusters'][0]['thrust']), len (d['thrusters'])),
 		'\tfootz = %s, nozzlez = %s,   -- from the centre of gravity (the empty ship\'s: the origin)' % (json.dumps (round (fz - cg, 4)), json.dumps (round (d['gear']['sets'][1]['points'][0]['pos'][2] - cg, 4))),
+		'\tthrusterpos = {   -- in the vessel\'s frame (from its centre of gravity)',
+		] + [_thr_line (d, parts, i, cg_of (parts)) for i in (0, 1, len (d['thrusters']) - 1)] + ['\t},',
 		'\tparts = {']
 	for p in parts: lines.append ('\t\t%s = { nhull = %d, mass = %s },' % (p['id'], len (p['collision']['hulls']), json.dumps (p['mass'])))
 	lines += ['\t},', '}', '']

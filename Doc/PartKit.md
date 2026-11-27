@@ -16,8 +16,8 @@ Type level:
 | key | meaning |
 |---|---|
 | `type`, `title`, `category` | the type's id (the file's name), its name and group in the bin |
-| `class` | `small`, `medium` or `hero`: the triangle budget it is held to |
-| `looks` | `{id: title}`: the looks every size comes in (absent: one look) |
+| `class` | `small`, `medium` or `hero`: the triangle budget it is held to (5 000, 15 000, 30 000) |
+| `looks` | `{id: title}`: the looks every size comes in (absent: one look); the first is the default. The tank: `painted`, `roll` (roll-pattern quarters on the skirts), `insulated` |
 | `propellant` | tanks: `choices` and the default `byLook` |
 | `surface` | `host` (other parts attach to its surface), `attach` (it attaches to a surface) |
 | `family` | engines: the engine family (`kit.json` `families`: Isp, throttle, plume) |

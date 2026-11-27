@@ -72,6 +72,9 @@ def compose_sheets (a, meshes=None):
 			rgh[mask] = r[..., 0][mask]; mtl[mask] = m[..., 0][mask]
 		def save (suffix, arr, kind):
 			p = os.path.join (sdir, name + suffix + '.png')
+			if kind == 'gray' and arr.shape[0] > kd.SHEET_MAP_SIZE:
+				f = arr.shape[0] // kd.SHEET_MAP_SIZE      # (smoothness and metalness need less: a quarter of the texels)
+				arr = arr.reshape (arr.shape[0] // f, f, arr.shape[1] // f, f, -1).mean (axis=(1, 3))
 			Image.fromarray ((np.clip (arr, 0, 1) * 255.0 + 0.5).astype (np.uint8)).save (p, compress_level=6)
 			ddsenc.convert (p, os.path.join (out, name + suffix + '.dds'), kind, flip_y=(kind == 'normal'))
 		save ('', lin_to_srgb (col), 'color')

@@ -3,10 +3,10 @@
   "title": "Tank",
   "category": "Tanks",
   "class": "medium",
-  "looks": { "painted": "White paint", "insulated": "Foam insulation" },
+  "looks": { "painted": "White paint", "roll": "White paint, roll pattern", "insulated": "Foam insulation" },
   "propellant": {
     "choices": ["kerosene", "hydrogen", "fusion"],
-    "byLook": { "painted": "kerosene", "insulated": "hydrogen" }
+    "byLook": { "painted": "kerosene", "roll": "kerosene", "insulated": "hydrogen" }
   },
   "surface": "host",
   "makes": {
@@ -26,8 +26,8 @@
       "title": "3.0 m, short",
       "diameter": 3,
       "length": 3,
-      "mesh": { "painted": "Kit/Stock/tank_30x03_p", "insulated": "Kit/Stock/tank_30x03_i" },
-      "picture": { "painted": "tank_30x03_p.jpg", "insulated": "tank_30x03_i.jpg" },
+      "mesh": { "painted": "Kit/Stock/tank_30x03_p", "roll": "Kit/Stock/tank_30x03_r", "insulated": "Kit/Stock/tank_30x03_i" },
+      "picture": { "painted": "tank_30x03_p.jpg", "roll": "tank_30x03_r.jpg", "insulated": "tank_30x03_i.jpg" },
       "nodes": [
         {
           "id": "aft",
@@ -51,14 +51,15 @@
         [[-0.11, 1.45, 0.3], [-0.11, 1.45, 2.7], [-0.11, 1.565, 0.3], [-0.11, 1.565, 2.7], [0.11, 1.45, 0.3], [0.11, 1.45, 2.7], [0.11, 1.565, 0.3], [0.11, 1.565, 2.7]]
       ],
       "volumes": { "tank": 17.142 },
-      "tris": { "painted": 9772, "insulated": 9750 },
-      "trisLod1": { "painted": 2182, "insulated": 2160 },
+      "tris": { "painted": 9746, "roll": 9762, "insulated": 9740 },
+      "trisLod1": { "painted": 2156, "roll": 2172, "insulated": 2150 },
       "groups": {
-        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
+        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
+        "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
         "insulated": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"]
       },
-      "mass": { "painted": 690, "insulated": 810 },
-      "massRule": { "painted": "wall area 44.5 m2 x 15 kg/m2 + 4 % fittings", "insulated": "wall area 44.5 m2 x 17.5 (foam) kg/m2 + 4 % fittings" },
+      "mass": { "painted": 690, "roll": 690, "insulated": 810 },
+      "massRule": { "painted": "wall area 44.5 m2 x 15 kg/m2 + 4 % fittings", "roll": "wall area 44.5 m2 x 15 kg/m2 + 4 % fittings", "insulated": "wall area 44.5 m2 x 17.5 (foam) kg/m2 + 4 % fittings" },
       "cg": [0, 0, 1.5],
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 7.069 },
@@ -70,8 +71,8 @@
       "title": "3.0 m, medium",
       "diameter": 3,
       "length": 6,
-      "mesh": { "painted": "Kit/Stock/tank_30x06_p", "insulated": "Kit/Stock/tank_30x06_i" },
-      "picture": { "painted": "tank_30x06_p.jpg", "insulated": "tank_30x06_i.jpg" },
+      "mesh": { "painted": "Kit/Stock/tank_30x06_p", "roll": "Kit/Stock/tank_30x06_r", "insulated": "Kit/Stock/tank_30x06_i" },
+      "picture": { "painted": "tank_30x06_p.jpg", "roll": "tank_30x06_r.jpg", "insulated": "tank_30x06_i.jpg" },
       "nodes": [
         {
           "id": "aft",
@@ -95,14 +96,15 @@
         [[-0.11, 1.45, 0.3], [-0.11, 1.45, 5.7], [-0.11, 1.565, 0.3], [-0.11, 1.565, 5.7], [0.11, 1.45, 0.3], [0.11, 1.45, 5.7], [0.11, 1.565, 0.3], [0.11, 1.565, 5.7]]
       ],
       "volumes": { "tank": 37.515 },
-      "tris": { "painted": 10184, "insulated": 10162 },
-      "trisLod1": { "painted": 2214, "insulated": 2192 },
+      "tris": { "painted": 10158, "roll": 10174, "insulated": 10152 },
+      "trisLod1": { "painted": 2188, "roll": 2204, "insulated": 2182 },
       "groups": {
-        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
+        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
+        "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
         "insulated": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"]
       },
-      "mass": { "painted": 1140, "insulated": 1330 },
-      "massRule": { "painted": "wall area 72.8 m2 x 15 kg/m2 + 4 % fittings", "insulated": "wall area 72.8 m2 x 17.5 (foam) kg/m2 + 4 % fittings" },
+      "mass": { "painted": 1140, "roll": 1140, "insulated": 1330 },
+      "massRule": { "painted": "wall area 72.8 m2 x 15 kg/m2 + 4 % fittings", "roll": "wall area 72.8 m2 x 15 kg/m2 + 4 % fittings", "insulated": "wall area 72.8 m2 x 17.5 (foam) kg/m2 + 4 % fittings" },
       "cg": [0, 0, 3],
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 7.069 },
@@ -114,8 +116,8 @@
       "title": "3.0 m, long",
       "diameter": 3,
       "length": 12,
-      "mesh": { "painted": "Kit/Stock/tank_30x12_p", "insulated": "Kit/Stock/tank_30x12_i" },
-      "picture": { "painted": "tank_30x12_p.jpg", "insulated": "tank_30x12_i.jpg" },
+      "mesh": { "painted": "Kit/Stock/tank_30x12_p", "roll": "Kit/Stock/tank_30x12_r", "insulated": "Kit/Stock/tank_30x12_i" },
+      "picture": { "painted": "tank_30x12_p.jpg", "roll": "tank_30x12_r.jpg", "insulated": "tank_30x12_i.jpg" },
       "nodes": [
         {
           "id": "aft",
@@ -139,14 +141,15 @@
         [[-0.11, 1.45, 0.3], [-0.11, 1.45, 11.7], [-0.11, 1.565, 0.3], [-0.11, 1.565, 11.7], [0.11, 1.45, 0.3], [0.11, 1.45, 11.7], [0.11, 1.565, 0.3], [0.11, 1.565, 11.7]]
       ],
       "volumes": { "tank": 78.262 },
-      "tris": { "painted": 11206, "insulated": 11184 },
-      "trisLod1": { "painted": 2311, "insulated": 2289 },
+      "tris": { "painted": 11180, "roll": 11196, "insulated": 11174 },
+      "trisLod1": { "painted": 2285, "roll": 2301, "insulated": 2279 },
       "groups": {
-        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
+        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
+        "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
         "insulated": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"]
       },
-      "mass": { "painted": 2020, "insulated": 2350 },
-      "massRule": { "painted": "wall area 129.4 m2 x 15 kg/m2 + 4 % fittings", "insulated": "wall area 129.4 m2 x 17.5 (foam) kg/m2 + 4 % fittings" },
+      "mass": { "painted": 2020, "roll": 2020, "insulated": 2350 },
+      "massRule": { "painted": "wall area 129.4 m2 x 15 kg/m2 + 4 % fittings", "roll": "wall area 129.4 m2 x 15 kg/m2 + 4 % fittings", "insulated": "wall area 129.4 m2 x 17.5 (foam) kg/m2 + 4 % fittings" },
       "cg": [0, 0, 6],
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 7.069 },

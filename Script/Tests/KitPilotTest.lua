@@ -12,6 +12,7 @@ end
 local function near(a, b, tol) return a and b and math.abs(a - b) <= tol end
 local function ch(v, name) return v:get_channel(name) end
 local expect = dofile("Script/Tests/KitPilot_expect.lua")
+local PITCHUP, BANKRIGHT = 1, 1   -- the sign of the angular velocity about x for pitch up, about z for bank right
 
 local function parts(v)
 	local p = {}
@@ -75,6 +76,44 @@ local function main()
 	proc.wait_simdt(4)
 	check("legs", ch(orb, "anim:gear") == 1 and near(orb:get_touchdownpoints(0).pos.z, expect.footz, 1e-3),
 		string.format("deployed (gear %.2f): the touchdown points are the feet (z %.3f)", ch(orb, "anim:gear"), orb:get_touchdownpoints(0).pos.z))
+
+	-- ---- the engine's thruster and the pod's attitude jets are given in their parts' frames: they are
+	-- where the parts are
+	check("jets", orb:get_thrustercount() == expect.nthrusters, string.format("%d thrusters (the engine and the pod's jets)", orb:get_thrustercount()))
+	check("jets", orb:get_groupthrustercount(THGROUP.ATT_PITCHUP) == 4 and orb:get_groupthrustercount(THGROUP.ATT_BANKRIGHT) == 4
+		and orb:get_groupthrustercount(THGROUP.ATT_FORWARD) == 4, "four jets in the pitch-up, bank-right and forward groups")
+	for _, e in ipairs(expect.thrusterpos) do
+		local h = orb:get_thrusterhandle(e.index)
+		local p, d = orb:get_thrusterpos(h), orb:get_thrusterdir(h)
+		check("jets", vec.length(vec.sub(p, e.pos)) < 2e-3 and vec.length(vec.sub(d, e.dir)) < 1e-3,
+			string.format("thruster %s at %.3f %.3f %.3f, pushing %.3f %.3f %.3f (its part's frame, placed with the part)", e.id, p.x, p.y, p.z, d.x, d.y, d.z))
+	end
+
+	-- ---- the jets work: they draw on the pod's own tank (the second one), and a group turns the ship
+	-- the way its name says (angular velocity in the ship's frame: x pitch, y yaw, z bank)
+	local jet = orb:get_thrusterhandle(1)
+	check("jets", orb:get_thrusterresource(jet) == orb:get_propellanthandle(1) and orb:get_propellantmass(orb:get_propellanthandle(1)) > 0,
+		string.format("the jets' tank is the pod's (%.0f kg in it)", orb:get_propellantmass(orb:get_propellanthandle(1))))
+	orb:set_thrustergrouplevel(THGROUP.ATT_PITCHUP, 1)
+	check("jets", orb:get_thrusterlevel(jet) == 1 or orb:get_thrustergrouplevel(THGROUP.ATT_PITCHUP) == 1, "the pitch-up group takes its level")
+	local m2 = orb:get_propellantmass(orb:get_propellanthandle(1))
+	proc.wait_simdt(2)
+	orb:set_thrustergrouplevel(THGROUP.ATT_PITCHUP, 0)
+	local w = orb:get_angvel()
+	check("jets", w.x * PITCHUP > 2e-4 and math.abs(w.y) < 0.1 * math.abs(w.x) and math.abs(w.z) < 0.1 * math.abs(w.x),
+		string.format("pitch up for 2 s: the ship turns about x (%.5f %.5f %.5f rad/s)", w.x, w.y, w.z))
+	check("jets", orb:get_propellantmass(orb:get_propellanthandle(1)) < m2, "and the pod's tank is drawn on")
+	orb:set_thrustergrouplevel(THGROUP.ATT_PITCHDOWN, 1)
+	proc.wait_simdt(2)
+	orb:set_thrustergrouplevel(THGROUP.ATT_PITCHDOWN, 0)
+	local w1 = orb:get_angvel()
+	check("jets", math.abs(w1.x) < 0.1 * math.abs(w.x), string.format("pitch down for 2 s stops it (%.5f rad/s about x)", w1.x))
+	orb:set_thrustergrouplevel(THGROUP.ATT_BANKRIGHT, 1)
+	proc.wait_simdt(2)
+	orb:set_thrustergrouplevel(THGROUP.ATT_BANKRIGHT, 0)
+	local w2 = orb:get_angvel()
+	check("jets", w2.z * BANKRIGHT > 2e-4 and math.abs(w2.x - w1.x) < 0.1 * math.abs(w2.z) and math.abs(w2.y - w1.y) < 0.1 * math.abs(w2.z),
+		string.format("bank right for 2 s: the ship turns about z (%.5f %.5f %.5f rad/s)", w2.x, w2.y, w2.z))
 
 	-- ---- ... and a burn at full thrust
 	local v0, m1 = orb:get_globalvel(), orb:get_mass()

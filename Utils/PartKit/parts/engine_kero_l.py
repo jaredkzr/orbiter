@@ -79,9 +79,9 @@ BELL = [
 	pl.shared ('kit_nozzle', (0.64, 0.76, 1.0), 'bell_throat'),     # heat-blued
 	pl.shared ('kit_nozzle', (1.0, 0.94, 0.78), 'bell_mid'),        # straw
 	pl.shared ('kit_nozzle', (0.88, 0.76, 0.62), 'bell_low'),       # brown
-	pl.shared ('kit_nozzle', (0.60, 0.55, 0.50), 'bell_exit'),      # sooty
+	pl.shared ('kit_nozzle', (0.78, 0.70, 0.60), 'bell_exit'),      # tan (new: no soot)
 ]
-BELL_IN = [pl.shared ('kit_nozzle', (0.20, 0.185, 0.17), 'bell_inside'), pl.shared ('kit_nozzle', (0.10, 0.095, 0.09), 'bell_inside_deep')]
+BELL_IN = [pl.shared ('kit_nozzle', (0.50, 0.46, 0.42), 'bell_inside'), pl.shared ('kit_nozzle', (0.36, 0.38, 0.46), 'bell_inside_deep')]
 RING = pl.shared ('kit_metal', (1, 1, 1), 'metal')
 PRIMER = pl.shared ('kit_skin', (0.50, 0.56, 0.30), 'primer')
 
@@ -96,7 +96,7 @@ BAND = pl.zone ('base_metal', (0.86, 0.85, 0.80), 'band', dirt=0.45, wear=0.3, m
 JACKET = pl.zone ('base_steel', (1.35, 1.34, 1.40), 'jacket', dirt=0.45, wear=0.3, metal=0.4)
 TURB = pl.zone ('base_steel', (1.75, 1.32, 0.95), 'turbine', dirt=0.45, wear=0.2, metal=0.45, grad=(-1.40, -1.70, (1.05, 0.98, 1.40)))
 HOT = pl.zone ('base_steel', (1.85, 1.45, 0.98), 'exhaust', dirt=0.4, wear=0.15, metal=0.45, grad=(-1.75, -2.65, (0.72, 0.64, 0.72)))
-SOOT = pl.zone ('base_steel', (0.10, 0.09, 0.085), 'soot', dirt=0.3, rough=0.3, metal=0.2)
+SOOT = pl.zone ('base_steel', (0.55, 0.52, 0.50), 'soot', rough=0.1)   # (the injector face and duct mouths: new, unfired)
 CLOTH = pl.zone ('base_cloth', (1.0, 0.99, 0.96), 'lagging', dirt=0.6)
 RUBBER = pl.zone ('base_rubber', (1, 1, 1), 'rubber', dirt=0.2)
 BLACK = pl.zone ('base_paint', S (0.10, 0.10, 0.11), 'black', wear=0.6, dirt=0.3)

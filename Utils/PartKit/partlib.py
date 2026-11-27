@@ -118,7 +118,11 @@ def blender_material (m):
 	if m.kind == 'zone':
 		if _heights is None:
 			with open (os.path.join (_work, 'mat', 'heights.json')) as f: _heights = json.load (f)
-		z = m.zone
+		z = dict (m.zone)
+		if kd.FACTORY_CLEAN:
+			# (the kit's standard: everything looks new. No crevice dirt, no worn edges; a zone's tint and
+			# gradient - an engine's heat tint - stay)
+			z['dirt'] = 0.0; z['wear'] = 0.0
 		N, L = nt.nodes.new, nt.links.new
 		tc = N ('ShaderNodeTexCoord')
 		mp = N ('ShaderNodeMapping')
@@ -801,7 +805,7 @@ def bake (part, sheet_name, size, work, samples=24, margin=6, region=(0.0, 0.0, 
 	scn.world.light_settings.distance = ao_dist
 	run ('ao', 'AO', False)
 	nt.nodes.remove (tgt)
-	with open (os.path.join (out, part.mesh + '.json'), 'w') as f: json.dump ({'mesh': part.mesh, 'sheet': sheet_name, 'size': size, 'ao': 0.8}, f)
+	with open (os.path.join (out, part.mesh + '.json'), 'w') as f: json.dump ({'mesh': part.mesh, 'sheet': sheet_name, 'size': size, 'ao': kd.BAKED_AO}, f)
 	return at
 
 
