@@ -34,6 +34,7 @@ REFS = [
 SKIRT = 0.60     # each skirt's length [m]
 DOME = 0.55      # a dome's depth [m]
 WALL = 0.025     # skirt and tank wall, to the inner surface [m]
+DOOR = 0.028     # an access door's cover stands this proud of the skin (over the stringers) [m]
 
 def sizes ():
 	out = []
@@ -45,15 +46,46 @@ def sizes ():
 
 WHITE = pl.shared ('kit_skin', (0.93, 0.93, 0.92), 'white')
 FOAM = pl.shared ('kit_foam', (1, 1, 1), 'foam')
-FOAM_RIB = pl.shared ('kit_stiffened', (0.80, 0.42, 0.16), 'foam_ribbed')
+FOAM_RIB = pl.shared ('kit_foam', (0.92, 0.88, 0.84), 'foam_ribbed')
 FOAM_SKIN = pl.shared ('kit_skin', (0.80, 0.42, 0.16), 'foam_smooth')
-STIFF = pl.shared ('kit_stiffened', (0.93, 0.93, 0.92), 'white_stiffened')
+SKIRT_WHITE = pl.shared ('kit_skin', (0.93, 0.93, 0.92), 'skirt_white')
+SKIRT_BLACK = pl.shared ('kit_skin', (0.05, 0.05, 0.055), 'skirt_black')
 METAL = pl.shared ('kit_metal', (1, 1, 1), 'metal')
-PRIMER = pl.shared ('kit_stiffened', (0.50, 0.56, 0.30), 'primer')
-DOME_METAL = pl.shared ('kit_skin', (0.52, 0.57, 0.34), 'dome')
+PRIMER = pl.shared ('kit_stiffened', (0.62, 0.60, 0.22), 'primer')
+DOME_METAL = pl.shared ('kit_metal', (0.92, 0.92, 0.95), 'dome')
 DARK = pl.shared ('kit_composite', (1, 1, 1), 'dark')
 
-def dome_profile (R, z_rim, depth, n=9):
+def stringer_skirt (R, z0, z1, n, k, i0, i1, ramp_hi, h=0.024):
+	"""a skirt's skin from side i0 to side i1 of the n-sided round, a hat stringer on each side's middle
+	(5 cm crown, sloped walls; its end ramped down at the barrel's end, z1 with ramp_hi, else z0; blunt
+	at the ring); mapped for a shared material, k tiles about"""
+	bm = pl.new_bm ()
+	uvl, chl, _ = pl._layers (bm)
+	fr = [0.26, 0.34, 0.66, 0.74, 1.26]
+	up = [0.0, 1.0, 1.0, 0.0, 0.0]
+	ramp = 0.06
+	zs = [(z0, 1.0), (z1 - ramp, 1.0), (z1, 0.0)] if ramp_hi else [(z0, 0.0), (z0 + ramp, 1.0), (z1, 1.0)]
+	def pt (i, f, z, lift):
+		if f > 1.0: i, f = i + 1, f - 1.0
+		a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+		x = R * ((1 - f) * math.cos (a0) + f * math.cos (a1)); y = R * ((1 - f) * math.sin (a0) + f * math.sin (a1))
+		am = 2 * math.pi * (i + f) / n
+		return (x + lift * math.cos (am), y + lift * math.sin (am), z)
+	for i in range (i0, i1):
+		rows = [[bm.verts.new (pt (i, f, z, h * u * sc)) for f, u in zip (fr, up)] for z, sc in zs]
+		for r in range (2):
+			for c in range (4):
+				f = bm.faces.new ([rows[r][c], rows[r][c + 1], rows[r + 1][c + 1], rows[r + 1][c]])
+				f[chl] = 2
+				for loop, (cc, rr) in zip (f.loops, ((c, r), (c + 1, r), (c + 1, r + 1), (c, r + 1))):
+					loop[uvl].uv = ((i + fr[cc]) / n * k, zs[rr][0] / pl.T)
+	import bmesh
+	bmesh.ops.remove_doubles (bm, verts=bm.verts[:], dist=1e-6)
+	# (the stringers' blunt ends at the ring)
+	bm.normal_update ()
+	return bm
+
+def dome_profile (R, z_rim, depth, n=7):
 	"""an elliptical dome from its apex (on the axis) to its rim at z_rim; depth < 0: the apex below the rim"""
 	return [(R * math.sin (math.pi / 2 * k / n), z_rim - depth * math.cos (math.pi / 2 * k / n)) for k in range (n + 1)]
 
@@ -62,7 +94,7 @@ def build (part, sz, look):
 	R, n = d / 2, kd.sides (d)
 	k = pl.tiles_about (R)
 	foam = look == 'insulated'
-	skin, skirt = (FOAM, FOAM_RIB) if foam else (WHITE, STIFF)
+	skin, skirt = (FOAM, FOAM_RIB) if foam else (WHITE, SKIRT_WHITE)
 	Ri = R - WALL
 
 	# the outer skin, aft to forward: ring, skirt, barrel with weld lands, skirt, ring
@@ -71,16 +103,19 @@ def build (part, sz, look):
 		part.add (ring, METAL, 'rings')
 		part.add (bolts, METAL, 'ring_bolts', lod=False)
 	lip = kd.RING_PROFILE[-1][1]
-	part.add (pl.lathe ([(R, lip), (R, SKIRT - 0.08)], n, tiles=k, v0=0.0), skirt, 'skirts')
-	part.add (pl.lathe ([(R, L - SKIRT + 0.08), (R, L - lip)], n, tiles=k, v0=0.0), skirt, 'skirts')
-	prof = []
+	# the skirts: external hat stringers, one to a side (real geometry: they show in the outline); the
+	# painted look carries its roll pattern on them, black quarters
+	for za, zb, black, hi in ((lip, SKIRT - 0.07, (1, 3), True), (L - SKIRT + 0.07, L - lip, (0, 2), False)):
+		for q in range (4):
+			m = skirt if foam else (SKIRT_BLACK if q in black else SKIRT_WHITE)
+			part.add (stringer_skirt (R, za, zb, n, k, q * n // 4, (q + 1) * n // 4, hi), m, 'skirts', smooth=30)
+		# (a plain band joins the stringers' ends to the barrel)
+	part.add (pl.lathe ([(R, SKIRT - 0.07), (R, SKIRT)], n, tiles=k), skin, 'barrel')
+	part.add (pl.lathe ([(R, L - SKIRT), (R, L - SKIRT + 0.07)], n, tiles=k), skin, 'barrel')
+	# the barrel: its weld lands are the material's (a seam every 2 m, from the aft joint up)
 	nseg = max (1, round ((L - 2 * SKIRT) / 2.0))
-	lands = [SKIRT + (L - 2 * SKIRT) * i / nseg for i in range (nseg + 1)]
-	h = 0.004 if not foam else 0.012     # (a weld land; under foam a faired ramp)
-	w = 0.08 if not foam else 0.14
-	for zl in lands:
-		prof += [(R, zl - w), (R + h, zl - w + (0.006 if not foam else 0.05)), (R + h, zl + w - (0.006 if not foam else 0.05)), (R, zl + w)]
-	part.add (pl.lathe (prof, n, tiles=k, v0=(SKIRT - w) / pl.T), skin, 'barrel', smooth=30)
+	prof = [(R, SKIRT + (L - 2 * SKIRT) * i / nseg) for i in range (nseg + 1)]
+	part.add (pl.lathe (prof, n, tiles=k, v0=0.0), skin, 'barrel', smooth=30)
 
 	# inside the skirts: the wall (primer over stringers), the domes
 	part.add (pl.lathe ([(Ri, SKIRT), (Ri, 0.025), (R + kd.RING_PROFILE[0][0], 0.025)], n, tiles=k), PRIMER, 'skirt_inside')
@@ -89,12 +124,12 @@ def build (part, sz, look):
 	part.add (pl.lathe (dome_profile (Ri, SKIRT, DOME), n, tiles=k), dome_mat, 'domes')
 	part.add (pl.lathe (dome_profile (Ri, L - SKIRT, -DOME)[::-1], n, tiles=k), dome_mat, 'domes')
 	# the aft dome's outlet (a flanged sump) and the forward dome's manhole cover, each on its bolt circle
-	sump = pl.lathe ([(0.0, 0.005), (0.20, 0.005), (0.20, 0.03), (0.16, 0.03), (0.16, SKIRT - DOME + 0.03)], 24, tiles=1)
+	sump = pl.uv_box (pl.lathe ([(0.0, 0.005), (0.20, 0.005), (0.20, 0.03), (0.16, 0.03), (0.16, SKIRT - DOME + 0.03)], 24))
 	part.add (sump, METAL, 'fittings')
-	part.add (pl.uv_box (pl.bolts_on_circle (0.18, 12, 0.03, r=0.008, h=0.006, down=False)), METAL, 'fitting_bolts', lod=False)
-	cover = pl.lathe ([(0.30, L - SKIRT + DOME - 0.045), (0.30, L - SKIRT + DOME + 0.0), (0.0, L - SKIRT + DOME + 0.0)], 24, tiles=1)
+	part.add (pl.uv_box (pl.bolts_on_circle (0.18, 8, 0.03, r=0.009, h=0.006, down=False)), METAL, 'fitting_bolts', lod=False)
+	cover = pl.uv_box (pl.lathe ([(0.30, L - SKIRT + DOME - 0.045), (0.30, L - SKIRT + DOME + 0.0), (0.0, L - SKIRT + DOME + 0.0)], 24))
 	part.add (cover, METAL, 'fittings')
-	part.add (pl.uv_box (pl.bolts_on_circle (0.27, 16, L - SKIRT + DOME, r=0.008, h=0.006)), METAL, 'fitting_bolts', lod=False)
+	part.add (pl.uv_box (pl.bolts_on_circle (0.27, 12, L - SKIRT + DOME, r=0.009, h=0.006)), METAL, 'fitting_bolts', lod=False)
 
 	# the cable raceway along +y: a shallow tunnel with ramped ends, strapped every 0.75 m
 	z0, z1 = 0.20, L - 0.20
@@ -134,9 +169,9 @@ def build (part, sz, look):
 	clamps = []
 	zc = 0.9
 	while zc < L - 0.6:
-		clamps.append (pl.rod (at (R - 0.005, zc), at (R + off - rl * 0.5, zc), 0.012, n=6))
-		clamps.append (pl.along (pl.lathe ([(rl + 0.006, 0), (rl + 0.006, 0.03)], 10, caps=(True, True)), at (R + off, zc - 0.015), at (R + off, zc + 0.015)))
-		zc += 1.0
+		clamps.append (pl.rod (at (R - 0.005, zc), at (R + off - rl * 0.5, zc), 0.012, n=5, caps=False))
+		clamps.append (pl.along (pl.lathe ([(rl, 0), (rl + 0.006, 0), (rl + 0.006, 0.03), (rl, 0.03)], 10), at (R + off, zc - 0.015), at (R + off, zc + 0.015)))
+		zc += 1.2
 	for zf in (L - 0.34, 0.34):
 		clamps.append (pl.along (pl.lathe ([(0.07, 0), (0.07, 0.012), (0.045, 0.012), (0.045, 0.03)], 12, caps=(False, False)), at (R - 0.002, zf), at (R + 0.1, zf)))
 	part.add (pl.uv_box (line), METAL, 'lines', detail=True)
@@ -144,8 +179,8 @@ def build (part, sz, look):
 
 	# fill and drain (aft) and vent (forward) fittings at azimuth 180: a flanged port with a cap; an access door on each skirt
 	def port (zp, rp, azd):
-		b = pl.lathe ([(rp * 1.5, 0.0), (rp * 1.5, 0.012), (rp, 0.012), (rp, 0.05), (rp * 0.6, 0.06), (0.0, 0.06)], 16, tiles=1)
-		bl = pl.bolts_on_circle (rp * 1.27, 8, 0.012, r=0.006, h=0.005)
+		b = pl.uv_box (pl.lathe ([(rp * 1.5, 0.0), (rp * 1.5, 0.012), (rp, 0.012), (rp, 0.05), (rp * 0.6, 0.06), (0.0, 0.06)], 12))
+		bl = pl.bolts_on_circle (rp * 1.27, 6, 0.012, r=0.007, h=0.005)
 		b = pl.join (b, pl.uv_box (bl))
 		a = math.radians (azd)
 		return pl.along (b, (math.cos (a) * (R - 0.004), math.sin (a) * (R - 0.004), zp), (math.cos (a) * (R + 1), math.sin (a) * (R + 1), zp))
@@ -159,7 +194,7 @@ def build (part, sz, look):
 		uvl, chl, _ = pl._layers (b)
 		rows = []
 		for zz in (zc - hgt / 2, zc + hgt / 2):
-			rows.append ([b.verts.new (((R + 0.006) * math.cos (a0 + w / R * i / m), (R + 0.006) * math.sin (a0 + w / R * i / m), zz)) for i in range (m + 1)])
+			rows.append ([b.verts.new (((R + DOOR) * math.cos (a0 + w / R * i / m), (R + DOOR) * math.sin (a0 + w / R * i / m), zz)) for i in range (m + 1)])
 		for i in range (m):
 			f = b.faces.new ([rows[0][i], rows[0][i + 1], rows[1][i + 1], rows[1][i]])
 			f[chl] = 2
@@ -172,15 +207,49 @@ def build (part, sz, look):
 			v.co.x *= (R - 0.002) / r; v.co.y *= (R - 0.002) / r
 		bmesh.ops.recalc_face_normals (b, faces=b.faces[:])
 		bl = []
-		for i in range (m + 1):
+		for i in range (0, m + 1, 2):
 			for zz in (zc - hgt / 2 + 0.025, zc + hgt / 2 - 0.025):
 				a = a0 + (0.025 + (w - 0.05) * i / m) / R
-				bl.append (pl.along (pl.bolt (0.006, 0.004), ((R + 0.006) * math.cos (a), (R + 0.006) * math.sin (a), zz), ((R + 1) * math.cos (a), (R + 1) * math.sin (a), zz)))
+				bl.append (pl.along (pl.bolt (0.007, 0.005), ((R + DOOR) * math.cos (a), (R + DOOR) * math.sin (a), zz), ((R + 1) * math.cos (a), (R + 1) * math.sin (a), zz)))
 		return b, pl.uv_box (pl.join (*bl))
 	for zc, azd in ((0.33, 135.0), (L - 0.33, 315.0)):
 		dr, bl = door (zc, azd, 0.50, 0.34)
 		part.add (dr, METAL if not foam else FOAM_SKIN, 'doors', smooth=30)
 		part.add (bl, METAL, 'door_bolts', lod=False)
+
+	# on the skirts: an umbilical plate with two connectors (forward, azimuth 180), two blister fairings
+	# over fittings (aft), a blade antenna
+	def on_skin (b, azd, z, r=None):
+		"""a shape built about the origin with +z outwards and +y up the tank, set on the skin"""
+		pl.transform (b, pl.Matrix (((0, 0, 1, 0), (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1))))   # (x, y, z) -> (z, x, y): out along +x
+		pl.move (b, ((r or R), 0, z))
+		return pl.rot (b, 'z', azd)
+	umb = pl.join (pl.box (0.34, 0.24, 0.07, (0, 0, 0.035), bevel=0.01),
+		pl.along (pl.lathe ([(0.045, 0), (0.045, 0.05), (0.03, 0.05), (0.03, 0.065), (0, 0.065)], 12), (-0.08, 0, 0.07), (-0.08, 0, 1)),
+		pl.along (pl.lathe ([(0.045, 0), (0.045, 0.05), (0.03, 0.05), (0.03, 0.065), (0, 0.065)], 12), (0.08, 0, 0.07), (0.08, 0, 1)))
+	part.add (pl.uv_box (on_skin (umb, 180.0, L - 0.30)), METAL, 'fairings', smooth=30, detail=True)
+	def blister (length, width, height):
+		"""a half teardrop fairing lying on the skin, its long axis up the tank"""
+		b = pl.new_bm ()
+		rings = []
+		for i in range (7):
+			t = i / 6.0
+			y = (t - 0.4) * length
+			sc = math.sin (math.pi * min (1.0, t / 0.4) / 2) if t < 0.4 else math.cos (math.pi * (t - 0.4) / 1.2) ** 0.8
+			sc = max (sc, 0.02)
+			rings.append ([b.verts.new ((width / 2 * sc * math.cos (math.pi * j / 6), y, -0.01 + (height + 0.01) * sc * math.sin (math.pi * j / 6))) for j in range (7)])
+		for i in range (6):
+			for j in range (6): b.faces.new ([rings[i][j], rings[i][j + 1], rings[i + 1][j + 1], rings[i + 1][j]])
+		import bmesh
+		bmesh.ops.recalc_face_normals (b, faces=b.faces[:])
+		return b
+	fair = SKIRT_WHITE if not foam else FOAM_SKIN
+	for azd in (60.0, 240.0):
+		part.add (pl.uv_box (on_skin (blister (0.75, 0.26, 0.13), azd, 0.36, R + 0.02)), fair, 'fairing_blisters', smooth=50, detail=True)
+	blade = pl.prism ([(-0.10, 0.0), (0.10, 0.0), (0.03, 0.16), (-0.07, 0.16)], 0.012)
+	pl.transform (blade, pl.Matrix (((0, 0, 1, 0), (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1))))    # (the outline's y out of the skin)
+	blade = pl.rot (pl.move (pl.transform (blade, pl.Matrix (((0, 1, 0, 0), (0, 0, 1, 0), (1, 0, 0, 0), (0, 0, 0, 1)))), (R + 0.02, 0, L - 0.33)), 'z', 100.0)
+	part.add (pl.uv_box (blade), DARK, 'antenna', detail=True, smooth=20)
 
 	# markings: a flag, stencils at the fittings, roll marks; streaks below the ports
 	ztop = L - SKIRT - 0.95
@@ -194,7 +263,6 @@ def build (part, sz, look):
 	if not foam:
 		for azd in (45.0, 225.0):
 			part.add (pl.decal_cyl ('checker', R, L - SKIRT - 0.42, 0.24, azd, lift=0.004), pl.DECAL, 'decals')
-		part.add (pl.decal_cyl ('black', R, SKIRT + 0.10, 0.045, 0.0, wrap=True, lift=0.004), pl.DECAL, 'decals')
 		part.add (pl.decal_cyl ('txt_nostep', R, L - 0.40, 0.06, 20.0, lift=0.004), pl.DECAL, 'decals')
 
 	# nodes, collision shapes, the propellant volume

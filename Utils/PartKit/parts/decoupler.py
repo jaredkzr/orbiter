@@ -51,30 +51,30 @@ def build (part, sz, look):
 	# the two frames, their flanges meeting at the separation plane under the clamp band
 	part.add (pl.lathe ([(R, lip), (R, zs - 0.034)], n, tiles=k), FRAME, 'frames')
 	part.add (pl.lathe ([(R, zs + 0.034), (R, H - lip)], n, tiles=k), FRAME, 'frames')
-	band = [(R, zs - 0.034), (R + 0.012, zs - 0.028), (R + 0.020, zs - 0.012), (R + 0.020, zs + 0.012), (R + 0.012, zs + 0.028), (R, zs + 0.034)]
+	band = [(R, zs - 0.034), (R + 0.020, zs - 0.020), (R + 0.020, zs + 0.020), (R, zs + 0.034)]
 	part.add (pl.lathe (band, n, tiles=k), BAND, 'band', smooth=50)
 	# inside: the frames' wall, the flange pair at the plane
 	Ri = R + kd.RING_PROFILE[0][0]
-	inner = [(Ri, H - 0.025), (R - 0.022, H - 0.025), (R - 0.022, zs + 0.012), (R - 0.07, zs + 0.012), (R - 0.07, zs - 0.012), (R - 0.022, zs - 0.012), (R - 0.022, 0.025), (Ri, 0.025)]
+	inner = [(Ri, H - 0.025), (R - 0.022, H - 0.025), (R - 0.022, zs + 0.012), (R - 0.07, zs), (R - 0.022, zs - 0.012), (R - 0.022, 0.025), (Ri, 0.025)]
 	part.add (pl.lathe (inner, n, tiles=k), INSIDE, 'inside', smooth=30)
 	# bolt cutter housings on the band's joints, each with its cable stub
 	nh = 4 if d < 1.9 else 6 if d < 2.9 else 8
 	def housing (i, a):
-		b = pl.box (0.060, 0.11, 0.075, (R + 0.040, 0, zs), bevel=0.008)
-		c = pl.rod ((R + 0.040, -0.085, zs), (R + 0.040, 0.085, zs), 0.014, n=8)
+		b = pl.box (0.060, 0.11, 0.075, (R + 0.040, 0, zs))
+		c = pl.rod ((R + 0.040, -0.085, zs), (R + 0.040, 0.085, zs), 0.014, n=6)
 		return pl.join (b, c)
 	part.add (pl.uv_box (pl.ring_of (nh, housing, a0=180.0 / n)), DARK, 'housings', smooth=30, detail=True)
 	def cable (i, a):
-		return pl.tube ([(R + 0.045, 0.0, zs - 0.035), (R + 0.045, 0.0, zs - 0.085), (R + 0.004, 0.0, zs - 0.10)], 0.008, n=6, bend=0.02)
+		return pl.tube ([(R + 0.045, 0.0, zs - 0.035), (R + 0.045, 0.0, zs - 0.085), (R + 0.004, 0.0, zs - 0.10)], 0.008, n=4)
 	part.add (pl.uv_box (pl.ring_of (nh, cable, a0=180.0 / n)), DARK, 'cables', detail=True, lod=False)
 	# pusher springs in cups, inside the lower frame
 	def spring (i, a):
-		cup = pl.lathe ([(0.034, 0.0), (0.034, 0.075), (0.026, 0.075), (0.026, 0.012)], 12, caps=(True, False))
-		rod_ = pl.lathe ([(0.014, 0.012), (0.014, 0.10), (0.022, 0.10), (0.022, 0.112), (0.0, 0.112)], 10)
+		cup = pl.lathe ([(0.034, 0.0), (0.034, 0.075), (0.026, 0.075)], 8)
+		rod_ = pl.lathe ([(0.014, 0.07), (0.014, 0.10), (0.022, 0.10), (0.022, 0.112), (0.0, 0.112)], 6)
 		return pl.move (pl.join (cup, rod_), (R - 0.105, 0, zs - 0.012 - 0.075))
 	part.add (pl.uv_box (pl.ring_of (nh, spring, a0=180.0 / n + 180.0 / nh)), METAL, 'springs', lod=False)
 	# the umbilical plug across the plane (azimuth 90)
-	plug = pl.join (pl.box (0.12, 0.05, 0.10, (0, R + 0.022, zs + 0.085), bevel=0.006), pl.box (0.10, 0.045, 0.05, (0, R + 0.020, zs - 0.07), bevel=0.006))
+	plug = pl.join (pl.box (0.12, 0.05, 0.10, (0, R + 0.022, zs + 0.085)), pl.box (0.10, 0.045, 0.05, (0, R + 0.020, zs - 0.07)))
 	part.add (pl.uv_box (plug), DARK, 'housings', smooth=30, detail=True)
 	# markings: hazard stripes on the lower frame beside each housing, arrows to the plane
 	hz = zs - 0.034 - 0.060

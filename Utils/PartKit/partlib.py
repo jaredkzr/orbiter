@@ -459,7 +459,7 @@ def uv_box (bm, tile=T):
 
 def decal_patch (name, bottom, top, reps=1.0, lift=0.003):
 	"""a mark from the decal sheet on a strip: bottom and top are rows of points (the strip's two long
-	edges, left to right as the mark is read from outside); lifted off the skin along the strip's normal;
+	edges, left to right as the mark is read from outside IN THE GAME); lifted off the skin, outwards;
 	reps: the mark repeated along the strip (tileable marks only)"""
 	u0, v0, u1, v1 = kd.decal_uv (name)
 	bm = new_bm ()
@@ -467,18 +467,21 @@ def decal_patch (name, bottom, top, reps=1.0, lift=0.003):
 	bot, tp = [Vector (p) for p in bottom], [Vector (p) for p in top]
 	n = len (bot)
 	for k in range (n - 1):
-		nrm = (bot[k + 1] - bot[k]).cross (tp[k] - bot[k]).normalized ()
-		quad = [bot[k], bot[k + 1], tp[k + 1], tp[k]]
-		fs = [k / (n - 1), (k + 1) / (n - 1), (k + 1) / (n - 1), k / (n - 1)]
+		# (the game's frame is left-handed: what reads left to right there runs clockwise in these
+		# right-handed numbers, so the face is wound the other way and its normal is up x right)
+		nrm = (tp[k] - bot[k]).cross (bot[k + 1] - bot[k]).normalized ()
+		quad = [bot[k + 1], bot[k], tp[k], tp[k + 1]]
+		fs = [(k + 1) / (n - 1), k / (n - 1), k / (n - 1), (k + 1) / (n - 1)]
 		vs = [1, 1, 0, 0]
 		reps_k = None
 		verts = [bm.verts.new (p + nrm * lift) for p in quad]
 		f = bm.faces.new (verts)
 		f[chl] = 2
-		base = math.floor (fs[0] * reps + 1e-9) if reps != 1.0 else 0
+		base = math.floor (min (fs) * reps + 1e-9) if reps != 1.0 else 0
 		for loop, fr, vv in zip (f.loops, fs, vs):
 			uu = fr * reps - base
-			loop[uvl].uv = (u0 + min (max (uu, 0.0), 1.0) * (u1 - u0), v0 + vv * (v1 - v0))
+			# (the scene's v runs up, the sheet's and the .msh's down: the exporter writes 1 - v)
+			loop[uvl].uv = (u0 + min (max (uu, 0.0), 1.0) * (u1 - u0), 1.0 - (v0 + vv * (v1 - v0)))
 	return bm
 
 def decal_cyl (name, R, z, height, az, width=None, reps=1.0, lift=0.003, R1=None, wrap=False):

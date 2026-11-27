@@ -275,19 +275,19 @@ def kit_skin (seed=101):
 	return Maps (rgb, nrm, sm, 0.0)
 
 def kit_foam (seed=111):
-	"""sprayed foam insulation: orange-tan, pocked, with the machined spray
-	passes running around the part and the odd lighter close-out"""
+	"""sprayed foam insulation: orange-tan, finely pocked, with the machined spray passes running around
+	the part, mottled where it has aged in the sun, a joint between two sprays per tile"""
 	u, v = grid ()
-	d = detail ('Cork001', 2)
+	d = detail ('Cork001', 6)
 	passes = np.sin (2 * math.pi * v / (T / 40) + 1.2 * noise (0.25, seed)) * 0.5 + 0.5
-	mott = noise (0.4, seed + 1); fine = noise (0.03, seed + 2)
-	base = np.array ([0.62, 0.30, 0.095])
-	age = np.clip (mott * 0.5 + 0.5, 0, 1)[..., None]
-	rgb = (base * (1 - 0.25 * age) + np.array ([0.50, 0.21, 0.07]) * 0.25 * age) * (1 + 0.55 * (d - 1) + 0.05 * (passes - 0.5) + 0.03 * fine)[..., None]
+	mott = noise (0.5, seed + 1); fine = noise (0.02, seed + 2); band = noise (0.9, seed + 3)[:, 0:1].repeat (N, 1)
+	base = np.array ([0.58, 0.27, 0.085])
+	age = np.clip (0.5 * mott + 0.5 * band + 0.5, 0, 1)[..., None]
+	rgb = (base * (1 - 0.35 * age) + np.array ([0.40, 0.16, 0.05]) * 0.35 * age) * (1 + 0.30 * (d - 1) + 0.05 * (passes - 0.5) + 0.03 * fine)[..., None]
 	ramp = line (v, T, 0.03)                                           # a joint between two sprays
-	rgb = rgb * (1 - 0.12 * ramp)[..., None]
-	h = 0.0012 * passes + 0.0015 * cc0 ('Cork001', 'Displacement', 2) - 0.002 * ramp + 0.0008 * mott
-	nrm = blend_normals (cc0_normal ('Cork001', 2, 0.8), normals (h, 1.0))
+	rgb = rgb * (1 - 0.15 * ramp)[..., None]
+	h = 0.0010 * passes + 0.0006 * cc0 ('Cork001', 'Displacement', 6) - 0.002 * ramp + 0.0008 * mott
+	nrm = blend_normals (cc0_normal ('Cork001', 6, 0.40), normals (h, 1.0))
 	return Maps (rgb, nrm, 0.07 + 0.03 * (d - 1), 0.0)
 
 def kit_stiffened (seed=121):

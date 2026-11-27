@@ -109,7 +109,7 @@ def run (build, cls, shots, extent, lines, out, mjd, heading, frame=200, size=No
 			pngs.append (png)
 			if k:
 				dd, pp, tt, ff = cam (v)
-				f.write ("lua oapi.set_cameramode({mode='track', trackmode='Free', reldist=%.4f, phi=%.3f, tht=%.3f}); oapi.set_cameraaperture(%.5f)\n" % (dd, pp, tt, math.radians (ff / 2)))
+				f.write ("lua oapi.set_cameramode({mode='track', trackmode='Free', reldist=%.4f, phi=%.5f, tht=%.5f}); oapi.set_cameraaperture(%.5f)\n" % (dd, math.radians (pp), -math.radians (tt), math.radians (ff / 2)))   # (the Lua call's elevation is down-positive)
 				f.write ('wait 50\n')
 			f.write ('screenshot %s\nwait 3\n' % png)
 		f.write ('exit\n')
@@ -146,6 +146,7 @@ def main ():
 	ap.add_argument ('--build', default=os.path.join (ROOT, 'out', 'build', 'rel'))
 	ap.add_argument ('--anim', action='append', default=[]); ap.add_argument ('--line', action='append', default=[])
 	ap.add_argument ('--mjd', default='51981.6008401528'); ap.add_argument ('--heading', type=float, default=153.89)
+	ap.add_argument ('--lit', action='store_true', help='turn the subject so that the first view sees its sunlit side (sets the heading)')
 	ap.add_argument ('--extent', type=float, help='ship: its height [m] (for the camera distance)')
 	ap.add_argument ('--frame', type=int, default=200)
 	ap.add_argument ('--tag', default=''); ap.add_argument ('--lua', action='append', default=[], help='a Lua statement run before the pictures')
@@ -155,11 +156,16 @@ def main ():
 	sync (a.build)
 	tv = os.path.join (a.build, 'TestVessels')
 	def views ():
+		return list (_views ())
+	def _views ():
 		for v in a.views.replace (';', ',').split (','):
 			if v in VIEWS: yield v, VIEWS[v]
 			else:
 				n = [float (x) for x in v.split ('/')]
 				yield 'v%s' % v.replace ('/', '_'), (n[0], n[1], n[2], n[3] if len (n) > 3 else 40.0)
+	if a.lit and a.what != 'tiles':
+		# (at heading 153.89 the sun lights the side seen from phi 180: here 40 degrees off the camera's line)
+		a.heading = (153.89 + 180.0 + views ()[0][1][1] + 40.0) % 360.0
 	if a.what == 'part':
 		cls, d, extent, lines = show_def (a.name, dict (s.split ('=') for s in a.anim))
 		os.makedirs (os.path.join (tv, cls), exist_ok=True)
@@ -182,7 +188,7 @@ def main ():
 					cls, d, extent, lines = show_def (mesh, {})
 					os.makedirs (os.path.join (tv, cls), exist_ok=True)
 					with open (os.path.join (tv, cls, 'vessel.def'), 'w') as fo: json.dump (d, fo, indent=1)
-					png = run (a.build, cls, [('tile_' + mesh, TILE_VIEW)], extent, lines, a.out, a.mjd, a.heading, 120, size=(768, 768))[0]
+					png = run (a.build, cls, [('tile_' + mesh, TILE_VIEW)], extent, lines, a.out, a.mjd, (153.89 + 180.0 + TILE_VIEW[1] + 40.0) % 360.0, 120, size=(768, 768))[0]
 					shutil.rmtree (os.path.join (tv, cls))
 					if png: Image.open (png).convert ('RGB').resize ((256, 256), Image.LANCZOS).save (os.path.join (pdir, pic), quality=88)
 
