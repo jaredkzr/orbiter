@@ -170,6 +170,12 @@ private:
 	bool metOn = false;              // (started)
 	double metLoaded = -1;           // [s] a scenario's MET, applied at the first step
 	double simNow = 0;
+	// [m0b] the felt acceleration (load, loadz): from the velocity's change over a step
+	VECTOR3 Felt () const;
+	void StepFelt (double simdt);
+	VECTOR3 feltVel{0, 0, 0}, feltDv{0, 0, 0};
+	double feltT = -1;
+	bool feltOk = false;
 	bool Lost (int part) const { return part >= 0 && t.partLost && part < (int)t.partLost->size() && (*t.partLost)[part]; }
 	const std::string *runningAction = nullptr; // [logic] (the action Apply works for)
 	bool playingBack = false;

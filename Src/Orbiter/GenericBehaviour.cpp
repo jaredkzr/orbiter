@@ -128,6 +128,37 @@ Behaviour::Behaviour (VESSEL4 *v, const VesselDef &def, const Tables &t)
 }
 
 // -----------------------------------------------------------------------
+// [m0b] The felt acceleration (vessel frame) [m/s^2], as an accelerometer
+// reads it: the change of velocity over the last step less gravity's. (The
+// core's force vector misses the ground's push while the contact solver
+// holds a vessel on its points.) At rest on the ground the ground carries
+// the weight: minus gravity's acceleration.
+
+VECTOR3 Behaviour::Felt () const
+{
+	VECTOR3 W;
+	double m = v->GetMass();
+	if (m <= 0 || !v->GetWeightVector(W)) return _V(0, 0, 0);
+	VECTOR3 g = W / m;
+	if ((v->GetFlightStatus() & 1) || !feltOk) return -g;
+	return feltDv - g;
+}
+
+void Behaviour::StepFelt (double simdt)
+{
+	VECTOR3 vel;
+	v->GetGlobalVel(vel);
+	if (feltT >= 0 && simdt > 0) {
+		MATRIX3 R;
+		v->GetRotationMatrix(R);
+		feltDv = tmul(R, (vel - feltVel) / simdt); // (global -> vessel frame)
+		feltOk = true;
+	}
+	feltVel = vel;
+	feltT = simdt;
+}
+
+// -----------------------------------------------------------------------
 // Channels
 
 Behaviour::Ref Behaviour::Resolve (const std::string &name) const
@@ -210,7 +241,6 @@ double Behaviour::Value (const Ref &r) const
 	case Ref::MACH:     return v->GetMachNumber();
 	case Ref::AIRSPEED: return v->GetAirspeed();
 	case Ref::GROUNDSPEED: return v->GetGroundspeed();
-	case Ref::AOA:      return v->GetAOA();
 	// [m0]
 	case Ref::VSPEED: {
 		VECTOR3 g;
@@ -222,12 +252,11 @@ double Behaviour::Value (const Ref &r) const
 		double h = 0;
 		return oapiGetHeading(v->GetHandle(), &h) ? h * DEG : 0.0;
 	}
-	case Ref::LOAD: case Ref::LOADZ: { // (the felt acceleration: all forces but the weight)
-		VECTOR3 F, W;
-		double m = v->GetMass();
-		if (m <= 0 || !v->GetForceVector(F) || !v->GetWeightVector(W)) return 0.0;
-		return (r.kind == Ref::LOAD ? F.y - W.y : F.z - W.z) / (m * 9.80665); // (standard g)
+	case Ref::LOAD: case Ref::LOADZ: { // (the felt acceleration, as an accelerometer: Felt)
+		VECTOR3 a = Felt();
+		return (r.kind == Ref::LOAD ? a.y : a.z) / 9.80665; // (standard g)
 	}
+	case Ref::AOA:      return v->GetAOA() * DEG; // ([m0b] degrees, as the other angles)
 	case Ref::APOAPSIS: case Ref::PERIAPSIS: {
 		double d = 0;
 		OBJHANDLE ref = r.kind == Ref::APOAPSIS ? v->GetApDist(d) : v->GetPeDist(d);
@@ -546,6 +575,7 @@ void Behaviour::PostStep (double simt, double simdt)
 	simNow = simt;
 	if (metLoaded >= 0) { metStart = simt - metLoaded; metLoaded = -1; metOn = true; }
 	if (!metOn && !(v->GetFlightStatus() & 1)) { metStart = simt; metOn = true; }
+	StepFelt(simdt); // [m0b]
 	for (auto &a : anims) {
 		if (!a.operated) continue;
 		if (a.playing) {
