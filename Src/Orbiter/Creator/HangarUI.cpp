@@ -102,6 +102,7 @@ void HangarDlg::Display ()
 	DrawInspector ();
 	DrawFigures ();
 	DrawHoldBar ();
+	DrawViewBar (); // [m0]
 	DrawChecks ();
 	if (flyOpen) DrawFly ();
 	if (h.confirmLeave) DrawLeave ();
@@ -164,12 +165,16 @@ void HangarDlg::DrawTopBar ()
 		ui::PopFont ();
 
 		// tools and overlays, in the middle
-		static const char *tools[] = { ICON_LC_MOUSE_POINTER_2 "  Select", ICON_LC_MOVE_3D "  Move", ICON_LC_CROSSHAIR "  Place on mesh" };
-		float tw = ui::Px (390);
-		float ox = ds.x * 0.5f - ui::Px (290);
+		// ([m0] Rotate: shown after Move, h.tool 3)
+		static const char *tools[] = { ICON_LC_MOUSE_POINTER_2 "  Select", ICON_LC_MOVE_3D "  Move", ICON_LC_ROTATE_3D "  Rotate", ICON_LC_CROSSHAIR "  Place on mesh" };
+		static const int toolOf[4] = { 0, 1, 3, 2 };
+		float tw = ui::Px (500);
+		float ox = ds.x * 0.5f - ui::Px (345);
 		ImGui::SetCursorScreenPos (ImVec2(ox, cy - ImGui::GetFrameHeight () * 0.5f));
 		ImGui::BeginChild ("##tools", ImVec2(tw, ImGui::GetFrameHeight ()), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-		ui::Segmented ("##tool", tools, 3, &h.tool);
+		int shown = 0;
+		for (int i = 0; i < 4; i++) if (toolOf[i] == h.tool) shown = i;
+		if (ui::Segmented ("##tool", tools, 4, &shown)) h.tool = toolOf[shown];
 		ImGui::EndChild ();
 		ImGui::SameLine (0, ui::Px (22));
 		float chipY = cy - (ImGui::GetFontSize () + ui::Px (10)) * 0.5f;
@@ -397,6 +402,24 @@ void HangarDlg::DrawHoldBar ()
 		if (h.hold == Hangar::DROPPING) ui::TextDim ("Dropping... %.1f s", h.dropT);
 		else if (h.hold == Hangar::SETTLED) ui::TextDim ("%s", h.dropResult.c_str());
 		else if (h.fireT > 0) ui::TextDim ("Firing, held in place... %.1f s", h.fireT);
+	}
+	ImGui::End ();
+}
+
+// ---- [m0] the view: upright or in the ship's axes, top right of the 3D view ------
+
+void HangarDlg::DrawViewBar ()
+{
+	float w = ui::Px (300);
+	ImVec2 p (ds.x - m - rw - m - w, top + m);
+	if (BeginArea ("##hview", p, ImVec2(w, 0), 0.88f, ImGuiWindowFlags_AlwaysAutoResize)) {
+		static const char *modes[] = { ICON_LC_ARROW_UP_NARROW_WIDE "  Upright", ICON_LC_ROTATE_3D "  Ship axes" };
+		int sel = CameraUpright () ? 0 : 1;
+		ImGui::BeginChild ("##viewmode", ImVec2(w - ui::Px (32), ImGui::GetFrameHeight ()), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+		if (ui::Segmented ("##view", modes, 2, &sel)) SetCameraUpright (sel == 0);
+		ImGui::EndChild ();
+		if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Upright: up is the local vertical (a rocket on its tail)\nShip axes: the view turns with the ship");
+		ui::TextDim ("Shift+drag or middle drag: pan   F: frame");
 	}
 	ImGui::End ();
 }

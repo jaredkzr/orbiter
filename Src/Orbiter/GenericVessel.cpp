@@ -98,7 +98,7 @@ public:
 	: VESSEL4 (hVessel, flightmodel), def (std::move(d)), defPath (path)
 	{
 		hash = Hash (def);
-		ResolvePartFrames (def); // [parts] (positions in a part's frame -> the design frame)
+		ResolvePartFrames (def, &owners); // [parts] (positions in a part's frame -> the design frame; [m0] which part each is on)
 		// [parts] "inertia": "auto": from the part's hulls
 		mp = ComputeMassProps (def, [this](const Part &p, Vec3 &c, Mat3 &I) {
 			std::string name = p.mesh.empty() ? std::string() : MeshName (p.mesh);
@@ -137,6 +137,20 @@ private:
 	VECTOR3 P (const Vec3 &v) const { return _V(v[0] - mp.cg[0], v[1] - mp.cg[1], v[2] - mp.cg[2]); }
 	std::string MeshName (const std::string &mesh) const;
 	void BuildAnimations ();
+	// [m0] elements given in a part's frame: pinned to their parts (the core
+	// stops thrusters, control surfaces and docks on a lost part by it), and
+	// what the core does not do when the part is lost (airfoils removed,
+	// docks undocked, attachments let go, lights out: UpdateLost)
+	int PartIndex (const std::string &id) const;
+	std::vector<std::string> PartChain (const std::string &id) const; // the part and those above it
+	void PinElements ();
+	void UpdateLost ();
+	void PartLost (int part);
+	vdef::ElementParts owners;
+	std::vector<char> partLost;          // by the definition's part index
+	std::vector<int> partSlot;           // its part of the structure (-2: not looked up, -1: none)
+	std::map<std::string, int> lightPart;// light id -> part index
+	std::vector<int> dragPart;           // as aero.dragElements
 
 	VesselDef def;
 	std::string defPath, hash;
@@ -267,7 +281,8 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 			if (!e.level.empty()) { // (driven by a channel expression: the behaviour writes the slot)
 				levelValue.push_back(0.0);
 				es.level = &levelValue.back();
-				levelSlots.push_back({e.level, "thrusters/" + t.id + "/exhausts/#" + std::to_string(&e - t.exhausts.data()) + "/level", es.level});
+				levelSlots.push_back({e.level, "thrusters/" + t.id + "/exhausts/#" + std::to_string(&e - t.exhausts.data()) + "/level", es.level,
+					owners.thrusters.count(t.id) ? PartIndex(owners.thrusters[t.id]) : -1}); // ([m0] its part)
 			}
 			AddExhaust(&es); // (copies the position and direction)
 		}
@@ -275,7 +290,8 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 			PARTICLESTREAMSPEC ps = SpecOf(s.spec);
 			if (!s.level.empty()) { // (driven by a channel expression: a stream of its own, at a fixed place)
 				levelValue.push_back(0.0);
-				levelSlots.push_back({s.level, "thrusters/" + t.id + "/streams/#" + std::to_string(&s - t.streams.data()) + "/level", &levelValue.back()});
+				levelSlots.push_back({s.level, "thrusters/" + t.id + "/streams/#" + std::to_string(&s - t.streams.data()) + "/level", &levelValue.back(),
+					owners.thrusters.count(t.id) ? PartIndex(owners.thrusters[t.id]) : -1}); // ([m0] its part)
 				VECTOR3 out = s.dir ? Unit(*s.dir) : -Unit(t.dir); // (the outflow direction)
 				AddParticleStream(&ps, s.pos ? P(*s.pos) : P(t.pos), out, &levelValue.back());
 				continue;
@@ -329,6 +345,7 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 		surfaceH[s.id] = CreateControlSurface3((AIRCTRL_TYPE)type, s.area, s.dcl, P(s.ref), axis, s.delay, anim);
 	}
 	for (const DragElement &e : def.aero.dragElements) {
+		dragPart.push_back(owners.dragElements.count(e.id) ? PartIndex(owners.dragElements[e.id]) : -1); // [m0]
 		dragValue.push_back(e.value);
 		CreateVariableDragElement(&dragValue.back(), e.factor, P(e.ref));
 	}
@@ -413,6 +430,9 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 
 	// ---- behaviour (stage 2)
 	generic_vessel::Tables tb{&animIdx, &tankH, &thrusterH, &dockH, &beaconH, &lightH, &userGroupH, &dragValue, &levelSlots, mp.cg};
+	partLost.assign(def.parts.size(), 0); // [m0]
+	for (const auto &l : owners.lights) lightPart[l.first] = PartIndex(l.second);
+	tb.partLost = &partLost; tb.lightPart = &lightPart; tb.dragPart = &dragPart;
 	behaviour.reset(new generic_vessel::Behaviour(this, def, tb));
 	behaviour->SetClassCaps();
 	// ---- [logic] the logic block: the script, its "lua" airfoils and actions
@@ -434,6 +454,87 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	LOGOUT("Vessel class %s: built from %s (%d parts, %d tanks, %d thrusters; empty mass %g kg, CG [%g %g %g])",
 		cls, defPath.c_str(), (int)def.parts.size(), (int)def.tanks.size(), (int)def.thrusters.size(),
 		mp.mass, mp.cg[0], mp.cg[1], mp.cg[2]);
+}
+
+// [m0] elements in a part's frame --------------------------------------
+
+int GenericVessel::PartIndex (const std::string &id) const
+{
+	for (size_t i = 0; i < def.parts.size(); i++) if (def.parts[i].id == id) return (int)i;
+	return -1;
+}
+
+std::vector<std::string> GenericVessel::PartChain (const std::string &id) const
+{
+	std::vector<std::string> c;
+	for (const Part *p = def.FindPart(id); p && c.size() <= def.parts.size(); p = p->parent.empty() ? nullptr : def.FindPart(p->parent))
+		c.push_back(p->id);
+	return c;
+}
+
+void GenericVessel::PinElements ()
+{
+	if (owners.Empty()) return;
+	for (const auto &x : owners.thrusters) { auto h = thrusterH.find(x.first); if (h != thrusterH.end()) vessel->PinElementPart(h->second, PartChain(x.second)); }
+	for (const auto &x : owners.docks) { auto h = dockH.find(x.first); if (h != dockH.end()) vessel->PinElementPart(h->second, PartChain(x.second)); }
+	for (const auto &x : owners.attachments) { auto h = attachH.find(x.first); if (h != attachH.end()) vessel->PinElementPart(h->second, PartChain(x.second)); }
+	for (const auto &x : owners.surfaces) { auto h = surfaceH.find(x.first); if (h != surfaceH.end()) vessel->PinElementPart(h->second, PartChain(x.second)); }
+}
+
+void GenericVessel::UpdateLost ()
+{
+	if (owners.Empty() || !vessel->DamageVersion()) return; // (nothing broken off: the structure need not exist)
+	if (partSlot.size() != def.parts.size()) partSlot.assign(def.parts.size(), -2);
+	const structure::Model &sm = vessel->Structure();
+	for (size_t i = 0; i < def.parts.size(); i++) {
+		if (partSlot[i] == -2) {
+			partSlot[i] = -1;
+			for (const std::string &n : PartChain(def.parts[i].id)) { int j = sm.PartNamed(n); if (j >= 0) { partSlot[i] = j; break; } }
+		}
+		bool lost = partSlot[i] > 0 && vessel->PartLost(partSlot[i]);
+		if (lost && !partLost[i]) { partLost[i] = 1; PartLost((int)i); }
+	}
+}
+
+void GenericVessel::PartLost (int part)
+{
+	const std::string &id = def.parts[part].id;
+	LOGOUT("Vessel %s (%s): part %s lost: the elements on it stop", GetName(), def.className.c_str(), id.c_str());
+	auto on = [&](const std::map<std::string, std::string> &m, const std::string &el) {
+		auto it = m.find(el);
+		return it != m.end() && PartIndex(it->second) == part;
+	};
+	for (const vdef::Light &l : def.lights) {
+		if (!on(owners.lights, l.id)) continue;
+		auto b = beaconH.find(l.id); if (b != beaconH.end()) b->second->active = false;
+		auto e = lightH.find(l.id); if (e != lightH.end()) e->second->Activate(false);
+	}
+	for (const Airfoil &a : def.aero.airfoils) {
+		if (!on(owners.airfoils, a.id)) continue;
+		auto h = airfoilH.find(a.id);
+		if (h != airfoilH.end()) { DelAirfoil(h->second); airfoilH.erase(h); }
+	}
+	for (size_t i = 0; i < def.aero.dragElements.size() && i < dragValue.size(); i++)
+		if (i < dragPart.size() && dragPart[i] == part) dragValue[i] = 0.0;
+	for (const vdef::Dock &d : def.docks) {
+		if (!on(owners.docks, d.id)) continue;
+		auto h = dockH.find(d.id);
+		if (h == dockH.end() || !GetDockStatus(h->second)) continue;
+		for (UINT k = 0; k < DockCount(); k++) if (GetDockHandle(k) == h->second) { Undock(k); break; }
+	}
+	for (const Attachment &a : def.attachments) {
+		if (!on(owners.attachments, a.id)) continue;
+		auto h = attachH.find(a.id);
+		if (h == attachH.end()) continue;
+		OBJHANDLE mate = GetAttachmentStatus(h->second);
+		if (!mate) continue;
+		if (!a.toParent) DetachChild(h->second);
+		else if (VESSEL *pv = oapiGetVesselInterface(mate)) // (the parent lets go of us)
+			for (DWORD k = 0; k < pv->AttachmentCount(false); k++) {
+				ATTACHMENTHANDLE ph = pv->GetAttachmentHandle(false, k);
+				if (pv->GetAttachmentStatus(ph) == GetHandle()) { pv->DetachChild(ph); break; }
+			}
+	}
 }
 
 void GenericVessel::BuildAnimations ()
@@ -564,12 +665,15 @@ void GenericVessel::clbkLoadStateEx (FILEHANDLE scn, void *status)
 
 void GenericVessel::clbkPostCreation ()
 {
+	PinElements (); // [m0]
+	UpdateLost ();
 	if (behaviour) behaviour->PostCreation();
 	if (logic) logic->PostCreation(); // [logic]
 }
 
 void GenericVessel::clbkPostStep (double simt, double simdt, double mjd)
 {
+	UpdateLost (); // [m0]
 	if (behaviour) behaviour->PostStep(simt, simdt);
 	if (logic) logic->PostStep(simt, simdt, mjd); // [logic]
 }

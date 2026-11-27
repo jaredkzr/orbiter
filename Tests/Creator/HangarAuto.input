@@ -1,0 +1,35 @@
+# Creator mode's hangar on a ship whose CG comes from an "inertia": "auto"
+# part's solid (Tests/Creator/CreatorAuto: 4.8 m ahead of where the parts'
+# origins put it). The editor's marks must sit where the live ship's
+# elements are: a click on a thruster as the ship has it
+# (hangar.live.<id>, the live ship's thruster projected) selects its mark,
+# and then its handles are drawn. Also a thruster given in a part's frame,
+# and the rotate handle turning a thruster's direction.
+
+timeout 60
+waitfor @hangar.save
+wait 40
+lua function ship () return vessel.get_focusinterface () end
+lua check ("class", ship ():get_classname () == "CreatorAuto", ship ():get_classname ())
+lua local p = ship ():get_thrusterpos (ship ():get_thrusterhandle (0)); check ("runtime CG", p.z < -8.5, string.format ("aft thruster at z %.2f about the CG (design z -4)", p.z))
+
+# the marks line up: a click on the live thrusters selects them
+click @hangar.live.aft
+waitfor @hangar.handle.y
+lua check ("aft mark on the thruster", true, "selected")
+key Escape
+wait 5
+click @hangar.live.tip
+waitfor @hangar.handle.y
+lua check ("tip mark on the thruster (in nose's frame)", true, "selected")
+
+# the rotate handle turns the selected thruster's direction (in its part's frame)
+click "@ui:Rotate"
+waitfor @hangar.rotate.x
+lua d0 = ship ():get_thrusterdir (ship ():get_thrusterhandle (1))
+drag @hangar.rotate.x @hangar.rotate.x+90,90 20
+wait 20
+lua local d = ship ():get_thrusterdir (ship ():get_thrusterhandle (1)); check ("rotated", math.abs (d.y - d0.y) > 0.05 and math.abs (d.x) < 1e-3, string.format ("dir %.3f %.3f %.3f (was %.3f %.3f %.3f)", d.x, d.y, d.z, d0.x, d0.y, d0.z))
+click "@ui:Select"
+wait 5
+exit

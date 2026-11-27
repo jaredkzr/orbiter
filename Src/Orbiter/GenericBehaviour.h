@@ -36,6 +36,7 @@ struct LevelSlot {
 	std::string expr;                // the channel expression
 	std::string what;                // its path in the definition (for log lines)
 	double *slot;
+	int part = -1;                   // [m0] the definition's part (index) its thruster is on: 0 once lost (-1 none)
 };
 
 // The GenericVessel's id -> handle tables the behaviour reads
@@ -50,6 +51,11 @@ struct Tables {
 	std::deque<double> *dragValue;   // one slot per aero.dragElements entry, in order
 	const std::vector<LevelSlot> *levels; // exhausts and streams with a "level" expression
 	vdef::Vec3 cg;                   // the design frame's CG (positions are about it)
+	// [m0] parts lost (by the definition's part index; 1: broken off) and the
+	// part each light is on (light id -> part index); nullptr: none
+	const std::vector<char> *partLost = nullptr;
+	const std::map<std::string, int> *lightPart = nullptr;
+	const std::vector<int> *dragPart = nullptr; // (as aero.dragElements: the part each is on, -1 none)
 };
 
 class Behaviour {
@@ -85,7 +91,8 @@ private:
 	// a channel compiled to what it reads
 	struct Ref {
 		enum Kind { NONE, ANIM, SWITCH, STATE, THRUSTER, GROUP, TANK, DOCK, LANDED, CONTACT, DYNP, ALT, MACH, AIRSPEED,
-			GROUNDSPEED, AOA } kind = NONE;
+			GROUNDSPEED, AOA,
+			VSPEED, PITCH, BANK, HEADING, LOAD, LOADZ, APOAPSIS, PERIAPSIS, MET, DV, PART } kind = NONE; // ([m0] from VSPEED)
 		int i = -1;                  // animation, switch or state index; a standard group's THGROUP_TYPE
 		void *h = nullptr;           // thruster, tank, dock, group handle
 	};
@@ -141,14 +148,21 @@ private:
 	// bindings
 	std::vector<Bound> drag;         // as def.aero.dragElements
 	std::vector<std::pair<Bound, double*>> levels; // exhaust and stream levels
+	std::vector<int> levelPart;      // [m0] as levels: the part each is on (-1 none)
 	struct GearSet { Bound when; bool fallback; std::vector<TOUCHDOWNVTX> vtx; };
 	std::vector<GearSet> gearSets;
 	int gearSet = -1;                // the set in use
 	struct DockGate { DOCKHANDLE h; Bound req; int open = -1; };
 	std::vector<DockGate> docks;
-	struct LightBind { BEACONLIGHTSPEC *beacon = nullptr; LightEmitter *le = nullptr; Bound on, intensity; };
+	struct LightBind { BEACONLIGHTSPEC *beacon = nullptr; LightEmitter *le = nullptr; Bound on, intensity; int part = -1; }; // ([m0] part: off once lost)
 	std::vector<LightBind> lights;
 	bool warnedLua = false;
+	// [m0] mission elapsed time: since lift-off (or creation in flight); MET <s> in the scenario
+	double metStart = 0;             // [s] the simulation time it started
+	bool metOn = false;              // (started)
+	double metLoaded = -1;           // [s] a scenario's MET, applied at the first step
+	double simNow = 0;
+	bool Lost (int part) const { return part >= 0 && t.partLost && part < (int)t.partLost->size() && (*t.partLost)[part]; }
 	const std::string *runningAction = nullptr; // [logic] (the action Apply works for)
 	bool playingBack = false;
 };

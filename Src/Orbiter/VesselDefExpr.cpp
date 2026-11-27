@@ -6,6 +6,7 @@
 
 #include "VesselDefExpr.h"
 #include "VesselDef.h"
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -18,9 +19,12 @@ namespace vdef {
 // Expressions: a recursive-descent parser into a node list
 //   or   := and ('||' and)*
 //   and  := cmp ('&&' cmp)*
-//   cmp  := unary (('<'|'<='|'>'|'>='|'=='|'!=') unary)?
+//   cmp  := sum (('<'|'<='|'>'|'>='|'=='|'!=') sum)?
+//   sum  := prod (('+'|'-') prod)*                       [m0]
+//   prod := unary (('*'|'/') unary)*                      [m0]
 //   unary:= '!' unary | '-' unary | atom
-//   atom := number | true | false | name | '(' or ')'
+//   atom := number | true | false | fn '(' or (',' or)* ')' | name | '(' or ')'
+//   fn   := min | max | abs | clamp                       [m0]
 
 struct ExprParser {
 	Expr &e;
@@ -39,7 +43,7 @@ struct ExprParser {
 		return true;
 	}
 	int Add (Expr::Op op, double v = 0, int a = -1, int b = -1) {
-		e.nodes.push_back({op, v, a, b});
+		e.nodes.push_back({op, v, a, b, {}});
 		return (int)e.nodes.size() - 1;
 	}
 	static bool NameChar (char c) { return std::isalnum((unsigned char)c) || c == '_' || c == ':' || c == '.' || c == '-'; }
@@ -55,13 +59,35 @@ struct ExprParser {
 		return a;
 	}
 	int Cmp () {
-		int a = Unary(); if (a < 0) return -1;
+		int a = Sum(); if (a < 0) return -1;
 		static const struct { const char *t; Expr::Op op; } ops[] = {
 			{"<=", Expr::LE}, {">=", Expr::GE}, {"==", Expr::EQ}, {"!=", Expr::NE}, {"<", Expr::LT}, {">", Expr::GT}
 		};
 		for (const auto &o : ops)
-			if (Eat(o.t)) { int b = Unary(); if (b < 0) return -1; return Add(o.op, 0, a, b); }
+			if (Eat(o.t)) { int b = Sum(); if (b < 0) return -1; return Add(o.op, 0, a, b); }
 		return a;
+	}
+	int Sum () { // [m0]
+		int a = Prod(); if (a < 0) return -1;
+		for (;;) {
+			Expr::Op op;
+			if (Eat("+")) op = Expr::ADD;
+			else if (Eat("-")) op = Expr::SUB;
+			else return a;
+			int b = Prod(); if (b < 0) return -1;
+			a = Add(op, 0, a, b);
+		}
+	}
+	int Prod () { // [m0]
+		int a = Unary(); if (a < 0) return -1;
+		for (;;) {
+			Expr::Op op;
+			if (Eat("*")) op = Expr::MUL;
+			else if (Eat("/")) op = Expr::DIV;
+			else return a;
+			int b = Unary(); if (b < 0) return -1;
+			a = Add(op, 0, a, b);
+		}
 	}
 	int Unary () {
 		if (Eat("!")) { int a = Unary(); if (a < 0) return -1; return Add(Expr::NOT, 0, a); }
@@ -90,11 +116,38 @@ struct ExprParser {
 		}
 		if (std::isalpha((unsigned char)c) || c == '_') {
 			size_t j = i;
-			while (j < s.size() && NameChar(s[j])) j++;
+			bool colon = false;
+			// ([m0] a '-' belongs to a name only after its ':' - an id may have
+			// one; "alt-100" is alt minus 100)
+			while (j < s.size() && NameChar(s[j]) && (s[j] != '-' || colon)) { if (s[j] == ':') colon = true; j++; }
 			std::string name = s.substr(i, j - i);
 			i = j;
 			if (name == "true") return Add(Expr::NUM, 1);
 			if (name == "false") return Add(Expr::NUM, 0);
+			// [m0] functions
+			static const struct { const char *n; Expr::Op op; int nmin, nmax; } fns[] = {
+				{"min", Expr::MIN, 1, 64}, {"max", Expr::MAX, 1, 64}, {"abs", Expr::ABS, 1, 1}, {"clamp", Expr::CLAMP, 3, 3}
+			};
+			for (const auto &f : fns) {
+				if (name != f.n) continue;
+				if (!Eat("(")) { err = std::string(f.n) + " needs '(' (it is a function)"; return -1; }
+				std::vector<int> args;
+				for (;;) {
+					int a = Or(); if (a < 0) return -1;
+					args.push_back(a);
+					if (Eat(",")) continue;
+					if (Eat(")")) break;
+					err = std::string("missing ')' after ") + f.n + "'s arguments"; return -1;
+				}
+				if ((int)args.size() < f.nmin || (int)args.size() > f.nmax) {
+					err = std::string(f.n) + (f.nmin == f.nmax ? " takes " + std::to_string(f.nmin) + " argument" + (f.nmin > 1 ? "s" : "")
+						: " takes at least " + std::to_string(f.nmin) + " argument");
+					return -1;
+				}
+				int n = Add(f.op, 0, args[0]);
+				e.nodes[n].args = args;
+				return n;
+			}
 			int idx = -1;
 			for (size_t k = 0; k < e.channels.size(); k++) if (e.channels[k] == name) idx = (int)k;
 			if (idx < 0) { idx = (int)e.channels.size(); e.channels.push_back(name); }
@@ -145,6 +198,24 @@ double Expr::EvalNode (int n, const std::function<double(int)> &value) const
 	case GE:  return EvalNode(x.a, value) >= EvalNode(x.b, value) ? 1.0 : 0.0;
 	case EQ:  return EvalNode(x.a, value) == EvalNode(x.b, value) ? 1.0 : 0.0;
 	case NE:  return EvalNode(x.a, value) != EvalNode(x.b, value) ? 1.0 : 0.0;
+	// [m0] arithmetic
+	case ADD: return EvalNode(x.a, value) + EvalNode(x.b, value);
+	case SUB: return EvalNode(x.a, value) - EvalNode(x.b, value);
+	case MUL: return EvalNode(x.a, value) * EvalNode(x.b, value);
+	case DIV: { double d = EvalNode(x.b, value); return d != 0.0 ? EvalNode(x.a, value) / d : 0.0; }
+	case ABS: return std::fabs(EvalNode(x.a, value));
+	case MIN: case MAX: {
+		double r = EvalNode(x.args[0], value);
+		for (size_t k = 1; k < x.args.size(); k++) {
+			double q = EvalNode(x.args[k], value);
+			r = x.op == MIN ? std::min(r, q) : std::max(r, q);
+		}
+		return r;
+	}
+	case CLAMP: {
+		double v = EvalNode(x.args[0], value), lo = EvalNode(x.args[1], value), hi = EvalNode(x.args[2], value);
+		return v < lo ? lo : v > hi ? hi : v;
+	}
 	}
 	return 0.0;
 }
@@ -166,6 +237,17 @@ const char *const FLIGHT_CHANNELS[] = {
 	"airspeed",  // speed relative to the air [m/s]
 	"groundspeed", // speed over the ground [m/s]
 	"aoa",       // angle of attack [rad]
+	// [m0] (design 5, 7.4)
+	"vspeed",    // vertical speed over the ground [m/s] (up: > 0)
+	"pitch",     // pitch over the local horizon [deg]
+	"bank",      // bank [deg]
+	"heading",   // heading [deg] 0..360
+	"load",      // the felt acceleration along the vessel's +y (an aircraft's load factor) [g]
+	"loadz",     // the felt acceleration along the vessel's +z (a rocket's axial load) [g]
+	"apoapsis",  // apoapsis altitude over the reference body's mean radius [m]; -1 on an open orbit
+	"periapsis", // periapsis altitude [m]
+	"met",       // mission elapsed time: since lift-off (or creation in flight) [s]; 0 before
+	"dv",        // delta-v left in the main engines' tanks, vacuum [m/s]
 	nullptr
 };
 
@@ -185,7 +267,7 @@ bool CheckChannel (const VesselDef &def, const std::string &name, std::string &w
 	for (int i = 0; FLIGHT_CHANNELS[i]; i++) if (name == FLIGHT_CHANNELS[i]) return true;
 	size_t c = name.find(':');
 	if (c == std::string::npos) {
-		why = "unknown channel \"" + name + "\" (anim:, switch:, state:, thruster:, group:, tank:, dock:<id>, or landed, contact, dynp, alt, mach, airspeed, groundspeed, aoa)";
+		why = "unknown channel \"" + name + "\" (anim:, switch:, state:, thruster:, group:, tank:, dock:, part:<id>, or landed, contact, dynp, alt, mach, airspeed, groundspeed, aoa, vspeed, pitch, bank, heading, load, loadz, apoapsis, periapsis, met, dv)";
 		return false;
 	}
 	std::string kind = name.substr(0, c), id = name.substr(c + 1);
@@ -196,6 +278,7 @@ bool CheckChannel (const VesselDef &def, const std::string &name, std::string &w
 	else if (kind == "thruster") found = def.FindThruster(id) != nullptr;
 	else if (kind == "tank") found = def.FindTank(id) != nullptr;
 	else if (kind == "dock") { for (const auto &d : def.docks) if (d.id == id) found = true; }
+	else if (kind == "part") found = def.FindPart(id) != nullptr; // [m0] 1 while attached
 	else if (kind == "group") {
 		if (id == "main" || id == "retro" || id == "hover") found = true;
 		for (const char *g : RCS_GROUPS) if (id == g) found = true;

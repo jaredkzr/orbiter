@@ -179,10 +179,11 @@ std::string Document::Dir () const
 // =======================================================================
 // Figures
 
-Figures ComputeFigures (const VesselDef &def)
+Figures ComputeFigures (const VesselDef &def0, const vdef::AutoInertia &autoInertia)
 {
 	Figures fg;
-	vdef::MassProps mp = vdef::ComputeMassProps (def);
+	const VesselDef def = vdef::Resolved (def0); // [m0] (elements in a part's frame: placed)
+	vdef::MassProps mp = vdef::ComputeMassProps (def, autoInertia);
 	fg.dry = mp.mass;
 	fg.cg = mp.cg;
 	for (const auto &t : def.tanks) fg.fuel += t.capacity;
@@ -246,11 +247,12 @@ Figures ComputeFigures (const VesselDef &def)
 // =======================================================================
 // Checks
 
-std::vector<Check> RunChecks (const VesselDef &def)
+std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &autoInertia)
 {
 	std::vector<Check> out;
 	std::vector<vdef::Finding> f;
-	vdef::Validate (def, f);
+	vdef::Validate (def0, f);
+	const VesselDef def = vdef::Resolved (def0); // [m0] (elements in a part's frame: placed)
 	for (const auto &x : f) {
 		Check::Level l = x.level == vdef::Finding::ERROR ? Check::ERROR : x.level == vdef::Finding::WARNING ? Check::WARNING : Check::TIP;
 		if (x.path == "gear" && def.gear.sets.empty()) continue; // (said below, in the editor's words)
@@ -261,7 +263,7 @@ std::vector<Check> RunChecks (const VesselDef &def)
 		if (!msg.empty()) msg[0] = (char)toupper ((unsigned char)msg[0]);
 		out.push_back ({ l, msg, x.path });
 	}
-	Figures fg = ComputeFigures (def);
+	Figures fg = ComputeFigures (def, autoInertia);
 	auto add = [&](Check::Level l, const std::string &t, const std::string &p) { out.push_back ({ l, t, p }); };
 
 	if (def.thrusters.empty()) add (Check::TIP, "No engines yet: add a thruster (Thrusters, +)", "thrusters");
@@ -359,9 +361,10 @@ std::string TwinId (const VesselDef &def, Kind kind, const std::string &id)
 	return base.empty() ? NewId (def, kind, id + "_m") : Numbered (def, kind, base);
 }
 
-int AutoRcs (VesselDef &def)
+int AutoRcs (VesselDef &def0, const vdef::AutoInertia &autoInertia)
 {
-	vdef::MassProps mp = vdef::ComputeMassProps (def);
+	const VesselDef def = vdef::Resolved (def0); // [m0] (elements in a part's frame: placed)
+	vdef::MassProps mp = vdef::ComputeMassProps (def, autoInertia);
 	std::set<std::string> big (def.groups.main.begin(), def.groups.main.end());
 	big.insert (def.groups.retro.begin(), def.groups.retro.end());
 	big.insert (def.groups.hover.begin(), def.groups.hover.end());
@@ -388,8 +391,8 @@ int AutoRcs (VesselDef &def)
 			if (std::fabs (d[a]) > 0.7) { g[tr[a][d[a] > 0 ? 0 : 1]].push_back (t.id); any = true; }
 		if (any) n++;
 	}
-	def.groups.rcs.clear ();
-	for (auto &e : g) def.groups.rcs[e.first] = e.second;
+	def0.groups.rcs.clear ();
+	for (auto &e : g) def0.groups.rcs[e.first] = e.second;
 	return n;
 }
 
