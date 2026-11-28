@@ -1004,8 +1004,7 @@ void Staging (Flight &f, const vdef::stack::Stack &stack)
 // the bars' titles and colours: the Stages workbench's stage groups (StageModel), each
 // under its own title (a member's meta.title, "<ship's title>: " left off), the
 // workbench's generic name ("Stage 1", "Boosters") only for an untitled one, in the
-// workbench's colour (StagesUI.cpp's palette, by Group::colour: the same values)
-const unsigned STAGE_PAL[6] = { 0x4FC3F7, 0xF2A33A, 0x6FD08C, 0xB48CF2, 0xF27BA8, 0xE8D25A };
+// workbench's colour (StageModel's ColourRgb, by Group::colour: the cards' own)
 
 std::string OwnTitle (std::string t, const std::string &shipTitle)
 {
@@ -1027,13 +1026,13 @@ void Titles (Flight &f, const vdef::VesselDef &def)
 	for (auto &k : f.tracks) {
 		const vdef::VesselDef *d = generic_vessel::DefOf (k.h);
 		std::string own = d ? d->meta.title : std::string ();
-		if (!m.Staged ()) { k.barTitle = "Fuel", k.rgb = STAGE_PAL[0]; continue; } // (one vessel: its fuel)
+		if (!m.Staged ()) { k.barTitle = "Fuel", k.rgb = stages::ColourRgb (0); continue; } // (one vessel: its fuel; [stages] StageModel's palette)
 		int g = m.GroupOfMember (k.member);
 		if (g < 0 || g >= (int)m.groups.size ()) { k.barTitle = own.empty () ? k.member : OwnTitle (own, f.title); continue; }
 		const stages::Group &G = m.groups[g];
 		k.group = g;
 		k.side = !G.axial && !G.ship;
-		k.rgb = STAGE_PAL[(G.colour < 0 ? 0 : G.colour) % 6];
+		k.rgb = stages::ColourRgb (G.colour); // [stages] (StageModel's palette)
 		if (own.empty ()) k.barTitle = G.title;
 		else {
 			k.barTitle = k.member == "ship" ? own : OwnTitle (own, f.title);
