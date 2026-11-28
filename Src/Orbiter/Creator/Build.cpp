@@ -9,6 +9,7 @@
 // =======================================================================
 
 #include "Build.h"
+#include "ShapeEdit.h" // [shape-edit]
 #include "KitSession.h"
 #include "Viewport.h"
 #include "Vessel.h"
@@ -207,6 +208,7 @@ namespace {
 			for (const std::string &id : kit::SymGroup (d, s.sel))
 				if (const vdef::Part *p = d.FindPart (id)) HullWire (v, dl, d, *p, cg, ui::Col32 (ui::ACCENT, id == s.sel ? 0.55f : 0.3f), 1.0f);
 
+		if (shapeedit::Active ()) shapeedit::DrawView (v, cg, dl, overView, mp); // [shape-edit] (outlines, handles, a drag)
 		// the part in hand: where it would go, its ghost
 		if (s.inHand) {
 			FindCandidate (v, cg, mp, overView);
@@ -361,6 +363,7 @@ bool ViewClick (const ImVec2 &mp)
 {
 	State &s = S();
 	Hangar &h = H();
+	if (shapeedit::Active ()) return shapeedit::ViewClick (mp); // [shape-edit]
 	if (s.inHand) {
 		if (s.candValid) Place (s.cand);
 		else Say (s.candText.empty () ? "Nowhere to put it here" : s.candText, true);
@@ -384,7 +387,14 @@ bool Keys ()
 	Hangar &h = H();
 	ImGuiIO &io = ImGui::GetIO ();
 	if (io.WantTextInput) return false;
+	if (shapeedit::Keys ()) return true; // [shape-edit]
+	if (shapeedit::Active ()) return false;
 	if (!s.sel.empty () && !h.doc.def.FindPart (s.sel)) s.sel.clear (); // (undone)
+	if (!s.inHand && !s.sel.empty () && ImGui::IsKeyPressed (ImGuiKey_E, false) && kit::IsShapePart (h.doc.def, s.sel)) { // [shape-edit]
+		const vdef::Part *sp = h.doc.def.FindPart (s.sel);
+		shapeedit::Enter (vdef::DataOf (h.doc.def, *sp).id);
+		return true;
+	}
 	bool up = ImGui::IsKeyPressed (ImGuiKey_RightBracket, false), down = ImGui::IsKeyPressed (ImGuiKey_LeftBracket, false);
 	if (up || down) {
 		if (s.inHand) {
@@ -425,6 +435,7 @@ void Opened ()
 	Hangar &h = H();
 	State &s = S();
 	s.inHand = false, s.sel.clear (), s.hint.clear (), s.catAuto = true, s.category.clear ();
+	shapeedit::Leave (); // [shape-edit]
 	s.frame = 0, s.framedSize = h.doc.def.size.value_or (0); // (the hangar frames it as it opens)
 	bool kitShip = h.doc.def.parts.empty ();
 	for (const vdef::Part &p : h.doc.def.parts) if (kit::IsKitPart (h.doc.def, p.id)) kitShip = true;
@@ -443,6 +454,7 @@ void Close ()
 	ReleasePictures ();
 	G() = Ghost ();
 	S().inHand = false;
+	shapeedit::Leave (); // [shape-edit]
 }
 
 void Draw (const stages::Layout &l)

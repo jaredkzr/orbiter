@@ -145,6 +145,7 @@ namespace shapegen {
 		std::string massRule;                    // how the mass was made, in words
 		std::vector<Control> controls;
 		std::optional<Planform> planform;
+		std::vector<std::array<double, 2>> areaAlong; // [shape-edit] loft, revolution: (z, the envelope's cross-section area) at each ring
 		int copies = 1;                          // fairing: the petals (the mesh is one; petal k is turned k * 360 / copies about z)
 
 		std::string MeshName () const { return "gen/" + kind + "-" + hash; }
@@ -166,6 +167,13 @@ namespace shapegen {
 	std::vector<std::pair<std::string, std::string>> Starters (const std::string &kind);
 	/// A starter's parameters (null: no such starter)
 	json Starter (const std::string &kind, const std::string &id);
+
+	/// [shape-edit] The envelope's volume between two stations (loft, revolution: from areaAlong) [m^3]
+	double VolumeBetween (const Result &r, double z0, double z1);
+	/// [shape-edit] A loft's section as the skin has it at station z (between two sections: the spline's
+	/// values; the parameters canonical): {at, width, upper, lower, exponent, raise (, flatBottom)}. False:
+	/// z outside the skin, or in a pointed end's nose
+	bool LoftSectionAt (const json &canonical, double z, json &section);
 
 	/// The shape's mesh written to <dir>/<MeshName ()>.msh (dir: the ship's folder) unless the file
 	/// there has those bytes already. False: err says why.

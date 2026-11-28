@@ -935,7 +935,13 @@ namespace {
 			} else if (end == "open") {
 				// an intake: the wall turned in, to a dark bulkhead a little way inside
 				const double wall = std::min (0.03, 0.3 * std::min (v.a, std::min (v.bu, v.bl)));
-				const double depth = std::min (0.6, 0.4 * (sec.back ().z - sec.front ().z));
+				const double depth = std::min ({ 0.6, 0.4 * (sec.back ().z - sec.front ().z), 0.5 * std::fabs (e ? sec[ns - 1].z - sec[ns - 2].z : sec[1].z - sec[0].z) });
+				// [shape-edit] (the deep end of the wall follows the skin's own section there: it stays inside it)
+				SecVal vd = v;
+				{
+					double zt = z - dz * depth, bestd = 1e30;
+					for (size_t q = 0; q < allZ.size (); q++) if (std::fabs (allZ[q] - zt) < bestd) bestd = std::fabs (allZ[q] - zt), vd = allVals[q];
+				}
 				int gi = mk.G ("inside", Finish{ "metal", "grey" });
 				int gd = mk.G ("bulkhead", Finish{ "composite", "natural" });
 				SecVal vi = v;
@@ -944,7 +950,10 @@ namespace {
 				g.Init (3, M + 1);
 				for (int i = 0; i <= M; i++) {
 					double th = -PI / 2 + 2 * PI * i / M;
-					Vec3 po = point (v, th, z), pi = point (vi, th, z), pd = point (vi, th, z - dz * depth);
+					SecVal vdi = vd;
+					vdi.a = std::max (0.005, std::min (vi.a, vd.a - wall)), vdi.bu = std::max (0.005, std::min (vi.bu, vd.bu - wall)), vdi.bl = std::max (0.005, std::min (vi.bl, vd.bl - wall));
+					vdi.ra = vd.ra, vdi.nu = vd.nu, vdi.nl = vd.nl;
+					Vec3 po = point (v, th, z), pi = point (vi, th, z), pd = point (vdi, th, z - dz * depth);
 					Vec3 inward = Unit (Sub (Vec3{ 0, v.ra, z }, po));
 					Vertex a, b, cc;
 					a.p = po, b.p = pi, cc.p = pd;
@@ -967,7 +976,7 @@ namespace {
 				Emit (mk, wallg, [&](int, int) { return gi; }, &mk.shell, nullptr);
 				std::vector<Vec3> in;
 				for (int i = 0; i < M; i++) in.push_back (wallg.at (1, i).p);
-				Fan (mk, gd, Vec3{ 0, v.ra, z - dz * depth }, in, Vec3{ 0, 0, dz }, true, &mk.shell, nullptr);
+				Fan (mk, gd, Vec3{ 0, vd.ra, z - dz * depth }, in, Vec3{ 0, 0, dz }, true, &mk.shell, nullptr);
 				Fan (mk, -1, ctr, ring, Vec3{ 0, 0, dz }, false, nullptr, &mk.envelope);
 				nd.kind = "stack", nd.pos = ctr, nd.size = Rn (eq, 1e3);
 			} else { // ring
@@ -982,6 +991,13 @@ namespace {
 		}
 		(void)hullRings; (void)hullZs; (void)hullCuts;
 
+		// [shape-edit] the cross-section areas along the spine
+		for (size_t k = 0; k < allRings.size (); k++) {
+			const std::vector<Vec3> &R = allRings[k];
+			double A = 0;
+			for (size_t i = 0; i < R.size (); i++) { const Vec3 &a = R[i], &b = R[(i + 1) % R.size ()]; A += a[0] * b[1] - b[0] * a[1]; }
+			r.areaAlong.push_back ({ allZ[k], std::fabs (A) / 2 });
+		}
 		// figures
 		r.volume = Volume (mk.envelope);
 		r.area = Area (mk.shell);
@@ -1057,6 +1073,7 @@ namespace {
 		out["skin"] = so;
 		out["build"] = p.Str ("build", "light", { "light", "tiles", "heavy" });
 		out["chordPoints"] = (int)p.Num ("chordPoints", 24, 8, 80, true);
+		if (p.Str ("hand", "right", { "right", "left" }) == "left") out["hand"] = "left"; // [shape-edit] (a left wing: built upside down in its frame, so that seated on a left side it is the right one's mirror image)
 		return p.ok;
 	}
 
@@ -1320,6 +1337,18 @@ namespace {
 		nd.size = Rn (cr, 1e3);
 		r.nodes.push_back (nd);
 
+		if (c.value ("hand", std::string ()) == "left") { // [shape-edit] mirrored in y (its thickness)
+			auto fy = [](Vec3 &v) { v[1] = v[1] == 0 ? 0.0 : -v[1]; };
+			for (Group &g : mk.m.groups) {
+				for (Vertex &v : g.vtx) fy (v.p), fy (v.n);
+				for (auto &t : g.tri) std::swap (t[1], t[2]);
+			}
+			for (auto &h : r.hulls) for (Vec3 &q : h) fy (q);
+			for (Tri &t : mk.shell) { fy (t.a), fy (t.b), fy (t.c); std::swap (t.b, t.c); }
+			for (Tri &t : mk.envelope) { fy (t.a), fy (t.b), fy (t.c); std::swap (t.b, t.c); }
+			for (Control &ct : r.controls) fy (ct.hinge0), fy (ct.hinge1);
+			if (r.planform) fy (r.planform->cp), fy (r.planform->normal);
+		}
 		r.volume = Volume (mk.envelope);
 		r.area = Area (mk.shell);
 		double areal = Areal (c["build"].get<std::string> ());
@@ -1679,6 +1708,7 @@ namespace {
 			return gSkin;
 		};
 		Turned (mk, o, n, 0, 360, false, zone, &mk.shell, &mk.envelope);
+		for (size_t k = 0; k < o.z.size (); k++) r.areaAlong.push_back ({ o.z[k], n / 2.0 * o.r[k] * o.r[k] * std::sin (2 * PI / n) }); // [shape-edit]
 		Outline in;
 		const double wall = hollow ? c["wall"].get<double> () : 0;
 		if (hollow) {
@@ -2146,6 +2176,52 @@ json Starter (const std::string &kind, const std::string &id)
 		if (id == "pylon") return json{ { "size", json::array ({ 0.3, 0.8, 2.0 }) }, { "bevel", 0.04 } };
 	}
 	return json ();
+}
+
+double VolumeBetween (const Result &r, double z0, double z1)
+{
+	if (z1 < z0) std::swap (z0, z1);
+	double v = 0;
+	const auto &A = r.areaAlong;
+	for (size_t k = 0; k + 1 < A.size (); k++) {
+		double a = std::max (z0, A[k][0]), b = std::min (z1, A[k + 1][0]);
+		if (b <= a || A[k + 1][0] <= A[k][0]) continue;
+		auto at = [&](double z) { return A[k][1] + (A[k + 1][1] - A[k][1]) * (z - A[k][0]) / (A[k + 1][0] - A[k][0]); };
+		v += 0.5 * (at (a) + at (b)) * (b - a);
+	}
+	return v;
+}
+
+bool LoftSectionAt (const json &c, double z, json &out)
+{
+	if (!c.contains ("sections") || c["sections"].size () < 2) return false;
+	const json &S = c["sections"];
+	size_t ns = S.size ();
+	bool tip0 = c["aft"]["end"] == "point", tip1 = c["fwd"]["end"] == "point";
+	size_t k0 = tip0 ? 1 : 0, k1 = tip1 ? ns - 2 : ns - 1;
+	if (z < S[k0]["at"].get<double> () - 1e-9 || z > S[k1]["at"].get<double> () + 1e-9 || k1 <= k0) return false;
+	// the run of smooth sections round z
+	size_t a = k0, b = k1;
+	for (size_t k = k0 + 1; k < k1; k++) if (S[k].value ("sharp", false)) { if (S[k]["at"].get<double> () <= z) a = k; else { b = k; break; } }
+	std::vector<double> x;
+	std::vector<std::vector<double>> y (6);
+	const char *keys[5] = { "width", "upper", "lower", "raise", "exponent" };
+	for (size_t k = a; k <= b; k++) {
+		x.push_back (S[k]["at"].get<double> ());
+		for (int i = 0; i < 5; i++) y[i].push_back (S[k][keys[i]].get<double> ());
+		y[5].push_back (S[k].value ("flatBottom", false) ? 12.0 : S[k]["exponent"].get<double> ());
+	}
+	bool flatL = (a == 0 && c["aft"]["end"] == "ring") || (a == 1 && tip0), flatR = (b == ns - 1 && c["fwd"]["end"] == "ring") || (b == ns - 2 && tip1);
+	out = json::object ();
+	out["at"] = Rn (z, QL);
+	for (int i = 0; i < 6; i++) {
+		Pchip p;
+		p.Fit (x, y[i], (flatL && i < 4) ? 0.0 : NAN, (flatR && i < 4) ? 0.0 : NAN);
+		double v = p.Eval (z);
+		if (i < 5) out[keys[i]] = Rn (v, i == 4 ? 1e3 : QL);
+		else if (v > out["exponent"].get<double> () + 0.5) out["flatBottom"] = true;
+	}
+	return true;
 }
 
 bool Bake (const Result &r, const std::string &dir, bool *written, std::string *err)

@@ -3539,7 +3539,8 @@ UINT Vessel::InsertMesh (const char *mname, UINT idx, const VECTOR3 *ofs)
 	UINT i;
 	idx = MakeFreeMeshEntry (idx);
 
-	strcpy (meshlist[idx]->meshname, mname);
+	strncpy (meshlist[idx]->meshname, mname, sizeof (meshlist[idx]->meshname) - 1); // [shape-edit] (bounded)
+	meshlist[idx]->meshname[sizeof (meshlist[idx]->meshname) - 1] = '\0';
 	if (ofs) memcpy (&meshlist[idx]->meshofs, ofs, sizeof(VECTOR3));
 	else     memset (&meshlist[idx]->meshofs, 0, sizeof(VECTOR3));
 

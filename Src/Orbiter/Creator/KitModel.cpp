@@ -6,6 +6,7 @@
 // Utils/PartKit/pilotdef.py follows the same rules.
 
 #include "Kit.h"
+#include "PartsAero.h" // [shape-edit]
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -414,6 +415,7 @@ namespace {
 			const Part &d = vdef::DataOf (def, p);
 			json k = Kit (d);
 			if (k.is_null ()) continue;
+			if (k.contains ("shape")) continue; // [shape-edit] (a shape makes its own elements: its inside tank, below)
 			KitPart kp{ &p, cat.Find (Str (k, "type")), json (), k, vdef::PlacementOf (def, p), Str (k, "look") };
 			if (kp.t) kp.e = cat.Entry (*kp.t, Str (k, "size"), kp.look);
 			if (!kp.t || kp.e.is_null ()) { D.frozen.insert (p.id); continue; }
@@ -451,6 +453,17 @@ namespace {
 			int jets = 0;
 			if (kp.e.contains ("thrusters")) for (const json &te : kp.e["thrusters"]) if (Str (te, "group") == "rcs") jets++;
 			if (jets) give ("attitude", "attitude", RCS_PER_JET * jets, kp.p->id);
+		}
+		for (const Part &sp : def.parts) { // [shape-edit] a shape's inside tank: its volume between two stations
+			if (!sp.mirrorOf.empty ()) continue;
+			json k = Kit (sp);
+			if (!k.contains ("shape") || !k.contains ("inside") || !k["inside"].contains ("tank")) continue;
+			const json &tk = k["inside"]["tank"];
+			double vol = ShapeVolumeBetween (Str (k, "shape"), k.value ("params", json::object ()), Num (tk, "from"), Num (tk, "to"));
+			std::string kind = Str (tk, "propellant");
+			if (kind.empty ()) kind = "kerosene";
+			double m = vol * Num (tk, "fill", 0.85) * cat.Density ("Stock", kind);
+			if (m > 0) give (kind == "solid" ? "solid:" + sp.id : kind == "attitude" ? "attitude" : kind, kind, m, sp.id);
 		}
 		std::map<std::string, std::string> storeId; // key -> id
 		{
@@ -979,6 +992,7 @@ namespace {
 		bool derivedBefore = before && before->size && SizeOf (*before) && std::fabs (*before->size - *SizeOf (*before)) < 1e-9;
 		if (s && (!def.size || derivedBefore)) doc["size"] = *s;
 		FromDoc (doc, def);
+		if (partsaero::Uses (def)) partsaero::Make (def); // [shape-edit] ("From the parts" aerodynamics follow the parts)
 	}
 
 	// the parts hanging from part id placed again (before: the ship as it was)
@@ -1102,6 +1116,7 @@ namespace {
 		json k = json::object ();
 		k["shape"] = e.value ("shape", json ());
 		k["params"] = e.value ("params", json::object ());
+		if (e.contains ("id") && e["id"].is_string ()) k["starter"] = e["id"]; // [shape-edit] (the starter it began as)
 		if (!sym.empty ()) k["sym"] = sym;
 		return k;
 	}
@@ -1211,6 +1226,18 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 		e = ShapeEntry (t->id, np.params, &se);
 		if (e.is_null ()) return fail (se);
 	}
+	if (IsShapeType (*t) && t->id == "panel" && at.mode == Attach::SURFACE) { // [shape-edit] a wing on a left side is a left wing
+		const Part *hp = def.FindPart (at.parent);
+		Vec3 n = hp ? vdef::PlacementOf (def, *hp).ApplyDir (at.normal) : at.normal;
+		json pp = e.value ("params", json::object ());
+		bool left = n[0] < -0.3;
+		if (left != (pp.value ("hand", std::string ()) == "left")) {
+			if (left) pp["hand"] = "left"; else pp.erase ("hand");
+			std::string se;
+			json e2 = ShapeEntry (t->id, pp, &se);
+			if (!e2.is_null ()) e = e2;
+		}
+	}
 	std::string id = np.id;
 	if (id.empty ()) { // ([build] the type's first word: engine_kero_l -> engine, engine2 ...)
 		std::string base = t->id.substr (0, t->id.find ('_'));
@@ -1246,6 +1273,7 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 			std::string kind;
 			const json pe = Kit (vdef::DataOf (def, *par)).is_null () ? json () : [&] {
 				json k = Kit (vdef::DataOf (def, *par));
+				if (k.contains ("shape")) return ShapeEntryOf (k); // [shape-edit] (its nodes' kinds)
 				const Type *pt = cat.Find (Str (k, "type"));
 				return pt ? cat.Entry (*pt, Str (k, "size"), Str (k, "look")) : json ();
 			} ();
@@ -1569,7 +1597,8 @@ std::vector<FreeNode> FreeNodes (const VesselDef &def, const Catalogue &cat)
 		const Part &d = vdef::DataOf (def, p);
 		Placement pl = vdef::PlacementOf (def, p);
 		json k = Kit (d), e;
-		if (!k.is_null ())
+		if (!k.is_null () && k.contains ("shape")) e = ShapeEntryOf (k); // [shape-edit] (its nodes' kinds)
+		else if (!k.is_null ())
 			if (const Type *t = cat.Find (Str (k, "type"))) e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
 		for (const vdef::Node &n : d.nodes) {
 			if (p.attachAt == n.id && !p.parent.empty ()) continue; // (it hangs from its parent there)
@@ -1717,6 +1746,27 @@ std::string PartAt (const VesselDef &def, const Vec3 &w)
 }
 
 // =======================================================================
+// [shape-edit] a part moved on its parent's surface (Balance it for me slides wings)
+
+bool MoveOnSurface (VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, std::string *err)
+{
+	Part *p = FindPartMut (def, part);
+	if (!p || !p->attachExtra.contains ("surface")) { if (err) *err = "\"" + part + "\" is not on a surface"; return false; }
+	VesselDef before = def;
+	p->attachExtra["surface"]["pos"] = J3 (pos, 1e5);
+	const Part *pp = def.FindPart (part);
+	json k = Kit (*pp);
+	json e = k.contains ("shape") ? ShapeEntryOf (k) : json ();
+	if (e.is_null () && !k.is_null ())
+		if (const Type *t = cat.Find (Str (k, "type"))) e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
+	if (e.is_null ()) { def = before; if (err) *err = "no entry for \"" + part + "\""; return false; }
+	Reseat (def, part, e);
+	PlaceChildrenImpl (def, part, before);
+	RewireImpl (def, cat, &before);
+	return true;
+}
+
+// =======================================================================
 // [shapes] a shape's parameters changed (M4b's editing; KitShapes.cpp has the rest)
 
 bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, const json &params, std::string *err)
@@ -1729,7 +1779,9 @@ bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, co
 	if (!k.contains ("shape")) return fail ("\"" + part + "\" is not a shape");
 	if (k.contains ("petal") && (int)Num (k, "petal") != 0) return fail ("change the fairing's first petal");
 	std::string kind = Str (k, "shape");
-	json e = ShapeEntry (kind, params, err);
+	json nk0 = k;
+	nk0["params"] = params;
+	json e = ShapeEntryOf (nk0, err); // [shape-edit] (with its nodes on the surface)
 	if (e.is_null ()) return false;
 	if (!p->attachAt.empty () && !EntryNode (e, p->attachAt)) return fail ("the shape no longer has the node \"" + p->attachAt + "\" it hangs from");
 	VesselDef before = def;
@@ -1751,6 +1803,7 @@ bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, co
 	json nk = (*pj)["kit"];
 	nk["params"] = e["params"];
 	nk.erase ("petal");
+	nk.erase ("starter"); // [shape-edit] (edited: no longer a starter as it was)
 	(*pj)["kit"] = nk;
 	if (!FromDoc (doc, def)) { def = before; return fail ("the definition could not be read back"); }
 	Reseat (def, part, e);

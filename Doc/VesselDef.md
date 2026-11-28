@@ -329,7 +329,10 @@ mean chord behind the CG, no re-entry trim) are written as ordinary
 `flatplate` airfoils plus `body.crossSections` and `rotDrag`. The editor
 marks each such airfoil with `"generated": "shape"` (made again when the mesh
 or the CG changes), a key the reader keeps as unknown (no validator note for
-it). A new ship has no aerodynamics until its author picks a model.
+it). A new ship has no aerodynamics until its author picks a model. A ship built from parts with wing or fin shapes starts
+on "From the parts" ([shape-edit], design 5 M4b): airfoils at its wings' and
+bodies' own places, marked `"generated": "parts"`, nothing forced stable
+(Doc/PartKit.md, "Shape editing and From the parts aerodynamics").
 
 ### Gear
 

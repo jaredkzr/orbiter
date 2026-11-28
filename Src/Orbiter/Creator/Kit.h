@@ -240,6 +240,28 @@ namespace kit {
 	/// The meshes in <dir>/gen/ that no shape part names, removed. Returns how many
 	int PruneShapes (const vdef::VesselDef &def, const std::string &dir);
 
+	// ---- [shape-edit] shape editing (design 5, 3.3; M4b): what a shape carries beside its parameters
+	//   kit.nodes:  [{id, pos, normal}] mount nodes placed on its surface ("Place a node")
+	//   kit.inside: {tank: {from, to, propellant, fill}} a propellant store in its hull between two
+	//               stations (its volume there x fill x the propellant's density, pooled with the
+	//               ship's store of that kind)
+
+	/// A shape part's entry from its kit key (params, and its nodes on the surface); null and err if bad
+	json ShapeEntryOf (const json &kitKey, std::string *err = nullptr);
+	/// The volume of a shape's hull between two stations [m^3] (0: not a loft or body of revolution)
+	double ShapeVolumeBetween (const std::string &kind, const json &params, double z0, double z1);
+	/// A mount node on a shape's surface (pos, normal in its frame); returns its id ("" and err: not made)
+	std::string AddShapeNode (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, const Vec3 &normal, std::string *err = nullptr);
+	/// A node placed on a shape's surface removed (with what hangs from it)
+	bool RemoveShapeNode (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const std::string &node, std::string *err = nullptr);
+	/// A shape's inside tank set (tank: {from, to, propellant, fill}) or removed (null)
+	bool SetShapeTank (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const json &tank, std::string *err = nullptr);
+	/// A part attached on a surface moved to another point of it (its parent's frame; the surface's
+	/// normal kept), seated again, what hangs from it with it
+	bool MoveOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, std::string *err = nullptr);
+	/// The propellant an inside tank holds [kg] (0: none)
+	double ShapeTankMass (const vdef::VesselDef &def, const Catalogue &cat, const std::string &part);
+
 	// ---- rules (Doc/PartKit.md, "Parts in a ship") ---------------------------
 
 	constexpr double G0 = 9.80665;          // [m/s^2] (Isp in seconds to m/s)

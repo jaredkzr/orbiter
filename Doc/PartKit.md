@@ -205,3 +205,57 @@ to the validator's mesh checks.
 | `span`, `stowed`, `reach` | solar, dish (size) | the deployed reach from the mount plane and the stowed envelope [m] |
 | `lights` | lights, cabin, nose (size) | lamp points with the definition's light keys |
 | `makes.animation.initial` | solar, dish | 0: the part starts stowed |
+
+## Shape editing and "From the parts" aerodynamics (design 5, M4b)
+
+**Editing a shape** (`Src/Orbiter/Creator/ShapeEdit.h`): a shape part opens in
+shape editing from its Build inspector (*Edit shape*, or E); *Done shaping*
+(Esc) goes back. A fuselage's sections are drawn on the ship, the selected
+one with handles (width, height above and below, round to square, its
+station, raise); the panel lists them (*+ Section*, *Split here* (the shape
+kept: `shapegen::LoftSectionAt`), *Delete*), draws the selected one to scale
+with the same handles, and gives the numbers, helpers (same as the one
+before, symmetric, smooth, fit a tank inside), the ends (point, flat, open,
+*Fit a kit diameter*), the skin's zones, an inside tank and nodes on the
+surface. A wing's planform is drawn with handles at the selected panel's tip
+(span and sweep, tip chord) and the root's trailing edge. While a handle is
+dragged only the outlines follow; on release the shape is made again
+(`kit::SetShape`) and the ship respawned, one undo step, for every part of
+the shape's symmetry. Guided level: width, height and length until *More
+handles*. The Build inspector also starts a shape again from a starter.
+
+A shape's kit key may carry, besides `params`:
+
+| key | meaning |
+|---|---|
+| `nodes` | `[{id, pos, normal}]` mount nodes placed on its surface (kit parts snap to them) |
+| `inside` | `{tank: {from, to, propellant, fill}}`: the hull's volume between two stations x fill x the propellant's density, pooled into the ship's store of that kind |
+| `starter` | the starter it was made from (gone once it is edited) |
+
+A wing (`panel`) placed on a left side is made with `"hand": "left"` (built
+upside down in its frame, so seated on the left it is the right one's mirror
+image, its lift up).
+
+**"From the parts"** (`Src/Orbiter/Creator/PartsAero.h`, decision 2): a ship
+with wing or fin shapes flies on airfoils made from where they are, marked
+`"generated": "parts"` and made again whenever the kit model rewires the
+ship: each panel one airfoil in its part's frame at the quarter chord of its
+mean chord (lifting, "vertical", when its lift normal is mostly along y; else
+side force), aspect as a pair (`2 span^2 / area`), Helmbold's lift slope;
+each fuselage or body of revolution slender-body lift (2 per radian on the
+cross-section it gains from its nose, where it gains it), in pitch and yaw;
+a panel's control surface cuts are elevators, ailerons (their sense by side)
+and elevator trim, or rudders. Nothing is forced stable; ships made from a
+mesh keep "From the shape" (forced stable) unchanged.
+
+**The balance check** (in the checks strip, the Aerodynamics inspector and
+shape editing): the margin from the centre of gravity back to the neutral
+point (the lift-slope-and-area weighted centre of pressure), in metres and
+as a share of the wings' mean chord (a finned rocket: its length), in pitch
+and yaw; balanced at 5 % or more, marginal from 0, unstable ahead. Orbiter
+puts propellant at the centre of gravity, so full and empty tanks give the
+same margin. **Balance it for me** (asked for only; one undo step; it says
+what it did): a winged ship's main wing slides aft along its hull to a 5 %
+margin, then the tail grows (up to 1.6 times), the fin for yaw; a finned
+rocket's fins go to the aft end, then grow; otherwise it says what is still
+missing.

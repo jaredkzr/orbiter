@@ -393,3 +393,77 @@ TEST_CASE ("Shapes: shell figures, nodes, baking, fitting a fairing", "[shapes]"
 		CHECK_FALSE (FitFairing (p, wide, 0.15, &err));
 	}
 }
+
+// [shape-edit] random sections (M4b): every hull convex, covering the mesh; the volume the sections'
+// areas integrated; the spline between two sections never overshoots them
+#include <random>
+TEST_CASE ("Shapes: hulls and volume under random sections", "[shape-edit]")
+{
+	std::mt19937 rng (20261128);
+	std::uniform_real_distribution<double> U (0.0, 1.0);
+	const char *ends[4] = { "point", "flat", "open", "ring" };
+	for (int trial = 0; trial < 40; trial++) {
+		int n = 2 + (int)(U (rng) * 5);
+		json secs = json::array ();
+		double z = 0;
+		for (int k = 0; k < n; k++) {
+			double w = 0.6 + 3.0 * U (rng);
+			secs.push_back (json{ { "at", z }, { "width", w }, { "upper", 0.3 + 1.5 * U (rng) }, { "lower", 0.3 + 1.5 * U (rng) },
+				{ "exponent", 2 + 6 * U (rng) }, { "raise", 0.6 * (U (rng) - 0.5) }, { "flatBottom", U (rng) < 0.3 } });
+			z += 0.4 + 4 * U (rng);
+		}
+		json p{ { "sections", secs } };
+		for (const char *e : { "aft", "fwd" }) {
+			const char *end = ends[(int)(U (rng) * 4)];
+			if (n < 3 && std::string (end) == "point") end = "flat";
+			p[e] = json{ { "end", end } };
+			if (std::string (end) == "ring") p[e]["fit"] = LADDER[1 + (int)(U (rng) * 4)];
+		}
+		if (p["aft"]["end"] == "point" && p["fwd"]["end"] == "point") p["fwd"]["end"] = "flat";
+		Result r;
+		std::string err;
+		bool ok = Generate ("loft", p, r, &err);
+		INFO ("trial " << trial << ": " << err << " " << p.dump ());
+		if (!ok) { CHECK (!err.empty ()); continue; }   // (sections too close for a ring: refused with a reason)
+		CheckHulls (r);
+		// the volume: the rings' areas along the spine, plus the fitted ends' bands to their joints
+		double v = VolumeBetween (r, -1e3, 1e3);
+		for (const char *e : { "aft", "fwd" })
+			if (r.params[e]["end"] == "ring") { double R = r.params[e]["fit"].get<double> () / 2; int m = Sides (2 * R); v += m / 2.0 * R * R * std::sin (2 * PI / m) * RING_LIP; }
+		CHECK_THAT (r.volume, WithinRel (v, 0.02));
+		// between two smooth sections the spline stays within their values
+		const json &S = r.params["sections"];
+		for (size_t k = 0; k + 1 < S.size (); k++) {
+			if ((k == 0 && r.params["aft"]["end"] == "point") || (k + 2 == S.size () && r.params["fwd"]["end"] == "point")) continue;
+			double za = S[k]["at"].get<double> (), zb = S[k + 1]["at"].get<double> ();
+			json m;
+			if (!LoftSectionAt (r.params, 0.5 * (za + zb), m)) continue;
+			for (const char *key : { "width", "upper", "lower" }) {
+				double a = S[k][key].get<double> (), b = S[k + 1][key].get<double> ();
+				CHECK (m[key].get<double> () >= std::min (a, b) - 1e-3);
+				CHECK (m[key].get<double> () <= std::max (a, b) + 1e-3);
+			}
+		}
+	}
+}
+
+TEST_CASE ("Shapes: a left wing is the right one turned over", "[shape-edit]")
+{
+	json p = Starter ("panel", "delta");
+	Result r = Gen ("panel", p);
+	p["hand"] = "left";
+	Result l = Gen ("panel", p);
+	CHECK (l.hash != r.hash);
+	CHECK_THAT (l.volume, WithinRel (r.volume, 1e-6));
+	CHECK_THAT (l.mass, WithinRel (r.mass, 1e-6));
+	CHECK_THAT (l.cg[1], WithinAbs (-r.cg[1], 1e-4));
+	CHECK_THAT (l.planform->normal[1], WithinAbs (-r.planform->normal[1], 1e-9));
+	CheckHulls (l);
+	// (Rz(180) of the left one is the right one mirrored in x)
+	for (size_t i = 0; i < l.hulls.size (); i++)
+		for (size_t k = 0; k < l.hulls[i].size (); k++) {
+			CHECK_THAT (l.hulls[i][k][1], WithinAbs (-r.hulls[i][k][1], 1e-9));
+			CHECK_THAT (l.hulls[i][k][0], WithinAbs (r.hulls[i][k][0], 1e-9));
+		}
+	CHECK_FALSE (r.params.contains ("hand"));
+}

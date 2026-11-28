@@ -5,6 +5,7 @@
 //   ShapeGenTool gen <kind> <params.json | -> <dir>   bake one shape into <dir>/gen/ and print its entry
 //   ShapeGenTool starters <dir>                       every starter of every primitive baked, entries in <dir>/shapes.json
 //   ShapeGenTool part <kind> <params.json | ->        the shape's part entry (as a .part file's size) on stdout
+//   ShapeGenTool bake <vessel.def>...                 [shape-edit] every shape part's mesh baked into gen/ beside its definition
 // An entry is what a part file's size carries (mesh, mass, cg, inertia, hulls, nodes with their kind,
 // tris, groups) plus the shape's figures (volume, area, massRule, controls, planform): the format
 // Utils/PartKit/part_check.py reads (Utils/PartKit/shape_check.py runs its checks on them).
@@ -79,6 +80,27 @@ int main (int argc, char **argv)
 		if (!Generate (argv[2], p, r, &err)) { fprintf (stderr, "%s\n", err.c_str ()); return 1; }
 		if (cmd == "gen" && !Bake (r, argv[4], nullptr, &err)) { fprintf (stderr, "%s\n", err.c_str ()); return 1; }
 		std::cout << Entry (r).dump (1) << "\n";
+		return 0;
+	}
+	if (cmd == "bake" && argc >= 3) { // [shape-edit]
+		for (int i = 2; i < argc; i++) {
+			std::string path = argv[i];
+			std::string dir = path.substr (0, path.find_last_of ('/'));
+			json d;
+			if (!ReadParams (path, d)) { fprintf (stderr, "cannot read %s\n", path.c_str ()); return 1; }
+			int n = 0;
+			for (const json &p : d.value ("parts", json::array ())) {
+				if (!p.contains ("kit") || !p["kit"].contains ("shape")) continue;
+				Result r;
+				std::string err;
+				if (!Generate (p["kit"]["shape"].get<std::string> (), p["kit"].value ("params", json::object ()), r, &err)) { fprintf (stderr, "%s: %s\n", p.value ("id", std::string ()).c_str (), err.c_str ()); return 1; }
+				if (p.value ("mesh", std::string ()) != r.MeshName ()) { fprintf (stderr, "%s: names %s, its shape makes %s\n", p.value ("id", std::string ()).c_str (), p.value ("mesh", std::string ()).c_str (), r.MeshName ().c_str ()); return 1; }
+				bool wrote = false;
+				if (!Bake (r, dir, &wrote, &err)) { fprintf (stderr, "%s\n", err.c_str ()); return 1; }
+				n += wrote;
+			}
+			printf ("%s: %d mesh(es) written\n", path.c_str (), n);
+		}
 		return 0;
 	}
 	if (cmd == "starters" && argc == 3) {

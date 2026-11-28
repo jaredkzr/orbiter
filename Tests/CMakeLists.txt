@@ -186,7 +186,8 @@ add_test(NAME VesselDef.Stack COMMAND $<TARGET_FILE:VesselDef.Stack>)
 set_tests_properties(VesselDef.Stack PROPERTIES TIMEOUT 60)
 
 # [creator] Creator mode's model (Src/Orbiter/Creator/Model.h): auto RCS, figures, checks, the document
-add_executable(Creator.Model Creator.Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp
+add_executable(Creator.Model Creator.Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsBalance.cpp # [shape-edit]
+	
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
 target_include_directories(Creator.Model PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(Creator.Model PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -199,6 +200,7 @@ set_tests_properties(Creator.Model PROPERTIES TIMEOUT 60)
 # size changes, removal, edited fields, Save's copy, a newer kit
 add_executable(Creator.Kit Creator.Kit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitCatalogue.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitModel.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitShapes.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShapeGen.cpp # [shapes]
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsAero.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsBalance.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp # [shape-edit]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
 target_include_directories(Creator.Kit PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(Creator.Kit PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -262,6 +264,7 @@ add_executable(Aero.Shape Aero.Shape.cpp
 target_include_directories(Aero.Shape PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${ORBITER_SOURCE_SDK_INCLUDE_DIR}
 	$<TARGET_PROPERTY:lua::lib,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(Aero.Shape Catch2::Catch2WithMain)
+target_compile_definitions(Aero.Shape PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}") # [shape-edit] (the golden reads a stock mesh)
 set_target_properties(Aero.Shape PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME Aero.Shape COMMAND $<TARGET_FILE:Aero.Shape>)
 set_tests_properties(Aero.Shape PROPERTIES TIMEOUT 60)
@@ -532,6 +535,16 @@ if (ORBITER_TEST_EXE)
 	# [catalogue] the pilot ship (the definition the creator's kit model assembles: Creator.Kit) with
 	# no tank line starts full, lifts off by its pilot's keys alone, climbs past 1000 m, stages nothing
 	set_tests_properties(Scenario.KitFlightTest PROPERTIES TIMEOUT 180 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
+	# [shape-edit] real balance (design 5, 3.4): two ships of shapes and kit parts (Tests/Shapes, made
+	# through the kit model) on "From the parts" aerodynamics: the margin measured in flight is the
+	# balance check's; unflown, the aft-wing one glides, the forward-wing one tumbles. Their shapes'
+	# meshes are baked by ShapeGenTool first (a fixture)
+	foreach(c GlideAft GlideFwd)
+		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Shapes/${c}/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/${c}/vessel.def COPYONLY)
+	endforeach()
+	add_test(NAME Shapes.BakeGlide COMMAND $<TARGET_FILE:ShapeGenTool> bake ${ORBITER_BINARY_ROOT_DIR}/TestVessels/GlideAft/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/GlideFwd/vessel.def)
+	set_tests_properties(Shapes.BakeGlide PROPERTIES FIXTURES_SETUP ShapeGlide)
+	set_tests_properties(Scenario.ShapeGlideTest PROPERTIES TIMEOUT 180 FIXTURES_REQUIRED ShapeGlide ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
 	# vessel definitions' logic scripts (GenericVesselLogic.cpp): the test
 	# vessel (Tests/VesselLogic, copied to the build tree's TestVessels/), hooks,
 	# state, channels, the sandbox and its limits; the same with full access;
@@ -1195,6 +1208,17 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.Build PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Build.input")
+		# [shape-edit] shape editing (Src/Orbiter/Creator/ShapeEdit.h): a fuselage placed, opened in shape
+		# editing, a section split in, its width handle dragged: mass and hulls change; undo
+		add_test(
+			NAME "Creator.ShapeEdit"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=ShapeEdit -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.ShapeEdit PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeEdit.input")
 		# [flightlog] the flight log (Src/Orbiter/Creator/FlightLog.h): the stack test rocket
 		# flown from the hangar's pad by a test's pilot pressing keys - started over from the
 		# test-flight card, then to orbit - its log checked (columns in range, the inputs at
