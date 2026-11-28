@@ -76,8 +76,8 @@ BRIGHT = pl.zone ('base_metal', (0.93, 0.94, 0.96), 'machined', rough=-0.12)
 DARK = pl.zone ('base_metal', (0.12, 0.125, 0.14), 'anodised', rough=0.12)
 STEEL = pl.zone ('base_steel', (0.78, 0.78, 0.80), 'steel')
 CARBON = pl.zone ('base_composite', (1.0, 1.0, 1.0), 'carbon')
-SHEETF = pl.zone ('base_paint', (0.80, 0.80, 0.78), 'facesheet', rough=-0.1)          # the face sheet between the cells
-CELL = [pl.zone ('base_paint', c, 'cell%d' % i, rough=-0.5, bump=0.0, metal=0.25) for i, c in enumerate (((0.030, 0.042, 0.115), (0.036, 0.048, 0.125), (0.026, 0.038, 0.105)))]
+SHEETF = pl.zone ('base_paint', (0.42, 0.43, 0.45), 'facesheet', rough=-0.1)          # the face sheet between the cells
+CELL = [pl.zone ('base_paint', c, 'cell%d' % i, rough=-0.5, bump=0.0, metal=0.25) for i, c in enumerate (((0.008, 0.011, 0.030), (0.010, 0.013, 0.034), (0.007, 0.010, 0.027)))]
 BUS = pl.zone ('base_metal', (0.92, 0.92, 0.94), 'bus', rough=-0.2)
 BACK = pl.zone ('base_paint', (0.92, 0.92, 0.905), 'back', rough=0.04)
 RIB = pl.zone ('base_paint', (0.86, 0.86, 0.85), 'rib', rough=0.04)

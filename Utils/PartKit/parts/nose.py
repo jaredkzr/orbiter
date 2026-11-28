@@ -152,9 +152,10 @@ def build (part, sz, look):
 			return out
 		return p, o
 	windows = []
-	for off, z0, z1 in ((16.25, 1.300, 1.930), (46.75, 1.310, 1.905), (77.25, 1.335, 1.850)):
+	# (the look review: panes a third of their first area, as real flight-deck windows are: broad pillars between them)
+	for off, z0, z1 in ((16.25, 1.440, 1.800), (46.75, 1.450, 1.790), (77.25, 1.470, 1.760)):
 		for sgn in (-1, 1):
-			wp, o = pane (90.0 + sgn * off, 25.5, z0, z1, 0.075)
+			wp, o = pane (90.0 + sgn * off, 15.0, z0, z1, 0.050)
 			windows.append ((wp, o))
 			holes.append ((wp, o (0.003)))
 			keep.append ((wp, o (FW + 0.003)))

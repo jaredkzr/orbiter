@@ -60,6 +60,7 @@ NOBAKE = bool (os.environ.get ('CABIN_NOBAKE'))
 
 # the pod's materials: the same finish
 METAL, TPS, SEAM, FOIL, PLUG, DOOR, SEAL, WFR, REV, INT = P.METAL, P.TPS, P.SEAM, P.FOIL, P.PLUG, P.DOOR, P.SEAL, P.WFR, P.REV, P.INT
+INT = pl.zone ('base_rubber', (0.10, 0.11, 0.14), 'inside_dark')     # (the pockets behind the glass: dark, so that the sun in a window does not show a bright box)
 PODM, POCK, LATCH, LIP, NOZ, CONN, ANT, OPT, DECK, GLASS, LENS = P.PODM, P.POCK, P.LATCH, P.LIP, P.NOZ, P.CONN, P.ANT, P.OPT, P.DECK, P.GLASS, P.LENS
 BULK = pl.zone ('base_metal', (0.80, 0.81, 0.83), 'bulkhead', rough=0.12)       # the aft bulkhead: bare machined plate
 
