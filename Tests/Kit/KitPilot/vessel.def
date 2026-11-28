@@ -9,7 +9,7 @@
     "description": "The five pilot parts of the stock kit: crew pod, stack decoupler, 3.0 m tank, large kerosene engine, four landing legs",
     "author": "Utils/PartKit/pilotdef.py"
   },
-  "size": 7,
+  "size": 5.5,
   "parts": [
     {
       "id": "tank",
@@ -171,7 +171,7 @@
       "id": "leg3",
       "mesh": "Kit/Stock/leg_l",
       "pos": [0.57403, -1.38582, 0.75],
-      "rot": [0, 0, 202.5],
+      "rot": [0, 0, -157.5],
       "mass": 245,
       "cg": [0, 1.14, -1.21],
       "inertia": "auto",
@@ -241,7 +241,7 @@
       "ispRef": 2942.0,
       "tank": "main",
       "exhausts": [
-        { "length": 14, "width": 1.5 }
+        { "length": 13.979, "width": 1.553 }
       ],
       "plume": { "type": "kerolox" },
       "gimbal": { "range": 6, "rate": 20 },
@@ -255,6 +255,9 @@
       "thrust": 400.0,
       "isp": 2157.5,
       "tank": "rcs",
+      "exhausts": [
+        { "length": 0.594, "width": 0.066 }
+      ],
       "plume": { "type": "rcs" },
       "from": "pod"
     },
@@ -266,6 +269,9 @@
       "thrust": 400.0,
       "isp": 2157.5,
       "tank": "rcs",
+      "exhausts": [
+        { "length": 0.594, "width": 0.066 }
+      ],
       "plume": { "type": "rcs" },
       "from": "pod"
     },
@@ -277,6 +283,9 @@
       "thrust": 400.0,
       "isp": 2157.5,
       "tank": "rcs",
+      "exhausts": [
+        { "length": 0.594, "width": 0.066 }
+      ],
       "plume": { "type": "rcs" },
       "from": "pod"
     },
@@ -288,6 +297,9 @@
       "thrust": 400.0,
       "isp": 2157.5,
       "tank": "rcs",
+      "exhausts": [
+        { "length": 0.594, "width": 0.066 }
+      ],
       "plume": { "type": "rcs" },
       "from": "pod"
     },
@@ -299,6 +311,9 @@
       "thrust": 400.0,
       "isp": 2157.5,
       "tank": "rcs",
+      "exhausts": [
+        { "length": 0.594, "width": 0.066 }
+      ],
       "plume": { "type": "rcs" },
       "from": "pod"
     },
@@ -310,6 +325,9 @@
       "thrust": 400.0,
       "isp": 2157.5,
       "tank": "rcs",
+      "exhausts": [
+        { "length": 0.594, "width": 0.066 }
+      ],
       "plume": { "type": "rcs" },
       "from": "pod"
     },
@@ -321,6 +339,9 @@
       "thrust": 400.0,
       "isp": 2157.5,
       "tank": "rcs",
+      "exhausts": [
+        { "length": 0.594, "width": 0.066 }
+      ],
       "plume": { "type": "rcs" },
       "from": "pod"
     },
@@ -332,6 +353,9 @@
       "thrust": 400.0,
       "isp": 2157.5,
       "tank": "rcs",
+      "exhausts": [
+        { "length": 0.594, "width": 0.066 }
+      ],
       "plume": { "type": "rcs" },
       "from": "pod"
     },
@@ -343,6 +367,9 @@
       "thrust": 400.0,
       "isp": 2157.5,
       "tank": "rcs",
+      "exhausts": [
+        { "length": 0.594, "width": 0.066 }
+      ],
       "plume": { "type": "rcs" },
       "from": "pod"
     },
@@ -354,6 +381,9 @@
       "thrust": 400.0,
       "isp": 2157.5,
       "tank": "rcs",
+      "exhausts": [
+        { "length": 0.594, "width": 0.066 }
+      ],
       "plume": { "type": "rcs" },
       "from": "pod"
     },
@@ -365,6 +395,9 @@
       "thrust": 400.0,
       "isp": 2157.5,
       "tank": "rcs",
+      "exhausts": [
+        { "length": 0.594, "width": 0.066 }
+      ],
       "plume": { "type": "rcs" },
       "from": "pod"
     },
@@ -376,6 +409,9 @@
       "thrust": 400.0,
       "isp": 2157.5,
       "tank": "rcs",
+      "exhausts": [
+        { "length": 0.594, "width": 0.066 }
+      ],
       "plume": { "type": "rcs" },
       "from": "pod"
     }
@@ -400,31 +436,33 @@
   "gear": {
     "sets": [
       {
-        "id": "legs",
-        "when": "anim:gear >= 1",
+        "id": "gear",
+        "when": "anim:deploy >= 1",
         "points": [
           { "part": "leg1", "pos": [0, 2.5, -4], "stiffness": 1230000, "damping": 125000, "mu": 1, "muLng": 1 },
           { "part": "leg2", "pos": [0, 2.5, -4], "stiffness": 1230000, "damping": 125000, "mu": 1, "muLng": 1 },
           { "part": "leg3", "pos": [0, 2.5, -4], "stiffness": 1230000, "damping": 125000, "mu": 1, "muLng": 1 },
           { "part": "leg4", "pos": [0, 2.5, -4], "stiffness": 1230000, "damping": 125000, "mu": 1, "muLng": 1 }
-        ]
+        ],
+        "from": ["leg1", "leg2", "leg3", "leg4"]
       },
       {
-        "id": "nozzle",
+        "id": "base",
         "points": [
-          { "pos": [0.0, 0.6, -2.75], "stiffness": 5000000.0, "damping": 500000.0, "mu": 1.0, "muLng": 1.0 },
-          { "pos": [0.5196, -0.3, -2.75], "stiffness": 5000000.0, "damping": 500000.0, "mu": 1.0, "muLng": 1.0 },
-          { "pos": [-0.5196, -0.3, -2.75], "stiffness": 5000000.0, "damping": 500000.0, "mu": 1.0, "muLng": 1.0 }
-        ]
+          { "pos": [0.0, 0.7766, -2.75], "stiffness": 5000000.0, "damping": 500000.0, "mu": 1.0, "muLng": 1.0 },
+          { "pos": [0.6726, -0.3883, -2.75], "stiffness": 5000000.0, "damping": 500000.0, "mu": 1.0, "muLng": 1.0 },
+          { "pos": [-0.6726, -0.3883, -2.75], "stiffness": 5000000.0, "damping": 500000.0, "mu": 1.0, "muLng": 1.0 }
+        ],
+        "from": ["engine"]
       }
     ]
   },
   "animations": [
     {
-      "id": "gear",
+      "id": "deploy",
       "initial": 1,
       "start": 1,
-      "duration": 4.0,
+      "duration": 5,
       "sound": "gear",
       "components": [
         {
@@ -2031,7 +2069,8 @@
           "angle": -151.88997,
           "range": [0, 1]
         }
-      ]
+      ],
+      "from": ["leg1", "leg2", "leg3", "leg4"]
     }
   ],
   "actions": [
@@ -2039,11 +2078,28 @@
       "id": "gear",
       "label": "Landing legs up/down",
       "key": "G",
-      "do": { "toggle": "gear" },
-      "enabledWhen": "!contact"
+      "do": { "toggle": "deploy" },
+      "enabledWhen": "!contact",
+      "event": "GEAR",
+      "from": ["leg1", "leg2", "leg3", "leg4"]
+    }
+  ],
+  "lights": [
+    {
+      "id": "hatch",
+      "part": "pod",
+      "type": "spot",
+      "pos": [0, 0.55827, 1.12978],
+      "on": false,
+      "dir": [0, 0.99488, -0.10109],
+      "umbra": 60.0,
+      "penumbra": 80,
+      "range": 8,
+      "diffuse": [1, 0.95, 0.85, 0],
+      "from": "pod"
     }
   ],
   "cockpit": {
-    "camera": { "part": "pod", "pos": [0, 0.16, 0.62], "dir": [0, 0.50001, 0.86602] }
+    "camera": { "part": "pod", "pos": [0, 0.16, 0.62], "dir": [0, 0.50001, 0.86602], "from": "pod" }
   }
 }

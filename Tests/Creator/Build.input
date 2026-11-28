@@ -1,0 +1,118 @@
+# [build] Creator mode's Build workbench (Src/Orbiter/Creator/Build.h, design 5 M3),
+# from the launchpad: a new ship "from parts" on the pad, then
+# - three clicks build pod, tank and engine (each tile goes where it fits: the
+#   first part is the root, the others under the free node that points down);
+# - ] makes the tank (selected in the assembly tree) one size bigger: the engine
+#   under it moves down;
+# - four landing legs in x4 symmetry, clicked onto the tank's hull (the first
+#   kit has no fins yet: the legs are its radial part);
+# - undo takes the legs away, redo brings them back;
+# - Save writes the attach tree (checked in the file);
+# - fly from the pad: the test's pilot holds Ctrl+Numpad+ to full throttle (keys
+#   only), the ship lets go of the stand and climbs.
+
+timeout 60
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text KitBuild
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+
+# the hangar on the pad, in Build, with nothing yet
+waitfor @build.tab.parts
+wait 60
+lua function ship () return vessel.get_focusinterface () end
+lua function def () local f = io.open ("TestVessels/KitBuild/vessel.def", "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+# (the pod came first: its attitude store is tank 0 and its jets thrusters 0-11; the tank's store is tank 1, the engine thruster 12)
+lua function tz (i) return ship ():get_thrusterpos (ship ():get_thrusterhandle (i)).z end
+lua check ("empty", ship ():get_classname () == "KitBuild" and ship ():get_thrustercount () == 0, ship ():get_classname ())
+
+# three clicks: pod, tank, engine
+click @build.tile.Stock/pod
+wait 40
+click @build.tile.Stock/tank
+wait 40
+click @build.tile.Stock/engine_kero_l
+wait 60
+lua check ("three parts", ship ():get_partcount () == 3 and ship ():get_thrustercount () == 13 and ship ():get_groupthrustercount (THGROUP.MAIN) == 1 and ship ():get_propellantcount () == 2, string.format ("%d parts, %d thrusters (the pod's 12 jets, the engine), %d tanks", ship ():get_partcount (), ship ():get_thrustercount (), ship ():get_propellantcount ()))
+lua check ("fed", ship ():get_thrusterresource (ship ():get_thrusterhandle (12)) == ship ():get_propellanthandle (1), "the engine is not fed from the tank's store")
+lua z0 = tz (12); m0 = ship ():get_propellantmaxmass (ship ():get_propellanthandle (1))
+
+# ] makes the tank bigger (selected in the assembly tree)
+click @build.tab.assembly
+wait 5
+click @build.tree.tank
+wait 5
+key ]
+wait 40
+lua local m1 = ship ():get_propellantmaxmass (ship ():get_propellanthandle (1)); check ("bigger tank", m1 > 1.9 * m0 and m1 < 2.3 * m0, string.format ("store %.0f kg, was %.0f kg", m1, m0))
+lua check ("engine moved", math.abs (tz (12) - z0) > 1.0, string.format ("the engine's thruster at z %.2f, was %.2f (from the CG)", tz (12), z0))
+
+# four legs in x4 symmetry on the tank's hull
+click @build.tab.parts
+wait 3
+click @build.cat.Ground
+wait 3
+click @build.tile.Stock/leg
+wait 5
+click @build.sym.x4
+wait 5
+move @build.part.tank.low
+wait 20
+click @build.part.tank.low
+wait 40
+lua check ("legs x4", ship ():get_partcount () == 7, string.format ("%d parts", ship ():get_partcount ()))
+
+# undo, redo
+click @build.tab.assembly
+wait 3
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 40
+lua check ("undo", ship ():get_partcount () == 3, string.format ("%d parts after undo", ship ():get_partcount ()))
+keydown Left Ctrl
+key Y
+keyup Left Ctrl
+wait 40
+lua check ("redo", ship ():get_partcount () == 7, string.format ("%d parts after redo", ship ():get_partcount ()))
+
+# Save: the attach tree in the file
+click @hangar.save
+wait 80
+lua local d = def (); check ("saved", d:find ('"type": "Stock/pod"') ~= nil and d:find ('"size": "30x06"') ~= nil, "no kit parts in the file")
+lua local d = def (); check ("tree: tank under the pod", d:find ('"attach": {%s*"to": "pod",%s*"node": "aft",%s*"at": "fwd"') ~= nil, "the tank does not hang from the pod's aft node")
+lua local d = def (); check ("tree: engine under the tank", d:find ('"attach": {%s*"to": "tank",%s*"node": "aft",%s*"at": "fwd"') ~= nil, "the engine does not hang from the tank's aft node")
+lua local d = def (); local n = 0; for _ in d:gmatch ('"to": "tank",%s*"surface"') do n = n + 1 end; check ("tree: legs on the tank", n == 4, string.format ("%d parts on the tank's surface", n))
+lua local d = def (); check ("symmetry", select (2, d:gsub ('"sym": "legs"', "")) == 4, "the legs do not share a symmetry tag")
+
+# fly from the pad: full throttle by the keys, off the stand, up
+click @hangar.fly
+waitfor "@hangar.fly.Launch pad"
+click "@hangar.fly.Launch pad"
+click @hangar.fly.go
+wait 80
+lua function ship () return vessel.get_focusinterface () end
+lua check ("flight", ship ():get_classname () == "KitBuild", ship ():get_classname ())
+lua a0 = ship ():get_altitude ()
+click 1280,700
+wait 5
+keydown Left Ctrl
+keydown Keypad +
+wait 300
+keyup Keypad +
+keyup Left Ctrl
+lua check ("throttle", ship ():get_thrustergrouplevel (THGROUP.MAIN) > 0.95, string.format ("main %.2f", ship ():get_thrustergrouplevel (THGROUP.MAIN)))
+wait 600
+lua local s = ship ():get_horizonairspeedvector (); check ("climbs", ship ():get_altitude () > a0 + 200 and s.y > 20, string.format ("%.0f m up from %.0f m, %.0f m/s up", ship ():get_altitude (), a0, s.y))
+lua check ("whole", ship ():get_partcount () == 7 and vessel.get_count () == 2, string.format ("%d parts, %d vessels (the ship and the stand)", ship ():get_partcount (), vessel.get_count ()))
+exit

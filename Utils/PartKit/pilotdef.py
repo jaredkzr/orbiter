@@ -32,7 +32,55 @@ LEG_AZ = [112.5, 22.5, 292.5, 202.5]      # clockwise seen from the nose: the fi
 def node (e, nid):
 	return next (n for n in e['nodes'] if n['id'] == nid)
 
+def exhaust (e, t):
+	"""[catalogue] an exhaust flame from the nozzle's exit (Doc/PartKit.md, "Parts in a ship"): its
+	width the exit's diameter (the thruster's radius, else the part's hull points in its exit plane),
+	its length nine of them"""
+	r = t.get ('radius', 0)
+	if not r:
+		d = t['dir']; n = math.sqrt (sum (c * c for c in d)); d = [c / n for c in d]
+		for h in e.get ('hulls', []):
+			for q in h:
+				v = [q[i] - t['pos'][i] for i in range (3)]
+				a = sum (v[i] * d[i] for i in range (3))
+				if abs (a) < 0.01: r = max (r, math.sqrt (sum ((v[i] - d[i] * a) ** 2 for i in range (3))))
+	if not r: r = e.get ('diameter', 0) / 4 or 0.1
+	w = 2 * r
+	return [{'length': round (EXHAUST_LENGTH * w, 3), 'width': round (w, 3)}]
+
+def base_set (parts, entries):
+	"""[catalogue] the fallback touchdown points: three on the lowest ring (along -z) of the hulls of the
+	parts that are not gear"""
+	pts = []
+	for p in parts:
+		if p['id'].startswith ('leg'): continue
+		for h in entries[p['id']].get ('hulls', []):
+			for q in h: pts.append ((kr.place (p.get ('pos', (0, 0, 0)), p.get ('rot', (0, 0, 0)), q), p['id']))
+	zlo = min (q[2] for q, _ in pts)
+	ring = [(q, pid) for q, pid in pts if q[2] < zlo + 0.01]
+	cx = sum (q[0] for q, _ in ring) / len (ring); cy = sum (q[1] for q, _ in ring) / len (ring)
+	r = max (0.1, max (math.hypot (q[0] - cx, q[1] - cy) for q, _ in ring))
+	frm = []
+	for _, pid in ring:
+		if pid not in frm: frm.append (pid)
+	pts = [{'pos': [round (cx + r * math.cos (math.radians (az)), 4), round (cy + r * math.sin (math.radians (az)), 4), round (zlo, 4)],
+		'stiffness': BASE_STIFFNESS, 'damping': BASE_DAMPING, 'mu': 1.0, 'muLng': 1.0} for az in (90.0, 330.0, 210.0)]
+	return {'id': 'base', 'points': pts, 'from': frm}
+
+def ship_size (parts, entries):
+	"""[catalogue] half the largest extent of the parts' hulls, up to the next 0.5 m"""
+	lo, hi = [1e30] * 3, [-1e30] * 3
+	for p in parts:
+		for h in entries[p['id']].get ('hulls', []):
+			for q in h:
+				w = kr.place (p.get ('pos', (0, 0, 0)), p.get ('rot', (0, 0, 0)), q)
+				for i in range (3): lo[i] = min (lo[i], w[i]); hi[i] = max (hi[i], w[i])
+	ext = max (hi[i] - lo[i] for i in range (3))
+	return math.ceil (ext / 2 / 0.5 - 1e-9) * 0.5
+
 def build ():
+	"""The pilot ship, by the rules the editor's kit model uses (Src/Orbiter/Creator/KitModel.cpp,
+	Doc/PartKit.md "Parts in a ship"): Creator.Kit assembles it through the model and requires the same"""
 	tt, tank = kr.entry ('tank', '30x06', 'painted')
 	et, eng = kr.entry ('engine_kero_l', '30')
 	dt, dec = kr.entry ('decoupler', '20')
@@ -45,13 +93,17 @@ def build ():
 	parts.append (kr.def_part ('decoupler', dt, dec, pos=(0, 0, L), attach={'to': 'tank', 'node': 'fwd', 'at': 'aft'}))
 	zp = L + dec['length']
 	parts.append (kr.def_part ('pod', pt, pod, pos=(0, 0, zp), attach={'to': 'decoupler', 'node': 'fwd', 'at': 'aft'}))
+	entries = {'tank': tank, 'engine': eng, 'decoupler': dec, 'pod': pod}
 	legs = []
 	for i, az in enumerate (LEG_AZ):
 		a = math.radians (az)
 		pos = (R * math.cos (a), R * math.sin (a), LEG_Z)
-		rot = (0, 0, az - 90.0)            # the leg's +y (out of its mount plane) to the radial direction
+		rz = (az - 90.0 + 180.0) % 360.0 - 180.0   # the leg's +y (out of its mount plane) to the radial direction, in (-180, 180]
+		if rz == -180.0: rz = 180.0
+		rot = (0, 0, rz)
 		lid = 'leg%d' % (i + 1)
 		legs.append ((lid, pos, rot))
+		entries[lid] = leg
 		parts.append (kr.def_part (lid, lt, leg, pos=pos, rot=rot, extra={'parent': 'tank',
 			'kit': {'type': 'Stock/leg', 'size': 'l', 'version': lt['version'], 'sym': 'legs'}}))
 		p = parts[-1]; p['attach'] = {'to': 'tank', 'surface': {'pos': [round (c, 5) for c in pos], 'normal': [round (math.cos (a), 6), round (math.sin (a), 6), 0]}}
@@ -59,49 +111,62 @@ def build ():
 	fam = kd.FAMILIES[eng.get ('family', et.get ('family'))]
 	th = eng['thrusters'][0]
 	capacity = round (tank['volumes']['tank'] * tt['makes']['tank']['fill'] * kd.PROPELLANTS[fam['propellant']])
-	td = leg['touchdown'][0]['pos']
+	# the legs: the type's animation, one for all its parts; its action once; their points while it is out
+	ma, mt, mact = lt['makes']['animation'], lt['makes']['touchdown'], lt['makes']['action']
+	aid = ma['id']
+	td = next (t for t in leg['touchdown'] if t['id'] == mt['point'])['pos']
 	spec = leg.get ('touchdownSpec', {'stiffness': 2e6, 'damping': 2e5, 'mu': 1.0})
 	feet = [{'part': lid, 'pos': td, 'stiffness': spec['stiffness'], 'damping': spec['damping'], 'mu': spec.get ('mu', 1.0), 'muLng': spec.get ('mu', 1.0)} for lid, _, _ in legs]
-	# with the legs up the ship sits on its nozzle's rim
-	rim = 0.6
-	zb = th['pos'][2]
-	belly = [{'pos': [round (rim * math.cos (math.radians (az)), 4), round (rim * math.sin (math.radians (az)), 4), zb], 'stiffness': 5e6, 'damping': 5e5, 'mu': 1.0, 'muLng': 1.0}
-		for az in (90.0, 330.0, 210.0)]
+	lids = [lid for lid, _, _ in legs]
 	comps = []
-	for lid, _, _ in legs:
-		a = kr.def_animation ('gear', lid, leg['animations'][0])
+	src = next (a for a in leg['animations'] if a['id'] == aid)
+	for lid in lids:
+		a = kr.def_animation (aid, lid, src)
 		for c in a['components']:
 			c['id'] = '%s_%s' % (lid, c['id'])
 			if 'parent' in c: c['parent'] = '%s_%s' % (lid, c['parent'])
 			comps.append (c)
-	view = pod['views'][0]
+	anim = {'id': aid}
+	anim.update ({k: v for k, v in ma.items () if k != 'id'})
+	anim['components'] = comps
+	anim['from'] = lids
+	action = {'id': mact['id'], 'label': mact['label'], 'key': mact['key'], 'do': mact['do'], 'enabledWhen': mact.get ('enabledWhen', '!contact'), 'event': mact['event'], 'from': lids}
+	view = next (v for v in pod['views'] if v['id'] == pt['makes']['camera']['view'])
 	# the thrusters, each in its part's frame (design 5, 7.1): the engine's, and the pod's attitude jets
-	thrusters = [{'id': 'main', 'part': 'engine', 'pos': th['pos'], 'dir': th['dir'], 'thrust': eng['thrust'], 'isp': round (fam['ispVac'] * kd.G0, 1),
+	thrusters = [{'id': th['id'], 'part': 'engine', 'pos': th['pos'], 'dir': th['dir'], 'thrust': eng['thrust'], 'isp': round (fam['ispVac'] * kd.G0, 1),
 		'ispRef': round (fam['ispSl'] * kd.G0, 1), 'tank': 'main',
-		'exhausts': [{'length': 14, 'width': 1.5}], 'plume': {'type': fam['plume']}, 'gimbal': eng.get ('gimbal', {'range': 6, 'rate': 20}), 'from': 'engine'}]
+		'exhausts': exhaust (eng, th), 'plume': {'type': et['makes']['thruster'].get ('plume', fam['plume'])}, 'gimbal': eng['gimbal'], 'from': 'engine'}]
 	jets = [t for t in pod.get ('thrusters', []) if t.get ('group') == 'rcs']
 	for t in jets:
-		thrusters.append ({'id': t['id'], 'part': 'pod', 'pos': t['pos'], 'dir': t['dir'], 'thrust': RCS_THRUST, 'isp': round (RCS_ISP * kd.G0, 1), 'tank': 'rcs',
-			'plume': {'type': 'rcs'}, 'from': 'pod'})
+		thrusters.append ({'id': t['id'], 'part': 'pod', 'pos': t['pos'], 'dir': t['dir'], 'thrust': t.get ('thrust', RCS_THRUST), 'isp': round (RCS_ISP * kd.G0, 1), 'tank': 'rcs',
+			'exhausts': exhaust (pod, t), 'plume': {'type': 'rcs'}, 'from': 'pod'})
 	groups = {'main': ['main']}
 	if jets: groups['rcs'] = rcs_groups ([(t['id'], kr.place ((0, 0, zp), (0, 0, 0), t['pos']), t['dir']) for t in jets], cg_of (parts))
+	lights = []
+	for l in pod.get ('lights', []) if 'lights' in pt['makes'] else []:
+		lights.append ({'id': l['id'], 'part': 'pod', 'type': l['kind'], 'pos': l['pos'], 'on': False, 'dir': l['dir'], 'umbra': round (l['cone'] * 0.75, 3),
+			'penumbra': l['cone'], 'range': l['range'], 'diffuse': list (l['colour']) + [0], 'from': 'pod'})
 	d = {
 		'format': 1, 'class': 'KitPilot',
 		'meta': {'title': 'Kit pilot ship', 'description': 'The five pilot parts of the stock kit: crew pod, stack decoupler, 3.0 m tank, large kerosene engine, four landing legs',
 			'author': 'Utils/PartKit/pilotdef.py'},
-		'size': 7,
+		'size': ship_size (parts, entries),
 		'parts': parts,
-		'tanks': [{'id': 'main', 'capacity': capacity, 'from': ['tank']}, {'id': 'rcs', 'capacity': RCS_PROPELLANT, 'from': ['pod']}],
+		'tanks': [{'id': 'main', 'capacity': capacity, 'from': ['tank']}, {'id': 'rcs', 'capacity': RCS_PER_JET * len (jets), 'from': ['pod']}],
 		'thrusters': thrusters,
 		'groups': groups,
-		'gear': {'sets': [{'id': 'legs', 'when': 'anim:gear >= 1', 'points': feet}, {'id': 'nozzle', 'points': belly}]},
-		'animations': [{'id': 'gear', 'initial': 1, 'start': 1, 'duration': 4.0, 'sound': 'gear', 'components': comps}],
-		'actions': [{'id': 'gear', 'label': 'Landing legs up/down', 'key': 'G', 'do': {'toggle': 'gear'}, 'enabledWhen': '!contact'}],
-		'cockpit': {'camera': {'part': 'pod', 'pos': view['pos'], 'dir': view['dir']}},
+		'gear': {'sets': [{'id': 'gear', 'when': mt['when'], 'points': feet, 'from': lids}, base_set (parts, entries)]},
+		'animations': [anim],
+		'actions': [action],
+		'lights': lights,
+		'cockpit': {'camera': {'part': 'pod', 'pos': view['pos'], 'dir': view['dir'], 'from': 'pod'}},
 	}
 	return d
 
-RCS_THRUST, RCS_ISP, RCS_PROPELLANT = 400.0, 220.0, 120.0     # an attitude jet [N], [s]; the pod's attitude propellant [kg]
+# [catalogue] the kit model's constants (Src/Orbiter/Creator/Kit.h)
+RCS_THRUST, RCS_ISP, RCS_PER_JET = 400.0, 220.0, 10.0   # an attitude jet [N], [s]; attitude propellant per jet [kg]
+EXHAUST_LENGTH = 9.0                                    # an exhaust flame's length in exit diameters
+BASE_STIFFNESS, BASE_DAMPING = 5e6, 5e5                 # the fallback touchdown points'
 
 def cg_of (parts):
 	m = sum (p['mass'] for p in parts)

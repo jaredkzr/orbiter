@@ -4,10 +4,10 @@ A parts kit is three folders of one name: `Parts/<Kit>/` (a `<type>.part`
 file per part type, `kit.json`, `rings.json`, `CREDITS.md`, `pictures/`),
 `Meshes/Kit/<Kit>/` and `Textures/Kit/<Kit>/`. The stock kit is `Stock`;
 its files are written by `Utils/PartKit` (see its README for how a part is
-made) and never by hand. Nothing in the engine reads part files yet: the
-creator's catalogue will (design 5, M2b); `Utils/PartKit/kitread.py` shows
-how a part becomes `vessel.def` pieces, and `Utils/PartKit/pilotdef.py`
-assembles a whole ship that way.
+made) and never by hand. The creator's catalogue reads them (design 5,
+M2b: `Src/Orbiter/Creator/Kit.h`; see "Parts in a ship" below);
+`Utils/PartKit/kitread.py` shows how a part becomes `vessel.def` pieces,
+and `Utils/PartKit/pilotdef.py` assembles the pilot ship by the same rules.
 
 ## `<type>.part` (JSON)
 
@@ -70,3 +70,180 @@ dz]` from the skin line at the nominal radius and the joint plane),
 `kit`, `title`, `author`, `version`, the engine `families` (Isp at sea
 level and in vacuum [s], throttle range, plume type, thrust to weight,
 propellant) and the `propellants`' bulk densities [kg/m3].
+
+## Parts in a ship (the catalogue, design 5 M2b)
+
+The creator's kit model (`Src/Orbiter/Creator/Kit.h`, `KitModel.cpp`) makes
+a ship's definition from kit parts; `Utils/PartKit/pilotdef.py` follows the
+same rules for the pilot ship, and `Creator.Kit` requires the two to agree.
+The catalogue reads every `Parts/<Kit>/*.part` (a file it cannot read is
+left out with a warning), so a new part type needs no code as long as its
+file uses the keys below.
+
+**The part.** A kit part is an ordinary `parts` entry carrying a copy of its
+size's `mesh` (the look's), `mass`, `cg`, `inertia` (default `"auto"`),
+`hulls` (as `collision.hulls`), `nodes` (`id`, `pos`, `dir`, `up`, `size`)
+and `drag`, `structure`, plus the editor key `kit`: `type` (`<Kit>/<type>`),
+`size`, `version` (the type's), `look`, `sym`, and `edited` (the fields the
+author changed: `mass`, `cg`, `inertia`, `drag`, `structure`), and
+optionally `propellant` (a tank's kind chosen per ship). Placed on a node
+(`attach: {to, node, at}`), the part's node meets the parent's: positions
+meet, directions oppose, "up" aligned (then turned by `R`). On a surface
+(`attach: {to, surface: {pos, normal}}`, in the parent's frame), its mount
+node (kind `mount`, else its first) goes there, its direction into the
+surface, its "up" along the parent's +z. Positions are rounded to 0.01 mm,
+angles to 0.0001 deg, `rot` in (-180, 180].
+
+**Changing a size or look** takes the new entry's values (but the edited
+ones), seats the part again by its node or surface, and moves what hangs
+from it: a child on a node of it follows that node, any other child keeps
+its place on it. **Removing** a part takes what hangs from it (and the
+mirror images of all that).
+
+**The elements** (each with `from`: the part, or the parts, that made it;
+made again after every change, keeping each element's id, the fields the
+author edited (its own `edited` list) and any key the kit does not make):
+
+| from the part file | in the ship |
+|---|---|
+| `makes.tank` + `volumes.tank` | propellant `volume x makes.tank.fill x density` (kit.json `propellants`; the kind: `kit.propellant`, else `propellant.byLook[look]`, `.default`, `.choices[0]`, `makes.tank.propellant`) in the ship's store of that kind, rounded to 1 kg. The first engine store is `main`, others are named by kind; a `solid` part's case is a store of its own; `attitude` goes to the attitude store |
+| `thrusters` (group `rcs`) | attitude jets in the part's frame: `thrust` (else 400 N), Isp 220 s, plume `rcs`, the attitude store `rcs`; each jet's part also carries 10 kg of attitude propellant. They are grouped by torque about the empty ship's centre of gravity: a jet is in a group when it gives at least 35 % of the most any kit jet gives |
+| `thrusters` (other) | an engine's thruster in the part's frame: `thrust` (the size's, shared by its nozzles), Isp from the `family` (vacuum; sea level as `ispRef`), the store of the family's propellant, `plume` (`makes.thruster.plume`, else the family's), `gimbal`. Main, retro or hover by its direction in the ship (+z, -z, +y) |
+| (every thruster) | an exhaust flame: width the nozzle exit's diameter (the thruster's `radius`, else the hull points in its exit plane), length nine of them |
+| `makes.animation` + `animations` | one animation per type and animation id for all the parts of that type (their components, ids prefixed by the part's) |
+| `makes.action` | one action per id for the whole ship (`label`, `key`, `do` with the ship's animation ids, `event`); an action that moves gear is enabled only off the ground (`!contact`) unless it says otherwise |
+| `makes.touchdown` + `touchdown`, `touchdownSpec` | conditional points (`when`) in a set `gear`; fixed points in a set `fixed`. Unless 3 fixed points exist, a fallback set `base`: three points on the lowest ring (along -z) of the other parts' hulls (stiffness 5e6, damping 5e5); only for a ship that stands on its tail (longest along z, and no part type whose id names wheels or whose `makes.touchdown` says `"wheel": true`). A set's first three points are put in Orbiter's order (the ground's side by their turn), whichever way radial copies went round |
+| `makes.camera` + `views` | the cockpit camera (the first such part) |
+| `makes.lights` + `lights` | its lamps (`kind`, `colour`, `range`, `cone`: umbra 3/4 of it), off at the start |
+| `dock` or `docks` | a dock in the part's frame |
+| `makes.joint`, `step`, `panel`, `crew` | nothing yet in a single definition (stages: M6; panels: M9) |
+
+The ship's `size` is half the largest extent of its parts' hulls, up to the
+next 0.5 m, unless the author set another.
+
+**Save** copies the kit's values into the ship (a part may name only its
+`kit.type` and `size`; it is filled in and seated), tags the edited fields
+and makes the elements again, so a saved ship flies without `Parts/`.
+**A newer kit:** a part whose `kit.version` is older than its installed type
+is offered the new values when the ship is opened in the hangar ("Take the
+newer kit's values"); taken, every field but the edited ones changes.
+
+## Shapes: generated hulls (design 5, M4a)
+
+A hull's form is the author's, so it is generated in code rather than
+authored: `Src/Orbiter/ShapeGen.h` (pure; `Tests/Shapes.Gen.cpp`), a tool
+`ShapeGenTool` (`gen`, `starters`, `part`) and the kit model's side in
+`Src/Orbiter/Creator/KitShapes.cpp`. Five primitives:
+
+| shape | parameters (defaults in brackets) |
+|---|---|
+| `loft` (fuselage) | `sections`: `[{at, width, height` or `upper`/`lower` (half heights), `exponent` (2 round .. 8 square), `raise`, `flatBottom`, `sharp}]` along +z; `aft`, `fwd`: `{end: point / flat / open / ring, fit (a ladder diameter, ring), blunt (0 cone .. 1 ellipse, point)}` [aft ring 3.0, fwd point]; `skin: {finish, tint, belly: {finish, tint, up (0 .. 1: to the chine)}, nose: {from, finish, tint}, bands: [{from, to, finish, tint}]}`; `around` [72], `along` [56] |
+| `panel` (wing, tail, fin, canard) | `rootChord`; `panels`: `[{span, tipChord, sweep (leading edge), dihedral, twist}]` (each starts at the last's tip); `thickness` [0.10 of the chord], `family` (`symmetric`, `cambered`, `wedge`, `flat`), `edge` (`blunt`, `sharp`), `controls`: `[{from, to (fractions of the span), chord (fraction)}]`, `inset` [0.15 m: the root sunk into the hull], `skin: {finish, tint, lower: {...}, edge: {finish, tint, chord}}`, `chordPoints` [24] |
+| `revolution` | `profile` (`cone`, `ogive`, `parabola`, `spherecap`, `twocone` with `break: [r, z fractions]`, `curve` with `points: [[r, z], ...]`), `diameter` (base), `top` (0: pointed, `tip`: the nose's radius), `length`, `hollow` with `wall`, `fitBase`, `fitTop` [on a ladder diameter: true], `skin` with `bands`, `along` [32] |
+| `fairing` | `diameter` (a ladder diameter: it sits on a ring), `cylinder`, `nose`, `profile` (`ogive`, `cone`, `parabola`), `tip`, `petals` (2 or 3), `wall`, `skin` |
+| `plate` (plate, box, beam) | `size: [width, thickness, length]` (x, y from 0 up, z), `bevel` (chamfered edges) |
+
+All: `build` (`light` 12, `tiles` 21, `heavy` 35 kg/m2). Finishes are the
+kit's eight shared materials (`skin`, `foam`, `stiffened`, `nozzle`,
+`metal`, `tiles`, `blanket`, `composite`, as `Kit\Stock\kit_<finish>.dds`),
+mapped in world units at 512 texels per metre; tints are the kit looks'
+palette (`white`, `black`, `grey`, `silver`, `metal`, `band`, `primer`,
+`yellow`, `orange`, `natural`: the material's own colour). Lengths are kept
+to 0.1 mm, angles to 0.01 deg; the canonical parameters (every default
+filled in) are what a ship stores.
+
+**What comes out**, the same for the same parameters, to the byte:
+- the mesh (`.msh`, as `Utils/BlenderMsh` writes them), in groups by zone
+  (`skin`, `belly`, `nose`, `bandN`, `wing`, `lower`, `edge`, `ctrlN` (a
+  control surface), `caps`, `inside`, `rings`, `ring_bolts`, `bulkhead`);
+- an end fitted to a ladder diameter ends in the **standard joint ring**
+  (`rings.json`: the same profile, sides and bolt row as an authored part's,
+  within 1 mm, tested against the 3.0 m tank's and the 2.0 m decoupler's
+  meshes), closed inside by a bulkhead; its node is a `stack` node there;
+- convex hulls with no decomposition: a loft or body of revolution is cut
+  along its axis into pieces whose rings are within 2 cm of straight lines
+  between their ends, a hollow one also into sectors around (its inside
+  free), a panel gives one hull per panel and one for its inset, a plate one;
+- volume (the outer skin, its open ends closed flat), area (the skin with
+  mass), mass (area x the build's areal mass, +25 % frames (+60 % spars and
+  ribs on a panel), +5 % fittings; `massRule` says so), CG and inertia (a
+  uniform shell; per unit mass, the part's axes);
+- nodes: a loft's and a body's ends (`stack`; a flat bulkhead `mount`), a
+  panel's root (`mount`: into the host along -x, "up" +z: span along +x,
+  chord along z, the leading edge forward), a plate's `base` and `top`
+  (`mount`), a fairing's `aft`; a panel's control surfaces (group, hinge
+  line, area) and planform (area, span, mean chord, aspect, sweep, the
+  quarter chord of the mean chord) for M4b's aerodynamics.
+
+**In a ship.** The bin offers the primitives as the part types of a kit
+`Shapes` (category "Shapes"; their starters are its sizes). A shape part is
+an ordinary part with `"mesh": "gen/<shape>-<hash>"` (the 8 hex digits of
+the canonical parameters and the generators' version) and its mass, cg,
+inertia, `collision.hulls` and nodes, and the editor key
+`"kit": {"shape": ..., "params": {...}, "sym": ...}`. Its mesh is baked into
+the ship's folder (`Vessels/<Class>/gen/`, found beside the definition)
+before the hangar spawns the ship and on Save; Save removes the meshes in
+`gen/` that no part names. A fairing is made as its petals: one part per
+petal sharing one mesh, the first on the node (`kit.petal` 0), the others
+on the same parent turned about its axis (`kit.petal` 1, 2), one symmetry
+tag; they are removed together and each can be jettisoned on its own. The
+kit-part rules (elements, sizes, looks, a newer kit, Save's copy) leave
+shapes alone; a shape's hulls count for the fallback `base` touchdown set.
+`kit::SetShape` makes a shape again from new parameters (fields in
+`kit.edited` kept), seats it and moves what hangs from it (M4b's editing).
+`Utils/PartKit/shape_check.py` (ctest `Shapes.Check`) holds every starter
+to the validator's mesh checks.
+
+## Shape editing and "From the parts" aerodynamics (design 5, M4b)
+
+**Editing a shape** (`Src/Orbiter/Creator/ShapeEdit.h`): a shape part opens in
+shape editing from its Build inspector (*Edit shape*, or E); *Done shaping*
+(Esc) goes back. A fuselage's sections are drawn on the ship, the selected
+one with handles (width, height above and below, round to square, its
+station, raise); the panel lists them (*+ Section*, *Split here* (the shape
+kept: `shapegen::LoftSectionAt`), *Delete*), draws the selected one to scale
+with the same handles, and gives the numbers, helpers (same as the one
+before, symmetric, smooth, fit a tank inside), the ends (point, flat, open,
+*Fit a kit diameter*), the skin's zones, an inside tank and nodes on the
+surface. A wing's planform is drawn with handles at the selected panel's tip
+(span and sweep, tip chord) and the root's trailing edge. While a handle is
+dragged only the outlines follow; on release the shape is made again
+(`kit::SetShape`) and the ship respawned, one undo step, for every part of
+the shape's symmetry. Guided level: width, height and length until *More
+handles*. The Build inspector also starts a shape again from a starter.
+
+A shape's kit key may carry, besides `params`:
+
+| key | meaning |
+|---|---|
+| `nodes` | `[{id, pos, normal}]` mount nodes placed on its surface (kit parts snap to them) |
+| `inside` | `{tank: {from, to, propellant, fill}}`: the hull's volume between two stations x fill x the propellant's density, pooled into the ship's store of that kind |
+| `starter` | the starter it was made from (gone once it is edited) |
+
+A wing (`panel`) placed on a left side is made with `"hand": "left"` (built
+upside down in its frame, so seated on the left it is the right one's mirror
+image, its lift up).
+
+**"From the parts"** (`Src/Orbiter/Creator/PartsAero.h`, decision 2): a ship
+with wing or fin shapes flies on airfoils made from where they are, marked
+`"generated": "parts"` and made again whenever the kit model rewires the
+ship: each panel one airfoil in its part's frame at the quarter chord of its
+mean chord (lifting, "vertical", when its lift normal is mostly along y; else
+side force), aspect as a pair (`2 span^2 / area`), Helmbold's lift slope;
+each fuselage or body of revolution slender-body lift (2 per radian on the
+cross-section it gains from its nose, where it gains it), in pitch and yaw;
+a panel's control surface cuts are elevators, ailerons (their sense by side)
+and elevator trim, or rudders. Nothing is forced stable; ships made from a
+mesh keep "From the shape" (forced stable) unchanged.
+
+**The balance check** (in the checks strip, the Aerodynamics inspector and
+shape editing): the margin from the centre of gravity back to the neutral
+point (the lift-slope-and-area weighted centre of pressure), in metres and
+as a share of the wings' mean chord (a finned rocket: its length), in pitch
+and yaw; balanced at 5 % or more, marginal from 0, unstable ahead. Orbiter
+puts propellant at the centre of gravity, so full and empty tanks give the
+same margin. **Balance it for me** (asked for only; one undo step; it says
+what it did): a winged ship's main wing slides aft along its hull to a 5 %
+margin, then the tail grows (up to 1.6 times), the fin for yaw; a finned
+rocket's fins go to the aft end, then grow; otherwise it says what is still
+missing.

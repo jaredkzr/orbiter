@@ -6,9 +6,9 @@ TestVessels/): the five pilot parts of the stock parts kit as one ship.
 PAD stands on its four legs at the Cape and test-fires its engine at low
 thrust; ORB, in orbit with its legs folded, deploys them with G and fires
 at full thrust. ORB names only its main tank (TANK main): the pod's tank
-keeps the definition's fill. IDX (a PRPLEVEL index line), NONE (no tank
-line) and the two Delta-gliders hold the classic convention: a tank the
-scenario does not list is empty. Every part's collision hulls are the part file's (none is
+keeps the definition's fill, and so do both of NONE's (no tank line at
+all). IDX (a PRPLEVEL index line) and the two Delta-gliders hold the
+classic convention: a tank the scenario does not list is empty. Every part's collision hulls are the part file's (none is
 made by decomposing a mesh).
 END_HYPERDESC
 
@@ -43,7 +43,7 @@ ORB:KitPilot
   ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 200.0 51981.6008401528
   AROT 0 0 0
   TANK main 0.5
-  ANIM gear 0.0000 CLOSED
+  ANIM deploy 0.0000 CLOSED
 END
 IDX:KitPilot
   STATUS Orbiting Earth

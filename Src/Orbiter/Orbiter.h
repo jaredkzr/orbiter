@@ -510,6 +510,7 @@ private:
 	char            cfgpath[256];
 	int             cfglen;
 	char            simkstate[256];// accumulated simulated key state
+	char            simkPending[256] = {}; // [catalogue] keys simulated (oapiSimulateImmediateKey) since the last input pass: held for it (UserInput clears simkstate first)
 
 	std::chrono::time_point<std::chrono::steady_clock> time_prev;       // used for time step calculation
 	std::chrono::time_point<std::chrono::steady_clock> time_suspend;    // used for time-skipping within a step

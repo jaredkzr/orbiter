@@ -2064,7 +2064,7 @@ private:
 	char *onlinehelp;  // string for online help support (or NULL if none)
 
 	struct MeshList {
-		Str64 meshname;    // mesh file names for the visual
+		char meshname[256]; // mesh file names for the visual ([shape-edit] was 64: a definition's "../Vessels/<Class>/gen/<shape>-<hash>" overflowed it)
 		MESHHANDLE hMesh;  // pointer to preloaded mesh, if present
 		VECTOR3 meshofs;   // mesh offset in vessel coords
 		Matrix meshlin = Matrix (1,0,0, 0,1,0, 0,0,1); // [parts] rotation times scale (det < 0: mirrored): p_vessel = meshlin p_mesh + meshofs

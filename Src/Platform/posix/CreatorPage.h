@@ -79,6 +79,7 @@ private:
 
 	// the new ship's dialog
 	bool newShip = false;
+	int newFrom = 0;                // [build] 0 from parts (Build), 1 from a mesh
 	std::vector<std::string> meshes; // (relative to Meshes/, without .msh)
 	bool meshesScanned = false;
 	std::string meshSel;           // the chosen mesh (a name in Meshes/, or a file)

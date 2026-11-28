@@ -68,14 +68,14 @@ local function main()
 
 	-- ---- in orbit: the legs deploy by their key
 	local z0 = orb:get_touchdownpoints(0).pos.z
-	check("legs", ch(orb, "anim:gear") == 0 and near(z0, expect.nozzlez, 1e-3), string.format("folded at the start (gear %.2f; the touchdown set is the nozzle's, z %.3f)", ch(orb, "anim:gear"), z0))
+	check("legs", ch(orb, "anim:deploy") == 0 and near(z0, expect.nozzlez, 1e-3), string.format("folded at the start (deploy %.2f; the touchdown set is the base's, on the nozzle's rim, z %.3f)", ch(orb, "anim:deploy"), z0))
 	oapi.simulatebufferedkey(OAPI_KEY.G)
 	proc.wait_simdt(1)
-	local g = ch(orb, "anim:gear")
+	local g = ch(orb, "anim:deploy")
 	check("legs", g > 0.1 and g < 0.5, string.format("G: deploying (%.3f after 1 s)", g))
-	proc.wait_simdt(4)
-	check("legs", ch(orb, "anim:gear") == 1 and near(orb:get_touchdownpoints(0).pos.z, expect.footz, 1e-3),
-		string.format("deployed (gear %.2f): the touchdown points are the feet (z %.3f)", ch(orb, "anim:gear"), orb:get_touchdownpoints(0).pos.z))
+	proc.wait_simdt(4.5)   -- (the leg type's deploy animation: 5 s)
+	check("legs", ch(orb, "anim:deploy") == 1 and near(orb:get_touchdownpoints(0).pos.z, expect.footz, 1e-3),
+		string.format("deployed (deploy %.2f): the touchdown points are the feet (z %.3f)", ch(orb, "anim:deploy"), orb:get_touchdownpoints(0).pos.z))
 
 	-- ---- the engine's thruster and the pod's attitude jets are given in their parts' frames: they are
 	-- where the parts are
@@ -118,9 +118,10 @@ local function main()
 	check("jets", w2.z * BANKRIGHT > 2e-4 and math.abs(w2.x - w1.x) < 0.1 * math.abs(w2.z) and math.abs(w2.y - w1.y) < 0.1 * math.abs(w2.z),
 		string.format("bank right for 2 s: the ship turns about z (%.5f %.5f %.5f rad/s)", w2.x, w2.y, w2.z))
 
-	-- ---- tanks a scenario does not name: a definition's vessel that names some by id keeps the others
-	-- at their initial fill (ORB, above: 120 kg in the pod's tank); with an index line, with no tank
-	-- line, and for vessels without a definition, Orbiter's classic convention holds (they are empty)
+	-- ---- tanks a scenario does not name: a definition's vessel keeps them at their initial fill, when
+	-- it names some by id (ORB, above: 120 kg in the pod's tank) and [catalogue] when it has no tank
+	-- line at all (NONE); with a PRPLEVEL index line, and for vessels without a definition, Orbiter's
+	-- classic convention holds (they are empty)
 	local function fill(name)
 		local v = vessel.get_interface(name)
 		local t = {}
@@ -135,7 +136,7 @@ local function main()
 	t = fill("IDX")
 	check("tanks", near(t[1], 0.5, 1e-6) and t[2] == 0, string.format("a definition's vessel with PRPLEVEL 0:0.5: %.2f, the unlisted tank %.2f (empty)", t[1], t[2]))
 	t = fill("NONE")
-	check("tanks", t[1] == 0 and t[2] == 0, string.format("a definition's vessel with no tank line: %.2f and %.2f (empty)", t[1], t[2]))
+	check("tanks", t[1] == 1 and t[2] == 1, string.format("a definition's vessel with no tank line: %.2f and %.2f (the definition's initial fill)", t[1], t[2]))
 	t = fill("GL")
 	local rest = 0
 	for i = 2, #t do rest = rest + t[i] end

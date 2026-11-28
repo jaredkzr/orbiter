@@ -8,6 +8,7 @@
 // =======================================================================
 
 #include "Stages.h"
+#include "Build.h" // [build]
 #include "Orbiter.h"
 #include "Vessel.h"
 #include "VesselStack.h"
@@ -279,6 +280,13 @@ void SetOverrides ()
 {
 	State &s = S();
 	Hangar &h = H();
+	if (build::Empty ()) { // [build] (a ship with no part yet: an invisible stand-in is held)
+		vdef::VesselDef def = build::StandIn ();
+		generic_vessel::SetDefOverride (h.doc.path, vdef::Write (def));
+		s.spawnDef = def;
+		s.spawnPreview = false;
+		return;
+	}
 	if (s.entries.empty ()) { // (not opened through Open: v1's rule)
 		generic_vessel::SetDefOverride (h.doc.path, h.doc.Dirty () ? h.doc.Text () : std::string ());
 		s.spawnDef = h.doc.def;
@@ -494,6 +502,7 @@ namespace {
 			if (id && !strcmp (id, "STAND")) ca = a;
 		}
 		if (!ca) { LOGOUT_WARN ("Creator: the ship has no stand attachment"); return; }
+		if (sv->GetAttachmentStatus (pa)) sv->DetachChild (pa); // [build] (the ship it held before a respawn: let go first, or deleting it breaks the new one's hold)
 		if (!sv->AttachChild (ship, pa, ca)) LOGOUT_WARN ("Creator: the stand could not take the ship");
 		else LOGOUT ("Creator: the ship stands on the launch stand");
 	}
@@ -521,7 +530,7 @@ void ScenarioShips (std::ostream &o, const std::string &name, const char *orbitS
 		snprintf (buf, sizeof(buf), "  STATUS Landed Earth\n  POS %.7f %.7f\n  HEADING %.2f\n", lng, lat, hdg);
 		o << buf;
 	}
-	// (its tanks as the definition fills them: without TANK lines a scenario's vessel starts empty)
+	// (its tanks as the definition fills them; [catalogue] a definition's vessel now starts so without TANK lines too)
 	for (const auto &t : SpawnDef ().tanks) {
 		snprintf (buf, sizeof(buf), "  TANK %s %.3f\n", t.id.c_str(), t.initial);
 		o << buf;

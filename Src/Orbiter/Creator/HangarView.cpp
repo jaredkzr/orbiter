@@ -12,6 +12,7 @@
 
 #include "Hangar.h"
 #include "Stages.h" // [stages]
+#include "Build.h" // [build]
 #include "Viewport.h"
 #include "Vessel.h"
 #include "UiTheme.h"
@@ -488,6 +489,10 @@ void HangarDlg::ViewInput ()
 		return;
 	}
 	if (!overView || !ImGui::IsMouseClicked (ImGuiMouseButton_Left)) return;
+	if (stages::GetBench () == stages::BUILD) { // [build] (a part placed or picked; else the drag orbits)
+		if (!build::ViewClick (mp)) { if (io.KeyShift) dragPan = true; else dragCam = true; }
+		return;
+	}
 
 	// [m0] a rotate handle's ring under the mouse?
 	Vector sp, sd, su;

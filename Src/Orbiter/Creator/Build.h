@@ -1,0 +1,89 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// =======================================================================
+// [build] Creator mode: the Build workbench (design 5, sections 1, 2.5,
+// 2.6; milestone M3) - a ship's body from the parts kit:
+// - the bin (left): the installed kits' part types with their pictures,
+//   by category, searchable; its second tab, the assembly tree;
+// - a part in hand: a click on a tile places it where it goes by itself
+//   (the first part is the root; a stack part goes under the free node
+//   that points most nearly down) - or, for a part that mounts on a
+//   surface (or with Shift), it is held: it follows the mouse, snaps to a
+//   free node within 40 px, else sits on the hull under the mouse, with
+//   symmetry (single, mirror, x2, x3, x4, x6); a click places it;
+// - the part inspector (right) at both levels: size and look (the parts
+//   of its symmetry with it), propellant, what it adds; Full: every
+//   value with where it comes from (kit / edited / computed) and the way
+//   back to the kit's value;
+// - keys: [ and ] step the size, R turns the part in hand, X its
+//   symmetry, Delete removes, Esc puts the part back.
+// Every change is one undo step of the document, through the kit model
+// (Kit.h). Build.cpp: the state, the actions, the view; BuildUI.cpp: the
+// panels. The hangar calls in through small hooks marked [build].
+// =======================================================================
+
+#ifndef __CREATOR_BUILD_H
+#define __CREATOR_BUILD_H
+
+#include "Stages.h"
+#include "Kit.h"
+
+namespace creator {
+namespace build {
+
+	/// The panels and the view's marks (the Build workbench)
+	void Draw (const stages::Layout &l);
+	/// A left click in the view (no panel under it): true if Build took it
+	bool ViewClick (const ImVec2 &mouse);
+	/// Build's keys; true if it took Esc (the part in hand put back)
+	bool Keys ();
+	/// A ship was opened: one from parts (or with none yet) opens in Build
+	void Opened ();
+	/// Before an edit is committed: a kit ship's edited fields tagged (Kit.h TrackEdits)
+	void BeforeCommit ();
+	/// The hangar's session ends (the bin's pictures released)
+	void Close ();
+
+	/// The ship has no part yet (a new ship from parts)
+	bool Empty ();
+	/// What the hangar holds then: the definition with an invisible stand-in part
+	vdef::VesselDef StandIn ();
+
+	// ---- the state the panels share (Build.cpp) --------------------------------
+
+	struct State {
+		int tab = 0;                  // the bin: 0 parts, 1 the assembly tree
+		char search[64] = "";
+		std::string category;         // "" all
+		bool catAuto = true;          // Guided: the category follows the guide (until a chip is clicked)
+		int frame = 0;                // frames until the view frames the ship again (after the first part)
+		double framedSize = 0;        // the ship's size when it was last framed
+		bool inHand = false;
+		kit::NewPart hand;            // the part in hand
+		int sym = 0;                  // 0 single, 1 mirror, 2 x2, 3 x3, 4 x4, 5 x6
+		double roll = 0;              // [deg] (R)
+		bool candValid = false;       // where it would go (this frame)
+		kit::Attach cand;
+		std::string candText;         // "Snaps to tank: aft" ...
+		std::string sel;              // the selected part
+		std::string hint;             // the last thing done
+	};
+	State &S ();
+	/// The symmetry modes' labels and what they make
+	extern const char *const SYM_LABELS[6];
+	void SymOf (int mode, int &n, bool &mirror);
+
+	/// Take a part type in hand (shift: hold it even where it would go by itself)
+	void Pick (const std::string &type, bool hold);
+	/// Place the part in hand where at says (with its symmetry); false: H().status says why
+	bool Place (const kit::Attach &at);
+	/// Apply an edit to a part and the parts of its symmetry (each kit call), one commit
+	bool ForGroup (const std::string &part, const std::function<bool (const std::string &, std::string &)> &f);
+	/// Remove the selected part (its symmetry too) and what hangs from it
+	void RemoveSelected ();
+
+} // namespace build
+} // namespace creator
+
+#endif // !__CREATOR_BUILD_H
