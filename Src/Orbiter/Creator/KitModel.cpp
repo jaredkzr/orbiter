@@ -696,8 +696,17 @@ namespace {
 			// [build] the base only for a ship that stands on its tail: longest along z, and no wheels
 			// (a part type whose id names wheels, or whose touchdown says "wheel": true)
 			bool tail = true;
+			// [shapes] the shapes' hulls count too (design frame, with their parts)
+			std::vector<std::pair<Vec3, std::string>> shapePts;
+			for (const Part &sp : def.parts) {
+				const Part &sd = vdef::DataOf (def, sp);
+				if (!Kit (sd).contains ("shape")) continue;
+				Placement spl = vdef::PlacementOf (def, sp);
+				for (const auto &h : sd.hulls) for (const Vec3 &q : h) shapePts.push_back ({ spl.Apply (q), sp.id });
+			}
 			{
 				Vec3 lo{ 1e30, 1e30, 1e30 }, hi{ -1e30, -1e30, -1e30 };
+				for (const auto &q : shapePts) for (int i = 0; i < 3; i++) { lo[i] = std::min (lo[i], q.first[i]); hi[i] = std::max (hi[i], q.first[i]); } // [shapes]
 				for (const KitPart &kp : kps) {
 					const json &mt = makes (kp).value ("touchdown", json::object ());
 					if (kp.t->id.find ("wheel") != std::string::npos || (mt.is_object () && mt.value ("wheel", false))) tail = false;
@@ -721,6 +730,7 @@ namespace {
 					for (const json &h : kp.e["hulls"])
 						for (const json &q : h) { Vec3 w = kp.pl.Apply (V3 (q)); pts.push_back ({ w, kp.p->id }); zlo = std::min (zlo, w[2]); }
 				}
+				for (const auto &q : shapePts) { pts.push_back (q); zlo = std::min (zlo, q.first[2]); } // [shapes]
 				if (!pts.empty ()) {
 					double cx = 0, cy = 0;
 					int n = 0;
@@ -957,8 +967,10 @@ namespace {
 		return doc;
 	}
 
+	void SyncPetals (VesselDef &def);
 	void RewireImpl (VesselDef &def, const Catalogue &cat, const VesselDef *before)
 	{
+		SyncPetals (def); // [shapes] (a fairing's petals where its first is)
 		json old = DocOf (def);
 		Derived D = Derive (def, cat, old);
 		json doc = Rebuild (old, D, false);
@@ -1084,6 +1096,73 @@ namespace {
 		return t && (int)Num (k, "version") == t->version;
 	}
 
+	// [shapes] a shape part's kit key: its primitive and parameters (and symmetry tag)
+	json ShapeKey (const json &e, const std::string &sym)
+	{
+		json k = json::object ();
+		k["shape"] = e.value ("shape", json ());
+		k["params"] = e.value ("params", json::object ());
+		if (!sym.empty ()) k["sym"] = sym;
+		return k;
+	}
+	// [shapes] a fairing's other petals beside its first (id): the same parent, the same place, turned
+	// about the fairing's axis; one symmetry tag for them all (the first's, made if it has none)
+	bool AddPetals (VesselDef &def, const std::string &id, const json &e)
+	{
+		int n = (int)Num (e, "petals");
+		if (n < 2) return true;
+		const Part *p0 = def.FindPart (id);
+		if (!p0) return false;
+		json doc = DocOf (def);
+		json *pj = PartJson (doc, id);
+		std::string tag = Str ((*pj)["kit"], "sym");
+		if (tag.empty ()) {
+			tag = id + "_petals";
+			(*pj)["kit"]["sym"] = tag;
+		}
+		(*pj)["kit"]["petal"] = 0;
+		Placement P = vdef::PlacementOf (def, *p0);
+		for (int k = 1; k < n; k++) {
+			json q = *pj;
+			std::string pid = id + "_p" + std::to_string (k + 1);
+			for (int m = 2; def.FindPart (pid); m++) pid = id + "_p" + std::to_string (k + 1) + "_" + std::to_string (m);
+			q["id"] = pid;
+			q.erase ("attach");
+			q.erase ("nodes");
+			if (!p0->parent.empty ()) q["parent"] = p0->parent;
+			q["kit"]["petal"] = k;
+			Mat3 R = MM (P.rot, vdef::RotationDeg (Vec3{ 0, 0, 360.0 * k / n }));
+			Part tmp;
+			SetPlace (tmp, p0->pos, R);
+			q["pos"] = json::array ({ tmp.pos[0], tmp.pos[1], tmp.pos[2] });
+			q["rot"] = json::array ({ tmp.rot[0], tmp.rot[1], tmp.rot[2] });
+			doc["parts"].push_back (q);
+		}
+		return FromDoc (doc, def);
+	}
+
+	// [shapes] a fairing's other petals put where its first is (turned about its axis), with its values
+	void SyncPetals (VesselDef &def)
+	{
+		for (Part &p : def.parts) {
+			json k = Kit (p);
+			if (!k.contains ("petal") || (int)Num (k, "petal") == 0 || Str (k, "sym").empty ()) continue;
+			const Part *first = nullptr;
+			for (const Part &q : def.parts) {
+				json kq = Kit (q);
+				if (kq.contains ("petal") && (int)Num (kq, "petal") == 0 && Str (kq, "sym") == Str (k, "sym")) { first = &q; break; }
+			}
+			if (!first) continue;
+			int n = (int)Num (Kit (*first).value ("params", json::object ()), "petals");
+			if (n < 2) continue;
+			Placement P = vdef::PlacementOf (def, *first);
+			Mat3 R = MM (P.rot, vdef::RotationDeg (Vec3{ 0, 0, 360.0 * Num (k, "petal") / n }));
+			SetPlace (p, first->pos, R);
+			p.mesh = first->mesh, p.mass = first->mass, p.cg = first->cg, p.inertia = first->inertia, p.inertiaAuto = first->inertiaAuto;
+			p.hulls = first->hulls, p.collision = first->collision;
+		}
+	}
+
 	json *ElementJson (json &doc, const std::string &path)
 	{
 		size_t s = path.find ('/');
@@ -1127,6 +1206,11 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 	std::string look = np.look.empty () ? t->DefaultLook () : np.look;
 	if (!t->HasLook (look)) return fail (t->title + " has no look \"" + look + "\"");
 	json e = cat.Entry (*t, size, look);
+	if (IsShapeType (*t) && !np.params.is_null ()) { // [shapes] (a shape's own parameters)
+		std::string se;
+		e = ShapeEntry (t->id, np.params, &se);
+		if (e.is_null ()) return fail (se);
+	}
 	std::string id = np.id;
 	if (id.empty ()) { // ([build] the type's first word: engine_kero_l -> engine, engine2 ...)
 		std::string base = t->id.substr (0, t->id.find ('_'));
@@ -1138,7 +1222,7 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 	pj["id"] = id;
 	json v = KitValues (e);
 	for (auto it = v.begin (); it != v.end (); ++it) pj[it.key ()] = it.value ();
-	pj["kit"] = KitKey (*t, e, look, np.sym);
+	pj["kit"] = IsShapeType (*t) ? ShapeKey (e, np.sym) : KitKey (*t, e, look, np.sym); // [shapes]
 
 	Vec3 pos{};
 	Mat3 R{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
@@ -1206,6 +1290,7 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 	json doc = DocOf (def);
 	doc["parts"].push_back (pj);
 	if (!FromDoc (doc, def)) { def = before; return fail ("the part could not be read back"); }
+	if (IsShapeType (*t) && !AddPetals (def, id, e)) { def = before; return fail ("the fairing's petals could not be made"); } // [shapes]
 	RewireImpl (def, cat, &before);
 	return id;
 }
@@ -1245,6 +1330,11 @@ std::vector<std::string> RemovePart (VesselDef &def, const Catalogue &cat, const
 		more = false;
 		for (const Part &p : def.parts)
 			if (!Has (gone, p.id) && (Has (gone, p.parent) || Has (gone, p.mirrorOf))) { gone.push_back (p.id); more = true; }
+		for (const Part &p : def.parts) // [shapes] (a fairing's petals go together)
+			if (!Has (gone, p.id) && Kit (p).contains ("petal"))
+				for (const std::string &g : std::vector<std::string> (gone))
+					if (const Part *q = def.FindPart (g))
+						if (Kit (*q).contains ("shape") && !Str (Kit (p), "sym").empty () && Str (Kit (*q), "sym") == Str (Kit (p), "sym")) { gone.push_back (p.id); more = true; break; }
 	}
 	VesselDef before = def;
 	def.parts.erase (std::remove_if (def.parts.begin (), def.parts.end (), [&](const Part &p) { return Has (gone, p.id); }), def.parts.end ());
@@ -1380,6 +1470,7 @@ int CopyKitValues (VesselDef &def, const Catalogue &cat, std::vector<std::string
 	std::vector<std::string> terse;
 	for (json &pj : doc["parts"]) {
 		if (!pj.contains ("kit") || pj.contains ("mirrorOf")) continue;
+		if (pj["kit"].is_object () && pj["kit"].contains ("shape")) continue; // [shapes] (a shape's values are its generator's)
 		json k = pj["kit"]; // (a copy: pj grows below)
 		const Type *t = cat.Find (Str (k, "type"));
 		std::string pid = Str (pj, "id");
@@ -1623,6 +1714,50 @@ std::string PartAt (const VesselDef &def, const Vec3 &w)
 		}
 	}
 	return best;
+}
+
+// =======================================================================
+// [shapes] a shape's parameters changed (M4b's editing; KitShapes.cpp has the rest)
+
+bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, const json &params, std::string *err)
+{
+	auto fail = [&](const std::string &s) { if (err) *err = s; return false; };
+	const Part *p = def.FindPart (part);
+	if (!p) return fail ("no part \"" + part + "\"");
+	if (!p->mirrorOf.empty ()) return fail ("\"" + part + "\" is a mirror image: change " + p->mirrorOf);
+	json k = Kit (*p);
+	if (!k.contains ("shape")) return fail ("\"" + part + "\" is not a shape");
+	if (k.contains ("petal") && (int)Num (k, "petal") != 0) return fail ("change the fairing's first petal");
+	std::string kind = Str (k, "shape");
+	json e = ShapeEntry (kind, params, err);
+	if (e.is_null ()) return false;
+	if (!p->attachAt.empty () && !EntryNode (e, p->attachAt)) return fail ("the shape no longer has the node \"" + p->attachAt + "\" it hangs from");
+	VesselDef before = def;
+	json doc = DocOf (def);
+	// (a fairing's old petals out: they are made again)
+	std::string tag = Str (k, "sym");
+	if (kind == "fairing" && !tag.empty ())
+		for (auto it = doc["parts"].begin (); it != doc["parts"].end (); )
+			if (Str (*it, "id") != part && it->contains ("kit") && Str ((*it)["kit"], "sym") == tag && (*it)["kit"].contains ("petal")) it = doc["parts"].erase (it);
+			else ++it;
+	json *pj = PartJson (doc, part);
+	std::vector<std::string> ed = StrList (k.value ("edited", json ()));
+	json v = KitValues (e);
+	for (const char *f : KIT_FIELDS) {
+		if (Has (ed, f)) continue;
+		if (v.contains (f)) (*pj)[f] = v[f];
+		else pj->erase (f);
+	}
+	json nk = (*pj)["kit"];
+	nk["params"] = e["params"];
+	nk.erase ("petal");
+	(*pj)["kit"] = nk;
+	if (!FromDoc (doc, def)) { def = before; return fail ("the definition could not be read back"); }
+	Reseat (def, part, e);
+	PlaceChildrenImpl (def, part, before);
+	if (!AddPetals (def, part, e)) { def = before; return fail ("the fairing's petals could not be made"); }
+	RewireImpl (def, cat, &before);
+	return true;
 }
 
 } // namespace kit

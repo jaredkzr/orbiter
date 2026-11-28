@@ -127,3 +127,69 @@ and makes the elements again, so a saved ship flies without `Parts/`.
 **A newer kit:** a part whose `kit.version` is older than its installed type
 is offered the new values when the ship is opened in the hangar ("Take the
 newer kit's values"); taken, every field but the edited ones changes.
+
+## Shapes: generated hulls (design 5, M4a)
+
+A hull's form is the author's, so it is generated in code rather than
+authored: `Src/Orbiter/ShapeGen.h` (pure; `Tests/Shapes.Gen.cpp`), a tool
+`ShapeGenTool` (`gen`, `starters`, `part`) and the kit model's side in
+`Src/Orbiter/Creator/KitShapes.cpp`. Five primitives:
+
+| shape | parameters (defaults in brackets) |
+|---|---|
+| `loft` (fuselage) | `sections`: `[{at, width, height` or `upper`/`lower` (half heights), `exponent` (2 round .. 8 square), `raise`, `flatBottom`, `sharp}]` along +z; `aft`, `fwd`: `{end: point / flat / open / ring, fit (a ladder diameter, ring), blunt (0 cone .. 1 ellipse, point)}` [aft ring 3.0, fwd point]; `skin: {finish, tint, belly: {finish, tint, up (0 .. 1: to the chine)}, nose: {from, finish, tint}, bands: [{from, to, finish, tint}]}`; `around` [72], `along` [56] |
+| `panel` (wing, tail, fin, canard) | `rootChord`; `panels`: `[{span, tipChord, sweep (leading edge), dihedral, twist}]` (each starts at the last's tip); `thickness` [0.10 of the chord], `family` (`symmetric`, `cambered`, `wedge`, `flat`), `edge` (`blunt`, `sharp`), `controls`: `[{from, to (fractions of the span), chord (fraction)}]`, `inset` [0.15 m: the root sunk into the hull], `skin: {finish, tint, lower: {...}, edge: {finish, tint, chord}}`, `chordPoints` [24] |
+| `revolution` | `profile` (`cone`, `ogive`, `parabola`, `spherecap`, `twocone` with `break: [r, z fractions]`, `curve` with `points: [[r, z], ...]`), `diameter` (base), `top` (0: pointed, `tip`: the nose's radius), `length`, `hollow` with `wall`, `fitBase`, `fitTop` [on a ladder diameter: true], `skin` with `bands`, `along` [32] |
+| `fairing` | `diameter` (a ladder diameter: it sits on a ring), `cylinder`, `nose`, `profile` (`ogive`, `cone`, `parabola`), `tip`, `petals` (2 or 3), `wall`, `skin` |
+| `plate` (plate, box, beam) | `size: [width, thickness, length]` (x, y from 0 up, z), `bevel` (chamfered edges) |
+
+All: `build` (`light` 12, `tiles` 21, `heavy` 35 kg/m2). Finishes are the
+kit's eight shared materials (`skin`, `foam`, `stiffened`, `nozzle`,
+`metal`, `tiles`, `blanket`, `composite`, as `Kit\Stock\kit_<finish>.dds`),
+mapped in world units at 512 texels per metre; tints are the kit looks'
+palette (`white`, `black`, `grey`, `silver`, `metal`, `band`, `primer`,
+`yellow`, `orange`, `natural`: the material's own colour). Lengths are kept
+to 0.1 mm, angles to 0.01 deg; the canonical parameters (every default
+filled in) are what a ship stores.
+
+**What comes out**, the same for the same parameters, to the byte:
+- the mesh (`.msh`, as `Utils/BlenderMsh` writes them), in groups by zone
+  (`skin`, `belly`, `nose`, `bandN`, `wing`, `lower`, `edge`, `ctrlN` (a
+  control surface), `caps`, `inside`, `rings`, `ring_bolts`, `bulkhead`);
+- an end fitted to a ladder diameter ends in the **standard joint ring**
+  (`rings.json`: the same profile, sides and bolt row as an authored part's,
+  within 1 mm, tested against the 3.0 m tank's and the 2.0 m decoupler's
+  meshes), closed inside by a bulkhead; its node is a `stack` node there;
+- convex hulls with no decomposition: a loft or body of revolution is cut
+  along its axis into pieces whose rings are within 2 cm of straight lines
+  between their ends, a hollow one also into sectors around (its inside
+  free), a panel gives one hull per panel and one for its inset, a plate one;
+- volume (the outer skin, its open ends closed flat), area (the skin with
+  mass), mass (area x the build's areal mass, +25 % frames (+60 % spars and
+  ribs on a panel), +5 % fittings; `massRule` says so), CG and inertia (a
+  uniform shell; per unit mass, the part's axes);
+- nodes: a loft's and a body's ends (`stack`; a flat bulkhead `mount`), a
+  panel's root (`mount`: into the host along -x, "up" +z: span along +x,
+  chord along z, the leading edge forward), a plate's `base` and `top`
+  (`mount`), a fairing's `aft`; a panel's control surfaces (group, hinge
+  line, area) and planform (area, span, mean chord, aspect, sweep, the
+  quarter chord of the mean chord) for M4b's aerodynamics.
+
+**In a ship.** The bin offers the primitives as the part types of a kit
+`Shapes` (category "Shapes"; their starters are its sizes). A shape part is
+an ordinary part with `"mesh": "gen/<shape>-<hash>"` (the 8 hex digits of
+the canonical parameters and the generators' version) and its mass, cg,
+inertia, `collision.hulls` and nodes, and the editor key
+`"kit": {"shape": ..., "params": {...}, "sym": ...}`. Its mesh is baked into
+the ship's folder (`Vessels/<Class>/gen/`, found beside the definition)
+before the hangar spawns the ship and on Save; Save removes the meshes in
+`gen/` that no part names. A fairing is made as its petals: one part per
+petal sharing one mesh, the first on the node (`kit.petal` 0), the others
+on the same parent turned about its axis (`kit.petal` 1, 2), one symmetry
+tag; they are removed together and each can be jettisoned on its own. The
+kit-part rules (elements, sizes, looks, a newer kit, Save's copy) leave
+shapes alone; a shape's hulls count for the fallback `base` touchdown set.
+`kit::SetShape` makes a shape again from new parameters (fields in
+`kit.edited` kept), seats it and moves what hangs from it (M4b's editing).
+`Utils/PartKit/shape_check.py` (ctest `Shapes.Check`) holds every starter
+to the validator's mesh checks.

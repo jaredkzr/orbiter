@@ -441,6 +441,7 @@ namespace {
 			uianchor::SetItem ("build.part.remove");
 		}
 		std::string what = t ? "Kit part \"" + t->title + "\" (" + t->kit + " kit, version " + std::to_string ((int)src.extra.value ("kit", json::object ()).value ("version", 0)) + ")"
+			: kit::IsShapePart (d, s.sel) ? "A generated shape (" + src.extra["kit"].value ("shape", std::string ()) + ", mesh " + src.mesh + "); shape editing comes later" // [shapes]
 			: std::string ("Not a kit part: edit it in Systems");
 		if (group.size () > 1) what += ". In symmetry: " + std::to_string (group.size ()) + " parts change together";
 		if (!pp->parent.empty ()) what += ". Hangs from " + pp->parent + (pp->attachNode.empty () ? std::string (" (on its surface)") : ": " + pp->attachNode);

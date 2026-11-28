@@ -198,6 +198,7 @@ set_tests_properties(Creator.Model PROPERTIES TIMEOUT 60)
 # stock kit's pilot parts: the pilot ship assembled through the model equals Tests/Kit/KitPilot,
 # size changes, removal, edited fields, Save's copy, a newer kit
 add_executable(Creator.Kit Creator.Kit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitCatalogue.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitModel.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitShapes.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShapeGen.cpp # [shapes]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
 target_include_directories(Creator.Kit PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(Creator.Kit PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -205,6 +206,20 @@ target_link_libraries(Creator.Kit Catch2::Catch2WithMain)
 set_target_properties(Creator.Kit PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME Creator.Kit COMMAND $<TARGET_FILE:Creator.Kit> WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
 set_tests_properties(Creator.Kit PROPERTIES TIMEOUT 60)
+# [shapes] the shape generators (Src/Orbiter/ShapeGen.h, design 5 M4a): volume and area against
+# closed forms, every hull convex, the same parameters the same bytes, a fitted end's ring the kit's
+add_executable(Shapes.Gen Shapes.Gen.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShapeGen.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/ConvexGeometry.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
+target_include_directories(Shapes.Gen PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+target_compile_definitions(Shapes.Gen PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(Shapes.Gen Catch2::Catch2WithMain)
+set_target_properties(Shapes.Gen PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Shapes.Gen COMMAND $<TARGET_FILE:Shapes.Gen> WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
+set_tests_properties(Shapes.Gen PROPERTIES TIMEOUT 120)
+# ... and a command-line tool for them (gen, starters, part): Utils/ShapeGenTool
+add_executable(ShapeGenTool ${CMAKE_SOURCE_DIR}/Utils/ShapeGenTool/ShapeGenTool.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShapeGen.cpp)
+target_include_directories(ShapeGenTool PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+set_target_properties(ShapeGenTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 # [stages] the Stages workbench's model (Src/Orbiter/Creator/StageModel.h): pieces placed by the
 # joints, stage groups, the staged burn against hand sums, the preview, the written sequence
 add_executable(Creator.Stages Creator.Stages.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/StageModel.cpp
@@ -1349,6 +1364,10 @@ if(Python3_FOUND)
 	add_test(NAME Kit.PilotDef COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Utils/PartKit/pilotdef.py --check
 		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 	set_tests_properties(Kit.PilotDef PROPERTIES TIMEOUT 60)
+	# [shapes] every shape starter held to the kit validator's mesh checks (Utils/PartKit/shape_check.py)
+	add_test(NAME Shapes.Check COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Utils/PartKit/shape_check.py $<TARGET_FILE:ShapeGenTool>
+		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+	set_tests_properties(Shapes.Check PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
 endif()
 
 # Every test: the tests' own vessel definitions (copied here, or written by

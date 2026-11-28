@@ -126,6 +126,7 @@ namespace kit {
 		std::string look;       // "": the type's default look
 		std::string id;         // "": a new id from the type's
 		std::string sym;        // a symmetry tag (kit.sym; the editor applies an edit to every part carrying it)
+		json params;            // [shapes] a shape's own parameters (null: its starter's, the size)
 	};
 
 	/// A kit part (kit.type names a type)
@@ -204,6 +205,40 @@ namespace kit {
 	/// "Take the newer kit's values": every such part (edited fields kept), the elements rebuilt.
 	/// Returns how many parts changed.
 	int TakeNewer (vdef::VesselDef &def, const Catalogue &cat);
+
+	// ---- [shapes] generated hull shapes (design 5, 3; M4a; KitShapes.cpp) -------------
+	//
+	// The five shape primitives (Src/Orbiter/ShapeGen.h) are offered as the part types of a kit
+	// "Shapes" (category "Shapes"; Type::Key "Shapes/loft" ...), their starters as its sizes, so
+	// the bin, the part in hand, node snap, surface attach and symmetry work for them as for any
+	// part. A shape part's editor key is kit: {shape, params, sym (, petal)} (not type and size):
+	// its mesh is gen/<kind>-<hash>, baked into the ship's folder (BakeShapes) before the hangar
+	// spawns it and on Save; its mass, cg, inertia, hulls and nodes come from the generator. A
+	// fairing is made as its petals: one part per petal sharing the mesh (petal k turned k * 360 / n
+	// about its axis), the first on the node, the others beside it on the same parent, one symmetry
+	// tag. The kit model's kit-part rules (elements, sizes, looks, newer kit) leave shapes alone.
+
+	constexpr const char *SHAPES_KIT = "Shapes";
+	/// The five primitives as part types of the kit "Shapes" (the hangar's catalogue holds them)
+	void AddShapeTypes (Catalogue &cat);
+	bool IsShapeType (const Type &t);
+	/// A part made by a shape generator (its kit key names a shape)
+	bool IsShapePart (const vdef::VesselDef &def, const std::string &part);
+	/// A shape's part entry, as a part file's size (mesh, mass, massRule, cg, inertia, hulls, nodes
+	/// with their kinds, volume, area, tris; params and shape): null and err if the parameters are bad
+	json ShapeEntry (const std::string &kind, const json &params, std::string *err = nullptr);
+	/// Make a shape part with its own parameters (a fairing: all its petals). Returns the (first) id
+	std::string AddShape (vdef::VesselDef &def, const Catalogue &cat, const std::string &kind, const json &params,
+		const Attach &at, const std::string &id = "", std::string *err = nullptr);
+	/// A shape part's parameters changed (M4b's editing): its mesh, mass, cg, inertia, hulls and nodes
+	/// made again (fields in kit.edited kept), seated again, what hangs from it moved with it; a
+	/// fairing's petals made again
+	bool SetShape (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const json &params, std::string *err = nullptr);
+	/// Every shape part's mesh written into <dir>/gen/ unless there already (dir: the ship's folder,
+	/// Vessels/<Class>). Returns how many were written; notes: what could not be
+	int BakeShapes (const vdef::VesselDef &def, const std::string &dir, std::vector<std::string> *notes = nullptr);
+	/// The meshes in <dir>/gen/ that no shape part names, removed. Returns how many
+	int PruneShapes (const vdef::VesselDef &def, const std::string &dir);
 
 	// ---- rules (Doc/PartKit.md, "Parts in a ship") ---------------------------
 

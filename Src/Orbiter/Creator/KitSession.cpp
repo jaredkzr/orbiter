@@ -37,6 +37,7 @@ const Catalogue &Installed ()
 		std::vector<std::string> problems;
 		c.Load (".", &problems);
 		for (const std::string &p : problems) LOGOUT_WARN ("Creator: parts kit: %s", p.c_str ());
+		AddShapeTypes (c); // [shapes] (the shape primitives, as the kit "Shapes")
 		loaded = true;
 	}
 	return c;
@@ -45,6 +46,12 @@ const Catalogue &Installed ()
 bool BeforeSave ()
 {
 	Hangar &h = H();
+	{ // [shapes] the shapes' meshes in the ship's folder (gen/), none that no part names
+		std::vector<std::string> notes;
+		BakeShapes (h.doc.def, h.doc.Dir (), &notes);
+		PruneShapes (h.doc.def, h.doc.Dir ());
+		for (const std::string &n : notes) LOGOUT_WARN ("Creator: %s", n.c_str ());
+	}
 	bool any = false;
 	for (const vdef::Part &p : h.doc.def.parts) if (IsKitPart (h.doc.def, p.id)) { any = true; break; }
 	if (!any) return false;

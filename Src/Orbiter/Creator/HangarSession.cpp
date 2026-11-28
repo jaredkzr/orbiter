@@ -508,6 +508,7 @@ namespace {
 			return;
 		}
 		stages::SetOverrides (); // [stages] (every definition's unsaved text; the stack's preview)
+		kit::BakeShapes (h.doc.def, h.doc.Dir ()); // [shapes] (a shape's mesh on disk before the ship is made)
 		Vessel *old = Ship ();
 		VESSELSTATUS2 vs;
 		memset (&vs, 0, sizeof(vs));

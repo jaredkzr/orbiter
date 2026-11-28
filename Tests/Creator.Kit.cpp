@@ -20,6 +20,7 @@
 #include "Creator/Model.h"
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 
@@ -306,4 +307,155 @@ TEST_CASE ("A newer kit is offered and taken only when asked", "[catalogue]")
 	REQUIRE (kit::NewerKit (e, c).at (0).fields.empty ());
 	REQUIRE (kit::TakeNewer (e, c) == 1);
 	CHECK (P (e, "tank").mass == 1000);
+}
+
+// [shapes] generated hull shapes in the kit model (Kit.h, "generated hull shapes"; design 5, 3, M4a)
+TEST_CASE ("Shapes are offered, placed, changed, removed and baked like parts", "[shapes]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	const kit::Type *loft = c.Find ("Shapes/loft");
+	REQUIRE (loft);
+	CHECK (kit::IsShapeType (*loft));
+	CHECK (loft->category == "Shapes");
+	CHECK (loft->surface == "host");
+	REQUIRE (c.Find ("Shapes/panel"));
+	CHECK (c.Find ("Shapes/panel")->surface == "attach");
+	CHECK (c.Find ("Stock/tank"));
+	CHECK_FALSE (kit::IsShapeType (*c.Find ("Stock/tank")));
+
+	vdef::VesselDef d;
+	d.className = "ShapeShip";
+	std::string err;
+	// a fuselage (the 3.0 m tube starter) as the root, a kit tank under it, the engine under that
+	kit::Attach root;
+	REQUIRE (kit::AddPart (d, c, { "Shapes/loft", "tube", "", "fuselage" }, root, &err) == "fuselage");
+	CHECK (kit::IsShapePart (d, "fuselage"));
+	const vdef::Part *f = d.FindPart ("fuselage");
+	REQUIRE (f);
+	CHECK (f->mesh.rfind ("gen/loft-", 0) == 0);
+	CHECK (f->mass > 0);
+	CHECK (f->collision == "hulls");
+	REQUIRE (f->nodes.size () == 2);
+	nlohmann::json k = f->extra["kit"];
+	CHECK (k["shape"] == "loft");
+	CHECK (k["params"]["aft"]["fit"] == 3.0);
+	CHECK_FALSE (k.contains ("type"));
+	kit::Attach a;
+	REQUIRE (kit::Suggest (d, c, { "Stock/tank", "30x06", "painted" }, a));
+	CHECK (a.parent == "fuselage");
+	CHECK (a.parentNode == "aft");
+	REQUIRE (kit::AddPart (d, c, { "Stock/tank", "30x06", "painted", "tank" }, a, &err) == "tank");
+	// the tank's forward ring meets the fuselage's aft ring: its forward node at the fuselage's origin
+	const vdef::Part *t = d.FindPart ("tank");
+	REQUIRE (t);
+	CHECK_THAT (t->pos[2], WithinAbs (-6.0, 1e-6));
+	REQUIRE (kit::Suggest (d, c, { "Stock/engine_kero_l", "", "" }, a));
+	REQUIRE (!kit::AddPart (d, c, { "Stock/engine_kero_l", "", "", "engine" }, a, &err).empty ());
+	CHECK (!d.thrusters.empty ());
+
+	// a wing on the fuselage's side, mirrored
+	kit::Attach w;
+	w.mode = kit::Attach::SURFACE;
+	w.parent = "fuselage";
+	w.pos = Vec3{ 1.5, 0, 3.0 };
+	w.normal = Vec3{ 1, 0, 0 };
+	std::vector<std::string> wings = kit::AddParts (d, c, { "Shapes/panel", "wing", "", "wing" }, w, 1, true, &err);
+	REQUIRE (wings.size () == 2);
+	const vdef::Part *wp = d.FindPart ("wing");
+	REQUIRE (wp);
+	// the wing's root at the surface point, its span out along +x, its chord along z
+	CHECK_THAT (wp->pos[0], WithinAbs (1.5, 1e-6));
+	vdef::Placement wpl = vdef::PlacementOf (d, *wp);
+	Vec3 tip = wpl.Apply (Vec3{ 4.5, 0, 0 });
+	CHECK (tip[0] > 5.9);
+	CHECK (d.FindPart (wings[1])->mirrorOf == "wing");
+
+	// a fairing on the fuselage's forward ring: its petals made with it, one symmetry tag
+	kit::Attach fa;
+	fa.mode = kit::Attach::NODE;
+	fa.parent = "fuselage", fa.parentNode = "fwd";
+	REQUIRE (kit::AddPart (d, c, { "Shapes/fairing", "f30", "", "fairing" }, fa, &err) == "fairing");
+	std::vector<std::string> pet = kit::SymGroup (d, "fairing");
+	REQUIRE (pet.size () == 2);
+	const vdef::Part *p2 = d.FindPart (pet[1]);
+	REQUIRE (p2);
+	CHECK (p2->mesh == d.FindPart ("fairing")->mesh);
+	CHECK (p2->parent == "fuselage");
+	CHECK (p2->nodes.empty ());
+	CHECK (p2->extra["kit"]["petal"] == 1);
+	// (the second petal is the first turned half round the fuselage's axis)
+	vdef::Placement pp1 = vdef::PlacementOf (d, *d.FindPart ("fairing")), pp2 = vdef::PlacementOf (d, *p2);
+	Vec3 x1 = pp1.Apply (Vec3{ 1.5, 0, 1 }), x2 = pp2.Apply (Vec3{ 1.5, 0, 1 });
+	CHECK_THAT (x2[0], WithinAbs (-x1[0], 1e-4));
+	CHECK_THAT (x2[2], WithinAbs (x1[2], 1e-4));
+
+	// Save's copy leaves the shapes as they are, says nothing about them
+	vdef::VesselDef before = d;
+	std::vector<std::string> notes;
+	kit::CopyKitValues (d, c, &notes);
+	for (const std::string &n : notes) CHECK (n.find ("fuselage") == std::string::npos);
+	CHECK (d.FindPart ("fuselage")->mesh == before.FindPart ("fuselage")->mesh);
+
+	// a longer fuselage: a new mesh, what hangs from its forward node moves up, the tank stays
+	nlohmann::json p = d.FindPart ("fuselage")->extra["kit"]["params"];
+	p["sections"][1]["at"] = 8.0;
+	std::string oldMesh = d.FindPart ("fuselage")->mesh;
+	REQUIRE (kit::SetShape (d, c, "fuselage", p, &err));
+	CHECK (d.FindPart ("fuselage")->mesh != oldMesh);
+	CHECK_THAT (d.FindPart ("fairing")->pos[2], WithinAbs (8.0, 1e-6));
+	CHECK_THAT (d.FindPart ("tank")->pos[2], WithinAbs (-6.0, 1e-6));
+	REQUIRE (kit::SymGroup (d, "fairing").size () == 2);
+	CHECK_THAT (d.FindPart (kit::SymGroup (d, "fairing")[1])->pos[2], WithinAbs (8.0, 1e-6));
+	// a fairing of three petals
+	nlohmann::json fp = d.FindPart ("fairing")->extra["kit"]["params"];
+	fp["petals"] = 3;
+	REQUIRE (kit::SetShape (d, c, "fairing", fp, &err));
+	CHECK (kit::SymGroup (d, "fairing").size () == 3);
+	// bad parameters are refused, the ship unchanged
+	vdef::VesselDef keep = d;
+	nlohmann::json bad = p;
+	bad["aft"]["fit"] = 2.5;
+	CHECK_FALSE (kit::SetShape (d, c, "fuselage", bad, &err));
+	CHECK (err.find ("ladder") != std::string::npos);
+	CHECK (Plain (d) == Plain (keep));
+
+	// baked into the ship's folder; stale meshes pruned
+	namespace fs = std::filesystem;
+	fs::path dir = fs::temp_directory_path () / "creator_kit_shapes";
+	fs::remove_all (dir);
+	int n = kit::BakeShapes (d, dir.string ());
+	CHECK (n == 3);   // the fuselage, a petal (shared), the wing (its twin shares it)
+	CHECK (fs::exists (dir / (d.FindPart ("fuselage")->mesh + ".msh")));
+	CHECK (kit::BakeShapes (d, dir.string ()) == 0);
+	{ std::ofstream o (dir / "gen" / (oldMesh.substr (4) + ".msh")); o << "x"; }
+	{ std::ofstream o (dir / "gen" / "notours.msh"); o << "x"; }
+	CHECK (kit::PruneShapes (d, dir.string ()) == 1);
+	CHECK (fs::exists (dir / "gen" / "notours.msh"));
+	CHECK (fs::exists (dir / (d.FindPart ("fuselage")->mesh + ".msh")));
+
+	// removing the fairing takes its petals; removing the fuselage takes everything
+	std::vector<std::string> gone = kit::RemovePart (d, c, "fairing");
+	CHECK (gone.size () == 3);
+	gone = kit::RemovePart (d, c, "fuselage");
+	CHECK (d.parts.empty ());
+	fs::remove_all (dir);
+}
+
+// [shapes] a ship made long by a shape stands on its tail: the fallback base counts the shapes' hulls
+TEST_CASE ("The fallback base counts shapes", "[shapes]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	vdef::VesselDef d;
+	d.className = "ShortStack";
+	std::string err;
+	kit::Attach root;
+	REQUIRE (kit::AddPart (d, c, { "Stock/tank", "30x03", "painted", "tank" }, root, &err) == "tank");
+	kit::Attach up;
+	up.mode = kit::Attach::NODE, up.parent = "tank", up.parentNode = "fwd";
+	REQUIRE (kit::AddPart (d, c, { "Shapes/fairing", "f30", "", "fairing" }, up, &err) == "fairing");
+	bool base = false;
+	for (const auto &s : d.gear.sets) if (s.id == "base") base = true;
+	CHECK (base);
 }

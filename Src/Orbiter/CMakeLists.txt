@@ -218,6 +218,11 @@ list(APPEND creator_src
 	Creator/Build.cpp
 	Creator/BuildUI.cpp
 )
+# [shapes] the shape generators (design 5, M4a) and the kit model's shapes
+list(APPEND creator_src
+	ShapeGen.cpp
+	Creator/KitShapes.cpp
+)
 list(APPEND common_src ${creator_src})
 
 set(Orbiter_includes
