@@ -194,6 +194,17 @@ target_link_libraries(Creator.Model Catch2::Catch2WithMain)
 set_target_properties(Creator.Model PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME Creator.Model COMMAND $<TARGET_FILE:Creator.Model> WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
 set_tests_properties(Creator.Model PROPERTIES TIMEOUT 60)
+# [catalogue] the kit catalogue and kit model (Src/Orbiter/Creator/Kit.h, design 5 M2b) on the
+# stock kit's pilot parts: the pilot ship assembled through the model equals Tests/Kit/KitPilot,
+# size changes, removal, edited fields, Save's copy, a newer kit
+add_executable(Creator.Kit Creator.Kit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitCatalogue.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitModel.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
+target_include_directories(Creator.Kit PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+target_compile_definitions(Creator.Kit PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(Creator.Kit Catch2::Catch2WithMain)
+set_target_properties(Creator.Kit PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Creator.Kit COMMAND $<TARGET_FILE:Creator.Kit> WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
+set_tests_properties(Creator.Kit PROPERTIES TIMEOUT 60)
 # [stages] the Stages workbench's model (Src/Orbiter/Creator/StageModel.h): pieces placed by the
 # joints, stage groups, the staged burn against hand sums, the preview, the written sequence
 add_executable(Creator.Stages Creator.Stages.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/StageModel.cpp
@@ -503,6 +514,9 @@ if (ORBITER_TEST_EXE)
 	# with the part files' hulls, stands on its legs, test-fires, deploys its legs
 	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Kit/KitPilot/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/KitPilot/vessel.def COPYONLY)
 	set_tests_properties(Scenario.KitPilotTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
+	# [catalogue] the pilot ship (the definition the creator's kit model assembles: Creator.Kit) with
+	# no tank line starts full, lifts off by its pilot's keys alone, climbs past 1000 m, stages nothing
+	set_tests_properties(Scenario.KitFlightTest PROPERTIES TIMEOUT 180 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
 	# vessel definitions' logic scripts (GenericVesselLogic.cpp): the test
 	# vessel (Tests/VesselLogic, copied to the build tree's TestVessels/), hooks,
 	# state, channels, the sandbox and its limits; the same with full access;

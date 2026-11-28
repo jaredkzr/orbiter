@@ -521,7 +521,7 @@ void ScenarioShips (std::ostream &o, const std::string &name, const char *orbitS
 		snprintf (buf, sizeof(buf), "  STATUS Landed Earth\n  POS %.7f %.7f\n  HEADING %.2f\n", lng, lat, hdg);
 		o << buf;
 	}
-	// (its tanks as the definition fills them: without TANK lines a scenario's vessel starts empty)
+	// (its tanks as the definition fills them; [catalogue] a definition's vessel now starts so without TANK lines too)
 	for (const auto &t : SpawnDef ().tanks) {
 		snprintf (buf, sizeof(buf), "  TANK %s %.3f\n", t.id.c_str(), t.initial);
 		o << buf;

@@ -209,6 +209,12 @@ list(APPEND creator_src
 	Creator/StagesSession.cpp
 	Creator/StagesUI.cpp
 )
+# [catalogue] the kit catalogue and kit model (design 5, M2b)
+list(APPEND creator_src
+	Creator/KitCatalogue.cpp
+	Creator/KitModel.cpp
+	Creator/KitSession.cpp
+)
 list(APPEND common_src ${creator_src})
 
 set(Orbiter_includes

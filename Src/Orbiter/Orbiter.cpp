@@ -2478,7 +2478,7 @@ bool Orbiter::SendKbdImmediate(char kstate[256], bool onRunningOnly)
 {
 	if (onRunningOnly && !bRunning) return false;
 	for (int i = 0; i < 256; i++)
-		simkstate[i] |= kstate[i];
+		simkstate[i] |= kstate[i], simkPending[i] |= kstate[i]; // [catalogue] (pending: for the next input pass)
 	bAllowInput = true; // make sure the render window processes inputs
 	return true;
 }

@@ -11,6 +11,7 @@
 
 #include "Hangar.h"
 #include "Stages.h" // [stages]
+#include "KitSession.h" // [catalogue]
 #include "UiTheme.h"
 #include "UiAnchor.h"
 #include "IconsLucide.h"
@@ -109,6 +110,7 @@ void HangarDlg::Display ()
 	DrawViewBar (); // [m0]
 	DrawChecks ();
 	if (flyOpen) DrawFly ();
+	kit::DrawOffer (ds); // [catalogue]
 	if (h.confirmLeave) DrawLeave ();
 }
 

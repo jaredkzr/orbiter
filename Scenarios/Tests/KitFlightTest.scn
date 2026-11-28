@@ -1,0 +1,35 @@
+BEGIN_HYPERDESC
+<h1>A ship built from kit parts lifts off</h1>
+[catalogue] KitPilot (Tests/Kit/KitPilot/vessel.def: the pilot ship as the
+creator's kit model assembles it - Creator.Kit requires the model's ship to
+equal it) on its legs at the Cape, with no tank line: a definition's vessel
+starts with its tanks at their initial fill. The test's pilot opens the
+throttle with its keys (Ctrl+Numpad+, held) and does nothing else: the ship
+lifts off, climbs straight up past 1000 m, stages nothing and loses nothing.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51981.6008401528
+  Script Tests/KitFlightTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship K
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET K
+  MODE Extern
+  POS 4 30 20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+K:KitPilot
+  STATUS Landed Earth
+  POS -80.6756450 28.5225700
+  HEADING 153.89
+END
+END_SHIPS

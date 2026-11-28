@@ -10,6 +10,7 @@
 
 #include "Hangar.h"
 #include "Stages.h" // [stages]
+#include "KitSession.h" // [catalogue]
 #include "Orbiter.h"
 #include "Vessel.h"
 #include "Psys.h"
@@ -599,6 +600,7 @@ bool Save ()
 {
 	Hangar &h = H();
 	if (h.doc.readOnly) { Status ("An example ship: duplicate it to change it", true); return false; }
+	kit::BeforeSave (); // [catalogue] (the kit's values copied into the ship)
 	if (!stages::Active ().empty ()) { // [stages] a member's definition in hand: it and every other written (the ship's picture kept)
 		std::string err;
 		if (h.doc.Dirty () && !h.doc.Save (err)) { Status (err, true); return false; }
@@ -893,6 +895,7 @@ void Orbiter::RunCreator ()
 	h.sel = Selection ();
 	Changed ();
 	stages::Open (); // [stages] (its members' definitions, the stages' model)
+	kit::Opened (); // [catalogue] (a newer kit's values offered)
 	h.respawn = false;
 	Last () = h.cls;
 	for (;;) {
