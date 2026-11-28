@@ -167,3 +167,33 @@ Orbiter lock; all views in one run). `partshow.py tiles` renders the bin's
 256 x 256 pictures (`Parts/Stock/pictures`). A part counts as done when the
 user has approved its sheet beside photographs of the same kind of
 hardware (design 5, 2.3.7).
+
+## Command and utility parts (M2a)
+
+Builders: `parts/cabin.py` (lander cabin), `parts/nose.py` (cockpit nose
+section), `parts/probe.py` (probe core ring, 1.3 and 2.0 m), `parts/dock.py`
+(docking port, on the 0.9 m ring), `parts/solar.py` (solar panel),
+`parts/dish.py` (dish antenna), `parts/lights.py` (spotlight, strobe
+beacon, position lamp).
+
+- **The pod's helpers are shared by import.** `cabin.py` and `nose.py`
+  `import pod` for the developed-cone tools (`Surf`, `Patch`, `region`,
+  `loft`, `band`, `plate`, `slab`, `decal`) and its finish. A helper module
+  cannot live in `parts/`: every file there is a part type.
+- **Sheets.** `cabin` and `nose` are 2048 sheets (crewed parts); `dock` is
+  1024; `utility` (1024) is shared by the solar panel, the dish and the
+  three lamps, each mesh baked into its own square `region` of it
+  (`partlib.bake (..., region=...)`; `partkit.py` joins the bakes by their
+  masks). The probe core uses shared materials only.
+- **Texels shared between repeated pieces** (`solar.py`): one cell module
+  and one panel body are baked; the other modules and panels are copies of
+  the baked atlas's faces (same UVs), made after the bake, each an object
+  with its own `orb_groups` label so that it moves with its panel.
+- **Deployables** start stowed (`makes.animation.initial` 0) and are
+  modelled deployed (state 1). The solar panel is an accordion: the yoke
+  turns 90 degrees, each panel 180 degrees about a hinge line on alternate
+  faces, each component the child of the one before. The dish's boom turns
+  up 90 degrees while the dish counter-turns on its elevation shaft.
+- `PARTKIT_THREADS` (environment) sets Blender's and the bakes' thread
+  count (default 8).
+- `partshow.py` needs an absolute `--out`.

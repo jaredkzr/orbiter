@@ -91,7 +91,7 @@ def build (a):
 	types = part_types () if a.type == 'all' else [a.type]
 	if not os.path.exists (os.path.join (a.work, 'mat', 'heights.json')): textures (a)
 	for t in types:
-		cmd = [a.blender, '-b', '--factory-startup', '-t', '8', '--python', os.path.join (HERE, 'blender_build.py'), '--', t, a.out, a.work]
+		cmd = [a.blender, '-b', '--factory-startup', '-t', os.environ.get ('PARTKIT_THREADS', '8'), '--python', os.path.join (HERE, 'blender_build.py'), '--', t, a.out, a.work]
 		if a.blend: cmd += ['--blend', a.blend]
 		if a.only: cmd += ['--only', a.only]
 		log = os.path.join (a.work, 'build_%s.log' % t)

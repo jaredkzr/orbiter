@@ -1,0 +1,92 @@
+{
+  "type": "dish",
+  "title": "Dish antenna",
+  "category": "Utility",
+  "class": "medium",
+  "surface": "attach",
+  "makes": {
+    "animation": {
+      "id": "deploy",
+      "initial": 0,
+      "start": 0,
+      "duration": 8,
+      "sound": "gear"
+    },
+    "action": {
+      "id": "antenna",
+      "label": "Antenna stow/deploy",
+      "do": { "toggle": "deploy" },
+      "once": true
+    },
+    "antenna": { "when": "anim:deploy >= 1", "note": "communication is not simulated: the part is equipment and mass" }
+  },
+  "version": 1,
+  "refs": [
+    { "title": "Solar Dynamics Observatory: the high-gain dish on its gimbal, moved in a range-of-motion test", "url": "https://images.nasa.gov/details/KSC-2009-4589" },
+    { "title": "Mars Reconnaissance Orbiter: the high-gain antenna before its gimbal test", "url": "https://images.nasa.gov/details/05pd1112" },
+    { "title": "Lunar Reconnaissance Orbiter: the high-gain dish on its boom, secured for stowage", "url": "https://images.nasa.gov/details/KSC-2009-2701" }
+  ],
+  "sizes": [
+    {
+      "id": "m",
+      "title": "1.0 m",
+      "diameter": 1,
+      "nodes": [
+        {
+          "id": "mount",
+          "kind": "mount",
+          "pos": [0, 0, 0],
+          "dir": [0, -1, 0],
+          "up": [0, 0, 1],
+          "size": 0.24
+        }
+      ],
+      "animations": [
+        {
+          "id": "deploy",
+          "components": [
+            {
+              "id": "boom",
+              "groups": ["boom"],
+              "range": [0, 1],
+              "type": "rotate",
+              "ref": [0, 0.1, 0],
+              "axis": [1, 0, 0],
+              "angle": 90
+            },
+            {
+              "id": "tilt",
+              "groups": ["dish"],
+              "range": [0, 1],
+              "type": "rotate",
+              "ref": [0, 0.65, 0],
+              "axis": [1, 0, 0],
+              "angle": -90,
+              "parent": "boom"
+            }
+          ]
+        }
+      ],
+      "hulls": [
+        [[-0.12, -0.03, -0.12], [-0.12, -0.03, 0.12], [-0.12, 0.012, -0.12], [-0.12, 0.012, 0.12], [0.12, -0.03, -0.12], [0.12, -0.03, 0.12], [0.12, 0.012, -0.12], [0.12, 0.012, 0.12]],
+        [[-0.05, 0.012, -0.035], [-0.05, 0.012, 0.035], [-0.05, 0.57, -0.035], [-0.05, 0.57, 0.035], [0.05, 0.012, -0.035], [0.05, 0.012, 0.035], [0.05, 0.57, -0.035], [0.05, 0.57, 0.035]],
+        [[0.06, 0.61, 0], [0.5, 0.9286, 0], [0.03, 1.19, 0], [0.052, 0.61, 0.03], [0.433, 0.9286, 0.25], [0.026, 1.19, 0.015], [0.03, 0.61, 0.052], [0.25, 0.9286, 0.433], [0.015, 1.19, 0.026], [0, 0.61, 0.06], [0, 0.9286, 0.5], [0, 1.19, 0.03], [-0.03, 0.61, 0.052], [-0.25, 0.9286, 0.433], [-0.015, 1.19, 0.026], [-0.052, 0.61, 0.03], [-0.433, 0.9286, 0.25], [-0.026, 1.19, 0.015], [-0.06, 0.61, 0], [-0.5, 0.9286, 0], [-0.03, 1.19, 0], [-0.052, 0.61, -0.03], [-0.433, 0.9286, -0.25], [-0.026, 1.19, -0.015], [-0.03, 0.61, -0.052], [-0.25, 0.9286, -0.433], [-0.015, 1.19, -0.026], [0, 0.61, -0.06], [0, 0.9286, -0.5], [0, 1.19, -0.03], [0.03, 0.61, -0.052], [0.25, 0.9286, -0.433], [0.015, 1.19, -0.026], [0.052, 0.61, -0.03], [0.433, 0.9286, -0.25], [0.026, 1.19, -0.015]]
+      ],
+      "tris": 3280,
+      "trisLod1": 707,
+      "groups": ["base", "harness", "boom", "dish"],
+      "hullExempt": true,
+      "sheet": "utility",
+      "mass": 14,
+      "massRule": "reflector and feed 5 + gimbal drives 5 + boom, root fitting and harness 4 kg",
+      "cg": [0, 0.55, 0],
+      "inertia": "auto",
+      "drag": { "cw": 1.2, "area": 0.79 },
+      "structure": { "loadFactor": 4 },
+      "reach": { "out": 1.192 },
+      "stowed": { "height": 0.729 },
+      "mesh": "Kit/Stock/dish_m",
+      "picture": "dish_m.jpg"
+    }
+  ]
+}

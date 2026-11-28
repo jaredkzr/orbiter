@@ -70,3 +70,15 @@ dz]` from the skin line at the nominal radius and the joint plane),
 `kit`, `title`, `author`, `version`, the engine `families` (Isp at sea
 level and in vacuum [s], throttle range, plume type, thrust to weight,
 propellant) and the `propellants`' bulk densities [kg/m3].
+
+## Command and utility parts: further keys
+
+| key | where | meaning |
+|---|---|---|
+| `crew` | cabin, nose (size) | seats |
+| `control` | probe (size) | `crew` 0: the part commands the ship without crew; `power` |
+| `dock`, `passage` | dock (size) | the dock's `pos`, `dir`, `up` at the mating plane; the tunnel's clear diameter [m] |
+| `power` | solar (size) | `area` [m2], `watts` at 1 au facing the sun, the `rule` (not simulated yet) |
+| `span`, `stowed`, `reach` | solar, dish (size) | the deployed reach from the mount plane and the stowed envelope [m] |
+| `lights` | lights, cabin, nose (size) | lamp points with the definition's light keys |
+| `makes.animation.initial` | solar, dish | 0: the part starts stowed |
