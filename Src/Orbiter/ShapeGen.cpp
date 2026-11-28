@@ -2132,8 +2132,8 @@ json Starter (const std::string &kind, const std::string &id)
 	if (kind == "revolution") {
 		if (id == "ogive") return json{ { "profile", "ogive" }, { "diameter", 3.0 }, { "top", 0 }, { "length", 4.5 }, { "tip", 0.12 } };
 		if (id == "cone") return json{ { "profile", "cone" }, { "diameter", 2.0 }, { "top", 0 }, { "length", 2.0 }, { "tip", 0.1 } };
-		if (id == "adapter") return json{ { "profile", "cone" }, { "diameter", 3.0 }, { "top", 2.0 }, { "length", 1.5 }, { "hollow", true }, { "wall", 0.03 },
-			{ "skin", { { "finish", "stiffened" }, { "tint", "white" } } } };
+		// (smooth painted skin, as every shape's default: the M4a review; "stiffened" stays a choice)
+		if (id == "adapter") return json{ { "profile", "cone" }, { "diameter", 3.0 }, { "top", 2.0 }, { "length", 1.5 }, { "hollow", true }, { "wall", 0.03 } };
 		if (id == "dome") return json{ { "profile", "spherecap" }, { "diameter", 2.0 }, { "length", 0.7 } };
 	}
 	if (kind == "fairing") {

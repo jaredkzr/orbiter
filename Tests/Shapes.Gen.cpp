@@ -337,6 +337,18 @@ TEST_CASE ("Shapes: shell figures, nodes, baking, fitting a fairing", "[shapes]"
 		CHECK (t.nodes[0].dir == Vec3{ 0, 0, -1 });
 		CHECK (t.nodes[1].pos == Vec3{ 0, 0, 6 });
 	}
+	SECTION ("the adapter's skin is smooth by default; stiffened is a choice") {
+		Result a = Gen ("revolution", Starter ("revolution", "adapter"));
+		CHECK (a.params["skin"]["finish"] == "skin");
+		const Group *g = a.mesh.Find ("skin");
+		REQUIRE (g);
+		CHECK (a.mesh.materials[g->material].texture == "Kit\\Stock\\kit_skin.dds");
+		json p = Starter ("revolution", "adapter");
+		p["skin"] = json{ { "finish", "stiffened" } };
+		Result s = Gen ("revolution", p);
+		CHECK (s.mesh.materials[s.mesh.Find ("skin")->material].texture == "Kit\\Stock\\kit_stiffened.dds");
+		CHECK (s.hash != a.hash);
+	}
 	SECTION ("a wing's root node, its control surface") {
 		Result w = Gen ("panel", Starter ("panel", "wing"));
 		REQUIRE (w.nodes.size () == 1);
