@@ -636,12 +636,15 @@ class Part:
 	def exhaust (self, id, pos, dir, **props): return self._empty ('exhaust.%s' % id, pos, dir, **props)
 	def panel (self, id, pos, dir, up, width, height): return self._empty ('panel.%s' % id, pos, dir, up, width=width, height=height)
 
-	def pivot (self, anim, comp, groups, ref, axis, angle=None, shift=None, range_=(0.0, 1.0), parent=None):
+	def pivot (self, anim, comp, groups, ref, axis, angle=None, shift=None, range_=(0.0, 1.0), parent=None, scale=None):
 		"""a moving piece's pivot: the groups (labels) turn about the axis through ref by angle [deg, Orbiter's
-		sense], or move by shift, over the animation's states range_; parent: the component it rides on"""
+		sense], or move by shift, over the animation's states range_; parent: the component it rides on.
+		scale [kit-structure]: (sx, sy, sz), the groups grow about ref from 1 at the range's start to these
+		factors at its end (the mesh is modelled at the animation's modelled state, as always)"""
 		p = {'groups': json.dumps (groups), 'range': list (range_)}
 		if angle is not None: p['angle'] = float (angle)
 		if shift is not None: p['shift'] = [float (c) for c in shift]
+		if scale is not None: p['scale'] = [float (c) for c in scale]
 		if parent: p['parent'] = parent
 		return self._empty ('anim.%s.%s' % (anim, comp), ref, axis, **p)
 
@@ -760,7 +763,7 @@ def bake (part, sheet_name, size, work, samples=24, margin=6, region=(0.0, 0.0, 
 	scn.cycles.use_denoising = False
 	scn.cycles.use_adaptive_sampling = False
 	scn.cycles.sampling_pattern = 'TABULATED_SOBOL' if 'TABULATED_SOBOL' in [e.identifier for e in type (scn.cycles).bl_rna.properties['sampling_pattern'].enum_items] else scn.cycles.sampling_pattern
-	scn.render.threads_mode = 'FIXED'; scn.render.threads = 8
+	scn.render.threads_mode = 'FIXED'; scn.render.threads = int (os.environ.get ('PARTKIT_THREADS', 8))   # [kit-structure] a lane's thread cap; 8 without it
 	rb = scn.render.bake
 	rb.use_selected_to_active = True
 	rb.cage_extrusion = extrusion; rb.max_ray_distance = ray
@@ -948,6 +951,7 @@ def export_collection (col):
 		elif p[0] == 'anim':
 			c = {'id': p[2], 'groups': json.loads (e['groups']), 'range': rnd (list (e['range']))}
 			if 'angle' in e: c.update (type='rotate', ref=pos, axis=z, angle=rnd (e['angle']))
+			elif 'scale' in e: c.update (type='scale', ref=pos, scale=rnd (list (e['scale'])))   # [kit-structure]
 			else: c.update (type='translate', shift=rnd (list (e['shift'])))
 			if 'parent' in e: c['parent'] = e['parent']
 			anims.setdefault (p[1], []).append (c)

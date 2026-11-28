@@ -79,6 +79,7 @@ def def_animation (aid, pid, anim, **keys):
 	for c in anim['components']:
 		d = {'id': c['id'], 'part': pid, 'groups': c['groups'], 'type': c['type']}
 		if c['type'] == 'rotate': d.update (ref=c['ref'], axis=c['axis'], angle=c['angle'])
+		elif c['type'] == 'scale': d.update (ref=c['ref'], scale=c['scale'])   # [kit-structure]
 		else: d.update (shift=c['shift'])
 		d['range'] = c['range']
 		if 'parent' in c: d['parent'] = c['parent']

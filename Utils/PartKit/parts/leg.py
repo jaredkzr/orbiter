@@ -2,7 +2,7 @@
 # Licensed under the MIT License
 
 """Landing leg: a three-strut leg in the manner of lunar landers' gear, in
-two sizes (large, for 3 m stages; small, for 2 m landers).
+three sizes (large and medium, for 3 m stages; small, for 2 m landers).
 
 A stout primary strut (a foil-wrapped outer cylinder, a polished piston:
 the shock stroke) runs from an upper hard point on the host down and out to
@@ -75,6 +75,10 @@ def sizes ():
 		{'id': 'l', 'title': 'Large', 'for': 3.0,
 			'_p': dict (f=1.0, node=0.5, U=(0.24, 0.55), HL=(0.12, -0.75), xs=0.85, sole=(2.5, -4.0), hb=0.16, padR=0.45, ro=0.100, rpis=0.072, ra=0.062,
 				Bs_y=0.315, s0=0.34, ptilt=50.0, ystow=0.66, n=28, mload=5000.0, defl=0.04)},
+		# (medium: added in M2a at the user's request; on a 3 m tank 6 m long it stows below the tank's top)
+		{'id': 'm', 'title': 'Medium', 'for': 3.0,
+			'_p': dict (f=0.86, node=0.4, U=(0.21, 0.47), HL=(0.10, -0.64), xs=0.73, sole=(2.0, -3.55), hb=0.14, padR=0.39, ro=0.086, rpis=0.062, ra=0.053,
+				Bs_y=0.27, s0=0.29, ptilt=50.0, ystow=0.57, n=26, mload=3000.0, defl=0.035)},
 		{'id': 's', 'title': 'Small', 'for': 2.0,
 			'_p': dict (f=0.64, node=0.3, U=(0.155, 0.33), HL=(0.08, -0.42), xs=0.52, sole=(1.4, -2.2), hb=0.10, padR=0.275, ro=0.064, rpis=0.046, ra=0.040,
 				Bs_y=0.205, s0=0.22, ptilt=50.0, ystow=0.43, n=24, mload=1250.0, defl=0.03)},
