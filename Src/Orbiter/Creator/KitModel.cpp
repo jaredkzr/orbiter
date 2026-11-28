@@ -731,6 +731,67 @@ namespace {
 				}
 				if (hi[2] > lo[2] && hi[2] - lo[2] < std::max (hi[0] - lo[0], hi[1] - lo[1])) tail = false;
 			}
+			// [flights] a ship with wings (a wing shape not one of a radial set of fins) or with wheels rests
+			// level on its belly; rockets stand on their tail
+			bool belly = false;
+			{
+				bool wheels = false, wing = false;
+				for (const KitPart &kp : kps) {
+					const json &mt = makes (kp).value ("touchdown", json::object ());
+					if (kp.t->id.find ("wheel") != std::string::npos || (mt.is_object () && mt.value ("wheel", false))) wheels = true;
+				}
+				for (const Part &sp : def.parts) {
+					const Part &sd = vdef::DataOf (def, sp);
+					json k = Kit (sd);
+					if (Str (k, "shape") != "panel" || !sp.attachExtra.contains ("surface")) continue;
+					int fins = 0;
+					std::string tag = Str (k, "sym");
+					if (!tag.empty ()) for (const Part &q : def.parts) if (q.mirrorOf.empty () && Str (Kit (q), "sym") == tag) fins++;
+					if (fins >= 3) continue;   // (a radial set: a rocket's fins)
+					// (its span out to the side: a wing; up or down: a fin)
+					Vec3 n = vdef::PlacementOf (def, sp).ApplyDir (V3 (sp.attachExtra["surface"].value ("normal", json ())));
+					if (std::fabs (n[0]) > std::fabs (n[1])) wing = true;
+				}
+				belly = wheels || wing;
+				if (belly) tail = false;
+			}
+			if (fixedPts.size () < 3 && belly) {
+				// the belly: three points on the lowest hull points (along -y) of the parts that are not gear:
+				// the nose, then left and right aft (Orbiter's order)
+				std::set<std::string> gearParts (gearFrom.begin (), gearFrom.end ());
+				gearParts.insert (fixedFrom.begin (), fixedFrom.end ());
+				std::vector<std::pair<Vec3, std::string>> pts;
+				for (const KitPart &kp : kps) {
+					if (gearParts.count (kp.p->id) || !kp.e.contains ("hulls")) continue;
+					for (const json &h : kp.e["hulls"]) for (const json &q : h) pts.push_back ({ kp.pl.Apply (V3 (q)), kp.p->id });
+				}
+				for (const auto &q : shapePts) pts.push_back (q);
+				if (!pts.empty ()) {
+					double ylo = 1e30, yhi = -1e30;
+					for (const auto &q : pts) ylo = std::min (ylo, q.first[1]), yhi = std::max (yhi, q.first[1]);
+					double band = std::max (0.15, 0.08 * (yhi - ylo));
+					double xl = 1e30, xr = -1e30, zf = -1e30, za = 1e30;
+					std::vector<std::string> from;
+					for (const auto &q : pts)
+						if (q.first[1] < ylo + band) {
+							xl = std::min (xl, q.first[0]), xr = std::max (xr, q.first[0]), zf = std::max (zf, q.first[2]), za = std::min (za, q.first[2]);
+							if (!Has (from, q.second)) from.push_back (q.second);
+						}
+					double xm = 0.5 * (xl + xr), hw = std::max (0.5 * (xr - xl), 0.3);
+					json bp = json::array ();
+					for (const Vec3 &p : { Vec3{ xm, ylo, zf }, Vec3{ xm - hw, ylo, za }, Vec3{ xm + hw, ylo, za } }) {
+						json q = json::object ();
+						q["pos"] = json::array ({ Rn (p[0], 1e4), Rn (p[1], 1e4), Rn (p[2], 1e4) });
+						q["stiffness"] = BASE_STIFFNESS; q["damping"] = BASE_DAMPING; q["mu"] = 1.0; q["muLng"] = 1.0;
+						bp.push_back (q);
+					}
+					order (bp);
+					Made m;
+					m.e = json{ { "id", "" }, { "points", bp }, { "from", from } };
+					m.ids = { "base" };
+					made.push_back (m);
+				}
+			}
 			if (fixedPts.size () < 3 && tail) {
 				// the base: three points on the lowest ring (along -z) of the hulls of the parts that are
 				// not gear, where the ship rests with its gear in
@@ -1632,25 +1693,28 @@ bool Suggest (const VesselDef &def, const Catalogue &cat, const NewPart &np, Att
 	if (def.parts.empty ()) { at = Attach (); return true; }
 	if (t->surface == "attach") return false;
 	json e = cat.Entry (*t, np.size.empty () ? t->sizes.front ().id : np.size, np.look);
+	if (IsShapeType (*t) && !np.params.is_null ()) e = ShapeEntry (t->id, np.params);
 	if (!e.contains ("nodes")) return false;
-	double best = 1e30;
+	// [flights] the free node and its own node that fit: the same ring size (within 1 cm; else it is held
+	// in hand), and the part the way it is made to stand (its node's direction opposite the free one's
+	// with the part unturned: a docking port goes on a node that points up or forward, an engine under);
+	// then the free node that points most nearly down (a stack grows under what it has)
+	double best = -1e30;
 	bool any = false;
 	for (const FreeNode &f : FreeNodes (def, cat)) {
-		const json *mine = nullptr;
-		double near = 1e30;
 		for (const json &n : e["nodes"]) {
 			std::string kind = Str (n, "kind");
 			if (!NodesFit (kind.empty () ? "stack" : kind, f.kind)) continue;
-			double ds = std::fabs (Num (n, "size") - f.size);
-			if (ds < near) near = ds, mine = &n;
-		}
-		if (!mine) continue;
-		double score = f.dir[2] * 100 + near; // (down first: a stack grows under what it has)
-		if (score < best) {
-			best = score, any = true;
-			at = Attach ();
-			at.mode = Attach::NODE;
-			at.parent = f.part, at.parentNode = f.node;
+			if (std::fabs (Num (n, "size") - f.size) > 0.01) continue;
+			Vec3 nd = Unit (V3 (n.value ("dir", json ()), Vec3{ 0, 0, 1 }));
+			double upright = -Dot (nd, f.dir);          // (1: no turn)
+			double score = 10 * upright - f.dir[2];
+			if (score > best) {
+				best = score, any = true;
+				at = Attach ();
+				at.mode = Attach::NODE;
+				at.parent = f.part, at.parentNode = f.node, at.node = Str (n, "id");
+			}
 		}
 	}
 	return any;

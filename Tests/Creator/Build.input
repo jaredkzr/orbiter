@@ -41,6 +41,12 @@ click @build.tile.Stock/pod
 wait 40
 click @build.tile.Stock/tank
 wait 40
+# [flights] (the 3.0 m tank's ring does not match the pod's 2.0 m node: a click holds it in hand; it is
+# snapped to the pod's aft node by hand)
+move @build.node.pod.aft
+wait 20
+click @build.node.pod.aft
+wait 40
 click @build.tile.Stock/engine_kero_l
 wait 60
 lua check ("three parts", ship ():get_partcount () == 3 and ship ():get_thrustercount () == 13 and ship ():get_groupthrustercount (THGROUP.MAIN) == 1 and ship ():get_propellantcount () == 2, string.format ("%d parts, %d thrusters (the pod's 12 jets, the engine), %d tanks", ship ():get_partcount (), ship ():get_thrustercount (), ship ():get_propellantcount ()))

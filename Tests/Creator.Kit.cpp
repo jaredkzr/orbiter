@@ -626,3 +626,77 @@ TEST_CASE ("Shape editing in the kit model: wings by side, inside tanks, nodes o
 	REQUIRE (kit::SetShapeTank (d, c, "tube", nullptr, &err));
 	CHECK (d.tanks.empty ());
 }
+
+// [flights] resting before gear: winged ships on their belly, rockets on their tail; click placement
+// by ring size and the way a part is made to stand
+TEST_CASE ("The fallback rest: a winged ship on its belly, a rocket on its tail", "[flights]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	vdef::VesselDef plane = Plane (c, 6.0);
+	const vdef::TouchdownSet *base = nullptr;
+	for (const auto &s : plane.gear.sets) if (s.id == "base") base = &s;
+	REQUIRE (base);
+	REQUIRE (base->points.size () == 3);
+	// level: the three points at one height, the lowest of the hulls; the nose first, then left, right
+	double y0 = base->points[0].pos[1];
+	for (const auto &p : base->points) CHECK_THAT (p.pos[1], WithinAbs (y0, 1e-6));
+	CHECK (base->points[0].pos[2] > base->points[1].pos[2] + 5);
+	CHECK (base->points[1].pos[0] < 0);
+	CHECK (base->points[2].pos[0] > 0);
+	// a rocket of shapes: a tube with four fins round it stands on its tail
+	vdef::VesselDef r;
+	r.className = "FinRocket";
+	std::string err;
+	kit::Attach root;
+	kit::NewPart nb{ "Shapes/loft", "tube", "", "body" };
+	nb.params = shapegen::Starter ("loft", "tube");
+	nb.params["sections"][1]["at"] = 14.0;   // (a rocket: longer than its fins are wide)
+	REQUIRE (kit::AddPart (r, c, nb, root, &err) == "body");
+	kit::Attach f;
+	f.mode = kit::Attach::SURFACE, f.parent = "body", f.pos = Vec3{ 1.5, 0, 1.5 }, f.normal = Vec3{ 1, 0, 0 };
+	REQUIRE (kit::AddParts (r, c, { "Shapes/panel", "tail", "", "fin" }, f, 4, false, &err).size () == 4);
+	const vdef::TouchdownSet *tb = nullptr;
+	for (const auto &s : r.gear.sets) if (s.id == "base") tb = &s;
+	REQUIRE (tb);
+	for (const auto &p : tb->points) CHECK_THAT (p.pos[2], WithinAbs (tb->points[0].pos[2], 1e-6));   // (a ring at its tail)
+	CHECK (std::fabs (tb->points[0].pos[2] - tb->points[0].pos[1]) > 0);
+	double zmin = 1e30;
+	for (const auto &p : tb->points) zmin = std::min (zmin, p.pos[2]);
+	CHECK (zmin < 0.01);
+}
+
+TEST_CASE ("Click placement: matching rings, the way a part stands", "[flights]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d;
+	d.className = "Clicks";
+	std::string err;
+	kit::Attach root;
+	REQUIRE (kit::AddPart (d, c, { "Stock/pod", "", "", "pod" }, root, &err) == "pod");
+	// a 3.0 m tank fits neither of the pod's nodes (2.0 m aft, 0.9 m forward): held in hand
+	kit::Attach a;
+	CHECK_FALSE (kit::Suggest (d, c, { "Stock/tank", "30x06", "painted" }, a));
+	// a 2.0 m decoupler goes under the pod, on the 2.0 m node, its forward node up
+	REQUIRE (kit::Suggest (d, c, { "Stock/decoupler", "20", "" }, a));
+	CHECK (a.parent == "pod");
+	CHECK (a.parentNode == "aft");
+	REQUIRE (!kit::AddPart (d, c, { "Stock/decoupler", "20", "", "dec" }, a, &err).empty ());
+	const vdef::Part *dec = d.FindPart ("dec");
+	CHECK_THAT (dec->rot[0], WithinAbs (0, 1e-6));   // (not turned over)
+	CHECK_THAT (dec->rot[1], WithinAbs (0, 1e-6));
+	// a part whose only node points down (it stands on it, as a docking port does) goes on a node that
+	// points up, the right way up: here the decoupler (a 2.0 m part) on the pod's ... aft node is taken,
+	// so a 2.0 m tank-top fitting goes on the decoupler's free aft node only if it fits upright
+	kit::Catalogue c2 = c;
+	nlohmann::ordered_json port = nlohmann::ordered_json::parse (R"({"type": "port", "title": "Port", "category": "Utility", "version": 1,
+		"sizes": [{"id": "09", "mesh": "Kit/Stock/pod_20", "mass": 50, "nodes": [{"id": "base", "kind": "stack", "pos": [0, 0, 0], "dir": [0, 0, -1], "size": 0.9}]}]})");
+	REQUIRE (c2.AddType ("Stock", port));
+	REQUIRE (kit::Suggest (d, c2, { "Stock/port", "09", "" }, a));
+	CHECK (a.parent == "pod");
+	CHECK (a.parentNode == "fwd");   // (up, not under anything)
+	REQUIRE (!kit::AddPart (d, c2, { "Stock/port", "09", "", "port" }, a, &err).empty ());
+	const vdef::Part *pp = d.FindPart ("port");
+	CHECK (std::fabs (pp->rot[0]) < 1e-6);   // (the right way up)
+	CHECK (std::fabs (pp->rot[1]) < 1e-6);
+}
