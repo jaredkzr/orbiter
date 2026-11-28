@@ -5,6 +5,8 @@
 
 #include "FlightFolder.h"
 #include "nlohmann/json.hpp"
+#include "zlib.h"
+#include <map>
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -78,22 +80,99 @@ std::string Hash (const std::vector<std::pair<std::string, std::string>> &files)
 bool ReadData (const std::string &path, std::vector<Record> &out, std::string &err)
 {
 	out.clear ();
-	std::ifstream f (path, std::ios::binary);
+	gzFile f = gzopen (path.c_str (), "rb"); // (reads a plain file as well)
 	if (!f) { err = "cannot read " + path; return false; }
 	char magic[8];
-	if (!f.read (magic, 8) || memcmp (magic, MAGIC, 8)) { err = path + " is not a flight's data"; return false; }
+	if (gzread (f, magic, 8) != 8 || memcmp (magic, MAGIC, 8)) {
+		gzclose (f);
+		err = path + " is not a flight's data";
+		return false;
+	}
+	bool ok = true;
 	for (;;) {
 		uint32_t hdr[2];
 		double t;
-		if (!f.read ((char*)hdr, sizeof(hdr))) break;
-		if (!f.read ((char*)&t, sizeof(t))) { err = "a record cut short"; return false; }
+		int got = gzread (f, hdr, sizeof(hdr));
+		if (got == 0) break;
+		if (got != (int)sizeof(hdr) || gzread (f, &t, sizeof(t)) != (int)sizeof(t)) { err = "a record cut short"; ok = false; break; }
 		Record r;
 		r.vessel = hdr[0], r.t = t;
-		r.v.resize (hdr[1]);
-		if (hdr[1] > 4096 || !f.read ((char*)r.v.data(), hdr[1] * sizeof(float))) { err = "a record cut short"; return false; }
+		r.docked = (hdr[1] & 0x80000000u) != 0;
+		uint32_t n = hdr[1] & 0x7fffffffu;
+		r.v.resize (n);
+		std::vector<unsigned char> b (4 * n);
+		if (n > 4096 || gzread (f, b.data (), (unsigned)b.size ()) != (int)b.size ()) { err = "a record cut short"; ok = false; break; }
+		unsigned char *p = (unsigned char*)r.v.data ();
+		for (size_t k = 0; k < n; k++) for (int j = 0; j < 4; j++) p[4 * k + j] = b[j * n + k]; // (written by byte plane)
 		out.push_back (std::move (r));
 	}
+	gzclose (f);
+	return ok;
+}
+
+int Table::Col (const std::string &c) const
+{
+	for (size_t i = 0; i < cols.size (); i++) if (cols[i] == c) return (int)i;
+	return -1;
+}
+
+bool Expand (const std::string &flightJson, const std::vector<Record> &recs, std::vector<Table> &out, std::string &err)
+{
+	out.clear ();
+	auto j = nlohmann::json::parse (flightJson, nullptr, false);
+	if (j.is_discarded () || !j.contains ("vessels") || !j["vessels"].is_array ()) { err = "flight.json has no vessels"; return false; }
+	std::vector<std::vector<std::string>> dcols;
+	int ship = -1;
+	for (const auto &v : j["vessels"]) {
+		Table t;
+		t.name = v.value ("name", ""), t.member = v.value ("member", "");
+		if (v.contains ("columns")) for (const auto &c : v["columns"]) t.cols.push_back (c.get<std::string> ());
+		std::vector<std::string> d;
+		if (v.contains ("dockedColumns")) for (const auto &c : v["dockedColumns"]) d.push_back (c.get<std::string> ());
+		if (t.member == "ship" && ship < 0) ship = (int)out.size ();
+		out.push_back (t);
+		dcols.push_back (d);
+	}
+	std::map<double, size_t> shipRow; // (the ship's row by its time)
+	for (const Record &r : recs) {
+		if (r.vessel >= out.size ()) { err = "a record of no vessel"; return false; }
+		Table &T = out[r.vessel];
+		if (!r.docked) {
+			if (r.v.size () != T.cols.size ()) { err = T.name + ": a row of the wrong length"; return false; }
+			if ((int)r.vessel == ship) shipRow[r.t] = T.rows.size ();
+			T.t.push_back (r.t), T.rows.push_back (r.v), T.docked.push_back (0);
+			continue;
+		}
+		const std::vector<std::string> &D = dcols[r.vessel];
+		if (r.v.size () != D.size () || ship < 0) { err = T.name + ": a docked row that cannot be read"; return false; }
+		auto it = shipRow.find (r.t);
+		if (it == shipRow.end ()) continue; // (no ship's row of that time: nothing to make it from)
+		const Table &S = out[ship];
+		const std::vector<float> &sr = S.rows[it->second];
+		std::vector<float> row (T.cols.size (), 0.0f);
+		for (size_t c = 0; c < T.cols.size (); c++) {
+			const std::string &name = T.cols[c];
+			int sc = S.Col (name);
+			if (sc >= 0) row[c] = sr[sc];                 // (its motion: the ship's)
+			for (size_t k = 0; k < D.size (); k++) if (D[k] == name) row[c] = r.v[k]; // (its own)
+			if (name == "alt") {
+				for (size_t k = 0; k < D.size (); k++) if (D[k] == "dalt") row[c] = (sc >= 0 ? sr[sc] : 0.0f) + r.v[k];
+			}
+		}
+		T.t.push_back (r.t), T.rows.push_back (row), T.docked.push_back (1);
+	}
 	return true;
+}
+
+bool ReadFlight (const std::string &flightDir, std::vector<Table> &out, std::string &err)
+{
+	std::ifstream f (flightDir + "/flight.json");
+	if (!f) { err = "cannot read " + flightDir + "/flight.json"; return false; }
+	std::stringstream ss;
+	ss << f.rdbuf ();
+	std::vector<Record> recs;
+	if (!ReadData (flightDir + "/data.bin", recs, err)) return false;
+	return Expand (ss.str (), recs, out, err);
 }
 
 } // namespace flightfolder

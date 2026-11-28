@@ -147,9 +147,15 @@ VECTOR3 Behaviour::Felt () const
 
 void Behaviour::StepFelt (double simdt)
 {
+	// [flightlog] the step in which time acceleration changes is not measured: the
+	// core integrates its state over another length than the clock moves (at rest in
+	// orbit the felt load jumped to 8.6 g going from 10x to 1x, 0.9 g from 1x to 10x);
+	// the last measurement holds, the next step measures again
 	VECTOR3 vel;
 	v->GetGlobalVel(vel);
-	if (feltT >= 0 && simdt > 0) {
+	double warp = oapiGetTimeAcceleration();
+	bool warped = feltWarp > 0 && std::fabs(warp - feltWarp) > 1e-9 * warp;
+	if (feltT >= 0 && simdt > 0 && (!warped || !feltOk)) {
 		MATRIX3 R;
 		v->GetRotationMatrix(R);
 		feltDv = tmul(R, (vel - feltVel) / simdt); // (global -> vessel frame)
@@ -157,6 +163,7 @@ void Behaviour::StepFelt (double simdt)
 	}
 	feltVel = vel;
 	feltT = simdt;
+	feltWarp = warp;
 }
 
 // -----------------------------------------------------------------------
