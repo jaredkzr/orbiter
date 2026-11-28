@@ -734,6 +734,12 @@ json WriteSequence (const Model &m)
 // =======================================================================
 // Words
 
+unsigned ColourRgb (int colour)
+{
+	static const unsigned PAL[] = { 0x4FC3F7, 0xF2A33A, 0x6FD08C, 0xB48CF2, 0xF27BA8, 0xE8D25A };
+	return PAL[(colour < 0 ? 0 : colour) % 6];
+}
+
 std::string NameOf (const Model &m, const std::string &member)
 {
 	if (IsStdGroup (member)) return "the ship";

@@ -33,7 +33,9 @@
 #include "TimeData.h"
 #include "GenericVessel.h"
 #include "VesselDefStack.h"
+#include "StageModel.h" // (read only: the stage groups, their titles and colours)
 #include "Log.h"
+#include "zlib.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -64,7 +66,9 @@ constexpr double FOLLOW_MAX = 50e3;        // [m] a stage further behind is no l
 constexpr double LIFTOFF_RISE = 2.0;       // [m] lift-off: this far above where it stood
 constexpr double CUTOFF_HOLD = 3.0;        // [s] the stack's engines off this long: a cut-off (a staging gap is shorter)
 constexpr double LIVE_DT = 0.25;           // [s] the card's rows
-constexpr double ORBIT_RHO = 1e-6;         // [kg/m3] in orbit: the lowest point where the air is thinner
+constexpr double KARMAN = 100e3;           // [m] the Karman line: the Earth's edge of space
+constexpr double KARMAN_RHO = 5.6e-7;      // [kg/m3] the air at the Earth's Karman line (US Standard Atmosphere 1976)
+constexpr double AIRLESS_ORBIT = 10e3;     // [m] in orbit over an airless body: the lowest point at least this high
 
 // the columns every vessel has, then tank:<id> for each tank, then (the ship) SHIP_COLS
 const char *const COMMON_COLS[] = {
@@ -74,6 +78,12 @@ const char *const COMMON_COLS[] = {
 const char *const SHIP_COLS[] = {
 	"dv_delivered", "dv_gained", "dv_gravity", "dv_drag", "dv_steering",
 	"in_main", "in_retro", "in_hover", "in_pitch", "in_yaw", "in_bank", "in_trim", "in_rcsmode", "in_nav", "in_warp" };
+// a stack member's rows while it is docked: only what differs from the ship (its motion
+// is the ship's: a reader takes the ship's row of the same time, and dalt for its height),
+// then tank:<id> for each tank
+const char *const DOCKED_COLS[] = { "dalt", "mass", "thrust", "drag", "lift", "skintemp", "main", "retro", "hover", "flags" };
+constexpr uint32_t DOCKED_BIT = 0x80000000u; // (a record's count with it: a docked row)
+// flags: 1 docked, 2 its engines burn, 4 on the ground, 8 a part of it lost
 const char *const NAV_NAMES[8] = { "", "killrot", "hlevel", "prograde", "retrograde", "normal", "antinormal", "holdalt" };
 
 Vessel *Core (OBJHANDLE h) { return h && g_psys && g_psys->isVessel ((Vessel*)h) ? (Vessel*)h : nullptr; }
@@ -113,6 +123,7 @@ struct Track {
 	bool gone = false;                       // destroyed or deleted
 	bool docked = true;                      // part of the ship's stack
 	std::vector<std::string> cols;
+	std::vector<std::string> dockedCols;     // (a member: its rows while docked)
 	std::vector<PROPELLANT_HANDLE> tanks;    // (the tank:<id> columns, in order)
 	double startLat = 0, startLng = 0;       // [deg]
 	double startAltGround = 0;               // [m] its height above the ground at the start
@@ -124,6 +135,11 @@ struct Track {
 	// staging (for the card's bars and the stage goals)
 	int ignite = -1, separate = 1 << 20;     // the steps that light it and drop it
 	bool parallel = false;                   // burns beside a stage that outlasts it (a booster)
+	// its stage group in the Stages workbench (StageModel): one bar per group
+	int group = -1;
+	bool side = false;                       // a group at the side of a stage (boosters)
+	std::string barTitle;                    // its own title, else the workbench's generic name
+	unsigned rgb = 0x4FC3F7;                 // the workbench's colour for the group (sRGB)
 };
 
 struct Note_ { double t; OBJHANDLE v; NoteKind kind; std::string id, label; bool key; };
@@ -137,7 +153,7 @@ struct Flight {
 	OBJHANDLE ship = nullptr;
 	std::string shipName, title;
 	std::vector<Track> tracks;
-	std::FILE *data = nullptr;
+	gzFile data = nullptr;                   // data.bin (gzip)
 	double nextSample = 0, nextFlush = 0, nextWrite = 0, nextLive = 0;
 	json head;                               // what is known from the start
 	json events = json::array ();
@@ -147,6 +163,7 @@ struct Flight {
 	// the delta-v book [m/s]
 	double dvDel = 0, dvGain = 0, dvGrav = 0, dvDrag = 0, dvSteer = 0;
 	double prevSpeed = -1;
+	double inSpeed0 = -1, inSpeed = 0;       // [m/s] the speed about the body's centre (not turning with it) at the start, now
 	// lift-off, the stack's engines
 	bool startedLanded = false, lifted = false;
 	double startAltGround = 0;
@@ -159,7 +176,6 @@ struct Flight {
 	int nav = -1, rcs = -1;
 	double warp = -1;
 	double thr[3] = {-1, -1, -1};            // main, retro, hover as last logged
-	int warpSettle = 0;                      // steps after a change of time acceleration (the felt load jumps: not counted)
 	// the summary
 	double maxQ = 0, tMaxQ = 0, maxLoad = 0, tMaxLoad = 0, maxAlt = -1e9, maxTemp = 0, maxSpeed = 0;
 	bool touched = false, destroyed = false;
@@ -311,6 +327,15 @@ json VesselState (const Track &k)
 	return j;
 }
 
+// what the body's turning gives the speed now, for nothing: the speed about its centre
+// (inertial) less the speed over the ground (the book's); eastwards from the Cape about
+// +400 m/s, northwards little, westwards a loss. Speed over the ground + this = inertial
+double FreeFromRotation ()
+{
+	const Flight &f = S.f;
+	return f.inSpeed0 < 0 || f.prevSpeed < 0 ? 0.0 : f.inSpeed - f.prevSpeed;
+}
+
 json Summary ()
 {
 	Flight &f = S.f;
@@ -322,6 +347,9 @@ json Summary ()
 	s["hottest"] = f.maxTemp;
 	s["topSpeed"] = f.maxSpeed;
 	s["dvUsed"] = f.dvDel;
+	s["freeFromRotation"] = FreeFromRotation ();   // [m/s] the body's turning's share of the speed
+	s["speedInertial"] = f.inSpeed;                // [m/s] about the body's centre, at the end
+	s["speedGround"] = f.prevSpeed < 0 ? 0.0 : f.prevSpeed; // [m/s] over the ground, at the end
 	s["periapsis"] = f.facts.periapsis;
 	s["apoapsis"] = f.facts.apoapsis;
 	json fuel = json::object ();
@@ -350,6 +378,7 @@ void WriteJson (bool final)
 	j["ended"] = final;
 	json dv;
 	dv["delivered"] = f.dvDel, dv["gained"] = f.dvGain, dv["gravity"] = f.dvGrav, dv["drag"] = f.dvDrag, dv["steering"] = f.dvSteer;
+	dv["rotation"] = FreeFromRotation (); // (the speed over the ground + rotation: the speed about the body's centre)
 	j["dv"] = dv;
 	j["summary"] = Summary ();
 	j["events"] = f.events;
@@ -372,6 +401,7 @@ void WriteJson (bool final)
 		x["name"] = k.name, x["member"] = k.member, x["class"] = k.cls;
 		x["followed"] = k.active, x["docked"] = k.docked, x["gone"] = k.gone;
 		x["columns"] = k.cols;
+		if (!k.dockedCols.empty ()) x["dockedColumns"] = k.dockedCols;
 		tr.push_back (x);
 	}
 	j["vessels"] = tr;
@@ -441,10 +471,10 @@ void UpdateStages ()
 		auto key = [&](size_t i) { return f.tracks[i].member == "ship" ? (1 << 30) : f.tracks[i].separate; };
 		return key (a) < key (b);
 	});
-	int stageNo = 0;
-	int nStages = 0;
-	for (size_t i : order) if (!f.tracks[i].parallel) nStages++;
-	std::map<std::string, size_t> grouped; // (boosters of one class and one drop: one bar)
+	// one bar per stage group of the Stages workbench (StageModel: boosters of one class
+	// at one stage together), in its title and colour
+	std::map<int, size_t> grouped;
+	char buf[64];
 	for (size_t i : order) {
 		const Track &k = f.tracks[i];
 		double pushed = 0;
@@ -458,28 +488,26 @@ void UpdateStages ()
 		f.facts.dvLeft[k.member] = s.dv;
 		f.facts.fuelLeft[k.member] = s.cap > 0 ? s.fuel / s.cap : 0;
 		if (s.cap <= 0) continue; // (nothing to burn: no bar)
-		std::string label;
-		if (k.parallel) label = "Booster";
-		else label = nStages > 1 ? "Stage " + std::to_string (++stageNo) : "Fuel";
-		std::string gkey = k.parallel ? k.cls + "#" + std::to_string (k.separate) : "";
-		char buf[64];
-		if (!gkey.empty () && grouped.count (gkey)) {
-			Live::StageRow &r = f.live.stages[grouped[gkey]];
-			r.label = "Boosters";
-			r.fill = (r.fill + (s.cap > 0 ? s.fuel / s.cap : 0)) * 0.5;
+		bool timed = k.parallel || k.side; // (boosters: burn time, they burn beside a stage that outlasts them)
+		if (k.group >= 0 && grouped.count (k.group)) { // (the group's other pieces: one bar, their fuel together)
+			Live::StageRow &r = f.live.stages[grouped[k.group]];
+			r.fuel += s.fuel, r.cap += s.cap;
+			r.fill = r.cap > 0 ? r.fuel / r.cap : 0;
 			r.burning = r.burning || s.burning;
 			continue;
 		}
 		Live::StageRow r;
-		r.label = label;
+		r.label = k.barTitle;
+		r.rgb = k.rgb;
+		r.fuel = s.fuel, r.cap = s.cap;
 		r.fill = s.cap > 0 ? s.fuel / s.cap : 0;
 		r.burning = s.burning;
 		r.gone = !k.docked || k.gone;
 		if (r.gone) r.value = k.gone ? "broke up" : "separated";
 		else if (s.fuel <= 1e-3) r.value = "empty";
-		else if (k.parallel) { snprintf (buf, sizeof(buf), "%.0f s left", s.burn); r.value = buf; }
+		else if (timed) { snprintf (buf, sizeof(buf), "%.0f s left", s.burn); r.value = buf; }
 		else { snprintf (buf, sizeof(buf), s.dv >= 1000 ? "%.2f km/s" : "%.0f m/s", s.dv >= 1000 ? s.dv / 1000 : s.dv); r.value = buf; }
-		if (!gkey.empty ()) grouped[gkey] = f.live.stages.size ();
+		if (k.group >= 0) grouped[k.group] = f.live.stages.size ();
 		f.live.stages.push_back (r);
 	}
 	(void)ship;
@@ -532,10 +560,13 @@ void Book (Vessel *ship)
 	OBJHANDLE ref = si->GetSurfaceRef ();
 	if (!ref) return;
 	double dt = td.SimDT;
-	VECTOR3 vr;
+	VECTOR3 vr, vi;
 	if (!si->GetGroundspeedVector (FRAME_GLOBAL, vr)) return;
 	Vector v = Vc (vr);
 	double speed = v.length ();
+	si->GetRelativeVel (ref, vi); // (inertial: for the summary's "free from the body's rotation")
+	f.inSpeed = length (vi);
+	if (f.inSpeed0 < 0) f.inSpeed0 = f.inSpeed;
 	if (f.prevSpeed < 0) { f.prevSpeed = speed; return; }
 	// the stack's thrust and other forces (global frame), its mass
 	Vector T, A;
@@ -608,7 +639,7 @@ void Inputs (Vessel *ship)
 		Event ("input", nullptr, {{"what", what}, {"value", value}});
 	};
 	double warp = oapiGetTimeAcceleration ();
-	if (f.warp >= 0 && std::fabs (warp - f.warp) > 1e-6 * f.warp) { coalesce ("warp", warp); f.warpSettle = 3; }
+	if (f.warp >= 0 && std::fabs (warp - f.warp) > 1e-6 * f.warp) coalesce ("warp", warp);
 	f.warp = warp;
 	static const THGROUP_TYPE G[3] = { THGROUP_MAIN, THGROUP_RETRO, THGROUP_HOVER };
 	static const char *GN[3] = { "main", "retro", "hover" };
@@ -620,6 +651,39 @@ void Inputs (Vessel *ship)
 			f.thr[i] = x;
 		}
 	}
+}
+
+// Orbit reached: the lowest point at or above the edge of space. The Earth's is the
+// Karman line, 100 km above its mean radius; another body with air has the height
+// where its air is as thin as the Earth's at the Karman line (found once per body);
+// an airless body, 10 km
+double SpaceLine (OBJHANDLE body)
+{
+	static std::map<OBJHANDLE, double> known;
+	if (!body) return KARMAN;
+	auto it = known.find (body);
+	if (it != known.end ()) return it->second;
+	char nm[64] = "";
+	oapiGetObjectName (body, nm, sizeof(nm));
+	double h = AIRLESS_ORBIT;
+	if (!strcmp (nm, "Earth")) h = KARMAN;
+	else if (oapiPlanetHasAtmosphere (body)) {
+		const double R = oapiGetSize (body);
+		ATMPARAM prm;
+		double lo = 0, hi = 2000e3; // (bisect: the density falls with height)
+		oapiGetPlanetAtmParams (body, R + hi, &prm);
+		if (prm.rho >= KARMAN_RHO) h = hi;
+		else {
+			for (int i = 0; i < 60; i++) {
+				double mid = 0.5 * (lo + hi);
+				oapiGetPlanetAtmParams (body, R + mid, &prm);
+				(prm.rho > KARMAN_RHO ? lo : hi) = mid;
+			}
+			h = std::max (hi, AIRLESS_ORBIT);
+		}
+	}
+	known[body] = h;
+	return h;
 }
 
 void Detect (Vessel *ship)
@@ -728,15 +792,7 @@ void Detect (Vessel *ship)
 	}
 	double pe = Chan (f.ship, "periapsis"), ap = Chan (f.ship, "apoapsis");
 	OBJHANDLE ref = si->GetGravityRef ();
-	// (in orbit: the lowest point clear of the thick of the air - where it is thinner
-	// than 1e-6 kg/m3, about 95 km over the Earth - or 10 km over an airless body)
-	bool clear = pe > 10e3;
-	if (clear && ref && oapiPlanetHasAtmosphere (ref)) {
-		ATMPARAM prm;
-		oapiGetPlanetAtmParams (ref, oapiGetSize (ref) + pe, &prm);
-		clear = prm.rho < ORBIT_RHO;
-	}
-	bool orbit = flying && ap > 0 && clear;
+	bool orbit = flying && ap > 0 && pe >= SpaceLine (ref);
 	if (orbit && !f.inOrbit) {
 		Event ("orbit", Find (f.ship), {{"periapsis", pe}, {"apoapsis", ap}});
 		Snapshot ("orbit");
@@ -750,10 +806,7 @@ void Detect (Vessel *ship)
 	// the summary's maxima (the ship)
 	double q = si->GetDynPressure (), load = std::hypot (Chan (f.ship, "load"), Chan (f.ship, "loadz"));
 	if (q > f.maxQ) f.maxQ = q, f.tMaxQ = t;
-	// (the felt load comes from the velocity's change over a step: a step that changes length with
-	// the time acceleration shows a jump that is not a load)
-	if (f.warpSettle > 0) f.warpSettle--;
-	else if (f.lifted || !f.startedLanded) if (load > f.maxLoad) f.maxLoad = load, f.tMaxLoad = t;
+	if (f.lifted || !f.startedLanded) if (load > f.maxLoad) f.maxLoad = load, f.tMaxLoad = t;
 	f.maxAlt = std::max (f.maxAlt, si->GetAltitude ());
 	f.maxTemp = std::max (f.maxTemp, SkinTemp (ship));
 	f.maxSpeed = std::max (f.maxSpeed, OrbSpeed (si));
@@ -793,6 +846,20 @@ void Notes ()
 	}
 }
 
+void Write (uint32_t vessel, uint32_t n, const std::vector<float> &out)
+{
+	uint32_t hdr[2] = { vessel, n };
+	double t = Now ();
+	gzwrite (S.f.data, hdr, sizeof(hdr));
+	gzwrite (S.f.data, &t, sizeof(t));
+	// (the values' bytes by plane: every value's first byte, then their second ...: the
+	// exponents side by side compress far better)
+	std::vector<unsigned char> b (4 * out.size ());
+	const unsigned char *p = (const unsigned char*)out.data ();
+	for (size_t k = 0; k < out.size (); k++) for (int j = 0; j < 4; j++) b[j * out.size () + k] = p[4 * k + j];
+	gzwrite (S.f.data, b.data (), (unsigned)b.size ());
+}
+
 void Sample (Track &k)
 {
 	Flight &f = S.f;
@@ -802,6 +869,23 @@ void Sample (Track &k)
 	std::vector<float> out;
 	out.reserve (k.cols.size ());
 	auto put = [&](double x) { out.push_back ((float)Fin (x)); };
+	Vessel *ship = Core (f.ship);
+	if (k.member != "ship" && k.docked && ship && !ship->Destroyed ()) { // (docked: what differs from the ship)
+		VECTOR3 th;
+		vi->GetThrustVector (th);
+		put (vi->GetAltitude () - ship->GetModuleInterface ()->GetAltitude ());
+		put (vi->GetMass ()); put (length (th)); put (vi->GetDrag ()); put (vi->GetLift ()); put (SkinTemp (v));
+		put (vi->GetThrusterGroupLevel (THGROUP_MAIN)); put (vi->GetThrusterGroupLevel (THGROUP_RETRO)); put (vi->GetThrusterGroupLevel (THGROUP_HOVER));
+		int flags = 1 | (k.burning ? 2 : 0) | ((vi->GroundContact () || (vi->GetFlightStatus () & 1)) ? 4 : 0);
+		for (char l : k.lost) if (l) flags |= 8;
+		put (flags);
+		for (PROPELLANT_HANDLE ph : k.tanks) {
+			double m = ph ? vi->GetPropellantMaxMass (ph) : 0;
+			put (m > 0 ? vi->GetPropellantMass (ph) / m : 0.0);
+		}
+		if (out.size () == k.dockedCols.size ()) Write ((uint32_t)(&k - f.tracks.data ()), (uint32_t)out.size () | DOCKED_BIT, out);
+		return;
+	}
 	double lng = 0, lat = 0, rad = 0;
 	OBJHANDLE sr = vi->GetEquPos (lng, lat, rad);
 	put (lat * DEG); put (lng * DEG); put (vi->GetAltitude ());
@@ -839,11 +923,7 @@ void Sample (Track &k)
 		put (oapiGetTimeAcceleration ());
 	}
 	if (out.size () != k.cols.size ()) return; // (cannot happen: the columns are made with the same rules)
-	uint32_t hdr[2] = { (uint32_t)(&k - f.tracks.data ()), (uint32_t)out.size () };
-	double t = Now ();
-	std::fwrite (hdr, sizeof(hdr), 1, f.data);
-	std::fwrite (&t, sizeof(t), 1, f.data);
-	std::fwrite (out.data (), sizeof(float), out.size (), f.data);
+	Write ((uint32_t)(&k - f.tracks.data ()), (uint32_t)out.size (), out);
 }
 
 Track MakeTrack (Vessel *v, const std::string &member)
@@ -861,6 +941,10 @@ Track MakeTrack (Vessel *v, const std::string &member)
 		if (def && i >= def->tanks.size ()) continue; // (the stack's command tank: not the ship's)
 		k.cols.push_back ("tank:" + id);
 		k.tanks.push_back (vi->GetPropellantHandleByIndex (i));
+	}
+	if (member != "ship") {
+		for (const char *c : DOCKED_COLS) k.dockedCols.push_back (c);
+		for (const auto &c : k.cols) if (c.compare (0, 5, "tank:") == 0) k.dockedCols.push_back (c);
 	}
 	if (member == "ship") for (const char *c : SHIP_COLS) k.cols.push_back (c);
 	double lng = 0, lat = 0, rad = 0;
@@ -914,6 +998,46 @@ void Staging (Flight &f, const vdef::stack::Stack &stack)
 		if (k.member == "ship" || k.ignite < 0) continue;
 		for (const auto &o : f.tracks)
 			if (&o != &k && o.member != "ship" && o.ignite == k.ignite && o.separate > k.separate) k.parallel = true;
+	}
+}
+
+// the bars' titles and colours: the Stages workbench's stage groups (StageModel), each
+// under its own title (a member's meta.title, "<ship's title>: " left off), the
+// workbench's generic name ("Stage 1", "Boosters") only for an untitled one, in the
+// workbench's colour (StageModel's ColourRgb, by Group::colour: the cards' own)
+
+std::string OwnTitle (std::string t, const std::string &shipTitle)
+{
+	if (!shipTitle.empty () && t.size () > shipTitle.size () && t.compare (0, shipTitle.size (), shipTitle) == 0) {
+		size_t k = shipTitle.size ();
+		while (k < t.size () && (t[k] == ':' || t[k] == '-' || t[k] == ' ' || t[k] == ',')) k++;
+		if (k > shipTitle.size () && k < t.size ()) t = t.substr (k);
+	}
+	if (!t.empty () && t[0] >= 'a' && t[0] <= 'z') t[0] = (char)(t[0] - 'a' + 'A');
+	return t;
+}
+
+void Titles (Flight &f, const vdef::VesselDef &def)
+{
+	std::map<std::string, const vdef::VesselDef*> members;
+	for (const auto &k : f.tracks)
+		if (k.member != "ship") if (const vdef::VesselDef *d = generic_vessel::DefOf (k.h)) members[k.member] = d;
+	stages::Model m = stages::Build (def, members); // (its pointers live only here: the members may go)
+	for (auto &k : f.tracks) {
+		const vdef::VesselDef *d = generic_vessel::DefOf (k.h);
+		std::string own = d ? d->meta.title : std::string ();
+		if (!m.Staged ()) { k.barTitle = "Fuel", k.rgb = stages::ColourRgb (0); continue; } // (one vessel: its fuel; [stages] StageModel's palette)
+		int g = m.GroupOfMember (k.member);
+		if (g < 0 || g >= (int)m.groups.size ()) { k.barTitle = own.empty () ? k.member : OwnTitle (own, f.title); continue; }
+		const stages::Group &G = m.groups[g];
+		k.group = g;
+		k.side = !G.axial && !G.ship;
+		k.rgb = stages::ColourRgb (G.colour); // [stages] (StageModel's palette)
+		if (own.empty ()) k.barTitle = G.title;
+		else {
+			k.barTitle = k.member == "ship" ? own : OwnTitle (own, f.title);
+			if (G.pieces.size () > 1) k.barTitle += " x" + std::to_string (G.pieces.size ());
+		}
 	}
 }
 
@@ -1013,6 +1137,7 @@ void Begin ()
 	}
 	for (const auto &a : def->actions) for (const auto &e : a.effects) if (e.op == "stage") f.nextKey = a.keys.empty () ? "" : a.keys[0];
 	Staging (f, stack);
+	Titles (f, *def);
 	// where it stands, the goals
 	VESSEL *si = ship->GetModuleInterface ();
 	f.startedLanded = (si->GetFlightStatus () & 1) != 0;
@@ -1051,6 +1176,20 @@ void Begin ()
 	start["body"] = nm;
 	f.head["start"] = start;
 	f.head["sampleRate"] = 1.0 / SAMPLE_DT;
+	{ // the card's stage bars: their titles and colours (the Stages workbench's groups)
+		json st = json::array ();
+		std::map<int, size_t> seen;
+		for (const auto &k : f.tracks) {
+			if (k.group >= 0 && seen.count (k.group)) { st[seen[k.group]]["members"].push_back (k.member); continue; }
+			char rgb[8];
+			snprintf (rgb, sizeof(rgb), "#%06X", k.rgb & 0xFFFFFF);
+			json x;
+			x["title"] = k.barTitle, x["colour"] = rgb, x["members"] = json::array ({ k.member });
+			if (k.group >= 0) seen[k.group] = st.size ();
+			st.push_back (x);
+		}
+		f.head["stages"] = st;
+	}
 	f.head["fromRestart"] = false;
 	fs::copy_file (scn, f.dir + "/start.scn", fs::copy_options::overwrite_existing, ec);
 	Resumed (f, scn);
@@ -1060,9 +1199,9 @@ void Begin ()
 		for (int n : pruned) pr.push_back (n);
 		f.head["pruned"] = pr;
 	}
-	f.data = std::fopen ((f.dir + "/data.bin").c_str (), "wb");
+	f.data = gzopen ((f.dir + "/data.bin").c_str (), "wb6");
 	if (!f.data) { LOGOUT_ERR ("Flight log: cannot write %s/data.bin", f.dir.c_str ()); return; }
-	std::fwrite (flightfolder::MAGIC, 1, 8, f.data);
+	gzwrite (f.data, flightfolder::MAGIC, 8);
 	f.active = true;
 	f.live = Live ();
 	f.live.number = f.number;
@@ -1094,7 +1233,7 @@ void Finish ()
 	f.facts.ended = true;
 	f.facts.t = f.simt - f.t0;
 	Event ("end", Find (f.ship), {{"outcome", Outcome ()}});
-	if (f.data) { std::fclose (f.data); f.data = nullptr; }
+	if (f.data) { gzclose (f.data); f.data = nullptr; }
 	WriteJson (true);
 	LOGOUT ("Flight log: test flight %d ended (%s), %.1f s; delta-v delivered %.1f m/s = gained %.1f + gravity %.1f + drag %.1f + steering %.1f",
 		f.number, Outcome ().c_str (), f.simt - f.t0, f.dvDel, f.dvGain, f.dvGrav, f.dvDrag, f.dvSteer);
@@ -1158,7 +1297,7 @@ void Step ()
 		if (f.nextSample <= t + 1e-6) f.nextSample = t + SAMPLE_DT; // (large steps: time acceleration)
 	}
 	if (t >= f.nextLive) { UpdateLive (); f.nextLive = t + LIVE_DT; }
-	if (t >= f.nextFlush) { std::fflush (f.data); f.nextFlush = t + 1.0; }
+	if (t >= f.nextFlush) { gzflush (f.data, Z_SYNC_FLUSH); f.nextFlush = t + 5.0; } // (a log readable up to here if Orbiter stops)
 	if (t >= f.nextWrite) { WriteJson (false); f.nextWrite = t + 5.0; }
 }
 

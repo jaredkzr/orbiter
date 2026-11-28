@@ -35,9 +35,8 @@ namespace {
 	namespace vs = vdef::stack;
 
 	// the groups' colours: the ship cyan, then amber, green, violet, rose, yellow
-	const unsigned PAL[] = { 0x4FC3F7, 0xF2A33A, 0x6FD08C, 0xB48CF2, 0xF27BA8, 0xE8D25A };
-	ImU32 GCol (int i, float a = 1.0f) { return ImGui::ColorConvertFloat4ToU32 (ui::Srgb (PAL[(i < 0 ? 0 : i) % 6], a)); }
-	ImVec4 GColV (int i, float a = 1.0f) { return ui::Srgb (PAL[(i < 0 ? 0 : i) % 6], a); }
+	ImU32 GCol (int i, float a = 1.0f) { return ImGui::ColorConvertFloat4ToU32 (ui::Srgb (ColourRgb (i), a)); }
+	ImVec4 GColV (int i, float a = 1.0f) { return ui::Srgb (ColourRgb (i), a); }
 
 	struct UiState {
 		int selStep = -1, selGroup = -1;
@@ -837,9 +836,16 @@ namespace {
 			ImGui::EndDisabled ();
 			uianchor::SetItem ("hangar.test.run");
 			if (!canTest && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip ("%s", why.c_str());
+			// the throttle an ignition step burns at, briefly
+			ImGui::BeginDisabled (!canTest);
+			float thr = TestThrottle () * 100.0f;
+			if (ui::Slider ("##testthr", &thr, 0.0f, 100.0f, "throttle %.0f %%")) TestThrottle () = thr / 100.0f;
+			uianchor::SetItem ("hangar.test.throttle");
+			ImGui::EndDisabled ();
 			ImGui::PushTextWrapPos (0);
-			ui::TextDim ("%s", canTest ? "In the orbit hangar the pieces really part and drift (throttle closed: nothing burns); \"Back where it stood\" puts the stack together again."
-				: why.c_str());
+			char note[256];
+			snprintf (note, sizeof(note), "In the orbit hangar the pieces really part and drift; an ignition step burns %.0f s at this throttle, then all is shut down. \"Back where it stood\" puts the stack together again.", BURN_TIME);
+			ui::TextDim ("%s", canTest ? note : why.c_str());
 			ImGui::PopTextWrapPos ();
 			if (!canTest && h.env != ORBIT && !m.steps.empty ()) {
 				if (ui::SecondaryButton (ICON_LC_ORBIT "  Move the hangar to orbit", ImVec2(-FLT_MIN, 0))) MoveTo (ORBIT);

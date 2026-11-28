@@ -59,6 +59,9 @@ namespace {
 		bool testing = false, ran = false;
 		int single = -1, next = 0;
 		double testT = 0, idle = 0;
+		float throttle = 1.0f;     // the tests' throttle (an ignition step burns at it)
+		bool burnPending = false;  // the step run ignites: a brief burn once its effects are done
+		double burnLeft = 0;       // [s] the brief burn's time left
 		std::string status;
 		bool fromValid = false, backPending = false;
 		VESSELSTATUS2 from;
@@ -337,6 +340,29 @@ std::string SpawnClass ()
 
 const vdef::VesselDef &SpawnDef () { return S().spawnDef; }
 
+bool CardIsStack ()
+{
+	State &s = S();
+	return s.active == 0 && s.model.Staged () && s.mode == State::HELD;
+}
+
+const Figures &CardFigures (const Figures &own)
+{
+	State &s = S();
+	if (!CardIsStack ()) return own;
+	// the whole stack on the pad: its mass, its delta-v (vacuum) and its TWR at lift-off (the burn on paper)
+	static Figures f;
+	f = own;
+	const Model &m = s.model;
+	f.dry = f.fuel = 0;
+	for (const auto &p : m.pieces) if (p.placed && p.def) f.dry += p.dry, f.fuel += p.fuel;
+	f.full = m.burn.padMass > 0 ? m.burn.padMass : f.dry + f.fuel;
+	f.dv = m.burn.dvVac;
+	f.hasMain = !m.burn.phases.empty ();
+	f.twrMain = m.burn.twrLiftoff;
+	return f;
+}
+
 bool SpawnCg (Vec3 &cg)
 {
 	State &s = S();
@@ -555,6 +581,7 @@ void StartTest (int step)
 	s.mode = State::REAL;
 	s.testing = true;
 	s.single = step, s.next = 0, s.ran = false;
+	s.burnPending = false, s.burnLeft = 0;
 	s.testT = s.idle = 0;
 	s.status = "The real stack: made and docked";
 	h.respawn = true;
@@ -575,6 +602,7 @@ void EndTest ()
 }
 
 bool Testing () { return S().mode == State::REAL; }
+float &TestThrottle () { return S().throttle; }
 const std::string &TestStatus () { return S().status; }
 
 void AfterFrame ()
@@ -603,10 +631,37 @@ void AfterFrame ()
 		return n;
 	};
 	if (st->Running ()) { s.idle = 0; return; }
+	// an ignition step: its engines at the set throttle for BURN_TIME, then shut down
+	// (the stages lit follow the ship's throttle; pieces apart keep theirs: all cut)
+	auto ignites = [&](int i) {
+		if (i < 0 || i >= (int)s.model.steps.size ()) return false;
+		for (const auto &e : s.model.steps[i].effects) if (e.op == "ignite") return true;
+		return false;
+	};
+	if (s.burnPending) {
+		s.burnPending = false;
+		v->GetModuleInterface ()->SetThrusterGroupLevel (THGROUP_MAIN, s.throttle);
+		s.burnLeft = BURN_TIME;
+		LOGOUT ("Creator: test: a %.0f s burn at %.0f %% throttle", BURN_TIME, s.throttle * 100.0);
+		return;
+	}
+	if (s.burnLeft > 0) {
+		s.burnLeft -= td.SimDT;
+		if (s.burnLeft > 0) return;
+		std::string pre = std::string (v->Name ()) + "-";
+		for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+			Vessel *x = g_psys->GetVessel (i);
+			if (x != v && strncmp (x->Name (), pre.c_str(), pre.size ())) continue;
+			VESSEL *xi = x->GetModuleInterface ();
+			for (THGROUP_TYPE g : { THGROUP_MAIN, THGROUP_RETRO, THGROUP_HOVER }) xi->SetThrusterGroupLevel (g, 0.0);
+		}
+		LOGOUT ("Creator: test: the burn ends");
+		s.idle = 0;
+	}
 	s.idle += td.SimDT;
 	if (s.single >= 0) {
 		if (!s.ran) {
-			if (st->RunStep (s.single)) { s.status = label (s.single); LOGOUT ("Creator: test: %s", s.status.c_str()); }
+			if (st->RunStep (s.single)) { s.status = label (s.single); s.burnPending = ignites (s.single) && s.throttle > 0; LOGOUT ("Creator: test: %s", s.status.c_str()); }
 			s.ran = true, s.idle = 0;
 		} else if (s.idle > 4.0) {
 			s.testing = false;
@@ -617,7 +672,7 @@ void AfterFrame ()
 		return;
 	}
 	if (s.next < st->Steps () && (s.next == 0 || s.idle > 2.5)) {
-		if (st->RunStep (s.next)) { s.status = label (s.next); LOGOUT ("Creator: test: %s", s.status.c_str()); }
+		if (st->RunStep (s.next)) { s.status = label (s.next); s.burnPending = ignites (s.next) && s.throttle > 0; LOGOUT ("Creator: test: %s", s.status.c_str()); }
 		s.next++;
 		s.idle = 0;
 	} else if (s.next >= st->Steps () && s.idle > 3.0) {

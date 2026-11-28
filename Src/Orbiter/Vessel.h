@@ -242,6 +242,7 @@ class Vessel: public VesselBase {
 	friend class GenericVessel;
 	friend class vfx::VesselFx; // (fx lane)
 	friend class VesselStack; // [stacks] (VesselStack.cpp)
+	friend class StandHold; // [stages] (StandHold.cpp: a ship held on a launch stand)
 
 public:
 	Vessel (const PlanetarySystem *psys, const char *_name, const char *_classname, const VESSELSTATUS &status);
@@ -1225,6 +1226,7 @@ public:
 
 	inline SuperVessel *SuperStruct() const { return supervessel; }
 	inline VesselStack *StackRt() const { return stack_rt; } // [stages] (the hangar's tests: Creator/StagesSession.cpp)
+	bool standHold = false; // [stages] held on a launch stand (StandHold.cpp): landed, it does not take off whatever its forces
 	inline void SetSuperStruct (SuperVessel *sv) { supervessel = sv; }
 
 	bool GetSuperStructCG (Vector &cg) const;

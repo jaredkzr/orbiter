@@ -160,6 +160,9 @@ namespace stages {
 	std::string StepSummary (const Model &m, const vdef::stack::Step &s);
 	/// A step's effect in words ("Separate sep1 (stage 1 leaves)")
 	std::string EffectText (const Model &m, const vdef::stack::Effect &e);
+	/// A group's colour (Group::colour) as sRGB 0xRRGGBB: the ship cyan, then amber,
+	/// green, violet, rose, yellow (repeating) - the cards', brackets' and strip's
+	unsigned ColourRgb (int colour);
 	/// A group's name for a member id ("Stage 1", "Boosters"; "the ship")
 	std::string NameOf (const Model &m, const std::string &member);
 

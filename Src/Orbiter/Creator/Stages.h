@@ -81,6 +81,10 @@ namespace stages {
 	std::string SpawnClass ();
 	/// The definition the spawned vessel is made from (the preview ...)
 	const vdef::VesselDef &SpawnDef ();
+	/// The figures card: the whole stack while its ship is in hand (mass, delta-v, TWR at
+	/// lift-off: the burn on paper), else the document's own
+	const Figures &CardFigures (const Figures &own);
+	bool CardIsStack ();
 	/// The spawned vessel's design-frame CG differs from H().doc's (the preview): it
 	bool SpawnCg (Vec3 &cg);
 	/// The box of everything held (design frame of the ship), for framing
@@ -114,6 +118,9 @@ namespace stages {
 	/// Back to the held preview, where it stood
 	void EndTest ();
 	bool Testing ();
+	/// The tests' throttle (0..1): an ignition step burns at it for BURN_TIME, then all is shut down
+	float &TestThrottle ();
+	constexpr double BURN_TIME = 2.0;
 	const std::string &TestStatus ();
 	/// For the input tests: the tree's description is logged ("Creator: stages tree <hash>")
 	void LogTree (const char *when);
