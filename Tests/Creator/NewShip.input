@@ -7,6 +7,9 @@
 timeout 60
 waitfor @creator.new
 click @creator.new
+# [build] (the dialog opens on "From parts")
+waitfor @creator.new.from.mesh
+click @creator.new.from.mesh
 waitfor @creator.new.search
 click @creator.new.search
 text ShuttlePB

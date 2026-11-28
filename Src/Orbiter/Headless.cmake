@@ -238,6 +238,20 @@ list(APPEND creator_src
 	Creator/StagesSession.cpp
 	Creator/StagesUI.cpp
 )
+# [catalogue] the kit catalogue and kit model (design 5, M2b)
+list(APPEND creator_src
+	Creator/KitCatalogue.cpp
+	Creator/KitModel.cpp
+	Creator/KitSession.cpp
+	# [build] the Build workbench (design 5, M3)
+	Creator/Build.cpp
+	Creator/BuildUI.cpp
+)
+# [shapes] the shape generators (design 5, M4a) and the kit model's shapes
+list(APPEND creator_src
+	ShapeGen.cpp
+	Creator/KitShapes.cpp
+)
 list(APPEND headless_src ${creator_src})
 
 # The simulation core is a shared library, so that plugin modules and tests

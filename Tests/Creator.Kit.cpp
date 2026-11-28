@@ -1,0 +1,461 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// [catalogue] Creator mode's kit catalogue and kit model (Src/Orbiter/Creator/Kit.h,
+// design 5 M2b), on the stock kit's five pilot parts (Parts/Stock):
+// - the catalogue reads every type with its sizes and looks;
+// - the pilot ship assembled through the model equals the golden definition
+//   Tests/Kit/KitPilot/vessel.def (written by Utils/PartKit/pilotdef.py, which
+//   follows the same rules);
+// - a size change moves what hangs from the part and rebuilds the elements, and
+//   changing back gives the golden again;
+// - removing a part takes what hangs from it and its elements;
+// - edited fields are tagged, kept through a rebuild, and go back to the kit's;
+// - Save's copy fills in a ship whose parts name only their kit type and size;
+// - a newer kit is offered, and taken only when asked, edits kept.
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include "Creator/Kit.h"
+#include "Creator/Model.h"
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+using namespace creator;
+using Catch::Matchers::WithinAbs;
+using vdef::Vec3;
+
+namespace {
+	const kit::Catalogue &Cat ()
+	{
+		static kit::Catalogue c;
+		static bool loaded = false;
+		if (!loaded) {
+			std::vector<std::string> problems;
+			REQUIRE (c.Load (SOURCE_DIR, &problems));
+			for (auto &p : problems) WARN (p);
+			loaded = true;
+		}
+		return c;
+	}
+	vdef::VesselDef Golden ()
+	{
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitPilot/vessel.def", d, f));
+		return d;
+	}
+	// a definition as plain JSON (key order not counted; 1 == 1.0)
+	nlohmann::json Plain (const vdef::VesselDef &d) { return nlohmann::json::parse (vdef::ToJson (d).dump ()); }
+	void RequireEqual (const vdef::VesselDef &a, const vdef::VesselDef &b)
+	{
+		nlohmann::json ja = Plain (a), jb = Plain (b);
+		nlohmann::json diff = nlohmann::json::diff (jb, ja);
+		std::string s = diff.dump ();
+		if (s.size () > 4000) s = s.substr (0, 4000) + " ...";
+		INFO ("the model's against the golden (JSON patch): " + s);
+		REQUIRE (ja == jb);
+	}
+	const double LEG_Z = 0.75, LEG_AZ[4] = { 112.5, 22.5, 292.5, 202.5 }; // (as pilotdef.py)
+
+	// the pilot ship, assembled as the Build workbench would: tank, engine under it, decoupler and pod
+	// on top, four legs on the tank's aft skirt
+	vdef::VesselDef Pilot ()
+	{
+		const kit::Catalogue &c = Cat ();
+		vdef::VesselDef d;
+		d.className = "KitPilot";
+		d.meta.title = "Kit pilot ship";
+		d.meta.description = "The five pilot parts of the stock kit: crew pod, stack decoupler, 3.0 m tank, large kerosene engine, four landing legs";
+		d.meta.author = "Utils/PartKit/pilotdef.py";
+		std::string err;
+		kit::Attach a;
+		REQUIRE (kit::AddPart (d, c, { "Stock/tank", "30x06", "painted", "tank" }, a, &err) == "tank");
+		a.mode = kit::Attach::NODE;
+		a.parent = "tank"; a.parentNode = "aft";
+		REQUIRE (kit::AddPart (d, c, { "Stock/engine_kero_l", "30", "", "engine" }, a, &err) == "engine");
+		a.parentNode = "fwd";
+		REQUIRE (kit::AddPart (d, c, { "Stock/decoupler", "20", "", "decoupler" }, a, &err) == "decoupler");
+		a.parent = "decoupler";
+		REQUIRE (kit::AddPart (d, c, { "Stock/pod", "20", "", "pod" }, a, &err) == "pod");
+		kit::Attach s;
+		s.mode = kit::Attach::SURFACE;
+		s.parent = "tank";
+		for (int i = 0; i < 4; i++) {
+			double az = LEG_AZ[i] * 3.14159265358979323846 / 180.0;
+			s.pos = Vec3{ 1.5 * std::cos (az), 1.5 * std::sin (az), LEG_Z };
+			s.normal = Vec3{ std::cos (az), std::sin (az), 0 };
+			std::string id = "leg" + std::to_string (i + 1);
+			INFO (err);
+			REQUIRE (kit::AddPart (d, c, { "Stock/leg", "l", "", id, "legs" }, s, &err) == id);
+		}
+		return d;
+	}
+	const vdef::Part &P (const vdef::VesselDef &d, const char *id) { const vdef::Part *p = d.FindPart (id); REQUIRE (p); return *p; }
+	const vdef::Tank &T (const vdef::VesselDef &d, const char *id) { const vdef::Tank *t = d.FindTank (id); REQUIRE (t); return *t; }
+}
+
+TEST_CASE ("The catalogue reads the kit's types, sizes and looks", "[catalogue]")
+{
+	const kit::Catalogue &c = Cat ();
+	for (const char *t : { "Stock/pod", "Stock/decoupler", "Stock/tank", "Stock/engine_kero_l", "Stock/leg" }) {
+		INFO (t);
+		REQUIRE (c.Find (t));
+	}
+	const kit::Type &tank = *c.Find ("Stock/tank");
+	CHECK (tank.category == "Tanks");
+	CHECK (tank.version >= 1);
+	CHECK (tank.sizes.size () >= 3);
+	CHECK (tank.FindSize ("30x12"));
+	CHECK (tank.DefaultLook () == "painted");
+	CHECK (tank.HasLook ("insulated"));
+	// a look's values chosen (perLook)
+	auto e = c.Entry (tank, "30x06", "insulated");
+	CHECK (e["mesh"] == "Kit/Stock/tank_30x06_i");
+	CHECK (e["mass"].get<double> () > c.Entry (tank, "30x06", "painted")["mass"].get<double> ());
+	CHECK (c.Entry (tank, "nosuch").is_null ());
+	CHECK (c.Density ("Stock", "kerosene") > 900);
+	CHECK (c.Family (*c.Find ("Stock/engine_kero_l"), c.Entry (*c.Find ("Stock/engine_kero_l"), "30"))["ispVac"] == 340);
+	CHECK (c.Find ("Stock/leg")->DefaultLook ().empty ());
+	// (a type added to the catalogue: anything the format describes)
+	kit::Catalogue x;
+	std::string err;
+	CHECK_FALSE (x.AddType ("Mine", nlohmann::ordered_json::parse ("{\"type\": \"t\"}"), &err));
+	CHECK (x.AddType ("Mine", nlohmann::ordered_json::parse ("{\"type\": \"t\", \"version\": 3, \"sizes\": [{\"id\": \"a\"}]}"), &err));
+	CHECK (x.Find ("Mine/t")->version == 3);
+}
+
+TEST_CASE ("The pilot ship assembled through the model equals the golden definition", "[catalogue]")
+{
+	vdef::VesselDef d = Pilot ();
+	if (const char *w = getenv ("CREATOR_KIT_WRITE")) vdef::WriteFile (w, d); // (to compare by eye)
+	RequireEqual (d, Golden ());
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL (vdef::ToString (x));
+	// every element carries the part it came from
+	for (auto &t : d.thrusters) CHECK (t.extra.contains ("from"));
+	for (auto &t : d.tanks) CHECK (t.extra.contains ("from"));
+	for (auto &a : d.animations) CHECK (a.extra.contains ("from"));
+	CHECK (d.cockpit.cameraExtra.contains ("from"));
+}
+
+TEST_CASE ("A size change moves what hangs from the part and rebuilds the elements", "[catalogue]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = Pilot ();
+	const double cap0 = T (d, "main").capacity;
+	const Vec3 leg0 = P (d, "leg3").pos, legRot0 = P (d, "leg3").rot;
+	std::string err;
+	REQUIRE (kit::SetSize (d, c, "tank", "30x12", &err));
+	CHECK (P (d, "tank").mesh == "Kit/Stock/tank_30x12_p");
+	CHECK_THAT (P (d, "tank").mass, WithinAbs (c.Entry (*c.Find ("Stock/tank"), "30x12", "painted")["mass"].get<double> (), 1e-9));
+	// above the tank: moved up by 6 m; below it and on it: where they were
+	CHECK_THAT (P (d, "decoupler").pos[2], WithinAbs (12.0, 1e-9));
+	CHECK_THAT (P (d, "pod").pos[2], WithinAbs (12.26, 1e-9));
+	CHECK (P (d, "engine").pos == Vec3{ 0, 0, 0 });
+	CHECK (P (d, "leg3").pos == leg0);
+	CHECK (P (d, "leg3").rot == legRot0);
+	// the elements made again: the store holds the longer tank's propellant, ids kept, the attitude
+	// groups worked out about the new centre of gravity, the pod's jets placed with it
+	CHECK (T (d, "main").capacity > 2 * cap0);
+	CHECK (d.FindThruster ("main"));
+	CHECK (d.FindThruster ("main")->tank == "main");
+	CHECK (d.groups.main == std::vector<std::string>{ "main" });
+	CHECK (d.groups.rcs.at ("pitchup").size () == 4);
+	vdef::VesselDef r = vdef::Resolved (d);
+	CHECK_THAT (r.FindThruster ("r1a")->pos[2], WithinAbs (12.26 + 0.4501, 1e-6));
+	CHECK (*d.size > *Golden ().size);
+	// ] and [ step through the sizes; back to the medium tank: the golden ship again
+	REQUIRE (kit::StepSize (d, c, "tank", -1, &err));
+	CHECK (kit::KitType (d, "tank") == "Stock/tank");
+	RequireEqual (d, Golden ());
+	// a look: the insulated tank (hydrogen: a store of its own, the kerosene engine without one)
+	REQUIRE (kit::SetLook (d, c, "tank", "insulated", &err));
+	CHECK (P (d, "tank").mesh == "Kit/Stock/tank_30x06_i");
+	CHECK (d.FindTank ("main"));
+	CHECK (d.FindThruster ("main")->tank.empty ());
+	CHECK_FALSE (kit::SetSize (d, c, "tank", "99x99", &err));
+	CHECK (kit::SetSize (d, c, "leg1", "s", &err)); // (a small leg: its foot nearer)
+	CHECK (P (d, "leg1").mesh == "Kit/Stock/leg_s");
+}
+
+TEST_CASE ("Removing a part takes what hangs from it and its elements", "[catalogue]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = Pilot ();
+	auto gone = kit::RemovePart (d, c, "decoupler");
+	CHECK (gone == std::vector<std::string>{ "decoupler", "pod" });
+	CHECK (d.parts.size () == 6);
+	CHECK_FALSE (d.FindTank ("rcs"));
+	CHECK (d.thrusters.size () == 1);
+	CHECK (d.groups.rcs.empty ());
+	CHECK (d.cockpit.cameraPart.empty ());
+	CHECK (d.lights.empty ());
+	CHECK (d.FindAnimation ("deploy"));
+	// the legs: their touchdown points, animation and action go with the last of them
+	for (const char *l : { "leg1", "leg2", "leg3" }) kit::RemovePart (d, c, l);
+	CHECK (d.gear.sets.size () == 2);
+	kit::RemovePart (d, c, "leg4");
+	CHECK_FALSE (d.FindAnimation ("deploy"));
+	CHECK_FALSE (d.FindAction ("gear"));
+	REQUIRE (d.gear.sets.size () == 1);
+	CHECK (d.gear.sets[0].id == "base");
+	// a user's own element stays
+	vdef::Thruster mine;
+	mine.id = "mine"; mine.thrust = 10; mine.isp = 3000;
+	d.thrusters.push_back (mine);
+	d.groups.main.push_back ("mine");
+	kit::RemovePart (d, c, "engine");
+	CHECK (d.thrusters.size () == 1);
+	CHECK (d.groups.main == std::vector<std::string>{ "mine" });
+}
+
+TEST_CASE ("Edited fields are tagged, kept through rebuilds, and go back to the kit's", "[catalogue]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = Pilot ();
+	CHECK (kit::TrackEdits (d, c) == 0); // (as made: nothing edited)
+	// the author edits the tank's mass and the engine's thrust (as the inspector does)
+	const_cast<vdef::Part *> (d.FindPart ("tank"))->mass = 1500;
+	for (auto &t : d.thrusters) if (t.id == "main") t.thrust = 900000;
+	for (auto &t : d.tanks) if (t.id == "rcs") t.initial = 0.5; // (not a kit value: kept, no tag)
+	CHECK (kit::TrackEdits (d, c) == 2);
+	CHECK (kit::Edited (d, "parts/tank") == std::vector<std::string>{ "mass" });
+	CHECK (kit::Edited (d, "thrusters/main") == std::vector<std::string>{ "thrust" });
+	// kept through a size change (and the rebuild)
+	std::string err;
+	REQUIRE (kit::SetSize (d, c, "tank", "30x03", &err));
+	CHECK (P (d, "tank").mass == 1500);
+	CHECK (d.FindThruster ("main")->thrust == 900000);
+	CHECK (T (d, "rcs").initial == 0.5);
+	REQUIRE (kit::SetSize (d, c, "tank", "30x06", &err));
+	// back to the kit's values
+	REQUIRE (kit::BackToKit (d, c, "parts/tank", "mass"));
+	CHECK (P (d, "tank").mass == 1140);
+	CHECK (kit::Edited (d, "parts/tank").empty ());
+	REQUIRE (kit::BackToKit (d, c, "thrusters/main"));
+	CHECK (d.FindThruster ("main")->thrust == 1100000);
+	for (auto &t : d.tanks) if (t.id == "rcs") t.initial = 1.0;
+	RequireEqual (d, Golden ());
+}
+
+TEST_CASE ("Save copies the kit's values into a ship that names only its parts", "[catalogue]")
+{
+	const kit::Catalogue &c = Cat ();
+	// the pilot ship written by hand, tersely: each part its kit type, size and place
+	std::string text = R"({ "format": 1, "class": "KitPilot",
+		"meta": { "title": "Kit pilot ship", "description": "The five pilot parts of the stock kit: crew pod, stack decoupler, 3.0 m tank, large kerosene engine, four landing legs", "author": "Utils/PartKit/pilotdef.py" },
+		"parts": [
+			{ "id": "tank", "kit": { "type": "Stock/tank", "size": "30x06", "look": "painted" } },
+			{ "id": "engine", "attach": { "to": "tank", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/engine_kero_l", "size": "30" } },
+			{ "id": "decoupler", "attach": { "to": "tank", "node": "fwd", "at": "aft" }, "kit": { "type": "Stock/decoupler", "size": "20" } },
+			{ "id": "pod", "attach": { "to": "decoupler", "node": "fwd", "at": "aft" }, "kit": { "type": "Stock/pod" } })";
+	for (int i = 0; i < 4; i++) {
+		double az = LEG_AZ[i] * 3.14159265358979323846 / 180.0;
+		char buf[512];
+		snprintf (buf, sizeof (buf), R"(, { "id": "leg%d", "attach": { "to": "tank", "surface": { "pos": [%.5f, %.5f, 0.75], "normal": [%.6f, %.6f, 0] } }, "kit": { "type": "Stock/leg", "size": "l", "sym": "legs" } })",
+			i + 1, 1.5 * std::cos (az), 1.5 * std::sin (az), std::cos (az), std::sin (az));
+		text += buf;
+	}
+	text += "] }";
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::Parse (text, d, f));
+	std::vector<std::string> notes;
+	CHECK (kit::CopyKitValues (d, c, &notes) == 8);
+	CHECK (notes.empty ());
+	RequireEqual (d, Golden ());
+	// a type that is not installed: noted, the part left as the ship has it
+	d.parts[0].extra["kit"]["type"] = "Gone/tank";
+	CHECK (kit::CopyKitValues (d, c, &notes) == 0);
+	CHECK (notes.size () == 1);
+	CHECK (d.FindTank ("main")); // (its elements kept: nothing can make them again)
+}
+
+TEST_CASE ("A newer kit is offered and taken only when asked", "[catalogue]")
+{
+	kit::Catalogue c = Cat ();
+	vdef::VesselDef d = Pilot ();
+	CHECK (kit::NewerKit (d, c).empty ());
+	// the kit's tank revised: version 2, the medium tank heavier
+	nlohmann::ordered_json tf = c.Find ("Stock/tank")->data;
+	tf["version"] = 2;
+	for (auto &s : tf["sizes"]) if (s["id"] == "30x06") s["mass"]["painted"] = 1200;
+	REQUIRE (c.AddType ("Stock", tf));
+	// unchanged until asked
+	kit::Rewire (d, c);
+	CHECK (P (d, "tank").mass == 1140);
+	CHECK (kit::TrackEdits (d, c) == 0); // (an older part's values are not edits)
+	auto nw = kit::NewerKit (d, c);
+	REQUIRE (nw.size () == 1);
+	CHECK (nw[0].part == "tank");
+	CHECK (nw[0].has == 1);
+	CHECK (nw[0].installed == 2);
+	CHECK (nw[0].fields == std::vector<std::string>{ "mass" });
+	// taken: the newer values, the version; an edited field kept
+	vdef::VesselDef e = d;
+	REQUIRE (kit::TakeNewer (d, c) == 1);
+	CHECK (P (d, "tank").mass == 1200);
+	CHECK (P (d, "tank").extra["kit"]["version"] == 2);
+	CHECK (kit::NewerKit (d, c).empty ());
+	const_cast<vdef::Part *> (e.FindPart ("tank"))->mass = 1000;
+	e.parts[0].extra["kit"]["edited"] = { "mass" };
+	REQUIRE (kit::NewerKit (e, c).at (0).fields.empty ());
+	REQUIRE (kit::TakeNewer (e, c) == 1);
+	CHECK (P (e, "tank").mass == 1000);
+}
+
+// [shapes] generated hull shapes in the kit model (Kit.h, "generated hull shapes"; design 5, 3, M4a)
+TEST_CASE ("Shapes are offered, placed, changed, removed and baked like parts", "[shapes]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	const kit::Type *loft = c.Find ("Shapes/loft");
+	REQUIRE (loft);
+	CHECK (kit::IsShapeType (*loft));
+	CHECK (loft->category == "Shapes");
+	CHECK (loft->surface == "host");
+	REQUIRE (c.Find ("Shapes/panel"));
+	CHECK (c.Find ("Shapes/panel")->surface == "attach");
+	CHECK (c.Find ("Stock/tank"));
+	CHECK_FALSE (kit::IsShapeType (*c.Find ("Stock/tank")));
+
+	vdef::VesselDef d;
+	d.className = "ShapeShip";
+	std::string err;
+	// a fuselage (the 3.0 m tube starter) as the root, a kit tank under it, the engine under that
+	kit::Attach root;
+	REQUIRE (kit::AddPart (d, c, { "Shapes/loft", "tube", "", "fuselage" }, root, &err) == "fuselage");
+	CHECK (kit::IsShapePart (d, "fuselage"));
+	const vdef::Part *f = d.FindPart ("fuselage");
+	REQUIRE (f);
+	CHECK (f->mesh.rfind ("gen/loft-", 0) == 0);
+	CHECK (f->mass > 0);
+	CHECK (f->collision == "hulls");
+	REQUIRE (f->nodes.size () == 2);
+	nlohmann::json k = f->extra["kit"];
+	CHECK (k["shape"] == "loft");
+	CHECK (k["params"]["aft"]["fit"] == 3.0);
+	CHECK_FALSE (k.contains ("type"));
+	kit::Attach a;
+	REQUIRE (kit::Suggest (d, c, { "Stock/tank", "30x06", "painted" }, a));
+	CHECK (a.parent == "fuselage");
+	CHECK (a.parentNode == "aft");
+	REQUIRE (kit::AddPart (d, c, { "Stock/tank", "30x06", "painted", "tank" }, a, &err) == "tank");
+	// the tank's forward ring meets the fuselage's aft ring: its forward node at the fuselage's origin
+	const vdef::Part *t = d.FindPart ("tank");
+	REQUIRE (t);
+	CHECK_THAT (t->pos[2], WithinAbs (-6.0, 1e-6));
+	REQUIRE (kit::Suggest (d, c, { "Stock/engine_kero_l", "", "" }, a));
+	REQUIRE (!kit::AddPart (d, c, { "Stock/engine_kero_l", "", "", "engine" }, a, &err).empty ());
+	CHECK (!d.thrusters.empty ());
+
+	// a wing on the fuselage's side, mirrored
+	kit::Attach w;
+	w.mode = kit::Attach::SURFACE;
+	w.parent = "fuselage";
+	w.pos = Vec3{ 1.5, 0, 3.0 };
+	w.normal = Vec3{ 1, 0, 0 };
+	std::vector<std::string> wings = kit::AddParts (d, c, { "Shapes/panel", "wing", "", "wing" }, w, 1, true, &err);
+	REQUIRE (wings.size () == 2);
+	const vdef::Part *wp = d.FindPart ("wing");
+	REQUIRE (wp);
+	// the wing's root at the surface point, its span out along +x, its chord along z
+	CHECK_THAT (wp->pos[0], WithinAbs (1.5, 1e-6));
+	vdef::Placement wpl = vdef::PlacementOf (d, *wp);
+	Vec3 tip = wpl.Apply (Vec3{ 4.5, 0, 0 });
+	CHECK (tip[0] > 5.9);
+	CHECK (d.FindPart (wings[1])->mirrorOf == "wing");
+
+	// a fairing on the fuselage's forward ring: its petals made with it, one symmetry tag
+	kit::Attach fa;
+	fa.mode = kit::Attach::NODE;
+	fa.parent = "fuselage", fa.parentNode = "fwd";
+	REQUIRE (kit::AddPart (d, c, { "Shapes/fairing", "f30", "", "fairing" }, fa, &err) == "fairing");
+	std::vector<std::string> pet = kit::SymGroup (d, "fairing");
+	REQUIRE (pet.size () == 2);
+	const vdef::Part *p2 = d.FindPart (pet[1]);
+	REQUIRE (p2);
+	CHECK (p2->mesh == d.FindPart ("fairing")->mesh);
+	CHECK (p2->parent == "fuselage");
+	CHECK (p2->nodes.empty ());
+	CHECK (p2->extra["kit"]["petal"] == 1);
+	// (the second petal is the first turned half round the fuselage's axis)
+	vdef::Placement pp1 = vdef::PlacementOf (d, *d.FindPart ("fairing")), pp2 = vdef::PlacementOf (d, *p2);
+	Vec3 x1 = pp1.Apply (Vec3{ 1.5, 0, 1 }), x2 = pp2.Apply (Vec3{ 1.5, 0, 1 });
+	CHECK_THAT (x2[0], WithinAbs (-x1[0], 1e-4));
+	CHECK_THAT (x2[2], WithinAbs (x1[2], 1e-4));
+
+	// Save's copy leaves the shapes as they are, says nothing about them
+	vdef::VesselDef before = d;
+	std::vector<std::string> notes;
+	kit::CopyKitValues (d, c, &notes);
+	for (const std::string &n : notes) CHECK (n.find ("fuselage") == std::string::npos);
+	CHECK (d.FindPart ("fuselage")->mesh == before.FindPart ("fuselage")->mesh);
+
+	// a longer fuselage: a new mesh, what hangs from its forward node moves up, the tank stays
+	nlohmann::json p = d.FindPart ("fuselage")->extra["kit"]["params"];
+	p["sections"][1]["at"] = 8.0;
+	std::string oldMesh = d.FindPart ("fuselage")->mesh;
+	REQUIRE (kit::SetShape (d, c, "fuselage", p, &err));
+	CHECK (d.FindPart ("fuselage")->mesh != oldMesh);
+	CHECK_THAT (d.FindPart ("fairing")->pos[2], WithinAbs (8.0, 1e-6));
+	CHECK_THAT (d.FindPart ("tank")->pos[2], WithinAbs (-6.0, 1e-6));
+	REQUIRE (kit::SymGroup (d, "fairing").size () == 2);
+	CHECK_THAT (d.FindPart (kit::SymGroup (d, "fairing")[1])->pos[2], WithinAbs (8.0, 1e-6));
+	// a fairing of three petals
+	nlohmann::json fp = d.FindPart ("fairing")->extra["kit"]["params"];
+	fp["petals"] = 3;
+	REQUIRE (kit::SetShape (d, c, "fairing", fp, &err));
+	CHECK (kit::SymGroup (d, "fairing").size () == 3);
+	// bad parameters are refused, the ship unchanged
+	vdef::VesselDef keep = d;
+	nlohmann::json bad = p;
+	bad["aft"]["fit"] = 2.5;
+	CHECK_FALSE (kit::SetShape (d, c, "fuselage", bad, &err));
+	CHECK (err.find ("ladder") != std::string::npos);
+	CHECK (Plain (d) == Plain (keep));
+
+	// baked into the ship's folder; stale meshes pruned
+	namespace fs = std::filesystem;
+	fs::path dir = fs::temp_directory_path () / "creator_kit_shapes";
+	fs::remove_all (dir);
+	int n = kit::BakeShapes (d, dir.string ());
+	CHECK (n == 3);   // the fuselage, a petal (shared), the wing (its twin shares it)
+	CHECK (fs::exists (dir / (d.FindPart ("fuselage")->mesh + ".msh")));
+	CHECK (kit::BakeShapes (d, dir.string ()) == 0);
+	{ std::ofstream o (dir / "gen" / (oldMesh.substr (4) + ".msh")); o << "x"; }
+	{ std::ofstream o (dir / "gen" / "notours.msh"); o << "x"; }
+	CHECK (kit::PruneShapes (d, dir.string ()) == 1);
+	CHECK (fs::exists (dir / "gen" / "notours.msh"));
+	CHECK (fs::exists (dir / (d.FindPart ("fuselage")->mesh + ".msh")));
+
+	// removing the fairing takes its petals; removing the fuselage takes everything
+	std::vector<std::string> gone = kit::RemovePart (d, c, "fairing");
+	CHECK (gone.size () == 3);
+	gone = kit::RemovePart (d, c, "fuselage");
+	CHECK (d.parts.empty ());
+	fs::remove_all (dir);
+}
+
+// [shapes] a ship made long by a shape stands on its tail: the fallback base counts the shapes' hulls
+TEST_CASE ("The fallback base counts shapes", "[shapes]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	vdef::VesselDef d;
+	d.className = "ShortStack";
+	std::string err;
+	kit::Attach root;
+	REQUIRE (kit::AddPart (d, c, { "Stock/tank", "30x03", "painted", "tank" }, root, &err) == "tank");
+	kit::Attach up;
+	up.mode = kit::Attach::NODE, up.parent = "tank", up.parentNode = "fwd";
+	REQUIRE (kit::AddPart (d, c, { "Shapes/fairing", "f30", "", "fairing" }, up, &err) == "fairing");
+	bool base = false;
+	for (const auto &s : d.gear.sets) if (s.id == "base") base = true;
+	CHECK (base);
+}

@@ -1,0 +1,464 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// =======================================================================
+// [build] Creator mode: the Build workbench (Build.h) - its state, the
+// actions on the kit model, the part in hand and where it would go, the
+// marks in the 3D view (free nodes, the selected part, the part in hand's
+// ghost), clicks in the view and the keys.
+// =======================================================================
+
+#include "Build.h"
+#include "KitSession.h"
+#include "Viewport.h"
+#include "Vessel.h"
+#include "UiTheme.h"
+#include "UiAnchor.h"
+#include "imgui_internal.h"
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+namespace creator {
+namespace build {
+
+void ReleasePictures (); // (BuildUI.cpp)
+
+namespace {
+	Vector V (const Vec3 &a) { return Vector (a[0], a[1], a[2]); }
+	Vec3 W (const Vector &a) { return Vec3{ a.x, a.y, a.z }; }
+	const kit::Catalogue &Cat () { return kit::Installed (); }
+	void Say (const std::string &s, bool error = false)
+	{
+		Hangar &h = H();
+		h.status = s, h.statusError = error, h.statusT = 0;
+		S().hint = s;
+	}
+
+	// the ghost of the part in hand where it would go (made on a copy, kept while the place is the same)
+	struct Ghost {
+		std::string key;
+		vdef::VesselDef def;
+		std::vector<std::string> ids;
+		bool ok = false;
+	};
+	Ghost &G () { static Ghost g; return g; }
+	std::string KeyOf (const kit::Attach &a)
+	{
+		char b[512];
+		snprintf (b, sizeof(b), "%d|%s|%s|%.3f,%.3f,%.3f|%.3f,%.3f,%.3f|%.1f|%s|%s|%s|%d|%zu", (int)a.mode, a.parent.c_str(), a.parentNode.c_str(),
+			a.pos[0], a.pos[1], a.pos[2], a.normal[0], a.normal[1], a.normal[2], a.roll, S().hand.type.c_str(), S().hand.size.c_str(),
+			S().hand.look.c_str(), S().sym, H().doc.Text ().size ());
+		return b;
+	}
+
+	// a part's hulls as lines (the view: design frame minus the CG): each hull's rings of equal z
+	// joined at their extremes; a hull with no rings, its box
+	void HullWire (const View &v, ImDrawList *dl, const vdef::VesselDef &d, const vdef::Part &p, const Vector &cg, ImU32 col, float th)
+	{
+		const vdef::Part &src = vdef::DataOf (d, p);
+		vdef::Placement pl = vdef::PlacementOf (d, p);
+		auto L = [&](const Vec3 &q) { return V(pl.Apply (q)) - cg; };
+		for (const auto &h : src.hulls) {
+			std::map<long, std::vector<Vec3>> levels;
+			for (const Vec3 &q : h) levels[std::lround (q[2] * 50)].push_back (q);
+			bool rings = h.size () >= 6 && levels.size () * 3 <= h.size ();
+			if (!rings) {
+				Vec3 lo = h[0], hi = h[0];
+				for (const Vec3 &q : h) for (int i = 0; i < 3; i++) { lo[i] = std::min (lo[i], q[i]); hi[i] = std::max (hi[i], q[i]); }
+				for (int e = 0; e < 12; e++) {
+					int a = e < 4 ? e : e < 8 ? e - 4 : e - 8;
+					Vec3 p0, p1;
+					if (e < 8) { // (the bottom and top squares)
+						double z = e < 4 ? lo[2] : hi[2];
+						Vec3 c[4] = { { lo[0], lo[1], z }, { hi[0], lo[1], z }, { hi[0], hi[1], z }, { lo[0], hi[1], z } };
+						p0 = c[a], p1 = c[(a + 1) % 4];
+					} else {
+						Vec3 c[4] = { { lo[0], lo[1], 0 }, { hi[0], lo[1], 0 }, { hi[0], hi[1], 0 }, { lo[0], hi[1], 0 } };
+						p0 = c[a], p1 = c[a]; p0[2] = lo[2], p1[2] = hi[2];
+					}
+					Line (v, dl, L(p0), L(p1), col, th);
+				}
+				continue;
+			}
+			std::vector<std::array<Vec3, 4>> ext;
+			for (auto &lv : levels) {
+				auto &pts = lv.second;
+				if (pts.size () < 3) continue;
+				double cx = 0, cy = 0;
+				for (const Vec3 &q : pts) cx += q[0], cy += q[1];
+				cx /= pts.size (), cy /= pts.size ();
+				std::sort (pts.begin (), pts.end (), [&](const Vec3 &a, const Vec3 &b) { return std::atan2 (a[1] - cy, a[0] - cx) < std::atan2 (b[1] - cy, b[0] - cx); });
+				for (size_t i = 0; i < pts.size (); i++) Line (v, dl, L(pts[i]), L(pts[(i + 1) % pts.size ()]), col, th);
+				std::array<Vec3, 4> x{ pts[0], pts[0], pts[0], pts[0] };
+				for (const Vec3 &q : pts) {
+					if (q[0] > x[0][0]) x[0] = q;
+					if (q[0] < x[1][0]) x[1] = q;
+					if (q[1] > x[2][1]) x[2] = q;
+					if (q[1] < x[3][1]) x[3] = q;
+				}
+				ext.push_back (x);
+			}
+			for (size_t i = 1; i < ext.size (); i++) for (int k = 0; k < 4; k++) Line (v, dl, L(ext[i - 1][k]), L(ext[i][k]), col, th);
+		}
+	}
+
+	// a part's box in its frame (its hulls; none: about its cg)
+	void PartBox (const vdef::VesselDef &d, const vdef::Part &p, Vec3 &lo, Vec3 &hi)
+	{
+		const vdef::Part &src = vdef::DataOf (d, p);
+		lo = { 1e30, 1e30, 1e30 }, hi = { -1e30, -1e30, -1e30 };
+		for (const auto &h : src.hulls) for (const Vec3 &q : h) for (int i = 0; i < 3; i++) { lo[i] = std::min (lo[i], q[i]); hi[i] = std::max (hi[i], q[i]); }
+		if (lo[0] > hi[0]) { Vec3 c = src.cg.value_or (Vec3{ 0, 0, 0 }); lo = { c[0] - 0.5, c[1] - 0.5, c[2] - 0.5 }, hi = { c[0] + 0.5, c[1] + 0.5, c[2] + 0.5 }; }
+	}
+
+	// where the part in hand would go with the mouse at mp
+	void FindCandidate (const View &v, const Vector &cg, const ImVec2 &mp, bool overView)
+	{
+		State &s = S();
+		Hangar &h = H();
+		const vdef::VesselDef &d = h.doc.def;
+		s.candValid = false, s.candText.clear ();
+		const kit::Type *t = Cat ().Find (s.hand.type);
+		if (!t) return;
+		if (d.parts.empty ()) {
+			s.cand = kit::Attach ();
+			s.candValid = true, s.candText = "The first part: the root of the ship";
+			return;
+		}
+		nlohmann::ordered_json e = Cat ().Entry (*t, s.hand.size.empty () ? t->sizes.front ().id : s.hand.size, s.hand.look);
+		// a free node of a kind it fits, within 40 px of the mouse
+		float best = ui::Px (40) * ui::Px (40);
+		if (overView && e.contains ("nodes"))
+			for (const kit::FreeNode &f : kit::FreeNodes (d, Cat ())) {
+				bool fits = false;
+				for (const auto &n : e["nodes"]) { std::string k = n.value ("kind", std::string ("stack")); if (kit::NodesFit (k, f.kind)) fits = true; }
+				if (!fits || (t->surface == "attach" && f.kind != "mount")) continue;
+				ImVec2 sp;
+				if (!v.Project (V(f.pos) - cg, sp)) continue;
+				float dx = sp.x - mp.x, dy = sp.y - mp.y;
+				if (dx * dx + dy * dy < best) {
+					best = dx * dx + dy * dy;
+					s.cand = kit::Attach ();
+					s.cand.mode = kit::Attach::NODE;
+					s.cand.parent = f.part, s.cand.parentNode = f.node;
+					s.cand.roll = s.roll;
+					s.candValid = true;
+					s.candText = "Snaps to " + f.part + ": " + f.node;
+				}
+			}
+		if (s.candValid) return;
+		// on the hull under the mouse (a part that mounts on a surface)
+		if (overView && t->surface == "attach") {
+			Vector hit, n;
+			if (PickMesh (v.Eye () + cg, v.Ray (mp), hit, n)) {
+				std::string host = kit::PartAt (d, W(hit));
+				if (const vdef::Part *hp = d.FindPart (host)) {
+					vdef::Placement pl = vdef::PlacementOf (d, *hp);
+					s.cand = kit::Attach ();
+					s.cand.mode = kit::Attach::SURFACE;
+					s.cand.parent = host;
+					s.cand.pos = pl.Unapply (W(hit));
+					s.cand.normal = pl.UnapplyDir (W(n));
+					s.cand.roll = s.roll;
+					s.candValid = true;
+					s.candText = "On " + host + "'s surface";
+				}
+			}
+			if (!s.candValid) s.candText = "Point at the hull to mount it";
+			return;
+		}
+		// else where it goes by itself
+		kit::Attach a;
+		if (kit::Suggest (d, Cat (), s.hand, a)) {
+			a.roll = s.roll;
+			s.cand = a, s.candValid = true;
+			s.candText = "Goes under " + a.parent + ": " + a.parentNode + " (or point at another node)";
+		} else s.candText = "No free node it fits";
+	}
+
+	void DrawViewMarks (const stages::Layout &)
+	{
+		State &s = S();
+		Hangar &h = H();
+		Vessel *ship = Ship ();
+		View v;
+		if (!ship || !v.Begin (ship)) return;
+		const vdef::VesselDef &d = h.doc.def;
+		Vector cg = V(Cg ());
+		ImDrawList *dl = ImGui::GetBackgroundDrawList ();
+		ImGuiContext &g = *GImGui;
+		bool overView = g.HoveredWindow == nullptr && !g.ActiveId;
+		ImVec2 mp = ImGui::GetIO ().MousePos;
+		ui::PushFont (ui::GetFonts ().medium, ui::SIZE_SMALL);
+
+		// the parts: anchors for tests (the centre, a point low on it); the selected part's hulls
+		for (const vdef::Part &p : d.parts) {
+			Vec3 lo, hi;
+			PartBox (d, p, lo, hi);
+			vdef::Placement pl = vdef::PlacementOf (d, p);
+			ImVec2 c;
+			Vec3 mid{ (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2 };
+			if (v.Project (V(pl.Apply (mid)) - cg, c)) uianchor::Set (("build.part." + p.id).c_str(), c.x, c.y);
+			Vec3 low{ mid[0], mid[1], lo[2] + 0.125 * (hi[2] - lo[2]) };
+			if (v.Project (V(pl.Apply (low)) - cg, c)) uianchor::Set (("build.part." + p.id + ".low").c_str(), c.x, c.y);
+		}
+		if (!s.sel.empty () && d.FindPart (s.sel))
+			for (const std::string &id : kit::SymGroup (d, s.sel))
+				if (const vdef::Part *p = d.FindPart (id)) HullWire (v, dl, d, *p, cg, ui::Col32 (ui::ACCENT, id == s.sel ? 0.55f : 0.3f), 1.0f);
+
+		// the part in hand: where it would go, its ghost
+		if (s.inHand) {
+			FindCandidate (v, cg, mp, overView);
+			Ghost &gh = G();
+			if (s.candValid) {
+				std::string key = KeyOf (s.cand);
+				if (key != gh.key) {
+					gh.key = key;
+					gh.def = d;
+					int n; bool mirror;
+					SymOf (s.sym, n, mirror);
+					std::string err;
+					kit::NewPart np = s.hand;
+					gh.ids = kit::AddParts (gh.def, Cat (), np, s.cand, n, mirror, &err);
+					gh.ok = !gh.ids.empty ();
+				}
+				if (gh.ok)
+					for (const std::string &id : gh.ids)
+						if (const vdef::Part *p = gh.def.FindPart (id)) HullWire (v, dl, gh.def, *p, cg, ui::Col32 (ui::ACCENT, 0.6f), 1.2f);
+			}
+			// the label at the mouse
+			if (overView) {
+				std::string t = s.candText.empty () ? "Nowhere to put it here" : s.candText;
+				Label (dl, ImVec2(mp.x + ui::Px (18), mp.y + ui::Px (14)), s.candValid ? ui::Col32 (ui::ACCENT) : ui::Col32 (ui::CAUTION), t.c_str());
+			}
+		}
+
+		// the free nodes (those the part in hand fits brighter)
+		for (const kit::FreeNode &f : kit::FreeNodes (d, Cat ())) {
+			ImVec2 sp;
+			if (!v.Project (V(f.pos) - cg, sp)) continue;
+			bool on = s.inHand && s.candValid && s.cand.mode == kit::Attach::NODE && s.cand.parent == f.part && s.cand.parentNode == f.node;
+			float r = ui::Px (on ? 8 : 5);
+			dl->AddCircleFilled (sp, r, ui::Col32 (on ? ui::ACCENT : ui::TEXT, on ? 0.9f : 0.35f), 16);
+			dl->AddCircle (sp, r + ui::Px (2), ui::Col32 (ui::WINDOW, 0.8f), 16, 1.5f);
+			uianchor::Set (("build.node." + f.part + "." + f.node).c_str(), sp.x, sp.y);
+			float dx = sp.x - mp.x, dy = sp.y - mp.y;
+			if (!s.inHand && dx * dx + dy * dy < ui::Px (14) * ui::Px (14) && overView)
+				Label (dl, ImVec2(sp.x + ui::Px (12), sp.y), ui::Col32 (ui::TEXT), ("Free node: " + f.part + " " + f.node).c_str());
+		}
+		ui::PopFont ();
+	}
+}
+
+// =======================================================================
+
+const char *const SYM_LABELS[6] = { "Single", "Mirror", "x2", "x3", "x4", "x6" };
+
+void SymOf (int mode, int &n, bool &mirror)
+{
+	static const int ns[6] = { 1, 1, 2, 3, 4, 6 };
+	mode = std::max (0, std::min (5, mode));
+	n = ns[mode];
+	mirror = mode == 1;
+}
+
+State &S () { static State s; return s; }
+
+bool Empty () { return H().doc.def.parts.empty (); }
+
+vdef::VesselDef StandIn ()
+{
+	vdef::VesselDef d = H().doc.def;
+	vdef::Part p;
+	p.id = "_nothing_yet";
+	p.mass = 1.0;
+	p.collision = "none";
+	p.inertia = Vec3{ 0.1, 0.1, 0.1 };
+	d.parts.push_back (p);
+	d.size = 2.0;
+	return d;
+}
+
+void Pick (const std::string &type, bool hold)
+{
+	State &s = S();
+	Hangar &h = H();
+	if (h.doc.readOnly) { Say ("An example ship: duplicate it to change it", true); return; }
+	const kit::Type *t = Cat ().Find (type);
+	if (!t) return;
+	s.hand = kit::NewPart ();
+	s.hand.type = type;
+	s.roll = 0;
+	kit::Attach a;
+	if (!hold && kit::Suggest (h.doc.def, Cat (), s.hand, a)) { // (where it goes by itself: placed at once, alone)
+		s.inHand = true;
+		int keep = s.sym;
+		s.sym = 0;
+		Place (a);
+		s.sym = keep;
+		return;
+	}
+	s.inHand = true;
+	G().key.clear ();
+	Say ("In hand: " + t->title + ". Click to place it; Esc puts it back");
+}
+
+bool Place (const kit::Attach &at)
+{
+	State &s = S();
+	Hangar &h = H();
+	if (!s.inHand) return false;
+	int n; bool mirror;
+	SymOf (s.sym, n, mirror);
+	std::string err;
+	std::vector<std::string> ids = kit::AddParts (h.doc.def, Cat (), s.hand, at, n, mirror, &err);
+	if (ids.empty ()) { Say ("Not placed: " + err, true); return false; }
+	const kit::Type *t = Cat ().Find (s.hand.type);
+	std::string what = (t ? t->title : s.hand.type) + (ids.size () > 1 ? " x" + std::to_string (ids.size ()) : std::string ());
+	std::string where = at.mode == kit::Attach::ROOT ? " as the ship's first part" : at.mode == kit::Attach::NODE ? " on " + at.parent + ": " + at.parentNode
+		: at.mode == kit::Attach::SURFACE ? " on " + at.parent + "'s surface" : "";
+	s.inHand = false;
+	s.sel = ids[0];
+	G().key.clear ();
+	if (at.mode == kit::Attach::ROOT || h.doc.def.parts.size () <= 3) s.frame = 3; // (the view frames the ship as it grows from nothing)
+	Edited ();
+	Say ("Placed " + what + where);
+	printf ("Creator: build: placed %s (%s)%s\n", ids[0].c_str(), s.hand.type.c_str(), ids.size () > 1 ? (" and " + std::to_string (ids.size () - 1) + " more").c_str() : "");
+	return true;
+}
+
+bool ForGroup (const std::string &part, const std::function<bool (const std::string &, std::string &)> &f)
+{
+	Hangar &h = H();
+	if (h.doc.readOnly) { Say ("An example ship: duplicate it to change it", true); return false; }
+	vdef::VesselDef before = h.doc.def;
+	std::string err;
+	for (const std::string &id : kit::SymGroup (h.doc.def, part)) {
+		const vdef::Part *p = h.doc.def.FindPart (id);
+		if (!p || !p->mirrorOf.empty ()) continue; // (a mirror twin follows its source)
+		if (!f (id, err)) { h.doc.def = before; Say (err, true); return false; }
+	}
+	Edited ();
+	return true;
+}
+
+void RemoveSelected ()
+{
+	State &s = S();
+	Hangar &h = H();
+	if (s.sel.empty () || !h.doc.def.FindPart (s.sel) || h.doc.readOnly) return;
+	std::vector<std::string> group = kit::SymGroup (h.doc.def, s.sel);
+	size_t n0 = h.doc.def.parts.size ();
+	for (const std::string &id : group) if (h.doc.def.FindPart (id)) kit::RemovePart (h.doc.def, Cat (), id);
+	size_t gone = n0 - h.doc.def.parts.size ();
+	Say ("Removed " + s.sel + (gone > 1 ? " and " + std::to_string (gone - 1) + " more part(s)" : std::string ()));
+	s.sel.clear ();
+	Edited ();
+}
+
+bool ViewClick (const ImVec2 &mp)
+{
+	State &s = S();
+	Hangar &h = H();
+	if (s.inHand) {
+		if (s.candValid) Place (s.cand);
+		else Say (s.candText.empty () ? "Nowhere to put it here" : s.candText, true);
+		return true;
+	}
+	if (Empty ()) return false;
+	Vessel *ship = Ship ();
+	View v;
+	if (!ship || !v.Begin (ship)) return false;
+	Vector cg = V(Cg ()), hit, n;
+	if (!PickMesh (v.Eye () + cg, v.Ray (mp), hit, n)) { s.sel.clear (); return false; }
+	std::string id = kit::PartAt (h.doc.def, W(hit));
+	if (id.empty ()) return false;
+	s.sel = id;
+	return true;
+}
+
+bool Keys ()
+{
+	State &s = S();
+	Hangar &h = H();
+	ImGuiIO &io = ImGui::GetIO ();
+	if (io.WantTextInput) return false;
+	if (!s.sel.empty () && !h.doc.def.FindPart (s.sel)) s.sel.clear (); // (undone)
+	bool up = ImGui::IsKeyPressed (ImGuiKey_RightBracket, false), down = ImGui::IsKeyPressed (ImGuiKey_LeftBracket, false);
+	if (up || down) {
+		if (s.inHand) {
+			const kit::Type *t = Cat ().Find (s.hand.type);
+			if (t) {
+				int i = 0;
+				std::string cur = s.hand.size.empty () ? t->sizes.front ().id : s.hand.size;
+				while (i < (int)t->sizes.size () && t->sizes[i].id != cur) i++;
+				int j = std::max (0, std::min ((int)t->sizes.size () - 1, i + (up ? 1 : -1)));
+				s.hand.size = t->sizes[j].id;
+				Say ("In hand: " + t->title + ", " + t->sizes[j].title);
+			}
+		} else if (!s.sel.empty () && kit::IsKitPart (h.doc.def, s.sel)) {
+			std::string size0;
+			kit::KitType (h.doc.def, s.sel, &size0);
+			if (ForGroup (s.sel, [&](const std::string &id, std::string &err) { return kit::StepSize (h.doc.def, Cat (), id, up ? 1 : -1, &err); })) {
+				std::string size1;
+				const kit::Type *t = Cat ().Find (kit::KitType (h.doc.def, s.sel, &size1));
+				const kit::Size *z = t ? t->FindSize (size1) : nullptr;
+				Say (s.sel + ": " + (z ? z->title : size1));
+				printf ("Creator: build: %s %s -> %s\n", s.sel.c_str(), size0.c_str(), size1.c_str());
+			}
+		}
+	}
+	if (s.inHand && ImGui::IsKeyPressed (ImGuiKey_R, false)) s.roll = std::fmod (s.roll + (io.KeyShift ? 5.0 : 15.0), 360.0);
+	if (s.inHand && ImGui::IsKeyPressed (ImGuiKey_X, false)) s.sym = (s.sym + 1) % 6;
+	if (!s.inHand && ImGui::IsKeyPressed (ImGuiKey_Delete, false)) RemoveSelected ();
+	if (ImGui::IsKeyPressed (ImGuiKey_Escape, false) && s.inHand) {
+		s.inHand = false;
+		Say ("Put back");
+		return true;
+	}
+	return false;
+}
+
+void Opened ()
+{
+	Hangar &h = H();
+	State &s = S();
+	s.inHand = false, s.sel.clear (), s.hint.clear (), s.catAuto = true, s.category.clear ();
+	s.frame = 0, s.framedSize = h.doc.def.size.value_or (0); // (the hangar frames it as it opens)
+	bool kitShip = h.doc.def.parts.empty ();
+	for (const vdef::Part &p : h.doc.def.parts) if (kit::IsKitPart (h.doc.def, p.id)) kitShip = true;
+	if (kitShip && stages::GetBench () != stages::STAGES) stages::SetBench (stages::BUILD);
+}
+
+void BeforeCommit ()
+{
+	Hangar &h = H();
+	for (const vdef::Part &p : h.doc.def.parts)
+		if (kit::IsKitPart (h.doc.def, p.id)) { kit::TrackEdits (h.doc.def, Cat ()); return; }
+}
+
+void Close ()
+{
+	ReleasePictures ();
+	G() = Ghost ();
+	S().inHand = false;
+}
+
+void Draw (const stages::Layout &l)
+{
+	State &s = S();
+	if (!s.sel.empty () && !H().doc.def.FindPart (s.sel)) s.sel.clear ();
+	{ // (framed again when the ship has grown or shrunk by a quarter)
+		double sz = H().doc.def.size.value_or (0);
+		if (sz > 0 && s.frame == 0 && (s.framedSize <= 0 || std::fabs (sz - s.framedSize) > 0.25 * s.framedSize)) s.frame = 3;
+		if (s.frame == 1) s.framedSize = sz;
+	}
+	if (s.frame > 0 && !H().respawn && --s.frame == 0) { if (H().env != ORBIT) SetCameraUpright (true); else FrameShip (); } // (upright: it frames the ship too)
+	DrawViewMarks (l);
+	void DrawPanels (const stages::Layout &l); // (BuildUI.cpp)
+	DrawPanels (l);
+}
+
+} // namespace build
+} // namespace creator

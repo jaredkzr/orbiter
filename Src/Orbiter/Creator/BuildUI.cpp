@@ -1,0 +1,662 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// =======================================================================
+// [build] Creator mode: the Build workbench's panels (Build.h) - the bin
+// with the parts' pictures and its assembly tree (left), the part in
+// hand or the selected part's inspector at both levels (right).
+// =======================================================================
+
+#include "Build.h"
+#include "KitSession.h"
+#include "Orbiter.h"
+#include "GraphicsAPI.h"
+#include "UiTheme.h"
+#include "UiAnchor.h"
+#include "IconsLucide.h"
+#include "imgui_internal.h"
+#include <algorithm>
+#include <cctype>
+#include <cfloat>
+#include <cmath>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <set>
+
+extern Orbiter *g_pOrbiter;
+
+namespace creator {
+namespace build {
+
+namespace {
+	using json = nlohmann::ordered_json;
+	const kit::Catalogue &Cat () { return kit::Installed (); }
+
+	std::string Fmt (const char *f, double v) { char b[96]; snprintf (b, sizeof(b), f, v); return b; }
+	std::string Mass (double kg) { return kg >= 1000 ? Fmt ("%.2f t", kg / 1000) : Fmt ("%.0f kg", kg); }
+	std::string Force (double n) { return n >= 1e6 ? Fmt ("%.2f MN", n / 1e6) : n >= 1e3 ? Fmt ("%.0f kN", n / 1e3) : Fmt ("%.0f N", n); }
+	std::string Lower (std::string s) { for (char &c : s) c = (char)std::tolower ((unsigned char)c); return s; }
+
+	// ---- the pictures (Parts/<Kit>/pictures/*.jpg), through the graphics client ----
+	struct Pic { SURFHANDLE s = nullptr; DWORD w = 0, h = 0; };
+	std::map<std::string, Pic> &Pics () { static std::map<std::string, Pic> p; return p; }
+	ImTextureID Picture (const std::string &path)
+	{
+		auto *gc = g_pOrbiter ? g_pOrbiter->GetGraphicsClient () : nullptr;
+		if (!gc || path.empty ()) return ImTextureID ();
+		auto &m = Pics ();
+		auto it = m.find (path);
+		if (it == m.end ()) {
+			Pic p;
+			std::error_code ec;
+			if (std::filesystem::exists (path, ec)) {
+				p.s = gc->clbkLoadSurface (path.c_str(), OAPISURFACE_TEXTURE, true);
+				if (p.s) gc->clbkGetSurfaceSize (p.s, &p.w, &p.h);
+			}
+			it = m.emplace (path, p).first;
+		}
+		return it->second.s ? (ImTextureID)gc->clbkImGuiSurfaceTexture (it->second.s) : ImTextureID ();
+	}
+	std::string PicturePath (const kit::Type &t, const json &e)
+	{
+		std::string p = e.value ("picture", std::string ());
+		return p.empty () ? std::string () : "Parts/" + t.kit + "/pictures/" + p;
+	}
+
+	bool BeginArea (const char *id, ImVec2 pos, ImVec2 size, float alpha = 0.96f)
+	{
+		ImGui::SetNextWindowPos (pos);
+		ImGui::SetNextWindowSize (size);
+		ImGui::PushStyleColor (ImGuiCol_WindowBg, ui::Col (ui::WINDOW, alpha));
+		ImGui::PushStyleColor (ImGuiCol_Border, ui::Col (ui::LINE, 0.9f));
+		ImGui::PushStyleVar (ImGuiStyleVar_WindowRounding, ui::Px (10));
+		ImGui::PushStyleVar (ImGuiStyleVar_WindowPadding, ImVec2(ui::Px (16), ui::Px (14)));
+		bool r = ImGui::Begin (id, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
+		ImGui::PopStyleVar (2);
+		ImGui::PopStyleColor (2);
+		return r;
+	}
+	void FieldLabel (const char *text, const char *right = nullptr, ui::Colour rc = ui::TEXT_FAINT)
+	{
+		ui::PushFont (ui::GetFonts().medium, ui::SIZE_SMALL);
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::TEXT_DIM));
+		ImGui::TextUnformatted (text);
+		if (right) {
+			ImGui::SameLine (ImGui::GetContentRegionMax().x - ImGui::CalcTextSize (right).x);
+			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (rc));
+			ImGui::TextUnformatted (right);
+			ImGui::PopStyleColor ();
+		}
+		ImGui::PopStyleColor ();
+		ui::PopFont ();
+	}
+	void Header (const char *icon, const char *text)
+	{
+		ui::PushFont (ui::GetFonts().medium, ui::SIZE_SMALL);
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::ACCENT));
+		ImGui::Text ("%s  %s", icon, text);
+		ImGui::PopStyleColor ();
+		ui::PopFont ();
+	}
+	void Mono (const std::string &t, ui::Colour c = ui::TEXT, float size = ui::SIZE_SMALL)
+	{
+		ui::PushFont (ui::GetFonts().mono, size);
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (c));
+		ImGui::TextUnformatted (t.c_str());
+		ImGui::PopStyleColor ();
+		ui::PopFont ();
+	}
+	void Note (const std::string &t)
+	{
+		ImGui::PushTextWrapPos (0);
+		ui::PushFont (ui::GetFonts().body, ui::SIZE_SMALL);
+		ui::TextDim ("%s", t.c_str());
+		ui::PopFont ();
+		ImGui::PopTextWrapPos ();
+	}
+	// a chip (a category): rounded, filled when on
+	bool Chip (const char *label, bool on)
+	{
+		ImGui::PushStyleVar (ImGuiStyleVar_FrameRounding, ui::Px (14));
+		ImGui::PushStyleVar (ImGuiStyleVar_FramePadding, ImVec2(ui::Px (10), ui::Px (4)));
+		ImGui::PushStyleColor (ImGuiCol_Button, on ? ui::Col (ui::ACCENT, 0.20f) : ui::Col (ui::RAISED, 0.6f));
+		ImGui::PushStyleColor (ImGuiCol_ButtonHovered, on ? ui::Col (ui::ACCENT, 0.28f) : ui::Col (ui::RAISED_HOVER));
+		ImGui::PushStyleColor (ImGuiCol_ButtonActive, ui::Col (ui::ACCENT, 0.34f));
+		ImGui::PushStyleColor (ImGuiCol_Text, on ? ui::Col (ui::ACCENT) : ui::Col (ui::TEXT_DIM));
+		ui::PushFont (ui::GetFonts().medium, ui::SIZE_SMALL);
+		bool r = ImGui::Button (label);
+		ui::PopFont ();
+		ImGui::PopStyleColor (4);
+		ImGui::PopStyleVar (2);
+		return r;
+	}
+	const char *IconOf (const std::string &category)
+	{
+		std::string c = Lower (category);
+		if (c == "command") return ICON_LC_USER;
+		if (c == "tanks") return ICON_LC_CYLINDER;
+		if (c == "engines") return ICON_LC_FLAME;
+		if (c == "thrusters") return ICON_LC_WIND;
+		if (c == "structure") return ICON_LC_LINK;
+		if (c == "aero") return ICON_LC_PLANE;
+		if (c == "ground") return ICON_LC_FOOTPRINTS;
+		return ICON_LC_BOX;
+	}
+	// a part type's short spec for its tile (its first size)
+	std::string Spec (const kit::Type &t)
+	{
+		json e = Cat ().Entry (t, t.sizes.front ().id);
+		std::string s;
+		if (e.contains ("thrust") && e["thrust"].is_number ()) s = Force (e["thrust"].get<double> ());
+		else if (e.contains ("mass") && e["mass"].is_number ()) s = Mass (e["mass"].get<double> ());
+		if (t.sizes.size () > 1) s += (s.empty () ? "" : "   ") + std::to_string (t.sizes.size ()) + " sizes";
+		else if (t.sizes.front ().diameter > 0) s += (s.empty () ? "" : "   ") + Fmt ("%.1f m", t.sizes.front ().diameter);
+		return s;
+	}
+
+	// ---- the bin -------------------------------------------------------------------
+
+	// the bin's order of categories (others after them, by name)
+	int CatRank (const std::string &c)
+	{
+		static const char *order[] = { "command", "tanks", "engines", "thrusters", "structure", "aero", "ground", "utility" };
+		std::string l = Lower (c);
+		for (int i = 0; i < 8; i++) if (l == order[i]) return i;
+		return 8;
+	}
+	std::vector<const kit::Type *> Sorted ()
+	{
+		std::vector<const kit::Type *> v;
+		for (const kit::Type &t : Cat ().Types ()) v.push_back (&t);
+		std::stable_sort (v.begin (), v.end (), [](const kit::Type *a, const kit::Type *b) {
+			int ra = CatRank (a->category), rb = CatRank (b->category);
+			if (ra != rb) return ra < rb;
+			if (a->category != b->category) return a->category < b->category;
+			return a->title < b->title;
+		});
+		return v;
+	}
+	// Guided: the category the guide is at (a crew place, then tanks, then engines, then all)
+	std::string GuideCategory ()
+	{
+		const vdef::VesselDef &d = H().doc.def;
+		bool has[3] = { false, false, false };
+		for (const vdef::Part &p : d.parts)
+			if (const kit::Type *t = Cat ().Find (kit::KitType (d, p.id))) {
+				int r = CatRank (t->category);
+				if (r < 3) has[r] = true;
+			}
+		static const char *names[3] = { "command", "tanks", "engines" };
+		for (int i = 0; i < 3; i++)
+			if (!has[i])
+				for (const kit::Type &t : Cat ().Types ()) if (Lower (t.category) == names[i]) return t.category;
+		return std::string ();
+	}
+
+	void DrawTiles ()
+	{
+		State &s = S();
+		const ui::Fonts &f = ui::GetFonts ();
+		if (!stages::Full () && s.catAuto && !s.inHand) s.category = GuideCategory ();
+		// the categories, in the bin's order
+		std::vector<std::string> cats;
+		for (const kit::Type *t : Sorted ()) if (std::find (cats.begin (), cats.end (), t->category) == cats.end ()) cats.push_back (t->category);
+		ui::SearchField ("##bsearch", "Search parts", s.search, sizeof(s.search));
+		uianchor::SetItem ("build.search");
+		ImGui::Dummy (ImVec2(0, ui::Px (2)));
+		float right = ImGui::GetContentRegionMax().x;
+		if (Chip ("All", s.category.empty ())) s.category.clear (), s.catAuto = false;
+		uianchor::SetItem ("build.cat.All");
+		for (const std::string &c : cats) {
+			float w = ImGui::CalcTextSize (c.c_str()).x + ui::Px (24);
+			ImGui::SameLine ();
+			if (ImGui::GetCursorPosX () + w > right) ImGui::NewLine ();
+			if (Chip (c.c_str(), s.category == c)) s.category = s.category == c ? std::string () : c, s.catAuto = false;
+			uianchor::SetItem (("build.cat." + c).c_str());
+		}
+		ImGui::Dummy (ImVec2(0, ui::Px (6)));
+		ImGui::BeginChild ("##btiles", ImVec2(0, 0), ImGuiChildFlags_None);
+		std::string flt = Lower (s.search);
+		float sp = ImGui::GetStyle().ItemSpacing.x;
+		float tw = (ImGui::GetContentRegionAvail().x - sp) * 0.5f, th = tw + ui::Px (46);
+		int col = 0;
+		std::string lastCat;
+		bool any = false;
+		for (const kit::Type *tp : Sorted ()) {
+			const kit::Type &t = *tp;
+			if (!s.category.empty () && t.category != s.category) continue;
+			if (!flt.empty () && Lower (t.title).find (flt) == std::string::npos && Lower (t.category).find (flt) == std::string::npos
+				&& Lower (t.id).find (flt) == std::string::npos) continue;
+			any = true;
+			if (t.category != lastCat) { // (a header per category)
+				if (col) ImGui::NewLine ();
+				col = 0;
+				lastCat = t.category;
+				ui::SectionHeader (t.category.c_str());
+			}
+			if (col) ImGui::SameLine ();
+			ImGui::PushID (t.Key ().c_str());
+			ImVec2 p0 = ImGui::GetCursorScreenPos ();
+			ImGui::InvisibleButton ("##tile", ImVec2(tw, th));
+			bool hov = ImGui::IsItemHovered ();
+			bool held = s.inHand && s.hand.type == t.Key ();
+			if (ImGui::IsItemClicked ()) Pick (t.Key (), ImGui::GetIO ().KeyShift);
+			uianchor::SetItem (("build.tile." + t.Key ()).c_str());
+			if (hov) {
+				std::string tip = t.title + " (" + t.kit + " kit, version " + std::to_string (t.version) + ")\nSizes:";
+				for (const kit::Size &z : t.sizes) tip += "  " + z.title;
+				tip += t.surface == "attach" ? "\nClick: in hand, then click on a hull" : "\nClick: it goes where it fits (Shift+click: hold it)";
+				ImGui::SetTooltip ("%s", tip.c_str());
+			}
+			ImDrawList *dl = ImGui::GetWindowDrawList ();
+			ImVec2 p1 (p0.x + tw, p0.y + th);
+			dl->AddRectFilled (p0, p1, ui::Col32 (hov ? ui::RAISED_HOVER : ui::RAISED, 0.8f), ui::Px (8));
+			if (held) dl->AddRect (p0, p1, ui::Col32 (ui::ACCENT), ui::Px (8), 0, 1.5f);
+			// the picture (square, at the top)
+			json e = Cat ().Entry (t, t.sizes.front ().id);
+			ImTextureID img = Picture (PicturePath (t, e));
+			float pad = ui::Px (6), ps = tw - 2 * pad;
+			ImVec2 q0 (p0.x + pad, p0.y + pad), q1 (q0.x + ps, q0.y + ps);
+			if (img) dl->AddImageRounded (ImTextureRef(img), q0, q1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, ui::Px (6));
+			else {
+				ui::PushFont (f.medium, ui::SIZE_DISPLAY);
+				const char *ic = IconOf (t.category);
+				ImVec2 is = ImGui::CalcTextSize (ic);
+				dl->AddText (ImVec2((q0.x + q1.x - is.x) * 0.5f, (q0.y + q1.y - is.y) * 0.5f), ui::Col32 (ui::TEXT_FAINT), ic);
+				ui::PopFont ();
+			}
+			bool fictional = false;
+			{
+				json fam = Cat ().Family (t, e);
+				fictional = fam.is_object () && fam.value ("fictional", false);
+			}
+			if (fictional) {
+				ui::PushFont (f.medium, ui::SIZE_SMALL - 1);
+				dl->AddText (ImVec2(q0.x + ui::Px (6), q0.y + ui::Px (4)), ui::Col32 (ui::CAUTION), "Fictional");
+				ui::PopFont ();
+			}
+			ui::PushFont (f.strong, ui::SIZE_SMALL);
+			ImGui::PushClipRect (p0, p1, true);
+			dl->AddText (ImVec2(p0.x + ui::Px (10), q1.y + ui::Px (6)), ui::Col32 (ui::TEXT), t.title.c_str());
+			ImGui::PopClipRect ();
+			ui::PopFont ();
+			ui::PushFont (f.mono, ui::SIZE_SMALL - 2);
+			dl->AddText (ImVec2(p0.x + ui::Px (10), q1.y + ui::Px (26)), ui::Col32 (ui::TEXT_DIM), Spec (t).c_str());
+			ui::PopFont ();
+			ImGui::PopID ();
+			col = (col + 1) % 2;
+		}
+		if (!any) ui::TextDim (Cat ().Empty () ? "No parts kit is installed (Parts/)." : "No part matches.");
+		ui::ScrollFade ();
+		ImGui::EndChild ();
+	}
+
+	// ---- the assembly tree -----------------------------------------------------------
+
+	void DrawTree ()
+	{
+		State &s = S();
+		const vdef::VesselDef &d = H().doc.def;
+		ui::PushFont (ui::GetFonts().medium, ui::SIZE_SMALL);
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::TEXT_DIM));
+		ImGui::Text ("%s: %zu PARTS", H().cls.c_str(), d.parts.size ());
+		ImGui::PopStyleColor ();
+		ui::PopFont ();
+		ImGui::BeginChild ("##btree", ImVec2(0, -ui::Px (70)), ImGuiChildFlags_None);
+		std::map<std::string, std::vector<const vdef::Part *>> kids;
+		std::vector<const vdef::Part *> roots;
+		for (const vdef::Part &p : d.parts) (p.parent.empty () || !d.FindPart (p.parent) ? roots : kids[p.parent]).push_back (&p);
+		std::set<std::string> shown;
+		std::function<void (const vdef::Part *, int)> row = [&](const vdef::Part *p, int depth) {
+			if (shown.count (p->id)) return;
+			std::vector<std::string> group = kit::SymGroup (d, p->id);
+			for (const std::string &g : group) shown.insert (g);
+			std::string type, size;
+			type = kit::KitType (d, p->id, &size);
+			const kit::Type *t = Cat ().Find (type);
+			const vdef::Part &src = vdef::DataOf (d, *p);
+			std::string label = std::string (depth * 2, ' ') + p->id + (group.size () > 1 ? "  x" + std::to_string (group.size ()) : std::string ());
+			std::string detail = Mass (src.mass);
+			ImGui::PushID (p->id.c_str());
+			if (ui::ListRow ("##r", t ? IconOf (t->category) : ICON_LC_BOX, label.c_str(), detail.c_str(), s.sel == p->id)) s.sel = p->id, s.inHand = false;
+			uianchor::SetItem (("build.tree." + p->id).c_str());
+			if (ImGui::IsItemHovered ()) {
+				std::string tip = (t ? t->title + ", " + (t->FindSize (size) ? t->FindSize (size)->title : size) : std::string ("Not a kit part"));
+				if (!p->parent.empty ()) tip += "\nHangs from " + p->parent + (p->attachNode.empty () ? std::string (" (on its surface)") : ": " + p->attachNode);
+				ImGui::SetTooltip ("%s", tip.c_str());
+			}
+			ImGui::PopID ();
+			for (const std::string &g : group) {
+				auto it = kids.find (g);
+				if (it != kids.end ()) for (const vdef::Part *c : it->second) row (c, depth + 1);
+			}
+		};
+		for (const vdef::Part *p : roots) row (p, 0);
+		if (d.parts.empty ()) ui::TextDim ("No parts yet: pick one in Parts.");
+		ui::ScrollFade ();
+		ImGui::EndChild ();
+		Note ("A part's children are under it; parts in symmetry are one row (x4). Select one to change it.");
+	}
+
+	void DrawLeft (const stages::Layout &l)
+	{
+		State &s = S();
+		float x = l.m + stages::RailWidth (), y = l.top + l.m, w = l.lw - stages::RailWidth ();
+		if (!BeginArea ("##bbin", ImVec2(x, y), ImVec2(w, l.ds.y - y - l.m))) { ImGui::End (); return; }
+		static const char *tabs[2] = { ICON_LC_BOX "  Parts", ICON_LC_LIST_TREE "  Assembly" };
+		ui::Segmented ("##btab", tabs, 2, &s.tab);
+		ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
+		uianchor::Set ("build.tab.parts", a.x + (b.x - a.x) * 0.25f, (a.y + b.y) * 0.5f);
+		uianchor::Set ("build.tab.assembly", a.x + (b.x - a.x) * 0.75f, (a.y + b.y) * 0.5f);
+		ImGui::Dummy (ImVec2(0, ui::Px (4)));
+		if (s.tab == 0) DrawTiles ();
+		else DrawTree ();
+		ImGui::End ();
+	}
+
+	// ---- the right panel: the part in hand, the selected part, or the guide -------
+
+	void SizeRow (const kit::Type &t, const std::string &cur, const char *anchor, const std::function<void (const std::string &)> &set)
+	{
+		std::vector<const char *> labels;
+		int sel = 0;
+		for (size_t i = 0; i < t.sizes.size (); i++) { labels.push_back (t.sizes[i].title.c_str()); if (t.sizes[i].id == cur) sel = (int)i; }
+		if (labels.size () > 1) {
+			int was = sel;
+			ui::Segmented ("##bsize", labels.data (), (int)labels.size (), &sel);
+			ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
+			for (size_t i = 0; i < t.sizes.size (); i++)
+				uianchor::Set ((std::string (anchor) + "." + t.sizes[i].id).c_str(), a.x + (b.x - a.x) * (i + 0.5f) / t.sizes.size (), (a.y + b.y) * 0.5f);
+			if (sel != was) set (t.sizes[sel].id);
+		} else Mono (t.sizes.front ().title);
+	}
+
+	void DrawHand ()
+	{
+		State &s = S();
+		const kit::Type *t = Cat ().Find (s.hand.type);
+		if (!t) { s.inHand = false; return; }
+		Header (ICON_LC_HAND, "PART IN HAND");
+		ui::PushFont (ui::GetFonts().strong, ui::SIZE_LARGE);
+		ImGui::TextUnformatted (t->title.c_str());
+		ui::PopFont ();
+		Note (t->category + ". From the " + t->kit + " kit.");
+		ui::SectionHeader ("Size");
+		SizeRow (*t, s.hand.size.empty () ? t->sizes.front ().id : s.hand.size, "build.hand.size", [&](const std::string &z) { s.hand.size = z; });
+		if (t->looks.size () > 1) {
+			ui::SectionHeader ("Look");
+			std::vector<const char *> labels;
+			int sel = 0;
+			for (size_t i = 0; i < t->looks.size (); i++) { labels.push_back (t->looks[i].second.c_str()); if (t->looks[i].first == s.hand.look) sel = (int)i; }
+			if (ui::Segmented ("##blook", labels.data (), (int)labels.size (), &sel)) s.hand.look = t->looks[sel].first;
+		}
+		ui::SectionHeader ("Placing it");
+		FieldLabel ("Symmetry");
+		ui::Segmented ("##bsym", SYM_LABELS, 6, &s.sym);
+		{
+			ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
+			for (int i = 0; i < 6; i++) uianchor::Set ((std::string ("build.sym.") + SYM_LABELS[i]).c_str(), a.x + (b.x - a.x) * (i + 0.5f) / 6, (a.y + b.y) * 0.5f);
+		}
+		Note (t->surface == "attach" ? "It mounts on a surface: point at a hull (radial copies go round that part's axis), or at a free mount node."
+			: "It snaps to a free node within reach of the mouse; elsewhere it goes where it fits by itself.");
+		if (!s.candText.empty ()) {
+			ImGui::Dummy (ImVec2(0, ui::Px (4)));
+			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (s.candValid ? ui::ACCENT : ui::CAUTION));
+			ImGui::PushTextWrapPos (0);
+			ImGui::TextUnformatted (s.candText.c_str());
+			ImGui::PopTextWrapPos ();
+			ImGui::PopStyleColor ();
+		}
+		ImGui::Dummy (ImVec2(0, ui::Px (8)));
+		Note (ICON_LC_MOUSE_POINTER_CLICK "  Click to place it.   [ ] its size,  R turns it 15 deg,  X cycles the symmetry,  Esc puts it back.");
+		if (ui::SecondaryButton ("Put it back", ImVec2(-FLT_MIN, 0))) s.inHand = false;
+		uianchor::SetItem ("build.hand.back");
+	}
+
+	// a value of a kit part: where it comes from
+	const char *Source (const std::vector<std::string> &edited, const char *field) { return std::find (edited.begin (), edited.end (), field) != edited.end () ? "edited" : "kit"; }
+
+	void DrawPart ()
+	{
+		State &s = S();
+		Hangar &h = H();
+		vdef::VesselDef &d = h.doc.def;
+		const vdef::Part *pp = d.FindPart (s.sel);
+		if (!pp) { s.sel.clear (); return; }
+		const vdef::Part &src = vdef::DataOf (d, *pp);
+		std::string size, look;
+		std::string type = kit::KitType (d, s.sel, &size, &look);
+		const kit::Type *t = Cat ().Find (type);
+		std::vector<std::string> group = kit::SymGroup (d, s.sel);
+		bool full = stages::Full ();
+		Header (t ? IconOf (t->category) : ICON_LC_BOX, t ? ("PART: " + t->category).c_str () : "PART");
+		ui::PushFont (ui::GetFonts().strong, ui::SIZE_LARGE);
+		ImGui::TextUnformatted (s.sel.c_str());
+		ui::PopFont ();
+		{ // remove (with its symmetry and what hangs from it)
+			ImGui::SameLine (ImGui::GetContentRegionMax().x - ui::Px (30));
+			if (ui::IconButton (ICON_LC_TRASH_2, "Remove it (Delete), with what hangs from it")) { RemoveSelected (); return; }
+			uianchor::SetItem ("build.part.remove");
+		}
+		std::string what = t ? "Kit part \"" + t->title + "\" (" + t->kit + " kit, version " + std::to_string ((int)src.extra.value ("kit", json::object ()).value ("version", 0)) + ")"
+			: kit::IsShapePart (d, s.sel) ? "A generated shape (" + src.extra["kit"].value ("shape", std::string ()) + ", mesh " + src.mesh + "); shape editing comes later" // [shapes]
+			: std::string ("Not a kit part: edit it in Systems");
+		if (group.size () > 1) what += ". In symmetry: " + std::to_string (group.size ()) + " parts change together";
+		if (!pp->parent.empty ()) what += ". Hangs from " + pp->parent + (pp->attachNode.empty () ? std::string (" (on its surface)") : ": " + pp->attachNode);
+		Note (what + ".");
+		if (!t) return;
+		json e = Cat ().Entry (*t, size, look);
+		std::vector<std::string> ed = kit::Edited (d, "parts/" + src.id);
+
+		ui::SectionHeader (t->looks.size () > 1 ? "Size and look" : "Size");
+		SizeRow (*t, size, "build.size", [&](const std::string &z) {
+			if (ForGroup (s.sel, [&](const std::string &id, std::string &err) { return kit::SetSize (d, Cat (), id, z, &err); }))
+				printf ("Creator: build: %s %s -> %s\n", s.sel.c_str(), size.c_str(), z.c_str());
+		});
+		if (t->looks.size () > 1) {
+			std::vector<const char *> labels;
+			int sel = 0;
+			for (size_t i = 0; i < t->looks.size (); i++) { labels.push_back (t->looks[i].second.c_str()); if (t->looks[i].first == look) sel = (int)i; }
+			if (ui::Segmented ("##blookp", labels.data (), (int)labels.size (), &sel) && t->looks[sel].first != look) {
+				std::string nl = t->looks[sel].first;
+				ForGroup (s.sel, [&](const std::string &id, std::string &err) { return kit::SetLook (d, Cat (), id, nl, &err); });
+			}
+		}
+		Note ("[ and ] step through the sizes; what hangs from it moves with it.");
+
+		// propellant
+		const json &pr = t->data.value ("propellant", json ());
+		if (pr.is_object () && pr.contains ("choices")) {
+			ui::SectionHeader ("Propellant");
+			std::string cur = src.extra.value ("kit", json::object ()).value ("propellant", std::string ());
+			std::string def = pr.contains ("byLook") && pr["byLook"].contains (look) ? pr["byLook"][look].get<std::string> () : std::string ();
+			std::string shown = cur.empty () ? def + "  (the look's)" : cur;
+			FieldLabel ("Holds", cur.empty () ? "kit" : "chosen", cur.empty () ? ui::TEXT_FAINT : ui::ACCENT);
+			ImGui::SetNextItemWidth (-FLT_MIN);
+			if (ui::BeginCombo ("##bprop", shown.c_str())) {
+				for (const json &c : pr["choices"]) {
+					std::string k = c.get<std::string> ();
+					if (ui::ComboItem (k.c_str(), k == (cur.empty () ? def : cur))) {
+						ForGroup (s.sel, [&](const std::string &id, std::string &) {
+							for (vdef::Part &p : d.parts) if (p.id == id) { p.extra["kit"]["propellant"] = k; if (k == def) p.extra["kit"].erase ("propellant"); }
+							kit::Rewire (d, Cat ());
+							return true;
+						});
+					}
+				}
+				ui::EndCombo ();
+			}
+			double vol = e.contains ("volumes") ? e["volumes"].value ("tank", 0.0) : 0.0;
+			double fill = t->data.value ("makes", json::object ()).value ("tank", json::object ()).value ("fill", 1.0);
+			double m = vol * fill * Cat ().Density (t->kit, cur.empty () ? def : cur);
+			Note (Fmt ("%.1f m3 inside, ", vol) + Fmt ("%.0f %% of it filled: ", fill * 100) + Mass (m) + ". Tanks of one kind pool into one store.");
+		}
+
+		// what it adds
+		ui::SectionHeader ("What it adds");
+		auto pair = [&](const char *l1, const char *src1, const std::string &v1, const char *l2, const char *src2, const std::string &v2) {
+			float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+			ImGui::BeginGroup (); ImGui::PushItemWidth (w);
+			ImGui::BeginChild ("##c1", ImVec2(w, ImGui::GetTextLineHeightWithSpacing () * 2.4f)); FieldLabel (l1, src1); Mono (v1, ui::TEXT, ui::SIZE_BODY - 1); ImGui::EndChild ();
+			ImGui::SameLine ();
+			ImGui::BeginChild ("##c2", ImVec2(w, ImGui::GetTextLineHeightWithSpacing () * 2.4f)); if (l2) { FieldLabel (l2, src2); Mono (v2, ui::TEXT, ui::SIZE_BODY - 1); } ImGui::EndChild ();
+			ImGui::PopItemWidth (); ImGui::EndGroup ();
+		};
+		std::string thr;
+		int nthr = 0;
+		for (const vdef::Thruster &x : d.thrusters) {
+			std::string from = x.extra.value ("from", std::string ());
+			if (from == s.sel) { nthr++; if (thr.empty ()) thr = Force (x.thrust); }
+		}
+		ImGui::PushID ("adds1");
+		pair ("Dry mass", Source (ed, "mass"), Mass (src.mass * group.size ()) + (group.size () > 1 ? " (all)" : ""),
+			nthr ? "Thrust" : "Centre of gravity", nthr ? "computed" : Source (ed, "cg"),
+			nthr ? thr + (nthr > 1 ? " x" + std::to_string (nthr) : std::string ()) : Fmt ("z %.2f m", src.cg.value_or (Vec3{ 0, 0, 0 })[2]));
+		ImGui::PopID ();
+		ImGui::PushID ("adds2");
+		pair ("Delta-v, ship", "computed", Fmt ("%.2f km/s", h.fig.dv / 1000), "TWR, Earth", "computed", h.fig.hasMain ? Fmt ("%.2f", h.fig.twrMain) : std::string ("-"));
+		ImGui::PopID ();
+		{ // the elements it made
+			std::string made;
+			auto add = [&](const char *kind, const std::string &id, const json &extra) {
+				json f = extra.value ("from", json ());
+				bool mine = f.is_string () ? f.get<std::string> () == s.sel : f.is_array () && std::find (f.begin (), f.end (), json (s.sel)) != f.end ();
+				if (mine) made += (made.empty () ? "" : ", ") + std::string (kind) + " " + id;
+			};
+			for (auto &x : d.tanks) add ("store", x.id, x.extra);
+			for (auto &x : d.thrusters) add ("thruster", x.id, x.extra);
+			for (auto &x : d.gear.sets) add ("touchdown set", x.id, x.extra);
+			for (auto &x : d.animations) add ("animation", x.id, x.extra);
+			for (auto &x : d.actions) add ("action", x.id, x.extra);
+			for (auto &x : d.lights) add ("light", x.id, x.extra);
+			for (auto &x : d.docks) add ("dock", x.id, x.extra);
+			if (d.cockpit.cameraExtra.value ("from", std::string ()) == s.sel) made += (made.empty () ? "" : ", ") + std::string ("the cockpit camera");
+			if (!made.empty ()) Note (ICON_LC_CORNER_DOWN_RIGHT "  It made: " + made + ". Change them in Systems; what you change is kept.");
+		}
+
+		if (!full) return;
+		// Full: every value, where it comes from, back to the kit's
+		json kv = e;
+		auto backBtn = [&](const char *field) {
+			if (std::find (ed.begin (), ed.end (), field) == ed.end ()) return;
+			ImGui::SameLine ();
+			ImGui::PushID (field);
+			if (ui::IconButton (ICON_LC_UNDO_2, "Back to the kit's value")) {
+				if (kit::BackToKit (d, Cat (), "parts/" + src.id, field)) Edited ();
+			}
+			uianchor::SetItem ((std::string ("build.back.") + field).c_str());
+			ImGui::PopID ();
+		};
+		auto num = [&](const char *label, const char *field, double *v, const char *fmt, double speed) {
+			FieldLabel (label, Source (ed, field), std::string (Source (ed, field)) == "edited" ? ui::ACCENT : ui::TEXT_FAINT);
+			ImGui::SetNextItemWidth (ImGui::GetContentRegionAvail().x - ui::Px (40));
+			double lo = 0, hi = 1e12;
+			ImGui::PushID (field);
+			ImGui::DragScalar ("##v", ImGuiDataType_Double, v, (float)speed, &lo, &hi, fmt);
+			bool done = ImGui::IsItemDeactivatedAfterEdit ();
+			uianchor::SetItem ((std::string ("build.field.") + field).c_str());
+			ImGui::PopID ();
+			backBtn (field);
+			return done;
+		};
+		vdef::Part *mp = nullptr;
+		for (vdef::Part &p : d.parts) if (p.id == src.id) mp = &p;
+		if (!mp) return;
+		ui::SectionHeader ("Mass");
+		double m = mp->mass;
+		if (num ("Dry mass [kg]", "mass", &m, "%.1f", std::max (1.0, m * 0.005))) {
+			ForGroup (s.sel, [&](const std::string &id, std::string &) { for (vdef::Part &p : d.parts) if (p.id == id) p.mass = m; kit::Rewire (d, Cat ()); return true; });
+		}
+		Vec3 cg = mp->cg.value_or (Vec3{ 0, 0, 0 });
+		FieldLabel ("Centre of gravity, its frame [m]", Source (ed, "cg"));
+		Mono (Fmt ("%.2f  ", cg[0]) + Fmt ("%.2f  ", cg[1]) + Fmt ("%.2f", cg[2]));
+		backBtn ("cg");
+		FieldLabel ("Inertia", mp->inertiaAuto ? "computed" : Source (ed, "inertia"));
+		Mono (mp->inertiaAuto ? "from the hulls (as solids)" : "given");
+		ui::SectionHeader ("Structure");
+		double lf = mp->structure.loadFactor.value_or (0);
+		if (num ("Design load [g]", "structure", &lf, "%.1f", 0.1)) {
+			ForGroup (s.sel, [&](const std::string &id, std::string &) { for (vdef::Part &p : d.parts) if (p.id == id) p.structure.loadFactor = lf; return true; });
+		}
+		if (mp->structure.maxTemp) { FieldLabel ("Fails above [K]", Source (ed, "structure")); Mono (Fmt ("%.0f", *mp->structure.maxTemp)); }
+		if (mp->drag) {
+			ui::SectionHeader ("Air");
+			double cw = mp->drag->cw;
+			if (num ("Drag coefficient", "drag", &cw, "%.2f", 0.01)) {
+				ForGroup (s.sel, [&](const std::string &id, std::string &) { for (vdef::Part &p : d.parts) if (p.id == id && p.drag) p.drag->cw = cw; return true; });
+			}
+			FieldLabel ("Reference area [m2]", Source (ed, "drag"));
+			Mono (Fmt ("%.2f", mp->drag->area));
+		}
+		ui::SectionHeader ("Nodes");
+		for (const vdef::Node &n : mp->nodes) {
+			std::string taken;
+			for (const vdef::Part &c : d.parts) if (c.parent == mp->id && c.attachNode == n.id) taken = c.id;
+			if (mp->attachAt == n.id) taken = mp->parent + " (its parent)";
+			Mono (n.id + Fmt ("   z %.2f", n.pos[2]) + Fmt ("   %.1f m", n.size.value_or (0)) + "   " + (taken.empty () ? "free" : "-> " + taken), taken.empty () ? ui::TEXT_DIM : ui::TEXT);
+		}
+		(void)kv;
+	}
+
+	void DrawGuide ()
+	{
+		const vdef::VesselDef &d = H().doc.def;
+		Header (ICON_LC_COMPASS, "BUILDING FROM PARTS");
+		bool command = false, tank = false, engine = false, ground = false;
+		for (const vdef::Part &p : d.parts) {
+			const kit::Type *t = Cat ().Find (kit::KitType (d, p.id));
+			if (!t) continue;
+			std::string c = Lower (t->category);
+			command |= c == "command";
+			tank |= c == "tanks";
+			engine |= c == "engines";
+			ground |= c == "ground" || c == "aero" || c == "thrusters";
+		}
+		struct Step { bool done; const char *text; } steps[] = {
+			{ command, "A place for the crew, or a probe core" },
+			{ tank && engine, "Tanks and engines" },
+			{ ground, "Something to stand on, or to steer with (optional)" },
+			{ false, "Fly it from the pad" },
+		};
+		bool next = true;
+		for (const Step &st : steps) {
+			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (st.done ? ui::TEXT_DIM : next ? ui::TEXT : ui::TEXT_FAINT));
+			ImGui::Text ("%s  %s", st.done ? ICON_LC_CIRCLE_CHECK : next ? ICON_LC_CIRCLE_DOT : ICON_LC_CIRCLE, st.text);
+			ImGui::PopStyleColor ();
+			if (!st.done) next = false;
+		}
+		ImGui::Dummy (ImVec2(0, ui::Px (8)));
+		Note (d.parts.empty () ? "Pick a part in the bin: the first one is the root of the ship."
+			: "Pick a part in the bin: it goes where it fits (under the free node that points down). A part that mounts on a surface stays in hand: point at a hull and click. Click a part in the view, or in Assembly, to change it.");
+		if (!S().hint.empty ()) { ImGui::Dummy (ImVec2(0, ui::Px (6))); Mono (S().hint, ui::TEXT_DIM); }
+	}
+
+	void DrawRight (const stages::Layout &l)
+	{
+		State &s = S();
+		float y = l.top + l.m;
+		if (!BeginArea ("##binsp", ImVec2(l.ds.x - l.m - l.rw, y), ImVec2(l.rw, l.ds.y - y - l.m))) { ImGui::End (); return; }
+		if (s.inHand) DrawHand ();
+		else if (!s.sel.empty ()) DrawPart ();
+		else DrawGuide ();
+		ImGui::End ();
+	}
+}
+
+void ReleasePictures ()
+{
+	auto *gc = g_pOrbiter ? g_pOrbiter->GetGraphicsClient () : nullptr;
+	for (auto &p : Pics ()) if (p.second.s && gc) gc->clbkReleaseSurface (p.second.s);
+	Pics ().clear ();
+}
+
+void DrawPanels (const stages::Layout &l)
+{
+	DrawLeft (l);
+	DrawRight (l);
+}
+
+} // namespace build
+} // namespace creator

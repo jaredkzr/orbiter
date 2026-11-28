@@ -12,6 +12,7 @@
 // =======================================================================
 
 #include "Orbiter.h"
+#include <algorithm> // [catalogue]
 #include "Log.h"
 #include "State.h"
 #include "Script.h"
@@ -164,6 +165,12 @@ void Orbiter::RunSession (const std::string &scenario)
 			if (bVisible) {
 				if (bActive) UserInput ();
 				Render3DEnvironment (replay && replay->Exporting()); // (no user interface in exported frames)
+			} else if (bRunning && g_focusobj && std::any_of (simkPending, simkPending + 256, [](char c) { return c != 0; })) {
+				// [catalogue] no render window: the keys a script simulated (a test's pilot holding a key) still act
+				memcpy (simkstate, simkPending, 256);
+				memset (simkPending, 0, 256);
+				if (!BroadcastImmediateKeyboardEvent (simkstate)) KbdInputImmediate_OnRunning (simkstate);
+				memset (simkstate, 0, 256);
 			}
 			if (bRunning && bCapture) {
 				CaptureVideoFrame ();
@@ -387,6 +394,9 @@ HRESULT Orbiter::UserInput ()
 	if (!imguiWantsKeyboard)
 		for (i = 0; i < 256; i++)
 			simkstate[i] |= buffer[i];
+	// [catalogue] keys a script simulated during the step (oapiSimulateImmediateKey): this pass's too
+	for (i = 0; i < 256; i++) simkstate[i] |= simkPending[i];
+	memset (simkPending, 0, 256);
 	// a field of an MFD display is being edited: it takes the keys
 	bool mfdEdit = g_pane && g_pane->MFDEditing ();
 	bool consume = mfdEdit || BroadcastImmediateKeyboardEvent (simkstate);
