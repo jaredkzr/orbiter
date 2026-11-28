@@ -149,6 +149,31 @@ namespace kit {
 	/// The parts hanging from a part (by node: from its nodes; otherwise kept where they are on it) placed again
 	void PlaceChildren (vdef::VesselDef &def, const std::string &part, const vdef::VesselDef &before);
 
+	// ---- [build] placing in the Build workbench -------------------------------
+
+	/// A node of the ship that nothing is attached at (design frame)
+	struct FreeNode {
+		std::string part, node, kind;   // kind: from the kit ("stack" for a part not from it)
+		Vec3 pos{}, dir{0, 0, 1};
+		double size = 0;
+	};
+	std::vector<FreeNode> FreeNodes (const vdef::VesselDef &def, const Catalogue &cat);
+	/// The nodes of a kind a part's own nodes could meet ("stack" with "stack" ...)
+	bool NodesFit (const std::string &kindA, const std::string &kindB);
+	/// Where a new part goes by itself: the root of an empty ship, else the free node of a kind it
+	/// fits that points most nearly down (then the nearest in size). False: none (a part that
+	/// mounts on a surface, or no free node)
+	bool Suggest (const vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, Attach &at);
+	/// Make a part in symmetry: n radial copies about the parent's axis (a part on a surface; n 1..8)
+	/// or with its mirror twin (mirror: a mirrorOf part); one symmetry tag for all. Returns their ids
+	std::vector<std::string> AddParts (vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, const Attach &at,
+		int n, bool mirror, std::string *err = nullptr);
+	/// The parts an edit of this one applies to: those with its symmetry tag and their mirror twins
+	/// (itself alone if it has none)
+	std::vector<std::string> SymGroup (const vdef::VesselDef &def, const std::string &part);
+	/// The part whose hulls are nearest a design-frame point ("" none)
+	std::string PartAt (const vdef::VesselDef &def, const Vec3 &p);
+
 	// ---- edited fields -----------------------------------------------------
 
 	/// The fields of a kit part (kit.edited: "mass", "cg" ...) or kit element ("edited") tagged as edited.

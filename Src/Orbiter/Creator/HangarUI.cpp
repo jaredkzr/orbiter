@@ -12,6 +12,7 @@
 #include "Hangar.h"
 #include "Stages.h" // [stages]
 #include "KitSession.h" // [catalogue]
+#include "Build.h" // [build]
 #include "UiTheme.h"
 #include "UiAnchor.h"
 #include "IconsLucide.h"
@@ -123,7 +124,8 @@ void HangarDlg::Shortcuts ()
 	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_Y, false)) { if (h.doc.CanRedo ()) { h.doc.Redo (); Changed (); } }
 	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_S, false)) Save ();
 	if (ImGui::IsKeyPressed (ImGuiKey_Delete, false) && !h.doc.readOnly && stages::GetBench () == stages::SYSTEMS) DeleteSelected (); // [stages]
-	if (ImGui::IsKeyPressed (ImGuiKey_Escape, false)) {
+	bool buildEsc = stages::GetBench () == stages::BUILD && build::Keys (); // [build] ([ ] R X Delete; Esc: the part in hand)
+	if (!buildEsc && ImGui::IsKeyPressed (ImGuiKey_Escape, false)) {
 		if (flyOpen) flyOpen = false;
 		else if (h.confirmLeave) h.confirmLeave = false;
 		else h.sel = Selection ();

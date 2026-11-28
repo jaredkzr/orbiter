@@ -654,6 +654,31 @@ namespace {
 				}
 				for (const auto &r : animRen[kp.t->Key ()]) if (Str (mt, "when").find ("anim:" + r.first) != std::string::npos) gearAnims.insert (r.second);
 			}
+			// [build] Orbiter takes the ground's plane from a set's first three points, in an order:
+			// (p1 - p0) x (p2 - p0) points to the ground. Points made in another order (radial copies go
+			// round the other way) are put in it: the ship's centre of gravity is on the side away from the ground
+			auto order = [&](json &pts) {
+				if (pts.size () < 3) return;
+				double M = 0;
+				Vec3 cg{};
+				for (const Part &p : def.parts) {
+					const Part &d = vdef::DataOf (def, p);
+					cg = Add (cg, Mul (vdef::PlacementOf (def, p).Apply (d.cg ? *d.cg : Vec3{ 0, 0, 0 }), d.mass));
+					M += d.mass;
+				}
+				if (M > 0) cg = Mul (cg, 1.0 / M);
+				auto at = [&](const json &q) {
+					Vec3 v = V3 (q["pos"]);
+					if (q.contains ("part")) if (const Part *pp = def.FindPart (Str (q, "part"))) return vdef::PlacementOf (def, *pp).Apply (v);
+					return v;
+				};
+				Vec3 p0 = at (pts[0]), p1 = at (pts[1]), p2 = at (pts[2]);
+				Vec3 n = Cross (Sub (p1, p0), Sub (p2, p0));
+				Vec3 c = Mul (Add (Add (p0, p1), p2), 1.0 / 3);
+				if (Dot (n, Sub (cg, c)) > 0) std::swap (pts[1], pts[2]);
+			};
+			order (gearPts);
+			order (fixedPts);
 			if (!gearPts.empty ()) {
 				Made m;
 				std::string w;
@@ -668,7 +693,23 @@ namespace {
 				m.ids = { "fixed" };
 				made.push_back (m);
 			}
-			if (fixedPts.size () < 3) {
+			// [build] the base only for a ship that stands on its tail: longest along z, and no wheels
+			// (a part type whose id names wheels, or whose touchdown says "wheel": true)
+			bool tail = true;
+			{
+				Vec3 lo{ 1e30, 1e30, 1e30 }, hi{ -1e30, -1e30, -1e30 };
+				for (const KitPart &kp : kps) {
+					const json &mt = makes (kp).value ("touchdown", json::object ());
+					if (kp.t->id.find ("wheel") != std::string::npos || (mt.is_object () && mt.value ("wheel", false))) tail = false;
+					if (kp.e.contains ("hulls"))
+						for (const json &h : kp.e["hulls"]) for (const json &q : h) {
+							Vec3 w = kp.pl.Apply (V3 (q));
+							for (int i = 0; i < 3; i++) { lo[i] = std::min (lo[i], w[i]); hi[i] = std::max (hi[i], w[i]); }
+						}
+				}
+				if (hi[2] > lo[2] && hi[2] - lo[2] < std::max (hi[0] - lo[0], hi[1] - lo[1])) tail = false;
+			}
+			if (fixedPts.size () < 3 && tail) {
 				// the base: three points on the lowest ring (along -z) of the hulls of the parts that are
 				// not gear, where the ship rests with its gear in
 				std::set<std::string> gearParts (gearFrom.begin (), gearFrom.end ());
@@ -1087,9 +1128,10 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 	if (!t->HasLook (look)) return fail (t->title + " has no look \"" + look + "\"");
 	json e = cat.Entry (*t, size, look);
 	std::string id = np.id;
-	if (id.empty ()) {
-		id = t->id;
-		for (int n = 2; def.FindPart (id); n++) id = t->id + std::to_string (n);
+	if (id.empty ()) { // ([build] the type's first word: engine_kero_l -> engine, engine2 ...)
+		std::string base = t->id.substr (0, t->id.find ('_'));
+		id = base;
+		for (int n = 2; def.FindPart (id); n++) id = base + std::to_string (n);
 	} else if (def.FindPart (id)) return fail ("a part \"" + id + "\" exists already");
 
 	json pj = json::object ();
@@ -1424,6 +1466,163 @@ int TakeNewer (VesselDef &def, const Catalogue &cat)
 	for (const Part &p : before.parts) if (p.parent.empty ()) PlaceChildrenImpl (def, p.id, before);
 	RewireImpl (def, cat, &before);
 	return n;
+}
+
+// =======================================================================
+// [build] Placing in the Build workbench
+
+std::vector<FreeNode> FreeNodes (const VesselDef &def, const Catalogue &cat)
+{
+	std::vector<FreeNode> out;
+	for (const Part &p : def.parts) {
+		const Part &d = vdef::DataOf (def, p);
+		Placement pl = vdef::PlacementOf (def, p);
+		json k = Kit (d), e;
+		if (!k.is_null ())
+			if (const Type *t = cat.Find (Str (k, "type"))) e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
+		for (const vdef::Node &n : d.nodes) {
+			if (p.attachAt == n.id && !p.parent.empty ()) continue; // (it hangs from its parent there)
+			bool taken = false;
+			for (const Part &c : def.parts) if (c.parent == p.id && c.attachNode == n.id) { taken = true; break; }
+			if (taken) continue;
+			FreeNode f;
+			f.part = p.id, f.node = n.id;
+			const json *en = e.is_null () ? nullptr : EntryNode (e, n.id);
+			f.kind = en ? Str (*en, "kind") : std::string ();
+			if (f.kind.empty ()) f.kind = "stack";
+			f.pos = pl.Apply (n.pos);
+			f.dir = Unit (pl.ApplyDir (n.dir));
+			f.size = n.size.value_or (0);
+			out.push_back (f);
+		}
+	}
+	return out;
+}
+
+bool NodesFit (const std::string &a, const std::string &b)
+{
+	if (a == "mount" || b == "mount") return a == b;
+	return true; // (stack and side nodes meet each other)
+}
+
+bool Suggest (const VesselDef &def, const Catalogue &cat, const NewPart &np, Attach &at)
+{
+	const Type *t = cat.Find (np.type);
+	if (!t) return false;
+	if (def.parts.empty ()) { at = Attach (); return true; }
+	if (t->surface == "attach") return false;
+	json e = cat.Entry (*t, np.size.empty () ? t->sizes.front ().id : np.size, np.look);
+	if (!e.contains ("nodes")) return false;
+	double best = 1e30;
+	bool any = false;
+	for (const FreeNode &f : FreeNodes (def, cat)) {
+		const json *mine = nullptr;
+		double near = 1e30;
+		for (const json &n : e["nodes"]) {
+			std::string kind = Str (n, "kind");
+			if (!NodesFit (kind.empty () ? "stack" : kind, f.kind)) continue;
+			double ds = std::fabs (Num (n, "size") - f.size);
+			if (ds < near) near = ds, mine = &n;
+		}
+		if (!mine) continue;
+		double score = f.dir[2] * 100 + near; // (down first: a stack grows under what it has)
+		if (score < best) {
+			best = score, any = true;
+			at = Attach ();
+			at.mode = Attach::NODE;
+			at.parent = f.part, at.parentNode = f.node;
+		}
+	}
+	return any;
+}
+
+std::vector<std::string> AddParts (VesselDef &def, const Catalogue &cat, const NewPart &np0, const Attach &at, int n, bool mirror, std::string *err)
+{
+	std::vector<std::string> ids;
+	NewPart np = np0;
+	n = std::max (1, std::min (8, n));
+	if (at.mode != Attach::SURFACE) n = 1; // (radial copies go on a surface; a node takes one part)
+	if ((n > 1 || mirror) && np.sym.empty ()) { // (a new symmetry tag)
+		const Type *t = cat.Find (np.type);
+		std::string base = (t ? t->id : std::string ("part")) + "s";
+		std::string tag = base;
+		for (int k = 2; ; k++) {
+			bool used = false;
+			for (const Part &p : def.parts) if (Str (Kit (p), "sym") == tag) used = true;
+			if (!used) break;
+			tag = base + std::to_string (k);
+		}
+		np.sym = tag;
+	}
+	VesselDef before = def;
+	for (int k = 0; k < n; k++) {
+		Attach a = at;
+		if (k > 0) {
+			Mat3 Rz = vdef::RotationDeg (Vec3{ 0, 0, 360.0 * k / n });
+			a.pos = MV (Rz, at.pos), a.normal = MV (Rz, at.normal);
+			np.id.clear ();
+		}
+		std::string id = AddPart (def, cat, np, a, err);
+		if (id.empty ()) { def = before; return {}; }
+		ids.push_back (id);
+	}
+	if (mirror) {
+		json doc = DocOf (def);
+		std::string src = ids[0], twin = src + "_m";
+		for (int k = 2; def.FindPart (twin); k++) twin = src + "_m" + std::to_string (k);
+		json mp = json{ { "id", twin }, { "mirrorOf", src } };
+		if (const Part *sp = def.FindPart (src)) if (!sp->parent.empty ()) mp["parent"] = sp->parent;
+		doc["parts"].push_back (mp);
+		VesselDef b2 = def;
+		if (!FromDoc (doc, def)) { def = before; if (err) *err = "the mirror twin could not be made"; return {}; }
+		RewireImpl (def, cat, &b2);
+		ids.push_back (twin);
+	}
+	return ids;
+}
+
+std::vector<std::string> SymGroup (const VesselDef &def, const std::string &part)
+{
+	const Part *p = def.FindPart (part);
+	if (!p) return {};
+	const Part &d = vdef::DataOf (def, *p);
+	std::string tag = Str (Kit (d), "sym");
+	std::vector<std::string> out;
+	if (tag.empty ()) {
+		out.push_back (d.id);
+		for (const Part &q : def.parts) if (q.mirrorOf == d.id) out.push_back (q.id);
+		return out;
+	}
+	for (const Part &q : def.parts)
+		if (Str (Kit (q), "sym") == tag) {
+			out.push_back (q.id);
+			for (const Part &r : def.parts) if (r.mirrorOf == q.id) out.push_back (r.id);
+		}
+	return out;
+}
+
+std::string PartAt (const VesselDef &def, const Vec3 &w)
+{
+	std::string best;
+	double bd = 1e30;
+	for (const Part &p : def.parts) {
+		const Part &d = vdef::DataOf (def, p);
+		Placement pl = vdef::PlacementOf (def, p);
+		Vec3 q = pl.Unapply (w);
+		for (const auto &h : d.hulls) {
+			if (h.empty ()) continue;
+			Vec3 lo = h[0], hi = h[0];
+			for (const Vec3 &v : h) for (int i = 0; i < 3; i++) { lo[i] = std::min (lo[i], v[i]); hi[i] = std::max (hi[i], v[i]); }
+			double dd = 0;
+			for (int i = 0; i < 3; i++) { double o = std::max ({ lo[i] - q[i], 0.0, q[i] - hi[i] }); dd += o * o; }
+			if (dd < bd) bd = dd, best = p.id;
+		}
+		if (d.hulls.empty ()) {
+			double dd = Dot (Sub (q, d.cg.value_or (Vec3{ 0, 0, 0 })), Sub (q, d.cg.value_or (Vec3{ 0, 0, 0 })));
+			if (dd < bd) bd = dd, best = p.id;
+		}
+	}
+	return best;
 }
 
 } // namespace kit

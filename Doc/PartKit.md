@@ -112,7 +112,7 @@ author edited (its own `edited` list) and any key the kit does not make):
 | (every thruster) | an exhaust flame: width the nozzle exit's diameter (the thruster's `radius`, else the hull points in its exit plane), length nine of them |
 | `makes.animation` + `animations` | one animation per type and animation id for all the parts of that type (their components, ids prefixed by the part's) |
 | `makes.action` | one action per id for the whole ship (`label`, `key`, `do` with the ship's animation ids, `event`); an action that moves gear is enabled only off the ground (`!contact`) unless it says otherwise |
-| `makes.touchdown` + `touchdown`, `touchdownSpec` | conditional points (`when`) in a set `gear`; fixed points in a set `fixed`. Unless 3 fixed points exist, a fallback set `base`: three points on the lowest ring (along -z) of the other parts' hulls (stiffness 5e6, damping 5e5) |
+| `makes.touchdown` + `touchdown`, `touchdownSpec` | conditional points (`when`) in a set `gear`; fixed points in a set `fixed`. Unless 3 fixed points exist, a fallback set `base`: three points on the lowest ring (along -z) of the other parts' hulls (stiffness 5e6, damping 5e5); only for a ship that stands on its tail (longest along z, and no part type whose id names wheels or whose `makes.touchdown` says `"wheel": true`). A set's first three points are put in Orbiter's order (the ground's side by their turn), whichever way radial copies went round |
 | `makes.camera` + `views` | the cockpit camera (the first such part) |
 | `makes.lights` + `lights` | its lamps (`kind`, `colour`, `range`, `cone`: umbra 3/4 of it), off at the start |
 | `dock` or `docks` | a dock in the part's frame |

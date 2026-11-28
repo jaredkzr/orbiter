@@ -214,6 +214,9 @@ list(APPEND creator_src
 	Creator/KitCatalogue.cpp
 	Creator/KitModel.cpp
 	Creator/KitSession.cpp
+	# [build] the Build workbench (design 5, M3)
+	Creator/Build.cpp
+	Creator/BuildUI.cpp
 )
 list(APPEND common_src ${creator_src})
 

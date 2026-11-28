@@ -68,7 +68,7 @@ void DrawOffer (const ImVec2 &ds)
 	Offer &o = O();
 	if (!o.open) return;
 	const ui::Fonts &f = ui::GetFonts ();
-	ImGui::SetNextWindowPos (ImVec2(ds.x * 0.5f, ui::Px (76)), 0, ImVec2(0.5f, 0.0f));
+	ImGui::SetNextWindowPos (ImVec2(ds.x * 0.5f, ui::Px (250)), 0, ImVec2(0.5f, 0.0f)); // [build] (below the view bar and the figures card)
 	ImGui::SetNextWindowSize (ImVec2(ui::Px (560), 0));
 	ImGui::PushStyleColor (ImGuiCol_WindowBg, ui::Col (ui::WINDOW, 1.0f));
 	ImGui::PushStyleColor (ImGuiCol_Border, ui::Col (ui::LINE, 0.9f));

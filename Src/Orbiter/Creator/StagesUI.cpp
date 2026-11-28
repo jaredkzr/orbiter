@@ -10,6 +10,7 @@
 // =======================================================================
 
 #include "Stages.h"
+#include "Build.h" // [build]
 #include "Viewport.h"
 #include "VesselDefExpr.h"
 #include "Vessel.h"
@@ -215,7 +216,7 @@ void DrawRail (const Layout &l)
 	if (!open) { ImGui::End (); return; }
 	ImDrawList *dl = ImGui::GetWindowDrawList ();
 	static const struct { Bench b; const char *icon, *name, *what; } benches[] = {
-		{ BUILD, ICON_LC_BLOCKS, "Build", "The ship's body from parts and shapes (coming: it needs the parts kit)" },
+		{ BUILD, ICON_LC_BLOCKS, "Build", "The ship's body from the parts kit: the bin, symmetry, sizes" }, // [build]
 		{ SYSTEMS, ICON_LC_SLIDERS_HORIZONTAL, "Systems", "Everything on the ship: engines, tanks, gear, docks, lights, behaviour" },
 		{ STAGES, ICON_LC_LAYERS, "Stages", "What leaves when: the stages, the sequence, delta-v per stage" },
 		{ COCKPIT, ICON_LC_GAUGE, "Cockpit", "Panels, views and keys (coming)" },
@@ -226,7 +227,7 @@ void DrawRail (const Layout &l)
 	float y = p.y + ui::Px (10);
 	for (const auto &b : benches) {
 		bool on = GetBench () == b.b;
-		bool coming = b.b == BUILD || b.b == COCKPIT || b.b == FLIGHTS;
+		bool coming = b.b == COCKPIT || b.b == FLIGHTS; // [build] (Build is here)
 		ImGui::SetCursorScreenPos (ImVec2(x0, y));
 		ImGui::PushID (b.name);
 		if (ImGui::InvisibleButton ("##b", ImVec2(bw, bh))) SetBench (b.b);
@@ -1152,7 +1153,10 @@ void DrawBench (const Layout &l)
 		DrawStepInspector (l);
 		break;
 	}
-	case BUILD: case COCKPIT: case FLIGHTS:
+	case BUILD: // [build]
+		build::Draw (l);
+		break;
+	case COCKPIT: case FLIGHTS:
 		DrawComing (l);
 		break;
 	default: break;
