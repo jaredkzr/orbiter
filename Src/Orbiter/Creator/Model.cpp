@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include "Model.h"
+#include "PartsAero.h" // [shape-edit]
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -241,6 +242,15 @@ Figures ComputeFigures (const VesselDef &def0, const vdef::AutoInertia &autoIner
 		fg.colMargin = fg.cg[2] - fg.col[2];
 		fg.colChord = chord / asum;
 	}
+	{ // [shape-edit] "From the parts": the neutral point (lift slope and area weighted) and the wings' mean chord
+		partsaero::Balance b = partsaero::Check (def0, autoInertia);
+		if (b.valid && b.pitch.valid) {
+			fg.hasCol = true;
+			fg.col = Vec3{ fg.cg[0], fg.cg[1], b.pitch.np };
+			fg.colMargin = b.pitch.margin;
+			fg.colChord = b.pitch.ref;
+		}
+	}
 	return fg;
 }
 
@@ -274,7 +284,11 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 	}
 	if (fg.hasHover && fg.twrHover < 1.0)
 		add (Check::WARNING, "The hover engines cannot lift it on Earth (thrust/weight " + std::to_string (fg.twrHover).substr (0, 4) + ")", "groups/hover");
-	if (fg.hasCol && fg.colMargin < 0)
+	partsaero::Balance bal = partsaero::Check (def, autoInertia); // [shape-edit] the balance check ("From the parts")
+	if (bal.valid) {
+		if (bal.state == "unstable") add (Check::WARNING, bal.text + " (Balance it for me: Aerodynamics)", "aero/balance");
+		else if (bal.state == "marginal") add (Check::TIP, bal.text, "aero/balance");
+	} else if (fg.hasCol && fg.colMargin < 0)
 		add (Check::WARNING, "The lift acts ahead of the CG: unstable in pitch (move the wings' reference aft, or the CG forward)", "aero");
 
 	if (def.aero.airfoils.empty())

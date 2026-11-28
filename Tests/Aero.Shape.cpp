@@ -127,3 +127,38 @@ TEST_CASE ("A thin wing: lift slope and stall from its aspect ratio, damping", "
 	CHECK_THAT (r.wing.ac.z, WithinAbs (0.5, 0.15));   // (quarter chord: 1 - 0.25 * 2)
 	CHECK (r.rotdrag.z > r.rotdrag.x);                  // (rolls slower than it pitches: span 12, chord 2)
 }
+
+// [shape-edit] golden: "From the shape" (the forced-stable model mesh ships keep, design 5, 3.4) on a
+// stock mesh gives the same numbers as when "From the parts" was added (M4b): its wing, fin, cross
+// sections and damping are unchanged
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+TEST_CASE ("AutoAero: a mesh ship's forced-stable aerodynamics are unchanged (golden)", "[shape-edit]")
+{
+	std::ifstream f (std::string (SOURCE_DIR) + "/Meshes/ShuttlePB.msh");
+	REQUIRE (f.good ());
+	std::vector<Vector> tri;
+	std::string line;
+	while (std::getline (f, line)) {
+		if (line.rfind ("GEOM ", 0) != 0) continue;
+		std::istringstream s (line.substr (5));
+		int nv, nt;
+		s >> nv >> nt;
+		std::vector<Vector> v (nv);
+		for (int i = 0; i < nv && std::getline (f, line); i++) { std::istringstream q (line); q >> v[i].x >> v[i].y >> v[i].z; }
+		for (int i = 0; i < nt && std::getline (f, line); i++) { std::istringstream q (line); int a, b, c; q >> a >> b >> c; tri.push_back (v[a]); tri.push_back (v[b]); tri.push_back (v[c]); }
+	}
+	REQUIRE (tri.size () > 300);
+	AutoAeroOptions opt;
+	AutoAeroResult r;
+	REQUIRE (ComputeAutoAero (tri, nullptr, opt, &r));
+	printf ("golden: wing S %.6f c %.6f A %.6f ref %.6f %.6f %.6f slope %.6f; fin S %.6f ref z %.6f; cs %.6f %.6f %.6f; rotdrag %.6f %.6f %.6f\n",
+		r.wing.S, r.wing.c, r.wing.A, r.wing.ref.x, r.wing.ref.y, r.wing.ref.z, r.wing.liftSlope, r.fin.S, r.fin.ref.z, r.cs.x, r.cs.y, r.cs.z, r.rotdrag.x, r.rotdrag.y, r.rotdrag.z);
+	const double G[] = { 15.152848, 5.000292, 1.785856, -0.157885, 1.878235, 10.766984, -0.145934, 10.766984, 15.152848, 5.850516, 0.025987, 0.008444, 0.006753 };
+	const double got[] = { r.wing.S, r.wing.c, r.wing.A, r.wing.ref.z, r.wing.liftSlope, r.fin.S, r.fin.ref.z, r.cs.x, r.cs.y, r.cs.z, r.rotdrag.x, r.rotdrag.y, r.rotdrag.z };
+	for (int i = 0; i < 13; i++) CHECK_THAT (got[i], WithinAbs (G[i], 1e-5 + 1e-6 * std::fabs (G[i])));
+	// (forced stable: the lift 3 % of a mean chord behind the CG, the origin)
+	CHECK (r.wing.ref.z <= -0.03 * r.wing.c + 1e-9);
+}

@@ -8,6 +8,8 @@
 // =======================================================================
 
 #include "Build.h"
+#include "ShapeEdit.h" // [shape-edit]
+#include "ShapeGen.h" // [shape-edit]
 #include "KitSession.h"
 #include "Orbiter.h"
 #include "GraphicsAPI.h"
@@ -323,7 +325,9 @@ namespace {
 			if (ui::ListRow ("##r", t ? IconOf (t->category) : ICON_LC_BOX, label.c_str(), detail.c_str(), s.sel == p->id)) s.sel = p->id, s.inHand = false;
 			uianchor::SetItem (("build.tree." + p->id).c_str());
 			if (ImGui::IsItemHovered ()) {
-				std::string tip = (t ? t->title + ", " + (t->FindSize (size) ? t->FindSize (size)->title : size) : std::string ("Not a kit part"));
+				std::string tip = (t ? t->title + ", " + (t->FindSize (size) ? t->FindSize (size)->title : size)
+					: kit::IsShapePart (d, p->id) ? "A generated shape (" + src.extra["kit"].value ("shape", std::string ()) + "): Edit shape in its inspector" // [shape-edit]
+					: std::string ("Not a kit part"));
 				if (!p->parent.empty ()) tip += "\nHangs from " + p->parent + (p->attachNode.empty () ? std::string (" (on its surface)") : ": " + p->attachNode);
 				ImGui::SetTooltip ("%s", tip.c_str());
 			}
@@ -441,11 +445,30 @@ namespace {
 			uianchor::SetItem ("build.part.remove");
 		}
 		std::string what = t ? "Kit part \"" + t->title + "\" (" + t->kit + " kit, version " + std::to_string ((int)src.extra.value ("kit", json::object ()).value ("version", 0)) + ")"
-			: kit::IsShapePart (d, s.sel) ? "A generated shape (" + src.extra["kit"].value ("shape", std::string ()) + ", mesh " + src.mesh + "); shape editing comes later" // [shapes]
+			: kit::IsShapePart (d, s.sel) ? "A generated shape (" + src.extra["kit"].value ("shape", std::string ()) + ", mesh " + src.mesh + ")" // [shapes]
 			: std::string ("Not a kit part: edit it in Systems");
 		if (group.size () > 1) what += ". In symmetry: " + std::to_string (group.size ()) + " parts change together";
 		if (!pp->parent.empty ()) what += ". Hangs from " + pp->parent + (pp->attachNode.empty () ? std::string (" (on its surface)") : ": " + pp->attachNode);
 		Note (what + ".");
+		if (kit::IsShapePart (d, s.sel)) { // [shape-edit] into shape editing
+			if (ui::PrimaryButton (ICON_LC_PEN_TOOL "  Edit shape (E)", ImVec2(-FLT_MIN, 0))) shapeedit::Enter (vdef::DataOf (d, *pp).id);
+			uianchor::SetItem ("build.part.editshape");
+			ui::TextDim ("%.0f kg", src.mass);
+			std::string kind = src.extra["kit"].value ("shape", std::string ());
+			if (const kit::Type *st = Cat ().Find (std::string (kit::SHAPES_KIT) + "/" + kind)) {
+				ui::SectionHeader ("Start again from");
+				SizeRow (*st, src.extra["kit"].value ("starter", std::string ()), "build.size", [&](const std::string &z) {
+					ForGroup (s.sel, [&](const std::string &id, std::string &err) {
+						const vdef::Part *q = d.FindPart (id);
+						json np = shapegen::Starter (kind, z);
+						if (q && q->extra["kit"].value ("params", json::object ()).value ("hand", std::string ()) == "left") np["hand"] = "left";
+						if (!kit::SetShape (d, Cat (), id, np, &err)) return false;
+						for (vdef::Part &qq : d.parts) if (qq.id == id) qq.extra["kit"]["starter"] = z;
+						return true;
+					});
+				});
+			}
+		}
 		if (!t) return;
 		json e = Cat ().Entry (*t, size, look);
 		std::vector<std::string> ed = kit::Edited (d, "parts/" + src.id);
@@ -638,7 +661,8 @@ namespace {
 		State &s = S();
 		float y = l.top + l.m;
 		if (!BeginArea ("##binsp", ImVec2(l.ds.x - l.m - l.rw, y), ImVec2(l.rw, l.ds.y - y - l.m))) { ImGui::End (); return; }
-		if (s.inHand) DrawHand ();
+		if (shapeedit::Active ()) shapeedit::DrawPanel (); // [shape-edit]
+		else if (s.inHand) DrawHand ();
 		else if (!s.sel.empty ()) DrawPart ();
 		else DrawGuide ();
 		ImGui::End ();

@@ -18,6 +18,8 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include "Creator/Kit.h"
 #include "Creator/Model.h"
+#include "Creator/PartsAero.h" // [shape-edit]
+#include "ShapeGen.h"
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -458,4 +460,169 @@ TEST_CASE ("The fallback base counts shapes", "[shapes]")
 	bool base = false;
 	for (const auto &s : d.gear.sets) if (s.id == "base") base = true;
 	CHECK (base);
+}
+
+// [shape-edit] shape editing in the kit model and real balance (design 5, 3.3, 3.4; M4b)
+namespace {
+	// a spaceplane: a flat-bottomed fuselage between the kit's 3.0 m ring (the engine) and 2.0 m ring
+	// (the crew pod as its nose), a wing (mirrored) at station wz on its side, a fin on top aft
+	nlohmann::ordered_json PlaneBody ()
+	{
+		auto sec = [](double at, double w, double up, double lo, double ex) {
+			return nlohmann::ordered_json{ { "at", at }, { "width", w }, { "upper", up }, { "lower", lo }, { "exponent", ex }, { "flatBottom", true } };
+		};
+		return nlohmann::ordered_json{ { "sections", { sec (0, 3, 1.5, 1.5, 2), sec (1.5, 3.4, 1.4, 1.4, 3), sec (8, 3.4, 1.3, 1.3, 3), sec (11, 2.6, 1.15, 1.15, 2.5), sec (12.5, 2, 1, 1, 2) } },
+			{ "aft", { { "end", "ring" }, { "fit", 3.0 } } }, { "fwd", { { "end", "ring" }, { "fit", 2.0 } } } };
+	}
+	vdef::VesselDef Plane (const kit::Catalogue &c, double wz, double wingScale = 1.0)
+	{
+		vdef::VesselDef d;
+		d.className = "BalancePlane";
+		std::string err;
+		kit::Attach root;
+		kit::NewPart nb{ "Shapes/loft", "", "", "fuselage" };
+		nb.params = PlaneBody ();
+		REQUIRE (kit::AddPart (d, c, nb, root, &err) == "fuselage");
+		kit::Attach a;
+		a.mode = kit::Attach::NODE, a.parent = "fuselage", a.parentNode = "aft";
+		REQUIRE (!kit::AddPart (d, c, { "Stock/engine_kero_l", "", "", "engine" }, a, &err).empty ());
+		kit::Attach n;
+		n.mode = kit::Attach::NODE, n.parent = "fuselage", n.parentNode = "fwd";
+		REQUIRE (!kit::AddPart (d, c, { "Stock/pod", "", "", "pod" }, n, &err).empty ());
+		kit::Attach w;
+		w.mode = kit::Attach::SURFACE, w.parent = "fuselage", w.pos = Vec3{ 1.7, -0.6, wz }, w.normal = Vec3{ 1, 0, 0 };
+		kit::NewPart np{ "Shapes/panel", "", "", "wing" };
+		np.params = shapegen::Starter ("panel", "delta");
+		np.params["rootChord"] = 9.0 * wingScale;
+		for (auto &q : np.params["panels"]) { q["span"] = q["span"].get<double> () * wingScale; q["tipChord"] = q["tipChord"].get<double> () * wingScale; }
+		REQUIRE (kit::AddParts (d, c, np, w, 1, true, &err).size () == 2);
+		kit::Attach f;
+		f.mode = kit::Attach::SURFACE, f.parent = "fuselage", f.pos = Vec3{ 0, 1.4, 1.6 }, f.normal = Vec3{ 0, 1, 0 };
+		REQUIRE (!kit::AddPart (d, c, { "Shapes/panel", "tail", "", "fin" }, f, &err).empty ());
+		return d;
+	}
+}
+
+TEST_CASE ("From the parts: airfoils where the wings are, the balance check, Balance it for me", "[shape-edit]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	vdef::VesselDef aft = Plane (c, 4.5), fwd = Plane (c, 10.5);
+	// a ship with wing shapes flies on "From the parts" from the start
+	CHECK (partsaero::Uses (aft));
+	int wings = 0, fins = 0, bodies = 0, elev = 0, ail = 0, rud = 0;
+	for (const auto &a : aft.aero.airfoils) {
+		CHECK (a.extra.value ("generated", std::string ()) == "parts");
+		if (a.id == "wing" || a.id == "wing_m") { wings++; CHECK (a.orientation == "vertical"); }
+		if (a.id == "fin") { fins++; CHECK (a.orientation == "horizontal"); }
+		if (a.id.find ("_body") != std::string::npos) bodies++;
+	}
+	for (const auto &s : aft.aero.surfaces) { elev += s.type == "elevator"; ail += s.type == "aileron"; rud += s.type == "rudder"; }
+	CHECK (wings == 2);
+	CHECK (fins == 1);
+	CHECK (bodies == 2);   // (the fuselage: pitch and yaw)
+	CHECK (elev == 2);
+	CHECK (ail == 2);
+	CHECK (rud == 1);
+	// the ailerons' senses by side
+	for (const auto &s : aft.aero.surfaces) if (s.type == "aileron") CHECK ((s.part == "wing" ? s.axis == "+x" : s.axis == "-x"));
+	partsaero::Balance ba = partsaero::Check (aft), bf = partsaero::Check (fwd);
+	INFO ("aft wing: " << ba.text << " (pitch " << ba.pitch.share << ", yaw " << ba.yaw.share << "); forward wing: " << bf.text << " (pitch " << bf.pitch.share << ", yaw " << bf.yaw.share << ")");
+	REQUIRE (ba.valid);
+	CHECK (ba.state == "balanced");
+	CHECK (bf.state == "unstable");
+	CHECK (bf.text.find ("ahead of the centre of gravity") != std::string::npos);
+	// the checks strip says so
+	bool warned = false;
+	for (const Check &x : RunChecks (fwd)) if (x.path == "aero/balance" && x.level == Check::WARNING) warned = true;
+	CHECK (warned);
+	// the overlay's figures are the check's
+	Figures fg = ComputeFigures (fwd);
+	CHECK_THAT (fg.colMargin, WithinAbs (bf.pitch.margin, 1e-9));
+	// Balance it for me: the wing slides aft to a 5 % margin, and says so
+	std::string said;
+	double z0 = fwd.FindPart ("wing")->attachExtra["surface"]["pos"][2].get<double> ();
+	REQUIRE (partsaero::BalanceForMe (fwd, c, said));
+	INFO (said);
+	partsaero::Balance b2 = partsaero::Check (fwd);
+	CHECK (b2.pitch.share >= partsaero::BALANCED - 1e-6);
+	CHECK (b2.pitch.share < partsaero::BALANCED + 0.03);   // (just enough: no further than needed)
+	CHECK (said.find ("Moved the wing") != std::string::npos);
+	CHECK (fwd.FindPart ("wing")->attachExtra["surface"]["pos"][2].get<double> () < z0);
+	// the mirror twin went with it
+	vdef::Placement pw = vdef::PlacementOf (fwd, *fwd.FindPart ("wing")), pm = vdef::PlacementOf (fwd, *fwd.FindPart ("wing_m"));
+	CHECK_THAT (pw.pos[2], WithinAbs (pm.pos[2], 1e-6));
+	// already balanced: nothing changes
+	vdef::VesselDef keep = aft;
+	REQUIRE (partsaero::BalanceForMe (aft, c, said));
+	CHECK (said.find ("Already balanced") == 0);
+	CHECK (Plain (aft) == Plain (keep));
+	// a wing too small to balance it anywhere: it says what is missing
+	vdef::VesselDef tiny = Plane (c, 10.5, 0.12);
+	CHECK_FALSE (partsaero::BalanceForMe (tiny, c, said));
+	INFO (said);
+	CHECK (said.find ("short of a 5 % margin") != std::string::npos);
+}
+
+TEST_CASE ("Shape editing in the kit model: wings by side, inside tanks, nodes on the surface", "[shape-edit]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	vdef::VesselDef d;
+	d.className = "ShapeEdit";
+	std::string err;
+	kit::Attach root;
+	REQUIRE (kit::AddPart (d, c, { "Shapes/loft", "tube", "", "tube" }, root, &err) == "tube");
+	// a wing placed on the left side by itself: a left wing, right side up
+	kit::Attach l;
+	l.mode = kit::Attach::SURFACE, l.parent = "tube", l.pos = Vec3{ -1.5, 0, 3 }, l.normal = Vec3{ -1, 0, 0 };
+	REQUIRE (kit::AddPart (d, c, { "Shapes/panel", "wing", "", "left" }, l, &err) == "left");
+	kit::Attach r = l;
+	r.pos = Vec3{ 1.5, 0, 3 }, r.normal = Vec3{ 1, 0, 0 };
+	REQUIRE (kit::AddPart (d, c, { "Shapes/panel", "wing", "", "right" }, r, &err) == "right");
+	const vdef::Part *lp = d.FindPart ("left"), *rp = d.FindPart ("right");
+	CHECK (lp->extra["kit"]["params"].value ("hand", std::string ()) == "left");
+	CHECK_FALSE (rp->extra["kit"]["params"].contains ("hand"));
+	shapegen::Result lw, rw;
+	REQUIRE (shapegen::Generate ("panel", lp->extra["kit"]["params"], lw));
+	REQUIRE (shapegen::Generate ("panel", rp->extra["kit"]["params"], rw));
+	vdef::Placement pl = vdef::PlacementOf (d, *lp), pr = vdef::PlacementOf (d, *rp);
+	Vec3 nl = pl.ApplyDir (lw.planform->normal), nr = pr.ApplyDir (rw.planform->normal);
+	CHECK (nl[1] > 0.99);   // (its lift up, as the right one's)
+	CHECK (nr[1] > 0.99);
+	Vec3 tl = pl.Apply (lw.planform->cp), tr = pr.Apply (rw.planform->cp);
+	CHECK_THAT (tl[0], WithinAbs (-tr[0], 1e-3));   // (mirror images)
+	CHECK_THAT (tl[1], WithinAbs (tr[1], 1e-3));
+	CHECK_THAT (tl[2], WithinAbs (tr[2], 1e-3));
+	// an inside tank: the hull's volume between two stations, in the ship's kerosene store
+	REQUIRE (kit::SetShapeTank (d, c, "tube", nlohmann::ordered_json{ { "from", 1.0 }, { "to", 5.0 }, { "propellant", "kerosene" }, { "fill", 0.9 } }, &err));
+	REQUIRE (!d.tanks.empty ());
+	double vol = kit::ShapeVolumeBetween ("loft", d.FindPart ("tube")->extra["kit"]["params"], 1.0, 5.0);
+	CHECK_THAT (vol, WithinAbs (3.14159265 * 1.5 * 1.5 * 4.0, 0.05));
+	CHECK_THAT (d.tanks[0].capacity, WithinAbs (std::round (vol * 0.9 * c.Density ("Stock", "kerosene")), 1.0));
+	CHECK (d.tanks[0].id == "main");
+	// a kit engine fed from it
+	kit::Attach a;
+	a.mode = kit::Attach::NODE, a.parent = "tube", a.parentNode = "aft";
+	REQUIRE (!kit::AddPart (d, c, { "Stock/engine_kero_l", "", "", "engine" }, a, &err).empty ());
+	REQUIRE (!d.thrusters.empty ());
+	CHECK (d.thrusters[0].tank == "main");
+	// a node placed on the surface: kit parts snap to it, as a mount node
+	std::string nid = kit::AddShapeNode (d, c, "tube", Vec3{ 0, -1.5, 4.0 }, Vec3{ 0, -1, 0 }, &err);
+	REQUIRE (nid == "mount");
+	bool found = false;
+	for (const kit::FreeNode &f : kit::FreeNodes (d, c)) if (f.part == "tube" && f.node == "mount") { found = true; CHECK (f.kind == "mount"); CHECK (f.dir[1] < -0.99); }
+	CHECK (found);
+	// it stays through a change of the shape's parameters
+	nlohmann::ordered_json p = d.FindPart ("tube")->extra["kit"]["params"];
+	p["sections"][1]["at"] = 7.0;
+	REQUIRE (kit::SetShape (d, c, "tube", p, &err));
+	bool still = false;
+	for (const vdef::Node &n : d.FindPart ("tube")->nodes) still |= n.id == "mount";
+	CHECK (still);
+	REQUIRE (kit::RemoveShapeNode (d, c, "tube", "mount", &err));
+	for (const vdef::Node &n : d.FindPart ("tube")->nodes) CHECK (n.id != "mount");
+	// removing the tank
+	REQUIRE (kit::SetShapeTank (d, c, "tube", nullptr, &err));
+	CHECK (d.tanks.empty ());
 }

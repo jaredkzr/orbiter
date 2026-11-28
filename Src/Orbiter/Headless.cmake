@@ -251,6 +251,11 @@ list(APPEND creator_src
 list(APPEND creator_src
 	ShapeGen.cpp
 	Creator/KitShapes.cpp
+	# [shape-edit] shape editing and "From the parts" aerodynamics (design 5, M4b)
+	Creator/PartsAero.cpp
+	Creator/PartsBalance.cpp
+	Creator/ShapeEdit.cpp
+	Creator/ShapeEditUI.cpp
 )
 list(APPEND headless_src ${creator_src})
 
