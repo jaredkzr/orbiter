@@ -51,8 +51,8 @@
         [[-0.11, 1.45, 0.3], [-0.11, 1.45, 2.7], [-0.11, 1.565, 0.3], [-0.11, 1.565, 2.7], [0.11, 1.45, 0.3], [0.11, 1.45, 2.7], [0.11, 1.565, 0.3], [0.11, 1.565, 2.7]]
       ],
       "volumes": { "tank": 17.142 },
-      "tris": { "painted": 9746, "roll": 9762, "insulated": 9740 },
-      "trisLod1": { "painted": 2156, "roll": 2172, "insulated": 2150 },
+      "tris": { "painted": 9730, "roll": 9746, "insulated": 9724 },
+      "trisLod1": { "painted": 2140, "roll": 2156, "insulated": 2134 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -96,8 +96,8 @@
         [[-0.11, 1.45, 0.3], [-0.11, 1.45, 5.7], [-0.11, 1.565, 0.3], [-0.11, 1.565, 5.7], [0.11, 1.45, 0.3], [0.11, 1.45, 5.7], [0.11, 1.565, 0.3], [0.11, 1.565, 5.7]]
       ],
       "volumes": { "tank": 37.515 },
-      "tris": { "painted": 10158, "roll": 10174, "insulated": 10152 },
-      "trisLod1": { "painted": 2188, "roll": 2204, "insulated": 2182 },
+      "tris": { "painted": 10142, "roll": 10158, "insulated": 10136 },
+      "trisLod1": { "painted": 2172, "roll": 2188, "insulated": 2166 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -141,8 +141,8 @@
         [[-0.11, 1.45, 0.3], [-0.11, 1.45, 11.7], [-0.11, 1.565, 0.3], [-0.11, 1.565, 11.7], [0.11, 1.45, 0.3], [0.11, 1.45, 11.7], [0.11, 1.565, 0.3], [0.11, 1.565, 11.7]]
       ],
       "volumes": { "tank": 78.262 },
-      "tris": { "painted": 11180, "roll": 11196, "insulated": 11174 },
-      "trisLod1": { "painted": 2285, "roll": 2301, "insulated": 2279 },
+      "tris": { "painted": 11164, "roll": 11180, "insulated": 11158 },
+      "trisLod1": { "painted": 2269, "roll": 2285, "insulated": 2263 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],

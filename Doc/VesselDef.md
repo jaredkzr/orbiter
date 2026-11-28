@@ -191,6 +191,9 @@ channel `part:<id>` is 1 while the part is attached.
 
 `id`, `capacity` [kg] (required), `efficiency` (1), `initial` fill fraction
 at creation (1). A scenario's `TANK` / `PRPLEVEL` lines override `initial`.
+A scenario that names some tanks with `TANK <id>` lines leaves the others
+at `initial`; with a `PRPLEVEL` index line, or with no tank line at all,
+the tanks it does not list are empty (Orbiter's classic convention).
 
 ### Thruster
 

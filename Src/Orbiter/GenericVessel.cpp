@@ -661,6 +661,11 @@ void GenericVessel::clbkLoadStateEx (FILEHANDLE scn, void *status)
 			ParseScenarioLineEx(line, status); // (the core's lines, the old index lines too)
 		}
 	}
+	// [kit] A scenario that names only some of the tanks by id (TANK <id>) leaves the others at the
+	// definition's `initial` fill. The core's VS_FUELRESET (every tank a scenario does not list is
+	// emptied) is the classic PRPLEVEL convention: it still holds when the scenario has such an index
+	// line, and when it names no tank at all. Vessels without a definition never come here.
+	if (!fuel.empty() && !vs->nfuel) vs->flag &= ~VS_FUELRESET;
 	// (the id lines after any PRPLEVEL / THLEVEL index lines: they win)
 	if (!fuel.empty()) {
 		VESSELSTATUS2::FUELSPEC *f = new VESSELSTATUS2::FUELSPEC[vs->nfuel + fuel.size()];

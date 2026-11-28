@@ -265,7 +265,7 @@ def build (part, sz, look):
 	# markings: a flag, stencils at the fittings; the roll pattern look: black quarters on the skirts, roll marks
 	ztop = L - SKIRT - 0.95
 	flag_r = R + 0.004 + (0.0 if True else 0)
-	part.add (pl.decal_cyl ('flag_us', R, ztop, 0.50, 0.0, lift=0.004), pl.DECAL, 'decals')
+	# (no flag: a ship's own choice later)
 	part.add (pl.decal_cyl ('txt_vent', R, L - SKIRT - 0.62, 0.07, 180.0, lift=0.004), pl.DECAL, 'decals')
 	part.add (pl.decal_cyl ('txt_fill', R, SKIRT + 0.60, 0.06, 181.0, lift=0.004), pl.DECAL, 'decals')
 	part.add (pl.decal_cyl ('txt_drain', R, SKIRT + 0.585, 0.055, 167.0, lift=0.004), pl.DECAL, 'decals')

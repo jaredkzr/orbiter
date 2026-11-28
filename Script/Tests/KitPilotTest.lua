@@ -80,8 +80,11 @@ local function main()
 	-- ---- the engine's thruster and the pod's attitude jets are given in their parts' frames: they are
 	-- where the parts are
 	check("jets", orb:get_thrustercount() == expect.nthrusters, string.format("%d thrusters (the engine and the pod's jets)", orb:get_thrustercount()))
+	-- (the jets sit in the 30 degree cone's wall: all of them push a little aft, none forward)
 	check("jets", orb:get_groupthrustercount(THGROUP.ATT_PITCHUP) == 4 and orb:get_groupthrustercount(THGROUP.ATT_BANKRIGHT) == 4
-		and orb:get_groupthrustercount(THGROUP.ATT_FORWARD) == 4, "four jets in the pitch-up, bank-right and forward groups")
+		and orb:get_groupthrustercount(THGROUP.ATT_BACK) == 8 and orb:get_groupthrustercount(THGROUP.ATT_FORWARD) == 0,
+		string.format("four jets in the pitch-up and bank-right groups, eight push back, none forward (%d %d %d %d)", orb:get_groupthrustercount(THGROUP.ATT_PITCHUP),
+			orb:get_groupthrustercount(THGROUP.ATT_BANKRIGHT), orb:get_groupthrustercount(THGROUP.ATT_BACK), orb:get_groupthrustercount(THGROUP.ATT_FORWARD)))
 	for _, e in ipairs(expect.thrusterpos) do
 		local h = orb:get_thrusterhandle(e.index)
 		local p, d = orb:get_thrusterpos(h), orb:get_thrusterdir(h)
@@ -114,6 +117,33 @@ local function main()
 	local w2 = orb:get_angvel()
 	check("jets", w2.z * BANKRIGHT > 2e-4 and math.abs(w2.x - w1.x) < 0.1 * math.abs(w2.z) and math.abs(w2.y - w1.y) < 0.1 * math.abs(w2.z),
 		string.format("bank right for 2 s: the ship turns about z (%.5f %.5f %.5f rad/s)", w2.x, w2.y, w2.z))
+
+	-- ---- tanks a scenario does not name: a definition's vessel that names some by id keeps the others
+	-- at their initial fill (ORB, above: 120 kg in the pod's tank); with an index line, with no tank
+	-- line, and for vessels without a definition, Orbiter's classic convention holds (they are empty)
+	local function fill(name)
+		local v = vessel.get_interface(name)
+		local t = {}
+		for i = 0, v:get_propellantcount() - 1 do
+			local h = v:get_propellanthandle(i)
+			t[i + 1] = v:get_propellantmass(h) / v:get_propellantmaxmass(h)
+		end
+		return t
+	end
+	local t = fill("PAD")
+	check("tanks", near(t[1], 0.6, 0.01) and near(t[2], 1, 1e-6), string.format("PAD names both: %.2f and %.2f", t[1], t[2]))
+	t = fill("IDX")
+	check("tanks", near(t[1], 0.5, 1e-6) and t[2] == 0, string.format("a definition's vessel with PRPLEVEL 0:0.5: %.2f, the unlisted tank %.2f (empty)", t[1], t[2]))
+	t = fill("NONE")
+	check("tanks", t[1] == 0 and t[2] == 0, string.format("a definition's vessel with no tank line: %.2f and %.2f (empty)", t[1], t[2]))
+	t = fill("GL")
+	local rest = 0
+	for i = 2, #t do rest = rest + t[i] end
+	check("tanks", #t >= 2 and near(t[1], 0.5, 1e-6) and rest == 0, string.format("a classic vessel (Delta-glider, %d tanks) with PRPLEVEL 0:0.5: %.2f, the others empty", #t, t[1]))
+	t = fill("GLN")
+	rest = 0
+	for i = 1, #t do rest = rest + t[i] end
+	check("tanks", rest == 0, "a classic vessel with no tank line: all empty")
 
 	-- ---- ... and a burn at full thrust
 	local v0, m1 = orb:get_globalvel(), orb:get_mass()

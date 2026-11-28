@@ -7,7 +7,7 @@ ring forward (for a docking port or a parachute pack).
 An original, generic design in the manner of current crew capsules, new
 from the factory: a dark ablator heat shield of blocks with fine filled
 joints and compression pads, carried round a shallow shoulder in gores; a
-white conical backshell of a few large coated thermal panels of unequal
+white 30 degree conical backshell of a few large coated thermal panels of unequal
 sizes, their joints taped (the tape is the shell's own surface: the panels
 lie on it in the bake), a flush plug inside each corner; a band of
 reflective tape at the backshell's edge and at the forward bay's step; the
@@ -57,7 +57,7 @@ REFS = [
 ]
 
 def sizes ():
-	return [{'id': '20', 'title': '2.0 m', 'diameter': 2.0, 'length': 2.45}]
+	return [{'id': '20', 'title': '2.0 m', 'diameter': 2.0, 'length': 1.40}]
 
 NOBAKE = bool (os.environ.get ('POD_NOBAKE'))
 
@@ -407,11 +407,11 @@ def planar_uv (bm, off=(0.0, 0.0)):
 # ----------------------------------------------------------------------
 # the pod
 
-Z_CONE0, R_CONE0 = 0.27, 1.026       # the backshell: a 16 degree cone ...
-Z_CONE1, R_CONE1 = 1.74, 0.600
-Z_FWD0, R_FWD0 = 1.764, 0.585        # ... and the forward bay's covers, a little steeper, up to the 0.9 m ring
-Z_FWD1, R_FWD1 = 2.38, 0.45
-LEN = 2.45
+Z_CONE0, R_CONE0 = 0.27, 1.026       # the backshell: a 30 degree cone (a station z lies 1.155 (z - 0.27) m up the slant) ...
+Z_CONE1, R_CONE1 = 1.008, 0.600
+Z_FWD0, R_FWD0 = 1.032, 0.585        # ... and the forward bay's covers, a little steeper, up to the 0.9 m ring
+Z_FWD1, R_FWD1 = 1.33, 0.45
+LEN = 1.40
 PANEL_H = 0.0012     # the thermal panels' height over the shell (in the bake)
 SEAMW = 0.008        # the taped joint between panels
 SGAPW = 0.006        # the joint between the shield's blocks
@@ -516,7 +516,7 @@ def build (part, sz, look):
 		highs.append ((fsho (7.5 + 30.0 * i, 7.5 + 30.0 * (i + 1), 0.004), ABL if i % 4 else ABL2))
 
 	# ---- features of the backshell (patches)
-	hatch = Patch (cone, 90.0, 0.95)
+	hatch = Patch (cone, 90.0, 0.651)
 	DW, DH, DR = 0.60, 0.68, 0.15
 	door_o = rrect (DW, DH, DR, 6, 6, 8)
 	seat_o = rrect (DW + 0.012, DH + 0.012, DR + 0.006, 6, 6, 8)
@@ -527,9 +527,9 @@ def build (part, sz, look):
 	FW = 0.012     # a window frame's width
 	windows = []
 	for az in (15.0, 165.0):
-		windows.append ((Patch (cone, az, 1.00), (0.25, 0.25, 0.085), 'side'))
+		windows.append ((Patch (cone, az, 0.703), (0.25, 0.25, 0.085), 'side'))
 	for az in (50.0, 130.0):
-		windows.append ((Patch (cone, az, 1.36), (0.24, 0.31, 0.09), 'fwd'))
+		windows.append ((Patch (cone, az, 0.824), (0.24, 0.31, 0.09), 'fwd'))
 	for wp, (w, h, r), kind in windows:
 		holes.append ((wp, rrect (w + 0.006, h + 0.006, r + 0.003, 5, 3, 3)))
 		keep.append ((wp, rrect (w + 2 * FW + 0.006, h + 2 * FW + 0.006, r + FW + 0.003, 5, 3, 3)))
@@ -542,29 +542,28 @@ def build (part, sz, look):
 	trim_o = rrect (PKW + 0.010, PKH + 0.010, 0.075, 5, 6, 3)
 	clusters = []
 	for k, az in enumerate ((45.0, 135.0, 225.0, 315.0)):
-		cp = Patch (cone, az, 0.485)
+		cp = Patch (cone, az, 0.464)
 		ports = [(-0.118, 0.014, 180.0, 42.0), (0.118, 0.014, 0.0, 42.0), (0.0, -0.045, 270.0, 28.0)]   # x, y, cant direction [deg from +x], cant
 		clusters.append ((k, cp, ports))
 		holes.append ((cp, pk_o))
 		keep.append ((cp, rrect (PKW + 0.016, PKH + 0.016, 0.078, 5, 6, 3)))
 
 	# the umbilical plate, vents, antenna patches, optical sensors, the hatch lamp
-	umb = Patch (cone, 270.0, 0.50)
+	umb = Patch (cone, 270.0, 0.478)
 	umb_o = rrect (0.30, 0.18, 0.03, 3, 5, 3)
 	keep.append ((umb, rrect (0.308, 0.188, 0.034, 3, 5, 3)))
-	vents = [Patch (cone, 196.0, 1.50), Patch (cone, 344.0, 1.46), Patch (cone, 238.0, 0.93), Patch (cone, 304.0, 0.97)]
+	vents = [Patch (cone, 196.0, 0.911), Patch (cone, 344.0, 0.894), Patch (cone, 238.0, 0.660), Patch (cone, 304.0, 0.677)]
 	for vp in vents:
 		holes.append ((vp, oval (0.022, 0.022, 16)))
 		keep.append ((vp, oval (0.035, 0.035, 20)))
-	ants = [(Patch (cone, 0.0, 1.50), (0.20, 0.13)), (Patch (cone, 180.0, 1.14), (0.14, 0.20)), (Patch (cone, 266.0, 1.48), (0.16, 0.16))]
+	ants = [(Patch (cone, 0.0, 0.911), (0.20, 0.13)), (Patch (cone, 184.0, 0.755), (0.14, 0.20)), (Patch (cone, 266.0, 0.902), (0.16, 0.16))]
 	for ap, (w, h) in ants: keep.append ((ap, rrect (w + 0.008, h + 0.008, 0.029, 3, 3, 3)))
-	optics = [Patch (cone, 322.5, 1.50), Patch (cone, 314.0, 1.50)]
+	optics = [Patch (cone, 322.5, 0.911), Patch (cone, 314.0, 0.911)]
 	for op in optics: keep.append ((op, oval (0.043, 0.043, 20)))
-	lamp = Patch (cone, 90.0, 1.37)
+	lamp = Patch (fwd, 90.0, 1.125)      # (on the forward bay, over the hatch: the hatch reaches the cone's edge)
 	# (flush service panels: a fine joint, a plug inside each corner)
-	access = [(Patch (cone, 224.0, 1.00), (0.24, 0.17)), (Patch (cone, 300.0, 1.44), (0.15, 0.20)), (Patch (cone, 186.0, 0.55), (0.20, 0.13)), (Patch (cone, 2.0, 0.56), (0.16, 0.18))]
+	access = [(Patch (cone, 224.0, 0.703), (0.24, 0.17)), (Patch (cone, 300.0, 0.876), (0.15, 0.20)), (Patch (cone, 186.0, 0.521), (0.20, 0.13)), (Patch (cone, 2.0, 0.530), (0.16, 0.18))]
 	for sp, (w, h) in access: keep.append ((sp, rrect (w + 0.008, h + 0.008, 0.024, 3, 3, 3)))
-	keep.append ((lamp, rrect (0.078, 0.048, 0.012, 2, 2, 2)))
 
 	# ---- the backshell's shell: one triangulation of the developed cone, the openings cut out. Its
 	# surface is the joints' tape: the panels lie on it (bake only)
@@ -588,12 +587,12 @@ def build (part, sz, look):
 
 	# ---- the thermal panels (bake only): a few large coated panels of unequal sizes, their joints taped;
 	# a flush fastener plug inside each corner
-	ZB, ZT = 0.338, Z_CONE1 - 0.004
+	ZB, ZT = 0.331, Z_CONE1 - 0.004
 	layout = [   # a sector's azimuths, then its rows: (z0, z1, [azimuth breaks])
-		(30.0, 150.0, [(ZB, 0.74, [30.0, 90.0, 150.0]), (0.74, ZT, [30.0, 64.0, 116.0, 150.0])]),
-		(150.0, 210.0, [(ZB, 0.80, [150.0, 210.0]), (0.80, 1.38, [150.0, 210.0]), (1.38, ZT, [150.0, 210.0])]),
-		(210.0, 330.0, [(ZB, 0.70, [210.0, 246.0, 294.0, 330.0]), (0.70, 1.20, [210.0, 262.0, 330.0]), (1.20, ZT, [210.0, 286.0, 330.0])]),
-		(330.0, 390.0, [(ZB, 0.80, [330.0, 390.0]), (0.80, 1.25, [330.0, 390.0]), (1.25, ZT, [330.0, 390.0])]),
+		(30.0, 150.0, [(ZB, 0.56, [30.0, 90.0, 150.0]), (0.56, ZT, [30.0, 64.0, 116.0, 150.0])]),
+		(150.0, 210.0, [(ZB, 0.60, [150.0, 210.0]), (0.60, ZT, [150.0, 210.0])]),
+		(210.0, 330.0, [(ZB, 0.58, [210.0, 246.0, 294.0, 330.0]), (0.58, 0.80, [210.0, 262.0, 330.0]), (0.80, ZT, [210.0, 286.0, 330.0])]),
+		(330.0, 390.0, [(ZB, 0.64, [330.0, 390.0]), (0.64, ZT, [330.0, 390.0])]),
 	]
 	plugs = []
 	def panel (surf, b0, b1, z0, z1, mat, kp, m=0.045):
@@ -741,8 +740,9 @@ def build (part, sz, look):
 	part.add (pl.lathe (col, 64, sectors=2), FOIL, 'collar', smooth=40, bevel=0.002)
 	part.add (pl.lathe ([(R_FWD0, Z_FWD0), (R_FWD1, Z_FWD1)], 64, sectors=2), SEAM, 'tunnel', smooth=40)
 	keepf = []
-	mortars = [Patch (fwd, 160.0, 2.07), Patch (fwd, 340.0, 2.07)]
+	mortars = [Patch (fwd, 160.0, 1.185), Patch (fwd, 340.0, 1.185)]
 	for mp in mortars: keepf.append ((mp, oval (0.079, 0.079, 24)))
+	keepf.append ((lamp, rrect (0.078, 0.048, 0.012, 2, 2, 2)))
 	for i, (a0, a1) in enumerate (((25.0, 115.0), (115.0, 205.0), (205.0, 295.0), (295.0, 385.0))):
 		panel (fwd, a0, a1, Z_FWD0 + 0.010, Z_FWD1 - 0.004, TPS[(i * 2 + 1) % len (TPS)], keepf, m=0.04)
 	# (parachute mortar covers: flush discs, six plugs each)
@@ -770,8 +770,8 @@ def build (part, sz, look):
 	# ---- markings (decal quads): a flag, the rescue arrow at the hatch, a few stencils
 	if not os.environ.get ('POD_NODECALS'):
 		D = lambda bm_: part.add (bm_, pl.DECAL, 'decals')
-		D (decal (hatch, 'txt_rescue', -0.56, -0.07, 0.24, lift=0.004, nx=5))
-		D (decal (hatch, 'flag_us', 0.56, -0.07, 0.22, lift=0.004, nx=5))
+		# (no flag: a ship's own choice later)
+		D (decal (hatch, 'txt_rescue', -0.40, -0.02, 0.16, lift=0.004, nx=5))
 		D (decal (hatch, 'txt_hatch', 0.0, -0.02, 0.12, lift=0.004, nx=3))
 		for k, cp, ports in clusters:
 			D (decal (cp, 'txt_caution', 0.0, 0.165, 0.12, lift=0.004, nx=3))
@@ -782,8 +782,8 @@ def build (part, sz, look):
 		D (decal (vents[3], 'txt_vent', 0.0, 0.06, 0.08, lift=0.004))
 		D (decal (umb, 'txt_fill', -0.09, 0.125, 0.07, lift=0.004))
 		D (decal (umb, 'txt_drain', 0.09, 0.125, 0.09, lift=0.004))
-		D (decal (Patch (fwd, 90.0, 2.10), 'txt_dock', 0.0, 0.07, 0.11, lift=0.004, nx=3))
-		D (decal (Patch (fwd, 90.0, 2.10), 'arrow', 0.0, 0.0, 0.09, turn=90.0, lift=0.004))
+		D (decal (Patch (fwd, 40.0, 1.17), 'txt_dock', 0.0, 0.07, 0.11, lift=0.004, nx=3))
+		D (decal (Patch (fwd, 40.0, 1.17), 'arrow', 0.0, 0.0, 0.09, turn=90.0, lift=0.004))
 
 	# ---- the bake
 	if not NOBAKE:
@@ -797,18 +797,18 @@ def build (part, sz, look):
 	# ---- nodes, elements, hulls
 	part.node ('aft', 'stack', (0, 0, 0), (0, 0, -1), 2.0, up=(0, 1, 0))
 	part.node ('fwd', 'stack', (0, 0, LEN), (0, 0, 1), 0.9, up=(0, 1, 0))
-	part.view ('pilot', (0.0, 0.16, 1.02), (0.0, 0.50, 0.866))
-	part.panel ('main', (0.0, 0.0, 1.50), (0.0, -0.26, -0.966), (0.0, 0.966, -0.26), 0.80, 0.40)
-	cab = pl.lathe ([(0.0, 0.10), (0.88, 0.10), (0.93, 0.28), (0.44, 1.78), (0.39, 2.38), (0.0, 2.38)], 32)
+	part.view ('pilot', (0.0, 0.16, 0.62), (0.0, 0.50, 0.866))
+	part.panel ('main', (0.0, 0.0, 0.95), (0.0, -0.26, -0.966), (0.0, 0.966, -0.26), 0.80, 0.40)
+	cab = pl.lathe ([(0.0, 0.10), (0.88, 0.10), (0.93, 0.28), (0.54, 1.02), (0.40, 1.32), (0.0, 1.32)], 32)
 	part.volume ('cabin', cab)
 	part.hull_lathe ([(1.014, 0.0), (1.040, 0.15), (1.040, 0.22), (R_CONE1 + 0.004, Z_CONE1)], 20)
-	part.hull_lathe ([(R_CONE1 + 0.004, Z_CONE1), (0.464, 2.40), (0.464, LEN)], 20)
+	part.hull_lathe ([(R_CONE1 + 0.004, Z_CONE1), (0.464, LEN - 0.05), (0.464, LEN)], 20)
 	part.hull_lathe ([(0.94, 0.03), (0.90, capz (0.90)), (0.62, capz (0.62)), (0.32, capz (0.32)), (0.0, ZS)], 20)
 	# pressure vessel and backshell 1150 kg + heat shield 380 kg + systems (life support, avionics, attitude
 	# system, recovery gear) 1100 kg + crew allowance 3 x 90 kg
 	return {
 		'mass': 2900, 'massRule': 'structure 1150 + heat shield 380 + systems 1100 + crew allowance 3 x 90 kg',
-		'cg': [0, 0, 0.9], 'inertia': 'auto',
+		'cg': [0, 0, 0.6], 'inertia': 'auto',
 		'drag': {'cw': 0.9, 'area': pl.rnd (math.pi * 1.0 * 1.0, 3)},
 		'structure': {'loadFactor': 10, 'maxTemp': 3000},
 		'crew': 3,
