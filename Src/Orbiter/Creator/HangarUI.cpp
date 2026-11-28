@@ -364,12 +364,13 @@ void HangarDlg::DrawFigures ()
 			ImGui::PopStyleColor ();
 			ui::PopFont ();
 		};
-		const Figures &fg = h.fig;
+		const Figures &fg = stages::CardFigures (h.fig); // [stages] (a staged ship in hand: the whole stack)
+		if (stages::CardIsStack ()) ui::TextDim ("The whole stack, on the pad"); // [stages]
 		row ("Mass", Mass (fg.full));
 		row ("  empty", Mass (fg.dry));
 		row ("  fuel", Mass (fg.fuel));
 		row ("Delta-v", fg.dv > 0 ? Fmt ("%.2f km/s", fg.dv / 1000) : "-");
-		row ("TWR, Earth", fg.hasMain ? Fmt ("%.2f", fg.twrMain) : "-", fg.hasMain && fg.twrMain < 1 ? ui::TEXT_DIM : ui::TEXT);
+		row (stages::CardIsStack () ? "TWR, lift-off" : "TWR, Earth", fg.hasMain ? Fmt ("%.2f", fg.twrMain) : "-", fg.hasMain && fg.twrMain < 1 ? ui::TEXT_DIM : ui::TEXT); // [stages] (the label)
 		if (fg.hasHover) row ("TWR, hover", Fmt ("%.2f", fg.twrHover), fg.twrHover < 1.1 ? ui::CAUTION : ui::TEXT);
 		row ("Floats", !h.floatKnown ? "-" : h.floats ? Fmt ("yes, %.2f m", h.floatDepth) : "no", h.floatKnown && !h.floats ? ui::CAUTION : ui::TEXT);
 	}

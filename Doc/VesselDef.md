@@ -937,6 +937,19 @@ run); `STAGE_STEP <id> <effect> <time left>`: a step under way, at its
 effect (0-based) after a `wait` with that much left. The members write
 their own blocks and the usual `DOCKINFO` lines.
 
+**On a launch stand** ([stages]; `Src/Orbiter/StandHold.h`). A line
+`STAND <stand vessel>` on a definition ship (alone or with its stack) sets
+it on the stand: its lowest touchdown points (those of the whole docked
+stack, level within 5 cm: their middle) on the stand's first attachment
+point (the stock `Vessels/LaunchStand`: `hold`, on its table 6 m up), as
+the creator's pad hangar shows it. It stays there, landed, whatever its
+engines do (a clamp on the whole composite, not an attachment) until the
+first step of its sequence has run (a ship without one: at once) and its
+thrust along the vertical has stayed at or above its weight for 1 s; then
+it is let go and rises. Below its weight it stays held (a step at a closed
+throttle never drops it). Saved as `STAND <stand>` while held; nothing
+once let go. "Fly from the pad" in the creator starts so.
+
 **Recording.** A jettison is recorded as an event of the ship,
 `JETTISON <part> <push>`, and played back: the part leaves again as a
 debris body. During playback the sequence does not run (no `auto` steps,

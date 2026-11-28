@@ -24,6 +24,7 @@
 #include "GenericParts.h" // [parts]
 #include "VesselStack.h" // [stacks]
 #include "VesselDefStack.h" // [stacks]
+#include "StandHold.h" // [stages]
 #include "Log.h"
 #include "Platform.h"
 #include "Psys.h"
@@ -196,6 +197,7 @@ private:
 	} logicChannels;
 	std::unique_ptr<generic_vessel::VesselLogic> logic;
 	std::unique_ptr<VesselStack> stack; // [stacks] the stack and the sequence (VesselStack.cpp; none without)
+	std::unique_ptr<StandHold> standClamp; // [stages] held on a launch stand (StandHold.cpp; a STAND line)
 };
 
 std::string GenericVessel::MeshName (const std::string &mesh) const
@@ -624,6 +626,7 @@ void GenericVessel::clbkSaveState (FILEHANDLE scn)
 	}
 	if (behaviour) behaviour->SaveState(scn); // ANIM, SWITCH, STATE
 	if (stack) stack->SaveState(scn); // [stacks] STACK, STACK_LIT, STACK_SHIP, STAGE_STEP
+	if (standClamp) standClamp->SaveState(scn); // [stages] STAND
 	if (logic) logic->SaveState(scn); // [logic] the script's own lines (savestate)
 }
 
@@ -656,6 +659,8 @@ void GenericVessel::clbkLoadStateEx (FILEHANDLE scn, void *status)
 			else LOGOUT_WARN("Vessel %s (%s): no thruster \"%s\" in the definition (line skipped)", GetName(), cls, id);
 		} else if (behaviour && behaviour->ParseLine(line)) { // (ANIM, SWITCH, STATE, an animation's legacy key)
 		} else if (stack && stack->ParseLine(line)) { // [stacks] (STACK, STACK_LIT, STACK_SHIP, STAGE_STEP)
+		} else if (std::string sn; StandHold::ParseLine(line, sn)) { // [stages] STAND <stand>
+			standClamp.reset(new StandHold(this, sn));
 		} else if (logic && logic->LoadStateLine(line)) { // [logic] the script's own lines (loadstate)
 		} else {
 			ParseScenarioLineEx(line, status); // (the core's lines, the old index lines too)
@@ -687,6 +692,7 @@ void GenericVessel::clbkPostCreation ()
 	if (behaviour) behaviour->PostCreation();
 	if (logic) logic->PostCreation(); // [logic]
 	if (stack) stack->PostCreation(); // [stacks] (the members made and docked, or found)
+	if (standClamp) standClamp->PostCreation(); // [stages] (set on the stand, held)
 }
 
 void GenericVessel::clbkPostStep (double simt, double simdt, double mjd)
@@ -695,6 +701,7 @@ void GenericVessel::clbkPostStep (double simt, double simdt, double mjd)
 	if (behaviour) behaviour->PostStep(simt, simdt);
 	if (logic) logic->PostStep(simt, simdt, mjd); // [logic]
 	if (stack) stack->PostStep(simt, simdt); // [stacks] the sequence, the stages following the ship
+	if (standClamp) standClamp->PostStep(simt, simdt); // [stages] (released once it lifts)
 }
 
 int GenericVessel::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)

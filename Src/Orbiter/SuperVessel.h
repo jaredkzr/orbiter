@@ -60,6 +60,7 @@ class SuperVessel: public VesselBase {
 	friend class Vessel;
 	friend class StackBreak;
 	friend class VesselStack; // [stacks]
+	friend class StandHold; // [stages]
 
 public:
 	SuperVessel (Vessel *vessel);

@@ -835,11 +835,15 @@ bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, i
 	  << "BEGIN_ENVIRONMENT\n  System Sol\n  Date MJD " << std::to_string (orbit ? ORBIT_MJD : HANGAR_MJD) << "\n" << scriptLine << "END_ENVIRONMENT\n\n"
 	  << "BEGIN_FOCUS\n  Ship " << cls << "\nEND_FOCUS\n\n"
 	  << "BEGIN_CAMERA\n  TARGET " << cls << "\n  MODE Extern\n  POS 2.60 " << VIEW_PHI << " 20.00\n  TRACKMODE TargetRelative\n  FOV 50.00\nEND_CAMERA\n\n"
-	  << "BEGIN_SHIPS\n" << cls << ":" << cls << "\n";
+	  << "BEGIN_SHIPS\n";
+	// [stages] from the pad: on the launch stand, as the pad hangar shows it (StandHold.h: held until it lifts)
+	const std::string stand = cls + "-LaunchStand";
+	if (where == 2) o << stand << ":LaunchStand\n  STATUS Landed Earth\n  BASE Cape Canaveral:1\n  HEADING 0\nEND\n";
+	o << cls << ":" << cls << "\n";
 	switch (where) {
 	case 0: o << "  STATUS Landed Earth\n  POS " << HANGAR_LNG << " " << HANGAR_LAT << "\n  HEADING " << HANGAR_HDG << "\n"; break;
 	case 1: o << "  STATUS Landed Earth\n  POS -80.6825040 28.5968040\n  HEADING 330.01\n"; break; // (SLF runway 33, as Mission 1's DG)
-	case 2: o << "  STATUS Landed Earth\n  BASE Cape Canaveral:1\n  HEADING 0\n"; break;
+	case 2: o << "  STATUS Landed Earth\n  BASE Cape Canaveral:1\n  HEADING 0\n  STAND " << stand << "\n"; break; // [stages] (the stand)
 	case 3: o << "  STATUS Orbiting Earth\n" << ORBIT_STATE; break;
 	case 4: o << "  STATUS Landed Moon\n  BASE Brighton Beach:1\n  HEADING 0\n"; break;
 	default: o << "  STATUS Landed Earth\n  POS -80.4000000 28.5000000\n  HEADING 90.00\n"; break; // (the Atlantic, 25 km offshore)

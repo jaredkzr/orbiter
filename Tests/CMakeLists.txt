@@ -555,6 +555,9 @@ if (ORBITER_TEST_EXE)
 	)
 	set_tests_properties(Scenario.StackFlightLoadTest PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED StackFlightRoundtrip ENVIRONMENT "ORBITER_NO_SCATTER=1;ORBITER_DAMAGE=0")
 	set_tests_properties(Scenario.StackDropTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_NO_SCATTER=1")
+	# [stages] the stack held on the launch stand (StandHold.h): still for 30 s, let go once the thrust
+	# passes the weight, clean off the stand, the stand put (and with damage on: Damage.StandHoldTest)
+	set_tests_properties(Scenario.StandHoldTest PROPERTIES TIMEOUT 180 ENVIRONMENT "ORBITER_NO_SCATTER=1")
 	# ... recorded and played back: a jettison replays (StackRecordTest writes the recording StackPlaybackTest plays)
 	set_tests_properties(Scenario.StackRecordTest PROPERTIES TIMEOUT 120 FIXTURES_SETUP StackRecording ENVIRONMENT "ORBITER_NO_SCATTER=1;ORBITER_DAMAGE=0")
 	add_test(

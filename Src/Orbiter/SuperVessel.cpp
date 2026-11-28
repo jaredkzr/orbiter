@@ -853,10 +853,13 @@ void SuperVessel::Update (bool force)
 		s1->R.premul (proxyplanet->s1->R);
 		s1->Q.Set (s1->R);
 		bActivationPending = false;
+		bool held = false; // [stages] (on a launch stand: it stays)
 		for (i = 0; i < nv; i++) {
 			ComponentStateVectors (s1, vlist[i].vessel->s1, i);
 			bActivationPending = bActivationPending || vlist[i].vessel->bForceActive;
+			held = held || vlist[i].vessel->standHold;
 		}
+		if (held) bActivationPending = false;
 	}
 
 	// check periodically for proxy-bodies

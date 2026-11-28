@@ -133,6 +133,7 @@ set(common_src
 	VesselDefFx.cpp
 	VesselFx.cpp
 	VesselDefStack.cpp # [stacks]
+	StandHold.cpp # [stages] (a ship held on a launch stand)
 	VesselStack.cpp # [stacks]
 	Vesselbase.cpp
 	Vesselstatus.cpp

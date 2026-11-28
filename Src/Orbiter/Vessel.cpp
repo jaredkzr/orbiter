@@ -884,7 +884,7 @@ void Vessel::ModulePostCreation ()
 	// (set down with the touchdown points of its class; the module changed
 	// them for the state it was loaded in - a glider's gear up: set down
 	// again on those, rather than dropped onto them)
-	if (landed && td_gen != gen && !supervessel) // ([stacks] docked by its module meanwhile: the stack stands as it was set)
+	if (landed && td_gen != gen && !supervessel && !standHold) // ([stacks] docked by its module meanwhile: the stack stands as it was set; [stages] or set on a launch stand)
 		InitLanded (proxyplanet, sp.lng, sp.lat, sp.dir);
 	ApplySavedDamage ();
 }
@@ -6211,7 +6211,7 @@ void Vessel::Update (bool force)
 		el_valid = false;
 		FollowSwell ();
 
-		if (bForceActive) {
+		if (bForceActive && !standHold) { // [stages] (held on a launch stand: it stays)
 			water.afloat = false;
 			// switch to freeflight whenever the user engages engines
 			fstatus = FLIGHTSTATUS_FREEFLIGHT;
