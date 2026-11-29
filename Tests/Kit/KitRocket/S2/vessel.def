@@ -1121,7 +1121,6 @@
       "thrust": 250000.0,
       "isp": 3334.3,
       "ispRef": 2942.0,
-      "minLevel": 0.4,
       "tank": "main",
       "exhausts": [
         {

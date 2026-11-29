@@ -584,9 +584,8 @@ namespace {
 					if (plume.empty () && !fam.is_null ()) plume = Str (fam, "plume");
 					if (!plume.empty ()) m.e["plume"] = json{ { "type", plume } };
 					if (!rcs && kp.e.contains ("gimbal")) m.e["gimbal"] = kp.e["gimbal"];
-					if (!rcs) { // [m2a] the lowest level it runs at: the type's throttle range, else its family's
+					if (!rcs) { // [m2a] the lowest level it runs at: its type's throttle range (the families' are not applied)
 						json tr = kp.t->data.value ("throttle", json ());
-						if (!tr.is_array () && !fam.is_null ()) tr = fam.value ("throttle", json ());
 						if (tr.is_array () && !tr.empty () && tr[0].is_number () && tr[0].get<double> () > 0) m.e["minLevel"] = tr[0];
 					}
 					m.e["from"] = kp.p->id;

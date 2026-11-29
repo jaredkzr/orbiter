@@ -134,7 +134,7 @@ def build ():
 	view = next (v for v in pod['views'] if v['id'] == pt['makes']['camera']['view'])
 	# the thrusters, each in its part's frame (design 5, 7.1): the engine's, and the pod's attitude jets
 	thrusters = [{'id': th['id'], 'part': 'engine', 'pos': th['pos'], 'dir': th['dir'], 'thrust': eng['thrust'], 'isp': round (fam['ispVac'] * kd.G0, 1),
-		'ispRef': round (fam['ispSl'] * kd.G0, 1), 'minLevel': (et.get ('throttle') or fam['throttle'])[0], 'tank': 'main',
+		'ispRef': round (fam['ispSl'] * kd.G0, 1), 'tank': 'main',
 		'exhausts': exhaust (eng, th), 'plume': {'type': et['makes']['thruster'].get ('plume', fam['plume'])}, 'gimbal': eng['gimbal'], 'from': 'engine'}]
 	jets = [t for t in pod.get ('thrusters', []) if t.get ('group') == 'rcs']
 	for t in jets:

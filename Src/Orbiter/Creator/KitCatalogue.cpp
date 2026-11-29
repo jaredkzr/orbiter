@@ -92,7 +92,7 @@ bool Catalogue::AddType (const std::string &kitId, const json &pf, std::string *
 		t.sizes.push_back (z);
 	}
 	// [m2a] fictional (the type's, or its family's) - the title says so wherever it is shown - and
-	// an engine's throttle range (the type's, else its family's)
+	// an engine's throttle range (the type's; the families' ranges are not applied)
 	json fam = json::object ();
 	if (const KitInfo *k = FindKit (kitId)) if (k->data.contains ("families") && k->data["families"].contains (t.family)) fam = k->data["families"][t.family];
 	t.fictional = pf.value ("fictional", false) || fam.value ("fictional", false);
@@ -101,7 +101,7 @@ bool Catalogue::AddType (const std::string &kitId, const json &pf, std::string *
 		std::transform (lo.begin (), lo.end (), lo.begin (), [](unsigned char c) { return (char)std::tolower (c); });
 		if (lo.find ("fictional") == std::string::npos) t.title += " (fictional)";
 	}
-	json tr = pf.contains ("throttle") ? pf["throttle"] : fam.value ("throttle", json ());
+	json tr = pf.value ("throttle", json ());
 	if (tr.is_array () && tr.size () == 2 && tr[0].is_number () && tr[1].is_number ()) t.throttleMin = tr[0].get<double> (), t.throttleMax = tr[1].get<double> ();
 	t.data = pf;
 	for (Type &o : types) if (o.kit == kitId && o.id == t.id) { o = t; return true; }

@@ -62,7 +62,7 @@ namespace kit {
 		std::string surface;              // host | attach | "" (2.5)
 		std::string family;               // engines: the family (kit.json "families")
 		bool fictional = false;           // [m2a] the type's or its family's "fictional": its title says so
-		double throttleMin = 0, throttleMax = 1; // [m2a] an engine's throttle range (the type's "throttle", else its family's)
+		double throttleMin = 0, throttleMax = 1; // [m2a] an engine's throttle range (the type's "throttle"; else 0 to 1)
 		int version = 0;
 		std::vector<std::pair<std::string, std::string>> looks; // (id, title), the first the default; none: one look
 		std::vector<Size> sizes;

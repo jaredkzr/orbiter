@@ -212,7 +212,7 @@ convention).
 | `thrust` | number | required | vacuum thrust [N] |
 | `isp` | number | required | vacuum Isp [m/s] |
 | `ispRef`, `pRef` | number | none, 101400 | Isp at ambient pressure `pRef` [Pa]: thrust and Isp fall linearly with pressure |
-| `minLevel` | number | 0 | [m2a] the lowest level the engine runs at once lit (0..1): a level asked between 0 and it is raised to it; 0 is off. A kit engine gets its throttle range's minimum (the part file's `throttle`, else its family's) |
+| `minLevel` | number | 0 | [m2a] the lowest level the engine runs at once lit (0..1): a level asked between 0 and it is raised to it; 0 is off. A kit engine gets the minimum of its part file's `throttle` (the families' ranges in kit.json are not applied) |
 | `tank` | string | "" | tank id; without one the thruster gives no thrust |
 | `exhausts` | [Exhaust] | | legacy exhaust flames |
 | `streams` | [Stream] | | particle streams that follow the thruster's level |
