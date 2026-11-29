@@ -540,7 +540,10 @@ def build (part, sz, look):
 	# ------------------------------------------------------------------
 	# the node, the thruster, collision shapes
 	part.node ('fwd', 'mount', (0, 0, 0), (0, 0, 1), 0.9, up=(0, 1, 0))
-	part.thruster ('main', (0, 0, ZE), (0, 0, -1))
+	# the thruster's point: the liner's exit (the chamber's exit), not the cage's last hoop: the plasma column is seen
+	# inside the open cage, from the liner out through the hoops. radius: the validator looks for the exit plane
+	# within the liner's lip (the hoops stand outside it)
+	part.thruster ('main', (0, 0, -se), (0, 0, -1), radius=B.r_out (se) + 0.03)
 	part.hull_lathe ([(RF1, 0.0), (RF1, -0.035)], 24)                                                 # the flange (a disc)
 	part.hull_lathe ([(0.085, -0.165), (0.115, -0.20), (0.135, -0.41)], 16)                           # thrust block and gimbal
 	part.hull_lathe ([(0.135, -0.40), (0.27, -0.445), (0.325, -0.49), (0.348, -0.52), (0.348, -0.585)], 24)   # the head

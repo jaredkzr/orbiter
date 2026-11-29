@@ -192,7 +192,7 @@ def thruster (part, C, e, n, mats, high, spread=28.0, label='nozzles'):
 	high (put (pl.join (pp.bead (r_out (0.152), 0.152, NS, 0.0013), pp.ring_band (r_out (0.220) - 0.0006, 0.217, 0.223, NS, 0.0012))), mats[2])
 	high (put (pp.ring_band (r_out (0.116), 0.100, 0.106, NS, 0.0012)), mats[0])
 	# the inner wall, down to the injector's face
-	part.add (put (pl.lathe ([(r_in (s), s) for s in INS], NS, flip=True, dens=0.5)), INNER, label, smooth=60, lod=False)
+	part.add (put (pl.lathe ([(r_in (s), s) for s in INS], NS, dens=0.5)), INNER, label, smooth=60, lod=False)   # (INS runs from the lip inwards: a profile given backwards faces the axis; no flip)
 	part.add (put (pl.lathe ([(r_in (INS[-1]), INS[-1]), (0.0, INS[-1])], NS, dens=0.4)), THROAT, label, lod=False)
 	# the valve pair: solenoid valves standing off the head's body, plugged into the block behind them
 	tips = []

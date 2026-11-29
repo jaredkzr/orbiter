@@ -38,9 +38,10 @@
       "thrusters": [
         {
           "id": "main",
-          "pos": [0, 0, -2.4],
+          "pos": [0, 0, -1.9],
           "dir": [0, 0, 1],
-          "group": "main"
+          "group": "main",
+          "radius": 0.342
         }
       ],
       "hulls": [
