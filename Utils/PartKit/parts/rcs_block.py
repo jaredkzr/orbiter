@@ -51,7 +51,7 @@ REFS = [
 	('Command and service modules in lunar orbit: a quad\'s proportions against the hull', 'https://images.nasa.gov/details/as15-88-11961'),
 	('Docked command and service modules: a quad seen close, nozzle bells and their mounting', 'https://images.nasa.gov/details/as09-20-3064'),
 	('Lunar module ascent stage, forward section: a thruster\'s bell with its stiffening bands', 'https://images.nasa.gov/details/as14-64-9193'),
-	('A service module\'s engines in flight: small thrusters in pods, matt grey coated bells', 'https://images.nasa.gov/details/FD 22 art001e002199'),
+	('A service module\'s engines in flight: small thrusters in pods, matt grey coated bells', 'https://images.nasa.gov/details/FD%2022%20art001e002199'),
 	('A reaction control thruster in the laboratory: coated refractory-metal chamber and nozzle, bolted flange', 'https://images.nasa.gov/details/GRC-2005-C-01164'),
 	('Thruster pods on the bench before installation: housings, covers, harness', 'https://images.nasa.gov/details/KSC-2013-3145'),
 	('A service module\'s propulsion test article: thrusters, valves and lines in the open', 'https://images.nasa.gov/details/jsc2022e045171'),
