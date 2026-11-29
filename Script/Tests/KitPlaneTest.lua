@@ -1,7 +1,8 @@
 -- [m2a] A kit spaceplane takes off and lands on its wheels (Scenarios/Tests/KitPlaneTest.scn;
 -- design 5, M2a): KitPlane (Tests/Kit/KitPlane, written by hand: a lofted fuselage and a wing as
 -- shape parameters, kit fins and steerable tailplanes, wheel gear, the engine and the pod by kit
--- type and size; filled in by Save's copy of the kit's values) stands on Rogers Dry Lake. The
+-- type and size; filled in by Save's copy of the kit's values) stands on Rogers Dry Lake
+-- (KitPlaneTest) or the Cape's SLF runway (KitPlaneCapeTest), 5 deg off its take-off heading. The
 -- test's pilot uses the throttle, the stick and the wheel brakes, as a pilot does (the stick: pitch
 -- to an attitude through the steerable tailplanes and the wing's elevons, wings level through the
 -- elevons; the ship has no rudder):
@@ -25,7 +26,6 @@ end
 local function clamp(x, a, b) return math.max(a, math.min(b, x)) end
 
 local KH, KD = -1.5, 0.6 -- (the rudder, and with it the nose wheel: per unit of the heading error, per rad/s of yaw)
-local HDG = 0        -- [deg] the take-off heading (it stands 5 deg off it: the nose wheel lines it up)
 local CLIMB = 10     -- [deg] the climb-out attitude
 local A_ROLL = 10    -- [m/s^2] the push on the lakebed (at rest)
 local HOP = 15       -- [m] up to this height, then down again
@@ -48,7 +48,9 @@ local function main()
 	-- the pilot's hands (the stick: pitch to an attitude, wings level; the rudder and the nose wheel on the heading)
 	local e0 = oapi.global_to_equ(earth, A:get_globalpos())
 	local function gpos() return A:get_globalpos() end
-	-- (the take-off heading's right: east for a take-off to the north)
+	-- (the take-off heading: it stands 5 deg to the right of it - the nose wheel lines it up - and
+	-- that heading's right)
+	local HDG = math.deg(A:get_yaw()) - 5
 	local c = oapi.get_globalpos(earth)
 	local p0g = vec.sub(gpos(), c)
 	local up = vec.unit(p0g)
@@ -63,6 +65,14 @@ local function main()
 		local R = e.rad
 		local dn, de = (e.lat - e0.lat) * R, (e.lng - e0.lng) * R * math.cos(e0.lat)
 		return math.sqrt(dn * dn + de * de)
+	end
+	local drift = 0 -- [m] the farthest it went off its take-off line, to either side (on the SLF: off the runway's graded strip at 120 m)
+	local function across()
+		local e = oapi.global_to_equ(earth, gpos())
+		local dn, de = (e.lat - e0.lat) * e.rad, (e.lng - e0.lng) * e.rad * math.cos(e0.lat)
+		local a = -dn * math.sin(math.rad(HDG)) + de * math.cos(math.rad(HDG))
+		drift = math.max(drift, math.abs(a))
+		return a
 	end
 	local trim = 0.3
 	local function hands(pitchT)
@@ -105,7 +115,7 @@ local function main()
 			if not off and v >= 30 then worstHdg = math.max(worstHdg, math.abs(hdg)) end
 			if not off then rolled = along() end
 		elseif not off then off = oapi.get_simtime() - t0g; vlo = v end
-		flightlog("take-off")
+		flightlog("take-off"); across()
 		if A:get_altitude(ALTMODE.GROUND) - h0 > HOP then break end
 	end
 	check("steer", err0 > 4 and lined and lined < 1, string.format("the nose wheel lined it up: %.1f deg off the heading at the start, %.2f deg at 30 m/s", err0, lined or -1))
@@ -124,7 +134,7 @@ local function main()
 		local vt = -clamp(0.5 + 5.5 * (h - 1) / 14, 0.5, 6)
 		local vsNow = A:get_airspeedvector(REFFRAME.HORIZON).y
 		hands(clamp((h < 3 and 8 or 6) + 2 * (vt - vsNow), 2, 10)) -- (the flare: 8 deg from 3 m down)
-		flightlog("landing")
+		flightlog("landing"); across()
 		if A:get_groundcontact() then down = oapi.get_simtime() - t1; vs = A:get_airspeedvector(REFFRAME.HORIZON).y; ptouch = math.deg(A:get_pitch()); break end
 	end
 	check("touchdown", down ~= nil and vs > -3 and ptouch > p0 + 0.5, string.format("down %s s after the throttle closed, sinking %.2f m/s, the nose %.1f deg up (main wheels first)",
@@ -137,13 +147,14 @@ local function main()
 		A:set_adclevel(AIRCTRL.ELEVATOR, clamp(-0.3 * (oapi.get_simtime() - t2), -0.6, 0))
 		if not braked and oapi.get_simtime() - t2 > 2 then A:set_wheelbrakelevel(1.0, 0, true); braked = true end
 		hands(nil)
-		flightlog("roll-out")
+		flightlog("roll-out"); across()
 		if not A:get_groundcontact() then air = air + 1 end
 	end
 	A:set_wheelbrakelevel(0, 0, true)
 	proc.wait_simdt(2)
 	check("stop", A:get_groundspeed() < 0.3 and air < 10 and math.abs(A:get_altitude(ALTMODE.GROUND) - h0) < 0.15,
 		string.format("stopped %.0f m from the start, on its wheels (%.2f m up, %.2f at the start)", along(), A:get_altitude(ALTMODE.GROUND), h0))
+	check("on its line", drift < 20, string.format("at most %.1f m off its take-off line, rolling, flying and stopping", drift))
 	check("whole", lost(A) == 0, string.format("%d parts, %d lost (damage model %s)", A:get_partcount(), lost(A), A:get_damagemodel() ~= 0 and "on" or "off"))
 end
 

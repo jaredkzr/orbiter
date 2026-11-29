@@ -350,7 +350,10 @@ moves with the part's placement; e.g. a landing leg's foot). A touchdown set is 
 they define the vessel's ground plane); `stiffness` [N/m], `damping`
 [N s/m], `mu` (lateral friction), `muLng` (longitudinal friction of the
 first three points, the "wheels"). Without a set Orbiter's three default
-points apply. `wheelBrake`: maximum brake force [N]; `nosewheelSteering`.
+points apply. `wheelBrake`: maximum brake force [N] (on the second and third
+points: the first is the nose wheel); `nosewheelSteering`: the first point
+rolls turned by the rudder input, up to 20 deg at taxi speeds, less as the
+speed grows ([m2a]).
 
 Several sets switch by channels: each step the set in use is the first
 whose `when` (a channel expression) holds, else the first set without a

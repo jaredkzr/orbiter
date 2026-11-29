@@ -550,6 +550,7 @@ if (ORBITER_TEST_EXE)
 	add_test(NAME Kit.BakePlane COMMAND $<TARGET_FILE:ShapeGenTool> bake ${ORBITER_BINARY_ROOT_DIR}/TestVessels/KitPlane/vessel.def)
 	set_tests_properties(Kit.BakePlane PROPERTIES FIXTURES_SETUP KitPlane)
 	set_tests_properties(Scenario.KitPlaneTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED KitPlane ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
+	set_tests_properties(Scenario.KitPlaneCapeTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED KitPlane ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1") # (the same on the Cape's SLF)
 	# [shape-edit] real balance (design 5, 3.4): two ships of shapes and kit parts (Tests/Shapes, made
 	# through the kit model) on "From the parts" aerodynamics: the margin measured in flight is the
 	# balance check's; unflown, the aft-wing one glides, the forward-wing one tumbles. Their shapes'
