@@ -296,7 +296,7 @@ std::vector<std::string> DefDiff (const std::string &before, const std::string &
 
 namespace {
 	// the height at which the pitch first left the vertical by 3 degrees and stayed away (after lift-off)
-	double TurnStart (const Flight &f)
+	double TurnStart (const Flight &f, double from)
 	{
 		const flightfolder::Table *s = f.Ship ();
 		if (!s) return NAN;
@@ -304,28 +304,33 @@ namespace {
 		if (ip < 0 || ia < 0) return NAN;
 		double t0 = 0;
 		for (const Ev &e : f.events) if (e.key == "liftoff") t0 = e.t;
+		t0 = std::max (t0, from);
 		double h = NAN;
+		bool first = true;
 		for (size_t r = 0; r < s->rows.size (); r++) {
 			if (s->t[r] < t0) continue;
 			bool off = s->rows[r][ip] < 87.0;
+			if (first && off && from > 0) return NAN;   // (it turned before the point the comparison starts at)
+			if (first && off && f.head.value ("fromRestart", false)) return NAN;
+			first = false;
 			if (off && std::isnan (h)) h = s->rows[r][ia];
 			if (!off) h = NAN;
 		}
 		return h;
 	}
 	// the pitch when the climb first passes a height
-	double PitchAt (const Flight &f, double h)
+	double PitchAt (const Flight &f, double h, double from)
 	{
 		const flightfolder::Table *s = f.Ship ();
 		if (!s) return NAN;
 		int ip = s->Col ("pitch"), ia = s->Col ("alt");
 		if (ip < 0 || ia < 0) return NAN;
 		for (size_t r = 1; r < s->rows.size (); r++)
-			if (s->rows[r - 1][ia] < h && s->rows[r][ia] >= h) return s->rows[r][ip];
+			if (s->t[r - 1] >= from && s->rows[r - 1][ia] < h && s->rows[r][ia] >= h) return s->rows[r][ip];
 		return NAN;
 	}
 	// seconds the main throttle was set below full while the main engines could burn (lift-off to cut-off)
-	double BelowFull (const Flight &f)
+	double BelowFull (const Flight &f, double from)
 	{
 		const flightfolder::Table *s = f.Ship ();
 		if (!s) return NAN;
@@ -333,21 +338,33 @@ namespace {
 		if (ic < 0) return NAN;
 		double t0 = 0, t1 = f.End ();
 		for (const Ev &e : f.events) { if (e.key == "liftoff") t0 = e.t; if (e.key == "cutoff") t1 = e.t; }
+		t0 = std::max (t0, from);
 		double sec = 0;
 		for (size_t r = 1; r < s->rows.size (); r++) if (s->t[r] > t0 && s->t[r] <= t1 && s->rows[r][ic] < 0.99) sec += s->t[r] - s->t[r - 1];
 		return sec;
 	}
 	// how long the ship coasted between an engine running dry and the next step
-	double Coast (const Flight &f)
+	double Coast (const Flight &f, double from)
 	{
 		double sum = 0, dry = -1;
 		std::string ship = f.head.value ("ship", std::string ());
 		for (const json &e : f.head.value ("events", json::array ())) {
 			std::string type = Str (e, "type");
+			if (Num (e, "t", 0) < from) continue;
 			if (type == "engine out" && Str (e, "detail") == "out of propellant" && Str (e, "vessel") == ship) dry = Num (e, "t", 0);
 			if (type == "step" && dry >= 0) { sum += Num (e, "t", 0) - dry; dry = -1; }
 		}
 		return sum;
+	}
+	// where flight f's comparison with another starts: 0, or (the other began at a restart point of f's,
+	// or of a flight f shares it with) that point's time in f
+	double From (const Flight &f, const Flight &other)
+	{
+		if (f.head.value ("fromRestart", false) || !other.head.value ("fromRestart", false)) return 0;
+		json fr = other.head.value ("from", json::object ());
+		std::string name = Str (fr, "restart");
+		for (const json &r : f.head.value ("restarts", json::array ())) if (Str (r, "name") == name) return Num (r, "t", 0);
+		return 0;
 	}
 	double Cut (const Flight &f, const char *ch)
 	{
@@ -379,6 +396,7 @@ Flown FlownDifferently (const Flight &a, const Flight &b)
 	Flown fl;
 	auto add = [&](const std::string &name, double x, double y, double band, const char *fmt) {
 		if (std::isnan (x) && std::isnan (y)) return;
+		if ((std::isnan (x) || std::isnan (y)) && (a.head.value ("fromRestart", false) || b.head.value ("fromRestart", false))) return; // (before the point)
 		Measure m;
 		m.name = name;
 		m.a = std::isnan (x) ? "-" : Fmt (fmt, x), m.b = std::isnan (y) ? "-" : Fmt (fmt, y);
@@ -387,14 +405,13 @@ Flown FlownDifferently (const Flight &a, const Flight &b)
 		else m.diff = std::fabs (x - y), m.differs = m.diff > band;
 		fl.measures.push_back (m);
 	};
-	// (a flight from a restart point is compared from that point on only: not the ascent before it)
-	bool restart = a.head.value ("fromRestart", false) || b.head.value ("fromRestart", false);
-	if (!restart) {
-		add ("Where the turn began", TurnStart (a) / 1000, TurnStart (b) / 1000, 0.5, "%.1f km");
-		for (double h : { 5.0, 10.0, 20.0, 40.0 }) add ("Pitch at " + Fmt ("%.0f", h) + " km", PitchAt (a, h * 1000), PitchAt (b, h * 1000), 3.0, "%.0f deg");
-		add ("Throttle below full", BelowFull (a), BelowFull (b), 2.0, "%.0f s");
-		add ("Coasting before a stage", Coast (a), Coast (b), 1.0, "%.1f s");
-	}
+	// (a flight from a restart point is compared from that point on only: each flight's measures are taken
+	// from there, and one whose stretch lies before it is left out)
+	double fa = From (a, b), fb = From (b, a);
+	add ("Where the turn began", TurnStart (a, fa) / 1000, TurnStart (b, fb) / 1000, 0.5, "%.1f km");
+	for (double h : { 5.0, 10.0, 20.0, 40.0 }) add ("Pitch at " + Fmt ("%.0f", h) + " km", PitchAt (a, h * 1000, fa), PitchAt (b, h * 1000, fb), 3.0, "%.0f deg");
+	add ("Throttle below full", BelowFull (a, fa), BelowFull (b, fb), 2.0, "%.0f s");
+	add ("Coasting before a stage", Coast (a, fa), Coast (b, fb), 1.0, "%.1f s");
 	add ("Height at cut-off", Cut (a, "alt") / 1000, Cut (b, "alt") / 1000, 2.0, "%.1f km");
 	add ("Speed at cut-off", Cut (a, "airspeed"), Cut (b, "airspeed"), 50.0, "%.0f m/s");
 	double na, wa, nb, wb;

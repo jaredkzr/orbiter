@@ -207,7 +207,7 @@ namespace {
 	// thrust, tank:main), its events, and data.bin at 1 s: a climb pitching over from turn [m] at rate dpitch
 	// [deg/km], a cut-off at tcut
 	void Canned (const fs::path &dir, int n, const std::string &hash, std::vector<std::pair<std::string, double>> events,
-		double turn, double tcut, const std::string &outcome, double dvUsed, double fuelLeft = 0.05, const std::string &def = "{}")
+		double turn, double tcut, const std::string &outcome, double dvUsed, double fuelLeft = 0.05, const std::string &def = "{}", double h0 = 0)
 	{
 		fs::path d = dir / std::to_string (n);
 		fs::create_directories (d / "def");
@@ -230,7 +230,7 @@ namespace {
 		gzFile g = gzopen ((d / "data.bin").string ().c_str (), "wb6");
 		gzwrite (g, flightfolder::MAGIC, 8);
 		for (int s = 0; s <= (int)(tcut + 20); s++) {
-			double t = s, h = 0.5 * 30 * t * t / (1 + t / 60);   // (a climb)
+			double t = s, h = h0 + 0.5 * 30 * t * t / (1 + t / 60);   // (a climb)
 			double pitch = h < turn ? 90 : std::max (0.0, 90 - (h - turn) / 1000 * 2.5);
 			std::vector<float> x = { (float)h, (float)(30 * t), (float)pitch, t < tcut ? 1.0f : 0.0f, 0.0f, 1.0f, (float)(100000 - 200 * std::min (t, tcut)), t < tcut ? 1.5e6f : 0.0f, (float)std::max (0.0, 80000 - 200 * t) };
 			uint32_t hd[2] = { 0, (uint32_t)x.size () };
@@ -331,5 +331,34 @@ TEST_CASE ("flights: changed on the ship, flown differently, spread, findings", 
 	CHECK (sf[0].find ("(+500)") != std::string::npos);
 	CHECK (sf[4].find ("the flying") != std::string::npos);
 	CHECK (flights::Restarts (f1).size () == 1);
+	fs::remove_all (d);
+}
+
+TEST_CASE ("flights: a flight from a restart point is compared from that point on", "[flights]")
+{
+	fs::path d = fs::temp_directory_path () / ("creator_flights3_" + std::to_string (::getpid ()));
+	fs::remove_all (d);
+	// flight 1 flown whole, turned at 1 km; flight 2 began at its restart point (100 s in, 20 km up, turned)
+	Canned (d, 1, "v1", { { "liftoff", 0 }, { "step:stage1", 100 }, { "cutoff", 300 } }, 1000, 300, "in orbit", 9000);
+	Canned (d, 2, "v1", { { "cutoff", 200 } }, 1000, 200, "in orbit", 7000, 0.05, "{}", 20000);
+	{
+		flights::json h1 = flights::json::parse (std::ifstream (d / "1" / "flight.json"));
+		h1["restarts"] = flights::json::array ({ { { "name", "step-stage1" }, { "event", "step" }, { "t", 100 }, { "file", "restart/step-stage1.scn" } } });
+		std::ofstream (d / "1" / "flight.json") << h1.dump (1);
+		flights::json h2 = flights::json::parse (std::ifstream (d / "2" / "flight.json"));
+		h2["fromRestart"] = true, h2["from"] = { { "flight", 1 }, { "restart", "step-stage1" } };
+		std::ofstream (d / "2" / "flight.json") << h2.dump (1);
+	}
+	flights::Flight f1, f2;
+	REQUIRE (flights::Load (d.string (), 1, f1, true));
+	REQUIRE (flights::Load (d.string (), 2, f2, true));
+	for (const flights::Flown &fl : { flights::FlownDifferently (f2, f1), flights::FlownDifferently (f1, f2) }) {
+		for (const auto &m : fl.measures) {
+			INFO (m.name << ": " << m.a << " against " << m.b);
+			CHECK (m.name != "Where the turn began");   // (the turn was before the point)
+			CHECK (m.name.rfind ("Pitch at", 0) != 0);   // (every height below it, or past it before it)
+		}
+		CHECK (fl.verdict.find ("turn") == std::string::npos);
+	}
 	fs::remove_all (d);
 }

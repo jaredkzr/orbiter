@@ -424,7 +424,7 @@ namespace {
 			for (size_t i = 0; i < d.size () && i < 12; i++) { ImGui::Bullet (); ImGui::SameLine (); Note (d[i]); }
 			if (d.size () > 12) Note ("... and " + std::to_string (d.size () - 12) + " more");
 			uianchor::SetItem ("flights.changed");
-			Header (ICON_LC_HAND, "FLOWN DIFFERENTLY");
+			Header (ICON_LC_HAND, "HOW IT WAS FLOWN");
 			fl = flights::FlownDifferently (s.a, s.b);
 			for (const flights::Measure &m : fl.measures)
 				if (m.differs) { ImGui::Bullet (); ImGui::SameLine (); Note (m.name + ": " + m.a + " against " + m.b); }
@@ -491,10 +491,6 @@ namespace {
 			}
 		}
 		uianchor::SetItem ("flights.restore");
-		ImGui::BeginDisabled ();
-		ui::SecondaryButton (("Watch " + s.a.Title () + " again").c_str (), ImVec2(-FLT_MIN, 0));
-		ImGui::EndDisabled ();
-		if (ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip ("Needs Orbiter's own recording of the flight: not kept yet");
 	}
 
 	void DrawRight (const stages::Layout &l)
