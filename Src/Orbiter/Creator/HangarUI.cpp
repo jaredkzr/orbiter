@@ -13,6 +13,7 @@
 #include "Stages.h" // [stages]
 #include "KitSession.h" // [catalogue]
 #include "Build.h" // [build]
+#include "FlightsUI.h" // [flights]
 #include "UiTheme.h"
 #include "UiAnchor.h"
 #include "IconsLucide.h"
@@ -125,6 +126,7 @@ void HangarDlg::Shortcuts ()
 	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_S, false)) Save ();
 	if (ImGui::IsKeyPressed (ImGuiKey_Delete, false) && !h.doc.readOnly && stages::GetBench () == stages::SYSTEMS) DeleteSelected (); // [stages]
 	bool buildEsc = stages::GetBench () == stages::BUILD && build::Keys (); // [build] ([ ] R X Delete; Esc: the part in hand)
+	flightsui::Keys (); // [flights] (Ctrl+F: fly again)
 	if (!buildEsc && ImGui::IsKeyPressed (ImGuiKey_Escape, false)) {
 		if (flyOpen) flyOpen = false;
 		else if (h.confirmLeave) h.confirmLeave = false;

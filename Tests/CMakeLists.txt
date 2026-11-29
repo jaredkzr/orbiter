@@ -232,7 +232,8 @@ set_target_properties(Creator.Stages PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBI
 add_test(NAME Creator.Stages COMMAND $<TARGET_FILE:Creator.Stages> WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
 set_tests_properties(Creator.Stages PROPERTIES TIMEOUT 60)
 # [flightlog] the flight log's pure parts: goals, the flights folder (Src/Orbiter/Creator/FlightGoals.h, FlightFolder.h)
-add_executable(Creator.Flight Creator.Flight.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/FlightGoals.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/FlightFolder.cpp)
+add_executable(Creator.Flight Creator.Flight.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/FlightGoals.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/FlightFolder.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/FlightsModel.cpp) # [flights]
 target_include_directories(Creator.Flight PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_link_libraries(Creator.Flight Catch2::Catch2WithMain zlib)
 set_target_properties(Creator.Flight PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
@@ -1219,6 +1220,24 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.ShapeEdit PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeEdit.input")
+		# [flights] the Flights workbench (Src/Orbiter/Creator/FlightsUI.cpp, design 5 M8): two canned flights
+		# of the pilot ship (an older and the current version) shown, compared (changed on the ship, both
+		# curves, the controls strip, the verdict), the ship put back as in flight 1, a goal added
+		find_package(Python3 COMPONENTS Interpreter)
+		if (Python3_FOUND)
+			add_test(NAME Creator.FlightsFixture COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/Creator/FlightsFixture.py
+				${CMAKE_SOURCE_DIR} ${ORBITER_BINARY_ROOT_DIR}/FlightsFixture FlightsDemo)
+			set_tests_properties(Creator.FlightsFixture PROPERTIES FIXTURES_SETUP FlightsDemo)
+			add_test(
+				NAME "Creator.Flights"
+				COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+					-DCLASS=FlightsDemo "-DFIXTURE=${ORBITER_BINARY_ROOT_DIR}/FlightsFixture" -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Creator.Flights PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED FlightsDemo
+				PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=FlightsDemo;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Flights.input")
+		endif()
 		# [flightlog] the flight log (Src/Orbiter/Creator/FlightLog.h): the stack test rocket
 		# flown from the hangar's pad by a test's pilot pressing keys - started over from the
 		# test-flight card, then to orbit - its log checked (columns in range, the inputs at

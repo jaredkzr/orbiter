@@ -197,3 +197,139 @@ TEST_CASE ("flights folder: data.bin gzipped, a docked member's rows made from t
 	CHECK (T[1].docked[1] == 0);
 	fs::remove_all (d);
 }
+
+// =======================================================================
+// [flights] the Flights workbench's model (Src/Orbiter/Creator/FlightsModel.h, design 5, M8)
+#include "Creator/FlightsModel.h"
+#include <cmath>
+namespace {
+	// a canned flight: flight.json (the ship's columns: alt, airspeed, pitch, in_main, in_pitch, in_warp, mass,
+	// thrust, tank:main), its events, and data.bin at 1 s: a climb pitching over from turn [m] at rate dpitch
+	// [deg/km], a cut-off at tcut
+	void Canned (const fs::path &dir, int n, const std::string &hash, std::vector<std::pair<std::string, double>> events,
+		double turn, double tcut, const std::string &outcome, double dvUsed, double fuelLeft = 0.05, const std::string &def = "{}")
+	{
+		fs::path d = dir / std::to_string (n);
+		fs::create_directories (d / "def");
+		std::ofstream (d / "def" / "vessel.def") << def;
+		flights::json ev = flights::json::array ();
+		for (auto &e : events) {
+			flights::json x{ { "t", e.second }, { "vessel", "R" } };
+			std::string k = e.first;
+			if (k.rfind ("step:", 0) == 0) x["type"] = "step", x["id"] = k.substr (5), x["label"] = "Separate " + k.substr (5);
+			else if (k.rfind ("jettison:", 0) == 0) x["type"] = "jettison", x["id"] = k.substr (9);
+			else x["type"] = k;
+			ev.push_back (x);
+		}
+		flights::json head{ { "flight", n }, { "ship", "R" }, { "hash", hash }, { "outcome", outcome }, { "starred", false },
+			{ "summary", { { "duration", tcut + 20 }, { "highest", 150000 }, { "dvUsed", dvUsed }, { "topLoad", 3.1 }, { "fuelLeft", { { "ship", fuelLeft } } } } },
+			{ "dv", { { "delivered", dvUsed }, { "gained", dvUsed - 1500 }, { "gravity", 1200 }, { "drag", 150 }, { "steering", 150 } } },
+			{ "events", ev }, { "restarts", { { { "name", "liftoff" }, { "event", "liftoff" }, { "t", 0 }, { "file", "restart/liftoff.scn" } } } },
+			{ "vessels", { { { "name", "R" }, { "member", "ship" }, { "columns", { "alt", "airspeed", "pitch", "in_main", "in_pitch", "in_warp", "mass", "thrust", "tank:main" } } } } } };
+		std::ofstream (d / "flight.json") << head.dump (1);
+		gzFile g = gzopen ((d / "data.bin").string ().c_str (), "wb6");
+		gzwrite (g, flightfolder::MAGIC, 8);
+		for (int s = 0; s <= (int)(tcut + 20); s++) {
+			double t = s, h = 0.5 * 30 * t * t / (1 + t / 60);   // (a climb)
+			double pitch = h < turn ? 90 : std::max (0.0, 90 - (h - turn) / 1000 * 2.5);
+			std::vector<float> x = { (float)h, (float)(30 * t), (float)pitch, t < tcut ? 1.0f : 0.0f, 0.0f, 1.0f, (float)(100000 - 200 * std::min (t, tcut)), t < tcut ? 1.5e6f : 0.0f, (float)std::max (0.0, 80000 - 200 * t) };
+			uint32_t hd[2] = { 0, (uint32_t)x.size () };
+			gzwrite (g, hd, sizeof(hd)); gzwrite (g, &t, sizeof(t));
+			std::vector<unsigned char> b (4 * x.size ());
+			const unsigned char *p = (const unsigned char*)x.data ();
+			for (size_t k = 0; k < x.size (); k++) for (int j = 0; j < 4; j++) b[j * x.size () + k] = p[4 * k + j];
+			gzwrite (g, b.data (), (unsigned)b.size ());
+		}
+		gzclose (g);
+	}
+}
+
+TEST_CASE ("flights: the list, stars, alignment at shared events", "[flights]")
+{
+	fs::path d = fs::temp_directory_path () / ("creator_flights_" + std::to_string (::getpid ()));
+	fs::remove_all (d);
+	Canned (d, 1, "v1", { { "liftoff", 0 }, { "step:sep1", 100 }, { "cutoff", 300 } }, 1000, 300, "in orbit", 9000);
+	Canned (d, 2, "v1", { { "liftoff", 0 }, { "step:sep1", 120 }, { "jettison:fairing", 150 }, { "cutoff", 280 } }, 1000, 280, "in orbit", 9050);
+	std::vector<flights::Row> rows = flights::List (d.string ());
+	REQUIRE (rows.size () == 2);
+	CHECK (rows[0].n == 2);   // (newest first)
+	CHECK (rows[0].outcome == "in orbit");
+	REQUIRE (flights::SetStarred (d.string (), 1, true));
+	CHECK (flights::List (d.string ())[1].starred);
+	flights::Flight a, b;
+	REQUIRE (flights::Load (d.string (), 1, a, true));
+	REQUIRE (flights::Load (d.string (), 2, b, true));
+	REQUIRE (a.Ship ());
+	CHECK (a.Ship ()->rows.size () == 321);
+	flights::Align al = flights::Shared (a, &b);
+	REQUIRE (al.keys.size () == 3);   // (lift-off, the step, cut-off: the fairing is flight 2's alone)
+	CHECK (al.keys[1] == "step:sep1");
+	// event to event: each stretch between shared events over the same width
+	CHECK (flights::AcrossT (a, 0, al, flights::EVENTS, 100) == Approx (1.0));
+	CHECK (flights::AcrossT (b, 1, al, flights::EVENTS, 120) == Approx (1.0));
+	CHECK (flights::AcrossT (b, 1, al, flights::EVENTS, 200) == Approx (1.5));
+	CHECK (flights::AcrossT (a, 0, al, flights::EVENTS, 200) == Approx (1.5));
+	CHECK (flights::AcrossT (a, 0, al, flights::TIME, 50) == Approx (50));
+	// over altitude: the climb, then the descent folded back past the highest point
+	std::vector<double> x = flights::Across (a, 0, al, flights::ALTITUDE);
+	CHECK (x.size () == a.Ship ()->rows.size ());
+	CHECK (flights::At (a, "alt", 10) == Approx (0.5 * 30 * 100 / (1 + 10.0 / 60)).epsilon (1e-5));
+	CHECK (!flights::Channel (a, "fuel").empty ());
+	// the summary's differences, and at a shared event
+	std::vector<flights::Figure> s = flights::Summary (b, &a);
+	CHECK (s[4].key == "dvUsed");
+	CHECK (s[4].a - s[4].b == Approx (50));
+	CHECK (flights::AtShared (b, a, al, 1).find ("at Separate sep1:") == 0);
+	fs::remove_all (d);
+}
+
+TEST_CASE ("flights: changed on the ship, flown differently, spread, findings", "[flights]")
+{
+	fs::path d = fs::temp_directory_path () / ("creator_flights2_" + std::to_string (::getpid ()));
+	fs::remove_all (d);
+	std::string d1 = R"({"format": 1, "class": "R", "parts": [{"id": "tank", "mass": 500, "kit": {"type": "Stock/tank", "size": "20x04"}}],
+		"tanks": [{"id": "s2", "capacity": 4400}], "thrusters": [{"id": "e", "thrust": 100000, "isp": 3000}]})";
+	std::string d2 = R"({"format": 1, "class": "R", "parts": [{"id": "tank", "mass": 900, "kit": {"type": "Stock/tank", "size": "20x08"}}],
+		"tanks": [{"id": "s2", "capacity": 8800}], "thrusters": [{"id": "e", "thrust": 100000, "isp": 3000}, {"id": "e2", "thrust": 100000, "isp": 3000}]})";
+	std::vector<std::string> diff = flights::DefDiff (d1, d2);
+	auto has = [&](const std::string &s) { for (const auto &l : diff) if (l.find (s) != std::string::npos) return true; return false; };
+	CHECK (has ("parts/tank: size 20x04 > 20x08"));
+	CHECK (has ("parts/tank: mass 500 > 900"));
+	CHECK (has ("tanks/s2: capacity 4400 > 8800"));
+	CHECK (has ("thrusters/e2: added"));
+	CHECK (flights::DefDiff (d1, d1).empty ());
+	// three flights of one version, flown alike; a fourth of another, turned late
+	Canned (d, 1, "v1", { { "liftoff", 0 }, { "cutoff", 300 } }, 1000, 300, "in orbit", 9000, 0.25, d1);
+	Canned (d, 2, "v1", { { "liftoff", 0 }, { "cutoff", 300 } }, 1100, 300, "in orbit", 9050, 0.25, d1);
+	Canned (d, 3, "v1", { { "liftoff", 0 }, { "cutoff", 300 } }, 1000, 300, "in orbit", 9085, 0.25, d1);
+	Canned (d, 4, "v2", { { "liftoff", 0 }, { "cutoff", 300 } }, 4000, 300, "in flight", 9500, 0.0, d2);
+	flights::Flight f1, f2, f4;
+	REQUIRE (flights::Load (d.string (), 1, f1, true));
+	REQUIRE (flights::Load (d.string (), 2, f2, true));
+	REQUIRE (flights::Load (d.string (), 4, f4, true));
+	flights::Flown alike = flights::FlownDifferently (f2, f1);
+	CHECK (alike.alike);
+	CHECK (alike.verdict == "Flown alike");
+	flights::Flown diffr = flights::FlownDifferently (f4, f1);
+	CHECK_FALSE (diffr.alike);
+	CHECK (diffr.verdict.find ("Flown differently") == 0);
+	bool turn = false;
+	for (const auto &m : diffr.measures) if (m.name == "Where the turn began" && m.differs) turn = true;
+	CHECK (turn);
+	// the pilot's own spread over the version's flights
+	flights::Spread sp = flights::SpreadOf (d.string (), "v1", "dvUsed");
+	CHECK (sp.flights == 3);
+	CHECK (sp.hi - sp.lo == Approx (85));
+	// findings: orbit with propellant to spare (the ship's: no caveat)
+	std::vector<std::string> fi = flights::Findings (f1, true);
+	REQUIRE (!fi.empty ());
+	CHECK (fi[0].find ("Reached orbit with 25 per cent") == 0);
+	CHECK (fi[0].find ("may be the flying") == std::string::npos);
+	// the ship and the flying
+	std::vector<std::string> sf = flights::ShipAndFlying (f4, &f1);
+	REQUIRE (sf.size () == 5);
+	CHECK (sf[0].find ("(+500)") != std::string::npos);
+	CHECK (sf[4].find ("the flying") != std::string::npos);
+	CHECK (flights::Restarts (f1).size () == 1);
+	fs::remove_all (d);
+}
