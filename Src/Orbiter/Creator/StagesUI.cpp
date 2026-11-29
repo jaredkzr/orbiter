@@ -12,6 +12,7 @@
 #include "Stages.h"
 #include "FlightsUI.h" // [flights]
 #include "CockpitUI.h" // [cockpit]
+#include "PlainWords.h" // [guided]
 #include "Build.h" // [build]
 #include "Viewport.h"
 #include "VesselDefExpr.h"
@@ -126,6 +127,25 @@ namespace {
 		ImGui::PopID ();
 		ImGui::EndGroup ();
 		return done;
+	}
+
+	// [guided] a step's conditions in plain words: a stage's tank empty, a height, a time, the ship's own
+	std::vector<cockpit::Choice> StepChoices (const Model &m)
+	{
+		std::vector<cockpit::Choice> c;
+		for (const auto &p : m.pieces) {
+			if (p.id == "ship" || !p.def || p.group < 0 || p.group >= (int)m.groups.size ()) continue;
+			for (const auto &t : p.def->tanks)
+				c.push_back ({ "stack:" + p.id + ".tank:" + t.id + " <= 0", m.groups[p.group].title + ": its tank " + t.id + " empty", "", 0, 1, "Stages" });
+		}
+		c.push_back ({ "alt > 50000", "Above 50 km", "", 0, 1, "Height and time" });
+		c.push_back ({ "alt > 100000", "Above 100 km", "", 0, 1, "Height and time" });
+		c.push_back ({ "apoapsis > 150000", "Highest point (apoapsis) above 150 km", "", 0, 1, "Height and time" });
+		c.push_back ({ "met > 60", "A minute after lift-off", "", 0, 1, "Height and time" });
+		c.push_back ({ "dynp < 1000", "Out of the thick air (under 1 kPa)", "", 0, 1, "Height and time" });
+		if (!m.pieces.empty () && m.pieces[0].def)
+			for (const auto &x : cockpit::LampChoices (*m.pieces[0].def)) c.push_back (x);
+		return c;
 	}
 
 	// ---- the ship's sequence and stack as written (H().doc is the ship's in Stages) ----
@@ -949,7 +969,10 @@ namespace {
 		ImGui::EndChild ();
 		uianchor::SetItem ("hangar.step.when");
 		std::string err;
-		if (byItself) {
+		if (byItself && !Full () && m.pieces[0].def) { // [guided] in plain words
+			std::string e = st.autoWhen;
+			if (plainwords::Condition ("By itself when", e, StepChoices (m), *m.pieces[0].def, "only by the Stage key", "hangar.step.auto")) { st.autoWhen = e; SetStep (si, st); }
+		} else if (byItself) {
 			FieldLabel ("By itself when (a channel expression)", Full () ? "auto" : nullptr);
 			ui::PushFont (f.mono, ui::SIZE_BODY - 1);
 			ImGui::SetNextItemWidth (-FLT_MIN);
@@ -978,6 +1001,14 @@ namespace {
 		ImGui::EndGroup ();
 		NextColumn ();
 		ImGui::BeginGroup ();
+		if (!Full () && m.pieces[0].def) { // [guided] in plain words
+			ImGui::PushItemWidth (hw);
+			ImGui::BeginChild ("##senw", ImVec2(hw, ImGui::GetFrameHeightWithSpacing () + ImGui::GetTextLineHeightWithSpacing ()), 0, ImGuiWindowFlags_NoBackground);
+			std::string e = st.enabledWhen;
+			if (plainwords::Condition ("Allowed when", e, StepChoices (m), *m.pieces[0].def, "always", "hangar.step.enabled")) { st.enabledWhen = e; SetStep (si, st); }
+			ImGui::EndChild ();
+			ImGui::PopItemWidth ();
+		} else {
 		FieldLabel ("Allowed when");
 		ImGui::SetNextItemWidth (hw);
 		ui::PushFont (f.mono, ui::SIZE_BODY - 1);
@@ -985,6 +1016,7 @@ namespace {
 		ui::PopFont ();
 		uianchor::SetItem ("hangar.step.enabled");
 		if (ImGui::IsItemDeactivatedAfterEdit ()) { st.enabledWhen = u.enabled; SetStep (si, st); }
+		}
 		ImGui::EndGroup ();
 		if (!st.enabledWhen.empty () && m.pieces[0].def && !vdef::CheckExpr (*m.pieces[0].def, st.enabledWhen, err)) {
 			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::WARNING));

@@ -235,6 +235,10 @@ list(APPEND creator_src
 	# [cockpit] the Cockpit workbench (design 5, M10)
 	Creator/CockpitModel.cpp
 	Creator/CockpitUI.cpp
+	# [guided] the Guided level: the guide, plain words (design 5, M11)
+	Creator/GuideModel.cpp
+	Creator/GuideUI.cpp
+	Creator/PlainWords.cpp
 )
 list(APPEND common_src ${creator_src})
 

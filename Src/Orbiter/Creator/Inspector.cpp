@@ -10,6 +10,10 @@
 // =======================================================================
 
 #include "Hangar.h"
+#include "Stages.h" // [guided]
+#include "PlainWords.h" // [guided]
+#include <functional>
+#include <map>
 #include "PartsAero.h" // [shape-edit]
 #include "KitSession.h" // [shape-edit]
 #include "Vessel.h"
@@ -122,16 +126,21 @@ namespace {
 		return r;
 	}
 	/// One of a list (strings): committed at once
-	bool Choose (const char *label, std::string &v, const std::vector<std::string> &items, const char *none = nullptr, const char *anchor = nullptr)
+	bool Choose (const char *label, std::string &v, const std::vector<std::string> &items, const char *none = nullptr, const char *anchor = nullptr,
+		std::function<std::string (const std::string &)> words = nullptr) // ([guided] words: what each item is shown as)
 	{
 		if (label && *label) FieldLabel (label);
 		ImGui::PushID (label);
 		ImGui::SetNextItemWidth (-FLT_MIN);
 		bool ch = false;
-		std::string shown = v.empty () && none ? none : v;
+		std::string shown = v.empty () && none ? none : (words ? words (v) : v);
 		if (ui::BeginCombo ("##p", shown.c_str())) {
 			if (none && ui::ComboItem (none, v.empty ())) v.clear (), ch = true;
-			for (auto &i : items) if (ui::ComboItem (i.c_str(), i == v)) v = i, ch = true;
+			for (auto &i : items) {
+				ImGui::PushID (i.c_str ());
+				if (ui::ComboItem ((words ? words (i) : i).c_str(), i == v)) v = i, ch = true;
+				ImGui::PopID ();
+			}
 			ui::EndCombo ();
 		}
 		if (anchor) uianchor::SetItem (anchor);
@@ -786,7 +795,8 @@ void HangarDlg::InspectGear ()
 	vdef::TouchdownSet *g = Find (d.gear.sets, h.sel.id);
 	if (!g) return;
 	ImGui::BeginChild ("##igear", ImVec2(0, 0));
-	if (Text ("In use when (a condition; empty: otherwise)", g->when, true)) Edited ();
+	if (stages::Full () ? Text ("In use when (a condition; empty: otherwise)", g->when, true)
+		: plainwords::Condition ("In use when", g->when, d, "otherwise (the usual set)", "hangar.gear.when")) Edited (); // [guided]
 	ui::SectionHeader ("Points");
 	if (ImGui::BeginTable ("##pts", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
 		ImGui::TableSetupColumn ("#", ImGuiTableColumnFlags_WidthFixed, ui::Px (22));
@@ -848,7 +858,8 @@ void HangarDlg::InspectDock ()
 	if (DirPick ("Facing (out of the port)", t->dir)) Edited ();
 	if (DirPick ("Its up", t->rot)) Edited ();
 	Switch ("Docking transmitter (IDS)", &t->ids);
-	if (Text ("Captures only when (a condition; empty: always)", t->requires_, true)) Edited ();
+	if (stages::Full () ? Text ("Captures only when (a condition; empty: always)", t->requires_, true)
+		: plainwords::Condition ("Captures only when", t->requires_, h.doc.def, "always", "hangar.dock.when")) Edited (); // [guided]
 	ImGui::EndChild ();
 }
 
@@ -1068,7 +1079,8 @@ void HangarDlg::InspectLight ()
 	ui::SectionHeader ("When it is on");
 	bool on = l->on;
 	if (l->onWhen.empty ()) { if (Switch ("On", &on)) l->on = on; }
-	if (Text ("Or when (a condition, e.g. switch:nav)", l->onWhen, true)) Edited ();
+	if (stages::Full () ? Text ("Or when (a condition, e.g. switch:nav)", l->onWhen, true)
+		: plainwords::Condition ("Or when", l->onWhen, h.doc.def, "only as set above", "hangar.light.when")) Edited (); // [guided]
 	ImGui::EndChild ();
 }
 
@@ -1202,7 +1214,8 @@ void HangarDlg::InspectAction ()
 	if (Text ("Label (on the key sheet)", a->label)) Edited ();
 	std::string key = a->keys.empty () ? "" : a->keys[0];
 	if (Text ("Key (e.g. G, Ctrl+B, Shift+Num 0)", key, true)) { if (key.empty ()) a->keys.clear (); else if (a->keys.empty ()) a->keys.push_back (key); else a->keys[0] = key; Edited (); }
-	if (Text ("Works when (a condition; empty: always)", a->enabledWhen, true)) Edited ();
+	if (stages::Full () ? Text ("Works when (a condition; empty: always)", a->enabledWhen, true)
+		: plainwords::Condition ("Works when", a->enabledWhen, d, "always", "hangar.action.when")) Edited (); // [guided]
 	std::vector<std::string> targets;
 	for (auto &an : d.animations) targets.push_back (an.id);
 	for (auto &s : d.switches) targets.push_back ("switch:" + s.id);
@@ -1212,16 +1225,35 @@ void HangarDlg::InspectAction ()
 		ImGui::PushID ((int)i);
 		ui::SectionHeader (("Does " + std::to_string (i + 1)).c_str());
 		static const std::vector<std::string> ops = { "toggle", "set", "play", "stop", "thrusterGroup" };
-		Choose ("What", e.op, ops);
+		// [guided] the effects in plain words (Full: as written)
+		auto opWords = [](const std::string &o) -> std::string {
+			if (o == "toggle") return "Switch it over (open or close, next position)";
+			if (o == "set") return "Set it to a value";
+			if (o == "play") return "Play it (run on)";
+			if (o == "stop") return "Stop it";
+			if (o == "thrusterGroup") return "Set an engine group's throttle";
+			return o;
+		};
+		auto targetWords = [&](const std::string &t) { return plainwords::Target (d, t); };
+		auto groupWords = [](const std::string &g) -> std::string {
+			static const std::map<std::string, std::string> w = { { "main", "Main engines" }, { "retro", "Retro engines" }, { "hover", "Hover engines" },
+				{ "pitchup", "RCS: pitch up" }, { "pitchdown", "RCS: pitch down" }, { "yawleft", "RCS: yaw left" }, { "yawright", "RCS: yaw right" },
+				{ "bankleft", "RCS: bank left" }, { "bankright", "RCS: bank right" }, { "right", "RCS: move right" }, { "left", "RCS: move left" },
+				{ "up", "RCS: move up" }, { "down", "RCS: move down" }, { "forward", "RCS: move forward" }, { "back", "RCS: move back" } };
+			auto it = w.find (g);
+			return it != w.end () ? it->second : g;
+		};
+		bool guided = !stages::Full ();
+		Choose ("What", e.op, ops, nullptr, nullptr, guided ? std::function<std::string (const std::string &)> (opWords) : nullptr);
 		if (e.op == "thrusterGroup") {
 			std::vector<std::string> grps = { "main", "retro", "hover" };
 			for (const char *r : vdef::RCS_GROUPS) grps.push_back (r);
 			for (auto &g : d.groups.user) grps.push_back (g.first);
-			Choose ("Group", e.target, grps);
+			Choose ("Group", e.target, grps, nullptr, nullptr, guided ? std::function<std::string (const std::string &)> (groupWords) : nullptr);
 			double lv = e.value.value_or (1);
 			if (Num ("Level", &lv, "%.2f", 0.01, 0, 1)) e.value = lv;
 		} else {
-			Choose ("On", e.target, targets, "Nothing");
+			Choose ("On", e.target, targets, "Nothing", nullptr, guided ? std::function<std::string (const std::string &)> (targetWords) : nullptr);
 			if (e.op == "set") { double v = e.value.value_or (1); if (Num ("To", &v, "%.2f", 0.01)) e.value = v; }
 		}
 		if (a->effects.size () > 1 && ui::SecondaryButton (ICON_LC_TRASH_2 "  Remove this")) { a->effects.erase (a->effects.begin() + i); Edited (); ImGui::PopID (); break; }

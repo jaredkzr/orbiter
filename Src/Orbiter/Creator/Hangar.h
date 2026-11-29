@@ -113,6 +113,10 @@ namespace creator {
 	bool AeroFromShape (double margin = SHAPE_MARGIN);
 	/// Touchdown points from the ship's collision hulls (the lowest points)
 	bool GearFromHulls (vdef::TouchdownSet &s);
+	/// [guided] A check's "Fix it" (Check::fix): done as one edit, H().status says what was done;
+	/// false: it could not be done. FixWords: what the button does, in a few words
+	bool ApplyFix (const std::string &fix);
+	const char *FixWords (const std::string &fix);
 	/// The ship's design-frame CG (the vessel frame's origin; [m0] with the
 	/// "inertia": "auto" parts' solids, as the runtime's)
 	Vec3 Cg ();

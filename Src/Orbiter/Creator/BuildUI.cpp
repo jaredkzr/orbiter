@@ -8,6 +8,7 @@
 // =======================================================================
 
 #include "Build.h"
+#include "GuideUI.h" // [guided]
 #include "ShapeEdit.h" // [shape-edit]
 #include "ShapeGen.h" // [shape-edit]
 #include "KitSession.h"
@@ -627,29 +628,7 @@ namespace {
 	{
 		const vdef::VesselDef &d = H().doc.def;
 		Header (ICON_LC_COMPASS, "BUILDING FROM PARTS");
-		bool command = false, tank = false, engine = false, ground = false;
-		for (const vdef::Part &p : d.parts) {
-			const kit::Type *t = Cat ().Find (kit::KitType (d, p.id));
-			if (!t) continue;
-			std::string c = Lower (t->category);
-			command |= c == "command";
-			tank |= c == "tanks";
-			engine |= c == "engines";
-			ground |= c == "ground" || c == "aero" || c == "thrusters";
-		}
-		struct Step { bool done; const char *text; } steps[] = {
-			{ command, "A place for the crew, or a probe core" },
-			{ tank && engine, "Tanks and engines" },
-			{ ground, "Something to stand on, or to steer with (optional)" },
-			{ false, "Fly it from the pad" },
-		};
-		bool next = true;
-		for (const Step &st : steps) {
-			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (st.done ? ui::TEXT_DIM : next ? ui::TEXT : ui::TEXT_FAINT));
-			ImGui::Text ("%s  %s", st.done ? ICON_LC_CIRCLE_CHECK : next ? ICON_LC_CIRCLE_DOT : ICON_LC_CIRCLE, st.text);
-			ImGui::PopStyleColor ();
-			if (!st.done) next = false;
-		}
+		guideui::DrawSteps (guideui::Steps ()); // [guided] (the guide's steps: GuideModel.h)
 		ImGui::Dummy (ImVec2(0, ui::Px (8)));
 		Note (d.parts.empty () ? "Pick a part in the bin: the first one is the root of the ship."
 			: "Pick a part in the bin: it goes where it fits (under the free node that points down). A part that mounts on a surface stays in hand: point at a hull and click. Click a part in the view, or in Assembly, to change it.");

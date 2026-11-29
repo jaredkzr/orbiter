@@ -11,6 +11,8 @@
 #include "Hangar.h"
 #include "Stages.h" // [stages]
 #include "KitSession.h" // [catalogue]
+#include "PartsAero.h" // [guided] (Fix it: Balance it for me)
+#include "Kit.h" // [guided]
 #include "Build.h" // [build]
 #include "CockpitUI.h" // [cockpit]
 #include "FlightsUI.h" // [flights]
@@ -37,6 +39,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <memory>
 #include <sstream>
 
@@ -693,6 +696,80 @@ bool GearFromHulls (vdef::TouchdownSet &s)
 	std::string id = s.id;
 	s = GearFromBounds (Vec3{ lo.x, lo.y, lo.z }, Vec3{ hi.x, hi.y, hi.z }, std::max (1.0, ComputeFigures (H().doc.def).full));
 	s.id = id;
+	return true;
+}
+
+// [guided] the checks' "Fix it"
+const char *FixWords (const std::string &fix)
+{
+	if (fix == "main-group") return "Put the engines that push forward in the main group";
+	if (fix == "add-tank") return "Add a tank and feed the engines from it";
+	if (fix == "auto-rcs") return "Make the attitude groups from the thrusters (Auto RCS)";
+	if (fix == "balance") return "Balance it for me";
+	if (fix == "aero-shape") return "Aerodynamics from the ship's shape";
+	if (fix == "gear-hulls") return "Touchdown points from the ship's shape";
+	if (fix == "camera") return "A cockpit camera near the nose";
+	if (fix == "picture") return "Take the picture now";
+	return "Fix it";
+}
+
+bool ApplyFix (const std::string &fix)
+{
+	Hangar &h = H();
+	vdef::VesselDef &d = h.doc.def;
+	if (h.doc.readOnly) { Status ("An example ship: Duplicate it to change it", true); return false; }
+	std::string said;
+	if (fix == "main-group") {
+		std::set<std::string> rcs;
+		for (const auto &g : d.groups.rcs) rcs.insert (g.second.begin (), g.second.end ());
+		std::vector<std::string> fwd;
+		for (const auto &t : d.thrusters) {
+			if (rcs.count (t.id) || std::find (d.groups.hover.begin (), d.groups.hover.end (), t.id) != d.groups.hover.end ()) continue;
+			double n = std::sqrt (t.dir[0] * t.dir[0] + t.dir[1] * t.dir[1] + t.dir[2] * t.dir[2]);
+			if (n > 0 && t.dir[2] / n > 0.5) fwd.push_back (t.id);
+		}
+		if (fwd.empty ()) { Status ("No thruster pushes forward (+z): place one, or turn it", true); return false; }
+		d.groups.main = fwd;
+		said = std::to_string (fwd.size ()) + " engine" + (fwd.size () > 1 ? "s" : "") + " in the main group";
+	} else if (fix == "add-tank") {
+		vdef::Tank t;
+		t.id = NewId (d, Kind::TANK, "main");
+		Figures fg = ComputeFigures (d, AutoInertia ());
+		t.capacity = std::max (100.0, std::round (fg.dry * 0.5 / 10) * 10);
+		d.tanks.push_back (t);
+		int n = 0;
+		for (auto &th : d.thrusters) if (th.tank.empty ()) { th.tank = t.id; n++; }
+		char b[128];
+		snprintf (b, sizeof (b), "A tank of %.0f kg, feeding %d thruster%s", t.capacity, n, n == 1 ? "" : "s");
+		said = b;
+	} else if (fix == "auto-rcs") {
+		int n = AutoRcs (d, AutoInertia ());
+		if (n <= 0) { Status ("No thrusters to make attitude groups from: add some (Thrusters, +)", true); return false; }
+		said = "Attitude groups made from the thrusters";
+	} else if (fix == "balance") {
+		if (!partsaero::BalanceForMe (d, kit::Installed (), said, AutoInertia ())) { Status (said, true); return false; }
+	} else if (fix == "aero-shape") {
+		return AeroFromShape ();
+	} else if (fix == "gear-hulls") {
+		vdef::TouchdownSet *s = nullptr;
+		for (auto &g : d.gear.sets) if (g.when.empty () || g.when == "default") { s = &g; break; }
+		vdef::TouchdownSet made;
+		made.id = s ? s->id : "gear";
+		if (!GearFromHulls (made)) { Status ("The ship has no shape to stand on yet", true); return false; }
+		if (s) *s = made; else d.gear.sets.push_back (made);
+		said = "Touchdown points from the ship's shape";
+	} else if (fix == "camera") {
+		Vector lo, hi;
+		if (!ShipBox (lo, hi)) { Status ("The ship has no shape yet", true); return false; }
+		d.cockpit.cameraPos = Vec3{ 0.5 * (lo.x + hi.x), lo.y + 0.75 * (hi.y - lo.y), lo.z + 0.85 * (hi.z - lo.z) };
+		d.cockpit.cameraDir = Vec3{ 0, 0, 1 };
+		said = "A cockpit camera near the nose (Systems: Cockpit camera moves it)";
+	} else if (fix == "picture") {
+		TakePicture (true);
+		return true;
+	} else return false;
+	Edited ();
+	Status (said);
 	return true;
 }
 

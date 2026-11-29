@@ -896,6 +896,8 @@ checks their shape only (no "unknown key" note):
 | `generated` | an airfoil | `"shape"` or `"parts"` (another value is a warning) |
 | `stageColour`, `guide` | `meta` | the editor's own (any value) |
 
+- [guided] `meta.guide`: `{"skipped": [step ids], "hidden": true}`. These are the Guided level's guide steps the author skipped, and whether the guide is hidden (design 5, M11; Src/Orbiter/Creator/GuideModel.h). They have no runtime meaning.
+
 ## Scenario state of a def vessel
 
 A def vessel writes Orbiter's standard lines (STATUS, POS, ...,

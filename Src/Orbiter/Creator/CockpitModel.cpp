@@ -302,7 +302,9 @@ std::vector<Choice> LampChoices (const VesselDef &def)
 		c.push_back ({ "tank:" + t.id + " < 0.25", t.id + " below 25 %", "", 0, 1, "Propellant" });
 	}
 	c.push_back ({ "landed", "Landed", "", 0, 1, "Flight" });
+	c.push_back ({ "!landed", "Not landed", "", 0, 1, "Flight" }); // [guided]
 	c.push_back ({ "contact", "Touching the ground", "", 0, 1, "Flight" });
+	c.push_back ({ "!contact", "In the air (not touching the ground)", "", 0, 1, "Flight" }); // [guided]
 	c.push_back ({ "vspeed < -10", "Sinking faster than 10 m/s", "", 0, 1, "Flight" });
 	c.push_back ({ "load > 4", "Load above 4 g", "", 0, 1, "Flight" });
 	c.push_back ({ "dynp > 30000", "Dynamic pressure above 30 kPa", "", 0, 1, "Flight" });
@@ -337,6 +339,37 @@ std::vector<Doing> ControlChoices (const VesselDef &def)
 	return c;
 }
 
+namespace {
+	std::string Trim (const std::string &s)
+	{
+		size_t a = s.find_first_not_of (" \t"), b = s.find_last_not_of (" \t");
+		return a == std::string::npos ? std::string () : s.substr (a, b - a + 1);
+	}
+	// [guided] an expression the lists do not have, in words where its parts are known: not, and, or
+	std::string Humanize (const VesselDef &def, const std::string &e0, int depth)
+	{
+		std::string e = Trim (e0);
+		if (e.empty () || depth > 4) return e0;
+		for (const Choice &c : LampChoices (def)) if (c.expr == e) return c.words;
+		for (const Choice &c : GaugeChoices (def)) if (c.expr == e) return c.words;
+		if (e.find ('(') != std::string::npos) return e;
+		for (const char *op : { "||", "&&" }) {
+			size_t at = e.find (op);
+			if (at != std::string::npos)
+				return Humanize (def, e.substr (0, at), depth + 1) + (op[0] == '|' ? " or " : " and ") + Humanize (def, e.substr (at + 2), depth + 1);
+		}
+		if (e[0] == '!') {
+			std::string r = Humanize (def, e.substr (1), depth + 1);
+			return r == Trim (e.substr (1)) ? e : "not " + r;
+		}
+		if (e.compare (0, 7, "switch:") == 0 && e.find (' ') == std::string::npos) {
+			const vdef::Switch *sw = def.FindSwitch (e.substr (7));
+			return (sw && !sw->label.empty () ? sw->label : e.substr (7)) + " on";
+		}
+		return e;
+	}
+}
+
 std::string Words (const VesselDef &def, const std::string &expr)
 {
 	if (expr.empty ()) return "nothing yet";
@@ -346,7 +379,7 @@ std::string Words (const VesselDef &def, const std::string &expr)
 		if (!d.action.empty () && d.action == expr) return d.words;
 		if (!d.sets.empty () && d.sets == expr) return d.words;
 	}
-	return expr;
+	return Humanize (def, expr, 0); // [guided]
 }
 
 std::vector<Binding> Bindings (const VesselDef &def)

@@ -20,6 +20,7 @@
 #include "Creator/Model.h"
 #include "Creator/PartsAero.h" // [shape-edit]
 #include "Creator/CockpitModel.h" // [cockpit]
+#include "Creator/GuideModel.h" // [guided]
 #include "VesselDefCockpit.h" // [cockpit]
 #include "ShapeGen.h"
 #include <cmath>
@@ -943,4 +944,97 @@ TEST_CASE ("The Cockpit workbench's edits", "[cockpit]")
 	f.clear ();
 	vdef::Validate (d, f);
 	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL (vdef::ToString (x));
+}
+
+// =======================================================================
+// [guided] The guide's steps and conditions (Src/Orbiter/Creator/GuideModel.h, design 5 M11)
+
+namespace {
+	std::vector<std::string> Ids (const std::vector<guide::Step> &st) { std::vector<std::string> r; for (auto &x : st) r.push_back (x.id); return r; }
+	const guide::Step &StepOf (const std::vector<guide::Step> &st, const char *id) { for (auto &x : st) if (x.id == id) return x; FAIL (id); return st[0]; }
+}
+
+TEST_CASE ("The guide's steps follow the ship", "[guided]")
+{
+	const kit::Catalogue &c = Cat ();
+	// an empty ship: a place for the crew first
+	vdef::VesselDef e;
+	e.className = "Empty";
+	guide::Facts f;
+	auto st = guide::Steps (e, &c, f);
+	CHECK (guide::Title (e, &c) == "Building from parts");
+	REQUIRE (guide::Current (st) == 0);
+	CHECK (st[0].id == "crew");
+	CHECK (st[0].where == guide::BUILD);
+	// the pilot ship: crew, tanks and engines, steering (its pod's jets) done; flying next (its decoupler
+	// makes no stack: no stages step)
+	vdef::VesselDef d = Pilot ();
+	f.twr = 2.0;
+	st = guide::Steps (d, &c, f);
+	CHECK (StepOf (st, "crew").done);
+	CHECK (StepOf (st, "propulsion").done);
+	CHECK (StepOf (st, "steer").done);
+	auto ids = Ids (st);
+	CHECK (std::find (ids.begin (), ids.end (), "stand") == ids.end ()); // (it has legs)
+	CHECK (std::find (ids.begin (), ids.end (), "push") == ids.end ());  // (thrust twice its weight)
+	CHECK (std::find (ids.begin (), ids.end (), "stages") == ids.end ());
+	REQUIRE (guide::Current (st) >= 0);
+	CHECK (st[guide::Current (st)].id == "fly");
+	CHECK (st[guide::Current (st)].where == guide::NONE);
+	// a stack: the stages step, in Stages, until it has a sequence
+	{
+		guide::Facts fs = f;
+		fs.staged = true;
+		auto ss = guide::Steps (d, &c, fs);
+		CHECK (ss[guide::Current (ss)].id == "stages");
+		CHECK (ss[guide::Current (ss)].where == guide::STAGES);
+		vdef::VesselDef q = d;
+		q.extra["sequence"] = vdef::json::array ({ vdef::json::object ({ { "id", "s1" } }) });
+		ss = guide::Steps (q, &c, fs);
+		CHECK (ss[guide::Current (ss)].id == "fly");
+	}
+	// too little push: the optional step comes first, with the number
+	f.twr = 1.12;
+	st = guide::Steps (d, &c, f);
+	CHECK (st[guide::Current (st)].id == "push");
+	CHECK (st[guide::Current (st)].text.find ("1.12") != std::string::npos);
+	CHECK (st[guide::Current (st)].optional);
+	// skipped: kept with the ship (meta.guide), the next step is current
+	guide::Skip (d, "push");
+	guide::Skip (d, "stages");
+	st = guide::Steps (d, &c, f);
+	CHECK (st[guide::Current (st)].id == "fly");
+	guide::Skip (d, "fly");
+	st = guide::Steps (d, &c, f);
+	CHECK (st[guide::Current (st)].id == "again");
+	guide::Skip (d, "fly", false);
+	CHECK (d.meta.extra["guide"]["skipped"].size () == 2);
+	// flown twice: fly and again done; the cockpit (its pod's panel) done too: all done
+	f.flights = 2;
+	st = guide::Steps (d, &c, f);
+	CHECK (guide::Current (st) == -1);
+	guide::Skip (d, "push", false);
+	guide::Skip (d, "stages", false);
+	CHECK_FALSE (d.meta.extra.contains ("guide"));
+	// hidden and shown again
+	guide::Hide (d, true);
+	CHECK (guide::Hidden (d));
+	guide::Hide (d, false);
+	CHECK_FALSE (guide::Hidden (d));
+	// it writes and reads back (the editor's key in meta)
+	guide::Skip (d, "stages");
+	vdef::VesselDef r;
+	std::vector<vdef::Finding> fi;
+	REQUIRE (vdef::Parse (vdef::Write (d), r, fi));
+	CHECK (guide::Skipped (r).count ("stages"));
+	// a ship from a mesh: Systems' steps
+	vdef::VesselDef m;
+	m.className = "Mesh";
+	vdef::Part core; core.id = "core"; core.mesh = "ShuttlePB"; core.mass = 500; m.parts.push_back (core);
+	guide::Facts g;
+	st = guide::Steps (m, &c, g);
+	CHECK (guide::Title (m, &c) == "A ship from a mesh");
+	CHECK (st[0].id == "engines");
+	CHECK (st[0].where == guide::SYSTEMS);
+	CHECK (st[guide::Current (st)].id == "engines");
 }

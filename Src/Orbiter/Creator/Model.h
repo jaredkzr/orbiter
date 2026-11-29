@@ -103,6 +103,7 @@ namespace creator {
 	struct Check {
 		enum Level { ERROR, WARNING, TIP } level;
 		std::string text, path;
+		std::string fix;        // [guided] a "Fix it" the editor can do ("" none): ApplyFix
 	};
 	/// The definition's validation and the editor's own checks, errors first
 	std::vector<Check> RunChecks (const vdef::VesselDef &def, const vdef::AutoInertia &autoInertia = nullptr);
