@@ -45,7 +45,6 @@
       ],
       "volumes": { "tank": 0.8 },
       "tris": 12510,
-      "trisLod1": 2900,
       "groups": ["boss_bolts", "bosses", "frames", "girth", "harness", "lines", "lug_bolts", "lugs", "ring_bolts", "rings", "sphere", "struts", "valves", "decals"],
       "mass": 75,
       "massRule": "sphere wall 4.3 m2 x 9 kg/m2 + bosses and lines 6 kg + cage 30 kg",

@@ -38,7 +38,6 @@
       ],
       "volumes": { "tank": 0.104 },
       "tris": 2936,
-      "trisLod1": 1091,
       "groups": ["base", "base_bolts", "bosses", "bottle", "fittings", "harness", "lines", "pads", "saddles", "strap_ends", "straps", "valves", "decals"],
       "mass": 12,
       "massRule": "bottle 7 % of its 101 kg of propellant + cradle, straps and valves 5 kg",

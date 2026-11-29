@@ -55,7 +55,7 @@ validator.
 | In the scene | Named | Becomes |
 |---|---|---|
 | A collection per size and look | free; property `orb_mesh` (the mesh name), `orb_class` (`small`, `medium`, `hero`) | one `.msh` and one size entry |
-| Drawn mesh objects in it | free; `orb_label` is the group's label, `orb_index` orders the groups, `orb_lod` false drops it from `_lod1`, `orb_flag` 0x100 marks thin detail the hulls need not cover | mesh groups: objects with the same material and label are merged |
+| Drawn mesh objects in it | free; `orb_label` is the group's label, `orb_index` orders the groups, `orb_lod` false drops it from `_lod1` (written only by `build --lod1`), `orb_flag` 0x100 marks thin detail the hulls need not cover | mesh groups: objects with the same material and label are merged |
 | Their material | properties `orb_mat_name`, `orb_mat_diffuse`, `orb_mat_ambient`, `orb_mat_specular`, `orb_mat_power`, `orb_mat_emissive`, `orb_tex` (`Kit\Stock\<name>.dds`) | the `.msh` material and texture; a diffuse alpha below 0.999 blends (decals, glass) |
 | An object with `orb_groups` (a JSON list of labels) and a face attribute `label` | (the baked atlas object) | one group per label |
 | Child collection `high...` | | detailed twins, baked into the family sheet, not exported |

@@ -6,9 +6,11 @@
 
     partkit.py fetch                      download the CC0 sources (sources.json: URL, SHA-256) into the source folder
     partkit.py textures                   the shared materials and the decal sheet (mattex.py)
-    partkit.py build <type|all> [--blend DIR] [--only MESH]
+    partkit.py build <type|all> [--blend DIR] [--only MESH] [--lod1]
                                           run the builders in Blender: meshes, part files, family sheets;
-                                          also writes Parts/Stock/rings.json and kit.json
+                                          also writes Parts/Stock/rings.json and kit.json; --lod1 also writes
+                                          each mesh's quarter-detail <mesh>_lod1.msh and the part files'
+                                          trisLod1 (not part of the kit: off by default)
     partkit.py verify                     build everything twice into scratch folders and compare every byte
                                           (a baked sheet's normal map, *_norm.dds, may differ by one 8-bit step
                                           per texel: Cycles' normal bake is not exact from run to run)
@@ -98,6 +100,7 @@ def build (a):
 		cmd = [a.blender, '-b', '--factory-startup', '-t', str (a.threads), '--python', os.path.join (HERE, 'blender_build.py'), '--', t, a.out, a.work]
 		if a.blend: cmd += ['--blend', a.blend]
 		if a.only: cmd += ['--only', a.only]
+		if getattr (a, 'lod1', False): cmd += ['--lod1']
 		log = os.path.join (a.work, 'build_%s.log' % t)
 		if os.environ.get ('PARTKIT_LOCK'): cmd = ['flock', os.environ['PARTKIT_LOCK']] + cmd
 		with open (log, 'w') as f: rc = subprocess.call (cmd, stdout=f, stderr=subprocess.STDOUT, env=dict (os.environ, PARTKIT_THREADS=str (a.threads)))
@@ -216,6 +219,7 @@ def main ():
 	ap.add_argument ('--src', default=os.path.join (ROOT, 'out', 'partkit-src'))
 	ap.add_argument ('--blender', default='/snap/bin/blender')
 	ap.add_argument ('--blend'); ap.add_argument ('--only'); ap.add_argument ('--keep', action='store_true')
+	ap.add_argument ('--lod1', action='store_true')
 	ap.add_argument ('--threads', type=int, default=int (os.environ.get ('PARTKIT_THREADS', '8')))
 	a = ap.parse_args ()
 	os.makedirs (a.work, exist_ok=True)

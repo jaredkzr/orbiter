@@ -44,7 +44,6 @@
         [[-0.17, 0.02, -0.4], [-0.17, 0.214, -0.4], [-0.17, 0.02, 0.4], [-0.17, 0.214, 0.4], [0.17, 0.02, -0.4], [0.17, 0.214, -0.4], [0.17, 0.02, 0.4], [0.17, 0.214, 0.4]]
       ],
       "tris": 1686,
-      "trisLod1": 509,
       "groups": ["bolts", "cable", "cutter", "foot", "frames", "frames", "head", "housing", "housing_cover", "pads", "release", "decals"],
       "mass": 28,
       "massRule": "foot, frames and housing 20 kg, release head and bolt 8 kg",

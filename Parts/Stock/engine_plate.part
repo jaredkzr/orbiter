@@ -81,7 +81,6 @@
         [[-0.11, 1.45, 0.17], [-0.11, 1.565, 0.17], [-0.11, 1.45, 0.53], [-0.11, 1.565, 0.53], [0.11, 1.45, 0.17], [0.11, 1.565, 0.17], [0.11, 1.45, 0.53], [0.11, 1.565, 0.53]]
       ],
       "tris": 10456,
-      "trisLod1": 2279,
       "groups": ["beams", "door_bolts", "doors", "feed", "feed_clamps", "fittings", "inside", "pads", "raceway", "ring_bolts", "rings", "skirt", "straps", "decals"],
       "mass": 570,
       "massRule": "skirt 6.6 m2 x 15 kg/m2 + beams 260 kg + 5 pads x 30 kg + feed 60 kg",

@@ -5,7 +5,7 @@
 
 A part type's builder (parts/<type>.py) makes, for each of its sizes and
 looks, a Blender scene that follows the scene conventions (README.md), and
-this library exports it: the mesh (.msh, and a quarter-detail _lod1.msh),
+this library exports it: the mesh (.msh; a quarter-detail _lod1.msh only when asked: partkit.py build --lod1),
 the part file's entry (nodes, hulls, volume, element points, animations)
 and, for hero parts, the bakes its family sheet is made from. A scene
 modelled by hand to the same conventions goes through the same exporter
@@ -978,14 +978,15 @@ def export_collection (col):
 			bm.free ()
 	return d
 
-def export_part (part, out_root, work, data):
-	"""a built part's files: Meshes/Kit/Stock/<mesh>.msh and _lod1.msh; returns its entry for the part file"""
+def export_part (part, out_root, work, data, lod1=False):
+	"""a built part's files: Meshes/Kit/Stock/<mesh>.msh (and with lod1 its quarter-detail _lod1.msh: not part of
+	the kit since M2a, the client draws none); returns its entry for the part file"""
 	mdir = os.path.join (out_root, 'Meshes', 'Kit', kd.KIT)
 	os.makedirs (mdir, exist_ok=True)
 	tris, labels = write_mesh (part.col, os.path.join (mdir, part.mesh + '.msh'))
-	tris1, _ = write_mesh (part.col, os.path.join (mdir, part.mesh + '_lod1.msh'), lod=True)
 	e = export_collection (part.col)
-	e['tris'] = tris; e['trisLod1'] = tris1
+	e['tris'] = tris
+	if lod1: e['trisLod1'] = write_mesh (part.col, os.path.join (mdir, part.mesh + '_lod1.msh'), lod=True)[0]
 	e['groups'] = labels
 	if part.hull_exempt: e['hullExempt'] = True
 	if part.sheet: e['sheet'] = part.sheet[0]
@@ -996,7 +997,7 @@ def reset_scene ():
 	bpy.ops.wm.read_factory_settings (use_empty=True)
 	for m in list (bpy.data.materials): bpy.data.materials.remove (m)
 
-def run (module, out_root, work, blend_dir=None, only=None):
+def run (module, out_root, work, blend_dir=None, only=None, lod1=False):
 	"""build every size and look of a part type (parts/<type>.py): TYPE (the part file's type-level fields),
 	REFS, sizes () -> [{id, title, ...}], build (part, size, look) -> the size's data"""
 	global _work
@@ -1013,13 +1014,13 @@ def run (module, out_root, work, blend_dir=None, only=None):
 			part = Part (T_['type'], sz['id'], look, cls=T_.get ('class', 'medium'))
 			if only and only != part.mesh: continue
 			data = module.build (part, sz, look)
-			e = export_part (part, out_root, work, data)
+			e = export_part (part, out_root, work, data, lod1)
 			if blend_dir:
 				os.makedirs (blend_dir, exist_ok=True)
 				bpy.ops.wm.save_as_mainfile (filepath=os.path.join (blend_dir, part.mesh + '.blend'), compress=True)
 			meshes[look] = 'Kit/%s/%s' % (kd.KIT, part.mesh)
 			per_look[look] = e
-			print ('PARTKIT %s: %d triangles (lod1 %d), %d hulls' % (part.mesh, e['tris'], e['trisLod1'], len (e['hulls'])))
+			print ('PARTKIT %s: %d triangles%s, %d hulls' % (part.mesh, e['tris'], ' (lod1 %d)' % e['trisLod1'] if 'trisLod1' in e else '', len (e['hulls'])))
 		if not per_look: continue
 		if looks == [None]:
 			entry.update (per_look[None])

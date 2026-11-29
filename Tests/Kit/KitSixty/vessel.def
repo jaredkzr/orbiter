@@ -1,8 +1,7 @@
-// [m2a] The 60-part ship (design 5, M2a, 2.3.2: does the client need the _lod1 meshes?): sixty kit
-// parts, about 558795 triangles (96338 in their _lod1 meshes), the measure of a big kit ship's frame
-// time. A stack of tanks under the pod with rings of four legs, fins, steerable fins, wheel gear,
-// solar panels, dishes and side decouplers on them: not meant to fly, only to be drawn (Tests/Bench
-// KitSixty, KitSixtyLod1). Written as the other hand-written kit ships (parts by kit type and size
+// [m2a] The 60-part ship (design 5, M2a, 2.3.2: it decided the client needs no _lod1 meshes): sixty
+// kit parts, about 559 000 triangles, the measure of a big kit ship's frame time. A stack of tanks
+// under the pod with rings of four legs, fins, steerable fins, wheel gear, solar panels, dishes and
+// side decouplers on them: not meant to fly, only to be drawn (Tests/Bench KitSixty). Written as the other hand-written kit ships (parts by kit type and size
 // only; vessel.def made from it by Save's copy of the kit's values, Creator.Kit).
 // (vessel.def: hand.def with the kit's values copied in by Save; do not edit, write it again:
 // CREATOR_KIT_SHIPS=write Creator.Kit "[m2a]")

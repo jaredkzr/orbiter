@@ -52,7 +52,6 @@
       ],
       "volumes": { "tank": 17.142 },
       "tris": { "painted": 9730, "roll": 9746, "insulated": 9724 },
-      "trisLod1": { "painted": 2140, "roll": 2156, "insulated": 2134 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -64,7 +63,7 @@
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 7.069 },
       "structure": { "loadFactor": 6 },
-      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
     },
     {
       "id": "30x06",
@@ -97,7 +96,6 @@
       ],
       "volumes": { "tank": 37.515 },
       "tris": { "painted": 10142, "roll": 10158, "insulated": 10136 },
-      "trisLod1": { "painted": 2172, "roll": 2188, "insulated": 2166 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -109,7 +107,7 @@
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 7.069 },
       "structure": { "loadFactor": 6 },
-      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
     },
     {
       "id": "30x12",
@@ -142,7 +140,6 @@
       ],
       "volumes": { "tank": 78.262 },
       "tris": { "painted": 11164, "roll": 11180, "insulated": 11158 },
-      "trisLod1": { "painted": 2269, "roll": 2285, "insulated": 2263 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -154,7 +151,7 @@
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 7.069 },
       "structure": { "loadFactor": 6 },
-      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
     },
     {
       "id": "20x02",
@@ -187,7 +184,6 @@
       ],
       "volumes": { "tank": 4.65 },
       "tris": { "painted": 9624, "roll": 9644, "insulated": 9618 },
-      "trisLod1": { "painted": 2142, "roll": 2162, "insulated": 2136 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -199,7 +195,7 @@
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 3.142 },
       "structure": { "loadFactor": 6 },
-      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
     },
     {
       "id": "20x04",
@@ -232,7 +228,6 @@
       ],
       "volumes": { "tank": 10.585 },
       "tris": { "painted": 10036, "roll": 10056, "insulated": 10030 },
-      "trisLod1": { "painted": 2173, "roll": 2193, "insulated": 2167 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -244,7 +239,7 @@
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 3.142 },
       "structure": { "loadFactor": 6 },
-      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
     },
     {
       "id": "20x08",
@@ -277,7 +272,6 @@
       ],
       "volumes": { "tank": 22.454 },
       "tris": { "painted": 10858, "roll": 10878, "insulated": 10852 },
-      "trisLod1": { "painted": 2237, "roll": 2257, "insulated": 2231 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -289,7 +283,7 @@
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 3.142 },
       "structure": { "loadFactor": 6 },
-      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
     },
     {
       "id": "13x01",
@@ -322,7 +316,6 @@
       ],
       "volumes": { "tank": 1.141 },
       "tris": { "painted": 7870, "roll": 7894, "insulated": 7862 },
-      "trisLod1": { "painted": 1995, "roll": 2019, "insulated": 1987 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -334,7 +327,7 @@
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 1.327 },
       "structure": { "loadFactor": 6 },
-      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
     },
     {
       "id": "13x03",
@@ -367,7 +360,6 @@
       ],
       "volumes": { "tank": 2.726 },
       "tris": { "painted": 8082, "roll": 8106, "insulated": 8074 },
-      "trisLod1": { "painted": 1995, "roll": 2019, "insulated": 1987 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -379,7 +371,7 @@
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 1.327 },
       "structure": { "loadFactor": 6 },
-      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
     },
     {
       "id": "13x05",
@@ -412,7 +404,6 @@
       ],
       "volumes": { "tank": 5.897 },
       "tris": { "painted": 8604, "roll": 8628, "insulated": 8596 },
-      "trisLod1": { "painted": 1946, "roll": 1970, "insulated": 1938 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -424,7 +415,7 @@
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 1.327 },
       "structure": { "loadFactor": 6 },
-      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
     }
   ]
 }

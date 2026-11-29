@@ -171,7 +171,6 @@
       ],
       "volumes": { "cabin": 1.946 },
       "tris": 16751,
-      "trisLod1": 3897,
       "groups": ["shield", "shoulder", "shell", "hatch_seat", "hatch", "frames", "reveals", "inside", "ports", "fittings", "collar", "tunnel", "deck", "lamp", "ring_bolts", "rings", "glass", "decals"],
       "sheet": "pod",
       "mass": 2900,

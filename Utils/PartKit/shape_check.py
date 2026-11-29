@@ -12,8 +12,7 @@ degenerate triangles, a mass with its rule, the centre of gravity inside the bou
 
     shape_check.py <ShapeGenTool> [--keep DIR] [-v]
 
-A fairing is checked whole: its petals (one mesh, turned copies) put together first. Not asked of a
-shape: a _lod1 mesh (shapes have none). Needs numpy (exit 77, a skipped test, without it).
+A fairing is checked whole: its petals (one mesh, turned copies) put together first. Needs numpy (exit 77, a skipped test, without it).
 """
 
 import argparse, json, math, os, shutil, subprocess, sys, tempfile
@@ -29,7 +28,7 @@ except ImportError:
 import part_check as pc
 import orbiter_msh as om
 
-NOT_ASKED = ('its _lod1 mesh exists',)
+NOT_ASKED = () # (checks a shape is not asked: none since the kit dropped its _lod1 meshes)
 
 def whole (root, e):
 	"""a fairing's petals put together: the mesh and the entry of the whole"""

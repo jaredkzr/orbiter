@@ -64,7 +64,6 @@
         [[0.258, 0.371, -0.354], [0.258, 0.371, -0.335], [0.279, 0.371, -0.354], [0.279, 0.371, -0.335], [0.371, 0.258, -0.354], [0.371, 0.258, -0.335], [0.371, 0.279, -0.354], [0.371, 0.279, -0.335]]
       ],
       "tris": 24482,
-      "trisLod1": 5652,
       "groups": ["frame", "frame_truss", "gimbal", "engine", "frame_shield", "flex", "engine_struts", "engine_lines", "actuators", "frame_lines", "flex_lines", "bell", "bell", "bell", "bell_inner", "bell_inner", "frame_box", "frame_ring", "frame_ring_bolts", "frame_decals"],
       "sheet": "eng_small",
       "family": "hydrogen",

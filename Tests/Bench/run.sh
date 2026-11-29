@@ -44,8 +44,8 @@
 # warp burst every 2 minutes; the heap and the process memory over time: no
 # growth after the first minutes).
 # Kit (design 5, M2a; suite kit60): KitSixty (the 60-part kit ship parked at the Cape, the
-# camera circling it near, then far), KitSixtyLod1 (the same drawn with its parts' _lod1 meshes),
-# KitSixtyNone (the scene without it), each with ray tracing on and off.
+# camera circling it near, then far), KitSixtyNone (the scene without it), each with ray tracing
+# on and off. (M2a measured a _lod1 twin too: 0.05-0.09 ms saved far off; the kit dropped them.)
 # Matrix (a run of its own): NightCity, DGHover and AtmosQ at 1080p, 1440p
 # and 4K, with native TAA, FSR 3 and FSR 4, ray tracing on and off (fixed
 # step, one run each: how the cost scales).
@@ -99,7 +99,7 @@ FLIGHTS=${FLIGHTS/pacing/CamCuts CamToggle ColdStart}
 FLIGHTS=${FLIGHTS/heavy/HighWarp ManyVessels Splashdown Reentry CloudDeck}
 FLIGHTS=${FLIGHTS/nightly/Soak}
 FLIGHTS=${FLIGHTS/matrix/Matrix}
-FLIGHTS=${FLIGHTS/kit60/KitSixty KitSixtyLod1 KitSixtyNone}
+FLIGHTS=${FLIGHTS/kit60/KitSixty KitSixtyNone}
 FLIGHTS=${FLIGHTS/all/Atmos Ascent Moon Mars Jupiter Proxima Barnard Nyx Launch LaunchNight LaunchFar Crash DGHover Dock NightCity CamCuts CamToggle ColdStart HighWarp ManyVessels Splashdown Reentry CloudDeck}
 cat > "$OUT/run.json" <<JSON
 {"date": "$(date -Iseconds)", "git": "$GIT", "dirty": $DIRTY, "diff_hash": "$DIFF", "mode": "$MODE", "size": "$RES", "build": "$BUILD",
@@ -215,9 +215,9 @@ for n in $FLIGHTS; do case $n in
 	CloudDeck) run CloudDeck 600 BENCH_END=90 ;;
 	Soak)      run Soak 2400 BENCH_END=1800 BENCH_CUT=30 BENCH_BURST=120 ;;
 	Matrix)    matrix ;;
-	# [m2a] the 60-part kit ship (design 5, M2a: does the client need the _lod1 meshes?): full meshes,
-	# _lod1 meshes, no ship; ray tracing on and off; the near and far phases: analyze.py -p (kit_sixty.lua)
-	KitSixty|KitSixtyLod1|KitSixtyNone)
+	# [m2a] the 60-part kit ship (design 5, M2a: it decided the client needs no _lod1 meshes),
+	# no ship; ray tracing on and off; the near and far phases: analyze.py -p (kit_sixty.lua)
+	KitSixty|KitSixtyNone)
 	           run $n-rt1@$n 300 ORBITER_VK_RT=1 ORBITER_VESSEL_PATH=TestVessels; run $n-rt0@$n 300 ORBITER_VK_RT=0 ORBITER_VESSEL_PATH=TestVessels ;;
 	*) echo "unknown flight $n" ;;
 esac; done
