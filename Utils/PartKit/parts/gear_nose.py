@@ -55,13 +55,13 @@ REFS = [
 
 PIECES = 16
 PIN_TOL = 0.005
-DOWN = 1.40      # the tyre's contact point below the mount plane [m]
+DOWN = 1.60      # the tyre's contact point below the mount plane [m] (1.40 until the look review: lengthened for the main gear's 0.75 m wheel)
 
 # rw, tw: the wheel's radius and width; ro, rp: outer cylinder and piston; Uy: the trunnion's height off
 # the plane; c: the brace collar's distance from the trunnion; H: the brace's hard point (y, z);
 # tray: half width, aft and forward ends; mload: the mass the gear carries [kg]
 NOSE = dict (rw=0.25, tw=0.16, ro=0.046, rp=0.032, Uy=0.115, c=0.40, H=(0.075, 0.50), xb=0.085, tray=(0.20, -0.24, 0.66), ystow=0.56,
-	mload=2000.0, mass=46.0, rule='strut, brace and tray 34 kg + wheel 12 kg', light=False, brake=False, sheet='gear_nose', cw_area=0.16)
+	mload=2000.0, mass=48.0, rule='strut, brace and tray 36 kg + wheel 12 kg', light=False, brake=False, sheet='gear_nose', cw_area=0.16)
 
 def sizes ():
 	return [{'id': 'm', 'title': 'Standard', '_p': NOSE}]
@@ -169,6 +169,11 @@ def build_gear (part, p):
 		# (a stiffening rail along each edge, lightening pockets between the fittings as bake detail)
 		put (pl.box (m (0.024), m (0.022), zl_ - 0.06, (sx * (hw - m (0.03)), yt + m (0.011), zc), bevel=0.004), ALODINE, 'base', bevel=0.002)
 	put (pl.join (*[ybolt (sx * (hw - m (0.012)) * 0.0 + sx * (hw - 0.03) * 0.52, za + 0.04 + (zl_ - 0.08) * i / 5, yt, bolt) for sx in (-1, 1) for i in range (6)]), STEEL, 'base', lod=False, high=False)
+	# a doubler plate under the fittings (trunnion to brace hard points), its fastener rows; cross stiffeners aft
+	put (pl.box (2 * (hw - m (0.055)), 0.004, H[1] + m (0.10) + m (0.19), (0, yt + 0.002, (H[1] + m (0.10) - m (0.19)) / 2), bevel=0.0015), ALODINE, 'base', bevel=0.001)
+	put (pl.join (*[ybolt (sx * (hw - m (0.075)), -m (0.16) + (H[1] + m (0.22)) * i / 7, yt + 0.004, bolt * 0.6, washer=False) for sx in (-1, 1) for i in range (8)]), STEEL, 'base', lod=False, high=False)
+	for zz in (za + (-m (0.19) - za) * 0.35, za + (-m (0.19) - za) * 0.8):
+		put (pl.box (2 * (hw - m (0.05)), m (0.018), m (0.022), (0, yt + m (0.009), zz), bevel=0.003), ALODINE, 'base', bevel=0.002)
 	# the trunnion ears, the pin, the rotary actuator and the angle sensor
 	lw, ew = ro * 0.95, m (0.026)
 	xe = lw + 0.004 + ew / 2

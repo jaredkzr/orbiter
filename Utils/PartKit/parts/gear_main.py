@@ -29,8 +29,8 @@ REFS = [
 	('Orbiter main landing gear in the hangar (KSC-2012-4917): oleo strut, brace, wheels and brakes', 'https://images.nasa.gov/details/KSC-2012-4917'),
 ]
 
-MAIN = dict (rw=0.34, tw=0.24, ro=0.064, rp=0.045, Uy=0.14, c=0.22, H=(0.09, 0.44), xb=0.115, tray=(0.24, -0.30, 0.74), ystow=0.73,
-	mload=5000.0, mass=98.0, rule='strut, brace and tray 62 kg + wheel and brake 36 kg', light=False, brake=True, sheet='gear_main', cw_area=0.34)
+MAIN = dict (rw=0.375, tw=0.26, ro=0.064, rp=0.045, Uy=0.14, c=0.30, H=(0.09, 0.52), xb=0.115, tray=(0.24, -0.30, 0.74), ystow=0.80,
+	mload=5000.0, mass=106.0, rule='strut, brace and tray 66 kg + wheel and brake 40 kg', light=False, brake=True, sheet='gear_main', cw_area=0.34)
 
 def sizes ():
 	return [{'id': 'm', 'title': 'Standard', '_p': MAIN}]
