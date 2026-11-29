@@ -29,6 +29,8 @@
 #include "TimeData.h"
 #include "Util.h"
 #include "FlightLog.h" // [flightlog]
+#include "Pane.h" // [cockpit] (the MFDs a flight ends with)
+#include "Mfd.h" // [cockpit]
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -45,6 +47,7 @@ extern PlanetarySystem *g_psys;
 extern Vessel *g_focusobj;
 extern TimeData td;
 extern Camera *g_camera;
+extern Pane *g_pane; // [cockpit]
 
 namespace creator {
 
@@ -821,6 +824,25 @@ bool Waterline (Vector &n, double &d)
 // =======================================================================
 // Flights
 
+// [cockpit] The MFDs a flight from the hangar starts with: as the pilot last had them (KeepMfds),
+// else Orbit on the left and Surface on the right (as a ship's glass cockpit and panel MFDs show)
+namespace { std::string &KeptMfds () { static std::string s; return s; } }
+
+std::string FlightMfds ()
+{
+	if (!KeptMfds ().empty ()) return KeptMfds ();
+	return "BEGIN_MFD Left\n  TYPE Orbit\nEND_MFD\n\nBEGIN_MFD Right\n  TYPE Surface\nEND_MFD\n\n";
+}
+
+void KeepMfds ()
+{
+	if (!FlightFromHangar () || !g_pane) return;
+	std::ostringstream o;
+	for (int i = 0; i < 2; i++) // (the left and right MFDs: the glass cockpit's and a panel's)
+		if (Instrument *in = g_pane->MFD (i)) { in->Write (o); o << "\n"; }
+	if (!o.str ().empty ()) KeptMfds () = o.str ();
+}
+
 bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, int where, double fuel, std::string &rel, std::string &err)
 {
 	std::error_code ec;
@@ -842,6 +864,7 @@ bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, i
 	  << "BEGIN_ENVIRONMENT\n  System Sol\n  Date MJD " << std::to_string (orbit ? ORBIT_MJD : HANGAR_MJD) << "\n" << scriptLine << "END_ENVIRONMENT\n\n"
 	  << "BEGIN_FOCUS\n  Ship " << cls << "\nEND_FOCUS\n\n"
 	  << "BEGIN_CAMERA\n  TARGET " << cls << "\n  MODE Extern\n  POS 2.60 " << VIEW_PHI << " 20.00\n  TRACKMODE TargetRelative\n  FOV 50.00\nEND_CAMERA\n\n"
+	  << FlightMfds () // [cockpit] (working MFDs: the last flight's, else Orbit and Surface)
 	  << "BEGIN_SHIPS\n";
 	// [stages] from the pad: on the launch stand, as the pad hangar shows it (StandHold.h: held until it lifts)
 	const std::string stand = cls + "-LaunchStand";

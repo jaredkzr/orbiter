@@ -2,7 +2,7 @@
 # with no panel (Tests/Creator/CockpitShip) gets one; a dial is dragged on from the palette and bound to
 # the main tank, a switch to the gear action. Try it: the dial reads the held ship's tank, the switch runs
 # the gear. Saved (the file has the panel), flown from the runway: F8 goes from the glass cockpit to the
-# panel, whose dial reads the tank.
+# panel, whose dial reads the tank, and whose MFD shows the Orbit mode.
 timeout 60
 waitfor @hangar.rail.Cockpit
 wait 30
@@ -30,6 +30,11 @@ click @cockpit.does
 waitfor "@ui:Landing gear"
 click "@ui:Landing gear"
 wait 20
+
+# an MFD (its slot: the left)
+drag @cockpit.palette.mfd @cockpit.bench.tl+1000,140 20
+waitfor @cockpit.w.mfd
+wait 10
 
 # Try it: live against the held ship
 click @cockpit.tryit
@@ -74,4 +79,7 @@ lua check ("F8: the panel", oapi.cockpit_mode () == COCKPIT.PANELS, string.forma
 waitfor @panel.dial.needle
 wait 5
 lua a = needle ("panel.dial"); check ("flight dial", off (a, 0.7) < 2, string.format ("needle at %.1f deg for 70 percent", a))
+# the panel's MFD comes up working: Orbit (the first flight's left MFD; the panel has no right one)
+waitfor @mfd0.tl
+lua l = oapi.get_mfdmode (MFDID.LEFT); check ("panel MFD", l == 1, string.format ("left MFD mode %s", tostring (l)))
 exit
