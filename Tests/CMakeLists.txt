@@ -593,6 +593,12 @@ if (ORBITER_TEST_EXE)
 	# orbit by a script pressing Space, saved mid-sequence and loaded (StackFlightLoadTest);
 	# a hard landing with a petal dropped as debris (whole with damage off, apart at its
 	# joints with it on: Damage.StackDropTest)
+	# [panels] the classic panel style's sprite atlas against its art contract (Utils/PanelKit/check_atlas.py)
+	find_package(Python3 COMPONENTS Interpreter)
+	if (Python3_FOUND)
+		add_test(NAME Panels.Atlas COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/Utils/PanelKit/check_atlas.py ${CMAKE_SOURCE_DIR}/Textures/Panels/Classic)
+		set_tests_properties(Panels.Atlas PROPERTIES TIMEOUT 120)
+	endif()
 	# [panels] the panel test vessel (Tests/Panels/PanelTest; Input.PanelWidgets)
 	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Panels/PanelTest/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/PanelTest/vessel.def COPYONLY)
 	foreach(f vessel.def s2core.msh payload.msh petal.msh S1/vessel.def S1/s1core.msh B/vessel.def B/booster.msh)

@@ -64,6 +64,13 @@ public:
 	void CopyRect (const SURFHANDLE hSrc, const LPRECT src, int tx, int ty) override;
 	void StretchRect (const SURFHANDLE hSrc, const LPRECT src = NULL, const LPRECT tgt = NULL) override;
 	void ColorKey (const SURFHANDLE hSrc, const LPRECT src, int tx, int ty) override;
+	/// [panels] alpha-blended, rotated and scaled blits (sprites): the source
+	/// rectangle centred on (cx, cy), scaled by sw, sh, turned by angle
+	/// [rad] (positive: clockwise on the screen); and the source rectangle
+	/// mapped onto the quad pt[0..3] = the targets of its top-left,
+	/// top-right, bottom-right and bottom-left corners (float positions)
+	void RotateRect (const SURFHANDLE hSrc, const LPRECT src, int cx, int cy, float angle = 0.0f, float sw = 1.0f, float sh = 1.0f) override;
+	void CopyTetragon (const SURFHANDLE hSrc, const LPRECT src, const oapi::FVECTOR2 pt[4]) override;
 
 	// version 4: anti-aliased drawing at fractional positions, images
 	int GetVersion () override { return 4; }

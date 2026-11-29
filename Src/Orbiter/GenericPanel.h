@@ -38,6 +38,7 @@
 namespace generic_vessel {
 
 class Behaviour;
+struct SpriteAtlas;
 
 class Panels {
 public:
@@ -95,6 +96,7 @@ private:
 	std::deque<Area> areas;          // the mouse areas' contexts (stable addresses)
 	int cur = -1;                    // the panel shown
 	std::map<std::pair<int, int>, oapi::Font*> fonts; // (pixel height, bold | mono << 1)
+	std::unique_ptr<SpriteAtlas> atlas; // the classic set's sprites (loaded with the first classic panel)
 	friend struct PanelPainter;
 };
 

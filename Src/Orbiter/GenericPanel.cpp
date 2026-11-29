@@ -17,8 +17,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <set>
+#include "Orbiter.h"
 
 extern Pane *g_pane;
+extern Orbiter *g_pOrbiter;
 
 using namespace vdef;
 using namespace vdef::cockpit;
@@ -96,6 +100,68 @@ double NiceStep (double span, int n)
 } // namespace
 
 // =======================================================================
+// The classic style's sprites (out/vessel-format/impl9-panels/ART-SPEC.md):
+// atlas pages and their index, Textures/Panels/Classic/atlas.json
+
+struct SpriteAtlas {
+	struct Sprite {
+		int page = 0;
+		RECT r{0, 0, 0, 0};
+		int slice[4] = {0, 0, 0, 0};  // 9-slice margins [px] (0: none)
+		double content[4] = {0, 0, 0, 0}; // [px] in the sprite
+		bool hasContent = false;
+	};
+	std::vector<SURFHANDLE> pages;
+	std::map<std::string, Sprite> sprites;
+	double ppm = 8;                  // sprite pixels a mm
+	bool ok = false;
+	mutable std::set<std::string> warned;
+
+	void Load ()
+	{
+		std::string path = g_pOrbiter->TexPath("Panels/Classic/atlas", ".json");
+		std::ifstream in(path);
+		if (!in) { LOGOUT_WARN("Panels: no classic sprite atlas (%s): the classic panels are drawn without sprites", path.c_str()); return; }
+		vdef::json j;
+		try { j = vdef::json::parse(in, nullptr, true, true); }
+		catch (const std::exception &e) { LOGOUT_WARN("Panels: %s: %s", path.c_str(), e.what()); return; }
+		ppm = j.value("pxPerMm", 8.0);
+		for (const auto &pg : j.value("pages", vdef::json::array())) {
+			std::string name = "Panels/Classic/" + pg.get<std::string>();
+			SURFHANDLE h = oapiLoadTexture(name.c_str());
+			if (!h) { LOGOUT_WARN("Panels: cannot load the sprite page %s", name.c_str()); for (SURFHANDLE x : pages) oapiReleaseTexture(x); pages.clear(); return; }
+			pages.push_back(h);
+		}
+		auto it = j.find("sprites");
+		if (it == j.end() || !it->is_object()) return;
+		for (auto s = it->begin(); s != it->end(); ++s) {
+			const vdef::json &e = s.value();
+			Sprite sp;
+			sp.page = e.value("page", 0);
+			if (sp.page < 0 || sp.page >= (int)pages.size() || !e.contains("rect") || e["rect"].size() != 4) continue;
+			const vdef::json &r = e["rect"];
+			sp.r = {(LONG)r[0].get<double>(), (LONG)r[1].get<double>(), (LONG)(r[0].get<double>() + r[2].get<double>()), (LONG)(r[1].get<double>() + r[3].get<double>())};
+			if (e.contains("slice") && e["slice"].size() == 4) for (int i = 0; i < 4; i++) sp.slice[i] = (int)e["slice"][i].get<double>();
+			if (e.contains("content") && e["content"].size() == 4) { for (int i = 0; i < 4; i++) sp.content[i] = e["content"][i].get<double>(); sp.hasContent = true; }
+			sprites[s.key()] = sp;
+		}
+		ok = !pages.empty();
+		LOGOUT("Panels: classic sprite atlas: %d sprites on %d pages (%g px/mm)%s", (int)sprites.size(), (int)pages.size(), ppm,
+			j.value("placeholder", false) ? " (placeholders)" : "");
+	}
+	~SpriteAtlas () { for (SURFHANDLE x : pages) oapiReleaseTexture(x); }
+	const Sprite *Get (const std::string &name) const
+	{
+		auto it = sprites.find(name);
+		if (it != sprites.end()) return &it->second;
+		if (warned.insert(name).second) LOGOUT_WARN("Panels: the classic sprite %s is missing: its widgets are drawn without sprites", name.c_str());
+		return nullptr;
+	}
+	double W (const Sprite &s) const { return (double)(s.r.right - s.r.left); }
+	double H (const Sprite &s) const { return (double)(s.r.bottom - s.r.top); }
+};
+
+// =======================================================================
 // Drawing in panel units
 
 struct PanelPainter {
@@ -165,6 +231,91 @@ struct PanelPainter {
 		Stroke(p, width, c);
 	}
 	bool mono = false;               // (Text: the next text in the monospaced face)
+	const SpriteAtlas *atlas = nullptr; // the classic set's sprites (nullptr: none, or the flat set)
+	double mmu = 0.5;                // the plate's mm a panel unit
+
+	// ---- sprites (the classic set) ---------------------------------------------
+
+	// are these sprites all there? (false: draw without sprites)
+	bool Has (std::initializer_list<const char*> names) const
+	{
+		if (!atlas || !atlas->ok) return false;
+		for (const char *n : names) if (!atlas->Get(n)) return false;
+		return true;
+	}
+	// a part of a sprite (px rectangle in it) onto a quad (units)
+	void Quad (const SpriteAtlas::Sprite &sp, double sx0, double sy0, double sx1, double sy1, const oapi::FVECTOR2 q[4])
+	{
+		RECT r = {(LONG)(sp.r.left + sx0), (LONG)(sp.r.top + sy0), (LONG)(sp.r.left + sx1), (LONG)(sp.r.top + sy1)};
+		if (r.right <= r.left || r.bottom <= r.top) return;
+		k->CopyTetragon(atlas->pages[sp.page], &r, q);
+	}
+	// the sprite into the rectangle (units)
+	void Spr (const char *name, double x, double y, double w, double h)
+	{
+		const SpriteAtlas::Sprite *sp = atlas->Get(name);
+		if (!sp) return;
+		oapi::FVECTOR2 q[4] = {P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)};
+		Quad(*sp, 0, 0, atlas->W(*sp), atlas->H(*sp), q);
+	}
+	// the sprite w x h (units) centred on (cx, cy), turned by a [rad] clockwise
+	void SprRot (const char *name, double cx, double cy, double w, double h, double a)
+	{
+		const SpriteAtlas::Sprite *sp = atlas->Get(name);
+		if (!sp) return;
+		double c = std::cos(a), n = std::sin(a), hw = w / 2, hh = h / 2;
+		auto at = [&](double x, double y) { return P(cx + x * c - y * n, cy + x * n + y * c); };
+		oapi::FVECTOR2 q[4] = {at(-hw, -hh), at(hw, -hh), at(hw, hh), at(-hw, hh)};
+		Quad(*sp, 0, 0, atlas->W(*sp), atlas->H(*sp), q);
+	}
+	// sprite pixels to panel units
+	double PxU (double px) const { return px / atlas->ppm / mmu; }
+	// a 9-slice sprite stretched over the rectangle (units); its margins at their size
+	void Slice9 (const char *name, double x, double y, double w, double h)
+	{
+		const SpriteAtlas::Sprite *sp = atlas->Get(name);
+		if (!sp) return;
+		double sw = atlas->W(*sp), sh = atlas->H(*sp);
+		double l = sp->slice[0], t = sp->slice[1], r = sp->slice[2], b = sp->slice[3];
+		double L = std::min(PxU(l), w / 2), T = std::min(PxU(t), h / 2), R = std::min(PxU(r), w / 2), B = std::min(PxU(b), h / 2);
+		const double sx[4] = {0, l, sw - r, sw}, sy[4] = {0, t, sh - b, sh};
+		const double dx[4] = {x, x + L, x + w - R, x + w}, dy[4] = {y, y + T, y + h - B, y + h};
+		for (int i = 0; i < 3; i++)
+			for (int j = 0; j < 3; j++) {
+				oapi::FVECTOR2 q[4] = {P(dx[i], dy[j]), P(dx[i + 1], dy[j]), P(dx[i + 1], dy[j + 1]), P(dx[i], dy[j + 1])};
+				Quad(*sp, sx[i], sy[j], sx[i + 1], sy[j + 1], q);
+			}
+	}
+	// a 9-slice sprite's content rectangle when stretched over (x, y, w, h)
+	void Content (const char *name, double x, double y, double w, double h, double &cx, double &cy, double &cw, double &ch)
+	{
+		cx = x, cy = y, cw = w, ch = h;
+		const SpriteAtlas::Sprite *sp = atlas->Get(name);
+		if (!sp || !sp->hasContent) return;
+		double sw = atlas->W(*sp), sh = atlas->H(*sp);
+		double l = sp->content[0], t = sp->content[1], r = sw - sp->content[0] - sp->content[2], b = sh - sp->content[1] - sp->content[3];
+		if (sp->slice[0] || sp->slice[1]) { // (stretched: the insets keep their size)
+			cx = x + PxU(l); cy = y + PxU(t); cw = w - PxU(l) - PxU(r); ch = h - PxU(t) - PxU(b);
+		} else { // (scaled with the sprite)
+			cx = x + w * l / sw; cy = y + h * t / sh; cw = w * sp->content[2] / sw; ch = h * sp->content[3] / sh;
+		}
+	}
+	// the plate's paint tiled over a rectangle (units)
+	void PlateTiles (double x, double y, double w, double h)
+	{
+		const SpriteAtlas::Sprite *sp = atlas->Get("plate_grey");
+		if (!sp) return;
+		double tw = PxU(atlas->W(*sp)), th = PxU(atlas->H(*sp));
+		for (double ty = std::floor(y / th) * th; ty < y + h; ty += th)
+			for (double tx = std::floor(x / tw) * tw; tx < x + w; tx += tw) {
+				double x0 = std::max(x, tx), y0 = std::max(y, ty), x1 = std::min(x + w, tx + tw), y1 = std::min(y + h, ty + th);
+				if (x1 <= x0 || y1 <= y0) continue;
+				oapi::FVECTOR2 q[4] = {P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)};
+				// (a pixel in from the tile's edges: the filter would reach into the gutter and seam)
+				double k0 = (atlas->W(*sp) - 2) / tw, k1 = (atlas->H(*sp) - 2) / th;
+				Quad(*sp, 1 + (x0 - tx) * k0, 1 + (y0 - ty) * k1, 1 + (x1 - tx) * k0, 1 + (y1 - ty) * k1, q);
+			}
+	}
 	oapi::Font *Font (double h, bool bold)
 	{
 		int px = std::max(5, (int)std::lround(h * s));
@@ -205,6 +356,14 @@ struct PanelPainter {
 			RectLine(1, 1, p.w - 2, p.h - 2, 1.2, C(T_LINE));
 			return;
 		}
+		if (Has({"plate_grey", "plate_edge", "plate_screw"})) { // the classic set's sprites
+			PlateTiles(0, 0, p.w, p.h);
+			Slice9("plate_edge", 0, 0, p.w, p.h);
+			double sc = PxU(atlas->W(*atlas->Get("plate_screw")));
+			for (double sx : {14.0, p.w - 14})
+				for (double sy : {14.0, p.h - 14}) Spr("plate_screw", sx - sc / 2, sy - sc / 2, sc, sc);
+			return;
+		}
 		Rect(0, 0, p.w, p.h, C(pl.plate.r, pl.plate.g, pl.plate.b));
 		RectLine(1.5, 1.5, p.w - 3, p.h - 3, 3, C(pl.edge.r, pl.edge.g, pl.edge.b));
 		RectLine(4, 4, p.w - 8, p.h - 8, 1, C(std::min(255, pl.plate.r + 22), std::min(255, pl.plate.g + 22), std::min(255, pl.plate.b + 22), 120));
@@ -217,6 +376,7 @@ struct PanelPainter {
 	}
 	void Clear (const Widget &w)
 	{
+		if (!pl.flat && Has({"plate_grey"})) { PlateTiles(w.x, w.y, w.w, w.h); return; }
 		Rect(w.x, w.y, w.w, w.h, C(pl.plate.r, pl.plate.g, pl.plate.b));
 	}
 
@@ -250,9 +410,15 @@ struct PanelPainter {
 	void Dial (const Widget &w, double val)
 	{
 		double R = 0.5 * std::min(w.w, w.h), cx = w.x + 0.5 * w.w, cy = w.y + 0.5 * w.h;
-		Circle(cx, cy, R, C(BEZEL.r, BEZEL.g, BEZEL.b));
-		Ring(cx, cy, R * 0.955, R * 0.05, C(78, 80, 84));
-		Circle(cx, cy, R * 0.905, C(FACE.r, FACE.g, FACE.b));
+		const bool sp = Has({"dial_bezel", "dial_face", "dial_needle", "dial_needle_shadow", "dial_hub", "dial_glass"});
+		if (sp) {
+			Spr("dial_bezel", cx - R, cy - R, 2 * R, 2 * R);
+			Spr("dial_face", cx - R, cy - R, 2 * R, 2 * R);
+		} else {
+			Circle(cx, cy, R, C(BEZEL.r, BEZEL.g, BEZEL.b));
+			Ring(cx, cy, R * 0.955, R * 0.05, C(78, 80, 84));
+			Circle(cx, cy, R * 0.905, C(FACE.r, FACE.g, FACE.b));
+		}
 		auto ang = [](double f) { return (225.0 - 270.0 * f) * PI / 180.0; };
 		for (const Zone &z : Zones(w))
 			if (z.f1 > z.f0) Arc(cx, cy, R * 0.80, ang(z.f0), ang(z.f1), R * 0.075, C(z.c.r, z.c.g, z.c.b));
@@ -272,6 +438,14 @@ struct PanelPainter {
 		// the needle
 		double f = std::clamp(Frac(w, val), -0.03, 1.03);
 		if (!std::isfinite(f)) f = 0;
+		if (sp) { // the needle turned from straight up; its shadow apart (+1, +1.5 mm)
+			double rot = (270.0 * f - 135.0) * PI / 180.0;
+			SprRot("dial_needle_shadow", cx + 1.0 / mmu, cy + 1.5 / mmu, 2 * R, 2 * R, rot);
+			SprRot("dial_needle", cx, cy, 2 * R, 2 * R, rot);
+			Spr("dial_hub", cx - 0.17 * R, cy - 0.17 * R, 0.34 * R, 0.34 * R);
+			Spr("dial_glass", cx - R, cy - R, 2 * R, 2 * R);
+			return;
+		}
 		double a = ang(f), ux = std::cos(a), uy = -std::sin(a), nx = -uy, ny = ux;
 		Fill({P(cx + ux * R * 0.84, cy + uy * R * 0.84), P(cx + nx * R * 0.035, cy + ny * R * 0.035),
 		      P(cx - ux * R * 0.16 + nx * R * 0.05, cy - uy * R * 0.16 + ny * R * 0.05),
@@ -286,7 +460,8 @@ struct PanelPainter {
 	void Tape (const Widget &w, double val)
 	{
 		double lab = w.label.empty() ? 0 : std::min(18.0, 0.10 * w.h);
-		Round(w.x, w.y, w.w, w.h - lab, 4, C(BEZEL.r, BEZEL.g, BEZEL.b));
+		const bool sp = Has({"tape_bezel", "tape_glass", "tape_pointer"});
+		if (!sp) Round(w.x, w.y, w.w, w.h - lab, 4, C(BEZEL.r, BEZEL.g, BEZEL.b));
 		double bx = 0.08 * w.w, by = 0.06 * w.w + (w.unit.empty() ? 0 : 12);
 		double x0 = w.x + bx, y0 = w.y + by, ww = w.w - 2 * bx, hh = w.h - lab - by - 0.06 * w.w;
 		Rect(x0, y0, ww, hh, C(FACE.r, FACE.g, FACE.b));
@@ -312,8 +487,18 @@ struct PanelPainter {
 				Text(x0 + 0.32 * ww, y, Num(t), th, white, -1, true, 0.55 * ww);
 		}
 		// the pointer and the reading
-		Fill({P(x0, my - 5), P(x0 + 8, my), P(x0, my + 5)}, C(255, 214, 60));
-		Stroke({P(x0, my), P(x0 + ww, my)}, 1.0, C(255, 214, 60, 160));
+		if (sp) {
+			double m = PxU(atlas->Get("tape_bezel")->slice[0]);
+			Stroke({P(x0, my), P(x0 + ww, my)}, 1.0, C(255, 214, 60, 160));
+			const SpriteAtlas::Sprite *pt = atlas->Get("tape_pointer");
+			double pw = PxU(atlas->W(*pt)), ph = PxU(atlas->H(*pt));
+			Spr("tape_pointer", x0, my - ph / 2, pw, ph);
+			Slice9("tape_bezel", x0 - m, y0 - m, ww + 2 * m, hh + 2 * m);
+			Slice9("tape_glass", x0 - m, y0 - m, ww + 2 * m, hh + 2 * m);
+		} else {
+			Fill({P(x0, my - 5), P(x0 + 8, my), P(x0, my + 5)}, C(255, 214, 60));
+			Stroke({P(x0, my), P(x0 + ww, my)}, 1.0, C(255, 214, 60, 160));
+		}
 		Text(w.x + 0.5 * w.w, w.y + w.h - 0.5 * lab, w.label, lab * 0.78, Ink(), 0, true, w.w);
 	}
 
@@ -324,13 +509,19 @@ struct PanelPainter {
 		double fx, fy, fw, fh;
 		if (vert) { fw = std::min(0.45 * w.w, 26.0); fx = w.x + w.w - fw - 2; fy = w.y + 3; fh = w.h - lab - 6; }
 		else { fh = std::min(0.45 * (w.h - lab), 22.0); fx = w.x + 3; fy = w.y + 3; fw = w.w - 6; }
-		Rect(fx - 2, fy - 2, fw + 4, fh + 4, C(BEZEL.r, BEZEL.g, BEZEL.b));
+		const bool sp = Has({"bar_slot", "bar_glass"});
+		if (!sp) Rect(fx - 2, fy - 2, fw + 4, fh + 4, C(BEZEL.r, BEZEL.g, BEZEL.b));
 		Rect(fx, fy, fw, fh, C(FACE.r, FACE.g, FACE.b));
 		double f = std::isfinite(val) ? std::clamp(Frac(w, val), 0.0, 1.0) : 0;
 		const Rgb *z = ZoneAt(w, val);
 		Rgb c = z ? *z : Rgb{226, 228, 222};
 		if (vert) Rect(fx + 2, fy + fh - f * fh, fw - 4, f * fh, C(c.r, c.g, c.b));
 		else Rect(fx, fy + 2, f * fw, fh - 4, C(c.r, c.g, c.b));
+		if (sp) {
+			double m = PxU(atlas->Get("bar_slot")->slice[0]) * 0.6;
+			Slice9("bar_slot", fx - m, fy - m, fw + 2 * m, fh + 2 * m);
+			Slice9("bar_glass", fx - m, fy - m, fw + 2 * m, fh + 2 * m);
+		}
 		for (const Zone &zn : Zones(w)) { // zone marks beside the slot
 			if (vert) Rect(fx - 5, fy + fh - zn.f1 * fh, 2.5, (zn.f1 - zn.f0) * fh, C(zn.c.r, zn.c.g, zn.c.b));
 			else Rect(fx + zn.f0 * fw, fy + fh + 2.5, (zn.f1 - zn.f0) * fw, 2.5, C(zn.c.r, zn.c.g, zn.c.b));
@@ -377,8 +568,13 @@ struct PanelPainter {
 		double lab = w.label.empty() ? 0 : std::min(16.0, 0.30 * w.h);
 		Text(w.x + 0.5 * w.w, w.y + 0.5 * lab, w.label, lab * 0.8, Ink(), 0, true, w.w);
 		double y0 = w.y + lab, h = w.h - lab;
-		Round(w.x, y0, w.w, h, 3, C(BEZEL.r, BEZEL.g, BEZEL.b));
-		Rect(w.x + 3, y0 + 3, w.w - 6, h - 6, C(8, 9, 8));
+		const std::string gc = w.colour.empty() ? "green" : w.colour;
+		const bool sp = Has({"readout_window", "readout_glass", ("seg_" + gc + "_ghost").c_str(), ("seg_" + gc + "_8").c_str()});
+		if (sp) Slice9("readout_window", w.x, y0, w.w, h);
+		else {
+			Round(w.x, y0, w.w, h, 3, C(BEZEL.r, BEZEL.g, BEZEL.b));
+			Rect(w.x + 3, y0 + 3, w.w - 6, h - 6, C(8, 9, 8));
+		}
 		Rgb lc = Light(w.colour, {96, 236, 120});
 		DWORD on = C(lc.r, lc.g, lc.b), off = C(lc.r, lc.g, lc.b, 14);
 		double uw = w.unit.empty() ? 0 : std::min(0.28 * w.w, TextW(w.unit, 0.32 * h, false) + 6);
@@ -394,6 +590,24 @@ struct PanelPainter {
 		if (nd > width) { t = std::string(width, '-'); nd = width; }
 		double ch = 0.62 * h, cw = std::min(0.55 * ch, (w.w - 12 - uw) / std::max(1, width) * 0.86), gap = cw * 0.22;
 		double x = w.x + w.w - 6 - uw - (cw + gap) * width, y = y0 + 0.5 * h - 0.5 * ch;
+		if (sp) { // the glyph sprites (a cell 6 x 10 mm: its glyph 8 mm high), set close
+			double gh = std::min(ch / 0.8, (w.w - 12 - uw) / std::max(1, width) / 0.6 / 0.92), gw = gh * 0.6, gy = y0 + 0.5 * h - 0.5 * gh;
+			cw = gw * 0.92; gap = 0;
+			x = w.x + w.w - 6 - uw - cw * width;
+			auto glyph = [&](const std::string &g, double gx) { std::string n = "seg_" + gc + "_" + g; if (atlas->Get(n)) Spr(n.c_str(), gx, gy, gw, gh); };
+			for (int i = 0; i < width - nd; i++, x += cw + gap) glyph("ghost", x - (gw - cw) / 2);
+			for (size_t i = 0; i < t.size(); i++) {
+				char c = t[i];
+				if (c == '.') continue;
+				glyph("ghost", x - (gw - cw) / 2);
+				if (c >= '0' && c <= '9') glyph(std::string(1, c), x - (gw - cw) / 2);
+				else if (c == '-') glyph("minus", x - (gw - cw) / 2);
+				if (i + 1 < t.size() && t[i + 1] == '.') glyph("dp", x - (gw - cw) / 2 + gap * 0.6);
+				x += cw + gap;
+			}
+			Slice9("readout_glass", w.x, y0, w.w, h);
+			return;
+		}
 		static const int SEG[10] = {63, 6, 91, 79, 102, 109, 125, 7, 127, 111};
 		for (int i = 0; i < width - nd; i++, x += cw + gap) Segments(x, y, cw, ch, 0, on, off);
 		for (size_t i = 0; i < t.size(); i++) {
@@ -408,6 +622,14 @@ struct PanelPainter {
 
 	void LampFace (double x, double y, double w, double h, const std::string &text, const std::string &colour, bool on)
 	{
+		const std::string lname = on ? "lamp_" + (colour.empty() ? std::string("amber") : colour) + "_on" : std::string("lamp_off");
+		if (Has({lname.c_str()})) {
+			Slice9(lname.c_str(), x, y, w, h);
+			double lx, ly, lw, lh;
+			Content(lname.c_str(), x, y, w, h, lx, ly, lw, lh);
+			Text(lx + 0.5 * lw, ly + 0.5 * lh, text, std::min(0.62 * lh, 14.0), on ? C(30, 22, 12) : C(104, 104, 98), 0, true, lw - 4);
+			return;
+		}
 		Round(x, y, w, h, 3, C(22, 22, 22));
 		Rgb lc = Light(colour, {255, 176, 46});
 		if (on) {
@@ -425,7 +647,8 @@ struct PanelPainter {
 	{
 		int cols = w.columns > 0 ? w.columns : 4;
 		int rows = std::max(1, ((int)w.cells.size() + cols - 1) / cols);
-		Round(w.x, w.y, w.w, w.h, 4, C(BEZEL.r, BEZEL.g, BEZEL.b));
+		if (Has({"warn_frame"})) Slice9("warn_frame", w.x, w.y, w.w, w.h);
+		else Round(w.x, w.y, w.w, w.h, 4, C(BEZEL.r, BEZEL.g, BEZEL.b));
 		double cw = (w.w - 8) / cols, ch = (w.h - 8) / rows;
 		for (size_t i = 0; i < w.cells.size(); i++) {
 			int r = (int)i / cols, c = (int)i % cols;
@@ -466,6 +689,16 @@ struct PanelPainter {
 		Text(cx, top - 0.65 * ph, names.front(), ph, ink, 0, false, w.w);
 		Text(cx, bot + 0.65 * ph, names.back(), ph, ink, 0, false, w.w);
 		if (n == 3 && names.size() == 3) Text(cx + r * 1.3, cy, names[1], ph, ink, -1, false, w.x + w.w - cx - r * 1.3);
+		if (Has({"switch_nut", "switch_bat_up", "switch_bat_centre", "switch_bat_down", "guard_closed", "guard_open"})) {
+			// the sprites share one cell 32 x 64 mm centred on the nut (17 mm across its flats);
+			// the bat (its tip about 26.5 mm out) kept clear of the position names
+			double k = std::min(2 * r / 17.0, (0.5 * (bot - top) - 2) / 26.5), cw = 32 * k, chh = 64 * k;
+			Spr("switch_nut", cx - cw / 2, cy - chh / 2, cw, chh);
+			Spr(n == 3 && pos == 1 ? "switch_bat_centre" : pos == 0 ? "switch_bat_up" : "switch_bat_down", cx - cw / 2, cy - chh / 2, cw, chh);
+			if (guarded) Spr(coverOpen ? "guard_open" : "guard_closed", cx - cw / 2, cy - chh / 2, cw, chh);
+			(void)enabled;
+			return;
+		}
 		// the nut and its washer
 		Circle(cx, cy, r * 1.25, C(40, 41, 44));
 		std::vector<oapi::FVECTOR2> hex;
@@ -510,9 +743,24 @@ struct PanelPainter {
 	// a legend push button: a coloured cap round a legend window that lights
 	void Button (const Widget &w, bool lit, bool pressed, bool enabled)
 	{
-		Round(w.x, w.y, w.w, w.h, 5, C(BEZEL.r, BEZEL.g, BEZEL.b));
 		Rgb cap{118, 122, 127}, glow{255, 236, 196};
 		const std::string st = w.style.empty() ? "grey" : w.style;
+		const std::string bn = "button_" + st + "_" + (pressed ? "pressed" : lit ? "lit" : "off");
+		if (Has({bn.c_str()})) { // the cap's sprite in the widget's square; the legend into its window
+			if (st == "red") glow = {255, 92, 76};
+			else if (st == "green") glow = {120, 255, 150};
+			else if (st == "amber") glow = {255, 196, 70};
+			else if (st == "blue") glow = {130, 190, 255};
+			if (!w.colour.empty()) glow = Light(w.colour, glow);
+			double sd = std::min(w.w, w.h), bx = w.x + 0.5 * (w.w - sd), by = w.y + 0.5 * (w.h - sd);
+			Spr(bn.c_str(), bx, by, sd, sd);
+			double lx, ly, lw, lh;
+			Content(bn.c_str(), bx, by, sd, sd, lx, ly, lw, lh);
+			Text(lx + 0.5 * lw, ly + 0.5 * lh, w.label, std::min(0.36 * lh, 14.0), lit ? C(glow.r, glow.g, glow.b) : C(104, 104, 98), 0, true, lw - 4);
+			(void)enabled;
+			return;
+		}
+		Round(w.x, w.y, w.w, w.h, 5, C(BEZEL.r, BEZEL.g, BEZEL.b));
 		if (st == "red") cap = {168, 38, 34}, glow = {255, 92, 76};
 		else if (st == "green") cap = {38, 134, 70}, glow = {120, 255, 150};
 		else if (st == "amber") cap = {198, 136, 30}, glow = {255, 196, 70};
@@ -565,6 +813,14 @@ struct PanelPainter {
 		}
 		// the knob: skirt, grip, index line
 		double r = R * 0.52;
+		if (Has({"knob_skirt", "knob_cap", "knob_cap_shadow"})) { // (both into the knob's square; the cap turned from straight up)
+			double rot = PI / 2 - ang(f);
+			Spr("knob_skirt", cx - r, cy - r, 2 * r, 2 * r);
+			SprRot("knob_cap_shadow", cx + 1.0 / mmu, cy + 1.5 / mmu, 2 * r, 2 * r, rot);
+			SprRot("knob_cap", cx, cy, 2 * r, 2 * r, rot);
+			(void)enabled;
+			return;
+		}
 		Circle(cx, cy, r, C(30, 31, 33));
 		Ring(cx, cy, r * 0.97, r * 0.06, C(70, 72, 76));
 		Circle(cx, cy, r * 0.72, enabled ? C(46, 48, 51) : C(60, 60, 60));
@@ -580,8 +836,12 @@ struct PanelPainter {
 		Text(w.x + 0.5 * w.w, w.y + w.h - 0.5 * lab, w.label, lab * 0.85, ink, 0, true, w.w + 10);
 		double cx = w.x + 0.5 * w.w, y0 = w.y + 0.08 * w.h, y1 = w.y + w.h - lab - 0.08 * w.h;
 		double sw = std::max(5.0, 0.12 * w.w);
-		Round(cx - sw, y0 - sw, 2 * sw, y1 - y0 + 2 * sw, sw, C(BEZEL.r, BEZEL.g, BEZEL.b));
-		Round(cx - sw * 0.45, y0 - sw * 0.45, sw * 0.9, y1 - y0 + sw * 0.9, sw * 0.45, C(6, 6, 6));
+		const bool sp = Has({"lever_slot", "lever_handle"});
+		if (sp) Slice9("lever_slot", cx - sw, y0 - sw, 2 * sw, y1 - y0 + 2 * sw);
+		else {
+			Round(cx - sw, y0 - sw, 2 * sw, y1 - y0 + 2 * sw, sw, C(BEZEL.r, BEZEL.g, BEZEL.b));
+			Round(cx - sw * 0.45, y0 - sw * 0.45, sw * 0.9, y1 - y0 + sw * 0.9, sw * 0.45, C(6, 6, 6));
+		}
 		for (int i = 0; i <= 4; i++) {
 			double y = y1 - (y1 - y0) * i / 4;
 			Stroke({P(w.x + 2, y), P(cx - sw - 3, y)}, i % 2 ? 1.0 : 1.6, ink);
@@ -589,6 +849,10 @@ struct PanelPainter {
 		}
 		double f = std::isfinite(val) ? std::clamp(Frac(w, val), 0.0, 1.0) : 0;
 		double hy = y1 - f * (y1 - y0), hw = 0.42 * w.w, hh = std::max(8.0, 0.06 * w.h);
+		if (sp) { // (the handle's cell, 32 x 12 mm, across the lever's width)
+			Spr("lever_handle", cx - hw, hy - hw * 12.0 / 32.0, 2 * hw, 2 * hw * 12.0 / 32.0);
+			return;
+		}
 		Round(cx - hw, hy - hh / 2, 2 * hw, hh, hh * 0.4, enabled ? C(METAL.r, METAL.g, METAL.b) : C(150, 150, 150));
 		RoundLine(cx - hw, hy - hh / 2, 2 * hw, hh, hh * 0.4, 1.0, C(METAL_DK.r, METAL_DK.g, METAL_DK.b));
 		Rect(cx - hw + 3, hy - hh * 0.32, 2 * hw - 6, hh * 0.22, C(255, 255, 255, 110));
@@ -616,22 +880,28 @@ struct PanelPainter {
 	{
 		MfdGeo g = Geo(w);
 		double u = std::min(w.w, w.h / 0.92);
-		Round(g.sx - g.bw, w.y, g.side + 2 * g.bw, std::min(w.h, 0.92 * u), 0.04 * u, C(40, 42, 45));
-		RoundLine(g.sx - g.bw + 1, w.y + 1, g.side + 2 * g.bw - 2, std::min(w.h, 0.92 * u) - 2, 0.04 * u, 1.0, C(70, 72, 76));
-		Rect(g.sx - 4, g.sy - 4, g.side + 8, g.side + 8, C(8, 8, 8));
+		const bool sp = Has({"mfd_bezel", "mfd_button"});
+		if (sp) Spr("mfd_bezel", g.sx - g.bw, w.y, g.side + 2 * g.bw, 0.92 * u); // (its screen opening: 0.14 .. 0.86 u, 0.05 .. 0.77 u)
+		else {
+			Round(g.sx - g.bw, w.y, g.side + 2 * g.bw, std::min(w.h, 0.92 * u), 0.04 * u, C(40, 42, 45));
+			RoundLine(g.sx - g.bw + 1, w.y + 1, g.side + 2 * g.bw - 2, std::min(w.h, 0.92 * u) - 2, 0.04 * u, 1.0, C(70, 72, 76));
+			Rect(g.sx - 4, g.sy - 4, g.side + 8, g.side + 8, C(8, 8, 8));
+		}
 		DWORD capc = C(72, 74, 78), txt = C(228, 228, 220);
 		for (int side = 0; side < 2; side++)
 			for (int i = 0; i < 6; i++) {
 				double cx = side ? g.sx + g.side + 0.5 * g.bw : g.sx - 0.5 * g.bw, cy = g.sy + (i + 0.5) * g.pitch;
 				double cw = 0.78 * g.bw, ch = 0.56 * g.pitch;
-				Round(cx - cw / 2, cy - ch / 2, cw, ch, 2, capc);
+				if (sp) Spr("mfd_button", cx - cw / 2, cy - ch / 2, cw, ch);
+				else Round(cx - cw / 2, cy - ch / 2, cw, ch, 2, capc);
 				const char *l = oapiMFDButtonLabel(slot, side * 6 + i);
 				if (l) Text(cx, cy, l, std::min(0.42 * ch, 12.0), txt, 0, true, cw - 3);
 			}
 		static const char *bottom[3] = {"PWR", "SEL", "MNU"};
 		for (int i = 0; i < 3; i++) {
 			double cw = 0.2 * g.side, cx = g.sx + g.side * (0.2 + 0.3 * i);
-			Round(cx - cw / 2, g.by, cw, g.bh, 2, capc);
+			if (sp) Spr("mfd_button", cx - cw / 2, g.by, cw, g.bh);
+			else Round(cx - cw / 2, g.by, cw, g.bh, 2, capc);
 			Text(cx, g.by + 0.5 * g.bh, bottom[i], std::min(0.45 * g.bh, 12.0), txt, 0, true, cw - 3);
 		}
 	}
@@ -641,8 +911,9 @@ struct PanelPainter {
 	void Attitude (const Widget &w, VECTOR3 n, double pitch, double heading)
 	{
 		double R = 0.5 * std::min(w.w, w.h), cx = w.x + 0.5 * w.w, cy = w.y + 0.5 * w.h, ri = 0.84 * R;
+		const bool sp = !pl.flat && Has({"adi_case", "adi_shade", "adi_glass", "adi_symbol", "adi_bank_pointer", "adi_bank_pointer_shadow"});
 		if (pl.flat) Ring(cx, cy, ri + 1, 1.0, TC(T_LINE)); // (flat: no bezel)
-		else {
+		else if (!sp) {
 			Circle(cx, cy, R, C(BEZEL.r, BEZEL.g, BEZEL.b));
 			Ring(cx, cy, R * 0.95, R * 0.05, C(78, 80, 84));
 		}
@@ -695,6 +966,15 @@ struct PanelPainter {
 					if ((ex - cx) * (ex - cx) + (ey - cy) * (ey - cy) < (ri - 8) * (ri - 8)) Text(ex, ey, std::to_string(std::abs(q)), 0.07 * R, white, 0, true);
 				}
 		}
+		if (sp) { // the ball's shading, the case over its rim, the bank pointer turned the sky's way, the symbol, the glass
+			double rot = std::atan2(ux, -uy);
+			Spr("adi_shade", cx - R, cy - R, 2 * R, 2 * R);
+			Spr("adi_case", cx - R, cy - R, 2 * R, 2 * R);
+			SprRot("adi_bank_pointer_shadow", cx + 1.0 / mmu, cy + 1.5 / mmu, 2 * R, 2 * R, rot);
+			SprRot("adi_bank_pointer", cx, cy, 2 * R, 2 * R, rot);
+			Spr("adi_symbol", cx - R, cy - R, 2 * R, 2 * R);
+			Spr("adi_glass", cx - R, cy - R, 2 * R, 2 * R);
+		} else {
 		// the bank pointer (on the rim, the sky's way) and the fixed marks
 		double bx = cx + ux * ri, by = cy + uy * ri;
 		Fill({P(bx, by), P(bx - ux * 10 + tx * 6, by - uy * 10 + ty * 6), P(bx - ux * 10 - tx * 6, by - uy * 10 - ty * 6)}, white);
@@ -707,6 +987,7 @@ struct PanelPainter {
 		Stroke({P(cx - ri * 0.45, cy), P(cx - ri * 0.16, cy), P(cx - ri * 0.08, cy + ri * 0.08)}, 3.0, yel);
 		Stroke({P(cx + ri * 0.45, cy), P(cx + ri * 0.16, cy), P(cx + ri * 0.08, cy + ri * 0.08)}, 3.0, yel);
 		Circle(cx, cy, 3, yel);
+		}
 		// the heading
 		char hb[16];
 		snprintf(hb, sizeof(hb), "%03.0f", std::fmod(heading + 360.0, 360.0));
@@ -1067,6 +1348,10 @@ bool Panels::Enabled (const WState &st) const { return st.enabled < 0 || Val(st.
 void Panels::Build (PState &p, DWORD viewW)
 {
 	const vdef::cockpit::Panel &pn = *p.p;
+	if (pn.style != "dark" && !atlas) { // the classic set's sprites, once
+		atlas = std::make_unique<SpriteAtlas>();
+		atlas->Load();
+	}
 	double s = std::clamp((double)viewW / pn.w, 1.0, 2.0);
 	s = std::min(s, 4096.0 / std::max(pn.w, pn.h));
 	int tw = std::max(1, (int)std::lround(pn.w * s)), th = std::max(1, (int)std::lround(pn.h * s));
@@ -1372,6 +1657,8 @@ bool Panels::Redraw (int id, int event, SURFHANDLE surf, void *context)
 	oapi::Sketchpad *skp = oapiGetSketchpad(surf);
 	if (!skp) return false;
 	PanelPainter d{skp, p.s, this, PlateOf(pn.style), lit != 0.0, false};
+	d.mmu = pn.mmPerUnit;
+	if (!d.pl.flat) d.atlas = atlas.get(); // (the classic set's sprites)
 	if (full) {
 		d.PlateAll(pn);
 		for (const Widget &w : pn.widgets) if (w.type == "frame") d.Frame(w);

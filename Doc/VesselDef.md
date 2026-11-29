@@ -694,7 +694,7 @@ view `pilot`. With both, `camera` is not used (a warning).
 | `mmPerUnit` | 0.5 | the plate's physical size, so a layout can be mounted in a 3D cockpit later |
 | `below` / `above` | below the first view | the view it is shown with: attached to the screen's foot, or overhead (the camera looks up 20°) |
 | `backlight` | | an expression: the legends are lit while it holds |
-| `style` | `grey` | the plate: `grey` or `dark` |
+| `style` | `grey` | the plate, which picks the drawing set: `grey` is the classic spacecraft panel, `dark` a flat modern look in the mission-control UI theme |
 | `widgets` | | |
 
 Panels below a view form a row (Left/Right). Panels above it form a row
@@ -704,8 +704,18 @@ wheel zooms it up to 1:1.
 **Widgets.** Every widget has `id` (unique on its panel), `type`, `at`
 (its top left corner, in panel units) and `size` (a number for a square,
 or [w, h]; a label's `size` is its text height). Without `size`, the type
-has its own default. `label` is the widget's name on the plate. All
-graphics are drawn from these settings; there are no bitmaps.
+has its own default. `label` is the widget's name on the plate.
+
+Every widget type has both looks:
+- **The classic set** (grey plate) composites photoreal sprites. They come from
+  the atlas `Textures/Panels/Classic/atlas.json`; the art contract is
+  `Utils/PanelKit/sprites.py`, checked by `check_atlas.py`, and
+  `placeholders.py` makes stand-ins. A missing sprite falls back to vector
+  drawing.
+- **The flat set** (dark plate) is drawn from vectors.
+
+In both sets, the scales, ticks, legends and readouts come from the
+settings, drawn crisply over the sprites.
 
 | type | keys | what it is |
 |---|---|---|

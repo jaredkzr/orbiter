@@ -478,6 +478,42 @@ void VkSketchpad::ColorKey (const SURFHANDLE hSrc, const LPRECT src, int tx, int
 	s->ckey = prev;
 }
 
+// [panels] Sprites: a source rectangle drawn onto any quad, alpha-blended
+// (the 2D panels' photoreal widgets). CopyRect and StretchRect keep their
+// copy blend.
+
+void VkSketchpad::CopyTetragon (const SURFHANDLE hSrc, const LPRECT src, const oapi::FVECTOR2 pt[4])
+{
+	VkTexture *s = (VkTexture*)hSrc;
+	if (!s || !pt || s == tgt || !s->width || !s->height) return;
+	RECT sr = src ? *src : RECT{ 0, 0, (LONG)s->width, (LONG)s->height };
+	DrawState2D st = SolidState ();
+	st.tex = s;
+	st.blend = Blend2D::Alpha;
+	Vtx2D *v = r2d->AddTris (st, 6);
+	if (!v) return;
+	const float u0 = (float)sr.left / s->width, v0 = (float)sr.top / s->height;
+	const float u1 = (float)sr.right / s->width, v1 = (float)sr.bottom / s->height;
+	const float uv[4][2] = { { u0, v0 }, { u1, v0 }, { u1, v1 }, { u0, v1 } };
+	static const int tri[6] = { 0, 1, 2, 0, 2, 3 };
+	for (int i = 0; i < 6; i++) {
+		int k = tri[i];
+		v[i] = { pt[k].x + ox, pt[k].y + oy, uv[k][0], uv[k][1], 1, 1, 1, 1 };
+	}
+}
+
+void VkSketchpad::RotateRect (const SURFHANDLE hSrc, const LPRECT src, int cx, int cy, float angle, float sw, float sh)
+{
+	VkTexture *s = (VkTexture*)hSrc;
+	if (!s) return;
+	RECT sr = src ? *src : RECT{ 0, 0, (LONG)s->width, (LONG)s->height };
+	float hw = 0.5f * (sr.right - sr.left) * sw, hh = 0.5f * (sr.bottom - sr.top) * sh;
+	float c = std::cos (angle), n = std::sin (angle);
+	auto at = [&](float x, float y) { return oapi::FVECTOR2 (cx + x * c - y * n, cy + x * n + y * c); };
+	oapi::FVECTOR2 q[4] = { at (-hw, -hh), at (hw, -hh), at (hw, hh), at (-hw, hh) };
+	CopyTetragon (hSrc, &sr, q);
+}
+
 // ======================================================================
 // Version 4: anti-aliased drawing
 
