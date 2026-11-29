@@ -128,7 +128,15 @@ public:
 	// ---- [logic] the logic script's hooks (GenericVesselLogic.cpp; the
 	// logic lane). One call each; the post-creation, post-step and key
 	// calls are in the behaviour's callbacks below, after the behaviour.
-	void clbkPreStep (double simt, double simdt, double mjd) override { if (logic) logic->PreStep(simt, simdt, mjd); }
+	void clbkPreStep (double simt, double simdt, double mjd) override
+	{
+		// [m2a] an engine lit below its lowest level runs at it (a kit engine's throttle range)
+		for (const auto &m : minLevel) {
+			double l = GetThrusterLevel(m.first);
+			if (l > 0.0 && l < m.second) SetThrusterLevel(m.first, m.second);
+		}
+		if (logic) logic->PreStep(simt, simdt, mjd);
+	}
 	int clbkNavProcess (int mode) override { return logic ? logic->NavProcess(mode) : mode; }
 	bool clbkDrawHUD (int mode, const HUDPAINTSPEC *hps, oapi::Sketchpad *skp) override
 	{ bool r = VESSEL4::clbkDrawHUD(mode, hps, skp); if (logic) logic->DrawHUD(mode, hps, skp); return r; }
@@ -180,6 +188,7 @@ private:
 	std::map<std::string, UINT> meshIdx;          // part id -> mesh index
 	std::map<std::string, PROPELLANT_HANDLE> tankH;
 	std::map<std::string, THRUSTER_HANDLE> thrusterH;
+	std::vector<std::pair<THRUSTER_HANDLE, double>> minLevel; // [m2a] (thrusters.minLevel)
 	std::map<std::string, UINT> animIdx;
 	std::map<std::string, AIRFOILHANDLE> airfoilH;
 	std::map<std::string, CTRLSURFHANDLE> surfaceH;
@@ -292,6 +301,7 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 			? CreateThruster(P(t.pos), Unit(t.dir), t.thrust, ph, t.isp, *t.ispRef, t.pRef)
 			: CreateThruster(P(t.pos), Unit(t.dir), t.thrust, ph, t.isp);
 		thrusterH[t.id] = th;
+		if (t.minLevel > 0) minLevel.push_back({ th, t.minLevel }); // [m2a]
 		for (const Exhaust &e : t.exhausts) {
 			EXHAUSTSPEC es;
 			memset(&es, 0, sizeof(es));

@@ -147,13 +147,27 @@ namespace {
 		if (c == "ground") return ICON_LC_FOOTPRINTS;
 		return ICON_LC_BOX;
 	}
+	// [m2a] an engine's throttle range and a solid's burn, in words ("" not an engine)
+	std::string EngineNote (const kit::Type &t, const std::string &size)
+	{
+		const kit::Size *z = t.FindSize (size);
+		if (z && z->burn > 0) return Fmt ("Burns %.0f s once lit: a solid cannot be throttled or shut down.", z->burn);
+		if (t.family.empty ()) return std::string ();
+		std::string s = Fmt ("Throttles from %.0f to ", t.throttleMin * 100) + Fmt ("%.0f %%", t.throttleMax * 100);
+		if (t.throttleMin > 0) s += Fmt (": lit, it runs at %.0f %% at least.", t.throttleMin * 100); else s += ".";
+		if (t.fictional) s += " Fictional: no such engine exists.";
+		return s;
+	}
+
 	// a part type's short spec for its tile (its first size)
 	std::string Spec (const kit::Type &t)
 	{
 		json e = Cat ().Entry (t, t.sizes.front ().id);
 		std::string s;
-		if (e.contains ("thrust") && e["thrust"].is_number ()) s = Force (e["thrust"].get<double> ());
-		else if (e.contains ("mass") && e["mass"].is_number ()) s = Mass (e["mass"].get<double> ());
+		if (e.contains ("thrust") && e["thrust"].is_number ()) {
+			s = Force (e["thrust"].get<double> ());
+			if (t.sizes.front ().burn > 0) s += Fmt (", %.0f s", t.sizes.front ().burn); // [m2a] (a solid's burn)
+		} else if (e.contains ("mass") && e["mass"].is_number ()) s = Mass (e["mass"].get<double> ());
 		if (t.sizes.size () > 1) s += (s.empty () ? "" : "   ") + std::to_string (t.sizes.size ()) + " sizes";
 		else if (t.sizes.front ().diameter > 0) s += (s.empty () ? "" : "   ") + Fmt ("%.1f m", t.sizes.front ().diameter);
 		return s;
@@ -388,6 +402,7 @@ namespace {
 		ImGui::TextUnformatted (t->title.c_str());
 		ui::PopFont ();
 		Note (t->category + ". From the " + t->kit + " kit.");
+		if (std::string en = EngineNote (*t, s.hand.size.empty () ? t->sizes.front ().id : s.hand.size); !en.empty ()) Note (en); // [m2a]
 		ui::SectionHeader ("Size");
 		SizeRow (*t, s.hand.size.empty () ? t->sizes.front ().id : s.hand.size, "build.hand.size", [&](const std::string &z) { s.hand.size = z; });
 		if (t->looks.size () > 1) {
@@ -451,6 +466,7 @@ namespace {
 		if (group.size () > 1) what += ". In symmetry: " + std::to_string (group.size ()) + " parts change together";
 		if (!pp->parent.empty ()) what += ". Hangs from " + pp->parent + (pp->attachNode.empty () ? std::string (" (on its surface)") : ": " + pp->attachNode);
 		Note (what + ".");
+		if (t) if (std::string en = EngineNote (*t, src.extra.value ("kit", json::object ()).value ("size", std::string ())); !en.empty ()) Note (en); // [m2a]
 		if (kit::IsShapePart (d, s.sel)) { // [shape-edit] into shape editing
 			if (ui::PrimaryButton (ICON_LC_PEN_TOOL "  Edit shape (E)", ImVec2(-FLT_MIN, 0))) shapeedit::Enter (vdef::DataOf (d, *pp).id);
 			uianchor::SetItem ("build.part.editshape");

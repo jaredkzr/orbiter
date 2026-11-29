@@ -1,30 +1,34 @@
-// [m2a] The kit rocket's upper stage, written by hand (design 5, M2a): the crew pod with its
-// parachute pack; its first stage is the member S1 (S1/hand.def), docked at the pod's base by the
-// joint "sep1". Each part names only its kit type and size and where it hangs; Save's copy of the
-// kit's values (kit::CopyKitValues) makes vessel.def from it, and Creator.Kit requires the two to
-// agree (CREATOR_KIT_SHIPS=write writes vessel.def again). Flown by Scenario.KitRocketTest. The
-// pod's own drag (its body: blunt behind, damping its swing under the canopy) is the author's.
+// [m2a] The kit rocket's crew pod, written by hand (design 5, M2a): the pod with its parachute pack
+// on a two-stage rocket of kit parts, its stack members S2 (a 2.0 m kerosene tank and the small
+// kerosene engine in an interstage) and S1 (two 3.0 m tanks on the engine plate with five small
+// kerosene engines), docked by the joints sep2 and sep1. Each part names only its kit type and size
+// and where it hangs; Save's copy of the kit's values (kit::CopyKitValues) makes vessel.def from
+// it, and Creator.Kit requires the two to agree (CREATOR_KIT_SHIPS=write writes vessel.def again).
+// Flown by Scenario.KitRocketTest. The pod's body aerodynamics are the author's: rotation drag only,
+// damping its swing under the canopy (no drag of its own: on top of the stack, drag at the pod would
+// turn the rocket over).
 {
   "format": 1,
   "class": "KitRocket",
   "meta": {
     "title": "Kit rocket",
-    "description": "A crew pod on a kerosene first stage of kit parts: pod and parachute; decoupler, adapter, two tanks and the large kerosene engine below. Space runs the sequence.",
+    "description": "A crew pod on two stages of kit parts: a 2.0 m tank and a small kerosene engine in an interstage; two 3.0 m tanks on the engine plate with five small kerosene engines. Space runs the sequence.",
     "author": "Tests/Kit/KitRocket/hand.def"
   },
   "parts": [
     { "id": "pod", "kit": { "type": "Stock/pod", "size": "20" } },
     { "id": "chute", "attach": { "to": "pod", "node": "fwd", "at": "aft" }, "kit": { "type": "Stock/parachute", "size": "09" } }
   ],
-  "aero": { "body": { "cw": [0.5, 1.2, 1.0, 1.0], "crossSections": [2.6, 2.6, 3.14], "rotDrag": [1, 1, 1] } },
+  "aero": { "body": { "cw": [0, 0, 0, 0], "crossSections": [2.6, 2.6, 3.14], "rotDrag": [1, 1, 1] } },
   "docks": [ { "id": "aft", "pos": [0, 0, 0], "dir": [0, 0, -1], "rot": [0, 1, 0], "joint": true } ],
   "stack": {
-    "members": [ { "id": "s1", "class": "KitRocket/S1" } ],
-    "joints": [ { "id": "sep1", "a": "ship:aft", "b": "s1:top", "push": 1.5 } ]
+    "members": [ { "id": "s2", "class": "KitRocket/S2" }, { "id": "s1", "class": "KitRocket/S1" } ],
+    "joints": [ { "id": "sep2", "a": "ship:aft", "b": "s2:top", "push": 1.5 }, { "id": "sep1", "a": "s2:bottom", "b": "s1:top", "push": 1.5 } ]
   },
   "sequence": [
     { "id": "liftoff", "label": "Ignite", "do": { "ignite": "s1" } },
-    { "id": "stage1", "label": "Separate stage 1", "do": [ { "shutdown": "s1" }, { "separate": "sep1" } ] },
+    { "id": "stage1", "label": "Separate stage 1", "do": [ { "shutdown": "s1" }, { "separate": "sep1" }, { "wait": 1 }, { "ignite": "s2" } ] },
+    { "id": "stage2", "label": "Separate stage 2", "do": [ { "shutdown": "s2" }, { "separate": "sep2" } ] },
     { "id": "chute", "label": "Deploy the parachute", "do": { "action": "chute" } }
   ]
 }

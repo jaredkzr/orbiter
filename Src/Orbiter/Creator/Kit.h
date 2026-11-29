@@ -51,6 +51,7 @@ namespace kit {
 	struct Size {
 		std::string id, title;
 		double diameter = 0, length = 0;  // [m] (round parts; 0: not given)
+		double burn = 0;                  // [m2a] [s] a solid's burn time (its part file's "burn"; 0: not a solid)
 	};
 
 	struct Type {
@@ -60,6 +61,8 @@ namespace kit {
 		std::string cls;                  // small | medium | hero (its triangle budget)
 		std::string surface;              // host | attach | "" (2.5)
 		std::string family;               // engines: the family (kit.json "families")
+		bool fictional = false;           // [m2a] the type's or its family's "fictional": its title says so
+		double throttleMin = 0, throttleMax = 1; // [m2a] an engine's throttle range (the type's "throttle", else its family's)
 		int version = 0;
 		std::vector<std::pair<std::string, std::string>> looks; // (id, title), the first the default; none: one look
 		std::vector<Size> sizes;

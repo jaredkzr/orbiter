@@ -239,6 +239,7 @@
       "thrust": 1100000,
       "isp": 3334.3,
       "ispRef": 2942.0,
+      "minLevel": 0.4,
       "tank": "main",
       "exhausts": [
         { "length": 13.979, "width": 1.553 }

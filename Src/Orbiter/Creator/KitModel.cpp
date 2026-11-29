@@ -584,6 +584,11 @@ namespace {
 					if (plume.empty () && !fam.is_null ()) plume = Str (fam, "plume");
 					if (!plume.empty ()) m.e["plume"] = json{ { "type", plume } };
 					if (!rcs && kp.e.contains ("gimbal")) m.e["gimbal"] = kp.e["gimbal"];
+					if (!rcs) { // [m2a] the lowest level it runs at: the type's throttle range, else its family's
+						json tr = kp.t->data.value ("throttle", json ());
+						if (!tr.is_array () && !fam.is_null ()) tr = fam.value ("throttle", json ());
+						if (tr.is_array () && !tr.empty () && tr[0].is_number () && tr[0].get<double> () > 0) m.e["minLevel"] = tr[0];
+					}
 					m.e["from"] = kp.p->id;
 					std::string tid = Str (te, "id");
 					if (tid.empty ()) tid = rcs ? "rcs" : "main";
@@ -969,7 +974,7 @@ namespace {
 	{
 		static const std::map<std::string, std::set<std::string>> vocab = {
 			{ "tanks", { "capacity" } },
-			{ "thrusters", { "part", "pos", "dir", "thrust", "isp", "ispRef", "tank", "exhausts", "plume", "gimbal" } },
+			{ "thrusters", { "part", "pos", "dir", "thrust", "isp", "ispRef", "minLevel", "tank", "exhausts", "plume", "gimbal" } }, // [m2a] minLevel
 			{ "lights", { "part", "type", "pos", "on", "dir", "umbra", "penumbra", "range", "diffuse", "colour", "size" } },
 			{ "docks", { "part", "pos", "dir", "rot", "ids" } },
 			{ "animations", { "components", "initial", "start", "duration", "sound", "soundLevel", "loop", "legacyKey" } },
@@ -1812,7 +1817,7 @@ bool Suggest (const VesselDef &def, const Catalogue &cat, const NewPart &np, Att
 		for (const json &n : e["nodes"]) {
 			std::string kind = Str (n, "kind");
 			if (!NodesFit (kind.empty () ? "stack" : kind, f.kind)) continue;
-			if (std::fabs (Num (n, "size") - f.size) > 0.01) continue;
+			if (std::fabs (Num (n, "size") - f.size) > 0.01 && !(kind == "side" && f.kind == "side")) continue; // [m2a] (side nodes are no rings: any size meets)
 			Vec3 nd = Unit (V3 (n.value ("dir", json ()), Vec3{ 0, 0, 1 }));
 			double upright = -Dot (nd, f.dir);          // (1: no turn)
 			double score = 10 * upright - f.dir[2];

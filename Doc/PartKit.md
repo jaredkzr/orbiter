@@ -32,7 +32,7 @@ A size:
 |---|---|
 | `id`, `title` | the size's id (kept for good once released) and name |
 | `diameter`, `length` | round parts [m] |
-| `mesh` | `Kit/<Kit>/<name>` (found under `Meshes/`); a `_lod1` mesh lies beside it |
+| `mesh` | `Kit/<Kit>/<name>` (found under `Meshes/`). The kit has no `_lod1` meshes ([m2a]: the 60-part ship's frame time showed the client needs none, 0.05-0.09 ms saved far off); `partkit.py build --lod1` still writes `<name>_lod1.msh` beside it, a quarter of the triangles, for trying it again |
 | `picture` | the bin tile in `pictures/` |
 | `mass`, `massRule`, `cg`, `inertia` | dry mass [kg] and the rule that gave it; `cg` in the part's frame; `"auto"`: from the hulls |
 | `nodes` | `id`, `kind` (`stack`, `side`, `mount`), `pos`, `dir` (out of the part), `up`, `size` [m] |
@@ -45,7 +45,7 @@ A size:
 | `animations` | `id` and `components` as a definition's (`groups` by label, `type`, `ref`, `axis`, `angle`, `range`, `parent`); the mesh is modelled in state 1 |
 | `views`, `panels`, `lights`, `dock`, `exhausts` | seat cameras, panel mount rectangles, lamps, a dock, plume origins |
 | `separation` | decouplers: the plane, which side it stays with, the push |
-| `groups`, `tris`, `trisLod1`, `sheet` | the mesh's group labels in order, triangle counts, its family sheet |
+| `groups`, `tris`, `sheet` | the mesh's group labels in order, its triangle count, its family sheet (`trisLod1`: the `_lod1`'s, only from `build --lod1`) |
 | `perLook` | the keys whose values are given per look (`{look: value}`): `mesh`, `picture` and whatever else differs |
 | `hullExempt` | legs and trusses: the hulls need not cover the mesh |
 
@@ -107,9 +107,9 @@ its height or longer than it.
 |---|---|
 | `propellant.default` | type level, a tank type without looks: its kind unless the ship chooses (`tank_sphere`: `hydrogen`; `bottle`: `attitude`; `solid`: `solid`) |
 | `makes.tank` on an engine type | the solid booster: the part is tank and engine at once; its `volumes.tank` is the grain, `fill` 1; the thruster burns that store only (`"tank": "own"`) |
-| `burn` | the solid booster: the burn time [s] its `thrust` was sized for (the grain's mass x the family's vacuum Isp x g0 / burn) |
+| `burn` | the solid booster: the burn time [s] its `thrust` was sized for (the grain's mass x the family's vacuum Isp x g0 / burn); the bin's tile and the part's note show it ([m2a]) |
 | `throttle` | type level, `[min, max]`: an engine whose throttle range is not its family's (`engine_h2_land`: `[0.1, 1.0]`) |
-| `fictional` | type level, `true`: the part must be labelled "Fictional" wherever it is shown (`engine_fusion`; its family says so too) |
+| `fictional` | type level, `true`: the part must be labelled "Fictional" wherever it is shown (`engine_fusion`; its family says so too). The catalogue ([m2a]) adds "(fictional)" to a title that does not say so, and the Build workbench's note on the part says it |
 | `makes.rcs` | RCS parts: `thrust` [N] of each jet, `isp` [s], `propellant` (`attitude`), `plume` (`rcs`): `kit.json`'s `attitude`. Their jets are the size's `thrusters` with `group` `rcs` and a `radius`; they state no engine `thrust` |
 | `for` | a size without a diameter: what it is made for (`engine_kero_s` size `m`: `engine plate`) |
 | node kind `side` | the solid booster: where a side decoupler holds it (on the side away from its cable tunnel) |
@@ -150,7 +150,10 @@ and `drag`, `structure`, plus the editor key `kit`: `type` (`<Kit>/<type>`),
 author changed: `mass`, `cg`, `inertia`, `drag`, `structure`), and
 optionally `propellant` (a tank's kind chosen per ship). Placed on a node
 (`attach: {to, node, at}`), the part's node meets the parent's: positions
-meet, directions oppose, "up" aligned (then turned by `R`). On a surface
+meet, directions oppose, "up" aligned (then turned by `R`). Placed by itself
+(the part in hand), a part goes on a free node of its own node's size; side
+nodes (kind `side`: a side decoupler's outer face, a solid booster's flank)
+are no rings and meet whatever their sizes ([m2a]). On a surface
 (`attach: {to, surface: {pos, normal}}`, in the parent's frame), its mount
 node (kind `mount`, else its first) goes there, its direction into the
 surface, its "up" along the parent's +z. Positions are rounded to 0.01 mm,
@@ -170,7 +173,7 @@ author edited (its own `edited` list) and any key the kit does not make):
 |---|---|
 | `makes.tank` + `volumes.tank` | propellant `volume x makes.tank.fill x density` (kit.json `propellants`; the kind: `kit.propellant`, else `propellant.byLook[look]`, `.default`, `.choices[0]`, `makes.tank.propellant`) in the ship's store of that kind, rounded to 1 kg. The first engine store is `main`, others are named by kind; a `solid` part's case is a store of its own; `attitude` goes to the attitude store |
 | `thrusters` (group `rcs`) | attitude jets in the part's frame: `thrust` (else 400 N), Isp 220 s, plume `rcs`, the attitude store `rcs`; each jet's part also carries 10 kg of attitude propellant. They are grouped by torque about the empty ship's centre of gravity: a jet is in a group when it gives at least 35 % of the most any kit jet gives |
-| `thrusters` (other) | an engine's thruster in the part's frame: `thrust` (the size's, shared by its nozzles), Isp from the `family` (vacuum; sea level as `ispRef`), the store of the family's propellant, `plume` (`makes.thruster.plume`, else the family's), `gimbal`. Main, retro or hover by its direction in the ship (+z, -z, +y) |
+| `thrusters` (other) | an engine's thruster in the part's frame: `thrust` (the size's, shared by its nozzles), Isp from the `family` (vacuum; sea level as `ispRef`), the store of the family's propellant, `plume` (`makes.thruster.plume`, else the family's), `gimbal`; `minLevel` the low end of its throttle range (the type's `throttle`, else the family's; [m2a]: lit, it runs at that at least). Main, retro or hover by its direction in the ship (+z, -z, +y) |
 | (every thruster) | an exhaust flame: width the nozzle exit's diameter (the thruster's `radius`, else the hull points in its exit plane), length nine of them |
 | `makes.animation` + `animations` | one animation per type and animation id for all the parts of that type (their components, ids prefixed by the part's) |
 | `makes.action` | one action per id for the whole ship (`label`, `key`, `do` with the ship's animation ids, `event`); an action that moves gear is enabled only off the ground (`!contact`) unless it says otherwise |

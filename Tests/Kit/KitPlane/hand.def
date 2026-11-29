@@ -1,16 +1,16 @@
 // [m2a] The kit spaceplane, written by hand (design 5, M2a): a lofted fuselage (a shape: its
-// parameters only) between the large kerosene engine (3.0 m ring) and the crew pod (2.0 m ring),
-// a kerosene tank inside it, a double-delta wing (a panel shape and its mirror twin), twin kit fins on
-// top, a pair of steerable kit fins as the tailplane, wheel gear: the nose gear and two main gears.
+// parameters only) between the engine plate with a small kerosene engine (3.0 m ring) and the crew
+// pod (2.0 m ring), a kerosene tank inside it, a double-delta wing (a panel shape and its mirror
+// twin), twin kit fins on top, a pair of steerable kit fins as the tailplane, wheel gear: the nose gear and two main gears.
 // Each part names only its kit type and size (or its shape's parameters) and where it hangs;
 // vessel.def is made from it by Save's copy of the kit's values (Creator.Kit), the shapes' meshes
-// baked by ShapeGenTool. Scenario.KitPlaneTest rolls it down the runway, lifts off and lands.
+// baked by ShapeGenTool. Scenario.KitPlaneTest rolls it, lifts off and lands.
 {
   "format": 1,
   "class": "KitPlane",
   "meta": {
     "title": "Kit spaceplane",
-    "description": "Shapes and kit parts: a lofted fuselage with a tank inside, a double-delta wing, a fin, steerable tailplanes, wheel gear, the large kerosene engine and the crew pod.",
+    "description": "Shapes and kit parts: a lofted fuselage with a tank inside, a double-delta wing, twin fins, steerable tailplanes, wheel gear, a small kerosene engine on the engine plate and the crew pod.",
     "author": "Tests/Kit/KitPlane/hand.def"
   },
   "parts": [
@@ -24,9 +24,10 @@
         "aft": { "end": "ring", "fit": 3.0 }, "fwd": { "end": "ring", "fit": 2.0 },
         "skin": { "finish": "skin", "tint": "white", "belly": { "finish": "tiles", "tint": "natural", "up": 0.9 } } },
       "inside": { "tank": { "from": 1.5, "to": 8, "propellant": "kerosene", "fill": 0.02 } } } },
-    { "id": "engine", "attach": { "to": "fuselage", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/engine_kero_l", "size": "30" } },
+    { "id": "plate", "attach": { "to": "fuselage", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/engine_plate", "size": "30" } },
+    { "id": "engine", "attach": { "to": "plate", "node": "centre", "at": "fwd" }, "kit": { "type": "Stock/engine_kero_s", "size": "m" } },
     { "id": "pod", "attach": { "to": "fuselage", "node": "fwd", "at": "aft" }, "kit": { "type": "Stock/pod", "size": "20" } },
-    { "id": "wing", "attach": { "to": "fuselage", "surface": { "pos": [1.7, -0.6, 9.2], "normal": [1, 0, 0] } }, "kit": { "shape": "panel", "sym": "wings", "params": {
+    { "id": "wing", "attach": { "to": "fuselage", "surface": { "pos": [1.7, -0.6, 9.7], "normal": [1, 0, 0] } }, "kit": { "shape": "panel", "sym": "wings", "params": {
         "rootChord": 9.0,
         "panels": [ { "span": 1.4, "tipChord": 6.2, "sweep": 72 }, { "span": 5.0, "tipChord": 1.0, "sweep": 45, "dihedral": 3 } ],
         "thickness": 0.08, "family": "symmetric", "edge": "blunt", "controls": [ { "from": 0.15, "to": 0.95, "chord": 0.3 } ],
@@ -36,7 +37,7 @@
     { "id": "fin_m", "parent": "fuselage", "mirrorOf": "fin" },
     { "id": "tail", "attach": { "to": "fuselage", "surface": { "pos": [1.7, 0, 2.0], "normal": [1, 0, 0] } }, "kit": { "type": "Stock/fin_steer", "size": "l", "sym": "tail" } },
     { "id": "tail_m", "parent": "fuselage", "mirrorOf": "tail" },
-    { "id": "gear", "attach": { "to": "fuselage", "surface": { "pos": [1.2, -1.318, 6.8], "normal": [0, -1, 0] } }, "kit": { "type": "Stock/gear_main", "size": "m", "sym": "gear" } },
+    { "id": "gear", "attach": { "to": "fuselage", "surface": { "pos": [1.2, -1.306, 7.6], "normal": [0, -1, 0] } }, "kit": { "type": "Stock/gear_main", "size": "m", "sym": "gear" } },
     { "id": "gear_m", "parent": "fuselage", "mirrorOf": "gear" },
     { "id": "nosegear", "attach": { "to": "fuselage", "surface": { "pos": [0, -1.59, 10.5], "normal": [0, -1, 0] } }, "kit": { "type": "Stock/gear_nose", "size": "m" } }
   ]

@@ -1,17 +1,19 @@
 BEGIN_DESC
-A rocket of kit parts, written by hand, lifts off the stand, stages and comes down on its parachute
+A two-stage rocket of kit parts, written by hand, lifts off the stand, stages twice and comes down on its parachute
 END_DESC
 
 BEGIN_HYPERDESC
 <h1>A kit rocket flies its sequence</h1>
 [m2a] KitRocket (Tests/Kit/KitRocket: hand.def, the parts named by kit
 type and size only, filled in by Save's copy of the kit's values): a crew
-pod with a parachute pack on a first stage of the large kerosene engine, two
-tanks, an adapter and the stack decoupler (the stack member S1). It stands
-on the launch stand at the Cape. The test's pilot runs the sequence with
-Space and the throttle keys only: ignite, full throttle, lift-off; at 3 km
-the stage separates (the engine shut down first); past the top the
-parachute opens and the pod comes down slowly; the spent stage falls away.
+pod with a parachute pack on two stages of kit parts (the stack members:
+S2, a 2.0 m tank and the small kerosene engine in an interstage; S1, two
+3.0 m tanks on the engine plate with five small kerosene engines). It
+stands on the launch stand at the Cape. The test's pilot runs the sequence
+with Space and the throttle keys only: ignite, full throttle, lift-off; at
+3 km the first stage drops and the second lights; at 10 km the second
+drops; past the top the parachute opens and the pod comes down slowly onto
+its base; the spent stages fall away.
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT

@@ -6,7 +6,8 @@ BEGIN_HYPERDESC
 <h1>A kit lander lands on its legs</h1>
 [m2a] KitLander (Tests/Kit/KitLander: hand.def, the parts named by kit
 type and size only, filled in by Save's copy of the kit's values): a crew
-pod over a tank and an engine on four landing legs, in Mare
+pod over a hydrogen tank and the hydrogen landing engine (it throttles down
+to a tenth, no lower) on four landing legs, in Mare
 Tranquillitatis. It is put 150 m up, sinking at 5 m/s with little
 propellant left; the test's pilot works the throttle alone (a sink rate
 that slows as the ground comes up) and closes it at touchdown. It must

@@ -329,6 +329,7 @@ void ReadThruster (const json &j, const std::string &p, Ctx &c, Thruster &x)
 	o.Num("isp", x.isp, true);
 	o.Num("ispRef", x.ispRef);
 	o.Num("pRef", x.pRef);
+	o.Num("minLevel", x.minLevel); // [m2a]
 	o.Str("tank", x.tank);
 	o.List("exhausts", [&](const json &e, const std::string &ep) {
 		Exhaust ex; Obj eo(e, ep, c);
@@ -1108,6 +1109,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		else if (t.isp == 0 && !t.tank.empty()) c.Warn(p + "/isp", "is 0: Orbiter uses its default Isp (5e4 m/s) instead");
 		if (t.ispRef && (*t.ispRef <= 0 || *t.ispRef > t.isp)) c.Error(p + "/ispRef", "must be > 0 and no more than isp");
 		if (t.pRef <= 0) c.Error(p + "/pRef", "must be > 0");
+		if (t.minLevel < 0 || t.minLevel > 1) c.Error(p + "/minLevel", "must be in 0..1"); // [m2a]
 		if (t.tank.empty()) c.Warn(p + "/tank", "no tank: the thruster gives no thrust");
 		else if (!def.FindTank(t.tank)) c.Error(p + "/tank", "no tank \"" + t.tank + "\"");
 		for (size_t i = 0; i < t.exhausts.size(); i++) {
@@ -1618,6 +1620,7 @@ json ToJson (const VesselDef &d)
 			x["pos"] = V(t.pos); x["dir"] = V(t.dir);
 			x["thrust"] = t.thrust; x["isp"] = t.isp;
 			if (t.ispRef) { x["ispRef"] = *t.ispRef; if (t.pRef != Thruster().pRef) x["pRef"] = t.pRef; }
+			if (t.minLevel > 0) x["minLevel"] = t.minLevel; // [m2a]
 			if (!t.tank.empty()) x["tank"] = t.tank;
 			if (!t.exhausts.empty()) {
 				json ea = json::array();

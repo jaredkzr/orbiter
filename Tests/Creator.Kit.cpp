@@ -1049,23 +1049,14 @@ TEST_CASE ("The hand-written kit ships are what Save makes of them", "[m2a]")
 	const kit::Catalogue &c = Cat ();
 	const char *mode = getenv ("CREATOR_KIT_SHIPS");
 	bool write = mode && std::string (mode) == "write";
-	for (const char *ship : { "KitRocket", "KitRocket/S1", "KitLander", "KitPlane", "KitSixty", "KitSixtyLod1" }) {
+	for (const char *ship : { "KitRocket", "KitRocket/S1", "KitRocket/S2", "KitLander", "KitPlane", "KitSixty" }) {
 		INFO (ship);
 		std::string dir = std::string (SOURCE_DIR) + "/Tests/Kit/" + ship;
 		vdef::VesselDef d;
 		std::vector<vdef::Finding> f;
-		bool lod1 = std::string (ship) == "KitSixtyLod1"; // (the 60-part ship drawn with its parts' _lod1 meshes)
-		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/" + (lod1 ? "KitSixty" : ship) + "/hand.def", d, f));
+		REQUIRE (vdef::ParseFile (dir + "/hand.def", d, f));
 		std::vector<std::string> notes;
 		CHECK (kit::CopyKitValues (d, c, &notes) > 0);
-		if (lod1) {
-			d.className = ship;
-			d.meta.title += " (_lod1 meshes)";
-			for (vdef::Part &p : d.parts) if (p.mesh.rfind ("Kit/", 0) == 0) {
-				CHECK (std::filesystem::exists (std::string (SOURCE_DIR) + "/Meshes/" + p.mesh + "_lod1.msh"));
-				p.mesh += "_lod1";
-			}
-		}
 		for (auto &n : notes) WARN (n);
 		CHECK (notes.empty ());
 		// a ship Orbiter takes: no errors
@@ -1074,11 +1065,9 @@ TEST_CASE ("The hand-written kit ships are what Save makes of them", "[m2a]")
 		for (auto &x : v) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
 		if (write) {
 			// (the header: hand.def's comment, then where the file comes from)
-			std::ifstream in (std::string (SOURCE_DIR) + "/Tests/Kit/" + (lod1 ? "KitSixty" : ship) + "/hand.def");
+			std::ifstream in (dir + "/hand.def");
 			std::string head, line;
 			while (std::getline (in, line) && line.rfind ("//", 0) == 0) head += line + "\n";
-			if (lod1) head += "// (KitSixtyLod1: KitSixty with every part's mesh its _lod1 mesh)\n";
-			std::filesystem::create_directories (dir);
 			head += "// (vessel.def: hand.def with the kit's values copied in by Save; do not edit, write it again:\n"
 				"// CREATOR_KIT_SHIPS=write Creator.Kit \"[m2a]\")\n";
 			std::ofstream (dir + "/vessel.def") << head << vdef::Write (d);
@@ -1103,5 +1092,55 @@ TEST_CASE ("The hand-written kit ships are what Save makes of them", "[m2a]")
 			REQUIRE (vdef::ParseFile (dir + "/vessel.def", g, gf));
 			RequireEqual (d, g);
 		}
+	}
+}
+
+// [m2a] The side decoupler takes a solid booster on its side node (design 5, M2a with the propulsion
+// parts): on a core tank's skin, its outer "side" node is free; the solid's own "side" node (a
+// different size: a side node is no ring) meets it, by itself (Suggest, as Build places a part in
+// hand) and by a click on the node (the node left to the model, as Build's snap does). The booster
+// stands beside the core, its axis along the core's, the two side nodes together.
+TEST_CASE ("A solid booster goes on a side decoupler's side node", "[m2a]")
+{
+	const kit::Catalogue &c = Cat ();
+	REQUIRE (c.Find ("Stock/solid"));
+	REQUIRE (c.Find ("Stock/decoupler_side"));
+	for (int byClick = 0; byClick < 2; byClick++) {
+		INFO ((byClick ? "by a click on the node" : "by itself"));
+		vdef::VesselDef d;
+		d.className = "SideBooster";
+		std::string err;
+		REQUIRE (kit::AddPart (d, c, { "Stock/tank", "30x06", "", "core" }, kit::Attach (), &err) == "core");
+		kit::Attach a;
+		a.mode = kit::Attach::SURFACE, a.parent = "core", a.pos = Vec3{ 1.517, 0, 3 }, a.normal = Vec3{ 1, 0, 0 };
+		REQUIRE (kit::AddPart (d, c, { "Stock/decoupler_side", "", "", "sep" }, a, &err) == "sep");
+		bool free = false;
+		for (const kit::FreeNode &f : kit::FreeNodes (d, c)) if (f.part == "sep" && f.node == "side") free = f.kind == "side";
+		CHECK (free);
+		kit::NewPart np{ "Stock/solid", "13x05", "", "booster" };
+		kit::Attach at;
+		if (byClick) at.mode = kit::Attach::NODE, at.parent = "sep", at.parentNode = "side";
+		else {
+			REQUIRE (kit::Suggest (d, c, np, at));
+			CHECK (at.parent == "sep");
+			CHECK (at.parentNode == "side");
+			CHECK (at.node == "side");
+		}
+		REQUIRE (kit::AddPart (d, c, np, at, &err) == "booster");
+		const vdef::Part *b = d.FindPart ("booster");
+		REQUIRE (b);
+		CHECK (b->attachAt == "side");
+		vdef::Placement pl = vdef::PlacementOf (d, *b);
+		Vec3 axis = pl.ApplyDir (Vec3{ 0, 0, 1 });
+		CHECK_THAT (axis[2], WithinAbs (1.0, 1e-6));   // along the core
+		Vec3 mid = pl.Apply (Vec3{ 0, 0, 2.6 });       // its side node's height, on its axis
+		CHECK_THAT (mid[2], WithinAbs (3.0, 1e-3));
+		CHECK_THAT (mid[0], WithinAbs (1.517 + 0.226 + 0.65, 1e-3));
+		// Save's copy of it: the same ship
+		vdef::VesselDef r;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::Parse (vdef::Write (d), r, f));
+		kit::CopyKitValues (r, c);
+		RequireEqual (r, d);
 	}
 }
