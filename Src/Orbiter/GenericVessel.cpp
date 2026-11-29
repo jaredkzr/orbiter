@@ -374,7 +374,10 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	}
 	// [parts] each part's own drag (at its ref, the part's frame; default its
 	// centre of gravity): lost with the part
-	for (size_t i = 0; i < def.parts.size(); i++) {
+	// [m2a] (with airfoils only, as before: without them the core's drag elements now act too - a
+	// parachute - and the parts' own drag, each part's front as if alone in the airflow, would
+	// tumble a rocket of parts)
+	for (size_t i = 0; i < def.parts.size() && !def.aero.airfoils.empty(); i++) {
 		const Part &d = DataOf(def, def.parts[i]);
 		if (!d.drag || d.drag->cw * d.drag->area <= 0) continue;
 		Vec3 ref = d.drag->ref ? PlacementOf(def, def.parts[i]).Apply(*d.drag->ref) : mp.partCg[i];

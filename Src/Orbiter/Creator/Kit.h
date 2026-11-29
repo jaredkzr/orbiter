@@ -200,8 +200,9 @@ namespace kit {
 	// ---- saving, and a newer kit -------------------------------------------
 
 	/// Before Save: a kit part's values the definition leaves out are copied from the kit (a part
-	/// may name only kit.type and kit.size), the edits tagged, the elements made. Returns how many
-	/// parts were filled in; notes: what could not be (a type or size not installed)
+	/// may name only kit.type and kit.size; [m2a] a shape only its kit.shape and params: its
+	/// generator's values), the edits tagged, the elements made. Returns how many parts were
+	/// filled in; notes: what could not be (a type or size not installed, a shape's bad parameters)
 	int CopyKitValues (vdef::VesselDef &def, const Catalogue &cat, std::vector<std::string> *notes = nullptr);
 
 	/// A part made with an older version of its type than the one installed

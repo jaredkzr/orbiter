@@ -1038,3 +1038,70 @@ TEST_CASE ("The guide's steps follow the ship", "[guided]")
 	CHECK (st[0].where == guide::SYSTEMS);
 	CHECK (st[guide::Current (st)].id == "engines");
 }
+
+// [m2a] The kit's first ships written by hand (design 5, M2a: a rocket, a lander and a spaceplane's
+// fittings): Tests/Kit/<ship>/hand.def names each part's kit type and size (or a shape's
+// parameters) and where it hangs, nothing else of it; Save's copy of the kit's values fills them in.
+// The result must equal the committed vessel.def the scenario tests fly (CREATOR_KIT_SHIPS=write
+// writes them again, and prints each ship's figures).
+TEST_CASE ("The hand-written kit ships are what Save makes of them", "[m2a]")
+{
+	const kit::Catalogue &c = Cat ();
+	const char *mode = getenv ("CREATOR_KIT_SHIPS");
+	bool write = mode && std::string (mode) == "write";
+	for (const char *ship : { "KitRocket", "KitRocket/S1", "KitLander", "KitPlane", "KitSixty", "KitSixtyLod1" }) {
+		INFO (ship);
+		std::string dir = std::string (SOURCE_DIR) + "/Tests/Kit/" + ship;
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		bool lod1 = std::string (ship) == "KitSixtyLod1"; // (the 60-part ship drawn with its parts' _lod1 meshes)
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/" + (lod1 ? "KitSixty" : ship) + "/hand.def", d, f));
+		std::vector<std::string> notes;
+		CHECK (kit::CopyKitValues (d, c, &notes) > 0);
+		if (lod1) {
+			d.className = ship;
+			d.meta.title += " (_lod1 meshes)";
+			for (vdef::Part &p : d.parts) if (p.mesh.rfind ("Kit/", 0) == 0) {
+				CHECK (std::filesystem::exists (std::string (SOURCE_DIR) + "/Meshes/" + p.mesh + "_lod1.msh"));
+				p.mesh += "_lod1";
+			}
+		}
+		for (auto &n : notes) WARN (n);
+		CHECK (notes.empty ());
+		// a ship Orbiter takes: no errors
+		std::vector<vdef::Finding> v;
+		vdef::Validate (d, v);
+		for (auto &x : v) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+		if (write) {
+			// (the header: hand.def's comment, then where the file comes from)
+			std::ifstream in (std::string (SOURCE_DIR) + "/Tests/Kit/" + (lod1 ? "KitSixty" : ship) + "/hand.def");
+			std::string head, line;
+			while (std::getline (in, line) && line.rfind ("//", 0) == 0) head += line + "\n";
+			if (lod1) head += "// (KitSixtyLod1: KitSixty with every part's mesh its _lod1 mesh)\n";
+			std::filesystem::create_directories (dir);
+			head += "// (vessel.def: hand.def with the kit's values copied in by Save; do not edit, write it again:\n"
+				"// CREATOR_KIT_SHIPS=write Creator.Kit \"[m2a]\")\n";
+			std::ofstream (dir + "/vessel.def") << head << vdef::Write (d);
+			vdef::MassProps mp = vdef::ComputeMassProps (d);
+			double fuel = 0, thrust = 0;
+			for (const vdef::Tank &t : d.tanks) fuel += t.capacity * t.initial;
+			for (const vdef::Thruster &t : d.thrusters) if (t.dir[2] > 0.9) thrust += t.thrust;
+			printf ("%s: %zu parts, dry %.0f kg, propellant %.0f kg, main thrust %.0f kN, TWR full %.2f, cg [%.2f %.2f %.2f], size %.1f\n",
+				ship, d.parts.size (), mp.mass, fuel, thrust / 1e3, thrust / ((mp.mass + fuel) * 9.80665), mp.cg[0], mp.cg[1], mp.cg[2], d.size.value_or (0));
+			for (const auto &s : d.gear.sets) {
+				printf ("   gear set %s:", s.id.c_str ());
+				for (const auto &p : s.points) printf (" [%.2f %.2f %.2f]", p.pos[0], p.pos[1], p.pos[2]);
+				printf ("\n");
+			}
+			if (partsaero::Uses (d, &c)) {
+				auto b = partsaero::Check (d);
+				printf ("   balance: cg %.2f, pitch np %.2f margin %.2f m (%.1f %%), yaw %.1f %%: %s\n", b.cg, b.pitch.np, b.pitch.margin, 100 * b.pitch.share, 100 * b.yaw.share, b.state.c_str ());
+			}
+		} else {
+			vdef::VesselDef g;
+			std::vector<vdef::Finding> gf;
+			REQUIRE (vdef::ParseFile (dir + "/vessel.def", g, gf));
+			RequireEqual (d, g);
+		}
+	}
+}

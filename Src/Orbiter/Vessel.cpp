@@ -4519,8 +4519,25 @@ void Vessel::UpdateRadiationForces ()
 
 void Vessel::UpdateAerodynamicForces ()
 {
-	if (!nairfoil) { UpdateAerodynamicForces_OLD (); return; }
-	// use old atmospheric flight model;
+	if (!nairfoil) {
+		// use old atmospheric flight model;
+		UpdateAerodynamicForces_OLD ();
+		// [m2a] user-defined drag elements act without airfoils too (a definition's parachute and its
+		// parts' own drag: a capsule or a rocket of kit parts has no airfoil)
+		if (ndragel && sp.airspd > 1e-8) {
+			Vector ddir (-sp.airvel_ship.unit());
+			for (DWORD i = 0; i < ndragel; i++) {
+				double lvl = *dragel[i]->drag;
+				if (lvl && !part_lost.empty() && ElementLost (dragel[i], dragel[i]->ref)) lvl = 0.0; // (broken off)
+				if (!lvl) continue;
+				double drag = lvl*dragel[i]->factor*sp.dynp*AirShare (dragel[i]->ref);
+				AddForce (ddir*drag, dragel[i]->ref);
+				if (loads_on) RecordForce (ddir*drag, dragel[i], dragel[i]->ref);
+				Drag += drag;
+			}
+		}
+		return;
+	}
 
 	DWORD i;
 

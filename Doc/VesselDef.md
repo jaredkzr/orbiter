@@ -107,7 +107,7 @@ parser `Src/Orbiter/VesselDefExpr.{h,cpp}`. Unit tests:
 | `cg` | [x,y,z] | [0,0,0] | the part's centre of gravity, **in the part's frame** (it moves, turns and scales with the part); default the part's origin, or with `"inertia": "auto"` its hulls' centroid |
 | `inertia` | [x,y,z] or `"auto"` | point mass | principal moments of inertia **per unit mass** about the part's CG [m²], about the part's own axes (they turn with `rot`); `"auto"`: from the part's collision hulls as uniform solids (overlaps count twice), as placed (scaled), and its `cg` their centroid unless given |
 | `collision` | `"auto"`, `"none"`, object | auto | the part's collision hulls: made from its mesh, none, or `{"hulls": [[[x,y,z], ...], ...]}` (point sets in the part's frame, each made convex) |
-| `drag` | `"auto"` or object | auto | `{cw, area, ref}`: a drag element of factor `cw * area` at `ref` (the part's frame; default its CG), lost with the part; `"auto"`: none (the vessel's body aero) |
+| `drag` | `"auto"` or object | auto | `{cw, area, ref}`: a drag element of factor `cw * area` at `ref` (the part's frame; default its CG), lost with the part; `"auto"`: none (the vessel's body aero). Only on a ship with airfoils ([m2a]) |
 | `structure` | object | | the part's joint to its parent: `strength` [N] (fixed: a weak link), `loadFactor` [g], `maxTemp` [K] (the part fails this hot), `leaf` (bool); defaults from the class (Config/Damage) |
 
 **Placement.** A point p of the part's frame (its mesh) is at
@@ -283,7 +283,9 @@ positions, `"rcs": "auto"`, is stage 5.)
 - **Drag element**: an extra drag `factor` at `ref`, scaled by a value in
   0..1. `channel` is a channel expression that drives it (e.g.
   `anim:gear`: the gear's drag grows as it comes down); without one the
-  fixed `value` (default 0) is used.
+  fixed `value` (default 0) is used. A ship without airfoils feels its drag
+  elements too ([m2a]: a capsule's parachute); a part's own `drag` (below)
+  acts only on a ship with airfoils.
 - **body**: Orbiter's legacy aero model and body data: `cw` (drag
   coefficients for +z, -z, x and y motion; used only by vessels without
   airfoils), `wingAspect`, `wingEffectiveness`, `crossSections` [m²]

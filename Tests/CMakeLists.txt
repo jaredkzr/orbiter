@@ -537,6 +537,19 @@ if (ORBITER_TEST_EXE)
 	# [catalogue] the pilot ship (the definition the creator's kit model assembles: Creator.Kit) with
 	# no tank line starts full, lifts off by its pilot's keys alone, climbs past 1000 m, stages nothing
 	set_tests_properties(Scenario.KitFlightTest PROPERTIES TIMEOUT 180 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
+	# [m2a] the kit's first ships written by hand (design 5, M2a; Tests/Kit/<ship>/hand.def: parts by kit
+	# type and size, made into vessel.def by Save's copy of the kit's values, Creator.Kit "[m2a]"): a
+	# rocket flies its sequence (lift-off from the stand, staging, the parachute), a lander lands on its
+	# legs on the Moon, a spaceplane rolls on its wheels, lifts off and lands (its shapes baked first).
+	# KitSixty (60 parts), its _lod1 twin and the empty baseline are drawn by Tests/Bench (suite kit60)
+	foreach(f KitRocket/vessel.def KitRocket/S1/vessel.def KitLander/vessel.def KitPlane/vessel.def KitSixty/vessel.def KitSixtyLod1/vessel.def KitSixtyNone/vessel.def)
+		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Kit/${f} ${ORBITER_BINARY_ROOT_DIR}/TestVessels/${f} COPYONLY)
+	endforeach()
+	set_tests_properties(Scenario.KitRocketTest PROPERTIES TIMEOUT 300 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
+	set_tests_properties(Scenario.KitLanderTest PROPERTIES TIMEOUT 240 ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1")
+	add_test(NAME Kit.BakePlane COMMAND $<TARGET_FILE:ShapeGenTool> bake ${ORBITER_BINARY_ROOT_DIR}/TestVessels/KitPlane/vessel.def)
+	set_tests_properties(Kit.BakePlane PROPERTIES FIXTURES_SETUP KitPlane)
+	set_tests_properties(Scenario.KitPlaneTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED KitPlane ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1")
 	# [shape-edit] real balance (design 5, 3.4): two ships of shapes and kit parts (Tests/Shapes, made
 	# through the kit model) on "From the parts" aerodynamics: the margin measured in flight is the
 	# balance check's; unflown, the aft-wing one glides, the forward-wing one tumbles. Their shapes'

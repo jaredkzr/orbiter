@@ -63,7 +63,7 @@ static bool ReadParams (const std::string &f, json &j)
 {
 	try {
 		if (f == "-") j = json::parse (std::cin);
-		else { std::ifstream in (f); if (!in) return false; j = json::parse (in); }
+		else { std::ifstream in (f); if (!in) return false; j = json::parse (in, nullptr, true, true); } // [m2a] (a definition may carry comments)
 	} catch (const std::exception &e) { fprintf (stderr, "%s\n", e.what ()); return false; }
 	return true;
 }

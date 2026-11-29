@@ -1,0 +1,41 @@
+BEGIN_DESC
+A lander of kit parts, written by hand, comes down on the Moon and lands on its legs
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>A kit lander lands on its legs</h1>
+[m2a] KitLander (Tests/Kit/KitLander: hand.def, the parts named by kit
+type and size only, filled in by Save's copy of the kit's values): a crew
+pod over a tank and an engine on four landing legs, in Mare
+Tranquillitatis. It is put 150 m up, sinking at 5 m/s with little
+propellant left; the test's pilot works the throttle alone (a sink rate
+that slows as the ground comes up) and closes it at touchdown. It must
+come down upright on its four feet, gently, at the height it stood at
+before, with nothing broken (the damage model on).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/KitLanderTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship L
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET L
+  MODE Extern
+  POS 4 20 -40
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+L:KitLander
+  STATUS Landed Moon
+  POS 23.4730000 0.6741000
+  HEADING 0.00
+END
+END_SHIPS

@@ -155,7 +155,7 @@ author edited (its own `edited` list) and any key the kit does not make):
 | (every thruster) | an exhaust flame: width the nozzle exit's diameter (the thruster's `radius`, else the hull points in its exit plane), length nine of them |
 | `makes.animation` + `animations` | one animation per type and animation id for all the parts of that type (their components, ids prefixed by the part's) |
 | `makes.action` | one action per id for the whole ship (`label`, `key`, `do` with the ship's animation ids, `event`); an action that moves gear is enabled only off the ground (`!contact`) unless it says otherwise |
-| `makes.touchdown` + `touchdown`, `touchdownSpec` | conditional points (`when`) in a set `gear`; fixed points in a set `fixed`. Unless 3 fixed points exist, a fallback set `base` (stiffness 5e6, damping 5e5): a ship with wings (a wing shape on its side, not one of a radial set of three or more: those are a rocket's fins) or with wheels (a part type whose id names wheels or whose `makes.touchdown` says `"wheel": true`) rests level on its belly: the nose, then left and right aft, on the hulls' lowest points along -y ([flights]); any other ship longest along z stands on its tail: three points on the lowest ring (along -z) of the other parts' hulls. Shapes' hulls count. A set's first three points are put in Orbiter's order (the ground's side by their turn), whichever way radial copies went round |
+| `makes.touchdown` + `touchdown`, `touchdownSpec` | conditional points (`when`) in a set `gear`; fixed points in a set `fixed`. Unless 3 fixed points exist, a fallback set `base` (stiffness 5e6, damping 5e5): a ship with wings (a wing shape on its side, not one of a radial set of three or more: those are a rocket's fins) or with wheels (a part type whose id names wheels or whose `makes.touchdown` says `"wheel": true`) rests level on its belly: the nose, then left and right aft, on the hulls' lowest points along -y ([flights]); any other ship (a crew pod alone too, [m2a]) stands on its tail: three points on the lowest ring (along -z) of the other parts' hulls. Shapes' hulls count. A set's first three points are put in Orbiter's order (the ground's side by their turn), whichever way radial copies went round; a nose gear (a point 0.5 m or more ahead of the other two) first, where Orbiter has its nose wheel and the wheel brakes on the other two ([m2a]: with a main wheel first a wheeled ship rolled over as it started to roll) |
 | `makes.camera` + `views` | the cockpit camera (the first such part) |
 | `makes.lights` + `lights` | its lamps (`kind`, `colour`, `range`, `cone`: umbra 3/4 of it), off at the start |
 | `dock` or `docks` | a dock in the part's frame |
@@ -166,7 +166,14 @@ next 0.5 m, unless the author set another.
 
 **Save** copies the kit's values into the ship (a part may name only its
 `kit.type` and `size`; it is filled in and seated), tags the edited fields
-and makes the elements again, so a saved ship flies without `Parts/`.
+and makes the elements again, so a saved ship flies without `Parts/`. A
+shape part may likewise name only its `kit.shape` and `params` (and `inside`,
+`nodes`): its generator's mesh, mass, hulls and nodes are filled in and it is
+seated ([m2a]). So a ship can be **written by hand** in a few lines per part:
+`Tests/Kit/<ship>/hand.def` (a rocket with its stage, a lander, a spaceplane
+and the 60-part frame-time ship) are such definitions; `Creator.Kit` requires
+Save's copy of each to equal the `vessel.def` beside it, which the scenario
+tests fly (`CREATOR_KIT_SHIPS=write` writes them again).
 **A newer kit:** a part whose `kit.version` is older than its installed type
 is offered the new values when the ship is opened in the hangar ("Take the
 newer kit's values"); taken, every field but the edited ones changes.

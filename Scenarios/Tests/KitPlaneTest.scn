@@ -1,0 +1,42 @@
+BEGIN_DESC
+A spaceplane of shapes and kit parts, written by hand, rolls on its wheels, lifts off and lands
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>A kit spaceplane takes off and lands on its wheels</h1>
+[m2a] KitPlane (Tests/Kit/KitPlane: hand.def, a lofted fuselage with a
+tank inside and a double-delta wing as shape parameters, kit fins,
+steerable tailplanes, wheel gear, the engine and the pod named by kit type
+and size only, filled in by Save's copy of the kit's values) stands on
+Rogers Dry Lake at Edwards, as the X-15 and the Shuttle landed. The test's
+pilot opens the throttle, rolls straight on the wheels, rotates with the
+stick at 100 m/s and climbs out to 30 m; then closes the throttle, settles
+back onto the lakebed, touches down on the main wheels and brakes to a stop.
+Nothing may break (the damage model on).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/KitPlaneTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship A
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET A
+  MODE Extern
+  POS 4 10 -30
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+A:KitPlane
+  STATUS Landed Earth
+  POS -117.8300000 34.9100000
+  HEADING 0.00
+END
+END_SHIPS

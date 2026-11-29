@@ -1,0 +1,23 @@
+// [m2a] The kit lander, written by hand (design 5, M2a): the crew pod on the 3.0 to 2.0 m adapter,
+// a 3 m tank, the large kerosene engine under it, four large landing legs on the tank's aft skirt.
+// Each part names only its kit type and size and where it hangs; vessel.def is made from it by
+// Save's copy of the kit's values (Creator.Kit). Scenario.KitLanderTest lands it on the Moon.
+{
+  "format": 1,
+  "class": "KitLander",
+  "meta": {
+    "title": "Kit lander",
+    "description": "A crew pod over a 3 m tank and the large kerosene engine, on four large landing legs.",
+    "author": "Tests/Kit/KitLander/hand.def"
+  },
+  "parts": [
+    { "id": "tank", "kit": { "type": "Stock/tank", "size": "30x03", "look": "painted" } },
+    { "id": "engine", "attach": { "to": "tank", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/engine_kero_l", "size": "30" } },
+    { "id": "adapter", "attach": { "to": "tank", "node": "fwd", "at": "aft" }, "kit": { "type": "Stock/adapter", "size": "30x20" } },
+    { "id": "pod", "attach": { "to": "adapter", "node": "fwd", "at": "aft" }, "kit": { "type": "Stock/pod", "size": "20" } },
+    { "id": "leg1", "attach": { "to": "tank", "surface": { "pos": [1.06066, 1.06066, 0.75], "normal": [0.707107, 0.707107, 0] } }, "kit": { "type": "Stock/leg", "size": "l", "sym": "legs" } },
+    { "id": "leg2", "attach": { "to": "tank", "surface": { "pos": [-1.06066, 1.06066, 0.75], "normal": [-0.707107, 0.707107, 0] } }, "kit": { "type": "Stock/leg", "size": "l", "sym": "legs" } },
+    { "id": "leg3", "attach": { "to": "tank", "surface": { "pos": [-1.06066, -1.06066, 0.75], "normal": [-0.707107, -0.707107, 0] } }, "kit": { "type": "Stock/leg", "size": "l", "sym": "legs" } },
+    { "id": "leg4", "attach": { "to": "tank", "surface": { "pos": [1.06066, -1.06066, 0.75], "normal": [0.707107, -0.707107, 0] } }, "kit": { "type": "Stock/leg", "size": "l", "sym": "legs" } }
+  ]
+}
