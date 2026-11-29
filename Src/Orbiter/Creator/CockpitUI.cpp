@@ -458,10 +458,12 @@ namespace {
 		ImGui::TextUnformatted ("Cockpit");
 		ui::PopFont ();
 		static const char *tabs[] = { "Panels", "Views", "Keys" };
-		ImGui::SetNextItemWidth (-FLT_MIN);
+		{
+			ImVec2 tp = ImGui::GetCursorScreenPos ();
+			float tw = ImGui::GetContentRegionAvail ().x, th = ImGui::GetFrameHeight ();
+			for (int i = 0; i < 3; i++) uianchor::Set ((std::string ("cockpit.tab.") + tabs[i]).c_str (), tp.x + tw * (i + 0.5f) / 3, tp.y + th * 0.5f);
+		}
 		ui::Segmented ("##ctabs", tabs, 3, &st.tab);
-		for (int i = 0; i < 3; i++) (void)i;
-		uianchor::SetItem ("cockpit.tabs");
 		ImGui::Dummy (ImVec2(0, ui::Px (6)));
 		ck::Cockpit c = Read ();
 		if (st.panel >= (int)c.panels.size ()) st.panel = std::max (0, (int)c.panels.size () - 1);
@@ -567,8 +569,8 @@ namespace {
 		int tw = std::max (8, (int)std::ceil (pw)), th = std::max (8, (int)std::ceil (ph));
 		EnsureSurface (tw, th);
 		if (st.surf && st.canvas) {
-			bool lit = st.night || (!p.backlight.empty () && Eval (p.backlight) != 0.0);
-			st.canvas->Draw (st.surf, s, p, [](const Widget &w) { return ReadWidget (w); }, lit);
+			bool lit = st.night || (!p.backlight.empty () && Eval (p.backlight) != 0.0); // (Night: as if the panel lights were on)
+			st.canvas->Draw (st.surf, s, p, [](const Widget &w) { return ReadWidget (w); }, lit, st.night);
 			dl->AddImage (ImTextureRef (ImGui::GetImTextureID (st.surf)), st.img0, ImVec2(x0 + tw, py + th));
 		}
 		uianchor::Set ("cockpit.bench", x0 + pw * 0.5f, py + ph * 0.5f);
@@ -701,40 +703,37 @@ namespace {
 		}
 	}
 
-	void DrawBindings (const ck::Panel &p)
+	void DrawBindings (const ck::Panel &p, float height)
 	{
 		State &st = S ();
 		ui::SectionHeader ("What the panel is tied to");
 		std::vector<cm::Binding> all = cm::Bindings (Def ());
 		int n = 0;
-		float cw = (ImGui::GetContentRegionAvail ().x - 2 * ui::Px (16)) / 3;
-		float x0 = ImGui::GetCursorScreenPos ().x, y0 = ImGui::GetCursorScreenPos ().y;
-		float rh = ImGui::GetTextLineHeightWithSpacing () + ui::Px (2);
-		int rows = 0;
-		for (const auto &b : all) if (b.panel == st.panel) rows++;
-		int per = std::max (1, (rows + 2) / 3);
-		for (const auto &b : all) {
-			if (b.panel != st.panel) continue;
-			int col = n / per, row = n % per;
-			ImGui::SetCursorScreenPos (ImVec2(x0 + col * (cw + ui::Px (16)), y0 + row * rh));
-			ImGui::PushID (b.id.c_str ());
-			std::string lab = std::string (TypeName (b.type)) + " " + b.label;
-			bool selected = std::find (st.sel.begin (), st.sel.end (), b.id) != st.sel.end ();
-			if (ImGui::Selectable ("##b", selected, 0, ImVec2(cw, rh - ui::Px (2)))) { Select (b.id, ImGui::GetIO ().KeyShift); st.tryIt = false; }
-			uianchor::SetItem (("cockpit.binding." + b.id).c_str ());
-			ImVec2 a = ImGui::GetItemRectMin ();
-			ImDrawList *dl = ImGui::GetWindowDrawList ();
-			dl->AddText (ImVec2(a.x + ui::Px (4), a.y), ui::Col32 (ui::TEXT), lab.c_str ());
-			std::string what = b.bound ? b.what : (b.what.empty () ? "nothing yet" : b.what);
-			ui::PushFont (ui::GetFonts ().mono, ui::SIZE_SMALL);
-			dl->AddText (ImVec2(a.x + cw * 0.45f, a.y + ui::Px (2)), ui::Col32 (b.bound ? ui::TEXT_DIM : ui::CAUTION), what.c_str ());
-			ui::PopFont ();
-			ImGui::PopID ();
-			n++;
+		ImGui::BeginChild ("##bindings", ImVec2(-FLT_MIN, std::max (ui::Px (40), height - ui::Px (40))), 0, ImGuiWindowFlags_NoBackground);
+		if (ImGui::BeginTable ("##bt", 3, ImGuiTableFlags_SizingStretchSame)) {
+			for (const auto &b : all) {
+				if (b.panel != st.panel) continue;
+				ImGui::TableNextColumn ();
+				ImGui::PushID (b.id.c_str ());
+				std::string lab = std::string (TypeName (b.type)) + (b.label.empty () ? std::string () : "  " + b.label);
+				bool selected = std::find (st.sel.begin (), st.sel.end (), b.id) != st.sel.end ();
+				float cw = ImGui::GetContentRegionAvail ().x;
+				if (ImGui::Selectable ("##b", selected, 0, ImVec2(cw, ImGui::GetTextLineHeight ()))) { Select (b.id, ImGui::GetIO ().KeyShift); st.tryIt = false; }
+				uianchor::SetItem (("cockpit.binding." + b.id).c_str ());
+				ImVec2 a = ImGui::GetItemRectMin ();
+				ImDrawList *dl = ImGui::GetWindowDrawList ();
+				dl->AddText (ImVec2(a.x + ui::Px (4), a.y), ui::Col32 (ui::TEXT), lab.c_str ());
+				std::string what = b.bound ? b.what : (b.what.empty () ? "nothing yet" : b.what);
+				ui::PushFont (ui::GetFonts ().mono, ui::SIZE_SMALL);
+				dl->AddText (ImVec2(a.x + cw * 0.5f, a.y + ui::Px (2)), ui::Col32 (b.bound ? ui::TEXT_DIM : ui::CAUTION), what.c_str ());
+				ui::PopFont ();
+				ImGui::PopID ();
+				n++;
+			}
+			ImGui::EndTable ();
 		}
-		ImGui::SetCursorScreenPos (ImVec2(x0, y0 + per * rh));
 		if (n == 0) ui::TextDim ("Nothing on the panel yet.");
-		else ImGui::Dummy (ImVec2(0, 0));
+		ImGui::EndChild ();
 		(void)p;
 	}
 
@@ -781,9 +780,9 @@ namespace {
 		ImGui::GetWindowDrawList ()->AddRectFilled (t0, ImVec2(x + w, bottom), ui::Col32 (ui::WINDOW, 0.97f), ui::Px (10));
 		ImGui::SetCursorScreenPos (ImVec2(t0.x + ui::Px (14), t0.y + ui::Px (12)));
 		ImGui::BeginGroup ();
-		ImGui::PushItemWidth (w - ui::Px (40));
-		DrawBindings (*p);
-		ImGui::PopItemWidth ();
+		ImGui::BeginChild ("##btable", ImVec2(w - ui::Px (28), tableH - ui::Px (18)), 0, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar);
+		DrawBindings (*p, tableH - ui::Px (18));
+		ImGui::EndChild ();
 		ImGui::EndGroup ();
 		ImGui::End ();
 	}
@@ -803,7 +802,7 @@ namespace {
 		ImVec2 b = ImGui::GetItemRectMax (), a = ImGui::GetItemRectMin ();
 		ui::PushFont (ui::GetFonts ().mono, ui::SIZE_SMALL);
 		ImVec2 ts = ImGui::CalcTextSize (t.c_str ());
-		ImGui::GetWindowDrawList ()->AddText (ImVec2(b.x - ts.x - ui::Px (8), (a.y + b.y - ts.y) * 0.5f), ui::Col32 (ui::TEXT_FAINT), t.c_str ());
+		ImGui::GetWindowDrawList ()->AddText (ImVec2(b.x - ts.x - ui::Px (34), (a.y + b.y - ts.y) * 0.5f), ui::Col32 (ui::TEXT_FAINT), t.c_str ()); // (clear of the tick)
 		ui::PopFont ();
 	}
 	void ChoiceCombo (const char *id, const std::string &cur, const std::vector<cm::Choice> &choices, const char *anchor, std::function<void (const cm::Choice &)> pick)

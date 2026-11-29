@@ -762,8 +762,15 @@ settings, drawn crisply over the sprites.
 
 The validator checks ids, types, sizes on the plate, styles and colours,
 expressions and their channels, actions, settable channels, MFD slots,
-and the views' parts. A widget that shows or does nothing yet is a
-warning.
+and the views' parts. A widget that shows or does nothing yet is noted
+(a tip in the editor's Checks).
+
+**The editor's keys** ([cockpit], design 5 M10): a panel or view the kit
+made carries `"from": "<part>"` (a pod's default panel and its seat). The
+kit makes the default panel while the ship has no panel of its own, and
+removes it with its pod. Edited in the Cockpit workbench, it loses `from`
+and becomes the ship's own. With `views`, the kit no longer writes
+`cockpit.camera`: the first view is the camera.
 
 **Settable navigation channels.** `nav:<mode>` (`killrot`, `hlevel`,
 `prograde`, `retrograde`, `normal`, `antinormal`, `holdalt`) is 1 while

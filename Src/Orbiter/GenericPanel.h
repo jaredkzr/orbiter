@@ -76,9 +76,10 @@ class PanelCanvas {
 public:
 	PanelCanvas ();
 	~PanelCanvas ();
-	// surf: at least p.w * s by p.h * s; read gives each widget's reading
+	// surf: at least p.w * s by p.h * s; read gives each widget's reading;
+	// lit: the backlight on; night: in the dark (only what lights itself shows)
 	void Draw (SURFHANDLE surf, double s, const vdef::cockpit::Panel &p,
-		const std::function<Reading (const vdef::cockpit::Widget &)> &read, bool lit);
+		const std::function<Reading (const vdef::cockpit::Widget &)> &read, bool lit, bool night = false);
 private:
 	std::map<std::pair<int, int>, oapi::Font*> fonts;
 	std::unique_ptr<SpriteAtlas> atlas;

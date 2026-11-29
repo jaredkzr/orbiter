@@ -1304,7 +1304,7 @@ PanelCanvas::~PanelCanvas ()
 }
 
 void PanelCanvas::Draw (SURFHANDLE surf, double s, const vdef::cockpit::Panel &p,
-	const std::function<Reading (const Widget &)> &read, bool lit)
+	const std::function<Reading (const Widget &)> &read, bool lit, bool night)
 {
 	if (!surf || !(p.w > 0 && p.h > 0)) return;
 	if (p.style != "dark" && !atlas) {
@@ -1319,11 +1319,23 @@ void PanelCanvas::Draw (SURFHANDLE surf, double s, const vdef::cockpit::Panel &p
 	d.PlateAll(p);
 	for (const Widget &w : p.widgets) if (w.type == "frame") d.Frame(w);
 	for (const Widget &w : p.widgets) if (w.type == "label") d.Label(w);
+	std::vector<Reading> rd;
 	for (const Widget &w : p.widgets) {
-		if (w.type == "label" || w.type == "frame") continue;
-		Reading r = read(w);
+		Reading r;
+		if (w.type != "label" && w.type != "frame") r = read(w);
 		r.preview = true;
+		rd.push_back(r);
+		if (w.type == "label" || w.type == "frame") continue;
 		DrawWidget(d, w, r);
+	}
+	if (night) { // the panel in the dark: what lights itself shows (backlit legends, lit lamps, readouts)
+		d.Rect(0, 0, p.w, p.h, C(0, 2, 6, 205));
+		for (const Widget &w : p.widgets) if (w.type == "frame") d.Frame(w);
+		for (const Widget &w : p.widgets) if (w.type == "label") d.Label(w);
+		for (size_t k = 0; k < p.widgets.size(); k++) {
+			const Widget &w = p.widgets[k];
+			if ((w.type == "lamp" && rd[k].when) || w.type == "number" || w.type == "warnings") DrawWidget(d, w, rd[k]);
+		}
 	}
 	oapiReleaseSketchpad(skp);
 }
@@ -1689,12 +1701,12 @@ void DrawWidget (PanelPainter &d, const Widget &w, const Reading &r)
 	else if (t == "knob") fl ? d.FKnob(w, r.value, en) : d.Knob(w, r.value, en);
 	else if (t == "lever") fl ? d.FLever(w, r.value, en) : d.Lever(w, r.value, en);
 	else if (t == "mfd") {
+		fl ? d.FMfd(w, MfdSlot(w.slot)) : d.Mfd(w, MfdSlot(w.slot));
 		if (r.preview) { // (the editor's bench: no live display; the screen's place)
 			PanelPainter::MfdGeo g = PanelPainter::Geo(w);
 			d.Rect(g.sx, g.sy, g.side, g.side, C(6, 10, 8));
 			d.Text(g.sx + g.side / 2, g.sy + g.side / 2, "MFD  " + w.slot, g.side * 0.07, fl ? C(T_DIM) : C(90, 200, 110), 0, true);
 		}
-		fl ? d.FMfd(w, MfdSlot(w.slot)) : d.Mfd(w, MfdSlot(w.slot));
 	}
 	else if (t == "attitude") d.Attitude(w, r.up, r.pitch, r.heading);
 }

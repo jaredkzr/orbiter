@@ -358,7 +358,7 @@ std::vector<Binding> Bindings (const VesselDef &def)
 		for (const auto &w : ck.panels[p].widgets) {
 			if (w.type == "label" || w.type == "frame") continue;
 			Binding b;
-			b.panel = (int)p; b.id = w.id; b.type = w.type; b.label = w.label.empty () ? w.id : w.label;
+			b.panel = (int)p; b.id = w.id; b.type = w.type; b.label = w.label;
 			if (w.type == "mfd") b.what = "MFD " + w.slot;
 			else if (w.type == "attitude") b.what = "the ship's attitude";
 			else if (w.type == "lamp") { b.what = w.when; b.bound = !w.when.empty (); }

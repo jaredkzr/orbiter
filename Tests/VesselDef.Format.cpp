@@ -784,7 +784,7 @@ TEST_CASE("Cockpit errors name the widget", "[VesselDef][panels]")
 	const std::string W = "cockpit/panels/main/widgets/";
 	check(R"({"id": "x", "type": "dail", "at": [0, 0]})", W + "x/type", "unknown widget type");
 	check(R"({"id": "x", "type": "dial", "at": [0, 0], "value": "tank:s3"})", W + "x/value", "no tank");
-	check(R"({"id": "x", "type": "dial", "at": [0, 0]})", W + "x/value", "shows nothing yet", Finding::WARNING);
+	check(R"({"id": "x", "type": "dial", "at": [0, 0]})", W + "x/value", "shows nothing yet", Finding::INFO);
 	check(R"({"id": "x", "type": "dial", "at": [1590, 0], "value": "alt"})", W + "x/at", "past the plate", Finding::WARNING);
 	check(R"({"id": "x", "type": "switch", "at": [0, 0], "sets": "alt"})", W + "x/sets", "cannot be set");
 	check(R"({"id": "x", "type": "switch", "at": [0, 0], "sets": "nav:warp"})", W + "x/sets", "unknown navigation mode");

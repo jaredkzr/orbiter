@@ -413,7 +413,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 			colour(w.colour, wp + "/colour");
 			const bool gaugeValue = w.type == "dial" || w.type == "tape" || w.type == "bar" || w.type == "number";
 			if (gaugeValue) {
-				if (w.value.empty()) Add(f, Finding::WARNING, wp + "/value", "shows nothing yet: give it a value (a channel expression)");
+				if (w.value.empty()) Add(f, Finding::INFO, wp + "/value", "shows nothing yet: give it a value (a channel expression)");
 				expr(w.value, wp + "/value");
 				if (w.ticks < 1 || w.ticks > 20) Add(f, Finding::ERROR, wp + "/ticks", "must be within 1..20");
 				if (w.span < 0) Add(f, Finding::ERROR, wp + "/span", "must be > 0");
@@ -421,14 +421,14 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 				if (w.digits < 0 || w.digits > 12) Add(f, Finding::ERROR, wp + "/digits", "must be within 0..12");
 			}
 			if (w.type == "lamp") {
-				if (w.when.empty()) Add(f, Finding::WARNING, wp + "/when", "lights for nothing yet: give it a when (a channel expression)");
+				if (w.when.empty()) Add(f, Finding::INFO, wp + "/when", "lights for nothing yet: give it a when (a channel expression)");
 				expr(w.when, wp + "/when");
 			}
 			if (w.type == "warnings") {
 				if (w.cells.empty()) Add(f, Finding::WARNING, wp + "/cells", "a warning grid with no cells");
 				for (size_t i = 0; i < w.cells.size(); i++) {
 					std::string cp = wp + "/cells/#" + std::to_string(i);
-					if (w.cells[i].when.empty()) Add(f, Finding::WARNING, cp + "/when", "lights for nothing yet");
+					if (w.cells[i].when.empty()) Add(f, Finding::INFO, cp + "/when", "lights for nothing yet");
 					expr(w.cells[i].when, cp + "/when");
 					colour(w.cells[i].colour, cp + "/colour");
 				}
@@ -443,7 +443,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 			}
 			if (w.IsControl()) {
 				if (!w.action.empty() && !w.sets.empty()) Add(f, Finding::ERROR, wp, "action or sets, not both");
-				if (w.action.empty() && w.sets.empty()) Add(f, Finding::WARNING, wp, "does nothing yet: give it an action or a channel it sets");
+				if (w.action.empty() && w.sets.empty()) Add(f, Finding::INFO, wp, "does nothing yet: give it an action or a channel it sets");
 				if (!w.action.empty() && !def.FindAction(w.action)) Add(f, Finding::ERROR, wp + "/action", "no action \"" + w.action + "\"");
 				if (!w.sets.empty()) {
 					std::string why;
