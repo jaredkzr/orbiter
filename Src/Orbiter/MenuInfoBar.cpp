@@ -18,12 +18,25 @@
 #include "Dialogs.h"
 #include "DlgMenuCfg.h"
 #include "Log.h"
+#include "Pane.h" // [panels]
+#include "Panel2D.h" // [panels]
 
 // =======================================================================
 // Externs
 
 extern Orbiter *g_pOrbiter;
 extern Camera *g_camera;
+extern Pane *g_pane; // [panels]
+
+// [panels] A 2D panel attached to the top of the screen is shown (an
+// overhead panel): the menu bar and the info bars hide themselves over it,
+// as the menu bar does over the HUD, until the pointer reaches them
+static bool OverTopPanel ()
+{
+	if (!g_camera || g_camera->IsExternal() || oapiCockpitMode() != COCKPIT_PANELS || !g_pane) return false;
+	Panel2D *p = g_pane->GetPanel2D();
+	return p && p->AttachedTop() && p->ScreenTop() < 120.0;
+}
 
 namespace {
 	float g_menuBottom = 0.0f;  // the menu bar's lower edge this frame (screen; 0: none)
@@ -343,6 +356,7 @@ public:
 	int MenuMode() const {
 		if (prm.MenuMode == 0 && !g_camera->IsExternal() && oapiCockpitMode() != COCKPIT_VIRTUAL && oapiGetHUDMode() != HUD_NONE)
 			return 2;
+		if (prm.MenuMode == 0 && OverTopPanel()) return 2; // [panels]
 		return prm.MenuMode;
 	}
 
@@ -670,7 +684,7 @@ const float OPACITY_NONE = 0.001f;
 void AnimateOpacity(float &animStateOpacity)
 {
 	CFG_UIPRM &prm = g_pOrbiter->Cfg()->CfgUIPrm;
-	if(prm.InfoMode == 0) { // show
+	if(prm.InfoMode == 0 && !OverTopPanel()) { // show ([panels] auto-hide over an overhead panel)
 		animStateOpacity = 1.0f;
 		return;
 	}

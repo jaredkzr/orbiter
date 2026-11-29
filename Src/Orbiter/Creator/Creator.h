@@ -40,6 +40,10 @@ namespace creator {
 	/// hangar (the flight menu says so)
 	bool FlightFromHangar ();
 
+	/// [cockpit] A session is ending: a hangar flight's MFDs (modes and settings) are kept,
+	/// and the next flight from the hangar starts with them (the first: Orbit and Surface)
+	void KeepMfds ();
+
 	/// The class edited last ("" none): the launchpad's page selects it
 	const std::string &LastClass ();
 

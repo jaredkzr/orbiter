@@ -1,0 +1,174 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// [guided] The guide's steps and conditions (GuideModel.h).
+
+#include "GuideModel.h"
+#include "Kit.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace creator {
+namespace guide {
+
+using vdef::json;
+using vdef::VesselDef;
+
+namespace {
+	// what the ship's kit parts are: by their type's category and what it makes
+	struct KitView {
+		bool any = false, command = false, tank = false, engine = false, steer = false, stand = false, joint = false;
+	};
+	KitView Look (const VesselDef &def, const kit::Catalogue *cat)
+	{
+		KitView k;
+		if (!cat) return k;
+		for (const vdef::Part &p : def.parts) {
+			const kit::Type *t = cat->Find (kit::KitType (def, p.id));
+			if (!t) continue;
+			k.any = true;
+			std::string c = t->category;
+			std::transform (c.begin (), c.end (), c.begin (), ::tolower);
+			const json &mk = t->data.contains ("makes") && t->data["makes"].is_object () ? t->data["makes"] : json::object ();
+			if (c == "command") k.command = true;
+			if (mk.contains ("tank") || c == "tanks") k.tank = true;
+			if (c == "engines" || mk.contains ("thruster")) k.engine = true;
+			if (mk.contains ("surface") || mk.contains ("airfoil") || (c == "thrusters")) k.steer = true;
+			if (mk.contains ("touchdown")) k.stand = true;
+			if (mk.contains ("joint")) k.joint = true;
+		}
+		return k;
+	}
+	bool AnyRcs (const VesselDef &def)
+	{
+		for (const auto &g : def.groups.rcs) if (!g.second.empty ()) return true;
+		return false;
+	}
+	bool Gimbal (const VesselDef &def)
+	{
+		for (const auto &t : def.thrusters) if (t.extra.contains ("gimbal")) return true;
+		return false;
+	}
+	std::string Fmt (const char *f, double x) { char b[128]; snprintf (b, sizeof (b), f, x); return b; }
+}
+
+std::string Title (const VesselDef &def, const kit::Catalogue *cat)
+{
+	return Look (def, cat).any || def.parts.empty () ? "Building from parts" : "A ship from a mesh";
+}
+
+std::vector<Step> Steps (const VesselDef &def, const kit::Catalogue *cat, const Facts &f)
+{
+	std::vector<Step> s;
+	KitView k = Look (def, cat);
+	bool kitShip = k.any || def.parts.empty ();
+	bool engines = !def.thrusters.empty () && !def.tanks.empty () && (!def.groups.main.empty () || !def.groups.hover.empty ());
+	bool steer = AnyRcs (def) || !def.aero.surfaces.empty () || Gimbal (def);
+	bool panels = def.cockpit.extra.contains ("panels") && def.cockpit.extra["panels"].is_array () && !def.cockpit.extra["panels"].empty ();
+	bool staged = f.staged || def.extra.contains ("sequence") || def.extra.contains ("stack"); // (a stack: kit decouplers alone make none yet)
+	bool sequence = def.extra.contains ("sequence") && def.extra["sequence"].is_array () && !def.extra["sequence"].empty ();
+	auto add = [&](const char *id, const std::string &title, const std::string &text, int where, bool done, bool optional = false) {
+		Step st;
+		st.id = id; st.title = title; st.text = text; st.where = where; st.done = done; st.optional = optional;
+		s.push_back (st);
+	};
+	if (kitShip) {
+		add ("crew", "A place for the crew, or a probe core",
+			"Pick a pod or a probe core in the bin (Command) and click in the view: the first part is the root of the ship.", BUILD, k.command);
+		add ("propulsion", "Tanks and engines",
+			"Pick a tank: it snaps under the pod. Then an engine: it snaps under the tank, burns from it and joins the main engines. "
+			"[ and ] step a part through its sizes; a second tank stacks under the first.", BUILD, k.tank && k.engine && engines);
+		add ("steer", "Something to steer with",
+			"In air, fins (pick x4 for four at once); in space, RCS blocks (x4). The editor makes the attitude groups from them. "
+			"An engine that gimbals steers too.", BUILD, steer);
+		if (f.twr > 0 && f.twr < 1.3 && k.engine)
+			add ("push", "More push at lift-off",
+				"Thrust is only " + Fmt ("%.2f", f.twr) + " times the weight: it will climb slowly and waste fuel. "
+				"A bigger engine, a smaller tank, or boosters on the sides help: pick one and click a side node; its twin goes on the other side.",
+				BUILD, f.twr >= 1.3, true);
+		if (!k.stand)
+			add ("stand", "Something to stand on (optional)",
+				"Legs or wheels, if it should land again. A rocket can do without: it stands on the launch stand on the pad.", BUILD, k.stand, true);
+		if (staged)
+			add ("stages", "Set up the stages",
+				"The stages are made from the decouplers and the sequence from them. Read it in Stages, then Run the sequence in the orbit "
+				"hangar to watch the pieces part.", STAGES, sequence);
+	} else {
+		add ("engines", "Engines and a tank",
+			"In Systems: thrusters on the mesh (Place on mesh), a tank they burn from, and the main group. Checks' Fix it does some of it.",
+			SYSTEMS, engines);
+		add ("stand", "Something to stand on",
+			"Touchdown points: Gear, From the mesh (or Fix it in Checks).", SYSTEMS, !def.gear.sets.empty ());
+		add ("steer", "Something to steer with",
+			"Attitude thrusters: Groups, Auto RCS fills the twelve groups from the thrusters. Or control surfaces for flying in air.", SYSTEMS, steer);
+	}
+	add ("fly", "Fly it",
+		"Fly, then where it starts (from the pad for a rocket). Space runs the next stage. Every flight is recorded; Back to the hangar shows its report.",
+		NONE, f.flights >= 1);
+	add ("again", "Change one thing and fly again",
+		"Flights shows the report: how high, how fast, where the fuel went. Change one thing (a bigger tank), then Fly again: "
+		"the report compares the two flights.", FLIGHTS, f.flights >= 2);
+	add ("cockpit", "A look at the cockpit (optional)",
+		panels ? "The ship has a panel: in flight F8 shows it. In Cockpit, drag a gauge on and tie it to a tank."
+		       : "In Cockpit, + Panel: drag a dial on and tie it to a tank. In flight F8 shows the panel.", COCKPIT, panels, true);
+	std::set<std::string> sk = Skipped (def);
+	for (Step &st : s) st.skipped = sk.count (st.id) > 0;
+	return s;
+}
+
+int Current (const std::vector<Step> &steps)
+{
+	for (size_t i = 0; i < steps.size (); i++) if (!steps[i].done && !steps[i].skipped) return (int)i;
+	return -1;
+}
+
+// ---- kept with the ship ------------------------------------------------------------
+
+namespace {
+	const json *Guide (const VesselDef &def)
+	{
+		auto it = def.meta.extra.find ("guide");
+		return it != def.meta.extra.end () && it->is_object () ? &*it : nullptr;
+	}
+	json &GuideW (VesselDef &def)
+	{
+		if (!def.meta.extra.contains ("guide") || !def.meta.extra["guide"].is_object ()) def.meta.extra["guide"] = json::object ();
+		return def.meta.extra["guide"];
+	}
+}
+
+std::set<std::string> Skipped (const VesselDef &def)
+{
+	std::set<std::string> r;
+	if (const json *g = Guide (def))
+		if (g->contains ("skipped") && (*g)["skipped"].is_array ())
+			for (const json &x : (*g)["skipped"]) if (x.is_string ()) r.insert (x.get<std::string> ());
+	return r;
+}
+
+bool Hidden (const VesselDef &def)
+{
+	const json *g = Guide (def);
+	return g && g->value ("hidden", false);
+}
+
+void Skip (VesselDef &def, const std::string &id, bool skip)
+{
+	std::set<std::string> s = Skipped (def);
+	if (skip) s.insert (id); else s.erase (id);
+	json &g = GuideW (def);
+	if (s.empty ()) g.erase ("skipped");
+	else g["skipped"] = json (std::vector<std::string> (s.begin (), s.end ()));
+	if (g.empty ()) def.meta.extra.erase ("guide");
+}
+
+void Hide (VesselDef &def, bool hide)
+{
+	json &g = GuideW (def);
+	if (hide) g["hidden"] = true; else g.erase ("hidden");
+	if (g.empty ()) def.meta.extra.erase ("guide");
+}
+
+} // namespace guide
+} // namespace creator

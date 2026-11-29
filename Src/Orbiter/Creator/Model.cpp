@@ -274,13 +274,13 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 		out.push_back ({ l, msg, x.path });
 	}
 	Figures fg = ComputeFigures (def, autoInertia);
-	auto add = [&](Check::Level l, const std::string &t, const std::string &p) { out.push_back ({ l, t, p }); };
+	auto add = [&](Check::Level l, const std::string &t, const std::string &p, const char *fix = "") { out.push_back ({ l, t, p, fix }); }; // ([guided] fix)
 
 	if (def.thrusters.empty()) add (Check::TIP, "No engines yet: add a thruster (Thrusters, +)", "thrusters");
 	else {
-		if (def.groups.main.empty() && def.groups.hover.empty()) add (Check::TIP, "No main or hover engines: put a thruster in the main group", "groups/main");
-		if (def.tanks.empty()) add (Check::ERROR, "No tanks: the engines have nothing to burn", "tanks");
-		if (def.groups.rcs.empty()) add (Check::TIP, "No attitude thrusters (RCS): Groups, Auto RCS fills them from the thrusters", "groups/rcs");
+		if (def.groups.main.empty() && def.groups.hover.empty()) add (Check::TIP, "No main or hover engines: put a thruster in the main group", "groups/main", "main-group");
+		if (def.tanks.empty()) add (Check::ERROR, "No tanks: the engines have nothing to burn", "tanks", "add-tank");
+		if (def.groups.rcs.empty()) add (Check::TIP, "No attitude thrusters (RCS): Groups, Auto RCS fills them from the thrusters", "groups/rcs", "auto-rcs");
 	}
 	if (fg.hasHover && fg.twrHover < 1.0)
 		add (Check::WARNING, "The hover engines cannot lift it on Earth (thrust/weight " + std::to_string (fg.twrHover).substr (0, 4) + ")", "groups/hover");
@@ -320,14 +320,14 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 	}
 	partsaero::Balance bal = partsaero::Check (def, autoInertia); // [shape-edit] the balance check ("From the parts")
 	if (bal.valid) {
-		if (bal.state == "unstable") add (Check::WARNING, bal.text + " (Balance it for me: Aerodynamics)", "aero/balance");
+		if (bal.state == "unstable") add (Check::WARNING, bal.text + " (Balance it for me: Aerodynamics)", "aero/balance", "balance");
 		else if (bal.state == "marginal") add (Check::TIP, bal.text, "aero/balance");
 	} else if (fg.hasCol && fg.colMargin < 0)
 		add (Check::WARNING, "The lift acts ahead of the CG: unstable in pitch (move the wings' reference aft, or the CG forward)", "aero");
 
 	if (def.aero.airfoils.empty())
-		add (Check::TIP, "No aerodynamics: it will not fly in air (Aerodynamics: choose a model)", "aero");
-	if (def.gear.sets.empty()) add (Check::TIP, "No touchdown points: it rests on Orbiter's default three (Gear, From the mesh)", "gear");
+		add (Check::TIP, "No aerodynamics: it will not fly in air (Aerodynamics: choose a model)", "aero", "aero-shape");
+	if (def.gear.sets.empty()) add (Check::TIP, "No touchdown points: it rests on Orbiter's default three (Gear, From the mesh)", "gear", "gear-hulls");
 	else {
 		// the first set without a condition is the one it stands on: the CG
 		// over its footprint (the first three points)?
@@ -345,12 +345,12 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 			double d1 = sgn (fg.cg, a, b), d2 = sgn (fg.cg, b, c), d3 = sgn (fg.cg, c, a);
 			bool neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
 			if (area > 1e-6 && neg && pos)
-				add (Check::WARNING, "The CG is outside touchdown points 1, 2 and 3: it tips over on the ground", "gear/sets/" + s->id);
+				add (Check::WARNING, "The CG is outside touchdown points 1, 2 and 3: it tips over on the ground", "gear/sets/" + s->id, s->extra.contains ("from") ? "" : "gear-hulls");
 		}
 	}
 	if (def.docks.empty()) add (Check::TIP, "No docking port", "docks");
-	if (!def.cockpit.cameraPos) add (Check::TIP, "No cockpit camera: the cockpit view is at the CG", "cockpit");
-	if (def.meta.thumbnail.empty()) add (Check::TIP, "No picture yet: taken with the next Save", "meta/thumbnail");
+	if (!def.cockpit.cameraPos && !def.cockpit.extra.contains ("views")) add (Check::TIP, "No cockpit camera: the cockpit view is at the CG", "cockpit", "camera"); // ([cockpit] views: the first is the camera)
+	if (def.meta.thumbnail.empty()) add (Check::TIP, "No picture yet: taken with the next Save", "meta/thumbnail", "picture");
 
 	std::stable_sort (out.begin(), out.end(), [](const Check &a, const Check &b) { return a.level < b.level; });
 	return out;

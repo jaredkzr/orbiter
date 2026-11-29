@@ -494,6 +494,8 @@ protected:
 	static int oapi_VC_registerHUD(lua_State* L);
 	static int oapi_VC_registermfd(lua_State* L);
 	static int oapi_cockpit_mode(lua_State* L);
+	static int oapi_set_panel(lua_State* L); // [panels]
+	static int oapi_ui_anchor(lua_State* L); // [panels]
 	static int oapi_render_hud(lua_State* L);
 	static int oapi_get_hudintensity(lua_State* L);
 	static int oapi_set_hudintensity(lua_State* L);

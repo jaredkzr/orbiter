@@ -321,3 +321,18 @@ what it did): a winged ship's main wing slides aft along its hull to a 5 %
 margin, then the tail grows (up to 1.6 times), the fin for yaw; a finned
 rocket's fins go to the aft end, then grow; otherwise it says what is still
 missing.
+
+## Default panels (design 5, M10) [cockpit]
+
+A command part whose type file has `makes.panel: {"panel": "<mount>",
+"layout": "<name>"}` brings a default 2D panel. The layout is taken from
+the kit's `panels.json` (`{"layouts": {"default": {...}}}`, beside
+`kit.json`, which the kit's tooling writes, so the layouts live apart). A
+layout is a panel as in `cockpit.panels` (Doc/VesselDef.md), its size in
+panel units. The kit model places it on the part's mount rectangle
+(`panels[]` of the size entry, by id): its `mmPerUnit` comes from the
+rectangle's width. The panel hangs below the view `pilot` and carries
+`"from": "<part>"`. The stock default layout uses generic channels only,
+which every ship has: the MFDs, the attitude ball, altitude, vertical
+speed, delta-v, the orbit, the main engines, the autopilot modes and the
+RCS mode. The pod, the lander cabin and the cockpit nose all name it.

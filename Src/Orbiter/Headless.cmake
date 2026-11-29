@@ -120,6 +120,8 @@ set(headless_src
 	VesselDefStack.cpp # [stacks]
 	StandHold.cpp # [stages] (a ship held on a launch stand)
 	VesselStack.cpp # [stacks]
+	VesselDefCockpit.cpp # [panels]
+	GenericPanel.cpp # [panels]
 	Vesselbase.cpp
 	Vesselstatus.cpp
 # Surface base classes
@@ -259,6 +261,13 @@ list(APPEND creator_src
 	# [flights] the Flights workbench (design 5, M8)
 	Creator/FlightsModel.cpp
 	Creator/FlightsUI.cpp
+	# [cockpit] the Cockpit workbench (design 5, M10)
+	Creator/CockpitModel.cpp
+	Creator/CockpitUI.cpp
+	# [guided] the Guided level: the guide, plain words (design 5, M11)
+	Creator/GuideModel.cpp
+	Creator/GuideUI.cpp
+	Creator/PlainWords.cpp
 )
 list(APPEND headless_src ${creator_src})
 
@@ -324,6 +333,7 @@ configure_file(about.hpp.in about.hpp @ONLY)
 set_source_files_properties(VesselDef.cpp VesselDefExpr.cpp VesselDefExport.cpp VesselDefAero.cpp GenericVessel.cpp GenericParts.cpp GenericBehaviour.cpp
 	${PLATFORM_DIR}/posix/ScenarioBuilder.cpp
 	VesselDefLogic.cpp GenericVesselLogic.cpp VesselDefFx.cpp VesselFx.cpp VesselDefStack.cpp VesselStack.cpp
+	VesselDefCockpit.cpp GenericPanel.cpp # [panels]
 	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 # [creator] (the editor works on vessel definitions)
 set_source_files_properties(${creator_src}

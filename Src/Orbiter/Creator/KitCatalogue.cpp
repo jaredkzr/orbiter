@@ -112,6 +112,12 @@ bool Catalogue::Load (const std::string &root, std::vector<std::string> *problem
 		if (fs::exists (kd / "kit.json", ec)) {
 			if (!ReadJson (kd / "kit.json", kj, err)) { if (problems) problems->push_back (err); kj = json::object (); }
 		}
+		// [cockpit] the kit's panel layouts (pods' default panels): panels.json beside kit.json
+		if (fs::exists (kd / "panels.json", ec)) {
+			json pj;
+			if (ReadJson (kd / "panels.json", pj, err) && pj.contains ("layouts")) kj["panelLayouts"] = pj["layouts"];
+			else if (problems) problems->push_back (err.empty () ? (kd / "panels.json").string () + ": no layouts" : err);
+		}
 		AddKit (kid, kj);
 		std::vector<fs::path> files;
 		for (const auto &e : fs::directory_iterator (kd, ec))

@@ -5,6 +5,7 @@
 // (see VesselDefExpr.h).
 
 #include "VesselDefExpr.h"
+#include "VesselDefCockpit.h" // [panels] (nav:<mode>)
 #include "VesselDefStack.h" // [stacks]
 #include "VesselDef.h"
 #include <algorithm>
@@ -267,9 +268,10 @@ bool CheckChannel (const VesselDef &def, const std::string &name, std::string &w
 {
 	if (int r = stack::CheckChannel(def, name, why); r >= 0) return r != 0; // [stacks] stack:<member>.<channel>, stage:step
 	for (int i = 0; FLIGHT_CHANNELS[i]; i++) if (name == FLIGHT_CHANNELS[i]) return true;
+	if (name == "rcsmode") return true; // [panels] the RCS mode: 0 off, 1 rotation, 2 translation (settable)
 	size_t c = name.find(':');
 	if (c == std::string::npos) {
-		why = "unknown channel \"" + name + "\" (anim:, switch:, state:, thruster:, group:, tank:, dock:, part:<id>, or landed, contact, dynp, alt, mach, airspeed, groundspeed, aoa, vspeed, pitch, bank, heading, load, loadz, apoapsis, periapsis, met, dv)";
+		why = "unknown channel \"" + name + "\" (anim:, switch:, state:, thruster:, group:, tank:, dock:, part:<id>, nav:<mode>, or rcsmode, landed, contact, dynp, alt, mach, airspeed, groundspeed, aoa, vspeed, pitch, bank, heading, load, loadz, apoapsis, periapsis, met, dv)";
 		return false;
 	}
 	std::string kind = name.substr(0, c), id = name.substr(c + 1);
@@ -281,7 +283,10 @@ bool CheckChannel (const VesselDef &def, const std::string &name, std::string &w
 	else if (kind == "tank") found = def.FindTank(id) != nullptr;
 	else if (kind == "dock") { for (const auto &d : def.docks) if (d.id == id) found = true; }
 	else if (kind == "part") found = def.FindPart(id) != nullptr; // [m0] 1 while attached
-	else if (kind == "group") {
+	else if (kind == "nav") { // [panels] a navigation mode, 1 while on (settable)
+		if (!cockpit::NavMode(id)) { why = "unknown navigation mode \"" + id + "\" (killrot, hlevel, prograde, retrograde, normal, antinormal, holdalt)"; return false; }
+		found = true;
+	} else if (kind == "group") {
 		if (id == "main" || id == "retro" || id == "hover") found = true;
 		for (const char *g : RCS_GROUPS) if (id == g) found = true;
 		for (const auto &u : def.groups.user) if (id == u.first) found = true;

@@ -11,6 +11,7 @@
 
 #include "Hangar.h"
 #include "Stages.h" // [stages]
+#include "GuideUI.h" // [guided]
 #include "KitSession.h" // [catalogue]
 #include "Build.h" // [build]
 #include "FlightsUI.h" // [flights]
@@ -107,10 +108,13 @@ void HangarDlg::Display ()
 	stages::DrawRail (lay);
 	if (stages::GetBench () == stages::SYSTEMS) { DrawOutliner (); DrawInspector (); }
 	else stages::DrawBench (lay);
-	DrawFigures ();
-	DrawHoldBar ();
-	DrawViewBar (); // [m0]
+	if (stages::GetBench () != stages::COCKPIT) { // [cockpit] (its bench covers the view)
+		DrawFigures ();
+		DrawHoldBar ();
+		DrawViewBar (); // [m0]
+	}
 	DrawChecks ();
+	guideui::Draw (lay); // [guided] the guide card (Guided level)
 	if (flyOpen) DrawFly ();
 	kit::DrawOffer (ds); // [catalogue]
 	if (h.confirmLeave) DrawLeave ();
@@ -465,6 +469,12 @@ void HangarDlg::DrawChecks ()
 	if (n[1]) { snprintf (b, sizeof(b), "%d warning%s", n[1], n[1] > 1 ? "s" : ""); ui::Badge (b, ui::CAUTION); ImGui::SameLine (); }
 	if (n[2]) { snprintf (b, sizeof(b), "%d tip%s", n[2], n[2] > 1 ? "s" : ""); ui::Badge (b, ui::TEXT_DIM); ImGui::SameLine (); }
 	if (!n[0] && !n[1]) { ui::Badge ("Ready to fly", ui::SUCCESS); ImGui::SameLine (); }
+	if (!stages::Full () && guide::Hidden (h.doc.def) && !h.doc.readOnly) { // [guided] (the guide hidden: shown again from here)
+		if (ui::SecondaryButton (ICON_LC_COMPASS "  Guide")) { guide::Hide (h.doc.def, false); Edited (); }
+		uianchor::SetItem ("guide.unhide");
+		ImGui::SameLine ();
+	}
+	guideui::ChecksLine (); // [guided] (Stages, Cockpit: the guide's line)
 	ImGui::SetCursorPosX (ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight ());
 	ImGui::SetCursorPosY (ImGui::GetCursorPosY () - ui::Px (4));
 	if (ui::IconButton (checksOpen ? ICON_LC_CHEVRON_DOWN : ICON_LC_CHEVRON_UP, checksOpen ? "Hide the list" : "Show the list")) checksOpen = !checksOpen;
@@ -481,6 +491,13 @@ void HangarDlg::DrawChecks ()
 			if (ui::ListRow ("##chk", icon[c.level], c.text.c_str(), c.path.c_str(), s.kind != Kind::NONE && s == h.sel, nullptr, col[c.level]))
 				h.sel = s;
 			uianchor::SetItem (("hangar.check." + std::to_string (i)).c_str());
+			if (!c.fix.empty () && !stages::Full () && !h.doc.readOnly) { // [guided] the check's Fix it
+				ImGui::Indent (ui::Px (34));
+				std::string fl = std::string (ICON_LC_WAND_SPARKLES "  Fix it: ") + FixWords (c.fix);
+				if (ui::SecondaryButton (fl.c_str ())) ApplyFix (c.fix);
+				uianchor::SetItem (("hangar.fix." + c.fix).c_str());
+				ImGui::Unindent (ui::Px (34));
+			}
 			ImGui::PopID ();
 		}
 		if (h.checks.empty ()) ui::TextDim ("Nothing to say: it is ready to fly.");

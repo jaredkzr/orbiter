@@ -11,7 +11,10 @@
 #include "Hangar.h"
 #include "Stages.h" // [stages]
 #include "KitSession.h" // [catalogue]
+#include "PartsAero.h" // [guided] (Fix it: Balance it for me)
+#include "Kit.h" // [guided]
 #include "Build.h" // [build]
+#include "CockpitUI.h" // [cockpit]
 #include "FlightsUI.h" // [flights]
 #include "Orbiter.h"
 #include "Vessel.h"
@@ -28,12 +31,15 @@
 #include "TimeData.h"
 #include "Util.h"
 #include "FlightLog.h" // [flightlog]
+#include "Pane.h" // [cockpit] (the MFDs a flight ends with)
+#include "Mfd.h" // [cockpit]
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <memory>
 #include <sstream>
 
@@ -44,6 +50,7 @@ extern PlanetarySystem *g_psys;
 extern Vessel *g_focusobj;
 extern TimeData td;
 extern Camera *g_camera;
+extern Pane *g_pane; // [cockpit]
 
 namespace creator {
 
@@ -692,6 +699,80 @@ bool GearFromHulls (vdef::TouchdownSet &s)
 	return true;
 }
 
+// [guided] the checks' "Fix it"
+const char *FixWords (const std::string &fix)
+{
+	if (fix == "main-group") return "Put the engines that push forward in the main group";
+	if (fix == "add-tank") return "Add a tank and feed the engines from it";
+	if (fix == "auto-rcs") return "Make the attitude groups from the thrusters (Auto RCS)";
+	if (fix == "balance") return "Balance it for me";
+	if (fix == "aero-shape") return "Aerodynamics from the ship's shape";
+	if (fix == "gear-hulls") return "Touchdown points from the ship's shape";
+	if (fix == "camera") return "A cockpit camera near the nose";
+	if (fix == "picture") return "Take the picture now";
+	return "Fix it";
+}
+
+bool ApplyFix (const std::string &fix)
+{
+	Hangar &h = H();
+	vdef::VesselDef &d = h.doc.def;
+	if (h.doc.readOnly) { Status ("An example ship: Duplicate it to change it", true); return false; }
+	std::string said;
+	if (fix == "main-group") {
+		std::set<std::string> rcs;
+		for (const auto &g : d.groups.rcs) rcs.insert (g.second.begin (), g.second.end ());
+		std::vector<std::string> fwd;
+		for (const auto &t : d.thrusters) {
+			if (rcs.count (t.id) || std::find (d.groups.hover.begin (), d.groups.hover.end (), t.id) != d.groups.hover.end ()) continue;
+			double n = std::sqrt (t.dir[0] * t.dir[0] + t.dir[1] * t.dir[1] + t.dir[2] * t.dir[2]);
+			if (n > 0 && t.dir[2] / n > 0.5) fwd.push_back (t.id);
+		}
+		if (fwd.empty ()) { Status ("No thruster pushes forward (+z): place one, or turn it", true); return false; }
+		d.groups.main = fwd;
+		said = std::to_string (fwd.size ()) + " engine" + (fwd.size () > 1 ? "s" : "") + " in the main group";
+	} else if (fix == "add-tank") {
+		vdef::Tank t;
+		t.id = NewId (d, Kind::TANK, "main");
+		Figures fg = ComputeFigures (d, AutoInertia ());
+		t.capacity = std::max (100.0, std::round (fg.dry * 0.5 / 10) * 10);
+		d.tanks.push_back (t);
+		int n = 0;
+		for (auto &th : d.thrusters) if (th.tank.empty ()) { th.tank = t.id; n++; }
+		char b[128];
+		snprintf (b, sizeof (b), "A tank of %.0f kg, feeding %d thruster%s", t.capacity, n, n == 1 ? "" : "s");
+		said = b;
+	} else if (fix == "auto-rcs") {
+		int n = AutoRcs (d, AutoInertia ());
+		if (n <= 0) { Status ("No thrusters to make attitude groups from: add some (Thrusters, +)", true); return false; }
+		said = "Attitude groups made from the thrusters";
+	} else if (fix == "balance") {
+		if (!partsaero::BalanceForMe (d, kit::Installed (), said, AutoInertia ())) { Status (said, true); return false; }
+	} else if (fix == "aero-shape") {
+		return AeroFromShape ();
+	} else if (fix == "gear-hulls") {
+		vdef::TouchdownSet *s = nullptr;
+		for (auto &g : d.gear.sets) if (g.when.empty () || g.when == "default") { s = &g; break; }
+		vdef::TouchdownSet made;
+		made.id = s ? s->id : "gear";
+		if (!GearFromHulls (made)) { Status ("The ship has no shape to stand on yet", true); return false; }
+		if (s) *s = made; else d.gear.sets.push_back (made);
+		said = "Touchdown points from the ship's shape";
+	} else if (fix == "camera") {
+		Vector lo, hi;
+		if (!ShipBox (lo, hi)) { Status ("The ship has no shape yet", true); return false; }
+		d.cockpit.cameraPos = Vec3{ 0.5 * (lo.x + hi.x), lo.y + 0.75 * (hi.y - lo.y), lo.z + 0.85 * (hi.z - lo.z) };
+		d.cockpit.cameraDir = Vec3{ 0, 0, 1 };
+		said = "A cockpit camera near the nose (Systems: Cockpit camera moves it)";
+	} else if (fix == "picture") {
+		TakePicture (true);
+		return true;
+	} else return false;
+	Edited ();
+	Status (said);
+	return true;
+}
+
 bool PickMesh (const Vector &org, const Vector &dir, Vector &hit, Vector &normal)
 {
 	const Geometry &g = Geo ();
@@ -820,6 +901,25 @@ bool Waterline (Vector &n, double &d)
 // =======================================================================
 // Flights
 
+// [cockpit] The MFDs a flight from the hangar starts with: as the pilot last had them (KeepMfds),
+// else Orbit on the left and Surface on the right (as a ship's glass cockpit and panel MFDs show)
+namespace { std::string &KeptMfds () { static std::string s; return s; } }
+
+std::string FlightMfds ()
+{
+	if (!KeptMfds ().empty ()) return KeptMfds ();
+	return "BEGIN_MFD Left\n  TYPE Orbit\nEND_MFD\n\nBEGIN_MFD Right\n  TYPE Surface\nEND_MFD\n\n";
+}
+
+void KeepMfds ()
+{
+	if (!FlightFromHangar () || !g_pane) return;
+	std::ostringstream o;
+	for (int i = 0; i < 2; i++) // (the left and right MFDs: the glass cockpit's and a panel's)
+		if (Instrument *in = g_pane->MFD (i)) { in->Write (o); o << "\n"; }
+	if (!o.str ().empty ()) KeptMfds () = o.str ();
+}
+
 bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, int where, double fuel, std::string &rel, std::string &err)
 {
 	std::error_code ec;
@@ -841,6 +941,7 @@ bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, i
 	  << "BEGIN_ENVIRONMENT\n  System Sol\n  Date MJD " << std::to_string (orbit ? ORBIT_MJD : HANGAR_MJD) << "\n" << scriptLine << "END_ENVIRONMENT\n\n"
 	  << "BEGIN_FOCUS\n  Ship " << cls << "\nEND_FOCUS\n\n"
 	  << "BEGIN_CAMERA\n  TARGET " << cls << "\n  MODE Extern\n  POS 2.60 " << VIEW_PHI << " 20.00\n  TRACKMODE TargetRelative\n  FOV 50.00\nEND_CAMERA\n\n"
+	  << FlightMfds () // [cockpit] (working MFDs: the last flight's, else Orbit and Surface)
 	  << "BEGIN_SHIPS\n";
 	// [stages] from the pad: on the launch stand, as the pad hangar shows it (StandHold.h: held until it lifts)
 	const std::string stand = cls + "-LaunchStand";
@@ -969,6 +1070,7 @@ bool Orbiter::RunHangar ()
 	}
 	Dlg ().reset ();
 	build::Close (); // [build] (the bin's pictures)
+	cockpitui::Close (); // [cockpit] (the bench's picture)
 	bBackdrop = false;
 	h.inSession = false;
 	h.ship = nullptr;

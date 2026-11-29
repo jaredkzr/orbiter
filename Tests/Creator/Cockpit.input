@@ -1,0 +1,85 @@
+# [cockpit] Creator mode's Cockpit workbench (Src/Orbiter/Creator/CockpitUI.cpp, design 5 M10): a ship
+# with no panel (Tests/Creator/CockpitShip) gets one; a dial is dragged on from the palette and bound to
+# the main tank, a switch to the gear action. Try it: the dial reads the held ship's tank, the switch runs
+# the gear. Saved (the file has the panel), flown from the runway: F8 goes from the glass cockpit to the
+# panel, whose dial reads the tank, and whose MFD shows the Orbit mode.
+timeout 60
+waitfor @hangar.rail.Cockpit
+wait 30
+click @hangar.rail.Cockpit
+waitfor @cockpit.addpanel
+wait 5
+click @cockpit.addpanel
+waitfor @cockpit.palette.dial
+wait 10
+
+# drag a dial on and bind it to the main tank
+drag @cockpit.palette.dial @cockpit.bench.tl+300,150 20
+waitfor @cockpit.w.dial
+wait 10
+click @cockpit.value
+waitfor "@ui:Propellant in main"
+click "@ui:Propellant in main"
+wait 20
+
+# a switch for the gear
+drag @cockpit.palette.switch @cockpit.bench.tl+600,250 20
+waitfor @cockpit.w.switch
+wait 10
+click @cockpit.does
+waitfor "@ui:Landing gear"
+click "@ui:Landing gear"
+wait 20
+
+# an MFD (its slot: the left)
+drag @cockpit.palette.mfd @cockpit.bench.tl+1000,140 20
+waitfor @cockpit.w.mfd
+wait 10
+
+# Try it: live against the held ship
+click @cockpit.tryit
+wait 10
+lua at2 = math.atan2 or math.atan
+lua function off (a, f) return math.abs ((a - (225 - 270 * f) + 540) % 360 - 180) end
+lua function needle (pre) local nx, ny = oapi.ui_anchor (pre .. ".needle"); local cx, cy = oapi.ui_anchor (pre); if not nx or not cx then return 999 end; return math.deg (at2 (cy - ny, nx - cx)) end
+lua vessel.get_focusinterface ():set_channel ("tank:main", 0.4)
+wait 10
+lua a = needle ("cockpit.w.dial"); check ("bench dial", off (a, 0.4) < 2, string.format ("needle at %.1f deg for 40 percent", a))
+lua check ("gear up", vessel.get_focusinterface ():get_channel ("anim:gear") < 0.01, "gear not up")
+click @cockpit.w.switch.up
+wait 80
+lua g = vessel.get_focusinterface ():get_channel ("anim:gear"); check ("try it: gear", g > 0.99, string.format ("gear %.2f", g))
+
+# Save: the panel is in the file
+click @hangar.save
+wait 60
+lua function def () local f = io.open ("TestVessels/CockpitShip/vessel.def", "r"); local t = f and f:read ("*a") or ""; if f then f:close () end; return t end
+lua t = def (); check ("saved", t:find ('"panels"', 1, true) ~= nil and t:find ('tank:main * 100', 1, true) ~= nil and t:find ('"action": "gear"', 1, true) ~= nil, "the panel is not in the file")
+
+# fly it from the runway: F8 shows the panel, its dial reading the tank
+click @hangar.fly
+waitfor "@hangar.fly.Runway"
+click "@hangar.fly.Runway"
+click @hangar.fly.go
+wait 60
+lua v = vessel.get_focusinterface ()
+# (a new session: a new interpreter)
+lua at2 = math.atan2 or math.atan
+lua function off (a, f) return math.abs ((a - (225 - 270 * f) + 540) % 360 - 180) end
+lua function needle (pre) local nx, ny = oapi.ui_anchor (pre .. ".needle"); local cx, cy = oapi.ui_anchor (pre); if not nx or not cx then return 999 end; return math.deg (at2 (cy - ny, nx - cx)) end
+lua check ("flight", v:get_classname () == "CockpitShip", v:get_classname ())
+lua oapi.set_cameramode ({mode = "cockpit", cockpitmode = "generic"})
+wait 20
+lua v:set_channel ("tank:main", 0.7)
+click 1280,160
+wait 5
+key F8
+wait 30
+lua check ("F8: the panel", oapi.cockpit_mode () == COCKPIT.PANELS, string.format ("cockpit mode %d", oapi.cockpit_mode ()))
+waitfor @panel.dial.needle
+wait 5
+lua a = needle ("panel.dial"); check ("flight dial", off (a, 0.7) < 2, string.format ("needle at %.1f deg for 70 percent", a))
+# the panel's MFD comes up working: Orbit (the first flight's left MFD; the panel has no right one)
+waitfor @mfd0.tl
+lua l = oapi.get_mfdmode (MFDID.LEFT); check ("panel MFD", l == 1, string.format ("left MFD mode %s", tostring (l)))
+exit

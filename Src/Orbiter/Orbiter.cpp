@@ -972,6 +972,7 @@ void Orbiter::CloseSession ()
 	DWORD i;
 
 	creator::flightlog::SessionEnding (); // [flightlog] (a hangar flight's log is finished)
+	creator::KeepMfds (); // [cockpit] (a hangar flight's MFD modes, for the next flight)
 	if (replay) replay->Exit (); // (the live state is saved)
 	bSession = false;
 	if (m_audio) m_audio->EndSession ();
