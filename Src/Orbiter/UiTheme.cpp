@@ -366,8 +366,9 @@ void Badge (const char *text, Colour c)
 	ImVec2 p = ImGui::GetCursorScreenPos ();
 	ImDrawList *dl = ImGui::GetWindowDrawList ();
 	ImVec2 q (p.x + ts.x + 2 * pad.x, p.y + ts.y + 2 * pad.y);
-	dl->AddRectFilled (p, q, Col32 (c, 0.16f), Px (4));
-	dl->AddText (ImVec2(p.x + pad.x, p.y + pad.y), Col32 (c), text);
+	const float al = ImGui::GetStyle ().Alpha; // [panels] (fades with its window: the info bars' auto-hide)
+	dl->AddRectFilled (p, q, Col32 (c, 0.16f * al), Px (4));
+	dl->AddText (ImVec2(p.x + pad.x, p.y + pad.y), Col32 (c, al), text);
 	ImGui::Dummy (ImVec2(q.x - p.x, q.y - p.y));
 	PopFont ();
 }

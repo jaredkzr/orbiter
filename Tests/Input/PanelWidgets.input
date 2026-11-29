@@ -88,9 +88,9 @@ lua a = needle (); check ("dial_5", off (a, 0.05) < 2, string.format ("needle at
 
 # the overhead panel
 lua check ("overhead", oapi.set_panel (1), "set_panel")
-waitfor @panel.o_gear
+waitfor @panel.o_gear_sw
 wait 3
-lua check ("overhead_shown", oapi.ui_anchor ("panel.o_gear") ~= nil, "no overhead widgets")
+lua check ("overhead_shown", oapi.ui_anchor ("panel.o_gear_sw") ~= nil, "no overhead widgets")
 # and F8 on (no virtual cockpit: back to the glass cockpit)
 key F8
 wait 10

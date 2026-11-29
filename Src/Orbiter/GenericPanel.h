@@ -94,7 +94,7 @@ private:
 	std::vector<PState> ps;
 	std::deque<Area> areas;          // the mouse areas' contexts (stable addresses)
 	int cur = -1;                    // the panel shown
-	std::map<std::pair<int, bool>, oapi::Font*> fonts; // (pixel height, bold)
+	std::map<std::pair<int, int>, oapi::Font*> fonts; // (pixel height, bold | mono << 1)
 	friend struct PanelPainter;
 };
 

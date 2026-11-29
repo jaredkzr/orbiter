@@ -45,15 +45,33 @@ Rgb Light (const std::string &c, const Rgb &def)
 	return def;
 }
 
-// The plate's looks
+// The mission-control UI theme's palette (UiTheme.cpp, sRGB): the flat set
+const Rgb T_PANEL{16, 26, 44}, T_WINDOW{12, 19, 34}, T_RAISED{23, 34, 58}, T_LINE{38, 53, 79}, T_TEXT{230, 236, 245},
+	T_DIM{143, 157, 184}, T_FAINT{86, 99, 125}, T_ACCENT{76, 195, 255}, T_CAUTION{255, 176, 32}, T_WARN{255, 90, 90}, T_OK{61, 220, 151};
+
+// the flat set's light colours
+Rgb ThemeLight (const std::string &c, const Rgb &def)
+{
+	if (c == "amber") return T_CAUTION;
+	if (c == "red")   return T_WARN;
+	if (c == "green") return T_OK;
+	if (c == "white") return T_TEXT;
+	if (c == "blue")  return T_ACCENT;
+	return def;
+}
+
+// The plate's looks: the style picks the drawing set (grey: the classic
+// spacecraft panel; dark: flat, as the mission-control UI theme)
 struct Plate {
 	Rgb plate, edge, ink, inkLit;
+	bool flat;
 };
 Plate PlateOf (const std::string &style)
 {
-	if (style == "dark") return {{34, 36, 39}, {18, 19, 21}, {206, 208, 204}, {255, 232, 186}};
-	return {{86, 91, 96}, {52, 55, 59}, {236, 236, 228}, {255, 236, 196}}; // grey
+	if (style == "dark") return {T_PANEL, T_LINE, T_DIM, T_TEXT, true};
+	return {{86, 91, 96}, {52, 55, 59}, {236, 236, 228}, {255, 236, 196}, false}; // grey
 }
+DWORD C (const Rgb &c, int a = 255) { return C(c.r, c.g, c.b, a); }
 
 const Rgb BEZEL{30, 31, 33}, FACE{13, 13, 14}, METAL{196, 198, 201}, METAL_DK{112, 115, 119}, AMBER{255, 170, 40}, RED{232, 54, 44};
 
@@ -66,12 +84,12 @@ std::string Num (double x)
 	return b;
 }
 
-// A round step for a scale over span with about n intervals (1, 2, 5 x 10^k)
+// A round step for a scale over span with about n intervals (1, 2, 2.5, 5 x 10^k)
 double NiceStep (double span, int n)
 {
 	double raw = span / std::max(1, n);
 	double p = std::pow(10.0, std::floor(std::log10(raw)));
-	for (double m : {1.0, 2.0, 5.0, 10.0}) if (m * p >= raw * 0.999) return m * p;
+	for (double m : {1.0, 2.0, 2.5, 5.0, 10.0}) if (m * p >= raw * 0.999) return m * p;
 	return 10 * p;
 }
 
@@ -146,13 +164,14 @@ struct PanelPainter {
 		for (int i = 0; i < n; i++) { double a = a0 + (a1 - a0) * i / (n - 1); p[i] = P(cx + r * std::cos(a), cy - r * std::sin(a)); }
 		Stroke(p, width, c);
 	}
+	bool mono = false;               // (Text: the next text in the monospaced face)
 	oapi::Font *Font (double h, bool bold)
 	{
-		int px = std::max(6, (int)std::lround(h * s));
-		auto key = std::make_pair(px, bold);
+		int px = std::max(5, (int)std::lround(h * s));
+		auto key = std::make_pair(px, (bold ? 1 : 0) | (mono ? 2 : 0));
 		auto it = owner->fonts.find(key);
 		if (it != owner->fonts.end()) return it->second;
-		oapi::Font *f = oapiCreateFont(px, true, "Sans", bold ? FONT_BOLD : FONT_NORMAL);
+		oapi::Font *f = oapiCreateFont(px, !mono, mono ? "Mono" : "Sans", bold ? FONT_BOLD : FONT_NORMAL, 0);
 		owner->fonts[key] = f;
 		return f;
 	}
@@ -167,7 +186,7 @@ struct PanelPainter {
 		if (t.empty()) return;
 		if (maxW > 0) { // shrink to fit
 			double w = TextW(t, h, bold);
-			if (w > maxW) h *= std::max(0.55, maxW / w);
+			if (w > maxW) h *= maxW / w; // (the validator warns when it gets small)
 		}
 		k->SetFont(Font(h, bold));
 		k->SetTextColor(c);
@@ -181,6 +200,11 @@ struct PanelPainter {
 
 	void PlateAll (const vdef::cockpit::Panel &p)
 	{
+		if (pl.flat) { // flat: the theme's panel with a hairline border
+			Rect(0, 0, p.w, p.h, C(T_PANEL));
+			RectLine(1, 1, p.w - 2, p.h - 2, 1.2, C(T_LINE));
+			return;
+		}
 		Rect(0, 0, p.w, p.h, C(pl.plate.r, pl.plate.g, pl.plate.b));
 		RectLine(1.5, 1.5, p.w - 3, p.h - 3, 3, C(pl.edge.r, pl.edge.g, pl.edge.b));
 		RectLine(4, 4, p.w - 8, p.h - 8, 1, C(std::min(255, pl.plate.r + 22), std::min(255, pl.plate.g + 22), std::min(255, pl.plate.b + 22), 120));
@@ -412,23 +436,36 @@ struct PanelPainter {
 	// ---- controls -----------------------------------------------------------
 
 	// a toggle switch seen from the front: pos 0 top .. n-1 bottom
+	// the switch's layout: label, the position names, the handle's centre and size
+	struct ToggleGeo { double th, ph, top, bot, cx, cy, r; };
+	static ToggleGeo TGeo (const Widget &w, int n, bool guarded)
+	{
+		ToggleGeo g;
+		g.th = std::clamp(0.24 * std::min(w.w, 50.0), 9.0, 15.0);
+		g.ph = std::clamp(0.2 * std::min(w.w, 50.0), 8.0, 12.0);
+		g.top = w.y + g.th * 1.2 + (guarded ? 0.10 * w.h : 0) + g.ph * 1.2;
+		g.bot = w.y + w.h - g.ph * 1.2;
+		g.r = std::min(0.34 * std::min(w.w, 50.0), 0.22 * (g.bot - g.top));
+		g.cx = n == 3 ? w.x + std::min(0.5 * w.w, g.r * 1.45 + 2) : w.x + 0.5 * w.w; // (3 positions: the middle name to the right)
+		g.cy = 0.5 * (g.top + g.bot);
+		return g;
+	}
+	static std::vector<std::string> Names (const Widget &w, int n)
+	{
+		if (!w.labels.empty()) return w.labels;
+		return n == 3 ? std::vector<std::string>{"", "", ""} : std::vector<std::string>{w.invert ? "OFF" : "ON", w.invert ? "ON" : "OFF"};
+	}
+
 	void Toggle (const Widget &w, int pos, int n, bool guarded, bool coverOpen, bool enabled)
 	{
 		DWORD ink = Ink();
-		double th = std::clamp(0.24 * w.w, 9.0, 15.0);
-		double top = w.y, bot = w.y + w.h;
-		Text(w.x + 0.5 * w.w, top + 0.55 * th, w.label, th, ink, 0, true, w.w + 10);
-		top += th * 1.2;
-		std::vector<std::string> names = w.labels;
-		if (names.empty()) names = n == 3 ? std::vector<std::string>{"", "", ""} : std::vector<std::string>{w.invert ? "OFF" : "ON", w.invert ? "ON" : "OFF"};
-		double ph = std::clamp(0.2 * w.w, 8.0, 12.0);
-		if (guarded) top += 0.10 * w.h; // (room for the open cover)
-		Text(w.x + 0.5 * w.w, top + 0.55 * ph, names.front(), ph, ink, 0, false, w.w + 6);
-		Text(w.x + 0.5 * w.w, bot - 0.55 * ph, names.back(), ph, ink, 0, false, w.w + 6);
-		top += ph * 1.2; bot -= ph * 1.2;
-		double cx = w.x + 0.5 * w.w, cy = 0.5 * (top + bot);
-		double r = std::min(0.34 * w.w, 0.22 * (bot - top));
-		if (n == 3 && names.size() == 3) Text(cx + r * 1.3, cy, names[1], ph, ink, -1, false);
+		ToggleGeo g = TGeo(w, n, guarded);
+		double th = g.th, ph = g.ph, top = g.top, bot = g.bot, cx = g.cx, cy = g.cy, r = g.r;
+		Text(w.x + 0.5 * w.w, w.y + 0.55 * th, w.label, th, ink, 0, true, w.w);
+		std::vector<std::string> names = Names(w, n);
+		Text(cx, top - 0.65 * ph, names.front(), ph, ink, 0, false, w.w);
+		Text(cx, bot + 0.65 * ph, names.back(), ph, ink, 0, false, w.w);
+		if (n == 3 && names.size() == 3) Text(cx + r * 1.3, cy, names[1], ph, ink, -1, false, w.x + w.w - cx - r * 1.3);
 		// the nut and its washer
 		Circle(cx, cy, r * 1.25, C(40, 41, 44));
 		std::vector<oapi::FVECTOR2> hex;
@@ -461,6 +498,7 @@ struct PanelPainter {
 			if (coverOpen) { // flipped up: its edge above the switch
 				Round(gx, top - ph * 1.2 - 0.10 * w.h, gw, 0.08 * w.h, 2, red);
 				Stroke({P(gx, top - ph * 1.2 - 0.02 * w.h), P(gx + gw, top - ph * 1.2 - 0.02 * w.h)}, 1.0, C(90, 10, 10));
+				(void)bot;
 			} else {
 				Round(gx, cy - L - 2, gw, 2 * L + 4, 4, redT);
 				RoundLine(gx, cy - L - 2, gw, 2 * L + 4, 4, 1.2, red);
@@ -603,8 +641,11 @@ struct PanelPainter {
 	void Attitude (const Widget &w, VECTOR3 n, double pitch, double heading)
 	{
 		double R = 0.5 * std::min(w.w, w.h), cx = w.x + 0.5 * w.w, cy = w.y + 0.5 * w.h, ri = 0.84 * R;
-		Circle(cx, cy, R, C(BEZEL.r, BEZEL.g, BEZEL.b));
-		Ring(cx, cy, R * 0.95, R * 0.05, C(78, 80, 84));
+		if (pl.flat) Ring(cx, cy, ri + 1, 1.0, TC(T_LINE)); // (flat: no bezel)
+		else {
+			Circle(cx, cy, R, C(BEZEL.r, BEZEL.g, BEZEL.b));
+			Ring(cx, cy, R * 0.95, R * 0.05, C(78, 80, 84));
+		}
 		// the sky's direction on the instrument (x right, y down)
 		double ux = n.x, uy = -n.y, l = std::sqrt(ux * ux + uy * uy);
 		if (l < 1e-6) { ux = 0; uy = -1; } else { ux /= l; uy /= l; }
@@ -635,18 +676,18 @@ struct PanelPainter {
 				sky.push_back(q); ground.push_back(q);
 			}
 		}
-		Circle(cx, cy, ri, C(64, 126, 196));
-		if (ground.size() >= 3) Fill(ground, C(124, 82, 46));
+		Circle(cx, cy, ri, pl.flat ? C(24, 74, 112) : C(64, 126, 196));
+		if (ground.size() >= 3) Fill(ground, pl.flat ? C(74, 52, 36) : C(124, 82, 46));
 		// the horizon and the ladder
 		double tx = -uy, ty = ux; // along the horizon
-		DWORD white = C(244, 244, 238);
+		DWORD white = pl.flat ? TC(T_TEXT) : C(244, 244, 238);
 		for (int q = -90; q <= 90; q += 5) {
 			double d = (q - pitch) * kd;
 			if (std::fabs(d) > ri) continue;
 			double px = cx + ux * d, py = cy + uy * d;
 			double half = q == 0 ? ri : (q % 10 ? 0.14 * ri : 0.30 * ri), a0, a1;
 			if (!clipLine(px, py, tx, ty, half, ri - 1, a0, a1)) continue;
-			Stroke({P(px + tx * a0, py + ty * a0), P(px + tx * a1, py + ty * a1)}, q == 0 ? 2.0 : 1.3, white);
+			Stroke({P(px + tx * a0, py + ty * a0), P(px + tx * a1, py + ty * a1)}, q == 0 ? 2.0 : (pl.flat ? 1.0 : 1.3), white);
 			if (q != 0 && q % 10 == 0 && std::fabs(d) < ri * 0.8)
 				for (double sgn : {-1.0, 1.0}) {
 					double e = sgn * (0.30 * ri + 12);
@@ -662,7 +703,7 @@ struct PanelPainter {
 			double r0 = deg % 30 == 0 ? R * 0.86 : R * 0.89;
 			Stroke({P(cx + ca * r0, cy + sa * r0), P(cx + ca * R * 0.93, cy + sa * R * 0.93)}, deg == 0 ? 2.5 : 1.4, white);
 		}
-		DWORD yel = C(255, 206, 40);
+		DWORD yel = pl.flat ? TC(T_CAUTION) : C(255, 206, 40);
 		Stroke({P(cx - ri * 0.45, cy), P(cx - ri * 0.16, cy), P(cx - ri * 0.08, cy + ri * 0.08)}, 3.0, yel);
 		Stroke({P(cx + ri * 0.45, cy), P(cx + ri * 0.16, cy), P(cx + ri * 0.08, cy + ri * 0.08)}, 3.0, yel);
 		Circle(cx, cy, 3, yel);
@@ -670,20 +711,296 @@ struct PanelPainter {
 		char hb[16];
 		snprintf(hb, sizeof(hb), "%03.0f", std::fmod(heading + 360.0, 360.0));
 		double hw = 0.26 * R, hh = 0.11 * R;
-		Rect(cx - hw / 2, w.y + 0.02 * R, hw, hh, C(8, 8, 8));
+		Rect(cx - hw / 2, w.y + 0.02 * R, hw, hh, pl.flat ? TC(T_WINDOW) : C(8, 8, 8));
+		if (pl.flat) RectLine(cx - hw / 2, w.y + 0.02 * R, hw, hh, 1.0, TC(T_ACCENT));
 		Text(cx, w.y + 0.02 * R + hh / 2, hb, hh * 0.8, white, 0, true);
+	}
+
+	// =========================================================================
+	// The flat set (the dark plate): the mission-control UI theme's look -
+	// outline gauges, flat controls, thin lines, the theme's accent colours
+
+	DWORD TC (const Rgb &c, int a = 255) const { return C(c, a); }
+	void FText (double x, double y, const std::string &t, double h, const Rgb &c, int ha = 0, double maxW = 0, bool bold = false)
+	{
+		Text(x, y, t, h, TC(c), ha, bold, maxW);
+	}
+	const Rgb &FInk () const { return lit ? T_TEXT : T_DIM; }
+	static const Rgb *FZoneAt (const Widget &w, double x)
+	{
+		if ((w.redBelow && x < *w.redBelow) || (w.redAbove && x > *w.redAbove)) return &T_WARN;
+		if ((w.amberBelow && x < *w.amberBelow) || (w.amberAbove && x > *w.amberAbove)) return &T_CAUTION;
+		return nullptr;
+	}
+	static Rgb FZone (const Zone &z) { return z.c.r == RED.r && z.c.g == RED.g ? T_WARN : T_CAUTION; }
+	std::string Reading (const Widget &w, double v) const
+	{
+		char b[48];
+		snprintf(b, sizeof(b), "%.*f", std::clamp(w.decimals, 0, 6), std::isfinite(v) ? v : 0.0);
+		return b;
+	}
+
+	void FDial (const Widget &w, double val)
+	{
+		double R = 0.5 * std::min(w.w, w.h), cx = w.x + 0.5 * w.w, cy = w.y + 0.5 * w.h;
+		auto ang = [](double f) { return (225.0 - 270.0 * f) * PI / 180.0; };
+		double f = std::isfinite(val) ? std::clamp(Frac(w, val), -0.03, 1.03) : 0;
+		const Rgb *z = FZoneAt(w, val);
+		Arc(cx, cy, R * 0.80, ang(0), ang(1), R * 0.08, TC(T_RAISED));
+		for (const Zone &zn : Zones(w)) if (zn.f1 > zn.f0) Arc(cx, cy, R * 0.93, ang(zn.f0), ang(zn.f1), R * 0.035, TC(FZone(zn)));
+		if (f > 0.002) Arc(cx, cy, R * 0.80, ang(0), ang(std::min(f, 1.0)), R * 0.08, TC(z ? *z : T_ACCENT));
+		int n = std::clamp(w.ticks, 1, 20);
+		for (int i = 0; i <= n; i++) {
+			double a = ang((double)i / n), ca = std::cos(a), sa = -std::sin(a);
+			Stroke({P(cx + ca * R * 0.66, cy + sa * R * 0.66), P(cx + ca * R * 0.71, cy + sa * R * 0.71)}, 1.0, TC(T_FAINT));
+		}
+		// the value's mark across the arc (the needle's tip: the anchor at 0.84 R)
+		double a = ang(f), ux = std::cos(a), uy = -std::sin(a);
+		Stroke({P(cx + ux * R * 0.68, cy + uy * R * 0.68), P(cx + ux * R * 0.90, cy + uy * R * 0.90)}, R * 0.035, TC(T_TEXT));
+		mono = true;
+		FText(cx, cy - R * 0.04, Reading(w, val), R * 0.30, T_TEXT, 0, R * 1.0);
+		mono = false;
+		FText(cx, cy + R * 0.26, w.unit, R * 0.13, T_DIM, 0, R * 0.9);
+		FText(cx, cy + R * 0.66, w.label, R * 0.15, FInk(), 0, R * 1.1, true);
+		FText(cx - R * 0.62, cy + R * 0.86, Num(w.lo), R * 0.12, T_FAINT, 0, R * 0.5);
+		FText(cx + R * 0.62, cy + R * 0.86, Num(w.hi), R * 0.12, T_FAINT, 0, R * 0.5);
+	}
+
+	void FTape (const Widget &w, double val)
+	{
+		double lab = w.label.empty() ? 0 : std::min(18.0, 0.10 * w.h);
+		double x0 = w.x + 2, y0 = w.y + (w.unit.empty() ? 2 : 14), ww = w.w - 4, hh = w.h - lab - (y0 - w.y) - 2;
+		Rect(x0, y0, ww, hh, TC(T_WINDOW));
+		RectLine(x0, y0, ww, hh, 1.0, TC(T_LINE));
+		FText(w.x + 0.5 * w.w, w.y + 6, w.unit, 10, T_DIM, 0, w.w - 4);
+		double span = w.span > 0 ? w.span : (w.hi - w.lo) / 4;
+		double k = hh / span, my = y0 + 0.5 * hh;
+		double v = std::isfinite(val) ? std::clamp(val, w.lo, w.hi) : w.lo;
+		for (const Zone &z : Zones(w)) {
+			double a = w.lo + z.f0 * (w.hi - w.lo), b2 = w.lo + z.f1 * (w.hi - w.lo);
+			double ya = std::clamp(my - (b2 - v) * k, y0, y0 + hh), yb = std::clamp(my - (a - v) * k, y0, y0 + hh);
+			if (yb > ya) Rect(x0 + ww - 3, ya, 3, yb - ya, TC(FZone(z)));
+		}
+		double step = NiceStep(span, 8);
+		double th = std::min(12.0, 0.22 * ww);
+		for (double t = std::ceil((v - span / 2) / step) * step; t <= v + span / 2 + 1e-9; t += step) {
+			if (t < w.lo - 1e-9 || t > w.hi + 1e-9) continue;
+			double y = my - (t - v) * k;
+			bool major = std::fmod(std::fabs(std::round(t / step)), 2.0) < 0.5;
+			Stroke({P(x0 + 1, y), P(x0 + (major ? 0.2 : 0.11) * ww, y)}, 1.0, TC(major ? T_DIM : T_FAINT));
+			if (major && y - th * 0.6 > y0 && y + th * 0.6 < y0 + hh && std::fabs(y - my) > th * 1.3)
+				FText(x0 + 0.26 * ww, y, Num(t), th, T_DIM, -1, 0.6 * ww);
+		}
+		// the reading, boxed on the centre line
+		double bh = std::min(20.0, 0.12 * hh);
+		Rect(x0 + 1, my - bh / 2, ww - 2, bh, TC(T_PANEL));
+		RectLine(x0 + 1, my - bh / 2, ww - 2, bh, 1.0, TC(T_ACCENT));
+		mono = true;
+		FText(x0 + ww / 2, my, Num(std::round(v * 10) / 10), bh * 0.7, T_TEXT, 0, ww - 6);
+		mono = false;
+		FText(w.x + 0.5 * w.w, w.y + w.h - 0.5 * lab, w.label, lab * 0.75, FInk(), 0, w.w, true);
+	}
+
+	void FBar (const Widget &w, double val)
+	{
+		bool vert = w.h >= w.w;
+		double lab = w.label.empty() ? 0 : std::min(16.0, (vert ? 0.11 * w.h : 0.4 * w.h));
+		double fx, fy, fw, fh;
+		if (vert) { fw = std::min(0.32 * w.w, 14.0); fx = w.x + w.w - fw - 3; fy = w.y + 3; fh = w.h - lab - 6; }
+		else { fh = std::min(0.32 * (w.h - lab), 12.0); fx = w.x + 3; fy = w.y + 3; fw = w.w - 6; }
+		Round(fx, fy, fw, fh, std::min(fw, fh) * 0.3, TC(T_RAISED));
+		double f = std::isfinite(val) ? std::clamp(Frac(w, val), 0.0, 1.0) : 0;
+		const Rgb *z = FZoneAt(w, val);
+		if (f > 0) {
+			if (vert) Round(fx, fy + fh - f * fh, fw, f * fh, std::min(fw, f * fh) * 0.3, TC(z ? *z : T_ACCENT));
+			else Round(fx, fy, f * fw, fh, std::min(fh, f * fw) * 0.3, TC(z ? *z : T_ACCENT));
+		}
+		for (const Zone &zn : Zones(w)) {
+			if (vert) Rect(fx - 4, fy + fh - zn.f1 * fh, 1.5, (zn.f1 - zn.f0) * fh, TC(FZone(zn)));
+			else Rect(fx + zn.f0 * fw, fy + fh + 3, (zn.f1 - zn.f0) * fw, 1.5, TC(FZone(zn)));
+		}
+		int n = std::clamp(w.ticks, 1, 20);
+		for (int i = 0; i <= n; i++) {
+			double t = (double)i / n;
+			if (vert) {
+				double y = fy + fh - t * fh;
+				if (w.x < fx - 12 && (i == 0 || i == n || n <= 5)) FText(fx - 7, y, Num(w.lo + (w.hi - w.lo) * t), std::min(10.0, fh / (n + 1) * 0.9), T_FAINT, 1, fx - 8 - w.x);
+			}
+		}
+		FText(w.x + 0.5 * w.w, w.y + w.h - 0.5 * lab, w.label, lab * 0.75, FInk(), 0, w.w, true);
+	}
+
+	void FNumber (const Widget &w, double val)
+	{
+		double lab = w.label.empty() ? 0 : std::min(16.0, 0.30 * w.h);
+		FText(w.x + 2, w.y + 0.5 * lab, w.label, lab * 0.75, FInk(), -1, w.w - 4, true);
+		double y0 = w.y + lab, h = w.h - lab;
+		Round(w.x, y0, w.w, h, 4, TC(T_WINDOW));
+		RoundLine(w.x, y0, w.w, h, 4, 1.0, TC(T_LINE));
+		Rgb lc = ThemeLight(w.colour, T_TEXT);
+		double uw = w.unit.empty() ? 0 : std::min(0.3 * w.w, TextW(w.unit, 0.32 * h, false) + 8);
+		if (uw > 0) FText(w.x + w.w - 6, y0 + 0.5 * h, w.unit, 0.30 * h, T_DIM, 1, uw);
+		mono = true;
+		FText(w.x + w.w - 8 - uw, y0 + 0.5 * h, Reading(w, val), 0.56 * h, lc, 1, w.w - 14 - uw);
+		mono = false;
+	}
+
+	void FLampFace (double x, double y, double w, double h, const std::string &text, const std::string &colour, bool on)
+	{
+		Rgb lc = ThemeLight(colour, T_CAUTION);
+		if (on) {
+			Round(x + 1, y + 1, w - 2, h - 2, 4, TC(lc, 46));
+			RoundLine(x + 1, y + 1, w - 2, h - 2, 4, 1.4, TC(lc));
+			FText(x + 0.5 * w, y + 0.5 * h, text, std::min(0.34 * h, 13.0), lc, 0, w - 10, true);
+		} else {
+			RoundLine(x + 1, y + 1, w - 2, h - 2, 4, 1.0, TC(T_LINE));
+			FText(x + 0.5 * w, y + 0.5 * h, text, std::min(0.34 * h, 13.0), T_FAINT, 0, w - 10, true);
+		}
+	}
+	void FWarnings (const Widget &w, const std::vector<bool> &on)
+	{
+		int cols = w.columns > 0 ? w.columns : 4;
+		int rows = std::max(1, ((int)w.cells.size() + cols - 1) / cols);
+		double cw = (w.w - 8) / cols, ch = (w.h - 8) / rows;
+		for (size_t i = 0; i < w.cells.size(); i++) {
+			int r = (int)i / cols, c = (int)i % cols;
+			FLampFace(w.x + 4 + c * cw + 1, w.y + 4 + r * ch + 1, cw - 2, ch - 2, w.cells[i].label, w.cells[i].colour, i < on.size() && on[i]);
+		}
+	}
+
+	// a flat toggle: a pill track with its thumb at the position; tinted while on
+	void FToggle (const Widget &w, int pos, int n, bool guarded, bool coverOpen, bool enabled, bool on)
+	{
+		ToggleGeo g = TGeo(w, n, guarded);
+		FText(w.x + 0.5 * w.w, w.y + 0.55 * g.th, w.label, g.th * 0.9, FInk(), 0, w.w, true);
+		std::vector<std::string> names = Names(w, n);
+		FText(g.cx, g.top - 0.65 * g.ph, names.front(), g.ph, pos == 0 ? T_TEXT : T_FAINT, 0, w.w);
+		FText(g.cx, g.bot + 0.65 * g.ph, names.back(), g.ph, pos == n - 1 ? T_TEXT : T_FAINT, 0, w.w);
+		double tw = std::max(8.0, g.r * 1.1), y0 = g.top + 2, y1 = g.bot - 2;
+		if (n == 3 && names.size() == 3) FText(g.cx + tw * 0.5 + 4, g.cy, names[1], g.ph, pos == 1 ? T_TEXT : T_FAINT, -1, w.x + w.w - g.cx - tw * 0.5 - 4);
+		Round(g.cx - tw / 2, y0, tw, y1 - y0, tw / 2, TC(on ? T_ACCENT : T_RAISED, on ? 90 : 255));
+		RoundLine(g.cx - tw / 2, y0, tw, y1 - y0, tw / 2, 1.0, TC(on ? T_ACCENT : T_LINE));
+		double tr = tw / 2 - 2.5;
+		double ty = n == 3 && pos == 1 ? g.cy : pos == 0 ? y0 + tw / 2 : y1 - tw / 2;
+		Circle(g.cx, ty, tr, TC(enabled ? T_TEXT : T_FAINT));
+		if (guarded) {
+			double gx = g.cx - tw / 2 - 6, gw = tw + 12;
+			if (coverOpen) Rect(gx, g.top - g.ph * 1.2 - 0.07 * w.h, gw, 2.5, TC(T_WARN));
+			else { // the guard: hatched over the track
+				Round(gx, y0 - 3, gw, y1 - y0 + 6, 4, TC(T_PANEL, 200));
+				RoundLine(gx, y0 - 3, gw, y1 - y0 + 6, 4, 1.4, TC(T_WARN));
+				for (double yy = y0 + 4; yy < y1 - 4; yy += 8) Stroke({P(gx + 3, yy + 6), P(gx + gw - 3, yy)}, 1.0, TC(T_WARN, 150));
+			}
+		}
+	}
+
+	void FButton (const Widget &w, bool lit, bool pressed, bool enabled)
+	{
+		const std::string st = w.style.empty() ? "grey" : w.style;
+		Rgb c = st == "red" ? T_WARN : st == "green" ? T_OK : st == "amber" ? T_CAUTION : st == "blue" ? T_ACCENT : T_DIM;
+		if (!w.colour.empty()) c = ThemeLight(w.colour, c);
+		double in = 3;
+		Round(w.x + in, w.y + in, w.w - 2 * in, w.h - 2 * in, 6, TC(pressed ? c : T_RAISED, pressed ? 110 : 255));
+		if (lit) Round(w.x + in, w.y + in, w.w - 2 * in, w.h - 2 * in, 6, TC(c, 60));
+		RoundLine(w.x + in, w.y + in, w.w - 2 * in, w.h - 2 * in, 6, lit ? 1.6 : 1.0, TC(enabled ? c : T_FAINT, lit ? 255 : 150));
+		FText(w.x + 0.5 * w.w, w.y + 0.5 * w.h, w.label, std::min(0.2 * w.h, 13.0), lit ? c : (enabled ? T_TEXT : T_FAINT), 0, w.w - 2 * in - 8, true);
+	}
+
+	void FKnob (const Widget &w, double val, bool enabled)
+	{
+		double lab = w.label.empty() ? 0 : std::min(15.0, 0.14 * w.h);
+		double R = 0.5 * std::min(w.w, w.h - lab), cx = w.x + 0.5 * w.w, cy = w.y + 0.5 * (w.h - lab) + 2;
+		FText(cx, w.y + w.h - 0.5 * lab, w.label, lab * 0.8, FInk(), 0, w.w, true);
+		size_t n = w.values.size();
+		auto ang = [&](double f) {
+			double sweep = n >= 2 ? std::min(270.0, (n - 1) * 45.0) : 270.0;
+			return (90 + sweep / 2 - sweep * f) * PI / 180;
+		};
+		double f;
+		size_t sel = 0;
+		if (n >= 2) {
+			for (size_t i = 1; i < n; i++) if (std::fabs(w.values[i] - val) < std::fabs(w.values[sel] - val)) sel = i;
+			f = (double)sel / (n - 1);
+			for (size_t i = 0; i < n; i++) {
+				double a = ang((double)i / (n - 1)), ca = std::cos(a), sa = -std::sin(a);
+				std::string t = i < w.labels.size() ? w.labels[i] : Num(w.values[i]);
+				FText(cx + ca * R * 0.84, cy + sa * R * 0.84, t, R * 0.17, i == sel ? T_ACCENT : T_FAINT, std::fabs(ca) < 0.3 ? 0 : (ca < 0 ? 1 : -1), R * 0.9, i == sel);
+			}
+		} else {
+			f = std::isfinite(val) ? std::clamp(Frac(w, val), 0.0, 1.0) : 0;
+			Arc(cx, cy, R * 0.66, ang(0), ang(1), R * 0.05, TC(T_RAISED));
+			if (f > 0.002) Arc(cx, cy, R * 0.66, ang(0), ang(f), R * 0.05, TC(T_ACCENT));
+		}
+		double r = R * 0.48;
+		Circle(cx, cy, r, TC(T_RAISED));
+		Ring(cx, cy, r, 1.0, TC(T_LINE));
+		double a = ang(f), ux = std::cos(a), uy = -std::sin(a);
+		Stroke({P(cx + ux * r * 0.35, cy + uy * r * 0.35), P(cx + ux * r * 0.9, cy + uy * r * 0.9)}, std::max(1.5, r * 0.1), TC(enabled ? T_ACCENT : T_FAINT));
+	}
+
+	void FLever (const Widget &w, double val, bool enabled)
+	{
+		double lab = w.label.empty() ? 0 : std::min(15.0, 0.09 * w.h);
+		FText(w.x + 0.5 * w.w, w.y + w.h - 0.5 * lab, w.label, lab * 0.8, FInk(), 0, w.w, true);
+		double cx = w.x + 0.5 * w.w, y0 = w.y + 0.08 * w.h, y1 = w.y + w.h - lab - 0.08 * w.h;
+		double sw = 3;
+		Round(cx - sw, y0, 2 * sw, y1 - y0, sw, TC(T_RAISED));
+		double f = std::isfinite(val) ? std::clamp(Frac(w, val), 0.0, 1.0) : 0;
+		double hy = y1 - f * (y1 - y0);
+		if (f > 0) Round(cx - sw, hy, 2 * sw, y1 - hy, sw, TC(T_ACCENT));
+		for (int i = 0; i <= 4; i++) {
+			double y = y1 - (y1 - y0) * i / 4;
+			Stroke({P(w.x + 4, y), P(cx - sw - 5, y)}, 1.0, TC(T_FAINT));
+		}
+		double hw = 0.36 * w.w, hh = std::max(7.0, 0.045 * w.h);
+		Round(cx - hw, hy - hh / 2, 2 * hw, hh, hh / 2, TC(enabled ? T_TEXT : T_FAINT));
+		mono = true;
+		FText(w.x + w.w - 2, y0 - 0.04 * w.h, Num(std::round(f * 100)) + "%", std::min(10.0, 0.05 * w.h), T_DIM, 1, w.w);
+		mono = false;
+	}
+
+	void FMfd (const Widget &w, int slot)
+	{
+		MfdGeo g = Geo(w);
+		double u = std::min(w.w, w.h / 0.92);
+		Round(g.sx - g.bw, w.y, g.side + 2 * g.bw, std::min(w.h, 0.92 * u), 6, TC(T_WINDOW));
+		RoundLine(g.sx - g.bw, w.y, g.side + 2 * g.bw, std::min(w.h, 0.92 * u), 6, 1.0, TC(T_LINE));
+		Rect(g.sx - 2, g.sy - 2, g.side + 4, g.side + 4, C(0, 0, 0));
+		for (int side = 0; side < 2; side++)
+			for (int i = 0; i < 6; i++) {
+				double cx = side ? g.sx + g.side + 0.5 * g.bw : g.sx - 0.5 * g.bw, cy = g.sy + (i + 0.5) * g.pitch;
+				double cw = 0.78 * g.bw, ch = 0.56 * g.pitch;
+				const char *l = oapiMFDButtonLabel(slot, side * 6 + i);
+				RoundLine(cx - cw / 2, cy - ch / 2, cw, ch, 3, 1.0, TC(l ? T_LINE : T_RAISED));
+				if (l) FText(cx, cy, l, std::min(0.42 * ch, 12.0), T_TEXT, 0, cw - 3, true);
+			}
+		static const char *bottom[3] = {"PWR", "SEL", "MNU"};
+		for (int i = 0; i < 3; i++) {
+			double cw = 0.2 * g.side, cx = g.sx + g.side * (0.2 + 0.3 * i);
+			RoundLine(cx - cw / 2, g.by, cw, g.bh, 3, 1.0, TC(T_LINE));
+			FText(cx, g.by + 0.5 * g.bh, bottom[i], std::min(0.45 * g.bh, 12.0), T_DIM, 0, cw - 3, true);
+		}
 	}
 
 	// ---- plate marks ------------------------------------------------------------
 
 	void Label (const Widget &w)
 	{
-		Text(w.x, w.y + 0.5 * w.h, w.text.empty() ? w.label : w.text, w.h, Ink(), -1, true);
+		Text(w.x, w.y + 0.5 * w.h, w.text.empty() ? w.label : w.text, w.h, pl.flat ? TC(FInk()) : Ink(), -1, !pl.flat);
 	}
 	void Frame (const Widget &w)
 	{
-		DWORD ink = Ink();
+		DWORD ink = pl.flat ? TC(T_LINE) : Ink();
 		double th = 13;
+		if (pl.flat) { // a hairline and a dim caption
+			RoundLine(w.x + 1, w.y + th * 0.5, w.w - 2, w.h - th * 0.5 - 1, 6, 1.0, ink);
+			if (!w.label.empty()) {
+				double tw = TextW(w.label, th * 0.85, true);
+				Rect(w.x + 12, w.y, tw + 10, th, TC(T_PANEL));
+				FText(w.x + 17, w.y + th * 0.5, w.label, th * 0.85, FInk(), -1, 0, true);
+			}
+			return;
+		}
 		RoundLine(w.x + 1, w.y + th * 0.5, w.w - 2, w.h - th * 0.5 - 1, 6, 1.4, ink);
 		if (!w.label.empty()) {
 			double tw = TextW(w.label, th);
@@ -1054,7 +1371,7 @@ bool Panels::Redraw (int id, int event, SURFHANDLE surf, void *context)
 	if (!any) return false;
 	oapi::Sketchpad *skp = oapiGetSketchpad(surf);
 	if (!skp) return false;
-	PanelPainter d{skp, p.s, this, PlateOf(pn.style), lit != 0.0};
+	PanelPainter d{skp, p.s, this, PlateOf(pn.style), lit != 0.0, false};
 	if (full) {
 		d.PlateAll(pn);
 		for (const Widget &w : pn.widgets) if (w.type == "frame") d.Frame(w);
@@ -1069,24 +1386,29 @@ bool Panels::Redraw (int id, int event, SURFHANDLE surf, void *context)
 		if (!full) d.Clear(w);
 		const std::string &t = w.type;
 		bool en = Enabled(st);
-		if (t == "dial") d.Dial(w, Val(st.value));
-		else if (t == "tape") d.Tape(w, Val(st.value));
-		else if (t == "bar") d.Bar(w, Val(st.value));
-		else if (t == "number") d.Number(w, st.value >= 0 ? Val(st.value) : 0.0);
-		else if (t == "lamp") d.Lamp(w, Val(st.when) != 0.0);
+		const bool fl = d.pl.flat; // (the plate's style picks the drawing set)
+		if (t == "dial") fl ? d.FDial(w, Val(st.value)) : d.Dial(w, Val(st.value));
+		else if (t == "tape") fl ? d.FTape(w, Val(st.value)) : d.Tape(w, Val(st.value));
+		else if (t == "bar") fl ? d.FBar(w, Val(st.value)) : d.Bar(w, Val(st.value));
+		else if (t == "number") fl ? d.FNumber(w, st.value >= 0 ? Val(st.value) : 0.0) : d.Number(w, st.value >= 0 ? Val(st.value) : 0.0);
+		else if (t == "lamp") fl ? d.FLampFace(w.x, w.y, w.w, w.h, w.label, w.colour, Val(st.when) != 0.0) : d.Lamp(w, Val(st.when) != 0.0);
 		else if (t == "warnings") {
 			std::vector<bool> on;
 			for (int c : st.cells) on.push_back(Val(c) != 0.0);
-			d.Warnings(w, on);
+			fl ? d.FWarnings(w, on) : d.Warnings(w, on);
 		}
 		else if (t == "switch" || t == "guarded") {
 			int n = t == "guarded" ? 2 : std::clamp(w.positions, 2, 3);
-			d.Toggle(w, Position(w, st, n), n, t == "guarded", st.cover, en);
+			int pos = Position(w, st, n);
+			if (fl) {
+				bool on = !w.action.empty() ? (st.shows >= 0 && Val(st.shows) >= 0.5) : PositionValue(w, pos, n) != 0.0;
+				d.FToggle(w, pos, n, t == "guarded", st.cover, en, on);
+			} else d.Toggle(w, pos, n, t == "guarded", st.cover, en);
 		}
-		else if (t == "button") d.Button(w, st.lit >= 0 && Val(st.lit) != 0.0, st.pressed, en);
-		else if (t == "knob") d.Knob(w, st.shows >= 0 ? Val(st.shows) : 0.0, en);
-		else if (t == "lever") d.Lever(w, st.shows >= 0 ? Val(st.shows) : 0.0, en);
-		else if (t == "mfd") d.Mfd(w, MfdSlot(w.slot));
+		else if (t == "button") fl ? d.FButton(w, st.lit >= 0 && Val(st.lit) != 0.0, st.pressed, en) : d.Button(w, st.lit >= 0 && Val(st.lit) != 0.0, st.pressed, en);
+		else if (t == "knob") fl ? d.FKnob(w, st.shows >= 0 ? Val(st.shows) : 0.0, en) : d.Knob(w, st.shows >= 0 ? Val(st.shows) : 0.0, en);
+		else if (t == "lever") fl ? d.FLever(w, st.shows >= 0 ? Val(st.shows) : 0.0, en) : d.Lever(w, st.shows >= 0 ? Val(st.shows) : 0.0, en);
+		else if (t == "mfd") fl ? d.FMfd(w, MfdSlot(w.slot)) : d.Mfd(w, MfdSlot(w.slot));
 		else if (t == "attitude") {
 			VECTOR3 n;
 			v->HorizonInvRot(_V(0, 1, 0), n);

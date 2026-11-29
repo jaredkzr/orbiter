@@ -78,6 +78,9 @@ public:
 	bool MFDToScreen (int mfd, float u, float v, float &x, float &y) const;
 	/// [panels] a point of the panel (mesh coordinates) on the screen [pixels]
 	void PanelToScreen (double px, double py, float &x, float &y) const { x = (float)(x0 + px * panelscale); y = (float)(y0 + py * panelscale); }
+	/// [panels] attached to the top of the screen, and its top edge there now [pixels]
+	bool AttachedTop () const { return (shiftflag & PANEL_ATTACH_TOP) != 0; }
+	double ScreenTop () const { return y0; }
 
 	/**
 	 * \brief Set panel scaling factors

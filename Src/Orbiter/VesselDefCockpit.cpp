@@ -203,6 +203,7 @@ void ReadWidget (const json &j, const std::string &path, Widget &w, std::vector<
 	o.Str("type", w.type);
 	o.Pair("at", w.x, w.y);
 	DefaultSize(w.type, w.w, w.h);
+	const bool sized = j.contains("size");
 	if (const json *s = o.Get("size")) {
 		if (s->is_number()) {
 			double x = s->get<double>();
@@ -250,6 +251,7 @@ void ReadWidget (const json &j, const std::string &path, Widget &w, std::vector<
 	o.Str("lit", w.lit);
 	o.Str("enabledWhen", w.enabledWhen);
 	o.Num("step", w.step);
+	if (w.type == "switch" && w.positions == 3 && !sized) w.w = 84; // (room for the middle position's name)
 	if (w.type == "warnings" && (w.w <= 0 || w.h <= 0)) { // (from its cells)
 		int cols = w.columns > 0 ? w.columns : 4;
 		int rows = ((int)w.cells.size() + cols - 1) / cols;
@@ -465,6 +467,27 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 				if (w.type == "button" && w.values.size() > 1) Add(f, Finding::ERROR, wp + "/values", "a button sets one value");
 				if (!w.action.empty() && w.type != "knob" && w.type != "lever" && Shows(def, w).empty() && w.type != "button")
 					Add(f, Finding::WARNING, wp + "/shows", "its position follows nothing: give it shows (the action changes no channel it can follow)");
+			}
+			if ((w.type == "switch" || w.type == "guarded") && w.w > 0) {
+				// the names must fit inside the widget (as GenericPanel lays a switch out; text
+				// about 0.62 of its height a character): the panel shrinks them, this warns
+				// when they would shrink to under 70 %
+				auto need = [](const std::string &t, double h) { return 0.62 * h * (double)t.size(); };
+				double ww = std::min(w.w, 50.0);
+				double th = std::clamp(0.24 * ww, 9.0, 15.0), ph = std::clamp(0.2 * ww, 8.0, 12.0), r = 0.34 * ww;
+				int n = w.type == "guarded" ? 2 : w.positions;
+				auto warn = [&](const std::string &t, double h, double room, const char *what) {
+					if (!t.empty() && need(t, h) * 0.7 > room)
+						Add(f, Finding::WARNING, wp + "/size", std::string(what) + " \"" + t + "\" does not fit: the widget needs about "
+							+ std::to_string((int)std::ceil(need(t, h) * 0.7 + (w.w - room))) + " units of width");
+				};
+				warn(w.label, th, w.w, "the label");
+				for (size_t i = 0; i < w.labels.size(); i++) {
+					if (n == 3 && i == 1) {
+						double cx = std::min(0.5 * w.w, r * 1.45 + 2);
+						warn(w.labels[i], ph, w.w - cx - r * 1.3, "the middle position's name");
+					} else warn(w.labels[i], ph, w.w, "the position name");
+				}
 			}
 			if (w.type == "frame" && (w.w <= 0 || w.h <= 0)) Add(f, Finding::ERROR, wp + "/size", "a frame needs a size [w, h]");
 			if (w.type == "label" && w.text.empty() && w.label.empty()) Add(f, Finding::WARNING, wp, "a label with no text");
