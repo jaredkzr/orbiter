@@ -313,9 +313,9 @@ def blade_hull (part, bl, ytop):
 	pts = []
 	for y in (bl.y0, ytop):
 		yy = min (y, bl.y1)
-		for u in (0.0, 0.10, 0.30, 0.62, 1.0):
+		for u in (-0.008, 0.10, 0.30, 0.62, 1.008):
 			for side in ((1, -1) if 0 < u < 1 else (1,)):
-				p = bl.pt (yy, u, side)
+				p = bl.pt (yy, u, side, 0.006)
 				pts.append ((p[0], y, p[2]))
 	return part.hull (pts)
 
@@ -395,9 +395,10 @@ def build (part, sz, look):
 	part.node ('mount', 'mount', (0, 0, 0), (0, -1, 0), g['node'], up=(0, 0, 1))
 	# hulls: the blade; the root fairing and base plate
 	blade_hull (part, bl, bl.y1 + 0.5 * bl.at (bl.y1)[2])
-	us = [0.0, 0.03, 0.12, 0.35, 0.7, 1.0]
+	us = [0.0, 0.008, 0.03, 0.065, 0.12, 0.35, 0.7, 1.0]
 	hp = [tuple (p) for p in bl.outline (-0.030, D, us) + bl.outline (fh, D, us)]
 	hp += [tuple (p) for p in bl.outline (fh + hf, 0.0, [0.0, 0.3, 1.0])[1:-1]]
+	hp += [tuple (p) for p in bl.outline (fh + 0.25 * hf, D * 0.22, [0.0, 0.12, 0.35, 0.7, 1.0])]
 	part.hull (hp)
 
 	pf, d = numbers (bl, g, 0.0, '18 % for the root fairing and base plate')

@@ -41,7 +41,7 @@ A size:
 | `drag`, `structure` | as a definition's part |
 | `thrust`, `gimbal` | engines: vacuum thrust [N], gimbal range and rate |
 | `thrusters` | points: `id`, `pos` (on the nozzle's exit plane), `dir` (thrust), `group`, `radius` |
-| `touchdown`, `touchdownSpec` | points on the feet; `stiffness`, `damping`, `mu` |
+| `touchdown`, `touchdownSpec` | points on the feet; `stiffness`, `damping`, `mu`; a wheel also `muLng` (its rolling friction; without it `mu`) |
 | `animations` | `id` and `components` as a definition's (`groups` by label, `type`, `ref`, `axis`, `angle`, `range`, `parent`); the mesh is modelled in state 1 |
 | `views`, `panels`, `lights`, `dock`, `exhausts` | seat cameras, panel mount rectangles, lamps, a dock, plume origins |
 | `separation` | decouplers: the plane, which side it stays with, the push |
@@ -57,6 +57,33 @@ An animation whose piece needs several consecutive turns on a moving
 parent chains them (each component the parent of the next, the group named
 on the last only): the clients multiply every component that names a
 group, each with its parent's motion.
+
+## Structure, aero and ground parts (M2a)
+
+More keys of a size, written by the structure lane's builders:
+
+| key | meaning |
+|---|---|
+| `animationStates` | `{<animation id>: {"modelled": s, "show": s}}`: the state the mesh is modelled in (absent: 1; a steerable fin: 0.5, neutral) and the state its bin picture shows (absent: 1; the parachute: 0, packed). A ship's animation takes `modelled` as its `initial` |
+| `showBounds` | `[lo, hi]`: what a picture frames instead of the mesh's bounds |
+| `showGround` | `"y"`: pictures show the part hanging under a hull, its +y down (wheel gear) |
+| `airfoil` | fins: `area` [m2], `aspect` (span squared over area, the single fin), `sweepDeg` (leading edge), `chord` (mean), `cp` (the quarter point of the mean chord, in the part's frame; the span is +y, the chord +z) |
+| `control` | steerable fins: `area`, `dcl` and its rule, `ref`, `axis` and `hinge` (the spindle), `deflectionDeg`; the animation `steer` turns the groups `blade_*` (0 and 1: full deflection either way) |
+| `chute` | the parachute: `area`, `cd`, `factor` (cd x area: a drag element's factor), `ref` (the lines' confluence), `channel` (`anim:deploy`) |
+| `wheel` | wheel gear: `radius`, `width`, `axle`; `touchdownSpec.muLng` is its rolling friction |
+| `mounts` | the engine plate: the outer mounts' `circle`, the mount `plane`, `padRadius`, the `spacing` between neighbours |
+| `inside` | adapters: the clear radius at both ends and the length a bell may take |
+| `separation` | the side decoupler: `plane` (its outer face), `normal`, `staysWith` (`mount`: the host), `push` |
+| `reach`, `mechanism` | legs and gear: where the foot or tyre stands, the linkage's numbers |
+
+`makes`: `touchdown` may say `"wheel": true` (no tail-sitter's fallback
+set), `"nosewheelSteering": true` (the nose gear) and `"wheelBrake"` [N]
+(the main gear); `dragElement: {channel}` with the size's `chute`;
+`airfoil`, `surface: {anim, type, delay}` with the size's `airfoil` and
+`control`; `step: "deploy"`. An animation component may be `"type":
+"scale"` (`ref`, `scale`: the factors reached at the range's end). The
+catalogue makes none of the aero elements yet (see the M4b section: it
+reads shapes); the keys are there for it.
 
 ## `rings.json`
 

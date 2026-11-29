@@ -1,0 +1,106 @@
+{
+  "type": "parachute",
+  "title": "Parachute pack",
+  "category": "Aero",
+  "class": "medium",
+  "makes": {
+    "dragElement": { "channel": "anim:deploy" },
+    "animation": { "id": "deploy", "initial": 1, "start": 0, "duration": 4 },
+    "action": {
+      "id": "chute",
+      "label": "Deploy parachute",
+      "key": "P",
+      "do": { "set": "deploy", "value": 1 },
+      "event": "CHUTE",
+      "once": true
+    },
+    "step": "deploy"
+  },
+  "version": 1,
+  "refs": [
+    { "title": "Forward Bay Cover jettison test at the Space Environments Complex", "url": "https://images.nasa.gov/details/GRC-2024-C-13918" },
+    { "title": "KSC-2013-4356", "url": "https://images.nasa.gov/details/KSC-2013-4356" },
+    { "title": "KSC-2013-4357", "url": "https://images.nasa.gov/details/KSC-2013-4357" },
+    { "title": "KSC-2013-4365", "url": "https://images.nasa.gov/details/KSC-2013-4365" },
+    { "title": "Launching a Mars Parachute", "url": "https://images.nasa.gov/details/PIA23888" },
+    { "title": "Orion's parachutes measure up in high pressure test", "url": "https://images.nasa.gov/details/jsc2022e045309" },
+    { "title": "Preparing for final drop test in Yuma", "url": "https://images.nasa.gov/details/jsc2022e045526" },
+    { "title": "Apollo 14 Command Module approaches touchdown in South Pacific Ocean", "url": "https://images.nasa.gov/details/s71-19472" }
+  ],
+  "sizes": [
+    {
+      "id": "09",
+      "title": "0.9 m",
+      "diameter": 0.9,
+      "length": 0.58,
+      "nodes": [
+        {
+          "id": "aft",
+          "kind": "stack",
+          "pos": [0, 0, 0],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 0.9
+        }
+      ],
+      "animations": [
+        {
+          "id": "deploy",
+          "components": [
+            {
+              "id": "cover",
+              "groups": ["cover"],
+              "range": [0, 0.12],
+              "type": "scale",
+              "ref": [0, 0, 6],
+              "scale": [0.02, 0.02, 0.02]
+            },
+            {
+              "id": "open",
+              "groups": ["canopy_orange", "canopy_white", "canopy_bands", "lines", "riser"],
+              "range": [0.4, 1],
+              "type": "scale",
+              "ref": [0, 0, 0.4],
+              "scale": [40, 40, 1]
+            },
+            {
+              "id": "stretch",
+              "groups": ["canopy_orange", "canopy_white", "canopy_bands", "lines", "riser"],
+              "range": [0.04, 0.5],
+              "type": "scale",
+              "ref": [0, 0, 0.4],
+              "scale": [1, 1, 200]
+            }
+          ]
+        }
+      ],
+      "hulls": [
+        [[0.464, 0, 0], [0.4482, 0.1201, 0], [0.4018, 0.232, 0], [0.3281, 0.3281, 0], [0.232, 0.4018, 0], [0.1201, 0.4482, 0], [0, 0.464, 0], [-0.1201, 0.4482, 0], [-0.232, 0.4018, 0], [-0.3281, 0.3281, 0], [-0.4018, 0.232, 0], [-0.4482, 0.1201, 0], [-0.464, 0, 0], [-0.4482, -0.1201, 0], [-0.4018, -0.232, 0], [-0.3281, -0.3281, 0], [-0.232, -0.4018, 0], [-0.1201, -0.4482, 0], [0, -0.464, 0], [0.1201, -0.4482, 0], [0.232, -0.4018, 0], [0.3281, -0.3281, 0], [0.4018, -0.232, 0], [0.4482, -0.1201, 0], [0.464, 0, 0.44], [0.4482, 0.1201, 0.44], [0.4018, 0.232, 0.44], [0.3281, 0.3281, 0.44], [0.232, 0.4018, 0.44], [0.1201, 0.4482, 0.44], [0, 0.464, 0.44], [-0.1201, 0.4482, 0.44], [-0.232, 0.4018, 0.44], [-0.3281, 0.3281, 0.44], [-0.4018, 0.232, 0.44], [-0.4482, 0.1201, 0.44], [-0.464, 0, 0.44], [-0.4482, -0.1201, 0.44], [-0.4018, -0.232, 0.44], [-0.3281, -0.3281, 0.44], [-0.232, -0.4018, 0.44], [-0.1201, -0.4482, 0.44], [0, -0.464, 0.44], [0.1201, -0.4482, 0.44], [0.232, -0.4018, 0.44], [0.3281, -0.3281, 0.44], [0.4018, -0.232, 0.44], [0.4482, -0.1201, 0.44]]
+      ],
+      "tris": 5532,
+      "trisLod1": 1606,
+      "groups": ["band", "bay", "canister", "canopy_bands", "canopy_orange", "canopy_white", "cover", "floor", "housings", "lines", "plug", "post", "post_bolts", "rim", "ring_bolts", "rings", "riser", "decals"],
+      "mass": 57,
+      "massRule": "cloth 452 m2 x 0.045 kg/m2 x 1.6 (lines, riser, tapes) + canister 24 kg",
+      "cg": [0, 0, 0.24],
+      "inertia": "auto",
+      "drag": { "cw": 0.6, "area": 0.636 },
+      "structure": { "loadFactor": 6 },
+      "chute": {
+        "area": 314.2,
+        "cd": 1.5,
+        "factor": 471.2,
+        "ref": [0, 0, 7],
+        "channel": "anim:deploy",
+        "diameter": 20,
+        "crown": 26
+      },
+      "animationStates": {
+        "deploy": { "show": 0 }
+      },
+      "showBounds": [[-0.47, -0.47, 0], [0.47, 0.47, 0.58]],
+      "mesh": "Kit/Stock/parachute_09",
+      "picture": "parachute_09.jpg"
+    }
+  ]
+}

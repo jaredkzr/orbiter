@@ -159,6 +159,39 @@ every group the animation leaves alone, 1 cm inset); every texture is DDS with i
   DXT1 read from green, `_norm` ATI2 with x along +u and y along +v. The
   Vulkan client loads the maps only beside a DDS colour texture.
 
+## Structure, aero and ground parts (M2a, the structure lane)
+
+Builders: `adapter`, `nosecone`, `engine_plate`, `decoupler_side`, `fin`,
+`fin_steer`, `parachute`, `gear_nose`, `gear_main`, and the size `m` of
+`leg`. `structlib.py` holds what the round structure parts share (skins on
+a body whose radius changes along its axis: `stringer_cone`, `band`,
+`door`, `port`, `raceway`), every shape wound by hand.
+
+- **Scale components.** `part.pivot (..., scale=(sx, sy, sz))`: the groups
+  grow about `ref` from 1 at the range's start to the factors at its end
+  (the game: `1 + (S - 1) x progress`, relative to the modelled state). A
+  piece that must vanish at the modelled state (the parachute's cover) is
+  modelled shrunk and given the inverse factor; keep such factors near 50
+  (a `.msh` has five decimals) and give the piece an untextured material
+  (no texel density holds on it).
+- **`animationStates`** in a size's data: `{'<animation>': {'modelled':
+  0.5, 'show': 0.5}}`. `modelled` is the state the mesh is modelled in (1
+  when absent; a control surface is modelled neutral, at 0.5: the validator
+  poses from it); `show` is the state the bin picture and `partshow` use
+  (1 when absent; the parachute shows packed, 0).
+- **`showBounds`**: what the pictures frame instead of the mesh's bounds
+  (the parachute's canister, not its canopy).
+- **`showGround`**: `'y'`: the pictures show the part hanging under a hull,
+  its +y down (wheel gear).
+- **Wheels.** A wheel's touchdown point lies on its tyre (the validator
+  holds it to the mesh), so a gear has one wheel on its centre line; its
+  `touchdownSpec` states `muLng` (rolling) beside `mu` (sideways), and
+  `makes.touchdown` says `"wheel": true`.
+- **Stowed against the hull.** What stands ahead of a forward-retracting
+  strut ends up between strut and hull: torque links and lamps go behind.
+- `PARTKIT_THREADS` caps the bake's render threads (8 without it);
+  `partshow.py --out` must be an absolute path.
+
 ## Review
 
 `partshow.py part <mesh> --views hangar,close,...` stands the part on the
