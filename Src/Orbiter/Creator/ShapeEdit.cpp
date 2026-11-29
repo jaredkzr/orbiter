@@ -31,7 +31,7 @@ namespace {
 	double R4 (double x) { double r = std::round (x * 1e4) / 1e4; return r == 0 ? 0.0 : r; }
 	double Num (const json &j, const char *k, double d = 0) { return j.is_object () && j.contains (k) && j[k].is_number () ? j[k].get<double> () : d; }
 	const vdef::Part *Part () { return H().doc.def.FindPart (S().part); }
-	json KitOf (const vdef::Part &p) { return p.extra.contains ("kit") && p.extra["kit"].is_object () ? p.extra["kit"] : json (); }
+	json KitOf (const vdef::Part &p) { return p.extra.contains ("kit") && p.extra["kit"].is_object () ? p.extra["kit"] : json::object (); }
 
 	// a loft section's outline point (the shape's frame)
 	Vec3 SecPoint (const json &s, double th)

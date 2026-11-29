@@ -885,12 +885,13 @@ void HangarDlg::InspectAero ()
 	if (fromParts) model = 4, generated = false;
 	bool canParts = fromParts;
 	for (const vdef::Part &p : d.parts) if (vdef::DataOf (d, p).extra.value ("kit", json::object ()).value ("shape", std::string ()) == "panel") canParts = true;
+	if (!canParts && partsaero::Uses (d, &kit::Installed ())) canParts = true; // [flights] (kit fins)
 	int pick = model;
 	static const char *models[] = { "From the shape", "Flat plate", "Table", "None", "From the parts" };
 	ui::Segmented ("##aem", models, canParts ? 5 : 4, &pick);
 	uianchor::SetItem ("hangar.aero.model");
 	if (pick != model) {
-		if (pick == 4) { ae.airfoils.clear (); ae.surfaces.clear (); partsaero::Make (d); Edited (); } // [shape-edit]
+		if (pick == 4) { ae.airfoils.clear (); ae.surfaces.clear (); partsaero::Make (d, &kit::Installed ()); Edited (); } // [shape-edit] [flights] (kit fins too)
 		else if (pick == 0) AeroFromShape ();
 		else if (pick == 3) { ae.airfoils.clear (); ae.extra.erase ("margin"); Edited (); }
 		else if (pick == 1) {

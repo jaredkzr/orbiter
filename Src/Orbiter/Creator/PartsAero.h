@@ -47,10 +47,13 @@ namespace partsaero {
 
 	/// The ship should fly on "From the parts": it has a wing or fin shape, and its airfoils are none
 	/// or all made from the parts
-	bool Uses (const vdef::VesselDef &def);
+	/// [flights] cat: kit fins count too (their part files' airfoil and control blocks)
+	bool Uses (const vdef::VesselDef &def, const kit::Catalogue *cat = nullptr);
 	/// The airfoils, control surfaces and body cross sections made from the parts (the old ones made
-	/// from the parts replaced). False: nothing to make them from
-	bool Make (vdef::VesselDef &def);
+	/// from the parts replaced). False: nothing to make them from. [flights] cat: also the kit's fins
+	/// (an airfoil each from its "airfoil" block) and steerable fins (a control surface from its
+	/// "control" block, driven by its "steer" animation, neutral at 0.5)
+	bool Make (vdef::VesselDef &def, const kit::Catalogue *cat = nullptr);
 
 	struct Axis {
 		bool valid = false;

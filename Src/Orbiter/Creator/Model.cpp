@@ -284,6 +284,40 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 	}
 	if (fg.hasHover && fg.twrHover < 1.0)
 		add (Check::WARNING, "The hover engines cannot lift it on Earth (thrust/weight " + std::to_string (fg.twrHover).substr (0, 4) + ")", "groups/hover");
+	{ // [flights] a node holds one part, or a hollow part (an interstage adapter) and the part inside it, which must fit in it
+		std::map<std::pair<std::string, std::string>, std::vector<const vdef::Part *>> on;
+		for (const vdef::Part &p : def.parts) if (!p.parent.empty () && !p.attachNode.empty ()) on[{ p.parent, p.attachNode }].push_back (&p);
+		for (auto &kv : on) {
+			if (kv.second.size () < 2) continue;
+			auto hollow = [&](const vdef::Part *p) { const vdef::Part &d = vdef::DataOf (def, *p); return d.extra.contains ("kit") && d.extra["kit"].value ("hollow", false); };
+			const vdef::Part *a = kv.second[0], *b = kv.second[1];
+			if (kv.second.size () > 2 || hollow (a) == hollow (b)) {
+				add (Check::WARNING, "\"" + a->id + "\" and \"" + b->id + "\" are both on node \"" + kv.first.second + "\" of \"" + kv.first.first + "\": only a hollow part (an interstage adapter) may share a node, with the part inside it", "parts/" + b->id);
+				continue;
+			}
+			const vdef::Part *ad = hollow (a) ? a : b, *in = hollow (a) ? b : a;
+			vdef::json ins = vdef::DataOf (def, *ad).extra["kit"].value ("inside", vdef::json::object ());
+			double ra = ins.value ("clearRadiusAft", 0.0), rf = ins.value ("clearRadiusFwd", 0.0), len = ins.value ("length", 0.0);
+			double r = std::max (ra, rf);
+			if (r <= 0 || len <= 0) continue;
+			vdef::Placement pa = vdef::PlacementOf (def, *ad), pi = vdef::PlacementOf (def, *in);
+			// (the clear radius narrows from the aft ring to the forward one)
+			double worstR = 0, over = 0, zlo = 1e30, zhi = -1e30;
+			for (const auto &h : vdef::DataOf (def, *in).hulls)
+				for (const Vec3 &q : h) {
+					Vec3 l = pa.Unapply (pi.Apply (q));
+					double rr = std::hypot (l[0], l[1]), u = std::clamp (l[2] / len, 0.0, 1.0);
+					worstR = std::max (worstR, rr);
+					over = std::max (over, rr - (ra + (rf - ra) * u));
+					zlo = std::min (zlo, l[2]), zhi = std::max (zhi, l[2]);
+				}
+			char buf[256];
+			if (over > 0.02 || zhi - zlo > len + 0.02) {
+				snprintf (buf, sizeof (buf), "\"%s\" does not fit inside \"%s\": %.2f m across and %.2f m long, the adapter clears %.2f m and %.2f m", in->id.c_str (), ad->id.c_str (), 2 * worstR, zhi - zlo, 2 * r, len);
+				add (Check::WARNING, buf, "parts/" + in->id);
+			}
+		}
+	}
 	partsaero::Balance bal = partsaero::Check (def, autoInertia); // [shape-edit] the balance check ("From the parts")
 	if (bal.valid) {
 		if (bal.state == "unstable") add (Check::WARNING, bal.text + " (Balance it for me: Aerodynamics)", "aero/balance");

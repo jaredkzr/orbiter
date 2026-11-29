@@ -256,6 +256,9 @@ list(APPEND creator_src
 	Creator/PartsBalance.cpp
 	Creator/ShapeEdit.cpp
 	Creator/ShapeEditUI.cpp
+	# [flights] the Flights workbench (design 5, M8)
+	Creator/FlightsModel.cpp
+	Creator/FlightsUI.cpp
 )
 list(APPEND headless_src ${creator_src})
 

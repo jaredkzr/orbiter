@@ -12,6 +12,7 @@
 #include "Stages.h" // [stages]
 #include "KitSession.h" // [catalogue]
 #include "Build.h" // [build]
+#include "FlightsUI.h" // [flights]
 #include "Orbiter.h"
 #include "Vessel.h"
 #include "Psys.h"
@@ -871,6 +872,7 @@ bool Fly (int where, double fuel)
 	std::error_code ec;
 	h.flight = fs::absolute ("Scenarios/" + rel + ".scn", ec).string ();
 	h.outcome = Hangar::FLY;
+	flightsui::Flown (where, fuel); // [flights] (Fly again; back here, Flights shows the flight)
 	return true;
 }
 
@@ -900,6 +902,7 @@ void Orbiter::RunCreator ()
 	stages::Open (); // [stages] (its members' definitions, the stages' model)
 	kit::Opened (); // [catalogue] (a newer kit's values offered)
 	build::Opened (); // [build] (a ship from parts opens in Build)
+	flightsui::Opened (); // [flights] (back from a flight: Flights shows it)
 	h.respawn = false;
 	Last () = h.cls;
 	for (;;) {

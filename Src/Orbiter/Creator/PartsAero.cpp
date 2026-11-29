@@ -19,7 +19,7 @@ using json = vdef::json;
 namespace {
 	constexpr double PI = 3.14159265358979323846;
 
-	json KitOf (const Part &p) { return p.extra.contains ("kit") && p.extra["kit"].is_object () ? p.extra["kit"] : json (); }
+	json KitOf (const Part &p) { return p.extra.contains ("kit") && p.extra["kit"].is_object () ? p.extra["kit"] : json::object (); } // [flights] (an object: a part with no kit key reads as one with nothing in it)
 	std::string ShapeOf (const VesselDef &def, const Part &p) { return KitOf (vdef::DataOf (def, p)).value ("shape", std::string ()); }
 	bool Made (const vdef::Airfoil &a) { return a.extra.value ("generated", std::string ()) == "parts"; }
 	bool MadeS (const vdef::Surface &s) { return s.extra.value ("generated", std::string ()) == "parts"; }
@@ -57,16 +57,46 @@ namespace {
 	}
 }
 
-bool Uses (const VesselDef &def)
+namespace {
+	// [flights] a kit part's type and entry (null: not a kit part, or not installed)
+	const kit::Type *KitEntry (const VesselDef &def, const Part &p, const kit::Catalogue *cat, json &e)
+	{
+		if (!cat) return nullptr;
+		json k = KitOf (vdef::DataOf (def, p));
+		if (!k.contains ("type")) return nullptr;
+		const kit::Type *t = cat->Find (k.value ("type", std::string ()));
+		if (t) e = cat->Entry (*t, k.value ("size", std::string ()), k.value ("look", std::string ()));
+		return t;
+	}
+	bool KitFin (const VesselDef &def, const Part &p, const kit::Catalogue *cat, json &e, json &mk)
+	{
+		const kit::Type *t = KitEntry (def, p, cat, e);
+		if (!t || !e.contains ("airfoil")) return false;
+		mk = t->data.value ("makes", json::object ());
+		return mk.contains ("airfoil");
+	}
+	std::string AnimOf (const VesselDef &def, const std::string &part, const std::string &aid)
+	{
+		for (const auto &a : def.animations) {
+			json f = a.extra.value ("from", json ());
+			bool has = (f.is_string () && f.get<std::string> () == part) || (f.is_array () && std::find (f.begin (), f.end (), json (part)) != f.end ());
+			if (has && (a.id == aid || (a.id.size () > aid.size () && a.id.compare (a.id.size () - aid.size () - 1, std::string::npos, "_" + aid) == 0))) return a.id;
+		}
+		return std::string ();
+	}
+}
+
+bool Uses (const VesselDef &def, const kit::Catalogue *cat)
 {
 	bool any = false;
 	for (const Part &p : def.parts) if (ShapeOf (def, p) == "panel") { any = true; break; }
+	for (const Part &p : def.parts) { json e, mk; if (!any && KitFin (def, p, cat, e, mk)) any = true; } // [flights]
 	if (!any) return false;
 	for (const vdef::Airfoil &a : def.aero.airfoils) if (!Made (a)) return false;
 	return true;
 }
 
-bool Make (VesselDef &def)
+bool Make (VesselDef &def, const kit::Catalogue *cat)
 {
 	vdef::Aero &ae = def.aero;
 	ae.airfoils.erase (std::remove_if (ae.airfoils.begin (), ae.airfoils.end (), Made), ae.airfoils.end ());
@@ -106,6 +136,42 @@ bool Make (VesselDef &def)
 			add ("elevator", "auto", 0.5);
 			add ("aileron", x >= 0 ? "+x" : "-x", 0.5);
 			add ("elevatortrim", "auto", 0.15);   // (the pilot's trim: a ship balanced by its lift alone trims only at no lift)
+		}
+	}
+	// [flights] the kit's fins: an airfoil each where its part file says, at its own place; a steerable
+	// fin's control surface driven by its steer animation (neutral at 0.5)
+	for (const Part &p : def.parts) {
+		json e, mk;
+		if (!KitFin (def, p, cat, e, mk)) continue;
+		const json &af = e["airfoil"];
+		vdef::Placement pl = vdef::PlacementOf (def, p);
+		Vec3 n = pl.ApplyDir (Vec3{ 1, 0, 0 });   // (the fin's plane: span +y, chord +z; its lift along x)
+		bool lifting = std::fabs (n[1]) >= std::fabs (n[0]);
+		double A = 2 * af.value ("aspect", 1.0);   // (as a pair: the hull is a mirror plane)
+		vdef::Airfoil a;
+		a.id = p.id, a.part = p.id;
+		a.orientation = lifting ? "vertical" : "horizontal";
+		json cp = af.value ("cp", json::array ({ 0, 0, 0 }));
+		a.ref = R4 (Vec3{ cp[0].get<double> (), cp[1].get<double> (), cp[2].get<double> () });
+		a.chord = R4 (af.value ("chord", 1.0)), a.area = R4 (af.value ("area", 0.0)), a.aspect = R4 (A);
+		a.model = Plate (LiftSlope (A), A, std::clamp (12.0 + 24.0 / std::max (A, 1.0), 14.0, 32.0), 0.012, 1.2);
+		a.extra["generated"] = "parts";
+		ae.airfoils.push_back (a);
+		any = true;
+		if (mk.contains ("surface") && e.contains ("control")) {
+			const json &c = e["control"], &ms = mk["surface"];
+			vdef::Surface sf;
+			sf.id = p.id + "_steer", sf.part = p.id;
+			std::string type = ms.value ("type", std::string ("auto"));
+			sf.type = type == "auto" ? (lifting ? "elevator" : "rudder") : type;
+			sf.area = R4 (c.value ("area", 0.0)), sf.dcl = R4 (c.value ("dcl", 0.0));
+			json r = c.value ("ref", cp);
+			sf.ref = R4 (Vec3{ r[0].get<double> (), r[1].get<double> (), r[2].get<double> () });
+			sf.axis = "auto";
+			sf.delay = ms.value ("delay", 1.0);
+			sf.anim = AnimOf (def, vdef::DataOf (def, p).id, ms.value ("anim", std::string ("steer")));
+			sf.extra["generated"] = "parts";
+			ae.surfaces.push_back (sf);
 		}
 	}
 	// the bodies: slender-body lift where the cross-section grows from the nose, in pitch and yaw

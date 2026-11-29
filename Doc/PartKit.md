@@ -82,8 +82,24 @@ set), `"nosewheelSteering": true` (the nose gear) and `"wheelBrake"` [N]
 `airfoil`, `surface: {anim, type, delay}` with the size's `airfoil` and
 `control`; `step: "deploy"`. An animation component may be `"type":
 "scale"` (`ref`, `scale`: the factors reached at the range's end). The
-catalogue makes none of the aero elements yet (see the M4b section: it
-reads shapes); the keys are there for it.
+catalogue makes from them ([flights]): an `airfoil` per fin through "From
+the parts" (in the fin's frame at its `cp`, lifting when its plane's normal,
++x, is mostly along the ship's y; aspect as a pair, Helmbold's slope); a
+steerable fin's `control` as a control surface (`elevator` or `rudder` for
+`"type": "auto"`, by the same test) driven by the ship's animation made from
+its `steer` (modelled neutral at 0.5); the parachute's `chute` as a drag
+element of its `factor` at its `ref`, its channel the ship's animation made
+from `deploy`; and from wheel gear the gear's `nosewheelSteering` (any nose
+gear) and `wheelBrake` (the main gears' sum), unless the author set them.
+
+**Hollow parts** (`"hollow": true` on the type: the interstage adapters)
+share their node with the part that sits inside them (the upper stage's
+engine on the upper tank's aft node, the adapter round it): a node holds one
+part, or one hollow part and one that is not. Click placement and snapping
+offer such a node to the other kind only; the kit key of a hollow part
+carries its `inside` clearances, and the checks say when two parts share a
+node otherwise, or when the part inside is wider than the adapter clears at
+its height or longer than it.
 
 ## Tanks and propulsion parts (M2a): further keys
 
@@ -158,7 +174,7 @@ author edited (its own `edited` list) and any key the kit does not make):
 | (every thruster) | an exhaust flame: width the nozzle exit's diameter (the thruster's `radius`, else the hull points in its exit plane), length nine of them |
 | `makes.animation` + `animations` | one animation per type and animation id for all the parts of that type (their components, ids prefixed by the part's) |
 | `makes.action` | one action per id for the whole ship (`label`, `key`, `do` with the ship's animation ids, `event`); an action that moves gear is enabled only off the ground (`!contact`) unless it says otherwise |
-| `makes.touchdown` + `touchdown`, `touchdownSpec` | conditional points (`when`) in a set `gear`; fixed points in a set `fixed`. Unless 3 fixed points exist, a fallback set `base`: three points on the lowest ring (along -z) of the other parts' hulls (stiffness 5e6, damping 5e5); only for a ship that stands on its tail (longest along z, and no part type whose id names wheels or whose `makes.touchdown` says `"wheel": true`). A set's first three points are put in Orbiter's order (the ground's side by their turn), whichever way radial copies went round |
+| `makes.touchdown` + `touchdown`, `touchdownSpec` | conditional points (`when`) in a set `gear`; fixed points in a set `fixed`. Unless 3 fixed points exist, a fallback set `base` (stiffness 5e6, damping 5e5): a ship with wings (a wing shape on its side, not one of a radial set of three or more: those are a rocket's fins) or with wheels (a part type whose id names wheels or whose `makes.touchdown` says `"wheel": true`) rests level on its belly: the nose, then left and right aft, on the hulls' lowest points along -y ([flights]); any other ship longest along z stands on its tail: three points on the lowest ring (along -z) of the other parts' hulls. Shapes' hulls count. A set's first three points are put in Orbiter's order (the ground's side by their turn), whichever way radial copies went round |
 | `makes.camera` + `views` | the cockpit camera (the first such part) |
 | `makes.lights` + `lights` | its lamps (`kind`, `colour`, `range`, `cone`: umbra 3/4 of it), off at the start |
 | `dock` or `docks` | a dock in the part's frame |

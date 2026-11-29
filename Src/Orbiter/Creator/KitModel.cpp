@@ -731,6 +731,67 @@ namespace {
 				}
 				if (hi[2] > lo[2] && hi[2] - lo[2] < std::max (hi[0] - lo[0], hi[1] - lo[1])) tail = false;
 			}
+			// [flights] a ship with wings (a wing shape not one of a radial set of fins) or with wheels rests
+			// level on its belly; rockets stand on their tail
+			bool belly = false;
+			{
+				bool wheels = false, wing = false;
+				for (const KitPart &kp : kps) {
+					const json &mt = makes (kp).value ("touchdown", json::object ());
+					if (kp.t->id.find ("wheel") != std::string::npos || (mt.is_object () && mt.value ("wheel", false))) wheels = true;
+				}
+				for (const Part &sp : def.parts) {
+					const Part &sd = vdef::DataOf (def, sp);
+					json k = Kit (sd);
+					if (Str (k, "shape") != "panel" || !sp.attachExtra.contains ("surface")) continue;
+					int fins = 0;
+					std::string tag = Str (k, "sym");
+					if (!tag.empty ()) for (const Part &q : def.parts) if (q.mirrorOf.empty () && Str (Kit (q), "sym") == tag) fins++;
+					if (fins >= 3) continue;   // (a radial set: a rocket's fins)
+					// (its span out to the side: a wing; up or down: a fin)
+					Vec3 n = vdef::PlacementOf (def, sp).ApplyDir (V3 (sp.attachExtra["surface"].value ("normal", json ())));
+					if (std::fabs (n[0]) > std::fabs (n[1])) wing = true;
+				}
+				belly = wheels || wing;
+				if (belly) tail = false;
+			}
+			if (fixedPts.size () < 3 && belly) {
+				// the belly: three points on the lowest hull points (along -y) of the parts that are not gear:
+				// the nose, then left and right aft (Orbiter's order)
+				std::set<std::string> gearParts (gearFrom.begin (), gearFrom.end ());
+				gearParts.insert (fixedFrom.begin (), fixedFrom.end ());
+				std::vector<std::pair<Vec3, std::string>> pts;
+				for (const KitPart &kp : kps) {
+					if (gearParts.count (kp.p->id) || !kp.e.contains ("hulls")) continue;
+					for (const json &h : kp.e["hulls"]) for (const json &q : h) pts.push_back ({ kp.pl.Apply (V3 (q)), kp.p->id });
+				}
+				for (const auto &q : shapePts) pts.push_back (q);
+				if (!pts.empty ()) {
+					double ylo = 1e30, yhi = -1e30;
+					for (const auto &q : pts) ylo = std::min (ylo, q.first[1]), yhi = std::max (yhi, q.first[1]);
+					double band = std::max (0.15, 0.08 * (yhi - ylo));
+					double xl = 1e30, xr = -1e30, zf = -1e30, za = 1e30;
+					std::vector<std::string> from;
+					for (const auto &q : pts)
+						if (q.first[1] < ylo + band) {
+							xl = std::min (xl, q.first[0]), xr = std::max (xr, q.first[0]), zf = std::max (zf, q.first[2]), za = std::min (za, q.first[2]);
+							if (!Has (from, q.second)) from.push_back (q.second);
+						}
+					double xm = 0.5 * (xl + xr), hw = std::max (0.5 * (xr - xl), 0.3);
+					json bp = json::array ();
+					for (const Vec3 &p : { Vec3{ xm, ylo, zf }, Vec3{ xm - hw, ylo, za }, Vec3{ xm + hw, ylo, za } }) {
+						json q = json::object ();
+						q["pos"] = json::array ({ Rn (p[0], 1e4), Rn (p[1], 1e4), Rn (p[2], 1e4) });
+						q["stiffness"] = BASE_STIFFNESS; q["damping"] = BASE_DAMPING; q["mu"] = 1.0; q["muLng"] = 1.0;
+						bp.push_back (q);
+					}
+					order (bp);
+					Made m;
+					m.e = json{ { "id", "" }, { "points", bp }, { "from", from } };
+					m.ids = { "base" };
+					made.push_back (m);
+				}
+			}
 			if (fixedPts.size () < 3 && tail) {
 				// the base: three points on the lowest ring (along -z) of the hulls of the parts that are
 				// not gear, where the ship rests with its gear in
@@ -980,6 +1041,57 @@ namespace {
 		return doc;
 	}
 
+	// [flights] the ship's animation a part made (one of its type's: its id, or <type>_<id>)
+	std::string AnimOf (const VesselDef &def, const std::string &part, const std::string &aid)
+	{
+		for (const auto &a : def.animations) {
+			json f = a.extra.value ("from", json ());
+			bool has = (f.is_string () && f.get<std::string> () == part) || (f.is_array () && std::find (f.begin (), f.end (), json (part)) != f.end ());
+			if (has && (a.id == aid || (a.id.size () > aid.size () && a.id.compare (a.id.size () - aid.size () - 1, std::string::npos, "_" + aid) == 0))) return a.id;
+		}
+		return std::string ();
+	}
+	// [flights] what kit parts give the aerodynamics and the gear besides their elements: a parachute's
+	// drag element driven by its deploy animation, the wheel gear's nose-wheel steering and brakes
+	void KitExtras (VesselDef &def, const Catalogue &cat)
+	{
+		auto &de = def.aero.dragElements;
+		de.erase (std::remove_if (de.begin (), de.end (), [](const vdef::DragElement &d) { return d.extra.value ("generated", std::string ()) == "kit"; }), de.end ());
+		json made = def.gear.extra.value ("kitMade", json::array ());
+		for (const json &k : made) {
+			if (k == "wheelBrake") def.gear.wheelBrake.reset ();
+			if (k == "nosewheelSteering") def.gear.nosewheelSteering.reset ();
+		}
+		bool steer = false;
+		double brake = 0;
+		for (const Part &p : def.parts) {
+			const Part &d = vdef::DataOf (def, p);
+			json k = Kit (d);
+			const Type *t = k.is_null () ? nullptr : cat.Find (Str (k, "type"));
+			if (!t) continue;
+			json e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
+			json mk = t->data.value ("makes", json::object ());
+			if (mk.contains ("dragElement") && e.contains ("chute")) {
+				const json &c = e["chute"];
+				vdef::DragElement x;
+				x.id = p.id + "_chute", x.part = p.id;
+				x.factor = Num (c, "factor", Num (c, "cd") * Num (c, "area"));
+				x.ref = V3 (c.value ("ref", json ()));
+				std::string an = AnimOf (def, d.id, "deploy");
+				x.channel = an.empty () ? Str (c, "channel") : "anim:" + an;
+				x.extra["generated"] = "kit", x.extra["from"] = p.id;
+				de.push_back (x);
+			}
+			json td = mk.value ("touchdown", json::object ());
+			if (td.value ("nosewheelSteering", false)) steer = true;
+			brake += Num (td, "wheelBrake", 0);
+		}
+		made = json::array ();
+		if (steer && !def.gear.nosewheelSteering) def.gear.nosewheelSteering = true, made.push_back ("nosewheelSteering");
+		if (brake > 0 && !def.gear.wheelBrake) def.gear.wheelBrake = brake, made.push_back ("wheelBrake");
+		if (made.empty ()) def.gear.extra.erase ("kitMade"); else def.gear.extra["kitMade"] = made;
+	}
+
 	void SyncPetals (VesselDef &def);
 	void RewireImpl (VesselDef &def, const Catalogue &cat, const VesselDef *before)
 	{
@@ -992,7 +1104,8 @@ namespace {
 		bool derivedBefore = before && before->size && SizeOf (*before) && std::fabs (*before->size - *SizeOf (*before)) < 1e-9;
 		if (s && (!def.size || derivedBefore)) doc["size"] = *s;
 		FromDoc (doc, def);
-		if (partsaero::Uses (def)) partsaero::Make (def); // [shape-edit] ("From the parts" aerodynamics follow the parts)
+		KitExtras (def, cat); // [flights] (a parachute's drag, the wheels' brakes and steering)
+		if (partsaero::Uses (def, &cat)) partsaero::Make (def, &cat); // [shape-edit] ("From the parts" aerodynamics follow the parts) [flights] (kit fins too)
 	}
 
 	// the parts hanging from part id placed again (before: the ship as it was)
@@ -1250,6 +1363,7 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 	json v = KitValues (e);
 	for (auto it = v.begin (); it != v.end (); ++it) pj[it.key ()] = it.value ();
 	pj["kit"] = IsShapeType (*t) ? ShapeKey (e, np.sym) : KitKey (*t, e, look, np.sym); // [shapes]
+	if (IsHollow (*t)) { pj["kit"]["hollow"] = true; if (e.contains ("inside")) pj["kit"]["inside"] = e["inside"]; } // [flights] (it may share a node with what sits inside it)
 
 	Vec3 pos{};
 	Mat3 R{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
@@ -1262,8 +1376,12 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 		if (!par) return fail ("no part \"" + at.parent + "\" to attach to");
 		const vdef::Node *pn = PartNode (*par, at.parentNode);
 		if (!pn) return fail ("\"" + at.parent + "\" has no node \"" + at.parentNode + "\"");
-		for (const Part &o : def.parts)
-			if (o.parent == at.parent && o.attachNode == at.parentNode) return fail ("the node \"" + at.parentNode + "\" of \"" + at.parent + "\" is taken by \"" + o.id + "\"");
+		{ // [flights] a node holds one part, or a hollow part and the part inside it
+			std::vector<const Part *> occ;
+			for (const Part &o : def.parts) if (o.parent == at.parent && o.attachNode == at.parentNode) occ.push_back (&o);
+			bool ok = occ.empty () || (occ.size () == 1 && Kit (vdef::DataOf (def, *occ[0])).value ("hollow", false) != IsHollow (*t));
+			if (!ok) return fail ("the node \"" + at.parentNode + "\" of \"" + at.parent + "\" is taken by \"" + occ[0]->id + "\"");
+		}
 		const json *cn = nullptr;
 		if (!at.node.empty ()) {
 			cn = EntryNode (e, at.node);
@@ -1590,7 +1708,11 @@ int TakeNewer (VesselDef &def, const Catalogue &cat)
 // =======================================================================
 // [build] Placing in the Build workbench
 
-std::vector<FreeNode> FreeNodes (const VesselDef &def, const Catalogue &cat)
+bool IsHollow (const Type &t) { return t.data.value ("hollow", false); }
+
+bool NodeAccepts (const FreeNode &f, bool hollow) { return f.occupant.empty () || f.occupantHollow != hollow; } // [flights]
+
+std::vector<FreeNode> FreeNodes (const VesselDef &def, const Catalogue &cat, bool shared)
 {
 	std::vector<FreeNode> out;
 	for (const Part &p : def.parts) {
@@ -1602,10 +1724,12 @@ std::vector<FreeNode> FreeNodes (const VesselDef &def, const Catalogue &cat)
 			if (const Type *t = cat.Find (Str (k, "type"))) e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
 		for (const vdef::Node &n : d.nodes) {
 			if (p.attachAt == n.id && !p.parent.empty ()) continue; // (it hangs from its parent there)
-			bool taken = false;
-			for (const Part &c : def.parts) if (c.parent == p.id && c.attachNode == n.id) { taken = true; break; }
-			if (taken) continue;
+			int taken = 0;
+			const Part *occ = nullptr;
+			for (const Part &c : def.parts) if (c.parent == p.id && c.attachNode == n.id) { taken++; occ = &c; }
+			if (taken > 1 || (taken == 1 && !shared)) continue;   // [flights] (shared: one part on it)
 			FreeNode f;
+			if (occ) f.occupant = occ->id, f.occupantHollow = Kit (vdef::DataOf (def, *occ)).value ("hollow", false);
 			f.part = p.id, f.node = n.id;
 			const json *en = e.is_null () ? nullptr : EntryNode (e, n.id);
 			f.kind = en ? Str (*en, "kind") : std::string ();
@@ -1632,25 +1756,29 @@ bool Suggest (const VesselDef &def, const Catalogue &cat, const NewPart &np, Att
 	if (def.parts.empty ()) { at = Attach (); return true; }
 	if (t->surface == "attach") return false;
 	json e = cat.Entry (*t, np.size.empty () ? t->sizes.front ().id : np.size, np.look);
+	if (IsShapeType (*t) && !np.params.is_null ()) e = ShapeEntry (t->id, np.params);
 	if (!e.contains ("nodes")) return false;
-	double best = 1e30;
+	// [flights] the free node and its own node that fit: the same ring size (within 1 cm; else it is held
+	// in hand), and the part the way it is made to stand (its node's direction opposite the free one's
+	// with the part unturned: a docking port goes on a node that points up or forward, an engine under);
+	// then the free node that points most nearly down (a stack grows under what it has)
+	double best = -1e30;
 	bool any = false;
-	for (const FreeNode &f : FreeNodes (def, cat)) {
-		const json *mine = nullptr;
-		double near = 1e30;
+	for (const FreeNode &f : FreeNodes (def, cat, true)) {
+		if (!NodeAccepts (f, IsHollow (*t))) continue; // [flights]
 		for (const json &n : e["nodes"]) {
 			std::string kind = Str (n, "kind");
 			if (!NodesFit (kind.empty () ? "stack" : kind, f.kind)) continue;
-			double ds = std::fabs (Num (n, "size") - f.size);
-			if (ds < near) near = ds, mine = &n;
-		}
-		if (!mine) continue;
-		double score = f.dir[2] * 100 + near; // (down first: a stack grows under what it has)
-		if (score < best) {
-			best = score, any = true;
-			at = Attach ();
-			at.mode = Attach::NODE;
-			at.parent = f.part, at.parentNode = f.node;
+			if (std::fabs (Num (n, "size") - f.size) > 0.01) continue;
+			Vec3 nd = Unit (V3 (n.value ("dir", json ()), Vec3{ 0, 0, 1 }));
+			double upright = -Dot (nd, f.dir);          // (1: no turn)
+			double score = 10 * upright - f.dir[2];
+			if (score > best) {
+				best = score, any = true;
+				at = Attach ();
+				at.mode = Attach::NODE;
+				at.parent = f.part, at.parentNode = f.node, at.node = Str (n, "id");
+			}
 		}
 	}
 	return any;

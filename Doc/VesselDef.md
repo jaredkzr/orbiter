@@ -1039,6 +1039,33 @@ height where its air is as thin as the Earth's at the Kármán line,
 each may have a `label`). They are checked live on the test-flight card and
 written with each flight.
 
+### The Flights workbench (design 5, M8) [flights]
+
+The hangar's rail has **Flights** (`Src/Orbiter/Creator/FlightsUI.cpp`, its
+model `FlightsModel.h`); coming back from a flight opens it with that flight
+shown. The list holds the flights newest first (outcome, duration, goals met,
+the stage bars, a star: starred flights are never dropped); one flight is
+shown, another may be compared (dashed). The plots share one axis: **event
+to event** (the stretch between two events both flights have is drawn over
+the same width, each flight's own durations printed on it), over altitude
+(the descent folded back past the highest point), over time, downrange,
+speed; channels by chips; events as lines (one only one flight has is named
+so), goals with a number as dashed levels; the controls strip under them
+(the pitch command, the throttle, a tick per key). Beside them: the goals
+(add, change, remove: `flights/goals.json`), **Changed on the ship** (the
+two flights' `def/` in plain words), **Flown differently** (where the turn
+began, pitch at 5/10/20/40 km, seconds of throttle below full, coasting
+before a step, height and speed at cut-off, navigation modes, time
+acceleration; each shown only past its band; the verdict "Flown alike" or
+"Flown differently" naming the largest), the ship and the flying (what the
+engines delivered; what gravity, drag and steering took), the pilot's own
+spread over flights of the same version, at most three findings (one the
+flying could explain says so). **Fly again** (and Ctrl+F in the hangar)
+uses the last Fly's start; **Fly on from an event** starts from a restart
+point (saying when the ship has changed since and by how much its dry mass
+differs); **Put the ship back as in flight N** restores its definition as an
+undoable edit.
+
 ## What format 1 does not cover yet (plan §4.2, later stages)
 
 - Non-uniform part scale; a joint's position and stiffness (joints are
