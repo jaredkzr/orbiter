@@ -111,3 +111,7 @@ FAMILIES = {
 }
 # propellant kinds: mean bulk density of the loaded mix [kg/m3]
 PROPELLANTS = {'kerosene': 1030.0, 'hydrogen': 360.0, 'fusion': 75.0, 'attitude': 1000.0}
+PROPELLANTS['solid'] = 1750.0     # a cast grain (the solid booster's case is its own tank)
+# attitude jets (RCS blocks, single jets, a pod's own): not an engine family; they burn the attitude propellant
+# of their own tanks (a pod's, the attitude-propellant bottle)
+ATTITUDE = {'title': 'Attitude jets', 'isp': 220, 'thrust': 400.0, 'plume': 'rcs', 'propellant': 'attitude'}

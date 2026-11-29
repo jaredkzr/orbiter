@@ -10,9 +10,13 @@
                                           run the builders in Blender: meshes, part files, family sheets;
                                           also writes Parts/Stock/rings.json and kit.json
     partkit.py verify                     build everything twice into scratch folders and compare every byte
+                                          (a baked sheet's normal map, *_norm.dds, may differ by one 8-bit step
+                                          per texel: Cycles' normal bake is not exact from run to run)
 
 Options: --out ROOT (default: the repository), --work DIR (default out/partkit-work), --src DIR (default
-out/partkit-src), --blender PATH (default /snap/bin/blender).
+out/partkit-src), --blender PATH (default /snap/bin/blender), --threads N (Blender's threads, default 8 or
+PARTKIT_THREADS; the bakes give the same bytes at any number). PARTKIT_LOCK names a lock file the Blender runs
+wait on (flock), for agents sharing a machine.
 Run with the asset environment (numpy, pillow, scipy, quicktex): out/assetvenv/bin/python Utils/PartKit/partkit.py ...
 """
 
@@ -91,25 +95,78 @@ def build (a):
 	types = part_types () if a.type == 'all' else [a.type]
 	if not os.path.exists (os.path.join (a.work, 'mat', 'heights.json')): textures (a)
 	for t in types:
-		cmd = [a.blender, '-b', '--factory-startup', '-t', '8', '--python', os.path.join (HERE, 'blender_build.py'), '--', t, a.out, a.work]
+		cmd = [a.blender, '-b', '--factory-startup', '-t', str (a.threads), '--python', os.path.join (HERE, 'blender_build.py'), '--', t, a.out, a.work]
 		if a.blend: cmd += ['--blend', a.blend]
 		if a.only: cmd += ['--only', a.only]
 		log = os.path.join (a.work, 'build_%s.log' % t)
-		with open (log, 'w') as f: rc = subprocess.call (cmd, stdout=f, stderr=subprocess.STDOUT)
+		if os.environ.get ('PARTKIT_LOCK'): cmd = ['flock', os.environ['PARTKIT_LOCK']] + cmd
+		with open (log, 'w') as f: rc = subprocess.call (cmd, stdout=f, stderr=subprocess.STDOUT, env=dict (os.environ, PARTKIT_THREADS=str (a.threads)))
 		lines = open (log, errors='replace').read ().splitlines ()
 		for l in lines:
 			if l.startswith ('PARTKIT'): print (l)
 		if rc != 0 or not any (l.startswith ('PARTKIT done') for l in lines):
 			print ('\n'.join (lines[-30:]))
 			raise SystemExit ('%s: the build failed (log: %s)' % (t, log))
-	compose_sheets (a)
+	if a.type == 'all': compose_sheets (a)
+	else:
+		# (one type built: only the sheets its meshes are baked into are written again)
+		built = [a.only] if a.only else []
+		ppath = os.path.join (a.out, 'Parts', kd.KIT, a.type + '.part')
+		if not a.only and os.path.exists (ppath):
+			with open (ppath) as f: pt = json.load (f)
+			for sz in pt['sizes']:
+				m = sz['mesh']
+				built += [x.split ('/')[-1] for x in (m.values () if isinstance (m, dict) else [m])]
+		compose_sheets (a, built)
 	pdir = os.path.join (a.out, 'Parts', kd.KIT)
 	write_json (os.path.join (pdir, 'rings.json'), kd.rings_table ())
 	write_json (os.path.join (pdir, 'kit.json'), {'kit': kd.KIT, 'title': 'Stock parts', 'author': 'Orbiter', 'version': kd.VERSION,
-		'families': kd.FAMILIES, 'propellants': kd.PROPELLANTS})
+		'families': kd.FAMILIES, 'propellants': kd.PROPELLANTS, 'attitude': kd.ATTITUDE})
+
+def _dds_bc5 (path):
+	"""the first level of an ATI2 (BC5) file decoded: (height, width, 2) uint8, or None"""
+	import numpy as np
+	raw = open (path, 'rb').read ()
+	if raw[:4] != b'DDS ' or raw[84:88] != b'ATI2': return None
+	h, w = int.from_bytes (raw[12:16], 'little'), int.from_bytes (raw[16:20], 'little')
+	nb = (h // 4) * (w // 4)
+	blk = np.frombuffer (raw, np.uint8, nb * 16, 128).reshape (nb, 2, 8)
+	out = np.empty ((nb, 16, 2), np.uint8)
+	for c in range (2):
+		a0, a1 = blk[:, c, 0].astype (np.int32), blk[:, c, 1].astype (np.int32)
+		pal = np.empty ((nb, 8), np.int32)
+		pal[:, 0], pal[:, 1] = a0, a1
+		big = a0 > a1
+		for k in range (1, 7): pal[:, k + 1] = np.where (big, ((7 - k) * a0 + k * a1) // 7, ((5 - k) * a0 + k * a1) // 5 if k < 5 else (0 if k == 5 else 255))
+		bits = np.zeros (nb, np.uint64)
+		for k in range (6): bits |= blk[:, c, 2 + k].astype (np.uint64) << np.uint64 (8 * k)
+		for t in range (16): out[:, t, c] = pal[np.arange (nb), ((bits >> np.uint64 (3 * t)) & np.uint64 (7)).astype (np.int64)]
+	return out.reshape (h // 4, w // 4, 4, 4, 2).transpose (0, 2, 1, 3, 4).reshape (h, w, 2)
+
+def norm_map_steps (p1, p2, png1=None, png2=None):
+	"""how two builds of a normal map differ: (texels that differ, the largest difference in 8-bit steps,
+	what was compared). The maps the encoder was given (the builds' work/sheets/<name>_norm.png) are compared
+	when both are at hand, else the files' first level, decoded."""
+	import numpy as np
+	if png1 and png2 and os.path.exists (png1) and os.path.exists (png2):
+		from PIL import Image
+		a, b = np.asarray (Image.open (png1).convert ('RGB'), np.int16), np.asarray (Image.open (png2).convert ('RGB'), np.int16)
+		what = 'the maps before encoding'
+	else:
+		a, b = _dds_bc5 (p1), _dds_bc5 (p2)
+		if a is None or b is None: return None
+		a, b = a.astype (np.int16), b.astype (np.int16); what = 'the encoded files, decoded'
+	if a.shape != b.shape: return None
+	d = np.abs (a - b).max (axis=2)
+	return int ((d > 0).sum ()), int (d.max ()), what
+
+NORM_STEPS = 1     # a normal map may differ by this many 8-bit steps per texel between two builds
 
 def verify (a):
-	"""the same scripts give the same bytes: two full builds compared"""
+	"""the same scripts give the same bytes: two full builds compared. One exception: a baked sheet's normal
+	map (*_norm.dds) may differ by NORM_STEPS 8-bit steps per texel (Cycles' normal bake differs by a few
+	float ulps from run to run, and now and then a value crosses a rounding step); how many texels differ
+	is reported. Every other file must match byte for byte."""
 	roots = []
 	for k in (1, 2):
 		root = tempfile.mkdtemp (prefix='partkit_verify%d_' % k, dir=a.work)
@@ -117,21 +174,36 @@ def verify (a):
 		os.makedirs (b.work)
 		textures (b); build (b)
 		roots.append (root)
-	bad = n = 0
+	def differs (p1, p2, png1, png2):
+		"""None: the same bytes; else (within the tolerance, text)"""
+		if os.path.exists (p2) and filecmp.cmp (p1, p2, shallow=False): return None
+		if os.path.exists (p2) and p1.endswith ('_norm.dds'):
+			r = norm_map_steps (p1, p2, png1, png2)
+			if r is not None:
+				return r[1] <= NORM_STEPS, '%d texels differ, by at most %d step%s (%s)' % (r[0], r[1], '' if r[1] == 1 else 's', r[2])
+		return False, ''
+	def sheet_png (work, f): return os.path.join (work, 'sheets', f[:-4] + '.png')
+	bad = n = tol = 0
 	for dp, dn, fn in os.walk (roots[0]):
 		if os.path.relpath (dp, roots[0]).startswith ('work'): continue
-		for f in fn:
+		for f in sorted (fn):
 			p1 = os.path.join (dp, f); p2 = os.path.join (roots[1], os.path.relpath (p1, roots[0]))
 			n += 1
-			if not os.path.exists (p2) or not filecmp.cmp (p1, p2, shallow=False): bad += 1; print ('DIFFERS', os.path.relpath (p1, roots[0]))
+			r = differs (p1, p2, sheet_png (os.path.join (roots[0], 'work'), f), sheet_png (os.path.join (roots[1], 'work'), f))
+			if r is None: continue
+			if r[0]: tol += 1; print ('WITHIN TOLERANCE', os.path.relpath (p1, roots[0]) + ':', r[1])
+			else: bad += 1; print ('DIFFERS', os.path.relpath (p1, roots[0]) + (': ' + r[1] if r[1] else ''))
 	# ... and against what is committed, when --out is the repository
-	stale = 0
+	stale = stol = 0
 	for dp, dn, fn in os.walk (roots[0]):
 		if os.path.relpath (dp, roots[0]).startswith ('work'): continue
-		for f in fn:
+		for f in sorted (fn):
 			p1 = os.path.join (dp, f); p3 = os.path.join (a.out, os.path.relpath (p1, roots[0]))
-			if not os.path.exists (p3) or not filecmp.cmp (p1, p3, shallow=False): stale += 1; print ('NOT AS COMMITTED', os.path.relpath (p1, roots[0]))
-	print ('verify: %d files, %d differ between two builds, %d differ from %s' % (n, bad, stale, a.out))
+			r = differs (p1, p3, None, None)
+			if r is None: continue
+			if r[0]: stol += 1; print ('AS COMMITTED WITHIN TOLERANCE', os.path.relpath (p1, roots[0]) + ':', r[1])
+			else: stale += 1; print ('NOT AS COMMITTED', os.path.relpath (p1, roots[0]) + (': ' + r[1] if r[1] else ''))
+	print ('verify: %d files, %d differ between two builds (%d more are normal maps within %d step), %d differ from %s (%d more within the tolerance)' % (n, bad, tol, NORM_STEPS, stale, a.out, stol))
 	if not bad and not a.keep:
 		for r in roots: shutil.rmtree (r)
 	sys.exit (1 if bad else 0)
@@ -144,6 +216,7 @@ def main ():
 	ap.add_argument ('--src', default=os.path.join (ROOT, 'out', 'partkit-src'))
 	ap.add_argument ('--blender', default='/snap/bin/blender')
 	ap.add_argument ('--blend'); ap.add_argument ('--only'); ap.add_argument ('--keep', action='store_true')
+	ap.add_argument ('--threads', type=int, default=int (os.environ.get ('PARTKIT_THREADS', '8')))
 	a = ap.parse_args ()
 	os.makedirs (a.work, exist_ok=True)
 	{'fetch': fetch, 'textures': textures, 'build': build, 'sheets': compose_sheets, 'verify': verify}[a.command] (a)

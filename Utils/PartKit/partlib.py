@@ -760,7 +760,7 @@ def bake (part, sheet_name, size, work, samples=24, margin=6, region=(0.0, 0.0, 
 	scn.cycles.use_denoising = False
 	scn.cycles.use_adaptive_sampling = False
 	scn.cycles.sampling_pattern = 'TABULATED_SOBOL' if 'TABULATED_SOBOL' in [e.identifier for e in type (scn.cycles).bl_rna.properties['sampling_pattern'].enum_items] else scn.cycles.sampling_pattern
-	scn.render.threads_mode = 'FIXED'; scn.render.threads = 8
+	scn.render.threads_mode = 'FIXED'; scn.render.threads = int (os.environ.get ('PARTKIT_THREADS', '8'))
 	rb = scn.render.bake
 	rb.use_selected_to_active = True
 	rb.cage_extrusion = extrusion; rb.max_ray_distance = ray
