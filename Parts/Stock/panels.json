@@ -1,0 +1,152 @@
+{
+  "comment": "The kit's panel layouts: a pod's default panel (its part file's makes.panel.layout), made in the ship while it has no panel of its own (design 5, 6.1). Generic channels only: every ship has them.",
+  "layouts": {
+    "default": {
+      "title": "Main panel",
+      "size": [1600, 640],
+      "style": "grey",
+      "widgets": [
+        {"id": "mfd_l", "type": "mfd", "at": [24, 24], "size": 300, "slot": "left"},
+        {"id": "ball", "type": "attitude", "at": [352, 34], "size": 250},
+        {"id": "mfd_r", "type": "mfd", "at": [630, 24], "size": 300, "slot": "right"},
+        {"id": "fr_flight", "type": "frame", "at": [952, 14], "size": [624, 316], "label": "FLIGHT"},
+        {
+          "id": "alt",
+          "type": "tape",
+          "at": [968, 40],
+          "size": [90, 276],
+          "label": "ALT",
+          "unit": "km",
+          "value": "alt / 1000",
+          "range": [0, 1000],
+          "span": 40
+        },
+        {
+          "id": "vs",
+          "type": "tape",
+          "at": [1068, 40],
+          "size": [90, 276],
+          "label": "V/S",
+          "unit": "m/s",
+          "value": "vspeed",
+          "range": [-500, 500],
+          "span": 200
+        },
+        {"id": "dv", "type": "number", "at": [1176, 40], "size": [188, 52], "label": "DELTA-V", "unit": "m/s", "value": "dv", "range": [0, 99999]},
+        {
+          "id": "met",
+          "type": "number",
+          "at": [1376, 40],
+          "size": [188, 52],
+          "label": "MET",
+          "unit": "s",
+          "value": "met",
+          "range": [0, 99999],
+          "colour": "amber"
+        },
+        {
+          "id": "apo",
+          "type": "number",
+          "at": [1176, 112],
+          "size": [188, 52],
+          "label": "APOAPSIS",
+          "unit": "km",
+          "value": "apoapsis / 1000",
+          "range": [0, 99999],
+          "decimals": 1
+        },
+        {
+          "id": "peri",
+          "type": "number",
+          "at": [1376, 112],
+          "size": [188, 52],
+          "label": "PERIAPSIS",
+          "unit": "km",
+          "value": "periapsis / 1000",
+          "range": [0, 99999],
+          "decimals": 1
+        },
+        {
+          "id": "spd",
+          "type": "number",
+          "at": [1176, 184],
+          "size": [188, 52],
+          "label": "AIRSPEED",
+          "unit": "m/s",
+          "value": "airspeed",
+          "range": [0, 99999]
+        },
+        {
+          "id": "load",
+          "type": "number",
+          "at": [1376, 184],
+          "size": [188, 52],
+          "label": "LOAD",
+          "unit": "g",
+          "value": "load",
+          "range": [-9, 99],
+          "decimals": 1,
+          "colour": "white"
+        },
+        {
+          "id": "thr",
+          "type": "bar",
+          "at": [1176, 250],
+          "size": [388, 60],
+          "label": "MAIN ENGINES",
+          "value": "group:main * 100",
+          "range": [0, 100],
+          "redAbove": 99
+        },
+        {"id": "l_landed", "type": "lamp", "at": [24, 360], "label": "LANDED", "colour": "white", "when": "landed"},
+        {"id": "l_contact", "type": "lamp", "at": [128, 360], "label": "CONTACT", "colour": "green", "when": "contact"},
+        {"id": "l_burn", "type": "lamp", "at": [232, 360], "label": "MAIN ON", "colour": "amber", "when": "group:main > 0"},
+        {"id": "l_g", "type": "lamp", "at": [336, 360], "label": "HIGH G", "colour": "red", "when": "load > 4"},
+        {
+          "id": "warn",
+          "type": "warnings",
+          "at": [24, 412],
+          "columns": 4,
+          "cells": [
+            {"label": "LOW DV", "when": "dv < 100", "colour": "amber"},
+            {"label": "SINK", "when": "vspeed < -10 && !landed", "colour": "red"},
+            {"label": "DYN P", "when": "dynp > 30000", "colour": "amber"},
+            {"label": "KILL ROT", "when": "nav:killrot", "colour": "blue"},
+            {"label": "PROGRADE", "when": "nav:prograde", "colour": "blue"},
+            {"label": "RETRO", "when": "nav:retrograde", "colour": "blue"},
+            {"label": "LEVEL", "when": "nav:hlevel", "colour": "blue"},
+            {"label": "HOLD ALT", "when": "nav:holdalt", "colour": "blue"}
+          ]
+        },
+        {"id": "fr_ap", "type": "frame", "at": [446, 360], "size": [574, 264], "label": "AUTOPILOT"},
+        {"id": "ap_killrot", "type": "button", "at": [462, 390], "label": "KILL ROT", "sets": "nav:killrot", "lit": "nav:killrot", "style": "grey"},
+        {"id": "ap_prograde", "type": "button", "at": [538, 390], "label": "PRO GRD", "sets": "nav:prograde", "lit": "nav:prograde", "style": "green"},
+        {
+          "id": "ap_retrograde",
+          "type": "button",
+          "at": [614, 390],
+          "label": "RETRO GRD",
+          "sets": "nav:retrograde",
+          "lit": "nav:retrograde",
+          "style": "green"
+        },
+        {"id": "ap_hlevel", "type": "button", "at": [690, 390], "label": "LEVEL", "sets": "nav:hlevel", "lit": "nav:hlevel", "style": "blue"},
+        {"id": "ap_normal", "type": "button", "at": [766, 390], "label": "NORMAL", "sets": "nav:normal", "lit": "nav:normal", "style": "blue"},
+        {"id": "ap_holdalt", "type": "button", "at": [842, 390], "label": "HOLD ALT", "sets": "nav:holdalt", "lit": "nav:holdalt", "style": "amber"},
+        {"id": "ap_off", "type": "button", "at": [918, 390], "label": "AP OFF", "sets": "nav:killrot", "values": [0], "style": "red"},
+        {
+          "id": "rcs",
+          "type": "knob",
+          "at": [470, 480],
+          "size": 120,
+          "label": "RCS MODE",
+          "sets": "rcsmode",
+          "values": [0, 1, 2],
+          "labels": ["OFF", "ROT", "LIN"]
+        },
+        {"id": "throttle", "type": "lever", "at": [1040, 360], "size": [64, 264], "label": "THROTTLE", "sets": "group:main"},
+        {"id": "title", "type": "label", "at": [1150, 606], "size": 16, "text": "MAIN PANEL"}
+      ]
+    }
+  }
+}

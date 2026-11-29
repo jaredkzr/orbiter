@@ -198,7 +198,7 @@ set_tests_properties(Creator.Model PROPERTIES TIMEOUT 60)
 # [catalogue] the kit catalogue and kit model (Src/Orbiter/Creator/Kit.h, design 5 M2b) on the
 # stock kit's pilot parts: the pilot ship assembled through the model equals Tests/Kit/KitPilot,
 # size changes, removal, edited fields, Save's copy, a newer kit
-add_executable(Creator.Kit Creator.Kit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitCatalogue.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitModel.cpp
+add_executable(Creator.Kit Creator.Kit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitCatalogue.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitModel.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/CockpitModel.cpp # [cockpit]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitShapes.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShapeGen.cpp # [shapes]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsAero.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsBalance.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp # [shape-edit]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
@@ -1246,6 +1246,17 @@ if (ORBITER_TEST_EXE)
 				PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=FlightsDemo;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Flights.input")
 		endif()
+		# [cockpit] the Cockpit workbench (Src/Orbiter/Creator/CockpitUI.cpp, design 5 M10): a panel added,
+		# a dial dragged on and bound to a tank, a switch to the gear; Try it; Save; flown: F8 shows it reading
+		add_test(
+			NAME "Creator.Cockpit"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=CockpitShip "-DFIXTURE=${CMAKE_SOURCE_DIR}/Tests/Creator/CockpitShip" -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.Cockpit PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=CockpitShip;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Cockpit.input")
 		# [flightlog] the flight log (Src/Orbiter/Creator/FlightLog.h): the stack test rocket
 		# flown from the hangar's pad by a test's pilot pressing keys - started over from the
 		# test-flight card, then to orbit - its log checked (columns in range, the inputs at

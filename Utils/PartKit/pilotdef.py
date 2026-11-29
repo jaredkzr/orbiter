@@ -161,6 +161,18 @@ def build ():
 		'lights': lights,
 		'cockpit': {'camera': {'part': 'pod', 'pos': view['pos'], 'dir': view['dir'], 'from': 'pod'}},
 	}
+	# [cockpit] the pod's default panel (design 5, 6.1): the kit's layout (Parts/Stock/panels.json) on the
+	# pod's mount rectangle, as the kit model makes it (Src/Orbiter/Creator/CockpitModel.cpp, DefaultPanel)
+	mp = pt['makes'].get ('panel')
+	if mp:
+		with open (os.path.join (ROOT, 'Parts', 'Stock', 'panels.json')) as f: lay = json.load (f)['layouts'][mp.get ('layout', 'default')]
+		panel = dict (lay)
+		panel['id'] = 'main'
+		mount = next ((m for m in pod.get ('panels', []) if m.get ('id') == mp.get ('panel')), None)
+		if mount: panel['mmPerUnit'] = round (mount['size'][0] * 1000.0 / panel['size'][0], 4)
+		panel['below'] = 'pilot'
+		panel['from'] = 'pod'
+		d['cockpit']['panels'] = [panel]
 	return d
 
 # [catalogue] the kit model's constants (Src/Orbiter/Creator/Kit.h)

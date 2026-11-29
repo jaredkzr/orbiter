@@ -281,6 +281,7 @@ bool Read (const VesselDef &def, Cockpit &c, std::vector<Finding> *f)
 			Obj o{vj, "cockpit/views/#" + std::to_string(i), f, {}};
 			if (!vj.is_object()) { Add(f, Finding::ERROR, o.path, "must be an object"); continue; }
 			o.Str("id", v.id);
+			o.Get("from"); // (the editor's: the kit part that made it)
 			if (!v.id.empty()) o.path = "cockpit/views/" + v.id;
 			o.Str("name", v.name);
 			o.Str("part", v.part);
@@ -307,6 +308,7 @@ bool Read (const VesselDef &def, Cockpit &c, std::vector<Finding> *f)
 			Obj o{pj, "cockpit/panels/#" + std::to_string(i), f, {}};
 			if (!pj.is_object()) { Add(f, Finding::ERROR, o.path, "must be an object"); continue; }
 			o.Str("id", p.id);
+			o.Get("from"); // (the editor's: the kit part that made it)
 			if (!p.id.empty()) o.path = "cockpit/panels/" + p.id;
 			o.Str("title", p.title);
 			o.Pair("size", p.w, p.h);

@@ -261,6 +261,9 @@ list(APPEND creator_src
 	# [flights] the Flights workbench (design 5, M8)
 	Creator/FlightsModel.cpp
 	Creator/FlightsUI.cpp
+	# [cockpit] the Cockpit workbench (design 5, M10)
+	Creator/CockpitModel.cpp
+	Creator/CockpitUI.cpp
 )
 list(APPEND headless_src ${creator_src})
 

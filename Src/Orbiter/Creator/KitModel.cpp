@@ -6,6 +6,7 @@
 // Utils/PartKit/pilotdef.py follows the same rules.
 
 #include "Kit.h"
+#include "CockpitModel.h" // [cockpit] (a pod's default panel)
 #include "PartsAero.h" // [shape-edit]
 #include <algorithm>
 #include <cctype>
@@ -257,6 +258,7 @@ namespace {
 	struct Derived {
 		std::map<std::string, std::vector<Made>> lists; // tanks, thrusters, lights, docks, animations, actions, sets
 		std::optional<Made> camera;
+		json panel;                     // [cockpit] the first pod's default panel (null: none)
 		std::vector<std::string> main, retro, hover;
 		std::map<std::string, std::vector<std::string>> rcs;
 		bool jets = false;
@@ -939,6 +941,19 @@ namespace {
 						m.old = old["cockpit"]["camera"];
 					D.camera = m;
 				}
+				// [cockpit] a pod's default panel (design 5, 6.1): the kit's layout on its mount rectangle
+				if (D.panel.is_null () && mk.contains ("panel") && mk["panel"].is_object ()) {
+					const KitInfo *ki = cat.FindKit (kp.t->kit);
+					std::string lay = Str (mk["panel"], "layout"), pid = Str (mk["panel"], "panel");
+					const json *layouts = ki && ki->data.contains ("panelLayouts") ? &ki->data["panelLayouts"] : nullptr;
+					if (layouts && layouts->contains (lay.empty () ? "default" : lay)) {
+						double mw = 0;
+						if (kp.e.contains ("panels") && kp.e["panels"].is_array ())
+							for (const json &mr : kp.e["panels"])
+								if (pid.empty () || Str (mr, "id") == pid) { if (mr.contains ("size") && mr["size"].is_array ()) mw = mr["size"][0].get<double> (); break; }
+						D.panel = cockpit::DefaultPanel ((*layouts)[lay.empty () ? "default" : lay], "main", mw, kp.p->id);
+					}
+				}
 			}
 			Settle (lights, oldList ("lights"), D.frozen);
 			Settle (docks, oldList ("docks"), D.frozen);
@@ -1006,9 +1021,22 @@ namespace {
 		{
 			bool oldKit = old.contains ("cockpit") && old["cockpit"].contains ("camera") && IsKitMade (old["cockpit"]["camera"], D.frozen);
 			bool oldOwn = old.contains ("cockpit") && old["cockpit"].contains ("camera") && !oldKit;
-			if (D.camera && !oldOwn) doc["cockpit"]["camera"] = pure ? D.camera->e : Merge (*D.camera, "camera");
+			bool views = old.contains ("cockpit") && old["cockpit"].contains ("views"); // [cockpit] (with views the camera is the first view)
+			if (D.camera && !oldOwn && !views) doc["cockpit"]["camera"] = pure ? D.camera->e : Merge (*D.camera, "camera");
 			else if (!D.camera && oldKit) {
 				doc["cockpit"].erase ("camera");
+				if (doc["cockpit"].empty ()) doc.erase ("cockpit");
+			}
+		}
+		{ // [cockpit] the default panel: made while the ship has no panel of its own (one the author edited is theirs)
+			json ol = old.contains ("cockpit") && old["cockpit"].contains ("panels") && old["cockpit"]["panels"].is_array () ? old["cockpit"]["panels"] : json::array ();
+			json l = json::array ();
+			bool own = false;
+			for (const json &p : ol) if (!IsKitMade (p, D.frozen)) { l.push_back (p); own = true; }
+			if (!own && !D.panel.is_null ()) l.push_back (D.panel);
+			if (!l.empty ()) doc["cockpit"]["panels"] = l;
+			else if (doc.contains ("cockpit") && doc["cockpit"].contains ("panels")) {
+				doc["cockpit"].erase ("panels");
 				if (doc["cockpit"].empty ()) doc.erase ("cockpit");
 			}
 		}

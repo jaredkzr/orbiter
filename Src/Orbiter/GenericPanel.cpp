@@ -167,7 +167,7 @@ struct SpriteAtlas {
 struct PanelPainter {
 	oapi::Sketchpad *k;
 	double s;                        // pixels per unit
-	Panels *owner;
+	std::map<std::pair<int, int>, oapi::Font*> *fonts; // (the owner's: pixel height, bold | mono << 1)
 	Plate pl;
 	bool lit;                        // backlit legends
 
@@ -320,10 +320,10 @@ struct PanelPainter {
 	{
 		int px = std::max(5, (int)std::lround(h * s));
 		auto key = std::make_pair(px, (bold ? 1 : 0) | (mono ? 2 : 0));
-		auto it = owner->fonts.find(key);
-		if (it != owner->fonts.end()) return it->second;
+		auto it = fonts->find(key);
+		if (it != fonts->end()) return it->second;
 		oapi::Font *f = oapiCreateFont(px, !mono, mono ? "Mono" : "Sans", bold ? FONT_BOLD : FONT_NORMAL, 0);
-		owner->fonts[key] = f;
+		(*fonts)[key] = f;
 		return f;
 	}
 	// text at (x, y): ha -1 left, 0 centre, 1 right; va: y is the text's centre
@@ -1291,13 +1291,50 @@ struct PanelPainter {
 	}
 };
 
+void DrawWidget (PanelPainter &d, const Widget &w, const Reading &r);
+
+// =======================================================================
+// [cockpit] The editor's bench: a panel drawn whole into a surface
+
+PanelCanvas::PanelCanvas () {}
+
+PanelCanvas::~PanelCanvas ()
+{
+	for (auto &f : fonts) if (f.second) oapiReleaseFont(f.second);
+}
+
+void PanelCanvas::Draw (SURFHANDLE surf, double s, const vdef::cockpit::Panel &p,
+	const std::function<Reading (const Widget &)> &read, bool lit)
+{
+	if (!surf || !(p.w > 0 && p.h > 0)) return;
+	if (p.style != "dark" && !atlas) {
+		atlas = std::make_unique<SpriteAtlas>();
+		atlas->Load();
+	}
+	oapi::Sketchpad *skp = oapiGetSketchpad(surf);
+	if (!skp) return;
+	PanelPainter d{skp, s, &fonts, PlateOf(p.style), lit, false};
+	d.mmu = p.mmPerUnit;
+	if (!d.pl.flat) d.atlas = atlas.get();
+	d.PlateAll(p);
+	for (const Widget &w : p.widgets) if (w.type == "frame") d.Frame(w);
+	for (const Widget &w : p.widgets) if (w.type == "label") d.Label(w);
+	for (const Widget &w : p.widgets) {
+		if (w.type == "label" || w.type == "frame") continue;
+		Reading r = read(w);
+		r.preview = true;
+		DrawWidget(d, w, r);
+	}
+	oapiReleaseSketchpad(skp);
+}
+
 // =======================================================================
 // The panels
 
 Panels::Panels (VESSEL4 *_v, const VesselDef &_def, Behaviour *_b, const Vec3 &_cg)
 : v(_v), def(_def), b(_b), cg(_cg)
 {
-	Read(def, ck);
+	vdef::cockpit::Read(def, ck);
 	ps.resize(ck.panels.size());
 	for (size_t i = 0; i < ck.panels.size(); i++) {
 		PState &p = ps[i];
@@ -1460,7 +1497,11 @@ bool Panels::Load (int id, PANELHANDLE hPanel, DWORD viewW, DWORD viewH)
 
 // ---- controls ---------------------------------------------------------------
 
-double Panels::PositionValue (const Widget &w, int pos, int n) const
+// ---- controls (shared with the editor's bench: CockpitUI) ---------------------
+
+int SwitchPositions (const Widget &w) { return w.type == "guarded" ? 2 : std::clamp(w.positions, 2, 3); }
+
+double PositionValue (const Widget &w, int pos, int n)
 {
 	if ((int)w.values.size() == n) return w.values[pos];
 	double top = n - 1 - pos; // (top: the highest)
@@ -1468,10 +1509,11 @@ double Panels::PositionValue (const Widget &w, int pos, int n) const
 	return top;
 }
 
-int Panels::Position (const Widget &w, const WState &st, int n) const
+int SwitchPosition (const Widget &w, const Reading &r)
 {
-	if (st.shows < 0) return n - 1;
-	double x = Val(st.shows);
+	int n = SwitchPositions(w);
+	if (!r.hasShows) return n - 1;
+	double x = r.value;
 	if (!w.action.empty() && n == 2 && w.values.empty()) { // (on: up, unless inverted)
 		bool on = x >= 0.5;
 		return (on != w.invert) ? 0 : 1;
@@ -1481,16 +1523,94 @@ int Panels::Position (const Widget &w, const WState &st, int n) const
 	return best;
 }
 
-void Panels::SetTo (const Widget &w, double value)
+bool ControlClick (const Widget &w, int event, double mx, double my, Reading &r, Click &c)
 {
-	if (!w.sets.empty() && !b->SetChannel(w.sets, value))
-		LOGOUT_WARN("Vessel %s: panel widget %s: cannot set %s", v->GetName(), w.id.c_str(), w.sets.c_str());
+	c = Click();
+	if (!r.enabled) return false;
+	auto act = [&]() { c.action = w.action; };
+	auto set = [&](double v) { c.channel = w.sets; c.value = v; };
+	if (w.type == "switch" || w.type == "guarded") {
+		int n = SwitchPositions(w), pos = SwitchPosition(w, r);
+		if (w.type == "guarded") {
+			if (event & PANEL_MOUSE_RBDOWN) { // close the cover: it pushes the switch to its bottom position
+				if (!r.cover) return false;
+				r.cover = false;
+				if (pos != 1) { if (!w.action.empty()) act(); else set(PositionValue(w, 1, n)); }
+				return true;
+			}
+			if (!(event & PANEL_MOUSE_LBDOWN)) return false;
+			if (!r.cover) { r.cover = true; return true; }
+		}
+		if (!(event & PANEL_MOUSE_LBDOWN)) return false;
+		bool upper = my < 0.5 * w.h;
+		int want = std::clamp(pos + (upper ? -1 : 1), 0, n - 1);
+		if (want == pos) return false;
+		if (!w.action.empty()) act();
+		else set(PositionValue(w, want, n));
+		return true;
+	}
+	if (w.type == "button") {
+		if (event & PANEL_MOUSE_LBDOWN) {
+			r.pressed = true;
+			if (!w.action.empty()) act();
+			else set(w.values.empty() ? 1.0 : w.values[0]);
+		} else if (event & PANEL_MOUSE_LBUP) r.pressed = false;
+		return true;
+	}
+	if (w.type == "knob") {
+		if (!(event & PANEL_MOUSE_LBDOWN)) return false;
+		bool next = mx >= 0.5 * w.w;
+		double x = r.hasShows ? r.value : 0;
+		if (w.values.size() >= 2) {
+			size_t best = 0;
+			for (size_t i = 1; i < w.values.size(); i++) if (std::fabs(w.values[i] - x) < std::fabs(w.values[best] - x)) best = i;
+			if (next && best + 1 < w.values.size()) best++;
+			else if (!next && best > 0) best--;
+			else return false;
+			set(w.values[best]);
+		} else {
+			double stp = w.step > 0 ? w.step : (w.hi - w.lo) / 10;
+			set(std::clamp(x + (next ? stp : -stp), w.lo, w.hi));
+		}
+		return true;
+	}
+	if (w.type == "lever") {
+		double lab = w.label.empty() ? 0 : std::min(15.0, 0.09 * w.h);
+		double y0 = 0.08 * w.h, y1 = w.h - lab - 0.08 * w.h;
+		double f = std::clamp((y1 - my) / (y1 - y0), 0.0, 1.0);
+		set(w.lo + f * (w.hi - w.lo));
+		return true;
+	}
+	return false;
 }
 
-void Panels::Act (const Widget &w, const WState &st)
+Reading Panels::Read (const Widget &w, const WState &st) const
 {
-	(void)st;
-	if (!w.action.empty()) b->RunAction(w.action);
+	Reading r;
+	if (st.value >= 0) r.value = Val(st.value);
+	else if (st.shows >= 0) { r.value = Val(st.shows); }
+	r.hasShows = st.shows >= 0;
+	if (w.IsControl() && st.shows >= 0) r.value = Val(st.shows);
+	r.when = st.when >= 0 && Val(st.when) != 0.0;
+	r.lit = st.lit >= 0 && Val(st.lit) != 0.0;
+	r.enabled = Enabled(st);
+	for (int c : st.cells) r.cells.push_back(Val(c) != 0.0);
+	r.cover = st.cover; r.pressed = st.pressed;
+	if (w.type == "attitude") {
+		v->HorizonInvRot(_V(0, 1, 0), r.up);
+		r.pitch = v->GetPitch() * DEG;
+		double h = 0;
+		oapiGetHeading(v->GetHandle(), &h);
+		r.heading = h * DEG;
+	}
+	return r;
+}
+
+void Panels::Apply (const Widget &w, const Click &c)
+{
+	if (!c.action.empty()) b->RunAction(c.action);
+	else if (!c.channel.empty() && !b->SetChannel(c.channel, c.value))
+		LOGOUT_WARN("Vessel %s: panel widget %s: cannot set %s", v->GetName(), w.id.c_str(), c.channel.c_str());
 }
 
 bool Panels::Mouse (int id, int event, int mx, int my, void *context)
@@ -1514,86 +1634,69 @@ bool Panels::Mouse (int id, int event, int mx, int my, void *context)
 		int bt = std::clamp((int)(my / g.pitch), 0, 5) + (a.part == 2 ? 6 : 0);
 		return oapiProcessMFDButton(slot, bt, event);
 	}
-	if (!Enabled(st)) return false;
-	if (w.type == "switch" || w.type == "guarded") {
-		int n = w.type == "guarded" ? 2 : std::clamp(w.positions, 2, 3);
-		int pos = Position(w, st, n);
-		if (w.type == "guarded") {
-			if (event & PANEL_MOUSE_RBDOWN) { // close the cover: it pushes the switch to its bottom position
-				if (!st.cover) return false;
-				st.cover = false;
-				if (pos != 1) { if (!w.action.empty()) Act(w, st); else SetTo(w, PositionValue(w, 1, n)); }
-				st.sig.clear();
-				return true;
-			}
-			if (!st.cover) { st.cover = true; st.sig.clear(); return true; }
-		}
-		bool upper = my < 0.5 * w.h;
-		int want = std::clamp(pos + (upper ? -1 : 1), 0, n - 1);
-		if (want == pos) return false;
-		if (!w.action.empty()) Act(w, st);
-		else SetTo(w, PositionValue(w, want, n));
-		return true;
-	}
-	if (w.type == "button") {
-		if (event & PANEL_MOUSE_LBDOWN) {
-			st.pressed = true;
-			if (!w.action.empty()) Act(w, st);
-			else SetTo(w, w.values.empty() ? 1.0 : w.values[0]);
-		} else if (event & PANEL_MOUSE_LBUP) st.pressed = false;
-		st.sig.clear();
-		return true;
-	}
-	if (w.type == "knob") {
-		bool next = mx >= 0.5 * w.w;
-		double x = st.shows >= 0 ? Val(st.shows) : 0;
-		if (w.values.size() >= 2) {
-			size_t best = 0;
-			for (size_t i = 1; i < w.values.size(); i++) if (std::fabs(w.values[i] - x) < std::fabs(w.values[best] - x)) best = i;
-			if (next && best + 1 < w.values.size()) best++;
-			else if (!next && best > 0) best--;
-			else return false;
-			SetTo(w, w.values[best]);
-		} else {
-			double stp = w.step > 0 ? w.step : (w.hi - w.lo) / 10;
-			SetTo(w, std::clamp(x + (next ? stp : -stp), w.lo, w.hi));
-		}
-		return true;
-	}
-	if (w.type == "lever") {
-		double lab = w.label.empty() ? 0 : std::min(15.0, 0.09 * w.h);
-		double y0 = 0.08 * w.h, y1 = w.h - lab - 0.08 * w.h;
-		double f = std::clamp((y1 - my) / (y1 - y0), 0.0, 1.0);
-		SetTo(w, w.lo + f * (w.hi - w.lo));
-		return true;
-	}
-	return false;
+	Reading r = Read(w, st);
+	Click c;
+	bool used = ControlClick(w, event, mx, my, r, c);
+	if (st.cover != r.cover || st.pressed != r.pressed) { st.cover = r.cover; st.pressed = r.pressed; st.sig.clear(); }
+	Apply(w, c);
+	return used;
 }
 
 // ---- drawing ----------------------------------------------------------------
 
-std::vector<double> Panels::Signature (const Widget &w, const WState &st) const
+std::vector<double> Signature (const Widget &w, const Reading &r)
 {
 	std::vector<double> s;
 	const std::string &t = w.type;
-	if (t == "dial" || t == "bar" || t == "lever" || t == "knob") s.push_back(std::round(((st.value >= 0 ? Val(st.value) : (st.shows >= 0 ? Val(st.shows) : 0)) - w.lo) / (w.hi - w.lo) * 2000));
-	else if (t == "tape") s.push_back(std::round(Val(st.value) / ((w.span > 0 ? w.span : (w.hi - w.lo) / 4) / 1000)));
-	else if (t == "number") s.push_back(std::round(Val(st.value) * std::pow(10.0, std::clamp(w.decimals, 0, 6))));
-	else if (t == "lamp") s.push_back(Val(st.when) != 0.0);
-	else if (t == "warnings") for (int c : st.cells) s.push_back(Val(c) != 0.0);
-	else if (t == "switch" || t == "guarded") { int n = t == "guarded" ? 2 : std::clamp(w.positions, 2, 3); s.push_back(Position(w, st, n)); s.push_back(st.cover); }
-	else if (t == "button") { s.push_back(st.lit >= 0 && Val(st.lit) != 0.0); s.push_back(st.pressed); }
+	if (t == "dial" || t == "bar" || t == "lever" || t == "knob") s.push_back(std::round((r.value - w.lo) / (w.hi - w.lo) * 2000));
+	else if (t == "tape") s.push_back(std::round(r.value / ((w.span > 0 ? w.span : (w.hi - w.lo) / 4) / 1000)));
+	else if (t == "number") s.push_back(std::round(r.value * std::pow(10.0, std::clamp(w.decimals, 0, 6))));
+	else if (t == "lamp") s.push_back(r.when);
+	else if (t == "warnings") for (bool c : r.cells) s.push_back(c);
+	else if (t == "switch" || t == "guarded") { s.push_back(SwitchPosition(w, r)); s.push_back(r.cover); }
+	else if (t == "button") { s.push_back(r.lit); s.push_back(r.pressed); }
 	else if (t == "attitude") {
-		VECTOR3 n;
-		v->HorizonInvRot(_V(0, 1, 0), n);
-		s.push_back(std::round(n.x * 2000)); s.push_back(std::round(n.y * 2000)); s.push_back(std::round(v->GetPitch() * DEG * 10));
-		double h = 0; oapiGetHeading(v->GetHandle(), &h); s.push_back(std::round(h * DEG));
+		s.push_back(std::round(r.up.x * 2000)); s.push_back(std::round(r.up.y * 2000)); s.push_back(std::round(r.pitch * 10));
+		s.push_back(std::round(r.heading));
 	} else if (t == "mfd") {
 		int slot = MfdSlot(w.slot);
 		for (int i = 0; i < 12; i++) { const char *l = oapiMFDButtonLabel(slot, i); double hsh = 0; if (l) for (const char *c = l; *c; c++) hsh = hsh * 31 + *c; s.push_back(hsh); }
 	}
-	if (w.IsControl()) s.push_back(Enabled(st));
+	if (w.IsControl()) s.push_back(r.enabled);
 	return s;
+}
+
+// one widget, as it reads (the painter's set: classic or flat)
+void DrawWidget (PanelPainter &d, const Widget &w, const Reading &r)
+{
+	const std::string &t = w.type;
+	const bool fl = d.pl.flat; // (the plate's style picks the drawing set)
+	const bool en = r.enabled;
+	if (t == "dial") fl ? d.FDial(w, r.value) : d.Dial(w, r.value);
+	else if (t == "tape") fl ? d.FTape(w, r.value) : d.Tape(w, r.value);
+	else if (t == "bar") fl ? d.FBar(w, r.value) : d.Bar(w, r.value);
+	else if (t == "number") fl ? d.FNumber(w, r.value) : d.Number(w, r.value);
+	else if (t == "lamp") fl ? d.FLampFace(w.x, w.y, w.w, w.h, w.label, w.colour, r.when) : d.Lamp(w, r.when);
+	else if (t == "warnings") fl ? d.FWarnings(w, r.cells) : d.Warnings(w, r.cells);
+	else if (t == "switch" || t == "guarded") {
+		int n = SwitchPositions(w), pos = SwitchPosition(w, r);
+		if (fl) {
+			bool on = !w.action.empty() ? (r.hasShows && r.value >= 0.5) : PositionValue(w, pos, n) != 0.0;
+			d.FToggle(w, pos, n, t == "guarded", r.cover, en, on);
+		} else d.Toggle(w, pos, n, t == "guarded", r.cover, en);
+	}
+	else if (t == "button") fl ? d.FButton(w, r.lit, r.pressed, en) : d.Button(w, r.lit, r.pressed, en);
+	else if (t == "knob") fl ? d.FKnob(w, r.value, en) : d.Knob(w, r.value, en);
+	else if (t == "lever") fl ? d.FLever(w, r.value, en) : d.Lever(w, r.value, en);
+	else if (t == "mfd") {
+		if (r.preview) { // (the editor's bench: no live display; the screen's place)
+			PanelPainter::MfdGeo g = PanelPainter::Geo(w);
+			d.Rect(g.sx, g.sy, g.side, g.side, C(6, 10, 8));
+			d.Text(g.sx + g.side / 2, g.sy + g.side / 2, "MFD  " + w.slot, g.side * 0.07, fl ? C(T_DIM) : C(90, 200, 110), 0, true);
+		}
+		fl ? d.FMfd(w, MfdSlot(w.slot)) : d.Mfd(w, MfdSlot(w.slot));
+	}
+	else if (t == "attitude") d.Attitude(w, r.up, r.pitch, r.heading);
 }
 
 void Panels::PublishAnchors (const PState &p) const
@@ -1646,17 +1749,19 @@ bool Panels::Redraw (int id, int event, SURFHANDLE surf, void *context)
 	double lit = p.backlight >= 0 ? (Val(p.backlight) != 0.0) : 0.0;
 	bool full = event == PANEL_REDRAW_INIT || lit != p.lit;
 	std::vector<std::vector<double>> sig(pn.widgets.size());
+	std::vector<Reading> rd(pn.widgets.size());
 	bool any = full;
 	for (size_t k = 0; k < pn.widgets.size(); k++) {
 		const Widget &w = pn.widgets[k];
 		if (w.type == "label" || w.type == "frame") continue;
-		sig[k] = Signature(w, p.ws[k]);
+		rd[k] = Read(w, p.ws[k]);
+		sig[k] = Signature(w, rd[k]);
 		if (sig[k] != p.ws[k].sig) any = true;
 	}
 	if (!any) return false;
 	oapi::Sketchpad *skp = oapiGetSketchpad(surf);
 	if (!skp) return false;
-	PanelPainter d{skp, p.s, this, PlateOf(pn.style), lit != 0.0, false};
+	PanelPainter d{skp, p.s, &fonts, PlateOf(pn.style), lit != 0.0, false};
 	d.mmu = pn.mmPerUnit;
 	if (!d.pl.flat) d.atlas = atlas.get(); // (the classic set's sprites)
 	if (full) {
@@ -1671,38 +1776,7 @@ bool Panels::Redraw (int id, int event, SURFHANDLE surf, void *context)
 		if (!full && sig[k] == st.sig) continue;
 		st.sig = sig[k];
 		if (!full) d.Clear(w);
-		const std::string &t = w.type;
-		bool en = Enabled(st);
-		const bool fl = d.pl.flat; // (the plate's style picks the drawing set)
-		if (t == "dial") fl ? d.FDial(w, Val(st.value)) : d.Dial(w, Val(st.value));
-		else if (t == "tape") fl ? d.FTape(w, Val(st.value)) : d.Tape(w, Val(st.value));
-		else if (t == "bar") fl ? d.FBar(w, Val(st.value)) : d.Bar(w, Val(st.value));
-		else if (t == "number") fl ? d.FNumber(w, st.value >= 0 ? Val(st.value) : 0.0) : d.Number(w, st.value >= 0 ? Val(st.value) : 0.0);
-		else if (t == "lamp") fl ? d.FLampFace(w.x, w.y, w.w, w.h, w.label, w.colour, Val(st.when) != 0.0) : d.Lamp(w, Val(st.when) != 0.0);
-		else if (t == "warnings") {
-			std::vector<bool> on;
-			for (int c : st.cells) on.push_back(Val(c) != 0.0);
-			fl ? d.FWarnings(w, on) : d.Warnings(w, on);
-		}
-		else if (t == "switch" || t == "guarded") {
-			int n = t == "guarded" ? 2 : std::clamp(w.positions, 2, 3);
-			int pos = Position(w, st, n);
-			if (fl) {
-				bool on = !w.action.empty() ? (st.shows >= 0 && Val(st.shows) >= 0.5) : PositionValue(w, pos, n) != 0.0;
-				d.FToggle(w, pos, n, t == "guarded", st.cover, en, on);
-			} else d.Toggle(w, pos, n, t == "guarded", st.cover, en);
-		}
-		else if (t == "button") fl ? d.FButton(w, st.lit >= 0 && Val(st.lit) != 0.0, st.pressed, en) : d.Button(w, st.lit >= 0 && Val(st.lit) != 0.0, st.pressed, en);
-		else if (t == "knob") fl ? d.FKnob(w, st.shows >= 0 ? Val(st.shows) : 0.0, en) : d.Knob(w, st.shows >= 0 ? Val(st.shows) : 0.0, en);
-		else if (t == "lever") fl ? d.FLever(w, st.shows >= 0 ? Val(st.shows) : 0.0, en) : d.Lever(w, st.shows >= 0 ? Val(st.shows) : 0.0, en);
-		else if (t == "mfd") fl ? d.FMfd(w, MfdSlot(w.slot)) : d.Mfd(w, MfdSlot(w.slot));
-		else if (t == "attitude") {
-			VECTOR3 n;
-			v->HorizonInvRot(_V(0, 1, 0), n);
-			double h = 0;
-			oapiGetHeading(v->GetHandle(), &h);
-			d.Attitude(w, n, v->GetPitch() * DEG, h * DEG);
-		}
+		DrawWidget(d, w, rd[k]);
 	}
 	p.lit = lit;
 	oapiReleaseSketchpad(skp);

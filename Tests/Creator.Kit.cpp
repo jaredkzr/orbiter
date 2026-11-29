@@ -19,6 +19,8 @@
 #include "Creator/Kit.h"
 #include "Creator/Model.h"
 #include "Creator/PartsAero.h" // [shape-edit]
+#include "Creator/CockpitModel.h" // [cockpit]
+#include "VesselDefCockpit.h" // [cockpit]
 #include "ShapeGen.h"
 #include <cmath>
 #include <cstdlib>
@@ -818,4 +820,127 @@ TEST_CASE ("Kit parts' aero and ground elements", "[flights]")
 	// gone with the gear
 	kit::RemovePart (g, c, "nose");
 	CHECK_FALSE (g.gear.nosewheelSteering);
+}
+
+// =======================================================================
+// [cockpit] The Cockpit workbench's model (Src/Orbiter/Creator/CockpitModel.h, design 5 M10)
+
+TEST_CASE ("A kit pod brings its default panel; an edited one is the ship's own", "[cockpit]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = Pilot ();
+	vdef::cockpit::Cockpit ck;
+	REQUIRE (vdef::cockpit::Read (d, ck));
+	REQUIRE (ck.panels.size () == 1);
+	const vdef::cockpit::Panel &p = ck.panels[0];
+	CHECK (p.id == "main");
+	CHECK (p.below == "pilot");
+	CHECK_THAT (p.mmPerUnit, Catch::Matchers::WithinAbs (0.8 * 1000 / 1600, 1e-4)); // (the pod's 0.8 m mount rectangle)
+	CHECK (p.Find ("dv"));
+	CHECK (p.Find ("ball"));
+	CHECK (d.cockpit.extra["panels"][0]["from"] == "pod");
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.path.compare (0, 7, "cockpit") == 0) WARN (vdef::ToString (x));
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL (vdef::ToString (x));
+	// rewired: the same panel
+	kit::Rewire (d, c);
+	REQUIRE (d.cockpit.extra["panels"].size () == 1);
+	// the pod removed: the kit's panel goes with it
+	vdef::VesselDef gone = d;
+	kit::RemovePart (gone, c, "pod");
+	CHECK_FALSE (gone.cockpit.extra.contains ("panels"));
+	// edited in the workbench: the author's, kept without the pod, and no second panel made
+	cockpit::Place (d, 0, "dv", 300, 300, 188, 52);
+	cockpit::Own (d, 0);
+	CHECK_FALSE (d.cockpit.extra["panels"][0].contains ("from"));
+	kit::Rewire (d, c);
+	REQUIRE (d.cockpit.extra["panels"].size () == 1);
+	CHECK (d.cockpit.extra["panels"][0]["widgets"].size () > 10);
+	kit::RemovePart (d, c, "pod");
+	CHECK (d.cockpit.extra["panels"].size () == 1);
+	// with views, the kit no longer writes the camera (the first view is the camera)
+	vdef::VesselDef v = Pilot ();
+	cockpit::ViewsJson (v);
+	CHECK_FALSE (v.cockpit.cameraPos);
+	kit::Rewire (v, c);
+	CHECK_FALSE (v.cockpit.cameraPos);
+	REQUIRE (v.cockpit.extra["views"].size () == 1);
+	CHECK (v.cockpit.extra["views"][0]["part"] == "pod");
+}
+
+TEST_CASE ("The Cockpit workbench's edits", "[cockpit]")
+{
+	vdef::VesselDef d;
+	d.className = "Bench";
+	vdef::Part core; core.id = "core"; core.mass = 500; d.parts.push_back (core);
+	vdef::Tank t; t.id = "main"; t.capacity = 100; d.tanks.push_back (t);
+	vdef::Action a; a.id = "gear"; a.label = "Landing gear"; d.actions.push_back (a);
+	d.cockpit.cameraPos = Vec3{ 0, 1, 2 };
+	// a panel under the camera's view, "pilot"
+	int p = cockpit::AddPanel (d, "Main panel");
+	CHECK (p == 0);
+	CHECK (d.cockpit.extra["panels"][0]["below"] == "pilot");
+	// widgets: unique ids, MFD slots in turn, kept on the plate
+	std::string d1 = cockpit::AddWidget (d, p, "dial", 100, 100), d2 = cockpit::AddWidget (d, p, "dial", 300, 100);
+	CHECK (d1 == "dial"); CHECK (d2 == "dial2");
+	CHECK (cockpit::AddWidget (d, p, "mfd", 0, 0) == "mfd");
+	CHECK (cockpit::AddWidget (d, p, "mfd", 400, 0) == "mfd2");
+	CHECK (d.cockpit.extra["panels"][0]["widgets"][3]["slot"] == "right");
+	CHECK (cockpit::AddWidget (d, p, "nosuch", 0, 0).empty ());
+	std::string sw = cockpit::AddWidget (d, p, "switch", 5000, 5000); // (off the plate: put on its edge)
+	vdef::cockpit::Cockpit ck;
+	vdef::cockpit::Read (d, ck);
+	const vdef::cockpit::Widget *w = ck.panels[0].Find (sw);
+	REQUIRE (w);
+	CHECK (w->x + w->w <= 1600); CHECK (w->y + w->h <= 640);
+	// align, space, place, duplicate, remove
+	cockpit::Place (d, p, d2, 300, 180, 110, 110);
+	cockpit::Align (d, p, { d1, d2 }, "top");
+	vdef::cockpit::Read (d, ck);
+	CHECK (ck.panels[0].Find (d2)->y == ck.panels[0].Find (d1)->y);
+	std::string d3 = cockpit::AddWidget (d, p, "dial", 900, 100);
+	cockpit::Space (d, p, { d1, d2, d3 }, true);
+	vdef::cockpit::Read (d, ck);
+	double g1 = ck.panels[0].Find (d2)->x - (ck.panels[0].Find (d1)->x + 110), g2 = ck.panels[0].Find (d3)->x - (ck.panels[0].Find (d2)->x + 110);
+	CHECK (std::fabs (g1 - g2) <= 1);
+	std::vector<std::string> dup = cockpit::Duplicate (d, p, { d1 });
+	REQUIRE (dup.size () == 1);
+	cockpit::RemoveWidgets (d, p, { dup[0], d3 });
+	vdef::cockpit::Read (d, ck);
+	CHECK (ck.panels[0].widgets.size () == 5);
+	// bindings: the dials tied to nothing yet; the choices in plain words
+	std::vector<cockpit::Binding> b = cockpit::Bindings (d);
+	int unbound = 0;
+	for (auto &x : b) if (!x.bound) unbound++;
+	CHECK (unbound == 3); // (two dials and the switch)
+	auto gc = cockpit::GaugeChoices (d);
+	auto it = std::find_if (gc.begin (), gc.end (), [](const cockpit::Choice &c) { return c.expr == "tank:main * 100"; });
+	REQUIRE (it != gc.end ());
+	CHECK (it->unit == "%");
+	CHECK (cockpit::Words (d, "tank:main * 100") == "Propellant in main");
+	CHECK (cockpit::Words (d, "gear") == "Landing gear");
+	(*cockpit::WidgetJson (d, p, d1))["value"] = it->expr;
+	(*cockpit::WidgetJson (d, p, sw))["action"] = "gear";
+	b = cockpit::Bindings (d);
+	unbound = 0;
+	for (auto &x : b) if (!x.bound) unbound++;
+	CHECK (unbound == 1);
+	// it validates (a warning for the unbound dial only)
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL (vdef::ToString (x));
+	// views: the camera becomes the first view; a second looks the other way; removing it unhooks panels
+	vdef::json &vs = cockpit::ViewsJson (d);
+	REQUIRE (vs.size () == 1);
+	CHECK_FALSE (d.cockpit.cameraPos);
+	CHECK (vs[0]["pos"][2] == 2);
+	int v2 = cockpit::AddView (d, "Aft");
+	CHECK (d.cockpit.extra["views"][v2]["dir"][2] == -1);
+	d.cockpit.extra["panels"][0]["below"] = d.cockpit.extra["views"][v2]["id"];
+	cockpit::RemoveView (d, v2);
+	CHECK_FALSE (d.cockpit.extra["panels"][0].contains ("below"));
+	f.clear ();
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL (vdef::ToString (x));
 }

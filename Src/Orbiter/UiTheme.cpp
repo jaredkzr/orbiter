@@ -636,6 +636,7 @@ bool ComboItem (const char *label, bool selected)
 	ImGui::PushStyleColor (ImGuiCol_HeaderHovered, Col (TEXT, 0.08f));
 	ImGui::PushStyleColor (ImGuiCol_HeaderActive, Col (TEXT, 0.12f));
 	bool r = ImGui::Selectable ("##item", selected, 0, ImVec2(w, h));
+	ReportItem (label, ImGuiItemStatusFlags_Checkable | (selected ? ImGuiItemStatusFlags_Checked : 0)); // [cockpit] (tests aim at a row by its label)
 	ImGui::PopStyleColor (3);
 	ImGui::PopID ();
 	if (selected && ImGui::IsWindowAppearing ()) ImGui::SetItemDefaultFocus (), ImGui::SetScrollHereY ();

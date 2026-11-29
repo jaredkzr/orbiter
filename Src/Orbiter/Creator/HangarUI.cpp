@@ -107,9 +107,11 @@ void HangarDlg::Display ()
 	stages::DrawRail (lay);
 	if (stages::GetBench () == stages::SYSTEMS) { DrawOutliner (); DrawInspector (); }
 	else stages::DrawBench (lay);
-	DrawFigures ();
-	DrawHoldBar ();
-	DrawViewBar (); // [m0]
+	if (stages::GetBench () != stages::COCKPIT) { // [cockpit] (its bench covers the view)
+		DrawFigures ();
+		DrawHoldBar ();
+		DrawViewBar (); // [m0]
+	}
 	DrawChecks ();
 	if (flyOpen) DrawFly ();
 	kit::DrawOffer (ds); // [catalogue]

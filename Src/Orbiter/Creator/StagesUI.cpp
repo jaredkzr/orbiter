@@ -11,6 +11,7 @@
 
 #include "Stages.h"
 #include "FlightsUI.h" // [flights]
+#include "CockpitUI.h" // [cockpit]
 #include "Build.h" // [build]
 #include "Viewport.h"
 #include "VesselDefExpr.h"
@@ -220,7 +221,7 @@ void DrawRail (const Layout &l)
 		{ BUILD, ICON_LC_BLOCKS, "Build", "The ship's body from the parts kit: the bin, symmetry, sizes" }, // [build]
 		{ SYSTEMS, ICON_LC_SLIDERS_HORIZONTAL, "Systems", "Everything on the ship: engines, tanks, gear, docks, lights, behaviour" },
 		{ STAGES, ICON_LC_LAYERS, "Stages", "What leaves when: the stages, the sequence, delta-v per stage" },
-		{ COCKPIT, ICON_LC_GAUGE, "Cockpit", "Panels, views and keys (coming)" },
+		{ COCKPIT, ICON_LC_GAUGE, "Cockpit", "Panels, views and keys" }, // [cockpit]
 		{ FLIGHTS, ICON_LC_CHART_LINE, "Flights", "Test flights and tuning" }, // [flights]
 	};
 	float bw = w - 2 * ui::Px (8), bh = ui::Px (64);
@@ -228,7 +229,7 @@ void DrawRail (const Layout &l)
 	float y = p.y + ui::Px (10);
 	for (const auto &b : benches) {
 		bool on = GetBench () == b.b;
-		bool coming = b.b == COCKPIT; // [build] (Build is here) [flights] (and Flights)
+		bool coming = false; // [build] (Build is here) [flights] (and Flights) [cockpit] (and Cockpit)
 		ImGui::SetCursorScreenPos (ImVec2(x0, y));
 		ImGui::PushID (b.name);
 		if (ImGui::InvisibleButton ("##b", ImVec2(bw, bh))) SetBench (b.b);
@@ -1160,8 +1161,8 @@ void DrawBench (const Layout &l)
 	case FLIGHTS: // [flights]
 		flightsui::Draw (l);
 		break;
-	case COCKPIT:
-		DrawComing (l);
+	case COCKPIT: // [cockpit]
+		cockpitui::Draw (l);
 		break;
 	default: break;
 	}

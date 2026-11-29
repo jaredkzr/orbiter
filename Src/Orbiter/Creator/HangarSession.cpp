@@ -12,6 +12,7 @@
 #include "Stages.h" // [stages]
 #include "KitSession.h" // [catalogue]
 #include "Build.h" // [build]
+#include "CockpitUI.h" // [cockpit]
 #include "FlightsUI.h" // [flights]
 #include "Orbiter.h"
 #include "Vessel.h"
@@ -969,6 +970,7 @@ bool Orbiter::RunHangar ()
 	}
 	Dlg ().reset ();
 	build::Close (); // [build] (the bin's pictures)
+	cockpitui::Close (); // [cockpit] (the bench's picture)
 	bBackdrop = false;
 	h.inSession = false;
 	h.ship = nullptr;
