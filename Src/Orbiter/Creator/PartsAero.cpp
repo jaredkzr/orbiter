@@ -19,7 +19,7 @@ using json = vdef::json;
 namespace {
 	constexpr double PI = 3.14159265358979323846;
 
-	json KitOf (const Part &p) { return p.extra.contains ("kit") && p.extra["kit"].is_object () ? p.extra["kit"] : json (); }
+	json KitOf (const Part &p) { return p.extra.contains ("kit") && p.extra["kit"].is_object () ? p.extra["kit"] : json::object (); } // [flights] (an object: a part with no kit key reads as one with nothing in it)
 	std::string ShapeOf (const VesselDef &def, const Part &p) { return KitOf (vdef::DataOf (def, p)).value ("shape", std::string ()); }
 	bool Made (const vdef::Airfoil &a) { return a.extra.value ("generated", std::string ()) == "parts"; }
 	bool MadeS (const vdef::Surface &s) { return s.extra.value ("generated", std::string ()) == "parts"; }
