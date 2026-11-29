@@ -157,8 +157,17 @@ namespace kit {
 		std::string part, node, kind;   // kind: from the kit ("stack" for a part not from it)
 		Vec3 pos{}, dir{0, 0, 1};
 		double size = 0;
+		std::string occupant;           // [flights] (shared: the one part on it; "" none)
+		bool occupantHollow = false;    // [flights] (that part is hollow: an interstage adapter)
 	};
-	std::vector<FreeNode> FreeNodes (const vdef::VesselDef &def, const Catalogue &cat);
+	/// shared [flights]: also the nodes one part holds, where a hollow part and the part inside it may
+	/// share (NodeAccepts says which may go there)
+	std::vector<FreeNode> FreeNodes (const vdef::VesselDef &def, const Catalogue &cat, bool shared = false);
+	/// [flights] Whether a part (hollow: its type is marked "hollow", an interstage adapter) may go on a
+	/// free node: one nothing holds, or one a part of the other kind holds (a hollow part and the part
+	/// inside it share a node)
+	bool NodeAccepts (const FreeNode &f, bool hollow);
+	bool IsHollow (const Type &t);
 	/// The nodes of a kind a part's own nodes could meet ("stack" with "stack" ...)
 	bool NodesFit (const std::string &kindA, const std::string &kindB);
 	/// Where a new part goes by itself: the root of an empty ship, else the free node of a kind it

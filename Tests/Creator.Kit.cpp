@@ -700,3 +700,122 @@ TEST_CASE ("Click placement: matching rings, the way a part stands", "[flights]"
 	CHECK (std::fabs (pp->rot[0]) < 1e-6);   // (the right way up)
 	CHECK (std::fabs (pp->rot[1]) < 1e-6);
 }
+
+// [flights] an interstage adapter (hollow) shares its node with the engine inside it
+TEST_CASE ("Hollow node sharing: the adapter round the engine on one node", "[flights]")
+{
+	kit::Catalogue c = Cat ();
+	REQUIRE (c.Find ("Stock/adapter"));
+	REQUIRE (kit::IsHollow (*c.Find ("Stock/adapter")));
+	// a small engine with a 2.0 m ring (one that fits the adapter), and one too wide for it
+	for (auto [id, r] : { std::pair<const char *, double>{ "eng_in", 0.6 }, { "eng_wide", 1.3 } }) {
+		nlohmann::ordered_json eng = nlohmann::ordered_json::parse (R"({"title": "Engine", "category": "Engines", "version": 1,
+			"sizes": [{"id": "20", "mesh": "Kit/Stock/pod_20", "mass": 400, "nodes": [{"id": "fwd", "kind": "stack", "pos": [0, 0, 0], "dir": [0, 0, 1], "size": 2.0}]}]})");
+		eng["type"] = id;
+		eng["sizes"][0]["hulls"] = nlohmann::ordered_json::array ({ nlohmann::ordered_json::array ({ { r, 0, 0 }, { -r, 0, 0 }, { 0, r, 0 }, { 0, -r, 0 }, { 0, 0, -1.8 } }) });
+		REQUIRE (c.AddType ("Stock", eng));
+	}
+	vdef::VesselDef d;
+	d.className = "Interstage";
+	std::string err;
+	kit::Attach root;
+	REQUIRE (kit::AddPart (d, c, { "Stock/pod", "", "", "pod" }, root, &err) == "pod");
+	// a click puts the adapter under the pod (its 2.0 m ring on the pod's), the right way up
+	kit::Attach a;
+	REQUIRE (kit::Suggest (d, c, { "Stock/adapter", "", "" }, a));
+	CHECK (a.parentNode == "aft");
+	REQUIRE (kit::AddPart (d, c, { "Stock/adapter", "", "", "adapter" }, a, &err) == "adapter");
+	CHECK (d.FindPart ("adapter")->extra["kit"].value ("hollow", false));
+	// the engine goes on the same node, inside it
+	REQUIRE (kit::Suggest (d, c, { "Stock/eng_in", "20", "" }, a));
+	CHECK (a.parent == "pod");
+	CHECK (a.parentNode == "aft");
+	REQUIRE (kit::AddPart (d, c, { "Stock/eng_in", "20", "", "engine" }, a, &err) == "engine");
+	bool shared = false;
+	for (const kit::FreeNode &f : kit::FreeNodes (d, c, true)) if (f.part == "pod" && f.node == "aft") shared = true;
+	CHECK_FALSE (shared);   // (now full)
+	for (const Check &x : RunChecks (d)) CHECK (x.text.find ("node") == std::string::npos);
+	// a third part is refused there
+	kit::Attach n3;
+	n3.mode = kit::Attach::NODE, n3.parent = "pod", n3.parentNode = "aft";
+	CHECK (kit::AddPart (d, c, { "Stock/decoupler", "20", "", "dec" }, n3, &err).empty ());
+	CHECK (err.find ("taken") != std::string::npos);
+	// two solid parts may not share; a part too wide for the adapter is flagged
+	vdef::VesselDef w = d;
+	kit::RemovePart (w, c, "engine");
+	REQUIRE (kit::AddPart (w, c, { "Stock/eng_wide", "20", "", "engine" }, n3, &err) == "engine");
+	bool wide = false;
+	for (const Check &x : RunChecks (w)) if (x.text.find ("does not fit inside") != std::string::npos) wide = true;
+	CHECK (wide);
+	vdef::VesselDef s;
+	s.className = "Solid";
+	REQUIRE (kit::AddPart (s, c, { "Stock/pod", "", "", "pod" }, root, &err) == "pod");
+	REQUIRE (kit::AddPart (s, c, { "Stock/eng_in", "20", "", "engine" }, n3, &err) == "engine");
+	CHECK (kit::AddPart (s, c, { "Stock/decoupler", "20", "", "dec" }, n3, &err).empty ());
+}
+
+// [flights] the elements the structure parts' files give: fins' airfoils, steerable fins' control
+// surfaces, the parachute's drag, the wheel gear's brakes and steering
+TEST_CASE ("Kit parts' aero and ground elements", "[flights]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d;
+	d.className = "Finned";
+	std::string err;
+	kit::Attach root;
+	REQUIRE (kit::AddPart (d, c, { "Stock/tank", "30x12", "painted", "tank" }, root, &err) == "tank");
+	kit::Attach f;
+	f.mode = kit::Attach::SURFACE, f.parent = "tank", f.pos = Vec3{ 1.5, 0, 0.8 }, f.normal = Vec3{ 1, 0, 0 };
+	REQUIRE (kit::AddParts (d, c, { "Stock/fin_steer", "", "", "fin" }, f, 4, false, &err).size () == 4);
+	kit::Attach p;
+	p.mode = kit::Attach::NODE, p.parent = "tank", p.parentNode = "fwd";
+	REQUIRE (partsaero::Uses (d, &c));
+	int vert = 0, hor = 0;
+	for (const auto &a : d.aero.airfoils) if (a.extra.value ("generated", std::string ()) == "parts" && a.part.rfind ("fin", 0) == 0) (a.orientation == "vertical" ? vert : hor)++;
+	CHECK (vert == 2);
+	CHECK (hor == 2);
+	int el = 0, ru = 0;
+	for (const auto &s : d.aero.surfaces) {
+		if (s.part.rfind ("fin", 0) != 0) continue;
+		el += s.type == "elevator", ru += s.type == "rudder";
+		CHECK (!s.anim.empty ());
+		const vdef::Animation *an = nullptr;
+		for (const auto &x : d.animations) if (x.id == s.anim) an = &x;
+		REQUIRE (an);
+		CHECK (an->initial == 0.5);   // (modelled neutral)
+		CHECK (s.dcl > 0.5);
+	}
+	CHECK (el == 2);
+	CHECK (ru == 2);
+	// the parachute on a 0.9 m node: its drag element, driven by its deploy animation
+	vdef::VesselDef q;
+	q.className = "Chute";
+	REQUIRE (kit::AddPart (q, c, { "Stock/pod", "", "", "pod" }, root, &err) == "pod");
+	REQUIRE (kit::Suggest (q, c, { "Stock/parachute", "", "" }, p));
+	REQUIRE (!kit::AddPart (q, c, { "Stock/parachute", "", "", "chute" }, p, &err).empty ());
+	REQUIRE (q.aero.dragElements.size () == 1);
+	const auto &de = q.aero.dragElements[0];
+	CHECK (de.part == "chute");
+	CHECK_THAT (de.factor, WithinAbs (471.2, 0.1));
+	CHECK (de.channel.rfind ("anim:", 0) == 0);
+	bool anim = false;
+	for (const auto &x : q.animations) if ("anim:" + x.id == de.channel) anim = true;
+	CHECK (anim);
+	// wheel gear: the mains' brakes summed, the nose gear's steering
+	vdef::VesselDef g;
+	g.className = "Wheels";
+	REQUIRE (kit::AddPart (g, c, { "Stock/tank", "30x12", "painted", "tank" }, root, &err) == "tank");
+	kit::Attach m;
+	m.mode = kit::Attach::SURFACE, m.parent = "tank", m.pos = Vec3{ 1.0, -1.1, 3 }, m.normal = Vec3{ 0.6, -0.8, 0 };
+	REQUIRE (kit::AddParts (g, c, { "Stock/gear_main", "", "", "main" }, m, 1, true, &err).size () == 2);
+	kit::Attach nn;
+	nn.mode = kit::Attach::SURFACE, nn.parent = "tank", nn.pos = Vec3{ 0, -1.5, 10 }, nn.normal = Vec3{ 0, -1, 0 };
+	REQUIRE (!kit::AddPart (g, c, { "Stock/gear_nose", "", "", "nose" }, nn, &err).empty ());
+	REQUIRE (g.gear.wheelBrake);
+	CHECK_THAT (*g.gear.wheelBrake, WithinAbs (80000, 1));
+	REQUIRE (g.gear.nosewheelSteering);
+	CHECK (*g.gear.nosewheelSteering);
+	// gone with the gear
+	kit::RemovePart (g, c, "nose");
+	CHECK_FALSE (g.gear.nosewheelSteering);
+}

@@ -1041,6 +1041,57 @@ namespace {
 		return doc;
 	}
 
+	// [flights] the ship's animation a part made (one of its type's: its id, or <type>_<id>)
+	std::string AnimOf (const VesselDef &def, const std::string &part, const std::string &aid)
+	{
+		for (const auto &a : def.animations) {
+			json f = a.extra.value ("from", json ());
+			bool has = (f.is_string () && f.get<std::string> () == part) || (f.is_array () && std::find (f.begin (), f.end (), json (part)) != f.end ());
+			if (has && (a.id == aid || (a.id.size () > aid.size () && a.id.compare (a.id.size () - aid.size () - 1, std::string::npos, "_" + aid) == 0))) return a.id;
+		}
+		return std::string ();
+	}
+	// [flights] what kit parts give the aerodynamics and the gear besides their elements: a parachute's
+	// drag element driven by its deploy animation, the wheel gear's nose-wheel steering and brakes
+	void KitExtras (VesselDef &def, const Catalogue &cat)
+	{
+		auto &de = def.aero.dragElements;
+		de.erase (std::remove_if (de.begin (), de.end (), [](const vdef::DragElement &d) { return d.extra.value ("generated", std::string ()) == "kit"; }), de.end ());
+		json made = def.gear.extra.value ("kitMade", json::array ());
+		for (const json &k : made) {
+			if (k == "wheelBrake") def.gear.wheelBrake.reset ();
+			if (k == "nosewheelSteering") def.gear.nosewheelSteering.reset ();
+		}
+		bool steer = false;
+		double brake = 0;
+		for (const Part &p : def.parts) {
+			const Part &d = vdef::DataOf (def, p);
+			json k = Kit (d);
+			const Type *t = k.is_null () ? nullptr : cat.Find (Str (k, "type"));
+			if (!t) continue;
+			json e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
+			json mk = t->data.value ("makes", json::object ());
+			if (mk.contains ("dragElement") && e.contains ("chute")) {
+				const json &c = e["chute"];
+				vdef::DragElement x;
+				x.id = p.id + "_chute", x.part = p.id;
+				x.factor = Num (c, "factor", Num (c, "cd") * Num (c, "area"));
+				x.ref = V3 (c.value ("ref", json ()));
+				std::string an = AnimOf (def, d.id, "deploy");
+				x.channel = an.empty () ? Str (c, "channel") : "anim:" + an;
+				x.extra["generated"] = "kit", x.extra["from"] = p.id;
+				de.push_back (x);
+			}
+			json td = mk.value ("touchdown", json::object ());
+			if (td.value ("nosewheelSteering", false)) steer = true;
+			brake += Num (td, "wheelBrake", 0);
+		}
+		made = json::array ();
+		if (steer && !def.gear.nosewheelSteering) def.gear.nosewheelSteering = true, made.push_back ("nosewheelSteering");
+		if (brake > 0 && !def.gear.wheelBrake) def.gear.wheelBrake = brake, made.push_back ("wheelBrake");
+		if (made.empty ()) def.gear.extra.erase ("kitMade"); else def.gear.extra["kitMade"] = made;
+	}
+
 	void SyncPetals (VesselDef &def);
 	void RewireImpl (VesselDef &def, const Catalogue &cat, const VesselDef *before)
 	{
@@ -1053,7 +1104,8 @@ namespace {
 		bool derivedBefore = before && before->size && SizeOf (*before) && std::fabs (*before->size - *SizeOf (*before)) < 1e-9;
 		if (s && (!def.size || derivedBefore)) doc["size"] = *s;
 		FromDoc (doc, def);
-		if (partsaero::Uses (def)) partsaero::Make (def); // [shape-edit] ("From the parts" aerodynamics follow the parts)
+		KitExtras (def, cat); // [flights] (a parachute's drag, the wheels' brakes and steering)
+		if (partsaero::Uses (def, &cat)) partsaero::Make (def, &cat); // [shape-edit] ("From the parts" aerodynamics follow the parts) [flights] (kit fins too)
 	}
 
 	// the parts hanging from part id placed again (before: the ship as it was)
@@ -1311,6 +1363,7 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 	json v = KitValues (e);
 	for (auto it = v.begin (); it != v.end (); ++it) pj[it.key ()] = it.value ();
 	pj["kit"] = IsShapeType (*t) ? ShapeKey (e, np.sym) : KitKey (*t, e, look, np.sym); // [shapes]
+	if (IsHollow (*t)) { pj["kit"]["hollow"] = true; if (e.contains ("inside")) pj["kit"]["inside"] = e["inside"]; } // [flights] (it may share a node with what sits inside it)
 
 	Vec3 pos{};
 	Mat3 R{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
@@ -1323,8 +1376,12 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 		if (!par) return fail ("no part \"" + at.parent + "\" to attach to");
 		const vdef::Node *pn = PartNode (*par, at.parentNode);
 		if (!pn) return fail ("\"" + at.parent + "\" has no node \"" + at.parentNode + "\"");
-		for (const Part &o : def.parts)
-			if (o.parent == at.parent && o.attachNode == at.parentNode) return fail ("the node \"" + at.parentNode + "\" of \"" + at.parent + "\" is taken by \"" + o.id + "\"");
+		{ // [flights] a node holds one part, or a hollow part and the part inside it
+			std::vector<const Part *> occ;
+			for (const Part &o : def.parts) if (o.parent == at.parent && o.attachNode == at.parentNode) occ.push_back (&o);
+			bool ok = occ.empty () || (occ.size () == 1 && Kit (vdef::DataOf (def, *occ[0])).value ("hollow", false) != IsHollow (*t));
+			if (!ok) return fail ("the node \"" + at.parentNode + "\" of \"" + at.parent + "\" is taken by \"" + occ[0]->id + "\"");
+		}
 		const json *cn = nullptr;
 		if (!at.node.empty ()) {
 			cn = EntryNode (e, at.node);
@@ -1651,7 +1708,11 @@ int TakeNewer (VesselDef &def, const Catalogue &cat)
 // =======================================================================
 // [build] Placing in the Build workbench
 
-std::vector<FreeNode> FreeNodes (const VesselDef &def, const Catalogue &cat)
+bool IsHollow (const Type &t) { return t.data.value ("hollow", false); }
+
+bool NodeAccepts (const FreeNode &f, bool hollow) { return f.occupant.empty () || f.occupantHollow != hollow; } // [flights]
+
+std::vector<FreeNode> FreeNodes (const VesselDef &def, const Catalogue &cat, bool shared)
 {
 	std::vector<FreeNode> out;
 	for (const Part &p : def.parts) {
@@ -1663,10 +1724,12 @@ std::vector<FreeNode> FreeNodes (const VesselDef &def, const Catalogue &cat)
 			if (const Type *t = cat.Find (Str (k, "type"))) e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
 		for (const vdef::Node &n : d.nodes) {
 			if (p.attachAt == n.id && !p.parent.empty ()) continue; // (it hangs from its parent there)
-			bool taken = false;
-			for (const Part &c : def.parts) if (c.parent == p.id && c.attachNode == n.id) { taken = true; break; }
-			if (taken) continue;
+			int taken = 0;
+			const Part *occ = nullptr;
+			for (const Part &c : def.parts) if (c.parent == p.id && c.attachNode == n.id) { taken++; occ = &c; }
+			if (taken > 1 || (taken == 1 && !shared)) continue;   // [flights] (shared: one part on it)
 			FreeNode f;
+			if (occ) f.occupant = occ->id, f.occupantHollow = Kit (vdef::DataOf (def, *occ)).value ("hollow", false);
 			f.part = p.id, f.node = n.id;
 			const json *en = e.is_null () ? nullptr : EntryNode (e, n.id);
 			f.kind = en ? Str (*en, "kind") : std::string ();
@@ -1701,7 +1764,8 @@ bool Suggest (const VesselDef &def, const Catalogue &cat, const NewPart &np, Att
 	// then the free node that points most nearly down (a stack grows under what it has)
 	double best = -1e30;
 	bool any = false;
-	for (const FreeNode &f : FreeNodes (def, cat)) {
+	for (const FreeNode &f : FreeNodes (def, cat, true)) {
+		if (!NodeAccepts (f, IsHollow (*t))) continue; // [flights]
 		for (const json &n : e["nodes"]) {
 			std::string kind = Str (n, "kind");
 			if (!NodesFit (kind.empty () ? "stack" : kind, f.kind)) continue;

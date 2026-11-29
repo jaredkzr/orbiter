@@ -82,8 +82,24 @@ set), `"nosewheelSteering": true` (the nose gear) and `"wheelBrake"` [N]
 `airfoil`, `surface: {anim, type, delay}` with the size's `airfoil` and
 `control`; `step: "deploy"`. An animation component may be `"type":
 "scale"` (`ref`, `scale`: the factors reached at the range's end). The
-catalogue makes none of the aero elements yet (see the M4b section: it
-reads shapes); the keys are there for it.
+catalogue makes from them ([flights]): an `airfoil` per fin through "From
+the parts" (in the fin's frame at its `cp`, lifting when its plane's normal,
++x, is mostly along the ship's y; aspect as a pair, Helmbold's slope); a
+steerable fin's `control` as a control surface (`elevator` or `rudder` for
+`"type": "auto"`, by the same test) driven by the ship's animation made from
+its `steer` (modelled neutral at 0.5); the parachute's `chute` as a drag
+element of its `factor` at its `ref`, its channel the ship's animation made
+from `deploy`; and from wheel gear the gear's `nosewheelSteering` (any nose
+gear) and `wheelBrake` (the main gears' sum), unless the author set them.
+
+**Hollow parts** (`"hollow": true` on the type: the interstage adapters)
+share their node with the part that sits inside them (the upper stage's
+engine on the upper tank's aft node, the adapter round it): a node holds one
+part, or one hollow part and one that is not. Click placement and snapping
+offer such a node to the other kind only; the kit key of a hollow part
+carries its `inside` clearances, and the checks say when two parts share a
+node otherwise, or when the part inside is wider than the adapter clears at
+its height or longer than it.
 
 ## `rings.json`
 
