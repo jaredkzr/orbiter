@@ -1,0 +1,492 @@
+{
+  "type": "gear_main",
+  "title": "Main wheel gear",
+  "category": "Ground",
+  "class": "hero",
+  "surface": "attach",
+  "makes": {
+    "touchdown": {
+      "point": "wheel",
+      "when": "anim:deploy >= 1",
+      "wheel": true,
+      "wheelBrake": 40000,
+      "wheelBrakeRule": "0.8 g on the 5 t the wheel carries"
+    },
+    "animation": {
+      "id": "deploy",
+      "initial": 1,
+      "start": 1,
+      "duration": 6,
+      "sound": "gear"
+    },
+    "action": {
+      "id": "gear",
+      "label": "Landing gear up/down",
+      "key": "G",
+      "do": { "toggle": "deploy" },
+      "event": "GEAR",
+      "once": true
+    }
+  },
+  "version": 1,
+  "refs": [
+    { "title": "Orbiter main landing gear in the hangar (KSC-05pd-1090): oleo strut, brace, wheels and brakes", "url": "https://images.nasa.gov/details/05pd1090" },
+    { "title": "Orbiter main landing gear in the hangar (KSC-2009-6534): oleo strut, brace, wheels and brakes", "url": "https://images.nasa.gov/details/KSC-2009-6534" },
+    { "title": "Orbiter main landing gear in the hangar (KSC-2011-1195): oleo strut, brace, wheels and brakes", "url": "https://images.nasa.gov/details/KSC-2011-1195" },
+    { "title": "Orbiter main landing gear in the hangar (KSC-2011-1199): oleo strut, brace, wheels and brakes", "url": "https://images.nasa.gov/details/KSC-2011-1199" },
+    { "title": "Orbiter main landing gear in the hangar (KSC-2012-4917): oleo strut, brace, wheels and brakes", "url": "https://images.nasa.gov/details/KSC-2012-4917" }
+  ],
+  "sizes": [
+    {
+      "id": "m",
+      "title": "Standard",
+      "nodes": [
+        {
+          "id": "mount",
+          "kind": "mount",
+          "pos": [0, 0, 0],
+          "dir": [0, -1, 0],
+          "up": [0, 0, 1],
+          "size": 0.4
+        }
+      ],
+      "touchdown": [
+        {
+          "id": "wheel",
+          "pos": [0, 1.6, 0]
+        }
+      ],
+      "animations": [
+        {
+          "id": "deploy",
+          "components": [
+            {
+              "id": "lower00",
+              "groups": [],
+              "range": [0, 0.0625],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 12.34205,
+              "parent": "strut"
+            },
+            {
+              "id": "lower01",
+              "groups": [],
+              "range": [0.0625, 0.125],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 12.41264,
+              "parent": "lower00"
+            },
+            {
+              "id": "lower02",
+              "groups": [],
+              "range": [0.125, 0.1875],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 12.09107,
+              "parent": "lower01"
+            },
+            {
+              "id": "lower03",
+              "groups": [],
+              "range": [0.1875, 0.25],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 11.55073,
+              "parent": "lower02"
+            },
+            {
+              "id": "lower04",
+              "groups": [],
+              "range": [0.25, 0.3125],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 10.94522,
+              "parent": "lower03"
+            },
+            {
+              "id": "lower05",
+              "groups": [],
+              "range": [0.3125, 0.375],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 10.37368,
+              "parent": "lower04"
+            },
+            {
+              "id": "lower06",
+              "groups": [],
+              "range": [0.375, 0.4375],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 9.88593,
+              "parent": "lower05"
+            },
+            {
+              "id": "lower07",
+              "groups": [],
+              "range": [0.4375, 0.5],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 9.5009,
+              "parent": "lower06"
+            },
+            {
+              "id": "lower08",
+              "groups": [],
+              "range": [0.5, 0.5625],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 9.22327,
+              "parent": "lower07"
+            },
+            {
+              "id": "lower09",
+              "groups": [],
+              "range": [0.5625, 0.625],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 9.05481,
+              "parent": "lower08"
+            },
+            {
+              "id": "lower10",
+              "groups": [],
+              "range": [0.625, 0.6875],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 9.00256,
+              "parent": "lower09"
+            },
+            {
+              "id": "lower11",
+              "groups": [],
+              "range": [0.6875, 0.75],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 9.08785,
+              "parent": "lower10"
+            },
+            {
+              "id": "lower12",
+              "groups": [],
+              "range": [0.75, 0.8125],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 9.36434,
+              "parent": "lower11"
+            },
+            {
+              "id": "lower13",
+              "groups": [],
+              "range": [0.8125, 0.875],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 9.97214,
+              "parent": "lower12"
+            },
+            {
+              "id": "lower14",
+              "groups": [],
+              "range": [0.875, 0.9],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 4.30255,
+              "parent": "lower13"
+            },
+            {
+              "id": "lower15",
+              "groups": [],
+              "range": [0.9, 0.9375],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 7.08545,
+              "parent": "lower14"
+            },
+            {
+              "id": "lower16",
+              "groups": [],
+              "range": [0.9375, 0.95],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 2.63881,
+              "parent": "lower15"
+            },
+            {
+              "id": "lower17",
+              "groups": [],
+              "range": [0.95, 0.975],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 6.11965,
+              "parent": "lower16"
+            },
+            {
+              "id": "lower18",
+              "groups": [],
+              "range": [0.975, 0.99],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 4.94393,
+              "parent": "lower17"
+            },
+            {
+              "id": "lower19",
+              "groups": ["brace_lower"],
+              "range": [0.99, 1],
+              "type": "rotate",
+              "ref": [0, 0.44, 0.10574],
+              "axis": [1, 0, 0],
+              "angle": 7.50332,
+              "parent": "lower18"
+            },
+            {
+              "id": "strut",
+              "groups": ["strut"],
+              "range": [0, 1],
+              "type": "rotate",
+              "ref": [0, 0.14, 0],
+              "axis": [1, 0, 0],
+              "angle": -75.59065
+            },
+            {
+              "id": "upper00",
+              "groups": ["brace_upper"],
+              "range": [0, 0.0625],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": 6.86289
+            },
+            {
+              "id": "upper01",
+              "groups": ["brace_upper"],
+              "range": [0.0625, 0.125],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": 5.73274
+            },
+            {
+              "id": "upper02",
+              "groups": ["brace_upper"],
+              "range": [0.125, 0.1875],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": 4.33086
+            },
+            {
+              "id": "upper03",
+              "groups": ["brace_upper"],
+              "range": [0.1875, 0.25],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": 2.86031
+            },
+            {
+              "id": "upper04",
+              "groups": ["brace_upper"],
+              "range": [0.25, 0.3125],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": 1.46925
+            },
+            {
+              "id": "upper05",
+              "groups": ["brace_upper"],
+              "range": [0.3125, 0.375],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": 0.23052
+            },
+            {
+              "id": "upper06",
+              "groups": ["brace_upper"],
+              "range": [0.375, 0.4375],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -0.84043
+            },
+            {
+              "id": "upper07",
+              "groups": ["brace_upper"],
+              "range": [0.4375, 0.5],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -1.76039
+            },
+            {
+              "id": "upper08",
+              "groups": ["brace_upper"],
+              "range": [0.5, 0.5625],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -2.56058
+            },
+            {
+              "id": "upper09",
+              "groups": ["brace_upper"],
+              "range": [0.5625, 0.625],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -3.27802
+            },
+            {
+              "id": "upper10",
+              "groups": ["brace_upper"],
+              "range": [0.625, 0.6875],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -3.95418
+            },
+            {
+              "id": "upper11",
+              "groups": ["brace_upper"],
+              "range": [0.6875, 0.75],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -4.64045
+            },
+            {
+              "id": "upper12",
+              "groups": ["brace_upper"],
+              "range": [0.75, 0.8125],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -5.41527
+            },
+            {
+              "id": "upper13",
+              "groups": ["brace_upper"],
+              "range": [0.8125, 0.875],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -6.43871
+            },
+            {
+              "id": "upper14",
+              "groups": ["brace_upper"],
+              "range": [0.875, 0.9],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -2.99014
+            },
+            {
+              "id": "upper15",
+              "groups": ["brace_upper"],
+              "range": [0.9, 0.9375],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -5.21324
+            },
+            {
+              "id": "upper16",
+              "groups": ["brace_upper"],
+              "range": [0.9375, 0.95],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -2.03877
+            },
+            {
+              "id": "upper17",
+              "groups": ["brace_upper"],
+              "range": [0.95, 0.975],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -4.95331
+            },
+            {
+              "id": "upper18",
+              "groups": ["brace_upper"],
+              "range": [0.975, 0.99],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -4.26475
+            },
+            {
+              "id": "upper19",
+              "groups": ["brace_upper"],
+              "range": [0.99, 1],
+              "type": "rotate",
+              "ref": [0, 0.09, 0.52],
+              "axis": [1, 0, 0],
+              "angle": -7.05875
+            }
+          ]
+        }
+      ],
+      "hulls": [
+        [[-0.255, -0.03, -0.315], [-0.255, -0.03, 0.755], [-0.255, 0.02, -0.315], [-0.255, 0.02, 0.755], [0.255, -0.03, -0.315], [0.255, -0.03, 0.755], [0.255, 0.02, -0.315], [0.255, 0.02, 0.755]],
+        [[-0.064, 0.14, -0.064], [-0.064, 0.8013, -0.064], [-0.064, 0.14, 0.064], [-0.064, 0.8013, 0.064], [0.064, 0.14, -0.064], [0.064, 0.8013, -0.064], [0.064, 0.14, 0.064], [0.064, 0.8013, 0.064]],
+        [[-0.13, 1.6, 0], [-0.13, 1.5498, 0.1875], [-0.13, 1.4125, 0.3248], [-0.13, 1.225, 0.375], [-0.13, 1.0375, 0.3248], [-0.13, 0.9002, 0.1875], [-0.13, 0.85, 0], [-0.13, 0.9002, -0.1875], [-0.13, 1.0375, -0.3248], [-0.13, 1.225, -0.375], [-0.13, 1.4125, -0.3248], [-0.13, 1.5498, -0.1875], [0.13, 1.6, 0], [0.13, 1.5498, 0.1875], [0.13, 1.4125, 0.3248], [0.13, 1.225, 0.375], [0.13, 1.0375, 0.3248], [0.13, 0.9002, 0.1875], [0.13, 0.85, 0], [0.13, 0.9002, -0.1875], [0.13, 1.0375, -0.3248], [0.13, 1.225, -0.375], [0.13, 1.4125, -0.3248], [0.13, 1.5498, -0.1875]]
+      ],
+      "tris": 9172,
+      "trisLod1": 1746,
+      "groups": ["base", "strut", "brace_upper", "brace_lower"],
+      "hullExempt": true,
+      "sheet": "gear_main",
+      "mass": 106,
+      "massRule": "strut, brace and tray 66 kg + wheel and brake 40 kg",
+      "cg": [0, 0.74, 0],
+      "inertia": "auto",
+      "drag": { "cw": 0.8, "area": 0.34 },
+      "structure": { "loadFactor": 6 },
+      "touchdownSpec": { "stiffness": 981000, "damping": 112000, "mu": 0.8, "muLng": 0.03 },
+      "reach": { "out": 0, "down": 1.6 },
+      "showGround": "y",
+      "wheel": {
+        "radius": 0.375,
+        "width": 0.26,
+        "axle": [0, 1.225, 0]
+      },
+      "mechanism": {
+        "strutLength": 1.085,
+        "turnDeg": 75.59,
+        "braceLength": 0.5423,
+        "pieces": 20,
+        "pinWithin": 0.001,
+        "stowedHeight": 0.784,
+        "retracts": "forward"
+      },
+      "mesh": "Kit/Stock/gear_main_m",
+      "picture": "gear_main_m.jpg"
+    }
+  ]
+}

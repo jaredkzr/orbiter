@@ -148,11 +148,16 @@ def pose (an, comps, label, V, st):
 			q = comps[q['parent']]
 			if q['id'] not in seen: seen.add (q['id']); seq.append (q)
 	P = V.copy ()
+	md = an.get ('modelled', 1.0)     # [kit-structure] the state the mesh is modelled in (1 unless the part file says otherwise)
 	for q in seq:
 		a0, b0 = q['range']
 		done = min (max ((st - a0) / (b0 - a0), 0.0), 1.0) if b0 > a0 else 1.0
-		if q['type'] == 'rotate': P = rot_about (P, np.array (q['ref'], float), q['axis'], -q['angle'] * (1.0 - done))
-		else: P = P - np.array (q['shift'], float) * (1.0 - done)
+		full = (min (max ((md - a0) / (b0 - a0), 0.0), 1.0) if b0 > a0 else 1.0) if md != 1.0 else 1.0
+		if q['type'] == 'rotate': P = rot_about (P, np.array (q['ref'], float), q['axis'], -q['angle'] * (full - done))
+		elif q['type'] == 'scale':   # [kit-structure] grows about ref from 1 at the range's start to `scale` at its end
+			f = (1.0 + (np.array (q['scale'], float) - 1.0) * done) / (1.0 + (np.array (q['scale'], float) - 1.0) * full)
+			P = np.array (q['ref'], float) + (P - np.array (q['ref'], float)) * f
+		else: P = P - np.array (q['shift'], float) * (full - done)
 	return P
 
 def check_mesh (R, where, root, t, e, cls):
@@ -260,6 +265,7 @@ def check_mesh (R, where, root, t, e, cls):
 	mount = [nd for nd in e.get ('nodes', []) if nd['kind'] == 'mount']
 	opaque = {g.label for g, V, UV, Tq, alpha, tex in groups if alpha >= 0.999}
 	for an in e.get ('animations', []):
+		an = dict (an, **e.get ('animationStates', {}).get (an['id'], {}))   # [kit-structure] 'modelled' (default 1)
 		comps = {c['id']: c for c in an['components']}
 		labels = {g.label for g, V, Tq in drawn}
 		for c in an['components']:
@@ -291,20 +297,8 @@ def check_mesh (R, where, root, t, e, cls):
 			# the modelled pose is state 1: each component is turned back by what it has not yet turned; a
 			# group's own components first (about pivots in the modelled pose), then those they ride on
 			for g, V, Tq in drawn:
-				mine = [c for c in an['components'] if g.label in c['groups']]
-				if not mine: continue
-				seq, seen = list (mine), {c['id'] for c in mine}
-				for c in mine:
-					q = c
-					while 'parent' in q:
-						q = comps[q['parent']]
-						if q['id'] not in seen: seen.add (q['id']); seq.append (q)
-				P = V.copy ()
-				for q in seq:
-					a0, b0 = q['range']
-					done = min (max ((st - a0) / (b0 - a0), 0.0), 1.0) if b0 > a0 else 1.0
-					if q['type'] == 'rotate': P = rot_about (P, np.array (q['ref'], float), q['axis'], -q['angle'] * (1.0 - done))
-					else: P = P - np.array (q['shift'], float) * (1.0 - done)
+				if not any (g.label in c['groups'] for c in an['components']): continue
+				P = pose (an, comps, g.label, V, st)      # [kit-structure] (was an inline copy of pose (); the same numbers)
 				worst = min (worst, float (P[:, 1].min ()))
 		R.check ('%s animation %s' % (where, an['id']), 'no moving piece passes more than 4 cm through the mount plane', worst >= -0.04, 'lowest y %.3f m' % worst)
 

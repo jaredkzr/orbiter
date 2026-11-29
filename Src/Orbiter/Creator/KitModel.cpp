@@ -655,7 +655,7 @@ namespace {
 					q["stiffness"] = Num (spec, "stiffness", 2e6);
 					q["damping"] = Num (spec, "damping", 2e5);
 					q["mu"] = Num (spec, "mu", 1.0);
-					q["muLng"] = Num (spec, "mu", 1.0);
+					q["muLng"] = Num (spec, "muLng", Num (spec, "mu", 1.0));   // [kit-structure] a wheel rolls: its own friction along its track (legs give none: mu, as before)
 					if (!when.empty ()) {
 						gearPts.push_back (q);
 						if (!Has (gearFrom, kp.p->id)) gearFrom.push_back (kp.p->id);
