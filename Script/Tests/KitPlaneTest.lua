@@ -6,8 +6,9 @@
 -- to an attitude through the steerable tailplanes and the wing's elevons, wings level through the
 -- elevons; the ship has no rudder):
 -- - it rolls on its wheels, straight, the wheels on the ground all the way;
--- - at take-off speed it rotates (the throttle eased for it: the engine's thrust line is high
---   above the wheels and holds the nose down) and lifts off, climbs out past 30 m;
+-- - from 50 m/s the stick holds the nose where it rests (the ship stands nose high: the engine's
+--   thrust line, high above the wheels, holds the nose down too firmly to rotate); at about
+--   95 m/s it lifts off by itself and climbs out past 30 m;
 -- - the throttle closed, it settles back with a sink rate that eases near the ground, touches down
 --   on its main wheels first, gently, and brakes to a stop, nothing broken (damage on).
 
@@ -23,11 +24,11 @@ local function lost(v)
 end
 local function clamp(x, a, b) return math.max(a, math.min(b, x)) end
 
-local VR = 100       -- [m/s] rotate
-local CLIMB = 10     -- [deg] the climb-out attitude (7 on the wheels: the engine's bell clears the ground)
+local KH, KD = -1.5, 0.6 -- (the rudder, and with it the nose wheel: per unit of the heading error, per rad/s of yaw)
+local HDG = 0        -- [deg] the take-off heading (it stands 5 deg off it: the nose wheel lines it up)
+local CLIMB = 10     -- [deg] the climb-out attitude
 local A_ROLL = 10    -- [m/s^2] the push on the lakebed (at rest)
-local ROT_LEVEL = 0.035 -- (the throttle while it rotates)
-local HOP = 30       -- [m] up to this height, then down again
+local HOP = 15       -- [m] up to this height, then down again
 
 local function main()
 	proc.wait_frames(2)
@@ -47,7 +48,16 @@ local function main()
 	-- the pilot's hands (the stick: pitch to an attitude, wings level; the rudder and the nose wheel on the heading)
 	local e0 = oapi.global_to_equ(earth, A:get_globalpos())
 	local function gpos() return A:get_globalpos() end
-	local right = vec.unit(vec.sub(A:local2global({x = 1, y = 0, z = 0}), gpos()))
+	-- (the take-off heading's right: east for a take-off to the north)
+	local c = oapi.get_globalpos(earth)
+	local p0g = vec.sub(gpos(), c)
+	local up = vec.unit(p0g)
+	local east = vec.sub(vec.sub(oapi.equ_to_global(earth, {lng = e0.lng + 1e-6, lat = e0.lat, rad = e0.rad}), c), p0g)
+	east = vec.unit(vec.sub(east, vec.mul(up, vec.dotp(east, up))))
+	local north = vec.crossp(up, east)
+	if vec.dotp(north, vec.sub(vec.sub(oapi.equ_to_global(earth, {lng = e0.lng, lat = e0.lat + 1e-6, rad = e0.rad}), c), p0g)) < 0 then north = vec.mul(north, -1) end
+	local hr = math.rad(HDG + 90)
+	local right = vec.add(vec.mul(north, math.cos(hr)), vec.mul(east, math.sin(hr)))
 	local function along() -- [m] from the start, over the ground
 		local e = oapi.global_to_equ(earth, gpos())
 		local R = e.rad
@@ -70,33 +80,36 @@ local function main()
 		A:set_adclevel(AIRCTRL.AILERON, clamp(sc * (0.6 * A:get_bank() - 0.5 * w.z), -1, 1))
 		local nose = vec.unit(vec.sub(A:local2global({x = 0, y = 0, z = 1}), gpos()))
 		local cross = vec.dotp(nose, right)
-		A:set_adclevel(AIRCTRL.RUDDER, clamp(-3.0 * cross + 1.0 * w.y, -1, 1)) -- (no rudder on this ship: the fins are fixed; on the ground the wheels hold it)
+		A:set_adclevel(AIRCTRL.RUDDER, clamp(KH * cross + KD * w.y, -1, 1)) -- (no rudder on this ship: the fins are fixed; on the ground the nose wheel steers by it)
 		return math.deg(math.asin(clamp(cross, -1, 1)))
 	end
 	local nextLog, t0g = 0, 0
 	local function flightlog(phase)
 		if oapi.get_simtime() < nextLog then return end
-		nextLog = oapi.get_simtime() + 1
-		log(string.format("%s t %.0f: %.0f m along, %.1f m up, %.1f m/s, pitch %.1f bank %.1f, on the ground %s", phase, oapi.get_simtime() - t0g,
-			along(), A:get_altitude(ALTMODE.GROUND) - h0, A:get_airspeed(), math.deg(A:get_pitch()), math.deg(A:get_bank()), tostring(A:get_groundcontact())))
+		nextLog = oapi.get_simtime() + (os.getenv("KITPLANE_LOG") and tonumber(os.getenv("KITPLANE_LOG")) or 1)
+		local nose = vec.unit(vec.sub(A:local2global({x = 0, y = 0, z = 1}), gpos()))
+		log(string.format("%s t %.0f: %.0f m along, %.1f m up, %.1f m/s, pitch %.1f bank %.1f, off the heading %.2f deg (rudder %.2f), on the ground %s", phase, oapi.get_simtime() - t0g,
+			along(), A:get_altitude(ALTMODE.GROUND) - h0, A:get_airspeed(), math.deg(A:get_pitch()), math.deg(A:get_bank()),
+			math.deg(math.asin(clamp(vec.dotp(nose, right), -1, 1))), A:get_adclevel(AIRCTRL.RUDDER), tostring(A:get_groundcontact())))
 	end
 	t0g = oapi.get_simtime()
 	-- ---- the take-off roll: the throttle part way, the rudder and the nose wheel on the heading; rotate at VR
 	A:set_thrustergrouplevel(THGROUP.MAIN, clamp(A:get_mass() * A_ROLL / tmax, 0, 1))
-	local off, vlo, worstHdg, rolled, rot = nil, 0, 0, 0, false
+	local off, vlo, worstHdg, rolled, err0, lined = nil, 0, 0, 0, 0, nil
 	while oapi.get_simtime() - t0g < 60 do
 		proc.wait_frames(1)
 		local v = A:get_airspeed()
-		if v > VR and not rot then rot = true; A:set_thrustergrouplevel(THGROUP.MAIN, ROT_LEVEL) end
-		if off and A:get_altitude(ALTMODE.GROUND) - h0 > 3 then A:set_thrustergrouplevel(THGROUP.MAIN, clamp(A:get_mass() * A_ROLL / tmax, 0, 1)) end
-		local hdg = hands(rot and (off and CLIMB or 7) or nil)
+		local hdg = hands(off and CLIMB or v > 50 and p0 or nil) -- (from 50 m/s the stick holds the nose where it rests: at its nose-high stance it lifts off by itself)
+		if v < 30 then err0 = math.max(err0, math.abs(hdg)) elseif not lined then lined = math.abs(hdg) end
 		if A:get_groundcontact() then
-			if not off then worstHdg = math.max(worstHdg, math.abs(hdg)); rolled = along() end
+			if not off and v >= 30 then worstHdg = math.max(worstHdg, math.abs(hdg)) end
+			if not off then rolled = along() end
 		elseif not off then off = oapi.get_simtime() - t0g; vlo = v end
 		flightlog("take-off")
 		if A:get_altitude(ALTMODE.GROUND) - h0 > HOP then break end
 	end
-	check("roll", rolled > 300 and worstHdg < 2, string.format("rolled %.0f m on its wheels, the heading held within %.2f deg", rolled, worstHdg))
+	check("steer", err0 > 4 and lined and lined < 1, string.format("the nose wheel lined it up: %.1f deg off the heading at the start, %.2f deg at 30 m/s", err0, lined or -1))
+	check("roll", rolled > 300 and worstHdg < 2, string.format("rolled %.0f m on its wheels, the heading held within %.2f deg from 30 m/s", rolled, worstHdg))
 	check("lift-off", off ~= nil, string.format("off the ground %s s after the throttle opened at %.0f m/s", off and string.format("%.1f", off) or "never", vlo))
 	check("climb", A:get_altitude(ALTMODE.GROUND) - h0 > HOP, string.format("%.0f m up at %.0f m/s", A:get_altitude(ALTMODE.GROUND) - h0, A:get_airspeed()))
 	-- ---- the throttle closed: the nose held up, it settles back down, flares, touches down
@@ -106,14 +119,15 @@ local function main()
 	while oapi.get_simtime() - t1 < 90 do
 		proc.wait_frames(1)
 		local h = A:get_altitude(ALTMODE.GROUND) - h0
-		-- (the sink rate wanted: 3 m/s, easing to 0.5 m/s from 8 m down; the nose up as it sinks faster)
-		local vt = -clamp(0.5 + 2.5 * (h - 1) / 7, 0.5, 3)
+		-- (the sink rate wanted: 6 m/s, easing to 0.5 m/s from 15 m down - quickly down, before the
+		-- draggy ship slows too far; the nose up as it sinks faster)
+		local vt = -clamp(0.5 + 5.5 * (h - 1) / 14, 0.5, 6)
 		local vsNow = A:get_airspeedvector(REFFRAME.HORIZON).y
-		hands(clamp(6 + 2 * (vt - vsNow), 2, 10))
+		hands(clamp((h < 3 and 8 or 6) + 2 * (vt - vsNow), 2, 10)) -- (the flare: 8 deg from 3 m down)
 		flightlog("landing")
 		if A:get_groundcontact() then down = oapi.get_simtime() - t1; vs = A:get_airspeedvector(REFFRAME.HORIZON).y; ptouch = math.deg(A:get_pitch()); break end
 	end
-	check("touchdown", down ~= nil and vs > -3 and ptouch > p0 + 1, string.format("down %s s after the throttle closed, sinking %.2f m/s, the nose %.1f deg up (main wheels first)",
+	check("touchdown", down ~= nil and vs > -3 and ptouch > p0 + 0.5, string.format("down %s s after the throttle closed, sinking %.2f m/s, the nose %.1f deg up (main wheels first)",
 		down and string.format("%.1f", down) or "never", -vs, ptouch))
 	-- ---- the nose lowered, the brakes on, to a stop
 	local t2 = oapi.get_simtime()

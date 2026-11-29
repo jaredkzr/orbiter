@@ -9,8 +9,10 @@ tank inside and a double-delta wing as shape parameters, kit fins,
 steerable tailplanes, wheel gear, the engine and the pod named by kit type
 and size only, filled in by Save's copy of the kit's values) stands on
 Rogers Dry Lake at Edwards, as the X-15 and the Shuttle landed. The test's
-pilot opens the throttle, rolls straight on the wheels, rotates with the
-stick at 100 m/s and climbs out to 30 m; then closes the throttle, settles
+pilot opens the throttle; the nose wheel, steered by the rudder input, lines
+the ship up on the take-off heading (it stands 5 deg off it) and holds it;
+from 50 m/s the stick holds the nose high, it lifts off by itself at about
+100 m/s and climbs out to 15 m; then closes the throttle, settles
 back onto the lakebed, touches down on the main wheels and brakes to a stop.
 Nothing may break (the damage model on).
 END_HYPERDESC
@@ -37,6 +39,6 @@ BEGIN_SHIPS
 A:KitPlane
   STATUS Landed Earth
   POS -117.8300000 34.9100000
-  HEADING 0.00
+  HEADING 5.00
 END
 END_SHIPS
