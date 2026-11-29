@@ -101,6 +101,25 @@ carries its `inside` clearances, and the checks say when two parts share a
 node otherwise, or when the part inside is wider than the adapter clears at
 its height or longer than it.
 
+## Tanks and propulsion parts (M2a): further keys
+
+| key | meaning |
+|---|---|
+| `propellant.default` | type level, a tank type without looks: its kind unless the ship chooses (`tank_sphere`: `hydrogen`; `bottle`: `attitude`; `solid`: `solid`) |
+| `makes.tank` on an engine type | the solid booster: the part is tank and engine at once; its `volumes.tank` is the grain, `fill` 1; the thruster burns that store only (`"tank": "own"`) |
+| `burn` | the solid booster: the burn time [s] its `thrust` was sized for (the grain's mass x the family's vacuum Isp x g0 / burn) |
+| `throttle` | type level, `[min, max]`: an engine whose throttle range is not its family's (`engine_h2_land`: `[0.1, 1.0]`) |
+| `fictional` | type level, `true`: the part must be labelled "Fictional" wherever it is shown (`engine_fusion`; its family says so too) |
+| `makes.rcs` | RCS parts: `thrust` [N] of each jet, `isp` [s], `propellant` (`attitude`), `plume` (`rcs`): `kit.json`'s `attitude`. Their jets are the size's `thrusters` with `group` `rcs` and a `radius`; they state no engine `thrust` |
+| `for` | a size without a diameter: what it is made for (`engine_kero_s` size `m`: `engine plate`) |
+| node kind `side` | the solid booster: where a side decoupler holds it (on the side away from its cable tunnel) |
+
+Engines: the forward node (kind `stack` with the standard ring, or `mount`
+on a machined flange: `engine_kero_s` size `m`, `engine_fusion`) is at the
+origin, the nozzle's exit plane at z = -`length`. `kit.json` also carries
+`attitude` (the attitude jets' numbers) and the `solid` propellant's
+density.
+
 ## `rings.json`
 
 The standard joint ring every stack node ends in: `profile` (points `[dr,

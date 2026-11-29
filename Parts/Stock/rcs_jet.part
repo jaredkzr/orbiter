@@ -1,0 +1,68 @@
+{
+  "type": "rcs_jet",
+  "title": "RCS jet",
+  "category": "Thrusters",
+  "class": "small",
+  "surface": "attach",
+  "makes": {
+    "rcs": {
+      "title": "Attitude jets",
+      "isp": 220,
+      "thrust": 400,
+      "plume": "rcs",
+      "propellant": "attitude"
+    }
+  },
+  "version": 1,
+  "refs": [
+    { "title": "Service module in lunar orbit: the reaction control quads on its side, a housing with four radiating nozzles", "url": "https://images.nasa.gov/details/as17-145-22254" },
+    { "title": "Command and service modules in lunar orbit: a quad's proportions against the hull", "url": "https://images.nasa.gov/details/as15-88-11961" },
+    { "title": "Docked command and service modules: a quad seen close, nozzle bells and their mounting", "url": "https://images.nasa.gov/details/as09-20-3064" },
+    { "title": "Lunar module ascent stage, forward section: a thruster's bell with its stiffening bands", "url": "https://images.nasa.gov/details/as14-64-9193" },
+    { "title": "A service module's engines in flight: small thrusters in pods, matt grey coated bells", "url": "https://images.nasa.gov/details/FD%2022%20art001e002199" },
+    { "title": "A reaction control thruster in the laboratory: coated refractory-metal chamber and nozzle, bolted flange", "url": "https://images.nasa.gov/details/GRC-2005-C-01164" },
+    { "title": "Thruster pods on the bench before installation: housings, covers, harness", "url": "https://images.nasa.gov/details/KSC-2013-3145" },
+    { "title": "A service module's propulsion test article: thrusters, valves and lines in the open", "url": "https://images.nasa.gov/details/jsc2022e045171" }
+  ],
+  "sizes": [
+    {
+      "id": "s",
+      "title": "Single jet",
+      "nodes": [
+        {
+          "id": "mount",
+          "kind": "mount",
+          "pos": [0, 0, 0],
+          "dir": [0, -1, 0],
+          "up": [0, 0, 1],
+          "size": 0.15
+        }
+      ],
+      "thrusters": [
+        {
+          "id": "j1",
+          "pos": [0, 0.265, 0],
+          "dir": [0, -1, 0],
+          "group": "rcs",
+          "radius": 0.055
+        }
+      ],
+      "hulls": [
+        [[0.047, -0.03, -0.075], [0.047, 0.012, -0.075], [0.0668, -0.03, -0.0668], [0.0668, 0.012, -0.0668], [0.075, -0.03, -0.047], [0.075, 0.012, -0.047], [0.075, -0.03, 0.047], [0.075, 0.012, 0.047], [0.0668, -0.03, 0.0668], [0.0668, 0.012, 0.0668], [0.047, -0.03, 0.075], [0.047, 0.012, 0.075], [-0.047, -0.03, 0.075], [-0.047, 0.012, 0.075], [-0.0668, -0.03, 0.0668], [-0.0668, 0.012, 0.0668], [-0.075, -0.03, 0.047], [-0.075, 0.012, 0.047], [-0.075, -0.03, -0.047], [-0.075, 0.012, -0.047], [-0.0668, -0.03, -0.0668], [-0.0668, 0.012, -0.0668], [-0.047, -0.03, -0.075], [-0.047, 0.012, -0.075]],
+        [[0.0372, 0.012, 0.0372], [0.0519, 0.012, 0.0082], [0.0468, 0.012, -0.0239], [0.0239, 0.012, -0.0468], [-0.0082, 0.012, -0.0519], [-0.0372, 0.012, -0.0372], [-0.0519, 0.012, -0.0082], [-0.0468, 0.012, 0.0239], [-0.0239, 0.012, 0.0468], [0.0082, 0.012, 0.0519], [0.032, 0.05, 0.032], [0.0447, 0.05, 0.0071], [0.0403, 0.05, -0.0205], [0.0205, 0.05, -0.0403], [-0.0071, 0.05, -0.0447], [-0.032, 0.05, -0.032], [-0.0447, 0.05, -0.0071], [-0.0403, 0.05, 0.0205], [-0.0205, 0.05, 0.0403], [0.0071, 0.05, 0.0447], [0.0305, 0.057, 0.0305], [0.0426, 0.057, 0.0067], [0.0384, 0.057, -0.0196], [0.0196, 0.057, -0.0384], [-0.0067, 0.057, -0.0426], [-0.0305, 0.057, -0.0305], [-0.0426, 0.057, -0.0067], [-0.0384, 0.057, 0.0196], [-0.0196, 0.057, 0.0384], [0.0067, 0.057, 0.0426]],
+        [[0.0305, 0.05, 0.0305], [0.0426, 0.05, 0.0067], [0.0384, 0.05, -0.0196], [0.0196, 0.05, -0.0384], [-0.0067, 0.05, -0.0426], [-0.0305, 0.05, -0.0305], [-0.0426, 0.05, -0.0067], [-0.0384, 0.05, 0.0196], [-0.0196, 0.05, 0.0384], [0.0067, 0.05, 0.0426], [0.0476, 0.15, 0.0476], [0.0665, 0.15, 0.0105], [0.06, 0.15, -0.0306], [0.0306, 0.15, -0.06], [-0.0105, 0.15, -0.0665], [-0.0476, 0.15, -0.0476], [-0.0665, 0.15, -0.0105], [-0.06, 0.15, 0.0306], [-0.0306, 0.15, 0.06], [0.0105, 0.15, 0.0665], [0.0439, 0.265, 0.0439], [0.0613, 0.265, 0.0097], [0.0553, 0.265, -0.0282], [0.0282, 0.265, -0.0553], [-0.0097, 0.265, -0.0613], [-0.0439, 0.265, -0.0439], [-0.0613, 0.265, -0.0097], [-0.0553, 0.265, 0.0282], [-0.0282, 0.265, 0.0553], [0.0097, 0.265, 0.0613]]
+      ],
+      "tris": 1760,
+      "trisLod1": 303,
+      "groups": ["block", "base_bolts", "nozzles", "valves", "lines"],
+      "sheet": "rcs",
+      "mass": 2.5,
+      "massRule": "thruster with valves 1.4 kg + pedestal, base, collar and leads 1.1 kg",
+      "cg": [0, 0.09, 0],
+      "inertia": "auto",
+      "structure": { "loadFactor": 8 },
+      "mesh": "Kit/Stock/rcs_jet_s",
+      "picture": "rcs_jet_s.jpg"
+    }
+  ]
+}

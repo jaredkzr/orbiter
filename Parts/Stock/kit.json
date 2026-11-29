@@ -58,6 +58,14 @@
   "kerosene": 1030.0,
   "hydrogen": 360.0,
   "fusion": 75.0,
-  "attitude": 1000.0
+  "attitude": 1000.0,
+  "solid": 1750.0
+ },
+ "attitude": {
+  "title": "Attitude jets",
+  "isp": 220,
+  "thrust": 400.0,
+  "plume": "rcs",
+  "propellant": "attitude"
  }
 }
