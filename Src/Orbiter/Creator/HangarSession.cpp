@@ -10,6 +10,8 @@
 
 #include "Hangar.h"
 #include "Stages.h" // [stages]
+#include "KitSession.h" // [catalogue]
+#include "Build.h" // [build]
 #include "Orbiter.h"
 #include "Vessel.h"
 #include "Psys.h"
@@ -364,6 +366,7 @@ void Changed ()
 
 void Edited ()
 {
+	build::BeforeCommit (); // [build] (a kit ship's edited fields tagged)
 	if (H().doc.Commit ()) Changed ();
 }
 
@@ -499,12 +502,13 @@ namespace {
 		h.respawn = false;
 		std::vector<vdef::Finding> f;
 		vdef::Validate (h.doc.def, f);
-		if (vdef::HasErrors (f)) {
+		if (vdef::HasErrors (f) && !build::Empty ()) { // [build] (no part yet: the stand-in is held)
 			for (const auto &x : f)
 				if (x.level == vdef::Finding::ERROR) { Status ("Not respawned: " + vdef::ToString (x), true); break; }
 			return;
 		}
 		stages::SetOverrides (); // [stages] (every definition's unsaved text; the stack's preview)
+		kit::BakeShapes (h.doc.def, h.doc.Dir ()); // [shapes] (a shape's mesh on disk before the ship is made)
 		Vessel *old = Ship ();
 		VESSELSTATUS2 vs;
 		memset (&vs, 0, sizeof(vs));
@@ -599,6 +603,7 @@ bool Save ()
 {
 	Hangar &h = H();
 	if (h.doc.readOnly) { Status ("An example ship: duplicate it to change it", true); return false; }
+	kit::BeforeSave (); // [catalogue] (the kit's values copied into the ship)
 	if (!stages::Active ().empty ()) { // [stages] a member's definition in hand: it and every other written (the ship's picture kept)
 		std::string err;
 		if (h.doc.Dirty () && !h.doc.Save (err)) { Status (err, true); return false; }
@@ -893,6 +898,8 @@ void Orbiter::RunCreator ()
 	h.sel = Selection ();
 	Changed ();
 	stages::Open (); // [stages] (its members' definitions, the stages' model)
+	kit::Opened (); // [catalogue] (a newer kit's values offered)
+	build::Opened (); // [build] (a ship from parts opens in Build)
 	h.respawn = false;
 	Last () = h.cls;
 	for (;;) {
@@ -958,6 +965,7 @@ bool Orbiter::RunHangar ()
 		CloseSession ();
 	}
 	Dlg ().reset ();
+	build::Close (); // [build] (the bin's pictures)
 	bBackdrop = false;
 	h.inSession = false;
 	h.ship = nullptr;

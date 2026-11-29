@@ -1,0 +1,280 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// [shapes] Creator mode: generated hull shapes in the kit model (Kit.h, "generated hull shapes";
+// design 5, 3; M4a). The primitives become the part types of a kit "Shapes" so the Build workbench
+// offers and places them as it does any part; their meshes are baked into the ship's folder.
+// SetShape (KitModel.cpp) changes a shape's parameters. Pure: no session.
+
+#include "Kit.h"
+#include "ShapeGen.h"
+#include <cmath>
+#include <filesystem>
+#include <set>
+
+namespace creator {
+namespace kit {
+
+namespace fs = std::filesystem;
+
+namespace {
+	const char *TitleOf (const std::string &kind)
+	{
+		if (kind == "loft") return "Fuselage";
+		if (kind == "panel") return "Wing or tail";
+		if (kind == "revolution") return "Body of revolution";
+		if (kind == "fairing") return "Fairing";
+		if (kind == "plate") return "Plate or beam";
+		return "Shape";
+	}
+	json V (const shapegen::Vec3 &v) { return json::array ({ v[0], v[1], v[2] }); }
+
+	json EntryOf (const shapegen::Result &r)
+	{
+		json e = json::object ();
+		e["shape"] = r.kind;
+		e["params"] = r.params;
+		e["mesh"] = r.MeshName ();
+		e["mass"] = r.mass;
+		e["massRule"] = r.massRule;
+		e["cg"] = V (r.cg);
+		e["inertia"] = V (r.inertia);
+		json hulls = json::array ();
+		for (const auto &h : r.hulls) {
+			json l = json::array ();
+			for (const shapegen::Vec3 &p : h) l.push_back (V (p));
+			hulls.push_back (l);
+		}
+		e["hulls"] = hulls;
+		json nodes = json::array ();
+		for (const shapegen::Node &n : r.nodes)
+			nodes.push_back (json{ { "id", n.id }, { "kind", n.kind }, { "pos", V (n.pos) }, { "dir", V (n.dir) }, { "up", V (n.up) }, { "size", n.size } });
+		if (!nodes.empty ()) e["nodes"] = nodes;
+		e["volume"] = r.volume;
+		e["area"] = r.area;
+		e["tris"] = r.mesh.Triangles ();
+		if (r.copies > 1) e["petals"] = r.copies;
+		for (const shapegen::Node &n : r.nodes) if (n.kind == "stack") { e["diameter"] = n.size; break; }
+		return e;
+	}
+	json KitOf (const vdef::Part &p) { return p.extra.contains ("kit") && p.extra["kit"].is_object () ? p.extra["kit"] : json (); }
+}
+
+void AddShapeTypes (Catalogue &cat)
+{
+	cat.AddKit (SHAPES_KIT, json{ { "kit", SHAPES_KIT }, { "title", "Generated shapes" }, { "version", shapegen::VERSION } });
+	for (const char *kind : shapegen::KINDS) {
+		json pf = json::object ();
+		pf["type"] = kind;
+		pf["title"] = TitleOf (kind);
+		pf["category"] = "Shapes";
+		pf["class"] = "hero";
+		pf["surface"] = (std::string (kind) == "panel" || std::string (kind) == "plate") ? "attach" : "host";
+		pf["version"] = shapegen::VERSION;
+		pf["shape"] = kind;
+		json sizes = json::array ();
+		for (const auto &s : shapegen::Starters (kind)) {
+			json e = ShapeEntry (kind, shapegen::Starter (kind, s.first));
+			if (e.is_null ()) continue;
+			e["id"] = s.first;
+			e["title"] = s.second;
+			e["picture"] = std::string (kind) + "_" + s.first + ".jpg"; // [shape-edit] (Parts/Shapes/pictures: Utils/PartKit/shapetiles.py)
+			sizes.push_back (e);
+		}
+		if (sizes.empty ()) continue;
+		pf["sizes"] = sizes;
+		cat.AddType (SHAPES_KIT, pf);
+	}
+}
+
+bool IsShapeType (const Type &t) { return t.kit == SHAPES_KIT && t.data.contains ("shape"); }
+
+bool IsShapePart (const vdef::VesselDef &def, const std::string &part)
+{
+	const vdef::Part *p = def.FindPart (part);
+	return p && KitOf (vdef::DataOf (def, *p)).contains ("shape");
+}
+
+json ShapeEntry (const std::string &kind, const json &params, std::string *err)
+{
+	shapegen::Result r;
+	if (!shapegen::Generate (kind, params, r, err)) return json ();
+	return EntryOf (r);
+}
+
+std::string AddShape (vdef::VesselDef &def, const Catalogue &cat, const std::string &kind, const json &params, const Attach &at, const std::string &id, std::string *err)
+{
+	NewPart np;
+	np.type = std::string (SHAPES_KIT) + "/" + kind;
+	np.id = id;
+	np.params = params.is_null () ? json::object () : params;
+	if (!cat.Find (np.type)) { if (err) *err = "the shapes are not in this catalogue (AddShapeTypes)"; return std::string (); }
+	return AddPart (def, cat, np, at, err);
+}
+
+int BakeShapes (const vdef::VesselDef &def, const std::string &dir, std::vector<std::string> *notes)
+{
+	int n = 0;
+	std::set<std::string> done;
+	for (const vdef::Part &p : def.parts) {
+		if (!p.mirrorOf.empty ()) continue;
+		json k = KitOf (p);
+		if (!k.contains ("shape") || !k["shape"].is_string ()) continue;
+		shapegen::Result r;
+		std::string err;
+		if (!shapegen::Generate (k["shape"].get<std::string> (), k.value ("params", json::object ()), r, &err)) {
+			if (notes) notes->push_back ("parts/" + p.id + ": " + err);
+			continue;
+		}
+		if (p.mesh != r.MeshName ()) {
+			// (the part names another mesh: edited by hand, or made by another version of the generators)
+			if (notes) notes->push_back ("parts/" + p.id + ": its mesh " + p.mesh + " is not its shape's (" + r.MeshName () + ")");
+			if (!p.mesh.empty ()) continue;
+		}
+		if (!done.insert (r.MeshName ()).second) continue;
+		bool wrote = false;
+		if (!shapegen::Bake (r, dir, &wrote, &err)) { if (notes) notes->push_back ("parts/" + p.id + ": " + err); continue; }
+		if (wrote) n++;
+	}
+	return n;
+}
+
+int PruneShapes (const vdef::VesselDef &def, const std::string &dir)
+{
+	std::set<std::string> used;
+	for (const vdef::Part &p : def.parts) if (p.mesh.rfind ("gen/", 0) == 0) used.insert (p.mesh.substr (4) + ".msh");
+	std::error_code ec;
+	fs::path g = fs::path (dir) / "gen";
+	if (!fs::is_directory (g, ec)) return 0;
+	int n = 0;
+	std::vector<fs::path> gone;
+	for (const auto &e : fs::directory_iterator (g, ec)) {
+		std::string f = e.path ().filename ().string ();
+		bool ours = false;
+		for (const char *k : shapegen::KINDS) if (f.rfind (std::string (k) + "-", 0) == 0) ours = true;
+		if (ours && f.size () > 4 && f.substr (f.size () - 4) == ".msh" && !used.count (f)) gone.push_back (e.path ());
+	}
+	for (const fs::path &p : gone) if (fs::remove (p, ec)) n++;
+	if (fs::is_empty (g, ec)) fs::remove (g, ec);
+	return n;
+}
+
+// =======================================================================
+// [shape-edit] what a shape carries beside its parameters
+
+json ShapeEntryOf (const json &k, std::string *err)
+{
+	if (!k.is_object () || !k.contains ("shape") || !k["shape"].is_string ()) { if (err) *err = "not a shape"; return json (); }
+	json e = ShapeEntry (k["shape"].get<std::string> (), k.value ("params", json::object ()), err);
+	if (e.is_null () || !k.contains ("nodes") || !k["nodes"].is_array ()) return e;
+	if (!e.contains ("nodes")) e["nodes"] = json::array ();
+	for (const json &n : k["nodes"]) {
+		if (!n.is_object () || !n.contains ("pos") || !n.contains ("normal")) continue;
+		shapegen::Vec3 d{ n["normal"][0].get<double> (), n["normal"][1].get<double> (), n["normal"][2].get<double> () };
+		double l = std::sqrt (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+		if (l < 1e-9) continue;
+		for (double &x : d) x /= l;
+		// (its "up": the shape's +z along the surface, or +y where the surface faces along z)
+		shapegen::Vec3 z{ 0, 0, 1 };
+		if (std::fabs (d[2]) > 0.9) z = shapegen::Vec3{ 0, 1, 0 };
+		double dz = z[0] * d[0] + z[1] * d[1] + z[2] * d[2];
+		shapegen::Vec3 up{ z[0] - dz * d[0], z[1] - dz * d[1], z[2] - dz * d[2] };
+		double lu = std::sqrt (up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+		for (double &x : up) x /= lu;
+		e["nodes"].push_back (json{ { "id", n.value ("id", std::string ("node")) }, { "kind", "mount" }, { "pos", n["pos"] },
+			{ "dir", V (d) }, { "up", V (up) }, { "size", n.value ("size", 0.6) } });
+	}
+	return e;
+}
+
+double ShapeVolumeBetween (const std::string &kind, const json &params, double z0, double z1)
+{
+	if (kind != "loft" && kind != "revolution") return 0;
+	shapegen::Result r;
+	if (!shapegen::Generate (kind, params, r)) return 0;
+	return shapegen::VolumeBetween (r, z0, z1);
+}
+
+namespace {
+	vdef::Part *ShapePart (vdef::VesselDef &def, const std::string &part, std::string *err)
+	{
+		for (vdef::Part &p : def.parts)
+			if (p.id == part) {
+				if (!KitOf (p).contains ("shape")) { if (err) *err = "\"" + part + "\" is not a shape"; return nullptr; }
+				return &p;
+			}
+		if (err) *err = "no part \"" + part + "\"";
+		return nullptr;
+	}
+}
+
+std::string AddShapeNode (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, const Vec3 &normal, std::string *err)
+{
+	vdef::Part *p = ShapePart (def, part, err);
+	if (!p) return std::string ();
+	vdef::VesselDef before = def;
+	json k = p->extra["kit"];
+	if (!k.contains ("nodes")) k["nodes"] = json::array ();
+	std::set<std::string> ids;
+	for (const vdef::Node &n : p->nodes) ids.insert (n.id);
+	std::string id = "mount";
+	for (int i = 2; ids.count (id); i++) id = "mount" + std::to_string (i);
+	auto r4 = [](double x) { return std::round (x * 1e4) / 1e4; };
+	k["nodes"].push_back (json{ { "id", id }, { "pos", { r4 (pos[0]), r4 (pos[1]), r4 (pos[2]) } }, { "normal", { r4 (normal[0]), r4 (normal[1]), r4 (normal[2]) } } });
+	p->extra["kit"] = k;
+	if (!SetShape (def, cat, part, k.value ("params", json::object ()), err)) { def = before; return std::string (); }
+	return id;
+}
+
+bool RemoveShapeNode (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const std::string &node, std::string *err)
+{
+	vdef::Part *p = ShapePart (def, part, err);
+	if (!p) return false;
+	json k = p->extra["kit"];
+	if (!k.contains ("nodes")) { if (err) *err = "no such node"; return false; }
+	json l = json::array ();
+	bool found = false;
+	for (const json &n : k["nodes"]) { if (n.value ("id", std::string ()) == node) found = true; else l.push_back (n); }
+	if (!found) { if (err) *err = "no node \"" + node + "\" placed on " + part; return false; }
+	// (what hangs from it goes first)
+	std::vector<std::string> kids;
+	for (const vdef::Part &c : def.parts) if (c.parent == part && c.attachNode == node) kids.push_back (c.id);
+	for (const std::string &c : kids) RemovePart (def, cat, c);
+	p = ShapePart (def, part, err);
+	if (l.empty ()) k.erase ("nodes"); else k["nodes"] = l;
+	p->extra["kit"] = k;
+	return SetShape (def, cat, part, k.value ("params", json::object ()), err);
+}
+
+bool SetShapeTank (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const json &tank, std::string *err)
+{
+	vdef::Part *p = ShapePart (def, part, err);
+	if (!p) return false;
+	json k = p->extra["kit"];
+	if (tank.is_null ()) k.erase ("inside");
+	else {
+		if (!tank.is_object () || !tank.contains ("from") || !tank.contains ("to")) { if (err) *err = "a tank needs from and to stations"; return false; }
+		json t = tank;
+		if (!t.contains ("propellant")) t["propellant"] = "kerosene";
+		if (!t.contains ("fill")) t["fill"] = 0.85;
+		if (t["to"].get<double> () <= t["from"].get<double> ()) { if (err) *err = "a tank ends forward of where it starts"; return false; }
+		k["inside"] = json{ { "tank", t } };
+	}
+	p->extra["kit"] = k;
+	Rewire (def, cat);
+	return true;
+}
+
+double ShapeTankMass (const vdef::VesselDef &def, const Catalogue &cat, const std::string &part)
+{
+	const vdef::Part *p = def.FindPart (part);
+	if (!p) return 0;
+	json k = KitOf (*p);
+	if (!k.contains ("inside") || !k["inside"].contains ("tank")) return 0;
+	const json &t = k["inside"]["tank"];
+	return ShapeVolumeBetween (k.value ("shape", std::string ()), k.value ("params", json::object ()), t.value ("from", 0.0), t.value ("to", 0.0))
+		* t.value ("fill", 0.85) * cat.Density ("Stock", t.value ("propellant", std::string ("kerosene")));
+}
+
+} // namespace kit
+} // namespace creator

@@ -1,0 +1,117 @@
+{
+  "type": "solar",
+  "title": "Solar panel",
+  "category": "Utility",
+  "class": "medium",
+  "surface": "attach",
+  "makes": {
+    "animation": {
+      "id": "deploy",
+      "initial": 0,
+      "start": 0,
+      "duration": 12,
+      "sound": "gear"
+    },
+    "action": {
+      "id": "solar",
+      "label": "Solar panels fold/unfold",
+      "key": "P",
+      "do": { "toggle": "deploy" },
+      "once": true
+    },
+    "power": { "when": "anim:deploy >= 1", "note": "electrical power is not simulated yet: the figure is for the ship's sheet" }
+  },
+  "version": 1,
+  "refs": [
+    { "title": "Juno solar wing deployment test: rigid panels on hinges, the cells' face", "url": "https://images.nasa.gov/details/PIA13926" },
+    { "title": "TESS solar panel deployment test: a small folding wing, its yoke and hinges", "url": "https://images.nasa.gov/details/KSC-20180221-PH_LCH01_0114" },
+    { "title": "A solar panel close up: cells, bus strips, the panel's edge", "url": "https://images.nasa.gov/details/PIA25133" }
+  ],
+  "sizes": [
+    {
+      "id": "m",
+      "title": "3.6 m2, three panels",
+      "area": 3.49,
+      "nodes": [
+        {
+          "id": "mount",
+          "kind": "mount",
+          "pos": [0, 0, 0],
+          "dir": [0, -1, 0],
+          "up": [0, 0, 1],
+          "size": 0.3
+        }
+      ],
+      "animations": [
+        {
+          "id": "deploy",
+          "components": [
+            {
+              "id": "hinge1",
+              "groups": ["panel1"],
+              "range": [0, 1],
+              "type": "rotate",
+              "ref": [-0.021, 0.505, 0],
+              "axis": [0, 0, 1],
+              "angle": -180,
+              "parent": "root"
+            },
+            {
+              "id": "hinge2",
+              "groups": ["panel2"],
+              "range": [0, 1],
+              "type": "rotate",
+              "ref": [0.021, 1.305, 0],
+              "axis": [0, 0, 1],
+              "angle": 180,
+              "parent": "hinge1"
+            },
+            {
+              "id": "hinge3",
+              "groups": ["panel3"],
+              "range": [0, 1],
+              "type": "rotate",
+              "ref": [-0.021, 2.105, 0],
+              "axis": [0, 0, 1],
+              "angle": -180,
+              "parent": "hinge2"
+            },
+            {
+              "id": "root",
+              "groups": ["yoke"],
+              "range": [0, 1],
+              "type": "rotate",
+              "ref": [0, 0.105, 0],
+              "axis": [0, 0, 1],
+              "angle": 90
+            }
+          ]
+        }
+      ],
+      "hulls": [
+        [[-0.15, -0.03, -0.43], [-0.15, -0.03, 0.43], [-0.15, 0.012, -0.43], [-0.15, 0.012, 0.43], [0.15, -0.03, -0.43], [0.15, -0.03, 0.43], [0.15, 0.012, -0.43], [0.15, 0.012, 0.43]],
+        [[-0.03, 0.012, -0.35], [-0.03, 0.483, -0.6], [-0.03, 0.012, 0.35], [-0.03, 0.483, 0.6], [0.03, 0.012, -0.35], [0.03, 0.483, -0.6], [0.03, 0.012, 0.35], [0.03, 0.483, 0.6]],
+        [[-0.031, 0.505, -0.75], [-0.031, 0.505, 0.75], [-0.031, 2.893, -0.75], [-0.031, 2.893, 0.75], [0.031, 0.505, -0.75], [0.031, 0.505, 0.75], [0.031, 2.893, -0.75], [0.031, 2.893, 0.75]]
+      ],
+      "tris": 1384,
+      "trisLod1": 294,
+      "groups": ["base", "harness", "yoke", "panel1", "panel2", "panel3"],
+      "hullExempt": true,
+      "sheet": "utility",
+      "mass": 21.6,
+      "massRule": "panels 3.6 kg/m2 x 3.49 m2 + yoke, hinges and root fitting 9 kg",
+      "cg": [0, 1.47, 0],
+      "inertia": "auto",
+      "drag": { "cw": 1.2, "area": 3.49 },
+      "structure": { "loadFactor": 3 },
+      "power": { "area": 3.49, "watts": 1050, "rule": "300 W per m2 of cells at 1 au, facing the sun" },
+      "span": 2.893,
+      "stowed": {
+        "height": 0.242,
+        "footprint": [0.8, 1.5]
+      },
+      "mesh": "Kit/Stock/solar_m",
+      "picture": "solar_m.jpg"
+    }
+  ]
+}

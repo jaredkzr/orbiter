@@ -463,6 +463,19 @@ void CreatorPage::SelectMesh (const std::string &name)
 bool CreatorPage::CreateShip (std::string &err)
 {
 	std::string cls = className;
+	if (newFrom == 0) { // [build] from parts: a definition with no part yet (the Build workbench fills it)
+		if (!creator::ValidClassName (cls)) { err = "A class name is letters, digits, _ and -"; return false; }
+		std::error_code ec;
+		if (fs::exists (creator::ShipsDir () + "/" + cls, ec) || !generic_vessel::DefPath (cls.c_str()).empty()) { err = creator::ShipsDir () + "/" + cls + " exists already"; return false; }
+		std::string dir = creator::ShipsDir () + "/" + cls;
+		fs::create_directories (dir, ec);
+		if (ec) { err = "Cannot make " + dir; return false; }
+		vdef::VesselDef d;
+		d.className = cls;
+		d.meta.title = title[0] ? title : cls;
+		if (!vdef::WriteFile (dir + "/vessel.def", d)) { err = "Cannot write " + dir + "/vessel.def"; return false; }
+		return true;
+	}
 	if (meshSel.empty()) { err = "Choose a mesh"; return false; }
 	if (!infoOk) { err = "The mesh cannot be read"; return false; }
 	if (!creator::ValidClassName (cls)) { err = "A class name is letters, digits, _ and -"; return false; }
@@ -540,8 +553,18 @@ void CreatorPage::DrawNewShip (Result &res)
 	ui::PushFont (f.strong, ui::SIZE_TITLE);
 	ImGui::TextUnformatted ("New ship");
 	ui::PopFont ();
-	ui::TextDim ("Bring one mesh, then mark it up in the hangar: engines, tanks, gear, docks.");
+	{ // [build] from parts, or from a mesh
+		static const char *froms[] = { ICON_LC_BLOCKS "  From parts", ICON_LC_BOX "  From a mesh" };
+		ui::Segmented ("##cfrom", froms, 2, &newFrom);
+		ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
+		uianchor::Set ("creator.new.from.parts", a.x + (b.x - a.x) * 0.25f, (a.y + b.y) * 0.5f);
+		uianchor::Set ("creator.new.from.mesh", a.x + (b.x - a.x) * 0.75f, (a.y + b.y) * 0.5f);
+		if (newFrom == 0 && !className[0]) snprintf (className, sizeof(className), "MyRocket");
+	}
+	ui::TextDim (newFrom == 0 ? "Snap parts from the kit together in the hangar's Build workbench: they wire themselves up."
+		: "Bring one mesh, then mark it up in the hangar: engines, tanks, gear, docks.");
 
+	if (newFrom == 1) { // [build] (the mesh: only for a ship from a mesh)
 	ui::SectionHeader ("1   Mesh");
 	ui::SearchField ("##cmeshf", "Search meshes", meshFilter, sizeof(meshFilter));
 	uianchor::SetItem ("creator.new.search");
@@ -579,8 +602,9 @@ void CreatorPage::DrawNewShip (Result &res)
 		ImGui::PopStyleColor ();
 		ui::PopFont ();
 	}
+	} // [build]
 
-	ui::SectionHeader ("2   Name and mass");
+	ui::SectionHeader (newFrom == 0 ? "1   Name" : "2   Name and mass");
 	float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
 	ImGui::BeginGroup ();
 	FieldLabel ("Class (the folder's name)");
@@ -595,6 +619,7 @@ void CreatorPage::DrawNewShip (Result &res)
 	ImGui::SetNextItemWidth (half);
 	if (ImGui::InputText ("##ctitle", title, sizeof(title))) titleAuto = false;
 	ImGui::EndGroup ();
+	if (newFrom == 1) { // [build]
 	ImGui::BeginGroup ();
 	FieldLabel ("Empty mass");
 	ImGui::SetNextItemWidth (half);
@@ -607,17 +632,23 @@ void CreatorPage::DrawNewShip (Result &res)
 	ui::TextDim ("Estimated: %.0f kg per m³ of hull volume", creator::DENSITY);
 	ui::PopFont ();
 	ImGui::EndGroup ();
+	} // [build]
 	ui::PushFont (f.mono, ui::SIZE_SMALL);
 	ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::TEXT_DIM));
 	ImGui::Text ("%s/%s/vessel.def", creator::ShipsDir ().c_str(), className);
 	ImGui::PopStyleColor ();
 	ui::PopFont ();
 
-	ui::SectionHeader ("3   Start");
+	ui::SectionHeader (newFrom == 0 ? "2   Start" : "3   Start");
 	static const char *envs[] = { ICON_LC_WAREHOUSE "  On the ground", ICON_LC_ROCKET "  On the pad, upright", ICON_LC_ORBIT "  In orbit" }; // [stages] (the pad)
 	ui::Segmented ("##cenv", envs, 3, &hangarEnv);
+	{ // [build] (tests: creator.new.env.ground / pad / orbit)
+		ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
+		static const char *ids[3] = { "ground", "pad", "orbit" };
+		for (int i = 0; i < 3; i++) uianchor::Set ((std::string ("creator.new.env.") + ids[i]).c_str(), a.x + (b.x - a.x) * (i + 0.5f) / 3, (a.y + b.y) * 0.5f);
+	}
 	ImGui::Dummy (ImVec2(0, ui::Px (2)));
-	ui::Toggle ("Copy the mesh and its textures into the ship's folder", &copyMesh);
+	if (newFrom == 1) ui::Toggle ("Copy the mesh and its textures into the ship's folder", &copyMesh); // [build]
 
 	float bh = ImGui::GetFrameHeight () * 1.5f, sp = ImGui::GetStyle().ItemSpacing.x;
 	float by = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y - ImGui::GetStyle().WindowPadding.y - bh;
@@ -633,7 +664,7 @@ void CreatorPage::DrawNewShip (Result &res)
 	if (ui::SecondaryButton ("Cancel", ImVec2(bw, bh))) newShip = false;
 	ImGui::SameLine ();
 	ImGui::PushStyleVar (ImGuiStyleVar_FrameRounding, ui::Px (8));
-	ImGui::BeginDisabled (meshSel.empty() || !infoOk);
+	ImGui::BeginDisabled (newFrom == 1 && (meshSel.empty() || !infoOk)); // [build]
 	if (ui::PrimaryButton (ICON_LC_WAREHOUSE "  Create and open", ImVec2(-FLT_MIN, bh))) {
 		if (CreateShip (newError)) {
 			creator::RequestHangar (className, hangarEnv == 2 ? creator::ORBIT : hangarEnv == 1 ? creator::PAD : creator::GROUND); // [stages]

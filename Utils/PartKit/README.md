@@ -159,6 +159,39 @@ every group the animation leaves alone, 1 cm inset); every texture is DDS with i
   DXT1 read from green, `_norm` ATI2 with x along +u and y along +v. The
   Vulkan client loads the maps only beside a DDS colour texture.
 
+## Structure, aero and ground parts (M2a, the structure lane)
+
+Builders: `adapter`, `nosecone`, `engine_plate`, `decoupler_side`, `fin`,
+`fin_steer`, `parachute`, `gear_nose`, `gear_main`, and the size `m` of
+`leg`. `structlib.py` holds what the round structure parts share (skins on
+a body whose radius changes along its axis: `stringer_cone`, `band`,
+`door`, `port`, `raceway`), every shape wound by hand.
+
+- **Scale components.** `part.pivot (..., scale=(sx, sy, sz))`: the groups
+  grow about `ref` from 1 at the range's start to the factors at its end
+  (the game: `1 + (S - 1) x progress`, relative to the modelled state). A
+  piece that must vanish at the modelled state (the parachute's cover) is
+  modelled shrunk and given the inverse factor; keep such factors near 50
+  (a `.msh` has five decimals) and give the piece an untextured material
+  (no texel density holds on it).
+- **`animationStates`** in a size's data: `{'<animation>': {'modelled':
+  0.5, 'show': 0.5}}`. `modelled` is the state the mesh is modelled in (1
+  when absent; a control surface is modelled neutral, at 0.5: the validator
+  poses from it); `show` is the state the bin picture and `partshow` use
+  (1 when absent; the parachute shows packed, 0).
+- **`showBounds`**: what the pictures frame instead of the mesh's bounds
+  (the parachute's canister, not its canopy).
+- **`showGround`**: `'y'`: the pictures show the part hanging under a hull,
+  its +y down (wheel gear).
+- **Wheels.** A wheel's touchdown point lies on its tyre (the validator
+  holds it to the mesh), so a gear has one wheel on its centre line; its
+  `touchdownSpec` states `muLng` (rolling) beside `mu` (sideways), and
+  `makes.touchdown` says `"wheel": true`.
+- **Stowed against the hull.** What stands ahead of a forward-retracting
+  strut ends up between strut and hull: torque links and lamps go behind.
+- `PARTKIT_THREADS` caps the bake's render threads (8 without it);
+  `partshow.py --out` must be an absolute path.
+
 ## Review
 
 `partshow.py part <mesh> --views hangar,close,...` stands the part on the
@@ -167,3 +200,33 @@ Orbiter lock; all views in one run). `partshow.py tiles` renders the bin's
 256 x 256 pictures (`Parts/Stock/pictures`). A part counts as done when the
 user has approved its sheet beside photographs of the same kind of
 hardware (design 5, 2.3.7).
+
+## Command and utility parts (M2a)
+
+Builders: `parts/cabin.py` (lander cabin), `parts/nose.py` (cockpit nose
+section), `parts/probe.py` (probe core ring, 1.3 and 2.0 m), `parts/dock.py`
+(docking port, on the 0.9 m ring), `parts/solar.py` (solar panel),
+`parts/dish.py` (dish antenna), `parts/lights.py` (spotlight, strobe
+beacon, position lamp).
+
+- **The pod's helpers are shared by import.** `cabin.py` and `nose.py`
+  `import pod` for the developed-cone tools (`Surf`, `Patch`, `region`,
+  `loft`, `band`, `plate`, `slab`, `decal`) and its finish. A helper module
+  cannot live in `parts/`: every file there is a part type.
+- **Sheets.** `cabin` and `nose` are 2048 sheets (crewed parts); `dock` is
+  1024; `utility` (1024) is shared by the solar panel, the dish and the
+  three lamps, each mesh baked into its own square `region` of it
+  (`partlib.bake (..., region=...)`; `partkit.py` joins the bakes by their
+  masks). The probe core uses shared materials only.
+- **Texels shared between repeated pieces** (`solar.py`): one cell module
+  and one panel body are baked; the other modules and panels are copies of
+  the baked atlas's faces (same UVs), made after the bake, each an object
+  with its own `orb_groups` label so that it moves with its panel.
+- **Deployables** start stowed (`makes.animation.initial` 0) and are
+  modelled deployed (state 1). The solar panel is an accordion: the yoke
+  turns 90 degrees, each panel 180 degrees about a hinge line on alternate
+  faces, each component the child of the one before. The dish's boom turns
+  up 90 degrees while the dish counter-turns on its elevation shaft.
+- `PARTKIT_THREADS` (environment) sets Blender's and the bakes' thread
+  count (default 8).
+- `partshow.py` needs an absolute `--out`.

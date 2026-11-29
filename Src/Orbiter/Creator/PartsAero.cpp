@@ -1,0 +1,315 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// [shape-edit] "From the parts" aerodynamics, the balance check and Balance it for me (PartsAero.h).
+
+#include "PartsAero.h"
+#include "ShapeGen.h"
+#include <algorithm>
+#include <cmath>
+
+namespace creator {
+namespace partsaero {
+
+using vdef::VesselDef;
+using vdef::Part;
+using vdef::Vec3;
+using json = vdef::json;
+
+namespace {
+	constexpr double PI = 3.14159265358979323846;
+
+	json KitOf (const Part &p) { return p.extra.contains ("kit") && p.extra["kit"].is_object () ? p.extra["kit"] : json (); }
+	std::string ShapeOf (const VesselDef &def, const Part &p) { return KitOf (vdef::DataOf (def, p)).value ("shape", std::string ()); }
+	bool Made (const vdef::Airfoil &a) { return a.extra.value ("generated", std::string ()) == "parts"; }
+	bool MadeS (const vdef::Surface &s) { return s.extra.value ("generated", std::string ()) == "parts"; }
+	Vec3 Sub (const Vec3 &a, const Vec3 &b) { return Vec3{ a[0] - b[0], a[1] - b[1], a[2] - b[2] }; }
+	double R4 (double x) { double r = std::round (x * 1e4) / 1e4; return r == 0 ? 0.0 : r; }
+	Vec3 R4 (const Vec3 &v) { return Vec3{ R4 (v[0]), R4 (v[1]), R4 (v[2]) }; }
+
+	struct Panel {
+		const Part *p;
+		shapegen::Result r;
+		Vec3 n;            // the lift normal (design frame)
+		bool lifting;      // vertical (lift in y-z) or side force
+		double zcp;        // the centre of pressure's z (design frame)
+	};
+	std::vector<Panel> Panels (const VesselDef &def)
+	{
+		std::vector<Panel> out;
+		for (const Part &p : def.parts) {
+			if (ShapeOf (def, p) != "panel") continue;
+			Panel pn{ &p, {}, {}, true, 0 };
+			json k = KitOf (vdef::DataOf (def, p));
+			if (!shapegen::Generate ("panel", k.value ("params", json::object ()), pn.r) || !pn.r.planform) continue;
+			vdef::Placement pl = vdef::PlacementOf (def, p);
+			pn.n = pl.ApplyDir (pn.r.planform->normal);
+			pn.lifting = std::fabs (pn.n[1]) >= std::fabs (pn.n[0]);
+			pn.zcp = pl.Apply (pn.r.planform->cp)[2];
+			out.push_back (pn);
+		}
+		return out;
+	}
+	json Plate (double slope, double aspect, double stallDeg, double cd0, double cd90)
+	{
+		return json{ { "type", "flatplate" }, { "liftSlope", R4 (slope) }, { "aspect", R4 (aspect) }, { "aoa0Deg", 0 }, { "stallDeg", R4 (stallDeg) },
+			{ "stallWidthDeg", 6 }, { "cd0", cd0 }, { "cd90", R4 (cd90) }, { "oswald", 0.8 }, { "cm0", 0 }, { "cmSlope", 0 }, { "cpAft", 0 }, { "wave", false } };
+	}
+}
+
+bool Uses (const VesselDef &def)
+{
+	bool any = false;
+	for (const Part &p : def.parts) if (ShapeOf (def, p) == "panel") { any = true; break; }
+	if (!any) return false;
+	for (const vdef::Airfoil &a : def.aero.airfoils) if (!Made (a)) return false;
+	return true;
+}
+
+bool Make (VesselDef &def)
+{
+	vdef::Aero &ae = def.aero;
+	ae.airfoils.erase (std::remove_if (ae.airfoils.begin (), ae.airfoils.end (), Made), ae.airfoils.end ());
+	ae.surfaces.erase (std::remove_if (ae.surfaces.begin (), ae.surfaces.end (), MadeS), ae.surfaces.end ());
+	bool any = false;
+	// the wings and fins
+	for (const Panel &pn : Panels (def)) {
+		const shapegen::Planform &pf = *pn.r.planform;
+		double A = 2 * pf.aspect;   // (as a pair: the hull is a mirror plane)
+		double slope = LiftSlope (A);
+		vdef::Airfoil a;
+		a.id = pn.p->id;
+		a.part = pn.p->id;
+		a.orientation = pn.lifting ? "vertical" : "horizontal";
+		a.ref = R4 (pf.cp);
+		a.chord = R4 (pf.mac), a.area = R4 (pf.area), a.aspect = R4 (A);
+		a.model = Plate (slope, A, std::clamp (12.0 + 24.0 / std::max (A, 1.0), 14.0, 32.0), 0.012, 1.2);
+		a.extra["generated"] = "parts";
+		ae.airfoils.push_back (a);
+		any = true;
+		// its control surfaces
+		vdef::Placement pl = vdef::PlacementOf (def, *pn.p);
+		for (const shapegen::Control &c : pn.r.controls) {
+			Vec3 mid{ (c.hinge0[0] + c.hinge1[0]) / 2, (c.hinge0[1] + c.hinge1[1]) / 2, (c.hinge0[2] + c.hinge1[2]) / 2 };
+			auto add = [&](const char *type, const std::string &axis, double share) {
+				vdef::Surface s;
+				s.id = pn.p->id + "_" + c.id + (std::string (type) == "aileron" ? "_ail" : std::string (type) == "elevatortrim" ? "_trim" : "");
+				s.part = pn.p->id;
+				s.type = type;
+				s.area = R4 (c.area * share), s.dcl = 1.4, s.ref = R4 (mid), s.axis = axis, s.delay = 1.0;
+				s.extra["generated"] = "parts";
+				ae.surfaces.push_back (s);
+			};
+			if (!pn.lifting) { add ("rudder", "auto", 1.0); continue; }
+			// a lifting panel's cut: half elevator, half aileron (elevons), the aileron's sense by its side
+			double x = pl.Apply (mid)[0];
+			add ("elevator", "auto", 0.5);
+			add ("aileron", x >= 0 ? "+x" : "-x", 0.5);
+			add ("elevatortrim", "auto", 0.15);   // (the pilot's trim: a ship balanced by its lift alone trims only at no lift)
+		}
+	}
+	// the bodies: slender-body lift where the cross-section grows from the nose, in pitch and yaw
+	double frontal = 0, side = 0, top = 0;
+	for (const Part &p : def.parts) {
+		std::string kind = ShapeOf (def, p);
+		if (kind != "loft" && kind != "revolution" && kind != "fairing") continue;
+		json k = KitOf (vdef::DataOf (def, p));
+		shapegen::Result r;
+		if (!shapegen::Generate (kind, k.value ("params", json::object ()), r)) continue;
+		vdef::Placement pl = vdef::PlacementOf (def, p);
+		// (along the body's own axis, from its forward end aft)
+		const auto &A = r.areaAlong;
+		double amax = 0, lift = 0, zl = 0, zlo = 1e30, zhi = -1e30;
+		for (const auto &x : A) amax = std::max (amax, x[1]), zlo = std::min (zlo, x[0]), zhi = std::max (zhi, x[0]);
+		for (size_t i = A.size (); i-- > 1; ) {
+			double dA = A[i][1] - A[i - 1][1];   // (going aft the area grows: dA < 0 here means it grows aft)
+			if (dA >= 0) continue;
+			double w = -dA;
+			lift += w, zl += w * 0.5 * (A[i][0] + A[i - 1][0]);
+		}
+		if (kind == "fairing") amax *= r.copies, lift *= r.copies;
+		frontal += amax;
+		double len = zhi > zlo ? zhi - zlo : 0;
+		side += 0.8 * len * std::sqrt (amax * 4 / PI), top += 0.8 * len * std::sqrt (amax * 4 / PI);
+		if (lift <= 1e-6 || ShapeOf (def, p) == "fairing") {
+			if (kind != "fairing" || lift <= 1e-6) continue;
+		}
+		Vec3 cp{ 0, 0, zl / lift };
+		for (const char *o : { "vertical", "horizontal" }) {
+			vdef::Airfoil a;
+			a.id = p.id + (std::string (o) == "vertical" ? "_body" : "_bodyy");
+			a.part = p.id;
+			a.orientation = o;
+			a.ref = R4 (cp);
+			a.chord = R4 (std::max (len, 0.1)), a.area = R4 (lift), a.aspect = 1.0;
+			a.model = Plate (2.0, 1.0, 40.0, 0.15, std::min (20.0, 1.2 * len * std::sqrt (amax * 4 / PI) / std::max (lift, 1e-6)));
+			a.extra["generated"] = "parts";
+			ae.airfoils.push_back (a);
+			any = true;
+		}
+		(void)pl;
+	}
+	if (frontal > 0) ae.body.crossSections = Vec3{ R4 (side), R4 (top), R4 (frontal) };
+	return any;
+}
+
+namespace {
+	// a shape panel's spans and chords scaled
+	json Scaled (const json &params, double s)
+	{
+		json p = params;
+		p["rootChord"] = R4 (p["rootChord"].get<double> () * s);
+		for (json &q : p["panels"]) { q["span"] = R4 (q["span"].get<double> () * s); q["tipChord"] = R4 (q["tipChord"].get<double> () * s); }
+		return p;
+	}
+	std::vector<std::string> Primaries (const VesselDef &def, const std::vector<Panel> &pans, bool lifting)
+	{
+		std::vector<std::string> ids;
+		for (const Panel &pn : pans) if (pn.lifting == lifting && pn.p->mirrorOf.empty ()) ids.push_back (pn.p->id);
+		return ids;
+	}
+	double Area (const std::vector<Panel> &pans, const std::string &id)
+	{
+		for (const Panel &pn : pans) if (pn.p->id == id) return pn.r.planform->area;
+		return 0;
+	}
+}
+
+bool BalanceForMe (VesselDef &def, const kit::Catalogue &cat, std::string &said, const vdef::AutoInertia &autoInertia)
+{
+	Balance b0 = Check (def, autoInertia);
+	if (!b0.valid) { said = "Nothing to balance: the ship has no wings or fins made from shapes."; return false; }
+	if (b0.share >= BALANCED + 1e-4 && (!b0.yaw.valid || b0.yaw.share >= BALANCED)) { said = "Already balanced: " + b0.text; return true; }
+	VesselDef start = def;
+	std::vector<Panel> pans = Panels (def);
+	std::vector<std::string> wings = Primaries (def, pans, true), fins = Primaries (def, pans, false);
+	std::string did;
+	auto ok = [&](const VesselDef &d) { Balance b = Check (d, autoInertia); return b.valid && b.pitch.share >= BALANCED && (!b.yaw.valid || b.yaw.share >= BALANCED); };
+	auto pitchOk = [&](const VesselDef &d) { Balance b = Check (d, autoInertia); return !b.pitch.valid || b.pitch.share >= BALANCED; };
+	// the main wing: the largest lifting panel on a surface (its symmetry with it)
+	std::string wing;
+	for (const std::string &id : wings) {
+		const Part *p = def.FindPart (id);
+		if (!p || !p->attachExtra.contains ("surface")) continue;
+		if (wing.empty () || Area (pans, id) > Area (pans, wing)) wing = id;
+	}
+	bool rocket = wing.empty ();
+	// the parts of a symmetry group move together
+	auto group = [&](const VesselDef &d, const std::string &id) { std::vector<std::string> g = kit::SymGroup (d, id); return g; };
+	auto moveTo = [&](VesselDef &d, const std::string &id, double z) {
+		for (const std::string &m : group (d, id)) {
+			const Part *p = d.FindPart (m);
+			if (!p || !p->mirrorOf.empty () || !p->attachExtra.contains ("surface")) continue;
+			const json &sp = p->attachExtra["surface"]["pos"];
+			Vec3 pos{ sp[0].get<double> (), sp[1].get<double> (), z };
+			if (!kit::MoveOnSurface (d, cat, m, pos)) return false;
+		}
+		return true;
+	};
+	// a host's z range in its own frame (the hull points), less a margin
+	auto range = [&](const VesselDef &d, const std::string &id, double half, double &lo, double &hi) {
+		const Part *p = d.FindPart (id);
+		const Part *h = p ? d.FindPart (p->parent) : nullptr;
+		if (!h) return false;
+		const Part &hd = vdef::DataOf (d, *h);
+		lo = 1e30, hi = -1e30;
+		for (const auto &hh : hd.hulls) for (const Vec3 &q : hh) lo = std::min (lo, q[2]), hi = std::max (hi, q[2]);
+		lo += half, hi -= half;
+		return hi > lo;
+	};
+	auto zOf = [&](const VesselDef &d, const std::string &id) { return d.FindPart (id)->attachExtra["surface"]["pos"][2].get<double> (); };
+	char buf[300];
+	if (!rocket && !pitchOk (def)) {
+		// slide the wing aft (on its host: towards lower z) until the pitch margin is 5 %
+		double half = 0;
+		for (const Panel &pn : pans) if (pn.p->id == wing) half = 0.5 * pn.r.params["rootChord"].get<double> ();
+		double lo, hi;
+		double z0 = zOf (def, wing);
+		if (range (def, wing, half, lo, hi)) {
+			VesselDef t = def;
+			moveTo (t, wing, lo);
+			if (pitchOk (t)) {
+				double a = lo, bz = z0;   // (a: balanced, bz: not)
+				for (int i = 0; i < 40; i++) {
+					double m = 0.5 * (a + bz);
+					VesselDef u = def;
+					moveTo (u, wing, m);
+					(pitchOk (u) ? a : bz) = m;
+				}
+				double z = std::floor (a * 100) / 100;   // (a little further aft than just enough)
+				moveTo (def, wing, z);
+				snprintf (buf, sizeof (buf), "Moved the wing %.2f m aft. ", z0 - z);
+			} else {
+				def = t;
+				snprintf (buf, sizeof (buf), "Moved the wing to the aft end of its hull (%.2f m aft). ", z0 - lo);
+			}
+			did += buf;
+		}
+		// then a bigger tail (the aft lifting panel that is not the wing)
+		if (!pitchOk (def)) {
+			std::string tail;
+			for (const std::string &id : wings) if (id != wing && (tail.empty () || def.FindPart (id)->pos[2] < def.FindPart (tail)->pos[2])) tail = id;
+			if (!tail.empty ()) {
+				json k = KitOf (*def.FindPart (tail));
+				double s = 1.0;
+				while (!pitchOk (def) && s < 1.6 - 1e-9) {
+					s += 0.1;
+					kit::SetShape (def, cat, tail, Scaled (k["params"], s));
+				}
+				snprintf (buf, sizeof (buf), "Made the tail %.0f %% larger. ", (s - 1) * 100);
+				did += buf;
+			}
+		}
+	}
+	if (rocket) {
+		// a finned rocket: the fins (every panel) to the aft end of their hull, then larger
+		std::vector<std::string> all = wings;
+		all.insert (all.end (), fins.begin (), fins.end ());
+		bool moved = false;
+		for (const std::string &id : all) {
+			const Part *p = def.FindPart (id);
+			if (!p || !p->attachExtra.contains ("surface")) continue;
+			double half = 0, lo, hi;
+			for (const Panel &pn : pans) if (pn.p->id == id) half = 0.5 * pn.r.params["rootChord"].get<double> ();
+			if (range (def, id, half, lo, hi) && zOf (def, id) > lo + 1e-3) { moveTo (def, id, lo); moved = true; }
+		}
+		if (moved) did += "Moved the fins to the aft end. ";
+		double s = 1.0;
+		while (!ok (def) && s < 1.6 - 1e-9) {
+			s += 0.1;
+			for (const std::string &id : all) {
+				json k = KitOf (*start.FindPart (id));
+				kit::SetShape (def, cat, id, Scaled (k["params"], s));
+			}
+		}
+		if (s > 1.0) { snprintf (buf, sizeof (buf), "Made the fins %.0f %% larger. ", (s - 1) * 100); did += buf; }
+	}
+	// yaw: a larger fin
+	Balance bm = Check (def, autoInertia);
+	if (!rocket && bm.yaw.valid && bm.yaw.share < BALANCED && !fins.empty ()) {
+		std::string fin = fins[0];
+		json k = KitOf (*def.FindPart (fin));
+		double s = 1.0;
+		while (s < 1.6 - 1e-9) {
+			Balance b = Check (def, autoInertia);
+			if (b.yaw.share >= BALANCED) break;
+			s += 0.1;
+			kit::SetShape (def, cat, fin, Scaled (k["params"], s));
+		}
+		snprintf (buf, sizeof (buf), "Made the fin %.0f %% larger. ", (s - 1) * 100);
+		did += buf;
+	}
+	Balance b1 = Check (def, autoInertia);
+	bool done = b1.valid && b1.pitch.share >= BALANCED - 1e-6 && (!b1.yaw.valid || b1.yaw.share >= BALANCED - 1e-6);
+	if (done) said = did + b1.text;
+	else {
+		snprintf (buf, sizeof (buf), "Still %.1f %% short of a 5 %% margin in %s: ", 100 * (BALANCED - b1.share), b1.worst.c_str ());
+		said = did + buf + (rocket ? "the fins cannot go further aft or grow more; add a pair, or move weight forward." :
+			wings.empty () ? "there is no wing to move." : "the wing is at the aft end of its hull and the tail at 1.6 times; move weight forward or add a tail.");
+	}
+	if (did.empty () && !done) def = start;
+	return done;
+}
+
+} // namespace partsaero
+} // namespace creator

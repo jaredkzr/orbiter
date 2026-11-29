@@ -1,0 +1,277 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// =======================================================================
+// Creator mode: the parts kit's catalogue and the kit model (design 5,
+// 2.1 to 2.8, milestone M2b).
+//
+// The catalogue reads the kits under Parts/ (Parts/<Kit>/kit.json and a
+// <type>.part file per part type: Doc/PartKit.md): every type with its
+// sizes and looks. Nothing in it knows a particular type: a part file the
+// format can describe is offered.
+//
+// The kit model edits a definition (vdef::VesselDef, the only source of
+// truth: no separate editor document) as the Build workbench does:
+// - a part is made together with the elements it brings (its "makes":
+//   propellant in the ship's store of its kind, thrusters, touchdown
+//   points, an animation with its action and key, the cockpit camera,
+//   lights, a dock); each element carries "from" (the part that made it);
+// - its size or look is changed: its values are taken from the new size,
+//   what hangs from it is moved with it, and the elements are rebuilt;
+// - it is removed with what hangs from it, and its elements with it;
+// - fields the author changed are tagged "edited" (a part's in its
+//   kit.edited, an element's in its own "edited") and kept through
+//   rebuilds until "Back to the kit's values";
+// - Save copies the kit's values into the ship (a part that names only its
+//   kit type and size is filled in), so a saved ship flies without Parts/;
+// - a ship made with an older version of a part type is offered the newer
+//   kit's values, never given them silently.
+// The wiring rules are listed in Doc/PartKit.md ("Parts in a ship");
+// Utils/PartKit/pilotdef.py follows the same rules for the pilot ship.
+//
+// Pure: no session, no Orbiter dependency (unit tested: Tests/Creator.Kit.cpp).
+// =======================================================================
+
+#ifndef __CREATOR_KIT_H
+#define __CREATOR_KIT_H
+
+#include "VesselDef.h"
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace creator {
+namespace kit {
+
+	using vdef::json;
+	using vdef::Vec3;
+
+	// ---- the catalogue -----------------------------------------------------
+
+	struct Size {
+		std::string id, title;
+		double diameter = 0, length = 0;  // [m] (round parts; 0: not given)
+	};
+
+	struct Type {
+		std::string kit;                  // "Stock"
+		std::string id;                   // the type's id (its file's name): "tank"
+		std::string title, category;      // its name and group in the bin
+		std::string cls;                  // small | medium | hero (its triangle budget)
+		std::string surface;              // host | attach | "" (2.5)
+		std::string family;               // engines: the family (kit.json "families")
+		int version = 0;
+		std::vector<std::pair<std::string, std::string>> looks; // (id, title), the first the default; none: one look
+		std::vector<Size> sizes;
+		json data;                        // the part file as read
+
+		std::string Key () const { return kit + "/" + id; }   // "Stock/tank": what a ship's kit.type names
+		const Size *FindSize (const std::string &id) const;
+		std::string DefaultLook () const { return looks.empty () ? std::string () : looks.front ().first; }
+		bool HasLook (const std::string &look) const;
+	};
+
+	struct KitInfo {
+		std::string id, title, author;
+		int version = 0;
+		json data;                        // kit.json as read (families, propellants)
+	};
+
+	class Catalogue {
+	public:
+		/// Read every kit under <root>/Parts (root: the Orbiter folder or the source tree).
+		/// A file that cannot be read is left out and named in problems. False: no kit found.
+		bool Load (const std::string &root, std::vector<std::string> *problems = nullptr);
+		/// A kit's kit.json, and a part file of it (Load uses these; tests too)
+		void AddKit (const std::string &kitId, const json &kitJson);
+		bool AddType (const std::string &kitId, const json &partFile, std::string *err = nullptr);
+
+		const std::vector<KitInfo> &Kits () const { return kits; }
+		const std::vector<Type> &Types () const { return types; }  // by kit, then as the files sort
+		const KitInfo *FindKit (const std::string &id) const;
+		/// "Stock/tank" (a kit part's kit.type)
+		const Type *Find (const std::string &key) const;
+		/// A size's entry with the look's values chosen (the keys listed in perLook);
+		/// null if the type has no such size. look "": the default look.
+		json Entry (const Type &t, const std::string &size, const std::string &look = "") const;
+		/// An engine's family (kit.json "families"), or null
+		json Family (const Type &t, const json &entry) const;
+		/// A propellant's bulk density [kg/m^3] (kit.json "propellants"; 0: not known)
+		double Density (const std::string &kitId, const std::string &propellant) const;
+		bool Empty () const { return types.empty (); }
+
+	private:
+		std::vector<KitInfo> kits;
+		std::vector<Type> types;
+	};
+
+	// ---- the kit model -----------------------------------------------------
+
+	/// Where a new part goes (2.5)
+	struct Attach {
+		enum Mode { ROOT, NODE, SURFACE, FREE } mode = ROOT;
+		std::string parent;     // NODE, SURFACE (FREE: optional): the part it hangs from
+		std::string parentNode; // NODE: the parent's node
+		std::string node;       // NODE: its own node ("": the one that faces the parent's); SURFACE: its mount node ("": its first)
+		Vec3 pos{};             // SURFACE: the point on the parent (the parent's frame); FREE: the design frame
+		Vec3 normal{0, 0, 1};   // SURFACE: the surface's normal there (the parent's frame)
+		Vec3 rot{};             // FREE: rot [deg]
+		double roll = 0;        // NODE, SURFACE: turned about the node's axis [deg] (R)
+	};
+
+	/// A part to make
+	struct NewPart {
+		std::string type;       // "Stock/tank"
+		std::string size;       // "": the type's first size
+		std::string look;       // "": the type's default look
+		std::string id;         // "": a new id from the type's
+		std::string sym;        // a symmetry tag (kit.sym; the editor applies an edit to every part carrying it)
+		json params;            // [shapes] a shape's own parameters (null: its starter's, the size)
+	};
+
+	/// A kit part (kit.type names a type)
+	bool IsKitPart (const vdef::VesselDef &def, const std::string &part);
+	/// The kit key of a part ("Stock/tank"; "" none), its size and look
+	std::string KitType (const vdef::VesselDef &def, const std::string &part, std::string *size = nullptr, std::string *look = nullptr);
+
+	/// Make a part with its elements. Returns its id ("" and err: not made)
+	std::string AddPart (vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, const Attach &at, std::string *err = nullptr);
+	/// Another authored size: the size's values (but the fields edited), what hangs from it moved, the elements rebuilt
+	bool SetSize (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const std::string &size, std::string *err = nullptr);
+	/// Another look (mesh, mass and the propellant the look suggests, as SetSize)
+	bool SetLook (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const std::string &look, std::string *err = nullptr);
+	/// The next or previous authored size ([ and ]); false at the end of the list
+	bool StepSize (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, int step, std::string *err = nullptr);
+	/// Remove a part, everything that hangs from it (and their mirror images), and their elements. Returns the ids removed
+	std::vector<std::string> RemovePart (vdef::VesselDef &def, const Catalogue &cat, const std::string &part);
+	/// The kit's elements made again from the parts (each kit element's edited fields kept),
+	/// the main and attitude groups, the fallback touchdown set, the ship's size
+	void Rewire (vdef::VesselDef &def, const Catalogue &cat);
+	/// The parts hanging from a part (by node: from its nodes; otherwise kept where they are on it) placed again
+	void PlaceChildren (vdef::VesselDef &def, const std::string &part, const vdef::VesselDef &before);
+
+	// ---- [build] placing in the Build workbench -------------------------------
+
+	/// A node of the ship that nothing is attached at (design frame)
+	struct FreeNode {
+		std::string part, node, kind;   // kind: from the kit ("stack" for a part not from it)
+		Vec3 pos{}, dir{0, 0, 1};
+		double size = 0;
+	};
+	std::vector<FreeNode> FreeNodes (const vdef::VesselDef &def, const Catalogue &cat);
+	/// The nodes of a kind a part's own nodes could meet ("stack" with "stack" ...)
+	bool NodesFit (const std::string &kindA, const std::string &kindB);
+	/// Where a new part goes by itself: the root of an empty ship, else the free node of a kind it
+	/// fits that points most nearly down (then the nearest in size). False: none (a part that
+	/// mounts on a surface, or no free node)
+	bool Suggest (const vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, Attach &at);
+	/// Make a part in symmetry: n radial copies about the parent's axis (a part on a surface; n 1..8)
+	/// or with its mirror twin (mirror: a mirrorOf part); one symmetry tag for all. Returns their ids
+	std::vector<std::string> AddParts (vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, const Attach &at,
+		int n, bool mirror, std::string *err = nullptr);
+	/// The parts an edit of this one applies to: those with its symmetry tag and their mirror twins
+	/// (itself alone if it has none)
+	std::vector<std::string> SymGroup (const vdef::VesselDef &def, const std::string &part);
+	/// The part whose hulls are nearest a design-frame point ("" none)
+	std::string PartAt (const vdef::VesselDef &def, const Vec3 &p);
+
+	// ---- edited fields -----------------------------------------------------
+
+	/// The fields of a kit part (kit.edited: "mass", "cg" ...) or kit element ("edited") tagged as edited.
+	/// path: "parts/<id>" or "<list>/<id>" (tanks, thrusters, lights, docks, animations, actions,
+	/// "gear/sets/<id>", "cockpit/camera")
+	std::vector<std::string> Edited (const vdef::VesselDef &def, const std::string &path);
+	/// Tag (or untag) every field of the kit's parts and elements that differs from (or again
+	/// equals) what the kit gives. Parts made with another version of their type are left as
+	/// they are (see NewerKit). Returns how many tags changed.
+	int TrackEdits (vdef::VesselDef &def, const Catalogue &cat);
+	/// "Back to the kit's values": a field (or every field: "") of a part or element
+	bool BackToKit (vdef::VesselDef &def, const Catalogue &cat, const std::string &path, const std::string &field = "");
+
+	// ---- saving, and a newer kit -------------------------------------------
+
+	/// Before Save: a kit part's values the definition leaves out are copied from the kit (a part
+	/// may name only kit.type and kit.size), the edits tagged, the elements made. Returns how many
+	/// parts were filled in; notes: what could not be (a type or size not installed)
+	int CopyKitValues (vdef::VesselDef &def, const Catalogue &cat, std::vector<std::string> *notes = nullptr);
+
+	/// A part made with an older version of its type than the one installed
+	struct Newer {
+		std::string part, type;
+		int has = 0, installed = 0;
+		std::vector<std::string> fields;  // the values the newer kit changes (edited ones not counted)
+	};
+	std::vector<Newer> NewerKit (const vdef::VesselDef &def, const Catalogue &cat);
+	/// "Take the newer kit's values": every such part (edited fields kept), the elements rebuilt.
+	/// Returns how many parts changed.
+	int TakeNewer (vdef::VesselDef &def, const Catalogue &cat);
+
+	// ---- [shapes] generated hull shapes (design 5, 3; M4a; KitShapes.cpp) -------------
+	//
+	// The five shape primitives (Src/Orbiter/ShapeGen.h) are offered as the part types of a kit
+	// "Shapes" (category "Shapes"; Type::Key "Shapes/loft" ...), their starters as its sizes, so
+	// the bin, the part in hand, node snap, surface attach and symmetry work for them as for any
+	// part. A shape part's editor key is kit: {shape, params, sym (, petal)} (not type and size):
+	// its mesh is gen/<kind>-<hash>, baked into the ship's folder (BakeShapes) before the hangar
+	// spawns it and on Save; its mass, cg, inertia, hulls and nodes come from the generator. A
+	// fairing is made as its petals: one part per petal sharing the mesh (petal k turned k * 360 / n
+	// about its axis), the first on the node, the others beside it on the same parent, one symmetry
+	// tag. The kit model's kit-part rules (elements, sizes, looks, newer kit) leave shapes alone.
+
+	constexpr const char *SHAPES_KIT = "Shapes";
+	/// The five primitives as part types of the kit "Shapes" (the hangar's catalogue holds them)
+	void AddShapeTypes (Catalogue &cat);
+	bool IsShapeType (const Type &t);
+	/// A part made by a shape generator (its kit key names a shape)
+	bool IsShapePart (const vdef::VesselDef &def, const std::string &part);
+	/// A shape's part entry, as a part file's size (mesh, mass, massRule, cg, inertia, hulls, nodes
+	/// with their kinds, volume, area, tris; params and shape): null and err if the parameters are bad
+	json ShapeEntry (const std::string &kind, const json &params, std::string *err = nullptr);
+	/// Make a shape part with its own parameters (a fairing: all its petals). Returns the (first) id
+	std::string AddShape (vdef::VesselDef &def, const Catalogue &cat, const std::string &kind, const json &params,
+		const Attach &at, const std::string &id = "", std::string *err = nullptr);
+	/// A shape part's parameters changed (M4b's editing): its mesh, mass, cg, inertia, hulls and nodes
+	/// made again (fields in kit.edited kept), seated again, what hangs from it moved with it; a
+	/// fairing's petals made again
+	bool SetShape (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const json &params, std::string *err = nullptr);
+	/// Every shape part's mesh written into <dir>/gen/ unless there already (dir: the ship's folder,
+	/// Vessels/<Class>). Returns how many were written; notes: what could not be
+	int BakeShapes (const vdef::VesselDef &def, const std::string &dir, std::vector<std::string> *notes = nullptr);
+	/// The meshes in <dir>/gen/ that no shape part names, removed. Returns how many
+	int PruneShapes (const vdef::VesselDef &def, const std::string &dir);
+
+	// ---- [shape-edit] shape editing (design 5, 3.3; M4b): what a shape carries beside its parameters
+	//   kit.nodes:  [{id, pos, normal}] mount nodes placed on its surface ("Place a node")
+	//   kit.inside: {tank: {from, to, propellant, fill}} a propellant store in its hull between two
+	//               stations (its volume there x fill x the propellant's density, pooled with the
+	//               ship's store of that kind)
+
+	/// A shape part's entry from its kit key (params, and its nodes on the surface); null and err if bad
+	json ShapeEntryOf (const json &kitKey, std::string *err = nullptr);
+	/// The volume of a shape's hull between two stations [m^3] (0: not a loft or body of revolution)
+	double ShapeVolumeBetween (const std::string &kind, const json &params, double z0, double z1);
+	/// A mount node on a shape's surface (pos, normal in its frame); returns its id ("" and err: not made)
+	std::string AddShapeNode (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, const Vec3 &normal, std::string *err = nullptr);
+	/// A node placed on a shape's surface removed (with what hangs from it)
+	bool RemoveShapeNode (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const std::string &node, std::string *err = nullptr);
+	/// A shape's inside tank set (tank: {from, to, propellant, fill}) or removed (null)
+	bool SetShapeTank (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const json &tank, std::string *err = nullptr);
+	/// A part attached on a surface moved to another point of it (its parent's frame; the surface's
+	/// normal kept), seated again, what hangs from it with it
+	bool MoveOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, std::string *err = nullptr);
+	/// The propellant an inside tank holds [kg] (0: none)
+	double ShapeTankMass (const vdef::VesselDef &def, const Catalogue &cat, const std::string &part);
+
+	// ---- rules (Doc/PartKit.md, "Parts in a ship") ---------------------------
+
+	constexpr double G0 = 9.80665;          // [m/s^2] (Isp in seconds to m/s)
+	constexpr double RCS_THRUST = 400.0;    // [N] an attitude jet whose part file gives no thrust
+	constexpr double RCS_ISP = 220.0;       // [s] the attitude propellant's
+	constexpr double RCS_PER_JET = 10.0;    // [kg] attitude propellant a part with jets carries per jet
+	constexpr double EXHAUST_LENGTH = 9.0;  // an exhaust flame's length, in nozzle-exit diameters
+	constexpr double BASE_STIFFNESS = 5e6, BASE_DAMPING = 5e5; // the fallback touchdown points'
+
+} // namespace kit
+} // namespace creator
+
+#endif // !__CREATOR_KIT_H

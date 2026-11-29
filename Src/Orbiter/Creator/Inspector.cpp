@@ -10,6 +10,8 @@
 // =======================================================================
 
 #include "Hangar.h"
+#include "PartsAero.h" // [shape-edit]
+#include "KitSession.h" // [shape-edit]
 #include "Vessel.h"
 #include "UiTheme.h"
 #include "UiAnchor.h"
@@ -879,12 +881,17 @@ void HangarDlg::InspectAero ()
 	bool generated = !ae.airfoils.empty () && ae.airfoils[0].extra.contains ("generated");
 	bool table = !ae.airfoils.empty () && ae.airfoils[0].model.value ("type", "") == "table";
 	int model = ae.airfoils.empty () ? 3 : generated ? 0 : table ? 2 : 1;
+	bool fromParts = !ae.airfoils.empty () && ae.airfoils[0].extra.value ("generated", std::string ()) == "parts"; // [shape-edit]
+	if (fromParts) model = 4, generated = false;
+	bool canParts = fromParts;
+	for (const vdef::Part &p : d.parts) if (vdef::DataOf (d, p).extra.value ("kit", json::object ()).value ("shape", std::string ()) == "panel") canParts = true;
 	int pick = model;
-	static const char *models[] = { "From the shape", "Flat plate", "Table", "None" };
-	ui::Segmented ("##aem", models, 4, &pick);
+	static const char *models[] = { "From the shape", "Flat plate", "Table", "None", "From the parts" };
+	ui::Segmented ("##aem", models, canParts ? 5 : 4, &pick);
 	uianchor::SetItem ("hangar.aero.model");
 	if (pick != model) {
-		if (pick == 0) AeroFromShape ();
+		if (pick == 4) { ae.airfoils.clear (); ae.surfaces.clear (); partsaero::Make (d); Edited (); } // [shape-edit]
+		else if (pick == 0) AeroFromShape ();
 		else if (pick == 3) { ae.airfoils.clear (); ae.extra.erase ("margin"); Edited (); }
 		else if (pick == 1) {
 			if (ae.airfoils.empty ()) {
@@ -915,6 +922,26 @@ void HangarDlg::InspectAero ()
 		uianchor::SetItem ("hangar.aero.again");
 	} else if (model == 3) {
 		ui::TextDim ("No wings: the ship has Orbiter's simple body drag (below). Choose From the shape for a ship that flies in air.");
+	} else if (model == 4) { // [shape-edit] real balance from where the wings and fins are
+		ui::TextDim ("From the parts: each wing or fin shape is an airfoil where it is, the bodies give slender-body lift; nothing is forced stable.");
+		partsaero::Balance b = partsaero::Check (d);
+		if (b.valid) {
+			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (b.state == "balanced" ? ui::ACCENT : b.state == "marginal" ? ui::CAUTION : ui::WARNING));
+			ImGui::PushTextWrapPos (0);
+			ImGui::TextUnformatted (b.text.c_str ());
+			ImGui::PopTextWrapPos ();
+			ImGui::PopStyleColor ();
+			if (b.yaw.valid) ui::TextDim ("Pitch %.1f %%, yaw %.1f %% (5 %% is balanced)", 100 * b.pitch.share, 100 * b.yaw.share);
+		}
+		if (ui::SecondaryButton (ICON_LC_SCALE "  Balance it for me", ImVec2(-FLT_MIN, 0))) {
+			vdef::VesselDef before = d;
+			std::string said;
+			bool okb = partsaero::BalanceForMe (d, kit::Installed (), said);
+			h.status = said, h.statusError = !okb, h.statusT = 0;
+			printf ("Creator: balance: %s\n", said.c_str ());
+			if (vdef::Write (before) != vdef::Write (d)) Edited ();
+		}
+		uianchor::SetItem ("hangar.aero.balance");
 	}
 	if (model != 3) {
 		ui::SectionHeader ("Wings");
@@ -923,7 +950,7 @@ void HangarDlg::InspectAero ()
 			ui::PushFont (ui::GetFonts().medium, ui::SIZE_BODY);
 			ImGui::Text ("%s  (%s: %s)", a.id.c_str(), a.orientation == "vertical" ? "lift" : "side force", a.model.value ("type", "?").c_str());
 			ui::PopFont ();
-			ImGui::BeginDisabled (model == 0);
+			ImGui::BeginDisabled (model == 0 || model == 4); // [shape-edit]
 			Num2 ("Area", &a.area, "%.1f m²", 0.1, "Chord", &a.chord, "%.2f m", 0.01, 0, 0);
 			Num ("Aspect ratio", &a.aspect, "%.2f", 0.01, 0);
 			VecField ("Centre of pressure [m]", a.ref);

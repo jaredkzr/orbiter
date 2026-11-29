@@ -65,6 +65,7 @@ def show_def (mesh, anim_states):
 	ptype, size, look = kr.mesh_by_name (mesh)
 	t, e = kr.entry (ptype, size, look)
 	lo, hi = kr.read_msh_bounds (os.path.join (ROOT, 'Meshes', e['mesh'] + '.msh'))
+	if 'showBounds' in e: lo, hi = e['showBounds']     # [kit-structure] what the pictures frame (a parachute: its pack, not the canopy)
 	# the part keeps its frame: its z (its axis, or "up" for a surface part) is the vertical, the touchdown
 	# points in the plane of its lowest point (their order decides which way is up: as the design mockups')
 	h = hi[2] - lo[2]
@@ -78,11 +79,18 @@ def show_def (mesh, anim_states):
 			 'damping': 4e6, 'mu': 3, 'muLng': 3}
 			for x, y in ((0, 1), (0.866, -0.5), (-0.866, -0.5))]}]},
 		'cockpit': {'camera': {'pos': [0, 0, 0]}}}
+	if e.get ('showGround') == 'y':
+		# [kit-structure] a part that hangs under a hull (wheel gear): its +y is down, the ground under its lowest y
+		r = 3.0
+		for q, pt in zip (d['gear']['sets'][0]['points'], ((0, r), (0.866 * r, -0.5 * r), (-0.866 * r, -0.5 * r))):
+			q['pos'] = [mid[0] + pt[0], hi[1] + 5e5 * 9.81 / (3 * 4e7), mid[2] + pt[1]]
+		h = max (hi[1] - lo[1], hi[2] - lo[2]); w = hi[0] - lo[0]
 	lines = []
 	if e.get ('animations'):
-		d['animations'] = [kr.def_animation (a['id'], 'part', a, duration=4.0, initial=1) for a in e['animations']]
+		ast = e.get ('animationStates', {})    # [kit-structure] per animation: 'modelled' (the state the mesh is modelled in, default 1), 'show' (the pictures' state, default 1)
+		d['animations'] = [kr.def_animation (a['id'], 'part', a, duration=4.0, initial=ast.get (a['id'], {}).get ('modelled', 1)) for a in e['animations']]
 		for a in e['animations']:
-			st = float (anim_states.get (a['id'], 1.0))
+			st = float (anim_states.get (a['id'], ast.get (a['id'], {}).get ('show', 1.0)))
 			lines.append ('ANIM %s %.4f %s' % (a['id'], st, 'OPEN' if st >= 1 else 'CLOSED' if st <= 0 else 'STOPPED'))
 	return d['class'], d, max (h, w), lines
 
