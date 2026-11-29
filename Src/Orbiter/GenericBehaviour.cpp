@@ -5,6 +5,7 @@
 // bindings, scenario lines (see GenericBehaviour.h, Doc/VesselDef.md).
 
 #include "GenericBehaviour.h"
+#include "VesselDefCockpit.h" // [panels] (nav:<mode>)
 #include "VesselDefStack.h" // [stacks]
 #include "Log.h"
 #include "MenuInfoBar.h" // [creator] (flightevent: a refused key's message)
@@ -182,6 +183,7 @@ Behaviour::Ref Behaviour::Resolve (const std::string &name) const
 		{"met", Ref::MET}, {"dv", Ref::DV}
 	};
 	for (const auto &f : flight) if (name == f.n) { r.kind = f.k; return r; }
+	if (name == "rcsmode") { r.kind = Ref::RCSMODE; return r; } // [panels]
 	if (name == "stage:step" || name.compare(0, 6, "stack:") == 0) { // [stacks] (VesselStack.cpp's)
 		r.kind = Ref::STACK;
 		r.i = (int)(std::find(stackNames.begin(), stackNames.end(), name) - stackNames.begin());
@@ -206,6 +208,8 @@ Behaviour::Ref Behaviour::Resolve (const std::string &name) const
 	} else if (kind == "dock") {
 		auto it = t.dockH->find(id);
 		if (it != t.dockH->end()) { r.kind = Ref::DOCK; r.h = it->second; }
+	} else if (kind == "nav") { // [panels] a navigation mode (1 while on)
+		if (int m = vdef::cockpit::NavMode(id)) { r.kind = Ref::NAV; r.i = m; }
 	} else if (kind == "part") { // [m0] 1 while attached
 		for (size_t i = 0; i < def.parts.size(); i++) if (def.parts[i].id == id) { r.kind = Ref::PART; r.i = (int)i; }
 	} else if (kind == "group") {
@@ -295,6 +299,8 @@ double Behaviour::Value (const Ref &r) const
 	}
 	case Ref::PART:     return Lost(r.i) ? 0.0 : 1.0;
 	case Ref::STACK: { double x = 0.0; if (stackChannel) stackChannel(stackNames[r.i], x); return x; } // [stacks]
+	case Ref::NAV:      return v->GetNavmodeState(r.i) ? 1.0 : 0.0; // [panels]
+	case Ref::RCSMODE:  return (double)v->GetAttitudeMode(); // [panels]
 	default:            return 0.0;
 	}
 }
@@ -318,6 +324,20 @@ bool Behaviour::Compile (const std::string &text, Bound &b, const std::string &w
 double Behaviour::Eval (const Bound &b) const
 {
 	return b.e.Eval([&](int i) { return Value(b.refs[i]); });
+}
+
+// [panels] the panels' expressions
+int Behaviour::Watch (const std::string &text, const std::string &what)
+{
+	watches.emplace_back();
+	if (!Compile(text, watches.back(), what)) { watches.pop_back(); return -1; }
+	return (int)watches.size() - 1;
+}
+
+double Behaviour::WatchValue (int watch) const
+{
+	if (watch < 0 || watch >= (int)watches.size()) return 0.0;
+	return Eval(watches[watch]);
 }
 
 bool Behaviour::Channel (const std::string &name, double &val) const
@@ -360,6 +380,13 @@ bool Behaviour::SetChannel (const std::string &name, double val)
 		return true;
 	case Ref::STACK: // [stacks]
 		return stackSetChannel && stackSetChannel(stackNames[r.i], val);
+	case Ref::NAV: // [panels] on (>= 0.5) or off
+		if (val >= 0.5) v->ActivateNavmode(r.i);
+		else v->DeactivateNavmode(r.i);
+		return true;
+	case Ref::RCSMODE: // [panels] 0 off, 1 rotation, 2 translation
+		v->SetAttitudeMode(std::min(2, std::max(0, (int)std::floor(val + 0.5))));
+		return true;
 	default:
 		return false;
 	}

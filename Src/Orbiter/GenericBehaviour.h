@@ -93,13 +93,18 @@ public:
 	std::function<bool (const std::string &name, double v)> stackSetChannel;
 	std::function<void (const vdef::ActionEffect &e, bool playback)> stackEffect;
 
+	// [panels] expressions watched by the panels (GenericPanel.cpp): compiled
+	// once (a bad one is logged: -1), evaluated against the channels
+	int Watch (const std::string &text, const std::string &what);
+	double WatchValue (int watch) const;
+
 private:
 	// a channel compiled to what it reads
 	struct Ref {
 		enum Kind { NONE, ANIM, SWITCH, STATE, THRUSTER, GROUP, TANK, DOCK, LANDED, CONTACT, DYNP, ALT, MACH, AIRSPEED,
 			GROUNDSPEED, AOA,
 			VSPEED, PITCH, BANK, HEADING, LOAD, LOADZ, APOAPSIS, PERIAPSIS, MET, DV, PART, // ([m0] from VSPEED)
-			STACK /* [stacks] */ } kind = NONE;
+			STACK /* [stacks] */, NAV, RCSMODE /* [panels] */ } kind = NONE;
 		int i = -1;                  // animation, switch or state index; a standard group's THGROUP_TYPE
 		void *h = nullptr;           // thruster, tank, dock, group handle
 	};
@@ -114,6 +119,7 @@ private:
 	};
 	bool Compile (const std::string &text, Bound &b, const std::string &what);
 	double Eval (const Bound &b) const;
+	std::deque<Bound> watches; // [panels] (Watch)
 
 	struct Anim {
 		const vdef::Animation *def = nullptr;

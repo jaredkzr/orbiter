@@ -1,0 +1,98 @@
+# [panels] A definition vessel's 2D panel (design 5 M9; GenericPanel.h): the
+# panel test vessel (Tests/Panels/PanelTest) in orbit, its main panel shown.
+# Clicking a panel switch runs its action (the gear), sets its channel (the
+# panel lights, the 3-position landing light), a guarded switch opens its
+# cover first; a knob steps the RCS mode; a button sets a navigation mode
+# (nav:prograde) and one runs an action (kill rotation); the lever sets a
+# state; a dial's needle follows a tank; the overhead panel shows.
+
+lua v = vessel.get_focusinterface ()
+lua at2 = math.atan2 or math.atan
+wait 10
+# F8 goes from the glass cockpit to the panels
+lua check ("glass", oapi.cockpit_mode () == COCKPIT.GENERIC, string.format ("cockpit mode %d", oapi.cockpit_mode ()))
+key F8
+wait 20
+lua check ("panel", oapi.cockpit_mode () == COCKPIT.PANELS, string.format ("cockpit mode %d", oapi.cockpit_mode ()))
+waitfor @panel.gear_sw.down
+
+# a switch runs its action: the gear goes down (its lamp lights)
+lua check ("gear_up", v:get_channel ("anim:gear") < 0.01, string.format ("gear %.2f", v:get_channel ("anim:gear")))
+click @panel.gear_sw.down
+wait 80
+lua check ("gear_down", v:get_channel ("anim:gear") > 0.99, string.format ("gear %.2f", v:get_channel ("anim:gear")))
+# clicking the half it is already in does nothing
+click @panel.gear_sw.down
+wait 10
+lua check ("gear_stays", v:get_channel ("anim:gear") > 0.99, string.format ("gear %.2f", v:get_channel ("anim:gear")))
+
+# a switch sets its channel; a 3-position switch steps
+click @panel.lights_sw.up
+wait 3
+lua check ("lights_on", v:get_channel ("switch:panel_lights") == 1, string.format ("lights %g", v:get_channel ("switch:panel_lights")))
+click @panel.land_sw.up
+wait 3
+lua check ("land_mid", v:get_channel ("switch:landing") == 1, string.format ("landing %g", v:get_channel ("switch:landing")))
+click @panel.land_sw.up
+wait 3
+lua check ("land_top", v:get_channel ("switch:landing") == 2, string.format ("landing %g", v:get_channel ("switch:landing")))
+
+# a guarded switch: the first click opens the cover, the next flips it; closing the cover makes it safe
+click @panel.arm.up
+wait 3
+lua check ("arm_cover", v:get_channel ("switch:arm") == 0, string.format ("arm %g", v:get_channel ("switch:arm")))
+click @panel.arm.up
+wait 3
+lua check ("arm_on", v:get_channel ("switch:arm") == 1, string.format ("arm %g", v:get_channel ("switch:arm")))
+click @panel.arm right
+wait 3
+lua check ("arm_safe", v:get_channel ("switch:arm") == 0, string.format ("arm %g", v:get_channel ("switch:arm")))
+
+# a knob steps the RCS mode
+lua rcs0 = v:get_channel ("rcsmode")
+click @panel.rcsmode.prev
+wait 3
+lua check ("rcs_prev", v:get_channel ("rcsmode") == math.max (0, rcs0 - 1), string.format ("rcs %g from %g", v:get_channel ("rcsmode"), rcs0))
+click @panel.rcsmode.next
+wait 3
+click @panel.rcsmode.next
+wait 3
+lua check ("rcs_next", v:get_channel ("rcsmode") == math.min (2, math.max (0, rcs0 - 1) + 2), string.format ("rcs %g", v:get_channel ("rcsmode")))
+
+# buttons: a navigation mode set, an action run
+click @panel.b_pro
+wait 5
+lua check ("prograde", v:get_channel ("nav:prograde") == 1, string.format ("prograde %g", v:get_channel ("nav:prograde")))
+click @panel.b_off
+click @panel.b_kill
+wait 3
+lua check ("killrot", v:get_channel ("nav:killrot") == 1 and v:get_channel ("nav:prograde") == 0, string.format ("killrot %g prograde %g", v:get_channel ("nav:killrot"), v:get_channel ("nav:prograde")))
+
+# the lever
+click @panel.lever.top
+wait 3
+lua check ("lever", v:get_channel ("state:lever") > 0.95, string.format ("lever %.3f", v:get_channel ("state:lever")))
+
+# a dial follows a tank: the needle's angle is the fill's place on the 270 degree scale
+lua function needle () local nx, ny = oapi.ui_anchor ("panel.prop.needle"); local cx, cy = oapi.ui_anchor ("panel.prop"); return math.deg (at2 (cy - ny, nx - cx)) end
+lua function off (a, f) return math.abs ((a - (225 - 270 * f) + 540) % 360 - 180) end
+lua v:set_channel ("tank:main", 0.8)
+wait 5
+lua a = needle (); check ("dial_80", off (a, 0.8) < 2, string.format ("needle at %.1f deg", a))
+lua v:set_channel ("tank:main", 0.3)
+wait 5
+lua a = needle (); check ("dial_30", off (a, 0.3) < 2, string.format ("needle at %.1f deg", a))
+lua v:set_channel ("tank:main", 0.05)
+wait 5
+lua a = needle (); check ("dial_5", off (a, 0.05) < 2, string.format ("needle at %.1f deg", a))
+
+# the overhead panel
+lua check ("overhead", oapi.set_panel (1), "set_panel")
+waitfor @panel.o_gear
+wait 3
+lua check ("overhead_shown", oapi.ui_anchor ("panel.o_gear") ~= nil, "no overhead widgets")
+# and F8 on (no virtual cockpit: back to the glass cockpit)
+key F8
+wait 10
+lua check ("glass_again", oapi.cockpit_mode () == COCKPIT.GENERIC, string.format ("cockpit mode %d", oapi.cockpit_mode ()))
+exit

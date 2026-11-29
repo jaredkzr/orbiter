@@ -1,0 +1,451 @@
+// The test vessel of Input.PanelWidgets (Tests/Panels; copied to the build tree's
+// TestVessels/ by Tests/CMakeLists.txt): the ShuttlePB with a main panel holding
+// every widget type and style on the grey plate, and an overhead panel on the
+// dark plate (design 5 M9).
+{
+  "format": 1,
+  "class": "PanelTest",
+  "meta": {
+    "title": "Panel test vessel",
+    "description": "Tests only (Input.PanelWidgets, Tests/Panels): the ShuttlePB with a 2D panel of every widget type and style (design 5 M9)",
+    "tags": ["test"]
+  },
+  "size": 3.5,
+  "parts": [{"id": "core", "mesh": "ShuttlePB", "mass": 500.0, "inertia": [2.28, 2.31, 0.79]}],
+  "tanks": [{"id": "main", "capacity": 750.0}, {"id": "rcs", "capacity": 120.0}],
+  "thrusters": [
+    {
+      "id": "main",
+      "pos": [0.0, 0.0, -4.35],
+      "dir": [0.0, 0.0, 1.0],
+      "thrust": 30000.0,
+      "isp": 50000.0,
+      "tank": "main",
+      "exhausts": [{"length": 8.0, "width": 1.0, "pos": [0.0, 0.3, -4.35], "dir": [0.0, 0.0, -1.0]}],
+      "streams": [
+        {
+          "pos": [0.0, 0.3, -10.0],
+          "spec": {
+            "size": 5.0,
+            "rate": 16.0,
+            "v0": 200.0,
+            "spread": 0.15,
+            "lifetime": 1.0,
+            "growth": 5.0,
+            "atmSlowdown": 3.0,
+            "lighting": "diffuse",
+            "levelMap": "psqrt",
+            "lmin": 0.0,
+            "lmax": 2.0,
+            "atmMap": "plog",
+            "amin": 0.0001,
+            "amax": 1.0
+          }
+        },
+        {
+          "pos": [0.0, 0.3, -5.0],
+          "spec": {
+            "size": 2.0,
+            "rate": 20.0,
+            "v0": 200.0,
+            "spread": 0.05,
+            "lifetime": 0.1,
+            "growth": 8.0,
+            "atmSlowdown": 1.0,
+            "lighting": "emissive",
+            "levelMap": "sqrt",
+            "atmMap": "plog",
+            "amin": 1e-05,
+            "amax": 0.1
+          }
+        }
+      ]
+    },
+    {
+      "id": "hover",
+      "pos": [0.0, -1.5, 0.0],
+      "dir": [0.0, 1.0, 0.0],
+      "thrust": 15000.0,
+      "isp": 50000.0,
+      "tank": "main",
+      "exhausts": [
+        {"length": 8.0, "width": 1.0, "pos": [0.0, -1.5, 1.0], "dir": [0.0, -1.0, 0.0]},
+        {"length": 8.0, "width": 1.0, "pos": [0.0, -1.5, -1.0], "dir": [0.0, -1.0, 0.0]}
+      ],
+      "streams": [
+        {
+          "pos": [0.0, -3.0, 1.0],
+          "spec": {
+            "size": 5.0,
+            "rate": 8.0,
+            "v0": 200.0,
+            "spread": 0.15,
+            "lifetime": 1.0,
+            "growth": 5.0,
+            "atmSlowdown": 3.0,
+            "lighting": "diffuse",
+            "levelMap": "psqrt",
+            "lmin": 0.0,
+            "lmax": 2.0,
+            "atmMap": "plog",
+            "amin": 0.0001,
+            "amax": 1.0
+          }
+        },
+        {
+          "pos": [0.0, -3.0, -1.0],
+          "spec": {
+            "size": 5.0,
+            "rate": 8.0,
+            "v0": 200.0,
+            "spread": 0.15,
+            "lifetime": 1.0,
+            "growth": 5.0,
+            "atmSlowdown": 3.0,
+            "lighting": "diffuse",
+            "levelMap": "psqrt",
+            "lmin": 0.0,
+            "lmax": 2.0,
+            "atmMap": "plog",
+            "amin": 0.0001,
+            "amax": 1.0
+          }
+        },
+        {
+          "pos": [0.0, -2.0, 1.0],
+          "spec": {
+            "size": 2.0,
+            "rate": 10.0,
+            "v0": 200.0,
+            "spread": 0.05,
+            "lifetime": 0.05,
+            "growth": 8.0,
+            "atmSlowdown": 1.0,
+            "lighting": "emissive",
+            "levelMap": "sqrt",
+            "atmMap": "plog",
+            "amin": 1e-05,
+            "amax": 0.1
+          }
+        },
+        {
+          "pos": [0.0, -2.0, -1.0],
+          "spec": {
+            "size": 2.0,
+            "rate": 10.0,
+            "v0": 200.0,
+            "spread": 0.05,
+            "lifetime": 0.05,
+            "growth": 8.0,
+            "atmSlowdown": 1.0,
+            "lighting": "emissive",
+            "levelMap": "sqrt",
+            "atmMap": "plog",
+            "amin": 1e-05,
+            "amax": 0.1
+          }
+        }
+      ]
+    },
+    {"id": "rcs1", "pos": [1.0, 0.0, 3.0], "dir": [0.0, 1.0, 0.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"},
+    {"id": "rcs2", "pos": [1.0, 0.0, 3.0], "dir": [0.0, -1.0, 0.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"},
+    {"id": "rcs3", "pos": [-1.0, 0.0, 3.0], "dir": [0.0, 1.0, 0.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"},
+    {"id": "rcs4", "pos": [-1.0, 0.0, 3.0], "dir": [0.0, -1.0, 0.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"},
+    {"id": "rcs5", "pos": [1.0, 0.0, -3.0], "dir": [0.0, 1.0, 0.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"},
+    {"id": "rcs6", "pos": [1.0, 0.0, -3.0], "dir": [0.0, -1.0, 0.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"},
+    {"id": "rcs7", "pos": [-1.0, 0.0, -3.0], "dir": [0.0, 1.0, 0.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"},
+    {"id": "rcs8", "pos": [-1.0, 0.0, -3.0], "dir": [0.0, -1.0, 0.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"},
+    {"id": "rcs9", "pos": [1.0, 0.0, 3.0], "dir": [-1.0, 0.0, 0.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"},
+    {"id": "rcs10", "pos": [-1.0, 0.0, 3.0], "dir": [1.0, 0.0, 0.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"},
+    {"id": "rcs11", "pos": [1.0, 0.0, -3.0], "dir": [-1.0, 0.0, 0.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"},
+    {"id": "rcs12", "pos": [-1.0, 0.0, -3.0], "dir": [1.0, 0.0, 0.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"},
+    {"id": "rcs13", "pos": [0.0, 0.0, -3.0], "dir": [0.0, 0.0, 1.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"},
+    {"id": "rcs14", "pos": [0.0, 0.0, 3.0], "dir": [0.0, 0.0, -1.0], "thrust": 200.0, "isp": 50000.0, "tank": "main"}
+  ],
+  "groups": {
+    "main": ["main"],
+    "hover": ["hover"],
+    "rcs": {
+      "pitchup": ["rcs1", "rcs3", "rcs6", "rcs8"],
+      "pitchdown": ["rcs2", "rcs4", "rcs5", "rcs7"],
+      "yawleft": ["rcs9", "rcs12"],
+      "yawright": ["rcs10", "rcs11"],
+      "bankleft": ["rcs1", "rcs5", "rcs4", "rcs8"],
+      "bankright": ["rcs2", "rcs6", "rcs3", "rcs7"],
+      "right": ["rcs10", "rcs12"],
+      "left": ["rcs9", "rcs11"],
+      "up": ["rcs1", "rcs5", "rcs3", "rcs7"],
+      "down": ["rcs2", "rcs6", "rcs4", "rcs8"],
+      "forward": ["rcs13"],
+      "back": ["rcs14"]
+    }
+  },
+  "gear": {
+    "sets": [
+      {
+        "id": "skids",
+        "points": [
+          {"pos": [0.0, -1.5, 2.0], "stiffness": 20000.0, "damping": 1000.0, "mu": 1.6, "muLng": 1.0},
+          {"pos": [-1.0, -1.5, -1.5], "stiffness": 20000.0, "damping": 1000.0, "muLng": 1.0},
+          {"pos": [1.0, -1.5, -1.5], "stiffness": 20000.0, "damping": 1000.0, "muLng": 1.0},
+          {"pos": [-0.5, -0.75, 3.0], "stiffness": 20000.0, "damping": 1000.0},
+          {"pos": [0.5, -0.75, 3.0], "stiffness": 20000.0, "damping": 1000.0},
+          {"pos": [-2.6, -1.1, -1.9], "stiffness": 20000.0, "damping": 1000.0},
+          {"pos": [2.6, -1.1, -1.9], "stiffness": 20000.0, "damping": 1000.0},
+          {"pos": [-1.0, 1.3, 0.0], "stiffness": 20000.0, "damping": 1000.0},
+          {"pos": [1.0, 1.3, 0.0], "stiffness": 20000.0, "damping": 1000.0},
+          {"pos": [-1.0, 1.3, -2.0], "stiffness": 20000.0, "damping": 1000.0},
+          {"pos": [1.0, 1.3, -2.0], "stiffness": 20000.0, "damping": 1000.0},
+          {"pos": [0.0, 0.3, -3.8], "stiffness": 20000.0, "damping": 1000.0}
+        ]
+      }
+    ],
+    "wheelBrake": 100000.0
+  },
+  "docks": [{"id": "top", "pos": [0.0, 1.3, -1.0], "dir": [0.0, 1.0, 0.0], "rot": [0.0, 0.0, -1.0]}],
+  "animations": [{"id": "gear", "duration": 1.0}],
+  "cockpit": {
+    "views": [{"id": "pilot", "name": "Pilot", "part": "core", "pos": [0, 0.8, 0], "dir": [0, 0, 1]}],
+    "panels": [
+      {
+        "id": "main",
+        "title": "Main panel",
+        "size": [1600, 640],
+        "mmPerUnit": 0.5,
+        "below": "pilot",
+        "backlight": "switch:panel_lights",
+        "widgets": [
+          {"id": "mfd_l", "type": "mfd", "at": [24, 24], "size": 300, "slot": "left"},
+          {"id": "ball", "type": "attitude", "at": [352, 34], "size": 250},
+          {"id": "mfd_r", "type": "mfd", "at": [630, 24], "size": 300, "slot": "right"},
+          {"id": "fr_prop", "type": "frame", "at": [952, 14], "size": [370, 316], "label": "PROPELLANT"},
+          {
+            "id": "prop",
+            "type": "dial",
+            "at": [968, 40],
+            "size": 120,
+            "label": "MAIN",
+            "unit": "%",
+            "value": "tank:main * 100",
+            "range": [0, 100],
+            "amberBelow": 25,
+            "redBelow": 10
+          },
+          {
+            "id": "rcsprop",
+            "type": "dial",
+            "at": [1100, 40],
+            "size": 120,
+            "label": "RCS",
+            "unit": "%",
+            "value": "tank:rcs * 100",
+            "range": [0, 100],
+            "amberBelow": 20,
+            "redBelow": 8,
+            "ticks": 4
+          },
+          {
+            "id": "thr",
+            "type": "bar",
+            "at": [1232, 40],
+            "size": [40, 150],
+            "label": "MAIN",
+            "value": "group:main * 100",
+            "range": [0, 100],
+            "redAbove": 95
+          },
+          {"id": "hov", "type": "bar", "at": [1276, 40], "size": [40, 150], "label": "HOVER", "value": "group:hover * 100", "range": [0, 100]},
+          {"id": "dv", "type": "number", "at": [968, 206], "size": [170, 52], "label": "DELTA-V", "unit": "m/s", "value": "dv", "range": [0, 99999]},
+          {
+            "id": "met",
+            "type": "number",
+            "at": [1150, 206],
+            "size": [160, 52],
+            "label": "MET",
+            "unit": "s",
+            "value": "met",
+            "range": [0, 99999],
+            "colour": "amber"
+          },
+          {
+            "id": "vs_num",
+            "type": "number",
+            "at": [968, 266],
+            "size": [170, 52],
+            "label": "PITCH",
+            "unit": "deg",
+            "value": "pitch",
+            "range": [-90, 90],
+            "decimals": 1,
+            "colour": "white"
+          },
+          {
+            "id": "alt",
+            "type": "tape",
+            "at": [1340, 20],
+            "size": [90, 300],
+            "label": "ALT",
+            "unit": "km",
+            "value": "alt / 1000",
+            "range": [0, 1000],
+            "span": 40
+          },
+          {
+            "id": "vs",
+            "type": "tape",
+            "at": [1444, 20],
+            "size": [90, 300],
+            "label": "V/S",
+            "unit": "m/s",
+            "value": "vspeed",
+            "range": [-500, 500],
+            "span": 200,
+            "redBelow": -300
+          },
+          {"id": "title", "type": "label", "at": [1180, 612], "size": 18, "text": "PANEL TEST  M9"},
+          {"id": "l_prop", "type": "lamp", "at": [24, 350], "label": "PROP LOW", "colour": "amber", "when": "tank:main < 0.25"},
+          {"id": "l_master", "type": "lamp", "at": [128, 350], "label": "MASTER ALARM", "colour": "red", "when": "tank:main < 0.1"},
+          {"id": "l_gear", "type": "lamp", "at": [232, 350], "label": "GEAR DN", "colour": "green", "when": "anim:gear >= 1"},
+          {"id": "l_land", "type": "lamp", "at": [336, 350], "label": "LANDED", "colour": "white", "when": "landed"},
+          {"id": "l_kill", "type": "lamp", "at": [440, 350], "label": "KILL ROT", "colour": "blue", "when": "nav:killrot"},
+          {
+            "id": "warn",
+            "type": "warnings",
+            "at": [24, 400],
+            "columns": 4,
+            "cells": [
+              {"label": "MAIN LOW", "when": "tank:main < 0.25"},
+              {"label": "RCS LOW", "when": "tank:rcs < 0.2"},
+              {"label": "GEAR", "when": "anim:gear > 0 && anim:gear < 1", "colour": "amber"},
+              {"label": "ARMED", "when": "switch:arm", "colour": "red"},
+              {"label": "LIGHTS", "when": "switch:panel_lights", "colour": "green"},
+              {"label": "LAND LT", "when": "switch:landing", "colour": "white"},
+              {"label": "PROGRADE", "when": "nav:prograde", "colour": "blue"},
+              {"label": "HOLD ALT", "when": "nav:holdalt", "colour": "blue"}
+            ]
+          },
+          {"id": "fr_sw", "type": "frame", "at": [446, 396], "size": [400, 232], "label": "SYSTEMS"},
+          {
+            "id": "gear_sw",
+            "type": "switch",
+            "at": [462, 420],
+            "label": "GEAR",
+            "action": "gear",
+            "labels": ["UP", "DOWN"],
+            "shows": "anim:gear >= 0.5",
+            "invert": true
+          },
+          {"id": "lights_sw", "type": "switch", "at": [530, 420], "label": "PANEL LT", "sets": "switch:panel_lights"},
+          {
+            "id": "land_sw",
+            "type": "switch",
+            "at": [598, 420],
+            "label": "LAND LT",
+            "sets": "switch:landing",
+            "positions": 3,
+            "labels": ["SPOT", "FLOOD", "OFF"]
+          },
+          {"id": "arm", "type": "guarded", "at": [668, 420], "label": "ABORT", "sets": "switch:arm", "labels": ["ARM", "SAFE"]},
+          {
+            "id": "rcsmode",
+            "type": "knob",
+            "at": [732, 430],
+            "size": 110,
+            "label": "RCS MODE",
+            "sets": "rcsmode",
+            "values": [0, 1, 2],
+            "labels": ["OFF", "ROT", "LIN"]
+          },
+          {"id": "dim", "type": "knob", "at": [870, 420], "size": 110, "label": "DIMMER", "sets": "state:dim", "range": [0, 1]},
+          {"id": "lever", "type": "lever", "at": [1000, 420], "size": [64, 200], "label": "THROTTLE", "sets": "state:lever", "range": [0, 1]},
+          {"id": "b_kill", "type": "button", "at": [1090, 420], "label": "KILL ROT", "action": "killrot", "lit": "nav:killrot", "style": "grey"},
+          {"id": "b_pro", "type": "button", "at": [1164, 420], "label": "PRO GRD", "sets": "nav:prograde", "lit": "nav:prograde", "style": "green"},
+          {"id": "b_alt", "type": "button", "at": [1238, 420], "label": "HOLD ALT", "sets": "nav:holdalt", "lit": "nav:holdalt", "style": "amber"},
+          {"id": "b_lvl", "type": "button", "at": [1312, 420], "label": "LEVEL", "sets": "nav:hlevel", "lit": "nav:hlevel", "style": "blue"},
+          {"id": "b_cut", "type": "button", "at": [1386, 420], "label": "MECO", "action": "cutoff", "style": "red"},
+          {"id": "b_off", "type": "button", "at": [1460, 420], "label": "NAV OFF", "sets": "nav:killrot", "values": [0], "style": "grey"},
+          {
+            "id": "lit_demo",
+            "type": "button",
+            "at": [1090, 500],
+            "label": "LIT",
+            "sets": "switch:panel_lights",
+            "lit": "true",
+            "style": "grey",
+            "colour": "amber"
+          }
+        ]
+      },
+      {
+        "id": "overhead",
+        "title": "Overhead",
+        "size": [1600, 300],
+        "above": "pilot",
+        "style": "dark",
+        "backlight": "switch:panel_lights",
+        "widgets": [
+          {
+            "id": "o_prop",
+            "type": "dial",
+            "at": [30, 30],
+            "size": 120,
+            "label": "MAIN",
+            "unit": "%",
+            "value": "tank:main * 100",
+            "range": [0, 100],
+            "amberBelow": 25,
+            "redBelow": 10
+          },
+          {"id": "o_thr", "type": "bar", "at": [170, 30], "size": [40, 150], "label": "MAIN", "value": "group:main * 100", "range": [0, 100]},
+          {"id": "o_dv", "type": "number", "at": [230, 30], "size": [170, 52], "label": "DELTA-V", "unit": "m/s", "value": "dv", "range": [0, 99999]},
+          {
+            "id": "o_alt",
+            "type": "tape",
+            "at": [420, 20],
+            "size": [90, 260],
+            "label": "ALT",
+            "unit": "km",
+            "value": "alt / 1000",
+            "range": [0, 1000],
+            "span": 40
+          },
+          {"id": "o_l1", "type": "lamp", "at": [530, 30], "label": "PROP LOW", "colour": "amber", "when": "tank:main < 0.25"},
+          {"id": "o_l2", "type": "lamp", "at": [634, 30], "label": "GEAR DN", "colour": "green", "when": "anim:gear >= 1"},
+          {
+            "id": "o_gear",
+            "type": "switch",
+            "at": [530, 90],
+            "label": "GEAR",
+            "action": "gear",
+            "labels": ["UP", "DOWN"],
+            "shows": "anim:gear >= 0.5",
+            "invert": true
+          },
+          {"id": "o_arm", "type": "guarded", "at": [600, 90], "label": "ABORT", "sets": "switch:arm", "labels": ["ARM", "SAFE"]},
+          {
+            "id": "o_rcs",
+            "type": "knob",
+            "at": [680, 100],
+            "size": 110,
+            "label": "RCS MODE",
+            "sets": "rcsmode",
+            "values": [0, 1, 2],
+            "labels": ["OFF", "ROT", "LIN"]
+          },
+          {"id": "o_lever", "type": "lever", "at": [810, 60], "size": [64, 200], "label": "THROTTLE", "sets": "state:lever"},
+          {"id": "o_b1", "type": "button", "at": [900, 90], "label": "KILL ROT", "action": "killrot", "lit": "nav:killrot"},
+          {"id": "o_b2", "type": "button", "at": [974, 90], "label": "MECO", "action": "cutoff", "style": "red"},
+          {"id": "o_fr", "type": "frame", "at": [1060, 20], "size": [500, 260], "label": "DARK PLATE"},
+          {"id": "o_lbl", "type": "label", "at": [1090, 140], "size": 20, "text": "OVERHEAD PANEL"}
+        ]
+      }
+    ]
+  },
+  "switches": [{"id": "panel_lights", "label": "Panel lights"}, {"id": "landing", "label": "Landing light", "positions": 3}, {"id": "arm", "label": "Abort arm"}],
+  "states": [{"id": "dim", "type": "number", "initial": 0.4}, {"id": "lever", "type": "number", "initial": 0.2}],
+  "actions": [
+    {"id": "gear", "label": "Gear up/down", "key": "G", "do": {"toggle": "gear"}},
+    {"id": "killrot", "label": "Kill rotation", "do": {"toggle": "nav:killrot"}},
+    {"id": "cutoff", "label": "Main engine cut-off", "do": {"thrusterGroup": "main", "level": 0}}
+  ]
+}

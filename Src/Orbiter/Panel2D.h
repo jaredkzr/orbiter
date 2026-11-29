@@ -76,6 +76,8 @@ public:
 	/// MFD display under a screen point (u, v: position in it, 0..1)
 	bool MFDAt (int x, int y, int &mfd, float &u, float &v, bool unbounded) const;
 	bool MFDToScreen (int mfd, float u, float v, float &x, float &y) const;
+	/// [panels] a point of the panel (mesh coordinates) on the screen [pixels]
+	void PanelToScreen (double px, double py, float &x, float &y) const { x = (float)(x0 + px * panelscale); y = (float)(y0 + py * panelscale); }
 
 	/**
 	 * \brief Set panel scaling factors

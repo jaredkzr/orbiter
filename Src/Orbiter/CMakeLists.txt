@@ -135,6 +135,8 @@ set(common_src
 	VesselDefStack.cpp # [stacks]
 	StandHold.cpp # [stages] (a ship held on a launch stand)
 	VesselStack.cpp # [stacks]
+	VesselDefCockpit.cpp # [panels]
+	GenericPanel.cpp # [panels]
 	Vesselbase.cpp
 	Vesselstatus.cpp
 # Surface base classes
@@ -305,6 +307,7 @@ configure_file(about.hpp.in about.hpp @ONLY)
 # The vessel definition sources (and only they) include the vendored JSON parser
 set_source_files_properties(VesselDef.cpp VesselDefExpr.cpp VesselDefExport.cpp VesselDefAero.cpp GenericVessel.cpp GenericParts.cpp GenericBehaviour.cpp
 	VesselDefLogic.cpp GenericVesselLogic.cpp VesselDefFx.cpp VesselFx.cpp VesselDefStack.cpp VesselStack.cpp
+	VesselDefCockpit.cpp GenericPanel.cpp # [panels]
 	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 # [creator] (the editor works on vessel definitions)
 set_source_files_properties(${creator_src}

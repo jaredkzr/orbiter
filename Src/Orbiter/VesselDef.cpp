@@ -8,7 +8,8 @@
 #include "VesselDefLogic.h"
 #include "VesselDefFx.h" // (fx lane)
 #include "VesselDefExpr.h"
-#include "VesselDefStack.h" // [stacks]
+#include "VesselDefStack.h"
+#include "VesselDefCockpit.h" // [panels] // [stacks]
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -1364,7 +1365,8 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 				} else if (t.compare(0, 6, "state:") == 0) {
 					if (!states.count(t.substr(6))) c.Error(ep, "no state \"" + t.substr(6) + "\"");
 					if (e.op == "play" || e.op == "stop") c.Error(ep, e.op + " runs an animation, not a state");
-				} else if (t.compare(0, 9, "thruster:") == 0 || t.compare(0, 6, "group:") == 0 || t.compare(0, 5, "tank:") == 0) {
+				} else if (t.compare(0, 9, "thruster:") == 0 || t.compare(0, 6, "group:") == 0 || t.compare(0, 5, "tank:") == 0
+					|| t.compare(0, 4, "nav:") == 0) { // ([panels] nav:<mode>: 0 or 1)
 					std::string why;
 					if (!CheckChannel(def, t, why)) c.Error(ep, why);
 					if (e.op == "play" || e.op == "stop") c.Error(ep, e.op + " runs an animation, not a level");
@@ -1461,6 +1463,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 	}
 	fx::Validate(def, findings); // (fx lane: engine look and sound keys, VesselDefFx.cpp)
 	stack::Validate(def, findings); // [stacks] the stack, the sequence, joint docks (VesselDefStack.cpp)
+	cockpit::Validate(def, findings); // [panels] views and panels (VesselDefCockpit.cpp)
 }
 
 // =====================================================================

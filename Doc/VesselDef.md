@@ -505,7 +505,8 @@ A **channel** is one named value of the vessel:
 
 The channels that can be set: `anim:<id>` (its target), `switch:<id>`,
 `state:<id>`, `thruster:<id>` and `group:<name>` (level 0..1), `tank:<id>`
-(fill 0..1). Data actions, expressions, the API and the logic script use
+(fill 0..1), and ([panels]) `nav:<mode>` and `rcsmode` (see *Cockpit: views
+and panels*). Data actions, expressions, the API and the logic script use
 this one set.
 
 An **expression** combines them: numbers, `true`/`false`, channel names,
@@ -654,6 +655,123 @@ declared as synthesized, `"light": {}` a white light of range 200.
 
 `camera`: `pos` (the cockpit camera's position), `dir` (its default view
 direction). Format 1 uses the generic glass cockpit.
+
+### Cockpit: views and panels (design 5, M9) [panels]
+
+`cockpit.views` are seat cameras and `cockpit.panels` 2D instrument panels
+(`VesselDefCockpit.h`; the runtime is `GenericPanel.cpp`). Both keys are
+optional; a definition without them flies as before. F8 cycles the glass
+cockpit, the panels and the outside view as for a stock ship; the arrow
+keys move between panels.
+
+```json
+"cockpit": {
+  "views": [ { "id": "pilot", "part": "pod", "pos": [0, 0.6, 1.0], "dir": [0, 0, 1] } ],
+  "panels": [ { "id": "main", "title": "Main panel", "size": [1600, 640], "mmPerUnit": 0.5, "below": "pilot",
+                "backlight": "switch:panel_lights", "style": "grey",
+    "widgets": [
+      { "id": "mfd_l",   "type": "mfd",    "at": [60, 70],   "size": 290, "slot": "left" },
+      { "id": "ball",    "type": "attitude", "at": [502, 77], "size": 276 },
+      { "id": "s2_prop", "type": "dial",   "at": [1070, 80], "size": 100, "label": "S2 PROP", "unit": "%",
+        "value": "tank:s2 * 100", "range": [0, 100], "amberBelow": 15, "redBelow": 5 },
+      { "id": "prop_low","type": "lamp",   "at": [176, 478], "label": "PROP LOW", "colour": "amber", "when": "tank:s2 < 0.1" },
+      { "id": "gear_sw", "type": "switch", "at": [1495, 512], "label": "GEAR", "action": "gear", "invert": true,
+        "labels": ["UP", "DOWN"] },
+      { "id": "kill",    "type": "button", "at": [775, 520], "label": "KILL ROT", "style": "red",
+        "sets": "nav:killrot", "lit": "nav:killrot", "enabledWhen": "switch:stage_arm" } ] } ] }
+```
+
+**Views.** `id`, `name`, `pos` and `dir` (in `part`'s frame if given). The
+first view is the cockpit camera. Without `views`, `camera` is read as the
+view `pilot`. With both, `camera` is not used (a warning).
+
+**Panels.**
+
+| key | default | meaning |
+|---|---|---|
+| `id`, `title` | | |
+| `size` | required | [w, h] in panel units, at most 8192 a side |
+| `mmPerUnit` | 0.5 | the plate's physical size, so a layout can be mounted in a 3D cockpit later |
+| `below` / `above` | below the first view | the view it is shown with: attached to the screen's foot, or overhead (the camera looks up 20°) |
+| `backlight` | | an expression: the legends are lit while it holds |
+| `style` | `grey` | the plate: `grey` or `dark` |
+| `widgets` | | |
+
+Panels below a view form a row (Left/Right). Panels above it form a row
+over them (Up/Down). A panel is fitted to the screen's width; the mouse
+wheel zooms it up to 1:1.
+
+**Widgets.** Every widget has `id` (unique on its panel), `type`, `at`
+(its top left corner, in panel units) and `size` (a number for a square,
+or [w, h]; a label's `size` is its text height). Without `size`, the type
+has its own default. `label` is the widget's name on the plate. All
+graphics are drawn from these settings; there are no bitmaps.
+
+| type | keys | what it is |
+|---|---|---|
+| `mfd` | `slot`: `left`, `right`, `user1` .. `user10` | a real MFD with its 12 buttons and PWR, SEL, MNU |
+| `attitude` | | the attitude ball: horizon, pitch ladder, bank pointer, heading |
+| `dial` | `value`, `range`, `unit`, zones, `ticks` (5) | a needle over 270° |
+| `tape` | `value`, `range`, `unit`, zones, `span` (a quarter of the range) | a moving scale |
+| `bar` | `value`, `range`, zones, `ticks` | a fill (vertical if taller than wide); amber or red in a zone |
+| `number` | `value`, `decimals` (0), `digits` (from the range), `unit`, `colour` (green) | a seven-segment readout |
+| `lamp` | `when`, `colour` (amber) | a legend light |
+| `warnings` | `cells`: [{`label`, `when`, `colour`}], `columns` (4) | a grid of legend lights |
+| `switch` | `action` or `sets`; `positions` (2 or 3), `values`, `labels`, `shows`, `invert` | a toggle |
+| `guarded` | as `switch`, 2 positions | a toggle under a red cover |
+| `button` | `action` or `sets` (with `values`: [v], default 1); `lit`; `style`; `colour` | a legend push button |
+| `knob` | `sets`; `values` and `labels` (a selector), or `range` and `step` (continuous) | a rotary knob |
+| `lever` | `sets`, `range` (0..1) | a throttle-style lever |
+| `label` | `text` (default `label`) | text on the plate |
+| `frame` | `size` [w, h] | a group frame with its label |
+
+- **Gauges** show an expression (`value`, `when`), scaled to `range`.
+  Zones `amberBelow`, `redBelow`, `amberAbove`, `redAbove` are on the same
+  scale.
+- **Controls** run an `action` (its `enabledWhen` applies) or set a
+  channel (`sets`: `anim:`, `switch:`, `state:`, `thruster:`, `group:`,
+  `tank:`, `nav:<mode>`, `rcsmode`). A control does nothing while its own
+  `enabledWhen` does not hold.
+- **What a control shows.** Its drawn position follows `shows`, else the
+  channel it sets, else the channel its action toggles first. So a key
+  press moves the switch on the panel too.
+- **Switches.** A switch's positions run from top to bottom. A
+  two-position switch is up when on, unless `invert` is set: for a gear
+  lever, `"invert": true` and labels `["UP", "DOWN"]`. Without `values`,
+  the top position sets the highest value (1, or 2 for three positions).
+  A click on a switch's upper half moves it up one position; a click on
+  its lower half moves it down one.
+- **Guarded switches.** The first click opens the cover. A right click
+  closes it, which pushes the switch to its bottom position.
+- **Knobs and levers.** A click on a knob's left half steps it back; a
+  click on its right half steps it on. A lever follows the mouse while it
+  is held.
+- **Styles.** Buttons: `grey`, `red`, `green`, `amber`, `blue`. Plates:
+  `grey`, `dark`. Colours for lamps, readouts and lit legends: `amber`,
+  `red`, `green`, `white`, `blue`.
+
+The validator checks ids, types, sizes on the plate, styles and colours,
+expressions and their channels, actions, settable channels, MFD slots,
+and the views' parts. A widget that shows or does nothing yet is a
+warning.
+
+**Settable navigation channels.** `nav:<mode>` (`killrot`, `hlevel`,
+`prograde`, `retrograde`, `normal`, `antinormal`, `holdalt`) is 1 while
+the mode is on; setting it to 1 or 0 turns the mode on or off. `rcsmode`
+is 0 (off), 1 (rotation) or 2 (translation). Expressions, actions
+(`{"toggle": "nav:killrot"}`), panels, the API and the logic script can
+all use them.
+
+**Input tests.** While a panel is shown, its widgets are UI anchors:
+- `panel.<id>`;
+- a switch's `.up` and `.down`;
+- a knob's `.prev` and `.next`;
+- a lever's `.top` and `.bottom`;
+- a dial's `.needle` (the drawn needle's tip);
+- an MFD's `.btn0` .. `.btn14`.
+
+Lua `oapi.ui_anchor(name)` gives an anchor's screen position, and
+`oapi.set_panel(id)` shows a panel.
 
 ### Logic
 
@@ -1077,9 +1195,8 @@ undoable edit.
   (the core reads them across vessels).
 - Light position and direction bound to channels
   (`SetPositionRef`/`SetDirectionRef`).
-- Panel widgets bound to actions and channels (`cockpit.panel2d`).
 - Automatic aero from shape (`GetAutoAero`, the aero work) as a model type.
-- `cockpit.mfds`, `panel2d`, `vc` (stage 6).
+- A virtual cockpit (`cockpit.vc`); panels mounted in a 3D cockpit (design 5 M12).
 - Logic: panel, VC and MFD callbacks, playback events, and the script's
   functions as methods of the vessel for other scripts (ScriptVessel's
   exports) are not hooks yet.

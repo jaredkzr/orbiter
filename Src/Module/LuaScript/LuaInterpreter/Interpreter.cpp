@@ -7,6 +7,9 @@
 #include "VesselAPI.h"
 #include "MFDAPI.h"
 #include "DrawAPI.h"
+#ifndef _WIN32
+#include "posix/OrbiterInput.h" // [panels] (oapiInputUiAnchor)
+#endif
 #ifdef ORBITER_HAS_GCCORE
 #include "gcCoreAPI.h"
 #else
@@ -1033,6 +1036,8 @@ void Interpreter::LoadAPI ()
 		{"VC_registerHUD", oapi_VC_registerHUD},
 		{"VC_registermfd", oapi_VC_registermfd},
 		{"cockpit_mode", oapi_cockpit_mode},
+		{"set_panel", oapi_set_panel}, // [panels]
+		{"ui_anchor", oapi_ui_anchor}, // [panels]
 		{"render_hud", oapi_render_hud},
 		{"get_hudintensity", oapi_get_hudintensity},
 		{"set_hudintensity", oapi_set_hudintensity},
@@ -3991,6 +3996,44 @@ This function also works if the camera is not currently in cockpit mode.
 int Interpreter::oapi_cockpit_mode(lua_State* L)
 {
 	lua_pushnumber(L, oapiCockpitMode());
+	return 1;
+}
+
+/***
+[panels] Show a 2D instrument panel (in the 2D panel cockpit mode).
+@function set_panel
+@tparam int id panel identifier (>= 0)
+@treturn bool true if the panel was shown
+*/
+int Interpreter::oapi_set_panel(lua_State* L)
+{
+	int id = (int)luaL_checkinteger(L, 1);
+	lua_pushboolean(L, oapiSetPanel(id) != 0);
+	return 1;
+}
+
+/***
+[panels] A named element's position on the screen, as input tests aim at
+it (posix builds: oapiInputUiAnchor; e.g. "panel.<widget>.needle").
+@function ui_anchor
+@tparam string name
+@treturn number x [pixels] (nil if the element is not drawn)
+@treturn number y [pixels]
+*/
+int Interpreter::oapi_ui_anchor(lua_State* L)
+{
+	const char *name = luaL_checkstring(L, 1);
+#ifndef _WIN32
+	float x = 0, y = 0;
+	if (oapiInputUiAnchor(name, &x, &y)) {
+		lua_pushnumber(L, x);
+		lua_pushnumber(L, y);
+		return 2;
+	}
+#else
+	(void)name;
+#endif
+	lua_pushnil(L);
 	return 1;
 }
 

@@ -7,6 +7,7 @@
 #include "VesselDef.h"
 #include "VesselDefLogic.h"
 #include "VesselDefExpr.h"
+#include "VesselDefCockpit.h" // [panels]
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -668,4 +669,166 @@ TEST_CASE("The editor's keys are accepted", "[VesselDef][m0]")
 	CHECK(has(Finding::WARNING, "thrusters/r/from"));
 	CHECK(has(Finding::ERROR, "docks/nose/from"));
 	CHECK(has(Finding::WARNING, "aero/airfoils/fin/generated"));
+}
+
+// =======================================================================
+// [panels] The cockpit's views and panels (design 5 M9; VesselDefCockpit.h)
+
+static const char *COCKPIT = R"({
+  "format": 1, "class": "Panelled",
+  "parts": [ {"id": "core", "mesh": "ShuttlePB", "mass": 500, "inertia": [2, 2, 1]},
+             {"id": "pod", "mesh": "ShuttlePB", "parent": "core", "pos": [0, 0, 2], "rot": [0, 90, 0], "mass": 100, "inertia": [1, 1, 1]} ],
+  "tanks": [ {"id": "s2", "capacity": 750} ],
+  "thrusters": [ {"id": "main", "pos": [0, 0, -4], "dir": [0, 0, 1], "thrust": 30000, "isp": 3000, "tank": "s2"} ],
+  "groups": {"main": ["main"]},
+  "animations": [ {"id": "gear", "duration": 2} ],
+  "switches": [ {"id": "stage_arm"}, {"id": "panel_lights"} ],
+  "actions": [ {"id": "gear", "key": "G", "do": {"toggle": "gear"}},
+               {"id": "kill", "do": {"toggle": "nav:killrot"}} ],
+  "cockpit": {
+    "views": [ {"id": "pilot", "part": "pod", "pos": [0, 0.6, 1.0], "dir": [0, 0, 1]}, {"id": "aft", "pos": [0, 1, -2], "dir": [0, 0, -1]} ],
+    "panels": [ {"id": "main", "title": "Main panel", "size": [1600, 640], "mmPerUnit": 0.5, "below": "pilot", "backlight": "switch:panel_lights",
+      "widgets": [
+        {"id": "mfd_l", "type": "mfd", "at": [60, 70], "size": 290, "slot": "left"},
+        {"id": "ball", "type": "attitude", "at": [502, 77], "size": 276},
+        {"id": "s2_prop", "type": "dial", "at": [1070, 80], "size": 100, "label": "S2 PROP", "unit": "%",
+         "value": "tank:s2 * 100", "range": [0, 100], "amberBelow": 15, "redBelow": 5},
+        {"id": "prop_low", "type": "lamp", "at": [176, 478], "label": "PROP LOW", "colour": "amber", "when": "tank:s2 < 0.1"},
+        {"id": "gear_sw", "type": "switch", "at": [1495, 512], "label": "GEAR", "action": "gear", "invert": true},
+        {"id": "nav", "type": "button", "at": [775, 520], "label": "KILL ROT", "sets": "nav:killrot", "lit": "nav:killrot", "style": "red",
+         "enabledWhen": "switch:stage_arm"},
+        {"id": "rcs", "type": "knob", "at": [900, 500], "sets": "rcsmode", "values": [0, 1, 2], "labels": ["OFF", "ROT", "LIN"]},
+        {"id": "warn", "type": "warnings", "at": [20, 520], "cells": [{"label": "A", "when": "landed"}, {"label": "B", "when": "met > 10", "colour": "red"}]},
+        {"id": "t", "type": "label", "at": [10, 10], "size": 20, "text": "MAIN"} ] },
+      {"id": "over", "size": [1600, 300], "above": "pilot", "style": "dark", "widgets": []} ] }
+})";
+
+TEST_CASE("Cockpit views and panels read and check", "[VesselDef][panels]")
+{
+	VesselDef d;
+	std::vector<Finding> f;
+	REQUIRE(Parse(COCKPIT, d, f));
+	Validate(d, f);
+	for (const auto &x : f) INFO(ToString(x));
+	CHECK_FALSE(HasErrors(f));
+	cockpit::Cockpit c;
+	REQUIRE(cockpit::Read(d, c));
+	REQUIRE(c.views.size() == 2);
+	REQUIRE(c.panels.size() == 2);
+	const cockpit::Panel &p = c.panels[0];
+	CHECK(p.w == 1600); CHECK(p.h == 640); CHECK(p.mmPerUnit == 0.5);
+	CHECK(p.below == "pilot");
+	CHECK(c.panels[1].style == "dark");
+	const cockpit::Widget *dial = p.Find("s2_prop");
+	REQUIRE(dial);
+	CHECK(dial->w == 100); CHECK(dial->h == 100);
+	CHECK(dial->hi == 100); CHECK(*dial->amberBelow == 15);
+	const cockpit::Widget *label = p.Find("t");
+	REQUIRE(label);
+	CHECK(label->h == 20); CHECK(label->w > 0); // (a label's size is its text height)
+	CHECK(p.Find("warn")->cells.size() == 2);
+	// the default size of a type, and what a control follows
+	CHECK(p.Find("gear_sw")->w == 50);
+	CHECK(cockpit::Shows(d, *p.Find("gear_sw")) == "anim:gear");
+	CHECK(cockpit::Shows(d, *p.Find("rcs")) == "rcsmode");
+	// a view in its part's frame: the pod is turned 90 degrees about y and 2 m forward
+	Vec3 pos, dir;
+	cockpit::Place(d, c.views[0], pos, dir);
+	CHECK_THAT(pos[2], WithinAbs(2.0, 1e-9));
+	CHECK_THAT(pos[1], WithinAbs(0.6, 1e-9));
+	CHECK_THAT(std::fabs(dir[0]), WithinAbs(1.0, 1e-9));
+	// written back as read (the keys live in cockpit's bag)
+	VesselDef d2;
+	std::vector<Finding> f2;
+	REQUIRE(Parse(Write(d), d2, f2));
+	CHECK(Write(d2) == Write(d));
+	cockpit::Cockpit c2;
+	REQUIRE(cockpit::Read(d2, c2));
+	CHECK(c2.panels[0].widgets.size() == p.widgets.size());
+}
+
+TEST_CASE("The format-1 camera is the first view", "[VesselDef][panels]")
+{
+	VesselDef d;
+	std::vector<Finding> f;
+	REQUIRE(Parse(MINIMAL, d, f));
+	d.cockpit.cameraPos = Vec3{0, 0.8, 0};
+	cockpit::Cockpit c;
+	REQUIRE(cockpit::Read(d, c));
+	REQUIRE(c.views.size() == 1);
+	CHECK(c.views[0].id == "pilot");
+	CHECK(c.views[0].pos[1] == 0.8);
+	// panels may hang below it
+	d.cockpit.extra["panels"] = json::parse(R"([{"id": "p", "size": [400, 200], "below": "pilot", "widgets": []}])");
+	f.clear();
+	Validate(d, f);
+	for (const auto &x : f) INFO(ToString(x));
+	CHECK_FALSE(HasErrors(f));
+}
+
+TEST_CASE("Cockpit errors name the widget", "[VesselDef][panels]")
+{
+	auto check = [](const char *widget, const std::string &path, const char *what, Finding::Level lvl = Finding::ERROR) {
+		VesselDef d;
+		std::vector<Finding> f;
+		REQUIRE(Parse(COCKPIT, d, f));
+		json &ws = d.cockpit.extra["panels"][0]["widgets"];
+		ws.push_back(json::parse(widget));
+		Validate(d, f);
+		bool found = false;
+		for (const auto &x : f) if (x.level == lvl && x.path == path && x.message.find(what) != std::string::npos) found = true;
+		INFO(widget << " -> " << path << ": " << what);
+		for (const auto &x : f) INFO(ToString(x));
+		CHECK(found);
+	};
+	const std::string W = "cockpit/panels/main/widgets/";
+	check(R"({"id": "x", "type": "dail", "at": [0, 0]})", W + "x/type", "unknown widget type");
+	check(R"({"id": "x", "type": "dial", "at": [0, 0], "value": "tank:s3"})", W + "x/value", "no tank");
+	check(R"({"id": "x", "type": "dial", "at": [0, 0]})", W + "x/value", "shows nothing yet", Finding::WARNING);
+	check(R"({"id": "x", "type": "dial", "at": [1590, 0], "value": "alt"})", W + "x/at", "past the plate", Finding::WARNING);
+	check(R"({"id": "x", "type": "switch", "at": [0, 0], "sets": "alt"})", W + "x/sets", "cannot be set");
+	check(R"({"id": "x", "type": "switch", "at": [0, 0], "sets": "nav:warp"})", W + "x/sets", "unknown navigation mode");
+	check(R"({"id": "x", "type": "switch", "at": [0, 0], "positions": 4, "sets": "switch:stage_arm"})", W + "x/positions", "2 or 3");
+	check(R"({"id": "x", "type": "button", "at": [0, 0], "action": "nope"})", W + "x/action", "no action");
+	check(R"({"id": "x", "type": "button", "at": [0, 0], "action": "gear", "sets": "switch:stage_arm"})", W + "x", "not both");
+	check(R"({"id": "x", "type": "button", "at": [0, 0], "action": "gear", "style": "pink"})", W + "x/style", "unknown style");
+	check(R"({"id": "x", "type": "lamp", "at": [0, 0], "when": "landed", "colour": "puce"})", W + "x/colour", "unknown colour");
+	check(R"({"id": "x", "type": "mfd", "at": [0, 0], "slot": "left"})", W + "x/slot", "also mfd_l's");
+	check(R"({"id": "x", "type": "mfd", "at": [0, 0], "slot": "user11"})", W + "x/slot", "unknown MFD slot");
+	check(R"({"id": "gear_sw", "type": "lamp", "at": [0, 0], "when": "landed"})", W + "gear_sw", "a second widget");
+	check(R"({"id": "x", "type": "knob", "at": [0, 0], "sets": "rcsmode", "values": [0, 1], "labels": ["A"]})", W + "x/labels", "one label per value");
+	check(R"({"id": "x", "type": "lamp", "at": [0, 0], "when": "landed", "blink": 1})", W + "x/blink", "unknown key", Finding::WARNING);
+	// panels and views
+	VesselDef d;
+	std::vector<Finding> f;
+	REQUIRE(Parse(COCKPIT, d, f));
+	d.cockpit.extra["panels"][1]["above"] = "nobody";
+	d.cockpit.extra["views"][1]["part"] = "wing";
+	Validate(d, f);
+	CHECK(HasPath(f, Finding::ERROR, "cockpit/panels/over/above"));
+	CHECK(HasPath(f, Finding::ERROR, "cockpit/views/aft/part"));
+}
+
+TEST_CASE("Navigation modes and the RCS mode are channels", "[VesselDef][panels]")
+{
+	VesselDef d;
+	std::vector<Finding> f;
+	REQUIRE(Parse(COCKPIT, d, f));
+	std::string why;
+	for (const char *ch : {"nav:killrot", "nav:hlevel", "nav:prograde", "nav:retrograde", "nav:normal", "nav:antinormal", "nav:holdalt", "rcsmode"}) {
+		INFO(ch);
+		CHECK(CheckChannel(d, ch, why));
+		CHECK(cockpit::Settable(ch));
+	}
+	CHECK_FALSE(CheckChannel(d, "nav:hover", why));
+	CHECK_FALSE(cockpit::Settable("alt"));
+	CHECK(cockpit::NavMode("killrot") == 1);
+	CHECK(cockpit::NavMode("holdalt") == 7);
+	CHECK(cockpit::MfdSlot("left") == 0);
+	CHECK(cockpit::MfdSlot("user10") == 11);
+	CHECK(cockpit::MfdSlot("user0") == -1);
+	// an action may toggle a navigation mode
+	f.clear();
+	Validate(d, f);
+	CHECK_FALSE(HasPath(f, Finding::ERROR, "actions/kill/do"));
 }

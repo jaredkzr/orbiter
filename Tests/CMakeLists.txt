@@ -151,7 +151,7 @@ set_tests_properties(Water.Hydro PROPERTIES TIMEOUT 120)
 
 # Vessel definitions (Vessels/<Class>/vessel.def): parse, validate, write
 add_executable(VesselDef.Format VesselDef.Format.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
 target_include_directories(VesselDef.Format PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(VesselDef.Format PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(VesselDef.Format Catch2::Catch2WithMain)
@@ -160,7 +160,7 @@ add_test(NAME VesselDef.Format COMMAND $<TARGET_FILE:VesselDef.Format>)
 set_tests_properties(VesselDef.Format PROPERTIES TIMEOUT 60)
 # ... parts: transforms, mirror images, nodes and attachments, per-part keys, mass of rotated parts
 add_executable(VesselDef.Parts VesselDef.Parts.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
 target_include_directories(VesselDef.Parts PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(VesselDef.Parts PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(VesselDef.Parts Catch2::Catch2WithMain)
@@ -169,7 +169,7 @@ add_test(NAME VesselDef.Parts COMMAND $<TARGET_FILE:VesselDef.Parts>)
 set_tests_properties(VesselDef.Parts PROPERTIES TIMEOUT 60)
 # ... the engine look and sound keys (VesselDefFx)
 add_executable(VesselDef.Fx VesselDef.Fx.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
 target_include_directories(VesselDef.Fx PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_link_libraries(VesselDef.Fx Catch2::Catch2WithMain)
 set_target_properties(VesselDef.Fx PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
@@ -177,7 +177,7 @@ add_test(NAME VesselDef.Fx COMMAND $<TARGET_FILE:VesselDef.Fx>)
 set_tests_properties(VesselDef.Fx PROPERTIES TIMEOUT 60)
 # [stacks] ... a staged ship's stack and sequence, the staging effects, the stack's channels (VesselDefStack)
 add_executable(VesselDef.Stack VesselDef.Stack.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
 target_include_directories(VesselDef.Stack PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(VesselDef.Stack PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(VesselDef.Stack Catch2::Catch2WithMain)
@@ -188,7 +188,7 @@ set_tests_properties(VesselDef.Stack PROPERTIES TIMEOUT 60)
 # [creator] Creator mode's model (Src/Orbiter/Creator/Model.h): auto RCS, figures, checks, the document
 add_executable(Creator.Model Creator.Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsBalance.cpp # [shape-edit]
 	
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
 target_include_directories(Creator.Model PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(Creator.Model PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(Creator.Model Catch2::Catch2WithMain)
@@ -201,7 +201,7 @@ set_tests_properties(Creator.Model PROPERTIES TIMEOUT 60)
 add_executable(Creator.Kit Creator.Kit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitCatalogue.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitModel.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitShapes.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShapeGen.cpp # [shapes]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsAero.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsBalance.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp # [shape-edit]
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
 target_include_directories(Creator.Kit PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(Creator.Kit PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(Creator.Kit Catch2::Catch2WithMain)
@@ -225,7 +225,7 @@ set_target_properties(ShapeGenTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITE
 # [stages] the Stages workbench's model (Src/Orbiter/Creator/StageModel.h): pieces placed by the
 # joints, stage groups, the staged burn against hand sums, the preview, the written sequence
 add_executable(Creator.Stages Creator.Stages.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/StageModel.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
 target_include_directories(Creator.Stages PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_link_libraries(Creator.Stages Catch2::Catch2WithMain)
 set_target_properties(Creator.Stages PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
@@ -242,7 +242,7 @@ set_tests_properties(Creator.Flight PROPERTIES TIMEOUT 60)
 
 # ... and a command-line tool for them (check, fmt, mass, hash)
 add_executable(VesselDefTool ${CMAKE_SOURCE_DIR}/Utils/VesselDefTool/VesselDefTool.cpp
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
 target_include_directories(VesselDefTool PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 set_target_properties(VesselDefTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 
@@ -593,6 +593,8 @@ if (ORBITER_TEST_EXE)
 	# orbit by a script pressing Space, saved mid-sequence and loaded (StackFlightLoadTest);
 	# a hard landing with a petal dropped as debris (whole with damage off, apart at its
 	# joints with it on: Damage.StackDropTest)
+	# [panels] the panel test vessel (Tests/Panels/PanelTest; Input.PanelWidgets)
+	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Panels/PanelTest/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/PanelTest/vessel.def COPYONLY)
 	foreach(f vessel.def s2core.msh payload.msh petal.msh S1/vessel.def S1/s1core.msh B/vessel.def B/booster.msh)
 		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Stacks/StackRocket/${f} ${ORBITER_BINARY_ROOT_DIR}/TestVessels/StackRocket/${f} COPYONLY)
 	endforeach()

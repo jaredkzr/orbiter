@@ -25,6 +25,7 @@
 #include "VesselStack.h" // [stacks]
 #include "VesselDefStack.h" // [stacks]
 #include "StandHold.h" // [stages]
+#include "GenericPanel.h" // [panels]
 #include "Log.h"
 #include "Platform.h"
 #include "Psys.h"
@@ -135,8 +136,21 @@ public:
 	{ VESSEL4::clbkRenderHUD(mode, hps, hTex); if (logic) logic->RenderHUD(mode, hps, hTex); }
 	int clbkConsumeDirectKey (char *kstate) override { return logic ? logic->ConsumeDirectKey(kstate) : 0; }
 	void clbkDockEvent (int dock, OBJHANDLE mate) override { if (logic) logic->DockEvent(dock, mate); }
-	~GenericVessel () { stack.reset(); } // [stacks] (before the definition it reads)
+	~GenericVessel () { panels.reset(); stack.reset(); } // [stacks] (before the definition it reads) [panels]
 	int clbkGeneric (int msgid, int prm, void *context) override { return logic ? logic->Generic(msgid, prm, context) : 0; }
+
+	// ---- [panels] the cockpit: the first view in the glass cockpit, the 2D panels (GenericPanel.cpp)
+	bool clbkLoadGenericCockpit () override
+	{
+		VESSEL4::clbkLoadGenericCockpit();
+		if (panels && panels->ApplyFirstView()) return true;
+		if (def.cockpit.cameraPos) SetCameraOffset(P(*def.cockpit.cameraPos));
+		if (def.cockpit.cameraDir) SetCameraDefaultDirection(Unit(*def.cockpit.cameraDir));
+		return true;
+	}
+	bool clbkLoadPanel2D (int id, PANELHANDLE hPanel, DWORD viewW, DWORD viewH) override { return panels && panels->Load(id, hPanel, viewW, viewH); }
+	bool clbkPanelMouseEvent (int id, int event, int mx, int my, void *context) override { return panels && panels->Mouse(id, event, mx, my, context); }
+	bool clbkPanelRedrawEvent (int id, int event, SURFHANDLE surf, void *context) override { return panels && panels->Redraw(id, event, surf, context); }
 
 private:
 	// a design-frame position, about the centre of gravity
@@ -198,6 +212,7 @@ private:
 	std::unique_ptr<generic_vessel::VesselLogic> logic;
 	std::unique_ptr<VesselStack> stack; // [stacks] the stack and the sequence (VesselStack.cpp; none without)
 	std::unique_ptr<StandHold> standClamp; // [stages] held on a launch stand (StandHold.cpp; a STAND line)
+	std::unique_ptr<generic_vessel::Panels> panels; // [panels] views and 2D panels (none without cockpit.views or panels)
 };
 
 std::string GenericVessel::MeshName (const std::string &mesh) const
@@ -466,6 +481,12 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 		behaviour->stackChannel = [this](const std::string &n, double &x) { return stack->Channel(n, x); };
 		behaviour->stackSetChannel = [this](const std::string &n, double x) { return stack->SetChannel(n, x); };
 		behaviour->stackEffect = [this](const ActionEffect &e, bool playback) { stack->Effect(e, playback); };
+	}
+
+	// ---- [panels] the seat views and the 2D panels (GenericPanel.cpp): the first view is the cockpit camera
+	if (def.cockpit.extra.contains("views") || def.cockpit.extra.contains("panels")) {
+		panels = std::make_unique<generic_vessel::Panels>(this, def, behaviour.get(), mp.cg);
+		panels->ApplyFirstView();
 	}
 
 	LOGOUT("Vessel class %s: built from %s (%d parts, %d tanks, %d thrusters; empty mass %g kg, CG [%g %g %g])",
