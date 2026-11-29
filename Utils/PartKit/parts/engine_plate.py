@@ -35,7 +35,7 @@ REFS = [
 
 H = 0.70        # the skirt's height [m]
 ZP = 0.20       # the mount pads' lower face (the engines' mount plane)
-RM = 0.92       # the four outer mounts' circle [m]
+RM = 1.00       # the four outer mounts' circle [m]: five small kerosene engines (0.45 m envelope each) with a hand's breadth between them
 PAD = 0.27      # a pad's radius
 MOUNT_SIZE = 0.9
 

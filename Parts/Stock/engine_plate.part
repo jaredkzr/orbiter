@@ -38,7 +38,7 @@
         {
           "id": "e1",
           "kind": "mount",
-          "pos": [0.65054, 0.65054, 0.2],
+          "pos": [0.70711, 0.70711, 0.2],
           "dir": [0, 0, -1],
           "up": [0, 1, 0],
           "size": 0.9
@@ -46,7 +46,7 @@
         {
           "id": "e2",
           "kind": "mount",
-          "pos": [-0.65054, 0.65054, 0.2],
+          "pos": [-0.70711, 0.70711, 0.2],
           "dir": [0, 0, -1],
           "up": [0, 1, 0],
           "size": 0.9
@@ -54,7 +54,7 @@
         {
           "id": "e3",
           "kind": "mount",
-          "pos": [-0.65054, -0.65054, 0.2],
+          "pos": [-0.70711, -0.70711, 0.2],
           "dir": [0, 0, -1],
           "up": [0, 1, 0],
           "size": 0.9
@@ -62,7 +62,7 @@
         {
           "id": "e4",
           "kind": "mount",
-          "pos": [0.65054, -0.65054, 0.2],
+          "pos": [0.70711, -0.70711, 0.2],
           "dir": [0, 0, -1],
           "up": [0, 1, 0],
           "size": 0.9
@@ -90,11 +90,11 @@
       "drag": { "cw": 0.5, "area": 7.069 },
       "structure": { "loadFactor": 6 },
       "mounts": {
-        "circle": 0.92,
+        "circle": 1,
         "plane": 0.2,
         "padRadius": 0.27,
-        "spacing": 0.92,
-        "spacingOuter": 1.301
+        "spacing": 1,
+        "spacingOuter": 1.414
       },
       "mesh": "Kit/Stock/engine_plate_30",
       "picture": "engine_plate_30.jpg"

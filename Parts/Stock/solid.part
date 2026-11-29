@@ -15,10 +15,12 @@
   },
   "version": 1,
   "refs": [
-    { "title": "Solid strap-on motors on a Delta II first stage at the pad: white cases, nozzles below the skirts, attach fittings", "url": "https://images.nasa.gov/details/KSC-2011-6830" },
-    { "title": "Solid rocket booster segments being stacked: field joints, pin retainer bands, the systems tunnel", "url": "https://images.nasa.gov/details/KSC-20201121-PH-KLS01_0045" },
-    { "title": "A booster aft skirt and nozzle in processing: stiffening rings, hold-down posts, the exit cone", "url": "https://images.nasa.gov/details/KSC-20200610-PH-CSH01_0029" },
-    { "title": "A solid motor being lifted to its launcher: forward closure, attach lugs, raceway", "url": "https://images.nasa.gov/details/KSC-2009-1830" }
+    { "title": "Strap-on solid motors on a Delta II at the pad: white cases, nozzles, attach fittings", "url": "https://images.nasa.gov/details/KSC-07pd2167" },
+    { "title": "A strap-on solid motor raised from its transporter: case, nose, nozzle", "url": "https://images.nasa.gov/details/KSC-08pd0864" },
+    { "title": "A solid motor on its work stand: case, aft skirt, nozzle", "url": "https://images.nasa.gov/details/KSC-2009-5456" },
+    { "title": "Solid motors being attached to a first stage", "url": "https://images.nasa.gov/details/KSC-2014-3607" },
+    { "title": "An aft skirt mated to a booster's aft segment: stiffening rings, field joints", "url": "https://images.nasa.gov/details/KSC-2009-3694" },
+    { "title": "A booster motor segment in processing: the case and its joints", "url": "https://images.nasa.gov/details/KSC-20200624-PH-KLS01_0002" }
   ],
   "sizes": [
     {

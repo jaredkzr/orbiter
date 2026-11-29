@@ -40,10 +40,12 @@ TYPE = {
 
 # what the proportions and details were taken from (public domain, NASA; linked, not copied)
 REFS = [
-	('Solid strap-on motors on a Delta II first stage at the pad: white cases, nozzles below the skirts, attach fittings', 'https://images.nasa.gov/details/KSC-2011-6830'),
-	('Solid rocket booster segments being stacked: field joints, pin retainer bands, the systems tunnel', 'https://images.nasa.gov/details/KSC-20201121-PH-KLS01_0045'),
-	('A booster aft skirt and nozzle in processing: stiffening rings, hold-down posts, the exit cone', 'https://images.nasa.gov/details/KSC-20200610-PH-CSH01_0029'),
-	('A solid motor being lifted to its launcher: forward closure, attach lugs, raceway', 'https://images.nasa.gov/details/KSC-2009-1830'),
+	('Strap-on solid motors on a Delta II at the pad: white cases, nozzles, attach fittings', 'https://images.nasa.gov/details/KSC-07pd2167'),
+	('A strap-on solid motor raised from its transporter: case, nose, nozzle', 'https://images.nasa.gov/details/KSC-08pd0864'),
+	('A solid motor on its work stand: case, aft skirt, nozzle', 'https://images.nasa.gov/details/KSC-2009-5456'),
+	('Solid motors being attached to a first stage', 'https://images.nasa.gov/details/KSC-2014-3607'),
+	("An aft skirt mated to a booster's aft segment: stiffening rings, field joints", 'https://images.nasa.gov/details/KSC-2009-3694'),
+	('A booster motor segment in processing: the case and its joints', 'https://images.nasa.gov/details/KSC-20200624-PH-KLS01_0002'),
 ]
 
 def sizes ():

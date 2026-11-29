@@ -33,7 +33,12 @@ TYPE = {
 	'makes': {'tank': {'fill': 0.96}},
 }
 
-REFS = []
+# what the proportions and details were taken from (public domain, NASA; linked, not copied)
+REFS = [
+	('A composite overwrapped pressure vessel with a titanium liner', 'https://images.nasa.gov/details/PIA12025'),
+	('Pressurant tanks being integrated onto a propulsion module', 'https://images.nasa.gov/details/PIA24782'),
+	("A carrier for an electric propulsion system's propellant tanks", 'https://images.nasa.gov/details/jsc2024e044854'),
+]
 
 def sizes ():
 	return [{'id': 's', 'title': 'Small', 'length': CYL + 2 * RB}]
@@ -119,7 +124,7 @@ def build (part, sz, look):
 
 	# the node, collision shapes, the volume
 	part.node ('mount', 'mount', (0, 0, 0), (0, -1, 0), 0.4, up=(0, 0, 1))
-	pp.hull_rev (part, [(0.06, -CYL / 2 - RB + 0.002), (RB * 0.72, -CYL / 2 - RB * 0.70), (RB + 0.004, -CYL / 2), (RB + 0.004, CYL / 2), (RB * 0.72, CYL / 2 + RB * 0.70), (0.06, CYL / 2 + RB - 0.002)], (0, YC, 0), (0, YC, 1), 12)
+	pp.hull_rev (part, [(0.05, -CYL / 2 - RB - 0.05), (0.06, -CYL / 2 - RB + 0.002), (RB * 0.72, -CYL / 2 - RB * 0.70), (RB + 0.004, -CYL / 2), (RB + 0.004, CYL / 2), (RB * 0.72, CYL / 2 + RB * 0.70), (0.06, CYL / 2 + RB - 0.002), (0.05, CYL / 2 + RB + 0.05)], (0, YC, 0), (0, YC, 1), 12)
 	part.hull_box ((-bw / 2, -0.03, -bl / 2), (bw / 2, 0.06, bl / 2))
 	ri = RB - 0.012
 	vp = [(ri * math.sin (math.pi / 2 * i / 8), -CYL / 2 - ri * math.cos (math.pi / 2 * i / 8)) for i in range (9)] + [(ri * math.cos (math.pi / 2 * i / 8), CYL / 2 + ri * math.sin (math.pi / 2 * i / 8)) for i in range (9)]

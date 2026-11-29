@@ -87,7 +87,7 @@ D = 2.0
 ZE = -E['length']   # the exit plane
 ZG = -0.46          # the gimbal's centre
 XH, XO = 0.44, -0.46   # the hydrogen and the oxygen turbopump's axes (x; y = 0)
-NB = kd.sides (2 * E['exit'])   # the bell's sides
+NB = 48   # the bell's sides (not at a joint; 64 put the mesh over the hero budget)
 
 # the chamber's and bell's contour by s = -z: the injector face, the chamber, the throat, the exit
 C = pp.Bell (0.655, 0.74, 0.84, -ZE, 0.155, 0.095, E['exit'], wall=0.010, tn=38.0, te=14.0)
@@ -410,7 +410,7 @@ def build (part, sz, look):
 	duct (dis, 0.034, STEEL, 0.06, ends=(True, False))
 	ducts.setdefault (CLOTH, []).append (pl.move (sleeve (0.034, 0.050, 0.17, 12, dens=0.8), (0.625, 0, -1.15)))
 	for zz in (-1.11, -1.02): high (pl.move (ring_band (0.050, zz - 0.007, zz + 0.007, 12, 0.004), (0.625, 0, 0)), MACH)
-	part.add (pl.along (pl.lathe ([(0.030, -0.01), (0.052, -0.01), (0.052, 0.012), (0.040, 0.035)], 12, dens=0.7), (RM + 0.030, 0, ZM + 0.022) , V ((RM + 0.030, 0, ZM + 0.022)) + unit (V (dis[2]) - V (dis[3]))), STEEL, 'engine', bevel=0.002)   # its boss on the manifold
+	part.add (pl.along (pl.lathe ([(0.030, -0.01), (0.052, -0.01), (0.052, 0.012), (0.040, 0.035)], 12, dens=0.7), (RM + 0.030, 0, ZM + 0.022) , V ((RM + 0.030, 0, ZM + 0.022)) + unit (V (dis[2]) - V (dis[3]))), STEEL, 'engine_ducts', bevel=0.002, detail=True)   # its boss on the manifold
 	# the collector's outlet to the hydrogen turbine's scroll
 	duct ([(0.135, 0.19, -0.725), (0.21, 0.30, -0.73), (0.50, 0.30, -0.80), (0.50, 0.30, -0.925), (0.50, 0.168, -0.925)], 0.034, STEEL, 0.07, ends=(False, True))
 	# the crossover: from the hydrogen turbine's outlet round the tube wall to the oxygen turbine's inlet
@@ -612,6 +612,7 @@ def build (part, sz, look):
 	pp.hull_rev (part, [(0.088, 0.645), (0.133, 0.745), (0.133, 0.875), (0.08, 0.95)], (XO, 0, 0), (XO, 0, -1), 12)                             # the oxygen turbopump
 	pp.hull_cyl (part, (XH, 0, -0.024), (XH, 0, -0.61), 0.088)                                      # the inlet ducts
 	pp.hull_cyl (part, (XO, 0, -0.024), (XO, 0, -0.645), 0.066)
+	part.hull_box ((-0.290, 0.030, -0.680), (-0.228, 0.098, -0.627))                                 # the oxygen pump's discharge stub
 
 	# the numbers
 	mass, rule = pp.engine_mass (KEY)

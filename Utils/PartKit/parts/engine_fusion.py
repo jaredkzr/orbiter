@@ -279,9 +279,9 @@ def build (part, sz, look):
 		arcs[s] = acc; prev = s
 	for k, (a, b) in enumerate (((1.72, B.s_ex), (B.s_th, 1.72))):
 		seg = [s for s in sts if a - 1e-9 <= s <= b + 1e-9]
-		part.add (pl.lathe ([(B.r_out (s), -s) for s in seg], NB, tiles=1, v0=arcs[seg[0]] / pl.T), LINER[1 - k], 'bell', smooth=60)
+		part.add (pl.lathe ([(B.r_out (s), -s) for s in seg], NB, tiles=0.5, v0=arcs[seg[0]] / pl.T), LINER[1 - k], 'bell', smooth=60)   # (half a tile about: 64 tubes)
 	ins = sorted (set (sts))
-	part.add (pl.lathe ([(B.r_in (s), -s) for s in ins], NB, tiles=1, v0=ins[0] / pl.T), LINER_IN, 'bell_inner', smooth=60)
+	part.add (pl.lathe ([(B.r_in (s), -s) for s in ins], NB, tiles=0.5, v0=ins[0] / pl.T), LINER_IN, 'bell_inner', smooth=60)
 	for s in (1.60, 1.66, 1.78):
 		w, h = 0.030, 0.010
 		prof = [(B.r_out (s + w / 2) - 0.001, -(s + w / 2)), (B.r_out (s + w / 2 - 0.007) + h, -(s + w / 2 - 0.007)), (B.r_out (s - w / 2 + 0.007) + h, -(s - w / 2 + 0.007)), (B.r_out (s - w / 2) - 0.001, -(s - w / 2))]
@@ -486,7 +486,7 @@ def build (part, sz, look):
 		act_lug.append (radial (pl.join (pl.box (0.060, 0.010, 0.046, (0.372, 0.021, -0.508)), pl.box (0.060, 0.010, 0.046, (0.372, -0.021, -0.508))), az))
 		high (radial (pl.join (*[bolt_at ((0.385, sy * 0.026, -0.505), (0, sy, 0), 0.009, 0.006) for sy in (-1, 1)]), az), CADMIUM)
 		w = (p1 - p0).normalized ()
-		hull_cyl (part, p0 + w * 0.06, p0 + w * 0.24, 0.033)
+		hull_cyl (part, p0 - w * 0.02, p1 + w * 0.02, 0.033)
 	part.add (pl.join (*act_blk), BLACK, 'actuators', smooth=40, bevel=0.003)
 	part.add (pl.join (*act_rod), CHROME, 'actuators', smooth=40, bevel=0.002)
 	part.add (pl.join (*act_m), MACH, 'engine_lines', bevel=0.003, detail=True)
@@ -556,6 +556,11 @@ def build (part, sz, look):
 	for az in AZ_BUS:
 		M = Matrix.Rotation (math.radians (az), 4, 'Z')
 		part.hull_box ((RCAP - 0.042, -0.142, -0.425), (RCAP + 0.042, 0.142, -0.205), M)              # a capacitor bank
+
+	part.hull_box ((0.3555, -0.065, -0.0915), (0.4405, 0.065, -0.0365), Matrix.Rotation (math.radians (AZ_HARN - 8.0), 4, 'Z'))   # the connector box
+	part.hull_lathe ([(0.322, -1.435), (0.322, -1.469)], 24)                                          # the throat's flange
+	part.hull_box ((0.215, -0.05, -0.432), (0.315, 0.05, -0.405))
+	pp.hull_path (part, pp.rounded ([(XP, -0.105, -0.245), (XP + 0.005, -0.185, -0.245), (0.235, -0.205, -0.36), (0.19, -0.165, -0.468)], 0.05), 0.048)   # the pump's discharge duct and its valve
 
 	mass, rule = pp.engine_mass (KEY, frame=False)
 	return {

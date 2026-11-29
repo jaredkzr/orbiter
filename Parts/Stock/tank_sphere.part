@@ -11,7 +11,11 @@
     "tank": { "fill": 0.96 }
   },
   "version": 1,
-  "refs": [],
+  "refs": [
+    { "title": "A spacecraft in assembly: three spherical propellant tanks in its structure", "url": "https://images.nasa.gov/details/PIA13923" },
+    { "title": "A descent stage: spherical fuel tanks on their struts", "url": "https://images.nasa.gov/details/PIA11426" },
+    { "title": "Spherical tanks being instrumented: weld lands, bosses", "url": "https://images.nasa.gov/details/GRC-1961-C-57509" }
+  ],
   "sizes": [
     {
       "id": "13",

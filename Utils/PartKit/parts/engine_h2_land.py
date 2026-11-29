@@ -556,6 +556,10 @@ def build (part, sz, look):
 	pp.hull_rev (part, [(0.060, 0.0), (0.090, 0.07), (0.090, 0.20), (0.064, 0.24)], f0, f1, 12)                              # the fuel turbopump
 	pp.hull_rev (part, [(0.052, 0.0), (0.076, 0.06), (0.076, 0.18), (0.056, 0.21)], o0, o1, 12)                              # the oxidiser turbopump
 
+	for sx in (-1, 1):
+		for sy in (-1, 1):                                                                                                     # the truss nodes on the mount ring
+			part.hull ([(sx * a, sy * b, z) for a, b in ((0.258, 0.371), (0.279, 0.371), (0.371, 0.258), (0.371, 0.279)) for z in (-0.354, -0.335)])
+
 	# the numbers
 	mass, rule = pp.engine_mass (KEY)
 	return {

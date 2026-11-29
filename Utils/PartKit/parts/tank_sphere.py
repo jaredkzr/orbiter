@@ -32,7 +32,12 @@ TYPE = {
 	'makes': {'tank': {'fill': 0.96}},
 }
 
-REFS = []     # (filled in below the builder: see REFS at the end)
+# what the proportions and details were taken from (public domain, NASA; linked, not copied)
+REFS = [
+	('A spacecraft in assembly: three spherical propellant tanks in its structure', 'https://images.nasa.gov/details/PIA13923'),
+	('A descent stage: spherical fuel tanks on their struts', 'https://images.nasa.gov/details/PIA11426'),
+	('Spherical tanks being instrumented: weld lands, bosses', 'https://images.nasa.gov/details/GRC-1961-C-57509'),
+]
 
 def sizes ():
 	return [{'id': '13', 'title': '1.3 m', 'diameter': D, 'length': L}]
@@ -62,7 +67,7 @@ def build (part, sz, look):
 		part.add (pl.lathe (box if up else box[::-1], n, tiles=k, flip=True), PRIMER, 'frames', smooth=30)
 
 	# the sphere: two hemispheres, a girth land, weld lands about the polar bosses
-	ks = pl.tiles_about (RS * 0.8)
+	ks = 2
 	nr = 16
 	prof = [(RS * math.sin (math.pi * i / nr), ZC - RS * math.cos (math.pi * i / nr)) for i in range (nr + 1)]
 	prof[0] = (0.0, ZC - RS); prof[-1] = (0.0, ZC + RS)
