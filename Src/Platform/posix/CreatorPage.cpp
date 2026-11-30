@@ -159,13 +159,22 @@ void CreatorPage::DrawList (Result &res)
 	const ui::Fonts &f = ui::GetFonts();
 	float bh = ImGui::GetFrameHeight () * 1.5f;
 	ImGui::PushStyleVar (ImGuiStyleVar_FrameRounding, ui::Px (8));
-	if (ui::PrimaryButton (ICON_LC_PLUS "  New ship from a mesh", ImVec2(-FLT_MIN, bh))) {
-		newShip = true;
+	// [impl16] two ways in, each its own button (the dialog can still switch): from parts, from a mesh
+	float hw = (ImGui::GetContentRegionAvail ().x - ImGui::GetStyle ().ItemSpacing.x) * 0.5f;
+	if (ui::PrimaryButton (ICON_LC_BLOCKS "  New ship from parts", ImVec2(hw, bh))) {
+		newShip = true, newFrom = 0;
 		newError.clear ();
 		titleAuto = true;
 	}
-	ImGui::PopStyleVar ();
 	uianchor::SetItem ("creator.new");
+	ImGui::SameLine ();
+	if (ui::SecondaryButton (ICON_LC_BOX "  New ship from a mesh", ImVec2(hw, bh))) {
+		newShip = true, newFrom = 1;
+		newError.clear ();
+		titleAuto = true;
+	}
+	uianchor::SetItem ("creator.new.mesh");
+	ImGui::PopStyleVar ();
 	ImGui::Dummy (ImVec2(0, ui::Px (6)));
 	ui::SearchField ("##cfilter", "Search ships", filter, sizeof(filter));
 	ImGui::Dummy (ImVec2(0, ui::Px (4)));
@@ -199,7 +208,7 @@ void CreatorPage::DrawList (Result &res)
 	}
 	if (!header) {
 		ImGui::Dummy (ImVec2(0, ui::Px (6)));
-		ui::TextDim ("No ships of your own yet: make one from a mesh, or duplicate an example.");
+		ui::TextDim ("No ships of your own yet: make one from parts or from a mesh, or duplicate an example.");
 	}
 	ImGui::Dummy (ImVec2(0, ui::Px (10)));
 	ui::PushFont (f.body, ui::SIZE_SMALL);
@@ -253,7 +262,7 @@ void CreatorPage::DrawPreview (Result &res)
 {
 	const ui::Fonts &f = ui::GetFonts();
 	if (sel >= (int)ships.size()) {
-		ui::TextDim ("Make a ship from a mesh: New ship, on the left.");
+		ui::TextDim ("Make a ship: New ship from parts (or from a mesh), on the left.");
 		return;
 	}
 	const Ship &s = ships[sel];

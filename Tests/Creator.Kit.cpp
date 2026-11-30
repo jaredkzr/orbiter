@@ -1238,6 +1238,10 @@ TEST_CASE ("The tester's staged rocket: its decouplers leave in no step, Fix it 
 	REQUIRE (m.drops.size () == 1);
 	CHECK (m.drops[0].what == "4 boosters and 4 side decouplers");
 	CHECK (m.drops[0].fuel > 0);
+	// (on paper the release step is the first press, before anything burns: no delta-v "until" it)
+	REQUIRE (m.burn.dvBySegment.size () == 3);
+	CHECK (m.burn.dvBySegment[0] < 1.0);
+	CHECK (m.burn.dvBySegment[1] > 100.0);
 	std::vector<vdef::Finding> f;
 	vdef::Validate (d, f);
 	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));

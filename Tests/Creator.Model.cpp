@@ -295,3 +295,19 @@ TEST_CASE ("A rocket with no step releasing the stand is told so", "[creator][im
 	c = RunChecks (d);
 	for (const auto &x : c) CHECK (x.fix != "release-step");
 }
+
+// [impl16] C (11): the tester's flight-3 ship has its tank and an interstage adapter both on the probe's
+// aft node ("tank does not fit inside adapter ... the adapter clears 2.86 m and 2.60 m", read as
+// nonsense). The Guided words say what the adapter expects: an engine inside it
+TEST_CASE ("The adapter's warning says what it expects", "[creator][impl16]")
+{
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Creator/Accept2/flight3.def", d, f));
+	const Check *a = nullptr;
+	std::vector<Check> c = RunChecks (d);
+	for (const auto &x : c) if (x.text.find ("does not fit inside") != std::string::npos) a = &x;
+	REQUIRE (a);
+	CHECK (a->guided.find ("houses an engine") != std::string::npos);
+	CHECK (a->guided.find ("shares node \"aft\" of \"probe\" with \"tank\"") != std::string::npos);
+}

@@ -9,6 +9,8 @@ wait 30
 click @hangar.rail.Flights
 waitfor @flights.row.2
 wait 10
+# [impl16] the build panels (figures, drop test, stance) do not draw over the report
+lua check ("no build panels", oapi.ui_anchor ("hangar.drop") == nil, "the drop test drawn on the Flights page")
 click @flights.row.2
 wait 5
 click @flights.compare.1

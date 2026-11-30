@@ -1264,6 +1264,17 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.Build PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Build.input")
+		# [impl16] staging through the UI: x4 side decouplers, x4 boosters in one click, the steps written
+		# at once (a drop card in Stages), the pod's Delete asks first
+		add_test(
+			NAME "Creator.Staging"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=KitStaging -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.Staging PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Staging.input")
 		# [shape-edit] shape editing (Src/Orbiter/Creator/ShapeEdit.h): a fuselage placed, opened in shape
 		# editing, a section split in, its width handle dragged: mass and hulls change; undo
 		add_test(

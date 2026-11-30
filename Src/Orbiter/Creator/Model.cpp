@@ -448,7 +448,13 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 			char buf[256];
 			if (over > 0.02 || zhi - zlo > len + 0.02) {
 				snprintf (buf, sizeof (buf), "\"%s\" does not fit inside \"%s\": %.2f m across and %.2f m long, the adapter clears %.2f m and %.2f m", in->id.c_str (), ad->id.c_str (), 2 * worstR, zhi - zlo, 2 * r, len);
-				add (Check::WARNING, buf, "parts/" + in->id);
+				// [impl16] what the adapter expects: the part on the node it shares goes inside it
+				char g[640];
+				snprintf (g, sizeof (g), "The interstage adapter \"%s\" shares node \"%s\" of \"%s\" with \"%s\", so \"%s\" has to fit inside it - "
+					"but it is %.2f m across and %.2f m long, and the adapter's inside is %.2f m across and %.2f m long. An interstage adapter houses an engine "
+					"(a vacuum bell): put the engine on that node, inside the adapter, and the tank on another node",
+					ad->id.c_str (), kv.first.second.c_str (), kv.first.first.c_str (), in->id.c_str (), in->id.c_str (), 2 * worstR, zhi - zlo, 2 * r, len);
+				add (Check::WARNING, buf, "parts/" + in->id, "", g);
 			}
 		}
 	}

@@ -21,9 +21,11 @@
 #include "UiTheme.h"
 #include "UiAnchor.h"
 #include "IconsLucide.h"
+#include "VesselAPI.h" // [impl16] (the heading and pitch)
 #include "imgui.h"
 #include "imgui_internal.h"
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 
@@ -105,6 +107,18 @@ void CardDlg::Display ()
 	ImGui::TextUnformatted (L.title.c_str ());
 	ui::PopFont ();
 	if (L.fromRestart) ui::TextDim (ICON_LC_HISTORY "  From a restart point: %s", L.fromWhat.c_str ());
+	if (VESSEL *fv = oapiGetFocusInterface ()) { // [impl16] where the nose points: heading (from north, east 090) and pitch above the horizon
+		const double D = 180.0 / 3.14159265358979;
+		double hd = std::fmod (fv->GetYaw () * D + 360.0, 360.0), pt = fv->GetPitch () * D;
+		char hp[96];
+		snprintf (hp, sizeof (hp), "Heading %03.0f   Pitch %+.0f", hd, pt);
+		ui::PushFont (f.mono, ui::SIZE_SMALL);
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::TEXT_DIM));
+		ImGui::TextUnformatted (hp);
+		ImGui::PopStyleColor ();
+		ui::PopFont ();
+		uianchor::SetItem ("flightcard.attitude");
+	}
 
 	if (!collapsed) {
 		// the goals

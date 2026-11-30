@@ -17,6 +17,7 @@
 #include "UiAnchor.h"
 #include "imgui_internal.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <map>
 
@@ -538,14 +539,19 @@ namespace {
 		ui::BringToFront ();
 		ImGui::PopStyleVar (2);
 		ImGui::PopStyleColor ();
-		std::string name = stages::PartName (h.doc.def, s.askDel);
+		auto the = [&](const std::string &id) { // ("the pod", "tank 2 of 3", "the RCS block")
+			std::string n = stages::PartName (h.doc.def, id);
+			if (n.size () > 1 && !std::isupper ((unsigned char)n[1])) n[0] = (char)std::tolower ((unsigned char)n[0]);
+			return n.find (" of ") == std::string::npos ? "the " + n : n;
+		};
+		std::string name = the (s.askDel);
 		ui::PushFont (f.strong, ui::SIZE_TITLE);
 		ImGui::Text ("Remove %s and %d more parts?", name.c_str (), s.askCount - 1);
 		ui::PopFont ();
 		ImGui::PushTextWrapPos (0);
 		ui::TextDim ("Everything that hangs from it goes with it. Ctrl+Z brings it back.");
 		if (!s.askRoot.empty ())
-			ui::TextDim ("Or keep the rest: %s becomes the ship's first part, and only %s goes%s.", stages::PartName (h.doc.def, s.askRoot).c_str (), name.c_str (),
+			ui::TextDim ("Or keep the rest: %s becomes the ship's first part, and only %s goes%s.", the (s.askRoot).c_str (), name.c_str (),
 				s.askKeep > 1 ? (" with what is fixed to it (" + std::to_string (s.askKeep) + " parts)").c_str () : "");
 		ImGui::PopTextWrapPos ();
 		ImGui::Dummy (ImVec2(0, ui::Px (10)));

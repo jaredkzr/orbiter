@@ -108,7 +108,7 @@ void HangarDlg::Display ()
 	stages::DrawRail (lay);
 	if (stages::GetBench () == stages::SYSTEMS) { DrawOutliner (); DrawInspector (); }
 	else stages::DrawBench (lay);
-	if (stages::GetBench () != stages::COCKPIT) { // [cockpit] (its bench covers the view)
+	if (stages::GetBench () != stages::COCKPIT && stages::GetBench () != stages::FLIGHTS) { // [cockpit] (its bench covers the view); [impl16] (the Flights report's header under them)
 		DrawFigures ();
 		DrawHoldBar ();
 		DrawViewBar (); // [m0]
@@ -556,6 +556,12 @@ void HangarDlg::DrawFly ()
 		else if (ok) ImGui::Text (ICON_LC_ROCKET "  On the pad the launch stand holds it until Space runs the first step, \"%s\". Then the throttle (Ctrl+Num+) lifts it off. Checks: Fix it adds a step \"Release from the stand\" before it.", first.c_str ());
 		else ImGui::Text (ICON_LC_TRIANGLE_ALERT "  On the pad the launch stand holds it until Space - but Space's first step is \"%s\": it runs on the pad. Checks: Fix it adds a release step first.", first.c_str ());
 		ImGui::PopStyleColor ();
+		ImGui::PopTextWrapPos ();
+	}
+	if (flyWhere == 2 || flyWhere == 4 || (flyWhere == 0 && h.env != ORBIT)) { // [impl16] to orbit: east
+		ImGui::PushTextWrapPos (w - ui::Px (20));
+		ui::TextDim (ICON_LC_COMPASS "  To reach orbit, pitch over towards the east (heading 090) as it climbs; the test-flight card shows its heading and pitch. "
+			"On a rocket standing upright, which key tips it east depends on how it is rolled: if pitch tips it the wrong way, use the yaw keys.");
 		ImGui::PopTextWrapPos ();
 	}
 	ui::SectionHeader ("Fuel");

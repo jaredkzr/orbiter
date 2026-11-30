@@ -330,6 +330,13 @@ static void RunBurn (Model &m)
 			const auto &st = m.steps[next];
 			bool knowable = s.Knowable (autoX[next]);
 			if (knowable && s.True (autoX[next], s.tank, next)) { run (next); continue; }
+			// [impl16] a step that only releases the launch stand (or waits): the pilot's first press,
+			// before anything burns on paper
+			if (!knowable && s.t <= 0) {
+				bool only = !st.effects.empty ();
+				for (const auto &e : st.effects) if (e.op != "release" && e.op != "wait") only = false;
+				if (only) { run (next); continue; }
+			}
 			// [impl13] a Stage-key step that drops parts with engines on them runs when those engines
 			// are spent (as a pilot drops spent boosters), the rest still burning
 			if (!knowable && !burning.empty ()) {

@@ -14,6 +14,7 @@ click @hangar.fly.go
 
 # flight 1: off the pad, then Start over
 waitfor @flightcard.startover
+waitfor @flightcard.attitude
 wait 400
 lua function ship () return vessel.get_focusinterface () end
 lua check ("lifted off", ship ():get_flightstatus () % 2 == 0, "still on the pad")

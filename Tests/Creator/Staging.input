@@ -1,0 +1,92 @@
+# [impl16] Staging built through the UI (the second acceptance playtest: decouplers placed in the
+# hangar made no stages, "This ship is one vessel"; x4 boosters went on one at a time; the pod's
+# Delete took the whole ship without asking). A new ship from parts on the pad: pod, a 3.0 m tank,
+# an engine; x4 side decouplers on the tank's hull; one booster held (Shift+click) and clicked on
+# one decoupler's outer node: four boosters. The steps are written at once (release the stand,
+# drop the boosters): Stages shows the drop's card. Delete on the pod asks first (it would take
+# 10 more parts) and offers "Only the pod"; Cancel keeps them.
+timeout 60
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text KitStaging
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+
+waitfor @build.tab.parts
+wait 60
+lua function ship () return vessel.get_focusinterface () end
+lua function def () local f = io.open ("TestVessels/KitStaging/vessel.def", "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+click @build.tile.Stock/pod
+wait 40
+click @build.tile.Stock/tank
+wait 40
+move @build.node.pod.aft
+wait 20
+click @build.node.pod.aft
+wait 40
+click @build.tile.Stock/engine_kero_l
+wait 60
+lua check ("three parts", ship ():get_partcount () == 3, string.format ("%d parts", ship ():get_partcount ()))
+
+# x4 side decouplers on the tank's hull
+click @build.cat.Structure
+wait 3
+click @build.tile.Stock/decoupler_side
+wait 5
+click @build.sym.x4
+wait 5
+move @build.part.tank
+wait 20
+click @build.part.tank
+wait 40
+lua check ("decouplers x4", ship ():get_partcount () == 7, string.format ("%d parts", ship ():get_partcount ()))
+
+# a booster held (Shift+click), on one decoupler's outer node: one on each
+click @build.cat.Engines
+wait 3
+keydown Left Shift
+click @build.tile.Stock/solid
+keyup Left Shift
+wait 5
+click @build.sym.Single
+wait 5
+move @build.node.decoupler.side
+wait 20
+click @build.node.decoupler.side
+wait 60
+lua check ("boosters x4", ship ():get_partcount () == 11, string.format ("%d parts after one click", ship ():get_partcount ()))
+
+# Save: the steps written from the decouplers
+click @hangar.save
+wait 80
+lua local d = def (); check ("release step", d:find ('"release": "stand"') ~= nil, "no step releases the stand")
+lua local d = def (); check ("drop step", d:find ('"label": "Drop the boosters"') ~= nil, "no step drops the boosters")
+
+# Stages: the drop's card
+click @hangar.rail.Stages
+waitfor @hangar.drop.1
+wait 10
+
+# the pod's Delete asks first
+click @hangar.rail.Build
+waitfor @build.tab.assembly
+click @build.tab.assembly
+wait 5
+click @build.tree.pod
+wait 5
+key Delete
+waitfor @build.delete.reroot
+wait 5
+click @build.delete.cancel
+wait 20
+lua check ("cancelled", ship ():get_partcount () == 11, string.format ("%d parts after Cancel", ship ():get_partcount ()))
+exit
