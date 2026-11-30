@@ -314,7 +314,7 @@ def mats():
         chrome=lambda: M('bright_nickel', (0.74, 0.73, 0.70), 1.0, 0.22, scan='Metal011', tile=30.0, tint=0.3, relief=0.003, rough_scan=0.3, scratch=0.6, dust=0.4),
         zinc=lambda: M('zinc_plate', (0.60, 0.61, 0.62), 1.0, 0.42, scan='Metal038', tile=24.0, tint=0.5, relief=0.006, rough_scan=0.5, scratch=0.4, dust=0.5),
         alu=lambda: M('satin_aluminium', (0.66, 0.67, 0.68), 1.0, 0.42, scan='Metal009', tile=30.0, tint=0.5, relief=0.005, rough_scan=0.5, scratch=0.5, dust=0.3),
-        red=lambda: M('guard_red', (0.50, 0.016, 0.014), 0.0, 0.15, scan='Plastic013A', tile=30.0, tint=0.3, relief=0.006, rough_scan=0.5, scratch=0.6, dust=0.6, chips=0.5 if VARIANT else 0.0, under=(0.6, 0.6, 0.6)),
+        red=lambda: M('guard_red', (0.50, 0.016, 0.014), 0.0, 0.15, scan='Plastic013A', tile=30.0, tint=0.3, relief=0.006, rough_scan=0.5, scratch=0.6, dust=0.6, chips=0.07 if VARIANT else 0.0, under=(0.6, 0.6, 0.6)),     # (a chip or two on the used one: wear stays subtle)
         white=lambda: M('white_paint', (0.78, 0.78, 0.74), 0.0, 0.70, scan='Paint004', tile=30.0, tint=0.4, relief=0.01, rough_scan=0.5, dust=0.4),
         lume=lambda: M('lume_paint', (0.80, 0.86, 0.70), 0.0, 0.70, scan='Paint004', tile=30.0, tint=0.4, relief=0.02, rough_scan=0.5),
         yellow=lambda: M('yellow_paint', (0.80, 0.50, 0.03), 0.0, 0.70, scan='Paint004', tile=30.0, tint=0.4, relief=0.01, rough_scan=0.5, dust=0.4),
