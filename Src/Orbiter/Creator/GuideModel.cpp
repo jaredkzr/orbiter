@@ -124,7 +124,15 @@ std::vector<Step> Steps (const VesselDef &def, const kit::Catalogue *cat, const 
 
 int Current (const std::vector<Step> &steps)
 {
-	for (size_t i = 0; i < steps.size (); i++) if (!steps[i].done && !steps[i].skipped) return (int)i;
+	// [impl18] an optional step does not hold the guide up once the ship has flown (its "fly" step, after it,
+	// met): the card moves on (the tester's stayed on "Something to stand on (optional)" through five
+	// flights). Before that it comes in its turn, with Skip on the card's line
+	for (size_t i = 0; i < steps.size (); i++) {
+		if (steps[i].done || steps[i].skipped) continue;
+		bool passed = false;
+		if (steps[i].optional) for (size_t j = i + 1; j < steps.size (); j++) if (steps[j].done && (steps[j].id == "fly" || steps[j].id == "again")) passed = true;
+		if (!passed) return (int)i;
+	}
 	return -1;
 }
 

@@ -253,6 +253,10 @@ namespace {
 		State &s = S();
 		const ui::Fonts &f = ui::GetFonts ();
 		if (!stages::Full () && s.catAuto && !s.inHand) s.category = GuideCategory ();
+		// [impl18] a tile is picked by a press and release on it, when it was already under the mouse the frame
+		// before the press (a press alone took whatever tile had just moved under the mouse - the bin
+		// changes as the guide moves on, an undo moves it back: a lander cabin for a tank)
+		static std::string prevHover, curHover, pressedOn;
 		// the categories, in the bin's order
 		std::vector<std::string> cats;
 		for (const kit::Type *t : Sorted ()) if (std::find (cats.begin (), cats.end (), t->category) == cats.end ()) cats.push_back (t->category);
@@ -293,15 +297,18 @@ namespace {
 			if (col) ImGui::SameLine ();
 			ImGui::PushID (t.Key ().c_str());
 			ImVec2 p0 = ImGui::GetCursorScreenPos ();
-			ImGui::InvisibleButton ("##tile", ImVec2(tw, th));
+			bool clicked = ImGui::InvisibleButton ("##tile", ImVec2(tw, th));
 			bool hov = ImGui::IsItemHovered ();
 			bool held = s.inHand && s.hand.type == t.Key ();
-			if (ImGui::IsItemClicked ()) Pick (t.Key (), ImGui::GetIO ().KeyShift);
+			if (hov) curHover = t.Key ();
+			if (ImGui::IsItemActivated ()) pressedOn = prevHover == t.Key () ? t.Key () : std::string (); // [impl18]
+			if (clicked && pressedOn == t.Key ()) Pick (t.Key (), ImGui::GetIO ().KeyShift);
 			uianchor::SetItem (("build.tile." + t.Key ()).c_str());
 			if (hov) {
 				std::string tip = t.title + " (" + t.kit + " kit, version " + std::to_string (t.version) + ")\nSizes:";
 				for (const kit::Size &z : t.sizes) tip += "  " + z.title;
 				tip += t.surface == "attach" ? "\nClick: in hand, then click on a hull" : "\nClick: it goes where it fits (Shift+click: hold it)";
+				if (kit::IsHollow (t)) tip += "\nAn interstage adapter goes on the engine: on the node the engine hangs from, the engine inside it"; // [impl18]
 				ImGui::SetTooltip ("%s", tip.c_str());
 			}
 			ImDrawList *dl = ImGui::GetWindowDrawList ();
@@ -344,6 +351,7 @@ namespace {
 		}
 		if (!any) ui::TextDim (Cat ().Empty () ? "No parts kit is installed (Parts/)." : "No part matches.");
 		ui::ScrollFade ();
+		prevHover = curHover, curHover.clear (); // [impl18]
 		ImGui::EndChild ();
 	}
 
@@ -507,6 +515,12 @@ namespace {
 		if (group.size () > 1) what += ". In symmetry: " + std::to_string (group.size ()) + " parts change together";
 		if (!pp->parent.empty ()) what += ". Hangs from " + pp->parent + (pp->attachNode.empty () ? std::string (" (on its surface)") : ": " + pp->attachNode);
 		Note (what + ".");
+		if (t && kit::IsHollow (*t)) { // [impl18] where an interstage adapter goes
+			std::string inside;
+			for (const vdef::Part &q : d.parts) if (q.id != pp->id && q.parent == pp->parent && !q.attachNode.empty () && q.attachNode == pp->attachNode) inside = q.id;
+			Note (inside.empty () ? "An interstage adapter goes on the engine: on the node the engine hangs from, with the engine inside it. Nothing is inside this one yet."
+				: "An interstage adapter goes on the engine: it shares node " + pp->attachNode + " of " + pp->parent + " with " + inside + ", which sits inside it. The next stage goes on its lower node.");
+		}
 		if (t) if (std::string en = EngineNote (*t, JStr (Kit (src), "size")); !en.empty ()) Note (en); // [m2a]
 		if (kit::IsShapePart (d, s.sel)) { // [shape-edit] into shape editing
 			if (ui::PrimaryButton (ICON_LC_PEN_TOOL "  Edit shape (E)", ImVec2(-FLT_MIN, 0))) shapeedit::Enter (vdef::DataOf (d, *pp).id);

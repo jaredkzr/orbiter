@@ -1663,3 +1663,94 @@ TEST_CASE ("Kestrel: tanks named by their parts and what they hold", "[impl18]")
 	CHECK (stages::TankName (d, "nope") == "nope");
 }
 
+// [impl18] (14) Deleting a mid-stack tank took everything below it ("Remove all 10"). "Only this part": the
+// stack under it joins the part above where the nodes fit; what is fixed to it goes with it
+TEST_CASE ("Kestrel: a tank in the middle of the stack removed alone, the stack joined up", "[impl18]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	size_t n0 = d.parts.size ();
+	auto zOf = [&](const vdef::VesselDef &x, const std::string &id) { const vdef::Part *p = x.FindPart (id); return vdef::PlacementOf (x, *p).pos[2]; };
+	double decZ = zOf (d, "decoupler"), adZ = zOf (d, "adapter");
+	std::string err;
+	// the upper tank: its engine and its four bottles go with it; the adapter (and all below) joins the pod's decoupler
+	std::vector<std::string> gone = kit::RemoveOnly (d, c, "tank", &err);
+	INFO (err);
+	REQUIRE (!gone.empty ());
+	CHECK (std::find (gone.begin (), gone.end (), "engine") != gone.end ());
+	CHECK (std::find (gone.begin (), gone.end (), "bottle3") != gone.end ());
+	CHECK (d.parts.size () == n0 - gone.size ());
+	CHECK (d.parts.size () == n0 - 6);
+	REQUIRE (d.FindPart ("adapter"));
+	CHECK (d.FindPart ("adapter")->parent == "decoupler");
+	CHECK (d.FindPart ("solid") != nullptr);
+	CHECK (zOf (d, "adapter") > adZ + 10.0); // (moved up by the tank's 12 m)
+	CHECK (zOf (d, "adapter") < decZ);
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+	// the first part, or one with nothing under it by a node: not offered
+	vdef::VesselDef e = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	CHECK (kit::RemoveOnly (e, c, "pod", &err).empty ());
+	CHECK (kit::RemoveOnly (e, c, "bottle", &err).empty ());
+}
+
+// [impl18] (14) A plain click puts the part under the part selected (or placed last) when that one is on the axis
+TEST_CASE ("A part clicked in the bin goes under the selected stack part", "[impl18]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d;
+	d.className = "Click";
+	std::string err;
+	REQUIRE (kit::AddPart (d, c, { "Stock/pod", "20", "", "pod" }, kit::Attach (), &err) == "pod");
+	kit::Attach a;
+	REQUIRE (kit::Suggest (d, c, { "Stock/tank", "20x08" }, a));
+	REQUIRE (kit::AddPart (d, c, { "Stock/tank", "20x08", "", "tank" }, a, &err) == "tank");
+	// side decouplers on the tank, boosters on them: free nodes pointing down at the side too
+	kit::Attach s;
+	s.mode = kit::Attach::SURFACE, s.parent = "tank", s.pos = Vec3{ 1.0, 0, 2.0 }, s.normal = Vec3{ 1, 0, 0 };
+	auto decs = kit::AddParts (d, c, { "Stock/decoupler_side", "m" }, s, 2, false, &err);
+	REQUIRE (decs.size () == 2);
+	kit::Attach n;
+	n.mode = kit::Attach::NODE, n.parent = decs[0], n.parentNode = "side";
+	auto b = kit::AddParts (d, c, { "Stock/solid", "13x10" }, n, 1, false, &err);
+	REQUIRE (b.size () == 2);
+	kit::Attach x;
+	REQUIRE (kit::Suggest (d, c, { "Stock/decoupler", "20" }, x, "tank"));
+	CHECK (x.parent == "tank");
+	CHECK (x.parentNode == "aft");
+	// a booster selected is at the side: not taken as "under it"
+	kit::Attach y;
+	REQUIRE (kit::Suggest (d, c, { "Stock/decoupler", "20" }, y, b[0]));
+	CHECK (y.parent == "tank");
+	// the pod selected: its free node points up, so the stack still grows down
+	kit::Attach z;
+	REQUIRE (kit::Suggest (d, c, { "Stock/decoupler", "20" }, z, "pod"));
+	CHECK (z.parent == "tank");
+}
+
+// [impl18] (18) The guide card stayed on "Step 4 of 9: Something to stand on (optional)" through all five
+// flights. An optional step is passed once the ship meets a step after it
+TEST_CASE ("Kestrel: the guide moves past an optional step the ship went beyond", "[impl18][guided]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel1.def");
+	guide::Facts f;
+	f.twr = 1.9, f.flights = 5, f.staged = true;
+	auto st = guide::Steps (d, &c, f);
+	auto ids = Ids (st);
+	REQUIRE (std::find (ids.begin (), ids.end (), "stand") != ids.end ());
+	CHECK (!StepOf (st, "stand").done);
+	CHECK (StepOf (st, "fly").done);
+	int cur = guide::Current (st);
+	if (cur >= 0) {
+		INFO (st[cur].id);
+		CHECK (st[cur].id != "stand");
+	}
+	// on a new ship with nothing after it met yet, the optional step still comes in its turn
+	guide::Facts g;
+	g.twr = 1.1;
+	vdef::VesselDef p = Pilot ();
+	auto sp = guide::Steps (p, &c, g);
+	CHECK (sp[guide::Current (sp)].id == "push");
+}

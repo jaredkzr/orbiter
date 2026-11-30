@@ -1276,6 +1276,17 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.Staging PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Staging.input")
+		# [impl18] plain clicks place a decoupler under the tank placed last; a mid-stack tank's Delete offers
+		# "Only this part" and the stack joins up
+		add_test(
+			NAME "Creator.Placement"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=KitPlace -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.Placement PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Placement.input")
 		# [shape-edit] shape editing (Src/Orbiter/Creator/ShapeEdit.h): a fuselage placed, opened in shape
 		# editing, a section split in, its width handle dragged: mass and hulls change; undo
 		add_test(

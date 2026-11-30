@@ -1,0 +1,64 @@
+# [impl18] Placing parts by plain clicks and taking one out of the middle (the third acceptance playtest:
+# a plain click put the decoupler between the pod and the tank, and deleting a mid-stack tank took
+# everything below it). A new ship from parts on the pad: pod, tank, then a decoupler by a plain click
+# goes under the tank (the part placed last), a second tank under the decoupler, an engine under it.
+# The first tank's Delete asks, with "Only this part": the decoupler and all below join the pod.
+timeout 60
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text KitPlace
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+
+waitfor @build.tab.parts
+wait 60
+lua function ship () return vessel.get_focusinterface () end
+lua function def () local f = io.open ("TestVessels/KitPlace/vessel.def", "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+lua function hangs (id, on) local d = def (); local i = d:find ('"id": "' .. id .. '"', 1, true); if not i then return false end local j = d:find ('"to": "', i, true); return j ~= nil and d:sub (j + 7, j + 6 + #on + 1) == on .. '"' end
+click @build.tile.Stock/pod
+wait 40
+click @build.tile.Stock/tank
+wait 40
+click @build.cat.Structure
+wait 5
+click @build.tile.Stock/decoupler
+wait 40
+click @build.cat.Tanks
+wait 5
+click @build.tile.Stock/tank
+wait 40
+click @build.cat.Engines
+wait 5
+click @build.tile.Stock/engine_kero_l
+wait 60
+lua check ("five parts", ship ():get_partcount () == 5, string.format ("%d parts", ship ():get_partcount ()))
+click @hangar.save
+wait 80
+lua check ("decoupler under the tank", hangs ("decoupler", "tank"), "the decoupler does not hang from the tank")
+lua check ("second tank under the decoupler", hangs ("tank2", "decoupler"), "tank2 does not hang from the decoupler")
+
+# the first tank alone: Delete asks, "Only this part" joins the decoupler to the pod
+click @build.tab.assembly
+wait 5
+click @build.tree.tank
+wait 5
+key Delete
+waitfor @build.delete.only
+wait 5
+click @build.delete.only
+wait 60
+lua check ("only the tank", ship ():get_partcount () == 4, string.format ("%d parts after Only this part", ship ():get_partcount ()))
+click @hangar.save
+wait 80
+lua check ("joined", hangs ("decoupler", "pod"), "the decoupler does not hang from the pod")
+lua check ("still under", hangs ("tank2", "decoupler"), "tank2 left the decoupler")
+exit

@@ -43,7 +43,8 @@ namespace guide {
 	/// The steps for this ship, in order (a ship built from kit parts, or one
 	/// made from a mesh); the optional ones appear when the ship calls for them
 	std::vector<Step> Steps (const vdef::VesselDef &def, const kit::Catalogue *cat, const Facts &f);
-	/// The step to do now (-1: all done or skipped)
+	/// The step to do now (-1: all done or skipped): [impl18] an optional step is passed once the ship has
+	/// flown (the "fly" step after it met)
 	int Current (const std::vector<Step> &steps);
 	/// The guide's name for this ship ("Building from parts", "A ship from a mesh")
 	std::string Title (const vdef::VesselDef &def, const kit::Catalogue *cat);

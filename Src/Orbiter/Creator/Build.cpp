@@ -150,7 +150,7 @@ namespace {
 					s.cand.parent = f.part, s.cand.parentNode = f.node;
 					s.cand.roll = s.roll;
 					s.candValid = true;
-					s.candText = "Snaps to " + f.part + ": " + f.node;
+					s.candText = "Snaps to " + f.part + ": " + f.node + (f.occupant.empty () ? std::string () : ", around " + f.occupant); // [impl18]
 				}
 			}
 		if (s.candValid) return;
@@ -176,7 +176,7 @@ namespace {
 		}
 		// else where it goes by itself
 		kit::Attach a;
-		if (kit::Suggest (d, Cat (), s.hand, a)) {
+		if (kit::Suggest (d, Cat (), s.hand, a, s.sel)) { // [impl18] (under the part selected or placed last)
 			a.roll = s.roll;
 			s.cand = a, s.candValid = true;
 			s.candText = "Goes under " + a.parent + ": " + a.parentNode + " (or point at another node)";
@@ -241,17 +241,22 @@ namespace {
 			}
 		}
 
-		// the free nodes (those the part in hand fits brighter)
-		for (const kit::FreeNode &f : kit::FreeNodes (d, Cat ())) {
+		// the free nodes (those the part in hand fits brighter); [impl18] a node grows under the mouse, and with
+		// an interstage adapter in hand the nodes an engine hangs from show too ("on the engine")
+		const kit::Type *ht = s.inHand ? Cat ().Find (s.hand.type) : nullptr;
+		bool hollow = ht && kit::IsHollow (*ht);
+		for (const kit::FreeNode &f : kit::FreeNodes (d, Cat (), hollow)) {
+			if (hollow && !kit::NodeAccepts (f, true)) continue;
 			ImVec2 sp;
 			if (!v.Project (V(f.pos) - cg, sp)) continue;
 			bool on = s.inHand && s.candValid && s.cand.mode == kit::Attach::NODE && s.cand.parent == f.part && s.cand.parentNode == f.node;
-			float r = ui::Px (on ? 8 : 5);
-			dl->AddCircleFilled (sp, r, ui::Col32 (on ? ui::ACCENT : ui::TEXT, on ? 0.9f : 0.35f), 16);
+			float dx = sp.x - mp.x, dy = sp.y - mp.y;
+			bool hov = overView && dx * dx + dy * dy < ui::Px (16) * ui::Px (16);
+			float r = ui::Px (on || hov ? 9 : s.inHand ? 6 : 5);
+			dl->AddCircleFilled (sp, r, ui::Col32 (on || hov ? ui::ACCENT : ui::TEXT, on ? 0.9f : hov ? 0.75f : 0.35f), 16);
 			dl->AddCircle (sp, r + ui::Px (2), ui::Col32 (ui::WINDOW, 0.8f), 16, 1.5f);
 			uianchor::Set (("build.node." + f.part + "." + f.node).c_str(), sp.x, sp.y);
-			float dx = sp.x - mp.x, dy = sp.y - mp.y;
-			if (!s.inHand && dx * dx + dy * dy < ui::Px (14) * ui::Px (14) && overView)
+			if (!s.inHand && hov)
 				Label (dl, ImVec2(sp.x + ui::Px (12), sp.y), ui::Col32 (ui::TEXT), ("Free node: " + f.part + " " + f.node).c_str());
 		}
 		ui::PopFont ();
@@ -298,7 +303,7 @@ void Pick (const std::string &type, bool hold)
 	s.hand.type = type;
 	s.roll = 0;
 	kit::Attach a;
-	if (!hold && kit::Suggest (h.doc.def, Cat (), s.hand, a)) { // (where it goes by itself: placed at once, alone)
+	if (!hold && kit::Suggest (h.doc.def, Cat (), s.hand, a, s.sel)) { // (where it goes by itself: placed at once, alone; [impl18] under the part selected or placed last)
 		s.inHand = true;
 		int keep = s.sym;
 		s.sym = 0;
@@ -308,7 +313,7 @@ void Pick (const std::string &type, bool hold)
 	}
 	s.inHand = true;
 	G().key.clear ();
-	Say ("In hand: " + t->title + ". Click to place it; Esc puts it back");
+	Say ("In hand: " + t->title + (kit::IsHollow (*t) ? ": it goes on the engine (the node the engine hangs from)" : std::string ()) + ". Click to place it; Esc puts it back"); // [impl18]
 }
 
 bool Place (const kit::Attach &at)
@@ -373,16 +378,32 @@ namespace {
 	}
 }
 
-void RemoveSelected (bool confirm, bool reroot)
+void RemoveSelected (bool confirm, bool reroot, bool only)
 {
 	State &s = S();
 	Hangar &h = H();
 	if (s.sel.empty () || !h.doc.def.FindPart (s.sel) || h.doc.readOnly) return;
 	std::vector<std::string> group = kit::SymGroup (h.doc.def, s.sel);
+	if (only) { // [impl18] the part alone, the stack joined again under it
+		std::string err;
+		std::vector<std::string> gone = kit::RemoveOnly (h.doc.def, Cat (), s.sel, &err);
+		s.askDel.clear ();
+		if (gone.empty ()) { Say ("Not removed alone: " + err, true); return; }
+		Say ("Removed " + s.sel + (gone.size () > 1 ? " and " + std::to_string (gone.size () - 1) + " part(s) fixed to it" : std::string ()) + "; the parts below joined up");
+		s.sel.clear ();
+		Edited ();
+		return;
+	}
 	if (!confirm) { // [impl16] more than three others go with it: asked first
 		int n = Gone (h.doc.def, group);
-		if (n > 4) {
+		int alone = 0;
+		if (group.size () == 1) { // [impl18] (a part in the middle of the stack: "Only this part", asked whenever it is offered)
+			vdef::VesselDef c = h.doc.def;
+			alone = (int)kit::RemoveOnly (c, Cat (), s.sel).size ();
+		}
+		if (n > 4 || (alone > 0 && alone < n)) {
 			s.askDel = s.sel, s.askCount = n, s.askRoot.clear (), s.askKeep = 0;
+			s.askOnly = alone < n ? alone : 0;
 			const vdef::Part *p = h.doc.def.FindPart (s.sel);
 			if (p && p->parent.empty () && group.size () == 1) {
 				s.askRoot = NextRoot (h.doc.def, s.sel);
@@ -546,7 +567,8 @@ namespace {
 		};
 		std::string name = the (s.askDel);
 		ui::PushFont (f.strong, ui::SIZE_TITLE);
-		ImGui::Text ("Remove %s and %d more parts?", name.c_str (), s.askCount - 1);
+		if (s.askCount > 1) ImGui::Text ("Remove %s and %d more parts?", name.c_str (), s.askCount - 1);
+		else ImGui::Text ("Remove %s?", name.c_str ());
 		ui::PopFont ();
 		ImGui::PushTextWrapPos (0);
 		ui::TextDim ("Everything that hangs from it goes with it. Ctrl+Z brings it back.");
@@ -555,7 +577,10 @@ namespace {
 				s.askKeep > 1 ? (" with what is fixed to it (" + std::to_string (s.askKeep) + " parts)").c_str () : "");
 		ImGui::PopTextWrapPos ();
 		ImGui::Dummy (ImVec2(0, ui::Px (10)));
-		int nb = s.askRoot.empty () ? 2 : 3;
+		if (s.askOnly > 0)
+			ui::TextDim ("Or only %s%s: the parts below it join the part above.", name.c_str (),
+				s.askOnly > 1 ? (" with what is fixed to it (" + std::to_string (s.askOnly) + " parts)").c_str () : "");
+		int nb = 2 + (s.askRoot.empty () ? 0 : 1) + (s.askOnly > 0 ? 1 : 0);
 		float bh = ImGui::GetFrameHeight () * 1.4f, sp = ImGui::GetStyle().ItemSpacing.x;
 		float bw = (ImGui::GetContentRegionAvail().x - (nb - 1) * sp) / nb;
 		if (ui::SecondaryButton ("Cancel", ImVec2(bw, bh))) s.askDel.clear ();
@@ -566,6 +591,11 @@ namespace {
 			if (!k.empty ()) k[0] = (char)std::tolower ((unsigned char)k[0]);
 			if (ui::SecondaryButton (("Only the " + k).c_str (), ImVec2(bw, bh))) { s.sel = s.askDel; RemoveSelected (true, true); }
 			uianchor::SetItem ("build.delete.reroot");
+		}
+		if (s.askOnly > 0) { // [impl18]
+			ImGui::SameLine ();
+			if (ui::SecondaryButton ("Only this part", ImVec2(bw, bh))) { s.sel = s.askDel; RemoveSelected (true, false, true); }
+			uianchor::SetItem ("build.delete.only");
 		}
 		ImGui::SameLine ();
 		if (ui::PrimaryButton (("Remove all " + std::to_string (s.askCount)).c_str (), ImVec2(bw, bh))) { s.sel = s.askDel; RemoveSelected (true, false); }

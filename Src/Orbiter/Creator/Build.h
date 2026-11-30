@@ -73,6 +73,7 @@ namespace build {
 		int askCount = 0;             // how many parts would go
 		std::string askRoot;          // the part that could become the first one instead ("" none)
 		int askKeep = 0;              // how many would go with the re-root
+		int askOnly = 0;              // [impl18] "Only this part": how many go (the part and what is fixed to it; 0: not offered)
 	};
 	State &S ();
 	/// The symmetry modes' labels and what they make
@@ -88,7 +89,7 @@ namespace build {
 	/// Remove the selected part (its symmetry too) and what hangs from it; [impl16] more than three
 	/// other parts: asked first (confirm: removed now; reroot: the first part removed alone, the
 	/// next part the ship's first)
-	void RemoveSelected (bool confirm = false, bool reroot = false);
+	void RemoveSelected (bool confirm = false, bool reroot = false, bool only = false); // ([impl18] only: kit::RemoveOnly)
 
 } // namespace build
 } // namespace creator

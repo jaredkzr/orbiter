@@ -169,8 +169,14 @@ void Draw (const stages::Layout &l)
 		ImGui::SameLine (0, ui::Px (10));
 		if (cur >= 0) ImGui::Text ("Step %d of %d: %s", cur + 1, (int)steps.size (), steps[cur].title.c_str ());
 		else ImGui::TextUnformatted ("All done: fly, tune, fly again");
-		ImGui::SameLine (ImGui::GetContentRegionMax ().x - ui::Px (70));
+		bool opt = cur >= 0 && steps[cur].optional; // [impl18] (an optional step: skipped from the line too)
+		ImGui::SameLine (ImGui::GetContentRegionMax ().x - ui::Px (opt ? 136 : 70));
 		ImGui::SetCursorPosY (ImGui::GetCursorPosY () - ui::Px (4));
+		if (opt) {
+			if (ui::SecondaryButton ("Skip")) { std::string id = steps[cur].id; Edit ([&](vdef::VesselDef &d) { guide::Skip (d, id); }); }
+			uianchor::SetItem ("guide.skipline");
+			ImGui::SameLine ();
+		}
 		if (ui::SecondaryButton ("Show")) { if (home) s.collapsed = false; else s.expanded = true; }
 		uianchor::SetItem ("guide.show");
 		ImGui::End ();

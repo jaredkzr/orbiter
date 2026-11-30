@@ -1931,6 +1931,18 @@ bool NodesFit (const std::string &a, const std::string &b)
 
 bool Suggest (const VesselDef &def, const Catalogue &cat, const NewPart &np, Attach &at)
 {
+	return Suggest (def, cat, np, at, std::string ());
+}
+
+bool Suggest (const VesselDef &def, const Catalogue &cat, const NewPart &np, Attach &at, const std::string &prefer0)
+{
+	// [impl18] (the preferred part only when it is on the ship's axis: not a booster at the side)
+	std::string prefer = prefer0;
+	if (const Part *pp = prefer.empty () ? nullptr : def.FindPart (prefer)) {
+		Placement pl = vdef::PlacementOf (def, *pp);
+		Vec3 c = pl.Apply (vdef::DataOf (def, *pp).cg.value_or (Vec3{ 0, 0, 0 }));
+		if (std::hypot (c[0], c[1]) > 0.1) prefer.clear ();
+	} else prefer.clear ();
 	const Type *t = cat.Find (np.type);
 	if (!t) return false;
 	if (def.parts.empty ()) { at = Attach (); return true; }
@@ -1952,7 +1964,7 @@ bool Suggest (const VesselDef &def, const Catalogue &cat, const NewPart &np, Att
 			if (std::fabs (Num (n, "size") - f.size) > 0.01 && !(kind == "side" && f.kind == "side")) continue; // [m2a] (side nodes are no rings: any size meets)
 			Vec3 nd = Unit (V3 (n.value ("dir", json ()), Vec3{ 0, 0, 1 }));
 			double upright = -Dot (nd, f.dir);          // (1: no turn)
-			double score = 10 * upright - f.dir[2];
+			double score = 10 * upright - f.dir[2] + (!prefer.empty () && f.part == prefer && f.dir[2] < -0.5 ? 5.0 : 0.0); // [impl18] (under it)
 			if (score > best) {
 				best = score, any = true;
 				at = Attach ();
@@ -2304,6 +2316,59 @@ bool Reroot (VesselDef &def, const Catalogue &cat, const std::string &part, std:
 	def.parts = std::move (order);
 	Rewire (def, cat);
 	return true;
+}
+
+// [impl18] "Only this part"
+std::vector<std::string> RemoveOnly (VesselDef &def, const Catalogue &cat, const std::string &part, std::string *err)
+{
+	auto fail = [&](const std::string &m) { if (err) *err = m; return std::vector<std::string> (); };
+	const Part *p = def.FindPart (part);
+	if (!p) return fail ("no part " + part);
+	if (p->parent.empty ()) return fail ("it is the ship's first part");
+	if (!p->mirrorOf.empty ()) return fail ("a mirror image goes with its twin");
+	const Part *a = def.FindPart (p->parent);
+	if (!a) return fail ("its parent is missing");
+	const std::string above = a->id, aboveNode = p->attachNode;
+	// the part under it: on one of its nodes, the one with most below it
+	auto countBelow = [&](const std::string &id) {
+		std::vector<std::string> l{ id };
+		for (size_t k = 0; k < l.size (); k++) for (const Part &q : def.parts) if (q.parent == l[k]) l.push_back (q.id);
+		return l.size ();
+	};
+	std::string below;
+	size_t most = 0;
+	for (const Part &c : def.parts)
+		if (c.parent == part && !c.attachNode.empty () && !c.attachAt.empty () && c.mirrorOf.empty ()) {
+			size_t n = countBelow (c.id);
+			if (n > most) most = n, below = c.id;
+		}
+	if (below.empty () || aboveNode.empty ()) return fail ("nothing hangs under it by a node");
+	const Part *c = def.FindPart (below);
+	// the nodes meet: their kinds fit, their rings are the same size
+	auto nodeOf = [&](const Part &q, const std::string &n, std::string &kind) -> const vdef::Node * {
+		const Part &d = vdef::DataOf (def, q);
+		kind = "stack";
+		json k = Kit (d), e;
+		if (!k.is_null () && k.contains ("shape")) e = ShapeEntryOf (k);
+		else if (!k.is_null ()) if (const Type *t = cat.Find (Str (k, "type"))) e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
+		if (const json *en = e.is_null () ? nullptr : EntryNode (e, n)) { std::string x = Str (*en, "kind"); if (!x.empty ()) kind = x; }
+		return PartNode (d, n);
+	};
+	std::string ka, kc;
+	const vdef::Node *na = nodeOf (*a, aboveNode, ka), *nc = nodeOf (*c, c->attachAt, kc);
+	if (!na || !nc) return fail ("a node is missing");
+	if (!NodesFit (ka, kc) || (std::fabs (na->size.value_or (0) - nc->size.value_or (0)) > 0.01 && !(ka == "side" && kc == "side")))
+		return fail (below + "'s node (" + std::to_string ((int)std::lround (nc->size.value_or (0) * 100)) + " cm) does not fit " + above + "'s (" + std::to_string ((int)std::lround (na->size.value_or (0) * 100)) + " cm)");
+	// another part on that node of the one above (an adapter beside it): it cannot take a second
+	for (const Part &q : def.parts)
+		if (q.parent == above && q.attachNode == aboveNode && q.id != part) return fail (above + "'s node " + aboveNode + " holds " + q.id + " too");
+	VesselDef before = def;
+	Part *cm = FindPartMut (def, below);
+	cm->parent = above, cm->attachNode = aboveNode, cm->attachObj = true;
+	std::vector<std::string> gone = RemovePart (def, cat, part);
+	PlaceChildren (def, above, before);
+	Rewire (def, cat);
+	return gone;
 }
 
 } // namespace kit

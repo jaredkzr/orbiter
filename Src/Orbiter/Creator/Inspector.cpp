@@ -255,17 +255,21 @@ namespace {
 	}
 	bool Chip (const char *label, bool on)
 	{
+		// [impl18] on: filled with the accent, dark text and a tick; off: only an outline, dim text -
+		// which one is on reads at a glance (the tester could not tell)
 		ImGui::PushStyleVar (ImGuiStyleVar_FrameRounding, ui::Px (14));
 		ImGui::PushStyleVar (ImGuiStyleVar_FramePadding, ImVec2(ui::Px (10), ui::Px (5)));
-		ImGui::PushStyleColor (ImGuiCol_Button, on ? ui::Col (ui::ACCENT, 0.20f) : ui::Col (ui::RAISED));
-		ImGui::PushStyleColor (ImGuiCol_ButtonHovered, on ? ui::Col (ui::ACCENT, 0.28f) : ui::Col (ui::RAISED_HOVER));
-		ImGui::PushStyleColor (ImGuiCol_ButtonActive, ui::Col (ui::ACCENT, 0.34f));
-		ImGui::PushStyleColor (ImGuiCol_Text, on ? ui::Col (ui::ACCENT) : ui::Col (ui::TEXT_DIM));
+		ImGui::PushStyleVar (ImGuiStyleVar_FrameBorderSize, on ? 0.0f : ui::Px (1));
+		ImGui::PushStyleColor (ImGuiCol_Button, on ? ui::Col (ui::ACCENT, 0.95f) : ui::Col (ui::WINDOW, 0.0f));
+		ImGui::PushStyleColor (ImGuiCol_ButtonHovered, on ? ui::Col (ui::ACCENT, 0.80f) : ui::Col (ui::RAISED_HOVER));
+		ImGui::PushStyleColor (ImGuiCol_ButtonActive, ui::Col (ui::ACCENT, 0.60f));
+		ImGui::PushStyleColor (ImGuiCol_Border, ui::Col (ui::LINE));
+		ImGui::PushStyleColor (ImGuiCol_Text, on ? ui::Col (ui::BACKDROP) : ui::Col (ui::TEXT_DIM));
 		ui::PushFont (ui::GetFonts().medium, ui::SIZE_SMALL + 0.5f);
 		bool r = ImGui::Button (label);
 		ui::PopFont ();
-		ImGui::PopStyleColor (4);
-		ImGui::PopStyleVar (2);
+		ImGui::PopStyleColor (5);
+		ImGui::PopStyleVar (3);
 		return r;
 	}
 	/// Chips wrapped to the width
@@ -766,13 +770,17 @@ void HangarDlg::InspectThruster ()
 	ui::SectionHeader ("Groups");
 	static const char *gn[3] = { "Main", "Hover", "Retro" };
 	std::vector<std::string> *gs[3] = { &d.groups.main, &d.groups.hover, &d.groups.retro };
+	std::string in;
 	for (int i = 0; i < 3; i++) {
 		if (i) ImGui::SameLine (0, ui::Px (6));
 		bool on = InGroup (*gs[i], t->id);
-		std::string l = std::string (on ? ICON_LC_CHECK " " : "") + gn[i];
+		if (on) in += (in.empty () ? "" : " and ") + std::string (gn[i]);
+		std::string l = std::string (on ? ICON_LC_CHECK " " : "") + gn[i] + "##" + gn[i];
 		if (Chip (l.c_str(), on)) { ToggleIn (*gs[i], t->id); Edited (); }
 		uianchor::SetItem ((std::string ("hangar.group.") + gn[i]).c_str());
 	}
+	// [impl18] (in words too: the throttle keys fire the Main group, the hover keys Hover)
+	ui::TextDim ("%s", in.empty () ? "In no engine group: no key fires it (a step can)." : ("In " + in + ": " + (InGroup (d.groups.main, t->id) ? "the throttle keys (Ctrl+Num+, Num*) fire it." : InGroup (d.groups.hover, t->id) ? "the hover keys (Num0, Num.) fire it." : "the retro keys fire it.")).c_str ());
 	std::string rcs;
 	for (auto &g : d.groups.rcs) if (InGroup (g.second, t->id)) rcs += (rcs.empty () ? "" : ", ") + g.first;
 	ui::TextDim ("Attitude (RCS): %s", rcs.empty () ? "none (Groups: Auto RCS)" : rcs.c_str());

@@ -53,6 +53,7 @@ extern Camera *g_camera;
 extern Pane *g_pane; // [cockpit]
 
 namespace creator {
+void Reframe (const Vector &pivotWas, double distWas); // [impl18] (below)
 
 namespace {
 	// where the hangar stands: the KSC apron in the morning; or in orbit
@@ -615,6 +616,7 @@ namespace {
 		vs.fuel = nullptr, vs.thruster = nullptr, vs.dockinfo = nullptr;
 		stages::BeforeSpawn ((OBJHANDLE)old, vs); // [stages] (a test's stack gone; back where it stood)
 		double dist = oapiCameraTargetDist ();
+		Vector pivot = g_camera ? g_camera->Pivot () : Vector (); // [impl18]
 		h.serial++;
 		OBJHANDLE nv = oapiCreateVesselEx (ShipName ().c_str(), stages::SpawnClass ().c_str(), &vs); // [stages] (the member edited)
 		if (!nv) { Status ("Could not respawn the ship", true); return; }
@@ -625,24 +627,54 @@ namespace {
 		h.hold = Hangar::HELD;
 		h.fireT = 0;
 		h.heldValid = false;
-		Vessel *v = Ship ();
-		if (v && dist > 0) SetView (dist / std::max (1.0, v->Size ()), VIEW_PHI * RAD, ViewTht ());
+		Reframe (pivot, dist); // [impl18] (was: the old distance and pivot - after an undo it framed empty space)
+	}
+}
+
+namespace {
+	Vector framedMid;          // [impl18] the pivot the view was framed about (the box's middle from the CG; 0: the CG)
+	// the ship's middle from its CG, as the view frames it (upright: its box's; in its axes: the CG)
+	Vector ViewMid ()
+	{
+		Vector lo, hi;
+		if (!CameraUpright () || !(stages::ViewBox (lo, hi) || ShipBox (lo, hi))) return Vector ();
+		Vec3 cg = Cg ();
+		return (lo + hi) * 0.5 - Vector (cg[0], cg[1], cg[2]);
 	}
 }
 
 void FrameShip (double rd)
 {
 	if (g_camera) g_camera->SetPivot (Vector ()); // [m0] (panned: back to the ship)
+	framedMid = Vector ();
 	// [m0] upright (a rocket on its tail): about the middle of its box, from
 	// further off and lower, so all of its height is in view
 	Vector lo, hi;
 	if (CameraUpright () && (stages::ViewBox (lo, hi) || ShipBox (lo, hi))) { // [stages] (the whole stack)
-		Vec3 cg = Cg ();
-		if (g_camera) g_camera->SetPivot ((lo + hi) * 0.5 - Vector (cg[0], cg[1], cg[2]));
+		framedMid = ViewMid ();
+		if (g_camera) g_camera->SetPivot (framedMid);
 		SetView (rd * UPRIGHT_DIST, VIEW_PHI * RAD, UPRIGHT_THT * RAD);
 		return;
 	}
 	SetView (rd, VIEW_PHI * RAD, VIEW_THT * RAD);
+}
+
+// [impl18] after a respawn (an undo, a part removed or added, a stance changed): the view kept on the
+// ship - the pivot moved with the ship's middle (and its CG), the pan the user made about it kept
+// while it is still on the ship; the distance kept, but never further than to frame it all
+void Reframe (const Vector &pivotWas, double distWas)
+{
+	Vessel *v = Ship ();
+	if (!v || !g_camera) return;
+	Vector mid = ViewMid ();
+	Vector pan = pivotWas - framedMid;
+	double size = std::max (1.0, v->Size ());
+	if (pan.length () > size) pan = Vector ();
+	framedMid = mid;
+	g_camera->SetPivot (mid + pan);
+	double rd = distWas > 0 ? distWas / size : 2.6;
+	rd = std::min (rd, (CameraUpright () ? UPRIGHT_DIST : 1.0) * 6.0);
+	SetView (rd, VIEW_PHI * RAD, ViewTht ());
 }
 
 void ResetHold ()

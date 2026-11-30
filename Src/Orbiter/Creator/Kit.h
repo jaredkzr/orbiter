@@ -177,6 +177,15 @@ namespace kit {
 	/// fits that points most nearly down (then the nearest in size). False: none (a part that
 	/// mounts on a surface, or no free node)
 	bool Suggest (const vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, Attach &at);
+	/// [impl18] The same, preferring a free node of a part (the one selected, or placed last) when that
+	/// part is on the ship's axis (a stack part): a decoupler clicked after a tank goes under that tank
+	bool Suggest (const vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, Attach &at, const std::string &prefer);
+	/// [impl18] "Only this part": a part in the middle of a stack removed alone - the part hanging under it
+	/// (by a node; the one with most below it) joined to the node it hung from, where their nodes fit (kind
+	/// and ring size), and moved up with all below it; what else hangs from the part (on its surface, on its
+	/// other nodes) goes with it. Returns the ids removed (empty and err: not done - nothing under it, or
+	/// the nodes do not fit)
+	std::vector<std::string> RemoveOnly (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, std::string *err = nullptr);
 	/// Make a part in symmetry: n radial copies about the parent's axis (a part on a surface; n 1..8)
 	/// or with its mirror twin (mirror: a mirrorOf part); one symmetry tag for all. [impl16] On a node
 	/// of a part of a symmetric set (x4 side decouplers): also on that node of each of the others
