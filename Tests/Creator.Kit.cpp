@@ -834,9 +834,9 @@ TEST_CASE ("Kit parts' aero and ground elements", "[flights]")
 	const auto &de = q.aero.dragElements[0];
 	CHECK (de.part == "chute");
 	CHECK_THAT (de.factor, WithinAbs (471.2, 0.1));
-	CHECK (de.channel.rfind ("anim:", 0) == 0);
+	CHECK (de.channel.find ("anim:") != std::string::npos); // ([impl16] reefed: an expression of the deploy)
 	bool anim = false;
-	for (const auto &x : q.animations) if ("anim:" + x.id == de.channel) anim = true;
+	for (const auto &x : q.animations) if (de.channel.find ("anim:" + x.id + ",") != std::string::npos) anim = true;
 	CHECK (anim);
 	// wheel gear: the mains' brakes summed, the nose gear's steering
 	vdef::VesselDef g;
@@ -1276,10 +1276,13 @@ TEST_CASE ("Decouplers placed in the editor make their steps at once", "[impl16]
 	Edit (d, [&] { decs = kit::AddParts (d, c, { "Stock/decoupler_side", "m" }, s, 4, false, &err); });
 	REQUIRE (decs.size () == 4);
 	CHECK (StepIds (d) == std::vector<std::string>{ "release", "drop1" }); // (they hold nothing yet)
-	for (const auto &x : decs) {
+	{ // ([impl16] B: one click on one decoupler's node: a booster on each of the four)
 		kit::Attach n;
-		n.mode = kit::Attach::NODE, n.parent = x, n.parentNode = "side";
-		Edit (d, [&] { REQUIRE (!kit::AddParts (d, c, { "Stock/solid", "13x10" }, n, 1, false, &err).empty ()); });
+		n.mode = kit::Attach::NODE, n.parent = decs[1], n.parentNode = "side";
+		std::vector<std::string> b;
+		Edit (d, [&] { b = kit::AddParts (d, c, { "Stock/solid", "13x10" }, n, 1, false, &err); });
+		REQUIRE (b.size () == 4);
+		for (const auto &x : b) CHECK (kit::SymGroup (d, x).size () == 4);
 	}
 	REQUIRE (StepIds (d) == std::vector<std::string>{ "release", "drop1", "drop2" });
 	CHECK (d.extra["sequence"][1]["label"] == "Drop the boosters");
@@ -1409,4 +1412,46 @@ TEST_CASE ("A tank picked by hand for a kit engine is kept by Save", "[impl16]")
 	bool mismatch = false;
 	for (const auto &u : un) if (u.thruster == "main") mismatch = u.tank == "main" && u.tankHolds == "hydrogen";
 	CHECK (mismatch);
+}
+
+// [impl16] B (6): removing the root takes the whole ship; re-rooted on the next part, the pod goes with
+// only what is fixed to it
+TEST_CASE ("The root removed alone, the next part the first", "[impl16]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept2/flight1.def");
+	size_t n = d.parts.size ();
+	vdef::VesselDef all = d;
+	kit::RemovePart (all, c, "pod");
+	CHECK (all.parts.empty ());
+	std::string err;
+	REQUIRE (kit::Reroot (d, c, "tank", &err));
+	kit::RemovePart (d, c, "pod");
+	CHECK (d.parts.size () == n - 1); // (nothing else hangs from this pod)
+	CHECK (d.parts[0].id == "tank");
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+}
+
+// [impl16] B (9): the tester's RCS blocks broke off as the chute opened (8.6 g): the canopy took its
+// drag area linearly from 180 m/s. Reefed, the opening is about 4.7 g on paper, and the RCS blocks
+// (rated 12 g) are not flagged; opened linearly they would be
+TEST_CASE ("The parachute opens reefed; parts rated below its load are named", "[impl16]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Kit/KitBoosters/hand.def");
+	kit::CopyKitValues (d, c);
+	stages::Chute ch = stages::ChuteOpening (d);
+	REQUIRE (ch.has);
+	CHECK (ch.speed == 180);
+	CHECK (ch.peakG > 3.5);
+	CHECK (ch.peakG < 5.5);
+	CHECK (ch.weak.empty ());
+	for (auto &e : d.aero.dragElements) if (e.id == "parachute_chute") e.channel = "anim:" + e.channel.substr (e.channel.find ("anim:") + 5, e.channel.find (',') - e.channel.find ("anim:") - 5);
+	stages::Chute lin = stages::ChuteOpening (d);
+	CHECK (lin.peakG > 7.0);
+	CHECK (lin.weak.size () >= 4);
+	INFO (lin.text);
+	CHECK (lin.text.find ("4 RCS blocks") != std::string::npos);
 }

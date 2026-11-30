@@ -1161,6 +1161,16 @@ namespace {
 				x.ref = V3 (c.value ("ref", json ()));
 				std::string an = AnimOf (def, d.id, "deploy");
 				x.channel = an.empty () ? Str (c, "channel") : "anim:" + an;
+				// [impl16] reefed, as real main canopies are: a tenth of its drag area until half way
+				// through its deploy (the canopy stretched, the speed falling), then the rest. Opened
+				// at once from 180 m/s it gave 8.6 g and tore the RCS blocks off (the second acceptance
+				// playtest); reefed, about 4.7 g on paper
+				if (Num (c, "reef", 0.1) > 0 && x.channel.rfind ("anim:", 0) == 0) {
+					double r = Num (c, "reef", 0.1);
+					char b[256];
+					snprintf (b, sizeof (b), "min(%s, 0.5) * %.4g + max(%s - 0.5, 0) * %.4g", x.channel.c_str (), 2 * r, x.channel.c_str (), 2 * (1 - r));
+					x.channel = b;
+				}
 				x.extra["generated"] = "kit", x.extra["from"] = p.id;
 				de.push_back (x);
 			}
@@ -1945,6 +1955,31 @@ std::vector<std::string> AddParts (VesselDef &def, const Catalogue &cat, const N
 		np.sym = tag;
 	}
 	VesselDef before = def;
+	// [impl16] a node of one of a symmetric set of parts (x4 side decouplers): the same node of each
+	// of them, where it is free - x4 boosters in one click
+	std::vector<std::string> hosts;
+	if (at.mode == Attach::NODE && !mirror) {
+		const Part *pp = def.FindPart (at.parent);
+		std::string tag = pp ? Str (Kit (*pp), "sym") : std::string ();
+		if (!tag.empty () && pp->mirrorOf.empty ()) {
+			std::vector<FreeNode> free = FreeNodes (def, cat);
+			for (const Part &q : def.parts) {
+				if (q.id == at.parent || !q.mirrorOf.empty () || Str (Kit (q), "sym") != tag) continue;
+				for (const FreeNode &f : free) if (f.part == q.id && f.node == at.parentNode) { hosts.push_back (q.id); break; }
+			}
+			if (!hosts.empty () && np.sym.empty ()) { // (one symmetry tag for the parts made)
+				const Type *t = cat.Find (np.type);
+				std::string base = (t ? t->id : std::string ("part")) + "s", tag2 = base;
+				for (int k = 2; ; k++) {
+					bool used = false;
+					for (const Part &p : def.parts) if (Str (Kit (p), "sym") == tag2) used = true;
+					if (!used) break;
+					tag2 = base + std::to_string (k);
+				}
+				np.sym = tag2;
+			}
+		}
+	}
 	for (int k = 0; k < n; k++) {
 		Attach a = at;
 		if (k > 0) {
@@ -1952,6 +1987,14 @@ std::vector<std::string> AddParts (VesselDef &def, const Catalogue &cat, const N
 			a.pos = MV (Rz, at.pos), a.normal = MV (Rz, at.normal);
 			np.id.clear ();
 		}
+		std::string id = AddPart (def, cat, np, a, err);
+		if (id.empty ()) { def = before; return {}; }
+		ids.push_back (id);
+	}
+	for (const std::string &h : hosts) {
+		Attach a = at;
+		a.parent = h;
+		np.id.clear ();
 		std::string id = AddPart (def, cat, np, a, err);
 		if (id.empty ()) { def = before; return {}; }
 		ids.push_back (id);

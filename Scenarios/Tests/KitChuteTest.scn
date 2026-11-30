@@ -1,0 +1,40 @@
+BEGIN_DESC
+A crew pod opens its parachute at 180 m/s with damage on: its RCS blocks stay on, the autopilot goes off
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>The parachute opens without tearing the RCS blocks off</h1>
+[impl16] The second acceptance playtest's pod lost its four RCS blocks as its
+parachute opened (8.6 g, the canopy taking its full drag area in a straight
+line over 8 s from 180 m/s). KitBoosters (Tests/Kit/KitBoosters) drops its
+boosters and core, then its pod (RCS blocks and bottle on) falls through 7 km
+at 250 m/s, base first, the Retrograde hold on, the chute armed (P): it opens
+by itself below 180 m/s and 5 km, reefed (Script/Tests/KitChuteTest). Nothing
+breaks off, the load stays under 6 g, the Retrograde hold goes off.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/KitChuteTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship B
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET B
+  MODE Extern
+  POS 5 20 -90
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+B:KitBoosters
+  STATUS Landed Earth
+  POS -81.6000 28.6000
+  HEADING 90.00
+END
+END_SHIPS

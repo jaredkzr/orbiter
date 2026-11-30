@@ -68,6 +68,11 @@ namespace build {
 		std::string candText;         // "Snaps to tank: aft" ...
 		std::string sel;              // the selected part
 		std::string hint;             // the last thing done
+		// [impl16] a removal that takes more than three other parts: asked first
+		std::string askDel;           // the part ("" nothing asked)
+		int askCount = 0;             // how many parts would go
+		std::string askRoot;          // the part that could become the first one instead ("" none)
+		int askKeep = 0;              // how many would go with the re-root
 	};
 	State &S ();
 	/// The symmetry modes' labels and what they make
@@ -80,8 +85,10 @@ namespace build {
 	bool Place (const kit::Attach &at);
 	/// Apply an edit to a part and the parts of its symmetry (each kit call), one commit
 	bool ForGroup (const std::string &part, const std::function<bool (const std::string &, std::string &)> &f);
-	/// Remove the selected part (its symmetry too) and what hangs from it
-	void RemoveSelected ();
+	/// Remove the selected part (its symmetry too) and what hangs from it; [impl16] more than three
+	/// other parts: asked first (confirm: removed now; reroot: the first part removed alone, the
+	/// next part the ship's first)
+	void RemoveSelected (bool confirm = false, bool reroot = false);
 
 } // namespace build
 } // namespace creator

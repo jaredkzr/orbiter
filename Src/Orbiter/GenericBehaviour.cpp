@@ -513,8 +513,28 @@ void Behaviour::Run (const Act &a)
 	}
 	runningAction = nullptr;
 	UpdateBindings(false);
+	if (a.def->event == "CHUTE") ChuteNavmodesOff(); // [impl16]
 	std::string type = a.def->event.empty() ? "ACTION" : a.def->event;
 	v->RecordEvent(type.c_str(), rec.str().c_str()); // (only while the recorder runs)
+}
+
+// [impl16] the parachute opens: the attitude autopilots (prograde, retrograde, kill rotation ...)
+// fight the swing under the canopy and drain the RCS (the tester's flight 4: 106 kg of it); they
+// are switched off, with a banner naming them
+void Behaviour::ChuteNavmodesOff ()
+{
+	if (v->Playback()) return;
+	static const char *const NAMES[8] = { "", "Kill rotation", "Level horizon", "Prograde", "Retrograde", "Normal", "Anti-normal", "Hold altitude" };
+	std::string off;
+	for (int m = NAVMODE_KILLROT; m <= NAVMODE_HOLDALT; m++)
+		if (v->GetNavmodeState(m)) {
+			v->DeactivateNavmode(m);
+			off += (off.empty() ? "" : ", ") + std::string(NAMES[m]);
+		}
+	if (off.empty()) return;
+	LOGOUT("Vessel %s: the parachute opens: %s off", v->GetName(), off.c_str());
+	if (oapiGetFocusObject() == v->GetHandle())
+		flightevent::Post(flightevent::INFO, ("Autopilot off: " + off).c_str(), "the parachute is open: it would fight the swing and burn the RCS", nullptr, nullptr, 5.0);
 }
 
 bool Behaviour::RunAction (const std::string &id)

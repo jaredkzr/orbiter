@@ -856,7 +856,7 @@ namespace {
 		return k->value ("sym", std::string ());
 	}
 	bool IsDecoupler (const std::string &kind) { return kind == "Decoupler" || kind == "Side decoupler"; }
-	std::string Lower (std::string s) { if (!s.empty ()) s[0] = (char)std::tolower ((unsigned char)s[0]); return s; }
+	std::string Lower (std::string s) { if (!s.empty () && !(s.size () > 1 && std::isupper ((unsigned char)s[1]))) s[0] = (char)std::tolower ((unsigned char)s[0]); return s; } // ([impl16] "RCS" kept)
 	std::string Plural (const std::string &kind)
 	{
 		if (kind.empty ()) return kind;
@@ -1123,6 +1123,10 @@ std::vector<StageCheck> Checks (const Model &m)
 	// [impl16] the decouplers of a ship of one vessel: why one does not split it
 	if (!m.Staged () && !m.pieces.empty () && m.pieces[0].def)
 		for (const Split &s : DecouplerProblems (*m.pieces[0].def)) out.push_back ({ 1, s.text, "parts/" + s.part, s.fix });
+	if (!m.Staged () && !m.pieces.empty () && m.pieces[0].def) { // [impl16] the parachute's opening, against the parts it shakes
+		Chute c = ChuteOpening (*m.pieces[0].def);
+		if (!c.text.empty ()) out.push_back ({ 1, c.text, "parts/" + c.weak[0] });
+	}
 	for (size_t k = 0; k < m.steps.size (); k++) // [impl16] (a jettison nothing is picked for yet)
 		for (const auto &e : m.steps[k].effects)
 			if (e.op == "jettison" && e.targets.empty ())
@@ -1376,6 +1380,79 @@ std::vector<Split> DecouplerProblems (const VesselDef &d)
 			"Put side decouplers on the " + Lower (host) + " first, then the boosters on their outer nodes.", "" });
 	}
 	return out;
+}
+
+// [impl16] The parachute's opening on paper
+Chute ChuteOpening (const VesselDef &d)
+{
+	Chute c;
+	double K = 0;
+	std::string channel;
+	for (const auto &e : d.aero.dragElements)
+		if (e.id.size () > 6 && e.id.compare (e.id.size () - 6, 6, "_chute") == 0) { K += e.factor; channel = e.channel; }
+	if (K <= 0) return c;
+	c.has = true;
+	// its arming (the chute's action): 180 m/s, 5 km by default
+	c.speed = 180, c.alt = 5000;
+	for (const auto &a : d.actions)
+		if (a.event == "CHUTE") {
+			auto arm = a.extra.find ("arm");
+			if (arm != a.extra.end () && arm->is_object ()) c.speed = arm->value ("speed", c.speed), c.alt = arm->value ("alt", c.alt);
+		}
+	// what comes down: the parts no step drops, their attitude store
+	Model m = Build (d, {});
+	std::set<std::string> gone;
+	for (const auto &dr : m.drops) gone.insert (dr.parts.begin (), dr.parts.end ());
+	for (const auto &p : d.parts) if (!gone.count (p.id)) c.mass += vdef::DataOf (d, p).mass;
+	for (const auto &t : d.tanks) {
+		auto fr = t.extra.find ("from");
+		bool rcs = t.id == "rcs" || t.id.find ("_rcs") != std::string::npos || t.id.rfind ("attitude", 0) == 0;
+		bool kept = fr != t.extra.end ();
+		if (kept && fr->is_array ()) for (const auto &x : *fr) if (x.is_string () && gone.count (x.get<std::string> ())) kept = false;
+		if (rcs && kept) c.mass += t.capacity;
+	}
+	if (c.mass <= 0) return c;
+	// the deploy as the channel makes it (a reefed expression: evaluated at the deploy's value)
+	vdef::Expr x;
+	std::string err;
+	bool expr = !channel.empty () && x.Parse (channel, err) && !x.Empty ();
+	auto area = [&](double s) {
+		if (!expr) return s;
+		return x.Eval ([&](int) { return s; });
+	};
+	double T = 8.0; // [s] the deploy animation's (the kit parachute's)
+	for (const auto &an : d.animations) if (channel.find ("anim:" + an.id) != std::string::npos && an.duration && *an.duration > 0) T = *an.duration;
+	double rho = 1.225 * std::exp (-c.alt / 8500.0), v = c.speed, g0 = 9.80665;
+	for (double t = 0; t < 3 * T; t += 0.002) {
+		double a = 0.5 * rho * v * v * K * std::max (0.0, area (std::min (1.0, t / T))) / c.mass;
+		c.peakG = std::max (c.peakG, a / g0);
+		v -= (a - g0) * 0.002;
+		if (v < 0) break;
+	}
+	// the parts rated below twice that
+	std::map<std::string, int> kinds;
+	for (const auto &p : d.parts) {
+		if (gone.count (p.id) || p.parent.empty ()) continue;
+		const vdef::Part &pd = vdef::DataOf (d, p);
+		if (pd.structure.strength) continue; // (a joint given its own strength: the chute's riser)
+		double rated = pd.structure.loadFactor.value_or (6.0) * 1.5;
+		if (rated >= 2 * c.peakG) continue;
+		c.weak.push_back (p.id);
+		kinds[PartKind (d, p.id)]++;
+		c.weakRated = c.weakRated > 0 ? std::min (c.weakRated, rated) : rated;
+	}
+	if (!c.weak.empty ()) {
+		std::string who;
+		size_t i = 0;
+		for (const auto &k : kinds) {
+			who += (i ? (i + 1 == kinds.size () ? " and " : ", ") : "") + (k.second > 1 ? std::to_string (k.second) + " " + Lower (Plural (k.first)) : "the " + Lower (k.first));
+			i++;
+		}
+		c.text = "The parachute opens at about " + Fmt ("%.1f g", c.peakG) + " (from " + Fmt ("%.0f m/s", c.speed) + " at " + Fmt ("%.1f km", c.alt / 1000)
+			+ "); " + who + " " + (c.weak.size () > 1 ? "are" : "is") + " rated for " + Fmt ("%.0f g", c.weakRated)
+			+ ", and the swing under the canopy can double the load: they may break off";
+	}
+	return c;
 }
 
 } // namespace stages

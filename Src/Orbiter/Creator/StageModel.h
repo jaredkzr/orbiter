@@ -225,6 +225,19 @@ namespace stages {
 	struct Split { std::string part, text, fix; };
 	std::vector<Split> DecouplerProblems (const vdef::VesselDef &d);
 
+	/// [impl16] The parachute's opening on paper: the ship as it comes down (the parts no step
+	/// drops; its propellant spent but the attitude store's) slowed from the chute's arming speed
+	/// at its arming height by its drag elements as they deploy (their channel: reefed or not).
+	/// weak: the parts rated (loadFactor x safety) below twice the peak - a swing under the canopy
+	/// loads parts far from the centre more than the ship as a whole
+	struct Chute {
+		bool has = false;
+		double peakG = 0, speed = 0, alt = 0, mass = 0;
+		std::vector<std::string> weak;
+		double weakRated = 0;                // [g] the lowest rating among them
+		std::string text;                    // the check's words ("" nothing to say)
+	};
+	Chute ChuteOpening (const vdef::VesselDef &d);
 
 } // namespace stages
 } // namespace creator

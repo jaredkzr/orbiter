@@ -162,6 +162,7 @@ private:
 	void UpdateBindings (bool force);
 	void SelectTouchdownSet (bool force);
 
+	void ChuteNavmodesOff ();         // [impl16] (the chute opens: the attitude autopilots off)
 	VESSEL4 *v;
 	const vdef::VesselDef &def;
 	Tables t;

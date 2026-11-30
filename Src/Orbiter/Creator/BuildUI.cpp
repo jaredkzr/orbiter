@@ -270,6 +270,7 @@ namespace {
 			uianchor::SetItem (("build.cat." + c).c_str());
 		}
 		ImGui::Dummy (ImVec2(0, ui::Px (6)));
+		Note ("Click a part: it goes where it fits. Shift+click: hold it in hand, then click the node or hull it goes on."); // [impl16] (not only in a tooltip)
 		ImGui::BeginChild ("##btiles", ImVec2(0, 0), ImGuiChildFlags_None);
 		std::string flt = Lower (s.search);
 		float sp = ImGui::GetStyle().ItemSpacing.x;
@@ -456,7 +457,7 @@ namespace {
 			for (int i = 0; i < 6; i++) uianchor::Set ((std::string ("build.sym.") + SYM_LABELS[i]).c_str(), a.x + (b.x - a.x) * (i + 0.5f) / 6, (a.y + b.y) * 0.5f);
 		}
 		Note (t->surface == "attach" ? "It mounts on a surface: point at a hull (radial copies go round that part's axis), or at a free mount node."
-			: "It snaps to a free node within reach of the mouse; elsewhere it goes where it fits by itself.");
+			: "It snaps to a free node within reach of the mouse; elsewhere it goes where it fits by itself. On a node of a symmetric set (x4 side decouplers) it goes on each of them."); // [impl16]
 		if (!s.candText.empty ()) {
 			ImGui::Dummy (ImVec2(0, ui::Px (4)));
 			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (s.candValid ? ui::ACCENT : ui::CAUTION));

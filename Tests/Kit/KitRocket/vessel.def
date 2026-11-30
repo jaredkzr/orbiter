@@ -614,7 +614,7 @@
         "part": "chute",
         "factor": 471.2,
         "ref": [0.0, 0.0, 0.6],
-        "channel": "anim:deploy",
+        "channel": "min(anim:deploy, 0.5) * 0.2 + max(anim:deploy - 0.5, 0) * 1.8",
         "from": "chute",
         "generated": "kit"
       }

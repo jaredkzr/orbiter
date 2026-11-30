@@ -178,7 +178,9 @@ namespace kit {
 	/// mounts on a surface, or no free node)
 	bool Suggest (const vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, Attach &at);
 	/// Make a part in symmetry: n radial copies about the parent's axis (a part on a surface; n 1..8)
-	/// or with its mirror twin (mirror: a mirrorOf part); one symmetry tag for all. Returns their ids
+	/// or with its mirror twin (mirror: a mirrorOf part); one symmetry tag for all. [impl16] On a node
+	/// of a part of a symmetric set (x4 side decouplers): also on that node of each of the others
+	/// where it is free. Returns their ids
 	std::vector<std::string> AddParts (vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, const Attach &at,
 		int n, bool mirror, std::string *err = nullptr);
 	/// The parts an edit of this one applies to: those with its symmetry tag and their mirror twins

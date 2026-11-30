@@ -349,12 +349,58 @@ bool ForGroup (const std::string &part, const std::function<bool (const std::str
 	return true;
 }
 
-void RemoveSelected ()
+namespace {
+	// [impl16] the parts a removal of these would take (them, what hangs from them)
+	int Gone (const vdef::VesselDef &d, const std::vector<std::string> &group)
+	{
+		vdef::VesselDef c = d;
+		size_t n0 = c.parts.size ();
+		for (const std::string &id : group) if (c.FindPart (id)) kit::RemovePart (c, Cat (), id);
+		return (int)(n0 - c.parts.size ());
+	}
+	// the root's child to become the first part instead: on a node, the most hanging from it
+	std::string NextRoot (const vdef::VesselDef &d, const std::string &root)
+	{
+		std::string best;
+		size_t most = 0;
+		for (const vdef::Part &p : d.parts) {
+			if (p.parent != root || p.attachNode.empty () || !p.mirrorOf.empty ()) continue;
+			size_t n = stages::PartsBelow (d, p.id).size ();
+			if (n > most) most = n, best = p.id;
+		}
+		return best;
+	}
+}
+
+void RemoveSelected (bool confirm, bool reroot)
 {
 	State &s = S();
 	Hangar &h = H();
 	if (s.sel.empty () || !h.doc.def.FindPart (s.sel) || h.doc.readOnly) return;
 	std::vector<std::string> group = kit::SymGroup (h.doc.def, s.sel);
+	if (!confirm) { // [impl16] more than three others go with it: asked first
+		int n = Gone (h.doc.def, group);
+		if (n > 4) {
+			s.askDel = s.sel, s.askCount = n, s.askRoot.clear (), s.askKeep = 0;
+			const vdef::Part *p = h.doc.def.FindPart (s.sel);
+			if (p && p->parent.empty () && group.size () == 1) {
+				s.askRoot = NextRoot (h.doc.def, s.sel);
+				if (!s.askRoot.empty ()) {
+					vdef::VesselDef c = h.doc.def;
+					if (kit::Reroot (c, Cat (), s.askRoot)) s.askKeep = Gone (c, group);
+					else s.askRoot.clear ();
+				}
+			}
+			return;
+		}
+	}
+	s.askDel.clear ();
+	if (reroot) {
+		const vdef::Part *p = h.doc.def.FindPart (s.sel);
+		std::string next = p && p->parent.empty () ? NextRoot (h.doc.def, s.sel) : std::string ();
+		std::string err;
+		if (next.empty () || !kit::Reroot (h.doc.def, Cat (), next, &err)) { Say ("Not re-rooted" + (err.empty () ? std::string () : ": " + err), true); return; }
+	}
 	size_t n0 = h.doc.def.parts.size ();
 	for (const std::string &id : group) if (h.doc.def.FindPart (id)) kit::RemovePart (h.doc.def, Cat (), id);
 	size_t gone = n0 - h.doc.def.parts.size ();
@@ -472,6 +518,56 @@ void Close ()
 	shapeedit::Leave (); // [shape-edit]
 }
 
+namespace {
+	// [impl16] the question before a removal that takes more than three other parts
+	void DrawAskDelete ()
+	{
+		State &s = S();
+		Hangar &h = H();
+		if (s.askDel.empty ()) return;
+		if (!h.doc.def.FindPart (s.askDel)) { s.askDel.clear (); return; }
+		const ui::Fonts &f = ui::GetFonts ();
+		ImVec2 ds = ImGui::GetIO ().DisplaySize;
+		if (ui::ModalDim ("##bdeldim")) { s.askDel.clear (); return; }
+		ImGui::SetNextWindowPos (ImVec2(ds.x * 0.5f, ds.y * 0.42f), 0, ImVec2(0.5f, 0.5f));
+		ImGui::SetNextWindowSize (ImVec2(ui::Px (560), 0));
+		ImGui::PushStyleColor (ImGuiCol_WindowBg, ui::Col (ui::WINDOW, 1.0f));
+		ImGui::PushStyleVar (ImGuiStyleVar_WindowPadding, ImVec2(ui::Px (24), ui::Px (20)));
+		ImGui::PushStyleVar (ImGuiStyleVar_WindowRounding, ui::Px (12));
+		ImGui::Begin ("##bdel", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+		ui::BringToFront ();
+		ImGui::PopStyleVar (2);
+		ImGui::PopStyleColor ();
+		std::string name = stages::PartName (h.doc.def, s.askDel);
+		ui::PushFont (f.strong, ui::SIZE_TITLE);
+		ImGui::Text ("Remove %s and %d more parts?", name.c_str (), s.askCount - 1);
+		ui::PopFont ();
+		ImGui::PushTextWrapPos (0);
+		ui::TextDim ("Everything that hangs from it goes with it. Ctrl+Z brings it back.");
+		if (!s.askRoot.empty ())
+			ui::TextDim ("Or keep the rest: %s becomes the ship's first part, and only %s goes%s.", stages::PartName (h.doc.def, s.askRoot).c_str (), name.c_str (),
+				s.askKeep > 1 ? (" with what is fixed to it (" + std::to_string (s.askKeep) + " parts)").c_str () : "");
+		ImGui::PopTextWrapPos ();
+		ImGui::Dummy (ImVec2(0, ui::Px (10)));
+		int nb = s.askRoot.empty () ? 2 : 3;
+		float bh = ImGui::GetFrameHeight () * 1.4f, sp = ImGui::GetStyle().ItemSpacing.x;
+		float bw = (ImGui::GetContentRegionAvail().x - (nb - 1) * sp) / nb;
+		if (ui::SecondaryButton ("Cancel", ImVec2(bw, bh))) s.askDel.clear ();
+		uianchor::SetItem ("build.delete.cancel");
+		if (!s.askRoot.empty ()) {
+			ImGui::SameLine ();
+			std::string k = stages::PartKind (h.doc.def, s.askDel);
+			if (!k.empty ()) k[0] = (char)std::tolower ((unsigned char)k[0]);
+			if (ui::SecondaryButton (("Only the " + k).c_str (), ImVec2(bw, bh))) { s.sel = s.askDel; RemoveSelected (true, true); }
+			uianchor::SetItem ("build.delete.reroot");
+		}
+		ImGui::SameLine ();
+		if (ui::PrimaryButton (("Remove all " + std::to_string (s.askCount)).c_str (), ImVec2(bw, bh))) { s.sel = s.askDel; RemoveSelected (true, false); }
+		uianchor::SetItem ("build.delete.all");
+		ImGui::End ();
+	}
+}
+
 void Draw (const stages::Layout &l)
 {
 	State &s = S();
@@ -485,6 +581,7 @@ void Draw (const stages::Layout &l)
 	DrawViewMarks (l);
 	void DrawPanels (const stages::Layout &l); // (BuildUI.cpp)
 	DrawPanels (l);
+	DrawAskDelete (); // [impl16]
 }
 
 } // namespace build
