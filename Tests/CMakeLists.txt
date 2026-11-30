@@ -228,6 +228,7 @@ set_target_properties(ShapeGenTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITE
 add_executable(Creator.Stages Creator.Stages.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/StageModel.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
 target_include_directories(Creator.Stages PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+target_compile_definitions(Creator.Stages PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}") # [impl13] (Tests/Kit/KitBoosters)
 target_link_libraries(Creator.Stages Catch2::Catch2WithMain)
 set_target_properties(Creator.Stages PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME Creator.Stages COMMAND $<TARGET_FILE:Creator.Stages> WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
@@ -550,6 +551,7 @@ if (ORBITER_TEST_EXE)
 	# [impl13] the acceptance playtest's rocket (four radial boosters, one ship): drag after each jettison, the throttle keys relight the core
 	set_tests_properties(Scenario.KitBoostersTest PROPERTIES TIMEOUT 180 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1") # (damage off: set going at 700 m/s in a step, the pod's joint to the tank would break)
 	set_tests_properties(Scenario.KitImpactTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1") # (its pod alone destroyed by a 300 m/s ground impact)
+	set_tests_properties(Scenario.KitHoldTest PROPERTIES TIMEOUT 240 ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1") # (the prograde hold turns the long ship without swinging)
 	set_tests_properties(Scenario.AtmWarpDebrisTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1") # (debris far behind do not limit the time acceleration)
 	add_test(NAME Kit.BakePlane COMMAND $<TARGET_FILE:ShapeGenTool> bake ${ORBITER_BINARY_ROOT_DIR}/TestVessels/KitPlane/vessel.def)
 	set_tests_properties(Kit.BakePlane PROPERTIES FIXTURES_SETUP KitPlane)

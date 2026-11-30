@@ -25,6 +25,9 @@ namespace creator {
 
 	/// The launchpad's: open the hangar for this class when the launchpad closes
 	void RequestHangar (const std::string &cls, Env env);
+	/// [impl13] ... where it stood the last time (ground, pad or orbit: the ship's folder's
+	/// hangar.cfg; on the ground the first time)
+	void RequestHangar (const std::string &cls);
 	/// A hangar is asked for (the launchpad's, or the environment's at start)
 	bool Requested ();
 

@@ -166,6 +166,24 @@ namespace stages {
 	/// A group's name for a member id ("Stage 1", "Boosters"; "the ship")
 	std::string NameOf (const Model &m, const std::string &member);
 
+	// ---- [impl13] parts in words, for the jettison picker and the steps' names ----
+
+	/// A part's kind in words, by its kit type ("Booster" for Stock/solid, "Side decoupler",
+	/// "Tank" ...; its id for a part not from the kit)
+	std::string PartKind (const vdef::VesselDef &d, const std::string &part);
+	/// A part by kind and position among the parts of its kind, top to bottom then round the
+	/// axis ("Booster 1 of 4", "Tank 2 of 3"; "Engine" when it is the only one)
+	std::string PartName (const vdef::VesselDef &d, const std::string &part);
+	/// The part and every part hanging from it (away from the root part): what leaves with it
+	std::vector<std::string> PartsBelow (const vdef::VesselDef &d, const std::string &part);
+	/// The decouplers' quick picks: each decoupler, or a symmetric set of them, with every part
+	/// below - (words, the parts): "The 4 side decouplers and their boosters", "Everything below
+	/// the decoupler"
+	std::vector<std::pair<std::string, std::vector<std::string>>> DropPicks (const vdef::VesselDef &d);
+	/// A step's name by what it does ("Drop the boosters", "Separate stage 1", "Fire stage 2",
+	/// "Release from the stand"; "New step" when it does nothing yet)
+	std::string StepName (const Model &m, const vdef::stack::Step &s);
+
 } // namespace stages
 } // namespace creator
 

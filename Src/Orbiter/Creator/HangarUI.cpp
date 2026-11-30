@@ -458,8 +458,12 @@ void HangarDlg::DrawChecks ()
 	const ui::Fonts &f = ui::GetFonts ();
 	float x = m + lw + m, w = ds.x - x - m - rw - m;
 	if (!BeginArea ("##hchecks", ImVec2(x, ds.y - m - chkH), ImVec2(w, chkH))) { ImGui::End (); return; }
+	// [impl13] at the Guided level: the checks about the ship as flown, in its words (the file's own
+	// notes and warnings are the Full level's)
+	const bool guided = !stages::Full ();
+	auto shown = [&](const Check &c) { return !(guided && c.dev); };
 	int n[3] = { 0, 0, 0 };
-	for (auto &c : h.checks) n[c.level]++;
+	for (auto &c : h.checks) if (shown (c)) n[c.level]++;
 	ui::PushFont (f.medium, ui::SIZE_BODY);
 	ImGui::TextUnformatted (ICON_LC_LIST_CHECKS "  Checks");
 	ui::PopFont ();
@@ -484,13 +488,16 @@ void HangarDlg::DrawChecks ()
 		ImGui::BeginChild ("##hchkl", ImVec2(0, 0), ImGuiChildFlags_None);
 		static const ui::Colour col[3] = { ui::WARNING, ui::CAUTION, ui::TEXT_DIM };
 		static const char *icon[3] = { ICON_LC_CIRCLE_X, ICON_LC_TRIANGLE_ALERT, ICON_LC_INFO };
+		int row = 0;
 		for (size_t i = 0; i < h.checks.size(); i++) {
 			const Check &c = h.checks[i];
+			if (!shown (c)) continue;
 			ImGui::PushID ((int)i);
 			Selection s = SelectionOf (c.path);
-			if (ui::ListRow ("##chk", icon[c.level], c.text.c_str(), c.path.c_str(), s.kind != Kind::NONE && s == h.sel, nullptr, col[c.level]))
+			const std::string &words = guided && !c.guided.empty () ? c.guided : c.text;
+			if (ui::ListRow ("##chk", icon[c.level], words.c_str(), guided ? "" : c.path.c_str(), s.kind != Kind::NONE && s == h.sel, nullptr, col[c.level]))
 				h.sel = s;
-			uianchor::SetItem (("hangar.check." + std::to_string (i)).c_str());
+			uianchor::SetItem (("hangar.check." + std::to_string (row++)).c_str());
 			if (!c.fix.empty () && !stages::Full () && !h.doc.readOnly) { // [guided] the check's Fix it
 				ImGui::Indent (ui::Px (34));
 				std::string fl = std::string (ICON_LC_WAND_SPARKLES "  Fix it: ") + FixWords (c.fix);
@@ -500,7 +507,7 @@ void HangarDlg::DrawChecks ()
 			}
 			ImGui::PopID ();
 		}
-		if (h.checks.empty ()) ui::TextDim ("Nothing to say: it is ready to fly.");
+		if (!row) ui::TextDim ("Nothing to say: it is ready to fly.");
 		ui::ScrollFade ();
 		ImGui::EndChild ();
 	}

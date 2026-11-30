@@ -556,6 +556,7 @@ void MoveTo (Env env)
 	Hangar &h = H();
 	if (h.env == env) return;
 	h.env = env;
+	SaveStance (); // [impl13] (the next visit opens here too)
 	h.outcome = Hangar::MOVE;
 }
 

@@ -272,26 +272,43 @@ void DrawRail (const Layout &l)
 		ui::PopFont ();
 		y += bh + ui::Px (6);
 	}
-	// the level, at the foot
+	// the level, at the foot: a two-way switch, labelled, "Guided | Full" (one click on the side
+	// not lit changes it; the lit side does nothing - no change by accident)
 	bool full = Full ();
-	float fy = p.y + (l.ds.y - p.y - l.m) - bh - ui::Px (10);
-	ImGui::SetCursorScreenPos (ImVec2(x0, fy));
-	if (ImGui::InvisibleButton ("##level", ImVec2(bw, bh))) SetFull (!full);
-	uianchor::SetItem ("hangar.rail.level");
-	bool hov = ImGui::IsItemHovered ();
-	if (hov) ImGui::SetTooltip (full ? "Full: every number, no guide.\nClick for Guided: steps, plain words, the main choices"
-		: "Guided: steps, plain words, the main choices.\nClick for Full: every number, no guide");
-	if (hov) dl->AddRectFilled (ImVec2(x0, fy), ImVec2(x0 + bw, fy + bh), ui::Col32 (ui::RAISED_HOVER, 0.6f), ui::Px (8));
-	const char *icon = full ? ICON_LC_HASH : ICON_LC_GRADUATION_CAP;
-	const char *name = full ? "Full" : "Guided";
-	ui::PushFont (f.medium, ui::SIZE_LARGE + 3);
-	ImVec2 is = ImGui::CalcTextSize (icon);
-	dl->AddText (ImVec2(x0 + (bw - is.x) * 0.5f, fy + ui::Px (10)), ui::Col32 (ui::TEXT), icon);
+	float sh = ui::Px (30), cap = ui::Px (18);
+	float fy = p.y + (l.ds.y - p.y - l.m) - cap - 2 * sh - ui::Px (14);
+	ui::PushFont (f.medium, ui::SIZE_SMALL - 1);
+	{
+		const char *t = "Level";
+		ImVec2 ts = ImGui::CalcTextSize (t);
+		dl->AddText (ImVec2(x0 + (bw - ts.x) * 0.5f, fy), ui::Col32 (ui::TEXT_FAINT), t);
+	}
 	ui::PopFont ();
-	ui::PushFont (f.medium, ui::SIZE_SMALL);
-	ImVec2 ts = ImGui::CalcTextSize (name);
-	dl->AddText (ImVec2(x0 + (bw - ts.x) * 0.5f, fy + bh - ts.y - ui::Px (8)), ui::Col32 (ui::TEXT_DIM), name);
-	ui::PopFont ();
+	float sy = fy + cap;
+	dl->AddRect (ImVec2(x0, sy), ImVec2(x0 + bw, sy + 2 * sh), ui::Col32 (ui::LINE, 0.9f), ui::Px (7));
+	static const struct { bool full; const char *icon, *name, *tip; } sides[2] = {
+		{ false, ICON_LC_GRADUATION_CAP, "Guided", "Guided: steps, plain words, the main choices" },
+		{ true, ICON_LC_HASH, "Full", "Full: every number, no guide" },
+	};
+	for (int i = 0; i < 2; i++) {
+		float y0 = sy + i * sh;
+		bool on = sides[i].full == full;
+		ImGui::SetCursorScreenPos (ImVec2(x0, y0));
+		ImGui::PushID (i);
+		if (ImGui::InvisibleButton ("##level", ImVec2(bw, sh)) && !on) SetFull (sides[i].full);
+		ImGui::PopID ();
+		uianchor::SetItem ((std::string ("hangar.rail.level.") + sides[i].name).c_str());
+		bool hov = ImGui::IsItemHovered ();
+		if (hov) ImGui::SetTooltip ("%s%s", sides[i].tip, on ? "" : "\nClick to change to it");
+		if (on) dl->AddRectFilled (ImVec2(x0 + ui::Px (2), y0 + ui::Px (2)), ImVec2(x0 + bw - ui::Px (2), y0 + sh - ui::Px (2)), ui::Col32 (ui::ACCENT, 0.22f), ui::Px (6));
+		else if (hov) dl->AddRectFilled (ImVec2(x0 + ui::Px (2), y0 + ui::Px (2)), ImVec2(x0 + bw - ui::Px (2), y0 + sh - ui::Px (2)), ui::Col32 (ui::RAISED_HOVER, 0.6f), ui::Px (6));
+		ImU32 col = on ? ui::Col32 (ui::ACCENT) : ui::Col32 (ui::TEXT_DIM);
+		ui::PushFont (f.medium, ui::SIZE_SMALL);
+		std::string label = std::string (sides[i].icon) + " " + sides[i].name;
+		ImVec2 ts = ImGui::CalcTextSize (label.c_str ());
+		dl->AddText (ImVec2(x0 + (bw - ts.x) * 0.5f, y0 + (sh - ts.y) * 0.5f), col, label.c_str ());
+		ui::PopFont ();
+	}
 	dl->AddLine (ImVec2(x0, fy - ui::Px (8)), ImVec2(x0 + bw, fy - ui::Px (8)), ui::Col32 (ui::DIVIDER), 1.0f);
 	ImGui::End ();
 }
@@ -683,6 +700,7 @@ namespace {
 		for (const auto &j : m.stack.joints) if (!parted.count (j.id)) { e.op = "separate"; e.targets = { j.id }; break; }
 		if (e.op.empty ()) { e.op = "wait"; e.seconds = 1.0; }
 		st.effects.push_back (e);
+		if (e.op != "wait") st.label = StepName (m, st); // [impl13] (named by what it does: "Separate stage 1")
 		json &q = SeqJson ();
 		q.push_back (StepJson (st));
 		U().selStep = (int)q.size () - 1;
@@ -815,7 +833,12 @@ namespace {
 				out.push_back ({ j.id, j.id + (who.empty () ? std::string () : " (" + who + " leaves)") });
 			}
 		} else if (op == "jettison" && d) {
-			for (size_t i = 1; i < d->parts.size (); i++) out.push_back ({ d->parts[i].id, d->parts[i].id });
+			// [impl13] by kind and position ("Booster 1 of 4"), the id after it at the Full level
+			for (size_t i = 1; i < d->parts.size (); i++) {
+				std::string n = PartName (*d, d->parts[i].id);
+				if (Full () && n != d->parts[i].id) n += "  (" + d->parts[i].id + ")";
+				out.push_back ({ d->parts[i].id, n });
+			}
 		} else if (op == "release" && d) {
 			for (const auto &a : d->attachments) out.push_back ({ a.id, a.id + (a.toParent ? " (to a parent)" : "") });
 		} else if (op == "action" && d) {
@@ -847,9 +870,20 @@ namespace {
 				uianchor::SetItem ("hangar.test.back");
 				return;
 			}
+			// [impl13] (the tests need the orbit hangar: said before they are tried, with the way there)
+			bool needOrbit = h.env != ORBIT && !m.steps.empty ();
+			if (needOrbit) {
+				ImGui::PushTextWrapPos (0);
+				ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::CAUTION));
+				ImGui::TextUnformatted (ICON_LC_ORBIT "  The step tests run in the orbit hangar, where the pieces really part and drift.");
+				ImGui::PopStyleColor ();
+				ImGui::PopTextWrapPos ();
+				if (ui::SecondaryButton (ICON_LC_ORBIT "  Move the hangar to orbit", ImVec2(-FLT_MIN, 0))) MoveTo (ORBIT);
+				uianchor::SetItem ("hangar.test.toorbit");
+			}
 			float hw = Half ();
 			ImGui::BeginDisabled (!canTest || step < 0);
-			if (ui::SecondaryButton (ICON_LC_PLAY "  Test this step", ImVec2(hw, 0))) StartTest (step);
+			if (ui::SecondaryButton (needOrbit ? ICON_LC_PLAY "  Test this step (orbit)" : ICON_LC_PLAY "  Test this step", ImVec2(hw, 0))) StartTest (step);
 			ImGui::EndDisabled ();
 			uianchor::SetItem ("hangar.test.step");
 			if (!canTest && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip ("%s", why.c_str());
@@ -868,12 +902,8 @@ namespace {
 			ImGui::PushTextWrapPos (0);
 			char note[256];
 			snprintf (note, sizeof(note), "In the orbit hangar the pieces really part and drift; an ignition step burns %.0f s at this throttle, then all is shut down. \"Back where it stood\" puts the stack together again.", BURN_TIME);
-			ui::TextDim ("%s", canTest ? note : why.c_str());
+			if (!needOrbit) ui::TextDim ("%s", canTest ? note : why.c_str());
 			ImGui::PopTextWrapPos ();
-			if (!canTest && h.env != ORBIT && !m.steps.empty ()) {
-				if (ui::SecondaryButton (ICON_LC_ORBIT "  Move the hangar to orbit", ImVec2(-FLT_MIN, 0))) MoveTo (ORBIT);
-				uianchor::SetItem ("hangar.test.toorbit");
-			}
 		};
 
 		if (u.selStep < 0) {
@@ -1041,7 +1071,7 @@ namespace {
 						e.targets.clear ();
 						e.push = e.spin = -1;
 						auto ch = Choices (m, op);
-						if (!ch.empty ()) e.targets.push_back (ch[0].first);
+						if (!ch.empty () && e.op != "jettison") e.targets.push_back (ch[0].first); // [impl13] (what a jettison drops: the author's to tick, not a guess)
 						if (e.op == "wait") e.seconds = 2.0;
 						changed = true;
 					}
@@ -1061,6 +1091,18 @@ namespace {
 				// the things it names, as toggles
 				auto ch = Choices (m, e.op);
 				if (ch.empty ()) ui::TextDim ("Nothing to choose: the ship has none");
+				// [impl13] a jettison: what a decoupler holds, in one click
+				if (e.op == "jettison" && m.pieces[0].def) {
+					if (e.targets.empty ()) ui::TextDim ("Tick what it drops, or pick a decoupler and all below it:");
+					int pk = 0;
+					for (const auto &pick : DropPicks (*m.pieces[0].def)) {
+						ImGui::PushID (pk);
+						if (ui::SecondaryButton ((ICON_LC_PACKAGE_OPEN "  " + pick.first).c_str (), ImVec2(-FLT_MIN, 0))) { e.targets = pick.second; changed = true; }
+						uianchor::SetItem (("hangar.effect." + std::to_string (k + 1) + ".pick." + std::to_string (pk + 1)).c_str());
+						ImGui::PopID ();
+						pk++;
+					}
+				}
 				for (const auto &c : ch) {
 					bool on = std::find (e.targets.begin (), e.targets.end (), c.first) != e.targets.end ();
 					ImGui::PushID (c.first.c_str());
@@ -1092,9 +1134,9 @@ namespace {
 					vs::Effect e;
 					e.op = op;
 					auto ch = Choices (m, op);
-					if (!ch.empty ()) e.targets.push_back (ch[0].first);
+					if (!ch.empty () && e.op != "jettison") e.targets.push_back (ch[0].first); // [impl13] (nothing ticked for a jettison)
 					if (e.op == "wait") e.seconds = 2.0;
-					if (e.op != "wait" && e.targets.empty ()) continue;
+					if (e.op != "wait" && e.targets.empty () && !(e.op == "jettison" && !ch.empty ())) continue;
 					st.effects.push_back (e);
 					changed = true;
 				}
@@ -1103,7 +1145,10 @@ namespace {
 		uianchor::SetItem ("hangar.effect.add");
 		if (changed) { // (a target list emptied: the effect goes)
 			st.effects.erase (std::remove_if (st.effects.begin (), st.effects.end (), [](const vs::Effect &e) {
-				return e.op != "wait" && e.op != "stage" && e.targets.empty (); }), st.effects.end ());
+				return e.op != "wait" && e.op != "stage" && e.op != "jettison" && e.targets.empty (); }), st.effects.end ()); // [impl13] (a jettison not ticked yet stays: it drops nothing)
+			// [impl13] a step named by what it does, while its name is not the author's own
+			const vs::Step &was = m.steps[si];
+			if (st.label.empty () || st.label == "New step" || st.label == StepName (m, was)) st.label = StepName (m, st);
 			SetStep (si, st);
 		}
 

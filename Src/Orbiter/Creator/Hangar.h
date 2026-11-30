@@ -36,6 +36,7 @@ namespace creator {
 		std::string cls;
 		Env env = GROUND;
 		bool requested = false;
+		bool envRemembered = false; // [impl13] (env: the ship's own last one, read once its folder is known)
 
 		// the ship being edited
 		Document doc;
@@ -145,6 +146,8 @@ namespace creator {
 	/// The water's plane while it floats (design frame): false if it sinks or is not known
 	bool Waterline (Vector &n, double &d);
 	/// A flight's scenario (Scenarios/Creator/<cls>.scn): where (as Fly), fuel 0..1; rel: its name for the launchpad
+	/// [impl13] the hangar's stance kept with the ship (its folder's hangar.cfg: "Stance ground|pad|orbit")
+	void SaveStance ();
 	bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, int where, double fuel, std::string &rel, std::string &err);
 
 	/// Element edits (Inspector.cpp): a new element of a kind (selected), the

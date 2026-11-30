@@ -5,6 +5,7 @@
 
 #include "GuideModel.h"
 #include "Kit.h"
+#include "Model.h" // [impl13] (ComputeAuthority)
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -40,16 +41,6 @@ namespace {
 		}
 		return k;
 	}
-	bool AnyRcs (const VesselDef &def)
-	{
-		for (const auto &g : def.groups.rcs) if (!g.second.empty ()) return true;
-		return false;
-	}
-	bool Gimbal (const VesselDef &def)
-	{
-		for (const auto &t : def.thrusters) if (t.extra.contains ("gimbal")) return true;
-		return false;
-	}
 	std::string Fmt (const char *f, double x) { char b[128]; snprintf (b, sizeof (b), f, x); return b; }
 }
 
@@ -64,7 +55,11 @@ std::vector<Step> Steps (const VesselDef &def, const kit::Catalogue *cat, const 
 	KitView k = Look (def, cat);
 	bool kitShip = k.any || def.parts.empty ();
 	bool engines = !def.thrusters.empty () && !def.tanks.empty () && (!def.groups.main.empty () || !def.groups.hover.empty ());
-	bool steer = AnyRcs (def) || !def.aero.surfaces.empty () || Gimbal (def);
+	// [impl13] something to steer with: attitude thrusters turning it about all three axes (an
+	// engine's gimbal turns it only while it burns, and never in roll), or control surfaces on a
+	// ship with wings (in air)
+	Authority au = ComputeAuthority (def);
+	bool steer = (au.rcs[0] > 0 && au.rcs[1] > 0 && au.rcs[2] > 0) || (!def.aero.surfaces.empty () && !def.aero.airfoils.empty ());
 	bool panels = def.cockpit.extra.contains ("panels") && def.cockpit.extra["panels"].is_array () && !def.cockpit.extra["panels"].empty ();
 	bool staged = f.staged || def.extra.contains ("sequence") || def.extra.contains ("stack"); // (a stack: kit decouplers alone make none yet)
 	bool sequence = def.extra.contains ("sequence") && def.extra["sequence"].is_array () && !def.extra["sequence"].empty ();
@@ -80,8 +75,9 @@ std::vector<Step> Steps (const VesselDef &def, const kit::Catalogue *cat, const 
 			"Pick a tank: it snaps under the pod. Then an engine: it snaps under the tank, burns from it and joins the main engines. "
 			"[ and ] step a part through its sizes; a second tank stacks under the first.", BUILD, k.tank && k.engine && engines);
 		add ("steer", "Something to steer with",
-			"In air, fins (pick x4 for four at once); in space, RCS blocks (x4). The editor makes the attitude groups from them. "
-			"An engine that gimbals steers too.", BUILD, steer);
+			"RCS blocks (pick x4 for four at once) turn it in pitch, yaw and roll, with the engines off too; the editor makes the "
+			"attitude groups from them. An engine's gimbal steers only while it burns, and not in roll; fins only in air. "
+			"Checks says how fast it turns.", BUILD, steer);
 		if (f.twr > 0 && f.twr < 1.3 && k.engine)
 			add ("push", "More push at lift-off",
 				"Thrust is only " + Fmt ("%.2f", f.twr) + " times the weight: it will climb slowly and waste fuel. "

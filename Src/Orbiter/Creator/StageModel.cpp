@@ -754,6 +754,167 @@ std::string NameOf (const Model &m, const std::string &member)
 	return t;
 }
 
+// [impl13] parts in words
+
+namespace {
+	std::string KitTypeOf (const vdef::Part &p)
+	{
+		auto k = p.extra.find ("kit");
+		if (k == p.extra.end () || !k->is_object ()) return std::string ();
+		return k->value ("type", std::string ());
+	}
+	std::string KitSym (const vdef::Part &p)
+	{
+		auto k = p.extra.find ("kit");
+		if (k == p.extra.end () || !k->is_object ()) return std::string ();
+		return k->value ("sym", std::string ());
+	}
+	bool IsDecoupler (const std::string &kind) { return kind == "Decoupler" || kind == "Side decoupler"; }
+	std::string Lower (std::string s) { if (!s.empty ()) s[0] = (char)std::tolower ((unsigned char)s[0]); return s; }
+	std::string Plural (const std::string &kind)
+	{
+		if (kind.empty ()) return kind;
+		if (kind.back () == 's') return kind;
+		return kind + "s";
+	}
+}
+
+std::string PartKind (const VesselDef &d, const std::string &part)
+{
+	const vdef::Part *p = d.FindPart (part);
+	if (!p) return part;
+	std::string t = KitTypeOf (*p);
+	if (t.empty ()) return part;
+	size_t sl = t.rfind ('/');
+	std::string n = sl == std::string::npos ? t : t.substr (sl + 1);
+	static const std::pair<const char*, const char*> K[] = {
+		{ "solid", "Booster" }, { "decoupler_side", "Side decoupler" }, { "decoupler", "Decoupler" }, { "tank", "Tank" },
+		{ "engine_plate", "Engine plate" }, { "pod", "Pod" }, { "parachute", "Parachute" }, { "rcs_block", "RCS block" },
+		{ "bottle", "Bottle" }, { "leg", "Leg" }, { "interstage", "Interstage" }, { "fairing", "Fairing" }, { "nose", "Nose cone" },
+	};
+	for (const auto &k : K) if (n == k.first) return k.second;
+	if (n.rfind ("engine", 0) == 0) return "Engine";
+	if (n.rfind ("fin", 0) == 0) return "Fin";
+	for (char &c : n) if (c == '_') c = ' ';
+	if (!n.empty ()) n[0] = (char)std::toupper ((unsigned char)n[0]);
+	return n;
+}
+
+std::string PartName (const VesselDef &d, const std::string &part)
+{
+	const vdef::Part *p = d.FindPart (part);
+	if (!p) return part;
+	std::string kind = PartKind (d, part);
+	if (kind == part) return part;
+	// the parts of its kind, top to bottom (the design frame's +z is up the ship), then round the axis
+	struct K { std::string id; double z, a; };
+	std::vector<K> same;
+	for (const auto &q : d.parts) {
+		if (PartKind (d, q.id) != kind) continue;
+		vdef::Placement pl = vdef::PlacementOf (d, q);
+		Vec3 c = pl.Apply (vdef::DataOf (d, q).cg.value_or (Vec3{ 0, 0, 0 }));
+		double a = std::atan2 (c[0], c[1]); // (clockwise from +y, seen from above)
+		if (a < -1e-6) a += 2 * 3.14159265358979;
+		same.push_back ({ q.id, c[2], a });
+	}
+	if (same.size () <= 1) return kind;
+	std::stable_sort (same.begin (), same.end (), [](const K &x, const K &y) {
+		if (std::fabs (x.z - y.z) > 0.05) return x.z > y.z;
+		return x.a < y.a - 1e-6;
+	});
+	for (size_t i = 0; i < same.size (); i++)
+		if (same[i].id == part) return kind + " " + std::to_string (i + 1) + " of " + std::to_string (same.size ());
+	return kind;
+}
+
+std::vector<std::string> PartsBelow (const VesselDef &d, const std::string &part)
+{
+	std::vector<std::string> out;
+	if (!d.FindPart (part)) return out;
+	out.push_back (part);
+	for (size_t k = 0; k < out.size (); k++)
+		for (const auto &q : d.parts)
+			if (q.parent == out[k] && std::find (out.begin (), out.end (), q.id) == out.end ()) out.push_back (q.id);
+	return out;
+}
+
+std::vector<std::pair<std::string, std::vector<std::string>>> DropPicks (const VesselDef &d)
+{
+	std::vector<std::pair<std::string, std::vector<std::string>>> out;
+	std::set<std::string> done;
+	for (const auto &p : d.parts) {
+		std::string kind = PartKind (d, p.id);
+		if (!IsDecoupler (kind) || p.parent.empty () || done.count (p.id)) continue;
+		// (a symmetric set: all of it together)
+		std::vector<std::string> set{ p.id };
+		std::string sym = KitSym (p);
+		if (!sym.empty ())
+			for (const auto &q : d.parts) if (q.id != p.id && KitSym (q) == sym && PartKind (d, q.id) == kind) set.push_back (q.id);
+		std::vector<std::string> parts;
+		std::set<std::string> held; // (the kinds hanging from them)
+		for (const auto &x : set) {
+			done.insert (x);
+			for (const auto &b : PartsBelow (d, x)) {
+				if (std::find (parts.begin (), parts.end (), b) == parts.end ()) parts.push_back (b);
+				if (b != x) held.insert (PartKind (d, b));
+			}
+		}
+		std::string words;
+		if (set.size () > 1) {
+			words = "The " + std::to_string (set.size ()) + " " + Lower (Plural (kind));
+			if (held.size () == 1) words += " and their " + Lower (Plural (*held.begin ()));
+			else if (!held.empty ()) words += " and all below them";
+		} else {
+			std::string n = PartName (d, p.id);
+			std::string the = n.find (" of ") == std::string::npos ? "the " + Lower (n) : Lower (n);
+			words = held.empty () ? n : "Everything below " + the;
+		}
+		out.push_back ({ words + " (" + std::to_string (parts.size ()) + " part" + (parts.size () > 1 ? "s" : "") + ")", parts });
+	}
+	return out;
+}
+
+std::string StepName (const Model &m, const vs::Step &s)
+{
+	const VesselDef *d = m.pieces.empty () ? nullptr : m.pieces[0].def;
+	for (const auto &e : s.effects) {
+		if (e.op == "wait" || e.op == "shutdown" || e.targets.empty ()) continue;
+		if (e.op == "jettison") {
+			// by the kinds that leave (the decouplers that hold them not named)
+			std::vector<std::string> kinds;
+			for (const auto &t : e.targets) {
+				std::string k = d ? PartKind (*d, t) : t;
+				if (IsDecoupler (k)) continue;
+				if (std::find (kinds.begin (), kinds.end (), k) == kinds.end ()) kinds.push_back (k);
+			}
+			if (kinds.empty ()) return e.targets.size () > 1 ? "Drop the decouplers" : "Drop the decoupler";
+			auto count = [&](const std::string &k) { int n = 0; for (const auto &t : e.targets) if (d && PartKind (*d, t) == k) n++; return n; };
+			std::string out = "Drop the ";
+			for (size_t i = 0; i < kinds.size () && i < 3; i++) {
+				if (i) out += i + 1 == std::min<size_t> (kinds.size (), 3) ? " and " : ", ";
+				out += Lower (count (kinds[i]) > 1 ? Plural (kinds[i]) : kinds[i]);
+			}
+			if (kinds.size () > 3) out += " ...";
+			return out;
+		}
+		if (e.op == "separate") {
+			std::vector<std::string> who;
+			for (const auto &t : e.targets) for (const auto &p : m.pieces) if (p.joint == t) who.push_back (NameOf (m, p.id));
+			return "Separate " + (who.empty () ? e.targets[0] : who[0]);
+		}
+		if (e.op == "ignite") return "Fire " + NameOf (m, e.targets[0]);
+		if (e.op == "release") return "Release from the stand";
+		if (e.op == "action") {
+			if (d) for (const auto &a : d->actions) if (a.id == e.targets[0] && !a.label.empty ()) return a.label;
+			return "Run " + e.targets[0];
+		}
+		if (e.op == "stage") return "Next step";
+	}
+	for (const auto &e : s.effects) if (e.op == "shutdown" && !e.targets.empty ()) return "Shut down " + NameOf (m, e.targets[0]);
+	for (const auto &e : s.effects) if (e.op == "wait") return "Wait " + Fmt ("%.1f s", e.seconds);
+	return "New step";
+}
+
 std::string EffectText (const Model &m, const vs::Effect &e)
 {
 	auto list = [&](bool names) {
@@ -774,7 +935,23 @@ std::string EffectText (const Model &m, const vs::Effect &e)
 		if (!who.empty ()) { s += " ("; for (size_t i = 0; i < who.size (); i++) s += (i ? ", " : "") + who[i]; s += " leaves)"; }
 		return s;
 	}
-	if (e.op == "jettison") return "Jettison " + list (false) + " (debris)";
+	if (e.op == "jettison") { // [impl13] (by kind and count: "Drop 4 boosters and 4 side decouplers")
+		const VesselDef *d = m.pieces.empty () ? nullptr : m.pieces[0].def;
+		if (!d) return "Jettison " + list (false) + " (debris)";
+		std::vector<std::pair<std::string, int>> kinds;
+		for (const auto &t : e.targets) {
+			std::string k = PartKind (*d, t);
+			auto it = std::find_if (kinds.begin (), kinds.end (), [&](const auto &x) { return x.first == k; });
+			if (it == kinds.end ()) kinds.push_back ({ k, 1 }); else it->second++;
+		}
+		if (kinds.empty ()) return std::string ("Drop nothing yet");
+		std::string s = "Drop ";
+		for (size_t i = 0; i < kinds.size (); i++) {
+			if (i) s += i + 1 == kinds.size () ? " and " : ", ";
+			s += kinds[i].second > 1 ? std::to_string (kinds[i].second) + " " + Lower (Plural (kinds[i].first)) : (kinds[i].first == e.targets[0] ? kinds[i].first : "the " + Lower (kinds[i].first));
+		}
+		return s + " (debris)";
+	}
 	if (e.op == "release") return "Release " + list (false);
 	if (e.op == "action") return "Run the action " + list (false);
 	if (e.op == "stage") return "Next step";

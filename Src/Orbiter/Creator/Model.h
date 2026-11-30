@@ -104,7 +104,14 @@ namespace creator {
 		enum Level { ERROR, WARNING, TIP } level;
 		std::string text, path;
 		std::string fix;        // [guided] a "Fix it" the editor can do ("" none): ApplyFix
+		std::string guided;     // [impl13] the Guided level's words: what the player sees ("" the text)
+		bool dev = false;       // [impl13] about the file, not the ship as flown: the Full level's only
 	};
+	/// [impl13] How fast the ship turns, tanks full: a quarter turn from rest about pitch,
+	/// yaw and roll [s] (0: nothing turns it) - by its attitude thrusters (RCS), and by its
+	/// main engines' gimbals while they burn (pitch and yaw)
+	struct Authority { double rcs[3] = { 0, 0, 0 }, gimbal[3] = { 0, 0, 0 }; };
+	Authority ComputeAuthority (const vdef::VesselDef &def, const vdef::AutoInertia &autoInertia = nullptr);
 	/// The definition's validation and the editor's own checks, errors first
 	std::vector<Check> RunChecks (const vdef::VesselDef &def, const vdef::AutoInertia &autoInertia = nullptr);
 

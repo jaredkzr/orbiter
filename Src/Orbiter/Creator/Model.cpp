@@ -255,6 +255,56 @@ Figures ComputeFigures (const VesselDef &def0, const vdef::AutoInertia &autoIner
 }
 
 // =======================================================================
+// [impl13] How fast it turns
+
+Authority ComputeAuthority (const VesselDef &def0, const vdef::AutoInertia &autoInertia)
+{
+	Authority a;
+	const VesselDef def = vdef::Resolved (def0);
+	vdef::MassProps mp = vdef::ComputeMassProps (def, autoInertia);
+	double full = mp.mass;
+	for (const auto &t : def.tanks) full += t.capacity * t.initial;
+	if (full <= 0) return a;
+	// (the moments of inertia, tanks full: the structure's per unit mass, times the full mass)
+	double I[3] = { mp.pmi[0] * full, mp.pmi[1] * full, mp.pmi[2] * full };
+	const double QUARTER = 1.5707963267948966;
+	auto turn = [&](double torque, int ax) { return torque > 0 && I[ax] > 0 ? 2.0 * std::sqrt (QUARTER / (torque / I[ax])) : 0.0; };
+	// RCS: each axis's two groups, the weaker one (a group's torque about that axis, signed sum)
+	static const char *G[3][2] = { { "pitchup", "pitchdown" }, { "yawleft", "yawright" }, { "bankleft", "bankright" } };
+	for (int ax = 0; ax < 3; ax++) {
+		double least = -1;
+		for (int k = 0; k < 2; k++) {
+			auto it = def.groups.rcs.find (G[ax][k]);
+			double tq = 0;
+			if (it != def.groups.rcs.end ())
+				for (const auto &id : it->second)
+					if (const vdef::Thruster *t = def.FindThruster (id)) {
+						if (t->tank.empty ()) continue;
+						Vec3 F = Mul (Unit (t->dir), t->thrust), r = Sub (t->pos, mp.cg);
+						tq += Cross (r, F)[ax];
+					}
+			tq = std::fabs (tq);
+			least = least < 0 ? tq : std::min (least, tq);
+		}
+		a.rcs[ax] = turn (least, ax);
+	}
+	// the main engines' gimbals: their thrust across the axis at the largest deflection, at the
+	// arm from the centre of gravity (pitch about x, yaw about y)
+	double tg = 0;
+	for (const auto &id : def.groups.main)
+		if (const vdef::Thruster *t = def.FindThruster (id)) {
+			auto g = t->extra.find ("gimbal");
+			if (g == t->extra.end () || !g->is_object ()) continue;
+			double range = g->value ("range", 0.0) * QUARTER / 90.0;
+			Vec3 d = Unit (t->dir), r = Sub (t->pos, mp.cg);
+			double along = r[0] * d[0] + r[1] * d[1] + r[2] * d[2];
+			tg += SeaLevelThrust (*t) * std::sin (range) * std::fabs (along);
+		}
+	a.gimbal[0] = turn (tg, 0), a.gimbal[1] = turn (tg, 1);
+	return a;
+}
+
+// =======================================================================
 // Checks
 
 std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &autoInertia)
@@ -271,19 +321,54 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 		if (x.path == "aero/margin" || (x.path.size () > 10 && x.path.compare (x.path.size () - 10, 10, "/generated") == 0)) continue;
 		std::string msg = x.message;
 		if (!msg.empty()) msg[0] = (char)toupper ((unsigned char)msg[0]);
-		out.push_back ({ l, msg, x.path });
+		// [impl13] (the file's warnings and notes - unused keys, how a value is computed - are the
+		// Full level's; an error stops the ship, and is said at both)
+		Check c{ l, msg, x.path };
+		c.dev = l != Check::ERROR;
+		if (l == Check::ERROR) c.guided = "The ship's file has a problem the editor cannot show: " + x.message + " (Full shows where)";
+		out.push_back (c);
 	}
 	Figures fg = ComputeFigures (def, autoInertia);
-	auto add = [&](Check::Level l, const std::string &t, const std::string &p, const char *fix = "") { out.push_back ({ l, t, p, fix }); }; // ([guided] fix)
+	// ([guided] fix; [impl13] guided: the Guided level's words)
+	auto add = [&](Check::Level l, const std::string &t, const std::string &p, const char *fix = "", const std::string &guided = std::string ()) {
+		Check c{ l, t, p, fix };
+		c.guided = guided;
+		out.push_back (c);
+	};
 
-	if (def.thrusters.empty()) add (Check::TIP, "No engines yet: add a thruster (Thrusters, +)", "thrusters");
+	if (def.thrusters.empty()) add (Check::TIP, "No engines yet: add a thruster (Thrusters, +)", "thrusters", "", "It has no engines yet: pick one in the bin (Engines)");
 	else {
-		if (def.groups.main.empty() && def.groups.hover.empty()) add (Check::TIP, "No main or hover engines: put a thruster in the main group", "groups/main", "main-group");
-		if (def.tanks.empty()) add (Check::ERROR, "No tanks: the engines have nothing to burn", "tanks", "add-tank");
-		if (def.groups.rcs.empty()) add (Check::TIP, "No attitude thrusters (RCS): Groups, Auto RCS fills them from the thrusters", "groups/rcs", "auto-rcs");
+		if (def.groups.main.empty() && def.groups.hover.empty()) add (Check::TIP, "No main or hover engines: put a thruster in the main group", "groups/main", "main-group", "Its engines do not answer the throttle keys: none is a main engine");
+		if (def.tanks.empty()) add (Check::ERROR, "No tanks: the engines have nothing to burn", "tanks", "add-tank", "The engines have nothing to burn: add a tank");
+		if (def.groups.rcs.empty()) add (Check::TIP, "No attitude thrusters (RCS): Groups, Auto RCS fills them from the thrusters", "groups/rcs", "auto-rcs", "Nothing turns it with the engines off: no attitude thrusters (RCS)");
+	}
+	if (!def.thrusters.empty ()) { // [impl13] how fast it turns: pitch, yaw and roll in plain words
+		Authority au = ComputeAuthority (def0, autoInertia);
+		static const char *AX[3] = { "pitch", "yaw", "roll" };
+		auto secs = [](double t) { char b[32]; if (t <= 0) return std::string ("none"); snprintf (b, sizeof (b), t < 10 ? "%.1f s" : "%.0f s", t); return std::string (b); };
+		std::string r = "RCS " + std::string (AX[0]) + " " + secs (au.rcs[0]) + ", " + AX[1] + " " + secs (au.rcs[1]) + ", " + AX[2] + " " + secs (au.rcs[2]);
+		bool gim = au.gimbal[0] > 0;
+		std::string g = gim ? "; with the engines burning, their gimbals: pitch and yaw " + secs (au.gimbal[0]) : std::string ();
+		double worst = 0; int weak = -1;
+		for (int ax = 0; ax < 3; ax++) {
+			double best = au.rcs[ax];
+			if (ax < 2 && au.gimbal[ax] > 0) best = best > 0 ? std::min (best, au.gimbal[ax]) : au.gimbal[ax];
+			double w = best > 0 ? best : 1e9;
+			if (w > worst) worst = w, weak = ax;
+		}
+		const double SLOW = 60.0; // [s] a quarter turn slower than this: hard to fly
+		Check::Level lv = worst > SLOW ? Check::WARNING : Check::TIP;
+		std::string what = "Turning it a quarter turn, tanks full: " + r + g;
+		std::string plain = "How fast it turns (a quarter turn, tanks full): " + r + g + ".";
+		if (worst > SLOW && weak >= 0) {
+			plain += worst >= 1e9 ? std::string (" Nothing turns it in ") + AX[weak] + ": add RCS blocks (x4) far from its centre"
+				: std::string (" It turns slowly in ") + AX[weak] + ": more RCS blocks, further from the centre (for roll: further out from the axis)";
+			what += worst >= 1e9 ? std::string ("; nothing turns it in ") + AX[weak] : std::string ("; slow in ") + AX[weak];
+		}
+		add (lv, what, "groups/rcs", "", plain);
 	}
 	if (fg.hasHover && fg.twrHover < 1.0)
-		add (Check::WARNING, "The hover engines cannot lift it on Earth (thrust/weight " + std::to_string (fg.twrHover).substr (0, 4) + ")", "groups/hover");
+		add (Check::WARNING, "The hover engines cannot lift it on Earth (thrust/weight " + std::to_string (fg.twrHover).substr (0, 4) + ")", "groups/hover", "", "The hover engines cannot lift it off the ground on Earth");
 	{ // [flights] a node holds one part, or a hollow part (an interstage adapter) and the part inside it, which must fit in it
 		std::map<std::pair<std::string, std::string>, std::vector<const vdef::Part *>> on;
 		for (const vdef::Part &p : def.parts) if (!p.parent.empty () && !p.attachNode.empty ()) on[{ p.parent, p.attachNode }].push_back (&p);
@@ -323,11 +408,11 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 		if (bal.state == "unstable") add (Check::WARNING, bal.text + " (Balance it for me: Aerodynamics)", "aero/balance", "balance");
 		else if (bal.state == "marginal") add (Check::TIP, bal.text, "aero/balance");
 	} else if (fg.hasCol && fg.colMargin < 0)
-		add (Check::WARNING, "The lift acts ahead of the CG: unstable in pitch (move the wings' reference aft, or the CG forward)", "aero");
+		add (Check::WARNING, "The lift acts ahead of the CG: unstable in pitch (move the wings' reference aft, or the CG forward)", "aero", "", "In the air it flips nose over tail: its wings lift ahead of its centre of mass");
 
 	if (def.aero.airfoils.empty())
-		add (Check::TIP, "No aerodynamics: it will not fly in air (Aerodynamics: choose a model)", "aero", "aero-shape");
-	if (def.gear.sets.empty()) add (Check::TIP, "No touchdown points: it rests on Orbiter's default three (Gear, From the mesh)", "gear", "gear-hulls");
+		add (Check::TIP, "No aerodynamics: it will not fly in air (Aerodynamics: choose a model)", "aero", "aero-shape", "No wings: in the air it has its parts' drag but no lift (a rocket needs none)");
+	if (def.gear.sets.empty()) add (Check::TIP, "No touchdown points: it rests on Orbiter's default three (Gear, From the mesh)", "gear", "gear-hulls", "Nothing to stand on: on the ground it rests on three points under its centre");
 	else {
 		// the first set without a condition is the one it stands on: the CG
 		// over its footprint (the first three points)?
@@ -339,18 +424,21 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 			double area = 0.5 * Len (Cross (Sub (b, a), Sub (c, a)));
 			double side = std::max ({ Len (Sub (b, a)), Len (Sub (c, b)), Len (Sub (a, c)) });
 			if (area > 1e-6 && area < 0.02 * side * side)
-				add (Check::WARNING, "Touchdown points 1, 2 and 3 are nearly in a line: it may tip over", "gear/sets/" + s->id);
-			// (in the x-z plane: inside the triangle?)
-			auto sgn = [](const Vec3 &p, const Vec3 &q, const Vec3 &r) { return (p[0] - r[0]) * (q[2] - r[2]) - (q[0] - r[0]) * (p[2] - r[2]); };
-			double d1 = sgn (fg.cg, a, b), d2 = sgn (fg.cg, b, c), d3 = sgn (fg.cg, c, a);
+				add (Check::WARNING, "Touchdown points 1, 2 and 3 are nearly in a line: it may tip over", "gear/sets/" + s->id, "", "It may fall over on the ground: its feet are nearly in a line");
+			// [impl13] the CG over the triangle, seen along its normal (the ground's up when it stands on
+			// these three: a plane's points across y, a tail-sitter's across z - not always the x-z plane)
+			Vec3 nrm = Cross (Sub (b, a), Sub (c, a));
+			auto turnOf = [&](const Vec3 &p, const Vec3 &q) { Vec3 x = Cross (Sub (q, p), Sub (fg.cg, p)); return x[0] * nrm[0] + x[1] * nrm[1] + x[2] * nrm[2]; };
+			double d1 = turnOf (a, b), d2 = turnOf (b, c), d3 = turnOf (c, a);
 			bool neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
 			if (area > 1e-6 && neg && pos)
-				add (Check::WARNING, "The CG is outside touchdown points 1, 2 and 3: it tips over on the ground", "gear/sets/" + s->id, s->extra.contains ("from") ? "" : "gear-hulls");
+				add (Check::WARNING, "The CG is outside touchdown points 1, 2 and 3: it tips over on the ground", "gear/sets/" + s->id, s->extra.contains ("from") ? "" : "gear-hulls",
+					"It falls over when it stands on the ground: its centre of mass is not over its feet");
 		}
 	}
-	if (def.docks.empty()) add (Check::TIP, "No docking port", "docks");
-	if (!def.cockpit.cameraPos && !def.cockpit.extra.contains ("views")) add (Check::TIP, "No cockpit camera: the cockpit view is at the CG", "cockpit", "camera"); // ([cockpit] views: the first is the camera)
-	if (def.meta.thumbnail.empty()) add (Check::TIP, "No picture yet: taken with the next Save", "meta/thumbnail", "picture");
+	if (def.docks.empty()) add (Check::TIP, "No docking port", "docks", "", "It cannot dock: no docking port");
+	if (!def.cockpit.cameraPos && !def.cockpit.extra.contains ("views")) add (Check::TIP, "No cockpit camera: the cockpit view is at the CG", "cockpit", "camera", "The cockpit view is at its centre of mass: no seat for the camera yet"); // ([cockpit] views: the first is the camera)
+	if (def.meta.thumbnail.empty()) add (Check::TIP, "No picture yet: taken with the next Save", "meta/thumbnail", "picture", "No picture of it yet: Save takes one");
 
 	std::stable_sort (out.begin(), out.end(), [](const Check &a, const Check &b) { return a.level < b.level; });
 	return out;

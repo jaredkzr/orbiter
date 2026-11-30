@@ -193,7 +193,7 @@ void CreatorPage::DrawList (Result &res)
 		uianchor::SetItem (("creator.ship." + s.cls).c_str());
 		ImGui::PopID ();
 		if (act) {
-			creator::RequestHangar (s.cls, creator::GROUND);
+			creator::RequestHangar (s.cls); // [impl13] (where it stood the last time)
 			res = HANGAR;
 		}
 	}
@@ -345,7 +345,7 @@ void CreatorPage::DrawPreview (Result &res)
 	ImGui::SameLine ();
 	ImGui::PushStyleVar (ImGuiStyleVar_FrameRounding, ui::Px (8));
 	if (ui::PrimaryButton (s.example ? ICON_LC_WAREHOUSE "  Look in the hangar" : ICON_LC_WAREHOUSE "  Open in hangar", ImVec2(-FLT_MIN, bh))) {
-		creator::RequestHangar (s.cls, creator::GROUND);
+		creator::RequestHangar (s.cls); // [impl13] (where it stood the last time)
 		res = HANGAR;
 	}
 	ImGui::PopStyleVar ();

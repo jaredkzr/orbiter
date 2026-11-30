@@ -269,7 +269,35 @@ const std::string &ShipsDir ()
 void RequestHangar (const std::string &cls, Env env)
 {
 	Hangar &h = H();
-	h.cls = cls, h.env = env, h.requested = true;
+	h.cls = cls, h.env = env, h.requested = true, h.envRemembered = false;
+}
+
+void RequestHangar (const std::string &cls)
+{
+	RequestHangar (cls, GROUND);
+	H().envRemembered = true;
+}
+
+namespace {
+	const char *const STANCE_NAMES[3] = { "ground", "orbit", "pad" }; // (as Env)
+	std::string StanceFile () { return (std::filesystem::path (H().doc.Dir ()) / "hangar.cfg").string (); }
+}
+
+void SaveStance ()
+{
+	Hangar &h = H();
+	if (h.doc.readOnly || h.doc.Dir ().empty ()) return; // (the stock examples' folders are left alone)
+	std::ofstream o (StanceFile (), std::ios::trunc);
+	o << "Stance " << STANCE_NAMES[h.env] << "\n";
+}
+
+static void ReadStance ()
+{
+	Hangar &h = H();
+	std::ifstream in (StanceFile ());
+	std::string key, val;
+	while (in >> key >> val)
+		if (key == "Stance") for (int i = 0; i < 3; i++) if (val == STANCE_NAMES[i]) h.env = (Env)i;
 }
 
 bool Requested ()
@@ -999,6 +1027,9 @@ void Orbiter::RunCreator ()
 	static const char *examples[] = { "DGDef", "ShuttlePBDef", "HSTDef" };
 	h.doc.readOnly = std::find_if (std::begin (examples), std::end (examples), [&](const char *e) { return h.cls == e; }) != std::end (examples);
 	h.sel = Selection ();
+	if (h.envRemembered) ReadStance (); // [impl13] (where it stood the last time)
+	h.envRemembered = false;
+	SaveStance ();
 	Changed ();
 	stages::Open (); // [stages] (its members' definitions, the stages' model)
 	kit::Opened (); // [catalogue] (a newer kit's values offered)

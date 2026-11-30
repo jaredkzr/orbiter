@@ -4381,30 +4381,46 @@ void Vessel::UpdateThrustForces ()
 			const double dvmax = 5.0*RAD; // max change in angular velocity [rad/s]
 			const double alpha0 = 20.0*RAD; // angular distance from target at which thrust is being reduced
 			const double f0 = dvmax/alpha0;
+			// [impl13] the turn rate asked for is no more than the thrusters can stop in the angle
+			// left (a quarter of their 40 % at most, as below: a margin; a slower turn is a cheaper one): a long, heavy ship with weak
+			// attitude thrusters was asked for 5 deg/s, overshot by tens of degrees each way and
+			// swung +-60 deg for minutes, its RCS propellant spent (the acceptance playtest's rocket:
+			// 380 kg in 3 minutes). The ship's whole inertia (its stack's, docked)
+			double M = supervessel ? supervessel->Mass () : mass;
+			auto cap = [&](double v, double angle, double I, double mom0, double mom1) {
+				double m = std::min (mom0, mom1);
+				if (m <= 0.0 || I <= 0.0) return v;
+				double amax = 0.4 * m / (I * M);                     // [rad/s^2] at the 40 % used
+				double vb = std::sqrt (0.5 * amax * std::fabs (angle)); // (stopped in the angle with a quarter of it)
+				return std::copysign (std::min (std::fabs (v), vb), v);
+			};
+			// (small corrections are not fired: a still ship holding within a fraction of a
+			// degree would buzz its jets every step)
+			auto fire = [&](double dth, THGROUP_TYPE up, THGROUP_TYPE down) {
+				if (std::fabs (dth) < 0.01) return;
+				if (dth >= 0.0) SetThrusterGroupOverride (up, std::min (dth, 0.4));
+				else SetThrusterGroupOverride (down, std::min (-dth, 0.4));
+			};
 
-			if ((v1 = f0 * asin(tgtdir.y)) >= 0.0) dth = (min(v1, dvmax)-s0->omega.x)/max_angular_moment[1];
-			else                                   dth = (max(v1,-dvmax)-s0->omega.x)/max_angular_moment[0];
-			if ((dth *= td.iSimDT*pmi.x*mass) >= 0.0)
-				SetThrusterGroupOverride (THGROUP_ATT_PITCHUP,   min ( dth, 0.4));
-			else
-				SetThrusterGroupOverride (THGROUP_ATT_PITCHDOWN, min (-dth, 0.4));
+			double ang = asin(tgtdir.y);
+			v1 = cap (f0 * ang, ang, fullpmi->x, max_angular_moment[0], max_angular_moment[1]);
+			if (v1 >= 0.0) dth = (min(v1, dvmax)-s0->omega.x)/max_angular_moment[1];
+			else           dth = (max(v1,-dvmax)-s0->omega.x)/max_angular_moment[0];
+			fire (dth * td.iSimDT*fullpmi->x*M, THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN);
 
-			if ((v1 = -f0 * atan2 (tgtdir.x, tgtdir.z)) >= 0.0) dth = (min (v1, dvmax)-s0->omega.y)/max_angular_moment[3];
-			else                                                dth = (max (v1,-dvmax)-s0->omega.y)/max_angular_moment[2];
-			if ((dth *= td.iSimDT*pmi.y*mass) >= 0.0)
-				SetThrusterGroupOverride (THGROUP_ATT_YAWLEFT,  min ( dth, 0.4));
-			else
-				SetThrusterGroupOverride (THGROUP_ATT_YAWRIGHT, min (-dth, 0.4));
+			ang = -atan2 (tgtdir.x, tgtdir.z);
+			v1 = cap (f0 * ang, ang, fullpmi->y, max_angular_moment[2], max_angular_moment[3]);
+			if (v1 >= 0.0) dth = (min (v1, dvmax)-s0->omega.y)/max_angular_moment[3];
+			else           dth = (max (v1,-dvmax)-s0->omega.y)/max_angular_moment[2];
+			fire (dth * td.iSimDT*fullpmi->y*M, THGROUP_ATT_YAWLEFT, THGROUP_ATT_YAWRIGHT);
 
 			tgtdir.Set (tmul (GRot(), GPos()- cbody->GPos()));
 			tgtdir.unify();
-			v1 = asin(tgtdir.y) * ((navmode_core & (NAVBIT_PROGRADE|NAVBIT_NORMAL)) ? -f0:f0);
+			ang = asin(tgtdir.y) * ((navmode_core & (NAVBIT_PROGRADE|NAVBIT_NORMAL)) ? -1.0 : 1.0);
+			v1 = cap (f0 * ang, ang, fullpmi->z, max_angular_moment[4], max_angular_moment[5]);
 			if (v1 >= 0.0) dth = (min (v1, dvmax)-s0->omega.z)/max_angular_moment[5];
 			else           dth = (max (v1,-dvmax)-s0->omega.z)/max_angular_moment[4];
-			if ((dth *= td.iSimDT*pmi.z*mass) >= 0.0)
-				SetThrusterGroupOverride (THGROUP_ATT_BANKRIGHT, min ( dth, 0.4));
-			else
-				SetThrusterGroupOverride (THGROUP_ATT_BANKLEFT,  min (-dth, 0.4));
+			fire (dth * td.iSimDT*fullpmi->z*M, THGROUP_ATT_BANKRIGHT, THGROUP_ATT_BANKLEFT);
 		}
 
 		// "hold altitude" navcomp mode

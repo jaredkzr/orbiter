@@ -12,6 +12,7 @@
 #include "Creator/StageModel.h"
 #include <cmath>
 #include <map>
+#include <set>
 
 using namespace creator::stages;
 using Catch::Matchers::WithinRel;
@@ -261,4 +262,45 @@ TEST_CASE ("Checks: a stage that cannot lift, a stage never separated", "[stages
 	}
 	CHECK (lift);
 	CHECK (never);
+}
+
+// [impl13] The jettison picker and the steps' names (the acceptance playtest: parts listed by
+// their ids - tank, tank2, decoupler, solid4 - four boosters ticked one by one, every step
+// "New step"): the playtest's rocket (Tests/Kit/KitBoosters, one ship: a pod on three tanks and
+// an engine, four boosters on side decouplers round the middle tank)
+TEST_CASE ("Parts by kind and position, a decoupler's drop in one pick, steps named by what they do", "[stages]")
+{
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> fd;
+	REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitBoosters/vessel.def", d, fd));
+	CHECK (PartName (d, "engine") == "Engine");
+	CHECK (PartName (d, "tank") == "Tank 1 of 3");    // (top to bottom)
+	CHECK (PartName (d, "tank3") == "Tank 3 of 3");
+	std::set<std::string> boosters;
+	for (const char *b : { "solid", "solid2", "solid3", "solid4" }) {
+		std::string n = PartName (d, b);
+		CHECK (n.rfind ("Booster ", 0) == 0);
+		CHECK (n.find (" of 4") != std::string::npos);
+		boosters.insert (n);
+	}
+	CHECK (boosters.size () == 4);                    // (each its own number)
+	CHECK (PartName (d, "decoupler2").rfind ("Side decoupler ", 0) == 0);
+	// the side decouplers' pick: all four and their boosters
+	auto picks = DropPicks (d);
+	REQUIRE (picks.size () == 1);
+	CHECK (picks[0].first == "The 4 side decouplers and their boosters (8 parts)");
+	std::set<std::string> got (picks[0].second.begin (), picks[0].second.end ());
+	CHECK (got == std::set<std::string>{ "decoupler", "decoupler2", "decoupler3", "decoupler4", "solid", "solid2", "solid3", "solid4" });
+	// what leaves with the middle tank: the tank below it, the engine, the decouplers and boosters
+	auto below = PartsBelow (d, "tank2");
+	CHECK (below.size () == 11);
+	// the steps' names
+	Model m = Build (d, {});
+	REQUIRE (m.steps.size () == 2);
+	CHECK (StepName (m, m.steps[0]) == "Drop the boosters");
+	CHECK (StepName (m, m.steps[1]) == "Drop the tanks and engine");
+	vdef::stack::Step none;
+	none.effects.push_back ({});
+	none.effects[0].op = "jettison";
+	CHECK (StepName (m, none) == "New step");         // (nothing ticked yet)
 }
