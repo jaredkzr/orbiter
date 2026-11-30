@@ -36,6 +36,11 @@ layout(location = 0) out vec4 outColor;
 
 const float PI = 3.14159265;
 const vec3 FLOOD_DIR = vec3 (0.0, 0.6, 0.8);
+// the cockpit's window as metal and glass mirror it: up and over the pilot's head (towards the
+// viewer), its light the sun's (with visibility) x WINDOW_W x max (0, R.w)^WINDOW_K. Face-on
+// (R = V) it is faint: glass over a dial barely changes; edges turned up catch it.
+const vec3 WINDOW_DIR = vec3 (0.0, 0.848, 0.530);
+const float WINDOW_W = 1.5, WINDOW_K = 8.0;
 
 float D_GGX (float nh, float a)
 {
@@ -89,7 +94,10 @@ void main ()
 
 	float rough = clamp (1.0 - m.g, 0.04, 1.0), ao = m.r, metal = m.b;
 	vec3 base = t.rgb;
-	vec3 diffuse = base * (1.0 - metal);
+	// clear glass (smooth, not metal, nearly transparent): no diffuse, only its Fresnel reflection;
+	// its colour is not drawn (a tint cannot be blended), its alpha dims what lies behind
+	float glass = step (0.9, m.g) * step (metal, 0.5) * (1.0 - smoothstep (0.15, 0.25, t.a));
+	vec3 diffuse = base * (1.0 - metal) * (1.0 - glass);
 	vec3 f0 = mix (vec3 (0.04), base, metal);
 
 	vec3 d = vec3 (0.0), s = vec3 (0.0);
@@ -102,10 +110,13 @@ void main ()
 	vec3 R = 2.0 * n.z * n - vec3 (0.0, 0.0, 1.0);
 	float nu = dot (n, up), ru = dot (R, up);
 	vec3 ambD = pc.sky.rgb * (0.5 + 0.5 * nu) + pc.ground.rgb * (0.5 - 0.5 * nu) + vec3 (pc.sky.w);
-	vec3 ambS = pc.sky.rgb * (0.5 + 0.5 * ru) + pc.ground.rgb * (0.5 - 0.5 * ru) + vec3 (pc.sky.w);
+	vec3 ambS = pc.sky.rgb * (0.5 + 0.5 * ru) + pc.ground.rgb * (0.5 - 0.5 * ru) + vec3 (pc.sky.w)
+	          + vec3 (pc.sun.w * WINDOW_W * pow (max (dot (R, WINDOW_DIR), 0.0), WINDOW_K));
 	d += ao * diffuse * ambD;
-	s += ao * f0 * ambS * (0.5 + 0.5 * (1.0 - rough));
-	vec3 e = base * m.a * pc.ground.w;
+	float nv = max (n.z, 0.0);   // (Fresnel of the surround: F0 face-on, stronger at grazing, damped by roughness)
+	vec3 fa = f0 + (max (vec3 (1.0 - rough), f0) - f0) * pow (1.0 - nv, 5.0);
+	s += ao * fa * ambS * (0.5 + 0.5 * (1.0 - rough));
+	vec3 e = base * m.a * pc.ground.w * (1.0 - glass);
 
 	// alpha: the coverage; the specular shows on clear glass too (alpha at least 0.02:
 	// below it the cell is empty - a turned sprite's corners - and takes no light)

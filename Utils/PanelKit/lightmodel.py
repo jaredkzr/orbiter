@@ -26,6 +26,10 @@ from dataclasses import dataclass, field
 import numpy as np
 
 FLOOD_DIR = np.array([0.0, 0.6, 0.8])
+# the cockpit's window as metal and glass mirror it (the reflection only): up and over the pilot's
+# head, lit by the sun (with visibility) x WINDOW_W x max(0, R.w)^WINDOW_K
+WINDOW_DIR = np.array([0.0, 0.848, 0.530])
+WINDOW_W, WINDOW_K = 1.5, 8.0
 
 
 @dataclass
@@ -37,13 +41,13 @@ class Light:
     ground: tuple = (0.0, 0.0, 0.0)    # the ground's light from below
     up: tuple = (0.0, 1.0, 0.0)        # the local vertical
     flood: tuple = (0.0, 0.0, 0.0)     # the panel's flood (on: (0.60, 0.552, 0.468))
-    cabin: float = 0.05                # all round: 0.05, + 0.10 flood on, + 0.20 x sunE (bounced)
+    cabin: float = 0.05                # all round: 0.05, + 0.10 flood on, + 0.10 x sunE (bounced)
     emissive: float = 1.0              # 1: the emission masks glow (lit lamps, buttons, readouts)
 
 
 def cockpit_cabin(sunE, flood):
     """the core's cabin light: a minimum, the flood's share, the sunlit cabin's bounce"""
-    return (0.15 if flood else 0.05) + 0.20 * min(sunE, 2.0)
+    return (0.15 if flood else 0.05) + 0.10 * min(sunE, 2.0)
 
 
 def srgb_to_linear(c):
@@ -101,7 +105,10 @@ def shade(base, norm, rghn, l, rot=0.0):
     n = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
     m = np.asarray(rghn, float)
     ao, rough, metal = m[..., 0], np.clip(1 - m[..., 1], 0.04, 1), m[..., 2]
-    diffuse = t_rgb * (1 - metal)[..., None]
+    # clear glass (smooth, not metal, nearly transparent): no diffuse, only its Fresnel reflection
+    ga = np.clip((base[..., 3] - 0.15) / 0.10, 0, 1)
+    glass = (m[..., 1] >= 0.9) * (metal <= 0.5) * (1 - ga * ga * (3 - 2 * ga))
+    diffuse = t_rgb * ((1 - metal) * (1 - glass))[..., None]
     f0 = 0.04 + (t_rgb - 0.04) * metal[..., None]
     d1, s1 = _direct(n, l.sun, (l.sunE,) * 3, diffuse, f0, rough, ao)
     d2, s2 = _direct(n, FLOOD_DIR, l.flood, diffuse, f0, rough, ao)
@@ -112,10 +119,13 @@ def shade(base, norm, rghn, l, rot=0.0):
     R = 2 * n[..., 2:3] * n - np.array([0.0, 0.0, 1.0])
     nu, ru = _dot(n, up)[..., None], _dot(R, up)[..., None]
     ambD = sky * (0.5 + 0.5 * nu) + ground * (0.5 - 0.5 * nu) + l.cabin
-    ambS = sky * (0.5 + 0.5 * ru) + ground * (0.5 - 0.5 * ru) + l.cabin
+    ambS = sky * (0.5 + 0.5 * ru) + ground * (0.5 - 0.5 * ru) + l.cabin \
+        + l.sunE * WINDOW_W * np.maximum(_dot(R, WINDOW_DIR), 0)[..., None] ** WINDOW_K
     d = d + ao[..., None] * diffuse * ambD
-    s = s + ao[..., None] * f0 * ambS * (0.5 + 0.5 * (1 - rough))[..., None]
-    e = t_rgb * (m[..., 3] * l.emissive)[..., None]
+    nv = np.maximum(n[..., 2], 0)[..., None]   # (Fresnel of the surround: F0 face-on, stronger at grazing)
+    fa = f0 + (np.maximum((1 - rough)[..., None], f0) - f0) * (1 - nv) ** 5
+    s = s + ao[..., None] * fa * ambS * (0.5 + 0.5 * (1 - rough))[..., None]
+    e = t_rgb * (m[..., 3] * l.emissive * (1 - glass))[..., None]
     a = t_a
     cov = np.clip((t_a - 0.01) / 0.01, 0, 1)
     cov = cov * cov * (3 - 2 * cov)                           # (smoothstep (0.01, 0.02, alpha))
@@ -134,10 +144,12 @@ def _selftest():
     l = Light(sun=(0, 0, 1), sunE=1.0, cabin=0.0)
     r = shade(one(1, 1, 1, 1), flat, one(1, 0, 0, 0), l)
     assert abs(r[0, 0, 0] - (0.8 + 0.2 * (1 - math.exp(-((1 + 0.04 * 0) - 0.8) / 0.2)))) < 0.05, r
+    # the cabin light: 0.05, + 0.10 with the flood, + 0.10 x the sun (the user's choice, 2026-11-29)
+    assert abs(cockpit_cabin(1.0, False) - 0.15) < 1e-9 and abs(cockpit_cabin(1.0, True) - 0.25) < 1e-9 and abs(cockpit_cabin(0.0, False) - 0.05) < 1e-9
     # bare metal out of the sun is not black: it mirrors the cabin
     l = Light(sun=(0, 0, -1), sunE=1.0, cabin=cockpit_cabin(1.0, False))
     r = shade(one(0.8, 0.8, 0.8, 1), flat, one(1, 0.6, 1, 0), l)
-    assert r[0, 0, 0] > 0.1, r
+    assert r[0, 0, 0] > 0.05, r  # (0.072 linear, sRGB 0.30: grey metal, not black)
     # an empty texel takes no light
     r = shade(one(0, 0, 0, 0), flat, one(1, 0.95, 0, 0), Light())
     assert r[0, 0, 3] == 0, r
@@ -146,6 +158,22 @@ def _selftest():
     above = shade(one(0.5, 0.5, 0.5, 1), up_facet, one(1, 0, 0, 0), Light(sun=(0, 0.8, 0.6), cabin=0))
     below = shade(one(0.5, 0.5, 0.5, 1), up_facet, one(1, 0, 0, 0), Light(sun=(0, -0.8, 0.6), cabin=0))
     assert above[0, 0, 0] > below[0, 0, 0], (above, below)
+    # clear glass adds no flat veil: over nothing it reflects about F0 x the surround, face-on
+    l = Light(sun=(0, 0, -1), sunE=1.0, cabin=0.25)
+    r = shade(one(0.8, 0.8, 0.9, 0.04), flat, one(1, 0.95, 0, 0), l)
+    assert r[0, 0, 0] * r[0, 0, 3] < 0.012, r
+    # and more at a grazing angle (a steep normal)
+    edge = shade(one(0.8, 0.8, 0.9, 0.04), one(0.95, 0.5, 0.5, 1), one(1, 0.95, 0, 0), l)
+    assert edge[0, 0, 0] * edge[0, 0, 3] > 2 * r[0, 0, 0] * r[0, 0, 3], (edge, r)
+    # the window: face-on glass barely sees it; a metal facet mirroring it reads bright
+    g_on = shade(one(0.8, 0.8, 0.9, 0.04), flat, one(1, 0.95, 0, 0), Light(sun=(0, 0, -1), sunE=1.0, cabin=0.15))
+    g_off = shade(one(0.8, 0.8, 0.9, 0.04), flat, one(1, 0.95, 0, 0), Light(sun=(0, 0, -1), sunE=0.0, cabin=0.15))
+    assert abs(g_on[0, 0, 0] * g_on[0, 0, 3] - g_off[0, 0, 0] * g_off[0, 0, 3]) < 0.0005, (g_on, g_off)
+    h = (WINDOW_DIR + np.array([0, 0, 1.0])) / np.linalg.norm(WINDOW_DIR + np.array([0, 0, 1.0]))  # (its mirror at the window)
+    facet = one(0.5, 0.5 - 0.5 * h[1], 1.0, 1.0)       # (stored y down the image)
+    m_win = shade(one(0.8, 0.8, 0.8, 1), facet, one(1, 0.6, 1, 0), Light(sun=(0, 0, -1), sunE=1.0, cabin=0.15))
+    m_flat = shade(one(0.8, 0.8, 0.8, 1), flat, one(1, 0.6, 1, 0), Light(sun=(0, 0, -1), sunE=1.0, cabin=0.15))
+    assert m_win[0, 0, 0] > 0.5 and m_win[0, 0, 0] > 4 * m_flat[0, 0, 0], (m_win, m_flat)
     print("lightmodel: ok")
 
 

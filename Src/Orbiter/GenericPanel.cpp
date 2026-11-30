@@ -1374,7 +1374,7 @@ namespace {
 		oapi::SpriteLight l{};
 		l.up[1] = 1.0f;
 		l.sun[2] = 1.0f;
-		l.cabin = flood ? 0.15f : 0.05f; // (ART-SPEC v2, 5: + 0.20 x the sun's irradiance, bounced in the cabin)
+		l.cabin = flood ? 0.15f : 0.05f; // (ART-SPEC v2, 5: + 0.10 x the sun's irradiance, bounced in the cabin)
 		l.emissive = 1.0f;
 		if (flood) l.flood[0] = 0.60f, l.flood[1] = 0.552f, l.flood[2] = 0.468f; // (warm white x 0.6)
 		if (!v) return l;
@@ -1411,7 +1411,7 @@ namespace {
 		}
 		toPanel(ds, l.sun);
 		l.sunE = (float)E;
-		l.cabin += (float)(0.20 * std::min(E, 2.0)); // (the sunlit cabin's light, bounced: also on a panel the sun misses)
+		l.cabin += (float)(0.10 * std::min(E, 2.0)); // (the sunlit cabin's light, bounced: also on a panel the sun misses)
 		toPanel(up, l.up);
 		// the sky (daylight in the air) and the ground's light from below
 		double air = std::clamp(rho / 1.225, 0.0, 1.0);
@@ -1451,7 +1451,7 @@ void PanelCanvas::Draw (SURFHANDLE surf, double s, const vdef::cockpit::Panel &p
 		oapi::SpriteLight l = CockpitLight(nullptr, lit);
 		l.sun[0] = -0.45f, l.sun[1] = 0.55f, l.sun[2] = 0.70f, l.sunE = night ? 0.0f : 0.9f;
 		for (int i = 0; i < 3; i++) l.sky[i] = night ? 0.0f : 0.25f, l.ground[i] = night ? 0.0f : 0.08f;
-		l.cabin += 0.20f * l.sunE;
+		l.cabin += 0.10f * l.sunE;
 		d.SetLight(&l);
 	}
 	d.PlateAll(p);
