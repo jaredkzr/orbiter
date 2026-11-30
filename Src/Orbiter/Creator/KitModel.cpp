@@ -1592,6 +1592,46 @@ std::vector<std::string> Edited (const VesselDef &def, const std::string &path)
 	return StrList (x->value ("edited", json ()));
 }
 
+namespace {
+	// [impl15] TrackEdits' tags ("edited" in a part's kit and in the elements' bags) put into def
+	// where they are, the rest of def left as it is: Edited () runs it before each commit, and the
+	// hangar's panels hold pointers into def for the rest of the frame (Document::Commit). Def made
+	// anew (its parts and elements freed) only if what the tags changed is more than their bags.
+	template <typename T>
+	bool SameIds (const std::vector<T> &a, const std::vector<T> &b)
+	{
+		if (a.size () != b.size ()) return false;
+		for (size_t i = 0; i < a.size (); i++) if (a[i].id != b[i].id) return false;
+		return true;
+	}
+	template <typename T>
+	void TakeExtras (std::vector<T> &to, const std::vector<T> &from)
+	{
+		for (size_t i = 0; i < to.size (); i++) to[i].extra = from[i].extra;
+	}
+	void TagsFromDoc (const json &doc, VesselDef &def)
+	{
+		VesselDef nd;
+		std::vector<vdef::Finding> f;
+		if (!vdef::Parse (vdef::Dump (doc), nd, f)) return;
+		if (SameIds (def.parts, nd.parts) && SameIds (def.tanks, nd.tanks) && SameIds (def.thrusters, nd.thrusters)
+			&& SameIds (def.lights, nd.lights) && SameIds (def.docks, nd.docks) && SameIds (def.animations, nd.animations)
+			&& SameIds (def.actions, nd.actions) && SameIds (def.gear.sets, nd.gear.sets)) {
+			TakeExtras (def.parts, nd.parts);
+			TakeExtras (def.tanks, nd.tanks);
+			TakeExtras (def.thrusters, nd.thrusters);
+			TakeExtras (def.lights, nd.lights);
+			TakeExtras (def.docks, nd.docks);
+			TakeExtras (def.animations, nd.animations);
+			TakeExtras (def.actions, nd.actions);
+			TakeExtras (def.gear.sets, nd.gear.sets);
+			def.cockpit.cameraExtra = nd.cockpit.cameraExtra;
+			if (vdef::Write (def) == vdef::Write (nd)) return;
+		}
+		def = std::move (nd);
+	}
+}
+
 int TrackEdits (VesselDef &def, const Catalogue &cat)
 {
 	int changed = 0;
@@ -1647,7 +1687,7 @@ int TrackEdits (VesselDef &def, const Catalogue &cat)
 			if (const json *y = pure.contains ("gear") && pure["gear"].contains ("sets") ? byId (pure["gear"]["sets"], Str (x, "id")) : nullptr) track (x, *y);
 	if (doc.contains ("cockpit") && doc["cockpit"].contains ("camera") && pure.contains ("cockpit") && pure["cockpit"].contains ("camera"))
 		track (doc["cockpit"]["camera"], pure["cockpit"]["camera"]);
-	if (changed) FromDoc (doc, def);
+	if (changed) TagsFromDoc (doc, def);
 	return changed;
 }
 

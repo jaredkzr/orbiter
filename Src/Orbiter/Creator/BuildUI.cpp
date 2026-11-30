@@ -41,6 +41,42 @@ namespace {
 	std::string Force (double n) { return n >= 1e6 ? Fmt ("%.2f MN", n / 1e6) : n >= 1e3 ? Fmt ("%.0f kN", n / 1e3) : Fmt ("%.0f N", n); }
 	std::string Lower (std::string s) { for (char &c : s) c = (char)std::tolower ((unsigned char)c); return s; }
 
+	// [impl15] the panels' json reads: a key missing, or of another type, gives the default (json's
+	// value () throws on a non-object or a mistyped value, and a const [] on a missing key is undefined)
+	const json &JObj (const json &j, const char *k)
+	{
+		static const json none = json::object ();
+		if (!j.is_object ()) return none;
+		auto it = j.find (k);
+		return it != j.end () && it->is_object () ? *it : none;
+	}
+	const json &JArr (const json &j, const char *k)
+	{
+		static const json none = json::array ();
+		if (!j.is_object ()) return none;
+		auto it = j.find (k);
+		return it != j.end () && it->is_array () ? *it : none;
+	}
+	std::string JStr (const json &j, const char *k, const std::string &def = std::string ())
+	{
+		if (!j.is_object ()) return def;
+		auto it = j.find (k);
+		return it != j.end () && it->is_string () ? it->get<std::string> () : def;
+	}
+	double JNum (const json &j, const char *k, double def)
+	{
+		if (!j.is_object ()) return def;
+		auto it = j.find (k);
+		return it != j.end () && it->is_number () ? it->get<double> () : def;
+	}
+	bool JBool (const json &j, const char *k, bool def)
+	{
+		if (!j.is_object ()) return def;
+		auto it = j.find (k);
+		return it != j.end () && it->is_boolean () ? it->get<bool> () : def;
+	}
+	const json &Kit (const vdef::Part &p) { return JObj (p.extra, "kit"); }
+
 	// ---- the pictures (Parts/<Kit>/pictures/*.jpg), through the graphics client ----
 	struct Pic { SURFHANDLE s = nullptr; DWORD w = 0, h = 0; };
 	std::map<std::string, Pic> &Pics () { static std::map<std::string, Pic> p; return p; }
@@ -63,7 +99,7 @@ namespace {
 	}
 	std::string PicturePath (const kit::Type &t, const json &e)
 	{
-		std::string p = e.value ("picture", std::string ());
+		std::string p = JStr (e, "picture");
 		return p.empty () ? std::string () : "Parts/" + t.kit + "/pictures/" + p;
 	}
 
@@ -287,7 +323,7 @@ namespace {
 			bool fictional = false;
 			{
 				json fam = Cat ().Family (t, e);
-				fictional = fam.is_object () && fam.value ("fictional", false);
+				fictional = JBool (fam, "fictional", false);
 			}
 			if (fictional) {
 				ui::PushFont (f.medium, ui::SIZE_SMALL - 1);
@@ -341,7 +377,7 @@ namespace {
 			uianchor::SetItem (("build.tree." + p->id).c_str());
 			if (ImGui::IsItemHovered ()) {
 				std::string tip = (t ? t->title + ", " + (t->FindSize (size) ? t->FindSize (size)->title : size)
-					: kit::IsShapePart (d, p->id) ? "A generated shape (" + src.extra["kit"].value ("shape", std::string ()) + "): Edit shape in its inspector" // [shape-edit]
+					: kit::IsShapePart (d, p->id) ? "A generated shape (" + JStr (Kit (src), "shape") + "): Edit shape in its inspector" // [shape-edit]
 					: std::string ("Not a kit part"));
 				if (!p->parent.empty ()) tip += "\nHangs from " + p->parent + (p->attachNode.empty () ? std::string (" (on its surface)") : ": " + p->attachNode);
 				ImGui::SetTooltip ("%s", tip.c_str());
@@ -446,6 +482,10 @@ namespace {
 		const vdef::Part *pp = d.FindPart (s.sel);
 		if (!pp) { s.sel.clear (); return; }
 		const vdef::Part &src = vdef::DataOf (d, *pp);
+		// [impl15] an edit made here (a kit call, ForGroup, BackToKit) builds d's parts anew: pp, src
+		// and mp then point at freed parts. Each edit ends this frame's drawing of the part (the
+		// next frame draws it from the new parts), as Remove does.
+		bool edited = false;
 		std::string size, look;
 		std::string type = kit::KitType (d, s.sel, &size, &look);
 		const kit::Type *t = Cat ().Find (type);
@@ -460,31 +500,33 @@ namespace {
 			if (ui::IconButton (ICON_LC_TRASH_2, "Remove it (Delete), with what hangs from it")) { RemoveSelected (); return; }
 			uianchor::SetItem ("build.part.remove");
 		}
-		std::string what = t ? "Kit part \"" + t->title + "\" (" + t->kit + " kit, version " + std::to_string ((int)src.extra.value ("kit", json::object ()).value ("version", 0)) + ")"
-			: kit::IsShapePart (d, s.sel) ? "A generated shape (" + src.extra["kit"].value ("shape", std::string ()) + ", mesh " + src.mesh + ")" // [shapes]
+		std::string what = t ? "Kit part \"" + t->title + "\" (" + t->kit + " kit, version " + std::to_string ((int)JNum (Kit (src), "version", 0)) + ")"
+			: kit::IsShapePart (d, s.sel) ? "A generated shape (" + JStr (Kit (src), "shape") + ", mesh " + src.mesh + ")" // [shapes]
 			: std::string ("Not a kit part: edit it in Systems");
 		if (group.size () > 1) what += ". In symmetry: " + std::to_string (group.size ()) + " parts change together";
 		if (!pp->parent.empty ()) what += ". Hangs from " + pp->parent + (pp->attachNode.empty () ? std::string (" (on its surface)") : ": " + pp->attachNode);
 		Note (what + ".");
-		if (t) if (std::string en = EngineNote (*t, src.extra.value ("kit", json::object ()).value ("size", std::string ())); !en.empty ()) Note (en); // [m2a]
+		if (t) if (std::string en = EngineNote (*t, JStr (Kit (src), "size")); !en.empty ()) Note (en); // [m2a]
 		if (kit::IsShapePart (d, s.sel)) { // [shape-edit] into shape editing
 			if (ui::PrimaryButton (ICON_LC_PEN_TOOL "  Edit shape (E)", ImVec2(-FLT_MIN, 0))) shapeedit::Enter (vdef::DataOf (d, *pp).id);
 			uianchor::SetItem ("build.part.editshape");
 			ui::TextDim ("%.0f kg", src.mass);
-			std::string kind = src.extra["kit"].value ("shape", std::string ());
+			std::string kind = JStr (Kit (src), "shape");
 			if (const kit::Type *st = Cat ().Find (std::string (kit::SHAPES_KIT) + "/" + kind)) {
 				ui::SectionHeader ("Start again from");
-				SizeRow (*st, src.extra["kit"].value ("starter", std::string ()), "build.size", [&](const std::string &z) {
+				SizeRow (*st, JStr (Kit (src), "starter"), "build.size", [&](const std::string &z) {
 					ForGroup (s.sel, [&](const std::string &id, std::string &err) {
 						const vdef::Part *q = d.FindPart (id);
 						json np = shapegen::Starter (kind, z);
-						if (q && q->extra["kit"].value ("params", json::object ()).value ("hand", std::string ()) == "left") np["hand"] = "left";
+						if (q && JStr (JObj (Kit (*q), "params"), "hand") == "left") np["hand"] = "left";
 						if (!kit::SetShape (d, Cat (), id, np, &err)) return false;
-						for (vdef::Part &qq : d.parts) if (qq.id == id) qq.extra["kit"]["starter"] = z;
+						for (vdef::Part &qq : d.parts) if (qq.id == id && qq.extra.is_object () && qq.extra["kit"].is_object ()) qq.extra["kit"]["starter"] = z;
 						return true;
 					});
+					edited = true;
 				});
 			}
+			if (edited) return;
 		}
 		if (!t) return;
 		json e = Cat ().Entry (*t, size, look);
@@ -494,7 +536,9 @@ namespace {
 		SizeRow (*t, size, "build.size", [&](const std::string &z) {
 			if (ForGroup (s.sel, [&](const std::string &id, std::string &err) { return kit::SetSize (d, Cat (), id, z, &err); }))
 				printf ("Creator: build: %s %s -> %s\n", s.sel.c_str(), size.c_str(), z.c_str());
+			edited = true;
 		});
+		if (edited) return;
 		if (t->looks.size () > 1) {
 			std::vector<const char *> labels;
 			int sel = 0;
@@ -502,34 +546,41 @@ namespace {
 			if (ui::Segmented ("##blookp", labels.data (), (int)labels.size (), &sel) && t->looks[sel].first != look) {
 				std::string nl = t->looks[sel].first;
 				ForGroup (s.sel, [&](const std::string &id, std::string &err) { return kit::SetLook (d, Cat (), id, nl, &err); });
+				return;
 			}
 		}
 		Note ("[ and ] step through the sizes; what hangs from it moves with it.");
 
 		// propellant
-		const json &pr = t->data.value ("propellant", json ());
-		if (pr.is_object () && pr.contains ("choices")) {
+		const json &pr = JObj (t->data, "propellant");
+		if (!JArr (pr, "choices").empty ()) {
 			ui::SectionHeader ("Propellant");
-			std::string cur = src.extra.value ("kit", json::object ()).value ("propellant", std::string ());
-			std::string def = pr.contains ("byLook") && pr["byLook"].contains (look) ? pr["byLook"][look].get<std::string> () : std::string ();
+			std::string cur = JStr (Kit (src), "propellant");
+			std::string def = JStr (JObj (pr, "byLook"), look.c_str ());
 			std::string shown = cur.empty () ? def + "  (the look's)" : cur;
 			FieldLabel ("Holds", cur.empty () ? "kit" : "chosen", cur.empty () ? ui::TEXT_FAINT : ui::ACCENT);
 			ImGui::SetNextItemWidth (-FLT_MIN);
-			if (ui::BeginCombo ("##bprop", shown.c_str())) {
-				for (const json &c : pr["choices"]) {
+			bool open = ui::BeginCombo ("##bprop", shown.c_str());
+			if (!open) uianchor::SetItem ("build.part.propellant"); // (open: the popup is the current window)
+			if (open) {
+				for (const json &c : JArr (pr, "choices")) {
+					if (!c.is_string ()) continue;
 					std::string k = c.get<std::string> ();
 					if (ui::ComboItem (k.c_str(), k == (cur.empty () ? def : cur))) {
 						ForGroup (s.sel, [&](const std::string &id, std::string &) {
-							for (vdef::Part &p : d.parts) if (p.id == id) { p.extra["kit"]["propellant"] = k; if (k == def) p.extra["kit"].erase ("propellant"); }
+							for (vdef::Part &p : d.parts)
+								if (p.id == id && p.extra.is_object () && p.extra["kit"].is_object ()) { p.extra["kit"]["propellant"] = k; if (k == def) p.extra["kit"].erase ("propellant"); }
 							kit::Rewire (d, Cat ());
 							return true;
 						});
+						edited = true;
 					}
 				}
 				ui::EndCombo ();
 			}
-			double vol = e.contains ("volumes") ? e["volumes"].value ("tank", 0.0) : 0.0;
-			double fill = t->data.value ("makes", json::object ()).value ("tank", json::object ()).value ("fill", 1.0);
+			if (edited) return;
+			double vol = JNum (JObj (e, "volumes"), "tank", 0.0);
+			double fill = JNum (JObj (JObj (t->data, "makes"), "tank"), "fill", 1.0);
 			double m = vol * fill * Cat ().Density (t->kit, cur.empty () ? def : cur);
 			Note (Fmt ("%.1f m3 inside, ", vol) + Fmt ("%.0f %% of it filled: ", fill * 100) + Mass (m) + ". Tanks of one kind pool into one store.");
 		}
@@ -547,7 +598,7 @@ namespace {
 		std::string thr;
 		int nthr = 0;
 		for (const vdef::Thruster &x : d.thrusters) {
-			std::string from = x.extra.value ("from", std::string ());
+			std::string from = JStr (x.extra, "from");
 			if (from == s.sel) { nthr++; if (thr.empty ()) thr = Force (x.thrust); }
 		}
 		ImGui::PushID ("adds1");
@@ -561,7 +612,7 @@ namespace {
 		{ // the elements it made
 			std::string made;
 			auto add = [&](const char *kind, const std::string &id, const json &extra) {
-				json f = extra.value ("from", json ());
+				json f = extra.is_object () ? extra.value ("from", json ()) : json ();
 				bool mine = f.is_string () ? f.get<std::string> () == s.sel : f.is_array () && std::find (f.begin (), f.end (), json (s.sel)) != f.end ();
 				if (mine) made += (made.empty () ? "" : ", ") + std::string (kind) + " " + id;
 			};
@@ -572,7 +623,7 @@ namespace {
 			for (auto &x : d.actions) add ("action", x.id, x.extra);
 			for (auto &x : d.lights) add ("light", x.id, x.extra);
 			for (auto &x : d.docks) add ("dock", x.id, x.extra);
-			if (d.cockpit.cameraExtra.value ("from", std::string ()) == s.sel) made += (made.empty () ? "" : ", ") + std::string ("the cockpit camera");
+			if (JStr (d.cockpit.cameraExtra, "from") == s.sel) made += (made.empty () ? "" : ", ") + std::string ("the cockpit camera");
 			if (!made.empty ()) Note (ICON_LC_CORNER_DOWN_RIGHT "  It made: " + made + ". Change them in Systems; what you change is kept.");
 		}
 
@@ -585,6 +636,7 @@ namespace {
 			ImGui::PushID (field);
 			if (ui::IconButton (ICON_LC_UNDO_2, "Back to the kit's value")) {
 				if (kit::BackToKit (d, Cat (), "parts/" + src.id, field)) Edited ();
+				edited = true;
 			}
 			uianchor::SetItem ((std::string ("build.back.") + field).c_str());
 			ImGui::PopID ();
@@ -608,25 +660,32 @@ namespace {
 		double m = mp->mass;
 		if (num ("Dry mass [kg]", "mass", &m, "%.1f", std::max (1.0, m * 0.005))) {
 			ForGroup (s.sel, [&](const std::string &id, std::string &) { for (vdef::Part &p : d.parts) if (p.id == id) p.mass = m; kit::Rewire (d, Cat ()); return true; });
+			return;
 		}
+		if (edited) return;
 		Vec3 cg = mp->cg.value_or (Vec3{ 0, 0, 0 });
 		FieldLabel ("Centre of gravity, its frame [m]", Source (ed, "cg"));
 		Mono (Fmt ("%.2f  ", cg[0]) + Fmt ("%.2f  ", cg[1]) + Fmt ("%.2f", cg[2]));
 		backBtn ("cg");
+		if (edited) return;
 		FieldLabel ("Inertia", mp->inertiaAuto ? "computed" : Source (ed, "inertia"));
 		Mono (mp->inertiaAuto ? "from the hulls (as solids)" : "given");
 		ui::SectionHeader ("Structure");
 		double lf = mp->structure.loadFactor.value_or (0);
 		if (num ("Design load [g]", "structure", &lf, "%.1f", 0.1)) {
 			ForGroup (s.sel, [&](const std::string &id, std::string &) { for (vdef::Part &p : d.parts) if (p.id == id) p.structure.loadFactor = lf; return true; });
+			return;
 		}
+		if (edited) return;
 		if (mp->structure.maxTemp) { FieldLabel ("Fails above [K]", Source (ed, "structure")); Mono (Fmt ("%.0f", *mp->structure.maxTemp)); }
 		if (mp->drag) {
 			ui::SectionHeader ("Air");
 			double cw = mp->drag->cw;
 			if (num ("Drag coefficient", "drag", &cw, "%.2f", 0.01)) {
 				ForGroup (s.sel, [&](const std::string &id, std::string &) { for (vdef::Part &p : d.parts) if (p.id == id && p.drag) p.drag->cw = cw; return true; });
+				return;
 			}
+			if (edited) return;
 			FieldLabel ("Reference area [m2]", Source (ed, "drag"));
 			Mono (Fmt ("%.2f", mp->drag->area));
 		}

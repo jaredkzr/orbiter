@@ -134,7 +134,10 @@ namespace {
 			for (const kit::FreeNode &f : kit::FreeNodes (d, Cat (), true)) {
 				if (!kit::NodeAccepts (f, kit::IsHollow (*t))) continue; // [flights] (a hollow part and the part inside it share a node)
 				bool fits = false;
-				for (const auto &n : e["nodes"]) { std::string k = n.value ("kind", std::string ("stack")); if (kit::NodesFit (k, f.kind)) fits = true; }
+				for (const auto &n : e["nodes"]) { // [impl15] (a node without a kind, or not an object: a stack node)
+					std::string k = n.is_object () && n.contains ("kind") && n["kind"].is_string () ? n["kind"].get<std::string> () : std::string ("stack");
+					if (kit::NodesFit (k, f.kind)) fits = true;
+				}
 				if (!fits || (t->surface == "attach" && f.kind != "mount")) continue;
 				ImVec2 sp;
 				if (!v.Project (V(f.pos) - cg, sp)) continue;
