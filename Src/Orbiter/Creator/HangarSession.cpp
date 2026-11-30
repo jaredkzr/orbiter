@@ -390,11 +390,69 @@ void PanView (const Vector &d)
 	if (g_camera) g_camera->SetPivot (g_camera->Pivot () + d);
 }
 
+// [impl16] the checks for engines that have nothing they can burn (grouped by what they need and
+// what the tanks hold), in the player's words
+namespace {
+	std::string FuelWords (const std::string &k)
+	{
+		if (k == "fusion") return "fusion fuel";
+		if (k == "solid") return "solid fuel";
+		return k;
+	}
+	std::vector<Check> UnfedChecks (const vdef::VesselDef &d, const std::vector<kit::Unfed> &un)
+	{
+		std::vector<Check> out;
+		std::set<size_t> done;
+		for (size_t i = 0; i < un.size (); i++) {
+			if (done.count (i)) continue;
+			std::vector<std::string> parts;
+			for (size_t j = i; j < un.size (); j++)
+				if (un[j].needs == un[i].needs && un[j].tankHolds == un[i].tankHolds && un[j].has == un[i].has) {
+					done.insert (j);
+					if (std::find (parts.begin (), parts.end (), un[j].part) == parts.end ()) parts.push_back (un[j].part);
+				}
+			const kit::Unfed &u = un[i];
+			std::string who = parts.size () > 1 ? std::to_string (parts.size ()) + " engines have" : stages::PartName (d, u.part) + " has";
+			std::string why;
+			if (!u.tank.empty () && !u.tankHolds.empty ())
+				why = "it burns " + FuelWords (u.needs) + ", but its tank (" + u.tank + ") holds " + FuelWords (u.tankHolds);
+			else if (u.has.empty ()) why = "it burns " + FuelWords (u.needs) + ", and no tank feeds it";
+			else {
+				std::string h;
+				for (size_t k = 0; k < u.has.size (); k++) h += (k ? (k + 1 == u.has.size () ? " and " : ", ") : "") + FuelWords (u.has[k]);
+				why = "it burns " + FuelWords (u.needs) + ", the tanks hold " + h;
+			}
+			if (parts.size () > 1) { size_t k = why.find ("it burns"); if (k == 0) why.replace (0, 8, "they burn"); }
+			Check c;
+			c.level = Check::ERROR;
+			c.text = who + " no propellant it can burn: " + why + ". Left out of the thrust and delta-v.";
+			c.guided = c.text + " Set the tanks to " + FuelWords (u.needs) + " (Fix it), or use another engine.";
+			c.path = "parts/" + u.part;
+			c.fix = "feed-engines";
+			out.push_back (c);
+		}
+		return out;
+	}
+}
+
 void Changed ()
 {
 	Hangar &h = H();
 	h.checks = RunChecks (h.doc.def, AutoInertia ());
-	h.fig = ComputeFigures (h.doc.def, AutoInertia ());
+	// [impl16] engines with nothing they can burn: an error, and left out of the thrust and delta-v
+	std::vector<kit::Unfed> unfed = kit::UnfedEngines (h.doc.def, kit::Installed ());
+	if (unfed.empty ()) h.fig = ComputeFigures (h.doc.def, AutoInertia ());
+	else {
+		vdef::VesselDef fd = h.doc.def;
+		for (const kit::Unfed &u : unfed)
+			for (auto &t : fd.thrusters) if (t.id == u.thruster) { t.tank.clear (); t.extra.erase ("feed"); }
+		for (auto *g : { &fd.groups.main, &fd.groups.hover, &fd.groups.retro })
+			g->erase (std::remove_if (g->begin (), g->end (), [&](const std::string &id) {
+				for (const kit::Unfed &u : unfed) if (u.thruster == id) return true;
+				return false; }), g->end ());
+		h.fig = ComputeFigures (fd, AutoInertia ());
+		for (Check &c : UnfedChecks (h.doc.def, unfed)) h.checks.insert (h.checks.begin (), c);
+	}
 	stages::Changed (); // [stages] (the stages' model, its checks)
 	if (!Exists (h.doc.def, h.sel)) h.sel = Selection ();
 	h.respawn = true;
@@ -739,6 +797,9 @@ const char *FixWords (const std::string &fix)
 	if (fix == "camera") return "A cockpit camera near the nose";
 	if (fix == "picture") return "Take the picture now";
 	if (fix == "release-step") return "Add a first step: release the stand"; // [impl13]
+	if (fix == "feed-engines") return "Fill the tanks with what the engines burn"; // [impl16]
+	if (fix == "write-steps") return "Write the steps from the decouplers"; // [impl16]
+	if (fix == "reroot") return "Make the command part the ship's first part"; // [impl16]
 	return "Fix it";
 }
 
@@ -805,6 +866,22 @@ bool ApplyFix (const std::string &fix)
 		for (int k = 2; ids.count (id); k++) id = "release" + std::to_string (k);
 		q.insert (q.begin (), vdef::json{ { "id", id }, { "label", "Release from the stand" }, { "do", vdef::json{ { "release", "stand" } } } });
 		said = "A first step: Space releases the stand, the next Space runs the rest";
+	} else if (fix == "feed-engines") { // [impl16]
+		int n = kit::FeedEngines (d, kit::Installed ());
+		if (n <= 0) { Status ("No tank beside those engines can hold what they burn: put one of their kind on the same stage", true); return false; }
+		said = std::to_string (n) + " tank" + (n > 1 ? "s" : "") + " now hold what the engines burn";
+	} else if (fix == "write-steps") { // [impl16]
+		int n = stages::AddMissingDropSteps (d);
+		if (n <= 0) { Status ("Every decoupler that splits the ship already leaves in a step", true); return false; }
+		said = std::to_string (n) + " step" + (n > 1 ? "s" : "") + " written from the decouplers (Stages shows them)";
+	} else if (fix == "reroot") { // [impl16]
+		std::string cmd, err;
+		for (const auto &p : d.parts) if (stages::IsCommandKind (stages::PartKind (d, p.id))) { cmd = p.id; break; }
+		if (cmd.empty ()) { Status ("The ship has no pod or probe core", true); return false; }
+		vdef::VesselDef was = d;
+		if (!kit::Reroot (d, kit::Installed (), cmd, &err)) { Status ("Not done: " + err, true); return false; }
+		said = "The " + stages::PartName (d, cmd) + " is now the ship's first part: what is below a decoupler leaves";
+		stages::UpdateDecouplerSequence (was, d); // (the steps from the decouplers, if the sequence is the editor's own)
 	} else return false;
 	Edited ();
 	Status (said);

@@ -101,6 +101,9 @@ bool ReadEffect (const json &j, Effect &e, std::string &err)
 	} else if (e.op == "stage" || e.op == "action") {
 		if (!v.is_string()) { err = e.op + ": a string"; return false; }
 		e.targets.push_back(v.get<std::string>());
+	} else if (e.op == "jettison" && v.is_array() && v.empty()) {
+		// [impl16] a jettison nothing is picked for yet (the editor's new effect): it drops nothing
+		// (a warning, CheckEffect); an error would stop the ship being spawned, and the picker with it
 	} else if (!Strings(v, e.targets)) {
 		err = e.op + ": an id or a list of ids";
 		return false;
@@ -271,6 +274,7 @@ void CheckEffect (const VesselDef &def, const Stack &stack, bool hasSteps, bool 
 		for (const auto &t : e.targets)
 			if (!stack.FindJoint(t) && !FindDock(def, t)) err("separate: no joint nor dock \"" + t + "\"");
 	} else if (e.op == "jettison") {
+		if (e.targets.empty()) f.push_back({Finding::WARNING, p, "jettison: no part picked yet (it drops nothing)"}); // [impl16]
 		for (const auto &t : e.targets) {
 			const Part *pt = def.FindPart(t);
 			if (!pt) { err("jettison: no part \"" + t + "\""); continue; }

@@ -910,6 +910,7 @@ int GenericVessel::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
 {
 	if (behaviour && behaviour->ConsumeBufferedKey(key, down, kstate)) return 1;
 	if (stack && stack->ConsumeKey(key, down, kstate)) return 1; // [stacks] the Stage key (Space)
+	if (standClamp && standClamp->ConsumeKey(key, down, kstate)) return 1; // [impl16] (no sequence: Space lets go of the stand)
 	return logic ? logic->ConsumeBufferedKey(key, down, kstate) : 0; // [logic] after the definition's actions
 }
 

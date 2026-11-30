@@ -21,6 +21,7 @@
 #include "Creator/PartsAero.h" // [shape-edit]
 #include "Creator/CockpitModel.h" // [cockpit]
 #include "Creator/GuideModel.h" // [guided]
+#include "Creator/StageModel.h" // [impl16]
 #include "VesselDefCockpit.h" // [cockpit]
 #include "ShapeGen.h"
 #include <cmath>
@@ -1011,6 +1012,14 @@ TEST_CASE ("The guide's steps follow the ship", "[guided]")
 	CHECK (std::find (ids.begin (), ids.end (), "stand") == ids.end ()); // (it has legs)
 	CHECK (std::find (ids.begin (), ids.end (), "push") == ids.end ());  // (thrust twice its weight)
 	CHECK (std::find (ids.begin (), ids.end (), "stages") == ids.end ());
+	// [impl16] a rocket: the stand holds it on the pad until a step releases it (Fix it adds one)
+	REQUIRE (guide::Current (st) >= 0);
+	CHECK (st[guide::Current (st)].id == "release");
+	CHECK (st[guide::Current (st)].where == guide::STAGES);
+	d.extra["sequence"] = vdef::json::array ({ vdef::json{ { "id", "release" }, { "label", "Release from the stand" }, { "do", { { "release", "stand" } } } } });
+	st = guide::Steps (d, &c, f);
+	CHECK (StepOf (st, "release").done);
+	CHECK (StepOf (st, "stages").done); // (a sequence: its stages step, done)
 	REQUIRE (guide::Current (st) >= 0);
 	CHECK (st[guide::Current (st)].id == "fly");
 	CHECK (st[guide::Current (st)].where == guide::NONE);
@@ -1018,13 +1027,15 @@ TEST_CASE ("The guide's steps follow the ship", "[guided]")
 	{
 		guide::Facts fs = f;
 		fs.staged = true;
-		auto ss = guide::Steps (d, &c, fs);
+		vdef::VesselDef ns = d;
+		ns.extra.erase ("sequence");
+		auto ss = guide::Steps (ns, &c, fs);
 		CHECK (ss[guide::Current (ss)].id == "stages");
 		CHECK (ss[guide::Current (ss)].where == guide::STAGES);
-		vdef::VesselDef q = d;
+		vdef::VesselDef q = ns;
 		q.extra["sequence"] = vdef::json::array ({ vdef::json::object ({ { "id", "s1" } }) });
 		ss = guide::Steps (q, &c, fs);
-		CHECK (ss[guide::Current (ss)].id == "fly");
+		CHECK (ss[guide::Current (ss)].id == "release"); // [impl16] (no step releases the stand yet)
 	}
 	// too little push: the optional step comes first, with the number
 	f.twr = 1.12;
@@ -1082,7 +1093,7 @@ TEST_CASE ("The hand-written kit ships are what Save makes of them", "[m2a]")
 	const kit::Catalogue &c = Cat ();
 	const char *mode = getenv ("CREATOR_KIT_SHIPS");
 	bool write = mode && std::string (mode) == "write";
-	for (const char *ship : { "KitRocket", "KitRocket/S1", "KitRocket/S2", "KitLander", "KitPlane", "KitSixty", "KitBoosters" }) {
+	for (const char *ship : { "KitRocket", "KitRocket/S1", "KitRocket/S2", "KitLander", "KitPlane", "KitSixty", "KitBoosters", "KitStand", "KitStandRel" }) {
 		INFO (ship);
 		std::string dir = std::string (SOURCE_DIR) + "/Tests/Kit/" + ship;
 		vdef::VesselDef d;
@@ -1176,4 +1187,226 @@ TEST_CASE ("A solid booster goes on a side decoupler's side node", "[m2a]")
 		kit::CopyKitValues (r, c);
 		RequireEqual (r, d);
 	}
+}
+
+// =======================================================================
+// [impl16] The second acceptance playtest (out/vessel-format/impl13-acceptance2): decouplers placed
+// in the editor make no stages; engines with nothing they can burn; a tank picked by hand lost
+
+using vdef::json;
+
+namespace {
+	vdef::VesselDef ReadDef (const std::string &rel)
+	{
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/" + rel, d, f));
+		return d;
+	}
+	// a Build edit as the hangar commits it: the steps written from the decouplers again
+	template <typename F> void Edit (vdef::VesselDef &d, F f)
+	{
+		vdef::VesselDef before = d;
+		f ();
+		stages::UpdateDecouplerSequence (before, d);
+	}
+	std::vector<std::string> StepIds (const vdef::VesselDef &d)
+	{
+		std::vector<std::string> out;
+		if (d.extra.contains ("sequence")) for (const auto &s : d.extra["sequence"]) out.push_back (s.value ("id", std::string ()));
+		return out;
+	}
+	stages::Model Staged (const vdef::VesselDef &d) { return stages::Build (d, {}); }
+}
+
+// The tester's first ship (flight 1: H2 core, 4 side decouplers holding 4 solid boosters, no
+// sequence): the Stages page said "one vessel" and Space dropped nothing. Its decouplers now say
+// why (no step drops them), and Fix it writes the steps: release the stand, drop the boosters
+TEST_CASE ("The tester's staged rocket: its decouplers leave in no step, Fix it writes them", "[impl16]")
+{
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept2/flight1.def");
+	auto probs = stages::DecouplerProblems (d);
+	REQUIRE (probs.size () == 1);
+	CHECK (probs[0].fix == "write-steps");
+	CHECK (probs[0].text.find ("The 4 side decouplers leave in no step") == 0);
+	CHECK (stages::AddMissingDropSteps (d) == 2);
+	CHECK (StepIds (d) == std::vector<std::string>{ "release", "drop1" });
+	CHECK (d.extra["sequence"][1]["do"]["jettison"].size () == 8);
+	CHECK (d.extra["sequence"][1]["label"] == "Drop the boosters");
+	CHECK (stages::DecouplerProblems (d).empty ());
+	stages::Model m = Staged (d);
+	REQUIRE (m.drops.size () == 1);
+	CHECK (m.drops[0].what == "4 boosters and 4 side decouplers");
+	CHECK (m.drops[0].fuel > 0);
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+	CHECK (PadReleaseStep (d) == 0);
+}
+
+// Built in the editor, part by part: the side decouplers hold nothing yet (a Check says so, no
+// step); the boosters on their outer nodes make the step at once; a stack decoupler with a stage
+// under it adds "everything below the decoupler", after the boosters. The author's own sequence
+// is never written over
+TEST_CASE ("Decouplers placed in the editor make their steps at once", "[impl16]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d;
+	d.className = "Staged";
+	std::string err;
+	Edit (d, [&] { REQUIRE (kit::AddPart (d, c, { "Stock/pod", "20", "", "pod" }, kit::Attach (), &err) == "pod"); });
+	kit::Attach a;
+	REQUIRE (kit::Suggest (d, c, { "Stock/tank", "20x08" }, a));
+	Edit (d, [&] { REQUIRE (kit::AddPart (d, c, { "Stock/tank", "20x08", "", "tank" }, a, &err) == "tank"); });
+	REQUIRE (kit::Suggest (d, c, { "Stock/decoupler", "20" }, a));
+	Edit (d, [&] { REQUIRE (kit::AddPart (d, c, { "Stock/decoupler", "20", "", "dec" }, a, &err) == "dec"); });
+	CHECK (StepIds (d).empty ()); // (nothing under the decoupler yet: it splits nothing)
+	REQUIRE (!stages::DecouplerProblems (d).empty ());
+	CHECK (stages::DecouplerProblems (d)[0].text.find ("holds nothing") != std::string::npos);
+	REQUIRE (kit::Suggest (d, c, { "Stock/tank", "20x08" }, a));
+	Edit (d, [&] { REQUIRE (kit::AddPart (d, c, { "Stock/tank", "20x08", "", "tank2" }, a, &err) == "tank2"); });
+	REQUIRE (kit::Suggest (d, c, { "Stock/engine_h2_vac", "20" }, a));
+	Edit (d, [&] { REQUIRE (kit::AddPart (d, c, { "Stock/engine_h2_vac", "20", "", "engine" }, a, &err) == "engine"); });
+	CHECK (StepIds (d) == std::vector<std::string>{ "release", "drop1" });
+	CHECK (d.extra["sequence"][1]["do"]["jettison"] == json ({ "dec", "tank2", "engine" }));
+	// four side decouplers on the upper tank, then a booster on each one's outer node
+	kit::Attach s;
+	s.mode = kit::Attach::SURFACE, s.parent = "tank", s.pos = Vec3{ 1.0, 0, 2.0 }, s.normal = Vec3{ 1, 0, 0 };
+	std::vector<std::string> decs;
+	Edit (d, [&] { decs = kit::AddParts (d, c, { "Stock/decoupler_side", "m" }, s, 4, false, &err); });
+	REQUIRE (decs.size () == 4);
+	CHECK (StepIds (d) == std::vector<std::string>{ "release", "drop1" }); // (they hold nothing yet)
+	for (const auto &x : decs) {
+		kit::Attach n;
+		n.mode = kit::Attach::NODE, n.parent = x, n.parentNode = "side";
+		Edit (d, [&] { REQUIRE (!kit::AddParts (d, c, { "Stock/solid", "13x10" }, n, 1, false, &err).empty ()); });
+	}
+	REQUIRE (StepIds (d) == std::vector<std::string>{ "release", "drop1", "drop2" });
+	CHECK (d.extra["sequence"][1]["label"] == "Drop the boosters");
+	CHECK (d.extra["sequence"][1]["do"]["jettison"].size () == 8);
+	CHECK (d.extra["sequence"][2]["do"]["jettison"][0] == "dec");
+	CHECK (stages::DecouplerProblems (d).empty ());
+	CHECK (Staged (d).drops.size () == 2);
+	// the author's own sequence stays
+	d.extra["sequence"][1]["label"] = "Boosters away";
+	Edit (d, [&] { kit::RemovePart (d, c, "engine"); });
+	CHECK (d.extra["sequence"][1]["label"] == "Boosters away");
+}
+
+// Built from the bottom up (the engine the first part): the pod is on the side that would leave.
+// The Check says so; Fix it (Reroot) makes the pod the first part, the steps follow
+TEST_CASE ("A rocket built from the engine up: the pod becomes the first part", "[impl16]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d;
+	d.className = "Upside";
+	std::string err;
+	REQUIRE (kit::AddPart (d, c, { "Stock/engine_h2_vac", "20", "", "engine" }, kit::Attach (), &err) == "engine");
+	auto up = [&](const std::string &type, const std::string &size, const std::string &id) {
+		kit::Attach a;
+		for (const kit::FreeNode &f : kit::FreeNodes (d, c)) if (f.dir[2] > 0.5 && f.kind == "stack") { a.mode = kit::Attach::NODE, a.parent = f.part, a.parentNode = f.node; }
+		REQUIRE (kit::AddPart (d, c, { type, size, "", id }, a, &err) == id);
+	};
+	up ("Stock/tank", "20x08", "tank");
+	up ("Stock/decoupler", "20", "dec");
+	up ("Stock/tank", "20x08", "tank2");
+	up ("Stock/pod", "20", "pod");
+	auto probs = stages::DecouplerProblems (d);
+	REQUIRE (probs.size () == 1);
+	CHECK (probs[0].fix == "reroot");
+	CHECK (probs[0].text.find ("the pod is on the side that would leave") != std::string::npos);
+	CHECK (stages::DropOrder (d).empty ());
+	vdef::Placement before = vdef::PlacementOf (d, *d.FindPart ("engine"));
+	vdef::VesselDef was = d;
+	REQUIRE (kit::Reroot (d, c, "pod", &err));
+	stages::UpdateDecouplerSequence (was, d);
+	CHECK (d.parts[0].id == "pod");
+	CHECK (d.FindPart ("pod")->parent.empty ());
+	CHECK (d.FindPart ("tank2")->parent == "pod");
+	CHECK (d.FindPart ("engine")->parent == "tank");
+	vdef::Placement after = vdef::PlacementOf (d, *d.FindPart ("engine"));
+	for (int i = 0; i < 3; i++) CHECK_THAT (after.pos[i], WithinAbs (before.pos[i], 1e-9));
+	CHECK (stages::DecouplerProblems (d).empty ());
+	REQUIRE (StepIds (d) == std::vector<std::string>{ "release", "drop1" });
+	CHECK (d.extra["sequence"][1]["do"]["jettison"] == json ({ "dec", "tank", "engine" }));
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+	// Save's copy of it: the same ship
+	vdef::VesselDef r;
+	std::vector<vdef::Finding> rf;
+	REQUIRE (vdef::Parse (vdef::Write (d), r, rf));
+	kit::CopyKitValues (r, c);
+	RequireEqual (r, d);
+}
+
+// A jettison nothing is picked for yet is a valid step (it drops nothing, a warning): the step and
+// its picker stay (it was an error: "Not respawned", the effect lost)
+TEST_CASE ("A new jettison with nothing picked is kept", "[impl16]")
+{
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept2/flight1.def");
+	d.extra["sequence"] = json::parse (R"([ { "id": "s1", "label": "New step", "do": [ { "jettison": [] } ] } ])");
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	bool warned = false;
+	for (auto &x : f) { if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x)); if (x.message.find ("no part picked yet") != std::string::npos) warned = true; }
+	CHECK (warned);
+	stages::Model m = Staged (d);
+	REQUIRE (m.steps.size () == 1);
+	REQUIRE (m.steps[0].effects.size () == 1);
+	CHECK (m.steps[0].effects[0].op == "jettison");
+	bool said = false;
+	for (const auto &ck : stages::Checks (m)) if (ck.text.find ("drops nothing yet") != std::string::npos) said = true;
+	CHECK (said);
+}
+
+// The tester's second ship (flight 2): three fusion engines on an engine plate under an interstage
+// adapter, hydrogen tanks: no thrust on the pad, while the hangar said TWR 3.18. Each engine is
+// said to have nothing it can burn; Fix it fills the tanks with fusion fuel, and the feeds then
+// reach the engines through the adapter and the plate (structure, not decouplers)
+TEST_CASE ("Engines that burn what no tank holds are found; feeds reach through an adapter and a plate", "[impl16]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept2/flight2.def");
+	auto un = kit::UnfedEngines (d, c);
+	REQUIRE (un.size () == 3);
+	for (const auto &u : un) {
+		CHECK (u.needs == "fusion");
+		CHECK (u.tank.empty ());
+		CHECK (u.has == std::vector<std::string>{ "hydrogen" });
+	}
+	CHECK (kit::FeedEngines (d, c) == 2);
+	CHECK (kit::UnfedEngines (d, c).empty ());
+	for (const auto &t : d.thrusters)
+		if (t.id == "main" || t.id == "engine3_main" || t.id == "engine4_main") {
+			INFO (t.id);
+			CHECK (!t.tank.empty ());
+			CHECK (t.extra.contains ("feed")); // (both tanks, through the adapter and the plate)
+		}
+	Figures fg = ComputeFigures (d);
+	CHECK (fg.hasMain);
+	CHECK (fg.dv > 1000);
+}
+
+// The tester picked a tank for each engine in Systems (Guided), but Save lost it: a key the kit
+// makes but did not make for this element (no tank of the engine's kind) was not tagged as the
+// author's. Now it is kept through Save; a tank of the wrong kind is still an unfed engine
+TEST_CASE ("A tank picked by hand for a kit engine is kept by Save", "[impl16]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept2/flight2.def");
+	for (auto &t : d.thrusters) if (t.id == "main") t.tank = "main";
+	kit::TrackEdits (d, c);
+	vdef::VesselDef r;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::Parse (vdef::Write (d), r, f));
+	kit::CopyKitValues (r, c);
+	kit::Rewire (r, c);
+	const vdef::Thruster *t = r.FindThruster ("main");
+	REQUIRE (t);
+	CHECK (t->tank == "main");
+	auto un = kit::UnfedEngines (r, c);
+	bool mismatch = false;
+	for (const auto &u : un) if (u.thruster == "main") mismatch = u.tank == "main" && u.tankHolds == "hydrogen";
+	CHECK (mismatch);
 }

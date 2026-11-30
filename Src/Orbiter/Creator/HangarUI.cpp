@@ -546,11 +546,14 @@ void HangarDlg::DrawFly ()
 	if (flyWhere == 2 || (flyWhere == 0 && h.env == PAD)) { // [impl13] (the stand: said before the flight, not found out on it)
 		std::string first;
 		bool ok = PadFirstStepOk (h.doc.def, &first);
+		int rel = PadReleaseStep (h.doc.def); // [impl16] (the stand holds it until released: StandHold.h)
 		ImGui::Dummy (ImVec2(0, ui::Px (4)));
 		ImGui::PushTextWrapPos (w - ui::Px (20)); // (the window sizes itself: wrapped at its width)
-		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ok ? ui::TEXT_DIM : ui::CAUTION));
-		if (first.empty ()) ImGui::TextUnformatted (ICON_LC_ROCKET "  On the pad the launch stand holds it until its thrust passes its weight: open the throttle (Ctrl+Num+) to lift off.");
-		else if (ok) ImGui::Text (ICON_LC_ROCKET "  On the pad the launch stand holds it: Space (the first step, \"%s\") lets it go, then the throttle (Ctrl+Num+) lifts it off.", first.c_str ());
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ok && (rel >= 0 || !first.empty ()) ? ui::TEXT_DIM : ui::CAUTION));
+		if (rel == 0) ImGui::TextUnformatted (ICON_LC_ROCKET "  On the pad the launch stand holds it until Space runs the first step, \"Release from the stand\". Then open the throttle (Ctrl+Num+): it lifts off once the thrust passes its weight.");
+		else if (rel > 0) ImGui::Text (ICON_LC_ROCKET "  On the pad the launch stand holds it until Space runs step %d, \"Release from the stand\". Then open the throttle (Ctrl+Num+): it lifts off once the thrust passes its weight.", rel + 1);
+		else if (first.empty ()) ImGui::TextUnformatted (ICON_LC_ROCKET "  On the pad the launch stand holds it until you press Space. Then open the throttle (Ctrl+Num+): it lifts off once the thrust passes its weight. Checks: Fix it adds the step \"Release from the stand\".");
+		else if (ok) ImGui::Text (ICON_LC_ROCKET "  On the pad the launch stand holds it until Space runs the first step, \"%s\". Then the throttle (Ctrl+Num+) lifts it off. Checks: Fix it adds a step \"Release from the stand\" before it.", first.c_str ());
 		else ImGui::Text (ICON_LC_TRIANGLE_ALERT "  On the pad the launch stand holds it until Space - but Space's first step is \"%s\": it runs on the pad. Checks: Fix it adds a release step first.", first.c_str ());
 		ImGui::PopStyleColor ();
 		ImGui::PopTextWrapPos ();

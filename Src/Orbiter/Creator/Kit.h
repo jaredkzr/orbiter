@@ -275,6 +275,25 @@ namespace kit {
 	/// The propellant an inside tank holds [kg] (0: none)
 	double ShapeTankMass (const vdef::VesselDef &def, const Catalogue &cat, const std::string &part);
 
+	// ---- [impl16] engines with nothing they can burn ---------------------------
+
+	/// A kit engine's thruster that has no propellant it can burn: no tank (no store of its kind in
+	/// its island), or a tank of another kind (picked by hand)
+	struct Unfed {
+		std::string thruster, part;      // the thruster, the engine part that made it
+		std::string needs;               // its propellant ("fusion", "hydrogen" ...)
+		std::string tank, tankHolds;     // the tank it draws from ("" none), what that tank holds
+		std::vector<std::string> has;    // the propellants the ship's tanks hold (attitude and solid left out)
+	};
+	std::vector<Unfed> UnfedEngines (const vdef::VesselDef &def, const Catalogue &cat);
+	/// "Fill the tanks for the engines": the tanks in each unfed engine's island that can hold its
+	/// propellant are set to it, the elements rebuilt. Returns how many tanks changed
+	int FeedEngines (vdef::VesselDef &def, const Catalogue &cat);
+	/// Another part as the ship's first (root) part: each link from it to the old root turned round
+	/// (the same nodes; a part on a surface: its host hangs from it by no node), the parts listed
+	/// from the new root out, the elements rebuilt. False and err: not done
+	bool Reroot (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, std::string *err = nullptr);
+
 	// ---- rules (Doc/PartKit.md, "Parts in a ship") ---------------------------
 
 	constexpr double G0 = 9.80665;          // [m/s^2] (Isp in seconds to m/s)

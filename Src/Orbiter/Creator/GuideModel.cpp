@@ -6,6 +6,7 @@
 #include "GuideModel.h"
 #include "Kit.h"
 #include "Model.h" // [impl13] (ComputeAuthority)
+#include "StageModel.h" // [impl16] (DropOrder)
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -86,21 +87,18 @@ std::vector<Step> Steps (const VesselDef &def, const kit::Catalogue *cat, const 
 		if (!k.stand)
 			add ("stand", "Something to stand on (optional)",
 				"Legs or wheels, if it should land again. A rocket can do without: it stands on the launch stand on the pad.", BUILD, k.stand, true);
-		if (staged)
+		if (staged || (k.joint && !stages::DropOrder (def).empty ())) // [impl16] (a decoupler that splits the ship)
 			add ("stages", "Set up the stages",
-				"The stages are made from the decouplers and the sequence from them. Read it in Stages, then Run the sequence in the orbit "
-				"hangar to watch the pieces part.", STAGES, sequence);
-		bool drops = false; // [impl13] (a sequence that drops something: on a pad its first step must not)
-		if (sequence) for (const json &st : def.extra["sequence"]) {
-			json d = st.is_object () ? st.value ("do", json ()) : json ();
-			if (d.is_object ()) d = json::array ({ d });
-			if (d.is_array ()) for (const json &e : d) if (e.is_object () && (e.contains ("jettison") || e.contains ("separate"))) drops = true;
-		}
-		if (drops)
+				"Each decoupler makes a stage: as you place one, the editor writes a step that drops it and all that hangs from it "
+				"(boosters first, then the stages from the bottom up). Read the steps in Stages: Space runs them in flight, one per press. "
+				"If a decoupler does not split the ship, Checks says why.", STAGES, sequence);
+		// [impl16] the user's rule: on the pad the stand holds a rocket until the step that releases it
+		bool rocket = engines && def.aero.airfoils.empty ();
+		if (rocket)
 			add ("release", "Let go of the launch stand",
-				"On the launch pad the stand holds the rocket until Space runs the first step: that step must release the stand "
-				"or light the engines, not drop a stage (Checks: Fix it adds a release step). Then the next Space runs the rest.",
-				STAGES, PadFirstStepOk (def));
+				"On the launch pad the stand holds the rocket until Space runs the step \"Release from the stand\" (Checks: Fix it adds "
+				"it as the first step). Then open the throttle (Ctrl+Num+): it lifts off once the thrust passes its weight. The next Space runs the rest.",
+				STAGES, PadReleaseStep (def) >= 0 && PadFirstStepOk (def));
 	} else {
 		add ("engines", "Engines and a tank",
 			"In Systems: thrusters on the mesh (Place on mesh), a tank they burn from, and the main group. Checks' Fix it does some of it.",
@@ -111,7 +109,7 @@ std::vector<Step> Steps (const VesselDef &def, const kit::Catalogue *cat, const 
 			"Attitude thrusters: Groups, Auto RCS fills the twelve groups from the thrusters. Or control surfaces for flying in air.", SYSTEMS, steer);
 	}
 	add ("fly", "Fly it",
-		"Fly, then where it starts (from the pad for a rocket). Space runs the next stage. Every flight is recorded; Back to the hangar shows its report.",
+		"Fly, then where it starts (from the pad for a rocket: Space releases the stand). Space runs the next step. Every flight is recorded; Back to the hangar shows its report.",
 		NONE, f.flights >= 1);
 	add ("again", "Change one thing and fly again",
 		"Flights shows the report: how high, how fast, where the fuel went. Change one thing (a bigger tank), then Fly again: "

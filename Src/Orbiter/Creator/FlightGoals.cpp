@@ -147,9 +147,20 @@ double Distance (double lat1, double lng1, double lat2, double lng2, double r)
 	return 2.0 * r * std::asin (std::sqrt (std::min (1.0, std::max (0.0, h))));
 }
 
+bool Latched (const Goal &g) { return g.kind == "orbit" || g.kind == "highest"; }
+
+std::string Key (const Goal &g)
+{
+	return g.kind + "|" + Fmt ("%.6g", g.value) + "|" + g.body;
+}
+
 Result Evaluate (const Goal &g, const Facts &f)
 {
 	Result r;
+	if (Latched (g)) { // [impl16] met once: met
+		auto it = f.reached.find (Key (g));
+		if (it != f.reached.end ()) { r.status = MET; r.value = "reached at T+" + Fmt ("%.0f s", it->second); return r; }
+	}
 	// a limit never to pass: broken once passed, held so far, met at the end
 	auto limit = [&](double now, double max, const std::string &shown) {
 		r.value = shown;
@@ -201,6 +212,14 @@ Result Evaluate (const Goal &g, const Facts &f)
 		r.value = "unknown kind";
 	}
 	return r;
+}
+
+void Latch (const std::vector<Goal> &goals, Facts &f)
+{
+	for (const Goal &g : goals) {
+		if (!Latched (g) || f.reached.count (Key (g))) continue;
+		if (Evaluate (g, f).status == MET) f.reached[Key (g)] = f.t;
+	}
 }
 
 } // namespace goals

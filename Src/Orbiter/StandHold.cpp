@@ -10,6 +10,7 @@
 #include "Planet.h"
 #include "Psys.h"
 #include "Log.h"
+#include "MenuInfoBar.h" // [impl16] (flightevent: the banners)
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -105,9 +106,13 @@ void StandHold::PostStep (double simt, double simdt)
 	Vessel *s = (Vessel*)v->GetHandle ();
 	std::vector<Vessel*> vs = Together (s);
 	for (Vessel *c : vs) c->standHold = true; // (a member docked since)
-	// waiting for the first step (a ship with a sequence)
-	if (VesselStack *stk = s->StackRt ())
-		if (stk->Steps () > 0 && stk->Due () == 0 && !stk->Running ()) { over = 0.0; return; }
+	// [impl16] held until released: by the step that releases the stand, else by the first step of
+	// its sequence, else (no sequence) by Space - never by the thrust alone
+	bool released = spaced;
+	if (VesselStack *stk = s->StackRt ()) {
+		if (stk->ReleasesStand ()) released = stk->StandReleased ();
+		else if (stk->Steps () > 0) released = stk->Due () > 0 || stk->Running ();
+	}
 	// the thrust along the vertical against the weight held
 	Planet *pl = s->proxyplanet;
 	if (!pl) return;
@@ -121,10 +126,31 @@ void StandHold::PostStep (double simt, double simdt)
 	}
 	double r = (s->GPos () - pl->GPos ()).length ();
 	double W = m * GGRAV * pl->Mass () / (r * r);
+	if (!released) {
+		over = 0.0;
+		// (the thrust holds the weight, and the stand still holds it: said once)
+		if (F >= W && !waiting && oapiGetFocusObject () == v->GetHandle ()) {
+			waiting = true;
+			flightevent::Post (flightevent::INFO, "Held by the launch stand", nullptr, "Space", "Release from the stand", 5.0);
+		}
+		return;
+	}
 	over = F >= W ? over + simdt : 0.0;
 	if (over < RELEASE_DELAY) return;
 	SetHold (false);
 	LOGOUT ("Vessel %s: released by the launch stand %s (thrust %.2f of the weight for %.1f s)", s->Name (), stand.c_str(), W > 0 ? F / W : 0.0, over);
+}
+
+bool StandHold::ConsumeKey (DWORD key, bool down, char *kstate)
+{
+	// [impl16] Space lets go of a ship whose sequence does not (none, or no steps)
+	if (!held || spaced || !down || key != OAPI_KEY_SPACE || KEYMOD_CONTROL (kstate) || KEYMOD_ALT (kstate) || KEYMOD_SHIFT (kstate)) return false;
+	Vessel *s = (Vessel*)v->GetHandle ();
+	if (VesselStack *stk = s->StackRt ()) if (stk->Steps () > 0) return false;
+	spaced = true;
+	LOGOUT ("Vessel %s: Space releases it from the launch stand %s", s->Name (), stand.c_str());
+	flightevent::Post (flightevent::INFO, "Released from the stand", "it lifts off once the thrust passes its weight", nullptr, nullptr, 3.0);
+	return true;
 }
 
 void StandHold::SaveState (FILEHANDLE scn)

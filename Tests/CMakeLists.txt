@@ -202,6 +202,7 @@ add_executable(Creator.Kit Creator.Kit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creat
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/GuideModel.cpp # [guided]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitShapes.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShapeGen.cpp # [shapes]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsAero.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsBalance.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp # [shape-edit]
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/StageModel.cpp # [impl16] (the steps written from the decouplers, on kit ships)
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
 target_include_directories(Creator.Kit PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(Creator.Kit PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -543,7 +544,7 @@ if (ORBITER_TEST_EXE)
 	# rocket flies its sequence (lift-off from the stand, staging, the parachute), a lander lands on its
 	# legs on the Moon, a spaceplane rolls on its wheels, lifts off and lands (its shapes baked first).
 	# KitSixty (60 parts) and the empty baseline are drawn by Tests/Bench (suite kit60)
-	foreach(f KitRocket/vessel.def KitRocket/S1/vessel.def KitRocket/S2/vessel.def KitLander/vessel.def KitPlane/vessel.def KitSixty/vessel.def KitSixtyNone/vessel.def KitBoosters/vessel.def)
+	foreach(f KitRocket/vessel.def KitRocket/S1/vessel.def KitRocket/S2/vessel.def KitLander/vessel.def KitPlane/vessel.def KitSixty/vessel.def KitSixtyNone/vessel.def KitBoosters/vessel.def KitStand/vessel.def KitStandRel/vessel.def)
 		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Kit/${f} ${ORBITER_BINARY_ROOT_DIR}/TestVessels/${f} COPYONLY)
 	endforeach()
 	set_tests_properties(Scenario.KitRocketTest PROPERTIES TIMEOUT 300 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
@@ -554,6 +555,7 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.KitHoldTest PROPERTIES TIMEOUT 240 ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1") # (the prograde hold turns the long ship without swinging)
 	set_tests_properties(Scenario.AtmWarpDebrisTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1") # (debris far behind do not limit the time acceleration)
 	set_tests_properties(Scenario.KitFuelTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1") # (one store per tank: feeds, dropped tanks take their propellant)
+	set_tests_properties(Scenario.KitStandTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1") # [impl16] (the stand holds until released: Space, or the release step)
 	add_test(NAME Kit.BakePlane COMMAND $<TARGET_FILE:ShapeGenTool> bake ${ORBITER_BINARY_ROOT_DIR}/TestVessels/KitPlane/vessel.def)
 	set_tests_properties(Kit.BakePlane PROPERTIES FIXTURES_SETUP KitPlane)
 	set_tests_properties(Scenario.KitPlaneTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED KitPlane ENVIRONMENT "ORBITER_NO_SCATTER=1")

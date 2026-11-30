@@ -529,6 +529,7 @@ void UpdateLive ()
 	Flight &f = S.f;
 	UpdateStages ();
 	f.facts.t = Now ();
+	goals::Latch (f.goals, f.facts); // [impl16]
 	f.live.goals.clear ();
 	for (const auto &g : f.goals) {
 		goals::Result r = goals::Evaluate (g, f.facts);
@@ -812,6 +813,8 @@ void Detect (Vessel *ship)
 	f.maxTemp = std::max (f.maxTemp, SkinTemp (ship));
 	f.maxSpeed = std::max (f.maxSpeed, OrbSpeed (si));
 	f.facts.maxQ = f.maxQ, f.facts.maxLoad = f.maxLoad, f.facts.maxAlt = f.maxAlt, f.facts.maxTemp = f.maxTemp;
+	f.facts.t = Now ();
+	goals::Latch (f.goals, f.facts); // [impl16] (an orbit reached stays reached: "reached at T+625 s")
 }
 
 void Notes ()

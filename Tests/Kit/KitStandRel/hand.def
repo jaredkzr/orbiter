@@ -1,0 +1,20 @@
+// [impl16] KitStand with the step the editor writes first, "Release from the stand": the launch
+// stand holds it until Space runs that step, whatever the throttle. Flown by Scenario.KitStandTest.
+{
+  "format": 1,
+  "class": "KitStandRel",
+  "meta": {
+    "title": "Kit stand, released by a step",
+    "description": "A pod on a 2.0 m kerosene tank and a small kerosene engine; its first step releases the stand.",
+    "author": "Tests/Kit/KitStandRel/hand.def"
+  },
+  "parts": [
+    { "id": "pod", "kit": { "type": "Stock/pod", "size": "20" } },
+    { "id": "tank", "attach": { "to": "pod", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/tank", "size": "20x04", "look": "painted", "propellant": "kerosene" } },
+    { "id": "engine", "attach": { "to": "tank", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/engine_kero_s", "size": "13" } }
+  ],
+  "sequence": [
+    { "id": "release", "label": "Release from the stand", "do": { "release": "stand" } },
+    { "id": "pause", "label": "Wait", "do": { "wait": 1 } }
+  ]
+}

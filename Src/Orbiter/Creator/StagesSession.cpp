@@ -218,7 +218,7 @@ void Changed ()
 	for (const StageCheck &c : Checks (s.model)) {
 		Check k;
 		k.level = c.level == 0 ? Check::ERROR : c.level == 1 ? Check::WARNING : Check::TIP;
-		k.text = c.text, k.path = c.path;
+		k.text = c.text, k.path = c.path, k.fix = c.fix; // ([impl16] fix)
 		h.checks.push_back (k);
 	}
 	std::stable_sort (h.checks.begin (), h.checks.end (), [](const Check &a, const Check &b) { return a.level < b.level; });

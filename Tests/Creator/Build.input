@@ -9,7 +9,7 @@
 # - undo takes the legs away, redo brings them back;
 # - Save writes the attach tree (checked in the file);
 # - fly from the pad: the test's pilot holds Ctrl+Numpad+ to full throttle (keys
-#   only), the ship lets go of the stand and climbs.
+#   only); the stand holds it until Space [impl16], then it climbs.
 
 timeout 60
 waitfor @creator.new
@@ -147,6 +147,10 @@ wait 300
 keyup Keypad +
 keyup Left Ctrl
 lua check ("throttle", ship ():get_thrustergrouplevel (THGROUP.MAIN) > 0.95, string.format ("main %.2f", ship ():get_thrustergrouplevel (THGROUP.MAIN)))
+# [impl16] the stand holds it at full throttle until it is released: Space (no sequence)
+wait 120
+lua check ("held", ship ():get_altitude () < a0 + 1, string.format ("%.1f m up from %.1f m at full throttle", ship ():get_altitude (), a0))
+key Space
 wait 600
 lua local s = ship ():get_horizonairspeedvector (); check ("climbs", ship ():get_altitude () > a0 + 200 and s.y > 20, string.format ("%.0f m up from %.0f m, %.0f m/s up", ship ():get_altitude (), a0, s.y))
 lua check ("whole", ship ():get_partcount () == 7 and vessel.get_count () == 2, string.format ("%d parts, %d vessels (the ship and the stand)", ship ():get_partcount (), vessel.get_count ()))

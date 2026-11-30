@@ -333,6 +333,26 @@ bool PadFirstStepOk (const VesselDef &def, std::string *firstLabel)
 	return true;
 }
 
+// [impl16] The step that releases the launch stand ({"release": "stand"}); -1 none
+int PadReleaseStep (const VesselDef &def)
+{
+	auto q = def.extra.find ("sequence");
+	if (q == def.extra.end () || !q->is_array ()) return -1;
+	for (size_t i = 0; i < q->size (); i++) {
+		const json &st = (*q)[i];
+		json d = st.is_object () ? st.value ("do", json ()) : json ();
+		if (d.is_object ()) d = json::array ({ d });
+		if (!d.is_array ()) continue;
+		for (const json &e : d) {
+			if (!e.is_object () || !e.contains ("release")) continue;
+			const json &r = e["release"];
+			if (r.is_string () && r.get<std::string> () == "stand") return (int)i;
+			if (r.is_array ()) for (const json &t : r) if (t.is_string () && t.get<std::string> () == "stand") return (int)i;
+		}
+	}
+	return -1;
+}
+
 // =======================================================================
 // Checks
 
@@ -468,6 +488,16 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 	{ // [impl13] on a launch pad the stand holds the ship until Space runs the first step: a first step
 		// that drops something would drop it on the pad
 		std::string first;
+		// [impl16] (the user's rule: the stand holds a rocket until a step releases it; a rocket: main
+		// engines and no wings, which flies from the pad)
+		bool rocket = fg.hasMain && def.aero.airfoils.empty ();
+		if (rocket && PadReleaseStep (def0) < 0 && PadFirstStepOk (def0, &first)) {
+			bool none = first.empty ();
+			add (Check::WARNING, "From a launch pad the stand holds it until a step releases it: add a first step that releases the stand ({\"release\": \"stand\"})",
+				"sequence", "release-step",
+				none ? "On a launch pad the stand holds the rocket until you release it: add a first step, \"Release from the stand\" (Space)"
+					: "On a launch pad the stand holds the rocket until you release it: add a first step, \"Release from the stand\" (Space); now Space's first step, \"" + first + "\", lets it go");
+		}
 		if (!PadFirstStepOk (def0, &first))
 			add (Check::WARNING, "From a launch pad the stand holds it until Space runs the first step, here \"" + first
 				+ "\": add a first step that releases the stand ({\"release\": \"stand\"})", "sequence", "release-step",

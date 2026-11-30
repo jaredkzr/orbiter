@@ -407,7 +407,8 @@ namespace {
 		ui::PopFont ();
 		ImGui::PushTextWrapPos (0);
 		ui::TextDim (m.Staged () ? "Each colour is a vessel of its own once it leaves. Until then they fly as one."
-			: "This ship is one vessel: nothing leaves it as a vessel. A sequence can still drop parts as debris, or run actions.");
+			: !m.drops.empty () ? "Each press of Space runs the next step: the parts it drops fall away (as debris). Until then they fly as one." // [impl16]
+			: "This ship is one vessel: nothing leaves it yet. Decouplers make the stages: place one, and the steps that drop what hangs from it are written here.");
 		ImGui::PopTextWrapPos ();
 		ImGui::Dummy (ImVec2(0, ui::Px (4)));
 		bool full = Full ();
@@ -472,6 +473,38 @@ namespace {
 			}
 			ImGui::EndDisabled ();
 			uianchor::SetItem (("hangar.stage.edit." + std::to_string (gi)).c_str());
+			ImGui::SetCursorScreenPos (ImVec2(c0.x, c0.y + ch + ui::Px (8)));
+			ImGui::Dummy (ImVec2(0, 0));
+			ImGui::PopID ();
+		}
+		// [impl16] a ship of one vessel: what each step drops, a card each (click: the step)
+		for (size_t di = 0; di < m.drops.size (); di++) {
+			const Drop &dr = m.drops[di];
+			ImGui::PushID (1000 + (int)di);
+			bool sel = u.selStep == dr.step;
+			float ch = ui::Px (40) + 2 * ui::Px (19);
+			ImVec2 c0 = ImGui::GetCursorScreenPos ();
+			float cw = ImGui::GetContentRegionAvail().x;
+			ImGui::InvisibleButton ("##drop", ImVec2(cw, ch));
+			if (ImGui::IsItemClicked ()) u.selStep = dr.step;
+			uianchor::SetItem (("hangar.drop." + std::to_string (di + 1)).c_str());
+			bool hov = ImGui::IsItemHovered ();
+			ImDrawList *dl = ImGui::GetWindowDrawList ();
+			dl->AddRectFilled (c0, ImVec2(c0.x + cw, c0.y + ch), ui::Col32 (hov ? ui::RAISED_HOVER : ui::RAISED, sel ? 0.95f : 0.7f), ui::Px (8));
+			if (sel) dl->AddRect (c0, ImVec2(c0.x + cw, c0.y + ch), ui::Col32 (ui::ACCENT), ui::Px (8), 0, 1.5f);
+			dl->AddRectFilled (ImVec2(c0.x + ui::Px (2), c0.y + ui::Px (8)), ImVec2(c0.x + ui::Px (6), c0.y + ch - ui::Px (8)), GCol (dr.colour), ui::Px (2));
+			float tx = c0.x + ui::Px (16), ty = c0.y + ui::Px (10);
+			std::string title = "Step " + std::to_string (dr.step + 1) + ": " + dr.title;
+			ui::PushFont (f.strong, ui::SIZE_BODY);
+			dl->AddText (ImVec2(tx, ty), ui::Col32 (ui::TEXT), title.c_str());
+			ui::PopFont ();
+			ui::PushFont (f.mono, ui::SIZE_SMALL - 1);
+			float ly = ty + ui::Px (26);
+			dl->AddText (ImVec2(tx, ly), ui::Col32 (ui::TEXT), dr.what.c_str());
+			ly += ui::Px (19);
+			std::string ms = Mass (dr.dry + dr.fuel) + " full   " + Mass (dr.dry) + " empty";
+			dl->AddText (ImVec2(tx, ly), ui::Col32 (ui::TEXT_DIM), ms.c_str());
+			ui::PopFont ();
 			ImGui::SetCursorScreenPos (ImVec2(c0.x, c0.y + ch + ui::Px (8)));
 			ImGui::Dummy (ImVec2(0, 0));
 			ImGui::PopID ();
@@ -839,6 +872,13 @@ namespace {
 		if (op == "stage") return "Next step";
 		return op.c_str ();
 	}
+	// [impl16] the op an effect chosen as op gets: Separate on a ship with no stack joints (its
+	// decouplers are parts of it) is a jettison of a decoupler and what hangs from it
+	std::string OpFor (const Model &m, const char *op)
+	{
+		if (std::string (op) == "separate" && m.stack.joints.empty () && !m.pieces.empty () && m.pieces[0].def) return "jettison";
+		return op;
+	}
 	// what an effect of this op can name: (id, words)
 	std::vector<std::pair<std::string, std::string>> Choices (const Model &m, const std::string &op)
 	{
@@ -861,6 +901,7 @@ namespace {
 				out.push_back ({ d->parts[i].id, n });
 			}
 		} else if (op == "release" && d) {
+			out.push_back ({ "stand", "The launch stand (on a pad)" }); // [impl16] (the step that lets go of it)
 			for (const auto &a : d->attachments) out.push_back ({ a.id, a.id + (a.toParent ? " (to a parent)" : "") });
 		} else if (op == "action" && d) {
 			for (const auto &a : d->actions) out.push_back ({ a.id, a.label.empty () ? a.id : a.label });
@@ -1088,10 +1129,10 @@ namespace {
 			if (ui::BeginCombo ("##op", OpName (e.op))) {
 				for (const char *op : OPS_SHOWN)
 					if (ui::ComboItem (OpName (op), e.op == op) && e.op != op) {
-						e.op = op;
+						e.op = OpFor (m, op); // [impl16] (Separate on a ship with no stack joints: a decoupler's jettison)
 						e.targets.clear ();
 						e.push = e.spin = -1;
-						auto ch = Choices (m, op);
+						auto ch = Choices (m, e.op);
 						if (!ch.empty () && e.op != "jettison") e.targets.push_back (ch[0].first); // [impl13] (what a jettison drops: the author's to tick, not a guess)
 						if (e.op == "wait") e.seconds = 2.0;
 						changed = true;
@@ -1114,7 +1155,7 @@ namespace {
 				if (ch.empty ()) ui::TextDim ("Nothing to choose: the ship has none");
 				// [impl13] a jettison: what a decoupler holds, in one click
 				if (e.op == "jettison" && m.pieces[0].def) {
-					if (e.targets.empty ()) ui::TextDim ("Tick what it drops, or pick a decoupler and all below it:");
+					if (e.targets.empty ()) ui::TextDim ("Pick a decoupler and all below it, or tick the parts it drops:");
 					int pk = 0;
 					for (const auto &pick : DropPicks (*m.pieces[0].def)) {
 						ImGui::PushID (pk);
@@ -1153,8 +1194,8 @@ namespace {
 			for (const char *op : OPS_SHOWN)
 				if (ui::ComboItem (OpName (op), false)) {
 					vs::Effect e;
-					e.op = op;
-					auto ch = Choices (m, op);
+					e.op = OpFor (m, op); // [impl16]
+					auto ch = Choices (m, e.op);
 					if (!ch.empty () && e.op != "jettison") e.targets.push_back (ch[0].first); // [impl13] (nothing ticked for a jettison)
 					if (e.op == "wait") e.seconds = 2.0;
 					if (e.op != "wait" && e.targets.empty () && !(e.op == "jettison" && !ch.empty ())) continue;

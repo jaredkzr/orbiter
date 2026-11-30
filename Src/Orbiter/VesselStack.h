@@ -78,6 +78,9 @@ public:
 	int Due () const;
 	int Steps () const;
 	void HoldAuto (bool hold);
+	// [impl16] the launch stand: a step releases it ({"release": "stand"}), and it has run
+	bool ReleasesStand () const;
+	bool StandReleased () const;
 
 	// (the core) ignited stages are docked and follow the ship: the
 	// autopilots' authority is the stack's (Vessel::MaxAngularMoment)

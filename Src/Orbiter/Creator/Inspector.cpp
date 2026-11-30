@@ -692,7 +692,17 @@ void HangarDlg::InspectThruster ()
 	if (t->extra.contains ("feed") && t->extra["feed"].is_array ())
 		for (const auto &x : t->extra["feed"]) if (x.is_string ()) feed.push_back (x.get<std::string> ());
 	if (!stages::Full ()) {
-		Choose (feed.size () > 1 ? "Tank (first of its feed)" : "Tank", t->tank, tanks, "None (no thrust)", "hangar.thruster.tank");
+		std::string was = t->tank;
+		vdef::Thruster *t2 = nullptr;
+		if (Choose (feed.size () > 1 ? "Tank (first of its feed)" : "Tank", t->tank, tanks, "None (no thrust)", "hangar.thruster.tank")
+			&& (t2 = Find (d.thrusters, h.sel.id)) != nullptr && (t = t2)->tank != was) {
+			// [impl16] the feed follows the pick: the tank picked first (one not in the feed: the only one)
+			auto it = std::find (feed.begin (), feed.end (), t->tank);
+			if (t->tank.empty () || it == feed.end ()) feed.clear ();
+			else feed.erase (it), feed.insert (feed.begin (), t->tank);
+			if (feed.size () > 1) t->extra["feed"] = feed; else t->extra.erase ("feed");
+			Edited ();
+		}
 		if (feed.size () > 1) {
 			std::string l;
 			for (const auto &x : feed) l += (l.empty () ? "" : ", ") + x;

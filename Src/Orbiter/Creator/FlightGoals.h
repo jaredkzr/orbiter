@@ -72,6 +72,7 @@ namespace goals {
 		std::map<std::string, double> dvLeft, fuelLeft; // stage -> now ([m/s], fill 0..1)
 		std::map<std::string, std::map<std::string, std::pair<double, double>>> at; // event -> stage -> (dv, fill) when it happened
 		std::set<std::string> partsLost;     // the ship's parts that are gone
+		std::map<std::string, double> reached; // [impl16] an achievement goal (Key) -> when it was first met [s]
 	};
 
 	enum Status { PENDING, MET, FAILED, HOLDING }; // not yet; done; broken (or never reached); kept so far
@@ -80,6 +81,13 @@ namespace goals {
 		std::string value;                   // "1.6 g so far", "not yet", "4.38 km/s"
 	};
 	Result Evaluate (const Goal &g, const Facts &f);
+	/// [impl16] Goals met once stay met: an achievement (an orbit, a height) reached during the
+	/// flight is latched with its time (Facts::reached), so the end of the flight - landed, the
+	/// orbit left - does not undo it ("reached at T+625 s"). Limits ("never above") and end-state
+	/// goals ("still attached at the end") are not latched. Call after each update of the facts
+	void Latch (const std::vector<Goal> &goals, Facts &f);
+	bool Latched (const Goal &g);            // its kind is latched (orbit, highest)
+	std::string Key (const Goal &g);         // (Facts::reached's key)
 	const char *StatusName (Status s);       // "pending", "met", "failed", "holding"
 
 	/// The great-circle distance [m] between two places on a sphere of radius r ([deg])

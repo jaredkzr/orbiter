@@ -1666,13 +1666,19 @@ int TrackEdits (VesselDef &def, const Catalogue &cat)
 	json pure = PureDoc (def, cat, D);
 	std::set<std::string> stale;
 	for (const Part &p : def.parts) if (!Kit (vdef::DataOf (def, p)).is_null () && !Current (def, cat, p)) stale.insert (p.id);
-	auto track = [&](json &mine, const json &theirs) {
+	auto track = [&](json &mine, const json &theirs, const std::string &list) {
 		if (!IsKitMade (mine, D.frozen)) return;
 		for (const std::string &f : StrList (mine["from"])) if (stale.count (f)) return;
 		for (auto it = theirs.begin (); it != theirs.end (); ++it) {
 			if (it.key () == "id" || it.key () == "from" || it.key () == "edited") continue;
 			tag (mine, mine, it.key (), !mine.contains (it.key ()) || mine[it.key ()] != it.value ());
 		}
+		// [impl16] a key the kit makes in such an element but did not make in this one (an engine with
+		// no tank of its kind: the author picked one in Systems) is the author's: tagged, so kept
+		std::vector<std::string> extra;
+		for (auto it = mine.begin (); it != mine.end (); ++it)
+			if (!theirs.contains (it.key ()) && KitMakes (list, it.key ())) extra.push_back (it.key ());
+		for (const std::string &k : extra) tag (mine, mine, k, true);
 	};
 	auto byId = [](const json &l, const std::string &id) -> const json * {
 		if (l.is_array ()) for (const json &x : l) if (Str (x, "id") == id) return &x;
@@ -1681,12 +1687,12 @@ int TrackEdits (VesselDef &def, const Catalogue &cat)
 	for (const char *name : LISTS)
 		if (doc.contains (name))
 			for (json &x : doc[name])
-				if (const json *y = pure.contains (name) ? byId (pure[name], Str (x, "id")) : nullptr) track (x, *y);
+				if (const json *y = pure.contains (name) ? byId (pure[name], Str (x, "id")) : nullptr) track (x, *y, name);
 	if (doc.contains ("gear") && doc["gear"].contains ("sets"))
 		for (json &x : doc["gear"]["sets"])
-			if (const json *y = pure.contains ("gear") && pure["gear"].contains ("sets") ? byId (pure["gear"]["sets"], Str (x, "id")) : nullptr) track (x, *y);
+			if (const json *y = pure.contains ("gear") && pure["gear"].contains ("sets") ? byId (pure["gear"]["sets"], Str (x, "id")) : nullptr) track (x, *y, "sets");
 	if (doc.contains ("cockpit") && doc["cockpit"].contains ("camera") && pure.contains ("cockpit") && pure["cockpit"].contains ("camera"))
-		track (doc["cockpit"]["camera"], pure["cockpit"]["camera"]);
+		track (doc["cockpit"]["camera"], pure["cockpit"]["camera"], "camera");
 	if (changed) TagsFromDoc (doc, def);
 	return changed;
 }
@@ -2074,6 +2080,158 @@ bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, co
 	PlaceChildrenImpl (def, part, before);
 	if (!AddPetals (def, part, e)) { def = before; return fail ("the fairing's petals could not be made"); }
 	RewireImpl (def, cat, &before);
+	return true;
+}
+
+// =======================================================================
+// [impl16] Engines with nothing they can burn
+
+namespace {
+	// a kit part with its type and size's entry (false: not a kit part, or its type is not installed)
+	bool KitPartOf (const VesselDef &def, const Catalogue &cat, const Part &p, KitPart &kp)
+	{
+		const Part &d = vdef::DataOf (def, p);
+		json k = Kit (d);
+		if (k.is_null () || k.contains ("shape")) return false;
+		const Type *t = cat.Find (Str (k, "type"));
+		if (!t) return false;
+		kp = KitPart{ &p, t, json (), k, vdef::PlacementOf (def, p), Str (k, "look") };
+		kp.e = cat.Entry (*t, Str (k, "size"), kp.look);
+		if (kp.e.is_null ()) return false;
+		if (kp.look.empty ()) kp.look = Str (kp.e, "look");
+		return true;
+	}
+	// what a propellant store holds: its tank part's propellant ("attitude": the RCS store)
+	std::string StoreKind (const VesselDef &def, const Catalogue &cat, const vdef::Tank &t)
+	{
+		for (const std::string &f : StrList (t.extra.value ("from", json ()))) {
+			const Part *p = def.FindPart (f);
+			KitPart kp;
+			if (!p || !KitPartOf (def, cat, *p, kp)) continue;
+			const json &mk = kp.t->data.value ("makes", json ());
+			if (mk.is_object () && mk.contains ("tank")) return PropellantOf (kp);
+		}
+		return StrList (t.extra.value ("from", json ())).empty () ? std::string () : "attitude";
+	}
+	std::string EngineKind (const VesselDef &def, const Catalogue &cat, const vdef::Thruster &th, std::string *part = nullptr)
+	{
+		std::string from = th.extra.value ("from", json ()).is_string () ? th.extra["from"].get<std::string> () : std::string ();
+		if (part) *part = from;
+		const Part *p = def.FindPart (from);
+		KitPart kp;
+		if (!p || !KitPartOf (def, cat, *p, kp)) return std::string ();
+		json fam = cat.Family (*kp.t, kp.e);
+		return fam.is_null () ? std::string () : Str (fam, "propellant");
+	}
+}
+
+std::vector<Unfed> UnfedEngines (const VesselDef &def, const Catalogue &cat)
+{
+	std::vector<Unfed> out;
+	for (const vdef::Thruster &th : def.thrusters) {
+		Unfed u;
+		u.needs = EngineKind (def, cat, th, &u.part);
+		if (u.needs.empty () || u.needs == "attitude") continue;
+		u.thruster = th.id;
+		for (const vdef::Tank &t : def.tanks) {
+			std::string k = StoreKind (def, cat, t);
+			if (!k.empty () && k != "attitude" && k != "solid" && std::find (u.has.begin (), u.has.end (), k) == u.has.end ()) u.has.push_back (k);
+		}
+		if (th.tank.empty ()) { out.push_back (u); continue; }
+		const vdef::Tank *t = def.FindTank (th.tank);
+		if (!t) { out.push_back (u); continue; }
+		u.tank = th.tank;
+		u.tankHolds = StoreKind (def, cat, *t);
+		if (!u.tankHolds.empty () && u.tankHolds != u.needs) out.push_back (u);
+	}
+	return out;
+}
+
+int FeedEngines (VesselDef &def, const Catalogue &cat)
+{
+	std::vector<Unfed> un = UnfedEngines (def, cat);
+	if (un.empty ()) return 0;
+	// (the parts reachable from each engine without crossing a decoupler: its island's tanks)
+	std::map<std::string, std::vector<std::string>> nbr;
+	for (const Part &p : def.parts) if (!p.parent.empty ()) nbr[p.id].push_back (p.parent), nbr[p.parent].push_back (p.id);
+	auto joint = [&](const std::string &id) {
+		const Part *p = def.FindPart (id);
+		KitPart kp;
+		if (!p || !KitPartOf (def, cat, *p, kp)) return false;
+		const json &mk = kp.t->data.value ("makes", json ());
+		return mk.is_object () && mk.contains ("joint");
+	};
+	int n = 0;
+	for (const Unfed &u : un) {
+		std::vector<std::string> q{ u.part };
+		std::set<std::string> seen{ u.part };
+		for (size_t i = 0; i < q.size (); i++)
+			for (const std::string &x : nbr[q[i]])
+				if (!seen.count (x) && !joint (x)) seen.insert (x), q.push_back (x);
+		for (const std::string &id : q) {
+			Part *p = nullptr;
+			for (Part &x : def.parts) if (x.id == id) p = &x;
+			if (!p || !p->mirrorOf.empty ()) continue;
+			KitPart kp;
+			if (!KitPartOf (def, cat, *p, kp)) continue;
+			const json &mk = kp.t->data.value ("makes", json ());
+			if (!mk.is_object () || !mk.contains ("tank") || PropellantOf (kp) == u.needs) continue;
+			const json &pr = kp.t->data.value ("propellant", json ());
+			bool can = false;
+			if (pr.is_object () && pr.contains ("choices") && pr["choices"].is_array ())
+				for (const json &c : pr["choices"]) if (c == json (u.needs)) can = true;
+			if (!can) continue;
+			p->extra["kit"]["propellant"] = u.needs;
+			n++;
+		}
+	}
+	if (n) Rewire (def, cat);
+	return n;
+}
+
+// [impl16] Another part as the ship's first (root) part
+bool Reroot (VesselDef &def, const Catalogue &cat, const std::string &part, std::string *err)
+{
+	const Part *np = def.FindPart (part);
+	if (!np) { if (err) *err = "no part " + part; return false; }
+	if (np->parent.empty ()) return true;
+	if (!np->mirrorOf.empty ()) { if (err) *err = "a mirror image cannot be the first part"; return false; }
+	// the chain from it to the root
+	std::vector<std::string> chain{ part };
+	for (std::string a = np->parent; !a.empty (); ) {
+		if (std::find (chain.begin (), chain.end (), a) != chain.end ()) { if (err) *err = "the parts' tree has a loop"; return false; }
+		chain.push_back (a);
+		const Part *q = def.FindPart (a);
+		a = q ? q->parent : std::string ();
+	}
+	struct Link { std::string node, at; bool obj; json extra; };
+	std::vector<Link> was;
+	for (const std::string &id : chain) { const Part *q = def.FindPart (id); was.push_back ({ q->attachNode, q->attachAt, q->attachObj, q->attachExtra }); }
+	auto P = [&](const std::string &id) -> Part & { for (Part &q : def.parts) if (q.id == id) return q; return def.parts[0]; };
+	// each link turned round: the parent hangs from its child, at the same two nodes (a part on a
+	// surface: its host hangs from it where it is, by no node)
+	for (size_t i = 0; i + 1 < chain.size (); i++) {
+		Part &up = P (chain[i + 1]);
+		const Link &l = was[i];
+		up.parent = chain[i];
+		bool surface = l.extra.is_object () && l.extra.contains ("surface");
+		up.attachNode = surface ? std::string () : l.at;
+		up.attachAt = surface ? std::string () : l.node;
+		up.attachObj = !surface && (!up.attachNode.empty () || !up.attachAt.empty ());
+		up.attachExtra = json::object ();
+	}
+	Part &r = P (part);
+	r.parent.clear (), r.attachNode.clear (), r.attachAt.clear (), r.attachObj = false, r.attachExtra = json::object ();
+	// the parts listed from the root out (a parent before what hangs from it)
+	std::vector<Part> order;
+	std::set<std::string> in;
+	order.push_back (r), in.insert (part);
+	for (size_t k = 0; k < order.size (); k++)
+		for (const Part &q : def.parts)
+			if (!in.count (q.id) && q.parent == order[k].id) order.push_back (q), in.insert (q.id);
+	for (const Part &q : def.parts) if (!in.count (q.id)) order.push_back (q), in.insert (q.id); // (anything not in the tree: as it was)
+	def.parts = std::move (order);
+	Rewire (def, cat);
 	return true;
 }
 

@@ -103,6 +103,17 @@ namespace stages {
 		std::vector<double> dvBySegment;     // [impl13] vacuum delta-v burnt before step k runs ([k]), and after the last ([steps])
 	};
 
+	/// [impl16] A step of a ship of one vessel that drops parts (its jettisons): a card on the
+	/// Stages page, as a stage's ("Step 2: Drop the boosters")
+	struct Drop {
+		int step = -1;
+		std::string title;                   // the step's name
+		std::string what;                    // the parts in words ("4 boosters and 4 side decouplers")
+		std::vector<std::string> parts;
+		double dry = 0, fuel = 0;            // [kg] what leaves (the propellant its tanks hold when full)
+		int colour = 1;
+	};
+
 	/// The whole model
 	struct Model {
 		std::vector<Piece> pieces;           // [0] the ship
@@ -111,6 +122,7 @@ namespace stages {
 		std::vector<vdef::stack::Step> steps;
 		Burn burn;
 		std::vector<std::string> problems;   // a member without a definition, a joint's dock missing ...
+		std::vector<Drop> drops;             // [impl16] (no stack: the steps that drop parts)
 		double g = 9.80665;                  // [m/s^2] for TWR
 		bool Staged () const { return !stack.members.empty(); }
 		int PieceOf (const std::string &id) const; // (-1 none)
@@ -148,7 +160,7 @@ namespace stages {
 
 	/// The model's own checks (TWR at ignition, a step that never runs on
 	/// paper, a member never separated ...): level 0 error, 1 warning, 2 tip; path
-	struct StageCheck { int level; std::string text, path; };
+	struct StageCheck { int level; std::string text, path, fix; }; // ([impl16] fix: a "Fix it" the hangar does)
 	std::vector<StageCheck> Checks (const Model &m);
 
 	// ---- the sequence's JSON, as the editor changes it (the ship's extra bag) ----
@@ -184,6 +196,35 @@ namespace stages {
 	/// A step's name by what it does ("Drop the boosters", "Separate stage 1", "Fire stage 2",
 	/// "Release from the stand"; "New step" when it does nothing yet)
 	std::string StepName (const Model &m, const vdef::stack::Step &s);
+
+	// ---- [impl16] the steps written from the decouplers (a ship of kit parts, one vessel) ----
+
+	/// A command part's kind (a pod, a probe core, a cabin): where the ship is flown from
+	bool IsCommandKind (const std::string &kind);
+	/// The decouplers' quick picks (DropPicks) in the order they leave: the side ones first, then the
+	/// stack ones from the bottom up; only those that split the ship (something below them, no
+	/// command part among it)
+	std::vector<std::pair<std::string, std::vector<std::string>>> DropOrder (const vdef::VesselDef &d);
+	/// The sequence the editor writes from the decouplers: "Release from the stand" (Space lets go
+	/// of the launch stand on a pad), then a step for each pick of DropOrder, which drops the
+	/// decoupler and all below it. Empty: no decoupler splits the ship
+	vdef::json DecouplerSequence (const vdef::VesselDef &d);
+	/// After an edit of the parts: the sequence, while it is still the editor's own (none, only a
+	/// release step, or what DecouplerSequence wrote for the ship before the edit) and the edit
+	/// did not touch it, is written again for the ship as it is now. True: written
+	bool UpdateDecouplerSequence (const vdef::VesselDef &before, vdef::VesselDef &after);
+	/// The decouplers that leave in no step, written as steps at the end (a release step first
+	/// when there is none). Returns how many steps were added
+	int AddMissingDropSteps (vdef::VesselDef &d);
+	/// Whether a step releases the launch stand ({"release": "stand"}); its index (-1 none)
+	int ReleaseStep (const vdef::VesselDef &d);
+	/// Why a decoupler (or a set of them) does not split the ship, in the player's words: nothing
+	/// is fixed to it, the command part is on the side that would leave, it is the ship's first
+	/// part, no step drops it; a booster fixed to a tank instead of a decoupler. fix: the hangar's
+	/// "Fix it" ("reroot": make the command part the ship's first part; "write-steps")
+	struct Split { std::string part, text, fix; };
+	std::vector<Split> DecouplerProblems (const vdef::VesselDef &d);
+
 
 } // namespace stages
 } // namespace creator

@@ -81,6 +81,8 @@ struct VesselStack::Impl {
 	std::vector<Expr> autoExpr, enabledExpr;
 	bool stageAction = false;        // an action runs the sequence: the Stage key is the action's
 	bool holdAuto = false;           // [stages] (the hangar's tests: no step runs by itself)
+	int releaseStep = -1;            // [impl16] the step that releases the launch stand (-1 none)
+	bool standLet = false;           // [impl16] it has run (StandHold lets go once the thrust holds the weight)
 	double lastRefused = -1e9;
 
 	Vessel *Ship () const { return (Vessel*)v->GetHandle(); }
@@ -443,7 +445,7 @@ struct VesselStack::Impl {
 		if (e.op == "ignite" || e.op == "shutdown") for (const auto &t : e.targets) Ignite(t, e.op == "ignite");
 		else if (e.op == "separate") for (const auto &t : e.targets) Separate(t, e.push, e.spin);
 		else if (e.op == "jettison") for (const auto &t : e.targets) Jettison(t, e.push >= 0 ? e.push : 1.0);
-		else if (e.op == "release") for (const auto &t : e.targets) Release(t, e.push);
+		else if (e.op == "release") for (const auto &t : e.targets) { if (t == "stand") standLet = true; else Release(t, e.push); } // [impl16] (the stand: StandHold)
 		else if (e.op == "action") { if (!e.targets.empty()) generic_vessel::RunAction(v->GetHandle(), e.targets[0].c_str()); }
 		else if (e.op == "stage") RunNext(false);
 	}
@@ -648,6 +650,9 @@ VesselStack *VesselStack::Create (VESSEL4 *ship, const VesselDef &def, const Han
 		d.enabledExpr.push_back(std::move(e));
 	}
 	for (const auto &a : def.actions) for (const auto &e : a.effects) if (e.op == "stage") d.stageAction = true;
+	for (size_t i = 0; i < d.steps.size() && d.releaseStep < 0; i++) // [impl16]
+		for (const auto &e : d.steps[i].effects)
+			if (e.op == "release" && std::find(e.targets.begin(), e.targets.end(), "stand") != e.targets.end()) d.releaseStep = (int)i;
 
 	Vessel *s = d.Ship();
 	// the groups as the definition made them
@@ -803,6 +808,8 @@ bool VesselStack::Running () const { return d->running >= 0; }
 int VesselStack::Due () const { return d->next; }
 int VesselStack::Steps () const { return (int)d->steps.size(); }
 void VesselStack::HoldAuto (bool hold) { d->holdAuto = hold; }
+bool VesselStack::ReleasesStand () const { return d->releaseStep >= 0; }
+bool VesselStack::StandReleased () const { return d->standLet || (d->releaseStep >= 0 && d->next > d->releaseStep); }
 
 void VesselStack::KeyHelp (std::vector<std::pair<std::string, std::string>> &rows) const
 {

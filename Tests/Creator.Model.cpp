@@ -273,3 +273,25 @@ TEST_CASE ("Checks for a rocket: its base, the Guided words, the first step on t
 	c = RunChecks (d);
 	CHECK (!has ("launch pad"));
 }
+
+// [impl16] The user's rule (2026-11-30, reaffirmed): on a launch pad the stand holds a rocket until a
+// step releases it. A rocket with no sequence (the tester's: the stand let go by itself once the
+// thrust passed the weight) is told to add "Release from the stand" (Fix it); with it, nothing
+TEST_CASE ("A rocket with no step releasing the stand is told so", "[creator][impl16]")
+{
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitBoosters/vessel.def", d, f));
+	d.extra.erase ("sequence");
+	CHECK (PadReleaseStep (d) < 0);
+	std::vector<Check> c = RunChecks (d);
+	const Check *pad = nullptr;
+	for (const auto &x : c) if (x.fix == "release-step") pad = &x;
+	REQUIRE (pad);
+	CHECK (pad->level == Check::WARNING);
+	CHECK (pad->guided.find ("Release from the stand") != std::string::npos);
+	d.extra["sequence"] = vdef::json::array ({ vdef::json{ { "id", "release" }, { "label", "Release from the stand" }, { "do", { { "release", "stand" } } } } });
+	CHECK (PadReleaseStep (d) == 0);
+	c = RunChecks (d);
+	for (const auto &x : c) CHECK (x.fix != "release-step");
+}

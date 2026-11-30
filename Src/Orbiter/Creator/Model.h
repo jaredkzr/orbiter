@@ -115,6 +115,9 @@ namespace creator {
 	/// [impl13] On a launch pad the stand holds the ship until Space runs its first step: true when
 	/// that step drops nothing (it releases the stand, ignites, or there is no sequence); its label
 	bool PadFirstStepOk (const vdef::VesselDef &def, std::string *firstLabel = nullptr);
+	/// [impl16] The step that releases the launch stand ({"release": "stand"}): until it runs the stand
+	/// holds the ship (StandHold.h). -1: none (then the first step lets go; no sequence: Space)
+	int PadReleaseStep (const vdef::VesselDef &def);
 	/// The definition's validation and the editor's own checks, errors first
 	std::vector<Check> RunChecks (const vdef::VesselDef &def, const vdef::AutoInertia &autoInertia = nullptr);
 

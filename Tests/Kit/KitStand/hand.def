@@ -1,0 +1,18 @@
+// [impl16] A small rocket of kit parts with no sequence (the tester's single-stage ship of the second
+// acceptance playtest, out/vessel-format/impl13-acceptance2: on the pad the stand let go by itself
+// once the thrust passed the weight). The launch stand holds it until Space (the user's rule: it
+// holds until released). Flown by Scenario.KitStandTest with KitStandRel.
+{
+  "format": 1,
+  "class": "KitStand",
+  "meta": {
+    "title": "Kit stand",
+    "description": "A pod on a 2.0 m kerosene tank and a small kerosene engine; no sequence.",
+    "author": "Tests/Kit/KitStand/hand.def"
+  },
+  "parts": [
+    { "id": "pod", "kit": { "type": "Stock/pod", "size": "20" } },
+    { "id": "tank", "attach": { "to": "pod", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/tank", "size": "20x04", "look": "painted", "propellant": "kerosene" } },
+    { "id": "engine", "attach": { "to": "tank", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/engine_kero_s", "size": "13" } }
+  ]
+}

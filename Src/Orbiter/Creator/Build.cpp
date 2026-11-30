@@ -450,7 +450,18 @@ void BeforeCommit ()
 {
 	Hangar &h = H();
 	for (const vdef::Part &p : h.doc.def.parts)
-		if (kit::IsKitPart (h.doc.def, p.id)) { kit::TrackEdits (h.doc.def, Cat ()); return; }
+		if (kit::IsKitPart (h.doc.def, p.id)) {
+			kit::TrackEdits (h.doc.def, Cat ());
+			// [impl16] the steps written from the decouplers, while the sequence is the editor's own: a
+			// decoupler placed (or removed) shows its stage at once
+			if (!h.doc.Text ().empty () && stages::Active ().empty ()) {
+				vdef::VesselDef before;
+				std::vector<vdef::Finding> f;
+				if (vdef::Parse (h.doc.Text (), before, f) && stages::UpdateDecouplerSequence (before, h.doc.def))
+					printf ("Creator: build: the steps written from the decouplers again (%zu)\n", h.doc.def.extra["sequence"].size ());
+			}
+			return;
+		}
 }
 
 void Close ()

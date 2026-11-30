@@ -374,3 +374,27 @@ TEST_CASE ("flights: a flight from a restart point is compared from that point o
 	}
 	fs::remove_all (d);
 }
+
+// [impl16] A goal met during the flight stays met (the tester's orbit goal: green in orbit, "failed"
+// after splashdown): an orbit or a height reached is latched with its time; limits are not
+TEST_CASE ("goals: an orbit reached stays reached after landing", "[flight][impl16]")
+{
+	std::vector<goals::Goal> g;
+	std::string err;
+	REQUIRE (goals::Read (R"({ "goals": [ { "kind": "orbit", "periapsis": 150000 }, { "kind": "maxLoad", "g": 4.0 }, { "kind": "highest", "altitude": 2000000 } ] })", g, err));
+	goals::Facts f;
+	f.t = 300, f.body = "Earth";
+	goals::Latch (g, f);
+	CHECK (goals::Evaluate (g[0], f).status == goals::PENDING);
+	f.t = 625, f.orbit = true, f.periapsis = 693000, f.maxLoad = 3.0, f.maxAlt = 2.7e6;
+	goals::Latch (g, f);
+	CHECK (goals::Evaluate (g[0], f).status == goals::MET);
+	CHECK (goals::Evaluate (g[0], f).value == "reached at T+625 s");
+	// down in the sea: no orbit now, the flight over; 8.6 g at the chute
+	f.t = 3758, f.orbit = false, f.periapsis = -6000000, f.ended = true, f.touched = true, f.maxLoad = 8.6;
+	goals::Latch (g, f);
+	CHECK (goals::Evaluate (g[0], f).status == goals::MET);
+	CHECK (goals::Evaluate (g[0], f).value == "reached at T+625 s");
+	CHECK (goals::Evaluate (g[2], f).status == goals::MET);
+	CHECK (goals::Evaluate (g[1], f).status == goals::FAILED); // (a limit: passed once, broken)
+}
