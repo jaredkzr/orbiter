@@ -323,7 +323,8 @@ def mats():
         key=lambda: M('key_grey', (0.085, 0.09, 0.095), 0.0, 0.55, scan='Plastic010', tile=26.0, tint=0.4, relief=0.012, rough_scan=0.5, scratch=0.4, dust=0.7),
         lens_off=lambda: lens('lens_unlit', (0.035, 0.035, 0.033), False),
         glassblack=lambda: M('black_glass', (0.014, 0.014, 0.015), 0.0, 0.06, scan='Plastic013A', tile=40.0, tint=0.2, relief=0.0, rough_scan=0.15, scratch=0.5, dust=0.7),
-        mirror=lambda: M('cover_glass', (0.55, 0.60, 0.58), 0.0, 0.05, scan='Plastic013A', tile=60.0, tint=0.1, relief=0.0, rough_scan=0.12, scratch=0.45, dust=0.8),
+        # clear cover glass (the run time's rule: smoothness at least 0.9, alpha at most 0.15: reflection only)
+        mirror=lambda: M('cover_glass', (0.10, 0.11, 0.11), 0.0, 0.04, scan='Plastic013A', tile=60.0, tint=0.1, relief=0.0, rough_scan=0.08, scratch=0.12, dust=0.10),
         rubber=lambda: M('rubber', (0.02, 0.02, 0.022), 0.0, 0.8, scan='Rubber004', tile=20.0, tint=0.5, relief=0.03, rough_scan=0.5, dust=0.8),
     )
     return Mats()
