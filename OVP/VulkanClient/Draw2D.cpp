@@ -8,6 +8,7 @@
 
 #include "draw2d.vert.h"
 #include "draw2d.frag.h"
+#include "draw2d_lit.frag.h"
 
 namespace {
 
@@ -18,6 +19,14 @@ namespace {
 		float ckey[4];
 		uint32_t mode;
 	};
+
+	// [relight] the lit sprites' push constants: the 2D block, then the light (draw2d_lit.frag)
+	struct PushConstantsLit {
+		PushConstants2D base;
+		float pad2[3];
+		Light2D light;
+	};
+	static_assert (sizeof(PushConstantsLit) <= 128, "push constants");
 
 	constexpr uint32_t MODE_FETCH = 1;
 	constexpr uint32_t MODE_CKEY = 2;
@@ -74,6 +83,17 @@ bool Renderer2D::Init (vkc::Context *c, TextureManager *tm)
 
 	vs = ctx->CreateShaderModule (spv_draw2d_vert, spv_draw2d_vert_size);
 	fs = ctx->CreateShaderModule (spv_draw2d_frag, spv_draw2d_frag_size);
+
+	// [relight] lit sprites: set 0 the colour page, set 1 its maps
+	VkPushConstantRange lpcr{ VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushConstantsLit) };
+	VkDescriptorSetLayout litSets[2] = { texmgr->Layout(), texmgr->MapLayout() };
+	VkPipelineLayoutCreateInfo lci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+	lci.setLayoutCount = 2;
+	lci.pSetLayouts = litSets;
+	lci.pushConstantRangeCount = 1;
+	lci.pPushConstantRanges = &lpcr;
+	VK_CHECK(vkCreatePipelineLayout (ctx->device, &lci, nullptr, &litLayout));
+	litFs = ctx->CreateShaderModule (spv_draw2d_lit_frag, spv_draw2d_lit_frag_size);
 	return true;
 }
 
@@ -85,17 +105,22 @@ void Renderer2D::Shutdown ()
 	scratch = nullptr;
 	for (auto &it : pipelines) vkDestroyPipeline (ctx->device, it.second, nullptr);
 	pipelines.clear();
+	for (auto &it : litPipelines) vkDestroyPipeline (ctx->device, it.second, nullptr);
+	litPipelines.clear();
+	vkDestroyShaderModule (ctx->device, litFs, nullptr);
+	vkDestroyPipelineLayout (ctx->device, litLayout, nullptr);
 	vkDestroyShaderModule (ctx->device, vs, nullptr);
 	vkDestroyShaderModule (ctx->device, fs, nullptr);
 	vkDestroyPipelineLayout (ctx->device, layout, nullptr);
 	ctx = nullptr;
 }
 
-VkPipeline Renderer2D::Pipeline (VkFormat fmt, Blend2D blend)
+VkPipeline Renderer2D::Pipeline (VkFormat fmt, Blend2D blend, bool lit)
 {
 	auto key = std::make_pair (fmt, blend);
-	auto it = pipelines.find (key);
-	if (it != pipelines.end()) return it->second;
+	auto &cache = lit ? litPipelines : pipelines;
+	auto it = cache.find (key);
+	if (it != cache.end()) return it->second;
 
 	VkPipelineShaderStageCreateInfo stages[2]{};
 	stages[0].sType = stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -103,7 +128,7 @@ VkPipeline Renderer2D::Pipeline (VkFormat fmt, Blend2D blend)
 	stages[0].module = vs;
 	stages[0].pName = "main";
 	stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-	stages[1].module = fs;
+	stages[1].module = lit ? litFs : fs;
 	stages[1].pName = "main";
 
 	VkVertexInputBindingDescription bind{ 0, sizeof(Vtx2D), VK_VERTEX_INPUT_RATE_VERTEX };
@@ -180,10 +205,10 @@ VkPipeline Renderer2D::Pipeline (VkFormat fmt, Blend2D blend)
 	gpci.pDepthStencilState = &ds;
 	gpci.pColorBlendState = &cb;
 	gpci.pDynamicState = &dsi;
-	gpci.layout = layout;
+	gpci.layout = lit ? litLayout : layout;
 	VkPipeline pipe = VK_NULL_HANDLE;
 	VK_CHECK(vkCreateGraphicsPipelines (ctx->device, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipe));
-	pipelines[key] = pipe;
+	cache[key] = pipe;
 	return pipe;
 }
 
@@ -252,9 +277,14 @@ void Renderer2D::Flush ()
 	vkc::Context::Transient vb = ctx->AllocTransient (batch.size() * sizeof(Vtx2D));
 	memcpy (vb.ptr, batch.data(), batch.size() * sizeof(Vtx2D));
 
-	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, Pipeline (ctx->BoundFormat(), batchState.blend));
+	const bool lit = batchState.lit && CanLight (batchState.tex); // [relight]
+	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, Pipeline (ctx->BoundFormat(), batchState.blend, lit));
 	VkTexture *tex = batchState.tex ? batchState.tex : texmgr->White();
-	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &tex->set, 0, nullptr);
+	if (lit) {
+		VkDescriptorSet sets[2] = { tex->set, tex->maps->set };
+		vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, litLayout, 0, 2, sets, 0, nullptr);
+	} else
+		vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &tex->set, 0, nullptr);
 	vkCmdBindVertexBuffers (cmd, 0, 1, &vb.buffer, &vb.offset);
 
 	VkRect2D sc{ {0, 0}, ext };
@@ -277,7 +307,13 @@ void Renderer2D::Flush ()
 		pc.ckey[1] = ((batchState.ckey >> 8) & 0xFF) / 255.0f;
 		pc.ckey[2] = (batchState.ckey & 0xFF) / 255.0f;
 	}
-	vkCmdPushConstants (cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+	if (lit) {
+		PushConstantsLit lpc{};
+		lpc.base = pc;
+		lpc.light = light;
+		vkCmdPushConstants (cmd, litLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(lpc), &lpc);
+	} else
+		vkCmdPushConstants (cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 	if (sc.extent.width && sc.extent.height)
 		vkCmdDraw (cmd, (uint32_t)batch.size(), 1, 0, 0);
 
@@ -285,6 +321,19 @@ void Renderer2D::Flush ()
 	VkRect2D full{ {0, 0}, ext };
 	vkCmdSetScissor (cmd, 0, 1, &full);
 	batch.clear();
+}
+
+// [relight]
+void Renderer2D::SetLight (const Light2D &l)
+{
+	if (l == light) return;
+	if (!batch.empty() && batchState.lit) Flush ();
+	light = l;
+}
+
+bool Renderer2D::CanLight (const VkTexture *t)
+{
+	return t && t->maps && t->maps->set && (t->maps->flags & (1u << MAP_NORM)) && (t->maps->flags & (1u << MAP_RGHN));
 }
 
 // ======================================================================

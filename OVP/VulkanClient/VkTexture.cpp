@@ -199,6 +199,7 @@ VkTexture *TextureManager::Load (const char *fname, bool shared, bool fullPath, 
 			tex = CreateRGBA (w, h, rgba.data());
 		else
 			oapiWriteLogV ("VulkanClient: could not read %s", path.c_str());
+		if (tex && shared) LoadMaps (tex, path); // [relight] (PNG maps beside a PNG: the panels' placeholder atlas)
 	} else if (len > 4 && (!strcasecmp_portable (path.c_str() + len - 4, ".jpg") || (len > 5 && !strcasecmp_portable (path.c_str() + len - 5, ".jpeg")))) {
 		uint32_t w, h;
 		std::vector<uint8_t> rgba;
@@ -395,6 +396,19 @@ VkTexture *TextureManager::LoadDDS (const std::string &path, bool linear, bool q
 // ======================================================================
 // Additional texture maps
 
+// [relight] a map file: DDS, or PNG (linear maps without sRGB decoding)
+VkTexture *TextureManager::LoadMapFile (const std::string &path, bool linear)
+{
+	size_t len = path.size ();
+	if (len > 4 && !strcasecmp_portable (path.c_str() + len - 4, ".png")) {
+		uint32_t w, h;
+		std::vector<uint8_t> rgba;
+		if (!image::ReadPNG (path, w, h, rgba)) return nullptr;
+		return linear ? CreateRGBALinear (w, h, rgba.data()) : CreateRGBA (w, h, rgba.data());
+	}
+	return LoadDDS (path, linear);
+}
+
 void TextureManager::LoadMaps (VkTexture *tex, const std::string &path)
 {
 	size_t dot = path.find_last_of ('.');
@@ -404,7 +418,7 @@ void TextureManager::LoadMaps (VkTexture *tex, const std::string &path)
 	for (int i = 0; i < MAP_COUNT; i++) {
 		std::string mp = stem + "_" + MAP_SUFFIX[i] + ext;
 		VkTexture *m = nullptr;
-		if (FileExists (mp)) m = LoadDDS (mp, MAP_LINEAR[i]);
+		if (FileExists (mp)) m = LoadMapFile (mp, MAP_LINEAR[i]);
 		else if (i == MAP_NORM && FileExists (stem + "_bump" + ext)) m = LoadBumpAsNormal (stem + "_bump" + ext);
 		if (m) maps.tex[i] = m, maps.flags |= 1u << i;
 	}

@@ -983,6 +983,22 @@ public:
  * derived graphics clients. An example for a DrawingObject implementation
  * is via the Windows GDI (graphics device interface).
  */
+/**
+ * \brief [relight] The light on a 2D panel's sprites (Sketchpad::SetSpriteLight).
+ * The panel's frame: x right, y up, z towards the viewer. Colours are linear,
+ * scaled so that 1 lights an albedo-1 surface facing the light at full white.
+ */
+struct SpriteLight {
+	float sun[3];       ///< unit direction to the sun
+	float sunE;         ///< the sun's irradiance (0: none)
+	float sky[3];       ///< the sky's light from above (the panel's "up")
+	float cabin;        ///< the minimum cabin light, everywhere
+	float ground[3];    ///< the ground's light from below
+	float emissive;     ///< 1: the next sprites' emission masks glow, 0: not
+	float up[3];        ///< unit local vertical
+	float flood[3];     ///< the panel's flood light (from above and in front), 0: off
+};
+
 class OAPIFUNC Sketchpad 
 {
 public:
@@ -1741,6 +1757,16 @@ public:
 	 * \note The image is copied: the caller may free pix afterwards.
 	 */
 	virtual void Image (const DWORD *pix, int w, int h, float x0, float y0, float x1, float y1, bool smooth = true) { assert(false); }
+
+	/**
+	 * \brief [relight] Lights the sprites drawn by CopyTetragon from now on
+	 *   (2D panels whose sprites carry material maps: ART-SPEC v2).
+	 * \param l the light (NULL: unlit again, as before)
+	 * \return false: this client cannot light sprites (they are drawn unlit)
+	 * \note Only sources with a normal map ("_norm") and a material map
+	 *   ("_rghn") beside them are lit; others are copied as before.
+	 */
+	virtual bool SetSpriteLight (const SpriteLight *l) { return false; }
 	//@}
 private:
 	SURFHANDLE surf;

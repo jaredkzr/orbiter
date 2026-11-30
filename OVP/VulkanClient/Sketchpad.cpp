@@ -490,6 +490,14 @@ void VkSketchpad::CopyTetragon (const SURFHANDLE hSrc, const LPRECT src, const o
 	DrawState2D st = SolidState ();
 	st.tex = s;
 	st.blend = Blend2D::Alpha;
+	// [relight] lit: the vertex colour carries the sprite's turn on the screen (its top edge's direction)
+	float tc = 1, ts = 0;
+	if (spriteLit && Renderer2D::CanLight (s)) {
+		st.lit = true;
+		r2d->SetLight (spriteLight);
+		float dx = pt[1].x - pt[0].x, dy = pt[1].y - pt[0].y, l = std::sqrt (dx * dx + dy * dy);
+		if (l > 0) tc = dx / l, ts = dy / l;
+	}
 	Vtx2D *v = r2d->AddTris (st, 6);
 	if (!v) return;
 	const float u0 = (float)sr.left / s->width, v0 = (float)sr.top / s->height;
@@ -498,8 +506,26 @@ void VkSketchpad::CopyTetragon (const SURFHANDLE hSrc, const LPRECT src, const o
 	static const int tri[6] = { 0, 1, 2, 0, 2, 3 };
 	for (int i = 0; i < 6; i++) {
 		int k = tri[i];
-		v[i] = { pt[k].x + ox, pt[k].y + oy, uv[k][0], uv[k][1], 1, 1, 1, 1 };
+		v[i] = st.lit ? Vtx2D{ pt[k].x + ox, pt[k].y + oy, uv[k][0], uv[k][1], tc, ts, 0, 1 }
+		              : Vtx2D{ pt[k].x + ox, pt[k].y + oy, uv[k][0], uv[k][1], 1, 1, 1, 1 };
 	}
+}
+
+// [relight] the light of the sprites drawn from now on (NULL: unlit)
+bool VkSketchpad::SetSpriteLight (const oapi::SpriteLight *l)
+{
+	spriteLit = l != nullptr;
+	if (!l) return true;
+	Light2D g;
+	for (int i = 0; i < 3; i++) {
+		g.sun[i] = l->sun[i]; g.sky[i] = l->sky[i]; g.ground[i] = l->ground[i];
+		g.up[i] = l->up[i]; g.flood[i] = l->flood[i];
+	}
+	g.sun[3] = l->sunE;
+	g.sky[3] = l->cabin;
+	g.ground[3] = l->emissive;
+	spriteLight = g;
+	return true;
 }
 
 void VkSketchpad::RotateRect (const SURFHANDLE hSrc, const LPRECT src, int cx, int cy, float angle, float sw, float sh)

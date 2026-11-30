@@ -121,6 +121,7 @@ public:
 	VkDescriptorSetLayout Layout () const { return layout; }
 	/// layout of the additional-maps set (MAP_COUNT samplers)
 	VkDescriptorSetLayout MapLayout () const { return mapLayout; }
+	VkTexture *LoadMapFile (const std::string &path, bool linear); // [relight] (DDS or PNG)
 	/// maps set of a texture without additional maps
 	VkDescriptorSet DefaultMapSet () const { return defaultMapSet; }
 	VkTexture *White () const { return white; }

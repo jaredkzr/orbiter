@@ -718,6 +718,20 @@ Every widget type has both looks:
   `Utils/PanelKit/sprites.py`, checked by `check_atlas.py`, and
   `placeholders.py` makes stand-ins. A missing sprite falls back to vector
   drawing.
+  - **Lit live** (Vulkan client): an atlas marked `"relit"` carries material
+    maps beside each page (`page<N>_norm`, `page<N>_rghn`). The panel is then
+    shaded by the cockpit's light: the sun through the vessel's attitude
+    (hidden behind the planet), the sky and ground in the air, the sunlit
+    cabin, and the panel's flood when its `backlight` is on. Highlights move
+    with the sun; shadows and ambient occlusion stay baked. The panel redraws
+    when the light turns by 2° or changes by 5 %.
+  - Lit lamps, lit buttons and readouts glow from their emission masks.
+  - The model is `Utils/PanelKit/lightmodel.py`, the shader's reference.
+  - `ORBITER_PANEL_RELIGHT=0` draws the sprites unlit, as other clients do.
+  - **Wear variants:** sprites listed under the atlas's `"variants"` have
+    copies `<name>~1` and so on. Each widget picks one from a stable hash of
+    its panel and widget ids, so a panel looks the same every time.
+  - An optional `dial_flange` puts dials on a square plate with four screws.
 - **The flat set** (dark plate) is drawn from vectors.
 
 In both sets, the scales, ticks, legends and readouts come from the

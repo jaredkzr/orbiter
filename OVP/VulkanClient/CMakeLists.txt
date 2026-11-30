@@ -69,6 +69,7 @@ set(SHADER_SRC
 	Shaders/mesh.frag
 	Shaders/draw2d.vert
 	Shaders/draw2d.frag
+	Shaders/draw2d_lit.frag
 	Shaders/particle.vert
 	Shaders/particle.frag
 	Shaders/tile.vert

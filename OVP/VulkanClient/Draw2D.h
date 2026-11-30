@@ -9,6 +9,7 @@
 #ifndef __DRAW2D_H
 #define __DRAW2D_H
 
+#include <cstring>
 #include "VkContext.h"
 #include "VkTexture.h"
 #include <map>
@@ -30,12 +31,24 @@ struct DrawState2D {
 	bool fetch = false;                    ///< unfiltered texel fetch, uv in texels
 	uint32_t ckey = VkTexture::NO_CKEY;    ///< discard texels of this colour (0xRRGGBB)
 	VkRect2D clip{ {0, 0}, {0, 0} };       ///< scissor; zero extent: whole target
+	bool lit = false;                      ///< [relight] lit by Renderer2D's light: tex has _norm and _rghn maps;
+	                                       ///< the vertex colour is (cos, sin) of the sprite's turn, unused, alpha
 
 	bool operator== (const DrawState2D &s) const {
-		return tex == s.tex && blend == s.blend && fetch == s.fetch && ckey == s.ckey &&
+		return tex == s.tex && blend == s.blend && fetch == s.fetch && ckey == s.ckey && lit == s.lit &&
 			clip.offset.x == s.clip.offset.x && clip.offset.y == s.clip.offset.y &&
 			clip.extent.width == s.clip.extent.width && clip.extent.height == s.clip.extent.height;
 	}
+};
+
+/// [relight] the light of lit 2D sprites (ART-SPEC v2; the panel's frame: x right, y up, z to the viewer)
+struct Light2D {
+	float sun[4] = { 0, 0, 1, 0 };     ///< direction, irradiance
+	float sky[4] = { 0, 0, 0, 0 };     ///< colour, cabin light
+	float ground[4] = { 0, 0, 0, 0 };  ///< colour, emissive (0/1)
+	float up[4] = { 0, 1, 0, 0 };      ///< direction
+	float flood[4] = { 0, 0, 0, 0 };   ///< colour
+	bool operator== (const Light2D &o) const { return !memcmp (this, &o, sizeof(Light2D)); }
 };
 
 /// sRGB-encoded 8-bit channel to linear intensity
@@ -66,6 +79,11 @@ public:
 	/// Record the pending batch
 	void Flush ();
 
+	/// [relight] the light for the following lit draws (DrawState2D::lit)
+	void SetLight (const Light2D &l);
+	/// [relight] can this texture be drawn lit (a normal and a material map beside it)?
+	static bool CanLight (const VkTexture *t);
+
 	bool Blit (VkTexture *tgt, int tx, int ty, int tw, int th,
 		VkTexture *src, int sx, int sy, int sw, int sh, bool useCkey);
 	bool Fill (VkTexture *tgt, int x, int y, int w, int h, uint32_t rgb);
@@ -75,7 +93,7 @@ public:
 	bool EnsureRenderTarget (VkTexture *tex);
 
 private:
-	VkPipeline Pipeline (VkFormat fmt, Blend2D blend);
+	VkPipeline Pipeline (VkFormat fmt, Blend2D blend, bool lit = false);
 	void BindCurrent ();
 	bool CopyToScratch (VkTexture *src, int sx, int sy, int sw, int sh);
 
@@ -84,6 +102,11 @@ private:
 	VkPipelineLayout layout = VK_NULL_HANDLE;
 	std::map<std::pair<VkFormat, Blend2D>, VkPipeline> pipelines;
 	VkShaderModule vs = VK_NULL_HANDLE, fs = VK_NULL_HANDLE;
+	// [relight] lit sprites: the colour page and its maps, the light in the push constants
+	VkPipelineLayout litLayout = VK_NULL_HANDLE;
+	std::map<std::pair<VkFormat, Blend2D>, VkPipeline> litPipelines;
+	VkShaderModule litFs = VK_NULL_HANDLE;
+	Light2D light;
 
 	VkTexture *target = nullptr;
 	bool hasTarget = false;

@@ -12,6 +12,22 @@ LAMP_COLOURS = ["amber", "red", "green", "white", "blue"]
 BUTTON_STYLES = ["grey", "red", "green", "amber", "blue"]
 GLYPHS = [str(d) for d in range(10)] + ["minus", "dp", "ghost"]
 
+# [relight] ART-SPEC v2 (out/vessel-format/impl9-panels/ART-SPEC-v2.md): the wear variants' counts
+# (variant 0 is the plain name, the others <name>~1 ...) and the sprites a set may leave out
+VARIANTS = {"plate_screw": 4, "dial_flange": 3, "dial_bezel": 3, "adi_case": 2, "mfd_bezel": 2, "switch_nut": 3,
+            "knob_skirt": 2, "guard_closed": 2, "guard_open": 2, "lamp_off": 2, "tape_bezel": 2, "bar_slot": 2,
+            "readout_window": 2, "lever_slot": 2, "warn_frame": 2}
+for _st in ["grey", "red", "green", "amber", "blue"]:
+    for _state in ["off", "lit", "pressed"]:
+        VARIANTS["button_%s_%s" % (_st, _state)] = 2
+for _c in ["amber", "red", "green", "white", "blue"]:
+    VARIANTS["lamp_%s_on" % _c] = 2
+OPTIONAL = {"dial_flange"}
+# the sprites whose emission mask may glow (lit lenses, lit legend windows, lit segments)
+def emissive(name):
+    return (name.startswith("lamp_") and name.endswith("_on")) or (name.startswith("button_") and name.endswith("_lit")) \
+        or (name.startswith("seg_") and not name.endswith("_ghost"))
+
 
 def sprites():
     """name -> dict(mm=(w, h), pivot=bool, slice=mm or None, content=(x, y, w, h) mm or None,
@@ -32,6 +48,7 @@ def sprites():
     add("dial_needle_shadow", 64, 64, rotates=True)
     add("dial_hub", 16, 16)
     add("dial_glass", 64, 64)
+    add("dial_flange", 64, 64)  # [relight] (optional: the mounting flange over the dial's square)
     # tape and bar
     add("tape_bezel", 20, 40, slice_=3)
     add("tape_glass", 20, 40, slice_=3)

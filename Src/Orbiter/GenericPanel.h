@@ -34,6 +34,7 @@
 #include <vector>
 #include "OrbiterAPI.h"
 #include "VesselAPI.h"
+#include "DrawAPI.h" // [relight] (oapi::SpriteLight)
 #include "VesselDefCockpit.h"
 
 namespace generic_vessel {
@@ -119,6 +120,8 @@ private:
 		double s = 1.0;              // texture pixels per panel unit
 		int backlight = -1;          // watch
 		double lit = -1;             // the backlight when last drawn
+		oapi::SpriteLight light{};   // [relight] the light it was drawn in (the classic set lit live)
+		bool lightSet = false;
 		std::vector<WState> ws;
 	};
 
