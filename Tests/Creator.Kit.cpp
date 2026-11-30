@@ -248,6 +248,39 @@ TEST_CASE ("Edited fields are tagged, kept through rebuilds, and go back to the 
 	RequireEqual (d, Golden ());
 }
 
+TEST_CASE ("Tagging edits leaves the parts and elements where they are", "[catalogue]")
+{
+	// [impl15] Edited () tags a kit ship's edits (TrackEdits) before each commit, while the hangar's
+	// panels still hold pointers into the definition: the tags go in place, nothing is made anew
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = Pilot ();
+	const vdef::Part *tank = d.FindPart ("tank");
+	vdef::Thruster *main = nullptr;
+	for (auto &t : d.thrusters) if (t.id == "main") main = &t;
+	REQUIRE (tank);
+	REQUIRE (main);
+	const vdef::Part *parts0 = d.parts.data ();
+	const vdef::Thruster *thr0 = d.thrusters.data ();
+	const_cast<vdef::Part *> (tank)->mass = 1500;
+	main->thrust = 900000;
+	vdef::VesselDef copy = d;
+	CHECK (kit::TrackEdits (d, c) == 2);
+	CHECK (d.parts.data () == parts0);
+	CHECK (d.thrusters.data () == thr0);
+	CHECK (d.FindPart ("tank") == tank);
+	CHECK (kit::Edited (d, "parts/tank") == std::vector<std::string>{ "mass" });
+	CHECK (kit::Edited (d, "thrusters/main") == std::vector<std::string>{ "thrust" });
+	CHECK (main->thrust == 900000);
+	// the same definition as made anew
+	CHECK (kit::TrackEdits (copy, c) == 2);
+	CHECK (vdef::Write (d) == vdef::Write (copy));
+	// and back: the tags go, in place too
+	const_cast<vdef::Part *> (tank)->mass = 1140;
+	CHECK (kit::TrackEdits (d, c) == 1);
+	CHECK (d.parts.data () == parts0);
+	CHECK (kit::Edited (d, "parts/tank").empty ());
+}
+
 TEST_CASE ("Save copies the kit's values into a ship that names only its parts", "[catalogue]")
 {
 	const kit::Catalogue &c = Cat ();
