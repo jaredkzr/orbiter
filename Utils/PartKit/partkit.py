@@ -16,9 +16,15 @@
                                           per texel: Cycles' normal bake is not exact from run to run)
 
 Options: --out ROOT (default: the repository), --work DIR (default out/partkit-work), --src DIR (default
-out/partkit-src), --blender PATH (default /snap/bin/blender), --threads N (Blender's threads, default 8 or
-PARTKIT_THREADS; the bakes give the same bytes at any number). PARTKIT_LOCK names a lock file the Blender runs
-wait on (flock), for agents sharing a machine.
+out/partkit-src), --blender PATH (default /snap/bin/blender), --threads N (Blender's threads; default PARTKIT_THREADS,
+else all cores but two when the Orbiter lock is free at the start, else 8; the bakes give the same bytes at any
+number). PARTKIT_LOCK names a lock file the Blender runs wait on (flock), for agents sharing a machine.
+
+Quick looks: --device gpu (or PARTKIT_DEVICE=gpu) bakes on the GPU (HIP). A GPU bake is not the CPU's bytes, so a
+GPU build never writes the tree: it goes to out/partkit-preview (its own work folder, seeded once from the CPU
+work folder's bakes and materials so shared sheets come out whole). Copy what you want to look at into a build
+folder, never into the source tree. What is committed is always built on the CPU, and verify always uses the CPU.
+Verify (two full builds, hours) is for a lane's hand-back; while iterating, build the one type and part_check it.
 Run with the asset environment (numpy, pillow, scipy, quicktex): out/assetvenv/bin/python Utils/PartKit/partkit.py ...
 """
 
@@ -93,7 +99,54 @@ def write_json (path, o):
 	os.makedirs (os.path.dirname (path), exist_ok=True)
 	with open (path, 'w', newline='\n') as f: f.write (json.dumps (o, indent=1) + '\n')
 
+ORBITER_LOCK = os.path.join (ROOT, 'out', 'perf-review', '.orbiter.lock')
+
+def holds_orbiter_lock ():
+	"""True when a parent process is already a flock on ORBITER_LOCK: taking it again would wait on ourselves forever."""
+	pid = os.getppid ()
+	while pid > 1:
+		try:
+			with open ('/proc/%d/cmdline' % pid, 'rb') as f: argv = f.read ().split (b'\0')
+			with open ('/proc/%d/stat' % pid) as f: ppid = int (f.read ().rsplit (')', 1)[1].split ()[1])
+		except (OSError, ValueError, IndexError):
+			return False
+		if argv and os.path.basename (argv[0]) == b'flock':
+			i = 1   # flock's lock file is its first argument that is not an option
+			while i < len (argv) and argv[i].startswith (b'-'):
+				i += 2 if argv[i] in (b'-w', b'--timeout', b'-E', b'--conflict-exit-code') else 1
+			if i < len (argv) and os.path.abspath (argv[i].decode (errors='replace')) == os.path.abspath (ORBITER_LOCK):
+				return True
+		pid = ppid
+	return False
+def default_threads ():
+	"""PARTKIT_THREADS; else all cores but two when no Orbiter run holds its lock right now, else 8"""
+	if os.environ.get ('PARTKIT_THREADS'): return int (os.environ['PARTKIT_THREADS'])
+	n = os.cpu_count () or 8
+	try:
+		import fcntl
+		with open (ORBITER_LOCK, 'a') as f:
+			fcntl.flock (f, fcntl.LOCK_EX | fcntl.LOCK_NB); fcntl.flock (f, fcntl.LOCK_UN)
+		return max (8, n - 2)
+	except (OSError, BlockingIOError):
+		return 8
+
+def preview_dirs (a):
+	"""a GPU build: its own output and work folders, seeded from the CPU work folder"""
+	root = os.path.join (ROOT, 'out', 'partkit-preview')
+	if os.path.abspath (a.out) == os.path.abspath (ROOT): a.out = root
+	cpu_work = a.work
+	a.work = os.path.join (root, 'work')
+	for sub in ('mat', 'bake'):
+		s, d = os.path.join (cpu_work, sub), os.path.join (a.work, sub)
+		if os.path.isdir (s) and not os.path.isdir (d): shutil.copytree (s, d)
+	for rel in (os.path.join ('Parts', kd.KIT), os.path.join ('Meshes', 'Kit'), os.path.join ('Textures', 'Kit')):
+		s, d = os.path.join (ROOT, rel), os.path.join (a.out, rel)
+		if os.path.isdir (s) and not os.path.isdir (d): shutil.copytree (s, d)
+	os.makedirs (a.work, exist_ok=True)
+	print ('PARTKIT GPU preview: writing to %s (not the tree)' % a.out)
+
 def build (a):
+	if getattr (a, 'device', 'cpu') == 'gpu': preview_dirs (a)
 	types = part_types () if a.type == 'all' else [a.type]
 	if not os.path.exists (os.path.join (a.work, 'mat', 'heights.json')): textures (a)
 	for t in types:
@@ -102,8 +155,9 @@ def build (a):
 		if a.only: cmd += ['--only', a.only]
 		if getattr (a, 'lod1', False): cmd += ['--lod1']
 		log = os.path.join (a.work, 'build_%s.log' % t)
+		if getattr (a, 'device', 'cpu') == 'gpu' and not holds_orbiter_lock (): cmd = ['flock', ORBITER_LOCK] + cmd   # (the GPU is shared with the Vulkan tests)
 		if os.environ.get ('PARTKIT_LOCK'): cmd = ['flock', os.environ['PARTKIT_LOCK']] + cmd
-		with open (log, 'w') as f: rc = subprocess.call (cmd, stdout=f, stderr=subprocess.STDOUT, env=dict (os.environ, PARTKIT_THREADS=str (a.threads)))
+		with open (log, 'w') as f: rc = subprocess.call (cmd, stdout=f, stderr=subprocess.STDOUT, env=dict (os.environ, PARTKIT_THREADS=str (a.threads), PARTKIT_DEVICE=getattr (a, 'device', 'cpu')))
 		lines = open (log, errors='replace').read ().splitlines ()
 		for l in lines:
 			if l.startswith ('PARTKIT'): print (l)
@@ -170,6 +224,7 @@ def verify (a):
 	map (*_norm.dds) may differ by NORM_STEPS 8-bit steps per texel (Cycles' normal bake differs by a few
 	float ulps from run to run, and now and then a value crosses a rounding step); how many texels differ
 	is reported. Every other file must match byte for byte."""
+	a.device = 'cpu'   # (what is committed is the CPU's bytes)
 	roots = []
 	for k in (1, 2):
 		root = tempfile.mkdtemp (prefix='partkit_verify%d_' % k, dir=a.work)
@@ -220,8 +275,10 @@ def main ():
 	ap.add_argument ('--blender', default='/snap/bin/blender')
 	ap.add_argument ('--blend'); ap.add_argument ('--only'); ap.add_argument ('--keep', action='store_true')
 	ap.add_argument ('--lod1', action='store_true')
-	ap.add_argument ('--threads', type=int, default=int (os.environ.get ('PARTKIT_THREADS', '8')))
+	ap.add_argument ('--threads', type=int, default=None)
+	ap.add_argument ('--device', choices=['cpu', 'gpu'], default=os.environ.get ('PARTKIT_DEVICE', 'cpu'))
 	a = ap.parse_args ()
+	if a.threads is None: a.threads = default_threads ()
 	os.makedirs (a.work, exist_ok=True)
 	{'fetch': fetch, 'textures': textures, 'build': build, 'sheets': compose_sheets, 'verify': verify}[a.command] (a)
 
