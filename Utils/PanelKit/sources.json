@@ -1,0 +1,149 @@
+{
+ "note": "CC0 sources of the classic panel art (Utils/PanelKit/panelart.py fetch): material scans from ambientCG, an HDRI from Poly Haven (used for look references only: nothing of it is in the shipped maps). Processed, never shipped as they are.",
+ "files": [
+  {
+   "file": "Paint002_1K-PNG.zip",
+   "asset": "Paint002",
+   "url": "https://ambientcg.com/get?file=Paint002_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=Paint002",
+   "licence": "CC0 1.0",
+   "sha256": "c2aa0c57c030814c91b4202bb721192a6f91e5e1a32b7687b04e70a147c3b01c"
+  },
+  {
+   "file": "Paint004_1K-PNG.zip",
+   "asset": "Paint004",
+   "url": "https://ambientcg.com/get?file=Paint004_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=Paint004",
+   "licence": "CC0 1.0",
+   "sha256": "02a158a0c90366cb9157de43ad18eb2b6797c834a24b5240e3993dba7080076d"
+  },
+  {
+   "file": "PaintedMetal004_1K-PNG.zip",
+   "asset": "PaintedMetal004",
+   "url": "https://ambientcg.com/get?file=PaintedMetal004_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=PaintedMetal004",
+   "licence": "CC0 1.0",
+   "sha256": "51e4d1876337759abb81fdf1399993b46f3d724bcebac501d6710b3799b81c82"
+  },
+  {
+   "file": "Metal009_1K-PNG.zip",
+   "asset": "Metal009",
+   "url": "https://ambientcg.com/get?file=Metal009_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=Metal009",
+   "licence": "CC0 1.0",
+   "sha256": "ec44086a3bee042418ac2b38a74c8cedfa8313d942bf08c1c91be4ef63c8a97f"
+  },
+  {
+   "file": "Metal011_1K-PNG.zip",
+   "asset": "Metal011",
+   "url": "https://ambientcg.com/get?file=Metal011_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=Metal011",
+   "licence": "CC0 1.0",
+   "sha256": "62ce2d7e0215896dd6a200d85158e15570f50d539cb75975f42052db3ea82182"
+  },
+  {
+   "file": "Metal012_1K-PNG.zip",
+   "asset": "Metal012",
+   "url": "https://ambientcg.com/get?file=Metal012_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=Metal012",
+   "licence": "CC0 1.0",
+   "sha256": "359672a722290379a4e268955a96ad706a2996f8ab1ee6de591992badee040ca"
+  },
+  {
+   "file": "Metal038_1K-PNG.zip",
+   "asset": "Metal038",
+   "url": "https://ambientcg.com/get?file=Metal038_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=Metal038",
+   "licence": "CC0 1.0",
+   "sha256": "c3769d6af2ed27c47bd331c9d41d16acbe20bbc3fea926b44d3d2a7724fe96f9"
+  },
+  {
+   "file": "Leather026_1K-PNG.zip",
+   "asset": "Leather026",
+   "url": "https://ambientcg.com/get?file=Leather026_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=Leather026",
+   "licence": "CC0 1.0",
+   "sha256": "4b414d8b61fee0bb6b58714facf3ef20010a7b18b6c8d98043994056ed38a8a1"
+  },
+  {
+   "file": "Plastic006_1K-PNG.zip",
+   "asset": "Plastic006",
+   "url": "https://ambientcg.com/get?file=Plastic006_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=Plastic006",
+   "licence": "CC0 1.0",
+   "sha256": "b62ee8687044cfa7e12c2b894b54df38d40a7d3d7f2f6aafc9fe051bed445f66"
+  },
+  {
+   "file": "Plastic010_1K-PNG.zip",
+   "asset": "Plastic010",
+   "url": "https://ambientcg.com/get?file=Plastic010_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=Plastic010",
+   "licence": "CC0 1.0",
+   "sha256": "2afcc89230a2e40773ad344ef3b21a57249e4d9af4707b50ad30241371eddd93"
+  },
+  {
+   "file": "Plastic013A_1K-PNG.zip",
+   "asset": "Plastic013A",
+   "url": "https://ambientcg.com/get?file=Plastic013A_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=Plastic013A",
+   "licence": "CC0 1.0",
+   "sha256": "0fac90b85a4b58dad30bcfb444c93b212eb24a87a800622d85155809bd5ace80"
+  },
+  {
+   "file": "Rubber004_1K-PNG.zip",
+   "asset": "Rubber004",
+   "url": "https://ambientcg.com/get?file=Rubber004_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=Rubber004",
+   "licence": "CC0 1.0",
+   "sha256": "73b8a1e4655bd4b6bb29492ca158e5ca43da52a2fc4e2b46eaacafbd96d17901"
+  },
+  {
+   "file": "Scratches003_1K-PNG.zip",
+   "asset": "Scratches003",
+   "url": "https://ambientcg.com/get?file=Scratches003_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=Scratches003",
+   "licence": "CC0 1.0",
+   "sha256": "c79fe81fc23a849a84fb8520621703dd89c5b7b24d7e2fb3755f5557cc7c1bfd"
+  },
+  {
+   "file": "Scratches005_1K-PNG.zip",
+   "asset": "Scratches005",
+   "url": "https://ambientcg.com/get?file=Scratches005_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=Scratches005",
+   "licence": "CC0 1.0",
+   "sha256": "75ff82ad7bf2b5f938196a4eff68fbe15b3c333f607534146911af409e423a08"
+  },
+  {
+   "file": "SurfaceImperfections014_1K-PNG.zip",
+   "asset": "SurfaceImperfections014",
+   "url": "https://ambientcg.com/get?file=SurfaceImperfections014_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=SurfaceImperfections014",
+   "licence": "CC0 1.0",
+   "sha256": "bfd6992605ae4848ada81d4d2ec2767c56e21daa6b7c3c476c65a6773e02f650"
+  },
+  {
+   "file": "SurfaceImperfections015_1K-PNG.zip",
+   "asset": "SurfaceImperfections015",
+   "url": "https://ambientcg.com/get?file=SurfaceImperfections015_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=SurfaceImperfections015",
+   "licence": "CC0 1.0",
+   "sha256": "5eba7ab66884e32807b0d9cd3a4934a89d0b2b273061168edc88ccd385e4b99b"
+  },
+  {
+   "file": "SurfaceImperfections016_1K-PNG.zip",
+   "asset": "SurfaceImperfections016",
+   "url": "https://ambientcg.com/get?file=SurfaceImperfections016_1K-PNG.zip",
+   "page": "https://ambientcg.com/view?id=SurfaceImperfections016",
+   "licence": "CC0 1.0",
+   "sha256": "19af8c3e0896a0da980c5d4032693720928d20df8daa1c9d5c5fd7368e741985"
+  },
+  {
+   "file": "studio_small_09_1k.hdr",
+   "asset": "studio_small_09",
+   "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/studio_small_09_1k.hdr",
+   "page": "https://polyhaven.com/a/studio_small_09",
+   "licence": "CC0 1.0",
+   "sha256": "e7cfda5f4e98e623db12b8bfd0184e048488e4855d9c83e2751fb44a32e80c45"
+  }
+ ]
+}

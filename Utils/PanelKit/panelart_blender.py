@@ -2,36 +2,50 @@
 # Licensed under the MIT License
 
 """Run inside Blender by panelart.py: models the classic panel style's hardware
-and renders each sprite with Cycles, orthographic, from the front.
+from scanned CC0 materials and bakes each sprite's MATERIAL MAPS with Cycles,
+orthographic, from the front. The panel is lit at run time (the Vulkan client,
+art contract v2), so nothing here is a final lit picture: no key light, no
+painted glare.
 
-    blender -b --factory-startup -t N --python panelart_blender.py -- <work dir> <px per mm> [name ...]
+    blender -b --factory-startup -t N --python panelart_blender.py -- <work dir> <px per mm> <scans dir> <hdri> [name[#variant] ...]
 
-One PNG (16 bit RGBA, straight from the renderer: premultiplied by its alpha
-when read back) per rendered sprite goes to <work dir>/render/<name>.png.
-Shadows on the plate, glows, glass overlays' alpha, the 9-slice clean-up, the
-packing and the encoding are panelart.py's (no Blender).
+Per sprite and variant, <work dir>/maps/<name>__v<k>.npz holds (float32, top row first):
+    alpha      coverage of the part (the plate hidden)
+    albedo     base colour (linear), premultiplied by alpha
+    normal     the surface's normal with its fine relief (x right, y up, z to the viewer), premultiplied
+    rough, metal, emit (colour), height [mm above the plate], premultiplied
+    ao         ray-traced occlusion on the part, the plate present (contact darkening), premultiplied
+    ao_plate   ray-traced occlusion on the plate round the part (its contact shadow under an even sky)
+    beauty, beauty_plate   the same scene under the HDRI (alone; on the plate): a reference for what the
+               run-time lighting should arrive at, and for look sheets. Never packed.
 
-The scene, for every sprite: millimetres; the plate is the plane z = 0, +z
-towards the viewer; the cell's centre is the origin, +x right, +y up. One key
-light from the upper left (azimuth 135 deg, elevation 40 deg, a 15 deg soft
-sun), an even fill from a neutral surround that is brighter towards the key, and two soft boxes for the
-metals to reflect (art contract, section 2). No text is modelled.
+The scene: millimetres; the plate is the plane z = 0, +z towards the viewer; the cell's centre is the
+origin, +x right, +y up. Materials: scanned sets (ambientCG, CC0) box-mapped in object space, tinted, with
+scratch, dust and chipped-paint layers whose placement and strength come from the variant's seed, so no
+two variants are clones. No text is modelled.
 """
 
-import math, os, sys
+import math, os, sys, random
 import bpy, bmesh
+import numpy as np
 from mathutils import Vector, Matrix
 
 argv = sys.argv[sys.argv.index('--') + 1:]
-WORK, PPM = argv[0], float(argv[1])
-ONLY = set(argv[2:])
-OUT = os.path.join(WORK, 'render')
+WORK, PPM, SCANS, HDRI = argv[0], float(argv[1]), argv[2], argv[3]
+ONLY = argv[4:]
+OUT = os.path.join(WORK, 'maps')
 os.makedirs(OUT, exist_ok=True)
-SAMPLES = int(os.environ.get('PANELART_SAMPLES', '96'))
+SAMPLES = int(os.environ.get('PANELART_SAMPLES', '64'))
 
-LIGHT = {'green': (0.10, 0.85, 0.20), 'amber': (1.0, 0.42, 0.03), 'white': (0.95, 0.90, 0.72), 'red': (1.0, 0.05, 0.03), 'blue': (0.10, 0.38, 1.0)}
+def _lin(c): return tuple((v / 255.0 / 12.92) if v / 255.0 <= 0.04045 else ((v / 255.0 + 0.055) / 1.055) ** 2.4 for v in c)
+LIGHT = {k: _lin(v) for k, v in {'green': (96, 236, 120), 'amber': (255, 176, 46), 'white': (244, 242, 228), 'red': (255, 66, 52), 'blue': (96, 170, 255)}.items()}     # a lit lens's colour
 CAP = {'grey': (0.17, 0.18, 0.19), 'red': (0.36, 0.022, 0.018), 'green': (0.02, 0.21, 0.06), 'amber': (0.52, 0.24, 0.015), 'blue': (0.02, 0.09, 0.36)}
-GLOW = {'grey': (1.0, 0.82, 0.52), 'red': (1.0, 0.10, 0.06), 'green': (0.15, 1.0, 0.28), 'amber': (1.0, 0.50, 0.05), 'blue': (0.18, 0.48, 1.0)}
+GLOW = {k: _lin(v) for k, v in {'grey': (255, 236, 196), 'red': (255, 92, 76), 'green': (120, 255, 150), 'amber': (255, 196, 70), 'blue': (130, 190, 255)}.items()}
+PLATE_PAINT = (0.094, 0.105, 0.117)       # the plate's grey (#565B60), linear
+
+RNG = random.Random(0)      # the variant's generator (set per sprite and variant)
+VARIANT = 0
+WEAR = 1.0                  # the variant's wear (0: as new .. about 1.5: well used)
 
 # ----------------------------------------------------------------------
 # the scene
@@ -52,63 +66,37 @@ def reset():
     scn.render.threads_mode = 'FIXED'
     scn.render.threads = int(os.environ.get('PANELART_THREADS', '8'))
     scn.render.film_transparent = True
-    scn.render.image_settings.file_format = 'OPEN_EXR'
-    scn.render.image_settings.color_mode = 'RGBA'
+    try: scn.render.image_settings.media_type = 'MULTI_LAYER_IMAGE'      # (Blender 5: the format follows the media type)
+    except (AttributeError, TypeError): pass
+    scn.render.image_settings.file_format = 'OPEN_EXR_MULTILAYER'
     scn.render.image_settings.color_depth = '32'
     scn.view_settings.view_transform = 'Standard'
     scn.view_settings.look = 'None'
-    scn.view_settings.exposure = 0.0
-    scn.view_settings.gamma = 1.0
-    # the surround: a neutral grey
+    vl = scn.view_layers[0]
+    vl.use_pass_normal = True
+    vl.use_pass_z = True
+    vl.use_pass_ambient_occlusion = True
+    for nm, ty in (('albedo', 'COLOR'), ('emit', 'COLOR'), ('rough', 'VALUE'), ('metal', 'VALUE')):
+        a = vl.aovs.add()
+        a.name = nm
+        a.type = ty
+    # the surround: the HDRI (the beauty reference only; the maps do not see it), turned so that its
+    # brightest side is on the upper left
     w = bpy.data.worlds.new('w')
     scn.world = w
     w.use_nodes = True
-    bg = w.node_tree.nodes['Background']
-    bg.inputs[0].default_value = (1, 1, 1, 1)
-    # the key: from the upper left, 40 deg above the plate, soft
-    L = Vector((math.cos(math.radians(40)) * math.cos(math.radians(135)), math.cos(math.radians(40)) * math.sin(math.radians(135)), math.sin(math.radians(40))))
-    # (the surround is brighter towards the key, dark opposite: what the metals mirror, as in a studio)
     nt = w.node_tree
+    bg = nt.nodes['Background']
+    env = nt.nodes.new('ShaderNodeTexEnvironment')
+    env.image = bpy.data.images.load(HDRI, check_existing=True)
     tc = nt.nodes.new('ShaderNodeTexCoord')
-    dot = nt.nodes.new('ShaderNodeVectorMath'); dot.operation = 'DOT_PRODUCT'
-    dot.inputs[1].default_value = L
-    nt.links.new(tc.outputs['Generated'], dot.inputs[0])
-    mr = nt.nodes.new('ShaderNodeMapRange')
-    mr.inputs['From Min'].default_value = -0.2; mr.inputs['From Max'].default_value = 1.0
-    mr.inputs['To Min'].default_value = 0.0; mr.inputs['To Max'].default_value = 1.0
-    nt.links.new(dot.outputs['Value'], mr.inputs['Value'])
-    pw = nt.nodes.new('ShaderNodeMath'); pw.operation = 'POWER'; pw.inputs[1].default_value = 3.4
-    nt.links.new(mr.outputs['Result'], pw.inputs[0])
-    ml = nt.nodes.new('ShaderNodeMath'); ml.operation = 'MULTIPLY_ADD'; ml.inputs[1].default_value = 0.42; ml.inputs[2].default_value = 0.15
-    nt.links.new(pw.outputs[0], ml.inputs[0])
-    nt.links.new(ml.outputs[0], bg.inputs[1])
-    sun = bpy.data.lights.new('key', 'SUN')
-    sun.energy = 3.0
-    sun.angle = math.radians(15)
-    so = bpy.data.objects.new('key', sun)
-    so.rotation_euler = L.to_track_quat('Z', 'Y').to_euler()
-    scn.collection.objects.link(so)
-    # (the fill is the surround's even floor: a frontal lamp would be mirrored white by every flat metal face)
-    # soft boxes for the metals: a large one on the key's side, a dim one in front (glowing discs far behind
-    # the camera: seen in reflections, and a little soft light)
-    for name, d, size, strength in (('box_key', (L + Vector((0, 0, 0.25))).normalized(), 300.0, 4.0), ('box_front', Vector((0.36, -0.30, 1)).normalized(), 380.0, 0.35)):
-        bm = bmesh.new()
-        bmesh.ops.create_circle(bm, cap_ends=True, radius=size, segments=48)
-        me = bpy.data.meshes.new(name)
-        bm.to_mesh(me); bm.free()
-        o = bpy.data.objects.new(name, me)
-        mt = bpy.data.materials.new(name)
-        mt.use_nodes = True
-        nt = mt.node_tree
-        em = nt.nodes.new('ShaderNodeEmission')
-        em.inputs['Strength'].default_value = strength
-        nt.links.new(em.outputs[0], nt.nodes['Material Output'].inputs['Surface'])
-        me.materials.append(mt)
-        o.location = d * 1500.0
-        o.rotation_euler = (-d).to_track_quat('Z', 'Y').to_euler()
-        o.visible_camera = False
-        o['softbox'] = True
-        scn.collection.objects.link(o)
+    mp = nt.nodes.new('ShaderNodeMapping')
+    mp.inputs['Rotation'].default_value = (math.radians(90), 0, math.radians(35))      # (the HDRI's up to the panel's +y)
+    nt.links.new(tc.outputs['Generated'], mp.inputs['Vector'])
+    nt.links.new(mp.outputs['Vector'], env.inputs['Vector'])
+    nt.links.new(env.outputs['Color'], bg.inputs['Color'])
+    bg.inputs[1].default_value = 1.0
+    scn.world.light_settings.distance = 10.0       # (the occlusion pass looks 10 mm about)
     cam = bpy.data.cameras.new('cam')
     cam.type = 'ORTHO'
     cam.clip_start, cam.clip_end = 1.0, 1000.0
@@ -119,74 +107,215 @@ def reset():
     return scn
 
 _mats = {}
+_imgs = {}
+_means = {}
 
-def M(name, colour=(0.5, 0.5, 0.5), metallic=0.0, rough=0.5, emission=None, strength=0.0, coat=0.0, sss=0.0, spec=0.5, bump=None, transmission=0.0, alpha=1.0):
-    """a material. bump: (scale, strength [mm]) of a fine noise in the surface; (scale, strength, (sx, sy, sz)): stretched (brushing)"""
-    if name in _mats: return _mats[name]
+def scan_path(asset, kind):
+    return os.path.join(SCANS, asset, '%s_1K-PNG_%s.png' % (asset, kind))
+
+def image(asset, kind):
+    p = scan_path(asset, kind)
+    if not os.path.exists(p): return None
+    key = (asset, kind)
+    if key not in _imgs:
+        im = bpy.data.images.load(p, check_existing=True)
+        im.colorspace_settings.name = 'sRGB' if kind == 'Color' else 'Non-Color'
+        _imgs[key] = im
+    return _imgs[key]
+
+def mean_rough(asset):
+    if ('r', asset) not in _means:
+        im = image(asset, 'Roughness')
+        px = np.empty(im.size[0] * im.size[1] * 4, np.float32)
+        im.pixels.foreach_get(px)
+        _means[('r', asset)] = float(px.reshape(-1, 4)[::7, 0].mean())
+    return _means[('r', asset)]
+
+def mean_lum(asset):
+    """a scan's mean luminance (linear): tints are applied to the scan's colour divided by it"""
+    if asset not in _means:
+        im = image(asset, 'Color')
+        px = np.empty(im.size[0] * im.size[1] * 4, np.float32)
+        im.pixels.foreach_get(px)
+        px = px.reshape(-1, 4)[::7, :3]
+        _means[asset] = float((px * np.array([0.2126, 0.7152, 0.0722], np.float32)).sum(axis=1).mean())
+    return _means[asset]
+
+class Tree:
+    """small helpers over a material's node tree"""
+    def __init__(self, nt): self.nt = nt
+    def node(self, t): return self.nt.nodes.new(t)
+    def link(self, a, b): self.nt.links.new(a, b)
+    def sock(self, s, v):
+        if hasattr(v, 'default_value') or hasattr(v, 'is_linked'): self.link(v, s)
+        elif isinstance(v, (int, float)): s.default_value = v
+        else: s.default_value = tuple(v) + ((1,) if len(v) == 3 and len(s.default_value) == 4 else ())
+    def math(self, op, a, b=None, clamp=False):
+        n = self.node('ShaderNodeMath'); n.operation = op; n.use_clamp = clamp
+        self.sock(n.inputs[0], a)
+        if b is not None: self.sock(n.inputs[1], b)
+        return n.outputs[0]
+    def mix(self, fac, a, b, blend='MIX'):
+        n = self.node('ShaderNodeMix'); n.data_type = 'RGBA'; n.blend_type = blend
+        self.sock(n.inputs[0], fac); self.sock(n.inputs[6], a); self.sock(n.inputs[7], b)
+        return n.outputs[2]
+    def mixv(self, fac, a, b):
+        n = self.node('ShaderNodeMix'); n.data_type = 'FLOAT'
+        self.sock(n.inputs[0], fac); self.sock(n.inputs[2], a); self.sock(n.inputs[3], b)
+        return n.outputs[0]
+    def tex(self, asset, kind, tile, seed):
+        """a scan's map, box-projected in object space: one tile is `tile` mm; shifted and turned by the seed"""
+        im = image(asset, kind)
+        if im is None: return None
+        r = random.Random(seed)
+        tc = self.node('ShaderNodeTexCoord')
+        mp = self.node('ShaderNodeMapping')
+        mp.inputs['Scale'].default_value = (1.0 / tile,) * 3
+        mp.inputs['Location'].default_value = (r.random() * 7.0, r.random() * 7.0, r.random() * 7.0)
+        mp.inputs['Rotation'].default_value = (0, 0, math.radians(r.choice((0, 90, 180, 270)) + r.uniform(-8, 8)))
+        t = self.node('ShaderNodeTexImage')
+        t.image = im
+        t.projection = 'BOX'; t.projection_blend = 0.25
+        self.link(tc.outputs['Object'], mp.inputs['Vector'])
+        self.link(mp.outputs['Vector'], t.inputs['Vector'])
+        return t.outputs['Color']
+
+def M(name, colour=(0.5, 0.5, 0.5), metallic=0.0, rough=0.5, emission=None, strength=0.0, coat=0.0, sss=0.0, spec=0.5, bump=None,
+      transmission=0.0, alpha=1.0, scan=None, tile=40.0, tint=1.0, relief=0.02, rough_scan=1.0, scratch=0.0, dust=0.0, chips=0.0, under=(0.78, 0.79, 0.80), brushed=None):
+    """a material from a scanned set. colour: the tint (the scan's colour, divided by its mean, times this; tint: how
+    much of the scan's own colour variation shows); rough: the surface's roughness, the scan's variation (times
+    rough_scan) about it; relief:
+    the scan's height as relief [mm]; scratch, dust, chips: layers of wear (times the variant's WEAR), chips baring
+    the metal `under`; brushed: (tile, relief) of a brushing direction's fine lines (Metal009's height, stretched).
+    Without scan: plain values. Every material also writes its albedo, roughness, metalness and emission as AOVs."""
+    key = (name, RNG.random() if scan else 0)
+    if not scan and name in _mats: return _mats[name]
+    seed = RNG.randrange(1 << 30)
     m = bpy.data.materials.new(name)
     m.use_nodes = True
-    nt = m.node_tree
-    b = nt.nodes['Principled BSDF']
-    def put(key, v):
-        if key in b.inputs:
-            b.inputs[key].default_value = v
-    put('Base Color', tuple(colour) + (1,))
-    put('Metallic', metallic)
-    put('Roughness', rough)
-    put('Coat Weight', coat)
-    put('Coat Roughness', 0.08)
-    put('Subsurface Weight', sss)
-    put('Subsurface Radius', (0.6, 0.4, 0.3))
-    put('Subsurface Scale', 0.6)
-    put('Specular IOR Level', spec)
-    put('Transmission Weight', transmission)
-    put('Alpha', alpha)
-    if emission is not None:
-        put('Emission Color', tuple(emission) + (1,))
-        put('Emission Strength', strength)
-    if bump:
-        tc = nt.nodes.new('ShaderNodeTexCoord')
-        mp = nt.nodes.new('ShaderNodeMapping')
+    T = Tree(m.node_tree)
+    b = m.node_tree.nodes['Principled BSDF']
+    def put(k, v):
+        if k in b.inputs: T.sock(b.inputs[k], v)
+    col, rgh, mtl = tuple(colour), rough, metallic
+    height = None
+    if scan:
+        c = T.tex(scan, 'Color', tile, seed)
+        bw = T.node('ShaderNodeRGBToBW'); T.link(c, bw.inputs[0])
+        v = T.math('MULTIPLY', bw.outputs[0], 1.0 / max(mean_lum(scan), 1e-4))
+        v = T.mixv(tint, 1.0, v)
+        n = T.node('ShaderNodeMix'); n.data_type = 'RGBA'; n.blend_type = 'MULTIPLY'
+        n.inputs[0].default_value = 1.0; T.sock(n.inputs[6], colour); T.link(v, n.inputs[7])
+        col = n.outputs[2]
+        r = T.tex(scan, 'Roughness', tile, seed)
+        if r is not None: rgh = T.math('ADD', T.math('MULTIPLY', T.math('SUBTRACT', r, mean_rough(scan)), rough_scan), rough, clamp=True)     # (the stated roughness, with the scan's variation about it)
+        height = T.tex(scan, 'Displacement', tile, seed)
+    w = WEAR
+    bumps = []
+    if height is not None and relief > 0: bumps.append((height, relief))
+    if brushed:
+        tc = T.node('ShaderNodeTexCoord'); mp = T.node('ShaderNodeMapping')
+        mp.inputs['Scale'].default_value = tuple(1.0 / s for s in brushed[0])
+        mp.inputs['Rotation'].default_value = tuple(math.radians(a) for a in (brushed[2] if len(brushed) > 2 else (0, 0, 0)))
+        ns = T.node('ShaderNodeTexNoise'); ns.inputs['Scale'].default_value = 1.0; ns.inputs['Detail'].default_value = 5.0
+        T.link(tc.outputs['Object'], mp.inputs['Vector']); T.link(mp.outputs['Vector'], ns.inputs['Vector'])
+        bumps.append((ns.outputs['Fac'], brushed[1]))
+        rgh = T.math('ADD', rgh, T.math('MULTIPLY', T.math('SUBTRACT', ns.outputs['Fac'], 0.5), 0.10), clamp=True)
+    if scratch * w > 0:
+        r_ = random.Random(seed + 1)
+        s = T.tex(r_.choice(('Scratches003', 'Scratches005')), 'Opacity', r_.uniform(34.0, 60.0), seed + 1)
+        s = T.math('MULTIPLY', s, min(1.0, scratch * w * 1.6), clamp=True)
+        # a scratch: on a metal a brighter, sharper line; on paint or plastic a duller, lighter one
+        rgh = T.mixv(s, rgh, 0.22 if metallic > 0.5 else 0.72)
+        col = T.mix(T.math('MULTIPLY', s, 0.18), col, T.mix(1.0, col, (1.7, 1.7, 1.7), 'MULTIPLY') if not isinstance(col, tuple) else tuple(min(1.0, 1.7 * x + 0.02) for x in col))
+        bumps.append((T.math('SUBTRACT', 1.0, s), 0.012))
+    if dust * w > 0:
+        r_ = random.Random(seed + 2)
+        d = T.tex(r_.choice(('SurfaceImperfections014', 'SurfaceImperfections015', 'SurfaceImperfections016')), 'Color', r_.uniform(45.0, 80.0), seed + 2)
+        bwd = T.node('ShaderNodeRGBToBW'); T.link(d, bwd.inputs[0])
+        d = T.math('MULTIPLY', T.math('SUBTRACT', bwd.outputs[0], 0.22), 2.2, clamp=True)
+        d = T.math('MULTIPLY', d, min(1.0, dust * w), clamp=True)
+        rgh = T.math('ADD', rgh, T.math('MULTIPLY', d, 0.30), clamp=True)
+        col = T.mix(T.math('MULTIPLY', d, 0.07), col, (0.30, 0.285, 0.26))
+    if chips * w > 0:
+        r_ = random.Random(seed + 3)
+        cm = T.tex('PaintedMetal004', 'Metalness', r_.uniform(70.0, 120.0), seed + 3)
+        th = 1.0 - 0.55 * min(1.0, chips * w)
+        cmask = T.math('MULTIPLY', T.math('SUBTRACT', cm, th), 12.0, clamp=True)
+        col = T.mix(cmask, col, under)
+        mtl = T.mixv(cmask, mtl, 1.0)
+        rgh = T.mixv(cmask, rgh, 0.38)
+        bumps.append((T.math('SUBTRACT', 1.0, cmask), 0.03))
+    if bump:    # (a plain material's fine noise, as before)
+        tc = T.node('ShaderNodeTexCoord'); mp = T.node('ShaderNodeMapping')
         mp.inputs['Scale'].default_value = bump[2] if len(bump) > 2 else (1, 1, 1)
-        ns = nt.nodes.new('ShaderNodeTexNoise')
-        ns.inputs['Scale'].default_value = bump[0]
-        ns.inputs['Detail'].default_value = 4.0
-        bp = nt.nodes.new('ShaderNodeBump')
+        ns = T.node('ShaderNodeTexNoise'); ns.inputs['Scale'].default_value = bump[0]; ns.inputs['Detail'].default_value = 4.0
+        T.link(tc.outputs['Object'], mp.inputs['Vector']); T.link(mp.outputs['Vector'], ns.inputs['Vector'])
+        bumps.append((ns.outputs['Fac'], bump[1]))
+    nrm = None
+    for hgt, dist in bumps:
+        bp = T.node('ShaderNodeBump')
         bp.inputs['Strength'].default_value = 1.0
-        bp.inputs['Distance'].default_value = bump[1]
-        nt.links.new(tc.outputs['Object'], mp.inputs['Vector'])
-        nt.links.new(mp.outputs['Vector'], ns.inputs['Vector'])
-        nt.links.new(ns.outputs['Fac'], bp.inputs['Height'])
-        nt.links.new(bp.outputs['Normal'], b.inputs['Normal'])
-    _mats[name] = m
+        bp.inputs['Distance'].default_value = dist
+        T.link(hgt, bp.inputs['Height'])
+        if nrm is not None: T.link(nrm, bp.inputs['Normal'])
+        nrm = bp.outputs['Normal']
+    put('Base Color', col); put('Metallic', mtl); put('Roughness', rgh)
+    put('Coat Weight', coat); put('Coat Roughness', 0.08)
+    put('Subsurface Weight', sss); put('Subsurface Radius', (0.6, 0.4, 0.3)); put('Subsurface Scale', 0.6)
+    put('Specular IOR Level', spec); put('Transmission Weight', transmission); put('Alpha', alpha)
+    if nrm is not None: T.link(nrm, b.inputs['Normal'])
+    em = (0.0, 0.0, 0.0)
+    if emission is not None:
+        put('Emission Color', emission); put('Emission Strength', strength)
+        em = tuple(c * strength for c in emission)
+    for nm, v in (('albedo', col), ('emit', em), ('rough', rgh), ('metal', mtl)):
+        a = T.node('ShaderNodeOutputAOV')
+        a.aov_name = nm
+        T.sock(a.inputs['Color' if nm in ('albedo', 'emit') else 'Value'], v)
+    if not scan: _mats[name] = m
     return m
 
 def mats():
-    """the panel's materials (art contract, section 2: factory clean)"""
-    return dict(
-        anod=M('black_anodised', (0.012, 0.012, 0.013), 0.85, 0.42, bump=(6.0, 0.004)),
-        anod_soft=M('black_anodised_satin', (0.016, 0.016, 0.018), 0.6, 0.55, bump=(6.0, 0.004)),
-        chamfer=M('bare_chamfer', (0.80, 0.81, 0.83), 1.0, 0.22),
-        paint=M('plate_paint', (0.094, 0.105, 0.117), 0.0, 0.55, bump=(9.0, 0.006)),
-        paint_dark=M('dark_paint', (0.030, 0.032, 0.035), 0.0, 0.5, bump=(9.0, 0.005)),
-        black=M('matte_black', (0.008, 0.008, 0.008), 0.0, 0.85),
-        well=M('well_black', (0.003, 0.003, 0.003), 0.0, 0.9),
-        steel=M('brushed_stainless', (0.72, 0.73, 0.74), 1.0, 0.26, bump=(40.0, 0.006, (0.04, 0.04, 1.0))),
-        chrome=M('bright_nickel', (0.62, 0.61, 0.58), 1.0, 0.12),
-        zinc=M('zinc_plate', (0.42, 0.43, 0.44), 1.0, 0.30),
-        alu=M('satin_aluminium', (0.74, 0.75, 0.76), 1.0, 0.36, bump=(30.0, 0.004, (1.0, 0.03, 0.03))),
-        red=M('guard_red', (0.55, 0.012, 0.010), 0.0, 0.16, coat=0.6, sss=0.25),
-        white=M('white_paint', (0.82, 0.82, 0.78), 0.0, 0.5),
-        lume=M('lume_paint', (0.78, 0.86, 0.66), 0.0, 0.55, emission=(0.6, 0.9, 0.5), strength=0.05),
-        yellow=M('yellow_paint', (0.95, 0.62, 0.03), 0.0, 0.42, emission=(1.0, 0.6, 0.03), strength=0.12),
-        orange=M('symbol_orange', (0.95, 0.42, 0.02), 0.0, 0.4, emission=(1.0, 0.45, 0.02), strength=0.06),
-        knob=M('knob_black', (0.014, 0.014, 0.015), 0.0, 0.34, coat=0.25),
-        key=M('key_grey', (0.085, 0.09, 0.095), 0.0, 0.5, bump=(12.0, 0.004)),
-        lens_off=M('lens_unlit', (0.030, 0.030, 0.028), 0.0, 0.34, sss=0.3, coat=0.15),
-        glassblack=M('black_glass', (0.004, 0.004, 0.005), 0.0, 0.30, spec=0.25),
-        case=M('case_grey', (0.022, 0.024, 0.027), 0.0, 0.48, bump=(9.0, 0.005)),
-        mirror=M('glass_probe', (0.0, 0.0, 0.0), 0.0, 0.07, spec=1.0, coat=1.0),
+    """the panel's materials: scanned sets with a little use on them (art contract v2). Each call of a key
+    makes a fresh material with its own placement of grain and wear: m['paint'] twice is two pieces of paint"""
+    class Mats(dict):
+        def __getitem__(self, k): return MAKE[k]()
+    MAKE = dict(
+        # black anodised aluminium (smoothness 0.55, metalness 0.8); its chamfers bare and bright (0.75)
+        anod=lambda: M('black_anodised', (0.017, 0.017, 0.019), 0.8, 0.45, scan='Metal012', tile=26.0, tint=0.35, relief=0.008, rough_scan=0.5, scratch=0.5, dust=0.6),
+        anod_soft=lambda: M('black_anodised_satin', (0.019, 0.019, 0.021), 0.8, 0.50, scan='Metal012', tile=26.0, tint=0.35, relief=0.010, rough_scan=0.5, scratch=0.4, dust=0.7),
+        chamfer=lambda: M('bare_chamfer', (0.80, 0.81, 0.83), 1.0, 0.25, scan='Metal009', tile=30.0, tint=0.4, relief=0.003, rough_scan=0.4, scratch=0.5),
+        # the plate's paint: a satin orange-peel enamel (smoothness 0.35 to 0.45)
+        paint=lambda: M('plate_paint', PLATE_PAINT, 0.0, 0.60, scan='Leather026', tile=64.0, tint=0.25, relief=0.030, rough_scan=0.5, scratch=0.35, dust=0.7),
+        paint_dark=lambda: M('dark_paint', (0.030, 0.032, 0.035), 0.0, 0.62, scan='Leather026', tile=64.0, tint=0.25, relief=0.03, rough_scan=0.5, dust=0.8),
+        # black wrinkle-finish paint (instrument cases)
+        case=lambda: M('wrinkle_black', (0.020, 0.021, 0.023), 0.0, 0.62, scan='Leather026', tile=150.0, tint=0.4, relief=0.10, rough_scan=0.6, scratch=0.25, dust=0.8),
+        black=lambda: M('matte_black', (0.014, 0.014, 0.014), 0.0, 0.85, scan='Paint004', tile=30.0, tint=0.3, relief=0.008, rough_scan=0.3, dust=0.5),
+        well=lambda: M('well_black', (0.014, 0.014, 0.014), 0.0, 0.9),
+        steel=lambda: M('brushed_stainless', (0.55, 0.56, 0.57), 1.0, 0.40, scan='Metal009', tile=34.0, tint=0.5, relief=0.005, rough_scan=0.5, scratch=0.5, dust=0.3),
+        chrome=lambda: M('bright_nickel', (0.74, 0.73, 0.70), 1.0, 0.22, scan='Metal011', tile=30.0, tint=0.3, relief=0.003, rough_scan=0.3, scratch=0.6, dust=0.4),
+        zinc=lambda: M('zinc_plate', (0.60, 0.61, 0.62), 1.0, 0.42, scan='Metal038', tile=24.0, tint=0.5, relief=0.006, rough_scan=0.5, scratch=0.4, dust=0.5),
+        alu=lambda: M('satin_aluminium', (0.66, 0.67, 0.68), 1.0, 0.42, scan='Metal009', tile=30.0, tint=0.5, relief=0.005, rough_scan=0.5, scratch=0.5, dust=0.3),
+        red=lambda: M('guard_red', (0.50, 0.016, 0.014), 0.0, 0.15, scan='Plastic013A', tile=30.0, tint=0.3, relief=0.006, rough_scan=0.5, scratch=0.6, dust=0.6, chips=0.5 if VARIANT else 0.0, under=(0.6, 0.6, 0.6)),
+        white=lambda: M('white_paint', (0.78, 0.78, 0.74), 0.0, 0.70, scan='Paint004', tile=30.0, tint=0.4, relief=0.01, rough_scan=0.5, dust=0.4),
+        lume=lambda: M('lume_paint', (0.80, 0.86, 0.70), 0.0, 0.70, scan='Paint004', tile=30.0, tint=0.4, relief=0.02, rough_scan=0.5),
+        yellow=lambda: M('yellow_paint', (0.80, 0.50, 0.03), 0.0, 0.70, scan='Paint004', tile=30.0, tint=0.4, relief=0.01, rough_scan=0.5, dust=0.4),
+        orange=lambda: M('symbol_orange', (0.82, 0.36, 0.02), 0.0, 0.70, scan='Paint004', tile=30.0, tint=0.4, relief=0.01, rough_scan=0.5),
+        knob=lambda: M('knob_black', (0.016, 0.016, 0.017), 0.0, 0.60, scan='Plastic006', tile=30.0, tint=0.4, relief=0.01, rough_scan=0.5, scratch=0.5, dust=0.8),
+        key=lambda: M('key_grey', (0.085, 0.09, 0.095), 0.0, 0.55, scan='Plastic010', tile=26.0, tint=0.4, relief=0.012, rough_scan=0.5, scratch=0.4, dust=0.7),
+        lens_off=lambda: lens('lens_unlit', (0.035, 0.035, 0.033), False),
+        glassblack=lambda: M('black_glass', (0.014, 0.014, 0.015), 0.0, 0.06, scan='Plastic013A', tile=40.0, tint=0.2, relief=0.0, rough_scan=0.15, scratch=0.5, dust=0.7),
+        mirror=lambda: M('cover_glass', (0.55, 0.60, 0.58), 0.0, 0.05, scan='Plastic013A', tile=60.0, tint=0.1, relief=0.0, rough_scan=0.12, scratch=0.45, dust=0.8),
+        rubber=lambda: M('rubber', (0.02, 0.02, 0.022), 0.0, 0.8, scan='Rubber004', tile=20.0, tint=0.5, relief=0.03, rough_scan=0.5, dust=0.8),
     )
+    return Mats()
+
+def lens(name, colour, lit):
+    """a lamp's or legend window's frosted lens (smoothness 0.95 under the frost's fine relief); lit: its base colour
+    is the light's own colour and it carries the emission mask (the run time shows the base colour unlit by anything)"""
+    if lit: return M(name, colour, 0.0, 0.08, scan='Plastic013A', tile=18.0, tint=0.15, relief=0.012, rough_scan=0.3, scratch=0.3, dust=0.3, emission=colour, strength=1.0)
+    return M(name, colour, 0.0, 0.08, scan='Plastic013A', tile=18.0, tint=0.3, relief=0.012, rough_scan=0.3, scratch=0.4, dust=0.5)
 
 def obj(bm, name, mat, smooth=35.0, bevel=0.0, holdout=False, shadow_only=False):
     me = bpy.data.meshes.new(name)
@@ -294,14 +423,16 @@ def move(bm, v):
     bmesh.ops.translate(bm, vec=Vector(v), verts=bm.verts[:])
     return bm
 
-def screw(m, x, y, z, r=1.6, name='screw', slot_deg=25.0):
-    """a pan-head cross-recess screw standing on the plane z"""
+def screw(m, x, y, z, r=1.6, name='screw', slot_deg=25.0, turn=0.0):
+    """a pan-head cross-recess screw standing on the plane z (its recess turned as the variant's seed says: no
+    two screws sit alike)"""
+    slot_deg = RNG.uniform(0.0, 90.0) if slot_deg is not None else 0.0
     head = lathe([(0, 0), (r, 0), (r, 0.35 * r), (0.82 * r, 0.62 * r), (0.5 * r, 0.74 * r), (0, 0.78 * r)], 40)
     o = obj(move(head, (x, y, z)), name, m['zinc'], smooth=50)
     # the recess: two dark slots let into the head
     for a in (0.0, 90.0):
         s = box(1.25 * r, 0.24 * r, 0.3 * r, (0, 0, 0.72 * r))
-        rot(s, 'Z', slot_deg + a)
+        rot(s, 'Z', slot_deg + turn + a)
         obj(move(s, (x, y, z)), name + '_slot', m['well'], smooth=None)
     return o
 
@@ -330,7 +461,7 @@ def s_plate_edge(m):
 
 def s_plate_screw(m):
     obj(lathe([(0, 0), (3.1, 0), (3.1, 0.25), (0, 0.25)], 48), 'washer', m['anod_soft'], smooth=40)
-    screw(m, 0, 0, 0.25, r=2.45, slot_deg=18.0)
+    screw(m, 0, 0, 0.25, r=2.45, slot_deg=None, turn=(0.0, 30.0, 60.0, 105.0)[VARIANT % 4])
 
 RD = 32.0           # the dial's cell radius
 RO = 0.905 * RD     # its opening
@@ -346,6 +477,15 @@ def dial_ring(m, holdout=False):
 
 def s_dial_bezel(m):
     dial_ring(m)
+
+def s_dial_flange(m):
+    # the dial's mounting flange: a square black-anodised plate filling the dial's 64 mm cell (the dial itself is drawn
+    # within 0.8 of it), a pan-head screw 6.4 mm in from each corner; its contact shadow inside the cell
+    F, RC = 62.4, 5.0
+    obj(sweep(lambda d: rrect_loop(F, F, RC, d, 10), [(0.0, 0.0), (0.0, 1.3), (0.35, 1.65), (10.0, 1.65), (31.0, 1.65)], cap_last=True), 'flange', m['anod_soft'], smooth=30)
+    obj(sweep(lambda d: rrect_loop(F, F, RC, d, 10), [(0.02, 1.32), (0.35, 1.665)]), 'flange_chamfer', m['chamfer'], smooth=30)
+    for sx in (-1, 1):
+        for sy in (-1, 1): screw(m, sx * 25.6, sy * 25.6, 1.65, r=1.7)
 
 def s_dial_face(m):
     dial_ring(m, holdout=True)        # (the ring's shadow falls on the face; the ring itself is the bezel's sprite)
@@ -408,11 +548,10 @@ def s_readout_glass(m): glass_pane(m, 27.0, 7.0, 0.5)
 
 def lamp(m, lit=None):
     frame9(m, 23.4, 8.4, 1.5, 1.7, r=0.9, lip=0.28)
-    if lit: lens = M('lens_' + lit, tuple(0.30 * c + 0.02 for c in LIGHT[lit]), 0.0, 0.32, emission=LIGHT[lit], strength=1.0, sss=0.2)
-    else: lens = m['lens_off']
+    lens_ = lens('lens_' + (lit or 'off'), LIGHT[lit] if lit else (0.035, 0.035, 0.033), bool(lit))
     # the lens: a pillow standing a little proud of the frame's opening
     loop = lambda d: rrect_loop(20.4, 5.4, 0.7, d, 6)
-    obj(sweep(loop, [(0.0, 0.2), (0.0, 1.25), (0.35, 1.6), (2.7, 1.72)], cap_last=True), 'lens', lens, smooth=40)
+    obj(sweep(loop, [(0.0, 0.2), (0.0, 1.25), (0.35, 1.6), (2.7, 1.72)], cap_last=True), 'lens', lens_, smooth=40)
 
 def s_lamp_off(m): lamp(m)
 def s_warn_frame(m): frame9(m, 15.4, 15.4, 1.9, 1.3, r=1.2, floor='paint_dark', floor_z=0.75)
@@ -425,7 +564,7 @@ def s_switch_nut(m):
     obj(box(2.6, 2.6, 0.5, (0, 11.6, 0.25)), 'tab', m['zinc'], smooth=None, bevel=0.1)
     hexr = NUT / math.cos(math.radians(30))
     pts = [(hexr * math.cos(math.radians(60 * i)), hexr * math.sin(math.radians(60 * i))) for i in range(6)]
-    obj(prism(pts, 0.5, 3.6), 'nut', m['chrome'], smooth=None, bevel=0.45)
+    obj(rot(prism(pts, 0.5, 3.6), 'Z', (0.0, 20.0, 40.0)[VARIANT % 3]), 'nut', m['chrome'], smooth=None, bevel=0.45)
     # the threaded bushing through the nut, the boot the bat pivots in
     z = 3.6
     prof = [(6.2, 3.4)]
@@ -489,7 +628,7 @@ def button(m, style, state):
     obj(sweep(lambda d: rrect_loop(27.0, 27.0, 2.2, d, 8), [(0.0, 0.0), (0.0, 2.0), (0.5, 2.5), (2.0, 2.5), (2.2, 2.2), (2.2, -1.0)]), 'housing', m['anod'], smooth=30)
     obj(sweep(lambda d: rrect_loop(27.0, 27.0, 2.2, d, 8), [(0.02, 2.02), (0.5, 2.515)]), 'housing_chamfer', m['chamfer'], smooth=30)
     zc = 4.6 - (1.0 if state == 'pressed' else 0.0)
-    cap = M('cap_' + style, CAP[style], 0.0, 0.42, sss=0.15, bump=(20.0, 0.003))
+    cap = M('cap_' + style, CAP[style], 0.0, 0.06, scan='Plastic010', tile=24.0, tint=0.45, relief=0.012, rough_scan=0.8, scratch=0.6, dust=0.7, sss=0.15)
     # the legend window: x 6..26, y 10..22 mm of the 32 mm cell (from its top left) -> centred at (0, 0), 20 x 12
     WW, WH = 20.0, 12.0
     outer = lambda d: rrect_loop(22.2, 22.2, 1.8, d, 8)
@@ -506,8 +645,7 @@ def button(m, style, state):
         bm.faces.new([lo[i], lo[j], li[j], li[i]])
         bm.faces.new([li[i], li[j], ld[j], ld[i]])
     obj(bm, 'cap_face', cap, smooth=30)
-    if state == 'lit': win = M('win_' + style, tuple(0.06 * c + 0.01 for c in GLOW[style]), 0.0, 0.35, emission=GLOW[style], strength=0.11, sss=0.2)     # (a backlit window: the run time writes the legend on it in the light's colour, so the window itself stays dim)
-    else: win = m['lens_off']
+    win = lens('win_' + style, tuple(0.02 + 0.10 * c for c in GLOW[style]) if state == 'lit' else (0.035, 0.035, 0.033), state == 'lit')     # (a backlit window: the run time writes the legend on it)
     bm = bmesh.new()
     bm.faces.new([bm.verts.new((x, y, zc - 0.55)) for x, y in rrect_loop(WW, WH, 0.9, 0.24, 8)])
     obj(bm, 'window', win, smooth=None)
@@ -639,7 +777,7 @@ def s_adi_glass(m): glass_disc(m, RH, 6.0)
 
 SPRITES = {
     'plate_edge': (16, 16, s_plate_edge), 'plate_screw': (8, 8, s_plate_screw),
-    'dial_bezel': (64, 64, s_dial_bezel), 'dial_face': (64, 64, s_dial_face), 'dial_needle': (64, 64, s_dial_needle), 'dial_hub': (16, 16, s_dial_hub),
+    'dial_bezel': (64, 64, s_dial_bezel), 'dial_flange': (64, 64, s_dial_flange), 'dial_face': (64, 64, s_dial_face), 'dial_needle': (64, 64, s_dial_needle), 'dial_hub': (16, 16, s_dial_hub),
     'dial_glass': (64, 64, s_dial_glass),
     'tape_bezel': (20, 40, s_tape_bezel), 'tape_glass': (20, 40, s_tape_glass), 'tape_pointer': (8, 6, s_tape_pointer),
     'bar_slot': (12, 40, s_bar_slot), 'bar_glass': (12, 40, s_bar_glass),
@@ -659,53 +797,92 @@ for st in ('grey', 'red', 'green', 'amber', 'blue'):
         SPRITES['button_%s_%s' % (st, state)] = (32, 32, lambda m, st=st, state=state: button(m, st, state))
 
 # glass overlays are rendered alone under the soft boxes only: no sun, a black surround
-GLASS = {'dial_glass', 'tape_glass', 'bar_glass', 'readout_glass', 'adi_glass'}
 
-for name in sorted(SPRITES):
-    if ONLY and name not in ONLY: continue
+# ----------------------------------------------------------------------
+# the bake
+
+def read_exr(path):
+    """a multilayer EXR's channels by name, over all its parts (top row first)"""
+    import OpenImageIO as oiio
+    inp = oiio.ImageInput.open(path)
+    out = {}
+    sub = 0
+    while inp.seek_subimage(sub, 0):
+        spec = inp.spec()
+        px = np.asarray(inp.read_image(sub, 0, 0, spec.nchannels, 'float')).reshape(spec.height, spec.width, spec.nchannels)
+        part = spec.get_string_attribute('name') or spec.get_string_attribute('oiio:subimagename') or ''
+        for c, n in enumerate(spec.channelnames):
+            out[(part + '.' + n) if part and not n.startswith(part) else n] = px[..., c]
+        sub += 1
+    inp.close()
+    return out
+
+def chan(ch, layer, comps):
+    out = []
+    for c in comps:
+        k = [n for n in ch if n.endswith('.%s.%s' % (layer, c)) or n == '%s.%s' % (layer, c)]
+        if not k: raise KeyError('%s.%s among %s' % (layer, c, sorted(ch)[:40]))
+        out.append(ch[k[0]])
+    return np.dstack(out) if len(out) > 1 else out[0]
+
+def bake(name, variant, wear):
+    global RNG, WEAR, VARIANT
     w, h, fn = SPRITES[name]
-    _mats.clear()
+    _mats.clear(); _imgs.clear()
     scn = reset()
+    # (a button's wear is its style's and the variant's, the same off, lit and pressed; a lamp's frame the same lit or not)
+    fam = '_'.join(name.split('_')[:2]) if name.startswith('button_') else 'lamp' if name.startswith('lamp_') else name
+    RNG = random.Random('%s#%d' % (fam, variant))
+    WEAR, VARIANT = wear, variant
     m = mats()
     fn(m)
-    if name in GLASS:
-        for l_ in list(scn.world.node_tree.links):
-            if l_.to_node.type == 'BACKGROUND': scn.world.node_tree.links.remove(l_)
-        scn.world.node_tree.nodes['Background'].inputs[1].default_value = 0.0
-        for o in scn.objects:
-            if (o.type == 'LIGHT' and o.data.type == 'SUN') or o.get('softbox'): o.hide_render = True
-        # (what a cover glass mirrors: one long soft box, a window's worth, a little off the upper left)
-        d = Vector((-0.15, 0.15, 1.0)).normalized()
-        bm = bmesh.new()
-        bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=1.0)
-        bmesh.ops.scale(bm, vec=(520.0, 120.0, 1.0), verts=bm.verts[:])
-        me = bpy.data.meshes.new('box_glass')
-        bm.to_mesh(me); bm.free()
-        o = bpy.data.objects.new('box_glass', me)
-        mt = bpy.data.materials.new('box_glass')
-        mt.use_nodes = True
-        em = mt.node_tree.nodes.new('ShaderNodeEmission')
-        em.inputs['Strength'].default_value = 4.0
-        mt.node_tree.links.new(em.outputs[0], mt.node_tree.nodes['Material Output'].inputs['Surface'])
-        me.materials.append(mt)
-        o.location = d * 1500.0
-        o.rotation_euler = ((-d).to_track_quat('Z', 'Y').to_matrix().to_4x4() @ Matrix.Rotation(math.radians(45), 4, 'Z')).to_euler()
-        o.visible_camera = False
-        scn.collection.objects.link(o)
-        scn.render.film_transparent = False
     scn.camera.data.ortho_scale = float(max(w, h))
     scn.render.resolution_x = int(round(w * PPM))
     scn.render.resolution_y = int(round(h * PPM))
     scn.render.resolution_percentage = 100
-    scn.render.filepath = os.path.join(OUT, name + '.exr')
+    out = {}
+    # 1: the part alone
+    scn.render.filepath = os.path.join(OUT, '_a.exr')
     bpy.ops.render.render(write_still=True)
-    # (the picture as numbers for panelart.py: linear light, premultiplied by its alpha, top row first)
-    import numpy as np
-    img = bpy.data.images.load(scn.render.filepath)
-    px = np.empty(img.size[0] * img.size[1] * 4, np.float32)
-    img.pixels.foreach_get(px)
-    np.save(os.path.join(OUT, name + '.npy'), px.reshape(img.size[1], img.size[0], 4)[::-1].copy())
-    bpy.data.images.remove(img)
-    os.remove(scn.render.filepath)
-    print('PANELART rendered %s' % name)
+    ch = read_exr(scn.render.filepath)
+    al = np.clip(chan(ch, 'Combined', 'A'), 0, 1)
+    out['alpha'] = al
+    out['beauty'] = chan(ch, 'Combined', 'RGBA')
+    out['albedo'] = chan(ch, 'albedo', 'RGB')
+    out['emit'] = chan(ch, 'emit', 'RGB')
+    out['rough'] = chan(ch, 'rough', ('X',)) if any(n.endswith('rough.X') for n in ch) else chan(ch, 'rough', ('R',))
+    out['metal'] = chan(ch, 'metal', ('X',)) if any(n.endswith('metal.X') for n in ch) else chan(ch, 'metal', ('R',))
+    out['normal'] = chan(ch, 'Normal', 'XYZ')
+    z = chan(ch, 'Depth', ('Z',))
+    out['height'] = np.where(al > 1e-3, (400.0 - z), 0.0) * al
+    # 2: on the plate (a large painted sheet at z = 0): occlusion on the part and round it, the beauty reference
+    bm = bmesh.new()
+    bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=400.0)
+    me = bpy.data.meshes.new('plate'); bm.to_mesh(me); bm.free()
+    po = bpy.data.objects.new('plate', me)
+    RNG = random.Random('%s#%d#plate' % (name, variant))
+    me.materials.append(M('plate_under', PLATE_PAINT, 0.0, 0.60, scan='Leather026', tile=64.0, tint=0.25, relief=0.030, rough_scan=0.5))
+    scn.collection.objects.link(po)
+    for o in scn.objects: o.is_holdout = False
+    scn.render.filepath = os.path.join(OUT, '_b.exr')
+    bpy.ops.render.render(write_still=True)
+    ch = read_exr(scn.render.filepath)
+    ao = chan(ch, 'Ambient Occlusion', 'RGB')[..., 0]
+    out['ao'] = ao * al
+    out['ao_plate'] = ao
+    out['beauty_plate'] = chan(ch, 'Combined', 'RGB')
+    np.savez(os.path.join(OUT, '%s__v%d.npz' % (name, variant)), **{k: v.astype(np.float32) for k, v in out.items()})
+    for f in ('_a.exr', '_b.exr'):
+        try: os.remove(os.path.join(OUT, f))
+        except OSError: pass
+    print('PANELART baked %s v%d' % (name, variant))
+
+jobs = []
+for a in ONLY:
+    n, _, v = a.partition('#')
+    jobs.append((n, int(v or 0)))
+if not jobs: jobs = [(n, 0) for n in sorted(SPRITES)]
+for n, v in jobs:
+    # (variant 0 is the cleanest; later ones carry more use)
+    bake(n, v, 0.55 + 0.25 * v)
 print('PANELART done')
