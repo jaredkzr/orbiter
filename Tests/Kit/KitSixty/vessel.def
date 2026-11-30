@@ -2176,7 +2176,7 @@
         "area": 0.636
       },
       "structure": {
-        "loadFactor": 6.0
+        "strength": 600000.0
       },
       "kit": {
         "type": "Stock/parachute",
@@ -7343,13 +7343,28 @@
   "tanks": [
     {
       "id": "main",
-      "capacity": 208816.0,
-      "from": ["t1", "t2", "t4", "t5"]
+      "capacity": 77385.0,
+      "from": ["t1"]
     },
     {
-      "id": "hydrogen",
+      "id": "t2",
+      "capacity": 77385.0,
+      "from": ["t2"]
+    },
+    {
+      "id": "t3",
       "capacity": 12965.0,
       "from": ["t3"]
+    },
+    {
+      "id": "t4",
+      "capacity": 37095.0,
+      "from": ["t4"]
+    },
+    {
+      "id": "t5",
+      "capacity": 16950.0,
+      "from": ["t5"]
     },
     {
       "id": "rcs",
@@ -7366,13 +7381,14 @@
       "thrust": 1100000.0,
       "isp": 3334.3,
       "ispRef": 2942.0,
-      "tank": "main",
+      "tank": "t2",
       "exhausts": [
         {
           "length": 13.979,
           "width": 1.553
         }
       ],
+      "feed": ["t2", "main"],
       "from": "engine",
       "gimbal": {
         "range": 6,
@@ -8126,7 +8142,7 @@
         "id": "chute_chute",
         "part": "chute",
         "factor": 471.2,
-        "ref": [0.0, 0.0, 7.0],
+        "ref": [0.0, 0.0, 0.6],
         "channel": "anim:deploy",
         "from": "chute",
         "generated": "kit"
@@ -8357,7 +8373,7 @@
       "id": "deploy",
       "initial": 1.0,
       "start": 0.0,
-      "duration": 4.0,
+      "duration": 8.0,
       "components": [
         {
           "id": "chute_cover",
@@ -16639,6 +16655,10 @@
         "value": 1.0
       },
       "event": "CHUTE",
+      "arm": {
+        "speed": 180,
+        "alt": 5000
+      },
       "from": ["chute"]
     },
     {

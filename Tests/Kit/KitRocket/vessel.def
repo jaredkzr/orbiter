@@ -345,7 +345,7 @@
         "area": 0.636
       },
       "structure": {
-        "loadFactor": 6.0
+        "strength": 600000.0
       },
       "kit": {
         "type": "Stock/parachute",
@@ -613,7 +613,7 @@
         "id": "chute_chute",
         "part": "chute",
         "factor": 471.2,
-        "ref": [0.0, 0.0, 7.0],
+        "ref": [0.0, 0.0, 0.6],
         "channel": "anim:deploy",
         "from": "chute",
         "generated": "kit"
@@ -684,7 +684,7 @@
       "id": "deploy",
       "initial": 1.0,
       "start": 0.0,
-      "duration": 4.0,
+      "duration": 8.0,
       "components": [
         {
           "id": "chute_cover",
@@ -727,6 +727,10 @@
         "value": 1.0
       },
       "event": "CHUTE",
+      "arm": {
+        "speed": 180,
+        "alt": 5000
+      },
       "from": ["chute"]
     }
   ],

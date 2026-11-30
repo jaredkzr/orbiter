@@ -88,6 +88,7 @@ namespace flightlog {
 		std::string nextKey;                     // "Space"
 		std::string next;                        // "2  Drop the boosters"
 		std::string nextHow;                     // "(by itself when empty)"
+		std::vector<std::string> armed;          // [impl13] "Chute armed, opens below 180 m/s and 5.0 km"
 	};
 	/// The card's rows, refreshed a few times a second
 	const Live &Current ();

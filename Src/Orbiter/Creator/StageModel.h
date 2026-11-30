@@ -100,6 +100,7 @@ namespace stages {
 		std::vector<std::string> notes;      // what the paper run found (a step that never runs)
 		double padMass = 0, twrLiftoff = 0;
 		double dvVac = 0, dvSl = 0;          // all together: vacuum; the lift-off groups at sea level
+		std::vector<double> dvBySegment;     // [impl13] vacuum delta-v burnt before step k runs ([k]), and after the last ([steps])
 	};
 
 	/// The whole model

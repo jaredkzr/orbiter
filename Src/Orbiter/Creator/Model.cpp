@@ -212,6 +212,8 @@ Figures ComputeFigures (const VesselDef &def0, const vdef::AutoInertia &autoIner
 		tsum += t->thrust;
 		if (t->isp > 0) msum += t->thrust / t->isp;
 		if (!t->tank.empty()) tanks.insert (t->tank);
+		auto fd = t->extra.find ("feed"); // [impl13] (the tanks it draws from in turn)
+		if (fd != t->extra.end () && fd->is_array ()) for (const auto &x : *fd) if (x.is_string ()) tanks.insert (x.get<std::string> ());
 		c = Add (c, Mul (t->pos, t->thrust));
 		F = Add (F, Mul (Unit (t->dir), t->thrust));
 	}
@@ -302,6 +304,33 @@ Authority ComputeAuthority (const VesselDef &def0, const vdef::AutoInertia &auto
 		}
 	a.gimbal[0] = turn (tg, 0), a.gimbal[1] = turn (tg, 1);
 	return a;
+}
+
+// =======================================================================
+// [impl13] The first step on a launch pad
+
+using vdef::json;
+bool PadFirstStepOk (const VesselDef &def, std::string *firstLabel)
+{
+	auto q = def.extra.find ("sequence");
+	if (q == def.extra.end () || !q->is_array () || q->empty () || !(*q)[0].is_object ()) return true; // (no sequence: let go at once)
+	const json &st = (*q)[0];
+	if (firstLabel) *firstLabel = st.value ("label", st.value ("id", std::string ("step 1")));
+	json d = st.value ("do", json ());
+	if (d.is_object ()) d = json::array ({ d });
+	if (!d.is_array ()) return true;
+	for (const json &e : d) {
+		if (!e.is_object ()) continue;
+		if (e.contains ("ignite")) return true;  // (lighting the engines: what lifts it off the stand)
+		auto r = e.find ("release");
+		if (r != e.end ()) {
+			if (r->is_string () && r->get<std::string> () == "stand") return true;
+			if (r->is_array ()) for (const json &t : *r) if (t.is_string () && t.get<std::string> () == "stand") return true;
+		}
+	}
+	// (a first step that only waits, or runs an action, drops nothing either)
+	for (const json &e : d) if (e.is_object () && (e.contains ("jettison") || e.contains ("separate"))) return false;
+	return true;
 }
 
 // =======================================================================
@@ -435,6 +464,15 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 				add (Check::WARNING, "The CG is outside touchdown points 1, 2 and 3: it tips over on the ground", "gear/sets/" + s->id, s->extra.contains ("from") ? "" : "gear-hulls",
 					"It falls over when it stands on the ground: its centre of mass is not over its feet");
 		}
+	}
+	{ // [impl13] on a launch pad the stand holds the ship until Space runs the first step: a first step
+		// that drops something would drop it on the pad
+		std::string first;
+		if (!PadFirstStepOk (def0, &first))
+			add (Check::WARNING, "From a launch pad the stand holds it until Space runs the first step, here \"" + first
+				+ "\": add a first step that releases the stand ({\"release\": \"stand\"})", "sequence", "release-step",
+				"On a launch pad, Space lets go of the stand - and its first step, \"" + first + "\", runs at the same time. "
+				"Add a first step that only releases the stand");
 	}
 	if (def.docks.empty()) add (Check::TIP, "No docking port", "docks", "", "It cannot dock: no docking port");
 	if (!def.cockpit.cameraPos && !def.cockpit.extra.contains ("views")) add (Check::TIP, "No cockpit camera: the cockpit view is at the CG", "cockpit", "camera", "The cockpit view is at its centre of mass: no seat for the camera yet"); // ([cockpit] views: the first is the camera)

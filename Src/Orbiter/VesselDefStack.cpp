@@ -282,6 +282,7 @@ void CheckEffect (const VesselDef &def, const Stack &stack, bool hasSteps, bool 
 		if (!inStep) f.push_back({Finding::WARNING, p, "wait: only a sequence step waits; in an action it does nothing"});
 	} else if (e.op == "release") {
 		for (const auto &t : e.targets) {
+			if (t == "stand") continue; // [impl13] the launch stand (StandHold: it lets go once a step has run and the thrust holds the weight)
 			bool found = false;
 			for (const auto &a : def.attachments) if (a.id == t) found = true;
 			if (!found) err("release: no attachment \"" + t + "\"");

@@ -686,7 +686,37 @@ void HangarDlg::InspectThruster ()
 	ImGui::EndGroup ();
 	if (Switch ("Weaker in air (the Isp falls with pressure)", &sl)) { if (sl) t->ispRef = 0.8 * t->isp; else t->ispRef.reset (); Edited (); }
 	std::vector<std::string> tanks = Ids (d.tanks);
-	Choose ("Tank", t->tank, tanks, "None (no thrust)", "hangar.thruster.tank");
+	// [impl13] the tanks it draws from, in turn (a kit engine: those of its island, the farthest
+	// first); at the Guided level the kit's, at Full the author's to change
+	std::vector<std::string> feed;
+	if (t->extra.contains ("feed") && t->extra["feed"].is_array ())
+		for (const auto &x : t->extra["feed"]) if (x.is_string ()) feed.push_back (x.get<std::string> ());
+	if (!stages::Full ()) {
+		Choose (feed.size () > 1 ? "Tank (first of its feed)" : "Tank", t->tank, tanks, "None (no thrust)", "hangar.thruster.tank");
+		if (feed.size () > 1) {
+			std::string l;
+			for (const auto &x : feed) l += (l.empty () ? "" : ", ") + x;
+			ui::TextDim ("Draws from %s in turn: each tank emptied before the next.", l.c_str ());
+		}
+	} else {
+		FieldLabel ("Draws from, in turn");
+		if (feed.empty () && !t->tank.empty ()) feed.push_back (t->tank);
+		bool ch = false;
+		for (const auto &id : tanks) {
+			bool on = std::find (feed.begin (), feed.end (), id) != feed.end ();
+			ImGui::PushID (id.c_str ());
+			if (ImGui::Checkbox (id.c_str (), &on)) {
+				if (on) feed.push_back (id); else feed.erase (std::remove (feed.begin (), feed.end (), id), feed.end ());
+				ch = true;
+			}
+			ImGui::PopID ();
+		}
+		if (ch) {
+			if (feed.size () > 1) t->extra["feed"] = feed; else t->extra.erase ("feed");
+			t->tank = feed.empty () ? std::string () : feed[0];
+			Edited ();
+		}
+	}
 	if (t->isp > 0 && t->thrust > 0) ui::TextDim ("Burns %.2f kg/s.", t->thrust / t->isp);
 	ui::SectionHeader ("Groups");
 	static const char *gn[3] = { "Main", "Hover", "Retro" };

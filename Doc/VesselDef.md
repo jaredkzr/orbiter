@@ -197,6 +197,13 @@ vessel without a definition starts empty then). Only with a `PRPLEVEL`
 index line are the tanks it does not list empty (Orbiter's classic
 convention).
 
+[impl13] `from`: the part (or parts) the store is in. When all of them are
+gone - jettisoned, broken off - the store's propellant went with them (it
+reads 0). A kit ship has one store per tank part (a solid's case is its
+own; the attitude propellant one store per island: the parts reachable
+from each other without crossing a decoupler); the first store of the
+main propellant keeps the id `main`.
+
 ### Thruster
 
 ```json
@@ -214,6 +221,7 @@ convention).
 | `ispRef`, `pRef` | number | none, 101400 | Isp at ambient pressure `pRef` [Pa]: thrust and Isp fall linearly with pressure |
 | `minLevel` | number | 0 | [m2a] the lowest level the engine runs at once lit (0..1): a level asked between 0 and it is raised to it; 0 is off. A kit engine gets the minimum of its part file's `throttle` (the families' ranges in kit.json are not applied) |
 | `tank` | string | "" | tank id; without one the thruster gives no thrust |
+| `feed` | [string] | none | [impl13] the tanks it draws from in turn: the first not empty and not gone; `tank` is the first. A kit engine is fed from the tanks of its propellant in its island (not across a decoupler), the farthest first |
 | `exhausts` | [Exhaust] | | legacy exhaust flames |
 | `streams` | [Stream] | | particle streams that follow the thruster's level |
 
@@ -479,6 +487,7 @@ and on). Toggling steps to the next position, round.
 | `do` | object or [object] | the effects, in order |
 | `enabledWhen` | string | a channel expression; the key does nothing while it does not hold |
 | `event` | string | the flight recorder's event type (default `ACTION`) |
+| `arm` | object | [impl13] `{"speed": v, "alt": h}`: the key or a step only arms the action; it runs by itself once the airspeed is below v [m/s] and the height over the ground below h [m] (a parachute: "Chute armed, opens below ..." on the test-flight card) |
 
 Effects: `{"toggle": "<anim>"}` (open or opening: close; else open, as
 the DG's gear); `{"set": "<anim>", "value": v}` (move to v);
@@ -1079,6 +1088,7 @@ action with a `stage` effect takes over (its own key). A step under way (a
 | `{"separate": t, "push": v, "spin": w}` | joints (`push` and `spin` default to the joint's), or docks of the ship (undocked with a push, 0.5 m/s by default) |
 | `{"jettison": parts, "push": v}` | the parts leave as **debris bodies** through the part-break system, **whatever the Damage option**, pushed off sideways at `v` (1 m/s); each needs a mesh and a mass, and is not the root. Saved as any lost part (`PART_LOST <id>`, the piece in the debris list). With damage off nothing else changes: the piece falls, floats and lands, breaks no further and harms nothing |
 | `{"release": attachments, "push": v}` | a child attached there is let go; at a point by which this ship hangs (`toParent`), its parent lets it go |
+| `{"release": "stand"}` | the launch stand: a ship held on it (a pad start) is let go once a step has run and its thrust holds its weight; a first step of its own, so Space does not drop a stage on the pad |
 | `{"wait": s}` | the step's next effects run `s` seconds later (in an action: nothing) |
 | `{"action": id}` | runs one of the ship's actions (steps only) |
 | `{"stage": "next"}` | runs the step due (actions only) |

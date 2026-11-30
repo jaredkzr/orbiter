@@ -58,7 +58,7 @@ namespace {
 	}
 	bool IsStdGroup (const std::string &t) { return t == "ship" || t == "main"; }
 	// the engines of a definition that burn on paper: its main group's, with a tank
-	struct Eng { double F, Fsl, mdot; std::string tank; };
+	struct Eng { double F, Fsl, mdot; std::string tank; std::vector<std::string> feed; std::string part; }; // [impl13] feed, part
 	std::vector<Eng> Engines (const VesselDef &d)
 	{
 		std::vector<Eng> out;
@@ -70,6 +70,12 @@ namespace {
 			e.mdot = t->thrust / t->isp;
 			e.Fsl = t->ispRef ? e.mdot * *t->ispRef : t->thrust;
 			e.tank = t->tank;
+			e.part = t->part; // [impl13] (its part: gone with it)
+			if (e.part.empty ()) { auto f = t->extra.find ("from"); if (f != t->extra.end () && f->is_string ()) e.part = f->get<std::string> (); }
+			auto fd = t->extra.find ("feed");
+			if (fd != t->extra.end () && fd->is_array ())
+				for (const auto &x : *fd) if (x.is_string () && d.FindTank (x.get<std::string> ())) e.feed.push_back (x.get<std::string> ());
+			if (e.feed.empty ()) e.feed.push_back (e.tank);
 			out.push_back (e);
 		}
 		return out;
@@ -150,15 +156,18 @@ namespace {
 			}
 			return s;
 		}
-		struct Burning { size_t piece; const Eng *e; };
+		struct Burning { size_t piece; const Eng *e; std::string tank; }; // [impl13] tank: the one it draws from now
 		std::vector<Burning> Engines () const
 		{
 			std::vector<Burning> out;
 			for (size_t p = 0; p < m.pieces.size(); p++) {
 				if (!attached[p] || !Lit (p)) continue;
 				for (const Eng &e : eng[p]) {
-					auto it = tank[p].find (e.tank);
-					if (it != tank[p].end() && it->second > 1e-9) out.push_back ({ p, &e });
+					if (p == 0 && !e.part.empty () && gone.count (e.part)) continue; // [impl13] (its part dropped)
+					for (const auto &id : e.feed) { // (the first of its feed not empty)
+						auto it = tank[p].find (id);
+						if (it != tank[p].end() && it->second > 1e-9) { out.push_back ({ p, &e, id }); break; }
+					}
 				}
 			}
 			return out;
@@ -207,7 +216,7 @@ namespace {
 		{
 			auto tk = tank;
 			for (const auto &x : b) {
-				double &k = tk[x.piece][x.e->tank];
+				double &k = tk[x.piece][x.tank];
 				k = std::max (0.0, k - x.e->mdot * dt);
 			}
 			return tk;
@@ -280,6 +289,17 @@ static void RunBurn (Model &m)
 					if (under && s.gone.insert (p.id).second) s.lost[0] += vdef::DataOf (d, p).mass;
 				}
 			}
+			// [impl13] the stores in the parts that went: their propellant with them
+			for (const auto &k : d.tanks) {
+				auto f = k.extra.find ("from");
+				if (f == k.extra.end ()) continue;
+				std::vector<std::string> in;
+				if (f->is_string ()) in.push_back (f->get<std::string> ());
+				else if (f->is_array ()) for (const auto &x : *f) if (x.is_string ()) in.push_back (x.get<std::string> ());
+				bool all = !in.empty ();
+				for (const auto &x : in) if (!s.gone.count (x)) all = false;
+				if (all) s.tank[0][k.id] = 0.0;
+			}
 		}
 	};
 
@@ -310,6 +330,25 @@ static void RunBurn (Model &m)
 			const auto &st = m.steps[next];
 			bool knowable = s.Knowable (autoX[next]);
 			if (knowable && s.True (autoX[next], s.tank, next)) { run (next); continue; }
+			// [impl13] a Stage-key step that drops parts with engines on them runs when those engines
+			// are spent (as a pilot drops spent boosters), the rest still burning
+			if (!knowable && !burning.empty ()) {
+				const VesselDef &d = s.res[0];
+				std::set<std::string> drops;
+				for (const auto &e : st.effects)
+					if (e.op == "jettison")
+						for (const auto &t : e.targets)
+							for (const auto &p : d.parts)
+								for (const vdef::Part *q = &p; q; q = q->parent.empty () ? nullptr : d.FindPart (q->parent))
+									if (q->id == t) { drops.insert (p.id); break; }
+				bool engines = false, spent = true;
+				for (const Eng &e : s.eng[0])
+					if (!e.part.empty () && drops.count (e.part) && !s.gone.count (e.part)) {
+						engines = true;
+						for (const auto &b : burning) if (b.piece == 0 && b.e == &e) spent = false;
+					}
+				if (engines && spent) { run (next); continue; }
+			}
 			if (burning.empty ()) {
 				if (knowable)
 					B.notes.push_back ("Step " + std::to_string (next + 1) + " \"" + (st.label.empty () ? st.id : st.label)
@@ -325,7 +364,7 @@ static void RunBurn (Model &m)
 		// burn until a tank runs dry, a wait ends or the due step's condition holds
 		double F = 0, mdot = 0;
 		std::map<std::pair<size_t, std::string>, double> rate;
-		for (const auto &b : burning) { F += b.e->F; mdot += b.e->mdot; rate[{ b.piece, b.e->tank }] += b.e->mdot; }
+		for (const auto &b : burning) { F += b.e->F; mdot += b.e->mdot; rate[{ b.piece, b.tank }] += b.e->mdot; }
 		double dt = 1e30;
 		for (const auto &r : rate) dt = std::min (dt, s.tank[r.first.first][r.first.second] / r.second);
 		if (running >= 0) dt = std::min (dt, waitLeft);
@@ -395,6 +434,14 @@ static void RunBurn (Model &m)
 			G.dvVac += ph.dvVac, G.dvSl += ph.dvSl;
 			for (int g : ph.groups) if (g != best && std::find (G.with.begin (), G.with.end (), g) == G.with.end ()) G.with.push_back (g);
 		}
+	}
+	// [impl13] the delta-v between the steps (a ship of one vessel: its stages are the steps that
+	// drop its parts): segment k before step k runs, the last after the last step
+	B.dvBySegment.assign (ns + 1, 0.0);
+	for (const auto &ph : B.phases) {
+		size_t k = 0;
+		while (k < ns && B.stepT[k] >= 0 && B.stepT[k] <= ph.t0 + 1e-9) k++;
+		B.dvBySegment[k] += ph.dvVac;
 	}
 	if (!B.phases.empty ()) {
 		for (int g : B.phases.front ().groups) {

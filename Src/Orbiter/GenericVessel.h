@@ -43,6 +43,8 @@ bool GetChannel (OBJHANDLE hVessel, const char *name, double &value);
 bool SetChannel (OBJHANDLE hVessel, const char *name, double value);
 bool RunAction (OBJHANDLE hVessel, const char *id);
 bool KeyHelp (OBJHANDLE hVessel, std::vector<std::pair<std::string, std::string>> &rows);
+// [impl13] the actions armed and waiting for safe conditions, in words ("Chute armed, opens below ...")
+std::vector<std::string> ArmedActions (OBJHANDLE hVessel);
 
 // [stacks] a definition vessel's definition (nullptr: hVessel is not one)
 const vdef::VesselDef *DefOf (OBJHANDLE hVessel);

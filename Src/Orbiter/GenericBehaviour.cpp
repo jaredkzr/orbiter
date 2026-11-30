@@ -80,6 +80,11 @@ Behaviour::Behaviour (VESSEL4 *v, const VesselDef &def, const Tables &t)
 			else LOGOUT_WARN("Vessel class %s: action %s: %s", def.className.c_str(), a.id.c_str(), err.c_str());
 		}
 		Compile(a.enabledWhen, x.enabled, "actions/" + a.id + "/enabledWhen");
+		auto arm = a.extra.find("arm"); // [impl13]
+		if (arm != a.extra.end() && arm->is_object()) {
+			x.armSpeed = arm->value("speed", 0.0);
+			x.armAlt = arm->value("alt", 0.0);
+		}
 		actions.push_back(std::move(x));
 	}
 
@@ -514,13 +519,49 @@ void Behaviour::Run (const Act &a)
 
 bool Behaviour::RunAction (const std::string &id)
 {
-	for (const auto &a : actions) {
+	for (auto &a : actions) {
 		if (a.def->id != id) continue;
 		if (!a.enabled.Empty() && !a.enabled.e.True([&](int i) { return Value(a.enabled.refs[i]); })) return false;
-		Run(a);
+		Trigger(a);
 		return true;
 	}
 	return false;
+}
+
+// [impl13] arming: a parachute opened at Mach 18 burned off; armed, it opens by itself once the
+// speed and the height are safe for it
+bool Behaviour::Safe (const Act &a) const
+{
+	if (a.armSpeed > 0 && v->GetAirspeed() >= a.armSpeed) return false;
+	if (a.armAlt > 0 && v->GetAltitude(ALTMODE_GROUND) >= a.armAlt) return false;
+	return true;
+}
+
+void Behaviour::Trigger (Act &a)
+{
+	if (!a.Arms() || Safe(a)) { a.armed = false; Run(a); return; }
+	if (a.armed) return;
+	a.armed = true;
+	LOGOUT("Vessel %s: %s armed (runs below %.0f m/s and %.0f m over the ground)", v->GetName(), a.def->id.c_str(), a.armSpeed, a.armAlt);
+	flightevent::Post(flightevent::INFO, ArmedWords(a).c_str(), nullptr, nullptr, nullptr, 4.0);
+}
+
+std::string Behaviour::ArmedWords (const Act &a)
+{
+	std::string s = a.def->event == "CHUTE" ? std::string("Chute armed, opens below ")
+		: (a.def->label.empty() ? a.def->id : a.def->label) + ": armed, runs below ";
+	char b[96];
+	if (a.armSpeed > 0 && a.armAlt > 0) snprintf(b, sizeof(b), "%.0f m/s and %.1f km", a.armSpeed, a.armAlt / 1000.0);
+	else if (a.armSpeed > 0) snprintf(b, sizeof(b), "%.0f m/s", a.armSpeed);
+	else snprintf(b, sizeof(b), "%.1f km", a.armAlt / 1000.0);
+	return s + b;
+}
+
+std::vector<std::string> Behaviour::ArmedWords () const
+{
+	std::vector<std::string> out;
+	for (const auto &a : actions) if (a.armed) out.push_back(ArmedWords(a));
+	return out;
 }
 
 int Behaviour::ConsumeBufferedKey (DWORD key, bool down, char *kstate)
@@ -548,7 +589,7 @@ int Behaviour::ConsumeBufferedKey (DWORD key, bool down, char *kstate)
 			return 1; // (the key is the vessel's all the same)
 		}
 		creator::flightlog::Note(v->GetHandle(), creator::flightlog::ACTION, a.def->id, a.def->label, true); // [flightlog]
-		Run(a);
+		Trigger(const_cast<Act &>(a));
 		return 1;
 	}
 	return 0;
@@ -612,6 +653,7 @@ void Behaviour::PostStep (double simt, double simdt)
 	if (metLoaded >= 0) { metStart = simt - metLoaded; metLoaded = -1; metOn = true; }
 	if (!metOn && !(v->GetFlightStatus() & 1)) { metStart = simt; metOn = true; }
 	StepFelt(simdt); // [m0b]
+	for (auto &a : actions) if (a.armed && Safe(a)) { a.armed = false; Run(a); } // [impl13] (an armed action, now safe)
 	for (auto &a : anims) {
 		if (!a.operated) continue;
 		if (a.playing) {

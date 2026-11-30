@@ -4054,8 +4054,13 @@
   "tanks": [
     {
       "id": "main",
-      "capacity": 54045.0,
-      "from": ["tank", "tank2"]
+      "capacity": 37095.0,
+      "from": ["tank"]
+    },
+    {
+      "id": "tank2",
+      "capacity": 16950.0,
+      "from": ["tank2"]
     }
   ],
   "thrusters": [
@@ -4074,6 +4079,7 @@
           "width": 0.761
         }
       ],
+      "feed": ["main", "tank2"],
       "from": "engine",
       "gimbal": {
         "range": 6,
@@ -4098,6 +4104,7 @@
           "width": 0.761
         }
       ],
+      "feed": ["main", "tank2"],
       "from": "engine1",
       "gimbal": {
         "range": 6,
@@ -4122,6 +4129,7 @@
           "width": 0.761
         }
       ],
+      "feed": ["main", "tank2"],
       "from": "engine2",
       "gimbal": {
         "range": 6,
@@ -4146,6 +4154,7 @@
           "width": 0.761
         }
       ],
+      "feed": ["main", "tank2"],
       "from": "engine3",
       "gimbal": {
         "range": 6,
@@ -4170,6 +4179,7 @@
           "width": 0.761
         }
       ],
+      "feed": ["main", "tank2"],
       "from": "engine4",
       "gimbal": {
         "range": 6,

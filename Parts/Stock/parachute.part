@@ -5,14 +5,15 @@
   "class": "medium",
   "makes": {
     "dragElement": { "channel": "anim:deploy" },
-    "animation": { "id": "deploy", "initial": 1, "start": 0, "duration": 4 },
+    "animation": { "id": "deploy", "initial": 1, "start": 0, "duration": 8 },
     "action": {
       "id": "chute",
       "label": "Deploy parachute",
       "key": "P",
       "do": { "set": "deploy", "value": 1 },
       "event": "CHUTE",
-      "once": true
+      "once": true,
+      "arm": { "speed": 180, "alt": 5000 }
     },
     "step": "deploy"
   },
@@ -84,12 +85,12 @@
       "cg": [0, 0, 0.24],
       "inertia": "auto",
       "drag": { "cw": 0.6, "area": 0.636 },
-      "structure": { "loadFactor": 6 },
+      "structure": { "strength": 600000 },
       "chute": {
         "area": 314.2,
         "cd": 1.5,
         "factor": 471.2,
-        "ref": [0, 0, 7],
+        "ref": [0, 0, 0.6],
         "channel": "anim:deploy",
         "diameter": 20,
         "crown": 26

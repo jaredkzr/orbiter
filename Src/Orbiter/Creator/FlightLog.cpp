@@ -534,6 +534,7 @@ void UpdateLive ()
 		goals::Result r = goals::Evaluate (g, f.facts);
 		f.live.goals.push_back ({ goals::Describe (g), r.value, (int)r.status });
 	}
+	f.live.armed = f.ship ? generic_vessel::ArmedActions (f.ship) : std::vector<std::string> (); // [impl13]
 	f.live.hasSequence = !f.steps.empty ();
 	if (f.live.hasSequence) {
 		int next = (int)Chan (f.ship, "stage:step");

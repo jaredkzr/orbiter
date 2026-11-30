@@ -738,6 +738,7 @@ const char *FixWords (const std::string &fix)
 	if (fix == "gear-hulls") return "Touchdown points from the ship's shape";
 	if (fix == "camera") return "A cockpit camera near the nose";
 	if (fix == "picture") return "Take the picture now";
+	if (fix == "release-step") return "Add a first step: release the stand"; // [impl13]
 	return "Fix it";
 }
 
@@ -795,6 +796,15 @@ bool ApplyFix (const std::string &fix)
 	} else if (fix == "picture") {
 		TakePicture (true);
 		return true;
+	} else if (fix == "release-step") { // [impl13] a first step that only lets go of the launch stand
+		vdef::json &q = d.extra["sequence"];
+		if (!q.is_array ()) q = vdef::json::array ();
+		std::set<std::string> ids;
+		for (const auto &st : q) if (st.is_object ()) ids.insert (st.value ("id", std::string ()));
+		std::string id = "release";
+		for (int k = 2; ids.count (id); k++) id = "release" + std::to_string (k);
+		q.insert (q.begin (), vdef::json{ { "id", id }, { "label", "Release from the stand" }, { "do", vdef::json{ { "release", "stand" } } } });
+		said = "A first step: Space releases the stand, the next Space runs the rest";
 	} else return false;
 	Edited ();
 	Status (said);
@@ -968,7 +978,10 @@ bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, i
 	o << "BEGIN_DESC\n" << title << ": a test flight from the hangar (creator mode), " << place[where] << ".\nEND_DESC\n\n"
 	  << "BEGIN_ENVIRONMENT\n  System Sol\n  Date MJD " << std::to_string (orbit ? ORBIT_MJD : HANGAR_MJD) << "\n" << scriptLine << "END_ENVIRONMENT\n\n"
 	  << "BEGIN_FOCUS\n  Ship " << cls << "\nEND_FOCUS\n\n"
-	  << "BEGIN_CAMERA\n  TARGET " << cls << "\n  MODE Extern\n  POS 2.60 " << VIEW_PHI << " 20.00\n  TRACKMODE TargetRelative\n  FOV 50.00\nEND_CAMERA\n\n"
+	  // [impl13] the user's choice: behind and above, looking along the path (Chase), the surface HUD
+	  // on (shown in the cockpit, F1) - not the top-down Locked view that hid the attitude
+	  << "BEGIN_CAMERA\n  TARGET " << cls << "\n  MODE Extern\n  POS 2.60 " << VIEW_PHI << " 20.00\n  TRACKMODE Chase\n  FOV 50.00\nEND_CAMERA\n\n"
+	  << "BEGIN_HUD\n  TYPE Surface\nEND_HUD\n\n"
 	  << FlightMfds () // [cockpit] (working MFDs: the last flight's, else Orbit and Surface)
 	  << "BEGIN_SHIPS\n";
 	// [stages] from the pad: on the launch stand, as the pad hangar shows it (StandHold.h: held until it lifts)

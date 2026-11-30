@@ -112,6 +112,9 @@ namespace creator {
 	/// main engines' gimbals while they burn (pitch and yaw)
 	struct Authority { double rcs[3] = { 0, 0, 0 }, gimbal[3] = { 0, 0, 0 }; };
 	Authority ComputeAuthority (const vdef::VesselDef &def, const vdef::AutoInertia &autoInertia = nullptr);
+	/// [impl13] On a launch pad the stand holds the ship until Space runs its first step: true when
+	/// that step drops nothing (it releases the stand, ignites, or there is no sequence); its label
+	bool PadFirstStepOk (const vdef::VesselDef &def, std::string *firstLabel = nullptr);
 	/// The definition's validation and the editor's own checks, errors first
 	std::vector<Check> RunChecks (const vdef::VesselDef &def, const vdef::AutoInertia &autoInertia = nullptr);
 

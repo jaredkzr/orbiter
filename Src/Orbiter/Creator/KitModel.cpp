@@ -434,7 +434,38 @@ namespace {
 			return old.contains (name) ? old[name] : json::array ();
 		};
 
-		// ---- the propellant stores: one per kind (a solid's case is its own), the attitude store
+		// ---- [impl13] the parts' islands: the parts reachable from each other without crossing a
+		// decoupler (a part that makes a joint). An engine feeds from the tanks of its island; a
+		// dropped island takes its propellant with it
+		std::map<std::string, std::string> islandOf; // part id -> its island (the first part found in it)
+		std::map<std::string, int> hops;              // (filled per engine: BFS distance in its island)
+		std::set<std::string> joints;
+		for (const KitPart &kp : kps) if (makes (kp).contains ("joint")) joints.insert (kp.p->id);
+		std::map<std::string, std::vector<std::string>> nbr;
+		for (const Part &p : def.parts) if (!p.parent.empty ()) nbr[p.id].push_back (p.parent), nbr[p.parent].push_back (p.id);
+		for (const Part &p : def.parts) {
+			if (islandOf.count (p.id) || joints.count (p.id)) continue;
+			std::vector<std::string> q{ p.id };
+			islandOf[p.id] = p.id;
+			for (size_t i = 0; i < q.size (); i++)
+				for (const std::string &n : nbr[q[i]])
+					if (!islandOf.count (n) && !joints.count (n)) islandOf[n] = p.id, q.push_back (n);
+		}
+		for (const std::string &j : joints) islandOf[j] = j; // (a decoupler: an island of its own)
+		auto island = [&](const std::string &part) { auto it = islandOf.find (part); return it == islandOf.end () ? part : it->second; };
+		// the parts of an island by their distance from one of them (an engine's feed order: farthest first)
+		auto distances = [&](const std::string &from) {
+			std::map<std::string, int> d{ { from, 0 } };
+			std::vector<std::string> q{ from };
+			for (size_t i = 0; i < q.size (); i++)
+				for (const std::string &n : nbr[q[i]])
+					if (!d.count (n) && !joints.count (n)) d[n] = d[q[i]] + 1, q.push_back (n);
+			return d;
+		};
+		(void)hops;
+
+		// ---- the propellant stores: [impl13] one per tank part (a solid's case is its own); the
+		// attitude store one per island (the pod's own and the blocks' and bottles' on it)
 		struct Store { std::string key, kind; double mass = 0; std::vector<std::string> from; };
 		std::vector<Store> stores;
 		auto give = [&](const std::string &key, const std::string &kind, double m, const std::string &part) {
@@ -449,12 +480,12 @@ namespace {
 				std::string kind = PropellantOf (kp);
 				double fill = Num (mk["tank"], "fill", 1.0);
 				double m = Num (kp.e["volumes"], "tank") * fill * cat.Density (kp.t->kit, kind);
-				std::string key = kind == "solid" ? "solid:" + kp.p->id : kind == "attitude" ? "attitude" : kind;
+				std::string key = kind == "solid" ? "solid:" + kp.p->id : kind == "attitude" ? "attitude:" + island (kp.p->id) : kind + ":" + kp.p->id;
 				give (key, kind, m, kp.p->id);
 			}
 			int jets = 0;
 			if (kp.e.contains ("thrusters")) for (const json &te : kp.e["thrusters"]) if (Str (te, "group") == "rcs") jets++;
-			if (jets) give ("attitude", "attitude", RCS_PER_JET * jets, kp.p->id);
+			if (jets) give ("attitude:" + island (kp.p->id), "attitude", RCS_PER_JET * jets, kp.p->id);
 		}
 		for (const Part &sp : def.parts) { // [shape-edit] a shape's inside tank: its volume between two stations
 			if (!sp.mirrorOf.empty ()) continue;
@@ -465,7 +496,7 @@ namespace {
 			std::string kind = Str (tk, "propellant");
 			if (kind.empty ()) kind = "kerosene";
 			double m = vol * Num (tk, "fill", 0.85) * cat.Density ("Stock", kind);
-			if (m > 0) give (kind == "solid" ? "solid:" + sp.id : kind == "attitude" ? "attitude" : kind, kind, m, sp.id);
+			if (m > 0) give (kind == "solid" ? "solid:" + sp.id : kind == "attitude" ? "attitude:" + island (sp.id) : kind + ":" + sp.id, kind, m, sp.id);
 		}
 		std::map<std::string, std::string> storeId; // key -> id
 		{
@@ -477,10 +508,10 @@ namespace {
 				m.e["id"] = "";
 				m.e["capacity"] = std::round (s.mass);
 				m.e["from"] = s.from;
-				if (s.key == "attitude") m.ids = { "rcs", "attitude" };
+				if (s.kind == "attitude") m.ids = { "rcs", "attitude", s.from[0] + "_rcs" };
 				else if (s.kind == "solid") m.ids = { s.from[0] + "_solid" };
-				else if (!mainGiven) { m.ids = { "main", s.kind }; mainGiven = true; }
-				else m.ids = { s.kind };
+				else if (!mainGiven) { m.ids = { "main", s.from[0] }; mainGiven = true; } // (the first keeps the old single store's id)
+				else m.ids = { s.from[0], s.from[0] + "_" + s.kind };
 				made.push_back (m);
 			}
 			Settle (made, oldList ("tanks"), D.frozen);
@@ -575,9 +606,27 @@ namespace {
 						m.e["isp"] = Rn (Num (fam, "ispVac") * G0, 10);
 						if (Num (fam, "ispSl") > 0) m.e["ispRef"] = Rn (Num (fam, "ispSl") * G0, 10);
 					}
-					std::string key = rcs ? "attitude" : fam.is_null () ? std::string () : Str (fam, "propellant");
-					if (key == "solid") key = "solid:" + kp.p->id;
-					if (storeId.count (key)) m.e["tank"] = storeId[key];
+					// [impl13] fed from the stores of its kind in its island, the farthest first (the one
+					// beside the engine last); none there: the first of its kind anywhere (as before)
+					std::string kind = rcs ? "attitude" : fam.is_null () ? std::string () : Str (fam, "propellant");
+					std::vector<std::string> feed;
+					if (kind == "solid") { if (storeId.count ("solid:" + kp.p->id)) feed.push_back (storeId["solid:" + kp.p->id]); }
+					else if (kind == "attitude") { if (storeId.count ("attitude:" + island (kp.p->id))) feed.push_back (storeId["attitude:" + island (kp.p->id)]); }
+					else if (!kind.empty ()) {
+						std::map<std::string, int> d = distances (kp.p->id);
+						std::vector<std::pair<int, std::string>> near;
+						for (const Store &st : stores) {
+							if (st.kind != kind) continue;
+							int best = -1;
+							for (const std::string &f : st.from) if (d.count (f)) best = std::max (best, d[f]);
+							if (best >= 0) near.push_back ({ -best, storeId[st.key] });
+						}
+						std::stable_sort (near.begin (), near.end (), [](const auto &a, const auto &b) { return a.first < b.first; });
+						for (auto &x : near) feed.push_back (x.second);
+						if (feed.empty ()) for (const Store &st : stores) if (st.kind == kind) { feed.push_back (storeId[st.key]); break; }
+					}
+					if (!feed.empty ()) m.e["tank"] = feed[0];
+					if (feed.size () > 1) m.e["feed"] = feed;
 					double w = 2 * ExitRadius (kp.e, te);
 					m.e["exhausts"] = json::array ({ json{ { "length", Rn (EXHAUST_LENGTH * w, 1e3) }, { "width", Rn (w, 1e3) } } });
 					std::string plume = rcs ? "rcs" : Str (mt, "plume");
@@ -867,7 +916,7 @@ namespace {
 					Made m;
 					m.e = json::object ();
 					m.e["id"] = "";
-					for (const char *k : { "label", "key", "enabledWhen", "event" }) if (ma.contains (k)) m.e[k] = ma[k];
+					for (const char *k : { "label", "key", "enabledWhen", "event", "arm" }) if (ma.contains (k)) m.e[k] = ma[k]; // [impl13] arm
 					m.e["do"] = json::array ();
 					m.e["from"] = json::array ();
 					m.ids = { aid };
@@ -973,11 +1022,11 @@ namespace {
 	{
 		static const std::map<std::string, std::set<std::string>> vocab = {
 			{ "tanks", { "capacity" } },
-			{ "thrusters", { "part", "pos", "dir", "thrust", "isp", "ispRef", "minLevel", "tank", "exhausts", "plume", "gimbal" } }, // [m2a] minLevel
+			{ "thrusters", { "part", "pos", "dir", "thrust", "isp", "ispRef", "minLevel", "tank", "feed", "exhausts", "plume", "gimbal" } }, // [m2a] minLevel [impl13] feed
 			{ "lights", { "part", "type", "pos", "on", "dir", "umbra", "penumbra", "range", "diffuse", "colour", "size" } },
 			{ "docks", { "part", "pos", "dir", "rot", "ids" } },
 			{ "animations", { "components", "initial", "start", "duration", "sound", "soundLevel", "loop", "legacyKey" } },
-			{ "actions", { "label", "key", "do", "enabledWhen", "event" } },
+			{ "actions", { "label", "key", "do", "enabledWhen", "event", "arm" } }, // [impl13] arm
 			{ "sets", { "when", "points" } },
 			{ "camera", { "part", "pos", "dir" } } };
 		auto it = vocab.find (list);

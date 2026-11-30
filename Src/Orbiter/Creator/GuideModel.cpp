@@ -90,6 +90,17 @@ std::vector<Step> Steps (const VesselDef &def, const kit::Catalogue *cat, const 
 			add ("stages", "Set up the stages",
 				"The stages are made from the decouplers and the sequence from them. Read it in Stages, then Run the sequence in the orbit "
 				"hangar to watch the pieces part.", STAGES, sequence);
+		bool drops = false; // [impl13] (a sequence that drops something: on a pad its first step must not)
+		if (sequence) for (const json &st : def.extra["sequence"]) {
+			json d = st.is_object () ? st.value ("do", json ()) : json ();
+			if (d.is_object ()) d = json::array ({ d });
+			if (d.is_array ()) for (const json &e : d) if (e.is_object () && (e.contains ("jettison") || e.contains ("separate"))) drops = true;
+		}
+		if (drops)
+			add ("release", "Let go of the launch stand",
+				"On the launch pad the stand holds the rocket until Space runs the first step: that step must release the stand "
+				"or light the engines, not drop a stage (Checks: Fix it adds a release step). Then the next Space runs the rest.",
+				STAGES, PadFirstStepOk (def));
 	} else {
 		add ("engines", "Engines and a tank",
 			"In Systems: thrusters on the mesh (Place on mesh), a tank they burn from, and the main group. Checks' Fix it does some of it.",

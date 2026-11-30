@@ -97,6 +97,18 @@ local function main()
 	check("top", top > 12000, string.format("the pod coasted up to %.0f m", top))
 	space()
 	check("step chute", R:get_channel("stage:step") == 4, "Space ran the parachute step")
+	-- [impl13] the step arms the chute: it opens by itself once below 180 m/s and 5 km over the ground
+	proc.wait_simdt(2)
+	check("armed", R:get_channel("anim:deploy") == 0 and R:get_altitude(ALTMODE.GROUND) > 5000,
+		string.format("still packed at %.0f m (armed): canopy %.2f", R:get_altitude(ALTMODE.GROUND), R:get_channel("anim:deploy")))
+	local ta = oapi.get_simtime()
+	local openAlt, openSpd
+	while oapi.get_simtime() - ta < 600 and R:get_channel("anim:deploy") == 0 do
+		openAlt, openSpd = R:get_altitude(ALTMODE.GROUND), R:get_airspeed()
+		proc.wait_frames(1)
+	end
+	check("opened", R:get_channel("anim:deploy") > 0 and openAlt and openAlt <= 5050 and openSpd < 181,
+		string.format("it opened by itself at %.0f m and %.0f m/s", openAlt or -1, openSpd or -1))
 	proc.wait_simdt(15)
 	local a1 = R:get_altitude()
 	proc.wait_simdt(10)

@@ -476,6 +476,27 @@ namespace {
 			ImGui::Dummy (ImVec2(0, 0));
 			ImGui::PopID ();
 		}
+		// [impl13] a ship of one vessel whose steps drop parts: its stages are those steps; the
+		// delta-v of each stretch (each tank its own store: what is dropped takes its propellant)
+		if (!m.Staged () && m.burn.dvBySegment.size () == m.steps.size () + 1 && m.steps.size () > 0) {
+			bool drops = false;
+			for (const auto &st : m.steps) for (const auto &e : st.effects) if (e.op == "jettison") drops = true;
+			if (drops) {
+				ui::SectionHeader ("Between the steps");
+				for (size_t k = 0; k <= m.steps.size (); k++) {
+					if (m.burn.dvBySegment[k] <= 0.5) continue;
+					std::string lab = k < m.steps.size () ? "Until \"" + (m.steps[k].label.empty () ? m.steps[k].id : m.steps[k].label) + "\""
+						: "After the last step";
+					ui::PushFont (f.medium, ui::SIZE_SMALL);
+					ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::TEXT_DIM));
+					ImGui::TextUnformatted (lab.c_str ());
+					ImGui::PopStyleColor ();
+					ui::PopFont ();
+					ImGui::SameLine (ui::Px (200));
+					Mono (Dv (m.burn.dvBySegment[k]).c_str (), ui::TEXT, ui::SIZE_BODY - 1);
+				}
+			}
+		}
 		ui::ScrollFade ();
 		ImGui::EndChild ();
 

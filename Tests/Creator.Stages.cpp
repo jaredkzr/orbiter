@@ -304,3 +304,45 @@ TEST_CASE ("Parts by kind and position, a decoupler's drop in one pick, steps na
 	none.effects[0].op = "jettison";
 	CHECK (StepName (m, none) == "New step");         // (nothing ticked yet)
 }
+
+// [impl13] One store per tank: the paper burn of the playtest's rocket (Tests/Kit/KitBoosters:
+// four solids and a core engine fed from three tanks in turn) against a hand calculation. The
+// boosters burn with the core until they are spent; the Stage key then drops them (their engines
+// spent: as a pilot does) and the core burns on alone until its three tanks are dry; then the core
+// is dropped. The delta-v of each stretch between the steps, and the propellant left at the end:
+// the pod's own RCS store only (the dropped tanks took theirs)
+TEST_CASE ("Delta-v per stage of a ship of one vessel, one store per tank", "[stages][impl13]")
+{
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> fd;
+	REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitBoosters/vessel.def", d, fd));
+	vdef::VesselDef r = vdef::Resolved (d);
+	const vdef::Thruster *sol = r.FindThruster ("solid2_main"), *core = r.FindThruster ("engine_main");
+	REQUIRE (sol);
+	REQUIRE (core);
+	double ms = sol->thrust / sol->isp, mc = core->thrust / core->isp;
+	double fuel = 0, solidCap = r.FindTank ("solid2_solid")->capacity, coreCap = 0;
+	for (const auto &t : r.tanks) fuel += t.capacity * t.initial;
+	for (const char *t : { "main", "tank2", "tank3" }) coreCap += r.FindTank (t)->capacity;
+	double M0 = vdef::ComputeMassProps (r).mass + fuel;
+	// stretch 1: four solids and the core, until the solids are spent
+	double t1 = solidCap / ms;
+	double M1 = M0 - (4 * ms + mc) * t1;
+	double dv1 = (4 * sol->thrust + core->thrust) / (4 * ms + mc) * std::log (M0 / M1);
+	// the boosters and their decouplers dropped (dry)
+	double drop = 0;
+	for (const char *p : { "solid", "solid2", "solid3", "solid4", "decoupler", "decoupler2", "decoupler3", "decoupler4" }) drop += vdef::DataOf (r, *r.FindPart (p)).mass;
+	double M2 = M1 - drop;
+	// stretch 2: the core alone, its three tanks in turn, dry
+	double left = coreCap - mc * t1;
+	REQUIRE (left > 0);
+	double dv2 = core->isp * std::log (M2 / (M2 - left));
+	Model m = Build (d, {});
+	REQUIRE (m.burn.dvBySegment.size () == 3);
+	CHECK_THAT (m.burn.dvBySegment[0], WithinRel (dv1, 1e-6));
+	CHECK_THAT (m.burn.dvBySegment[1], WithinRel (dv2, 1e-6));
+	CHECK_THAT (m.burn.dvBySegment[2], WithinAbs (0.0, 1e-9));
+	CHECK_THAT (m.burn.dvVac, WithinRel (dv1 + dv2, 1e-6));
+	CHECK (m.burn.stepT[0] > 0);
+	CHECK_THAT (m.burn.stepT[0], WithinRel (t1, 1e-6));
+}

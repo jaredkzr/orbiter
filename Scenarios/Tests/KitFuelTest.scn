@@ -1,0 +1,39 @@
+BEGIN_DESC
+One store per tank: the core engine draws its tanks in turn, dropped tanks and boosters take their propellant with them, the pod keeps its own
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>One propellant store per tank</h1>
+[impl13] The acceptance playtest's rocket fed three tanks from one store:
+dropped, the tanks left 4.6 t of propellant on the pod. KitBoosters
+(Tests/Kit/KitBoosters), each tank its own store, the core engine fed
+from the three in turn: it burns the top tank first, then the next; the
+boosters dropped with propellant in them take it with them; after the
+core is dropped the pod has its RCS propellant and nothing else.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/KitFuelTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship B
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET B
+  MODE Extern
+  POS 5 20 -90
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+B:KitBoosters
+  STATUS Landed Earth
+  POS -80.6000 28.5000
+  HEADING 90.00
+END
+END_SHIPS

@@ -450,7 +450,7 @@
         "area": 0.636
       },
       "structure": {
-        "loadFactor": 6.0
+        "strength": 600000.0
       },
       "kit": {
         "type": "Stock/parachute",
@@ -3189,8 +3189,13 @@
     },
     {
       "id": "main",
-      "capacity": 23280.0,
-      "from": ["tank", "tank2", "tank3"]
+      "capacity": 7760.0,
+      "from": ["tank"]
+    },
+    {
+      "id": "tank2",
+      "capacity": 7760.0,
+      "from": ["tank2"]
     },
     {
       "id": "solid_solid",
@@ -3211,6 +3216,11 @@
       "id": "solid4_solid",
       "capacity": 17462.0,
       "from": ["solid4"]
+    },
+    {
+      "id": "tank3",
+      "capacity": 7760.0,
+      "from": ["tank3"]
     }
   ],
   "thrusters": [
@@ -3537,6 +3547,7 @@
           "width": 1.477
         }
       ],
+      "feed": ["main", "tank2", "tank3"],
       "from": "engine",
       "gimbal": {
         "range": 4,
@@ -3889,7 +3900,7 @@
         "id": "parachute_chute",
         "part": "parachute",
         "factor": 471.2,
-        "ref": [0.0, 0.0, 7.0],
+        "ref": [0.0, 0.0, 0.6],
         "channel": "anim:deploy",
         "from": "parachute",
         "generated": "kit"
@@ -3947,7 +3958,7 @@
       "id": "deploy",
       "initial": 1.0,
       "start": 0.0,
-      "duration": 4.0,
+      "duration": 8.0,
       "components": [
         {
           "id": "parachute_cover",
@@ -3990,6 +4001,10 @@
         "value": 1.0
       },
       "event": "CHUTE",
+      "arm": {
+        "speed": 180,
+        "alt": 5000
+      },
       "from": ["parachute"]
     }
   ],

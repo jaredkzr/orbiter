@@ -139,6 +139,7 @@ public:
 			if (l > 0.0 && l < m.second) SetThrusterLevel(m.first, m.second);
 		}
 		UpdatePartDrag(); // [aero]
+		UpdateFeeds(); // [impl13]
 		if (logic) logic->PreStep(simt, simdt, mjd);
 	}
 	int clbkNavProcess (int mode) override { return logic ? logic->NavProcess(mode) : mode; }
@@ -204,6 +205,11 @@ private:
 	std::map<std::string, PROPELLANT_HANDLE> tankH;
 	std::map<std::string, THRUSTER_HANDLE> thrusterH;
 	std::vector<std::pair<THRUSTER_HANDLE, double>> minLevel; // [m2a] (thrusters.minLevel)
+	struct TankParts { PROPELLANT_HANDLE h; std::vector<int> parts; std::string id; };
+	std::vector<TankParts> tankParts;  // [impl13] the parts each store is in (by the definition's part index)
+	std::vector<std::pair<THRUSTER_HANDLE, std::vector<PROPELLANT_HANDLE>>> feeds; // [impl13] (thrusters' "feed")
+	bool TankGone (PROPELLANT_HANDLE h) const;
+	void UpdateFeeds ();
 	std::map<std::string, UINT> animIdx;
 	std::map<std::string, AIRFOILHANDLE> airfoilH;
 	std::map<std::string, CTRLSURFHANDLE> surfaceH;
@@ -308,6 +314,17 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	// ---- tanks
 	for (const Tank &t : def.tanks)
 		tankH[t.id] = CreatePropellantResource(t.capacity, t.capacity * t.initial, t.efficiency);
+	// [impl13] the parts a store is in ("from": a kit tank's part; the attitude store's parts):
+	// when they are all gone (jettisoned, broken off), its propellant went with them
+	for (const Tank &t : def.tanks) {
+		auto f = t.extra.find("from");
+		if (f == t.extra.end()) continue;
+		std::vector<int> parts;
+		if (f->is_string()) parts.push_back(PartIndex(f->get<std::string>()));
+		else if (f->is_array()) for (const auto &x : *f) if (x.is_string()) parts.push_back(PartIndex(x.get<std::string>()));
+		parts.erase(std::remove(parts.begin(), parts.end(), -1), parts.end());
+		if (!parts.empty()) tankParts.push_back({ tankH[t.id], parts, t.id });
+	}
 
 	// ---- thrusters, their flames and streams
 	for (const Thruster &t : def.thrusters) {
@@ -317,6 +334,14 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 			: CreateThruster(P(t.pos), Unit(t.dir), t.thrust, ph, t.isp);
 		thrusterH[t.id] = th;
 		if (t.minLevel > 0) minLevel.push_back({ th, t.minLevel }); // [m2a]
+		{ // [impl13] "feed": the tanks it draws from in turn (the first not empty, nor gone)
+			auto f = t.extra.find("feed");
+			if (f != t.extra.end() && f->is_array() && f->size() > 1) {
+				std::vector<PROPELLANT_HANDLE> l;
+				for (const auto &x : *f) if (x.is_string() && tankH.count(x.get<std::string>())) l.push_back(tankH[x.get<std::string>()]);
+				if (l.size() > 1) feeds.push_back({ th, l });
+			}
+		}
 		for (const Exhaust &e : t.exhausts) {
 			EXHAUSTSPEC es;
 			memset(&es, 0, sizeof(es));
@@ -657,6 +682,27 @@ void GenericVessel::UpdatePartDrag ()
 	LOGOUT("Vessel %s: the parts' drag (cw x area) %.3f m^2 of %.3f, shielded along the axis (%d ships docked)", GetName(), front, all, (int)set.size() - 1);
 }
 
+bool GenericVessel::TankGone (PROPELLANT_HANDLE h) const
+{
+	for (const TankParts &tp : tankParts) {
+		if (tp.h != h) continue;
+		for (int p : tp.parts) if (p >= (int)partLost.size() || !partLost[p]) return false;
+		return true;
+	}
+	return false;
+}
+
+// [impl13] a thruster drawing from several tanks in turn: from the first not empty, nor gone
+void GenericVessel::UpdateFeeds ()
+{
+	for (const auto &f : feeds) {
+		PROPELLANT_HANDLE cur = GetThrusterResource(f.first);
+		if (cur && GetPropellantMass(cur) > 0 && !TankGone(cur)) continue;
+		for (PROPELLANT_HANDLE h : f.second)
+			if (GetPropellantMass(h) > 0 && !TankGone(h)) { if (h != cur) SetThrusterResource(f.first, h); break; }
+	}
+}
+
 void GenericVessel::PartLost (int part)
 {
 	const std::string &id = def.parts[part].id;
@@ -677,6 +723,13 @@ void GenericVessel::PartLost (int part)
 	}
 	for (size_t i = 0; i < def.aero.dragElements.size() && i < dragValue.size(); i++)
 		if (i < dragPart.size() && dragPart[i] == part) dragValue[i] = 0.0;
+	// [impl13] a store whose parts have all gone: its propellant went with them
+	for (const TankParts &tp : tankParts) {
+		if (std::find(tp.parts.begin(), tp.parts.end(), part) == tp.parts.end() || !TankGone(tp.h)) continue;
+		double m = GetPropellantMass(tp.h);
+		if (m > 0) LOGOUT("Vessel %s: tank %s went with its part (%.0f kg of propellant)", GetName(), tp.id.c_str(), m);
+		SetPropellantMass(tp.h, 0.0);
+	}
 	for (const vdef::Dock &d : def.docks) {
 		if (!on(owners.docks, d.id)) continue;
 		auto h = dockH.find(d.id);
@@ -895,6 +948,12 @@ bool RunAction (OBJHANDLE hVessel, const char *id)
 {
 	Behaviour *b = Of(hVessel);
 	return b && id && b->RunAction(id);
+}
+
+std::vector<std::string> ArmedActions (OBJHANDLE hVessel)
+{
+	Behaviour *b = Of(hVessel);
+	return b ? b->ArmedWords() : std::vector<std::string>();
 }
 
 bool KeyHelp (OBJHANDLE hVessel, std::vector<std::pair<std::string, std::string>> &rows)

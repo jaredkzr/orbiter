@@ -79,6 +79,9 @@ public:
 	// run an action as if its key were pressed (enabledWhen applies): false
 	// if there is no such action or it is not enabled now
 	bool RunAction (const std::string &id);
+	// [impl13] the actions armed and waiting, in words ("Deploy parachute: armed, opens below
+	// 180 m/s and 5 km")
+	std::vector<std::string> ArmedWords () const;
 
 	// the key sheet: label, keys ("Ctrl+B  B")
 	std::vector<std::pair<std::string, std::string>> KeyHelp () const;
@@ -140,9 +143,18 @@ private:
 		const vdef::Action *def = nullptr;
 		std::vector<vdef::Key> keys;
 		Bound enabled;
+		// [impl13] "arm": {"speed": v, "alt": h}: its key or a step only arms it; it runs by itself
+		// once the airspeed is below v [m/s] and the height over the ground below h [m] (a parachute)
+		double armSpeed = 0, armAlt = 0;
+		bool armed = false;
+		bool Arms () const { return armSpeed > 0 || armAlt > 0; }
 	};
 	// resolve the effects to values, apply them, record them
 	void Run (const Act &a);
+	// [impl13] a key's, a step's or a panel's: run, or arm an action that waits for safe conditions
+	void Trigger (Act &a);
+	bool Safe (const Act &a) const;
+	static std::string ArmedWords (const Act &a);
 	void Apply (const vdef::ActionEffect &e, double v);
 	double Resolve (const vdef::ActionEffect &e);
 	THGROUP_HANDLE Group (const std::string &name) const;

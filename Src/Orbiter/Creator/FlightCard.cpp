@@ -194,6 +194,17 @@ void CardDlg::Display ()
 			ui::PopFont ();
 		}
 	}
+	// [impl13] actions armed, waiting for safe conditions (the parachute)
+	for (const auto &a : L.armed) {
+		ImGui::Dummy (ImVec2(0, ui::Px (2)));
+		ui::PushFont (f.medium, ui::SIZE_SMALL + 0.5f);
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::CAUTION));
+		ImGui::PushTextWrapPos (right);
+		ImGui::TextUnformatted ((std::string (ICON_LC_UMBRELLA "  ") + a).c_str ());
+		ImGui::PopTextWrapPos ();
+		ImGui::PopStyleColor ();
+		ui::PopFont ();
+	}
 	// Start over, Back to the hangar
 	ImGui::Dummy (ImVec2(0, ui::Px (6)));
 	float bw = (right - ImGui::GetCursorPosX () - ui::Px (10)) * 0.5f, bh = ImGui::GetFrameHeight () * 1.3f;

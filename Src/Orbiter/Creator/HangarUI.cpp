@@ -543,6 +543,18 @@ void HangarDlg::DrawFly ()
 		uianchor::SetItem ((std::string ("hangar.fly.") + st[i][1]).c_str());
 		ImGui::PopID ();
 	}
+	if (flyWhere == 2 || (flyWhere == 0 && h.env == PAD)) { // [impl13] (the stand: said before the flight, not found out on it)
+		std::string first;
+		bool ok = PadFirstStepOk (h.doc.def, &first);
+		ImGui::Dummy (ImVec2(0, ui::Px (4)));
+		ImGui::PushTextWrapPos (w - ui::Px (20)); // (the window sizes itself: wrapped at its width)
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ok ? ui::TEXT_DIM : ui::CAUTION));
+		if (first.empty ()) ImGui::TextUnformatted (ICON_LC_ROCKET "  On the pad the launch stand holds it until its thrust passes its weight: open the throttle (Ctrl+Num+) to lift off.");
+		else if (ok) ImGui::Text (ICON_LC_ROCKET "  On the pad the launch stand holds it: Space (the first step, \"%s\") lets it go, then the throttle (Ctrl+Num+) lifts it off.", first.c_str ());
+		else ImGui::Text (ICON_LC_TRIANGLE_ALERT "  On the pad the launch stand holds it until Space - but Space's first step is \"%s\": it runs on the pad. Checks: Fix it adds a release step first.", first.c_str ());
+		ImGui::PopStyleColor ();
+		ImGui::PopTextWrapPos ();
+	}
 	ui::SectionHeader ("Fuel");
 	ui::Slider ("##fuel", &flyFuel, 0, 100, "%.0f %%");
 	ui::Toggle ("Back to the hangar when the flight ends", &h.backToHangar);

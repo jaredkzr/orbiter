@@ -234,3 +234,42 @@ TEST_CASE ("Figures count auto-inertia solids and part frames", "[Creator][m0]")
 	CHECK_THAT (real.cot[2], WithinAbs (0.0, 1e-9));           // (the thruster: tank's frame, z 2 - 2)
 	CHECK_THAT (real.cotOffset, WithinAbs (0.0, 1e-9));        // (on the axis)
 }
+
+// [impl13] The acceptance playtest's checks: a rocket standing on its base was said to tip over;
+// developer notes shown at the Guided level; a first step that drops boosters on the pad
+TEST_CASE ("Checks for a rocket: its base, the Guided words, the first step on the pad", "[creator][impl13]")
+{
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitBoosters/vessel.def", d, f));
+	std::vector<Check> c = RunChecks (d);
+	auto has = [&](const std::string &s) { for (const auto &x : c) if (x.text.find (s) != std::string::npos) return &x; return (const Check *)nullptr; };
+	CHECK (!has ("tips over"));           // (it stands on three points across its axis: the CG over them)
+	// the root part's note: the Full level's only
+	const Check *root = has ("root part has no joint");
+	if (root) CHECK (root->dev);
+	for (const auto &x : c) if (!x.dev) CHECK (!x.guided.empty ());
+	// how fast it turns, in words
+	const Check *turn = has ("quarter turn");
+	REQUIRE (turn);
+	CHECK (turn->guided.find ("roll") != std::string::npos);
+	Authority a = ComputeAuthority (d);
+	CHECK (a.rcs[0] > 0);
+	CHECK (a.rcs[2] > 0);
+	CHECK (a.gimbal[0] > 0);
+	// its first step drops the boosters: on a pad Space would drop them there
+	std::string first;
+	CHECK (!PadFirstStepOk (d, &first));
+	CHECK (first == "Drop the boosters");
+	const Check *pad = has ("launch pad");
+	REQUIRE (pad);
+	CHECK (pad->fix == "release-step");
+	// a first step that releases the stand: no check
+	d.extra["sequence"].insert (d.extra["sequence"].begin (), vdef::json{ { "id", "release" }, { "label", "Release from the stand" }, { "do", { { "release", "stand" } } } });
+	CHECK (PadFirstStepOk (d));
+	std::vector<vdef::Finding> v;
+	vdef::Validate (d, v);
+	for (const auto &x : v) CHECK (x.level != vdef::Finding::ERROR);
+	c = RunChecks (d);
+	CHECK (!has ("launch pad"));
+}
