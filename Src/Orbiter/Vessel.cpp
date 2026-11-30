@@ -7827,8 +7827,9 @@ int VESSEL::GetFlightModel () const
 
 int VESSEL::GetDamageModel () const
 {
-	int d = g_pOrbiter->Cfg()->CfgLogicPrm.DamageSetting;
-	return d ? d : structure::DamageEnabled() ? 1 : 0; // (ORBITER_DAMAGE=1: tests)
+	// the configuration's DamageModel, unless ORBITER_DAMAGE=0 or 1 says otherwise (tests run with the damage
+	// model as they say, whatever the build's Orbiter.cfg has)
+	return structure::DamageEnabled() ? 1 : 0;
 }
 
 bool VESSEL::GetEnableFocus () const
