@@ -279,6 +279,7 @@ void VulkanClient::clbkCloseSession (bool fastclose)
 		ctx.WaitIdle ();
 	}
 	scene.reset();
+	if (postfx) postfx->SessionEnd (); // (the sets of the scene's images: a hangar <-> flight round trip each made new ones)
 }
 
 void VulkanClient::clbkDestroyRenderWindow (bool fastclose)

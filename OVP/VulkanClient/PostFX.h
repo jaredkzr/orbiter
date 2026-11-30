@@ -20,6 +20,9 @@ public:
 	/// Tone-map an HDR image of the scene (the scene image, or the temporal
 	/// anti-aliasing output) into the backbuffer (within a frame)
 	void Apply (VkImageView input, VkExtent2D inputSize);
+	/// the session's images are gone (the scene closed): the sets made for
+	/// them go too; made again for the next session's at its first Apply
+	void SessionEnd ();
 
 	float exposure = 1.0f;
 	float bloomStrength = 0.2f;
@@ -107,6 +110,7 @@ private:
 	VkDescriptorSet meterSet = VK_NULL_HANDLE, stateSet = VK_NULL_HANDLE;
 	double lastMeterTime = -1.0;
 	uint32_t generation = ~0u; // swapchain generation the targets were made for
+	uint32_t setsMade = 0;     // sets allocated from the pool since its reset
 };
 
 #endif // !__POSTFX_H

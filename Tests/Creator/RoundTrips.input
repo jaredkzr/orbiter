@@ -1,0 +1,89 @@
+# [impl13] Hangar <-> flight round trips (the acceptance playtest's crash: the Vulkan client's
+# post-processing descriptor pool ran out after a few trips - each session's scene images took new
+# sets, never freed - and Orbiter died in the hangar, PostFX::AllocSet from Orbiter::RunHangar).
+# The Flights workbench's ship (FlightsFixture.py: two canned flights) is flown "Here, as it stands"
+# and brought back from the test-flight card eight times.
+timeout 120
+waitfor @hangar.fly
+wait 30
+# trip 1: flight 3
+click @hangar.fly
+waitfor "@hangar.fly.Here, as it stands"
+click "@hangar.fly.Here, as it stands"
+click @hangar.fly.go
+waitfor @flightcard.hangar
+wait 20
+click @flightcard.hangar
+waitfor @hangar.save
+wait 10
+# trip 2: flight 4
+click @hangar.fly
+waitfor "@hangar.fly.Here, as it stands"
+click "@hangar.fly.Here, as it stands"
+click @hangar.fly.go
+waitfor @flightcard.hangar
+wait 20
+click @flightcard.hangar
+waitfor @hangar.save
+wait 10
+# trip 3: flight 5
+click @hangar.fly
+waitfor "@hangar.fly.Here, as it stands"
+click "@hangar.fly.Here, as it stands"
+click @hangar.fly.go
+waitfor @flightcard.hangar
+wait 20
+click @flightcard.hangar
+waitfor @hangar.save
+wait 10
+# trip 4: flight 6
+click @hangar.fly
+waitfor "@hangar.fly.Here, as it stands"
+click "@hangar.fly.Here, as it stands"
+click @hangar.fly.go
+waitfor @flightcard.hangar
+wait 20
+click @flightcard.hangar
+waitfor @hangar.save
+wait 10
+# trip 5: flight 7
+click @hangar.fly
+waitfor "@hangar.fly.Here, as it stands"
+click "@hangar.fly.Here, as it stands"
+click @hangar.fly.go
+waitfor @flightcard.hangar
+wait 20
+click @flightcard.hangar
+waitfor @hangar.save
+wait 10
+# trip 6: flight 8
+click @hangar.fly
+waitfor "@hangar.fly.Here, as it stands"
+click "@hangar.fly.Here, as it stands"
+click @hangar.fly.go
+waitfor @flightcard.hangar
+wait 20
+click @flightcard.hangar
+waitfor @hangar.save
+wait 10
+# trip 7: flight 9
+click @hangar.fly
+waitfor "@hangar.fly.Here, as it stands"
+click "@hangar.fly.Here, as it stands"
+click @hangar.fly.go
+waitfor @flightcard.hangar
+wait 20
+click @flightcard.hangar
+waitfor @hangar.save
+wait 10
+# trip 8: flight 10
+click @hangar.fly
+waitfor "@hangar.fly.Here, as it stands"
+click "@hangar.fly.Here, as it stands"
+click @hangar.fly.go
+waitfor @flightcard.hangar
+wait 20
+click @flightcard.hangar
+waitfor @hangar.save
+wait 10
+exit

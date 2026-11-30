@@ -20,6 +20,7 @@
 namespace {
 	const VkFormat BLOOM_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
 	constexpr uint32_t MAX_SETS = 32;
+	constexpr uint32_t MAX_STORAGE = 2 * MAX_SETS; // (the meter sets' histogram and state, the state set)
 	constexpr uint32_t HIST_BINS = 256; // as in exposure.glsl
 
 	// auto-exposure parameters (see adapt.comp)
@@ -67,7 +68,7 @@ bool PostFX::Init (vkc::Context *c)
 	lci.pBindings = &b;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &setLayout));
 
-	VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, MAX_SETS }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 } };
+	VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, MAX_SETS }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, MAX_STORAGE } };
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 	pci.maxSets = MAX_SETS;
 	pci.poolSizeCount = 2;
@@ -239,6 +240,7 @@ VkDescriptorSet PostFX::AllocSet (VkImageView view)
 	dai.descriptorSetCount = 1;
 	dai.pSetLayouts = &setLayout;
 	VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, &set));
+	setsMade++;
 	VkDescriptorImageInfo dii{ sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 	VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
 	wr.dstSet = set;
@@ -288,6 +290,7 @@ void PostFX::CreateTargets ()
 	dai.descriptorSetCount = 1;
 	dai.pSetLayouts = &stateSetLayout;
 	VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, &stateSet));
+	setsMade++;
 	VkDescriptorBufferInfo sbi{ stateBuf.buffer, 0, VK_WHOLE_SIZE };
 	VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
 	wr.dstSet = stateSet, wr.dstBinding = 0, wr.descriptorCount = 1;
@@ -301,6 +304,7 @@ void PostFX::DestroyTargets ()
 	if (generation == ~0u) return;
 	ctx->WaitIdle ();
 	vkResetDescriptorPool (ctx->device, pool, 0);
+	setsMade = 0;
 	for (auto &l : levels) {
 		ctx->DestroyImage (l.img);
 		l.set = VK_NULL_HANDLE;
@@ -311,6 +315,11 @@ void PostFX::DestroyTargets ()
 	relSet = prepassSet = VK_NULL_HANDLE, prepassView = VK_NULL_HANDLE;
 	inputs.clear();
 	generation = ~0u;
+}
+
+void PostFX::SessionEnd ()
+{
+	DestroyTargets ();
 }
 
 void PostFX::SelectInput (VkImageView view)
@@ -326,6 +335,7 @@ void PostFX::SelectInput (VkImageView view)
 	dai.descriptorSetCount = 1;
 	dai.pSetLayouts = &meterSetLayout;
 	VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, &in.meter));
+	setsMade++;
 	VkDescriptorImageInfo dii{ sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 	VkDescriptorBufferInfo hbi{ histBuf.buffer, 0, VK_WHOLE_SIZE }, sbi{ stateBuf.buffer, 0, VK_WHOLE_SIZE };
 	VkWriteDescriptorSet wr[3]{};
@@ -350,7 +360,11 @@ void PostFX::Pass (VkPipeline pipe, VkPipelineLayout pl, VkDescriptorSet src, co
 void PostFX::Apply (VkImageView input, VkExtent2D inputSize)
 {
 	if (!ctx->InFrame()) return;
-	if (generation != ctx->SwapchainGeneration()) {
+	// (made again for a new swapchain; and before the pool runs out: each new
+	// input image - a scene's, a history's, a prepass's - takes sets of its
+	// own, and the pool cannot free one by one. Here, before this frame binds
+	// any of them)
+	if (generation != ctx->SwapchainGeneration() || setsMade + 4 > MAX_SETS) {
 		DestroyTargets ();
 		CreateTargets ();
 	}

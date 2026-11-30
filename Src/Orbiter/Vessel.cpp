@@ -4226,6 +4226,7 @@ void Vessel::UpdateBodyForces ()
 	// (damage model: the forces on each part in the step, for the loads of
 	// the joints)
 	loads_on = !destroyed && !supervessel && !attach && fstatus == FLIGHTSTATUS_FREEFLIGHT && structure::DamageEnabled();
+	step_groundspd = sp.groundspd; // [impl13] (before the step: what an impact in it is named by)
 	if (reldrive.on && reldrive.accel != 0.0) bForceActive = true; // (the ideal drive: a landed vessel takes off)
 	if (loads_on) {
 		size_t np = Structure().Parts().size();
@@ -5581,6 +5582,9 @@ void Vessel::ContactsResolved (const std::vector<contact::Point> &pts, int index
 		Vector rv (tmul (s0->R, r));
 		int part = sm.PartAt (rv);
 		if (part < 0 || part >= (int)part_Fc.size()) continue;
+		// [impl13] (a point where a part has gone - the cells of a jettisoned tank under the pod -
+		// is on the part it hung from: the forces on lost parts were left out of the loads)
+		while (!part_lost.empty () && PartLost (part) && sm.Parts()[part].parent >= 0) part = sm.Parts()[part].parent;
 		part_Fc[part] += F;
 		contact_tau += crossp (F, rv - dmg.cg);
 		// (what it touched: its velocity there before the step)
@@ -5603,6 +5607,25 @@ void Vessel::ContactsResolved (const std::vector<contact::Point> &pts, int index
 }
 
 namespace { const double HIT_REPORT_SPEED = 0.5; } // [m/s] a blow named as such in break-up messages
+
+std::string Vessel::ImpactWords (double g, bool contact, double hit, const char *part, double over) const
+{
+	// [impl13] a break-up in words: the ground hit (most of the force the contacts', none of them
+	// another vessel's: those name their closing speed), a blow, or the load
+	char cbuf[192];
+	if (contact && hit <= HIT_REPORT_SPEED) {
+		snprintf (cbuf, sizeof (cbuf), "hit the ground at %0.0f m/s (%0.0f g)", std::max (step_groundspd, sp.groundspd), g);
+	} else if (!contact && water.wet && g >= 10.0) {
+		snprintf (cbuf, sizeof (cbuf), "hit the water at %0.0f m/s (%0.0f g)", water.entrySpeed > 0.0 ? water.entrySpeed : std::max (step_groundspd, sp.groundspd), g);
+	} else if (hit > HIT_REPORT_SPEED && g < 10.0) {
+		if (part) snprintf (cbuf, sizeof (cbuf), "broke up in an impact at %0.1f m/s (%s overloaded %0.1f\xC3\x97)", hit, part, over);
+		else snprintf (cbuf, sizeof (cbuf), "broke up in an impact at %0.1f m/s", hit);
+	} else {
+		if (part) snprintf (cbuf, sizeof (cbuf), "broke up at %0.0f g (%s overloaded %0.1f\xC3\x97)", g, part, over);
+		else snprintf (cbuf, sizeof (cbuf), "broke up at %0.0f g", g);
+	}
+	return cbuf;
+}
 
 void Vessel::UpdateStructuralLoads ()
 {
@@ -5647,6 +5670,25 @@ void Vessel::UpdateStructuralLoads ()
 			if (loc.tidalMax * arm > lim) { Destroy ("torn apart by tides"); return; }
 			for (size_t j = 0; j < np && np > 1; j++)
 				if (!PartLost ((int)j)) part_F[j] += tide (parts[j].cg - dmg.cg) * parts[j].mass;
+		}
+	}
+	// [impl13] the core alone - a vessel of one piece, or one whose other parts have all gone (a
+	// pod after its stages were dropped): no joint at the core to break, so nothing ever broke it
+	// (the acceptance playtest's pod hit the ground at 5.5 km/s and bounced on). It breaks up when
+	// its own acceleration passes what its joints would have withstood (as the tides' limit above)
+	{
+		bool joint = false;
+		for (size_t j = 1; j < np; j++) if (!PartLost ((int)j) && parts[j].parent == 0 && parts[j].strength > 0.0) { joint = true; break; }
+		if (!joint) {
+			Vector Fa, Fc;
+			for (size_t j = 0; j < np; j++) Fa += part_F[j] + part_Fc[j], Fc += part_Fc[j]; // (all: as the step's motion below)
+			double acc = Fa.length() / mass;
+			double lim = structure::LOADFACTOR * structure::SAFETY * structure::CORE_FACTOR * structure::G0;
+			if (acc > lim) {
+				Destroy (ImpactWords (acc / structure::G0, Fc.length() > 0.5 * Fa.length(), 0.0, nullptr, 0.0).c_str());
+				return;
+			}
+			if (np < 2) return;
 		}
 	}
 	if (np < 2) return;
@@ -5744,12 +5786,11 @@ void Vessel::UpdateStructuralLoads ()
 		// vessel as a whole hardly accelerates when a small part of it is hit)
 		double hit = 0.0;
 		for (double v : part_hit) hit = std::max (hit, v);
-		char cbuf[160];
-		if (hit > HIT_REPORT_SPEED && g < 10.0)
-			sprintf (cbuf, "broke up in an impact at %0.1f m/s (%s overloaded %0.1f\xC3\x97)", hit, parts[worst].name.c_str(), coreMax);
-		else
-			sprintf (cbuf, "broke up at %0.0f g (%s overloaded %0.1f\xC3\x97)", g, parts[worst].name.c_str(), coreMax);
-		Destroy (cbuf);
+		// [impl13] (by what did it: the ground - most of the force the contacts' - not the joint that
+		// gave: "broke up at 3165 g (parachute overloaded 3.6x)" was a pod hitting the ground)
+		Vector Fa, Fc;
+		for (size_t j = 0; j < np; j++) Fa += part_F[j] + part_Fc[j], Fc += part_Fc[j];
+		Destroy (ImpactWords (g, Fc.length() > 0.5 * Fa.length(), hit, parts[worst].name.c_str(), coreMax).c_str());
 		break_J.clear ();
 		return;
 	}

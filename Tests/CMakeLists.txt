@@ -549,6 +549,7 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.KitLanderTest PROPERTIES TIMEOUT 240 ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1")
 	# [impl13] the acceptance playtest's rocket (four radial boosters, one ship): drag after each jettison, the throttle keys relight the core
 	set_tests_properties(Scenario.KitBoostersTest PROPERTIES TIMEOUT 180 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1") # (damage off: set going at 700 m/s in a step, the pod's joint to the tank would break)
+	set_tests_properties(Scenario.KitImpactTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1") # (its pod alone destroyed by a 300 m/s ground impact)
 	add_test(NAME Kit.BakePlane COMMAND $<TARGET_FILE:ShapeGenTool> bake ${ORBITER_BINARY_ROOT_DIR}/TestVessels/KitPlane/vessel.def)
 	set_tests_properties(Kit.BakePlane PROPERTIES FIXTURES_SETUP KitPlane)
 	set_tests_properties(Scenario.KitPlaneTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED KitPlane ENVIRONMENT "ORBITER_NO_SCATTER=1")
@@ -1265,6 +1266,17 @@ if (ORBITER_TEST_EXE)
 			set_tests_properties(Creator.Flights PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED FlightsDemo
 				PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=FlightsDemo;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Flights.input")
+			# [impl13] eight hangar <-> flight round trips: no crash (the post-processing descriptor pool
+			# made fresh with each session)
+			add_test(
+				NAME "Creator.RoundTrips"
+				COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+					-DCLASS=FlightsDemo "-DFIXTURE=${ORBITER_BINARY_ROOT_DIR}/FlightsFixture" -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Creator.RoundTrips PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED FlightsDemo
+				PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=FlightsDemo;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/RoundTrips.input")
 		endif()
 		# [cockpit] the Cockpit workbench (Src/Orbiter/Creator/CockpitUI.cpp, design 5 M10): a panel added,
 		# a dial dragged on and bound to a tank, a switch to the gear; Try it; Save; flown: F8 shows it reading

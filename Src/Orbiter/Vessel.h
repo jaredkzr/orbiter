@@ -1406,6 +1406,9 @@ private:
 	// forces on the parts and the vessel's motion; overloaded joints break,
 	// a vessel overloaded at its core (or crushed) breaks up
 	void Destroy (const char *reason);
+	std::string ImpactWords (double g, bool contact, double hit, const char *part, double over) const;
+	// [impl13] why it broke up, in words: "hit the ground at 5500 m/s (3165 g)", a blow's closing
+	// speed, or the load (part: the joint that gave, nullptr none; over: its load / strength)
 	// breaks up: every part becomes a piece of debris, the vessel is deleted
 	Debris *Wreck () const { return wreck; }
 	void FollowWreck ();
@@ -1938,6 +1941,7 @@ private:
 	std::vector<double> part_temp;               // [K] temperature of each part
 	bool destroyed = false;
 	double destroyed_t = 0.0;                    // [s] simulation time when it was destroyed
+	double step_groundspd = 0.0;                 // [impl13] the ground speed at the step's start (ImpactWords)
 	std::string destroy_reason;                  // (why: "broke up at 14 g ...")
 	Debris *wreck = nullptr;                     // the largest piece of its wreck
 	Debris *last_debris = nullptr;               // (BreakPart: the piece made)
