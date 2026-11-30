@@ -577,12 +577,14 @@ def s_warn_frame(m): frame9(m, 15.4, 15.4, 1.9, 1.3, r=1.2, floor='paint_dark', 
 NUT = 8.5           # the nut's radius across flats / 2 [mm]
 
 def s_switch_nut(m):
-    obj(lathe([(0, 0), (11.2, 0), (11.2, 0.5), (0, 0.5)], 72), 'washer', m['zinc'], smooth=40)
+    # (the washer: dished towards its rolled edge, so that it catches a streak of the cabin's light)
+    obj(lathe([(0, 0), (11.2, 0), (11.2, 0.25), (10.9, 0.52), (10.2, 0.72), (8.6, 0.95), (0, 0.95)], 72), 'washer', m['zinc'], smooth=60)
     # (the washer's locating tab at the top)
-    obj(box(2.6, 2.6, 0.5, (0, 11.6, 0.25)), 'tab', m['zinc'], smooth=None, bevel=0.1)
+    obj(box(2.6, 2.6, 0.5, (0, 11.6, 0.25)), 'tab', m['zinc'], smooth=None, bevel=0.2)
     hexr = NUT / math.cos(math.radians(30))
     pts = [(hexr * math.cos(math.radians(60 * i)), hexr * math.sin(math.radians(60 * i))) for i in range(6)]
-    obj(rot(prism(pts, 0.5, 3.6), 'Z', (0.0, 20.0, 40.0)[VARIANT % 3]), 'nut', m['chrome'], smooth=None, bevel=0.45)
+    # (the nut sits on the washer's flat)
+    obj(rot(prism(pts, 0.95, 4.0), 'Z', (0.0, 20.0, 40.0)[VARIANT % 3]), 'nut', m['chrome'], smooth=None, bevel=1.25)      # (a broad rounded chamfer: a nut's crowned corners)
     # the threaded bushing through the nut, the boot the bat pivots in
     z = 3.6
     prof = [(6.2, 3.4)]
