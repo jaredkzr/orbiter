@@ -746,7 +746,10 @@ void HangarDlg::InspectThruster ()
 		}
 		// [impl18] an attitude jet: all of them fed from one tank at once
 		std::vector<std::string> jets = RcsJets (d);
-		if (std::find (jets.begin (), jets.end (), h.sel.id) != jets.end ()) FeedAllRcs (d);
+		if (std::find (jets.begin (), jets.end (), h.sel.id) != jets.end ()) {
+			FeedAllRcs (d);
+			if ((t = Find (d.thrusters, h.sel.id)) == nullptr) { ImGui::EndChild (); return; } // (an edit may have made the definition anew)
+		}
 	} else {
 		FieldLabel ("Draws from, in turn");
 		if (feed.empty () && !t->tank.empty ()) feed.push_back (t->tank);
