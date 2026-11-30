@@ -101,7 +101,10 @@ def shade(base, norm, rghn, l, rot=0.0):
     n = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
     m = np.asarray(rghn, float)
     ao, rough, metal = m[..., 0], np.clip(1 - m[..., 1], 0.04, 1), m[..., 2]
-    diffuse = t_rgb * (1 - metal)[..., None]
+    # clear glass (smooth, not metal, nearly transparent): no diffuse, only its Fresnel reflection
+    ga = np.clip((base[..., 3] - 0.15) / 0.10, 0, 1)
+    glass = (m[..., 1] >= 0.9) * (metal <= 0.5) * (1 - ga * ga * (3 - 2 * ga))
+    diffuse = t_rgb * ((1 - metal) * (1 - glass))[..., None]
     f0 = 0.04 + (t_rgb - 0.04) * metal[..., None]
     d1, s1 = _direct(n, l.sun, (l.sunE,) * 3, diffuse, f0, rough, ao)
     d2, s2 = _direct(n, FLOOD_DIR, l.flood, diffuse, f0, rough, ao)
@@ -114,8 +117,10 @@ def shade(base, norm, rghn, l, rot=0.0):
     ambD = sky * (0.5 + 0.5 * nu) + ground * (0.5 - 0.5 * nu) + l.cabin
     ambS = sky * (0.5 + 0.5 * ru) + ground * (0.5 - 0.5 * ru) + l.cabin
     d = d + ao[..., None] * diffuse * ambD
-    s = s + ao[..., None] * f0 * ambS * (0.5 + 0.5 * (1 - rough))[..., None]
-    e = t_rgb * (m[..., 3] * l.emissive)[..., None]
+    nv = np.maximum(n[..., 2], 0)[..., None]   # (Fresnel of the surround: F0 face-on, stronger at grazing)
+    fa = f0 + (np.maximum((1 - rough)[..., None], f0) - f0) * (1 - nv) ** 5
+    s = s + ao[..., None] * fa * ambS * (0.5 + 0.5 * (1 - rough))[..., None]
+    e = t_rgb * (m[..., 3] * l.emissive * (1 - glass))[..., None]
     a = t_a
     cov = np.clip((t_a - 0.01) / 0.01, 0, 1)
     cov = cov * cov * (3 - 2 * cov)                           # (smoothstep (0.01, 0.02, alpha))
@@ -146,6 +151,13 @@ def _selftest():
     above = shade(one(0.5, 0.5, 0.5, 1), up_facet, one(1, 0, 0, 0), Light(sun=(0, 0.8, 0.6), cabin=0))
     below = shade(one(0.5, 0.5, 0.5, 1), up_facet, one(1, 0, 0, 0), Light(sun=(0, -0.8, 0.6), cabin=0))
     assert above[0, 0, 0] > below[0, 0, 0], (above, below)
+    # clear glass adds no flat veil: over nothing it reflects about F0 x the surround, face-on
+    l = Light(sun=(0, 0, -1), sunE=1.0, cabin=0.25)
+    r = shade(one(0.8, 0.8, 0.9, 0.04), flat, one(1, 0.95, 0, 0), l)
+    assert r[0, 0, 0] * r[0, 0, 3] < 0.012, r
+    # and more at a grazing angle (a steep normal)
+    edge = shade(one(0.8, 0.8, 0.9, 0.04), one(0.95, 0.5, 0.5, 1), one(1, 0.95, 0, 0), l)
+    assert edge[0, 0, 0] * edge[0, 0, 3] > 2 * r[0, 0, 0] * r[0, 0, 3], (edge, r)
     print("lightmodel: ok")
 
 
