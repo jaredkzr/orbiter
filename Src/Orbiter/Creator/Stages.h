@@ -58,9 +58,10 @@ namespace stages {
 	const Model &M ();
 	/// After a document changed: the model again; its checks added to H().checks
 	void Changed ();
-	/// Edit a member's definition in Systems (its class; "" the ship)
-	void Activate (const std::string &cls);
-	void ActivateShip ();
+	/// Edit a member's definition in Systems (its class; "" the ship). [impl17] In the panels'
+	/// frame it waits for the frame's end (AfterPanels) unless now (Fly: the ship's, at once)
+	void Activate (const std::string &cls, bool now = false);
+	void ActivateShip (bool now = false);
 	/// The class whose definition is in H().doc ("" the ship)
 	const std::string &Active ();
 	/// Any of the documents has unsaved changes
@@ -69,6 +70,10 @@ namespace stages {
 	bool SaveOthers ();
 	/// The member classes' documents (the ship's is H().doc or the stored one)
 	Document *DocOf (const std::string &cls);
+	/// [impl17] Every document open: the ship's first, then its members' (loaded ones)
+	std::vector<Document*> Docs ();
+	/// [impl17] After the panels' frame: the bench and the definition in hand they asked for
+	void AfterPanels ();
 
 	// ---- what the hangar holds ----------------------------------------------
 

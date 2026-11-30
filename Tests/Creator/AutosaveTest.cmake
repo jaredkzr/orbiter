@@ -1,0 +1,67 @@
+# [impl17] Autosave (Src/Orbiter/Creator/Model.h, Document): the game killed mid-edit, then opened
+# again, three times (Autosave1..3.input). The saved vessel.def must be exactly as before each kill
+# (a crash never touches it); the draft beside it carries the edit and is offered back; Restore and
+# Save, then Discard, remove it.
+#   -DEXE=<Orbiter> -DROOT=<build root> -DCLASS=<ship's class> -DFIXTURE=<folder> -DSRC=<Tests/Creator>
+set(dir "${ROOT}/TestVessels/${CLASS}")
+file(REMOVE_RECURSE "${dir}")
+file(REMOVE "${ROOT}/Scenarios/Creator/${CLASS}.scn")
+file(COPY "${FIXTURE}/" DESTINATION "${dir}")
+set(failed "")
+function(run_part n expect_killed)
+	set(ENV{ORBITER_LOG} "${ROOT}/Testing/logs/Creator.Autosave.${n}.log")
+	set(ENV{ORBITER_VK_TEST_INPUT} "${SRC}/Autosave${n}.input")
+	execute_process(
+		COMMAND "${EXE}" -p VulkanClient "--fixedstep=0.02"
+		WORKING_DIRECTORY "${ROOT}"
+		RESULT_VARIABLE res
+		OUTPUT_VARIABLE out
+		ERROR_VARIABLE out
+		TIMEOUT 200)
+	file(STRINGS "$ENV{ORBITER_LOG}" lines REGEX "TestInput: (PASS|FAIL)|Creator:")
+	foreach(l ${lines})
+		message ("part ${n}: ${l}")
+	endforeach()
+	file(STRINGS "$ENV{ORBITER_LOG}" fails REGEX "TestInput: FAIL")
+	if (fails)
+		set(failed "${failed} part ${n}: ${fails};" PARENT_SCOPE)
+	endif()
+	if (expect_killed AND res EQUAL 0)
+		set(failed "${failed} part ${n} was not killed;" PARENT_SCOPE)
+	elseif (NOT expect_killed AND NOT res EQUAL 0)
+		set(failed "${failed} part ${n} exit ${res};" PARENT_SCOPE)
+	endif()
+	message ("part ${n}: exit ${res}")
+endfunction()
+
+file(SHA256 "${dir}/vessel.def" h0)
+run_part(1 TRUE)
+file(SHA256 "${dir}/vessel.def" h1)
+if (NOT h1 STREQUAL h0)
+	set(failed "${failed} the kill changed vessel.def;")
+endif()
+if (NOT EXISTS "${dir}/draft.def")
+	set(failed "${failed} no draft after part 1;")
+endif()
+run_part(2 TRUE)
+file(SHA256 "${dir}/vessel.def" h2)
+if (h2 STREQUAL h0)
+	set(failed "${failed} Restore and Save did not write vessel.def;")
+endif()
+if (NOT EXISTS "${dir}/draft.def")
+	set(failed "${failed} no draft after part 2;")
+endif()
+run_part(3 FALSE)
+file(SHA256 "${dir}/vessel.def" h3)
+if (NOT h3 STREQUAL h2)
+	set(failed "${failed} vessel.def changed after part 2's Save (kill, Discard);")
+endif()
+if (EXISTS "${dir}/draft.def")
+	set(failed "${failed} a draft after Discard;")
+endif()
+file(REMOVE_RECURSE "${dir}")
+file(REMOVE "${ROOT}/Scenarios/Creator/${CLASS}.scn")
+if (failed)
+	message (FATAL_ERROR "AutosaveTest: failed (${failed})")
+endif()
+message ("AutosaveTest: passed")

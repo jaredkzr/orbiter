@@ -21,6 +21,7 @@
 #include "OrbiterAPI.h"
 #include "Vecmat.h"
 #include "imgui.h"
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,8 @@ namespace creator {
 		OBJHANDLE ship = nullptr;  // the ship as it is now
 		int serial = 0;            // (its name: one per respawn)
 		bool respawn = false;      // respawn after this frame
+		bool changedPending = false; // [impl17] an edit in the panels' frame: Changed () at its end
+		int undoPending = 0;         // [impl17] undo (> 0) or redo (< 0) steps asked for in it
 		std::string status;        // the last thing done ("Saved", an error)
 		bool statusError = false;
 		double statusT = 0;
@@ -60,6 +63,11 @@ namespace creator {
 		std::string flight;        // FLY: the scenario (absolute path)
 		bool backToHangar = true;
 		bool confirmLeave = false; // (leaving with unsaved changes: asked)
+		// [impl17] autosave: a draft newer than the saved file, found when the ship was opened
+		// (a crash, the game closed): offered back - until answered, nothing is autosaved
+		bool draftOffer = false;
+		std::time_t draftTime = 0;
+		int draftAnswer = 0;       // 1 restore, -1 discard (clicked in the panels: done after them)
 
 		// held, dropped, fired
 		enum Hold { HELD, DROPPING, SETTLED } hold = HELD;
@@ -89,10 +97,22 @@ namespace creator {
 	constexpr const char *PICTURE = "thumbnail.jpg";
 	constexpr unsigned PICTURE_W = 960, PICTURE_H = 540;
 
-	/// After the document changed (committed, undone): checks, figures, a respawn
+	/// After the document changed (committed, undone): checks, figures, a respawn.
+	/// [impl17] In a frame of panels (BeginFrame, Model.h) only noted: done when it ends
+	/// (AfterPanels) - the panels hold the checks and the stages' model while they draw
 	void Changed ();
 	/// Commit the inspector's edit of the document (if it differs)
 	void Edited ();
+	/// [impl17] Undo, redo: in a frame of panels, done when it ends
+	void Undo ();
+	void Redo ();
+	/// [impl17] After the panels' frame (HangarDlg::Display): what they asked for (undo, redo,
+	/// another definition in hand, Changed)
+	void AfterPanels ();
+	/// [impl17] Autosave. The ship opened: its documents' drafts newer than their files offered
+	/// back (H().draftOffer), else autosave on. The changes given up (Leave unsaved): drafts removed
+	void OpenDrafts ();
+	void DiscardDrafts ();
 	/// The live ship (nullptr if none)
 	Vessel *Ship ();
 	/// Point the camera at the ship from a 3/4 view, rd ship sizes away
@@ -174,6 +194,7 @@ namespace creator {
 		void DrawFigures ();
 		void DrawFly ();
 		void DrawLeave ();
+		void DrawDraftOffer ();    // [impl17]
 		void DrawAddMenu ();
 		void DrawHoldBar ();
 		void Shortcuts ();

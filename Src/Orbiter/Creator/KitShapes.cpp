@@ -7,6 +7,7 @@
 // SetShape (KitModel.cpp) changes a shape's parameters. Pure: no session.
 
 #include "Kit.h"
+#include "Model.h" // [impl17] (ReplaceDef)
 #include "ShapeGen.h"
 #include <cmath>
 #include <filesystem>
@@ -222,7 +223,7 @@ std::string AddShapeNode (vdef::VesselDef &def, const Catalogue &cat, const std:
 	auto r4 = [](double x) { return std::round (x * 1e4) / 1e4; };
 	k["nodes"].push_back (json{ { "id", id }, { "pos", { r4 (pos[0]), r4 (pos[1]), r4 (pos[2]) } }, { "normal", { r4 (normal[0]), r4 (normal[1]), r4 (normal[2]) } } });
 	p->extra["kit"] = k;
-	if (!SetShape (def, cat, part, k.value ("params", json::object ()), err)) { def = before; return std::string (); }
+	if (!SetShape (def, cat, part, k.value ("params", json::object ()), err)) { ReplaceDef (def, std::move (before)); return std::string (); }
 	return id;
 }
 

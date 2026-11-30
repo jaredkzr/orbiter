@@ -294,7 +294,7 @@ namespace {
 			json t = on ? json{ { "from", R4 (z0 + 0.2 * (z1 - z0)) }, { "to", R4 (z0 + 0.7 * (z1 - z0)) }, { "propellant", "kerosene" }, { "fill", 0.85 } } : json ();
 			vdef::VesselDef before = d;
 			std::string err;
-			if (kit::SetShapeTank (d, Cat (), s.part, t, &err)) Edited (); else { d = before; H().status = err, H().statusError = true; }
+			if (kit::SetShapeTank (d, Cat (), s.part, t, &err)) Edited (); else { ReplaceDef (d, std::move (before)); H().status = err, H().statusError = true; }
 			return;
 		}
 		uianchor::SetItem ("shape.inside.tank");
@@ -311,7 +311,7 @@ namespace {
 		if (apply) {
 			vdef::VesselDef before = d;
 			std::string err;
-			if (kit::SetShapeTank (d, Cat (), s.part, edit, &err)) Edited (); else { d = before; H().status = err, H().statusError = true; }
+			if (kit::SetShapeTank (d, Cat (), s.part, edit, &err)) Edited (); else { ReplaceDef (d, std::move (before)); H().status = err, H().statusError = true; }
 		}
 	}
 
@@ -336,7 +336,7 @@ namespace {
 		if (!gone.empty ()) {
 			vdef::VesselDef before = d;
 			std::string err;
-			if (kit::RemoveShapeNode (d, Cat (), s.part, gone, &err)) Edited (); else { d = before; H().status = err, H().statusError = true; }
+			if (kit::RemoveShapeNode (d, Cat (), s.part, gone, &err)) Edited (); else { ReplaceDef (d, std::move (before)); H().status = err, H().statusError = true; }
 		}
 		if (ui::SecondaryButton (s.placing ? "Click on the shape ... (Esc: no)" : ICON_LC_PLUS "  Place a node", ImVec2(-FLT_MIN, 0))) s.placing = !s.placing;
 		uianchor::SetItem ("shape.node.place");

@@ -70,6 +70,10 @@ namespace {
 		// the pieces' boxes (design frame of the ship), by the model's description
 		std::string boxKey;
 		std::vector<std::pair<Vec3, Vec3>> boxes; // by piece
+		// [impl17] asked for in the panels' frame, done at its end (AfterPanels): another
+		// definition in hand swaps the documents (a panel's references would follow the swap)
+		struct Ask { bool bench; Bench b; std::string cls; };
+		std::vector<Ask> asked;
 	};
 	State &S () { static State s; return s; }
 
@@ -137,6 +141,7 @@ Bench GetBench () { return S().bench; }
 void SetBench (Bench b)
 {
 	State &s = S();
+	if (InFrame () && ((b == STAGES && s.active != 0) || !s.asked.empty ())) { s.asked.push_back ({ true, b, "" }); return; } // [impl17] (it swaps the documents: at the frame's end)
 	if (b == STAGES && s.active != 0) ActivateShip (); // (the stages are the ship's)
 	s.bench = b;
 }
@@ -202,6 +207,7 @@ void Changed ()
 {
 	State &s = S();
 	Hangar &h = H();
+	if (InFrame ()) { h.changedPending = true; return; } // [impl17] (the panels hold the model: remade at the frame's end, with the checks)
 	if (s.entries.empty ()) return;
 	Document *ship = DocAt (0);
 	if (!ship) return;
@@ -224,11 +230,13 @@ void Changed ()
 	std::stable_sort (h.checks.begin (), h.checks.end (), [](const Check &a, const Check &b) { return a.level < b.level; });
 }
 
-void Activate (const std::string &cls)
+void Activate (const std::string &cls, bool now)
 {
 	State &s = S();
+	if (now) s.asked.clear (); // [impl17] (what was asked before it in the frame: superseded)
 	int i = cls.empty () ? 0 : IndexOf (cls);
 	if (i < 0 || i == s.active || !s.entries[i].loaded) return;
+	if (InFrame () && !now) { s.asked.push_back ({ false, s.bench, cls }); return; } // [impl17] (the panels hold references into H().doc: swapped at the frame's end)
 	Hangar &h = H();
 	std::swap (h.doc, s.entries[s.active].doc);
 	std::swap (h.doc, s.entries[i].doc);
@@ -238,7 +246,28 @@ void Activate (const std::string &cls)
 	creator::Changed (); // (checks, figures; respawned as the member alone, or the ship)
 }
 
-void ActivateShip () { Activate (""); }
+void ActivateShip (bool now) { Activate ("", now); }
+
+void AfterPanels ()
+{
+	State &s = S();
+	if (InFrame ()) return;
+	std::vector<State::Ask> asked;
+	asked.swap (s.asked);
+	for (const State::Ask &a : asked)
+		if (a.bench) SetBench (a.b);
+		else Activate (a.cls);
+}
+
+std::vector<Document*> Docs ()
+{
+	State &s = S();
+	std::vector<Document*> out;
+	if (s.entries.empty ()) { out.push_back (&H().doc); return out; }
+	for (size_t i = 0; i < s.entries.size (); i++)
+		if (Document *d = DocAt ((int)i)) out.push_back (d);
+	return out;
+}
 
 const std::string &Active ()
 {

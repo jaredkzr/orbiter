@@ -490,7 +490,7 @@ namespace {
 			vdef::VesselDef was;
 			std::vector<vdef::Finding> fi;
 			if (!s.a.def.empty () && vdef::Parse (s.a.def, was, fi) && !h.doc.readOnly) {
-				h.doc.def = was;
+				ReplaceDef (h.doc.def, std::move (was)); // [impl17] (kept to the frame's end)
 				Edited ();
 				h.status = "The ship is back as it was in " + s.a.Title () + " (Ctrl+Z undoes it)", h.statusError = false, h.statusT = 0;
 			}

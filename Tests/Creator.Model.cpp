@@ -4,13 +4,17 @@
 // Creator mode's model (Src/Orbiter/Creator/Model.h), without a session:
 // automatic RCS groups against the stock ships' hand-made ones, the
 // figures, the checks, a new ship from a mesh's box, the document's undo,
-// redo and saving, and finding paths to selections.
+// redo and saving, and finding paths to selections; [impl17] its autosaved
+// draft, and a definition replaced in a frame of panels kept to its end.
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include "Creator/Model.h"
+#include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <set>
 #include <algorithm>
 #include <cmath>
@@ -334,4 +338,174 @@ TEST_CASE ("Kestrel: the engine in its adapter fits; one too wide is named", "[c
 	INFO (a->guided);
 	CHECK (a->guided.find ("The engine \"engine\" is too wide for the interstage adapter \"adapter\"") == 0);
 	CHECK (a->guided.find ("larger adapter") != std::string::npos);
+}
+
+namespace {
+	std::string Slurp (const std::string &p)
+	{
+		std::ifstream in (p, std::ios::binary);
+		std::stringstream ss;
+		ss << in.rdbuf ();
+		return ss.str ();
+	}
+}
+
+TEST_CASE ("Autosave: a draft beside the ship on each change, the file only by Save", "[creator][impl17]")
+{
+	namespace fs = std::filesystem;
+	std::string dir = "Creator.Model.autosave/Ship", path = dir + "/vessel.def", draft = dir + "/draft.def";
+	fs::remove_all ("Creator.Model.autosave");
+	fs::create_directories (dir);
+	{
+		std::ofstream o (path);
+		o << vdef::Write (Load ("ShuttlePBDef"));
+	}
+	const std::string file0 = Slurp (path);
+	Document doc;
+	std::string err;
+	REQUIRE (doc.Load (path, err));
+	CHECK (doc.DraftPath () == draft);
+	double m0 = doc.def.parts[0].mass;
+	// off until turned on (the hangar does, once any draft found was answered)
+	doc.def.parts[0].mass = m0 + 1;
+	CHECK (doc.Commit ());
+	CHECK_FALSE (fs::exists (draft));
+	doc.autosave = true;
+	doc.def.parts[0].mass = m0 + 100;
+	CHECK (doc.Commit ());
+	REQUIRE (fs::exists (draft));
+	CHECK (Slurp (draft) == doc.Text ());
+	CHECK (Slurp (path) == file0); // (never the file)
+	CHECK_FALSE (fs::exists (draft + ".tmp"));
+	// back at the saved text: no draft; forward again: the draft
+	doc.Undo ();
+	doc.Undo ();
+	CHECK_FALSE (doc.Dirty ());
+	CHECK_FALSE (fs::exists (draft));
+	doc.Redo ();
+	doc.Redo ();
+	CHECK (Slurp (draft) == doc.Text ());
+
+	// the game stopped here: opened again, the draft is found and restored as one edit
+	{
+		Document again;
+		REQUIRE (again.Load (path, err));
+		CHECK (again.def.parts[0].mass == m0);
+		std::string text;
+		std::time_t when = 0;
+		REQUIRE (again.FindDraft (text, when));
+		CHECK (text == doc.Text ());
+		CHECK (std::abs ((double)(std::time (nullptr) - when)) < 600);
+		again.autosave = true;
+		REQUIRE (again.Restore (text, err));
+		CHECK (again.def.parts[0].mass == m0 + 100);
+		CHECK (again.Dirty ());
+		CHECK (again.CanUndo ());
+		CHECK (Slurp (path) == file0);
+		again.Undo (); // (back to the file's: the draft goes)
+		CHECK (again.def.parts[0].mass == m0);
+		CHECK_FALSE (fs::exists (draft));
+		again.Redo ();
+		REQUIRE (fs::exists (draft));
+		// Save: the file written, the draft removed
+		REQUIRE (again.Save (err));
+		CHECK_FALSE (fs::exists (draft));
+		CHECK (Slurp (path) == again.Text ());
+	}
+	// a draft no newer than the file, or the same as it, is not offered
+	{
+		Document d2;
+		REQUIRE (d2.Load (path, err));
+		d2.autosave = true;
+		d2.def.parts[0].mass = m0 + 300;
+		d2.Commit ();
+		REQUIRE (fs::exists (draft));
+		fs::last_write_time (draft, fs::last_write_time (path) - std::chrono::seconds (60));
+		Document d3;
+		REQUIRE (d3.Load (path, err));
+		std::string text;
+		std::time_t when;
+		CHECK_FALSE (d3.FindDraft (text, when));
+		d3.RemoveDraft ();
+		CHECK_FALSE (fs::exists (draft));
+		{ std::ofstream o (draft); o << Slurp (path); }
+		CHECK_FALSE (d3.FindDraft (text, when)); // (the same as the file)
+		CHECK_FALSE (d3.Restore ("{ not a definition", err));
+		CHECK_FALSE (err.empty ());
+	}
+	// an example ship: never a draft
+	{
+		Document ro;
+		REQUIRE (ro.Load (path, err));
+		ro.RemoveDraft ();
+		ro.readOnly = true;
+		ro.autosave = true;
+		ro.def.parts[0].mass = m0 + 7;
+		ro.Commit ();
+		CHECK_FALSE (fs::exists (draft));
+	}
+	fs::remove_all ("Creator.Model.autosave");
+}
+
+TEST_CASE ("A definition replaced in a frame of panels stays readable to its end", "[creator][impl17]")
+{
+	// (run with MALLOC_PERTURB_: memory freed is overwritten, a read of it would fail)
+	vdef::VesselDef d = Load ("ShuttlePBDef");
+	const vdef::VesselDef other = Load ("DGDef");
+	REQUIRE_FALSE (d.parts.empty ());
+	REQUIRE_FALSE (d.thrusters.empty ());
+	const std::string pid = d.parts[0].id, tid = d.thrusters[0].id;
+	const double thrust = d.thrusters[0].thrust;
+	CHECK_FALSE (InFrame ());
+	BeginFrame ();
+	CHECK (InFrame ());
+	const vdef::Part *p = &d.parts[0];          // (what a panel holds while it draws)
+	const vdef::Thruster *t = &d.thrusters[0];
+	ReplaceDef (d, vdef::VesselDef (other));    // (an edit read back from its document)
+	CHECK (d.className == other.className);
+	CHECK (p->id == pid);                       // (the old content: still there)
+	CHECK (t->id == tid);
+	CHECK (t->thrust == thrust);
+	ReplaceDef (d, vdef::VesselDef (other));    // (twice in a frame)
+	CHECK (p->id == pid);
+	EndFrame ();
+	CHECK_FALSE (InFrame ());
+	// out of a frame: replaced at once
+	ReplaceDef (d, Load ("ShuttlePBDef"));
+	CHECK (d.parts[0].id == pid);
+
+	// the document's undo in a frame: the same
+	std::string path = "Creator.Model.frame.def";
+	{
+		std::ofstream o (path);
+		o << vdef::Write (Load ("ShuttlePBDef"));
+	}
+	Document doc;
+	std::string err;
+	REQUIRE (doc.Load (path, err));
+	doc.def.parts[0].mass += 50;
+	REQUIRE (doc.Commit ());
+	BeginFrame ();
+	const vdef::Part *q = &doc.def.parts[0];
+	double mq = q->mass;
+	doc.Undo ();
+	CHECK (q->mass == mq);
+	CHECK (doc.def.parts[0].mass == mq - 50);
+	CHECK (EndFrame ());
+	std::remove (path.c_str ());
+
+	// strict: a write through what a panel held, after the edit that replaced it, is caught
+	// at the frame's end (the edit would be lost)
+	SetStrict (2); // (reported, not aborted)
+	BeginFrame ();
+	const vdef::Part *r = &d.parts[0];
+	ReplaceDef (d, vdef::VesselDef (other));
+	CHECK (r->id == pid);
+	CHECK (EndFrame ());  // (only read: fine)
+	BeginFrame ();
+	vdef::Part *w = &d.parts[0];
+	ReplaceDef (d, Load ("ShuttlePBDef"));
+	w->mass += 1;         // (lost)
+	CHECK_FALSE (EndFrame ());
+	SetStrict (0);
 }

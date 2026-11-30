@@ -380,7 +380,7 @@ bool ViewClick (const ImVec2 &mp)
 		std::string err, id;
 		vdef::VesselDef before = H().doc.def;
 		id = kit::AddShapeNode (H().doc.def, Cat (), s.part, pl.Unapply (W(hit)), pl.UnapplyDir (W(n)), &err);
-		if (id.empty ()) { H().doc.def = before; Say (err, true); return true; }
+		if (id.empty ()) { ReplaceDef (H().doc.def, std::move (before)); Say (err, true); return true; }
 		s.liveValid = false;
 		Edited ();
 		Say ("Placed node " + id + " on " + s.part + ": kit parts snap to it");

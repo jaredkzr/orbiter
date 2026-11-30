@@ -1,0 +1,11 @@
+# [impl17] Autosave, part 3 of 3: opened again, the offer's Discard removes the draft; the file is
+# as Save left it in part 2 (AutosaveTest.cmake compares it).
+timeout 90
+waitfor @hangar.draft.discard
+wait 10
+lua function slurp (p) local f = io.open (p, "r"); if not f then return nil end local t = f:read ("*a"); f:close (); return t end
+lua check ("a draft offered", slurp ("TestVessels/Kestrel/draft.def") ~= nil, "no draft")
+click @hangar.draft.discard
+wait 30
+lua check ("Discard removed it", slurp ("TestVessels/Kestrel/draft.def") == nil, "the draft is still there")
+exit

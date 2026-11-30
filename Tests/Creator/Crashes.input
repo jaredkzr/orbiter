@@ -1,0 +1,36 @@
+# [impl17] The two creator crashes of the third acceptance playtest, on the tester's ship (Kestrel:
+# four side boosters, a core, an upper stage in an adapter, a pod; its "Drop the boosters" step left
+# out so that Checks offers to write it). Run with MALLOC_PERTURB_ (Tests/CMakeLists.txt): memory
+# freed is overwritten, so a panel reading what its own edit freed fails at once.
+# 1. Checks -> "Fix it: Write the steps from the decouplers": the fix remade the checks list while
+#    DrawChecks went through it (std::length_error in string::reserve, from DrawChecks).
+# 2. A step dragged to another place on the Stages page: the reorder remade the stages' model while
+#    the strip drew from its step (std::bad_alloc in EffectText, from StepSummary and DrawBench).
+timeout 90
+waitfor @hangar.rail.Stages
+wait 60
+lua function def () local f = io.open ("TestVessels/Kestrel/vessel.def", "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+lua function steps () local t = def (); local k = t:find ('"sequence"', 1, true); local ids = { n = 0 }; if not k then return ids end for id in t:sub (k):gmatch ('"id": "([^"]+)"') do ids.n = ids.n + 1; ids[ids.n] = id end return ids end
+lua n0 = steps ().n; check ("three steps saved", n0 == 3, string.format ("%d steps", n0))
+
+# 1. the check's Fix it
+click @hangar.checks
+waitfor @hangar.fix.write-steps
+wait 5
+click @hangar.fix.write-steps
+wait 30
+click @hangar.save
+wait 60
+lua a = steps (); check ("a step written", a.n == n0 + 1, string.format ("%d steps after Fix it", a.n))
+
+# 2. step 2 dragged onto step 4 (the anchors are the cards: no '#' in a line, it starts a comment)
+click @hangar.rail.Stages
+waitfor @hangar.step.4
+wait 10
+drag @hangar.step.2 @hangar.step.4 20
+wait 30
+click @hangar.save
+wait 60
+lua b = steps (); check ("still four", b.n == a.n, string.format ("%d steps after the drag", b.n))
+lua check ("step 2 now 4th", b[4] == a[2] and b[2] == a[3] and b[3] == a[4] and b[1] == a[1], table.concat (b, " "))
+exit
