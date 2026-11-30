@@ -542,11 +542,13 @@ if (ORBITER_TEST_EXE)
 	# rocket flies its sequence (lift-off from the stand, staging, the parachute), a lander lands on its
 	# legs on the Moon, a spaceplane rolls on its wheels, lifts off and lands (its shapes baked first).
 	# KitSixty (60 parts) and the empty baseline are drawn by Tests/Bench (suite kit60)
-	foreach(f KitRocket/vessel.def KitRocket/S1/vessel.def KitRocket/S2/vessel.def KitLander/vessel.def KitPlane/vessel.def KitSixty/vessel.def KitSixtyNone/vessel.def)
+	foreach(f KitRocket/vessel.def KitRocket/S1/vessel.def KitRocket/S2/vessel.def KitLander/vessel.def KitPlane/vessel.def KitSixty/vessel.def KitSixtyNone/vessel.def KitBoosters/vessel.def)
 		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Kit/${f} ${ORBITER_BINARY_ROOT_DIR}/TestVessels/${f} COPYONLY)
 	endforeach()
 	set_tests_properties(Scenario.KitRocketTest PROPERTIES TIMEOUT 300 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
 	set_tests_properties(Scenario.KitLanderTest PROPERTIES TIMEOUT 240 ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1")
+	# [impl13] the acceptance playtest's rocket (four radial boosters, one ship): drag after each jettison, the throttle keys relight the core
+	set_tests_properties(Scenario.KitBoostersTest PROPERTIES TIMEOUT 180 ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1") # (damage off: set going at 700 m/s in a step, the pod's joint to the tank would break)
 	add_test(NAME Kit.BakePlane COMMAND $<TARGET_FILE:ShapeGenTool> bake ${ORBITER_BINARY_ROOT_DIR}/TestVessels/KitPlane/vessel.def)
 	set_tests_properties(Kit.BakePlane PROPERTIES FIXTURES_SETUP KitPlane)
 	set_tests_properties(Scenario.KitPlaneTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED KitPlane ENVIRONMENT "ORBITER_NO_SCATTER=1")

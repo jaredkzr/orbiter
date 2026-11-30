@@ -1,0 +1,42 @@
+// [impl13] The acceptance playtest's rocket, written by hand (design 5; the tester's PTRocket of
+// out/vessel-format/impl11-acceptance): a crew pod and parachute on one core stack of three 2.0 m
+// hydrogen tanks and a vacuum hydrogen engine, with four solid boosters on side decouplers around
+// the middle tank, and four RCS blocks (and a bottle) on the pod - one ship, no stack members: its steps jettison parts. Step 1 drops the boosters
+// and their decouplers, step 2 the core (the tanks and the engine), leaving the pod. Flown by
+// Scenario.KitBoostersTest: the ship keeps its drag after each jettison, and the throttle keys
+// relight the core engine after the boosters are gone; Scenario.KitHoldTest: the prograde hold
+// turns the long ship round on its pod's RCS without swinging.
+{
+  "format": 1,
+  "class": "KitBoosters",
+  "meta": {
+    "title": "Kit boosters",
+    "description": "A crew pod on a core of three 2.0 m hydrogen tanks and a vacuum engine, with four solid boosters on side decouplers. Space drops the boosters, then the core.",
+    "author": "Tests/Kit/KitBoosters/hand.def"
+  },
+  "parts": [
+    { "id": "pod", "kit": { "type": "Stock/pod", "size": "20" } },
+    { "id": "tank", "attach": { "to": "pod", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/tank", "size": "20x08", "look": "painted", "propellant": "hydrogen" } },
+    { "id": "parachute", "attach": { "to": "pod", "node": "fwd", "at": "aft" }, "kit": { "type": "Stock/parachute", "size": "09" } },
+    { "id": "tank2", "attach": { "to": "tank", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/tank", "size": "20x08", "look": "painted", "propellant": "hydrogen" } },
+    { "id": "decoupler", "attach": { "to": "tank2", "surface": { "pos": [0.5492, 0.83529, 3.55328], "normal": [0.514106, 0.857727, 0] } }, "kit": { "type": "Stock/decoupler_side", "size": "m", "sym": "decoupler_sides" } },
+    { "id": "decoupler2", "attach": { "to": "tank2", "surface": { "pos": [-0.83529, 0.5492, 3.55328], "normal": [-0.857727, 0.514106, 0] } }, "kit": { "type": "Stock/decoupler_side", "size": "m", "sym": "decoupler_sides" } },
+    { "id": "decoupler3", "attach": { "to": "tank2", "surface": { "pos": [-0.5492, -0.83529, 3.55328], "normal": [-0.514106, -0.857727, 0] } }, "kit": { "type": "Stock/decoupler_side", "size": "m", "sym": "decoupler_sides" } },
+    { "id": "decoupler4", "attach": { "to": "tank2", "surface": { "pos": [0.83529, -0.5492, 3.55328], "normal": [0.857727, -0.514106, 0] } }, "kit": { "type": "Stock/decoupler_side", "size": "m", "sym": "decoupler_sides" } },
+    { "id": "solid", "attach": { "to": "decoupler", "node": "side", "at": "side" }, "kit": { "type": "Stock/solid", "size": "13x10" } },
+    { "id": "solid2", "attach": { "to": "decoupler3", "node": "side", "at": "side" }, "kit": { "type": "Stock/solid", "size": "13x10" } },
+    { "id": "solid3", "attach": { "to": "decoupler4", "node": "side", "at": "side" }, "kit": { "type": "Stock/solid", "size": "13x10" } },
+    { "id": "solid4", "attach": { "to": "decoupler2", "node": "side", "at": "side" }, "kit": { "type": "Stock/solid", "size": "13x10" } },
+    { "id": "tank3", "attach": { "to": "tank2", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/tank", "size": "20x08", "look": "painted", "propellant": "hydrogen" } },
+    { "id": "engine", "attach": { "to": "tank3", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/engine_h2_vac", "size": "20" } },
+    { "id": "rcs", "attach": { "to": "pod", "surface": { "pos": [-0.47661, 0.74914, 0.47304], "normal": [-0.471795, 0.729444, 0.495299] } }, "kit": { "type": "Stock/rcs_block", "size": "q", "sym": "rcs_blocks" } },
+    { "id": "rcs2", "attach": { "to": "pod", "surface": { "pos": [-0.74914, -0.47661, 0.47304], "normal": [-0.729444, -0.471795, 0.495299] } }, "kit": { "type": "Stock/rcs_block", "size": "q", "sym": "rcs_blocks" } },
+    { "id": "rcs3", "attach": { "to": "pod", "surface": { "pos": [0.47661, -0.74914, 0.47304], "normal": [0.471795, -0.729444, 0.495299] } }, "kit": { "type": "Stock/rcs_block", "size": "q", "sym": "rcs_blocks" } },
+    { "id": "rcs4", "attach": { "to": "pod", "surface": { "pos": [0.74914, 0.47661, 0.47304], "normal": [0.729444, 0.471795, 0.495299] } }, "kit": { "type": "Stock/rcs_block", "size": "q", "sym": "rcs_blocks" } },
+    { "id": "bottle", "attach": { "to": "rcs", "node": "mount", "at": "mount" }, "kit": { "type": "Stock/bottle", "size": "s" } }
+  ],
+  "sequence": [
+    { "id": "boosters", "label": "Drop the boosters", "do": { "jettison": [ "solid", "solid2", "solid3", "solid4", "decoupler", "decoupler2", "decoupler3", "decoupler4" ] } },
+    { "id": "core", "label": "Drop the core", "do": { "jettison": [ "tank", "tank2", "tank3", "engine" ] } }
+  ]
+}

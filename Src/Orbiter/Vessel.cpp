@@ -1820,10 +1820,16 @@ double Vessel::GetThrusterGroupLevel(const ThrustGroupSpec *tgs) const
 {
 	dCHECK(tgs, "Zero ThrustGroupSpec pointer not permitted.")
 
+	// (thrusters on parts broken off or jettisoned do not count: they stay in
+	// their groups at level 0, and the throttle keys - which add to the
+	// group's level - could never bring the rest back up; and the group's
+	// level reads what the engines left are doing)
 	double level = 0.0;
-	for (auto it = tgs->ts.begin(); it != tgs->ts.end(); it++)
-		level += (*it)->level;
-	int nt = tgs->ts.size();
+	int nt = 0;
+	for (auto it = tgs->ts.begin(); it != tgs->ts.end(); it++) {
+		if (!part_lost.empty() && ElementLost (*it, MakeVector ((*it)->ref))) continue;
+		level += (*it)->level, nt++;
+	}
 	return (nt ? level / nt : 0.0);
 }
 
@@ -1977,6 +1983,7 @@ bool Vessel::DelAirfoil (AirfoilSpec *af)
 bool Vessel::DelAirfoil (DWORD i)
 {
 	if (i >= nairfoil) return false;
+	ForgetElement (airfoil[i]);
 	delete airfoil[i];
 	AirfoilSpec **tmp;
 	if (nairfoil > 1) {
@@ -1996,7 +2003,7 @@ bool Vessel::DelAirfoil (DWORD i)
 void Vessel::ClearAirfoilDefinitions ()
 {
 	if (nairfoil) {
-		for (DWORD i = 0; i < nairfoil; i++) delete airfoil[i];
+		for (DWORD i = 0; i < nairfoil; i++) ForgetElement (airfoil[i]), delete airfoil[i];
 		delete []airfoil;
 		airfoil = NULL;
 		nairfoil = 0;
@@ -2133,7 +2140,7 @@ void Vessel::ApplyControlSurfaceLevels ()
 
 // ==============================================================
 
-void Vessel::CreateVariableDragElement (const double *drag, double factor, const Vector &ref)
+const void *Vessel::CreateVariableDragElement (const double *drag, double factor, const Vector &ref)
 {
 	DragElementSpec *des = new DragElementSpec; TRACENEW
 	des->ref.Set (ref);
@@ -2147,6 +2154,7 @@ void Vessel::CreateVariableDragElement (const double *drag, double factor, const
 	}
 	dragel = tmp;
 	dragel[ndragel++] = des;
+	return des;
 }
 
 // ==============================================================
@@ -2154,7 +2162,7 @@ void Vessel::CreateVariableDragElement (const double *drag, double factor, const
 void Vessel::ClearVariableDragElements ()
 {
 	if (ndragel) {
-		for (DWORD i = 0; i < ndragel; i++) delete dragel[i];
+		for (DWORD i = 0; i < ndragel; i++) ForgetElement (dragel[i]), delete dragel[i];
 		delete []dragel;
 		dragel = NULL;
 		ndragel = 0;

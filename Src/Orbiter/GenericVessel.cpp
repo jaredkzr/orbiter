@@ -188,6 +188,7 @@ private:
 	std::vector<generic_parts::Silhouette> partShape; // by part index: the hulls about the cg (vessel frame)
 	std::string partDragSig;
 	void UpdatePartDrag ();
+	void AddDrag (const double *value, double factor, const VECTOR3 &at, int part);
 	vdef::ElementParts owners;
 	std::vector<char> partLost;          // by the definition's part index
 	std::vector<int> partSlot;           // its part of the structure (-2: not looked up, -1: none)
@@ -394,7 +395,7 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	for (const DragElement &e : def.aero.dragElements) {
 		dragPart.push_back(owners.dragElements.count(e.id) ? PartIndex(owners.dragElements[e.id]) : -1); // [m0]
 		dragValue.push_back(e.value);
-		CreateVariableDragElement(&dragValue.back(), e.factor, P(e.ref));
+		AddDrag(&dragValue.back(), e.factor, P(e.ref), dragPart.back());
 	}
 	// [parts] each part's own drag (at its ref, the part's frame; default its
 	// centre of gravity): lost with the part
@@ -582,6 +583,16 @@ static GenericVessel *AsGeneric (VESSEL *v)
 	return v && v->Version() >= 2 ? dynamic_cast<GenericVessel*>(static_cast<VESSEL2*>(v)) : nullptr;
 }
 
+// a drag element on a part: pinned to it, so the core counts it lost with that part and no other
+// (a part's drag acts at the stack's centre-of-gravity station, inside some other part - by its
+// position the core would take it for that part's: a radial booster's decoupler near the axis
+// took the whole core's drag with it when it was jettisoned)
+void GenericVessel::AddDrag (const double *value, double factor, const VECTOR3 &at, int part)
+{
+	const void *e = vessel->CreateVariableDragElement(value, factor, Vector(at.x, at.y, at.z));
+	if (part >= 0 && part < (int)def.parts.size()) vessel->PinElementPart(e, PartChain(def.parts[part].id));
+}
+
 // [aero] the parts' own drag: shielded along the axis by the stack's parts ahead
 void GenericVessel::UpdatePartDrag ()
 {
@@ -632,7 +643,7 @@ void GenericVessel::UpdatePartDrag ()
 	// made again: the definition's drag elements as they were, the parts' at their exposure
 	ClearVariableDragElements();
 	for (size_t i = 0; i < def.aero.dragElements.size() && i < dragValue.size(); i++)
-		CreateVariableDragElement(&dragValue[i], def.aero.dragElements[i].factor, P(def.aero.dragElements[i].ref));
+		AddDrag(&dragValue[i], def.aero.dragElements[i].factor, P(def.aero.dragElements[i].ref), i < dragPart.size() ? dragPart[i] : -1);
 	partDragValue.clear();
 	double front = 0, all = 0;
 	for (const PartDragEl &e : partDrag) {
@@ -640,7 +651,7 @@ void GenericVessel::UpdatePartDrag ()
 		double x = lost ? 0.0 : f[e.part];
 		partDragValue.push_back(x);
 		VECTOR3 at = e.refGiven ? _V(e.at[0], e.at[1], e.at[2]) : _V(e.at[0], e.at[1], c.z);
-		CreateVariableDragElement(&partDragValue.back(), e.factor, at);
+		AddDrag(&partDragValue.back(), e.factor, at, e.part);
 		front += e.factor * x, all += lost ? 0.0 : e.factor;
 	}
 	LOGOUT("Vessel %s: the parts' drag (cw x area) %.3f m^2 of %.3f, shielded along the axis (%d ships docked)", GetName(), front, all, (int)set.size() - 1);

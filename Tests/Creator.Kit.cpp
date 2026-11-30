@@ -1049,7 +1049,7 @@ TEST_CASE ("The hand-written kit ships are what Save makes of them", "[m2a]")
 	const kit::Catalogue &c = Cat ();
 	const char *mode = getenv ("CREATOR_KIT_SHIPS");
 	bool write = mode && std::string (mode) == "write";
-	for (const char *ship : { "KitRocket", "KitRocket/S1", "KitRocket/S2", "KitLander", "KitPlane", "KitSixty" }) {
+	for (const char *ship : { "KitRocket", "KitRocket/S1", "KitRocket/S2", "KitLander", "KitPlane", "KitSixty", "KitBoosters" }) {
 		INFO (ship);
 		std::string dir = std::string (SOURCE_DIR) + "/Tests/Kit/" + ship;
 		vdef::VesselDef d;
