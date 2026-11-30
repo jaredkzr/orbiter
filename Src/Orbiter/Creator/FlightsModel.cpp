@@ -340,8 +340,14 @@ namespace {
 		for (const Ev &e : f.events) { if (e.key == "liftoff") t0 = e.t; if (e.key == "cutoff") t1 = e.t; }
 		t0 = std::max (t0, from);
 		double sec = 0;
-		for (size_t r = 1; r < s->rows.size (); r++) if (s->t[r] > t0 && s->t[r] <= t1 && s->rows[r][ic] < 0.99) sec += s->t[r] - s->t[r - 1];
-		return sec;
+		bool used = false; // [impl18] (no throttle opened and no main engine lit in the stretch - a capsule: nothing to compare)
+		int im = s->Col ("main");
+		for (size_t r = 1; r < s->rows.size (); r++) {
+			if (s->t[r] <= t0 || s->t[r] > t1) continue;
+			if (s->rows[r][ic] > 0.01 || (im >= 0 && s->rows[r][im] > 0.01)) used = true;
+			if (s->rows[r][ic] < 0.99) sec += s->t[r] - s->t[r - 1];
+		}
+		return used ? sec : NAN;
 	}
 	// how long the ship coasted between an engine running dry and the next step
 	double Coast (const Flight &f, double from)

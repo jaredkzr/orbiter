@@ -487,6 +487,23 @@ void UpdateStages ()
 		StageNow s = StageFigures (k, k.docked ? pushed : mass[i]);
 		f.facts.dvLeft[k.member] = s.dv;
 		f.facts.fuelLeft[k.member] = s.cap > 0 ? s.fuel / s.cap : 0;
+		if (k.member == "ship") { // [impl18] "the last stage": the ship's stores still attached (its dropped stages' left out)
+			const vdef::VesselDef *def = generic_vessel::DefOf (k.h);
+			Vessel *v = Core (k.h);
+			double fu = 0, ca = 0;
+			for (size_t t = 0; v && def && t < k.tanks.size () && t < def->tanks.size (); t++) {
+				std::vector<std::string> from;
+				auto fr = def->tanks[t].extra.find ("from");
+				if (fr != def->tanks[t].extra.end () && fr->is_array ()) for (const auto &x : *fr) if (x.is_string ()) from.push_back (x.get<std::string> ());
+				bool gone = !from.empty ();
+				for (const auto &x : from) if (!f.facts.partsLost.count (x)) gone = false;
+				if (gone) continue;
+				VESSEL *vi = v->GetModuleInterface ();
+				fu += vi->GetPropellantMass (k.tanks[t]), ca += vi->GetPropellantMaxMass (k.tanks[t]);
+			}
+			f.facts.fuelLeft["last"] = ca > 0 ? fu / ca : 0;
+			f.facts.dvLeft["last"] = s.dv;
+		}
 		if (s.cap <= 0) continue; // (nothing to burn: no bar)
 		bool timed = k.parallel || k.side; // (boosters: burn time, they burn beside a stage that outlasts them)
 		if (k.group >= 0 && grouped.count (k.group)) { // (the group's other pieces: one bar, their fuel together)
@@ -1105,6 +1122,18 @@ void Resumed (Flight &f, const std::string &scn)
 			cmp.push_back (x);
 		}
 		f.resumed = cmp;
+		// [impl18] the goals met before this point stay met (an orbit reached before the pod's separation)
+		double tr = r.value ("t", 0.0);
+		for (const auto &sg : src.value ("goals", json::array ())) {
+			if (sg.value ("status", std::string ()) != "met") continue;
+			std::string was = sg.value ("value", std::string ());
+			double at = -1;
+			if (sscanf (was.c_str (), "reached at T+%lf", &at) != 1 && was.rfind ("met in flight", 0) != 0) continue;
+			if (at > tr + 1e-6) continue; // (met after the point: this flight must meet it again)
+			for (const auto &g : f.goals)
+				if (goals::Latched (g) && goals::Describe (g) == sg.value ("goal", std::string ()))
+					f.facts.carried[goals::Key (g)] = at >= 0 ? "met in flight " + std::to_string (from) + " at T+" + std::to_string ((int)std::lround (at)) + " s" : was;
+		}
 	}
 }
 

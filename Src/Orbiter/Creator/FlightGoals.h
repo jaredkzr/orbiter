@@ -15,7 +15,8 @@
 //     { "kind": "maxLoad",   "g": 4.0 },
 //     { "kind": "maxQ",      "pa": 35000 },
 //     { "kind": "maxTemp",   "k": 1500 },
-//     { "kind": "stageLeft", "stage": "ship", "dv": 200, "at": "orbit" },   (or "fuel": 0.1; at: an event)
+//     { "kind": "stageLeft", "stage": "ship", "dv": 200, "at": "orbit" },   (or "fuel": 0.1; at: an event;
+//                                                                           [impl18] stage "last": what is still attached)
 //     { "kind": "attached",  "part": "payload" },
 //     { "kind": "duration",  "seconds": 600 } ] }
 //
@@ -73,6 +74,7 @@ namespace goals {
 		std::map<std::string, std::map<std::string, std::pair<double, double>>> at; // event -> stage -> (dv, fill) when it happened
 		std::set<std::string> partsLost;     // the ship's parts that are gone
 		std::map<std::string, double> reached; // [impl16] an achievement goal (Key) -> when it was first met [s]
+		std::map<std::string, std::string> carried; // [impl18] met before the restart point the flight began at: Key -> the words ("met in flight 4 at T+574 s")
 	};
 
 	enum Status { PENDING, MET, FAILED, HOLDING }; // not yet; done; broken (or never reached); kept so far
@@ -89,6 +91,12 @@ namespace goals {
 	bool Latched (const Goal &g);            // its kind is latched (orbit, highest)
 	std::string Key (const Goal &g);         // (Facts::reached's key)
 	const char *StatusName (Status s);       // "pending", "met", "failed", "holding"
+
+	/// [impl18] A goal's number as the player sees and edits it: stored value x scale, shown with format
+	/// (km, %, g, kPa, K, m/s, min; never in scientific notation), a drag's step in those units
+	struct Unit { double scale = 1.0; const char *format = "%.0f"; double step = 1.0; };
+	Unit UnitOf (const Goal &g);
+	std::string Shown (const Goal &g);       // "150 km", "10 %", "4.0 g"
 
 	/// The great-circle distance [m] between two places on a sphere of radius r ([deg])
 	double Distance (double lat1, double lng1, double lat2, double lng2, double r);

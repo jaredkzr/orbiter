@@ -435,25 +435,48 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 			double r = std::max (ra, rf);
 			if (r <= 0 || len <= 0) continue;
 			vdef::Placement pa = vdef::PlacementOf (def, *ad), pi = vdef::PlacementOf (def, *in);
+			// [impl18] the inside part's mount: its node on the shared node is the interface, flush with the
+			// adapter's ring there - its flange is not "inside" (it made the tester's engine "not fit" by a
+			// few centimetres at the top while the numbers said it fitted)
+			const vdef::Part &ind = vdef::DataOf (def, *in);
+			double mountR = 0;
+			Vec3 mountAt{ 0, 0, 0 };
+			bool mount = false;
+			for (const auto &n : ind.nodes)
+				if (n.id == in->attachAt || (in->attachAt.empty () && !mount)) { mountR = 0.5 * n.size.value_or (0.0), mountAt = pa.Unapply (pi.Apply (n.pos)), mount = true; }
 			// (the clear radius narrows from the aft ring to the forward one)
-			double worstR = 0, over = 0, zlo = 1e30, zhi = -1e30;
-			for (const auto &h : vdef::DataOf (def, *in).hulls)
+			double worstR = 0, over = 0, zlo = 1e30, zhi = -1e30, overAt = 0;
+			for (const auto &h : ind.hulls)
 				for (const Vec3 &q : h) {
 					Vec3 l = pa.Unapply (pi.Apply (q));
 					double rr = std::hypot (l[0], l[1]), u = std::clamp (l[2] / len, 0.0, 1.0);
-					worstR = std::max (worstR, rr);
-					over = std::max (over, rr - (ra + (rf - ra) * u));
 					zlo = std::min (zlo, l[2]), zhi = std::max (zhi, l[2]);
+					if (mount && std::fabs (l[2] - mountAt[2]) < 0.3 && rr <= mountR + 0.03) continue; // (its mount flange)
+					worstR = std::max (worstR, rr);
+					double o = rr - (ra + (rf - ra) * u);
+					if (o > over) over = o, overAt = l[2];
 				}
-			char buf[256];
-			if (over > 0.02 || zhi - zlo > len + 0.02) {
+			double longer = (mount ? mountAt[2] - zlo : zhi - zlo) - len; // (below its mount: out of the adapter's aft end)
+			if (over > 0.02 || longer > 0.05) {
+				char buf[256];
 				snprintf (buf, sizeof (buf), "\"%s\" does not fit inside \"%s\": %.2f m across and %.2f m long, the adapter clears %.2f m and %.2f m", in->id.c_str (), ad->id.c_str (), 2 * worstR, zhi - zlo, 2 * r, len);
-				// [impl16] what the adapter expects: the part on the node it shares goes inside it
-				char g[640];
-				snprintf (g, sizeof (g), "The interstage adapter \"%s\" shares node \"%s\" of \"%s\" with \"%s\", so \"%s\" has to fit inside it - "
-					"but it is %.2f m across and %.2f m long, and the adapter's inside is %.2f m across and %.2f m long. An interstage adapter houses an engine "
-					"(a vacuum bell): put the engine on that node, inside the adapter, and the tank on another node",
-					ad->id.c_str (), kv.first.second.c_str (), kv.first.first.c_str (), in->id.c_str (), in->id.c_str (), 2 * worstR, zhi - zlo, 2 * r, len);
+				// [impl16] what the adapter expects ([impl18] where the part goes instead, by node)
+				bool engine = false;
+				for (const auto &t : def.thrusters)
+					if (t.part == in->id || (t.extra.contains ("from") && t.extra["from"] == vdef::json (in->id))) engine = true;
+				std::string other; // (the adapter's node away from the one it shares)
+				for (const auto &n : vdef::DataOf (def, *ad).nodes) if (n.id != ad->attachAt) { other = n.id; break; }
+				char g[768];
+				if (engine)
+					snprintf (g, sizeof (g), "The engine \"%s\" is too wide for the interstage adapter \"%s\" it hangs in: %.2f m across %s, where the adapter's inside is %.2f m. "
+						"Pick a larger adapter (its size: [ and ]) or a smaller engine",
+						in->id.c_str (), ad->id.c_str (), 2 * (over + ra + (rf - ra) * std::clamp (overAt / len, 0.0, 1.0)),
+						overAt > 0.5 * len ? "near its top" : "at its bell", 2 * (ra + (rf - ra) * std::clamp (overAt / len, 0.0, 1.0)));
+				else
+					snprintf (g, sizeof (g), "\"%s\" is on node \"%s\" of \"%s\", inside the interstage adapter \"%s\", where only an engine (a vacuum bell) goes. "
+						"Put \"%s\" on the adapter's node \"%s\" instead%s",
+						in->id.c_str (), kv.first.second.c_str (), kv.first.first.c_str (), ad->id.c_str (), in->id.c_str (), other.empty () ? "aft" : other.c_str (),
+						(", and the engine on node \"" + kv.first.second + "\" inside the adapter").c_str ());
 				add (Check::WARNING, buf, "parts/" + in->id, "", g);
 			}
 		}

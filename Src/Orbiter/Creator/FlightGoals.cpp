@@ -28,7 +28,7 @@ namespace {
 	}
 	double Num (const json &j, const char *k, double d = 0) { auto it = j.find (k); return it != j.end() && it->is_number() ? it->get<double>() : d; }
 	std::string Str (const json &j, const char *k) { auto it = j.find (k); return it != j.end() && it->is_string() ? it->get<std::string>() : std::string(); }
-	std::string StageName (const std::string &s) { return s.empty() || s == "ship" ? "the ship" : s; }
+	std::string StageName (const std::string &s) { return s.empty() || s == "ship" ? "the ship" : s == "last" ? "the last stage" : s; } // ([impl18] "last")
 	std::string EventName (const std::string &e)
 	{
 		if (e.empty() || e == "end") return "the end";
@@ -121,7 +121,8 @@ std::string Describe (const Goal &g)
 	if (g.kind == "maxQ") return "Air pressure never above " + Fmt ("%.0f kPa", g.value / 1000);
 	if (g.kind == "maxTemp") return "Skin never hotter than " + Fmt ("%.0f K", g.value);
 	if (g.kind == "stageLeft") {
-		std::string what = g.fuel ? Fmt ("%.0f %%", g.value * 100) + " fuel" : Speed (g.value);
+		// [impl18] what the percentage is of: the ship's, of all it had at launch (its dropped stages' too)
+		std::string what = g.fuel ? Fmt ("%.0f %%", g.value * 100) + ((g.stage.empty () || g.stage == "ship") ? " of the launch fuel" : " fuel") : Speed (g.value);
 		return what + " left in " + StageName (g.stage) + " at " + EventName (g.at);
 	}
 	if (g.kind == "attached") return g.part + " still attached at the end";
@@ -158,6 +159,8 @@ Result Evaluate (const Goal &g, const Facts &f)
 {
 	Result r;
 	if (Latched (g)) { // [impl16] met once: met
+		auto c = f.carried.find (Key (g)); // [impl18] met before the restart point this flight began at
+		if (c != f.carried.end ()) { r.status = MET; r.value = c->second; return r; }
 		auto it = f.reached.find (Key (g));
 		if (it != f.reached.end ()) { r.status = MET; r.value = "reached at T+" + Fmt ("%.0f s", it->second); return r; }
 	}
@@ -217,9 +220,32 @@ Result Evaluate (const Goal &g, const Facts &f)
 void Latch (const std::vector<Goal> &goals, Facts &f)
 {
 	for (const Goal &g : goals) {
-		if (!Latched (g) || f.reached.count (Key (g))) continue;
+		if (!Latched (g) || f.reached.count (Key (g)) || f.carried.count (Key (g))) continue;
 		if (Evaluate (g, f).status == MET) f.reached[Key (g)] = f.t;
 	}
+}
+
+// [impl18] A goal's number in the player's units (km, %, g ...): its scale from the stored value, the
+// format, the step a drag takes
+Unit UnitOf (const Goal &g)
+{
+	Unit u;
+	if (g.kind == "orbit" || g.kind == "highest") u = { 1e-3, "%.0f km", 1.0 };
+	else if (g.kind == "land") u = { 1e-3, "%.1f km", 0.1 };
+	else if (g.kind == "maxLoad") u = { 1.0, "%.1f g", 0.1 };
+	else if (g.kind == "maxQ") u = { 1e-3, "%.0f kPa", 1.0 };
+	else if (g.kind == "maxTemp") u = { 1.0, "%.0f K", 10.0 };
+	else if (g.kind == "stageLeft") u = g.fuel ? Unit{ 100.0, "%.0f %%", 1.0 } : Unit{ 1.0, "%.0f m/s", 10.0 };
+	else if (g.kind == "duration") u = { 1.0 / 60.0, "%.1f min", 0.5 };
+	return u;
+}
+
+std::string Shown (const Goal &g)
+{
+	Unit u = UnitOf (g);
+	char b[64];
+	snprintf (b, sizeof (b), u.format, g.value * u.scale);
+	return b;
 }
 
 } // namespace goals

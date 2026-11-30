@@ -39,7 +39,7 @@ TEST_CASE ("goals: read, write, describe", "[flight]")
 	CHECK (goals::Describe (g[4]) == "Air pressure never above 35 kPa");
 	CHECK (goals::Describe (g[5]) == "Skin never hotter than 1500 K");
 	CHECK (goals::Describe (g[6]) == "200 m/s left in s2 at orbit");
-	CHECK (goals::Describe (g[7]) == "10 % fuel left in the ship at the end");
+	CHECK (goals::Describe (g[7]) == "10 % of the launch fuel left in the ship at the end"); // ([impl18] what the per cent is of)
 	CHECK (goals::Describe (g[8]) == "payload still attached at the end");
 	CHECK (goals::Describe (g[9]) == "Ten minutes at most");
 	// written and read back: the same goals
@@ -397,4 +397,70 @@ TEST_CASE ("goals: an orbit reached stays reached after landing", "[flight][impl
 	CHECK (goals::Evaluate (g[0], f).value == "reached at T+625 s");
 	CHECK (goals::Evaluate (g[2], f).status == goals::MET);
 	CHECK (goals::Evaluate (g[1], f).status == goals::FAILED); // (a limit: passed once, broken)
+}
+
+// [impl18] (9, 10, 11) The third acceptance playtest's goals: "10 % fuel left in the ship" was of the fuel at
+// launch (a staged rocket cannot keep it) and showed "0.1" beside "10 %"; the orbit goal's 150 km showed as
+// "1.5e+05"; a flight from a restart point after orbit had to reach orbit again
+TEST_CASE ("goals: what the per cent is of, the last stage, the player's units, met before a restart", "[flight][impl18]")
+{
+	std::vector<goals::Goal> g;
+	std::string err;
+	REQUIRE (goals::Read (R"({ "goals": [ { "kind": "orbit", "periapsis": 150000 }, { "kind": "stageLeft", "stage": "ship", "fuel": 0.1, "at": "end" },
+		{ "kind": "stageLeft", "stage": "last", "fuel": 0.1, "at": "end" }, { "kind": "maxLoad", "g": 4.0 }, { "kind": "maxQ", "pa": 35000 },
+		{ "kind": "duration", "seconds": 600 }, { "kind": "land", "within": 2000, "speed": 5 } ] })", g, err));
+	CHECK (goals::Describe (g[1]) == "10 % of the launch fuel left in the ship at the end");
+	CHECK (goals::Describe (g[2]) == "10 % fuel left in the last stage at the end");
+	// shown and edited in km, %, g ... never as 1.5e+05 or 0.1
+	CHECK (goals::Shown (g[0]) == "150 km");
+	CHECK (goals::Shown (g[1]) == "10 %");
+	CHECK (goals::Shown (g[3]) == "4.0 g");
+	CHECK (goals::Shown (g[4]) == "35 kPa");
+	CHECK (goals::Shown (g[5]) == "10.0 min");
+	CHECK (goals::Shown (g[6]) == "2.0 km");
+	goals::Unit u = goals::UnitOf (g[1]);
+	CHECK (u.scale == 100.0);
+	// the last stage's fuel: what is still attached (the pod's own store, full)
+	goals::Facts f;
+	f.t = 6000, f.ended = true;
+	f.at["end"]["ship"] = { 0.0, 0.001 };
+	f.at["end"]["last"] = { 0.0, 1.0 };
+	CHECK (goals::Evaluate (g[1], f).status == goals::FAILED);
+	CHECK (goals::Evaluate (g[2], f).status == goals::MET);
+	CHECK (goals::Evaluate (g[2], f).value == "100 %");
+	// a flight from a restart point: the orbit met before it stays met
+	goals::Facts r;
+	r.t = 10;
+	r.carried[goals::Key (g[0])] = "met in flight 4 at T+574 s";
+	goals::Latch (g, r);
+	CHECK (goals::Evaluate (g[0], r).status == goals::MET);
+	CHECK (goals::Evaluate (g[0], r).value == "met in flight 4 at T+574 s");
+	CHECK (r.reached.empty ());
+	r.ended = true;
+	CHECK (goals::Evaluate (g[0], r).status == goals::MET);
+}
+
+// [impl18] (11) "How it was flown" compared the throttle of an engineless capsule (flown on from the pod's
+// separation): "Throttle below full (2490 s against 0 s)". No throttle and no main engine in the stretch:
+// left out
+TEST_CASE ("flights: no throttle comparison for a flight with no engine lit", "[flights][impl18]")
+{
+	fs::path d = fs::temp_directory_path () / ("creator_flights4_" + std::to_string (::getpid ()));
+	fs::remove_all (d);
+	Canned (d, 1, "v1", { { "liftoff", 0 }, { "cutoff", 300 } }, 1000, 300, "in orbit", 9000);
+	Canned (d, 2, "v1", { }, 1000, 0, "landed", 0, 0.05, "{}", 20000, 0.0); // (its throttle closed all along)
+	{
+		flights::json h2 = flights::json::parse (std::ifstream (d / "2" / "flight.json"));
+		h2["fromRestart"] = true, h2["from"] = { { "flight", 1 }, { "restart", "liftoff" } };
+		std::ofstream (d / "2" / "flight.json") << h2.dump (1);
+	}
+	flights::Flight f1, f2;
+	REQUIRE (flights::Load (d.string (), 1, f1, true));
+	REQUIRE (flights::Load (d.string (), 2, f2, true));
+	for (const flights::Flown &fl : { flights::FlownDifferently (f2, f1), flights::FlownDifferently (f1, f2) })
+		for (const auto &m : fl.measures) {
+			INFO (m.name << ": " << m.a << " against " << m.b);
+			CHECK (m.name != "Throttle below full");
+		}
+	fs::remove_all (d);
 }

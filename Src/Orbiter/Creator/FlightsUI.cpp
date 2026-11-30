@@ -379,9 +379,11 @@ namespace {
 			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (st == "met" || st == "holding" ? ui::ACCENT : st == "failed" ? ui::WARNING : ui::TEXT_DIM));
 			ImGui::Text ("%s  %s", st == "met" || st == "holding" ? ICON_LC_CIRCLE_CHECK : st == "failed" ? ICON_LC_CIRCLE_X : ICON_LC_CIRCLE, d.c_str ());
 			ImGui::PopStyleColor ();
-			double v = g.value;
+			// [impl18] in the player's units (150 km, 10 %, 4.0 g), never "1.5e+05" or "0.1" beside "10 %"
+			goals::Unit u = goals::UnitOf (g);
+			double v = g.value * u.scale, lo = 0.0;
 			ImGui::SetNextItemWidth (ImGui::GetContentRegionAvail ().x - ui::Px (36));
-			if (ImGui::DragScalar ("##gv", ImGuiDataType_Double, &v, (float)std::max (0.01, std::fabs (v) * 0.005), nullptr, nullptr, "%.4g")) g.value = v;
+			if (ImGui::DragScalar ("##gv", ImGuiDataType_Double, &v, (float)u.step, &lo, nullptr, u.format)) g.value = std::max (0.0, v) / u.scale;
 			if (ImGui::IsItemDeactivatedAfterEdit ()) SaveGoals ();
 			uianchor::SetItem (("flights.goal." + std::to_string (i)).c_str ());
 			ImGui::SameLine ();
@@ -390,17 +392,20 @@ namespace {
 		}
 		if (gone >= 0) { s.goals.erase (s.goals.begin () + gone); SaveGoals (); }
 		static const char *kinds[][2] = { { "orbit", "Reach orbit" }, { "highest", "Highest point at least" }, { "land", "Land near a place" }, { "maxLoad", "Load never above" },
-			{ "maxQ", "Air pressure never above" }, { "maxTemp", "Skin never hotter than" }, { "stageLeft", "Fuel left in a stage" }, { "attached", "A part still attached" }, { "duration", "No longer than" } };
+			{ "maxQ", "Air pressure never above" }, { "maxTemp", "Skin never hotter than" }, { "stageLeft", "Fuel left in the ship (of the launch fuel)" }, { "stageLast", "Fuel left in the last stage" },
+			{ "attached", "A part still attached" }, { "duration", "No longer than" } };
 		ImGui::SetNextItemWidth (-FLT_MIN);
 		if (ImGui::BeginCombo ("##addgoal", ICON_LC_PLUS "  Add a goal")) {
 			for (auto &k : kinds)
 				if (ui::ComboItem (k[1], false)) {
 					goals::Goal g;
 					g.kind = k[0];
+					bool last = g.kind == "stageLast"; // [impl18] (a stageLeft goal on what is still attached)
+					if (last) g.kind = "stageLeft";
 					g.value = std::string (k[0]) == "orbit" ? 150000 : std::string (k[0]) == "highest" ? 100000 : std::string (k[0]) == "maxLoad" ? 4 : std::string (k[0]) == "maxQ" ? 35000
 						: std::string (k[0]) == "maxTemp" ? 1500 : std::string (k[0]) == "duration" ? 600 : std::string (k[0]) == "land" ? 1000 : 0.1;
 					if (g.kind == "land") g.speed = 10, g.lat = s.a.head.value ("start", json::object ()).value ("lat", 0.0), g.lng = s.a.head.value ("start", json::object ()).value ("lng", 0.0);
-					if (g.kind == "stageLeft") g.stage = "ship", g.fuel = true, g.at = "end";
+					if (g.kind == "stageLeft") g.stage = last ? "last" : "ship", g.fuel = true, g.at = "end";
 					if (g.kind == "attached" && !H().doc.def.parts.empty ()) g.part = H().doc.def.parts.back ().id;
 					s.goals.push_back (g);
 					SaveGoals ();

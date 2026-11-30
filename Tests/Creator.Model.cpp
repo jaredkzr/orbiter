@@ -308,6 +308,30 @@ TEST_CASE ("The adapter's warning says what it expects", "[creator][impl16]")
 	std::vector<Check> c = RunChecks (d);
 	for (const auto &x : c) if (x.text.find ("does not fit inside") != std::string::npos) a = &x;
 	REQUIRE (a);
-	CHECK (a->guided.find ("houses an engine") != std::string::npos);
-	CHECK (a->guided.find ("shares node \"aft\" of \"probe\" with \"tank\"") != std::string::npos);
+	INFO (a->guided);
+	CHECK (a->guided.find ("\"tank\" is on node \"aft\" of \"probe\", inside the interstage adapter") != std::string::npos); // ([impl18] which node instead)
+	CHECK (a->guided.find ("only an engine") != std::string::npos);
+	CHECK (a->guided.find ("Put \"tank\" on the adapter's node \"") != std::string::npos);
+}
+
+// [impl18] (7) The tester's Kestrel: its vacuum engine hangs in the interstage adapter, its mount flush
+// with the adapter's top ring. It fits (the warning said so in its own numbers and stayed for every
+// flight); an engine too wide for it still does not, and is told to take a larger adapter
+TEST_CASE ("Kestrel: the engine in its adapter fits; one too wide is named", "[creator][impl18]")
+{
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Creator/Accept3/kestrel1.def", d, f));
+	for (const auto &x : RunChecks (d)) {
+		INFO (x.text);
+		CHECK (x.text.find ("does not fit inside") == std::string::npos);
+	}
+	for (auto &p : d.parts) if (p.id == "engine") for (auto &h : p.hulls) for (auto &q : h) q[0] *= 1.6, q[1] *= 1.6;
+	const Check *a = nullptr;
+	std::vector<Check> c = RunChecks (d);
+	for (const auto &x : c) if (x.text.find ("does not fit inside") != std::string::npos) a = &x;
+	REQUIRE (a);
+	INFO (a->guided);
+	CHECK (a->guided.find ("The engine \"engine\" is too wide for the interstage adapter \"adapter\"") == 0);
+	CHECK (a->guided.find ("larger adapter") != std::string::npos);
 }
