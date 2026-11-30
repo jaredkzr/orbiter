@@ -30,6 +30,10 @@ TYPE = {
 		'animation': {'id': 'steer', 'initial': 0.5, 'start': 0.5}},
 }
 
+# [aero] the design dynamic pressure the joint holds full control at [Pa]: a small launcher's max-q
+# (Pegasus, the refs' missiles), a plane at 220 m/s at sea level
+Q_DESIGN = 30000.0
+
 REFS = [
 	('KSC-06pd0262', 'https://images.nasa.gov/details/KSC-06pd0262'),
 	('X-15 Configurations ', 'https://images.nasa.gov/details/LRC-1958-B701_P-01975'),
@@ -141,6 +145,18 @@ def build (part, sz, look):
 	slope = 2 * math.pi * A / (2 + math.sqrt (4 + A * A))
 	d['control'] = {'area': pf['area'], 'dcl': pl.rnd (slope * math.radians (DEFL), 3), 'dclRule': 'Helmbold lift slope %.2f per rad at the pair\'s aspect %.2f x %g deg' % (slope, A, DEFL),
 		'ref': pf['cp'], 'axis': [0, 1, 0], 'hinge': [0, pl.rnd (y0, 4), pl.rnd (zs, 4)], 'deflectionDeg': DEFL}
+	# [aero] the joint holds the blade's own control load: full deflection plus 10 degrees of incidence
+	# (the slope above) at the design dynamic pressure, as a load factor on the part's own mass (the
+	# structure's lowest spread, 0.9; its safety factor comes on top). Aero loads, not the blade's weight,
+	# size a control fin: the factor is far above a tank's 6.
+	cl = slope * math.radians (DEFL + 10.0)
+	load = Q_DESIGN * pf['area'] * cl
+	lf = 5 * math.ceil (load / (9.81 * d['mass'] * 0.9) / 5)
+	items = list (d.items ())
+	k = [n for n, _ in items].index ('structure')
+	items[k] = ('structure', {'loadFactor': lf})
+	items.insert (k + 1, ('loadRule', 'full deflection + 10 deg (CL %.2f) at %g kPa (%.0f m/s at sea level): %.1f kN on %.1f kg' % (cl, Q_DESIGN / 1000, math.sqrt (2 * Q_DESIGN / 1.225), load / 1000, d['mass'])))
+	d = dict (items)
 	d['animationStates'] = {'steer': {'modelled': 0.5, 'show': 0.5}}
 	d.update ({'span': g['span'], 'rootChord': g['cr'], 'tipChord': g['ct'], 'footHalfWidth': pl.rnd (stub.cr * stub.tr / 2 + D, 3)})
 	return d

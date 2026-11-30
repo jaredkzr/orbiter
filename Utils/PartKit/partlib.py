@@ -664,6 +664,23 @@ def _drawn (o):
 # ----------------------------------------------------------------------
 # baking a hero part's family sheet
 
+def cycles_device ():
+	"""PARTKIT_DEVICE=gpu: bake on the GPU (HIP) for a quick preview; anything else, or no HIP device: the CPU.
+	A GPU bake is not the CPU's bytes, so partkit.py writes GPU builds to a preview folder, never the tree."""
+	if os.environ.get ('PARTKIT_DEVICE', 'cpu') != 'gpu': return 'CPU'
+	try:
+		p = bpy.context.preferences.addons['cycles'].preferences
+		p.compute_device_type = 'HIP'; p.refresh_devices ()
+		gpus = [d for d in p.devices if d.type == 'HIP']
+		for d in p.devices: d.use = d.type == 'HIP'
+		if gpus:
+			print ('PARTKIT device: GPU (%s)' % ', '.join (d.name for d in gpus))
+			return 'GPU'
+	except Exception as e:
+		print ('PARTKIT device: no GPU (%s)' % e)
+	print ('PARTKIT device: CPU (no HIP device)')
+	return 'CPU'
+
 def bake (part, sheet_name, size, work, samples=24, margin=6, region=(0.0, 0.0, 1.0, 1.0), extrusion=0.012, ray=0.035, ao_dist=0.6):
 	"""Join the part's zone pieces into one object ('atlas'), lay their faces out on the sheet (the helpers'
 	charts in metres, the rest unwrapped by angle; all packed at one texel density times each face's
@@ -757,7 +774,7 @@ def bake (part, sheet_name, size, work, samples=24, margin=6, region=(0.0, 0.0, 
 
 	# the bakes
 	scn.render.engine = 'CYCLES'
-	scn.cycles.device = 'CPU'
+	scn.cycles.device = cycles_device ()
 	scn.cycles.samples = samples
 	scn.cycles.seed = 1; scn.cycles.use_animated_seed = False
 	scn.cycles.use_denoising = False

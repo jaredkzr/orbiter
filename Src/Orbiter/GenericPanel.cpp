@@ -34,6 +34,8 @@ namespace {
 const double PI = 3.14159265358979323846;
 
 // Sketchpad colours: 0xAABBGGRR, alpha in the top byte (version 4; 0 also opaque)
+// [relight] a stable hash (FNV-1a: the same on every platform): a widget's sprites' variants
+uint32_t Fnv (const std::string &t) { uint32_t h = 2166136261u; for (unsigned char ch : t) h = (h ^ ch) * 16777619u; return h; }
 DWORD C (int r, int g, int b, int a = 255) { return (DWORD)r | ((DWORD)g << 8) | ((DWORD)b << 16) | ((DWORD)(a >= 255 ? 0 : std::max(1, a)) << 24); }
 
 struct Rgb { int r, g, b; };
@@ -113,6 +115,8 @@ struct SpriteAtlas {
 	};
 	std::vector<SURFHANDLE> pages;
 	std::map<std::string, Sprite> sprites;
+	std::map<std::string, int> variants; // [relight] wear variants: <name>~1 ... (ART-SPEC v2, 3)
+	bool relit = false;              // [relight] the pages carry material maps (ART-SPEC v2)
 	double ppm = 8;                  // sprite pixels a mm
 	bool ok = false;
 	mutable std::set<std::string> warned;
@@ -146,8 +150,11 @@ struct SpriteAtlas {
 			sprites[s.key()] = sp;
 		}
 		ok = !pages.empty();
-		LOGOUT("Panels: classic sprite atlas: %d sprites on %d pages (%g px/mm)%s", (int)sprites.size(), (int)pages.size(), ppm,
-			j.value("placeholder", false) ? " (placeholders)" : "");
+		if (j.contains("variants") && j["variants"].is_object()) // [relight]
+			for (auto v = j["variants"].begin(); v != j["variants"].end(); ++v) if (v.value().is_number()) variants[v.key()] = std::max(1, v.value().get<int>());
+		relit = j.value("relit", false);
+		LOGOUT("Panels: classic sprite atlas: %d sprites on %d pages (%g px/mm)%s%s", (int)sprites.size(), (int)pages.size(), ppm,
+			j.value("placeholder", false) ? " (placeholders)" : "", relit ? ", lit live" : "");
 	}
 	~SpriteAtlas () { for (SURFHANDLE x : pages) oapiReleaseTexture(x); }
 	const Sprite *Get (const std::string &name) const
@@ -156,6 +163,17 @@ struct SpriteAtlas {
 		if (it != sprites.end()) return &it->second;
 		if (warned.insert(name).second) LOGOUT_WARN("Panels: the classic sprite %s is missing: its widgets are drawn without sprites", name.c_str());
 		return nullptr;
+	}
+	// [relight] a sprite or nullptr, without the warning (optional sprites: the dial's flange)
+	const Sprite *Find (const std::string &name) const { auto it = sprites.find(name); return it != sprites.end() ? &it->second : nullptr; }
+	// [relight] the variant a widget (seed) shows of a sprite: <name>~k, k = seed mod its count (0: the plain name)
+	std::string Variant (const std::string &name, uint32_t seed) const
+	{
+		auto it = variants.find(name);
+		if (it == variants.end() || it->second < 2) return name;
+		int k = (int)(seed % (uint32_t)it->second);
+		std::string v = name + "~" + std::to_string(k);
+		return k && Find(v) ? v : name;
 	}
 	double W (const Sprite &s) const { return (double)(s.r.right - s.r.left); }
 	double H (const Sprite &s) const { return (double)(s.r.bottom - s.r.top); }
@@ -178,14 +196,14 @@ struct PanelPainter {
 	void Fill (const std::vector<oapi::FVECTOR2> &p, DWORD c)
 	{
 		if (p.size() < 3) return;
-		k->SetPen(nullptr); k->QuickBrush(c);
+		k->SetPen(nullptr); k->QuickBrush(Sh(c));
 		k->PolygonF(p.data(), (int)p.size());
 	}
 	void Stroke (const std::vector<oapi::FVECTOR2> &p, double width, DWORD c, bool closed = false)
 	{
 		if (p.size() < 2) return;
 		k->SetBrush(nullptr);
-		k->QuickPen(c, (float)std::max(0.5, width * s));
+		k->QuickPen(Sh(c), (float)std::max(0.5, width * s));
 		k->PolylineF(p.data(), (int)p.size(), closed);
 	}
 	oapi::FVECTOR2 P (double x, double y) const { return oapi::FVECTOR2(X(x), X(y)); }
@@ -233,6 +251,43 @@ struct PanelPainter {
 	bool mono = false;               // (Text: the next text in the monospaced face)
 	const SpriteAtlas *atlas = nullptr; // the classic set's sprites (nullptr: none, or the flat set)
 	double mmu = 0.5;                // the plate's mm a panel unit
+	// [relight] the classic set lit live (ART-SPEC v2): the sprites by the client, the procedural
+	// scales and text by shade (the light on the plate's face); glow: what lights itself (unshaded)
+	bool relit = false;
+	oapi::SpriteLight light{};
+	double shade = 1.0;
+	bool glow = false;
+	uint32_t seed = 0;               // the widget's (its sprites' variants)
+	// set the light (false: the client cannot light sprites: drawn as before)
+	bool SetLight (const oapi::SpriteLight *l)
+	{
+		relit = false, shade = 1.0;
+		if (!l || !atlas || !atlas->relit) return false;
+		if (!k->SetSpriteLight(l)) return false;
+		relit = true, light = *l;
+		// (a flat, plate-coloured surface's light: what the scales and text painted on the plate get)
+		double nz = std::max(0.0, (double)l->sun[2]);
+		auto lum = [](const float c[3]) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+		double e = l->sunE * nz + lum(l->flood) * 0.8 + l->cabin + 0.25 * (lum(l->sky) + lum(l->ground))
+			+ std::max(0.0, (double)l->up[2]) * lum(l->sky) + std::max(0.0, -(double)l->up[2]) * lum(l->ground);
+		shade = std::clamp(e, 0.04, 1.0);
+		return true;
+	}
+	// a colour as lit (sRGB, alpha kept)
+	DWORD Sh (DWORD c) const
+	{
+		if (!relit || glow || shade >= 0.999) return c;
+		double f = std::pow(shade, 1.0 / 2.2); // (linear light, sRGB colours)
+		auto ch = [&](int sh) { return (DWORD)std::lround(((c >> sh) & 0xFF) * f) << sh; };
+		return ch(0) | ch(8) | ch(16) | (c & 0xFF000000);
+	}
+	// the drop shadow of a turning part: away from the sun when lit, else (+1, +1.5) mm
+	double ShX () const { return relit ? -1.5 * light.sun[0] * std::sqrt(std::max(0.0, 1.0 - (double)light.sun[2])) / mmu : 1.0 / mmu; }
+	double ShY () const { return relit ? 1.5 * light.sun[1] * std::sqrt(std::max(0.0, 1.0 - (double)light.sun[2])) / mmu : 1.5 / mmu; }
+	const SpriteAtlas::Sprite *Get (const char *name) const
+	{
+		return atlas->Get(atlas->Variant(name, seed));
+	}
 
 	// ---- sprites (the classic set) ---------------------------------------------
 
@@ -253,7 +308,7 @@ struct PanelPainter {
 	// the sprite into the rectangle (units)
 	void Spr (const char *name, double x, double y, double w, double h)
 	{
-		const SpriteAtlas::Sprite *sp = atlas->Get(name);
+		const SpriteAtlas::Sprite *sp = Get(name);
 		if (!sp) return;
 		oapi::FVECTOR2 q[4] = {P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)};
 		Quad(*sp, 0, 0, atlas->W(*sp), atlas->H(*sp), q);
@@ -261,7 +316,7 @@ struct PanelPainter {
 	// the sprite w x h (units) centred on (cx, cy), turned by a [rad] clockwise
 	void SprRot (const char *name, double cx, double cy, double w, double h, double a)
 	{
-		const SpriteAtlas::Sprite *sp = atlas->Get(name);
+		const SpriteAtlas::Sprite *sp = Get(name);
 		if (!sp) return;
 		double c = std::cos(a), n = std::sin(a), hw = w / 2, hh = h / 2;
 		auto at = [&](double x, double y) { return P(cx + x * c - y * n, cy + x * n + y * c); };
@@ -273,7 +328,7 @@ struct PanelPainter {
 	// a 9-slice sprite stretched over the rectangle (units); its margins at their size
 	void Slice9 (const char *name, double x, double y, double w, double h)
 	{
-		const SpriteAtlas::Sprite *sp = atlas->Get(name);
+		const SpriteAtlas::Sprite *sp = Get(name);
 		if (!sp) return;
 		double sw = atlas->W(*sp), sh = atlas->H(*sp);
 		double l = sp->slice[0], t = sp->slice[1], r = sp->slice[2], b = sp->slice[3];
@@ -340,7 +395,7 @@ struct PanelPainter {
 			if (w > maxW) h *= maxW / w; // (the validator warns when it gets small)
 		}
 		k->SetFont(Font(h, bold));
-		k->SetTextColor(c);
+		k->SetTextColor(Sh(c));
 		k->SetBackgroundMode(oapi::Sketchpad::BK_TRANSPARENT);
 		k->SetTextAlign(ha < 0 ? oapi::Sketchpad::LEFT : ha > 0 ? oapi::Sketchpad::RIGHT : oapi::Sketchpad::CENTER, oapi::Sketchpad::BASELINE);
 		// (the baseline a third of the height under the centre: caps sit centred)
@@ -360,8 +415,10 @@ struct PanelPainter {
 			PlateTiles(0, 0, p.w, p.h);
 			Slice9("plate_edge", 0, 0, p.w, p.h);
 			double sc = PxU(atlas->W(*atlas->Get("plate_screw")));
+			uint32_t s0 = seed;
 			for (double sx : {14.0, p.w - 14})
-				for (double sy : {14.0, p.h - 14}) Spr("plate_screw", sx - sc / 2, sy - sc / 2, sc, sc);
+				for (double sy : {14.0, p.h - 14}) { seed = s0 + (uint32_t)(sx * 7 + sy * 13); Spr("plate_screw", sx - sc / 2, sy - sc / 2, sc, sc); } // [relight] (each its variant)
+			seed = s0;
 			return;
 		}
 		Rect(0, 0, p.w, p.h, C(pl.plate.r, pl.plate.g, pl.plate.b));
@@ -411,6 +468,10 @@ struct PanelPainter {
 	{
 		double R = 0.5 * std::min(w.w, w.h), cx = w.x + 0.5 * w.w, cy = w.y + 0.5 * w.h;
 		const bool sp = Has({"dial_bezel", "dial_face", "dial_needle", "dial_needle_shadow", "dial_hub", "dial_glass"});
+		if (sp && atlas->Find("dial_flange")) { // [relight] the mounting flange over the square, the dial within 0.8 of it
+			Spr("dial_flange", cx - R, cy - R, 2 * R, 2 * R);
+			R *= 0.8;
+		}
 		if (sp) {
 			Spr("dial_bezel", cx - R, cy - R, 2 * R, 2 * R);
 			Spr("dial_face", cx - R, cy - R, 2 * R, 2 * R);
@@ -440,7 +501,7 @@ struct PanelPainter {
 		if (!std::isfinite(f)) f = 0;
 		if (sp) { // the needle turned from straight up; its shadow apart (+1, +1.5 mm)
 			double rot = (270.0 * f - 135.0) * PI / 180.0;
-			SprRot("dial_needle_shadow", cx + 1.0 / mmu, cy + 1.5 / mmu, 2 * R, 2 * R, rot);
+			SprRot("dial_needle_shadow", cx + ShX(), cy + ShY(), 2 * R, 2 * R, rot);
 			SprRot("dial_needle", cx, cy, 2 * R, 2 * R, rot);
 			Spr("dial_hub", cx - 0.17 * R, cy - 0.17 * R, 0.34 * R, 0.34 * R);
 			Spr("dial_glass", cx - R, cy - R, 2 * R, 2 * R);
@@ -756,7 +817,9 @@ struct PanelPainter {
 			Spr(bn.c_str(), bx, by, sd, sd);
 			double lx, ly, lw, lh;
 			Content(bn.c_str(), bx, by, sd, sd, lx, ly, lw, lh);
+			this->glow = lit; // [relight] (a lit legend lights itself)
 			Text(lx + 0.5 * lw, ly + 0.5 * lh, w.label, std::min(0.36 * lh, 14.0), lit ? C(glow.r, glow.g, glow.b) : C(104, 104, 98), 0, true, lw - 4);
+			this->glow = false;
 			(void)enabled;
 			return;
 		}
@@ -816,7 +879,7 @@ struct PanelPainter {
 		if (Has({"knob_skirt", "knob_cap", "knob_cap_shadow"})) { // (both into the knob's square; the cap turned from straight up)
 			double rot = PI / 2 - ang(f);
 			Spr("knob_skirt", cx - r, cy - r, 2 * r, 2 * r);
-			SprRot("knob_cap_shadow", cx + 1.0 / mmu, cy + 1.5 / mmu, 2 * r, 2 * r, rot);
+			SprRot("knob_cap_shadow", cx + ShX(), cy + ShY(), 2 * r, 2 * r, rot);
 			SprRot("knob_cap", cx, cy, 2 * r, 2 * r, rot);
 			(void)enabled;
 			return;
@@ -970,7 +1033,7 @@ struct PanelPainter {
 			double rot = std::atan2(ux, -uy);
 			Spr("adi_shade", cx - R, cy - R, 2 * R, 2 * R);
 			Spr("adi_case", cx - R, cy - R, 2 * R, 2 * R);
-			SprRot("adi_bank_pointer_shadow", cx + 1.0 / mmu, cy + 1.5 / mmu, 2 * R, 2 * R, rot);
+			SprRot("adi_bank_pointer_shadow", cx + ShX(), cy + ShY(), 2 * R, 2 * R, rot);
 			SprRot("adi_bank_pointer", cx, cy, 2 * R, 2 * R, rot);
 			Spr("adi_symbol", cx - R, cy - R, 2 * R, 2 * R);
 			Spr("adi_glass", cx - R, cy - R, 2 * R, 2 * R);
@@ -1303,6 +1366,74 @@ PanelCanvas::~PanelCanvas ()
 	for (auto &f : fonts) if (f.second) oapiReleaseFont(f.second);
 }
 
+// [relight] the cockpit's light on a panel (ART-SPEC v2, 5): the panel's frame is the vessel's with z
+// reversed (the panel faces the pilot: its +z is the vessel's -z)
+namespace {
+	oapi::SpriteLight CockpitLight (VESSEL4 *v, bool flood)
+	{
+		oapi::SpriteLight l{};
+		l.up[1] = 1.0f;
+		l.sun[2] = 1.0f;
+		l.cabin = flood ? 0.15f : 0.05f; // (ART-SPEC v2, 5: + 0.20 x the sun's irradiance, bounced in the cabin)
+		l.emissive = 1.0f;
+		if (flood) l.flood[0] = 0.60f, l.flood[1] = 0.552f, l.flood[2] = 0.468f; // (warm white x 0.6)
+		if (!v) return l;
+		MATRIX3 R;
+		v->GetRotationMatrix(R);
+		VECTOR3 pv;
+		v->GetGlobalPos(pv);
+		auto toPanel = [&](const VECTOR3 &g, float out[3]) { // (a global direction into the panel's frame)
+			VECTOR3 loc = tmul(R, g);
+			double n = length(loc);
+			if (n <= 0) return;
+			out[0] = (float)(loc.x / n), out[1] = (float)(loc.y / n), out[2] = (float)(-loc.z / n);
+		};
+		// the sun: its direction, its irradiance (1 at 1 AU), hidden behind the planet
+		OBJHANDLE hSun = oapiGetGbodyByIndex(0), hRef = v->GetSurfaceRef();
+		VECTOR3 ps{0, 0, 0}, pp{0, 0, 0};
+		if (hSun) oapiGetGlobalPos(hSun, &ps);
+		VECTOR3 ds = ps - pv;
+		double dsun = length(ds);
+		double E = dsun > 0 ? std::pow(1.495978707e11 / dsun, 2.0) : 0.0;
+		double R0 = 0, rv = 0, sunElev = 1, rho = 0;
+		VECTOR3 up{0, 1, 0};
+		if (hRef) {
+			oapiGetGlobalPos(hRef, &pp);
+			R0 = oapiGetSize(hRef);
+			VECTOR3 rel = pv - pp;
+			rv = length(rel);
+			if (rv > 0) up = rel / rv;
+			VECTOR3 dn = ds / std::max(dsun, 1.0);
+			double t = dotp(pp - pv, dn);
+			if (t > 0 && rv > 0 && dotp(pp - pv, pp - pv) - t * t < R0 * R0) E = 0.0; // (in the planet's shadow)
+			sunElev = dotp(dn, up);
+			rho = v->GetAtmDensity();
+		}
+		toPanel(ds, l.sun);
+		l.sunE = (float)E;
+		l.cabin += (float)(0.20 * std::min(E, 2.0)); // (the sunlit cabin's light, bounced: also on a panel the sun misses)
+		toPanel(up, l.up);
+		// the sky (daylight in the air) and the ground's light from below
+		double air = std::clamp(rho / 1.225, 0.0, 1.0);
+		double day = std::clamp(sunElev * 4.0 + 0.3, 0.0, 1.0) * std::min(1.0, E);
+		const double SKY[3] = {0.20, 0.26, 0.36};
+		double frac = rv > R0 && R0 > 0 ? 1.0 - std::sqrt(std::max(0.0, 1.0 - (R0 / rv) * (R0 / rv))) : 0.0; // (the planet's share of the sky below)
+		double g = 0.3 * E * std::max(0.0, sunElev) * frac;
+		for (int i = 0; i < 3; i++) l.sky[i] = (float)(SKY[i] * air * day), l.ground[i] = (float)g;
+		return l;
+	}
+	// (has the light changed enough to draw the panel again? 2 deg, 5 %)
+	bool LightMoved (const oapi::SpriteLight &a, const oapi::SpriteLight &b)
+	{
+		auto dot = [](const float x[3], const float y[3]) { return x[0] * y[0] + x[1] * y[1] + x[2] * y[2]; };
+		auto near = [](double x, double y) { return std::fabs(x - y) <= 0.05 * std::max(std::fabs(x), std::fabs(y)) + 0.005; };
+		if (dot(a.sun, b.sun) < 0.99939 || dot(a.up, b.up) < 0.99939) return true;
+		if (!near(a.sunE, b.sunE) || !near(a.cabin, b.cabin)) return true;
+		for (int i = 0; i < 3; i++) if (!near(a.sky[i], b.sky[i]) || !near(a.ground[i], b.ground[i]) || !near(a.flood[i], b.flood[i])) return true;
+		return false;
+	}
+}
+
 void PanelCanvas::Draw (SURFHANDLE surf, double s, const vdef::cockpit::Panel &p,
 	const std::function<Reading (const Widget &)> &read, bool lit, bool night)
 {
@@ -1316,6 +1447,13 @@ void PanelCanvas::Draw (SURFHANDLE surf, double s, const vdef::cockpit::Panel &p
 	PanelPainter d{skp, s, &fonts, PlateOf(p.style), lit, false};
 	d.mmu = p.mmPerUnit;
 	if (!d.pl.flat) d.atlas = atlas.get();
+	if (!d.pl.flat) { // [relight] (a preview: the sun from the upper left in front, a daylight sky)
+		oapi::SpriteLight l = CockpitLight(nullptr, lit);
+		l.sun[0] = -0.45f, l.sun[1] = 0.55f, l.sun[2] = 0.70f, l.sunE = night ? 0.0f : 0.9f;
+		for (int i = 0; i < 3; i++) l.sky[i] = night ? 0.0f : 0.25f, l.ground[i] = night ? 0.0f : 0.08f;
+		l.cabin += 0.20f * l.sunE;
+		d.SetLight(&l);
+	}
 	d.PlateAll(p);
 	for (const Widget &w : p.widgets) if (w.type == "frame") d.Frame(w);
 	for (const Widget &w : p.widgets) if (w.type == "label") d.Label(w);
@@ -1326,6 +1464,7 @@ void PanelCanvas::Draw (SURFHANDLE surf, double s, const vdef::cockpit::Panel &p
 		r.preview = true;
 		rd.push_back(r);
 		if (w.type == "label" || w.type == "frame") continue;
+		d.seed = Fnv(p.id + "/" + w.id); // [relight] (its sprites' variants)
 		DrawWidget(d, w, r);
 	}
 	if (night) { // the panel in the dark: what lights itself shows (backlit legends, lit lamps, readouts)
@@ -1760,6 +1899,14 @@ bool Panels::Redraw (int id, int event, SURFHANDLE surf, void *context)
 	if (uianchor::Enabled()) PublishAnchors(p);
 	double lit = p.backlight >= 0 ? (Val(p.backlight) != 0.0) : 0.0;
 	bool full = event == PANEL_REDRAW_INIT || lit != p.lit;
+	// [relight] the classic set lit by the cockpit's light: drawn again when it moves
+	static const bool relightOff = [] { const char *e = getenv("ORBITER_PANEL_RELIGHT"); return e && *e == '0'; }(); // (0: as before, for comparisons)
+	const bool relit = PlateOf(pn.style).flat == false && atlas && atlas->relit && !relightOff;
+	oapi::SpriteLight light{};
+	if (relit) {
+		light = CockpitLight(v, lit != 0.0);
+		if (!p.lightSet || LightMoved(light, p.light)) full = true;
+	}
 	std::vector<std::vector<double>> sig(pn.widgets.size());
 	std::vector<Reading> rd(pn.widgets.size());
 	bool any = full;
@@ -1776,6 +1923,14 @@ bool Panels::Redraw (int id, int event, SURFHANDLE surf, void *context)
 	PanelPainter d{skp, p.s, &fonts, PlateOf(pn.style), lit != 0.0, false};
 	d.mmu = pn.mmPerUnit;
 	if (!d.pl.flat) d.atlas = atlas.get(); // (the classic set's sprites)
+	if (relit && full) {
+		d.SetLight(&light); p.light = light, p.lightSet = true;
+		static const bool logLight = getenv("ORBITER_PANEL_RELIGHT_LOG") != nullptr; // (the tests compare with Utils/PanelKit/lightmodel.py)
+		if (logLight) LOGOUT("Panels: light: sun %.4f %.4f %.4f E %.4f sky %.4f %.4f %.4f ground %.4f %.4f %.4f up %.4f %.4f %.4f flood %.3f cabin %.4f",
+			light.sun[0], light.sun[1], light.sun[2], light.sunE, light.sky[0], light.sky[1], light.sky[2], light.ground[0], light.ground[1], light.ground[2],
+			light.up[0], light.up[1], light.up[2], light.flood[0], light.cabin);
+	}
+	else if (relit) d.SetLight(&p.light); // (a partial redraw: the light it was drawn in)
 	if (full) {
 		d.PlateAll(pn);
 		for (const Widget &w : pn.widgets) if (w.type == "frame") d.Frame(w);
@@ -1788,6 +1943,7 @@ bool Panels::Redraw (int id, int event, SURFHANDLE surf, void *context)
 		if (!full && sig[k] == st.sig) continue;
 		st.sig = sig[k];
 		if (!full) d.Clear(w);
+		d.seed = Fnv(pn.id + "/" + w.id); // [relight] (its sprites' variants: as the workbench's preview)
 		DrawWidget(d, w, rd[k]);
 	}
 	p.lit = lit;

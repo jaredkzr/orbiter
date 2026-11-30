@@ -36,6 +36,17 @@ bool PartInertia (const vdef::Part &part, const std::string &meshName, vdef::Vec
 bool MakeStructure (const vdef::VesselDef &def, const vdef::MassProps &mp,
 	const std::map<std::string, unsigned> &meshIdx, structure::Explicit &ex);
 
+/// [aero] A part's silhouette in the flow along a ship's axis: its hulls'
+/// points in a common frame whose +z points forward (the flow comes from +z).
+struct Silhouette { std::vector<std::vector<vdef::Vec3>> hulls; };
+
+/// [aero] The share of each silhouette's frontal area (its outline on the xy
+/// plane) that the flow reaches: what no hull further forward hides (a hull's
+/// front is its largest z). A grid of cells over all the outlines; 1 for an
+/// empty silhouette. This is a simple shielding rule along the stack or
+/// fuselage axis, so a stack or a plane gets its real frontal area.
+std::vector<double> Exposure (const std::vector<Silhouette> &s, int cells = 192);
+
 } // namespace generic_parts
 
 #endif // !__GENERICPARTS_H

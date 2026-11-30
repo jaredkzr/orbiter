@@ -189,7 +189,7 @@ a body whose radius changes along its axis: `stringer_cone`, `band`,
   `makes.touchdown` says `"wheel": true`.
 - **Stowed against the hull.** What stands ahead of a forward-retracting
   strut ends up between strut and hull: torque links and lamps go behind.
-- `PARTKIT_THREADS` caps the bake's render threads (8 without it);
+- `PARTKIT_THREADS` caps the bake's render threads (see "Faster loops");
   `partshow.py --out` must be an absolute path.
 
 ## Tanks and propulsion parts (M2a, the propulsion lane)
@@ -275,5 +275,25 @@ beacon, position lamp).
   faces, each component the child of the one before. The dish's boom turns
   up 90 degrees while the dish counter-turns on its elevation shaft.
 - `PARTKIT_THREADS` (environment) sets Blender's and the bakes' thread
-  count (default 8).
+  count (default: see "Faster loops").
 - `partshow.py` needs an absolute `--out`.
+
+## Faster loops
+
+- **Threads.** Without `--threads` or `PARTKIT_THREADS`, a build uses all
+  cores but two when no Orbiter run holds `out/perf-review/.orbiter.lock`
+  as it starts, else 8. The bytes are the same at any thread count.
+- **GPU previews.** `partkit.py build <type> --device gpu` (or
+  `PARTKIT_DEVICE=gpu`) bakes on the GPU (HIP). A GPU bake is not the
+  CPU's bytes, so it never writes the tree: it goes to
+  `out/partkit-preview` with its own work folder, seeded once from the CPU
+  work folder so shared sheets come out whole. Copy what you want to look at
+  into a build folder, never into the source tree. Each GPU Blender run
+  takes the Orbiter lock itself (the GPU is shared with the Vulkan tests).
+  It skips that if a parent process already holds the lock, so wrapping it
+  in `flock` doesn't deadlock, but it does hold the lock for the whole run.
+  Leave the wrapper off.
+- **Verify at hand-back only.** `verify` (two full builds, hours) runs once,
+  before a lane hands back or lands. While iterating, build the one type
+  and run `part_check.py` on it. What is committed is always the CPU's
+  build, and `verify` always uses the CPU.

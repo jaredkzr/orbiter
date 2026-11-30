@@ -21,7 +21,12 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sprites import sprites, COLOURS, LAMP_COLOURS, BUTTON_STYLES  # noqa: E402
+from sprites import sprites, COLOURS, LAMP_COLOURS, BUTTON_STYLES, emissive  # noqa: E402
+
+GLASS = (200, 214, 222, 10)  # [relight] a glass pane: a faint tint (alpha 0.02 to 0.15)
+
+# [relight] the placeholders' wear variants (to try the mechanism): the screws' slots turned, the flange's
+PLACEHOLDER_VARIANTS = {"plate_screw": 4, "dial_flange": 3}
 
 PAGE = 2048
 GUTTER = 16
@@ -126,6 +131,13 @@ def draw(name, spec, ppm):
         c.shadow(lambda d: c.disc(cx, cy, 3.2, 255, d), 0.5, 0.4, 0.6, 0.6)
         c.radial(cx - 0.8, cy - 0.8, 3.4, (190, 192, 196), (110, 113, 117))
         c.poly([(cx - 2.6, cy - 0.4), (cx + 2.6, cy - 0.4), (cx + 2.6, cy + 0.4), (cx - 2.6, cy + 0.4)], (60, 62, 65, 255))
+    elif name == "dial_flange":
+        c.shadow(lambda d: c.rrect(1.5, 1.5, wmm - 3, hmm - 3, 4, 255, d), 0.4, 0, 0, 1.0)
+        c.rrect(1.5, 1.5, wmm - 3, hmm - 3, 4, (40, 41, 44, 255))
+        for sx in (7.9, wmm - 7.9):
+            for sy in (7.9, hmm - 7.9):
+                c.disc(sx, sy, 2.6, (150, 152, 156, 255))
+                c.poly([(sx - 2.0, sy - 0.35), (sx + 2.0, sy - 0.35), (sx + 2.0, sy + 0.35), (sx - 2.0, sy + 0.35)], (60, 62, 65, 255))
     elif name == "dial_bezel":
         c.shadow(lambda d: c.disc(cx, cy, 31, 255, d), 0.45, 0.8, 1.2, 1.0)
         c.radial(cx, cy, 32, (52, 53, 56), (24, 25, 27), hole=28.96)
@@ -142,10 +154,8 @@ def draw(name, spec, ppm):
             c.poly([(cx, cy - 0.84 * R), (cx + 0.35, cy - 0.3 * R), (cx - 0.35, cy - 0.3 * R)], (255, 255, 250, 255))
     elif name == "dial_hub":
         c.radial(cx - 1, cy - 1, 7.2, (130, 132, 136), (40, 41, 44))
-    elif name == "dial_glass":
-        lay = c.layer()
-        ImageDraw.Draw(lay).arc([c.p(cx - 26, cy - 26), c.p(cx + 26, cy + 26)], 200, 250, fill=(255, 255, 255, 46), width=int(3 * c.k))
-        c.put(lay)
+    elif name == "dial_glass":  # [relight] a faint pane: its shine comes from the light (ART-SPEC v2)
+        c.disc(cx, cy, 29, GLASS)
     elif name in ("tape_bezel", "bar_slot", "lever_slot"):
         b = spec["slice"]
         c.shadow(lambda d: c.rrect(0.3, 0.3, wmm - 0.6, hmm - 0.6, b, 255, d), 0.4, 0.5, 0.8, 0.6)
@@ -166,10 +176,8 @@ def draw(name, spec, ppm):
             c.d = ImageDraw.Draw(c.im)
             c.d.rectangle([c.p(inset - 0.3, inset - 0.3), c.p(wmm - inset + 0.3, hmm - inset + 0.3)], outline=(120, 122, 126, 255), width=max(1, int(0.3 * c.k)))
     elif name in ("tape_glass", "bar_glass", "readout_glass"):
-        lay = c.layer()
         b = spec["slice"]
-        ImageDraw.Draw(lay).polygon([c.p(b, b), c.p(wmm * 0.55, b), c.p(b, hmm * 0.45)], fill=(255, 255, 255, 22))
-        c.put(lay)
+        c.rrect(b * 0.6, b * 0.6, wmm - 1.2 * b, hmm - 1.2 * b, b * 0.4, GLASS)
     elif name == "tape_pointer":
         c.shadow(lambda d: c.poly([(0, 0.3), (wmm, hmm / 2), (0, hmm - 0.3)], 255, d), 0.45, 0.3, 0.5, 0.4)
         c.poly([(0, 0.3), (wmm, hmm / 2), (0, hmm - 0.3)], (255, 210, 50, 255))
@@ -328,9 +336,7 @@ def draw(name, spec, ppm):
         arr[..., 3] = np.clip(hl, 0, 255).astype(np.uint8) * (rr <= 1)
         c.put(Image.fromarray(arr, "RGBA"))
     elif name == "adi_glass":
-        lay = c.layer()
-        ImageDraw.Draw(lay).arc([c.p(cx - 50, cy - 50), c.p(cx + 50, cy + 50)], 200, 245, fill=(255, 255, 255, 40), width=int(4 * c.k))
-        c.put(lay)
+        c.disc(cx, cy, 0.84 * 64, GLASS)
     elif name == "adi_symbol":
         ri = 0.84 * 64
         y = (255, 206, 40, 255)
@@ -350,6 +356,60 @@ def draw(name, spec, ppm):
     return c.image()
 
 
+# ---- [relight] material maps (ART-SPEC v2): _norm (tangent normal: x right, y DOWN the image, as the
+# parts kit's DDS after ddsenc --flip-y) and _rghn (R AO, G smoothness,
+# B metalness, A emission), made from the placeholder's own coverage: its edges bevelled, flat inside
+
+def material(name):
+    """(smoothness, metalness) of a sprite's family"""
+    if name.endswith("_glass"):
+        return 0.95, 0.0
+    if name.startswith("plate_"):
+        return (0.55, 0.8) if name == "plate_screw" else (0.40, 0.0)
+    if name.startswith(("dial_bezel", "dial_flange", "adi_case", "mfd_bezel", "tape_bezel", "bar_slot", "readout_window", "lever_slot", "warn_frame", "lamp_")):
+        return 0.55, 0.8
+    if name.startswith(("switch_nut", "switch_bat", "lever_handle")):
+        return 0.60, 1.0
+    if name.startswith("guard"):
+        return 0.85, 0.0
+    if name == "dial_face":
+        return 0.15, 0.0
+    return 0.40, 0.0
+
+
+def maps(name, im, ppm):
+    a = np.asarray(im, dtype=np.float32)[..., 3] / 255.0
+    rgb = np.asarray(im, dtype=np.float32)[..., :3]
+    dark = rgb.max(axis=2) < 8  # (the black of a baked shadow: no surface)
+    body = np.where(dark, 0.0, a)
+    k = max(1.0, 0.6 * ppm)
+    hgt = np.asarray(Image.fromarray((body * 255).astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(k)), dtype=np.float32) / 255.0
+    gy, gx = np.gradient(hgt)
+    s = 2.5 * ppm  # (a strong bevel: the light's turn shows on the placeholders)
+    nx, ny, nz = -gx * s, -gy * s, np.ones_like(hgt)  # (y down the image: +v)
+    if name.endswith("_glass"):  # a pane's slight bow
+        H, W = a.shape
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        pane = a >= 5 / 255
+        nx = np.where(pane, 0.15 * (2 * (xx + 0.5) / W - 1), 0.0)
+        ny = np.where(pane, 0.15 * (2 * (yy + 0.5) / H - 1), 0.0)
+    n = np.sqrt(nx * nx + ny * ny + nz * nz)
+    nrm = np.stack([nx / n * 0.5 + 0.5, ny / n * 0.5 + 0.5, nz / n * 0.5 + 0.5, np.ones_like(n)], axis=-1)
+    ao = 1.0 - 0.35 * np.clip(np.asarray(Image.fromarray((body * 255).astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(2 * ppm)), dtype=np.float32) / 255.0 - body, 0, 1)
+    sm, mt = material(name)
+    if name.endswith("_shadow"):
+        sm, mt = 0.0, 0.0
+    sm = np.where(dark, 0.0, sm)  # (a baked shadow is no surface: it does not shine)
+    mt = np.where(dark, 0.0, mt)
+    em = np.zeros_like(a)
+    if emissive(name):
+        lum = rgb.max(axis=2) / 255.0
+        em = np.clip((lum - 0.35) / 0.4, 0, 1) * a
+    rghn = np.stack([ao, sm * np.ones_like(a), mt * np.ones_like(a), em], axis=-1)
+    to8 = lambda x: Image.fromarray(np.clip(np.round(x * 255), 0, 255).astype(np.uint8), "RGBA")
+    return to8(nrm), to8(rghn)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ppm", type=float, default=4.0)
@@ -358,6 +418,12 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     spec = sprites()
     ims = {n: draw(n, s, a.ppm) for n, s in spec.items()}
+    # [relight] the placeholders' variants: turned copies (round parts)
+    for n, cnt in PLACEHOLDER_VARIANTS.items():
+        for k in range(1, cnt):
+            v = n + "~%d" % k
+            spec[v] = spec[n]
+            ims[v] = ims[n].rotate(-30 * k if n == "plate_screw" else 90 * k, resample=Image.BICUBIC)
     # shelf packing, tallest first
     order = sorted(ims, key=lambda n: (-ims[n].size[1], n))
     pages, place = [], {}
@@ -380,7 +446,20 @@ def main():
         fn = "page%d.png" % i
         pg.save(os.path.join(a.out, fn), optimize=True)
         names.append(fn)
-    atlas = {"pxPerMm": a.ppm, "placeholder": True, "pages": names, "sprites": {}}
+    # [relight] the maps' pages: the same layout, flat and plain in the gutters
+    for i in range(len(pages)):
+        nrm = Image.new("RGBA", (PAGE, PAGE), (128, 128, 255, 255))
+        rgh = Image.new("RGBA", (PAGE, PAGE), (255, 102, 0, 0))
+        for n, (pg, x, y, w, h) in place.items():
+            if pg != i:
+                continue
+            nm, rm = maps(n, ims[n], a.ppm)
+            nrm.paste(nm, (x, y))
+            rgh.paste(rm, (x, y))
+        nrm.save(os.path.join(a.out, "page%d_norm.png" % i), optimize=True)
+        rgh.save(os.path.join(a.out, "page%d_rghn.png" % i), optimize=True)
+    atlas = {"pxPerMm": a.ppm, "placeholder": True, "relit": True, "pages": names, "sprites": {},
+             "variants": dict(PLACEHOLDER_VARIANTS)}
     for n in sorted(spec):
         pg, x, y, w, h = place[n]
         e = {"page": pg, "rect": [x, y, w, h]}

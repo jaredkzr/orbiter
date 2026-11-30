@@ -28,7 +28,7 @@ run waits on (flock).
 Quick looks: --device gpu (or PANELART_DEVICE=gpu) bakes on the GPU (HIP). A GPU bake is not the CPU's bytes, so
 it never writes the tree: it goes to out/panelart-preview (its own work folder, seeded once from the CPU's), and
 each GPU Blender run waits on the Orbiter lock (the GPU is shared with the Vulkan tests: do not hold that lock
-yourself). What is committed, and verify, are always the CPU's. While iterating: build the sprites that changed
+yourself; a run started under it is noticed and does not take it again). What is committed, and verify, are always the CPU's. While iterating: build the sprites that changed
 and run check_atlas.py; verify once, before handing back. Run with the asset environment (numpy, scipy,
 pillow, quicktex): out/assetvenv/bin/python Utils/PanelKit/panelart.py build
 
@@ -78,6 +78,25 @@ def default_threads():
         return max(8, n - 2)
     except (OSError, BlockingIOError):
         return 8
+
+
+def holds_orbiter_lock():
+    """True when a parent process is already a flock on ORBITER_LOCK: taking it again would wait on ourselves forever"""
+    pid = os.getppid()
+    while pid > 1:
+        try:
+            with open('/proc/%d/cmdline' % pid, 'rb') as f: argv = f.read().split(b'\0')
+            with open('/proc/%d/stat' % pid) as f: ppid = int(f.read().rsplit(')', 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            return False
+        if argv and os.path.basename(argv[0]) == b'flock':
+            i = 1       # (flock's lock file is its first argument that is not an option)
+            while i < len(argv) and argv[i].startswith(b'-'):
+                i += 2 if argv[i] in (b'-w', b'--timeout', b'-E', b'--conflict-exit-code') else 1
+            if i < len(argv) and os.path.abspath(argv[i].decode(errors='replace')) == os.path.abspath(ORBITER_LOCK):
+                return True
+        pid = ppid
+    return False
 
 
 def preview_dirs(a):
@@ -160,7 +179,7 @@ def bake(a, names):
     fetch(a)
     cmd = [a.blender, '-b', '--factory-startup', '-t', str(a.threads), '--python', os.path.join(HERE, 'panelart_blender.py'), '--', a.work, str(a.ppm),
            os.path.join(a.src, 'x'), os.path.join(a.src, HDRI)] + jobs_for(names)
-    if a.device == 'gpu': cmd = ['flock', ORBITER_LOCK] + cmd       # (the GPU is shared with the Vulkan tests)
+    if a.device == 'gpu' and not holds_orbiter_lock(): cmd = ['flock', ORBITER_LOCK] + cmd       # (the GPU is shared with the Vulkan tests)
     if os.environ.get('PANELART_LOCK'): cmd = ['flock', os.environ['PANELART_LOCK']] + cmd
     log = os.path.join(a.work, 'bake.log')
     with open(log, 'w') as f: rc = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, env=dict(os.environ, PANELART_THREADS=str(a.threads), PANELART_DEVICE=a.device))

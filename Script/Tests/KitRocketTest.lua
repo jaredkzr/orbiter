@@ -5,8 +5,11 @@
 -- the engine plate with five small kerosene engines) - stands on the launch stand. The test's pilot
 -- uses Space and the throttle keys and nothing else: Space ignites the first stage, the throttle
 -- opens, it lifts off and climbs straight; at 3 km Space drops the first stage and lights the
--- second; at 10 km Space drops the second; past the top Space opens the parachute, the pod sinks
--- slowly under it and lands upright on its base.
+-- second; when the second burns out (a part load: near 10 km) Space drops it; past the top Space
+-- opens the parachute, the pod sinks slowly under it and lands upright on its base.
+-- [aero] The stages drop spent, as stages do: with the parts' drag shielded along the stack, the
+-- pod (2.7 m^2 of drag on 3 t) slows faster than a second stage still heavy with propellant, which
+-- would run into it after the separation.
 
 local failed = false
 local function log(s) oapi.write_log("KitRocketTest: " .. s) end
@@ -37,6 +40,7 @@ local function main()
 	local np = R:get_partcount() + S2:get_partcount() + S1:get_partcount()
 	check("parts", R:get_partcount() == 2 and S2:get_partcount() == 4 and S1:get_partcount() == 9 and R:get_channel("dock:aft") == 1,
 		string.format("the pod %d parts, the second stage %d, the first %d, docked %s", R:get_partcount(), S2:get_partcount(), S1:get_partcount(), tostring(R:get_channel("dock:aft") == 1)))
+	S2:set_propellantmass(S2:get_propellanthandle(0), 1500) -- [aero] (the part load: it burns out near 10 km)
 	local full = S1:get_propellantmass(S1:get_propellanthandle(0))
 	local full2 = S2:get_propellantmass(S2:get_propellanthandle(0))
 	log(string.format("on the stand: %.0f kg in all, the stages' propellant %.0f and %.0f kg", R:get_mass() + S2:get_mass() + S1:get_mass(), full, full2))
@@ -74,11 +78,11 @@ local function main()
 		string.format("step %d: the first stage %.1f m off 3 s later, its engines %.0f; the pod still on the second", R:get_channel("stage:step"), d3, S1:get_thrustergrouplevel(THGROUP.MAIN)))
 	local T2 = vec.length(S2:get_thrustvector())
 	check("stage 2 lit", T2 > 150000, string.format("the second stage's engine at %.0f kN", T2 / 1000))
-	while oapi.get_simtime() - t0 < 200 and R:get_altitude() < 10000 do proc.wait_frames(1) end
+	while oapi.get_simtime() - t0 < 200 and S2:get_propellantmass(S2:get_propellanthandle(0)) > 0 do proc.wait_frames(1) end
 	local burnt2 = full2 - S2:get_propellantmass(S2:get_propellanthandle(0))
-	check("climb on stage 2", R:get_altitude() > 10000 and R:get_airspeedvector(REFFRAME.HORIZON).y > 150 and burnt2 > 500,
-		string.format("%.0f m up at %.0f m/s, the second stage burnt %.0f kg", R:get_altitude(), R:get_airspeedvector(REFFRAME.HORIZON).y, burnt2))
-	-- ---- Space: the second stage shuts down and separates
+	check("climb on stage 2", R:get_altitude() > 8000 and R:get_airspeedvector(REFFRAME.HORIZON).y > 150 and burnt2 > 1400,
+		string.format("burnt out %.0f m up at %.0f m/s, the second stage burnt %.0f kg", R:get_altitude(), R:get_airspeedvector(REFFRAME.HORIZON).y, burnt2))
+	-- ---- Space: the spent second stage separates
 	space()
 	proc.wait_simdt(3)
 	check("stage 2", R:get_channel("stage:step") == 3 and R:get_channel("dock:aft") == 0 and dist(R, S2) > 5,

@@ -58,7 +58,8 @@
       "massRule": "planform area 0.435 m2 x 24 kg/m2 (skins, ribs and spars) + 30 % for the pedestal, spindle and actuator",
       "inertia": "auto",
       "drag": { "cw": 0.3, "area": 0.0246 },
-      "structure": { "loadFactor": 6 },
+      "structure": { "loadFactor": 135 },
+      "loadRule": "full deflection + 10 deg (CL 1.20) at 30 kPa (221 m/s at sea level): 15.7 kN on 13.6 kg",
       "airfoil": {
         "area": 0.4346,
         "aspect": 0.846,
@@ -125,7 +126,8 @@
       "massRule": "planform area 1.744 m2 x 24 kg/m2 (skins, ribs and spars) + 30 % for the pedestal, spindle and actuator",
       "inertia": "auto",
       "drag": { "cw": 0.3, "area": 0.099 },
-      "structure": { "loadFactor": 6 },
+      "structure": { "loadFactor": 140 },
+      "loadRule": "full deflection + 10 deg (CL 1.26) at 30 kPa (221 m/s at sea level): 66.1 kN on 54.4 kg",
       "airfoil": {
         "area": 1.7445,
         "aspect": 0.9,

@@ -549,8 +549,8 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.KitLanderTest PROPERTIES TIMEOUT 240 ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1")
 	add_test(NAME Kit.BakePlane COMMAND $<TARGET_FILE:ShapeGenTool> bake ${ORBITER_BINARY_ROOT_DIR}/TestVessels/KitPlane/vessel.def)
 	set_tests_properties(Kit.BakePlane PROPERTIES FIXTURES_SETUP KitPlane)
-	set_tests_properties(Scenario.KitPlaneTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED KitPlane ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
-	set_tests_properties(Scenario.KitPlaneCapeTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED KitPlane ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1") # (the same on the Cape's SLF)
+	set_tests_properties(Scenario.KitPlaneTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED KitPlane ENVIRONMENT "ORBITER_NO_SCATTER=1")
+	set_tests_properties(Scenario.KitPlaneCapeTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED KitPlane ENVIRONMENT "ORBITER_NO_SCATTER=1") # (the same on the Cape's SLF)
 	# [shape-edit] real balance (design 5, 3.4): two ships of shapes and kit parts (Tests/Shapes, made
 	# through the kit model) on "From the parts" aerodynamics: the margin measured in flight is the
 	# balance check's; unflown, the aft-wing one glides, the forward-wing one tumbles. Their shapes'
@@ -613,6 +613,9 @@ if (ORBITER_TEST_EXE)
 	if (Python3_FOUND)
 		add_test(NAME Panels.Atlas COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/Utils/PanelKit/check_atlas.py ${CMAKE_SOURCE_DIR}/Textures/Panels/Classic)
 		set_tests_properties(Panels.Atlas PROPERTIES TIMEOUT 120)
+		# [relight] the live light model's reference (the lit-sprite shader's twin) and its fixed points
+		add_test(NAME Panels.LightModel COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/Utils/PanelKit/lightmodel.py)
+		set_tests_properties(Panels.LightModel PROPERTIES TIMEOUT 120)
 	endif()
 	# [panels] the panel test vessel (Tests/Panels/PanelTest; Input.PanelWidgets)
 	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Panels/PanelTest/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/PanelTest/vessel.def COPYONLY)

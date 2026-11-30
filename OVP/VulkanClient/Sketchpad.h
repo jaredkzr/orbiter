@@ -71,6 +71,7 @@ public:
 	/// top-right, bottom-right and bottom-left corners (float positions)
 	void RotateRect (const SURFHANDLE hSrc, const LPRECT src, int cx, int cy, float angle = 0.0f, float sw = 1.0f, float sh = 1.0f) override;
 	void CopyTetragon (const SURFHANDLE hSrc, const LPRECT src, const oapi::FVECTOR2 pt[4]) override;
+	bool SetSpriteLight (const oapi::SpriteLight *l) override; // [relight]
 
 	// version 4: anti-aliased drawing at fractional positions, images
 	int GetVersion () override { return 4; }
@@ -83,6 +84,8 @@ public:
 private:
 	struct P { float x, y; };
 	DrawState2D SolidState (); ///< also selects the sketchpad's target in the renderer
+	bool spriteLit = false;    ///< [relight] CopyTetragon lights sources with maps (SetSpriteLight)
+	Light2D spriteLight;
 	/// stroke a path of points in continuous pixel coordinates with the current pen
 	void Stroke (const P *pts, int n, bool closed);
 	/// fill a simple polygon with the current brush

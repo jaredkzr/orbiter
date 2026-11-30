@@ -22,6 +22,8 @@
 #include "VesselDefExpr.h"
 #include "GenericBehaviour.h"
 #include "GenericParts.h" // [parts]
+#include "CollisionHull.h" // [aero] (the parts' silhouettes)
+#include "Mesh.h"
 #include "VesselStack.h" // [stacks]
 #include "VesselDefStack.h" // [stacks]
 #include "StandHold.h" // [stages]
@@ -29,6 +31,7 @@
 #include "Log.h"
 #include "Platform.h"
 #include "Psys.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <deque>
@@ -135,6 +138,7 @@ public:
 			double l = GetThrusterLevel(m.first);
 			if (l > 0.0 && l < m.second) SetThrusterLevel(m.first, m.second);
 		}
+		UpdatePartDrag(); // [aero]
 		if (logic) logic->PreStep(simt, simdt, mjd);
 	}
 	int clbkNavProcess (int mode) override { return logic ? logic->NavProcess(mode) : mode; }
@@ -174,6 +178,16 @@ private:
 	void PinElements ();
 	void UpdateLost ();
 	void PartLost (int part);
+	// [aero] the parts' own drag, shielded along the ship's axis (generic_parts::Exposure) by
+	// every part ahead, on this ship and on the ships docked to it (a stack); each part's
+	// frontal drag acts on the stack's centre-of-gravity station (frontal pressure makes no
+	// pitching moment: the bodies' and wings' airfoils carry those). Made again when the
+	// docked set, a lost part or the stack's centre of gravity (0.25 m) changes.
+	struct PartDragEl { int part; double factor; Vec3 at; bool refGiven; };
+	std::vector<PartDragEl> partDrag;
+	std::vector<generic_parts::Silhouette> partShape; // by part index: the hulls about the cg (vessel frame)
+	std::string partDragSig;
+	void UpdatePartDrag ();
 	vdef::ElementParts owners;
 	std::vector<char> partLost;          // by the definition's part index
 	std::vector<int> partSlot;           // its part of the structure (-2: not looked up, -1: none)
@@ -384,15 +398,30 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	}
 	// [parts] each part's own drag (at its ref, the part's frame; default its
 	// centre of gravity): lost with the part
-	// [m2a] (with airfoils only, as before: without them the core's drag elements now act too - a
-	// parachute - and the parts' own drag, each part's front as if alone in the airflow, would
-	// tumble a rocket of parts)
-	for (size_t i = 0; i < def.parts.size() && !def.aero.airfoils.empty(); i++) {
-		const Part &d = DataOf(def, def.parts[i]);
+	// [aero] shielded by the parts ahead, for every ship (made in UpdatePartDrag: the first step)
+	partShape.assign(def.parts.size(), {});
+	for (size_t i = 0; i < def.parts.size(); i++) {
+		const Part &p = def.parts[i], &d = DataOf(def, p);
+		Placement pl = PlacementOf(def, p);
+		auto add = [&](const std::vector<Vec3> &pts) {
+			std::vector<Vec3> h;
+			for (const Vec3 &q : pts) { VECTOR3 v = P(pl.Apply(q)); h.push_back(Vec3{v.x, v.y, v.z}); }
+			if (!h.empty()) partShape[i].hulls.push_back(std::move(h));
+		};
+		if (d.collision == "hulls") for (const auto &h : d.hulls) add(h);
+		else if (d.collision != "none" && !d.mesh.empty()) {
+			std::string name = MeshName(d.mesh);
+			if (const Mesh *mesh = name.empty() ? nullptr : g_pOrbiter->LoadMeshGlobal(name.c_str()))
+				for (const collision::Hull &h : collision::MeshHulls(name, *mesh)) {
+					std::vector<Vec3> pts;
+					for (const Vector &q : h.v) pts.push_back(Vec3{q.x, q.y, q.z});
+					add(pts);
+				}
+		}
 		if (!d.drag || d.drag->cw * d.drag->area <= 0) continue;
-		Vec3 ref = d.drag->ref ? PlacementOf(def, def.parts[i]).Apply(*d.drag->ref) : mp.partCg[i];
-		partDragValue.push_back(1.0);
-		CreateVariableDragElement(&partDragValue.back(), d.drag->cw * d.drag->area, P(ref));
+		Vec3 ref = d.drag->ref ? pl.Apply(*d.drag->ref) : mp.partCg[i];
+		VECTOR3 at = P(ref);
+		partDrag.push_back({(int)i, d.drag->cw * d.drag->area, Vec3{at.x, at.y, at.z}, d.drag->ref.has_value()});
 	}
 	const BodyAero &b = def.aero.body;
 	if (b.cw) SetCW((*b.cw)[0], (*b.cw)[1], (*b.cw)[2], (*b.cw)[3]);
@@ -545,6 +574,76 @@ void GenericVessel::UpdateLost ()
 		bool lost = partSlot[i] > 0 && vessel->PartLost(partSlot[i]);
 		if (lost && !partLost[i]) { partLost[i] = 1; PartLost((int)i); }
 	}
+}
+
+// [aero] a vessel's definition ship (nullptr: another kind)
+static GenericVessel *AsGeneric (VESSEL *v)
+{
+	return v && v->Version() >= 2 ? dynamic_cast<GenericVessel*>(static_cast<VESSEL2*>(v)) : nullptr;
+}
+
+// [aero] the parts' own drag: shielded along the axis by the stack's parts ahead
+void GenericVessel::UpdatePartDrag ()
+{
+	if (partDrag.empty()) return;
+	// the docked set (through every dock) and its centre of gravity, in this ship's frame
+	MATRIX3 Rs; VECTOR3 ps;
+	GetRotationMatrix(Rs); GetGlobalPos(ps);
+	std::vector<VESSEL*> set{this};
+	for (size_t k = 0; k < set.size(); k++)
+		for (UINT d = 0; d < set[k]->DockCount(); d++) {
+			OBJHANDLE h = set[k]->GetDockStatus(set[k]->GetDockHandle(d));
+			VESSEL *v = h ? oapiGetVesselInterface(h) : nullptr;
+			if (v && std::find(set.begin(), set.end(), v) == set.end()) set.push_back(v);
+		}
+	double M = 0; VECTOR3 c{0, 0, 0};
+	std::ostringstream sig;
+	for (VESSEL *v : set) {
+		VECTOR3 pv; v->GetGlobalPos(pv);
+		double m = v->GetMass();
+		c += tmul(Rs, pv - ps) * m, M += m;
+		sig << (const void *)v->GetHandle() << ':';
+		if (GenericVessel *g = AsGeneric(v)) for (char l : g->partLost) sig << (int)l;
+		sig << ';';
+	}
+	if (M > 0) c /= M;
+	sig << std::lround(c.z / 0.25);
+	if (sig.str() == partDragSig) return;
+	partDragSig = sig.str();
+	// the silhouettes: this ship's parts, then the docked ships' (moved into this frame)
+	std::vector<generic_parts::Silhouette> sil;
+	for (size_t i = 0; i < partShape.size(); i++) sil.push_back(i < partLost.size() && partLost[i] ? generic_parts::Silhouette{} : partShape[i]);
+	for (VESSEL *v : set) {
+		GenericVessel *g = v == this ? nullptr : AsGeneric(v);
+		if (!g) continue;
+		MATRIX3 Rg; VECTOR3 pg;
+		g->GetRotationMatrix(Rg); g->GetGlobalPos(pg);
+		for (size_t i = 0; i < g->partShape.size(); i++) {
+			if (i < g->partLost.size() && g->partLost[i]) continue;
+			generic_parts::Silhouette s;
+			for (const auto &h : g->partShape[i].hulls) {
+				s.hulls.emplace_back();
+				for (const Vec3 &q : h) { VECTOR3 w = tmul(Rs, mul(Rg, _V(q[0], q[1], q[2])) + pg - ps); s.hulls.back().push_back(Vec3{w.x, w.y, w.z}); }
+			}
+			sil.push_back(std::move(s));
+		}
+	}
+	std::vector<double> f = generic_parts::Exposure(sil);
+	// made again: the definition's drag elements as they were, the parts' at their exposure
+	ClearVariableDragElements();
+	for (size_t i = 0; i < def.aero.dragElements.size() && i < dragValue.size(); i++)
+		CreateVariableDragElement(&dragValue[i], def.aero.dragElements[i].factor, P(def.aero.dragElements[i].ref));
+	partDragValue.clear();
+	double front = 0, all = 0;
+	for (const PartDragEl &e : partDrag) {
+		bool lost = e.part < (int)partLost.size() && partLost[e.part];
+		double x = lost ? 0.0 : f[e.part];
+		partDragValue.push_back(x);
+		VECTOR3 at = e.refGiven ? _V(e.at[0], e.at[1], e.at[2]) : _V(e.at[0], e.at[1], c.z);
+		CreateVariableDragElement(&partDragValue.back(), e.factor, at);
+		front += e.factor * x, all += lost ? 0.0 : e.factor;
+	}
+	LOGOUT("Vessel %s: the parts' drag (cw x area) %.3f m^2 of %.3f, shielded along the axis (%d ships docked)", GetName(), front, all, (int)set.size() - 1);
 }
 
 void GenericVessel::PartLost (int part)
