@@ -8,6 +8,7 @@
 #include "Orbiter.h"
 #include "Mesh.h"
 #include "Log.h"
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <set>
@@ -73,6 +74,76 @@ bool PartInertia (const Part &part, const std::string &meshName, Vec3 &centroid,
 			solids = collision::MeshHulls (meshName, *mesh);
 	}
 	return SolidInertia (solids, centroid, inertia);
+}
+
+namespace {
+	// the convex outline of points in the plane (monotone chain, counter-clockwise)
+	std::vector<std::pair<double, double>> Outline (std::vector<std::pair<double, double>> p)
+	{
+		std::sort (p.begin(), p.end());
+		p.erase (std::unique (p.begin(), p.end()), p.end());
+		if (p.size() < 3) return p;
+		auto cross = [](const std::pair<double, double> &o, const std::pair<double, double> &a, const std::pair<double, double> &b) {
+			return (a.first - o.first) * (b.second - o.second) - (a.second - o.second) * (b.first - o.first);
+		};
+		std::vector<std::pair<double, double>> h (2 * p.size());
+		size_t k = 0;
+		for (size_t i = 0; i < p.size(); i++) { while (k >= 2 && cross (h[k - 2], h[k - 1], p[i]) <= 0) k--; h[k++] = p[i]; }
+		for (size_t i = p.size() - 1, t = k + 1; i > 0; i--) { while (k >= t && cross (h[k - 2], h[k - 1], p[i - 1]) <= 0) k--; h[k++] = p[i - 1]; }
+		h.resize (k - 1);
+		return h;
+	}
+}
+
+std::vector<double> Exposure (const std::vector<Silhouette> &s, int cells)
+{
+	struct Out { size_t sil; double front; std::vector<std::pair<double, double>> poly; double x0, y0, x1, y1; };
+	std::vector<Out> outs;
+	double X0 = 1e30, Y0 = 1e30, X1 = -1e30, Y1 = -1e30;
+	for (size_t i = 0; i < s.size(); i++)
+		for (const auto &h : s[i].hulls) {
+			if (h.empty()) continue;
+			Out o{ i, -1e30, {}, 1e30, 1e30, -1e30, -1e30 };
+			std::vector<std::pair<double, double>> pts;
+			for (const Vec3 &q : h) {
+				pts.push_back ({ q[0], q[1] });
+				o.front = std::max (o.front, q[2]);
+				o.x0 = std::min (o.x0, q[0]), o.y0 = std::min (o.y0, q[1]), o.x1 = std::max (o.x1, q[0]), o.y1 = std::max (o.y1, q[1]);
+			}
+			o.poly = Outline (pts);
+			if (o.poly.size() < 3) continue;
+			X0 = std::min (X0, o.x0), Y0 = std::min (Y0, o.y0), X1 = std::max (X1, o.x1), Y1 = std::max (Y1, o.y1);
+			outs.push_back (std::move (o));
+		}
+	std::vector<double> frac (s.size(), 1.0);
+	if (outs.empty()) return frac;
+	double c = std::max (X1 - X0, Y1 - Y0) / std::max (cells, 8);
+	if (c <= 0) return frac;
+	int nx = (int)std::ceil ((X1 - X0) / c) + 1, ny = (int)std::ceil ((Y1 - Y0) / c) + 1;
+	std::vector<double> zf ((size_t)nx * ny, -1e30);   // the front-most hull's front in each cell
+	std::vector<int> who ((size_t)nx * ny, -1);        // and its silhouette
+	std::vector<int> stamp ((size_t)nx * ny, -1);      // (a silhouette's cells: counted once)
+	std::vector<double> area (s.size(), 0.0), seen (s.size(), 0.0);
+	auto inside = [](const std::vector<std::pair<double, double>> &p, double x, double y) {
+		for (size_t i = 0, j = p.size() - 1; i < p.size(); j = i++)
+			if ((p[i].first - p[j].first) * (y - p[j].second) - (p[i].second - p[j].second) * (x - p[j].first) < 0) return false;
+		return true;
+	};
+	auto cellsOf = [&](const Out &o, const std::function<void (size_t)> &f) {
+		int i0 = std::max (0, (int)std::floor ((o.x0 - X0) / c)), i1 = std::min (nx - 1, (int)std::ceil ((o.x1 - X0) / c));
+		int j0 = std::max (0, (int)std::floor ((o.y0 - Y0) / c)), j1 = std::min (ny - 1, (int)std::ceil ((o.y1 - Y0) / c));
+		for (int j = j0; j <= j1; j++)
+			for (int i = i0; i <= i1; i++)
+				if (inside (o.poly, X0 + (i + 0.5) * c, Y0 + (j + 0.5) * c)) f ((size_t)j * nx + i);
+	};
+	for (const Out &o : outs)
+		cellsOf (o, [&](size_t k) {
+			if (stamp[k] != (int)o.sil) stamp[k] = (int)o.sil, area[o.sil] += 1;
+			if (o.front > zf[k]) zf[k] = o.front, who[k] = (int)o.sil;
+		});
+	for (int w : who) if (w >= 0) seen[w] += 1;
+	for (size_t i = 0; i < s.size(); i++) if (area[i] > 0) frac[i] = seen[i] / area[i];
+	return frac;
 }
 
 bool MakeStructure (const VesselDef &def, const MassProps &mp, const std::map<std::string, unsigned> &meshIdx, structure::Explicit &ex)

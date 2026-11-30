@@ -5,8 +5,8 @@
 // and where it hangs; Save's copy of the kit's values (kit::CopyKitValues) makes vessel.def from
 // it, and Creator.Kit requires the two to agree (CREATOR_KIT_SHIPS=write writes vessel.def again).
 // Flown by Scenario.KitRocketTest. The pod's body aerodynamics are the author's: rotation drag only,
-// damping its swing under the canopy (no drag of its own: on top of the stack, drag at the pod would
-// turn the rocket over).
+// damping its swing under the canopy. Its frontal drag is its parts' (shielded along the stack: the
+// stack's front is the pod's, and the rings of the wider stages behind it).
 // (vessel.def: hand.def with the kit's values copied in by Save; do not edit, write it again:
 // CREATOR_KIT_SHIPS=write Creator.Kit "[m2a]")
 {
