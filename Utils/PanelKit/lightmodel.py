@@ -37,13 +37,13 @@ class Light:
     ground: tuple = (0.0, 0.0, 0.0)    # the ground's light from below
     up: tuple = (0.0, 1.0, 0.0)        # the local vertical
     flood: tuple = (0.0, 0.0, 0.0)     # the panel's flood (on: (0.60, 0.552, 0.468))
-    cabin: float = 0.05                # all round: 0.05, + 0.10 flood on, + 0.20 x sunE (bounced)
+    cabin: float = 0.05                # all round: 0.05, + 0.10 flood on, + 0.10 x sunE (bounced)
     emissive: float = 1.0              # 1: the emission masks glow (lit lamps, buttons, readouts)
 
 
 def cockpit_cabin(sunE, flood):
     """the core's cabin light: a minimum, the flood's share, the sunlit cabin's bounce"""
-    return (0.15 if flood else 0.05) + 0.20 * min(sunE, 2.0)
+    return (0.15 if flood else 0.05) + 0.10 * min(sunE, 2.0)
 
 
 def srgb_to_linear(c):
@@ -139,10 +139,12 @@ def _selftest():
     l = Light(sun=(0, 0, 1), sunE=1.0, cabin=0.0)
     r = shade(one(1, 1, 1, 1), flat, one(1, 0, 0, 0), l)
     assert abs(r[0, 0, 0] - (0.8 + 0.2 * (1 - math.exp(-((1 + 0.04 * 0) - 0.8) / 0.2)))) < 0.05, r
+    # the cabin light: 0.05, + 0.10 with the flood, + 0.10 x the sun (the user's choice, 2026-11-29)
+    assert abs(cockpit_cabin(1.0, False) - 0.15) < 1e-9 and abs(cockpit_cabin(1.0, True) - 0.25) < 1e-9 and abs(cockpit_cabin(0.0, False) - 0.05) < 1e-9
     # bare metal out of the sun is not black: it mirrors the cabin
     l = Light(sun=(0, 0, -1), sunE=1.0, cabin=cockpit_cabin(1.0, False))
     r = shade(one(0.8, 0.8, 0.8, 1), flat, one(1, 0.6, 1, 0), l)
-    assert r[0, 0, 0] > 0.1, r
+    assert r[0, 0, 0] > 0.05, r  # (0.072 linear, sRGB 0.30: grey metal, not black)
     # an empty texel takes no light
     r = shade(one(0, 0, 0, 0), flat, one(1, 0.95, 0, 0), Light())
     assert r[0, 0, 3] == 0, r
