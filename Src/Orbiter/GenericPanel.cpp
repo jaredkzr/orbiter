@@ -166,6 +166,14 @@ struct SpriteAtlas {
 	}
 	// [relight] a sprite or nullptr, without the warning (optional sprites: the dial's flange)
 	const Sprite *Find (const std::string &name) const { auto it = sprites.find(name); return it != sprites.end() ? &it->second : nullptr; }
+	// [subpanel] an optional sprite of ART-SPEC v2 section 4 (sub-panels, fasteners, lens glass): nullptr when the
+	// atlas has none, and the widget is drawn as without it. ORBITER_PANEL_NO_EXTRAS=1 hides them all (the tests'
+	// way to an atlas without them)
+	const Sprite *Extra (const std::string &name) const
+	{
+		static const bool none = [] { const char *e = getenv("ORBITER_PANEL_NO_EXTRAS"); return e && *e == '1'; }();
+		return none || !ok ? nullptr : Find(name);
+	}
 	// [relight] the variant a widget (seed) shows of a sprite: <name>~k, k = seed mod its count (0: the plain name)
 	std::string Variant (const std::string &name, uint32_t seed) const
 	{
@@ -689,6 +697,7 @@ struct PanelPainter {
 			double lx, ly, lw, lh;
 			Content(lname.c_str(), x, y, w, h, lx, ly, lw, lh);
 			Text(lx + 0.5 * lw, ly + 0.5 * lh, text, std::min(0.62 * lh, 14.0), on ? C(30, 22, 12) : C(104, 104, 98), 0, true, lw - 4);
+			if (atlas->Extra("lamp_glass")) Slice9("lamp_glass", x, y, w, h); // [subpanel] (the lens's glass over the legend)
 			return;
 		}
 		Round(x, y, w, h, 3, C(22, 22, 22));
@@ -820,6 +829,7 @@ struct PanelPainter {
 			this->glow = lit; // [relight] (a lit legend lights itself)
 			Text(lx + 0.5 * lw, ly + 0.5 * lh, w.label, std::min(0.36 * lh, 14.0), lit ? C(glow.r, glow.g, glow.b) : C(104, 104, 98), 0, true, lw - 4);
 			this->glow = false;
+			if (atlas->Extra("button_glass")) Spr("button_glass", bx, by, sd, sd); // [subpanel] (the window's glass over the legend)
 			(void)enabled;
 			return;
 		}
@@ -1343,6 +1353,37 @@ struct PanelPainter {
 				Rect(w.x + 12, w.y, tw + 10, th, TC(T_PANEL));
 				FText(w.x + 17, w.y + th * 0.5, w.label, th * 0.85, FInk(), -1, 0, true);
 			}
+			return;
+		}
+		if (atlas && atlas->Extra("subpanel")) { // [subpanel] a plate let into the main one, in place of the outline
+			// its top edge under the caption's line; a tone of its own; its edge with a fastener in each corner;
+			// more fasteners along an edge about every 60 mm
+			const double fy = w.y + th, fh = w.h - th;
+			const uint32_t s0 = seed;
+			const SpriteAtlas::Sprite *sub = atlas->Extra("subpanel");
+			const double mg = PxU(sub->slice[0]);
+			if (atlas->Extra("subpanel_tone")) Spr("subpanel_tone", w.x + 0.3 * mg, fy + 0.3 * mg, w.w - 0.6 * mg, fh - 0.6 * mg);
+			Slice9("subpanel", w.x, fy, w.w, fh);
+			int nf = 0;
+			if (const SpriteAtlas::Sprite *fs = atlas->Extra("plate_fastener")) {
+				const double fd = PxU(atlas->W(*fs)), in = 0.58 * mg, pitch = 60.0 / mmu; // (the corner fasteners sit 0.58 of the margin in)
+				for (int horiz = 0; horiz < 2; horiz++) {
+					const double len = (horiz ? w.w : fh) - 2 * in;
+					const int n = (int)std::floor(len / pitch + 0.5) - 1; // between the corners
+					for (int i = 1; i <= n; i++)
+						for (int far = 0; far < 2; far++) {
+							const double t = in + len * i / (n + 1);
+							const double cx = horiz ? w.x + t : (far ? w.x + w.w - in : w.x + in), cy = horiz ? (far ? fy + fh - in : fy + in) : fy + t;
+							seed = s0 + (uint32_t)(i * 31 + far * 17 + horiz * 5);
+							Spr("plate_fastener", cx - fd / 2, cy - fd / 2, fd, fd);
+							nf++;
+						}
+				}
+			}
+			seed = s0;
+			static bool said = false;
+			if (!said) { said = true; LOGOUT("Panels: frames drawn as sub-panels (the first: %d fasteners along its edges)", nf); }
+			if (!w.label.empty()) Text(w.x + 0.3 * mg + 4, w.y + th * 0.5, w.label, th, ink, -1, true); // (painted on the main plate, over the sub-panel's edge)
 			return;
 		}
 		RoundLine(w.x + 1, w.y + th * 0.5, w.w - 2, w.h - th * 0.5 - 1, 6, 1.4, ink);

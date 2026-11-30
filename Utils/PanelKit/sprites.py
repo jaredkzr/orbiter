@@ -22,7 +22,9 @@ for _st in ["grey", "red", "green", "amber", "blue"]:
         VARIANTS["button_%s_%s" % (_st, _state)] = 2
 for _c in ["amber", "red", "green", "white", "blue"]:
     VARIANTS["lamp_%s_on" % _c] = 2
-OPTIONAL = {"dial_flange"}
+# [subpanel] round 3: the plate's fasteners and tone overlays have variants too
+VARIANTS.update({"subpanel": 2, "plate_fastener": 4, "subpanel_tone": 4})
+OPTIONAL = {"dial_flange", "subpanel", "plate_fastener", "subpanel_tone", "lamp_glass", "button_glass"}
 # the sprites whose emission mask may glow (lit lenses, lit legend windows, lit segments)
 def emissive(name):
     return (name.startswith("lamp_") and name.endswith("_on")) or (name.startswith("button_") and name.endswith("_lit")) \
@@ -41,6 +43,11 @@ def sprites():
     add("plate_grey", 64, 64, tile=True)
     add("plate_edge", 16, 16, slice_=4)
     add("plate_screw", 8, 8)
+    # [subpanel] (optional) a plate let into the main one under a frame widget: its edge with a quarter-turn fastener in
+    # each fixed corner; more fasteners along its edges; a faint tone over its face (each variant another tone)
+    add("subpanel", 16, 16, slice_=7)
+    add("plate_fastener", 8, 8)
+    add("subpanel_tone", 8, 8)
     # dial: cell = the full diameter
     add("dial_bezel", 64, 64)
     add("dial_face", 64, 64)
@@ -66,6 +73,7 @@ def sprites():
     for c in LAMP_COLOURS:
         add("lamp_%s_on" % c, 24, 9, slice_=2, content=(2, 1.5, 20, 6))
     add("warn_frame", 16, 16, slice_=3)
+    add("lamp_glass", 24, 9, slice_=2)  # [subpanel] (optional: the lens's clear glass, drawn over the legend)
     # switches: one cell, the nut's centre at its centre
     for n in ["switch_nut", "switch_bat_up", "switch_bat_centre", "switch_bat_down", "guard_closed", "guard_open"]:
         add(n, 32, 64)
@@ -73,6 +81,7 @@ def sprites():
     for st in BUTTON_STYLES:
         for state in ["off", "lit", "pressed"]:
             add("button_%s_%s" % (st, state), 32, 32, content=(6, 10, 20, 12))
+    add("button_glass", 32, 32)  # [subpanel] (optional: the legend window's clear glass, drawn over the legend)
     # knob
     add("knob_skirt", 32, 32)
     add("knob_cap", 32, 32, rotates=True)

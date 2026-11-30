@@ -1,0 +1,15 @@
+# [subpanel] the panel test vessel's main panel shown once: its frames are drawn as sub-panels when the atlas has
+# the sprites (the log says so), as outlines when it has not (ORBITER_PANEL_NO_EXTRAS=1: the log must not say so);
+# the panel works either way
+lua v = vessel.get_focusinterface ()
+wait 10
+key F8
+wait 20
+waitfor @panel.gear_sw.down
+click @panel.lights_sw.up
+wait 20
+lua check ("panel", oapi.cockpit_mode () == COCKPIT.PANELS, "the 2D panel shows")
+lua check ("switch", v:get_channel ("switch:panel_lights") > 0.5, "a switch in a frame works")
+lua local f = io.open (os.getenv ("ORBITER_LOG") or "Orbiter.log"); local t = f and f:read ("*a") or ""; if f then f:close () end; local want = os.getenv ("ORBITER_PANEL_NO_EXTRAS") ~= "1"; check ("subpanels", (t:find ("frames drawn as sub%-panels") ~= nil) == want, want and "frames as sub-panels" or "frames as outlines")
+wait 5
+exit

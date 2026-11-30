@@ -1163,6 +1163,25 @@ if (ORBITER_TEST_EXE)
 			PASS_REGULAR_EXPRESSION "Fsr4Test: passed"
 			FAIL_REGULAR_EXPRESSION "Fsr4Test: failed")
 
+		# [subpanel] the classic panel's frames as sub-panels with fasteners and lens glass (ART-SPEC v2, section 4),
+		# and the same panel from an atlas without those sprites (ORBITER_PANEL_NO_EXTRAS: outlines, as before)
+		foreach(extras 1 0)
+			if (extras)
+				set(sub_name Panels.Subpanels)
+				set(sub_env "")
+			else()
+				set(sub_name Panels.SubpanelsFallback)
+				set(sub_env ";ORBITER_PANEL_NO_EXTRAS=1")
+			endif()
+			add_test(
+				NAME ${sub_name}
+				COMMAND ${ORBITER_TEST_EXE} -p VulkanClient "--scenariox=${CMAKE_SOURCE_DIR}/Tests/Input/PanelWidgets.scn" "--fixedstep=0.02"
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(${sub_name} PROPERTIES TIMEOUT 120
+				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Panels/Subpanels.input${sub_env}")
+		endforeach()
+
 		# Scripted mouse and keyboard input (Tests/Input/*.input, see
 		# OVP/VulkanClient/TestInput.h): the map view and the instant replay
 		file(GLOB InputTests "${CMAKE_SOURCE_DIR}/Tests/Input/*.input")

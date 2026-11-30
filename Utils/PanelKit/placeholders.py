@@ -417,6 +417,8 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     spec = sprites()
+    # [subpanel] (the placeholders leave out round 3's optional sprites: a set without them draws frames as outlines)
+    for n in ('subpanel', 'plate_fastener', 'subpanel_tone', 'lamp_glass', 'button_glass'): spec.pop(n, None)
     ims = {n: draw(n, s, a.ppm) for n, s in spec.items()}
     # [relight] the placeholders' variants: turned copies (round parts)
     for n, cnt in PLACEHOLDER_VARIANTS.items():
