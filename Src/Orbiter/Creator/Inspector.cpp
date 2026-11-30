@@ -277,6 +277,37 @@ namespace {
 		(void)w;
 	}
 
+	// [impl18] the attitude jets (in an RCS group, not main, hover or retro)
+	std::vector<std::string> RcsJets (const vdef::VesselDef &d)
+	{
+		std::set<std::string> big (d.groups.main.begin (), d.groups.main.end ());
+		big.insert (d.groups.hover.begin (), d.groups.hover.end ());
+		big.insert (d.groups.retro.begin (), d.groups.retro.end ());
+		std::vector<std::string> out;
+		for (const auto &t : d.thrusters) {
+			if (big.count (t.id)) continue;
+			for (const auto &g : d.groups.rcs) if (std::find (g.second.begin (), g.second.end (), t.id) != g.second.end ()) { out.push_back (t.id); break; }
+		}
+		return out;
+	}
+	/// [impl18] "Feed all RCS from ...": every attitude jet draws from one tank (its feed list dropped)
+	void FeedAllRcs (vdef::VesselDef &d)
+	{
+		std::vector<std::string> jets = RcsJets (d);
+		if (jets.size () < 2) return;
+		std::vector<std::string> tanks;
+		for (const auto &t : d.tanks) tanks.push_back (t.id);
+		std::string pick;
+		if (Choose ("Feed all RCS jets from", pick, tanks, "Choose a tank ...", "hangar.rcs.feedall",
+			[&](const std::string &id) { return stages::TankName (d, id); }) && !pick.empty ()) {
+			for (auto &t : d.thrusters)
+				if (std::find (jets.begin (), jets.end (), t.id) != jets.end ()) { t.tank = pick; t.extra.erase ("feed"); }
+			Hangar &h = H();
+			h.status = std::to_string (jets.size ()) + " RCS jets draw from " + stages::TankName (d, pick) + " now";
+			h.statusError = false, h.statusT = 0;
+		}
+	}
+
 	// the json bags of the fx keys (thruster plume, sound, light; the vessel's sound)
 	json &Obj (json &bag, const char *key)
 	{
@@ -694,7 +725,8 @@ void HangarDlg::InspectThruster ()
 	if (!stages::Full ()) {
 		std::string was = t->tank;
 		vdef::Thruster *t2 = nullptr;
-		if (Choose (feed.size () > 1 ? "Tank (first of its feed)" : "Tank", t->tank, tanks, "None (no thrust)", "hangar.thruster.tank")
+		if (Choose (feed.size () > 1 ? "Tank (first of its feed)" : "Tank", t->tank, tanks, "None (no thrust)", "hangar.thruster.tank",
+			[&](const std::string &id) { return stages::TankName (d, id); }) // [impl18] (the player's words)
 			&& (t2 = Find (d.thrusters, h.sel.id)) != nullptr && (t = t2)->tank != was) {
 			// [impl16] the feed follows the pick: the tank picked first (one not in the feed: the only one)
 			auto it = std::find (feed.begin (), feed.end (), t->tank);
@@ -705,9 +737,12 @@ void HangarDlg::InspectThruster ()
 		}
 		if (feed.size () > 1) {
 			std::string l;
-			for (const auto &x : feed) l += (l.empty () ? "" : ", ") + x;
+			for (const auto &x : feed) l += (l.empty () ? "" : ", ") + stages::TankName (d, x);
 			ui::TextDim ("Draws from %s in turn: each tank emptied before the next.", l.c_str ());
 		}
+		// [impl18] an attitude jet: all of them fed from one tank at once
+		std::vector<std::string> jets = RcsJets (d);
+		if (std::find (jets.begin (), jets.end (), h.sel.id) != jets.end ()) FeedAllRcs (d);
 	} else {
 		FieldLabel ("Draws from, in turn");
 		if (feed.empty () && !t->tank.empty ()) feed.push_back (t->tank);
@@ -715,7 +750,7 @@ void HangarDlg::InspectThruster ()
 		for (const auto &id : tanks) {
 			bool on = std::find (feed.begin (), feed.end (), id) != feed.end ();
 			ImGui::PushID (id.c_str ());
-			if (ImGui::Checkbox (id.c_str (), &on)) {
+			if (ImGui::Checkbox ((stages::TankName (d, id) + (stages::TankName (d, id) != id ? "  (" + id + ")" : std::string ()) + "##" + id).c_str (), &on)) { // [impl18]
 				if (on) feed.push_back (id); else feed.erase (std::remove (feed.begin (), feed.end (), id), feed.end ());
 				ch = true;
 			}
@@ -807,6 +842,7 @@ void HangarDlg::InspectGroups ()
 	}
 	uianchor::SetItem ("hangar.autorcs");
 	ui::TextDim ("Every thruster that is not main, hover or retro: turning (pitch, yaw, bank) by its torque about the CG, moving (left, right, up, down, forward, back) by its direction.");
+	FeedAllRcs (d); // [impl18]
 	for (const char *r : vdef::RCS_GROUPS) {
 		auto it = d.groups.rcs.find (r);
 		list ((std::string (r) + ":").c_str(), it == d.groups.rcs.end () ? std::vector<std::string> () : it->second);

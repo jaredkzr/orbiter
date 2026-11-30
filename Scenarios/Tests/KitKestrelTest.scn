@@ -1,0 +1,41 @@
+BEGIN_DESC
+The third acceptance playtest's rocket: its upper engine waits for the step that drops the core; coming down the warp stays at 10x; the parachute is let go on touchdown
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>The Kestrel: an upper engine held until staging, a safe descent</h1>
+[impl18] The tester's Kestrel (Tests/Kit/KitKestrel: two solid boosters, a
+kerosene core, a hydrogen upper stage whose vacuum engine hangs in an
+interstage adapter, a pod with a parachute) with the steps the editor writes
+now. At full throttle the upper engine stays dark until the step that drops
+the core fires it; the main propellant gauge follows the burning stage. The
+pod then falls from 9 km: 100x is held to 10x, under the canopy too; on
+touchdown the parachute is let go and the pod comes to rest, landed
+(Script/Tests/KitKestrelTest).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/KitKestrelTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship K
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET K
+  MODE Extern
+  POS 5 20 -90
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+K:KitKestrel
+  STATUS Landed Earth
+  POS -81.2000 28.5000
+  HEADING 90.00
+END
+END_SHIPS

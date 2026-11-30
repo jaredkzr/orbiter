@@ -182,6 +182,7 @@ public:
 	std::string rootScenario, relaunchRoot;          // (the scenario the player chose; a quicksave of it keeps it)
 	static constexpr double ATM_WARP_DYNP = 1e3;     ///< [Pa] dynamic pressure from which it applies
 	static constexpr double ATM_WARP_DEBRIS_RANGE = 50e3; ///< [m] debris farther from the ship and the camera do not limit it
+	static constexpr double ATM_WARP_DESCENT = 10e3; ///< [m] [impl18] below this over the ground, descending in the air, it applies too
 	// Lower the time acceleration (Orbiter's clock) to at most warp (a ship-
 	// time warp in proportion)
 

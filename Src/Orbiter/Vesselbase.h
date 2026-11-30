@@ -343,6 +343,10 @@ protected:
 		Vector surfpos;
 		Quaternion surfrot;
 	} LandingTest;
+public:
+	double restSpeed = 0.0;      // [impl18] in contact and slower than this [m/s] for 3 s: landed (0: the classic test only)
+protected:
+	double restT = 0.0;          // [impl18] (how long it has been so)
 
 private:
 	void CheckLanded ();

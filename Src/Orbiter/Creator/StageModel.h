@@ -207,14 +207,19 @@ namespace stages {
 	std::vector<std::pair<std::string, std::vector<std::string>>> DropOrder (const vdef::VesselDef &d);
 	/// The sequence the editor writes from the decouplers: "Release from the stand" (Space lets go
 	/// of the launch stand on a pad), then a step for each pick of DropOrder, which drops the
-	/// decoupler and all below it. Empty: no decoupler splits the ship
+	/// decoupler and all below it ([impl18] and, a stack decoupler, 1 s later fires the engines of
+	/// the stage above it: UpperEngines). Empty: no decoupler splits the ship
 	vdef::json DecouplerSequence (const vdef::VesselDef &d);
 	/// After an edit of the parts: the sequence, while it is still the editor's own (none, only a
 	/// release step, or what DecouplerSequence wrote for the ship before the edit) and the edit
-	/// did not touch it, is written again for the ship as it is now. True: written
+	/// did not touch it, is written again for the ship as it is now ([impl18] compared by what the
+	/// steps do: the editor's own list form of a step is still the editor's). An author's own
+	/// sequence: a decoupler that splits the ship only since this edit gets its step, put where
+	/// DropOrder has it. True: written
 	bool UpdateDecouplerSequence (const vdef::VesselDef &before, vdef::VesselDef &after);
-	/// The decouplers that leave in no step, written as steps at the end (a release step first
-	/// when there is none). Returns how many steps were added
+	/// The decouplers that leave in no step, written as steps ([impl18] each put before the first
+	/// step dropping a decoupler that leaves after it in DropOrder; a release step first when there
+	/// is none). Returns how many steps were added
 	int AddMissingDropSteps (vdef::VesselDef &d);
 	/// Whether a step releases the launch stand ({"release": "stand"}); its index (-1 none)
 	int ReleaseStep (const vdef::VesselDef &d);
@@ -238,6 +243,54 @@ namespace stages {
 		std::string text;                    // the check's words ("" nothing to say)
 	};
 	Chute ChuteOpening (const vdef::VesselDef &d);
+
+	// ---- [impl18] upper-stage engines: lit by the step that drops the stage below them ----
+
+	/// A kit engine part over a stack decoupler: it must not fire until the step that drops what
+	/// hangs below (that step's "Fire" lights it; until then the engine is held off at run time)
+	struct UpperEngine {
+		std::string engine;                  // the engine part
+		std::string decoupler;               // the stack decoupler under its stage (its drop uncovers it)
+		std::string cover;                   // what is in front of its nozzle: the adapter it is inside, or the part below
+		bool inAdapter = false;              // cover is a hollow part (an interstage adapter) the engine is inside
+	};
+	std::vector<UpperEngine> UpperEngines (const vdef::VesselDef &d);
+	/// The first step that drops a part (its jettison names it or a part it hangs from; -1 none)
+	int StepDropping (const vdef::VesselDef &d, const std::string &part);
+	/// The first step that fires a part's engines ({"ignite": [the part or one of its thrusters]}; -1 none)
+	int StepFiring (const vdef::VesselDef &d, const std::string &part);
+	/// Upper engines that fire while covered: no step fires them (so they burn from lift-off,
+	/// whatever their group's throttle), or one fires them before the step that drops the stage below
+	struct CoveredEngine { UpperEngine e; int fires = -1, drops = -1; std::string text; };
+	std::vector<CoveredEngine> CoveredEngines (const vdef::VesselDef &d);
+	/// "Fix it": each covered engine fired by the step that drops the stage below it (a step written
+	/// for that decoupler first if there is none; its earlier fires taken out). Returns how many
+	int FireUpperEngines (vdef::VesselDef &d);
+
+	/// [impl18] The first step that drops a decoupler out of the order they can leave in (DropOrder:
+	/// side sets first, then bottom up, the command part's last), in words ("" all in order)
+	std::string DropStepsOutOfOrder (const vdef::VesselDef &d);
+	/// "Fix it": the steps that drop decouplers put in that order (the other steps keep their
+	/// places). True: changed
+	bool OrderDropSteps (vdef::VesselDef &d);
+
+	/// [impl18] The attitude propellant (RCS) and how long it lasts: what the jets can draw on at
+	/// lift-off, its flow turning steadily about one axis (pitch), and a stage that flies on alone
+	/// after a step with no attitude propellant of its own (all of it in the command part's store,
+	/// which the climb uses up)
+	struct Rcs {
+		bool has = false;                    // the ship has attitude jets with a store
+		double kg = 0, flow = 0, seconds = 0;// [kg] at lift-off; [kg/s] one axis; [s]
+		bool upperNone = false;              // a stage flies on with no attitude store of its own
+		std::string stage, step;             // that stage's words, the step after which it flies on
+		std::string text;                    // the check's words
+	};
+	Rcs RcsEndurance (const vdef::VesselDef &d);
+
+	/// [impl18] A propellant store in the player's words, by the parts it is in and what it holds:
+	/// "Upper tank (hydrogen)", "Booster 1 of 4 (solid)", "4 bottles (RCS)", "Pod (RCS)"; its id for
+	/// a store in no part
+	std::string TankName (const vdef::VesselDef &d, const std::string &tank);
 
 } // namespace stages
 } // namespace creator

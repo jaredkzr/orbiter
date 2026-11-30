@@ -1170,6 +1170,7 @@ public:
 	void UpdateThrustForces ();
 	void UpdateRadiationForces ();
 	void UpdateAerodynamicForces ();
+	double DragElementBound () const; // [impl18] (the drag elements' scale in a long step: no reversal of the airflow)
 	void UpdateAerodynamicForces_OLD ();
 	void CollectGroundContacts (const StateVectors &s, const StateVectors &sb, int body, double h,
 		std::vector<contact::Point> &pts) const;
@@ -1228,6 +1229,7 @@ public:
 	inline SuperVessel *SuperStruct() const { return supervessel; }
 	inline VesselStack *StackRt() const { return stack_rt; } // [stages] (the hangar's tests: Creator/StagesSession.cpp)
 	bool standHold = false; // [stages] held on a launch stand (StandHold.cpp): landed, it does not take off whatever its forces
+	bool chuteOpen = false; // [impl18] a parachute is out (GenericBehaviour): time acceleration is held to the air's limit
 	inline void SetSuperStruct (SuperVessel *sv) { supervessel = sv; }
 
 	bool GetSuperStructCG (Vector &cg) const;

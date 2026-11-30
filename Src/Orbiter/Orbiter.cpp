@@ -1620,20 +1620,32 @@ double Orbiter::AtmWarpLimit () const
 		const SurfParam *sp = v->SurfaceParams ();
 		return v->InFreeFlight () && sp && sp->is_in_atm && sp->dynp > ATM_WARP_DYNP;
 	};
-	for (DWORD i = 0; i < g_psys->nVessel(); i++) {
-		const Vessel *v = g_psys->GetVessel (i);
-		if (!v->Destroyed () && flying (v)) return ATM_WARP_LIMIT;
-	}
 	// (debris only near the ship flown or the camera: pieces falling far
 	// behind - a rocket's spent boosters while it climbs on to orbit - fly
 	// on at any time acceleration, their drag bounded per step: Debris::
 	// UpdateBodyForces. They held the ship in orbit at 10x)
 	const double NEAR2 = ATM_WARP_DEBRIS_RANGE * ATM_WARP_DEBRIS_RANGE;
-	auto near = [&](const Debris *d) {
+	auto near = [&](const VesselBase *d) {
 		if (g_focusobj && d->GPos().dist2 (g_focusobj->GPos()) < NEAR2) return true;
 		if (g_camera && (g_camera->Target() == d || d->GPos().dist2 (g_camera->GPos()) < NEAR2)) return true;
 		return false;
 	};
+	// [impl18] coming down near the ground: under a parachute (slow, so the dynamic pressure is
+	// low, but a long step at 100x overshot the canopy's drag and broke it off), or below
+	// ATM_WARP_DESCENT over the ground, descending in the air - capped as soon as it starts, so
+	// that no step jumps into the ground
+	auto descending = [](const Vessel *v) {
+		if (!v->InFreeFlight ()) return false;
+		const SurfParam *sp = v->SurfaceParams ();
+		if (v->chuteOpen && sp && sp->is_in_atm) return true;
+		return sp && sp->is_in_atm && sp->atmrho > 0.0 && sp->alt < ATM_WARP_DESCENT && sp->vspd < -1.0;
+	};
+	for (DWORD i = 0; i < g_psys->nVessel(); i++) {
+		const Vessel *v = g_psys->GetVessel (i);
+		if (v->Destroyed ()) continue;
+		if (flying (v)) return ATM_WARP_LIMIT;
+		if (descending (v) && near (v)) return ATM_WARP_LIMIT;
+	}
 	for (size_t i = 0; i < g_psys->nDebris(); i++) {
 		const Debris *d = g_psys->GetDebris (i);
 		if (flying (d) && near (d)) return ATM_WARP_LIMIT;

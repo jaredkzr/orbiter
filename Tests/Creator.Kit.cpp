@@ -1459,3 +1459,207 @@ TEST_CASE ("The parachute opens reefed; parts rated below its load are named", "
 	INFO (lin.text);
 	CHECK (lin.text.find ("4 RCS blocks") != std::string::npos);
 }
+
+// =======================================================================
+// [impl18] The third acceptance playtest (out/vessel-format/impl17-acceptance3): the tester's Kestrel
+// (Tests/Creator/Accept3: flight 1's definition, and flight 4's with four RCS bottles on the upper
+// stage): a pod, a hydrogen upper stage with its vacuum engine inside an interstage adapter, a
+// kerosene core, two solid boosters on side decouplers
+
+namespace {
+	// the steps' decouplers, in order (the first decoupler each step drops; "" none)
+	std::vector<std::string> DropDecs (const vdef::VesselDef &d)
+	{
+		std::vector<std::string> out;
+		for (const auto &st : d.extra["sequence"]) {
+			json dd = st["do"];
+			if (dd.is_object ()) dd = json::array ({ dd });
+			std::string dec;
+			for (const auto &e : dd)
+				if (e.contains ("jettison") && dec.empty ()) for (const auto &t : e["jettison"]) if (dec.empty () && stages::PartKind (d, t) .find ("ecoupler") != std::string::npos) dec = t;
+			out.push_back (dec);
+		}
+		return out;
+	}
+	bool Fires (const json &st, const std::string &engine)
+	{
+		json dd = st["do"];
+		if (dd.is_object ()) dd = json::array ({ dd });
+		for (const auto &e : dd)
+			if (e.contains ("ignite")) for (const auto &t : (e["ignite"].is_array () ? e["ignite"] : json::array ({ e["ignite"] }))) if (t == engine) return true;
+		return false;
+	}
+}
+
+// (8) The steps the editor writes drop bottom up, the side boosters first, the pod's decoupler last;
+// a stack decoupler's step also fires the engine of the stage above it (4)
+TEST_CASE ("Kestrel: the steps drop bottom up, the boosters first, the upper engine fired by its step", "[impl18]")
+{
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel1.def");
+	json q = stages::DecouplerSequence (d);
+	REQUIRE (q.size () == 4);
+	d.extra["sequence"] = q;
+	CHECK (DropDecs (d) == std::vector<std::string>{ "", "decoupler3", "decoupler2", "decoupler" });
+	CHECK (q[1]["label"] == "Drop the boosters");
+	CHECK (Fires (q[2], "engine"));
+	CHECK (!Fires (q[1], "engine"));
+	CHECK (!Fires (q[3], "engine"));
+	CHECK (stages::CoveredEngines (d).empty ());
+	CHECK (stages::DropStepsOutOfOrder (d).empty ());
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+	// on paper the upper engine waits for its step: at lift-off only the core and the boosters burn
+	stages::Model m = Staged (d);
+	REQUIRE (!m.burn.phases.empty ());
+	CHECK_THAT (m.burn.phases[0].F, WithinAbs (2 * 850000.0 + 1100000.0, 1.0));
+	bool upper = false;
+	for (const auto &ph : m.burn.phases) if (std::fabs (ph.F - 180000.0) < 1.0) upper = true;
+	CHECK (upper);
+}
+
+// (4) The tester's own sequence: nothing fires the upper engine, so it burns from lift-off inside the
+// adapter. A Check says so; Fix it fires it in the step that drops the core
+TEST_CASE ("Kestrel: the upper engine fires from lift-off inside the adapter; Fix it lights it at staging", "[impl18]")
+{
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel1.def");
+	auto up = stages::UpperEngines (d);
+	REQUIRE (up.size () == 1);
+	CHECK (up[0].engine == "engine");
+	CHECK (up[0].decoupler == "decoupler2");
+	CHECK (up[0].cover == "adapter");
+	CHECK (up[0].inAdapter);
+	auto cov = stages::CoveredEngines (d);
+	REQUIRE (cov.size () == 1);
+	INFO (cov[0].text);
+	CHECK (cov[0].fires < 0);
+	CHECK (cov[0].text.find ("fires from lift-off inside the adapter") != std::string::npos);
+	bool listed = false;
+	for (const auto &c : stages::Checks (Staged (d))) if (c.fix == "fire-engines") listed = true;
+	CHECK (listed);
+	CHECK (stages::FireUpperEngines (d) == 1);
+	CHECK (stages::CoveredEngines (d).empty ());
+	CHECK (stages::StepFiring (d, "engine") == stages::StepDropping (d, "decoupler2"));
+	CHECK (Fires (d.extra["sequence"][2], "engine"));
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+	// a fire before the core leaves is no better: still covered, and Fix it moves it
+	d.extra["sequence"][2]["do"] = json::array ({ json{ { "jettison", json::array ({ "decoupler2", "tank2", "engine2" }) } } });
+	d.extra["sequence"][1]["do"].push_back (json{ { "ignite", json::array ({ "engine" }) } });
+	REQUIRE (stages::CoveredEngines (d).size () == 1);
+	CHECK (stages::FireUpperEngines (d) == 1);
+	CHECK (!Fires (d.extra["sequence"][1], "engine"));
+	CHECK (Fires (d.extra["sequence"][2], "engine"));
+}
+
+// (8) The default the tester got: the pod's separation before the core's. A Check names it; Fix it
+// orders the drop steps. And the editor's own sequence, once the Stages page wrote its steps in list
+// form, is still the editor's: the boosters added later are written into it, in their place
+TEST_CASE ("Kestrel: drops out of order are found and put right; boosters added later get their step first", "[impl18]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel1.def");
+	json &q = d.extra["sequence"];
+	std::swap (q[2], q[3]); // (release, boosters, the pod's, the core's: as written by default then)
+	std::string why = stages::DropStepsOutOfOrder (d);
+	INFO (why);
+	CHECK (!why.empty ());
+	REQUIRE (stages::OrderDropSteps (d));
+	CHECK (DropDecs (d) == std::vector<std::string>{ "", "decoupler3", "decoupler2", "decoupler" });
+	CHECK (stages::DropStepsOutOfOrder (d).empty ());
+
+	// the boosters off: the editor writes its steps; the Stages page rewrites them in list form
+	vdef::VesselDef e = ReadDef ("Tests/Creator/Accept3/kestrel1.def");
+	kit::RemovePart (e, c, "solid");
+	kit::RemovePart (e, c, "solid2");
+	json w = stages::DecouplerSequence (e);
+	REQUIRE (w.size () == 3);
+	for (auto &st : w) {
+		json dd = st["do"];
+		if (dd.is_object ()) dd = json::array ({ dd });
+		for (auto &x : dd) if (x.contains ("release")) x["release"] = "stand";
+		st["do"] = dd;
+	}
+	e.extra["sequence"] = w;
+	Edit (e, [&] {
+		kit::Attach a;
+		a.mode = kit::Attach::NODE, a.parent = "decoupler3", a.parentNode = "side";
+		std::string err;
+		REQUIRE (kit::AddParts (e, c, { "Stock/solid", "13x10" }, a, 1, false, &err).size () == 2);
+	});
+	CHECK (DropDecs (e) == std::vector<std::string>{ "", "decoupler3", "decoupler2", "decoupler" });
+	// an author's own sequence (a step renamed) is not written again, but new boosters get their step,
+	// before the stages
+	vdef::VesselDef g = e;
+	kit::RemovePart (g, c, "solid");
+	kit::RemovePart (g, c, "solid2");
+	g.extra["sequence"] = json::array ({ g.extra["sequence"][0], g.extra["sequence"][2], g.extra["sequence"][3] });
+	g.extra["sequence"][1]["label"] = "Core away";
+	Edit (g, [&] {
+		kit::Attach a;
+		a.mode = kit::Attach::NODE, a.parent = "decoupler3", a.parentNode = "side";
+		std::string err;
+		REQUIRE (kit::AddParts (g, c, { "Stock/solid", "13x10" }, a, 1, false, &err).size () == 2);
+	});
+	CHECK (DropDecs (g) == std::vector<std::string>{ "", "decoupler3", "decoupler2", "decoupler" });
+	CHECK (g.extra["sequence"][2]["label"] == "Core away");
+	// the Fix it for decouplers in no step puts them in their place too
+	vdef::VesselDef h = ReadDef ("Tests/Creator/Accept3/kestrel1.def");
+	h.extra["sequence"] = json::array ({ h.extra["sequence"][0], h.extra["sequence"][3] }); // (release, the pod's)
+	CHECK (stages::AddMissingDropSteps (h) == 2);
+	CHECK (DropDecs (h) == std::vector<std::string>{ "", "decoupler3", "decoupler2", "decoupler" });
+}
+
+// (5) Flight 2's RCS: all of it in the pod (120 kg), the upper stage with none of its own. Flight 4
+// added four bottles on the upper stage: the pod's jets draw on them first, the pod's own last
+TEST_CASE ("Kestrel: the RCS's endurance; bottles on the upper stage feed the pod's jets first", "[impl18]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel1.def");
+	stages::Rcs r = stages::RcsEndurance (d);
+	INFO (r.text);
+	REQUIRE (r.has);
+	CHECK_THAT (r.kg, WithinAbs (120, 1));
+	CHECK (r.seconds > 60);
+	CHECK (r.seconds < 400);
+	CHECK (r.upperNone);
+	CHECK (r.text.find ("RCS propellant 120 kg, lasts about") == 0);
+	CHECK (r.text.find ("the upper stage has none after separation") != std::string::npos);
+	CHECK (r.text.find ("Drop the tank and engine") != std::string::npos); // (after the core leaves: the upper stage alone)
+
+	vdef::VesselDef b = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	for (auto &t : b.thrusters) { t.extra.erase ("edited"); } // (the tester's hand-picked tank: the kit's own again)
+	kit::Rewire (b, c);
+	const vdef::Thruster *j = b.FindThruster ("r1a");
+	REQUIRE (j);
+	CHECK (j->tank == "attitude");
+	REQUIRE (j->extra.contains ("feed"));
+	CHECK (j->extra["feed"] == json ({ "attitude", "rcs" }));
+	stages::Rcs r4 = stages::RcsEndurance (b);
+	INFO (r4.text);
+	CHECK_THAT (r4.kg, WithinAbs (120 + 399, 2));
+	CHECK (!r4.upperNone);
+	// the tester's own pick (all on the bottles) kept, with the kit's feed after it
+	vdef::VesselDef t4 = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	kit::TrackEdits (t4, c);
+	kit::Rewire (t4, c);
+	CHECK (t4.FindThruster ("r1a")->tank == "attitude");
+	// both engines in the main group (a rocket: no hover)
+	for (const char *e : { "main", "engine2_main" }) CHECK (std::find (b.groups.main.begin (), b.groups.main.end (), std::string (e)) != b.groups.main.end ());
+	CHECK (b.groups.hover.empty ());
+}
+
+// (16) Stores in the player's words
+TEST_CASE ("Kestrel: tanks named by their parts and what they hold", "[impl18]")
+{
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	CHECK (stages::TankName (d, "main") == "Upper tank (hydrogen)");
+	CHECK (stages::TankName (d, "tank2") == "Lower tank (kerosene)");
+	CHECK (stages::TankName (d, "solid_solid").find ("Booster ") == 0);
+	CHECK (stages::TankName (d, "solid_solid").find (" of 2 (solid)") != std::string::npos);
+	CHECK (stages::TankName (d, "rcs") == "Pod (RCS)");
+	CHECK (stages::TankName (d, "attitude") == "4 bottles (RCS)");
+	CHECK (stages::TankName (d, "nope") == "nope");
+}
+

@@ -268,8 +268,8 @@ void CheckEffect (const VesselDef &def, const Stack &stack, bool hasSteps, bool 
 	auto err = [&](const std::string &m) { f.push_back({Finding::ERROR, p, m}); };
 	if (e.op == "ignite" || e.op == "shutdown") {
 		for (const auto &t : e.targets)
-			if (t != "ship" && !stack.FindMember(t) && !IsShipGroup(def, t))
-				err(e.op + ": \"" + t + "\" is not a stack member, \"ship\", nor a thruster group of this vessel (main, retro, hover, a user group)");
+			if (t != "ship" && !stack.FindMember(t) && !IsShipGroup(def, t) && !def.FindThruster(t) && !def.FindPart(t)) // [impl18] (an engine: a thruster, or a part's)
+				err(e.op + ": \"" + t + "\" is not a stack member, \"ship\", a thruster group of this vessel (main, retro, hover, a user group), a thruster nor a part");
 	} else if (e.op == "separate") {
 		for (const auto &t : e.targets)
 			if (!stack.FindJoint(t) && !FindDock(def, t)) err("separate: no joint nor dock \"" + t + "\"");

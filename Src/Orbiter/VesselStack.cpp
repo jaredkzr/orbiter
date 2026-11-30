@@ -18,6 +18,7 @@
 #include "Util.h"
 #include "Creator/FlightLog.h" // [flightlog] (the test flight's log: steps, separations, jettisons)
 #include <algorithm>
+#include <set>
 #include <cctype>
 #include <cmath>
 #include <cstring>
@@ -71,6 +72,18 @@ struct VesselStack::Impl {
 	std::vector<ThrustSpec*> own[NGROUP];   // as the definition makes them
 	std::vector<ThrustSpec*> cur[NGROUP];   // as they are now
 	ThrustSpec *cmd[NGROUP] = {};           // the command thrusters (no thrust): the ship's commands while members are docked
+	// [impl18] the ship's own engines a step fires (a thruster id, or a part id: its thrusters in
+	// main, retro or hover): held out of their groups until that step, whatever the throttle
+	std::map<std::string, std::vector<ThrustSpec*>> engines; // target -> its thrusters
+	std::set<std::string> held;             // the targets still held
+	bool Held (const ThrustSpec *t) const
+	{
+		for (const auto &h : held) {
+			auto it = engines.find(h);
+			if (it != engines.end() && std::find(it->second.begin(), it->second.end(), t) != it->second.end()) return true;
+		}
+		return false;
+	}
 	TankSpec *cmdTank = nullptr;
 
 	// the sequence
@@ -254,13 +267,32 @@ struct VesselStack::Impl {
 		if (g >= 3) return true;
 		return lit[g] == ON || (lit[g] == AUTO && !anyDocked);
 	}
+	double lastLevel[3] = {0, 0, 0};       // [impl18] the level of the group's engines still on the ship, when last there were any
 	double CommandLevel (int g) const
 	{
 		const auto &c = cur[g];
 		if (std::find(c.begin(), c.end(), cmd[g]) != c.end()) return cmd[g]->level_permanent;
+		// [impl18] (the engines on parts dropped are at 0: the throttle is what the ones left run at, and
+		// with none left - the core dropped, the upper engine about to fire - what they ran at last)
 		double l = 0.0;
-		for (ThrustSpec *t : c) l = std::max(l, t->level_permanent);
-		return l;
+		bool alive = false;
+		Vessel *s = Ship();
+		for (ThrustSpec *t : c) {
+			if (s->ElementLost(t, MakeVector(t->ref))) continue;
+			alive = true;
+			l = std::max(l, t->level_permanent);
+		}
+		return alive || g >= 3 ? l : lastLevel[g];
+	}
+	void NoteLevels ()
+	{
+		Vessel *s = Ship();
+		for (int g = 0; g < 3; g++) {
+			bool alive = false;
+			double l = 0.0;
+			for (ThrustSpec *t : cur[g]) if (t != cmd[g] && !s->ElementLost(t, MakeVector(t->ref))) alive = true, l = std::max(l, t->level_permanent);
+			if (alive) lastLevel[g] = l;
+		}
 	}
 	void Compose (bool force)
 	{
@@ -268,7 +300,7 @@ struct VesselStack::Impl {
 		if (cmdTank) cmdTank->mass = cmdTank->maxmass; // (a scenario's fuel reset, a refuel: the commands keep their thrusters)
 		for (int g = 0; g < NGROUP; g++) {
 			std::vector<ThrustSpec*> want;
-			if (GroupLit(g)) want = own[g];
+			if (GroupLit(g)) for (ThrustSpec *t : own[g]) if (g >= 3 || !Held(t)) want.push_back(t); // [impl18] (held engines left out)
 			if (cmd[g] && (anyDocked || !GroupLit(g))) want.push_back(cmd[g]); // (and while its own engines wait: the throttle is kept)
 			if (want == cur[g] && !force) continue;
 			double level = g < 3 ? CommandLevel(g) : 0.0;
@@ -306,6 +338,13 @@ struct VesselStack::Impl {
 		}
 		auto u = h.userGroups->find(t);
 		if (u != h.userGroups->end() && u->second) { v->SetThrusterGroupLevel(u->second, on ? 1.0 : 0.0); return; }
+		if (engines.count(t)) { // [impl18] one of the ship's engines: into its group, at the throttle the pilot has set
+			if (on) held.erase(t); else held.insert(t);
+			if (!on) for (ThrustSpec *x : engines[t]) Ship()->SetThrusterLevel(x, 0.0);
+			Compose(false);
+			LOGOUT("Vessel %s: %s %s", ShipName().c_str(), on ? "fired" : "shut down", t.c_str());
+			return;
+		}
 		LOGOUT_WARN("Vessel %s: %s: no member nor group \"%s\"", ShipName().c_str(), on ? "ignite" : "shutdown", t.c_str());
 	}
 
@@ -677,6 +716,28 @@ VesselStack *VesselStack::Create (VESSEL4 *ship, const VesselDef &def, const Han
 			for (const auto &t : e.targets) {
 				if (t == "ship") d.lit[0] = d.lit[1] = d.lit[2] = Impl::OFF;
 				for (int g = 0; g < 3; g++) if (t == STD_GROUPS[g]) d.lit[g] = Impl::OFF;
+				// [impl18] a thruster or a part of the ship's: those engines held until the step
+				if (t == "ship" || d.Find(t) || h.userGroups->count(t)) continue;
+				bool isStd = false;
+				for (int g = 0; g < 3; g++) if (t == STD_GROUPS[g]) isStd = true;
+				if (isStd) continue;
+				std::vector<ThrustSpec*> l;
+				auto th = h.thrusters->find(t);
+				if (th != h.thrusters->end() && th->second) l.push_back((ThrustSpec*)th->second);
+				else
+					for (const auto &x : def.thrusters) {
+						std::string xp = x.part;
+						if (xp.empty() && h.thrusterParts) { auto o = h.thrusterParts->find(x.id); if (o != h.thrusterParts->end()) xp = o->second; }
+						if (xp.empty()) { auto f = x.extra.find("from"); if (f != x.extra.end() && f->is_string()) xp = f->get<std::string>(); }
+						if (xp != t) continue;
+						bool eng = false;
+						for (int g = 0; g < 3; g++) for (const auto &id : ids(g)) if (id == x.id) eng = true;
+						auto xh = h.thrusters->find(x.id);
+						if (eng && xh != h.thrusters->end() && xh->second) l.push_back((ThrustSpec*)xh->second);
+					}
+				if (l.empty()) continue;
+				d.engines[t] = l;
+				d.held.insert(t);
 			}
 		}
 	// the command thrusters: no thrust, a few grams of their own propellant
@@ -713,6 +774,7 @@ void VesselStack::PostStep (double simt, double simdt)
 	Impl &x = *d;
 	if (!x.stack.members.empty()) x.Locate();
 	if (x.Ship()->InPlayback()) return; // (a recording plays: its own events stage it)
+	x.NoteLevels(); // [impl18]
 	x.Compose(false);
 	// the sequence: a wait under way, else the step due when its condition holds
 	if (x.running >= 0) {
@@ -738,6 +800,11 @@ void VesselStack::SaveState (FILEHANDLE scn)
 	snprintf(line, sizeof(line), "  STACK_SHIP %s %s %s %.6g %.6g %.6g", L[x.lit[0]], L[x.lit[1]], L[x.lit[2]],
 		x.CommandLevel(0), x.CommandLevel(1), x.CommandLevel(2));
 	oapiWriteLine(scn, line);
+	if (!x.engines.empty()) { // [impl18] the engines still held
+		std::string l = "  STACK_HELD";
+		for (const auto &t : x.held) l += " " + t;
+		oapiWriteLine(scn, (char*)l.c_str());
+	}
 	if (!x.steps.empty()) {
 		if (x.running >= 0) snprintf(line, sizeof(line), "  STAGE_STEP %s %d %.4f", x.steps[x.running].id.c_str(), (int)x.runEffect, x.waitLeft);
 		else snprintf(line, sizeof(line), "  STAGE_STEP %s", x.next < (int)x.steps.size() ? x.steps[x.next].id.c_str() : "end");
@@ -759,6 +826,16 @@ bool VesselStack::ParseLine (const char *line)
 			rest += n;
 			if (auto *m = x.Find(id)) m->ignited = true;
 			else LOGOUT_WARN("Vessel %s: STACK_LIT: no member \"%s\" (skipped)", x.ShipName().c_str(), id);
+		}
+		return true;
+	}
+	if (!strcmp(key, "STACK_HELD")) { // [impl18]
+		x.held.clear();
+		char id[128];
+		int n = 0;
+		while (sscanf(rest, " %127s%n", id, &n) == 1) {
+			rest += n;
+			if (x.engines.count(id)) x.held.insert(id);
 		}
 		return true;
 	}

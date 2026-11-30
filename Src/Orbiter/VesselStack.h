@@ -43,6 +43,7 @@ public:
 		const std::map<std::string, DOCKHANDLE> *docks;
 		const std::map<std::string, ATTACHMENTHANDLE> *attachments;
 		const std::map<std::string, THGROUP_HANDLE> *userGroups;
+		const std::map<std::string, std::string> *thrusterParts = nullptr; // [impl18] thruster id -> its part (its "part" is cleared once placed)
 	};
 
 	// One for a definition with a stack or a sequence (nullptr: neither).

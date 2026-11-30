@@ -58,7 +58,7 @@ namespace {
 	}
 	bool IsStdGroup (const std::string &t) { return t == "ship" || t == "main"; }
 	// the engines of a definition that burn on paper: its main group's, with a tank
-	struct Eng { double F, Fsl, mdot; std::string tank; std::vector<std::string> feed; std::string part; }; // [impl13] feed, part
+	struct Eng { double F, Fsl, mdot; std::string tank; std::vector<std::string> feed; std::string part; std::string id; }; // [impl13] feed, part; [impl18] id
 	std::vector<Eng> Engines (const VesselDef &d)
 	{
 		std::vector<Eng> out;
@@ -70,6 +70,7 @@ namespace {
 			e.mdot = t->thrust / t->isp;
 			e.Fsl = t->ispRef ? e.mdot * *t->ispRef : t->thrust;
 			e.tank = t->tank;
+			e.id = t->id; // [impl18]
 			e.part = t->part; // [impl13] (its part: gone with it)
 			if (e.part.empty ()) { auto f = t->extra.find ("from"); if (f != t->extra.end () && f->is_string ()) e.part = f->get<std::string> (); }
 			auto fd = t->extra.find ("feed");
@@ -131,6 +132,7 @@ namespace {
 		std::vector<bool> attached, lit;      // lit: a member ignited
 		std::vector<double> lost;             // jettisoned mass, by piece
 		std::set<std::string> gone;           // jettisoned parts
+		std::set<std::string> held;           // [impl18] engines (a part or a thruster of the ship) held until a step fires them
 		enum { AUTO, ON, OFF } shipMain = AUTO;
 		double t = 0;
 
@@ -164,6 +166,7 @@ namespace {
 				if (!attached[p] || !Lit (p)) continue;
 				for (const Eng &e : eng[p]) {
 					if (p == 0 && !e.part.empty () && gone.count (e.part)) continue; // [impl13] (its part dropped)
+					if (p == 0 && (held.count (e.id) || (!e.part.empty () && held.count (e.part)))) continue; // [impl18] (held until its step)
 					for (const auto &id : e.feed) { // (the first of its feed not empty)
 						auto it = tank[p].find (id);
 						if (it != tank[p].end() && it->second > 1e-9) { out.push_back ({ p, &e, id }); break; }
@@ -246,7 +249,10 @@ static void RunBurn (Model &m)
 	// the ship's own engines wait for a step that ignites them
 	for (const auto &st : m.steps)
 		for (const auto &e : st.effects)
-			if (e.op == "ignite") for (const auto &t : e.targets) if (IsStdGroup (t)) s.shipMain = Sim::OFF;
+			if (e.op == "ignite") for (const auto &t : e.targets) {
+				if (IsStdGroup (t)) s.shipMain = Sim::OFF;
+				else if (m.PieceOf (t) < 0 && (s.res[0].FindPart (t) || s.res[0].FindThruster (t))) s.held.insert (t); // [impl18] an engine of the ship
+			}
 	std::vector<vdef::Expr> autoX (ns);
 	for (size_t i = 0; i < ns; i++) { std::string err; autoX[i].Parse (m.steps[i].autoWhen, err); }
 
@@ -264,6 +270,7 @@ static void RunBurn (Model &m)
 			bool on = e.op == "ignite";
 			for (const auto &t : e.targets) {
 				if (IsStdGroup (t)) { s.shipMain = on ? Sim::ON : Sim::OFF; continue; }
+				if (m.PieceOf (t) < 0 && (s.res[0].FindPart (t) || s.res[0].FindThruster (t))) { if (on) s.held.erase (t); else s.held.insert (t); continue; } // [impl18]
 				int p = m.PieceOf (t);
 				if (p > 0 && (!on || s.attached[p])) s.lit[p] = on;
 			}
@@ -1130,6 +1137,17 @@ std::vector<StageCheck> Checks (const Model &m)
 	// [impl16] the decouplers of a ship of one vessel: why one does not split it
 	if (!m.Staged () && !m.pieces.empty () && m.pieces[0].def)
 		for (const Split &s : DecouplerProblems (*m.pieces[0].def)) out.push_back ({ 1, s.text, "parts/" + s.part, s.fix });
+	if (!m.Staged () && !m.pieces.empty () && m.pieces[0].def) { // [impl18] upper engines firing while covered, drops out of order, the RCS
+		const VesselDef &d = *m.pieces[0].def;
+		for (const CoveredEngine &c : CoveredEngines (d)) out.push_back ({ 1, c.text, "parts/" + c.e.engine, "fire-engines" });
+		std::string order = DropStepsOutOfOrder (d);
+		if (!order.empty ()) {
+			order[0] = (char)std::toupper ((unsigned char)order[0]);
+			out.push_back ({ 1, order + ". Fix it puts the drop steps in that order.", "sequence", "order-steps" });
+		}
+		Rcs r = RcsEndurance (d);
+		if (r.has) out.push_back ({ r.upperNone ? 1 : 2, r.text + ".", "groups/rcs" });
+	}
 	if (!m.Staged () && !m.pieces.empty () && m.pieces[0].def) { // [impl16] the parachute's opening, against the parts it shakes
 		Chute c = ChuteOpening (*m.pieces[0].def);
 		if (!c.text.empty ()) out.push_back ({ 1, c.text, "parts/" + c.weak[0] });
@@ -1174,14 +1192,32 @@ namespace {
 		return vdef::PlacementOf (d, *p).Apply (vdef::DataOf (d, *p).cg.value_or (Vec3{ 0, 0, 0 }))[2];
 	}
 	bool Has (const std::vector<std::string> &l, const std::string &s) { return std::find (l.begin (), l.end (), s) != l.end (); }
-	// the parts a jettison effect of the sequence names (every step)
+	// [impl18] the decouplers that leave in a step of their own: each step's own decoupler (of those it
+	// drops, the one with the most below it: a stage's step lists the decouplers further down too, which
+	// leave only with it) and its symmetric set
 	std::set<std::string> Dropped (const VesselDef &d)
 	{
 		std::set<std::string> out;
 		vs::Stack st;
 		std::vector<vs::Step> steps;
 		vs::Read (d, st, steps, nullptr);
-		for (const auto &s : steps) for (const auto &e : s.effects) if (e.op == "jettison") out.insert (e.targets.begin (), e.targets.end ());
+		for (const auto &s : steps)
+			for (const auto &e : s.effects) {
+				if (e.op != "jettison") continue;
+				std::string dec;
+				size_t most = 0;
+				for (const auto &t : e.targets) {
+					if (!IsDecoupler (PartKind (d, t))) continue;
+					size_t n = PartsBelow (d, t).size ();
+					if (n > most) most = n, dec = t;
+				}
+				if (dec.empty ()) continue;
+				out.insert (dec);
+				const vdef::Part *p = d.FindPart (dec);
+				std::string sym = p ? KitSym (*p) : std::string ();
+				if (!sym.empty ())
+					for (const auto &t : e.targets) { const vdef::Part *q = d.FindPart (t); if (q && KitSym (*q) == sym) out.insert (t); }
+			}
 		return out;
 	}
 	json ReleaseJson (const std::string &id = "release")
@@ -1225,8 +1261,9 @@ std::vector<std::pair<std::string, std::vector<std::string>>> DropOrder (const V
 		for (const auto &q : d.parts)
 			if ((q.id == dec || (!sym.empty () && KitSym (q) == sym)) && PartKind (d, q.id) == kind && PartsBelow (d, q.id).size () >= 2) holds = true;
 		if (!holds || (!cmd.empty () && Has (pk.second, cmd))) continue;
-		double z = 1e30;
-		for (const auto &x : pk.second) if (IsDecoupler (PartKind (d, x))) z = std::min (z, Height (d, x));
+		// [impl18] (the height of its own decoupler: the pick lists every decoupler below it too, and the
+		// lowest of those put the pod's separation first)
+		double z = Height (d, dec);
 		v.push_back ({ pk, kind == "Side decoupler", z });
 	}
 	std::stable_sort (v.begin (), v.end (), [](const P &a, const P &b) {
@@ -1238,14 +1275,62 @@ std::vector<std::pair<std::string, std::vector<std::string>>> DropOrder (const V
 	return out;
 }
 
+namespace { // [impl18] (below)
+	void AddFire (json &st, const std::vector<std::string> &engines);
+	json DoList (const json &st);
+	std::vector<std::pair<int, int>> DropRanks (const VesselDef &d);
+	// a drop step for a pick, with the fires of the engines over it (a stack decoupler's)
+	json DropStep (const VesselDef &d, const std::string &id, const std::vector<std::string> &pick, const std::vector<UpperEngine> &upper)
+	{
+		json st = DropJson (d, id, pick);
+		std::vector<std::string> fire;
+		for (const auto &u : upper) if (!pick.empty () && pick[0] == u.decoupler && !Has (fire, u.engine)) fire.push_back (u.engine);
+		if (!fire.empty ()) AddFire (st, fire);
+		return st;
+	}
+	// a drop step put where DropOrder has its pick: before the first step dropping a decoupler that leaves after it
+	void InsertDrop (VesselDef &d, json st, const std::string &dec)
+	{
+		json &q = d.extra["sequence"];
+		if (!q.is_array ()) q = json::array ();
+		auto order = DropOrder (d);
+		int mine = -1;
+		for (size_t r = 0; r < order.size (); r++) if (Has (order[r].second, dec)) { mine = (int)r; break; }
+		size_t at = q.size ();
+		if (mine >= 0)
+			for (const auto &x : DropRanks (d)) if (x.second > mine) { at = (size_t)x.first; break; }
+		q.insert (q.begin () + at, st);
+	}
+	// [impl18] a sequence as what its steps do: "do" a list, each effect's targets a list
+	json Canon (const json &q)
+	{
+		if (!q.is_array ()) return q;
+		json out = json::array ();
+		for (const auto &st : q) {
+			if (!st.is_object ()) { out.push_back (st); continue; }
+			json c = st;
+			json dd = DoList (st);
+			for (auto &e : dd) {
+				if (!e.is_object ()) continue;
+				for (auto it = e.begin (); it != e.end (); ++it)
+					if (it.key () != "wait" && it.key () != "push" && it.key () != "spin" && it.value ().is_string ()) it.value () = json::array ({ it.value () });
+			}
+			c["do"] = dd;
+			out.push_back (c);
+		}
+		return out;
+	}
+}
+
 json DecouplerSequence (const VesselDef &d)
 {
 	json q = json::array ();
 	auto order = DropOrder (d);
 	if (order.empty ()) return q;
 	q.push_back (ReleaseJson ());
+	auto upper = UpperEngines (d);
 	int k = 1;
-	for (const auto &pk : order) q.push_back (DropJson (d, "drop" + std::to_string (k++), pk.second));
+	for (const auto &pk : order) q.push_back (DropStep (d, "drop" + std::to_string (k++), pk.second, upper));
 	return q;
 }
 
@@ -1255,8 +1340,26 @@ bool UpdateDecouplerSequence (const VesselDef &before, VesselDef &after)
 	json was = seqOf (before), now = seqOf (after);
 	if (was != now) return false; // (the edit changed the sequence itself: the author's)
 	if (after.extra.contains ("stack")) return false; // (a ship with stack members: its own sequence)
-	bool own = was.is_null () || (was.is_array () && was.empty ()) || ReleaseOnly (was) || was == DecouplerSequence (before);
-	if (!own) return false;
+	bool own = was.is_null () || (was.is_array () && was.empty ()) || ReleaseOnly (was) || Canon (was) == Canon (DecouplerSequence (before));
+	if (!own) {
+		// [impl18] the author's own sequence: a decoupler that splits the ship only since this edit gets its step
+		if (!was.is_array ()) return false;
+		std::set<std::string> had;
+		for (const auto &pk : DropOrder (before)) if (!pk.second.empty ()) had.insert (pk.second[0]);
+		auto upper = UpperEngines (after);
+		std::set<std::string> ids;
+		for (const json &st : was) if (st.is_object ()) ids.insert (st.value ("id", std::string ()));
+		int n = 0;
+		for (const auto &pk : DropOrder (after)) {
+			if (pk.second.empty () || had.count (pk.second[0]) || Dropped (after).count (pk.second[0])) continue;
+			std::string id = "drop";
+			for (int k = (int)ids.size (); ids.count (id); k++) id = "drop" + std::to_string (k);
+			ids.insert (id);
+			InsertDrop (after, DropStep (after, id, pk.second, upper), pk.second[0]);
+			n++;
+		}
+		return n > 0;
+	}
 	json q = DecouplerSequence (after);
 	if (q.empty ()) {
 		// (no decoupler left: a release step stays, if there was one)
@@ -1303,11 +1406,12 @@ int AddMissingDropSteps (VesselDef &d)
 	int n = 0;
 	if (ReleaseStep (d) < 0) { q.insert (q.begin (), ReleaseJson (fresh ("release"))); n++; }
 	std::set<std::string> gone = Dropped (d);
+	auto upper = UpperEngines (d);
 	for (const auto &pk : DropOrder (d)) {
-		bool named = false;
-		for (const auto &x : pk.second) if (IsDecoupler (PartKind (d, x)) && gone.count (x)) named = true;
+		bool named = !pk.second.empty () && gone.count (pk.second[0]); // [impl18] (its own decoupler, not one below it)
 		if (named) continue;
-		q.push_back (DropJson (d, fresh ("drop" + std::to_string (q.size ())), pk.second));
+		// [impl18] put where it leaves (bottom up, side sets first), with the fires of the engines over it
+		InsertDrop (d, DropStep (d, fresh ("drop" + std::to_string (d.extra["sequence"].size ())), pk.second, upper), pk.second[0]);
 		n++;
 	}
 	return n;
@@ -1460,6 +1564,376 @@ Chute ChuteOpening (const VesselDef &d)
 			+ ", and the swing under the canopy can double the load: they may break off";
 	}
 	return c;
+}
+
+// =======================================================================
+// [impl18] Upper-stage engines, the drop steps' order, the RCS's endurance
+
+namespace {
+	std::string PartOfThruster (const vdef::Thruster &t)
+	{
+		if (!t.part.empty ()) return t.part;
+		auto f = t.extra.find ("from");
+		return f != t.extra.end () && f->is_string () ? f->get<std::string> () : std::string ();
+	}
+	// a part's engines: its thrusters in main, hover or retro
+	std::vector<std::string> EngineThrusters (const VesselDef &d, const std::string &part)
+	{
+		std::vector<std::string> out;
+		for (const auto &t : d.thrusters)
+			if (PartOfThruster (t) == part && (Has (d.groups.main, t.id) || Has (d.groups.hover, t.id) || Has (d.groups.retro, t.id)))
+				out.push_back (t.id);
+		return out;
+	}
+	bool HollowPart (const VesselDef &d, const vdef::Part &p)
+	{
+		const vdef::Part &x = vdef::DataOf (d, p);
+		auto k = x.extra.find ("kit");
+		return k != x.extra.end () && k->is_object () && k->value ("hollow", false);
+	}
+	// the parts reachable from a part without crossing a decoupler (its stage)
+	std::set<std::string> StageOf (const VesselDef &d, const std::string &part)
+	{
+		std::map<std::string, std::vector<std::string>> nbr;
+		for (const auto &p : d.parts) if (!p.parent.empty ()) nbr[p.id].push_back (p.parent), nbr[p.parent].push_back (p.id);
+		std::set<std::string> isl{ part };
+		std::vector<std::string> q{ part };
+		for (size_t i = 0; i < q.size (); i++)
+			for (const auto &n : nbr[q[i]])
+				if (!isl.count (n) && !IsDecoupler (PartKind (d, n))) isl.insert (n), q.push_back (n);
+		return isl;
+	}
+	// a step's effects as a list (the editor writes {"do": {...}} and [{...}] alike)
+	json DoList (const json &st)
+	{
+		json dd = st.is_object () ? st.value ("do", json ()) : json ();
+		if (dd.is_object ()) return json::array ({ dd });
+		return dd.is_array () ? dd : json::array ();
+	}
+	std::vector<std::string> TargetsOf (const json &e, const char *op)
+	{
+		std::vector<std::string> out;
+		auto it = e.find (op);
+		if (it == e.end ()) return out;
+		if (it->is_string ()) out.push_back (it->get<std::string> ());
+		else if (it->is_array ()) for (const auto &x : *it) if (x.is_string ()) out.push_back (x.get<std::string> ());
+		return out;
+	}
+	std::string StepWords (const json &st, int k)
+	{
+		std::string l = st.is_object () ? st.value ("label", std::string ()) : std::string ();
+		if (l.empty () && st.is_object ()) l = st.value ("id", std::string ());
+		return "step " + std::to_string (k + 1) + (l.empty () ? std::string () : " (\"" + l + "\")");
+	}
+	// a step that fires engines ({"wait": 1}, then {"ignite": [...]})
+	void AddFire (json &st, const std::vector<std::string> &engines)
+	{
+		json dd = DoList (st);
+		for (auto &e : dd)
+			if (e.is_object () && e.contains ("ignite")) {
+				std::vector<std::string> t = TargetsOf (e, "ignite");
+				for (const auto &x : engines) if (!Has (t, x)) t.push_back (x);
+				e["ignite"] = t;
+				st["do"] = dd;
+				return;
+			}
+		dd.push_back (json{ { "wait", 1 } });
+		dd.push_back (json{ { "ignite", engines } });
+		st["do"] = dd;
+	}
+}
+
+std::vector<UpperEngine> UpperEngines (const VesselDef &d)
+{
+	std::vector<UpperEngine> out;
+	std::string cmd = CommandPart (d);
+	for (const auto &p : d.parts) {
+		if (EngineThrusters (d, p.id).empty ()) continue;
+		std::set<std::string> stage = StageOf (d, p.id);
+		for (const auto &c : d.parts) {
+			// (a stack decoupler hanging from its stage, with something under it, the command part not among it)
+			if (PartKind (d, c.id) != "Decoupler" || c.parent.empty () || !stage.count (c.parent)) continue;
+			std::vector<std::string> below = PartsBelow (d, c.id);
+			if (below.size () < 2 || (!cmd.empty () && Has (below, cmd))) continue;
+			UpperEngine u;
+			u.engine = p.id, u.decoupler = c.id;
+			// in front of its nozzle: the adapter sharing its node (it is inside it), else what hangs under the decoupler
+			if (!p.parent.empty () && !p.attachNode.empty ())
+				for (const auto &a : d.parts)
+					if (a.id != p.id && a.parent == p.parent && a.attachNode == p.attachNode && HollowPart (d, a)) { u.cover = a.id; u.inAdapter = true; break; }
+			if (u.cover.empty ()) u.cover = below[1];
+			out.push_back (u);
+			break;
+		}
+	}
+	return out;
+}
+
+int StepDropping (const VesselDef &d, const std::string &part)
+{
+	auto it = d.extra.find ("sequence");
+	if (it == d.extra.end () || !it->is_array ()) return -1;
+	for (size_t k = 0; k < it->size (); k++)
+		for (const auto &e : DoList ((*it)[k]))
+			for (const auto &t : TargetsOf (e, "jettison"))
+				if (Has (PartsBelow (d, t), part)) return (int)k;
+	return -1;
+}
+
+int StepFiring (const VesselDef &d, const std::string &part)
+{
+	auto it = d.extra.find ("sequence");
+	if (it == d.extra.end () || !it->is_array ()) return -1;
+	std::vector<std::string> names = EngineThrusters (d, part);
+	names.push_back (part);
+	for (size_t k = 0; k < it->size (); k++)
+		for (const auto &e : DoList ((*it)[k]))
+			for (const auto &t : TargetsOf (e, "ignite"))
+				if (Has (names, t)) return (int)k;
+	return -1;
+}
+
+std::vector<CoveredEngine> CoveredEngines (const VesselDef &d)
+{
+	std::vector<CoveredEngine> out;
+	auto it = d.extra.find ("sequence");
+	for (const UpperEngine &u : UpperEngines (d)) {
+		CoveredEngine c;
+		c.e = u;
+		c.fires = StepFiring (d, u.engine);
+		c.drops = StepDropping (d, u.decoupler);
+		if (c.fires >= 0 && c.drops >= 0 && c.fires >= c.drops) continue; // (lit when the stage below leaves)
+		std::string n = PartName (d, u.engine);
+		std::string where = u.inAdapter ? "inside the " + Lower (PartName (d, u.cover))
+			: "with the " + Lower (PartName (d, u.cover)) + " in front of its nozzle";
+		std::string dropWords = c.drops >= 0 ? StepWords ((*it)[c.drops], c.drops) : std::string ();
+		if (c.fires < 0)
+			c.text = n + " fires from lift-off " + where + ": no step lights it, so it burns its stage's propellant into the stage below."
+				+ " Fix it lights it in the step that drops the stage below" + (c.drops >= 0 ? ", " + dropWords : std::string ()) + ".";
+		else
+			c.text = n + " is lit in " + StepWords ((*it)[c.fires], c.fires) + ", " + (c.drops >= 0 ? "before " + dropWords + " drops the stage below it" : "and no step drops the stage below it")
+				+ ": it fires " + where + ". Fix it lights it in the step that drops the stage below.";
+		out.push_back (c);
+	}
+	return out;
+}
+
+int FireUpperEngines (VesselDef &d)
+{
+	int n = 0;
+	for (const CoveredEngine &c : CoveredEngines (d)) {
+		if (StepDropping (d, c.e.decoupler) < 0) AddMissingDropSteps (d);
+		int k = StepDropping (d, c.e.decoupler);
+		if (k < 0) continue;
+		json &q = d.extra["sequence"];
+		std::vector<std::string> names = EngineThrusters (d, c.e.engine);
+		names.push_back (c.e.engine);
+		for (size_t i = 0; i < q.size (); i++) { // (its earlier fires taken out)
+			if ((int)i == k || !q[i].is_object ()) continue;
+			json dd = DoList (q[i]), kept = json::array ();
+			bool ch = false;
+			for (const auto &e : dd) {
+				if (!e.is_object () || !e.contains ("ignite")) { kept.push_back (e); continue; }
+				std::vector<std::string> t = TargetsOf (e, "ignite"), left;
+				for (const auto &x : t) if (!Has (names, x)) left.push_back (x);
+				if (left.size () != t.size ()) ch = true;
+				if (!left.empty ()) { json e2 = e; e2["ignite"] = left; kept.push_back (e2); }
+			}
+			if (ch) q[i]["do"] = kept;
+		}
+		AddFire (q[k], { c.e.engine });
+		n++;
+	}
+	return n;
+}
+
+namespace {
+	// the drop steps: (step index, its rank in DropOrder) for each step that drops a decoupler
+	std::vector<std::pair<int, int>> DropRanks (const VesselDef &d)
+	{
+		std::vector<std::pair<int, int>> out;
+		auto it = d.extra.find ("sequence");
+		if (it == d.extra.end () || !it->is_array ()) return out;
+		auto order = DropOrder (d);
+		for (size_t k = 0; k < it->size (); k++) {
+			// (the step's decoupler: the one with the most below it - a stage's drop lists the decouplers
+			// further down too)
+			std::string dec;
+			size_t most = 0;
+			for (const auto &e : DoList ((*it)[k]))
+				for (const auto &t : TargetsOf (e, "jettison")) {
+					if (!IsDecoupler (PartKind (d, t))) continue;
+					size_t n = PartsBelow (d, t).size ();
+					if (n > most) most = n, dec = t;
+				}
+			if (dec.empty ()) continue;
+			for (size_t r = 0; r < order.size (); r++)
+				if (!order[r].second.empty () && IsDecoupler (PartKind (d, order[r].second[0])) && (order[r].second[0] == dec
+					|| (PartKind (d, order[r].second[0]) == "Side decoupler" && Has (order[r].second, dec)))) { out.push_back ({ (int)k, (int)r }); break; }
+		}
+		return out;
+	}
+}
+
+std::string DropStepsOutOfOrder (const VesselDef &d)
+{
+	auto r = DropRanks (d);
+	const json &q = d.extra.at ("sequence");
+	for (size_t i = 1; i < r.size (); i++)
+		if (r[i].second < r[i - 1].second) {
+			// (what the earlier step takes with it)
+			return StepWords (q[r[i - 1].first], r[i - 1].first) + " drops its decoupler before " + StepWords (q[r[i].first], r[i].first)
+				+ ", which is lower on the ship: the stages leave from the bottom up (side boosters first, the "
+				+ (CommandPart (d).empty () ? std::string ("top stage") : Lower (PartKind (d, CommandPart (d))) + "'s") + " last)";
+		}
+	return std::string ();
+}
+
+bool OrderDropSteps (VesselDef &d)
+{
+	auto r = DropRanks (d);
+	if (r.size () < 2) return false;
+	auto sorted = r;
+	std::stable_sort (sorted.begin (), sorted.end (), [](const auto &a, const auto &b) { return a.second < b.second; });
+	if (sorted == r) return false;
+	json &q = d.extra["sequence"];
+	json was = q;
+	for (size_t i = 0; i < r.size (); i++) q[r[i].first] = was[sorted[i].first];
+	return true;
+}
+
+Rcs RcsEndurance (const VesselDef &d)
+{
+	Rcs out;
+	std::set<std::string> big (d.groups.main.begin (), d.groups.main.end ());
+	big.insert (d.groups.hover.begin (), d.groups.hover.end ());
+	big.insert (d.groups.retro.begin (), d.groups.retro.end ());
+	std::set<std::string> jets;
+	for (const auto &g : d.groups.rcs) for (const auto &id : g.second) if (!big.count (id)) jets.insert (id);
+	if (jets.empty ()) return out;
+	// the stores the jets draw on (their tank, then their feed)
+	auto storesOf = [&](const std::set<std::string> &gone) {
+		std::vector<std::string> st;
+		for (const auto &id : jets) {
+			const vdef::Thruster *t = d.FindThruster (id);
+			if (!t || gone.count (PartOfThruster (*t))) continue;
+			std::vector<std::string> f;
+			if (!t->tank.empty ()) f.push_back (t->tank);
+			auto fd = t->extra.find ("feed");
+			if (fd != t->extra.end () && fd->is_array ()) for (const auto &x : *fd) if (x.is_string ()) f.push_back (x.get<std::string> ());
+			for (const auto &x : f) {
+				const vdef::Tank *k = d.FindTank (x);
+				if (!k || Has (st, x)) continue;
+				bool lost = false;
+				auto fr = k->extra.find ("from");
+				if (fr != k->extra.end () && fr->is_array () && !fr->empty ()) {
+					lost = true;
+					for (const auto &p : *fr) if (p.is_string () && !gone.count (p.get<std::string> ())) lost = false;
+				}
+				if (!lost) st.push_back (x);
+			}
+		}
+		return st;
+	};
+	std::vector<std::string> st = storesOf ({});
+	for (const auto &x : st) out.kg += d.FindTank (x)->capacity;
+	auto pitch = d.groups.rcs.find ("pitchup");
+	if (pitch != d.groups.rcs.end ())
+		for (const auto &id : pitch->second) {
+			const vdef::Thruster *t = d.FindThruster (id);
+			if (t && t->isp > 0) out.flow += t->thrust / t->isp;
+		}
+	if (out.kg <= 0 || out.flow <= 0) return out;
+	out.has = true;
+	out.seconds = out.kg / out.flow;
+	auto secs = [](double s) { return s >= 120 ? Fmt ("%.0f min", s / 60) : Fmt ("%.0f s", s); };
+	out.text = "RCS propellant " + Fmt ("%.0f kg", out.kg) + ", lasts about " + secs (out.seconds) + " of steady turning";
+	// a stage flying on alone, after a step, with no attitude store of its own
+	std::string cmd = CommandPart (d);
+	std::set<std::string> cmdStage = cmd.empty () ? std::set<std::string> () : StageOf (d, cmd);
+	auto it = d.extra.find ("sequence");
+	if (it == d.extra.end () || !it->is_array () || cmd.empty ()) return out;
+	std::set<std::string> gone;
+	for (size_t k = 0; k < it->size (); k++) {
+		bool dropped = false;
+		for (const auto &e : DoList ((*it)[k]))
+			for (const auto &t : TargetsOf (e, "jettison"))
+				for (const auto &p : PartsBelow (d, t)) dropped |= gone.insert (p).second;
+		if (!dropped) continue;
+		// (main engines left that are not the command part's own: a stage flies on)
+		std::string eng;
+		for (const auto &p : d.parts)
+			if (!gone.count (p.id) && !cmdStage.count (p.id) && !EngineThrusters (d, p.id).empty ()) { eng = p.id; break; }
+		if (eng.empty ()) break;
+		bool own = false;
+		for (const auto &x : storesOf (gone)) {
+			const vdef::Tank *tk = d.FindTank (x);
+			auto fr = tk->extra.find ("from");
+			if (fr != tk->extra.end () && fr->is_array ())
+				for (const auto &p : *fr) if (p.is_string () && !cmdStage.count (p.get<std::string> ())) own = true;
+		}
+		if (own) continue;
+		// (the last such step: the stage that flies on alone after it)
+		out.upperNone = true;
+		out.step = StepWords ((*it)[k], (int)k);
+		out.stage = "the stage with " + Lower (PartName (d, eng));
+	}
+	if (out.upperNone)
+		out.text += "; the upper stage has none after separation: after " + out.step + ", " + out.stage + " steers on the "
+			+ Lower (PartKind (d, cmd)) + "'s RCS propellant, and the climb uses it up. Put RCS bottles on the upper stage: the RCS draws on them first";
+	return out;
+}
+
+std::string TankName (const VesselDef &d, const std::string &tank)
+{
+	const vdef::Tank *t = d.FindTank (tank);
+	if (!t) return tank;
+	std::vector<std::string> from;
+	auto fr = t->extra.find ("from");
+	if (fr != t->extra.end ()) {
+		if (fr->is_string ()) from.push_back (fr->get<std::string> ());
+		else if (fr->is_array ()) for (const auto &x : *fr) if (x.is_string () && d.FindPart (x.get<std::string> ())) from.push_back (x.get<std::string> ());
+	}
+	if (from.empty ()) return tank;
+	// what it holds: the part's chosen propellant, else what its parts are, else what burns it
+	std::string prop;
+	{
+		const vdef::Part *p = d.FindPart (from[0]);
+		if (p) {
+			const json &ex = vdef::DataOf (d, *p).extra;
+			auto k = ex.find ("kit");
+			if (k != ex.end () && k->is_object ()) prop = k->value ("propellant", std::string ());
+		}
+		std::string kind = PartKind (d, from[0]);
+		if (prop.empty () && kind == "Booster") prop = "solid";
+		if (prop.empty () && (kind == "Bottle" || kind == "RCS block" || IsCommandKind (kind))) prop = "attitude";
+		if (prop.empty ())
+			for (const auto &th : d.thrusters) {
+				if (th.tank != tank) continue;
+				auto pl = th.extra.find ("plume");
+				std::string ty = pl != th.extra.end () && pl->is_object () ? pl->value ("type", std::string ()) : std::string ();
+				static const std::pair<const char*, const char*> P[] = { { "kerolox", "kerosene" }, { "hydrolox", "hydrogen" }, { "methalox", "methane" },
+					{ "solid", "solid" }, { "hypergolic", "hypergolic" }, { "rcs", "attitude" } };
+				for (const auto &x : P) if (ty == x.first) prop = x.second;
+				if (!prop.empty ()) break;
+			}
+	}
+	if (prop == "attitude") prop = "RCS";
+	std::string who;
+	if (from.size () == 1) {
+		std::string kind = PartKind (d, from[0]);
+		int tanks = 0;
+		for (const auto &p : d.parts) if (PartKind (d, p.id) == kind) tanks++;
+		who = PartName (d, from[0]);
+		if (kind == "Tank" && tanks == 2) who = who == "Tank 1 of 2" ? "Upper tank" : "Lower tank";
+	} else {
+		std::string kind = PartKind (d, from[0]);
+		bool same = true;
+		for (const auto &x : from) if (PartKind (d, x) != kind) same = false;
+		who = same ? std::to_string (from.size ()) + " " + Lower (Plural (kind)) : PartName (d, from[0]) + " and " + std::to_string (from.size () - 1) + " more";
+		if (!who.empty ()) who[0] = (char)std::toupper ((unsigned char)who[0]);
+	}
+	return who + (prop.empty () ? std::string () : " (" + prop + ")");
 }
 
 } // namespace stages

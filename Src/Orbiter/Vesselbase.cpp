@@ -266,7 +266,25 @@ void VesselBase::UpdateSurfParams ()
 void VesselBase::CheckLanded ()
 {
 	// (in the water: resting afloat is found by the water's step)
-	if (water.near && water.wet) { LandingTest.testing = false; return; }
+	if (water.near && water.wet) { LandingTest.testing = false; restT = 0.0; return; }
+	// [impl18] a vessel that counts as landed once in contact and slower than restSpeed for 3 s (a
+	// capsule on a slope creeps on for minutes otherwise, never "landed")
+	if (restSpeed > 0.0 && proxybody && proxyplanet) {
+		if (bSurfaceContact && !ThrustEngaged() && sp.groundspd < restSpeed && s0->omega.length() < 0.05) restT += td.SimDT;
+		else restT = 0.0;
+		if (restT > 3.0) {
+			restT = 0.0;
+			LandingTest.testing = false;
+			Vector prel (tmul(proxybody->s0->R, s0->pos - proxybody->s0->pos));
+			double lng, lat, rad;
+			proxybody->LocalToEquatorial (prel, lng, lat, rad);
+			Matrix lrot (s0->R);
+			lrot.tpremul (proxyplanet->s0->R);
+			InitLanded (proxyplanet, lng, lat, LandedHeading (lng, lat), &lrot, Altitude());
+			if (proxybase) proxybase->ReportTouchdown (this, lng, lat);
+			return;
+		}
+	}
 	if (LandingTest.testing) {
 		if (!bSurfaceContact || ThrustEngaged())
 			LandingTest.testing = false;

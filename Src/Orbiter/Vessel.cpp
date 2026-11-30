@@ -4542,6 +4542,24 @@ void Vessel::UpdateRadiationForces ()
 // This function encodes the atmospheric flight model
 // NEEDS EXTENSIVE OVERHAUL!
 
+// [impl18] The drag elements' drag no more than the air can do in a step: at most half the
+// airspeed taken away (a canopy's drag reverses the flow within one long step at a high time
+// acceleration - the explicit step then swings the speed up, and the chute broke off "under 43 g"
+// at 100x). 1: as it is
+double Vessel::DragElementBound () const
+{
+	double h = td.SimDT;
+	if (h <= 0.0 || sp.airspd < 1e-6 || mass <= 0.0) return 1.0;
+	double D = 0.0;
+	for (DWORD i = 0; i < ndragel; i++) {
+		double lvl = *dragel[i]->drag;
+		if (lvl && !part_lost.empty() && ElementLost (dragel[i], dragel[i]->ref)) lvl = 0.0;
+		D += lvl*dragel[i]->factor*sp.dynp*AirShare (dragel[i]->ref);
+	}
+	double Dmax = 0.5 * mass * sp.airspd / h;
+	return D > Dmax ? Dmax / D : 1.0;
+}
+
 void Vessel::UpdateAerodynamicForces ()
 {
 	if (!nairfoil) {
@@ -4551,11 +4569,12 @@ void Vessel::UpdateAerodynamicForces ()
 		// parts' own drag: a capsule or a rocket of kit parts has no airfoil)
 		if (ndragel && sp.airspd > 1e-8) {
 			Vector ddir (-sp.airvel_ship.unit());
+			double bound = DragElementBound (); // [impl18]
 			for (DWORD i = 0; i < ndragel; i++) {
 				double lvl = *dragel[i]->drag;
 				if (lvl && !part_lost.empty() && ElementLost (dragel[i], dragel[i]->ref)) lvl = 0.0; // (broken off)
 				if (!lvl) continue;
-				double drag = lvl*dragel[i]->factor*sp.dynp*AirShare (dragel[i]->ref);
+				double drag = bound*lvl*dragel[i]->factor*sp.dynp*AirShare (dragel[i]->ref);
 				AddForce (ddir*drag, dragel[i]->ref);
 				if (loads_on) RecordForce (ddir*drag, dragel[i], dragel[i]->ref);
 				Drag += drag;
@@ -4685,11 +4704,12 @@ void Vessel::UpdateAerodynamicForces ()
 	}
 
 	// user-defined drag elements
+	double bound = ndragel ? DragElementBound () : 1.0; // [impl18]
 	for (i = 0; i < ndragel; i++) {
 		double lvl = *dragel[i]->drag;
 		if (lvl && !part_lost.empty() && ElementLost (dragel[i], dragel[i]->ref)) lvl = 0.0; // (broken off)
 		if (lvl) {
-			CD = lvl*dragel[i]->factor;
+			CD = bound*lvl*dragel[i]->factor;
 			drag = CD*sp.dynp*AirShare (dragel[i]->ref);
 			AddForce (ddir*drag, dragel[i]->ref);
 			if (loads_on) RecordForce (ddir*drag, dragel[i], dragel[i]->ref);

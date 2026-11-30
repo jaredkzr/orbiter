@@ -611,7 +611,29 @@ namespace {
 					std::string kind = rcs ? "attitude" : fam.is_null () ? std::string () : Str (fam, "propellant");
 					std::vector<std::string> feed;
 					if (kind == "solid") { if (storeId.count ("solid:" + kp.p->id)) feed.push_back (storeId["solid:" + kp.p->id]); }
-					else if (kind == "attitude") { if (storeId.count ("attitude:" + island (kp.p->id))) feed.push_back (storeId["attitude:" + island (kp.p->id)]); }
+					else if (kind == "attitude") {
+						// [impl18] the attitude stores of the stages hanging below its own (they leave first: the
+						// farthest first), then its own stage's: bottles on an upper stage steer the climb, and the
+						// pod keeps its own for after separation
+						const std::string mine = island (kp.p->id);
+						std::vector<std::pair<int, std::string>> below;
+						for (const Store &st : stores) {
+							if (st.kind != "attitude" || st.from.empty () || island (st.from[0]) == mine) continue;
+							int depth = 0;
+							bool under = false;
+							std::set<std::string> seen;
+							for (std::string a = st.from[0]; !a.empty () && seen.insert (a).second; ) {
+								if (joints.count (a)) depth++;
+								else if (island (a) == mine) { under = true; break; }
+								const Part *pp = def.FindPart (a);
+								a = pp ? pp->parent : std::string ();
+							}
+							if (under && depth > 0) below.push_back ({ -depth, storeId[st.key] });
+						}
+						std::stable_sort (below.begin (), below.end (), [](const auto &a, const auto &b) { return a.first < b.first; });
+						for (auto &x : below) feed.push_back (x.second);
+						if (storeId.count ("attitude:" + mine)) feed.push_back (storeId["attitude:" + mine]);
+					}
 					else if (!kind.empty ()) {
 						std::map<std::string, int> d = distances (kp.p->id);
 						std::vector<std::pair<int, std::string>> near;
@@ -645,7 +667,9 @@ namespace {
 					if (rcs) jets.push_back ({ made.size (), Jet{ "", pw, dw } });
 					else {
 						Vec3 u = Unit (dw);
-						groupOf.push_back ({ made.size (), u[2] < -0.7 ? 1 : (u[1] > 0.7 && std::fabs (u[2]) < 0.7) ? 2 : 0 });
+						// [impl18] hover only on a ship with wings (a VTOL plane); on a rocket every engine is a main one
+						bool winged = !def.aero.airfoils.empty ();
+						groupOf.push_back ({ made.size (), u[2] < -0.7 ? 1 : (winged && u[1] > 0.7 && std::fabs (u[2]) < 0.7) ? 2 : 0 });
 					}
 					made.push_back (m);
 				}
@@ -1681,6 +1705,10 @@ int TrackEdits (VesselDef &def, const Catalogue &cat)
 		for (const std::string &f : StrList (mine["from"])) if (stale.count (f)) return;
 		for (auto it = theirs.begin (); it != theirs.end (); ++it) {
 			if (it.key () == "id" || it.key () == "from" || it.key () == "edited") continue;
+			// [impl18] a feed the kit makes now that a ship saved before had not (its jets' feed through the
+			// stages below): no feed and the kit's first tank is the old default, not the author's choice
+			if (it.key () == "feed" && !mine.contains ("feed") && mine.value ("tank", json ()) == theirs.value ("tank", json ())
+				&& !Has (StrList (mine.value ("edited", json ())), "feed")) continue;
 			tag (mine, mine, it.key (), !mine.contains (it.key ()) || mine[it.key ()] != it.value ());
 		}
 		// [impl16] a key the kit makes in such an element but did not make in this one (an engine with

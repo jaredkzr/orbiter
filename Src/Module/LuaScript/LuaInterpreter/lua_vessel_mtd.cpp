@@ -387,6 +387,7 @@ void Interpreter::LoadVesselAPI ()
 		// fuel management
 		{"create_propellantresource", v_create_propellantresource },
 		{"set_default_propellantresource", v_set_default_propellantresource },
+		{"get_default_propellantresource", v_get_default_propellantresource }, // [impl18]
 		{"del_propellantresource", v_del_propellantresource},
 		{"clear_propellantresources", v_clear_propellantresources},
 		{"get_propellantcount", v_get_propellantcount},
@@ -5662,6 +5663,24 @@ int Interpreter::v_set_default_propellantresource(lua_State* L)
 	PROPELLANT_HANDLE hPrp = (PROPELLANT_HANDLE)luamtd_tolightuserdata_safe(L, 2, funcname);
 	v->SetDefaultPropellantResource(hPrp);
 	return 0;
+}
+
+/***
+Returns the default propellant resource ([impl18]: a definition ship's follows its main engines;
+the instruments' main propellant gauge shows it).
+
+@function get_default_propellantresource
+@treturn handle hProp propellant resource handle (nil: none)
+@see vessel:set_default_propellantresource
+*/
+int Interpreter::v_get_default_propellantresource(lua_State* L)
+{
+	static const char* funcname = "get_default_propellantresource";
+	AssertMtdMinPrmCount(L, 1, funcname);
+	VESSEL* v = lua_tovessel_safe(L, 1, funcname);
+	PROPELLANT_HANDLE h = v->GetDefaultPropellantResource();
+	if (h) lua_pushlightuserdata(L, h); else lua_pushnil(L);
+	return 1;
 }
 
 /***

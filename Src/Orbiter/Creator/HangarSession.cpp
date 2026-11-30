@@ -800,6 +800,8 @@ const char *FixWords (const std::string &fix)
 	if (fix == "feed-engines") return "Fill the tanks with what the engines burn"; // [impl16]
 	if (fix == "write-steps") return "Write the steps from the decouplers"; // [impl16]
 	if (fix == "reroot") return "Make the command part the ship's first part"; // [impl16]
+	if (fix == "fire-engines") return "Light it when the stage below drops"; // [impl18]
+	if (fix == "order-steps") return "Drop the stages from the bottom up"; // [impl18]
 	return "Fix it";
 }
 
@@ -874,6 +876,13 @@ bool ApplyFix (const std::string &fix)
 		int n = stages::AddMissingDropSteps (d);
 		if (n <= 0) { Status ("Every decoupler that splits the ship already leaves in a step", true); return false; }
 		said = std::to_string (n) + " step" + (n > 1 ? "s" : "") + " written from the decouplers (Stages shows them)";
+	} else if (fix == "fire-engines") { // [impl18] upper engines lit by the step that drops the stage below them
+		int n = stages::FireUpperEngines (d);
+		if (n <= 0) { Status ("No engine fires while covered", true); return false; }
+		said = std::to_string (n) + " engine" + (n > 1 ? "s" : "") + " now held until the stage below drops (Stages shows the Fire)";
+	} else if (fix == "order-steps") { // [impl18]
+		if (!stages::OrderDropSteps (d)) { Status ("The drop steps are already in order", true); return false; }
+		said = "The stages drop from the bottom up now (Stages shows the order)";
 	} else if (fix == "reroot") { // [impl16]
 		std::string cmd, err;
 		for (const auto &p : d.parts) if (stages::IsCommandKind (stages::PartKind (d, p.id))) { cmd = p.id; break; }

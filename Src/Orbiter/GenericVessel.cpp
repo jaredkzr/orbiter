@@ -140,6 +140,7 @@ public:
 		}
 		UpdatePartDrag(); // [aero]
 		UpdateFeeds(); // [impl13]
+		UpdateDefaultTank(); // [impl18]
 		if (logic) logic->PreStep(simt, simdt, mjd);
 	}
 	int clbkNavProcess (int mode) override { return logic ? logic->NavProcess(mode) : mode; }
@@ -210,6 +211,7 @@ private:
 	std::vector<std::pair<THRUSTER_HANDLE, std::vector<PROPELLANT_HANDLE>>> feeds; // [impl13] (thrusters' "feed")
 	bool TankGone (PROPELLANT_HANDLE h) const;
 	void UpdateFeeds ();
+	void UpdateDefaultTank (); // [impl18] (the instruments' main propellant: what the main engines draw from)
 	std::map<std::string, UINT> animIdx;
 	std::map<std::string, AIRFOILHANDLE> airfoilH;
 	std::map<std::string, CTRLSURFHANDLE> surfaceH;
@@ -544,7 +546,7 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	}
 
 	// ---- [stacks] the stack and the sequence (VesselStack.cpp)
-	stack.reset(VesselStack::Create(this, def, {&thrusterH, &dockH, &attachH, &userGroupH}));
+	stack.reset(VesselStack::Create(this, def, {&thrusterH, &dockH, &attachH, &userGroupH, &owners.thrusters})); // ([impl18] which part each thruster is on)
 	if (stack) {
 		behaviour->stackChannel = [this](const std::string &n, double &x) { return stack->Channel(n, x); };
 		behaviour->stackSetChannel = [this](const std::string &n, double x) { return stack->SetChannel(n, x); };
@@ -557,6 +559,8 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 		panels->ApplyFirstView();
 	}
 
+	// [impl18] no wheels (a capsule, a lander): at rest in contact below 1 m/s it counts as landed
+	if (!def.gear.wheelBrake && !def.gear.nosewheelSteering) vessel->restSpeed = 1.0;
 	LOGOUT("Vessel class %s: built from %s (%d parts, %d tanks, %d thrusters; empty mass %g kg, CG [%g %g %g])",
 		cls, defPath.c_str(), (int)def.parts.size(), (int)def.tanks.size(), (int)def.thrusters.size(),
 		mp.mass, mp.cg[0], mp.cg[1], mp.cg[2]);
@@ -701,6 +705,25 @@ void GenericVessel::UpdateFeeds ()
 		for (PROPELLANT_HANDLE h : f.second)
 			if (GetPropellantMass(h) > 0 && !TankGone(h)) { if (h != cur) SetThrusterResource(f.first, h); break; }
 	}
+}
+
+// [impl18] the panel's MAIN PROP gauge shows the default tank: the one the main engines draw from
+// (the burning one with the most thrust; none burning: the strongest that still has its tank), not
+// the first store made (a kit ship's pod RCS store)
+void GenericVessel::UpdateDefaultTank ()
+{
+	DWORD n = GetGroupThrusterCount(THGROUP_MAIN);
+	if (!n || tankH.size() < 2) return;
+	PROPELLANT_HANDLE best = nullptr;
+	double bestBurn = 0.0, bestMax = 0.0;
+	for (DWORD i = 0; i < n; i++) {
+		THRUSTER_HANDLE th = GetGroupThruster(THGROUP_MAIN, i);
+		PROPELLANT_HANDLE r = th ? GetThrusterResource(th) : nullptr;
+		if (!r || TankGone(r) || GetPropellantMass(r) <= 0.0) continue;
+		double F = GetThrusterMax0(th), burn = GetThrusterLevel(th) * F;
+		if (burn > bestBurn || (bestBurn <= 0.0 && burn <= 0.0 && F > bestMax)) best = r, bestBurn = std::max(bestBurn, burn), bestMax = std::max(bestMax, F);
+	}
+	if (best && best != GetDefaultPropellantResource()) SetDefaultPropellantResource(best);
 }
 
 void GenericVessel::PartLost (int part)

@@ -875,6 +875,7 @@ protected:
 	// propellant methods
 	static int v_create_propellantresource (lua_State *L);
 	static int v_set_default_propellantresource(lua_State* L);
+	static int v_get_default_propellantresource(lua_State* L); // [impl18]
 	static int v_del_propellantresource (lua_State *L);
 	static int v_clear_propellantresources (lua_State *L);
 	static int v_get_propellantcount (lua_State *L);

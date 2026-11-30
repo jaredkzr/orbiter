@@ -163,6 +163,9 @@ private:
 	void SelectTouchdownSet (bool force);
 
 	void ChuteNavmodesOff ();         // [impl16] (the chute opens: the attitude autopilots off)
+	void ChuteStep ();                // [impl18] (out: the warp's limit; let go on touchdown or splashdown)
+	static bool IsChuteDrag (const std::string &id);
+	bool chuteCut = false;            // [impl18] the canopy let go: its drag 0
 	VESSEL4 *v;
 	const vdef::VesselDef &def;
 	Tables t;

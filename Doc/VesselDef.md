@@ -1083,7 +1083,7 @@ action with a `stage` effect takes over (its own key). A step under way (a
 
 | effect | meaning |
 |---|---|
-| `{"ignite": t}` | `t` (an id or a list): a member (it follows the ship's commands, at the throttle the pilot has set: at a closed throttle nothing burns yet), `ship` (the ship's own main, retro and hover, at that throttle), `main`, `retro`, `hover` (one of them), or a user group of the ship (level 1) |
+| `{"ignite": t}` | `t` (an id or a list): a member (it follows the ship's commands, at the throttle the pilot has set: at a closed throttle nothing burns yet), `ship` (the ship's own main, retro and hover, at that throttle), `main`, `retro`, `hover` (one of them), or a user group of the ship (level 1), or ([impl18]) one of the ship's own engines: a thruster id, or a part id (that part's thrusters in main, retro or hover). Such an engine is held off - out of its group, whatever the throttle - until a step fires it (`STACK_HELD` keeps which are still held) |
 | `{"shutdown": t}` | the same, off (a member's engines cut, and it no longer follows) |
 | `{"separate": t, "push": v, "spin": w}` | joints (`push` and `spin` default to the joint's), or docks of the ship (undocked with a push, 0.5 m/s by default) |
 | `{"jettison": parts, "push": v}` | the parts leave as **debris bodies** through the part-break system, **whatever the Damage option**, pushed off sideways at `v` (1 m/s); each needs a mesh and a mass, and is not the root. Saved as any lost part (`PART_LOST <id>`, the piece in the debris list). With damage off nothing else changes: the piece falls, floats and lands, breaks no further and harms nothing |
@@ -1120,7 +1120,9 @@ when it flies (it is its own definition's).
 retro and hover (`auto`, `on`, `off`) and the commands its stages follow
 (main, retro, hover levels). `STAGE_STEP <id>`: the step due (`end`: all
 run); `STAGE_STEP <id> <effect> <time left>`: a step under way, at its
-effect (0-based) after a `wait` with that much left. The members write
+effect (0-based) after a `wait` with that much left. `STACK_HELD <ids>`
+([impl18]): the engines a step fires that are still held (none: the line
+alone; no line: all of them, as at the start). The members write
 their own blocks and the usual `DOCKINFO` lines.
 
 **On a launch stand** ([stages]; `Src/Orbiter/StandHold.h`). A line

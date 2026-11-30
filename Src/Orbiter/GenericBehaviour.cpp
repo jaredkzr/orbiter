@@ -10,6 +10,7 @@
 #include "Log.h"
 #include "MenuInfoBar.h" // [creator] (flightevent: a refused key's message)
 #include "Creator/FlightLog.h" // [flightlog] (the test flight's log: action keys)
+#include "Vessel.h" // [impl18] (chuteOpen: the time acceleration's limit)
 #include <chrono>
 #include <algorithm>
 #include <cmath>
@@ -513,9 +514,42 @@ void Behaviour::Run (const Act &a)
 	}
 	runningAction = nullptr;
 	UpdateBindings(false);
-	if (a.def->event == "CHUTE") ChuteNavmodesOff(); // [impl16]
+	if (a.def->event == "CHUTE") { ChuteNavmodesOff(); chuteCut = false; } // [impl16] ([impl18] a new canopy)
 	std::string type = a.def->event.empty() ? "ACTION" : a.def->event;
 	v->RecordEvent(type.c_str(), rec.str().c_str()); // (only while the recorder runs)
+}
+
+// [impl18] a parachute's drag element (the kit's: <part>_chute)
+bool Behaviour::IsChuteDrag (const std::string &id)
+{
+	return id.size() > 6 && id.compare(id.size() - 6, 6, "_chute") == 0;
+}
+
+// [impl18] the parachute: while it is out the core holds the time acceleration to the air's limit
+// (Vessel::chuteOpen); on touchdown or splashdown it is let go (dragged by its canopy, a capsule
+// slid down a hillside for minutes and never came to rest)
+void Behaviour::ChuteStep ()
+{
+	bool open = false;
+	for (size_t i = 0; i < def.aero.dragElements.size() && t.dragValue && i < t.dragValue->size(); i++)
+		if (IsChuteDrag(def.aero.dragElements[i].id) && (*t.dragValue)[i] > 0.0) open = true;
+	if (open && !chuteCut && !v->Playback() && (v->GroundContact() || (v->GetFlightStatus() & 1))) {
+		chuteCut = true;
+		open = false;
+		std::ostringstream rec;
+		for (const auto &a : actions) {
+			if (a.def->event != "CHUTE") continue;
+			rec.str(""); rec << a.def->id;
+			for (const auto &e : a.def->effects) { Apply(e, 0.0); rec << " 0"; }
+			v->RecordEvent("CHUTE", rec.str().c_str());
+		}
+		double alt = v->GetAltitude(), elev = alt - v->GetAltitude(ALTMODE_GROUND);
+		bool water = elev < -1.0 && std::fabs(alt) < 20.0;
+		LOGOUT("Vessel %s: the parachute is let go (%s)", v->GetName(), water ? "splashdown" : "touchdown");
+		if (oapiGetFocusObject() == v->GetHandle())
+			flightevent::Post(flightevent::INFO, "Parachute released", water ? "on the water: it would drag the capsule" : "on the ground: it would drag the capsule", nullptr, nullptr, 4.0);
+	}
+	if (Vessel *cv = (Vessel*)v->GetHandle()) cv->chuteOpen = open && !chuteCut;
 }
 
 // [impl16] the parachute opens: the attitude autopilots (prograde, retrograde, kill rotation ...)
@@ -674,6 +708,7 @@ void Behaviour::PostStep (double simt, double simdt)
 	if (!metOn && !(v->GetFlightStatus() & 1)) { metStart = simt; metOn = true; }
 	StepFelt(simdt); // [m0b]
 	for (auto &a : actions) if (a.armed && Safe(a)) { a.armed = false; Run(a); } // [impl13] (an armed action, now safe)
+	ChuteStep(); // [impl18]
 	for (auto &a : anims) {
 		if (!a.operated) continue;
 		if (a.playing) {
@@ -694,6 +729,7 @@ void Behaviour::UpdateBindings (bool force)
 	// drag elements: the slots the core reads
 	for (size_t i = 0; i < drag.size() && i < t.dragValue->size(); i++) {
 		if (!drag[i].Empty()) (*t.dragValue)[i] = Eval(drag[i]);
+		if (chuteCut && i < def.aero.dragElements.size() && IsChuteDrag(def.aero.dragElements[i].id)) (*t.dragValue)[i] = 0.0; // [impl18] (let go)
 		if (t.dragPart && i < t.dragPart->size() && Lost((*t.dragPart)[i])) (*t.dragValue)[i] = 0.0; // [m0] broken off
 	}
 	// exhaust and stream levels (0..1)
