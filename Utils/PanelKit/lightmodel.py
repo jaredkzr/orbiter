@@ -26,6 +26,10 @@ from dataclasses import dataclass, field
 import numpy as np
 
 FLOOD_DIR = np.array([0.0, 0.6, 0.8])
+# the cockpit's window as metal and glass mirror it (the reflection only): up and over the pilot's
+# head, lit by the sun (with visibility) x WINDOW_W x max(0, R.w)^WINDOW_K
+WINDOW_DIR = np.array([0.0, 0.848, 0.530])
+WINDOW_W, WINDOW_K = 1.5, 8.0
 
 
 @dataclass
@@ -115,7 +119,8 @@ def shade(base, norm, rghn, l, rot=0.0):
     R = 2 * n[..., 2:3] * n - np.array([0.0, 0.0, 1.0])
     nu, ru = _dot(n, up)[..., None], _dot(R, up)[..., None]
     ambD = sky * (0.5 + 0.5 * nu) + ground * (0.5 - 0.5 * nu) + l.cabin
-    ambS = sky * (0.5 + 0.5 * ru) + ground * (0.5 - 0.5 * ru) + l.cabin
+    ambS = sky * (0.5 + 0.5 * ru) + ground * (0.5 - 0.5 * ru) + l.cabin \
+        + l.sunE * WINDOW_W * np.maximum(_dot(R, WINDOW_DIR), 0)[..., None] ** WINDOW_K
     d = d + ao[..., None] * diffuse * ambD
     nv = np.maximum(n[..., 2], 0)[..., None]   # (Fresnel of the surround: F0 face-on, stronger at grazing)
     fa = f0 + (np.maximum((1 - rough)[..., None], f0) - f0) * (1 - nv) ** 5
@@ -160,6 +165,15 @@ def _selftest():
     # and more at a grazing angle (a steep normal)
     edge = shade(one(0.8, 0.8, 0.9, 0.04), one(0.95, 0.5, 0.5, 1), one(1, 0.95, 0, 0), l)
     assert edge[0, 0, 0] * edge[0, 0, 3] > 2 * r[0, 0, 0] * r[0, 0, 3], (edge, r)
+    # the window: face-on glass barely sees it; a metal facet mirroring it reads bright
+    g_on = shade(one(0.8, 0.8, 0.9, 0.04), flat, one(1, 0.95, 0, 0), Light(sun=(0, 0, -1), sunE=1.0, cabin=0.15))
+    g_off = shade(one(0.8, 0.8, 0.9, 0.04), flat, one(1, 0.95, 0, 0), Light(sun=(0, 0, -1), sunE=0.0, cabin=0.15))
+    assert abs(g_on[0, 0, 0] * g_on[0, 0, 3] - g_off[0, 0, 0] * g_off[0, 0, 3]) < 0.0005, (g_on, g_off)
+    h = (WINDOW_DIR + np.array([0, 0, 1.0])) / np.linalg.norm(WINDOW_DIR + np.array([0, 0, 1.0]))  # (its mirror at the window)
+    facet = one(0.5, 0.5 - 0.5 * h[1], 1.0, 1.0)       # (stored y down the image)
+    m_win = shade(one(0.8, 0.8, 0.8, 1), facet, one(1, 0.6, 1, 0), Light(sun=(0, 0, -1), sunE=1.0, cabin=0.15))
+    m_flat = shade(one(0.8, 0.8, 0.8, 1), flat, one(1, 0.6, 1, 0), Light(sun=(0, 0, -1), sunE=1.0, cabin=0.15))
+    assert m_win[0, 0, 0] > 0.5 and m_win[0, 0, 0] > 4 * m_flat[0, 0, 0], (m_win, m_flat)
     print("lightmodel: ok")
 
 
