@@ -69,6 +69,7 @@ More keys of a size, written by the structure lane's builders:
 | `showGround` | `"y"`: pictures show the part hanging under a hull, its +y down (wheel gear) |
 | `airfoil` | fins: `area` [m2], `aspect` (span squared over area, the single fin), `sweepDeg` (leading edge), `chord` (mean), `cp` (the quarter point of the mean chord, in the part's frame; the span is +y, the chord +z) |
 | `control` | steerable fins: `area`, `dcl` and its rule, `ref`, `axis` and `hinge` (the spindle), `deflectionDeg`; the animation `steer` turns the groups `blade_*` (0 and 1: full deflection either way) |
+| `loadRule` | steerable fins ([aero]): how `structure.loadFactor` was sized. The joint holds the blade's own control load: full deflection plus 10° of incidence (the `dcl` rule's lift slope) at 30 kPa (221 m/s at sea level, a small launcher's max-q), with the structure's lowest spread (0.9); the safety factor comes on top. `fin_steer` s: loadFactor 135 (15.7 kN on 13.6 kg); l: 140 (66.1 kN on 54.4 kg), up from 6, which broke the kit plane's tailplanes at 98 m/s. Aero loads, not weight, size a control fin |
 | `chute` | the parachute: `area`, `cd`, `factor` (cd x area: a drag element's factor), `ref` (the lines' confluence), `channel` (`anim:deploy`) |
 | `wheel` | wheel gear: `radius`, `width`, `axle`; `touchdownSpec.muLng` is its rolling friction |
 | `mounts` | the engine plate: the outer mounts' `circle`, the mount `plane`, `padRadius`, the `spacing` between neighbours |

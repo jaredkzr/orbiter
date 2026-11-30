@@ -2884,7 +2884,7 @@
         "area": 0.099
       },
       "structure": {
-        "loadFactor": 6.0
+        "loadFactor": 140.0
       },
       "kit": {
         "type": "Stock/fin_steer",
@@ -2996,7 +2996,7 @@
         "area": 0.099
       },
       "structure": {
-        "loadFactor": 6.0
+        "loadFactor": 140.0
       },
       "kit": {
         "type": "Stock/fin_steer",
@@ -3109,7 +3109,7 @@
         "area": 0.099
       },
       "structure": {
-        "loadFactor": 6.0
+        "loadFactor": 140.0
       },
       "kit": {
         "type": "Stock/fin_steer",
@@ -3222,7 +3222,7 @@
         "area": 0.099
       },
       "structure": {
-        "loadFactor": 6.0
+        "loadFactor": 140.0
       },
       "kit": {
         "type": "Stock/fin_steer",
@@ -5321,7 +5321,7 @@
         "area": 0.0246
       },
       "structure": {
-        "loadFactor": 6.0
+        "loadFactor": 135.0
       },
       "kit": {
         "type": "Stock/fin_steer",
@@ -5434,7 +5434,7 @@
         "area": 0.0246
       },
       "structure": {
-        "loadFactor": 6.0
+        "loadFactor": 135.0
       },
       "kit": {
         "type": "Stock/fin_steer",
@@ -5547,7 +5547,7 @@
         "area": 0.0246
       },
       "structure": {
-        "loadFactor": 6.0
+        "loadFactor": 135.0
       },
       "kit": {
         "type": "Stock/fin_steer",
@@ -5660,7 +5660,7 @@
         "area": 0.0246
       },
       "structure": {
-        "loadFactor": 6.0
+        "loadFactor": 135.0
       },
       "kit": {
         "type": "Stock/fin_steer",
