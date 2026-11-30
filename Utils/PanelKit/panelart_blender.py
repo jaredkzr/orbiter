@@ -198,12 +198,15 @@ class Tree:
         return t.outputs['Color']
 
 def M(name, colour=(0.5, 0.5, 0.5), metallic=0.0, rough=0.5, emission=None, strength=0.0, coat=0.0, sss=0.0, spec=0.5, bump=None,
-      transmission=0.0, alpha=1.0, scan=None, tile=40.0, tint=1.0, relief=0.02, rough_scan=1.0, scratch=0.0, dust=0.0, chips=0.0, under=(0.78, 0.79, 0.80), brushed=None):
+      transmission=0.0, alpha=1.0, scan=None, tile=40.0, tint=1.0, relief=0.02, rough_scan=1.0, scratch=0.0, dust=0.0, chips=0.0, under=(0.78, 0.79, 0.80), brushed=None,
+      edge=0.0, edge_metal=True, pattern=None):
     """a material from a scanned set. colour: the tint (the scan's colour, divided by its mean, times this; tint: how
     much of the scan's own colour variation shows); rough: the surface's roughness, the scan's variation (times
     rough_scan) about it; relief:
     the scan's height as relief [mm]; scratch, dust, chips: layers of wear (times the variant's WEAR), chips baring
-    the metal `under`; brushed: (tile, relief) of a brushing direction's fine lines (Metal009's height, stretched).
+    the metal `under`; edge: edges and corners rubbed through to `under` (edge_metal False: a plastic polished lighter,
+    not bared); pattern: a function (T, colour) -> (colour, height or None, relief) laid over the colour (a lens's
+    structure); brushed: (tile, relief) of a brushing direction's fine lines (Metal009's height, stretched).
     Without scan: plain values. Every material also writes its albedo, roughness, metalness and emission as AOVs."""
     key = (name, RNG.random() if scan else 0)
     if not scan and name in _mats: return _mats[name]
@@ -244,7 +247,7 @@ def M(name, colour=(0.5, 0.5, 0.5), metallic=0.0, rough=0.5, emission=None, stre
         s = T.math('MULTIPLY', s, min(1.0, scratch * w * 1.6), clamp=True)
         # a scratch: on a metal a brighter, sharper line; on paint or plastic a duller, lighter one
         rgh = T.mixv(s, rgh, 0.22 if metallic > 0.5 else 0.72)
-        col = T.mix(T.math('MULTIPLY', s, 0.18), col, T.mix(1.0, col, (1.7, 1.7, 1.7), 'MULTIPLY') if not isinstance(col, tuple) else tuple(min(1.0, 1.7 * x + 0.02) for x in col))
+        col = T.mix(T.math('MULTIPLY', s, 0.34), col, T.mix(1.0, col, (1.7, 1.7, 1.7), 'MULTIPLY') if not isinstance(col, tuple) else tuple(min(1.0, 1.7 * x + 0.02) for x in col))
         bumps.append((T.math('SUBTRACT', 1.0, s), 0.012))
     if dust * w > 0:
         r_ = random.Random(seed + 2)
@@ -252,8 +255,8 @@ def M(name, colour=(0.5, 0.5, 0.5), metallic=0.0, rough=0.5, emission=None, stre
         bwd = T.node('ShaderNodeRGBToBW'); T.link(d, bwd.inputs[0])
         d = T.math('MULTIPLY', T.math('SUBTRACT', bwd.outputs[0], 0.22), 2.2, clamp=True)
         d = T.math('MULTIPLY', d, min(1.0, dust * w), clamp=True)
-        rgh = T.math('ADD', rgh, T.math('MULTIPLY', d, 0.30), clamp=True)
-        col = T.mix(T.math('MULTIPLY', d, 0.07), col, (0.30, 0.285, 0.26))
+        rgh = T.math('ADD', rgh, T.math('MULTIPLY', d, 0.40), clamp=True)
+        col = T.mix(T.math('MULTIPLY', d, 0.09), col, (0.30, 0.285, 0.26))
     if chips * w > 0:
         r_ = random.Random(seed + 3)
         cm = T.tex('PaintedMetal004', 'Metalness', r_.uniform(70.0, 120.0), seed + 3)
@@ -263,6 +266,26 @@ def M(name, colour=(0.5, 0.5, 0.5), metallic=0.0, rough=0.5, emission=None, stre
         mtl = T.mixv(cmask, mtl, 1.0)
         rgh = T.mixv(cmask, rgh, 0.38)
         bumps.append((T.math('SUBTRACT', 1.0, cmask), 0.03))
+    if edge * w > 0:
+        # rubbed edges: where the surface turns within a third of a millimetre (a rounded normal against the true one),
+        # broken up so that no edge is worn evenly
+        bv = T.node('ShaderNodeBevel'); bv.samples = 6; bv.inputs['Radius'].default_value = 0.32
+        geo = T.node('ShaderNodeNewGeometry')
+        dt = T.node('ShaderNodeVectorMath'); dt.operation = 'DOT_PRODUCT'
+        T.link(bv.outputs['Normal'], dt.inputs[0]); T.link(geo.outputs['True Normal'], dt.inputs[1])
+        e_ = T.math('MULTIPLY', T.math('SUBTRACT', 1.0, dt.outputs['Value']), 7.0 * edge * w, clamp=True)
+        tc = T.node('ShaderNodeTexCoord'); mp = T.node('ShaderNodeMapping')
+        r_ = random.Random(seed + 4)
+        mp.inputs['Location'].default_value = (r_.random() * 9.0, r_.random() * 9.0, r_.random() * 9.0)
+        ns = T.node('ShaderNodeTexNoise'); ns.inputs['Scale'].default_value = 0.55; ns.inputs['Detail'].default_value = 5.0
+        T.link(tc.outputs['Object'], mp.inputs['Vector']); T.link(mp.outputs['Vector'], ns.inputs['Vector'])
+        e_ = T.math('MULTIPLY', e_, T.math('MULTIPLY', T.math('SUBTRACT', ns.outputs['Fac'], 0.38), 4.0, clamp=True), clamp=True)
+        col = T.mix(e_, col, under)
+        if edge_metal: mtl = T.mixv(e_, mtl, 1.0)
+        rgh = T.mixv(e_, rgh, 0.32)
+    if pattern:
+        col, ph, pr = pattern(T, col)
+        if ph is not None: bumps.append((ph, pr))
     if bump:    # (a plain material's fine noise, as before)
         tc = T.node('ShaderNodeTexCoord'); mp = T.node('ShaderNodeMapping')
         mp.inputs['Scale'].default_value = bump[2] if len(bump) > 2 else (1, 1, 1)
@@ -300,28 +323,28 @@ def mats():
         def __getitem__(self, k): return MAKE[k]()
     MAKE = dict(
         # black anodised aluminium (smoothness 0.55, metalness 0.8); its chamfers bare and bright (0.75)
-        anod=lambda: M('black_anodised', (0.017, 0.017, 0.019), 0.8, 0.45, scan='Metal012', tile=26.0, tint=0.35, relief=0.008, rough_scan=0.5, scratch=0.5, dust=0.6),
-        anod_soft=lambda: M('black_anodised_satin', (0.019, 0.019, 0.021), 0.8, 0.50, scan='Metal012', tile=26.0, tint=0.35, relief=0.010, rough_scan=0.5, scratch=0.4, dust=0.7),
+        anod=lambda: M('black_anodised', (0.017, 0.017, 0.019), 0.8, 0.45, scan='Metal012', tile=26.0, tint=0.35, relief=0.008, rough_scan=0.5, scratch=0.5, dust=0.6, edge=0.8),
+        anod_soft=lambda: M('black_anodised_satin', (0.019, 0.019, 0.021), 0.8, 0.50, scan='Metal012', tile=26.0, tint=0.35, relief=0.010, rough_scan=0.5, scratch=0.4, dust=0.7, edge=0.7),
         chamfer=lambda: M('bare_chamfer', (0.80, 0.81, 0.83), 1.0, 0.25, scan='Metal009', tile=30.0, tint=0.4, relief=0.003, rough_scan=0.4, scratch=0.5),
         # the plate's paint: a satin orange-peel enamel (smoothness 0.35 to 0.45)
-        paint=lambda: M('plate_paint', PLATE_PAINT, 0.0, 0.60, scan='Leather026', tile=64.0, tint=0.25, relief=0.030, rough_scan=0.5, scratch=0.35, dust=0.7),
+        paint=lambda: M('plate_paint', PLATE_PAINT, 0.0, 0.60, scan='Leather026', tile=64.0, tint=0.25, relief=0.030, rough_scan=0.5, scratch=0.35, dust=0.7, edge=0.5),
         paint_dark=lambda: M('dark_paint', (0.030, 0.032, 0.035), 0.0, 0.62, scan='Leather026', tile=64.0, tint=0.25, relief=0.03, rough_scan=0.5, dust=0.8),
         # black wrinkle-finish paint (instrument cases)
-        case=lambda: M('wrinkle_black', (0.020, 0.021, 0.023), 0.0, 0.62, scan='Leather026', tile=150.0, tint=0.4, relief=0.10, rough_scan=0.6, scratch=0.25, dust=0.8),
+        case=lambda: M('wrinkle_black', (0.020, 0.021, 0.023), 0.0, 0.62, scan='Leather026', tile=150.0, tint=0.4, relief=0.10, rough_scan=0.6, scratch=0.25, dust=0.8, edge=0.6),
         black=lambda: M('matte_black', (0.014, 0.014, 0.014), 0.0, 0.85, scan='Paint004', tile=30.0, tint=0.3, relief=0.008, rough_scan=0.3, dust=0.5),
         well=lambda: M('well_black', (0.014, 0.014, 0.014), 0.0, 0.9),
         steel=lambda: M('brushed_stainless', (0.55, 0.56, 0.57), 1.0, 0.40, scan='Metal009', tile=34.0, tint=0.5, relief=0.005, rough_scan=0.5, scratch=0.5, dust=0.3),
         chrome=lambda: M('bright_nickel', (0.74, 0.73, 0.70), 1.0, 0.22, scan='Metal011', tile=30.0, tint=0.3, relief=0.003, rough_scan=0.3, scratch=0.6, dust=0.4),
         zinc=lambda: M('zinc_plate', (0.60, 0.61, 0.62), 1.0, 0.42, scan='Metal038', tile=24.0, tint=0.5, relief=0.006, rough_scan=0.5, scratch=0.4, dust=0.5),
         alu=lambda: M('satin_aluminium', (0.66, 0.67, 0.68), 1.0, 0.42, scan='Metal009', tile=30.0, tint=0.5, relief=0.005, rough_scan=0.5, scratch=0.5, dust=0.3),
-        red=lambda: M('guard_red', (0.50, 0.016, 0.014), 0.0, 0.15, scan='Plastic013A', tile=30.0, tint=0.3, relief=0.006, rough_scan=0.5, scratch=0.6, dust=0.6, chips=0.07 if VARIANT else 0.0, under=(0.6, 0.6, 0.6)),     # (a chip or two on the used one: wear stays subtle)
+        red=lambda: M('guard_red', (0.50, 0.016, 0.014), 0.0, 0.15, scan='Plastic013A', tile=30.0, tint=0.3, relief=0.006, rough_scan=0.5, scratch=0.6, dust=0.6, chips=0.05 if VARIANT else 0.0, under=(0.6, 0.6, 0.6), edge=0.5),     # (a chip or two on the used one: wear stays subtle)
         white=lambda: M('white_paint', (0.78, 0.78, 0.74), 0.0, 0.70, scan='Paint004', tile=30.0, tint=0.4, relief=0.01, rough_scan=0.5, dust=0.4),
         lume=lambda: M('lume_paint', (0.80, 0.86, 0.70), 0.0, 0.70, scan='Paint004', tile=30.0, tint=0.4, relief=0.02, rough_scan=0.5),
         yellow=lambda: M('yellow_paint', (0.80, 0.50, 0.03), 0.0, 0.70, scan='Paint004', tile=30.0, tint=0.4, relief=0.01, rough_scan=0.5, dust=0.4),
         orange=lambda: M('symbol_orange', (0.82, 0.36, 0.02), 0.0, 0.70, scan='Paint004', tile=30.0, tint=0.4, relief=0.01, rough_scan=0.5),
-        knob=lambda: M('knob_black', (0.016, 0.016, 0.017), 0.0, 0.60, scan='Plastic006', tile=30.0, tint=0.4, relief=0.01, rough_scan=0.5, scratch=0.5, dust=0.8),
-        key=lambda: M('key_grey', (0.085, 0.09, 0.095), 0.0, 0.55, scan='Plastic010', tile=26.0, tint=0.4, relief=0.012, rough_scan=0.5, scratch=0.4, dust=0.7),
-        lens_off=lambda: lens('lens_unlit', (0.035, 0.035, 0.033), False),
+        knob=lambda: M('knob_black', (0.016, 0.016, 0.017), 0.0, 0.60, scan='Plastic006', tile=30.0, tint=0.4, relief=0.01, rough_scan=0.5, scratch=0.5, dust=0.8, edge=0.6, edge_metal=False, under=(0.07, 0.07, 0.075)),
+        key=lambda: M('key_grey', (0.085, 0.09, 0.095), 0.0, 0.55, scan='Plastic010', tile=26.0, tint=0.4, relief=0.012, rough_scan=0.5, scratch=0.4, dust=0.7, edge=0.5, edge_metal=False, under=(0.19, 0.20, 0.21)),
+        lens_off=lambda: lens('lens_unlit', (0.022, 0.022, 0.021), False),
         glassblack=lambda: M('black_glass', (0.014, 0.014, 0.015), 0.0, 0.06, scan='Plastic013A', tile=40.0, tint=0.2, relief=0.0, rough_scan=0.15, scratch=0.5, dust=0.7),
         # clear cover glass (the run time's rule: smoothness at least 0.9, alpha at most 0.15: reflection only)
         mirror=lambda: M('cover_glass', (0.10, 0.11, 0.11), 0.0, 0.04, scan='Plastic013A', tile=60.0, tint=0.1, relief=0.0, rough_scan=0.08, scratch=0.12, dust=0.10),
@@ -329,11 +352,36 @@ def mats():
     )
     return Mats()
 
-def lens(name, colour, lit):
-    """a lamp's or legend window's frosted lens (smoothness 0.95 under the frost's fine relief); lit: its base colour
-    is the light's own colour and it carries the emission mask (the run time shows the base colour unlit by anything)"""
-    if lit: return M(name, colour, 0.0, 0.08, scan='Plastic013A', tile=18.0, tint=0.15, relief=0.012, rough_scan=0.3, scratch=0.3, dust=0.3, emission=colour, strength=1.0)
-    return M(name, colour, 0.0, 0.08, scan='Plastic013A', tile=18.0, tint=0.3, relief=0.012, rough_scan=0.3, scratch=0.4, dust=0.5)
+def lens(name, colour, lit, size=(20.0, 6.0), bulbs=2, gain=1.0, ribs=True):
+    """a lamp's or legend window's lens: a smooth front over a ribbed diffuser, the bulbs behind it. Lit: its base colour
+    is the light's own (the run time shows it unlit by anything), brighter over each bulb and falling off to the cell's
+    walls; unlit: dark glass over the cell, the ribs and the bulbs' reflectors just to be made out. size: the lens
+    [mm], about the cell's centre; gain: the light's strength in the base colour"""
+    def pattern(T, col):
+        tc = T.node('ShaderNodeTexCoord')
+        sp = T.node('ShaderNodeSeparateXYZ'); T.link(tc.outputs['Object'], sp.inputs[0])
+        x, y = sp.outputs['X'], sp.outputs['Y']
+        # the bulbs: a soft spot each
+        hot = None
+        for b_ in range(bulbs):
+            x0 = (b_ + 0.5) / bulbs * size[0] - size[0] / 2
+            dx = T.math('DIVIDE', T.math('SUBTRACT', x, x0), 0.24 * size[0] / bulbs + 0.6)
+            dy = T.math('DIVIDE', y, 0.30 * size[1])       # (down to the walls' level before the lens's edge: a 9-slice's fixed margins)
+            g = T.math('POWER', 2.718, T.math('MULTIPLY', T.math('ADD', T.math('MULTIPLY', dx, dx), T.math('MULTIPLY', dy, dy)), -1.0))
+            hot = g if hot is None else T.math('MAXIMUM', hot, g)
+        # the diffuser's ribs: fine, across the lens
+        rib = T.math('SINE', T.math('MULTIPLY', x, 2.0 * math.pi / 0.55))
+        ribv = T.math('ADD', T.math('MULTIPLY', rib, 0.5 if ribs else 0.0), 0.5)       # (no ribs on a lens that is stretched: a lamp's)
+        if lit:
+            f = T.math('ADD', T.math('MULTIPLY', hot, 0.66 * gain), 0.40 * gain)       # (the cell's walls: well under the bulb's spot)
+            f = T.math('MULTIPLY', f, T.math('ADD', T.math('MULTIPLY', ribv, 0.10), 0.92))
+        else:
+            f = T.math('ADD', T.math('MULTIPLY', hot, 0.9), T.math('ADD', T.math('MULTIPLY', ribv, 0.25), 0.75))
+        n = T.node('ShaderNodeMix'); n.data_type = 'RGBA'; n.blend_type = 'MULTIPLY'
+        n.inputs[0].default_value = 1.0; T.sock(n.inputs[6], col); T.link(f, n.inputs[7])
+        return n.outputs[2], ribv, 0.006
+    if lit: return M(name, colour, 0.0, 0.10, scan='Plastic013A', tile=18.0, tint=0.10, relief=0.004, rough_scan=0.2, scratch=0.25, dust=0.25, emission=colour, strength=1.0, pattern=pattern)
+    return M(name, colour, 0.0, 0.09, scan='Plastic013A', tile=18.0, tint=0.2, relief=0.004, rough_scan=0.2, scratch=0.35, dust=0.4, pattern=pattern)
 
 def obj(bm, name, mat, smooth=35.0, bevel=0.0, holdout=False, shadow_only=False):
     me = bpy.data.meshes.new(name)
@@ -477,6 +525,28 @@ def s_plate_edge(m):
     # the plate's outer edge: a slab with a chamfer (panelart.py keeps the border band only)
     obj(sweep(lambda d: rrect_loop(15.2, 15.2, 2.0, min(d, 7.5), 8), [(0.0, -1.0), (0.0, 0.25), (0.75, 1.0), (7.5, 1.0)], cap_last=True), 'slab', m['paint'], smooth=30)
 
+def fastener(m, x, y, z, turn, k=1.28):
+    """a quarter-turn fastener standing on the plane z: a dished grommet (5 mm across), a domed head with one slot"""
+    obj(lathe([(0, 0), (1.95 * k, 0), (1.95 * k, 0.18 * k), (1.70 * k, 0.34 * k), (1.32 * k, 0.20 * k), (1.32 * k, 0.0)], 40, at=(x, y, z)), 'grommet', m['zinc'], smooth=50)
+    obj(lathe([(0, 0.05), (1.22 * k, 0.05), (1.22 * k, 0.30 * k), (0.95 * k, 0.52 * k), (0.5 * k, 0.64 * k), (0, 0.68 * k)], 40, at=(x, y, z)), 'stud', m['steel'], smooth=50)
+    sl = box(2.1 * k, 0.34 * k, 0.3 * k, (0, 0, 0.62 * k))
+    rot(sl, 'Z', turn)
+    obj(move(sl, (x, y, z)), 'stud_slot', m['well'], smooth=None)
+
+def s_plate_fastener(m):
+    fastener(m, 0, 0, 0.0, (0.0, 45.0, 90.0, 135.0)[VARIANT % 4] + RNG.uniform(-8, 8))
+
+def s_subpanel(m):
+    # a plate let into the main one: its raised edge with a rounded chamfer (panelart.py keeps the border band and
+    # the fasteners), a quarter-turn fastener 4.06 mm in from each corner of the 16 mm cell (0.58 of the 7 mm margin; clear of the
+    # slice lines, or the stretched edges smear its rim)
+    obj(sweep(lambda d: rrect_loop(15.4, 15.4, 1.3, min(d, 7.5), 8), [(0.0, -0.6), (0.0, 0.30), (0.18, 0.55), (0.45, 0.70), (7.5, 0.70)], cap_last=True), 'slab', m['paint'], smooth=40)
+    for sx in (-1, 1):
+        for sy in (-1, 1): fastener(m, sx * 3.94, sy * 3.94, 0.70, RNG.uniform(0.0, 180.0))
+
+def s_lamp_glass(m): glass_pane(m, 20.4, 5.4, 0.4)
+def s_button_glass(m): glass_pane(m, 19.1, 11.1, 0.5)
+
 def s_plate_screw(m):
     obj(lathe([(0, 0), (3.1, 0), (3.1, 0.25), (0, 0.25)], 48), 'washer', m['anod_soft'], smooth=40)
     screw(m, 0, 0, 0.25, r=2.45, slot_deg=None, turn=(0.0, 30.0, 60.0, 105.0)[VARIANT % 4])
@@ -566,7 +636,7 @@ def s_readout_glass(m): glass_pane(m, 27.0, 7.0, 0.5)
 
 def lamp(m, lit=None):
     frame9(m, 23.4, 8.4, 1.5, 1.7, r=0.9, lip=0.28)
-    lens_ = lens('lens_' + (lit or 'off'), LIGHT[lit] if lit else (0.035, 0.035, 0.033), bool(lit))
+    lens_ = lens('lens_' + (lit or 'off'), LIGHT[lit] if lit else (0.022, 0.022, 0.021), bool(lit), size=(20.4, 5.4), bulbs=2, ribs=False)
     # the lens: a pillow standing a little proud of the frame's opening
     loop = lambda d: rrect_loop(20.4, 5.4, 0.7, d, 6)
     obj(sweep(loop, [(0.0, 0.2), (0.0, 1.25), (0.35, 1.6), (2.7, 1.72)], cap_last=True), 'lens', lens_, smooth=40)
@@ -648,7 +718,7 @@ def button(m, style, state):
     obj(sweep(lambda d: rrect_loop(27.0, 27.0, 2.2, d, 8), [(0.0, 0.0), (0.0, 2.0), (0.5, 2.5), (2.0, 2.5), (2.2, 2.2), (2.2, -1.0)]), 'housing', m['anod'], smooth=30)
     obj(sweep(lambda d: rrect_loop(27.0, 27.0, 2.2, d, 8), [(0.02, 2.02), (0.5, 2.515)]), 'housing_chamfer', m['chamfer'], smooth=30)
     zc = 4.6 - (1.0 if state == 'pressed' else 0.0)
-    cap = M('cap_' + style, CAP[style], 0.0, 0.06, scan='Plastic010', tile=24.0, tint=0.45, relief=0.012, rough_scan=0.8, scratch=0.6, dust=0.7, sss=0.15)
+    cap = M('cap_' + style, CAP[style], 0.0, 0.50, scan='Plastic010', tile=24.0, tint=0.45, relief=0.012, rough_scan=0.6, scratch=0.6, dust=0.7, sss=0.15, edge=0.6, edge_metal=False, under=tuple(min(0.8, 1.9 * c + 0.03) for c in CAP[style]))
     # the legend window: x 6..26, y 10..22 mm of the 32 mm cell (from its top left) -> centred at (0, 0), 20 x 12
     WW, WH = 20.0, 12.0
     outer = lambda d: rrect_loop(22.2, 22.2, 1.8, d, 8)
@@ -658,16 +728,22 @@ def button(m, style, state):
     bm = bmesh.new()
     lo = [bm.verts.new((x, y, zc)) for x, y in rrect_loop(22.2, 22.2, 1.8, 0.7, 8)]
     li = [bm.verts.new((x, y, zc)) for x, y in rrect_loop(WW, WH, 0.9, 0.0, 8)]
-    ld = [bm.verts.new((x, y, zc - 0.55)) for x, y in rrect_loop(WW, WH, 0.9, 0.25, 8)]
     n = len(lo)
     for i in range(n):
         j = (i + 1) % n
         bm.faces.new([lo[i], lo[j], li[j], li[i]])
-        bm.faces.new([li[i], li[j], ld[j], ld[i]])
     obj(bm, 'cap_face', cap, smooth=30)
-    win = lens('win_' + style, tuple(0.02 + 0.10 * c for c in GLOW[style]) if state == 'lit' else (0.035, 0.035, 0.033), state == 'lit')     # (a backlit window: the run time writes the legend on it)
+    # (the window's recess: a dark matte wall, so that its lower edge does not glint under the flood)
+    bw = bmesh.new()
+    wi = [bw.verts.new((x, y, zc)) for x, y in rrect_loop(WW, WH, 0.9, 0.0, 8)]
+    wd = [bw.verts.new((x, y, zc - 0.55)) for x, y in rrect_loop(WW, WH, 0.9, 0.45, 8)]
+    for i in range(n):
+        j = (i + 1) % n
+        bw.faces.new([wi[i], wi[j], wd[j], wd[i]])
+    obj(bw, 'window_recess', m['well'], smooth=30)
+    win = lens('win_' + style, tuple(0.02 + 0.10 * c for c in GLOW[style]) if state == 'lit' else (0.022, 0.022, 0.021), state == 'lit', size=(20.0, 12.0), bulbs=2, gain=1.25)     # (a backlit window: the run time writes the legend on it)
     bm = bmesh.new()
-    bm.faces.new([bm.verts.new((x, y, zc - 0.55)) for x, y in rrect_loop(WW, WH, 0.9, 0.24, 8)])
+    bm.faces.new([bm.verts.new((x, y, zc - 0.55)) for x, y in rrect_loop(WW, WH, 0.9, 0.44, 8)])
     obj(bm, 'window', win, smooth=None)
 
 def s_knob_skirt(m):
@@ -797,6 +873,7 @@ def s_adi_glass(m): glass_disc(m, RH, 6.0)
 
 SPRITES = {
     'plate_edge': (16, 16, s_plate_edge), 'plate_screw': (8, 8, s_plate_screw),
+    'subpanel': (16, 16, s_subpanel), 'plate_fastener': (8, 8, s_plate_fastener), 'lamp_glass': (24, 9, s_lamp_glass), 'button_glass': (32, 32, s_button_glass),
     'dial_bezel': (64, 64, s_dial_bezel), 'dial_flange': (64, 64, s_dial_flange), 'dial_face': (64, 64, s_dial_face), 'dial_needle': (64, 64, s_dial_needle), 'dial_hub': (16, 16, s_dial_hub),
     'dial_glass': (64, 64, s_dial_glass),
     'tape_bezel': (20, 40, s_tape_bezel), 'tape_glass': (20, 40, s_tape_glass), 'tape_pointer': (8, 6, s_tape_pointer),
@@ -904,5 +981,5 @@ for a in ONLY:
 if not jobs: jobs = [(n, 0) for n in sorted(SPRITES)]
 for n, v in jobs:
     # (variant 0 is the cleanest; later ones carry more use)
-    bake(n, v, 0.55 + 0.25 * v)
+    bake(n, v, 0.95 + 0.30 * v)       # (round 3: wear that reads at normal zoom)
 print('PANELART done')

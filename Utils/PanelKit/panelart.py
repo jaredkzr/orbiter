@@ -57,12 +57,8 @@ PLATE = (86, 91, 96)        # the plate's paint, sRGB (#565B60)
 SEG = {'green': (96, 236, 120), 'amber': (255, 176, 46), 'white': (244, 242, 228), 'red': (255, 66, 52), 'blue': (96, 170, 255)}
 HDRI = 'studio_small_09_1k.hdr'
 
-# the variants' counts (art contract v2, section 3); a name not here has one
-VARIANTS = {'plate_screw': 4, 'dial_flange': 3, 'dial_bezel': 3, 'adi_case': 2, 'mfd_bezel': 2, 'switch_nut': 3, 'knob_skirt': 2, 'guard_closed': 2, 'guard_open': 2,
-            'lamp_off': 2, 'tape_bezel': 2, 'bar_slot': 2, 'readout_window': 2, 'lever_slot': 2, 'warn_frame': 2}
-for _c in ('amber', 'red', 'green', 'white', 'blue'): VARIANTS['lamp_%s_on' % _c] = 2
-for _s in ('grey', 'red', 'green', 'amber', 'blue'):
-    for _st in ('off', 'lit', 'pressed'): VARIANTS['button_%s_%s' % (_s, _st)] = 2
+# the variants' counts (art contract v2, section 3; sprites.py); a name not here has one
+from sprites import VARIANTS  # noqa: E402
 
 ORBITER_LOCK = os.environ.get('PANELART_ORBITER_LOCK', '/home/jared/projects/orbiter/out/perf-review/.orbiter.lock')
 
@@ -111,11 +107,11 @@ def preview_dirs(a):
     print('PANELART GPU preview: writing to %s (not the tree)' % a.out)
 
 
-GLASS = {'dial_glass', 'adi_glass', 'tape_glass', 'bar_glass', 'readout_glass'}
+GLASS = {'dial_glass', 'adi_glass', 'tape_glass', 'bar_glass', 'readout_glass', 'lamp_glass', 'button_glass'}
 ROTATING = ('dial_needle', 'knob_cap', 'adi_bank_pointer')
 
 
-def no_blender(n): return n == 'plate_grey' or n.startswith('seg_') or n == 'adi_shade' or n.endswith('_shadow')
+def no_blender(n): return n in ('plate_grey', 'adi_shade', 'subpanel_tone') or n.startswith('seg_') or n.endswith('_shadow')
 
 
 def all_sprites():
@@ -218,6 +214,7 @@ def load(a, name, k):
     m['emis'] = np.where(vis & (z['emit'].max(axis=2) / d > 0.02) & (al > 0.5), 1.0, 0.0)
     m['_ao_plate'] = np.clip(z['ao_plate'].astype(np.float64), 0, 1)
     m['_beauty'] = z['beauty_plate'].astype(np.float64)
+    m['_height'] = np.where(vis, z['height'] / d, 0.0)
     return m
 
 
@@ -247,8 +244,9 @@ def circle(m):
     return m
 
 
-def uniform9(m, mg):
-    """a 9-slice's edges and centre made constant along the direction they stretch (every channel)"""
+def uniform9(m, mg, centre=True):
+    """a 9-slice's edges and centre made constant along the direction they stretch (every channel); centre False:
+    the centre kept as baked (a lamp's lens: its bulbs' spots stretch with the lamp)"""
     out = {}
     for c, img in m.items():
         if c.startswith('_'): out[c] = img; continue
@@ -258,7 +256,7 @@ def uniform9(m, mg):
         o[h - mg:, mg:w - mg] = img[h - mg:, w // 2][:, None]
         o[mg:h - mg, :mg] = img[h // 2, :mg][None, :]
         o[mg:h - mg, w - mg:] = img[h // 2, w - mg:][None, :]
-        o[mg:h - mg, mg:w - mg] = img[h // 2, w // 2]
+        if centre: o[mg:h - mg, mg:w - mg] = img[h // 2, w // 2]
         out[c] = o
     return out
 
@@ -352,6 +350,14 @@ def finish(a, name, k, spec):
         _, c, g = name.split('_')
         return seg_glyph(c, g, ppm)
     if name == 'adi_shade': return adi_shade(w)
+    if name == 'subpanel_tone':
+        # a sub-panel's tone: a flat overlay, darker or lighter by a few per cent (each variant another)
+        black, al = ((True, 0.10), (True, 0.04), (False, 0.03), (False, 0.07))[k % 4]
+        m = blank(h, w)
+        m['colour'][:] = 0.0 if black else 0.94
+        m['alpha'][:] = al
+        m['smooth'][:] = 0.35
+        return m
     if name.endswith('_shadow'):
         src = finish(a, name[:-7], 0, all_sprites()[name[:-7]])
         m = blank(h, w)
@@ -371,10 +377,22 @@ def finish(a, name, k, spec):
         rgb = np.array(PLATE, np.float64) / 255.0
         flat = m['colour'][h // 2 - 4:h // 2 + 4, w // 2 - 4:w // 2 + 4].mean(axis=(0, 1))
         m['colour'] = np.clip(m['colour'] + (rgb - flat), 0, 1)
+    elif name == 'subpanel':
+        # a let-in plate's border band and its corner fasteners (the face is the tiled paint's, under its tone)
+        yy, xx = np.mgrid[0:h, 0:w]
+        d = np.minimum.reduce([xx + 0.5, yy + 0.5, w - xx - 0.5, h - yy - 0.5]) / ppm
+        fast = blur((m['_height'] > 0.78).astype(np.float64), 0.25 * ppm) > 0.2       # (the fasteners with their grommets' rims)
+        rgb = np.array(PLATE, np.float64) / 255.0
+        flat = m['colour'][h // 2 - 4:h // 2 + 4, w // 2 - 4:w // 2 + 4].mean(axis=(0, 1))
+        m['colour'] = np.where(fast[..., None], m['colour'], np.clip(m['colour'] + (rgb - flat), 0, 1))
+        m['alpha'] = m['alpha'] * np.maximum(np.clip((2.0 - d) / 0.8, 0, 1), blur(fast.astype(np.float64), 0.6))
+        m['alpha'] = np.where(fast, 1.0, m['alpha'])
+        m = contact(m, ppm)
     elif name in ROTATING: m = circle(m)
     elif name == 'dial_face': pass        # (inside the bezel: no shadow of its own on the plate)
     else: m = contact(m, ppm)
-    if spec['slice']: m = uniform9(m, int(round(spec['slice'] * ppm)))
+    if spec['slice']:
+        m = uniform9(m, int(round(spec['slice'] * ppm)), centre=not name.startswith('lamp_'))       # (lamp lenses and their glass keep their baked centre)
     # albedo within the contract's range (sRGB 30 .. 240; emitting texels keep their light's colour; the shadow is black)
     lo, hi = 30 / 255.0, 240 / 255.0
     c = m['colour']
