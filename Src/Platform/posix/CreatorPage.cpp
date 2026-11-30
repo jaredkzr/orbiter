@@ -118,6 +118,10 @@ void CreatorPage::Scan ()
 			s.nrcs = (int)rcs.size();
 			s.ndocks = (int)d.docks.size(), s.nattach = (int)d.attachments.size();
 		} else s.errors = 1;
+		{ // [impl17] a draft newer than the file (Document::FindDraft: the hangar offers it back)
+			std::string dp = s.dir + "/draft.def";
+			s.draft = !s.example && fs::exists (dp, ec) && fs::last_write_time (dp, ec) >= fs::last_write_time (path, ec);
+		}
 		if (s.title.empty()) s.title = cls;
 		ships.push_back (s);
 	}
@@ -192,7 +196,8 @@ void CreatorPage::DrawList (Result &res)
 			exHeader = true;
 		}
 		char detail[64] = "";
-		if (s.errors) snprintf (detail, sizeof(detail), "%d error%s", s.errors, s.errors > 1 ? "s" : "");
+		if (s.draft) snprintf (detail, sizeof(detail), "unsaved changes"); // [impl17]
+		else if (s.errors) snprintf (detail, sizeof(detail), "%d error%s", s.errors, s.errors > 1 ? "s" : "");
 		else if (s.warnings) snprintf (detail, sizeof(detail), "%d warning%s", s.warnings, s.warnings > 1 ? "s" : "");
 		ImGui::PushID ((int)i);
 		bool act = false;
@@ -285,6 +290,7 @@ void CreatorPage::DrawPreview (Result &res)
 	if (s.warnings) { snprintf (b, sizeof(b), "%d warning%s", s.warnings, s.warnings > 1 ? "s" : ""); ui::Badge (b, ui::CAUTION); ImGui::SameLine (); }
 	if (!s.errors && !s.warnings) { ui::Badge ("Ready to fly", ui::SUCCESS); ImGui::SameLine (); }
 	ui::Badge (s.example ? "Example, read-only" : "Your ship", ui::TEXT_DIM);
+	if (s.draft) ui::Badge (ICON_LC_HISTORY "  Unsaved changes: the hangar offers them back", ui::ACCENT); // [impl17]
 	ImGui::Dummy (ImVec2(0, ui::Px (6)));
 
 	ui::SectionHeader ("At a glance");

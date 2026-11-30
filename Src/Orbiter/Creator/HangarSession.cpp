@@ -438,6 +438,8 @@ namespace {
 void Changed ()
 {
 	Hangar &h = H();
+	if (InFrame ()) { h.changedPending = true; return; } // [impl17] (the panels hold the checks and the stages' model: remade at the frame's end)
+	h.changedPending = false;
 	h.checks = RunChecks (h.doc.def, AutoInertia ());
 	// [impl16] engines with nothing they can burn: an error, and left out of the thrust and delta-v
 	std::vector<kit::Unfed> unfed = kit::UnfedEngines (h.doc.def, kit::Installed ());
@@ -462,6 +464,95 @@ void Edited ()
 {
 	build::BeforeCommit (); // [build] (a kit ship's edited fields tagged)
 	if (H().doc.Commit ()) Changed ();
+}
+
+void Undo ()
+{
+	Hangar &h = H();
+	if (InFrame ()) { h.undoPending++; return; } // [impl17] (undo replaces the definition: at the frame's end)
+	if (h.doc.CanUndo ()) { h.doc.Undo (); Changed (); }
+}
+
+void Redo ()
+{
+	Hangar &h = H();
+	if (InFrame ()) { h.undoPending--; return; }
+	if (h.doc.CanRedo ()) { h.doc.Redo (); Changed (); }
+}
+
+// ---- [impl17] autosave: the drafts --------------------------------------------
+
+namespace {
+	void Autosave (bool on)
+	{
+		for (Document *d : stages::Docs ()) d->autosave = on && !d->readOnly;
+	}
+
+	// the offer's answer (asked in the panels: done after them)
+	void AfterPanelsDraft ()
+	{
+		Hangar &h = H();
+		if (!h.draftAnswer) return;
+		int a = h.draftAnswer;
+		h.draftAnswer = 0;
+		h.draftOffer = false;
+		if (a < 0) {
+			DiscardDrafts ();
+			Autosave (true);
+			Status ("Unsaved changes discarded");
+			return;
+		}
+		// the ship's draft first (its stack may name other members), then the members' own
+		stages::ActivateShip (true); // (H().doc the ship's)
+		std::string text, err;
+		std::time_t when;
+		int n = 0;
+		if (h.doc.FindDraft (text, when)) {
+			if (h.doc.Restore (text, err)) n++;
+			else { Status (err, true); return; }
+			stages::Open (); // (the members of the stack as restored)
+		}
+		for (Document *d : stages::Docs ())
+			if (d != &h.doc && d->FindDraft (text, when)) {
+				if (d->Restore (text, err)) n++;
+				else LOGOUT_WARN ("Creator: %s: %s", d->path.c_str (), err.c_str ());
+			}
+		Autosave (true);
+		Changed ();
+		Status (n ? "Unsaved changes restored: Save keeps them" : "No unsaved changes to restore");
+	}
+}
+
+void OpenDrafts ()
+{
+	Hangar &h = H();
+	h.draftOffer = false, h.draftAnswer = 0, h.draftTime = 0;
+	for (Document *d : stages::Docs ()) {
+		std::string text;
+		std::time_t when = 0;
+		if (d->FindDraft (text, when)) {
+			h.draftOffer = true;
+			h.draftTime = std::max (h.draftTime, when);
+		} else if (!d->readOnly) d->RemoveDraft (); // (none, or older than the file or the same: nothing to offer)
+	}
+	if (h.draftOffer) LOGOUT ("Creator: unsaved changes of %s found (autosaved): offered back", h.cls.c_str ());
+	Autosave (!h.draftOffer);
+}
+
+void DiscardDrafts ()
+{
+	for (Document *d : stages::Docs ()) if (!d->readOnly) d->RemoveDraft ();
+}
+
+void AfterPanels ()
+{
+	Hangar &h = H();
+	if (InFrame ()) return;
+	for (; h.undoPending > 0; h.undoPending--) Undo ();
+	for (; h.undoPending < 0; h.undoPending++) Redo ();
+	stages::AfterPanels (); // [stages] (another definition in hand, the bench)
+	if (h.changedPending) Changed ();
+	AfterPanelsDraft (); // (the restore offer's answer)
 }
 
 // =======================================================================
@@ -1081,7 +1172,7 @@ bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, i
 bool Fly (int where, double fuel)
 {
 	Hangar &h = H();
-	stages::ActivateShip (); // [stages] (the ship flies, its stack with it)
+	stages::ActivateShip (true); // [stages] (the ship flies, its stack with it) [impl17] (now: Fly is clicked in the panels)
 	if (stages::Dirty () || h.doc.def.meta.thumbnail != PICTURE) {
 		if (h.doc.readOnly) { Status ("An example ship: it flies as it was saved", false); }
 		else if (!Save ()) return false;
@@ -1122,6 +1213,7 @@ void Orbiter::RunCreator ()
 	SaveStance ();
 	Changed ();
 	stages::Open (); // [stages] (its members' definitions, the stages' model)
+	OpenDrafts (); // [impl17] (autosaved changes offered back; autosave on)
 	kit::Opened (); // [catalogue] (a newer kit's values offered)
 	build::Opened (); // [build] (a ship from parts opens in Build)
 	flightsui::Opened (); // [flights] (back from a flight: Flights shows it)

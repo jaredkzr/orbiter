@@ -15,6 +15,7 @@
 #define __CREATOR_MODEL_H
 
 #include "VesselDef.h"
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,28 @@ namespace creator {
 	/// Whether the element still exists
 	bool Exists (const vdef::VesselDef &def, const Selection &s);
 
+	// ---- [impl17] a frame of the editor's panels ---------------------------
+	// Panels hold references into the definition (and into the checks and the
+	// stages' model) while they draw, across the widgets that edit it. While
+	// a frame of panels is open (BeginFrame .. EndFrame: HangarDlg::Display),
+	// a definition replaced whole (a kit edit read back, an undo, a restore)
+	// keeps its old content until the frame ends: what a panel still holds
+	// stays readable for the rest of the frame (a stale view, never freed
+	// memory). Strict (ORBITER_CREATOR_STRICT=1; debug builds): a write into a
+	// definition retired this frame - an edit that would be lost - is caught
+	// when the frame ends (logged, then abort ()).
+
+	void BeginFrame ();
+	/// false: a definition retired in the frame was written to after (strict: abort ())
+	bool EndFrame ();
+	/// A frame of panels is open
+	bool InFrame ();
+	bool Strict ();
+	/// (tests) 0 off, 1 on, 2 on but EndFrame only reports (no abort)
+	void SetStrict (int mode);
+	/// def = d; its old content kept to the end of the frame (if one is open)
+	void ReplaceDef (vdef::VesselDef &def, vdef::VesselDef &&d);
+
 	// ---- the document ----------------------------------------------------
 
 	struct Document {
@@ -71,10 +94,27 @@ namespace creator {
 		/// The folder (Vessels/<Class>)
 		std::string Dir () const;
 
+		// [impl17] autosave: each change of the committed state (an edit, an undo, a redo, a
+		// restore) writes its text to a draft beside the file (DraftPath: <folder>/draft.def) -
+		// a temporary file, then renamed over it, so a crash leaves the old draft or the new,
+		// never a part. Back at the saved text the draft is removed. The file itself is only
+		// written by Save (which removes the draft). Off until the hangar turns it on; never
+		// for an example ship.
+		bool autosave = false;
+		std::string DraftPath () const;
+		/// A draft newer than the file and differing from it: its text and when it was written
+		/// (false: none - an older or equal draft is not one)
+		bool FindDraft (std::string &text, std::time_t &when) const;
+		/// The draft's text taken as one edit (Undo goes back to the file's); false: err says why
+		bool Restore (const std::string &text, std::string &err);
+		/// Remove the draft (Discard; Save does it)
+		void RemoveDraft () const;
+
 	private:
 		std::string current, saved;
 		std::vector<std::string> undo, redo;
 		void Set (const std::string &text);
+		void Autosave ();
 	};
 
 	// ---- figures ---------------------------------------------------------

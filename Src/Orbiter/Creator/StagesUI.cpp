@@ -797,6 +797,7 @@ namespace {
 				ImGui::SameLine ();
 			} else ui::TextDim ("No sequence. A step can drop parts as debris or run an action.");
 		}
+		int moveFrom = -1, moveTo = -1; // [impl17] (a step dropped on another: moved after the strip is drawn from the model it remakes)
 		for (size_t i = 0; i < m.steps.size (); i++) {
 			const vs::Step &st = m.steps[i];
 			ImGui::PushID ((int)i);
@@ -812,7 +813,7 @@ namespace {
 				ImGui::EndDragDropSource ();
 			}
 			if (ImGui::BeginDragDropTarget ()) {
-				if (const ImGuiPayload *pl = ImGui::AcceptDragDropPayload ("STAGESTEP")) Reorder (*(const int*)pl->Data, (int)i);
+				if (const ImGuiPayload *pl = ImGui::AcceptDragDropPayload ("STAGESTEP")) moveFrom = *(const int*)pl->Data, moveTo = (int)i;
 				ImGui::EndDragDropTarget ();
 			}
 			int gc = StepGroup (m, st);
@@ -843,6 +844,7 @@ namespace {
 			dl->AddText (ImVec2(ax - ui::Px (5), ay - ui::Px (8)), ui::Col32 (ui::TEXT_FAINT), ICON_LC_ARROW_RIGHT);
 			ui::PopFont ();
 		}
+		if (moveFrom >= 0) Reorder (moveFrom, moveTo);
 		// a new step at the end
 		if (!m.steps.empty () || !m.Staged ()) {
 			ImGui::SetCursorPosY (ImGui::GetCursorPosY () + cardH * 0.5f - ImGui::GetFrameHeight () * 0.5f);

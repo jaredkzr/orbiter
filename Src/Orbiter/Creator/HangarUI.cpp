@@ -93,6 +93,9 @@ void HangarDlg::Display ()
 {
 	Hangar &h = H();
 	if (h.hideUi) return; // (the picture's frame)
+	// [impl17] a frame of panels: what an edit replaces (the checks, the stages' model, a whole
+	// definition) waits for its end or is kept to it - each panel holds references while it draws
+	BeginFrame ();
 	ds = ImGui::GetIO().DisplaySize;
 	m = ui::Px (14);
 	top = ui::Px (60);
@@ -117,7 +120,10 @@ void HangarDlg::Display ()
 	guideui::Draw (lay); // [guided] the guide card (Guided level)
 	if (flyOpen) DrawFly ();
 	kit::DrawOffer (ds); // [catalogue]
+	if (h.draftOffer) DrawDraftOffer (); // [impl17]
 	if (h.confirmLeave) DrawLeave ();
+	EndFrame (); // [impl17]
+	AfterPanels ();
 }
 
 void HangarDlg::Shortcuts ()
@@ -125,8 +131,8 @@ void HangarDlg::Shortcuts ()
 	Hangar &h = H();
 	ImGuiIO &io = ImGui::GetIO ();
 	if (io.WantTextInput) return;
-	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_Z, false)) { if (h.doc.CanUndo ()) { h.doc.Undo (); Changed (); } }
-	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_Y, false)) { if (h.doc.CanRedo ()) { h.doc.Redo (); Changed (); } }
+	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_Z, false)) { if (h.doc.CanUndo ()) Undo (); } // [impl17] (done after the panels)
+	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_Y, false)) { if (h.doc.CanRedo ()) Redo (); }
 	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_S, false)) Save ();
 	if (ImGui::IsKeyPressed (ImGuiKey_Delete, false) && !h.doc.readOnly && stages::GetBench () == stages::SYSTEMS) DeleteSelected (); // [stages]
 	bool buildEsc = stages::GetBench () == stages::BUILD && build::Keys (); // [build] ([ ] R X Delete; Esc: the part in hand)
@@ -205,11 +211,11 @@ void HangarDlg::DrawTopBar ()
 		float bx = ds.x - m - ui::Px (34) - 2 * ui::Px (110) - ui::Px (80) - ui::Px (30);
 		ImGui::SetCursorScreenPos (ImVec2(bx, cy - ImGui::GetFrameHeight () * 0.5f));
 		ImGui::BeginDisabled (!h.doc.CanUndo ());
-		if (ui::IconButton (ICON_LC_UNDO_2, "Undo (Ctrl+Z)")) { h.doc.Undo (); Changed (); }
+		if (ui::IconButton (ICON_LC_UNDO_2, "Undo (Ctrl+Z)")) Undo ();
 		ImGui::EndDisabled ();
 		ImGui::SameLine (0, ui::Px (2));
 		ImGui::BeginDisabled (!h.doc.CanRedo ());
-		if (ui::IconButton (ICON_LC_REDO_2, "Redo (Ctrl+Y)")) { h.doc.Redo (); Changed (); }
+		if (ui::IconButton (ICON_LC_REDO_2, "Redo (Ctrl+Y)")) Redo ();
 		ImGui::EndDisabled ();
 		ImGui::SameLine (0, ui::Px (12));
 		ImGui::SetCursorScreenPos (ImVec2(ImGui::GetCursorScreenPos().x, cy - bh * 0.5f));
@@ -489,6 +495,7 @@ void HangarDlg::DrawChecks ()
 		static const ui::Colour col[3] = { ui::WARNING, ui::CAUTION, ui::TEXT_DIM };
 		static const char *icon[3] = { ICON_LC_CIRCLE_X, ICON_LC_TRIANGLE_ALERT, ICON_LC_INFO };
 		int row = 0;
+		std::string fixAsked; // [impl17] (done after the list: the fix remakes the checks it is drawn from)
 		for (size_t i = 0; i < h.checks.size(); i++) {
 			const Check &c = h.checks[i];
 			if (!shown (c)) continue;
@@ -501,7 +508,7 @@ void HangarDlg::DrawChecks ()
 			if (!c.fix.empty () && !stages::Full () && !h.doc.readOnly) { // [guided] the check's Fix it
 				ImGui::Indent (ui::Px (34));
 				std::string fl = std::string (ICON_LC_WAND_SPARKLES "  Fix it: ") + FixWords (c.fix);
-				if (ui::SecondaryButton (fl.c_str ())) ApplyFix (c.fix);
+				if (ui::SecondaryButton (fl.c_str ()) && fixAsked.empty ()) fixAsked = c.fix;
 				uianchor::SetItem (("hangar.fix." + c.fix).c_str());
 				ImGui::Unindent (ui::Px (34));
 			}
@@ -510,6 +517,7 @@ void HangarDlg::DrawChecks ()
 		if (!row) ui::TextDim ("Nothing to say: it is ready to fly.");
 		ui::ScrollFade ();
 		ImGui::EndChild ();
+		if (!fixAsked.empty ()) ApplyFix (fixAsked);
 	}
 	ImGui::End ();
 }
@@ -603,7 +611,7 @@ void HangarDlg::DrawLeave ()
 	float bw = (ImGui::GetContentRegionAvail().x - 2 * sp) / 3.0f;
 	if (ui::SecondaryButton ("Cancel", ImVec2(bw, bh))) h.confirmLeave = false;
 	ImGui::SameLine ();
-	if (ui::SecondaryButton ("Leave unsaved", ImVec2(bw, bh))) { h.confirmLeave = false; h.outcome = Hangar::LEAVE; }
+	if (ui::SecondaryButton ("Leave unsaved", ImVec2(bw, bh))) { h.confirmLeave = false; h.outcome = Hangar::LEAVE; DiscardDrafts (); } // [impl17] (the changes given up: no draft to offer back)
 	uianchor::SetItem ("hangar.leave.discard");
 	ImGui::SameLine ();
 	if (ui::PrimaryButton (ICON_LC_SAVE "  Save and leave", ImVec2(bw, bh))) {
@@ -611,6 +619,46 @@ void HangarDlg::DrawLeave ()
 		if (Save ()) h.outcome = Hangar::LEAVE;
 	}
 	uianchor::SetItem ("hangar.leave.save");
+	ImGui::End ();
+}
+
+// ---- [impl17] unsaved changes found (autosaved): restore or discard ---------------
+
+void HangarDlg::DrawDraftOffer ()
+{
+	Hangar &h = H();
+	const ui::Fonts &f = ui::GetFonts ();
+	ui::ModalDim ("##hdraftdim"); // (answered only by its buttons)
+	ImGui::SetNextWindowPos (ImVec2(ds.x * 0.5f, ds.y * 0.42f), 0, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize (ImVec2(ui::Px (600), 0));
+	ImGui::PushStyleColor (ImGuiCol_WindowBg, ui::Col (ui::WINDOW, 1.0f));
+	ImGui::PushStyleVar (ImGuiStyleVar_WindowPadding, ImVec2(ui::Px (24), ui::Px (20)));
+	ImGui::PushStyleVar (ImGuiStyleVar_WindowRounding, ui::Px (12));
+	ImGui::Begin ("##hdraft", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+	ui::BringToFront ();
+	ImGui::PopStyleVar (2);
+	ImGui::PopStyleColor ();
+	// when: the time today, else the day too
+	char when[64] = "earlier";
+	std::time_t now = std::time (nullptr);
+	std::tm tw{}, tn{};
+	if (h.draftTime && localtime_r (&h.draftTime, &tw) && localtime_r (&now, &tn))
+		strftime (when, sizeof(when), tw.tm_yday == tn.tm_yday && tw.tm_year == tn.tm_year ? "%H:%M" : "%d %b %H:%M", &tw);
+	ui::PushFont (f.strong, ui::SIZE_TITLE);
+	ImGui::TextUnformatted ("Unsaved changes found");
+	ui::PopFont ();
+	ImGui::PushTextWrapPos (ImGui::GetCursorPosX () + ui::Px (552));
+	ui::TextDim ("The editor keeps a copy of each change until it is saved. This ship has changes from %s that were never saved: the game may have closed or stopped before Save.", when);
+	ImGui::PopTextWrapPos ();
+	ImGui::Dummy (ImVec2(0, ui::Px (10)));
+	float bh = ImGui::GetFrameHeight () * 1.4f, sp = ImGui::GetStyle().ItemSpacing.x;
+	float bw = (ImGui::GetContentRegionAvail().x - sp) * 0.5f;
+	if (ui::SecondaryButton (ICON_LC_TRASH_2 "  Discard", ImVec2(bw, bh))) h.draftAnswer = -1;
+	uianchor::SetItem ("hangar.draft.discard");
+	ImGui::SameLine ();
+	std::string r = std::string (ICON_LC_HISTORY "  Restore unsaved changes from ") + when;
+	if (ui::PrimaryButton (r.c_str (), ImVec2(bw, bh))) h.draftAnswer = 1;
+	uianchor::SetItem ("hangar.draft.restore");
 	ImGui::End ();
 }
 

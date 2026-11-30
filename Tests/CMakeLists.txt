@@ -194,7 +194,7 @@ target_compile_definitions(Creator.Model PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}
 target_link_libraries(Creator.Model Catch2::Catch2WithMain)
 set_target_properties(Creator.Model PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME Creator.Model COMMAND $<TARGET_FILE:Creator.Model> WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
-set_tests_properties(Creator.Model PROPERTIES TIMEOUT 60)
+set_tests_properties(Creator.Model PROPERTIES TIMEOUT 60 ENVIRONMENT "MALLOC_PERTURB_=165") # [impl17] (a read of freed memory fails)
 # [catalogue] the kit catalogue and kit model (Src/Orbiter/Creator/Kit.h, design 5 M2b) on the
 # stock kit's pilot parts: the pilot ship assembled through the model equals Tests/Kit/KitPilot,
 # size changes, removal, edited fields, Save's copy, a newer kit
@@ -1275,6 +1275,31 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.Staging PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Staging.input")
+		# [impl17] the third acceptance playtest's two crashes on the tester's ship (Tests/Creator/Kestrel):
+		# Checks' Fix it "Write the steps from the decouplers", then a step dragged on the Stages page;
+		# MALLOC_PERTURB_: a panel reading what its own edit freed fails at once
+		add_test(
+			NAME "Creator.Crashes"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=Kestrel "-DFIXTURE=${CMAKE_SOURCE_DIR}/Tests/Creator/Kestrel" -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.Crashes PROPERTIES TIMEOUT 300 RESOURCE_LOCK CreatorKestrel
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=Kestrel;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Crashes.input")
+		# [impl17] autosave: the game killed mid-edit (SIGKILL) and opened again, three times
+		# (Tests/Creator/AutosaveTest.cmake): the saved def untouched by each kill, the draft offered
+		# back, Restore + Save, then Discard
+		add_test(
+			NAME "Creator.Autosave"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=Kestrel "-DFIXTURE=${CMAKE_SOURCE_DIR}/Tests/Creator/Kestrel" "-DSRC=${CMAKE_SOURCE_DIR}/Tests/Creator"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/AutosaveTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.Autosave PROPERTIES TIMEOUT 600 RESOURCE_LOCK CreatorKestrel
+			PASS_REGULAR_EXPRESSION "AutosaveTest: passed" FAIL_REGULAR_EXPRESSION "AutosaveTest: failed"
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=Kestrel;ORBITER_CREATOR_DIR=TestVessels")
 		# [shape-edit] shape editing (Src/Orbiter/Creator/ShapeEdit.h): a fuselage placed, opened in shape
 		# editing, a section split in, its width handle dragged: mass and hulls change; undo
 		add_test(
@@ -1337,6 +1362,15 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.Guided PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=GuidedShip;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Guided.input")
+		# [impl17] the creator's UI tests catch a panel reading what its own edit freed (MALLOC_PERTURB_:
+		# freed memory overwritten) and a write into a definition replaced earlier in the frame (strict)
+		foreach(_t Creator.Hangar Creator.HangarAuto Creator.StagesHangar Creator.NewShip Creator.Build Creator.Staging
+				Creator.ShapeEdit Creator.Cockpit Creator.Guided)
+			set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT "MALLOC_PERTURB_=165" "ORBITER_CREATOR_STRICT=1")
+		endforeach()
+		if (TEST Creator.Flights)
+			set_property(TEST Creator.Flights Creator.RoundTrips APPEND PROPERTY ENVIRONMENT "MALLOC_PERTURB_=165" "ORBITER_CREATOR_STRICT=1")
+		endif()
 		# [flightlog] the flight log (Src/Orbiter/Creator/FlightLog.h): the stack test rocket
 		# flown from the hangar's pad by a test's pilot pressing keys - started over from the
 		# test-flight card, then to orbit - its log checked (columns in range, the inputs at

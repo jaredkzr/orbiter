@@ -7,9 +7,13 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <set>
 #include <sstream>
 
@@ -97,6 +101,71 @@ bool Exists (const VesselDef &def, const Selection &s)
 }
 
 // =======================================================================
+// [impl17] A frame of panels: definitions replaced in it kept to its end
+
+namespace {
+	struct Retired {
+		std::unique_ptr<VesselDef> def;
+		std::string text; // (strict: as it was retired)
+	};
+	int g_frames = 0;
+	std::vector<Retired> g_retired;
+	int g_strict = -1; // (-1: not read yet)
+
+	bool FreeRetired ()
+	{
+		bool ok = true;
+		for (const Retired &r : g_retired)
+			if (!r.text.empty () && vdef::Write (*r.def) != r.text) ok = false;
+		g_retired.clear ();
+		if (!ok && g_strict == 1) {
+			fprintf (stderr, "Creator: STRICT: a panel wrote into a definition replaced earlier in the frame "
+				"(the edit is lost: it held a reference across the edit that replaced it)\n");
+			fflush (stderr);
+			abort ();
+		}
+		return ok;
+	}
+}
+
+void BeginFrame () { g_frames++; }
+
+bool EndFrame ()
+{
+	if (g_frames > 0 && --g_frames == 0) return FreeRetired ();
+	return true;
+}
+
+bool InFrame () { return g_frames > 0; }
+
+bool Strict ()
+{
+	if (g_strict < 0) {
+#ifndef NDEBUG
+		g_strict = 1;
+#else
+		const char *e = getenv ("ORBITER_CREATOR_STRICT");
+		g_strict = e && *e && *e != '0' ? 1 : 0;
+#endif
+	}
+	return g_strict >= 1;
+}
+
+void SetStrict (int mode) { g_strict = mode; }
+
+void ReplaceDef (VesselDef &def, VesselDef &&d)
+{
+	if (g_frames > 0) {
+		// (moved out whole: the parts, elements and json the panels point into keep their addresses)
+		Retired r;
+		r.def = std::make_unique<VesselDef> (std::move (def));
+		if (Strict ()) r.text = vdef::Write (*r.def);
+		g_retired.push_back (std::move (r));
+	}
+	def = std::move (d);
+}
+
+// =======================================================================
 // The document
 
 bool Document::Load (const std::string &p, std::string &err)
@@ -109,7 +178,7 @@ bool Document::Load (const std::string &p, std::string &err)
 		return false;
 	}
 	path = p;
-	def = std::move (d);
+	ReplaceDef (def, std::move (d));
 	current = saved = vdef::Write (def);
 	undo.clear (), redo.clear ();
 	return true;
@@ -119,8 +188,10 @@ void Document::Set (const std::string &text)
 {
 	std::vector<vdef::Finding> f;
 	VesselDef d;
-	if (vdef::Parse (text, d, f)) def = std::move (d);
+	if (vdef::Parse (text, d, f)) ReplaceDef (def, std::move (d));
+	bool changed = text != current;
 	current = text;
+	if (changed) Autosave ();
 }
 
 bool Document::Commit ()
@@ -131,6 +202,7 @@ bool Document::Commit ()
 	if (undo.size() > 200) undo.erase (undo.begin());
 	redo.clear ();
 	current = t; // (def stays as it is: the inspector holds pointers into it this frame)
+	Autosave ();
 	return true;
 }
 
@@ -168,6 +240,7 @@ bool Document::Save (std::string &err)
 	}
 	if (std::rename (tmp.c_str(), path.c_str()) != 0) { err = "cannot replace " + path; return false; }
 	saved = current;
+	RemoveDraft (); // [impl17]
 	return true;
 }
 
@@ -175,6 +248,79 @@ std::string Document::Dir () const
 {
 	size_t k = path.find_last_of ('/');
 	return k == std::string::npos ? std::string (".") : path.substr (0, k);
+}
+
+// ---- [impl17] autosave ------------------------------------------------------
+
+std::string Document::DraftPath () const
+{
+	if (path.empty ()) return "";
+	size_t k = path.find_last_of ('/');
+	std::string file = k == std::string::npos ? path : path.substr (k + 1);
+	return file == "vessel.def" ? Dir () + "/draft.def" : path + ".draft";
+}
+
+void Document::Autosave ()
+{
+	if (!autosave || readOnly || path.empty ()) return;
+	if (current == saved) { RemoveDraft (); return; }
+	std::string d = DraftPath (), tmp = d + ".tmp";
+	{
+		std::ofstream o (tmp, std::ios::binary | std::ios::trunc);
+		o << current;
+		o.flush ();
+		if (!o.good ()) { o.close (); std::remove (tmp.c_str ()); return; }
+	}
+	if (std::rename (tmp.c_str (), d.c_str ()) != 0) std::remove (tmp.c_str ());
+}
+
+void Document::RemoveDraft () const
+{
+	std::string d = DraftPath ();
+	if (d.empty ()) return;
+	std::error_code ec;
+	std::filesystem::remove (d, ec);
+	std::filesystem::remove (d + ".tmp", ec);
+}
+
+bool Document::FindDraft (std::string &text, std::time_t &when) const
+{
+	namespace fs = std::filesystem;
+	std::string d = DraftPath ();
+	std::error_code ec;
+	if (d.empty () || readOnly || !fs::is_regular_file (d, ec)) return false;
+	fs::file_time_type td = fs::last_write_time (d, ec);
+	if (ec) return false;
+	fs::file_time_type tf = fs::last_write_time (path, ec);
+	if (!ec && td < tf) return false; // (the file saved after it: an old draft)
+	std::ifstream in (d, std::ios::binary);
+	std::stringstream ss;
+	ss << in.rdbuf ();
+	text = ss.str ();
+	if (text.empty () || text == saved) return false;
+	// (the file clock's time to the system clock's)
+	auto sys = std::chrono::time_point_cast<std::chrono::system_clock::duration> (td - fs::file_time_type::clock::now () + std::chrono::system_clock::now ());
+	when = std::chrono::system_clock::to_time_t (sys);
+	return true;
+}
+
+bool Document::Restore (const std::string &text, std::string &err)
+{
+	std::vector<vdef::Finding> f;
+	VesselDef d;
+	if (!vdef::Parse (text, d, f)) {
+		err = "the unsaved changes cannot be read";
+		for (const auto &x : f) if (x.level == vdef::Finding::ERROR) { err += ": " + vdef::ToString (x); break; }
+		return false;
+	}
+	ReplaceDef (def, std::move (d));
+	std::string t = vdef::Write (def);
+	if (t == current) return true;
+	undo.push_back (current);
+	redo.clear ();
+	current = t;
+	Autosave ();
+	return true;
 }
 
 // =======================================================================

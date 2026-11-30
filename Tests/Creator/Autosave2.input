@@ -1,0 +1,25 @@
+# [impl17] Autosave, part 2 of 3: opened again after the kill, the hangar offers the unsaved changes
+# back; Restore brings the step back (not saved yet: the file still has three), Save writes it and
+# removes the draft. Then another edit (step 2 dragged onto step 4) and killed again.
+timeout 90
+waitfor @hangar.draft.restore
+wait 10
+lua function slurp (p) local f = io.open (p, "r"); if not f then return nil end local t = f:read ("*a"); f:close (); return t end
+lua function steps (t) local ids = { n = 0 }; if not t then return ids end local k = t:find ('"sequence"', 1, true); if not k then return ids end for id in t:sub (k):gmatch ('"id": "([^"]+)"') do ids.n = ids.n + 1; ids[ids.n] = id end return ids end
+click @hangar.draft.restore
+wait 30
+lua local f = steps (slurp ("TestVessels/Kestrel/vessel.def")); check ("restored, not saved", f.n == 3, string.format ("%d steps in the file", f.n))
+click @hangar.save
+wait 60
+lua local f = steps (slurp ("TestVessels/Kestrel/vessel.def")); check ("saved", f.n == 4, string.format ("%d steps in the file", f.n))
+lua check ("Save removed the draft", slurp ("TestVessels/Kestrel/draft.def") == nil, "a draft after Save")
+click @hangar.rail.Stages
+waitfor @hangar.step.4
+wait 10
+drag @hangar.step.2 @hangar.step.4 20
+wait 30
+lua local d = steps (slurp ("TestVessels/Kestrel/draft.def")); local f = steps (slurp ("TestVessels/Kestrel/vessel.def")); check ("the drag in the draft", d.n == 4 and d[4] == f[2], string.format ("draft %s, file %s", tostring (d[4]), tostring (f[2])))
+lua local s = slurp ("/proc/self/stat"); local pid = s and s:match ("^(%d+)"); if pid then os.execute ("kill -KILL " .. pid) end
+wait 200
+lua check ("killed", false, "still running after kill -KILL")
+exit

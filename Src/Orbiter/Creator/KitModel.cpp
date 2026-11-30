@@ -6,6 +6,7 @@
 // Utils/PartKit/pilotdef.py follows the same rules.
 
 #include "Kit.h"
+#include "Model.h" // [impl17] (ReplaceDef)
 #include "CockpitModel.h" // [cockpit] (a pod's default panel)
 #include "PartsAero.h" // [shape-edit]
 #include <algorithm>
@@ -112,7 +113,7 @@ namespace {
 		VesselDef d;
 		std::vector<vdef::Finding> f;
 		if (!vdef::Parse (vdef::Dump (doc), d, f)) return false;
-		def = std::move (d);
+		ReplaceDef (def, std::move (d)); // [impl17] (the old parts kept to the panels' frame's end: they may point into them)
 		return true;
 	}
 	// a document as the definition writes it (defaults left out, numbers as read)
@@ -1527,8 +1528,8 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 	VesselDef before = def;
 	json doc = DocOf (def);
 	doc["parts"].push_back (pj);
-	if (!FromDoc (doc, def)) { def = before; return fail ("the part could not be read back"); }
-	if (IsShapeType (*t) && !AddPetals (def, id, e)) { def = before; return fail ("the fairing's petals could not be made"); } // [shapes]
+	if (!FromDoc (doc, def)) { ReplaceDef (def, std::move (before)); return fail ("the part could not be read back"); }
+	if (IsShapeType (*t) && !AddPetals (def, id, e)) { ReplaceDef (def, std::move (before)); return fail ("the fairing's petals could not be made"); } // [shapes]
 	RewireImpl (def, cat, &before);
 	return id;
 }
@@ -1638,7 +1639,7 @@ namespace {
 			def.cockpit.cameraExtra = nd.cockpit.cameraExtra;
 			if (vdef::Write (def) == vdef::Write (nd)) return;
 		}
-		def = std::move (nd);
+		ReplaceDef (def, std::move (nd)); // [impl17]
 	}
 }
 
@@ -1739,7 +1740,7 @@ bool BackToKit (VesselDef &def, const Catalogue &cat, const std::string &path, c
 		else (*x)["edited"] = ed;
 		if (!field.empty ()) x->erase (field); // (made again by Rewire)
 	}
-	if (!FromDoc (doc, def)) { def = before; return false; }
+	if (!FromDoc (doc, def)) { ReplaceDef (def, std::move (before)); return false; }
 	RewireImpl (def, cat, &before);
 	return true;
 }
@@ -1845,7 +1846,7 @@ int TakeNewer (VesselDef &def, const Catalogue &cat)
 		done.push_back (x.part);
 		n++;
 	}
-	if (!FromDoc (doc, def)) { def = before; return 0; }
+	if (!FromDoc (doc, def)) { ReplaceDef (def, std::move (before)); return 0; }
 	for (const std::string &id : done) {
 		std::string size, look;
 		const Type *t = cat.Find (KitType (def, id, &size, &look));
@@ -1988,7 +1989,7 @@ std::vector<std::string> AddParts (VesselDef &def, const Catalogue &cat, const N
 			np.id.clear ();
 		}
 		std::string id = AddPart (def, cat, np, a, err);
-		if (id.empty ()) { def = before; return {}; }
+		if (id.empty ()) { ReplaceDef (def, std::move (before)); return {}; }
 		ids.push_back (id);
 	}
 	for (const std::string &h : hosts) {
@@ -1996,7 +1997,7 @@ std::vector<std::string> AddParts (VesselDef &def, const Catalogue &cat, const N
 		a.parent = h;
 		np.id.clear ();
 		std::string id = AddPart (def, cat, np, a, err);
-		if (id.empty ()) { def = before; return {}; }
+		if (id.empty ()) { ReplaceDef (def, std::move (before)); return {}; }
 		ids.push_back (id);
 	}
 	if (mirror) {
@@ -2007,7 +2008,7 @@ std::vector<std::string> AddParts (VesselDef &def, const Catalogue &cat, const N
 		if (const Part *sp = def.FindPart (src)) if (!sp->parent.empty ()) mp["parent"] = sp->parent;
 		doc["parts"].push_back (mp);
 		VesselDef b2 = def;
-		if (!FromDoc (doc, def)) { def = before; if (err) *err = "the mirror twin could not be made"; return {}; }
+		if (!FromDoc (doc, def)) { ReplaceDef (def, std::move (before)); if (err) *err = "the mirror twin could not be made"; return {}; }
 		RewireImpl (def, cat, &b2);
 		ids.push_back (twin);
 	}
@@ -2072,7 +2073,7 @@ bool MoveOnSurface (VesselDef &def, const Catalogue &cat, const std::string &par
 	json e = k.contains ("shape") ? ShapeEntryOf (k) : json ();
 	if (e.is_null () && !k.is_null ())
 		if (const Type *t = cat.Find (Str (k, "type"))) e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
-	if (e.is_null ()) { def = before; if (err) *err = "no entry for \"" + part + "\""; return false; }
+	if (e.is_null ()) { ReplaceDef (def, std::move (before)); if (err) *err = "no entry for \"" + part + "\""; return false; }
 	Reseat (def, part, e);
 	PlaceChildrenImpl (def, part, before);
 	RewireImpl (def, cat, &before);
@@ -2118,10 +2119,10 @@ bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, co
 	nk.erase ("petal");
 	nk.erase ("starter"); // [shape-edit] (edited: no longer a starter as it was)
 	(*pj)["kit"] = nk;
-	if (!FromDoc (doc, def)) { def = before; return fail ("the definition could not be read back"); }
+	if (!FromDoc (doc, def)) { ReplaceDef (def, std::move (before)); return fail ("the definition could not be read back"); }
 	Reseat (def, part, e);
 	PlaceChildrenImpl (def, part, before);
-	if (!AddPetals (def, part, e)) { def = before; return fail ("the fairing's petals could not be made"); }
+	if (!AddPetals (def, part, e)) { ReplaceDef (def, std::move (before)); return fail ("the fairing's petals could not be made"); }
 	RewireImpl (def, cat, &before);
 	return true;
 }

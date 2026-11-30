@@ -344,7 +344,7 @@ bool ForGroup (const std::string &part, const std::function<bool (const std::str
 	for (const std::string &id : kit::SymGroup (h.doc.def, part)) {
 		const vdef::Part *p = h.doc.def.FindPart (id);
 		if (!p || !p->mirrorOf.empty ()) continue; // (a mirror twin follows its source)
-		if (!f (id, err)) { h.doc.def = before; Say (err, true); return false; }
+		if (!f (id, err)) { ReplaceDef (h.doc.def, std::move (before)); Say (err, true); return false; }
 	}
 	Edited ();
 	return true;

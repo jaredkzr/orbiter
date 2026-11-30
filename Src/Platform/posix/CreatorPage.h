@@ -46,6 +46,7 @@ public:
 		std::string cls, dir, title, description, thumbnail; // (dir: its folder, Vessels/<cls>)
 		bool example = false;
 		int errors = 0, warnings = 0;
+		bool draft = false;             // [impl17] unsaved changes autosaved beside it (the hangar offers them back)
 		double full = 0, fuel = 0, dv = 0, twr = 0;
 		int ntanks = 0, nmain = 0, nhover = 0, nrcs = 0, nthrusters = 0, ndocks = 0, nattach = 0;
 	};
