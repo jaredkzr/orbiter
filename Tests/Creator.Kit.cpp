@@ -1496,6 +1496,12 @@ namespace {
 TEST_CASE ("Kestrel: the steps drop bottom up, the boosters first, the upper engine fired by its step", "[impl18]")
 {
 	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel1.def");
+	{ // (no sequence at all: the checks have nothing out of order to say, and do not throw)
+		vdef::VesselDef n = d;
+		n.extra.erase ("sequence");
+		CHECK (stages::DropStepsOutOfOrder (n).empty ());
+		CHECK_NOTHROW (stages::Checks (Staged (n)));
+	}
 	json q = stages::DecouplerSequence (d);
 	REQUIRE (q.size () == 4);
 	d.extra["sequence"] = q;

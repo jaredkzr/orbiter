@@ -1778,6 +1778,7 @@ namespace {
 std::string DropStepsOutOfOrder (const VesselDef &d)
 {
 	auto r = DropRanks (d);
+	if (r.size () < 2) return std::string (); // (no sequence, or one drop: nothing out of order)
 	const json &q = d.extra.at ("sequence");
 	for (size_t i = 1; i < r.size (); i++)
 		if (r[i].second < r[i - 1].second) {

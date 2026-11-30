@@ -2368,6 +2368,30 @@ std::vector<std::string> RemoveOnly (VesselDef &def, const Catalogue &cat, const
 	cm->parent = above, cm->attachNode = aboveNode, cm->attachObj = true;
 	std::vector<std::string> gone = RemovePart (def, cat, part);
 	PlaceChildren (def, above, before);
+	// the steps no longer name what went; a thruster's own pick of a tank that went is the kit's again
+	auto it = def.extra.find ("sequence");
+	if (it != def.extra.end () && it->is_array ())
+		for (json &st : *it) {
+			if (!st.is_object () || !st.contains ("do")) continue;
+			json &dd = st["do"];
+			auto prune = [&](json &e) {
+				if (!e.is_object ()) return;
+				for (const char *op : { "jettison", "ignite", "shutdown" }) {
+					if (!e.contains (op)) continue;
+					json &t = e[op];
+					if (t.is_string () && Has (gone, t.get<std::string> ())) t = json::array ();
+					else if (t.is_array ()) { json k = json::array (); for (const json &x : t) if (!(x.is_string () && Has (gone, x.get<std::string> ()))) k.push_back (x); t = k; }
+				}
+			};
+			if (dd.is_array ()) for (json &e : dd) prune (e); else prune (dd);
+		}
+	for (vdef::Thruster &t : def.thrusters)
+		if (!t.tank.empty () && !def.FindTank (t.tank)) {
+			std::vector<std::string> ed = StrList (t.extra.value ("edited", json ())), keep;
+			for (const std::string &f : ed) if (f != "tank" && f != "feed") keep.push_back (f);
+			if (keep.empty ()) t.extra.erase ("edited"); else t.extra["edited"] = keep;
+			t.tank.clear ();
+		}
 	Rewire (def, cat);
 	return gone;
 }
