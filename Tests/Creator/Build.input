@@ -63,6 +63,35 @@ wait 40
 lua local m1 = ship ():get_propellantmaxmass (ship ():get_propellanthandle (1)); check ("bigger tank", m1 > 1.9 * m0 and m1 < 2.3 * m0, string.format ("store %.0f kg, was %.0f kg", m1, m0))
 lua check ("engine moved", math.abs (tz (12) - z0) > 1.0, string.format ("the engine's thruster at z %.2f, was %.2f (from the CG)", tz (12), z0))
 
+# [impl15] a size clicked in the selected part's panel (the hangar crash: the panel drew on from
+# parts the size change had freed). 3.0 m long, then back to medium; each click keeps the hangar.
+lua m2 = ship ():get_propellantmaxmass (ship ():get_propellanthandle (1))
+click @build.size.30x12
+wait 40
+lua local m3 = ship ():get_propellantmaxmass (ship ():get_propellanthandle (1)); check ("long tank (size row)", m3 > 1.6 * m2 and m3 < 2.4 * m2, string.format ("store %.0f kg, was %.0f kg", m3, m2))
+click @build.size.30x06
+wait 40
+lua local m4 = ship ():get_propellantmaxmass (ship ():get_propellanthandle (1)); check ("medium again (size row)", math.abs (m4 - m2) < 1, string.format ("store %.0f kg, was %.0f kg", m4, m2))
+# (the playtest's second crash: a medium tank made short)
+click @build.size.30x03
+wait 40
+lua local m5 = ship ():get_propellantmaxmass (ship ():get_propellanthandle (1)); check ("short (size row)", m5 < 0.7 * m2, string.format ("store %.0f kg, was %.0f kg", m5, m2))
+click @build.size.30x06
+wait 40
+# the Holds dropdown: hydrogen, then kerosene again (the playtest's first crash came with it open)
+lua function fuel () local s = 0; for i = 0, ship ():get_propellantcount () - 1 do s = s + ship ():get_propellantmaxmass (ship ():get_propellanthandle (i)) end return s end
+lua f0 = fuel ()
+click @build.part.propellant
+wait 5
+click @ui:hydrogen
+wait 40
+lua check ("hydrogen (Holds)", fuel () < 0.5 * f0, string.format ("%.0f kg of propellant, was %.0f kg", fuel (), f0))
+click @build.part.propellant
+wait 5
+click @ui:kerosene
+wait 40
+lua check ("kerosene again (Holds)", math.abs (fuel () - f0) < 1, string.format ("%.0f kg of propellant, was %.0f kg", fuel (), f0))
+
 # four legs in x4 symmetry on the tank's hull
 click @build.tab.parts
 wait 3
