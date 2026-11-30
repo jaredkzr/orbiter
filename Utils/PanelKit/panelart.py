@@ -22,8 +22,14 @@ run time lights live.
                                       reference under the HDRI
 
 Options: --out DIR (default Textures/Panels/Classic), --work DIR (default out/panelart-work), --src DIR (default
-out/panelart-src), --ppm N (default 8), --threads N (default 8 or PANELART_THREADS), --blender PATH.
-PANELART_LOCK names a lock file the Blender run waits on (flock). Run with the asset environment (numpy, scipy,
+out/panelart-src), --ppm N (default 8), --threads N (default: PANELART_THREADS, else all cores but two when no
+Orbiter run holds its lock as the run starts, else 8), --blender PATH. PANELART_LOCK names a lock file the Blender
+run waits on (flock).
+Quick looks: --device gpu (or PANELART_DEVICE=gpu) bakes on the GPU (HIP). A GPU bake is not the CPU's bytes, so
+it never writes the tree: it goes to out/panelart-preview (its own work folder, seeded once from the CPU's), and
+each GPU Blender run waits on the Orbiter lock (the GPU is shared with the Vulkan tests: do not hold that lock
+yourself). What is committed, and verify, are always the CPU's. While iterating: build the sprites that changed
+and run check_atlas.py; verify once, before handing back. Run with the asset environment (numpy, scipy,
 pillow, quicktex): out/assetvenv/bin/python Utils/PanelKit/panelart.py build
 
 Nothing lit is baked: the colour pages are albedo, the only light kept is ray-traced occlusion under an even
@@ -57,6 +63,34 @@ VARIANTS = {'plate_screw': 4, 'dial_flange': 3, 'dial_bezel': 3, 'adi_case': 2, 
 for _c in ('amber', 'red', 'green', 'white', 'blue'): VARIANTS['lamp_%s_on' % _c] = 2
 for _s in ('grey', 'red', 'green', 'amber', 'blue'):
     for _st in ('off', 'lit', 'pressed'): VARIANTS['button_%s_%s' % (_s, _st)] = 2
+
+ORBITER_LOCK = os.environ.get('PANELART_ORBITER_LOCK', '/home/jared/projects/orbiter/out/perf-review/.orbiter.lock')
+
+
+def default_threads():
+    """PANELART_THREADS; else all cores but two when no Orbiter run holds its lock right now, else 8"""
+    if os.environ.get('PANELART_THREADS'): return int(os.environ['PANELART_THREADS'])
+    n = os.cpu_count() or 8
+    try:
+        import fcntl
+        with open(ORBITER_LOCK, 'a') as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); fcntl.flock(f, fcntl.LOCK_UN)
+        return max(8, n - 2)
+    except (OSError, BlockingIOError):
+        return 8
+
+
+def preview_dirs(a):
+    """a GPU build: its own output and work folders, the bakes seeded once from the CPU work folder"""
+    root = os.path.join(ROOT, 'out', 'panelart-preview')
+    if os.path.abspath(a.out) == os.path.abspath(os.path.join(ROOT, 'Textures', 'Panels', 'Classic')): a.out = os.path.join(root, 'Classic')
+    cpu_work = a.work
+    a.work = os.path.join(root, 'work')
+    s_, d_ = os.path.join(cpu_work, 'maps'), os.path.join(a.work, 'maps')
+    if os.path.isdir(s_) and not os.path.isdir(d_): shutil.copytree(s_, d_)
+    os.makedirs(a.work, exist_ok=True)
+    print('PANELART GPU preview: writing to %s (not the tree)' % a.out)
+
 
 GLASS = {'dial_glass', 'adi_glass', 'tape_glass', 'bar_glass', 'readout_glass'}
 ROTATING = ('dial_needle', 'knob_cap', 'adi_bank_pointer')
@@ -126,9 +160,10 @@ def bake(a, names):
     fetch(a)
     cmd = [a.blender, '-b', '--factory-startup', '-t', str(a.threads), '--python', os.path.join(HERE, 'panelart_blender.py'), '--', a.work, str(a.ppm),
            os.path.join(a.src, 'x'), os.path.join(a.src, HDRI)] + jobs_for(names)
+    if a.device == 'gpu': cmd = ['flock', ORBITER_LOCK] + cmd       # (the GPU is shared with the Vulkan tests)
     if os.environ.get('PANELART_LOCK'): cmd = ['flock', os.environ['PANELART_LOCK']] + cmd
     log = os.path.join(a.work, 'bake.log')
-    with open(log, 'w') as f: rc = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, env=dict(os.environ, PANELART_THREADS=str(a.threads)))
+    with open(log, 'w') as f: rc = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, env=dict(os.environ, PANELART_THREADS=str(a.threads), PANELART_DEVICE=a.device))
     txt = open(log, errors='replace').read()
     if rc != 0 or 'PANELART done' not in txt:
         print('\n'.join(txt.splitlines()[-30:]))
@@ -478,7 +513,7 @@ def verify(a):
     roots = []
     for k in (1, 2):
         root = tempfile.mkdtemp(prefix='panelart_verify%d_' % k, dir=a.work)
-        b = argparse.Namespace(**vars(a)); b.out = os.path.join(root, 'out'); b.work = os.path.join(root, 'work'); b.names = []
+        b = argparse.Namespace(**vars(a)); b.out = os.path.join(root, 'out'); b.work = os.path.join(root, 'work'); b.names = []; b.device = 'cpu'
         build(b)
         roots.append(root)
     bad = tol = stale = 0
@@ -566,10 +601,14 @@ def main():
     ap.add_argument('--work', default=os.path.join(ROOT, 'out', 'panelart-work'))
     ap.add_argument('--src', default=os.path.join(ROOT, 'out', 'panelart-src'))
     ap.add_argument('--ppm', type=float, default=8.0)
-    ap.add_argument('--threads', type=int, default=int(os.environ.get('PANELART_THREADS', '8')))
+    ap.add_argument('--threads', type=int, default=None)
+    ap.add_argument('--device', choices=['cpu', 'gpu'], default=os.environ.get('PANELART_DEVICE', 'cpu'))
     ap.add_argument('--blender', default='/snap/bin/blender')
     ap.add_argument('--keep', action='store_true')
     a = ap.parse_args()
+    if a.threads is None: a.threads = default_threads()
+    if a.command == 'verify': a.device = 'cpu'       # (what is committed is the CPU's bytes)
+    if a.device == 'gpu' and a.command in ('build', 'pack', 'preview'): preview_dirs(a)
     os.makedirs(a.work, exist_ok=True)
     {'fetch': fetch, 'build': build, 'pack': pack, 'verify': verify, 'preview': preview}[a.command](a)
 

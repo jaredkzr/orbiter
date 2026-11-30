@@ -50,11 +50,28 @@ WEAR = 1.0                  # the variant's wear (0: as new .. about 1.5: well u
 # ----------------------------------------------------------------------
 # the scene
 
+def cycles_device():
+    """PANELART_DEVICE=gpu: bake on the GPU (HIP) for a quick preview; anything else, or no HIP device: the CPU. A GPU
+    bake is not the CPU's bytes, so panelart.py writes GPU builds to a preview folder, never the tree"""
+    if os.environ.get('PANELART_DEVICE', 'cpu') != 'gpu': return 'CPU'
+    try:
+        p = bpy.context.preferences.addons['cycles'].preferences
+        p.compute_device_type = 'HIP'; p.refresh_devices()
+        gpus = [d for d in p.devices if d.type == 'HIP']
+        for d in p.devices: d.use = d.type == 'HIP'
+        if gpus:
+            print('PANELART device: GPU (%s)' % ', '.join(d.name for d in gpus))
+            return 'GPU'
+    except Exception as e:
+        print('PANELART device: no GPU (%s)' % e)
+    print('PANELART device: CPU (no HIP device)')
+    return 'CPU'
+
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scn = bpy.context.scene
     scn.render.engine = 'CYCLES'
-    scn.cycles.device = 'CPU'
+    scn.cycles.device = cycles_device()
     scn.cycles.samples = SAMPLES
     scn.cycles.seed = 1
     scn.cycles.use_animated_seed = False
@@ -683,10 +700,10 @@ def s_knob_cap(m):
 
 def s_lever_slot(m):
     # a trim plate with the slot down its middle (its rounded ends inside the fixed margins)
-    obj(sweep(lambda d: rrect_loop(11.4, 47.4, 1.6, d, 8), [(0.0, 0.0), (0.0, 0.7), (0.45, 1.15), (3.9, 1.15), (4.1, 0.95), (4.1, -1.5)]), 'trim', m['anod_soft'], smooth=30)
+    obj(sweep(lambda d: rrect_loop(11.4, 47.4, 1.6, d, 8), [(0.0, 0.0), (0.0, 0.7), (0.45, 1.15), (3.9, 1.15), (4.1, 0.95), (4.1, -6.0)]), 'trim', m['anod_soft'], smooth=30)
     obj(sweep(lambda d: rrect_loop(11.4, 47.4, 1.6, d, 8), [(0.02, 0.72), (0.45, 1.165)]), 'trim_chamfer', m['chamfer'], smooth=30)
     bm = bmesh.new()
-    bm.faces.new([bm.verts.new((x, y, -1.2)) for x, y in rrect_loop(11.4, 47.4, 1.6, 4.05, 8)])
+    bm.faces.new([bm.verts.new((x, y, -6.0)) for x, y in rrect_loop(11.4, 47.4, 1.6, 4.05, 8)])       # (a deep slot: dark by its own occlusion)
     obj(bm, 'slot', m['well'], smooth=None)
 
 def s_lever_handle(m):
