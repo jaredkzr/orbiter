@@ -1,0 +1,23 @@
+// [m2a] The kit lander, written by hand (design 5, M2a): the crew pod on a 2.0 m, 4 m hydrogen tank,
+// the hydrogen landing engine under it (throttles down to a tenth), four small landing legs on the
+// tank's aft skirt. Each part names only its kit type and size and where it hangs; vessel.def is
+// made from it by Save's copy of the kit's values (Creator.Kit). Scenario.KitLanderTest lands it on
+// the Moon.
+{
+  "format": 1,
+  "class": "KitLander",
+  "meta": {
+    "title": "Kit lander",
+    "description": "A crew pod over a 2.0 m hydrogen tank and the hydrogen landing engine, on four small landing legs.",
+    "author": "Tests/Kit/KitLander/hand.def"
+  },
+  "parts": [
+    { "id": "tank", "kit": { "type": "Stock/tank", "size": "20x04", "look": "insulated" } },
+    { "id": "engine", "attach": { "to": "tank", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/engine_h2_land", "size": "13" } },
+    { "id": "pod", "attach": { "to": "tank", "node": "fwd", "at": "aft" }, "kit": { "type": "Stock/pod", "size": "20" } },
+    { "id": "leg1", "attach": { "to": "tank", "surface": { "pos": [0.70711, 0.70711, 0.75], "normal": [0.707107, 0.707107, 0] } }, "kit": { "type": "Stock/leg", "size": "s", "sym": "legs" } },
+    { "id": "leg2", "attach": { "to": "tank", "surface": { "pos": [-0.70711, 0.70711, 0.75], "normal": [-0.707107, 0.707107, 0] } }, "kit": { "type": "Stock/leg", "size": "s", "sym": "legs" } },
+    { "id": "leg3", "attach": { "to": "tank", "surface": { "pos": [-0.70711, -0.70711, 0.75], "normal": [-0.707107, -0.707107, 0] } }, "kit": { "type": "Stock/leg", "size": "s", "sym": "legs" } },
+    { "id": "leg4", "attach": { "to": "tank", "surface": { "pos": [0.70711, -0.70711, 0.75], "normal": [0.707107, -0.707107, 0] } }, "kit": { "type": "Stock/leg", "size": "s", "sym": "legs" } }
+  ]
+}

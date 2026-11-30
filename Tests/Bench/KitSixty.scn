@@ -1,0 +1,29 @@
+BEGIN_DESC
+Benchmark (design 5, M2a): the 60-part kit ship (Tests/Kit/KitSixty, ~559 000 triangles) parked at the Cape, the camera circling it near (2.5 sizes), then far (12 sizes) (Script Bench/kit_sixty).
+END_DESC
+
+BEGIN_ENVIRONMENT
+  Script Bench/kit_sixty
+  System Sol
+  Date MJD 51982.6685767396
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship K
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET K
+  MODE Extern
+  POS 2.5 3.0 0.3
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+K:KitSixty
+  STATUS Landed Earth
+  POS -80.6756450 28.5225700
+  HEADING 153.89
+END
+END_SHIPS

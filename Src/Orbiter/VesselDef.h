@@ -196,6 +196,7 @@ struct Thruster {
 	double isp = 0.0;                // vacuum Isp [m/s]
 	std::optional<double> ispRef;    // Isp at pRef [m/s] (pressure-dependent thrust and Isp)
 	double pRef = 101.4e3;           // [Pa]
+	double minLevel = 0.0;           // [m2a] the lowest level it runs at once lit (0..1; 0: any)
 	std::string tank;                // tank id ("" none)
 	std::vector<Exhaust> exhausts;
 	std::vector<Stream> streams;

@@ -1038,3 +1038,109 @@ TEST_CASE ("The guide's steps follow the ship", "[guided]")
 	CHECK (st[0].where == guide::SYSTEMS);
 	CHECK (st[guide::Current (st)].id == "engines");
 }
+
+// [m2a] The kit's first ships written by hand (design 5, M2a: a rocket, a lander and a spaceplane's
+// fittings): Tests/Kit/<ship>/hand.def names each part's kit type and size (or a shape's
+// parameters) and where it hangs, nothing else of it; Save's copy of the kit's values fills them in.
+// The result must equal the committed vessel.def the scenario tests fly (CREATOR_KIT_SHIPS=write
+// writes them again, and prints each ship's figures).
+TEST_CASE ("The hand-written kit ships are what Save makes of them", "[m2a]")
+{
+	const kit::Catalogue &c = Cat ();
+	const char *mode = getenv ("CREATOR_KIT_SHIPS");
+	bool write = mode && std::string (mode) == "write";
+	for (const char *ship : { "KitRocket", "KitRocket/S1", "KitRocket/S2", "KitLander", "KitPlane", "KitSixty" }) {
+		INFO (ship);
+		std::string dir = std::string (SOURCE_DIR) + "/Tests/Kit/" + ship;
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (dir + "/hand.def", d, f));
+		std::vector<std::string> notes;
+		CHECK (kit::CopyKitValues (d, c, &notes) > 0);
+		for (auto &n : notes) WARN (n);
+		CHECK (notes.empty ());
+		// a ship Orbiter takes: no errors
+		std::vector<vdef::Finding> v;
+		vdef::Validate (d, v);
+		for (auto &x : v) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+		if (write) {
+			// (the header: hand.def's comment, then where the file comes from)
+			std::ifstream in (dir + "/hand.def");
+			std::string head, line;
+			while (std::getline (in, line) && line.rfind ("//", 0) == 0) head += line + "\n";
+			head += "// (vessel.def: hand.def with the kit's values copied in by Save; do not edit, write it again:\n"
+				"// CREATOR_KIT_SHIPS=write Creator.Kit \"[m2a]\")\n";
+			std::ofstream (dir + "/vessel.def") << head << vdef::Write (d);
+			vdef::MassProps mp = vdef::ComputeMassProps (d);
+			double fuel = 0, thrust = 0;
+			for (const vdef::Tank &t : d.tanks) fuel += t.capacity * t.initial;
+			for (const vdef::Thruster &t : d.thrusters) if (t.dir[2] > 0.9) thrust += t.thrust;
+			printf ("%s: %zu parts, dry %.0f kg, propellant %.0f kg, main thrust %.0f kN, TWR full %.2f, cg [%.2f %.2f %.2f], size %.1f\n",
+				ship, d.parts.size (), mp.mass, fuel, thrust / 1e3, thrust / ((mp.mass + fuel) * 9.80665), mp.cg[0], mp.cg[1], mp.cg[2], d.size.value_or (0));
+			for (const auto &s : d.gear.sets) {
+				printf ("   gear set %s:", s.id.c_str ());
+				for (const auto &p : s.points) printf (" [%.2f %.2f %.2f]", p.pos[0], p.pos[1], p.pos[2]);
+				printf ("\n");
+			}
+			if (partsaero::Uses (d, &c)) {
+				auto b = partsaero::Check (d);
+				printf ("   balance: cg %.2f, pitch np %.2f margin %.2f m (%.1f %%), yaw %.1f %%: %s\n", b.cg, b.pitch.np, b.pitch.margin, 100 * b.pitch.share, 100 * b.yaw.share, b.state.c_str ());
+			}
+		} else {
+			vdef::VesselDef g;
+			std::vector<vdef::Finding> gf;
+			REQUIRE (vdef::ParseFile (dir + "/vessel.def", g, gf));
+			RequireEqual (d, g);
+		}
+	}
+}
+
+// [m2a] The side decoupler takes a solid booster on its side node (design 5, M2a with the propulsion
+// parts): on a core tank's skin, its outer "side" node is free; the solid's own "side" node (a
+// different size: a side node is no ring) meets it, by itself (Suggest, as Build places a part in
+// hand) and by a click on the node (the node left to the model, as Build's snap does). The booster
+// stands beside the core, its axis along the core's, the two side nodes together.
+TEST_CASE ("A solid booster goes on a side decoupler's side node", "[m2a]")
+{
+	const kit::Catalogue &c = Cat ();
+	REQUIRE (c.Find ("Stock/solid"));
+	REQUIRE (c.Find ("Stock/decoupler_side"));
+	for (int byClick = 0; byClick < 2; byClick++) {
+		INFO ((byClick ? "by a click on the node" : "by itself"));
+		vdef::VesselDef d;
+		d.className = "SideBooster";
+		std::string err;
+		REQUIRE (kit::AddPart (d, c, { "Stock/tank", "30x06", "", "core" }, kit::Attach (), &err) == "core");
+		kit::Attach a;
+		a.mode = kit::Attach::SURFACE, a.parent = "core", a.pos = Vec3{ 1.517, 0, 3 }, a.normal = Vec3{ 1, 0, 0 };
+		REQUIRE (kit::AddPart (d, c, { "Stock/decoupler_side", "", "", "sep" }, a, &err) == "sep");
+		bool free = false;
+		for (const kit::FreeNode &f : kit::FreeNodes (d, c)) if (f.part == "sep" && f.node == "side") free = f.kind == "side";
+		CHECK (free);
+		kit::NewPart np{ "Stock/solid", "13x05", "", "booster" };
+		kit::Attach at;
+		if (byClick) at.mode = kit::Attach::NODE, at.parent = "sep", at.parentNode = "side";
+		else {
+			REQUIRE (kit::Suggest (d, c, np, at));
+			CHECK (at.parent == "sep");
+			CHECK (at.parentNode == "side");
+			CHECK (at.node == "side");
+		}
+		REQUIRE (kit::AddPart (d, c, np, at, &err) == "booster");
+		const vdef::Part *b = d.FindPart ("booster");
+		REQUIRE (b);
+		CHECK (b->attachAt == "side");
+		vdef::Placement pl = vdef::PlacementOf (d, *b);
+		Vec3 axis = pl.ApplyDir (Vec3{ 0, 0, 1 });
+		CHECK_THAT (axis[2], WithinAbs (1.0, 1e-6));   // along the core
+		Vec3 mid = pl.Apply (Vec3{ 0, 0, 2.6 });       // its side node's height, on its axis
+		CHECK_THAT (mid[2], WithinAbs (3.0, 1e-3));
+		CHECK_THAT (mid[0], WithinAbs (1.517 + 0.226 + 0.65, 1e-3));
+		// Save's copy of it: the same ship
+		vdef::VesselDef r;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::Parse (vdef::Write (d), r, f));
+		kit::CopyKitValues (r, c);
+		RequireEqual (r, d);
+	}
+}

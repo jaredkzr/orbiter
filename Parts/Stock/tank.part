@@ -52,7 +52,6 @@
       ],
       "volumes": { "tank": 17.142 },
       "tris": { "painted": 9730, "roll": 9746, "insulated": 9724 },
-      "trisLod1": { "painted": 2140, "roll": 2156, "insulated": 2134 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -64,7 +63,7 @@
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 7.069 },
       "structure": { "loadFactor": 6 },
-      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
     },
     {
       "id": "30x06",
@@ -97,7 +96,6 @@
       ],
       "volumes": { "tank": 37.515 },
       "tris": { "painted": 10142, "roll": 10158, "insulated": 10136 },
-      "trisLod1": { "painted": 2172, "roll": 2188, "insulated": 2166 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -109,7 +107,7 @@
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 7.069 },
       "structure": { "loadFactor": 6 },
-      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
     },
     {
       "id": "30x12",
@@ -142,7 +140,6 @@
       ],
       "volumes": { "tank": 78.262 },
       "tris": { "painted": 11164, "roll": 11180, "insulated": 11158 },
-      "trisLod1": { "painted": 2269, "roll": 2285, "insulated": 2263 },
       "groups": {
         "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
         "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
@@ -154,7 +151,271 @@
       "inertia": "auto",
       "drag": { "cw": 0.5, "area": 7.069 },
       "structure": { "loadFactor": 6 },
-      "perLook": ["mesh", "picture", "tris", "trisLod1", "groups", "mass", "massRule"]
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
+    },
+    {
+      "id": "20x02",
+      "title": "2.0 m, short",
+      "diameter": 2,
+      "length": 2,
+      "mesh": { "painted": "Kit/Stock/tank_20x02_p", "roll": "Kit/Stock/tank_20x02_r", "insulated": "Kit/Stock/tank_20x02_i" },
+      "picture": { "painted": "tank_20x02_p.jpg", "roll": "tank_20x02_r.jpg", "insulated": "tank_20x02_i.jpg" },
+      "nodes": [
+        {
+          "id": "aft",
+          "kind": "stack",
+          "pos": [0, 0, 0],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 2
+        },
+        {
+          "id": "fwd",
+          "kind": "stack",
+          "pos": [0, 0, 2],
+          "dir": [0, 0, 1],
+          "up": [0, 1, 0],
+          "size": 2
+        }
+      ],
+      "hulls": [
+        [[1.0127, 0, 0], [0.9782, 0.2621, 0], [0.877, 0.5063, 0], [0.7161, 0.7161, 0], [0.5063, 0.877, 0], [0.2621, 0.9782, 0], [0, 1.0127, 0], [-0.2621, 0.9782, 0], [-0.5063, 0.877, 0], [-0.7161, 0.7161, 0], [-0.877, 0.5063, 0], [-0.9782, 0.2621, 0], [-1.0127, 0, 0], [-0.9782, -0.2621, 0], [-0.877, -0.5063, 0], [-0.7161, -0.7161, 0], [-0.5063, -0.877, 0], [-0.2621, -0.9782, 0], [0, -1.0127, 0], [0.2621, -0.9782, 0], [0.5063, -0.877, 0], [0.7161, -0.7161, 0], [0.877, -0.5063, 0], [0.9782, -0.2621, 0], [1.0127, 0, 2], [0.9782, 0.2621, 2], [0.877, 0.5063, 2], [0.7161, 0.7161, 2], [0.5063, 0.877, 2], [0.2621, 0.9782, 2], [0, 1.0127, 2], [-0.2621, 0.9782, 2], [-0.5063, 0.877, 2], [-0.7161, 0.7161, 2], [-0.877, 0.5063, 2], [-0.9782, 0.2621, 2], [-1.0127, 0, 2], [-0.9782, -0.2621, 2], [-0.877, -0.5063, 2], [-0.7161, -0.7161, 2], [-0.5063, -0.877, 2], [-0.2621, -0.9782, 2], [0, -1.0127, 2], [0.2621, -0.9782, 2], [0.5063, -0.877, 2], [0.7161, -0.7161, 2], [0.877, -0.5063, 2], [0.9782, -0.2621, 2]],
+        [[-0.088, 0.95, 0.24], [-0.088, 0.95, 1.76], [-0.088, 1.052, 0.24], [-0.088, 1.052, 1.76], [0.088, 0.95, 0.24], [0.088, 0.95, 1.76], [0.088, 1.052, 0.24], [0.088, 1.052, 1.76]]
+      ],
+      "volumes": { "tank": 4.65 },
+      "tris": { "painted": 9624, "roll": 9644, "insulated": 9618 },
+      "groups": {
+        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
+        "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
+        "insulated": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"]
+      },
+      "mass": { "painted": 210, "roll": 210, "insulated": 260 },
+      "massRule": { "painted": "wall area 19.8 m2 x 10 kg/m2 + 4 % fittings", "roll": "wall area 19.8 m2 x 10 kg/m2 + 4 % fittings", "insulated": "wall area 19.8 m2 x 12.5 (foam) kg/m2 + 4 % fittings" },
+      "cg": [0, 0, 1],
+      "inertia": "auto",
+      "drag": { "cw": 0.5, "area": 3.142 },
+      "structure": { "loadFactor": 6 },
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
+    },
+    {
+      "id": "20x04",
+      "title": "2.0 m, medium",
+      "diameter": 2,
+      "length": 4,
+      "mesh": { "painted": "Kit/Stock/tank_20x04_p", "roll": "Kit/Stock/tank_20x04_r", "insulated": "Kit/Stock/tank_20x04_i" },
+      "picture": { "painted": "tank_20x04_p.jpg", "roll": "tank_20x04_r.jpg", "insulated": "tank_20x04_i.jpg" },
+      "nodes": [
+        {
+          "id": "aft",
+          "kind": "stack",
+          "pos": [0, 0, 0],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 2
+        },
+        {
+          "id": "fwd",
+          "kind": "stack",
+          "pos": [0, 0, 4],
+          "dir": [0, 0, 1],
+          "up": [0, 1, 0],
+          "size": 2
+        }
+      ],
+      "hulls": [
+        [[1.0127, 0, 0], [0.9782, 0.2621, 0], [0.877, 0.5063, 0], [0.7161, 0.7161, 0], [0.5063, 0.877, 0], [0.2621, 0.9782, 0], [0, 1.0127, 0], [-0.2621, 0.9782, 0], [-0.5063, 0.877, 0], [-0.7161, 0.7161, 0], [-0.877, 0.5063, 0], [-0.9782, 0.2621, 0], [-1.0127, 0, 0], [-0.9782, -0.2621, 0], [-0.877, -0.5063, 0], [-0.7161, -0.7161, 0], [-0.5063, -0.877, 0], [-0.2621, -0.9782, 0], [0, -1.0127, 0], [0.2621, -0.9782, 0], [0.5063, -0.877, 0], [0.7161, -0.7161, 0], [0.877, -0.5063, 0], [0.9782, -0.2621, 0], [1.0127, 0, 4], [0.9782, 0.2621, 4], [0.877, 0.5063, 4], [0.7161, 0.7161, 4], [0.5063, 0.877, 4], [0.2621, 0.9782, 4], [0, 1.0127, 4], [-0.2621, 0.9782, 4], [-0.5063, 0.877, 4], [-0.7161, 0.7161, 4], [-0.877, 0.5063, 4], [-0.9782, 0.2621, 4], [-1.0127, 0, 4], [-0.9782, -0.2621, 4], [-0.877, -0.5063, 4], [-0.7161, -0.7161, 4], [-0.5063, -0.877, 4], [-0.2621, -0.9782, 4], [0, -1.0127, 4], [0.2621, -0.9782, 4], [0.5063, -0.877, 4], [0.7161, -0.7161, 4], [0.877, -0.5063, 4], [0.9782, -0.2621, 4]],
+        [[-0.088, 0.95, 0.24], [-0.088, 0.95, 3.76], [-0.088, 1.052, 0.24], [-0.088, 1.052, 3.76], [0.088, 0.95, 0.24], [0.088, 0.95, 3.76], [0.088, 1.052, 0.24], [0.088, 1.052, 3.76]]
+      ],
+      "volumes": { "tank": 10.585 },
+      "tris": { "painted": 10036, "roll": 10056, "insulated": 10030 },
+      "groups": {
+        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
+        "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
+        "insulated": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"]
+      },
+      "mass": { "painted": 340, "roll": 340, "insulated": 420 },
+      "massRule": { "painted": "wall area 32.4 m2 x 10 kg/m2 + 4 % fittings", "roll": "wall area 32.4 m2 x 10 kg/m2 + 4 % fittings", "insulated": "wall area 32.4 m2 x 12.5 (foam) kg/m2 + 4 % fittings" },
+      "cg": [0, 0, 2],
+      "inertia": "auto",
+      "drag": { "cw": 0.5, "area": 3.142 },
+      "structure": { "loadFactor": 6 },
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
+    },
+    {
+      "id": "20x08",
+      "title": "2.0 m, long",
+      "diameter": 2,
+      "length": 8,
+      "mesh": { "painted": "Kit/Stock/tank_20x08_p", "roll": "Kit/Stock/tank_20x08_r", "insulated": "Kit/Stock/tank_20x08_i" },
+      "picture": { "painted": "tank_20x08_p.jpg", "roll": "tank_20x08_r.jpg", "insulated": "tank_20x08_i.jpg" },
+      "nodes": [
+        {
+          "id": "aft",
+          "kind": "stack",
+          "pos": [0, 0, 0],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 2
+        },
+        {
+          "id": "fwd",
+          "kind": "stack",
+          "pos": [0, 0, 8],
+          "dir": [0, 0, 1],
+          "up": [0, 1, 0],
+          "size": 2
+        }
+      ],
+      "hulls": [
+        [[1.0127, 0, 0], [0.9782, 0.2621, 0], [0.877, 0.5063, 0], [0.7161, 0.7161, 0], [0.5063, 0.877, 0], [0.2621, 0.9782, 0], [0, 1.0127, 0], [-0.2621, 0.9782, 0], [-0.5063, 0.877, 0], [-0.7161, 0.7161, 0], [-0.877, 0.5063, 0], [-0.9782, 0.2621, 0], [-1.0127, 0, 0], [-0.9782, -0.2621, 0], [-0.877, -0.5063, 0], [-0.7161, -0.7161, 0], [-0.5063, -0.877, 0], [-0.2621, -0.9782, 0], [0, -1.0127, 0], [0.2621, -0.9782, 0], [0.5063, -0.877, 0], [0.7161, -0.7161, 0], [0.877, -0.5063, 0], [0.9782, -0.2621, 0], [1.0127, 0, 8], [0.9782, 0.2621, 8], [0.877, 0.5063, 8], [0.7161, 0.7161, 8], [0.5063, 0.877, 8], [0.2621, 0.9782, 8], [0, 1.0127, 8], [-0.2621, 0.9782, 8], [-0.5063, 0.877, 8], [-0.7161, 0.7161, 8], [-0.877, 0.5063, 8], [-0.9782, 0.2621, 8], [-1.0127, 0, 8], [-0.9782, -0.2621, 8], [-0.877, -0.5063, 8], [-0.7161, -0.7161, 8], [-0.5063, -0.877, 8], [-0.2621, -0.9782, 8], [0, -1.0127, 8], [0.2621, -0.9782, 8], [0.5063, -0.877, 8], [0.7161, -0.7161, 8], [0.877, -0.5063, 8], [0.9782, -0.2621, 8]],
+        [[-0.088, 0.95, 0.24], [-0.088, 0.95, 7.76], [-0.088, 1.052, 0.24], [-0.088, 1.052, 7.76], [0.088, 0.95, 0.24], [0.088, 0.95, 7.76], [0.088, 1.052, 0.24], [0.088, 1.052, 7.76]]
+      ],
+      "volumes": { "tank": 22.454 },
+      "tris": { "painted": 10858, "roll": 10878, "insulated": 10852 },
+      "groups": {
+        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
+        "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
+        "insulated": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"]
+      },
+      "mass": { "painted": 600, "roll": 600, "insulated": 750 },
+      "massRule": { "painted": "wall area 57.5 m2 x 10 kg/m2 + 4 % fittings", "roll": "wall area 57.5 m2 x 10 kg/m2 + 4 % fittings", "insulated": "wall area 57.5 m2 x 12.5 (foam) kg/m2 + 4 % fittings" },
+      "cg": [0, 0, 4],
+      "inertia": "auto",
+      "drag": { "cw": 0.5, "area": 3.142 },
+      "structure": { "loadFactor": 6 },
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
+    },
+    {
+      "id": "13x01",
+      "title": "1.3 m, short",
+      "diameter": 1.3,
+      "length": 1.3,
+      "mesh": { "painted": "Kit/Stock/tank_13x01_p", "roll": "Kit/Stock/tank_13x01_r", "insulated": "Kit/Stock/tank_13x01_i" },
+      "picture": { "painted": "tank_13x01_p.jpg", "roll": "tank_13x01_r.jpg", "insulated": "tank_13x01_i.jpg" },
+      "nodes": [
+        {
+          "id": "aft",
+          "kind": "stack",
+          "pos": [0, 0, 0],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 1.3
+        },
+        {
+          "id": "fwd",
+          "kind": "stack",
+          "pos": [0, 0, 1.3],
+          "dir": [0, 0, 1],
+          "up": [0, 1, 0],
+          "size": 1.3
+        }
+      ],
+      "hulls": [
+        [[0.6596, 0, 0], [0.6372, 0.1707, 0], [0.5713, 0.3298, 0], [0.4664, 0.4664, 0], [0.3298, 0.5713, 0], [0.1707, 0.6372, 0], [0, 0.6596, 0], [-0.1707, 0.6372, 0], [-0.3298, 0.5713, 0], [-0.4664, 0.4664, 0], [-0.5713, 0.3298, 0], [-0.6372, 0.1707, 0], [-0.6596, 0, 0], [-0.6372, -0.1707, 0], [-0.5713, -0.3298, 0], [-0.4664, -0.4664, 0], [-0.3298, -0.5713, 0], [-0.1707, -0.6372, 0], [0, -0.6596, 0], [0.1707, -0.6372, 0], [0.3298, -0.5713, 0], [0.4664, -0.4664, 0], [0.5713, -0.3298, 0], [0.6372, -0.1707, 0], [0.6596, 0, 1.3], [0.6372, 0.1707, 1.3], [0.5713, 0.3298, 1.3], [0.4664, 0.4664, 1.3], [0.3298, 0.5713, 1.3], [0.1707, 0.6372, 1.3], [0, 0.6596, 1.3], [-0.1707, 0.6372, 1.3], [-0.3298, 0.5713, 1.3], [-0.4664, 0.4664, 1.3], [-0.5713, 0.3298, 1.3], [-0.6372, 0.1707, 1.3], [-0.6596, 0, 1.3], [-0.6372, -0.1707, 1.3], [-0.5713, -0.3298, 1.3], [-0.4664, -0.4664, 1.3], [-0.3298, -0.5713, 1.3], [-0.1707, -0.6372, 1.3], [0, -0.6596, 1.3], [0.1707, -0.6372, 1.3], [0.3298, -0.5713, 1.3], [0.4664, -0.4664, 1.3], [0.5713, -0.3298, 1.3], [0.6372, -0.1707, 1.3]],
+        [[-0.0682, 0.6, 0.186], [-0.0682, 0.6, 1.114], [-0.0682, 0.6903, 0.186], [-0.0682, 0.6903, 1.114], [0.0682, 0.6, 0.186], [0.0682, 0.6, 1.114], [0.0682, 0.6903, 0.186], [0.0682, 0.6903, 1.114]]
+      ],
+      "volumes": { "tank": 1.141 },
+      "tris": { "painted": 7870, "roll": 7894, "insulated": 7862 },
+      "groups": {
+        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
+        "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
+        "insulated": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"]
+      },
+      "mass": { "painted": 60, "roll": 60, "insulated": 80 },
+      "massRule": { "painted": "wall area 8.4 m2 x 7 kg/m2 + 4 % fittings", "roll": "wall area 8.4 m2 x 7 kg/m2 + 4 % fittings", "insulated": "wall area 8.4 m2 x 9.5 (foam) kg/m2 + 4 % fittings" },
+      "cg": [0, 0, 0.65],
+      "inertia": "auto",
+      "drag": { "cw": 0.5, "area": 1.327 },
+      "structure": { "loadFactor": 6 },
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
+    },
+    {
+      "id": "13x03",
+      "title": "1.3 m, medium",
+      "diameter": 1.3,
+      "length": 2.6,
+      "mesh": { "painted": "Kit/Stock/tank_13x03_p", "roll": "Kit/Stock/tank_13x03_r", "insulated": "Kit/Stock/tank_13x03_i" },
+      "picture": { "painted": "tank_13x03_p.jpg", "roll": "tank_13x03_r.jpg", "insulated": "tank_13x03_i.jpg" },
+      "nodes": [
+        {
+          "id": "aft",
+          "kind": "stack",
+          "pos": [0, 0, 0],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 1.3
+        },
+        {
+          "id": "fwd",
+          "kind": "stack",
+          "pos": [0, 0, 2.6],
+          "dir": [0, 0, 1],
+          "up": [0, 1, 0],
+          "size": 1.3
+        }
+      ],
+      "hulls": [
+        [[0.6596, 0, 0], [0.6372, 0.1707, 0], [0.5713, 0.3298, 0], [0.4664, 0.4664, 0], [0.3298, 0.5713, 0], [0.1707, 0.6372, 0], [0, 0.6596, 0], [-0.1707, 0.6372, 0], [-0.3298, 0.5713, 0], [-0.4664, 0.4664, 0], [-0.5713, 0.3298, 0], [-0.6372, 0.1707, 0], [-0.6596, 0, 0], [-0.6372, -0.1707, 0], [-0.5713, -0.3298, 0], [-0.4664, -0.4664, 0], [-0.3298, -0.5713, 0], [-0.1707, -0.6372, 0], [0, -0.6596, 0], [0.1707, -0.6372, 0], [0.3298, -0.5713, 0], [0.4664, -0.4664, 0], [0.5713, -0.3298, 0], [0.6372, -0.1707, 0], [0.6596, 0, 2.6], [0.6372, 0.1707, 2.6], [0.5713, 0.3298, 2.6], [0.4664, 0.4664, 2.6], [0.3298, 0.5713, 2.6], [0.1707, 0.6372, 2.6], [0, 0.6596, 2.6], [-0.1707, 0.6372, 2.6], [-0.3298, 0.5713, 2.6], [-0.4664, 0.4664, 2.6], [-0.5713, 0.3298, 2.6], [-0.6372, 0.1707, 2.6], [-0.6596, 0, 2.6], [-0.6372, -0.1707, 2.6], [-0.5713, -0.3298, 2.6], [-0.4664, -0.4664, 2.6], [-0.3298, -0.5713, 2.6], [-0.1707, -0.6372, 2.6], [0, -0.6596, 2.6], [0.1707, -0.6372, 2.6], [0.3298, -0.5713, 2.6], [0.4664, -0.4664, 2.6], [0.5713, -0.3298, 2.6], [0.6372, -0.1707, 2.6]],
+        [[-0.0682, 0.6, 0.186], [-0.0682, 0.6, 2.414], [-0.0682, 0.6903, 0.186], [-0.0682, 0.6903, 2.414], [0.0682, 0.6, 0.186], [0.0682, 0.6, 2.414], [0.0682, 0.6903, 0.186], [0.0682, 0.6903, 2.414]]
+      ],
+      "volumes": { "tank": 2.726 },
+      "tris": { "painted": 8082, "roll": 8106, "insulated": 8074 },
+      "groups": {
+        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
+        "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
+        "insulated": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"]
+      },
+      "mass": { "painted": 100, "roll": 100, "insulated": 140 },
+      "massRule": { "painted": "wall area 13.7 m2 x 7 kg/m2 + 4 % fittings", "roll": "wall area 13.7 m2 x 7 kg/m2 + 4 % fittings", "insulated": "wall area 13.7 m2 x 9.5 (foam) kg/m2 + 4 % fittings" },
+      "cg": [0, 0, 1.3],
+      "inertia": "auto",
+      "drag": { "cw": 0.5, "area": 1.327 },
+      "structure": { "loadFactor": 6 },
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
+    },
+    {
+      "id": "13x05",
+      "title": "1.3 m, long",
+      "diameter": 1.3,
+      "length": 5.2,
+      "mesh": { "painted": "Kit/Stock/tank_13x05_p", "roll": "Kit/Stock/tank_13x05_r", "insulated": "Kit/Stock/tank_13x05_i" },
+      "picture": { "painted": "tank_13x05_p.jpg", "roll": "tank_13x05_r.jpg", "insulated": "tank_13x05_i.jpg" },
+      "nodes": [
+        {
+          "id": "aft",
+          "kind": "stack",
+          "pos": [0, 0, 0],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 1.3
+        },
+        {
+          "id": "fwd",
+          "kind": "stack",
+          "pos": [0, 0, 5.2],
+          "dir": [0, 0, 1],
+          "up": [0, 1, 0],
+          "size": 1.3
+        }
+      ],
+      "hulls": [
+        [[0.6596, 0, 0], [0.6372, 0.1707, 0], [0.5713, 0.3298, 0], [0.4664, 0.4664, 0], [0.3298, 0.5713, 0], [0.1707, 0.6372, 0], [0, 0.6596, 0], [-0.1707, 0.6372, 0], [-0.3298, 0.5713, 0], [-0.4664, 0.4664, 0], [-0.5713, 0.3298, 0], [-0.6372, 0.1707, 0], [-0.6596, 0, 0], [-0.6372, -0.1707, 0], [-0.5713, -0.3298, 0], [-0.4664, -0.4664, 0], [-0.3298, -0.5713, 0], [-0.1707, -0.6372, 0], [0, -0.6596, 0], [0.1707, -0.6372, 0], [0.3298, -0.5713, 0], [0.4664, -0.4664, 0], [0.5713, -0.3298, 0], [0.6372, -0.1707, 0], [0.6596, 0, 5.2], [0.6372, 0.1707, 5.2], [0.5713, 0.3298, 5.2], [0.4664, 0.4664, 5.2], [0.3298, 0.5713, 5.2], [0.1707, 0.6372, 5.2], [0, 0.6596, 5.2], [-0.1707, 0.6372, 5.2], [-0.3298, 0.5713, 5.2], [-0.4664, 0.4664, 5.2], [-0.5713, 0.3298, 5.2], [-0.6372, 0.1707, 5.2], [-0.6596, 0, 5.2], [-0.6372, -0.1707, 5.2], [-0.5713, -0.3298, 5.2], [-0.4664, -0.4664, 5.2], [-0.3298, -0.5713, 5.2], [-0.1707, -0.6372, 5.2], [0, -0.6596, 5.2], [0.1707, -0.6372, 5.2], [0.3298, -0.5713, 5.2], [0.4664, -0.4664, 5.2], [0.5713, -0.3298, 5.2], [0.6372, -0.1707, 5.2]],
+        [[-0.0682, 0.6, 0.186], [-0.0682, 0.6, 5.014], [-0.0682, 0.6903, 0.186], [-0.0682, 0.6903, 5.014], [0.0682, 0.6, 0.186], [0.0682, 0.6, 5.014], [0.0682, 0.6903, 0.186], [0.0682, 0.6903, 5.014]]
+      ],
+      "volumes": { "tank": 5.897 },
+      "tris": { "painted": 8604, "roll": 8628, "insulated": 8596 },
+      "groups": {
+        "painted": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"],
+        "roll": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "skirts", "straps", "decals"],
+        "insulated": ["antenna", "barrel", "domes", "door_bolts", "doors", "fairing_blisters", "fairings", "fitting_bolts", "fittings", "line_clamps", "lines", "ports", "raceway", "ring_bolts", "rings", "skirt_inside", "skirts", "straps", "decals"]
+      },
+      "mass": { "painted": 180, "roll": 180, "insulated": 240 },
+      "massRule": { "painted": "wall area 24.3 m2 x 7 kg/m2 + 4 % fittings", "roll": "wall area 24.3 m2 x 7 kg/m2 + 4 % fittings", "insulated": "wall area 24.3 m2 x 9.5 (foam) kg/m2 + 4 % fittings" },
+      "cg": [0, 0, 2.6],
+      "inertia": "auto",
+      "drag": { "cw": 0.5, "area": 1.327 },
+      "structure": { "loadFactor": 6 },
+      "perLook": ["mesh", "picture", "tris", "groups", "mass", "massRule"]
     }
   ]
 }

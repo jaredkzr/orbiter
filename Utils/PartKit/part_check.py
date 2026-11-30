@@ -8,7 +8,7 @@
     part_check.py [all | <type> ...] [--root DIR] [-v]
 
 Fails (exit 1) when, for any size and look of a part type:
-  - a mesh or its _lod1 is missing, a group has more than 65 000 vertices, the mesh is over its class's
+  - a mesh is missing (or the _lod1 its part file counts, trisLod1: written only by build --lod1), a group has more than 65 000 vertices, the mesh is over its class's
     triangle budget, or a triangle is degenerate;
   - a texture or one of its maps (_norm, _rghn, _metal) is missing or is not DDS, or a shared material's
     texel density is off 512 per metre by more than a quarter;
@@ -163,7 +163,7 @@ def pose (an, comps, label, V, st):
 def check_mesh (R, where, root, t, e, cls):
 	path = os.path.join (root, 'Meshes', e['mesh'] + '.msh')
 	if not R.check (where, 'the mesh file exists', os.path.exists (path), path): return
-	R.check (where, 'its _lod1 mesh exists', os.path.exists (path[:-4] + '_lod1.msh'))
+	if 'trisLod1' in e: R.check (where, 'its _lod1 mesh exists', os.path.exists (path[:-4] + '_lod1.msh'))
 	m = om.read_msh (path)
 	tex_names = [tx[0] for tx in m.textures]
 	groups = []

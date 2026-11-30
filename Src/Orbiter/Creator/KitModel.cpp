@@ -584,6 +584,10 @@ namespace {
 					if (plume.empty () && !fam.is_null ()) plume = Str (fam, "plume");
 					if (!plume.empty ()) m.e["plume"] = json{ { "type", plume } };
 					if (!rcs && kp.e.contains ("gimbal")) m.e["gimbal"] = kp.e["gimbal"];
+					if (!rcs) { // [m2a] the lowest level it runs at: its type's throttle range (the families' are not applied)
+						json tr = kp.t->data.value ("throttle", json ());
+						if (tr.is_array () && !tr.empty () && tr[0].is_number () && tr[0].get<double> () > 0) m.e["minLevel"] = tr[0];
+					}
 					m.e["from"] = kp.p->id;
 					std::string tid = Str (te, "id");
 					if (tid.empty ()) tid = rcs ? "rcs" : "main";
@@ -688,6 +692,15 @@ namespace {
 					return v;
 				};
 				Vec3 p0 = at (pts[0]), p1 = at (pts[1]), p2 = at (pts[2]);
+				{ // [m2a] a nose gear (a point well ahead of the other two) first: Orbiter's wheel brakes act on
+				  // the second and third points, its nose wheel is the first
+					double z[3] = { p0[2], p1[2], p2[2] };
+					for (int k = 1; k < 3; k++)
+						if (z[k] > z[(k + 1) % 3] + 0.5 && z[k] > z[(k + 2) % 3] + 0.5) {
+							std::rotate (pts.begin (), pts.begin () + k, pts.begin () + 3);
+							p0 = at (pts[0]), p1 = at (pts[1]), p2 = at (pts[2]);
+						}
+				}
 				Vec3 n = Cross (Sub (p1, p0), Sub (p2, p0));
 				Vec3 c = Mul (Add (Add (p0, p1), p2), 1.0 / 3);
 				if (Dot (n, Sub (cg, c)) > 0) std::swap (pts[1], pts[2]);
@@ -708,8 +721,8 @@ namespace {
 				m.ids = { "fixed" };
 				made.push_back (m);
 			}
-			// [build] the base only for a ship that stands on its tail: longest along z, and no wheels
-			// (a part type whose id names wheels, or whose touchdown says "wheel": true)
+			// [build] the base only for a ship that stands on its tail: no wheels (a part type whose id
+			// names wheels, or whose touchdown says "wheel": true) and no wings
 			bool tail = true;
 			// [shapes] the shapes' hulls count too (design frame, with their parts)
 			std::vector<std::pair<Vec3, std::string>> shapePts;
@@ -719,19 +732,11 @@ namespace {
 				Placement spl = vdef::PlacementOf (def, sp);
 				for (const auto &h : sd.hulls) for (const Vec3 &q : h) shapePts.push_back ({ spl.Apply (q), sp.id });
 			}
-			{
-				Vec3 lo{ 1e30, 1e30, 1e30 }, hi{ -1e30, -1e30, -1e30 };
-				for (const auto &q : shapePts) for (int i = 0; i < 3; i++) { lo[i] = std::min (lo[i], q.first[i]); hi[i] = std::max (hi[i], q.first[i]); } // [shapes]
-				for (const KitPart &kp : kps) {
-					const json &mt = makes (kp).value ("touchdown", json::object ());
-					if (kp.t->id.find ("wheel") != std::string::npos || (mt.is_object () && mt.value ("wheel", false))) tail = false;
-					if (kp.e.contains ("hulls"))
-						for (const json &h : kp.e["hulls"]) for (const json &q : h) {
-							Vec3 w = kp.pl.Apply (V3 (q));
-							for (int i = 0; i < 3; i++) { lo[i] = std::min (lo[i], w[i]); hi[i] = std::max (hi[i], w[i]); }
-						}
-				}
-				if (hi[2] > lo[2] && hi[2] - lo[2] < std::max (hi[0] - lo[0], hi[1] - lo[1])) tail = false;
+			// [m2a] (not by its proportions: a ship as wide as it is long - a crew pod alone, a capsule under
+			// its parachute - stands on its base too; only wheels or wings lay a ship on its belly, below)
+			for (const KitPart &kp : kps) {
+				const json &mt = makes (kp).value ("touchdown", json::object ());
+				if (kp.t->id.find ("wheel") != std::string::npos || (mt.is_object () && mt.value ("wheel", false))) tail = false;
 			}
 			// [flights] a ship with wings (a wing shape not one of a radial set of fins) or with wheels rests
 			// level on its belly; rockets stand on their tail
@@ -968,7 +973,7 @@ namespace {
 	{
 		static const std::map<std::string, std::set<std::string>> vocab = {
 			{ "tanks", { "capacity" } },
-			{ "thrusters", { "part", "pos", "dir", "thrust", "isp", "ispRef", "tank", "exhausts", "plume", "gimbal" } },
+			{ "thrusters", { "part", "pos", "dir", "thrust", "isp", "ispRef", "minLevel", "tank", "exhausts", "plume", "gimbal" } }, // [m2a] minLevel
 			{ "lights", { "part", "type", "pos", "on", "dir", "umbra", "penumbra", "range", "diffuse", "colour", "size" } },
 			{ "docks", { "part", "pos", "dir", "rot", "ids" } },
 			{ "animations", { "components", "initial", "start", "duration", "sound", "soundLevel", "loop", "legacyKey" } },
@@ -1644,7 +1649,18 @@ int CopyKitValues (VesselDef &def, const Catalogue &cat, std::vector<std::string
 	std::vector<std::string> terse;
 	for (json &pj : doc["parts"]) {
 		if (!pj.contains ("kit") || pj.contains ("mirrorOf")) continue;
-		if (pj["kit"].is_object () && pj["kit"].contains ("shape")) continue; // [shapes] (a shape's values are its generator's)
+		if (pj["kit"].is_object () && pj["kit"].contains ("shape")) { // [shapes] (a shape's values are its generator's)
+			// [m2a] a shape written by hand (its kit key and parameters, no mesh): its generator's values
+			if (pj.contains ("mesh")) continue;
+			std::string se, pid = Str (pj, "id");
+			json e = ShapeEntryOf (pj["kit"], &se);
+			if (e.is_null ()) { if (notes) notes->push_back ("parts/" + pid + ": " + se); continue; }
+			json v = KitValues (e);
+			for (auto it = v.begin (); it != v.end (); ++it) if (!pj.contains (it.key ())) pj[it.key ()] = it.value ();
+			filled++;
+			if (!pj.contains ("pos")) terse.push_back (pid);
+			continue;
+		}
 		json k = pj["kit"]; // (a copy: pj grows below)
 		const Type *t = cat.Find (Str (k, "type"));
 		std::string pid = Str (pj, "id");
@@ -1668,6 +1684,9 @@ int CopyKitValues (VesselDef &def, const Catalogue &cat, std::vector<std::string
 		// a part that gave no place sits on its parent's node (or surface)
 		for (const std::string &id : terse) {
 			std::string size, look;
+			const Part *sp = def.FindPart (id); // [m2a] (a shape: its generator's entry)
+			json sk = sp ? Kit (vdef::DataOf (def, *sp)) : json ();
+			if (!sk.is_null () && sk.contains ("shape")) { Reseat (def, id, ShapeEntryOf (sk), true); continue; }
 			const Type *t = cat.Find (KitType (def, id, &size, &look));
 			if (t) Reseat (def, id, cat.Entry (*t, size, look), true);
 		}
@@ -1797,7 +1816,7 @@ bool Suggest (const VesselDef &def, const Catalogue &cat, const NewPart &np, Att
 		for (const json &n : e["nodes"]) {
 			std::string kind = Str (n, "kind");
 			if (!NodesFit (kind.empty () ? "stack" : kind, f.kind)) continue;
-			if (std::fabs (Num (n, "size") - f.size) > 0.01) continue;
+			if (std::fabs (Num (n, "size") - f.size) > 0.01 && !(kind == "side" && f.kind == "side")) continue; // [m2a] (side nodes are no rings: any size meets)
 			Vec3 nd = Unit (V3 (n.value ("dir", json ()), Vec3{ 0, 0, 1 }));
 			double upright = -Dot (nd, f.dir);          // (1: no turn)
 			double score = 10 * upright - f.dir[2];

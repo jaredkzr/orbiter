@@ -2,7 +2,7 @@
 # Licensed under the MIT License
 
 """Run inside Blender by partkit.py: builds one part type.
-    blender -b --python blender_build.py -- <type> <out root> <work dir> [--blend DIR] [--only MESH] [--parts DIR]
+    blender -b --python blender_build.py -- <type> <out root> <work dir> [--blend DIR] [--only MESH] [--parts DIR] [--lod1]
 """
 import importlib, os, sys
 HERE = os.path.dirname (os.path.abspath (__file__))
@@ -16,7 +16,7 @@ blend = argv[argv.index ('--blend') + 1] if '--blend' in argv else None
 only = argv[argv.index ('--only') + 1] if '--only' in argv else None
 if '--parts' in argv: sys.path.insert (0, argv[argv.index ('--parts') + 1])   # (a builder outside parts/)
 mod = importlib.import_module (ptype)
-res = pl.run (mod, out_root, work, blend, only)
+res = pl.run (mod, out_root, work, blend, only, lod1='--lod1' in argv)
 if not only:
 	pdir = os.path.join (out_root, 'Parts', kd.KIT)
 	os.makedirs (pdir, exist_ok=True)

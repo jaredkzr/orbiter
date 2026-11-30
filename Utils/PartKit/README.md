@@ -55,7 +55,7 @@ validator.
 | In the scene | Named | Becomes |
 |---|---|---|
 | A collection per size and look | free; property `orb_mesh` (the mesh name), `orb_class` (`small`, `medium`, `hero`) | one `.msh` and one size entry |
-| Drawn mesh objects in it | free; `orb_label` is the group's label, `orb_index` orders the groups, `orb_lod` false drops it from `_lod1`, `orb_flag` 0x100 marks thin detail the hulls need not cover | mesh groups: objects with the same material and label are merged |
+| Drawn mesh objects in it | free; `orb_label` is the group's label, `orb_index` orders the groups, `orb_lod` false drops it from `_lod1` (written only by `build --lod1`), `orb_flag` 0x100 marks thin detail the hulls need not cover | mesh groups: objects with the same material and label are merged |
 | Their material | properties `orb_mat_name`, `orb_mat_diffuse`, `orb_mat_ambient`, `orb_mat_specular`, `orb_mat_power`, `orb_mat_emissive`, `orb_tex` (`Kit\Stock\<name>.dds`) | the `.msh` material and texture; a diffuse alpha below 0.999 blends (decals, glass) |
 | An object with `orb_groups` (a JSON list of labels) and a face attribute `label` | (the baked atlas object) | one group per label |
 | Child collection `high...` | | detailed twins, baked into the family sheet, not exported |
@@ -191,6 +191,53 @@ a body whose radius changes along its axis: `stringer_cone`, `band`,
   strut ends up between strut and hull: torque links and lamps go behind.
 - `PARTKIT_THREADS` caps the bake's render threads (8 without it);
   `partshow.py --out` must be an absolute path.
+
+## Tanks and propulsion parts (M2a, the propulsion lane)
+
+`proplib.py` is what the propulsion builders share: the engines' table
+(`ENGINES`: thrust, length, exit radius, gimbal; `engine_mass`), the family
+sheets' regions (`SHEETS`, `bake`), a bell's contour (`Bell`), the large
+engine's construction helpers (`flange`, `bellows`, `bead`, `ring_band`,
+`line`, `hull_path`, `hull_rev`, `hull_cyl`, `place`) and fittings on a
+round skin (`skin_plate`, `raceway`, `dome_profile`, `orient_out`).
+
+- **Tanks** (`parts/tank.py`): 3.0, 2.0 and 1.3 m, each in 1, 2 and 4
+  diameters and the three looks. One builder: `SIZES` gives each diameter
+  its skirt, dome, the scale of its fittings and its wall mass; at 3.0 m
+  the scale is 1 and the meshes are the approved ones, byte for byte.
+- **Shared-material parts** (no sheet): `tank_sphere` (a sphere in a cage
+  between two 1.3 m rings), `bottle` (attitude propellant, surface
+  mounted), `solid` (the solid booster: its case is its own tank; its
+  `volumes.tank` is the grain).
+- **One sheet for the small engines.** `engine_kero_s`, `engine_h2_vac`,
+  `engine_h2_land` and `engine_fusion` each bake into a quarter of the
+  2048 sheet `eng_small` (`proplib.bake (part, key)`: `pl.bake` with the
+  part's `region`); `rcs_block` and `rcs_jet` share the 1024 sheet `rcs`.
+  Big smooth skins (bells, extensions, shells) are shared tiling
+  materials. A tube wall narrower than a tile's worth of texels is mapped
+  with half a tile about it (`tiles=0.5`: 64 whole tubes, no seam).
+- **Two sizes, one bake** (`engine_kero_s`): `13` hangs the engine under a
+  1.3 m thrust frame, `m` leaves it bare on its mounting flange (a `mount`
+  node, for an engine plate's pads). The engine's zones are the same
+  pieces in the same order in both, so both get the same atlas and write
+  the same texels; what differs (the frame) is built from shared tiling
+  materials only and added after the bake.
+- **Engines' frames:** the forward node at the origin, the engine below,
+  the exit plane at z = -length. Labels keep what gimbals (`engine*`,
+  `bell*`) apart from what stays with the stage (`frame*`); no gimbal
+  animation is exported (as the approved large engine).
+- **Builds beside other agents:** `partkit.py --threads N` (or
+  `PARTKIT_THREADS`), `PARTKIT_LOCK=<file>` (the Blender runs wait on it);
+  a one-type build writes only the sheets that type's meshes are on.
+  `PROP_FAST` (6 samples) and `PROP_NOBAKE` are for looks while
+  modelling, never for what is committed.
+- **`partkit.py verify`** allows one exception to "the same bytes": a
+  baked sheet's normal map (`*_norm.dds`) may differ by one 8-bit step per
+  texel between the two builds (Cycles' normal bake differs by a few float
+  ulps from run to run). The maps given to the encoder are compared
+  (`work/sheets/<name>_norm.png`); the line `WITHIN TOLERANCE <file>: N
+  texels differ` says how many. Against the committed tree the encoded
+  files' first level is decoded and compared.
 
 ## Review
 

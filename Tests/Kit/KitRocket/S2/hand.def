@@ -1,0 +1,20 @@
+// [m2a] The kit rocket's second stage (a stack member of KitRocket), written by hand: a 2.0 m stack
+// decoupler on top (it stays with this stage), a 2.0 m, 4 m tank, the small kerosene engine under it
+// and round the engine the 3.0 to 2.0 m adapter as the interstage (a hollow part: it shares the
+// tank's aft node with the engine). Its dock "top" is the decoupler's forward face, where the pod's
+// base docks; "bottom" the interstage's aft ring, on the first stage's decoupler. vessel.def is made
+// from it as KitRocket's is.
+{
+  "format": 1,
+  "class": "KitRocket/S2",
+  "meta": { "title": "Kit rocket, second stage", "author": "Tests/Kit/KitRocket/S2/hand.def" },
+  "parts": [
+    { "id": "tank", "kit": { "type": "Stock/tank", "size": "20x04", "look": "painted" } },
+    { "id": "engine", "attach": { "to": "tank", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/engine_kero_s", "size": "13" } },
+    { "id": "interstage", "attach": { "to": "tank", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/adapter", "size": "30x20" } },
+    { "id": "decoupler", "attach": { "to": "tank", "node": "fwd", "at": "aft" }, "kit": { "type": "Stock/decoupler", "size": "20" } }
+  ],
+  "docks": [
+    { "id": "top", "pos": [0, 0, 4.26], "dir": [0, 0, 1], "rot": [0, 1, 0], "joint": true },
+    { "id": "bottom", "pos": [0, 0, -2.6], "dir": [0, 0, -1], "rot": [0, 1, 0], "joint": true } ]
+}

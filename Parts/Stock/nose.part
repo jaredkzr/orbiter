@@ -55,7 +55,6 @@
       ],
       "volumes": { "cabin": 3.8 },
       "tris": 11711,
-      "trisLod1": 2851,
       "groups": ["shell", "belly", "frames", "reveals", "inside", "cap", "bulkhead", "ring_bolts", "rings", "glass", "decals"],
       "sheet": "nose",
       "mass": 1780,

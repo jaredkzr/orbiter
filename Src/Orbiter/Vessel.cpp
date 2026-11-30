@@ -4519,8 +4519,25 @@ void Vessel::UpdateRadiationForces ()
 
 void Vessel::UpdateAerodynamicForces ()
 {
-	if (!nairfoil) { UpdateAerodynamicForces_OLD (); return; }
-	// use old atmospheric flight model;
+	if (!nairfoil) {
+		// use old atmospheric flight model;
+		UpdateAerodynamicForces_OLD ();
+		// [m2a] user-defined drag elements act without airfoils too (a definition's parachute and its
+		// parts' own drag: a capsule or a rocket of kit parts has no airfoil)
+		if (ndragel && sp.airspd > 1e-8) {
+			Vector ddir (-sp.airvel_ship.unit());
+			for (DWORD i = 0; i < ndragel; i++) {
+				double lvl = *dragel[i]->drag;
+				if (lvl && !part_lost.empty() && ElementLost (dragel[i], dragel[i]->ref)) lvl = 0.0; // (broken off)
+				if (!lvl) continue;
+				double drag = lvl*dragel[i]->factor*sp.dynp*AirShare (dragel[i]->ref);
+				AddForce (ddir*drag, dragel[i]->ref);
+				if (loads_on) RecordForce (ddir*drag, dragel[i], dragel[i]->ref);
+				Drag += drag;
+			}
+		}
+		return;
+	}
 
 	DWORD i;
 
@@ -4741,6 +4758,16 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 
 	// rolling direction of the gear (vessel frame)
 	Vector d1 (touchdown_vtx[0].pos - (touchdown_vtx[1].pos+touchdown_vtx[2].pos)*0.5);
+	// [m2a] nose-wheel steering: the first point (the nose wheel) rolls turned by the rudder's level
+	// (positive: the nose to the right, +x), up to 20 deg at taxi speeds, less as the speed grows
+	Vector dnose (d1);
+	if (nosesteering) {
+		double nwd = ctrlsurf_level[AIRCTRL_RUDDER].curr * 20.0*RAD * min (1.0, 15.0 / max (sp.groundspd, 15.0));
+		if (nwd) {
+			double c = cos (nwd), sn = sin (nwd);
+			dnose = Vector (d1.x*c + d1.z*sn, d1.y, d1.z*c - d1.x*sn);
+		}
+	}
 
 	for (DWORD i = 0; i < ntouchdown_vtx; i++) {
 		const TOUCHDOWN_VTX &tv = touchdown_vtx[i];
@@ -4768,7 +4795,7 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 		p.a = body, p.b = -1;
 		p.ra = pg - sb.pos;
 		p.n = mul (P0.R, nl);
-		contact::Tangents (p.n, mul (s.R, d1), p.t1, p.t2);
+		contact::Tangents (p.n, mul (s.R, i == 0 ? dnose : d1), p.t1, p.t2); // [m2a] (the nose wheel steered)
 		// velocity of the ground at the point
 		p.vs = P1.vel + mul (P1.R, Vector (-pl.z*wrot, 0, pl.x*wrot));
 		p.C = C;
