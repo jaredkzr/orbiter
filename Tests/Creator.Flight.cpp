@@ -207,7 +207,8 @@ namespace {
 	// thrust, tank:main), its events, and data.bin at 1 s: a climb pitching over from turn [m] at rate dpitch
 	// [deg/km], a cut-off at tcut
 	void Canned (const fs::path &dir, int n, const std::string &hash, std::vector<std::pair<std::string, double>> events,
-		double turn, double tcut, const std::string &outcome, double dvUsed, double fuelLeft = 0.05, const std::string &def = "{}", double h0 = 0)
+		double turn, double tcut, const std::string &outcome, double dvUsed, double fuelLeft = 0.05, const std::string &def = "{}", double h0 = 0,
+		double thrust = 1.5e6, double ramp = 0)
 	{
 		fs::path d = dir / std::to_string (n);
 		fs::create_directories (d / "def");
@@ -232,7 +233,7 @@ namespace {
 		for (int s = 0; s <= (int)(tcut + 20); s++) {
 			double t = s, h = h0 + 0.5 * 30 * t * t / (1 + t / 60);   // (a climb)
 			double pitch = h < turn ? 90 : std::max (0.0, 90 - (h - turn) / 1000 * 2.5);
-			std::vector<float> x = { (float)h, (float)(30 * t), (float)pitch, t < tcut ? 1.0f : 0.0f, 0.0f, 1.0f, (float)(100000 - 200 * std::min (t, tcut)), t < tcut ? 1.5e6f : 0.0f, (float)std::max (0.0, 80000 - 200 * t) };
+			std::vector<float> x = { (float)h, (float)(30 * t), (float)pitch, t < tcut ? 1.0f : 0.0f, 0.0f, 1.0f, (float)(100000 - 200 * std::min (t, tcut)), t < tcut ? (float)(thrust * (ramp > 0 ? std::min (1.0, t / ramp) : 1.0)) : 0.0f, (float)std::max (0.0, 80000 - 200 * t) };
 			uint32_t hd[2] = { 0, (uint32_t)x.size () };
 			gzwrite (g, hd, sizeof(hd)); gzwrite (g, &t, sizeof(t));
 			std::vector<unsigned char> b (4 * x.size ());
@@ -331,6 +332,17 @@ TEST_CASE ("flights: changed on the ship, flown differently, spread, findings", 
 	CHECK (sf[0].find ("(+500)") != std::string::npos);
 	CHECK (sf[4].find ("the flying") != std::string::npos);
 	CHECK (flights::Restarts (f1).size () == 1);
+	// [impl13] lift-off thrust to weight at the most thrust after lift-off, not while the throttle
+	// still opens (the playtest: 1.27 read 1 s after lift-off for a ship of 3.07 at full thrust)
+	auto twrFinding = [&](const flights::Flight &f) { for (const auto &x : flights::Findings (f, true)) if (x.find ("Lift-off thrust to weight") == 0) return x; return std::string (); };
+	Canned (d, 5, "v1", { { "liftoff", 0 }, { "cutoff", 300 } }, 1000, 300, "in flight", 9000, 0.0, d1, 0, 3.0e6, 10);
+	Canned (d, 6, "v1", { { "liftoff", 0 }, { "cutoff", 300 } }, 1000, 300, "in flight", 9000, 0.0, d1, 0, 1.1e6, 10);
+	flights::Flight f5, f6;
+	REQUIRE (flights::Load (d.string (), 5, f5, true));
+	REQUIRE (flights::Load (d.string (), 6, f6, true));
+	CHECK (twrFinding (f5).empty ());   // (3.1 at full thrust: 0.3 a second after lift-off)
+	std::string tw = twrFinding (f6);
+	CHECK (tw.find ("Lift-off thrust to weight 1.14 at full throttle") == 0);
 	fs::remove_all (d);
 }
 

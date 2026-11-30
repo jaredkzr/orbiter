@@ -1,0 +1,38 @@
+BEGIN_DESC
+Debris falling through the air far behind does not hold a ship in orbit at 10x time acceleration
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>The atmosphere's time-acceleration limit and far debris</h1>
+[impl13] The acceptance playtest's rocket was held at 10x "while flying
+in the atmosphere" 200 km up in orbit: its dropped boosters were falling
+through the air far behind. KitBoosters drops its boosters at 25 km (the
+limit holds: the ship and its debris are in the air), then is set in
+orbit: 100x is allowed, the debris far away.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/AtmWarpDebrisTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship B
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET B
+  MODE Extern
+  POS 5 20 -90
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+B:KitBoosters
+  STATUS Landed Earth
+  POS -80.6000 28.5000
+  HEADING 90.00
+END
+END_SHIPS

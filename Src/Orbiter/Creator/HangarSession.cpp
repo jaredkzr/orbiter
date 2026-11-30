@@ -1022,6 +1022,7 @@ void Orbiter::RunCreator ()
 		inFlight = false;
 		if (bFastExit || bExitRequested || !h.backToHangar) break;
 		printf ("Creator: back in the hangar\n");
+		flightsui::Opened (); // [impl13] (the list read again, the flight just flown shown: not only at the hangar's first opening)
 	}
 	stages::ActivateShip (); // [stages]
 	stages::ClearOverrides ();

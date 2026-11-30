@@ -94,7 +94,7 @@ namespace {
 		State &s = S();
 		std::string dir = Dir ();
 		double now = ImGui::GetTime ();
-		if (dir != s.dir || now - s.reread > 2.0) {
+		if (dir != s.dir || now - s.reread > 2.0 || now < s.reread) { // (a new session's clock starts again)
 			bool fresh = dir != s.dir;
 			s.dir = dir, s.reread = now;
 			s.rows = flights::List (dir);

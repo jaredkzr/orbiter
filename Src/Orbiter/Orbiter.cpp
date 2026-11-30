@@ -1624,8 +1624,20 @@ double Orbiter::AtmWarpLimit () const
 		const Vessel *v = g_psys->GetVessel (i);
 		if (!v->Destroyed () && flying (v)) return ATM_WARP_LIMIT;
 	}
-	for (size_t i = 0; i < g_psys->nDebris(); i++)
-		if (flying (g_psys->GetDebris (i))) return ATM_WARP_LIMIT;
+	// (debris only near the ship flown or the camera: pieces falling far
+	// behind - a rocket's spent boosters while it climbs on to orbit - fly
+	// on at any time acceleration, their drag bounded per step: Debris::
+	// UpdateBodyForces. They held the ship in orbit at 10x)
+	const double NEAR2 = ATM_WARP_DEBRIS_RANGE * ATM_WARP_DEBRIS_RANGE;
+	auto near = [&](const Debris *d) {
+		if (g_focusobj && d->GPos().dist2 (g_focusobj->GPos()) < NEAR2) return true;
+		if (g_camera && (g_camera->Target() == d || d->GPos().dist2 (g_camera->GPos()) < NEAR2)) return true;
+		return false;
+	};
+	for (size_t i = 0; i < g_psys->nDebris(); i++) {
+		const Debris *d = g_psys->GetDebris (i);
+		if (flying (d) && near (d)) return ATM_WARP_LIMIT;
+	}
 	return NONE;
 }
 

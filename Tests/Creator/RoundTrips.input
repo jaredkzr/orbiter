@@ -2,7 +2,8 @@
 # post-processing descriptor pool ran out after a few trips - each session's scene images took new
 # sets, never freed - and Orbiter died in the hangar, PostFX::AllocSet from Orbiter::RunHangar).
 # The Flights workbench's ship (FlightsFixture.py: two canned flights) is flown "Here, as it stands"
-# and brought back from the test-flight card eight times.
+# and brought back from the test-flight card eight times; back in the hangar each time the Flights
+# list shows the flight just flown at once (it was stale until something was clicked).
 timeout 120
 waitfor @hangar.fly
 wait 30
@@ -15,6 +16,7 @@ waitfor @flightcard.hangar
 wait 20
 click @flightcard.hangar
 waitfor @hangar.save
+waitfor @flights.row.3
 wait 10
 # trip 2: flight 4
 click @hangar.fly
@@ -25,6 +27,7 @@ waitfor @flightcard.hangar
 wait 20
 click @flightcard.hangar
 waitfor @hangar.save
+waitfor @flights.row.4
 wait 10
 # trip 3: flight 5
 click @hangar.fly
@@ -35,6 +38,7 @@ waitfor @flightcard.hangar
 wait 20
 click @flightcard.hangar
 waitfor @hangar.save
+waitfor @flights.row.5
 wait 10
 # trip 4: flight 6
 click @hangar.fly
@@ -45,6 +49,7 @@ waitfor @flightcard.hangar
 wait 20
 click @flightcard.hangar
 waitfor @hangar.save
+waitfor @flights.row.6
 wait 10
 # trip 5: flight 7
 click @hangar.fly
@@ -55,6 +60,7 @@ waitfor @flightcard.hangar
 wait 20
 click @flightcard.hangar
 waitfor @hangar.save
+waitfor @flights.row.7
 wait 10
 # trip 6: flight 8
 click @hangar.fly
@@ -65,6 +71,7 @@ waitfor @flightcard.hangar
 wait 20
 click @flightcard.hangar
 waitfor @hangar.save
+waitfor @flights.row.8
 wait 10
 # trip 7: flight 9
 click @hangar.fly
@@ -75,6 +82,7 @@ waitfor @flightcard.hangar
 wait 20
 click @flightcard.hangar
 waitfor @hangar.save
+waitfor @flights.row.9
 wait 10
 # trip 8: flight 10
 click @hangar.fly
@@ -85,5 +93,6 @@ waitfor @flightcard.hangar
 wait 20
 click @flightcard.hangar
 waitfor @hangar.save
+waitfor @flights.row.10
 wait 10
 exit

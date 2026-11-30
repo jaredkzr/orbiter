@@ -472,14 +472,24 @@ std::vector<std::string> Findings (const Flight &a, bool flying)
 		if (Str (e, "type") == "engine out" && Str (e, "detail") == "out of propellant" && Str (e, "vessel") == ship) dry = true;
 	if (dry && outcome != "in orbit" && Num (sum, "highest", 0) > 20000)
 		out.push_back ("Ran dry before orbit, " + Fmt ("%.0f m/s", Num (sum, "speedGround", 0)) + " over the ground at the end: more propellant in the last stage, or less mass on it" + caveat + ".");
-	// lift-off thrust to weight (the ship's own)
+	// lift-off thrust to weight (the ship's own): at the most thrust of the first 20 s off the
+	// ground, not at lift-off itself - a ship lifts off as soon as its thrust passes its weight,
+	// with the throttle still opening; and "more thrust" only when it was open all the way
 	for (const Ev &e : a.events)
 		if (e.key == "liftoff") {
-			double th = At (a, "thrust", e.t + 1.0), m = At (a, "mass", e.t + 1.0);
-			if (th > 0 && m > 0) {
-				double twr = th / (m * 9.80665);
-				if (twr < 1.3) out.push_back ("Lift-off thrust to weight " + Fmt ("%.2f", twr) + ": gravity took " + Fmt ("%.0f m/s", Num (a.head.value ("dv", json::object ()), "gravity", 0)) + "; more thrust on the first stage.");
-			}
+			const flightfolder::Table *s = a.Ship ();
+			std::vector<double> th = Channel (a, "thrust"), m = Channel (a, "mass"), lv = Channel (a, "main");
+			if (!s || th.size () != s->t.size () || m.size () != s->t.size ()) continue;
+			int best = -1;
+			for (size_t k = 0; k < s->t.size (); k++)
+				if (s->t[k] >= e.t && s->t[k] <= e.t + 20.0 && (best < 0 || th[k] > th[best])) best = (int)k;
+			if (best < 0 || th[best] <= 0 || m[best] <= 0) continue;
+			double twr = th[best] / (m[best] * 9.80665);
+			double level = lv.size () == s->t.size () ? lv[best] : 1.0;
+			if (twr >= 1.3) continue;
+			std::string lost = "gravity took " + Fmt ("%.0f m/s", Num (a.head.value ("dv", json::object ()), "gravity", 0));
+			if (level >= 0.98) out.push_back ("Lift-off thrust to weight " + Fmt ("%.2f", twr) + " at full throttle: " + lost + "; more thrust on the first stage.");
+			else out.push_back ("Lift-off thrust to weight " + Fmt ("%.2f", twr) + " at the throttle you used (" + Fmt ("%.0f", 100 * level) + " per cent): " + lost + "; open the throttle all the way for the climb.");
 		}
 	// a part lost near max q (the ship's)
 	double tq = NAN;
