@@ -441,6 +441,7 @@ void HangarDlg::ViewInput ()
 		Vector p = g_camera->Pivot ();
 		g_camera->SetPivot (pivotGlide ? p + (pivotGoal - p) * 0.3 : pivotGoal);
 	}
+	KeepEyeOut (); // [fix1] (after a glide, an orbit step or an edit, the eye is backed out of any hull)
 
 	// the camera: drag (left on empty space, or right) orbits, the wheel zooms;
 	// [m0] a middle drag, or a drag with Shift, pans (F frames the ship again)
@@ -702,14 +703,12 @@ namespace {
 		if (r.z - r.x < 10 || r.w - r.y < 10) { ImVec2 ds = ImGui::GetIO ().DisplaySize; r = ImVec4(0, 0, ds.x, ds.y); }
 		return r;
 	}
-	// the ship's box on the screen; eyeIn: the eye inside the box; behind: some corner behind the
-	// camera (the box's edges are cut at the camera's near plane, so a box reaching past the camera
-	// is measured by its part in front); false if nothing of it is in front (or no ship)
-	bool ShipScreenBox (const View &v, float &x0, float &y0, float &x1, float &y1, bool &eyeIn, bool &behind)
+	// a box (design frame) on the screen; eyeIn: the eye inside the box; behind: some corner behind
+	// the camera (the box's edges are cut at the camera's near plane, so a box reaching past the
+	// camera is measured by its part in front); false if nothing of it is in front
+	bool BoxScreen (const View &v, Vector lo, Vector hi, float &x0, float &y0, float &x1, float &y1, bool &eyeIn, bool &behind)
 	{
-		Vector lo, hi;
 		eyeIn = behind = false;
-		if (!ShipHullBox (lo, hi)) return false;
 		Vector cg = V(Cg ());
 		lo = lo - cg, hi = hi - cg;
 		Vector e = v.Eye ();
@@ -739,6 +738,63 @@ namespace {
 			}
 		}
 		return any;
+	}
+	bool ShipScreenBox (const View &v, float &x0, float &y0, float &x1, float &y1, bool &eyeIn, bool &behind)
+	{
+		Vector lo, hi;
+		eyeIn = behind = false;
+		return ShipHullBox (lo, hi) && BoxScreen (v, lo, hi, x0, y0, x1, y1, eyeIn, behind);
+	}
+	// [fix1] every part's collision hull as a polytope (design frame), made again after each respawn
+	const std::vector<convex::Polytope> &Polys ()
+	{
+		static std::vector<convex::Polytope> polys;
+		static int serial = -1;
+		static size_t nparts = (size_t)-1;
+		const Hangar &h = H();
+		if (serial == h.serial && nparts == h.doc.def.parts.size ()) return polys;
+		serial = h.serial, nparts = h.doc.def.parts.size ();
+		polys.clear ();
+		std::vector<std::vector<Vector>> pts;
+		HullPoints ("", pts);
+		for (const auto &q : pts) {
+			convex::Polytope P;
+			if (q.size () >= 4 && convex::Build (q, P)) polys.push_back (P);
+		}
+		return polys;
+	}
+	// [fix1] the eye's distance d from the pivot p (design frame) along back (from the pivot towards the
+	// eye, unit) at which the eye is outside every hull, with a margin (5 % and 5 cm): d itself if it
+	// is; zooming in from dFrom (> d), the first hull's surface met on the way stops it
+	double ClearDist (double d, double dFrom, const Vector &p, const Vector &back)
+	{
+		std::vector<std::pair<double, double>> iv;
+		for (const convex::Polytope &P : Polys ()) {
+			double lo = 0, hi = 1e30;
+			bool empty = false;
+			for (const convex::Face &f : P.f) {
+				double a = dotp (f.n, back), c = f.d - dotp (f.n, p);
+				if (std::fabs (a) < 1e-12) { if (c < 0) { empty = true; break; } continue; }
+				if (a > 0) hi = std::min (hi, c / a); else lo = std::max (lo, c / a);
+			}
+			if (empty || lo >= hi || hi >= 1e29) continue;
+			iv.push_back ({ lo - 0.05, hi * 1.05 + 0.05 });
+		}
+		if (d < dFrom) for (const auto &x : iv) if (x.second <= dFrom + 1e-6 && x.second > d) d = x.second;
+		for (int k = 0; k < 16; k++) {
+			bool moved = false;
+			for (const auto &x : iv) if (d > x.first && d < x.second) d = x.second, moved = true;
+			if (!moved) break;
+		}
+		return d;
+	}
+	// [fix1] the pivot (design frame) and the direction from it to the eye
+	bool ViewLine (const View &v, Vector &p, Vector &back)
+	{
+		if (!g_camera) return false;
+		p = g_camera->Pivot () + V(Cg ());
+		back = tmul (v.vrot, mul (v.crot, Vector (0, 0, -1))); // (the camera looks at the pivot along its +z)
+		return back.length () > 1e-9;
 	}
 	// the eye's distance from the pivot (along the view) [m]: no nearer than the orbited hulls'
 	// bounding sphere x 1.05 (and Orbiter's floor, one ship size), no further than where the ship's
@@ -798,6 +854,8 @@ void Hangar::FrameSelection ()
 	double dmin, dmax;
 	ZoomLimits (v2, dmin, dmax);
 	d = std::max (dmin, std::min (dmax, d));
+	Vector p, back; // [fix1]
+	if (ViewLine (v2, p, back)) d = ClearDist (d, d, c, back);
 	g_camera->SetDistance (d / std::max (1e-3, ship->Size ()));
 }
 
@@ -842,8 +900,30 @@ bool PivotOnShip ()
 	return gap <= 0.5 * half;
 }
 
+void Hangar::NoteRemoval (const std::vector<std::string> &parts)
+{
+	// [fix1] (the camera close on what goes: its pivot inside their box, a quarter larger): after the
+	// respawn it frames the selection, or the ship (the user's complaint: a lost view after a delete)
+	if (!g_camera) return;
+	std::vector<std::vector<Vector>> h, all;
+	for (const std::string &id : parts) { HullPoints (id, h); all.insert (all.end (), h.begin (), h.end ()); }
+	Vector lo, hi;
+	if (!PointsBox (all, lo, hi)) return;
+	Vector m = (hi - lo) * 0.25 + Vector (0.3, 0.3, 0.3);
+	Vector p = g_camera->Pivot () + V(Cg ());
+	if (p.x >= lo.x - m.x && p.x <= hi.x + m.x && p.y >= lo.y - m.y && p.y <= hi.y + m.y && p.z >= lo.z - m.z && p.z <= hi.z + m.z)
+		frameNext = true;
+}
+
 void Hangar::KeepInView ()
 {
+	if (frameNext) {
+		frameNext = false;
+		FrameSelection ();
+		printf ("Creator: camera: what it was close on was removed, framed again\n");
+		return;
+	}
+	if (KeepEyeOut ()) printf ("Creator: camera: the eye was inside the hull, backed out\n"); // [fix1]
 	if (!ShipInView () || !PivotOnShip ()) {
 		FrameSelection ();
 		printf ("Creator: camera: the ship was out of view, framed again\n");
@@ -868,7 +948,25 @@ void CameraZoom (const ImVec2 &mp, double notches)
 	double mpp = dist / std::max (1.0, v.f);
 	Vector dc ((mx - v.c.x) * mpp, -(my - v.c.y) * mpp, 0.0);
 	PanView (tmul (v.vrot, mul (v.crot, dc)) * (1.0 - k));
+	Vector p, back; // [fix1] (every hull, not only the orbited ones: the eye stops outside all)
+	if (ViewLine (v, p, back)) {
+		p = g_camera->Pivot () + V(Cg ());
+		nd = ClearDist (nd, dist, p, back);
+	}
 	g_camera->SetDistance (nd / std::max (1e-3, ship->Size ()));
+}
+
+bool KeepEyeOut ()
+{
+	Vessel *ship = Ship ();
+	View v;
+	Vector p, back;
+	if (!ship || !g_camera || !v.Begin (ship) || !ViewLine (v, p, back)) return false;
+	double d = std::max (1e-3, oapiCameraTargetDist ());
+	double nd = ClearDist (d, d, p, back);
+	if (nd <= d + 1e-6) return false;
+	g_camera->SetDistance (nd / std::max (1e-3, ship->Size ()));
+	return true;
 }
 
 bool EyeOutsideHull ()
@@ -877,11 +975,7 @@ bool EyeOutsideHull ()
 	View v;
 	if (!ship || !v.Begin (ship)) return true;
 	Vector eye = v.Eye () + V(Cg ());
-	std::vector<std::vector<Vector>> h;
-	HullPoints ("", h);
-	for (const auto &pts : h) {
-		convex::Polytope P;
-		if (pts.size () < 4 || !convex::Build (pts, P)) continue;
+	for (const convex::Polytope &P : Polys ()) {
 		bool inside = true;
 		for (const convex::Face &f : P.f) if (dotp (f.n, eye) > f.d + 1e-6) { inside = false; break; }
 		if (inside) return false;
@@ -897,6 +991,33 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 	using namespace creator;
 	if (!name || !value || !Ship ()) return false;
 	if (!strcmp (name, "ship_in_view")) { *value = (*value > 0 ? H().ShipInView (*value) : H().ShipInView ()) ? 1 : 0; return true; } // (in: the fraction, 0 the default)
+	if (!strcmp (name, "pivot_at_selection")) { // [fix1] the pivot at OrbitCentre (within 5 % of what it orbits)
+		Vector c;
+		double r;
+		*value = g_camera && Orbited (c, r) && (g_camera->Pivot () + V(Cg ()) - c).length () <= 0.05 * std::max (1.0, r) ? 1 : 0;
+		return true;
+	}
+	if (!strcmp (name, "ship_framed") || !strcmp (name, "selection_framed")) { // [fix1] all of it in the view, 30 % of it
+		Vessel *ship = Ship ();
+		View v;
+		Vector lo, hi;
+		bool ok = false;
+		if (ship && v.Begin (ship)) {
+			bool sel = !strcmp (name, "selection_framed");
+			std::vector<std::vector<Vector>> h;
+			if (sel) HullPoints (build::S().sel, h);
+			bool box = sel ? !build::S().sel.empty () && PointsBox (h, lo, hi) : ShipHullBox (lo, hi);
+			float x0, y0, x1, y1;
+			bool eyeIn, behind;
+			if (box && BoxScreen (v, lo, hi, x0, y0, x1, y1, eyeIn, behind) && !eyeIn && !behind) {
+				ImVec4 r = ViewRect ();
+				double fill = std::max ((x1 - x0) / (r.z - r.x), (y1 - y0) / (r.w - r.y));
+				ok = x0 >= r.x - 1 && x1 <= r.z + 1 && y0 >= r.y - 1 && y1 <= r.w + 1 && fill >= 0.3;
+			}
+		}
+		*value = ok ? 1 : 0;
+		return true;
+	}
 	if (!strcmp (name, "pivot_on_ship")) { *value = PivotOnShip () ? 1 : 0; return true; }
 	if (!strcmp (name, "part_count")) { *value = (double)H().doc.def.parts.size (); return true; }
 	if (!strcmp (name, "eye_outside_hull")) { *value = EyeOutsideHull () ? 1 : 0; return true; }

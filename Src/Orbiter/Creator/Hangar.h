@@ -101,12 +101,19 @@ namespace creator {
 		void FrameSelection ();
 		/// The ship's box on the screen, clipped to viewRect, is at least minFraction of its width or height
 		bool ShipInView (double minFraction = 0.15) const;
-		/// Frame the selection (or the ship) if the ship is not in view
+		/// Frame the selection (or the ship) if the ship is not in view (or the camera looks at empty
+		/// space, or frameNext); [fix1] back the eye out of any hull
 		void KeepInView ();
+		/// [fix1] Parts about to be removed: if the camera is close on them, the next KeepInView frames
+		/// the selection (or the ship)
+		void NoteRemoval (const std::vector<std::string> &parts);
+		bool frameNext = false;    // [fix1] (NoteRemoval: frame at the next KeepInView)
 	};
 	Hangar &H ();
 	/// [camera19] The camera's eye is not inside any part's collision hull
 	bool EyeOutsideHull ();
+	/// [fix1] Move the eye out of every hull along its view line (true if it moved)
+	bool KeepEyeOut ();
 	/// [camera19] What the camera looks at (its pivot) is on the ship: within half the view's
 	/// half-height of a hull (else the middle of the view is empty space)
 	bool PivotOnShip ();

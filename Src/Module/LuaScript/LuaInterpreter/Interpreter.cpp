@@ -1280,12 +1280,18 @@ void Interpreter::LoadAPI ()
 			static int ShipInView (lua_State *L) { return Bool (L, "ship_in_view"); } // ([fraction]: of the view, default 0.15)
 			static int EyeOutsideHull (lua_State *L) { return Bool (L, "eye_outside_hull"); }
 			static int PivotOnShip (lua_State *L) { return Bool (L, "pivot_on_ship"); }
+			static int PivotAtSelection (lua_State *L) { return Bool (L, "pivot_at_selection"); }
+			static int ShipFramed (lua_State *L) { return Bool (L, "ship_framed"); }
+			static int SelectionFramed (lua_State *L) { return Bool (L, "selection_framed"); }
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
 		static const struct luaL_reg creatorLib[] = {
 			{"ship_in_view", Probe::ShipInView},
 			{"eye_outside_hull", Probe::EyeOutsideHull},
 			{"pivot_on_ship", Probe::PivotOnShip},
+			{"pivot_at_selection", Probe::PivotAtSelection},
+			{"ship_framed", Probe::ShipFramed},
+			{"selection_framed", Probe::SelectionFramed},
 			{"part_count", Probe::PartCount},
 			{NULL, NULL}
 		};

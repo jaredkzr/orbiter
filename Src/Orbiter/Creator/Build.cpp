@@ -385,6 +385,7 @@ void RemoveSelected (bool confirm, bool reroot, bool only)
 	if (s.sel.empty () || !h.doc.def.FindPart (s.sel) || h.doc.readOnly) return;
 	std::vector<std::string> group = kit::SymGroup (h.doc.def, s.sel);
 	if (only) { // [impl18] the part alone, the stack joined again under it
+		h.NoteRemoval ({ s.sel }); // [camera19] (the camera close on it: framed again after)
 		std::string err;
 		std::vector<std::string> gone = kit::RemoveOnly (h.doc.def, Cat (), s.sel, &err);
 		s.askDel.clear ();
@@ -424,6 +425,7 @@ void RemoveSelected (bool confirm, bool reroot, bool only)
 		if (next.empty () || !kit::Reroot (h.doc.def, Cat (), next, &err)) { Say ("Not re-rooted" + (err.empty () ? std::string () : ": " + err), true); return; }
 	}
 	size_t n0 = h.doc.def.parts.size ();
+	h.NoteRemoval (group); // [camera19] (the camera close on them: framed again after)
 	for (const std::string &id : group) if (h.doc.def.FindPart (id)) kit::RemovePart (h.doc.def, Cat (), id);
 	size_t gone = n0 - h.doc.def.parts.size ();
 	Say ("Removed " + s.sel + (gone > 1 ? " and " + std::to_string (gone - 1) + " more part(s)" : std::string ()));
