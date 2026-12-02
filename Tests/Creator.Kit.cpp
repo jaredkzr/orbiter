@@ -2199,6 +2199,99 @@ TEST_CASE ("[r19] a shape's inside tank holds the same at every level", "[r19]")
 	}
 }
 
+// =======================================================================
+// [r19] design 19 (task 3.3): a lifting body's lift; Future tech on a Real ship
+
+namespace {
+	/// a ship of one shape loft: a 10 m x 4 m flat box (0.5 m thick), a lifting body or not, at a level
+	vdef::VesselDef BoxShip (bool liftingBody, tech::Level level)
+	{
+		const kit::Catalogue &c = Installed19 ();
+		vdef::VesselDef d;
+		d.className = "BoxBody";
+		kit::Attach a;
+		std::string err;
+		kit::NewPart np{ "Shapes/loft", "", "", "hull" };
+		np.params = json{ { "sections", json::array ({ json{ { "at", 0 }, { "width", 4 }, { "height", 0.5 }, { "exponent", 8 } }, json{ { "at", 10 }, { "width", 4 }, { "height", 0.5 }, { "exponent", 8 } } }) },
+			{ "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } };
+		if (liftingBody) np.params["liftingBody"] = true;
+		INFO (err);
+		REQUIRE (kit::AddPart (d, c, np, a, &err) == "hull");
+		tech::Set (d, level);
+		kit::Rewire (d, c);
+		return d;
+	}
+	const vdef::Airfoil *AirfoilOf (const vdef::VesselDef &d, const std::string &id)
+	{
+		for (const vdef::Airfoil &a : d.aero.airfoils) if (a.id == id) return &a;
+		return nullptr;
+	}
+}
+
+TEST_CASE ("[r19] a lifting body adds lift", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef plain = BoxShip (false, tech::FUTURE), body = BoxShip (true, tech::FUTURE);
+	CHECK_FALSE (partsaero::Make (plain, &c));   // (a box of one section along: no wing, no area grown from a nose: nothing to make)
+	REQUIRE (partsaero::Make (body, &c));
+	CHECK (body.aero.airfoils.size () == plain.aero.airfoils.size () + 1);
+	const vdef::Airfoil *a = AirfoilOf (body, "hull_lift");
+	REQUIRE (a);
+	CHECK (a->part == "hull");
+	CHECK (a->orientation == "vertical");
+	CHECK_THAT (a->area, WithinAbs (40.0, 0.4));
+	CHECK_THAT (a->chord, WithinAbs (10.0, 0.1));
+	CHECK_THAT (a->ref[2], WithinAbs (10.0 - 2.5, 0.05));     // (the quarter chord, in the part's frame)
+	CHECK_THAT (a->model["liftSlope"].get<double> (), WithinAbs (partsaero::LiftSlope (a->aspect), 1e-3));
+	CHECK (a->extra.value ("generated", std::string ()) == "parts");
+	// the ship flies on "From the parts" for it (made by Rewire too), on Real as on Future
+	CHECK (partsaero::Uses (body, &c));
+	CHECK (AirfoilOf (BoxShip (true, tech::REAL), "hull_lift"));
+	// a Legacy ship: none (today's rules)
+	vdef::VesselDef old = BoxShip (true, tech::LEGACY);
+	partsaero::Make (old, &c);
+	CHECK_FALSE (AirfoilOf (old, "hull_lift"));
+	CHECK_FALSE (partsaero::Uses (old, &c));
+}
+
+TEST_CASE ("[r19] Legacy aero unchanged", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitPlane/vessel.def", d, f));
+	REQUIRE (tech::Of (d) == tech::LEGACY);
+	const json before = vdef::ToJson (d)["aero"];
+	REQUIRE (before.contains ("airfoils"));
+	REQUIRE (partsaero::Make (d, &c));
+	CHECK (vdef::ToJson (d)["aero"] == before);
+	// its fuselage flagged a lifting body: still today's airfoils on a Legacy ship
+	for (vdef::Part &p : d.parts)
+		if (p.extra.contains ("kit") && p.extra["kit"].value ("shape", std::string ()) == "loft") p.extra["kit"]["params"]["liftingBody"] = true;
+	REQUIRE (partsaero::Make (d, &c));
+	CHECK (vdef::ToJson (d)["aero"] == before);
+}
+
+TEST_CASE ("[r19] a fusion engine on a Real ship is a tip", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d;
+	EngineShip (d, "Stock/engine_fusion", tech::REAL);
+	std::vector<tech::Tip> tips = tech::FutureOnReal (d, c);
+	REQUIRE (tips.size () == 1);
+	CHECK (tips[0].part == "engine");
+	CHECK (tips[0].text == "engine is Future tech on a Real ship");
+	EngineShip (d, "Stock/engine_fusion", tech::FUTURE);
+	CHECK (tech::FutureOnReal (d, c).empty ());
+	EngineShip (d, "Stock/engine_fusion", tech::LEGACY);
+	CHECK (tech::FutureOnReal (d, c).empty ());
+	EngineShip (d, "Stock/engine_h2_vac", tech::REAL);
+	CHECK (tech::FutureOnReal (d, c).empty ());
+}
+
 // [r19] (hidden: timing) Rewire on a ship of 10 shape tubes, 5 with inside tanks, at Legacy and Future
 #include <chrono>
 TEST_CASE ("[r19] Rewire time with shapes", "[.r19-timing]")

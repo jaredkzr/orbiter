@@ -114,5 +114,19 @@ double MaxTemp (Level level, const std::string &build)
 	return pr && pr->contains ("maxTemp") ? Num ((*pr)["maxTemp"], build.c_str (), 0) : 0;
 }
 
+std::vector<Tip> FutureOnReal (const vdef::VesselDef &def, const kit::Catalogue &cat)
+{
+	std::vector<Tip> out;
+	if (Of (def) != REAL) return out;
+	for (const vdef::Part &p : def.parts) {
+		const vdef::Part &d = vdef::DataOf (def, p);
+		if (!d.extra.contains ("kit") || !d.extra["kit"].is_object ()) continue;
+		const json &k = d.extra["kit"];
+		const kit::Type *t = k.contains ("type") && k["type"].is_string () ? cat.Find (k["type"].get<std::string> ()) : nullptr;
+		if (t && t->fictional) out.push_back (Tip{ p.id, p.id + " is Future tech on a Real ship" });
+	}
+	return out;
+}
+
 } // namespace tech
 } // namespace creator

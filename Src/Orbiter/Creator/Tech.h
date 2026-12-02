@@ -20,6 +20,7 @@
 
 #include "VesselDef.h"
 #include <string>
+#include <vector>
 
 namespace creator {
 namespace kit { class Catalogue; struct Type; }
@@ -55,6 +56,12 @@ namespace tech {
 	double Density (Level level, const kit::Catalogue &cat, const std::string &kitId, const std::string &propellant);
 	/// A build class's heat limit [K] on a Real or Future ship (0: none given, or LEGACY: the part's own)
 	double MaxTemp (Level level, const std::string &build);
+
+	/// [r19] A tip in the checks list (Task 3.3): a part of Future tech (its type or family is fictional,
+	/// the fusion engine) on a Real ship; text "<part> is Future tech on a Real ship"
+	struct Tip { std::string part, text; };
+	/// The ship's tips: none unless it is Real
+	std::vector<Tip> FutureOnReal (const vdef::VesselDef &def, const kit::Catalogue &cat);
 
 } // namespace tech
 } // namespace creator

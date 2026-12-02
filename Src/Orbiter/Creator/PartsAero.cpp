@@ -5,6 +5,7 @@
 
 #include "PartsAero.h"
 #include "ShapeGen.h"
+#include "Tech.h" // [r19]
 #include <algorithm>
 #include <cmath>
 
@@ -18,6 +19,16 @@ using json = vdef::json;
 
 namespace {
 	constexpr double PI = 3.14159265358979323846;
+
+	// [r19] A lifting body's airfoil (design 19, 11: a loft flagged "liftingBody" on a Real or Future ship),
+	// from its top-view planform (shapegen::Result::body). Its numbers in one place: Task 5.3 tunes them
+	// against the stock DG and Atlantis.
+	namespace bodylift {
+		constexpr double SLOPE_SCALE = 1.0;               // x Helmbold's lift slope at the planform's aspect (span^2 / area)
+		constexpr double STALL_MIN = 14.0, STALL_MAX = 32.0; // [deg] its stall (12 + 24 / aspect, as a wing's, within these)
+		constexpr double CD0 = 0.0, CD90 = 0.0;           // (its drag is the body's: the ship's cross sections)
+	}
+	bool LiftingBody (const VesselDef &def, const Part &p);
 
 	json KitOf (const Part &p) { return p.extra.contains ("kit") && p.extra["kit"].is_object () ? p.extra["kit"] : json::object (); } // [flights] (an object: a part with no kit key reads as one with nothing in it)
 	std::string ShapeOf (const VesselDef &def, const Part &p) { return KitOf (vdef::DataOf (def, p)).value ("shape", std::string ()); }
@@ -86,10 +97,20 @@ namespace {
 	}
 }
 
+namespace {
+	// [r19] a loft flagged a lifting body on a Real or Future ship (Legacy: today's rules, no such lift)
+	bool LiftingBody (const VesselDef &def, const Part &p)
+	{
+		if (ShapeOf (def, p) != "loft" || tech::Of (def) == tech::LEGACY) return false;
+		json k = KitOf (vdef::DataOf (def, p));
+		return k.value ("params", json::object ()).value ("liftingBody", false);
+	}
+}
+
 bool Uses (const VesselDef &def, const kit::Catalogue *cat)
 {
 	bool any = false;
-	for (const Part &p : def.parts) if (ShapeOf (def, p) == "panel") { any = true; break; }
+	for (const Part &p : def.parts) if (ShapeOf (def, p) == "panel" || LiftingBody (def, p)) { any = true; break; } // [r19] (a lifting body)
 	for (const Part &p : def.parts) { json e, mk; if (!any && KitFin (def, p, cat, e, mk)) any = true; } // [flights]
 	if (!any) return false;
 	for (const vdef::Airfoil &a : def.aero.airfoils) if (!Made (a)) return false;
@@ -192,6 +213,19 @@ bool Make (VesselDef &def, const kit::Catalogue *cat)
 			if (dA >= 0) continue;
 			double w = -dA;
 			lift += w, zl += w * 0.5 * (A[i][0] + A[i - 1][0]);
+		}
+		if (r.body && LiftingBody (def, p)) { // [r19] a lifting body: its planform's lift (the slender body's below as well)
+			const shapegen::Planform &b = *r.body;
+			vdef::Airfoil a;
+			a.id = p.id + "_lift", a.part = p.id;
+			a.orientation = "vertical";
+			a.ref = R4 (b.cp);
+			a.chord = R4 (b.mac), a.area = R4 (b.area), a.aspect = R4 (b.aspect);
+			a.model = Plate (bodylift::SLOPE_SCALE * LiftSlope (b.aspect), b.aspect,
+				std::clamp (12.0 + 24.0 / std::max (b.aspect, 1e-3), bodylift::STALL_MIN, bodylift::STALL_MAX), bodylift::CD0, bodylift::CD90);
+			a.extra["generated"] = "parts";
+			ae.airfoils.push_back (a);
+			any = true;
 		}
 		if (kind == "fairing") amax *= r.copies, lift *= r.copies;
 		frontal += amax;
