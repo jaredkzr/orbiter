@@ -46,12 +46,30 @@ namespace {
 		bool ok = false;
 	};
 	Ghost &G () { static Ghost g; return g; }
+	// [r19] the symmetry used where a part would go: a Mirror set by itself (a wing or tail shape, design 19, 6.4)
+	// only off the centre plane (|x| > 0.05 m); else what is chosen
+	int EffSym (const kit::Attach &at)
+	{
+		State &s = S();
+		if (!(s.symAuto && s.sym == 1)) return s.sym;
+		const vdef::VesselDef &d = H().doc.def;
+		double x = 0;
+		if (const vdef::Part *hp = d.FindPart (at.parent)) {
+			vdef::Placement pl = vdef::PlacementOf (d, *hp);
+			if (at.mode == kit::Attach::SURFACE) x = pl.Apply (at.pos)[0];
+			else if (at.mode == kit::Attach::NODE)
+				for (const vdef::Node &nd : vdef::DataOf (d, *hp).nodes) if (nd.id == at.parentNode) x = pl.Apply (nd.pos)[0];
+		}
+		const kit::Type *t = Cat ().Find (s.hand.type);
+		return t && kit::MirrorsByDefault (*t, x) ? 1 : 0;
+	}
+
 	std::string KeyOf (const kit::Attach &a)
 	{
 		char b[512];
 		snprintf (b, sizeof(b), "%d|%s|%s|%.3f,%.3f,%.3f|%.3f,%.3f,%.3f|%.1f|%s|%s|%s|%d|%zu", (int)a.mode, a.parent.c_str(), a.parentNode.c_str(),
 			a.pos[0], a.pos[1], a.pos[2], a.normal[0], a.normal[1], a.normal[2], a.roll, S().hand.type.c_str(), S().hand.size.c_str(),
-			S().hand.look.c_str(), S().sym, H().doc.Text ().size ());
+			S().hand.look.c_str(), EffSym (a), H().doc.Text ().size ());
 		return b;
 	}
 
@@ -273,7 +291,7 @@ namespace {
 					gh.key = key;
 					gh.def = d;
 					int n; bool mirror;
-					SymOf (s.sym, n, mirror);
+					SymOf (EffSym (s.cand), n, mirror); // [r19]
 					std::string err;
 					kit::NewPart np = s.hand;
 					gh.ids = kit::AddParts (gh.def, Cat (), np, s.cand, n, mirror, &err);
@@ -438,6 +456,8 @@ void Pick (const std::string &type, bool hold)
 	s.hand = kit::NewPart ();
 	s.hand.type = type;
 	s.roll = 0;
+	if (s.symAuto) s.sym = 0, s.symAuto = false; // [r19] (the last part's Mirror by itself: not this one's)
+	if (s.sym == 0 && kit::MirrorType (*t)) s.sym = 1, s.symAuto = true; // (a wing or tail shape: Mirror, off the centre plane)
 	(void)hold; // [r19] (a click holds it: it is placed by a click in the view, never by itself - design 19, 6.3)
 	s.inHand = true;
 	G().key.clear ();
@@ -450,7 +470,7 @@ bool Place (const kit::Attach &at)
 	Hangar &h = H();
 	if (!s.inHand) return false;
 	int n; bool mirror;
-	SymOf (s.sym, n, mirror);
+	SymOf (EffSym (at), n, mirror); // [r19] (a wing or tail shape: Mirror by itself off the centre plane)
 	std::string err;
 	std::vector<std::string> ids = kit::AddParts (h.doc.def, Cat (), s.hand, at, n, mirror, &err);
 	if (ids.empty ()) { Say ("Not placed: " + err, true); return false; }
@@ -473,13 +493,8 @@ bool ForGroup (const std::string &part, const std::function<bool (const std::str
 {
 	Hangar &h = H();
 	if (h.doc.readOnly) { Say ("An example ship: duplicate it to change it", true); return false; }
-	vdef::VesselDef before = h.doc.def;
 	std::string err;
-	for (const std::string &id : kit::SymGroup (h.doc.def, part)) {
-		const vdef::Part *p = h.doc.def.FindPart (id);
-		if (!p || !p->mirrorOf.empty ()) continue; // (a mirror twin follows its source)
-		if (!f (id, err)) { ReplaceDef (h.doc.def, std::move (before)); Say (err, true); return false; }
-	}
+	if (!kit::ForSymmetry (h.doc.def, part, f, &err)) { Say (err, true); return false; } // [r19] (every copy, one edit)
 	Edited ();
 	return true;
 }
@@ -619,7 +634,7 @@ bool Keys ()
 	}
 	if (!s.inHand && GizmoKeys ()) return false; // [gizmo19] (nudge, Ctrl+D, H, Alt+H)
 	if (s.inHand && ImGui::IsKeyPressed (ImGuiKey_R, false)) s.roll = std::fmod (s.roll + (io.KeyShift ? 5.0 : 15.0), 360.0);
-	if (s.inHand && ImGui::IsKeyPressed (ImGuiKey_X, false)) s.sym = (s.sym + 1) % 6;
+	if (s.inHand && ImGui::IsKeyPressed (ImGuiKey_X, false)) s.sym = (s.sym + 1) % 6, s.symAuto = false;
 	if (!s.inHand && ImGui::IsKeyPressed (ImGuiKey_Delete, false)) RemoveSelected ();
 	if (ImGui::IsKeyPressed (ImGuiKey_Escape, false) && s.inHand) {
 		if (s.dragging) s.dragCancelled = true; // [r19] (not picked up again while the button is down)

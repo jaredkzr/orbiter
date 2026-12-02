@@ -1,0 +1,64 @@
+# [r19] Design 19, 6.4 (task 1.5): symmetry. A new ship from parts on the pad: pod, tank.
+# - a wing shape (Shapes/panel) taken in hand with Single is Mirror by itself: placed on the tank's side (off the
+#   centre plane) it comes with its mirror twin (two parts);
+# - "Make independent" in its inspector: Delete then takes it alone, its twin stays (a plain copy);
+# - a kit fin keeps today's default: Single, one part.
+timeout 90
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Symmetry19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+waitfor @build.tab.parts
+wait 60
+click @build.cat.Command
+wait 5
+click @build.tile.Stock/pod
+wait 10
+click @build.drop
+wait 60
+click @build.cat.Tanks
+wait 5
+drag @build.tile.Stock/tank @build.node.pod.aft 40
+wait 60
+lua n0 = creator.part_count ()
+# a wing shape on the tank's side: Mirror by itself
+click @build.cat.Shapes
+wait 5
+click @build.tile.Shapes/panel
+wait 10
+move @build.part.tank.low+90,0
+wait 30
+lua check ("the wing's ghost: two parts (Mirror by itself)", creator.ghost_parts () == 2, string.format ("%d in the ghost", creator.ghost_parts ()))
+click @build.part.tank.low+90,0
+wait 60
+lua check ("placed with its mirror twin", creator.part_count () == n0 + 2, string.format ("%d parts (was %d)", creator.part_count (), n0))
+lua w = creator.selected ()
+# made independent: Delete takes it alone
+waitfor @build.part.independent
+click @build.part.independent
+wait 40
+key Delete
+wait 60
+lua check ("independent: Delete took it alone", creator.part_count () == n0 + 1, string.format ("%d parts (was %d)", creator.part_count (), n0 + 2))
+# a kit fin keeps Single
+click @build.cat.Aero
+wait 5
+click @build.tile.Stock/fin
+wait 10
+move @build.part.tank.low+90,0
+wait 30
+lua check ("a kit fin: Single (one in the ghost)", creator.ghost_parts () == 1, string.format ("%d in the ghost", creator.ghost_parts ()))
+click @build.part.tank.low+90,0
+wait 60
+lua check ("a kit fin: one part", creator.part_count () == n0 + 2, string.format ("%d parts", creator.part_count ()))
+exit

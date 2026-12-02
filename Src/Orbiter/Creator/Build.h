@@ -69,6 +69,7 @@ namespace build {
 		bool dragCancelled = false;   // [r19] Esc put a dragged part back: no drag starts again until the button is up
 		kit::NewPart hand;            // the part in hand
 		int sym = 0;                  // 0 single, 1 mirror, 2 x2, 3 x3, 4 x4, 5 x6
+		bool symAuto = false;         // [r19] Mirror set by itself (a wing or tail shape taken in hand with Single): Single on the centre plane
 		double roll = 0;              // [deg] (R)
 		bool candValid = false;       // where it would go (this frame)
 		kit::Attach cand;
@@ -151,6 +152,9 @@ namespace build {
 	void RemoveSelection (bool confirm);
 	/// [fix1] Several parts selected: the inspector says how many, with no part's fields (Inspector.cpp); true: shown
 	bool MultiPanel ();
+	/// [r19] The part inspector's symmetry row: how many copies an edit reaches, "Make independent" (Inspector.cpp);
+	/// true: edited
+	bool SymmetryRow ();
 	/// The part inspector's exact position and rotation fields (Inspector.cpp); true: edited (one move)
 	bool PlacementFields ();
 	/// A part's outline (its hulls) drawn (Build.cpp)

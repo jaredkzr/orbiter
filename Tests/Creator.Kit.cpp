@@ -1983,3 +1983,95 @@ TEST_CASE ("removing a ship's last fin removes the airfoil made for it", "[b1]")
 	vdef::Validate (d, f);
 	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
 }
+
+// [r19] symmetry (design 19, 6.4; task 1.5): an edit to one copy reaches every copy; "Make independent" breaks
+// the link; wing and tail shapes default to Mirror off the centre plane
+namespace {
+	vdef::VesselDef Boosters ()
+	{
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitBoosters/hand.def", d, f));
+		kit::CopyKitValues (d, Cat ());
+		return d;
+	}
+	std::string SizeOf (const vdef::VesselDef &d, const std::string &id) { std::string s; kit::KitType (d, id, &s); return s; }
+}
+
+TEST_CASE ("[r19] an edit to one copy reaches all", "[r19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = Boosters ();
+	// (the four boosters: one on each of the four side decouplers, a symmetric set - copies by where they hang)
+	CHECK (kit::SymGroup (d, "solid").size () == 4);
+	std::string err;
+	REQUIRE (kit::ForSymmetry (d, "solid", [&](const std::string &id, std::string &e) { return kit::SetSize (d, c, id, "13x05", &e); }, &err));
+	for (const char *id : { "solid", "solid2", "solid3", "solid4" }) { INFO (id); CHECK (SizeOf (d, id) == "13x05"); }
+	CHECK (SizeOf (d, "tank") == "20x08"); // (nothing else)
+}
+
+TEST_CASE ("[r19] make independent", "[r19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = Boosters ();
+	REQUIRE (kit::MakeIndependent (d, "solid2"));
+	CHECK (kit::SymGroup (d, "solid2").size () == 1);
+	CHECK (kit::SymGroup (d, "solid").size () == 3); // (the others still copies of each other)
+	std::string err;
+	REQUIRE (kit::ForSymmetry (d, "solid2", [&](const std::string &id, std::string &e) { return kit::SetSize (d, c, id, "13x05", &e); }, &err));
+	CHECK (SizeOf (d, "solid2") == "13x05");
+	CHECK (SizeOf (d, "solid3") == "13x10");
+	// the saved definition: no sym on solid2
+	nlohmann::json j = vdef::ToJson (d);
+	for (const auto &p : j["parts"])
+		if (p["id"] == "solid2") CHECK_FALSE ((p.contains ("kit") && p["kit"].contains ("sym")));
+	// an edit to the others still reaches all three
+	REQUIRE (kit::ForSymmetry (d, "solid3", [&](const std::string &id, std::string &e) { return kit::SetSize (d, c, id, "13x05", &e); }, &err));
+	CHECK (SizeOf (d, "solid") == "13x05");
+	CHECK (SizeOf (d, "solid4") == "13x05");
+}
+
+TEST_CASE ("[r19] a mirror twin made independent is a plain copy where it was", "[r19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	const vdef::Part &tank = *d.FindPart ("tank");
+	vdef::Vec3 best{ 0, 0, 0 };
+	for (const auto &h : vdef::DataOf (d, tank).hulls) for (const vdef::Vec3 &q : h) if (q[0] > best[0]) best = q;
+	kit::NewPart np;
+	np.type = "Stock/fin";
+	kit::Attach at;
+	at.mode = kit::Attach::SURFACE, at.parent = "tank", at.pos = best, at.normal = vdef::Vec3{ 1, 0, 0 };
+	std::string err;
+	std::vector<std::string> ids = kit::AddParts (d, c, np, at, 1, true, &err);
+	REQUIRE (ids.size () == 2);
+	vdef::Vec3 where = vdef::PlacementOf (d, *d.FindPart (ids[1])).pos;
+	REQUIRE (kit::MakeIndependent (d, ids[1]));
+	const vdef::Part *t = d.FindPart (ids[1]);
+	REQUIRE (t);
+	CHECK (t->mirrorOf.empty ());
+	CHECK (kit::SymGroup (d, ids[1]).size () == 1);
+	CHECK (kit::SymGroup (d, ids[0]).size () == 1);
+	vdef::Vec3 now = vdef::PlacementOf (d, *t).pos;
+	for (int i = 0; i < 3; i++) CHECK_THAT (now[i], Catch::Matchers::WithinAbs (where[i], 1e-4));
+	CHECK (kit::KitType (d, ids[1]) == "Stock/fin");
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+}
+
+TEST_CASE ("[r19] wing and tail shapes default to Mirror off the centre plane", "[r19]")
+{
+	const kit::Catalogue &c = Cat ();
+	kit::Catalogue sc = c;
+	kit::AddShapeTypes (sc);
+	const kit::Type *panel = sc.Find (std::string (kit::SHAPES_KIT) + "/panel");
+	const kit::Type *fin = sc.Find ("Stock/fin");
+	REQUIRE (panel);
+	REQUIRE (fin);
+	CHECK (kit::MirrorType (*panel));
+	CHECK (kit::MirrorsByDefault (*panel, 1.2));
+	CHECK (kit::MirrorsByDefault (*panel, -0.06));
+	CHECK_FALSE (kit::MirrorsByDefault (*panel, 0.04)); // (on the centre plane: a fin on top)
+	CHECK_FALSE (kit::MirrorsByDefault (*fin, 1.2));    // (kit types keep today's default)
+}

@@ -540,7 +540,8 @@ namespace {
 		}
 		ui::SectionHeader ("Placing it");
 		FieldLabel ("Symmetry");
-		ui::Segmented ("##bsym", SYM_LABELS, 6, &s.sym);
+		if (ui::Segmented ("##bsym", SYM_LABELS, 6, &s.sym)) s.symAuto = false; // [r19] (chosen: as chosen)
+		if (s.symAuto && s.sym == 1) Note ("A wing or tail: Mirror by itself off the centre plane (Single on it).");
 		{
 			ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
 			for (int i = 0; i < 6; i++) uianchor::Set ((std::string ("build.sym.") + SYM_LABELS[i]).c_str(), a.x + (b.x - a.x) * (i + 0.5f) / 6, (a.y + b.y) * 0.5f);
@@ -598,6 +599,7 @@ namespace {
 		if (!pp->parent.empty ()) what += ". Hangs from " + pp->parent + (pp->attachNode.empty () ? std::string (" (on its surface)") : ": " + pp->attachNode);
 		Note (what + ".");
 		if (PlacementFields ()) return; // [gizmo19] (position and rotation: an edit builds the parts anew)
+		if (SymmetryRow ()) return; // [r19] ("Make independent": an edit builds the parts anew)
 		if (t && kit::IsHollow (*t)) { // [impl18] where an interstage adapter goes
 			std::string inside;
 			for (const vdef::Part &q : d.parts) if (q.id != pp->id && q.parent == pp->parent && !q.attachNode.empty () && q.attachNode == pp->attachNode) inside = q.id;

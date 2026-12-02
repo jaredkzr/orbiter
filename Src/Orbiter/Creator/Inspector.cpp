@@ -1387,6 +1387,30 @@ bool MultiPanel ()
 	return true;
 }
 
+bool SymmetryRow ()
+{
+	State &s = S();
+	Hangar &h = H();
+	std::vector<std::string> group = kit::SymGroup (h.doc.def, s.sel);
+	if (group.size () < 2) return false;
+	ui::SectionHeader ("Symmetry");
+	ImGui::PushTextWrapPos (0);
+	ui::TextDim ("An edit to it reaches all %d copies.", (int)group.size ());
+	ImGui::PopTextWrapPos ();
+	ImGui::BeginDisabled (h.doc.readOnly);
+	bool go = ui::SecondaryButton ("Make independent", ImVec2(-FLT_MIN, 0));
+	ImGui::EndDisabled ();
+	uianchor::SetItem ("build.part.independent");
+	if (!go) return false;
+	vdef::VesselDef d = h.doc.def;
+	if (!kit::MakeIndependent (d, s.sel)) { h.status = "Not made independent", h.statusError = true, h.statusT = 0; return false; }
+	ReplaceDef (h.doc.def, std::move (d));
+	Edited ();
+	h.status = s.sel + " is independent: an edit to it reaches only it", h.statusError = false, h.statusT = 0;
+	printf ("Creator: build: %s made independent\n", s.sel.c_str ());
+	return true;
+}
+
 bool PlacementFields ()
 {
 	State &s = S();

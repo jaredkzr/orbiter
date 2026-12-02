@@ -36,6 +36,7 @@
 #define __CREATOR_KIT_H
 
 #include "VesselDef.h"
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -200,6 +201,17 @@ namespace kit {
 	/// The parts an edit of this one applies to: those with its symmetry tag and their mirror twins
 	/// (itself alone if it has none)
 	std::vector<std::string> SymGroup (const vdef::VesselDef &def, const std::string &part);
+	/// [r19] Make a part independent of its symmetry (design 19, 6.4): its sym tag dropped (the others keep
+	/// theirs; copies linked only by where they hang are tagged together), a mirror twin made a plain copy at
+	/// the same place (its source's data, its placement), and a source's mirror twins likewise. False: no part
+	bool MakeIndependent (vdef::VesselDef &def, const std::string &part);
+	/// [r19] An edit applied to a part and every copy of its symmetry (each its own call of f; a mirror twin
+	/// follows its source, not called), one edit: f's first failure puts def back and returns false
+	bool ForSymmetry (vdef::VesselDef &def, const std::string &part, const std::function<bool (const std::string &, std::string &)> &f, std::string *err = nullptr);
+	/// [r19] A part type that defaults to Mirror when placed off the centre plane (|x| > 0.05 m) with Single
+	/// in hand: the wing and tail shapes (panel). [Task 5.1 adds the surface-tagged loft kinds: MirrorType]
+	bool MirrorType (const Type &t);
+	bool MirrorsByDefault (const Type &t, double x);
 	/// The part whose hulls are nearest a design-frame point ("" none)
 	std::string PartAt (const vdef::VesselDef &def, const Vec3 &p);
 

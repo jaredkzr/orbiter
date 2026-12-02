@@ -349,7 +349,7 @@ namespace {
 			if (err == "on a node" && set.size () == 1) {
 				Pick (hand.type, true);
 				s.hand = hand;
-				s.sym = hs;
+				s.sym = hs, s.symAuto = false;
 				Say ("A copy of " + id + " in hand: click a node to place it; Esc puts it back");
 				return;
 			}
