@@ -1,0 +1,294 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// [r19] Creator mode: calculated numbers on Real and Future ships (Calc.h; design 19, sections 8, 9).
+
+#include "Calc.h"
+#include "Kit.h"
+#include "BoundedCache.h"
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+namespace creator {
+namespace calc {
+
+namespace {
+	using vdef::json;
+	constexpr double G0 = 9.80665;
+	constexpr double SOLID_FILL = 0.9, SOLID_DENSITY = 1750.0;  // a solid's propellant: volume x 0.9 x 1750
+	constexpr double FILL = 0.95;                               // a part type's tank fill when it gives none
+	constexpr double SHAPE_FILL = 0.85;                         // a shape's inside tank: its own default, at every level (KitShapes)
+
+	double Num (const json &j, const char *k, double def = 0)
+	{
+		return j.is_object () && j.contains (k) && j[k].is_number () ? j[k].get<double> () : def;
+	}
+	std::string Str (const json &j, const char *k)
+	{
+		return j.is_object () && j.contains (k) && j[k].is_string () ? j[k].get<std::string> () : std::string ();
+	}
+	double Rn (double x, double q) { return std::round (x * q) / q; }
+	std::vector<std::string> List (const json &j)
+	{
+		std::vector<std::string> l;
+		if (j.is_string ()) l.push_back (j.get<std::string> ());
+		else if (j.is_array ()) for (const json &x : j) if (x.is_string ()) l.push_back (x.get<std::string> ());
+		return l;
+	}
+	/// a field tagged edited in a bag ("edited": a part's kit key, an element's own)
+	bool Pinned (const json &bag, const std::string &field)
+	{
+		for (const std::string &f : List (bag.is_object () ? bag.value ("edited", json ()) : json ())) if (f == field) return true;
+		return false;
+	}
+	json KitKey (const vdef::Part &p) { return p.extra.contains ("kit") && p.extra["kit"].is_object () ? p.extra["kit"] : json (); }
+
+	/// a kit part: the part, its kit key (a mirror image's: its original's), type and size entry
+	struct KP { vdef::Part *p = nullptr; json k; const kit::Type *t = nullptr; json e; };
+	bool KitPart (const vdef::VesselDef &def, const kit::Catalogue &cat, vdef::Part &p, KP &kp)
+	{
+		kp.p = &p;
+		kp.k = KitKey (vdef::DataOf (def, p));
+		if (kp.k.is_null () || kp.k.contains ("shape")) return false;
+		kp.t = cat.Find (Str (kp.k, "type"));
+		if (!kp.t || kp.t->sizes.empty ()) return false;
+		std::string size = Str (kp.k, "size");
+		if (size.empty ()) size = kp.t->sizes.front ().id;
+		kp.e = cat.Entry (*kp.t, size, Str (kp.k, "look"));
+		return !kp.e.is_null ();
+	}
+	/// the kit's thrust of each of an engine's thrusters, in the order the part makes them (-1: an attitude jet)
+	std::vector<double> KitThrusts (const json &e)
+	{
+		std::vector<double> out;
+		if (!e.contains ("thrusters") || !e["thrusters"].is_array ()) return out;
+		int nMain = 0;
+		for (const json &te : e["thrusters"]) if (Str (te, "group") != "rcs") nMain++;
+		for (const json &te : e["thrusters"]) {
+			if (Str (te, "group") == "rcs") { out.push_back (-1); continue; }
+			double t = Num (te, "thrust");
+			out.push_back (t > 0 ? t : (nMain ? Num (e, "thrust") / nMain : 0));
+		}
+		return out;
+	}
+	/// the thrusters a part made (its id in their "from"), in order
+	std::vector<vdef::Thruster *> MadeBy (vdef::VesselDef &def, const std::string &part)
+	{
+		std::vector<vdef::Thruster *> out;
+		for (vdef::Thruster &t : def.thrusters) if (t.extra.value ("from", json ()) == part) out.push_back (&t);
+		return out;
+	}
+	/// a family's reference size: of all the kit's sizes of that family's engines, the kit thrust nearest the profile's
+	double RefThrust (const kit::Catalogue &cat, const std::string &family, double profile)
+	{
+		double best = 0, bd = 1e300;
+		for (const kit::Type &t : cat.Types ()) {
+			if (t.family != family) continue;
+			for (const kit::Size &s : t.sizes) {
+				double th = Num (cat.Entry (t, s.id), "thrust");
+				if (th > 0 && std::fabs (th - profile) < bd) bd = std::fabs (th - profile), best = th;
+			}
+		}
+		return best;
+	}
+	/// a shape's mass as its generator makes it (the Legacy rule), kept per parameters
+	double ShapeMass (const json &k)
+	{
+		static BoundedCache<double> cache (256);   // (the last 256 shapes)
+		std::string key = Str (k, "shape") + ":" + k.value ("params", json::object ()).dump ();
+		if (const double *m = cache.Find (key)) return *m;
+		return cache.Put (key, Num (kit::ShapeEntryOf (k), "mass"));
+	}
+	std::string ShapeBuild (const json &k)
+	{
+		std::string b = Str (k.value ("params", json::object ()), "build");
+		return b.empty () ? std::string ("light") : b;
+	}
+	/// a gear set: one the kit's landing gear made (from parts whose type makes touchdown points)
+	bool IsGear (const vdef::VesselDef &def, const kit::Catalogue &cat, const vdef::TouchdownSet &s)
+	{
+		for (const std::string &f : List (s.extra.value ("from", json ()))) {
+			const vdef::Part *p = def.FindPart (f);
+			if (!p) continue;
+			const kit::Type *t = cat.Find (Str (KitKey (vdef::DataOf (def, *p)), "type"));
+			if (t && t->data.value ("makes", json::object ()).contains ("touchdown")) return true;
+		}
+		return false;
+	}
+
+	/// The rules, in order (each from the ship as the rules before it left it): engines' thrust, tanks'
+	/// capacity, solids' thrust, engines' mass, shapes' mass, gear. Pinned fields kept; out: every value
+	int Run (vdef::VesselDef &def, const kit::Catalogue &cat, std::vector<Value> *out)
+	{
+		const tech::Level lvl = tech::Of (def);
+		if (lvl == tech::LEGACY) return 0;
+		const json *prof = tech::Profile (lvl);
+		int changed = 0;
+		auto put = [&](const std::string &path, const char *field, double v, bool pinned, double &slot) {
+			if (out) out->push_back (Value{ path, field, v, pinned });
+			if (pinned || slot == v) return;
+			slot = v;
+			changed++;
+		};
+		std::vector<KP> kps;
+		for (vdef::Part &p : def.parts) { KP kp; if (KitPart (def, cat, p, kp)) kps.push_back (kp); }
+
+		// engines: the profile family's thrust, scaled by the kit's ratio to the family's reference size
+		for (KP &kp : kps) {
+			const std::string &f = kp.t->family;
+			if (f.empty () || f == "solid" || !prof) continue;
+			const json fams = prof->value ("families", json::object ());
+			double Tp = fams.contains (f) ? Num (fams[f], "thrust") : 0;
+			double ref = Tp > 0 ? RefThrust (cat, f, Tp) : 0;
+			if (ref <= 0) continue;
+			std::vector<double> kt = KitThrusts (kp.e);
+			std::vector<vdef::Thruster *> th = MadeBy (def, kp.p->id);
+			for (size_t i = 0; i < th.size () && i < kt.size (); i++)
+				if (kt[i] > 0) put ("thrusters/" + th[i]->id, "thrust", Rn (kt[i] * Tp / ref, 1), Pinned (th[i]->extra, "thrust"), th[i]->thrust);
+		}
+		// tanks: inside volume x fill x density (a solid's: volume x 0.9 x 1750)
+		for (vdef::Tank &tk : def.tanks) {
+			std::vector<std::string> from = List (tk.extra.value ("from", json ()));
+			if (from.empty ()) continue;
+			double cap = 0;
+			bool any = false;
+			for (const std::string &f : from) {
+				vdef::Part *p = nullptr;
+				for (vdef::Part &q : def.parts) if (q.id == f) p = &q;
+				if (!p) continue;
+				json k = KitKey (vdef::DataOf (def, *p));
+				if (k.contains ("shape")) { // a shape's inside tank
+					if (!k.contains ("inside") || !k["inside"].contains ("tank")) continue;
+					const json &it = k["inside"]["tank"];
+					std::string kind = Str (it, "propellant");
+					if (kind.empty ()) kind = "kerosene";
+					double vol = kit::ShapeVolumeBetween (Str (k, "shape"), k.value ("params", json::object ()), Num (it, "from"), Num (it, "to"));
+					cap += kind == "solid" ? vol * SOLID_FILL * SOLID_DENSITY : vol * Num (it, "fill", SHAPE_FILL) * tech::Density (lvl, cat, "Stock", kind);
+					any = true;
+					continue;
+				}
+				KP kp;
+				if (!KitPart (def, cat, *p, kp)) continue;
+				const json mk = kp.t->data.value ("makes", json::object ());
+				double vol = kp.e.contains ("volumes") ? Num (kp.e["volumes"], "tank") : 0;
+				if (!mk.contains ("tank") || vol <= 0) continue;
+				std::string kind = kit::TankKind (def, cat, tk);
+				if (kind.empty () || kind == "attitude") continue;
+				cap += kind == "solid" ? vol * SOLID_FILL * SOLID_DENSITY : vol * Num (mk["tank"], "fill", FILL) * tech::Density (lvl, cat, kp.t->kit, kind);
+				any = true;
+			}
+			if (any) put ("tanks/" + tk.id, "capacity", std::round (cap), Pinned (tk.extra, "capacity"), tk.capacity);   // (to the kg, as the kit model rounds a store)
+		}
+		// solids: propellant x Isp (vacuum) / burn time
+		for (KP &kp : kps) {
+			if (kp.t->family != "solid") continue;
+			double burn = Num (kp.e, "burn");
+			if (burn <= 0) for (const kit::Size &s : kp.t->sizes) if (s.id == Str (kp.k, "size")) burn = s.burn;
+			double isp = Num (tech::Family (lvl, cat, *kp.t, kp.e), "ispVac");
+			double prop = 0;
+			for (const vdef::Tank &tk : def.tanks)
+				for (const std::string &f : List (tk.extra.value ("from", json ()))) if (f == kp.p->id) prop += tk.capacity;
+			if (burn <= 0 || isp <= 0 || prop <= 0) continue;
+			std::vector<double> kt = KitThrusts (kp.e);
+			std::vector<vdef::Thruster *> th = MadeBy (def, kp.p->id);
+			int nMain = 0;
+			for (size_t i = 0; i < th.size () && i < kt.size (); i++) if (kt[i] > 0) nMain++;
+			for (size_t i = 0; i < th.size () && i < kt.size (); i++)
+				if (kt[i] > 0) put ("thrusters/" + th[i]->id, "thrust", Rn (prop * isp * G0 / burn / nMain, 1), Pinned (th[i]->extra, "thrust"), th[i]->thrust);
+		}
+		// engines' mass: thrust / (twr x g0)
+		for (KP &kp : kps) {
+			if (kp.t->family.empty () || !kp.p->mirrorOf.empty ()) continue;
+			double twr = Num (tech::Family (lvl, cat, *kp.t, kp.e), "twr");
+			if (twr <= 0) continue;
+			std::vector<double> kt = KitThrusts (kp.e);
+			std::vector<vdef::Thruster *> th = MadeBy (def, kp.p->id);
+			double T = 0;
+			for (size_t i = 0; i < th.size () && i < kt.size (); i++) if (kt[i] > 0) T += th[i]->thrust;
+			if (T <= 0) continue;
+			put ("parts/" + kp.p->id, "mass", Rn (T / (twr * G0), 10), Pinned (kp.k, "mass"), kp.p->mass);
+		}
+		// shapes' structure mass: area x the level's areal mass + frames (the generator's rule)
+		for (vdef::Part &p : def.parts) {
+			if (!p.mirrorOf.empty ()) continue;
+			json k = KitKey (p);
+			if (!k.contains ("shape")) continue;
+			double m1 = ShapeMass (k);
+			std::string b = ShapeBuild (k);
+			if (m1 <= 0) continue;
+			put ("parts/" + p.id, "mass", Rn (m1 * tech::Areal (lvl, b) / tech::Areal (tech::LEGACY, b), 10), Pinned (k, "mass"), p.mass);
+		}
+		// landing gear: spring and damping from the ship's full mass, shared by the set's points
+		if (prof && prof->contains ("gear")) {
+			const double spk = Num ((*prof)["gear"], "springPerKg"), dpk = Num ((*prof)["gear"], "dampPerKg");
+			double M = vdef::ComputeMassProps (def).mass;
+			for (const vdef::Tank &t : def.tanks) M += t.capacity * t.initial;
+			for (vdef::TouchdownSet &s : def.gear.sets) {
+				if (s.points.empty () || !IsGear (def, cat, s)) continue;
+				const double n = (double)s.points.size ();
+				const double S = Rn (M * spk / n, 1), D = Rn (M * dpk / n, 1);
+				const bool pinned = Pinned (s.extra, "points");
+				if (out) { out->push_back (Value{ "gear/sets/" + s.id, "stiffness", S, pinned }); out->push_back (Value{ "gear/sets/" + s.id, "damping", D, pinned }); }
+				if (pinned) continue;
+				bool ch = false;
+				for (vdef::TouchdownPoint &q : s.points) {
+					if (q.stiffness != S) q.stiffness = S, ch = true;
+					if (q.damping != D) q.damping = D, ch = true;
+				}
+				if (ch) changed++;
+			}
+		}
+		return changed;
+	}
+}
+
+std::vector<Value> Values (const vdef::VesselDef &def, const kit::Catalogue &cat)
+{
+	std::vector<Value> out;
+	if (tech::Of (def) == tech::LEGACY) return out;
+	vdef::VesselDef copy = def;
+	Run (copy, cat, &out);
+	return out;
+}
+
+int Apply (vdef::VesselDef &def, const kit::Catalogue &cat)
+{
+	return Run (def, cat, nullptr);
+}
+
+bool IsCalculated (const vdef::VesselDef &def, const kit::Catalogue &cat, const std::string &path, const std::string &field)
+{
+	for (const Value &v : Values (def, cat)) if (v.path == path && v.field == field) return true;
+	return false;
+}
+
+bool SetLevel (vdef::VesselDef &def, const kit::Catalogue &cat, tech::Level level)
+{
+	if (tech::Of (def) == level) return false;
+	if (level == tech::LEGACY) {
+		// the calculated part values back to the kit's (the elements' are made again from the kit by Rewire); pinned ones stay
+		for (const Value &v : Values (def, cat)) {
+			if (v.pinned || v.path.rfind ("parts/", 0) != 0 || v.field != "mass") continue;
+			for (vdef::Part &p : def.parts) {
+				if ("parts/" + p.id != v.path) continue;
+				json k = KitKey (p);
+				KP kp;
+				if (k.contains ("shape")) p.mass = ShapeMass (k);
+				else if (KitPart (def, cat, p, kp)) p.mass = Num (kp.e, "mass", p.mass);
+			}
+		}
+	}
+	tech::Set (def, level);
+	kit::Rewire (def, cat);
+	return true;
+}
+
+std::string SetLevelQuestion (tech::Level level)
+{
+	if (level == tech::LEGACY) return "Go back to Legacy tech: the kit's numbers for every calculated one? Pinned numbers stay.";
+	return std::string ("Recalculate every calculated number for ") + tech::Name (level) + " tech? Pinned numbers stay.";
+}
+
+} // namespace calc
+} // namespace creator

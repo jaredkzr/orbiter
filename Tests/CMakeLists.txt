@@ -187,6 +187,7 @@ set_tests_properties(VesselDef.Stack PROPERTIES TIMEOUT 60)
 
 # [creator] Creator mode's model (Src/Orbiter/Creator/Model.h): auto RCS, figures, checks, the document
 add_executable(Creator.Model Creator.Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsBalance.cpp # [shape-edit]
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Tech.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitCatalogue.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShapeGen.cpp # [r19] (tech levels: the catalogue's families, the generator's builds)
 	
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
 target_include_directories(Creator.Model PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
@@ -202,6 +203,7 @@ add_executable(Creator.Kit Creator.Kit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creat
 	 ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/CockpitModel.cpp # [cockpit]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/GuideModel.cpp # [guided]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitShapes.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShapeGen.cpp # [shapes]
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Tech.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Calc.cpp # [r19]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsAero.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsBalance.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp # [shape-edit]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/StageModel.cpp # [impl16] (the steps written from the decouplers, on kit ships)
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)

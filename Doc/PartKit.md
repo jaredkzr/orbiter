@@ -210,7 +210,7 @@ authored: `Src/Orbiter/ShapeGen.h` (pure; `Tests/Shapes.Gen.cpp`), a tool
 
 | shape | parameters (defaults in brackets) |
 |---|---|
-| `loft` (fuselage) | `sections`: `[{at, width, height` or `upper`/`lower` (half heights), `exponent` (2 round .. 8 square), `raise`, `flatBottom`, `sharp}]` along +z; `aft`, `fwd`: `{end: point / flat / open / ring, fit (a ladder diameter, ring), blunt (0 cone .. 1 ellipse, point)}` [aft ring 3.0, fwd point]; `skin: {finish, tint, belly: {finish, tint, up (0 .. 1: to the chine)}, nose: {from, finish, tint}, bands: [{from, to, finish, tint}]}`; `around` [72], `along` [56] |
+| `loft` (fuselage) | `sections`: `[{at, width, height` or `upper`/`lower` (half heights), `exponent` (2 round .. 8 square), `raise`, `flatBottom`, `sharp}]` along +z, or freeform `[{at, raise, points: [{x, y, sharp}], sharp}]` with `mirror` [true] (below: version 2); `aft`, `fwd`: `{end: point / flat / open / ring, fit (a ladder diameter, ring), blunt (0 cone .. 1 ellipse, point)}` [aft ring 3.0, fwd point]; `skin: {finish, tint, belly: {finish, tint, up (0 .. 1: to the chine)}, nose: {from, finish, tint}, bands: [{from, to, finish, tint}]}`; `around` [72], `along` [56] |
 | `panel` (wing, tail, fin, canard) | `rootChord`; `panels`: `[{span, tipChord, sweep (leading edge), dihedral, twist}]` (each starts at the last's tip); `thickness` [0.10 of the chord], `family` (`symmetric`, `cambered`, `wedge`, `flat`), `edge` (`blunt`, `sharp`), `controls`: `[{from, to (fractions of the span), chord (fraction)}]`, `inset` [0.15 m: the root sunk into the hull], `skin: {finish, tint, lower: {...}, edge: {finish, tint, chord}}`, `chordPoints` [24] |
 | `revolution` | `profile` (`cone`, `ogive`, `parabola`, `spherecap`, `twocone` with `break: [r, z fractions]`, `curve` with `points: [[r, z], ...]`), `diameter` (base), `top` (0: pointed, `tip`: the nose's radius), `length`, `hollow` with `wall`, `fitBase`, `fitTop` [on a ladder diameter: true], `skin` with `bands`, `along` [32] |
 | `fairing` | `diameter` (a ladder diameter: it sits on a ring), `cylinder`, `nose`, `profile` (`ogive`, `cone`, `parabola`), `tip`, `petals` (2 or 3), `wall`, `skin` |
@@ -266,6 +266,170 @@ shapes alone; a shape's hulls count for the fallback `base` touchdown set.
 `kit.edited` kept), seats it and moves what hangs from it (M4b's editing).
 `Utils/PartKit/shape_check.py` (ctest `Shapes.Check`) holds every starter
 to the validator's mesh checks.
+
+### Freeform loft sections (design 19; generator version 2)
+
+A loft's sections may instead be **points**: `{at, raise, points: [{x, y,
+sharp}], sharp}` (y from the raise). With the loft's `mirror` [true] the
+points are the right half, top centre to bottom centre: x is held to 0 or
+more (a point dragged across the centre line stays on it) and the first and
+last points are put on the centre line. With `"mirror": false` they are the
+whole outline, clockwise from top centre (seen from aft). Every section of a
+loft has the **same number of points** (3 to 128), and a loft's sections are
+all superellipses or all points; a section 1 cm or less across, an outline
+that crosses itself (on a section, or anywhere along the skin between two),
+sections out of order, different point counts or a mix are refused with a
+reason (`Canonical`, `Generate`). A fitted (`ring`) end's section becomes the
+kit's circle, its points spaced evenly round it.
+
+- **The outline** (`shapegen::Outline (section, mirror, samples)`): a
+  centripetal Catmull-Rom curve through the points (no cusps or loops on a
+  span); a `sharp` point is a corner (the neighbour beyond it is moved to
+  carry the span on straight), and the skin's normals are split there. Each
+  span between two points gets **the same share of the samples**, so every
+  ring has the points in the same places and the loft skins point to point.
+  The samples round a ring are the loft's `around` rounded up to a multiple
+  of the spans (mirrored: 2 (n - 1), else n) and at least a fitted end's
+  sides: with the default 72 and 16 points per half, **90** (3 a span). A
+  mirrored half's samples are held to x >= 0.
+- **Along the spine** each point's x and y and the raise follow the monotone
+  spline (no overshoot between sections), as the superellipse values do; a
+  point sharp on one section and smooth on the next is part-way sharp between
+  them. `LoftSectionAt` gives a points loft's section `{at, raise, points}`
+  (a point `sharp` there when more sharp than not), its stations those of the
+  skin (a fitted end's at its ring's lip).
+- **Ends**: a flat end, an open end's bulkhead and the closing of the volume
+  are cut by ear clipping (any simple outline); an open end's wall is turned in
+  towards the outline's centroid; a fitted end ends in the kit's joint ring as
+  before (its band and hull on the ring's own sides). The skin's ring at the
+  lip is put on the kit's circle (each sample out from the spine to the
+  fit's radius), so it meets the joint ring however few points the sections
+  have; its samples are its own, not the ring's sides, so between them it is
+  within the ring's chord sag (under 2 mm). From the next ring on the skin is
+  the curve through the points: with few points a half it runs a little
+  inside the circle between them (2.6 % of the radius at 4 a half, 12 % at 4
+  round a whole outline, under 0.1 mm at 16 a half), closing over the first
+  ring's length.
+- **Hulls**: the skin is cut into pieces whose rings are within 0.5 mm of
+  straight lines between the piece's end rings, and each piece is the convex
+  hull of its end rings (each ring's own 2D convex hull, to 0.1 mm, at most 99
+  points: the points that sag least left out). Every skin vertex is inside a
+  hull within 1 mm; a concave section is padded out to its convex hull (fat
+  for collision and floating, as accepted). Volume, area, mass, CG and inertia
+  come from the real closed skin.
+- `shapegen::SectionToPoints (superSection, perHalf, out)` turns a superellipse
+  section into `perHalf` points (`POINTS_PER_HALF`, 16, by default) from top
+  centre to bottom centre, spaced evenly by length and turning together on the
+  section's unit shape (so two sections of the same exponents give the v1
+  skin between them too: within 5 mm, tested); `InsertPoint (loft, after, t)`
+  puts a point on every section (on the curve, at t of the span after point
+  `after`), `DeletePoint (loft, index)` takes one off every section (not a
+  mirrored outline's centre points; 3 at least stay).
+- **Versions**: `shapegen::VERSION` is 2. A shape is made as the version its
+  parameters need (`VersionOf`: 2 for a loft with points sections, else 1),
+  and that version is in its name's hash: parameters without points still
+  give the version 1 mesh and name to the byte (the 17 starters' hashes are
+  held in `Tests/Shapes.Gen.cpp`), so ships baked before keep their meshes.
+  `Generate (..., version)` refuses parameters that need a newer version than
+  the one asked for; `Result::version` says which made it.
+
+### Regions inside a shape and a lifting body (design 19)
+
+A loft or a body of revolution may carry, besides its form (each at most once;
+written into the canonical parameters only when given, so a shape without them
+keeps its bytes and its name, and one with them is named anew while its mesh
+stays the same):
+
+| key | meaning | gives (`shapegen::Result`) |
+|---|---|---|
+| `cabin: {from, to}` | the stations (z, the part's frame) of an inside cabin | `cabin`: (z0, z1) |
+| `solid: {from, to, burn}` | a solid motor inside between two stations; `burn` [60 s] its burn time (0.5 .. 1000 s) | `solid`: {z0, z1, volume}, the volume the envelope's between them (`VolumeBetween`) |
+| `liftingBody: true` (loft only) | the loft is a lifting body | `body`: its top-view planform |
+
+Refused with a reason: a region that ends less than 1 cm forward of its
+start, one outside the shape (a loft's first to last section, a body's base
+to top), a cabin and a solid motor that overlap, a solid motor in a hollow
+body. The lifting body's planform is the skin's (its rings' widths along z):
+area, span (the widest), mean chord (1/S) int c(x)^2 dx, aspect span^2 / area,
+sweep not given (0), lift normal +y, and the centre of pressure at the quarter
+chord of the chord at one side's area centroid (as a wing's mean chord), on
+the planform's centre line, at the body's mid height there. The numbers the
+regions make (propellant, thrust, the cockpit camera, body lift) come from
+the later tasks that read them.
+
+## Tech levels (design 19)
+
+A ship's tech level is the editor key `"creator": {"tech": "real"}` (or
+`"future"`) in its definition: kept by the reader, ignored by the runtime
+(`Src/Orbiter/Creator/Tech.h`: `tech::Of`, `tech::Set`). A ship without it is
+**Legacy**: today's rules and numbers, unchanged; every ship made before tech
+levels is Legacy, and opening and saving one writes no `creator` key (tested
+against goldens of the Kit test ships and DGDef: `Tests/Kit/Golden19/`).
+
+Real and Future take their defaults from `Parts/Stock/tech.json`
+(`{"real": {...}, "future": {...}}`; Legacy is not in it):
+
+| key | meaning |
+|---|---|
+| `areal: {light, tiles, heavy}` | the build classes' areal masses [kg/m2] (Legacy: the shape generator's 12, 21, 35) |
+| `families: {<family>: {thrust, ispVac, ispSl, twr}}` | over kit.json's families (`tech::Family`) [N, s, s, thrust/weight] |
+| `first: [...]` | the engine families the bin offers first |
+| `maxTemp: {light, tiles, heavy}` | the build classes' heat limits [K] |
+| `gear: {springPerKg, dampPerKg}` | gear sizing from the ship's mass |
+
+The engine families hold the calibration ships' numbers: Real the stock
+Atlantis's (hydrogen: the SSME, 2 170 732 N at Isp 453 s vacuum, 363 s at sea
+level; its OMS 26 700 N at 316 s and RCS 7 740 N are noted for later tasks),
+Future the stock Delta-glider's (fusion: 160 kN at 40 km/s, 4079 s). The
+areal masses, heat limits and gear sizing are a **first guess**: design 19's
+Task 5.3 tunes them so that the calibration ships land within 10 %. The
+file's `note` says the same. Propellant densities are kit.json's at every
+level. The kit model reads the families and densities through `tech::` for
+the ship's level, so a Legacy ship gets exactly the kit's values.
+
+### Calculated numbers and pins (Real and Future)
+
+On a Real or Future ship some numbers are worked out from the ship
+(`Src/Orbiter/Creator/Calc.h`, `calc::Apply`, run at the end of every
+Rewire) instead of copied from the kit:
+
+| number | rule |
+|---|---|
+| an engine's thrust | the profile family's thrust x (the kit thrust of this size / the kit thrust of the family's reference size: of all the family's engine sizes, the one nearest the profile's thrust), so sizes keep their ratios |
+| a solid's thrust | propellant x Isp (vacuum, the profile's) x g0 / the size's burn time |
+| an engine's mass | its thrust / (twr x g0): the profile's twr, else kit.json's (a solid has none: its kit mass) |
+| a tank's capacity | inside volume x fill x density (kit.json `propellants`), to the kg: the fill is a part type's own, else 0.95; a shape's inside tank keeps its own fill, else its 0.85 default, at every level (so an untouched shape tank holds the same at Legacy, Real and Future); a solid's volume x 0.9 x 1750 (the RCS store is the kit's) |
+| a shape's structure mass | the generator's rule with the level's areal mass (its mass x `tech::Areal` / the Legacy areal mass) |
+| landing gear | each point of a set the kit's gear parts made: spring = full ship mass x springPerKg / points, damping = full ship mass x dampPerKg / points |
+
+A number the author changes is **pinned**: tagged edited as any kit value,
+kept through every Apply and level switch, and what follows from it follows
+it (a pinned thrust gives the engine's mass). "Back to calculated" (the pin
+button, `kit::BackToKit`) works it out again. TrackEdits compares a
+calculated field with its calculation, so a calculated number is not an edit.
+The General inspector's **Tech level** changes the level after asking
+("Recalculate every calculated number for Future tech? Pinned numbers stay."):
+`calc::SetLevel`, one undo step; back to Legacy the calculated values are the
+kit's again. Legacy ships are never touched.
+
+### Lifting bodies and Future tech on a Real ship
+
+- **Body lift.** On a Real or Future ship, a loft flagged `liftingBody`
+  gets an airfoil `<part>_lift` (in the part's frame) from its top-view
+  planform (`shapegen::Result::body`): area, mean chord, aspect span^2 / area,
+  at the planform's centre of pressure, with Helmbold's lift slope at that
+  aspect, lifting along the planform's normal as the part is placed (vertical
+  for a loft set level, horizontal rolled 90 degrees). It **replaces** the
+  loft's slender-body airfoil on that axis: a level lifting body has
+  `<part>_lift` and the slender yaw term `<part>_bodyy`, no `<part>_body`. Its numbers (a scale on the lift slope, the stall range,
+  no drag of its own: the ship's cross sections carry it) are in one place,
+  `bodylift` in `Src/Orbiter/Creator/PartsAero.cpp`, for design 19's Task 5.3
+  to tune against the stock DG and Atlantis. A lifting body alone makes the
+  ship fly on "From the parts". Legacy ships are unchanged (no such airfoil).
+- **A tip.** A part whose type or family is fictional (the fusion engine) on
+  a Real ship is a tip in the checks list: "<part> is Future tech on a Real
+  ship" (`tech::FutureOnReal`; a type is fictional when it says so or its
+  family in kit.json does); mixing is allowed.
 
 ## Command and utility parts: further keys
 

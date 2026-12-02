@@ -17,6 +17,7 @@
 #include "PartsAero.h" // [shape-edit]
 #include "KitSession.h" // [shape-edit]
 #include "Build.h" // [gizmo19]
+#include "Calc.h" // [r19]
 #include "Vessel.h"
 #include "UiTheme.h"
 #include "UiAnchor.h"
@@ -593,6 +594,36 @@ static bool ListIntro (Kind k, const char *icon, const char *text)
 	return true;
 }
 
+// [r19] the ship's tech level (design 19, 9): another level recalculates every calculated number, after asking.
+// [merge] (the model lane's block in InspectGeneral, as a function with its anchors' prefix: Systems' General
+// (hangar.tech) and Build's part inspector (build.tech) show it; its logic unchanged). True: recalculated
+bool TechLevelRow (vdef::VesselDef &d, const char *anchor)
+{
+	bool done = false;
+	{
+		static int ask = -1; // (the level asked about; -1 none)
+		ui::SectionHeader ("Tech level");
+		const tech::Level cur = tech::Of (d);
+		ImGui::SetNextItemWidth (-FLT_MIN);
+		if (ui::BeginCombo ("##tech", tech::Name (cur))) {
+			for (tech::Level l : { tech::LEGACY, tech::REAL, tech::FUTURE })
+				if (ui::ComboItem (tech::Name (l), l == cur) && l != cur) ask = (int)l;
+			ui::EndCombo ();
+		}
+		uianchor::SetItem (anchor);
+		if (ask >= 0 && (tech::Level)ask != cur) {
+			ui::TextDim ("%s", calc::SetLevelQuestion ((tech::Level)ask).c_str ());
+			float bw = (ImGui::GetContentRegionAvail ().x - ImGui::GetStyle ().ItemSpacing.x) / 2.0f;
+			if (ui::PrimaryButton (ICON_LC_CALCULATOR "  Recalculate", ImVec2(bw, 0))) { if (calc::SetLevel (d, kit::Installed (), (tech::Level)ask)) Edited (), done = true; ask = -1; }
+			uianchor::SetItem ((std::string (anchor) + ".yes").c_str ());
+			ImGui::SameLine ();
+			if (ui::SecondaryButton ("Cancel", ImVec2(bw, 0))) ask = -1;
+			uianchor::SetItem ((std::string (anchor) + ".no").c_str ());
+		} else ask = -1;
+	}
+	return done;
+}
+
 void HangarDlg::InspectGeneral ()
 {
 	Hangar &h = H();
@@ -617,6 +648,7 @@ void HangarDlg::InspectGeneral ()
 		}
 	}
 	Switch ("Can take the focus", &d.meta.focusable);
+	TechLevelRow (d, "hangar.tech"); // [r19] (the ship's tech level; [merge] a function: Build's inspector shows it too)
 	ui::SectionHeader ("Picture");
 	ui::TextDim (d.meta.thumbnail.empty () ? "None yet: taken from a 3/4 view with the next Save." : ("%s (taken again with each Save)"), d.meta.thumbnail.c_str());
 	if (ui::SecondaryButton (ICON_LC_CAMERA "  Take picture (this view)", ImVec2(-FLT_MIN, 0))) {

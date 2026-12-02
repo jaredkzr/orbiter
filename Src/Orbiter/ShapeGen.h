@@ -10,7 +10,10 @@
 // - loft: a fuselage, lifting body, nacelle or nose section: superellipse
 //   cross-sections along a straight spine (z), skinned with a monotone
 //   spline (no overshoot between sections); ends: point, flat bulkhead,
-//   open, or fitted to a kit diameter ("ring");
+//   open, or fitted to a kit diameter ("ring"). [v2] Or freeform sections:
+//   points around the outline (mirrored by default), the same number on
+//   every section, resampled by a curve that keeps sharp points as corners
+//   (design 19, section 11; generator version 2);
 // - panel: a wing, tail, canard or fin: one or more trapezoid panels
 //   (root chord; per panel span, tip chord, sweep, dihedral, twist),
 //   a section family (symmetric, cambered, wedge, flat), blunt or sharp
@@ -61,8 +64,12 @@ namespace shapegen {
 	using json = nlohmann::ordered_json;
 	using Vec3 = std::array<double, 3>;
 
-	/// The generators' version: part of every mesh's name (a changed generator makes new names)
-	constexpr int VERSION = 1;
+	/// The generators' version: part of every mesh's name (a changed generator makes new names).
+	/// [v2] Version 2 (design 19) adds freeform loft sections (points); parameters without them are
+	/// made as version 1, to the byte, under their version 1 names (VersionOf)
+	constexpr int VERSION = 2;
+	/// [v2] The points per half a superellipse section is turned into by default (SectionToPoints)
+	constexpr int POINTS_PER_HALF = 16;
 
 	// ---- the kit's shared values (Utils/PartKit/kitdefs.py, Parts/Stock/rings.json) -----------
 
@@ -147,6 +154,12 @@ namespace shapegen {
 		std::optional<Planform> planform;
 		std::vector<std::array<double, 2>> areaAlong; // [shape-edit] loft, revolution: (z, the envelope's cross-section area) at each ring
 		int copies = 1;                          // fairing: the petals (the mesh is one; petal k is turned k * 360 / copies about z)
+		int version = 1;                         // [v2] the generator version that made it (VersionOf the parameters)
+		// [regions] (design 19) inside regions of a loft or a body of revolution, and a lifting body's planform
+		std::optional<std::array<double, 2>> cabin; // (z0, z1): the cabin's stations ("cabin": {from, to})
+		struct Solid { double z0, z1, volume; };     // a solid motor's stations and the envelope's volume between them [m^3]
+		std::optional<Solid> solid;                  // ("solid": {from, to, burn})
+		std::optional<Planform> body;                // a loft flagged "liftingBody": its top-view planform
 
 		std::string MeshName () const { return "gen/" + kind + "-" + hash; }
 	};
@@ -158,10 +171,14 @@ namespace shapegen {
 	/// The parameters with their defaults filled in, checked and rounded (lengths to 0.1 mm,
 	/// angles to 0.01 deg). False: err says what is wrong.
 	bool Canonical (const std::string &kind, const json &params, json &out, std::string *err = nullptr);
-	/// Make a shape. False: err says why (bad parameters)
-	bool Generate (const std::string &kind, const json &params, Result &r, std::string *err = nullptr);
-	/// The 8-hex-digit name hash of canonical parameters
+	/// Make a shape. False: err says why (bad parameters). [v2] version: the newest generator to use;
+	/// a shape is made as VersionOf its parameters (1 unless a loft has points sections), refused if
+	/// that is newer than version
+	bool Generate (const std::string &kind, const json &params, Result &r, std::string *err = nullptr, int version = VERSION);
+	/// The 8-hex-digit name hash of canonical parameters (and the version they are made as)
 	std::string Hash (const std::string &kind, const json &canonical);
+	/// [v2] The generator version parameters are made as: 2 for a loft with points sections, else 1
+	int VersionOf (const std::string &kind, const json &params);
 
 	/// A primitive's starters (the bin offers them): ids and titles, the first the default
 	std::vector<std::pair<std::string, std::string>> Starters (const std::string &kind);
@@ -172,8 +189,32 @@ namespace shapegen {
 	double VolumeBetween (const Result &r, double z0, double z1);
 	/// [shape-edit] A loft's section as the skin has it at station z (between two sections: the spline's
 	/// values; the parameters canonical): {at, width, upper, lower, exponent, raise (, flatBottom)}. False:
-	/// z outside the skin, or in a pointed end's nose
+	/// z outside the skin, or in a pointed end's nose. [v2] A points loft's: {at, raise, points} (each
+	/// point's track the spline's; a point sharp there when it is more sharp than not)
 	bool LoftSectionAt (const json &canonical, double z, json &section);
+
+	// ---- [v2] freeform loft sections (design 19, section 11) -----------------------------------
+	//
+	// A section {at, raise, points: [{x, y, sharp?}, ...]} (y from the raise). With the loft's
+	// "mirror": true (the default) the points are the right half, top centre (x = 0) to bottom centre
+	// (x = 0), x >= 0; with "mirror": false the whole outline, clockwise from top centre. Every section
+	// of a loft has the same number of points; the loft skins point to point.
+
+	/// A superellipse section {at, width (or height, upper, lower), exponent, raise, flatBottom} as
+	/// perHalf points from top centre to bottom centre (on the curve, spaced by length and turning).
+	/// False: not a superellipse section, or perHalf < 3
+	bool SectionToPoints (const json &superSection, int perHalf, json &out);
+	/// A points section's closed outline, resampled (centripetal Catmull-Rom between smooth points, a
+	/// corner at each sharp point; each span between two points gets the same share of the samples):
+	/// clockwise from top centre, the raise added; samples rounded up to at least one per span (and
+	/// even, mirrored). Empty: not a points section
+	std::vector<std::array<double, 2>> Outline (const json &section, bool mirror, int samples);
+	/// A point put on every section of a points loft after point afterIndex, on the outline's curve at
+	/// t (0 .. 1) of the span to the next point. False: no points sections, no such span
+	bool InsertPoint (json &loftParams, int afterIndex, double t);
+	/// A point taken off every section of a points loft. False: no such point, a mirrored outline's
+	/// centre point, or too few points left (3)
+	bool DeletePoint (json &loftParams, int index);
 
 	/// The shape's mesh written to <dir>/<MeshName ()>.msh (dir: the ship's folder) unless the file
 	/// there has those bytes already. False: err says why.

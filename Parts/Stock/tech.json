@@ -1,0 +1,27 @@
+{
+  "note": "[r19] Tech levels (design 19, section 9; Doc/PartKit.md 'Tech levels'). Legacy is not here: it means today's code paths. Real: the stock Atlantis's numbers (SSME 2 170 732 N at Isp 453 s vacuum, 363 s sea level; OMS 26 700 N at 316 s; RCS 7 740 N; 77 564.3 kg empty). Future: the stock Delta-glider's (two 160 kN mains, hover 110 kN, retro 34 kN, RCS 2.5 kN, all at 40 km/s = 4079 s; 11 000 kg empty). The areal masses, heat limits and gear sizing are a first guess: Task 5.3 tunes them so the calibration ships land within 10 %.",
+  "real": {
+    "areal": { "light": 14.0, "tiles": 24.0, "heavy": 40.0 },
+    "families": {
+      "hydrogen": { "thrust": 2170732, "ispVac": 453, "ispSl": 363, "twr": 70 },
+      "kerosene": { "thrust": 845000, "ispVac": 311, "ispSl": 282, "twr": 150 },
+      "solid": { "thrust": 12500000, "ispVac": 268, "ispSl": 242 },
+      "fusion": { "thrust": 160000, "ispVac": 4079, "ispSl": 4079, "twr": 25 }
+    },
+    "first": [ "hydrogen", "kerosene", "solid" ],
+    "maxTemp": { "light": 450, "tiles": 1650, "heavy": 800 },
+    "gear": { "springPerKg": 100, "dampPerKg": 10 }
+  },
+  "future": {
+    "areal": { "light": 9.0, "tiles": 15.0, "heavy": 26.0 },
+    "families": {
+      "fusion": { "thrust": 160000, "ispVac": 4079, "ispSl": 4079, "twr": 25 },
+      "hydrogen": { "thrust": 2170732, "ispVac": 453, "ispSl": 363, "twr": 70 },
+      "kerosene": { "thrust": 845000, "ispVac": 311, "ispSl": 282, "twr": 150 },
+      "solid": { "thrust": 12500000, "ispVac": 268, "ispSl": 242 }
+    },
+    "first": [ "fusion" ],
+    "maxTemp": { "light": 900, "tiles": 2500, "heavy": 1500 },
+    "gear": { "springPerKg": 100, "dampPerKg": 10 }
+  }
+}

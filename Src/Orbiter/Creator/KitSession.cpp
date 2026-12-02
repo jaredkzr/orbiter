@@ -12,6 +12,7 @@
 #include "Hangar.h"
 #include "Kit.h"
 #include "KitSession.h"
+#include "Tech.h" // [r19]
 #include "UiTheme.h"
 #include "UiAnchor.h"
 #include "IconsLucide.h"
@@ -38,6 +39,8 @@ const Catalogue &Installed ()
 		c.Load (".", &problems);
 		for (const std::string &p : problems) LOGOUT_WARN ("Creator: parts kit: %s", p.c_str ());
 		AddShapeTypes (c); // [shapes] (the shape primitives, as the kit "Shapes")
+		std::string err; // [r19] the tech levels' profiles, from the catalogue's root (a Real or Future ship needs them)
+		if (!tech::Load (".", &err)) LOGOUT_WARN ("Creator: tech levels: %s (Real and Future ships get the kit's values until it is read)", err.c_str ());
 		loaded = true;
 	}
 	return c;

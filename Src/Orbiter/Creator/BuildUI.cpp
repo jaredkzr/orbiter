@@ -12,6 +12,7 @@
 #include "ShapeEdit.h" // [shape-edit]
 #include "ShapeGen.h" // [shape-edit]
 #include "KitSession.h"
+#include "Calc.h" // [r19]
 #include "Orbiter.h"
 #include "GraphicsAPI.h"
 #include "UiTheme.h"
@@ -600,6 +601,7 @@ namespace {
 		Note (what + ".");
 		if (PlacementFields ()) return; // [gizmo19] (position and rotation: an edit builds the parts anew)
 		if (SymmetryRow ()) return; // [r19] ("Make independent": an edit builds the parts anew)
+		if (TechLevelRow (d, "build.tech")) return; // [merge] (the ship's tech level: the calculated numbers below follow it)
 		if (t && kit::IsHollow (*t)) { // [impl18] where an interstage adapter goes
 			std::string inside;
 			for (const vdef::Part &q : d.parts) if (q.id != pp->id && q.parent == pp->parent && !q.attachNode.empty () && q.attachNode == pp->attachNode) inside = q.id;
@@ -734,7 +736,8 @@ namespace {
 			if (std::find (ed.begin (), ed.end (), field) == ed.end ()) return;
 			ImGui::SameLine ();
 			ImGui::PushID (field);
-			if (ui::IconButton (ICON_LC_UNDO_2, "Back to the kit's value")) {
+			const bool calcd = calc::IsCalculated (d, Cat (), "parts/" + src.id, field); // [r19] (a pinned calculated number)
+			if (ui::IconButton (calcd ? ICON_LC_PIN : ICON_LC_UNDO_2, calcd ? "Pinned: back to calculated" : "Back to the kit's value")) {
 				if (kit::BackToKit (d, Cat (), "parts/" + src.id, field)) Edited ();
 				edited = true;
 			}

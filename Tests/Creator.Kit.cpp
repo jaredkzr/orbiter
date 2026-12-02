@@ -22,6 +22,8 @@
 #include "Creator/CockpitModel.h" // [cockpit]
 #include "Creator/GuideModel.h" // [guided]
 #include "Creator/StageModel.h" // [impl16]
+#include "Creator/Tech.h" // [r19]
+#include "Creator/Calc.h" // [r19]
 #include "VesselDefCockpit.h" // [cockpit]
 #include "ShapeGen.h"
 #include <cmath>
@@ -2140,4 +2142,631 @@ TEST_CASE ("[r19] boosters of different sizes are not one set", "[r19]")
 	CHECK_FALSE (kit::InferredSym (d, "solid2"));
 	CHECK (kit::InferredSym (d, "solid"));
 	CHECK_FALSE (kit::InferredSym (d, "decoupler")); // (a tagged set: not inferred)
+}
+
+// =======================================================================
+// [r19] design 19 (task 3.1): tech levels (Real, Future; Legacy = today's rules)
+
+namespace {
+	/// the catalogue as the hangar has it (the stock kit and the shapes)
+	const kit::Catalogue &Installed19 ()
+	{
+		static kit::Catalogue c;
+		static bool loaded = false;
+		if (!loaded) {
+			std::vector<std::string> problems;
+			REQUIRE (c.Load (SOURCE_DIR, &problems));
+			kit::AddShapeTypes (c);
+			loaded = true;
+		}
+		return c;
+	}
+	/// an old ship opened and saved: loaded; a kit ship's values copied, rewired and its edits tracked, as
+	/// Save does; written
+	std::string OpenedAndSaved (const std::string &file, bool kitShip, vdef::VesselDef &d)
+	{
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/" + file, d, f));
+		if (kitShip) {
+			const kit::Catalogue &c = Installed19 ();
+			kit::CopyKitValues (d, c);
+			kit::Rewire (d, c);
+			kit::TrackEdits (d, c);
+		}
+		return vdef::Write (d);
+	}
+	/// the old ships and their goldens (Tests/Kit/Golden19/<name>.def: written at cf1e59a1, before tech
+	/// levels, by CREATOR_R19_GOLDEN=write Creator.Kit "[r19]")
+	struct OldShip { const char *name, *file; bool kit; };
+	const OldShip OLD_SHIPS[] = {
+		{ "KitRocket", "Tests/Kit/KitRocket/vessel.def", true },
+		{ "KitLander", "Tests/Kit/KitLander/vessel.def", true },
+		{ "KitPlane", "Tests/Kit/KitPlane/vessel.def", true },
+		{ "KitBoosters", "Tests/Kit/KitBoosters/vessel.def", true },
+		{ "KitKestrel", "Tests/Kit/KitKestrel/vessel.def", true },
+		{ "DGDef", "Vessels/DGDef/vessel.def", false },   // (not a kit ship: read and written only)
+	};
+}
+
+TEST_CASE ("[r19] an old ship opened and saved is unchanged", "[r19]")
+{
+	const char *mode = getenv ("CREATOR_R19_GOLDEN");
+	const bool write = mode && std::string (mode) == "write";
+	const std::string dir = std::string (SOURCE_DIR) + "/Tests/Kit/Golden19/";
+	for (const OldShip &s : OLD_SHIPS) {
+		INFO (s.name);
+		vdef::VesselDef d;
+		std::string text = OpenedAndSaved (s.file, s.kit, d);
+		if (write) {
+			std::filesystem::create_directories (dir);
+			std::ofstream (dir + s.name + ".def", std::ios::binary) << text;
+			continue;
+		}
+		std::ifstream in (dir + s.name + ".def", std::ios::binary);
+		REQUIRE (in.good ());
+		std::stringstream ss;
+		ss << in.rdbuf ();
+		CHECK (text == ss.str ());
+		CHECK (text.find ("\"creator\"") == std::string::npos);
+	}
+}
+
+TEST_CASE ("[r19] a ship with no tech key is Legacy", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	// every old ship: no creator.tech, Legacy
+	for (const OldShip &s : OLD_SHIPS) {
+		INFO (s.name);
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/" + s.file, d, f));
+		CHECK_FALSE (d.extra.contains ("creator"));
+		CHECK (tech::Of (d) == tech::LEGACY);
+	}
+	// set, read back, written and read again; Legacy erases the key (and an empty creator bag)
+	vdef::VesselDef d = Pilot ();
+	tech::Set (d, tech::FUTURE);
+	CHECK (tech::Of (d) == tech::FUTURE);
+	CHECK (d.extra["creator"]["tech"] == "future");
+	vdef::VesselDef back;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::Parse (vdef::Write (d), back, f));
+	CHECK (tech::Of (back) == tech::FUTURE);
+	tech::Set (d, tech::REAL);
+	CHECK (tech::Of (d) == tech::REAL);
+	d.extra["creator"]["other"] = 1;          // (another editor key in the bag stays)
+	tech::Set (d, tech::LEGACY);
+	CHECK (tech::Of (d) == tech::LEGACY);
+	CHECK_FALSE (d.extra["creator"].contains ("tech"));
+	CHECK (d.extra["creator"]["other"] == 1);
+	d.extra["creator"].erase ("other");
+	tech::Set (d, tech::FUTURE);
+	tech::Set (d, tech::LEGACY);
+	CHECK_FALSE (d.extra.contains ("creator"));
+	CHECK (vdef::Write (d) == vdef::Write (Pilot ()));
+	d.extra["creator"] = json{ { "tech", "steampunk" } };   // (a word it does not know: Legacy)
+	CHECK (tech::Of (d) == tech::LEGACY);
+	// the profiles: none for Legacy (today's code paths); Real and Future from Parts/Stock/tech.json
+	CHECK (tech::Profile (tech::LEGACY) == nullptr);
+	const json *r = tech::Profile (tech::REAL), *fu = tech::Profile (tech::FUTURE);
+	REQUIRE (r);
+	REQUIRE (fu);
+	for (const json *p : { r, fu })
+		for (const char *k : { "areal", "families", "first", "maxTemp", "gear" }) { INFO (k); CHECK (p->contains (k)); }
+	CHECK ((*r)["first"] == json ({ "hydrogen", "kerosene", "solid" }));
+	CHECK ((*fu)["first"] == json ({ "fusion" }));
+	// the calibration ships' engines (the plan's Global Constraints): Atlantis's SSME (Real), the DG's main (Future)
+	CHECK ((*r)["families"]["hydrogen"]["thrust"].get<double> () == 2170732);
+	CHECK ((*r)["families"]["hydrogen"]["ispVac"].get<double> () == 453);
+	CHECK ((*r)["families"]["hydrogen"]["ispSl"].get<double> () == 363);
+	CHECK ((*fu)["families"]["fusion"]["thrust"].get<double> () == 160000);
+	CHECK_THAT ((*fu)["families"]["fusion"]["ispVac"].get<double> () * 9.80665, WithinAbs (40000, 10));
+	// areal masses: Legacy the generator's builds (today's); Real and Future the profile's
+	for (const shapegen::Build &b : shapegen::BUILDS) {
+		CHECK (tech::Areal (tech::LEGACY, b.name) == b.areal);
+		CHECK (tech::Areal (tech::REAL, b.name) == (*r)["areal"][b.name].get<double> ());
+		CHECK (tech::Areal (tech::FUTURE, b.name) == (*fu)["areal"][b.name].get<double> ());
+	}
+	// an engine family: the kit's on a Legacy ship, the profile's numbers over it on Real and Future
+	const kit::Catalogue &c = Installed19 ();
+	const kit::Type *eng = nullptr;
+	for (const kit::Type &t : c.Types ()) if (t.family == "hydrogen") { eng = &t; break; }
+	REQUIRE (eng);
+	json e0 = eng->sizes.empty () ? json::object () : c.Entry (*eng, eng->sizes.front ().id, "");
+	CHECK (tech::Family (tech::LEGACY, c, *eng, e0) == c.Family (*eng, e0));
+	json fr = tech::Family (tech::REAL, c, *eng, e0);
+	CHECK (fr["ispVac"].get<double> () == 453);
+	CHECK (fr["propellant"] == "hydrogen");   // (the kit's other values kept)
+	CHECK (tech::Density (tech::REAL, c, "Stock", "hydrogen") == c.Density ("Stock", "hydrogen"));
+	CHECK (tech::MaxTemp (tech::LEGACY, "tiles") == 0);
+	CHECK (tech::MaxTemp (tech::REAL, "tiles") > 1000);
+}
+
+namespace {
+	/// a ship of one engine (and its main thruster's isp and ispRef after Rewire) at a tech level
+	const vdef::Thruster *EngineShip (vdef::VesselDef &d, const char *type, tech::Level level)
+	{
+		const kit::Catalogue &c = Installed19 ();
+		d = vdef::VesselDef ();
+		d.className = "TechTest";
+		kit::Attach a;
+		std::string err;
+		INFO (type << ": " << err);
+		REQUIRE (kit::AddPart (d, c, { type, "", "", "engine" }, a, &err) == "engine");
+		tech::Set (d, level);
+		kit::Rewire (d, c);
+		for (const vdef::Thruster &t : d.thrusters)
+			if (t.extra.value ("from", json ()) == "engine" && t.dir[2] > 0.9) return &t;
+		return nullptr;
+	}
+}
+
+TEST_CASE ("[r19] a Real or Future ship's engines take the profile's Isp", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const double g0 = 9.80665;
+	const json &kf = Installed19 ().FindKit ("Stock")->data["families"];
+	vdef::VesselDef d;
+	// Future: the fusion engine at the DG's 40 km/s (4079 s); Legacy: the kit's
+	const vdef::Thruster *t = EngineShip (d, "Stock/engine_fusion", tech::FUTURE);
+	REQUIRE (t);
+	CHECK (tech::Of (d) == tech::FUTURE);
+	CHECK_THAT (t->isp, Catch::Matchers::WithinRel (4079 * g0, 0.001));
+	t = EngineShip (d, "Stock/engine_fusion", tech::LEGACY);
+	REQUIRE (t);
+	CHECK_THAT (t->isp, Catch::Matchers::WithinRel (kf["fusion"]["ispVac"].get<double> () * g0, 0.001));
+	// Real: the hydrogen vacuum engine at the SSME's 453 s vacuum and 363 s at sea level
+	t = EngineShip (d, "Stock/engine_h2_vac", tech::REAL);
+	REQUIRE (t);
+	CHECK_THAT (t->isp, Catch::Matchers::WithinRel (453 * g0, 0.001));
+	REQUIRE (t->ispRef);
+	CHECK_THAT (*t->ispRef, Catch::Matchers::WithinRel (363 * g0, 0.001));
+	t = EngineShip (d, "Stock/engine_h2_vac", tech::LEGACY);
+	REQUIRE (t);
+	CHECK_THAT (t->isp, Catch::Matchers::WithinRel (kf["hydrogen"]["ispVac"].get<double> () * g0, 0.001));
+	REQUIRE (t->ispRef);
+	CHECK_THAT (*t->ispRef, Catch::Matchers::WithinRel (kf["hydrogen"]["ispSl"].get<double> () * g0, 0.001));
+}
+
+TEST_CASE ("[r19] a missing tech.json is reported and read again", "[r19]")
+{
+	namespace fs = std::filesystem;
+	fs::path empty = fs::temp_directory_path () / "r19_no_tech";
+	fs::create_directories (empty);
+	std::string err;
+	CHECK_FALSE (tech::Load (empty.string (), &err));
+	CHECK (err.find ("tech.json") != std::string::npos);
+	CHECK (tech::LastError () == err);
+	CHECK (tech::Profile (tech::REAL) == nullptr);      // (tried again from there: still none)
+	CHECK (tech::Profile (tech::FUTURE) == nullptr);
+	// the right root later: read
+	err.clear ();
+	CHECK (tech::Load (SOURCE_DIR, &err));
+	CHECK (err.empty ());
+	CHECK (tech::LastError ().empty ());
+	CHECK (tech::Profile (tech::REAL) != nullptr);
+	CHECK (tech::Profile (tech::FUTURE) != nullptr);
+	// a failure is not kept as done: the file put there, the next Profile finds it
+	CHECK_FALSE (tech::Load (empty.string ()));
+	fs::create_directories (empty / "Parts" / "Stock");
+	fs::copy_file (fs::path (SOURCE_DIR) / "Parts/Stock/tech.json", empty / "Parts/Stock/tech.json", fs::copy_options::overwrite_existing);
+	CHECK (tech::Profile (tech::REAL) != nullptr);
+	CHECK (tech::LastError ().empty ());
+	fs::remove_all (empty);
+	REQUIRE (tech::Load (SOURCE_DIR));
+}
+
+// =======================================================================
+// [r19] design 19 (task 3.2): calculated numbers with pins on Real and Future ships
+
+namespace {
+	/// a tank (20x04, painted) with an engine under it, at a tech level (made, then the level set and rewired)
+	vdef::VesselDef TankShip (const char *engine, tech::Level level)
+	{
+		const kit::Catalogue &c = Installed19 ();
+		vdef::VesselDef d;
+		d.className = "CalcTest";
+		kit::Attach a;
+		std::string err;
+		REQUIRE (kit::AddPart (d, c, { "Stock/tank", "20x04", "painted", "tank" }, a, &err) == "tank");
+		a.mode = kit::Attach::NODE;
+		a.parent = "tank", a.parentNode = "aft";
+		INFO (err);
+		REQUIRE (kit::AddPart (d, c, { engine, "", "", "engine" }, a, &err) == "engine");
+		tech::Set (d, level);
+		kit::Rewire (d, c);
+		return d;
+	}
+	const vdef::Tank *TankFrom (const vdef::VesselDef &d, const std::string &part)
+	{
+		for (const vdef::Tank &t : d.tanks) {
+			const json &f = t.extra.value ("from", json ());
+			if (f == part || (f.is_array () && std::find (f.begin (), f.end (), json (part)) != f.end ())) return &t;
+		}
+		return nullptr;
+	}
+	vdef::Tank &MTank (vdef::VesselDef &d, const std::string &id) { for (vdef::Tank &t : d.tanks) if (t.id == id) return t; FAIL ("no tank " << id); return d.tanks.front (); }
+	vdef::Thruster &MThr (vdef::VesselDef &d, const std::string &id) { for (vdef::Thruster &t : d.thrusters) if (t.id == id) return t; FAIL ("no thruster " << id); return d.thrusters.front (); }
+	vdef::Part &MPart (vdef::VesselDef &d, const std::string &id) { for (vdef::Part &p : d.parts) if (p.id == id) return p; FAIL ("no part " << id); return d.parts.front (); }
+	vdef::Thruster *MainOf (vdef::VesselDef &d, const std::string &part)
+	{
+		for (vdef::Thruster &t : d.thrusters) if (t.extra.value ("from", json ()) == part && t.dir[2] > 0.9) return &t;
+		return nullptr;
+	}
+}
+
+TEST_CASE ("[r19] engine mass from thrust", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	const double g0 = 9.80665;
+	const json &pf = (*tech::Profile (tech::FUTURE))["families"], &pr = (*tech::Profile (tech::REAL))["families"];
+	// a fusion engine on Future: the profile's 160 kN (its only size is the reference), mass from it
+	vdef::VesselDef d;
+	vdef::Thruster *t = const_cast<vdef::Thruster *> (EngineShip (d, "Stock/engine_fusion", tech::FUTURE));
+	REQUIRE (t);
+	CHECK_THAT (t->thrust, WithinAbs (160000, 1));
+	const double twr = pf["fusion"]["twr"].get<double> ();
+	CHECK_THAT (d.FindPart ("engine")->mass, WithinAbs (160000 / (twr * g0), 1));
+	CHECK (calc::Apply (d, c) == 0);                     // (done already: Rewire applies)
+	CHECK (kit::TrackEdits (d, c) == 0);                 // (a calculated number is not an edit)
+	// the same engine on Legacy: the kit's thrust and mass
+	EngineShip (d, "Stock/engine_fusion", tech::LEGACY);
+	const kit::Type *ft = c.Find ("Stock/engine_fusion");
+	REQUIRE (ft);
+	json fe = c.Entry (*ft, ft->sizes.front ().id);
+	CHECK (MainOf (d, "engine")->thrust == fe["thrust"].get<double> ());
+	CHECK (d.FindPart ("engine")->mass == fe["mass"].get<double> ());
+	// sizes keep the kit's ratios: on Real the hydrogen family's reference is the vacuum engine (180 kN, nearest
+	// the profile's 2.17 MN), so it gets the profile's thrust and the 60 kN landing engine a third of it
+	const double Tp = pr["hydrogen"]["thrust"].get<double> ();
+	t = const_cast<vdef::Thruster *> (EngineShip (d, "Stock/engine_h2_vac", tech::REAL));
+	REQUIRE (t);
+	CHECK_THAT (t->thrust, WithinAbs (Tp, 1));
+	CHECK_THAT (d.FindPart ("engine")->mass, WithinAbs (Tp / (pr["hydrogen"]["twr"].get<double> () * g0), 1));
+	t = const_cast<vdef::Thruster *> (EngineShip (d, "Stock/engine_h2_land", tech::REAL));
+	REQUIRE (t);
+	CHECK_THAT (t->thrust, WithinAbs (Tp * 60000.0 / 180000.0, 1));
+	// the values say what is calculated
+	CHECK (calc::IsCalculated (d, c, "parts/engine", "mass"));
+	CHECK_FALSE (calc::IsCalculated (d, c, "parts/engine", "cg"));
+}
+
+TEST_CASE ("[r19] a pinned field survives Apply", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	const double g0 = 9.80665;
+	vdef::VesselDef d = TankShip ("Stock/engine_h2_vac", tech::REAL);
+	CHECK (kit::TrackEdits (d, c) == 0);
+	const vdef::Tank *tk = TankFrom (d, "tank");
+	REQUIRE (tk);
+	const std::string tid = tk->id;
+	const double calculated = tk->capacity;
+	CHECK (calculated > 0);
+	// a tank's capacity pinned: Apply keeps it; back to calculated: worked out again
+	MTank (d, tid).capacity = 1234;
+	CHECK (kit::TrackEdits (d, c) > 0);
+	CHECK (kit::Edited (d, "tanks/" + tid) == std::vector<std::string>{ "capacity" });
+	CHECK (calc::Apply (d, c) == 0);
+	kit::Rewire (d, c);
+	CHECK (d.FindTank (tid)->capacity == 1234);
+	REQUIRE (kit::BackToKit (d, c, "tanks/" + tid, "capacity"));
+	CHECK (d.FindTank (tid)->capacity == calculated);
+	CHECK (kit::Edited (d, "tanks/" + tid).empty ());
+	// an engine's thrust pinned: kept, and its mass follows it
+	vdef::Thruster *th = MainOf (d, "engine");
+	REQUIRE (th);
+	const std::string hid = th->id;
+	th->thrust = 99999;
+	CHECK (kit::TrackEdits (d, c) > 0);
+	calc::Apply (d, c);
+	kit::Rewire (d, c);
+	CHECK (d.FindThruster (hid)->thrust == 99999);
+	const double twr = (*tech::Profile (tech::REAL))["families"]["hydrogen"]["twr"].get<double> ();
+	CHECK_THAT (d.FindPart ("engine")->mass, WithinAbs (99999 / (twr * g0), 0.1));
+	CHECK (kit::TrackEdits (d, c) == 0);
+	// a part's mass pinned: kept; back to calculated
+	REQUIRE (kit::BackToKit (d, c, "thrusters/" + hid, "thrust"));
+	const double m0 = d.FindPart ("engine")->mass;
+	MPart (d, "engine").mass = 500;
+	CHECK (kit::TrackEdits (d, c) > 0);
+	CHECK (kit::Edited (d, "parts/engine") == std::vector<std::string>{ "mass" });
+	kit::Rewire (d, c);
+	CHECK (d.FindPart ("engine")->mass == 500);
+	REQUIRE (kit::BackToKit (d, c, "parts/engine", "mass"));
+	CHECK (d.FindPart ("engine")->mass == m0);
+}
+
+TEST_CASE ("[r19] Legacy ships are not touched by Apply", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	for (const OldShip &s : OLD_SHIPS) {
+		INFO (s.name);
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/" + s.file, d, f));
+		const std::string before = vdef::Write (d);
+		CHECK (calc::Apply (d, c) == 0);
+		CHECK (vdef::Write (d) == before);
+		CHECK (calc::Values (d, c).empty ());
+	}
+}
+
+TEST_CASE ("[r19] switching the tech level recalculates; pinned numbers stay; one undo step", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	creator::Document doc;
+	std::string err;
+	REQUIRE (doc.Load (std::string (SOURCE_DIR) + "/Tests/Kit/KitLander/vessel.def", err));
+	vdef::VesselDef &d = doc.def;
+	kit::CopyKitValues (d, c);    // (as the hangar has it open)
+	kit::TrackEdits (d, c);
+	doc.Commit ();
+	const std::string legacy = doc.Text ();
+	CHECK (calc::SetLevelQuestion (tech::FUTURE) == "Recalculate every calculated number for Future tech? Pinned numbers stay.");
+	// to Real: every calculated number worked out
+	REQUIRE (calc::SetLevel (d, c, tech::REAL));
+	CHECK_FALSE (calc::SetLevel (d, c, tech::REAL));
+	CHECK (tech::Of (d) == tech::REAL);
+	CHECK (doc.Commit ());
+	CHECK (kit::TrackEdits (d, c) == 0);
+	const json &gear = (*tech::Profile (tech::REAL))["gear"];
+	double full = vdef::ComputeMassProps (d).mass;
+	for (const vdef::Tank &t : d.tanks) full += t.capacity * t.initial;
+	const vdef::TouchdownSet *legs = nullptr;
+	for (const vdef::TouchdownSet &s : d.gear.sets) if (s.id == "gear") legs = &s;
+	REQUIRE (legs);
+	REQUIRE (legs->points.size () == 4);
+	CHECK_THAT (legs->points[0].stiffness, WithinAbs (full * gear["springPerKg"].get<double> () / 4, 1));
+	CHECK_THAT (legs->points[0].damping, WithinAbs (full * gear["dampPerKg"].get<double> () / 4, 1));
+	for (const calc::Value &v : calc::Values (d, c)) CHECK_FALSE (v.pinned);
+	// one undo step back to the Legacy ship
+	doc.Undo ();
+	CHECK (doc.Text () == legacy);
+	CHECK (tech::Of (doc.def) == tech::LEGACY);
+	doc.Redo ();
+	CHECK (tech::Of (doc.def) == tech::REAL);
+	// a pinned number stays through a switch; back to Legacy the rest are the kit's again
+	vdef::VesselDef &e = doc.def;
+	vdef::Thruster *th = MainOf (e, "engine");
+	REQUIRE (th);
+	th->thrust = 77777;
+	kit::TrackEdits (e, c);
+	REQUIRE (calc::SetLevel (e, c, tech::FUTURE));
+	CHECK (MainOf (e, "engine")->thrust == 77777);
+	REQUIRE (calc::SetLevel (e, c, tech::LEGACY));
+	CHECK (MainOf (e, "engine")->thrust == 77777);
+	REQUIRE (kit::BackToKit (e, c, "thrusters/" + MainOf (e, "engine")->id, "thrust"));
+	CHECK (vdef::Write (e) + "" == legacy);
+}
+
+TEST_CASE ("[r19] a shape's inside tank holds the same at every level", "[r19]")
+{
+	// (a shape tank's own fill, 0.85 by default, at every level: only a part type that gives none takes 0.95)
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d;
+	d.className = "ShapeTank";
+	std::string err;
+	kit::Attach a;
+	REQUIRE (kit::AddPart (d, c, { "Shapes/loft", "tube", "", "hull" }, a, &err) == "hull");
+	REQUIRE (kit::SetShapeTank (d, c, "hull", json{ { "from", 0.5 }, { "to", 5.0 } }, &err));
+	const vdef::Tank *t0 = TankFrom (d, "hull");
+	REQUIRE (t0);
+	const std::string id = t0->id;
+	const double legacy = t0->capacity;
+	CHECK (legacy > 0);
+	CHECK_THAT (legacy, WithinAbs (kit::ShapeTankMass (d, c, "hull"), 0.5));
+	for (tech::Level l : { tech::REAL, tech::FUTURE, tech::LEGACY }) {
+		INFO (tech::Name (l));
+		calc::SetLevel (d, c, l);
+		CHECK (d.FindTank (id)->capacity == legacy);
+		CHECK (kit::TrackEdits (d, c) == 0);
+	}
+	// a tank written without its fill (a ship written by hand): the shape tank's own default, 0.85, at every level
+	vdef::Part &hp = MPart (d, "hull");
+	hp.extra["kit"]["inside"]["tank"].erase ("fill");
+	kit::Rewire (d, c);
+	const double plain = d.FindTank (id)->capacity;
+	CHECK (plain == legacy);
+	for (tech::Level l : { tech::FUTURE, tech::REAL, tech::LEGACY }) {
+		INFO (tech::Name (l) << " (no fill given)");
+		calc::SetLevel (d, c, l);
+		CHECK (d.FindTank (id)->capacity == plain);
+		CHECK (kit::TrackEdits (d, c) == 0);
+	}
+}
+
+// =======================================================================
+// [r19] design 19 (task 3.3): a lifting body's lift; Future tech on a Real ship
+
+namespace {
+	/// a ship of one shape loft: a 10 m x 4 m flat box (0.5 m thick), a lifting body or not, at a level
+	vdef::VesselDef BoxShip (bool liftingBody, tech::Level level)
+	{
+		const kit::Catalogue &c = Installed19 ();
+		vdef::VesselDef d;
+		d.className = "BoxBody";
+		kit::Attach a;
+		std::string err;
+		kit::NewPart np{ "Shapes/loft", "", "", "hull" };
+		np.params = json{ { "sections", json::array ({ json{ { "at", 0 }, { "width", 4 }, { "height", 0.5 }, { "exponent", 8 } }, json{ { "at", 10 }, { "width", 4 }, { "height", 0.5 }, { "exponent", 8 } } }) },
+			{ "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } };
+		if (liftingBody) np.params["liftingBody"] = true;
+		INFO (err);
+		REQUIRE (kit::AddPart (d, c, np, a, &err) == "hull");
+		tech::Set (d, level);
+		kit::Rewire (d, c);
+		return d;
+	}
+	const vdef::Airfoil *AirfoilOf (const vdef::VesselDef &d, const std::string &id)
+	{
+		for (const vdef::Airfoil &a : d.aero.airfoils) if (a.id == id) return &a;
+		return nullptr;
+	}
+}
+
+TEST_CASE ("[r19] a lifting body adds lift", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef plain = BoxShip (false, tech::FUTURE), body = BoxShip (true, tech::FUTURE);
+	CHECK_FALSE (partsaero::Make (plain, &c));   // (a box of one section along: no wing, no area grown from a nose: nothing to make)
+	REQUIRE (partsaero::Make (body, &c));
+	CHECK (body.aero.airfoils.size () == plain.aero.airfoils.size () + 1);
+	const vdef::Airfoil *a = AirfoilOf (body, "hull_lift");
+	REQUIRE (a);
+	CHECK (a->part == "hull");
+	CHECK (a->orientation == "vertical");
+	CHECK_THAT (a->area, WithinAbs (40.0, 0.4));
+	CHECK_THAT (a->chord, WithinAbs (10.0, 0.1));
+	CHECK_THAT (a->ref[2], WithinAbs (10.0 - 2.5, 0.05));     // (the quarter chord, in the part's frame)
+	CHECK_THAT (a->model["liftSlope"].get<double> (), WithinAbs (partsaero::LiftSlope (a->aspect), 1e-3));
+	CHECK (a->extra.value ("generated", std::string ()) == "parts");
+	// the ship flies on "From the parts" for it (made by Rewire too), on Real as on Future
+	CHECK (partsaero::Uses (body, &c));
+	CHECK (AirfoilOf (BoxShip (true, tech::REAL), "hull_lift"));
+	// a Legacy ship: none (today's rules)
+	vdef::VesselDef old = BoxShip (true, tech::LEGACY);
+	partsaero::Make (old, &c);
+	CHECK_FALSE (AirfoilOf (old, "hull_lift"));
+	CHECK_FALSE (partsaero::Uses (old, &c));
+}
+
+TEST_CASE ("[r19] Legacy aero unchanged", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitPlane/vessel.def", d, f));
+	REQUIRE (tech::Of (d) == tech::LEGACY);
+	const json before = vdef::ToJson (d)["aero"];
+	REQUIRE (before.contains ("airfoils"));
+	REQUIRE (partsaero::Make (d, &c));
+	CHECK (vdef::ToJson (d)["aero"] == before);
+	// its fuselage flagged a lifting body: still today's airfoils on a Legacy ship
+	for (vdef::Part &p : d.parts)
+		if (p.extra.contains ("kit") && p.extra["kit"].value ("shape", std::string ()) == "loft") p.extra["kit"]["params"]["liftingBody"] = true;
+	REQUIRE (partsaero::Make (d, &c));
+	CHECK (vdef::ToJson (d)["aero"] == before);
+}
+
+TEST_CASE ("[r19] a fusion engine on a Real ship is a tip", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d;
+	EngineShip (d, "Stock/engine_fusion", tech::REAL);
+	std::vector<tech::Tip> tips = tech::FutureOnReal (d, c);
+	REQUIRE (tips.size () == 1);
+	CHECK (tips[0].part == "engine");
+	CHECK (tips[0].text == "engine is Future tech on a Real ship");
+	EngineShip (d, "Stock/engine_fusion", tech::FUTURE);
+	CHECK (tech::FutureOnReal (d, c).empty ());
+	EngineShip (d, "Stock/engine_fusion", tech::LEGACY);
+	CHECK (tech::FutureOnReal (d, c).empty ());
+	EngineShip (d, "Stock/engine_h2_vac", tech::REAL);
+	CHECK (tech::FutureOnReal (d, c).empty ());
+}
+
+TEST_CASE ("[r19] a lifting body lifts along its own normal, in place of the slender body's pitch lift", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	// a flat body with a tapered nose (its area grows aft from the nose: a slender body's lift too)
+	auto ship = [&](bool liftingBody, tech::Level level, double roll) {
+		vdef::VesselDef d;
+		d.className = "NoseBody";
+		kit::Attach a;
+		std::string err;
+		kit::NewPart np{ "Shapes/loft", "", "", "hull" };
+		np.params = json{ { "sections", json::array ({ json{ { "at", 0 }, { "width", 4 }, { "height", 0.5 }, { "exponent", 8 } }, json{ { "at", 8 }, { "width", 4 }, { "height", 0.5 }, { "exponent", 8 } },
+			json{ { "at", 10 }, { "width", 1 }, { "height", 0.3 }, { "exponent", 8 } } }) }, { "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } };
+		if (liftingBody) np.params["liftingBody"] = true;
+		REQUIRE (kit::AddPart (d, c, np, a, &err) == "hull");
+		MPart (d, "hull").rot = Vec3{ 0, 0, roll };
+		tech::Set (d, level);
+		partsaero::Make (d, &c);
+		return d;
+	};
+	// level: its body lift in pitch, the slender body's yaw term, no slender pitch term
+	vdef::VesselDef f = ship (true, tech::FUTURE, 0);
+	REQUIRE (AirfoilOf (f, "hull_lift"));
+	CHECK (AirfoilOf (f, "hull_lift")->orientation == "vertical");
+	CHECK (AirfoilOf (f, "hull_bodyy"));
+	CHECK_FALSE (AirfoilOf (f, "hull_body"));
+	// rolled 90 degrees: it lifts sideways, in place of the yaw term
+	vdef::VesselDef r = ship (true, tech::FUTURE, 90);
+	REQUIRE (AirfoilOf (r, "hull_lift"));
+	CHECK (AirfoilOf (r, "hull_lift")->orientation == "horizontal");
+	CHECK (AirfoilOf (r, "hull_body"));
+	CHECK_FALSE (AirfoilOf (r, "hull_bodyy"));
+	// not flagged, or Legacy: both slender terms, no body lift
+	for (vdef::VesselDef d : { ship (false, tech::FUTURE, 0), ship (true, tech::LEGACY, 0) }) {
+		CHECK (AirfoilOf (d, "hull_body"));
+		CHECK (AirfoilOf (d, "hull_bodyy"));
+		CHECK_FALSE (AirfoilOf (d, "hull_lift"));
+	}
+}
+
+TEST_CASE ("[r19] a type whose family is fictional is Future tech too", "[r19]")
+{
+	// (a kit of the stock's families with a copy of the fusion engine that does not say "fictional" itself)
+	REQUIRE (tech::Load (SOURCE_DIR));
+	kit::Catalogue c;
+	std::ifstream kf (std::string (SOURCE_DIR) + "/Parts/Stock/kit.json"), pf (std::string (SOURCE_DIR) + "/Parts/Stock/engine_fusion.part");
+	json kj = json::parse (kf), part = json::parse (pf);
+	kj["kit"] = "Test";
+	REQUIRE (kj["families"]["fusion"].value ("fictional", false));
+	part.erase ("fictional");
+	c.AddKit ("Test", kj);
+	std::string err;
+	REQUIRE (c.AddType ("Test", part, &err));
+	const kit::Type *t = c.Find ("Test/engine_fusion");
+	REQUIRE (t);
+	CHECK (t->fictional);
+	vdef::VesselDef d;
+	d.className = "FamilyFusion";
+	kit::Attach a;
+	REQUIRE (kit::AddPart (d, c, { "Test/engine_fusion", "", "", "engine" }, a, &err) == "engine");
+	tech::Set (d, tech::REAL);
+	std::vector<tech::Tip> tips = tech::FutureOnReal (d, c);
+	REQUIRE (tips.size () == 1);
+	CHECK (tips[0].text == "engine is Future tech on a Real ship");
+}
+
+// [r19] (hidden: timing) Rewire on a ship of 10 shape tubes, 5 with inside tanks, at Legacy and Future
+#include <chrono>
+TEST_CASE ("[r19] Rewire time with shapes", "[.r19-timing]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d;
+	d.className = "ShapeTiming";
+	std::string err, prev;
+	for (int i = 0; i < 10; i++) {
+		kit::Attach a;
+		if (!prev.empty ()) { a.mode = kit::Attach::NODE; a.parent = prev; a.parentNode = "fwd"; }
+		kit::NewPart np{ "Shapes/loft", "tube", "", "tube" + std::to_string (i) };
+		INFO (err);
+		REQUIRE (kit::AddPart (d, c, np, a, &err) == np.id);
+		if (i % 2 == 0) REQUIRE (kit::SetShapeTank (d, c, np.id, json{ { "from", 0.5 }, { "to", 5.0 } }, &err));
+		prev = np.id;
+	}
+	for (tech::Level lvl : { tech::LEGACY, tech::FUTURE }) {
+		tech::Set (d, lvl);
+		kit::Rewire (d, c);
+		const int N = 20;
+		auto t0 = std::chrono::steady_clock::now ();
+		for (int i = 0; i < N; i++) kit::Rewire (d, c);
+		auto t1 = std::chrono::steady_clock::now ();
+		for (int i = 0; i < N; i++) kit::TrackEdits (d, c);
+		auto t2 = std::chrono::steady_clock::now ();
+		printf ("r19-timing %s: Rewire %.2f ms, TrackEdits %.2f ms (mean of %d; %zu parts, %zu tanks)\n", tech::Name (lvl),
+			std::chrono::duration<double, std::milli> (t1 - t0).count () / N, std::chrono::duration<double, std::milli> (t2 - t1).count () / N, N, d.parts.size (), d.tanks.size ());
+	}
 }

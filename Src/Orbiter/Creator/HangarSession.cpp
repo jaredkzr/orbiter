@@ -11,6 +11,7 @@
 #include "Hangar.h"
 #include "Stages.h" // [stages]
 #include "KitSession.h" // [catalogue]
+#include "Tech.h" // [r19]
 #include "PartsAero.h" // [guided] (Fix it: Balance it for me)
 #include "Kit.h" // [guided]
 #include "Build.h" // [build]
@@ -445,6 +446,11 @@ void Changed ()
 	if (InFrame ()) { h.changedPending = true; return; } // [impl17] (the panels hold the checks and the stages' model: remade at the frame's end)
 	h.changedPending = false;
 	h.checks = RunChecks (h.doc.def, AutoInertia ());
+	for (const tech::Tip &t : tech::FutureOnReal (h.doc.def, kit::Installed ())) { // [r19] Future tech on a Real ship: a tip, not a warning
+		Check c{ Check::TIP, t.text, "parts/" + t.part };
+		c.guided = t.text;
+		h.checks.push_back (c);
+	}
 	// [impl16] engines with nothing they can burn: an error, and left out of the thrust and delta-v
 	std::vector<kit::Unfed> unfed = kit::UnfedEngines (h.doc.def, kit::Installed ());
 	if (unfed.empty ()) h.fig = ComputeFigures (h.doc.def, AutoInertia ());

@@ -172,6 +172,9 @@ namespace creator {
 	/// false: it could not be done. FixWords: what the button does, in a few words
 	bool ApplyFix (const std::string &fix);
 	const char *FixWords (const std::string &fix);
+	/// [r19] The ship's tech level row (Inspector.cpp; [merge] Systems' General and Build's part inspector): a
+	/// combo, another level asked first, then every calculated number recalculated. True: recalculated
+	bool TechLevelRow (vdef::VesselDef &d, const char *anchor);
 	/// The ship's design-frame CG (the vessel frame's origin; [m0] with the
 	/// "inertia": "auto" parts' solids, as the runtime's)
 	Vec3 Cg ();
