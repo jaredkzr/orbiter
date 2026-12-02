@@ -210,7 +210,7 @@ authored: `Src/Orbiter/ShapeGen.h` (pure; `Tests/Shapes.Gen.cpp`), a tool
 
 | shape | parameters (defaults in brackets) |
 |---|---|
-| `loft` (fuselage) | `sections`: `[{at, width, height` or `upper`/`lower` (half heights), `exponent` (2 round .. 8 square), `raise`, `flatBottom`, `sharp}]` along +z; `aft`, `fwd`: `{end: point / flat / open / ring, fit (a ladder diameter, ring), blunt (0 cone .. 1 ellipse, point)}` [aft ring 3.0, fwd point]; `skin: {finish, tint, belly: {finish, tint, up (0 .. 1: to the chine)}, nose: {from, finish, tint}, bands: [{from, to, finish, tint}]}`; `around` [72], `along` [56] |
+| `loft` (fuselage) | `sections`: `[{at, width, height` or `upper`/`lower` (half heights), `exponent` (2 round .. 8 square), `raise`, `flatBottom`, `sharp}]` along +z, or freeform `[{at, raise, points: [{x, y, sharp}], sharp}]` with `mirror` [true] (below: version 2); `aft`, `fwd`: `{end: point / flat / open / ring, fit (a ladder diameter, ring), blunt (0 cone .. 1 ellipse, point)}` [aft ring 3.0, fwd point]; `skin: {finish, tint, belly: {finish, tint, up (0 .. 1: to the chine)}, nose: {from, finish, tint}, bands: [{from, to, finish, tint}]}`; `around` [72], `along` [56] |
 | `panel` (wing, tail, fin, canard) | `rootChord`; `panels`: `[{span, tipChord, sweep (leading edge), dihedral, twist}]` (each starts at the last's tip); `thickness` [0.10 of the chord], `family` (`symmetric`, `cambered`, `wedge`, `flat`), `edge` (`blunt`, `sharp`), `controls`: `[{from, to (fractions of the span), chord (fraction)}]`, `inset` [0.15 m: the root sunk into the hull], `skin: {finish, tint, lower: {...}, edge: {finish, tint, chord}}`, `chordPoints` [24] |
 | `revolution` | `profile` (`cone`, `ogive`, `parabola`, `spherecap`, `twocone` with `break: [r, z fractions]`, `curve` with `points: [[r, z], ...]`), `diameter` (base), `top` (0: pointed, `tip`: the nose's radius), `length`, `hollow` with `wall`, `fitBase`, `fitTop` [on a ladder diameter: true], `skin` with `bands`, `along` [32] |
 | `fairing` | `diameter` (a ladder diameter: it sits on a ring), `cylinder`, `nose`, `profile` (`ogive`, `cone`, `parabola`), `tip`, `petals` (2 or 3), `wall`, `skin` |
@@ -266,6 +266,65 @@ shapes alone; a shape's hulls count for the fallback `base` touchdown set.
 `kit.edited` kept), seats it and moves what hangs from it (M4b's editing).
 `Utils/PartKit/shape_check.py` (ctest `Shapes.Check`) holds every starter
 to the validator's mesh checks.
+
+### Freeform loft sections (design 19; generator version 2)
+
+A loft's sections may instead be **points**: `{at, raise, points: [{x, y,
+sharp}], sharp}` (y from the raise). With the loft's `mirror` [true] the
+points are the right half, top centre to bottom centre: x is held to 0 or
+more (a point dragged across the centre line stays on it) and the first and
+last points are put on the centre line. With `"mirror": false` they are the
+whole outline, clockwise from top centre (seen from aft). Every section of a
+loft has the **same number of points** (3 to 128), and a loft's sections are
+all superellipses or all points; a section 1 cm or less across, an outline
+that crosses itself (on a section, or anywhere along the skin between two),
+sections out of order, different point counts or a mix are refused with a
+reason (`Canonical`, `Generate`). A fitted (`ring`) end's section becomes the
+kit's circle, its points spaced evenly round it.
+
+- **The outline** (`shapegen::Outline (section, mirror, samples)`): a
+  centripetal Catmull-Rom curve through the points (no cusps or loops on a
+  span); a `sharp` point is a corner (the neighbour beyond it is moved to
+  carry the span on straight), and the skin's normals are split there. Each
+  span between two points gets **the same share of the samples**, so every
+  ring has the points in the same places and the loft skins point to point.
+  The samples round a ring are the loft's `around` rounded up to a multiple
+  of the spans (mirrored: 2 (n - 1), else n) and at least a fitted end's
+  sides: with the default 72 and 16 points per half, **90** (3 a span). A
+  mirrored half's samples are held to x >= 0.
+- **Along the spine** each point's x and y and the raise follow the monotone
+  spline (no overshoot between sections), as the superellipse values do; a
+  point sharp on one section and smooth on the next is part-way sharp between
+  them. `LoftSectionAt` gives a points loft's section `{at, raise, points}`
+  (a point `sharp` there when more sharp than not), its stations those of the
+  skin (a fitted end's at its ring's lip).
+- **Ends**: a flat end, an open end's bulkhead and the closing of the volume
+  are cut by ear clipping (any simple outline); an open end's wall is turned in
+  towards the outline's centroid; a fitted end ends in the kit's joint ring as
+  before (its band and hull on the ring's own sides: the skin's last ring has
+  its own samples, within a couple of millimetres of the ring's lip).
+- **Hulls**: the skin is cut into pieces whose rings are within 0.5 mm of
+  straight lines between the piece's end rings, and each piece is the convex
+  hull of its end rings (each ring's own 2D convex hull, to 0.1 mm, at most 99
+  points: the points that sag least left out). Every skin vertex is inside a
+  hull within 1 mm; a concave section is padded out to its convex hull (fat
+  for collision and floating, as accepted). Volume, area, mass, CG and inertia
+  come from the real closed skin.
+- `shapegen::SectionToPoints (superSection, perHalf, out)` turns a superellipse
+  section into `perHalf` points (`POINTS_PER_HALF`, 16, by default) from top
+  centre to bottom centre, spaced evenly by length and turning together on the
+  section's unit shape (so two sections of the same exponents give the v1
+  skin between them too: within 5 mm, tested); `InsertPoint (loft, after, t)`
+  puts a point on every section (on the curve, at t of the span after point
+  `after`), `DeletePoint (loft, index)` takes one off every section (not a
+  mirrored outline's centre points; 3 at least stay).
+- **Versions**: `shapegen::VERSION` is 2. A shape is made as the version its
+  parameters need (`VersionOf`: 2 for a loft with points sections, else 1),
+  and that version is in its name's hash: parameters without points still
+  give the version 1 mesh and name to the byte (the 17 starters' hashes are
+  held in `Tests/Shapes.Gen.cpp`), so ships baked before keep their meshes.
+  `Generate (..., version)` refuses parameters that need a newer version than
+  the one asked for; `Result::version` says which made it.
 
 ## Command and utility parts: further keys
 

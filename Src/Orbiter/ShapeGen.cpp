@@ -573,6 +573,10 @@ namespace {
 
 	struct LoftEnd { std::string end; double fit = 0, blunt = 1; };
 
+	// [v2] freeform (points) sections: below, after the panel's convex hull
+	bool HasPoints (const json &in);
+	bool CanonSections2 (const json &in, const json ends[2], json &secs, bool &mirror, int &np, std::string *err);
+
 	bool CanonLoft (const json &in, json &out, std::string *err)
 	{
 		P p{ in, err };
@@ -601,7 +605,12 @@ namespace {
 		json secs = json::array ();
 		double lastZ = -1e30;
 		const json &S = in["sections"];
-		for (size_t i = 0; i < S.size (); i++) {
+		// [v2] points sections (every section, the same number of points)
+		const bool pts = HasPoints (in);
+		bool mirror = true;
+		int np = 0;
+		if (pts && !CanonSections2 (in, ends, secs, mirror, np, err)) return false;
+		for (size_t i = 0; i < (pts ? 0 : S.size ()); i++) {
 			P q{ S[i], err };
 			json s = json::object ();
 			double z = q.Num ("at", 0, -1e3, 1e3);
@@ -671,6 +680,14 @@ namespace {
 		around = std::max (16, around / 4 * 4);
 		out["build"] = build;
 		out["around"] = around, out["along"] = along;
+		if (pts) {
+			// [v2] around the outline: each span the same share of the samples, at least a fitted end's sides
+			const int spans = mirror ? 2 * (np - 1) : np;
+			int base = around;
+			for (const json &E : ends) if (E["end"] == "ring") base = std::max (base, Sides (E["fit"].get<double> ()));
+			out["around"] = (base + spans - 1) / spans * spans;
+			out["mirror"] = mirror;
+		}
 		return true;
 	}
 
@@ -1488,11 +1505,11 @@ namespace {
 
 	/// The outer profile of a body of revolution or a fairing: samples (r, z) base to top, their
 	/// outward normals; the skin's own range (a fitted end's skin stops at the ring's lip)
-	struct Outline { std::vector<double> r, z, nr, nz; bool tipPole = false; };
+	struct RevOutline { std::vector<double> r, z, nr, nz; bool tipPole = false; };
 
-	Outline MakeOutline (const json &c, bool fairing)
+	RevOutline MakeOutline (const json &c, bool fairing)
 	{
-		Outline o;
+		RevOutline o;
 		std::function<double (double)> rf;
 		double z0, z1;
 		double r0, r1;
@@ -1593,7 +1610,7 @@ namespace {
 	}
 
 	/// The skin of an outline turned about z from a0 to a1 [deg] (n sides over the whole turn): outer, or inner (reversed)
-	void Turned (Maker &mk, const Outline &o, int n, double a0, double a1, bool inner, const std::function<int (double)> &zone, Soup *shell, Soup *env)
+	void Turned (Maker &mk, const RevOutline &o, int n, double a0, double a1, bool inner, const std::function<int (double)> &zone, Soup *shell, Soup *env)
 	{
 		const int cols = (int)std::lround ((a1 - a0) / 360.0 * n);
 		Grid g;
@@ -1615,9 +1632,9 @@ namespace {
 		Emit (mk, g, [&](int row, int) { return zone (0.5 * (o.z[row] + o.z[row + 1])); }, shell, env);
 	}
 
-	Outline Offset (const Outline &o, double wall)
+	RevOutline Offset (const RevOutline &o, double wall)
 	{
-		Outline in;
+		RevOutline in;
 		for (size_t k = 0; k < o.z.size (); k++) {
 			double r = o.r[k] - wall * o.nr[k], z = o.z[k] - wall * o.nz[k];
 			if (r < 0.01) break;
@@ -1628,7 +1645,7 @@ namespace {
 	}
 
 	/// Hulls of a turned outline between angles a0 and a1 (solid, or a wall to the inner outline)
-	void TurnedHulls (std::vector<std::vector<Vec3>> &hulls, const Outline &o, const Outline *inner, int n, double a0, double a1)
+	void TurnedHulls (std::vector<std::vector<Vec3>> &hulls, const RevOutline &o, const RevOutline *inner, int n, double a0, double a1)
 	{
 		// pieces along z: the outline close to straight between their ends
 		std::vector<std::vector<Vec3>> rings;
@@ -1691,7 +1708,7 @@ namespace {
 	{
 		(void)err;
 		Maker mk;
-		Outline o = MakeOutline (c, false);
+		RevOutline o = MakeOutline (c, false);
 		const double r0 = c["diameter"].get<double> () / 2, r1 = c["top"].get<double> () / 2, L = c["length"].get<double> ();
 		const bool fb = c["fitBase"].get<bool> (), ft = c["fitTop"].get<bool> (), hollow = c.value ("hollow", false);
 		int n = 0;
@@ -1709,7 +1726,7 @@ namespace {
 		};
 		Turned (mk, o, n, 0, 360, false, zone, &mk.shell, &mk.envelope);
 		for (size_t k = 0; k < o.z.size (); k++) r.areaAlong.push_back ({ o.z[k], n / 2.0 * o.r[k] * o.r[k] * std::sin (2 * PI / n) }); // [shape-edit]
-		Outline in;
+		RevOutline in;
 		const double wall = hollow ? c["wall"].get<double> () : 0;
 		if (hollow) {
 			in = Offset (o, wall);
@@ -1798,7 +1815,7 @@ namespace {
 		Maker mk;
 		const double d = c["diameter"].get<double> (), R = d / 2, wall = c["wall"].get<double> ();
 		const int N = c["petals"].get<int> ();
-		Outline o = MakeOutline (c, true);
+		RevOutline o = MakeOutline (c, true);
 		// sides: the ring's, so that the petals' split lines fall on its vertices
 		int n = Sides (d);
 		if ((n / 4) % N) n = n / Gcd (n, 4 * N) * 4 * N;   // (64 sides and 3 petals: 192)
@@ -1831,7 +1848,7 @@ namespace {
 			r.volume = Volume (clean) / N;
 		}
 		// the inside
-		Outline in = Offset (o, wall);
+		RevOutline in = Offset (o, wall);
 		if (!in.z.empty ()) { in.z.front () = RING_FLANGE; in.nz.front () = 0; }
 		int gi = mk.G ("inside", Finish{ "stiffened", "primer" });
 		Turned (mk, in, n, a0, a1, true, [&](double) { return gi; }, &mk.shell, nullptr);
@@ -2021,6 +2038,724 @@ namespace {
 		return true;
 	}
 
+	// ======================================================================================
+	// [v2] freeform loft sections (design 19, section 11; generator version 2)
+	//
+	// A section {at, raise, points: [{x, y, sharp?}]}: the right half from top centre to bottom centre
+	// (mirror) or the whole outline clockwise from top centre. The outline between the points is a
+	// centripetal Catmull-Rom curve (no cusps, no loops on a span), a sharp point a corner (the
+	// neighbour beyond it moved to continue the span straight); each span gets the same share of the
+	// samples, so every ring of the skin has its points in the same places and the loft skins point to
+	// point. Along the spine each point's x and y (and the raise) follow the monotone spline.
+
+	using P2 = std::array<double, 2>;
+
+	bool HasPoints (const json &in)
+	{
+		if (!in.is_object () || !in.contains ("sections") || !in["sections"].is_array ()) return false;
+		for (const json &s : in["sections"]) if (s.is_object () && s.contains ("points")) return true;
+		return false;
+	}
+
+	/// The samples on each span of an outline of n points (mirror: n - 1 spans down the half, the samples
+	/// in all halved), at least one each
+	std::vector<int> SpanCounts (int n, bool mirror, int samples)
+	{
+		const int spans = mirror ? n - 1 : n;
+		const int total = std::max (spans, mirror ? (samples + 1) / 2 : samples);
+		std::vector<int> c (spans, total / spans);
+		for (int s = 0; s < total % spans; s++) c[s]++;
+		return c;
+	}
+
+	/// The point at t (0 .. 1) along span s (point s to the next) of an outline; w: how sharp each point is
+	/// (0 smooth .. 1 a corner)
+	P2 SpanPoint (const std::vector<P2> &p, const std::vector<double> &w, bool mirror, int s, double t)
+	{
+		const int n = (int)p.size ();
+		auto at = [&](int i) -> P2 {
+			if (!mirror) return p[(size_t)(((i % n) + n) % n)];
+			if (i < 0) return P2{ -p[(size_t)-i][0], p[(size_t)-i][1] };              // (the left side: the right one mirrored)
+			if (i >= n) { int j = 2 * (n - 1) - i; return P2{ -p[(size_t)j][0], p[(size_t)j][1] }; }
+			return p[(size_t)i];
+		};
+		auto wt = [&](int i) { return mirror ? w[(size_t)std::max (0, std::min (n - 1, i))] : w[(size_t)(((i % n) + n) % n)]; };
+		P2 A = at (s), B = at (s + 1), P0 = at (s - 1), P3 = at (s + 2);
+		const double wa = wt (s), wb = wt (s + 1);
+		if (wa > 0) P0 = P2{ P0[0] + (2 * A[0] - B[0] - P0[0]) * wa, P0[1] + (2 * A[1] - B[1] - P0[1]) * wa };
+		if (wb > 0) P3 = P2{ P3[0] + (2 * B[0] - A[0] - P3[0]) * wb, P3[1] + (2 * B[1] - A[1] - P3[1]) * wb };
+		auto dist = [](const P2 &a, const P2 &b) { return std::hypot (a[0] - b[0], a[1] - b[1]); };
+		if (t <= 0 || dist (A, B) < 1e-12) return A;
+		if (t >= 1) return B;
+		// Barry and Goldman's pyramid on centripetal knots
+		const double t0 = 0, t1 = t0 + std::max (std::sqrt (dist (P0, A)), 1e-6), t2 = t1 + std::sqrt (dist (A, B)), t3 = t2 + std::max (std::sqrt (dist (B, P3)), 1e-6);
+		const double u = t1 + (t2 - t1) * t;
+		auto L = [u](const P2 &a, const P2 &b, double ta, double tb) { double f = (u - ta) / (tb - ta); return P2{ a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f }; };
+		P2 A1 = L (P0, A, t0, t1), A2 = L (A, B, t1, t2), A3 = L (B, P3, t2, t3);
+		P2 B1 = L (A1, A2, t0, t2), B2 = L (A2, A3, t1, t3);
+		return L (B1, B2, t1, t2);
+	}
+
+	/// The resampled closed outline, clockwise from point 0 (mirror: the half's samples, the bottom centre,
+	/// the half mirrored back up; a mirrored half held to x >= 0)
+	std::vector<P2> OutlineOf (const std::vector<P2> &p, const std::vector<double> &w, bool mirror, int samples)
+	{
+		const int n = (int)p.size ();
+		std::vector<P2> out;
+		if (n < 2 || (!mirror && n < 3)) return out;
+		std::vector<int> cnt = SpanCounts (n, mirror, samples);
+		for (int s = 0; s < (int)cnt.size (); s++)
+			for (int q = 0; q < cnt[s]; q++) {
+				P2 v = SpanPoint (p, w, mirror, s, (double)q / cnt[s]);
+				if (mirror) v[0] = std::max (0.0, v[0]);
+				out.push_back (v);
+			}
+		if (mirror) {
+			const size_t h = out.size ();
+			out.push_back (P2{ 0.0, p[(size_t)n - 1][1] });
+			for (size_t i = h - 1; i >= 1; i--) out.push_back (P2{ out[i][0] == 0 ? 0.0 : -out[i][0], out[i][1] });
+		}
+		return out;
+	}
+
+	/// A section's points and how sharp each is (mirror: x >= 0, the first and last on the centre line).
+	/// False: no list of at least 2 (mirror) or 3 points of numbers
+	bool SectionPoints (const json &s, bool mirror, std::vector<P2> &p, std::vector<double> &w)
+	{
+		p.clear (), w.clear ();
+		if (!s.is_object () || !s.contains ("points") || !s["points"].is_array ()) return false;
+		for (const json &q : s["points"]) {
+			if (!q.is_object () || !q.contains ("x") || !q.contains ("y") || !q["x"].is_number () || !q["y"].is_number ()) return false;
+			double x = q["x"].get<double> (), y = q["y"].get<double> ();
+			if (!std::isfinite (x) || !std::isfinite (y)) return false;
+			p.push_back (P2{ mirror ? std::max (0.0, x) : x, y });
+			w.push_back (q.value ("sharp", false) ? 1.0 : 0.0);
+		}
+		if (p.size () < (mirror ? 2u : 3u)) return false;
+		if (mirror) p.front ()[0] = p.back ()[0] = 0;
+		return true;
+	}
+
+	/// Whether a closed polyline crosses itself (two edges, not neighbours, properly crossing; touching is not crossing)
+	bool Crosses (const std::vector<P2> &L)
+	{
+		const size_t n = L.size ();
+		if (n < 4) return false;
+		double ext = 0;
+		for (const P2 &q : L) ext = std::max ({ ext, std::fabs (q[0]), std::fabs (q[1]) });
+		const double eps = 1e-12 * std::max (ext * ext, 1e-20);
+		auto orient = [&](const P2 &a, const P2 &b, const P2 &c) { double v = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); return v > eps ? 1 : v < -eps ? -1 : 0; };
+		for (size_t i = 0; i < n; i++) {
+			const P2 &a = L[i], &b = L[(i + 1) % n];
+			double ax0 = std::min (a[0], b[0]), ax1 = std::max (a[0], b[0]), ay0 = std::min (a[1], b[1]), ay1 = std::max (a[1], b[1]);
+			for (size_t j = i + 2; j < n; j++) {
+				if (i == 0 && j == n - 1) continue;   // (neighbours round the seam)
+				const P2 &c = L[j], &d = L[(j + 1) % n];
+				if (std::max (c[0], d[0]) < ax0 || std::min (c[0], d[0]) > ax1 || std::max (c[1], d[1]) < ay0 || std::min (c[1], d[1]) > ay1) continue;
+				if (orient (a, b, c) * orient (a, b, d) < 0 && orient (c, d, a) * orient (c, d, b) < 0) return true;
+			}
+		}
+		return false;
+	}
+
+	/// The sections of a points loft, canonical: {at, raise, points: [{x, y (, sharp)}] (, sharp)}
+	bool CanonSections2 (const json &in, const json ends[2], json &secs, bool &mirror, int &np, std::string *err)
+	{
+		auto fail = [&](const std::string &m) { if (err) *err = m; return false; };
+		P pp{ in, err };
+		mirror = pp.Bool ("mirror", true);
+		const json &S = in["sections"];
+		np = 0;
+		double lastZ = -1e30;
+		secs = json::array ();
+		for (size_t i = 0; i < S.size (); i++) {
+			const std::string N = std::to_string (i + 1);
+			if (!S[i].is_object () || !S[i].contains ("points")) return fail ("a loft's sections are all superellipses or all points: section " + N + " has no points");
+			P q{ S[i], err };
+			double z = q.Num ("at", 0, -1e3, 1e3);
+			double rs = q.Num ("raise", 0.0, -50, 50);
+			bool sharp = q.Bool ("sharp", false);
+			if (!q.ok) return false;
+			const json &pa = S[i]["points"];
+			if (!pa.is_array ()) return fail ("section " + N + "'s points are not a list");
+			if (pa.size () < 3) return fail ("section " + N + " needs at least 3 points");
+			if (pa.size () > 128) return fail ("section " + N + " has more than 128 points");
+			if (np && (int)pa.size () != np) return fail ("every section of a loft needs the same number of points: section " + N + " has " + std::to_string (pa.size ()) + ", section 1 " + std::to_string (np));
+			np = (int)pa.size ();
+			std::vector<P2> p;
+			std::vector<char> sh;
+			for (size_t k = 0; k < pa.size (); k++) {
+				P r{ pa[k], err };
+				if (!pa[k].is_object ()) return fail ("section " + N + ": point " + std::to_string (k + 1) + " is not {x, y}");
+				double x = r.Num ("x", 0, -50, 50), y = r.Num ("y", 0, -50, 50);
+				if (!r.ok) { if (err) *err = "section " + N + ", point " + std::to_string (k + 1) + ": " + *err; return false; }
+				if (mirror) { x = std::max (0.0, x); if (k == 0 || k + 1 == pa.size ()) x = 0; }   // (a mirrored half: on the right, its ends on the centre line)
+				p.push_back (P2{ Rn (x, QL), Rn (y, QL) });
+				sh.push_back (r.Bool ("sharp", false));
+			}
+			const bool endSec = i == 0 || i + 1 == S.size ();
+			const json &E = ends[i == 0 ? 0 : 1];
+			if (endSec && E["end"] == "ring") {
+				// a fitted end: the kit's circle, the points spaced evenly round it
+				const double R = E["fit"].get<double> () / 2;
+				for (int k = 0; k < np; k++) {
+					double a = PI / 2 - (mirror ? PI * k / (np - 1) : 2 * PI * k / np);
+					p[(size_t)k] = P2{ Rn (mirror && (k == 0 || k == np - 1) ? 0.0 : R * std::cos (a), QL), Rn (R * std::sin (a), QL) };
+					sh[(size_t)k] = 0;
+				}
+			}
+			const bool point = endSec && E["end"] == "point";
+			double x0 = 1e30, x1 = -1e30, y0 = 1e30, y1 = -1e30;
+			for (const P2 &a : p) x0 = std::min (x0, mirror ? -a[0] : a[0]), x1 = std::max (x1, a[0]), y0 = std::min (y0, a[1]), y1 = std::max (y1, a[1]);
+			if (!point && (x1 - x0 < 0.01 || y1 - y0 < 0.01)) return fail ("section " + N + " is too small (width and height at least 1 cm)");
+			double gap = (i > 0 && ((i == 1 && ends[0]["end"] == "ring") || (i + 1 == S.size () && ends[1]["end"] == "ring"))) ? 0.15 : 0.02;
+			if (i > 0 && z < lastZ + gap) return fail ("the sections must go forward along the spine, at least " + Fmt (gap * 100, 0) + " cm apart (section " + N + ")");
+			lastZ = z;
+			std::vector<double> w (sh.begin (), sh.end ());
+			if (!point && Crosses (OutlineOf (p, w, mirror, 8 * (mirror ? 2 * (np - 1) : np)))) return fail ("section " + N + "'s outline crosses itself");
+			json s = json::object ();
+			s["at"] = Rn (z, QL), s["raise"] = Rn (rs, QL);
+			json pts = json::array ();
+			for (size_t k = 0; k < p.size (); k++) {
+				json a = json::object ();
+				a["x"] = p[k][0], a["y"] = p[k][1];
+				if (sh[k]) a["sharp"] = true;
+				pts.push_back (a);
+			}
+			s["points"] = pts;
+			if (sharp && !endSec) s["sharp"] = true;
+			secs.push_back (s);
+		}
+		return true;
+	}
+
+	/// A points loft's section values at a station
+	struct SecV { double ra = 0; std::vector<P2> p; std::vector<double> w; };
+
+	/// A points loft's sections and the splines along its spine (MakeLoft2 and LoftSectionAt share them)
+	struct Loft2 {
+		bool mirror = true;
+		size_t ns = 0, np = 0;
+		LoftEnd ends[2];
+		bool tip[2] = { false, false };
+		std::vector<double> zs, ra;              // the skin's stations (a fitted end's at its ring's lip), raises
+		std::vector<std::vector<P2>> p;
+		std::vector<std::vector<double>> w;
+		std::vector<char> sharp;
+		struct Run { size_t k0 = 0, k1 = 0; std::vector<Pchip> x, y; Pchip ra; };
+		std::vector<Run> runs;                   // runs of smooth sections (as the v1 loft's)
+
+		void Init (const json &c)
+		{
+			mirror = c.value ("mirror", true);
+			const json &S = c["sections"];
+			ns = S.size ();
+			for (int e = 0; e < 2; e++) {
+				const json &E = c[e ? "fwd" : "aft"];
+				ends[e].end = E["end"].get<std::string> ();
+				if (E.contains ("fit")) ends[e].fit = E["fit"].get<double> ();
+				if (E.contains ("blunt")) ends[e].blunt = E["blunt"].get<double> ();
+				tip[e] = ends[e].end == "point";
+			}
+			for (const json &s : S) {
+				zs.push_back (s["at"].get<double> ());
+				ra.push_back (s["raise"].get<double> ());
+				sharp.push_back (s.value ("sharp", false));
+				std::vector<P2> q;
+				std::vector<double> qw;
+				for (const json &a : s["points"]) { q.push_back (P2{ a["x"].get<double> (), a["y"].get<double> () }); qw.push_back (a.value ("sharp", false) ? 1.0 : 0.0); }
+				p.push_back (q), w.push_back (qw);
+			}
+			np = p[0].size ();
+			if (ends[0].end == "ring") zs[0] += RING_LIP;
+			if (ends[1].end == "ring") zs[ns - 1] -= RING_LIP;
+			size_t k0 = tip[0] ? 1 : 0, kEnd = tip[1] ? ns - 2 : ns - 1;
+			for (size_t k = k0; k < kEnd;) {
+				size_t k1 = k + 1;
+				while (k1 < kEnd && !sharp[k1]) k1++;
+				Run q;
+				q.k0 = k, q.k1 = k1;
+				runs.push_back (q);
+				k = k1;
+			}
+			if (runs.empty ()) { Run q; q.k0 = q.k1 = k0; runs.push_back (q); } // (one section between two tips)
+			for (Run &R : runs) {
+				std::vector<double> x, yr;
+				for (size_t q = R.k0; q <= R.k1; q++) x.push_back (zs[q]), yr.push_back (ra[q]);
+				const bool one = x.size () == 1;
+				if (one) x.push_back (x[0] + 1), yr.push_back (yr[0]);
+				// level ends: at a fitted ring and where a nose curve begins
+				bool flatL = (R.k0 == 0 && ends[0].end == "ring") || (R.k0 == 1 && tip[0]);
+				bool flatR = (R.k1 == ns - 1 && ends[1].end == "ring") || (R.k1 == ns - 2 && tip[1]);
+				double dl = flatL ? 0.0 : NAN, dr = flatR ? 0.0 : NAN;
+				R.ra.Fit (x, yr, dl, dr);
+				R.x.resize (np), R.y.resize (np);
+				for (size_t i = 0; i < np; i++) {
+					std::vector<double> yx, yy;
+					for (size_t q = R.k0; q <= R.k1; q++) yx.push_back (p[q][i][0]), yy.push_back (p[q][i][1]);
+					if (one) yx.push_back (yx[0]), yy.push_back (yy[0]);
+					R.x[i].Fit (x, yx, dl, dr);
+					R.y[i].Fit (x, yy, dl, dr);
+				}
+			}
+		}
+		const Run &RunAt (double z) const
+		{
+			for (const Run &R : runs) if (z <= zs[R.k1] + 1e-12) return R;
+			return runs.back ();
+		}
+		SecV InRun (const Run &R, double z) const
+		{
+			SecV v;
+			v.ra = R.ra.Eval (z);
+			for (size_t i = 0; i < np; i++) v.p.push_back (P2{ mirror ? std::max (0.0, R.x[i].Eval (z)) : R.x[i].Eval (z), R.y[i].Eval (z) });
+			// how sharp: straight between the two sections round z
+			size_t q = R.k0;
+			while (q + 1 < R.k1 && z > zs[q + 1]) q++;
+			size_t q1 = R.k1 > R.k0 ? q + 1 : q;
+			double t = q1 > q ? Clamp ((z - zs[q]) / (zs[q1] - zs[q]), 0.0, 1.0) : 0.0;
+			for (size_t i = 0; i < np; i++) v.w.push_back (w[q][i] + (w[q1][i] - w[q][i]) * t);
+			return v;
+		}
+		/// in a pointed end's nose (e = 0 aft, 1 fwd): its base section shrunk towards the tip, as the v1 loft's
+		SecV Nose (int e, double z) const
+		{
+			size_t kb = e ? ns - 2 : 1, kt = e ? ns - 1 : 0;
+			double s = Clamp ((z - zs[kb]) / (zs[kt] - zs[kb]), 0.0, 1.0);
+			double q = 1.0 + ends[e].blunt;
+			double f = std::pow (std::max (0.0, 1.0 - std::pow (s, q)), 1.0 / q);
+			SecV v;
+			v.ra = ra[kb] + (ra[kt] - ra[kb]) * s;
+			for (const P2 &a : p[kb]) v.p.push_back (P2{ a[0] * f, a[1] * f });
+			v.w = w[kb];
+			return v;
+		}
+	};
+
+	/// A simple polygon (either winding; it may touch itself) in triangles, by ear clipping; indices into p
+	std::vector<std::array<int, 3>> EarClip (const std::vector<P2> &p)
+	{
+		std::vector<std::array<int, 3>> out;
+		std::vector<int> V;
+		auto same = [&](int a, int b) { return std::fabs (p[(size_t)a][0] - p[(size_t)b][0]) < 1e-12 && std::fabs (p[(size_t)a][1] - p[(size_t)b][1]) < 1e-12; };
+		for (int i = 0; i < (int)p.size (); i++) if (V.empty () || !same (i, V.back ())) V.push_back (i);
+		while (V.size () > 1 && same (V.front (), V.back ())) V.pop_back ();
+		if (V.size () < 3) return out;
+		double A = 0, ext = 0;
+		for (size_t i = 0; i < V.size (); i++) {
+			const P2 &a = p[(size_t)V[i]], &b = p[(size_t)V[(i + 1) % V.size ()]];
+			A += a[0] * b[1] - b[0] * a[1];
+			ext = std::max ({ ext, std::fabs (a[0]), std::fabs (a[1]) });
+		}
+		const double sg = A >= 0 ? 1.0 : -1.0, eps = 1e-14 * std::max (ext * ext, 1e-20);
+		auto cross = [&](int a, int b, int c) {
+			const P2 &A_ = p[(size_t)a], &B = p[(size_t)b], &C = p[(size_t)c];
+			return sg * ((B[0] - A_[0]) * (C[1] - A_[1]) - (B[1] - A_[1]) * (C[0] - A_[0]));
+		};
+		while (V.size () > 3) {
+			const int n = (int)V.size ();
+			int pick = -1;
+			bool tri = true;
+			for (int i = 0; i < n && pick < 0; i++) {
+				int a = V[(size_t)((i + n - 1) % n)], b = V[(size_t)i], c = V[(size_t)((i + 1) % n)];
+				if (cross (a, b, c) <= eps) continue;   // (reflex or flat)
+				bool ear = true;
+				for (int j = 0; j < n && ear; j++) {
+					int q = V[(size_t)j];
+					if (q == a || q == b || q == c || same (q, a) || same (q, b) || same (q, c)) continue;
+					if (cross (a, b, q) >= -eps && cross (b, c, q) >= -eps && cross (c, a, q) >= -eps) ear = false;
+				}
+				if (ear) pick = i;
+			}
+			if (pick < 0) {
+				// (no ear: a flat corner goes without a triangle; else, a polygon that crosses itself, the first)
+				for (int i = 0; i < n && pick < 0; i++) if (std::fabs (cross (V[(size_t)((i + n - 1) % n)], V[(size_t)i], V[(size_t)((i + 1) % n)])) <= eps) pick = i, tri = false;
+				if (pick < 0) pick = 0;
+			}
+			if (tri) out.push_back ({ V[(size_t)((pick + n - 1) % n)], V[(size_t)pick], V[(size_t)((pick + 1) % n)] });
+			V.erase (V.begin () + pick);
+		}
+		out.push_back ({ V[0], V[1], V[2] });
+		return out;
+	}
+
+	/// A loft's flat end (a ring of points at one z) closed by ear clipping: as Fan, for any simple outline
+	void Cap (Maker &mk, int gi, const std::vector<Vec3> &ring, const Vec3 &normal, bool uvPlanar, Soup *shell, Soup *env)
+	{
+		std::vector<P2> q;
+		for (const Vec3 &v : ring) q.push_back (P2{ v[0], v[1] });
+		std::vector<int> vid (ring.size (), -1);
+		auto V = [&](int i) {
+			if (vid[(size_t)i] < 0) {
+				Vertex v;
+				v.p = ring[(size_t)i], v.n = normal;
+				v.u = uvPlanar ? v.p[0] / TILE : 0, v.v = uvPlanar ? -v.p[1] / TILE : 0;
+				vid[(size_t)i] = mk.V (gi, v);
+			}
+			return vid[(size_t)i];
+		};
+		for (const auto &t : EarClip (q)) {
+			const Vec3 &a = ring[(size_t)t[0]], &b = ring[(size_t)t[1]], &c = ring[(size_t)t[2]];
+			Vec3 n = Cross (Sub (b, a), Sub (c, a));
+			if (Len (n) <= 1e-12) continue;
+			Tri tr{ a, b, c };
+			if (Dot (n, normal) < 0) std::swap (tr.b, tr.c);
+			if (shell) shell->push_back (tr);
+			if (env) env->push_back (tr);
+			if (gi >= 0) mk.T (gi, V (t[0]), V (t[1]), V (t[2]));
+		}
+	}
+
+	/// The hulls of a run of rings: pieces whose rings are within 0.5 mm of straight lines between their
+	/// end rings, each the convex hull of its end rings (each ring's own convex hull, at most 99 points:
+	/// those that sag least from their neighbours' line left out). A concave section is padded out.
+	void PieceHulls2 (std::vector<std::vector<Vec3>> &hulls, const std::vector<std::vector<Vec3>> &rings, const std::vector<double> &zs)
+	{
+		if (rings.size () < 2) return;
+		auto hull = [](const std::vector<Vec3> &ring) {
+			// (the points as a part file keeps them, to 0.1 mm, first: a point all but on the line of its
+			// neighbours is then left out too, so that every point kept is clearly a corner of the hull)
+			std::vector<Vec3> rr;
+			std::vector<P2> q;
+			for (const Vec3 &v : ring) rr.push_back (Rn3 (v, QL)), q.push_back (P2{ rr.back ()[0], rr.back ()[1] });
+			std::vector<int> h = Hull2 (q);
+			while (h.size () > 3) {
+				size_t best = 0;
+				double bd = 1e30;
+				for (size_t i = 0; i < h.size (); i++) {
+					const P2 &a = q[(size_t)h[(i + h.size () - 1) % h.size ()]], &b = q[(size_t)h[i]], &c = q[(size_t)h[(i + 1) % h.size ()]];
+					double l = std::hypot (c[0] - a[0], c[1] - a[1]);
+					double d = l > 0 ? std::fabs ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / l : std::hypot (b[0] - a[0], b[1] - a[1]);
+					if (d < bd) bd = d, best = i;
+				}
+				if (bd >= 2e-5 && h.size () <= 99) break;
+				h.erase (h.begin () + (long)best);
+			}
+			std::vector<Vec3> out;
+			for (int i : h) out.push_back (rr[(size_t)i]);
+			return out;
+		};
+		std::vector<int> cuts = Pieces (rings, zs, 0.0005);
+		for (size_t q = 0; q + 1 < cuts.size (); q++) {
+			std::vector<Vec3> pts = hull (rings[(size_t)cuts[q]]), b = hull (rings[(size_t)cuts[q + 1]]);
+			pts.insert (pts.end (), b.begin (), b.end ());
+			AddHull (hulls, pts);
+		}
+	}
+
+	bool MakeLoft2 (const json &c, Result &r, std::string *err)
+	{
+		Maker mk;
+		Loft2 L;
+		L.Init (c);
+		const json &S = c["sections"];
+		const size_t ns = L.ns, np = L.np;
+		const bool mirror = L.mirror;
+		const std::vector<double> &zs = L.zs;
+		const int M = c["around"].get<int> ();
+		const int h = M / 2;
+
+		// where the points are round a ring (rings run as the v1 loft's: from the bottom centre (the outline's
+		// sample h), counter-clockwise, i.e. backwards through the outline)
+		std::vector<int> cnt = SpanCounts ((int)np, mirror, M);
+		auto ringIndex = [&](int o) { return ((h - o) % M + M) % M; };
+		std::vector<int> ctrlAt ((size_t)M, -1);
+		{
+			int o = 0;
+			for (size_t k = 0; k < np; k++) {
+				ctrlAt[(size_t)ringIndex (o)] = (int)k;
+				if (mirror && k > 0 && k + 1 < np) ctrlAt[(size_t)ringIndex (M - o)] = (int)k;
+				if (k < cnt.size ()) o += cnt[k];
+			}
+		}
+		std::vector<char> crease (np, 0);   // a point sharp on any section: its column twice (one-sided normals where sharp)
+		for (size_t q = 0; q < ns; q++) for (size_t k = 0; k < np; k++) if (L.w[q][k] > 0) crease[k] = 1;
+		auto ringOf = [&](const SecV &v, double z) {
+			std::vector<P2> o = OutlineOf (v.p, v.w, mirror, M);
+			std::vector<Vec3> ring ((size_t)M);
+			for (int i = 0; i < M; i++) { const P2 &q = o[(size_t)ringIndex (i) % o.size ()]; ring[(size_t)i] = Vec3{ q[0], v.ra + q[1], z }; }
+			return ring;
+		};
+
+		// the spans: (z0, z1, evaluator, nose?) in order aft to forward
+		struct Span { double z0, z1; std::function<SecV (double)> f; int nose; bool runEnd; };
+		std::vector<Span> spans;
+		if (L.tip[0]) spans.push_back (Span{ zs[0], zs[1], [&L](double z) { return L.Nose (0, z); }, 0, true });
+		for (const Loft2::Run &R : L.runs) {
+			const Loft2::Run *rp = &R;
+			for (size_t q = R.k0; q < R.k1; q++) spans.push_back (Span{ zs[q], zs[q + 1], [rp, &L](double z) { return L.InRun (*rp, z); }, -1, q + 1 == R.k1 });
+		}
+		if (L.tip[1]) spans.push_back (Span{ zs[ns - 2], zs[ns - 1], [&L](double z) { return L.Nose (1, z); }, 1, true });
+		// rings along each span: by its length and how much its outline changes, at least 2 (a nose 8)
+		std::vector<double> wgt;
+		double wsum = 0;
+		for (const Span &sp : spans) {
+			double w = 0;
+			SecV prev = sp.f (sp.z0);
+			for (int i = 1; i <= 16; i++) {
+				double z = sp.z0 + (sp.z1 - sp.z0) * i / 16;
+				SecV v = sp.f (z);
+				double d = 0;
+				for (size_t k = 0; k < np; k++) d += std::pow (v.p[k][0] - prev.p[k][0], 2) + std::pow (v.p[k][1] - prev.p[k][1], 2);
+				w += std::sqrt (std::pow ((sp.z1 - sp.z0) / 16, 2) + d / np + std::pow (v.ra - prev.ra, 2));
+				prev = v;
+			}
+			wgt.push_back (w), wsum += w;
+		}
+		const int along = c["along"].get<int> ();
+
+		// the skin's columns: each ring point once, a crease's twice (its two sides), the seam again at the end
+		std::vector<int> colIdx, colSide;
+		auto creaseAt = [&](int i) { return ctrlAt[(size_t)i] >= 0 && crease[(size_t)ctrlAt[(size_t)i]]; };
+		for (int i = 0; i < M; i++) {
+			if (creaseAt (i) && i > 0) colIdx.push_back (i), colSide.push_back (-1);
+			colIdx.push_back (i), colSide.push_back (creaseAt (i) ? 1 : 0);
+		}
+		colIdx.push_back (0), colSide.push_back (creaseAt (0) ? -1 : 0);
+		const int C = (int)colIdx.size ();
+
+		const json &sk = c["skin"];
+		Finish skin = FinishOf (sk);
+		int gSkin = mk.G ("skin", skin);
+		int gBelly = -1, gNose = -1;
+		std::vector<int> gBand;
+		int bellyK = 0;
+		if (sk.contains ("belly")) { gBelly = mk.G ("belly", FinishOf (sk["belly"])); bellyK = (int)std::lround (sk["belly"]["up"].get<double> () * M / 4); }
+		double noseFrom = 1e30;
+		if (sk.contains ("nose")) { gNose = mk.G ("nose", FinishOf (sk["nose"])); noseFrom = sk["nose"]["from"].get<double> (); }
+		if (sk.contains ("bands")) for (size_t b = 0; b < sk["bands"].size (); b++) gBand.push_back (mk.G ("band" + std::to_string (b + 1), FinishOf (sk["bands"][b])));
+
+		std::vector<std::vector<Vec3>> allRings;
+		std::vector<SecV> allVals;
+		std::vector<double> allZ;
+		std::vector<std::vector<Vec3>> pieceRings;
+		std::vector<double> pieceZ;
+		size_t si = 0;
+		while (si < spans.size ()) {
+			// a grid of the spans up to the next crease (a sharp section, a nose's start)
+			size_t sj = si;
+			while (sj < spans.size () && !spans[sj].runEnd) sj++;
+			if (sj == spans.size ()) sj--;
+			std::vector<double> rz;
+			std::vector<int> rspan;
+			for (size_t q = si; q <= sj; q++) {
+				const Span &sp = spans[q];
+				int n = std::max (sp.nose >= 0 ? 8 : 2, (int)std::lround (along * wgt[q] / std::max (wsum, 1e-9)));
+				for (int i = (q == si ? 0 : 1); i <= n; i++) {
+					double t = (double)i / n;
+					if (sp.nose == 1) t = std::sin (PI / 2 * t);
+					else if (sp.nose == 0) t = 1.0 - std::sin (PI / 2 * (1.0 - t));
+					rz.push_back (sp.z0 + (sp.z1 - sp.z0) * t);
+					rspan.push_back ((int)q);
+				}
+			}
+			Grid g;
+			g.Init ((int)rz.size (), C);
+			for (int row = 0; row < g.rows; row++) {
+				const Span &sp = spans[(size_t)rspan[(size_t)row]];
+				double z = rz[(size_t)row];
+				const Span &spv = (row + 1 < g.rows && rspan[(size_t)row + 1] != rspan[(size_t)row] && rz[(size_t)row] >= spans[(size_t)rspan[(size_t)row + 1]].z0 - 1e-12) ? spans[(size_t)rspan[(size_t)row + 1]] : sp;
+				SecV v = spv.f (z);
+				double zlo = spans[si].z0, zhi = spans[sj].z1;
+				double hz = std::min (1e-4, (zhi - zlo) * 1e-3);
+				double za = std::max (zlo, z - hz), zb = std::min (zhi, z + hz);
+				auto valAt = [&](double zz) {
+					for (size_t q = si; q <= sj; q++) if (zz <= spans[q].z1 + 1e-12) return spans[q].f (zz);
+					return spans[sj].f (zz);
+				};
+				SecV va = valAt (za), vb = valAt (zb);
+				std::vector<Vec3> P = ringOf (v, z), A = ringOf (va, za), B = ringOf (vb, zb);
+				double ext = 0, area = 0, per = 0;
+				for (int i = 0; i < M; i++) {
+					const Vec3 &a = P[(size_t)i], &b = P[(size_t)((i + 1) % M)];
+					ext = std::max ({ ext, std::fabs (a[0]), std::fabs (a[1] - v.ra) });
+					area += a[0] * b[1] - b[0] * a[1];
+					per += Len (Sub (b, a));
+				}
+				const bool pole = ext < 1e-7;
+				if (!pole) {
+					std::vector<P2> q2;
+					for (const Vec3 &a : P) q2.push_back (P2{ a[0], a[1] });
+					if (Crosses (q2)) {
+						size_t k = 0;
+						while (k + 2 < ns && z > zs[k + 1]) k++;
+						if (err) *err = "the outline crosses itself between sections " + std::to_string (k + 1) + " and " + std::to_string (k + 2) + " (at " + Fmt (z, 2) + " m)";
+						return false;
+					}
+				}
+				double arc = 0;
+				for (int col = 0; col < C; col++) {
+					const int i = colIdx[(size_t)col];
+					Vertex &vx = g.at (row, col);
+					vx.p = P[(size_t)i];
+					if (col > 0 && colIdx[(size_t)col - 1] != i) arc += Len (Sub (P[(size_t)i], P[(size_t)colIdx[(size_t)col - 1]]));
+					vx.u = (arc - per / 2) / TILE;
+					vx.v = -z / TILE;
+					if (pole) {
+						Vec3 dir = Unit (Sub (Vec3{ 0, vb.ra, zb }, Vec3{ 0, va.ra, za }));
+						vx.n = sp.nose == 0 ? Mul (dir, -1) : dir;
+						if (Len (vx.n) < 0.5) vx.n = Vec3{ 0, 0, sp.nose == 0 ? -1.0 : 1.0 };
+						continue;
+					}
+					const int im = (i + M - 1) % M, ip = (i + 1) % M, k = ctrlAt[(size_t)i];
+					const int side = (k >= 0 && v.w[(size_t)k] >= 0.5) ? colSide[(size_t)col] : 0;
+					Vec3 t = side < 0 ? Sub (P[(size_t)i], P[(size_t)im]) : side > 0 ? Sub (P[(size_t)ip], P[(size_t)i]) : Sub (P[(size_t)ip], P[(size_t)im]);
+					Vec3 n = Unit (Cross (t, Sub (B[(size_t)i], A[(size_t)i])));
+					Vec3 out = Unit (area >= 0 ? Vec3{ t[1], -t[0], 0 } : Vec3{ -t[1], t[0], 0 });   // (outwards in the ring's plane, either winding)
+					if (Dot (n, out) < 0) n = Mul (n, -1);
+					if (Len (n) < 0.5) n = out;
+					if (Len (n) < 0.5) n = Unit (Sub (P[(size_t)i], Vec3{ 0, v.ra, z }));
+					vx.n = n;
+				}
+				allRings.push_back (P); allVals.push_back (v); allZ.push_back (z);
+				pieceRings.push_back (P); pieceZ.push_back (z);
+			}
+			auto zone = [&](int row, int col) {
+				double zc = 0.5 * (rz[(size_t)row] + rz[(size_t)row + 1]);
+				if (gNose >= 0 && zc >= noseFrom) return gNose;
+				for (size_t b = 0; b < gBand.size (); b++) {
+					const json &Bd = sk["bands"][b];
+					if (zc >= Bd["from"].get<double> () && zc <= Bd["to"].get<double> ()) return gBand[b];
+				}
+				const int i = colIdx[(size_t)col];
+				if (gBelly >= 0 && (i < bellyK || i >= M - bellyK)) return gBelly;
+				return gSkin;
+			};
+			Emit (mk, g, zone, &mk.shell, &mk.envelope);
+			PieceHulls2 (r.hulls, pieceRings, pieceZ);
+			pieceRings.clear (), pieceZ.clear ();
+			si = sj + 1;
+		}
+
+		// the ends
+		for (int e = 0; e < 2; e++) {
+			const std::vector<Vec3> &ring = e ? allRings.back () : allRings.front ();
+			const SecV &v = e ? allVals.back () : allVals.front ();
+			const double z = e ? allZ.back () : allZ.front ();
+			const double dz = e ? 1.0 : -1.0;
+			const Vec3 ctr{ 0, v.ra, z };
+			Node nd;
+			nd.id = e ? "fwd" : "aft";
+			nd.dir = Vec3{ 0, 0, dz };
+			nd.up = Vec3{ 0, 1, 0 };
+			const std::string &end = L.ends[e].end;
+			double x0 = 1e30, x1 = -1e30, y0 = 1e30, y1 = -1e30;
+			for (const Vec3 &a : ring) x0 = std::min (x0, a[0]), x1 = std::max (x1, a[0]), y0 = std::min (y0, a[1]), y1 = std::max (y1, a[1]);
+			const double wd = x1 - x0, ht = y1 - y0;
+			if (end == "point") continue;
+			if (end == "flat") {
+				Cap (mk, mk.G ("caps", skin), ring, Vec3{ 0, 0, dz }, true, &mk.shell, &mk.envelope);
+				nd.kind = "mount", nd.pos = ctr, nd.size = Rn (std::min (wd, ht), 1e3);
+			} else if (end == "open") {
+				// an intake: the wall turned in (towards the outline's centroid), to a dark bulkhead a little way inside
+				auto centroid = [](const std::vector<Vec3> &R) {
+					double A = 0, cx = 0, cy = 0, ax = 0, ay = 0;
+					for (size_t i = 0; i < R.size (); i++) {
+						const Vec3 &a = R[i], &b = R[(i + 1) % R.size ()];
+						double cr = a[0] * b[1] - b[0] * a[1];
+						A += cr, cx += (a[0] + b[0]) * cr, cy += (a[1] + b[1]) * cr, ax += a[0], ay += a[1];
+					}
+					if (std::fabs (A) < 1e-12) return Vec3{ ax / R.size (), ay / R.size (), 0 };
+					return Vec3{ cx / (3 * A), cy / (3 * A), 0 };
+				};
+				const Vec3 c0 = centroid (ring);
+				double rmin = 1e30;
+				for (const Vec3 &a : ring) rmin = std::min (rmin, std::hypot (a[0] - c0[0], a[1] - c0[1]));
+				const double wall = std::min (0.03, 0.3 * rmin);
+				const double depth = std::min ({ 0.6, 0.4 * (S[ns - 1]["at"].get<double> () - S[0]["at"].get<double> ()), 0.5 * std::fabs (e ? S[ns - 1]["at"].get<double> () - S[ns - 2]["at"].get<double> () : S[1]["at"].get<double> () - S[0]["at"].get<double> ()) });
+				// (the deep end of the wall follows the skin's own outline there: it stays inside it)
+				std::vector<Vec3> vd = ring;
+				{
+					const double zt = z - dz * depth;
+					for (const Span &sp : spans) if (zt >= sp.z0 - 1e-12 && zt <= sp.z1 + 1e-12) { vd = ringOf (sp.f (zt), zt); break; }
+				}
+				const Vec3 cd = centroid (vd);
+				int gi = mk.G ("inside", Finish{ "metal", "grey" });
+				int gd = mk.G ("bulkhead", Finish{ "composite", "natural" });
+				Grid lip, wallg;
+				lip.Init (2, M + 1), wallg.Init (2, M + 1);
+				double per = 0;
+				for (int i = 0; i < M; i++) per += Len (Sub (ring[(size_t)((i + 1) % M)], ring[(size_t)i]));
+				std::vector<Vec3> deep;
+				for (int i = 0; i <= M; i++) {
+					const Vec3 &po = ring[(size_t)(i % M)];
+					Vec3 in{ c0[0] - po[0], c0[1] - po[1], 0 };
+					double d = Len (in);
+					Vec3 pi = d > 1e-12 ? Add (po, Mul (in, std::min (wall, 0.5 * d) / d)) : po;
+					const Vec3 &pd = vd[(size_t)(i % M)];
+					Vec3 od{ pd[0] - cd[0], pd[1] - cd[1], 0 };
+					double ld = Len (od), rd = std::max (0.005, std::min (ld - wall, Len (Sub (pi, Vec3{ c0[0], c0[1], z })))) ;
+					Vec3 pdi = ld > 1e-12 ? Vec3{ cd[0] + od[0] / ld * rd, cd[1] + od[1] / ld * rd, z - dz * depth } : Vec3{ cd[0], cd[1], z - dz * depth };
+					Vertex a, b, cc;
+					a.p = po, b.p = pi, cc.p = pdi;
+					a.n = b.n = Vec3{ 0, 0, dz };
+					cc.n = d > 1e-12 ? Mul (in, 1.0 / d) : Vec3{ 0, 0, -dz };
+					a.u = b.u = cc.u = (double)i / M * per / TILE;
+					a.v = 0, b.v = -wall / TILE, cc.v = -(wall + depth) / TILE;
+					lip.at (0, i) = a, lip.at (1, i) = b;
+					Vertex w0 = b, w1 = cc;
+					w0.n = w1.n = cc.n;
+					wallg.at (0, i) = w0, wallg.at (1, i) = w1;
+					if (i < M) deep.push_back (pdi);
+				}
+				Emit (mk, lip, [&](int, int) { return gi; }, &mk.shell, nullptr);
+				Emit (mk, wallg, [&](int, int) { return gi; }, &mk.shell, nullptr);
+				Cap (mk, gd, deep, Vec3{ 0, 0, dz }, true, &mk.shell, nullptr);
+				Cap (mk, -1, ring, Vec3{ 0, 0, dz }, false, nullptr, &mk.envelope);
+				nd.kind = "stack", nd.pos = ctr, nd.size = Rn (std::sqrt (wd * ht), 1e3);
+			} else { // ring: the kit's joint ring, as the v1 loft's (its band on the ring's own sides)
+				const double zj = S[e ? ns - 1 : 0]["at"].get<double> ();
+				const double fit = L.ends[e].fit;
+				JointRing (mk, fit, zj, e == 0, v.ra, Sides (fit));
+				RingBulkhead (mk, fit, zj, e == 0, v.ra, Sides (fit));
+				RingBand (mk, r.hulls, fit, zj, e == 0, v.ra, Sides (fit));
+				nd.kind = "stack", nd.pos = Vec3{ 0, v.ra, zj }, nd.size = fit;
+			}
+			nd.pos = Rn3 (nd.pos, 1e5);
+			r.nodes.push_back (nd);
+		}
+
+		for (size_t k = 0; k < allRings.size (); k++) {
+			const std::vector<Vec3> &R = allRings[k];
+			double A = 0;
+			for (size_t i = 0; i < R.size (); i++) { const Vec3 &a = R[i], &b = R[(i + 1) % R.size ()]; A += a[0] * b[1] - b[0] * a[1]; }
+			r.areaAlong.push_back ({ allZ[k], std::fabs (A) / 2 });
+		}
+		r.volume = Volume (mk.envelope);
+		r.area = Area (mk.shell);
+		double areal = Areal (c["build"].get<std::string> ());
+		r.mass = r.area * areal * 1.25 * 1.05;
+		char buf[200];
+		snprintf (buf, sizeof (buf), "skin %.2f m2 x %.0f kg/m2 (%s), frames +25 %%, fittings +5 %%", r.area, areal, c["build"].get<std::string> ().c_str ());
+		r.massRule = buf;
+		ShellInertia (mk.shell, r.cg, r.inertia);
+		r.mesh = std::move (mk.m);
+		return true;
+	}
+
+	/// [v2] LoftSectionAt for a points loft
+	bool LoftSectionAt2 (const json &c, double z, json &out)
+	{
+		Loft2 L;
+		L.Init (c);
+		size_t k0 = L.tip[0] ? 1 : 0, k1 = L.tip[1] ? L.ns - 2 : L.ns - 1;
+		if (k1 <= k0 || z < L.zs[k0] - 1e-9 || z > L.zs[k1] + 1e-9) return false;
+		z = Clamp (z, L.zs[k0], L.zs[k1]);
+		SecV v = L.InRun (L.RunAt (z), z);
+		out = json::object ();
+		out["at"] = Rn (z, QL);
+		out["raise"] = Rn (v.ra, QL);
+		json pts = json::array ();
+		for (size_t k = 0; k < v.p.size (); k++) {
+			json a = json::object ();
+			a["x"] = Rn (v.p[k][0], QL), a["y"] = Rn (v.p[k][1], QL);
+			if (v.w[k] >= 0.5) a["sharp"] = true;
+			pts.push_back (a);
+		}
+		out["points"] = pts;
+		return true;
+	}
+
 } // namespace
 
 // =======================================================================
@@ -2090,9 +2825,11 @@ bool Canonical (const std::string &kind, const json &params, json &out, std::str
 	return false;
 }
 
+int VersionOf (const std::string &kind, const json &params) { return kind == "loft" && HasPoints (params) ? 2 : 1; } // [v2]
+
 std::string Hash (const std::string &kind, const json &canonical)
 {
-	std::string s = kind + ":" + std::to_string (VERSION) + ":" + canonical.dump ();
+	std::string s = kind + ":" + std::to_string (VersionOf (kind, canonical)) + ":" + canonical.dump ();
 	uint64_t h = 1469598103934665603ULL;
 	for (unsigned char ch : s) { h ^= ch; h *= 1099511628211ULL; }
 	char buf[17];
@@ -2100,16 +2837,23 @@ std::string Hash (const std::string &kind, const json &canonical)
 	return buf;
 }
 
-bool Generate (const std::string &kind, const json &params, Result &r, std::string *err)
+bool Generate (const std::string &kind, const json &params, Result &r, std::string *err, int version)
 {
 	r = Result ();
 	json c;
 	if (!Canonical (kind, params, c, err)) return false;
+	// [v2] made as the version its parameters need (v1 parameters: version 1, to the byte)
+	r.version = VersionOf (kind, c);
+	if (version < 1 || version > VERSION) { if (err) *err = "no shape generator version " + std::to_string (version) + " (1 to " + std::to_string (VERSION) + ")"; return false; }
+	if (r.version > version) {
+		if (err) *err = "these parameters need shape generator version " + std::to_string (r.version) + " (freeform sections); version " + std::to_string (version) + " was asked for";
+		return false;
+	}
 	r.kind = kind;
 	r.params = c;
 	r.hash = Hash (kind, c);
 	bool ok = false;
-	if (kind == "loft") ok = MakeLoft (c, r, err);
+	if (kind == "loft") ok = r.version >= 2 ? MakeLoft2 (c, r, err) : MakeLoft (c, r, err);
 	else if (kind == "panel") ok = MakePanel (c, r, err);
 	else if (kind == "revolution") ok = MakeRevolution (c, r, err);
 	else if (kind == "fairing") ok = MakeFairing (c, r, err);
@@ -2195,6 +2939,7 @@ double VolumeBetween (const Result &r, double z0, double z1)
 bool LoftSectionAt (const json &c, double z, json &out)
 {
 	if (!c.contains ("sections") || c["sections"].size () < 2) return false;
+	if (HasPoints (c)) return LoftSectionAt2 (c, z, out);   // [v2]
 	const json &S = c["sections"];
 	size_t ns = S.size ();
 	bool tip0 = c["aft"]["end"] == "point", tip1 = c["fwd"]["end"] == "point";
@@ -2261,7 +3006,7 @@ bool FitFairing (json &params, const std::vector<Vec3> &points, double clearance
 	auto fits = [&](double cyl) {
 		json t = c;
 		t["cylinder"] = cyl;
-		Outline o = MakeOutline (t, true);
+		RevOutline o = MakeOutline (t, true);
 		for (const Vec3 &p : points) {
 			double rp = std::hypot (p[0], p[1]) + clearance, zp = p[2] + clearance;
 			if (zp > o.z.back ()) return false;
@@ -2278,6 +3023,126 @@ bool FitFairing (json &params, const std::vector<Vec3> &points, double clearance
 	json out = params.is_object () ? params : json::object ();
 	out["cylinder"] = std::ceil (hi * 100 - 1e-9) / 100;
 	params = out;
+	return true;
+}
+
+// =======================================================================
+// [v2] freeform loft sections
+
+bool SectionToPoints (const json &s, int perHalf, json &out)
+{
+	if (!s.is_object () || s.contains ("points") || perHalf < 3 || perHalf > 128) return false;
+	std::string e;
+	P q{ s, &e };
+	double z = q.Num ("at", 0, -1e3, 1e3);
+	double w = q.Num ("width", 1.0, 0.0, 100);
+	double h = q.Num ("height", w, 0.0, 100);
+	double up = q.Num ("upper", h / 2, 0.0, 50), lo = q.Num ("lower", h / 2, 0.0, 50);
+	double ex = q.Num ("exponent", 2.0, 2.0, 8.0, true);
+	double rs = q.Num ("raise", 0.0, -50, 50);
+	bool flat = q.Bool ("flatBottom", false), sharp = q.Bool ("sharp", false);
+	if (!q.ok) return false;
+	const double nu = ex, nl = flat ? 12.0 : ex;
+	// the unit curve (a = upper = lower = 1: the spacing does not depend on the section's size, so two
+	// sections of the same exponents give points whose tracks are the v1 loft's) from the top down the right
+	// side, densely; the points spaced evenly by length and turning together (more at a tight corner)
+	auto unit = [&](double th) {
+		double c = std::cos (th), sn = std::sin (th);
+		return P2{ std::pow (std::fabs (c), 2.0 / (sn >= 0 ? nu : nl)), sn >= 0 ? std::pow (std::fabs (sn), 2.0 / nu) : -std::pow (std::fabs (sn), 2.0 / nl) };
+	};
+	const int N = 4096;
+	std::vector<double> th (N + 1), len (N + 1, 0.0), turn (N + 1, 0.0);
+	std::vector<P2> u (N + 1);
+	for (int j = 0; j <= N; j++) th[j] = PI / 2 - PI * j / N, u[j] = unit (th[j]);
+	for (int j = 1; j <= N; j++) {
+		len[j] = len[j - 1] + std::hypot (u[j][0] - u[j - 1][0], u[j][1] - u[j - 1][1]);
+		double a = 0;
+		if (j >= 2) {
+			double ax = u[j - 1][0] - u[j - 2][0], ay = u[j - 1][1] - u[j - 2][1], bx = u[j][0] - u[j - 1][0], by = u[j][1] - u[j - 1][1];
+			a = std::fabs (std::atan2 (ax * by - ay * bx, ax * bx + ay * by));
+		}
+		turn[j] = turn[j - 1] + a;
+	}
+	auto W = [&](int j) { return len[j] / len[N] + (turn[N] > 1e-9 ? turn[j] / turn[N] : len[j] / len[N]); };
+	json pts = json::array ();
+	int j = 1;
+	for (int k = 0; k < perHalf; k++) {
+		double target = 2.0 * k / (perHalf - 1), t = PI / 2;
+		if (k == perHalf - 1) t = -PI / 2;
+		else if (k > 0) {
+			while (j < N && W (j) < target) j++;
+			double w0 = W (j - 1), w1 = W (j);
+			t = th[j - 1] + (th[j] - th[j - 1]) * (w1 > w0 ? (target - w0) / (w1 - w0) : 0.0);
+		}
+		P2 c = unit (t);
+		double x = (k == 0 || k == perHalf - 1) ? 0.0 : w / 2 * c[0];
+		double y = c[1] >= 0 ? up * c[1] : lo * c[1];
+		if (k == 0) y = up;
+		if (k == perHalf - 1) y = -lo;
+		pts.push_back (json{ { "x", Rn (x, QL) }, { "y", Rn (y, QL) } });
+	}
+	out = json::object ();
+	out["at"] = Rn (z, QL);
+	out["raise"] = Rn (rs, QL);
+	out["points"] = pts;
+	if (sharp) out["sharp"] = true;
+	return true;
+}
+
+std::vector<std::array<double, 2>> Outline (const json &section, bool mirror, int samples)
+{
+	std::vector<P2> p;
+	std::vector<double> w;
+	if (!SectionPoints (section, mirror, p, w)) return {};
+	double ra = section.contains ("raise") && section["raise"].is_number () ? section["raise"].get<double> () : 0.0;
+	std::vector<P2> o = OutlineOf (p, w, mirror, samples);
+	for (P2 &q : o) q[1] += ra;
+	return o;
+}
+
+namespace {
+	/// a points loft's sections, all with the same number of points (n), and whether it is mirrored
+	bool PointsLoft (json &lp, bool &mirror, int &n)
+	{
+		if (!HasPoints (lp)) return false;
+		mirror = lp.contains ("mirror") && lp["mirror"].is_boolean () ? lp["mirror"].get<bool> () : true;
+		n = -1;
+		for (const json &s : lp["sections"]) {
+			if (!s.is_object () || !s.contains ("points") || !s["points"].is_array ()) return false;
+			if (n >= 0 && (int)s["points"].size () != n) return false;
+			n = (int)s["points"].size ();
+		}
+		return n >= 0;
+	}
+}
+
+bool InsertPoint (json &lp, int after, double t)
+{
+	bool mirror;
+	int n;
+	if (!PointsLoft (lp, mirror, n) || !(t > 0 && t < 1)) return false;
+	if (after < 0 || after >= (mirror ? n - 1 : n)) return false;
+	json out = lp;
+	for (json &s : out["sections"]) {
+		std::vector<P2> p;
+		std::vector<double> w;
+		if (!SectionPoints (s, mirror, p, w)) return false;
+		P2 v = SpanPoint (p, w, mirror, after, t);
+		if (mirror) v[0] = std::max (0.0, v[0]);
+		json &pa = s["points"];
+		pa.insert (pa.begin () + (after + 1), json{ { "x", Rn (v[0], QL) }, { "y", Rn (v[1], QL) } });
+	}
+	lp = out;
+	return true;
+}
+
+bool DeletePoint (json &lp, int index)
+{
+	bool mirror;
+	int n;
+	if (!PointsLoft (lp, mirror, n) || n - 1 < 3) return false;
+	if (index < (mirror ? 1 : 0) || index > (mirror ? n - 2 : n - 1)) return false;
+	for (json &s : lp["sections"]) s["points"].erase ((size_t)index);
 	return true;
 }
 

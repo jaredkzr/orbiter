@@ -12,6 +12,9 @@
 //   decoupler's meshes) within 1 mm;
 // - the shell's CG and inertia against a thin cylinder's; nodes; baking; fitting a fairing.
 // Utils/PartKit/shape_check.py (ctest Shapes.Check) holds the starters to the kit validator's checks.
+// [v2] (design 19, generator version 2) freeform loft sections: the v1 starters' bytes kept (golden
+// hashes), a superellipse turned to points the same skin within 5 mm, random freeform lofts (hulls
+// within 1 mm, volume, no overshoot, the same bytes), sharp corners, crossing and degenerate outlines.
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -111,6 +114,7 @@ namespace {
 			polys.push_back (P);
 		}
 		double miss = 0;
+		std::string where;
 		for (const Group &g : r.mesh.groups) {
 			if (g.flag & 0x100) continue;
 			for (const Vertex &v : g.vtx) {
@@ -121,9 +125,10 @@ namespace {
 					for (const convex::Face &f : P.f) out = std::max (out, dotp (f.n, p) - f.d);
 					best = std::min (best, out);
 				}
-				miss = std::max (miss, best);
+				if (best > miss) miss = best, where = g.label;
 			}
 		}
+		INFO ("the worst: group " << where);
 		CHECK (miss <= 0.03);
 	}
 
@@ -530,4 +535,427 @@ TEST_CASE ("[v2] v1 parameters still give v1 bytes", "[v2]")
 	for (const Golden &x : GOLDEN_V1)
 		if (std::string (x.kind) == "loft" && std::string (x.id) == "body") { found = true; CHECK (TextHash (b.mesh.Text ()) == x.text); CHECK (b.hash == x.name); }
 	CHECK (found);
+}
+
+namespace {
+	using P2 = std::array<double, 2>;
+	/// a points section: at, the points (x, y), raise, the sharp points' indices
+	json PtSec (double at, const std::vector<P2> &pts, double raise = 0, std::vector<int> sharp = {})
+	{
+		json a = json::array ();
+		for (size_t i = 0; i < pts.size (); i++) {
+			json q{ { "x", pts[i][0] }, { "y", pts[i][1] } };
+			for (int k : sharp) if ((int)i == k) q["sharp"] = true;
+			a.push_back (q);
+		}
+		return json{ { "at", at }, { "raise", raise }, { "points", a } };
+	}
+	/// the skin's vertices (the zones of the hull's skin and its flat caps)
+	std::vector<Vec3> SkinPts (const Result &r)
+	{
+		std::vector<Vec3> out;
+		for (const Group &g : r.mesh.groups)
+			if (g.label == "skin" || g.label == "belly" || g.label == "nose" || g.label == "caps" || g.label.rfind ("band", 0) == 0)
+				for (const Vertex &v : g.vtx) out.push_back (v.p);
+		return out;
+	}
+	/// every hull convex (every point on its surface), at most 200 points; every skin vertex inside a hull within tol
+	void CheckHullsTight (const Result &r, double tol)
+	{
+		INFO (r.params.dump ());
+		REQUIRE (!r.hulls.empty ());
+		std::vector<convex::Polytope> polys;
+		for (size_t h = 0; h < r.hulls.size (); h++) {
+			const auto &H = r.hulls[h];
+			INFO ("hull " << h << " of " << r.hulls.size ());
+			REQUIRE (H.size () >= 4);
+			CHECK (H.size () <= 200);
+			std::vector<Vector> pts;
+			for (const Vec3 &p : H) pts.push_back (Vector (p[0], p[1], p[2]));
+			convex::Polytope P;
+			REQUIRE (convex::Build (pts, P));
+			REQUIRE (P.volume > 1e-9);
+			double worst = 0;
+			for (const Vector &p : pts) {
+				double w = -1e30;
+				for (const convex::Face &f : P.f) w = std::max (w, dotp (f.n, p) - f.d);
+				worst = std::max (worst, std::fabs (w));
+			}
+			CHECK (worst < 1e-4);
+			polys.push_back (P);
+		}
+		double miss = 0;
+		for (const Vec3 &v : SkinPts (r)) {
+			Vector p (v[0], v[1], v[2]);
+			double best = 1e30;
+			for (const convex::Polytope &P : polys) {
+				double out = -1e30;
+				for (const convex::Face &f : P.f) out = std::max (out, dotp (f.n, p) - f.d);
+				best = std::min (best, out);
+			}
+			miss = std::max (miss, best);
+		}
+		CHECK (miss <= tol);
+	}
+	/// the distance from p to a closed polyline
+	double ToLoop (const P2 &p, const std::vector<P2> &L)
+	{
+		double best = 1e30;
+		for (size_t i = 0; i < L.size (); i++) {
+			const P2 &a = L[i], &b = L[(i + 1) % L.size ()];
+			double dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+			double t = l2 > 0 ? std::max (0.0, std::min (1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+			best = std::min (best, std::hypot (p[0] - a[0] - t * dx, p[1] - a[1] - t * dy));
+		}
+		return best;
+	}
+	/// a superellipse section's outline (as the v1 loft draws it), densely
+	std::vector<P2> SuperLoop (const json &s, int n)
+	{
+		double a = s["width"].get<double> () / 2, bu = s["upper"].get<double> (), bl = s["lower"].get<double> (), ra = s["raise"].get<double> ();
+		double nu = s["exponent"].get<double> (), nl = s.value ("flatBottom", false) ? 12.0 : nu;
+		std::vector<P2> L;
+		for (int i = 0; i < n; i++) {
+			double th = 2 * PI * i / n, c = std::cos (th), si = std::sin (th);
+			double e = si >= 0 ? nu : nl;
+			L.push_back ({ a * (c < 0 ? -1 : 1) * std::pow (std::fabs (c), 2.0 / e), ra + (si >= 0 ? bu * std::pow (std::fabs (si), 2.0 / nu) : -bl * std::pow (std::fabs (si), 2.0 / nl)) });
+		}
+		return L;
+	}
+	double LoopArea (const std::vector<P2> &L)
+	{
+		double A = 0;
+		for (size_t i = 0; i < L.size (); i++) { const P2 &a = L[i], &b = L[(i + 1) % L.size ()]; A += a[0] * b[1] - b[0] * a[1]; }
+		return std::fabs (A) / 2;
+	}
+	/// the turning angle [deg] of a closed polyline at vertex i
+	double Turn (const std::vector<P2> &L, size_t i)
+	{
+		size_t n = L.size ();
+		const P2 &a = L[(i + n - 1) % n], &b = L[i], &c = L[(i + 1) % n];
+		double ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1];
+		return std::fabs (std::atan2 (ux * vy - uy * vx, ux * vx + uy * vy)) * 180 / PI;
+	}
+	size_t Nearest (const std::vector<P2> &L, const P2 &p)
+	{
+		size_t k = 0;
+		for (size_t i = 1; i < L.size (); i++) if (std::hypot (L[i][0] - p[0], L[i][1] - p[1]) < std::hypot (L[k][0] - p[0], L[k][1] - p[1])) k = i;
+		return k;
+	}
+	/// the brief's example section (a chine at x = 1.3, sharp)
+	json Example (double at = 4.0)
+	{
+		return PtSec (at, { { 0.0, 1.1 }, { 0.9, 0.8 }, { 1.3, 0.0 }, { 0.0, -0.6 } }, 0.0, { 2 });
+	}
+}
+
+TEST_CASE ("[v2] a superellipse section turned to points gives the same skin within 5 mm", "[v2]")
+{
+	// (each loft's sections share their exponents: between the sections the two skins are then the same surface)
+	std::vector<json> lofts = {
+		json{ { "sections", { Sec (0, 2.0, 2.0, 3, 0), Sec (3, 3.0, 2.2, 3, 0.2), Sec (7, 2.6, 1.6, 3, 0.3), Sec (9, 1.2, 1.0, 3, 0.4) } }, { "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } },
+		json{ { "sections", { Sec (0, 3.0, 3.0), Sec (2.5, 3.4, 2.8), Sec (6, 2.0, 1.6) } }, { "aft", { { "end", "open" } } }, { "fwd", { { "end", "flat" } } }, { "around", 96 } },
+		Starter ("loft", "tube"),
+	};
+	// a flat-bottomed body (exponent 3 above, 12 below)
+	{
+		json s = json::array ({ Sec (0, 3, 2.4, 3, 0), Sec (4, 3.6, 2.8, 3, 0.1), Sec (8, 3.0, 2.2, 3, 0.1) });
+		for (json &q : s) q["flatBottom"] = true;
+		lofts.push_back (json{ { "sections", s }, { "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } });
+	}
+	for (const json &p1 : lofts) {
+		Result v1 = Gen ("loft", p1);
+		json p2 = p1;
+		for (json &s : p2["sections"]) {
+			json q;
+			REQUIRE (SectionToPoints (s, POINTS_PER_HALF, q));
+			CHECK (q["points"].size () == (size_t)POINTS_PER_HALF);
+			CHECK (q["points"].front ()["x"].get<double> () == 0.0);
+			CHECK (q["points"].back ()["x"].get<double> () == 0.0);
+			s = q;
+		}
+		Result v2 = Gen ("loft", p2);
+		INFO (p1.dump ());
+		CHECK (v2.version == 2);
+		CHECK (v1.version == 1);
+		// v2's skin vertices from v1's surface (its section at their station)
+		double worst = 0;
+		size_t n = 0;
+		// (the skin's zones: a v1 flat cap's centre is not on the outline)
+		auto skinOnly = [](const Result &r) { std::vector<Vec3> o; for (const Group &g : r.mesh.groups) if (g.label == "skin") for (const Vertex &v : g.vtx) o.push_back (v.p); return o; };
+		for (const Vec3 &v : skinOnly (v2)) {
+			json s;
+			if (!LoftSectionAt (v1.params, v[2], s)) continue;
+			worst = std::max (worst, ToLoop ({ v[0], v[1] }, SuperLoop (s, 4000)));
+			n++;
+		}
+		CHECK (n > 500);
+		CHECK (worst < 0.005);
+		// and v1's from v2's (its outline at their station)
+		worst = 0, n = 0;
+		for (const Vec3 &v : skinOnly (v1)) {
+			json s;
+			if (!LoftSectionAt (v2.params, v[2], s)) continue;
+			worst = std::max (worst, ToLoop ({ v[0], v[1] }, Outline (s, true, 4000)));
+			n++;
+		}
+		CHECK (n > 500);
+		CHECK (worst < 0.005);
+		CHECK_THAT (v2.volume, WithinRel (v1.volume, 0.005));
+		CHECK_THAT (v2.area, WithinRel (v1.area, 0.005));
+	}
+}
+
+TEST_CASE ("[v2] 40 random freeform lofts", "[v2]")
+{
+	std::mt19937 rng (20261201);
+	std::uniform_real_distribution<double> U (0.0, 1.0);
+	const char *ends[4] = { "point", "flat", "open", "ring" };
+	int made = 0, volumes = 0;
+	for (int trial = 0; trial < 40; trial++) {
+		const bool mirror = U (rng) < 0.75;
+		const int np = 4 + (int)(U (rng) * 9);            // points per section
+		const int ns = 2 + (int)(U (rng) * 5);            // sections
+		std::vector<double> ang (np), rad (np);
+		std::vector<int> sharp;
+		for (int k = 0; k < np; k++) {
+			// star-shaped about the centre: the angle down the right side (mirror) or clockwise round
+			double f = mirror ? (double)k / (np - 1) : (double)k / np;
+			ang[k] = PI / 2 - (mirror ? PI : 2 * PI) * f;
+			if (k > 0 && (!mirror || k < np - 1)) ang[k] += (U (rng) - 0.5) * (mirror ? PI : 2 * PI) / np * 0.6;
+			rad[k] = 0.5 + 1.2 * U (rng);
+			if (U (rng) < 0.2) sharp.push_back (k);         // (a chine all along)
+		}
+		json secs = json::array ();
+		double z = 0;
+		for (int s = 0; s < ns; s++) {
+			double sx = 0.6 + 0.8 * U (rng), sy = 0.6 + 0.8 * U (rng);
+			std::vector<P2> pts;
+			for (int k = 0; k < np; k++) {
+				double r = rad[k] * (0.8 + 0.4 * U (rng));
+				double x = sx * r * std::cos (ang[k]), y = sy * r * std::sin (ang[k]);
+				if (mirror && (k == 0 || k == np - 1)) x = 0;
+				pts.push_back ({ x, y });
+			}
+			secs.push_back (PtSec (z, pts, 0.4 * (U (rng) - 0.5), sharp));
+			z += 0.5 + 3.5 * U (rng);
+		}
+		json p{ { "sections", secs }, { "mirror", mirror } };
+		for (const char *e : { "aft", "fwd" }) {
+			const char *end = ends[(int)(U (rng) * 4)];
+			if (ns < 3 && std::string (end) == "point") end = "flat";
+			p[e] = json{ { "end", end } };
+			if (std::string (end) == "ring") p[e]["fit"] = LADDER[1 + (int)(U (rng) * 4)];
+		}
+		if (p["aft"]["end"] == "point" && p["fwd"]["end"] == "point") p["fwd"]["end"] = "flat";
+		Result r;
+		std::string err;
+		bool ok = Generate ("loft", p, r, &err);
+		INFO ("trial " << trial << ": " << err << " " << p.dump ());
+		if (!ok) { CHECK (!err.empty ()); continue; }   // (sections too close for a ring, an outline that crosses: refused with a reason)
+		made++;
+		CHECK (r.version == 2);
+		CHECK (r.params["mirror"] == mirror);
+		CHECK (std::isfinite (r.mass));
+		CHECK (std::isfinite (r.cg[0])); CHECK (std::isfinite (r.cg[1])); CHECK (std::isfinite (r.cg[2]));
+		CHECK (std::isfinite (r.inertia[0])); CHECK (std::isfinite (r.inertia[1])); CHECK (std::isfinite (r.inertia[2]));
+		// every hull convex, holding its piece of skin within 1 mm
+		CheckHullsTight (r, 0.001);
+		CheckHulls (r);
+		// the same parameters, the same bytes; the canonical ones make the same shape
+		Result b = Gen ("loft", p);
+		CHECK (b.mesh.Text () == r.mesh.Text ());
+		CHECK (b.hulls == r.hulls);
+		CHECK (b.mass == r.mass);
+		CHECK (b.hash == r.hash);
+		Result c = Gen ("loft", r.params);
+		CHECK (c.params == r.params);
+		CHECK (c.mesh.Text () == r.mesh.Text ());
+		const json &S = r.params["sections"];
+		const bool tip0 = r.params["aft"]["end"] == "point", tip1 = r.params["fwd"]["end"] == "point";
+		// no overshoot along the spine: each point's track between two sections stays within their values
+		for (size_t k = 0; k + 1 < S.size (); k++) {
+			if ((k == 0 && tip0) || (k + 2 == S.size () && tip1)) continue;
+			double za = S[k]["at"].get<double> (), zb = S[k + 1]["at"].get<double> ();
+			for (int i = 1; i < 5; i++) {
+				json m;
+				if (!LoftSectionAt (r.params, za + (zb - za) * i / 5, m)) continue;
+				REQUIRE (m["points"].size () == S[k]["points"].size ());
+				for (size_t q = 0; q < m["points"].size (); q++)
+					for (const char *key : { "x", "y" }) {
+						double a = S[k]["points"][q][key].get<double> (), bb = S[k + 1]["points"][q][key].get<double> (), v = m["points"][q][key].get<double> ();
+						CHECK (v >= std::min (a, bb) - 1e-3);
+						CHECK (v <= std::max (a, bb) + 1e-3);
+					}
+			}
+		}
+		// the volume: the outlines' areas integrated along the spine (not checked: a pointed end's nose, which is
+		// not an outline; a point sharp on one section and smooth on the next (a fitted end's circle), which is
+		// part-way sharp between them, as a section's yes-or-no "sharp" cannot say)
+		if (tip0 || tip1) continue;
+		bool mixed = false;
+		for (size_t k = 0; k + 1 < S.size (); k++)
+			for (size_t q = 0; q < S[k]["points"].size (); q++)
+				if (S[k]["points"][q].value ("sharp", false) != S[k + 1]["points"][q].value ("sharp", false)) mixed = true;
+		if (mixed) continue;
+		const int M = r.params["around"].get<int> ();
+		const bool ring0 = r.params["aft"]["end"] == "ring", ring1 = r.params["fwd"]["end"] == "ring";
+		double z0 = S.front ()["at"].get<double> () + (ring0 ? RING_LIP : 0), z1 = S.back ()["at"].get<double> () - (ring1 ? RING_LIP : 0);
+		const int steps = 600;
+		double v = 0;
+		for (int i = 0; i <= steps; i++) {
+			double zz = z0 + (z1 - z0) * i / steps;
+			json m;
+			REQUIRE (LoftSectionAt (r.params, zz, m));
+			double w = (i == 0 || i == steps) ? 1 : (i % 2 ? 4 : 2);
+			v += w * LoopArea (Outline (m, mirror, M));
+		}
+		v *= (z1 - z0) / steps / 3;
+		for (const char *e : { "aft", "fwd" })
+			if (r.params[e]["end"] == "ring") { double R = r.params[e]["fit"].get<double> () / 2; int m = Sides (2 * R); v += m / 2.0 * R * R * std::sin (2 * PI / m) * RING_LIP; }
+		CHECK_THAT (r.volume, WithinRel (v, 0.005));
+		volumes++;
+	}
+	CHECK (made >= 30);
+	CHECK (volumes >= 15);
+}
+
+TEST_CASE ("[v2] a sharp point stays a corner", "[v2]")
+{
+	json s = Example ();
+	std::vector<P2> L = Outline (s, true, 64);
+	REQUIRE (L.size () == 64);
+	CHECK (L[0][0] == 0.0);                 // (clockwise from top centre)
+	CHECK_THAT (L[0][1], WithinAbs (1.1, 1e-12));
+	size_t k = Nearest (L, { 1.3, 0.0 });
+	CHECK (std::hypot (L[k][0] - 1.3, L[k][1]) < 1e-9);
+	CHECK (Turn (L, k) > 30);
+	// the same point smooth: no corner (its turning shrinks as the samples grow; a corner's does not)
+	json sm = s;
+	sm["points"][2].erase ("sharp");
+	std::vector<P2> Ls = Outline (sm, true, 256), Lf = Outline (s, true, 256);
+	size_t ks = Nearest (Ls, { 1.3, 0.0 });
+	CHECK (Turn (Ls, ks) < 10);
+	CHECK (Turn (Lf, Nearest (Lf, { 1.3, 0.0 })) > 30);
+	// the mirrored half: the left side the right one's mirror image
+	for (size_t i = 1; i < L.size (); i++) {
+		CHECK_THAT (L[i][0], WithinAbs (-L[L.size () - i][0], 1e-12));
+		CHECK_THAT (L[i][1], WithinAbs (L[L.size () - i][1], 1e-12));
+	}
+	// a loft of it: the skin keeps the crease (the corner's vertex twice, with normals apart)
+	Result r = Gen ("loft", json{ { "sections", { Example (0.0), Example (4.0) } }, { "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } });
+	const Group *g = r.mesh.Find ("skin");
+	REQUIRE (g);
+	double apart = 0;
+	for (size_t i = 0; i < g->vtx.size (); i++)
+		for (size_t j = i + 1; j < g->vtx.size (); j++)
+			if (Dist (g->vtx[i].p, g->vtx[j].p) < 1e-9 && std::fabs (g->vtx[i].p[0] - 1.3) < 1e-6) {
+				const Vec3 &a = g->vtx[i].n, &b = g->vtx[j].n;
+				apart = std::max (apart, std::acos (std::max (-1.0, std::min (1.0, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))) * 180 / PI);
+			}
+	CHECK (apart > 30);
+}
+
+TEST_CASE ("[v2] a crossing outline is refused", "[v2]")
+{
+	Result r;
+	std::string err;
+	// a point dragged across the mirror line: held on it
+	json p{ { "sections", { PtSec (0, { { 0, 1 }, { 1, 0.4 }, { -0.3, -0.2 }, { 0.8, -0.7 }, { 0, -1 } }), PtSec (3, { { 0, 1 }, { 1, 0.4 }, { 0.6, -0.2 }, { 0.8, -0.7 }, { 0, -1 } }) } },
+		{ "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } };
+	REQUIRE (Generate ("loft", p, r, &err));
+	CHECK (r.params["sections"][0]["points"][2]["x"].get<double> () == 0.0);
+	CHECK (std::isfinite (r.mass));
+	for (const Vec3 &v : SkinPts (r)) CHECK (std::isfinite (v[0]));
+	// an outline crossing itself: refused with a reason
+	json x{ { "sections", { PtSec (0, { { 0, 1 }, { 1, -0.5 }, { 1, 0.5 }, { 0, -1 } }), PtSec (3, { { 0, 1 }, { 1, 0.6 }, { 1, -0.6 }, { 0, -1 } }) } },
+		{ "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } };
+	err.clear ();
+	CHECK_FALSE (Generate ("loft", x, r, &err));
+	CHECK (err.find ("crosses") != std::string::npos);
+	// a whole outline (no mirror) crossing itself
+	json y{ { "sections", { PtSec (0, { { 0, 1 }, { 1, -1 }, { 1, 1 }, { -1, -1 }, { -1, 1 } }), PtSec (3, { { 0, 1 }, { 1, -1 }, { 1, 1 }, { -1, -1 }, { -1, 1 } }) } },
+		{ "mirror", false }, { "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } };
+	err.clear ();
+	CHECK_FALSE (Generate ("loft", y, r, &err));
+	CHECK (err.find ("crosses") != std::string::npos);
+	// superellipse and points sections mixed, or points counts that differ: refused
+	json m{ { "sections", { Sec (0, 2, 2), Example (3) } }, { "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } };
+	err.clear ();
+	CHECK_FALSE (Generate ("loft", m, r, &err));
+	CHECK (!err.empty ());
+	json c{ { "sections", { Example (0), PtSec (3, { { 0, 1 }, { 1, 0 }, { 0, -1 } }) } }, { "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } };
+	err.clear ();
+	CHECK_FALSE (Generate ("loft", c, r, &err));
+	CHECK (err.find ("same number of points") != std::string::npos);
+}
+
+TEST_CASE ("[v2] degenerate lofts are refused or clamped", "[v2]")
+{
+	auto ends = [](json p) { p["aft"] = json{ { "end", "flat" } }; p["fwd"] = json{ { "end", "flat" } }; return p; };
+	std::vector<std::pair<std::string, json>> cases = {
+		{ "a zero-width section", ends (json{ { "sections", { Example (0), PtSec (3, { { 0, 1.1 }, { 0, 0.8 }, { 0, 0 }, { 0, -0.6 } }) } } }) },
+		{ "all points equal", ends (json{ { "sections", { Example (0), PtSec (3, { { 0.5, 0.5 }, { 0.5, 0.5 }, { 0.5, 0.5 }, { 0.5, 0.5 } }) } } }) },
+		{ "all points equal (no mirror)", ends (json{ { "mirror", false }, { "sections", { PtSec (0, { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } }), PtSec (3, { { 0.2, 0.2 }, { 0.2, 0.2 }, { 0.2, 0.2 }, { 0.2, 0.2 } }) } } }) },
+		{ "two sections at the same station", ends (json{ { "sections", { Example (0), Example (2), Example (2) } } }) },
+		{ "a section only a millimetre wide", ends (json{ { "sections", { Example (0), PtSec (3, { { 0, 1.1 }, { 0.0005, 0.8 }, { 0.0005, 0 }, { 0, -0.6 } }) } } }) },
+	};
+	for (auto &cs : cases) {
+		INFO (cs.first << ": " << cs.second.dump ());
+		Result r;
+		std::string err;
+		bool ok = Generate ("loft", cs.second, r, &err);
+		if (!ok) { CHECK (!err.empty ()); continue; }
+		CHECK (std::isfinite (r.mass));
+		for (int i = 0; i < 3; i++) { CHECK (std::isfinite (r.cg[i])); CHECK (std::isfinite (r.inertia[i])); }
+		double lo = 1e30, hi = -1e30;
+		for (const Vec3 &v : SkinPts (r)) lo = std::min (lo, v[0]), hi = std::max (hi, v[0]);
+		CHECK (hi - lo >= 0.01);
+	}
+}
+
+TEST_CASE ("[v2] points added and taken off every section; versions", "[v2]")
+{
+	json p{ { "sections", { Example (0), Example (3), Example (6) } }, { "aft", { { "end", "flat" } } }, { "fwd", { { "end", "point" } } } };
+	Result a = Gen ("loft", p);
+	json q = a.params;
+	REQUIRE (InsertPoint (q, 0, 0.5));
+	for (const json &s : q["sections"]) CHECK (s["points"].size () == 5);
+	// (on the curve: the shape kept, but for the corner's span)
+	std::vector<P2> before = Outline (a.params["sections"][1], true, 400), after = Outline (q["sections"][1], true, 400);
+	const json &np = q["sections"][1]["points"][1];
+	CHECK (ToLoop ({ np["x"].get<double> (), np["y"].get<double> () }, before) < 1e-3);
+	Result b = Gen ("loft", q);
+	CHECK (b.hash != a.hash);
+	REQUIRE (DeletePoint (q, 1));
+	for (const json &s : q["sections"]) CHECK (s["points"].size () == 4);
+	CHECK (Gen ("loft", q).mesh.Text () == a.mesh.Text ());
+	CHECK_FALSE (DeletePoint (q, 0));          // (a mirrored outline's centre points stay)
+	CHECK_FALSE (DeletePoint (q, 3));
+	CHECK_FALSE (InsertPoint (q, 3, 0.5));     // (no span after the last point of a mirrored half)
+	json t = Starter ("loft", "tube");
+	CHECK_FALSE (InsertPoint (t, 0, 0.5));     // (a superellipse loft)
+	CHECK (DeletePoint (q, 2));
+	CHECK_FALSE (DeletePoint (q, 1));          // (three points left)
+	// a superellipse section as points: 16 per half by default, from top centre to bottom centre
+	json sp;
+	REQUIRE (SectionToPoints (Sec (2, 3, 2, 2, 0.5), POINTS_PER_HALF, sp));
+	CHECK (sp["at"].get<double> () == 2.0);
+	CHECK (sp["raise"].get<double> () == 0.5);
+	CHECK (sp["points"].size () == 16);
+	CHECK_THAT (sp["points"][0]["y"].get<double> (), WithinAbs (1.0, 1e-9));
+	CHECK_THAT (sp["points"][15]["y"].get<double> (), WithinAbs (-1.0, 1e-9));
+	CHECK_FALSE (SectionToPoints (Example (), 16, sp));
+	// versions: a points loft is version 2 (a new name); asked for version 1, it is refused
+	CHECK (VERSION == 2);
+	CHECK (a.version == 2);
+	CHECK (VersionOf ("loft", p) == 2);
+	CHECK (VersionOf ("loft", t) == 1);
+	CHECK (VersionOf ("panel", Starter ("panel", "wing")) == 1);
+	Result r;
+	std::string err;
+	CHECK_FALSE (Generate ("loft", p, r, &err, 1));
+	CHECK (!err.empty ());
+	CHECK (Generate ("loft", t, r, &err, 1));
+	CHECK (r.version == 1);
 }
