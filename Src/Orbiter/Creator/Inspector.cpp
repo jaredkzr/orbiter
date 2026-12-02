@@ -1395,7 +1395,9 @@ bool SymmetryRow ()
 	if (group.size () < 2) return false;
 	ui::SectionHeader ("Symmetry");
 	ImGui::PushTextWrapPos (0);
-	ui::TextDim ("An edit to it reaches all %d copies.", (int)group.size ());
+	if (kit::InferredSym (h.doc.def, s.sel)) // [r19] (a set by where its copies hang)
+		ui::TextDim ("It and %d alike parts hang the same way on a symmetric set: an edit reaches all %d; Delete asks whether to take them all.", (int)group.size () - 1, (int)group.size ());
+	else ui::TextDim ("An edit to it reaches all %d copies.", (int)group.size ());
 	ImGui::PopTextWrapPos ();
 	ImGui::BeginDisabled (h.doc.readOnly);
 	bool go = ui::SecondaryButton ("Make independent", ImVec2(-FLT_MIN, 0));
@@ -1404,6 +1406,7 @@ bool SymmetryRow ()
 	if (!go) return false;
 	vdef::VesselDef d = h.doc.def;
 	if (!kit::MakeIndependent (d, s.sel)) { h.status = "Not made independent", h.statusError = true, h.statusT = 0; return false; }
+	kit::Rewire (d, kit::Installed ()); // [r19] (a twin made its own shape: the parts' aerodynamics follow it)
 	ReplaceDef (h.doc.def, std::move (d));
 	Edited ();
 	h.status = s.sel + " is independent: an edit to it reaches only it", h.statusError = false, h.statusT = 0;

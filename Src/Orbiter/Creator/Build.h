@@ -84,6 +84,7 @@ namespace build {
 		int askKeep = 0;              // how many would go with the re-root
 		int askOnly = 0;              // [impl18] "Only this part": how many go (the part and what is fixed to it; 0: not offered)
 		int askMulti = 0;             // [gizmo19] a removal of several selected parts: how many were selected (0: one)
+		int askInferred = 0;          // [r19] the part is one of an inferred set of this many: "Only this part" or "Remove all N" (0: not)
 	};
 	State &S ();
 	/// The symmetry modes' labels and what they make
@@ -117,7 +118,8 @@ namespace build {
 	/// Remove the selected part (its symmetry too) and what hangs from it; [impl16] more than three
 	/// other parts: asked first (confirm: removed now; reroot: the first part removed alone, the
 	/// next part the ship's first)
-	void RemoveSelected (bool confirm = false, bool reroot = false, bool only = false); // ([impl18] only: kit::RemoveOnly)
+	void RemoveSelected (bool confirm = false, bool reroot = false, bool only = false, bool everyCopy = false); // ([impl18] only: kit::RemoveOnly)
+	// ([r19] a set inferred by where its copies hang: the part alone, unless everyCopy - asked first)
 
 	// ---- [gizmo19] moving placed parts (design 19, 6.3; BuildGizmo.cpp): the selected part's gizmo
 	// (move arrows and planes, rotate rings; Ctrl and Shift snap), a surface part dragged by its body slides

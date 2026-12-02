@@ -2075,3 +2075,69 @@ TEST_CASE ("[r19] wing and tail shapes default to Mirror off the centre plane", 
 	CHECK_FALSE (kit::MirrorsByDefault (*panel, 0.04)); // (on the centre plane: a fin on top)
 	CHECK_FALSE (kit::MirrorsByDefault (*fin, 1.2));    // (kit types keep today's default)
 }
+
+// [r19] fix round 1: a wing twin made independent is its source's true mirror image (its own left-hand shape);
+// an untagged set is inferred only from identical copies
+TEST_CASE ("[r19] a wing twin made independent is the mirror image of its source", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	vdef::VesselDef d;
+	d.className = "WingTest";
+	std::string err;
+	kit::NewPart pod, tank, wing;
+	pod.type = "Stock/pod", tank.type = "Stock/tank", wing.type = std::string (kit::SHAPES_KIT) + "/panel", wing.size = "wing";
+	REQUIRE (!kit::AddPart (d, c, pod, kit::Attach (), &err).empty ());
+	kit::Attach at;
+	at.mode = kit::Attach::NODE, at.parent = "pod", at.parentNode = "aft";
+	REQUIRE (!kit::AddPart (d, c, tank, at, &err).empty ());
+	vdef::Vec3 hi{ -1e30, -1e30, -1e30 };
+	for (const auto &h : vdef::DataOf (d, *d.FindPart ("tank")).hulls) for (const vdef::Vec3 &q : h) for (int i = 0; i < 3; i++) hi[i] = std::max (hi[i], q[i]);
+	kit::Attach wa;
+	wa.mode = kit::Attach::SURFACE, wa.parent = "tank", wa.pos = vdef::Vec3{ hi[0], 0, 0.5 * hi[2] }, wa.normal = vdef::Vec3{ 1, 0, 0 };
+	std::vector<std::string> ids = kit::AddParts (d, c, wing, wa, 1, true, &err);
+	INFO (err);
+	REQUIRE (ids.size () == 2);
+	const std::string src = ids[0], twin = ids[1];
+	// (swept, with dihedral and a control surface: not its own mirror image)
+	auto world = [&](const vdef::VesselDef &x, const std::string &id) {
+		std::vector<vdef::Vec3> out;
+		const vdef::Part *p = x.FindPart (id);
+		vdef::Placement pl = vdef::PlacementOf (x, *p);
+		for (const auto &h : vdef::DataOf (x, *p).hulls) for (const vdef::Vec3 &q : h) out.push_back (pl.Apply (q));
+		return out;
+	};
+	std::vector<vdef::Vec3> mirrored = world (d, src);
+	for (auto &q : mirrored) q[0] = -q[0];
+	REQUIRE (!mirrored.empty ());
+	REQUIRE (kit::MakeIndependent (d, twin));
+	kit::Rewire (d, c);
+	const vdef::Part *t = d.FindPart (twin);
+	REQUIRE (t);
+	CHECK (t->mirrorOf.empty ());
+	std::vector<vdef::Vec3> got = world (d, twin);
+	REQUIRE (got.size () == mirrored.size ());
+	double worst = 0;
+	for (const auto &g : got) {
+		double best = 1e30;
+		for (const auto &m : mirrored) best = std::min (best, std::hypot (g[0] - m[0], g[1] - m[1], g[2] - m[2]));
+		worst = std::max (worst, best);
+	}
+	CHECK (worst < 1e-3); // (every point of the twin on the source's mirror image, within 1 mm)
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+}
+
+TEST_CASE ("[r19] boosters of different sizes are not one set", "[r19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = Boosters ();
+	std::string err;
+	REQUIRE (kit::SetSize (d, c, "solid2", "13x05", &err)); // (one booster made smaller by hand: not a copy)
+	CHECK (kit::SymGroup (d, "solid2").size () == 1);
+	CHECK (kit::SymGroup (d, "solid").size () == 3);
+	CHECK_FALSE (kit::InferredSym (d, "solid2"));
+	CHECK (kit::InferredSym (d, "solid"));
+	CHECK_FALSE (kit::InferredSym (d, "decoupler")); // (a tagged set: not inferred)
+}

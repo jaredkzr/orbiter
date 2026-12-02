@@ -1,0 +1,38 @@
+# [r19] fix round 1: a set inferred by where its copies hang (Tests/Kit/KitBoosters: four untagged, alike boosters
+# on a symmetric set of side decouplers). An edit reaches all of them; Delete asks first and takes only the
+# booster chosen unless "Remove all 4" is chosen.
+timeout 90
+waitfor @hangar.rail.Build
+wait 30
+click @hangar.rail.Build
+waitfor @build.tab.parts
+wait 60
+lua n0 = creator.part_count ()
+click @build.tab.assembly
+wait 5
+click @build.tree.solid
+wait 10
+lua check ("a booster selected", creator.selected () == "solid", creator.selected ())
+waitfor @build.part.independent
+lua check ("its symmetry row: four alike", true, "shown")
+# Remove all 4
+key Delete
+waitfor @build.delete.all
+lua check ("asked first", creator.part_count () == n0, string.format ("%d parts", creator.part_count ()))
+click @build.delete.all
+wait 60
+lua check ("Remove all 4: four removed", creator.part_count () == n0 - 4, string.format ("%d parts (was %d)", creator.part_count (), n0))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 60
+lua check ("undo: all back", creator.part_count () == n0, string.format ("%d parts", creator.part_count ()))
+# Only this part
+click @build.tree.solid
+wait 10
+key Delete
+waitfor @build.delete.one
+click @build.delete.one
+wait 60
+lua check ("Only this part: one removed", creator.part_count () == n0 - 1, string.format ("%d parts (was %d)", creator.part_count (), n0))
+exit

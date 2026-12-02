@@ -208,6 +208,9 @@ namespace kit {
 	/// [r19] An edit applied to a part and every copy of its symmetry (each its own call of f; a mirror twin
 	/// follows its source, not called), one edit: f's first failure puts def back and returns false
 	bool ForSymmetry (vdef::VesselDef &def, const std::string &part, const std::function<bool (const std::string &, std::string &)> &f, std::string *err = nullptr);
+	/// [r19] The part's set is one by where its copies hang alone (untagged; identical type, size and look):
+	/// edits reach all of them, a removal takes only the part unless all are asked for
+	bool InferredSym (const vdef::VesselDef &def, const std::string &part);
 	/// [r19] A part type that defaults to Mirror when placed off the centre plane (|x| > 0.05 m) with Single
 	/// in hand: the wing and tail shapes (panel). [Task 5.1 adds the surface-tagged loft kinds: MirrorType]
 	bool MirrorType (const Type &t);

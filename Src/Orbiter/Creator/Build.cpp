@@ -522,13 +522,28 @@ namespace {
 	}
 }
 
-void RemoveSelected (bool confirm, bool reroot, bool only)
+void RemoveSelected (bool confirm, bool reroot, bool only, bool everyCopy)
 {
 	State &s = S();
 	Hangar &h = H();
 	if (s.sel.empty () || !h.doc.def.FindPart (s.sel) || h.doc.readOnly) return;
 	if (Selected ().size () > 1) { RemoveSelection (confirm); return; } // [gizmo19] (several: asked first)
 	std::vector<std::string> group = kit::SymGroup (h.doc.def, s.sel);
+	if (kit::InferredSym (h.doc.def, s.sel)) { // [r19] a set by where its copies hang: the part alone unless all are asked for
+		int n = (int)group.size ();
+		if (!everyCopy) {
+			const vdef::Part *p = h.doc.def.FindPart (s.sel);
+			std::string src = p && !p->mirrorOf.empty () ? p->mirrorOf : s.sel;
+			std::vector<std::string> own{ src };
+			for (const vdef::Part &q : h.doc.def.parts) if (q.mirrorOf == src) own.push_back (q.id);
+			group = own;
+		}
+		if (!confirm) { // (asked: this part, or every copy)
+			s.askDel = s.sel, s.askCount = Gone (h.doc.def, group), s.askRoot.clear (), s.askKeep = 0, s.askOnly = 0, s.askMulti = 0, s.askInferred = n;
+			return;
+		}
+	}
+	s.askInferred = 0;
 	if (only) { // [impl18] the part alone, the stack joined again under it
 		h.NoteRemoval ({ s.sel }); // [camera19] (the camera close on it: framed again after)
 		std::string err;
@@ -695,7 +710,7 @@ namespace {
 		if (!h.doc.def.FindPart (s.askDel)) { s.askDel.clear (); return; }
 		const ui::Fonts &f = ui::GetFonts ();
 		ImVec2 ds = ImGui::GetIO ().DisplaySize;
-		if (ui::ModalDim ("##bdeldim")) { s.askDel.clear (); s.askMulti = 0; return; }
+		if (ui::ModalDim ("##bdeldim")) { s.askDel.clear (); s.askMulti = 0; s.askInferred = 0; return; }
 		ImGui::SetNextWindowPos (ImVec2(ds.x * 0.5f, ds.y * 0.42f), 0, ImVec2(0.5f, 0.5f));
 		ImGui::SetNextWindowSize (ImVec2(ui::Px (560), 0));
 		ImGui::PushStyleColor (ImGuiCol_WindowBg, ui::Col (ui::WINDOW, 1.0f));
@@ -712,11 +727,13 @@ namespace {
 		};
 		std::string name = the (s.askDel);
 		ui::PushFont (f.strong, ui::SIZE_TITLE);
-		if (s.askMulti > 1) ImGui::Text ("Remove the %d selected parts%s?", s.askMulti, s.askCount > s.askMulti ? (" and " + std::to_string (s.askCount - s.askMulti) + " more").c_str () : ""); // [gizmo19]
+		if (s.askInferred > 1) ImGui::Text ("Remove %s, or all %d like it?", name.c_str (), s.askInferred); // [r19]
+		else if (s.askMulti > 1) ImGui::Text ("Remove the %d selected parts%s?", s.askMulti, s.askCount > s.askMulti ? (" and " + std::to_string (s.askCount - s.askMulti) + " more").c_str () : ""); // [gizmo19]
 		else if (s.askCount > 1) ImGui::Text ("Remove %s and %d more parts?", name.c_str (), s.askCount - 1);
 		else ImGui::Text ("Remove %s?", name.c_str ());
 		ui::PopFont ();
 		ImGui::PushTextWrapPos (0);
+		if (s.askInferred > 1) ui::TextDim ("They hang the same way on a symmetric set and are alike, so an edit reaches all of them; a removal takes only this one unless you ask for all."); // [r19]
 		ui::TextDim ("Everything that hangs from it goes with it. Ctrl+Z brings it back.");
 		if (!s.askRoot.empty ())
 			ui::TextDim ("Or keep the rest: %s becomes the ship's first part, and only %s goes%s.", the (s.askRoot).c_str (), name.c_str (),
@@ -726,10 +743,10 @@ namespace {
 		if (s.askOnly > 0)
 			ui::TextDim ("Or only %s%s: the parts below it join the part above.", name.c_str (),
 				s.askOnly > 1 ? (" with what is fixed to it (" + std::to_string (s.askOnly) + " parts)").c_str () : "");
-		int nb = 2 + (s.askRoot.empty () ? 0 : 1) + (s.askOnly > 0 ? 1 : 0);
+		int nb = 2 + (s.askRoot.empty () ? 0 : 1) + (s.askOnly > 0 ? 1 : 0) + (s.askInferred > 1 ? 1 : 0);
 		float bh = ImGui::GetFrameHeight () * 1.4f, sp = ImGui::GetStyle().ItemSpacing.x;
 		float bw = (ImGui::GetContentRegionAvail().x - (nb - 1) * sp) / nb;
-		if (ui::SecondaryButton ("Cancel", ImVec2(bw, bh))) s.askDel.clear (), s.askMulti = 0;
+		if (ui::SecondaryButton ("Cancel", ImVec2(bw, bh))) s.askDel.clear (), s.askMulti = 0, s.askInferred = 0;
 		uianchor::SetItem ("build.delete.cancel");
 		if (!s.askRoot.empty ()) {
 			ImGui::SameLine ();
@@ -743,9 +760,18 @@ namespace {
 			if (ui::SecondaryButton ("Only this part", ImVec2(bw, bh))) { s.sel = s.askDel; RemoveSelected (true, false, true); }
 			uianchor::SetItem ("build.delete.only");
 		}
-		ImGui::SameLine ();
-		if (ui::PrimaryButton (("Remove all " + std::to_string (s.askCount)).c_str (), ImVec2(bw, bh))) { s.sel = s.askDel; RemoveSelected (true, false); }
-		uianchor::SetItem ("build.delete.all");
+		if (s.askInferred > 1) { // [r19] this one (the default), or every copy
+			ImGui::SameLine ();
+			if (ui::PrimaryButton ("Only this part", ImVec2(bw, bh))) { s.sel = s.askDel; RemoveSelected (true, false, false, false); }
+			uianchor::SetItem ("build.delete.one");
+			ImGui::SameLine ();
+			if (ui::SecondaryButton (("Remove all " + std::to_string (s.askInferred)).c_str (), ImVec2(bw, bh))) { s.sel = s.askDel; RemoveSelected (true, false, false, true); }
+			uianchor::SetItem ("build.delete.all");
+		} else {
+			ImGui::SameLine ();
+			if (ui::PrimaryButton (("Remove all " + std::to_string (s.askCount)).c_str (), ImVec2(bw, bh))) { s.sel = s.askDel; RemoveSelected (true, false); }
+			uianchor::SetItem ("build.delete.all");
+		}
 		ImGui::End ();
 	}
 }

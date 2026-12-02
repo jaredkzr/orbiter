@@ -2184,14 +2184,16 @@ std::vector<std::string> SymGroup (const VesselDef &def, const std::string &part
 		for (const Part &q : def.parts) if (q.mirrorOf == d.id) out.push_back (q.id);
 		// [r19] copies by where they hang (a ship written by hand: four boosters on a symmetric set of side
 		// decouplers): an untagged part on a node of a part of a symmetric set, with an untagged part of its
-		// type on that node of each of the others (MakeIndependent tags such copies when one leaves)
+		// type, size and look on that node of each of the others (MakeIndependent tags such copies when one
+		// leaves; InferredSym says a set is one of these)
 		std::string type = Str (Kit (d), "type");
 		const Part *host = d.parent.empty () || d.attachNode.empty () ? nullptr : def.FindPart (d.parent);
 		if (host && !type.empty () && !Str (Kit (vdef::DataOf (def, *host)), "sym").empty ())
 			for (const std::string &h : SymGroup (def, d.parent)) {
 				if (h == d.parent) continue;
 				for (const Part &q : def.parts)
-					if (q.parent == h && q.attachNode == d.attachNode && q.mirrorOf.empty () && Str (Kit (q), "sym").empty () && Str (Kit (q), "type") == type) {
+					if (q.parent == h && q.attachNode == d.attachNode && q.mirrorOf.empty () && Str (Kit (q), "sym").empty () && Str (Kit (q), "type") == type
+						&& Str (Kit (q), "size") == Str (Kit (d), "size") && Str (Kit (q), "look") == Str (Kit (d), "look")) { // [fix1] (identical: the same size and look)
 						out.push_back (q.id);
 						for (const Part &r : def.parts) if (r.mirrorOf == q.id) out.push_back (r.id);
 					}
@@ -2241,6 +2243,25 @@ bool MakeIndependent (VesselDef &def, const std::string &part)
 		Vec3 pos = vdef::PlacementOf (before, *t).pos, rot{};
 		double sc = 1;
 		Mat3 R = MM (S, MM (vdef::RotationDeg (sp->rot), S));
+		// [fix1] a shape: its own mirror-image shape - a panel of the other hand (built mirrored in its frame's y:
+		// the twin's turn is then S R My), so that a swept or handed wing keeps its hand
+		json sk = Kit (*sp);
+		if (sk.is_object () && Str (sk, "shape") == "panel") {
+			json pp = sk.value ("params", json::object ());
+			if (pp.value ("hand", std::string ()) == "left") pp.erase ("hand"); else pp["hand"] = "left";
+			std::string se;
+			json e2 = ShapeEntry ("panel", pp, &se);
+			if (!e2.is_null ()) {
+				json v = KitValues (e2);
+				for (const char *f : KIT_FIELDS) { if (v.contains (f)) c[f] = v[f]; else c.erase (f); }
+				json k2 = ShapeKey (e2, std::string ());
+				for (auto it = sk.begin (); it != sk.end (); ++it) if (!k2.contains (it.key ()) && it.key () != "sym") k2[it.key ()] = it.value (); // (its starter, nodes, inside kept)
+				k2["params"] = pp;
+				c["kit"] = k2;
+				const Mat3 My{ 1, 0, 0, 0, -1, 0, 0, 0, 1 };
+				R = MM (S, MM (vdef::RotationDeg (sp->rot), My));
+			}
+		}
 		if (!vdef::FromLinear (R, rot, sc)) rot = Vec3{ 0, 0, 0 };
 		c["pos"] = J3 (pos, 1e5);
 		c["rot"] = J3 (rot, 1e4);
@@ -2290,6 +2311,17 @@ bool ForSymmetry (VesselDef &def, const std::string &part, const std::function<b
 		if (!f (id, e)) { ReplaceDef (def, std::move (before)); if (err) *err = e; return false; }
 	}
 	return true;
+}
+
+bool InferredSym (const VesselDef &def, const std::string &part)
+{
+	const Part *p = def.FindPart (part);
+	if (!p) return false;
+	const Part &d = vdef::DataOf (def, *p);
+	if (!Str (Kit (d), "sym").empty ()) return false;
+	size_t own = 1;
+	for (const Part &q : def.parts) if (q.mirrorOf == d.id) own++;
+	return SymGroup (def, part).size () > own;
 }
 
 bool MirrorType (const Type &t) { return IsShapeType (t) && t.id == "panel"; } // (Task 5.1: and the surface-tagged loft kinds)
