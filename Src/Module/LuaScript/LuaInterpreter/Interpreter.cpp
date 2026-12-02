@@ -1332,6 +1332,8 @@ void Interpreter::LoadAPI ()
 			static int HiddenCount (lua_State *L) { return Num (L, "hidden_count"); }
 			static int XRay (lua_State *L) { return Bool (L, "xray"); }
 			static int SelectedCount (lua_State *L) { return Num (L, "selected_count"); }
+			static int ShipDef (lua_State *L) { return Bool (L, "ship_def"); } // [B1]
+			static int ShipMeshCount (lua_State *L) { return Num (L, "ship_mesh_count"); }
 			static int Selected (lua_State *L) { char b[256] = ""; if (!oapiCreatorProbeText ("selected", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
@@ -1366,6 +1368,8 @@ void Interpreter::LoadAPI ()
 			{"ship_axis", Probe::ShipAxis},
 			{"xray", Probe::XRay},
 			{"selected_count", Probe::SelectedCount},
+			{"ship_def", Probe::ShipDef},
+			{"ship_mesh_count", Probe::ShipMeshCount},
 			{"selected", Probe::Selected},
 			{NULL, NULL}
 		};

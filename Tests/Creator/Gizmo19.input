@@ -207,9 +207,7 @@ wait 60
 lua check ("opened again: the same parts", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
 lua check ("opened again: no part hidden", creator.hidden_count () == 0, string.format ("%d hidden", creator.hidden_count ()))
 lua check ("opened again: X-ray off", not creator.xray (), "on")
-# (from the side: opened on the pad the view may look down the ship's axis, the pod in front of the tank)
-click @viewcube.side
-wait 40
+lua check ("opened again: made from its definition", creator.ship_def () and creator.ship_mesh_count () == 2, string.format ("def %s, %s meshes", tostring (creator.ship_def ()), tostring (creator.ship_mesh_count ()))) -- [B1]
 click @build.part.tank
 wait 10
 lua check ("opened again: the tank picked", creator.selected () == "tank", creator.selected ())

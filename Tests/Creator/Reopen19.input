@@ -1,0 +1,90 @@
+# [B1] A saved kit ship opened again from the launchpad has its meshes (it was made without its definition, no
+# mesh shown, when the last fin had been removed: the airfoil the parts made for it was left naming it, an
+# error). A new ship from parts on the pad: pod, tank, a fin; the fin removed; saved, left, opened again - on the
+# pad, then on the ground, then in orbit: made from its definition, two meshes.
+timeout 150
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Reopen19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+waitfor @build.tab.parts
+wait 60
+click @build.cat.Command
+wait 5
+click @build.tile.Stock/pod
+wait 10
+click @build.drop
+wait 60
+click @build.cat.Tanks
+wait 5
+drag @build.tile.Stock/tank @build.node.pod.aft 40
+wait 60
+click @build.cat.Aero
+wait 5
+click @build.tile.Stock/fin
+wait 10
+move @build.part.tank.low
+wait 20
+click @build.part.tank.low
+wait 60
+lua check ("three parts, made from its definition", creator.part_count () == 3 and creator.ship_def () and creator.ship_mesh_count () == 3, string.format ("%d parts, def %s, %s meshes", creator.part_count (), tostring (creator.ship_def ()), tostring (creator.ship_mesh_count ())))
+lua check ("the fin selected", creator.selected () == "fin", creator.selected ())
+key Delete
+wait 60
+lua check ("the fin removed: still made from its definition", creator.part_count () == 2 and creator.ship_def () and creator.ship_mesh_count () == 2, string.format ("%d parts, def %s, %s meshes", creator.part_count (), tostring (creator.ship_def ()), tostring (creator.ship_mesh_count ())))
+keydown Left Ctrl
+key S
+keyup Left Ctrl
+wait 30
+click @hangar.leave
+waitfor @creator.ship.Reopen19
+wait 10
+click @creator.ship.Reopen19
+wait 5
+click @creator.open
+waitfor @build.tab.parts
+wait 60
+lua check ("opened again on the pad: its meshes", creator.part_count () == 2 and creator.ship_def () and creator.ship_mesh_count () == 2, string.format ("%d parts, def %s, %s meshes", creator.part_count (), tostring (creator.ship_def ()), tostring (creator.ship_mesh_count ())))
+# on the ground
+click "@ui:Ground"
+wait 60
+keydown Left Ctrl
+key S
+keyup Left Ctrl
+wait 30
+click @hangar.leave
+waitfor @creator.ship.Reopen19
+wait 10
+click @creator.ship.Reopen19
+wait 5
+click @creator.open
+waitfor @build.tab.parts
+wait 60
+lua check ("opened again on the ground: its meshes", creator.ship_def () and creator.ship_mesh_count () == 2, string.format ("def %s, %s meshes", tostring (creator.ship_def ()), tostring (creator.ship_mesh_count ())))
+# in orbit
+click "@ui:Orbit"
+wait 60
+keydown Left Ctrl
+key S
+keyup Left Ctrl
+wait 30
+click @hangar.leave
+waitfor @creator.ship.Reopen19
+wait 10
+click @creator.ship.Reopen19
+wait 5
+click @creator.open
+waitfor @build.tab.parts
+wait 60
+lua check ("opened again in orbit: its meshes", creator.ship_def () and creator.ship_mesh_count () == 2, string.format ("def %s, %s meshes", tostring (creator.ship_def ()), tostring (creator.ship_mesh_count ())))
+exit

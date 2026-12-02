@@ -1953,3 +1953,33 @@ TEST_CASE ("the base under a stack with a lone fin reaching below it is at the s
 	REQUIRE (finZ < tankZ - 0.01);
 	CHECK_THAT (BaseZ (d), Catch::Matchers::WithinAbs (tankZ, 1e-3));
 }
+
+// [B1] the last fin removed: the airfoil the parts made for it goes too (it was left naming a part that is
+// gone - the saved ship then had an error and was made without its definition: no mesh when opened again)
+TEST_CASE ("removing a ship's last fin removes the airfoil made for it", "[b1]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d;
+	d.className = "B1Test";
+	std::string err;
+	kit::NewPart pod, tank, fin;
+	pod.type = "Stock/pod", tank.type = "Stock/tank", fin.type = "Stock/fin";
+	REQUIRE (!kit::AddPart (d, c, pod, kit::Attach (), &err).empty ());
+	kit::Attach at;
+	at.mode = kit::Attach::NODE, at.parent = "pod", at.parentNode = "aft";
+	REQUIRE (!kit::AddPart (d, c, tank, at, &err).empty ());
+	vdef::Vec3 hi{ -1e30, -1e30, -1e30 };
+	for (const auto &h : vdef::DataOf (d, *d.FindPart ("tank")).hulls) for (const vdef::Vec3 &q : h) for (int i = 0; i < 3; i++) hi[i] = std::max (hi[i], q[i]);
+	kit::Attach fa;
+	fa.mode = kit::Attach::SURFACE, fa.parent = "tank", fa.pos = vdef::Vec3{ hi[0], 0, 0.5 * hi[2] }, fa.normal = vdef::Vec3{ 1, 0, 0 };
+	REQUIRE (!kit::AddPart (d, c, fin, fa, &err).empty ());
+	bool made = false;
+	for (const auto &a : d.aero.airfoils) if (a.part == "fin") made = true;
+	REQUIRE (made); // (the fin's airfoil, made from the parts)
+	kit::RemovePart (d, c, "fin");
+	for (const auto &a : d.aero.airfoils) CHECK (d.FindPart (a.part) != nullptr);
+	for (const auto &s : d.aero.surfaces) CHECK ((s.part.empty () || d.FindPart (s.part) != nullptr));
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+}

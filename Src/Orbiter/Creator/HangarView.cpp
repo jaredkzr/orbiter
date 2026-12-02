@@ -21,6 +21,7 @@
 #include "GuideUI.h" // [layout19]
 #include "Vessel.h"
 #include "Body.h" // [gizmo19] (ship_axis)
+#include "GenericVessel.h" // [B1] (ship_def)
 #include "UiTheme.h"
 #include "IconsLucide.h"
 #include "UiAnchor.h"
@@ -1066,6 +1067,8 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		return true;
 	}
 	if (!strcmp (name, "hidden_count")) { *value = build::HiddenCount (); return true; } // [gizmo19]
+	if (!strcmp (name, "ship_def")) { *value = generic_vessel::DefOf ((OBJHANDLE)Ship ()) ? 1 : 0; return true; } // [B1] made from its definition
+	if (!strcmp (name, "ship_mesh_count")) { *value = Ship ()->GetModuleInterface ()->GetMeshCount (); return true; } // [B1]
 	if (!strcmp (name, "selected_count")) { *value = (double)build::Selected ().size (); return true; } // [gizmo19] fix1
 	if (!strncmp (name, "ship_axis:", 10) && strlen (name) == 13) { // [gizmo19] the ship's axis x|y|z, component x|y|z, in its surface body's frame
 		Vessel *ship = Ship ();

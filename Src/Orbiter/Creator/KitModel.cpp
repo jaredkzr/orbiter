@@ -1265,6 +1265,14 @@ namespace {
 		FromDoc (doc, def);
 		KitExtras (def, cat); // [flights] (a parachute's drag, the wheels' brakes and steering)
 		if (partsaero::Uses (def, &cat)) partsaero::Make (def, &cat); // [shape-edit] ("From the parts" aerodynamics follow the parts) [flights] (kit fins too)
+		else { // [B1] (the last wing or fin gone: what the parts made for it goes too - an airfoil naming a removed part
+			// made the definition invalid, and the saved ship was made without it: no mesh when opened again)
+			auto orphan = [&](const std::string &part, const json &extra) { return extra.is_object () && extra.value ("generated", std::string ()) == "parts" && !part.empty () && !def.FindPart (part); };
+			auto &af = def.aero.airfoils;
+			af.erase (std::remove_if (af.begin (), af.end (), [&](const vdef::Airfoil &a) { return orphan (a.part, a.extra); }), af.end ());
+			auto &sf = def.aero.surfaces;
+			sf.erase (std::remove_if (sf.begin (), sf.end (), [&](const vdef::Surface &x) { return orphan (x.part, x.extra); }), sf.end ());
+		}
 	}
 
 	// the parts hanging from part id placed again (before: the ship as it was)

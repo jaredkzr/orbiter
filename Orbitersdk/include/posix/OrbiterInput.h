@@ -134,7 +134,9 @@ OAPIFUNC bool oapiInputUiAnchor (const char *name, float *x, float *y);
  *   width over the screen's), "slim_overlap" (the slim bar's figures over its controls [px]),
  *   "display_w", "display_h" (the screen's size [px]); [r19] "placing:markers", "placing:fitting",
  *   "placing:mode" (0 none, 1 root, 2 node, 3 surface, 4 free), "placing:fallback", "placing:ghost", "placing:ghostparts";
- *   [gizmo19] "part_pos:<id>:x|y|z" (a part's position, design frame [m]), "hidden_count", "xray".
+ *   [gizmo19] "part_pos:<id>:x|y|z" (a part's position, design frame [m]), "hidden_count", "xray", "selected_count",
+ *   "ship_axis:<a>:<c>" (the ship's axis a, component c, in its surface body's frame); [B1] "ship_def" (the live
+ *   ship made from its definition), "ship_mesh_count".
  * \param name the probe
  * \param value in: the probe's argument (0 none); out: its value
  * \return false if there is no such probe or no hangar
