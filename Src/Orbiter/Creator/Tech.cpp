@@ -109,12 +109,25 @@ json FamilyOf (Level level, const kit::Catalogue &cat, const std::string &kitId,
 	return Overlay (level, k->data["families"][family], family);
 }
 
+std::string FamilyName (const kit::Type &type, const json &entry)
+{
+	if (entry.is_object () && entry.contains ("family") && entry["family"].is_string () && !entry["family"].get<std::string> ().empty ())
+		return entry["family"].get<std::string> ();
+	return type.family;
+}
+
+bool Fictional (const kit::Catalogue &cat, const kit::Type &type, const json &entry)
+{
+	if (!(entry.is_object () && entry.contains ("family") && entry["family"].is_string ())) return type.fictional;
+	return type.data.value ("fictional", false) || cat.Family (type, entry).value ("fictional", false);
+}
+
 json Family (Level level, const kit::Catalogue &cat, const kit::Type &type, const json &entry)
 {
 	json fam = cat.Family (type, entry);
 	const json *pr = Profile (level);
 	if (fam.is_null () || !pr || !pr->contains ("families") || !(*pr)["families"].is_object ()) return fam;
-	std::string f = entry.is_object () && entry.contains ("family") && entry["family"].is_string () ? entry["family"].get<std::string> () : type.family;
+	std::string f = FamilyName (type, entry);
 	const json &over = (*pr)["families"];
 	if (!over.contains (f) || !over[f].is_object ()) return fam;
 	for (const char *k : { "thrust", "ispVac", "ispSl", "twr" })
@@ -143,7 +156,11 @@ std::vector<Tip> FutureOnReal (const vdef::VesselDef &def, const kit::Catalogue 
 		if (!d.extra.contains ("kit") || !d.extra["kit"].is_object ()) continue;
 		const json &k = d.extra["kit"];
 		const kit::Type *t = k.contains ("type") && k["type"].is_string () ? cat.Find (k["type"].get<std::string> ()) : nullptr;
-		if (t && t->fictional) out.push_back (Tip{ p.id, p.id + " is Future tech on a Real ship" });
+		if (!t) continue;
+		// (task 7.1: a family per look decides for that look)
+		std::string size = k.value ("size", std::string ());
+		if (size.empty () && !t->sizes.empty ()) size = t->sizes.front ().id;
+		if (Fictional (cat, *t, cat.Entry (*t, size, k.value ("look", std::string ())))) out.push_back (Tip{ p.id, p.id + " is Future tech on a Real ship" });
 	}
 	return out;
 }

@@ -83,11 +83,17 @@ namespace {
 	{
 		double best = 0, bd = 1e300;
 		for (const kit::Type &t : cat.Types ()) {
-			if (t.family != family) continue;
-			for (const kit::Size &s : t.sizes) {
-				double th = Num (cat.Entry (t, s.id), "thrust");
-				if (th > 0 && std::fabs (th - profile) < bd) bd = std::fabs (th - profile), best = th;
-			}
+			// [r19] (task 7.1) every look's entry: a type may give its family per look
+			std::vector<std::string> looks;
+			for (const auto &l : t.looks) looks.push_back (l.first);
+			if (looks.empty ()) looks.push_back (std::string ());
+			for (const kit::Size &s : t.sizes)
+				for (const std::string &l : looks) {
+					json e = cat.Entry (t, s.id, l);
+					if (tech::FamilyName (t, e) != family) continue;
+					double th = Num (e, "thrust");
+					if (th > 0 && std::fabs (th - profile) < bd) bd = std::fabs (th - profile), best = th;
+				}
 		}
 		return best;
 	}
@@ -135,7 +141,7 @@ namespace {
 
 		// engines: the profile family's thrust, scaled by the kit's ratio to the family's reference size
 		for (KP &kp : kps) {
-			const std::string &f = kp.t->family;
+			const std::string f = tech::FamilyName (*kp.t, kp.e);   // [r19] (task 7.1) a family per look
 			if (f.empty () || f == "solid" || !prof) continue;
 			const json fams = prof->value ("families", json::object ());
 			double Tp = fams.contains (f) ? Num (fams[f], "thrust") : 0;
@@ -190,7 +196,7 @@ namespace {
 		}
 		// solids: propellant x Isp (vacuum) / burn time
 		for (KP &kp : kps) {
-			if (kp.t->family != "solid") continue;
+			if (tech::FamilyName (*kp.t, kp.e) != "solid") continue;
 			double burn = Num (kp.e, "burn");
 			if (burn <= 0) for (const kit::Size &s : kp.t->sizes) if (s.id == Str (kp.k, "size")) burn = s.burn;
 			double isp = Num (tech::Family (lvl, cat, *kp.t, kp.e), "ispVac");
@@ -221,7 +227,7 @@ namespace {
 		}
 		// engines' mass: thrust / (twr x g0)
 		for (KP &kp : kps) {
-			if (kp.t->family.empty () || !kp.p->mirrorOf.empty ()) continue;
+			if (tech::FamilyName (*kp.t, kp.e).empty () || !kp.p->mirrorOf.empty ()) continue;
 			double twr = Num (tech::Family (lvl, cat, *kp.t, kp.e), "twr");
 			if (twr <= 0) continue;
 			std::vector<double> kt = KitThrusts (kp.e);

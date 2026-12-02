@@ -2580,3 +2580,60 @@ TEST_CASE ("[r19] Rewire time with shapes", "[.r19-timing]")
 			std::chrono::duration<double, std::milli> (t1 - t0).count () / N, std::chrono::duration<double, std::milli> (t2 - t1).count () / N, N, d.parts.size (), d.tanks.size ());
 	}
 }
+
+// =======================================================================
+// [r19] design 19 (task 7.1): the flush hover grille and the retro port (Parts/Stock, Utils/PartKit)
+
+TEST_CASE ("[r19] an engine whose looks are families: each look's own family counts", "[r19]")
+{
+	// (the flush parts give the family per look: a kit of the stock's families, a copy of the landing engine with
+	// no family of its own and looks fusion and hydrogen; the fusion and vacuum engines as the families' references)
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const double g0 = 9.80665;
+	kit::Catalogue c;
+	auto read = [](const char *f) { std::ifstream s (std::string (SOURCE_DIR) + "/Parts/Stock/" + f); return json::parse (s); };
+	json kj = read ("kit.json");
+	kj["kit"] = "Test";
+	c.AddKit ("Test", kj);
+	std::string err;
+	REQUIRE (c.AddType ("Test", read ("engine_fusion.part"), &err));
+	REQUIRE (c.AddType ("Test", read ("engine_h2_vac.part"), &err));
+	json part = read ("engine_h2_land.part");
+	part["type"] = "lookfam";
+	part.erase ("family");
+	part["looks"] = json{ { "fusion", "Fusion" }, { "hydrogen", "Hydrogen" } };
+	for (json &s : part["sizes"]) { s["family"] = json{ { "fusion", "fusion" }, { "hydrogen", "hydrogen" } }; s["perLook"] = json::array ({ "family" }); }
+	REQUIRE (c.AddType ("Test", part, &err));
+	const kit::Type *t = c.Find ("Test/lookfam");
+	REQUIRE (t);
+	const double kitT = c.Entry (*t, "13", "fusion")["thrust"].get<double> ();
+	auto ship = [&](const char *look, tech::Level lvl, vdef::VesselDef &d) -> const vdef::Thruster * {
+		d = vdef::VesselDef ();
+		d.className = "LookFamily";
+		kit::Attach a;
+		INFO (err);
+		REQUIRE (kit::AddPart (d, c, { "Test/lookfam", "13", look, "engine" }, a, &err) == "engine");
+		tech::Set (d, lvl);
+		kit::Rewire (d, c);
+		for (const vdef::Thruster &th : d.thrusters) if (th.extra.value ("from", json ()) == "engine") return &th;
+		return nullptr;
+	};
+	const json &pf = (*tech::Profile (tech::FUTURE))["families"], &pr = (*tech::Profile (tech::REAL))["families"];
+	vdef::VesselDef d;
+	// Future, look fusion: the fusion family's Isp, thrust (scaled to the fusion engine's 200 kN) and mass
+	const vdef::Thruster *th = ship ("fusion", tech::FUTURE, d);
+	REQUIRE (th);
+	CHECK_THAT (th->isp, Catch::Matchers::WithinRel (4079 * g0, 0.001));
+	CHECK_THAT (th->thrust, WithinAbs (kitT * pf["fusion"]["thrust"].get<double> () / 200000, 1));
+	CHECK_THAT (d.FindPart ("engine")->mass, WithinAbs (th->thrust / (pf["fusion"]["twr"].get<double> () * g0), 1));
+	// Real, look hydrogen: the hydrogen family's (scaled to the vacuum engine's 180 kN); not Future tech
+	th = ship ("hydrogen", tech::REAL, d);
+	REQUIRE (th);
+	CHECK_THAT (th->isp, Catch::Matchers::WithinRel (453 * g0, 0.001));
+	CHECK_THAT (th->thrust, WithinAbs (kitT * pr["hydrogen"]["thrust"].get<double> () / 180000, 1));
+	CHECK_THAT (d.FindPart ("engine")->mass, WithinAbs (th->thrust / (pr["hydrogen"]["twr"].get<double> () * g0), 1));
+	CHECK (tech::FutureOnReal (d, c).empty ());
+	// Real, look fusion: Future tech on a Real ship
+	ship ("fusion", tech::REAL, d);
+	CHECK (tech::FutureOnReal (d, c).size () == 1);
+}
