@@ -16,6 +16,8 @@
 #include "Viewport.h"
 #include "Camera.h" // [camera19]
 #include "ConvexGeometry.h" // [camera19]
+#include "ViewCube.h" // [layout19]
+#include "GuideUI.h" // [layout19]
 #include "Vessel.h"
 #include "UiTheme.h"
 #include "IconsLucide.h"
@@ -505,6 +507,7 @@ void HangarDlg::ViewInput ()
 		return;
 	}
 	if (!overView || !ImGui::IsMouseClicked (ImGuiMouseButton_Left)) return;
+	if (stages::GetBench () != stages::COCKPIT && stages::GetBench () != stages::FLIGHTS && viewcube::Click (mp)) return; // [layout19]
 	if (stages::GetBench () == stages::BUILD) { // [build] (a part placed or picked; else the drag orbits)
 		if (!build::ViewClick (mp)) { if (io.KeyShift) dragPan = true; else dragCam = true; }
 		return;
@@ -1018,6 +1021,27 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		*value = ok ? 1 : 0;
 		return true;
 	}
+	if (!strcmp (name, "view_fraction")) { // [layout19] the screen's width across its middle not under a window
+		ImGuiContext *g = ImGui::GetCurrentContext ();
+		if (!g) return false;
+		float W = ImGui::GetIO ().DisplaySize.x, y = ImGui::GetIO ().DisplaySize.y * 0.5f;
+		std::vector<std::pair<float, float>> iv;
+		for (ImGuiWindow *w : g->Windows) {
+			if (!w->WasActive || w->Hidden || w->ParentWindow || (w->Flags & ImGuiWindowFlags_Tooltip)) continue;
+			if (y < w->Pos.y || y > w->Pos.y + w->Size.y) continue;
+			iv.push_back ({ std::max (0.0f, w->Pos.x), std::min (W, w->Pos.x + w->Size.x) });
+		}
+		std::sort (iv.begin (), iv.end ());
+		float covered = 0, end = 0;
+		for (const auto &x : iv) {
+			float a = std::max (x.first, end);
+			if (x.second > a) covered += x.second - a, end = x.second;
+		}
+		*value = W > 0 ? 1.0 - covered / W : 0;
+		return true;
+	}
+	if (!strcmp (name, "camera_polar_deg")) { *value = viewcube::AngleFrom (viewcube::TOP); return true; } // [layout19]
+	if (!strcmp (name, "guide_height")) { *value = guideui::StripHeight (); return true; } // [layout19]
 	if (!strcmp (name, "pivot_on_ship")) { *value = PivotOnShip () ? 1 : 0; return true; }
 	if (!strcmp (name, "part_count")) { *value = (double)H().doc.def.parts.size (); return true; }
 	if (!strcmp (name, "eye_outside_hull")) { *value = EyeOutsideHull () ? 1 : 0; return true; }

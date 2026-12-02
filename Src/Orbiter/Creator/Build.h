@@ -54,6 +54,8 @@ namespace build {
 
 	struct State {
 		int tab = 0;                  // the bin: 0 parts, 1 the assembly tree
+		bool binOpen = true;          // [layout19] the bin's card open (else its icon strip only)
+		bool inspOpen = true;         // [layout19] the inspector's card open
 		char search[64] = "";
 		std::string category;         // "" all
 		bool catAuto = true;          // Guided: the category follows the guide (until a chip is clicked)
@@ -79,6 +81,17 @@ namespace build {
 	/// The symmetry modes' labels and what they make
 	extern const char *const SYM_LABELS[6];
 	void SymOf (int mode, int &n, bool &mirror);
+
+	// ---- [layout19] the panels fold to icon strips; their cards float over the view (design 19, 6.1;
+	// the user's U11: the ship never moves when a card opens or folds) -----------------------------
+	/// Both cards folded (the strips alone)
+	bool Folded ();
+	/// Fold both cards, or open both (Tab, or a strip's fold button)
+	void SetFolded (bool folded);
+	/// An icon strip's width [pixels]
+	float StripWidth ();
+	/// The part of the view between the open cards (x0, x1 [pixels]) for a layout
+	void ViewSpan (const stages::Layout &l, float &x0, float &x1);
 
 	/// Take a part type in hand (shift: hold it even where it would go by itself)
 	void Pick (const std::string &type, bool hold);

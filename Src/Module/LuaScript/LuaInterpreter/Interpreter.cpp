@@ -1283,6 +1283,10 @@ void Interpreter::LoadAPI ()
 			static int PivotAtSelection (lua_State *L) { return Bool (L, "pivot_at_selection"); }
 			static int ShipFramed (lua_State *L) { return Bool (L, "ship_framed"); }
 			static int SelectionFramed (lua_State *L) { return Bool (L, "selection_framed"); }
+			static int Num (lua_State *L, const char *name) { double v = 0; if (oapiCreatorProbe (name, &v)) lua_pushnumber (L, v); else lua_pushnil (L); return 1; }
+			static int ViewFraction (lua_State *L) { return Num (L, "view_fraction"); } // [layout19]
+			static int CameraPolarDeg (lua_State *L) { return Num (L, "camera_polar_deg"); }
+			static int GuideHeight (lua_State *L) { return Num (L, "guide_height"); }
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
 		static const struct luaL_reg creatorLib[] = {
@@ -1293,6 +1297,9 @@ void Interpreter::LoadAPI ()
 			{"ship_framed", Probe::ShipFramed},
 			{"selection_framed", Probe::SelectionFramed},
 			{"part_count", Probe::PartCount},
+			{"view_fraction", Probe::ViewFraction},
+			{"camera_polar_deg", Probe::CameraPolarDeg},
+			{"guide_height", Probe::GuideHeight},
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);

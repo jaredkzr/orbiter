@@ -461,6 +461,7 @@ bool Keys ()
 	Hangar &h = H();
 	ImGuiIO &io = ImGui::GetIO ();
 	if (io.WantTextInput) return false;
+	if (ImGui::IsKeyPressed (ImGuiKey_Tab, false) && !io.KeyCtrl && !io.KeyAlt) SetFolded (!Folded ()); // [layout19]
 	if (shapeedit::Keys ()) return true; // [shape-edit]
 	if (shapeedit::Active ()) return false;
 	if (!s.sel.empty () && !h.doc.def.FindPart (s.sel)) s.sel.clear (); // (undone)

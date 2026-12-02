@@ -332,9 +332,13 @@ wheel -1
 wheel -1
 wheel -1
 wait 20
+# ([layout19] the panels folded first: the drag starts on empty space right of the ship, where the
+# inspector's card floats when open)
+key Tab
+wait 20
 keydown Left Shift
-drag 1950,330 700,1250 40
-drag 1950,330 700,1250 40
+drag 2300,500 1050,1250 40
+drag 2300,500 1050,1250 40
 keyup Left Shift
 wait 20
 lua check ("panned off", not creator.ship_in_view (), "the ship is still in view")
@@ -344,6 +348,8 @@ keyup Left Ctrl
 wait 90
 lua check ("in view: panned off, undone", creator.ship_in_view (), "")
 lua check ("looking at the ship: panned off, undone", creator.pivot_on_ship (), "")
+key Tab
+wait 20
 
 # a one-part ship: F frames it; a full zoom-in and an orbit keep the eye out
 click @build.tree.engine

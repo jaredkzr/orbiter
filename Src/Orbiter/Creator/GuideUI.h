@@ -22,6 +22,10 @@ namespace guideui {
 	std::vector<guide::Step> Steps ();
 	/// The steps' list, ticked (for a panel of its own: the Build workbench's)
 	void DrawSteps (const std::vector<guide::Step> &steps);
+	/// [layout19] The guide's one-line strip as drawn last frame: its height at 1080 lines (0: not drawn,
+	/// or opened to the card); the space it takes above the checks [pixels] (strip or card, 0 none)
+	float StripHeight ();
+	float Height ();
 
 } // namespace guideui
 } // namespace creator

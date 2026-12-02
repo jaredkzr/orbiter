@@ -125,7 +125,10 @@ OAPIFUNC bool oapiInputUiAnchor (const char *name, float *x, float *y);
  *   must fill, 0: 0.15), "eye_outside_hull" (1: the camera is not inside the ship's hull),
  *   "pivot_on_ship" (1: what the camera looks at is on the ship), "pivot_at_selection" (1: it
  *   orbits the selection's centre, else the ship's), "ship_framed", "selection_framed" (1: all of
- *   it in the view, at least 30 % of it), "part_count" (the definition's parts).
+ *   it in the view, at least 30 % of it), "part_count" (the definition's parts); [layout19]
+ *   "view_fraction" (the share of the screen's width across its middle not covered by a window),
+ *   "camera_polar_deg" (the camera's angle from the view cube's TOP face), "guide_height" (the guide
+ *   strip's height at 1080 lines, 0 none).
  * \param name the probe
  * \param value in: the probe's argument (0 none); out: its value
  * \return false if there is no such probe or no hangar

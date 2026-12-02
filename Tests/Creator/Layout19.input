@@ -1,0 +1,61 @@
+# [layout19] Design 19, 6.1 (task 1.2): Build's panels fold to icon strips (Tab, or the strip's fold
+# button), the figures, tests and camera choices sit in one slim bar under the top bar, the guide is
+# a one-line strip that opens on a click, and a view cube snaps the camera. A new ship from parts on
+# the pad (a tank and an engine). Probes (Lua creator.*): view_fraction (the share of the screen's
+# width, across its middle, not covered by any window), camera_polar_deg (the angle between the
+# camera's direction from what it looks at and the cube's TOP face), guide_height (the guide strip's
+# height at 1080 lines, 0 if none).
+timeout 60
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Layout19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+
+waitfor @build.tab.parts
+wait 60
+click @build.cat.Tanks
+wait 5
+click @build.tile.Stock/tank
+wait 60
+click @build.cat.Engines
+wait 5
+click @build.tile.Stock/engine_kero_l
+wait 90
+lua check ("two parts", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
+lua check ("unfolded at first: the bin and the inspector open", creator.view_fraction () < 0.85, string.format ("view %.2f of the width", creator.view_fraction ()))
+
+# Tab folds both panels to their strips: the view has the screen
+key Tab
+wait 30
+lua check ("Tab folds: the view at least 85 percent of the width", creator.view_fraction () >= 0.85, string.format ("view %.2f of the width", creator.view_fraction ()))
+key Tab
+wait 30
+lua check ("Tab unfolds", creator.view_fraction () < 0.85, string.format ("view %.2f of the width", creator.view_fraction ()))
+click @build.fold
+wait 30
+lua check ("the strip's fold button folds", creator.view_fraction () >= 0.85, string.format ("view %.2f of the width", creator.view_fraction ()))
+
+# the view cube: Top looks straight down on the ship
+waitfor @viewcube.top
+click @viewcube.top
+wait 60
+lua check ("view cube Top", creator.camera_polar_deg () < 5, string.format ("%.1f deg from the top", creator.camera_polar_deg ()))
+lua check ("in view after Top", creator.ship_in_view (), "")
+
+# the guide: one line, opened by a click
+lua check ("the guide one line", creator.guide_height () > 0 and creator.guide_height () <= 48, string.format ("%.0f px at 1080 lines", creator.guide_height ()))
+click @guide.strip
+waitfor @guide.now
+wait 10
+lua check ("the guide opened", creator.guide_height () == 0, string.format ("%.0f px", creator.guide_height ()))
+exit

@@ -38,7 +38,7 @@ namespace stages {
 	void SetFull (bool full);
 
 	/// The hangar's layout, from HangarDlg::Display (lw: the rail and the left panel)
-	struct Layout { float top, m, lw, rw, chkH; ImVec2 ds; };
+	struct Layout { float top, m, lw, rw, chkH; ImVec2 ds; float slim = 0; }; // ([layout19] slim: the second bar's height under top)
 	float RailWidth ();
 	void DrawRail (const Layout &l);
 	/// The workbench's panels other than Systems' (v1's outliner and inspector)

@@ -219,12 +219,11 @@ namespace creator {
 		void DrawTopBar ();
 		void DrawOutliner ();
 		void DrawChecks ();
-		void DrawFigures ();
+		void DrawSlimBar ();       // [layout19] (was DrawFigures, DrawHoldBar, DrawViewBar)
 		void DrawFly ();
 		void DrawLeave ();
 		void DrawDraftOffer ();    // [impl17]
 		void DrawAddMenu ();
-		void DrawHoldBar ();
 		void Shortcuts ();
 		// Inspector.cpp
 		void DrawInspector ();
@@ -252,10 +251,10 @@ namespace creator {
 		/// attachments) in the design frame; false if it has none
 		bool SelDir (Vector &dir, Vector *up) const;
 		void SetSelDir (const Vector &dir, const Vector &up);
-		void DrawViewBar ();       // [m0] HangarUI.cpp: upright / ship's axes
 
 		// layout [pixels] (each frame)
 		float top = 0, lw = 0, rw = 0, m = 0, chkH = 0;
+		float slimH = 0;           // [layout19] the second bar's height
 		ImVec2 ds;
 		ImVec2 flyBtn;
 		bool flyOpen = false, checksOpen = false, addOpen = false;

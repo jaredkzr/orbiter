@@ -27,7 +27,7 @@ namespace guideui {
 
 namespace {
 	struct State {
-		bool collapsed = false;  // Build, Systems: the card folded to its line
+		bool collapsed = true;   // Build, Systems: the card folded to its line ([layout19] at first: one line, design 19, 6.1)
 		bool expanded = false;   // elsewhere: the line opened to the card
 		int flights = 0;
 		double flightsAt = -1;   // (the flights counted then: once a second)
@@ -136,9 +136,14 @@ void ChecksLine ()
 	ImGui::SameLine ();
 }
 
+namespace { float stripH = 0, usedH = 0; } // [layout19] (this frame's)
+float StripHeight () { return stripH; }
+float Height () { return usedH; }
+
 void Draw (const stages::Layout &l)
 {
 	Hangar &h = H();
+	stripH = usedH = 0; // [layout19]
 	if (stages::Full () || guide::Hidden (h.doc.def)) return;
 	State &s = S ();
 	std::vector<guide::Step> steps = Steps ();
@@ -158,32 +163,60 @@ void Draw (const stages::Layout &l)
 	for (const auto &st : steps) if (st.done || st.skipped) ndone++;
 	if (!full && bench != guide::FLIGHTS && !home) return; // (Stages, Cockpit: the line is in the checks bar, ChecksLine)
 	if (!full) {
-		// one line: the step to do now, and Show
-		float lw = std::min (w, ui::Px (640)), lh = ui::Px (46);
-		if (!BeginCard ("##guideline", ImVec2(x + w - lw, bottom - lh), ImVec2(lw, lh))) { ImGui::End (); return; }
-		ui::PushFont (ui::GetFonts ().medium, ui::SIZE_SMALL);
-		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::ACCENT));
-		ImGui::TextUnformatted (ICON_LC_COMPASS "  GUIDE");
-		ImGui::PopStyleColor ();
+		// [layout19] one line, a strip at the foot of the view: the step to do now (its words cut to the
+		// line), Skip for an optional step, Show; a click on it opens the card
+		float lw = std::min (w, ui::Px (1000)), lh = ui::Px (42);
+		float lx = x + (w - lw) * 0.5f, ly = bottom - lh;
+		stripH = lh / ui::Scale (), usedH = lh;
+		if (!BeginCard ("##guideline", ImVec2(lx, ly), ImVec2(lw, lh))) { ImGui::End (); return; }
+		ImDrawList *dl = ImGui::GetWindowDrawList ();
+		const ui::Fonts &f = ui::GetFonts ();
+		float cy = ly + lh * 0.5f, tx = lx + ui::Px (16);
+		ui::PushFont (f.medium, ui::SIZE_BODY);
+		dl->AddText (ImVec2(tx, cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (ui::ACCENT), ICON_LC_COMPASS);
+		tx += ImGui::CalcTextSize (ICON_LC_COMPASS).x + ui::Px (10);
 		ui::PopFont ();
-		ImGui::SameLine (0, ui::Px (10));
-		if (cur >= 0) ImGui::Text ("Step %d of %d: %s", cur + 1, (int)steps.size (), steps[cur].title.c_str ());
-		else ImGui::TextUnformatted ("All done: fly, tune, fly again");
+		ui::PushFont (f.medium, ui::SIZE_SMALL - 1);
+		std::string n = cur >= 0 ? "STEP " + std::to_string (cur + 1) + " OF " + std::to_string (steps.size ()) : std::string ("GUIDE");
+		dl->AddText (ImVec2(tx, cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (ui::TEXT_DIM), n.c_str ());
+		tx += ImGui::CalcTextSize (n.c_str ()).x + ui::Px (12);
+		ui::PopFont ();
+		ui::PushFont (f.strong, ui::SIZE_BODY - 1);
+		std::string t = cur >= 0 ? steps[cur].title : std::string ("All done: fly, tune, fly again");
+		dl->AddText (ImVec2(tx, cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (ui::TEXT), t.c_str ());
+		tx += ImGui::CalcTextSize (t.c_str ()).x + ui::Px (14);
+		ui::PopFont ();
 		bool opt = cur >= 0 && steps[cur].optional; // [impl18] (an optional step: skipped from the line too)
-		ImGui::SameLine (ImGui::GetContentRegionMax ().x - ui::Px (opt ? 136 : 70));
-		ImGui::SetCursorPosY (ImGui::GetCursorPosY () - ui::Px (4));
+		float btnW = ui::Px (opt ? 150 : 84);
+		float textEnd = lx + lw - btnW - ui::Px (12);
+		if (cur >= 0 && tx < textEnd - ui::Px (40)) { // (the step's words, cut to the line)
+			ui::PushFont (f.body, ui::SIZE_SMALL);
+			std::string words = steps[cur].text;
+			float ell = ImGui::CalcTextSize ("...").x;
+			bool cut = tx + ImGui::CalcTextSize (words.c_str ()).x > textEnd;
+			dl->PushClipRect (ImVec2(tx, ly), ImVec2(cut ? textEnd - ell : textEnd, ly + lh), true);
+			dl->AddText (ImVec2(tx, cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (ui::TEXT_DIM), words.c_str ());
+			dl->PopClipRect ();
+			if (cut) dl->AddText (ImVec2(textEnd - ell, cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (ui::TEXT_DIM), "...");
+			ui::PopFont ();
+		}
+		uianchor::Set ("guide.strip", lx + lw * 0.3f, cy);
+		ImGui::SetCursorScreenPos (ImVec2(lx + lw - btnW, cy - ImGui::GetFrameHeight () * 0.5f));
 		if (opt) {
 			if (ui::SecondaryButton ("Skip")) { std::string id = steps[cur].id; Edit ([&](vdef::VesselDef &d) { guide::Skip (d, id); }); }
 			uianchor::SetItem ("guide.skipline");
 			ImGui::SameLine ();
 		}
-		if (ui::SecondaryButton ("Show")) { if (home) s.collapsed = false; else s.expanded = true; }
+		if (ui::SecondaryButton (ICON_LC_CHEVRON_UP " Show")) { if (home) s.collapsed = false; else s.expanded = true; }
 		uianchor::SetItem ("guide.show");
+		// (a click on the strip, off its buttons, opens it too)
+		if (ImGui::IsWindowHovered () && !ImGui::IsAnyItemHovered () && ImGui::IsMouseClicked (ImGuiMouseButton_Left)) { if (home) s.collapsed = false; else s.expanded = true; }
 		ImGui::End ();
 		return;
 	}
 	// the card: the steps on the left, the one to do now on the right
 	float ch = std::max (ui::Px (150), ImGui::GetTextLineHeightWithSpacing () * (float)steps.size () + ui::Px (52));
+	usedH = ch; // [layout19]
 	if (!BeginCard ("##guidecard", ImVec2(x, bottom - ch), ImVec2(w, ch))) { ImGui::End (); return; }
 	float half = (ImGui::GetContentRegionAvail ().x - ui::Px (20)) * 0.5f;
 	ImGui::BeginGroup ();

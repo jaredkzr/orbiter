@@ -219,6 +219,7 @@ list(APPEND creator_src
 	# [build] the Build workbench (design 5, M3)
 	Creator/Build.cpp
 	Creator/BuildUI.cpp
+	Creator/ViewCube.cpp
 )
 # [shapes] the shape generators (design 5, M4a) and the kit model's shapes
 list(APPEND creator_src
