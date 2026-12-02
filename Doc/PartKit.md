@@ -398,7 +398,7 @@ Rewire) instead of copied from the kit:
 | an engine's thrust | the profile family's thrust x (the kit thrust of this size / the kit thrust of the family's reference size: of all the family's engine sizes, the one nearest the profile's thrust), so sizes keep their ratios |
 | a solid's thrust | propellant x Isp (vacuum, the profile's) x g0 / the size's burn time |
 | an engine's mass | its thrust / (twr x g0): the profile's twr, else kit.json's (a solid has none: its kit mass) |
-| a tank's capacity | inside volume x fill (the part's or shape's own, else 0.95) x density (kit.json `propellants`); a solid's volume x 0.9 x 1750 (the RCS store is the kit's) |
+| a tank's capacity | inside volume x fill x density (kit.json `propellants`), to the kg: the fill is a part type's own, else 0.95; a shape's inside tank keeps its own fill, else its 0.85 default, at every level (so an untouched shape tank holds the same at Legacy, Real and Future); a solid's volume x 0.9 x 1750 (the RCS store is the kit's) |
 | a shape's structure mass | the generator's rule with the level's areal mass (its mass x `tech::Areal` / the Legacy areal mass) |
 | landing gear | each point of a set the kit's gear parts made: spring = full ship mass x springPerKg / points, damping = full ship mass x dampPerKg / points |
 

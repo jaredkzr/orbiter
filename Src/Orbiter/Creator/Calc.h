@@ -12,8 +12,9 @@
 //   size whose kit thrust is nearest the profile's), so sizes keep their ratios;
 //   a solid's: propellant x Isp (vacuum) / burn time;
 // - an engine's mass: its thrust / (twr x g0) (the profile's twr, else kit.json's);
-// - a tank's capacity: inside volume x fill (the part's, else 0.95) x density
-//   (kit.json's propellants); a solid's: volume x 0.9 x 1750;
+// - a tank's capacity: inside volume x fill (the part's, else 0.95; a shape's
+//   inside tank its own, else 0.85 as at every level) x density (kit.json's
+//   propellants), to the kg; a solid's: volume x 0.9 x 1750;
 // - landing gear: spring = ship mass x springPerKg, damping = ship mass x
 //   dampPerKg, shared by the set's points;
 // - a shape's structure mass: area x tech::Areal + frames, as the generator's

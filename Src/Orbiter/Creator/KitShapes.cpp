@@ -8,6 +8,7 @@
 
 #include "Kit.h"
 #include "Tech.h" // [r19]
+#include "BoundedCache.h" // [r19]
 #include "Model.h" // [impl17] (ReplaceDef)
 #include "ShapeGen.h"
 #include <cmath>
@@ -192,9 +193,19 @@ json ShapeEntryOf (const json &k, std::string *err)
 double ShapeVolumeBetween (const std::string &kind, const json &params, double z0, double z1)
 {
 	if (kind != "loft" && kind != "revolution") return 0;
-	shapegen::Result r;
-	if (!shapegen::Generate (kind, params, r)) return 0;
-	return shapegen::VolumeBetween (r, z0, z1);
+	// [r19] the envelope's areas along the spine kept per parameters (the kit model asks on every Rewire; the
+	// last 64 shapes kept): only areaAlong is needed for VolumeBetween
+	static BoundedCache<shapegen::Result> cache (64);
+	const std::string key = kind + ":" + params.dump ();
+	const shapegen::Result *r = cache.Find (key);
+	if (!r) {
+		shapegen::Result g;
+		if (!shapegen::Generate (kind, params, g)) return 0;
+		shapegen::Result a;
+		a.areaAlong = std::move (g.areaAlong);
+		r = &cache.Put (key, std::move (a));
+	}
+	return shapegen::VolumeBetween (*r, z0, z1);
 }
 
 namespace {

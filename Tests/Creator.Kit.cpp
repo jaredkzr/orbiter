@@ -2161,3 +2161,72 @@ TEST_CASE ("[r19] switching the tech level recalculates; pinned numbers stay; on
 	REQUIRE (kit::BackToKit (e, c, "thrusters/" + MainOf (e, "engine")->id, "thrust"));
 	CHECK (vdef::Write (e) + "" == legacy);
 }
+
+TEST_CASE ("[r19] a shape's inside tank holds the same at every level", "[r19]")
+{
+	// (a shape tank's own fill, 0.85 by default, at every level: only a part type that gives none takes 0.95)
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d;
+	d.className = "ShapeTank";
+	std::string err;
+	kit::Attach a;
+	REQUIRE (kit::AddPart (d, c, { "Shapes/loft", "tube", "", "hull" }, a, &err) == "hull");
+	REQUIRE (kit::SetShapeTank (d, c, "hull", json{ { "from", 0.5 }, { "to", 5.0 } }, &err));
+	const vdef::Tank *t0 = TankFrom (d, "hull");
+	REQUIRE (t0);
+	const std::string id = t0->id;
+	const double legacy = t0->capacity;
+	CHECK (legacy > 0);
+	CHECK_THAT (legacy, WithinAbs (kit::ShapeTankMass (d, c, "hull"), 0.5));
+	for (tech::Level l : { tech::REAL, tech::FUTURE, tech::LEGACY }) {
+		INFO (tech::Name (l));
+		calc::SetLevel (d, c, l);
+		CHECK (d.FindTank (id)->capacity == legacy);
+		CHECK (kit::TrackEdits (d, c) == 0);
+	}
+	// a tank written without its fill (a ship written by hand): the shape tank's own default, 0.85, at every level
+	vdef::Part &hp = MPart (d, "hull");
+	hp.extra["kit"]["inside"]["tank"].erase ("fill");
+	kit::Rewire (d, c);
+	const double plain = d.FindTank (id)->capacity;
+	CHECK (plain == legacy);
+	for (tech::Level l : { tech::FUTURE, tech::REAL, tech::LEGACY }) {
+		INFO (tech::Name (l) << " (no fill given)");
+		calc::SetLevel (d, c, l);
+		CHECK (d.FindTank (id)->capacity == plain);
+		CHECK (kit::TrackEdits (d, c) == 0);
+	}
+}
+
+// [r19] (hidden: timing) Rewire on a ship of 10 shape tubes, 5 with inside tanks, at Legacy and Future
+#include <chrono>
+TEST_CASE ("[r19] Rewire time with shapes", "[.r19-timing]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d;
+	d.className = "ShapeTiming";
+	std::string err, prev;
+	for (int i = 0; i < 10; i++) {
+		kit::Attach a;
+		if (!prev.empty ()) { a.mode = kit::Attach::NODE; a.parent = prev; a.parentNode = "fwd"; }
+		kit::NewPart np{ "Shapes/loft", "tube", "", "tube" + std::to_string (i) };
+		INFO (err);
+		REQUIRE (kit::AddPart (d, c, np, a, &err) == np.id);
+		if (i % 2 == 0) REQUIRE (kit::SetShapeTank (d, c, np.id, json{ { "from", 0.5 }, { "to", 5.0 } }, &err));
+		prev = np.id;
+	}
+	for (tech::Level lvl : { tech::LEGACY, tech::FUTURE }) {
+		tech::Set (d, lvl);
+		kit::Rewire (d, c);
+		const int N = 20;
+		auto t0 = std::chrono::steady_clock::now ();
+		for (int i = 0; i < N; i++) kit::Rewire (d, c);
+		auto t1 = std::chrono::steady_clock::now ();
+		for (int i = 0; i < N; i++) kit::TrackEdits (d, c);
+		auto t2 = std::chrono::steady_clock::now ();
+		printf ("r19-timing %s: Rewire %.2f ms, TrackEdits %.2f ms (mean of %d; %zu parts, %zu tanks)\n", tech::Name (lvl),
+			std::chrono::duration<double, std::milli> (t1 - t0).count () / N, std::chrono::duration<double, std::milli> (t2 - t1).count () / N, N, d.parts.size (), d.tanks.size ());
+	}
+}

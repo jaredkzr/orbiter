@@ -5,6 +5,7 @@
 
 #include "Calc.h"
 #include "Kit.h"
+#include "BoundedCache.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -16,7 +17,8 @@ namespace {
 	using vdef::json;
 	constexpr double G0 = 9.80665;
 	constexpr double SOLID_FILL = 0.9, SOLID_DENSITY = 1750.0;  // a solid's propellant: volume x 0.9 x 1750
-	constexpr double FILL = 0.95;                               // a tank's fill unless its part gives one
+	constexpr double FILL = 0.95;                               // a part type's tank fill when it gives none
+	constexpr double SHAPE_FILL = 0.85;                         // a shape's inside tank: its own default, at every level (KitShapes)
 
 	double Num (const json &j, const char *k, double def = 0)
 	{
@@ -93,11 +95,10 @@ namespace {
 	/// a shape's mass as its generator makes it (the Legacy rule), kept per parameters
 	double ShapeMass (const json &k)
 	{
-		static std::map<std::string, double> cache;
+		static BoundedCache<double> cache (256);   // (the last 256 shapes)
 		std::string key = Str (k, "shape") + ":" + k.value ("params", json::object ()).dump ();
-		auto it = cache.find (key);
-		if (it == cache.end ()) it = cache.emplace (key, Num (kit::ShapeEntryOf (k), "mass")).first;
-		return it->second;
+		if (const double *m = cache.Find (key)) return *m;
+		return cache.Put (key, Num (kit::ShapeEntryOf (k), "mass"));
 	}
 	std::string ShapeBuild (const json &k)
 	{
@@ -163,7 +164,7 @@ namespace {
 					std::string kind = Str (it, "propellant");
 					if (kind.empty ()) kind = "kerosene";
 					double vol = kit::ShapeVolumeBetween (Str (k, "shape"), k.value ("params", json::object ()), Num (it, "from"), Num (it, "to"));
-					cap += kind == "solid" ? vol * SOLID_FILL * SOLID_DENSITY : vol * Num (it, "fill", FILL) * tech::Density (lvl, cat, "Stock", kind);
+					cap += kind == "solid" ? vol * SOLID_FILL * SOLID_DENSITY : vol * Num (it, "fill", SHAPE_FILL) * tech::Density (lvl, cat, "Stock", kind);
 					any = true;
 					continue;
 				}
@@ -177,7 +178,7 @@ namespace {
 				cap += kind == "solid" ? vol * SOLID_FILL * SOLID_DENSITY : vol * Num (mk["tank"], "fill", FILL) * tech::Density (lvl, cat, kp.t->kit, kind);
 				any = true;
 			}
-			if (any) put ("tanks/" + tk.id, "capacity", Rn (cap, 10), Pinned (tk.extra, "capacity"), tk.capacity);
+			if (any) put ("tanks/" + tk.id, "capacity", std::round (cap), Pinned (tk.extra, "capacity"), tk.capacity);   // (to the kg, as the kit model rounds a store)
 		}
 		// solids: propellant x Isp (vacuum) / burn time
 		for (KP &kp : kps) {
