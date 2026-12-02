@@ -37,9 +37,12 @@ namespace tech {
 	const char *Key (Level level);
 	const char *Name (Level level);
 
-	/// Read <root>/Parts/Stock/tech.json (the profiles). Profile reads "." on first use when this has
-	/// not been called. False: err says why (the profiles are then empty)
+	/// Read <root>/Parts/Stock/tech.json (the profiles; the hangar loads it beside the kit catalogue,
+	/// from the same root). False: err (and LastError) says why; the profiles are then empty and the
+	/// next Profile tries again from that root ("." before any Load)
 	bool Load (const std::string &root, std::string *err = nullptr);
+	/// Why the last Load failed ("" when it did not)
+	const std::string &LastError ();
 	/// A level's profile in tech.json ({areal, families, first, maxTemp, gear}); nullptr for LEGACY (today's code paths) or none loaded
 	const json *Profile (Level level);
 	/// The areal mass of a build class [kg/m^2] ("light", "tiles", "heavy"): LEGACY the shape generator's

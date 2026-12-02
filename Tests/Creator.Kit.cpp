@@ -1899,3 +1899,77 @@ TEST_CASE ("[r19] a ship with no tech key is Legacy", "[r19]")
 	CHECK (tech::MaxTemp (tech::LEGACY, "tiles") == 0);
 	CHECK (tech::MaxTemp (tech::REAL, "tiles") > 1000);
 }
+
+namespace {
+	/// a ship of one engine (and its main thruster's isp and ispRef after Rewire) at a tech level
+	const vdef::Thruster *EngineShip (vdef::VesselDef &d, const char *type, tech::Level level)
+	{
+		const kit::Catalogue &c = Installed19 ();
+		d = vdef::VesselDef ();
+		d.className = "TechTest";
+		kit::Attach a;
+		std::string err;
+		INFO (type << ": " << err);
+		REQUIRE (kit::AddPart (d, c, { type, "", "", "engine" }, a, &err) == "engine");
+		tech::Set (d, level);
+		kit::Rewire (d, c);
+		for (const vdef::Thruster &t : d.thrusters)
+			if (t.extra.value ("from", json ()) == "engine" && t.dir[2] > 0.9) return &t;
+		return nullptr;
+	}
+}
+
+TEST_CASE ("[r19] a Real or Future ship's engines take the profile's Isp", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const double g0 = 9.80665;
+	const json &kf = Installed19 ().FindKit ("Stock")->data["families"];
+	vdef::VesselDef d;
+	// Future: the fusion engine at the DG's 40 km/s (4079 s); Legacy: the kit's
+	const vdef::Thruster *t = EngineShip (d, "Stock/engine_fusion", tech::FUTURE);
+	REQUIRE (t);
+	CHECK (tech::Of (d) == tech::FUTURE);
+	CHECK_THAT (t->isp, Catch::Matchers::WithinRel (4079 * g0, 0.001));
+	t = EngineShip (d, "Stock/engine_fusion", tech::LEGACY);
+	REQUIRE (t);
+	CHECK_THAT (t->isp, Catch::Matchers::WithinRel (kf["fusion"]["ispVac"].get<double> () * g0, 0.001));
+	// Real: the hydrogen vacuum engine at the SSME's 453 s vacuum and 363 s at sea level
+	t = EngineShip (d, "Stock/engine_h2_vac", tech::REAL);
+	REQUIRE (t);
+	CHECK_THAT (t->isp, Catch::Matchers::WithinRel (453 * g0, 0.001));
+	REQUIRE (t->ispRef);
+	CHECK_THAT (*t->ispRef, Catch::Matchers::WithinRel (363 * g0, 0.001));
+	t = EngineShip (d, "Stock/engine_h2_vac", tech::LEGACY);
+	REQUIRE (t);
+	CHECK_THAT (t->isp, Catch::Matchers::WithinRel (kf["hydrogen"]["ispVac"].get<double> () * g0, 0.001));
+	REQUIRE (t->ispRef);
+	CHECK_THAT (*t->ispRef, Catch::Matchers::WithinRel (kf["hydrogen"]["ispSl"].get<double> () * g0, 0.001));
+}
+
+TEST_CASE ("[r19] a missing tech.json is reported and read again", "[r19]")
+{
+	namespace fs = std::filesystem;
+	fs::path empty = fs::temp_directory_path () / "r19_no_tech";
+	fs::create_directories (empty);
+	std::string err;
+	CHECK_FALSE (tech::Load (empty.string (), &err));
+	CHECK (err.find ("tech.json") != std::string::npos);
+	CHECK (tech::LastError () == err);
+	CHECK (tech::Profile (tech::REAL) == nullptr);      // (tried again from there: still none)
+	CHECK (tech::Profile (tech::FUTURE) == nullptr);
+	// the right root later: read
+	err.clear ();
+	CHECK (tech::Load (SOURCE_DIR, &err));
+	CHECK (err.empty ());
+	CHECK (tech::LastError ().empty ());
+	CHECK (tech::Profile (tech::REAL) != nullptr);
+	CHECK (tech::Profile (tech::FUTURE) != nullptr);
+	// a failure is not kept as done: the file put there, the next Profile finds it
+	CHECK_FALSE (tech::Load (empty.string ()));
+	fs::create_directories (empty / "Parts" / "Stock");
+	fs::copy_file (fs::path (SOURCE_DIR) / "Parts/Stock/tech.json", empty / "Parts/Stock/tech.json", fs::copy_options::overwrite_existing);
+	CHECK (tech::Profile (tech::REAL) != nullptr);
+	CHECK (tech::LastError ().empty ());
+	fs::remove_all (empty);
+	REQUIRE (tech::Load (SOURCE_DIR));
+}

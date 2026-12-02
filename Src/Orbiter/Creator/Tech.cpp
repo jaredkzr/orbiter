@@ -13,7 +13,7 @@ namespace creator {
 namespace tech {
 
 namespace {
-	struct Profiles { bool loaded = false; json data = json::object (); };
+	struct Profiles { bool loaded = false; json data = json::object (); std::string root = ".", error; };
 	Profiles &P () { static Profiles p; return p; }
 	double Num (const json &j, const char *k, double def = 0)
 	{
@@ -47,25 +47,35 @@ const char *Name (Level level) { return level == REAL ? "Real" : level == FUTURE
 
 bool Load (const std::string &root, std::string *err)
 {
+	// (only a good read counts as loaded: after a failure the profiles are empty and the next
+	// Profile tries again, so a Real or Future ship is never quietly given the kit's values for good)
 	Profiles &p = P ();
-	p.loaded = true;
+	p.loaded = false;
 	p.data = json::object ();
+	p.root = root;
 	const std::string path = root + "/Parts/Stock/tech.json";
+	auto fail = [&](const std::string &m) { p.error = m; if (err) *err = m; return false; };
 	std::ifstream f (path, std::ios::binary);
-	if (!f) { if (err) *err = "cannot read " + path; return false; }
+	if (!f) return fail ("cannot read " + path);
 	std::stringstream ss;
 	ss << f.rdbuf ();
-	try { p.data = json::parse (ss.str ()); }
-	catch (const std::exception &e) { if (err) *err = path + ": " + e.what (); p.data = json::object (); return false; }
-	if (!p.data.is_object ()) { if (err) *err = path + ": not an object"; p.data = json::object (); return false; }
+	json d;
+	try { d = json::parse (ss.str ()); }
+	catch (const std::exception &e) { return fail (path + ": " + e.what ()); }
+	if (!d.is_object ()) return fail (path + ": not an object");
+	p.data = d;
+	p.loaded = true;
+	p.error.clear ();
 	return true;
 }
+
+const std::string &LastError () { return P ().error; }
 
 const json *Profile (Level level)
 {
 	if (level == LEGACY) return nullptr;
 	Profiles &p = P ();
-	if (!p.loaded) Load (".");
+	if (!p.loaded) Load (p.root);   // (the root last asked for, "." at first; LastError says why when it fails)
 	const char *k = Key (level);
 	return p.data.contains (k) && p.data[k].is_object () ? &p.data[k] : nullptr;
 }
