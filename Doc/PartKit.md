@@ -415,18 +415,21 @@ kit's again. Legacy ships are never touched.
 ### Lifting bodies and Future tech on a Real ship
 
 - **Body lift.** On a Real or Future ship, a loft flagged `liftingBody`
-  gives "From the parts" one more airfoil, `<part>_lift` (vertical, in the
-  part's frame): its top-view planform (`shapegen::Result::body`): area, mean
-  chord, aspect span^2 / area, at the planform's centre of pressure, with
-  Helmbold's lift slope at that aspect. The slender-body airfoils of the loft
-  stay as they are. Its numbers (a scale on the lift slope, the stall range,
+  gets an airfoil `<part>_lift` (in the part's frame) from its top-view
+  planform (`shapegen::Result::body`): area, mean chord, aspect span^2 / area,
+  at the planform's centre of pressure, with Helmbold's lift slope at that
+  aspect, lifting along the planform's normal as the part is placed (vertical
+  for a loft set level, horizontal rolled 90 degrees). It **replaces** the
+  loft's slender-body airfoil on that axis: a level lifting body has
+  `<part>_lift` and the slender yaw term `<part>_bodyy`, no `<part>_body`. Its numbers (a scale on the lift slope, the stall range,
   no drag of its own: the ship's cross sections carry it) are in one place,
   `bodylift` in `Src/Orbiter/Creator/PartsAero.cpp`, for design 19's Task 5.3
   to tune against the stock DG and Atlantis. A lifting body alone makes the
   ship fly on "From the parts". Legacy ships are unchanged (no such airfoil).
 - **A tip.** A part whose type or family is fictional (the fusion engine) on
   a Real ship is a tip in the checks list: "<part> is Future tech on a Real
-  ship" (`tech::FutureOnReal`); mixing is allowed.
+  ship" (`tech::FutureOnReal`; a type is fictional when it says so or its
+  family in kit.json does); mixing is allowed.
 
 ## Command and utility parts: further keys
 

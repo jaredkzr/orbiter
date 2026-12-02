@@ -214,11 +214,16 @@ bool Make (VesselDef &def, const kit::Catalogue *cat)
 			double w = -dA;
 			lift += w, zl += w * 0.5 * (A[i][0] + A[i - 1][0]);
 		}
-		if (r.body && LiftingBody (def, p)) { // [r19] a lifting body: its planform's lift (the slender body's below as well)
+		// [r19] a lifting body: its planform's lift, lifting along its placed normal (as a wing's); it takes the
+		// place of the slender body's airfoil on that axis (the pitch one, "_body", for a loft set level)
+		std::string bodyAxis;
+		if (r.body && LiftingBody (def, p)) {
 			const shapegen::Planform &b = *r.body;
+			Vec3 n = pl.ApplyDir (b.normal);
+			bodyAxis = std::fabs (n[1]) >= std::fabs (n[0]) ? "vertical" : "horizontal";
 			vdef::Airfoil a;
 			a.id = p.id + "_lift", a.part = p.id;
-			a.orientation = "vertical";
+			a.orientation = bodyAxis;
 			a.ref = R4 (b.cp);
 			a.chord = R4 (b.mac), a.area = R4 (b.area), a.aspect = R4 (b.aspect);
 			a.model = Plate (bodylift::SLOPE_SCALE * LiftSlope (b.aspect), b.aspect,
@@ -236,6 +241,7 @@ bool Make (VesselDef &def, const kit::Catalogue *cat)
 		}
 		Vec3 cp{ 0, 0, zl / lift };
 		for (const char *o : { "vertical", "horizontal" }) {
+			if (bodyAxis == o) continue; // [r19] (the lifting body's own airfoil lifts on this axis)
 			vdef::Airfoil a;
 			a.id = p.id + (std::string (o) == "vertical" ? "_body" : "_bodyy");
 			a.part = p.id;
@@ -247,7 +253,6 @@ bool Make (VesselDef &def, const kit::Catalogue *cat)
 			ae.airfoils.push_back (a);
 			any = true;
 		}
-		(void)pl;
 	}
 	if (frontal > 0) ae.body.crossSections = Vec3{ R4 (side), R4 (top), R4 (frontal) };
 	return any;

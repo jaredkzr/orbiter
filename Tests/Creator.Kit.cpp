@@ -2292,6 +2292,72 @@ TEST_CASE ("[r19] a fusion engine on a Real ship is a tip", "[r19]")
 	CHECK (tech::FutureOnReal (d, c).empty ());
 }
 
+TEST_CASE ("[r19] a lifting body lifts along its own normal, in place of the slender body's pitch lift", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	// a flat body with a tapered nose (its area grows aft from the nose: a slender body's lift too)
+	auto ship = [&](bool liftingBody, tech::Level level, double roll) {
+		vdef::VesselDef d;
+		d.className = "NoseBody";
+		kit::Attach a;
+		std::string err;
+		kit::NewPart np{ "Shapes/loft", "", "", "hull" };
+		np.params = json{ { "sections", json::array ({ json{ { "at", 0 }, { "width", 4 }, { "height", 0.5 }, { "exponent", 8 } }, json{ { "at", 8 }, { "width", 4 }, { "height", 0.5 }, { "exponent", 8 } },
+			json{ { "at", 10 }, { "width", 1 }, { "height", 0.3 }, { "exponent", 8 } } }) }, { "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } };
+		if (liftingBody) np.params["liftingBody"] = true;
+		REQUIRE (kit::AddPart (d, c, np, a, &err) == "hull");
+		MPart (d, "hull").rot = Vec3{ 0, 0, roll };
+		tech::Set (d, level);
+		partsaero::Make (d, &c);
+		return d;
+	};
+	// level: its body lift in pitch, the slender body's yaw term, no slender pitch term
+	vdef::VesselDef f = ship (true, tech::FUTURE, 0);
+	REQUIRE (AirfoilOf (f, "hull_lift"));
+	CHECK (AirfoilOf (f, "hull_lift")->orientation == "vertical");
+	CHECK (AirfoilOf (f, "hull_bodyy"));
+	CHECK_FALSE (AirfoilOf (f, "hull_body"));
+	// rolled 90 degrees: it lifts sideways, in place of the yaw term
+	vdef::VesselDef r = ship (true, tech::FUTURE, 90);
+	REQUIRE (AirfoilOf (r, "hull_lift"));
+	CHECK (AirfoilOf (r, "hull_lift")->orientation == "horizontal");
+	CHECK (AirfoilOf (r, "hull_body"));
+	CHECK_FALSE (AirfoilOf (r, "hull_bodyy"));
+	// not flagged, or Legacy: both slender terms, no body lift
+	for (vdef::VesselDef d : { ship (false, tech::FUTURE, 0), ship (true, tech::LEGACY, 0) }) {
+		CHECK (AirfoilOf (d, "hull_body"));
+		CHECK (AirfoilOf (d, "hull_bodyy"));
+		CHECK_FALSE (AirfoilOf (d, "hull_lift"));
+	}
+}
+
+TEST_CASE ("[r19] a type whose family is fictional is Future tech too", "[r19]")
+{
+	// (a kit of the stock's families with a copy of the fusion engine that does not say "fictional" itself)
+	REQUIRE (tech::Load (SOURCE_DIR));
+	kit::Catalogue c;
+	std::ifstream kf (std::string (SOURCE_DIR) + "/Parts/Stock/kit.json"), pf (std::string (SOURCE_DIR) + "/Parts/Stock/engine_fusion.part");
+	json kj = json::parse (kf), part = json::parse (pf);
+	kj["kit"] = "Test";
+	REQUIRE (kj["families"]["fusion"].value ("fictional", false));
+	part.erase ("fictional");
+	c.AddKit ("Test", kj);
+	std::string err;
+	REQUIRE (c.AddType ("Test", part, &err));
+	const kit::Type *t = c.Find ("Test/engine_fusion");
+	REQUIRE (t);
+	CHECK (t->fictional);
+	vdef::VesselDef d;
+	d.className = "FamilyFusion";
+	kit::Attach a;
+	REQUIRE (kit::AddPart (d, c, { "Test/engine_fusion", "", "", "engine" }, a, &err) == "engine");
+	tech::Set (d, tech::REAL);
+	std::vector<tech::Tip> tips = tech::FutureOnReal (d, c);
+	REQUIRE (tips.size () == 1);
+	CHECK (tips[0].text == "engine is Future tech on a Real ship");
+}
+
 // [r19] (hidden: timing) Rewire on a ship of 10 shape tubes, 5 with inside tanks, at Legacy and Future
 #include <chrono>
 TEST_CASE ("[r19] Rewire time with shapes", "[.r19-timing]")
