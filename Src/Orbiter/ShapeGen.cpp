@@ -2766,6 +2766,149 @@ namespace {
 		return true;
 	}
 
+	// ======================================================================================
+	// [regions] (design 19) a cabin and a solid motor inside a loft or a body of revolution; a lifting
+	// body's planform
+
+	/// "cabin": {from, to}, "solid": {from, to, burn} (loft, revolution), "liftingBody" (loft): canonical,
+	/// written only when given (a shape without them keeps its bytes and its name)
+	bool CanonRegions (const std::string &kind, const json &in, json &out, std::string *err)
+	{
+		auto fail = [&](const std::string &m) { if (err) *err = m; return false; };
+		const char *names[2] = { "cabin", "solid motor" };
+		for (int k = 0; k < 2; k++) {
+			const char *key = k ? "solid" : "cabin";
+			if (!in.contains (key) || in[key].is_null ()) continue;
+			const json &j = in[key];
+			if (!j.is_object () || !j.contains ("from") || !j.contains ("to")) return fail (std::string ("\"") + key + "\" needs {from, to}" + (k ? " (and burn)" : ""));
+			P q{ j, err };
+			double a = q.Num ("from", 0, -1e3, 1e3), b = q.Num ("to", 0, -1e3, 1e3);
+			double burn = k ? q.Num ("burn", 60.0, 0.5, 1000) : 0;   // [s] (60 s unless given)
+			if (!q.ok) return false;
+			if (b < a + 0.01) return fail (std::string ("the ") + names[k] + " must end at least 1 cm forward of where it starts");
+			json o = json::object ();
+			o["from"] = Rn (a, QL), o["to"] = Rn (b, QL);
+			if (k) o["burn"] = Rn (burn, 1e2);
+			out[key] = o;
+		}
+		if (out.contains ("cabin") && out.contains ("solid")) {
+			const json &c = out["cabin"], &s = out["solid"];
+			if (std::max (c["from"].get<double> (), s["from"].get<double> ()) < std::min (c["to"].get<double> (), s["to"].get<double> ())) return fail ("the cabin and the solid motor overlap");
+		}
+		if (kind == "revolution" && out.contains ("solid") && out.value ("hollow", false)) return fail ("a hollow shape cannot hold a solid motor");
+		if (kind == "loft" && in.contains ("liftingBody") && !in["liftingBody"].is_null ()) {
+			if (!in["liftingBody"].is_boolean ()) return fail ("\"liftingBody\" is not true or false");
+			if (in["liftingBody"].get<bool> ()) out["liftingBody"] = true;
+		}
+		return true;
+	}
+
+	/// The top-view planform of a loft's skin (its rings' widths along z, the skin's zones): area; span the
+	/// widest; the mean chord (1/S) int c(x)^2 dx; aspect span^2 / area; the quarter chord, at the mean
+	/// chord's station (one side's area centroid, as a wing's), placed on the whole planform's centroid line
+	std::optional<Planform> BodyPlanform (const Mesh &m)
+	{
+		std::map<double, std::array<double, 4>> rows;   // z -> xmin, xmax, ymin, ymax
+		for (const Group &g : m.groups) {
+			if (!(g.label == "skin" || g.label == "belly" || g.label == "nose" || g.label.rfind ("band", 0) == 0)) continue;
+			for (const Vertex &v : g.vtx) {
+				auto it = rows.find (v.p[2]);
+				if (it == rows.end ()) rows[v.p[2]] = { v.p[0], v.p[0], v.p[1], v.p[1] };
+				else {
+					auto &e = it->second;
+					e[0] = std::min (e[0], v.p[0]), e[1] = std::max (e[1], v.p[0]), e[2] = std::min (e[2], v.p[1]), e[3] = std::max (e[3], v.p[1]);
+				}
+			}
+		}
+		if (rows.size () < 2) return std::nullopt;
+		std::vector<double> z, x0, x1, ym;
+		for (const auto &kv : rows) z.push_back (kv.first), x0.push_back (kv.second[0]), x1.push_back (kv.second[1]), ym.push_back (0.5 * (kv.second[2] + kv.second[3]));
+		const size_t n = z.size ();
+		double area = 0, lo = 1e30, hi = -1e30;
+		for (size_t k = 0; k < n; k++) {
+			lo = std::min (lo, x0[k]), hi = std::max (hi, x1[k]);
+			if (k + 1 < n) area += 0.5 * ((x1[k] - x0[k]) + (x1[k + 1] - x0[k + 1])) * (z[k + 1] - z[k]);
+		}
+		if (area <= 1e-9 || hi - lo <= 1e-9) return std::nullopt;
+		// the chord at x (the skin between rings straight): its length, its leading (forward) and trailing ends
+		auto chord = [&](double x, double &le, double &te) {
+			double len = 0;
+			le = -1e30, te = 1e30;
+			for (size_t k = 0; k + 1 < n; k++) {
+				double t0 = 0, t1 = 1;
+				// x0 (t) <= x and x1 (t) >= x, both straight in t
+				auto clip = [&](double p, double q, bool below) {   // below: p + q t <= x, else p + q t >= x
+					double f = below ? x - p : p - x, s = below ? q : -q;   // s t <= f
+					if (std::fabs (s) < 1e-15) { if (f < 0) t1 = -1; return; }
+					if (s > 0) t1 = std::min (t1, f / s); else t0 = std::max (t0, f / s);
+				};
+				clip (x0[k], x0[k + 1] - x0[k], true);
+				clip (x1[k], x1[k + 1] - x1[k], false);
+				if (t1 <= t0) continue;
+				double dz = z[k + 1] - z[k];
+				len += (t1 - t0) * dz;
+				le = std::max (le, z[k] + t1 * dz), te = std::min (te, z[k] + t0 * dz);
+			}
+			return len;
+		};
+		const int N = 400;
+		const double dx = (hi - lo) / N;
+		double S = 0, Sx = 0, Sc2 = 0;
+		std::vector<double> cs (N);
+		for (int i = 0; i < N; i++) {
+			double x = lo + (i + 0.5) * dx, le, te;
+			cs[(size_t)i] = chord (x, le, te);
+			S += cs[(size_t)i] * dx, Sx += x * cs[(size_t)i] * dx, Sc2 += cs[(size_t)i] * cs[(size_t)i] * dx;
+		}
+		if (S <= 1e-9) return std::nullopt;
+		const double xc = Sx / S;
+		double Sh = 0, Shx = 0;   // (the side out from the centroid line)
+		for (int i = 0; i < N; i++) { double x = lo + (i + 0.5) * dx; if (x >= xc) Sh += cs[(size_t)i] * dx, Shx += x * cs[(size_t)i] * dx; }
+		const double xm = Sh > 0 ? Shx / Sh : xc;
+		double le, te;
+		if (chord (xm, le, te) <= 0) chord (xc, le, te);
+		const double cz = le - 0.25 * (le - te);
+		double cy = ym.front ();
+		for (size_t k = 0; k + 1 < n; k++) if (cz >= z[k] && cz <= z[k + 1]) { cy = ym[k] + (ym[k + 1] - ym[k]) * (cz - z[k]) / std::max (1e-12, z[k + 1] - z[k]); break; }
+		if (cz > z.back ()) cy = ym.back ();
+		Planform pf;
+		pf.area = Rn (area, 1e4);
+		pf.span = Rn (hi - lo, 1e4);
+		pf.mac = Rn (Sc2 / S, 1e4);
+		pf.aspect = Rn ((hi - lo) * (hi - lo) / area, 1e4);
+		pf.sweep = 0;
+		pf.cp = Rn3 (Vec3{ xc, cy, cz }, 1e4);
+		pf.normal = Vec3{ 0, 1, 0 };
+		return pf;
+	}
+
+	/// The regions of a made shape: in its stations (a loft's first to last section, a body's base to top),
+	/// a solid motor's volume the envelope's between its stations; a lifting body's planform
+	bool MakeRegions (const json &c, Result &r, std::string *err)
+	{
+		if (!c.contains ("cabin") && !c.contains ("solid") && !c.contains ("liftingBody")) return true;
+		double zlo = 1e30, zhi = -1e30;
+		if (r.kind == "loft") zlo = c["sections"].front ()["at"].get<double> (), zhi = c["sections"].back ()["at"].get<double> ();
+		for (const auto &a : r.areaAlong) zlo = std::min (zlo, a[0]), zhi = std::max (zhi, a[0]);
+		const char *names[2] = { "cabin", "solid motor" };
+		for (int k = 0; k < 2; k++) {
+			const char *key = k ? "solid" : "cabin";
+			if (!c.contains (key)) continue;
+			double a = c[key]["from"].get<double> (), b = c[key]["to"].get<double> ();
+			if (a < zlo - 1e-6 || b > zhi + 1e-6) {
+				if (err) *err = std::string ("the ") + names[k] + " (" + Fmt (a, 3) + " to " + Fmt (b, 3) + " m) runs outside the shape (" + Fmt (zlo, 3) + " to " + Fmt (zhi, 3) + " m)";
+				return false;
+			}
+			if (k) r.solid = Result::Solid{ a, b, Rn (VolumeBetween (r, a, b), 1e4) };
+			else r.cabin = std::array<double, 2>{ a, b };
+		}
+		if (c.value ("liftingBody", false)) {
+			r.body = BodyPlanform (r.mesh);
+			if (!r.body) { if (err) *err = "the lifting body has no planform"; return false; }
+		}
+		return true;
+	}
+
 } // namespace
 
 // =======================================================================
@@ -2826,9 +2969,9 @@ const Group *Mesh::Find (const std::string &label) const
 bool Canonical (const std::string &kind, const json &params, json &out, std::string *err)
 {
 	json in = params.is_object () ? params : json::object ();
-	if (kind == "loft") return CanonLoft (in, out, err);
+	if (kind == "loft") return CanonLoft (in, out, err) && CanonRegions (kind, in, out, err);           // [regions]
 	if (kind == "panel") return CanonPanel (in, out, err);
-	if (kind == "revolution") return CanonRevolution (in, out, err, false);
+	if (kind == "revolution") return CanonRevolution (in, out, err, false) && CanonRegions (kind, in, out, err);
 	if (kind == "fairing") return CanonRevolution (in, out, err, true);
 	if (kind == "plate") return CanonPlate (in, out, err);
 	if (err) *err = "no shape \"" + kind + "\" (loft, panel, revolution, fairing, plate)";
@@ -2869,6 +3012,7 @@ bool Generate (const std::string &kind, const json &params, Result &r, std::stri
 	else if (kind == "fairing") ok = MakeFairing (c, r, err);
 	else if (kind == "plate") ok = MakePlate (c, r, err);
 	if (!ok) return false;
+	if (!MakeRegions (c, r, err)) return false;   // [regions]
 	// the figures, rounded as a part file's
 	r.volume = Rn (r.volume, 1e4), r.area = Rn (r.area, 1e4), r.mass = Rn (r.mass, 10);
 	r.cg = Rn3 (r.cg, 1e4), r.inertia = Rn3 (r.inertia, 1e4);

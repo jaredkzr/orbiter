@@ -155,6 +155,11 @@ namespace shapegen {
 		std::vector<std::array<double, 2>> areaAlong; // [shape-edit] loft, revolution: (z, the envelope's cross-section area) at each ring
 		int copies = 1;                          // fairing: the petals (the mesh is one; petal k is turned k * 360 / copies about z)
 		int version = 1;                         // [v2] the generator version that made it (VersionOf the parameters)
+		// [regions] (design 19) inside regions of a loft or a body of revolution, and a lifting body's planform
+		std::optional<std::array<double, 2>> cabin; // (z0, z1): the cabin's stations ("cabin": {from, to})
+		struct Solid { double z0, z1, volume; };     // a solid motor's stations and the envelope's volume between them [m^3]
+		std::optional<Solid> solid;                  // ("solid": {from, to, burn})
+		std::optional<Planform> body;                // a loft flagged "liftingBody": its top-view planform
 
 		std::string MeshName () const { return "gen/" + kind + "-" + hash; }
 	};

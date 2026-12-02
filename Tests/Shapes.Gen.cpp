@@ -987,3 +987,130 @@ TEST_CASE ("[v2] points added and taken off every section; versions", "[v2]")
 	CHECK (Generate ("loft", t, r, &err, 1));
 	CHECK (r.version == 1);
 }
+
+// =======================================================================
+// [regions] design 19 (task 2.2): a cabin and a solid motor inside a loft or a body of revolution; a lifting
+// body's planform
+
+TEST_CASE ("[v2] a solid region's volume equals VolumeBetween", "[v2]")
+{
+	// a 3.0 m tube (both ends fitted, 6 m long; 64 sides) with a solid motor from 1 to 5 m
+	json p = Starter ("loft", "tube");
+	Result plain = Gen ("loft", p);
+	CHECK_FALSE (plain.solid);
+	p["solid"] = json{ { "from", 1.0 }, { "to", 5.0 }, { "burn", 40 } };
+	Result r = Gen ("loft", p);
+	REQUIRE (r.solid);
+	CHECK (r.solid->z0 == 1.0);
+	CHECK (r.solid->z1 == 5.0);
+	CHECK_THAT (r.solid->volume, WithinRel (VolumeBetween (r, 1.0, 5.0), 0.001));
+	const double poly = 64 / 2.0 * 1.5 * 1.5 * std::sin (2 * PI / 64);   // (the 64-sided section)
+	CHECK_THAT (r.solid->volume, WithinRel (poly * 4.0, 0.001));
+	CHECK (r.params["solid"]["burn"].get<double> () == 40.0);
+	CHECK (r.mesh.Text () == plain.mesh.Text ());    // (a region is inside: the hull's mesh is the same)
+	CHECK (r.hash != plain.hash);
+	// a body of revolution (the 3.0 m ogive nose cone) and a freeform loft
+	json o = Starter ("revolution", "ogive");
+	o["solid"] = json{ { "from", 0.5 }, { "to", 3.0 } };
+	Result ro = Gen ("revolution", o);
+	REQUIRE (ro.solid);
+	CHECK_THAT (ro.solid->volume, WithinRel (VolumeBetween (ro, 0.5, 3.0), 0.001));
+	CHECK (ro.params["solid"]["burn"].get<double> () > 0);   // (a default burn time)
+	json f{ { "sections", { Example (0), Example (3), Example (6) } }, { "aft", { { "end", "flat" } } }, { "fwd", { { "end", "point" } } }, { "solid", { { "from", 0.5 }, { "to", 4.0 }, { "burn", 25.5 } } } };
+	Result rf = Gen ("loft", f);
+	REQUIRE (rf.solid);
+	CHECK_THAT (rf.solid->volume, WithinRel (VolumeBetween (rf, 0.5, 4.0), 0.001));
+	CHECK (rf.solid->volume > 0.5);
+	// refused with a reason: backwards, outside the shape, no burn time, in a hollow shape
+	Result x;
+	std::string err;
+	for (const json &bad : { json{ { "from", 5.0 }, { "to", 1.0 } }, json{ { "from", -1.0 }, { "to", 3.0 } }, json{ { "from", 1.0 }, { "to", 7.0 } }, json{ { "from", 1.0 }, { "to", 3.0 }, { "burn", 0 } } }) {
+		json q = Starter ("loft", "tube");
+		q["solid"] = bad;
+		err.clear ();
+		INFO (bad.dump ());
+		CHECK_FALSE (Generate ("loft", q, x, &err));
+		CHECK (!err.empty ());
+	}
+	json h = Starter ("revolution", "adapter");
+	h["solid"] = json{ { "from", 0.2 }, { "to", 1.2 } };
+	err.clear ();
+	CHECK_FALSE (Generate ("revolution", h, x, &err));
+	CHECK (!err.empty ());
+}
+
+TEST_CASE ("[v2] a cabin region is reported", "[v2]")
+{
+	json p = Starter ("loft", "body");
+	Result plain = Gen ("loft", p);
+	CHECK_FALSE (plain.cabin);
+	p["cabin"] = json{ { "from", 9.0 }, { "to", 12.0 } };
+	Result r = Gen ("loft", p);
+	REQUIRE (r.cabin);
+	CHECK ((*r.cabin)[0] == 9.0);
+	CHECK ((*r.cabin)[1] == 12.0);
+	CHECK (r.params["cabin"] == json ({ { "from", 9.0 }, { "to", 12.0 } }));
+	CHECK (r.mesh.Text () == plain.mesh.Text ());
+	CHECK (r.hash != plain.hash);
+	CHECK_FALSE (r.solid);
+	// the canonical parameters make it again; a body of revolution too; a freeform loft
+	Result c = Gen ("loft", r.params);
+	CHECK (c.params == r.params);
+	REQUIRE (c.cabin);
+	json o = Starter ("revolution", "dome");
+	o["cabin"] = json{ { "from", 0.1 }, { "to", 0.6 } };
+	REQUIRE (Gen ("revolution", o).cabin);
+	json f{ { "sections", { Example (0), Example (3) } }, { "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } }, { "cabin", { { "from", 1.0 }, { "to", 2.5 } } } };
+	REQUIRE (Gen ("loft", f).cabin);
+	// a cabin and a solid motor in the same place, a cabin outside the shape: refused
+	Result x;
+	std::string err;
+	json both = p;
+	both["solid"] = json{ { "from", 2.0 }, { "to", 10.0 } };
+	CHECK_FALSE (Generate ("loft", both, x, &err));
+	CHECK (err.find ("overlap") != std::string::npos);
+	both["solid"] = json{ { "from", 2.0 }, { "to", 8.0 } };
+	REQUIRE (Generate ("loft", both, x, &err));
+	CHECK (x.cabin);
+	CHECK (x.solid);
+	json out = p;
+	out["cabin"] = json{ { "from", 12.0 }, { "to", 14.0 } };
+	err.clear ();
+	CHECK_FALSE (Generate ("loft", out, x, &err));
+	CHECK (!err.empty ());
+}
+
+TEST_CASE ("[v2] a lifting body's planform", "[v2]")
+{
+	// a 10 m x 4 m flat box (0.5 m thick), as superellipse (squarest) and freeform sections; the nose at +z
+	json box{ { "sections", { Sec (0, 4, 0.5, 8), Sec (10, 4, 0.5, 8) } }, { "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } };
+	json fbox{ { "sections", { PtSec (0, { { 0, 0.25 }, { 2, 0.25 }, { 2, -0.25 }, { 0, -0.25 } }, 0.0, { 1, 2 }), PtSec (10, { { 0, 0.25 }, { 2, 0.25 }, { 2, -0.25 }, { 0, -0.25 } }, 0.0, { 1, 2 }) } },
+		{ "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } } };
+	for (json p : { box, fbox }) {
+		INFO (p.dump ());
+		CHECK_FALSE (Gen ("loft", p).body);
+		p["liftingBody"] = true;
+		Result r = Gen ("loft", p);
+		REQUIRE (r.body);
+		const Planform &b = *r.body;
+		CHECK_THAT (b.area, WithinRel (40.0, 0.01));
+		CHECK_THAT (b.span, WithinRel (4.0, 0.01));
+		CHECK_THAT (b.mac, WithinRel (10.0, 0.01));
+		CHECK_THAT (b.aspect, WithinRel (16.0 / 40.0, 0.02));
+		CHECK_THAT (b.cp[2], WithinAbs (10.0 - 2.5, 0.05));
+		CHECK_THAT (b.cp[0], WithinAbs (0.0, 1e-6));
+		CHECK_THAT (b.normal[1], WithinAbs (1.0, 1e-12));
+		CHECK (r.params["liftingBody"] == true);
+	}
+	// a tapered body (a delta in plan): its centroid aft of the middle, its quarter chord there
+	json d{ { "sections", { Sec (0, 4, 0.5, 8), Sec (10, 0.4, 0.3, 8) } }, { "aft", { { "end", "flat" } } }, { "fwd", { { "end", "flat" } } }, { "liftingBody", true } };
+	Result t = Gen ("loft", d);
+	REQUIRE (t.body);
+	CHECK_THAT (t.body->area, WithinRel (10 * (4 + 0.4) / 2, 0.02));
+	CHECK (t.body->cp[2] > 3.0);
+	CHECK (t.body->cp[2] < 7.5);
+	// the v1 starters keep their bytes without the key (the goldens); false is not written
+	json q = Starter ("loft", "body");
+	q["liftingBody"] = false;
+	CHECK (Gen ("loft", q).hash == Gen ("loft", Starter ("loft", "body")).hash);
+}

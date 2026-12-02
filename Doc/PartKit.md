@@ -333,6 +333,30 @@ kit's circle, its points spaced evenly round it.
   `Generate (..., version)` refuses parameters that need a newer version than
   the one asked for; `Result::version` says which made it.
 
+### Regions inside a shape and a lifting body (design 19)
+
+A loft or a body of revolution may carry, besides its form (each at most once;
+written into the canonical parameters only when given, so a shape without them
+keeps its bytes and its name, and one with them is named anew while its mesh
+stays the same):
+
+| key | meaning | gives (`shapegen::Result`) |
+|---|---|---|
+| `cabin: {from, to}` | the stations (z, the part's frame) of an inside cabin | `cabin`: (z0, z1) |
+| `solid: {from, to, burn}` | a solid motor inside between two stations; `burn` [60 s] its burn time (0.5 .. 1000 s) | `solid`: {z0, z1, volume}, the volume the envelope's between them (`VolumeBetween`) |
+| `liftingBody: true` (loft only) | the loft is a lifting body | `body`: its top-view planform |
+
+Refused with a reason: a region that ends less than 1 cm forward of its
+start, one outside the shape (a loft's first to last section, a body's base
+to top), a cabin and a solid motor that overlap, a solid motor in a hollow
+body. The lifting body's planform is the skin's (its rings' widths along z):
+area, span (the widest), mean chord (1/S) int c(x)^2 dx, aspect span^2 / area,
+sweep not given (0), lift normal +y, and the centre of pressure at the quarter
+chord of the chord at one side's area centroid (as a wing's mean chord), on
+the planform's centre line, at the body's mid height there. The numbers the
+regions make (propellant, thrust, the cockpit camera, body lift) come from
+the later tasks that read them.
+
 ## Command and utility parts: further keys
 
 | key | where | meaning |
