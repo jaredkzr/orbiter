@@ -357,6 +357,36 @@ the planform's centre line, at the body's mid height there. The numbers the
 regions make (propellant, thrust, the cockpit camera, body lift) come from
 the later tasks that read them.
 
+## Tech levels (design 19)
+
+A ship's tech level is the editor key `"creator": {"tech": "real"}` (or
+`"future"`) in its definition: kept by the reader, ignored by the runtime
+(`Src/Orbiter/Creator/Tech.h`: `tech::Of`, `tech::Set`). A ship without it is
+**Legacy**: today's rules and numbers, unchanged; every ship made before tech
+levels is Legacy, and opening and saving one writes no `creator` key (tested
+against goldens of the Kit test ships and DGDef: `Tests/Kit/Golden19/`).
+
+Real and Future take their defaults from `Parts/Stock/tech.json`
+(`{"real": {...}, "future": {...}}`; Legacy is not in it):
+
+| key | meaning |
+|---|---|
+| `areal: {light, tiles, heavy}` | the build classes' areal masses [kg/m2] (Legacy: the shape generator's 12, 21, 35) |
+| `families: {<family>: {thrust, ispVac, ispSl, twr}}` | over kit.json's families (`tech::Family`) [N, s, s, thrust/weight] |
+| `first: [...]` | the engine families the bin offers first |
+| `maxTemp: {light, tiles, heavy}` | the build classes' heat limits [K] |
+| `gear: {springPerKg, dampPerKg}` | gear sizing from the ship's mass |
+
+The engine families hold the calibration ships' numbers: Real the stock
+Atlantis's (hydrogen: the SSME, 2 170 732 N at Isp 453 s vacuum, 363 s at sea
+level; its OMS 26 700 N at 316 s and RCS 7 740 N are noted for later tasks),
+Future the stock Delta-glider's (fusion: 160 kN at 40 km/s, 4079 s). The
+areal masses, heat limits and gear sizing are a **first guess**: design 19's
+Task 5.3 tunes them so that the calibration ships land within 10 %. The
+file's `note` says the same. Propellant densities are kit.json's at every
+level. The kit model reads the families and densities through `tech::` for
+the ship's level, so a Legacy ship gets exactly the kit's values.
+
 ## Command and utility parts: further keys
 
 | key | where | meaning |

@@ -7,6 +7,7 @@
 // SetShape (KitModel.cpp) changes a shape's parameters. Pure: no session.
 
 #include "Kit.h"
+#include "Tech.h" // [r19]
 #include "Model.h" // [impl17] (ReplaceDef)
 #include "ShapeGen.h"
 #include <cmath>
@@ -274,7 +275,7 @@ double ShapeTankMass (const vdef::VesselDef &def, const Catalogue &cat, const st
 	if (!k.contains ("inside") || !k["inside"].contains ("tank")) return 0;
 	const json &t = k["inside"]["tank"];
 	return ShapeVolumeBetween (k.value ("shape", std::string ()), k.value ("params", json::object ()), t.value ("from", 0.0), t.value ("to", 0.0))
-		* t.value ("fill", 0.85) * cat.Density ("Stock", t.value ("propellant", std::string ("kerosene")));
+		* t.value ("fill", 0.85) * tech::Density (tech::Of (def), cat, "Stock", t.value ("propellant", std::string ("kerosene"))); // [r19]
 }
 
 } // namespace kit

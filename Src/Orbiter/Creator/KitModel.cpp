@@ -9,6 +9,7 @@
 #include "Model.h" // [impl17] (ReplaceDef)
 #include "CockpitModel.h" // [cockpit] (a pod's default panel)
 #include "PartsAero.h" // [shape-edit]
+#include "Tech.h" // [r19]
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -413,6 +414,7 @@ namespace {
 	Derived Derive (const VesselDef &def, const Catalogue &cat, const json &old)
 	{
 		Derived D;
+		const tech::Level lvl = tech::Of (def);   // [r19] (Legacy: the kit's values, as before)
 		std::vector<KitPart> kps;
 		for (const Part &p : def.parts) {
 			const Part &d = vdef::DataOf (def, p);
@@ -480,7 +482,7 @@ namespace {
 			if (mk.contains ("tank") && kp.e.contains ("volumes") && Num (kp.e["volumes"], "tank") > 0) {
 				std::string kind = PropellantOf (kp);
 				double fill = Num (mk["tank"], "fill", 1.0);
-				double m = Num (kp.e["volumes"], "tank") * fill * cat.Density (kp.t->kit, kind);
+				double m = Num (kp.e["volumes"], "tank") * fill * tech::Density (lvl, cat, kp.t->kit, kind); // [r19]
 				std::string key = kind == "solid" ? "solid:" + kp.p->id : kind == "attitude" ? "attitude:" + island (kp.p->id) : kind + ":" + kp.p->id;
 				give (key, kind, m, kp.p->id);
 			}
@@ -496,7 +498,7 @@ namespace {
 			double vol = ShapeVolumeBetween (Str (k, "shape"), k.value ("params", json::object ()), Num (tk, "from"), Num (tk, "to"));
 			std::string kind = Str (tk, "propellant");
 			if (kind.empty ()) kind = "kerosene";
-			double m = vol * Num (tk, "fill", 0.85) * cat.Density ("Stock", kind);
+			double m = vol * Num (tk, "fill", 0.85) * tech::Density (lvl, cat, "Stock", kind); // [r19]
 			if (m > 0) give (kind == "solid" ? "solid:" + sp.id : kind == "attitude" ? "attitude:" + island (sp.id) : kind + ":" + sp.id, kind, m, sp.id);
 		}
 		std::map<std::string, std::string> storeId; // key -> id
@@ -587,7 +589,7 @@ namespace {
 				if (!kp.e.contains ("thrusters") || !kp.e["thrusters"].is_array ()) continue;
 				const json &mk = makes (kp);
 				const json &mt = mk.value ("thruster", json::object ());
-				json fam = cat.Family (*kp.t, kp.e);
+				json fam = tech::Family (lvl, cat, *kp.t, kp.e); // [r19] (a Real or Future ship: the profile's numbers over the kit's)
 				int nMain = 0;
 				for (const json &te : kp.e["thrusters"]) if (Str (te, "group") != "rcs") nMain++;
 				for (const json &te : kp.e["thrusters"]) {

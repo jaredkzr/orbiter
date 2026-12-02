@@ -22,6 +22,7 @@
 #include "Creator/CockpitModel.h" // [cockpit]
 #include "Creator/GuideModel.h" // [guided]
 #include "Creator/StageModel.h" // [impl16]
+#include "Creator/Tech.h" // [r19]
 #include "VesselDefCockpit.h" // [cockpit]
 #include "ShapeGen.h"
 #include <cmath>
@@ -1826,4 +1827,75 @@ TEST_CASE ("[r19] an old ship opened and saved is unchanged", "[r19]")
 		CHECK (text == ss.str ());
 		CHECK (text.find ("\"creator\"") == std::string::npos);
 	}
+}
+
+TEST_CASE ("[r19] a ship with no tech key is Legacy", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	// every old ship: no creator.tech, Legacy
+	for (const OldShip &s : OLD_SHIPS) {
+		INFO (s.name);
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/" + s.file, d, f));
+		CHECK_FALSE (d.extra.contains ("creator"));
+		CHECK (tech::Of (d) == tech::LEGACY);
+	}
+	// set, read back, written and read again; Legacy erases the key (and an empty creator bag)
+	vdef::VesselDef d = Pilot ();
+	tech::Set (d, tech::FUTURE);
+	CHECK (tech::Of (d) == tech::FUTURE);
+	CHECK (d.extra["creator"]["tech"] == "future");
+	vdef::VesselDef back;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::Parse (vdef::Write (d), back, f));
+	CHECK (tech::Of (back) == tech::FUTURE);
+	tech::Set (d, tech::REAL);
+	CHECK (tech::Of (d) == tech::REAL);
+	d.extra["creator"]["other"] = 1;          // (another editor key in the bag stays)
+	tech::Set (d, tech::LEGACY);
+	CHECK (tech::Of (d) == tech::LEGACY);
+	CHECK_FALSE (d.extra["creator"].contains ("tech"));
+	CHECK (d.extra["creator"]["other"] == 1);
+	d.extra["creator"].erase ("other");
+	tech::Set (d, tech::FUTURE);
+	tech::Set (d, tech::LEGACY);
+	CHECK_FALSE (d.extra.contains ("creator"));
+	CHECK (vdef::Write (d) == vdef::Write (Pilot ()));
+	d.extra["creator"] = json{ { "tech", "steampunk" } };   // (a word it does not know: Legacy)
+	CHECK (tech::Of (d) == tech::LEGACY);
+	// the profiles: none for Legacy (today's code paths); Real and Future from Parts/Stock/tech.json
+	CHECK (tech::Profile (tech::LEGACY) == nullptr);
+	const json *r = tech::Profile (tech::REAL), *fu = tech::Profile (tech::FUTURE);
+	REQUIRE (r);
+	REQUIRE (fu);
+	for (const json *p : { r, fu })
+		for (const char *k : { "areal", "families", "first", "maxTemp", "gear" }) { INFO (k); CHECK (p->contains (k)); }
+	CHECK ((*r)["first"] == json ({ "hydrogen", "kerosene", "solid" }));
+	CHECK ((*fu)["first"] == json ({ "fusion" }));
+	// the calibration ships' engines (the plan's Global Constraints): Atlantis's SSME (Real), the DG's main (Future)
+	CHECK ((*r)["families"]["hydrogen"]["thrust"].get<double> () == 2170732);
+	CHECK ((*r)["families"]["hydrogen"]["ispVac"].get<double> () == 453);
+	CHECK ((*r)["families"]["hydrogen"]["ispSl"].get<double> () == 363);
+	CHECK ((*fu)["families"]["fusion"]["thrust"].get<double> () == 160000);
+	CHECK_THAT ((*fu)["families"]["fusion"]["ispVac"].get<double> () * 9.80665, WithinAbs (40000, 10));
+	// areal masses: Legacy the generator's builds (today's); Real and Future the profile's
+	for (const shapegen::Build &b : shapegen::BUILDS) {
+		CHECK (tech::Areal (tech::LEGACY, b.name) == b.areal);
+		CHECK (tech::Areal (tech::REAL, b.name) == (*r)["areal"][b.name].get<double> ());
+		CHECK (tech::Areal (tech::FUTURE, b.name) == (*fu)["areal"][b.name].get<double> ());
+	}
+	// an engine family: the kit's on a Legacy ship, the profile's numbers over it on Real and Future
+	const kit::Catalogue &c = Installed19 ();
+	const kit::Type *eng = nullptr;
+	for (const kit::Type &t : c.Types ()) if (t.family == "hydrogen") { eng = &t; break; }
+	REQUIRE (eng);
+	json e0 = eng->sizes.empty () ? json::object () : c.Entry (*eng, eng->sizes.front ().id, "");
+	CHECK (tech::Family (tech::LEGACY, c, *eng, e0) == c.Family (*eng, e0));
+	json fr = tech::Family (tech::REAL, c, *eng, e0);
+	CHECK (fr["ispVac"].get<double> () == 453);
+	CHECK (fr["propellant"] == "hydrogen");   // (the kit's other values kept)
+	CHECK (tech::Density (tech::REAL, c, "Stock", "hydrogen") == c.Density ("Stock", "hydrogen"));
+	CHECK (tech::MaxTemp (tech::LEGACY, "tiles") == 0);
+	CHECK (tech::MaxTemp (tech::REAL, "tiles") > 1000);
 }
