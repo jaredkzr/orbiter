@@ -833,10 +833,7 @@ bool Save ()
 	if (h.doc.readOnly) { Status ("An example ship: duplicate it to change it", true); return false; }
 	kit::BeforeSave (); // [catalogue] (the kit's values copied into the ship)
 	if (!stages::Active ().empty ()) { // [stages] a member's definition in hand: it and every other written (the ship's picture kept)
-		std::string err;
-		if (h.doc.Dirty () && !h.doc.SaveChecked (err)) { Status (err, true); h.openChecks = true; return false; } // [B1] (an error: not written)
-		generic_vessel::SetDefOverride (h.doc.path, "");
-		if (!stages::SaveOthers ()) return false;
+		if (!stages::SaveStack (false)) return false; // [B1] (every changed definition checked before any is written)
 		Status ("Saved " + h.doc.path + " and the ship's other definitions");
 		return true;
 	}
@@ -844,10 +841,9 @@ bool Save ()
 		h.doc.def.meta.thumbnail = PICTURE;
 		Edited ();
 	}
-	std::string err;
-	if (!h.doc.SaveChecked (err)) { Status (err, true); h.openChecks = true; return false; } // [B1] (an error: the file kept, the work in the draft)
-	generic_vessel::SetDefOverride (h.doc.path, "");
-	if (!stages::SaveOthers ()) return false; // [stages] (every member's definition)
+	// [B1] the ship's definition and every changed member's, checked before any is written (an error: none
+	// written, the work in the drafts, "Not saved: ...", the checks list open)
+	if (!stages::SaveStack (true)) return false;
 	Last () = h.cls;
 	Status ("Saved " + h.doc.path);
 	TakePicture (true);

@@ -247,16 +247,41 @@ bool Document::Save (std::string &err)
 bool Document::SaveChecked (std::string &err)
 {
 	if (readOnly) { err = "an example ship: duplicate it to change it"; return false; }
-	VesselDef d;
-	std::vector<vdef::Finding> f;
-	std::string e = vdef::Parse (current, d, f) ? FirstError (d) : FirstError (f); // (read back with an error: the reader's)
-	if (e.empty () && !vdef::Parse (current, d, f)) e = "its file cannot be read back";
+	std::string e = Problem ();
 	if (!e.empty ()) {
 		WriteDraft (); // (the work kept: Restore offers it when the ship is opened again)
 		err = "Not saved: " + e;
 		return false;
 	}
 	return Save (err);
+}
+
+std::string Document::Problem () const
+{
+	VesselDef d;
+	std::vector<vdef::Finding> f;
+	if (!vdef::Parse (current, d, f)) { std::string e = FirstError (f); return e.empty () ? std::string ("its file cannot be read back") : e; } // (the reader's)
+	return FirstError (d);
+}
+
+bool SaveAll (const std::vector<std::pair<std::string, Document *>> &docs, std::string &err, bool forceFirst)
+{
+	std::vector<std::pair<std::string, Document *>> out; // (what would be written)
+	for (size_t i = 0; i < docs.size (); i++) {
+		Document *d = docs[i].second;
+		if (!d || d->readOnly || ((i > 0 || !forceFirst) && !d->Dirty ())) continue;
+		out.push_back (docs[i]);
+	}
+	for (const auto &x : out) {
+		std::string e = x.second->Problem ();
+		if (e.empty ()) continue;
+		for (const auto &y : out) y.second->KeepDraft (); // (none written: every one's work kept)
+		err = "Not saved: " + (x.first.empty () ? std::string () : x.first + ": ") + e;
+		return false;
+	}
+	for (const auto &x : out)
+		if (!x.second->Save (err)) { err = (x.first.empty () ? std::string () : x.first + ": ") + err; return false; }
+	return true;
 }
 
 std::string FirstError (const VesselDef &def)

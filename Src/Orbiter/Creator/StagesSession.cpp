@@ -300,6 +300,30 @@ bool SaveOthers ()
 	return true;
 }
 
+bool SaveStack (bool forceActive)
+{
+	State &s = S();
+	Hangar &h = H();
+	std::vector<std::pair<std::string, Document *>> docs;
+	bool staged = s.entries.size () > 1;
+	docs.push_back ({ staged && s.active >= 0 && s.active < (int)s.entries.size () ? s.entries[s.active].cls : std::string (), &h.doc });
+	for (size_t i = 0; i < s.entries.size (); i++) {
+		if ((int)i == s.active) continue;
+		if (Document *d = DocAt ((int)i)) docs.push_back ({ s.entries[i].cls, d });
+	}
+	std::vector<bool> was;
+	for (const auto &x : docs) was.push_back (x.second->Dirty () || (forceActive && x.second == &h.doc));
+	std::string err;
+	if (!SaveAll (docs, err, forceActive)) { Status (err, true); h.openChecks = true; return false; }
+	for (size_t i = 0; i < docs.size (); i++) {
+		if (!was[i]) continue;
+		generic_vessel::SetDefOverride (docs[i].second->path, "");
+		if (i > 0) LOGOUT ("Creator: saved %s", docs[i].second->path.c_str());
+	}
+	LogTree ("saved");
+	return true;
+}
+
 Document *DocOf (const std::string &cls) { return DocAt (cls.empty () ? 0 : IndexOf (cls)); }
 
 // =======================================================================

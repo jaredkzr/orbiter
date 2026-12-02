@@ -1,0 +1,37 @@
+# [B1] fix round 2: a staged ship's definitions are saved together or not at all. The two-stage test ship
+# (Tests/Creator/CreatorStages: the ship and its first stage, class CreatorStages/S1), both changed, the first
+# stage given an error (a test hook: an airfoil naming no part): Save is refused naming the member, neither
+# vessel.def is written, both drafts hold the edits; put right, both are saved and the drafts go.
+timeout 60
+waitfor @hangar.save
+wait 60
+lua function slurp (p) local f = io.open (p, "rb"); if not f then return nil end local t = f:read ("*a"); f:close (); return t end
+lua A, B = "TestVessels/CreatorStages/vessel.def", "TestVessels/CreatorStages/S1/vessel.def"
+lua a0, b0 = slurp (A), slurp (B)
+lua check ("both files there", a0 ~= nil and b0 ~= nil, "missing")
+lua check ("the ship changed", creator.test_hook ("touch"), "no hook")
+lua check ("the first stage changed", creator.test_hook ("touch:CreatorStages/S1"), "no hook")
+lua check ("the first stage given an error", creator.test_hook ("orphan_airfoil:CreatorStages/S1"), "no hook")
+wait 30
+keydown Left Ctrl
+key S
+keyup Left Ctrl
+wait 30
+lua check ("Save refused, the member named", creator.status ():find ("Not saved: CreatorStages/S1: ", 1, true) == 1, creator.status ())
+lua check ("the ship's file not written", slurp (A) == a0, "written")
+lua check ("the first stage's file not written", slurp (B) == b0, "written")
+lua local d = slurp ("TestVessels/CreatorStages/draft.def"); check ("the ship's work in its draft", d ~= nil and d ~= a0, "no draft")
+lua local d = slurp ("TestVessels/CreatorStages/S1/draft.def"); check ("the first stage's work in its draft", d ~= nil and d:find ('"ghost"', 1, true) ~= nil, "no draft with the edit")
+waitfor @hangar.check.0
+lua check ("the checks list open", true, "open")
+lua check ("put right", creator.test_hook ("drop_orphans:CreatorStages/S1"), "no hook")
+wait 30
+keydown Left Ctrl
+key S
+keyup Left Ctrl
+wait 30
+lua check ("put right: saved", creator.status ():find ("Saved", 1, true) == 1, creator.status ())
+lua local t = slurp (A); check ("the ship's file written", t ~= nil and t ~= a0, "not written")
+lua local t = slurp (B); check ("the first stage's file written", t ~= nil and t ~= b0 and t:find ('"ghost"', 1, true) == nil, "not written")
+lua check ("no drafts left", slurp ("TestVessels/CreatorStages/draft.def") == nil and slurp ("TestVessels/CreatorStages/S1/draft.def") == nil, "a draft left")
+exit

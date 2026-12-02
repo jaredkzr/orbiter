@@ -559,3 +559,46 @@ TEST_CASE ("Save refuses a definition with an error, keeping the work as the dra
 	CHECK (vdef::Write (a2.def) == viaChecked);
 	fs::remove_all ("Creator.Model.b1");
 }
+
+// [B1] fix round 2: a staged ship's definitions saved as one - an error in any member: none written (the stack on
+// disk stays as it was), every changed one's work in its draft, the member named; put right, all saved
+TEST_CASE ("a stack's definitions are saved together or not at all", "[b1]")
+{
+	namespace fs = std::filesystem;
+	std::string root = "Creator.Model.b1stack", pa = root + "/Ship/vessel.def", pb = root + "/Ship/S1/vessel.def";
+	fs::remove_all (root);
+	fs::create_directories (root + "/Ship/S1");
+	{ std::ofstream o (pa); o << vdef::Write (Load ("ShuttlePBDef")); }
+	{ std::ofstream o (pb); o << vdef::Write (Load ("ShuttlePBDef")); }
+	const std::string a0 = Slurp (pa), b0 = Slurp (pb);
+	Document A, B;
+	std::string err;
+	REQUIRE (A.Load (pa, err));
+	REQUIRE (B.Load (pb, err));
+	A.def.parts[0].mass += 10; REQUIRE (A.Commit ());
+	B.def.parts[0].mass += 20; REQUIRE (B.Commit ());
+	vdef::Airfoil g = B.def.aero.airfoils.empty () ? vdef::Airfoil () : B.def.aero.airfoils[0];
+	g.id = "ghost", g.part = "ghost";
+	B.def.aero.airfoils.push_back (g);
+	REQUIRE (B.Commit ());
+	std::vector<std::pair<std::string, Document *>> docs{ { "Ship", &A }, { "Ship/S1", &B } };
+	CHECK_FALSE (SaveAll (docs, err));
+	CHECK (err.rfind ("Not saved: Ship/S1: ", 0) == 0);
+	CHECK (Slurp (pa) == a0); // (neither written)
+	CHECK (Slurp (pb) == b0);
+	REQUIRE (fs::exists (root + "/Ship/draft.def"));
+	REQUIRE (fs::exists (root + "/Ship/S1/draft.def"));
+	CHECK (Slurp (root + "/Ship/draft.def") == A.Text ());
+	CHECK (Slurp (root + "/Ship/S1/draft.def") == B.Text ());
+	// put right: both saved, the drafts gone
+	B.def.aero.airfoils.pop_back ();
+	REQUIRE (B.Commit ());
+	CHECK (SaveAll (docs, err));
+	CHECK (Slurp (pa) == A.Text ());
+	CHECK (Slurp (pb) == B.Text ());
+	CHECK (Slurp (pa) != a0);
+	CHECK (Slurp (pb) != b0);
+	CHECK_FALSE (fs::exists (root + "/Ship/draft.def"));
+	CHECK_FALSE (fs::exists (root + "/Ship/S1/draft.def"));
+	fs::remove_all (root);
+}

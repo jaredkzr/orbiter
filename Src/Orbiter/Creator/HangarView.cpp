@@ -1067,18 +1067,21 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		return true;
 	}
 	if (!strcmp (name, "hidden_count")) { *value = build::HiddenCount (); return true; } // [gizmo19]
-	if (!strcmp (name, "test:orphan_airfoil") && uianchor::Enabled ()) { // [B1] (tests only: an airfoil naming no part, one edit)
-		vdef::Airfoil a = H().doc.def.aero.airfoils.empty () ? vdef::Airfoil () : H().doc.def.aero.airfoils[0];
-		a.id = "ghost", a.part = "ghost";
-		H().doc.def.aero.airfoils.push_back (a);
-		Edited ();
-		*value = 1;
-		return true;
-	}
-	if (!strcmp (name, "test:drop_orphans") && uianchor::Enabled ()) { // [B1] (tests only: put right again, one edit)
-		auto &af = H().doc.def.aero.airfoils;
-		af.erase (std::remove_if (af.begin (), af.end (), [](const vdef::Airfoil &x) { return x.part == "ghost"; }), af.end ());
-		Edited ();
+	if (!strncmp (name, "test:", 5) && uianchor::Enabled ()) { // [B1] (tests only) test:<what>[:<member class>], one edit
+		std::string w = name + 5, cls;
+		size_t k = w.find (':');
+		if (k != std::string::npos) cls = w.substr (k + 1), w = w.substr (0, k);
+		Document *d = cls.empty () ? &H().doc : stages::DocOf (cls);
+		if (!d) return false;
+		auto &af = d->def.aero.airfoils;
+		if (w == "orphan_airfoil") { // (an airfoil naming no part)
+			vdef::Airfoil a = af.empty () ? vdef::Airfoil () : af[0];
+			a.id = "ghost", a.part = "ghost";
+			af.push_back (a);
+		} else if (w == "drop_orphans") af.erase (std::remove_if (af.begin (), af.end (), [](const vdef::Airfoil &x) { return x.part == "ghost"; }), af.end ());
+		else if (w == "touch") { if (d->def.parts.empty ()) return false; d->def.parts[0].mass += 1; } // (a valid change)
+		else return false;
+		if (d == &H().doc) Edited (); else d->Commit ();
 		*value = 1;
 		return true;
 	}
