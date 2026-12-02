@@ -2474,6 +2474,16 @@ namespace {
 			std::vector<P2> o = OutlineOf (v.p, v.w, mirror, M);
 			std::vector<Vec3> ring ((size_t)M);
 			for (int i = 0; i < M; i++) { const P2 &q = o[(size_t)ringIndex (i) % o.size ()]; ring[(size_t)i] = Vec3{ q[0], v.ra + q[1], z }; }
+			// at a fitted end's lip the skin is the kit's circle (the curve through a few points on it falls
+			// inside it between them): each sample put on the circle, out from the spine
+			for (int e = 0; e < 2; e++) {
+				if (L.ends[e].end != "ring" || std::fabs (z - zs[e ? ns - 1 : 0]) > 1e-3) continue;
+				const double R = L.ends[e].fit / 2;
+				for (Vec3 &a : ring) {
+					double dx = a[0], dy = a[1] - v.ra, d = std::hypot (dx, dy);
+					if (d > 1e-12) a[0] = dx / d * R, a[1] = v.ra + dy / d * R;
+				}
+			}
 			return ring;
 		};
 

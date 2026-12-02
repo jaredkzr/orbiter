@@ -856,6 +856,34 @@ TEST_CASE ("[v2] a sharp point stays a corner", "[v2]")
 	CHECK (apart > 30);
 }
 
+TEST_CASE ("[v2] a fitted end's skin meets the kit's ring with few points", "[v2]")
+{
+	// (4 points a half: the curve through the six points on the circle falls 2.6 % inside it between them)
+	for (bool mirror : { true, false }) {
+		json p = mirror
+			? json{ { "sections", { Example (0), Example (3) } }, { "aft", { { "end", "ring" }, { "fit", 3.0 } } }, { "fwd", { { "end", "ring" }, { "fit", 2.0 } } } }
+			: json{ { "mirror", false }, { "sections", { PtSec (0, { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } }, 0.2), PtSec (3, { { 0, 1.2 }, { 1.1, 0 }, { 0, -0.8 }, { -1.1, 0 } }, 0.2) } },
+				{ "aft", { { "end", "ring" }, { "fit", 3.0 } } }, { "fwd", { { "end", "ring" }, { "fit", 2.0 } } } };
+		INFO ("mirror " << mirror);
+		Result r = Gen ("loft", p);
+		for (int e = 0; e < 2; e++) {
+			const double zl = e ? 3.0 - RING_LIP : RING_LIP, R = e ? 1.0 : 1.5;
+			const double ra = r.params["sections"][e]["raise"].get<double> ();
+			const Group *g = r.mesh.Find ("skin");
+			REQUIRE (g);
+			double lo = 1e30, hi = 0;
+			size_t n = 0;
+			for (const Vertex &v : g->vtx)
+				if (std::fabs (v.p[2] - zl) < 1e-6) { double d = std::hypot (v.p[0], v.p[1] - ra); lo = std::min (lo, d), hi = std::max (hi, d); n++; }
+			INFO ("end " << e << ": radius " << lo << " .. " << hi);
+			CHECK (n >= 64);
+			CHECK (lo > R - 0.001);
+			CHECK (hi < R + 0.001);
+		}
+		CheckHulls (r);
+	}
+}
+
 TEST_CASE ("[v2] a crossing outline is refused", "[v2]")
 {
 	Result r;

@@ -301,8 +301,15 @@ kit's circle, its points spaced evenly round it.
 - **Ends**: a flat end, an open end's bulkhead and the closing of the volume
   are cut by ear clipping (any simple outline); an open end's wall is turned in
   towards the outline's centroid; a fitted end ends in the kit's joint ring as
-  before (its band and hull on the ring's own sides: the skin's last ring has
-  its own samples, within a couple of millimetres of the ring's lip).
+  before (its band and hull on the ring's own sides). The skin's ring at the
+  lip is put on the kit's circle (each sample out from the spine to the
+  fit's radius), so it meets the joint ring however few points the sections
+  have; its samples are its own, not the ring's sides, so between them it is
+  within the ring's chord sag (under 2 mm). From the next ring on the skin is
+  the curve through the points: with few points a half it runs a little
+  inside the circle between them (2.6 % of the radius at 4 a half, 12 % at 4
+  round a whole outline, under 0.1 mm at 16 a half), closing over the first
+  ring's length.
 - **Hulls**: the skin is cut into pieces whose rings are within 0.5 mm of
   straight lines between the piece's end rings, and each piece is the convex
   hull of its end rings (each ring's own 2D convex hull, to 0.1 mm, at most 99
