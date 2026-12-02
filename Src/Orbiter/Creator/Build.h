@@ -28,6 +28,7 @@
 
 #include "Stages.h"
 #include "Kit.h"
+#include "Viewport.h" // [gizmo19]
 
 namespace creator {
 namespace build {
@@ -114,6 +115,35 @@ namespace build {
 	/// other parts: asked first (confirm: removed now; reroot: the first part removed alone, the
 	/// next part the ship's first)
 	void RemoveSelected (bool confirm = false, bool reroot = false, bool only = false); // ([impl18] only: kit::RemoveOnly)
+
+	// ---- [gizmo19] moving placed parts (design 19, 6.3; BuildGizmo.cpp): the selected part's gizmo
+	// (move arrows and planes, rotate rings; Ctrl and Shift snap), a surface part dragged by its body slides
+	// over its host (kit::MoveOnSurface), the nudge keys, Ctrl+D, H and Alt+H, X-ray ---------------------
+	/// Draw the selected part's gizmo (and, while dragging, where the part goes)
+	void DrawGizmo (const View &v, const Vector &cg, ImDrawList *dl, bool overView, const ImVec2 &mp);
+	/// A left click in the view: the gizmo grabbed, or a part picked (selected; a part on a surface may be
+	/// dragged by its body). False: nothing there (the selection cleared; the drag orbits)
+	bool GizmoClick (const ImVec2 &mp);
+	/// Each frame: a drag of the gizmo or a part's body going on (true: the view's mouse is taken)
+	bool GizmoDrag ();
+	/// The arrows and PgUp/PgDn (nudge), Ctrl+D (duplicate, with its symmetry), H (hide), Alt+H (show all)
+	bool GizmoKeys ();
+	/// A rigid move of a part and the parts of its symmetry (each its own image of it), one edit of def:
+	/// a point x of the part goes to R (x - c) + c + t (design frame; R row-major); what hangs from them
+	/// moves with them; a part on a surface keeps its place on it. False and err: not done
+	bool MovePart (vdef::VesselDef &def, const std::string &part, const vdef::Mat3 &R, const Vec3 &c, const Vec3 &t, std::string *err = nullptr);
+	/// Hidden parts (H): not drawn, not picked
+	bool Hidden (const std::string &part);
+	int HiddenCount ();
+	/// X-ray: the parts' meshes drawn see-through, their outlines over them
+	bool XRay ();
+	void SetXRay (bool on);
+	/// Hidden parts and X-ray put on the live ship (each frame: after a respawn, again)
+	void ApplyLook ();
+	/// The part inspector's exact position and rotation fields (Inspector.cpp); true: edited (one move)
+	bool PlacementFields ();
+	/// A part's outline (its hulls) drawn (Build.cpp)
+	void DrawPartWire (const View &v, ImDrawList *dl, const vdef::VesselDef &d, const std::string &part, const Vector &cg, ImU32 col, float th);
 
 } // namespace build
 } // namespace creator

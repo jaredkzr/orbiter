@@ -17,6 +17,7 @@
 #include "Camera.h" // [camera19]
 #include "ConvexGeometry.h" // [camera19]
 #include "ViewCube.h" // [layout19]
+#include "Gizmo.h" // [gizmo19]
 #include "GuideUI.h" // [layout19]
 #include "Vessel.h"
 #include "UiTheme.h"
@@ -148,19 +149,62 @@ void HangarDlg::SetSelDir (const Vector &dir, const Vector &up)
 	}
 }
 
-namespace {
-	// [m0] the rotate handle: a ring about each axis through p, radius r
-	void RingBasis (int ax, Vector &u, Vector &w)
-	{
-		Vector e[3] = { Vector (1, 0, 0), Vector (0, 1, 0), Vector (0, 0, 1) };
-		u = e[(ax + 1) % 3], w = e[(ax + 2) % 3];
+// [gizmo19] the view with the design frame as its frame (the vessel's frame is the design's less the CG)
+View DesignView (const View &v, const Vector &cg)
+{
+	View d = v;
+	d.vpos = v.vpos - mul (v.vrot, cg);
+	gizmo::SetPx (ui::Px (1)); // (the gizmo's size on this screen)
+	return d;
+}
+
+// [gizmo19] the gizmo drawn (Gizmo.h): rings, planes' squares, arrows; anchors for the input tests:
+// hangar.handle.x|y|z (an arrow's middle), hangar.plane.xy|yz|zx, hangar.rotate.x|y|z (a point on a ring)
+void gizmo::Draw (const View &v, ImDrawList *dl, const Vector &o, unsigned mask, Part hot, Part active)
+{
+	double L = Length (v, o);
+	auto alpha = [&](Part p) { return active == NONE ? (p == hot ? 1.0f : 0.85f) : (p == active ? 1.0f : 0.22f); };
+	auto thick = [&](Part p) { return p == hot || p == active ? 4.0f : 2.5f; };
+	static const char *AXN[3] = { "x", "y", "z" }, *PL[3] = { "xy", "yz", "zx" };
+	if (mask & ROTATE)
+		for (Part p : { RX, RY, RZ }) {
+			int ax = AxisIndex (p);
+			Ring (v, dl, o, Axis (p), RING * L, AxisColour (ax, alpha (p)), thick (p) - 0.5f, RING_SEG);
+			Vector u, w;
+			RingBasis (p, u, w);
+			ImVec2 s;
+			if (Project (v, o + (u + w) * (RING * L * 0.70710678), s)) uianchor::Set ((std::string ("hangar.rotate.") + AXN[ax]).c_str (), s.x, s.y);
+		}
+	if (mask & MOVE) {
+		for (Part p : { PXY, PYZ, PZX }) {
+			int ia = AxisIndex (p), ib = (ia + 1) % 3;
+			Vector a (ia == 0, ia == 1, ia == 2), b (ib == 0, ib == 1, ib == 2);
+			double r0 = PLANE_IN * L, r1 = PLANE_OUT * L;
+			Vector c[4] = { o + a * r0 + b * r0, o + a * r1 + b * r0, o + a * r1 + b * r1, o + a * r0 + b * r1 };
+			ImVec2 q[4];
+			bool ok = true;
+			for (int i = 0; i < 4 && ok; i++) ok = Project (v, c[i], q[i]);
+			if (!ok) continue;
+			int nx = 3 - ia - ib; // (coloured as the axis it moves across: its normal's)
+			dl->AddQuadFilled (q[0], q[1], q[2], q[3], AxisColour (nx, alpha (p) * (p == hot || p == active ? 0.55f : 0.28f)));
+			dl->AddQuad (q[0], q[1], q[2], q[3], AxisColour (nx, alpha (p)), 1.5f);
+			ImVec2 m ((q[0].x + q[2].x) * 0.5f, (q[0].y + q[2].y) * 0.5f);
+			uianchor::Set ((std::string ("hangar.plane.") + PL[ia]).c_str (), m.x, m.y);
+		}
+		for (Part p : { AX, AY, AZ }) {
+			int ax = AxisIndex (p);
+			Vector e = Axis (p);
+			Arrow (v, dl, o + e * (ARROW_FROM * L), o + e * L, AxisColour (ax, alpha (p)), thick (p), ui::Px (13));
+			ImVec2 s;
+			if (Project (v, o + e * (L * 1.14), s)) dl->AddText (ImVec2(s.x - ui::Px (4), s.y - ui::Px (8)), AxisColour (ax, alpha (p)), AXIS[ax]);
+			if (Project (v, o + e * (L * 0.7), s)) uianchor::Set ((std::string ("hangar.handle.") + AXN[ax]).c_str (), s.x, s.y);
+		}
+		ImVec2 c;
+		if (Project (v, o, c)) {
+			dl->AddCircleFilled (c, ui::Px (4.5f), ui::Col32 (ui::WINDOW, 0.9f));
+			dl->AddCircle (c, ui::Px (4.5f), ui::Col32 (ui::TEXT, 0.9f), 0, 1.5f);
+		}
 	}
-	// v turned by a about k (k = u x w: u turns towards w for a > 0)
-	Vector Turn (const Vector &v, const Vector &k, double a)
-	{
-		return v * std::cos (a) + crossp (k, v) * std::sin (a) + k * (dotp (k, v) * (1.0 - std::cos (a)));
-	}
-	double Wrap (double a) { while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 * PI; return a; }
 }
 
 // =======================================================================
@@ -380,41 +424,18 @@ void HangarDlg::DrawView ()
 		pick (Vector (0, 0, 0), ss);
 	}
 
-	// ---- [m0] the rotate handle: a ring about each axis (its direction turns)
+	// ---- [gizmo19] the gizmo on the selected element (design 19, 6.3): move arrows and planes, and rotate
+	// rings when it has a direction (one Select tool: no separate Move and Rotate)
 	Vector sp, sd, su;
-	if (h.tool == 3 && SelPos (sp) && SelDir (sd, &su)) {
-		Vector p = sp - cg;
-		double len = std::max (0.6, 0.18 * (def.size ? *def.size : 10.0));
-		for (int ax = 0; ax < 3; ax++) {
-			bool hot = rotAxis == ax;
-			Ring (v, dl, p, Vector (ax == 0, ax == 1, ax == 2), len, AxisColour (ax, hot || rotAxis < 0 ? 1.0f : 0.35f), hot ? 4.0f : 3.0f, 64);
-			Vector u, w;
-			RingBasis (ax, u, w);
-			ImVec2 s; // (tests: a point on each ring, hangar.rotate.x|y|z)
-			if (v.Project (p + (u + w) * (len * 0.70710678), s)) {
-				uianchor::Set ((std::string ("hangar.rotate.") + (char)('x' + ax)).c_str(), s.x, s.y);
-				if (rotAxis < 0) dl->AddText (ImVec2(s.x + ui::Px (6), s.y - ui::Px (8)), AxisColour (ax), AXIS[ax]);
-			}
-		}
-		Arrow (v, dl, p, p + sd.unit () * (len * 1.25), accent, 3.0f, ui::Px (14)); // (the direction it turns)
-		if (rotAxis >= 0) {
+	if (h.tool != 2 && SelPos (sp)) {
+		unsigned mask = gizmo::MOVE | (SelDir (sd, &su) ? gizmo::ROTATE : 0u);
+		View vd = DesignView (v, cg);
+		ImVec2 mp = ImGui::GetIO ().MousePos;
+		gizmo::Part hot = gzActive == gizmo::NONE && overView ? gizmo::HitTest (vd, sp, mp, mask) : gizmo::NONE;
+		gizmo::Draw (vd, dl, sp, mask, hot, (gizmo::Part)gzActive);
+		if (gizmo::IsRing ((gizmo::Part)gzActive)) {
 			char t[32]; snprintf (t, sizeof(t), "%+.1f°", rotShown * DEG);
-			ImVec2 mp = ImGui::GetIO().MousePos;
-			Label (dl, ImVec2(mp.x + ui::Px (18), mp.y + ui::Px (14)), AxisColour (rotAxis), t);
-		}
-	}
-	// ---- the move handles on the selected element
-	if (h.tool != 2 && h.tool != 3 && SelPos (sp)) {
-		Vector p = sp - cg;
-		double len = std::max (0.6, 0.18 * (def.size ? *def.size : 10.0));
-		for (int ax = 0; ax < 3; ax++) {
-			Vector d (ax == 0, ax == 1, ax == 2);
-			bool hot = dragAxis == ax;
-			Arrow (v, dl, p, p + d * len, AxisColour (ax, hot || dragAxis < 0 ? 1.0f : 0.4f), hot ? 4.0f : 3.0f, ui::Px (14));
-			ImVec2 s;
-			if (v.Project (p + d * (len * 1.15), s)) dl->AddText (ImVec2(s.x - ui::Px (4), s.y - ui::Px (8)), AxisColour (ax), AXIS[ax]);
-			ImVec2 a, b; // (tests: the handle's middle, hangar.handle.x|y|z)
-			if (v.Project (p, a) && v.Project (p + d * (len * 0.7), b)) uianchor::Set ((std::string ("hangar.handle.") + (char)('x' + ax)).c_str(), b.x, b.y);
+			Label (dl, ImVec2(mp.x + ui::Px (18), mp.y + ui::Px (14)), AxisColour (gizmo::AxisIndex ((gizmo::Part)gzActive)), t);
 		}
 	}
 	ui::PopFont ();
@@ -472,40 +493,28 @@ void HangarDlg::ViewInput ()
 	if (overView && ImGui::IsMouseClicked (ImGuiMouseButton_Right)) { dragCam = true; dragPan = io.KeyShift; }
 	if (overView && ImGui::IsMouseClicked (ImGuiMouseButton_Middle)) dragPan = true;
 
-	// [m0] a rotate handle being dragged: the angle about the ring's centre on the screen
-	if (rotAxis >= 0) {
+	// [gizmo19] the gizmo being dragged: a move arrow or plane (the element's position), a ring (its direction)
+	if (gzActive != gizmo::NONE) {
+		gizmo::Part gp = (gizmo::Part)gzActive;
+		View vd = DesignView (v, cg);
 		if (io.MouseDown[0]) {
-			double a = std::atan2 (mp.y - rotC.y, mp.x - rotC.x);
-			rotA += Wrap (a - rotLast);
-			rotLast = a;
-			double ang = rotSign * rotA;
-			double step = io.KeyShift ? 15.0 * RAD : io.KeyCtrl ? 5.0 * RAD : 0.0;
-			if (step > 0) ang = std::round (ang / step) * step;
-			rotShown = ang;
-			SetSelDir (Turn (rotDir0, rotK, ang), rotUp0.length () > 1e-9 ? Turn (rotUp0, rotK, ang) : Vector ());
+			if (gizmo::IsMove (gp)) SetSelPos (gizmo::DragMove (gp, vd, dragStart, dragMouse, mp, gizmo::SnapMove (io.KeyCtrl, io.KeyShift)));
+			else {
+				Vector sp;
+				if (SelPos (sp)) rotA += gizmo::DragAngle (gp, vd, sp, dragMouse, mp, 0.0);
+				dragMouse = mp;
+				rotShown = gizmo::Snap (rotA, gizmo::SnapAngle (io.KeyCtrl, io.KeyShift));
+				Vector k = gizmo::Axis (gp);
+				SetSelDir (gizmo::Turn (rotDir0, k, rotShown), rotUp0.length () > 1e-9 ? gizmo::Turn (rotUp0, k, rotShown) : Vector ());
+			}
 		} else {
-			rotAxis = -1;
+			gzActive = gizmo::NONE;
 			Edited ();
 		}
 		return;
 	}
+	if (stages::GetBench () == stages::BUILD && build::GizmoDrag ()) return; // [gizmo19] (a part's gizmo or body being dragged)
 
-	// a handle being dragged: along its axis on the screen
-	if (dragAxis >= 0) {
-		if (io.MouseDown[0]) {
-			float px = (mp.x - dragMouse.x) * dragDir.x + (mp.y - dragMouse.y) * dragDir.y;
-			double m = px / std::max (1e-3f, dragPpm);
-			double step = io.KeyShift ? 1.0 : io.KeyCtrl ? 0.1 : 0.0;
-			Vector d (dragAxis == 0, dragAxis == 1, dragAxis == 2);
-			Vector p = dragStart + d * m;
-			if (step > 0) { double *c = dragAxis == 0 ? &p.x : dragAxis == 1 ? &p.y : &p.z; *c = std::round (*c / step) * step; }
-			SetSelPos (p);
-		} else {
-			dragAxis = -1;
-			Edited ();
-		}
-		return;
-	}
 	if (!overView || !ImGui::IsMouseClicked (ImGuiMouseButton_Left)) return;
 	if (stages::GetBench () != stages::COCKPIT && stages::GetBench () != stages::FLIGHTS && viewcube::Click (mp)) return; // [layout19]
 	if (stages::GetBench () == stages::BUILD) { // [build] (a part placed or picked; else the drag orbits)
@@ -513,79 +522,21 @@ void HangarDlg::ViewInput ()
 		return;
 	}
 
-	// [m0] a rotate handle's ring under the mouse?
+	// [gizmo19] the gizmo under the mouse?
 	Vector sp, sd, su;
-	if (h.tool == 3 && SelPos (sp) && SelDir (sd, &su)) {
-		Vector p = sp - cg;
-		double len = std::max (0.6, 0.18 * (h.doc.def.size ? *h.doc.def.size : 10.0));
-		int best = -1;
-		float bd = ui::Px (9) * ui::Px (9);
-		for (int ax = 0; ax < 3; ax++) {
-			Vector u, w;
-			RingBasis (ax, u, w);
-			ImVec2 prev;
-			bool hasPrev = false;
-			for (int i = 0; i <= 64; i++) {
-				double t = 2 * PI * i / 64;
-				ImVec2 q;
-				bool ok = v.Project (p + (u * std::cos (t) + w * std::sin (t)) * len, q);
-				if (ok && hasPrev) {
-					float dx = q.x - prev.x, dy = q.y - prev.y, l2 = dx * dx + dy * dy;
-					float k = l2 > 0 ? std::clamp (((mp.x - prev.x) * dx + (mp.y - prev.y) * dy) / l2, 0.0f, 1.0f) : 0.0f;
-					float ex = prev.x + k * dx - mp.x, ey = prev.y + k * dy - mp.y;
-					if (ex * ex + ey * ey < bd) bd = ex * ex + ey * ey, best = ax;
-				}
-				prev = q, hasPrev = ok;
-			}
-		}
-		ImVec2 c;
-		if (best >= 0 && v.Project (p, c)) {
+	if (h.tool != 2 && SelPos (sp)) {
+		unsigned mask = gizmo::MOVE | (SelDir (sd, &su) ? gizmo::ROTATE : 0u);
+		View vd = DesignView (v, cg);
+		gizmo::Part gp = gizmo::HitTest (vd, sp, mp, mask);
+		if (gp != gizmo::NONE) {
 			if (h.doc.readOnly) { h.status = "An example ship: duplicate it to change it", h.statusError = true, h.statusT = 0; return; }
-			Vector u, w;
-			RingBasis (best, u, w);
-			rotK = crossp (u, w).unit ();
-			// (the sense: does a turn from u towards w go round the screen one way or the other)
-			ImVec2 q0, q1;
-			double e = 0.2;
-			rotSign = 1;
-			if (v.Project (p + u * len, q0) && v.Project (p + (u * std::cos (e) + w * std::sin (e)) * len, q1)) {
-				double a0 = std::atan2 (q0.y - c.y, q0.x - c.x), a1 = std::atan2 (q1.y - c.y, q1.x - c.x);
-				rotSign = Wrap (a1 - a0) >= 0 ? 1 : -1;
-			}
-			rotAxis = best;
-			rotC = c;
+			gzActive = gp;
+			dragStart = sp;
+			dragMouse = mp;
 			rotDir0 = sd, rotUp0 = su;
 			rotA = 0, rotShown = 0;
-			rotLast = std::atan2 (mp.y - c.y, mp.x - c.x);
 			return;
 		}
-	}
-
-	// a handle under the mouse?
-	if (h.tool != 3 && SelPos (sp) && h.tool != 2) {
-		Vector p = sp - cg;
-		double len = std::max (0.6, 0.18 * (h.doc.def.size ? *h.doc.def.size : 10.0));
-		ImVec2 a;
-		if (v.Project (p, a))
-			for (int ax = 0; ax < 3; ax++) {
-				ImVec2 b;
-				Vector d (ax == 0, ax == 1, ax == 2);
-				if (!v.Project (p + d * len, b)) continue;
-				float dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
-				if (l2 < 4) continue;
-				float t = std::clamp (((mp.x - a.x) * dx + (mp.y - a.y) * dy) / l2, 0.0f, 1.0f);
-				float ex = a.x + t * dx - mp.x, ey = a.y + t * dy - mp.y;
-				if (t > 0.15f && ex * ex + ey * ey < ui::Px (9) * ui::Px (9)) {
-					if (h.doc.readOnly) { h.status = "An example ship: duplicate it to change it", h.statusError = true, h.statusT = 0; return; }
-					dragAxis = ax;
-					dragStart = sp;
-					dragMouse = mp;
-					float l = std::sqrt (l2);
-					dragDir = ImVec2(dx / l, dy / l);
-					dragPpm = (float)(l / len);
-					return;
-				}
-			}
 	}
 	// place on the mesh
 	if (h.tool == 2) {
@@ -625,6 +576,34 @@ void HangarDlg::ViewInput ()
 	if (hitPick) h.sel = hitPick->sel;
 	else if (io.KeyShift) dragPan = true; // [m0] (Shift+drag on empty space: pan)
 	else dragCam = true;
+}
+
+// [gizmo19] the nudge keys (design 19, 6.3) and Systems' duplicate
+bool NudgeStep (Vector &step)
+{
+	ImGuiIO &io = ImGui::GetIO ();
+	if (io.WantTextInput || ImGui::IsAnyItemActive () || io.KeyCtrl || io.KeyAlt) return false;
+	static const ImGuiKey keys[6] = { ImGuiKey_RightArrow, ImGuiKey_LeftArrow, ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_PageUp, ImGuiKey_PageDown };
+	int k = -1;
+	for (int i = 0; i < 6 && k < 0; i++) if (ImGui::IsKeyPressed (keys[i], true)) k = i;
+	if (k < 0) return false;
+	Vessel *ship = Ship ();
+	View v;
+	if (!ship || !v.Begin (ship)) return false;
+	step = gizmo::NudgeDir (v, k) * (io.KeyShift ? 1.0 : 0.1);
+	return true;
+}
+
+void HangarDlg::SystemsKeys ()
+{
+	Hangar &h = H();
+	ImGuiIO &io = ImGui::GetIO ();
+	if (io.WantTextInput || ImGui::IsAnyItemActive () || h.doc.readOnly) return;
+	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_D, false)) { if (!h.sel.id.empty ()) DuplicateSelected (false); return; }
+	Vector step, p;
+	if (h.tool == 2 || !SelPos (p) || !NudgeStep (step)) return;
+	SetSelPos (p + step);
+	Edited ();
 }
 
 // =======================================================================
@@ -1076,6 +1055,17 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 	if (!strcmp (name, "guide_height")) { *value = guideui::StripHeight (); return true; } // [layout19]
 	if (!strcmp (name, "pivot_on_ship")) { *value = PivotOnShip () ? 1 : 0; return true; }
 	if (!strcmp (name, "part_count")) { *value = (double)H().doc.def.parts.size (); return true; }
+	if (!strncmp (name, "part_pos:", 9)) { // [gizmo19] a part's position (its frame's origin, design frame): part_pos:<id>:x|y|z
+		std::string rest = name + 9;
+		size_t k = rest.rfind (':');
+		if (k == std::string::npos || k + 2 != rest.size ()) return false;
+		const vdef::Part *p = H().doc.def.FindPart (rest.substr (0, k));
+		if (!p) return false;
+		*value = vdef::PlacementOf (H().doc.def, *p).pos[rest[k + 1] - 'x'];
+		return true;
+	}
+	if (!strcmp (name, "hidden_count")) { *value = build::HiddenCount (); return true; } // [gizmo19]
+	if (!strcmp (name, "xray")) { *value = build::XRay () ? 1 : 0; return true; }
 	if (!strcmp (name, "eye_outside_hull")) { *value = EyeOutsideHull () ? 1 : 0; return true; }
 	return false;
 }
@@ -1087,6 +1077,7 @@ DLLEXPORT bool oapiCreatorProbeText (const char *name, char *buf, int len)
 	if (!name || !buf || len <= 0) return false;
 	std::string t;
 	if (!strcmp (name, "placing:text")) t = build::S().inHand ? build::S().candText : std::string ();
+	else if (!strcmp (name, "selected")) t = stages::GetBench () == stages::BUILD ? build::S().sel : H().sel.id; // [gizmo19]
 	else return false;
 	snprintf (buf, (size_t)len, "%s", t.c_str ());
 	return true;

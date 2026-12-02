@@ -130,6 +130,7 @@ void HangarDlg::Display ()
 	Shortcuts ();
 	ViewInput ();
 	DrawView ();
+	build::ApplyLook (); // [gizmo19] (hidden parts, X-ray: on the live ship, again after each respawn)
 	if (viewBench) { // [layout19] the view cube, top right of the view
 		Vessel *ship = Ship ();
 		View v;
@@ -161,6 +162,7 @@ void HangarDlg::Shortcuts ()
 	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_Y, false)) { if (h.doc.CanRedo ()) Redo (); }
 	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_S, false)) Save ();
 	if (ImGui::IsKeyPressed (ImGuiKey_Delete, false) && !h.doc.readOnly && stages::GetBench () == stages::SYSTEMS) DeleteSelected (); // [stages]
+	if (stages::GetBench () == stages::SYSTEMS) SystemsKeys (); // [gizmo19] (arrows, PgUp/PgDn, Ctrl+D)
 	bool buildEsc = stages::GetBench () == stages::BUILD && build::Keys (); // [build] ([ ] R X Delete; Esc: the part in hand)
 	flightsui::Keys (); // [flights] (Ctrl+F: fly again)
 	if (!buildEsc && ImGui::IsKeyPressed (ImGuiKey_Escape, false)) {
@@ -211,18 +213,18 @@ void HangarDlg::DrawTopBar ()
 		ui::PopFont ();
 
 		// tools and overlays, in the middle
-		// ([m0] Rotate: shown after Move, h.tool 3)
 		// [layout19] the tools are Systems' (its handles); Build's parts move by their own means
+		// [gizmo19] one Select tool: the selection's gizmo moves and turns it (Move and Rotate folded into it)
 		if (stages::GetBench () == stages::SYSTEMS) {
-			static const char *tools[] = { ICON_LC_MOUSE_POINTER_2 "  Select", ICON_LC_MOVE_3D "  Move", ICON_LC_ROTATE_3D "  Rotate", ICON_LC_CROSSHAIR "  Place on mesh" };
-			static const int toolOf[4] = { 0, 1, 3, 2 };
-			float tw = ui::Px (500);
+			static const char *tools[] = { ICON_LC_MOUSE_POINTER_2 "  Select", ICON_LC_CROSSHAIR "  Place on mesh" };
+			static const int toolOf[2] = { 0, 2 };
+			float tw = ui::Px (300);
 			float ox = ds.x * 0.5f - ui::Px (345);
 			ImGui::SetCursorScreenPos (ImVec2(ox, cy - ImGui::GetFrameHeight () * 0.5f));
 			ImGui::BeginChild ("##tools", ImVec2(tw, ImGui::GetFrameHeight ()), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
 			int shown = 0;
-			for (int i = 0; i < 4; i++) if (toolOf[i] == h.tool) shown = i;
-			if (ui::Segmented ("##tool", tools, 4, &shown)) h.tool = toolOf[shown];
+			for (int i = 0; i < 2; i++) if (toolOf[i] == h.tool) shown = i;
+			if (ui::Segmented ("##tool", tools, 2, &shown)) h.tool = toolOf[shown];
 			ImGui::EndChild ();
 			ImGui::SameLine (0, ui::Px (22));
 		} else ImGui::SetCursorScreenPos (ImVec2(ds.x * 0.5f - ui::Px (190), cy));
@@ -234,6 +236,10 @@ void HangarDlg::DrawTopBar ()
 			ImGui::SetCursorScreenPos (ImVec2(ImGui::GetCursorScreenPos().x, chipY));
 			if (Chip (ov[i], h.overlay[i], ova[i])) h.overlay[i] = !h.overlay[i];
 		}
+		// [gizmo19] X-ray: the hull drawn see-through (the parts' meshes faint, their outlines over them)
+		ImGui::SameLine (0, ui::Px (6));
+		ImGui::SetCursorScreenPos (ImVec2(ImGui::GetCursorScreenPos().x, chipY));
+		if (Chip (ICON_LC_SCAN_EYE " X-ray", build::XRay (), "hangar.overlay.xray")) build::SetXRay (!build::XRay ());
 
 		// history, save, fly, leave
 		float bh = ImGui::GetFrameHeight () * 1.15f;

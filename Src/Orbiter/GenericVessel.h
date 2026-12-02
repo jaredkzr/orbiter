@@ -48,6 +48,8 @@ std::vector<std::string> ArmedActions (OBJHANDLE hVessel);
 
 // [stacks] a definition vessel's definition (nullptr: hVessel is not one)
 const vdef::VesselDef *DefOf (OBJHANDLE hVessel);
+// [gizmo19] the mesh index of a definition vessel's part (-1: not one, or the part has no mesh)
+int PartMeshIndex (OBJHANDLE hVessel, const std::string &part);
 
 } // namespace generic_vessel
 

@@ -242,6 +242,13 @@ target_link_libraries(Creator.Flight Catch2::Catch2WithMain zlib)
 set_target_properties(Creator.Flight PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME Creator.Flight COMMAND $<TARGET_FILE:Creator.Flight>)
 set_tests_properties(Creator.Flight PROPERTIES TIMEOUT 60)
+# [gizmo19] the hangar's move and rotate gizmo: its pure maths (Src/Orbiter/Creator/Gizmo.h, design 19, 6.3)
+add_executable(Creator.Gizmo Creator.Gizmo.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Gizmo.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
+target_include_directories(Creator.Gizmo PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(Creator.Gizmo Catch2::Catch2WithMain imgui)
+set_target_properties(Creator.Gizmo PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Creator.Gizmo COMMAND $<TARGET_FILE:Creator.Gizmo>)
+set_tests_properties(Creator.Gizmo PROPERTIES TIMEOUT 60)
 
 # ... and a command-line tool for them (check, fmt, mass, hash)
 add_executable(VesselDefTool ${CMAKE_SOURCE_DIR}/Utils/VesselDefTool/VesselDefTool.cpp
@@ -1345,6 +1352,17 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.Placement19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Placement19.input")
+		# [gizmo19] one Select tool with a move/rotate gizmo (design 19, 6.3): the nudge keys, the gizmo's arrow, a
+		# surface part dragged by its body, Ctrl+D, H and Alt+H, X-ray
+		add_test(
+			NAME "Creator.Gizmo19"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=Gizmo19 -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.Gizmo19 PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Gizmo19.input")
 		# [r19] the fallback on the Kestrel (no free node of the tank's ring size)
 		add_test(
 			NAME "Creator.Placement19Kestrel"

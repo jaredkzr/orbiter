@@ -133,13 +133,15 @@ OAPIFUNC bool oapiInputUiAnchor (const char *name, float *x, float *y);
  *   "camera_tht_deg" (the camera's azimuth and polar), "view_width_fraction" (the view rectangle's
  *   width over the screen's), "slim_overlap" (the slim bar's figures over its controls [px]),
  *   "display_w", "display_h" (the screen's size [px]); [r19] "placing:markers", "placing:fitting",
- *   "placing:mode" (0 none, 1 root, 2 node, 3 surface, 4 free), "placing:fallback", "placing:ghost", "placing:ghostparts".
+ *   "placing:mode" (0 none, 1 root, 2 node, 3 surface, 4 free), "placing:fallback", "placing:ghost", "placing:ghostparts";
+ *   [gizmo19] "part_pos:<id>:x|y|z" (a part's position, design frame [m]), "hidden_count", "xray".
  * \param name the probe
  * \param value in: the probe's argument (0 none); out: its value
  * \return false if there is no such probe or no hangar
  */
 OAPIFUNC bool oapiCreatorProbe (const char *name, double *value);
-/// [r19] A text probe of the hangar ("placing:text": what the part in hand's candidate says; "" none);
+/// [r19] A text probe of the hangar ("placing:text": what the part in hand's candidate says; "" none;
+/// [gizmo19] "selected": the selected part (Build) or element (Systems));
 /// false if there is no such probe
 OAPIFUNC bool oapiCreatorProbeText (const char *name, char *buf, int len);
 

@@ -133,6 +133,7 @@ namespace {
 	struct Geometry {
 		std::string key;
 		std::vector<Vector> tri;                       // triangles, three points each
+		std::vector<std::pair<std::string, size_t>> from; // [gizmo19] each part's first point in tri (in order)
 		std::vector<collision::Hull> hulls;
 		std::vector<std::pair<Vector, Vector>> creases;
 	};
@@ -143,7 +144,7 @@ namespace {
 		std::string key;
 		for (const auto &p : def.parts)
 			key += p.mesh + "@" + std::to_string (p.pos[0]) + "," + std::to_string (p.pos[1]) + "," + std::to_string (p.pos[2])
-				+ "/" + std::to_string (p.rot[0]) + "," + std::to_string (p.rot[1]) + "," + std::to_string (p.rot[2]) + "/" + std::to_string (p.scale) + p.mirrorOf + ";";
+				+ "/" + std::to_string (p.rot[0]) + "," + std::to_string (p.rot[1]) + "," + std::to_string (p.rot[2]) + "/" + std::to_string (p.scale) + p.mirrorOf +  + ";";
 		if (key == g.key) return g;
 		g = Geometry ();
 		g.key = key;
@@ -157,6 +158,7 @@ namespace {
 			if (!fs::exists (g_pOrbiter->MeshPath (name.c_str()), ec)) continue;
 			const Mesh *mesh = g_pOrbiter->LoadMeshGlobal (name.c_str());
 			if (!mesh) continue;
+			g.from.push_back ({ p.id, g.tri.size () }); // [gizmo19]
 			// (the part's placement: offset, and rotation and scale [parts])
 			vdef::Placement pl = vdef::PlacementOf (def, p);
 			bool plain = pl.lin == vdef::Mat3{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
@@ -1027,7 +1029,14 @@ bool PickMesh (const Vector &org, const Vector &dir, Vector &hit, Vector &normal
 {
 	const Geometry &g = Geo ();
 	double best = 1e30;
+	size_t f = 0, skipTo = 0; // [gizmo19] (hidden parts' triangles passed through)
 	for (size_t i = 0; i + 2 < g.tri.size(); i += 3) {
+		while (f < g.from.size () && g.from[f].second <= i) {
+			size_t end = f + 1 < g.from.size () ? g.from[f + 1].second : g.tri.size ();
+			skipTo = build::Hidden (g.from[f].first) ? end : skipTo;
+			f++;
+		}
+		if (i < skipTo) continue;
 		const Vector &a = g.tri[i], &b = g.tri[i + 1], &c = g.tri[i + 2];
 		// (Moeller-Trumbore)
 		Vector e1 = b - a, e2 = c - a, p = crossp (dir, e2);

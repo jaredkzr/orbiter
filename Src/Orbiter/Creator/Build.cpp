@@ -254,9 +254,12 @@ namespace {
 			Vec3 low{ mid[0], mid[1], lo[2] + 0.125 * (hi[2] - lo[2]) };
 			if (v.Project (V(pl.Apply (low)) - cg, c)) uianchor::Set (("build.part." + p.id + ".low").c_str(), c.x, c.y);
 		}
+		if (XRay ()) // [gizmo19] (see-through: every part's outline)
+			for (const vdef::Part &p : d.parts) if (!Hidden (p.id)) HullWire (v, dl, d, p, cg, ui::Col32 (ui::TEXT, 0.45f), 1.0f);
 		if (!s.sel.empty () && d.FindPart (s.sel))
 			for (const std::string &id : kit::SymGroup (d, s.sel))
 				if (const vdef::Part *p = d.FindPart (id)) HullWire (v, dl, d, *p, cg, ui::Col32 (ui::ACCENT, id == s.sel ? 0.55f : 0.3f), 1.0f);
+		if (!s.inHand && !shapeedit::Active ()) DrawGizmo (v, cg, dl, overView, mp); // [gizmo19]
 
 		if (shapeedit::Active ()) shapeedit::DrawView (v, cg, dl, overView, mp); // [shape-edit] (outlines, handles, a drag)
 		// the part in hand: where it would go, its ghost; [r19] every free node it fits drawn, the one it snaps to
@@ -367,6 +370,11 @@ namespace {
 		}
 		ui::PopFont ();
 	}
+}
+
+void DrawPartWire (const View &v, ImDrawList *dl, const vdef::VesselDef &d, const std::string &part, const Vector &cg, ImU32 col, float th)
+{
+	if (const vdef::Part *p = d.FindPart (part)) HullWire (v, dl, d, *p, cg, col, th);
 }
 
 // =======================================================================
@@ -564,15 +572,8 @@ bool ViewClick (const ImVec2 &mp)
 		return true;
 	}
 	if (Empty ()) return false;
-	Vessel *ship = Ship ();
-	View v;
-	if (!ship || !v.Begin (ship)) return false;
-	Vector cg = V(Cg ()), hit, n;
-	if (!PickMesh (v.Eye () + cg, v.Ray (mp), hit, n)) { s.sel.clear (); return false; }
-	std::string id = kit::PartAt (h.doc.def, W(hit));
-	if (id.empty ()) return false;
-	s.sel = id;
-	return true;
+	(void)h;
+	return GizmoClick (mp); // [gizmo19] (the gizmo, else a part picked: hidden ones passed through)
 }
 
 bool Keys ()
@@ -614,6 +615,7 @@ bool Keys ()
 			}
 		}
 	}
+	if (!s.inHand && GizmoKeys ()) return false; // [gizmo19] (nudge, Ctrl+D, H, Alt+H)
 	if (s.inHand && ImGui::IsKeyPressed (ImGuiKey_R, false)) s.roll = std::fmod (s.roll + (io.KeyShift ? 5.0 : 15.0), 360.0);
 	if (s.inHand && ImGui::IsKeyPressed (ImGuiKey_X, false)) s.sym = (s.sym + 1) % 6;
 	if (!s.inHand && ImGui::IsKeyPressed (ImGuiKey_Delete, false)) RemoveSelected ();

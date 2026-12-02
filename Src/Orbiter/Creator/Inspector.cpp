@@ -16,6 +16,7 @@
 #include <map>
 #include "PartsAero.h" // [shape-edit]
 #include "KitSession.h" // [shape-edit]
+#include "Build.h" // [gizmo19]
 #include "Vessel.h"
 #include "UiTheme.h"
 #include "UiAnchor.h"
@@ -1360,5 +1361,76 @@ void HangarDlg::InspectAction ()
 	ImGui::BeginDisabled (h.doc.readOnly);
 	ImGui::EndChild ();
 }
+
+// =======================================================================
+// [gizmo19] the Build part inspector's exact position and rotation (design 19, 6.3; called by BuildUI's
+// DrawPart): the part's frame's origin [m] and its turn [deg] in the design frame; an edit is one move of
+// the part and its symmetry (build::MovePart)
+
+namespace build {
+
+bool PlacementFields ()
+{
+	State &s = S();
+	Hangar &h = H();
+	const vdef::Part *p = h.doc.def.FindPart (s.sel);
+	if (!p) return false;
+	bool twin = !p->mirrorOf.empty ();
+	vdef::Placement pl = vdef::PlacementOf (h.doc.def, *p);
+	const vdef::Part &src = vdef::DataOf (h.doc.def, *p);
+	double pos[3] = { pl.pos[0], pl.pos[1], pl.pos[2] }, rot[3] = { src.rot[0], src.rot[1], src.rot[2] };
+	// (while a field is dragged or typed in, its own value: the definition changes when it is let go)
+	static double held[6];
+	static ImGuiID heldId = 0;
+	auto field = [&](const char *id, double *v, int k, float speed, const char *fmt) {
+		ImGui::PushID (id);
+		ImGuiID gid = ImGui::GetID ("##v");
+		if (heldId == gid) *v = held[k];
+		ImGui::DragScalar ("##v", ImGuiDataType_Double, v, speed, nullptr, nullptr, fmt);
+		bool active = ImGui::IsItemActive (), done = ImGui::IsItemDeactivatedAfterEdit ();
+		uianchor::SetItem ((std::string ("build.place.") + id).c_str ());
+		ImGui::PopID ();
+		if (active) heldId = gid, held[k] = *v;
+		else if (heldId == gid) heldId = 0;
+		return done;
+	};
+	ui::SectionHeader ("Place");
+	float w = (ImGui::GetContentRegionAvail ().x - 2 * ImGui::GetStyle ().ItemSpacing.x) / 3;
+	FieldLabel ("Position [m]: x, y, z");
+	int edited = -1;
+	static const char *PID[3] = { "x", "y", "z" }, *RID[3] = { "rx", "ry", "rz" };
+	for (int i = 0; i < 3; i++) {
+		if (i) ImGui::SameLine ();
+		ImGui::SetNextItemWidth (w);
+		if (field (PID[i], &pos[i], i, 0.01f, "%.3f")) edited = i;
+	}
+	FieldLabel (twin ? "Rotation [deg] (its mirror source's; turn it with the gizmo)" : "Rotation [deg]: about x, then y, then z");
+	ImGui::BeginDisabled (twin);
+	for (int i = 0; i < 3; i++) {
+		if (i) ImGui::SameLine ();
+		ImGui::SetNextItemWidth (w);
+		if (field (RID[i], &rot[i], 3 + i, 0.5f, "%.1f")) edited = 3 + i;
+	}
+	ImGui::EndDisabled ();
+	if (edited < 0) return false;
+	if (h.doc.readOnly) return false;
+	vdef::VesselDef d = h.doc.def;
+	std::string err;
+	bool ok;
+	if (edited < 3) {
+		Vec3 t{ pos[0] - pl.pos[0], pos[1] - pl.pos[1], pos[2] - pl.pos[2] };
+		ok = MovePart (d, s.sel, vdef::Mat3{ 1, 0, 0, 0, 1, 0, 0, 0, 1 }, Vec3{ 0, 0, 0 }, t, &err);
+	} else {
+		vdef::Mat3 R1 = vdef::RotationDeg (Vec3{ rot[0], rot[1], rot[2] }), R0 = vdef::RotationDeg (src.rot), R{};
+		for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) R[i * 3 + j] += R1[i * 3 + k] * R0[j * 3 + k]; // (R1 R0^T)
+		ok = MovePart (d, s.sel, R, pl.pos, Vec3{ 0, 0, 0 }, &err);
+	}
+	if (!ok) { h.status = "Not moved: " + err, h.statusError = true, h.statusT = 0; return false; }
+	ReplaceDef (h.doc.def, std::move (d));
+	Edited ();
+	return true;
+}
+
+} // namespace build
 
 } // namespace creator

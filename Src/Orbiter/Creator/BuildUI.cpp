@@ -596,6 +596,7 @@ namespace {
 		if (group.size () > 1) what += ". In symmetry: " + std::to_string (group.size ()) + " parts change together";
 		if (!pp->parent.empty ()) what += ". Hangs from " + pp->parent + (pp->attachNode.empty () ? std::string (" (on its surface)") : ": " + pp->attachNode);
 		Note (what + ".");
+		if (PlacementFields ()) return; // [gizmo19] (position and rotation: an edit builds the parts anew)
 		if (t && kit::IsHollow (*t)) { // [impl18] where an interstage adapter goes
 			std::string inside;
 			for (const vdef::Part &q : d.parts) if (q.id != pp->id && q.parent == pp->parent && !q.attachNode.empty () && q.attachNode == pp->attachNode) inside = q.id;

@@ -1309,6 +1309,19 @@ void Interpreter::LoadAPI ()
 				return 1;
 			}
 			static int DisplayH (lua_State *L) { return Num (L, "display_h"); }
+			static int PartPos (lua_State *L) { // [gizmo19] {x, y, z} of a part (nil: no such part)
+				std::string id = luaL_checkstring (L, 1);
+				double v[3];
+				for (int i = 0; i < 3; i++) { std::string n = "part_pos:" + id + ":" + (char)('x' + i); v[i] = 0; if (!oapiCreatorProbe (n.c_str (), &v[i])) { lua_pushnil (L); return 1; } }
+				lua_createtable (L, 0, 3);
+				lua_pushnumber (L, v[0]); lua_setfield (L, -2, "x");
+				lua_pushnumber (L, v[1]); lua_setfield (L, -2, "y");
+				lua_pushnumber (L, v[2]); lua_setfield (L, -2, "z");
+				return 1;
+			}
+			static int HiddenCount (lua_State *L) { return Num (L, "hidden_count"); }
+			static int XRay (lua_State *L) { return Bool (L, "xray"); }
+			static int Selected (lua_State *L) { char b[256] = ""; if (!oapiCreatorProbeText ("selected", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
 		static const struct luaL_reg creatorLib[] = {
@@ -1337,6 +1350,10 @@ void Interpreter::LoadAPI ()
 			{"ghost_parts", Probe::GhostParts},
 			{"cand_text", Probe::CandText},
 			{"display_h", Probe::DisplayH},
+			{"part_pos", Probe::PartPos},
+			{"hidden_count", Probe::HiddenCount},
+			{"xray", Probe::XRay},
+			{"selected", Probe::Selected},
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);

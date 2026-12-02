@@ -1791,3 +1791,21 @@ TEST_CASE ("[r19] radial shortfall names what is missing", "[r19]")
 	CHECK (s2.find ("has 1") != std::string::npos);
 	CHECK (s2.find ("decoupler3") != std::string::npos);
 }
+
+// [gizmo19] a part moved off its node by hand (the gizmo, design 19 6.3) keeps that offset when its parent
+// changes size (kit::PlaceChildren); one on its node is seated as before
+TEST_CASE ("a part moved off its node keeps its offset through its parent's resize", "[gizmo19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	vdef::VesselDef e = d;
+	for (vdef::Part &p : d.parts) if (p.id == "engine2") p.pos[0] += 0.5;
+	std::string err;
+	REQUIRE (kit::StepSize (d, c, "tank2", 1, &err));
+	REQUIRE (kit::StepSize (e, c, "tank2", 1, &err));
+	const vdef::Part *a = d.FindPart ("engine2"), *b = e.FindPart ("engine2");
+	REQUIRE (a);
+	REQUIRE (b);
+	CHECK_THAT (a->pos[0] - b->pos[0], Catch::Matchers::WithinAbs (0.5, 1e-4));
+	CHECK_THAT (a->pos[2] - b->pos[2], Catch::Matchers::WithinAbs (0.0, 1e-4));
+}

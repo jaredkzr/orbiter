@@ -249,6 +249,8 @@ list(APPEND creator_src
 	Creator/Build.cpp
 	Creator/BuildUI.cpp
 	Creator/ViewCube.cpp
+	Creator/Gizmo.cpp # [gizmo19]
+	Creator/BuildGizmo.cpp # [gizmo19]
 )
 # [shapes] the shape generators (design 5, M4a) and the kit model's shapes
 list(APPEND creator_src

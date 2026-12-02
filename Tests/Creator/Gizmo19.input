@@ -1,0 +1,124 @@
+# [gizmo19] Design 19, 6.3 (task 1.4): one Select tool with a move/rotate gizmo. A new ship from parts on the
+# pad: a pod, a tank under it, a fin on the tank's skin (Single).
+# - the selected fin has its gizmo (arrows, planes, rings); in the Front view Right x3 nudges it 0.3 m along x
+#   (creator.part_pos ("fin")), y and z kept; Ctrl+Z takes back one nudge (one edit each);
+# - PgUp moves it along the third axis (towards the viewer);
+# - its gizmo's x arrow dragged moves x only; its body dragged up slides it along the tank (z changes);
+# - Ctrl+D duplicates it (part_count +1: a Single part);
+# - H hides it (creator.hidden_count () 1, nothing selected), Alt+H shows all (0);
+# - the X-ray chip turns X-ray on and off.
+timeout 90
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Gizmo19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+waitfor @build.tab.parts
+wait 60
+
+click @build.cat.Command
+wait 5
+click @build.tile.Stock/pod
+wait 10
+click @build.drop
+wait 60
+click @build.cat.Tanks
+wait 5
+drag @build.tile.Stock/tank @build.node.pod.aft 40
+wait 60
+click @build.cat.Aero
+wait 5
+click @build.tile.Stock/fin
+wait 10
+move @build.part.tank.low
+wait 20
+click @build.part.tank.low
+wait 60
+lua check ("three parts", creator.part_count () == 3, string.format ("%d parts", creator.part_count ()))
+lua check ("the fin selected", creator.selected () == "fin", creator.selected ())
+waitfor @hangar.handle.x
+lua check ("its gizmo: arrows, planes, rings", true, "drawn")
+waitfor @hangar.rotate.z
+waitfor @hangar.plane.xy
+
+# the Front view: Right x3 nudges it 0.3 m along x
+click @viewcube.front
+wait 40
+lua p0 = creator.part_pos ("fin")
+key Right
+wait 30
+key Right
+wait 30
+key Right
+wait 30
+lua p1 = creator.part_pos ("fin")
+lua check ("Right x3: x by 0.3 m", math.abs (math.abs (p1.x - p0.x) - 0.3) < 1e-3, string.format ("x %.4f -> %.4f", p0.x, p1.x))
+lua check ("Right x3: y and z kept", math.abs (p1.y - p0.y) < 1e-4 and math.abs (p1.z - p0.z) < 1e-4, string.format ("y %.4f -> %.4f, z %.4f -> %.4f", p0.y, p1.y, p0.z, p1.z))
+lua check ("still selected", creator.selected () == "fin", creator.selected ())
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 40
+lua p2 = creator.part_pos ("fin")
+lua check ("Ctrl+Z: one nudge back", math.abs (math.abs (p2.x - p0.x) - 0.2) < 1e-3, string.format ("x %.4f (was %.4f)", p2.x, p0.x))
+key PageUp
+wait 40
+lua p3 = creator.part_pos ("fin")
+lua check ("PgUp: the third axis, 0.1 m", math.abs (p3.x - p2.x) < 1e-4 and math.abs (math.abs (p3.y - p2.y) + math.abs (p3.z - p2.z) - 0.1) < 1e-3, string.format ("%.3f %.3f %.3f -> %.3f %.3f %.3f", p2.x, p2.y, p2.z, p3.x, p3.y, p3.z))
+
+# the gizmo's x arrow dragged: x only
+click @viewcube.34
+wait 40
+waitfor @hangar.handle.x
+lua q0 = creator.part_pos ("fin")
+drag @hangar.handle.x @hangar.handle.x+60,0 20
+wait 40
+lua q1 = creator.part_pos ("fin")
+lua check ("x arrow: x moved", math.abs (q1.x - q0.x) > 0.05, string.format ("x %.3f -> %.3f", q0.x, q1.x))
+lua check ("x arrow: y and z kept", math.abs (q1.y - q0.y) < 1e-4 and math.abs (q1.z - q0.z) < 1e-4, string.format ("y %.4f -> %.4f, z %.4f -> %.4f", q0.y, q1.y, q0.z, q1.z))
+
+# its body dragged up: it slides along the tank (its height changes, it stays on the tank)
+lua b0 = creator.part_pos ("fin")
+drag @build.part.fin @build.part.fin+0,-70 25
+wait 40
+lua b1 = creator.part_pos ("fin")
+lua check ("body drag: slid along the tank", math.abs (b1.z - b0.z) > 0.2, string.format ("z %.3f -> %.3f", b0.z, b1.z))
+lua check ("body drag: still selected", creator.selected () == "fin", creator.selected ())
+
+# Ctrl+D: a copy (Single: one part)
+lua n0 = creator.part_count ()
+keydown Left Ctrl
+key D
+keyup Left Ctrl
+wait 60
+lua check ("Ctrl+D: one more part", creator.part_count () == n0 + 1, string.format ("%d parts (was %d)", creator.part_count (), n0))
+
+# H hides the selection, Alt+H shows all
+key H
+wait 20
+lua check ("H: one hidden", creator.hidden_count () == 1, string.format ("%d hidden", creator.hidden_count ()))
+lua check ("H: nothing selected", creator.selected () == "", creator.selected ())
+keydown Left Alt
+key H
+keyup Left Alt
+wait 40
+lua check ("Alt+H: none hidden", creator.hidden_count () == 0, string.format ("%d hidden", creator.hidden_count ()))
+
+# X-ray: the top bar's chip
+click @hangar.overlay.xray
+wait 20
+lua check ("X-ray on", creator.xray (), "off")
+click @hangar.overlay.xray
+wait 40
+lua check ("X-ray off", not creator.xray (), "on")
+lua check ("parts kept", creator.part_count () == n0 + 1, string.format ("%d parts", creator.part_count ()))
+exit

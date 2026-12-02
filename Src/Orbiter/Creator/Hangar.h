@@ -87,7 +87,7 @@ namespace creator {
 		double camDist = 0, camPhi = 0, camTht = 0; // (the view before the picture)
 
 		// the 3D view's tools
-		int tool = 0;              // 0 select, 1 move, 2 place on mesh, 3 rotate ([m0])
+		int tool = 0;              // 0 select (with the gizmo: [gizmo19] Move and Rotate were folded into it), 2 place on mesh
 		int camUpright = -1;       // [m0] the view: 1 upright (up the local vertical), 0 the ship's axes, -1 by itself
 		bool overlay[5] = { true, true, false, false, false }; // CG, thrust, lift, hulls, water
 
@@ -122,6 +122,9 @@ namespace creator {
 	/// [camera19] The wheel's zoom, toward the mouse at mp (the point under it stays under it), by
 	/// notches (> 0 in); it stops outside the orbited hulls and while the ship is 5 % of the view
 	void CameraZoom (const ImVec2 &mp, double notches);
+	/// [gizmo19] A nudge key pressed this frame (the arrows: the axes nearest the screen's right and up;
+	/// PgUp/PgDn: the third, PgUp towards the viewer): its step in the design frame, 0.1 m (Shift: 1 m)
+	bool NudgeStep (Vector &step);
 
 	/// The ship's picture: beside its definition, 960 x 540, JPEG
 	constexpr const char *PICTURE = "thumbnail.jpg";
@@ -253,6 +256,8 @@ namespace creator {
 		/// attachments) in the design frame; false if it has none
 		bool SelDir (Vector &dir, Vector *up) const;
 		void SetSelDir (const Vector &dir, const Vector &up);
+		/// [gizmo19] Systems' keys on the selected element: arrows and PgUp/PgDn nudge it, Ctrl+D duplicates it
+		void SystemsKeys ();
 
 		// layout [pixels] (each frame)
 		float top = 0, lw = 0, rw = 0, m = 0, chkH = 0;
@@ -262,19 +267,13 @@ namespace creator {
 		bool flyOpen = false, checksOpen = false, addOpen = false;
 		int flyWhere = 0;
 		float flyFuel = 100;
-		// the view's drag: of a handle (axis 0..2), of the camera, none
-		int dragAxis = -1;
+		// the view's drag: [gizmo19] of the gizmo (a gizmo::Part; 0 none), of the camera, none
+		int gzActive = 0;
 		bool dragCam = false;
 		Vector dragStart;          // the element's position when the drag began
-		ImVec2 dragMouse;          // the mouse then
-		ImVec2 dragDir;            // the axis on the screen (unit), its pixels per metre
-		float dragPpm = 1;
-		// [m0] a rotate handle being dragged (axis 0..2), the camera being panned
-		int rotAxis = -1;
+		ImVec2 dragMouse;          // the mouse then ([gizmo19] a ring: last frame)
 		Vector rotDir0, rotUp0;    // the element's direction and up when the drag began
-		Vector rotK;               // the axis the angle turns about
-		ImVec2 rotC;               // the ring's centre on the screen
-		double rotA = 0, rotLast = 0, rotSign = 1, rotShown = 0; // the angle so far, the last mouse angle, its sense, the angle applied
+		double rotA = 0, rotShown = 0; // a ring's angle so far, the angle applied (snapped)
 		bool dragPan = false;
 		bool wasOrbit = false;     // [camera19] an orbit drag last frame (its start moves the pivot to OrbitCentre)
 		int pivotGlide = 0;        // [camera19] frames left of the pivot's glide to pivotGoal

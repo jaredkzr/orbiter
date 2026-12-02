@@ -1242,7 +1242,22 @@ namespace {
 			Mat3 R = MM (P.rot, MM (Tr (Pb.rot), RotOf (*cb)));
 			Vec3 pos;
 			const vdef::Node *pn = PartNode (*pp, c->attachNode), *cn = PartNode (*c, c->attachAt);
-			if (pn && cn) SeatOnNode (P, *pn, *cn, &R, 0, pos, R);
+			if (pn && cn) {
+				// [gizmo19] a part moved off its node by hand (the gizmo) keeps that offset (in its parent's frame)
+				Vec3 off{ 0, 0, 0 };
+				// (only where it hung the same way before: re-linked parts - RemoveOnly, Reroot - are seated afresh)
+				bool same = cb->parent == id && cb->attachNode == c->attachNode && cb->attachAt == c->attachAt;
+				const vdef::Node *pnb = same ? PartNode (*pb, cb->attachNode) : nullptr, *cnb = same ? PartNode (*cb, cb->attachAt) : nullptr;
+				if (pnb && cnb) {
+					Mat3 Rb = RotOf (*cb);
+					Vec3 posb;
+					SeatOnNode (Pb, *pnb, *cnb, &Rb, 0, posb, Rb);
+					Vec3 o = Sub (cb->pos, posb);
+					if (Len (o) > 1e-4) off = MV (P.rot, MV (Tr (Pb.rot), o));
+				}
+				SeatOnNode (P, *pn, *cn, &R, 0, pos, R);
+				for (int i = 0; i < 3; i++) pos[i] += off[i];
+			}
 			else pos = P.Apply (Pb.Unapply (cb->pos)); // (on its surface, or free: where it was on the parent)
 			SetPlace (*c, pos, R);
 			PlaceChildrenImpl (def, cid, before);
