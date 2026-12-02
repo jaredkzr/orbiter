@@ -298,7 +298,7 @@ namespace {
 			// release (Build.cpp: over a panel, put back)
 			bool dragged = ImGui::GetIO ().MouseDragMaxDistanceSqr[0] > ui::Px (6) * ui::Px (6);
 			if (clicked && pressedOn == t.Key () && !dragged) Pick (t.Key (), true);
-			if (ImGui::IsItemActive () && ImGui::IsMouseDragging (ImGuiMouseButton_Left, ui::Px (6)) && !s.dragging && pressedOn == t.Key ()) {
+			if (ImGui::IsItemActive () && ImGui::IsMouseDragging (ImGuiMouseButton_Left, ui::Px (6)) && !s.dragging && !s.dragCancelled && pressedOn == t.Key ()) {
 				Pick (t.Key (), true);
 				s.dragging = s.inHand;
 			}

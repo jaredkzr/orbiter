@@ -201,30 +201,27 @@ namespace {
 			if (!s.candValid) s.candText = "Point at the hull to mount it";
 			return;
 		}
-		// else the fallback: where it goes by itself, or else the nearest free node it fits (a ring of
-		// another size: held, as a click on that node would) - never placed without a click
+		// else the fallback: where it goes by itself (kit::Suggest: a free node of its own ring size) - never
+		// placed without a click. [r19] (the controller's ruling: the fallback never changes what is placed -
+		// only a node of the same ring, and one part unless xN or Mirror is chosen: not a node of a symmetric
+		// set, where it would go on each. None: no ghost, and it says so; pointing at a node by hand still works)
 		kit::Attach a;
-		if (kit::Suggest (d, Cat (), s.hand, a, s.sel)) { // [impl18] (under the part selected or placed last)
+		bool one = n <= 1 && !mirror;
+		if (kit::Suggest (d, Cat (), s.hand, a, s.sel) && !(one && kit::SymGroup (d, a.parent).size () > 1)) { // [impl18] (under the part selected or placed last)
 			a.roll = s.roll;
 			s.cand = a, s.candValid = true;
 			s.candText = "Goes under " + a.parent + ": " + a.parentNode + ". Click to place it here, or point at another node";
-		} else {
-			float bd = 1e30f;
-			for (const kit::FreeNode &f : fit) {
-				ImVec2 sp;
-				if (!v.Project (V(f.pos) - cg, sp)) continue;
-				float dd = (sp.x - mp.x) * (sp.x - mp.x) + (sp.y - mp.y) * (sp.y - mp.y);
-				if (dd < bd) {
-					bd = dd;
-					s.cand = kit::Attach ();
-					s.cand.mode = kit::Attach::NODE;
-					s.cand.parent = f.part, s.cand.parentNode = f.node;
-					s.cand.roll = s.roll;
-					s.candValid = true;
-					s.candText = "Goes on " + f.part + ": " + f.node + " (the nearest node it fits). Click to place it here, or point at another node";
-				}
+		} else if (fit.empty ()) s.candText = "No free node it fits";
+		else {
+			double ring = 0; // (the part's own ring: its first stack node's size)
+			if (e.contains ("nodes")) for (const auto &nd : e["nodes"]) {
+				std::string k = nd.is_object () && nd.contains ("kind") && nd["kind"].is_string () ? nd["kind"].get<std::string> () : std::string ("stack");
+				if (k == "stack" && nd.is_object () && nd.contains ("size") && nd["size"].is_number ()) { ring = nd["size"].get<double> (); break; }
 			}
-			if (!s.candValid) s.candText = "No free node it fits";
+			char b[64];
+			if (ring > 0) snprintf (b, sizeof (b), "No free %.1f m node here", ring);
+			else snprintf (b, sizeof (b), "No free node of its kind here");
+			s.candText = std::string (b) + " \xe2\x80\x94 point at a node";
 		}
 		if (s.candValid) placeInfo.fallback = true, shortfall (s.cand.parent);
 	}
@@ -621,6 +618,7 @@ bool Keys ()
 	if (s.inHand && ImGui::IsKeyPressed (ImGuiKey_X, false)) s.sym = (s.sym + 1) % 6;
 	if (!s.inHand && ImGui::IsKeyPressed (ImGuiKey_Delete, false)) RemoveSelected ();
 	if (ImGui::IsKeyPressed (ImGuiKey_Escape, false) && s.inHand) {
+		if (s.dragging) s.dragCancelled = true; // [r19] (not picked up again while the button is down)
 		s.inHand = false, s.dragging = false; // [r19] (Esc during a drag: put back)
 		Say ("Put back");
 		return true;
@@ -733,6 +731,7 @@ namespace {
 void Draw (const stages::Layout &l)
 {
 	State &s = S();
+	if (!ImGui::GetIO ().MouseDown[0]) s.dragCancelled = false; // [r19] (a drag Esc put back: over once the button is up)
 	if (!s.sel.empty () && !H().doc.def.FindPart (s.sel)) s.sel.clear ();
 	{ // (framed again when the ship has grown or shrunk by a quarter); [camera19] only if it is out of view
 		// (was: the view reset, upright on the ground - it undid a switch to the ship's axes)

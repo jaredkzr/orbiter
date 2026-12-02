@@ -84,19 +84,24 @@ wait 30
 lua check ("released over a card: nothing placed", creator.part_count () == 3, string.format ("%d parts", creator.part_count ()))
 lua check ("released over a card: nothing held", creator.cand_mode () == "none", creator.cand_mode ())
 
-# Esc during a drag: put back
+# Esc during a drag: put back - and not picked up again while the button is still down; let go over the view:
+# nothing placed, nothing held
 move @build.tile.Stock/tank
 wait 5
 down
 wait 2
 move @build.tile.Stock/tank+80,0
 wait 2
-move @build.tile.Stock/tank+400,0
+move @build.drop
 wait 5
 key Escape
 wait 5
+lua check ("Esc during a drag: put back at once", creator.cand_mode () == "none", creator.cand_mode ())
+move 1500,700
+wait 5
+lua check ("Esc during a drag: not picked up again while held", creator.cand_mode () == "none", creator.cand_mode ())
 up
 wait 30
-lua check ("Esc during a drag: nothing placed", creator.part_count () == 3, string.format ("%d parts", creator.part_count ()))
-lua check ("Esc during a drag: nothing held", creator.cand_mode () == "none", creator.cand_mode ())
+lua check ("Esc during a drag, let go over the view: nothing placed", creator.part_count () == 3, string.format ("%d parts", creator.part_count ()))
+lua check ("Esc during a drag, let go over the view: nothing held", creator.cand_mode () == "none", creator.cand_mode ())
 exit

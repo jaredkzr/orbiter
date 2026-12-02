@@ -65,6 +65,7 @@ namespace build {
 		double framedSize = 0;        // the ship's size when it was last framed
 		bool inHand = false;
 		bool dragging = false;        // [r19] the part in hand comes from a drag on a tile: placed on release
+		bool dragCancelled = false;   // [r19] Esc put a dragged part back: no drag starts again until the button is up
 		kit::NewPart hand;            // the part in hand
 		int sym = 0;                  // 0 single, 1 mirror, 2 x2, 3 x3, 4 x4, 5 x6
 		double roll = 0;              // [deg] (R)

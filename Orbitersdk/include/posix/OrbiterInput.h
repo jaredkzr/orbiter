@@ -139,6 +139,9 @@ OAPIFUNC bool oapiInputUiAnchor (const char *name, float *x, float *y);
  * \return false if there is no such probe or no hangar
  */
 OAPIFUNC bool oapiCreatorProbe (const char *name, double *value);
+/// [r19] A text probe of the hangar ("placing:text": what the part in hand's candidate says; "" none);
+/// false if there is no such probe
+OAPIFUNC bool oapiCreatorProbeText (const char *name, char *buf, int len);
 
 /**
  * \brief The user interface's elements drawn in the last frame (as

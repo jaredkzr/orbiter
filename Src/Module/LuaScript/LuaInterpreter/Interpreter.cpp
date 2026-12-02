@@ -1300,6 +1300,7 @@ void Interpreter::LoadAPI ()
 			static int CandFallback (lua_State *L) { return Bool (L, "placing:fallback"); }
 			static int GhostShown (lua_State *L) { return Bool (L, "placing:ghost"); }
 			static int GhostParts (lua_State *L) { return Num (L, "placing:ghostparts"); }
+			static int CandText (lua_State *L) { char b[512] = ""; if (!oapiCreatorProbeText ("placing:text", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
 			static int CandMode (lua_State *L) { // ("none", "root", "node", "surface", "free")
 				static const char *n[] = { "none", "root", "node", "surface", "free" };
 				double v = 0;
@@ -1334,6 +1335,7 @@ void Interpreter::LoadAPI ()
 			{"cand_fallback", Probe::CandFallback},
 			{"ghost_shown", Probe::GhostShown},
 			{"ghost_parts", Probe::GhostParts},
+			{"cand_text", Probe::CandText},
 			{"display_h", Probe::DisplayH},
 			{NULL, NULL}
 		};

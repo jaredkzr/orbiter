@@ -1079,3 +1079,15 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 	if (!strcmp (name, "eye_outside_hull")) { *value = EyeOutsideHull () ? 1 : 0; return true; }
 	return false;
 }
+
+// [r19] the hangar's text probes (Lua: creator.cand_text ())
+DLLEXPORT bool oapiCreatorProbeText (const char *name, char *buf, int len)
+{
+	using namespace creator;
+	if (!name || !buf || len <= 0) return false;
+	std::string t;
+	if (!strcmp (name, "placing:text")) t = build::S().inHand ? build::S().candText : std::string ();
+	else return false;
+	snprintf (buf, (size_t)len, "%s", t.c_str ());
+	return true;
+}
