@@ -1067,6 +1067,21 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		return true;
 	}
 	if (!strcmp (name, "hidden_count")) { *value = build::HiddenCount (); return true; } // [gizmo19]
+	if (!strcmp (name, "test:orphan_airfoil") && uianchor::Enabled ()) { // [B1] (tests only: an airfoil naming no part, one edit)
+		vdef::Airfoil a = H().doc.def.aero.airfoils.empty () ? vdef::Airfoil () : H().doc.def.aero.airfoils[0];
+		a.id = "ghost", a.part = "ghost";
+		H().doc.def.aero.airfoils.push_back (a);
+		Edited ();
+		*value = 1;
+		return true;
+	}
+	if (!strcmp (name, "test:drop_orphans") && uianchor::Enabled ()) { // [B1] (tests only: put right again, one edit)
+		auto &af = H().doc.def.aero.airfoils;
+		af.erase (std::remove_if (af.begin (), af.end (), [](const vdef::Airfoil &x) { return x.part == "ghost"; }), af.end ());
+		Edited ();
+		*value = 1;
+		return true;
+	}
 	if (!strcmp (name, "ship_def")) { *value = generic_vessel::DefOf ((OBJHANDLE)Ship ()) ? 1 : 0; return true; } // [B1] made from its definition
 	if (!strcmp (name, "ship_mesh_count")) { *value = Ship ()->GetModuleInterface ()->GetMeshCount (); return true; } // [B1]
 	if (!strcmp (name, "selected_count")) { *value = (double)build::Selected ().size (); return true; } // [gizmo19] fix1
@@ -1095,6 +1110,7 @@ DLLEXPORT bool oapiCreatorProbeText (const char *name, char *buf, int len)
 	std::string t;
 	if (!strcmp (name, "placing:text")) t = build::S().inHand ? build::S().candText : std::string ();
 	else if (!strcmp (name, "selected")) t = stages::GetBench () == stages::BUILD ? build::S().sel : H().sel.id; // [gizmo19]
+	else if (!strcmp (name, "status")) t = H().status; // [B1] the last thing said
 	else return false;
 	snprintf (buf, (size_t)len, "%s", t.c_str ());
 	return true;

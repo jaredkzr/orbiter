@@ -1,8 +1,9 @@
 # [B1] A saved kit ship opened again from the launchpad has its meshes (it was made without its definition, no
 # mesh shown, when the last fin had been removed: the airfoil the parts made for it was left naming it, an
-# error). A new ship from parts on the pad: pod, tank, a fin; the fin removed; saved, left, opened again - on the
+# error). [B1 fix1] Save refuses a definition with an error (the file kept, the work in the draft, the reason said,
+# the checks list open), Fly too; put right, it saves. A new ship from parts on the pad: pod, tank, a fin; the fin removed; saved, left, opened again - on the
 # pad, then on the ground, then in orbit: made from its definition, two meshes.
-timeout 150
+timeout 200
 waitfor @creator.new
 click @creator.new
 waitfor @creator.new.from.parts
@@ -87,4 +88,36 @@ click @creator.open
 waitfor @build.tab.parts
 wait 60
 lua check ("opened again in orbit: its meshes", creator.ship_def () and creator.ship_mesh_count () == 2, string.format ("def %s, %s meshes", tostring (creator.ship_def ()), tostring (creator.ship_mesh_count ())))
+# [B1 fix1] an error (a test hook: an airfoil naming no part): Save refuses - the file as it was, the work in
+# the draft, the reason said, the checks list open; Fly refuses too; put right, Save writes it
+lua function slurp (p) local f = io.open (p, "rb"); if not f then return nil end local t = f:read ("*a"); f:close (); return t end
+lua file0 = slurp ("TestVessels/Reopen19/vessel.def")
+lua check ("the hook: an airfoil naming no part", creator.test_hook ("orphan_airfoil"), "no hook")
+wait 30
+keydown Left Ctrl
+key S
+keyup Left Ctrl
+wait 30
+lua check ("Save refused, the reason said", creator.status ():find ("Not saved: ", 1, true) == 1 and creator.status ():find ("ghost", 1, true) ~= nil, creator.status ())
+lua check ("the file as it was", slurp ("TestVessels/Reopen19/vessel.def") == file0, "vessel.def was written")
+lua local d = slurp ("TestVessels/Reopen19/draft.def"); check ("the work in the draft", d ~= nil and d:find ('"ghost"', 1, true) ~= nil, "no draft with the edit")
+waitfor @hangar.check.0
+lua check ("the checks list open", true, "open")
+click @hangar.fly
+waitfor @hangar.fly.go
+click @hangar.fly.go
+wait 30
+lua check ("Fly refused, the reason said", creator.status ():find ("Not saved: ", 1, true) == 1, creator.status ())
+lua check ("Fly refused: still in the hangar", creator.ship_def () and creator.part_count () == 2, "left")
+key Escape
+wait 10
+lua check ("put right", creator.test_hook ("drop_orphans"), "no hook")
+wait 30
+keydown Left Ctrl
+key S
+keyup Left Ctrl
+wait 30
+lua check ("put right: saved", creator.status ():find ("Saved", 1, true) == 1, creator.status ())
+lua local t = slurp ("TestVessels/Reopen19/vessel.def"); check ("put right: the file without the error", t ~= nil and t:find ('"ghost"', 1, true) == nil, "ghost in the file")
+lua check ("put right: no draft", slurp ("TestVessels/Reopen19/draft.def") == nil, "a draft left")
 exit

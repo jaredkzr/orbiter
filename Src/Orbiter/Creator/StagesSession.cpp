@@ -292,7 +292,7 @@ bool SaveOthers ()
 		Document *d = DocAt ((int)i);
 		if (!d || !d->Dirty () || d->readOnly) continue;
 		std::string err;
-		if (!d->Save (err)) { Status (err, true); return false; }
+		if (!d->SaveChecked (err)) { Status (err, true); H().openChecks = true; return false; } // [B1]
 		generic_vessel::SetDefOverride (d->path, "");
 		LOGOUT ("Creator: saved %s", d->path.c_str());
 	}

@@ -834,7 +834,7 @@ bool Save ()
 	kit::BeforeSave (); // [catalogue] (the kit's values copied into the ship)
 	if (!stages::Active ().empty ()) { // [stages] a member's definition in hand: it and every other written (the ship's picture kept)
 		std::string err;
-		if (h.doc.Dirty () && !h.doc.Save (err)) { Status (err, true); return false; }
+		if (h.doc.Dirty () && !h.doc.SaveChecked (err)) { Status (err, true); h.openChecks = true; return false; } // [B1] (an error: not written)
 		generic_vessel::SetDefOverride (h.doc.path, "");
 		if (!stages::SaveOthers ()) return false;
 		Status ("Saved " + h.doc.path + " and the ship's other definitions");
@@ -845,7 +845,7 @@ bool Save ()
 		Edited ();
 	}
 	std::string err;
-	if (!h.doc.Save (err)) { Status (err, true); return false; }
+	if (!h.doc.SaveChecked (err)) { Status (err, true); h.openChecks = true; return false; } // [B1] (an error: the file kept, the work in the draft)
 	generic_vessel::SetDefOverride (h.doc.path, "");
 	if (!stages::SaveOthers ()) return false; // [stages] (every member's definition)
 	Last () = h.cls;
@@ -1235,6 +1235,10 @@ bool Fly (int where, double fuel)
 	if (stages::Dirty () || h.doc.def.meta.thumbnail != PICTURE) {
 		if (h.doc.readOnly) { Status ("An example ship: it flies as it was saved", false); }
 		else if (!Save ()) return false;
+	}
+	{ // [B1] (an error: it does not fly - as Save does not write it)
+		std::string fe = FirstError (h.doc.def);
+		if (!fe.empty ()) { Status ("Not saved: " + fe, true); h.openChecks = true; return false; }
 	}
 	std::string rel, err;
 	if (!WriteFlight (h.cls, h.doc.def, h.env, where, fuel, rel, err)) { Status (err, true); return false; }

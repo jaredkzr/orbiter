@@ -67,6 +67,11 @@ namespace creator {
 	/// def = d; its old content kept to the end of the frame (if one is open)
 	void ReplaceDef (vdef::VesselDef &def, vdef::VesselDef &&d);
 
+	/// [B1] A definition's first error (vdef::Validate, the hangar's respawn and Save gates), in plain words
+	/// ("" none)
+	std::string FirstError (const vdef::VesselDef &def);
+	std::string FirstError (const std::vector<vdef::Finding> &f);
+
 	// ---- the document ----------------------------------------------------
 
 	struct Document {
@@ -89,6 +94,10 @@ namespace creator {
 		bool Dirty () const { return current != saved; }
 		/// Write the file (the canonical writer); false: err says why
 		bool Save (std::string &err);
+		/// [B1] Save, unless the committed state has an error (FirstError): then the file is left as it was,
+		/// the work kept as the draft (DraftPath, written even with autosave off: Restore offers it), and err
+		/// is "Not saved: <the first error>". A valid state saves as Save does, byte for byte
+		bool SaveChecked (std::string &err);
 		/// The canonical text of the committed state
 		const std::string &Text () const { return current; }
 		/// The folder (Vessels/<Class>)
@@ -115,6 +124,7 @@ namespace creator {
 		std::vector<std::string> undo, redo;
 		void Set (const std::string &text);
 		void Autosave ();
+		void WriteDraft (); // [B1] (the draft written: Autosave's, whatever autosave is)
 	};
 
 	// ---- figures ---------------------------------------------------------

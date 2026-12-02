@@ -57,6 +57,7 @@ namespace creator {
 		std::string status;        // the last thing done ("Saved", an error)
 		bool statusError = false;
 		double statusT = 0;
+		bool openChecks = false;   // [B1] (the checks list opened: a Save or Fly refused for an error)
 
 		// how the session ends
 		enum Outcome { STAY, LEAVE, FLY, QUIT, MOVE } outcome = STAY; // [stages] MOVE: opened again where env says

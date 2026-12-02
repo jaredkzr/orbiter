@@ -509,3 +509,53 @@ TEST_CASE ("A definition replaced in a frame of panels stays readable to its end
 	CHECK_FALSE (EndFrame ());
 	SetStrict (0);
 }
+
+// [B1] Save refuses a definition with an error (the hangar's respawn already did): the file is left as it was,
+// the work kept as the draft (Restore offers it), the reason given; put right, it saves
+TEST_CASE ("Save refuses a definition with an error, keeping the work as the draft", "[b1]")
+{
+	namespace fs = std::filesystem;
+	std::string dir = "Creator.Model.b1/Ship", path = dir + "/vessel.def", draft = dir + "/draft.def";
+	fs::remove_all ("Creator.Model.b1");
+	fs::create_directories (dir);
+	{
+		std::ofstream o (path);
+		o << vdef::Write (Load ("ShuttlePBDef"));
+	}
+	const std::string file0 = Slurp (path);
+	Document doc;
+	std::string err;
+	REQUIRE (doc.Load (path, err));
+	CHECK (FirstError (doc.def).empty ());
+	// an airfoil naming a part the ship does not have (as the last fin's was, left behind)
+	vdef::Airfoil a = doc.def.aero.airfoils.empty () ? vdef::Airfoil () : doc.def.aero.airfoils[0];
+	a.id = "ghost", a.part = "ghost";
+	doc.def.aero.airfoils.push_back (a);
+	REQUIRE (doc.Commit ());
+	CHECK_FALSE (FirstError (doc.def).empty ());
+	CHECK_FALSE (doc.SaveChecked (err));
+	CHECK (err.rfind ("Not saved: ", 0) == 0);
+	CHECK (err.find ("ghost") != std::string::npos);
+	CHECK (Slurp (path) == file0);                // (the file as it was)
+	REQUIRE (fs::exists (draft));                 // (the work kept, autosave off or not)
+	CHECK (Slurp (draft) == doc.Text ());
+	CHECK (doc.Dirty ());
+	// put right: it saves, the draft goes
+	doc.def.aero.airfoils.pop_back ();
+	REQUIRE (doc.Commit ());
+	CHECK (doc.SaveChecked (err));
+	CHECK (Slurp (path) == doc.Text ());
+	CHECK_FALSE (fs::exists (draft));
+	CHECK_FALSE (doc.Dirty ());
+	// a valid ship saves as Save does, byte for byte
+	Document a1, a2;
+	REQUIRE (a1.Load (path, err));
+	a1.def.parts[0].mass += 5;
+	a1.Commit ();
+	REQUIRE (a1.SaveChecked (err));
+	std::string viaChecked = Slurp (path);
+	REQUIRE (a2.Load (path, err));
+	CHECK (viaChecked == a1.Text ());
+	CHECK (vdef::Write (a2.def) == viaChecked);
+	fs::remove_all ("Creator.Model.b1");
+}

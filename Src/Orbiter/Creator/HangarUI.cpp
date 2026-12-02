@@ -104,6 +104,7 @@ void HangarDlg::Display ()
 	top = ui::Px (60);
 	lw = ui::Px (300) + stages::RailWidth (); // [stages] (the rail, left of the left panel)
 	rw = ui::Px (400);
+	if (h.openChecks) checksOpen = true, h.openChecks = false; // [B1]
 	chkH = checksOpen ? ui::Px (262) : ui::Px (48);
 	// [layout19] Build: its panels are icon strips with cards floating over the view (design 19, 6.1;
 	// U11); a second slim bar under the top one holds the figures, the tests and the camera (U12)

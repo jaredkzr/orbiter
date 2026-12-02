@@ -244,6 +244,39 @@ bool Document::Save (std::string &err)
 	return true;
 }
 
+bool Document::SaveChecked (std::string &err)
+{
+	if (readOnly) { err = "an example ship: duplicate it to change it"; return false; }
+	VesselDef d;
+	std::vector<vdef::Finding> f;
+	std::string e = vdef::Parse (current, d, f) ? FirstError (d) : FirstError (f); // (read back with an error: the reader's)
+	if (e.empty () && !vdef::Parse (current, d, f)) e = "its file cannot be read back";
+	if (!e.empty ()) {
+		WriteDraft (); // (the work kept: Restore offers it when the ship is opened again)
+		err = "Not saved: " + e;
+		return false;
+	}
+	return Save (err);
+}
+
+std::string FirstError (const VesselDef &def)
+{
+	std::vector<vdef::Finding> f;
+	vdef::Validate (def, f);
+	return FirstError (f);
+}
+
+std::string FirstError (const std::vector<vdef::Finding> &f)
+{
+	for (const auto &x : f)
+		if (x.level == vdef::Finding::ERROR) {
+			std::string m = x.message;
+			if (!m.empty ()) m[0] = (char)std::toupper ((unsigned char)m[0]);
+			return m + (x.path.empty () ? std::string () : " (in " + x.path + ")");
+		}
+	return std::string ();
+}
+
 std::string Document::Dir () const
 {
 	size_t k = path.find_last_of ('/');
@@ -264,6 +297,12 @@ void Document::Autosave ()
 {
 	if (!autosave || readOnly || path.empty ()) return;
 	if (current == saved) { RemoveDraft (); return; }
+	WriteDraft ();
+}
+
+void Document::WriteDraft ()
+{
+	if (readOnly || path.empty () || current == saved) return;
 	std::string d = DraftPath (), tmp = d + ".tmp";
 	{
 		std::ofstream o (tmp, std::ios::binary | std::ios::trunc);
