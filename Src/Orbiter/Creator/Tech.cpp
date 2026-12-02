@@ -89,6 +89,26 @@ double Areal (Level level, const std::string &build)
 	return Num ((*pr)["areal"], build.c_str (), legacy);
 }
 
+namespace {
+	json Overlay (Level level, json fam, const std::string &f)
+	{
+		const json *pr = Profile (level);
+		if (fam.is_null () || !pr || !pr->contains ("families") || !(*pr)["families"].is_object ()) return fam;
+		const json &over = (*pr)["families"];
+		if (!over.contains (f) || !over[f].is_object ()) return fam;
+		for (const char *k : { "thrust", "ispVac", "ispSl", "twr" })
+			if (over[f].contains (k)) fam[k] = over[f][k];
+		return fam;
+	}
+}
+
+json FamilyOf (Level level, const kit::Catalogue &cat, const std::string &kitId, const std::string &family)
+{
+	const kit::KitInfo *k = cat.FindKit (kitId);
+	if (!k || !k->data.contains ("families") || !k->data["families"].contains (family)) return json ();
+	return Overlay (level, k->data["families"][family], family);
+}
+
 json Family (Level level, const kit::Catalogue &cat, const kit::Type &type, const json &entry)
 {
 	json fam = cat.Family (type, entry);

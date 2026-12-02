@@ -346,6 +346,18 @@ stays the same):
 | `solid: {from, to, burn}` | a solid motor inside between two stations; `burn` [60 s] its burn time (0.5 .. 1000 s) | `solid`: {z0, z1, volume}, the volume the envelope's between them (`VolumeBetween`) |
 | `liftingBody: true` (loft only) | the loft is a lifting body | `body`: its top-view planform |
 
+**A solid motor in a shape** (design 19, Task 6.1). A part whose shape has a
+`solid` region makes, at every tech level, a solid store `<part>_solid`
+(propellant = the region's volume x 0.9 x 1750 kg/m3) and a motor
+`<part>_main` at its `aft` node, thrusting forward (+z in the part's frame),
+fed from that store, in the kit's `solid` family (Isp in vacuum and at sea
+level: kit.json's, a Real or Future ship the profile's), thrust = propellant
+x Isp / `burn`, plume `solid`, in the main group: the kit's solid booster's
+rules (one formula: `calc::SolidPropellant`, `calc::SolidThrust`). On a Real
+or Future ship they are calculated numbers (pinned when edited). The stages
+take such a part as a Booster (`stages::PartKind`): its steps, its name, and
+the check that a booster fixed straight to a tank never leaves.
+
 Refused with a reason: a region that ends less than 1 cm forward of its
 start, one outside the shape (a loft's first to last section, a body's base
 to top), a cabin and a solid motor that overlap, a solid motor in a hollow

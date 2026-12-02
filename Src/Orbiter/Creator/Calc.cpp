@@ -16,7 +16,6 @@ namespace calc {
 namespace {
 	using vdef::json;
 	constexpr double G0 = 9.80665;
-	constexpr double SOLID_FILL = 0.9, SOLID_DENSITY = 1750.0;  // a solid's propellant: volume x 0.9 x 1750
 	constexpr double FILL = 0.95;                               // a part type's tank fill when it gives none
 	constexpr double SHAPE_FILL = 0.85;                         // a shape's inside tank: its own default, at every level (KitShapes)
 
@@ -158,13 +157,19 @@ namespace {
 				for (vdef::Part &q : def.parts) if (q.id == f) p = &q;
 				if (!p) continue;
 				json k = KitKey (vdef::DataOf (def, *p));
+				if (k.contains ("shape") && k.value ("params", json::object ()).contains ("solid")) { // [r19] (task 6.1) a solid region
+					const json &sr = k["params"]["solid"];
+					cap += SolidPropellant (kit::ShapeVolumeBetween (Str (k, "shape"), k["params"], Num (sr, "from"), Num (sr, "to")));
+					any = true;
+					continue;
+				}
 				if (k.contains ("shape")) { // a shape's inside tank
 					if (!k.contains ("inside") || !k["inside"].contains ("tank")) continue;
 					const json &it = k["inside"]["tank"];
 					std::string kind = Str (it, "propellant");
 					if (kind.empty ()) kind = "kerosene";
 					double vol = kit::ShapeVolumeBetween (Str (k, "shape"), k.value ("params", json::object ()), Num (it, "from"), Num (it, "to"));
-					cap += kind == "solid" ? vol * SOLID_FILL * SOLID_DENSITY : vol * Num (it, "fill", SHAPE_FILL) * tech::Density (lvl, cat, "Stock", kind);
+					cap += kind == "solid" ? SolidPropellant (vol) : vol * Num (it, "fill", SHAPE_FILL) * tech::Density (lvl, cat, "Stock", kind);
 					any = true;
 					continue;
 				}
@@ -175,7 +180,7 @@ namespace {
 				if (!mk.contains ("tank") || vol <= 0) continue;
 				std::string kind = kit::TankKind (def, cat, tk);
 				if (kind.empty () || kind == "attitude") continue;
-				cap += kind == "solid" ? vol * SOLID_FILL * SOLID_DENSITY : vol * Num (mk["tank"], "fill", FILL) * tech::Density (lvl, cat, kp.t->kit, kind);
+				cap += kind == "solid" ? SolidPropellant (vol) : vol * Num (mk["tank"], "fill", FILL) * tech::Density (lvl, cat, kp.t->kit, kind);
 				any = true;
 			}
 			if (any) put ("tanks/" + tk.id, "capacity", std::round (cap), Pinned (tk.extra, "capacity"), tk.capacity);   // (to the kg, as the kit model rounds a store)
@@ -195,7 +200,21 @@ namespace {
 			int nMain = 0;
 			for (size_t i = 0; i < th.size () && i < kt.size (); i++) if (kt[i] > 0) nMain++;
 			for (size_t i = 0; i < th.size () && i < kt.size (); i++)
-				if (kt[i] > 0) put ("thrusters/" + th[i]->id, "thrust", Rn (prop * isp * G0 / burn / nMain, 1), Pinned (th[i]->extra, "thrust"), th[i]->thrust);
+				if (kt[i] > 0) put ("thrusters/" + th[i]->id, "thrust", Rn (SolidThrust (prop, isp * G0, burn) / nMain, 1), Pinned (th[i]->extra, "thrust"), th[i]->thrust);
+		}
+		// [r19] (task 6.1) a shape's solid region: the same rule (its thruster made by the kit model; burn from its parameters)
+		for (vdef::Part &p : def.parts) {
+			if (!p.mirrorOf.empty ()) continue;
+			json k = KitKey (p);
+			const json pr = k.value ("params", json::object ());
+			if (!k.contains ("shape") || !pr.contains ("solid")) continue;
+			double burn = Num (pr["solid"], "burn");
+			double isp = Num (tech::FamilyOf (lvl, cat, "Stock", "solid"), "ispVac");
+			double prop = 0;
+			for (const vdef::Tank &tk : def.tanks)
+				for (const std::string &f : List (tk.extra.value ("from", json ()))) if (f == p.id) prop += tk.capacity;
+			if (burn <= 0 || isp <= 0 || prop <= 0) continue;
+			for (vdef::Thruster *t : MadeBy (def, p.id)) put ("thrusters/" + t->id, "thrust", Rn (SolidThrust (prop, isp * G0, burn), 1), Pinned (t->extra, "thrust"), t->thrust);
 		}
 		// engines' mass: thrust / (twr x g0)
 		for (KP &kp : kps) {

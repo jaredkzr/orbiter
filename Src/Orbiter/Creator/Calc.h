@@ -39,6 +39,12 @@ namespace creator {
 namespace kit { class Catalogue; }
 namespace calc {
 
+	/// [r19] A solid motor's numbers (one formula for the kit model and these rules): its propellant from
+	/// the volume it fills [kg], and its thrust [N] from the propellant, Isp in vacuum [m/s] and burn time [s]
+	constexpr double SOLID_FILL = 0.9, SOLID_DENSITY = 1750.0;
+	inline double SolidPropellant (double volume) { return volume * SOLID_FILL * SOLID_DENSITY; }
+	inline double SolidThrust (double propellant, double ispVac, double burn) { return burn > 0 ? propellant * ispVac / burn : 0.0; }
+
 	/// A calculated value: where ("parts/<id>", "thrusters/<id>", "tanks/<id>", "gear/sets/<id>"),
 	/// which field ("mass", "thrust", "capacity"; a gear set's "stiffness" and "damping" are its points')
 	struct Value { std::string path, field; double value = 0; bool pinned = false; };

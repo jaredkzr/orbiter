@@ -52,6 +52,8 @@ namespace tech {
 	/// An engine family's values: the kit's (kit.json families; Catalogue::Family), with the profile's
 	/// overrides (thrust, ispVac, ispSl, twr) on a Real or Future ship. Null: no family
 	json Family (Level level, const kit::Catalogue &cat, const kit::Type &type, const json &entry);
+	/// [r19] A family by name (a kit's kit.json "families"), with the profile's overrides as Family's. Null: none
+	json FamilyOf (Level level, const kit::Catalogue &cat, const std::string &kitId, const std::string &family);
 	/// A propellant's density [kg/m^3]: the kit's at every level (tech.json gives none)
 	double Density (Level level, const kit::Catalogue &cat, const std::string &kitId, const std::string &propellant);
 	/// A build class's heat limit [K] on a Real or Future ship (0: none given, or LEGACY: the part's own)

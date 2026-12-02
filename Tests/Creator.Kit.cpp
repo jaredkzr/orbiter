@@ -2358,6 +2358,56 @@ TEST_CASE ("[r19] a type whose family is fictional is Future tech too", "[r19]")
 	CHECK (tips[0].text == "engine is Future tech on a Real ship");
 }
 
+// =======================================================================
+// [r19] design 19 (task 6.1): a solid motor from a shaped region
+
+TEST_CASE ("[r19] an srb template makes a solid tank and thruster", "[r19]")
+{
+	// TODO (task 5.1): point this at the srb template (Starter ("revolution", "srb")) once it exists; until then a
+	// body of revolution with a "solid" region, made here
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	const double g0 = 9.80665;
+	const json params{ { "profile", "cone" }, { "diameter", 1.3 }, { "top", 1.3 }, { "length", 10 }, { "solid", { { "from", 0.5 }, { "to", 9.5 }, { "burn", 60 } } } };
+	shapegen::Result r;
+	REQUIRE (shapegen::Generate ("revolution", params, r));
+	REQUIRE (r.solid);
+	const double prop = r.solid->volume * 0.9 * 1750;
+	const json &kf = c.FindKit ("Stock")->data["families"]["solid"];
+	for (tech::Level lvl : { tech::LEGACY, tech::FUTURE }) {
+		INFO (tech::Name (lvl));
+		vdef::VesselDef d;
+		d.className = "SrbTest";
+		kit::Attach a;
+		std::string err;
+		kit::NewPart np{ "Shapes/revolution", "", "", "srb" };
+		np.params = params;
+		REQUIRE (kit::AddPart (d, c, np, a, &err) == "srb");
+		tech::Set (d, lvl);
+		kit::Rewire (d, c);
+		// its solid store: volume x 0.9 x 1750
+		const vdef::Tank *t = TankFrom (d, "srb");
+		REQUIRE (t);
+		CHECK (kit::TankKind (d, c, *t) == "solid");
+		CHECK_THAT (t->capacity, Catch::Matchers::WithinRel (prop, 0.01));
+		// its motor at the aft end, fed from it: thrust = propellant x Isp (vacuum, the level's) / burn
+		const vdef::Thruster *m = nullptr;
+		for (const vdef::Thruster &x : d.thrusters) if (x.extra.value ("from", json ()) == "srb") m = &x;
+		REQUIRE (m);
+		const double isp = lvl == tech::LEGACY ? kf["ispVac"].get<double> () : (*tech::Profile (lvl))["families"]["solid"]["ispVac"].get<double> ();
+		CHECK_THAT (m->isp, WithinAbs (isp * g0, 1));
+		CHECK_THAT (m->thrust, Catch::Matchers::WithinRel (t->capacity * isp * g0 / 60, 0.01));
+		CHECK (m->tank == t->id);
+		CHECK (m->dir == Vec3{ 0, 0, 1 });
+		CHECK (m->extra["plume"]["type"] == "solid");
+		CHECK (std::find (d.groups.main.begin (), d.groups.main.end (), m->id) != d.groups.main.end ());
+		// the stages see a booster; Real and Future: calculated numbers, not edits
+		CHECK (stages::PartKind (d, "srb") == "Booster");
+		CHECK (kit::TrackEdits (d, c) == 0);
+		if (lvl != tech::LEGACY) CHECK (calc::IsCalculated (d, c, "thrusters/" + m->id, "thrust"));
+	}
+}
+
 // [r19] (hidden: timing) Rewire on a ship of 10 shape tubes, 5 with inside tanks, at Legacy and Future
 #include <chrono>
 TEST_CASE ("[r19] Rewire time with shapes", "[.r19-timing]")

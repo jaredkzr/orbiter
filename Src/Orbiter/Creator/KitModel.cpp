@@ -502,6 +502,13 @@ namespace {
 			double m = vol * Num (tk, "fill", 0.85) * tech::Density (lvl, cat, "Stock", kind); // [r19]
 			if (m > 0) give (kind == "solid" ? "solid:" + sp.id : kind == "attitude" ? "attitude:" + island (sp.id) : kind + ":" + sp.id, kind, m, sp.id);
 		}
+		for (const Part &sp : def.parts) { // [r19] (task 6.1) a shape's solid region: its own solid store, volume x 0.9 x 1750 (calc's rule)
+			json k = Kit (vdef::DataOf (def, sp));
+			const json pr = k.value ("params", json::object ());
+			if (!k.contains ("shape") || !pr.contains ("solid")) continue;
+			double m = calc::SolidPropellant (ShapeVolumeBetween (Str (k, "shape"), pr, Num (pr["solid"], "from"), Num (pr["solid"], "to")));
+			if (m > 0) give ("solid:" + sp.id, "solid", m, sp.id);
+		}
 		std::map<std::string, std::string> storeId; // key -> id
 		{
 			std::vector<Made> made;
@@ -677,6 +684,39 @@ namespace {
 					}
 					made.push_back (m);
 				}
+			}
+			// [r19] (task 6.1) a shape's solid region: a motor at its aft end, fed by its own solid store, in the solid
+			// family (its Isp the level's), thrust = propellant x Isp / burn (calc's rule), burning as the kit's solid does
+			for (const Part &sp : def.parts) {
+				const Part &sd = vdef::DataOf (def, sp);
+				json k = Kit (sd);
+				const json pr = k.value ("params", json::object ());
+				if (!k.contains ("shape") || !pr.contains ("solid") || !storeId.count ("solid:" + sp.id)) continue;
+				double prop = 0;
+				for (const Store &st : stores) if (st.key == "solid:" + sp.id) prop = std::round (st.mass);
+				json fam = tech::FamilyOf (lvl, cat, "Stock", "solid");
+				const double ispV = Num (fam, "ispVac") * G0, ispS = Num (fam, "ispSl") * G0, burn = Num (pr["solid"], "burn");
+				const vdef::Node *aft = PartNode (sd, "aft");
+				Vec3 pos = aft ? aft->pos : Vec3{ 0, 0, Num (pr["solid"], "from") };
+				double w = aft && aft->size ? 0.6 * *aft->size : 0.5;
+				Made m;
+				m.e = json::object ();
+				m.e["id"] = "";
+				m.e["part"] = sp.id;
+				m.e["pos"] = json::array ({ pos[0], pos[1], pos[2] });
+				m.e["dir"] = json::array ({ 0, 0, 1 });
+				m.e["thrust"] = Rn (calc::SolidThrust (prop, ispV, burn), 1);
+				m.e["isp"] = Rn (ispV, 10);
+				if (ispS > 0) m.e["ispRef"] = Rn (ispS, 10);
+				m.e["tank"] = storeId["solid:" + sp.id];
+				m.e["exhausts"] = json::array ({ json{ { "length", Rn (EXHAUST_LENGTH * w, 1e3) }, { "width", Rn (w, 1e3) } } });
+				m.e["plume"] = json{ { "type", "solid" } };
+				m.e["from"] = sp.id;
+				m.ids = { "main", sp.id + "_main" };
+				Placement pl = vdef::PlacementOf (def, sp);
+				Vec3 u = Unit (pl.ApplyDir (Vec3{ 0, 0, 1 }));
+				groupOf.push_back ({ made.size (), u[2] < -0.7 ? 1 : 0 });
+				made.push_back (m);
 			}
 			Settle (made, oldList ("thrusters"), D.frozen);
 			for (const json &o : oldList ("thrusters")) if (IsKitMade (o, D.frozen)) D.kitThr.insert (Str (o, "id"));
@@ -2213,6 +2253,7 @@ namespace {
 	{
 		for (const std::string &f : StrList (t.extra.value ("from", json ()))) {
 			const Part *p = def.FindPart (f);
+			if (p) { json sk = Kit (vdef::DataOf (def, *p)); if (sk.contains ("shape") && sk.value ("params", json::object ()).contains ("solid")) return "solid"; } // [r19] (a shape's solid region)
 			KitPart kp;
 			if (!p || !KitPartOf (def, cat, *p, kp)) continue;
 			const json &mk = kp.t->data.value ("makes", json ());

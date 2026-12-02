@@ -883,6 +883,10 @@ std::string PartKind (const VesselDef &d, const std::string &part)
 {
 	const vdef::Part *p = d.FindPart (part);
 	if (!p) return part;
+	{ // [r19] (task 6.1) a shape holding a solid motor is a booster, as the kit's solid
+		auto k = vdef::DataOf (d, *p).extra.find ("kit");
+		if (k != vdef::DataOf (d, *p).extra.end () && k->is_object () && k->contains ("shape") && k->value ("params", json::object ()).contains ("solid")) return "Booster";
+	}
 	std::string t = KitTypeOf (*p);
 	if (t.empty ()) return part;
 	size_t sl = t.rfind ('/');

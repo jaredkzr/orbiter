@@ -346,3 +346,31 @@ TEST_CASE ("Delta-v per stage of a ship of one vessel, one store per tank", "[st
 	CHECK (m.burn.stepT[0] > 0);
 	CHECK_THAT (m.burn.stepT[0], WithinRel (t1, 1e-6));
 }
+
+// [r19] design 19 (task 6.1): a shape holding a solid motor is a booster to the stages, as the kit's solid
+TEST_CASE ("[r19] the stages see it as a solid", "[stages][r19]")
+{
+	// a core and a shaped booster (a revolution with a "solid" region; its store and motor as the kit model
+	// makes them), fixed straight to the core, then on a side decoupler
+	const char *SHIP = R"({ "format": 1, "class": "T", "size": 4,
+	  "parts": [ { "id": "core", "mass": 1000, "inertia": [1, 1, 1] },
+	             { "id": "srb", "parent": "core", "mass": 800, "inertia": [1, 1, 1],
+	               "kit": { "shape": "revolution", "params": { "profile": "cone", "diameter": 1.3, "top": 1.3, "length": 10, "solid": { "from": 0.5, "to": 9.5, "burn": 60 } } } } ],
+	  "tanks": [ { "id": "t", "capacity": 4000 }, { "id": "srb_solid", "capacity": 18000, "from": ["srb"] } ],
+	  "thrusters": [ { "id": "main", "pos": [0, 0, -2], "dir": [0, 0, 1], "thrust": 100000, "isp": 3000, "tank": "t" },
+	                 { "id": "srb_main", "part": "srb", "pos": [0, 0, 0], "dir": [0, 0, 1], "thrust": 700000, "isp": 2600, "tank": "srb_solid", "plume": { "type": "solid" }, "from": "srb" } ],
+	  "groups": { "main": ["main", "srb_main"] } })";
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::Parse (SHIP, d, f));
+	CHECK (PartKind (d, "srb") == "Booster");
+	CHECK (TankName (d, "srb_solid").find ("(solid)") != std::string::npos);
+	// a booster fixed straight to the core never leaves: said, as for the kit's solid
+	bool stuck = false;
+	for (const Split &s : DecouplerProblems (d)) if (s.part == "srb" && s.text.find ("not to a side decoupler") != std::string::npos) stuck = true;
+	CHECK (stuck);
+	// without the solid region it is a plain shape, not a booster
+	vdef::VesselDef plain = d;
+	for (vdef::Part &p : plain.parts) if (p.id == "srb") p.extra["kit"]["params"].erase ("solid");
+	CHECK (PartKind (plain, "srb") != "Booster");
+}
