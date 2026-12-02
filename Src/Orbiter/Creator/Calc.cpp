@@ -158,6 +158,9 @@ namespace {
 				if (!p) continue;
 				json k = KitKey (vdef::DataOf (def, *p));
 				if (k.contains ("shape") && k.value ("params", json::object ()).contains ("solid")) { // [r19] (task 6.1) a solid region
+					// (a shape with a tank as well - refused by the editor, but a file may say so: its stores cannot be
+					// told apart here, so not calculated: the kit model's numbers stand)
+					if (k.contains ("inside")) continue;
 					const json &sr = k["params"]["solid"];
 					cap += SolidPropellant (kit::ShapeVolumeBetween (Str (k, "shape"), k["params"], Num (sr, "from"), Num (sr, "to")));
 					any = true;
@@ -207,7 +210,7 @@ namespace {
 			if (!p.mirrorOf.empty ()) continue;
 			json k = KitKey (p);
 			const json pr = k.value ("params", json::object ());
-			if (!k.contains ("shape") || !pr.contains ("solid")) continue;
+			if (!k.contains ("shape") || !pr.contains ("solid") || k.contains ("inside")) continue;   // (with a tank too: see above)
 			double burn = Num (pr["solid"], "burn");
 			double isp = Num (tech::FamilyOf (lvl, cat, "Stock", "solid"), "ispVac");
 			double prop = 0;

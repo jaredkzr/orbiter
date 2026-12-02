@@ -507,7 +507,7 @@ namespace {
 			const json pr = k.value ("params", json::object ());
 			if (!k.contains ("shape") || !pr.contains ("solid")) continue;
 			double m = calc::SolidPropellant (ShapeVolumeBetween (Str (k, "shape"), pr, Num (pr["solid"], "from"), Num (pr["solid"], "to")));
-			if (m > 0) give ("solid:" + sp.id, "solid", m, sp.id);
+			if (m > 0) give ("region:" + sp.id, "solid", m, sp.id);   // (its own key: kept apart from any inside tank's)
 		}
 		std::map<std::string, std::string> storeId; // key -> id
 		{
@@ -691,9 +691,9 @@ namespace {
 				const Part &sd = vdef::DataOf (def, sp);
 				json k = Kit (sd);
 				const json pr = k.value ("params", json::object ());
-				if (!k.contains ("shape") || !pr.contains ("solid") || !storeId.count ("solid:" + sp.id)) continue;
+				if (!k.contains ("shape") || !pr.contains ("solid") || !storeId.count ("region:" + sp.id)) continue;
 				double prop = 0;
-				for (const Store &st : stores) if (st.key == "solid:" + sp.id) prop = std::round (st.mass);
+				for (const Store &st : stores) if (st.key == "region:" + sp.id) prop = std::round (st.mass);
 				json fam = tech::FamilyOf (lvl, cat, "Stock", "solid");
 				const double ispV = Num (fam, "ispVac") * G0, ispS = Num (fam, "ispSl") * G0, burn = Num (pr["solid"], "burn");
 				const vdef::Node *aft = PartNode (sd, "aft");
@@ -708,7 +708,7 @@ namespace {
 				m.e["thrust"] = Rn (calc::SolidThrust (prop, ispV, burn), 1);
 				m.e["isp"] = Rn (ispV, 10);
 				if (ispS > 0) m.e["ispRef"] = Rn (ispS, 10);
-				m.e["tank"] = storeId["solid:" + sp.id];
+				m.e["tank"] = storeId["region:" + sp.id];
 				m.e["exhausts"] = json::array ({ json{ { "length", Rn (EXHAUST_LENGTH * w, 1e3) }, { "width", Rn (w, 1e3) } } });
 				m.e["plume"] = json{ { "type", "solid" } };
 				m.e["from"] = sp.id;
@@ -2196,6 +2196,8 @@ bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, co
 	if (!k.contains ("shape")) return fail ("\"" + part + "\" is not a shape");
 	if (k.contains ("petal") && (int)Num (k, "petal") != 0) return fail ("change the fairing's first petal");
 	std::string kind = Str (k, "shape");
+	if (params.is_object () && params.contains ("solid") && k.contains ("inside")) // [r19] (task 6.1)
+		return fail ("\"" + part + "\" holds a tank: a shape holds a solid motor or a tank, not both (remove its tank first)");
 	json nk0 = k;
 	nk0["params"] = params;
 	json e = ShapeEntryOf (nk0, err); // [shape-edit] (with its nodes on the surface)
@@ -2253,7 +2255,7 @@ namespace {
 	{
 		for (const std::string &f : StrList (t.extra.value ("from", json ()))) {
 			const Part *p = def.FindPart (f);
-			if (p) { json sk = Kit (vdef::DataOf (def, *p)); if (sk.contains ("shape") && sk.value ("params", json::object ()).contains ("solid")) return "solid"; } // [r19] (a shape's solid region)
+			if (p) { json sk = Kit (vdef::DataOf (def, *p)); if (sk.contains ("shape") && sk.value ("params", json::object ()).contains ("solid") && !sk.contains ("inside")) return "solid"; } // [r19] (a shape's solid region)
 			KitPart kp;
 			if (!p || !KitPartOf (def, cat, *p, kp)) continue;
 			const json &mk = kp.t->data.value ("makes", json ());

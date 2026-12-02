@@ -2408,6 +2408,66 @@ TEST_CASE ("[r19] an srb template makes a solid tank and thruster", "[r19]")
 	}
 }
 
+TEST_CASE ("[r19] a shape holds a solid motor or a tank, not both", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	const double g0 = 9.80665;
+	const json srbParams{ { "profile", "cone" }, { "diameter", 1.3 }, { "top", 1.3 }, { "length", 10 }, { "solid", { { "from", 0.5 }, { "to", 9.5 }, { "burn", 60 } } } };
+	// a tube with an inside kerosene tank, and on its side a shaped booster: the same stage
+	vdef::VesselDef d;
+	d.className = "SolidAndTank";
+	std::string err;
+	kit::Attach a;
+	REQUIRE (kit::AddPart (d, c, { "Shapes/loft", "tube", "", "hull" }, a, &err) == "hull");
+	REQUIRE (kit::SetShapeTank (d, c, "hull", json{ { "from", 0.5 }, { "to", 5.0 } }, &err));
+	kit::Attach s;
+	s.mode = kit::Attach::NODE, s.parent = "hull", s.parentNode = "fwd";
+	kit::NewPart np{ "Shapes/revolution", "", "", "srb" };
+	np.params = srbParams;
+	INFO (err);
+	REQUIRE (kit::AddPart (d, c, np, s, &err) == "srb");
+	// refused both ways, with a reason; the ship as it was
+	const std::string before = vdef::Write (d);
+	err.clear ();
+	CHECK_FALSE (kit::SetShapeTank (d, c, "srb", json{ { "from", 1.0 }, { "to", 3.0 } }, &err));
+	CHECK (err.find ("solid motor") != std::string::npos);
+	json withSolid = MPart (d, "hull").extra["kit"]["params"];
+	withSolid["solid"] = json{ { "from", 1.0 }, { "to", 4.0 } };
+	err.clear ();
+	CHECK_FALSE (kit::SetShape (d, c, "hull", withSolid, &err));
+	CHECK (err.find ("solid motor") != std::string::npos);
+	CHECK (vdef::Write (d) == before);
+	// each its own numbers, at Future
+	REQUIRE (calc::SetLevel (d, c, tech::FUTURE));
+	const vdef::Tank *ht = TankFrom (d, "hull"), *st = TankFrom (d, "srb");
+	REQUIRE (ht);
+	REQUIRE (st);
+	CHECK (ht->id != st->id);
+	CHECK_THAT (ht->capacity, WithinAbs (kit::ShapeTankMass (d, c, "hull"), 0.5));
+	shapegen::Result r;
+	REQUIRE (shapegen::Generate ("revolution", srbParams, r));
+	CHECK_THAT (st->capacity, Catch::Matchers::WithinRel (calc::SolidPropellant (r.solid->volume), 0.01));
+	const vdef::Thruster *m = nullptr;
+	for (const vdef::Thruster &x : d.thrusters) if (x.extra.value ("from", json ()) == "srb") m = &x;
+	REQUIRE (m);
+	const double isp = (*tech::Profile (tech::FUTURE))["families"]["solid"]["ispVac"].get<double> ();
+	CHECK_THAT (m->thrust, Catch::Matchers::WithinRel (calc::SolidThrust (st->capacity, isp * g0, 60), 0.01));
+	CHECK (kit::TrackEdits (d, c) == 0);
+	// a file that has both anyway (written by hand): two stores kept apart, the motor fed from the region's
+	vdef::VesselDef both = d;
+	MPart (both, "srb").extra["kit"]["inside"] = json{ { "tank", { { "from", 1.0 }, { "to", 3.0 }, { "propellant", "kerosene" }, { "fill", 0.85 } } } };
+	kit::Rewire (both, c);
+	int fromSrb = 0;
+	for (const vdef::Tank &t : both.tanks) for (const json &f : t.extra.value ("from", json::array ())) if (f == "srb") fromSrb++;
+	CHECK (fromSrb == 2);
+	const vdef::Thruster *bm = nullptr;
+	for (const vdef::Thruster &x : both.thrusters) if (x.extra.value ("from", json ()) == "srb") bm = &x;
+	REQUIRE (bm);
+	CHECK_THAT (bm->thrust, Catch::Matchers::WithinRel (m->thrust, 0.01));
+	CHECK_THAT (both.FindTank (bm->tank)->capacity, Catch::Matchers::WithinRel (st->capacity, 0.01));
+}
+
 // [r19] (hidden: timing) Rewire on a ship of 10 shape tubes, 5 with inside tanks, at Legacy and Future
 #include <chrono>
 TEST_CASE ("[r19] Rewire time with shapes", "[.r19-timing]")

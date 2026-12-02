@@ -356,7 +356,13 @@ x Isp / `burn`, plume `solid`, in the main group: the kit's solid booster's
 rules (one formula: `calc::SolidPropellant`, `calc::SolidThrust`). On a Real
 or Future ship they are calculated numbers (pinned when edited). The stages
 take such a part as a Booster (`stages::PartKind`): its steps, its name, and
-the check that a booster fixed straight to a tank never leaves.
+the check that a booster fixed straight to a tank never leaves. A shape
+holds a solid motor or a tank, not both: setting one on a shape with the
+other is refused with a reason (`kit::SetShape`, `kit::SetShapeTank`). The
+nozzle: the shape's `aft` end node is the motor's nozzle node, where a kit
+nozzle part snaps; a plain generated bell is the srb template's own profile,
+which ends in a bell flare (Task 5.1). It burns once lit as the kit solid
+does (the runtime is the same for both).
 
 Refused with a reason: a region that ends less than 1 cm forward of its
 start, one outside the shape (a loft's first to last section, a body's base
