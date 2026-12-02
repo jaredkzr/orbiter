@@ -6,6 +6,7 @@
 // Utils/PartKit/pilotdef.py follows the same rules.
 
 #include "Kit.h"
+#include "VesselDefStack.h" // [r19] (the stack's members: a crossfeed)
 #include "Model.h" // [impl17] (ReplaceDef)
 #include "CockpitModel.h" // [cockpit] (a pod's default panel)
 #include "PartsAero.h" // [shape-edit]
@@ -2290,6 +2291,7 @@ std::vector<Unfed> UnfedEngines (const VesselDef &def, const Catalogue &cat)
 			if (!k.empty () && k != "attitude" && k != "solid" && std::find (u.has.begin (), u.has.end (), k) == u.has.end ()) u.has.push_back (k);
 		}
 		if (th.tank.empty ()) { out.push_back (u); continue; }
+		{ std::string mem, tid; if (vdef::SplitMemberTank (th.tank, mem, tid)) continue; } // [r19] (fed from a docked member's tank: a crossfeed)
 		const vdef::Tank *t = def.FindTank (th.tank);
 		if (!t) { out.push_back (u); continue; }
 		u.tank = th.tank;
@@ -2297,6 +2299,47 @@ std::vector<Unfed> UnfedEngines (const VesselDef &def, const Catalogue &cat)
 		if (!u.tankHolds.empty () && u.tankHolds != u.needs) out.push_back (u);
 	}
 	return out;
+}
+
+int FeedEngines (VesselDef &def, const Catalogue &cat, const std::map<std::string, const VesselDef*> &members)
+{
+	int n = FeedEngines (def, cat);
+	std::vector<Unfed> un = UnfedEngines (def, cat);
+	if (un.empty ()) return n;
+	// the members joined to the ship (a joint with an end at "ship:"), in the stack's order
+	std::vector<std::string> joined;
+	{
+		vdef::stack::Stack st;
+		std::vector<vdef::stack::Step> steps;
+		vdef::stack::Read (def, st, steps, nullptr);
+		for (const auto &m : st.members)
+			for (const auto &j : st.joints)
+				if ((j.a.member == "ship" && j.b.member == m.id) || (j.b.member == "ship" && j.a.member == m.id)) { joined.push_back (m.id); break; }
+	}
+	int k = 0;
+	for (const Unfed &u : un) {
+		std::string mem, tid;
+		for (const std::string &id : joined) {
+			auto it = members.find (id);
+			if (it == members.end () || !it->second) continue;
+			for (const vdef::Tank &t : it->second->tanks) if (StoreKind (*it->second, cat, t) == u.needs) { mem = id, tid = t.id; break; }
+			if (!mem.empty ()) break;
+		}
+		if (mem.empty ()) continue;
+		for (vdef::Thruster &th : def.thrusters) {
+			if (th.id != u.thruster) continue;
+			json feed = json::array ({ mem + "/" + tid });
+			for (const vdef::Tank &t : def.tanks) if (StoreKind (def, cat, t) == u.needs) feed.push_back (t.id); // (its own after it)
+			th.tank = mem + "/" + tid;
+			th.extra["feed"] = feed;
+			std::vector<std::string> ed = StrList (th.extra.value ("edited", json ()));
+			for (const char *f : { "tank", "feed" }) if (!Has (ed, f)) ed.push_back (f);
+			th.extra["edited"] = ed;
+			k++;
+		}
+	}
+	if (k) Rewire (def, cat);
+	return n + k;
 }
 
 int FeedEngines (VesselDef &def, const Catalogue &cat)

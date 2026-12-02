@@ -2468,6 +2468,55 @@ TEST_CASE ("[r19] a shape holds a solid motor or a tank, not both", "[r19]")
 	CHECK_THAT (both.FindTank (bm->tank)->capacity, Catch::Matchers::WithinRel (st->capacity, 0.01));
 }
 
+// =======================================================================
+// [r19] design 19 (task 6.2): an engine with nothing to burn on its stage is offered a docked member's tank
+
+TEST_CASE ("[r19] Fill the tanks offers a docked member's tank (crossfeed)", "[r19]")
+{
+	const kit::Catalogue &c = Installed19 ();
+	std::string err;
+	// the member: a hydrogen tank (its own definition)
+	vdef::VesselDef et;
+	et.className = "Xf/ET";
+	kit::Attach a;
+	REQUIRE (kit::AddPart (et, c, { "Stock/tank", "30x12", "painted", "tank" }, a, &err) == "tank");
+	MPart (et, "tank").extra["kit"]["propellant"] = "hydrogen";
+	kit::Rewire (et, c);
+	REQUIRE (!et.tanks.empty ());
+	const std::string tid = et.tanks.front ().id;
+	// the ship: a hydrogen engine and no tank, the member joined to it
+	vdef::VesselDef d;
+	d.className = "Xf";
+	REQUIRE (kit::AddPart (d, c, { "Stock/engine_h2_vac", "", "", "engine" }, a, &err) == "engine");
+	d.extra["stack"] = json{ { "members", json::array ({ json{ { "id", "et" }, { "class", "Xf/ET" } } }) },
+		{ "joints", json::array ({ json{ { "id", "sep" }, { "a", "ship:aft" }, { "b", "et:top" } } }) } };
+	kit::Rewire (d, c);
+	REQUIRE (kit::UnfedEngines (d, c).size () == 1);
+	CHECK (kit::FeedEngines (d, c) == 0);                          // (nothing on its own stage)
+	CHECK (kit::FeedEngines (d, c, { { "et", &et } }) == 1);
+	const vdef::Thruster *m = MainOf (d, "engine");
+	REQUIRE (m);
+	CHECK (m->tank == "et/" + tid);
+	CHECK (m->extra["feed"] == json::array ({ "et/" + tid }));
+	CHECK (kit::Edited (d, "thrusters/" + m->id) == std::vector<std::string>{ "tank", "feed" });
+	CHECK (kit::UnfedEngines (d, c).empty ());
+	// kept through the kit's rebuilds; the thruster valid (the test ship has no joint dock of its own)
+	kit::Rewire (d, c);
+	CHECK (MainOf (d, "engine")->tank == "et/" + tid);
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (const auto &x : f) if (x.level == vdef::Finding::ERROR && x.path.rfind ("thrusters/", 0) == 0) FAIL_CHECK (vdef::ToString (x));
+	// no member with a tank of its kind: nothing offered
+	vdef::VesselDef d2 = d;
+	MThr (d2, MainOf (d2, "engine")->id).tank = "";
+	MThr (d2, MainOf (d2, "engine")->id).extra.erase ("feed");
+	MThr (d2, MainOf (d2, "engine")->id).extra.erase ("edited");
+	vdef::VesselDef kero = et;
+	MPart (kero, "tank").extra["kit"]["propellant"] = "kerosene";
+	kit::Rewire (kero, c);
+	CHECK (kit::FeedEngines (d2, c, { { "et", &kero } }) == 0);
+}
+
 // [r19] (hidden: timing) Rewire on a ship of 10 shape tubes, 5 with inside tanks, at Legacy and Future
 #include <chrono>
 TEST_CASE ("[r19] Rewire time with shapes", "[.r19-timing]")

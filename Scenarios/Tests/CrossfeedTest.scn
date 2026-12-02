@@ -1,0 +1,36 @@
+BEGIN_DESC
+An engine burns its docked tank's propellant, then its own once the tank is dropped
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>Crossfeed across a dock</h1>
+The crossfeed test orbiter (Tests/Stacks/Crossfeed), named X and made in orbit without its stack: its tank X-et is made and docked. Space lights its engine, which burns the tank's propellant ("tank": "et/lh2") for 20 s while its own tank stays full; the scenario is saved mid-burn (Tests/CrossfeedRoundtrip, build tree, for Scenario.CrossfeedLoadTest). Space drops the tank: the engine burns its own tank (Script/Tests/Crossfeed.lua).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/CrossfeedTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship X
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET X
+  MODE Extern
+  POS 6 20 -60
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+X:Crossfeed
+  STATUS Orbiting Earth
+  RPOS 3221640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  AROT 0.000 0.000 0.000
+  TANK own 1
+END
+END_SHIPS

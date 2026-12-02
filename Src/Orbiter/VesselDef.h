@@ -456,6 +456,9 @@ MassProps ComputeMassProps (const VesselDef &def, const AutoInertia &autoInertia
 // Parse a definition (comments are allowed). Returns false on a syntax or
 // type error (findings say where); unknown keys go to the extra bags.
 bool Parse (const std::string &text, VesselDef &def, std::vector<Finding> &findings);
+// [r19] A thruster's tank in a docked member of the stack, "<member>/<tank>" (crossfeed: VesselStack):
+// its two names. False: not such a name
+bool SplitMemberTank (const std::string &tank, std::string &member, std::string &id);
 bool ParseFile (const std::string &path, VesselDef &def, std::vector<Finding> &findings);
 
 // Check references, ranges and physical sense. Findings carry element paths.

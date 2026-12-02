@@ -374,3 +374,33 @@ TEST_CASE ("[r19] the stages see it as a solid", "[stages][r19]")
 	for (vdef::Part &p : plain.parts) if (p.id == "srb") p.extra["kit"]["params"].erase ("solid");
 	CHECK (PartKind (plain, "srb") != "Booster");
 }
+
+// [r19] design 19 (task 6.2): an engine burning a docked member's tank ("et/lh2") on paper: the member's tank
+// while it is docked, then its own ("feed")
+TEST_CASE ("[r19] a crossfed engine burns the member's tank on paper", "[stages][r19]")
+{
+	const char *SHIP = R"({ "format": 1, "class": "X", "size": 4,
+	  "parts": [ { "id": "core", "mass": 2000, "inertia": [1, 1, 1] } ],
+	  "tanks": [ { "id": "own", "capacity": 600 } ],
+	  "thrusters": [ { "id": "main", "pos": [0, 0, -2], "dir": [0, 0, 1], "thrust": 180000, "isp": 4400, "tank": "et/lh2", "feed": ["et/lh2", "own"] } ],
+	  "groups": { "main": ["main"] },
+	  "docks": [ { "id": "aft", "pos": [0, 0, -3], "dir": [0, 0, -1], "rot": [0, 1, 0], "joint": true } ],
+	  "stack": { "members": [ { "id": "et", "class": "X/ET" } ], "joints": [ { "id": "sep", "a": "ship:aft", "b": "et:top" } ] },
+	  "sequence": [ { "id": "go", "label": "Ignite", "do": { "ignite": "ship" } },
+	                { "id": "sep", "label": "Drop the tank", "auto": "stack:et.tank:lh2 <= 0", "do": { "separate": "sep" } } ] })";
+	const char *ET = R"({ "format": 1, "class": "X/ET", "size": 6,
+	  "parts": [ { "id": "core", "mass": 3000, "inertia": [1, 1, 1] } ],
+	  "tanks": [ { "id": "lh2", "capacity": 20000 } ],
+	  "docks": [ { "id": "top", "pos": [0, 0, 10], "dir": [0, 0, 1], "rot": [0, 1, 0], "joint": true } ] })";
+	vdef::VesselDef ship, et;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::Parse (SHIP, ship, f));
+	REQUIRE (vdef::Parse (ET, et, f));
+	Model m = Build (ship, { { "et", &et } });
+	const double mdot = 180000.0 / 4400.0;
+	// the tank's member empties first (the step that drops it runs then), then the ship burns its own
+	REQUIRE (m.burn.stepT.size () == 2);
+	CHECK_THAT (m.burn.stepT[1], WithinRel (20000.0 / mdot, 1e-4));
+	const double M0 = 2000 + 600 + 3000 + 20000, M1 = M0 - 20000, M2 = M1 - 3000;
+	CHECK_THAT (m.burn.dvVac, WithinRel (4400.0 * std::log (M0 / M1) + 4400.0 * std::log (M2 / (M2 - 600)), 1e-6));
+}

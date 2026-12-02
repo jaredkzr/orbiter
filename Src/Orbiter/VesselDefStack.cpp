@@ -400,6 +400,13 @@ int CheckChannel (const VesselDef &def, const std::string &name, std::string &wh
 		why = "channel \"stage:step\": the vessel has no sequence";
 		return 0;
 	}
+	if (name.compare(0, 10, "crossfeed:") == 0) { // [r19] whether a thruster burns a docked member's tank now (VesselStack)
+		std::string mem, tid;
+		const Thruster *t = def.FindThruster(name.substr(10));
+		if (t && SplitMemberTank(t->tank, mem, tid)) return 1;
+		why = "channel \"" + name + "\": crossfeed:<thruster> names a thruster burning a member's tank (\"tank\": \"<member>/<tank>\")";
+		return 0;
+	}
 	if (name.compare(0, 6, "stack:") != 0) return -1;
 	std::string rest = name.substr(6);
 	size_t dot = rest.find('.');

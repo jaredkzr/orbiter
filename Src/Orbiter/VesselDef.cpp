@@ -1111,7 +1111,17 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 		if (t.pRef <= 0) c.Error(p + "/pRef", "must be > 0");
 		if (t.minLevel < 0 || t.minLevel > 1) c.Error(p + "/minLevel", "must be in 0..1"); // [m2a]
 		if (t.tank.empty()) c.Warn(p + "/tank", "no tank: the thruster gives no thrust");
-		else if (!def.FindTank(t.tank)) c.Error(p + "/tank", "no tank \"" + t.tank + "\"");
+		else if (!def.FindTank(t.tank)) {
+			// [r19] a docked member's tank (crossfeed): the member must be in the stack (its tank is the member's to have)
+			std::string mem, tid;
+			bool member = false;
+			if (SplitMemberTank(t.tank, mem, tid)) {
+				auto st = def.extra.find("stack");
+				if (st != def.extra.end() && st->is_object() && st->contains("members") && (*st)["members"].is_array())
+					for (const auto &m : (*st)["members"]) if (m.is_object() && m.value("id", std::string()) == mem) member = true;
+				if (!member) c.Error(p + "/tank", "no member \"" + mem + "\" in the stack (\"" + t.tank + "\": a member's tank)");
+			} else c.Error(p + "/tank", "no tank \"" + t.tank + "\"");
+		}
 		for (size_t i = 0; i < t.exhausts.size(); i++) {
 			const Exhaust &e = t.exhausts[i];
 			std::string ep = p + "/exhausts/#" + std::to_string(i);
@@ -2046,4 +2056,15 @@ std::string Hash (const VesselDef &def)
 	return HashText(Write(def));
 }
 
+} // namespace vdef
+
+// [r19] a docked member's tank, "<member>/<tank>" (crossfeed)
+namespace vdef {
+bool SplitMemberTank (const std::string &tank, std::string &member, std::string &id)
+{
+	size_t k = tank.find('/');
+	if (k == std::string::npos || k == 0 || k + 1 >= tank.size() || tank.find('/', k + 1) != std::string::npos) return false;
+	member = tank.substr(0, k), id = tank.substr(k + 1);
+	return true;
+}
 } // namespace vdef

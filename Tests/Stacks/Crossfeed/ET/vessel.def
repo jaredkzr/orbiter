@@ -1,0 +1,13 @@
+// The crossfeed test's external tank (class Crossfeed/ET): a big hydrogen tank, no engine, the joint dock
+// the orbiter hangs on (top); its touchdown points on its roof (the impact test).
+{
+  "format": 1,
+  "class": "Crossfeed/ET",
+  "meta": { "title": "Crossfeed test tank" },
+  "size": 18,
+  "parts": [ { "id": "core", "mesh": "s1core", "mass": 3000, "inertia": [102, 102, 2.0] } ],
+  "tanks": [ { "id": "lh2", "capacity": 20000 } ],
+  "gear": { "sets": [ { "id": "base", "points": [
+    { "pos": [0, 4, 15], "stiffness": 2e7, "damping": 2e6 }, { "pos": [1.5, 4, -15], "stiffness": 2e7, "damping": 2e6 }, { "pos": [-1.5, 4, -15], "stiffness": 2e7, "damping": 2e6 } ] } ] },
+  "docks": [ { "id": "top", "pos": [0, 0, 17.8], "dir": [0, 0, 1], "rot": [0, 1, 0], "joint": true } ]
+}
