@@ -1058,6 +1058,8 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		*value = ds.x > 0 ? (H().viewRect.z - H().viewRect.x) / ds.x : 0;
 		return true;
 	}
+	if (!strcmp (name, "display_w")) { *value = ImGui::GetIO ().DisplaySize.x; return true; } // [layout19]
+	if (!strcmp (name, "display_h")) { *value = ImGui::GetIO ().DisplaySize.y; return true; }
 	if (!strcmp (name, "slim_overlap")) { *value = SlimBarOverlap (); return true; } // [layout19]
 	if (!strcmp (name, "guide_height")) { *value = guideui::StripHeight (); return true; } // [layout19]
 	if (!strcmp (name, "pivot_on_ship")) { *value = PivotOnShip () ? 1 : 0; return true; }

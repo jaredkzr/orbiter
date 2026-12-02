@@ -1345,15 +1345,15 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.Layout19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Layout19.input")
-		# [layout19] the same at 1280x720 (Orbiter.cfg's window for the run, put back after; RESOURCE_LOCK: the
-		# file is shared): the view keeps 40 % of the width, the slim bar's figures clear of its controls
+		# [layout19] the same at 1280x720 (ORBITER_WINDOW for the run: Orbiter.cfg is not touched): the view keeps
+		# 40 % of the width, the slim bar's figures clear of its controls
 		add_test(
 			NAME "Creator.Layout19Small"
 			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
 				-DCLASS=Layout19S -DWINDOW=1280x720 -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
 			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 		)
-		set_tests_properties(Creator.Layout19Small PROPERTIES TIMEOUT 300 RESOURCE_LOCK OrbiterCfg
+		set_tests_properties(Creator.Layout19Small PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Layout19Small.input")
 		# [flights] the Flights workbench (Src/Orbiter/Creator/FlightsUI.cpp, design 5 M8): two canned flights

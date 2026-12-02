@@ -150,6 +150,10 @@ bool VulkanClient::clbkInitialise ()
 	const VIDEODATA *vd = GetVideoData();
 	int w = vd->winw > 0 ? vd->winw : 1280;
 	int h = vd->winh > 0 ? vd->winh : 800;
+	if (const char *ws = getenv ("ORBITER_WINDOW")) { // [layout19] (tests: this run's window size, WxH; Orbiter.cfg untouched)
+		int ow = 0, oh = 0;
+		if (sscanf (ws, "%dx%d", &ow, &oh) == 2 && ow >= 320 && oh >= 200) w = ow, h = oh;
+	}
 	// The window and device exist for the lifetime of the client, so that
 	// modules can load textures before the simulation session starts.
 	window = SDL_CreateWindow ("Orbiter", w, h, offscreen ? SDL_WINDOW_HIDDEN : (SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN));

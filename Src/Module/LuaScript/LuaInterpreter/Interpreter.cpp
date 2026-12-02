@@ -1294,6 +1294,8 @@ void Interpreter::LoadAPI ()
 			static int CameraThtDeg (lua_State *L) { return Num (L, "camera_tht_deg"); }
 			static int ViewWidthFraction (lua_State *L) { return Num (L, "view_width_fraction"); }
 			static int SlimOverlap (lua_State *L) { return Num (L, "slim_overlap"); }
+			static int DisplayW (lua_State *L) { return Num (L, "display_w"); }
+			static int DisplayH (lua_State *L) { return Num (L, "display_h"); }
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
 		static const struct luaL_reg creatorLib[] = {
@@ -1313,6 +1315,8 @@ void Interpreter::LoadAPI ()
 			{"camera_tht_deg", Probe::CameraThtDeg},
 			{"view_width_fraction", Probe::ViewWidthFraction},
 			{"slim_overlap", Probe::SlimOverlap},
+			{"display_w", Probe::DisplayW},
+			{"display_h", Probe::DisplayH},
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);

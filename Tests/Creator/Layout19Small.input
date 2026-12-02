@@ -1,4 +1,4 @@
-# [layout19] Review round 1: Build at 1280x720 (CreatorTest.cmake -DWINDOW). With a part selected both
+# [layout19] Review round 1: Build at 1280x720 (CreatorTest.cmake -DWINDOW: ORBITER_WINDOW, Orbiter.cfg untouched). With a part selected both
 # cards are open: the view keeps at least 40 % of the screen's width (the cards float over it when
 # they would leave less); the slim bar's figures do not run into its controls, in Build and in
 # Systems; Tab still folds.
@@ -29,6 +29,7 @@ wait 5
 click @build.tile.Stock/engine_kero_l
 wait 90
 lua check ("two parts", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
+lua check ("the window 1280x720 (ORBITER_WINDOW)", creator.display_w () == 1280 and creator.display_h () == 720, string.format ("%.0fx%.0f", creator.display_w (), creator.display_h ()))
 click @build.part.tank
 wait 30
 lua check ("small: the view at least 40 percent of the width", creator.view_width_fraction () >= 0.4, string.format ("%.2f", creator.view_width_fraction ()))
