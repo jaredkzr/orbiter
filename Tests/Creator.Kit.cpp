@@ -1896,3 +1896,60 @@ TEST_CASE ("an x4 radial set slid over its host's skin together", "[gizmo19]")
 		CHECK_THAT (PosOf (d, id)[2] - PosOf (d0, id)[2], Catch::Matchers::WithinAbs (0.5, 1e-4));
 	}
 }
+
+// [gizmo19] fix round 2: the tail's base set - round the axis a lower level still counts (engines on a plate's
+// outer mounts only: the ship rests on their nozzle exits); a lone fin's tip below the tank does not
+namespace {
+	double BaseZ (const vdef::VesselDef &d)
+	{
+		for (const auto &s : d.gear.sets) if (s.id == "base" && !s.points.empty ()) return s.points[0].pos[2];
+		return 1e30;
+	}
+	double LowestZ (const vdef::VesselDef &d, const std::string &id)
+	{
+		const vdef::Part *p = d.FindPart (id);
+		vdef::Placement pl = vdef::PlacementOf (d, *p);
+		double z = 1e30;
+		for (const auto &h : vdef::DataOf (d, *p).hulls) for (const vdef::Vec3 &q : h) z = std::min (z, pl.Apply (q)[2]);
+		return z;
+	}
+}
+
+TEST_CASE ("the base under engines on a plate's outer mounts only is at their nozzle exits", "[gizmo19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitRocket/S1/hand.def", d, f));
+	kit::CopyKitValues (d, c);
+	kit::RemovePart (d, c, "engine"); // (the centre engine: the outer four left)
+	kit::Rewire (d, c);
+	REQUIRE (!d.FindPart ("engine"));
+	REQUIRE (d.FindPart ("engine1"));
+	double exitZ = LowestZ (d, "engine1");
+	REQUIRE (exitZ < LowestZ (d, "plate") - 0.5); // (the nozzles reach well below the plate)
+	CHECK_THAT (BaseZ (d), Catch::Matchers::WithinAbs (exitZ, 1e-3));
+}
+
+TEST_CASE ("the base under a stack with a lone fin reaching below it is at the stack's bottom", "[gizmo19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d;
+	std::string err;
+	kit::NewPart pod, tank, fin;
+	pod.type = "Stock/pod", tank.type = "Stock/tank", fin.type = "Stock/fin";
+	REQUIRE (!kit::AddPart (d, c, pod, kit::Attach (), &err).empty ());
+	kit::Attach at;
+	at.mode = kit::Attach::NODE, at.parent = "pod", at.parentNode = "aft";
+	REQUIRE (!kit::AddPart (d, c, tank, at, &err).empty ());
+	// the fin on the tank's skin near its bottom (as Build's "low" point): its tip reaches below the tank
+	vdef::Vec3 lo{ 1e30, 1e30, 1e30 }, hi{ -1e30, -1e30, -1e30 };
+	for (const auto &h : vdef::DataOf (d, *d.FindPart ("tank")).hulls) for (const vdef::Vec3 &q : h) for (int i = 0; i < 3; i++) lo[i] = std::min (lo[i], q[i]), hi[i] = std::max (hi[i], q[i]);
+	kit::Attach fa;
+	fa.mode = kit::Attach::SURFACE, fa.parent = "tank", fa.pos = vdef::Vec3{ hi[0], 0, lo[2] + 0.125 * (hi[2] - lo[2]) }, fa.normal = vdef::Vec3{ 1, 0, 0 };
+	INFO (err);
+	REQUIRE (!kit::AddPart (d, c, fin, fa, &err).empty ());
+	double tankZ = LowestZ (d, "tank"), finZ = LowestZ (d, "fin");
+	REQUIRE (finZ < tankZ - 0.01);
+	CHECK_THAT (BaseZ (d), Catch::Matchers::WithinAbs (tankZ, 1e-3));
+}

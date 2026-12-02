@@ -484,7 +484,7 @@ bool GizmoClick (const ImVec2 &mp)
 	View v = DesignView (v0, cg);
 	ImGuiIO &io = ImGui::GetIO ();
 	std::vector<std::string> sel = Selected ();
-	if (!sel.empty () && !io.KeyShift) {
+	if (!sel.empty ()) { // ([fix2] whatever Shift does: held from the start, Shift snaps the drag to 1 m and 15 deg)
 		Vector o;
 		gizmo::Part gp = SelCentre (h.doc.def, o) ? gizmo::HitTest (v, o, mp) : gizmo::NONE;
 		if (gp != gizmo::NONE) {
@@ -502,7 +502,7 @@ bool GizmoClick (const ImVec2 &mp)
 	if (!PickMesh (v0.Eye () + cg, v0.Ray (mp), hit, n)) { if (!io.KeyShift) SetPrimary (""), s.more.clear (); return false; }
 	std::string id = PartAtVisible (h.doc.def, W(hit));
 	if (id.empty ()) return false;
-	if (io.KeyShift) { // [fix1] Shift-click: the part in or out of the selection
+	if (io.KeyShift) { // [fix1] Shift-click (not on the gizmo): the part in or out of the selection
 		auto it = std::find (sel.begin (), sel.end (), id);
 		if (it != sel.end ()) sel.erase (it); else sel.push_back (id);
 		SetPrimary (sel.empty () ? std::string () : sel[0]);

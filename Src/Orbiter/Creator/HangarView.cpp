@@ -1069,6 +1069,7 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 	if (!strcmp (name, "selected_count")) { *value = (double)build::Selected ().size (); return true; } // [gizmo19] fix1
 	if (!strncmp (name, "ship_axis:", 10) && strlen (name) == 13) { // [gizmo19] the ship's axis x|y|z, component x|y|z, in its surface body's frame
 		Vessel *ship = Ship ();
+		if (!ship) return false;
 		OBJHANDLE b = ship->GetModuleInterface ()->GetSurfaceRef ();
 		if (!b) return false;
 		int a = name[10] - 'x', c = name[12] - 'x';

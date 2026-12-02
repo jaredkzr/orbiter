@@ -108,6 +108,18 @@ lua q1 = creator.part_pos ("fin")
 lua check ("x arrow: x moved", math.abs (q1.x - q0.x) > 0.05, string.format ("x %.3f -> %.3f", q0.x, q1.x))
 lua check ("x arrow: y and z kept", math.abs (q1.y - q0.y) < 1e-4 and math.abs (q1.z - q0.z) < 1e-4, string.format ("y %.4f -> %.4f, z %.4f -> %.4f", q0.y, q1.y, q0.z, q1.z))
 
+# [fix2] Shift held from the start of a drag on the z arrow: the gizmo still takes it, snapped to whole metres
+lua s0 = creator.part_pos ("fin")
+keydown Left Shift
+drag @hangar.handle.z @hangar.handle.z+0,-120 25
+keyup Left Shift
+wait 40
+lua s1 = creator.part_pos ("fin")
+lua check ("Shift-drag on the z arrow: moved", math.abs (s1.z - s0.z) > 0.1, string.format ("z %.4f -> %.4f", s0.z, s1.z))
+lua check ("Shift-drag on the z arrow: whole metres", math.abs (s1.z - math.floor (s1.z + 0.5)) < 1e-6, string.format ("z %.6f", s1.z))
+lua check ("Shift-drag on the z arrow: x and y kept", math.abs (s1.x - s0.x) < 1e-4 and math.abs (s1.y - s0.y) < 1e-4, string.format ("x %.4f -> %.4f, y %.4f -> %.4f", s0.x, s1.x, s0.y, s1.y))
+lua check ("Shift-drag on the z arrow: the selection kept", creator.selected () == "fin" and creator.selected_count () == 1, creator.selected ())
+
 # its body dragged up: it slides along the tank (its height changes, it stays on the tank)
 lua b0 = creator.part_pos ("fin")
 drag @build.part.fin @build.part.fin+0,-70 25
