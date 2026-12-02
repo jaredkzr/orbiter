@@ -853,7 +853,7 @@ void Hangar::FrameSelection ()
 	if (!v2.Begin (ship)) return;
 	ImVec4 vr = ViewRect ();
 	double span = std::max (10.0f, std::min (vr.z - vr.x, vr.w - vr.y));
-	double d = 2.0 * r * v2.f / (0.7 * span); // (its bounding sphere 70 % of the view's smaller side)
+	double d = 2.0 * r * v2.f / (0.8 * span); // (its bounding sphere 80 % of the view's smaller side; [layout19] was 70 %)
 	double dmin, dmax;
 	ZoomLimits (v2, dmin, dmax);
 	d = std::max (dmin, std::min (dmax, d));
@@ -1041,6 +1041,24 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		return true;
 	}
 	if (!strcmp (name, "camera_polar_deg")) { *value = viewcube::AngleFrom (viewcube::TOP); return true; } // [layout19]
+	if (!strncmp (name, "camera_angle_deg:", 17) || !strncmp (name, "cube_axis:", 10)) { // [layout19] a face: by its label
+		const char *lab = strchr (name, ':') + 1;
+		int fi = -1;
+		for (int i = 0; i < viewcube::NFACE; i++) if (!strcmp (lab, viewcube::Label ((viewcube::Face)i))) fi = i;
+		if (fi < 0) return false;
+		if (name[1] == 'a') { *value = viewcube::AngleFrom ((viewcube::Face)fi); return true; }
+		Vector a = viewcube::Axis ((viewcube::Face)fi); // (1 x, 2 y, 3 z; negative: the minus side)
+		*value = std::fabs (a.x) > 0.5 ? (a.x > 0 ? 1 : -1) : std::fabs (a.y) > 0.5 ? (a.y > 0 ? 2 : -2) : (a.z > 0 ? 3 : -3);
+		return true;
+	}
+	if (!strcmp (name, "camera_phi_deg")) { *value = oapiCameraAzimuth () * DEG; return true; } // [layout19]
+	if (!strcmp (name, "camera_tht_deg")) { *value = oapiCameraPolar () * DEG; return true; }
+	if (!strcmp (name, "view_width_fraction")) { // [layout19] viewRect's width over the screen's
+		ImVec2 ds = ImGui::GetIO ().DisplaySize;
+		*value = ds.x > 0 ? (H().viewRect.z - H().viewRect.x) / ds.x : 0;
+		return true;
+	}
+	if (!strcmp (name, "slim_overlap")) { *value = SlimBarOverlap (); return true; } // [layout19]
 	if (!strcmp (name, "guide_height")) { *value = guideui::StripHeight (); return true; } // [layout19]
 	if (!strcmp (name, "pivot_on_ship")) { *value = PivotOnShip () ? 1 : 0; return true; }
 	if (!strcmp (name, "part_count")) { *value = (double)H().doc.def.parts.size (); return true; }

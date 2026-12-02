@@ -1287,6 +1287,13 @@ void Interpreter::LoadAPI ()
 			static int ViewFraction (lua_State *L) { return Num (L, "view_fraction"); } // [layout19]
 			static int CameraPolarDeg (lua_State *L) { return Num (L, "camera_polar_deg"); }
 			static int GuideHeight (lua_State *L) { return Num (L, "guide_height"); }
+			static int Named (lua_State *L, const char *pre) { std::string n = std::string (pre) + luaL_checkstring (L, 1); return Num (L, n.c_str ()); }
+			static int CameraAngleDeg (lua_State *L) { return Named (L, "camera_angle_deg:"); } // (a face's label: "TOP" ...)
+			static int CubeAxis (lua_State *L) { return Named (L, "cube_axis:"); }
+			static int CameraPhiDeg (lua_State *L) { return Num (L, "camera_phi_deg"); }
+			static int CameraThtDeg (lua_State *L) { return Num (L, "camera_tht_deg"); }
+			static int ViewWidthFraction (lua_State *L) { return Num (L, "view_width_fraction"); }
+			static int SlimOverlap (lua_State *L) { return Num (L, "slim_overlap"); }
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
 		static const struct luaL_reg creatorLib[] = {
@@ -1300,6 +1307,12 @@ void Interpreter::LoadAPI ()
 			{"view_fraction", Probe::ViewFraction},
 			{"camera_polar_deg", Probe::CameraPolarDeg},
 			{"guide_height", Probe::GuideHeight},
+			{"camera_angle_deg", Probe::CameraAngleDeg},
+			{"cube_axis", Probe::CubeAxis},
+			{"camera_phi_deg", Probe::CameraPhiDeg},
+			{"camera_tht_deg", Probe::CameraThtDeg},
+			{"view_width_fraction", Probe::ViewWidthFraction},
+			{"slim_overlap", Probe::SlimOverlap},
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);

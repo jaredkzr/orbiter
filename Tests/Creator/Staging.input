@@ -79,7 +79,6 @@ wait 10
 # the pod's Delete asks first
 click @hangar.rail.Build
 waitfor @build.tab.assembly
-wait 10
 click @build.tab.assembly
 wait 5
 click @build.tree.pod

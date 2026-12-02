@@ -55,7 +55,9 @@ namespace build {
 	struct State {
 		int tab = 0;                  // the bin: 0 parts, 1 the assembly tree
 		bool binOpen = true;          // [layout19] the bin's card open (else its icon strip only)
-		bool inspOpen = true;         // [layout19] the inspector's card open
+		bool inspOpen = false;        // [layout19] the inspector's card open: opens with a part selected or in hand,
+		bool inspPinned = false;      //   folds when there is none again, unless pinned open (its header's pin)
+		bool inspWanted = false;      //   (last frame: a part selected or in hand)
 		char search[64] = "";
 		std::string category;         // "" all
 		bool catAuto = true;          // Guided: the category follows the guide (until a chip is clicked)

@@ -4,7 +4,12 @@
 # the pad (a tank and an engine). Probes (Lua creator.*): view_fraction (the share of the screen's
 # width, across its middle, not covered by any window), camera_polar_deg (the angle between the
 # camera's direction from what it looks at and the cube's TOP face), guide_height (the guide strip's
-# height at 1080 lines, 0 if none).
+# height at 1080 lines, 0 if none), cube_axis (a cube face's ship axis: 1 x, 2 y, 3 z, negative the
+# minus side), camera_angle_deg (the camera's angle from a face's axis), camera_phi_deg /
+# camera_tht_deg (its azimuth and polar).
+# Review round 1: the inspector opens with a part selected and folds with none (unless pinned); the
+# ship does not move on the screen when a card opens or folds, or with Tab (U11); the cube's labels in
+# both camera modes; its 3/4 button; the bin's title (no tabs or chips: the strip chooses).
 timeout 60
 waitfor @creator.new
 click @creator.new
@@ -23,6 +28,11 @@ click @creator.new.create
 
 waitfor @build.tab.parts
 wait 60
+# at first (nothing on the ship, nothing selected): the bin open, the inspector folded
+lua function seen (a) local x = oapi.ui_anchor (a); return x ~= nil end
+lua check ("the bin open at first", seen ("build.bin.title"), "no bin card")
+lua check ("the inspector folded at first", not seen ("build.insp.pin"), "the inspector is open")
+lua check ("at first: the bin alone open", creator.view_fraction () < 0.85, string.format ("view %.2f of the width", creator.view_fraction ()))
 click @build.cat.Tanks
 wait 5
 click @build.tile.Stock/tank
@@ -32,25 +42,80 @@ wait 5
 click @build.tile.Stock/engine_kero_l
 wait 90
 lua check ("two parts", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
-lua check ("unfolded at first: the bin and the inspector open", creator.view_fraction () < 0.85, string.format ("view %.2f of the width", creator.view_fraction ()))
+lua function seen (a) local x = oapi.ui_anchor (a); return x ~= nil end
+lua function at (a) local x, y = oapi.ui_anchor (a); return x, y end
+lua function moved (x0, y0, a) local x, y = at (a); if not x or not x0 then return 1e9 end return math.sqrt ((x - x0) ^ 2 + (y - y0) ^ 2) end
 
-# Tab folds both panels to their strips: the view has the screen
+lua check ("the last part placed is selected: the inspector open", seen ("build.insp.pin"), "the inspector is folded")
+lua check ("unfolded: the bin and the inspector open", creator.view_fraction () < 0.85, string.format ("view %.2f of the width", creator.view_fraction ()))
+
+# a part selected: the inspector opens; nothing selected: it folds; pinned, it stays
+click @build.part.tank
+wait 20
+lua check ("selected: the inspector opens", seen ("build.insp.pin"), "the inspector stays folded")
+click 1600,420
+wait 20
+lua check ("nothing selected: it folds", not seen ("build.insp.pin"), "the inspector stays open")
+click @build.part.tank
+wait 20
+click @build.insp.pin
+wait 5
+click 1600,420
+wait 20
+lua check ("pinned: it stays open", seen ("build.insp.pin"), "the pinned inspector folded")
+click @build.insp.pin
+wait 5
+
+# U11: the ship stays where it is on the screen when a card opens or folds, and with Tab
+lua sx, sy = at ("build.part.tank")
+click @build.bin.close
+wait 20
+lua local d = moved (sx, sy, "build.part.tank"); check ("the bin folded: the ship stays", d <= 1, string.format ("moved %.1f px", d))
+click @build.strip.inspector
+wait 20
+lua local d = moved (sx, sy, "build.part.tank"); check ("the inspector folded: the ship stays", d <= 1, string.format ("moved %.1f px", d))
+click @build.cat.Tanks
+wait 20
+lua check ("the bin at Tanks", seen ("build.bin.title"), "no bin card")
+lua local d = moved (sx, sy, "build.part.tank"); check ("the bin opened: the ship stays", d <= 1, string.format ("moved %.1f px", d))
+
+# Tab folds both cards to their strips: the view has the screen
 key Tab
 wait 30
 lua check ("Tab folds: the view at least 85 percent of the width", creator.view_fraction () >= 0.85, string.format ("view %.2f of the width", creator.view_fraction ()))
+lua local d = moved (sx, sy, "build.part.tank"); check ("Tab folded: the ship stays", d <= 1, string.format ("moved %.1f px", d))
 key Tab
 wait 30
 lua check ("Tab unfolds", creator.view_fraction () < 0.85, string.format ("view %.2f of the width", creator.view_fraction ()))
+lua local d = moved (sx, sy, "build.part.tank"); check ("Tab unfolded: the ship stays", d <= 1, string.format ("moved %.1f px", d))
 click @build.fold
 wait 30
 lua check ("the strip's fold button folds", creator.view_fraction () >= 0.85, string.format ("view %.2f of the width", creator.view_fraction ()))
 
-# the view cube: Top looks straight down on the ship
+# the view cube, upright (a rocket on the pad): +z is TOP, +y FRONT; Top looks straight down
+lua check ("upright: TOP is +z", creator.cube_axis ("TOP") == 3, tostring (creator.cube_axis ("TOP")))
+lua check ("upright: FRONT is +y", creator.cube_axis ("FRONT") == 2, tostring (creator.cube_axis ("FRONT")))
 waitfor @viewcube.top
 click @viewcube.top
 wait 60
 lua check ("view cube Top", creator.camera_polar_deg () < 5, string.format ("%.1f deg from the top", creator.camera_polar_deg ()))
 lua check ("in view after Top", creator.ship_in_view (), "")
+
+# in the ship's axes: +y is TOP, +z FRONT; Front looks at the nose; 3/4 is the hangar's 3/4 view
+click @hangar.view.axes
+wait 60
+lua check ("ship axes: TOP is +y", creator.cube_axis ("TOP") == 2, tostring (creator.cube_axis ("TOP")))
+lua check ("ship axes: FRONT is +z", creator.cube_axis ("FRONT") == 3, tostring (creator.cube_axis ("FRONT")))
+click @viewcube.front
+wait 60
+lua check ("view cube Front", creator.camera_angle_deg ("FRONT") < 5, string.format ("%.1f deg from the front", creator.camera_angle_deg ("FRONT")))
+click @viewcube.top
+wait 60
+lua check ("view cube Top, ship axes", creator.camera_angle_deg ("TOP") < 5, string.format ("%.1f deg from the top", creator.camera_angle_deg ("TOP")))
+click @viewcube.34
+wait 60
+lua check ("view cube 3/4", math.abs (creator.camera_phi_deg () - 165) < 2 and math.abs (creator.camera_tht_deg () - 30) < 2, string.format ("azimuth %.1f, polar %.1f deg", creator.camera_phi_deg (), creator.camera_tht_deg ()))
+lua check ("in view after 3/4", creator.ship_in_view (), "")
 
 # the guide: one line, opened by a click
 lua check ("the guide one line", creator.guide_height () > 0 and creator.guide_height () <= 48, string.format ("%.0f px at 1080 lines", creator.guide_height ()))

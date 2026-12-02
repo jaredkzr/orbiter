@@ -112,6 +112,8 @@ namespace creator {
 	Hangar &H ();
 	/// [camera19] The camera's eye is not inside any part's collision hull
 	bool EyeOutsideHull ();
+	/// [layout19] How far the slim bar's figures ran into its controls last frame [px] (0: they did not)
+	float SlimBarOverlap ();
 	/// [fix1] Move the eye out of every hull along its view line (true if it moved)
 	bool KeepEyeOut ();
 	/// [camera19] What the camera looks at (its pivot) is on the ship: within half the view's

@@ -264,17 +264,7 @@ namespace {
 		for (const kit::Type *t : Sorted ()) if (std::find (cats.begin (), cats.end (), t->category) == cats.end ()) cats.push_back (t->category);
 		ui::SearchField ("##bsearch", "Search parts", s.search, sizeof(s.search));
 		uianchor::SetItem ("build.search");
-		ImGui::Dummy (ImVec2(0, ui::Px (2)));
-		float right = ImGui::GetContentRegionMax().x;
-		if (Chip ("All", s.category.empty ())) s.category.clear (), s.catAuto = false;
-		uianchor::SetItem ("build.cat.All");
-		for (const std::string &c : cats) {
-			float w = ImGui::CalcTextSize (c.c_str()).x + ui::Px (24);
-			ImGui::SameLine ();
-			if (ImGui::GetCursorPosX () + w > right) ImGui::NewLine ();
-			if (Chip (c.c_str(), s.category == c)) s.category = s.category == c ? std::string () : c, s.catAuto = false;
-			uianchor::SetItem (("build.cat." + c).c_str());
-		}
+		(void)cats; // [layout19] (the categories are the strip's icons now: build.cat.<category>)
 		ImGui::Dummy (ImVec2(0, ui::Px (6)));
 		Note ("Click a part: it goes where it fits. Shift+click: hold it in hand, then click the node or hull it goes on."); // [impl16] (not only in a tooltip)
 		ImGui::BeginChild ("##btiles", ImVec2(0, 0), ImGuiChildFlags_None);
@@ -457,40 +447,50 @@ namespace {
 	void DrawLeft (const stages::Layout &l)
 	{
 		State &s = S();
-		// the strip: the parts, the assembly tree, the categories; its foot folds or opens both cards
+		// the strip: all the parts, the assembly tree, a category each; its foot folds or opens the cards.
+		// ([layout19] the ids of the bin's old tabs and chips are the strip's: build.tab.parts,
+		// build.tab.assembly, build.cat.<category>; a click opens the card there)
 		float sx = l.m + stages::RailWidth (), sy = l.top + l.m, sw = l.lw - stages::RailWidth ();
+		std::vector<std::string> cats;
+		for (const kit::Type *t : Sorted ()) if (std::find (cats.begin (), cats.end (), t->category) == cats.end ()) cats.push_back (t->category);
 		if (BeginStrip ("##bstrip", sx, sy, sw, l.ds.y - sy - l.m)) {
-			if (StripButton ("build.strip.parts", ICON_LC_BOX, "Parts", s.binOpen && s.tab == 0)) { if (s.binOpen && s.tab == 0) s.binOpen = false; else s.binOpen = true, s.tab = 0; }
-			if (StripButton ("build.strip.assembly", ICON_LC_LIST_TREE, "Assembly: the ship's parts", s.binOpen && s.tab == 1)) { if (s.binOpen && s.tab == 1) s.binOpen = false; else s.binOpen = true, s.tab = 1; }
+			// (Parts: the bin at its tiles, as its tab was; a second click shows all the categories)
+			if (StripButton ("build.tab.parts", ICON_LC_BOX, "The parts (again: all of them)", s.binOpen && s.tab == 0 && s.category.empty ())) {
+				if (s.binOpen && s.tab == 0) s.category.clear (), s.catAuto = false;
+				s.binOpen = true, s.tab = 0;
+			}
+			if (StripButton ("build.tab.assembly", ICON_LC_LIST_TREE, "Assembly: the ship's parts", s.binOpen && s.tab == 1)) s.binOpen = true, s.tab = 1;
 			ImGui::Dummy (ImVec2(0, ui::Px (2)));
 			{
 				ImVec2 c = ImGui::GetCursorScreenPos ();
 				ImGui::GetWindowDrawList ()->AddLine (ImVec2(sx + ui::Px (12), c.y), ImVec2(sx + sw - ui::Px (12), c.y), ui::Col32 (ui::DIVIDER), 1.0f);
 			}
 			ImGui::Dummy (ImVec2(0, ui::Px (2)));
-			std::vector<std::string> cats;
-			for (const kit::Type *t : Sorted ()) if (std::find (cats.begin (), cats.end (), t->category) == cats.end ()) cats.push_back (t->category);
 			for (const std::string &c : cats) {
 				bool on = s.binOpen && s.tab == 0 && s.category == c;
-				if (StripButton (("build.strip." + c).c_str (), IconOf (c), c.c_str (), on)) {
-					if (on) s.binOpen = false;
-					else s.binOpen = true, s.tab = 0, s.category = c, s.catAuto = false;
-				}
+				if (StripButton (("build.cat." + c).c_str (), IconOf (c), c.c_str (), on)) s.binOpen = true, s.tab = 0, s.category = c, s.catAuto = false;
 			}
 			ImGui::SetCursorPosY (ImGui::GetWindowHeight () - ui::Px (38) - ui::Px (10));
 			if (StripButton ("build.fold", Folded () ? ICON_LC_PANEL_LEFT_OPEN : ICON_LC_PANEL_LEFT_CLOSE, Folded () ? "Open the panels (Tab)" : "Fold the panels (Tab)", false)) SetFolded (!Folded ());
 		}
 		ImGui::End ();
 		if (!s.binOpen) return;
-		// the card, floating over the view
+		// the card, floating over the view: its title, a search, the tiles (or the assembly tree)
 		float x = sx + sw + ui::Px (8), y = CardsTop (l), w = ui::Px (BIN_W);
 		if (!BeginArea ("##bbin", ImVec2(x, y), ImVec2(w, CardsBottom (l) - y), 0.92f)) { ImGui::End (); return; }
-		static const char *tabs[2] = { ICON_LC_BOX "  Parts", ICON_LC_LIST_TREE "  Assembly" };
-		ui::Segmented ("##btab", tabs, 2, &s.tab);
-		ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
-		uianchor::Set ("build.tab.parts", a.x + (b.x - a.x) * 0.25f, (a.y + b.y) * 0.5f);
-		uianchor::Set ("build.tab.assembly", a.x + (b.x - a.x) * 0.75f, (a.y + b.y) * 0.5f);
-		ImGui::Dummy (ImVec2(0, ui::Px (4)));
+		if (s.tab == 0 && !stages::Full () && s.catAuto && !s.inHand) s.category = GuideCategory (); // (Guided: the guide's category)
+		std::string title = s.tab == 1 ? std::string ("ASSEMBLY") : s.category.empty () ? std::string ("ALL PARTS") : Lower (s.category);
+		if (s.tab == 0 && !s.category.empty ()) for (char &c : title) c = (char)std::toupper ((unsigned char)c);
+		ui::PushFont (ui::GetFonts ().medium, ui::SIZE_SMALL);
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::ACCENT));
+		ImGui::Text ("%s  %s", s.tab == 1 ? ICON_LC_LIST_TREE : s.category.empty () ? ICON_LC_BOX : IconOf (s.category), title.c_str ());
+		ImGui::PopStyleColor ();
+		ui::PopFont ();
+		uianchor::SetItem ("build.bin.title");
+		ImGui::SameLine (ImGui::GetContentRegionMax ().x - ui::Px (22));
+		if (ui::IconButton (ICON_LC_X, "Fold the bin (Tab folds both)")) s.binOpen = false;
+		uianchor::SetItem ("build.bin.close");
+		ImGui::Dummy (ImVec2(0, ui::Px (2)));
 		if (s.tab == 0) DrawTiles ();
 		else DrawTree ();
 		ImGui::End ();
@@ -804,6 +804,10 @@ namespace {
 		State &s = S();
 		float sw = l.rw, sx = l.ds.x - l.m - sw, sy = l.top + l.m;
 		bool something = s.inHand || !s.sel.empty () || shapeedit::Active ();
+		// (the controller's ruling: it opens when a part is selected or in hand, folds when none is - unless pinned)
+		if (something && !s.inspWanted) s.inspOpen = true;
+		if (!something && s.inspWanted && !s.inspPinned) s.inspOpen = false;
+		s.inspWanted = something;
 		if (BeginStrip ("##bistrip", sx, sy, sw, l.ds.y - sy - l.m)) {
 			const char *icon = shapeedit::Active () ? ICON_LC_PENCIL_RULER : s.inHand ? ICON_LC_HAND : ICON_LC_SLIDERS_HORIZONTAL;
 			const char *tip = shapeedit::Active () ? "Shaping" : s.inHand ? "The part in hand" : !s.sel.empty () ? "The selected part" : "The guide's steps";
@@ -815,6 +819,13 @@ namespace {
 		if (!s.inspOpen) return;
 		float w = ui::Px (INSP_W), x = sx - ui::Px (8) - w, y = CardsTop (l);
 		if (!BeginArea ("##binsp", ImVec2(x, y), ImVec2(w, CardsBottom (l) - y), 0.92f)) { ImGui::End (); return; }
+		{ // the pin: kept open with nothing selected
+			ImVec2 cp = ImGui::GetCursorPos ();
+			ImGui::SetCursorPos (ImVec2(ImGui::GetContentRegionMax ().x - ui::Px (22), cp.y - ui::Px (2)));
+			if (ui::IconButton (s.inspPinned ? ICON_LC_PIN : ICON_LC_PIN_OFF, s.inspPinned ? "Pinned open: click to let it fold when nothing is selected" : "Pin it open", s.inspPinned)) s.inspPinned = !s.inspPinned;
+			uianchor::SetItem ("build.insp.pin");
+			ImGui::SetCursorPos (cp);
+		}
 		if (shapeedit::Active ()) shapeedit::DrawPanel (); // [shape-edit]
 		else if (s.inHand) DrawHand ();
 		else if (!s.sel.empty ()) DrawPart ();
@@ -832,8 +843,12 @@ void ViewSpan (const stages::Layout &l, float &x0, float &x1)
 {
 	const State &s = S();
 	x0 = l.m + l.lw + l.m, x1 = l.ds.x - l.m - l.rw - l.m;
-	if (s.binOpen) x0 += ui::Px (BIN_W) + ui::Px (8);
-	if (s.inspOpen) x1 -= ui::Px (INSP_W) + ui::Px (8);
+	float a = x0, b = x1;
+	if (s.binOpen) a += ui::Px (BIN_W) + ui::Px (8);
+	if (s.inspOpen) b -= ui::Px (INSP_W) + ui::Px (8);
+	// (on a small screen the open cards would leave less than 40 % of it: they float over the view
+	// then, and the view keeps the width between the strips)
+	if (b - a >= 0.4f * l.ds.x) x0 = a, x1 = b;
 }
 
 void ReleasePictures ()
