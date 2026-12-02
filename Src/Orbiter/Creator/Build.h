@@ -64,6 +64,7 @@ namespace build {
 		int frame = 0;                // frames until the view frames the ship again (after the first part)
 		double framedSize = 0;        // the ship's size when it was last framed
 		bool inHand = false;
+		bool dragging = false;        // [r19] the part in hand comes from a drag on a tile: placed on release
 		kit::NewPart hand;            // the part in hand
 		int sym = 0;                  // 0 single, 1 mirror, 2 x2, 3 x3, 4 x4, 5 x6
 		double roll = 0;              // [deg] (R)
@@ -94,6 +95,13 @@ namespace build {
 	float StripWidth ();
 	/// The part of the view between the open cards (x0, x1 [pixels]) for a layout
 	void ViewSpan (const stages::Layout &l, float &x0, float &x1);
+
+	/// [r19] What the view shows while placing (for the input tests' probes): the node markers drawn last
+	/// frame, the free nodes the part in hand fits (counted on their own), the candidate's mode (0 none,
+	/// 1 root, 2 node, 3 surface, 4 free), whether it is the "goes under" fallback (no node snapped), and
+	/// whether its ghost was drawn, and how many parts the ghost shows (a node of a symmetric set: one on each)
+	struct PlaceInfo { int markers = 0, fitting = 0, candMode = 0, ghostParts = 0; bool fallback = false, ghost = false; };
+	PlaceInfo Placing ();
 
 	/// Take a part type in hand (shift: hold it even where it would go by itself)
 	void Pick (const std::string &type, bool hold);

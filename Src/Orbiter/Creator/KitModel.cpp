@@ -2055,6 +2055,58 @@ std::vector<std::string> AddParts (VesselDef &def, const Catalogue &cat, const N
 	return ids;
 }
 
+// [r19] xN on a part's nodes (design 19, 6.4): AddParts puts one copy on that node of each part of the
+// host's symmetric set (a node takes one part) - so N copies need N free nodes it fits across the set
+std::string RadialShortfall (const VesselDef &def, const Catalogue &cat, const NewPart &np, int copies, const std::string &host)
+{
+	if (copies <= 1) return std::string ();
+	const Part *hp = def.FindPart (host);
+	const Type *t = cat.Find (np.type);
+	if (!hp || !t) return std::string ();
+	json e = cat.Entry (*t, np.size.empty () ? t->sizes.front ().id : np.size, np.look);
+	if (IsShapeType (*t) && !np.params.is_null ()) e = ShapeEntry (t->id, np.params);
+	std::vector<std::string> kinds;
+	if (e.contains ("nodes")) for (const json &n : e["nodes"]) { std::string k = n.is_object () ? Str (n, "kind") : std::string (); kinds.push_back (k.empty () ? "stack" : k); }
+	auto fits = [&](const std::string &k) { for (const std::string &x : kinds) if (NodesFit (x, k)) return true; return false; };
+	// the host and the parts of its symmetric set (their mirror twins aside)
+	std::string tag = Str (Kit (*hp), "sym");
+	std::vector<const Part *> group;
+	for (const Part &q : def.parts)
+		if (q.mirrorOf.empty () && (q.id == host || (!tag.empty () && Str (Kit (q), "sym") == tag))) group.push_back (&q);
+	std::vector<FreeNode> free = FreeNodes (def, cat);
+	int have = 0;
+	std::string kindName;
+	std::vector<std::string> taken;
+	for (const Part *q : group) {
+		const Part &src = vdef::DataOf (def, *q);
+		json k = Kit (src), qe;
+		if (!k.is_null () && k.contains ("shape")) qe = ShapeEntryOf (k);
+		else if (!k.is_null ()) if (const Type *qt = cat.Find (Str (k, "type"))) qe = cat.Entry (*qt, Str (k, "size"), Str (k, "look"));
+		for (const vdef::Node &n : src.nodes) {
+			if (q->attachAt == n.id && !q->parent.empty ()) continue; // (it hangs there)
+			const json *en = qe.is_null () ? nullptr : EntryNode (qe, n.id);
+			std::string kind = en ? Str (*en, "kind") : std::string ();
+			if (kind.empty ()) kind = "stack";
+			if (!fits (kind) || kind == "stack") continue; // (radial places: side and mount nodes)
+			if (kindName.empty ()) kindName = kind;
+			bool isFree = false;
+			for (const FreeNode &f : free) if (f.part == q->id && f.node == n.id) isFree = true;
+			if (isFree) have++;
+			else taken.push_back (q->id + ": " + n.id);
+		}
+	}
+	if (have >= copies) return std::string ();
+	std::string where = host + (group.size () > 1 ? " and its " + std::to_string (group.size () - 1) + (group.size () > 2 ? " twins" : " twin") : std::string ());
+	std::string s = "x" + std::to_string (copies) + " needs " + std::to_string (copies) + " free " + (kindName.empty () ? std::string ("side") : kindName) + " nodes on " + where
+		+ "; it has " + std::to_string (have);
+	if (!taken.empty ()) {
+		s += " (";
+		for (size_t i = 0; i < taken.size (); i++) s += (i ? ", " : "") + taken[i];
+		s += " taken)";
+	}
+	return s;
+}
+
 std::vector<std::string> SymGroup (const VesselDef &def, const std::string &part)
 {
 	const Part *p = def.FindPart (part);

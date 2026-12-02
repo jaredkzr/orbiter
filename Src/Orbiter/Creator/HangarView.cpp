@@ -1058,6 +1058,18 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		*value = ds.x > 0 ? (H().viewRect.z - H().viewRect.x) / ds.x : 0;
 		return true;
 	}
+	if (!strncmp (name, "placing:", 8)) { // [r19] the Build view while placing (build::Placing)
+		build::PlaceInfo pi = build::Placing ();
+		const char *w = name + 8;
+		if (!strcmp (w, "markers")) *value = pi.markers;
+		else if (!strcmp (w, "fitting")) *value = pi.fitting;
+		else if (!strcmp (w, "mode")) *value = pi.candMode;
+		else if (!strcmp (w, "fallback")) *value = pi.fallback ? 1 : 0;
+		else if (!strcmp (w, "ghost")) *value = pi.ghost ? 1 : 0;
+		else if (!strcmp (w, "ghostparts")) *value = pi.ghostParts;
+		else return false;
+		return true;
+	}
 	if (!strcmp (name, "display_w")) { *value = ImGui::GetIO ().DisplaySize.x; return true; } // [layout19]
 	if (!strcmp (name, "display_h")) { *value = ImGui::GetIO ().DisplaySize.y; return true; }
 	if (!strcmp (name, "slim_overlap")) { *value = SlimBarOverlap (); return true; } // [layout19]

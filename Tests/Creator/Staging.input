@@ -26,6 +26,9 @@ wait 60
 lua function ship () return vessel.get_focusinterface () end
 lua function def () local f = io.open ("TestVessels/KitStaging/vessel.def", "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
 click @build.tile.Stock/pod
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
 wait 40
 click @build.tile.Stock/tank
 wait 40
@@ -34,6 +37,9 @@ wait 20
 click @build.node.pod.aft
 wait 40
 click @build.tile.Stock/engine_kero_l
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
 wait 60
 lua check ("three parts", ship ():get_partcount () == 3, string.format ("%d parts", ship ():get_partcount ()))
 

@@ -132,7 +132,8 @@ OAPIFUNC bool oapiInputUiAnchor (const char *name, float *x, float *y);
  *   "cube_axis:<FACE>" (its ship axis: 1 x, 2 y, 3 z, negative the minus side), "camera_phi_deg",
  *   "camera_tht_deg" (the camera's azimuth and polar), "view_width_fraction" (the view rectangle's
  *   width over the screen's), "slim_overlap" (the slim bar's figures over its controls [px]),
- *   "display_w", "display_h" (the screen's size [px]).
+ *   "display_w", "display_h" (the screen's size [px]); [r19] "placing:markers", "placing:fitting",
+ *   "placing:mode" (0 none, 1 root, 2 node, 3 surface, 4 free), "placing:fallback", "placing:ghost", "placing:ghostparts".
  * \param name the probe
  * \param value in: the probe's argument (0 none); out: its value
  * \return false if there is no such probe or no hangar

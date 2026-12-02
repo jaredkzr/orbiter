@@ -38,6 +38,9 @@ lua check ("empty", ship ():get_classname () == "KitBuild" and ship ():get_thrus
 
 # three clicks: pod, tank, engine
 click @build.tile.Stock/pod
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
 wait 40
 click @build.tile.Stock/tank
 wait 40
@@ -48,6 +51,9 @@ wait 20
 click @build.node.pod.aft
 wait 40
 click @build.tile.Stock/engine_kero_l
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
 wait 60
 lua check ("three parts", ship ():get_partcount () == 3 and ship ():get_thrustercount () == 13 and ship ():get_groupthrustercount (THGROUP.MAIN) == 1 and ship ():get_propellantcount () == 2, string.format ("%d parts, %d thrusters (the pod's 12 jets, the engine), %d tanks", ship ():get_partcount (), ship ():get_thrustercount (), ship ():get_propellantcount ()))
 lua check ("fed", ship ():get_thrusterresource (ship ():get_thrusterhandle (12)) == ship ():get_propellanthandle (1), "the engine is not fed from the tank's store")

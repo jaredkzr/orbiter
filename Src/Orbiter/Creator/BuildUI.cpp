@@ -266,7 +266,7 @@ namespace {
 		uianchor::SetItem ("build.search");
 		(void)cats; // [layout19] (the categories are the strip's icons now: build.cat.<category>)
 		ImGui::Dummy (ImVec2(0, ui::Px (6)));
-		Note ("Click a part: it goes where it fits. Shift+click: hold it in hand, then click the node or hull it goes on."); // [impl16] (not only in a tooltip)
+		Note ("Drag a part into the view, or click it to hold it, then click a node, a hull or where its ghost shows."); // [impl16] (not only in a tooltip); [r19]
 		ImGui::BeginChild ("##btiles", ImVec2(0, 0), ImGuiChildFlags_None);
 		std::string flt = Lower (s.search);
 		float sp = ImGui::GetStyle().ItemSpacing.x;
@@ -294,12 +294,19 @@ namespace {
 			bool held = s.inHand && s.hand.type == t.Key ();
 			if (hov) curHover = t.Key ();
 			if (ImGui::IsItemActivated ()) pressedOn = prevHover == t.Key () ? t.Key () : std::string (); // [impl18]
-			if (clicked && pressedOn == t.Key ()) Pick (t.Key (), ImGui::GetIO ().KeyShift);
+			// [r19] a click holds it (placed by a click in the view); a drag from the tile into the view places it on
+			// release (Build.cpp: over a panel, put back)
+			bool dragged = ImGui::GetIO ().MouseDragMaxDistanceSqr[0] > ui::Px (6) * ui::Px (6);
+			if (clicked && pressedOn == t.Key () && !dragged) Pick (t.Key (), true);
+			if (ImGui::IsItemActive () && ImGui::IsMouseDragging (ImGuiMouseButton_Left, ui::Px (6)) && !s.dragging && pressedOn == t.Key ()) {
+				Pick (t.Key (), true);
+				s.dragging = s.inHand;
+			}
 			uianchor::SetItem (("build.tile." + t.Key ()).c_str());
 			if (hov) {
 				std::string tip = t.title + " (" + t.kit + " kit, version " + std::to_string (t.version) + ")\nSizes:";
 				for (const kit::Size &z : t.sizes) tip += "  " + z.title;
-				tip += t.surface == "attach" ? "\nClick: in hand, then click on a hull" : "\nClick: it goes where it fits (Shift+click: hold it)";
+				tip += t.surface == "attach" ? "\nDrag it onto a hull, or click: in hand, then click on a hull" : "\nDrag it onto a node, or click: in hand, then click a node or where its ghost shows";
 				if (kit::IsHollow (t)) tip += "\nAn interstage adapter goes on the engine: on the node the engine hangs from, the engine inside it"; // [impl18]
 				ImGui::SetTooltip ("%s", tip.c_str());
 			}
@@ -539,7 +546,7 @@ namespace {
 			for (int i = 0; i < 6; i++) uianchor::Set ((std::string ("build.sym.") + SYM_LABELS[i]).c_str(), a.x + (b.x - a.x) * (i + 0.5f) / 6, (a.y + b.y) * 0.5f);
 		}
 		Note (t->surface == "attach" ? "It mounts on a surface: point at a hull (radial copies go round that part's axis), or at a free mount node."
-			: "It snaps to a free node within reach of the mouse; elsewhere it goes where it fits by itself. On a node of a symmetric set (x4 side decouplers) it goes on each of them."); // [impl16]
+			: "Every free node it fits is ringed; it snaps to the nearest within reach of the mouse. Elsewhere its ghost shows where it would go, with a dashed line to the node: a click places it. On a node of a symmetric set (x4 side decouplers) it goes on each of them."); // [impl16]; [r19]
 		if (!s.candText.empty ()) {
 			ImGui::Dummy (ImVec2(0, ui::Px (4)));
 			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (s.candValid ? ui::ACCENT : ui::CAUTION));

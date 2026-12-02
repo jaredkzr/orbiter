@@ -1295,6 +1295,18 @@ void Interpreter::LoadAPI ()
 			static int ViewWidthFraction (lua_State *L) { return Num (L, "view_width_fraction"); }
 			static int SlimOverlap (lua_State *L) { return Num (L, "slim_overlap"); }
 			static int DisplayW (lua_State *L) { return Num (L, "display_w"); }
+			static int NodeMarkers (lua_State *L) { return Num (L, "placing:markers"); } // [r19]
+			static int FreeFittingNodes (lua_State *L) { return Num (L, "placing:fitting"); }
+			static int CandFallback (lua_State *L) { return Bool (L, "placing:fallback"); }
+			static int GhostShown (lua_State *L) { return Bool (L, "placing:ghost"); }
+			static int GhostParts (lua_State *L) { return Num (L, "placing:ghostparts"); }
+			static int CandMode (lua_State *L) { // ("none", "root", "node", "surface", "free")
+				static const char *n[] = { "none", "root", "node", "surface", "free" };
+				double v = 0;
+				int i = oapiCreatorProbe ("placing:mode", &v) ? (int)v : 0;
+				lua_pushstring (L, n[i >= 0 && i < 5 ? i : 0]);
+				return 1;
+			}
 			static int DisplayH (lua_State *L) { return Num (L, "display_h"); }
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
@@ -1316,6 +1328,12 @@ void Interpreter::LoadAPI ()
 			{"view_width_fraction", Probe::ViewWidthFraction},
 			{"slim_overlap", Probe::SlimOverlap},
 			{"display_w", Probe::DisplayW},
+			{"node_markers", Probe::NodeMarkers},
+			{"free_fitting_nodes", Probe::FreeFittingNodes},
+			{"cand_mode", Probe::CandMode},
+			{"cand_fallback", Probe::CandFallback},
+			{"ghost_shown", Probe::GhostShown},
+			{"ghost_parts", Probe::GhostParts},
 			{"display_h", Probe::DisplayH},
 			{NULL, NULL}
 		};

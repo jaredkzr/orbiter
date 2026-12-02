@@ -37,10 +37,16 @@ wait 60
 click @build.cat.Tanks
 wait 5
 click @build.tile.Stock/tank
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
 wait 60
 click @build.cat.Engines
 wait 5
 click @build.tile.Stock/engine_kero_l
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
 wait 90
 lua check ("two parts", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
 lua check ("in view: placed", creator.ship_in_view (), "")

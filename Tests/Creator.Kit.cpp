@@ -1760,3 +1760,34 @@ TEST_CASE ("Kestrel: the guide moves past an optional step the ship went beyond"
 	auto sp = guide::Steps (p, &c, g);
 	CHECK (sp[guide::Current (sp)].id == "push");
 }
+
+// [r19] Design 19, 6.4: a xN placement must find N places, and say which are missing when it can't
+// (impl13 item 7: x4 solids placed one at a time, "No free node it fits"). The playtest's rocket with
+// two of its four side decouplers (and no solids): x4 solids on a decoupler's side node have 2 places
+TEST_CASE ("[r19] radial shortfall names what is missing", "[r19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Kit/KitBoosters/hand.def");
+	kit::CopyKitValues (d, c);
+	for (const char *id : { "solid", "solid2", "solid3", "solid4", "decoupler2", "decoupler4" }) kit::RemovePart (d, c, id);
+	REQUIRE (d.FindPart ("decoupler"));
+	REQUIRE (d.FindPart ("decoupler3"));
+	REQUIRE (!d.FindPart ("decoupler2"));
+	kit::NewPart np;
+	np.type = "Stock/solid";
+	std::string s = kit::RadialShortfall (d, c, np, 4, "decoupler");
+	INFO (s);
+	CHECK (s.find ("needs 4") != std::string::npos);
+	CHECK (s.find ("has 2") != std::string::npos);
+	CHECK (kit::RadialShortfall (d, c, np, 2, "decoupler").empty ()); // (x2: both free side nodes)
+	CHECK (kit::RadialShortfall (d, c, np, 1, "decoupler").empty ());
+	// one of the two taken: x2 has 1, and the taken one is named
+	kit::Attach at;
+	at.mode = kit::Attach::NODE, at.parent = "decoupler3", at.parentNode = "side";
+	REQUIRE (!kit::AddPart (d, c, np, at).empty ());
+	std::string s2 = kit::RadialShortfall (d, c, np, 2, "decoupler");
+	INFO (s2);
+	CHECK (s2.find ("needs 2") != std::string::npos);
+	CHECK (s2.find ("has 1") != std::string::npos);
+	CHECK (s2.find ("decoupler3") != std::string::npos);
+}

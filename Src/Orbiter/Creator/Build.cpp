@@ -27,6 +27,7 @@ namespace build {
 void ReleasePictures (); // (BuildUI.cpp)
 
 namespace {
+	float SnapRadius () { return ui::Px (64); } // [r19] the snap's reach (64 px at 1080 lines; design 19, 6.3)
 	Vector V (const Vec3 &a) { return Vector (a[0], a[1], a[2]); }
 	Vec3 W (const Vector &a) { return Vec3{ a.x, a.y, a.z }; }
 	const kit::Catalogue &Cat () { return kit::Installed (); }
@@ -114,32 +115,58 @@ namespace {
 		if (lo[0] > hi[0]) { Vec3 c = src.cg.value_or (Vec3{ 0, 0, 0 }); lo = { c[0] - 0.5, c[1] - 0.5, c[2] - 0.5 }, hi = { c[0] + 0.5, c[1] + 0.5, c[2] + 0.5 }; }
 	}
 
-	// where the part in hand would go with the mouse at mp
+	PlaceInfo placeInfo; // [r19] (last frame's)
+
+	// [r19] the free nodes the part in hand fits (its nodes' kinds; a part that mounts on a surface: mount
+	// nodes only; a hollow part: where it may share)
+	std::vector<kit::FreeNode> FittingNodes (const kit::Type &t, const nlohmann::ordered_json &e)
+	{
+		std::vector<kit::FreeNode> out;
+		if (!e.contains ("nodes")) return out;
+		for (const kit::FreeNode &f : kit::FreeNodes (H().doc.def, Cat (), true)) {
+			if (!kit::NodeAccepts (f, kit::IsHollow (t))) continue; // [flights] (a hollow part and the part inside it share a node)
+			bool fits = false;
+			for (const auto &n : e["nodes"]) { // [impl15] (a node without a kind, or not an object: a stack node)
+				std::string k = n.is_object () && n.contains ("kind") && n["kind"].is_string () ? n["kind"].get<std::string> () : std::string ("stack");
+				if (kit::NodesFit (k, f.kind)) fits = true;
+			}
+			if (!fits || (t.surface == "attach" && f.kind != "mount")) continue;
+			out.push_back (f);
+		}
+		return out;
+	}
+
+	// where the part in hand would go with the mouse at mp ([r19] design 19, 6.3: the nearest fitting free
+	// node within 64 px; off them a surface part sticks to the hull under the mouse, a stack part goes
+	// where it goes by itself - or else on the nearest fitting free node - shown by its ghost and a dashed
+	// line, placed only by a click; xN that cannot be made says what is missing)
 	void FindCandidate (const View &v, const Vector &cg, const ImVec2 &mp, bool overView)
 	{
 		State &s = S();
 		Hangar &h = H();
 		const vdef::VesselDef &d = h.doc.def;
 		s.candValid = false, s.candText.clear ();
+		placeInfo.fallback = false;
 		const kit::Type *t = Cat ().Find (s.hand.type);
 		if (!t) return;
 		if (d.parts.empty ()) {
 			s.cand = kit::Attach ();
-			s.candValid = true, s.candText = "The first part: the root of the ship";
+			s.candValid = true, s.candText = "The first part: the root of the ship. Click to place it";
 			return;
 		}
 		nlohmann::ordered_json e = Cat ().Entry (*t, s.hand.size.empty () ? t->sizes.front ().id : s.hand.size, s.hand.look);
-		// a free node of a kind it fits, within 40 px of the mouse
-		float best = ui::Px (40) * ui::Px (40);
-		if (overView && e.contains ("nodes"))
-			for (const kit::FreeNode &f : kit::FreeNodes (d, Cat (), true)) {
-				if (!kit::NodeAccepts (f, kit::IsHollow (*t))) continue; // [flights] (a hollow part and the part inside it share a node)
-				bool fits = false;
-				for (const auto &n : e["nodes"]) { // [impl15] (a node without a kind, or not an object: a stack node)
-					std::string k = n.is_object () && n.contains ("kind") && n["kind"].is_string () ? n["kind"].get<std::string> () : std::string ("stack");
-					if (kit::NodesFit (k, f.kind)) fits = true;
-				}
-				if (!fits || (t->surface == "attach" && f.kind != "mount")) continue;
+		std::vector<kit::FreeNode> fit = FittingNodes (*t, e);
+		int n; bool mirror;
+		SymOf (s.sym, n, mirror);
+		// xN on a node: the host's symmetric set must have N free places (else: what is missing)
+		auto shortfall = [&](const std::string &host) {
+			std::string why = n > 1 && !mirror ? kit::RadialShortfall (d, Cat (), s.hand, n, host) : std::string ();
+			if (!why.empty ()) s.candValid = false, s.candText = why;
+		};
+		// a free node it fits, within 64 px of the mouse (the nearest on the screen)
+		float best = SnapRadius () * SnapRadius ();
+		if (overView)
+			for (const kit::FreeNode &f : fit) {
 				ImVec2 sp;
 				if (!v.Project (V(f.pos) - cg, sp)) continue;
 				float dx = sp.x - mp.x, dy = sp.y - mp.y;
@@ -153,11 +180,11 @@ namespace {
 					s.candText = "Snaps to " + f.part + ": " + f.node + (f.occupant.empty () ? std::string () : ", around " + f.occupant); // [impl18]
 				}
 			}
-		if (s.candValid) return;
+		if (s.candValid) { shortfall (s.cand.parent); return; }
 		// on the hull under the mouse (a part that mounts on a surface)
 		if (overView && t->surface == "attach") {
-			Vector hit, n;
-			if (PickMesh (v.Eye () + cg, v.Ray (mp), hit, n)) {
+			Vector hit, nn;
+			if (PickMesh (v.Eye () + cg, v.Ray (mp), hit, nn)) {
 				std::string host = kit::PartAt (d, W(hit));
 				if (const vdef::Part *hp = d.FindPart (host)) {
 					vdef::Placement pl = vdef::PlacementOf (d, *hp);
@@ -165,7 +192,7 @@ namespace {
 					s.cand.mode = kit::Attach::SURFACE;
 					s.cand.parent = host;
 					s.cand.pos = pl.Unapply (W(hit));
-					s.cand.normal = pl.UnapplyDir (W(n));
+					s.cand.normal = pl.UnapplyDir (W(nn));
 					s.cand.roll = s.roll;
 					s.candValid = true;
 					s.candText = "On " + host + "'s surface";
@@ -174,17 +201,38 @@ namespace {
 			if (!s.candValid) s.candText = "Point at the hull to mount it";
 			return;
 		}
-		// else where it goes by itself
+		// else the fallback: where it goes by itself, or else the nearest free node it fits (a ring of
+		// another size: held, as a click on that node would) - never placed without a click
 		kit::Attach a;
 		if (kit::Suggest (d, Cat (), s.hand, a, s.sel)) { // [impl18] (under the part selected or placed last)
 			a.roll = s.roll;
 			s.cand = a, s.candValid = true;
-			s.candText = "Goes under " + a.parent + ": " + a.parentNode + " (or point at another node)";
-		} else s.candText = "No free node it fits";
+			s.candText = "Goes under " + a.parent + ": " + a.parentNode + ". Click to place it here, or point at another node";
+		} else {
+			float bd = 1e30f;
+			for (const kit::FreeNode &f : fit) {
+				ImVec2 sp;
+				if (!v.Project (V(f.pos) - cg, sp)) continue;
+				float dd = (sp.x - mp.x) * (sp.x - mp.x) + (sp.y - mp.y) * (sp.y - mp.y);
+				if (dd < bd) {
+					bd = dd;
+					s.cand = kit::Attach ();
+					s.cand.mode = kit::Attach::NODE;
+					s.cand.parent = f.part, s.cand.parentNode = f.node;
+					s.cand.roll = s.roll;
+					s.candValid = true;
+					s.candText = "Goes on " + f.part + ": " + f.node + " (the nearest node it fits). Click to place it here, or point at another node";
+				}
+			}
+			if (!s.candValid) s.candText = "No free node it fits";
+		}
+		if (s.candValid) placeInfo.fallback = true, shortfall (s.cand.parent);
 	}
+
 
 	void DrawViewMarks (const stages::Layout &)
 	{
+		placeInfo = PlaceInfo ();
 		State &s = S();
 		Hangar &h = H();
 		Vessel *ship = Ship ();
@@ -194,7 +242,7 @@ namespace {
 		Vector cg = V(Cg ());
 		ImDrawList *dl = ImGui::GetBackgroundDrawList ();
 		ImGuiContext &g = *GImGui;
-		bool overView = g.HoveredWindow == nullptr && !g.ActiveId;
+		bool overView = g.HoveredWindow == nullptr && (!g.ActiveId || s.dragging); // [r19] (a drag from a tile: its button is active)
 		ImVec2 mp = ImGui::GetIO ().MousePos;
 		ui::PushFont (ui::GetFonts ().medium, ui::SIZE_SMALL);
 
@@ -214,7 +262,8 @@ namespace {
 				if (const vdef::Part *p = d.FindPart (id)) HullWire (v, dl, d, *p, cg, ui::Col32 (ui::ACCENT, id == s.sel ? 0.55f : 0.3f), 1.0f);
 
 		if (shapeedit::Active ()) shapeedit::DrawView (v, cg, dl, overView, mp); // [shape-edit] (outlines, handles, a drag)
-		// the part in hand: where it would go, its ghost
+		// the part in hand: where it would go, its ghost; [r19] every free node it fits drawn, the one it snaps to
+		// lit; off them the fallback's ghost and a dashed line to its node (design 19, 6.3)
 		if (s.inHand) {
 			FindCandidate (v, cg, mp, overView);
 			Ghost &gh = G();
@@ -230,34 +279,94 @@ namespace {
 					gh.ids = kit::AddParts (gh.def, Cat (), np, s.cand, n, mirror, &err);
 					gh.ok = !gh.ids.empty ();
 				}
+				placeInfo.ghost = gh.ok, placeInfo.ghostParts = gh.ok ? (int)gh.ids.size () : 0; // [r19]
 				if (gh.ok)
 					for (const std::string &id : gh.ids)
-						if (const vdef::Part *p = gh.def.FindPart (id)) HullWire (v, dl, gh.def, *p, cg, ui::Col32 (ui::ACCENT, 0.6f), 1.2f);
+						if (const vdef::Part *p = gh.def.FindPart (id)) HullWire (v, dl, gh.def, *p, cg, ui::Col32 (ui::ACCENT, 0.9f), 1.8f);
+			}
+			const kit::Type *t = Cat ().Find (s.hand.type);
+			std::vector<kit::FreeNode> fit;
+			if (t) fit = FittingNodes (*t, Cat ().Entry (*t, s.hand.size.empty () ? t->sizes.front ().id : s.hand.size, s.hand.look));
+			std::vector<ImVec2> marks;
+			ImVec2 candAt;
+			bool candSeen = false;
+			for (const kit::FreeNode &f : fit) {
+				ImVec2 sp;
+				if (!v.Project (V(f.pos) - cg, sp)) continue;
+				placeInfo.markers++;
+				marks.push_back (sp);
+				bool on = s.candValid && s.cand.mode == kit::Attach::NODE && s.cand.parent == f.part && s.cand.parentNode == f.node;
+				if (on) candAt = sp, candSeen = true;
+				if (on && !placeInfo.fallback) { // (snapped: lit, with its reach)
+					dl->AddCircle (sp, SnapRadius (), ui::Col32 (ui::ACCENT, 0.18f), 48, 1.0f);
+					dl->AddCircleFilled (sp, ui::Px (16), ui::Col32 (ui::ACCENT, 0.22f), 24);
+					dl->AddCircleFilled (sp, ui::Px (8), ui::Col32 (ui::ACCENT), 20);
+					dl->AddCircle (sp, ui::Px (10), ui::Col32 (ui::WINDOW, 0.9f), 20, 2.0f);
+				} else {
+					dl->AddCircleFilled (sp, ui::Px (7), ui::Col32 (ui::WINDOW, 0.75f), 20);
+					dl->AddCircle (sp, ui::Px (7), ui::Col32 (ui::ACCENT, 0.95f), 20, 2.0f);
+					dl->AddCircleFilled (sp, ui::Px (2.5f), ui::Col32 (ui::ACCENT), 12);
+					char b[32];
+					snprintf (b, sizeof(b), "%.1f", f.size);
+					ui::PushFont (ui::GetFonts ().mono, ui::SIZE_SMALL - 2);
+					Label (dl, ImVec2(sp.x + ui::Px (11), sp.y), ui::Col32 (ui::TEXT, 0.8f), b);
+					ui::PopFont ();
+				}
+			}
+			// the fallback: a dashed line from the mouse to the node it would use
+			if (placeInfo.fallback && candSeen && overView) {
+				float dx = candAt.x - mp.x, dy = candAt.y - mp.y, L = std::sqrt (dx * dx + dy * dy);
+				int nd = std::max (1, (int)(L / ui::Px (9)));
+				for (int i = 0; i < nd; i += 2) {
+					float a0 = (float)i / nd, a1 = (float)std::min (i + 1, nd) / nd;
+					dl->AddLine (ImVec2(mp.x + dx * a0, mp.y + dy * a0), ImVec2(mp.x + dx * a1, mp.y + dy * a1), ui::Col32 (ui::ACCENT, 0.9f), 1.6f);
+				}
+				dl->AddCircleFilled (candAt, ui::Px (8), ui::Col32 (ui::ACCENT, 0.9f), 20);
 			}
 			// the label at the mouse
 			if (overView) {
-				std::string t = s.candText.empty () ? "Nowhere to put it here" : s.candText;
-				Label (dl, ImVec2(mp.x + ui::Px (18), mp.y + ui::Px (14)), s.candValid ? ui::Col32 (ui::ACCENT) : ui::Col32 (ui::CAUTION), t.c_str());
+				std::string tx = s.candText.empty () ? "Nowhere to put it here" : s.candText;
+				Label (dl, ImVec2(mp.x + ui::Px (18), mp.y + ui::Px (14)), s.candValid ? ui::Col32 (ui::ACCENT) : ui::Col32 (ui::CAUTION), tx.c_str());
+			}
+			// (for the input tests: a point in the view away from every marker - where a click takes the fallback)
+			{
+				ImVec4 r = h.viewRect;
+				float reach = 1.6f * SnapRadius ();
+				bool found = false;
+				for (float yy = r.y + (r.w - r.y) * 0.2f; yy < r.w - (r.w - r.y) * 0.15f && !found; yy += ui::Px (40))
+					for (float xx = r.x + (r.z - r.x) * 0.1f; xx < r.z - (r.z - r.x) * 0.25f && !found; xx += ui::Px (40)) {
+						bool clear = true;
+						for (const ImVec2 &m : marks) if ((m.x - xx) * (m.x - xx) + (m.y - yy) * (m.y - yy) < reach * reach) { clear = false; break; }
+						if (clear) uianchor::Set ("build.drop", xx, yy), found = true;
+					}
+			}
+			// [r19] a drag from a tile: released over the view, it is placed where it would go; over a panel, put back
+			if (s.dragging && !ImGui::GetIO ().MouseDown[0]) {
+				s.dragging = false;
+				if (g.HoveredWindow == nullptr && s.candValid) Place (s.cand);
+				else {
+					s.inHand = false;
+					Say (g.HoveredWindow ? "Not placed: let go over a panel" : "Not placed: " + (s.candText.empty () ? std::string ("nowhere to put it there") : s.candText), true);
+				}
 			}
 		}
 
-		// the free nodes (those the part in hand fits brighter); [impl18] a node grows under the mouse, and with
-		// an interstage adapter in hand the nodes an engine hangs from show too ("on the engine")
+		// the free nodes when nothing is in hand (faintly); [impl18] a node grows under the mouse. In hand, the
+		// nodes it does not fit are not drawn (their anchors are set for the tests)
 		const kit::Type *ht = s.inHand ? Cat ().Find (s.hand.type) : nullptr;
 		bool hollow = ht && kit::IsHollow (*ht);
 		for (const kit::FreeNode &f : kit::FreeNodes (d, Cat (), hollow)) {
 			if (hollow && !kit::NodeAccepts (f, true)) continue;
 			ImVec2 sp;
 			if (!v.Project (V(f.pos) - cg, sp)) continue;
-			bool on = s.inHand && s.candValid && s.cand.mode == kit::Attach::NODE && s.cand.parent == f.part && s.cand.parentNode == f.node;
+			uianchor::Set (("build.node." + f.part + "." + f.node).c_str(), sp.x, sp.y);
+			if (s.inHand) continue;
 			float dx = sp.x - mp.x, dy = sp.y - mp.y;
 			bool hov = overView && dx * dx + dy * dy < ui::Px (16) * ui::Px (16);
-			float r = ui::Px (on || hov ? 9 : s.inHand ? 6 : 5);
-			dl->AddCircleFilled (sp, r, ui::Col32 (on || hov ? ui::ACCENT : ui::TEXT, on ? 0.9f : hov ? 0.75f : 0.35f), 16);
+			float r = ui::Px (hov ? 9 : 5);
+			dl->AddCircleFilled (sp, r, ui::Col32 (hov ? ui::ACCENT : ui::TEXT, hov ? 0.75f : 0.35f), 16);
 			dl->AddCircle (sp, r + ui::Px (2), ui::Col32 (ui::WINDOW, 0.8f), 16, 1.5f);
-			uianchor::Set (("build.node." + f.part + "." + f.node).c_str(), sp.x, sp.y);
-			if (!s.inHand && hov)
-				Label (dl, ImVec2(sp.x + ui::Px (12), sp.y), ui::Col32 (ui::TEXT), ("Free node: " + f.part + " " + f.node).c_str());
+			if (hov) Label (dl, ImVec2(sp.x + ui::Px (12), sp.y), ui::Col32 (ui::TEXT), ("Free node: " + f.part + " " + f.node).c_str());
 		}
 		ui::PopFont ();
 	}
@@ -266,6 +375,28 @@ namespace {
 // =======================================================================
 
 const char *const SYM_LABELS[6] = { "Single", "Mirror", "x2", "x3", "x4", "x6" };
+
+PlaceInfo Placing ()
+{
+	PlaceInfo p = placeInfo;
+	State &s = S();
+	p.candMode = !s.inHand || !s.candValid ? 0 : s.cand.mode == kit::Attach::ROOT ? 1 : s.cand.mode == kit::Attach::NODE ? 2 : s.cand.mode == kit::Attach::SURFACE ? 3 : 4;
+	p.fitting = 0;
+	if (s.inHand) if (const kit::Type *t = Cat ().Find (s.hand.type)) { // (counted on their own: the kinds the part's nodes fit)
+		nlohmann::ordered_json e = Cat ().Entry (*t, s.hand.size.empty () ? t->sizes.front ().id : s.hand.size, s.hand.look);
+		for (const kit::FreeNode &f : kit::FreeNodes (H().doc.def, Cat (), true)) {
+			if (!kit::NodeAccepts (f, kit::IsHollow (*t))) continue;
+			if (t->surface == "attach" && f.kind != "mount") continue;
+			bool fits = false;
+			if (e.contains ("nodes")) for (const auto &n : e["nodes"]) {
+				std::string k = n.is_object () && n.contains ("kind") && n["kind"].is_string () ? n["kind"].get<std::string> () : std::string ("stack");
+				if (kit::NodesFit (k, f.kind)) fits = true;
+			}
+			if (fits) p.fitting++;
+		}
+	}
+	return p;
+}
 
 void SymOf (int mode, int &n, bool &mirror)
 {
@@ -302,18 +433,10 @@ void Pick (const std::string &type, bool hold)
 	s.hand = kit::NewPart ();
 	s.hand.type = type;
 	s.roll = 0;
-	kit::Attach a;
-	if (!hold && kit::Suggest (h.doc.def, Cat (), s.hand, a, s.sel)) { // (where it goes by itself: placed at once, alone; [impl18] under the part selected or placed last)
-		s.inHand = true;
-		int keep = s.sym;
-		s.sym = 0;
-		Place (a);
-		s.sym = keep;
-		return;
-	}
+	(void)hold; // [r19] (a click holds it: it is placed by a click in the view, never by itself - design 19, 6.3)
 	s.inHand = true;
 	G().key.clear ();
-	Say ("In hand: " + t->title + (kit::IsHollow (*t) ? ": it goes on the engine (the node the engine hangs from)" : std::string ()) + ". Click to place it; Esc puts it back"); // [impl18]
+	Say ("In hand: " + t->title + (kit::IsHollow (*t) ? ": it goes on the engine (the node the engine hangs from)" : std::string ()) + ". Click a node, or where its ghost shows, to place it; Esc puts it back"); // [impl18]
 }
 
 bool Place (const kit::Attach &at)
@@ -498,7 +621,7 @@ bool Keys ()
 	if (s.inHand && ImGui::IsKeyPressed (ImGuiKey_X, false)) s.sym = (s.sym + 1) % 6;
 	if (!s.inHand && ImGui::IsKeyPressed (ImGuiKey_Delete, false)) RemoveSelected ();
 	if (ImGui::IsKeyPressed (ImGuiKey_Escape, false) && s.inHand) {
-		s.inHand = false;
+		s.inHand = false, s.dragging = false; // [r19] (Esc during a drag: put back)
 		Say ("Put back");
 		return true;
 	}

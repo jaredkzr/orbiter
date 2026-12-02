@@ -25,6 +25,9 @@ wait 60
 click @build.cat.Shapes
 wait 5
 click @build.tile.Shapes/loft
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
 wait 90
 lua function ship () return vessel.get_focusinterface () end
 lua check ("fuselage", ship ():get_classname () == "ShapeEdit" and ship ():get_collisionhullcount () > 0, ship ():get_classname ())

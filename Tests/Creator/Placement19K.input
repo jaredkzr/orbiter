@@ -1,0 +1,27 @@
+# [r19] Design 19, 6.3 (task 1.3) on the Kestrel (the third acceptance playtest's ship): a 3.0 m tank in
+# hand (no free node of its ring size: kit::Suggest finds none, "No free node it fits" before) shows every
+# free node it fits, and off them the fallback - the nearest fitting free node - with its ghost and a
+# dashed line; nothing is placed until a click (never silently), and then what the ghost showed (the
+# boosters are a symmetric pair: one tank on each)
+timeout 90
+waitfor @hangar.rail.Build
+wait 30
+click @hangar.rail.Build
+waitfor @build.tab.parts
+wait 60
+lua n0 = creator.part_count ()
+click @build.cat.Tanks
+wait 5
+click @build.tile.Stock/tank
+wait 20
+move @build.drop
+wait 30
+lua check ("Kestrel: every fitting free node drawn", creator.node_markers () == creator.free_fitting_nodes () and creator.node_markers () > 0, string.format ("%d markers, %d fitting free nodes", creator.node_markers (), creator.free_fitting_nodes ()))
+lua check ("Kestrel: off the nodes, the fallback", creator.cand_fallback (), creator.cand_mode ())
+lua check ("Kestrel: the fallback's ghost drawn", creator.ghost_shown (), "no ghost")
+lua check ("Kestrel: nothing placed without a click", creator.part_count () == n0, string.format ("%d parts (was %d)", creator.part_count (), n0))
+lua g = creator.ghost_parts ()
+click @build.drop
+wait 90
+lua check ("Kestrel: placed by a click, as its ghost showed", g >= 1 and creator.part_count () == n0 + g, string.format ("%d parts (was %d; the ghost showed %d)", creator.part_count (), n0, g))
+exit

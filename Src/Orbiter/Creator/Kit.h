@@ -192,6 +192,11 @@ namespace kit {
 	/// where it is free. Returns their ids
 	std::vector<std::string> AddParts (vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, const Attach &at,
 		int n, bool mirror, std::string *err = nullptr);
+	/// [r19] Why a xN placement on a part's nodes cannot be made (design 19, 6.4): copies need copies
+	/// free nodes of a kind the part fits on the host and the parts of its symmetric set; "" when they
+	/// are there (or copies <= 1), else e.g. "x4 needs 4 free side nodes on decoupler and its 1 twin;
+	/// it has 2 (decoupler3: side taken)"
+	std::string RadialShortfall (const vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, int copies, const std::string &host);
 	/// The parts an edit of this one applies to: those with its symmetry tag and their mirror twins
 	/// (itself alone if it has none)
 	std::vector<std::string> SymGroup (const vdef::VesselDef &def, const std::string &part);
