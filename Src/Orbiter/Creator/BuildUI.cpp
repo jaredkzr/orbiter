@@ -762,7 +762,9 @@ namespace {
 		ui::SectionHeader ("Mass");
 		double m = mp->mass;
 		if (num ("Dry mass [kg]", "mass", &m, "%.1f", std::max (1.0, m * 0.005))) {
-			ForGroup (s.sel, [&](const std::string &id, std::string &) { for (vdef::Part &p : d.parts) if (p.id == id) p.mass = m; kit::Rewire (d, Cat ()); return true; });
+			// ([merge] tagged edited before the rewire: on a Real or Future ship the rewire's calculation keeps a pinned
+			// mass - untagged, it put the calculated one back and the edit was lost)
+			ForGroup (s.sel, [&](const std::string &id, std::string &) { for (vdef::Part &p : d.parts) if (p.id == id) p.mass = m; kit::TrackEdits (d, Cat ()); kit::Rewire (d, Cat ()); return true; });
 			return;
 		}
 		if (edited) return;
