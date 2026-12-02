@@ -78,11 +78,17 @@ namespace {
 		for (vdef::Thruster &t : def.thrusters) if (t.extra.value ("from", json ()) == part) out.push_back (&t);
 		return out;
 	}
-	/// a family's reference size: of all the kit's sizes of that family's engines, the kit thrust nearest the profile's
+	/// a family's reference size: of all the kit's sizes of that family's main engines, the kit thrust nearest the
+	/// profile's ([r19] task 7.1: hover and retro engines scale by it but are not candidates)
 	double RefThrust (const kit::Catalogue &cat, const std::string &family, double profile)
 	{
 		double best = 0, bd = 1e300;
 		for (const kit::Type &t : cat.Types ()) {
+			const json mk = t.data.value ("makes", json::object ());
+			if (mk.contains ("thruster") && mk["thruster"].is_object ()) {
+				std::string g = mk["thruster"].value ("group", std::string ());
+				if (!g.empty () && g != "main") continue;
+			}
 			// [r19] (task 7.1) every look's entry: a type may give its family per look
 			std::vector<std::string> looks;
 			for (const auto &l : t.looks) looks.push_back (l.first);

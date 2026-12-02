@@ -2637,3 +2637,35 @@ TEST_CASE ("[r19] an engine whose looks are families: each look's own family cou
 	ship ("fusion", tech::REAL, d);
 	CHECK (tech::FutureOnReal (d, c).size () == 1);
 }
+
+TEST_CASE ("[r19] a hover or retro engine is not its family's reference size", "[r19]")
+{
+	// (task 7.1 step 5: the DG's hover engine (kit 137.5 kN, nearer the fusion profile's 160 kN than the fusion engine's
+	// 200 kN) must scale by the main engine's ratio: 160 x 137.5 / 200 = 110 kN on Future; the main engine keeps 160 kN)
+	REQUIRE (tech::Load (SOURCE_DIR));
+	kit::Catalogue c;
+	auto read = [](const char *f) { std::ifstream s (std::string (SOURCE_DIR) + "/Parts/Stock/" + f); return json::parse (s); };
+	json kj = read ("kit.json");
+	kj["kit"] = "Test";
+	c.AddKit ("Test", kj);
+	std::string err;
+	REQUIRE (c.AddType ("Test", read ("engine_fusion.part"), &err));
+	json hov = read ("engine_fusion.part");
+	hov["type"] = "hoverfam";
+	hov["makes"]["thruster"]["group"] = "hover";
+	for (json &s : hov["sizes"]) s["thrust"] = 137500;
+	REQUIRE (c.AddType ("Test", hov, &err));
+	auto thrust = [&](const char *type) {
+		vdef::VesselDef d;
+		d.className = "RefTest";
+		kit::Attach a;
+		INFO (err);
+		REQUIRE (kit::AddPart (d, c, { type, "", "", "engine" }, a, &err) == "engine");
+		tech::Set (d, tech::FUTURE);
+		kit::Rewire (d, c);
+		for (const vdef::Thruster &th : d.thrusters) if (th.extra.value ("from", json ()) == "engine") return th.thrust;
+		return 0.0;
+	};
+	CHECK_THAT (thrust ("Test/hoverfam"), WithinAbs (110000, 1));
+	CHECK_THAT (thrust ("Test/engine_fusion"), WithinAbs (160000, 1));
+}
