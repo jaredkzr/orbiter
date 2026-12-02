@@ -1809,3 +1809,90 @@ TEST_CASE ("a part moved off its node keeps its offset through its parent's resi
 	CHECK_THAT (a->pos[0] - b->pos[0], Catch::Matchers::WithinAbs (0.5, 1e-4));
 	CHECK_THAT (a->pos[2] - b->pos[2], Catch::Matchers::WithinAbs (0.0, 1e-4));
 }
+
+// [gizmo19] fix round 1: moves of a symmetric set (kit::MovePart, kit::SlideOnSurface; design 19, 6.3, 6.4)
+namespace {
+	vdef::Vec3 PosOf (const vdef::VesselDef &d, const std::string &id) { return vdef::PlacementOf (d, *d.FindPart (id)).pos; }
+	vdef::Vec3 SurfOf (const vdef::VesselDef &d, const std::string &id)
+	{
+		const vdef::json &s = d.FindPart (id)->attachExtra["surface"]["pos"];
+		return vdef::Vec3{ s[0].get<double> (), s[1].get<double> (), s[2].get<double> () };
+	}
+	const vdef::Mat3 I3{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+}
+
+TEST_CASE ("an x4 radial set nudged: each copy moved by its turned image", "[gizmo19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	vdef::VesselDef d0 = d;
+	std::string err;
+	// (the bottles: x4 on the tank, turned 90 degrees apart; bottle2 is +90 from bottle, bottle3 +180)
+	REQUIRE (kit::MovePart (d, c, "bottle", I3, vdef::Vec3{ 0, 0, 0 }, vdef::Vec3{ 0.1, 0, 0.05 }, &err));
+	auto delta = [&](const std::string &id) { vdef::Vec3 a = PosOf (d0, id), b = PosOf (d, id); return vdef::Vec3{ b[0] - a[0], b[1] - a[1], b[2] - a[2] }; };
+	vdef::Vec3 d1 = delta ("bottle"), d2 = delta ("bottle2"), d3 = delta ("bottle3"), d4 = delta ("bottle4");
+	CHECK_THAT (d1[0], Catch::Matchers::WithinAbs (0.1, 1e-4));
+	CHECK_THAT (d1[1], Catch::Matchers::WithinAbs (0.0, 1e-4));
+	CHECK_THAT (d2[0], Catch::Matchers::WithinAbs (0.0, 1e-4));
+	CHECK_THAT (d2[1], Catch::Matchers::WithinAbs (0.1, 1e-4));
+	CHECK_THAT (d3[0], Catch::Matchers::WithinAbs (-0.1, 1e-4));
+	CHECK_THAT (d4[1], Catch::Matchers::WithinAbs (-0.1, 1e-4));
+	for (const vdef::Vec3 &x : { d1, d2, d3, d4 }) CHECK_THAT (x[2], Catch::Matchers::WithinAbs (0.05, 1e-4));
+	// (their places on the tank's skin follow: a resize or a slide keeps the move)
+	for (const char *id : { "bottle", "bottle2", "bottle3", "bottle4" }) CHECK_THAT (SurfOf (d, id)[2] - SurfOf (d0, id)[2], Catch::Matchers::WithinAbs (0.05, 1e-4));
+	// (nothing else moved)
+	CHECK (PosOf (d, "tank") == PosOf (d0, "tank"));
+	CHECK (PosOf (d, "solid") == PosOf (d0, "solid"));
+}
+
+TEST_CASE ("a mirror pair moved by its twin: the source mirrored", "[gizmo19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	// a fin with its mirror twin on the upper tank's +x side
+	const vdef::Part &tank = *d.FindPart ("tank");
+	vdef::Vec3 best{ 0, 0, 0 };
+	for (const auto &h : vdef::DataOf (d, tank).hulls) for (const vdef::Vec3 &q : h) if (q[0] > best[0]) best = q;
+	kit::NewPart np;
+	np.type = "Stock/fin";
+	kit::Attach at;
+	at.mode = kit::Attach::SURFACE, at.parent = "tank", at.pos = best, at.normal = vdef::Vec3{ 1, 0, 0 };
+	std::string err;
+	std::vector<std::string> ids = kit::AddParts (d, c, np, at, 1, true, &err);
+	INFO (err);
+	REQUIRE (ids.size () == 2);
+	std::string src = ids[0], twin = ids[1];
+	REQUIRE (!d.FindPart (twin)->mirrorOf.empty ());
+	vdef::VesselDef d0 = d;
+	REQUIRE (kit::MovePart (d, c, twin, I3, vdef::Vec3{ 0, 0, 0 }, vdef::Vec3{ 0.2, 0, 0.1 }, &err));
+	vdef::Vec3 a = PosOf (d0, twin), b = PosOf (d, twin), s0 = PosOf (d0, src), s1 = PosOf (d, src);
+	CHECK_THAT (b[0] - a[0], Catch::Matchers::WithinAbs (0.2, 1e-4));
+	CHECK_THAT (b[2] - a[2], Catch::Matchers::WithinAbs (0.1, 1e-4));
+	CHECK_THAT (s1[0] - s0[0], Catch::Matchers::WithinAbs (-0.2, 1e-4));
+	CHECK_THAT (s1[2] - s0[2], Catch::Matchers::WithinAbs (0.1, 1e-4));
+	CHECK_THAT (s1[1] - s0[1], Catch::Matchers::WithinAbs (0.0, 1e-4));
+	// a quarter turn of the twin about z: the source turned the other way
+	vdef::VesselDef e = d0;
+	const vdef::Mat3 Rz{ 0, -1, 0, 1, 0, 0, 0, 0, 1 };
+	REQUIRE (kit::MovePart (e, c, twin, Rz, PosOf (d0, twin), vdef::Vec3{ 0, 0, 0 }, &err));
+	CHECK_THAT (e.FindPart (src)->rot[2] - d0.FindPart (src)->rot[2], Catch::Matchers::WithinAbs (-90.0, 1e-3));
+}
+
+TEST_CASE ("an x4 radial set slid over its host's skin together", "[gizmo19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	vdef::VesselDef d0 = d;
+	vdef::Placement Pt = vdef::PlacementOf (d, *d.FindPart ("tank"));
+	vdef::Vec3 m0 = Pt.Apply (SurfOf (d, "bottle"));
+	std::string err;
+	REQUIRE (kit::SlideOnSurface (d, c, "bottle", vdef::Vec3{ m0[0], m0[1], m0[2] + 0.5 }, &err));
+	for (const char *id : { "bottle", "bottle2", "bottle3", "bottle4" }) {
+		INFO (id);
+		vdef::Vec3 a = SurfOf (d0, id), b = SurfOf (d, id);
+		CHECK_THAT (b[2] - a[2], Catch::Matchers::WithinAbs (0.5, 1e-4));
+		CHECK_THAT (b[0] - a[0], Catch::Matchers::WithinAbs (0.0, 1e-4));
+		CHECK_THAT (b[1] - a[1], Catch::Matchers::WithinAbs (0.0, 1e-4));
+		CHECK_THAT (PosOf (d, id)[2] - PosOf (d0, id)[2], Catch::Matchers::WithinAbs (0.5, 1e-4));
+	}
+}

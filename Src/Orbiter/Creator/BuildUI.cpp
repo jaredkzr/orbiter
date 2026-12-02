@@ -569,6 +569,7 @@ namespace {
 		State &s = S();
 		Hangar &h = H();
 		vdef::VesselDef &d = h.doc.def;
+		if (MultiPanel ()) return; // [gizmo19] (several parts selected: how many, no part's fields)
 		const vdef::Part *pp = d.FindPart (s.sel);
 		if (!pp) { s.sel.clear (); return; }
 		const vdef::Part &src = vdef::DataOf (d, *pp);

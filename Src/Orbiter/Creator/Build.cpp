@@ -256,9 +256,9 @@ namespace {
 		}
 		if (XRay ()) // [gizmo19] (see-through: every part's outline)
 			for (const vdef::Part &p : d.parts) if (!Hidden (p.id)) HullWire (v, dl, d, p, cg, ui::Col32 (ui::TEXT, 0.45f), 1.0f);
-		if (!s.sel.empty () && d.FindPart (s.sel))
-			for (const std::string &id : kit::SymGroup (d, s.sel))
-				if (const vdef::Part *p = d.FindPart (id)) HullWire (v, dl, d, *p, cg, ui::Col32 (ui::ACCENT, id == s.sel ? 0.55f : 0.3f), 1.0f);
+		for (const std::string &sid : Selected ()) // ([gizmo19] each selected part, Shift-click's too)
+			for (const std::string &id : kit::SymGroup (d, sid))
+				if (const vdef::Part *p = d.FindPart (id)) HullWire (v, dl, d, *p, cg, ui::Col32 (ui::ACCENT, id == sid ? 0.55f : 0.3f), 1.0f);
 		if (!s.inHand && !shapeedit::Active ()) DrawGizmo (v, cg, dl, overView, mp); // [gizmo19]
 
 		if (shapeedit::Active ()) shapeedit::DrawView (v, cg, dl, overView, mp); // [shape-edit] (outlines, handles, a drag)
@@ -460,6 +460,7 @@ bool Place (const kit::Attach &at)
 		: at.mode == kit::Attach::SURFACE ? " on " + at.parent + "'s surface" : "";
 	s.inHand = false;
 	s.sel = ids[0];
+	s.more.clear (); // [gizmo19]
 	G().key.clear ();
 	if (at.mode == kit::Attach::ROOT || h.doc.def.parts.size () <= 3) s.frame = 3; // (the view frames the ship as it grows from nothing)
 	Edited ();
@@ -511,6 +512,7 @@ void RemoveSelected (bool confirm, bool reroot, bool only)
 	State &s = S();
 	Hangar &h = H();
 	if (s.sel.empty () || !h.doc.def.FindPart (s.sel) || h.doc.readOnly) return;
+	if (Selected ().size () > 1) { RemoveSelection (confirm); return; } // [gizmo19] (several: asked first)
 	std::vector<std::string> group = kit::SymGroup (h.doc.def, s.sel);
 	if (only) { // [impl18] the part alone, the stack joined again under it
 		h.NoteRemoval ({ s.sel }); // [camera19] (the camera close on it: framed again after)
@@ -633,6 +635,7 @@ void Opened ()
 	Hangar &h = H();
 	State &s = S();
 	s.inHand = false, s.sel.clear (), s.hint.clear (), s.catAuto = true, s.category.clear ();
+	ResetLook (); // [gizmo19] (no part of the last ship hidden; X-ray off)
 	shapeedit::Leave (); // [shape-edit]
 	s.frame = 0, s.framedSize = h.doc.def.size.value_or (0); // (the hangar frames it as it opens)
 	bool kitShip = h.doc.def.parts.empty ();
@@ -663,6 +666,7 @@ void Close ()
 	ReleasePictures ();
 	G() = Ghost ();
 	S().inHand = false;
+	ResetLook (); // [gizmo19]
 	shapeedit::Leave (); // [shape-edit]
 }
 
@@ -676,7 +680,7 @@ namespace {
 		if (!h.doc.def.FindPart (s.askDel)) { s.askDel.clear (); return; }
 		const ui::Fonts &f = ui::GetFonts ();
 		ImVec2 ds = ImGui::GetIO ().DisplaySize;
-		if (ui::ModalDim ("##bdeldim")) { s.askDel.clear (); return; }
+		if (ui::ModalDim ("##bdeldim")) { s.askDel.clear (); s.askMulti = 0; return; }
 		ImGui::SetNextWindowPos (ImVec2(ds.x * 0.5f, ds.y * 0.42f), 0, ImVec2(0.5f, 0.5f));
 		ImGui::SetNextWindowSize (ImVec2(ui::Px (560), 0));
 		ImGui::PushStyleColor (ImGuiCol_WindowBg, ui::Col (ui::WINDOW, 1.0f));
@@ -693,7 +697,8 @@ namespace {
 		};
 		std::string name = the (s.askDel);
 		ui::PushFont (f.strong, ui::SIZE_TITLE);
-		if (s.askCount > 1) ImGui::Text ("Remove %s and %d more parts?", name.c_str (), s.askCount - 1);
+		if (s.askMulti > 1) ImGui::Text ("Remove the %d selected parts%s?", s.askMulti, s.askCount > s.askMulti ? (" and " + std::to_string (s.askCount - s.askMulti) + " more").c_str () : ""); // [gizmo19]
+		else if (s.askCount > 1) ImGui::Text ("Remove %s and %d more parts?", name.c_str (), s.askCount - 1);
 		else ImGui::Text ("Remove %s?", name.c_str ());
 		ui::PopFont ();
 		ImGui::PushTextWrapPos (0);
@@ -709,7 +714,7 @@ namespace {
 		int nb = 2 + (s.askRoot.empty () ? 0 : 1) + (s.askOnly > 0 ? 1 : 0);
 		float bh = ImGui::GetFrameHeight () * 1.4f, sp = ImGui::GetStyle().ItemSpacing.x;
 		float bw = (ImGui::GetContentRegionAvail().x - (nb - 1) * sp) / nb;
-		if (ui::SecondaryButton ("Cancel", ImVec2(bw, bh))) s.askDel.clear ();
+		if (ui::SecondaryButton ("Cancel", ImVec2(bw, bh))) s.askDel.clear (), s.askMulti = 0;
 		uianchor::SetItem ("build.delete.cancel");
 		if (!s.askRoot.empty ()) {
 			ImGui::SameLine ();

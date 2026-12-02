@@ -94,6 +94,7 @@ HangarDlg::HangarDlg (): ImGuiDialog ("Hangar")
 void HangarDlg::Display ()
 {
 	Hangar &h = H();
+	build::ApplyLook (); // [gizmo19] (hidden parts, X-ray: Build's, on the live ship; taken off for the picture and elsewhere)
 	if (h.hideUi) return; // (the picture's frame)
 	// [impl17] a frame of panels: what an edit replaces (the checks, the stages' model, a whole
 	// definition) waits for its end or is kept to it - each panel holds references while it draws
@@ -130,7 +131,6 @@ void HangarDlg::Display ()
 	Shortcuts ();
 	ViewInput ();
 	DrawView ();
-	build::ApplyLook (); // [gizmo19] (hidden parts, X-ray: on the live ship, again after each respawn)
 	if (viewBench) { // [layout19] the view cube, top right of the view
 		Vessel *ship = Ship ();
 		View v;

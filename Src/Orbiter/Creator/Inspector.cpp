@@ -1369,6 +1369,24 @@ void HangarDlg::InspectAction ()
 
 namespace build {
 
+bool MultiPanel ()
+{
+	std::vector<std::string> sel = Selected ();
+	if (sel.size () < 2) return false;
+	ui::PushFont (ui::GetFonts().strong, ui::SIZE_LARGE);
+	ImGui::Text ("%d parts selected", (int)sel.size ());
+	ui::PopFont ();
+	uianchor::SetItem ("build.multi");
+	std::string ids;
+	for (const std::string &id : sel) ids += (ids.empty () ? "" : ", ") + id;
+	ImGui::PushTextWrapPos (0);
+	ui::TextDim ("%s", ids.c_str ());
+	ImGui::Dummy (ImVec2(0, ui::Px (6)));
+	ui::TextDim ("The gizmo, the arrow keys, Delete and Ctrl+D act on all of them, each with its symmetry, as one edit. Shift-click a part to take it out; click one to select it alone.");
+	ImGui::PopTextWrapPos ();
+	return true;
+}
+
 bool PlacementFields ()
 {
 	State &s = S();

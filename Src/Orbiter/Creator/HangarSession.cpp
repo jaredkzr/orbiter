@@ -716,6 +716,12 @@ namespace {
 		OBJHANDLE nv = oapiCreateVesselEx (ShipName ().c_str(), stages::SpawnClass ().c_str(), &vs); // [stages] (the member edited)
 		if (!nv) { Status ("Could not respawn the ship", true); return; }
 		stages::AfterSpawn (nv); // [stages] (on the stand)
+		if (old && stages::OnStand ()) { // [gizmo19] (made from a landed state, the new ship stood turned until the stand took it: the
+			// view was set up from that and turned half round; it starts as the old one stood)
+			VECTOR3 ar;
+			old->GetModuleInterface ()->GetGlobalOrientation (ar);
+			((Vessel*)nv)->GetModuleInterface ()->SetGlobalOrientation (ar);
+		}
 		oapiSetFocusObject (nv);
 		if (old) oapiDeleteVessel ((OBJHANDLE)old, nv);
 		h.ship = nv;

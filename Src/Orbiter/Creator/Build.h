@@ -74,6 +74,7 @@ namespace build {
 		kit::Attach cand;
 		std::string candText;         // "Snaps to tank: aft" ...
 		std::string sel;              // the selected part
+		std::vector<std::string> more; // [gizmo19] the parts Shift-click added to the selection (sel is its first)
 		std::string hint;             // the last thing done
 		// [impl16] a removal that takes more than three other parts: asked first
 		std::string askDel;           // the part ("" nothing asked)
@@ -81,6 +82,7 @@ namespace build {
 		std::string askRoot;          // the part that could become the first one instead ("" none)
 		int askKeep = 0;              // how many would go with the re-root
 		int askOnly = 0;              // [impl18] "Only this part": how many go (the part and what is fixed to it; 0: not offered)
+		int askMulti = 0;             // [gizmo19] a removal of several selected parts: how many were selected (0: one)
 	};
 	State &S ();
 	/// The symmetry modes' labels and what they make
@@ -138,8 +140,17 @@ namespace build {
 	/// X-ray: the parts' meshes drawn see-through, their outlines over them
 	bool XRay ();
 	void SetXRay (bool on);
-	/// Hidden parts and X-ray put on the live ship (each frame: after a respawn, again)
+	/// Hidden parts and X-ray put on the live ship (each frame: after a respawn, again) - on the Build bench
+	/// only, never in the ship's picture; another ship opened: none ([fix1])
 	void ApplyLook ();
+	/// [fix1] No part hidden, X-ray off, one part selected at most (a ship opened, the session ended)
+	void ResetLook ();
+	/// [fix1] The selection: the first part and the ones Shift-click added (existing, not hidden)
+	std::vector<std::string> Selected ();
+	/// [fix1] Remove the selected parts (several: asked first; confirm: now), one edit
+	void RemoveSelection (bool confirm);
+	/// [fix1] Several parts selected: the inspector says how many, with no part's fields (Inspector.cpp); true: shown
+	bool MultiPanel ();
 	/// The part inspector's exact position and rotation fields (Inspector.cpp); true: edited (one move)
 	bool PlacementFields ();
 	/// A part's outline (its hulls) drawn (Build.cpp)

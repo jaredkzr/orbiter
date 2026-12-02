@@ -112,12 +112,34 @@ namespace {
 
 	// ---- the state ------------------------------------------------------------
 
+	// hidden parts and X-ray: for the ship being edited, in this session, on the Build bench only (cleared
+	// when another ship is opened or the session ends; taken off the live ship elsewhere and for its picture)
 	struct Look {
 		std::set<std::string> hidden;
 		bool xray = false;
-		std::string applied;       // what was put on the live ship (its serial, the hidden parts, X-ray)
+		std::string doc;           // the document they are for (its path)
+		std::string applied;       // what is on the live ship ("": nothing; its serial, the hidden parts, X-ray)
+		int serial = -1;           // the ship it was put on (the hangar's respawn serial)
+		std::vector<std::pair<UINT, WORD>> vis; // what it changed, as it was: meshes' visibility,
+		struct Mat { UINT mesh; DWORD idx; MATERIAL m; };
+		std::vector<Mat> mats;     //   materials
+		std::string primary;       // [fix1] the selection's first part as this file last set it (else: set elsewhere)
 	};
 	Look &Lk () { static Look l; return l; }
+
+	// the live ship's meshes as they were made (what ApplyLook changed, put back while it is the same ship)
+	void TakeOff (Look &L)
+	{
+		Vessel *ship = Ship ();
+		if (ship && L.serial == H().serial && !L.applied.empty ()) {
+			VESSEL *vi = ship->GetModuleInterface ();
+			VISHANDLE *vp = oapiObjectVisualPtr ((OBJHANDLE)ship);
+			for (const auto &x : L.vis) vi->SetMeshVisibilityMode (x.first, x.second);
+			if (vp && *vp)
+				for (const auto &x : L.mats) if (DEVMESHHANDLE dm = vi->GetDevMesh (*vp, x.mesh)) oapiSetMaterial (dm, x.idx, &x.m);
+		}
+		L.vis.clear (), L.mats.clear (), L.applied.clear ();
+	}
 
 	struct Drag {
 		enum Mode { NONE, GIZMO, BODY_ARMED, BODY } mode = NONE;
@@ -182,57 +204,6 @@ namespace {
 		return best;
 	}
 
-	// the parts a move of src applies to: src and the others of its symmetry (not mirror twins: they follow)
-	std::vector<std::string> Movers (const vdef::VesselDef &d, const std::string &src)
-	{
-		std::vector<std::string> out{ src };
-		for (const std::string &id : kit::SymGroup (d, src)) {
-			const vdef::Part *p = d.FindPart (id);
-			if (p && p->mirrorOf.empty () && id != src) out.push_back (id);
-		}
-		return out;
-	}
-
-	// a body's slide: the selected part's mount point to S2 (design frame), the parts of its symmetry with it
-	// (radial copies on the same host: turned about its axis; others: the move's image), by kit::MoveOnSurface
-	bool Slide (vdef::VesselDef &d, const std::string &part, const Vector &S2in, std::string *err)
-	{
-		const vdef::Part *p = d.FindPart (part);
-		const vdef::Part *sp = SourceOf (d, part);
-		if (!p || !sp || !OnSurface (*sp)) { if (err) *err = "not on a surface"; return false; }
-		Vec3 S2 = W(S2in);
-		if (!p->mirrorOf.empty ()) S2 = MV (S3, S2);
-		const vdef::Part *host = d.FindPart (sp->parent);
-		if (!host) return false;
-		vdef::Placement Ph = vdef::PlacementOf (d, *host);
-		Vec3 old = J3 (sp->attachExtra["surface"].value ("pos", vdef::json ()), Vec3{ 0, 0, 0 });
-		Vec3 nl = Ph.Unapply (S2);
-		Vec3 dS = Sub (S2, Ph.Apply (old));
-		double a0 = std::atan2 (old[1], old[0]);
-		Mat3 Rs = vdef::RotationDeg (sp->rot);
-		std::string src = sp->id, hostId = sp->parent;
-		vdef::VesselDef before = d;
-		for (const std::string &id : Movers (before, src)) {
-			const vdef::Part *q = before.FindPart (id);
-			if (!q || !OnSurface (*q)) continue;
-			Vec3 qs = J3 (q->attachExtra["surface"].value ("pos", vdef::json ()), Vec3{ 0, 0, 0 });
-			Vec3 target;
-			if (id == src) target = nl;
-			else if (q->parent == hostId) {
-				double th = std::atan2 (qs[1], qs[0]) - a0, c = std::cos (th), s = std::sin (th);
-				target = Vec3{ c * nl[0] - s * nl[1], s * nl[0] + c * nl[1], nl[2] };
-			} else {
-				const vdef::Part *qh = before.FindPart (q->parent);
-				if (!qh) continue;
-				vdef::Placement Pq = vdef::PlacementOf (before, *qh);
-				Mat3 M = Mul (vdef::RotationDeg (q->rot), Tr (Rs));
-				target = Pq.Unapply (Add (Pq.Apply (qs), MV (M, dS)));
-			}
-			if (!kit::MoveOnSurface (d, Cat (), id, target, err)) { ReplaceDef (d, std::move (before)); return false; }
-		}
-		return true;
-	}
-
 	std::string MoveKey (const Mat3 &R, const Vec3 &t)
 	{
 		char b[256];
@@ -256,13 +227,63 @@ namespace {
 		printf ("Creator: build: %s\n", what.c_str ());
 	}
 
-	void Duplicate ()
+	// [fix1] the selected parts a move applies to: one of each symmetry (the others follow it), none that
+	// hangs from another one moved (it moves with it)
+	std::vector<std::string> MoveSet (const vdef::VesselDef &d)
 	{
-		State &s = S();
-		Hangar &h = H();
-		if (h.doc.readOnly) { Say ("An example ship: duplicate it to change it", true); return; }
-		const vdef::Part *sp = SourceOf (h.doc.def, s.sel);
-		if (!sp) return;
+		std::vector<std::string> pick, covered;
+		auto in = [](const std::vector<std::string> &v, const std::string &x) { return std::find (v.begin (), v.end (), x) != v.end (); };
+		for (const std::string &id : Selected ()) {
+			if (in (covered, id)) continue;
+			for (const std::string &q : kit::SymGroup (d, id)) covered.push_back (q);
+			pick.push_back (id);
+		}
+		std::vector<std::string> out;
+		for (const std::string &id : pick) {
+			bool under = false;
+			std::vector<std::string> own = kit::SymGroup (d, id);
+			for (const vdef::Part *p = d.FindPart (id); p && !p->parent.empty () && !under; p = d.FindPart (p->parent))
+				if (in (covered, p->parent) && !in (own, p->parent)) under = true;
+			if (!under) out.push_back (id);
+		}
+		return out;
+	}
+	// one rigid move of every selected part (each with its symmetry), into d
+	bool MoveAll (vdef::VesselDef &d, const Mat3 &R, const Vec3 &c, const Vec3 &t, std::string *err)
+	{
+		for (const std::string &id : MoveSet (d)) if (!MovePart (d, id, R, c, t, err)) return false;
+		return true;
+	}
+	// the selection's box centre (design frame; every selected part's box)
+	bool SelCentre (const vdef::VesselDef &d, Vector &c)
+	{
+		Vector lo (1e30, 1e30, 1e30), hi (-1e30, -1e30, -1e30);
+		bool any = false;
+		for (const std::string &id : Selected ()) {
+			const vdef::Part *p = d.FindPart (id);
+			if (!p) continue;
+			Vec3 a, b;
+			PartBoxOf (d, *p, a, b);
+			vdef::Placement pl = vdef::PlacementOf (d, *p);
+			for (int i = 0; i < 8; i++) {
+				Vector q = V(pl.Apply (Vec3{ i & 1 ? b[0] : a[0], i & 2 ? b[1] : a[1], i & 4 ? b[2] : a[2] }));
+				lo.x = std::min (lo.x, q.x), lo.y = std::min (lo.y, q.y), lo.z = std::min (lo.z, q.z);
+				hi.x = std::max (hi.x, q.x), hi.y = std::max (hi.y, q.y), hi.z = std::max (hi.z, q.z);
+			}
+			any = true;
+		}
+		if (any) c = (lo + hi) * 0.5;
+		return any;
+	}
+	// the first part's id as this file sets it (Selected: set elsewhere, the selection is that part alone)
+	void SetPrimary (const std::string &id) { S().sel = id; Lk ().primary = id; }
+
+	// a copy of a part (with its symmetry) on the same host, one part's length along the host's axis; a part
+	// on a node: false, with what to take in hand (a node holds one part)
+	bool DupOn (vdef::VesselDef &d, const std::string &part, std::vector<std::string> &ids, std::string &err, kit::NewPart &hand, int &handSym)
+	{
+		const vdef::Part *sp = SourceOf (d, part);
+		if (!sp) { err = "no part"; return false; }
 		vdef::json k = KitOf (*sp);
 		kit::NewPart np;
 		if (k.contains ("shape") && k["shape"].is_string ()) {
@@ -272,31 +293,28 @@ namespace {
 			np.type = k["type"].get<std::string> ();
 			if (k.contains ("size") && k["size"].is_string ()) np.size = k["size"].get<std::string> ();
 			if (k.contains ("look") && k["look"].is_string ()) np.look = k["look"].get<std::string> ();
-		} else { Say ("Not a kit part: duplicate it in Systems", true); return; }
-		if (!Cat ().Find (np.type)) { Say ("Its part type is not installed", true); return; }
-		std::vector<std::string> group = kit::SymGroup (h.doc.def, sp->id);
+		} else { err = sp->id + " is not a kit part: duplicate it in Systems"; return false; }
+		if (!Cat ().Find (np.type)) { err = sp->id + "'s part type is not installed"; return false; }
 		int n = 0;
 		bool mirror = false;
-		for (const std::string &id : group) if (const vdef::Part *q = h.doc.def.FindPart (id)) { if (q->mirrorOf.empty ()) n++; else mirror = true; }
-		if (!OnSurface (*sp)) { // (a node holds one part: the copy in hand, to click onto a node)
-			Pick (np.type, true);
-			s.hand = np;
-			s.sym = mirror ? 1 : n == 2 ? 2 : n == 3 ? 3 : n == 4 ? 4 : n >= 6 ? 5 : 0;
-			Say ("A copy of " + sp->id + " in hand: click a node to place it; Esc puts it back");
-			return;
+		for (const std::string &id : kit::SymGroup (d, sp->id)) if (const vdef::Part *q = d.FindPart (id)) { if (q->mirrorOf.empty ()) n++; else mirror = true; }
+		if (!OnSurface (*sp)) {
+			hand = np;
+			handSym = mirror ? 1 : n == 2 ? 2 : n == 3 ? 3 : n == 4 ? 4 : n >= 6 ? 5 : 0;
+			err = "on a node";
+			return false;
 		}
-		// on a surface: on the same host, one part's length along the host's axis (towards its middle)
-		const vdef::Part *host = h.doc.def.FindPart (sp->parent);
-		if (!host) return;
+		const vdef::Part *host = d.FindPart (sp->parent);
+		if (!host) { err = "no host"; return false; }
 		kit::Attach at;
 		at.mode = kit::Attach::SURFACE;
 		at.parent = sp->parent;
 		at.pos = J3 (sp->attachExtra["surface"].value ("pos", vdef::json ()), Vec3{ 0, 0, 0 });
 		at.normal = J3 (sp->attachExtra["surface"].value ("normal", vdef::json ()), Vec3{ 0, 0, 1 });
 		Vec3 hlo, hhi, lo, hi;
-		PartBoxOf (h.doc.def, *host, hlo, hhi);
-		PartBoxOf (h.doc.def, *sp, lo, hi);
-		vdef::Placement Ph = vdef::PlacementOf (h.doc.def, *host), Pp = vdef::PlacementOf (h.doc.def, *sp);
+		PartBoxOf (d, *host, hlo, hhi);
+		PartBoxOf (d, *sp, lo, hi);
+		vdef::Placement Ph = vdef::PlacementOf (d, *host), Pp = vdef::PlacementOf (d, *sp);
 		double zlo = 1e30, zhi = -1e30; // (the part's extent along the host's axis)
 		for (int i = 0; i < 8; i++) {
 			Vec3 q = Ph.Unapply (Pp.Apply (Vec3{ i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2] }));
@@ -306,64 +324,53 @@ namespace {
 		double z = at.pos[2] + (at.pos[2] > mid ? -len : len);
 		if (z < hlo[2] || z > hhi[2]) z = at.pos[2] + (at.pos[2] > mid ? len : -len);
 		at.pos[2] = z;
+		ids = kit::AddParts (d, Cat (), np, at, std::max (1, n), mirror, &err);
+		return !ids.empty ();
+	}
+
+	// Ctrl+D: each selected part (one of each symmetry) copied with its symmetry, one edit; one part alone on a
+	// node: its copy in hand
+	void Duplicate ()
+	{
+		State &s = S();
+		Hangar &h = H();
+		if (h.doc.readOnly) { Say ("An example ship: duplicate it to change it", true); return; }
+		std::vector<std::string> set = MoveSet (h.doc.def);
+		if (set.empty ()) return;
 		vdef::VesselDef d = h.doc.def;
-		std::string err;
-		std::vector<std::string> ids = kit::AddParts (d, Cat (), np, at, std::max (1, n), mirror, &err);
-		if (ids.empty ()) { Say ("Not duplicated: " + err, true); return; }
-		std::string was = s.sel;
-		Commit (std::move (d), "Duplicated " + was + (ids.size () > 1 ? " with its symmetry (" + std::to_string (ids.size ()) + " parts)" : std::string ()) + " as " + ids[0]);
-		s.sel = ids[0];
+		std::vector<std::string> firsts, skipped;
+		int made = 0;
+		for (const std::string &id : set) {
+			std::vector<std::string> ids;
+			std::string err;
+			kit::NewPart hand;
+			int hs = 0;
+			if (DupOn (d, id, ids, err, hand, hs)) { firsts.push_back (ids[0]); made += (int)ids.size (); continue; }
+			if (err == "on a node" && set.size () == 1) {
+				Pick (hand.type, true);
+				s.hand = hand;
+				s.sym = hs;
+				Say ("A copy of " + id + " in hand: click a node to place it; Esc puts it back");
+				return;
+			}
+			if (err == "on a node") { skipped.push_back (id); continue; }
+			Say ("Not duplicated: " + err, true);
+			return;
+		}
+		if (firsts.empty ()) { Say ("Not duplicated: parts on a node take one part each - duplicate them one at a time", true); return; }
+		std::string what = "Duplicated " + (set.size () > 1 ? std::to_string (set.size ()) + " parts" : set[0]) + (made > (int)firsts.size () ? " with their symmetry (" + std::to_string (made) + " parts)" : std::string ())
+			+ " as " + firsts[0] + (skipped.empty () ? std::string () : "; not the parts on a node (one at a time)");
+		Commit (std::move (d), what);
+		SetPrimary (firsts[0]);
+		s.more.assign (firsts.begin () + 1, firsts.end ());
 	}
 }
 
 // =======================================================================
 
-bool MovePart (vdef::VesselDef &def, const std::string &part, const Mat3 &R0, const Vec3 &c0, const Vec3 &t0, std::string *err)
+bool MovePart (vdef::VesselDef &def, const std::string &part, const Mat3 &R, const Vec3 &c, const Vec3 &t, std::string *err)
 {
-	const vdef::Part *p = def.FindPart (part);
-	const vdef::Part *sp = SourceOf (def, part);
-	if (!p || !sp) { if (err) *err = "no part \"" + part + "\""; return false; }
-	Mat3 R = R0;
-	Vec3 c = c0, t = t0;
-	if (!p->mirrorOf.empty ()) R = Mul (S3, Mul (R0, S3)), c = MV (S3, c0), t = MV (S3, t0); // (a mirror twin: its source, mirrored)
-	std::string src = sp->id;
-	vdef::VesselDef before = def;
-	Mat3 Rs = vdef::RotationDeg (sp->rot);
-	Vec3 Ps = sp->pos;
-	std::vector<std::string> movers = Movers (before, src);
-	for (const std::string &id : movers) {
-		vdef::Part *q = nullptr;
-		for (vdef::Part &x : def.parts) if (x.id == id) q = &x;
-		if (!q) continue;
-		Mat3 Rq = vdef::RotationDeg (q->rot);
-		Mat3 M = Mul (Rq, Tr (Rs)); // (src's frame to q's: its image in the symmetry)
-		Mat3 Rm = Mul (M, Mul (R, Tr (M)));
-		Vec3 cm = Add (q->pos, MV (M, Sub (c, Ps))), tm = MV (M, t);
-		Vec3 np = Rigid (Rm, cm, tm, q->pos);
-		Vec3 rot;
-		double sc = 1;
-		if (!vdef::FromLinear (Mul (Rm, Rq), rot, sc)) { ReplaceDef (def, std::move (before)); if (err) *err = "the turn could not be made"; return false; }
-		for (int i = 0; i < 3; i++) q->pos[i] = Rn (np[i], 1e5), q->rot[i] = Rn (rot[i], 1e4);
-		if (OnSurface (*q)) { // (its place on the host's surface follows: kit::MoveOnSurface and a resize keep it)
-			const vdef::Part *host = before.FindPart (q->parent);
-			if (host) {
-				vdef::Placement Ph = vdef::PlacementOf (before, *host);
-				vdef::json &sf = q->attachExtra["surface"];
-				Vec3 spv = J3 (sf.value ("pos", vdef::json ()), Vec3{ 0, 0, 0 }), sn = J3 (sf.value ("normal", vdef::json ()), Vec3{ 0, 0, 1 });
-				Vec3 s2 = Ph.Unapply (Rigid (Rm, cm, tm, Ph.Apply (spv)));
-				Vec3 n2 = Ph.UnapplyDir (MV (Rm, Ph.ApplyDir (sn)));
-				double nl = std::sqrt (n2[0] * n2[0] + n2[1] * n2[1] + n2[2] * n2[2]);
-				if (nl > 1e-9) for (double &x : n2) x /= nl;
-				sf["pos"] = vdef::json::array ({ Rn (s2[0], 1e5), Rn (s2[1], 1e5), Rn (s2[2], 1e5) });
-				sf["normal"] = vdef::json::array ({ Rn (n2[0], 1e6), Rn (n2[1], 1e6), Rn (n2[2], 1e6) });
-			}
-		}
-	}
-	for (const std::string &id : movers) kit::PlaceChildren (def, id, before);
-	bool kitShip = false;
-	for (const vdef::Part &x : def.parts) if (kit::IsKitPart (def, x.id) || kit::IsShapePart (def, x.id)) kitShip = true;
-	if (kitShip) kit::Rewire (def, Cat ()); // (the elements the parts made, moved with them)
-	return true;
+	return kit::MovePart (def, Cat (), part, R, c, t, err);
 }
 
 bool Hidden (const std::string &part) { return Lk ().hidden.count (part) > 0; }
@@ -379,37 +386,58 @@ void SetXRay (bool on)
 	Look &L = Lk ();
 	if (L.xray == on) return;
 	L.xray = on;
-	if (!on) H().respawn = true; // (the meshes as made: the ship spawned again)
 	Say (on ? "X-ray: the hull drawn see-through" : "X-ray off");
+}
+
+void ResetLook ()
+{
+	Look &L = Lk ();
+	TakeOff (L);
+	L.hidden.clear (), L.xray = false, L.doc = H().doc.path;
+	S().more.clear ();
 }
 
 void ApplyLook ()
 {
 	Look &L = Lk ();
 	Hangar &h = H();
+	if (L.doc != h.doc.path) ResetLook (); // (another ship: nothing of the last one's look)
+	for (auto it = L.hidden.begin (); it != L.hidden.end (); ) it = h.doc.def.FindPart (*it) ? std::next (it) : L.hidden.erase (it); // (gone: an id used again is not hidden)
 	Vessel *ship = Ship ();
 	if (!ship || h.respawn) return;
-	std::string key = std::to_string (h.serial) + (L.xray ? "|x|" : "||");
-	for (const std::string &id : L.hidden) key += id + ",";
-	if (key == L.applied) return;
+	// (Build's only: not on the other benches, not in the ship's picture)
+	bool want = stages::GetBench () == stages::BUILD && !h.hideUi && h.shot == 0 && (L.xray || !L.hidden.empty ());
+	std::string key;
+	if (want) {
+		key = std::to_string (h.serial) + (L.xray ? "|x|" : "||");
+		for (const std::string &id : L.hidden) key += id + ",";
+	}
+	if (key == L.applied && (key.empty () || L.serial == h.serial)) return;
+	TakeOff (L);
+	if (!want) return;
 	VESSEL *vi = ship->GetModuleInterface ();
 	VISHANDLE *vp = oapiObjectVisualPtr ((OBJHANDLE)ship);
 	if (L.xray && (!vp || !*vp)) return; // (no visual yet: next frame)
 	for (const vdef::Part &p : h.doc.def.parts) {
 		int idx = generic_vessel::PartMeshIndex ((OBJHANDLE)ship, p.id);
 		if (idx < 0) continue;
-		if (Hidden (p.id)) { vi->SetMeshVisibilityMode ((UINT)idx, MESHVIS_NEVER); continue; }
+		if (Hidden (p.id)) {
+			L.vis.push_back ({ (UINT)idx, vi->GetMeshVisibilityMode ((UINT)idx) });
+			vi->SetMeshVisibilityMode ((UINT)idx, MESHVIS_NEVER);
+			continue;
+		}
 		if (!L.xray) continue;
 		DEVMESHHANDLE dm = vi->GetDevMesh (*vp, (UINT)idx);
 		if (!dm) continue;
 		for (DWORD i = 0; i < 256; i++) {
 			MATERIAL m;
 			if (oapiMeshMaterial (dm, i, &m)) break;
+			L.mats.push_back ({ (UINT)idx, i, m });
 			m.diffuse.a = std::min (m.diffuse.a, 0.22f);
 			oapiSetMaterial (dm, i, &m);
 		}
 	}
-	L.applied = key;
+	L.applied = key, L.serial = h.serial;
 }
 
 // =======================================================================
@@ -419,14 +447,17 @@ void DrawGizmo (const View &v0, const Vector &cg, ImDrawList *dl, bool overView,
 	State &s = S();
 	Hangar &h = H();
 	Drag &g = D();
-	if (s.sel.empty () || Hidden (s.sel) || !h.doc.def.FindPart (s.sel)) return;
+	std::vector<std::string> sel = Selected ();
+	(void)s;
+	if (sel.empty ()) return;
 	View v = DesignView (v0, cg);
 	bool dragging = g.mode == Drag::GIZMO || g.mode == Drag::BODY;
 	const vdef::VesselDef &d = dragging && g.ghostOk ? g.ghost : h.doc.def;
-	if (dragging && g.ghostOk) // (where it goes: its outline and its symmetry's)
-		for (const std::string &id : kit::SymGroup (g.ghost, g.id)) DrawPartWire (v0, dl, g.ghost, id, cg, ui::Col32 (ui::ACCENT, 0.95f), 2.0f);
+	if (dragging && g.ghostOk) // (where they go: their outlines and their symmetry's)
+		for (const std::string &sid : sel)
+			for (const std::string &id : kit::SymGroup (g.ghost, sid)) DrawPartWire (v0, dl, g.ghost, id, cg, ui::Col32 (ui::ACCENT, 0.95f), 2.0f);
 	Vector o;
-	if (!Centre (d, s.sel, o)) return;
+	if (!SelCentre (d, o)) return;
 	gizmo::Part hot = g.mode == Drag::NONE && overView ? gizmo::HitTest (v, o, mp) : gizmo::NONE;
 	gizmo::Draw (v, dl, o, gizmo::ALL, hot, g.mode == Drag::GIZMO ? g.part : gizmo::NONE);
 	if (dragging) {
@@ -451,24 +482,35 @@ bool GizmoClick (const ImVec2 &mp)
 	if (!ship || !v0.Begin (ship)) return false;
 	Vector cg = V(Cg ());
 	View v = DesignView (v0, cg);
-	if (!s.sel.empty () && !Hidden (s.sel) && h.doc.def.FindPart (s.sel)) {
+	ImGuiIO &io = ImGui::GetIO ();
+	std::vector<std::string> sel = Selected ();
+	if (!sel.empty () && !io.KeyShift) {
 		Vector o;
-		gizmo::Part gp = Centre (h.doc.def, s.sel, o) ? gizmo::HitTest (v, o, mp) : gizmo::NONE;
+		gizmo::Part gp = SelCentre (h.doc.def, o) ? gizmo::HitTest (v, o, mp) : gizmo::NONE;
 		if (gp != gizmo::NONE) {
 			if (h.doc.readOnly) { Say ("An example ship: duplicate it to change it", true); return true; }
 			g = Drag ();
-			g.mode = Drag::GIZMO, g.part = gp, g.id = s.sel;
-			g.start = PosOf (h.doc.def, s.sel), g.origin = o;
+			g.mode = Drag::GIZMO, g.part = gp, g.id = sel[0];
+			g.start = PosOf (h.doc.def, sel[0]), g.origin = o;
 			g.m0 = g.last = mp;
 			g.before = h.doc.def;
 			return true;
 		}
 	}
 	Vector hit, n;
-	if (!PickMesh (v0.Eye () + cg, v0.Ray (mp), hit, n)) { s.sel.clear (); return false; }
+	// (nothing there: one click clears the selection; with Shift it is kept and the drag pans)
+	if (!PickMesh (v0.Eye () + cg, v0.Ray (mp), hit, n)) { if (!io.KeyShift) SetPrimary (""), s.more.clear (); return false; }
 	std::string id = PartAtVisible (h.doc.def, W(hit));
 	if (id.empty ()) return false;
-	s.sel = id;
+	if (io.KeyShift) { // [fix1] Shift-click: the part in or out of the selection
+		auto it = std::find (sel.begin (), sel.end (), id);
+		if (it != sel.end ()) sel.erase (it); else sel.push_back (id);
+		SetPrimary (sel.empty () ? std::string () : sel[0]);
+		s.more.assign (sel.empty () ? sel.end () : sel.begin () + 1, sel.end ());
+		return true;
+	}
+	SetPrimary (id);
+	s.more.clear ();
 	const vdef::Part *sp = SourceOf (h.doc.def, id);
 	if (sp && OnSurface (*sp) && !h.doc.readOnly) { // (it may be dragged by its body: over its host's skin)
 		g = Drag ();
@@ -526,7 +568,7 @@ bool GizmoDrag ()
 			if (key != g.key) {
 				g.key = key;
 				g.ghost = g.before;
-				g.ghostOk = MovePart (g.ghost, g.id, R, W(g.origin), t);
+				g.ghostOk = MoveAll (g.ghost, R, W(g.origin), t, nullptr);
 			}
 		} else { // BODY: the host's skin under the mouse (its hulls)
 			const vdef::Part *sp = SourceOf (g.before, g.id);
@@ -547,7 +589,7 @@ bool GizmoDrag ()
 					if (b != g.key) {
 						g.key = b;
 						g.ghost = g.before;
-						g.ghostOk = Slide (g.ghost, g.id, hit, nullptr);
+						g.ghostOk = kit::SlideOnSurface (g.ghost, Cat (), g.id, W(hit), nullptr);
 					}
 				}
 			}
@@ -560,8 +602,10 @@ bool GizmoDrag ()
 	bool moved = mode == Drag::GIZMO ? (gizmo::IsRing (g.part) ? std::fabs (g.shown) > 1e-4 : g.moved.length () > 1e-5) : g.moved.length () > 1e-4;
 	if (g.ghostOk && moved) {
 		char b[160];
-		if (mode == Drag::GIZMO && gizmo::IsRing (g.part)) snprintf (b, sizeof (b), "Turned %s %+.1f° about %c", g.id.c_str (), g.shown * DEG, "xyz"[gizmo::AxisIndex (g.part)]);
-		else snprintf (b, sizeof (b), "%s %s by %.2f, %.2f, %.2f m", mode == Drag::BODY ? "Slid" : "Moved", g.id.c_str (), g.moved.x, g.moved.y, g.moved.z);
+		size_t ns = mode == Drag::GIZMO ? Selected ().size () : 1;
+		std::string who = ns > 1 ? std::to_string (ns) + " parts" : g.id;
+		if (mode == Drag::GIZMO && gizmo::IsRing (g.part)) snprintf (b, sizeof (b), "Turned %s %+.1f° about %c", who.c_str (), g.shown * DEG, "xyz"[gizmo::AxisIndex (g.part)]);
+		else snprintf (b, sizeof (b), "%s %s by %.2f, %.2f, %.2f m", mode == Drag::BODY ? "Slid" : "Moved", who.c_str (), g.moved.x, g.moved.y, g.moved.z);
 		vdef::VesselDef nd = std::move (g.ghost);
 		g = Drag ();
 		Commit (std::move (nd), b);
@@ -579,15 +623,18 @@ bool GizmoKeys ()
 	if (io.WantTextInput || ImGui::IsAnyItemActive ()) return false;
 	Look &L = Lk ();
 	if (ImGui::IsKeyPressed (ImGuiKey_H, false) && io.KeyAlt && !io.KeyCtrl) {
-		if (!L.hidden.empty ()) { L.hidden.clear (); h.respawn = true; Say ("Every part shown"); printf ("Creator: build: every part shown\n"); }
+		if (!L.hidden.empty ()) { L.hidden.clear (); Say ("Every part shown"); printf ("Creator: build: every part shown\n"); }
 		return true;
 	}
-	if (s.sel.empty () || !h.doc.def.FindPart (s.sel)) return false;
+	std::vector<std::string> sel = Selected ();
+	if (sel.empty ()) return false;
+	std::string who = sel.size () > 1 ? std::to_string (sel.size ()) + " parts" : sel[0];
 	if (ImGui::IsKeyPressed (ImGuiKey_H, false) && !io.KeyAlt && !io.KeyCtrl) {
-		L.hidden.insert (s.sel);
-		Say ("Hidden: " + s.sel + " (Alt+H shows every part)");
-		printf ("Creator: build: hid %s\n", s.sel.c_str ());
-		s.sel.clear ();
+		for (const std::string &id : sel) L.hidden.insert (id);
+		Say ("Hidden: " + who + " (Alt+H shows every part)");
+		printf ("Creator: build: hid %s\n", who.c_str ());
+		SetPrimary ("");
+		s.more.clear ();
 		return true;
 	}
 	if (io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed (ImGuiKey_D, false)) { Duplicate (); return true; }
@@ -596,13 +643,54 @@ bool GizmoKeys ()
 		if (h.doc.readOnly) { Say ("An example ship: duplicate it to change it", true); return true; }
 		vdef::VesselDef d = h.doc.def;
 		std::string err;
-		if (!MovePart (d, s.sel, I3, Vec3{ 0, 0, 0 }, W(step), &err)) { Say ("Not moved: " + err, true); return true; }
-		char b[128];
-		snprintf (b, sizeof (b), "Nudged %s %+.1f, %+.1f, %+.1f m", s.sel.c_str (), step.x, step.y, step.z);
+		if (!MoveAll (d, I3, Vec3{ 0, 0, 0 }, W(step), &err)) { Say ("Not moved: " + err, true); return true; }
+		char b[160];
+		snprintf (b, sizeof (b), "Nudged %s %+.1f, %+.1f, %+.1f m", who.c_str (), step.x, step.y, step.z);
 		Commit (std::move (d), b);
 		return true;
 	}
 	return false;
+}
+
+// [fix1] the selection: its first part and the ones Shift-click added
+std::vector<std::string> Selected ()
+{
+	State &s = S();
+	Look &L = Lk ();
+	const vdef::VesselDef &d = H().doc.def;
+	if (s.sel != L.primary) s.more.clear (), L.primary = s.sel; // (set elsewhere - the tree, a placement: that part alone)
+	std::vector<std::string> out;
+	auto ok = [&](const std::string &id) { return !id.empty () && d.FindPart (id) && !Hidden (id) && std::find (out.begin (), out.end (), id) == out.end (); };
+	if (ok (s.sel)) out.push_back (s.sel);
+	for (const std::string &id : s.more) if (ok (id)) out.push_back (id);
+	return out;
+}
+
+void RemoveSelection (bool confirm)
+{
+	State &s = S();
+	Hangar &h = H();
+	if (h.doc.readOnly) return;
+	std::vector<std::string> sel = Selected ();
+	if (sel.empty ()) return;
+	std::vector<std::string> all; // (each selected part's symmetry)
+	for (const std::string &id : sel) for (const std::string &q : kit::SymGroup (h.doc.def, id)) if (std::find (all.begin (), all.end (), q) == all.end ()) all.push_back (q);
+	vdef::VesselDef c = h.doc.def;
+	size_t n0 = c.parts.size ();
+	for (const std::string &id : all) if (c.FindPart (id)) kit::RemovePart (c, Cat (), id);
+	int gone = (int)(n0 - c.parts.size ());
+	if (!confirm) { // (several parts: always asked first)
+		s.askDel = sel[0], s.askCount = gone, s.askMulti = (int)sel.size (), s.askRoot.clear (), s.askKeep = 0, s.askOnly = 0;
+		return;
+	}
+	s.askDel.clear (), s.askMulti = 0;
+	h.NoteRemoval (all);
+	ReplaceDef (h.doc.def, std::move (c));
+	Say ("Removed " + std::to_string (sel.size ()) + " selected parts" + (gone > (int)sel.size () ? " and " + std::to_string (gone - (int)sel.size ()) + " more" : std::string ()));
+	printf ("Creator: build: removed %zu selected parts (%d in all)\n", sel.size (), gone);
+	SetPrimary ("");
+	s.more.clear ();
+	Edited ();
 }
 
 } // namespace build

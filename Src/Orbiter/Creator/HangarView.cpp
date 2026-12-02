@@ -20,6 +20,7 @@
 #include "Gizmo.h" // [gizmo19]
 #include "GuideUI.h" // [layout19]
 #include "Vessel.h"
+#include "Body.h" // [gizmo19] (ship_axis)
 #include "UiTheme.h"
 #include "IconsLucide.h"
 #include "UiAnchor.h"
@@ -1065,6 +1066,18 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		return true;
 	}
 	if (!strcmp (name, "hidden_count")) { *value = build::HiddenCount (); return true; } // [gizmo19]
+	if (!strcmp (name, "selected_count")) { *value = (double)build::Selected ().size (); return true; } // [gizmo19] fix1
+	if (!strncmp (name, "ship_axis:", 10) && strlen (name) == 13) { // [gizmo19] the ship's axis x|y|z, component x|y|z, in its surface body's frame
+		Vessel *ship = Ship ();
+		OBJHANDLE b = ship->GetModuleInterface ()->GetSurfaceRef ();
+		if (!b) return false;
+		int a = name[10] - 'x', c = name[12] - 'x';
+		if (a < 0 || a > 2 || c < 0 || c > 2) return false;
+		Vector e (a == 0, a == 1, a == 2);
+		Vector w = tmul (((Body*)b)->GRot (), mul (ship->GRot (), e));
+		*value = c == 0 ? w.x : c == 1 ? w.y : w.z;
+		return true;
+	}
 	if (!strcmp (name, "xray")) { *value = build::XRay () ? 1 : 0; return true; }
 	if (!strcmp (name, "eye_outside_hull")) { *value = EyeOutsideHull () ? 1 : 0; return true; }
 	return false;

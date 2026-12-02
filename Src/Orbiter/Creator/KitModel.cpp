@@ -886,6 +886,33 @@ namespace {
 						for (const json &q : h) { Vec3 w = kp.pl.Apply (V3 (q)); pts.push_back ({ w, kp.p->id }); zlo = std::min (zlo, w[2]); }
 				}
 				for (const auto &q : shapePts) { pts.push_back (q); zlo = std::min (zlo, q.first[2]); } // [shapes]
+				{
+					// [gizmo19] the base sits at the lowest level of the parts on the ship's axis (the stack: their
+					// footprint holds x = y = 0), not under a lone part off it reaching lower - a fin's tip below the
+					// tank put a small base under the fin, the ship tipped as it was made and the view turned when
+					// the fin moved. No part on the axis: all parts, as before
+					std::map<std::string, std::array<double, 4>> fp; // (x lo, x hi, y lo, y hi)
+					for (const auto &q : pts) {
+						auto it = fp.find (q.second);
+						if (it == fp.end ()) fp[q.second] = { q.first[0], q.first[0], q.first[1], q.first[1] };
+						else {
+							auto &b = it->second;
+							b[0] = std::min (b[0], q.first[0]), b[1] = std::max (b[1], q.first[0]);
+							b[2] = std::min (b[2], q.first[1]), b[3] = std::max (b[3], q.first[1]);
+						}
+					}
+					auto onAxis = [&](const std::string &id) { const auto &b = fp[id]; return b[0] <= 1e-3 && b[1] >= -1e-3 && b[2] <= 1e-3 && b[3] >= -1e-3; };
+					// (the axis parts' lowest level: off-axis points below it left out; those at it - the outer
+					// engines of a plate beside its centre one - still count, as before)
+					double za = 1e30;
+					for (const auto &q : pts) if (onAxis (q.second)) za = std::min (za, q.first[2]);
+					if (za < 1e29 && za > zlo + 1e-9) {
+						std::vector<std::pair<Vec3, std::string>> kept;
+						for (const auto &q : pts) if (q.first[2] >= za - 1e-9) kept.push_back (q);
+						pts.swap (kept);
+						zlo = za;
+					}
+				}
 				if (!pts.empty ()) {
 					double cx = 0, cy = 0;
 					int n = 0;
