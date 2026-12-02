@@ -18,6 +18,8 @@
 #include "ShapeGen.h"
 #include "ConvexGeometry.h"
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -466,4 +468,66 @@ TEST_CASE ("Shapes: a left wing is the right one turned over", "[shape-edit]")
 			CHECK_THAT (l.hulls[i][k][0], WithinAbs (r.hulls[i][k][0], 1e-9));
 		}
 	CHECK_FALSE (r.params.contains ("hand"));
+}
+
+// =======================================================================
+// [v2] design 19 (task 2.1): freeform loft sections, generator VERSION 2; v1 parameters keep v1 bytes
+
+namespace {
+	/// FNV-1a 64 of a mesh's text (16 hex digits)
+	std::string TextHash (const std::string &s)
+	{
+		uint64_t h = 1469598103934665603ULL;
+		for (unsigned char c : s) { h ^= c; h *= 1099511628211ULL; }
+		char buf[17];
+		snprintf (buf, sizeof (buf), "%016llx", (unsigned long long)h);
+		return buf;
+	}
+	/// [v2] Step 0: every starter's name hash and mesh-text hash as generator version 1 made them
+	/// (recorded at 897fb41b, before any v2 change)
+	struct Golden { const char *kind, *id, *name, *text; };
+	const Golden GOLDEN_V1[] = {
+		{ "loft", "tube", "eaa6cea2", "2a3a3bdbf1416717" },
+		{ "loft", "tapered", "d5dc229b", "d15ee31e79aef95b" },
+		{ "loft", "body", "68379e5a", "e31c55e2270089c7" },
+		{ "loft", "capsule", "1c399ca0", "1bd5cbe9afa0d6f8" },
+		{ "panel", "wing", "7770dd92", "c61fd790574683e5" },
+		{ "panel", "delta", "4b612866", "fa87e7a0553659eb" },
+		{ "panel", "tail", "a6630cad", "d18bd4335d7a2636" },
+		{ "panel", "canard", "e15f49f5", "740973bf6dae1bfd" },
+		{ "revolution", "ogive", "52190e1e", "e242ef8d02cc0427" },
+		{ "revolution", "cone", "6ed82ef5", "8df991c7bba6c3e1" },
+		{ "revolution", "adapter", "eef45295", "6d30400151343ee5" },
+		{ "revolution", "dome", "5313c062", "8627856ca30b434c" },
+		{ "fairing", "f30", "bdb97a25", "0725ede92c7ff475" },
+		{ "fairing", "f20", "07e43a48", "3d7cb7d00cb322a4" },
+		{ "plate", "deck", "7bab2505", "f33d69dc93b1e5b9" },
+		{ "plate", "beam", "f6891f13", "656c20f7adbb26d9" },
+		{ "plate", "pylon", "496b1c94", "4ef8a494352800f2" },
+	};
+}
+
+TEST_CASE ("[v2] v1 parameters still give v1 bytes", "[v2]")
+{
+	size_t n = 0;
+	for (const char *k : KINDS)
+		for (const auto &s : Starters (k)) {
+			Result r = Gen (k, Starter (k, s.first));
+			std::string text = TextHash (r.mesh.Text ());
+			const Golden *g = nullptr;
+			for (const Golden &x : GOLDEN_V1) if (std::string (x.kind) == k && s.first == x.id) g = &x;
+			INFO ("{ \"" << k << "\", \"" << s.first << "\", \"" << r.hash << "\", \"" << text << "\" },");
+			CHECK (g);
+			if (!g) continue;
+			CHECK (r.hash == g->name);
+			CHECK (text == g->text);
+			n++;
+		}
+	CHECK (n == 17);
+	// the starter loft/body by name (the brief's case)
+	Result b = Gen ("loft", Starter ("loft", "body"));
+	bool found = false;
+	for (const Golden &x : GOLDEN_V1)
+		if (std::string (x.kind) == "loft" && std::string (x.id) == "body") { found = true; CHECK (TextHash (b.mesh.Text ()) == x.text); CHECK (b.hash == x.name); }
+	CHECK (found);
 }
