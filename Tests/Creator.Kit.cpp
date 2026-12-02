@@ -1760,3 +1760,70 @@ TEST_CASE ("Kestrel: the guide moves past an optional step the ship went beyond"
 	auto sp = guide::Steps (p, &c, g);
 	CHECK (sp[guide::Current (sp)].id == "push");
 }
+
+// =======================================================================
+// [r19] design 19 (task 3.1): tech levels (Real, Future; Legacy = today's rules)
+
+namespace {
+	/// the catalogue as the hangar has it (the stock kit and the shapes)
+	const kit::Catalogue &Installed19 ()
+	{
+		static kit::Catalogue c;
+		static bool loaded = false;
+		if (!loaded) {
+			std::vector<std::string> problems;
+			REQUIRE (c.Load (SOURCE_DIR, &problems));
+			kit::AddShapeTypes (c);
+			loaded = true;
+		}
+		return c;
+	}
+	/// an old ship opened and saved: loaded; a kit ship's values copied, rewired and its edits tracked, as
+	/// Save does; written
+	std::string OpenedAndSaved (const std::string &file, bool kitShip, vdef::VesselDef &d)
+	{
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/" + file, d, f));
+		if (kitShip) {
+			const kit::Catalogue &c = Installed19 ();
+			kit::CopyKitValues (d, c);
+			kit::Rewire (d, c);
+			kit::TrackEdits (d, c);
+		}
+		return vdef::Write (d);
+	}
+	/// the old ships and their goldens (Tests/Kit/Golden19/<name>.def: written at cf1e59a1, before tech
+	/// levels, by CREATOR_R19_GOLDEN=write Creator.Kit "[r19]")
+	struct OldShip { const char *name, *file; bool kit; };
+	const OldShip OLD_SHIPS[] = {
+		{ "KitRocket", "Tests/Kit/KitRocket/vessel.def", true },
+		{ "KitLander", "Tests/Kit/KitLander/vessel.def", true },
+		{ "KitPlane", "Tests/Kit/KitPlane/vessel.def", true },
+		{ "KitBoosters", "Tests/Kit/KitBoosters/vessel.def", true },
+		{ "KitKestrel", "Tests/Kit/KitKestrel/vessel.def", true },
+		{ "DGDef", "Vessels/DGDef/vessel.def", false },   // (not a kit ship: read and written only)
+	};
+}
+
+TEST_CASE ("[r19] an old ship opened and saved is unchanged", "[r19]")
+{
+	const char *mode = getenv ("CREATOR_R19_GOLDEN");
+	const bool write = mode && std::string (mode) == "write";
+	const std::string dir = std::string (SOURCE_DIR) + "/Tests/Kit/Golden19/";
+	for (const OldShip &s : OLD_SHIPS) {
+		INFO (s.name);
+		vdef::VesselDef d;
+		std::string text = OpenedAndSaved (s.file, s.kit, d);
+		if (write) {
+			std::filesystem::create_directories (dir);
+			std::ofstream (dir + s.name + ".def", std::ios::binary) << text;
+			continue;
+		}
+		std::ifstream in (dir + s.name + ".def", std::ios::binary);
+		REQUIRE (in.good ());
+		std::stringstream ss;
+		ss << in.rdbuf ();
+		CHECK (text == ss.str ());
+		CHECK (text.find ("\"creator\"") == std::string::npos);
+	}
+}
