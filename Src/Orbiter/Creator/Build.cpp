@@ -608,9 +608,11 @@ void Draw (const stages::Layout &l)
 {
 	State &s = S();
 	if (!s.sel.empty () && !H().doc.def.FindPart (s.sel)) s.sel.clear ();
-	{ // (framed again when the ship has grown or shrunk by a quarter)
+	{ // (framed again when the ship has grown or shrunk by a quarter); [camera19] only if it is out of view
+		// (was: the view reset, upright on the ground - it undid a switch to the ship's axes)
 		double sz = H().doc.def.size.value_or (0);
-		if (sz > 0 && s.frame == 0 && (s.framedSize <= 0 || std::fabs (sz - s.framedSize) > 0.25 * s.framedSize)) s.frame = 3;
+		if (sz > 0 && s.frame == 0 && s.framedSize > 0 && std::fabs (sz - s.framedSize) > 0.25 * s.framedSize) s.framedSize = sz, H().keepInView = 3;
+		if (sz > 0 && s.frame == 0 && s.framedSize <= 0) s.frame = 3;
 		if (s.frame == 1) s.framedSize = sz;
 	}
 	if (s.frame > 0 && !H().respawn && --s.frame == 0) { if (H().env != ORBIT) SetCameraUpright (true); else FrameShip (); } // (upright: it frames the ship too)

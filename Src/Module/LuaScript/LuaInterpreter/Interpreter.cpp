@@ -1272,6 +1272,25 @@ void Interpreter::LoadAPI ()
 	};
 	luaL_openlib (L, "oapi", oapiLib, 0);
 
+#ifndef _WIN32
+	// [camera19] the creator's hangar probes, for input tests (oapiCreatorProbe)
+	{
+		struct Probe {
+			static int Bool (lua_State *L, const char *name) { double v = luaL_optnumber (L, 1, 0); lua_pushboolean (L, oapiCreatorProbe (name, &v) && v != 0); return 1; }
+			static int ShipInView (lua_State *L) { return Bool (L, "ship_in_view"); } // ([fraction]: of the view, default 0.15)
+			static int EyeOutsideHull (lua_State *L) { return Bool (L, "eye_outside_hull"); }
+			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
+		};
+		static const struct luaL_reg creatorLib[] = {
+			{"ship_in_view", Probe::ShipInView},
+			{"eye_outside_hull", Probe::EyeOutsideHull},
+			{"part_count", Probe::PartCount},
+			{NULL, NULL}
+		};
+		luaL_openlib (L, "creator", creatorLib, 0);
+	}
+#endif
+
 	// Load the (dummy) term library
 	static const struct luaL_reg termLib[] = {
 		{"out", termOut},

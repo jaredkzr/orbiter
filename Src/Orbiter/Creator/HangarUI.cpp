@@ -102,6 +102,8 @@ void HangarDlg::Display ()
 	lw = ui::Px (300) + stages::RailWidth (); // [stages] (the rail, left of the left panel)
 	rw = ui::Px (400);
 	chkH = checksOpen ? ui::Px (262) : ui::Px (48);
+	h.viewRect = ImVec4(m + lw + m, top + m, ds.x - m - rw - m, ds.y - m - chkH - m); // [camera19] (the 3D view between the panels)
+	if (h.keepInView > 0 && !h.respawn && --h.keepInView == 0) h.KeepInView (); // [camera19] (after a respawn, an axes switch)
 	Shortcuts ();
 	ViewInput ();
 	DrawView ();
@@ -142,7 +144,7 @@ void HangarDlg::Shortcuts ()
 		else if (h.confirmLeave) h.confirmLeave = false;
 		else h.sel = Selection ();
 	}
-	if (!io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_F, false)) FrameShip ();
+	if (!io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_F, false)) h.FrameSelection (); // [camera19] (was FrameShip: the 3/4 view of the ship)
 }
 
 // ---- the bar along the top ------------------------------------------------------
@@ -440,6 +442,11 @@ void HangarDlg::DrawViewBar ()
 		int sel = CameraUpright () ? 0 : 1;
 		ImGui::BeginChild ("##viewmode", ImVec2(w - ui::Px (32), ImGui::GetFrameHeight ()), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
 		if (ui::Segmented ("##view", modes, 2, &sel)) SetCameraUpright (sel == 0);
+		{ // [camera19] (for input tests)
+			ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
+			uianchor::Set ("hangar.view.upright", a.x + (b.x - a.x) * 0.25f, (a.y + b.y) * 0.5f);
+			uianchor::Set ("hangar.view.axes", a.x + (b.x - a.x) * 0.75f, (a.y + b.y) * 0.5f);
+		}
 		ImGui::EndChild ();
 		if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Upright: up is the local vertical (a rocket on its tail)\nShip axes: the view turns with the ship");
 		ui::TextDim ("Shift+drag or middle drag: pan   F: frame");

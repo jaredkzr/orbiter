@@ -53,7 +53,7 @@ extern Camera *g_camera;
 extern Pane *g_pane; // [cockpit]
 
 namespace creator {
-void Reframe (const Vector &pivotWas, double distWas); // [impl18] (below)
+void Reframe (const Vector &pivotWas, double distWas, double phiWas, double thtWas); // [impl18] (below); [camera19] the direction kept
 
 namespace {
 	// where the hangar stands: the KSC apron in the morning; or in orbit
@@ -384,6 +384,7 @@ void SetCameraUpright (bool upright)
 	Hangar &h = H();
 	h.camUpright = upright ? 1 : 0;
 	FrameShip ();
+	h.keepInView = 3; // [camera19]
 }
 
 void PanView (const Vector &d)
@@ -708,6 +709,7 @@ namespace {
 		stages::BeforeSpawn ((OBJHANDLE)old, vs); // [stages] (a test's stack gone; back where it stood)
 		double dist = oapiCameraTargetDist ();
 		Vector pivot = g_camera ? g_camera->Pivot () : Vector (); // [impl18]
+		double phi = oapiCameraAzimuth (), tht = oapiCameraPolar (); // [camera19] (the view's direction kept)
 		h.serial++;
 		OBJHANDLE nv = oapiCreateVesselEx (ShipName ().c_str(), stages::SpawnClass ().c_str(), &vs); // [stages] (the member edited)
 		if (!nv) { Status ("Could not respawn the ship", true); return; }
@@ -718,7 +720,8 @@ namespace {
 		h.hold = Hangar::HELD;
 		h.fireT = 0;
 		h.heldValid = false;
-		Reframe (pivot, dist); // [impl18] (was: the old distance and pivot - after an undo it framed empty space)
+		Reframe (pivot, dist, phi, tht); // [impl18] (was: the old distance and pivot - after an undo it framed empty space)
+		h.keepInView = 3; // [camera19] (once the camera has moved there: framed again if the ship is out of view)
 	}
 }
 
@@ -753,7 +756,7 @@ void FrameShip (double rd)
 // [impl18] after a respawn (an undo, a part removed or added, a stance changed): the view kept on the
 // ship - the pivot moved with the ship's middle (and its CG), the pan the user made about it kept
 // while it is still on the ship; the distance kept, but never further than to frame it all
-void Reframe (const Vector &pivotWas, double distWas)
+void Reframe (const Vector &pivotWas, double distWas, double phiWas, double thtWas)
 {
 	Vessel *v = Ship ();
 	if (!v || !g_camera) return;
@@ -765,7 +768,7 @@ void Reframe (const Vector &pivotWas, double distWas)
 	g_camera->SetPivot (mid + pan);
 	double rd = distWas > 0 ? distWas / size : 2.6;
 	rd = std::min (rd, (CameraUpright () ? UPRIGHT_DIST : 1.0) * 6.0);
-	SetView (rd, VIEW_PHI * RAD, ViewTht ());
+	SetView (rd, phiWas, thtWas); // [camera19] (was the 3/4 view's direction: each edit turned the view)
 }
 
 void ResetHold ()

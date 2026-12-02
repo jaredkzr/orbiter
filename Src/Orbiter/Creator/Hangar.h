@@ -90,8 +90,26 @@ namespace creator {
 		int tool = 0;              // 0 select, 1 move, 2 place on mesh, 3 rotate ([m0])
 		int camUpright = -1;       // [m0] the view: 1 upright (up the local vertical), 0 the ship's axes, -1 by itself
 		bool overlay[5] = { true, true, false, false, false }; // CG, thrust, lift, hulls, water
+
+		// [camera19] the camera that never loses the ship (design 19, 6.2; HangarView.cpp)
+		ImVec4 viewRect{ 0, 0, 0, 0 }; // the 3D view between the panels [pixels]: x0, y0, x1, y1 (set each frame)
+		int keepInView = 0;        // frames until KeepInView () (after a respawn, an axes switch, a size change)
+		/// What the camera orbits (the vessel frame: from the CG, as Camera::SetPivot takes it): the
+		/// selected part's box centre (its symmetry group's), else the ship's box centre
+		Vector OrbitCentre () const;
+		/// Point the camera at OrbitCentre () from where it looks now, at a distance that frames it
+		void FrameSelection ();
+		/// The ship's box on the screen, clipped to viewRect, is at least minFraction of its width or height
+		bool ShipInView (double minFraction = 0.15) const;
+		/// Frame the selection (or the ship) if the ship is not in view
+		void KeepInView ();
 	};
 	Hangar &H ();
+	/// [camera19] The camera's eye is not inside any part's collision hull
+	bool EyeOutsideHull ();
+	/// [camera19] The wheel's zoom, toward the mouse at mp (the point under it stays under it), by
+	/// notches (> 0 in); it stops outside the orbited hulls and while the ship is 5 % of the view
+	void CameraZoom (const ImVec2 &mp, double notches);
 
 	/// The ship's picture: beside its definition, 960 x 540, JPEG
 	constexpr const char *PICTURE = "thumbnail.jpg";
@@ -247,6 +265,9 @@ namespace creator {
 		ImVec2 rotC;               // the ring's centre on the screen
 		double rotA = 0, rotLast = 0, rotSign = 1, rotShown = 0; // the angle so far, the last mouse angle, its sense, the angle applied
 		bool dragPan = false;
+		bool wasOrbit = false;     // [camera19] an orbit drag last frame (its start moves the pivot to OrbitCentre)
+		int pivotGlide = 0;        // [camera19] frames left of the pivot's glide to pivotGoal
+		Vector pivotGoal;
 		// the view's marks for picking: screen position -> selection
 		struct Pick { ImVec2 s; Selection sel; };
 		std::vector<Pick> picks;

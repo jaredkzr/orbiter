@@ -120,6 +120,17 @@ OAPIFUNC void oapiInputControllerState (int idx, const OAPI_CONTROLLERSTATE *sta
 OAPIFUNC bool oapiInputUiAnchor (const char *name, float *x, float *y);
 
 /**
+ * \brief [camera19] A probe of the creator's hangar, for input tests (Lua: creator.<name> ()):
+ *   "ship_in_view" (1: the ship is in the 3D view; value in: the least fraction of the view it
+ *   must fill, 0: 0.15), "eye_outside_hull" (1: the camera is not inside the ship's hull),
+ *   "part_count" (the definition's parts).
+ * \param name the probe
+ * \param value in: the probe's argument (0 none); out: its value
+ * \return false if there is no such probe or no hangar
+ */
+OAPIFUNC bool oapiCreatorProbe (const char *name, double *value);
+
+/**
  * \brief The user interface's elements drawn in the last frame (as
  *   oapiInputUiAnchor), for remote control: one per line, "name x y".
  * \param prefix only names starting with this (empty: all)
