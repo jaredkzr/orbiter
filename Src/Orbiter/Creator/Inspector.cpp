@@ -16,6 +16,7 @@
 #include <map>
 #include "PartsAero.h" // [shape-edit]
 #include "KitSession.h" // [shape-edit]
+#include "Calc.h" // [r19]
 #include "Vessel.h"
 #include "UiTheme.h"
 #include "UiAnchor.h"
@@ -616,6 +617,27 @@ void HangarDlg::InspectGeneral ()
 		}
 	}
 	Switch ("Can take the focus", &d.meta.focusable);
+	{ // [r19] the ship's tech level (design 19, 9): another level recalculates every calculated number, after asking
+		static int ask = -1; // (the level asked about; -1 none)
+		ui::SectionHeader ("Tech level");
+		const tech::Level cur = tech::Of (d);
+		ImGui::SetNextItemWidth (-FLT_MIN);
+		if (ui::BeginCombo ("##tech", tech::Name (cur))) {
+			for (tech::Level l : { tech::LEGACY, tech::REAL, tech::FUTURE })
+				if (ui::ComboItem (tech::Name (l), l == cur) && l != cur) ask = (int)l;
+			ui::EndCombo ();
+		}
+		uianchor::SetItem ("hangar.tech");
+		if (ask >= 0 && (tech::Level)ask != cur) {
+			ui::TextDim ("%s", calc::SetLevelQuestion ((tech::Level)ask).c_str ());
+			float bw = (ImGui::GetContentRegionAvail ().x - ImGui::GetStyle ().ItemSpacing.x) / 2.0f;
+			if (ui::PrimaryButton (ICON_LC_CALCULATOR "  Recalculate", ImVec2(bw, 0))) { if (calc::SetLevel (d, kit::Installed (), (tech::Level)ask)) Edited (); ask = -1; }
+			uianchor::SetItem ("hangar.tech.yes");
+			ImGui::SameLine ();
+			if (ui::SecondaryButton ("Cancel", ImVec2(bw, 0))) ask = -1;
+			uianchor::SetItem ("hangar.tech.no");
+		} else ask = -1;
+	}
 	ui::SectionHeader ("Picture");
 	ui::TextDim (d.meta.thumbnail.empty () ? "None yet: taken from a 3/4 view with the next Save." : ("%s (taken again with each Save)"), d.meta.thumbnail.c_str());
 	if (ui::SecondaryButton (ICON_LC_CAMERA "  Take picture (this view)", ImVec2(-FLT_MIN, 0))) {

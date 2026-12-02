@@ -226,6 +226,8 @@ namespace kit {
 		std::vector<std::string> fields;  // the values the newer kit changes (edited ones not counted)
 	};
 	std::vector<Newer> NewerKit (const vdef::VesselDef &def, const Catalogue &cat);
+	/// [r19] What a propellant store holds (its tank part's propellant; "attitude" the RCS store; "" not the kit's)
+	std::string TankKind (const vdef::VesselDef &def, const Catalogue &cat, const vdef::Tank &t);
 	/// "Take the newer kit's values": every such part (edited fields kept), the elements rebuilt.
 	/// Returns how many parts changed.
 	int TakeNewer (vdef::VesselDef &def, const Catalogue &cat);

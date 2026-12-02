@@ -202,7 +202,7 @@ set_tests_properties(Creator.Model PROPERTIES TIMEOUT 60 ENVIRONMENT "MALLOC_PER
 add_executable(Creator.Kit Creator.Kit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitCatalogue.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitModel.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/CockpitModel.cpp # [cockpit]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/GuideModel.cpp # [guided]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitShapes.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShapeGen.cpp # [shapes]
-	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Tech.cpp # [r19]
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Tech.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Calc.cpp # [r19]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsAero.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsBalance.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp # [shape-edit]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/StageModel.cpp # [impl16] (the steps written from the decouplers, on kit ships)
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)

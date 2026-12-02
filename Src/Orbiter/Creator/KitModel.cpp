@@ -10,6 +10,7 @@
 #include "CockpitModel.h" // [cockpit] (a pod's default panel)
 #include "PartsAero.h" // [shape-edit]
 #include "Tech.h" // [r19]
+#include "Calc.h" // [r19]
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -1223,6 +1224,7 @@ namespace {
 		bool derivedBefore = before && before->size && SizeOf (*before) && std::fabs (*before->size - *SizeOf (*before)) < 1e-9;
 		if (s && (!def.size || derivedBefore)) doc["size"] = *s;
 		FromDoc (doc, def);
+		calc::Apply (def, cat); // [r19] (a Real or Future ship's calculated numbers; Legacy: nothing)
 		KitExtras (def, cat); // [flights] (a parachute's drag, the wheels' brakes and steering)
 		if (partsaero::Uses (def, &cat)) partsaero::Make (def, &cat); // [shape-edit] ("From the parts" aerodynamics follow the parts) [flights] (kit fins too)
 	}
@@ -1684,6 +1686,8 @@ int TrackEdits (VesselDef &def, const Catalogue &cat)
 		changed++;
 	};
 	json doc = DocOf (def);
+	// [r19] on a Real or Future ship a calculated number is compared with its calculation, not the kit's value
+	std::vector<calc::Value> calcs = calc::Values (def, cat);
 	// the parts' own fields
 	for (json &pj : doc["parts"]) {
 		const Part *p = def.FindPart (Str (pj, "id"));
@@ -1693,6 +1697,7 @@ int TrackEdits (VesselDef &def, const Catalogue &cat)
 		json e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
 		if (e.is_null ()) continue;
 		json kv = CanonPart (KitValues (e));
+		for (const calc::Value &v : calcs) if (v.path == "parts/" + Str (pj, "id")) kv[v.field] = v.value; // [r19]
 		for (const char *f : EDITABLE) {
 			json a = pj.contains (f) ? pj[f] : json (), b = kv.contains (f) ? kv[f] : json ();
 			tag (pj, k, f, a != b);
@@ -1701,6 +1706,17 @@ int TrackEdits (VesselDef &def, const Catalogue &cat)
 	// the elements' fields
 	Derived D;
 	json pure = PureDoc (def, cat, D);
+	for (const calc::Value &v : calcs) { // [r19] (the elements' calculated numbers)
+		size_t k = v.path.rfind ('/');
+		std::string list = v.path.substr (0, k), id = v.path.substr (k + 1);
+		json *l = list == "gear/sets" ? (pure.contains ("gear") && pure["gear"].contains ("sets") ? &pure["gear"]["sets"] : nullptr) : (pure.contains (list) ? &pure[list] : nullptr);
+		if (!l || !l->is_array ()) continue;
+		for (json &x : *l) {
+			if (Str (x, "id") != id) continue;
+			if (list == "gear/sets") { if (x.contains ("points")) for (json &q : x["points"]) q[v.field] = v.value; }
+			else x[v.field] = v.value;
+		}
+	}
 	std::set<std::string> stale;
 	for (const Part &p : def.parts) if (!Kit (vdef::DataOf (def, p)).is_null () && !Current (def, cat, p)) stale.insert (p.id);
 	auto track = [&](json &mine, const json &theirs, const std::string &list) {
@@ -1768,7 +1784,12 @@ bool BackToKit (VesselDef &def, const Catalogue &cat, const std::string &path, c
 		else ed.erase (std::remove (ed.begin (), ed.end (), field), ed.end ());
 		if (ed.empty ()) x->erase ("edited");
 		else (*x)["edited"] = ed;
-		if (!field.empty ()) x->erase (field); // (made again by Rewire)
+		// (made again by Rewire: a key the kit makes is the kit's again once untagged, so it stays until then - a
+		// tank without its capacity, say, would not read back; [r19] - and any other key goes)
+		std::string list = path.substr (0, path.find ('/'));
+		if (list == "gear") list = "sets";
+		if (path == "cockpit/camera") list = "camera";
+		if (!field.empty () && !KitMakes (list, field)) x->erase (field);
 	}
 	if (!FromDoc (doc, def)) { ReplaceDef (def, std::move (before)); return false; }
 	RewireImpl (def, cat, &before);
@@ -2210,6 +2231,8 @@ namespace {
 		return fam.is_null () ? std::string () : Str (fam, "propellant");
 	}
 }
+
+std::string TankKind (const VesselDef &def, const Catalogue &cat, const vdef::Tank &t) { return StoreKind (def, cat, t); } // [r19]
 
 std::vector<Unfed> UnfedEngines (const VesselDef &def, const Catalogue &cat)
 {

@@ -387,6 +387,31 @@ file's `note` says the same. Propellant densities are kit.json's at every
 level. The kit model reads the families and densities through `tech::` for
 the ship's level, so a Legacy ship gets exactly the kit's values.
 
+### Calculated numbers and pins (Real and Future)
+
+On a Real or Future ship some numbers are worked out from the ship
+(`Src/Orbiter/Creator/Calc.h`, `calc::Apply`, run at the end of every
+Rewire) instead of copied from the kit:
+
+| number | rule |
+|---|---|
+| an engine's thrust | the profile family's thrust x (the kit thrust of this size / the kit thrust of the family's reference size: of all the family's engine sizes, the one nearest the profile's thrust), so sizes keep their ratios |
+| a solid's thrust | propellant x Isp (vacuum, the profile's) x g0 / the size's burn time |
+| an engine's mass | its thrust / (twr x g0): the profile's twr, else kit.json's (a solid has none: its kit mass) |
+| a tank's capacity | inside volume x fill (the part's or shape's own, else 0.95) x density (kit.json `propellants`); a solid's volume x 0.9 x 1750 (the RCS store is the kit's) |
+| a shape's structure mass | the generator's rule with the level's areal mass (its mass x `tech::Areal` / the Legacy areal mass) |
+| landing gear | each point of a set the kit's gear parts made: spring = full ship mass x springPerKg / points, damping = full ship mass x dampPerKg / points |
+
+A number the author changes is **pinned**: tagged edited as any kit value,
+kept through every Apply and level switch, and what follows from it follows
+it (a pinned thrust gives the engine's mass). "Back to calculated" (the pin
+button, `kit::BackToKit`) works it out again. TrackEdits compares a
+calculated field with its calculation, so a calculated number is not an edit.
+The General inspector's **Tech level** changes the level after asking
+("Recalculate every calculated number for Future tech? Pinned numbers stay."):
+`calc::SetLevel`, one undo step; back to Legacy the calculated values are the
+kit's again. Legacy ships are never touched.
+
 ## Command and utility parts: further keys
 
 | key | where | meaning |
