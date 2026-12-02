@@ -107,6 +107,9 @@ namespace creator {
 	Hangar &H ();
 	/// [camera19] The camera's eye is not inside any part's collision hull
 	bool EyeOutsideHull ();
+	/// [camera19] What the camera looks at (its pivot) is on the ship: within half the view's
+	/// half-height of a hull (else the middle of the view is empty space)
+	bool PivotOnShip ();
 	/// [camera19] The wheel's zoom, toward the mouse at mp (the point under it stays under it), by
 	/// notches (> 0 in); it stops outside the orbited hulls and while the ship is 5 % of the view
 	void CameraZoom (const ImVec2 &mp, double notches);

@@ -1,8 +1,9 @@
 # [camera19] Design 19, 6.2: the hangar's camera never loses the ship. A new ship from parts on the
 # pad: a tank and an engine. The engine selected and deleted, the delete undone, the view switched to
 # the ship's axes: after each, the ship is in the view (creator.ship_in_view: the ship's box on the
-# screen, clipped to the 3D view, at least 15 % of its width or height). The wheel zooms toward the
-# cursor (5 notches on the engine: it stays under the mouse); 40 notches in, the eye stays outside the
+# screen, clipped to the 3D view, at least 15 % of its width or height) and the camera looks at it
+# (creator.pivot_on_ship: what it orbits is inside the ship's box). The wheel zooms toward the
+# cursor (5 notches on the engine, before it is deleted: it stays under the mouse); 40 notches in, the eye stays outside the
 # hull (creator.eye_outside_hull: not inside any part's collision hull); 60 out, the ship is still 5 %
 # of the view.
 # (impl17 item 15: after undo, delete or an axes switch the view framed empty space.)
@@ -35,28 +36,12 @@ wait 90
 lua check ("two parts", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
 lua check ("in view: placed", creator.ship_in_view (), "")
 
-# the engine selected and deleted
-click @build.part.engine
-wait 10
-key Delete
-wait 90
-lua check ("one part", creator.part_count () == 1, string.format ("%d parts", creator.part_count ()))
-lua check ("in view: deleted", creator.ship_in_view (), "")
-
-# undone
-keydown Left Ctrl
-key Z
-keyup Left Ctrl
-wait 90
-lua check ("two parts again", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
-lua check ("in view: undone", creator.ship_in_view (), "")
-
-# the ship's axes
-click @hangar.view.axes
-wait 90
-lua check ("in view: ship axes", creator.ship_in_view (), "")
+# an orbit: a drag on empty space (right of the ship), to the side
+drag 1850,500 1650,560 30
+wait 30
 
 # the wheel zooms toward the cursor: 5 notches with the mouse on the engine, the engine stays under it
+# (then the view is close on the engine: deleting it left the camera on empty space)
 move @build.part.engine
 wait 5
 lua ex0, ey0 = oapi.ui_anchor ("build.part.engine")
@@ -67,6 +52,30 @@ wheel 1
 wheel 1
 wait 60
 lua ex1, ey1 = oapi.ui_anchor ("build.part.engine"); local d = ex0 and ex1 and math.sqrt ((ex1 - ex0) ^ 2 + (ey1 - ey0) ^ 2) or 1e9; check ("zoomed toward the cursor", d < 40, string.format ("the engine moved %.0f px", d))
+
+# the engine selected and deleted
+click @build.part.engine
+wait 10
+key Delete
+wait 90
+lua check ("one part", creator.part_count () == 1, string.format ("%d parts", creator.part_count ()))
+lua check ("in view: deleted", creator.ship_in_view (), "")
+lua check ("looking at the ship: deleted", creator.pivot_on_ship (), "")
+
+# undone
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua check ("two parts again", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
+lua check ("in view: undone", creator.ship_in_view (), "")
+lua check ("looking at the ship: undone", creator.pivot_on_ship (), "")
+
+# the ship's axes
+click @hangar.view.axes
+wait 90
+lua check ("in view: ship axes", creator.ship_in_view (), "")
+lua check ("looking at the ship: ship axes", creator.pivot_on_ship (), "")
 
 # 40 notches in, at the ship (the engine, in view): the eye stops outside the hull
 move @build.part.engine

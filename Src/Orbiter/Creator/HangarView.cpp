@@ -702,8 +702,9 @@ namespace {
 		if (r.z - r.x < 10 || r.w - r.y < 10) { ImVec2 ds = ImGui::GetIO ().DisplaySize; r = ImVec4(0, 0, ds.x, ds.y); }
 		return r;
 	}
-	// the ship's box on the screen (unclipped); eyeIn: the eye inside the box; behind: some corner
-	// behind the camera; false if no corner is in front (or no ship)
+	// the ship's box on the screen; eyeIn: the eye inside the box; behind: some corner behind the
+	// camera (the box's edges are cut at the camera's near plane, so a box reaching past the camera
+	// is measured by its part in front); false if nothing of it is in front (or no ship)
 	bool ShipScreenBox (const View &v, float &x0, float &y0, float &x1, float &y1, bool &eyeIn, bool &behind)
 	{
 		Vector lo, hi;
@@ -713,16 +714,31 @@ namespace {
 		lo = lo - cg, hi = hi - cg;
 		Vector e = v.Eye ();
 		eyeIn = e.x >= lo.x && e.x <= hi.x && e.y >= lo.y && e.y <= hi.y && e.z >= lo.z && e.z <= hi.z;
-		x0 = y0 = 1e9f, x1 = y1 = -1e9f;
-		int front = 0;
+		const double ZNEAR = 0.05;
+		Vector c[8];
 		for (int i = 0; i < 8; i++) {
-			Vector q (i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z);
-			ImVec2 s;
-			if (!v.Project (q, s)) { behind = true; continue; }
-			front++;
-			x0 = std::min (x0, s.x), y0 = std::min (y0, s.y), x1 = std::max (x1, s.x), y1 = std::max (y1, s.y);
+			c[i] = v.ToCamera (Vector (i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z));
+			if (c[i].z < ZNEAR) behind = true;
 		}
-		return front > 0;
+		x0 = y0 = 1e9f, x1 = y1 = -1e9f;
+		bool any = false;
+		auto add = [&](const Vector &p) {
+			float sx = (float)(v.c.x + v.f * p.x / p.z), sy = (float)(v.c.y - v.f * p.y / p.z);
+			x0 = std::min (x0, sx), y0 = std::min (y0, sy), x1 = std::max (x1, sx), y1 = std::max (y1, sy);
+			any = true;
+		};
+		for (int i = 0; i < 8; i++) {
+			if (c[i].z >= ZNEAR) add (c[i]);
+			for (int b = 0; b < 3; b++) { // (the edges from this corner: where they cross the near plane)
+				int j = i ^ (1 << b);
+				if (j < i) continue;
+				if ((c[i].z < ZNEAR) != (c[j].z < ZNEAR)) {
+					double t = (ZNEAR - c[i].z) / (c[j].z - c[i].z);
+					add (c[i] + (c[j] - c[i]) * t);
+				}
+			}
+		}
+		return any;
 	}
 	// the eye's distance from the pivot (along the view) [m]: no nearer than the orbited hulls'
 	// bounding sphere x 1.05 (and Orbiter's floor, one ship size), no further than where the ship's
@@ -795,16 +811,40 @@ bool Hangar::ShipInView (double minFraction) const
 	if (!ShipScreenBox (v, x0, y0, x1, y1, eyeIn, behind)) return eyeIn;
 	if (eyeIn) return true; // (inside its box: it fills the view)
 	ImVec4 r = ViewRect ();
-	if (behind) x0 = std::min (x0, r.x), y0 = std::min (y0, r.y), x1 = std::max (x1, r.z), y1 = std::max (y1, r.w); // (across the camera's plane: it reaches past the view)
 	float cx0 = std::max (x0, r.x), cy0 = std::max (y0, r.y), cx1 = std::min (x1, r.z), cy1 = std::min (y1, r.w);
 	if (cx1 <= cx0 || cy1 <= cy0) return false;
 	double fill = std::max ((cx1 - cx0) / (r.z - r.x), (cy1 - cy0) / (r.w - r.y));
 	return fill >= minFraction;
 }
 
+bool PivotOnShip ()
+{
+	// (what the camera looks at, its pivot, within half the view's half-height of a hull at the
+	// pivot's distance: else the middle of the view is empty space - e.g. where a part was deleted)
+	Vessel *ship = Ship ();
+	View v;
+	if (!g_camera || !ship || !v.Begin (ship)) return true;
+	std::vector<std::vector<Vector>> h;
+	HullPoints ("", h);
+	if (h.empty ()) return true;
+	Vector p = g_camera->Pivot () + V(Cg ());
+	double gap = 1e30;
+	for (const auto &pts : h) {
+		convex::Polytope P;
+		if (pts.size () < 4 || !convex::Build (pts, P)) continue;
+		double out = -1e30; // (the largest face distance: 0 or less inside; outside a lower bound of the distance)
+		for (const convex::Face &f : P.f) out = std::max (out, dotp (f.n, p) - f.d);
+		gap = std::min (gap, std::max (0.0, out));
+	}
+	if (gap >= 1e29) return true;
+	ImVec4 vr = ViewRect ();
+	double half = std::max (0.5, oapiCameraTargetDist ()) * 0.5 * (vr.w - vr.y) / std::max (1.0, v.f); // [m] at the pivot
+	return gap <= 0.5 * half;
+}
+
 void Hangar::KeepInView ()
 {
-	if (!ShipInView ()) {
+	if (!ShipInView () || !PivotOnShip ()) {
 		FrameSelection ();
 		printf ("Creator: camera: the ship was out of view, framed again\n");
 	}
@@ -857,6 +897,7 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 	using namespace creator;
 	if (!name || !value || !Ship ()) return false;
 	if (!strcmp (name, "ship_in_view")) { *value = (*value > 0 ? H().ShipInView (*value) : H().ShipInView ()) ? 1 : 0; return true; } // (in: the fraction, 0 the default)
+	if (!strcmp (name, "pivot_on_ship")) { *value = PivotOnShip () ? 1 : 0; return true; }
 	if (!strcmp (name, "part_count")) { *value = (double)H().doc.def.parts.size (); return true; }
 	if (!strcmp (name, "eye_outside_hull")) { *value = EyeOutsideHull () ? 1 : 0; return true; }
 	return false;
