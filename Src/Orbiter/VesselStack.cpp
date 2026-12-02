@@ -92,9 +92,47 @@ struct VesselStack::Impl {
 		THRUSTER_HANDLE th = nullptr;
 		PROPELLANT_HANDLE feed = nullptr;       // its own feed tank: 1 s of its full flow
 		std::vector<PROPELLANT_HANDLE> own;     // the ship's own tanks it burns without the member (its "feed" after it), in turn
+		double flow = 0.0;                      // its full flow [kg/s]
 		bool active = false;
 	};
 	std::vector<Crossfeed> crossfeeds;
+	// the member's tank of a crossfeed now (nullptr: the member gone, not docked, or no such tank)
+	PROPELLANT_HANDLE Source (const Crossfeed &c, VESSEL *&mv)
+	{
+		mv = nullptr;
+		MemberRt *m = Find(c.member);
+		if (!m || !m->docked || !Core(m->h) || !IsClass(m->h, m->def->cls)) return nullptr;
+		const VesselDef *md = generic_vessel::DefOf(m->h);
+		mv = oapiGetVesselInterface(m->h);
+		if (!md || !mv) return nullptr;
+		for (size_t i = 0; i < md->tanks.size(); i++)
+			if (md->tanks[i].id == c.tank) return mv->GetPropellantHandleByIndex((DWORD)i);
+		return nullptr;
+	}
+	// before a step of simdt: the feed tank sized to hold all the thruster can burn in it (1 s of its full
+	// flow, more in a longer step: time acceleration) and filled from the member's tank; any more than that
+	// in it (a shorter step again) goes back to the member. Every kilogram moved comes out of the other
+	void FillFeeds (double simdt)
+	{
+		for (auto &c : crossfeeds) {
+			VESSEL *mv = nullptr;
+			PROPELLANT_HANDLE src = Source(c, mv);
+			if (!src) continue;
+			const double cap = c.flow * std::max(1.0, 1.05 * simdt);
+			double cur = v->GetPropellantMass(c.feed), have = mv->GetPropellantMass(src);
+			if (cur > cap) { // (back to the member, as much as it takes)
+				const double back = std::min(cur - cap, std::max(0.0, mv->GetPropellantMaxMass(src) - have));
+				if (back > 0.0) { mv->SetPropellantMass(src, have + back); have += back; v->SetPropellantMass(c.feed, cur - back); cur -= back; }
+			}
+			if (std::fabs(v->GetPropellantMaxMass(c.feed) - std::max(cap, cur)) > 1e-9) v->SetPropellantMaxMass(c.feed, std::max(cap, cur));
+			const double move = std::min(std::max(0.0, cap - cur), have);
+			if (move > 0.0) {
+				mv->SetPropellantMass(src, have - move);
+				v->SetPropellantMass(c.feed, cur + move);
+			}
+			if (have > 0.0 || cur > 0.0) { c.active = true; if (v->GetThrusterResource(c.th) != c.feed) v->SetThrusterResource(c.th, c.feed); }
+		}
+	}
 	// each step: the member's tank found again through the member (by its handle checked against the
 	// simulation's vessels, docked to the ship, and of its class: never a cached pointer alone); while it is
 	// docked and holds some, what the feed tank burnt is moved into it from there and the thruster burns
@@ -102,16 +140,8 @@ struct VesselStack::Impl {
 	void Crossfeeds ()
 	{
 		for (auto &c : crossfeeds) {
-			MemberRt *m = Find(c.member);
 			VESSEL *mv = nullptr;
-			PROPELLANT_HANDLE src = nullptr;
-			if (m && m->docked && Core(m->h) && IsClass(m->h, m->def->cls)) {
-				const VesselDef *md = generic_vessel::DefOf(m->h);
-				mv = oapiGetVesselInterface(m->h);
-				if (md && mv)
-					for (size_t i = 0; i < md->tanks.size(); i++)
-						if (md->tanks[i].id == c.tank) { src = mv->GetPropellantHandleByIndex((DWORD)i); break; }
-			}
+			PROPELLANT_HANDLE src = Source(c, mv);
 			const double have = src ? mv->GetPropellantMass(src) : 0.0;
 			c.active = src && have > 0.0;
 			if (c.active) {
@@ -805,6 +835,7 @@ VesselStack *VesselStack::Create (VESSEL4 *ship, const VesselDef &def, const Han
 		Impl::Crossfeed c;
 		c.thruster = t.id, c.member = mem, c.tank = tid, c.th = th->second;
 		const double flow = t.thrust / (t.isp > 0 ? t.isp : 5e4);
+		c.flow = flow;
 		c.feed = ship->CreatePropellantResource(std::max(flow * 1.0, 1e-6), 0.0);
 		auto f = t.extra.find("feed");
 		if (f != t.extra.end() && f->is_array() && h.tanks)
@@ -841,6 +872,11 @@ void VesselStack::PostCreation ()
 	// (the commands as saved: the throttle the stages follow)
 	for (int g = 0; g < 3; g++)
 		if (x.loadedCmd[g] >= 0.0) for (ThrustSpec *t : x.cur[g]) x.Ship()->SetThrusterLevel(t, x.loadedCmd[g]);
+}
+
+void VesselStack::PreStep (double simdt)
+{
+	if (!d->crossfeeds.empty()) d->FillFeeds(simdt); // [r19]
 }
 
 void VesselStack::PostStep (double simt, double simdt)
@@ -922,7 +958,11 @@ bool VesselStack::ParseLine (const char *line)
 		char id[128] = "";
 		double m = 0.0;
 		if (sscanf(rest, " %127s %lf", id, &m) == 2)
-			for (auto &c : x.crossfeeds) if (c.thruster == id) x.v->SetPropellantMass(c.feed, std::max(0.0, std::min(m, x.v->GetPropellantMaxMass(c.feed))));
+			for (auto &c : x.crossfeeds) if (c.thruster == id) {
+				m = std::max(0.0, m);
+				if (m > x.v->GetPropellantMaxMass(c.feed)) x.v->SetPropellantMaxMass(c.feed, m); // (saved at time acceleration: more than 1 s of flow)
+				x.v->SetPropellantMass(c.feed, m);
+			}
 		return true;
 	}
 	if (!strcmp(key, "STACK_SHIP")) {

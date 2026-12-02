@@ -53,6 +53,7 @@ public:
 	~VesselStack ();
 
 	void PostCreation ();            // the members made and docked, or found
+	void PreStep (double simdt);     // [r19] a crossfeed's feed tank sized and filled for the coming step
 	void PostStep (double simt, double simdt);
 	void SaveState (FILEHANDLE scn); // STACK, STACK_LIT, STACK_SHIP, STAGE_STEP
 	bool ParseLine (const char *line);

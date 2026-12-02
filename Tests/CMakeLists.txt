@@ -644,6 +644,7 @@ if (ORBITER_TEST_EXE)
 	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Stacks/StackRocket/S1/s1core.msh ${ORBITER_BINARY_ROOT_DIR}/TestVessels/Crossfeed/ET/s1core.msh COPYONLY)
 	set_tests_properties(Scenario.CrossfeedTest PROPERTIES TIMEOUT 120 FIXTURES_SETUP CrossfeedRoundtrip ENVIRONMENT "ORBITER_NO_SCATTER=1")
 	set_tests_properties(Scenario.CrossfeedDeleteTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_NO_SCATTER=1")
+	set_tests_properties(Scenario.CrossfeedWarpTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_NO_SCATTER=1")
 	set_tests_properties(Scenario.CrossfeedImpactTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_NO_SCATTER=1;ORBITER_DAMAGE=1")
 	add_test(
 		NAME "Scenario.CrossfeedLoadTest"

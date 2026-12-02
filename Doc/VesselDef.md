@@ -1107,9 +1107,11 @@ A thruster's `tank` may name a tank in a member of the ship's stack,
 ```
 
 - **While the member is docked** and its tank holds some, the thruster burns
-  a small feed tank of its own (1 s of its full flow), topped up every step
-  from the member's tank with what it burnt: the member's tank empties, the
-  ship's own stays full.
+  a small feed tank of its own, filled from the member's tank before each
+  step with all the step can burn (1 s of its full flow, more in a longer
+  step: time acceleration; any more than that goes back to the member) and
+  topped up after it: every kilogram it burns comes out of the member's
+  tank, the ship's own stays full.
 - **Once the member is gone** (separated, broken off in an impact, deleted)
   the thruster burns the ship's own tanks in its `feed`, from the next step;
   what is left in the feed tank (under 1 s of flow) stays there. The member

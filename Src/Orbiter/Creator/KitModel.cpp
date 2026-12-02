@@ -2496,13 +2496,16 @@ std::vector<std::string> RemoveOnly (VesselDef &def, const Catalogue &cat, const
 			};
 			if (dd.is_array ()) for (json &e : dd) prune (e); else prune (dd);
 		}
-	for (vdef::Thruster &t : def.thrusters)
+	for (vdef::Thruster &t : def.thrusters) {
+		std::string mem, tid;
+		if (vdef::SplitMemberTank (t.tank, mem, tid)) continue; // [r19] (a docked member's tank: a crossfeed, not a tank that went)
 		if (!t.tank.empty () && !def.FindTank (t.tank)) {
 			std::vector<std::string> ed = StrList (t.extra.value ("edited", json ())), keep;
 			for (const std::string &f : ed) if (f != "tank" && f != "feed") keep.push_back (f);
 			if (keep.empty ()) t.extra.erase ("edited"); else t.extra["edited"] = keep;
 			t.tank.clear ();
 		}
+	}
 	Rewire (def, cat);
 	return gone;
 }

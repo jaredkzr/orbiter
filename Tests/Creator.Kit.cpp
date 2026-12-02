@@ -2517,6 +2517,38 @@ TEST_CASE ("[r19] Fill the tanks offers a docked member's tank (crossfeed)", "[r
 	CHECK (kit::FeedEngines (d2, c, { { "et", &kero } }) == 0);
 }
 
+TEST_CASE ("[r19] removing only another part keeps a crossfeed", "[r19]")
+{
+	const kit::Catalogue &c = Installed19 ();
+	std::string err;
+	// a stack of three tanks with a hydrogen engine under them, its tank a docked member's (pinned)
+	vdef::VesselDef d;
+	d.className = "XfRemove";
+	kit::Attach a;
+	REQUIRE (kit::AddPart (d, c, { "Stock/tank", "20x04", "painted", "t1" }, a, &err) == "t1");
+	a.mode = kit::Attach::NODE;
+	a.parent = "t1", a.parentNode = "aft";
+	REQUIRE (kit::AddPart (d, c, { "Stock/tank", "20x04", "painted", "t2" }, a, &err) == "t2");
+	a.parent = "t2";
+	REQUIRE (kit::AddPart (d, c, { "Stock/engine_h2_vac", "", "", "engine" }, a, &err) == "engine");
+	d.extra["stack"] = json{ { "members", json::array ({ json{ { "id", "et" }, { "class", "Xf/ET" } } }) },
+		{ "joints", json::array ({ json{ { "id", "sep" }, { "a", "ship:aft" }, { "b", "et:top" } } }) } };
+	vdef::Thruster &th = MThr (d, MainOf (d, "engine")->id);
+	th.tank = "et/lh2";
+	th.extra["feed"] = json::array ({ "et/lh2" });
+	th.extra["edited"] = json::array ({ "tank", "feed" });
+	kit::Rewire (d, c);
+	REQUIRE (MainOf (d, "engine")->tank == "et/lh2");
+	// the middle tank removed alone: the engine moves up, its crossfeed and its tags kept
+	INFO (err);
+	REQUIRE (!kit::RemoveOnly (d, c, "t2", &err).empty ());
+	const vdef::Thruster *m = MainOf (d, "engine");
+	REQUIRE (m);
+	CHECK (m->tank == "et/lh2");
+	CHECK (m->extra.value ("feed", json ()) == json::array ({ "et/lh2" }));
+	CHECK (kit::Edited (d, "thrusters/" + m->id) == std::vector<std::string>{ "tank", "feed" });
+}
+
 // [r19] (hidden: timing) Rewire on a ship of 10 shape tubes, 5 with inside tanks, at Legacy and Future
 #include <chrono>
 TEST_CASE ("[r19] Rewire time with shapes", "[.r19-timing]")

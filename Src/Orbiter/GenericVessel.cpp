@@ -141,6 +141,7 @@ public:
 		UpdatePartDrag(); // [aero]
 		UpdateFeeds(); // [impl13]
 		UpdateDefaultTank(); // [impl18]
+		if (stack) stack->PreStep(simdt); // [r19] (a crossfeed's feed tank filled for the coming step)
 		if (logic) logic->PreStep(simt, simdt, mjd);
 	}
 	int clbkNavProcess (int mode) override { return logic ? logic->NavProcess(mode) : mode; }

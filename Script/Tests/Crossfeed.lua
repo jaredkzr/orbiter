@@ -7,7 +7,8 @@
 -- - delete (Scenario.CrossfeedDeleteTest): the tank vessel deleted mid-burn (oapi.del_vessel);
 -- - impact (Scenario.CrossfeedImpactTest, damage on): a second tank rammed into the docked one's side in
 --   orbit: the joint fails under the impact (StackBreak.h) and the stack comes apart there;
--- - load (Scenario.CrossfeedLoadTest): the scenario saved mid-burn, loaded: it burns on, on the tank.
+-- - load (Scenario.CrossfeedLoadTest): the scenario saved mid-burn, loaded: it burns on, on the tank;
+-- - warp (Scenario.CrossfeedWarpTest): 240 s at 100x (2 s steps): the tank pays for every kilogram burnt.
 -- After the tank is gone (deleted, broken off, dropped): from the next step the crossfeed is off
 -- (channel crossfeed:main 0) and the engine burns the orbiter's own tank; nothing dangles.
 
@@ -16,7 +17,7 @@ local C = {}
 local FLOW = 180000 / 4400   -- the engine's full flow [kg/s]
 
 function C.run (mode)
-	local tag = ({ burn = "CrossfeedTest", delete = "CrossfeedDeleteTest", impact = "CrossfeedImpactTest", load = "CrossfeedLoadTest" })[mode]
+	local tag = ({ burn = "CrossfeedTest", delete = "CrossfeedDeleteTest", impact = "CrossfeedImpactTest", load = "CrossfeedLoadTest", warp = "CrossfeedWarpTest" })[mode]
 	local failed = false
 	local function log (s) oapi.write_log(tag .. ": " .. s) end
 	local function check (name, cond, msg)
@@ -109,6 +110,20 @@ function C.run (mode)
 			local o1 = own(X)
 			burn(5)
 			check("separate", o1 - own(X) > 0.9 * FLOW * 5 and o1 - own(X) < 1.1 * FLOW * 5, string.format("5 s on its own tank: %.1f kg (%.1f expected)", o1 - own(X), FLOW * 5))
+		elseif mode == "warp" then
+			-- 100x: 2 s steps (--fixedstep 0.02), each longer than the feed tank's 1 s of flow
+			oapi.set_tacc(100)
+			-- (the feed tank: the orbiter's propellant but its own tank; what the tank lost is burnt or in it)
+			local function feed () return X:get_totalpropellantmass() - own(X) end
+			-- (240 s: the script samples a step either side, one 2 s step under 1 % of it)
+			local t0, e0, f0 = oapi.get_simtime(), etMass(E), feed()
+			burn(240)
+			local T = oapi.get_simtime() - t0
+			local e1, f1 = etMass(E), feed()
+			oapi.set_tacc(1)
+			check("warp", math.abs(own(X) - o0) < 0.01, string.format("%.0f s at 100x: the orbiter's own tank untouched (%.2f kg)", T, own(X) - o0))
+			local used = (e0 + f0) - (e1 + f1)
+			check("warp", math.abs(used - FLOW * T) < 0.02 * FLOW * T, string.format("burnt from the tank: %.1f kg (its drop %.1f, the feed tank %.1f -> %.1f kg; flow x %.0f s: %.1f)", used, e0 - e1, f0, f1, T, FLOW * T))
 		elseif mode == "delete" then
 			burn(10)
 			check("crossfeed", math.abs(own(X) - o0) < 0.01 and ch(X, "crossfeed:main") == 1, "10 s on the tank's propellant")
