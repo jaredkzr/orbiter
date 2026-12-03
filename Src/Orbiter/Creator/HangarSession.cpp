@@ -593,6 +593,13 @@ void SessionStarted ()
 }
 
 namespace {
+	// [r19] (task 6.6) the local vertical in the ship's frame (a unit vector; 0 0 0 with no body)
+	Vector Up (Vessel *v)
+	{
+		if (!v || !v->ProxyBody ()) return Vector ();
+		return tmul (v->GRot (), (v->GPos () - v->ProxyBody ()->GPos ()).unit ());
+	}
+
 	// after the step: the hold, the drop test, the test fire, the picture's frames
 	void Step ()
 	{
@@ -657,7 +664,9 @@ namespace {
 					char buf[200];
 					double pitch = vi->GetPitch () * DEG, bank = vi->GetBank () * DEG;
 					if (h.dropT > DROP_MAX) snprintf (buf, sizeof(buf), "Still moving after %.0f s", DROP_MAX);
-					else if (std::fabs (bank) > 30 || std::fabs (pitch) > 45) snprintf (buf, sizeof(buf), "Tipped over: pitch %.0f°, bank %.0f°", pitch, bank);
+					// [r19] (task 6.6) tipped: turned from how it stood (was: pitched over 45 deg or banked 30 - a rocket on its
+					// tail, pitched 90, "tipped over" as it stood)
+					else if (dotp (Up (v), h.dropUp) < std::cos (30.0 * RAD)) snprintf (buf, sizeof(buf), "Tipped over: pitch %.0f°, bank %.0f°", pitch, bank);
 					else snprintf (buf, sizeof(buf), "Settled in %.1f s: the CG %.2f m above the ground, pitch %.1f°, bank %.1f°",
 						h.dropT, vi->GetAltitude (ALTMODE_GROUND), pitch, bank);
 					h.dropResult = buf;
@@ -820,6 +829,7 @@ void DropTest ()
 	// (now - the Earth turns: a state from earlier is elsewhere - as a free
 	// state: the global attitude, at rest on the turning Earth, up 1 m)
 	VESSELSTATUS2 s;
+	h.dropUp = Up (v); // [r19] (task 6.6: as it stood)
 	if (!AnchoredState (s, DROP_HEIGHT)) return;
 	vi->DefSetStateEx (&s);
 	h.hold = Hangar::DROPPING;

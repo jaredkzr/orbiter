@@ -75,6 +75,7 @@ namespace creator {
 		enum Hold { HELD, DROPPING, SETTLED } hold = HELD;
 		double dropT = 0, settleT = 0;
 		std::string dropResult;
+		Vector dropUp;             // [r19] (task 6.6) the local vertical in the ship's frame as it stood, when dropped
 		bool heldValid = false;
 		VESSELSTATUS2 held;        // where it stands (landed) or flies (orbit)
 		VESSELSTATUS2 fireState;   // in orbit: where a test fire started (it is put back there each step)

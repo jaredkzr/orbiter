@@ -1,0 +1,14 @@
+# [r19] task 6.6: the marks the hangar draws sit on the parts drawn, for every ship: CalibDG (Kit.BakeCalib's baked
+# TestVessels/CalibDG under its own class, MarksDG66) on the Ground apron - each part's mesh where the marks put that
+# part (under 1 cm), in the Build view and the Systems view - and it keeps its stance (level on its wheels).
+timeout 90
+waitfor @hangar.save
+wait 100
+lua v = vessel.get_focusinterface ()
+lua function tilt () local u = v:horizonrot ({ x = 0, y = 0, z = 1 }); return math.deg (math.acos (math.max (-1, math.min (1, u.y)))) end
+lua check ("CalibDG on the ground, level (its nose along the horizon)", v:get_classname () == "MarksDG66" and math.abs (tilt () - 90) < 10, string.format ("%s, %.2f deg", v:get_classname (), tilt ()))
+lua local d = creator.mark_offset (); check ("the marks on the parts", d ~= nil and d >= 0 and d < 0.01, string.format ("%s m", tostring (d)))
+click @hangar.rail.Build
+wait 30
+lua local d = creator.mark_offset (); check ("Build: the marks on the parts", d ~= nil and d >= 0 and d < 0.01, string.format ("%s m", tostring (d)))
+exit

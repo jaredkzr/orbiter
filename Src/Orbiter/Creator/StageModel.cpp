@@ -714,6 +714,73 @@ namespace {
 	}
 }
 
+namespace {
+	// [r19] (task 6.6) a stack launch's footprint, the preview's touchdown set: the lowest set (a booster's skirt, in the
+	// ship's frame: LowestGear's), and every other piece's base let down to its plane - the stack's tail on the ground,
+	// its CG inside what it stands on (Orbiter's CG is the empty ship's: the orbiter's side, past the boosters' skirts).
+	// Orbiter lands a ship on its first three points (their plane and their springs' balance), so the three first are
+	// the three around the CG with the most room, and they carry the whole stack, full, with about a centimetre of sag
+	// (the kit's base springs are a booster's: on them the stack sank 1.3 m). On the Ground apron it stood on one skirt
+	// and fell onto the orbiter; on the pad the stand holds it either way
+	vdef::TouchdownSet Footprint (const Model &m, const vdef::TouchdownSet &low, const Vec3 &cg)
+	{
+		const double SAG = 0.01, G = 9.80665; // [m] [m/s^2]
+		vdef::TouchdownSet s = low;
+		s.extra.erase ("from"); // (the pieces' parts: not the ship's)
+		if (low.points.size () < 3) return s;
+		double z = low.points[0].pos[2];
+		for (const auto &q : low.points) z = std::min (z, q.pos[2]);
+		double full = 0;
+		for (const Piece &P : m.pieces) {
+			if (!P.def || !P.placed) continue;
+			full += P.dry + P.fuel;
+			VesselDef r = vdef::Resolved (*P.def);
+			if (r.gear.sets.empty () || r.gear.sets[0].points.size () < 3) continue;
+			for (auto q : r.gear.sets[0].points) {
+				q.pos = P.T.Apply (q.pos);
+				q.pos[2] = z;
+				bool seen = false;
+				for (const auto &o : s.points) seen = seen || Len (Sub (o.pos, q.pos)) < 0.01;
+				if (!seen) s.points.push_back (q);
+			}
+		}
+		// the three first: the triangle the CG is deepest in (its least distance to an edge, along the ground)
+		auto room = [&](const Vec3 &a, const Vec3 &b, const Vec3 &c) {
+			const Vec3 *v[3] = { &a, &b, &c };
+			const double turn = ((*v[1])[0] - (*v[0])[0]) * ((*v[2])[1] - (*v[0])[1]) - ((*v[1])[1] - (*v[0])[1]) * ((*v[2])[0] - (*v[0])[0]);
+			if (std::fabs (turn) < 1e-9) return -1e30;
+			double d = 1e30;
+			for (int i = 0; i < 3; i++) {
+				const Vec3 &p = *v[i], &q = *v[(i + 1) % 3];
+				const double ex = q[0] - p[0], ey = q[1] - p[1];
+				d = std::min (d, (turn > 0 ? 1 : -1) * (ex * (cg[1] - p[1]) - ey * (cg[0] - p[0])) / std::sqrt (ex * ex + ey * ey));
+			}
+			return d;
+		};
+		size_t bi = 0, bj = 1, bk = 2;
+		double best = room (s.points[0].pos, s.points[1].pos, s.points[2].pos);
+		for (size_t i = 0; i < s.points.size (); i++)
+			for (size_t j = i + 1; j < s.points.size (); j++)
+				for (size_t k = j + 1; k < s.points.size (); k++) {
+					const double r = room (s.points[i].pos, s.points[j].pos, s.points[k].pos);
+					if (r > best + 1e-9) best = r, bi = i, bj = j, bk = k;
+				}
+		std::vector<vdef::TouchdownPoint> pts{ s.points[bi], s.points[bj], s.points[bk] };
+		for (size_t i = 0; i < s.points.size (); i++) if (i != bi && i != bj && i != bk) pts.push_back (s.points[i]);
+		s.points = pts;
+		const double k = full * G / (SAG * 3); // (each of the three's share of the weight)
+		for (auto &q : s.points) {
+			q.part.clear (); // (Resolved's and placed: in the ship's design frame)
+			if (q.stiffness < k) {
+				const double f = q.stiffness > 0 ? k / q.stiffness : 0;
+				q.damping = f > 0 ? q.damping * f : 0.1 * k; // (as damped as it was: Orbiter's default, 0.1 s, if it had none)
+				q.stiffness = k;
+			}
+		}
+		return s;
+	}
+}
+
 VesselDef Preview (const Model &m, const MeshNamer &mesh, bool stand)
 {
 	VesselDef d = *m.pieces[0].def;
@@ -803,11 +870,12 @@ VesselDef Preview (const Model &m, const MeshNamer &mesh, bool stand)
 		});
 	vdef::TouchdownSet low;
 	int lp = -1;
+	const bool launch = tech::StackLaunch (*m.pieces[0].def); // [r19] (task 6.6: it stands on its footprint; the stand below: on low)
 	if (LowestGear (m, low, lp) && lp > 0) {
 		low.id = "stack";
 		low.when.clear ();
-		d.gear.sets = { low };
-	}
+		d.gear.sets = { launch ? Footprint (m, low, vdef::ComputeMassProps (d).cg) : low };
+	} else if (lp == 0 && launch && !d.gear.sets.empty ()) d.gear.sets[0] = Footprint (m, low, vdef::ComputeMassProps (d).cg); // (the root's own base lowest)
 	d.size = size;
 	d.clipRadius.reset ();
 	if (stand) {

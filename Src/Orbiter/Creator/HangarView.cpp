@@ -1149,6 +1149,22 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		return true;
 	}
 	if (!strcmp (name, "ship_def")) { *value = generic_vessel::DefOf ((OBJHANDLE)Ship ()) ? 1 : 0; return true; } // [B1] made from its definition
+	if (!strcmp (name, "mark_offset")) { // [r19] (task 6.6) how far the marks are drawn from the parts drawn: the most, over the
+		// ship's parts with a mesh, between where the marks put a part (design frame less the hangar's CG, the vessel frame
+		// the marks and gizmos are drawn in) and its mesh's offset in the vessel as made [m] (-1: no part to compare)
+		Vessel *ship = Ship ();
+		VESSEL *vi = ship->GetModuleInterface ();
+		const Vector cg = V(Cg ());
+		double most = -1;
+		for (const vdef::Part &p : H().doc.def.parts) {
+			int k = generic_vessel::PartMeshIndex ((OBJHANDLE)ship, p.id);
+			VECTOR3 ofs;
+			if (k < 0 || !vi->GetMeshOffset ((UINT)k, ofs)) continue;
+			most = std::max (most, (V(vdef::PlacementOf (H().doc.def, p).pos) - cg - Vector (ofs.x, ofs.y, ofs.z)).length ());
+		}
+		*value = most;
+		return true;
+	}
 	if (!strcmp (name, "ship_mesh_count")) { *value = Ship ()->GetModuleInterface ()->GetMeshCount (); return true; } // [B1]
 	if (!strcmp (name, "selected_count")) { *value = (double)build::Selected ().size (); return true; } // [gizmo19] fix1
 	if (!strncmp (name, "ship_axis:", 10) && strlen (name) == 13) { // [gizmo19] the ship's axis x|y|z, component x|y|z, in its surface body's frame

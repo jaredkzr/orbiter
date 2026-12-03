@@ -551,3 +551,113 @@ TEST_CASE ("[r19] the hangar draws every part of CalibShuttleStack", "[stages][r
 		CHECK_FALSE (vdef::SplitMemberTank (t.tank, mem, tid));
 	}
 }
+
+
+// [r19] (task 6.6) a stack launch stands upright in the hangar wherever it is shown. On the pad the launch stand holds
+// it; on the Ground apron the preview stood on its lowest set alone - one booster's skirt, 6 m to the side of the
+// stack's CG - and fell over onto the orbiter (79 deg, the orbiter under the apron with its node markers). The preview
+// without a stand stands on the stack's footprint: every piece's base, at the stack's tail (the lowest plane), its CG
+// well inside, its springs stiff enough for the whole stack's weight
+namespace {
+	// the distance of q inside the convex hull of pts (x, y); negative: outside
+	double InsideHull (std::vector<std::pair<double, double>> pts, double qx, double qy)
+	{
+		std::sort (pts.begin (), pts.end ());
+		pts.erase (std::unique (pts.begin (), pts.end (), [](const auto &a, const auto &b) {
+			return std::fabs (a.first - b.first) < 1e-9 && std::fabs (a.second - b.second) < 1e-9; }), pts.end ());
+		if (pts.size () < 3) return -1e30;
+		auto cross = [](const std::pair<double, double> &o, const std::pair<double, double> &a, const std::pair<double, double> &b) {
+			return (a.first - o.first) * (b.second - o.second) - (a.second - o.second) * (b.first - o.first); };
+		std::vector<std::pair<double, double>> h (2 * pts.size ());
+		size_t k = 0;
+		for (size_t i = 0; i < pts.size (); i++) { while (k >= 2 && cross (h[k - 2], h[k - 1], pts[i]) <= 0) k--; h[k++] = pts[i]; }
+		for (size_t i = pts.size () - 1, t = k + 1; i > 0; i--) { while (k >= t && cross (h[k - 2], h[k - 1], pts[i - 1]) <= 0) k--; h[k++] = pts[i - 1]; }
+		h.resize (k - 1); // (counter-clockwise)
+		double d = 1e30;
+		for (size_t i = 0; i < h.size (); i++) {
+			const auto &a = h[i], &b = h[(i + 1) % h.size ()];
+			double ex = b.first - a.first, ey = b.second - a.second, L = std::sqrt (ex * ex + ey * ey);
+			d = std::min (d, (ex * (qy - a.second) - ey * (qx - a.first)) / L);
+		}
+		return d;
+	}
+}
+
+TEST_CASE ("[r19] a stack launch's preview stands by itself on the ground", "[stages][r19]")
+{
+	auto load = [](const std::string &cls) {
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/" + cls + "/vessel.def", d, f));
+		return d;
+	};
+	const vdef::VesselDef ship = load ("CalibShuttleStack"), et = load ("CalibShuttleStack/ET"), srb = load ("CalibShuttleStack/SRB");
+	const auto named = [](const std::string &mb, const std::string &mesh) { return mb + "/" + mesh; };
+	Model m = Build (ship, { { "et", &et }, { "srb_l", &srb }, { "srb_r", &srb } });
+	REQUIRE (m.pieces.size () == 4);
+	double full = 0; // (the whole stack on the pad, full)
+	for (const Piece &P : m.pieces) full += P.dry + P.fuel;
+	REQUIRE (full > 1.9e6);
+	for (bool pad : { false, true }) {
+		INFO ((pad ? "on the pad" : "on the ground"));
+		const vdef::VesselDef p = Preview (m, named, pad);
+		REQUIRE_FALSE (p.gear.sets.empty ());
+		const vdef::TouchdownSet &s = p.gear.sets[0];
+		REQUIRE (s.points.size () >= 3);
+		// at the stack's tail: every point on its lowest plane (z), across the long axis
+		double zlo = 1e30;
+		for (const Piece &P : m.pieces) {
+			if (!P.def || !P.placed) continue;
+			const vdef::VesselDef r = vdef::Resolved (*P.def);
+			if (!r.gear.sets.empty ()) for (const auto &q : r.gear.sets[0].points) zlo = std::min (zlo, P.T.Apply (q.pos)[2]);
+		}
+		for (const auto &q : s.points) CHECK_THAT (q.pos[2], WithinAbs (zlo, 1e-6));
+		// its CG (Orbiter's: the empty ship's, the propellant at it) well inside the footprint: it does not tip
+		const Vec3 cg = vdef::ComputeMassProps (p).cg;
+		std::vector<std::pair<double, double>> xy;
+		for (const auto &q : s.points) xy.push_back ({ q.pos[0], q.pos[1] });
+		const double in = InsideHull (xy, cg[0], cg[1]);
+		INFO ("the CG (" << cg[0] << ", " << cg[1] << ") inside the footprint by " << in << " m");
+		CHECK (in > 1.0);
+		// Orbiter lands a ship on its first three points (the plane, and the springs' balance: with the CG outside
+		// them it stood 8.7 deg over): the CG inside them too, and they carry the whole stack, full, with under 2 cm
+		// of sag (it does not sink into the apron)
+		const double in3 = InsideHull ({ xy[0], xy[1], xy[2] }, cg[0], cg[1]);
+		INFO ("inside the first three points by " << in3 << " m");
+		CHECK (in3 > 1.0);
+		const double k = s.points[0].stiffness + s.points[1].stiffness + s.points[2].stiffness;
+		INFO ("the first three springs: " << k << " N/m for " << full << " kg");
+		CHECK (full * G0 / k < 0.02);
+		// the stand on the pad: where it was (the lowest set's middle: a booster's skirt), down -z
+		if (pad) {
+			const vdef::Attachment *a = nullptr;
+			for (const auto &x : p.attachments) if (x.id == "stand") a = &x;
+			REQUIRE (a);
+			CHECK_THAT (a->dir[2], WithinAbs (-1.0, 1e-6));
+			vdef::TouchdownSet low;
+			int lp = -1;
+			REQUIRE (LowestGear (m, low, lp));
+			Vec3 c{ 0, 0, 0 };
+			for (const auto &q : low.points) for (int i = 0; i < 3; i++) c[i] += q.pos[i] / low.points.size (); // (LowestGear's points: in the ship's frame)
+			for (int i = 0; i < 3; i++) CHECK_THAT (a->pos[i], WithinAbs (c[i], 1e-6));
+		}
+	}
+	// a Legacy copy (and so a ship that is no stack launch) keeps its preview's stance: the lowest set alone, as made
+	vdef::VesselDef legacy = ship;
+	legacy.extra["creator"].erase ("tech");
+	std::stable_partition (legacy.gear.sets.begin (), legacy.gear.sets.end (), [](const vdef::TouchdownSet &t) { return t.id == "gear"; });
+	Model ml = Build (legacy, { { "et", &et }, { "srb_l", &srb }, { "srb_r", &srb } });
+	vdef::TouchdownSet low;
+	int lp = -1;
+	REQUIRE (LowestGear (ml, low, lp));
+	const vdef::VesselDef pl = Preview (ml, named, false);
+	REQUIRE_FALSE (pl.gear.sets.empty ());
+	if (lp > 0) {
+		REQUIRE (pl.gear.sets.size () == 1);
+		REQUIRE (pl.gear.sets[0].points.size () == low.points.size ());
+		for (size_t i = 0; i < low.points.size (); i++) {
+			CHECK (pl.gear.sets[0].points[i].stiffness == low.points[i].stiffness);
+			for (int c = 0; c < 3; c++) CHECK_THAT (pl.gear.sets[0].points[i].pos[c], WithinAbs (low.points[i].pos[c], 1e-6));
+		}
+	} else CHECK (pl.gear.sets[0].points.size () == vdef::Resolved (legacy).gear.sets[0].points.size ());
+}
