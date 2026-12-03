@@ -1,9 +1,11 @@
 // Copyright (c) the Orbiter fork contributors
 // Licensed under the MIT License
 
-// [shape-edit] Shape editing (ShapeEdit.h): state, the view's outlines and handles, the edits.
+// [shape-edit] Shape editing (ShapeEdit.h): state, the edits; [panes19] the outlines and handles are drawn in
+// the flat panes (ShapePanes.cpp).
 
 #include "ShapeEdit.h"
+#include "ShapePanes.h" // [panes19]
 #include "Hangar.h"
 #include "Build.h"
 #include "KitSession.h"
@@ -44,11 +46,6 @@ namespace {
 		double y = ra + (sn >= 0 ? bu * std::pow (std::fabs (sn), 2.0 / n) : -bl * std::pow (std::fabs (sn), 2.0 / nl));
 		return Vec3{ x, y, Num (s, "at") };
 	}
-	bool Fitted (const json &p, int sec)
-	{
-		int n = (int)p["sections"].size ();
-		return (sec == 0 && p["aft"].value ("end", std::string ()) == "ring") || (sec == n - 1 && p["fwd"].value ("end", std::string ()) == "ring");
-	}
 	// a panel's stations: x, leading edge z, chord, y (as the generator lays them out; its frame, right hand)
 	struct St { double x, zle, c, y; };
 	std::vector<St> Stations (const json &p)
@@ -65,6 +62,32 @@ namespace {
 	double Hand (const json &p) { return p.value ("hand", std::string ()) == "left" ? -1.0 : 1.0; }
 }
 
+bool Fitted (const json &p, int sec)
+{
+	if (!p.contains ("sections") || !p["sections"].is_array ()) return false;
+	int n = (int)p["sections"].size ();
+	return (sec == 0 && p.contains ("aft") && p["aft"].value ("end", std::string ()) == "ring") || (sec == n - 1 && p.contains ("fwd") && p["fwd"].value ("end", std::string ()) == "ring");
+}
+
+bool Shown (int h)
+{
+	if (stages::Full () || S().more) return true;
+	return h == H_SIDE || h == H_TOP || h == H_BOTTOM || h == H_ALONG || h == H_TIP_LE || h == H_TIP_TE || h == H_ROOT_TE;
+}
+
+std::vector<std::vector<Vec3>> PanelLoops (const json &p)
+{
+	std::vector<std::vector<Vec3>> out;
+	if (!p.contains ("panels") || !p["panels"].is_array ()) return out;
+	std::vector<St> st = Stations (p);
+	double hy = Hand (p);
+	for (size_t k = 0; k + 1 < st.size (); k++) {
+		const St &a = st[k], &b = st[k + 1];
+		out.push_back ({ Vec3{ a.x, hy * a.y, a.zle }, Vec3{ b.x, hy * b.y, b.zle }, Vec3{ b.x, hy * b.y, b.zle - b.c }, Vec3{ a.x, hy * a.y, a.zle - a.c } });
+	}
+	return out;
+}
+
 const char *const HANDLE_NAMES[H_COUNT] = { "side", "top", "bottom", "corner", "along", "raise", "tiple", "tipte", "rootte" };
 
 State &S () { static State s; return s; }
@@ -76,13 +99,17 @@ void Enter (const std::string &part)
 	s = State ();
 	if (!kit::IsShapePart (H().doc.def, part)) return;
 	s.part = part;
-	Say ("Shaping " + part + ": drag the handles, or the numbers on the right; Done shaping (Esc) to go back");
+	panes::Entered (); // [panes19] (the flat panes; the Assemble camera kept)
+	Say ("Shaping " + part + ": drag the handles in the panes, or the numbers on the right; Done shaping (Esc) to go back");
 	printf ("Creator: shape: editing %s\n", part.c_str ());
 }
 
 void Leave ()
 {
-	if (!S().part.empty ()) printf ("Creator: shape: done %s\n", S().part.c_str ());
+	if (!S().part.empty ()) {
+		printf ("Creator: shape: done %s\n", S().part.c_str ());
+		panes::Left (); // [panes19] (the Assemble camera back)
+	}
 	S() = State ();
 }
 
@@ -243,190 +270,28 @@ bool DeleteSection (json &p, int sec)
 }
 
 // =======================================================================
-// the view
-
-namespace {
-	void Outline (const View &v, ImDrawList *dl, const vdef::Placement &pl, const Vector &cg, const json &s, ImU32 col, float th)
-	{
-		Vector prev;
-		for (int i = 0; i <= 48; i++) {
-			Vector q = V(pl.Apply (SecPoint (s, 2 * PI * i / 48))) - cg;
-			if (i) Line (v, dl, prev, q, col, th);
-			prev = q;
-		}
-	}
-	const int LOFT_HANDLES[] = { H_SIDE, H_TOP, H_BOTTOM, H_CORNER, H_ALONG, H_RAISE };
-	const int PANEL_HANDLES[] = { H_TIP_LE, H_TIP_TE, H_ROOT_TE };
-	bool Shown (int h)
-	{
-		if (stages::Full () || S().more) return true;
-		return h == H_SIDE || h == H_TOP || h == H_BOTTOM || h == H_ALONG || h == H_TIP_LE || h == H_TIP_TE || h == H_ROOT_TE;
-	}
-	// a handle's axis on the screen: its direction and pixels per metre
-	bool ScreenAxis (const View &v, const Vector &p, const Vector &axis, ImVec2 &dir, float &ppm)
-	{
-		ImVec2 a, b;
-		if (!v.Project (p, a) || !v.Project (p + axis * 0.5, b)) return false;
-		float dx = b.x - a.x, dy = b.y - a.y, l = std::sqrt (dx * dx + dy * dy);
-		if (l < 1) return false;
-		dir = ImVec2(dx / l, dy / l), ppm = l / 0.5f;
-		return true;
-	}
-}
-
-void DrawView (const View &v, const Vector &cg, ImDrawList *dl, bool overView, const ImVec2 &mp)
-{
-	State &s = S();
-	const vdef::Part *p = Part ();
-	if (!p) { s = State (); return; }
-	vdef::Placement pl = vdef::PlacementOf (H().doc.def, *p);
-	std::string kind = Kind ();
-	ImGuiIO &io = ImGui::GetIO ();
-	// a handle being dragged in the view: along its axes on the screen
-	if (s.handle >= 0 && !s.inPanel) {
-		if (io.MouseDown[0]) {
-			float px = (mp.x - s.mouse0.x) * s.dirA.x + (mp.y - s.mouse0.y) * s.dirA.y;
-			float py = (mp.x - s.mouse0.x) * s.dirB.x + (mp.y - s.mouse0.y) * s.dirB.y;
-			double da = px / std::max (1e-3f, s.ppmA), db = s.ppmB > 0 ? py / std::max (1e-3f, s.ppmB) : 0;
-			if (io.KeyShift) (std::fabs (da) > std::fabs (db) ? db : da) = 0;   // (Shift: one axis only)
-			DragTo (s.handle, s.sec, s.start, da, db, s.live);
-			s.liveValid = true;
-		} else {
-			json params = s.live;
-			s.handle = -1;
-			Apply (params);
-		}
-	}
-	const json &P = Params ();
-	ImU32 faint = ui::Col32 (ui::TEXT, 0.35f), acc = ui::Col32 (ui::ACCENT);
-	if (kind == "loft" && P.contains ("sections")) {
-		for (int k = 0; k < (int)P["sections"].size (); k++) {
-			const json &sec = P["sections"][k];
-			Outline (v, dl, pl, cg, sec, k == s.sec ? acc : faint, k == s.sec ? 2.5f : 1.2f);
-			ImVec2 sp; // (tests: a section's top)
-			if (v.Project (V(pl.Apply (SecPoint (sec, PI / 2))) - cg, sp)) uianchor::Set (("shape.section." + std::to_string (k + 1)).c_str (), sp.x, sp.y);
-		}
-	}
-	if (kind == "panel" && P.contains ("panels")) {
-		std::vector<St> st = Stations (P);
-		double hy = Hand (P);
-		for (size_t k = 0; k + 1 < st.size (); k++) {
-			const St &a = st[k], &b = st[k + 1];
-			ImU32 c = (int)k == s.sec ? acc : faint;
-			float th = (int)k == s.sec ? 2.5f : 1.2f;
-			auto L = [&](double x, double y, double z) { return V(pl.Apply (Vec3{ x, hy * y, z })) - cg; };
-			Line (v, dl, L (a.x, a.y, a.zle), L (b.x, b.y, b.zle), c, th);
-			Line (v, dl, L (b.x, b.y, b.zle), L (b.x, b.y, b.zle - b.c), c, th);
-			Line (v, dl, L (b.x, b.y, b.zle - b.c), L (a.x, a.y, a.zle - a.c), c, th);
-			Line (v, dl, L (a.x, a.y, a.zle - a.c), L (a.x, a.y, a.zle), c, th);
-		}
-	}
-	// the handles
-	const int *hs = kind == "loft" ? LOFT_HANDLES : PANEL_HANDLES;
-	int nh = kind == "loft" ? 6 : kind == "panel" ? 3 : 0;
-	bool fit = kind == "loft" && P.contains ("sections") && s.sec < (int)P["sections"].size () && Fitted (P, s.sec);
-	for (int i = 0; i < nh; i++) {
-		int h = hs[i];
-		if (!Shown (h)) continue;
-		if (fit && h != H_ALONG && h != H_RAISE) continue;
-		Vec3 pos, A, B;
-		if (!HandleAt (kind, P, s.sec, h, pos, A, B)) continue;
-		ImVec2 sp;
-		Vector q = V(pl.Apply (pos)) - cg;
-		if (!v.Project (q, sp)) continue;
-		bool hot = s.handle == h;
-		float dx = sp.x - mp.x, dy = sp.y - mp.y;
-		bool near = overView && dx * dx + dy * dy < ui::Px (12) * ui::Px (12);
-		dl->AddCircleFilled (sp, ui::Px (hot || near ? 8 : 6), ui::Col32 (ui::ACCENT, hot ? 1.0f : 0.9f), 16);
-		dl->AddCircle (sp, ui::Px (hot || near ? 10 : 8), ui::Col32 (ui::WINDOW, 0.9f), 16, 2.0f);
-		// (its axis, a short line)
-		Vector qa = V(pl.Apply (Vec3{ pos[0] + A[0] * 0.4, pos[1] + A[1] * 0.4, pos[2] + A[2] * 0.4 })) - cg;
-		Line (v, dl, q, qa, ui::Col32 (ui::ACCENT, 0.7f), 1.5f);
-		uianchor::Set ((std::string ("shape.handle.") + HANDLE_NAMES[h]).c_str (), sp.x, sp.y);
-		if (near && s.handle < 0) {
-			static const char *what[H_COUNT] = { "width", "height above", "height below", "round to square", "station along the spine", "raise", "span and sweep (Shift: one)", "tip chord", "root chord" };
-			Label (dl, ImVec2(sp.x + ui::Px (14), sp.y - ui::Px (8)), ui::Col32 (ui::TEXT), what[h]);
-		}
-	}
-	if (s.handle >= 0 && !s.inPanel) {
-		char t[96];
-		const json &L = s.live;
-		if (kind == "loft" && s.sec < (int)L["sections"].size ()) {
-			const json &q = L["sections"][s.sec];
-			snprintf (t, sizeof (t), "%.2f x %.2f m, at %.2f m, n %.1f", Num (q, "width"), Num (q, "upper") + Num (q, "lower"), Num (q, "at"), Num (q, "exponent", 2));
-		} else if (kind == "panel") {
-			int k = std::max (0, std::min (s.sec, (int)L["panels"].size () - 1));
-			snprintf (t, sizeof (t), "span %.2f m, sweep %.1f deg, tip %.2f m, root %.2f m", Num (L["panels"][k], "span"), Num (L["panels"][k], "sweep"), Num (L["panels"][k], "tipChord"), Num (L, "rootChord"));
-		} else t[0] = 0;
-		Label (dl, ImVec2(mp.x + ui::Px (18), mp.y + ui::Px (14)), ui::Col32 (ui::ACCENT), t);
-	}
-	if (s.placing && overView) Label (dl, ImVec2(mp.x + ui::Px (18), mp.y + ui::Px (14)), ui::Col32 (ui::ACCENT), "Click on the shape to place a node (Esc: no)");
-}
+// [panes19] the 3D view: Shape mode's preview corner (the outlines and handles: ShapePanes.cpp)
 
 bool ViewClick (const ImVec2 &mp)
 {
 	State &s = S();
 	const vdef::Part *p = Part ();
-	if (!p) return false;
+	if (!p || !s.placing) return false;
 	Vessel *ship = Ship ();
 	View v;
 	if (!ship || !v.Begin (ship)) return false;
-	Vector cg = V(Cg ());
 	vdef::Placement pl = vdef::PlacementOf (H().doc.def, *p);
-	if (s.placing) {
-		Vector hit, n;
-		s.placing = false;
-		if (!PickMesh (v.Eye () + cg, v.Ray (mp), hit, n) || kit::PartAt (H().doc.def, W(hit)) != s.part) { Say ("That is not on " + s.part, true); return true; }
-		std::string err, id;
-		vdef::VesselDef before = H().doc.def;
-		id = kit::AddShapeNode (H().doc.def, Cat (), s.part, pl.Unapply (W(hit)), pl.UnapplyDir (W(n)), &err);
-		if (id.empty ()) { ReplaceDef (H().doc.def, std::move (before)); Say (err, true); return true; }
-		s.liveValid = false;
-		Edited ();
-		Say ("Placed node " + id + " on " + s.part + ": kit parts snap to it");
-		return true;
-	}
-	// a handle under the mouse
-	std::string kind = Kind ();
-	const json &P = Params ();
-	const int *hs = kind == "loft" ? LOFT_HANDLES : PANEL_HANDLES;
-	int nh = kind == "loft" ? 6 : kind == "panel" ? 3 : 0;
-	bool fit = kind == "loft" && P.contains ("sections") && s.sec < (int)P["sections"].size () && Fitted (P, s.sec);
-	int best = -1;
-	float bd = ui::Px (12) * ui::Px (12);
-	Vec3 bpos, bA, bB;
-	for (int i = 0; i < nh; i++) {
-		int h = hs[i];
-		if (!Shown (h) || (fit && h != H_ALONG && h != H_RAISE)) continue;
-		Vec3 pos, A, B;
-		ImVec2 sp;
-		if (!HandleAt (kind, P, s.sec, h, pos, A, B) || !v.Project (V(pl.Apply (pos)) - cg, sp)) continue;
-		float dx = sp.x - mp.x, dy = sp.y - mp.y;
-		if (dx * dx + dy * dy < bd) bd = dx * dx + dy * dy, best = h, bpos = pos, bA = A, bB = B;
-	}
-	if (best >= 0) {
-		if (H().doc.readOnly) { Say ("An example ship: duplicate it to change it", true); return true; }
-		Vector q = V(pl.Apply (bpos)) - cg;
-		s.handle = best, s.inPanel = false, s.mouse0 = mp;
-		s.start = P;
-		s.live = P, s.liveValid = true;
-		if (!ScreenAxis (v, q, V(pl.ApplyDir (bA)), s.dirA, s.ppmA)) { s.handle = -1; return true; }
-		s.ppmB = 0, s.dirB = ImVec2(0, 0);
-		if (bB[0] != 0 || bB[1] != 0 || bB[2] != 0) ScreenAxis (v, q, V(pl.ApplyDir (bB)), s.dirB, s.ppmB);
-		return true;
-	}
-	// a click on another section's outline (a fuselage): select it
-	if (kind == "loft" && P.contains ("sections")) {
-		for (int k = 0; k < (int)P["sections"].size (); k++) {
-			for (int i = 0; i < 24; i++) {
-				ImVec2 sp;
-				if (!v.Project (V(pl.Apply (SecPoint (P["sections"][k], 2 * PI * i / 24))) - cg, sp)) continue;
-				float dx = sp.x - mp.x, dy = sp.y - mp.y;
-				if (dx * dx + dy * dy < ui::Px (8) * ui::Px (8)) { s.sec = k; return true; }
-			}
-		}
-	}
-	return false;
+	Vector hit, n;
+	s.placing = false;
+	if (!PickMesh (v.Eye () + V(Cg ()), v.Ray (mp), hit, n) || kit::PartAt (H().doc.def, W(hit)) != s.part) { Say ("That is not on " + s.part, true); return true; }
+	std::string err, id;
+	vdef::VesselDef before = H().doc.def;
+	id = kit::AddShapeNode (H().doc.def, Cat (), s.part, pl.Unapply (W(hit)), pl.UnapplyDir (W(n)), &err);
+	if (id.empty ()) { ReplaceDef (H().doc.def, std::move (before)); Say (err, true); return true; }
+	s.liveValid = false;
+	Edited ();
+	Say ("Placed node " + id + " on " + s.part + ": kit parts snap to it");
+	return true;
 }
 
 bool Keys ()
@@ -435,6 +300,7 @@ bool Keys ()
 	if (!Active ()) return false;
 	ImGuiIO &io = ImGui::GetIO ();
 	if (io.WantTextInput) return false;
+	if (panes::Keys ()) return true; // [panes19] (F: fit a pane)
 	if (ImGui::IsKeyPressed (ImGuiKey_Escape, false)) {
 		if (s.placing) { s.placing = false; return true; }
 		std::string p = s.part;

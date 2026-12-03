@@ -10,6 +10,7 @@
 #include "Build.h"
 #include "GuideUI.h" // [guided]
 #include "ShapeEdit.h" // [shape-edit]
+#include "ShapePanes.h" // [panes19]
 #include "ShapeGen.h" // [shape-edit]
 #include "KitSession.h"
 #include "Calc.h" // [r19]
@@ -848,8 +849,7 @@ namespace {
 			uianchor::SetItem ("build.insp.pin");
 			ImGui::SetCursorPos (cp);
 		}
-		if (shapeedit::Active ()) shapeedit::DrawPanel (); // [shape-edit]
-		else if (s.inHand) DrawHand ();
+		if (s.inHand) DrawHand (); // ([panes19] Shape mode's numbers column: DrawPanels)
 		else if (!s.sel.empty ()) DrawPart ();
 		else DrawGuide ();
 		ImGui::End ();
@@ -882,6 +882,14 @@ void ReleasePictures ()
 
 void DrawPanels (const stages::Layout &l)
 {
+	if (shapeedit::Active ()) { // [panes19] Shape mode: the four flat panes and the numbers column (design 19, 7.1)
+		panes::Draw ();
+		ImVec4 r = panes::NumbersRect ();
+		if (!shapeedit::Active ()) return;
+		if (BeginArea ("##bshape", ImVec2(r.x, r.y), ImVec2(r.z - r.x, r.w - r.y), 0.97f)) shapeedit::DrawPanel ();
+		ImGui::End ();
+		return;
+	}
 	DrawLeft (l);
 	DrawRight (l);
 }

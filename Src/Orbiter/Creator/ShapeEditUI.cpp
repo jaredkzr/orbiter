@@ -1,8 +1,10 @@
 // Copyright (c) the Orbiter fork contributors
 // Licensed under the MIT License
 
-// [shape-edit] Shape editing's panel (ShapeEdit.h): the breadcrumb, the sections or planform drawn
-// to scale with their handles, the numbers, the helpers, the ends, the skin, the inside, the nodes.
+// [shape-edit] Shape editing's panel (ShapeEdit.h): the breadcrumb, the numbers, the helpers, the ends,
+// the skin, the inside, the nodes. [panes19] Shape mode's numbers column (design 19, 7.5): the part's
+// checks kept in view (mass, volume, tank, the ship's balance); the sections and the planform are drawn,
+// with their handles, in the flat panes (ShapePanes.cpp) - no longer in the panel.
 
 #include "ShapeEdit.h"
 #include "Hangar.h"
@@ -84,160 +86,6 @@ namespace {
 	}
 	const std::vector<std::string> &Finishes () { static std::vector<std::string> v (std::begin (shapegen::FINISHES), std::end (shapegen::FINISHES)); return v; }
 	const std::vector<std::string> &Tints () { static std::vector<std::string> v; if (v.empty ()) for (const auto &t : shapegen::PALETTE) v.push_back (t.name); return v; }
-
-	// ---- a canvas: the selected section, or the planform, to scale, with handles ----------------
-
-	struct Canvas { ImVec2 o; float s; ImVec2 p0, p1; };   // screen = o + (x, -y) * s
-	ImVec2 At (const Canvas &c, double x, double y) { return ImVec2(c.o.x + (float)x * c.s, c.o.y - (float)y * c.s); }
-
-	void CanvasDrag (const Canvas &c, const char *id, const std::vector<std::pair<int, ImVec2>> &handles, const std::vector<std::pair<ImVec2, ImVec2>> &axes)
-	{
-		State &s = S();
-		ImGui::SetCursorScreenPos (c.p0);
-		ImGui::InvisibleButton (id, ImVec2(c.p1.x - c.p0.x, c.p1.y - c.p0.y));
-		ImDrawList *dl = ImGui::GetWindowDrawList ();
-		ImVec2 mp = ImGui::GetIO ().MousePos;
-		if (ImGui::IsItemActivated ()) {
-			int best = -1;
-			float bd = ui::Px (14) * ui::Px (14);
-			for (size_t i = 0; i < handles.size (); i++) {
-				float dx = handles[i].second.x - mp.x, dy = handles[i].second.y - mp.y;
-				if (dx * dx + dy * dy < bd) bd = dx * dx + dy * dy, best = (int)i;
-			}
-			if (best >= 0 && !H().doc.readOnly) {
-				s.handle = handles[best].first, s.inPanel = true, s.mouse0 = mp;
-				s.start = Params (), s.live = s.start, s.liveValid = true;
-				s.dirA = axes[best].first, s.dirB = axes[best].second;
-			}
-		}
-		if (s.handle >= 0 && s.inPanel) {
-			if (ImGui::IsItemActive ()) {
-				float dx = mp.x - s.mouse0.x, dy = mp.y - s.mouse0.y;
-				double da = (dx * s.dirA.x + dy * s.dirA.y) / c.s, db = (dx * s.dirB.x + dy * s.dirB.y) / c.s;
-				if (ImGui::GetIO ().KeyShift) (std::fabs (da) > std::fabs (db) ? db : da) = 0;
-				DragTo (s.handle, s.sec, s.start, da, db, s.live);
-				s.liveValid = true;
-			} else {
-				json p = s.live;
-				s.handle = -1, s.inPanel = false;
-				Apply (p);
-			}
-		}
-		for (size_t i = 0; i < handles.size (); i++) {
-			bool hot = s.handle == handles[i].first && s.inPanel;
-			dl->AddCircleFilled (handles[i].second, ui::Px (hot ? 7 : 5.5f), ui::Col32 (ui::ACCENT), 16);
-			dl->AddCircle (handles[i].second, ui::Px (hot ? 9 : 7.5f), ui::Col32 (ui::WINDOW, 0.9f), 16, 1.5f);
-			uianchor::Set ((std::string ("shape.canvas.") + HANDLE_NAMES[handles[i].first]).c_str (), handles[i].second.x, handles[i].second.y);
-		}
-	}
-
-	void SectionCanvas (json &P)
-	{
-		State &s = S();
-		json &sec = P["sections"][s.sec];
-		float w = ImGui::GetContentRegionAvail ().x, h = w * 0.62f;
-		ImVec2 p0 = ImGui::GetCursorScreenPos (), p1 (p0.x + w, p0.y + h);
-		ImDrawList *dl = ImGui::GetWindowDrawList ();
-		dl->AddRectFilled (p0, p1, ui::Col32 (ui::RAISED, 0.7f), ui::Px (8));
-		// (the scale: the largest section fits)
-		double ext = 0.5;
-		for (const json &q : P["sections"]) ext = std::max ({ ext, Num (q, "width") / 2, Num (q, "upper") + std::fabs (Num (q, "raise")), Num (q, "lower") + std::fabs (Num (q, "raise")) });
-		Canvas c;
-		c.s = (float)(0.42 * std::min (w, h) / ext), c.o = ImVec2((p0.x + p1.x) / 2, (p0.y + p1.y) / 2), c.p0 = p0, c.p1 = p1;
-		// the axes, the neighbours faint, this one bright; a kit diameter's circle for "Fit a tank inside"
-		dl->AddLine (ImVec2(p0.x + 8, c.o.y), ImVec2(p1.x - 8, c.o.y), ui::Col32 (ui::LINE), 1);
-		dl->AddLine (ImVec2(c.o.x, p0.y + 8), ImVec2(c.o.x, p1.y - 8), ui::Col32 (ui::LINE), 1);
-		auto outline = [&](const json &q, ImU32 col, float th) {
-			ImVec2 prev;
-			for (int i = 0; i <= 64; i++) {
-				double t = 2 * PI * i / 64, cth = std::cos (t), sth = std::sin (t);
-				double a = Num (q, "width") / 2, bu = Num (q, "upper"), bl = Num (q, "lower"), ra = Num (q, "raise"), n = Num (q, "exponent", 2), nl = q.value ("flatBottom", false) ? 12.0 : n;
-				double nn = sth >= 0 ? n : nl;
-				double x = a * (cth < 0 ? -1 : 1) * std::pow (std::fabs (cth), 2.0 / nn);
-				double y = ra + (sth >= 0 ? bu * std::pow (std::fabs (sth), 2.0 / n) : -bl * std::pow (std::fabs (sth), 2.0 / nl));
-				ImVec2 pt = At (c, x, y);
-				if (i) dl->AddLine (prev, pt, col, th);
-				prev = pt;
-			}
-		};
-		int n = (int)P["sections"].size ();
-		if (s.sec > 0) outline (P["sections"][s.sec - 1], ui::Col32 (ui::TEXT, 0.25f), 1);
-		if (s.sec + 1 < n) outline (P["sections"][s.sec + 1], ui::Col32 (ui::TEXT, 0.25f), 1);
-		outline (sec, ui::Col32 (ui::ACCENT), 2.5f);
-		char t[64];
-		snprintf (t, sizeof (t), "%.2f x %.2f m", Num (sec, "width"), Num (sec, "upper") + Num (sec, "lower"));
-		dl->AddText (ImVec2(p0.x + ui::Px (8), p0.y + ui::Px (6)), ui::Col32 (ui::TEXT_DIM), t);
-		bool fit = (s.sec == 0 && P["aft"].value ("end", std::string ()) == "ring") || (s.sec == n - 1 && P["fwd"].value ("end", std::string ()) == "ring");
-		std::vector<std::pair<int, ImVec2>> hs;
-		std::vector<std::pair<ImVec2, ImVec2>> ax;
-		if (!fit) {
-			for (int hh : { (int)H_SIDE, (int)H_TOP, (int)H_BOTTOM, (int)H_CORNER }) {
-				if (hh == H_CORNER && !stages::Full () && !s.more) continue;
-				Vec3 pos, A, B;
-				if (!HandleAt ("loft", P, s.sec, hh, pos, A, B)) continue;
-				hs.push_back ({ hh, At (c, pos[0], pos[1]) });
-				float l = (float)std::hypot (A[0], A[1]);
-				ax.push_back ({ ImVec2((float)(A[0] / l), (float)(-A[1] / l)), ImVec2(0, 0) });
-			}
-		} else dl->AddText (ImVec2(p0.x + ui::Px (8), p1.y - ui::Px (22)), ui::Col32 (ui::TEXT_DIM), "Fitted to a kit diameter: round");
-		CanvasDrag (c, "##seccanvas", hs, ax);
-		ImGui::SetCursorScreenPos (ImVec2(p0.x, p1.y + ui::Px (6)));
-	}
-
-	void PlanformCanvas (json &P)
-	{
-		State &s = S();
-		float w = ImGui::GetContentRegionAvail ().x, h = w * 0.7f;
-		ImVec2 p0 = ImGui::GetCursorScreenPos (), p1 (p0.x + w, p0.y + h);
-		ImDrawList *dl = ImGui::GetWindowDrawList ();
-		dl->AddRectFilled (p0, p1, ui::Col32 (ui::RAISED, 0.7f), ui::Px (8));
-		// stations (x span, z chord: forward up on the canvas)
-		struct St { double x, zle, c; };
-		std::vector<St> st{ { 0, Num (P, "rootChord") / 2, Num (P, "rootChord") } };
-		for (const json &q : P["panels"]) {
-			const St &a = st.back ();
-			double b = Num (q, "span");
-			st.push_back ({ a.x + b, a.zle - b * std::tan (Num (q, "sweep") * PI / 180), Num (q, "tipChord") });
-		}
-		double xmax = st.back ().x, zmin = 1e30, zmax = -1e30;
-		for (const St &q : st) zmin = std::min (zmin, q.zle - q.c), zmax = std::max (zmax, q.zle);
-		Canvas c;
-		c.s = (float)std::min ((w - ui::Px (40)) / std::max (xmax, 0.1), (h - ui::Px (40)) / std::max (zmax - zmin, 0.1));
-		c.o = ImVec2(p0.x + ui::Px (20), p0.y + ui::Px (20) + (float)(zmax * c.s)), c.p0 = p0, c.p1 = p1;
-		for (size_t k = 0; k + 1 < st.size (); k++) {
-			const St &a = st[k], &b = st[k + 1];
-			ImVec2 pts[4] = { At (c, a.x, a.zle), At (c, b.x, b.zle), At (c, b.x, b.zle - b.c), At (c, a.x, a.zle - a.c) };
-			bool sel = (int)k == s.sec;
-			dl->AddConvexPolyFilled (pts, 4, ui::Col32 (ui::ACCENT, sel ? 0.25f : 0.08f));
-			dl->AddPolyline (pts, 4, ui::Col32 (sel ? ui::ACCENT : ui::TEXT_DIM), ImDrawFlags_Closed, sel ? 2.5f : 1.2f);
-		}
-		// the control surfaces
-		double span = xmax;
-		for (const json &q : P["controls"]) {
-			double f = Num (q, "from") * span, t = Num (q, "to") * span, ch = Num (q, "chord");
-			auto te = [&](double x, double frac) {
-				size_t k = 1;
-				while (k + 1 < st.size () && x > st[k].x) k++;
-				const St &a = st[k - 1], &b = st[k];
-				double u = (x - a.x) / std::max (1e-9, b.x - a.x);
-				double zle = a.zle + (b.zle - a.zle) * u, cc = a.c + (b.c - a.c) * u;
-				return At (c, x, zle - cc * frac);
-			};
-			ImVec2 pts[4] = { te (f, 1 - ch), te (t, 1 - ch), te (t, 1), te (f, 1) };
-			dl->AddConvexPolyFilled (pts, 4, ui::Col32 (ui::CAUTION, 0.3f));
-		}
-		std::vector<std::pair<int, ImVec2>> hs;
-		std::vector<std::pair<ImVec2, ImVec2>> ax;
-		int k = std::max (0, std::min (s.sec, (int)st.size () - 2));
-		hs.push_back ({ H_TIP_LE, At (c, st[k + 1].x, st[k + 1].zle) }); ax.push_back ({ ImVec2(1, 0), ImVec2(0, -1) });
-		hs.push_back ({ H_TIP_TE, At (c, st[k + 1].x, st[k + 1].zle - st[k + 1].c) }); ax.push_back ({ ImVec2(0, 1), ImVec2(0, 0) });
-		hs.push_back ({ H_ROOT_TE, At (c, 0, st[0].zle - st[0].c) }); ax.push_back ({ ImVec2(0, 1), ImVec2(0, 0) });
-		char t[96];
-		snprintf (t, sizeof (t), "span %.2f m", xmax);
-		dl->AddText (ImVec2(p0.x + ui::Px (8), p1.y - ui::Px (22)), ui::Col32 (ui::TEXT_DIM), t);
-		CanvasDrag (c, "##plancanvas", hs, ax);
-		ImGui::SetCursorScreenPos (ImVec2(p0.x, p1.y + ui::Px (6)));
-	}
 
 	// ---- the tabs ------------------------------------------------------------------------------
 
@@ -397,7 +245,6 @@ namespace {
 		if (ui::SecondaryButton ("Delete", ImVec2(bw, 0))) { json p = P; if (DeleteSection (p, s.sec)) { Apply (p); s.sec = std::max (0, s.sec - 1); } else { H().status = "An end section stays: change the end instead", H().statusError = true; } }
 		uianchor::SetItem ("shape.sec.delete");
 		ImGui::Dummy (ImVec2(0, ui::Px (4)));
-		SectionCanvas (P);
 		json &sec = P["sections"][s.sec];
 		bool apply = false;
 		apply |= Field ("Station along the spine [m]", sec, "at", 0.01, -1e3, 1e3, "%.2f m");
@@ -466,7 +313,6 @@ namespace {
 		State &s = S();
 		int np = (int)P["panels"].size ();
 		s.sec = std::max (0, std::min (s.sec, np - 1));
-		PlanformCanvas (P);
 		bool apply = false;
 		apply |= Field ("Root chord [m]", P, "rootChord", 0.01, 0.05, 100, "%.2f m");
 		if (np > 1) {
@@ -560,6 +406,46 @@ void DrawPanel ()
 	static const std::map<std::string, const char *> titles = { { "loft", "Fuselage" }, { "panel", "Wing or tail" }, { "revolution", "Body of revolution" }, { "fairing", "Fairing" }, { "plate", "Plate or beam" } };
 	ImGui::TextUnformatted (titles.count (kind) ? titles.at (kind) : "Shape");
 	ui::PopFont ();
+	{ // what it is made of
+		std::string what = kind == "loft" && P.contains ("sections") ? std::to_string (P["sections"].size ()) + " sections"
+			: kind == "panel" && P.contains ("panels") ? std::to_string (P["panels"].size ()) + (P["panels"].size () == 1 ? " panel" : " panels") : std::string ();
+		if (kind == "panel" && P.value ("hand", std::string ()) == "left") what += ", left hand";
+		ui::TextDim ("%s%s%zu hulls", what.c_str (), what.empty () ? "" : "  \xc2\xb7  ", p->hulls.size ());
+	}
+	partsaero::Balance b = partsaero::Check (d);
+	{ // [panes19] the checks kept in view (design 19, 7.5): the part's mass, volume and tank, the ship's balance
+		auto t = [](double kg) { char x[32]; if (kg >= 1000) snprintf (x, sizeof (x), "%.2f t", kg / 1000); else snprintf (x, sizeof (x), "%.0f kg", kg); return std::string (x); };
+		json applied = vdef::DataOf (d, *p).extra.value ("kit", json::object ()).value ("params", json::object ());
+		double vol = kit::ShapeVolumeBetween (kind, applied, -1e6, 1e6), tank = kit::ShapeTankMass (d, Cat (), s.part);
+		char v[32];
+		if (vol > 0) snprintf (v, sizeof (v), "%.1f m\xc2\xb3", vol); else snprintf (v, sizeof (v), "-");
+		// (the balance margin, as a share of the mean chord, coloured by its state; in words below)
+		std::string bal = !b.valid ? std::string ("-") : (b.share < 0 ? "-" : "") + std::to_string ((int)std::lround (std::fabs (b.share) * 100)) + " %";
+		ImGui::Dummy (ImVec2(0, ui::Px (2)));
+		if (ImGui::BeginTable ("##shchecks", 4, ImGuiTableFlags_SizingStretchSame)) {
+			const char *lab[4] = { "Mass", "Volume", "Tank", "Balance" };
+			std::string val[4] = { t (p->mass), v, tank > 0 ? t (tank) : std::string ("none"), bal };
+			ImGui::TableNextRow ();
+			for (int i = 0; i < 4; i++) {
+				ImGui::TableNextColumn ();
+				ui::PushFont (ui::GetFonts ().medium, ui::SIZE_SMALL - 1.5f);
+				ui::TextDim ("%s", lab[i]);
+				ui::PopFont ();
+			}
+			ImGui::TableNextRow ();
+			for (int i = 0; i < 4; i++) {
+				ImGui::TableNextColumn ();
+				ui::PushFont (ui::GetFonts ().mono, ui::SIZE_SMALL);
+				ui::Colour c = i < 3 || !b.valid ? ui::TEXT : b.state == "balanced" ? ui::SUCCESS : b.state == "marginal" ? ui::CAUTION : ui::WARNING;
+				ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (c));
+				ImGui::TextUnformatted (val[i].c_str ());
+				ImGui::PopStyleColor ();
+				ui::PopFont ();
+			}
+			ImGui::EndTable ();
+		}
+		uianchor::SetItem ("shape.checks");
+	}
 	if (ui::PrimaryButton (ICON_LC_CHECK "  Done shaping", ImVec2(-FLT_MIN, 0))) {
 		std::string id = s.part;
 		Leave ();
@@ -567,11 +453,8 @@ void DrawPanel ()
 		return;
 	}
 	uianchor::SetItem ("shape.done");
-	ui::TextDim ("%.0f kg, %zu hulls, %s%s", p->mass, p->hulls.size (), p->mesh.c_str (),
-		kind == "panel" && P.value ("hand", std::string ()) == "left" ? ", left hand" : "");
-	// the ship's balance ("From the parts"), with its button
+	// the ship's balance ("From the parts") in words, with its button
 	{
-		partsaero::Balance b = partsaero::Check (d);
 		if (b.valid) {
 			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (b.state == "balanced" ? ui::ACCENT : b.state == "marginal" ? ui::CAUTION : ui::WARNING));
 			ImGui::PushTextWrapPos (0);

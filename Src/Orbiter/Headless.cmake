@@ -264,6 +264,7 @@ list(APPEND creator_src
 	Creator/PartsBalance.cpp
 	Creator/ShapeEdit.cpp
 	Creator/ShapeEditUI.cpp
+	Creator/ShapePanes.cpp # [panes19]
 	# [flights] the Flights workbench (design 5, M8)
 	Creator/FlightsModel.cpp
 	Creator/FlightsUI.cpp

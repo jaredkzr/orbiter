@@ -22,6 +22,8 @@
 //   handles, gives the panels' numbers, the section and the control
 //   surfaces.
 // - Others: their numbers.
+// [panes19] Design 19 (task 4.1): the shape is drawn in four flat panes (Side, Top, Front, Section;
+// ShapePanes.h) instead of on the 3D view, with the handles there; the panel is the numbers column.
 // While a handle or a number is dragged only the outlines follow; on
 // release the shape is made again (mesh, hulls, mass, figures, checks,
 // aerodynamics) and the ship respawned: one undo step. Edits apply to the
@@ -38,7 +40,6 @@
 #include "imgui.h"
 
 namespace creator {
-	struct View;
 namespace shapeedit {
 
 	using json = vdef::json;
@@ -52,12 +53,14 @@ namespace shapeedit {
 		bool placing = false;      // "Place a node": the next click on the shape
 		json live;                 // the parameters as edited (a drag, a number) before they are applied
 		bool liveValid = false;
-		// a handle being dragged (view or panel)
+		// a handle being dragged ([panes19] in a pane)
 		int handle = -1;           // Handle
-		bool inPanel = false;
+		int pane = -1;             // [panes19] the pane it is dragged in (panes::Pane; -1 none)
 		ImVec2 mouse0{}, dirA{}, dirB{};
 		float ppmA = 1, ppmB = 1;  // pixels per metre along the axes
 		json start;                // the parameters when the drag began
+		json selPoints = json::array (); // [panes19] the selected points of the section (Task 4.2)
+		float softRadius = 5.0f;   // [panes19] soft select's reach along the spine [m] (Task 4.2)
 	};
 	State &S ();
 	enum Handle { H_SIDE, H_TOP, H_BOTTOM, H_CORNER, H_ALONG, H_RAISE, H_TIP_LE, H_TIP_TE, H_ROOT_TE, H_COUNT };
@@ -73,10 +76,16 @@ namespace shapeedit {
 	/// Apply parameters to the shape and the parts of its symmetry: one undo step. False: Status says why
 	bool Apply (const json &params);
 
-	/// The view: outlines, handles, a handle's drag (each frame, from Build's view marks)
-	void DrawView (const View &v, const Vector &cg, ImDrawList *dl, bool overView, const ImVec2 &mp);
-	/// A click in the view: a handle grabbed, or a node placed (true: taken)
+	/// A click in the 3D view ([panes19] Shape mode's preview corner): a node placed while "Place a node" waits
+	/// (true: taken). The outlines and handles are drawn in the flat panes (ShapePanes.h)
 	bool ViewClick (const ImVec2 &mp);
+	/// [panes19] A handle shown at the level (Guided: width, height, length and the planform's corners)
+	bool Shown (int handle);
+	/// [panes19] A loft's section fitted to a kit ring (an end "ring": only its station and raise move)
+	bool Fitted (const json &params, int sec);
+	/// [panes19] A wing's panels' outlines in its frame: per panel the leading root, leading tip, trailing tip
+	/// and trailing root corners (its hand's side)
+	std::vector<std::vector<Vec3>> PanelLoops (const json &params);
 	/// Keys (Esc: done shaping; Delete: the selected section); true if taken
 	bool Keys ();
 	/// The right panel (ShapeEditUI.cpp)

@@ -1,8 +1,8 @@
 # [shape-edit] Creator mode's shape editing (Src/Orbiter/Creator/ShapeEdit.h, design 5 M4b), from the
 # launchpad: a new ship "from parts" on the pad, a fuselage (the tube shape) placed by one click, opened
-# in shape editing; a section split into the middle of it, its width handle dragged out in the panel's
-# drawing: the fuselage's mass and hulls change (made again on release, the ship respawned); undo puts
-# them back; Done shaping goes back to the assembly.
+# in shape editing; a section split into the middle of it, its width handle dragged out in the Section
+# pane ([panes19]; was the panel's drawing): the fuselage's mass and hulls change (made again on release,
+# the ship respawned); undo puts them back; Done shaping goes back to the assembly.
 
 timeout 60
 waitfor @creator.new
@@ -46,8 +46,9 @@ wait 10
 click @shape.sec.split
 wait 90
 lua m0 = ship ():get_mass (); h0 = ship ():get_collisionhullcount ()
-# its width dragged out in the panel's drawing
-drag @shape.canvas.side @shape.canvas.side+70,0 30
+# its width dragged out ([panes19] in the Section pane: +x, the ship's right, is to the left there; was the
+# panel's drawing)
+drag @shape.handle.section.side @shape.handle.section.side+-70,0 30
 wait 90
 lua local m1, h1 = ship ():get_mass (), ship ():get_collisionhullcount (); check ("drag: mass", m1 > m0 * 1.01, string.format ("mass %.1f kg, was %.1f kg", m1, m0)); check ("drag: hulls", h1 ~= h0, string.format ("%d hulls, were %d", h1, h0)); m1x = m1
 # undo: as it was before the drag

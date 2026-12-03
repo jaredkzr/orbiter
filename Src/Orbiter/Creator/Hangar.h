@@ -109,6 +109,13 @@ namespace creator {
 		/// the selection (or the ship)
 		void NoteRemoval (const std::vector<std::string> &parts);
 		bool frameNext = false;    // [fix1] (NoteRemoval: frame at the next KeepInView)
+		/// [panes19] Shape mode's 3D preview: the whole ship framed in viewRect from where the camera looks
+		/// now (its pivot moved off the ship so the ship's centre is seen at the rectangle's centre)
+		void FramePreview ();
+		/// [panes19] The Assemble camera (pivot, distance) kept on entering Shape mode, back on leaving it
+		void KeepCamera ();
+		void RestoreCamera ();
+		struct { bool on = false; Vector pivot; double dist = 0; std::string cls; } keptCam;
 	};
 	Hangar &H ();
 	/// [camera19] The camera's eye is not inside any part's collision hull

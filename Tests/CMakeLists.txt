@@ -252,6 +252,14 @@ target_link_libraries(Creator.Gizmo Catch2::Catch2WithMain imgui)
 set_target_properties(Creator.Gizmo PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME Creator.Gizmo COMMAND $<TARGET_FILE:Creator.Gizmo>)
 set_tests_properties(Creator.Gizmo PROPERTIES TIMEOUT 60)
+# [panes19] Shape mode's flat panes: the orthographic projection's pure maths (Src/Orbiter/Creator/ShapePanes.h,
+# design 19, 7.1)
+add_executable(Creator.ShapePanes Creator.ShapePanes.cpp)
+target_include_directories(Creator.ShapePanes PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(Creator.ShapePanes Catch2::Catch2WithMain imgui)
+set_target_properties(Creator.ShapePanes PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Creator.ShapePanes COMMAND $<TARGET_FILE:Creator.ShapePanes>)
+set_tests_properties(Creator.ShapePanes PROPERTIES TIMEOUT 60)
 
 # ... and a command-line tool for them (check, fmt, mass, hash)
 add_executable(VesselDefTool ${CMAKE_SOURCE_DIR}/Utils/VesselDefTool/VesselDefTool.cpp
@@ -1333,6 +1341,17 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.ShapeEdit PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeEdit.input")
+		# [panes19] design 19, 7.1: Shape mode's four flat panes - drawn, wheel zoom with the shared scale (Section's
+		# own zoom, joined by its link), F fits, a handle dragged in the Section pane, undo, Esc back to Assemble
+		add_test(
+			NAME "Creator.ShapePanes19"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=ShapePanes19 -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.ShapePanes19 PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapePanes.input")
 		# [camera19] design 19, 6.2: the camera never loses the ship - after a delete, an undo and an axes
 		# switch the ship is in the view; 40 wheel notches in stop with the eye outside the hull
 		add_test(

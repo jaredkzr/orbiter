@@ -17,6 +17,8 @@
 #include "FlightsUI.h" // [flights]
 #include "ViewCube.h" // [layout19]
 #include "Viewport.h" // [layout19]
+#include "ShapeEdit.h" // [panes19]
+#include "ShapePanes.h" // [panes19]
 #include "UiTheme.h"
 #include "UiAnchor.h"
 #include "IconsLucide.h"
@@ -113,6 +115,7 @@ void HangarDlg::Display ()
 	stages::Layout lay;
 	// (made again when the rail changes the workbench in this frame: the new one's panels drawn in their
 	// own places at once - drawn a frame in the old one's places, a click aimed at them missed)
+	bool shaping = false; // [panes19]
 	auto layout = [&]() {
 		bench = stages::GetBench ();
 		viewBench = bench != stages::COCKPIT && bench != stages::FLIGHTS;
@@ -126,26 +129,32 @@ void HangarDlg::Display ()
 		if (bench == stages::BUILD) build::ViewSpan (lay, x0, x1);
 		float gh = guideui::Height ();
 		h.viewRect = ImVec4(x0, top + slimH + m, x1, ds.y - m - chkH - m - (gh > 0 ? gh + m : 0));
+		// [panes19] Shape mode: the flat panes take the screen under the top bar; the 3D view is the preview
+		// corner under the numbers column (the rail, the slim bar, the checks and the guide make way)
+		shaping = bench == stages::BUILD && shapeedit::Active ();
+		if (shaping) panes::Layout (ds, top, m), h.viewRect = panes::PreviewRect ();
 	};
 	layout ();
 	if (h.keepInView > 0 && !h.respawn && --h.keepInView == 0) h.KeepInView (); // [camera19] (after a respawn, an axes switch)
 	Shortcuts ();
-	ViewInput ();
+	if (shaping != (stages::GetBench () == stages::BUILD && shapeedit::Active ())) layout (); // [panes19] (E, Esc: in or out of Shape mode)
+	if (shaping) overView = false; // [panes19] (the panes take the mouse; the preview corner only shows the ship)
+	else ViewInput ();
 	DrawView ();
-	if (viewBench) { // [layout19] the view cube, top right of the view
+	if (viewBench && !shaping) { // [layout19] the view cube, top right of the view
 		Vessel *ship = Ship ();
 		View v;
 		if (ship && v.Begin (ship)) viewcube::Draw (v, ImGui::GetBackgroundDrawList ());
 	}
 	DrawTopBar ();
 	// [stages] the rail; the workbench's panels (Systems: v1's outliner and inspector)
-	stages::DrawRail (lay);
+	if (!shaping) stages::DrawRail (lay);
 	if (stages::GetBench () != bench) layout (); // [layout19]
 	if (stages::GetBench () == stages::SYSTEMS) { DrawOutliner (); DrawInspector (); }
 	else stages::DrawBench (lay);
-	if (viewBench) DrawSlimBar (); // [cockpit] (its bench covers the view); [impl16] (the Flights report's header under them); [layout19] (was: the figures, hold and view cards)
-	DrawChecks ();
-	guideui::Draw (lay); // [guided] the guide card (Guided level)
+	if (viewBench && !shaping) DrawSlimBar (); // [cockpit] (its bench covers the view); [impl16] (the Flights report's header under them); [layout19] (was: the figures, hold and view cards)
+	if (!shaping) DrawChecks (); // [panes19] (Shape mode: the part's checks in its numbers column)
+	if (!shaping) guideui::Draw (lay); // [guided] the guide card (Guided level)
 	if (flyOpen) DrawFly ();
 	kit::DrawOffer (ds); // [catalogue]
 	if (h.draftOffer) DrawDraftOffer (); // [impl17]
@@ -171,7 +180,7 @@ void HangarDlg::Shortcuts ()
 		else if (h.confirmLeave) h.confirmLeave = false;
 		else h.sel = Selection ();
 	}
-	if (!io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_F, false)) h.FrameSelection (); // [camera19] (was FrameShip: the 3/4 view of the ship)
+	if (!io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_F, false) && !(stages::GetBench () == stages::BUILD && shapeedit::Active ())) h.FrameSelection (); // [camera19] (was FrameShip: the 3/4 view of the ship); [panes19] (Shape mode: F fits a pane)
 }
 
 // ---- the bar along the top ------------------------------------------------------

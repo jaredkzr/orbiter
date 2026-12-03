@@ -1,0 +1,95 @@
+# [panes19] Shape mode's four flat panes (Src/Orbiter/Creator/ShapePanes.h, design 19, 7.1; task 4.1), from the
+# launchpad: a new ship from parts on the pad, a fuselage placed and opened in Shape mode:
+# - the four panes are drawn (Side, Top, Front, Section), Side, Top and Front at one scale;
+# - three wheel notches in Side zoom it in, Top and Front follow (shared scale), Section keeps its own zoom;
+# - F over Side fits the part again; Section's link joins it to the shared scale, and it follows a zoom in Front;
+# - the Section pane's width handle dragged out: the fuselage's mass grows (made again on release); undo;
+# - Esc: back in Assemble, no panes, the fuselage still selected.
+
+timeout 90
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text ShapePanes19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+waitfor @build.tab.parts
+wait 60
+click @build.cat.Shapes
+wait 5
+click @build.tile.Shapes/loft
+wait 10
+click @build.drop
+wait 90
+lua function ship () return vessel.get_focusinterface () end
+lua check ("no panes in Assemble", creator.shape_panes () == 0, tostring (creator.shape_panes ()))
+click @build.tab.assembly
+wait 5
+click @build.tree.loft
+wait 10
+click @build.part.editshape
+waitfor @shape.done
+wait 20
+lua check ("four panes", creator.shape_panes () == 4, tostring (creator.shape_panes ()))
+lua s0, t0, f0, c0 = creator.pane_ppm ("side"), creator.pane_ppm ("top"), creator.pane_ppm ("front"), creator.pane_ppm ("section")
+lua check ("one scale for Side, Top, Front", math.abs (s0 - t0) < 1e-3 * s0 and math.abs (s0 - f0) < 1e-3 * s0, string.format ("side %.2f top %.2f front %.2f px/m", s0, t0, f0))
+# three notches in over Side
+move @shape.pane.side
+wait 5
+wheel 1
+wait 2
+wheel 1
+wait 2
+wheel 1
+wait 5
+lua s1, t1, f1, c1 = creator.pane_ppm ("side"), creator.pane_ppm ("top"), creator.pane_ppm ("front"), creator.pane_ppm ("section")
+lua check ("Side zoomed in", s1 > s0 * 1.5, string.format ("side %.2f px/m, was %.2f", s1, s0))
+lua check ("Top's matches", math.abs (t1 - s1) < 1e-3 * s1, string.format ("top %.2f side %.2f px/m", t1, s1))
+lua check ("Front's matches", math.abs (f1 - s1) < 1e-3 * s1, string.format ("front %.2f side %.2f px/m", f1, s1))
+lua check ("Section's own zoom", math.abs (c1 - c0) < 1e-3 * c0, string.format ("section %.2f px/m, was %.2f", c1, c0))
+# F over Side: the part fitted again
+key F
+wait 5
+lua local s2 = creator.pane_ppm ("side"); check ("F fits the part", math.abs (s2 - s0) < 0.01 * s0, string.format ("side %.2f px/m, fitted %.2f", s2, s0))
+# Section joined to the shared scale: it follows a zoom in Front
+click @shape.pane.section.shared
+wait 5
+lua local c2, s2 = creator.pane_ppm ("section"), creator.pane_ppm ("side"); check ("Section joined", math.abs (c2 - s2) < 1e-3 * s2, string.format ("section %.2f side %.2f px/m", c2, s2))
+move @shape.pane.front
+wait 5
+wheel -1
+wait 5
+lua local c3, s3 = creator.pane_ppm ("section"), creator.pane_ppm ("side"); check ("Section follows", math.abs (c3 - s3) < 1e-3 * s3 and s3 < s0, string.format ("section %.2f side %.2f px/m", c3, s3))
+click @shape.pane.section.shared
+wait 5
+key F
+wait 5
+# (Guided: every handle) a section split into the middle of the tube (its ends are fitted rings), selected
+click @shape.more
+wait 10
+click @shape.sec.split
+wait 90
+lua m0 = ship ():get_mass ()
+# its width handle in the Section pane dragged out (+x, the ship's right, is to the left there)
+drag @shape.handle.section.side @shape.handle.section.side+-60,0 30
+wait 90
+lua local m1 = ship ():get_mass (); check ("drag in Section: mass", m1 > m0 * 1.01, string.format ("mass %.1f kg, was %.1f kg", m1, m0))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua local m2 = ship ():get_mass (); check ("undo", math.abs (m2 - m0) < 0.01 * m0, string.format ("mass %.1f kg after undo, was %.1f kg", m2, m0))
+# Esc: back in Assemble with the same selection
+key Escape
+wait 10
+lua check ("Esc: no panes", creator.shape_panes () == 0, tostring (creator.shape_panes ()))
+lua check ("Esc: the fuselage selected", creator.selected () == "loft", creator.selected ())
+exit

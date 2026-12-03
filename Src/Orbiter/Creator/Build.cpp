@@ -248,6 +248,7 @@ namespace {
 	void DrawViewMarks (const stages::Layout &)
 	{
 		placeInfo = PlaceInfo ();
+		if (shapeedit::Active ()) return; // [panes19] (Shape mode: the flat panes; the preview corner shows the ship bare)
 		State &s = S();
 		Hangar &h = H();
 		Vessel *ship = Ship ();
@@ -279,7 +280,6 @@ namespace {
 				if (const vdef::Part *p = d.FindPart (id)) HullWire (v, dl, d, *p, cg, ui::Col32 (ui::ACCENT, id == sid ? 0.55f : 0.3f), 1.0f);
 		if (!s.inHand && !shapeedit::Active ()) DrawGizmo (v, cg, dl, overView, mp); // [gizmo19]
 
-		if (shapeedit::Active ()) shapeedit::DrawView (v, cg, dl, overView, mp); // [shape-edit] (outlines, handles, a drag)
 		// the part in hand: where it would go, its ghost; [r19] every free node it fits drawn, the one it snaps to
 		// lit; off them the fallback's ghost and a dashed line to its node (design 19, 6.3)
 		if (s.inHand) {

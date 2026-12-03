@@ -22,6 +22,8 @@
 #include "Vessel.h"
 #include "Body.h" // [gizmo19] (ship_axis)
 #include "GenericVessel.h" // [B1] (ship_def)
+#include "ShapeEdit.h" // [panes19]
+#include "ShapePanes.h" // [panes19]
 #include "UiTheme.h"
 #include "IconsLucide.h"
 #include "UiAnchor.h"
@@ -901,6 +903,7 @@ void Hangar::NoteRemoval (const std::vector<std::string> &parts)
 
 void Hangar::KeepInView ()
 {
+	if (stages::GetBench () == stages::BUILD && shapeedit::Active ()) { panes::FramePreviewSoon (); return; } // [panes19] (the preview corner)
 	if (frameNext) {
 		frameNext = false;
 		FrameSelection ();
@@ -912,6 +915,45 @@ void Hangar::KeepInView ()
 		FrameSelection ();
 		printf ("Creator: camera: the ship was out of view, framed again\n");
 	}
+}
+
+void Hangar::FramePreview ()
+{
+	Vessel *ship = Ship ();
+	View v;
+	Vector c;
+	double r;
+	if (!ship || !g_camera || !v.Begin (ship) || !Orbited (c, r, true)) return;
+	g_camera->SetPivot (c - V(Cg ()));
+	ImVec4 vr = ViewRect ();
+	double span = std::max (10.0f, std::min (vr.z - vr.x, vr.w - vr.y));
+	double d = 2.0 * r * v.f / (0.85 * span);
+	g_camera->SetDistance (d / std::max (1e-3, ship->Size ()));
+	// (the pivot moved so the ship's centre, at the pivot's depth, is seen at the rectangle's centre)
+	View v2;
+	if (!v2.Begin (ship)) return;
+	double mpp = d / std::max (1.0, v2.f);
+	Vector dc (((vr.x + vr.z) * 0.5 - v2.c.x) * mpp, -((vr.y + vr.w) * 0.5 - v2.c.y) * mpp, 0.0);
+	PanView (tmul (v2.vrot, mul (v2.crot, dc)) * -1.0);
+}
+
+void Hangar::KeepCamera ()
+{
+	keptCam.on = false;
+	if (!g_camera || !Ship ()) return;
+	keptCam.pivot = g_camera->Pivot (), keptCam.dist = oapiCameraTargetDist (), keptCam.cls = cls;
+	keptCam.on = true;
+}
+
+void Hangar::RestoreCamera ()
+{
+	Vessel *ship = Ship ();
+	if (keptCam.on && g_camera && ship && keptCam.cls == cls) {
+		g_camera->SetPivot (keptCam.pivot);
+		g_camera->SetDistance (keptCam.dist / std::max (1e-3, ship->Size ()));
+		keepInView = 3; // (the ship may have changed: in the view again)
+	}
+	keptCam.on = false;
 }
 
 void CameraZoom (const ImVec2 &mp, double notches)
@@ -1102,6 +1144,11 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		return true;
 	}
 	if (!strcmp (name, "xray")) { *value = build::XRay () ? 1 : 0; return true; }
+	if (!strcmp (name, "shape_panes")) { *value = panes::Drawn (); return true; } // [panes19] (the panes drawn in the last frame)
+	if (!strncmp (name, "pane_ppm:", 9)) { // [panes19] a pane's pixels per metre (side, top, front, section)
+		for (int i = 0; i < panes::COUNT; i++) if (!strcmp (name + 9, panes::NAMES[i])) { *value = panes::Of ((panes::Pane)i).ppm; return true; }
+		return false;
+	}
 	if (!strcmp (name, "eye_outside_hull")) { *value = EyeOutsideHull () ? 1 : 0; return true; }
 	return false;
 }
