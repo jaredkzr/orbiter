@@ -22,6 +22,7 @@
 #include "Creator/Tech.h"
 #include "Creator/Calc.h"
 #include "Creator/Model.h" // [r19] (task 8.2: the speeds read-out in the figures)
+#include "Creator/StageModel.h" // [r19] (task 6.5: the stack's preview)
 #include "ConvexGeometry.h"
 #include "ShapeGen.h"
 #include "VesselDefStack.h"
@@ -775,6 +776,69 @@ TEST_CASE ("[r19] the calibration stack is what the builder makes", "[r19][calib
 		if (diff.size () > 3000) diff = diff.substr (0, 3000) + " ...";
 		INFO ("the builder's against the committed file (JSON patch): " << diff);
 		CHECK (a == b);
+	}
+}
+
+// [r19] (task 6.5) a stack a player builds from parts in the hangar draws there: a pod and a hydrogen engine as the
+// ship, its engine fed from a shaped external tank docked under it (Fill the tanks offers the member's: a crossfeed),
+// two shaped boosters on the tank. The hangar holds the stack's preview as the ship: Orbiter makes it (no error) and
+// every part with a mesh, the ship's and each member's, has its mesh in it
+TEST_CASE ("[r19] a stack built from parts in the hangar draws", "[r19][calib]")
+{
+	vdef::VesselDef et = CalibET (), srb = CalibSRB ();
+	et.className = "Stack65/ET", srb.className = "Stack65/SRB";
+	Save (et);
+	Save (srb);
+	vdef::VesselDef d;
+	d.className = "Stack65";
+	tech::Set (d, tech::REAL);
+	const std::string pod = Add (d, { "Stock/pod", "20", "", "pod" }, kit::Attach ());
+	Add (d, { "Stock/engine_h2_vac", "20", "", "engine" }, OnNode (pod, "aft"));
+	d.docks.push_back (JointDock ("tank", Vec3{ 0, -1.2, 1.0 }, Vec3{ 0, -1, 0 }, Vec3{ 0, 0, 1 }));
+	d.extra["stack"] = json{
+		{ "members", json::array ({ json{ { "id", "et" }, { "class", "Stack65/ET" } },
+			json{ { "id", "srb_l" }, { "class", "Stack65/SRB" } },
+			json{ { "id", "srb_r" }, { "class", "Stack65/SRB" }, { "mirror", true } } }) },
+		{ "joints", json::array ({ json{ { "id", "etsep" }, { "a", "ship:tank" }, { "b", "et:orbiter" }, { "push", 1 } },
+			json{ { "id", "srbl" }, { "a", "et:left" }, { "b", "srb_l:side" }, { "push", 3 } },
+			json{ { "id", "srbr" }, { "a", "et:right" }, { "b", "srb_r:side" }, { "push", 3 } } }) } };
+	Save (d);
+	REQUIRE (kit::FeedEngines (d, Cat (), { { "et", &et } }) >= 1);
+	bool crossfed = false;
+	for (const vdef::Thruster &t : d.thrusters) if (t.part == "engine" && t.tank == "et/" + et.tanks[0].id) crossfed = true;
+	REQUIRE (crossfed);
+	for (const vdef::VesselDef *v : { &d, &et, &srb }) {
+		INFO (v->className);
+		std::vector<vdef::Finding> f;
+		vdef::Validate (*v, f);
+		for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+	}
+	stages::Model m = stages::Build (d, { { "et", &et }, { "srb_l", &srb }, { "srb_r", &srb } });
+	for (const auto &x : m.problems) FAIL_CHECK (x);
+	REQUIRE (m.pieces.size () == 4);
+	for (bool pad : { false, true }) {
+		INFO ((pad ? "on the pad" : "on the ground"));
+		const vdef::VesselDef p = stages::Preview (m, [](const std::string &mb, const std::string &mesh) { return mb + "/" + mesh; }, pad);
+		std::vector<vdef::Finding> f;
+		vdef::Validate (p, f);
+		for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK ("the preview: " << vdef::ToString (x)); // (Orbiter refuses it)
+		size_t n = 0, drawn = 0;
+		for (size_t i = 0; i < m.pieces.size (); i++) {
+			const stages::Piece &P = m.pieces[i];
+			REQUIRE (P.placed);
+			for (const vdef::Part &q : vdef::Resolved (*P.def).parts) {
+				if (q.mesh.empty () && q.mirrorOf.empty ()) continue;
+				n++;
+				const vdef::Part *x = p.FindPart (i == 0 ? q.id : P.id + "_" + q.id);
+				if (x && (!x->mesh.empty () || !x->mirrorOf.empty ())) drawn++;
+				else FAIL_CHECK ("not drawn: " << P.id << ": " << q.id);
+			}
+		}
+		CHECK (n >= 5); // (the pod, the engine, the tank, two boosters)
+		CHECK (drawn == n);
+		// the shaped parts' meshes, as the hangar names a member's (from the ship's folder)
+		CHECK (p.FindPart ("et_tank")->mesh.rfind ("et/gen/", 0) == 0);
+		CHECK (p.FindPart ("srb_r_srb")->mesh.rfind ("srb_r/gen/", 0) == 0);
 	}
 }
 

@@ -359,9 +359,7 @@ void SetOverrides ()
 		vdef::Validate (def, f);
 		if (vdef::HasErrors (f)) {
 			for (const auto &x : f) if (x.level == vdef::Finding::ERROR) { LOGOUT_WARN ("Creator: the stack's preview: %s", vdef::ToString (x).c_str()); break; }
-			def = h.doc.def; // (the ship alone, without its stack: nothing is made)
-			def.extra.erase ("stack");
-			def.extra.erase ("sequence");
+			def = ShipAlone (h.doc.def); // (the ship alone, without its stack: nothing is made)
 		}
 		changed = s.spawnPreview = true;
 	} else if (h.env == PAD) {

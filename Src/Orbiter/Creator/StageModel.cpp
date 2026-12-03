@@ -684,6 +684,33 @@ void AddStandAttachment (VesselDef &def, const vdef::TouchdownSet *lowest)
 	def.attachments.push_back (a);
 }
 
+namespace {
+	// [r19] (task 6.5) a thruster's propellant in a definition made without the stack's members (the preview, the
+	// ship alone): a docked member's tank ("<member>/<tank>", a crossfeed: its "tank" and its "feed") named as
+	// local (member, tank) gives it, or let go ("": no such tank in it). Left as it was, Orbiter refused the
+	// definition ("no member in the stack") and the hangar drew none of the ship's parts
+	using LocalTank = std::function<std::string (const std::string &member, const std::string &tank)>;
+	void LocalTanks (vdef::Thruster &x, const LocalTank &local)
+	{
+		auto name = [&](const std::string &t) {
+			std::string mem, tid;
+			return vdef::SplitMemberTank (t, mem, tid) ? local (mem, tid) : t;
+		};
+		x.tank = name (x.tank);
+		auto f = x.extra.find ("feed");
+		if (f == x.extra.end () || !f->is_array ()) return;
+		json l = json::array ();
+		for (const auto &e : *f) {
+			if (!e.is_string ()) continue;
+			std::string n = name (e.get<std::string> ());
+			if (!n.empty ()) l.push_back (n);
+		}
+		if (l.empty ()) { x.extra.erase (f); return; }
+		*f = l;
+		if (x.tank.empty ()) x.tank = l[0].get<std::string> (); // (the member's tank let go: the next it draws from)
+	}
+}
+
 VesselDef Preview (const Model &m, const MeshNamer &mesh, bool stand)
 {
 	VesselDef d = *m.pieces[0].def;
@@ -747,7 +774,14 @@ VesselDef Preview (const Model &m, const MeshNamer &mesh, bool stand)
 			x.id = pre + t->id;
 			x.part.clear ();
 			x.pos = T.Apply (t->pos), x.dir = T.Dir (t->dir);
-			if (!t->tank.empty ()) x.tank = pre + t->tank;
+			{ // its own tanks as placed here ([r19] task 6.5: its feed too; another member's, "<member>/<tank>", below)
+				std::string a, b;
+				auto own = [&](const std::string &n) { return n.empty () || vdef::SplitMemberTank (n, a, b) ? n : pre + n; };
+				x.tank = own (t->tank);
+				auto f = x.extra.find ("feed");
+				if (f != x.extra.end () && f->is_array ())
+					for (auto &e : *f) if (e.is_string ()) e = own (e.get<std::string> ());
+			}
 			for (auto &e : x.exhausts) { if (e.pos) e.pos = T.Apply (*e.pos); if (e.dir) e.dir = T.Dir (*e.dir); }
 			for (auto &s : x.streams) { if (s.pos) s.pos = T.Apply (*s.pos); if (s.dir) s.dir = T.Dir (*s.dir); }
 			d.thrusters.push_back (x);
@@ -756,6 +790,14 @@ VesselDef Preview (const Model &m, const MeshNamer &mesh, bool stand)
 		size = std::max (size, Len (T.t) + (r.size ? *r.size : 10.0));
 	}
 	d.groups.main = main;
+	// [r19] (task 6.5) a docked member's tank (a crossfeed: the ship's main engines burning the external tank's
+	// propellant) is that member's tank as placed here, "<member>_<tank>"
+	for (auto &x : d.thrusters)
+		LocalTanks (x, [&](const std::string &mem, const std::string &tid) {
+			const std::string n = mem + "_" + tid;
+			const int p = m.PieceOf (mem);
+			return p > 0 && m.pieces[p].placed && d.FindTank (n) ? n : std::string ();
+		});
 	vdef::TouchdownSet low;
 	int lp = -1;
 	if (LowestGear (m, low, lp) && lp > 0) {
@@ -769,6 +811,15 @@ VesselDef Preview (const Model &m, const MeshNamer &mesh, bool stand)
 		if (lp >= 0) AddStandAttachment (d, &low);
 		else AddStandAttachment (d);
 	}
+	return d;
+}
+
+VesselDef ShipAlone (const VesselDef &ship)
+{
+	VesselDef d = ship;
+	d.extra.erase ("stack");
+	d.extra.erase ("sequence");
+	for (auto &x : d.thrusters) LocalTanks (x, [](const std::string &, const std::string &) { return std::string (); }); // (no member is made)
 	return d;
 }
 

@@ -404,3 +404,82 @@ TEST_CASE ("[r19] a crossfed engine burns the member's tank on paper", "[stages]
 	const double M0 = 2000 + 600 + 3000 + 20000, M1 = M0 - 20000, M2 = M1 - 3000;
 	CHECK_THAT (m.burn.dvVac, WithinRel (4400.0 * std::log (M0 / M1) + 4400.0 * std::log (M2 / (M2 - 600)), 1e-6));
 }
+
+// [r19] (task 6.5) the hangar draws a stack's parts. It holds the stack's preview (one definition: every piece's parts
+// in the ship's frame) as the ship, so Orbiter must be able to make it: CalibShuttleStack's main engines burn the
+// tank member's propellant ("et/main", a crossfeed), and the preview, with no members, named a tank it does not have -
+// the definition was refused and the hangar drew no part at all (its node markers only). Every part with a mesh, the
+// root's and each member's, is in the preview with its mesh, and the preview has no error; the ship alone (the
+// preview's fallback) is made too
+namespace {
+	/// the parts of the stack's pieces that have a mesh (or mirror one) and are not drawn by the preview, as
+	/// "<piece>: <part>"; n: how many there are
+	std::vector<std::string> Undrawn (const Model &m, const vdef::VesselDef &p, size_t &n)
+	{
+		std::vector<std::string> out;
+		n = 0;
+		for (size_t i = 0; i < m.pieces.size (); i++) {
+			const Piece &P = m.pieces[i];
+			if (!P.def) { out.push_back (P.id + ": no definition"); continue; }
+			if (!P.placed) { out.push_back (P.id + ": not placed"); continue; }
+			for (const vdef::Part &q : vdef::Resolved (*P.def).parts) {
+				if (q.mesh.empty () && q.mirrorOf.empty ()) continue;
+				n++;
+				const vdef::Part *x = p.FindPart (i == 0 ? q.id : P.id + "_" + q.id);
+				if (!x || (x->mesh.empty () && x->mirrorOf.empty ())) out.push_back (P.id + ": " + q.id);
+			}
+		}
+		return out;
+	}
+	std::vector<std::string> Errors (const vdef::VesselDef &d)
+	{
+		std::vector<vdef::Finding> f;
+		vdef::Validate (d, f);
+		std::vector<std::string> out;
+		for (const auto &x : f) if (x.level == vdef::Finding::ERROR) out.push_back (vdef::ToString (x));
+		return out;
+	}
+}
+
+TEST_CASE ("[r19] the hangar draws every part of CalibShuttleStack", "[stages][r19]")
+{
+	auto load = [](const std::string &cls) {
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/" + cls + "/vessel.def", d, f));
+		return d;
+	};
+	const vdef::VesselDef ship = load ("CalibShuttleStack"), et = load ("CalibShuttleStack/ET"), srb = load ("CalibShuttleStack/SRB");
+	Model m = Build (ship, { { "et", &et }, { "srb_l", &srb }, { "srb_r", &srb } });
+	for (const auto &x : m.problems) FAIL_CHECK (x);
+	REQUIRE (m.pieces.size () == 4);
+	const auto named = [](const std::string &mb, const std::string &mesh) { return mb + "/" + mesh; };
+	for (bool pad : { false, true }) {
+		INFO ((pad ? "on the pad" : "on the ground"));
+		const vdef::VesselDef p = Preview (m, named, pad);
+		for (const std::string &e : Errors (p)) FAIL_CHECK ("the preview: " + e); // (Orbiter refuses a definition with errors)
+		size_t n = 0;
+		for (const std::string &u : Undrawn (m, p, n)) FAIL_CHECK ("not drawn: " + u);
+		size_t drawn = 0;
+		for (const vdef::Part &q : p.parts) if (!q.mesh.empty () || !q.mirrorOf.empty ()) drawn++;
+		CHECK (n == 21 + 1 + 2); // (the orbiter's 21 meshes, the tank's, a booster's each)
+		CHECK (drawn == n);
+		// the main engines burn the tank's propellant in the preview too (the tank member's, as placed)
+		for (const vdef::Thruster &t : p.thrusters) {
+			if (t.part.rfind ("ssme", 0) != 0) continue;
+			INFO (t.id);
+			CHECK (t.tank == "et_main");
+			CHECK (t.extra.value ("feed", vdef::json ()) == vdef::json::array ({ "et_main" }));
+		}
+		REQUIRE (p.FindTank ("et_main"));
+	}
+	// the ship alone (the preview's fallback): made, its own parts drawn; the main engines' crossfeed let go (no member is made)
+	const vdef::VesselDef a = ShipAlone (ship);
+	for (const std::string &e : Errors (a)) FAIL_CHECK ("the ship alone: " + e);
+	CHECK (a.parts.size () == ship.parts.size ());
+	for (const vdef::Thruster &t : a.thrusters) {
+		std::string mem, tid;
+		INFO (t.id);
+		CHECK_FALSE (vdef::SplitMemberTank (t.tank, mem, tid));
+	}
+}

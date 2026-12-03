@@ -137,11 +137,17 @@ namespace stages {
 	/// engines placed in the ship's frame (ids <member>_<id>), standing on the
 	/// stack's lowest touchdown set; the stack and the sequence left out (no
 	/// members are made). The main group: the engines lit at lift-off.
+	/// [r19] (task 6.5) An engine fed from a member's tank ("et/lh2", a crossfeed) burns that tank as
+	/// placed ("et_lh2"); a member not placed: let go.
 	/// mesh(member, name): the name a member's mesh has from the ship's folder.
 	/// stand: a toParent attachment "stand" under the lowest touchdown set
 	/// (the launch stand holds it there).
 	using MeshNamer = std::function<std::string (const std::string &member, const std::string &mesh)>;
 	vdef::VesselDef Preview (const Model &m, const MeshNamer &mesh, bool stand = false);
+	/// [r19] (task 6.5) The ship alone, as the hangar holds it when its stack's preview cannot be made: the
+	/// stack and the sequence left out (no members are made), an engine fed from a member's tank (a crossfeed,
+	/// "et/lh2") let go of it (its feed's next tank, if any), so Orbiter makes it
+	vdef::VesselDef ShipAlone (const vdef::VesselDef &ship);
 	/// The stand's attachment point of a single definition (no stack): its
 	/// lowest touchdown set's middle, pointing out of it
 	void AddStandAttachment (vdef::VesselDef &def, const vdef::TouchdownSet *lowest = nullptr);
