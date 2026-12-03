@@ -96,7 +96,7 @@ namespace {
 		if (fam.is_null () || !pr || !pr->contains ("families") || !(*pr)["families"].is_object ()) return fam;
 		const json &over = (*pr)["families"];
 		if (!over.contains (f) || !over[f].is_object ()) return fam;
-		for (const char *k : { "thrust", "ispVac", "ispSl", "twr" })
+		for (const char *k : { "thrust", "ispVac", "ispSl", "twr", "gimbal" }) // [r19] (task 6.3 fix 1: gimbal, a thruster's range)
 			if (over[f].contains (k)) fam[k] = over[f][k];
 		return fam;
 	}
@@ -130,7 +130,7 @@ json Family (Level level, const kit::Catalogue &cat, const kit::Type &type, cons
 	std::string f = FamilyName (type, entry);
 	const json &over = (*pr)["families"];
 	if (!over.contains (f) || !over[f].is_object ()) return fam;
-	for (const char *k : { "thrust", "ispVac", "ispSl", "twr" })
+	for (const char *k : { "thrust", "ispVac", "ispSl", "twr", "gimbal" }) // [r19] (task 6.3 fix 1: gimbal, a thruster's range)
 		if (over[f].contains (k)) fam[k] = over[f][k];
 	return fam;
 }

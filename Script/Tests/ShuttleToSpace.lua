@@ -13,7 +13,9 @@
 --   throttle is closed (main engine cut-off) and Space drops the tank;
 -- - Space fires the OMS (held out of the main group until then) on the orbiter's own propellant, 20 s.
 -- Checks: the apoapsis at least 100 km by 60 s after the tank leaves; the orbiter's own tanks at least 90 % full
--- when it does (its OMS tank untouched); the boosters burnt out and separated. The flight's figures are logged.
+-- when it does (its OMS tank untouched); the boosters burnt out and separated; [r19] (task 6.3 fix 1) no overshoot: at
+-- most 9.0 km/s inertial at main engine cut-off (MECO_MAX). The orbiter's own tanks, the main engines' thrust and the
+-- OMS's flow are read from the vessel. The flight's figures are logged.
 
 local G = dofile("Script/Tests/StackGuide.lua")
 local failed = false
@@ -25,21 +27,34 @@ local function key () oapi.simulatebufferedkey(OAPI_KEY.SPACE); proc.wait_frames
 local function ch (v, n) if not v then return nil end local ok, x = pcall(function () return v:get_channel(n) end); return ok and x or nil end
 
 local G0 = 9.80665
-local SSME_VAC = 3 * 2170732        -- [N] the three main engines' thrust in vacuum (CalibShuttle)
 local MAXG = 3.0                    -- [g] the throttle holds the acceleration to this once the boosters are gone
 local ELEV_RATE = 0.5               -- [deg/s] the pitch programme's command turns no faster than this
+-- [r19] (task 6.3 fix 1) the overshoot bound: the inertial speed at main engine cut-off. The stack is calibrated to Atlantis's
+-- (Creator.Calib: ideal delta-v 10.25 km/s, the stock 10.15 within 10 %); flown this way (no payload, the tank burnt dry: some
+-- 1.5 km/s of ascent losses) it cuts off at 8.72 km/s - a stock-exact stack about 0.1 km/s slower. The stack before its
+-- calibration (11.13 km/s ideal) cut off at 9.34. 9.0 km/s passes the calibrated stack with 0.28 km/s to spare and fails a
+-- stack some 6 % too strong
+local MECO_MAX = 9000               -- [m/s]
 
--- the orbiter's own tanks (its definition's: "rcs", "main" - the OMS's), by capacity; the crossfeed's feed tanks
--- and the stack's command tank are not its own
-local function ownTanks (S)
+-- a thruster group's thrusters
+local function groupThrusters (v, g)
 	local t = {}
+	for i = 0, v:get_groupthrustercount(g) - 1 do t[#t + 1] = v:get_groupthruster(g, i) end
+	return t
+end
+-- [r19] (task 6.3 fix 1) the orbiter's own tanks, from the vessel: every propellant resource but those the ascent's main
+-- group burns (the crossfeed's feed tanks, the stack's command tank); their mass together, and each one's fraction
+local function ownTanks (S, mainTh)
+	local burnt, t = {}, {}
+	for _, th in ipairs(mainTh) do local r = S:get_thrusterresource(th); if r then burnt[r] = true end end
 	for i = 0, S:get_propellantcount() - 1 do
 		local h = S:get_propellanthandle(i)
-		local m = S:get_propellantmaxmass(h)
-		if math.abs(m - 160) < 0.5 then t.rcs = h elseif math.abs(m - 11186) < 0.5 then t.oms = h end
+		if not burnt[h] then t[#t + 1] = h end
 	end
 	return t
 end
+local function ownMass (S, own) local m = 0; for _, h in ipairs(own) do m = m + S:get_propellantmass(h) end; return m end
+local function ownMax (S, own) local m = 0; for _, h in ipairs(own) do m = m + S:get_propellantmaxmass(h) end; return m end
 local function prop (v) return v and v:get_propellantmass(v:get_propellanthandle(0)) or 0 end
 
 -- one frame of attitude control: the nose to `elev` [deg] above the horizon, to the east (the way its -y side faces
@@ -100,15 +115,11 @@ local function main ()
 	proc.wait_simdt(3)
 	check("pad", S:get_flightstatus() % 2 == 1 and math.deg(S:get_pitch()) > 89.5,
 		string.format("held on the stand, upright (status %d, the orbiter's nose %.2f deg up)", S:get_flightstatus(), math.deg(S:get_pitch())))
-	local own = ownTanks(S)
-	check("pad", own.rcs ~= nil and own.oms ~= nil, "the orbiter's own tanks found (rcs 160 kg, OMS 11 186 kg)")
-	local own0 = S:get_propellantmass(own.oms) + S:get_propellantmass(own.rcs)
 	local et0, srb0 = prop(ET), prop(SL)
 	check("crossfeed", ch(S, "crossfeed:ssme_main") == 1 and ch(S, "crossfeed:ssme_m_main") == 1 and ch(S, "crossfeed:ssme_top_main") == 1,
 		"the three main engines fed from the tank")
-	log(string.format("pad: orbiter %.0f kg (own propellant %.0f kg), tank %.0f kg (propellant %.0f kg), boosters %.0f kg each (propellant %.0f kg)",
-		S:get_mass(), own0, ET:get_mass(), et0, SL:get_mass(), srb0))
-	log(string.format("pad: booster thrust %.0f N (vacuum)", SL:get_thrustermax0(SL:get_thrusterhandle(0))))
+	log(string.format("pad: orbiter %.0f kg, tank %.0f kg (propellant %.0f kg), boosters %.0f kg each (propellant %.0f kg, %.0f N vacuum)",
+		S:get_mass(), ET:get_mass(), et0, SL:get_mass(), srb0, SL:get_thrustermax0(SL:get_thrusterhandle(0))))
 
 	-- ---- Space: released from the stand (held until the thrust holds the weight); the throttle open, Space: ignition
 	key()
@@ -118,15 +129,23 @@ local function main ()
 	key()
 	proc.wait_frames(2)
 	check("ignite", ch(S, "stage:step") == 2, "Space ran the second step (the main engines and the boosters)")
+	-- the ascent's main group (the main engines; the OMS held): its thrust in vacuum, and the tanks it does not burn
+	local mainTh = groupThrusters(S, THGROUP.MAIN)
+	local ssmeVac = 0
+	for _, th in ipairs(mainTh) do ssmeVac = ssmeVac + S:get_thrustermax0(th) end
+	local own = ownTanks(S, mainTh)
+	local own0 = ownMass(S, own)
+	check("ignite", #own >= 1 and own0 > 0 and ssmeVac > 0, string.format("the main group: %.0f N in vacuum; the orbiter's own tanks: %d, %.0f kg", ssmeVac, #own, own0))
 	local t0 = oapi.get_simtime()
 	local tLift, tSRB, tMECO, tET, tOMS, tEnd
 	local qMax, qT, aMax, aT = 0, 0, 0, 0
 	local hE = S:get_gravityref()
 	local vPrev, tPrev
-	local ownET, apET, omsET
+	local ownET, apET
 	local worstErr = 0
 	local nl = 0
-	local omsBurn0
+	local omsBurn0, omsTank, omsFlow, vMECO
+	local ownAt = {}
 	local elevCmd
 	while oapi.get_simtime() - t0 < 1000 do
 		proc.wait_frames(1)
@@ -140,7 +159,7 @@ local function main ()
 			elev = alt < 400 and 90 or math.max(G.target(alt), 25)
 		elseif docked then
 			local M = S:get_mass() + (ET and ET:get_mass() or 0)
-			elev = insert(S, 115e3, SSME_VAC * S:get_thrustergrouplevel(THGROUP.MAIN) / M)
+			elev = insert(S, 115e3, ssmeVac * S:get_thrustergrouplevel(THGROUP.MAIN) / M)
 		else elev = nil end
 		if elev then
 			local dt = oapi.get_simstep()
@@ -152,7 +171,7 @@ local function main ()
 		-- the throttle: 3 g once the boosters are gone
 		if tSRB and docked and not tMECO then
 			local M = S:get_mass() + ET:get_mass()
-			S:set_thrustergrouplevel(THGROUP.MAIN, math.min(1, MAXG * G0 * M / SSME_VAC))
+			S:set_thrustergrouplevel(THGROUP.MAIN, math.min(1, MAXG * G0 * M / ssmeVac))
 		end
 		-- dynamic pressure and the acceleration felt (the velocity's change less gravity, over 0.5 s), while stacked
 		if docked then
@@ -184,20 +203,25 @@ local function main ()
 			proc.wait_simdt(1.5) -- (the engines' feed tanks drain)
 			S:set_thrustergrouplevel(THGROUP.MAIN, 0)
 			tMECO = oapi.get_simtime() - t0
-			log(string.format("main engine cut-off at %.1f s: %.1f km, %.0f m/s, ap %.1f km, pe %.1f km", tMECO, S:get_altitude() / 1000, S:get_airspeed(), G.ap(S) / 1000, G.pe(S) / 1000))
+			local vi = S:get_relativevel(hE)
+			vMECO = math.sqrt(vi.x * vi.x + vi.y * vi.y + vi.z * vi.z)
+			log(string.format("main engine cut-off at %.1f s: %.1f km, %.0f m/s (inertial %.0f m/s), ap %.1f km, pe %.1f km", tMECO, S:get_altitude() / 1000, S:get_airspeed(), vMECO,
+				G.ap(S) / 1000, G.pe(S) / 1000))
+			check("calibrated", vMECO <= MECO_MAX, string.format("no overshoot: %.0f m/s inertial at cut-off (at most %.0f)", vMECO, MECO_MAX))
 		end
 		if tMECO and docked and t > tMECO + 3 then
 			G.release(S)
-			ownET = S:get_propellantmass(own.oms) + S:get_propellantmass(own.rcs)
-			omsET = S:get_propellantmass(own.oms)
+			ownET = ownMass(S, own)
+			for _, h in ipairs(own) do ownAt[h] = S:get_propellantmass(h) end
 			key()
 			proc.wait_frames(2)
 			tET = oapi.get_simtime() - t0
 			apET = G.ap(S)
 			check("tank", ch(S, "dock:et") == 0 and ch(S, "stage:step") == 4, string.format("Space dropped the tank at %.1f s, %.1f km, %.0f m/s", tET, S:get_altitude() / 1000, S:get_airspeed()))
-			check("crossfeed", ownET >= 0.9 * own0, string.format("the orbiter's own tanks %.1f percent full at tank separation (%.0f of %.0f kg; OMS %.1f percent, RCS %.1f percent)",
-				100 * ownET / own0, ownET, own0, 100 * omsET / 11186, 100 * S:get_propellantmass(own.rcs) / 160))
-			check("crossfeed", omsET >= 11186 - 0.5, string.format("the OMS held out of the ascent: its tank untouched (%.1f kg)", omsET))
+			local each = {}
+			for _, h in ipairs(own) do each[#each + 1] = string.format("%.1f", 100 * S:get_propellantmass(h) / S:get_propellantmaxmass(h)) end
+			check("crossfeed", ownET >= 0.9 * own0, string.format("the orbiter's own tanks %.1f percent full at tank separation (%.0f of %.0f kg; each: %s percent)",
+				100 * ownET / own0, ownET, own0, table.concat(each, ", ")))
 		end
 		-- the OMS, 5 s after: Space fires it, 20 s on the orbiter's own propellant
 		if tET and not tOMS and t > tET + 5 then
@@ -205,12 +229,21 @@ local function main ()
 			key()
 			proc.wait_frames(2)
 			tOMS = oapi.get_simtime() - t0
-			omsBurn0 = S:get_propellantmass(own.oms)
 			check("oms", ch(S, "stage:step") == 5, "Space fired the OMS")
+			-- the OMS: the engines the step brought into the main group; their tank and flow (thrust / Isp in vacuum)
+			local was = {}
+			for _, th in ipairs(mainTh) do was[th] = true end
+			omsFlow = 0
+			for _, th in ipairs(groupThrusters(S, THGROUP.MAIN)) do
+				if not was[th] then omsTank = S:get_thrusterresource(th); omsFlow = omsFlow + S:get_thrustermax0(th) / S:get_thrusterisp0(th) end
+			end
+			check("oms", omsTank ~= nil and ownAt[omsTank] ~= nil and ownAt[omsTank] >= S:get_propellantmaxmass(omsTank) - 0.5,
+				string.format("the OMS held out of the ascent: its tank, one of the orbiter's own, untouched at tank separation (%.1f kg)", omsTank and ownAt[omsTank] or -1))
+			omsBurn0 = omsTank and S:get_propellantmass(omsTank) or 0
 		end
 		if tOMS and not tEnd and t > tOMS + 20 then
 			S:set_thrustergrouplevel(THGROUP.MAIN, 0)
-			local used, flow = omsBurn0 - S:get_propellantmass(own.oms), 2 * 26700 / 3049.9
+			local used, flow = omsBurn0 - (omsTank and S:get_propellantmass(omsTank) or 0), omsFlow
 			check("oms", used > 0.9 * flow * 20 and used < 1.1 * flow * 20, string.format("after separation the engines burn the orbiter's own tanks: the OMS %.0f kg in 20 s (%.0f expected)", used, flow * 20))
 			tEnd = t
 		end
@@ -231,8 +264,9 @@ local function main ()
 	check("boosters", tSRB ~= nil, string.format("separated (%.1f s)", tSRB or -1))
 	check("tank", tET ~= nil, string.format("separated (%.1f s)", tET or -1))
 	check("steer", worstErr < 10, string.format("followed the pitch programme while stacked (worst %.1f deg)", worstErr))
-	log(string.format("FIGURES liftoff %.1f s, boosters off %.1f s, MECO %.1f s, tank off %.1f s, apoapsis at tank sep %.1f km, own tanks at tank sep %.1f percent, max q %.1f kPa at %.0f s, max acceleration %.2f g at %.0f s",
-		tLift or -1, tSRB or -1, tMECO or -1, tET or -1, (apET or 0) / 1000, ownET and 100 * ownET / own0 or -1, qMax / 1000, qT, aMax, aT))
+	check("calibrated", vMECO ~= nil, string.format("main engine cut-off reached (%.0f m/s inertial)", vMECO or -1))
+	log(string.format("FIGURES liftoff %.1f s, boosters off %.1f s, MECO %.1f s (%.0f m/s inertial), tank off %.1f s, apoapsis at tank sep %.1f km, own tanks at tank sep %.1f percent, max q %.1f kPa at %.0f s, max acceleration %.2f g at %.0f s",
+		tLift or -1, tSRB or -1, tMECO or -1, vMECO or -1, tET or -1, (apET or 0) / 1000, ownET and 100 * ownET / own0 or -1, qMax / 1000, qT, aMax, aT))
 end
 
 local ok, err = xpcall(main, debug.traceback)

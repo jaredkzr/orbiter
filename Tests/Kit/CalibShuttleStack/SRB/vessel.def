@@ -11,7 +11,7 @@
   "parts": [
     {
       "id": "srb",
-      "mesh": "gen/revolution-00869468",
+      "mesh": "gen/revolution-7931d47a",
       "nodes": [
         {
           "id": "aft",
@@ -21,7 +21,7 @@
           "size": 3.7
         }
       ],
-      "mass": 28448.3,
+      "mass": 85710.8,
       "cg": [0.0, 0.0, 20.8709],
       "inertia": [174.8355, 174.8355, 3.419],
       "collision": {
@@ -1885,7 +1885,8 @@
           "solid": {
             "from": 3.75,
             "to": 40.2,
-            "burn": 118.0
+            "burn": 124.0,
+            "gimbal": 8.0
           }
         },
         "starter": "srb"
@@ -1895,7 +1896,7 @@
   "tanks": [
     {
       "id": "srb_solid",
-      "capacity": 630226.0,
+      "capacity": 504181.0,
       "from": ["srb"]
     }
   ],
@@ -1905,7 +1906,7 @@
       "part": "srb",
       "pos": [0.0, 0.0, 0.0],
       "dir": [0.0, 0.0, 1.0],
-      "thrust": 14036854.0,
+      "thrust": 10686125.0,
       "isp": 2628.2,
       "ispRef": 2373.2,
       "tank": "srb_solid",
@@ -1915,7 +1916,6 @@
           "width": 2.22
         }
       ],
-      "edited": ["gimbal"],
       "from": "srb",
       "gimbal": {
         "range": 8.0,

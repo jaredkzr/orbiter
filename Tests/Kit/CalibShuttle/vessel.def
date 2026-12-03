@@ -5439,7 +5439,7 @@
           "size": 4.219
         }
       ],
-      "mass": 1180.1,
+      "mass": 1601.5,
       "cg": [0.0, -0.428, 1.4522],
       "inertia": [3.3474, 3.3861, 2.8874],
       "collision": {
@@ -13623,7 +13623,7 @@
           "size": 0.15
         }
       ],
-      "mass": 694.9,
+      "mass": 943.0,
       "cg": [0.0, 0.3554, 1.8711],
       "inertia": [1.8051, 2.905, 1.3926],
       "collision": {
@@ -17685,7 +17685,7 @@
           "size": 1.311
         }
       ],
-      "mass": 710.8,
+      "mass": 964.7,
       "cg": [0.0464, 0.0114, 2.6068],
       "inertia": [3.3699, 3.2703, 0.8948],
       "collision": {
@@ -28658,7 +28658,7 @@
       ],
       "from": "ssme",
       "gimbal": {
-        "range": 4,
+        "range": 10.5,
         "rate": 15
       },
       "plume": {
@@ -28681,7 +28681,7 @@
       ],
       "from": "ssme_m",
       "gimbal": {
-        "range": 4,
+        "range": 10.5,
         "rate": 15
       },
       "plume": {
@@ -28704,7 +28704,7 @@
       ],
       "from": "ssme_top",
       "gimbal": {
-        "range": 4,
+        "range": 10.5,
         "rate": 15
       },
       "plume": {
@@ -29137,24 +29137,24 @@
           {
             "part": "gear_nose",
             "pos": [0.0, 1.6, 0.0],
-            "stiffness": 2945120.0,
-            "damping": 294512.0,
+            "stiffness": 2984363.0,
+            "damping": 298436.0,
             "mu": 0.8,
             "muLng": 0.03
           },
           {
             "part": "gear_main_m",
             "pos": [0.0, 1.6, 0.0],
-            "stiffness": 2945120.0,
-            "damping": 294512.0,
+            "stiffness": 2984363.0,
+            "damping": 298436.0,
             "mu": 0.8,
             "muLng": 0.03
           },
           {
             "part": "gear_main",
             "pos": [0.0, 1.6, 0.0],
-            "stiffness": 2945120.0,
-            "damping": 294512.0,
+            "stiffness": 2984363.0,
+            "damping": 298436.0,
             "mu": 0.8,
             "muLng": 0.03
           }

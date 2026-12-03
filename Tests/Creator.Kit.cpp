@@ -2755,9 +2755,9 @@ TEST_CASE ("[r19] an srb template makes a solid tank and thruster", "[r19]")
 	shapegen::Result r;
 	REQUIRE (shapegen::Generate ("revolution", params, r));
 	REQUIRE (r.solid);
-	const double prop = r.solid->volume * 0.9 * 1750;
 	const json &kf = c.FindKit ("Stock")->data["families"]["solid"];
 	for (tech::Level lvl : { tech::LEGACY, tech::FUTURE }) {
+		const double prop = calc::SolidPropellant (lvl, r.solid->volume);   // (Legacy x 0.9 x 1750; [r19] task 6.3 fix 1: Future's grain load)
 		INFO (tech::Name (lvl));
 		vdef::VesselDef d;
 		d.className = "SrbTest";
@@ -2790,8 +2790,93 @@ TEST_CASE ("[r19] an srb template makes a solid tank and thruster", "[r19]")
 	}
 }
 
+// [r19] (task 6.3 fix 1) a shaped solid motor on Real and Future, calibrated to the Shuttle's booster (Atlantis.h): its grain
+// fills the profile's solid.loadFraction of the region (a bored grain: 501.7 t in the srb template's case), its case and nozzle
+// weigh the profile's solid.caseFraction x the propellant (87.6 t inert) when that is more than the shell, its nozzle gimbals
+// the template's 8 deg. Legacy keeps the 0.9 fill and the shell's mass (the template's gimbal at every level: the shape's)
+TEST_CASE ("[r19] a Real or Future solid motor: its grain's load, its case's mass, its nozzle's gimbal", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	const json params = shapegen::Starter ("revolution", "srb");
+	REQUIRE (params.contains ("solid"));
+	CHECK (params["solid"].value ("gimbal", 0.0) == 8.0);
+	shapegen::Result r;
+	REQUIRE (shapegen::Generate ("revolution", params, r));
+	REQUIRE (r.solid);
+	for (tech::Level lvl : { tech::LEGACY, tech::REAL, tech::FUTURE }) {
+		INFO (tech::Name (lvl));
+		vdef::VesselDef d;
+		d.className = "SrbLoad";
+		tech::Set (d, lvl);
+		kit::Attach a;
+		std::string err;
+		REQUIRE (kit::AddPart (d, c, { "Shapes/srb", "srb", "", "srb" }, a, &err) == "srb");
+		kit::Rewire (d, c);
+		const double shellLegacy = kit::ShapeEntryOf (MPart (d, "srb").extra["kit"])["mass"].get<double> ();   // (the generator's)
+		const vdef::Tank *t = TankFrom (d, "srb");
+		REQUIRE (t);
+		double load = 0.9, cas = 0;
+		if (lvl != tech::LEGACY) {
+			const json *pr = tech::Profile (lvl);
+			REQUIRE (pr);
+			REQUIRE (pr->contains ("solid"));
+			load = (*pr)["solid"]["loadFraction"].get<double> ();
+			cas = (*pr)["solid"]["caseFraction"].get<double> ();
+		}
+		CHECK_THAT (t->capacity, WithinAbs (std::round (r.solid->volume * load * 1750), 1));
+		const vdef::Part *p = d.FindPart ("srb");
+		REQUIRE (p);
+		if (lvl == tech::LEGACY) CHECK_THAT (p->mass, WithinAbs (shellLegacy, 0.5));
+		else {
+			const double shell = shellLegacy * tech::Areal (lvl, "heavy") / tech::Areal (tech::LEGACY, "heavy");
+			CHECK_THAT (p->mass, WithinAbs (std::max (shell, cas * t->capacity), 0.5));
+			CHECK (calc::IsCalculated (d, c, "parts/srb", "mass"));
+		}
+		REQUIRE (d.thrusters.size () == 1);
+		CHECK (d.thrusters[0].extra.value ("gimbal", json::object ()).value ("range", 0.0) == 8.0);
+		CHECK (kit::TrackEdits (d, c) == 0);
+	}
+	// the Shuttle booster's numbers at Real (Atlantis.h SRB_MAX_PROPELLANT_MASS, SRB_EMPTY_MASS): within 10 %
+	vdef::VesselDef d;
+	d.className = "SrbReal";
+	tech::Set (d, tech::REAL);
+	kit::Attach a;
+	std::string err;
+	REQUIRE (kit::AddPart (d, c, { "Shapes/srb", "srb", "", "srb" }, a, &err) == "srb");
+	kit::Rewire (d, c);
+	CHECK_THAT (TankFrom (d, "srb")->capacity, Catch::Matchers::WithinRel (501673.161, 0.10));
+	CHECK_THAT (d.FindPart ("srb")->mass, Catch::Matchers::WithinRel (87603.65, 0.10));
+}
+
+// [r19] (task 6.3 fix 1) Real's hydrogen engines gimbal the Shuttle main engine's 10.5 deg (the profile's family gimbal);
+// Legacy and Future keep the kit's
+TEST_CASE ("[r19] Real's hydrogen engines gimbal the SSME's 10.5 deg", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	const json kitG = c.Entry (*c.Find ("Stock/engine_h2_vac"), "20", "").value ("gimbal", json ());
+	REQUIRE (kitG.is_object ());
+	for (tech::Level lvl : { tech::LEGACY, tech::REAL, tech::FUTURE }) {
+		INFO (tech::Name (lvl));
+		vdef::VesselDef d;
+		d.className = "H2Gimbal";
+		tech::Set (d, lvl);
+		kit::Attach a;
+		std::string err;
+		REQUIRE (kit::AddPart (d, c, { "Stock/engine_h2_vac", "20", "", "engine" }, a, &err) == "engine");
+		kit::Rewire (d, c);
+		const vdef::Thruster *m = MainOf (d, "engine");
+		REQUIRE (m);
+		const json g = m->extra.value ("gimbal", json::object ());
+		CHECK (g.value ("range", 0.0) == (lvl == tech::REAL ? 10.5 : kitG["range"].get<double> ()));
+		CHECK (g.value ("rate", 0.0) == kitG["rate"].get<double> ());
+		CHECK (kit::TrackEdits (d, c) == 0);
+	}
+}
+
 // [r19] (task 6.3) the elements a shape part makes are the kit's like any part's: an author's edit of one (a gimbal on a
-// shaped booster's motor, which the solid family does not gimbal) is tagged and kept through the rebuilds - it was
+// shaped booster's motor, other than its template's) is tagged and kept through the rebuilds - it was
 // dropped: a shape part counted as a stale kit part, its elements never compared
 TEST_CASE ("[r19] an author's edit of a shaped motor is kept", "[r19]")
 {
@@ -2807,12 +2892,12 @@ TEST_CASE ("[r19] an author's edit of a shaped motor is kept", "[r19]")
 	REQUIRE (d.thrusters.size () == 1);
 	const std::string id = d.thrusters[0].id;
 	CHECK (kit::TrackEdits (d, c) == 0);
-	d.thrusters[0].extra["gimbal"] = json{ { "range", 8.0 }, { "rate", 10.0 } };
+	d.thrusters[0].extra["gimbal"] = json{ { "range", 6.0 }, { "rate", 5.0 } };   // (not the template's 8 deg)
 	CHECK (kit::TrackEdits (d, c) == 1);
 	CHECK (kit::Edited (d, "thrusters/" + id) == std::vector<std::string>{ "gimbal" });
 	kit::Rewire (d, c);
 	REQUIRE (d.FindThruster (id));
-	CHECK (d.FindThruster (id)->extra.value ("gimbal", json ()) == json{ { "range", 8.0 }, { "rate", 10.0 } });
+	CHECK (d.FindThruster (id)->extra.value ("gimbal", json ()) == json{ { "range", 6.0 }, { "rate", 5.0 } });
 	CHECK (kit::TrackEdits (d, c) == 0);
 }
 
@@ -2855,7 +2940,7 @@ TEST_CASE ("[r19] a shape holds a solid motor or a tank, not both", "[r19]")
 	CHECK_THAT (ht->capacity, WithinAbs (kit::ShapeTankMass (d, c, "hull"), 0.5));
 	shapegen::Result r;
 	REQUIRE (shapegen::Generate ("revolution", srbParams, r));
-	CHECK_THAT (st->capacity, Catch::Matchers::WithinRel (calc::SolidPropellant (r.solid->volume), 0.01));
+	CHECK_THAT (st->capacity, Catch::Matchers::WithinRel (calc::SolidPropellant (tech::FUTURE, r.solid->volume), 0.01));   // [r19] (task 6.3 fix 1: Future's grain load)
 	const vdef::Thruster *m = nullptr;
 	for (const vdef::Thruster &x : d.thrusters) if (x.extra.value ("from", json ()) == "srb") m = &x;
 	REQUIRE (m);

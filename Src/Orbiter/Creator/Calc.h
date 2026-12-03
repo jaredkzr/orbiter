@@ -18,7 +18,10 @@
 // - landing gear: spring = ship mass x springPerKg, damping = ship mass x
 //   dampPerKg, shared by the set's points;
 // - a shape's structure mass: area x tech::Areal + frames, as the generator's
-//   rule (its mass scaled by the level's areal mass over Legacy's).
+//   rule (its mass scaled by the level's areal mass over Legacy's); [r19] (task 6.3
+//   fix 1) a shape holding a solid motor weighs at least its case and nozzle,
+//   the profile's solid.caseFraction x its propellant, and its grain fills the
+//   profile's solid.loadFraction of the region (Legacy 0.9);
 // - [r19] (task 5.3) the crew cabin's fittings (CrewCabin): its cabin volume x
 //   the profile's cabin.fittingsPerM3, added to the part's mass at the cabin's
 //   centre (kit::CabinCentroid; the part's cg moves), its kit key's "fittings"
@@ -48,6 +51,12 @@ namespace calc {
 	constexpr double SOLID_FILL = 0.9, SOLID_DENSITY = 1750.0;
 	inline double SolidPropellant (double volume) { return volume * SOLID_FILL * SOLID_DENSITY; }
 	inline double SolidThrust (double propellant, double ispVac, double burn) { return burn > 0 ? propellant * ispVac / burn : 0.0; }
+	/// [r19] (task 6.3 fix 1) a shape's solid region on a Real or Future ship: its grain fills the profile's
+	/// solid.loadFraction of the region (a bored grain; Legacy SOLID_FILL), and the motor's case and nozzle weigh its
+	/// solid.caseFraction x the propellant (0 on Legacy: the shape's shell is its mass)
+	double SolidLoad (tech::Level level);
+	double SolidCaseFraction (tech::Level level);
+	inline double SolidPropellant (tech::Level level, double volume) { return volume * SolidLoad (level) * SOLID_DENSITY; }
 
 	/// A calculated value: where ("parts/<id>", "thrusters/<id>", "tanks/<id>", "gear/sets/<id>"),
 	/// which field ("mass", "thrust", "capacity"; a gear set's "stiffness" and "damping" are its points')

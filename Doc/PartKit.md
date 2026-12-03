@@ -289,7 +289,7 @@ the type a part's starter came from, for "Start again from"):
 | `canard` | Canard | panel | `canard_delta`, `canard_straight` |
 | `flap` | Flap | plate | `body_flap` |
 | `et` | External tank | revolution | `ext_tank` (with its inside tank: hydrogen, fill 0.9: 735 t, the Shuttle tank's 729 t) |
-| `srb` | Solid booster | revolution | `srb` (a solid motor burning 118 s: 14.0 MN at Real; the bell flare at its aft node) |
+| `srb` | Solid booster | revolution | `srb` (a solid motor burning 124 s, its nozzle gimballing 8 deg; at Real 504 t and 85.7 t inert, 10.7 MN vacuum: the Shuttle booster's impulse; the bell flare at its aft node) |
 
 Each size carries `part` (its kind) and, for canopies, nacelles, wings, tails,
 canards and flaps, `"surface": true` (they go on a hull's surface). Lofts use
@@ -379,7 +379,7 @@ stays the same):
 | key | meaning | gives (`shapegen::Result`) |
 |---|---|---|
 | `cabin: {from, to}` | the stations (z, the part's frame) of an inside cabin | `cabin`: (z0, z1) |
-| `solid: {from, to, burn}` | a solid motor inside between two stations; `burn` [60 s] its burn time (0.5 .. 1000 s) | `solid`: {z0, z1, volume}, the volume the envelope's between them (`VolumeBetween`) |
+| `solid: {from, to, burn, gimbal}` | a solid motor inside between two stations; `burn` [60 s] its burn time (0.5 .. 1000 s); [r19] `gimbal` [deg] its nozzle's gimbal range (0 .. 30, none unless given) | `solid`: {z0, z1, volume}, the volume the envelope's between them (`VolumeBetween`) |
 | `liftingBody: true` (loft only) | the loft is a lifting body | `body`: its top-view planform |
 
 **A solid motor in a shape** (design 19, Task 6.1). A part whose shape has a
@@ -462,8 +462,9 @@ Rewire) instead of copied from the kit:
 | an engine's thrust | the profile family's thrust x (the kit thrust of this size / the kit thrust of the family's reference size: of all the family's **main** engine sizes, the one nearest the profile's thrust; hover and retro engines are never it), so sizes keep their ratios. The family is the size entry's (a family per look) else the type's. **A hover or retro engine** (its type's `makes.thruster.group`) takes the profile's `groups.<group>.thrust` instead, scaled by its kit thrust over its own type's size m; only when the profile has no value for its group does it follow the family's rule |
 | a solid's thrust | propellant x Isp (vacuum, the profile's) x g0 / the size's burn time |
 | an engine's mass | its thrust / (twr x g0): the profile's twr, else kit.json's (a solid has none: its kit mass) |
-| a tank's capacity | inside volume x fill x density (kit.json `propellants`), to the kg: the fill is a part type's own, else 0.95; a shape's inside tank keeps its own fill, else its 0.85 default, at every level (so an untouched shape tank holds the same at Legacy, Real and Future); a solid's volume x 0.9 x 1750 (the RCS store is the kit's) |
-| a shape's structure mass | the generator's rule with the level's areal mass (its mass x `tech::Areal` / the Legacy areal mass) |
+| a tank's capacity | inside volume x fill x density (kit.json `propellants`), to the kg: the fill is a part type's own, else 0.95; a shape's inside tank keeps its own fill, else its 0.85 default, at every level (so an untouched shape tank holds the same at Legacy, Real and Future); a solid's volume x 0.9 x 1750 (the RCS store is the kit's); [r19] a shape's solid region: volume x the profile's `solid.loadFraction` (0.72: a bored grain; Legacy 0.9) x 1750 |
+| a shape's structure mass | the generator's rule with the level's areal mass (its mass x `tech::Areal` / the Legacy areal mass); [r19] a shape holding a solid motor weighs at least its case and nozzle, `solid.caseFraction` (0.17, the Shuttle booster's steel case) x its propellant |
+| an engine's gimbal | [r19] the kit's, its range the profile family's `gimbal` when given (Real hydrogen: the SSME's 10.5 deg); a shaped solid motor's: its region's `gimbal` (the srb template's 8 deg) |
 | a cabin's fittings | the crew cabin (`calc::CrewCabin`: the first shape with a cabin region, unless a kit part makes the crew's place - a pod has its own) carries `cabin.fittingsPerM3` x its cabin volume, at the cabin's centre (`kit::CabinCentroid`): added to the part's mass and moving its centre of gravity; kept in its kit key's `fittings`, shown in Build as "structure + cabin fittings", pinned when typed (`calc::PinFittings`) |
 | landing gear | each point of a set the kit's gear parts made: spring = full ship mass x springPerKg / points, damping = full ship mass x dampPerKg / points |
 
