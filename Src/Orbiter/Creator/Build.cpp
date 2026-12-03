@@ -678,7 +678,12 @@ void BeforeCommit ()
 	Hangar &h = H();
 	for (const vdef::Part &p : h.doc.def.parts)
 		if (kit::IsKitPart (h.doc.def, p.id)) {
-			kit::TrackEdits (h.doc.def, Cat ());
+			{ // [merge] (with the ship as last committed: a parts edit rewires before its elements are compared)
+				vdef::VesselDef last;
+				std::vector<vdef::Finding> lf;
+				bool haveLast = !h.doc.Text ().empty () && vdef::Parse (h.doc.Text (), last, lf);
+				kit::TrackEdits (h.doc.def, Cat (), haveLast ? &last : nullptr);
+			}
 			// [impl16] the steps written from the decouplers, while the sequence is the editor's own: a
 			// decoupler placed (or removed) shows its stage at once
 			if (!h.doc.Text ().empty () && stages::Active ().empty ()) {

@@ -601,7 +601,6 @@ namespace {
 		Note (what + ".");
 		if (PlacementFields ()) return; // [gizmo19] (position and rotation: an edit builds the parts anew)
 		if (SymmetryRow ()) return; // [r19] ("Make independent": an edit builds the parts anew)
-		if (TechLevelRow (d, "build.tech")) return; // [merge] (the ship's tech level: the calculated numbers below follow it)
 		if (t && kit::IsHollow (*t)) { // [impl18] where an interstage adapter goes
 			std::string inside;
 			for (const vdef::Part &q : d.parts) if (q.id != pp->id && q.parent == pp->parent && !q.attachNode.empty () && q.attachNode == pp->attachNode) inside = q.id;
@@ -762,9 +761,9 @@ namespace {
 		ui::SectionHeader ("Mass");
 		double m = mp->mass;
 		if (num ("Dry mass [kg]", "mass", &m, "%.1f", std::max (1.0, m * 0.005))) {
-			// ([merge] tagged edited before the rewire: on a Real or Future ship the rewire's calculation keeps a pinned
-			// mass - untagged, it put the calculated one back and the edit was lost)
-			ForGroup (s.sel, [&](const std::string &id, std::string &) { for (vdef::Part &p : d.parts) if (p.id == id) p.mass = m; kit::TrackEdits (d, Cat ()); kit::Rewire (d, Cat ()); return true; });
+			// ([merge] no rewire here: the commit's TrackEdits tags the typed mass first, then rewires - on a Real or
+			// Future ship a rewire before the tag put the calculated mass back and the edit was lost)
+			ForGroup (s.sel, [&](const std::string &id, std::string &) { for (vdef::Part &p : d.parts) if (p.id == id) p.mass = m; return true; });
 			return;
 		}
 		if (edited) return;
@@ -808,6 +807,13 @@ namespace {
 	{
 		const vdef::VesselDef &d = H().doc.def;
 		Header (ICON_LC_COMPASS, "BUILDING FROM PARTS");
+		{ // [merge] the ship's tech level (the controller's ruling: in the ship card, nothing selected; disabled on an example)
+			Hangar &h = H();
+			ImGui::BeginDisabled (h.doc.readOnly);
+			bool recalc = TechLevelRow (h.doc.def, "build.tech");
+			ImGui::EndDisabled ();
+			if (recalc) return;
+		}
 		guideui::DrawSteps (guideui::Steps ()); // [guided] (the guide's steps: GuideModel.h)
 		ImGui::Dummy (ImVec2(0, ui::Px (8)));
 		Note (d.parts.empty () ? "Pick a part in the bin: the first one is the root of the ship."

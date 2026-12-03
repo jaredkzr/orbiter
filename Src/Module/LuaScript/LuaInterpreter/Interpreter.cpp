@@ -1333,6 +1333,7 @@ void Interpreter::LoadAPI ()
 			static int XRay (lua_State *L) { return Bool (L, "xray"); }
 			static int SelectedCount (lua_State *L) { return Num (L, "selected_count"); }
 			static int ShipDef (lua_State *L) { return Bool (L, "ship_def"); } // [B1]
+			static int Anchor (lua_State *L) { std::string n = std::string ("anchor:") + luaL_checkstring (L, 1); double v = 0; lua_pushboolean (L, oapiCreatorProbe (n.c_str (), &v) && v != 0); return 1; } // [merge]
 			static int TestHook (lua_State *L) { std::string n = std::string ("test:") + luaL_checkstring (L, 1); double v = 0; lua_pushboolean (L, oapiCreatorProbe (n.c_str (), &v) && v != 0); return 1; }
 			static int Status (lua_State *L) { char b[512] = ""; if (!oapiCreatorProbeText ("status", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
 			static int ShipMeshCount (lua_State *L) { return Num (L, "ship_mesh_count"); }
@@ -1371,6 +1372,7 @@ void Interpreter::LoadAPI ()
 			{"xray", Probe::XRay},
 			{"selected_count", Probe::SelectedCount},
 			{"ship_def", Probe::ShipDef},
+			{"anchor", Probe::Anchor},
 			{"test_hook", Probe::TestHook},
 			{"status", Probe::Status},
 			{"ship_mesh_count", Probe::ShipMeshCount},

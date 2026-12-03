@@ -1736,7 +1736,9 @@ namespace {
 	}
 }
 
-int TrackEdits (VesselDef &def, const Catalogue &cat)
+int TrackEdits (VesselDef &def, const Catalogue &cat) { return TrackEdits (def, cat, nullptr); }
+
+int TrackEdits (VesselDef &def, const Catalogue &cat, const VesselDef *before)
 {
 	int changed = 0;
 	auto tag = [&](json &x, json &holder, const std::string &f, bool on) {
@@ -1766,6 +1768,30 @@ int TrackEdits (VesselDef &def, const Catalogue &cat)
 		for (const char *f : EDITABLE) {
 			json a = pj.contains (f) ? pj[f] : json (), b = kv.contains (f) ? kv[f] : json ();
 			tag (pj, k, f, a != b);
+		}
+	}
+	// [merge] an edit of the parts' own fields (before: the ship as last committed): the elements are still
+	// worked out from the parts as they were (a Real ship's gear springs from the old ship mass), so they are not
+	// compared yet - the parts' tags put in (a typed calculated mass pinned), the ship rewired from them, and
+	// the elements then compared with what that makes (else the stale numbers read as the author's edits)
+	if (before) {
+		bool partsChanged = false;
+		{
+			json now = DocOf (def), was = DocOf (*before);
+			auto field = [](const json &doc, const std::string &id, const char *f) -> json {
+				if (doc.contains ("parts")) for (const json &pj : doc["parts"]) if (Str (pj, "id") == id) return pj.contains (f) ? pj[f] : json ();
+				return json ();
+			};
+			for (const Part &p : def.parts) {
+				if (!before->FindPart (p.id)) continue;
+				for (const char *f : EDITABLE) if (field (now, p.id, f) != field (was, p.id, f)) partsChanged = true;
+			}
+		}
+		if (partsChanged) {
+			TagsFromDoc (doc, def);
+			RewireImpl (def, cat, before);
+			doc = DocOf (def);
+			calcs = calc::Values (def, cat);
 		}
 	}
 	// the elements' fields

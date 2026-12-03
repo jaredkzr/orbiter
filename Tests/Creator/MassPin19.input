@@ -1,0 +1,98 @@
+# [merge] fix round 1: the tech level in Build's ship card (nothing selected), and a mass typed at the Full level
+# on a Real ship pinned. A new ship from parts on the pad: pod, tank, engine.
+# - the inspector pinned open, nothing selected: the ship card shows the tech-level row (build.tech); a part
+#   selected: its card has none;
+# - Real chosen there (asked, Recalculate);
+# - the engine's mass typed (build.field.mass, Full): the ship's empty mass grows by it, the field pinned (its
+#   "back to calculated" button shown); a rewire later (a size step of the tank) keeps it.
+timeout 120
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text MassPin19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+waitfor @build.tab.parts
+wait 60
+click @build.cat.Command
+wait 5
+click @build.tile.Stock/pod
+wait 10
+click @build.drop
+wait 60
+click @build.cat.Tanks
+wait 5
+drag @build.tile.Stock/tank @build.node.pod.aft 40
+wait 60
+click @build.cat.Engines
+wait 5
+click @build.tile.Stock/engine_kero_l
+wait 10
+move @build.node.tank.aft
+wait 20
+click @build.node.tank.aft
+wait 60
+lua check ("three parts", creator.part_count () == 3, string.format ("%d parts", creator.part_count ()))
+# the inspector pinned open; nothing selected: the ship card with the tech level
+waitfor @build.insp.pin
+click @build.insp.pin
+wait 10
+click @viewcube.34+0,300
+wait 20
+lua check ("nothing selected", creator.selected () == "", creator.selected ())
+waitfor @build.tech
+lua check ("the ship card: the tech level", creator.anchor ("build.tech"), "no tech row")
+click @build.tech
+wait 10
+click "@ui:Real"
+wait 10
+waitfor @build.tech.yes
+click @build.tech.yes
+wait 60
+# a part selected: no tech row in its card
+click @build.tab.assembly
+wait 5
+click @build.tree.engine
+wait 20
+lua check ("the engine selected", creator.selected () == "engine", creator.selected ())
+lua check ("a part's card: no tech row", not creator.anchor ("build.tech"), "a tech row")
+# Full: the engine's mass typed
+click @hangar.rail.level.Full
+wait 20
+lua function ship () return vessel.get_focusinterface () end
+lua e0 = ship ():get_emptymass ()
+waitfor @build.field.mass
+keydown Left Ctrl
+click @build.field.mass
+keyup Left Ctrl
+wait 15
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+wait 5
+text 1500
+wait 5
+key Return
+wait 60
+lua e1 = ship ():get_emptymass ()
+lua check ("the typed mass kept", e1 > e0 + 500, string.format ("empty mass %.0f kg, was %.0f kg", e1, e0))
+lua check ("pinned: back to calculated offered", creator.anchor ("build.back.mass"), "no back button")
+# a rewire later (the tank one size bigger) keeps it
+click @build.tree.tank
+wait 10
+key ]
+wait 60
+click @build.tree.engine
+wait 20
+lua check ("still pinned after a rewire", creator.anchor ("build.back.mass"), "no back button")
+click @hangar.rail.level.Guided
+wait 10
+exit

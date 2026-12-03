@@ -1067,6 +1067,7 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		return true;
 	}
 	if (!strcmp (name, "hidden_count")) { *value = build::HiddenCount (); return true; } // [gizmo19]
+	if (!strncmp (name, "anchor:", 7)) { float x, y; *value = uianchor::Get (name + 7, x, y) ? 1 : 0; return true; } // [merge] (published this frame or the last)
 	if (!strncmp (name, "test:", 5) && uianchor::Enabled ()) { // [B1] (tests only) test:<what>[:<member class>], one edit
 		std::string w = name + 5, cls;
 		size_t k = w.find (':');

@@ -2770,3 +2770,85 @@ TEST_CASE ("[r19] Rewire time with shapes", "[.r19-timing]")
 			std::chrono::duration<double, std::milli> (t1 - t0).count () / N, std::chrono::duration<double, std::milli> (t2 - t1).count () / N, N, d.parts.size (), d.tanks.size ());
 	}
 }
+
+// [merge] fix round 1: a part's mass typed in the hangar (Build's Full card, Systems' Mass and balance) - the commit's
+// TrackEdits with the ship as last committed: on a Real ship a typed engine mass (a calculated number) is pinned and
+// kept; a tank's or pod's mass (not calculated) leaves the gear set untagged, its springs following the new mass;
+// on Legacy both as before (the old way: the edit rewired, then tracked)
+namespace {
+	vdef::VesselDef Lander19 (tech::Level lvl)
+	{
+		const kit::Catalogue &c = Installed19 ();
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitLander/vessel.def", d, f));
+		kit::CopyKitValues (d, c);
+		tech::Set (d, lvl);
+		kit::Rewire (d, c);
+		kit::TrackEdits (d, c);
+		return d;
+	}
+	std::string GearTags (const vdef::VesselDef &d)
+	{
+		std::string s;
+		for (auto &g : d.gear.sets) if (g.extra.contains ("edited")) s += g.id + ":" + g.extra["edited"].dump () + " ";
+		return s;
+	}
+	double Stiffness (const vdef::VesselDef &d) { for (auto &g : d.gear.sets) if (!g.points.empty ()) return g.points[0].stiffness; return -1; }
+	// as the hangar commits a typed mass: the field set, then BeforeCommit's TrackEdits with the ship as it was
+	void TypeMass (vdef::VesselDef &d, const std::string &id, double m)
+	{
+		vdef::VesselDef last = d;
+		for (vdef::Part &p : d.parts) if (p.id == id) p.mass = m;
+		kit::TrackEdits (d, Installed19 (), &last);
+	}
+}
+
+TEST_CASE ("[merge] an engine mass typed on a Real ship is kept, pinned", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	vdef::VesselDef d = Lander19 (tech::REAL);
+	REQUIRE (d.FindPart ("engine"));
+	double m = d.FindPart ("engine")->mass + 777;
+	TypeMass (d, "engine", m);
+	CHECK_THAT (d.FindPart ("engine")->mass, Catch::Matchers::WithinAbs (m, 0.05));
+	std::vector<std::string> ed = kit::Edited (d, "parts/engine");
+	CHECK (std::find (ed.begin (), ed.end (), "mass") != ed.end ());
+	CHECK (GearTags (d).empty ());
+	// (a rewire later keeps it)
+	kit::Rewire (d, Installed19 ());
+	CHECK_THAT (d.FindPart ("engine")->mass, Catch::Matchers::WithinAbs (m, 0.05));
+}
+
+TEST_CASE ("[merge] a tank or pod mass typed on a Real ship leaves the gear untagged, its springs following", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	for (const char *id : { "tank", "pod" }) {
+		INFO (id);
+		vdef::VesselDef d = Lander19 (tech::REAL);
+		REQUIRE (d.FindPart (id));
+		std::string g0 = GearTags (d);
+		double s0 = Stiffness (d);
+		TypeMass (d, id, d.FindPart (id)->mass + 777);
+		CHECK (GearTags (d) == g0);
+		vdef::VesselDef fresh = d;
+		kit::Rewire (fresh, Installed19 ());
+		CHECK (Stiffness (d) == Stiffness (fresh)); // (what the ship's mass now gives)
+		CHECK (Stiffness (d) > s0);
+	}
+}
+
+TEST_CASE ("[merge] on Legacy a typed mass behaves as before", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	for (const char *id : { "engine", "tank", "pod" }) {
+		INFO (id);
+		vdef::VesselDef a = Lander19 (tech::LEGACY), b = a;
+		double m = a.FindPart (id)->mass + 777;
+		TypeMass (a, id, m);
+		for (vdef::Part &p : b.parts) if (p.id == id) p.mass = m; // (the old way: rewired, then tracked)
+		kit::Rewire (b, Installed19 ());
+		kit::TrackEdits (b, Installed19 ());
+		CHECK (vdef::ToJson (a).dump () == vdef::ToJson (b).dump ());
+	}
+}

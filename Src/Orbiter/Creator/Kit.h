@@ -228,6 +228,10 @@ namespace kit {
 	/// equals) what the kit gives. Parts made with another version of their type are left as
 	/// they are (see NewerKit). Returns how many tags changed.
 	int TrackEdits (vdef::VesselDef &def, const Catalogue &cat);
+	/// [merge] The same after an edit (before: the ship as last committed): when the parts' own fields changed,
+	/// their tags are put in and the ship rewired before the elements are compared (a Real ship's gear springs
+	/// follow the new mass instead of reading as the author's; a typed calculated mass is pinned, not lost)
+	int TrackEdits (vdef::VesselDef &def, const Catalogue &cat, const vdef::VesselDef *before);
 	/// "Back to the kit's values": a field (or every field: "") of a part or element
 	bool BackToKit (vdef::VesselDef &def, const Catalogue &cat, const std::string &path, const std::string &field = "");
 
