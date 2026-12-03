@@ -352,7 +352,10 @@ namespace kit {
 	/// [r19] (task 5.3) The pilot's eye of a part's cabin in the ship (the part's frame): CabinView's, raised under a canopy
 	/// on it (a surface loft hanging from the part, upright, over the camera's station) to CANOPY_EYE of the way from the
 	/// skin's bottom to the canopy's top there. False: no cabin
-	constexpr double CANOPY_EYE = 0.75;
+	/// [r19] (task 5.3 fix 1) When the camera's station falls under the canopy's sloping front (the canopy's top there more
+	/// than CANOPY_SLOPE below its crown, its highest point on that line), the eye goes under the crown instead, CANOPY_HEAD
+	/// below it (a seated pilot's eye to the glazing over the head)
+	constexpr double CANOPY_EYE = 0.75, CANOPY_SLOPE = 0.3, CANOPY_HEAD = 0.7;
 	bool CockpitEye (const vdef::VesselDef &def, const std::string &part, Vec3 &pos);
 	/// [r19] (task 5.3) A shape's cabin region: its volume [m^3] and its centre (the part's frame: the volume's centre along
 	/// the axis, on the centre line half way up the skin there), where its fittings' mass goes. False: no cabin

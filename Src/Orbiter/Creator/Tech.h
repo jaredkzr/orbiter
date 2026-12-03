@@ -61,6 +61,9 @@ namespace tech {
 	/// A propellant's density [kg/m^3]: [r19] (task 5.3) a Real or Future profile's "densities" where it names the propellant,
 	/// else the kit's (always the kit's on LEGACY)
 	double Density (Level level, const kit::Catalogue &cat, const std::string &kitId, const std::string &propellant);
+	/// [r19] (task 5.3) A Real or Future profile's attitude jets {thrust [N], isp [s], perJet [kg of attitude propellant a jet
+	/// brings]}: each given number over the kit's (kit.json "attitude"; kit::RCS_PER_JET). Null: LEGACY, or none given
+	json Attitude (Level level);
 	/// A build class's heat limit [K] on a Real or Future ship (0: none given, or LEGACY: the part's own)
 	double MaxTemp (Level level, const std::string &build);
 

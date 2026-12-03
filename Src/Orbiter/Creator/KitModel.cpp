@@ -528,7 +528,7 @@ namespace {
 			}
 			int jets = 0;
 			if (kp.e.contains ("thrusters")) for (const json &te : kp.e["thrusters"]) if (Str (te, "group") == "rcs") jets++;
-			if (jets) give ("attitude:" + island (kp.p->id), "attitude", RCS_PER_JET * jets, kp.p->id);
+			if (jets) give ("attitude:" + island (kp.p->id), "attitude", Num (tech::Attitude (lvl), "perJet", RCS_PER_JET) * jets, kp.p->id); // [r19] (task 5.3: a level's store a jet)
 		}
 		for (const Part &sp : def.parts) { // [shape-edit] a shape's inside tank: its volume between two stations
 			if (!sp.mirrorOf.empty ()) continue;
@@ -649,8 +649,10 @@ namespace {
 					m.e["dir"] = te.value ("dir", json::array ({ 0, 0, 1 }));
 					double thrust = Num (te, "thrust");
 					if (thrust <= 0) thrust = rcs ? RCS_THRUST : (nMain ? Num (kp.e, "thrust") / nMain : 0);
+					const json att = rcs ? tech::Attitude (lvl) : json (); // [r19] (task 5.3) a Real or Future level's jets
+					if (Num (att, "thrust") > 0) thrust = Num (att, "thrust");
 					m.e["thrust"] = thrust;
-					if (rcs) m.e["isp"] = Rn (RCS_ISP * G0, 10);
+					if (rcs) m.e["isp"] = Rn (Num (att, "isp", RCS_ISP) * G0, 10);
 					else if (Num (te, "isp") > 0) m.e["isp"] = Rn (Num (te, "isp") * G0, 10);
 					else if (!fam.is_null ()) {
 						m.e["isp"] = Rn (Num (fam, "ispVac") * G0, 10);
@@ -2522,17 +2524,28 @@ bool MakeIndependent (VesselDef &def, const std::string &part)
 		if (!vdef::FromLinear (R, rot, sc)) rot = Vec3{ 0, 0, 0 };
 		c["pos"] = J3 (pos, 1e5);
 		c["rot"] = J3 (rot, 1e4);
+		// [r19] (task 5.3 fix 1) the twin's own host: where it hangs (a tip fin on the left wing, not the source's right
+		// wing); a twin made before AddParts hung twins on the host's twin, on the source's host: that host's twin then
+		std::string twinHost = t->parent.empty () ? sp->parent : t->parent;
+		if (twinHost == sp->parent && !twinHost.empty ()) {
+			const Part *hp = before.FindPart (twinHost);
+			if (hp && !hp->mirrorOf.empty ()) twinHost = hp->mirrorOf;
+			else for (const Part &q : before.parts) if (q.mirrorOf == twinHost) { twinHost = q.id; break; }
+		}
+		if (c.contains ("parent") && c["parent"].is_string ()) c["parent"] = twinHost;
 		if (c.contains ("attach") && c["attach"].is_object ()) {
 			json &a = c["attach"];
 			const Part *host = before.FindPart (Str (a, "to"));
-			if (a.contains ("surface") && host) { // (its place on the host mirrored too)
-				Placement Ph = vdef::PlacementOf (before, *host);
+			const Part *own = before.FindPart (twinHost);
+			if (a.contains ("surface") && host && own) { // (its place on the host mirrored too, in its own host's frame)
+				Placement Ph = vdef::PlacementOf (before, *host), Po = vdef::PlacementOf (before, *own);
 				Vec3 sp0 = V3 (a["surface"].value ("pos", json ())), sn = V3 (a["surface"].value ("normal", json ()), Vec3{ 0, 0, 1 });
 				Vec3 w = Ph.Apply (sp0), n = Ph.ApplyDir (sn);
 				w[0] = -w[0], n[0] = -n[0];
-				a["surface"]["pos"] = J3 (Ph.Unapply (w), 1e5);
-				a["surface"]["normal"] = J3 (Unit (Ph.UnapplyDir (n)), 1e6);
-			} else c["attach"] = json{ { "to", Str (a, "to") } }; // (not on the source's node: hung from its parent where it is)
+				a["to"] = twinHost;
+				a["surface"]["pos"] = J3 (Po.Unapply (w), 1e5);
+				a["surface"]["normal"] = J3 (Unit (Po.UnapplyDir (n)), 1e6);
+			} else c["attach"] = json{ { "to", twinHost } }; // (not on the source's node: hung from its parent where it is)
 		}
 		if (c.contains ("kit") && c["kit"].is_object ()) c["kit"].erase ("sym");
 		*tj = c;

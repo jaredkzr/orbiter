@@ -431,11 +431,15 @@ Real and Future take their defaults from `Parts/Stock/tech.json`
 | `maxTemp: {light, tiles, heavy}` | the build classes' heat limits [K] |
 | `gear: {springPerKg, dampPerKg}` | gear sizing from the ship's mass |
 | `cabin: {fittingsPerM3}` | a shape cabin's fittings (crew, avionics, life support) per m3 of its cabin region [kg/m3] (task 5.3) |
+| `attitude: {thrust, isp, perJet}` | attitude jets on the level (task 5.3 fix 1): each jet's thrust [N] and Isp [s], and the attitude store a jet brings [kg], over kit.json's `attitude` (400 N, 220 s) and the kit's 10 kg a jet. Future: the DG's 2 500 N at 4 079 s, 37.5 kg a jet (CalibDG's 16 jets: the DG's 600 kg); Real: Atlantis's 7 740 N at 316 s, 10 kg a jet |
 | `densities: {<propellant>: kg/m3}` | the level's propellant densities where they differ from kit.json's (task 5.3: Future `fusion` only; Real names none) |
 
 The engine families hold the calibration ships' numbers: Real the stock
 Atlantis's (hydrogen: the SSME, 2 170 732 N at Isp 453 s vacuum, 363 s at sea
-level; its OMS 26 700 N at 316 s and RCS 7 740 N are noted for later tasks),
+level; its RCS 7 740 N at 316 s is the level's `attitude`; its OMS, 26 700 N at
+316 s, is the kerosene family's Isp, 311 s, with the thrust the author's: the
+kit has no ~25-30 kN orbital engine, so CalibShuttle pins it on its
+engine_kero_s pair),
 Future the stock Delta-glider's (fusion: 160 kN at 40 km/s, 4079 s). Design
 19's Task 5.3 tuned the areal masses, the cabin fittings and the Future fusion
 density so that the calibration ships (`Tests/Kit/CalibDG`, `CalibShuttle`,
@@ -497,7 +501,10 @@ kit's again. Legacy ships are never touched.
 - **The pilot's eye** (task 5.3). A shape cabin's camera is at the forward
   third of the cabin on the centre line, 60 % up its skin; with a canopy on
   the part over that station (a surface loft, upright) it is raised to 75 %
-  of the way from the skin's bottom to the canopy's top (`kit::CockpitEye`).
+  of the way from the skin's bottom to the canopy's top (`kit::CockpitEye`);
+  where that station falls under the canopy's sloping front (its top there
+  more than 0.3 m below its crown, a windscreen hump), the pilot sits under the
+  crown instead, 0.7 m below it (task 5.3 fix 1).
 - **A tip.** A part whose type or family is fictional (the fusion engine) on
   a Real ship is a tip in the checks list: "<part> is Future tech on a Real
   ship" (`tech::FutureOnReal`; a type is fictional when it says so or its

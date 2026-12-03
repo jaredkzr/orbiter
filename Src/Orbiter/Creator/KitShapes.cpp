@@ -581,10 +581,11 @@ bool CockpitEye (const vdef::VesselDef &def, const std::string &part, Vec3 &pos)
 	double bottom = 0;
 	if (!CabinView (k, pos, &bottom)) return false;
 	// a canopy on the cabin's part (a surface loft hanging from it, set upright) over the camera's station: its top on the
-	// line through the eye there; the highest of them
+	// line through the eye there, and its crown (its highest point along that line); the highest of them
 	const vdef::Placement Pc = vdef::PlacementOf (def, *cp);
 	const Vec3 eye = Pc.Apply (pos), low = Pc.Apply (Vec3{ pos[0], bottom, pos[2] });
 	double top = -1e30;
+	Vec3 crown{ 0, -1e30, 0 };
 	for (const vdef::Part &q : def.parts) {
 		if (q.parent != part) continue;
 		const vdef::Part &qd = vdef::DataOf (def, q);
@@ -592,21 +593,41 @@ bool CockpitEye (const vdef::VesselDef &def, const std::string &part, Vec3 &pos)
 		if (!qk.is_object () || qk.value ("shape", std::string ()) != "loft" || !qk.value ("surface", false)) continue;
 		const vdef::Placement Pq = vdef::PlacementOf (def, q);
 		if (Pq.ApplyDir (Vec3{ 0, 1, 0 })[1] < 0.99) continue;   // (upright: a canopy on top)
-		struct Mesh { bool ok = false; shapegen::Result r; };
+		struct Mesh { bool ok = false; shapegen::Result r; double zlo = 0, zhi = 0; double cx = 1e30; Vec3 crown{}; };
 		static BoundedCache<Mesh> meshes (8);
 		const std::string key = qk.value ("params", json::object ()).dump ();
-		const Mesh *m = meshes.Find (key);
-		if (!m) { Mesh nm; nm.ok = shapegen::Generate ("loft", qk.value ("params", json::object ()), nm.r); m = &meshes.Put (key, nm); }
+		Mesh *m = const_cast<Mesh *> (meshes.Find (key));
+		if (!m) {
+			Mesh nm;
+			nm.ok = shapegen::Generate ("loft", qk.value ("params", json::object ()), nm.r);
+			nm.zlo = 1e30, nm.zhi = -1e30;
+			for (const shapegen::Group &g : nm.r.mesh.groups) for (const auto &v : g.vtx) nm.zlo = std::min (nm.zlo, v.p[2]), nm.zhi = std::max (nm.zhi, v.p[2]);
+			m = const_cast<Mesh *> (&meshes.Put (key, nm));
+		}
 		if (!m->ok) continue;
 		const Vec3 l = Pq.Unapply (eye);
 		double ylo, yhi;
 		if (!SkinSpan (m->r, l[2], ylo, yhi, l[0])) continue;
-		top = std::max (top, Pq.Apply (Vec3{ l[0], yhi, l[2] })[1]);
+		const double t = Pq.Apply (Vec3{ l[0], yhi, l[2] })[1];
+		if (t <= top) continue;
+		top = t;
+		// (its crown on that line: the top every 1/64 of its length, kept per line)
+		if (std::fabs (m->cx - l[0]) > 1e-3) {
+			m->cx = l[0], m->crown = Vec3{ l[0], -1e30, 0 };
+			for (int i = 1; i < 64; i++) {
+				const double z = m->zlo + (m->zhi - m->zlo) * i / 64;
+				if (SkinSpan (m->r, z, ylo, yhi, l[0]) && yhi > m->crown[1]) m->crown = Vec3{ l[0], yhi, z };
+			}
+		}
+		crown = Pq.Apply (m->crown);
 	}
 	if (top <= eye[1]) return true;
-	const Vec3 raised{ eye[0], low[1] + CANOPY_EYE * (top - low[1]), eye[2] };
+	Vec3 raised{ eye[0], low[1] + CANOPY_EYE * (top - low[1]), eye[2] };
+	// [r19] (task 5.3 fix 1) the station under the canopy's sloping front (its top there more than CANOPY_SLOPE below its
+	// crown: a windscreen hump): the pilot sits under the crown, a head's clearance (CANOPY_HEAD) below it
+	if (crown[1] - top > CANOPY_SLOPE) raised = Vec3{ eye[0], crown[1] - CANOPY_HEAD, crown[2] };
 	const Vec3 p = Pc.Unapply (raised);
-	pos = Vec3{ pos[0], std::round (p[1] * 1e4) / 1e4, pos[2] };
+	pos = Vec3{ pos[0], std::round (p[1] * 1e4) / 1e4, std::round (p[2] * 1e4) / 1e4 };
 	return true;
 }
 

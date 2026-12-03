@@ -146,6 +146,12 @@ double Density (Level level, const kit::Catalogue &cat, const std::string &kitId
 	return cat.Density (kitId, propellant);
 }
 
+json Attitude (Level level)
+{
+	const json *pr = level == LEGACY ? nullptr : Profile (level);
+	return pr && pr->contains ("attitude") && (*pr)["attitude"].is_object () ? (*pr)["attitude"] : json ();
+}
+
 double MaxTemp (Level level, const std::string &build)
 {
 	const json *pr = Profile (level);

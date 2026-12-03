@@ -201,8 +201,21 @@ namespace {
 		{
 			kit::Attach ap;
 			ap.mode = kit::Attach::SURFACE, ap.parent = body, ap.pos = Vec3{ 2.6, 3.3 - 1.13, -12.8 + ATZ + 3.0 }, ap.normal = Vec3{ 0, 1, 0 };
-			AddPair (d, { "Shapes/nacelle", "oms_pod", "", "oms_pod" }, ap);
+			const std::vector<std::string> pods = AddPair (d, { "Shapes/nacelle", "oms_pod", "", "oms_pod" }, ap);
+			// [r19] (task 5.3 fix 1) the OMS: the kit's smallest kerosene engine in each pod's open end (Real kerosene: Isp 311 s
+			// calculated, Atlantis's 316 s within 10 %), its propellant in the pods; the kit has no ~25-30 kN orbital engine,
+			// so its thrust is the author's: pinned at Atlantis's 26 700 N (ORBITER_OMS_THRUST), as a player would type it
+			std::string err;
+			REQUIRE (kit::SetShapeTank (d, Cat (), pods[0], json{ { "from", 1.0 }, { "to", 5.0 }, { "propellant", "kerosene" } }, &err));
+			AddPair (d, { "Stock/engine_kero_s", "13", "", "oms_engine" }, OnNode (pods[0], "aft"));
+			for (vdef::Thruster &t : d.thrusters)
+				if (t.extra.value ("from", std::string ()).rfind ("oms_engine", 0) == 0) t.thrust = 26700.0;
+			kit::TrackEdits (d, Cat ());
+			// attitude jets in the OMS pods (Atlantis's aft RCS)
+			AddPair (d, { "Stock/rcs_block", "q", "", "rcs_aft" }, OnSurface (d, pods[0], Vec3{ 2.6 + 10, 3.3, ATZ - 10.5 }, Vec3{ -1, 0, 0 }));
 		}
+		// attitude jets on the nose's sides (Atlantis's forward RCS)
+		AddPair (d, { "Stock/rcs_block", "q", "", "rcs_fwd" }, OnSurface (d, "nose", Vec3{ 10, -0.5, ATZ + 17.5 }, Vec3{ -1, 0, 0 }));
 		// the three main engines on the aft face (Atlantis's SSMEs: x +-1.55, y -0.37; x 0, y 2.7), 2 170 732 N each on Real
 		AddPair (d, { "Stock/engine_h2_vac", "20", "", "ssme" }, OnSurface (d, body, Vec3{ 1.55, -0.37, -10 }, Vec3{ 0, 0, 1 }, Vec3{ 0, 0, -1 }));
 		Add (d, { "Stock/engine_h2_vac", "20", "", "ssme_top" }, OnSurface (d, body, Vec3{ 0, 2.7, -10 }, Vec3{ 0, 0, 1 }, Vec3{ 0, 0, -1 }));
@@ -220,6 +233,9 @@ namespace {
 	constexpr double DG_HOVER = 1.1e5 + 2 * (3.0 / 4.55 * 0.5 * 1.1e5);           // MAX_HOVER_THRUST[1]: the front one and the two aft
 	constexpr double AT_EMPTY = 77564.3;                                          // ORBITER_EMPTY_MASS
 	constexpr double AT_MAIN = 2170732.15, AT_ISP_VAC = 453 * 9.80665, AT_ISP_SL = 363 * 9.80665; // ORBITER_MAIN_THRUST, _ISP0, _ISP1
+	constexpr double DG_RCS = 2.5e3, DG_RCS_FUEL = 600.0;                          // MAX_RCS_THRUST, RCS_FUEL_CAPACITY (at ISP)
+	constexpr double AT_RCS = 7740.0, AT_RCS_ISP = 316 * 9.80665;                 // ORBITER_RCS_THRUST, ORBITER_RCS_ISP0
+	constexpr double AT_OMS = 26700.0, AT_OMS_ISP = 316 * 9.80665;                // ORBITER_OMS_THRUST, ORBITER_OMS_ISP0
 	constexpr double WITHIN = 0.10;
 
 	/// the ship as the builder makes it and Save leaves it (one build per run: the tests share it)
@@ -240,6 +256,16 @@ namespace {
 		double m = 0;
 		for (const vdef::Tank &t : d.tanks) if (kit::TankKind (d, Cat (), t) != "attitude") m += t.capacity;
 		return m;
+	}
+	/// the thrusters a part (and its mirror twin) made, by their "from"
+	std::vector<const vdef::Thruster *> FromParts (const vdef::VesselDef &d, const std::string &prefix)
+	{
+		std::vector<const vdef::Thruster *> out;
+		for (const vdef::Thruster &t : d.thrusters) {
+			const std::string f = t.extra.value ("from", std::string ());
+			if (f.rfind (prefix, 0) == 0) out.push_back (&t);
+		}
+		return out;
 	}
 	double GroupThrust (const vdef::VesselDef &d, const std::vector<std::string> &ids)
 	{
@@ -314,16 +340,79 @@ TEST_CASE ("[r19] CalibShuttle within 10 % of Atlantis", "[r19][calib]")
 TEST_CASE ("[r19] CalibShuttle's main engines are Atlantis's", "[r19][calib]")
 {
 	const vdef::VesselDef &d = Built (true);
-	REQUIRE (d.groups.main.size () == 3);
-	for (const std::string &id : d.groups.main) {
-		INFO (id);
-		const vdef::Thruster *t = d.FindThruster (id);
+	const std::vector<const vdef::Thruster *> ssme = FromParts (d, "ssme");
+	REQUIRE (ssme.size () == 3);
+	for (const vdef::Thruster *t : ssme) {
+		INFO (t->id);
+		CHECK (std::find (d.groups.main.begin (), d.groups.main.end (), t->id) != d.groups.main.end ());
 		CHECK_THAT (t->thrust, WithinRel (AT_MAIN, WITHIN));
 		CHECK_THAT (t->isp, WithinRel (AT_ISP_VAC, WITHIN));
 		REQUIRE (t->ispRef);   // (at sea level: pRef 101.4 kPa)
 		CHECK_THAT (t->pRef, WithinRel (101.4e3, 0.01));
 		CHECK_THAT (*t->ispRef, WithinRel (AT_ISP_SL, WITHIN));
 	}
+}
+
+// [r19] (task 5.3 fix 1) the attitude jets: the level's (tech.json "attitude"), each within 10 % of the stock ship's
+TEST_CASE ("[r19] CalibDG's attitude jets are the DG's", "[r19][calib]")
+{
+	const vdef::VesselDef &d = Built (false);
+	int jets = 0;
+	for (const vdef::Thruster &t : d.thrusters) {
+		if (t.tank != "rcs") continue;
+		jets++;
+		INFO (t.id);
+		CHECK_THAT (t.thrust, WithinRel (DG_RCS, WITHIN));
+		CHECK_THAT (t.isp, WithinRel (DG_ISP, WITHIN));
+	}
+	CHECK (jets == 16);
+	REQUIRE (d.FindTank ("rcs"));
+	INFO ("the attitude store " << d.FindTank ("rcs")->capacity << " kg (the DG's " << DG_RCS_FUEL << ")");
+	CHECK_THAT (d.FindTank ("rcs")->capacity, WithinRel (DG_RCS_FUEL, WITHIN));
+}
+
+TEST_CASE ("[r19] CalibShuttle's attitude jets are Atlantis's", "[r19][calib]")
+{
+	const vdef::VesselDef &d = Built (true);
+	int jets = 0;
+	for (const vdef::Thruster &t : d.thrusters) {
+		if (t.tank != "rcs") continue;
+		jets++;
+		INFO (t.id);
+		CHECK_THAT (t.thrust, WithinRel (AT_RCS, WITHIN));
+		CHECK_THAT (t.isp, WithinRel (AT_RCS_ISP, WITHIN));
+	}
+	CHECK (jets >= 16);
+}
+
+// [r19] (task 5.3 fix 1) the OMS: two kerosene engines (engine_kero_s, the kit's smallest) in the OMS pods. Their Isp is the
+// Real level's kerosene, CALCULATED; their thrust is PINNED by the builder at Atlantis's 26 700 N (the kit has no ~25-30 kN
+// orbital engine: the level calibrates a family, not which size is picked) - not a calibrated number
+TEST_CASE ("[r19] CalibShuttle's OMS: Isp calculated, thrust pinned", "[r19][calib]")
+{
+	const vdef::VesselDef &d = Built (true);
+	const std::vector<const vdef::Thruster *> oms = FromParts (d, "oms_engine");
+	REQUIRE (oms.size () == 2);
+	const std::vector<calc::Value> vals = calc::Values (d, Cat ());
+	for (const vdef::Thruster *t : oms) {
+		INFO (t->id);
+		// the Isp: calculated from the level's kerosene family, not edited
+		CHECK_THAT (t->isp, WithinRel (AT_OMS_ISP, WITHIN));
+		const std::vector<std::string> ed = kit::Edited (d, "thrusters/" + t->id);
+		CHECK (std::find (ed.begin (), ed.end (), std::string ("isp")) == ed.end ());
+		// the thrust: Atlantis's, pinned (the author's number)
+		CHECK_THAT (t->thrust, WithinRel (AT_OMS, WITHIN));
+		CHECK (std::find (ed.begin (), ed.end (), std::string ("thrust")) != ed.end ());
+		bool pinned = false;
+		for (const calc::Value &v : vals) if (v.path == "thrusters/" + t->id && v.field == "thrust") pinned = v.pinned;
+		CHECK (pinned);
+	}
+	// the engine's mass follows the pinned thrust: thrust / (the level's kerosene twr x g0)
+	const vdef::Part *e = d.FindPart ("oms_engine");
+	REQUIRE (e);
+	const double twr = (*tech::Profile (tech::REAL))["families"]["kerosene"]["twr"].get<double> ();
+	INFO ("the OMS engine's mass " << e->mass << " kg");
+	CHECK_THAT (e->mass, WithinAbs (std::round (AT_OMS / (twr * 9.80665) * 10) / 10, 0.05));
 }
 
 TEST_CASE ("[r19] CalibShuttle is stable in pitch and yaw", "[r19][calib]")
@@ -347,7 +436,9 @@ TEST_CASE ("[r19] the calibration ships are what the builder makes", "[r19][cali
 		for (auto &x : v) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
 		const std::string file = std::string (SOURCE_DIR) + "/Tests/Kit/" + d.className + "/vessel.def";
 		if (write) {
-			std::ofstream (file) << "// [r19] design 19 (task 5.3): " << (shuttle ? "CalibShuttle, the Shuttle-like orbiter on Real tech, built like Atlantis"
+			std::ofstream out (file);
+			REQUIRE (out);
+			out << "// [r19] design 19 (task 5.3): " << (shuttle ? "CalibShuttle, the Shuttle-like orbiter on Real tech, built like Atlantis"
 				: "CalibDG, the Delta-glider lookalike on Future tech, built like the stock DG") << " from the Airframe\n"
 				"// templates and kit parts through the kit model (Tests/Creator.Calib.cpp); do not edit, write it again:\n"
 				"// CREATOR_CALIB=write Creator.Calib \"[calib]\"\n" << vdef::Write (d);
@@ -362,6 +453,32 @@ TEST_CASE ("[r19] the calibration ships are what the builder makes", "[r19][cali
 		INFO ("the builder's against the committed file (JSON patch): " << diff);
 		CHECK (a == b);
 	}
+}
+
+// [r19] (task 5.3 fix 1) the fixture of Creator.Fittings19 (Tests/Creator/Fittings19: the Build inspector's cabin fittings
+// field, calculated, typed and pinned, back to calculated): the DG body and its canopy on Future tech
+TEST_CASE ("[r19] the cabin-fittings fixture is what the builder makes", "[r19][calib]")
+{
+	vdef::VesselDef d;
+	d.className = "Fittings19";
+	d.extra["meta"] = json{ { "title", "Cabin fittings: the DG body and canopy (Future tech)" } };
+	tech::Set (d, tech::FUTURE);
+	const std::string body = Add (d, { "Shapes/fuselage", "dg_body", "", "body" }, kit::Attach ());
+	Add (d, { "Shapes/canopy", "dg_canopy", "", "canopy" }, OnSurface (d, body, Vec3{ 0, 10, DGZ + 5.83 }, Vec3{ 0, -1, 0 }, Vec3{ 0, 1, 0 }));
+	Save (d);
+	REQUIRE (calc::CrewCabin (d, Cat ()) == "body");
+	const std::string file = std::string (SOURCE_DIR) + "/Tests/Creator/Fittings19/vessel.def";
+	const char *mode = getenv ("CREATOR_CALIB");
+	if (mode && std::string (mode) == "write") {
+		std::ofstream out (file);
+		REQUIRE (out);
+		out << "// [r19] task 5.3 fix 1: Creator.Fittings19's ship, written by Tests/Creator.Calib.cpp (CREATOR_CALIB=write Creator.Calib \"[calib]\")\n" << vdef::Write (d);
+		return;
+	}
+	vdef::VesselDef g;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::ParseFile (file, g, f));
+	CHECK (json::parse (vdef::ToJson (d).dump ()) == json::parse (vdef::ToJson (g).dump ()));
 }
 
 // (hidden) the figures a tuning needs: CALIB_SHIP=shuttle for CalibShuttle

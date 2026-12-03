@@ -1,6 +1,6 @@
 -- [r19] design 19 (task 5.3): the calibration ships' lift and landing speed in the sim (Scenarios/Tests/CalibLift.scn).
 -- CalibDG (Future tech) against the stock Delta-glider, CalibShuttle (Real tech) against Atlantis: each held for a step
--- at 5 and at 10 degrees angle of attack, 150 m/s, 50 m above the Cape (sea-level air), level path, no rotation, gear
+-- at 5 and at 10 degrees angle of attack (within 0.05 deg: launched again until it is), 150 m/s, 50 m above the Cape (sea-level air), level path, no rotation, gear
 -- up, controls and trim neutral, its tanks emptied; its own lift reading (vessel:get_lift) taken. Checked, each on its
 -- own: the lift at 5 degrees (built / stock within 0.9 .. 1.1), and the landing speed - the speed at which the lift at
 -- 10 degrees equals the weight, 150 m/s x sqrt (weight / lift) - (built / stock within 0.9 .. 1.1).
@@ -49,17 +49,25 @@ local function main()
 	end
 	proc.wait_frames(2)
 	-- one at a time, each back on the ground after (so they never meet)
+	-- the hold: launched nose up by the angle, a step later the angle of attack has moved (the ship turns in that step);
+	-- launched again with the nose up by the difference, until the angle read is within 0.05 deg of the one asked for
 	local function sample(n, alpha)
 		local v = V[n]
 		local st = v:get_status(2)
-		local r = launch(v, ALT, SPEED, alpha)
-		proc.wait_frames(1)
-		v:set_rotationmatrix(r)
-		v:set_angvel({x=0, y=0, z=0})
-		proc.wait_frames(1)
-		local s = { L = v:get_lift(), aoa = math.deg(v:get_aoa()), m = v:get_mass(), rho = v:get_atmdensity(), V = v:get_airspeed() }
+		local pitch, s = alpha, nil
+		for k = 1, 12 do
+			local r = launch(v, ALT, SPEED, pitch)
+			proc.wait_frames(1)
+			v:set_rotationmatrix(r)
+			v:set_angvel({x=0, y=0, z=0})
+			proc.wait_frames(1)
+			s = { L = v:get_lift(), aoa = math.deg(v:get_aoa()), m = v:get_mass(), rho = v:get_atmdensity(), V = v:get_airspeed(), tries = k }
+			if math.abs(s.aoa - alpha) < 0.05 then break end
+			pitch = pitch + (alpha - s.aoa)
+		end
 		v:defset_status(st)
 		proc.wait_frames(1)
+		check("hold", math.abs(s.aoa - alpha) < 0.05, string.format("%s held at %.3f deg for %g deg (%d launches)", n, s.aoa, alpha, s.tries))
 		return s
 	end
 	local M = {}

@@ -4290,3 +4290,120 @@ TEST_CASE ("[r19] a canopy on the cabin raises the pilot's eye", "[r19]")
 	REQUIRE (d.cockpit.cameraPos);
 	CHECK_THAT ((*d.cockpit.cameraPos)[1], WithinAbs (bare[1], 1e-6));
 }
+
+// [r19] (task 5.3 fix 1) attitude jets on Real and Future: tech.json "attitude" {thrust [N], isp [s], perJet [kg of the
+// attitude store a jet brings]} over the kit's (kit.json "attitude": 400 N, 220 s; 10 kg a jet); Legacy the kit's
+TEST_CASE ("[r19] attitude jets take the level's thrust, Isp and store", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	const double g0 = 9.80665;
+	auto ship = [&](tech::Level lvl) {
+		vdef::VesselDef d;
+		d.className = "JetsTest";
+		std::string err;
+		kit::Attach a;
+		REQUIRE (kit::AddPart (d, c, { "Stock/tank", "30x06", "", "core" }, a, &err) == "core");
+		kit::Attach s;
+		s.mode = kit::Attach::SURFACE, s.parent = "core", s.pos = Vec3{ 1.517, 0, 3 }, s.normal = Vec3{ 1, 0, 0 };
+		REQUIRE (kit::AddParts (d, c, { "Stock/rcs_block", "q", "", "rcs" }, s, 4, false, &err).size () == 4);
+		tech::Set (d, lvl);
+		kit::Rewire (d, c);
+		return d;
+	};
+	for (tech::Level lvl : { tech::LEGACY, tech::FUTURE, tech::REAL }) {
+		INFO (tech::Name (lvl));
+		const vdef::VesselDef d = ship (lvl);
+		const json *pr = tech::Profile (lvl);
+		double T = kit::RCS_THRUST, isp = kit::RCS_ISP, per = kit::RCS_PER_JET;
+		if (lvl != tech::LEGACY) {
+			REQUIRE (pr->contains ("attitude"));
+			const json &at = (*pr)["attitude"];
+			T = at["thrust"].get<double> (), isp = at["isp"].get<double> ();
+			per = at.value ("perJet", kit::RCS_PER_JET);
+		}
+		int jets = 0;
+		for (const vdef::Thruster &t : d.thrusters) {
+			if (t.tank != "rcs") continue;
+			jets++;
+			CHECK_THAT (t.thrust, WithinAbs (T, 0.5));
+			CHECK_THAT (t.isp, WithinAbs (isp * g0, 0.1));
+		}
+		CHECK (jets == 16);
+		REQUIRE (d.FindTank ("rcs"));
+		CHECK_THAT (d.FindTank ("rcs")->capacity, WithinAbs (per * jets, 0.5));
+		vdef::VesselDef copy = d;
+		CHECK (kit::TrackEdits (copy, c) == 0);
+	}
+	// the calibration: the Future level's the stock DG's (2.5 kN at 40 km/s), the Real level's Atlantis's (7 740 N at 316 s)
+	CHECK ((*tech::Profile (tech::FUTURE))["attitude"]["thrust"].get<double> () == 2500);
+	CHECK ((*tech::Profile (tech::REAL))["attitude"]["thrust"].get<double> () == 7740);
+	CHECK ((*tech::Profile (tech::REAL))["attitude"]["isp"].get<double> () == 316);
+}
+
+// [r19] (task 5.3 fix 1) where the cabin's forward third falls under a canopy's sloping front (its top there more than
+// CANOPY_SLOPE below its crown: the Shuttle's windscreen hump), the pilot sits under the crown, CANOPY_HEAD below it
+TEST_CASE ("[r19] a pilot sits under the canopy's crown, not its sloping front", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	REQUIRE (tech::Load (SOURCE_DIR));
+	vdef::VesselDef d;
+	d.className = "OrbiterCab";
+	std::string err;
+	kit::Attach root;
+	REQUIRE (kit::AddPart (d, c, { "Shapes/fuselage", "orbiter_body", "", "body" }, root, &err) == "body");
+	REQUIRE (d.cockpit.cameraPos);
+	const Vec3 bare = *d.cockpit.cameraPos;
+	// the windscreen hump over the cabin (Atlantis z 11.6 .. 15.8; the body's frame is Atlantis's + 12)
+	double ytop = -1e30;
+	for (const auto &h : d.FindPart ("body")->hulls) for (const Vec3 &q : h) if (std::fabs (q[2] - 25.7) < 0.3 && std::fabs (q[0]) < 0.3) ytop = std::max (ytop, q[1]);
+	kit::Attach at;
+	at.mode = kit::Attach::SURFACE, at.parent = "body", at.pos = Vec3{ 0, ytop, 25.7 }, at.normal = Vec3{ 0, 1, 0 };
+	REQUIRE (kit::AddPart (d, c, { "Shapes/canopy", "orbiter_canopy", "", "canopy" }, at, &err) == "canopy");
+	REQUIRE (d.cockpit.cameraPos);
+	const Vec3 eye = *d.cockpit.cameraPos;
+	// within 0.1 m of Atlantis's pilot's height (Atlantis.cpp SetCameraOffset: y 2.55, z 14.4), aft of the bare station
+	CHECK_THAT (eye[1], WithinAbs (2.55, 0.1));
+	CHECK (eye[2] < bare[2] - 0.5);
+	CHECK_THAT (eye[2], WithinAbs (12.0 + 14.4, 1.5));
+}
+
+// [r19] (task 5.3 fix 1) a twin made independent keeps its own host: the tip fin on the left wing stays on the left wing
+// (its place there the source's mirrored, in that wing's frame), its root buried there
+TEST_CASE ("[r19] an independent twin keeps hanging from its own host", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	for (int which = 0; which < 2; which++) {
+		INFO ((which ? "the source made independent" : "the twin made independent"));
+		Vec3 chine;
+		vdef::VesselDef d = DgBody (c, chine);
+		std::string err;
+		kit::Attach at;
+		at.mode = kit::Attach::SURFACE, at.parent = "body", at.pos = chine, at.normal = Vec3{ 1, 0, 0 };
+		std::vector<std::string> wings = kit::AddParts (d, c, { "Shapes/wing", "dg_delta", "", "" }, at, 1, true, &err);
+		REQUIRE (wings.size () == 2);
+		kit::Attach af;
+		af.mode = kit::Attach::SURFACE, af.parent = wings[0], af.pos = Vec3{ 6.3, 0.2, -4.0 }, af.normal = Vec3{ 0, 1, 0 };
+		std::vector<std::string> fins = kit::AddParts (d, c, { "Shapes/tail", "dg_tipfins", "", "" }, af, 1, true, &err);
+		REQUIRE (fins.size () == 2);
+		const vdef::Placement P0 = vdef::PlacementOf (d, *d.FindPart (fins[1]));
+		const double e0 = kit::RootExtension (d, fins[0]);
+		REQUIRE (kit::MakeIndependent (d, fins[which]));
+		const vdef::Part *t = d.FindPart (fins[1]);
+		REQUIRE (t);
+		CHECK (t->mirrorOf.empty ());
+		CHECK (t->parent == wings[1]);
+		// where it was
+		const vdef::Placement P1 = vdef::PlacementOf (d, *t);
+		for (int i = 0; i < 3; i++) CHECK_THAT (P1.pos[i], WithinAbs (P0.pos[i], 1e-3));
+		// buried in its own wing, as before
+		CHECK_THAT (kit::RootExtension (d, fins[1]), WithinAbs (e0, 2e-3));
+		CHECK (RootExcess (d, fins[1]) <= 1e-3);
+		// moved again (a rewire): it stays there
+		kit::Rewire (d, c);
+		const vdef::Placement P2 = vdef::PlacementOf (d, *d.FindPart (fins[1]));
+		for (int i = 0; i < 3; i++) CHECK_THAT (P2.pos[i], WithinAbs (P0.pos[i], 1e-3));
+	}
+}
