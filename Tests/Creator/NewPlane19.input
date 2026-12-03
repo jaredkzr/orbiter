@@ -1,0 +1,80 @@
+# [r19] Design 19, 7.6 (task 8.1): "New ship" asks Spaceplane or Rocket, and the tech level. A new spaceplane
+# on Future tech:
+# - it opens in Build with the bin on its Airframe group, the Fly card's start on the runway (Cape SLF 33);
+# - the guide's first step is plane.fuselage; the DG body (the Airframe fuselage tile's first size, dg_body,
+#   with its cabin) ticks it: the next is plane.wings;
+# - in Shape mode the guide is one line (the step's title and its tick), the card and the strip gone; back in
+#   Assemble the strip is back;
+# - the DG wing pair on the body's side ticks plane.wings: the next is plane.tail.
+timeout 60
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.spaceplane
+click @creator.new.spaceplane
+wait 3
+waitfor @creator.new.tech.future
+click @creator.new.tech.future
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text NewPlane19
+wait 3
+click @creator.new.create
+
+waitfor @build.tab.parts
+wait 60
+lua function logt () local f = io.open (os.getenv ("ORBITER_LOG") or "Orbiter.log", "r"); local t = f and f:read ("*a") or ""; if f then f:close () end; return t end
+lua function step () local s = nil; for x in logt ():gmatch ("Creator: guide step (%S+)") do s = x end; return s end
+lua function def () local f = io.open ("TestVessels/NewPlane19/vessel.def", "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+lua check ("a spaceplane", def ():find ('"kind": "spaceplane"', 1, true) ~= nil, "no creator.kind in the file")
+lua check ("on Future tech", def ():find ('"tech": "future"', 1, true) ~= nil, "no creator.tech future in the file")
+lua check ("the bin on Airframe", creator.bin_group () == "Airframe", "bin group: " .. creator.bin_group ())
+lua check ("the start on the runway", creator.fly_start () == 1, tostring (creator.fly_start ()))
+lua check ("the first step", step () == "plane.fuselage", tostring (step ()))
+lua check ("the guide's strip", creator.anchor ("guide.strip"), "no guide strip")
+
+# the DG body: the root; it has a cabin, so the fuselage step is done
+click @build.tile.Shapes/fuselage
+wait 10
+click @build.drop
+wait 90
+lua check ("the DG body placed", creator.part_count () == 1, string.format ("%d parts", creator.part_count ()))
+lua check ("the fuselage ticked", step () == "plane.wings", tostring (step ()))
+
+# Shape mode: the guide is one line, no card, no strip
+click @build.tab.assembly
+wait 5
+click @build.tree.fuselage
+wait 10
+click @hangar.mode.shape
+wait 30
+lua check ("in Shape mode", creator.shape_panes () == 4, tostring (creator.shape_panes ()))
+lua check ("the one-line guide", creator.anchor ("guide.shapeline"), "no one-line guide in Shape mode")
+lua check ("no card in Shape mode", not creator.anchor ("guide.now") and not creator.anchor ("guide.strip"), "the card or the strip in Shape mode")
+click @hangar.mode.assemble
+wait 30
+lua check ("the strip back", creator.anchor ("guide.strip") and not creator.anchor ("guide.shapeline"), "no strip in Assemble")
+
+# the wing pair (Mirror chosen, then dragged from the bin onto the body's side): the wings step is done
+click @viewcube.side
+wait 60
+click @build.tab.parts
+wait 5
+# (the wing tile, found by the bin's search: below the fold)
+click @build.search
+wait 3
+text wing
+wait 10
+click @build.tile.Shapes/wing
+wait 10
+click @build.sym.Mirror
+wait 5
+key Escape
+wait 10
+drag @build.tile.Shapes/wing @build.part.fuselage 40
+wait 90
+lua check ("the wing pair placed", creator.part_count () == 3, string.format ("%d parts", creator.part_count ()))
+lua check ("the wings ticked", step () == "plane.tail", tostring (step ()))
+exit

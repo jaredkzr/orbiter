@@ -7,6 +7,7 @@
 #include "Kit.h"
 #include "Model.h" // [impl13] (ComputeAuthority)
 #include "StageModel.h" // [impl16] (DropOrder)
+#include "PartsAero.h" // [r19] (a spaceplane's balance step)
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -45,16 +46,115 @@ namespace {
 		return k;
 	}
 	std::string Fmt (const char *f, double x) { char b[128]; snprintf (b, sizeof (b), f, x); return b; }
+
+	// [r19] what a spaceplane's steps ask of the ship (design 19, 7.6), read from the definition
+	struct PlaneView {
+		bool fuselage = false, wings = false, tail = false, engines = false, gear = false;
+	};
+	PlaneView LookPlane (const VesselDef &def, const kit::Catalogue *cat)
+	{
+		PlaneView v;
+		auto twinned = [&](const std::string &id) {
+			for (const vdef::Part &q : def.parts) if (q.mirrorOf == id) return true;
+			return false;
+		};
+		for (const vdef::Part &p : def.parts) {
+			if (!p.mirrorOf.empty ()) continue;
+			const json k = p.extra.value ("kit", json ());
+			if (!k.is_object ()) continue;
+			const std::string shape = k.value ("shape", std::string ());
+			vdef::Vec3 cv;
+			if (shape == "loft" && kit::CabinView (k, cv)) v.fuselage = true; // a fuselage with a cabin (the camera, the crew)
+			if (shape == "panel") {
+				// what the panel began as (its starter): the Airframe type holding it (tail, canard, wing), or the plain
+				// "Shapes" panel's own starters ("tail", "canard"); anything else is a wing
+				const std::string starter = k.value ("starter", std::string ());
+				const kit::Type *t = cat ? kit::StarterType (*cat, "panel", starter) : nullptr;
+				const std::string role = t && t->category == "Airframe" ? t->id : starter;
+				if (role == "tail") v.tail = true;
+				else if (role != "canard" && twinned (p.id)) v.wings = true; // a pair: the panel and its mirror twin
+			}
+		}
+		// a main engine fed: a main-group thruster with a tank it can reach, its own (with propellant room, and the
+		// propellant it burns: kit::UnfedEngines) or a docked member's (a crossfeed)
+		std::set<std::string> unfed;
+		if (cat) for (const kit::Unfed &u : kit::UnfedEngines (def, *cat)) unfed.insert (u.thruster);
+		for (const std::string &id : def.groups.main) {
+			const vdef::Thruster *th = nullptr;
+			for (const vdef::Thruster &t : def.thrusters) if (t.id == id) th = &t;
+			if (!th || th->tank.empty () || unfed.count (id)) continue;
+			std::string mem, tid;
+			const vdef::Tank *tk = def.FindTank (th->tank);
+			if (vdef::SplitMemberTank (th->tank, mem, tid) || (tk && tk->capacity > 0)) v.engines = true;
+		}
+		// gear: three touchdown points (in one set) made by parts that make touchdown points (legs, wheels) - not
+		// the hull's fallback base
+		for (const vdef::TouchdownSet &ts : def.gear.sets) {
+			int n = 0;
+			for (const vdef::TouchdownPoint &pt : ts.points) {
+				if (pt.part.empty () || !def.FindPart (pt.part) || !cat) continue;
+				const kit::Type *t = cat->Find (kit::KitType (def, pt.part));
+				if (t && t->data.contains ("makes") && t->data["makes"].is_object () && t->data["makes"].contains ("touchdown")) n++;
+			}
+			if (n >= 3) v.gear = true;
+		}
+		return v;
+	}
+
+	/// [r19] a spaceplane's steps (design 19, 7.6)
+	void PlaneSteps (std::vector<Step> &s, const VesselDef &def, const kit::Catalogue *cat, const Facts &f)
+	{
+		PlaneView v = LookPlane (def, cat);
+		bool balanced = false;
+		if (f.balanced >= 0) balanced = f.balanced > 0;
+		else { partsaero::Balance b = partsaero::Check (def); balanced = b.valid && b.share >= partsaero::BALANCED; }
+		auto add = [&](const char *id, const char *title, const char *text, int where, bool done) {
+			Step st;
+			st.id = id; st.title = title; st.text = text; st.where = where; st.done = done;
+			s.push_back (st);
+		};
+		add ("plane.fuselage", "A fuselage (with a cabin)",
+			"Pick a fuselage in the bin (Airframe) and click in the view: the first part is the root of the ship. Its cabin "
+			"(between two stations, in Shape mode) is the pilot's place: the cockpit camera, the crew and the panel.", BUILD, v.fuselage);
+		add ("plane.wings", "Wings",
+			"Pick a wing (Airframe) and drag it onto the fuselage's side: Mirror makes the other one. Shape mode sets the "
+			"span, the sweep and the chords.", BUILD, v.wings);
+		add ("plane.tail", "A tail",
+			"A fin on the fuselage's back, or fins on the wing tips (Airframe, Tail): they keep it pointing into the wind and steer it in yaw.",
+			BUILD, v.tail);
+		add ("plane.engines", "Engines (in nacelles or on the fuselage)",
+			"Pick an engine (Engines) and put it on the back of the fuselage or of a nacelle. It burns from a tank: one "
+			"inside the fuselage (Shape mode: a tank between two stations) or a tank part.", BUILD, v.engines);
+		add ("plane.gear", "Gear",
+			"A nose wheel and a pair of main wheels (Ground): three points to roll on, the main pair a little behind the centre of gravity.",
+			BUILD, v.gear);
+		add ("plane.balance", "Balance",
+			"The wings' lift must act behind the centre of gravity by 5 % of their mean chord or more (Checks). Slide the wings "
+			"aft, or Balance it for me in Systems, Aerodynamics.", SYSTEMS, balanced);
+		add ("plane.fly", "Fly from the runway",
+			"Fly: it starts on the runway at Cape Canaveral (SLF 33). Open the throttle (Ctrl+Num+), pull up gently at take-off "
+			"speed. Every flight is recorded; Back to the hangar shows its report.", NONE, f.flights >= 1);
+		add ("plane.again", "Change one thing and fly again",
+			"Flights shows the report: how high, how fast, where the fuel went. Change one thing (the wings' size, a bigger "
+			"tank), then Fly again: the report compares the two flights.", FLIGHTS, f.versions >= 2);
+	}
 }
 
 std::string Title (const VesselDef &def, const kit::Catalogue *cat)
 {
+	if (Spaceplane (def)) return "Building a spaceplane"; // [r19]
 	return Look (def, cat).any || def.parts.empty () ? "Building from parts" : "A ship from a mesh";
 }
 
 std::vector<Step> Steps (const VesselDef &def, const kit::Catalogue *cat, const Facts &f)
 {
 	std::vector<Step> s;
+	if (Spaceplane (def)) { // [r19] (design 19, 7.6: a spaceplane's own steps; a rocket's below, unchanged)
+		PlaneSteps (s, def, cat, f);
+		std::set<std::string> sk = Skipped (def);
+		for (Step &st : s) st.skipped = sk.count (st.id) > 0;
+		return s;
+	}
 	KitView k = Look (def, cat);
 	bool kitShip = k.any || def.parts.empty ();
 	bool engines = !def.thrusters.empty () && !def.tanks.empty () && (!def.groups.main.empty () || !def.groups.hover.empty ());
@@ -136,6 +236,26 @@ int Current (const std::vector<Step> &steps)
 		if (!passed) return (int)i;
 	}
 	return -1;
+}
+
+// ---- [r19] a spaceplane ----------------------------------------------------------------
+
+bool Spaceplane (const VesselDef &def)
+{
+	auto it = def.extra.find ("creator");
+	return it != def.extra.end () && it->is_object () && it->value ("kind", std::string ()) == "spaceplane";
+}
+
+void SetSpaceplane (VesselDef &def, bool plane)
+{
+	if (plane) {
+		if (!def.extra.contains ("creator") || !def.extra["creator"].is_object ()) def.extra["creator"] = json::object ();
+		def.extra["creator"]["kind"] = "spaceplane";
+		return;
+	}
+	if (!def.extra.contains ("creator") || !def.extra["creator"].is_object ()) return;
+	def.extra["creator"].erase ("kind");
+	if (def.extra["creator"].empty ()) def.extra.erase ("creator");
 }
 
 // ---- kept with the ship ------------------------------------------------------------

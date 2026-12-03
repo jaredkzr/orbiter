@@ -133,7 +133,7 @@ void HangarDlg::Display ()
 		// [panes19] Shape mode: the flat panes take the screen under the top bar; the 3D view is the preview
 		// corner under the numbers column (the rail, the slim bar, the checks and the guide make way)
 		shaping = bench == stages::BUILD && shapeedit::Active ();
-		if (shaping) panes::Layout (ds, top, m), h.viewRect = panes::PreviewRect ();
+		if (shaping) panes::Layout (ds, top, m, guideui::ShapeLineHeight ()), h.viewRect = panes::PreviewRect (); // [r19] (the guide's line kept)
 	};
 	layout ();
 	if (h.keepInView > 0 && !h.respawn && --h.keepInView == 0) h.KeepInView (); // [camera19] (after a respawn, an axes switch)
@@ -156,6 +156,7 @@ void HangarDlg::Display ()
 	if (viewBench && !shaping) DrawSlimBar (); // [cockpit] (its bench covers the view); [impl16] (the Flights report's header under them); [layout19] (was: the figures, hold and view cards)
 	if (!shaping) DrawChecks (); // [panes19] (Shape mode: the part's checks in its numbers column)
 	if (!shaping) guideui::Draw (lay); // [guided] the guide card (Guided level)
+	else guideui::DrawShapeLine (); // [r19] Shape mode: the guide as one line (design 19, 7.6; task 8.1)
 	if (flyOpen) DrawFly ();
 	kit::DrawOffer (ds); // [catalogue]
 	if (h.draftOffer) DrawDraftOffer (); // [impl17]

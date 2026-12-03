@@ -81,6 +81,9 @@ private:
 	// the new ship's dialog
 	bool newShip = false;
 	int newFrom = 0;                // [build] 0 from parts (Build), 1 from a mesh
+	int newKind = 1;                // [r19] from parts: 0 a spaceplane, 1 a rocket (design 19, 7.6)
+	int newTech = 0;                // [r19] from parts: 0 Real, 1 Future (design 19, 9: creator.tech)
+	bool techAuto = true;           // [r19] (the tech level follows the kind until it is picked: a spaceplane Future, a rocket Real)
 	std::vector<std::string> meshes; // (relative to Meshes/, without .msh)
 	bool meshesScanned = false;
 	std::string meshSel;           // the chosen mesh (a name in Meshes/, or a file)

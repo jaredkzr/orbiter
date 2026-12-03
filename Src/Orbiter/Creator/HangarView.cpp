@@ -1099,6 +1099,7 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 	if (!strcmp (name, "display_h")) { *value = ImGui::GetIO ().DisplaySize.y; return true; }
 	if (!strcmp (name, "slim_overlap")) { *value = SlimBarOverlap (); return true; } // [layout19]
 	if (!strcmp (name, "guide_height")) { *value = guideui::StripHeight (); return true; } // [layout19]
+	if (!strcmp (name, "fly_start")) { *value = FlyStart (); return true; } // [r19] (task 8.1: the Fly card's start)
 	if (!strcmp (name, "pivot_on_ship")) { *value = PivotOnShip () ? 1 : 0; return true; }
 	if (!strcmp (name, "part_count")) { *value = (double)H().doc.def.parts.size (); return true; }
 	if (!strncmp (name, "part_pos:", 9)) { // [gizmo19] a part's position (its frame's origin, design frame): part_pos:<id>:x|y|z
@@ -1228,6 +1229,7 @@ DLLEXPORT bool oapiCreatorProbeText (const char *name, char *buf, int len)
 	if (!strcmp (name, "placing:text")) t = build::S().inHand ? build::S().candText : std::string ();
 	else if (!strcmp (name, "selected")) t = stages::GetBench () == stages::BUILD ? build::S().sel : H().sel.id; // [gizmo19]
 	else if (!strcmp (name, "status")) t = H().status; // [B1] the last thing said
+	else if (!strcmp (name, "bin_group")) t = build::S().binOpen && build::S().tab == 0 ? build::S().category : std::string (); // [r19] (task 8.1: the bin's group shown; "" all, or not open)
 	else if (!strncmp (name, "ref_file:", 9)) { // [refimg19] a view's reference image's file, as the definition has it
 		const vdef::json *e = refimg::Entries (H().doc.def.extra);
 		t = e && e->contains (name + 9) ? (*e)[name + 9].value ("file", std::string ()) : std::string ();

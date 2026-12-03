@@ -44,6 +44,7 @@ namespace creator {
 		Selection sel;
 		std::vector<Check> checks;
 		Figures fig;
+		int balanced = -1;          // [r19] a spaceplane's: partsaero::Check's margin at 5 % or more, as the checks have it (1, 0; -1 not worked out)
 		bool floats = false, floatKnown = false; // (the live ship's: FloatTrim)
 		double floatDepth = 0, floatPitch = 0, floatRoll = 0; // the CG's height above the water [m], its trim [rad]
 
@@ -164,6 +165,9 @@ namespace creator {
 	void TakePicture (bool fixed);
 	/// Start a flight: where (0 here, 1 runway, 2 pad, 3 orbit, 4 Moon, 5 water), fuel 0..1
 	bool Fly (int where, double fuel);
+	/// [r19] The Fly card's start as it is chosen now (as Fly's where; -1 no hangar open): a spaceplane's is the
+	/// runway (1) when the hangar opens (design 19, 7.6)
+	int FlyStart ();
 	/// Release the ship to settle on its gear (ground); back where it stood
 	void DropTest ();
 	void ResetHold ();
@@ -229,6 +233,8 @@ namespace creator {
 		HangarDlg ();
 		void OnDraw () override {}
 		void Display () override;
+		int FlyStart () const { return flyWhere; }      // [r19] (the Fly card's start)
+		void SetFlyStart (int where) { flyWhere = where; }
 
 	private:
 		// HangarUI.cpp

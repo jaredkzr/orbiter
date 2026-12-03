@@ -221,6 +221,7 @@ namespace {
 	{
 		static const char *order[] = { "command", "tanks", "engines", "thrusters", "structure", "aero", "ground", "utility" };
 		std::string l = Lower (c);
+		if (l == "airframe" && guide::Spaceplane (H().doc.def)) return -1; // [r19] a spaceplane's bin: the Airframe group first (design 19, 7.6)
 		for (int i = 0; i < 8; i++) if (l == order[i]) return i;
 		return 8;
 	}
@@ -240,11 +241,20 @@ namespace {
 	std::string GuideCategory ()
 	{
 		const vdef::VesselDef &d = H().doc.def;
+		if (guide::Spaceplane (d)) { // [r19] a spaceplane's: the step to do now's group (the airframe, then engines, then gear)
+			std::vector<guide::Step> st = guideui::Steps ();
+			int c = guide::Current (st);
+			const std::string id = c >= 0 ? st[c].id : std::string ();
+			const char *want = id == "plane.fuselage" || id == "plane.wings" || id == "plane.tail" ? "airframe"
+				: id == "plane.engines" ? "engines" : id == "plane.gear" ? "ground" : nullptr;
+			if (want) for (const kit::Type &t : Cat ().Types ()) if (Lower (t.category) == want) return t.category;
+			return std::string ();
+		}
 		bool has[3] = { false, false, false };
 		for (const vdef::Part &p : d.parts)
 			if (const kit::Type *t = Cat ().Find (kit::KitType (d, p.id))) {
 				int r = CatRank (t->category);
-				if (r < 3) has[r] = true;
+				if (r >= 0 && r < 3) has[r] = true;
 			}
 		static const char *names[3] = { "command", "tanks", "engines" };
 		for (int i = 0; i < 3; i++)

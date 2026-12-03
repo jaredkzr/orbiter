@@ -92,10 +92,13 @@ namespace panes {
 	const Ortho &Of (Pane p);
 	/// The panes, the numbers column's place and the preview corner, for a screen of size ds under a bar of
 	/// height top, with margin m (each frame in Shape mode, before the 3D view's rectangle is set)
-	void Layout (const ImVec2 &ds, float top, float m);
+	/// [r19] guide: the height of the guide's one line (guideui::DrawShapeLine), kept under the numbers column (0: none)
+	void Layout (const ImVec2 &ds, float top, float m, float guide = 0);
 	/// The numbers column's and the 3D preview's rectangles (x0, y0, x1, y1)
 	ImVec4 NumbersRect ();
 	ImVec4 PreviewRect ();
+	/// [r19] The guide's one line: between the numbers column and the preview (x0, y0, x1, y1; empty: none)
+	ImVec4 ShapeGuideRect ();
 	/// The four panes: their frames, the drawing, the mouse (zoom, pan, a handle grabbed and dragged, a
 	/// section picked), each frame in Shape mode
 	void Draw ();

@@ -13,6 +13,7 @@
 #include "Stages.h" // [stages]
 #include "KitSession.h" // [catalogue]
 #include "Tech.h" // [r19]
+#include "GuideModel.h" // [r19] (a spaceplane)
 #include "PartsAero.h" // [guided] (Fix it: Balance it for me)
 #include "Kit.h" // [guided]
 #include "Build.h" // [build]
@@ -447,6 +448,10 @@ void Changed ()
 	if (InFrame ()) { h.changedPending = true; return; } // [impl17] (the panels hold the checks and the stages' model: remade at the frame's end)
 	h.changedPending = false;
 	h.checks = RunChecks (h.doc.def, AutoInertia ());
+	if (guide::Spaceplane (h.doc.def)) { // [r19] the guide's balance step: the margin the checks show (with the parts' solids)
+		partsaero::Balance b = partsaero::Check (h.doc.def, AutoInertia ());
+		h.balanced = b.valid && b.share >= partsaero::BALANCED ? 1 : 0;
+	} else h.balanced = -1;
 	for (const tech::Tip &t : tech::FutureOnReal (h.doc.def, kit::Installed ())) { // [r19] Future tech on a Real ship: a tip, not a warning
 		Check c{ Check::TIP, t.text, "parts/" + t.part };
 		c.guided = t.text;
@@ -581,6 +586,7 @@ void SessionStarted ()
 	Dlg ().reset (new HangarDlg ());
 	g_pOrbiter->DlgMgr ()->AddEntry (Dlg ().get ());
 	g_pOrbiter->DlgMgr ()->SetExclusive (Dlg ().get ());
+	if (guide::Spaceplane (h.doc.def)) Dlg ()->SetFlyStart (1); // [r19] a spaceplane's start: the runway, Cape Canaveral SLF 33 (WriteFlight's case 1; design 19, 7.6)
 	stages::SessionStarted (); // [stages] (on the pad: the stand takes the ship)
 	h.camUpright = -1; // [m0] (chosen by itself until the user picks)
 	FrameShip ();
@@ -1245,6 +1251,8 @@ bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, i
 	if (!o.good ()) { err = "cannot write " + path; return false; }
 	return true;
 }
+
+int FlyStart () { return Dlg () ? Dlg ()->FlyStart () : -1; } // [r19]
 
 bool Fly (int where, double fuel)
 {

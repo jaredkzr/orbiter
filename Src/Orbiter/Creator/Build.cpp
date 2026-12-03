@@ -10,6 +10,7 @@
 
 #include "Build.h"
 #include "ShapeEdit.h" // [shape-edit]
+#include "GuideModel.h" // [r19] (a spaceplane)
 #include "KitSession.h"
 #include "Viewport.h"
 #include "Vessel.h"
@@ -666,6 +667,8 @@ void Opened ()
 	bool kitShip = h.doc.def.parts.empty ();
 	for (const vdef::Part &p : h.doc.def.parts) if (kit::IsKitPart (h.doc.def, p.id)) kitShip = true;
 	if (kitShip && stages::GetBench () != stages::STAGES) stages::SetBench (stages::BUILD);
+	// [r19] a spaceplane opens on the bin's Airframe group (design 19, 7.6; Guided: the guide's group follows it)
+	if (guide::Spaceplane (h.doc.def)) s.binOpen = true, s.tab = 0, s.category = "Airframe";
 }
 
 void BeforeCommit ()
