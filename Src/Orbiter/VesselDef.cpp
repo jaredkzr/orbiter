@@ -1116,9 +1116,7 @@ void Validate (const VesselDef &def, std::vector<Finding> &findings)
 			std::string mem, tid;
 			bool member = false;
 			if (SplitMemberTank(t.tank, mem, tid)) {
-				auto st = def.extra.find("stack");
-				if (st != def.extra.end() && st->is_object() && st->contains("members") && (*st)["members"].is_array())
-					for (const auto &m : (*st)["members"]) if (m.is_object() && m.value("id", std::string()) == mem) member = true;
+				member = StackHasMember(def, mem);
 				if (!member) c.Error(p + "/tank", "no member \"" + mem + "\" in the stack (\"" + t.tank + "\": a member's tank)");
 			} else c.Error(p + "/tank", "no tank \"" + t.tank + "\"");
 		}
@@ -2066,5 +2064,13 @@ bool SplitMemberTank (const std::string &tank, std::string &member, std::string 
 	if (k == std::string::npos || k == 0 || k + 1 >= tank.size() || tank.find('/', k + 1) != std::string::npos) return false;
 	member = tank.substr(0, k), id = tank.substr(k + 1);
 	return true;
+}
+
+bool StackHasMember (const VesselDef &def, const std::string &member)
+{
+	auto st = def.extra.find("stack");
+	if (st == def.extra.end() || !st->is_object() || !st->contains("members") || !(*st)["members"].is_array()) return false;
+	for (const auto &m : (*st)["members"]) if (m.is_object() && m.value("id", std::string()) == member) return true;
+	return false;
 }
 } // namespace vdef

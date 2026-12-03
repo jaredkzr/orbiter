@@ -459,6 +459,8 @@ bool Parse (const std::string &text, VesselDef &def, std::vector<Finding> &findi
 // [r19] A thruster's tank in a docked member of the stack, "<member>/<tank>" (crossfeed: VesselStack):
 // its two names. False: not such a name
 bool SplitMemberTank (const std::string &tank, std::string &member, std::string &id);
+// [r19] Whether the stack (extra.stack.members) has a member of this id: a member's tank is reachable only then
+bool StackHasMember (const VesselDef &def, const std::string &member);
 bool ParseFile (const std::string &path, VesselDef &def, std::vector<Finding> &findings);
 
 // Check references, ranges and physical sense. Findings carry element paths.

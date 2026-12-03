@@ -36,7 +36,9 @@ namespace {
 		int versions = 0;        // [r19] (the definitions flown: the flights' distinct hashes)
 		double flightsAt = -1;   // (the flights counted then: once a second)
 		std::string flightsOf;
-		std::string shapeStep, shapeOf; // [r19] Shape mode's one line: the step held, for the part being shaped
+		std::string shapeStep, shapeOf; // [r19] Shape mode's one line: the step held while a part is shaped (shapeOf: the
+		                                //   ship's definition and the part); cleared whenever the line is not drawn
+		void ReleaseShapeStep () { shapeStep.clear (), shapeOf.clear (); }
 	};
 	State &S () { static State s; return s; }
 
@@ -164,6 +166,7 @@ void Draw (const stages::Layout &l)
 {
 	Hangar &h = H();
 	stripH = usedH = 0; // [layout19]
+	S ().ReleaseShapeStep (); // [r19] fix1 (out of Shape mode: the next visit holds the step to do then)
 	if (stages::Full () || guide::Hidden (h.doc.def)) return;
 	State &s = S ();
 	std::vector<guide::Step> steps = Steps ();
@@ -284,14 +287,15 @@ float ShapeLineHeight ()
 void DrawShapeLine ()
 {
 	stripH = usedH = 0;
-	if (ShapeLineHeight () <= 0 || !shapeedit::Active ()) return;
 	State &s = S ();
+	if (ShapeLineHeight () <= 0 || !shapeedit::Active ()) { s.ReleaseShapeStep (); return; } // [r19] fix1 (not drawn: nothing held)
 	std::vector<guide::Step> steps = Steps ();
 	int cur = guide::Current (steps);
 	LogStep (steps, cur);
-	// the step held: the one to do as this part's shaping began (a step shaping finishes shows its tick here,
-	// not the next one's title); another part shaped, or the step gone (skipped), takes the one to do now
-	const std::string part = shapeedit::S ().part;
+	// the step held: the one to do as this visit to Shape mode on this part began (a step shaping finishes shows its
+	// tick here, not the next one's title); another part, another ship, a new visit or the step gone (skipped) takes
+	// the one to do now
+	const std::string part = H().doc.path + "#" + shapeedit::S ().part;
 	const guide::Step *st = nullptr;
 	if (s.shapeOf == part) for (const guide::Step &x : steps) if (x.id == s.shapeStep && !x.skipped) st = &x;
 	if (!st) {

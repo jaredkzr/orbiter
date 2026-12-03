@@ -917,7 +917,7 @@ namespace {
 					Vec3 n = vdef::PlacementOf (def, sp).ApplyDir (V3 (sp.attachExtra["surface"].value ("normal", json ())));
 					if (std::fabs (n[0]) > std::fabs (n[1])) wing = true;
 				}
-				belly = wheels || wing;
+				belly = wheels || wing || tech::Spaceplane (def); // [r19] (task 8.1: a spaceplane on its belly from its first part)
 				if (belly) tail = false;
 			}
 			if (fixedPts.size () < 3 && belly) {

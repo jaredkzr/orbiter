@@ -1206,7 +1206,9 @@ TEST_CASE ("[r19] a spaceplane's guide steps", "[guided][r19]")
 	}
 	// gear: the main pair alone is two points
 	CHECK_FALSE (StepOf (guide::Steps (without ({ "gear_nose" }), &c, f), "plane.gear").done);
-	// engines: none in the main group, or a main engine with no tank, is not fed; a crossfeed (a member's tank) is
+	// engines: none in the main group, or a main engine with no tank, is not fed; a crossfeed (a docked member's tank:
+	// the member in the stack, as Tests/Stacks/Crossfeed's external tank) is; a member's tank of a member not in the
+	// stack (removed, misspelt) is not - the validator's error
 	{
 		vdef::VesselDef x = d;
 		x.groups.main.clear ();
@@ -1214,12 +1216,52 @@ TEST_CASE ("[r19] a spaceplane's guide steps", "[guided][r19]")
 		x = d;
 		for (vdef::Thruster &t : x.thrusters) t.tank.clear ();
 		CHECK_FALSE (StepOf (guide::Steps (x, &c, f), "plane.engines").done);
-		for (vdef::Thruster &t : x.thrusters) t.tank = "tank/main";
+		x.extra["stack"] = vdef::json{ { "members", vdef::json::array ({ vdef::json{ { "id", "et" }, { "class", "Crossfeed/ET" } } }) },
+			{ "joints", vdef::json::array ({ vdef::json{ { "id", "sep" }, { "a", "ship:aft" }, { "b", "et:top" }, { "push", 1 } } }) } };
+		for (vdef::Thruster &t : x.thrusters) t.tank = "et/lh2";
 		CHECK (StepOf (guide::Steps (x, &c, f), "plane.engines").done);
+		for (vdef::Thruster &t : x.thrusters) t.tank = "gone/lh2";
+		CHECK_FALSE (StepOf (guide::Steps (x, &c, f), "plane.engines").done);
+		x.extra.erase ("stack");
+		for (vdef::Thruster &t : x.thrusters) t.tank = "et/lh2";
+		CHECK_FALSE (StepOf (guide::Steps (x, &c, f), "plane.engines").done);
 	}
 	// skipped steps are kept as a rocket's are
 	guide::Skip (d, "plane.gear");
 	CHECK (StepOf (guide::Steps (d, &c, f), "plane.gear").skipped);
+}
+
+// [r19] task 8.1 fix 1: a spaceplane (creator.kind) rests level on its belly from its first part - a lone fuselage
+// does not stand on its tail as a rocket's does (a ship without the key: as before)
+TEST_CASE ("[r19] a spaceplane's lone fuselage rests on its belly", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	auto base = [](const vdef::VesselDef &d) -> const vdef::TouchdownSet * {
+		for (const auto &s : d.gear.sets) if (s.id == "base") return &s;
+		return nullptr;
+	};
+	for (bool plane : { true, false }) {
+		INFO ((plane ? "a spaceplane" : "no kind"));
+		vdef::VesselDef d;
+		d.className = "LoneBody";
+		if (plane) guide::SetSpaceplane (d);
+		std::string err;
+		kit::Attach root;
+		REQUIRE (kit::AddPart (d, c, { "Shapes/fuselage", "dg_body", "", "fuselage" }, root, &err) == "fuselage");
+		const vdef::TouchdownSet *b = base (d);
+		REQUIRE (b);
+		REQUIRE (b->points.size () == 3);
+		if (plane) {
+			// level: the three points at one height, the nose first, then left and right aft
+			for (const auto &p : b->points) CHECK_THAT (p.pos[1], WithinAbs (b->points[0].pos[1], 1e-6));
+			CHECK (b->points[0].pos[2] > b->points[1].pos[2] + 5);
+			CHECK (b->points[1].pos[0] < 0);
+			CHECK (b->points[2].pos[0] > 0);
+		} else {
+			for (const auto &p : b->points) CHECK_THAT (p.pos[2], WithinAbs (b->points[0].pos[2], 1e-6)); // (a ring at its tail)
+		}
+	}
 }
 
 // [m2a] The kit's first ships written by hand (design 5, M2a: a rocket, a lander and a spaceplane's

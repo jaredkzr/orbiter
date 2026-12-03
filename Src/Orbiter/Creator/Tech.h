@@ -38,6 +38,12 @@ namespace tech {
 	const char *Key (Level level);
 	const char *Name (Level level);
 
+	/// [r19] (task 8.1) The ship's kind, beside its level in the same editor's bag: creator.kind "spaceplane" (New ship's
+	/// Spaceplane; a rocket has none). The kit model reads it (a spaceplane rests level on its belly from its first part),
+	/// the guide too (its steps: GuideModel.h). SetSpaceplane false: the key erased, and an empty bag with it
+	bool Spaceplane (const vdef::VesselDef &def);
+	void SetSpaceplane (vdef::VesselDef &def, bool plane = true);
+
 	/// Read <root>/Parts/Stock/tech.json (the profiles; the hangar loads it beside the kit catalogue,
 	/// from the same root). False: err (and LastError) says why; the profiles are then empty and the
 	/// next Profile tries again from that root ("." before any Load)

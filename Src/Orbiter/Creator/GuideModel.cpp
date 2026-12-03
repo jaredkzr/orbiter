@@ -8,6 +8,7 @@
 #include "Model.h" // [impl13] (ComputeAuthority)
 #include "StageModel.h" // [impl16] (DropOrder)
 #include "PartsAero.h" // [r19] (a spaceplane's balance step)
+#include "Tech.h" // [r19] (the spaceplane's key)
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -76,7 +77,8 @@ namespace {
 			}
 		}
 		// a main engine fed: a main-group thruster with a tank it can reach, its own (with propellant room, and the
-		// propellant it burns: kit::UnfedEngines) or a docked member's (a crossfeed)
+		// propellant it burns: kit::UnfedEngines) or a docked member's (a crossfeed: the member in the stack, as the
+		// validator asks)
 		std::set<std::string> unfed;
 		if (cat) for (const kit::Unfed &u : kit::UnfedEngines (def, *cat)) unfed.insert (u.thruster);
 		for (const std::string &id : def.groups.main) {
@@ -85,7 +87,7 @@ namespace {
 			if (!th || th->tank.empty () || unfed.count (id)) continue;
 			std::string mem, tid;
 			const vdef::Tank *tk = def.FindTank (th->tank);
-			if (vdef::SplitMemberTank (th->tank, mem, tid) || (tk && tk->capacity > 0)) v.engines = true;
+			if ((vdef::SplitMemberTank (th->tank, mem, tid) && vdef::StackHasMember (def, mem)) || (tk && tk->capacity > 0)) v.engines = true;
 		}
 		// gear: three touchdown points (in one set) made by parts that make touchdown points (legs, wheels) - not
 		// the hull's fallback base
@@ -240,23 +242,8 @@ int Current (const std::vector<Step> &steps)
 
 // ---- [r19] a spaceplane ----------------------------------------------------------------
 
-bool Spaceplane (const VesselDef &def)
-{
-	auto it = def.extra.find ("creator");
-	return it != def.extra.end () && it->is_object () && it->value ("kind", std::string ()) == "spaceplane";
-}
-
-void SetSpaceplane (VesselDef &def, bool plane)
-{
-	if (plane) {
-		if (!def.extra.contains ("creator") || !def.extra["creator"].is_object ()) def.extra["creator"] = json::object ();
-		def.extra["creator"]["kind"] = "spaceplane";
-		return;
-	}
-	if (!def.extra.contains ("creator") || !def.extra["creator"].is_object ()) return;
-	def.extra["creator"].erase ("kind");
-	if (def.extra["creator"].empty ()) def.extra.erase ("creator");
-}
+bool Spaceplane (const VesselDef &def) { return tech::Spaceplane (def); } // (the key: Tech.h, where the kit model reads it too)
+void SetSpaceplane (VesselDef &def, bool plane) { tech::SetSpaceplane (def, plane); }
 
 // ---- kept with the ship ------------------------------------------------------------
 
