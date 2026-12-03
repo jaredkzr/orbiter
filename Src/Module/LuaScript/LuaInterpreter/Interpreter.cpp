@@ -1340,6 +1340,8 @@ void Interpreter::LoadAPI ()
 			static int Selected (lua_State *L) { char b[256] = ""; if (!oapiCreatorProbeText ("selected", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
 			static int ShapePanes (lua_State *L) { return Num (L, "shape_panes"); } // [panes19]
 			static int PanePpm (lua_State *L) { return Named (L, "pane_ppm:"); } // ("side", "top", "front", "section")
+			static int PaneContext (lua_State *L) { return Named (L, "pane_context:"); } // [panes19] fix1
+			static int SectionShared (lua_State *L) { return Bool (L, "section_shared"); }
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
 		static const struct luaL_reg creatorLib[] = {
@@ -1381,6 +1383,8 @@ void Interpreter::LoadAPI ()
 			{"selected", Probe::Selected},
 			{"shape_panes", Probe::ShapePanes},
 			{"pane_ppm", Probe::PanePpm},
+			{"pane_context", Probe::PaneContext},
+			{"section_shared", Probe::SectionShared},
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);

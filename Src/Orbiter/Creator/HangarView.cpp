@@ -1145,6 +1145,11 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 	}
 	if (!strcmp (name, "xray")) { *value = build::XRay () ? 1 : 0; return true; }
 	if (!strcmp (name, "shape_panes")) { *value = panes::Drawn (); return true; } // [panes19] (the panes drawn in the last frame)
+	if (!strcmp (name, "section_shared")) { *value = panes::SectionShared () ? 1 : 0; return true; } // [panes19] fix1
+	if (!strncmp (name, "pane_context:", 13)) { // [panes19] fix1 the rest of the ship as a pane draws it (width + height [m])
+		for (int i = 0; i < panes::COUNT; i++) if (!strcmp (name + 13, panes::NAMES[i])) { *value = panes::ContextExtent ((panes::Pane)i); return true; }
+		return false;
+	}
 	if (!strncmp (name, "pane_ppm:", 9)) { // [panes19] a pane's pixels per metre (side, top, front, section)
 		for (int i = 0; i < panes::COUNT; i++) if (!strcmp (name + 9, panes::NAMES[i])) { *value = panes::Of ((panes::Pane)i).ppm; return true; }
 		return false;

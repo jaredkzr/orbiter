@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <map>
 #include <string>
 #include <vector>
@@ -217,16 +219,32 @@ namespace {
 		std::vector<std::vector<P2>> hulls[3];   // Side, Top, Front (design frame)
 		std::vector<std::string> owner;
 	};
+	// what the parts' placed hulls depend on: each part's id, mesh, placement (position, its linear map: turn,
+	// scale, mirror) and its hulls' points (hashed); [fix1] made once a frame
 	std::string ShipKey (const vdef::VesselDef &d)
 	{
-		std::string k;
+		static std::string key;
+		static int frame = -1;
+		static const vdef::VesselDef *def = nullptr;
+		if (frame == ImGui::GetFrameCount () && def == &d) return key;
+		frame = ImGui::GetFrameCount (), def = &d;
+		key.clear ();
 		for (const vdef::Part &p : d.parts) {
 			vdef::Placement pl = vdef::PlacementOf (d, p);
-			char b[160];
-			snprintf (b, sizeof (b), "|%.4f,%.4f,%.4f;%zu;", pl.pos[0], pl.pos[1], pl.pos[2], vdef::DataOf (d, p).hulls.size ());
-			k += p.id + ":" + vdef::DataOf (d, p).mesh + b + (p.mirrorOf.empty () ? "" : "m");
+			const vdef::Part &src = vdef::DataOf (d, p);
+			uint64_t h = 1469598103934665603ull;
+			for (const auto &hl : src.hulls) {
+				h = (h ^ hl.size ()) * 1099511628211ull;
+				for (const Vec3 &v : hl)
+					for (double c : v) { uint64_t u; memcpy (&u, &c, sizeof (u)); h = (h ^ u) * 1099511628211ull; }
+			}
+			char b[400];
+			snprintf (b, sizeof (b), "|%.9g,%.9g,%.9g;%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g;%d;%zu;%016llx;", pl.pos[0], pl.pos[1], pl.pos[2],
+				pl.lin[0], pl.lin[1], pl.lin[2], pl.lin[3], pl.lin[4], pl.lin[5], pl.lin[6], pl.lin[7], pl.lin[8], pl.mirrored ? 1 : 0,
+				src.hulls.size (), (unsigned long long)h);
+			key += p.id + ":" + src.mesh + b;
 		}
-		return k;
+		return key;
 	}
 	const Context &ShipLines (const vdef::VesselDef &d)
 	{
@@ -719,6 +737,27 @@ namespace {
 
 // =======================================================================
 
+double ContextExtent (Pane p)
+{
+	const vdef::VesselDef &d = H().doc.def;
+	const vdef::Part *sp = Shaped ();
+	if (!sp || p < 0 || p >= COUNT) return 0;
+	double b[4] = { 1e30, 1e30, -1e30, -1e30 };
+	if (p == SECTION) {
+		const json &P = shapeedit::Params ();
+		const Loft &L = LoftLines (P);
+		if (shapeedit::Kind () != "loft" || L.sec.empty ()) return 0;
+		int sel = std::clamp (shapeedit::S().sec, 0, (int)L.sec.size () - 1);
+		for (const auto &poly : CutAt (d, sp->id, vdef::PlacementOf (d, *sp), L.sec[sel].z).polys) for (const P2 &q : poly) Grow (b, q);
+	} else {
+		const Context &c = ShipLines (d);
+		for (size_t k = 0; k < c.hulls[p].size (); k++) if (c.owner[k] != sp->id) for (const P2 &q : c.hulls[p][k]) Grow (b, q);
+	}
+	return b[0] <= b[2] ? (b[2] - b[0]) + (b[3] - b[1]) : 0;
+}
+
+bool SectionShared () { return T().sectionShared; }
+
 const Ortho &Of (Pane p) { static Ortho none; return p >= 0 && p < COUNT ? T().o[p] : none; }
 ImVec4 NumbersRect () { return T().numbers; }
 ImVec4 PreviewRect () { return T().preview; }
@@ -866,6 +905,7 @@ void Entered ()
 {
 	State &t = T();
 	t.fitted = false, t.panning = NONE, t.previewFrames = 3;
+	t.sectionShared = false; // [fix1] (the controller's ruling: Section starts each Shape session with its own zoom)
 	H().KeepCamera ();
 }
 

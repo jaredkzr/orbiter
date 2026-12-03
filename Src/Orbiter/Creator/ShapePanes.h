@@ -101,6 +101,10 @@ namespace panes {
 	bool Keys ();
 	/// The panes drawn in the last frame (0 out of Shape mode)
 	int Drawn ();
+	/// (Probes) the rest of the ship as a pane draws it: its outlines' width plus height there [m] (Section:
+	/// the other parts cut at the selected station); Section joined to the shared scale
+	double ContextExtent (Pane p);
+	bool SectionShared ();
 	/// Shape mode entered (the camera kept, the panes fitted on their first frame) / left (the camera back)
 	void Entered ();
 	void Left ();

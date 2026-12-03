@@ -4,7 +4,9 @@
 # - three wheel notches in Side zoom it in, Top and Front follow (shared scale), Section keeps its own zoom;
 # - F over Side fits the part again; Section's link joins it to the shared scale, and it follows a zoom in Front;
 # - the Section pane's width handle dragged out: the fuselage's mass grows (made again on release); undo;
-# - Esc: back in Assemble, no panes, the fuselage still selected.
+# - Esc: back in Assemble, no panes, the fuselage still selected;
+# - [fix1] a fin turned in place while out of Shape mode is drawn turned when the fuselage is shaped again (the
+#   panes' kept outlines follow every part's placement), and Section starts each Shape session with its own zoom.
 
 timeout 90
 waitfor @creator.new
@@ -29,6 +31,16 @@ click @build.tile.Shapes/loft
 wait 10
 click @build.drop
 wait 90
+# [fix1] a fin on its side (the rest of the ship the panes draw faint)
+click @build.cat.Aero
+wait 5
+click @build.tile.Stock/fin
+wait 10
+move @build.part.loft.low
+wait 20
+click @build.part.loft.low
+wait 60
+lua check ("a fin on the fuselage", creator.part_count () == 2, tostring (creator.part_count ()))
 lua function ship () return vessel.get_focusinterface () end
 lua check ("no panes in Assemble", creator.shape_panes () == 0, tostring (creator.shape_panes ()))
 click @build.tab.assembly
@@ -87,9 +99,40 @@ key Z
 keyup Left Ctrl
 wait 90
 lua local m2 = ship ():get_mass (); check ("undo", math.abs (m2 - m0) < 0.01 * m0, string.format ("mass %.1f kg after undo, was %.1f kg", m2, m0))
+# [fix1] the fin as Side draws it; Section joined to the shared scale
+lua x0 = creator.pane_context ("side"); check ("the fin drawn in Side", x0 > 0.1, string.format ("%.2f m", x0))
+click @shape.pane.section.shared
+wait 5
+lua check ("Section joined", creator.section_shared (), "own zoom")
 # Esc: back in Assemble with the same selection
 key Escape
 wait 10
 lua check ("Esc: no panes", creator.shape_panes () == 0, tostring (creator.shape_panes ()))
 lua check ("Esc: the fuselage selected", creator.selected () == "loft", creator.selected ())
+# [fix1] the fin turned in place (90 deg about z, typed), the fuselage shaped again: Side draws the fin turned, and
+# Section has its own zoom again
+click @build.tree.fin
+wait 10
+waitfor @build.place.rz
+keydown Left Ctrl
+click @build.place.rz
+keyup Left Ctrl
+wait 15
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+wait 5
+text 90
+wait 5
+key Return
+wait 90
+click @build.tree.loft
+wait 10
+key E
+wait 30
+lua check ("shaping again", creator.shape_panes () == 4, tostring (creator.shape_panes ()))
+lua local x1 = creator.pane_context ("side"); check ("Side draws the fin turned", math.abs (x1 - x0) > 0.05 * x0, string.format ("%.2f m, was %.2f m", x1, x0))
+lua check ("Section's own zoom again", not creator.section_shared (), "still joined")
+key Escape
+wait 10
 exit

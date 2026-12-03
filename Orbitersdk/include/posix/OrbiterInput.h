@@ -137,7 +137,8 @@ OAPIFUNC bool oapiInputUiAnchor (const char *name, float *x, float *y);
  *   [gizmo19] "part_pos:<id>:x|y|z" (a part's position, design frame [m]), "hidden_count", "xray", "selected_count",
  *   "ship_axis:<a>:<c>" (the ship's axis a, component c, in its surface body's frame); [B1] "ship_def" (the live
  *   ship made from its definition), "ship_mesh_count"; [panes19] "shape_panes" (Shape mode's flat panes drawn in
- *   the last frame, 0 none), "pane_ppm:side|top|front|section" (a pane's pixels per metre).
+ *   the last frame, 0 none), "pane_ppm:side|top|front|section" (a pane's pixels per metre), "pane_context:<pane>"
+ *   (the rest of the ship as the pane draws it: width + height [m]; section: the parts cut there), "section_shared".
  * \param name the probe
  * \param value in: the probe's argument (0 none); out: its value
  * \return false if there is no such probe or no hangar
