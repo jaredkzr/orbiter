@@ -161,7 +161,8 @@ namespace creator {
 	/// [m0] autoInertia: the solids of "inertia": "auto" parts (as the runtime's,
 	/// GenericParts; none: those parts count as point masses at their origins).
 	/// Elements given in a part's frame are placed first (vdef::Resolved).
-	Figures ComputeFigures (const vdef::VesselDef &def, const vdef::AutoInertia &autoInertia = nullptr);
+	/// [r19] (task 8.2 fix 1) speeds: work out the speeds read-out too (RunChecks does not use it)
+	Figures ComputeFigures (const vdef::VesselDef &def, const vdef::AutoInertia &autoInertia = nullptr, bool speeds = true);
 
 	// ---- checks ----------------------------------------------------------
 

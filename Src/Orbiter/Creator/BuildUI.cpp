@@ -735,7 +735,7 @@ namespace {
 		pair ("Delta-v, ship", "computed", Fmt ("%.2f km/s", h.fig.dv / 1000), "TWR, Earth", "computed", h.fig.hasMain ? Fmt ("%.2f", h.fig.twrMain) : std::string ("-"));
 		ImGui::PopID ();
 		ImGui::PushID ("adds3"); // [r19] (task 8.2) the speeds read-out (partsaero::AirSpeeds, sea level)
-		pair ("Stall / take-off, ship", "computed", h.fig.hasSpeeds ? Fmt ("%.0f / ", h.fig.vStall) + Fmt ("%.0f m/s", h.fig.vTakeoff) : std::string ("n/a"),
+		pair ("Stall / rotate (VR), full", "computed", h.fig.hasSpeeds ? Fmt ("%.0f / ", h.fig.vStall) + Fmt ("%.0f m/s", h.fig.vTakeoff) : std::string ("n/a"),
 			"Landing speed, empty", "computed", h.fig.hasSpeeds ? Fmt ("%.0f m/s", h.fig.vLanding) : std::string ("n/a"));
 		ImGui::PopID ();
 		{ // the elements it made

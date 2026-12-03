@@ -494,8 +494,8 @@ void HangarDlg::DrawSlimBar ()
 	if (fg.hasHover) stats.push_back ({ "TWR hover", Fmt ("%.2f", fg.twrHover), fg.twrHover < 1.1 ? ui::CAUTION : ui::TEXT });
 	stats.push_back ({ "fuel", Mass (fg.fuel), ui::TEXT });
 	stats.push_back ({ "empty", Mass (fg.dry), ui::TEXT });
-	if (!stages::CardIsStack ()) // [r19] (task 8.2) the speeds read-out (partsaero::AirSpeeds; a stack's card: its own figures, none)
-		stats.push_back ({ "Stall/TO/land", fg.hasSpeeds ? Fmt ("%.0f / ", fg.vStall) + Fmt ("%.0f / ", fg.vTakeoff) + Fmt ("%.0f m/s", fg.vLanding) : std::string ("n/a"), ui::TEXT });
+	if (!stages::CardIsStack ()) // [r19] (task 8.2) the speeds read-out (partsaero::AirSpeeds: stall and VR full, landing empty; a stack's card: its own figures, none)
+		stats.push_back ({ "Stall/VR/land", fg.hasSpeeds ? Fmt ("%.0f / ", fg.vStall) + Fmt ("%.0f / ", fg.vTakeoff) + Fmt ("%.0f m/s", fg.vLanding) : std::string ("n/a"), ui::TEXT });
 	stats.push_back ({ "Floats", !h.floatKnown ? "-" : h.floats ? Fmt ("yes, %.2f m", h.floatDepth) : "no", h.floatKnown && !h.floats ? ui::CAUTION : ui::TEXT });
 	auto statW = [&](const Stat &st) {
 		ui::PushFont (f.medium, ui::SIZE_SMALL - 1);

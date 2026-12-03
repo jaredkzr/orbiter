@@ -2,14 +2,15 @@
 -- CalibDG (Tests/Kit/CalibDG, Future tech, written by Creator.Calib) from the Cape's SLF 33 (the hangar's "Runway"
 -- start), tanks full, flown by its controls alone - the test's pilot moves the throttle, stick, rudder, trim wheel,
 -- gear lever and brakes; no autopilot, and nothing trims it but the pilot:
--- - take-off: full main, the nose wheel (by the rudder) on the runway heading; at VR, the Creator's take-off speed
+-- - take-off: full main, the nose wheel (by the rudder) on the runway heading; at VR, the Creator's rotation speed
 --   read-out (partsaero::AirSpeeds; Creator.Calib "[r19] the speeds read-out" holds it at VR below), the stick pulls
---   the nose up to the rotation attitude; off the ground within 2 500 m of runway; gear up, climb;
+--   the nose up to the rotation attitude; off the ground within 2 500 m of runway; gear up (its state checked), climb;
 -- - level at 3 km: the throttle set for CRUISE m/s, the pilot holds level with the stick and winds the elevator trim
 --   until the stick is neutral; then the throttle stays, and every control is let go (elevator, ailerons, rudder at 0)
 --   for 60 s: the pitch stays within 5 degrees of where it was when let go;
 -- - turn back, descend on a glide path to runway 15 (the same strip, the other way), gear down, flare: touchdown
---   sinking slower than 3 m/s; brakes to a stop, no part lost (the damage model's state is logged).
+--   sinking slower than 3 m/s with the gear down and locked (its state); brakes to a stop, no part lost (the damage
+--   model asserted on).
 
 local failed = false
 local function log(s) oapi.write_log("CalibDGFlight: " .. s) end
@@ -24,7 +25,7 @@ end
 local function clamp(x, a, b) return math.max(a, math.min(b, x)) end
 local function wrap(d) return (d + 180) % 360 - 180 end
 
-local VR = 86.3          -- [m/s] the Creator's take-off speed read-out for CalibDG, tanks full (Creator.Calib checks it)
+local VR = 86.3          -- [m/s] the Creator's rotation speed (VR) read-out for CalibDG, tanks full (Creator.Calib checks it)
 local RWY = 330.01       -- [deg] SLF 33 (the hangar's Runway start's heading)
 local RUNWAY_MAX = 2500  -- [m] off the ground within this much runway
 local ROTATE = 9         -- [deg] the rotation attitude
@@ -37,6 +38,7 @@ local GS = 3.5           -- [deg] the glide path
 local TD = 3900          -- [m] the touchdown aim, along SLF 33 from the start (runway 15's threshold is at about 4 500 m)
 local VAPP = 100         -- [m/s] the approach speed
 local BANK_MAX = 30      -- [deg]
+local TRIM_RATIO = 0.6   -- the elevator trim's effect over the elevator's at the same level (partsaero::TrimShare on Future: 0.3 of the cut, the elevator 0.5)
 
 local function main()
 	proc.wait_frames(2)
@@ -64,6 +66,7 @@ local function main()
 		string.format("on its wheels, %.2f m up, the nose %.1f deg up, nose wheel steering %s, %.0f kg, damage model %s",
 			h0, p0, tostring(A:get_nosewheelsteering()), A:get_mass(), A:get_damagemodel() ~= 0 and "on" or "off"))
 
+	check("damage", A:get_damagemodel() ~= 0, string.format("the damage model %s (ORBITER_DAMAGE=1: a part lost would count)", A:get_damagemodel() ~= 0 and "on" or "off"))
 	-- ---- the pilot's hands
 	local trimWheel = 0  -- the elevator trim (the pilot's wheel)
 	local stickI = 0     -- what the stick has been holding (the pilot's feel for it: an integral)
@@ -144,6 +147,8 @@ local function main()
 		stick(CLIMB, false); steer(RWY); throttle(CRUISE)
 		flightlog("climb")
 	end
+	check("gear up", A:get_channel("anim:deploy") == 0 and A:get_channel("anim:gear_main_deploy") == 0,
+		string.format("the gear up (deploy %.2f, main %.2f) at %.0f m", A:get_channel("anim:deploy"), A:get_channel("anim:gear_main_deploy"), height()))
 	-- ---- level: the height held, the throttle set; the trim wound until the stick is neutral
 	local tl = oapi.get_simtime()
 	pitchB = math.deg(A:get_pitch())
@@ -152,10 +157,10 @@ local function main()
 		proc.wait_frames(1)
 		local tt = oapi.get_simtime() - tl
 		stick(holdheight(LEVEL, 15), false); steer(RWY); throttle(CRUISE)
-		if tt > 20 then -- (the trim wheel: wound toward what the stick holds; the trim tab is 0.3 of the elevator's area)
+		if tt > 20 then -- (the trim wheel: wound toward what the stick holds; the trim is TRIM_RATIO of the elevator)
 			local e = A:get_adclevel(AIRCTRL.ELEVATOR)
 			trimWheel = clamp(trimWheel + 0.5 * e * dt(), -1, 1)
-			stickI = stickI - 0.5 * e * dt() * 0.3
+			stickI = stickI - 0.5 * e * dt() * TRIM_RATIO
 			A:set_adclevel(AIRCTRL.ELEVATORTRIM, trimWheel)
 		end
 		if tt > 50 then thrSum = thrSum + A:get_thrustergrouplevel(THGROUP.MAIN); thrN = thrN + 1 end
@@ -188,7 +193,8 @@ local function main()
 	local CRS = (RWY + 180) % 360
 	local ta = oapi.get_simtime()
 	local gearDown, down, vsTouch, pTouch, vTouch, dTouch = false, nil, 0, 0, 0, 0
-	stickI = stickI + 0.3 * trimWheel -- (the pilot back on the stick, the trim kept)
+	local gearNose, gearMain = -1, -1 -- (the gear's state at touchdown: down and locked is 1)
+	-- (the pilot back on the stick, the trim kept where it is: the stick holds only what the trim does not)
 	while oapi.get_simtime() - ta < 900 do
 		proc.wait_frames(1)
 		local al, ac = nav()
@@ -214,12 +220,13 @@ local function main()
 		flightlog("approach")
 		if A:get_groundcontact() then
 			down = oapi.get_simtime() - ta; vsTouch = vspeed(); pTouch = math.deg(A:get_pitch()); vTouch = A:get_airspeed(); dTouch = al
+			gearNose, gearMain = A:get_channel("anim:deploy"), A:get_channel("anim:gear_main_deploy")
 			break
 		end
 	end
 	local al, ac = nav()
-	check("touchdown", down ~= nil and vsTouch > -3 and gearDown, string.format("down %s s after the turn back, sinking %.2f m/s (under 3) at %.1f m/s, the nose %.1f deg up, %.0f m along 33, %.0f m off the centre line, gear %s",
-		down and string.format("%.1f", down) or "never", -vsTouch, vTouch, pTouch, dTouch, ac, gearDown and "down" or "up"))
+	check("touchdown", down ~= nil and vsTouch > -3 and gearNose == 1 and gearMain == 1, string.format("down %s s after the turn back, sinking %.2f m/s (under 3) at %.1f m/s, the nose %.1f deg up, %.0f m along 33, %.0f m off the centre line, gear deploy %.2f, main %.2f (1: down)",
+		down and string.format("%.1f", down) or "never", -vsTouch, vTouch, pTouch, dTouch, ac, gearNose, gearMain))
 	if not down then return end
 	-- ---- the roll-out: the nose lowered, the brakes, to a stop
 	local tr = oapi.get_simtime()

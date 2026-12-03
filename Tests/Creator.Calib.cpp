@@ -25,6 +25,7 @@
 #include "ConvexGeometry.h"
 #include "ShapeGen.h"
 #include "VesselDefStack.h"
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -551,7 +552,7 @@ TEST_CASE ("[r19] the speeds read-out: stall, take-off and landing", "[r19][cali
 		CHECK_THAT (fg.vLanding, WithinRel (speed (fg.dry, 54.3855), 1e-4));
 		CHECK_THAT (fg.vTakeoff, WithinRel (speed (fg.full, 54.3855), 1e-4));
 		CHECK_THAT (fg.vStall, WithinRel (speed (fg.full, 142.975), 1e-4));
-		CHECK_THAT (fg.vLanding, WithinAbs (58.9, 0.2)); // (11 800 kg; the sim's in Scenario.CalibLift: 59.4 m/s)
+		CHECK_THAT (fg.vLanding, WithinAbs (58.9, 0.2)); // (11 800 kg; the sim's in Scenario.CalibLift: 58.0 m/s)
 		CHECK_THAT (fg.vTakeoff, WithinAbs (86.3, 0.2)); // (25 297 kg)
 	}
 	{
@@ -804,6 +805,34 @@ TEST_CASE ("[r19] the cabin-fittings fixture is what the builder makes", "[r19][
 }
 
 // (hidden) the figures a tuning needs: CALIB_SHIP=shuttle for CalibShuttle
+// [r19] (task 8.2 fix 1, hidden) what the speeds read-out costs an edit: ComputeFigures, partsaero::AirSpeeds alone and
+// RunChecks, on CalibDG (7 lifting airfoils) and KitSixty (60 parts, 16 airfoils); mean over N calls [ms]
+TEST_CASE ("[.speeds-time] the speeds read-out's cost", "[.speeds-time]")
+{
+	auto ms = [](auto &&f, int n) {
+		auto t0 = std::chrono::steady_clock::now ();
+		for (int i = 0; i < n; i++) f ();
+		return std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count () / n;
+	};
+	std::vector<std::pair<std::string, vdef::VesselDef>> ships;
+	ships.push_back ({ "CalibDG", Built (false) });
+	{
+		vdef::VesselDef g;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitSixty/vessel.def", g, f));
+		ships.push_back ({ "KitSixty", g });
+	}
+	for (auto &[name, d] : ships) {
+		const int N = 50;
+		const vdef::VesselDef r = vdef::Resolved (d);
+		double fig = ms ([&] { volatile double v = ComputeFigures (d).vTakeoff; (void)v; }, N);
+		double sp = ms ([&] { volatile double v = partsaero::AirSpeeds (r, 2e4, 1e4).takeoff; (void)v; }, N);
+		double chk = ms ([&] { volatile size_t v = RunChecks (d).size (); (void)v; }, N);
+		WARN (name << " (" << d.parts.size () << " parts, " << d.aero.airfoils.size () << " airfoils): ComputeFigures " << fig << " ms, AirSpeeds " << sp
+			<< " ms, RunChecks " << chk << " ms (mean of " << N << ")");
+	}
+}
+
 TEST_CASE ("[.calib-print] the calibration ships' figures", "[.calib-print]")
 {
 	const char *which = getenv ("CALIB_SHIP");

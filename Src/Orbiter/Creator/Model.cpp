@@ -390,7 +390,7 @@ bool Document::Restore (const std::string &text, std::string &err)
 // =======================================================================
 // Figures
 
-Figures ComputeFigures (const VesselDef &def0, const vdef::AutoInertia &autoInertia)
+Figures ComputeFigures (const VesselDef &def0, const vdef::AutoInertia &autoInertia, bool speeds)
 {
 	Figures fg;
 	const VesselDef def = vdef::Resolved (def0); // [m0] (elements in a part's frame: placed)
@@ -463,7 +463,7 @@ Figures ComputeFigures (const VesselDef &def0, const vdef::AutoInertia &autoIner
 			fg.colChord = b.pitch.ref;
 		}
 	}
-	{ // [r19] (task 8.2) stall, take-off and landing speeds
+	if (speeds) { // [r19] (task 8.2) stall, rotation and landing speeds
 		partsaero::Speeds sp = partsaero::AirSpeeds (def, fg.full, fg.dry);
 		fg.hasSpeeds = sp.valid;
 		fg.vStall = sp.stall, fg.vTakeoff = sp.takeoff, fg.vLanding = sp.landing;
@@ -592,7 +592,7 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 		if (l == Check::ERROR) c.guided = "The ship's file has a problem the editor cannot show: " + x.message + " (Full shows where)";
 		out.push_back (c);
 	}
-	Figures fg = ComputeFigures (def, autoInertia);
+	Figures fg = ComputeFigures (def, autoInertia, false); // ([r19] task 8.2 fix 1: no speeds - the checks do not use them)
 	// ([guided] fix; [impl13] guided: the Guided level's words)
 	auto add = [&](Check::Level l, const std::string &t, const std::string &p, const char *fix = "", const std::string &guided = std::string ()) {
 		Check c{ l, t, p, fix };

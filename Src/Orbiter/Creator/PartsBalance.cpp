@@ -7,6 +7,7 @@
 #include "PartsAero.h"
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace creator {
 namespace partsaero {
@@ -81,62 +82,94 @@ Balance Check (const VesselDef &def0, const vdef::AutoInertia &autoInertia)
 
 // [r19] (task 8.2) the speed read-outs
 namespace {
-	// a lifting airfoil's cl at aoa [rad] (0 with no model it knows): the flat plate as the runtime's
-	// FlatPlateModel::Eval (the attached-flow slope blended into a plate's normal force past the stall), a table
-	// linearly between its knots (its first Mach row)
-	double ClOf (const vdef::Airfoil &a, double aoa)
+	// a lifting airfoil's curve, read from its model once (fix 1: not per angle): the flat plate as the runtime's
+	// FlatPlateModel::Eval (the attached-flow slope blended into a plate's normal force past the stall), a table linearly
+	// between its knots (its first Mach row; a "pchip" table is read linearly too). none: a model it does not know (cl 0)
+	struct Curve {
+		enum { NONE, PLATE, TABLE } type = NONE;
+		double area = 0;
+		double slope = 0, aoa0 = 0, k = 0, s = 0, cd90 = 0; // (the plate)
+		std::vector<double> deg, cl;                         // (the table)
+		double Cl (double aoa) const
+		{
+			if (type == PLATE) {
+				double x = aoa - aoa0;
+				if (x > PI) x -= 2 * PI; else if (x < -PI) x += 2 * PI;
+				auto logistic = [](double z) { return z >= 0 ? 1.0 / (1.0 + std::exp (-z)) : std::exp (z) / (1.0 + std::exp (z)); };
+				double w = logistic (k * (s - x)) * logistic (k * (s + x));
+				double CN = cd90 * std::sin (aoa);
+				return w * slope * x + (1.0 - w) * CN * std::cos (aoa);
+			}
+			if (type == TABLE) {
+				double d = aoa * 180.0 / PI;
+				if (d <= deg[0]) return cl[0];
+				for (size_t i = 1; i < deg.size (); i++)
+					if (d <= deg[i]) return cl[i - 1] + (cl[i] - cl[i - 1]) * (d - deg[i - 1]) / (deg[i] - deg[i - 1]);
+				return cl.back ();
+			}
+			return 0;
+		}
+	};
+	Curve CurveOf (const vdef::Airfoil &a)
 	{
+		Curve c;
+		c.area = a.area;
 		const json &m = a.model;
 		std::string type = m.value ("type", std::string ());
 		if (type == "flatplate") {
 			const double D = PI / 180.0;
 			double A = m.value ("aspect", 0.0) > 0 ? m.value ("aspect", 0.0) : a.aspect;
-			double slope = m.value ("liftSlope", 0.0);
-			if (slope <= 0) slope = A > 0 ? 2 * PI * A / (2 + std::sqrt (A * A + 4)) : 2 * PI;
-			double aoa0 = m.value ("aoa0Deg", 0.0) * D, stall = m.value ("stallDeg", 15.0) * D, width = m.value ("stallWidthDeg", 4.0) * D;
-			double cd90 = m.value ("cd90", 1.2);
-			double x = aoa - aoa0;
-			if (x > PI) x -= 2 * PI; else if (x < -PI) x += 2 * PI;
-			double k = 4.0 / width, s = stall + 0.5 * width;
-			auto logistic = [](double z) { return z >= 0 ? 1.0 / (1.0 + std::exp (-z)) : std::exp (z) / (1.0 + std::exp (z)); };
-			double w = logistic (k * (s - x)) * logistic (k * (s + x));
-			double CN = cd90 * std::sin (aoa);
-			return w * slope * x + (1.0 - w) * CN * std::cos (aoa);
-		}
-		if (type == "table") {
+			c.slope = m.value ("liftSlope", 0.0);
+			if (c.slope <= 0) c.slope = A > 0 ? 2 * PI * A / (2 + std::sqrt (A * A + 4)) : 2 * PI;
+			double stall = m.value ("stallDeg", 15.0) * D, width = m.value ("stallWidthDeg", 4.0) * D;
+			c.aoa0 = m.value ("aoa0Deg", 0.0) * D, c.cd90 = m.value ("cd90", 1.2);
+			c.k = 4.0 / width, c.s = stall + 0.5 * width;
+			c.type = Curve::PLATE;
+		} else if (type == "table") {
 			auto di = m.find ("aoaDeg"), ci = m.find ("cl");
-			if (di == m.end () || ci == m.end () || !di->is_array () || !ci->is_array () || di->size () < 2 || ci->empty ()) return 0;
-			const json &deg = *di, &cl = (*ci)[0].is_array () ? (*ci)[0] : *ci;
-			if (cl.size () != deg.size ()) return 0;
-			double d = aoa * 180.0 / PI;
-			if (d <= deg[0].get<double> ()) return cl[0].get<double> ();
-			for (size_t i = 1; i < deg.size (); i++) {
-				double d0 = deg[i - 1].get<double> (), d1 = deg[i].get<double> ();
-				if (d <= d1) return cl[i - 1].get<double> () + (cl[i].get<double> () - cl[i - 1].get<double> ()) * (d - d0) / (d1 - d0);
+			if (di == m.end () || ci == m.end () || !di->is_array () || !ci->is_array () || di->size () < 2 || ci->empty ()) return c;
+			const json &cl = (*ci)[0].is_array () ? (*ci)[0] : *ci;
+			if (cl.size () != di->size ()) return c;
+			for (size_t i = 0; i < di->size (); i++) {
+				if (!(*di)[i].is_number () || !cl[i].is_number ()) return c;
+				c.deg.push_back ((*di)[i].get<double> ()), c.cl.push_back (cl[i].get<double> ());
 			}
-			return cl.back ().get<double> ();
+			c.type = Curve::TABLE;
 		}
-		return 0;
+		return c;
+	}
+	std::vector<Curve> Lifting (const VesselDef &def)
+	{
+		std::vector<Curve> out;
+		for (const auto &a : def.aero.airfoils)
+			if (a.orientation == "vertical" && a.area > 0) out.push_back (CurveOf (a));
+		return out;
+	}
+	double Sum (const std::vector<Curve> &cs, double aoaDeg)
+	{
+		double sum = 0, a = aoaDeg * PI / 180.0;
+		for (const Curve &c : cs) sum += c.area * c.Cl (a);
+		return sum;
 	}
 }
 
 double LiftArea (const VesselDef &def, double aoaDeg)
 {
-	double sum = 0;
-	for (const auto &a : def.aero.airfoils)
-		if (a.orientation == "vertical" && a.area > 0) sum += a.area * ClOf (a, aoaDeg * PI / 180.0);
-	return sum;
+	return Sum (Lifting (def), aoaDeg);
 }
 
 Speeds AirSpeeds (const VesselDef &def, double takeoffMass, double landingMass)
 {
 	Speeds s;
 	const double G0 = 9.80665;
-	s.liftArea = LiftArea (def, SPEED_AOA_DEG);
-	for (int i = 0; i <= 1800; i++) { // (0 .. 90 deg by 0.05 deg)
-		double d = 0.05 * i, la = LiftArea (def, d);
-		if (la > s.liftAreaMax) s.liftAreaMax = la, s.aoaMax = d;
-	}
+	const std::vector<Curve> cs = Lifting (def);
+	if (cs.empty ()) return s;
+	s.liftArea = Sum (cs, SPEED_AOA_DEG);
+	// the peak over 0 .. 90 deg: by 0.5 deg, then by 0.05 deg within 0.5 deg of the best (fix 1: 199 sums, not 1 801)
+	auto look = [&](double d) { double la = Sum (cs, d); if (la > s.liftAreaMax) s.liftAreaMax = la, s.aoaMax = d; };
+	for (int i = 0; i <= 180; i++) look (0.5 * i);
+	const double c = s.aoaMax;
+	for (int i = -10; i <= 10; i++) if (i != 0) { double d = c + 0.05 * i; if (d >= 0 && d <= 90) look (d); }
 	if (!(s.liftArea > 0) || !(s.liftAreaMax > 0) || !(takeoffMass > 0) || !(landingMass > 0)) return s;
 	auto speed = [&](double m, double la) { return std::sqrt (2 * m * G0 / (SEA_LEVEL_DENSITY * la)); };
 	s.valid = true;
