@@ -462,8 +462,9 @@ bool SplitMemberTank (const std::string &tank, std::string &member, std::string 
 // [r19] Whether the stack (extra.stack.members) has a member of this id: a member's tank is reachable only then
 bool StackHasMember (const VesselDef &def, const std::string &member);
 // [r19] (task 6.4) A stack launch: a ship with stack members (extra.stack.members) whose sequence lifts it off - a
-// step releases the launch stand ({"release": "stand"}), or lights engines before any step drops anything. A Real or
-// Future one (creator's tech::StackLaunch) starts upright on the pad, on the stack's tail, whatever the root's wings or wheels
+// step releases the launch stand ({"release": "stand"}), or lights engines before any step drops anything (separate,
+// jettison, or a release of anything but the stand). A Real or Future one (creator's tech::StackLaunch) starts upright
+// on the pad, on the stack's tail, whatever the root's wings or wheels. Read from the parsed steps (VesselDefStack.cpp)
 bool StackLaunch (const VesselDef &def);
 bool ParseFile (const std::string &path, VesselDef &def, std::vector<Finding> &findings);
 

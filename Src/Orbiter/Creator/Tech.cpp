@@ -21,15 +21,6 @@ namespace {
 	}
 }
 
-Level Of (const vdef::VesselDef &def)
-{
-	if (!def.extra.contains ("creator") || !def.extra["creator"].is_object ()) return LEGACY;
-	const json &c = def.extra["creator"];
-	if (!c.contains ("tech") || !c["tech"].is_string ()) return LEGACY;
-	const std::string t = c["tech"].get<std::string> ();
-	return t == "real" ? REAL : t == "future" ? FUTURE : LEGACY;
-}
-
 void Set (vdef::VesselDef &def, Level level)
 {
 	if (level == LEGACY) {
@@ -47,8 +38,6 @@ bool Spaceplane (const vdef::VesselDef &def) // [r19] (task 8.1)
 	auto it = def.extra.find ("creator");
 	return it != def.extra.end () && it->is_object () && it->value ("kind", std::string ()) == "spaceplane";
 }
-
-bool StackLaunch (const vdef::VesselDef &def) { return Of (def) != LEGACY && vdef::StackLaunch (def); } // [r19] (task 6.4)
 
 void SetSpaceplane (vdef::VesselDef &def, bool plane)
 {

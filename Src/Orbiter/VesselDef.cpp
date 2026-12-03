@@ -2074,32 +2074,5 @@ bool StackHasMember (const VesselDef &def, const std::string &member)
 	return false;
 }
 
-bool StackLaunch (const VesselDef &def)
-{
-	auto st = def.extra.find("stack");
-	if (st == def.extra.end() || !st->is_object()) return false;
-	auto mem = st->find("members");
-	if (mem == st->end() || !mem->is_array() || mem->empty()) return false;
-	auto q = def.extra.find("sequence");
-	if (q == def.extra.end() || !q->is_array()) return false;
-	for (const auto &step : *q) {
-		if (!step.is_object()) continue;
-		json d = step.value("do", json());
-		if (d.is_object()) d = json::array({ d });
-		if (!d.is_array()) continue;
-		bool drops = false;
-		for (const auto &e : d) {
-			if (!e.is_object()) continue;
-			auto r = e.find("release");
-			if (r != e.end()) {
-				if (r->is_string() && r->get<std::string>() == "stand") return true;
-				if (r->is_array()) for (const auto &t : *r) if (t.is_string() && t.get<std::string>() == "stand") return true;
-			}
-			if (e.contains("separate") || e.contains("jettison")) drops = true;
-			else if (e.contains("ignite") && !drops) return true; // (its lift-off: lit before anything leaves)
-		}
-		if (drops) return false; // (something dropped first: launched from a carrier, not from the ground)
-	}
-	return false;
-}
+// (StackLaunch: VesselDefStack.cpp, on the parsed steps)
 } // namespace vdef

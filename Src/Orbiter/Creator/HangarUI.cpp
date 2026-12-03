@@ -10,6 +10,7 @@
 // =======================================================================
 
 #include "Hangar.h"
+#include "TechLevel.h" // [r19] (task 6.4 fix 1: tech::StackLaunch)
 #include "Stages.h" // [stages]
 #include "GuideUI.h" // [guided]
 #include "KitSession.h" // [catalogue]
@@ -315,7 +316,10 @@ void HangarDlg::DrawTopBar ()
 		ImGui::SetCursorScreenPos (ImVec2(ImGui::GetCursorScreenPos().x, cy - bh * 0.5f));
 		flyBtn = ImGui::GetCursorScreenPos ();
 		ImGui::PushStyleVar (ImGuiStyleVar_FrameRounding, ui::Px (8));
-		if (ui::PrimaryButton (ICON_LC_ROCKET "  Fly", ImVec2(ui::Px (104), bh))) flyOpen = !flyOpen;
+		if (ui::PrimaryButton (ICON_LC_ROCKET "  Fly", ImVec2(ui::Px (104), bh))) {
+			flyOpen = !flyOpen;
+			if (flyOpen && !flyPicked) flyWhere = DefaultFlyStart (h.doc.def); // [r19] (task 6.4 fix 1) the ship as it is now
+		}
 		ImGui::PopStyleVar ();
 		uianchor::SetItem ("hangar.fly");
 		ImGui::SameLine (0, ui::Px (10));
@@ -697,9 +701,17 @@ void HangarDlg::DrawFly ()
 	};
 	for (int i = 0; i < 6; i++) {
 		ImGui::PushID (i);
-		if (ui::ListRow ("##st", st[i][0], st[i][1], st[i][2], flyWhere == i)) flyWhere = i;
+		if (ui::ListRow ("##st", st[i][0], st[i][1], st[i][2], flyWhere == i)) flyWhere = i, flyPicked = true;
 		uianchor::SetItem ((std::string ("hangar.fly.") + st[i][1]).c_str());
 		ImGui::PopID ();
+	}
+	if (tech::StackLaunch (h.doc.def) && !(flyWhere == 2 || (flyWhere == 0 && h.env == PAD))) { // [r19] (task 6.4 fix 1)
+		ImGui::PushTextWrapPos (w - ui::Px (20));
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::CAUTION));
+		ImGui::TextUnformatted (ICON_LC_TRIANGLE_ALERT "  A stack launch: only the launch pad has a stand to hold it upright. This start has none.");
+		ImGui::PopStyleColor ();
+		ImGui::PopTextWrapPos ();
+		uianchor::SetItem ("hangar.fly.nostand");
 	}
 	if (flyWhere == 2 || (flyWhere == 0 && h.env == PAD)) { // [impl13] (the stand: said before the flight, not found out on it)
 		std::string first;

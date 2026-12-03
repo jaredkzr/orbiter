@@ -459,8 +459,16 @@ TEST_CASE ("[r19] a stack launch stands on its tail in the preview", "[stages][r
 		REQUIRE (LowestGear (m3, l2, p3));
 		CHECK (p3 == 0);
 	}
-	// a ship of members without a lift-off (no sequence) is no stack launch: as before, its own gear's plane is down
+	// a ship of members without a lift-off (no sequence) is no stack launch: as before, its own first set's plane is down
+	// (a Real ship that is no stack launch lists its wheels first; let down lowest, it stands on them)
 	vdef::VesselDef parked = ship;
 	parked.extra.erase ("sequence");
 	CHECK_FALSE (vdef::StackLaunch (parked));
+	std::stable_partition (parked.gear.sets.begin (), parked.gear.sets.end (), [](const vdef::TouchdownSet &t) { return t.id == "gear"; });
+	for (auto &s : parked.gear.sets) if (s.id == "gear") for (auto &q : s.points) q.pos[1] -= 30.0;
+	Model m4 = Build (parked, { { "et", &et }, { "srb_l", &srb }, { "srb_r", &srb } });
+	vdef::TouchdownSet l4;
+	int p4 = -1;
+	REQUIRE (LowestGear (m4, l4, p4));
+	CHECK (p4 == 0);
 }

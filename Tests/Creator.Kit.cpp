@@ -1320,6 +1320,26 @@ TEST_CASE ("[r19] a stack launch stands on its tail, a plane on its belly", "[r1
 	CHECK_FALSE (vdef::StackLaunch (dg));
 	CHECK_FALSE (vdef::StackLaunch (orbiter));
 	{
+		INFO ("the rule's edges (fix 1): read from the steps as the stack runs them");
+		using vdef::json;
+		auto with = [&](const vdef::VesselDef &base, json seq) { vdef::VesselDef d = base; d.extra["sequence"] = seq; return d; };
+		// no members, a sequence releasing the stand (a single-body rocket or plane): no stack launch
+		vdef::VesselDef single = with (orbiter, json::array ({ json{ { "id", "release" }, { "do", { { "release", "stand" } } } } }));
+		CHECK_FALSE (vdef::StackLaunch (single));
+		vdef::VesselDef emptyStack = single;
+		emptyStack.extra["stack"] = json{ { "members", json::array () } };
+		CHECK_FALSE (vdef::StackLaunch (emptyStack));
+		// release in its array form
+		CHECK (vdef::StackLaunch (with (stack, json::array ({ json{ { "id", "r" }, { "do", { { "release", json::array ({ "stand" }) } } } } }))));
+		// a jettison first drops something: launched from a carrier
+		CHECK_FALSE (vdef::StackLaunch (with (stack, json::array ({ json{ { "id", "j" }, { "do", json::array ({ json{ { "jettison", "body_flap" } }, json{ { "ignite", "ship" } } }) } } }))));
+		// a release of anything but the stand lets something go first (an attachment): no stack launch
+		CHECK_FALSE (vdef::StackLaunch (with (stack, json::array ({ json{ { "id", "h" }, { "do", { { "release", "hook" } } } },
+			json{ { "id", "go" }, { "do", { { "ignite", "ship" } } } } }))));
+		// a step lighting the engines then dropping: lit first, a lift-off
+		CHECK (vdef::StackLaunch (with (stack, json::array ({ json{ { "id", "g" }, { "do", json::array ({ json{ { "ignite", "ship" } }, json{ { "separate", "etsep" } } }) } } }))));
+	}
+	{
 		INFO ("the stack as committed, saved: its orbiter upright, on its tail");
 		const vdef::VesselDef s = save (stack);
 		CHECK (upright (s));

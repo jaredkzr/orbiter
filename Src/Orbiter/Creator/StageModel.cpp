@@ -5,6 +5,7 @@
 
 #include "StageModel.h"
 #include "VesselDefExpr.h"
+#include "TechLevel.h" // [r19] (task 6.4: tech::StackLaunch)
 #include <algorithm>
 #include <cctype>
 #include <climits>
@@ -624,24 +625,13 @@ Model Build (const VesselDef &ship, const std::map<std::string, const VesselDef*
 // =======================================================================
 // The preview
 
-namespace {
-	// [r19] (task 6.4) tech::StackLaunch (Tech.h), read here without the tech module: a Real or Future ship (its
-	// creator.tech) that is a stack launch (vdef::StackLaunch)
-	bool UprightLaunch (const VesselDef &d)
-	{
-		auto c = d.extra.find ("creator");
-		std::string t = c != d.extra.end () && c->is_object () ? c->value ("tech", std::string ()) : std::string ();
-		return (t == "real" || t == "future") && vdef::StackLaunch (d);
-	}
-}
-
 bool LowestGear (const Model &m, vdef::TouchdownSet &set, int &piece)
 {
 	// the ship's "down": out of its own first set's plane, away from its middle (a rocket: -z)
 	Vec3 down{ 0, 0, -1 };
 	// [r19] (task 6.4) a stack launch (a Real or Future one) stands on the stack's tail whatever its root's gear: a
 	// winged orbiter's wheels are not the stack's "down"
-	if (!m.pieces.empty () && m.pieces[0].def && !UprightLaunch (*m.pieces[0].def)) {
+	if (!m.pieces.empty () && m.pieces[0].def && !tech::StackLaunch (*m.pieces[0].def)) {
 		VesselDef r = vdef::Resolved (*m.pieces[0].def);
 		if (!r.gear.sets.empty () && r.gear.sets[0].points.size () >= 3) {
 			const auto &p = r.gear.sets[0].points;
