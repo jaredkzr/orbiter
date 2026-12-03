@@ -426,27 +426,44 @@ int CheckChannel (const VesselDef &def, const std::string &name, std::string &wh
 
 } // namespace stack
 
+namespace {
+	// [r19] (task 6.4) the steps lift the ship off: a step releases the launch stand, or lights engines before any step
+	// drops anything ([accfixA] apart from the members: LiftsOff)
+	bool StepsLiftOff (const std::vector<stack::Step> &steps)
+	{
+		for (const auto &step : steps) {
+			bool drops = false;
+			for (const auto &e : step.effects) {
+				if (e.op == "release") {
+					for (const auto &t : e.targets) {
+						if (t == "stand") return true; // (let go of the launch stand: it lifts off)
+						drops = true;                  // (an attachment let go: something leaves)
+					}
+				} else if ((e.op == "separate" || e.op == "jettison") && !e.targets.empty ()) drops = true;
+				else if (e.op == "ignite" && !drops) return true; // (lit before anything leaves: its lift-off)
+			}
+			if (drops) return false; // (something dropped first: launched from a carrier, not from the ground)
+		}
+		return false;
+	}
+}
+
 // [r19] (task 6.4) VesselDef.h: a stack launch, from the steps as the stack runs them (stack::Read's effects)
 bool StackLaunch (const VesselDef &def)
 {
 	stack::Stack st;
 	std::vector<stack::Step> steps;
 	stack::Read (def, st, steps);
-	if (st.members.empty ()) return false;
-	for (const auto &step : steps) {
-		bool drops = false;
-		for (const auto &e : step.effects) {
-			if (e.op == "release") {
-				for (const auto &t : e.targets) {
-					if (t == "stand") return true; // (let go of the launch stand: it lifts off)
-					drops = true;                  // (an attachment let go: something leaves)
-				}
-			} else if ((e.op == "separate" || e.op == "jettison") && !e.targets.empty ()) drops = true;
-			else if (e.op == "ignite" && !drops) return true; // (lit before anything leaves: its lift-off)
-		}
-		if (drops) return false; // (something dropped first: launched from a carrier, not from the ground)
-	}
-	return false;
+	return !st.members.empty () && StepsLiftOff (steps);
+}
+
+// [accfixA] VesselDef.h: the sequence lifts the ship off, whatever its stages
+bool LiftsOff (const VesselDef &def)
+{
+	stack::Stack st;
+	std::vector<stack::Step> steps;
+	stack::Read (def, st, steps);
+	return StepsLiftOff (steps);
 }
 
 } // namespace vdef

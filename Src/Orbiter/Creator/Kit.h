@@ -236,6 +236,14 @@ namespace kit {
 	/// their tags are put in and the ship rewired before the elements are compared (a Real ship's gear springs
 	/// follow the new mass instead of reading as the author's; a typed calculated mass is pinned, not lost)
 	int TrackEdits (vdef::VesselDef &def, const Catalogue &cat, const vdef::VesselDef *before);
+	/// [accfixA] A ship opened that stands the other way from the stance rule (tech::StackLaunch): a stack a player built on
+	/// decouplers, saved on its belly before the rule took it. Its base set (the kit's, not tagged as the author's) made
+	/// again by the rule: on its tail, first. True: changed (the hangar commits it, an unsaved change)
+	bool Restance (vdef::VesselDef &def, const Catalogue &cat);
+	/// [accfixA] After the hangar wrote the steps from the decouplers (stages::UpdateDecouplerSequence; before: the ship just
+	/// before): when they made it a stack launch, or no longer one, its stance turns with them - the base set made again by
+	/// the rule (the one made before the steps, on its belly, read as the author's edit after them). True: turned
+	bool StanceAfterSteps (vdef::VesselDef &def, const Catalogue &cat, const vdef::VesselDef &before);
 	/// "Back to the kit's values": a field (or every field: "") of a part or element
 	bool BackToKit (vdef::VesselDef &def, const Catalogue &cat, const std::string &path, const std::string &field = "");
 

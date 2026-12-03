@@ -3,6 +3,7 @@
 
 #include "Model.h"
 #include "PartsAero.h" // [shape-edit]
+#include "TechLevel.h" // [accfixA] (tech::StackLaunch)
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -463,7 +464,9 @@ Figures ComputeFigures (const VesselDef &def0, const vdef::AutoInertia &autoIner
 			fg.colChord = b.pitch.ref;
 		}
 	}
-	if (speeds) { // [r19] (task 8.2) stall, rotation and landing speeds
+	// [accfixA] a stack launch flies as a rocket: no stall, rotation or landing speed ("n/a"; the orbiter alone after
+	// separation is a later stage's)
+	if (speeds && !tech::StackLaunch (def0)) { // [r19] (task 8.2) stall, rotation and landing speeds
 		partsaero::Speeds sp = partsaero::AirSpeeds (def, fg.full, fg.dry);
 		fg.hasSpeeds = sp.valid;
 		fg.vStall = sp.stall, fg.vTakeoff = sp.takeoff, fg.vLanding = sp.landing;

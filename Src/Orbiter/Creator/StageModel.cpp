@@ -988,16 +988,20 @@ std::string NameOf (const Model &m, const std::string &member)
 // [impl13] parts in words
 
 namespace {
-	std::string KitTypeOf (const vdef::Part &p)
+	// [accfixA] (a mirror twin's kit tag is its source's: a mirror image has none of its own - the twin of a side
+	// decoupler was no decoupler, the hangar's sequence named it "decoupler2_m" and dropped one booster in a step)
+	std::string KitTypeOf (const VesselDef &d, const vdef::Part &p)
 	{
-		auto k = p.extra.find ("kit");
-		if (k == p.extra.end () || !k->is_object ()) return std::string ();
+		const vdef::Part &s = vdef::DataOf (d, p);
+		auto k = s.extra.find ("kit");
+		if (k == s.extra.end () || !k->is_object ()) return std::string ();
 		return k->value ("type", std::string ());
 	}
-	std::string KitSym (const vdef::Part &p)
+	std::string KitSym (const VesselDef &d, const vdef::Part &p)
 	{
-		auto k = p.extra.find ("kit");
-		if (k == p.extra.end () || !k->is_object ()) return std::string ();
+		const vdef::Part &s = vdef::DataOf (d, p);
+		auto k = s.extra.find ("kit");
+		if (k == s.extra.end () || !k->is_object ()) return std::string ();
 		return k->value ("sym", std::string ());
 	}
 	bool IsDecoupler (const std::string &kind) { return kind == "Decoupler" || kind == "Side decoupler"; }
@@ -1018,7 +1022,7 @@ std::string PartKind (const VesselDef &d, const std::string &part)
 		auto k = vdef::DataOf (d, *p).extra.find ("kit");
 		if (k != vdef::DataOf (d, *p).extra.end () && k->is_object () && k->contains ("shape") && k->value ("params", json::object ()).contains ("solid")) return "Booster";
 	}
-	std::string t = KitTypeOf (*p);
+	std::string t = KitTypeOf (d, *p);
 	if (t.empty ()) return part;
 	size_t sl = t.rfind ('/');
 	std::string n = sl == std::string::npos ? t : t.substr (sl + 1);
@@ -1082,9 +1086,9 @@ std::vector<std::pair<std::string, std::vector<std::string>>> DropPicks (const V
 		if (!IsDecoupler (kind) || p.parent.empty () || done.count (p.id)) continue;
 		// (a symmetric set: all of it together)
 		std::vector<std::string> set{ p.id };
-		std::string sym = KitSym (p);
+		std::string sym = KitSym (d, p);
 		if (!sym.empty ())
-			for (const auto &q : d.parts) if (q.id != p.id && KitSym (q) == sym && PartKind (d, q.id) == kind) set.push_back (q.id);
+			for (const auto &q : d.parts) if (q.id != p.id && KitSym (d, q) == sym && PartKind (d, q.id) == kind) set.push_back (q.id);
 		std::vector<std::string> parts;
 		std::set<std::string> held; // (the kinds hanging from them)
 		for (const auto &x : set) {
@@ -1349,9 +1353,9 @@ namespace {
 				if (dec.empty ()) continue;
 				out.insert (dec);
 				const vdef::Part *p = d.FindPart (dec);
-				std::string sym = p ? KitSym (*p) : std::string ();
+				std::string sym = p ? KitSym (d, *p) : std::string ();
 				if (!sym.empty ())
-					for (const auto &t : e.targets) { const vdef::Part *q = d.FindPart (t); if (q && KitSym (*q) == sym) out.insert (t); }
+					for (const auto &t : e.targets) { const vdef::Part *q = d.FindPart (t); if (q && KitSym (d, *q) == sym) out.insert (t); }
 			}
 		return out;
 	}
@@ -1383,7 +1387,7 @@ namespace {
 std::vector<std::pair<std::string, std::vector<std::string>>> DropOrder (const VesselDef &d)
 {
 	std::string cmd = CommandPart (d);
-	struct P { std::pair<std::string, std::vector<std::string>> pick; bool side; double z; };
+	struct P { std::pair<std::string, std::vector<std::string>> pick; bool side; double z; int depth; };
 	std::vector<P> v;
 	for (auto &pk : DropPicks (d)) {
 		if (pk.second.empty ()) continue;
@@ -1391,18 +1395,24 @@ std::vector<std::pair<std::string, std::vector<std::string>>> DropOrder (const V
 		std::string kind = PartKind (d, dec);
 		// (it splits the ship: something hangs from a decoupler of it, and the command part stays)
 		const vdef::Part *dp = d.FindPart (dec);
-		std::string sym = dp ? KitSym (*dp) : std::string ();
+		std::string sym = dp ? KitSym (d, *dp) : std::string ();
 		bool holds = false;
 		for (const auto &q : d.parts)
-			if ((q.id == dec || (!sym.empty () && KitSym (q) == sym)) && PartKind (d, q.id) == kind && PartsBelow (d, q.id).size () >= 2) holds = true;
+			if ((q.id == dec || (!sym.empty () && KitSym (d, q) == sym)) && PartKind (d, q.id) == kind && PartsBelow (d, q.id).size () >= 2) holds = true;
 		if (!holds || (!cmd.empty () && Has (pk.second, cmd))) continue;
 		// [impl18] (the height of its own decoupler: the pick lists every decoupler below it too, and the
 		// lowest of those put the pod's separation first)
 		double z = Height (d, dec);
-		v.push_back ({ pk, kind == "Side decoupler", z });
+		v.push_back ({ pk, kind == "Side decoupler", z, 0 });
 	}
+	// [accfixA] (M7) a side set hanging below another side set (boosters on side decouplers on the external tank, the
+	// tank on a side decoupler) leaves before it: by height alone the tank's decoupler, lower on the orbiter, went first
+	// and took the boosters with it. depth: how many other side sets it hangs below
+	for (P &a : v)
+		if (a.side) for (const P &b : v) if (&b != &a && b.side && Has (b.pick.second, a.pick.second[0])) a.depth++;
 	std::stable_sort (v.begin (), v.end (), [](const P &a, const P &b) {
 		if (a.side != b.side) return a.side;  // (boosters first)
+		if (a.depth != b.depth) return a.depth > b.depth; // ([accfixA] the outer side sets before what they hang on)
 		return a.z < b.z;                     // (then from the bottom up)
 	});
 	std::vector<std::pair<std::string, std::vector<std::string>>> out;
@@ -1565,9 +1575,9 @@ std::vector<Split> DecouplerProblems (const VesselDef &d)
 		if (!IsDecoupler (kind) || done.count (p.id)) continue;
 		// (a symmetric set: said once for all of it)
 		std::vector<std::string> set{ p.id };
-		std::string sym = KitSym (p);
+		std::string sym = KitSym (d, p);
 		if (!sym.empty ())
-			for (const auto &q : d.parts) if (q.id != p.id && KitSym (q) == sym && PartKind (d, q.id) == kind) set.push_back (q.id);
+			for (const auto &q : d.parts) if (q.id != p.id && KitSym (d, q) == sym && PartKind (d, q.id) == kind) set.push_back (q.id);
 		for (const auto &x : set) done.insert (x);
 		std::string who = set.size () > 1 ? "The " + std::to_string (set.size ()) + " " + Lower (Plural (kind)) : PartName (d, p.id);
 		std::string verb = set.size () > 1 ? " do" : " does";

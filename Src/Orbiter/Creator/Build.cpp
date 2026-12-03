@@ -687,8 +687,13 @@ void BeforeCommit ()
 			if (!h.doc.Text ().empty () && stages::Active ().empty ()) {
 				vdef::VesselDef before;
 				std::vector<vdef::Finding> f;
-				if (vdef::Parse (h.doc.Text (), before, f) && stages::UpdateDecouplerSequence (before, h.doc.def))
+				const vdef::VesselDef pre = h.doc.def;
+				if (vdef::Parse (h.doc.Text (), before, f) && stages::UpdateDecouplerSequence (before, h.doc.def)) {
 					printf ("Creator: build: the steps written from the decouplers again (%zu)\n", h.doc.def.extra["sequence"].size ());
+					// [accfixA] the steps written make it a stack launch (or no longer one): its stance turns with them now - the
+					// base the rule made (on its belly) was compared before the steps came, and read as the author's edit after
+					kit::StanceAfterSteps (h.doc.def, Cat (), pre);
+				}
 			}
 			return;
 		}

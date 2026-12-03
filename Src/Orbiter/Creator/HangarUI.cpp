@@ -738,6 +738,7 @@ void HangarDlg::DrawFly ()
 	}
 	ui::SectionHeader ("Fuel");
 	ui::Slider ("##fuel", &flyFuel, 0, 100, "%.0f %%");
+	uianchor::SetItem ("hangar.fly.fuel"); // [accfixA] (tests: the fuel a flight starts with)
 	ui::Toggle ("Back to the hangar when the flight ends", &h.backToHangar);
 	ImGui::Dummy (ImVec2(0, ui::Px (6)));
 	float bh = ImGui::GetFrameHeight () * 1.5f;

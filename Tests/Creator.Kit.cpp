@@ -27,6 +27,7 @@
 #include "VesselDefCockpit.h" // [cockpit]
 #include "ConvexGeometry.h" // [r19] (task 5.2: a root inside its host's hulls)
 #include "ShapeGen.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -4841,5 +4842,248 @@ TEST_CASE ("[r19] an independent twin keeps hanging from its own host", "[r19]")
 		kit::Rewire (d, c);
 		const vdef::Placement P2 = vdef::PlacementOf (d, *d.FindPart (fins[1]));
 		for (int i = 0; i < 3; i++) CHECK_THAT (P2.pos[i], WithinAbs (P0.pos[i], 1e-3));
+	}
+}
+
+// =======================================================================
+// [accfixA] Design 19 acceptance, group A (out/vessel-format/impl19-accept/REPORT.md: B1, M7 and the minors): the
+// tester's Shuttle-like stack, built in the hangar as a player builds one (Tests/Creator/AccStack19: their AccShuttle
+// with the hand rotation of its root taken out) - an orbiter with wings and a fin, its external tank on a side
+// decoupler, two boosters on mirrored side decouplers on the tank. One ship: its stages drop through decouplers (no
+// stack members, the calibration file's form). It lay on its belly on the launch stand: the stack launch rule (task
+// 6.4) knew only stack members, and the belly rule took the orbiter's wings
+
+namespace {
+	// the parts a step jettisons (its first jettison effect), sorted
+	std::vector<std::string> Jettisoned (const vdef::json &st)
+	{
+		vdef::json dd = st.value ("do", vdef::json ());
+		if (dd.is_object ()) dd = vdef::json::array ({ dd });
+		std::vector<std::string> out;
+		for (const auto &e : dd) {
+			if (!e.is_object () || !e.contains ("jettison")) continue;
+			const vdef::json &j = e["jettison"];
+			if (j.is_string ()) out.push_back (j.get<std::string> ());
+			else for (const auto &t : j) out.push_back (t.get<std::string> ());
+			break;
+		}
+		std::sort (out.begin (), out.end ());
+		return out;
+	}
+}
+
+TEST_CASE ("[accfixA] a stack whose stages drop through decouplers launches upright, nose up", "[r19][accfixA]")
+{
+	kit::Catalogue c = Cat ();
+	REQUIRE (tech::Load (SOURCE_DIR));
+	kit::AddShapeTypes (c);
+	auto save = [&](vdef::VesselDef d) {
+		std::vector<std::string> notes;
+		kit::CopyKitValues (d, c, &notes);
+		kit::Rewire (d, c);
+		kit::TrackEdits (d, c);
+		return d;
+	};
+	auto base = [](const vdef::VesselDef &d) -> const vdef::TouchdownSet * {
+		for (const auto &s : d.gear.sets) if (s.id == "base") return &s;
+		return nullptr;
+	};
+	// upright: the first set its base, a ring at the tail (one z, across the axis)
+	auto upright = [&](const vdef::VesselDef &d) {
+		const vdef::TouchdownSet *b = base (d);
+		if (!b || b->points.size () != 3 || d.gear.sets[0].id != "base") return false;
+		for (const auto &p : b->points) if (std::fabs (p.pos[2] - b->points[0].pos[2]) > 1e-6) return false;
+		return true;
+	};
+	// level on its belly: the three at one height, the nose first
+	auto level = [&](const vdef::VesselDef &d) {
+		const vdef::TouchdownSet *b = base (d);
+		if (!b || b->points.size () != 3) return false;
+		for (const auto &p : b->points) if (std::fabs (p.pos[1] - b->points[0].pos[1]) > 1e-6) return false;
+		return b->points[0].pos[2] > b->points[1].pos[2] + 5;
+	};
+	const vdef::VesselDef acc = ReadDef ("Tests/Creator/AccStack19/vessel.def");
+	REQUIRE (tech::Of (acc) == tech::REAL);
+	REQUIRE (stages::ReleaseStep (acc) == 0);
+	// (no stack members: the format's own rule, vdef::StackLaunch, is the members' one; the decouplers' is the creator's)
+	CHECK_FALSE (vdef::StackLaunch (acc));
+	CHECK (tech::DecouplerStages (acc));
+	CHECK (tech::StackLaunch (acc));
+	// the file as the tester saved it (before the rule took it): on its belly. Opened in the hangar its base is made again
+	// by the rule (kit::Restance, as the hangar opens it): not the author's edit
+	CHECK_FALSE (upright (acc));
+	CHECK (level (acc));
+	vdef::VesselDef opened = acc;
+	CHECK (kit::Restance (opened, c));
+	CHECK (upright (opened));
+	CHECK_FALSE (kit::Restance (opened, c)); // (as the rule has it now: left alone)
+	{
+		INFO ("an author's own base (tagged) is kept; a ship that is no stack launch keeps its belly");
+		vdef::VesselDef own = acc;
+		for (auto &st : own.gear.sets) if (st.id == "base") st.extra["edited"] = vdef::json::array ({ "points" });
+		CHECK_FALSE (kit::Restance (own, c));
+		vdef::VesselDef parked = acc;
+		parked.extra.erase ("sequence");
+		CHECK_FALSE (kit::Restance (parked, c));
+		vdef::VesselDef dg = ReadDef ("Tests/Kit/CalibDG/vessel.def");
+		CHECK_FALSE (kit::Restance (dg, c));
+	}
+	{
+		INFO ("saved: upright on its tail, its nose up, the main engines pushing up");
+		const vdef::VesselDef s = save (opened);
+		CHECK (upright (s));
+		CHECK_FALSE (level (s));
+		const vdef::TouchdownSet *b = base (s);
+		REQUIRE (b);
+		// the tail: the base under every part's hull (the boosters' skirts the lowest)
+		const vdef::VesselDef r = vdef::Resolved (s);
+		double zlo = 1e30;
+		for (const auto &p : r.parts) for (const auto &h : p.hulls) for (const auto &q : h) zlo = std::min (zlo, vdef::PlacementOf (r, p).Apply (q)[2]);
+		CHECK_THAT (b->points[0].pos[2], WithinAbs (zlo, 0.05));
+		// it stands: the centre of gravity (empty, and as the ship is made) well inside the base's three points (the ring under
+		// the orbiter's engine alone, 0.2 m wide, had it fall over on the stand)
+		auto room = [&](const Vec3 &cg) {
+			double d = 1e30;
+			const auto &p = b->points;
+			const double turn = (p[1].pos[0] - p[0].pos[0]) * (p[2].pos[1] - p[0].pos[1]) - (p[1].pos[1] - p[0].pos[1]) * (p[2].pos[0] - p[0].pos[0]);
+			for (int i = 0; i < 3; i++) {
+				const Vec3 &a = p[i].pos, &c = p[(i + 1) % 3].pos;
+				const double ex = c[0] - a[0], ey = c[1] - a[1];
+				d = std::min (d, (turn > 0 ? 1 : -1) * (ex * (cg[1] - a[1]) - ey * (cg[0] - a[0])) / std::sqrt (ex * ex + ey * ey));
+			}
+			return d;
+		};
+		{
+			double M = 0;
+			Vec3 cg{ 0, 0, 0 };
+			for (const auto &p : r.parts) { const double m = vdef::DataOf (r, p).mass; const Vec3 c = vdef::PlacementOf (r, p).Apply (vdef::DataOf (r, p).cg.value_or (Vec3{ 0, 0, 0 })); for (int i = 0; i < 3; i++) cg[i] += m * c[i]; M += m; }
+			for (double &x : cg) x /= M;
+			INFO ("empty CG " << cg[0] << " " << cg[1] << ", base room " << room (cg));
+			CHECK (room (cg) > 2.0);
+			const Vec3 full = vdef::ComputeMassProps (r).cg;
+			INFO ("CG as made " << full[0] << " " << full[1] << ", base room " << room (full));
+			CHECK (room (full) > 2.0);
+		}
+		// the nose up: the orbiter's cabin (its loft's stations 24 to 28 m) far above the base
+		const vdef::Part *fus = s.FindPart ("fuselage");
+		REQUIRE (fus);
+		CHECK (vdef::PlacementOf (s, *fus).Apply (Vec3{ 0, 0, 26 })[2] > b->points[0].pos[2] + 20);
+		// "upright": the axis the main engines push along points up (+z, away from the base)
+		Vec3 F{ 0, 0, 0 };
+		for (const auto &id : r.groups.main) {
+			const vdef::Thruster *t = r.FindThruster (id);
+			REQUIRE (t);
+			for (int i = 0; i < 3; i++) F[i] += t->thrust * t->dir[i];
+		}
+		const double Fl = std::sqrt (F[0] * F[0] + F[1] * F[1] + F[2] * F[2]);
+		REQUIRE (Fl > 0);
+		INFO ("main thrust direction " << F[0] / Fl << " " << F[1] / Fl << " " << F[2] / Fl);
+		CHECK (F[2] / Fl > std::cos (5.0 * 3.14159265358979 / 180));
+		// a rocket on the pad: no stall, rotation or landing speed (the orbiter alone after separation is a later stage's)
+		CHECK_FALSE (ComputeFigures (s).hasSpeeds);
+	}
+	{
+		INFO ("the rule's edges: the sequence lifts it off (a stand release or engines lit before anything drops)");
+		auto with = [&](vdef::json seq) { vdef::VesselDef d = acc; d.extra["sequence"] = seq; return d; };
+		using vdef::json;
+		CHECK (tech::StackLaunch (with (json::array ({ json{ { "id", "go" }, { "do", { { "ignite", "ship" } } } },
+			json{ { "id", "drop" }, { "do", { { "jettison", json::array ({ "decoupler2", "srb" }) } } } } }))));
+		CHECK_FALSE (tech::StackLaunch (with (json::array ({ json{ { "id", "drop" }, { "do", { { "jettison", json::array ({ "decoupler2", "srb" }) } } } },
+			json{ { "id", "go" }, { "do", { { "ignite", "ship" } } } } }))));
+		vdef::VesselDef parked = acc;
+		parked.extra.erase ("sequence");
+		CHECK_FALSE (tech::StackLaunch (parked));
+		INFO ("no sequence: on its belly, as a plane; its speeds read");
+		const vdef::VesselDef ps = save (parked);
+		CHECK (level (ps));
+		CHECK (ComputeFigures (ps).hasSpeeds);
+		// a decoupler with nothing on it drops no stage
+		vdef::VesselDef bare = acc;
+		const std::vector<std::string> below = stages::PartsBelow (acc, "decoupler");
+		bare.parts.erase (std::remove_if (bare.parts.begin (), bare.parts.end (), [&](const vdef::Part &p) {
+			return p.id != "decoupler" && std::find (below.begin (), below.end (), p.id) != below.end (); }), bare.parts.end ());
+		CHECK_FALSE (tech::DecouplerStages (bare));
+		CHECK_FALSE (tech::StackLaunch (bare));
+		// a Legacy ship keeps its stance
+		vdef::VesselDef legacy = acc;
+		tech::Set (legacy, tech::LEGACY);
+		CHECK_FALSE (tech::StackLaunch (legacy));
+	}
+	{
+		INFO ("built in the hangar: the steps it writes from the decouplers turn the stance with them (Build's commit)");
+		vdef::VesselDef parked = acc;
+		parked.extra.erase ("sequence");
+		const vdef::VesselDef last = save (parked); // (no steps yet: on its belly)
+		REQUIRE (level (last));
+		vdef::VesselDef now = last;
+		now.parts[0].mass += 1.0; // (an edit of the parts)
+		kit::TrackEdits (now, c, &last);
+		const vdef::VesselDef pre = now;
+		REQUIRE (stages::UpdateDecouplerSequence (last, now));
+		REQUIRE (tech::StackLaunch (now));
+		CHECK (kit::StanceAfterSteps (now, c, pre));
+		CHECK (upright (now));
+		const vdef::VesselDef s = save (now);
+		CHECK (upright (s));
+		const vdef::TouchdownSet *b = base (s);
+		REQUIRE (b);
+		CHECK_FALSE (b->extra.contains ("edited")); // (the kit's, not the author's)
+		CHECK_FALSE (kit::StanceAfterSteps (now, c, now)); // (no turn: nothing done)
+	}
+	{
+		INFO ("a spaceplane with no stages to drop, released from the stand: on its belly (the lone orbiter, CalibShuttle)");
+		vdef::VesselDef orbiter = ReadDef ("Tests/Kit/CalibShuttle/vessel.def");
+		orbiter.extra["sequence"] = vdef::json::array ({ vdef::json{ { "id", "release" }, { "do", { { "release", "stand" } } } } });
+		CHECK_FALSE (tech::DecouplerStages (orbiter));
+		CHECK_FALSE (tech::StackLaunch (orbiter));
+		tech::SetSpaceplane (orbiter, true);
+		CHECK (level (save (orbiter)));
+	}
+}
+
+// M7: the hangar wrote "Drop the et, decoupler2_m and boosters" as step 2 (the tank with both boosters and their
+// decouplers) and step 3 one booster: the side sets were ordered by height alone - the tank's decoupler, lower on the
+// orbiter, first, taking the boosters hanging on the tank with it - and the mirror twin of a decoupler was no decoupler
+// (its kind read from its own kit tag, which a mirror image has not: its source's)
+TEST_CASE ("[accfixA] the hangar's sequence drops the boosters before the tank they hang on", "[r19][accfixA]")
+{
+	vdef::VesselDef d = ReadDef ("Tests/Creator/AccStack19/vessel.def");
+	d.extra.erase ("sequence");
+	CHECK (stages::PartKind (d, "decoupler2_m") == "Side decoupler");
+	CHECK (stages::PartKind (d, "srb_m") == "Booster");
+	const std::vector<std::string> boosters{ "decoupler2", "decoupler2_m", "srb", "srb_m" };
+	vdef::json q = stages::DecouplerSequence (d);
+	REQUIRE (q.size () == 3);
+	CHECK (stages::ReleaseStep ([&] { vdef::VesselDef x = d; x.extra["sequence"] = q; return x; } ()) == 0);
+	CHECK (Jettisoned (q[1]) == boosters);
+	CHECK (q[1]["label"] == "Drop the boosters");
+	std::vector<std::string> tank = Jettisoned (q[2]);
+	CHECK (std::find (tank.begin (), tank.end (), "decoupler") != tank.end ());
+	CHECK (std::find (tank.begin (), tank.end (), "et") != tank.end ());
+	{
+		INFO ("the player's way: the boosters put on the tank of a ship whose sequence the hangar wrote");
+		vdef::VesselDef before = d;
+		before.parts.erase (std::remove_if (before.parts.begin (), before.parts.end (), [&](const vdef::Part &p) {
+			return std::find (boosters.begin (), boosters.end (), p.id) != boosters.end (); }), before.parts.end ());
+		before.extra["sequence"] = stages::DecouplerSequence (before);
+		REQUIRE (before.extra["sequence"].size () == 2);
+		vdef::VesselDef after = d;
+		after.extra["sequence"] = before.extra["sequence"];
+		CHECK (stages::UpdateDecouplerSequence (before, after));
+		REQUIRE (after.extra["sequence"].size () == 3);
+		CHECK (Jettisoned (after.extra["sequence"][1]) == boosters);
+		CHECK (stages::DropStepsOutOfOrder (after).empty ());
+	}
+	{
+		INFO ("the order the tester got (the tank with both boosters first, then a booster) is out of order");
+		vdef::VesselDef wrong = d;
+		vdef::json all = vdef::json::array ();
+		for (const auto &p : stages::PartsBelow (d, "decoupler")) all.push_back (p);
+		wrong.extra["sequence"] = vdef::json::array ({ q[0],
+			vdef::json{ { "id", "drop1" }, { "do", vdef::json::array ({ vdef::json{ { "jettison", all } } }) } },
+			vdef::json{ { "id", "drop2" }, { "do", vdef::json::array ({ vdef::json{ { "jettison", vdef::json::array ({ "decoupler2", "srb" }) } } }) } } });
+		CHECK_FALSE (stages::DropStepsOutOfOrder (wrong).empty ());
+		CHECK (stages::OrderDropSteps (wrong));
+		CHECK (Jettisoned (wrong.extra["sequence"][1]) == std::vector<std::string>{ "decoupler2", "srb" });
 	}
 }
