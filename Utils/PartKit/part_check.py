@@ -50,18 +50,68 @@ class Report:
 		return ok
 
 def hull_planes (P, eps=1e-6):
-	"""the supporting planes (n, d: n.p <= d for all points) of a point set's convex hull"""
-	# [r19] (design 19, task 5.1) with scipy, its facets' planes (Qhull): the brute force below takes every triple of
-	# points (n^4 work) and needed minutes for the generated shapes' hulls of up to 200 points
-	try:
-		from scipy.spatial import ConvexHull
-		h = ConvexHull (P)
-		out = np.concatenate ([h.equations[:, :3], -h.equations[:, 3:4]], 1)
-		key = np.round (out, 5)
-		_, first = np.unique (key, axis=0, return_index=True)
-		return out[np.sort (first)]
-	except ImportError: pass
-	except Exception: pass     # (Qhull refuses a flat or degenerate set: the brute force says what it is)
+	"""the supporting planes (n, d: n.p <= d for all points) of a point set's convex hull: its facets' planes, each
+	once. [r19] (design 19, task 5.1) an incremental hull (each point added in turn: the faces it sees go, the
+	horizon's edges to it come), so a hull of 200 points takes milliseconds; numpy only. A flat or degenerate set
+	(no tetrahedron in it) gets the brute force over every triple of points"""
+	P = np.asarray (P, float)
+	n = len (P)
+	if n < 4: return hull_planes_brute (P, eps)
+	scale = max (1.0, float (np.abs (P).max ()))
+	tol = 1e-9 * scale                       # (a point this close to a face's plane is on it, not outside)
+	# a first tetrahedron: far apart points
+	i0 = int (np.argmin (P[:, 0]))
+	i1 = int (np.argmax (np.linalg.norm (P - P[i0], axis=1)))
+	u = P[i1] - P[i0]
+	if np.linalg.norm (u) < 1e3 * tol: return hull_planes_brute (P, eps)
+	u = u / np.linalg.norm (u)
+	r = (P - P[i0]) - np.outer ((P - P[i0]) @ u, u)
+	i2 = int (np.argmax (np.linalg.norm (r, axis=1)))
+	if np.linalg.norm (r[i2]) < 1e3 * tol: return hull_planes_brute (P, eps)
+	nn = np.cross (P[i1] - P[i0], P[i2] - P[i0])
+	nn = nn / np.linalg.norm (nn)
+	h = (P - P[i0]) @ nn
+	i3 = int (np.argmax (np.abs (h)))
+	if abs (h[i3]) < 1e3 * tol: return hull_planes_brute (P, eps)
+	inner = ((P[i0] + P[i1] + P[i2] + P[i3]) / 4).tolist ()
+	L = P.tolist ()
+	faces, N, D = [], [], []
+	def add (a, b, c):
+		(ax, ay, az), (bx, by, bz), (cx, cy, cz) = L[a], L[b], L[c]
+		ux, uy, uz, vx, vy, vz = bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az
+		nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+		l = (nx * nx + ny * ny + nz * nz) ** 0.5
+		if l < 1e-300: return False
+		nx, ny, nz = nx / l, ny / l, nz / l
+		d = nx * ax + ny * ay + nz * az
+		if nx * inner[0] + ny * inner[1] + nz * inner[2] - d > 0: b, c, nx, ny, nz, d = c, b, -nx, -ny, -nz, -d   # (outward: the inner point behind it)
+		faces.append ((a, b, c)); N.append ((nx, ny, nz)); D.append (d)
+		return True
+	for f in ((i0, i1, i2), (i0, i1, i3), (i0, i2, i3), (i1, i2, i3)): add (*f)
+	done = {i0, i1, i2, i3}
+	for i in range (n):
+		if i in done: continue
+		NA, DA = np.array (N), np.array (D)
+		vis = (NA @ P[i] - DA) > tol
+		if not vis.any (): continue
+		seen = set ()
+		for k in np.nonzero (vis)[0]:
+			a, b, c = faces[k]
+			seen.update (((a, b), (b, c), (c, a)))
+		horizon = [e for e in seen if (e[1], e[0]) not in seen]
+		keep = ~vis
+		faces = [f for f, k in zip (faces, keep) if k]
+		N = [v for v, k in zip (N, keep) if k]
+		D = [v for v, k in zip (D, keep) if k]
+		for a, b in sorted (horizon): add (a, b, i)
+	out = np.concatenate ([np.array (N), np.array (D)[:, None]], 1)
+	key = np.round (out, 5)
+	_, first = np.unique (key, axis=0, return_index=True)
+	return out[np.sort (first)]
+
+def hull_planes_brute (P, eps=1e-6):
+	"""the supporting planes of a point set's convex hull by every triple of points (n^4 work: small or flat sets,
+	and the reference hull_planes is checked against)"""
 	n = len (P)
 	planes = []
 	idx = np.array ([(i, j, k) for i in range (n) for j in range (i + 1, n) for k in range (j + 1, n)])
@@ -83,8 +133,58 @@ def hull_planes (P, eps=1e-6):
 	_, first = np.unique (key, axis=0, return_index=True)
 	return out[np.sort (first)]
 
-def point_tri_dist (P, A, Bq, C, chunk=64):
-	"""the least distance from each point of P to the triangles (A, B, C)"""
+def point_tri_dist (P, A, Bq, C, chunk=128):
+	"""the least distance from each point of P to the triangles (A, B, C). [r19] (task 5.1) each point is held
+	only to the triangles that can be nearest: those whose box is no further than its nearest corner (a
+	corner is on a triangle, so the least distance is no more than that), the same result as all of them"""
+	P = np.asarray (P, float)
+	if not len (P): return np.empty (0)
+	if len (A) <= 64: return point_tri_dist_all (P, A, Bq, C)
+	U, back = np.unique (P, axis=0, return_inverse=True)   # (hulls share their rings' points)
+	back = back.reshape (-1)
+	out = np.empty (len (U))
+	lo, hi = np.minimum (np.minimum (A, Bq), C), np.maximum (np.maximum (A, Bq), C)
+	V = np.unique (np.concatenate ([A, Bq, C]), axis=0)
+	for s in range (0, len (U), chunk):
+		p = U[s:s + chunk]
+		near = np.full (len (p), np.inf)
+		for v in range (0, len (V), 4096):
+			near = np.minimum (near, np.sqrt (((p[:, None, :] - V[None, v:v + 4096]) ** 2).sum (axis=2)).min (axis=1))
+		lim = near * (1 + 1e-9) + 1e-12
+		# the triangles in reach along z first (one axis: cheap), then their boxes
+		z = p[:, 2:3]
+		pi, ti = np.nonzero ((lo[None, :, 2] <= z + lim[:, None]) & (hi[None, :, 2] >= z - lim[:, None]))
+		gap = np.maximum (np.maximum (lo[ti] - p[pi], 0), p[pi] - hi[ti])
+		ok = np.sqrt ((gap ** 2).sum (axis=1)) <= lim[pi]
+		pi, ti = pi[ok], ti[ok]
+		best = np.full (len (p), np.inf)
+		np.minimum.at (best, pi, pair_dist (p[pi], A[ti], Bq[ti], C[ti]))
+		out[s:s + chunk] = best
+	return out[back]
+
+def pair_dist (p, A, Bq, C):
+	"""the distance from each point p[i] to its triangle (A[i], B[i], C[i]) (Ericson's closest point, by region)"""
+	ab, ac = Bq - A, C - A
+	ap, bp, cp = p - A, p - Bq, p - C
+	dot = lambda x, y: np.einsum ('ij,ij->i', x, y)
+	d1, d2, d3, d4, d5, d6 = dot (ab, ap), dot (ac, ap), dot (ab, bp), dot (ac, bp), dot (ab, cp), dot (ac, cp)
+	va, vb, vc = d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2
+	den = va + vb + vc
+	den = np.where (np.abs (den) < 1e-30, 1e-30, den)
+	v, w = vb / den, vc / den
+	with np.errstate (divide='ignore', invalid='ignore'):
+		tab = np.where (np.abs (d1 - d3) > 1e-30, d1 / (d1 - d3), 0.0)
+		tac = np.where (np.abs (d2 - d6) > 1e-30, d2 / (d2 - d6), 0.0)
+		tbc = np.where (np.abs ((d4 - d3) + (d5 - d6)) > 1e-30, (d4 - d3) / ((d4 - d3) + (d5 - d6)), 0.0)
+	inside = (va >= 0) & (vb >= 0) & (vc >= 0)
+	face = np.where (inside, np.linalg.norm (p - (A + ab * v[:, None] + ac * w[:, None]), axis=1), np.inf)
+	e1 = np.linalg.norm (p - (A + ab * np.clip (tab, 0, 1)[:, None]), axis=1)
+	e2 = np.linalg.norm (p - (A + ac * np.clip (tac, 0, 1)[:, None]), axis=1)
+	e3 = np.linalg.norm (p - (Bq + (C - Bq) * np.clip (tbc, 0, 1)[:, None]), axis=1)
+	return np.minimum.reduce ([face, e1, e2, e3])
+
+def point_tri_dist_all (P, A, Bq, C, chunk=64):
+	"""the least distance from each point of P to the triangles (A, B, C), every pair worked out"""
 	out = np.empty (len (P))
 	ab, ac = Bq - A, C - A
 	for s in range (0, len (P), chunk):

@@ -265,7 +265,10 @@ shapes alone; a shape's hulls count for the fallback `base` touchdown set.
 `kit::SetShape` makes a shape again from new parameters (fields in
 `kit.edited` kept), seats it and moves what hangs from it (M4b's editing).
 `Utils/PartKit/shape_check.py` (ctest `Shapes.Check`) holds every starter
-to the validator's mesh checks.
+to the validator's mesh checks. It and `part_check.py` (ctest `Kit.PartCheck`)
+need **numpy** only (without it the tests are skipped, exit 77); the hulls'
+planes are an incremental convex hull and the hulls' distance from the mesh
+is worked out only against the triangles in reach, so no scipy is needed.
 
 ### Airframe templates (design 19, Task 5.1)
 
