@@ -21,15 +21,6 @@ namespace {
 	}
 }
 
-Level Of (const vdef::VesselDef &def)
-{
-	if (!def.extra.contains ("creator") || !def.extra["creator"].is_object ()) return LEGACY;
-	const json &c = def.extra["creator"];
-	if (!c.contains ("tech") || !c["tech"].is_string ()) return LEGACY;
-	const std::string t = c["tech"].get<std::string> ();
-	return t == "real" ? REAL : t == "future" ? FUTURE : LEGACY;
-}
-
 void Set (vdef::VesselDef &def, Level level)
 {
 	if (level == LEGACY) {

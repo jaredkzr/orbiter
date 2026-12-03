@@ -6,11 +6,21 @@
 # (ORBITER_LOG): a script spanning sessions (hangar, flight, launchpad) has a
 # new interpreter, and a new count of failures, in each.
 #   -DEXE=<Orbiter> -DROOT=<build root> -DCLASS=<ship's class> [-DFIXTURE=<folder>] [-DWINDOW=<w>x<h>]
+#   [-DFIXTURE_CLASS=<class>]: the fixture's definitions name this class (and its members <class>/...): renamed CLASS
+#   in the copy (a ship another test flies, copied under the test's own class: its folder never touched)
 set(dir "${ROOT}/TestVessels/${CLASS}")
 file(REMOVE_RECURSE "${dir}")
 file(REMOVE "${ROOT}/Scenarios/Creator/${CLASS}.scn")
 if (FIXTURE)
 	file(COPY "${FIXTURE}/" DESTINATION "${dir}")
+	if (FIXTURE_CLASS)
+		file(GLOB_RECURSE defs "${dir}/*vessel.def")
+		foreach(d ${defs})
+			file(READ "${d}" t)
+			string(REPLACE "\"${FIXTURE_CLASS}" "\"${CLASS}" t "${t}")
+			file(WRITE "${d}" "${t}")
+		endforeach()
+	endif()
 endif()
 # [layout19] -DWINDOW=<w>x<h>: the window's size for this run (ORBITER_WINDOW, read by the Vulkan client;
 # Orbiter.cfg is never touched)

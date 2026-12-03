@@ -168,6 +168,10 @@ namespace creator {
 	/// [r19] The Fly card's start as it is chosen now (as Fly's where; -1 no hangar open): a spaceplane's is the
 	/// runway (1) when the hangar opens (design 19, 7.6)
 	int FlyStart ();
+	/// [r19] (task 6.4 fix 1) The Fly card's default start for the ship as it is now: a stack launch's the launch pad (2,
+	/// tech::StackLaunch), a spaceplane's the runway (1), else here (0). The card takes it each time it opens, until the
+	/// user picks a start
+	int DefaultFlyStart (const vdef::VesselDef &def);
 	/// Release the ship to settle on its gear (ground); back where it stood
 	void DropTest ();
 	void ResetHold ();
@@ -235,6 +239,7 @@ namespace creator {
 		void Display () override;
 		int FlyStart () const { return flyWhere; }      // [r19] (the Fly card's start)
 		void SetFlyStart (int where) { flyWhere = where; }
+		bool FlyPicked () const { return flyPicked; }   // [r19] (task 6.4 fix 1: the user picked a start)
 
 	private:
 		// HangarUI.cpp
@@ -283,6 +288,7 @@ namespace creator {
 		ImVec2 flyBtn;
 		bool flyOpen = false, checksOpen = false, addOpen = false;
 		int flyWhere = 0;
+		bool flyPicked = false;    // [r19] (task 6.4 fix 1) the user picked the start: kept; else the default as the card opens
 		float flyFuel = 100;
 		// the view's drag: [gizmo19] of the gizmo (a gizmo::Part; 0 none), of the camera, none
 		int gzActive = 0;

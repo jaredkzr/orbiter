@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include "Creator/StageModel.h"
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <set>
@@ -403,6 +404,73 @@ TEST_CASE ("[r19] a crossfed engine burns the member's tank on paper", "[stages]
 	CHECK_THAT (m.burn.stepT[1], WithinRel (20000.0 / mdot, 1e-4));
 	const double M0 = 2000 + 600 + 3000 + 20000, M1 = M0 - 20000, M2 = M1 - 3000;
 	CHECK_THAT (m.burn.dvVac, WithinRel (4400.0 * std::log (M0 / M1) + 4400.0 * std::log (M2 / (M2 - 600)), 1e-6));
+}
+
+// [r19] (task 6.4) a stack launch stands upright on the pad: the Shuttle-like stack (Tests/Kit/CalibShuttleStack: a winged
+// orbiter with wheels on a tank and two boosters, its sequence releasing the stand) stands on its boosters' skirts, at the
+// stack's tail (-z), not on whatever is lowest under the orbiter's belly; the stand's attachment points down the axis
+TEST_CASE ("[r19] a stack launch stands on its tail in the preview", "[stages][r19]")
+{
+	auto load = [](const std::string &cls) {
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/" + cls + "/vessel.def", d, f));
+		return d;
+	};
+	const vdef::VesselDef ship = load ("CalibShuttleStack"), et = load ("CalibShuttleStack/ET"), srb = load ("CalibShuttleStack/SRB");
+	REQUIRE (vdef::StackLaunch (ship));
+	Model m = Build (ship, { { "et", &et }, { "srb_l", &srb }, { "srb_r", &srb } });
+	vdef::TouchdownSet low;
+	int piece = -1;
+	REQUIRE (LowestGear (m, low, piece));
+	REQUIRE (piece > 0);
+	INFO ("the lowest set: " << m.pieces[piece].id);
+	CHECK (m.pieces[piece].id.rfind ("srb_", 0) == 0);
+	// its points the stack's lowest along -z: at or below every piece's own points
+	double zlo = 1e30;
+	for (const auto &q : low.points) zlo = std::min (zlo, m.pieces[piece].T.Apply (q.pos)[2]);
+	for (const Piece &P : m.pieces) {
+		if (!P.def || !P.placed) continue;
+		const vdef::VesselDef r = vdef::Resolved (*P.def); // (the wheels' points in the design frame)
+		for (const auto &s : r.gear.sets) for (const auto &q : s.points) CHECK (P.T.Apply (q.pos)[2] >= zlo - 1e-6);
+	}
+	vdef::VesselDef p = Preview (m, [](const std::string &mb, const std::string &mesh) { return mb + "/" + mesh; }, true);
+	const vdef::Attachment *a = nullptr;
+	for (const auto &x : p.attachments) if (x.id == "stand") a = &x;
+	REQUIRE (a);
+	CHECK_THAT (a->dir[2], WithinAbs (-1.0, 1e-6));
+	// its "down" is the stack's tail, not its root's gear plane: the orbiter's wheels let down far below the stack (along
+	// its -y) leave it standing on the boosters' skirts
+	{
+		vdef::VesselDef low2 = ship;
+		for (auto &s : low2.gear.sets) if (s.id == "gear") for (auto &q : s.points) q.pos[1] -= 30.0;
+		Model m2 = Build (low2, { { "et", &et }, { "srb_l", &srb }, { "srb_r", &srb } });
+		vdef::TouchdownSet l2;
+		int p2 = -1;
+		REQUIRE (LowestGear (m2, l2, p2));
+		REQUIRE (p2 >= 0);
+		CHECK (m2.pieces[p2].id.rfind ("srb_", 0) == 0);
+		// a Legacy ship as before: its own first set's plane is down - a Legacy ship's kit lists its wheels first (the wheels
+		// let down lowest: it stands on them)
+		low2.extra["creator"].erase ("tech");
+		std::stable_partition (low2.gear.sets.begin (), low2.gear.sets.end (), [](const vdef::TouchdownSet &t) { return t.id == "gear"; });
+		Model m3 = Build (low2, { { "et", &et }, { "srb_l", &srb }, { "srb_r", &srb } });
+		int p3 = -1;
+		REQUIRE (LowestGear (m3, l2, p3));
+		CHECK (p3 == 0);
+	}
+	// a ship of members without a lift-off (no sequence) is no stack launch: as before, its own first set's plane is down
+	// (a Real ship that is no stack launch lists its wheels first; let down lowest, it stands on them)
+	vdef::VesselDef parked = ship;
+	parked.extra.erase ("sequence");
+	CHECK_FALSE (vdef::StackLaunch (parked));
+	std::stable_partition (parked.gear.sets.begin (), parked.gear.sets.end (), [](const vdef::TouchdownSet &t) { return t.id == "gear"; });
+	for (auto &s : parked.gear.sets) if (s.id == "gear") for (auto &q : s.points) q.pos[1] -= 30.0;
+	Model m4 = Build (parked, { { "et", &et }, { "srb_l", &srb }, { "srb_r", &srb } });
+	vdef::TouchdownSet l4;
+	int p4 = -1;
+	REQUIRE (LowestGear (m4, l4, p4));
+	CHECK (p4 == 0);
 }
 
 // [r19] (task 6.5) the hangar draws a stack's parts. It holds the stack's preview (one definition: every piece's parts

@@ -2073,4 +2073,6 @@ bool StackHasMember (const VesselDef &def, const std::string &member)
 	for (const auto &m : (*st)["members"]) if (m.is_object() && m.value("id", std::string()) == member) return true;
 	return false;
 }
+
+// (StackLaunch: VesselDefStack.cpp, on the parsed steps)
 } // namespace vdef

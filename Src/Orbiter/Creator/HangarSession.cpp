@@ -586,7 +586,7 @@ void SessionStarted ()
 	Dlg ().reset (new HangarDlg ());
 	g_pOrbiter->DlgMgr ()->AddEntry (Dlg ().get ());
 	g_pOrbiter->DlgMgr ()->SetExclusive (Dlg ().get ());
-	if (guide::Spaceplane (h.doc.def)) Dlg ()->SetFlyStart (1); // [r19] a spaceplane's start: the runway, Cape Canaveral SLF 33 (WriteFlight's case 1; design 19, 7.6)
+	Dlg ()->SetFlyStart (DefaultFlyStart (h.doc.def)); // [r19] (a stack launch: the pad; a spaceplane: the runway; task 6.4 fix 1: again as the card opens)
 	stages::SessionStarted (); // [stages] (on the pad: the stand takes the ship)
 	h.camUpright = -1; // [m0] (chosen by itself until the user picks)
 	FrameShip ();
@@ -1253,6 +1253,13 @@ bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, i
 }
 
 int FlyStart () { return Dlg () ? Dlg ()->FlyStart () : -1; } // [r19]
+
+int DefaultFlyStart (const vdef::VesselDef &def)
+{
+	if (tech::StackLaunch (def)) return 2; // [r19] (task 6.4) the launch pad, on the stand (WriteFlight's case 2), upright
+	if (guide::Spaceplane (def)) return 1; // [r19] the runway, Cape Canaveral SLF 33 (WriteFlight's case 1; design 19, 7.6)
+	return 0;
+}
 
 bool Fly (int where, double fuel)
 {

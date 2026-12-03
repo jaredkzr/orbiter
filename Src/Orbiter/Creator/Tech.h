@@ -19,6 +19,7 @@
 #define __CREATOR_TECH_H
 
 #include "VesselDef.h"
+#include "TechLevel.h" // (Level, Of, StackLaunch: header only)
 #include <string>
 #include <vector>
 
@@ -28,10 +29,7 @@ namespace tech {
 
 	using vdef::json;
 
-	enum Level { LEGACY, REAL, FUTURE };
-
-	/// A ship's level: its extra creator.tech ("real", "future"); LEGACY without it (or with another word)
-	Level Of (const vdef::VesselDef &def);
+	// (Level and Of: TechLevel.h)
 	/// Set a ship's level (LEGACY: the key erased, and an empty creator bag with it)
 	void Set (vdef::VesselDef &def, Level level);
 	/// The key's word for a level ("" for LEGACY), and its name for people ("Legacy", "Real", "Future")
@@ -43,6 +41,7 @@ namespace tech {
 	/// the guide too (its steps: GuideModel.h). SetSpaceplane false: the key erased, and an empty bag with it
 	bool Spaceplane (const vdef::VesselDef &def);
 	void SetSpaceplane (vdef::VesselDef &def, bool plane = true);
+	// [r19] (task 6.4) StackLaunch: TechLevel.h
 
 	/// Read <root>/Parts/Stock/tech.json (the profiles; the hangar loads it beside the kit catalogue,
 	/// from the same root). False: err (and LastError) says why; the profiles are then empty and the

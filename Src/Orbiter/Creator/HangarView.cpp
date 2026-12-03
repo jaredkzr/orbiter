@@ -1100,6 +1100,13 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 	if (!strcmp (name, "slim_overlap")) { *value = SlimBarOverlap (); return true; } // [layout19]
 	if (!strcmp (name, "guide_height")) { *value = guideui::StripHeight (); return true; } // [layout19]
 	if (!strcmp (name, "fly_start")) { *value = FlyStart (); return true; } // [r19] (task 8.1: the Fly card's start)
+	if (!strcmp (name, "base_upright")) { // [r19] (task 6.4 fix 1) the ship's first touchdown set is its base, a ring across the axis (one z)
+		const auto &sets = H().doc.def.gear.sets;
+		bool up = !sets.empty () && sets[0].id == "base" && sets[0].points.size () >= 3;
+		if (up) for (const auto &q : sets[0].points) up = up && std::fabs (q.pos[2] - sets[0].points[0].pos[2]) < 1e-6;
+		*value = up ? 1 : 0;
+		return true;
+	}
 	if (!strcmp (name, "pivot_on_ship")) { *value = PivotOnShip () ? 1 : 0; return true; }
 	if (!strcmp (name, "part_count")) { *value = (double)H().doc.def.parts.size (); return true; }
 	if (!strncmp (name, "part_pos:", 9)) { // [gizmo19] a part's position (its frame's origin, design frame): part_pos:<id>:x|y|z
@@ -1126,6 +1133,11 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 			af.push_back (a);
 		} else if (w == "drop_orphans") af.erase (std::remove_if (af.begin (), af.end (), [](const vdef::Airfoil &x) { return x.part == "ghost"; }), af.end ());
 		else if (w == "touch") { if (d->def.parts.empty ()) return false; d->def.parts[0].mass += 1; } // (a valid change)
+		else if (w == "seq_off" || w == "seq_on") { // [r19] (task 6.4 fix 1) the sequence taken out (kept aside) or put back, one commit
+			static vdef::json kept;
+			if (w == "seq_off") { if (!d->def.extra.contains ("sequence")) return false; kept = d->def.extra["sequence"]; d->def.extra.erase ("sequence"); }
+			else { if (kept.is_null ()) return false; d->def.extra["sequence"] = kept; }
+		}
 		else if (w == "refimg") { // [refimg19] fix1 the test drawing (TestData/ref_dg_side.png) under Side, by its absolute path
 			std::error_code ec;
 			d->def.extra["creator"]["refImages"]["side"] = vdef::json{ { "file", std::filesystem::absolute ("TestData/ref_dg_side.png", ec).string () },

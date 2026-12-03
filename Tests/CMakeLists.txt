@@ -1502,6 +1502,20 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.NewPlane19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/NewPlane19.input")
+		# [r19] task 6.4: a stack flies upright from the hangar pad. The Shuttle-like stack (Kit.BakeCalib's baked
+		# TestVessels/CalibShuttleStack, its classes renamed: StackPad19, StackPad19/ET, StackPad19/SRB - never the
+		# calibration ship's own folder, which Scenario.ShuttleToSpace flies) opened in the hangar and flown from the pad;
+		# the test's pilot (Script/Tests/StackPad19Pilot.lua) holds its nose up once it is off the stand
+		add_test(
+			NAME "Creator.StackPad19"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=StackPad19 "-DFIXTURE=${ORBITER_BINARY_ROOT_DIR}/TestVessels/CalibShuttleStack" -DFIXTURE_CLASS=CalibShuttleStack
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.StackPad19 PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED CalibShips
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=StackPad19;ORBITER_CREATOR_FLIGHT_SCRIPT=Tests/StackPad19Pilot;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/StackPad19.input")
 		# [gizmo19] one Select tool with a move/rotate gizmo (design 19, 6.3): the nudge keys, the gizmo's arrow, a
 		# surface part dragged by its body, Ctrl+D, H and Alt+H, X-ray
 		add_test(

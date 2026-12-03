@@ -1337,6 +1337,7 @@ void Interpreter::LoadAPI ()
 			static int TestHook (lua_State *L) { std::string n = std::string ("test:") + luaL_checkstring (L, 1); double v = 0; lua_pushboolean (L, oapiCreatorProbe (n.c_str (), &v) && v != 0); return 1; }
 			static int BinGroup (lua_State *L) { char b[256] = ""; if (!oapiCreatorProbeText ("bin_group", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; } // [r19]
 			static int FlyStart (lua_State *L) { return Num (L, "fly_start"); } // [r19]
+			static int BaseUpright (lua_State *L) { return Num (L, "base_upright"); } // [r19] (task 6.4 fix 1: 1 the first set a base ring across the axis)
 			static int Status (lua_State *L) { char b[512] = ""; if (!oapiCreatorProbeText ("status", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
 			static int ShipMeshCount (lua_State *L) { return Num (L, "ship_mesh_count"); }
 			static int Selected (lua_State *L) { char b[256] = ""; if (!oapiCreatorProbeText ("selected", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
@@ -1414,6 +1415,7 @@ void Interpreter::LoadAPI ()
 			{"sym_group_size", Probe::SymGroupSize},
 			{"bin_group", Probe::BinGroup}, // [r19] (task 8.1)
 			{"fly_start", Probe::FlyStart},
+			{"base_upright", Probe::BaseUpright}, // [r19] (task 6.4 fix 1)
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);
