@@ -63,8 +63,8 @@ REFS = [
 	('A nozzle for a nuclear rocket engine being made: regeneratively cooled wall, heat-tinted metal', 'https://images.nasa.gov/details/GRC-1964-C-69680'),
 ]
 
-# kit thrust: on a Future ship the fusion family scales by its main engine's size (160 kN / 200 kN), giving the DG's
-# 110 kN nose hover engine and 36 kN aft ones (task 7.1 step 5)
+# kit thrust (Legacy ships); Real and Future ships take tech.json's groups.hover thrust for size m (Future: the DG's
+# 110 kN) and the kit's ratio for s
 THRUST = {'m': 137.5e3, 's': 45e3}
 SCALE = {'m': 1.0, 's': 0.65}
 

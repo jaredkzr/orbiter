@@ -413,7 +413,7 @@ Rewire) instead of copied from the kit:
 
 | number | rule |
 |---|---|
-| an engine's thrust | the profile family's thrust x (the kit thrust of this size / the kit thrust of the family's reference size: of all the family's **main** engine sizes, the one nearest the profile's thrust; hover and retro engines scale by it but are never it), so sizes keep their ratios. The family is the size entry's (a family per look) else the type's |
+| an engine's thrust | the profile family's thrust x (the kit thrust of this size / the kit thrust of the family's reference size: of all the family's **main** engine sizes, the one nearest the profile's thrust; hover and retro engines are never it), so sizes keep their ratios. The family is the size entry's (a family per look) else the type's. **A hover or retro engine** (its type's `makes.thruster.group`) takes the profile's `groups.<group>.thrust` instead, scaled by its kit thrust over its own type's size m; only when the profile has no value for its group does it follow the family's rule |
 | a solid's thrust | propellant x Isp (vacuum, the profile's) x g0 / the size's burn time |
 | an engine's mass | its thrust / (twr x g0): the profile's twr, else kit.json's (a solid has none: its kit mass) |
 | a tank's capacity | inside volume x fill x density (kit.json `propellants`), to the kg: the fill is a part type's own, else 0.95; a shape's inside tank keeps its own fill, else its 0.85 default, at every level (so an untouched shape tank holds the same at Legacy, Real and Future); a solid's volume x 0.9 x 1750 (the RCS store is the kit's) |
@@ -537,7 +537,11 @@ RCS mode. The pod, the lander cabin and the cockpit nose all name it.
   given per look: the size entries carry `family`, `mass` and `massRule` per look (`perLook`), and the catalogue,
   `tech::Family`, `tech::FamilyName`, `tech::Fictional` and Calc read the look's.
 - The retro port's `doors` animation (one component, `visor`) starts shut; the action `retro_doors` ("Retro doors",
-  key `O`) toggles it. The format has no gate tying a thruster to an animation: the port fires with its visor shut.
-- Kit thrusts are set so that a Future ship gets the delta-glider's: hover m 137.5 kN, s 45 kN; retro m 42.5 kN,
-  s 13.75 kN (x 160 / 200 on Future: 110, 36, 34 and 11 kN).
+  key `O`) toggles it. **The port can fire with its visor shut:** the format cannot tie a thruster to an animation
+  state.
+- On Real and Future ships their thrust is calibrated per group (tech.json `groups`): a size m gives the group's
+  thrust, the other size the kit's ratio. Future: hover 110 kN, retro 34 kN (the delta-glider's). Real: retro 26.7 kN
+  (the Atlantis OMS); hover 26.7 kN is a **placeholder** (Atlantis has no hover engine). Isp and the engine's mass
+  (thrust / (twr x g0)) come from the look's family. Legacy ships keep the kit's thrusts (hover m 137.5 kN, s 45 kN;
+  retro m 42.5 kN, s 13.75 kN).
 

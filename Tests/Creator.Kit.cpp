@@ -2752,3 +2752,52 @@ TEST_CASE ("[r19] the flush hover grille and retro port are kit engines", "[r19]
 	CHECK_THAT (future ("Stock/hover_grille", "s"), Catch::Matchers::WithinRel (36000.0, 0.01));
 	CHECK_THAT (future ("Stock/retro_port", "m"), Catch::Matchers::WithinRel (34000.0, 0.01));
 }
+
+TEST_CASE ("[r19] hover and retro engines are calibrated per group and level", "[r19]")
+{
+	// (task 7.1 fix round 1: tech.json's groups: Future hover 110 kN, retro 34 kN (the DG); Real retro and hover
+	// 26.7 kN (the Atlantis OMS; hover a placeholder). Thrust = kit thrust x group / the type's size m; Isp and twr
+	// from the look's family; Legacy the kit's)
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &ci = Installed19 ();
+	const double g0 = 9.80665;
+	struct R { double thrust, mass; };
+	auto ship = [&](const char *type, const char *size, const char *look, tech::Level lvl) {
+		vdef::VesselDef d;
+		d.className = "GroupCalib";
+		kit::Attach a;
+		std::string err;
+		INFO (type << " " << size << " " << look << ": " << err);
+		REQUIRE (kit::AddPart (d, ci, { type, size, look, "engine" }, a, &err) == "engine");
+		tech::Set (d, lvl);
+		kit::Rewire (d, ci);
+		R r{ 0, d.FindPart ("engine")->mass };
+		for (const vdef::Thruster &th : d.thrusters) if (th.extra.value ("from", json ()) == "engine") r.thrust = th.thrust;
+		return r;
+	};
+	const kit::Type *ht = ci.Find ("Stock/hover_grille");
+	REQUIRE (ht);
+	const double km = ci.Entry (*ht, "m", "hydrogen")["thrust"].get<double> (), ks = ci.Entry (*ht, "s", "hydrogen")["thrust"].get<double> ();
+	const double twrH = (*tech::Profile (tech::REAL))["families"]["hydrogen"]["twr"].get<double> ();
+	const double twrF = (*tech::Profile (tech::FUTURE))["families"]["fusion"]["twr"].get<double> ();
+	using Catch::Matchers::WithinRel;
+	// Real, hydrogen hover: m 26.7 kN, s by the kit's ratio; masses from the thrust
+	R r = ship ("Stock/hover_grille", "m", "hydrogen", tech::REAL);
+	CHECK_THAT (r.thrust, WithinRel (26700.0, 0.01));
+	CHECK_THAT (r.mass, WithinRel (r.thrust / (twrH * g0), 0.01));
+	r = ship ("Stock/hover_grille", "s", "hydrogen", tech::REAL);
+	CHECK_THAT (r.thrust, WithinRel (26700.0 * ks / km, 0.01));
+	// Future, fusion hover m: 110 kN
+	r = ship ("Stock/hover_grille", "m", "fusion", tech::FUTURE);
+	CHECK_THAT (r.thrust, WithinRel (110000.0, 0.01));
+	CHECK_THAT (r.mass, WithinRel (r.thrust / (twrF * g0), 0.01));
+	// retro m: 34 kN on Future, 26.7 kN on Real (either look)
+	CHECK_THAT (ship ("Stock/retro_port", "m", "fusion", tech::FUTURE).thrust, WithinRel (34000.0, 0.01));
+	CHECK_THAT (ship ("Stock/retro_port", "m", "hydrogen", tech::REAL).thrust, WithinRel (26700.0, 0.01));
+	CHECK_THAT (ship ("Stock/retro_port", "m", "fusion", tech::REAL).thrust, WithinRel (26700.0, 0.01));
+	// Legacy: the kit's thrust and mass
+	r = ship ("Stock/hover_grille", "m", "hydrogen", tech::LEGACY);
+	CHECK (r.thrust == km);
+	CHECK (r.mass == ci.Entry (*ht, "m", "hydrogen")["mass"].get<double> ());
+}
+

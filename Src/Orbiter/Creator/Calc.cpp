@@ -78,6 +78,12 @@ namespace {
 		for (vdef::Thruster &t : def.thrusters) if (t.extra.value ("from", json ()) == part) out.push_back (&t);
 		return out;
 	}
+	/// a type's thruster group (makes.thruster.group; "" when not given)
+	std::string GroupOf (const kit::Type &t)
+	{
+		const json mk = t.data.value ("makes", json::object ());
+		return mk.contains ("thruster") && mk["thruster"].is_object () ? mk["thruster"].value ("group", std::string ()) : std::string ();
+	}
 	/// a family's reference size: of all the kit's sizes of that family's main engines, the kit thrust nearest the
 	/// profile's ([r19] task 7.1: hover and retro engines scale by it but are not candidates)
 	double RefThrust (const kit::Catalogue &cat, const std::string &family, double profile)
@@ -151,7 +157,18 @@ namespace {
 			if (f.empty () || f == "solid" || !prof) continue;
 			const json fams = prof->value ("families", json::object ());
 			double Tp = fams.contains (f) ? Num (fams[f], "thrust") : 0;
-			double ref = Tp > 0 ? RefThrust (cat, f, Tp) : 0;
+			double ref = 0;
+			// [r19] (task 7.1 fix 1) a hover or retro engine: the profile's thrust for its group, scaled by the kit's
+			// ratio to the type's own size m (else its first size); the family's rule when the profile has none
+			const std::string grp = GroupOf (*kp.t);
+			const json grps = prof->value ("groups", json::object ());
+			if (!grp.empty () && grp != "main" && grps.contains (grp) && Num (grps[grp], "thrust") > 0) {
+				Tp = Num (grps[grp], "thrust");
+				const kit::Size *zm = kp.t->FindSize ("m");
+				if (!zm) zm = &kp.t->sizes.front ();
+				ref = Num (cat.Entry (*kp.t, zm->id, Str (kp.k, "look")), "thrust");
+			}
+			else ref = Tp > 0 ? RefThrust (cat, f, Tp) : 0;
 			if (ref <= 0) continue;
 			std::vector<double> kt = KitThrusts (kp.e);
 			std::vector<vdef::Thruster *> th = MadeBy (def, kp.p->id);

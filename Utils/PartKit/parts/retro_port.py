@@ -29,6 +29,8 @@ Frame: surface-mounted. The mount plane is y = 0, +y away from the host,
 +z towards the host's nose; the mount node is at the origin; the exhaust
 goes along +z (the thrust is aft). The mesh is modelled with the visor open
 (the animation doors at 1); a ship starts with it shut.
+The port can fire with its visor shut: the definition format cannot tie a
+thruster to an animation state.
 
 Labels: housing (fairing, bulkhead, band, hinge), nozzle, visor (the moving
 shell: flagged, no hulls).
@@ -71,8 +73,8 @@ REFS = [
 def sizes ():
 	return [{'id': 'm', 'title': 'Standard'}, {'id': 's', 'title': 'Small'}]
 
-# kit thrust: on a Future ship the fusion family scales by its main engine's size (160 kN / 200 kN), giving the DG's
-# 34 kN retro (task 7.1 step 5); s is about a third
+# kit thrust (Legacy ships); Real and Future ships take tech.json's groups.retro thrust for size m (Future: the DG's
+# 34 kN, Real: the OMS's 26.7 kN) and the kit's ratio for s
 THRUST = {'m': 42.5e3, 's': 13.75e3}
 SCALE = {'m': 1.0, 's': 0.58}
 
