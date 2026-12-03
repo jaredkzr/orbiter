@@ -1342,6 +1342,10 @@ void Interpreter::LoadAPI ()
 			static int PanePpm (lua_State *L) { return Named (L, "pane_ppm:"); } // ("side", "top", "front", "section")
 			static int PaneContext (lua_State *L) { return Named (L, "pane_context:"); } // [panes19] fix1
 			static int SectionShared (lua_State *L) { return Bool (L, "section_shared"); }
+			static int CameraKept (lua_State *L) { return Bool (L, "camera_kept"); } // [shapeops19]
+			static int ShapePoints (lua_State *L) { return Num (L, "shape_points"); }
+			static int PartVolume (lua_State *L) { return Named (L, "part_volume:"); }
+			static int PaneDragging (lua_State *L) { return Bool (L, "pane_dragging"); }
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
 		static const struct luaL_reg creatorLib[] = {
@@ -1385,6 +1389,10 @@ void Interpreter::LoadAPI ()
 			{"pane_ppm", Probe::PanePpm},
 			{"pane_context", Probe::PaneContext},
 			{"section_shared", Probe::SectionShared},
+			{"camera_kept", Probe::CameraKept},
+			{"shape_points", Probe::ShapePoints},
+			{"part_volume", Probe::PartVolume},
+			{"pane_dragging", Probe::PaneDragging},
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);

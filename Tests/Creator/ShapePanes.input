@@ -3,7 +3,7 @@
 # - the four panes are drawn (Side, Top, Front, Section), Side, Top and Front at one scale;
 # - three wheel notches in Side zoom it in, Top and Front follow (shared scale), Section keeps its own zoom;
 # - F over Side fits the part again; Section's link joins it to the shared scale, and it follows a zoom in Front;
-# - the Section pane's width handle dragged out: the fuselage's mass grows (made again on release); undo;
+# - a point dragged out in the Section pane: the fuselage's mass grows (made again on release); undo;
 # - Esc: back in Assemble, no panes, the fuselage still selected;
 # - [fix1] a fin turned in place while out of Shape mode is drawn turned when the fuselage is shaped again (the
 #   panes' kept outlines follow every part's placement), and Section starts each Shape session with its own zoom.
@@ -90,8 +90,9 @@ wait 10
 click @shape.sec.split
 wait 90
 lua m0 = ship ():get_mass ()
-# its width handle in the Section pane dragged out (+x, the ship's right, is to the left there)
-drag @shape.handle.section.side @shape.handle.section.side+-60,0 30
+# a point on its side dragged out in the Section pane (+x, the ship's right, is to the left there; [shapeops19] the
+# fuselage is points now: was its width handle)
+drag @shape.point.8 @shape.point.8+-60,0 30
 wait 90
 lua local m1 = ship ():get_mass (); check ("drag in Section: mass", m1 > m0 * 1.01, string.format ("mass %.1f kg, was %.1f kg", m1, m0))
 keydown Left Ctrl

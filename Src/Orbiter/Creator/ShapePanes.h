@@ -31,7 +31,10 @@
 
 #include "imgui.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <string>
+#include <vector>
 
 namespace creator {
 namespace panes {
@@ -101,6 +104,11 @@ namespace panes {
 	bool Keys ();
 	/// The panes drawn in the last frame (0 out of Shape mode)
 	int Drawn ();
+	/// [shapeops19] The outline of the part the selected (end) section meets at its station (the shaped part's frame):
+	/// the largest of the other parts' cuts there; who: that part. False: none
+	bool NeighbourOutline (std::vector<std::array<double, 2>> &outline, std::string &who);
+	/// [shapeops19] A pane drag going on (a handle, a point, a silhouette, a station, a box)
+	bool Dragging ();
 	/// (Probes) the rest of the ship as a pane draws it: its outlines' width plus height there [m] (Section:
 	/// the other parts cut at the selected station); Section joined to the shared scale
 	double ContextExtent (Pane p);

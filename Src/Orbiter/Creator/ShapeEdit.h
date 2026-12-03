@@ -36,6 +36,7 @@
 #define __CREATOR_SHAPEEDIT_H
 
 #include "Kit.h"
+#include "ShapeOps.h" // [shapeops19] (the loft's pure edits: AddSection, MovePoint ...)
 #include "Vecmat.h"
 #include "imgui.h"
 
@@ -59,17 +60,34 @@ namespace shapeedit {
 		ImVec2 mouse0{}, dirA{}, dirB{};
 		float ppmA = 1, ppmB = 1;  // pixels per metre along the axes
 		json start;                // the parameters when the drag began
-		json selPoints = json::array (); // [panes19] the selected points of the section (Task 4.2)
-		float softRadius = 5.0f;   // [panes19] soft select's reach along the spine [m] (Task 4.2)
+		json selPoints = json::array (); // [panes19] the selected points of the section (point indices)
+		float softRadius = 5.0f;   // [panes19] soft select's reach along the spine [m] ([shapeops19] kept with the ship:
+		                           // its editor key creator.softSelect.<part>)
+		// [shapeops19] Shape mode's tools (the row over the panes)
+		int tool = 0;              // Tool
+		bool softOn = true;        // soft select on
+		bool grid = true;          // grid snap (0.1 m; Shift: free)
+		json clip;                 // a section's outline copied (Ctrl+C)
+		bool dragging = false;     // a point, a silhouette, a station or a box being dragged in a pane (ShapePanes.cpp)
 	};
+	enum Tool { T_SELECT, T_BOX, T_ADD, T_SHARP, T_COUNT };
+	constexpr double GRID = 0.1;   // [m]
+	/// [shapeops19] The soft-select radius in use (0: off)
+	double SoftRadius ();
 	State &S ();
 	enum Handle { H_SIDE, H_TOP, H_BOTTOM, H_CORNER, H_ALONG, H_RAISE, H_TIP_LE, H_TIP_TE, H_ROOT_TE, H_COUNT };
 	extern const char *const HANDLE_NAMES[H_COUNT];
 
 	bool Active ();
-	/// Open a shape part in shape editing / back to the assembly
+	/// Open a shape part in shape editing ([shapeops19] a superellipse loft turned into points first, 16 a half: one
+	/// undo step) / back to the assembly
 	void Enter (const std::string &part);
 	void Leave ();
+	/// [shapeops19] Done shaping (Esc, Done, the Assemble switch): the soft radius kept with the ship if it changed,
+	/// back to the assembly with the part selected
+	void Done ();
+	/// [shapeops19] Shape mode left if its part is gone (an undo past its making), each frame
+	void Check ();
 	/// The shape's kind ("loft" ...) and its parameters as they stand (live while edited)
 	std::string Kind ();
 	json &Params ();
@@ -96,9 +114,6 @@ namespace shapeedit {
 	void DragTo (int handle, int sec, const json &start, double da, double db, json &out);
 	/// The handles' points and axes in the shape's frame (none: false)
 	bool HandleAt (const std::string &kind, const json &params, int sec, int handle, Vec3 &pos, Vec3 &axisA, Vec3 &axisB);
-	/// A section added after sec (midway to the next, or before the last) / split midway (the shape kept) / deleted
-	bool AddSection (json &params, int sec, bool split);
-	bool DeleteSection (json &params, int sec);
 
 } // namespace shapeedit
 } // namespace creator

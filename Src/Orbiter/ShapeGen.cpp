@@ -66,6 +66,23 @@ namespace {
 	Vec3 Rn3 (const Vec3 &v, double q) { return Vec3{ Rn (v[0], q), Rn (v[1], q), Rn (v[2], q) }; }
 	double Clamp (double x, double a, double b) { return std::max (a, std::min (b, x)); }
 	double Sgn (double x) { return x < 0 ? -1.0 : 1.0; }
+	/// [shapeops19] a point's "sharp": true 1, false or none 0, or part-way (a number, 0 .. 1: a section split between
+	/// a sharp point and a smooth one keeps its part)
+	double SharpW (const json &a)
+	{
+		if (!a.is_object () || !a.contains ("sharp")) return 0.0;
+		const json &v = a["sharp"];
+		if (v.is_boolean ()) return v.get<bool> () ? 1.0 : 0.0;
+		if (v.is_number ()) { double w = v.get<double> (); return std::isfinite (w) ? Clamp (w, 0.0, 1.0) : 0.0; }
+		return 0.0;
+	}
+	/// [shapeops19] how a point's sharpness is written: true, a part (rounded), or nothing
+	void PutSharp (json &a, double w)
+	{
+		w = Rn (w, 1e6);
+		if (w >= 1.0) a["sharp"] = true;
+		else if (w > 0.0) a["sharp"] = w;
+	}
 
 	// ---- the mesh being made -----------------------------------------------------------------------
 
@@ -2129,7 +2146,7 @@ namespace {
 			double x = q["x"].get<double> (), y = q["y"].get<double> ();
 			if (!std::isfinite (x) || !std::isfinite (y)) return false;
 			p.push_back (P2{ mirror ? std::max (0.0, x) : x, y });
-			w.push_back (q.value ("sharp", false) ? 1.0 : 0.0);
+			w.push_back (SharpW (q)); // [shapeops19] (part-way: a number)
 		}
 		if (p.size () < (mirror ? 2u : 3u)) return false;
 		if (mirror) p.front ()[0] = p.back ()[0] = 0;
@@ -2183,7 +2200,7 @@ namespace {
 			if (np && (int)pa.size () != np) return fail ("every section of a loft needs the same number of points: section " + N + " has " + std::to_string (pa.size ()) + ", section 1 " + std::to_string (np));
 			np = (int)pa.size ();
 			std::vector<P2> p;
-			std::vector<char> sh;
+			std::vector<double> sh; // [shapeops19] (how sharp: 0 .. 1)
 			for (size_t k = 0; k < pa.size (); k++) {
 				P r{ pa[k], err };
 				if (!pa[k].is_object ()) return fail ("section " + N + ": point " + std::to_string (k + 1) + " is not {x, y}");
@@ -2191,7 +2208,7 @@ namespace {
 				if (!r.ok) { if (err) *err = "section " + N + ", point " + std::to_string (k + 1) + ": " + *err; return false; }
 				if (mirror) { x = std::max (0.0, x); if (k == 0 || k + 1 == pa.size ()) x = 0; }   // (a mirrored half: on the right, its ends on the centre line)
 				p.push_back (P2{ Rn (x, QL), Rn (y, QL) });
-				sh.push_back (r.Bool ("sharp", false));
+				sh.push_back (SharpW (pa[k]));
 			}
 			const bool endSec = i == 0 || i + 1 == S.size ();
 			const json &E = ends[i == 0 ? 0 : 1];
@@ -2219,11 +2236,12 @@ namespace {
 			for (size_t k = 0; k < p.size (); k++) {
 				json a = json::object ();
 				a["x"] = p[k][0], a["y"] = p[k][1];
-				if (sh[k]) a["sharp"] = true;
+				PutSharp (a, sh[k]);
 				pts.push_back (a);
 			}
 			s["points"] = pts;
 			if (sharp && !endSec) s["sharp"] = true;
+			if (q.Bool ("onSkin", false) && !endSec && !sharp) s["onSkin"] = true; // [shapeops19]
 			secs.push_back (s);
 		}
 		return true;
@@ -2242,6 +2260,7 @@ namespace {
 		std::vector<std::vector<P2>> p;
 		std::vector<std::vector<double>> w;
 		std::vector<char> sharp;
+		std::vector<char> onSkin;                // [shapeops19] a section put on the skin (a split): not a knot of its run
 		struct Run { size_t k0 = 0, k1 = 0; std::vector<Pchip> x, y; Pchip ra; };
 		std::vector<Run> runs;                   // runs of smooth sections (as the v1 loft's)
 
@@ -2261,9 +2280,10 @@ namespace {
 				zs.push_back (s["at"].get<double> ());
 				ra.push_back (s["raise"].get<double> ());
 				sharp.push_back (s.value ("sharp", false));
+				onSkin.push_back (s.contains ("onSkin") && s["onSkin"].is_boolean () && s["onSkin"].get<bool> ());
 				std::vector<P2> q;
 				std::vector<double> qw;
-				for (const json &a : s["points"]) { q.push_back (P2{ a["x"].get<double> (), a["y"].get<double> () }); qw.push_back (a.value ("sharp", false) ? 1.0 : 0.0); }
+				for (const json &a : s["points"]) { q.push_back (P2{ a["x"].get<double> (), a["y"].get<double> () }); qw.push_back (SharpW (a)); }
 				p.push_back (q), w.push_back (qw);
 			}
 			np = p[0].size ();
@@ -2280,8 +2300,11 @@ namespace {
 			}
 			if (runs.empty ()) { Run q; q.k0 = q.k1 = k0; runs.push_back (q); } // (one section between two tips)
 			for (Run &R : runs) {
+				// the run's knots: [shapeops19] a section on the skin inside it is not one (it lies on the spline of the others)
+				std::vector<size_t> knots;
+				for (size_t q = R.k0; q <= R.k1; q++) if (q == R.k0 || q == R.k1 || !onSkin[q]) knots.push_back (q);
 				std::vector<double> x, yr;
-				for (size_t q = R.k0; q <= R.k1; q++) x.push_back (zs[q]), yr.push_back (ra[q]);
+				for (size_t q : knots) x.push_back (zs[q]), yr.push_back (ra[q]);
 				const bool one = x.size () == 1;
 				if (one) x.push_back (x[0] + 1), yr.push_back (yr[0]);
 				// level ends: at a fitted ring and where a nose curve begins
@@ -2292,7 +2315,7 @@ namespace {
 				R.x.resize (np), R.y.resize (np);
 				for (size_t i = 0; i < np; i++) {
 					std::vector<double> yx, yy;
-					for (size_t q = R.k0; q <= R.k1; q++) yx.push_back (p[q][i][0]), yy.push_back (p[q][i][1]);
+					for (size_t q : knots) yx.push_back (p[q][i][0]), yy.push_back (p[q][i][1]);
 					if (one) yx.push_back (yx[0]), yy.push_back (yy[0]);
 					R.x[i].Fit (x, yx, dl, dr);
 					R.y[i].Fit (x, yy, dl, dr);
@@ -2759,7 +2782,7 @@ namespace {
 		for (size_t k = 0; k < v.p.size (); k++) {
 			json a = json::object ();
 			a["x"] = Rn (v.p[k][0], QL), a["y"] = Rn (v.p[k][1], QL);
-			if (v.w[k] >= 0.5) a["sharp"] = true;
+			PutSharp (a, v.w[k]); // [shapeops19] (was: sharp when more than half: a split changed the shape)
 			pts.push_back (a);
 		}
 		out["points"] = pts;

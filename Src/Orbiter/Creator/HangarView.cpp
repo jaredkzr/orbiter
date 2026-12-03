@@ -1145,6 +1145,21 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 	}
 	if (!strcmp (name, "xray")) { *value = build::XRay () ? 1 : 0; return true; }
 	if (!strcmp (name, "shape_panes")) { *value = panes::Drawn (); return true; } // [panes19] (the panes drawn in the last frame)
+	if (!strcmp (name, "camera_kept")) { *value = H().keptCam.on ? 1 : 0; return true; } // [shapeops19] (Shape mode's Assemble camera kept)
+	if (!strcmp (name, "shape_points")) { // [shapeops19] the shaped part's points a section (0: superellipses, or none shaped)
+		const vdef::Part *p = shapeedit::Active () ? H().doc.def.FindPart (shapeedit::S().part) : nullptr;
+		vdef::json pr = p ? vdef::DataOf (H().doc.def, *p).extra.value ("kit", vdef::json::object ()).value ("params", vdef::json::object ()) : vdef::json ();
+		*value = p && shapeedit::IsPoints (pr) ? (double)pr["sections"][0]["points"].size () : 0;
+		return true;
+	}
+	if (!strncmp (name, "part_volume:", 12)) { // [shapeops19] a shaped part's volume [m3] (loft, revolution)
+		const vdef::Part *p = H().doc.def.FindPart (name + 12);
+		if (!p) return false;
+		vdef::json k = vdef::DataOf (H().doc.def, *p).extra.value ("kit", vdef::json::object ());
+		*value = kit::ShapeVolumeBetween (k.value ("shape", std::string ()), k.value ("params", vdef::json::object ()), -1e6, 1e6);
+		return true;
+	}
+	if (!strcmp (name, "pane_dragging")) { *value = panes::Dragging () ? 1 : 0; return true; }
 	if (!strcmp (name, "section_shared")) { *value = panes::SectionShared () ? 1 : 0; return true; } // [panes19] fix1
 	if (!strncmp (name, "pane_context:", 13)) { // [panes19] fix1 the rest of the ship as a pane draws it (width + height [m])
 		for (int i = 0; i < panes::COUNT; i++) if (!strcmp (name + 13, panes::NAMES[i])) { *value = panes::ContextExtent ((panes::Pane)i); return true; }

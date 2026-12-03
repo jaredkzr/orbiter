@@ -92,6 +92,26 @@ const char *const HANDLE_NAMES[H_COUNT] = { "side", "top", "bottom", "corner", "
 
 State &S () { static State s; return s; }
 bool Active () { return !S().part.empty () && Part (); }
+double SoftRadius () { return S().softOn ? S().softRadius : 0.0; }
+
+namespace {
+	// [shapeops19] the soft radius kept with the ship (an editor key: the runtime ignores it)
+	const json *KeptSoft (const vdef::VesselDef &d, const std::string &part)
+	{
+		auto c = d.extra.find ("creator");
+		if (c == d.extra.end () || !c->is_object () || !c->contains ("softSelect") || !(*c)["softSelect"].is_object ()) return nullptr;
+		const json &ss = (*c)["softSelect"];
+		return ss.contains (part) && ss[part].is_number () ? &ss[part] : nullptr;
+	}
+	bool KeepSoft (vdef::VesselDef &d, const std::string &part, double r)
+	{
+		const json *k = KeptSoft (d, part);
+		double r0 = k ? k->get<double> () : 5.0;
+		if (std::fabs (r0 - r) < 1e-6) return false;
+		d.extra["creator"]["softSelect"][part] = std::round (r * 100) / 100;
+		return true;
+	}
+}
 
 void Enter (const std::string &part)
 {
@@ -99,9 +119,35 @@ void Enter (const std::string &part)
 	s = State ();
 	if (!kit::IsShapePart (H().doc.def, part)) return;
 	s.part = part;
+	if (const json *k = KeptSoft (H().doc.def, part)) s.softRadius = (float)k->get<double> ();
 	panes::Entered (); // [panes19] (the flat panes; the Assemble camera kept)
 	Say ("Shaping " + part + ": drag the handles in the panes, or the numbers on the right; Done shaping (Esc) to go back");
 	printf ("Creator: shape: editing %s\n", part.c_str ());
+	// [shapeops19] a superellipse loft turned into points (16 a half) to be shaped point by point: one undo step
+	if (Kind () == "loft" && !H().doc.readOnly) {
+		json q = Params ();
+		if (ToPoints (q, shapegen::POINTS_PER_HALF)) {
+			if (Apply (q)) printf ("Creator: shape: %s turned into points, %d a half\n", part.c_str (), shapegen::POINTS_PER_HALF);
+		}
+		// (the first section not fitted to a kit ring: its points can be dragged)
+		const json &P = Params ();
+		for (int k = 0; P.contains ("sections") && k < (int)P["sections"].size (); k++) if (!FittedSection (P, k)) { s.sec = k; break; }
+	}
+}
+
+void Done ()
+{
+	State &s = S();
+	std::string id = s.part;
+	if (!id.empty () && !H().doc.readOnly && KeepSoft (H().doc.def, id, s.softRadius)) Edited ();
+	Leave ();
+	build::S ().sel = id;
+	Say ("Done shaping " + id);
+}
+
+void Check ()
+{
+	if (!S().part.empty () && !Part ()) { printf ("Creator: shape: %s is gone, back to the assembly\n", S().part.c_str ()); Leave (); }
 }
 
 void Leave ()
@@ -132,11 +178,14 @@ json &Params ()
 	return s.live;
 }
 
-bool Apply (const json &params)
+bool Apply (const json &params0)
 {
 	State &s = S();
 	vdef::VesselDef &d = H().doc.def;
 	std::string kind = Kind ();
+	json params = params0;
+	if (const vdef::Part *p0 = Part ()) Touched (KitOf (vdef::DataOf (d, *p0)).value ("params", json::object ()), params); // [shapeops19] (an edited split section shapes the skin)
+	KeepSoft (d, s.part, s.softRadius); // [shapeops19] (the soft radius with the same edit)
 	bool ok = build::ForGroup (s.part, [&](const std::string &id, std::string &err) {
 		const vdef::Part *p = d.FindPart (id);
 		json q = params;
@@ -232,43 +281,6 @@ void DragTo (int h, int sec, const json &start, double da, double db, json &out)
 	else if (h == H_ROOT_TE) out["rootChord"] = R4 (std::max (0.1, Num (start, "rootChord") + da));
 }
 
-bool AddSection (json &p, int sec, bool split)
-{
-	if (!p.contains ("sections")) return false;
-	json &S_ = p["sections"];
-	int n = (int)S_.size ();
-	if (sec < 0 || sec >= n) return false;
-	int a = sec, b = sec + 1;
-	if (b >= n) a = n - 2, b = n - 1;   // (after the last: between the last two)
-	double z = 0.5 * (Num (S_[a], "at") + Num (S_[b], "at"));
-	json c;
-	if (!shapegen::Canonical ("loft", p, c)) return false;
-	json ns;
-	if (split && shapegen::LoftSectionAt (c, z, ns)) {}
-	else {
-		ns = S_[a];
-		ns.erase ("sharp");
-		ns["at"] = R4 (z);
-		if (!shapegen::LoftSectionAt (c, z, ns)) {
-			// (in a pointed end's nose: halfway in size)
-			ns = S_[a];
-			ns["at"] = R4 (z);
-			for (const char *k : { "width", "upper", "lower" }) ns[k] = R4 (0.5 * (Num (S_[a], k) + Num (S_[b], k)));
-		}
-	}
-	S_.insert (S_.begin () + b, ns);
-	return true;
-}
-
-bool DeleteSection (json &p, int sec)
-{
-	if (!p.contains ("sections")) return false;
-	int n = (int)p["sections"].size ();
-	if (n <= 2 || sec <= 0 || sec >= n - 1) return false;   // (the ends stay: change their ends instead)
-	p["sections"].erase (p["sections"].begin () + sec);
-	return true;
-}
-
 // =======================================================================
 // [panes19] the 3D view: Shape mode's preview corner (the outlines and handles: ShapePanes.cpp)
 
@@ -303,14 +315,41 @@ bool Keys ()
 	if (panes::Keys ()) return true; // [panes19] (F: fit a pane)
 	if (ImGui::IsKeyPressed (ImGuiKey_Escape, false)) {
 		if (s.placing) { s.placing = false; return true; }
-		std::string p = s.part;
-		Leave ();
-		build::S().sel = p;
-		Say ("Done shaping " + p);
+		Done ();
+		return true;
+	}
+	// [shapeops19] a points loft: S sharp or smooth, Delete the selected points, Ctrl+C / Ctrl+V a section's outline
+	const bool pts = Kind () == "loft" && IsPoints (Params ());
+	std::vector<int> sel;
+	for (const json &k : s.selPoints) if (k.is_number_integer ()) sel.push_back (k.get<int> ());
+	std::sort (sel.rbegin (), sel.rend ());
+	if (pts && !io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_S, false)) {
+		if (sel.empty ()) { Say ("Pick a point first (the Section pane), then S", true); return true; }
+		json p = Params ();
+		bool ok = true;
+		for (int k : sel) ok &= ToggleSharp (p, k);
+		if (ok) Apply (p); else Say ("Not done: the outline would cross itself", true);
+		return true;
+	}
+	if (pts && io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_C, false)) {
+		if (CopyOutline (Params (), s.sec, s.clip)) Say ("Section " + std::to_string (s.sec + 1) + "'s outline copied: Ctrl+V on another section");
+		return true;
+	}
+	if (pts && io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_V, false)) {
+		json p = Params ();
+		if (PasteOutline (p, s.sec, s.clip)) Apply (p);
+		else Say (s.clip.is_null () ? "Nothing copied yet (Ctrl+C on a section)" : "Not pasted: another number of points, or the outline would cross itself", true);
 		return true;
 	}
 	if (ImGui::IsKeyPressed (ImGuiKey_Delete, false) && Kind () == "loft") {
 		json p = Params ();
+		if (pts && !sel.empty ()) { // [shapeops19] the selected points, from every section
+			bool ok = true;
+			for (int k : sel) ok &= DeletePoint (p, k);
+			if (ok) { Apply (p); s.selPoints = json::array (); }
+			else Say ("Not removed: a centre point stays, at least 3 points stay", true);
+			return true;
+		}
 		if (DeleteSection (p, s.sec)) { Apply (p); s.sec = std::max (0, s.sec - 1); }
 		else Say ("An end section stays: change the end instead", true);
 		return true;

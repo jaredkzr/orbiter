@@ -190,7 +190,7 @@ namespace shapegen {
 	/// [shape-edit] A loft's section as the skin has it at station z (between two sections: the spline's
 	/// values; the parameters canonical): {at, width, upper, lower, exponent, raise (, flatBottom)}. False:
 	/// z outside the skin, or in a pointed end's nose. [v2] A points loft's: {at, raise, points} (each
-	/// point's track the spline's; a point sharp there when it is more sharp than not)
+	/// point's track the spline's; [shapeops19] its sharpness there, part-way as a number)
 	bool LoftSectionAt (const json &canonical, double z, json &section);
 
 	// ---- [v2] freeform loft sections (design 19, section 11) -----------------------------------
@@ -198,7 +198,12 @@ namespace shapegen {
 	// A section {at, raise, points: [{x, y, sharp?}, ...]} (y from the raise). With the loft's
 	// "mirror": true (the default) the points are the right half, top centre (x = 0) to bottom centre
 	// (x = 0), x >= 0; with "mirror": false the whole outline, clockwise from top centre. Every section
-	// of a loft has the same number of points; the loft skins point to point.
+	// of a loft has the same number of points; the loft skins point to point. [shapeops19] "sharp" is true
+	// (a corner), or part-way (a number 0 .. 1: between a sharp and a smooth section the skin is part-way
+	// sharp, and a section put there keeps that part). A section with "onSkin": true (one put on the
+	// skin by a split; not an end, not "sharp") is not a knot of the splines along the spine: it lies
+	// on the others' skin, so a split does not change the shape until it is edited (the editor then
+	// takes the key off).
 
 	/// A superellipse section {at, width (or height, upper, lower), exponent, raise, flatBottom} as
 	/// perHalf points from top centre to bottom centre (on the curve, spaced by length and turning).

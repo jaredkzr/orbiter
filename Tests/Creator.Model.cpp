@@ -10,6 +10,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include "Creator/Model.h"
+#include "Creator/ShapeOps.h" // [shapeops19]
+#include "ShapeGen.h" // [shapeops19]
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -601,4 +603,268 @@ TEST_CASE ("a stack's definitions are saved together or not at all", "[b1]")
 	CHECK_FALSE (fs::exists (root + "/Ship/draft.def"));
 	CHECK_FALSE (fs::exists (root + "/Ship/S1/draft.def"));
 	fs::remove_all (root);
+}
+
+// =======================================================================
+// [shapeops19] Shape mode's edits of a freeform loft (Src/Orbiter/Creator/ShapeOps.h, design 19, 7.2; task 4.2)
+
+namespace {
+	using sjson = shapeedit::json;
+	// a points loft: superellipse sections (half-widths a, half-heights b) at zs turned into points, flat ends
+	sjson PtsLoft (const std::vector<double> &zs, const std::vector<double> &a, const std::vector<double> &b, int perHalf = 8)
+	{
+		sjson L = sjson::object (), secs = sjson::array ();
+		for (size_t k = 0; k < zs.size (); k++) {
+			sjson s{ { "at", zs[k] }, { "width", 2 * a[k] }, { "upper", b[k] }, { "lower", b[k] }, { "exponent", 2.5 } }, o;
+			REQUIRE (shapegen::SectionToPoints (s, perHalf, o));
+			secs.push_back (o);
+		}
+		L["sections"] = secs;
+		L["aft"] = sjson{ { "end", "flat" } };
+		L["fwd"] = sjson{ { "end", "flat" } };
+		return L;
+	}
+	double PX (const sjson &L, int sec, int k) { return L["sections"][sec]["points"][k]["x"].get<double> (); }
+	double PY (const sjson &L, int sec, int k) { return L["sections"][sec]["points"][k]["y"].get<double> (); }
+	int NP (const sjson &L, int sec) { return (int)L["sections"][sec]["points"].size (); }
+}
+
+TEST_CASE ("[r19] soft select moves neighbours by the cosine falloff", "[shapeops19]")
+{
+	sjson L = PtsLoft ({ 0, 1, 2, 3.5 }, { 1, 1, 1, 1 }, { 1, 1, 1, 1 });
+	const int k = 3;
+	double x0[4], y0[4];
+	for (int i = 0; i < 4; i++) x0[i] = PX (L, i, k), y0[i] = PY (L, i, k);
+	const double dx = 0.2, dy = 0.1;
+	REQUIRE (shapeedit::MovePoint (L, 1, k, x0[1] + dx, y0[1] + dy, 2.0));
+	CHECK_THAT (PX (L, 1, k), WithinAbs (x0[1] + dx, 1e-4));
+	CHECK_THAT (PY (L, 1, k), WithinAbs (y0[1] + dy, 1e-4));
+	for (int i : { 0, 2 }) { // (1 m away with a 2 m radius: half the drag, within 1 %)
+		INFO ("section " << i);
+		CHECK_THAT (PX (L, i, k) - x0[i], WithinAbs (0.5 * dx, 0.01 * 0.5 * dx));
+		CHECK_THAT (PY (L, i, k) - y0[i], WithinAbs (0.5 * dy, 0.01 * 0.5 * dy));
+	}
+	CHECK (PX (L, 3, k) == x0[3]); // (2.5 m away: outside the radius)
+	CHECK (PY (L, 3, k) == y0[3]);
+	// no soft select: only that section
+	sjson M = PtsLoft ({ 0, 1, 2, 3.5 }, { 1, 1, 1, 1 }, { 1, 1, 1, 1 });
+	REQUIRE (shapeedit::MovePoint (M, 1, k, x0[1] + dx, y0[1] + dy, 0.0));
+	CHECK (PX (M, 0, k) == x0[0]);
+}
+
+TEST_CASE ("[r19] a silhouette drag in Side stretches the upper half", "[shapeops19]")
+{
+	sjson L = PtsLoft ({ 0, 2, 4 }, { 1.2, 1.2, 1.2 }, { 1, 1, 1 }, 9);
+	const int n = NP (L, 1);
+	// the top 1.0 above the centre to 1.5: every point above the centre stretched by 1.5, those below kept
+	std::vector<double> x0, y0;
+	for (int k = 0; k < n; k++) x0.push_back (PX (L, 1, k)), y0.push_back (PY (L, 1, k));
+	int mid = -1; // (a point about half way up)
+	for (int k = 0; k < n; k++) if (y0[k] > 0.3 && y0[k] < 0.8) mid = k;
+	REQUIRE (mid >= 0);
+	REQUIRE (shapeedit::MoveSilhouette (L, shapeedit::SIL_SIDE, 1, 1.5));
+	CHECK_THAT (PY (L, 1, 0), WithinAbs (1.5, 1e-4));
+	CHECK_THAT (PY (L, 1, mid), WithinAbs (y0[mid] * 1.5, 1e-4));
+	for (int k = 0; k < n; k++) {
+		INFO ("point " << k);
+		CHECK_THAT (PX (L, 1, k), WithinAbs (x0[k], 1e-9));
+		if (y0[k] <= 0) CHECK_THAT (PY (L, 1, k), WithinAbs (y0[k], 1e-9));
+	}
+	CHECK_THAT (PY (L, 0, 0), WithinAbs (1.0, 1e-9)); // (no soft select: the other sections kept)
+	// below the centre: the bottom to -1.4, the lower half stretched
+	REQUIRE (shapeedit::MoveSilhouette (L, shapeedit::SIL_SIDE, 1, -1.4));
+	CHECK_THAT (PY (L, 1, n - 1), WithinAbs (-1.4, 1e-4));
+	CHECK_THAT (PY (L, 1, 0), WithinAbs (1.5, 1e-4));
+	// Top: the widest point to 1.8, the half-widths scaled by 1.5
+	double w0 = 0;
+	for (int k = 0; k < n; k++) w0 = std::max (w0, PX (L, 1, k));
+	std::vector<double> xs;
+	for (int k = 0; k < n; k++) xs.push_back (PX (L, 1, k));
+	REQUIRE (shapeedit::MoveSilhouette (L, shapeedit::SIL_TOP, 1, 1.8));
+	for (int k = 0; k < n; k++) CHECK_THAT (PX (L, 1, k), WithinAbs (xs[k] * 1.8 / w0, 1e-4));
+}
+
+TEST_CASE ("[r19] a station cannot pass its neighbour", "[shapeops19]")
+{
+	sjson L = PtsLoft ({ 0, 2, 4 }, { 1, 1, 1 }, { 1, 1, 1 });
+	REQUIRE (shapeedit::MoveStation (L, 1, 5.0));
+	double z = L["sections"][1]["at"].get<double> ();
+	CHECK (z < 4.0 - 0.001);
+	CHECK (z > 2.0);
+	REQUIRE (shapeedit::MoveStation (L, 1, -3.0));
+	z = L["sections"][1]["at"].get<double> ();
+	CHECK (z > 0.0 + 0.001);
+	CHECK (z < 2.0);
+	sjson c;
+	CHECK (shapegen::Canonical ("loft", L, c)); // (still a loft the generator makes)
+	REQUIRE (shapeedit::MoveStation (L, 1, 2.5));
+	CHECK_THAT (L["sections"][1]["at"].get<double> (), WithinAbs (2.5, 1e-9));
+}
+
+TEST_CASE ("[r19] insert/delete point acts on every section", "[shapeops19]")
+{
+	sjson L = PtsLoft ({ 0, 2, 4 }, { 1, 1.3, 0.8 }, { 1, 1.1, 0.7 });
+	const int n = NP (L, 0);
+	REQUIRE (shapeedit::InsertPoint (L, 2, 0.5));
+	for (int s = 0; s < 3; s++) CHECK (NP (L, s) == n + 1);
+	REQUIRE (shapeedit::DeletePoint (L, 3));
+	for (int s = 0; s < 3; s++) CHECK (NP (L, s) == n);
+	CHECK_FALSE (shapeedit::DeletePoint (L, 0)); // (a mirrored half's centre point stays)
+	sjson v1{ { "sections", sjson::array ({ { { "at", 0 }, { "width", 2 } }, { { "at", 2 }, { "width", 2 } } }) } };
+	CHECK_FALSE (shapeedit::InsertPoint (v1, 0, 0.5)); // (a superellipse loft has no points)
+}
+
+TEST_CASE ("[r19] blend evens sections 2..5 linearly", "[shapeops19]")
+{
+	sjson L = PtsLoft ({ 0, 1, 2, 4, 5, 7 }, { 1, 1.0, 2.5, 0.3, 1.5, 1 }, { 1, 0.8, 0.2, 2.0, 1.2, 1 });
+	L["sections"][1]["raise"] = 0.2;
+	L["sections"][4]["raise"] = -0.4;
+	REQUIRE (shapeedit::BlendSections (L, 1, 4));
+	const int n = NP (L, 1);
+	for (int s : { 2, 3 }) {
+		double t = (L["sections"][s]["at"].get<double> () - 1.0) / (5.0 - 1.0);
+		INFO ("section " << s << " t " << t);
+		for (int k = 0; k < n; k++) {
+			CHECK_THAT (PX (L, s, k), WithinAbs (PX (L, 1, k) + (PX (L, 4, k) - PX (L, 1, k)) * t, 1e-4));
+			CHECK_THAT (PY (L, s, k), WithinAbs (PY (L, 1, k) + (PY (L, 4, k) - PY (L, 1, k)) * t, 1e-4));
+		}
+		CHECK_THAT (L["sections"][s]["raise"].get<double> (), WithinAbs (0.2 + (-0.4 - 0.2) * t, 1e-4));
+	}
+	CHECK_THAT (PX (L, 5, 3), WithinAbs (PtsLoft ({ 0, 1, 2, 4, 5, 7 }, { 1, 1.0, 2.5, 0.3, 1.5, 1 }, { 1, 0.8, 0.2, 2.0, 1.2, 1 })["sections"][5]["points"][3]["x"].get<double> (), 1e-12));
+}
+
+TEST_CASE ("[r19] a drag across the centre line is clamped; a crossing drag keeps the last good shape", "[shapeops19]")
+{
+	sjson L = PtsLoft ({ 0, 2, 4 }, { 1, 1, 1 }, { 1, 1, 1 });
+	const int n = NP (L, 1);
+	// across the centre line: x clamped to 0
+	REQUIRE (shapeedit::MovePoint (L, 1, 3, -0.5, PY (L, 1, 3), 0));
+	CHECK (PX (L, 1, 3) == 0.0);
+	// the centre points stay on it
+	REQUIRE (shapeedit::MovePoint (L, 1, 0, 0.4, 1.2, 0));
+	CHECK (PX (L, 1, 0) == 0.0);
+	CHECK_THAT (PY (L, 1, 0), WithinAbs (1.2, 1e-9));
+	// a point dragged over its neighbours to the bottom: the outline would cross itself - refused, unchanged
+	sjson before = L;
+	CHECK_FALSE (shapeedit::MovePoint (L, 1, 2, 0.3, PY (L, 1, n - 1) - 0.2, 0));
+	CHECK (L == before);
+	CHECK_FALSE (shapeedit::MovePoint (L, 1, 99, 0, 0, 0)); // (no such point)
+	CHECK (L == before);
+	sjson c;
+	CHECK (shapegen::Canonical ("loft", L, c));
+}
+
+TEST_CASE ("[r19] a split between sections of mixed sharpness keeps the shape within 1 mm", "[shapeops19]")
+{
+	// the skins of two lofts compared at the same stations: the farthest apart two outline samples are [m]
+	auto apart = [](const sjson &A, const sjson &B) {
+		sjson c0, c1;
+		REQUIRE (shapegen::Canonical ("loft", A, c0));
+		REQUIRE (shapegen::Canonical ("loft", B, c1));
+		double worst = 0;
+		for (int i = 0; i <= 90; i++) {
+			sjson a, b;
+			REQUIRE (shapegen::LoftSectionAt (c0, 0.1 * i, a));
+			REQUIRE (shapegen::LoftSectionAt (c1, 0.1 * i, b));
+			auto oa = shapegen::Outline (a, true, 256), ob = shapegen::Outline (b, true, 256);
+			REQUIRE (oa.size () == ob.size ());
+			for (size_t k = 0; k < oa.size (); k++) worst = std::max (worst, std::hypot (oa[k][0] - ob[k][0], oa[k][1] - ob[k][1]));
+		}
+		return worst;
+	};
+	// points 3 and 4 chines on section 2, smooth on section 3 (point 5 the other way): part-way sharp between them
+	auto loft = [](bool sharp) {
+		sjson L = PtsLoft ({ 0, 3, 6, 9 }, { 1.5, 1.55, 1.5, 1.4 }, { 1.2, 1.25, 1.2, 1.1 });
+		if (sharp) {
+			L["sections"][1]["points"][3]["sharp"] = true;
+			L["sections"][1]["points"][4]["sharp"] = true;
+			L["sections"][2]["points"][5]["sharp"] = true;
+		}
+		return L;
+	};
+	sjson L = loft (true);
+	sjson S = L;
+	REQUIRE (shapeedit::AddSection (S, 1, true));
+	REQUIRE (S["sections"].size () == 5);
+	CHECK_THAT (S["sections"][2]["at"].get<double> (), WithinAbs (4.5, 1e-9));
+	CHECK (S["sections"][2].value ("onSkin", false)); // (on the skin: not a knot until edited)
+	double worst = apart (L, S);
+	INFO ("worst " << worst << " m");
+	CHECK (worst < 0.001);
+	// the part-way sharpness adds nothing to what a split of the smooth loft moves (the spline's new knot)
+	sjson P = loft (false), Q = P;
+	REQUIRE (shapeedit::AddSection (Q, 1, true));
+	double smooth = apart (P, Q);
+	INFO ("smooth " << smooth << " m");
+	CHECK (worst < smooth + 1e-4);
+	// the new section edited: it shapes the skin from then on
+	sjson E = S;
+	REQUIRE (shapeedit::MovePoint (E, 2, 4, PX (E, 2, 4) + 0.1, PY (E, 2, 4), 0));
+	CHECK_FALSE (E["sections"][2].contains ("onSkin"));
+	CHECK (apart (S, E) > 0.05);
+	// and the generator's hull: its volume within a part in a thousand
+	shapegen::Result r0, r1;
+	REQUIRE (shapegen::Generate ("loft", L, r0));
+	REQUIRE (shapegen::Generate ("loft", S, r1));
+	CHECK_THAT (r1.volume, WithinRel (r0.volume, 1e-3));
+}
+
+TEST_CASE ("[r19] a superellipse loft turns into points, 16 a half", "[shapeops19]")
+{
+	sjson L{ { "sections", sjson::array ({ { { "at", 0 }, { "width", 3 }, { "height", 3 } }, { { "at", 6 }, { "width", 3.4 }, { "upper", 1.2 }, { "lower", 1.4 }, { "exponent", 3 } } }) },
+		{ "aft", { { "end", "ring" }, { "fit", 3.0 } } }, { "fwd", { { "end", "flat" } } }, { "skin", { { "tint", "white" } } } };
+	REQUIRE (shapeedit::ToPoints (L));
+	CHECK (shapeedit::IsPoints (L));
+	CHECK (NP (L, 0) == 16);
+	CHECK (NP (L, 1) == 16);
+	CHECK_THAT (PY (L, 1, 0), WithinAbs (1.2, 1e-9));
+	CHECK_THAT (PY (L, 1, 15), WithinAbs (-1.4, 1e-9));
+	CHECK (L["skin"]["tint"] == "white"); // (the rest kept)
+	CHECK (L["aft"]["end"] == "ring");
+	CHECK (shapeedit::FittedSection (L, 0));
+	CHECK_FALSE (shapeedit::FittedSection (L, 1));
+	CHECK_FALSE (shapeedit::ToPoints (L)); // (already points)
+}
+
+TEST_CASE ("[r19] copy and paste, scale, sharp, mirror, match a neighbour", "[shapeops19]")
+{
+	sjson L = PtsLoft ({ 0, 2, 4 }, { 1, 1.4, 0.8 }, { 1, 1.2, 0.6 });
+	const int n = NP (L, 0);
+	// copy section 2 onto section 3: its points, its station kept
+	sjson clip;
+	REQUIRE (shapeedit::CopyOutline (L, 1, clip));
+	REQUIRE (shapeedit::PasteOutline (L, 2, clip));
+	for (int k = 0; k < n; k++) CHECK (PX (L, 2, k) == PX (L, 1, k));
+	CHECK (L["sections"][2]["at"].get<double> () == 4.0);
+	sjson other = PtsLoft ({ 0, 2 }, { 1, 1 }, { 1, 1 }, 5);
+	CHECK_FALSE (shapeedit::PasteOutline (other, 0, clip)); // (another number of points)
+	// scale points 2..4 of section 1 by 2 across about their box's centre
+	double c = 0.5 * (std::min ({ PX (L, 0, 2), PX (L, 0, 3), PX (L, 0, 4) }) + std::max ({ PX (L, 0, 2), PX (L, 0, 3), PX (L, 0, 4) }));
+	double x3 = PX (L, 0, 3);
+	REQUIRE (shapeedit::ScalePoints (L, 0, { 2, 3, 4 }, 1.1, 1.0));
+	CHECK_THAT (PX (L, 0, 3), WithinAbs (c + (x3 - c) * 1.1, 1e-4));
+	// sharp on every section, and back
+	REQUIRE (shapeedit::ToggleSharp (L, 4));
+	for (int s = 0; s < 3; s++) CHECK (L["sections"][s]["points"][4].value ("sharp", false));
+	REQUIRE (shapeedit::ToggleSharp (L, 4));
+	for (int s = 0; s < 3; s++) CHECK_FALSE (L["sections"][s]["points"][4].contains ("sharp"));
+	// mirror off: the whole outline (the left half made); on again: the right half back
+	sjson M = PtsLoft ({ 0, 2 }, { 1, 1 }, { 1, 1 }, 6);
+	sjson M0 = M;
+	REQUIRE (shapeedit::SetMirror (M, false));
+	CHECK (M["mirror"] == false);
+	CHECK (NP (M, 0) == 2 * 6 - 2);
+	REQUIRE (shapeedit::SetMirror (M, true));
+	CHECK (NP (M, 0) == 6);
+	for (int k = 0; k < 6; k++) CHECK_THAT (PX (M, 0, k), WithinAbs (PX (M0, 0, k), 1e-9));
+	// the aft end takes a circle of radius 1.3 about (0, 0.1): every point on it
+	std::vector<std::array<double, 2>> circle;
+	for (int i = 0; i < 360; i++) circle.push_back ({ 1.3 * std::cos (i * 3.14159265358979 / 180), 0.1 + 1.3 * std::sin (i * 3.14159265358979 / 180) });
+	REQUIRE (shapeedit::MatchNeighbour (L, 0, circle));
+	double ra = L["sections"][0].value ("raise", 0.0);
+	for (int k = 0; k < n; k++) {
+		INFO ("point " << k);
+		CHECK_THAT (std::hypot (PX (L, 0, k), PY (L, 0, k) + ra - 0.1), WithinAbs (1.3, 0.005));
+	}
+	CHECK_FALSE (shapeedit::MatchNeighbour (L, 1, circle)); // (not an end)
 }

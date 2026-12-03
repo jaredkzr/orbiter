@@ -1,0 +1,125 @@
+# [shapeops19] Shape mode's section and silhouette editing (Src/Orbiter/Creator/ShapeOps.h, design 19, 7.2; task 4.2),
+# from the launchpad: a new ship from parts on the pad, a fuselage placed and opened in Shape mode:
+# - the superellipse fuselage is turned into points, 16 a half, as one undo step (undo: back; redo: points again);
+# - a section split in; its top silhouette dragged up in Side about half a metre: the fuselage's volume grows;
+# - a point dragged in Section: the mass changes; undo: the old mass;
+# - F while a silhouette is held does nothing (the drag keeps its scale);
+# - Esc: back in Assemble with the same selection, the Assemble camera back;
+# - shaped again, then undone past the fuselage's making: out of Shape mode properly (the camera back).
+
+timeout 90
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text ShapeEdit19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+waitfor @build.tab.parts
+wait 60
+click @build.cat.Shapes
+wait 5
+click @build.tile.Shapes/loft
+wait 10
+click @build.drop
+wait 90
+lua function ship () return vessel.get_focusinterface () end
+lua n0 = creator.part_count ()
+click @build.tab.assembly
+wait 5
+click @build.tree.loft
+wait 10
+click @build.part.editshape
+waitfor @shape.done
+wait 60
+lua check ("turned into points, 16 a half", creator.shape_points () == 16, tostring (creator.shape_points ()))
+# one undo step: the superellipses back; redo: the points again
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 60
+lua check ("undo: superellipses again", creator.shape_points () == 0, tostring (creator.shape_points ()))
+keydown Left Ctrl
+key Y
+keyup Left Ctrl
+wait 60
+lua check ("redo: points again", creator.shape_points () == 16, tostring (creator.shape_points ()))
+# a section split into the middle of the tube (its ends are fitted rings), selected
+click @shape.more
+wait 10
+click @shape.sec.split
+wait 90
+lua v0 = creator.part_volume ("loft"); sp0 = creator.pane_ppm ("side")
+lua check ("split: 3 sections", creator.anchor ("shape.sil.side.top.2"), "no silhouette grip on section 2")
+# its top silhouette dragged up in Side (67 px: about half a metre at the pane's fitted scale, 134 px/m)
+drag @shape.sil.side.top.2 @shape.sil.side.top.2+0,-67 30
+wait 90
+lua local v1 = creator.part_volume ("loft"); check ("Side's top dragged up: volume", v1 > v0 * 1.02, string.format ("%.2f m3, was %.2f m3 (side %.1f px/m: %.2f m)", v1, v0, sp0, 67 / sp0))
+# a point dragged in Section: the mass changes; undo: as it was
+lua m0 = ship ():get_mass ()
+drag @shape.point.8 @shape.point.8+-40,0 30
+wait 90
+lua local m1 = ship ():get_mass (); check ("a point dragged in Section: mass", math.abs (m1 - m0) > 0.005 * m0, string.format ("mass %.1f kg, was %.1f kg", m1, m0))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua local m2 = ship ():get_mass (); check ("undo: the old mass", math.abs (m2 - m0) < 0.001 * m0, string.format ("mass %.1f kg after undo, was %.1f kg", m2, m0))
+# F while the silhouette is held: ignored (the drag's scale kept), the drag goes on
+lua sp1 = creator.pane_ppm ("side")
+move @shape.sil.side.top.2
+wait 5
+down
+wait 3
+move @shape.sil.side.top.2+0,-20
+wait 5
+key F
+wait 5
+lua check ("F while held: no fit", math.abs (creator.pane_ppm ("side") - sp1) < 1e-3 * sp1 and creator.pane_dragging (), string.format ("side %.2f px/m, was %.2f; dragging %s", creator.pane_ppm ("side"), sp1, tostring (creator.pane_dragging ())))
+up
+wait 90
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 60
+# Esc: back in Assemble with the same selection, the Assemble camera back
+key Escape
+wait 10
+lua check ("Esc: no panes", creator.shape_panes () == 0, tostring (creator.shape_panes ()))
+lua check ("Esc: the fuselage selected", creator.selected () == "loft", creator.selected ())
+lua check ("Esc: the camera back", not creator.camera_kept (), "still kept")
+# shaped again, then undone past the fuselage's making: Shape mode left properly
+key E
+wait 30
+lua check ("shaped again", creator.shape_panes () == 4 and creator.camera_kept (), string.format ("%d panes, camera kept %s", creator.shape_panes (), tostring (creator.camera_kept ())))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 30
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 30
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 30
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 30
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 60
+lua check ("undone past its making: no fuselage", creator.part_count () < n0, string.format ("%d parts, were %d", creator.part_count (), n0))
+lua check ("its Shape mode left", creator.shape_panes () == 0, tostring (creator.shape_panes ()))
+lua check ("the camera back", not creator.camera_kept (), "still kept")
+exit

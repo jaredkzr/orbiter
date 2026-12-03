@@ -7,6 +7,7 @@
 // with their handles, in the flat panes (ShapePanes.cpp) - no longer in the panel.
 
 #include "ShapeEdit.h"
+#include "ShapePanes.h" // [shapeops19] (a neighbour's outline)
 #include "Hangar.h"
 #include "Build.h"
 #include "KitSession.h"
@@ -85,6 +86,19 @@ namespace {
 		return done;
 	}
 	const std::vector<std::string> &Finishes () { static std::vector<std::string> v (std::begin (shapegen::FINISHES), std::end (shapegen::FINISHES)); return v; }
+	// [shapeops19] a points section's width and height (from its points) / scaled to new ones about its centre
+	void Extent (const json &sec, bool mirror, double &w, double &h)
+	{
+		double x0 = 1e30, x1 = -1e30, y0 = 1e30, y1 = -1e30;
+		for (const json &q : sec["points"]) x0 = std::min (x0, Num (q, "x")), x1 = std::max (x1, Num (q, "x")), y0 = std::min (y0, Num (q, "y")), y1 = std::max (y1, Num (q, "y"));
+		w = x1 < x0 ? 0 : mirror ? 2 * x1 : x1 - x0, h = y1 < y0 ? 0 : y1 - y0;
+	}
+	void ScaleSection (json &sec, double sx, double sy)
+	{
+		for (json &q : sec["points"]) q["x"] = std::round (Num (q, "x") * sx * 1e6) / 1e6, q["y"] = std::round (Num (q, "y") * sy * 1e6) / 1e6;
+	}
+	bool Mirrored (const json &P) { return !(P.contains ("mirror") && P["mirror"].is_boolean () && !P["mirror"].get<bool> ()); }
+
 	const std::vector<std::string> &Tints () { static std::vector<std::string> v; if (v.empty ()) for (const auto &t : shapegen::PALETTE) v.push_back (t.name); return v; }
 
 	// ---- the tabs ------------------------------------------------------------------------------
@@ -191,6 +205,107 @@ namespace {
 		Note ("A mount node anywhere on the surface: engines, gear and fittings snap to it as to any node.");
 	}
 
+	// the ends (point, flat, open, a kit ring)
+	bool Ends (json &P)
+	{
+		bool apply = false;
+		ui::SectionHeader ("Ends");
+		for (const char *e : { "aft", "fwd" }) {
+			ImGui::PushID (e);
+			json &E = P[e];
+			std::string end = E.value ("end", std::string ());
+			apply |= Pick (std::string (e) == "aft" ? "Aft end" : "Forward end", E, "end", { "point", "flat", "open", "ring" }, end);
+			if (E.value ("end", std::string ()) == "ring") {
+				double fit = Num (E, "fit", 3.0);
+				Label ("Fit a kit diameter");
+				ImGui::SetNextItemWidth (-FLT_MIN);
+				if (ImGui::BeginCombo ("##fit", (std::to_string (fit).substr (0, 3) + " m").c_str ())) {
+					for (double dd : shapegen::LADDER) if (ui::ComboItem ((std::to_string (dd).substr (0, 3) + " m").c_str (), std::fabs (dd - fit) < 1e-6)) { E["fit"] = dd; apply = true; }
+					ImGui::EndCombo ();
+				}
+				uianchor::SetItem ((std::string ("shape.fit.") + e).c_str ());
+				if (!E.contains ("fit")) E["fit"] = 3.0;
+			}
+			if (E.value ("end", std::string ()) == "point") apply |= Field ("Blunt (0 a cone, 1 round)", E, "blunt", 0.01, 0, 1, "%.2f", 1.0);
+			ImGui::PopID ();
+		}
+		return apply;
+	}
+
+	// [shapeops19] a points section: its station, raise, size, the picked point, sharp or smooth; the helpers
+	void PointsSection (json &P)
+	{
+		State &s = S();
+		int n = (int)P["sections"].size ();
+		json &sec = P["sections"][s.sec];
+		const bool mirror = Mirrored (P), fitted = FittedSection (P, s.sec);
+		bool apply = false;
+		apply |= Two ("Station [m]", sec, "at", "Raise [m]", sec, "raise", 0.01, -1e3, 1e3, "%.2f m");
+		double w0, h0;
+		Extent (sec, mirror, w0, h0);
+		if (!fitted) {
+			json g{ { "width", w0 }, { "height", h0 } };
+			bool d = Two ("Width [m]", g, "width", "Height [m]", g, "height", 0.005, 0.01, 50, "%.3f m");
+			double sx = Num (g, "width") / std::max (w0, 1e-6), sy = Num (g, "height") / std::max (h0, 1e-6);
+			if (sx != 1 || sy != 1) { ScaleSection (sec, sx, sy); s.liveValid = true; }
+			apply |= d;
+		} else Note ("Fitted to a kit ring: its points sit on the ring's circle.");
+		// the picked point
+		if (s.selPoints.size () == 1 && s.selPoints[0].is_number_integer () && !fitted) {
+			int k = s.selPoints[0].get<int> ();
+			if (k >= 0 && k < (int)sec["points"].size ()) {
+				ui::SectionHeader (("Point " + std::to_string (k + 1)).c_str ());
+				json &pt = sec["points"][k];
+				apply |= Two ("Across [m]", pt, "x", "Up [m]", pt, "y", 0.005, -50, 50, "%.3f m");
+				if (mirror && (k == 0 || k + 1 == (int)sec["points"].size ())) pt["x"] = 0.0;
+				static const char *sm[] = { "Smooth", "Sharp (chine)" };
+				bool sharp = pt.contains ("sharp") && ((pt["sharp"].is_boolean () && pt["sharp"].get<bool> ()) || (pt["sharp"].is_number () && pt["sharp"].get<double> () >= 0.5));
+				int v = sharp ? 1 : 0;
+				ImGui::Dummy (ImVec2(0, ui::Px (2)));
+				if (ui::Segmented ("##shsharp", sm, 2, &v) && (v == 1) != sharp) { json p = P; if (ToggleSharp (p, k)) Apply (p); return; }
+				uianchor::SetItem ("shape.point.sharp");
+			}
+		} else if (!fitted) Note ("Pick a point in the Section pane (Box: several) to move it; S makes it sharp, Delete removes it from every section.");
+		ui::SectionHeader ("Sections");
+		ImGui::PushStyleVar (ImGuiStyleVar_ItemSpacing, ImVec2(ui::Px (4), ui::Px (4)));
+		float b3 = (ImGui::GetContentRegionAvail ().x - 2 * ui::Px (4)) / 3;
+		if (ui::SecondaryButton (ICON_LC_COPY " Copy", ImVec2(b3, 0)) && CopyOutline (P, s.sec, s.clip)) H().status = "Outline copied: Paste on another section", H().statusError = false, H().statusT = 0;
+		uianchor::SetItem ("shape.sec.copy");
+		ImGui::SameLine ();
+		ImGui::BeginDisabled (s.clip.is_null ());
+		if (ui::SecondaryButton (ICON_LC_CLIPBOARD_PASTE " Paste", ImVec2(b3, 0))) { json p = P; if (PasteOutline (p, s.sec, s.clip)) Apply (p); else H().status = "Not pasted: another number of points, or the outline would cross itself", H().statusError = true, H().statusT = 0; }
+		ImGui::EndDisabled ();
+		uianchor::SetItem ("shape.sec.paste");
+		ImGui::SameLine ();
+		bool between = s.sec > 0 && s.sec + 1 < n;
+		ImGui::BeginDisabled (!between);
+		std::string blend = between ? ICON_LC_BLEND " Blend " + std::to_string (s.sec) + "-" + std::to_string (s.sec + 2) : std::string (ICON_LC_BLEND " Blend");
+		if (ui::SecondaryButton (blend.c_str (), ImVec2(b3, 0))) { json p = P; if (BlendSections (p, s.sec - 1, s.sec + 1)) Apply (p); }
+		ImGui::EndDisabled ();
+		uianchor::SetItem ("shape.sec.blend");
+		if (s.sec > 0 && ui::SecondaryButton ("Same as the one before", ImVec2(-FLT_MIN, 0))) {
+			json p = P, clip;
+			if (CopyOutline (p, s.sec - 1, clip) && PasteOutline (p, s.sec, clip)) Apply (p);
+		}
+		// an end section: the outline of the part it meets there
+		if ((s.sec == 0 || s.sec == n - 1) && !fitted) {
+			std::vector<std::array<double, 2>> nb;
+			std::string who;
+			bool have = panes::NeighbourOutline (nb, who);
+			ImGui::BeginDisabled (!have);
+			if (ui::SecondaryButton ((std::string (ICON_LC_LINK " Match to neighbour") + (have ? " (" + who + ")" : "")).c_str (), ImVec2(-FLT_MIN, 0))) {
+				json p = P;
+				if (MatchNeighbour (p, s.sec, nb)) Apply (p);
+				else H().status = "Not matched: its outline is not round its centre", H().statusError = true, H().statusT = 0;
+			}
+			ImGui::EndDisabled ();
+			uianchor::SetItem ("shape.sec.match");
+		}
+		ImGui::PopStyleVar ();
+		apply |= Ends (P);
+		if (apply) Apply (P);
+	}
+
 	void SectionsTab (json &P)
 	{
 		State &s = S();
@@ -202,7 +317,9 @@ namespace {
 			ui::SectionHeader ("Size");
 			json &mid = P["sections"][n / 2];
 			bool apply = false;
+			const bool pts = IsPoints (P); // [shapeops19]
 			double w0 = Num (mid, "width"), h0 = Num (mid, "upper") + Num (mid, "lower"), l0 = Num (P["sections"].back (), "at") - Num (P["sections"].front (), "at");
+			if (pts) Extent (mid, Mirrored (P), w0, h0);
 			json g{ { "width", w0 }, { "height", h0 }, { "length", l0 } };
 			apply |= Field ("Width [m]", g, "width", 0.01, 0.2, 50, "%.2f m");
 			apply |= Field ("Height [m]", g, "height", 0.01, 0.2, 50, "%.2f m");
@@ -215,6 +332,7 @@ namespace {
 					q["at"] = R4 (z0 + (Num (q, "at") - z0) * sl);
 					bool fit = (k == 0 && P["aft"].value ("end", std::string ()) == "ring") || (k == n - 1 && P["fwd"].value ("end", std::string ()) == "ring");
 					if (fit) continue;
+					if (pts) { ScaleSection (q, sw, sh); continue; }
 					q["width"] = R4 (Num (q, "width") * sw), q["upper"] = R4 (Num (q, "upper") * sh), q["lower"] = R4 (Num (q, "lower") * sh);
 				}
 				s.liveValid = true;
@@ -229,7 +347,9 @@ namespace {
 			const json &q = P["sections"][k];
 			char lab[32], det[64];
 			snprintf (lab, sizeof (lab), "%d%s", k + 1, k == 0 ? "  aft" : k == n - 1 ? "  forward" : "");
-			snprintf (det, sizeof (det), "at %.2f  %.2f x %.2f", Num (q, "at"), Num (q, "width"), Num (q, "upper") + Num (q, "lower"));
+			double qw = Num (q, "width"), qh = Num (q, "upper") + Num (q, "lower");
+			if (IsPoints (P)) Extent (q, Mirrored (P), qw, qh); // [shapeops19]
+			snprintf (det, sizeof (det), "at %.2f  %.2f x %.2f", Num (q, "at"), qw, qh);
 			ImGui::PushID (k);
 			if (ui::ListRow ("##sec", ICON_LC_CIRCLE, lab, det, s.sec == k)) s.sec = k;
 			uianchor::SetItem (("shape.sec." + std::to_string (k + 1)).c_str ());
@@ -245,6 +365,7 @@ namespace {
 		if (ui::SecondaryButton ("Delete", ImVec2(bw, 0))) { json p = P; if (DeleteSection (p, s.sec)) { Apply (p); s.sec = std::max (0, s.sec - 1); } else { H().status = "An end section stays: change the end instead", H().statusError = true; } }
 		uianchor::SetItem ("shape.sec.delete");
 		ImGui::Dummy (ImVec2(0, ui::Px (4)));
+		if (IsPoints (P)) { PointsSection (P); return; } // [shapeops19]
 		json &sec = P["sections"][s.sec];
 		bool apply = false;
 		apply |= Field ("Station along the spine [m]", sec, "at", 0.01, -1e3, 1e3, "%.2f m");
@@ -284,27 +405,7 @@ namespace {
 				ImGui::EndCombo ();
 			}
 		}
-		// the ends
-		ui::SectionHeader ("Ends");
-		for (const char *e : { "aft", "fwd" }) {
-			ImGui::PushID (e);
-			json &E = P[e];
-			std::string end = E.value ("end", std::string ());
-			apply |= Pick (std::string (e) == "aft" ? "Aft end" : "Forward end", E, "end", { "point", "flat", "open", "ring" }, end);
-			if (E.value ("end", std::string ()) == "ring") {
-				double fit = Num (E, "fit", 3.0);
-				Label ("Fit a kit diameter");
-				ImGui::SetNextItemWidth (-FLT_MIN);
-				if (ImGui::BeginCombo ("##fit", (std::to_string (fit).substr (0, 3) + " m").c_str ())) {
-					for (double dd : shapegen::LADDER) if (ui::ComboItem ((std::to_string (dd).substr (0, 3) + " m").c_str (), std::fabs (dd - fit) < 1e-6)) { E["fit"] = dd; apply = true; }
-					ImGui::EndCombo ();
-				}
-				uianchor::SetItem ((std::string ("shape.fit.") + e).c_str ());
-				if (!E.contains ("fit")) E["fit"] = 3.0;
-			}
-			if (E.value ("end", std::string ()) == "point") apply |= Field ("Blunt (0 a cone, 1 round)", E, "blunt", 0.01, 0, 1, "%.2f", 1.0);
-			ImGui::PopID ();
-		}
+		apply |= Ends (P);
 		if (apply) Apply (P);
 	}
 
@@ -396,11 +497,13 @@ void DrawPanel ()
 	const vdef::Part *p = d.FindPart (s.part);
 	if (!p) { Leave (); return; }
 	std::string kind = Kind ();
-	if (!ImGui::IsAnyItemActive () && s.handle < 0) s.liveValid = false;   // (the parameters as they stand)
+	if (!ImGui::IsAnyItemActive () && s.handle < 0 && !s.dragging) s.liveValid = false;   // (the parameters as they stand)
 	json &P = Params ();
 	// the breadcrumb and the way back
 	ui::PushFont (ui::GetFonts ().medium, ui::SIZE_SMALL);
-	ui::TextDim ("Build  %s  %s  %s  Shape", ICON_LC_CHEVRON_RIGHT, s.part.c_str (), ICON_LC_CHEVRON_RIGHT);
+	ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::ACCENT));
+	ImGui::Text ("%s  SHAPING  %s", ICON_LC_PENCIL_RULER, s.part.c_str ()); // ([shapeops19] the breadcrumb is in the top bar now)
+	ImGui::PopStyleColor ();
 	ui::PopFont ();
 	ui::PushFont (ui::GetFonts ().strong, ui::SIZE_LARGE);
 	static const std::map<std::string, const char *> titles = { { "loft", "Fuselage" }, { "panel", "Wing or tail" }, { "revolution", "Body of revolution" }, { "fairing", "Fairing" }, { "plate", "Plate or beam" } };
@@ -446,12 +549,7 @@ void DrawPanel ()
 		}
 		uianchor::SetItem ("shape.checks");
 	}
-	if (ui::PrimaryButton (ICON_LC_CHECK "  Done shaping", ImVec2(-FLT_MIN, 0))) {
-		std::string id = s.part;
-		Leave ();
-		build::S ().sel = id;
-		return;
-	}
+	if (ui::PrimaryButton (ICON_LC_CHECK "  Done shaping", ImVec2(-FLT_MIN, 0))) { Done (); return; } // ([shapeops19] the soft radius kept)
 	uianchor::SetItem ("shape.done");
 	// the ship's balance ("From the parts") in words, with its button
 	{

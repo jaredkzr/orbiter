@@ -115,6 +115,7 @@ void HangarDlg::Display ()
 	stages::Layout lay;
 	// (made again when the rail changes the workbench in this frame: the new one's panels drawn in their
 	// own places at once - drawn a frame in the old one's places, a click aimed at them missed)
+	shapeedit::Check (); // [shapeops19] (its part gone by an undo: out of Shape mode properly, the camera back)
 	bool shaping = false; // [panes19]
 	auto layout = [&]() {
 		bench = stages::GetBench ();
@@ -214,13 +215,52 @@ void HangarDlg::DrawTopBar ()
 		hx += ImGui::CalcTextSize (h.cls.c_str()).x + ui::Px (16);
 		ui::PopFont ();
 		ui::PushFont (f.medium, ui::SIZE_SMALL);
+		float endX = hx; // [shapeops19] (where the left part of the bar ends)
 		if (h.doc.readOnly) {
 			dl->AddText (ImVec2(hx, cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (ui::TEXT_DIM), ICON_LC_EYE "  Example: read-only");
+			endX += ImGui::CalcTextSize (ICON_LC_EYE "  Example: read-only").x;
 		} else if (stages::Dirty ()) { // [stages] (any of a staged ship's definitions)
 			dl->AddCircleFilled (ImVec2(hx + ui::Px (4), cy), ui::Px (4), ui::Col32 (ui::CAUTION));
 			dl->AddText (ImVec2(hx + ui::Px (14), cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (ui::CAUTION), "Unsaved changes");
+			endX += ui::Px (14) + ImGui::CalcTextSize ("Unsaved changes").x;
 		}
 		ui::PopFont ();
+
+		// [shapeops19] Build: the Assemble | Shape switch (design 19's mock-up); in Shape mode it and the breadcrumb take
+		// the overlays' place, in Assemble it sits left of them where the bar has room. Shape takes the selected shaped part
+		const bool shaping = stages::GetBench () == stages::BUILD && shapeedit::Active ();
+		// (the overlays' left edge: on a wide screen Build's sit further right, the switch left of them)
+		const float ovx = stages::GetBench () == stages::BUILD && !shaping && ds.x >= ui::Px (1500) ? ds.x * 0.5f - ui::Px (100) : ds.x * 0.5f - ui::Px (190);
+		if (stages::GetBench () == stages::BUILD) {
+			const std::string sel = build::S().sel;
+			const vdef::Part *sp = sel.empty () ? nullptr : h.doc.def.FindPart (sel);
+			bool canShape = shaping || (sp && kit::IsShapePart (h.doc.def, sel));
+			float sw = ui::Px (250), fh = ImGui::GetFrameHeight ();
+			float sx = shaping ? ds.x * 0.5f - ui::Px (270) : ovx - sw - ui::Px (18);
+			if (sx >= endX + ui::Px (12)) {
+				static const char *modes[] = { ICON_LC_BOXES "  Assemble", ICON_LC_PENCIL_RULER "  Shape" };
+				int mode = shaping ? 1 : 0, was = mode;
+				ImGui::SetCursorScreenPos (ImVec2(sx, cy - fh * 0.5f));
+				ImGui::BeginChild ("##hmode", ImVec2(sw, fh), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+				ImGui::BeginDisabled (!canShape);
+				ui::Segmented ("##hmodes", modes, 2, &mode);
+				ImGui::EndDisabled ();
+				ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
+				ImGui::EndChild ();
+				uianchor::Set ("hangar.mode.assemble", a.x + (b.x - a.x) * 0.25f, (a.y + b.y) * 0.5f);
+				uianchor::Set ("hangar.mode.shape", a.x + (b.x - a.x) * 0.75f, (a.y + b.y) * 0.5f);
+				if (mode != was) {
+					if (mode == 0) shapeedit::Done ();
+					else if (sp) shapeedit::Enter (vdef::DataOf (h.doc.def, *sp).id);
+				}
+			}
+			if (shaping && shapeedit::Active ()) {
+				ui::PushFont (f.medium, ui::SIZE_SMALL + 1);
+				std::string crumb = std::string ("Build  " ICON_LC_CHEVRON_RIGHT "  ") + shapeedit::S().part + "  " ICON_LC_CHEVRON_RIGHT "  Shape";
+				dl->AddText (ImVec2(ds.x * 0.5f + ui::Px (2), cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (ui::TEXT_DIM), crumb.c_str ());
+				ui::PopFont ();
+			}
+		}
 
 		// tools and overlays, in the middle
 		// [layout19] the tools are Systems' (its handles); Build's parts move by their own means
@@ -237,8 +277,9 @@ void HangarDlg::DrawTopBar ()
 			if (ui::Segmented ("##tool", tools, 2, &shown)) h.tool = toolOf[shown];
 			ImGui::EndChild ();
 			ImGui::SameLine (0, ui::Px (22));
-		} else ImGui::SetCursorScreenPos (ImVec2(ds.x * 0.5f - ui::Px (190), cy));
+		} else ImGui::SetCursorScreenPos (ImVec2(ovx, cy)); // ([shapeops19] was centre - 190 for every bench)
 		float chipY = cy - (ImGui::GetFontSize () + ui::Px (10)) * 0.5f;
+		if (!shaping) { // [shapeops19] (Shape mode: the switch and the breadcrumb instead)
 		static const char *ov[] = { ICON_LC_CROSSHAIR " CG", ICON_LC_FLAME " Thrust", ICON_LC_WIND " Lift", ICON_LC_BOX " Hulls", ICON_LC_WAVES " Water" };
 		static const char *ova[] = { "hangar.overlay.cg", "hangar.overlay.thrust", "hangar.overlay.lift", "hangar.overlay.hulls", "hangar.overlay.water" };
 		for (int i = 0; i < 5; i++) {
@@ -250,6 +291,7 @@ void HangarDlg::DrawTopBar ()
 		ImGui::SameLine (0, ui::Px (6));
 		ImGui::SetCursorScreenPos (ImVec2(ImGui::GetCursorScreenPos().x, chipY));
 		if (Chip (ICON_LC_SCAN_EYE " X-ray", build::XRay (), "hangar.overlay.xray")) build::SetXRay (!build::XRay ());
+		}
 
 		// history, save, fly, leave
 		float bh = ImGui::GetFrameHeight () * 1.15f;
@@ -293,6 +335,7 @@ void HangarDlg::DrawTopBar ()
 		ui::PopFont ();
 		ImVec2 pad (ui::Px (14), ui::Px (8));
 		ImVec2 p (ds.x * 0.5f - ts.x * 0.5f - pad.x, top + ui::Px (10));
+		if (stages::GetBench () == stages::BUILD && shapeedit::Active ()) p.y = ds.y - m - ts.y - 2 * pad.y - ui::Px (10); // [shapeops19] (Shape mode: at the foot, off the tool row)
 		ImDrawList *dl = ImGui::GetForegroundDrawList ();
 		dl->AddRectFilled (p, ImVec2(p.x + ts.x + 2 * pad.x, p.y + ts.y + 2 * pad.y), ui::Col32 (ui::WINDOW, 0.97f), ui::Px (8));
 		dl->AddRect (p, ImVec2(p.x + ts.x + 2 * pad.x, p.y + ts.y + 2 * pad.y), ui::Col32 (h.statusError ? ui::WARNING : ui::LINE), ui::Px (8));

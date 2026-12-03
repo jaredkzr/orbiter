@@ -236,6 +236,7 @@ list(APPEND creator_src
 	Creator/ShapeEdit.cpp
 	Creator/ShapeEditUI.cpp
 	Creator/ShapePanes.cpp # [panes19]
+	Creator/ShapeOps.cpp # [shapeops19]
 	# [flights] the Flights workbench (design 5, M8)
 	Creator/FlightsModel.cpp
 	Creator/FlightsUI.cpp
