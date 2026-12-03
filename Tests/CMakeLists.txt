@@ -612,12 +612,16 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.ShapeGlideTest PROPERTIES TIMEOUT 180 FIXTURES_REQUIRED ShapeGlide ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
 	# [r19] the calibration ships (design 19, 12; task 5.3: Tests/Kit/CalibDG, CalibShuttle, written by Creator.Calib) against
 	# the stock Delta-glider and Atlantis: lift at 5 degrees and landing speed in the sim. Their shapes' meshes baked first
-	foreach(c CalibDG CalibShuttle)
+	foreach(c CalibDG CalibShuttle CalibShuttleStack CalibShuttleStack/ET CalibShuttleStack/SRB)
 		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Kit/${c}/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/${c}/vessel.def COPYONLY)
 	endforeach()
-	add_test(NAME Kit.BakeCalib COMMAND $<TARGET_FILE:ShapeGenTool> bake ${ORBITER_BINARY_ROOT_DIR}/TestVessels/CalibDG/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/CalibShuttle/vessel.def)
+	add_test(NAME Kit.BakeCalib COMMAND $<TARGET_FILE:ShapeGenTool> bake ${ORBITER_BINARY_ROOT_DIR}/TestVessels/CalibDG/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/CalibShuttle/vessel.def
+		${ORBITER_BINARY_ROOT_DIR}/TestVessels/CalibShuttleStack/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/CalibShuttleStack/ET/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/CalibShuttleStack/SRB/vessel.def)
 	set_tests_properties(Kit.BakeCalib PROPERTIES FIXTURES_SETUP CalibShips)
 	set_tests_properties(Scenario.CalibLift PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED CalibShips ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
+	# [r19] (task 6.3) the Shuttle-like stack (Tests/Kit/CalibShuttleStack: the CalibShuttle orbiter on the ext_tank and srb
+	# templates, written by Creator.Calib) flown from the Cape to space: the main engines burning the tank's propellant
+	set_tests_properties(Scenario.ShuttleToSpace PROPERTIES TIMEOUT 900 FIXTURES_REQUIRED CalibShips ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
 	# vessel definitions' logic scripts (GenericVesselLogic.cpp): the test
 	# vessel (Tests/VesselLogic, copied to the build tree's TestVessels/), hooks,
 	# state, channels, the sandbox and its limits; the same with full access;

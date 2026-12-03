@@ -14,6 +14,20 @@ namespace creator {
 namespace calc {
 
 namespace {
+	double ProfileSolid (tech::Level level, const char *key, double legacy)
+	{
+		if (level == tech::LEGACY) return legacy;
+		const vdef::json *pr = tech::Profile (level);
+		if (!pr || !pr->contains ("solid") || !(*pr)["solid"].is_object ()) return legacy;
+		const vdef::json &s = (*pr)["solid"];
+		return s.contains (key) && s[key].is_number () ? s[key].get<double> () : legacy;
+	}
+}
+
+double SolidLoad (tech::Level level) { return ProfileSolid (level, "loadFraction", SOLID_FILL); }
+double SolidCaseFraction (tech::Level level) { return ProfileSolid (level, "caseFraction", 0.0); }
+
+namespace {
 	using vdef::json;
 	using vdef::Vec3;
 	constexpr double G0 = 9.80665;
@@ -203,7 +217,7 @@ namespace {
 					// told apart here, so not calculated: the kit model's numbers stand)
 					if (k.contains ("inside")) continue;
 					const json &sr = k["params"]["solid"];
-					cap += SolidPropellant (kit::ShapeVolumeBetween (Str (k, "shape"), k["params"], Num (sr, "from"), Num (sr, "to")));
+					cap += SolidPropellant (lvl, kit::ShapeVolumeBetween (Str (k, "shape"), k["params"], Num (sr, "from"), Num (sr, "to")));
 					any = true;
 					continue;
 				}
@@ -285,6 +299,14 @@ namespace {
 			std::string b = ShapeBuild (k);
 			if (m1 <= 0) continue;
 			double m = Rn (m1 * tech::Areal (lvl, b) / tech::Areal (tech::LEGACY, b), 10);
+			// [r19] (task 6.3 fix 1) a solid motor's case and nozzle: the profile's caseFraction x its propellant, when more than
+			// the shell (the Shuttle booster's steel case: 87.6 t inert for 501.7 t)
+			if (k.value ("params", json::object ()).contains ("solid") && !k.contains ("inside")) {
+				double prop = 0;
+				for (const vdef::Tank &tk : def.tanks)
+					for (const std::string &f : List (tk.extra.value ("from", json ()))) if (f == p.id) prop += tk.capacity;
+				m = std::max (m, Rn (SolidCaseFraction (lvl) * prop, 10));
+			}
 			Vec3 cc;
 			double vol = 0;
 			if (p.id == crew && perM3 > 0 && kit::CabinCentroid (k, cc, vol)) {

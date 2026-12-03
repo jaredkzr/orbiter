@@ -545,7 +545,7 @@ namespace {
 			json k = Kit (vdef::DataOf (def, sp));
 			const json pr = k.value ("params", json::object ());
 			if (!k.contains ("shape") || !pr.contains ("solid")) continue;
-			double m = calc::SolidPropellant (ShapeVolumeBetween (Str (k, "shape"), pr, Num (pr["solid"], "from"), Num (pr["solid"], "to")));
+			double m = calc::SolidPropellant (lvl, ShapeVolumeBetween (Str (k, "shape"), pr, Num (pr["solid"], "from"), Num (pr["solid"], "to"))); // [r19] (task 6.3 fix 1: the level's grain load)
 			if (m > 0) give ("region:" + sp.id, "solid", m, sp.id);   // (its own key: kept apart from any inside tank's)
 		}
 		std::map<std::string, std::string> storeId; // key -> id
@@ -706,7 +706,11 @@ namespace {
 					std::string plume = rcs ? "rcs" : Str (mt, "plume");
 					if (plume.empty () && !fam.is_null ()) plume = Str (fam, "plume");
 					if (!plume.empty ()) m.e["plume"] = json{ { "type", plume } };
-					if (!rcs && kp.e.contains ("gimbal")) m.e["gimbal"] = kp.e["gimbal"];
+					if (!rcs && kp.e.contains ("gimbal")) {
+						m.e["gimbal"] = kp.e["gimbal"];
+						// [r19] (task 6.3 fix 1) a Real or Future family's gimbal range (Real hydrogen: the SSME's 10.5 deg)
+						if (lvl != tech::LEGACY && Num (fam, "gimbal") > 0 && m.e["gimbal"].is_object ()) m.e["gimbal"]["range"] = Num (fam, "gimbal");
+					}
 					if (!rcs) { // [m2a] the lowest level it runs at: its type's throttle range (the families' are not applied)
 						json tr = kp.t->data.value ("throttle", json ());
 						if (tr.is_array () && !tr.empty () && tr[0].is_number () && tr[0].get<double> () > 0) m.e["minLevel"] = tr[0];
@@ -752,6 +756,8 @@ namespace {
 				m.e["tank"] = storeId["region:" + sp.id];
 				m.e["exhausts"] = json::array ({ json{ { "length", Rn (EXHAUST_LENGTH * w, 1e3) }, { "width", Rn (w, 1e3) } } });
 				m.e["plume"] = json{ { "type", "solid" } };
+				// [r19] (task 6.3 fix 1) its nozzle's gimbal: the region's (the srb template's 8 deg, the Shuttle booster's)
+				if (Num (pr["solid"], "gimbal") > 0) m.e["gimbal"] = json{ { "range", Num (pr["solid"], "gimbal") }, { "rate", SOLID_GIMBAL_RATE } };
 				m.e["from"] = sp.id;
 				m.ids = { "main", sp.id + "_main" };
 				Placement pl = vdef::PlacementOf (def, sp);
@@ -1955,7 +1961,12 @@ int TrackEdits (VesselDef &def, const Catalogue &cat, const VesselDef *before)
 		}
 	}
 	std::set<std::string> stale;
-	for (const Part &p : def.parts) if (!Kit (vdef::DataOf (def, p)).is_null () && !Current (def, cat, p)) stale.insert (p.id);
+	for (const Part &p : def.parts) {
+		const json k = Kit (vdef::DataOf (def, p));
+		// [r19] (task 6.3) a shape part (its kit key the primitive, no type) is not a stale kit part: the elements it makes
+		// (an inside tank, a solid motor) are compared too, an author's edit of one kept
+		if (!k.is_null () && !k.contains ("shape") && !Current (def, cat, p)) stale.insert (p.id);
+	}
 	auto track = [&](json &mine, const json &theirs, const std::string &list) {
 		if (!IsKitMade (mine, D.frozen)) return;
 		for (const std::string &f : StrList (mine["from"])) if (stale.count (f)) return;

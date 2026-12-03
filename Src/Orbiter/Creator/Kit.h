@@ -399,6 +399,7 @@ namespace kit {
 	constexpr double RCS_ISP = 220.0;       // [s] the attitude propellant's
 	constexpr double RCS_PER_JET = 10.0;    // [kg] attitude propellant a part with jets carries per jet
 	constexpr double EXHAUST_LENGTH = 9.0;  // an exhaust flame's length, in nozzle-exit diameters
+	constexpr double SOLID_GIMBAL_RATE = 10.0; // [r19] (task 6.3 fix 1) a shaped solid motor's nozzle: its gimbal's rate [deg/s]
 	constexpr double BASE_STIFFNESS = 5e6, BASE_DAMPING = 5e5; // the fallback touchdown points'
 
 } // namespace kit

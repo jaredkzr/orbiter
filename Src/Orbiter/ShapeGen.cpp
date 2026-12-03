@@ -2818,11 +2818,14 @@ namespace {
 			P q{ j, err };
 			double a = q.Num ("from", 0, -1e3, 1e3), b = q.Num ("to", 0, -1e3, 1e3);
 			double burn = k ? q.Num ("burn", 60.0, 0.5, 1000) : 0;   // [s] (60 s unless given)
+			const bool gimbal = k && j.contains ("gimbal");          // [r19] (task 6.3 fix 1) its nozzle's gimbal [deg] (written only when given)
+			double gim = gimbal ? q.Num ("gimbal", 0.0, 0.0, 30.0) : 0;
 			if (!q.ok) return false;
 			if (b < a + 0.01) return fail (std::string ("the ") + names[k] + " must end at least 1 cm forward of where it starts");
 			json o = json::object ();
 			o["from"] = Rn (a, QL), o["to"] = Rn (b, QL);
 			if (k) o["burn"] = Rn (burn, 1e2);
+			if (gimbal) o["gimbal"] = Rn (gim, 1e2);
 			out[key] = o;
 		}
 		if (out.contains ("cabin") && out.contains ("solid")) {
@@ -3280,9 +3283,12 @@ namespace {
 					{ "along", 64 }, { "skin", { { "finish", "foam" }, { "tint", "orange" } } } };
 			if (id == "srb") // the Shuttle's solid booster (Atlantis_SRB.msh: 3.74 m, 45.25 m long): the nozzle's bell from its 3.7 m exit (the aft
 				// node: the nozzle's) narrowing to 2.6 m, the skirt flaring to 5.1 m, the case, the nose; a solid motor in the case, burning 124 s
+				// (the Shuttle booster's), its nozzle gimballing 8 deg (the booster's TVC). [r19] (task 6.3 fix 1) at Real its grain holds
+				// Atlantis's 501.7 t (the level's load fraction), burnt at a constant 10.7 MN (vacuum): the same impulse as Atlantis's, whose
+				// 14.1 MN SRB_THRUST is the peak of a thrust profile
 				return json{ { "profile", "curve" }, { "points", json::array ({ { 1.85, 0 }, { 1.62, 0.6 }, { 1.42, 1.2 }, { 1.32, 1.7 }, { 2.55, 1.8 }, { 2.15, 2.8 }, { 1.87, 3.7 },
 					{ 1.87, 40.2 }, { 1.62, 41.8 }, { 1.0, 43.8 }, { 0.55, 44.75 }, { 0.3, 45.1 }, { 0, 45.25 } }) },
-					{ "along", 64 }, { "build", "heavy" }, { "solid", { { "from", 3.75 }, { "to", 40.2 }, { "burn", 124 } } },
+					{ "along", 64 }, { "build", "heavy" }, { "solid", { { "from", 3.75 }, { "to", 40.2 }, { "burn", 124 }, { "gimbal", 8 } } },
 					{ "skin", { { "finish", "skin" }, { "tint", "white" }, { "bands", json::array ({ { { "from", 0 }, { "to", 1.75 }, { "finish", "nozzle" }, { "tint", "natural" } } }) } } } };
 		}
 		return json ();
