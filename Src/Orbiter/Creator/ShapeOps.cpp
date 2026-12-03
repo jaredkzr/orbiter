@@ -49,13 +49,31 @@ bool IsPoints (const json &p) { return Sections (p) > 0 && p["sections"][0].is_o
 
 void Touched (const json &before, json &after)
 {
-	if (Sections (before) != Sections (after)) return;
-	for (int k = 0; k < Sections (after); k++) {
+	const int n = Sections (after);
+	// a section on the skin that the edit changed shapes the skin from now on
+	if (Sections (before) == n)
+		for (int k = 0; k < n; k++) {
+			json &s = after["sections"][k];
+			if (!s.is_object () || !s.contains ("onSkin")) continue;
+			const json &b = before["sections"][k];
+			if (b.value ("at", json ()) != s.value ("at", json ()) || b.value ("raise", json ()) != s.value ("raise", json ()) || b.value ("points", json ()) != s.value ("points", json ()))
+				s.erase ("onSkin");
+		}
+	// [fix1] those still on it: the skin there again (the other sections may have moved; the generator makes the skin
+	// without them, so their points follow it - else a first edit would make a knot of points the skin has left)
+	bool any = false;
+	for (int k = 0; k < n; k++) any |= after["sections"][k].is_object () && after["sections"][k].contains ("onSkin");
+	if (!any) return;
+	json c;
+	if (!shapegen::Canonical ("loft", after, c)) return;
+	for (int k = 0; k < n; k++) {
 		json &s = after["sections"][k];
 		if (!s.is_object () || !s.contains ("onSkin")) continue;
-		const json &b = before["sections"][k];
-		if (b.value ("at", json ()) != s.value ("at", json ()) || b.value ("raise", json ()) != s.value ("raise", json ()) || b.value ("points", json ()) != s.value ("points", json ()))
-			s.erase ("onSkin");
+		json ns;
+		if (shapegen::LoftSectionAt (c, Num (s, "at"), ns) && ns.contains ("points") && ns["points"].size () == s["points"].size ()) {
+			s["raise"] = ns["raise"];
+			s["points"] = ns["points"];
+		} else s.erase ("onSkin");
 	}
 }
 

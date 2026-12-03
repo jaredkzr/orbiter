@@ -140,7 +140,9 @@ OAPIFUNC bool oapiInputUiAnchor (const char *name, float *x, float *y);
  *   the last frame, 0 none), "pane_ppm:side|top|front|section" (a pane's pixels per metre), "pane_context:<pane>"
  *   (the rest of the ship as the pane draws it: width + height [m]; section: the parts cut there), "section_shared";
  *   [shapeops19] "camera_kept" (Shape mode's Assemble camera kept), "shape_points" (the shaped part's points a section,
- *   0 superellipses), "part_volume:<id>" (a shaped part's volume [m3]), "pane_dragging" (a drag in a pane).
+ *   0 superellipses), "part_volume:<id>" (a shaped part's volume [m3]), "pane_dragging" (a drag in a pane),
+ *   "shape_points_shown" (the points a section Shape mode shows), "shape_selected" (its picked points), "def_hash"
+ *   (the definition as written, hashed).
  * \param name the probe
  * \param value in: the probe's argument (0 none); out: its value
  * \return false if there is no such probe or no hangar

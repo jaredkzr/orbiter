@@ -36,7 +36,8 @@ namespace shapeedit {
 	/// kept. False: not a superellipse loft
 	bool ToPoints (json &p, int perHalf = 16);
 	/// The sections an edit changed (station, raise or points; as many sections before and after) no longer "on the
-	/// skin": a split's section shapes the loft once edited (ShapeGen.h, "onSkin"). Every op here does it
+	/// skin": a split's section shapes the loft once edited (ShapeGen.h, "onSkin"); [fix1] those still on it made the
+	/// skin at their stations again (their neighbours may have moved). Every op here does it
 	void Touched (const json &before, json &after);
 	/// A section fitted to a kit ring (an end "ring": the generator puts its points on the ring's circle)
 	bool FittedSection (const json &p, int sec);

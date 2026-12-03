@@ -69,6 +69,7 @@ namespace shapeedit {
 		bool grid = true;          // grid snap (0.1 m; Shift: free)
 		json clip;                 // a section's outline copied (Ctrl+C)
 		bool dragging = false;     // a point, a silhouette, a station or a box being dragged in a pane (ShapePanes.cpp)
+		bool asPoints = false;     // [fix1] a superellipse loft shown as points (16 a half); the first edit takes them with it
 	};
 	enum Tool { T_SELECT, T_BOX, T_ADD, T_SHARP, T_COUNT };
 	constexpr double GRID = 0.1;   // [m]
@@ -79,8 +80,8 @@ namespace shapeedit {
 	extern const char *const HANDLE_NAMES[H_COUNT];
 
 	bool Active ();
-	/// Open a shape part in shape editing ([shapeops19] a superellipse loft turned into points first, 16 a half: one
-	/// undo step) / back to the assembly
+	/// Open a shape part in shape editing ([shapeops19] a superellipse loft shown as points, 16 a half: [fix1] the
+	/// definition untouched until the first edit, which takes them with it as one undo step) / back to the assembly
 	void Enter (const std::string &part);
 	void Leave ();
 	/// [shapeops19] Done shaping (Esc, Done, the Assemble switch): the soft radius kept with the ship if it changed,

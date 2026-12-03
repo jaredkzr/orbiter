@@ -627,6 +627,23 @@ namespace {
 	double PX (const sjson &L, int sec, int k) { return L["sections"][sec]["points"][k]["x"].get<double> (); }
 	double PY (const sjson &L, int sec, int k) { return L["sections"][sec]["points"][k]["y"].get<double> (); }
 	int NP (const sjson &L, int sec) { return (int)L["sections"][sec]["points"].size (); }
+	// the skins of two points lofts compared at the same stations (0 .. 9 m): the farthest apart two outline samples are [m]
+	double Apart (const sjson &A, const sjson &B)
+	{
+		sjson c0, c1;
+		REQUIRE (shapegen::Canonical ("loft", A, c0));
+		REQUIRE (shapegen::Canonical ("loft", B, c1));
+		double worst = 0;
+		for (int i = 0; i <= 90; i++) {
+			sjson a, b;
+			REQUIRE (shapegen::LoftSectionAt (c0, 0.1 * i, a));
+			REQUIRE (shapegen::LoftSectionAt (c1, 0.1 * i, b));
+			auto oa = shapegen::Outline (a, true, 256), ob = shapegen::Outline (b, true, 256);
+			REQUIRE (oa.size () == ob.size ());
+			for (size_t k = 0; k < oa.size (); k++) worst = std::max (worst, std::hypot (oa[k][0] - ob[k][0], oa[k][1] - ob[k][1]));
+		}
+		return worst;
+	}
 }
 
 TEST_CASE ("[r19] soft select moves neighbours by the cosine falloff", "[shapeops19]")
@@ -807,6 +824,50 @@ TEST_CASE ("[r19] a split between sections of mixed sharpness keeps the shape wi
 	REQUIRE (shapegen::Generate ("loft", L, r0));
 	REQUIRE (shapegen::Generate ("loft", S, r1));
 	CHECK_THAT (r1.volume, WithinRel (r0.volume, 1e-3));
+}
+
+TEST_CASE ("[r19] a split section follows its neighbours' edits; its own first edit moves the skin only by that edit", "[shapeops19]")
+{
+	sjson S = PtsLoft ({ 0, 3, 6, 9 }, { 1.5, 1.55, 1.5, 1.4 }, { 1.2, 1.25, 1.2, 1.1 });
+	S["sections"][1]["points"][3]["sharp"] = true;
+	REQUIRE (shapeedit::AddSection (S, 1, true)); // (section 3 at 4.5 m, on the skin)
+	REQUIRE (S["sections"][2].value ("onSkin", false));
+	// the split section against the skin there [m]: its points against the loft's at its station
+	auto off = [](const sjson &L) {
+		sjson c, ref;
+		REQUIRE (shapegen::Canonical ("loft", L, c));
+		REQUIRE (shapegen::LoftSectionAt (c, L["sections"][2]["at"].get<double> (), ref));
+		double worst = std::fabs (ref["raise"].get<double> () - L["sections"][2]["raise"].get<double> ());
+		for (int k = 0; k < NP (L, 2); k++)
+			worst = std::max (worst, std::hypot (ref["points"][k]["x"].get<double> () - PX (L, 2, k), ref["points"][k]["y"].get<double> () - PY (L, 2, k)));
+		return worst;
+	};
+	// a neighbour's station moved, then a neighbour's point dragged (soft select off): still on the skin, within 1 mm
+	REQUIRE (shapeedit::MoveStation (S, 3, 6.5));
+	CHECK (S["sections"][2].value ("onSkin", false));
+	CHECK (off (S) < 0.001);
+	REQUIRE (shapeedit::MovePoint (S, 1, 5, PX (S, 1, 5) + 0.15, PY (S, 1, 5) + 0.1, 0));
+	CHECK (S["sections"][2].value ("onSkin", false));
+	CHECK (off (S) < 0.001);
+	// and a neighbour removed (the loft made again from what is left)
+	sjson D = S;
+	REQUIRE (shapeedit::DeleteSection (D, 3));
+	shapeedit::Touched (S, D);
+	CHECK (off (D) < 0.001);
+	// its own first edit, 1 cm: the skin moves by no more than that, plus what making it a knot of the splines moves
+	// (pchip's new knot: millimetres, more where the tracks bend; the stale-points jump this fixed was 12 cm here)
+	sjson K = S;
+	K["sections"][2].erase ("onSkin");
+	double knot = Apart (S, K);
+	INFO ("a knot made of it moves the skin " << knot << " m");
+	CHECK (knot < 0.01);
+	sjson E = S;
+	REQUIRE (shapeedit::MovePoint (E, 2, 4, PX (E, 2, 4) + 0.01, PY (E, 2, 4), 0));
+	CHECK_FALSE (E["sections"][2].contains ("onSkin"));
+	double moved = Apart (S, E);
+	INFO ("moved " << moved << " m");
+	CHECK (moved <= 0.01 + knot + 1e-4);
+	CHECK (moved > 0.005);
 }
 
 TEST_CASE ("[r19] a superellipse loft turns into points, 16 a half", "[shapeops19]")

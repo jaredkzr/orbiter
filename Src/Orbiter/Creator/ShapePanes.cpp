@@ -915,7 +915,7 @@ namespace {
 				ImVec2 lo (std::min (t.box0.x, t.box1.x), std::min (t.box0.y, t.box1.y)), hi (std::max (t.box0.x, t.box1.x), std::max (t.box0.y, t.box1.y));
 				json sel = io.KeyShift ? s.selPoints : json::array ();
 				for (const PGrip &g : PGrips ())
-					if (g.kind == G_POINT && g.at.x >= lo.x && g.at.x <= hi.x && g.at.y >= lo.y && g.at.y <= hi.y && !Selected (g.idx)) {
+					if (g.kind == G_POINT && g.at.x >= lo.x && g.at.x <= hi.x && g.at.y >= lo.y && g.at.y <= hi.y) { // ([fix1] the picked ones too)
 						bool have = false;
 						for (const json &k : sel) have |= k == g.idx;
 						if (!have) sel.push_back (g.idx);

@@ -1,8 +1,9 @@
 # [shapeops19] Shape mode's section and silhouette editing (Src/Orbiter/Creator/ShapeOps.h, design 19, 7.2; task 4.2),
 # from the launchpad: a new ship from parts on the pad, a fuselage placed and opened in Shape mode:
-# - the superellipse fuselage is turned into points, 16 a half, as one undo step (undo: back; redo: points again);
-# - a section split in; its top silhouette dragged up in Side about half a metre: the fuselage's volume grows;
-# - a point dragged in Section: the mass changes; undo: the old mass;
+# - [fix1] the superellipse fuselage is shown as points, 16 a half; entering and Esc change nothing; the switch in the
+#   top bar enters Shape mode; the first edit (a split) takes the points with it as one undo step;
+# - its top silhouette dragged up in Side about half a metre: the fuselage's volume grows;
+# - a point dragged in Section: the mass changes; undo: the old mass; [fix1] Box over a picked point keeps it;
 # - F while a silhouette is held does nothing (the drag keeps its scale);
 # - Esc: back in Assemble with the same selection, the Assemble camera back;
 # - shaped again, then undone past the fuselage's making: out of Shape mode properly (the camera back).
@@ -31,7 +32,7 @@ wait 10
 click @build.drop
 wait 90
 lua function ship () return vessel.get_focusinterface () end
-lua n0 = creator.part_count ()
+lua n0 = creator.part_count (); h0 = creator.def_hash (); mA = ship ():get_mass ()
 click @build.tab.assembly
 wait 5
 click @build.tree.loft
@@ -39,25 +40,34 @@ wait 10
 click @build.part.editshape
 waitfor @shape.done
 wait 60
-lua check ("turned into points, 16 a half", creator.shape_points () == 16, tostring (creator.shape_points ()))
-# one undo step: the superellipses back; redo: the points again
-keydown Left Ctrl
-key Z
-keyup Left Ctrl
-wait 60
-lua check ("undo: superellipses again", creator.shape_points () == 0, tostring (creator.shape_points ()))
-keydown Left Ctrl
-key Y
-keyup Left Ctrl
-wait 60
-lua check ("redo: points again", creator.shape_points () == 16, tostring (creator.shape_points ()))
-# a section split into the middle of the tube (its ends are fitted rings), selected
+# [fix1] entering shows the superellipses as points (16 a half) and changes nothing; Esc with no edit: untouched
+lua check ("shown as points, 16 a half", creator.shape_points_shown () == 16, tostring (creator.shape_points_shown ()))
+lua check ("entering changes nothing", creator.def_hash () == h0 and creator.shape_points () == 0, string.format ("hash %s, points %d", tostring (creator.def_hash () == h0), creator.shape_points ()))
+key Escape
+wait 30
+lua check ("Esc with no edit: the ship untouched", creator.def_hash () == h0 and math.abs (ship ():get_mass () - mA) < 1e-6, string.format ("hash %s, mass %.3f kg, was %.3f kg", tostring (creator.def_hash () == h0), ship ():get_mass (), mA))
+# [fix1] the Assemble | Shape switch in the top bar (the default window): Shape takes the selected fuselage
+lua check ("the Assemble | Shape switch", creator.anchor ("hangar.mode.shape"), "no switch in the bar")
+click @hangar.mode.shape
+wait 30
+lua check ("the switch enters Shape mode", creator.shape_panes () == 4, tostring (creator.shape_panes ()))
+# the first edit, a section split into the middle of the tube, takes the points with it: one undo step
 click @shape.more
 wait 10
 click @shape.sec.split
 wait 90
+lua check ("the split with the points", creator.shape_points () == 16 and creator.anchor ("shape.sil.side.top.2"), tostring (creator.shape_points ()))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 60
+lua check ("one undo: superellipses, no split", creator.shape_points () == 0 and not creator.anchor ("shape.sil.side.top.2"), tostring (creator.shape_points ()))
+keydown Left Ctrl
+key Y
+keyup Left Ctrl
+wait 60
+lua check ("redo: both again", creator.shape_points () == 16 and creator.anchor ("shape.sil.side.top.2"), tostring (creator.shape_points ()))
 lua v0 = creator.part_volume ("loft"); sp0 = creator.pane_ppm ("side")
-lua check ("split: 3 sections", creator.anchor ("shape.sil.side.top.2"), "no silhouette grip on section 2")
 # its top silhouette dragged up in Side (67 px: about half a metre at the pane's fitted scale, 134 px/m)
 drag @shape.sil.side.top.2 @shape.sil.side.top.2+0,-67 30
 wait 90
@@ -72,6 +82,16 @@ key Z
 keyup Left Ctrl
 wait 90
 lua local m2 = ship ():get_mass (); check ("undo: the old mass", math.abs (m2 - m0) < 0.001 * m0, string.format ("mass %.1f kg after undo, was %.1f kg", m2, m0))
+# [fix1] Box over a picked point: it stays picked (points 4 to 6 boxed with point 5 picked)
+click @shape.point.5
+wait 5
+click @shape.tool.box
+wait 5
+drag @shape.point.4+18,-12 @shape.point.6+-18,12 20
+wait 10
+lua check ("Box over a picked point keeps it", creator.shape_selected () == 3, tostring (creator.shape_selected ()))
+click @shape.tool.select
+wait 5
 # F while the silhouette is held: ignored (the drag's scale kept), the drag goes on
 lua sp1 = creator.pane_ppm ("side")
 move @shape.sil.side.top.2

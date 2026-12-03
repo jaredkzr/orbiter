@@ -1364,6 +1364,16 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.ShapeEdit19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeEdit19.input")
+		# [shapeops19] fix1: the Assemble | Shape switch at 1280x720; E and the inspector's Edit shape too
+		add_test(
+			NAME "Creator.ShapeSwitch19S"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=ShapeSw19S -DWINDOW=1280x720 -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.ShapeSwitch19S PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeSwitch19S.input")
 		# [camera19] design 19, 6.2: the camera never loses the ship - after a delete, an undo and an axes
 		# switch the ship is in the view; 40 wheel notches in stop with the eye outside the hull
 		add_test(

@@ -123,12 +123,12 @@ void Enter (const std::string &part)
 	panes::Entered (); // [panes19] (the flat panes; the Assemble camera kept)
 	Say ("Shaping " + part + ": drag the handles in the panes, or the numbers on the right; Done shaping (Esc) to go back");
 	printf ("Creator: shape: editing %s\n", part.c_str ());
-	// [shapeops19] a superellipse loft turned into points (16 a half) to be shaped point by point: one undo step
+	// [shapeops19] a superellipse loft shown as points (16 a half) to be shaped point by point; [fix1] the definition
+	// untouched until the first edit, which takes them with it (one undo step): entering and leaving change nothing
 	if (Kind () == "loft" && !H().doc.readOnly) {
-		json q = Params ();
-		if (ToPoints (q, shapegen::POINTS_PER_HALF)) {
-			if (Apply (q)) printf ("Creator: shape: %s turned into points, %d a half\n", part.c_str (), shapegen::POINTS_PER_HALF);
-		}
+		s.asPoints = true;
+		s.liveValid = false;
+		if (IsPoints (Params ())) printf ("Creator: shape: %s shown as points, %d a half\n", part.c_str (), shapegen::POINTS_PER_HALF);
 		// (the first section not fitted to a kit ring: its points can be dragged)
 		const json &P = Params ();
 		for (int k = 0; P.contains ("sections") && k < (int)P["sections"].size (); k++) if (!FittedSection (P, k)) { s.sec = k; break; }
@@ -174,6 +174,14 @@ json &Params ()
 	if (!s.liveValid) {
 		s.live = KitOf (vdef::DataOf (H().doc.def, *p)).value ("params", json::object ());
 		s.liveValid = true;
+		// [fix1] a superellipse loft as points (kept while its parameters stand: the conversion is not cheap)
+		if (s.asPoints && !IsPoints (s.live) && s.live.contains ("sections")) {
+			static std::string key;
+			static json conv;
+			std::string k = s.live.dump ();
+			if (k != key) { conv = s.live; if (!ToPoints (conv, shapegen::POINTS_PER_HALF)) conv = s.live; key = k; }
+			s.live = conv;
+		}
 	}
 	return s.live;
 }

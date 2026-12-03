@@ -1,0 +1,49 @@
+# [shapeops19] fix1: the Assemble | Shape switch at 1280x720 (CreatorTest.cmake -DWINDOW): a new ship from parts, a
+# fuselage placed and selected; the switch is in the top bar and enters Shape mode and leaves it; E and the
+# inspector's "Edit shape" enter it too.
+timeout 60
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text ShapeSw19S
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+waitfor @build.tab.parts
+wait 60
+click @build.cat.Shapes
+wait 5
+click @build.tile.Shapes/loft
+wait 10
+click @build.drop
+wait 90
+click @build.tab.assembly
+wait 5
+click @build.tree.loft
+wait 10
+lua check ("1280x720", creator.display_w () == 1280, tostring (creator.display_w ()))
+lua check ("the switch at 1280x720", creator.anchor ("hangar.mode.shape") and creator.anchor ("hangar.mode.assemble"), "no switch in the bar")
+click @hangar.mode.shape
+wait 30
+lua check ("the switch enters Shape mode", creator.shape_panes () == 4, tostring (creator.shape_panes ()))
+click @hangar.mode.assemble
+wait 20
+lua check ("Assemble leaves it", creator.shape_panes () == 0 and creator.selected () == "loft", string.format ("%d panes, %s", creator.shape_panes (), creator.selected ()))
+key E
+wait 30
+lua check ("E enters it", creator.shape_panes () == 4, tostring (creator.shape_panes ()))
+key Escape
+wait 20
+click @build.part.editshape
+wait 30
+lua check ("the inspector's Edit shape enters it", creator.shape_panes () == 4, tostring (creator.shape_panes ()))
+key Escape
+wait 10
+exit

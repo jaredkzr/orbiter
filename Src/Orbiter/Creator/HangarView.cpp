@@ -1159,6 +1159,16 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		*value = kit::ShapeVolumeBetween (k.value ("shape", std::string ()), k.value ("params", vdef::json::object ()), -1e6, 1e6);
 		return true;
 	}
+	if (!strcmp (name, "shape_points_shown")) { // [shapeops19] fix1 the points a section Shape mode shows (0 none)
+		const vdef::json &pr = shapeedit::Params ();
+		*value = shapeedit::Active () && shapeedit::IsPoints (pr) ? (double)pr["sections"][0]["points"].size () : 0;
+		return true;
+	}
+	if (!strcmp (name, "shape_selected")) { *value = shapeedit::Active () ? (double)shapeedit::S().selPoints.size () : 0; return true; } // [shapeops19] fix1
+	if (!strcmp (name, "def_hash")) { // [shapeops19] fix1 the definition as written, hashed (to see it unchanged)
+		*value = (double)(std::hash<std::string> () (vdef::Write (H().doc.def)) % (1ull << 52));
+		return true;
+	}
 	if (!strcmp (name, "pane_dragging")) { *value = panes::Dragging () ? 1 : 0; return true; }
 	if (!strcmp (name, "section_shared")) { *value = panes::SectionShared () ? 1 : 0; return true; } // [panes19] fix1
 	if (!strncmp (name, "pane_context:", 13)) { // [panes19] fix1 the rest of the ship as a pane draws it (width + height [m])
