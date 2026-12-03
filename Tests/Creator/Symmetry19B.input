@@ -1,4 +1,5 @@
-# [r19] fix round 1: a set inferred by where its copies hang (Tests/Kit/KitBoosters: four untagged, alike boosters
+# [r19] fix round 1: a set inferred by where its copies hang (Tests/Creator/Boosters19, KitBoosters under its own
+# class: four untagged, alike boosters
 # on a symmetric set of side decouplers). An edit reaches all of them; Delete asks first and takes only the
 # booster chosen unless "Remove all 4" is chosen.
 timeout 90

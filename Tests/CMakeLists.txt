@@ -1397,16 +1397,17 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.Symmetry19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Symmetry19.input")
-		# [r19] a set inferred by where its copies hang (KitBoosters): Delete asks, one or all
+		# [r19] a set inferred by where its copies hang (Tests/Creator/Boosters19: KitBoosters under its own class -
+		# the test removes its folder after, and TestVessels/KitBoosters is the Kit scenarios'): Delete asks, one or all
 		add_test(
 			NAME "Creator.Symmetry19B"
 			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
-				-DCLASS=KitBoosters "-DFIXTURE=${CMAKE_SOURCE_DIR}/Tests/Kit/KitBoosters" -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+				-DCLASS=Boosters19 "-DFIXTURE=${CMAKE_SOURCE_DIR}/Tests/Creator/Boosters19" -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
 			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 		)
 		set_tests_properties(Creator.Symmetry19B PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=KitBoosters;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Symmetry19B.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=Boosters19;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Symmetry19B.input")
 		# [merge] the tech level in Build's ship card; a mass typed at the Full level on a Real ship pinned
 		add_test(
 			NAME "Creator.MassPin19"
