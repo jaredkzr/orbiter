@@ -92,7 +92,7 @@ namespace {
 			std::vector<P2> q;
 			for (const Vec3 &v : loops[i]) q.push_back (InPane (p, pl, v));
 			bool on = (int)i == k;
-			if (p == TOP) Filled (dl, p, Hull2 (q), ui::Col32 (ui::ACCENT, on ? 0.14f : 0.06f));
+			if (p == FacePane ()) Filled (dl, p, Hull2 (q), ui::Col32 (ui::ACCENT, on ? 0.14f : 0.06f)); // ([fix1] where it is face-on)
 			Poly (dl, p, q, ui::Col32 (ui::ACCENT, on ? 0.95f : 0.5f), on ? 2.0f : 1.2f, true);
 		}
 		if (p == FRONT) {
@@ -101,7 +101,17 @@ namespace {
 			Vec3 tip{ t.x, hy * t.y, t.zle };
 			Grip1 (dl, p, G_DIHEDRAL, k, Scr (p, InPane (p, pl, tip)), pl.Apply (tip), Name (p, "dihedral").c_str (), Held (G_DIHEDRAL, k));
 		}
-		if (p == TOP && P.contains ("controls")) {
+		if (p == FacePane ()) {
+			// [fix1] the trailing edge (a drag out of it where there is no control surface makes one): anchors every 5 %
+			for (int pct = 5; pct <= 95; pct += 5) {
+				double x, zle, ch, y;
+				shapeedit::SpanStation (P, pct / 100.0, x, zle, ch, y);
+				ImVec2 a = Scr (p, InPane (p, pl, Vec3{ x, hy * y, zle - ch }));
+				uianchor::Set ((std::string ("shape.te.") + NAMES[p] + "." + std::to_string (pct)).c_str (), a.x, a.y);
+				uianchor::Set (("shape.te.face." + std::to_string (pct)).c_str (), a.x, a.y); // (tests: wherever it is face-on)
+			}
+		}
+		if (p == FacePane () && P.contains ("controls")) { // ([fix1] was Top: a vertical fin is face-on in Side)
 			// the control surfaces: filled; their inboard and outboard ends and their depth on the hinge line
 			for (int c = 0; c < (int)P["controls"].size (); c++) {
 				const json &cs = P["controls"][c];
@@ -234,6 +244,57 @@ std::string KindTitle ()
 	return "";
 }
 
+Pane FacePane ()
+{
+	// (a panel's face: its frame's y, its thickness; Side looks along x, Top along y)
+	const vdef::Part *sp = Shaped ();
+	if (!sp) return TOP;
+	Vec3 n = vdef::PlacementOf (H().doc.def, *sp).ApplyDir (Vec3{ 0, 1, 0 });
+	return std::fabs (n[0]) > std::fabs (n[1]) ? SIDE : TOP;
+}
+
+namespace {
+	// a grip's kind for the pure drag (ShapeOps' KindGrip)
+	int KG (int g)
+	{
+		switch (g) {
+		case G_DIHEDRAL: return shapeedit::KG_DIHEDRAL;
+		case G_THICK: return shapeedit::KG_THICK;
+		case G_CTRL_FROM: return shapeedit::KG_CTRL_FROM;
+		case G_CTRL_TO: return shapeedit::KG_CTRL_TO;
+		case G_CTRL_DEPTH: return shapeedit::KG_CTRL_DEPTH;
+		case G_CTRL_NEW: return shapeedit::KG_CTRL_NEW;
+		case G_PROFILE: return shapeedit::KG_PROFILE;
+		case G_FAIR_CYL: return shapeedit::KG_FAIR_CYL;
+		case G_FAIR_NOSE: return shapeedit::KG_FAIR_NOSE;
+		default: return shapeedit::KG_PLATE;
+		}
+	}
+	// [fix1] a press on a wing's trailing edge, where it has no control surface (its face-on pane): the edge's point
+	bool OnTrailingEdge (Pane p, const ImVec2 &mp, Vec3 &at)
+	{
+		const json &P = shapeedit::Params ();
+		const vdef::Part *sp = Shaped ();
+		if (!sp || shapeedit::Kind () != "panel" || p != FacePane ()) return false;
+		vdef::Placement pl = vdef::PlacementOf (H().doc.def, *sp);
+		double hy = Hand (P), best = ui::Px (8), share = -1;
+		Vec3 pt{};
+		for (int i = 0; i <= 200; i++) {
+			double x, zle, ch, y;
+			shapeedit::SpanStation (P, i / 200.0, x, zle, ch, y);
+			Vec3 v{ x, hy * y, zle - ch };
+			ImVec2 a = Scr (p, InPane (p, pl, v));
+			double d = std::hypot (a.x - mp.x, a.y - mp.y);
+			if (d < best) best = d, share = i / 200.0, pt = v;
+		}
+		if (share < 0) return false;
+		if (P.contains ("controls"))
+			for (const json &c : P["controls"]) if (share >= Num (c, "from") - 0.005 && share <= Num (c, "to") + 0.005) return false;
+		at = pl.Apply (pt);
+		return true;
+	}
+}
+
 bool KindClick (Pane p, const ImVec2 &mp)
 {
 	const PGrip *hit = nullptr;
@@ -243,10 +304,13 @@ bool KindClick (Pane p, const ImVec2 &mp)
 		float dx = g.at.x - mp.x, dy = g.at.y - mp.y;
 		if (dx * dx + dy * dy < bd) bd = dx * dx + dy * dy, hit = &g;
 	}
-	if (!hit) return false;
+	Vec3 te;
+	bool edge = !hit && OnTrailingEdge (p, mp, te);
+	if (!hit && !edge) return false;
 	if (H().doc.readOnly) { H().status = "An example ship: duplicate it to change it", H().statusError = true, H().statusT = 0; return true; }
 	State &t = T();
 	Begin (D_KIND, p, mp);
+	if (edge) { t.kindGrip = G_CTRL_NEW, t.kindIdx = 0, t.grip = te; return true; } // ([fix1] a control surface dragged out of it)
 	t.kindGrip = hit->kind, t.kindIdx = hit->idx, t.grip = hit->pt;
 	if (hit->kind == G_PROFILE || hit->kind == G_DIHEDRAL) shapeedit::S().sec = hit->idx;
 	return true;
@@ -267,84 +331,21 @@ void KDrag ()
 	const vdef::Part *sp = Shaped ();
 	if (!sp) { t.drag = D_NONE, s.dragging = false; return; }
 	vdef::Placement pl = vdef::PlacementOf (H().doc.def, *sp);
-	// the grip moved by the mouse's move, on the grid: in the part's frame (the Section pane is the airfoil's own)
+	// the grip where the drag began and where the mouse has it now, in the part's frame (Section: the airfoil's own);
+	// the parameter it sets, snapped in its own unit (ShapeOps' DragGrip)
 	double da, db;
 	Delta (t.dragPane, da, db);
 	int ia, ib;
 	Axes (t.dragPane, ia, ib);
 	Vec3 w = t.grip;
 	w[ia] += da, w[ib] += db;
+	shapeedit::GripMove m;
+	m.grip = KG (t.kindGrip), m.idx = t.kindIdx, m.sec = s.sec;
 	Vec3 g0 = t.dragPane == SECTION ? t.grip : pl.Unapply (t.grip), g1 = t.dragPane == SECTION ? w : pl.Unapply (w);
-	Vec3 q;
-	for (int i = 0; i < 3; i++) q[i] = g0[i] + Snap (g1[i] - g0[i]);
+	m.g0 = { g0[0], g0[1], g0[2] }, m.g1 = { g1[0], g1[1], g1[2] };
+	m.snap = s.grid && !io.KeyShift;
 	json P = s.start;
-	char b[160];
-	b[0] = 0;
-	bool ok = false;
-	switch (t.kindGrip) {
-	case G_DIHEDRAL: {
-		auto ss = shapeedit::PanelStations (P);
-		int k = t.kindIdx;
-		if (k + 1 >= (int)ss.size ()) break;
-		double rise = q[1] * Hand (P) - ss[(size_t)k].y;
-		double deg = shapeedit::DihedralFromTip (P, k, rise);
-		ok = shapeedit::SetDihedral (P, k, deg);
-		snprintf (b, sizeof (b), "dihedral %.1f deg   tip %+.2f m", Num (P["panels"][k], "dihedral"), rise);
-		break;
-	}
-	case G_THICK: {
-		shapeedit::PanelStation tp;
-		TipOf (P, s.sec, tp);
-		double yt0 = 0;
-		for (const auto &v : shapeedit::Airfoil (P, tp.c)) yt0 = std::max (yt0, v[1]);
-		if (yt0 <= 0) break;
-		ok = shapeedit::SetThickness (P, Num (P, "thickness", 0.1) * std::max (0.01, q[1]) / yt0);
-		snprintf (b, sizeof (b), "thickness %.1f %% of the chord", 100 * Num (P, "thickness", 0.1));
-		break;
-	}
-	case G_CTRL_FROM: case G_CTRL_TO: case G_CTRL_DEPTH: {
-		auto ss = shapeedit::PanelStations (P);
-		const json &c = P["controls"][t.kindIdx];
-		double span = ss.back ().x, f = Num (c, "from"), to = Num (c, "to"), d = Num (c, "chord", 0.25);
-		if (t.kindGrip == G_CTRL_FROM) f = q[0] / span;
-		else if (t.kindGrip == G_CTRL_TO) to = q[0] / span;
-		else {
-			double x, zle, ch, y;
-			shapeedit::SpanStation (P, 0.5 * (f + to), x, zle, ch, y);
-			d = (q[2] - (zle - ch)) / std::max (1e-6, ch);
-		}
-		ok = shapeedit::DragControl (P, t.kindIdx, f, to, d);
-		const json &c1 = P["controls"][t.kindIdx];
-		snprintf (b, sizeof (b), "control %d: %.0f to %.0f %% of the span, %.0f %% of the chord%s", t.kindIdx + 1, 100 * Num (c1, "from"), 100 * Num (c1, "to"), 100 * Num (c1, "chord"), ok ? "" : "   (it would meet another)");
-		break;
-	}
-	case G_PROFILE: {
-		ok = shapeedit::MoveProfilePoint (P, t.kindIdx, q[2], std::fabs (q[1]));
-		auto pp = shapeedit::ProfilePoints (P);
-		if (t.kindIdx < (int)pp.size ()) snprintf (b, sizeof (b), "station %.2f m   diameter %.2f m%s", pp[(size_t)t.kindIdx][0], 2 * pp[(size_t)t.kindIdx][1], ok ? "" : "   (not a shape it can make)");
-		break;
-	}
-	case G_FAIR_CYL: case G_FAIR_NOSE: {
-		double cyl = Num (P, "cylinder", 4), nose = Num (P, "nose", 4);
-		if (t.kindGrip == G_FAIR_CYL) nose = cyl + nose - q[2], cyl = q[2];   // (the shoulder moved: the tip stays)
-		else nose = q[2] - cyl;
-		ok = shapeedit::SetFairing (P, cyl, nose);
-		snprintf (b, sizeof (b), "cylinder %.2f m   nose %.2f m", Num (P, "cylinder"), Num (P, "nose"));
-		break;
-	}
-	case G_PLATE: {
-		double W = P["size"][0].get<double> (), Ht = P["size"][1].get<double> (), L = P["size"][2].get<double> ();
-		Pane p = (Pane)t.kindIdx;
-		if (p == TOP) W = 2 * std::fabs (q[0]), L = 2 * std::fabs (q[2]);
-		else if (p == SIDE) Ht = q[1], L = 2 * std::fabs (q[2]);
-		else W = 2 * std::fabs (q[0]), Ht = q[1];
-		ok = shapeedit::SetPlateSize (P, W, Ht, L);
-		snprintf (b, sizeof (b), "%.2f x %.3f x %.2f m", P["size"][0].get<double> (), P["size"][1].get<double> (), P["size"][2].get<double> ());
-		break;
-	}
-	}
-	if (ok) s.live = P, s.liveValid = true;
-	t.said = b;
+	if (shapeedit::DragGrip (P, shapeedit::Kind (), m, &t.said)) s.live = P, s.liveValid = true;
 }
 
 } // namespace in

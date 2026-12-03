@@ -83,7 +83,7 @@ keyup Left Ctrl
 wait 60
 lua check ("redo: both again", creator.shape_points () == 16 and creator.anchor ("shape.side.station.6"), tostring (creator.shape_points ()))
 lua v0 = creator.part_volume ("loft"); sp0 = creator.pane_ppm ("side")
-# its top silhouette dragged up in Side (67 px: about half a metre at the pane's fitted scale, 134 px/m)
+# its top silhouette dragged up in Side (67 px: from 0.5 m to 0.8 m at the pane's fitted scale)
 drag @shape.sil.side.top.2 @shape.sil.side.top.2+0,-67 30
 wait 90
 lua local v1 = creator.part_volume ("loft"); check ("Side's top dragged up: volume", v1 > v0 * 1.02, string.format ("%.2f m3, was %.2f m3 (side %.1f px/m: %.2f m)", v1, v0, sp0, 67 / sp0))
@@ -130,7 +130,8 @@ wait 10
 lua check ("Esc: no panes", creator.shape_panes () == 0, tostring (creator.shape_panes ()))
 lua check ("Esc: the fuselage selected", creator.selected () == "loft", creator.selected ())
 lua check ("Esc: the camera back", not creator.camera_kept (), "still kept")
-# [4.3] a wing on the fuselage's side, shaped: its tip dragged across the span in Top - the span changes; undo
+# [4.3] a wing on the fuselage's side, shaped: its tip dragged in the pane it is face-on in ([fix1] "face" anchors: Top or
+# Side, as it sits) - the span changes; undo
 click @build.cat.Shapes
 wait 5
 click @build.tile.Shapes/panel
@@ -147,14 +148,31 @@ wait 10
 key E
 wait 60
 lua span0 = creator.part_param ("panel", "/panels/0/span")
-drag @shape.handle.top.tiple @shape.handle.top.tiple+0,-40 30
+drag @shape.handle.face.tiple @shape.handle.face.tiple+0,-40 30
 wait 90
-lua local s1 = creator.part_param ("panel", "/panels/0/span"); check ("a wing tip dragged in Top: the span", math.abs (s1 - span0) > 0.05, string.format ("span %.2f m, was %.2f m", s1, span0))
+lua local s1 = creator.part_param ("panel", "/panels/0/span"); check ("a wing tip dragged where it is face-on: the span", math.abs (s1 - span0) > 0.05, string.format ("span %.2f m, was %.2f m", s1, span0))
 keydown Left Ctrl
 key Z
 keyup Left Ctrl
 wait 90
 lua local s2 = creator.part_param ("panel", "/panels/0/span"); check ("undo: the span back", math.abs (s2 - span0) < 1e-6, string.format ("span %.2f m, was %.2f m", s2, span0))
+# [4.3 fix1] a control surface dragged out of the trailing edge (inboard of the wing's own, 20 % to 85 %): a click there
+# makes nothing; a drag along it from 5 % to 15 % of the span, into the wing, makes one; undo
+move @shape.te.face.10
+wait 5
+down
+wait 8
+up
+wait 30
+lua check ("a click on the trailing edge makes nothing", creator.part_param ("panel", "/controls/1/from") == nil, "a control surface made")
+drag @shape.te.face.5 @shape.te.face.15+-20,0 30
+wait 90
+lua local f = creator.part_param ("panel", "/controls/1/from"); check ("a control surface dragged out of the trailing edge", f ~= nil and f < 0.12, string.format ("from %s", tostring (f)))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua check ("undo: gone again", creator.part_param ("panel", "/controls/1/from") == nil, "still there")
 key Escape
 wait 20
 click @build.tree.loft

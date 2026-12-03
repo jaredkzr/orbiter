@@ -1,0 +1,35 @@
+# [4.3 fix1] a vertical fin's planform in the pane that shows it face-on (Side): the GlideFwd ship (Tests/Shapes/GlideFwd,
+# its own class here: Tests/Creator/ShapeFin19) opened in the hangar, its fin shaped: its tip handle dragged in Side -
+# the span changes; a control surface's inboard end dragged in Side - its "from" changes; undo each.
+timeout 120
+waitfor @hangar.rail.Build
+wait 100
+click @hangar.rail.Build
+wait 60
+click @build.tab.assembly
+wait 10
+click @build.tree.fin
+wait 10
+key E
+wait 120
+lua span0 = creator.part_param ("fin", "/panels/0/span"); from0 = creator.part_param ("fin", "/controls/0/from")
+lua check ("the fin's tip handle in Side", creator.anchor ("shape.handle.side.tiple"), "not drawn in Side")
+drag @shape.handle.side.tiple @shape.handle.side.tiple+0,-40 30
+wait 90
+lua local s1 = creator.part_param ("fin", "/panels/0/span"); check ("its tip dragged in Side: the span", math.abs (s1 - span0) > 0.05, string.format ("span %.2f m, was %.2f m", s1, span0))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua check ("undo: the span back", math.abs (creator.part_param ("fin", "/panels/0/span") - span0) < 1e-6, "not back")
+drag @shape.grip.side.ctrl.from.1 @shape.grip.side.ctrl.from.1+0,-30 30
+wait 90
+lua local f1 = creator.part_param ("fin", "/controls/0/from"); check ("its control's inboard end dragged in Side", math.abs (f1 - from0) > 0.01, string.format ("from %.3f, was %.3f", f1, from0))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua check ("undo: its end back", math.abs (creator.part_param ("fin", "/controls/0/from") - from0) < 1e-6, "not back")
+key Escape
+wait 10
+exit

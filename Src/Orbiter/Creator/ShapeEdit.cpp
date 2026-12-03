@@ -109,6 +109,15 @@ void Enter (const std::string &part)
 	s = State ();
 	if (!kit::IsShapePart (H().doc.def, part)) return;
 	s.part = part;
+	{ // [4.3 fix1] a fairing's other petal: its first one is the one shaped
+		const vdef::Part *p = H().doc.def.FindPart (part);
+		json k = p ? KitOf (*p) : json::object ();
+		if (k.contains ("petal") && k.value ("petal", 0) != 0 && k.contains ("sym"))
+			for (const vdef::Part &q : H().doc.def.parts) {
+				json kq = KitOf (q);
+				if (kq.value ("petal", -1) == 0 && kq.value ("sym", std::string ()) == k.value ("sym", std::string ())) { s.part = q.id; break; }
+			}
+	}
 	if (const json *k = KeptSoft (H().doc.def, part)) s.softRadius = (float)k->get<double> ();
 	panes::Entered (); // [panes19] (the flat panes; the Assemble camera kept)
 	Say ("Shaping " + part + ": drag the handles in the panes, or the numbers on the right; Done shaping (Esc) to go back");
@@ -186,6 +195,8 @@ bool Apply (const json &params0)
 	KeepSoft (d, s.part, s.softRadius); // [shapeops19] (the soft radius with the same edit)
 	bool ok = build::ForGroup (s.part, [&](const std::string &id, std::string &err) {
 		const vdef::Part *p = d.FindPart (id);
+		// [4.3 fix1] a fairing: its first petal only (SetShape makes the others again from it; they refuse a change)
+		if (kind == "fairing" && (!p || KitOf (*p).value ("petal", 0) != 0)) return true;
 		json q = params;
 		// (each keeps its own hand: a left wing stays left)
 		if (p && kind == "panel") {

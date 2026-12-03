@@ -95,7 +95,7 @@ namespace in {
 	std::vector<Grip> &Grips ();
 	enum GripKind { G_POINT, G_SIL, G_STATION, G_CORNER,
 		// [4.3] the other kinds' (ShapePanesKinds.cpp)
-		G_DIHEDRAL, G_THICK, G_CTRL_FROM, G_CTRL_TO, G_CTRL_DEPTH, G_PROFILE, G_FAIR_CYL, G_FAIR_NOSE, G_PLATE };
+		G_DIHEDRAL, G_THICK, G_CTRL_FROM, G_CTRL_TO, G_CTRL_DEPTH, G_PROFILE, G_FAIR_CYL, G_FAIR_NOSE, G_PLATE, G_CTRL_NEW };
 	struct PGrip {
 		Pane pane;
 		int kind, sec, idx;
@@ -138,6 +138,8 @@ namespace in {
 	bool KindBox (Pane p, double b[4]);
 	/// Section's title for a kind ("" the default)
 	std::string KindTitle ();
+	/// [fix1] The pane a wing or tail is face-on in (its planform's and control surfaces' grips): Top, or Side for a fin
+	Pane FacePane ();
 
 } // namespace in
 } // namespace panes

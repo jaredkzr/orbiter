@@ -532,5 +532,106 @@ bool SetPlateSize (json &p, double w, double t, double l)
 	return KeepKind ("plate", p, q);
 }
 
+// ---- [4.3 fix1] a control surface from the trailing edge; a grip's drag, snapped in its unit ------------------
+
+bool AddControl (json &p, double s0, double s1, double chordFrac)
+{
+	if (!p.contains ("panels") || !std::isfinite (s0) || !std::isfinite (s1) || !std::isfinite (chordFrac)) return false;
+	double a = std::clamp (std::min (s0, s1), 0.0, 1.0), b = std::clamp (std::max (s0, s1), 0.0, 1.0);
+	if (b - a < 0.02) { if (b + 0.02 <= 1) b = a + 0.02; else a = b - 0.02; }
+	json q = p;
+	if (!q.contains ("controls") || !q["controls"].is_array ()) q["controls"] = json::array ();
+	q["controls"].push_back (json{ { "from", R4 (a) }, { "to", R4 (b) }, { "chord", R4 (std::clamp (chordFrac, 0.05, 0.6)) } });
+	return KeepKind ("panel", p, q);
+}
+
+bool DragGrip (json &p, const std::string &kind, const GripMove &m, std::string *said)
+{
+	// (lengths move by the metre grid's 0.1 m; the rest snap in their own units)
+	auto len = [&](double d) { return m.snap ? std::round (d / 0.1) * 0.1 : d; };
+	auto in = [&](double v, double step) { return m.snap ? std::round (v / step) * step : v; };
+	P3 q;
+	for (int i = 0; i < 3; i++) q[i] = m.g0[i] + len (m.g1[i] - m.g0[i]);
+	json P = p;
+	bool ok = false;
+	char b[160];
+	b[0] = 0;
+	const double hand = P.value ("hand", std::string ()) == "left" ? -1.0 : 1.0;
+	auto st = PanelStations (P);
+	const double span = st.empty () ? 1.0 : std::max (1e-6, st.back ().x);
+	switch (m.grip) {
+	case KG_DIHEDRAL: {
+		int k = m.idx;
+		if (k < 0 || k + 1 >= (int)st.size ()) break;
+		double rise = m.g1[1] * hand - st[(size_t)k].y;
+		ok = SetDihedral (P, k, in (DihedralFromTip (P, k, rise), 0.5));
+		if (ok) snprintf (b, sizeof (b), "dihedral %.1f deg", Num (P["panels"][k], "dihedral"));
+		break;
+	}
+	case KG_THICK: {
+		if (st.size () < 2) break;
+		int k = std::clamp (m.sec, 0, (int)st.size () - 2);
+		double yt0 = 0;
+		for (const auto &v : Airfoil (P, st[(size_t)k + 1].c)) yt0 = std::max (yt0, v[1]);
+		if (yt0 <= 0) break;
+		ok = SetThickness (P, in (Num (P, "thickness", 0.1) * std::max (0.0, m.g1[1]) / yt0, 0.01));
+		if (ok) snprintf (b, sizeof (b), "thickness %.0f %% of the chord", 100 * Num (P, "thickness", 0.1));
+		break;
+	}
+	case KG_CTRL_FROM: case KG_CTRL_TO: case KG_CTRL_DEPTH: {
+		if (!P.contains ("controls") || m.idx < 0 || m.idx >= (int)P["controls"].size ()) break;
+		const json &c = P["controls"][m.idx];
+		double f = Num (c, "from"), to = Num (c, "to"), d = Num (c, "chord", 0.25);
+		if (m.grip == KG_CTRL_FROM) f = in (m.g1[0] / span, 0.01);
+		else if (m.grip == KG_CTRL_TO) to = in (m.g1[0] / span, 0.01);
+		else {
+			double x, zle, ch, y;
+			SpanStation (P, 0.5 * (f + to), x, zle, ch, y);
+			d = in ((m.g1[2] - (zle - ch)) / std::max (1e-6, ch), 0.01);
+		}
+		ok = DragControl (P, m.idx, f, to, d);
+		const json &c1 = P["controls"][m.idx];
+		snprintf (b, sizeof (b), "control %d: %.0f to %.0f %% of the span, %.0f %% of the chord%s", m.idx + 1, 100 * Num (c1, "from"), 100 * Num (c1, "to"), 100 * Num (c1, "chord"), ok ? "" : "   (not made: it would meet another, or leave the wing)");
+		break;
+	}
+	case KG_CTRL_NEW: {
+		double x, zle, ch, y;
+		SpanStation (P, m.g1[0] / span, x, zle, ch, y);
+		double d = std::max (0.05, in ((m.g1[2] - (zle - ch)) / std::max (1e-6, ch), 0.01));
+		ok = AddControl (P, in (m.g0[0] / span, 0.01), in (m.g1[0] / span, 0.01), d);
+		if (ok) { const json &c1 = P["controls"].back (); snprintf (b, sizeof (b), "a new control surface: %.0f to %.0f %% of the span, %.0f %% of the chord", 100 * Num (c1, "from"), 100 * Num (c1, "to"), 100 * Num (c1, "chord")); }
+		else snprintf (b, sizeof (b), "no control surface here: it would meet another");
+		break;
+	}
+	case KG_PROFILE: {
+		ok = MoveProfilePoint (P, m.idx, q[2], std::fabs (q[1]));
+		auto pp = ProfilePoints (P);
+		if (m.idx < (int)pp.size ()) snprintf (b, sizeof (b), "station %.2f m   diameter %.2f m%s", pp[(size_t)m.idx][0], 2 * pp[(size_t)m.idx][1], ok ? "" : "   (not a shape it can make)");
+		break;
+	}
+	case KG_FAIR_CYL: case KG_FAIR_NOSE: {
+		double cyl = Num (P, "cylinder", 4), nose = Num (P, "nose", 4);
+		if (m.grip == KG_FAIR_CYL) nose = cyl + nose - q[2], cyl = q[2];   // (the shoulder moved: the tip stays)
+		else nose = q[2] - cyl;
+		ok = SetFairing (P, cyl, nose);
+		snprintf (b, sizeof (b), "cylinder %.2f m   nose %.2f m", Num (P, "cylinder"), Num (P, "nose"));
+		break;
+	}
+	case KG_PLATE: {
+		if (!P.contains ("size") || !P["size"].is_array () || P["size"].size () != 3) break;
+		double W = P["size"][0].get<double> (), Ht = P["size"][1].get<double> (), L = P["size"][2].get<double> ();
+		if (m.idx == 0) Ht = in (m.g1[1], 0.01), L = 2 * std::fabs (q[2]);         // (Side: its thickness by 1 cm)
+		else if (m.idx == 1) W = 2 * std::fabs (q[0]), L = 2 * std::fabs (q[2]);   // (Top)
+		else W = 2 * std::fabs (q[0]), Ht = in (m.g1[1], 0.01);                    // (Front)
+		ok = SetPlateSize (P, W, Ht, L);
+		snprintf (b, sizeof (b), "%.2f x %.3f x %.2f m", P["size"][0].get<double> (), P["size"][1].get<double> (), P["size"][2].get<double> ());
+		break;
+	}
+	}
+	if (said) *said = b;
+	if (ok) p = P;
+	return ok;
+}
+
 } // namespace shapeedit
 } // namespace creator

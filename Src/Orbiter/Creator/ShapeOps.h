@@ -20,6 +20,7 @@
 
 #include "nlohmann/json.hpp"
 #include <array>
+#include <string>
 #include <vector>
 
 namespace creator {
@@ -109,6 +110,27 @@ namespace shapeedit {
 	bool SetFairing (json &p, double cylinder, double nose);
 	/// A plate's width, thickness and length [m]
 	bool SetPlateSize (json &p, double w, double t, double l);
+
+	/// [4.3 fix1] A control surface dragged out of the trailing edge: spanning s0 .. s1, chordFrac deep (kept as
+	/// DragControl keeps one; refused where it would meet another)
+	bool AddControl (json &p, double s0, double s1, double chordFrac);
+
+	// ---- [4.3 fix1] a grip of the other kinds dragged: the parameter it sets, snapped in its own unit -------------
+
+	enum KindGrip { KG_DIHEDRAL, KG_THICK, KG_CTRL_FROM, KG_CTRL_TO, KG_CTRL_DEPTH, KG_CTRL_NEW, KG_PROFILE, KG_FAIR_CYL, KG_FAIR_NOSE, KG_PLATE };
+	using P3 = std::array<double, 3>;
+	struct GripMove {
+		int grip = 0;      // KindGrip
+		int idx = 0;       // its control surface, profile point, panel (dihedral); a plate's: the pane (0 Side, 1 Top, 2 Front)
+		int sec = 0;       // the selected panel (a wing's thickness: at its tip)
+		P3 g0{}, g1{};     // the grip where the drag began and where the mouse has it now (the part's frame; a wing's
+		                   // thickness: (along the chord, up) of its airfoil; a new control surface: g0 where it was pressed)
+		bool snap = true;  // the grid: lengths by 0.1 m (moves), a thickness by 1 % of the chord, dihedral by 0.5 deg, a
+		                   // control surface's depth and ends by 1 %, a plate's thickness by 1 cm
+	};
+	/// The grip's parameter set from the move (p: the parameters as the drag began; said: what the ruler reads). False:
+	/// not a shape the generator makes (p as it was)
+	bool DragGrip (json &p, const std::string &kind, const GripMove &m, std::string *said = nullptr);
 
 } // namespace shapeedit
 } // namespace creator

@@ -455,7 +455,7 @@ namespace in {
 			if (p == SECTION) return h == H_SIDE || h == H_TOP || h == H_BOTTOM || h == H_CORNER || h == H_RAISE;
 			return false;
 		}
-		if (kind == "panel") return p == TOP && (h == H_TIP_LE || h == H_TIP_TE || h == H_ROOT_TE);
+		if (kind == "panel") return p == FacePane () && (h == H_TIP_LE || h == H_TIP_TE || h == H_ROOT_TE); // ([fix1] was Top)
 		return false;
 	}
 
@@ -494,6 +494,7 @@ namespace in {
 			dl->AddCircleFilled (g.at, ui::Px (hot || near ? 7 : 5.5f), ui::Col32 (ui::ACCENT), 16);
 			dl->AddCircle (g.at, ui::Px (hot || near ? 9 : 7.5f), ui::Col32 (ui::WINDOW, 0.9f), 16, 1.5f);
 			uianchor::Set ((std::string ("shape.handle.") + NAMES[p] + "." + HANDLE_NAMES[h]).c_str (), g.at.x, g.at.y);
+			if (kind == "panel") uianchor::Set ((std::string ("shape.handle.face.") + HANDLE_NAMES[h]).c_str (), g.at.x, g.at.y); // ([fix1] tests: wherever it is face-on)
 			if (near) {
 				static const char *what[H_COUNT] = { "width", "height above", "height below", "round to square", "station along the spine", "raise", "span and sweep (Shift: one)", "tip chord", "root chord" };
 				Label (dl, ImVec2 (g.at.x + ui::Px (14), g.at.y - ui::Px (8)), ui::Col32 (ui::TEXT), what[h]);

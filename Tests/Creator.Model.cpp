@@ -1067,3 +1067,81 @@ TEST_CASE ("[r19] a neighbour's edit through Apply's route keeps a split section
 	shapeedit::Touched (committed, Q3);
 	CHECK_FALSE (Q3["sections"][2].contains ("onSkin"));
 }
+
+// [4.3 fix1] grips snap in their own units; a control surface dragged out of the trailing edge
+
+TEST_CASE ("[r19] the other kinds' grips snap in their own units", "[shapeops19]")
+{
+	using shapeedit::GripMove;
+	// a stock wing (tip chord 1.6 m, 10 %): its thickness grip up by 23 % - 12 % of the chord (the metre grid made it 22.5 %)
+	sjson W = sjson{ { "rootChord", 5.0 }, { "panels", sjson::array ({ { { "span", 4.5 }, { "tipChord", 1.6 }, { "sweep", 35 }, { "dihedral", 3 } } }) }, { "thickness", 0.10 },
+		{ "controls", sjson::array ({ { { "from", 0.2 }, { "to", 0.85 }, { "chord", 0.25 } } }) } };
+	double yt = 0, xt = 0;
+	for (const auto &v : shapeedit::Airfoil (W, 1.6)) if (v[1] > yt) yt = v[1], xt = v[0];
+	GripMove m;
+	m.grip = shapeedit::KG_THICK, m.sec = 0, m.g0 = { xt, yt, 0 }, m.g1 = { xt, yt * 1.23, 0 };
+	sjson T = W;
+	REQUIRE (shapeedit::DragGrip (T, "panel", m));
+	CHECK_THAT (T["thickness"].get<double> (), WithinAbs (0.12, 1e-9));
+	m.snap = false;
+	T = W;
+	REQUIRE (shapeedit::DragGrip (T, "panel", m));
+	CHECK_THAT (T["thickness"].get<double> (), WithinAbs (0.123, 1e-3));
+	// dihedral by 0.5 deg: a tip raised for 5.3 deg - 5.5
+	auto st = shapeedit::PanelStations (W);
+	GripMove d;
+	d.grip = shapeedit::KG_DIHEDRAL, d.idx = 0, d.g0 = { st[1].x, st[1].y, st[1].zle };
+	d.g1 = { st[1].x, 4.5 * std::tan (5.3 * 3.14159265358979 / 180), st[1].zle };
+	T = W;
+	REQUIRE (shapeedit::DragGrip (T, "panel", d));
+	CHECK_THAT (T["panels"][0]["dihedral"].get<double> (), WithinAbs (5.5, 1e-9));
+	// a control surface's depth by 1 %: dragged to 30.4 % - 30 %
+	double x, zle, c, y;
+	REQUIRE (shapeedit::SpanStation (W, 0.525, x, zle, c, y));
+	GripMove cd;
+	cd.grip = shapeedit::KG_CTRL_DEPTH, cd.idx = 0, cd.g0 = { x, y, zle - c * 0.75 }, cd.g1 = { x, y, zle - c * (1 - 0.304) };
+	T = W;
+	REQUIRE (shapeedit::DragGrip (T, "panel", cd));
+	CHECK_THAT (T["controls"][0]["chord"].get<double> (), WithinAbs (0.30, 1e-9));
+	// a 0.1 m deck plate: its corner in Side up to 0.123 m - 0.12 m (the metre grid made it 0.2 m); its length by the metre grid
+	sjson P{ { "size", sjson::array ({ 1.0, 0.1, 2.0 }) } };
+	GripMove pm;
+	pm.grip = shapeedit::KG_PLATE, pm.idx = 0, pm.g0 = { 0, 0.1, 1.0 }, pm.g1 = { 0, 0.123, 1.04 };
+	REQUIRE (shapeedit::DragGrip (P, "plate", pm));
+	CHECK_THAT (P["size"][1].get<double> (), WithinAbs (0.12, 1e-9));
+	CHECK_THAT (P["size"][2].get<double> (), WithinAbs (2.0, 1e-9));
+	// a revolution's top by the metre grid: moved 0.26 m - 0.3 m
+	sjson C{ { "profile", "cone" }, { "diameter", 2.0 }, { "top", 0.6 }, { "length", 3.0 } };
+	GripMove rm;
+	rm.grip = shapeedit::KG_PROFILE, rm.idx = 1, rm.g0 = { 0, 0.3, 3.0 }, rm.g1 = { 0, 0.3, 3.26 };
+	REQUIRE (shapeedit::DragGrip (C, "revolution", rm));
+	CHECK_THAT (C["length"].get<double> (), WithinAbs (3.3, 1e-9));
+}
+
+TEST_CASE ("[r19] a control surface dragged out of the trailing edge", "[shapeops19]")
+{
+	sjson W = sjson{ { "rootChord", 5.0 }, { "panels", sjson::array ({ { { "span", 4.5 }, { "tipChord", 1.6 }, { "sweep", 35 } } }) }, { "thickness", 0.10 },
+		{ "controls", sjson::array ({ { { "from", 0.2 }, { "to", 0.85 }, { "chord", 0.25 } } }) } };
+	// the op: a second surface inboard of the first; one that would meet it is refused
+	sjson A = W;
+	REQUIRE (shapeedit::AddControl (A, 0.15, 0.02, 0.3));
+	REQUIRE (A["controls"].size () == 2);
+	CHECK (A["controls"][1]["from"].get<double> () == 0.02);
+	CHECK (A["controls"][1]["to"].get<double> () == 0.15);
+	CHECK (A["controls"][1]["chord"].get<double> () == 0.3);
+	sjson B = W;
+	CHECK_FALSE (shapeedit::AddControl (B, 0.1, 0.5, 0.3));
+	CHECK (B == W);
+	// the grip: pressed on the trailing edge at 2 % of the span, dragged out along it to 16 % and 30 % of the chord in
+	double x0, z0, c0, y0, x1, z1, c1, y1;
+	REQUIRE (shapeedit::SpanStation (W, 0.02, x0, z0, c0, y0));
+	REQUIRE (shapeedit::SpanStation (W, 0.16, x1, z1, c1, y1));
+	shapeedit::GripMove m;
+	m.grip = shapeedit::KG_CTRL_NEW, m.g0 = { x0, y0, z0 - c0 }, m.g1 = { x1, y1, z1 - c1 + 0.303 * c1 };
+	sjson G = W;
+	REQUIRE (shapeedit::DragGrip (G, "panel", m));
+	REQUIRE (G["controls"].size () == 2);
+	CHECK_THAT (G["controls"][1]["from"].get<double> (), WithinAbs (0.02, 0.011));
+	CHECK_THAT (G["controls"][1]["to"].get<double> (), WithinAbs (0.16, 0.011));
+	CHECK_THAT (G["controls"][1]["chord"].get<double> (), WithinAbs (0.30, 0.011));
+}
