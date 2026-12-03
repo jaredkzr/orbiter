@@ -297,3 +297,19 @@ beacon, position lamp).
   before a lane hands back or lands. While iterating, build the one type
   and run `part_check.py` on it. What is committed is always the CPU's
   build, and `verify` always uses the CPU.
+
+## Flush engines (design 19, task 7.1)
+
+Builders: `parts/hover_grille.py` (a single round, slightly recessed exit in a thin ring: the game draws a hover plume
+as one round plume as wide as the thruster's radius, so the exit has that radius) and `parts/retro_port.py` (a low round
+blister blended into the skin, one visor hinged on its crown, modelled open).
+
+- **One sheet, `flush`** (2048): a quarter per part and look (`hover_grille.REGIONS`, `hover_grille.bake`): no edit
+  to proplib's table.
+- **Size s is size m scaled after the bake** (`SCALE`): the same zones in the same order give the same atlas and
+  texels; the scale is applied to the drawn meshes once the bake is done, and the empties and hulls are given in
+  scaled numbers. Only zones (no shared tiling material: its texel density would change).
+- **Thin shells** (the visor, 8 mm): wind every face to an explicit direction (`recalc_face_normals` turned a closed
+  shell inward), and bake with a small cage (extrusion 4 mm, ray 7 to 8 mm), or the bake reads the opposite face.
+- **Nothing at the mount plane:** a recess's floor stays 6 mm above y = 0, or it z-fights with the host's skin.
+

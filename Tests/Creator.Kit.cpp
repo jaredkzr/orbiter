@@ -2669,3 +2669,86 @@ TEST_CASE ("[r19] a hover or retro engine is not its family's reference size", "
 	CHECK_THAT (thrust ("Test/hoverfam"), WithinAbs (110000, 1));
 	CHECK_THAT (thrust ("Test/engine_fusion"), WithinAbs (160000, 1));
 }
+
+TEST_CASE ("[r19] the flush hover grille and retro port are kit engines", "[r19]")
+{
+	const kit::Catalogue &c = Cat ();
+	auto thrustersOf = [](const json &e, const char *group, Vec3 dir) {
+		REQUIRE (e.contains ("thrusters"));
+		REQUIRE (!e["thrusters"].empty ());
+		for (const json &t : e["thrusters"]) {
+			CHECK (t.value ("group", std::string ()) == group);
+			for (int i = 0; i < 3; i++) CHECK_THAT (t["dir"][i].get<double> (), WithinAbs (dir[i], 1e-6));
+		}
+	};
+	// the hover grille: surface mounted, thrust into the host (exhaust along +y, away from it), sizes m (a DG's) and s,
+	// one look per family: fusion (Future) and hydrogen (Real)
+	const kit::Type *h = c.Find ("Stock/hover_grille");
+	REQUIRE (h);
+	CHECK (h->category == "Engines");
+	CHECK (h->surface == "attach");
+	CHECK (h->data["makes"]["thruster"].value ("group", std::string ()) == "hover");
+	std::vector<std::string> sz;
+	for (const kit::Size &s : h->sizes) sz.push_back (s.id);
+	CHECK (sz == std::vector<std::string>{ "m", "s" });
+	REQUIRE (h->looks.size () == 2);
+	CHECK (h->looks[0].first == "fusion");
+	CHECK (h->looks[1].first == "hydrogen");
+	for (const std::string &s : sz)
+		for (const char *look : { "fusion", "hydrogen" }) {
+			INFO (s << " " << look);
+			json e = c.Entry (*h, s, look);
+			CHECK (e.value ("family", std::string ()) == look);
+			CHECK (c.Family (*h, e).value ("propellant", std::string ()) == look);
+			CHECK (e.value ("thrust", 0.0) > 0);
+			thrustersOf (e, "hover", Vec3{ 0, -1, 0 });
+		}
+	CHECK (c.Entry (*h, "m", "fusion")["thrust"].get<double> () > c.Entry (*h, "s", "fusion")["thrust"].get<double> ());
+
+	// the retro port: surface mounted on a side, thrust aft (exhaust forward); doors that open, on a key
+	const kit::Type *r = c.Find ("Stock/retro_port");
+	REQUIRE (r);
+	CHECK (r->category == "Engines");
+	CHECK (r->surface == "attach");
+	const json &mk = r->data["makes"];
+	CHECK (mk["thruster"].value ("group", std::string ()) == "retro");
+	CHECK (mk["animation"].value ("id", std::string ()) == "doors");
+	CHECK (mk["action"].value ("label", std::string ()) == "Retro doors");
+	CHECK (!mk["action"].value ("key", std::string ()).empty ());
+	CHECK (mk["action"]["do"].value ("toggle", std::string ()) == "doors");
+	REQUIRE (r->looks.size () == 2);
+	// (rework 1, U14: a small size at about a third of the standard's thrust)
+	std::vector<std::string> rz;
+	for (const kit::Size &s : r->sizes) rz.push_back (s.id);
+	CHECK (rz == std::vector<std::string>{ "m", "s" });
+	if (rz.size () == 2) CHECK_THAT (c.Entry (*r, "s", "fusion")["thrust"].get<double> () / c.Entry (*r, "m", "fusion")["thrust"].get<double> (), WithinAbs (1.0 / 3, 0.05));
+	for (const kit::Size &s : r->sizes)
+		for (const char *look : { "fusion", "hydrogen" }) {
+			INFO (s.id << " " << look);
+			json e = c.Entry (*r, s.id, look);
+			CHECK (e.value ("family", std::string ()) == look);
+			thrustersOf (e, "retro", Vec3{ 0, 0, -1 });
+			REQUIRE (e.contains ("animations"));
+			CHECK (e["animations"][0].value ("id", std::string ()) == "doors");
+		}
+	// task 7.1 step 5: on a Future ship (calc::Apply through Rewire) the DG's numbers, within 1 %: the m grille 110 kN,
+	// the s grille 36 kN, the m retro port 34 kN
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &ci = Installed19 ();
+	auto future = [&](const char *type, const char *size) {
+		vdef::VesselDef d;
+		d.className = "FlushFuture";
+		kit::Attach a;
+		std::string err;
+		INFO (type << " " << size << ": " << err);
+		REQUIRE (kit::AddPart (d, ci, { type, size, "fusion", "engine" }, a, &err) == "engine");
+		tech::Set (d, tech::FUTURE);
+		kit::Rewire (d, ci);
+		calc::Apply (d, ci);
+		for (const vdef::Thruster &th : d.thrusters) if (th.extra.value ("from", json ()) == "engine") return th.thrust;
+		return 0.0;
+	};
+	CHECK_THAT (future ("Stock/hover_grille", "m"), Catch::Matchers::WithinRel (110000.0, 0.01));
+	CHECK_THAT (future ("Stock/hover_grille", "s"), Catch::Matchers::WithinRel (36000.0, 0.01));
+	CHECK_THAT (future ("Stock/retro_port", "m"), Catch::Matchers::WithinRel (34000.0, 0.01));
+}

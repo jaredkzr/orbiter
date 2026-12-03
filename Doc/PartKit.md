@@ -413,7 +413,7 @@ Rewire) instead of copied from the kit:
 
 | number | rule |
 |---|---|
-| an engine's thrust | the profile family's thrust x (the kit thrust of this size / the kit thrust of the family's reference size: of all the family's engine sizes, the one nearest the profile's thrust), so sizes keep their ratios |
+| an engine's thrust | the profile family's thrust x (the kit thrust of this size / the kit thrust of the family's reference size: of all the family's **main** engine sizes, the one nearest the profile's thrust; hover and retro engines scale by it but are never it), so sizes keep their ratios. The family is the size entry's (a family per look) else the type's |
 | a solid's thrust | propellant x Isp (vacuum, the profile's) x g0 / the size's burn time |
 | an engine's mass | its thrust / (twr x g0): the profile's twr, else kit.json's (a solid has none: its kit mass) |
 | a tank's capacity | inside volume x fill x density (kit.json `propellants`), to the kg: the fill is a part type's own, else 0.95; a shape's inside tank keeps its own fill, else its 0.85 default, at every level (so an untouched shape tank holds the same at Legacy, Real and Future); a solid's volume x 0.9 x 1750 (the RCS store is the kit's) |
@@ -529,3 +529,15 @@ rectangle's width. The panel hangs below the view `pilot` and carries
 which every ship has: the MFDs, the attitude ball, altitude, vertical
 speed, delta-v, the orbit, the main engines, the autopilot modes and the
 RCS mode. The pod, the lander cabin and the cockpit nose all name it.
+
+## Flush engines: hover grille and retro port (design 19, task 7.1) [r19]
+
+- `hover_grille` and `retro_port` are surface-attach engines (`makes.thruster.group` `hover` and `retro`). Each has two
+  looks that are engine **families**: `fusion` (the default; fictional, Future) and `hydrogen` (Real). The family is
+  given per look: the size entries carry `family`, `mass` and `massRule` per look (`perLook`), and the catalogue,
+  `tech::Family`, `tech::FamilyName`, `tech::Fictional` and Calc read the look's.
+- The retro port's `doors` animation (one component, `visor`) starts shut; the action `retro_doors` ("Retro doors",
+  key `O`) toggles it. The format has no gate tying a thruster to an animation: the port fires with its visor shut.
+- Kit thrusts are set so that a Future ship gets the delta-glider's: hover m 137.5 kN, s 45 kN; retro m 42.5 kN,
+  s 13.75 kN (x 160 / 200 on Future: 110, 36, 34 and 11 kN).
+
