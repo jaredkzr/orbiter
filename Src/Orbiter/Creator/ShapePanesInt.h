@@ -27,6 +27,7 @@ namespace in {
 	struct State {
 		ImVec4 rect[COUNT]{};          // the panes' frames (x0, y0, x1, y1), headers included
 		ImVec4 numbers{}, preview{};
+		ImVec4 guide{};                // [r19] the guide's one line, under the numbers column (empty: none)
 		Ortho o[COUNT];
 		bool sectionShared = false;    // Section joined to the shared scale
 		bool fitted = false;           // fitted since Shape mode was entered

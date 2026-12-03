@@ -10,6 +10,7 @@
 
 #include "Build.h"
 #include "ShapeEdit.h" // [shape-edit]
+#include "GuideModel.h" // [r19] (a spaceplane)
 #include "KitSession.h"
 #include "Viewport.h"
 #include "Vessel.h"
@@ -666,6 +667,8 @@ void Opened ()
 	bool kitShip = h.doc.def.parts.empty ();
 	for (const vdef::Part &p : h.doc.def.parts) if (kit::IsKitPart (h.doc.def, p.id)) kitShip = true;
 	if (kitShip && stages::GetBench () != stages::STAGES) stages::SetBench (stages::BUILD);
+	// [r19] a spaceplane opens on the bin's Airframe group (design 19, 7.6; Guided: the guide's group follows it)
+	if (guide::Spaceplane (h.doc.def)) s.binOpen = true, s.tab = 0, s.category = "Airframe";
 }
 
 void BeforeCommit ()
@@ -788,7 +791,10 @@ void Draw (const stages::Layout &l)
 		if (sz > 0 && s.frame == 0 && s.framedSize <= 0) s.frame = 3;
 		if (s.frame == 1) s.framedSize = sz;
 	}
-	if (s.frame > 0 && !H().respawn && --s.frame == 0) { if (H().env != ORBIT) SetCameraUpright (true); else FrameShip (); } // (upright: it frames the ship too)
+	if (s.frame > 0 && !H().respawn && --s.frame == 0) { // (upright: it frames the ship too)
+		// [r19] (task 8.1 fix 1) a spaceplane, level on its belly from its first part: framed in its own axes
+		if (H().env != ORBIT) SetCameraUpright (!guide::Spaceplane (H().doc.def)); else FrameShip ();
+	}
 	DrawViewMarks (l);
 	void DrawPanels (const stages::Layout &l); // (BuildUI.cpp)
 	DrawPanels (l);

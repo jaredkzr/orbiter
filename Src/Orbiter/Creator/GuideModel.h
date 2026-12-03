@@ -30,6 +30,9 @@ namespace guide {
 		double twr = 0;          // the main engines' thrust to weight at lift-off (0: not known)
 		int flights = 0;         // test flights flown
 		bool staged = false;     // a stack or a sequence (or a decoupler)
+		int versions = 0;        // [r19] the definitions flown: the flights' distinct hashes (a spaceplane's "again": a second, edited)
+		int balanced = -1;       // [r19] partsaero::Check's margin at 5 % or more, as the Checks list has it (with the parts' solids):
+		                         //   1 yes, 0 no; -1 not known (worked out here from the definition alone)
 	};
 
 	struct Step {
@@ -46,8 +49,19 @@ namespace guide {
 	/// The step to do now (-1: all done or skipped): [impl18] an optional step is passed once the ship has
 	/// flown (the "fly" step after it met)
 	int Current (const std::vector<Step> &steps);
-	/// The guide's name for this ship ("Building from parts", "A ship from a mesh")
+	/// The guide's name for this ship ("Building from parts", "A ship from a mesh", "Building a spaceplane")
 	std::string Title (const vdef::VesselDef &def, const kit::Catalogue *cat);
+
+	// ---- [r19] a spaceplane (design 19, 7.6) ------------------------------------
+	// "New ship" asks Spaceplane or Rocket; a spaceplane is kept with the ship as the editor's key
+	// creator.kind "spaceplane" (a rocket has none: every ship made before it is one). Its steps, in order:
+	// plane.fuselage (a loft with a cabin), plane.wings (a wing panel and its mirror twin), plane.tail (a
+	// tail panel), plane.engines (a main engine with a tank, or a member's: a crossfeed), plane.gear (three
+	// touchdown points from gear parts), plane.balance (Facts::balanced), plane.fly (a flight), plane.again
+	// (a second definition flown: Facts::versions)
+
+	bool Spaceplane (const vdef::VesselDef &def);
+	void SetSpaceplane (vdef::VesselDef &def, bool plane = true);
 
 	// ---- kept with the ship (meta.guide: {"skipped": [ids], "hidden": true}) --
 

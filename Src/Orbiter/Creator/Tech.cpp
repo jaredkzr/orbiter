@@ -42,6 +42,24 @@ void Set (vdef::VesselDef &def, Level level)
 	def.extra["creator"]["tech"] = Key (level);
 }
 
+bool Spaceplane (const vdef::VesselDef &def) // [r19] (task 8.1)
+{
+	auto it = def.extra.find ("creator");
+	return it != def.extra.end () && it->is_object () && it->value ("kind", std::string ()) == "spaceplane";
+}
+
+void SetSpaceplane (vdef::VesselDef &def, bool plane)
+{
+	if (plane) {
+		if (!def.extra.contains ("creator") || !def.extra["creator"].is_object ()) def.extra["creator"] = json::object ();
+		def.extra["creator"]["kind"] = "spaceplane";
+		return;
+	}
+	if (!def.extra.contains ("creator") || !def.extra["creator"].is_object ()) return;
+	def.extra["creator"].erase ("kind");
+	if (def.extra["creator"].empty ()) def.extra.erase ("creator");
+}
+
 const char *Key (Level level) { return level == REAL ? "real" : level == FUTURE ? "future" : ""; }
 const char *Name (Level level) { return level == REAL ? "Real" : level == FUTURE ? "Future" : "Legacy"; }
 

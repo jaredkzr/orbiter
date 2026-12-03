@@ -2,7 +2,8 @@
 # on a Real ship pinned. A new ship from parts on the pad: pod, tank, engine.
 # - the inspector pinned open, nothing selected: the ship card shows the tech-level row (build.tech); a part
 #   selected: its card has none;
-# - Real chosen there (asked, Recalculate);
+# - Real chosen there (asked, Recalculate): [r19] (task 8.1) the ship made on Future in New ship (a new rocket is Real
+#   already: nothing to ask);
 # - the engine's mass typed (build.field.mass, Full): the ship's empty mass grows by it, the field pinned (its
 #   "back to calculated" button shown); a rewire later (a size step of the tank) keeps it.
 timeout 120
@@ -10,6 +11,9 @@ waitfor @creator.new
 click @creator.new
 waitfor @creator.new.from.parts
 click @creator.new.from.parts
+wait 3
+waitfor @creator.new.tech.future
+click @creator.new.tech.future
 wait 3
 click @creator.new.class
 keydown Left Ctrl

@@ -19,6 +19,9 @@
 #include "UiTheme.h"
 #include "UiAnchor.h"
 #include "IconsLucide.h"
+#include "ShapeEdit.h" // [r19] (Shape mode's part: the one-line guide's step held while it is shaped)
+#include "ShapePanes.h" // [r19] (its place)
+#include <set>
 #include "imgui_internal.h"
 #include <cfloat>
 
@@ -30,8 +33,12 @@ namespace {
 		bool collapsed = true;   // Build, Systems: the card folded to its line ([layout19] at first: one line, design 19, 6.1)
 		bool expanded = false;   // elsewhere: the line opened to the card
 		int flights = 0;
+		int versions = 0;        // [r19] (the definitions flown: the flights' distinct hashes)
 		double flightsAt = -1;   // (the flights counted then: once a second)
 		std::string flightsOf;
+		std::string shapeStep, shapeOf; // [r19] Shape mode's one line: the step held while a part is shaped (shapeOf: the
+		                                //   ship's definition and the part); cleared whenever the line is not drawn
+		void ReleaseShapeStep () { shapeStep.clear (), shapeOf.clear (); }
 	};
 	State &S () { static State s; return s; }
 
@@ -47,7 +54,11 @@ namespace {
 		double t = ImGui::GetTime ();
 		std::string dir = flightlog::FlightsDir (H().doc.Dir ());
 		if (s.flightsOf != dir || t - s.flightsAt > 1.0) {
-			s.flights = (int)flights::List (dir).size ();
+			std::vector<flights::Row> rows = flights::List (dir);
+			s.flights = (int)rows.size ();
+			std::set<std::string> hashes; // [r19]
+			for (const flights::Row &r : rows) if (!r.hash.empty ()) hashes.insert (r.hash);
+			s.versions = (int)hashes.size ();
 			s.flightsAt = t;
 			s.flightsOf = dir;
 		}
@@ -93,6 +104,8 @@ std::vector<guide::Step> Steps ()
 	const Figures &fg = H().fig;
 	if (fg.hasMain) f.twr = fg.twrMain;
 	f.flights = Flights ();
+	f.versions = S ().versions; // [r19] (counted with the flights)
+	f.balanced = H().balanced; // [r19] (Changed: the checks' margin)
 	f.staged = stages::Staged ();
 	return guide::Steps (H().doc.def, &kit::Installed (), f);
 }
@@ -136,7 +149,16 @@ void ChecksLine ()
 	ImGui::SameLine ();
 }
 
-namespace { float stripH = 0, usedH = 0; } // [layout19] (this frame's)
+namespace {
+	float stripH = 0, usedH = 0; // [layout19] (this frame's)
+	// (for the input tests: the step to do now, when it changes)
+	void LogStep (const std::vector<guide::Step> &steps, int cur)
+	{
+		static std::string last;
+		std::string now = cur >= 0 ? steps[cur].id : std::string ("done");
+		if (now != last) { oapiWriteLogV ("Creator: guide step %s", now.c_str ()); last = now; }
+	}
+}
 float StripHeight () { return stripH; }
 float Height () { return usedH; }
 
@@ -144,15 +166,12 @@ void Draw (const stages::Layout &l)
 {
 	Hangar &h = H();
 	stripH = usedH = 0; // [layout19]
+	S ().ReleaseShapeStep (); // [r19] fix1 (out of Shape mode: the next visit holds the step to do then)
 	if (stages::Full () || guide::Hidden (h.doc.def)) return;
 	State &s = S ();
 	std::vector<guide::Step> steps = Steps ();
 	int cur = guide::Current (steps);
-	{ // (for the input tests: the step to do now, when it changes)
-		static std::string last;
-		std::string now = cur >= 0 ? steps[cur].id : std::string ("done");
-		if (now != last) { oapiWriteLogV ("Creator: guide step %s", now.c_str ()); last = now; }
-	}
+	LogStep (steps, cur);
 	int bench = stages::GetBench ();
 	bool home = bench == guide::BUILD || bench == guide::SYSTEMS;
 	bool full = home ? !s.collapsed : s.expanded;
@@ -257,6 +276,69 @@ void Draw (const stages::Layout &l)
 	uianchor::SetItem ("guide.fold");
 	ImGui::PopTextWrapPos ();
 	ImGui::EndGroup ();
+	ImGui::End ();
+}
+
+float ShapeLineHeight ()
+{
+	return stages::Full () || guide::Hidden (H().doc.def) ? 0.0f : ui::Px (40);
+}
+
+void DrawShapeLine ()
+{
+	stripH = usedH = 0;
+	State &s = S ();
+	if (ShapeLineHeight () <= 0 || !shapeedit::Active ()) { s.ReleaseShapeStep (); return; } // [r19] fix1 (not drawn: nothing held)
+	std::vector<guide::Step> steps = Steps ();
+	int cur = guide::Current (steps);
+	LogStep (steps, cur);
+	// the step held: the one to do as this visit to Shape mode on this part began (a step shaping finishes shows its
+	// tick here, not the next one's title); another part, another ship, a new visit or the step gone (skipped) takes
+	// the one to do now
+	const std::string part = H().doc.path + "#" + shapeedit::S ().part;
+	const guide::Step *st = nullptr;
+	if (s.shapeOf == part) for (const guide::Step &x : steps) if (x.id == s.shapeStep && !x.skipped) st = &x;
+	if (!st) {
+		s.shapeOf = part;
+		s.shapeStep = cur >= 0 ? steps[cur].id : std::string ();
+		st = cur >= 0 ? &steps[cur] : nullptr;
+	}
+	int n = 0;
+	for (size_t i = 0; i < steps.size (); i++) if (st && &steps[i] == st) n = (int)i + 1;
+	ImVec4 r = panes::ShapeGuideRect ();
+	ImVec2 p0 (r.x, r.y), sz (r.z - r.x, r.w - r.y);
+	if (sz.x <= 0 || sz.y <= 0) return;
+	if (!BeginCard ("##guideshape", p0, sz)) { ImGui::End (); return; }
+	ImDrawList *dl = ImGui::GetWindowDrawList ();
+	const ui::Fonts &f = ui::GetFonts ();
+	float cy = p0.y + sz.y * 0.5f, tx = p0.x + ui::Px (14), x1 = p0.x + sz.x - ui::Px (14);
+	bool done = st ? st->done : true;
+	// the tick (or the step's dot) at the right; the compass, "n/N" and the title at the left, cut to the line
+	const char *tick = done ? ICON_LC_CIRCLE_CHECK : ICON_LC_CIRCLE_DOT;
+	ui::PushFont (f.medium, ui::SIZE_BODY);
+	float tw = ImGui::CalcTextSize (tick).x;
+	dl->AddText (ImVec2(x1 - tw, cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (done ? ui::SUCCESS : ui::ACCENT), tick);
+	if (done) uianchor::Set ("guide.shapeline.done", x1 - tw * 0.5f, cy);
+	dl->AddText (ImVec2(tx, cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (ui::ACCENT), ICON_LC_COMPASS);
+	tx += ImGui::CalcTextSize (ICON_LC_COMPASS).x + ui::Px (8);
+	ui::PopFont ();
+	x1 -= tw + ui::Px (10);
+	dl->PushClipRect (ImVec2(p0.x, p0.y), ImVec2(x1, p0.y + sz.y), true);
+	if (st) {
+		ui::PushFont (f.medium, ui::SIZE_SMALL - 1);
+		std::string k = std::to_string (n) + "/" + std::to_string (steps.size ());
+		dl->AddText (ImVec2(tx, cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (ui::TEXT_DIM), k.c_str ());
+		tx += ImGui::CalcTextSize (k.c_str ()).x + ui::Px (8);
+		ui::PopFont ();
+	}
+	ui::PushFont (f.strong, ui::SIZE_SMALL);
+	std::string t = st ? st->title : std::string ("Guide: all done");
+	dl->AddText (ImVec2(tx, cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (done ? ui::TEXT_DIM : ui::TEXT), t.c_str ());
+	ui::PopFont ();
+	dl->PopClipRect ();
+	uianchor::Set ("guide.shapeline", p0.x + sz.x * 0.4f, cy);
+	if (st) uianchor::Set (("guide.shapeline." + st->id).c_str (), p0.x + sz.x * 0.4f, cy);
+	if (ImGui::IsWindowHovered () && st) ImGui::SetTooltip ("%s", st->text.c_str ()); // (the step's words: the card's, in Assemble)
 	ImGui::End ();
 }
 

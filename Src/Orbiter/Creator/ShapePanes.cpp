@@ -923,9 +923,10 @@ bool SectionShared () { return T().sectionShared; }
 const Ortho &Of (Pane p) { static Ortho none; return p >= 0 && p < COUNT ? T().o[p] : none; }
 ImVec4 NumbersRect () { return T().numbers; }
 ImVec4 PreviewRect () { return T().preview; }
+ImVec4 ShapeGuideRect () { return T().guide; } // [r19]
 int Drawn () { return T().drawnFrame >= ImGui::GetFrameCount () - 1 ? T().drawn : 0; }
 
-void Layout (const ImVec2 &ds, float top, float m)
+void Layout (const ImVec2 &ds, float top, float m, float guide)
 {
 	State &t = T();
 	float gap = ui::Px (8), nw = ui::Px (340);
@@ -955,6 +956,11 @@ void Layout (const ImVec2 &ds, float top, float m)
 	float ph = std::min (ui::Px (250), (y1 - y0) * 0.3f);
 	t.preview = ImVec4 (xr0, y1 - ph, ds.x - m, y1);
 	t.numbers = ImVec4 (xr0, y0n, ds.x - m, y1 - ph - gap);
+	t.guide = ImVec4 (); // [r19] the guide's line: the numbers column's foot, made way for
+	if (guide > 0) {
+		t.guide = ImVec4 (xr0, y1 - ph - gap - guide, ds.x - m, y1 - ph - gap);
+		t.numbers.w -= guide + gap;
+	}
 }
 
 Pane At (const ImVec2 &mp)

@@ -3,6 +3,8 @@
 
 #include "CreatorPage.h"
 #include "Creator/Hangar.h"
+#include "Creator/Tech.h" // [r19]
+#include "Creator/GuideModel.h" // [r19] (a spaceplane: guide::SetSpaceplane)
 #include "Orbiter.h"
 #include "GraphicsAPI.h"
 #include "GenericVessel.h"
@@ -167,6 +169,7 @@ void CreatorPage::DrawList (Result &res)
 	float hw = (ImGui::GetContentRegionAvail ().x - ImGui::GetStyle ().ItemSpacing.x) * 0.5f;
 	if (ui::PrimaryButton (ICON_LC_BLOCKS "  New ship from parts", ImVec2(hw, bh))) {
 		newShip = true, newFrom = 0;
+		newKind = 1, newTech = 0, techAuto = true; // [r19] (a rocket on Real tech, until picked)
 		newError.clear ();
 		titleAuto = true;
 	}
@@ -488,6 +491,8 @@ bool CreatorPage::CreateShip (std::string &err)
 		vdef::VesselDef d;
 		d.className = cls;
 		d.meta.title = title[0] ? title : cls;
+		creator::tech::Set (d, newTech == 1 ? creator::tech::FUTURE : creator::tech::REAL); // [r19] (design 19, 9: chosen at New ship)
+		if (newKind == 0) creator::guide::SetSpaceplane (d); // [r19] (design 19, 7.6: the spaceplane's guide, Airframe bin, runway start)
 		if (!vdef::WriteFile (dir + "/vessel.def", d)) { err = "Cannot write " + dir + "/vessel.def"; return false; }
 		return true;
 	}
@@ -574,10 +579,55 @@ void CreatorPage::DrawNewShip (Result &res)
 		ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
 		uianchor::Set ("creator.new.from.parts", a.x + (b.x - a.x) * 0.25f, (a.y + b.y) * 0.5f);
 		uianchor::Set ("creator.new.from.mesh", a.x + (b.x - a.x) * 0.75f, (a.y + b.y) * 0.5f);
-		if (newFrom == 0 && !className[0]) snprintf (className, sizeof(className), "MyRocket");
+		if (newFrom == 0 && !className[0]) snprintf (className, sizeof(className), "%s", newKind == 0 ? "MySpaceplane" : "MyRocket");
 	}
 	ui::TextDim (newFrom == 0 ? "Snap parts from the kit together in the hangar's Build workbench: they wire themselves up."
 		: "Bring one mesh, then mark it up in the hangar: engines, tanks, gear, docks.");
+
+	if (newFrom == 0) { // [r19] design 19, 7.6 and 9: a spaceplane or a rocket, and the tech level (tests: creator.new.spaceplane / rocket,
+		// creator.new.tech.real / future)
+		ui::SectionHeader ("1   Ship");
+		float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+		ImGui::BeginGroup ();
+		FieldLabel ("What it is");
+		static const char *kinds[] = { ICON_LC_PLANE_TAKEOFF "  Spaceplane", ICON_LC_ROCKET "  Rocket" };
+		int was = newKind;
+		ImGui::BeginChild ("##ckindc", ImVec2(half, ImGui::GetFrameHeight ()), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+		ui::Segmented ("##ckind", kinds, 2, &newKind);
+		ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
+		ImGui::EndChild ();
+		uianchor::Set ("creator.new.spaceplane", a.x + (b.x - a.x) * 0.25f, (a.y + b.y) * 0.5f);
+		uianchor::Set ("creator.new.rocket", a.x + (b.x - a.x) * 0.75f, (a.y + b.y) * 0.5f);
+		ImGui::EndGroup ();
+		if (newKind != was) {
+			if (techAuto) newTech = newKind == 0 ? 1 : 0; // (a spaceplane on Future: the DG reaches orbit; a rocket on Real)
+			// (the default name follows the kind until it is typed)
+			const char *from = was == 0 ? "MySpaceplane" : "MyRocket", *to = newKind == 0 ? "MySpaceplane" : "MyRocket";
+			if (!strcmp (className, from)) {
+				snprintf (className, sizeof(className), "%s", to);
+				if (titleAuto) snprintf (title, sizeof(title), "%s", className);
+			}
+		}
+		NextColumn ();
+		ImGui::BeginGroup ();
+		FieldLabel ("Tech level");
+		static const char *techs[] = { "Real", "Future" };
+		int t0 = newTech;
+		ImGui::BeginChild ("##ctechc", ImVec2(half, ImGui::GetFrameHeight ()), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+		ui::Segmented ("##ctech", techs, 2, &newTech);
+		a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
+		ImGui::EndChild ();
+		uianchor::Set ("creator.new.tech.real", a.x + (b.x - a.x) * 0.25f, (a.y + b.y) * 0.5f);
+		uianchor::Set ("creator.new.tech.future", a.x + (b.x - a.x) * 0.75f, (a.y + b.y) * 0.5f);
+		if (newTech != t0) techAuto = false;
+		ImGui::EndGroup ();
+		ImGui::PushTextWrapPos (0);
+		ui::TextDim (newKind == 0 ? "A spaceplane opens in Build on the Airframe parts (fuselage, wings, tail) and flies from the runway."
+			: "A rocket opens in Build on the crew's parts, then tanks and engines.");
+		ui::TextDim (newTech == 1 ? "Future: the Delta-glider's numbers - fusion engines, light structure. A spaceplane reaches orbit on its own."
+			: "Real: the Space Shuttle's numbers - today's engines and structure. A spaceplane alone cannot reach orbit.");
+		ImGui::PopTextWrapPos ();
+	}
 
 	if (newFrom == 1) { // [build] (the mesh: only for a ship from a mesh)
 	ui::SectionHeader ("1   Mesh");
@@ -619,7 +669,7 @@ void CreatorPage::DrawNewShip (Result &res)
 	}
 	} // [build]
 
-	ui::SectionHeader (newFrom == 0 ? "1   Name" : "2   Name and mass");
+	ui::SectionHeader (newFrom == 0 ? "2   Name" : "2   Name and mass"); // [r19] (from parts: the ship first)
 	float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
 	ImGui::BeginGroup ();
 	FieldLabel ("Class (the folder's name)");
@@ -654,7 +704,7 @@ void CreatorPage::DrawNewShip (Result &res)
 	ImGui::PopStyleColor ();
 	ui::PopFont ();
 
-	ui::SectionHeader (newFrom == 0 ? "2   Start" : "3   Start");
+	ui::SectionHeader ("3   Start"); // [r19] (from parts: the ship, the name, the start)
 	static const char *envs[] = { ICON_LC_WAREHOUSE "  On the ground", ICON_LC_ROCKET "  On the pad, upright", ICON_LC_ORBIT "  In orbit" }; // [stages] (the pad)
 	ui::Segmented ("##cenv", envs, 3, &hangarEnv);
 	{ // [build] (tests: creator.new.env.ground / pad / orbit)

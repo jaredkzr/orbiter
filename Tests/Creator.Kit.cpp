@@ -1086,6 +1086,184 @@ TEST_CASE ("The guide's steps follow the ship", "[guided]")
 	CHECK (st[guide::Current (st)].id == "engines");
 }
 
+// [r19] design 19, 7.6 (task 8.1): a spaceplane's guide. "New ship" asks Spaceplane or Rocket; a spaceplane
+// (the editor's key creator.kind) has its own steps, each done when the ship shows it; a rocket's are unchanged
+TEST_CASE ("[r19] a spaceplane's guide steps", "[guided][r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c); // (the Airframe types: a panel's starter says wing or tail, as the hangar's catalogue has them)
+	REQUIRE (tech::Load (SOURCE_DIR));
+	// a new spaceplane: no parts yet, the fuselage first (in Build)
+	vdef::VesselDef e;
+	e.className = "Plane";
+	tech::Set (e, tech::FUTURE);
+	CHECK_FALSE (guide::Spaceplane (e));
+	guide::SetSpaceplane (e);
+	CHECK (guide::Spaceplane (e));
+	CHECK (tech::Of (e) == tech::FUTURE); // (one editor's bag: the tech level kept beside it)
+	guide::Facts f;
+	auto st = guide::Steps (e, &c, f);
+	CHECK (Ids (st) == std::vector<std::string>{ "plane.fuselage", "plane.wings", "plane.tail", "plane.engines", "plane.gear",
+		"plane.balance", "plane.fly", "plane.again" });
+	CHECK (StepOf (st, "plane.fuselage").title == "A fuselage (with a cabin)");
+	CHECK (StepOf (st, "plane.wings").title == "Wings");
+	CHECK (StepOf (st, "plane.tail").title == "A tail");
+	CHECK (StepOf (st, "plane.engines").title == "Engines (in nacelles or on the fuselage)");
+	CHECK (StepOf (st, "plane.gear").title == "Gear");
+	CHECK (StepOf (st, "plane.balance").title == "Balance");
+	CHECK (StepOf (st, "plane.fly").title == "Fly from the runway");
+	CHECK (StepOf (st, "plane.again").title == "Change one thing and fly again");
+	CHECK (guide::Title (e, &c) == "Building a spaceplane");
+	REQUIRE (guide::Current (st) == 0);
+	CHECK (st[0].where == guide::BUILD);
+	for (const auto &x : st) { INFO (x.id); CHECK_FALSE (x.done); CHECK_FALSE (x.optional); }
+	// it writes and reads back
+	{
+		vdef::VesselDef r;
+		std::vector<vdef::Finding> fi;
+		REQUIRE (vdef::Parse (vdef::Write (e), r, fi));
+		CHECK (guide::Spaceplane (r));
+	}
+	// a rocket again: the key goes, the tech level stays; the rocket's steps
+	{
+		vdef::VesselDef r = e;
+		guide::SetSpaceplane (r, false);
+		CHECK_FALSE (guide::Spaceplane (r));
+		CHECK (tech::Of (r) == tech::FUTURE);
+		CHECK (guide::Steps (r, &c, f)[0].id == "crew");
+		vdef::VesselDef l = r;
+		tech::Set (l, tech::LEGACY);
+		CHECK_FALSE (l.extra.contains ("creator")); // (an empty bag goes)
+	}
+
+	// CalibDG (Tests/Kit/CalibDG): the DG's body with its cabin, the delta wing pair, the tip fins, two fusion
+	// mains on a tank, nose and main gear - every building step done
+	vdef::VesselDef d;
+	{
+		std::vector<vdef::Finding> fi;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/CalibDG/vessel.def", d, fi));
+	}
+	guide::SetSpaceplane (d);
+	f.balanced = 1;
+	st = guide::Steps (d, &c, f);
+	for (const char *id : { "plane.fuselage", "plane.wings", "plane.tail", "plane.engines", "plane.gear", "plane.balance" }) {
+		INFO (id);
+		CHECK (StepOf (st, id).done);
+	}
+	REQUIRE (guide::Current (st) >= 0);
+	CHECK (st[guide::Current (st)].id == "plane.fly");
+	CHECK (st[guide::Current (st)].where == guide::NONE);
+	// the balance: as the Checks list has it (Facts), else partsaero::Check's margin worked out here
+	f.balanced = 0;
+	CHECK_FALSE (StepOf (guide::Steps (d, &c, f), "plane.balance").done);
+	f.balanced = -1;
+	{
+		partsaero::Balance b = partsaero::Check (d);
+		CHECK (StepOf (guide::Steps (d, &c, f), "plane.balance").done == (b.valid && b.share >= partsaero::BALANCED));
+	}
+	f.balanced = 1;
+	// flown: once; twice as it was (the same definition: not "again"); then a second definition flown
+	f.flights = 1, f.versions = 1;
+	st = guide::Steps (d, &c, f);
+	CHECK (StepOf (st, "plane.fly").done);
+	CHECK (st[guide::Current (st)].id == "plane.again");
+	CHECK (st[guide::Current (st)].where == guide::FLIGHTS);
+	f.flights = 2;
+	CHECK_FALSE (StepOf (guide::Steps (d, &c, f), "plane.again").done);
+	f.versions = 2;
+	st = guide::Steps (d, &c, f);
+	CHECK (StepOf (st, "plane.again").done);
+	CHECK (guide::Current (st) == -1);
+	f = guide::Facts ();
+	f.balanced = 1;
+	auto without = [&](std::initializer_list<const char *> ids) {
+		vdef::VesselDef x = d;
+		for (const char *id : ids)
+			x.parts.erase (std::remove_if (x.parts.begin (), x.parts.end (), [&](const vdef::Part &p) { return p.id == id; }), x.parts.end ());
+		return x;
+	};
+	// a wing without its twin is not a pair
+	CHECK_FALSE (StepOf (guide::Steps (without ({ "wing_m" }), &c, f), "plane.wings").done);
+	// no tail without the fins; the fins begun as the plain Shapes panel's "tail" are one; as its "canard", neither a
+	// tail nor wings
+	CHECK_FALSE (StepOf (guide::Steps (without ({ "tipfin", "tipfin_m" }), &c, f), "plane.tail").done);
+	{
+		vdef::VesselDef x = d;
+		for (vdef::Part &p : x.parts) if (p.id == "tipfin") p.extra["kit"]["starter"] = "tail";
+		CHECK (StepOf (guide::Steps (x, &c, f), "plane.tail").done);
+		x = without ({ "wing", "wing_m" });
+		CHECK_FALSE (StepOf (guide::Steps (x, &c, f), "plane.wings").done); // (the tip fins are no wings)
+		for (vdef::Part &p : x.parts) if (p.id == "tipfin") p.extra["kit"]["starter"] = "canard";
+		auto cs = guide::Steps (x, &c, f);
+		CHECK_FALSE (StepOf (cs, "plane.tail").done);
+		CHECK_FALSE (StepOf (cs, "plane.wings").done);
+	}
+	// a body without its cabin is not the fuselage step's
+	{
+		vdef::VesselDef x = d;
+		for (vdef::Part &p : x.parts) if (p.id == "body") p.extra["kit"]["params"].erase ("cabin");
+		CHECK_FALSE (StepOf (guide::Steps (x, &c, f), "plane.fuselage").done);
+	}
+	// gear: the main pair alone is two points
+	CHECK_FALSE (StepOf (guide::Steps (without ({ "gear_nose" }), &c, f), "plane.gear").done);
+	// engines: none in the main group, or a main engine with no tank, is not fed; a crossfeed (a docked member's tank:
+	// the member in the stack, as Tests/Stacks/Crossfeed's external tank) is; a member's tank of a member not in the
+	// stack (removed, misspelt) is not - the validator's error
+	{
+		vdef::VesselDef x = d;
+		x.groups.main.clear ();
+		CHECK_FALSE (StepOf (guide::Steps (x, &c, f), "plane.engines").done);
+		x = d;
+		for (vdef::Thruster &t : x.thrusters) t.tank.clear ();
+		CHECK_FALSE (StepOf (guide::Steps (x, &c, f), "plane.engines").done);
+		x.extra["stack"] = vdef::json{ { "members", vdef::json::array ({ vdef::json{ { "id", "et" }, { "class", "Crossfeed/ET" } } }) },
+			{ "joints", vdef::json::array ({ vdef::json{ { "id", "sep" }, { "a", "ship:aft" }, { "b", "et:top" }, { "push", 1 } } }) } };
+		for (vdef::Thruster &t : x.thrusters) t.tank = "et/lh2";
+		CHECK (StepOf (guide::Steps (x, &c, f), "plane.engines").done);
+		for (vdef::Thruster &t : x.thrusters) t.tank = "gone/lh2";
+		CHECK_FALSE (StepOf (guide::Steps (x, &c, f), "plane.engines").done);
+		x.extra.erase ("stack");
+		for (vdef::Thruster &t : x.thrusters) t.tank = "et/lh2";
+		CHECK_FALSE (StepOf (guide::Steps (x, &c, f), "plane.engines").done);
+	}
+	// skipped steps are kept as a rocket's are
+	guide::Skip (d, "plane.gear");
+	CHECK (StepOf (guide::Steps (d, &c, f), "plane.gear").skipped);
+}
+
+// [r19] task 8.1 fix 1: a spaceplane (creator.kind) rests level on its belly from its first part - a lone fuselage
+// does not stand on its tail as a rocket's does (a ship without the key: as before)
+TEST_CASE ("[r19] a spaceplane's lone fuselage rests on its belly", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	auto base = [](const vdef::VesselDef &d) -> const vdef::TouchdownSet * {
+		for (const auto &s : d.gear.sets) if (s.id == "base") return &s;
+		return nullptr;
+	};
+	for (bool plane : { true, false }) {
+		INFO ((plane ? "a spaceplane" : "no kind"));
+		vdef::VesselDef d;
+		d.className = "LoneBody";
+		if (plane) guide::SetSpaceplane (d);
+		std::string err;
+		kit::Attach root;
+		REQUIRE (kit::AddPart (d, c, { "Shapes/fuselage", "dg_body", "", "fuselage" }, root, &err) == "fuselage");
+		const vdef::TouchdownSet *b = base (d);
+		REQUIRE (b);
+		REQUIRE (b->points.size () == 3);
+		if (plane) {
+			// level: the three points at one height, the nose first, then left and right aft
+			for (const auto &p : b->points) CHECK_THAT (p.pos[1], WithinAbs (b->points[0].pos[1], 1e-6));
+			CHECK (b->points[0].pos[2] > b->points[1].pos[2] + 5);
+			CHECK (b->points[1].pos[0] < 0);
+			CHECK (b->points[2].pos[0] > 0);
+		} else {
+			for (const auto &p : b->points) CHECK_THAT (p.pos[2], WithinAbs (b->points[0].pos[2], 1e-6)); // (a ring at its tail)
+		}
+	}
+}
+
 // [m2a] The kit's first ships written by hand (design 5, M2a: a rocket, a lander and a spaceplane's
 // fittings): Tests/Kit/<ship>/hand.def names each part's kit type and size (or a shape's
 // parameters) and where it hangs, nothing else of it; Save's copy of the kit's values fills them in.
