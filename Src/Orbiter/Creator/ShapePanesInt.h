@@ -46,8 +46,11 @@ namespace in {
 		ImVec2 box0{}, box1{};         // a box being drawn (screen)
 		double scx = 0, scy = 0, shx = 1, shy = 1; // a scale: the selection's box centre and half sizes (the part's frame)
 		std::string said;              // the ruler: what the drag reads
+		bool armed = false;            // [4.3] pressed, not yet moved past the drag threshold (a click moves nothing)
+		int kindGrip = 0;              // [4.3] the other kinds' grip being dragged (GripKind) and its index
+		int kindIdx = 0;
 	};
-	enum Drag { D_NONE, D_POINT, D_SIL, D_STATION, D_BOX, D_SCALE };
+	enum Drag { D_NONE, D_POINT, D_SIL, D_STATION, D_BOX, D_SCALE, D_KIND };
 	State &T ();
 
 
@@ -90,7 +93,9 @@ namespace in {
 		float ppmA, ppmB;
 	};
 	std::vector<Grip> &Grips ();
-	enum GripKind { G_POINT, G_SIL, G_STATION, G_CORNER };
+	enum GripKind { G_POINT, G_SIL, G_STATION, G_CORNER,
+		// [4.3] the other kinds' (ShapePanesKinds.cpp)
+		G_DIHEDRAL, G_THICK, G_CTRL_FROM, G_CTRL_TO, G_CTRL_DEPTH, G_PROFILE, G_FAIR_CYL, G_FAIR_NOSE, G_PLATE };
 	struct PGrip {
 		Pane pane;
 		int kind, sec, idx;
@@ -104,6 +109,10 @@ namespace in {
 	double Snap (double v);
 	bool Mirrored (const json &P);
 	void Begin (int kind, Pane p, const ImVec2 &mp);
+	/// [4.3] A press becomes a drag once the mouse has moved this far from it [px] (a click moves nothing)
+	bool Moved ();
+	/// [4.3] The mouse's move since the drag began, in a pane's (a, b) [m]
+	void Delta (Pane p, double &da, double &db);
 
 	// ---- a points loft's editing (ShapePanesLoft.cpp) ----------------------------------------------
 
@@ -116,6 +125,19 @@ namespace in {
 	bool PointClick (Pane p, const ImVec2 &mp);
 	void PDrag ();
 	void PReadout (ImDrawList *dl, const ImVec2 &mp);
+
+	// ---- [4.3] the other kinds: a wing or tail, a body of revolution, a fairing, a plate (ShapePanesKinds.cpp) ---
+
+	/// The part in a pane (its live shape) and its grips
+	void DrawKind (ImDrawList *dl, Pane p, const vdef::Placement &pl, const vdef::Part &sp);
+	/// A click on one of its grips (true: a drag begun)
+	bool KindClick (Pane p, const ImVec2 &mp);
+	/// Its drag, each frame
+	void KDrag ();
+	/// The part's box in a pane (its live shape; a wing's Section: its airfoil). False: none
+	bool KindBox (Pane p, double b[4]);
+	/// Section's title for a kind ("" the default)
+	std::string KindTitle ();
 
 } // namespace in
 } // namespace panes

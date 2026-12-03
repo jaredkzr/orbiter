@@ -170,7 +170,7 @@ namespace in {
 				return true;
 			}
 			if (s.tool == shapeedit::T_ADD) return AddPointAt (mp) || true;
-			if (s.tool == shapeedit::T_BOX) { t.drag = D_BOX, t.dragPane = p, t.box0 = t.box1 = mp; s.dragging = true; return true; }
+			if (s.tool == shapeedit::T_BOX) { t.drag = D_BOX, t.dragPane = p, t.box0 = t.box1 = mp, t.armed = false; s.dragging = true; return true; }
 			if (!shift) s.selPoints = json::array ();
 			return false;
 		}
@@ -197,7 +197,7 @@ namespace in {
 	{
 		shapeedit::State &s = shapeedit::S();
 		State &t = T();
-		if (t.drag == D_NONE) return;
+		if (t.drag == D_NONE || t.drag == D_KIND) return; // ([4.3] the other kinds': KDrag)
 		ImGuiIO &io = ImGui::GetIO ();
 		ImVec2 mp = io.MousePos;
 		const vdef::Part *sp = Shaped ();
@@ -219,17 +219,17 @@ namespace in {
 			t.drag = D_NONE, s.dragging = false, t.said.clear ();
 			return;
 		}
+		if (t.drag != D_BOX && !Moved ()) return; // ([4.3] a press moves nothing until the mouse moves)
 		const json &S0 = s.start["sections"][t.dragSec];
 		double ra = Num (S0, "raise");
 		char b[160];
 		b[0] = 0;
 		switch (t.drag) {
 		case D_POINT: {
-			double a, y;
-			t.o[SECTION].ToWorld (mp, a, y);
-			if (t.dragMirror) a = -a;
-			const json &g0 = S0["points"][t.dragIdx];
-			double dx = Snap (a) - Num (g0, "x"), dy = Snap (y) - ra - Num (g0, "y");   // (the grabbed point on the grid)
+			double da, db;
+			Delta (SECTION, da, db);
+			if (t.dragMirror) da = -da;
+			double dx = Snap (da), dy = Snap (db);   // ([4.3] the move on the grid, not the point: a point off it stays off it)
 			json q = s.start;
 			bool ok = true;
 			for (int k : t.moved) {
@@ -244,14 +244,15 @@ namespace in {
 			break;
 		}
 		case D_SIL: {
-			double a, v;
-			t.o[t.dragPane].ToWorld (mp, a, v);
+			double da, db;
+			Delta (t.dragPane, da, db);
 			int ia, ib;
 			Axes (t.dragPane, ia, ib);
 			Vec3 w = t.grip;
-			w[ib] = v;
-			Vec3 q3 = pl.Unapply (w);
-			double value = Snap (t.dragView == shapeedit::SIL_SIDE ? q3[1] : q3[0]);
+			w[ib] += db;
+			Vec3 q3 = pl.Unapply (w), g3 = pl.Unapply (t.grip);
+			int c = t.dragView == shapeedit::SIL_SIDE ? 1 : 0;
+			double value = g3[c] + Snap (q3[c] - g3[c]);   // ([4.3] the move on the grid)
 			bool mirror = Mirrored (s.start);
 			if (t.dragView == shapeedit::SIL_SIDE) value = t.dragUp ? std::max (value, ra + 0.01) : std::min (value, ra - 0.01);
 			else if (!mirror) value = t.dragUp ? std::max (value, 0.01) : std::min (value, -0.01);
@@ -264,13 +265,13 @@ namespace in {
 			break;
 		}
 		case D_STATION: {
-			double a, v;
-			t.o[t.dragPane].ToWorld (mp, a, v);
+			double da, db;
+			Delta (t.dragPane, da, db);
 			int ia, ib;
 			Axes (t.dragPane, ia, ib);
 			Vec3 w = t.grip;
-			w[ia] = a;
-			double z = Snap (pl.Unapply (w)[2]);
+			w[ia] += da;
+			double z0 = pl.Unapply (t.grip)[2], z = z0 + Snap (pl.Unapply (w)[2] - z0);   // ([4.3] the move on the grid)
 			json q = s.start;
 			if (shapeedit::MoveStation (q, t.dragSec, z)) s.live = q, s.liveValid = true;
 			snprintf (b, sizeof (b), "station %.2f m", Num (s.live["sections"][t.dragSec], "at"));

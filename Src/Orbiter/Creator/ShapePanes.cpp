@@ -303,10 +303,8 @@ namespace in {
 			if (kind == "loft") {
 				const Loft &L = LoftLines (P);
 				for (const Sample &s : L.along) for (const P2 &q : s.outline) Grow (b, InPane (p, pl, Vec3{ q[0], q[1], s.z }));
-			} else if (kind == "panel") {
-				for (const auto &loop : shapeedit::PanelLoops (P)) for (const Vec3 &q : loop) Grow (b, InPane (p, pl, q));
-			}
-			for (const auto &hl : sp->hulls) for (const Vec3 &v : hl) Grow (b, InPane (p, pl, v));
+				for (const auto &hl : sp->hulls) for (const Vec3 &v : hl) Grow (b, InPane (p, pl, v));
+			} else if (!KindBox (p, b)) for (const auto &hl : sp->hulls) for (const Vec3 &v : hl) Grow (b, InPane (p, pl, v)); // [4.3]
 		}
 		return b[0] <= b[2] && b[1] <= b[3];
 	}
@@ -627,28 +625,6 @@ namespace in {
 		if (longView) dl->AddLine (ImVec2 (p0.x + ui::Px (8), p1.y - ui::Px (6)), ImVec2 (p1.x - ui::Px (8), p1.y - ui::Px (6)), ui::Col32 (ui::LINE), 1.0f);
 	}
 
-	void DrawOther (ImDrawList *dl, Pane p, const vdef::Placement &pl, const vdef::Part &sp)
-	{
-		// the part's own hulls (made on the last release) and, a wing, its live planform
-		for (const auto &hl : sp.hulls) {
-			std::vector<P2> q;
-			for (const Vec3 &v : hl) q.push_back (InPane (p, pl, v));
-			std::vector<P2> h = Hull2 (q);
-			Filled (dl, p, h, ui::Col32 (ui::ACCENT, 0.06f));
-			Poly (dl, p, h, ui::Col32 (ui::ACCENT, 0.35f), 1.0f, true);
-		}
-		if (shapeedit::Kind () == "panel" && p != SECTION) {
-			const auto loops = shapeedit::PanelLoops (shapeedit::Params ());
-			for (size_t k = 0; k < loops.size (); k++) {
-				std::vector<P2> q;
-				for (const Vec3 &v : loops[k]) q.push_back (InPane (p, pl, v));
-				bool on = (int)k == shapeedit::S().sec;
-				if (p == TOP) Filled (dl, p, Hull2 (q), ui::Col32 (ui::ACCENT, on ? 0.14f : 0.06f));
-				Poly (dl, p, q, ui::Col32 (ui::ACCENT, on ? 0.95f : 0.5f), on ? 2.0f : 1.2f, true);
-			}
-		}
-	}
-
 	// ---- the mouse ---------------------------------------------------------------------------------
 
 	// ---- [shapeops19] a points loft's drags ------------------------------------------------------
@@ -662,9 +638,25 @@ namespace in {
 	{
 		shapeedit::State &s = shapeedit::S();
 		State &t = T();
-		t.drag = kind, t.dragPane = p, t.mouse0 = mp, t.said.clear ();
+		t.drag = kind, t.dragPane = p, t.mouse0 = mp, t.said.clear (), t.armed = true; // ([4.3] armed: a click moves nothing)
 		s.start = shapeedit::Params ();
 		s.live = s.start, s.liveValid = true, s.dragging = true;
+	}
+	bool Moved ()
+	{
+		State &t = T();
+		if (!t.armed) return true;
+		ImVec2 mp = ImGui::GetIO ().MousePos;
+		if (std::hypot (mp.x - t.mouse0.x, mp.y - t.mouse0.y) < ui::Px (4)) return false;
+		t.armed = false;
+		return true;
+	}
+	void Delta (Pane p, double &da, double &db)
+	{
+		double a0, b0, a1, b1;
+		T().o[p].ToWorld (T().mouse0, a0, b0);
+		T().o[p].ToWorld (ImGui::GetIO ().MousePos, a1, b1);
+		da = a1 - a0, db = b1 - b0;
 	}
 	void Click (Pane p, const ImVec2 &mp)
 	{
@@ -686,6 +678,7 @@ namespace in {
 			return;
 		}
 		if (PointsLoft () && PointClick (p, mp)) return; // [shapeops19]
+		if (shapeedit::Kind () != "loft" && KindClick (p, mp)) return; // [4.3]
 		// a section picked: its station's line or marker (Side, Top), its outline (Front)
 		if (p == SECTION || shapeedit::Kind () != "loft") return;
 		const vdef::Part *sp = Shaped ();
@@ -714,6 +707,7 @@ namespace in {
 		ImGuiIO &io = ImGui::GetIO ();
 		if (io.MouseDown[0]) {
 			ImVec2 mp = io.MousePos;
+			if (std::hypot (mp.x - s.mouse0.x, mp.y - s.mouse0.y) < ui::Px (4) && s.live == s.start) return; // ([4.3] a click moves nothing)
 			float px = (mp.x - s.mouse0.x) * s.dirA.x + (mp.y - s.mouse0.y) * s.dirA.y;
 			float py = (mp.x - s.mouse0.x) * s.dirB.x + (mp.y - s.mouse0.y) * s.dirB.y;
 			double da = px / std::max (1e-3f, s.ppmA), db = s.ppmB > 0 ? py / std::max (1e-3f, s.ppmB) : 0;
@@ -723,7 +717,7 @@ namespace in {
 		} else {
 			json params = s.live;
 			s.handle = -1, s.pane = -1;
-			shapeedit::Apply (params);
+			if (params != s.start) shapeedit::Apply (params); // ([4.3] a click: nothing to apply)
 		}
 	}
 
@@ -900,6 +894,7 @@ void Draw ()
 	if (t.previewFrames > 0) { t.previewFrames--; H().FramePreview (); }
 	Drag ();
 	PDrag (); // [shapeops19]
+	KDrag (); // [4.3]
 
 	// the backdrop: all but the preview corner (the live ship shows through it)
 	ImDrawList *dl = ImGui::GetBackgroundDrawList ();
@@ -926,6 +921,7 @@ void Draw ()
 		if (p == SECTION) {
 			int n = kind == "loft" && P.contains ("sections") ? (int)P["sections"].size () : 0;
 			if (n) title = "SECTION " + std::to_string (std::min (s.sec, n - 1) + 1) + " of " + std::to_string (n) + "   \xc2\xb7   station " + Fmt ("%.2f m", Num (P["sections"][std::min (s.sec, n - 1)], "at"));
+			if (!n && !KindTitle ().empty ()) title = KindTitle (); // [4.3]
 			right = t.sectionShared ? ICON_LC_LINK "  shared scale" : ICON_LC_UNLINK "  own zoom  " + Fmt ("%.0f px/m", t.o[p].ppm);
 		} else right = Fmt ("%.0f px/m", t.o[p].ppm) + "   " ICON_LC_LINK "  wheel zoom   " ICON_LC_FOCUS "  F fit";
 		Frame (dl, p, title, right);
@@ -940,7 +936,7 @@ void Draw ()
 				Poly (dl, p, ctx.hulls[p][k], ui::Col32 (ui::TEXT_DIM, 0.28f), 1.0f, true);
 			}
 		if (kind == "loft") DrawLoft (dl, p, pl);
-		else DrawOther (dl, p, pl, *sp);
+		else DrawKind (dl, p, pl, *sp); // [4.3] (ShapePanesKinds.cpp)
 		DrawHandles (dl, p, pl, mp, free && At (mp) == p);
 		dl->PopClipRect ();
 		Border (dl, p);

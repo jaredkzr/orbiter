@@ -3146,6 +3146,11 @@ bool LoftSectionAt (const json &c, double z, json &out)
 	return true;
 }
 
+void AirfoilAt (const std::string &family, const std::string &edge, double thickness, double x, double &yt, double &yc)
+{
+	Section (family, edge, thickness, Clamp (x, 0.0, 1.0), yt, yc); // [shapeops19]
+}
+
 bool Bake (const Result &r, const std::string &dir, bool *written, std::string *err)
 {
 	if (written) *written = false;

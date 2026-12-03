@@ -929,3 +929,141 @@ TEST_CASE ("[r19] copy and paste, scale, sharp, mirror, match a neighbour", "[sh
 	}
 	CHECK_FALSE (shapeedit::MatchNeighbour (L, 1, circle)); // (not an end)
 }
+
+// [shapeops19] Task 4.3: a wing's dihedral and control surfaces, a revolution's profile, a fairing, a plate; and a split
+// section kept on the skin through Apply's route
+
+namespace {
+	sjson Wing () { return sjson{ { "rootChord", 5.0 }, { "panels", sjson::array ({ { { "span", 4.5 }, { "tipChord", 1.6 }, { "sweep", 35 }, { "dihedral", 0 } } }) },
+		{ "thickness", 0.10 }, { "controls", sjson::array ({ { { "from", 0.2 }, { "to", 0.85 }, { "chord", 0.25 } } }) } }; }
+}
+
+TEST_CASE ("[r19] a front-pane drag sets dihedral", "[shapeops19]")
+{
+	sjson W = Wing ();
+	const double rise = 4.5 * std::tan (5 * 3.14159265358979 / 180);
+	double deg = shapeedit::DihedralFromTip (W, 0, rise);
+	CHECK_THAT (deg, WithinAbs (5.0, 0.1));
+	REQUIRE (shapeedit::SetDihedral (W, 0, deg));
+	CHECK_THAT (W["panels"][0]["dihedral"].get<double> (), WithinAbs (5.0, 0.1));
+	// the tip's y as the generator lays it out follows
+	auto st = shapeedit::PanelStations (W);
+	REQUIRE (st.size () == 2);
+	CHECK_THAT (st[1].y, WithinAbs (rise, 0.01));
+	// within the generator's range; no such panel
+	REQUIRE (shapeedit::SetDihedral (W, 0, 80));
+	CHECK (W["panels"][0]["dihedral"].get<double> () == 30.0);
+	CHECK_FALSE (shapeedit::SetDihedral (W, 3, 5));
+}
+
+TEST_CASE ("[r19] a control surface dragged to 30 % chord", "[shapeops19]")
+{
+	sjson W = Wing ();
+	REQUIRE (shapeedit::DragControl (W, 0, 0.3, 0.9, 0.30));
+	CHECK_THAT (W["controls"][0]["chord"].get<double> (), WithinAbs (0.30, 1e-9));
+	CHECK_THAT (W["controls"][0]["from"].get<double> (), WithinAbs (0.3, 1e-9));
+	CHECK_THAT (W["controls"][0]["to"].get<double> (), WithinAbs (0.9, 1e-9));
+	// its ends the other way round, past the tip, and too deep: in order, on the wing, at the generator's 60 %
+	REQUIRE (shapeedit::DragControl (W, 0, 1.2, 0.5, 0.9));
+	CHECK (W["controls"][0]["from"].get<double> () == 0.5);
+	CHECK (W["controls"][0]["to"].get<double> () == 1.0);
+	CHECK (W["controls"][0]["chord"].get<double> () == 0.6);
+	// a second surface may not run into the first
+	W["controls"].push_back (sjson{ { "from", 0.05 }, { "to", 0.3 }, { "chord", 0.2 } });
+	sjson before = W;
+	CHECK_FALSE (shapeedit::DragControl (W, 1, 0.05, 0.7, 0.2));
+	CHECK (W == before);
+	// where it is drawn: the trailing edge at 70 % of the span
+	double x, zle, c, y;
+	REQUIRE (shapeedit::SpanStation (W, 0.7, x, zle, c, y));
+	CHECK_THAT (x, WithinAbs (0.7 * 4.5, 1e-9));
+	CHECK_THAT (c, WithinAbs (5.0 + (1.6 - 5.0) * 0.7, 1e-9));
+}
+
+TEST_CASE ("[r19] a revolution profile point moves", "[shapeops19]")
+{
+	// a drawn curve: a point to (z 1.2, r 0.8); its z kept between its neighbours; the first stays at z = 0
+	sjson R{ { "profile", "curve" }, { "points", sjson::array ({ sjson::array ({ 1.0, 0.0 }), sjson::array ({ 0.9, 1.0 }), sjson::array ({ 0.5, 2.0 }) }) } };
+	REQUIRE (shapeedit::ProfilePoints (R).size () == 3);
+	REQUIRE (shapeedit::MoveProfilePoint (R, 1, 1.2, 0.8));
+	CHECK_THAT (R["points"][1][0].get<double> (), WithinAbs (0.8, 1e-9));
+	CHECK_THAT (R["points"][1][1].get<double> (), WithinAbs (1.2, 1e-9));
+	REQUIRE (shapeedit::MoveProfilePoint (R, 1, 5.0, 0.8));
+	CHECK (R["points"][1][1].get<double> () < 2.0);
+	REQUIRE (shapeedit::MoveProfilePoint (R, 0, 0.7, 1.1));
+	CHECK (R["points"][0][1].get<double> () == 0.0);
+	CHECK_THAT (R["points"][0][0].get<double> (), WithinAbs (1.1, 1e-9));
+	// a cone: its top to (3.5, 0.4) - length 3.5, top diameter 0.8; its base's radius 1.2 - diameter 2.4
+	sjson C{ { "profile", "cone" }, { "diameter", 2.0 }, { "top", 0.6 }, { "length", 3.0 } };
+	auto pp = shapeedit::ProfilePoints (C);
+	REQUIRE (pp.size () == 2);
+	CHECK_THAT (pp[1][0], WithinAbs (3.0, 1e-9));
+	CHECK_THAT (pp[1][1], WithinAbs (0.3, 1e-9));
+	REQUIRE (shapeedit::MoveProfilePoint (C, 1, 3.5, 0.4));
+	CHECK_THAT (C["length"].get<double> (), WithinAbs (3.5, 1e-9));
+	CHECK_THAT (C["top"].get<double> (), WithinAbs (0.8, 1e-9));
+	REQUIRE (shapeedit::MoveProfilePoint (C, 0, 9.0, 1.2));
+	CHECK_THAT (C["diameter"].get<double> (), WithinAbs (2.4, 1e-9));
+	// a two-cone's break
+	sjson T{ { "profile", "twocone" }, { "diameter", 2.0 }, { "top", 0.0 }, { "length", 4.0 }, { "break", sjson::array ({ 0.6, 0.4 }) } };
+	REQUIRE (shapeedit::ProfilePoints (T).size () == 3);
+	REQUIRE (shapeedit::MoveProfilePoint (T, 2, 2.0, 0.8));
+	CHECK_THAT (T["break"][1].get<double> (), WithinAbs (0.5, 1e-4));
+	CHECK_THAT (T["break"][0].get<double> (), WithinAbs (0.8, 1e-4));
+	sjson c;
+	CHECK (shapegen::Canonical ("revolution", T, c));
+}
+
+TEST_CASE ("[r19] a fairing's and a plate's sizes, a wing's airfoil", "[shapeops19]")
+{
+	sjson F{ { "diameter", 3.0 }, { "cylinder", 4.0 }, { "nose", 4.0 } };
+	REQUIRE (shapeedit::SetFairing (F, 5.5, 3.0));
+	CHECK (F["cylinder"].get<double> () == 5.5);
+	CHECK (F["nose"].get<double> () == 3.0);
+	REQUIRE (shapeedit::SetFairing (F, 0.0, 0.0)); // (the generator's least: 10 cm, 20 cm)
+	CHECK (F["cylinder"].get<double> () >= 0.1);
+	CHECK (F["nose"].get<double> () >= 0.2);
+	sjson P{ { "size", sjson::array ({ 1.0, 0.05, 2.0 }) } };
+	REQUIRE (shapeedit::SetPlateSize (P, 1.5, 0.1, 3.0));
+	CHECK (P["size"][0].get<double> () == 1.5);
+	CHECK (P["size"][1].get<double> () == 0.1);
+	CHECK (P["size"][2].get<double> () == 3.0);
+	// a symmetric 10 % airfoil on a 2 m chord: 20 cm thick, its leading edge at 0, its trailing edge at 2 m
+	sjson W = Wing ();
+	auto a = shapeedit::Airfoil (W, 2.0);
+	REQUIRE (a.size () > 20);
+	double y0 = 1e9, y1 = -1e9, x0 = 1e9, x1 = -1e9;
+	for (const auto &q : a) y0 = std::min (y0, q[1]), y1 = std::max (y1, q[1]), x0 = std::min (x0, q[0]), x1 = std::max (x1, q[0]);
+	CHECK_THAT (y1 - y0, WithinAbs (0.2, 0.01));
+	CHECK_THAT (x0, WithinAbs (0.0, 1e-9));
+	CHECK_THAT (x1, WithinAbs (2.0, 1e-9));
+	REQUIRE (shapeedit::SetThickness (W, 0.15));
+	CHECK (W["thickness"].get<double> () == 0.15);
+}
+
+TEST_CASE ("[r19] a neighbour's edit through Apply's route keeps a split section on the skin", "[shapeops19]")
+{
+	sjson S = PtsLoft ({ 0, 3, 6, 9 }, { 1.5, 1.55, 1.5, 1.4 }, { 1.2, 1.25, 1.2, 1.1 });
+	REQUIRE (shapeedit::AddSection (S, 1, true));
+	const sjson committed = S; // (the parameters as applied)
+	// a neighbour's station moved by an op (its own Touched), then Apply's Touched against the committed parameters
+	sjson Q = S;
+	REQUIRE (shapeedit::MoveStation (Q, 3, 6.5));
+	shapeedit::Touched (committed, Q);
+	CHECK (Q["sections"][2].value ("onSkin", false));
+	// a neighbour's point dragged
+	sjson Q2 = S;
+	REQUIRE (shapeedit::MovePoint (Q2, 1, 5, PX (Q2, 1, 5) + 0.15, PY (Q2, 1, 5) + 0.1, 0));
+	shapeedit::Touched (committed, Q2);
+	CHECK (Q2["sections"][2].value ("onSkin", false));
+	// and still on the skin there
+	sjson c, ref;
+	REQUIRE (shapegen::Canonical ("loft", Q2, c));
+	REQUIRE (shapegen::LoftSectionAt (c, 4.5, ref));
+	for (int k = 0; k < NP (Q2, 2); k++) CHECK_THAT (PY (Q2, 2, k), WithinAbs (ref["points"][k]["y"].get<double> (), 0.001));
+	// its own edit through the same route: a knot
+	sjson Q3 = S;
+	REQUIRE (shapeedit::MovePoint (Q3, 2, 4, PX (Q3, 2, 4) + 0.05, PY (Q3, 2, 4), 0));
+	shapeedit::Touched (committed, Q3);
+	CHECK_FALSE (Q3["sections"][2].contains ("onSkin"));
+}

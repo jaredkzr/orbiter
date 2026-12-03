@@ -6,6 +6,8 @@
 # - a point dragged in Section: the mass changes; undo: the old mass; [fix1] Box over a picked point keeps it;
 # - F while a silhouette is held does nothing (the drag keeps its scale);
 # - Esc: back in Assemble with the same selection, the Assemble camera back;
+# - [4.3] started from the flat-bottomed body: a plain click on a point moves nothing; a wing placed on its side,
+#   its tip dragged in Top (the span changes), undo;
 # - shaped again, then undone past the fuselage's making: out of Shape mode properly (the camera back).
 
 timeout 90
@@ -32,17 +34,30 @@ wait 10
 click @build.drop
 wait 90
 lua function ship () return vessel.get_focusinterface () end
-lua n0 = creator.part_count (); h0 = creator.def_hash (); mA = ship ():get_mass ()
+lua n0 = creator.part_count ()
 click @build.tab.assembly
 wait 5
 click @build.tree.loft
 wait 10
+# [4.3] started again from the flat-bottomed body (a pointed nose: sections that are not fitted rings)
+click @build.size.body
+wait 90
+lua h0 = creator.def_hash (); mA = ship ():get_mass ()
 click @build.part.editshape
 waitfor @shape.done
 wait 60
 # [fix1] entering shows the superellipses as points (16 a half) and changes nothing; Esc with no edit: untouched
 lua check ("shown as points, 16 a half", creator.shape_points_shown () == 16, tostring (creator.shape_points_shown ()))
 lua check ("entering changes nothing", creator.def_hash () == h0 and creator.shape_points () == 0, string.format ("hash %s, points %d", tostring (creator.def_hash () == h0), creator.shape_points ()))
+# [4.3] a plain click on a point moves nothing (the superellipses stay, the ship untouched): pressed for a few frames
+# as a hand does, not moved
+move @shape.point.5
+wait 5
+down
+wait 8
+up
+wait 30
+lua check ("a click on a point moves nothing", creator.def_hash () == h0 and creator.shape_points () == 0, string.format ("hash %s, points %d", tostring (creator.def_hash () == h0), creator.shape_points ()))
 key Escape
 wait 30
 lua check ("Esc with no edit: the ship untouched", creator.def_hash () == h0 and math.abs (ship ():get_mass () - mA) < 1e-6, string.format ("hash %s, mass %.3f kg, was %.3f kg", tostring (creator.def_hash () == h0), ship ():get_mass (), mA))
@@ -56,17 +71,17 @@ click @shape.more
 wait 10
 click @shape.sec.split
 wait 90
-lua check ("the split with the points", creator.shape_points () == 16 and creator.anchor ("shape.sil.side.top.2"), tostring (creator.shape_points ()))
+lua check ("the split with the points", creator.shape_points () == 16 and creator.anchor ("shape.side.station.6"), tostring (creator.shape_points ()))
 keydown Left Ctrl
 key Z
 keyup Left Ctrl
 wait 60
-lua check ("one undo: superellipses, no split", creator.shape_points () == 0 and not creator.anchor ("shape.sil.side.top.2"), tostring (creator.shape_points ()))
+lua check ("one undo: superellipses, no split", creator.shape_points () == 0 and not creator.anchor ("shape.side.station.6"), tostring (creator.shape_points ()))
 keydown Left Ctrl
 key Y
 keyup Left Ctrl
 wait 60
-lua check ("redo: both again", creator.shape_points () == 16 and creator.anchor ("shape.sil.side.top.2"), tostring (creator.shape_points ()))
+lua check ("redo: both again", creator.shape_points () == 16 and creator.anchor ("shape.side.station.6"), tostring (creator.shape_points ()))
 lua v0 = creator.part_volume ("loft"); sp0 = creator.pane_ppm ("side")
 # its top silhouette dragged up in Side (67 px: about half a metre at the pane's fitted scale, 134 px/m)
 drag @shape.sil.side.top.2 @shape.sil.side.top.2+0,-67 30
@@ -115,10 +130,47 @@ wait 10
 lua check ("Esc: no panes", creator.shape_panes () == 0, tostring (creator.shape_panes ()))
 lua check ("Esc: the fuselage selected", creator.selected () == "loft", creator.selected ())
 lua check ("Esc: the camera back", not creator.camera_kept (), "still kept")
+# [4.3] a wing on the fuselage's side, shaped: its tip dragged across the span in Top - the span changes; undo
+click @build.cat.Shapes
+wait 5
+click @build.tile.Shapes/panel
+wait 10
+move @build.part.loft.low
+wait 20
+click @build.part.loft.low
+wait 90
+lua check ("a wing", creator.part_param ("panel", "/panels/0/span") ~= nil, "no part panel")
+click @build.tab.assembly
+wait 5
+click @build.tree.panel
+wait 10
+key E
+wait 60
+lua span0 = creator.part_param ("panel", "/panels/0/span")
+drag @shape.handle.top.tiple @shape.handle.top.tiple+0,-40 30
+wait 90
+lua local s1 = creator.part_param ("panel", "/panels/0/span"); check ("a wing tip dragged in Top: the span", math.abs (s1 - span0) > 0.05, string.format ("span %.2f m, was %.2f m", s1, span0))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua local s2 = creator.part_param ("panel", "/panels/0/span"); check ("undo: the span back", math.abs (s2 - span0) < 1e-6, string.format ("span %.2f m, was %.2f m", s2, span0))
+key Escape
+wait 20
+click @build.tree.loft
+wait 10
 # shaped again, then undone past the fuselage's making: Shape mode left properly
 key E
 wait 30
 lua check ("shaped again", creator.shape_panes () == 4 and creator.camera_kept (), string.format ("%d panes, camera kept %s", creator.shape_panes (), tostring (creator.camera_kept ())))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 30
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 30
 keydown Left Ctrl
 key Z
 keyup Left Ctrl

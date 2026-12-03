@@ -1169,6 +1169,20 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		*value = (double)(std::hash<std::string> () (vdef::Write (H().doc.def)) % (1ull << 52));
 		return true;
 	}
+	if (!strncmp (name, "part_param:", 11)) { // [4.3] a shaped part's parameter: part_param:<id>:<json pointer> (a number)
+		std::string rest = name + 11;
+		size_t k = rest.find (':');
+		if (k == std::string::npos) return false;
+		const vdef::Part *p = H().doc.def.FindPart (rest.substr (0, k));
+		if (!p) return false;
+		vdef::json pr = vdef::DataOf (H().doc.def, *p).extra.value ("kit", vdef::json::object ()).value ("params", vdef::json::object ());
+		try {
+			const vdef::json &v = pr.at (vdef::json::json_pointer (rest.substr (k + 1)));
+			if (!v.is_number ()) return false;
+			*value = v.get<double> ();
+		} catch (...) { return false; }
+		return true;
+	}
 	if (!strcmp (name, "pane_dragging")) { *value = panes::Dragging () ? 1 : 0; return true; }
 	if (!strcmp (name, "section_shared")) { *value = panes::SectionShared () ? 1 : 0; return true; } // [panes19] fix1
 	if (!strncmp (name, "pane_context:", 13)) { // [panes19] fix1 the rest of the ship as a pane draws it (width + height [m])

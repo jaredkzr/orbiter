@@ -50,14 +50,26 @@ bool IsPoints (const json &p) { return Sections (p) > 0 && p["sections"][0].is_o
 void Touched (const json &before, json &after)
 {
 	const int n = Sections (after);
-	// a section on the skin that the edit changed shapes the skin from now on
+	// a section on the skin that the edit changed shapes the skin from now on; [4.3] unless what changed is only that
+	// it follows the skin (its neighbours moved: an op's own Touched made it the skin there again, Apply's sees a change)
+	json ca;
+	bool caTried = false;
+	auto onSkinThere = [&](const json &s) {
+		if (!caTried) { caTried = true; if (!shapegen::Canonical ("loft", after, ca)) ca = json (); }
+		json ns;
+		if (!ca.is_object () || !ca.contains ("sections") || !shapegen::LoftSectionAt (ca, Num (s, "at"), ns) || !ns.contains ("points") || ns["points"].size () != s["points"].size ()) return false;
+		if (std::fabs (Num (ns, "raise") - Num (s, "raise")) > 1e-4) return false;
+		for (size_t i = 0; i < ns["points"].size (); i++)
+			if (std::fabs (Num (ns["points"][i], "x") - Num (s["points"][i], "x")) > 1e-4 || std::fabs (Num (ns["points"][i], "y") - Num (s["points"][i], "y")) > 1e-4) return false;
+		return true;
+	};
 	if (Sections (before) == n)
 		for (int k = 0; k < n; k++) {
 			json &s = after["sections"][k];
 			if (!s.is_object () || !s.contains ("onSkin")) continue;
 			const json &b = before["sections"][k];
 			if (b.value ("at", json ()) != s.value ("at", json ()) || b.value ("raise", json ()) != s.value ("raise", json ()) || b.value ("points", json ()) != s.value ("points", json ()))
-				s.erase ("onSkin");
+				if (b.value ("at", json ()) != s.value ("at", json ()) || !onSkinThere (s)) s.erase ("onSkin");
 		}
 	// [fix1] those still on it: the skin there again (the other sections may have moved; the generator makes the skin
 	// without them, so their points follow it - else a first edit would make a knot of points the skin has left)
@@ -365,6 +377,160 @@ bool DeleteSection (json &p, int sec)
 	return true;
 }
 
+
+// ---- [shapeops19] Task 4.3: a wing, a body of revolution, a fairing, a plate ----------------------------------
+
+namespace {
+	// the edit kept only if the generator still makes the shape (as Keep, for the other kinds)
+	bool KeepKind (const char *kind, json &p, const json &q)
+	{
+		json c;
+		if (!shapegen::Canonical (kind, q, c) && shapegen::Canonical (kind, p, c)) return false;
+		p = q;
+		return true;
+	}
+	double R2 (double x) { double r = std::round (x * 100) / 100; return r == 0 ? 0.0 : r; }
+}
+
+std::vector<PanelStation> PanelStations (const json &p)
+{
+	std::vector<PanelStation> st;
+	if (!p.contains ("panels") || !p["panels"].is_array ()) return st;
+	double cr = Num (p, "rootChord", 1);
+	st.push_back ({ 0, cr / 2, cr, 0 });
+	for (const json &q : p["panels"]) {
+		const PanelStation a = st.back ();
+		double b = Num (q, "span", 1);
+		st.push_back ({ a.x + b, a.zle - b * std::tan (Num (q, "sweep") * PI / 180), Num (q, "tipChord", 1), a.y + b * std::tan (Num (q, "dihedral") * PI / 180) });
+	}
+	return st;
+}
+
+double DihedralFromTip (const json &p, int panel, double rise)
+{
+	if (!p.contains ("panels") || panel < 0 || panel >= (int)p["panels"].size ()) return 0;
+	return std::atan2 (rise, std::max (1e-6, Num (p["panels"][panel], "span", 1))) * 180 / PI;
+}
+
+bool SetDihedral (json &p, int panel, double deg)
+{
+	if (!p.contains ("panels") || panel < 0 || panel >= (int)p["panels"].size () || !std::isfinite (deg)) return false;
+	json q = p;
+	q["panels"][panel]["dihedral"] = R2 (std::clamp (deg, -30.0, 30.0));
+	return KeepKind ("panel", p, q);
+}
+
+bool DragControl (json &p, int ctrl, double s0, double s1, double chordFrac)
+{
+	if (!p.contains ("controls") || !p["controls"].is_array () || ctrl < 0 || ctrl >= (int)p["controls"].size ()) return false;
+	if (!std::isfinite (s0) || !std::isfinite (s1) || !std::isfinite (chordFrac)) return false;
+	double a = std::clamp (std::min (s0, s1), 0.0, 1.0), b = std::clamp (std::max (s0, s1), 0.0, 1.0);
+	if (b - a < 0.02) { if (b + 0.02 <= 1) b = a + 0.02; else a = b - 0.02; }   // (the generator's least: 1 % of the span)
+	json q = p;
+	json &c = q["controls"][ctrl];
+	c["from"] = R4 (a), c["to"] = R4 (b), c["chord"] = R4 (std::clamp (chordFrac, 0.05, 0.6));
+	return KeepKind ("panel", p, q);
+}
+
+bool SpanStation (const json &p, double share, double &x, double &zle, double &chord, double &y)
+{
+	std::vector<PanelStation> st = PanelStations (p);
+	if (st.size () < 2) return false;
+	x = std::clamp (share, 0.0, 1.0) * st.back ().x;
+	size_t k = 1;
+	while (k + 1 < st.size () && x > st[k].x) k++;
+	const PanelStation &a = st[k - 1], &b = st[k];
+	double u = (x - a.x) / std::max (1e-9, b.x - a.x);
+	zle = a.zle + (b.zle - a.zle) * u, chord = a.c + (b.c - a.c) * u, y = a.y + (b.y - a.y) * u;
+	return true;
+}
+
+bool SetThickness (json &p, double t)
+{
+	if (!p.contains ("panels") || !std::isfinite (t)) return false;
+	json q = p;
+	q["thickness"] = R4 (std::clamp (t, 0.01, 0.4));
+	return KeepKind ("panel", p, q);
+}
+
+std::vector<std::array<double, 2>> Airfoil (const json &p, double chord, int n)
+{
+	std::vector<std::array<double, 2>> up, lo;
+	std::string family = p.value ("family", std::string ("symmetric")), edge = p.value ("edge", std::string ("blunt"));
+	double t = Num (p, "thickness", 0.1);
+	n = std::max (4, n);
+	for (int i = 0; i <= n; i++) {
+		double x = 0.5 * (1 - std::cos (PI * i / n)), yt, yc;   // (closer at the edges)
+		shapegen::AirfoilAt (family, edge, t, x, yt, yc);
+		up.push_back ({ x * chord, (yc + yt) * chord });
+		lo.push_back ({ x * chord, (yc - yt) * chord });
+	}
+	for (int i = n - 1; i >= 1; i--) up.push_back (lo[(size_t)i]);
+	return up;
+}
+
+std::vector<std::array<double, 2>> ProfilePoints (const json &p)
+{
+	std::vector<std::array<double, 2>> v;
+	std::string prof = p.value ("profile", std::string ("cone"));
+	if (prof == "curve") {
+		if (p.contains ("points") && p["points"].is_array ())
+			for (const json &q : p["points"]) if (q.is_array () && q.size () == 2) v.push_back ({ q[1].get<double> (), q[0].get<double> () });
+		return v;
+	}
+	double r0 = Num (p, "diameter", 2) / 2, r1 = Num (p, "top", 0) / 2, L = Num (p, "length", 2);
+	if (prof == "spherecap") r1 = 0, L = std::min (L, r0);
+	v.push_back ({ 0.0, r0 });
+	v.push_back ({ L, r1 });
+	if (prof == "twocone") {
+		double br = 0.6, bz = 0.4;
+		if (p.contains ("break") && p["break"].is_array () && p["break"].size () == 2) br = p["break"][0].get<double> (), bz = p["break"][1].get<double> ();
+		v.push_back ({ bz * L, r1 + (r0 - r1) * br });
+	}
+	return v;
+}
+
+bool MoveProfilePoint (json &p, int idx, double z, double r)
+{
+	std::vector<std::array<double, 2>> pp = ProfilePoints (p);
+	if (idx < 0 || idx >= (int)pp.size () || !std::isfinite (z) || !std::isfinite (r)) return false;
+	json q = p;
+	std::string prof = p.value ("profile", std::string ("cone"));
+	r = std::max (0.0, r);
+	if (prof == "curve") {
+		// (up the axis: between its neighbours, a millimetre and more apart; the first at z = 0)
+		int n = (int)pp.size ();
+		if (idx == 0) z = 0;
+		else z = std::clamp (z, pp[(size_t)idx - 1][0] + 0.002, idx + 1 < n ? pp[(size_t)idx + 1][0] - 0.002 : 1e3);
+		q["points"][idx] = json::array ({ R6 (r), R6 (z) });
+	} else if (idx == 0) q["diameter"] = R6 (2 * std::max (0.01, r));
+	else if (idx == 1) {
+		q["length"] = R6 (std::max (0.02, z));
+		if (prof != "spherecap") q["top"] = R6 (2 * r);
+	} else {
+		double r0 = pp[0][1], r1 = pp[1][1], L = pp[1][0];
+		double bz = std::clamp (z / std::max (1e-6, L), 0.05, 0.95);
+		double br = std::fabs (r0 - r1) > 1e-9 ? std::clamp ((r - r1) / (r0 - r1), 0.0, 1.5) : 0.6;
+		q["break"] = json::array ({ R4 (br), R4 (bz) });
+	}
+	return KeepKind ("revolution", p, q);
+}
+
+bool SetFairing (json &p, double cylinder, double nose)
+{
+	if (!std::isfinite (cylinder) || !std::isfinite (nose)) return false;
+	json q = p;
+	q["cylinder"] = R4 (std::max (0.1, cylinder)), q["nose"] = R4 (std::max (0.2, nose));
+	return KeepKind ("fairing", p, q);
+}
+
+bool SetPlateSize (json &p, double w, double t, double l)
+{
+	if (!std::isfinite (w) || !std::isfinite (t) || !std::isfinite (l)) return false;
+	json q = p;
+	q["size"] = json::array ({ R4 (std::clamp (w, 0.005, 100.0)), R4 (std::clamp (t, 0.005, 100.0)), R4 (std::clamp (l, 0.005, 100.0)) });
+	return KeepKind ("plate", p, q);
+}
 
 } // namespace shapeedit
 } // namespace creator

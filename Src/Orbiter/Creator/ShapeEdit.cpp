@@ -46,19 +46,9 @@ namespace {
 		double y = ra + (sn >= 0 ? bu * std::pow (std::fabs (sn), 2.0 / n) : -bl * std::pow (std::fabs (sn), 2.0 / nl));
 		return Vec3{ x, y, Num (s, "at") };
 	}
-	// a panel's stations: x, leading edge z, chord, y (as the generator lays them out; its frame, right hand)
-	struct St { double x, zle, c, y; };
-	std::vector<St> Stations (const json &p)
-	{
-		double cr = Num (p, "rootChord", 1);
-		std::vector<St> st{ { 0, cr / 2, cr, 0 } };
-		for (const json &q : p["panels"]) {
-			const St &a = st.back ();
-			double b = Num (q, "span", 1);
-			st.push_back ({ a.x + b, a.zle - b * std::tan (Num (q, "sweep") * PI / 180), Num (q, "tipChord", 1), a.y + b * std::tan (Num (q, "dihedral") * PI / 180) });
-		}
-		return st;
-	}
+	// a panel's stations: x, leading edge z, chord, y ([4.3] ShapeOps' PanelStations: as the generator lays them out)
+	using St = PanelStation;
+	std::vector<St> Stations (const json &p) { return PanelStations (p); }
 	double Hand (const json &p) { return p.value ("hand", std::string ()) == "left" ? -1.0 : 1.0; }
 }
 

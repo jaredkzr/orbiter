@@ -79,6 +79,37 @@ namespace shapeedit {
 	bool AddSection (json &p, int sec, bool split);
 	bool DeleteSection (json &p, int sec);
 
+	// ---- [shapeops19] Task 4.3: a wing or tail (panel), a body of revolution, a fairing, a plate ---------------
+
+	/// A wing's stations, root then each panel's tip: x along the span, the leading edge's z, the chord, y (its hand's
+	/// side not applied: the generator's frame of a right wing)
+	struct PanelStation { double x, zle, c, y; };
+	std::vector<PanelStation> PanelStations (const json &p);
+	/// The dihedral [deg] that puts panel's tip rise [m] above its root (FRONT pane)
+	double DihedralFromTip (const json &p, int panel, double rise);
+	/// A panel's dihedral [deg] (the generator's -30 .. 30)
+	bool SetDihedral (json &p, int panel, double deg);
+	/// A control surface ctrl spanning s0 .. s1 (shares of the whole span) at chordFrac of the chord (TOP pane); kept
+	/// within the wing and clear of the other control surfaces
+	bool DragControl (json &p, int ctrl, double s0, double s1, double chordFrac);
+	/// The leading edge, chord and y of a wing at a share of its span (where a control surface is drawn)
+	bool SpanStation (const json &p, double share, double &x, double &zle, double &chord, double &y);
+	/// The wing's thickness (of the chord, 0.01 .. 0.4)
+	bool SetThickness (json &p, double t);
+	/// The airfoil of a wing as its family, thickness and edge make it, for a chord [m]: (along the chord from the
+	/// leading edge, height), closed, n a side
+	std::vector<std::array<double, 2>> Airfoil (const json &p, double chord, int n = 48);
+	/// A body of revolution's profile points that can be dragged, (z, r) each: a drawn curve's points; else the
+	/// base (0), the top (1) and a two-cone's break (2)
+	std::vector<std::array<double, 2>> ProfilePoints (const json &p);
+	/// Profile point idx to (z, r) (SIDE pane): a drawn curve's point (z between its neighbours, the first at z = 0,
+	/// r >= 0); the base's radius; the top's station (the length) and radius; a two-cone's break
+	bool MoveProfilePoint (json &p, int idx, double z, double r);
+	/// A fairing's cylinder and nose lengths [m] (its diameter is its ring's)
+	bool SetFairing (json &p, double cylinder, double nose);
+	/// A plate's width, thickness and length [m]
+	bool SetPlateSize (json &p, double w, double t, double l);
+
 } // namespace shapeedit
 } // namespace creator
 

@@ -185,6 +185,9 @@ namespace shapegen {
 	/// A starter's parameters (null: no such starter)
 	json Starter (const std::string &kind, const std::string &id);
 
+	/// [shapeops19] A wing section's half thickness yt and camber yc at x (0 the leading edge .. 1 the trailing edge),
+	/// per unit chord, as the panel generator makes them (family, edge, thickness as its parameters)
+	void AirfoilAt (const std::string &family, const std::string &edge, double thickness, double x, double &yt, double &yc);
 	/// [shape-edit] The envelope's volume between two stations (loft, revolution: from areaAlong) [m^3]
 	double VolumeBetween (const Result &r, double z0, double z1);
 	/// [shape-edit] A loft's section as the skin has it at station z (between two sections: the spline's

@@ -1349,6 +1349,7 @@ void Interpreter::LoadAPI ()
 			static int ShapePointsShown (lua_State *L) { return Num (L, "shape_points_shown"); } // [shapeops19] fix1
 			static int ShapeSelected (lua_State *L) { return Num (L, "shape_selected"); }
 			static int DefHash (lua_State *L) { return Num (L, "def_hash"); }
+			static int PartParam (lua_State *L) { std::string n = std::string ("part_param:") + luaL_checkstring (L, 1) + ":" + luaL_checkstring (L, 2); return Num (L, n.c_str ()); } // [4.3]
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
 		static const struct luaL_reg creatorLib[] = {
@@ -1399,6 +1400,7 @@ void Interpreter::LoadAPI ()
 			{"shape_points_shown", Probe::ShapePointsShown},
 			{"shape_selected", Probe::ShapeSelected},
 			{"def_hash", Probe::DefHash},
+			{"part_param", Probe::PartParam},
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);
