@@ -54,7 +54,7 @@ extern Camera *g_camera;
 extern Pane *g_pane; // [cockpit]
 
 namespace creator {
-void Reframe (const Vector &pivotWas, double distWas); // [impl18] (below)
+void Reframe (const Vector &pivotWas, double distWas, double phiWas, double thtWas); // [impl18] (below); [camera19] the direction kept
 
 namespace {
 	// where the hangar stands: the KSC apron in the morning; or in orbit
@@ -134,6 +134,7 @@ namespace {
 	struct Geometry {
 		std::string key;
 		std::vector<Vector> tri;                       // triangles, three points each
+		std::vector<std::pair<std::string, size_t>> from; // [gizmo19] each part's first point in tri (in order)
 		std::vector<collision::Hull> hulls;
 		std::vector<std::pair<Vector, Vector>> creases;
 	};
@@ -144,7 +145,7 @@ namespace {
 		std::string key;
 		for (const auto &p : def.parts)
 			key += p.mesh + "@" + std::to_string (p.pos[0]) + "," + std::to_string (p.pos[1]) + "," + std::to_string (p.pos[2])
-				+ "/" + std::to_string (p.rot[0]) + "," + std::to_string (p.rot[1]) + "," + std::to_string (p.rot[2]) + "/" + std::to_string (p.scale) + p.mirrorOf + ";";
+				+ "/" + std::to_string (p.rot[0]) + "," + std::to_string (p.rot[1]) + "," + std::to_string (p.rot[2]) + "/" + std::to_string (p.scale) + p.mirrorOf +  + ";";
 		if (key == g.key) return g;
 		g = Geometry ();
 		g.key = key;
@@ -158,6 +159,7 @@ namespace {
 			if (!fs::exists (g_pOrbiter->MeshPath (name.c_str()), ec)) continue;
 			const Mesh *mesh = g_pOrbiter->LoadMeshGlobal (name.c_str());
 			if (!mesh) continue;
+			g.from.push_back ({ p.id, g.tri.size () }); // [gizmo19]
 			// (the part's placement: offset, and rotation and scale [parts])
 			vdef::Placement pl = vdef::PlacementOf (def, p);
 			bool plain = pl.lin == vdef::Mat3{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
@@ -385,6 +387,7 @@ void SetCameraUpright (bool upright)
 	Hangar &h = H();
 	h.camUpright = upright ? 1 : 0;
 	FrameShip ();
+	h.keepInView = 3; // [camera19]
 }
 
 void PanView (const Vector &d)
@@ -714,17 +717,25 @@ namespace {
 		stages::BeforeSpawn ((OBJHANDLE)old, vs); // [stages] (a test's stack gone; back where it stood)
 		double dist = oapiCameraTargetDist ();
 		Vector pivot = g_camera ? g_camera->Pivot () : Vector (); // [impl18]
+		double phi = oapiCameraAzimuth (), tht = oapiCameraPolar (); // [camera19] (the view's direction kept)
 		h.serial++;
 		OBJHANDLE nv = oapiCreateVesselEx (ShipName ().c_str(), stages::SpawnClass ().c_str(), &vs); // [stages] (the member edited)
 		if (!nv) { Status ("Could not respawn the ship", true); return; }
 		stages::AfterSpawn (nv); // [stages] (on the stand)
+		if (old && stages::OnStand ()) { // [gizmo19] (made from a landed state, the new ship stood turned until the stand took it: the
+			// view was set up from that and turned half round; it starts as the old one stood)
+			VECTOR3 ar;
+			old->GetModuleInterface ()->GetGlobalOrientation (ar);
+			((Vessel*)nv)->GetModuleInterface ()->SetGlobalOrientation (ar);
+		}
 		oapiSetFocusObject (nv);
 		if (old) oapiDeleteVessel ((OBJHANDLE)old, nv);
 		h.ship = nv;
 		h.hold = Hangar::HELD;
 		h.fireT = 0;
 		h.heldValid = false;
-		Reframe (pivot, dist); // [impl18] (was: the old distance and pivot - after an undo it framed empty space)
+		Reframe (pivot, dist, phi, tht); // [impl18] (was: the old distance and pivot - after an undo it framed empty space)
+		h.keepInView = 3; // [camera19] (once the camera has moved there: framed again if the ship is out of view)
 	}
 }
 
@@ -759,7 +770,7 @@ void FrameShip (double rd)
 // [impl18] after a respawn (an undo, a part removed or added, a stance changed): the view kept on the
 // ship - the pivot moved with the ship's middle (and its CG), the pan the user made about it kept
 // while it is still on the ship; the distance kept, but never further than to frame it all
-void Reframe (const Vector &pivotWas, double distWas)
+void Reframe (const Vector &pivotWas, double distWas, double phiWas, double thtWas)
 {
 	Vessel *v = Ship ();
 	if (!v || !g_camera) return;
@@ -771,7 +782,7 @@ void Reframe (const Vector &pivotWas, double distWas)
 	g_camera->SetPivot (mid + pan);
 	double rd = distWas > 0 ? distWas / size : 2.6;
 	rd = std::min (rd, (CameraUpright () ? UPRIGHT_DIST : 1.0) * 6.0);
-	SetView (rd, VIEW_PHI * RAD, ViewTht ());
+	SetView (rd, phiWas, thtWas); // [camera19] (was the 3/4 view's direction: each edit turned the view)
 }
 
 void ResetHold ()
@@ -828,10 +839,7 @@ bool Save ()
 	if (h.doc.readOnly) { Status ("An example ship: duplicate it to change it", true); return false; }
 	kit::BeforeSave (); // [catalogue] (the kit's values copied into the ship)
 	if (!stages::Active ().empty ()) { // [stages] a member's definition in hand: it and every other written (the ship's picture kept)
-		std::string err;
-		if (h.doc.Dirty () && !h.doc.Save (err)) { Status (err, true); return false; }
-		generic_vessel::SetDefOverride (h.doc.path, "");
-		if (!stages::SaveOthers ()) return false;
+		if (!stages::SaveStack (false)) return false; // [B1] (every changed definition checked before any is written)
 		Status ("Saved " + h.doc.path + " and the ship's other definitions");
 		return true;
 	}
@@ -839,10 +847,9 @@ bool Save ()
 		h.doc.def.meta.thumbnail = PICTURE;
 		Edited ();
 	}
-	std::string err;
-	if (!h.doc.Save (err)) { Status (err, true); return false; }
-	generic_vessel::SetDefOverride (h.doc.path, "");
-	if (!stages::SaveOthers ()) return false; // [stages] (every member's definition)
+	// [B1] the ship's definition and every changed member's, checked before any is written (an error: none
+	// written, the work in the drafts, "Not saved: ...", the checks list open)
+	if (!stages::SaveStack (true)) return false;
 	Last () = h.cls;
 	Status ("Saved " + h.doc.path);
 	TakePicture (true);
@@ -1032,7 +1039,14 @@ bool PickMesh (const Vector &org, const Vector &dir, Vector &hit, Vector &normal
 {
 	const Geometry &g = Geo ();
 	double best = 1e30;
+	size_t f = 0, skipTo = 0; // [gizmo19] (hidden parts' triangles passed through)
 	for (size_t i = 0; i + 2 < g.tri.size(); i += 3) {
+		while (f < g.from.size () && g.from[f].second <= i) {
+			size_t end = f + 1 < g.from.size () ? g.from[f + 1].second : g.tri.size ();
+			skipTo = build::Hidden (g.from[f].first) ? end : skipTo;
+			f++;
+		}
+		if (i < skipTo) continue;
 		const Vector &a = g.tri[i], &b = g.tri[i + 1], &c = g.tri[i + 2];
 		// (Moeller-Trumbore)
 		Vector e1 = b - a, e2 = c - a, p = crossp (dir, e2);
@@ -1225,6 +1239,10 @@ bool Fly (int where, double fuel)
 	if (stages::Dirty () || h.doc.def.meta.thumbnail != PICTURE) {
 		if (h.doc.readOnly) { Status ("An example ship: it flies as it was saved", false); }
 		else if (!Save ()) return false;
+	}
+	{ // [B1] (an error: it does not fly - as Save does not write it)
+		std::string fe = FirstError (h.doc.def);
+		if (!fe.empty ()) { Status ("Not saved: " + fe, true); h.openChecks = true; return false; }
 	}
 	std::string rel, err;
 	if (!WriteFlight (h.cls, h.doc.def, h.env, where, fuel, rel, err)) { Status (err, true); return false; }

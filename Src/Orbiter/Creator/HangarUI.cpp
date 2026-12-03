@@ -15,6 +15,8 @@
 #include "KitSession.h" // [catalogue]
 #include "Build.h" // [build]
 #include "FlightsUI.h" // [flights]
+#include "ViewCube.h" // [layout19]
+#include "Viewport.h" // [layout19]
 #include "UiTheme.h"
 #include "UiAnchor.h"
 #include "IconsLucide.h"
@@ -92,6 +94,7 @@ HangarDlg::HangarDlg (): ImGuiDialog ("Hangar")
 void HangarDlg::Display ()
 {
 	Hangar &h = H();
+	build::ApplyLook (); // [gizmo19] (hidden parts, X-ray: Build's, on the live ship; taken off for the picture and elsewhere)
 	if (h.hideUi) return; // (the picture's frame)
 	// [impl17] a frame of panels: what an edit replaces (the checks, the stages' model, a whole
 	// definition) waits for its end or is kept to it - each panel holds references while it draws
@@ -101,21 +104,46 @@ void HangarDlg::Display ()
 	top = ui::Px (60);
 	lw = ui::Px (300) + stages::RailWidth (); // [stages] (the rail, left of the left panel)
 	rw = ui::Px (400);
+	if (h.openChecks) checksOpen = true, h.openChecks = false; // [B1]
 	chkH = checksOpen ? ui::Px (262) : ui::Px (48);
+	// [layout19] Build: its panels are icon strips with cards floating over the view (design 19, 6.1;
+	// U11); a second slim bar under the top one holds the figures, the tests and the camera (U12)
+	int bench = stages::GetBench ();
+	bool viewBench = true;
+	stages::Layout lay;
+	// (made again when the rail changes the workbench in this frame: the new one's panels drawn in their
+	// own places at once - drawn a frame in the old one's places, a click aimed at them missed)
+	auto layout = [&]() {
+		bench = stages::GetBench ();
+		viewBench = bench != stages::COCKPIT && bench != stages::FLIGHTS;
+		lw = ui::Px (300) + stages::RailWidth (), rw = ui::Px (400);
+		if (bench == stages::BUILD) lw = stages::RailWidth () + build::StripWidth (), rw = build::StripWidth ();
+		slimH = viewBench ? ui::Px (40) : 0;
+		lay = stages::Layout{ top, m, lw, rw, chkH, ds, slimH };
+		// [camera19] the 3D view the player sees: between the panels (and Build's open cards), under the
+		// bars, above the checks and the guide
+		float x0 = m + lw + m, x1 = ds.x - m - rw - m;
+		if (bench == stages::BUILD) build::ViewSpan (lay, x0, x1);
+		float gh = guideui::Height ();
+		h.viewRect = ImVec4(x0, top + slimH + m, x1, ds.y - m - chkH - m - (gh > 0 ? gh + m : 0));
+	};
+	layout ();
+	if (h.keepInView > 0 && !h.respawn && --h.keepInView == 0) h.KeepInView (); // [camera19] (after a respawn, an axes switch)
 	Shortcuts ();
 	ViewInput ();
 	DrawView ();
+	if (viewBench) { // [layout19] the view cube, top right of the view
+		Vessel *ship = Ship ();
+		View v;
+		if (ship && v.Begin (ship)) viewcube::Draw (v, ImGui::GetBackgroundDrawList ());
+	}
 	DrawTopBar ();
 	// [stages] the rail; the workbench's panels (Systems: v1's outliner and inspector)
-	stages::Layout lay{ top, m, lw, rw, chkH, ds };
 	stages::DrawRail (lay);
+	if (stages::GetBench () != bench) layout (); // [layout19]
 	if (stages::GetBench () == stages::SYSTEMS) { DrawOutliner (); DrawInspector (); }
 	else stages::DrawBench (lay);
-	if (stages::GetBench () != stages::COCKPIT && stages::GetBench () != stages::FLIGHTS) { // [cockpit] (its bench covers the view); [impl16] (the Flights report's header under them)
-		DrawFigures ();
-		DrawHoldBar ();
-		DrawViewBar (); // [m0]
-	}
+	if (viewBench) DrawSlimBar (); // [cockpit] (its bench covers the view); [impl16] (the Flights report's header under them); [layout19] (was: the figures, hold and view cards)
 	DrawChecks ();
 	guideui::Draw (lay); // [guided] the guide card (Guided level)
 	if (flyOpen) DrawFly ();
@@ -135,6 +163,7 @@ void HangarDlg::Shortcuts ()
 	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_Y, false)) { if (h.doc.CanRedo ()) Redo (); }
 	if (io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_S, false)) Save ();
 	if (ImGui::IsKeyPressed (ImGuiKey_Delete, false) && !h.doc.readOnly && stages::GetBench () == stages::SYSTEMS) DeleteSelected (); // [stages]
+	if (stages::GetBench () == stages::SYSTEMS) SystemsKeys (); // [gizmo19] (arrows, PgUp/PgDn, Ctrl+D)
 	bool buildEsc = stages::GetBench () == stages::BUILD && build::Keys (); // [build] ([ ] R X Delete; Esc: the part in hand)
 	flightsui::Keys (); // [flights] (Ctrl+F: fly again)
 	if (!buildEsc && ImGui::IsKeyPressed (ImGuiKey_Escape, false)) {
@@ -142,7 +171,7 @@ void HangarDlg::Shortcuts ()
 		else if (h.confirmLeave) h.confirmLeave = false;
 		else h.sel = Selection ();
 	}
-	if (!io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_F, false)) FrameShip ();
+	if (!io.KeyCtrl && ImGui::IsKeyPressed (ImGuiKey_F, false)) h.FrameSelection (); // [camera19] (was FrameShip: the 3/4 view of the ship)
 }
 
 // ---- the bar along the top ------------------------------------------------------
@@ -185,18 +214,21 @@ void HangarDlg::DrawTopBar ()
 		ui::PopFont ();
 
 		// tools and overlays, in the middle
-		// ([m0] Rotate: shown after Move, h.tool 3)
-		static const char *tools[] = { ICON_LC_MOUSE_POINTER_2 "  Select", ICON_LC_MOVE_3D "  Move", ICON_LC_ROTATE_3D "  Rotate", ICON_LC_CROSSHAIR "  Place on mesh" };
-		static const int toolOf[4] = { 0, 1, 3, 2 };
-		float tw = ui::Px (500);
-		float ox = ds.x * 0.5f - ui::Px (345);
-		ImGui::SetCursorScreenPos (ImVec2(ox, cy - ImGui::GetFrameHeight () * 0.5f));
-		ImGui::BeginChild ("##tools", ImVec2(tw, ImGui::GetFrameHeight ()), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-		int shown = 0;
-		for (int i = 0; i < 4; i++) if (toolOf[i] == h.tool) shown = i;
-		if (ui::Segmented ("##tool", tools, 4, &shown)) h.tool = toolOf[shown];
-		ImGui::EndChild ();
-		ImGui::SameLine (0, ui::Px (22));
+		// [layout19] the tools are Systems' (its handles); Build's parts move by their own means
+		// [gizmo19] one Select tool: the selection's gizmo moves and turns it (Move and Rotate folded into it)
+		if (stages::GetBench () == stages::SYSTEMS) {
+			static const char *tools[] = { ICON_LC_MOUSE_POINTER_2 "  Select", ICON_LC_CROSSHAIR "  Place on mesh" };
+			static const int toolOf[2] = { 0, 2 };
+			float tw = ui::Px (300);
+			float ox = ds.x * 0.5f - ui::Px (345);
+			ImGui::SetCursorScreenPos (ImVec2(ox, cy - ImGui::GetFrameHeight () * 0.5f));
+			ImGui::BeginChild ("##tools", ImVec2(tw, ImGui::GetFrameHeight ()), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+			int shown = 0;
+			for (int i = 0; i < 2; i++) if (toolOf[i] == h.tool) shown = i;
+			if (ui::Segmented ("##tool", tools, 2, &shown)) h.tool = toolOf[shown];
+			ImGui::EndChild ();
+			ImGui::SameLine (0, ui::Px (22));
+		} else ImGui::SetCursorScreenPos (ImVec2(ds.x * 0.5f - ui::Px (190), cy));
 		float chipY = cy - (ImGui::GetFontSize () + ui::Px (10)) * 0.5f;
 		static const char *ov[] = { ICON_LC_CROSSHAIR " CG", ICON_LC_FLAME " Thrust", ICON_LC_WIND " Lift", ICON_LC_BOX " Hulls", ICON_LC_WAVES " Water" };
 		static const char *ova[] = { "hangar.overlay.cg", "hangar.overlay.thrust", "hangar.overlay.lift", "hangar.overlay.hulls", "hangar.overlay.water" };
@@ -205,6 +237,10 @@ void HangarDlg::DrawTopBar ()
 			ImGui::SetCursorScreenPos (ImVec2(ImGui::GetCursorScreenPos().x, chipY));
 			if (Chip (ov[i], h.overlay[i], ova[i])) h.overlay[i] = !h.overlay[i];
 		}
+		// [gizmo19] X-ray: the hull drawn see-through (the parts' meshes faint, their outlines over them)
+		ImGui::SameLine (0, ui::Px (6));
+		ImGui::SetCursorScreenPos (ImVec2(ImGui::GetCursorScreenPos().x, chipY));
+		if (Chip (ICON_LC_SCAN_EYE " X-ray", build::XRay (), "hangar.overlay.xray")) build::SetXRay (!build::XRay ());
 
 		// history, save, fly, leave
 		float bh = ImGui::GetFrameHeight () * 1.15f;
@@ -357,103 +393,164 @@ void HangarDlg::DrawOutliner ()
 	ImGui::End ();
 }
 
-// ---- figures, top left of the view ------------------------------------------------
+// ---- [layout19] the second bar: the figures, the drop test and test fire, the view and the
+// hangar's place, each with a text label (design 19, 6.1; the user's U12: mock-up A) ------------
 
-void HangarDlg::DrawFigures ()
+namespace { float slimOverlap = 0; } // [layout19] (the probe's: the stats running into the controls [px])
+float SlimBarOverlap () { return slimOverlap; }
+
+void HangarDlg::DrawSlimBar ()
 {
 	Hangar &h = H();
 	const ui::Fonts &f = ui::GetFonts ();
-	ImVec2 p (m + lw + m, top + m);
-	float w = ui::Px (250);
-	ImGui::SetNextWindowSizeConstraints (ImVec2(w, 0), ImVec2(w, FLT_MAX));
-	if (BeginArea ("##hfig", p, ImVec2(w, 0), 0.88f, ImGuiWindowFlags_AlwaysAutoResize)) {
-		auto row = [&](const char *l, const std::string &v, ui::Colour c = ui::TEXT) {
-			ui::PushFont (f.medium, ui::SIZE_SMALL);
-			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::TEXT_DIM));
-			ImGui::TextUnformatted (l);
-			ImGui::PopStyleColor ();
-			ui::PopFont ();
-			ImGui::SameLine (ui::Px (118));
-			ui::PushFont (f.mono, ui::SIZE_BODY - 1);
-			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (c));
-			ImGui::TextUnformatted (v.c_str());
-			ImGui::PopStyleColor ();
-			ui::PopFont ();
-		};
-		const Figures &fg = stages::CardFigures (h.fig); // [stages] (a staged ship in hand: the whole stack)
-		if (stages::CardIsStack ()) ui::TextDim ("The whole stack, on the pad"); // [stages]
-		row ("Mass", Mass (fg.full));
-		row ("  empty", Mass (fg.dry));
-		row ("  fuel", Mass (fg.fuel));
-		row ("Delta-v", fg.dv > 0 ? Fmt ("%.2f km/s", fg.dv / 1000) : "-");
-		row (stages::CardIsStack () ? "TWR, lift-off" : "TWR, Earth", fg.hasMain ? Fmt ("%.2f", fg.twrMain) : "-", fg.hasMain && fg.twrMain < 1 ? ui::TEXT_DIM : ui::TEXT); // [stages] (the label)
-		if (fg.hasHover) row ("TWR, hover", Fmt ("%.2f", fg.twrHover), fg.twrHover < 1.1 ? ui::CAUTION : ui::TEXT);
-		row ("Floats", !h.floatKnown ? "-" : h.floats ? Fmt ("yes, %.2f m", h.floatDepth) : "no", h.floatKnown && !h.floats ? ui::CAUTION : ui::TEXT);
-	}
-	ImGui::End ();
-}
+	float x0 = m + lw + m, x1 = ds.x - m - rw - m;
+	float y = top + ui::Px (4), bh = slimH - ui::Px (6);
+	const float padX = ui::Px (9), inGroup = ui::Px (2), between = ui::Px (4), divider = ui::Px (18);
+	auto pill = [&](const char *label, bool on, const char *anchor, const char *tip = nullptr) {
+		ImGui::PushStyleVar (ImGuiStyleVar_FrameRounding, ui::Px (7));
+		ImGui::PushStyleVar (ImGuiStyleVar_FramePadding, ImVec2(padX, ui::Px (4)));
+		ImGui::PushStyleColor (ImGuiCol_Button, on ? ui::Col (ui::ACCENT, 0.22f) : ui::Col (ui::RAISED, 0.85f));
+		ImGui::PushStyleColor (ImGuiCol_ButtonHovered, on ? ui::Col (ui::ACCENT, 0.30f) : ui::Col (ui::RAISED_HOVER));
+		ImGui::PushStyleColor (ImGuiCol_ButtonActive, ui::Col (ui::ACCENT, 0.34f));
+		ImGui::PushStyleColor (ImGuiCol_Text, on ? ui::Col (ui::ACCENT) : ui::Col (ui::TEXT));
+		ui::PushFont (f.medium, ui::SIZE_SMALL);
+		bool r = ImGui::Button (label);
+		ui::PopFont ();
+		ImGui::PopStyleColor (4);
+		ImGui::PopStyleVar (2);
+		if (anchor) uianchor::SetItem (anchor);
+		if (tip && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip ("%s", tip);
+		return r;
+	};
+	auto pillW = [&](const char *label) {
+		ui::PushFont (f.medium, ui::SIZE_SMALL);
+		std::string vis (label);
+		size_t hh = vis.find ("##");
+		if (hh != std::string::npos) vis.erase (hh);
+		float w = ImGui::CalcTextSize (vis.c_str ()).x + 2 * padX;
+		ui::PopFont ();
+		return w;
+	};
+	// the figures, most needed first (dropped from the end when the bar is short)
+	const Figures &fg = stages::CardFigures (h.fig); // [stages] (a staged ship in hand: the whole stack)
+	struct Stat { std::string label, val; ui::Colour c; };
+	std::vector<Stat> stats;
+	if (stages::CardIsStack ()) stats.push_back ({ ICON_LC_LAYERS, "stack", ui::TEXT });
+	stats.push_back ({ "Mass", Mass (fg.full), ui::TEXT });
+	stats.push_back ({ stages::CardIsStack () ? "TWR lift-off" : "TWR", fg.hasMain ? Fmt ("%.2f", fg.twrMain) : "-", fg.hasMain && fg.twrMain < 1 ? ui::TEXT_DIM : ui::TEXT });
+	stats.push_back ({ "\xce\x94v", fg.dv > 0 ? Fmt ("%.2f km/s", fg.dv / 1000) : "-", ui::TEXT });
+	if (fg.hasHover) stats.push_back ({ "TWR hover", Fmt ("%.2f", fg.twrHover), fg.twrHover < 1.1 ? ui::CAUTION : ui::TEXT });
+	stats.push_back ({ "fuel", Mass (fg.fuel), ui::TEXT });
+	stats.push_back ({ "empty", Mass (fg.dry), ui::TEXT });
+	stats.push_back ({ "Floats", !h.floatKnown ? "-" : h.floats ? Fmt ("yes, %.2f m", h.floatDepth) : "no", h.floatKnown && !h.floats ? ui::CAUTION : ui::TEXT });
+	auto statW = [&](const Stat &st) {
+		ui::PushFont (f.medium, ui::SIZE_SMALL - 1);
+		float w = ImGui::CalcTextSize (st.label.c_str ()).x + ui::Px (6);
+		ui::PopFont ();
+		ui::PushFont (f.mono, ui::SIZE_SMALL);
+		w += ImGui::CalcTextSize (st.val.c_str ()).x + ui::Px (16);
+		ui::PopFont ();
+		return w;
+	};
+	// the controls, with their words or (short of room) their icons
+	static const char *fires[2][3] = { { ICON_LC_FLAME " Fire main", ICON_LC_FLAME " Fire hover", ICON_LC_FLAME " Fire retro" },
+		{ ICON_LC_FLAME "##fmain", ICON_LC_FLAME " H##fhover", ICON_LC_FLAME " R##fretro" } };
+	static const char *dropL[2] = { ICON_LC_ARROW_DOWN_TO_LINE " Drop test", ICON_LC_ARROW_DOWN_TO_LINE "##drop" };
+	static const char *upL[2] = { ICON_LC_ARROW_UP_NARROW_WIDE " Upright", ICON_LC_ARROW_UP_NARROW_WIDE "##upright" };
+	static const char *axL[2] = { ICON_LC_ROTATE_3D " Ship axes", ICON_LC_ROTATE_3D "##axes" };
+	static const char *places[] = { "Ground", "Pad", "Orbit" };
+	const std::vector<std::string> *grp[3] = { &h.doc.def.groups.main, &h.doc.def.groups.hover, &h.doc.def.groups.retro };
+	auto controlsW = [&](int ic) {
+		float w = pillW (dropL[ic]);
+		for (int i = 0; i < 3; i++) if (!grp[i]->empty ()) w += between + pillW (fires[ic][i]);
+		w += between + pillW (ICON_LC_ROTATE_CCW) + divider;
+		w += pillW (upL[ic]) + inGroup + pillW (axL[ic]) + divider;
+		for (int i = 0; i < 3; i++) w += pillW (places[i]) + (i ? inGroup : 0);
+		return w;
+	};
+	float avail = x1 - x0 - ui::Px (28) - ui::Px (12);
+	float statsW = 0;
+	for (const Stat &st : stats) statsW += statW (st);
+	int ic = statsW + controlsW (0) <= avail ? 0 : 1;
+	float rightW = controlsW (ic);
+	while (!stats.empty () && statsW + rightW > avail) { statsW -= statW (stats.back ()); stats.pop_back (); }
 
-// ---- drop test and test fire, beside the figures -----------------------------------
-
-void HangarDlg::DrawHoldBar ()
-{
-	Hangar &h = H();
-	ImVec2 p (m + lw + m + ui::Px (250) + m, top + m);
-	if (BeginArea ("##hhold", p, ImVec2(0, 0), 0.88f, ImGuiWindowFlags_AlwaysAutoResize)) {
+	ImGui::PushStyleVar (ImGuiStyleVar_WindowMinSize, ImVec2(1, 1)); // (the theme's least height is more than the bar's)
+	bool slimOpen = BeginArea ("##hslim", ImVec2(x0, y), ImVec2(x1 - x0, bh), 0.88f);
+	ImGui::PopStyleVar ();
+	if (slimOpen) {
+		ImDrawList *dl = ImGui::GetWindowDrawList ();
+		float cy = y + bh * 0.5f, x = x0 + ui::Px (14);
+		for (const Stat &st : stats) {
+			ui::PushFont (f.medium, ui::SIZE_SMALL - 1);
+			dl->AddText (ImVec2(x, cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (ui::TEXT_DIM), st.label.c_str ());
+			x += ImGui::CalcTextSize (st.label.c_str ()).x + ui::Px (6);
+			ui::PopFont ();
+			ui::PushFont (f.mono, ui::SIZE_SMALL);
+			dl->AddText (ImVec2(x, cy - ImGui::GetFontSize () * 0.5f), ui::Col32 (st.c), st.val.c_str ());
+			x += ImGui::CalcTextSize (st.val.c_str ()).x + ui::Px (16);
+			ui::PopFont ();
+		}
+		float rx = x1 - ui::Px (14) - rightW;
+		slimOverlap = std::max (0.0f, x - ui::Px (4) - rx);
+		ImGui::SetCursorScreenPos (ImVec2(rx, cy - (ImGui::GetFontSize () + ui::Px (8)) * 0.5f));
+		ImGui::BeginGroup ();
 		bool ground = h.env == GROUND;
 		ImGui::BeginDisabled (!ground || !h.heldValid || h.hold != Hangar::HELD || h.fireT > 0);
-		if (ui::SecondaryButton (ICON_LC_ARROW_DOWN_TO_LINE "  Drop test")) DropTest ();
+		if (pill (dropL[ic], false, "hangar.drop", ground ? (ic ? "Drop test" : nullptr) : "On the ground only")) DropTest ();
 		ImGui::EndDisabled ();
-		uianchor::SetItem ("hangar.drop");
-		if (!ground && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip ("On the ground only");
-		ImGui::SameLine ();
 		ImGui::BeginDisabled (!h.heldValid || h.hold != Hangar::HELD || h.fireT > 0);
-		static const char *fires[3] = { ICON_LC_FLAME "  Fire main", ICON_LC_FLAME "  Fire hover", ICON_LC_FLAME "  Fire retro" };
 		static const char *fa[3] = { "hangar.fire.main", "hangar.fire.hover", "hangar.fire.retro" };
-		const std::vector<std::string> *grp[3] = { &h.doc.def.groups.main, &h.doc.def.groups.hover, &h.doc.def.groups.retro };
+		static const char *ft[3] = { "Fire main", "Fire hover", "Fire retro" };
 		for (int i = 0; i < 3; i++) {
 			if (grp[i]->empty ()) continue;
-			if (ui::SecondaryButton (fires[i])) TestFire (i);
-			uianchor::SetItem (fa[i]);
-			ImGui::SameLine ();
+			ImGui::SameLine (0, between);
+			if (pill (fires[ic][i], false, fa[i], ic ? ft[i] : nullptr)) TestFire (i);
 		}
 		ImGui::EndDisabled ();
+		ImGui::SameLine (0, between);
 		ImGui::BeginDisabled (h.hold == Hangar::HELD && h.fireT <= 0);
-		if (ui::IconButton (ICON_LC_ROTATE_CCW, "Back where it stood")) { h.fireT = 0; ResetHold (); }
+		if (pill (ICON_LC_ROTATE_CCW, false, "hangar.reset", "Back where it stood")) { h.fireT = 0; ResetHold (); }
 		ImGui::EndDisabled ();
-		uianchor::SetItem ("hangar.reset");
-		if (h.hold == Hangar::DROPPING) ui::TextDim ("Dropping... %.1f s", h.dropT);
-		else if (h.hold == Hangar::SETTLED) ui::TextDim ("%s", h.dropResult.c_str());
-		else if (h.fireT > 0) ui::TextDim ("Firing, held in place... %.1f s", h.fireT);
-	}
-	ImGui::End ();
-}
-
-// ---- [m0] the view: upright or in the ship's axes, top right of the 3D view ------
-
-void HangarDlg::DrawViewBar ()
-{
-	float w = ui::Px (300);
-	ImVec2 p (ds.x - m - rw - m - w, top + m);
-	if (BeginArea ("##hview", p, ImVec2(w, 0), 0.88f, ImGuiWindowFlags_AlwaysAutoResize)) {
-		static const char *modes[] = { ICON_LC_ARROW_UP_NARROW_WIDE "  Upright", ICON_LC_ROTATE_3D "  Ship axes" };
-		int sel = CameraUpright () ? 0 : 1;
-		ImGui::BeginChild ("##viewmode", ImVec2(w - ui::Px (32), ImGui::GetFrameHeight ()), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-		if (ui::Segmented ("##view", modes, 2, &sel)) SetCameraUpright (sel == 0);
-		ImGui::EndChild ();
-		if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Upright: up is the local vertical (a rocket on its tail)\nShip axes: the view turns with the ship");
-		ui::TextDim ("Shift+drag or middle drag: pan   F: frame");
+		ImGui::SameLine (0, divider);
+		{ ImVec2 c = ImGui::GetCursorScreenPos (); dl->AddLine (ImVec2(c.x - divider * 0.5f, cy - ui::Px (10)), ImVec2(c.x - divider * 0.5f, cy + ui::Px (10)), ui::Col32 (ui::DIVIDER), 1.0f); }
+		bool upright = CameraUpright ();
+		ImGui::PushStyleVar (ImGuiStyleVar_ItemSpacing, ImVec2(inGroup, 0));
+		if (pill (upL[ic], upright, "hangar.view.upright", "Upright: up is the local vertical (a rocket on its tail)") && !upright) SetCameraUpright (true);
+		ImGui::SameLine ();
+		if (pill (axL[ic], !upright, "hangar.view.axes", "Ship axes: the view turns with the ship") && upright) SetCameraUpright (false);
+		ImGui::PopStyleVar ();
+		ImGui::SameLine (0, divider);
+		{ ImVec2 c = ImGui::GetCursorScreenPos (); dl->AddLine (ImVec2(c.x - divider * 0.5f, cy - ui::Px (10)), ImVec2(c.x - divider * 0.5f, cy + ui::Px (10)), ui::Col32 (ui::DIVIDER), 1.0f); }
 		// [stages] where the hangar stands: moved, it opens again there
-		static const char *places[] = { ICON_LC_WAREHOUSE "  Ground", ICON_LC_ROCKET "  Pad", ICON_LC_ORBIT "  Orbit" };
 		static const Env envOf[3] = { GROUND, PAD, ORBIT };
-		int place = H().env == PAD ? 1 : H().env == ORBIT ? 2 : 0;
-		ImGui::BeginChild ("##place", ImVec2(w - ui::Px (32), ImGui::GetFrameHeight ()), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-		if (ui::Segmented ("##placeseg", places, 3, &place)) stages::MoveTo (envOf[place]);
-		ImGui::EndChild ();
-		uianchor::SetItem ("hangar.place");
-		if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Where the hangar stands: the KSC apron, on the pad upright on a launch stand, or in orbit");
+		int place = h.env == PAD ? 1 : h.env == ORBIT ? 2 : 0;
+		ImGui::PushStyleVar (ImGuiStyleVar_ItemSpacing, ImVec2(inGroup, 0));
+		ImVec2 pa = ImGui::GetCursorScreenPos ();
+		for (int i = 0; i < 3; i++) {
+			if (i) ImGui::SameLine ();
+			if (pill (places[i], i == place, nullptr, "Where the hangar stands: the KSC apron, on the pad upright on a launch stand, or in orbit") && i != place) stages::MoveTo (envOf[i]);
+		}
+		ImVec2 pb = ImGui::GetItemRectMax ();
+		uianchor::Set ("hangar.place", (pa.x + pb.x) * 0.5f, cy);
+		ImGui::PopStyleVar ();
+		ImGui::EndGroup ();
 	}
 	ImGui::End ();
+	// what a drop test or a test fire is doing, under the bar
+	std::string say;
+	if (h.hold == Hangar::DROPPING) say = Fmt ("Dropping... %.1f s", h.dropT);
+	else if (h.hold == Hangar::SETTLED) say = h.dropResult;
+	else if (h.fireT > 0) say = Fmt ("Firing, held in place... %.1f s", h.fireT);
+	if (!say.empty ()) {
+		ui::PushFont (f.medium, ui::SIZE_SMALL);
+		ImVec2 ts = ImGui::CalcTextSize (say.c_str ());
+		ImVec2 p (x1 - ts.x - ui::Px (24), top + slimH + ui::Px (4));
+		ImDrawList *dl = ImGui::GetForegroundDrawList ();
+		dl->AddRectFilled (p, ImVec2(p.x + ts.x + ui::Px (20), p.y + ts.y + ui::Px (10)), ui::Col32 (ui::WINDOW, 0.9f), ui::Px (6));
+		dl->AddText (ImVec2(p.x + ui::Px (10), p.y + ui::Px (5)), ui::Col32 (ui::TEXT_DIM), say.c_str ());
+		ui::PopFont ();
+	}
 }
 
 // ---- the checks, along the bottom ------------------------------------------------

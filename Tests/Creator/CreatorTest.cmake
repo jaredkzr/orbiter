@@ -5,12 +5,17 @@
 # fails on Orbiter's exit code or on any "TestInput: FAIL" in its log
 # (ORBITER_LOG): a script spanning sessions (hangar, flight, launchpad) has a
 # new interpreter, and a new count of failures, in each.
-#   -DEXE=<Orbiter> -DROOT=<build root> -DCLASS=<ship's class> [-DFIXTURE=<folder>]
+#   -DEXE=<Orbiter> -DROOT=<build root> -DCLASS=<ship's class> [-DFIXTURE=<folder>] [-DWINDOW=<w>x<h>]
 set(dir "${ROOT}/TestVessels/${CLASS}")
 file(REMOVE_RECURSE "${dir}")
 file(REMOVE "${ROOT}/Scenarios/Creator/${CLASS}.scn")
 if (FIXTURE)
 	file(COPY "${FIXTURE}/" DESTINATION "${dir}")
+endif()
+# [layout19] -DWINDOW=<w>x<h>: the window's size for this run (ORBITER_WINDOW, read by the Vulkan client;
+# Orbiter.cfg is never touched)
+if (WINDOW)
+	set(ENV{ORBITER_WINDOW} "${WINDOW}")
 endif()
 execute_process(
 	COMMAND "${EXE}" -p VulkanClient "--fixedstep=0.02"

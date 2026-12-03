@@ -244,6 +244,64 @@ bool Document::Save (std::string &err)
 	return true;
 }
 
+bool Document::SaveChecked (std::string &err)
+{
+	if (readOnly) { err = "an example ship: duplicate it to change it"; return false; }
+	std::string e = Problem ();
+	if (!e.empty ()) {
+		WriteDraft (); // (the work kept: Restore offers it when the ship is opened again)
+		err = "Not saved: " + e;
+		return false;
+	}
+	return Save (err);
+}
+
+std::string Document::Problem () const
+{
+	VesselDef d;
+	std::vector<vdef::Finding> f;
+	if (!vdef::Parse (current, d, f)) { std::string e = FirstError (f); return e.empty () ? std::string ("its file cannot be read back") : e; } // (the reader's)
+	return FirstError (d);
+}
+
+bool SaveAll (const std::vector<std::pair<std::string, Document *>> &docs, std::string &err, bool forceFirst)
+{
+	std::vector<std::pair<std::string, Document *>> out; // (what would be written)
+	for (size_t i = 0; i < docs.size (); i++) {
+		Document *d = docs[i].second;
+		if (!d || d->readOnly || ((i > 0 || !forceFirst) && !d->Dirty ())) continue;
+		out.push_back (docs[i]);
+	}
+	for (const auto &x : out) {
+		std::string e = x.second->Problem ();
+		if (e.empty ()) continue;
+		for (const auto &y : out) y.second->KeepDraft (); // (none written: every one's work kept)
+		err = "Not saved: " + (x.first.empty () ? std::string () : x.first + ": ") + e;
+		return false;
+	}
+	for (const auto &x : out)
+		if (!x.second->Save (err)) { err = (x.first.empty () ? std::string () : x.first + ": ") + err; return false; }
+	return true;
+}
+
+std::string FirstError (const VesselDef &def)
+{
+	std::vector<vdef::Finding> f;
+	vdef::Validate (def, f);
+	return FirstError (f);
+}
+
+std::string FirstError (const std::vector<vdef::Finding> &f)
+{
+	for (const auto &x : f)
+		if (x.level == vdef::Finding::ERROR) {
+			std::string m = x.message;
+			if (!m.empty ()) m[0] = (char)std::toupper ((unsigned char)m[0]);
+			return m + (x.path.empty () ? std::string () : " (in " + x.path + ")");
+		}
+	return std::string ();
+}
+
 std::string Document::Dir () const
 {
 	size_t k = path.find_last_of ('/');
@@ -264,6 +322,12 @@ void Document::Autosave ()
 {
 	if (!autosave || readOnly || path.empty ()) return;
 	if (current == saved) { RemoveDraft (); return; }
+	WriteDraft ();
+}
+
+void Document::WriteDraft ()
+{
+	if (readOnly || path.empty () || current == saved) return;
 	std::string d = DraftPath (), tmp = d + ".tmp";
 	{
 		std::ofstream o (tmp, std::ios::binary | std::ios::trunc);

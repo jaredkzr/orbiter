@@ -1763,6 +1763,387 @@ TEST_CASE ("Kestrel: the guide moves past an optional step the ship went beyond"
 	CHECK (sp[guide::Current (sp)].id == "push");
 }
 
+// [r19] Design 19, 6.4: a xN placement must find N places, and say which are missing when it can't
+// (impl13 item 7: x4 solids placed one at a time, "No free node it fits"). The playtest's rocket with
+// two of its four side decouplers (and no solids): x4 solids on a decoupler's side node have 2 places
+TEST_CASE ("[r19] radial shortfall names what is missing", "[r19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Kit/KitBoosters/hand.def");
+	kit::CopyKitValues (d, c);
+	for (const char *id : { "solid", "solid2", "solid3", "solid4", "decoupler2", "decoupler4" }) kit::RemovePart (d, c, id);
+	REQUIRE (d.FindPart ("decoupler"));
+	REQUIRE (d.FindPart ("decoupler3"));
+	REQUIRE (!d.FindPart ("decoupler2"));
+	kit::NewPart np;
+	np.type = "Stock/solid";
+	std::string s = kit::RadialShortfall (d, c, np, 4, "decoupler");
+	INFO (s);
+	CHECK (s.find ("needs 4") != std::string::npos);
+	CHECK (s.find ("has 2") != std::string::npos);
+	CHECK (kit::RadialShortfall (d, c, np, 2, "decoupler").empty ()); // (x2: both free side nodes)
+	CHECK (kit::RadialShortfall (d, c, np, 1, "decoupler").empty ());
+	// one of the two taken: x2 has 1, and the taken one is named
+	kit::Attach at;
+	at.mode = kit::Attach::NODE, at.parent = "decoupler3", at.parentNode = "side";
+	REQUIRE (!kit::AddPart (d, c, np, at).empty ());
+	std::string s2 = kit::RadialShortfall (d, c, np, 2, "decoupler");
+	INFO (s2);
+	CHECK (s2.find ("needs 2") != std::string::npos);
+	CHECK (s2.find ("has 1") != std::string::npos);
+	CHECK (s2.find ("decoupler3") != std::string::npos);
+}
+
+// [gizmo19] a part moved off its node by hand (the gizmo, design 19 6.3) keeps that offset when its parent
+// changes size (kit::PlaceChildren); one on its node is seated as before
+TEST_CASE ("a part moved off its node keeps its offset through its parent's resize", "[gizmo19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	vdef::VesselDef e = d;
+	for (vdef::Part &p : d.parts) if (p.id == "engine2") p.pos[0] += 0.5;
+	std::string err;
+	REQUIRE (kit::StepSize (d, c, "tank2", 1, &err));
+	REQUIRE (kit::StepSize (e, c, "tank2", 1, &err));
+	const vdef::Part *a = d.FindPart ("engine2"), *b = e.FindPart ("engine2");
+	REQUIRE (a);
+	REQUIRE (b);
+	CHECK_THAT (a->pos[0] - b->pos[0], Catch::Matchers::WithinAbs (0.5, 1e-4));
+	CHECK_THAT (a->pos[2] - b->pos[2], Catch::Matchers::WithinAbs (0.0, 1e-4));
+}
+
+// [gizmo19] fix round 1: moves of a symmetric set (kit::MovePart, kit::SlideOnSurface; design 19, 6.3, 6.4)
+namespace {
+	vdef::Vec3 PosOf (const vdef::VesselDef &d, const std::string &id) { return vdef::PlacementOf (d, *d.FindPart (id)).pos; }
+	vdef::Vec3 SurfOf (const vdef::VesselDef &d, const std::string &id)
+	{
+		const vdef::json &s = d.FindPart (id)->attachExtra["surface"]["pos"];
+		return vdef::Vec3{ s[0].get<double> (), s[1].get<double> (), s[2].get<double> () };
+	}
+	const vdef::Mat3 I3{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+}
+
+TEST_CASE ("an x4 radial set nudged: each copy moved by its turned image", "[gizmo19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	vdef::VesselDef d0 = d;
+	std::string err;
+	// (the bottles: x4 on the tank, turned 90 degrees apart; bottle2 is +90 from bottle, bottle3 +180)
+	REQUIRE (kit::MovePart (d, c, "bottle", I3, vdef::Vec3{ 0, 0, 0 }, vdef::Vec3{ 0.1, 0, 0.05 }, &err));
+	auto delta = [&](const std::string &id) { vdef::Vec3 a = PosOf (d0, id), b = PosOf (d, id); return vdef::Vec3{ b[0] - a[0], b[1] - a[1], b[2] - a[2] }; };
+	vdef::Vec3 d1 = delta ("bottle"), d2 = delta ("bottle2"), d3 = delta ("bottle3"), d4 = delta ("bottle4");
+	CHECK_THAT (d1[0], Catch::Matchers::WithinAbs (0.1, 1e-4));
+	CHECK_THAT (d1[1], Catch::Matchers::WithinAbs (0.0, 1e-4));
+	CHECK_THAT (d2[0], Catch::Matchers::WithinAbs (0.0, 1e-4));
+	CHECK_THAT (d2[1], Catch::Matchers::WithinAbs (0.1, 1e-4));
+	CHECK_THAT (d3[0], Catch::Matchers::WithinAbs (-0.1, 1e-4));
+	CHECK_THAT (d4[1], Catch::Matchers::WithinAbs (-0.1, 1e-4));
+	for (const vdef::Vec3 &x : { d1, d2, d3, d4 }) CHECK_THAT (x[2], Catch::Matchers::WithinAbs (0.05, 1e-4));
+	// (their places on the tank's skin follow: a resize or a slide keeps the move)
+	for (const char *id : { "bottle", "bottle2", "bottle3", "bottle4" }) CHECK_THAT (SurfOf (d, id)[2] - SurfOf (d0, id)[2], Catch::Matchers::WithinAbs (0.05, 1e-4));
+	// (nothing else moved)
+	CHECK (PosOf (d, "tank") == PosOf (d0, "tank"));
+	CHECK (PosOf (d, "solid") == PosOf (d0, "solid"));
+}
+
+TEST_CASE ("a mirror pair moved by its twin: the source mirrored", "[gizmo19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	// a fin with its mirror twin on the upper tank's +x side
+	const vdef::Part &tank = *d.FindPart ("tank");
+	vdef::Vec3 best{ 0, 0, 0 };
+	for (const auto &h : vdef::DataOf (d, tank).hulls) for (const vdef::Vec3 &q : h) if (q[0] > best[0]) best = q;
+	kit::NewPart np;
+	np.type = "Stock/fin";
+	kit::Attach at;
+	at.mode = kit::Attach::SURFACE, at.parent = "tank", at.pos = best, at.normal = vdef::Vec3{ 1, 0, 0 };
+	std::string err;
+	std::vector<std::string> ids = kit::AddParts (d, c, np, at, 1, true, &err);
+	INFO (err);
+	REQUIRE (ids.size () == 2);
+	std::string src = ids[0], twin = ids[1];
+	REQUIRE (!d.FindPart (twin)->mirrorOf.empty ());
+	vdef::VesselDef d0 = d;
+	REQUIRE (kit::MovePart (d, c, twin, I3, vdef::Vec3{ 0, 0, 0 }, vdef::Vec3{ 0.2, 0, 0.1 }, &err));
+	vdef::Vec3 a = PosOf (d0, twin), b = PosOf (d, twin), s0 = PosOf (d0, src), s1 = PosOf (d, src);
+	CHECK_THAT (b[0] - a[0], Catch::Matchers::WithinAbs (0.2, 1e-4));
+	CHECK_THAT (b[2] - a[2], Catch::Matchers::WithinAbs (0.1, 1e-4));
+	CHECK_THAT (s1[0] - s0[0], Catch::Matchers::WithinAbs (-0.2, 1e-4));
+	CHECK_THAT (s1[2] - s0[2], Catch::Matchers::WithinAbs (0.1, 1e-4));
+	CHECK_THAT (s1[1] - s0[1], Catch::Matchers::WithinAbs (0.0, 1e-4));
+	// a quarter turn of the twin about z: the source turned the other way
+	vdef::VesselDef e = d0;
+	const vdef::Mat3 Rz{ 0, -1, 0, 1, 0, 0, 0, 0, 1 };
+	REQUIRE (kit::MovePart (e, c, twin, Rz, PosOf (d0, twin), vdef::Vec3{ 0, 0, 0 }, &err));
+	CHECK_THAT (e.FindPart (src)->rot[2] - d0.FindPart (src)->rot[2], Catch::Matchers::WithinAbs (-90.0, 1e-3));
+}
+
+TEST_CASE ("an x4 radial set slid over its host's skin together", "[gizmo19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	vdef::VesselDef d0 = d;
+	vdef::Placement Pt = vdef::PlacementOf (d, *d.FindPart ("tank"));
+	vdef::Vec3 m0 = Pt.Apply (SurfOf (d, "bottle"));
+	std::string err;
+	REQUIRE (kit::SlideOnSurface (d, c, "bottle", vdef::Vec3{ m0[0], m0[1], m0[2] + 0.5 }, &err));
+	for (const char *id : { "bottle", "bottle2", "bottle3", "bottle4" }) {
+		INFO (id);
+		vdef::Vec3 a = SurfOf (d0, id), b = SurfOf (d, id);
+		CHECK_THAT (b[2] - a[2], Catch::Matchers::WithinAbs (0.5, 1e-4));
+		CHECK_THAT (b[0] - a[0], Catch::Matchers::WithinAbs (0.0, 1e-4));
+		CHECK_THAT (b[1] - a[1], Catch::Matchers::WithinAbs (0.0, 1e-4));
+		CHECK_THAT (PosOf (d, id)[2] - PosOf (d0, id)[2], Catch::Matchers::WithinAbs (0.5, 1e-4));
+	}
+}
+
+// [gizmo19] fix round 2: the tail's base set - round the axis a lower level still counts (engines on a plate's
+// outer mounts only: the ship rests on their nozzle exits); a lone fin's tip below the tank does not
+namespace {
+	double BaseZ (const vdef::VesselDef &d)
+	{
+		for (const auto &s : d.gear.sets) if (s.id == "base" && !s.points.empty ()) return s.points[0].pos[2];
+		return 1e30;
+	}
+	double LowestZ (const vdef::VesselDef &d, const std::string &id)
+	{
+		const vdef::Part *p = d.FindPart (id);
+		vdef::Placement pl = vdef::PlacementOf (d, *p);
+		double z = 1e30;
+		for (const auto &h : vdef::DataOf (d, *p).hulls) for (const vdef::Vec3 &q : h) z = std::min (z, pl.Apply (q)[2]);
+		return z;
+	}
+}
+
+TEST_CASE ("the base under engines on a plate's outer mounts only is at their nozzle exits", "[gizmo19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitRocket/S1/hand.def", d, f));
+	kit::CopyKitValues (d, c);
+	kit::RemovePart (d, c, "engine"); // (the centre engine: the outer four left)
+	kit::Rewire (d, c);
+	REQUIRE (!d.FindPart ("engine"));
+	REQUIRE (d.FindPart ("engine1"));
+	double exitZ = LowestZ (d, "engine1");
+	REQUIRE (exitZ < LowestZ (d, "plate") - 0.5); // (the nozzles reach well below the plate)
+	CHECK_THAT (BaseZ (d), Catch::Matchers::WithinAbs (exitZ, 1e-3));
+}
+
+TEST_CASE ("the base under a stack with a lone fin reaching below it is at the stack's bottom", "[gizmo19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d;
+	std::string err;
+	kit::NewPart pod, tank, fin;
+	pod.type = "Stock/pod", tank.type = "Stock/tank", fin.type = "Stock/fin";
+	REQUIRE (!kit::AddPart (d, c, pod, kit::Attach (), &err).empty ());
+	kit::Attach at;
+	at.mode = kit::Attach::NODE, at.parent = "pod", at.parentNode = "aft";
+	REQUIRE (!kit::AddPart (d, c, tank, at, &err).empty ());
+	// the fin on the tank's skin near its bottom (as Build's "low" point): its tip reaches below the tank
+	vdef::Vec3 lo{ 1e30, 1e30, 1e30 }, hi{ -1e30, -1e30, -1e30 };
+	for (const auto &h : vdef::DataOf (d, *d.FindPart ("tank")).hulls) for (const vdef::Vec3 &q : h) for (int i = 0; i < 3; i++) lo[i] = std::min (lo[i], q[i]), hi[i] = std::max (hi[i], q[i]);
+	kit::Attach fa;
+	fa.mode = kit::Attach::SURFACE, fa.parent = "tank", fa.pos = vdef::Vec3{ hi[0], 0, lo[2] + 0.125 * (hi[2] - lo[2]) }, fa.normal = vdef::Vec3{ 1, 0, 0 };
+	INFO (err);
+	REQUIRE (!kit::AddPart (d, c, fin, fa, &err).empty ());
+	double tankZ = LowestZ (d, "tank"), finZ = LowestZ (d, "fin");
+	REQUIRE (finZ < tankZ - 0.01);
+	CHECK_THAT (BaseZ (d), Catch::Matchers::WithinAbs (tankZ, 1e-3));
+}
+
+// [B1] the last fin removed: the airfoil the parts made for it goes too (it was left naming a part that is
+// gone - the saved ship then had an error and was made without its definition: no mesh when opened again)
+TEST_CASE ("removing a ship's last fin removes the airfoil made for it", "[b1]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d;
+	d.className = "B1Test";
+	std::string err;
+	kit::NewPart pod, tank, fin;
+	pod.type = "Stock/pod", tank.type = "Stock/tank", fin.type = "Stock/fin";
+	REQUIRE (!kit::AddPart (d, c, pod, kit::Attach (), &err).empty ());
+	kit::Attach at;
+	at.mode = kit::Attach::NODE, at.parent = "pod", at.parentNode = "aft";
+	REQUIRE (!kit::AddPart (d, c, tank, at, &err).empty ());
+	vdef::Vec3 hi{ -1e30, -1e30, -1e30 };
+	for (const auto &h : vdef::DataOf (d, *d.FindPart ("tank")).hulls) for (const vdef::Vec3 &q : h) for (int i = 0; i < 3; i++) hi[i] = std::max (hi[i], q[i]);
+	kit::Attach fa;
+	fa.mode = kit::Attach::SURFACE, fa.parent = "tank", fa.pos = vdef::Vec3{ hi[0], 0, 0.5 * hi[2] }, fa.normal = vdef::Vec3{ 1, 0, 0 };
+	REQUIRE (!kit::AddPart (d, c, fin, fa, &err).empty ());
+	bool made = false;
+	for (const auto &a : d.aero.airfoils) if (a.part == "fin") made = true;
+	REQUIRE (made); // (the fin's airfoil, made from the parts)
+	kit::RemovePart (d, c, "fin");
+	for (const auto &a : d.aero.airfoils) CHECK (d.FindPart (a.part) != nullptr);
+	for (const auto &s : d.aero.surfaces) CHECK ((s.part.empty () || d.FindPart (s.part) != nullptr));
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+}
+
+// [r19] symmetry (design 19, 6.4; task 1.5): an edit to one copy reaches every copy; "Make independent" breaks
+// the link; wing and tail shapes default to Mirror off the centre plane
+namespace {
+	vdef::VesselDef Boosters ()
+	{
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitBoosters/hand.def", d, f));
+		kit::CopyKitValues (d, Cat ());
+		return d;
+	}
+	std::string SizeOf (const vdef::VesselDef &d, const std::string &id) { std::string s; kit::KitType (d, id, &s); return s; }
+}
+
+TEST_CASE ("[r19] an edit to one copy reaches all", "[r19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = Boosters ();
+	// (the four boosters: one on each of the four side decouplers, a symmetric set - copies by where they hang)
+	CHECK (kit::SymGroup (d, "solid").size () == 4);
+	std::string err;
+	REQUIRE (kit::ForSymmetry (d, "solid", [&](const std::string &id, std::string &e) { return kit::SetSize (d, c, id, "13x05", &e); }, &err));
+	for (const char *id : { "solid", "solid2", "solid3", "solid4" }) { INFO (id); CHECK (SizeOf (d, id) == "13x05"); }
+	CHECK (SizeOf (d, "tank") == "20x08"); // (nothing else)
+}
+
+TEST_CASE ("[r19] make independent", "[r19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = Boosters ();
+	REQUIRE (kit::MakeIndependent (d, "solid2"));
+	CHECK (kit::SymGroup (d, "solid2").size () == 1);
+	CHECK (kit::SymGroup (d, "solid").size () == 3); // (the others still copies of each other)
+	std::string err;
+	REQUIRE (kit::ForSymmetry (d, "solid2", [&](const std::string &id, std::string &e) { return kit::SetSize (d, c, id, "13x05", &e); }, &err));
+	CHECK (SizeOf (d, "solid2") == "13x05");
+	CHECK (SizeOf (d, "solid3") == "13x10");
+	// the saved definition: no sym on solid2
+	nlohmann::json j = vdef::ToJson (d);
+	for (const auto &p : j["parts"])
+		if (p["id"] == "solid2") CHECK_FALSE ((p.contains ("kit") && p["kit"].contains ("sym")));
+	// an edit to the others still reaches all three
+	REQUIRE (kit::ForSymmetry (d, "solid3", [&](const std::string &id, std::string &e) { return kit::SetSize (d, c, id, "13x05", &e); }, &err));
+	CHECK (SizeOf (d, "solid") == "13x05");
+	CHECK (SizeOf (d, "solid4") == "13x05");
+}
+
+TEST_CASE ("[r19] a mirror twin made independent is a plain copy where it was", "[r19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = ReadDef ("Tests/Creator/Accept3/kestrel4.def");
+	const vdef::Part &tank = *d.FindPart ("tank");
+	vdef::Vec3 best{ 0, 0, 0 };
+	for (const auto &h : vdef::DataOf (d, tank).hulls) for (const vdef::Vec3 &q : h) if (q[0] > best[0]) best = q;
+	kit::NewPart np;
+	np.type = "Stock/fin";
+	kit::Attach at;
+	at.mode = kit::Attach::SURFACE, at.parent = "tank", at.pos = best, at.normal = vdef::Vec3{ 1, 0, 0 };
+	std::string err;
+	std::vector<std::string> ids = kit::AddParts (d, c, np, at, 1, true, &err);
+	REQUIRE (ids.size () == 2);
+	vdef::Vec3 where = vdef::PlacementOf (d, *d.FindPart (ids[1])).pos;
+	REQUIRE (kit::MakeIndependent (d, ids[1]));
+	const vdef::Part *t = d.FindPart (ids[1]);
+	REQUIRE (t);
+	CHECK (t->mirrorOf.empty ());
+	CHECK (kit::SymGroup (d, ids[1]).size () == 1);
+	CHECK (kit::SymGroup (d, ids[0]).size () == 1);
+	vdef::Vec3 now = vdef::PlacementOf (d, *t).pos;
+	for (int i = 0; i < 3; i++) CHECK_THAT (now[i], Catch::Matchers::WithinAbs (where[i], 1e-4));
+	CHECK (kit::KitType (d, ids[1]) == "Stock/fin");
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+}
+
+TEST_CASE ("[r19] wing and tail shapes default to Mirror off the centre plane", "[r19]")
+{
+	const kit::Catalogue &c = Cat ();
+	kit::Catalogue sc = c;
+	kit::AddShapeTypes (sc);
+	const kit::Type *panel = sc.Find (std::string (kit::SHAPES_KIT) + "/panel");
+	const kit::Type *fin = sc.Find ("Stock/fin");
+	REQUIRE (panel);
+	REQUIRE (fin);
+	CHECK (kit::MirrorType (*panel));
+	CHECK (kit::MirrorsByDefault (*panel, 1.2));
+	CHECK (kit::MirrorsByDefault (*panel, -0.06));
+	CHECK_FALSE (kit::MirrorsByDefault (*panel, 0.04)); // (on the centre plane: a fin on top)
+	CHECK_FALSE (kit::MirrorsByDefault (*fin, 1.2));    // (kit types keep today's default)
+}
+
+// [r19] fix round 1: a wing twin made independent is its source's true mirror image (its own left-hand shape);
+// an untagged set is inferred only from identical copies
+TEST_CASE ("[r19] a wing twin made independent is the mirror image of its source", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	vdef::VesselDef d;
+	d.className = "WingTest";
+	std::string err;
+	kit::NewPart pod, tank, wing;
+	pod.type = "Stock/pod", tank.type = "Stock/tank", wing.type = std::string (kit::SHAPES_KIT) + "/panel", wing.size = "wing";
+	REQUIRE (!kit::AddPart (d, c, pod, kit::Attach (), &err).empty ());
+	kit::Attach at;
+	at.mode = kit::Attach::NODE, at.parent = "pod", at.parentNode = "aft";
+	REQUIRE (!kit::AddPart (d, c, tank, at, &err).empty ());
+	vdef::Vec3 hi{ -1e30, -1e30, -1e30 };
+	for (const auto &h : vdef::DataOf (d, *d.FindPart ("tank")).hulls) for (const vdef::Vec3 &q : h) for (int i = 0; i < 3; i++) hi[i] = std::max (hi[i], q[i]);
+	kit::Attach wa;
+	wa.mode = kit::Attach::SURFACE, wa.parent = "tank", wa.pos = vdef::Vec3{ hi[0], 0, 0.5 * hi[2] }, wa.normal = vdef::Vec3{ 1, 0, 0 };
+	std::vector<std::string> ids = kit::AddParts (d, c, wing, wa, 1, true, &err);
+	INFO (err);
+	REQUIRE (ids.size () == 2);
+	const std::string src = ids[0], twin = ids[1];
+	// (swept, with dihedral and a control surface: not its own mirror image)
+	auto world = [&](const vdef::VesselDef &x, const std::string &id) {
+		std::vector<vdef::Vec3> out;
+		const vdef::Part *p = x.FindPart (id);
+		vdef::Placement pl = vdef::PlacementOf (x, *p);
+		for (const auto &h : vdef::DataOf (x, *p).hulls) for (const vdef::Vec3 &q : h) out.push_back (pl.Apply (q));
+		return out;
+	};
+	std::vector<vdef::Vec3> mirrored = world (d, src);
+	for (auto &q : mirrored) q[0] = -q[0];
+	REQUIRE (!mirrored.empty ());
+	REQUIRE (kit::MakeIndependent (d, twin));
+	kit::Rewire (d, c);
+	const vdef::Part *t = d.FindPart (twin);
+	REQUIRE (t);
+	CHECK (t->mirrorOf.empty ());
+	std::vector<vdef::Vec3> got = world (d, twin);
+	REQUIRE (got.size () == mirrored.size ());
+	double worst = 0;
+	for (const auto &g : got) {
+		double best = 1e30;
+		for (const auto &m : mirrored) best = std::min (best, std::hypot (g[0] - m[0], g[1] - m[1], g[2] - m[2]));
+		worst = std::max (worst, best);
+	}
+	CHECK (worst < 1e-3); // (every point of the twin on the source's mirror image, within 1 mm)
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+}
+
+TEST_CASE ("[r19] boosters of different sizes are not one set", "[r19]")
+{
+	const kit::Catalogue &c = Cat ();
+	vdef::VesselDef d = Boosters ();
+	std::string err;
+	REQUIRE (kit::SetSize (d, c, "solid2", "13x05", &err)); // (one booster made smaller by hand: not a copy)
+	CHECK (kit::SymGroup (d, "solid2").size () == 1);
+	CHECK (kit::SymGroup (d, "solid").size () == 3);
+	CHECK_FALSE (kit::InferredSym (d, "solid2"));
+	CHECK (kit::InferredSym (d, "solid"));
+	CHECK_FALSE (kit::InferredSym (d, "decoupler")); // (a tagged set: not inferred)
+}
+
 // =======================================================================
 // [r19] design 19 (task 3.1): tech levels (Real, Future; Legacy = today's rules)
 
@@ -2801,3 +3182,84 @@ TEST_CASE ("[r19] hover and retro engines are calibrated per group and level", "
 	CHECK (r.mass == ci.Entry (*ht, "m", "hydrogen")["mass"].get<double> ());
 }
 
+// [merge] fix round 1: a part's mass typed in the hangar (Build's Full card, Systems' Mass and balance) - the commit's
+// TrackEdits with the ship as last committed: on a Real ship a typed engine mass (a calculated number) is pinned and
+// kept; a tank's or pod's mass (not calculated) leaves the gear set untagged, its springs following the new mass;
+// on Legacy both as before (the old way: the edit rewired, then tracked)
+namespace {
+	vdef::VesselDef Lander19 (tech::Level lvl)
+	{
+		const kit::Catalogue &c = Installed19 ();
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitLander/vessel.def", d, f));
+		kit::CopyKitValues (d, c);
+		tech::Set (d, lvl);
+		kit::Rewire (d, c);
+		kit::TrackEdits (d, c);
+		return d;
+	}
+	std::string GearTags (const vdef::VesselDef &d)
+	{
+		std::string s;
+		for (auto &g : d.gear.sets) if (g.extra.contains ("edited")) s += g.id + ":" + g.extra["edited"].dump () + " ";
+		return s;
+	}
+	double Stiffness (const vdef::VesselDef &d) { for (auto &g : d.gear.sets) if (!g.points.empty ()) return g.points[0].stiffness; return -1; }
+	// as the hangar commits a typed mass: the field set, then BeforeCommit's TrackEdits with the ship as it was
+	void TypeMass (vdef::VesselDef &d, const std::string &id, double m)
+	{
+		vdef::VesselDef last = d;
+		for (vdef::Part &p : d.parts) if (p.id == id) p.mass = m;
+		kit::TrackEdits (d, Installed19 (), &last);
+	}
+}
+
+TEST_CASE ("[merge] an engine mass typed on a Real ship is kept, pinned", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	vdef::VesselDef d = Lander19 (tech::REAL);
+	REQUIRE (d.FindPart ("engine"));
+	double m = d.FindPart ("engine")->mass + 777;
+	TypeMass (d, "engine", m);
+	CHECK_THAT (d.FindPart ("engine")->mass, Catch::Matchers::WithinAbs (m, 0.05));
+	std::vector<std::string> ed = kit::Edited (d, "parts/engine");
+	CHECK (std::find (ed.begin (), ed.end (), "mass") != ed.end ());
+	CHECK (GearTags (d).empty ());
+	// (a rewire later keeps it)
+	kit::Rewire (d, Installed19 ());
+	CHECK_THAT (d.FindPart ("engine")->mass, Catch::Matchers::WithinAbs (m, 0.05));
+}
+
+TEST_CASE ("[merge] a tank or pod mass typed on a Real ship leaves the gear untagged, its springs following", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	for (const char *id : { "tank", "pod" }) {
+		INFO (id);
+		vdef::VesselDef d = Lander19 (tech::REAL);
+		REQUIRE (d.FindPart (id));
+		std::string g0 = GearTags (d);
+		double s0 = Stiffness (d);
+		TypeMass (d, id, d.FindPart (id)->mass + 777);
+		CHECK (GearTags (d) == g0);
+		vdef::VesselDef fresh = d;
+		kit::Rewire (fresh, Installed19 ());
+		CHECK (Stiffness (d) == Stiffness (fresh)); // (what the ship's mass now gives)
+		CHECK (Stiffness (d) > s0);
+	}
+}
+
+TEST_CASE ("[merge] on Legacy a typed mass behaves as before", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	for (const char *id : { "engine", "tank", "pod" }) {
+		INFO (id);
+		vdef::VesselDef a = Lander19 (tech::LEGACY), b = a;
+		double m = a.FindPart (id)->mass + 777;
+		TypeMass (a, id, m);
+		for (vdef::Part &p : b.parts) if (p.id == id) p.mass = m; // (the old way: rewired, then tracked)
+		kit::Rewire (b, Installed19 ());
+		kit::TrackEdits (b, Installed19 ());
+		CHECK (vdef::ToJson (a).dump () == vdef::ToJson (b).dump ());
+	}
+}

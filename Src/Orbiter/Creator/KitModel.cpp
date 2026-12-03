@@ -930,6 +930,48 @@ namespace {
 						for (const json &q : h) { Vec3 w = kp.pl.Apply (V3 (q)); pts.push_back ({ w, kp.p->id }); zlo = std::min (zlo, w[2]); }
 				}
 				for (const auto &q : shapePts) { pts.push_back (q); zlo = std::min (zlo, q.first[2]); } // [shapes]
+				{
+					// [gizmo19] the base sits at the lowest level of the parts on the ship's axis (the stack: their
+					// footprint holds x = y = 0), not under a lone part off it reaching lower - a fin's tip below the
+					// tank put a small base under the fin, the ship tipped as it was made and the view turned when
+					// the fin moved. No part on the axis, or a lower level round the axis ([fix2]): as before
+					std::map<std::string, std::array<double, 4>> fp; // (x lo, x hi, y lo, y hi)
+					for (const auto &q : pts) {
+						auto it = fp.find (q.second);
+						if (it == fp.end ()) fp[q.second] = { q.first[0], q.first[0], q.first[1], q.first[1] };
+						else {
+							auto &b = it->second;
+							b[0] = std::min (b[0], q.first[0]), b[1] = std::max (b[1], q.first[0]);
+							b[2] = std::min (b[2], q.first[1]), b[3] = std::max (b[3], q.first[1]);
+						}
+					}
+					auto onAxis = [&](const std::string &id) { const auto &b = fp[id]; return b[0] <= 1e-3 && b[1] >= -1e-3 && b[2] <= 1e-3 && b[3] >= -1e-3; };
+					// (the axis parts' lowest level: off-axis points below it left out; those at it - the outer
+					// engines of a plate beside its centre one - still count, as before)
+					double za = 1e30;
+					for (const auto &q : pts) if (onAxis (q.second)) za = std::min (za, q.first[2]);
+					// [fix2] only when that lower level is lopsided (its points' middle off the axis by more than
+					// their spread): a lone fin's tip. Round the axis - engines on a plate's outer mounts only, x3
+					// or x4 fins or boosters reaching below the core - the ship rests on them, as before
+					bool lopsided = false;
+					{
+						double cx = 0, cy = 0;
+						int n = 0;
+						for (const auto &q : pts) if (q.first[2] < zlo + 0.01) cx += q.first[0], cy += q.first[1], n++;
+						if (n > 0) {
+							cx /= n, cy /= n;
+							double r = 0;
+							for (const auto &q : pts) if (q.first[2] < zlo + 0.01) r = std::max (r, std::hypot (q.first[0] - cx, q.first[1] - cy));
+							lopsided = std::hypot (cx, cy) > std::max (r, 0.05);
+						}
+					}
+					if (lopsided && za < 1e29 && za > zlo + 1e-9) {
+						std::vector<std::pair<Vec3, std::string>> kept;
+						for (const auto &q : pts) if (q.first[2] >= za - 1e-9) kept.push_back (q);
+						pts.swap (kept);
+						zlo = za;
+					}
+				}
 				if (!pts.empty ()) {
 					double cx = 0, cy = 0;
 					int n = 0;
@@ -1268,6 +1310,14 @@ namespace {
 		calc::Apply (def, cat); // [r19] (a Real or Future ship's calculated numbers; Legacy: nothing)
 		KitExtras (def, cat); // [flights] (a parachute's drag, the wheels' brakes and steering)
 		if (partsaero::Uses (def, &cat)) partsaero::Make (def, &cat); // [shape-edit] ("From the parts" aerodynamics follow the parts) [flights] (kit fins too)
+		else { // [B1] (the last wing or fin gone: what the parts made for it goes too - an airfoil naming a removed part
+			// made the definition invalid, and the saved ship was made without it: no mesh when opened again)
+			auto orphan = [&](const std::string &part, const json &extra) { return extra.is_object () && extra.value ("generated", std::string ()) == "parts" && !part.empty () && !def.FindPart (part); };
+			auto &af = def.aero.airfoils;
+			af.erase (std::remove_if (af.begin (), af.end (), [&](const vdef::Airfoil &a) { return orphan (a.part, a.extra); }), af.end ());
+			auto &sf = def.aero.surfaces;
+			sf.erase (std::remove_if (sf.begin (), sf.end (), [&](const vdef::Surface &x) { return orphan (x.part, x.extra); }), sf.end ());
+		}
 	}
 
 	// the parts hanging from part id placed again (before: the ship as it was)
@@ -1287,7 +1337,22 @@ namespace {
 			Mat3 R = MM (P.rot, MM (Tr (Pb.rot), RotOf (*cb)));
 			Vec3 pos;
 			const vdef::Node *pn = PartNode (*pp, c->attachNode), *cn = PartNode (*c, c->attachAt);
-			if (pn && cn) SeatOnNode (P, *pn, *cn, &R, 0, pos, R);
+			if (pn && cn) {
+				// [gizmo19] a part moved off its node by hand (the gizmo) keeps that offset (in its parent's frame)
+				Vec3 off{ 0, 0, 0 };
+				// (only where it hung the same way before: re-linked parts - RemoveOnly, Reroot - are seated afresh)
+				bool same = cb->parent == id && cb->attachNode == c->attachNode && cb->attachAt == c->attachAt;
+				const vdef::Node *pnb = same ? PartNode (*pb, cb->attachNode) : nullptr, *cnb = same ? PartNode (*cb, cb->attachAt) : nullptr;
+				if (pnb && cnb) {
+					Mat3 Rb = RotOf (*cb);
+					Vec3 posb;
+					SeatOnNode (Pb, *pnb, *cnb, &Rb, 0, posb, Rb);
+					Vec3 o = Sub (cb->pos, posb);
+					if (Len (o) > 1e-4) off = MV (P.rot, MV (Tr (Pb.rot), o));
+				}
+				SeatOnNode (P, *pn, *cn, &R, 0, pos, R);
+				for (int i = 0; i < 3; i++) pos[i] += off[i];
+			}
 			else pos = P.Apply (Pb.Unapply (cb->pos)); // (on its surface, or free: where it was on the parent)
 			SetPlace (*c, pos, R);
 			PlaceChildrenImpl (def, cid, before);
@@ -1712,7 +1777,9 @@ namespace {
 	}
 }
 
-int TrackEdits (VesselDef &def, const Catalogue &cat)
+int TrackEdits (VesselDef &def, const Catalogue &cat) { return TrackEdits (def, cat, nullptr); }
+
+int TrackEdits (VesselDef &def, const Catalogue &cat, const VesselDef *before)
 {
 	int changed = 0;
 	auto tag = [&](json &x, json &holder, const std::string &f, bool on) {
@@ -1742,6 +1809,30 @@ int TrackEdits (VesselDef &def, const Catalogue &cat)
 		for (const char *f : EDITABLE) {
 			json a = pj.contains (f) ? pj[f] : json (), b = kv.contains (f) ? kv[f] : json ();
 			tag (pj, k, f, a != b);
+		}
+	}
+	// [merge] an edit of the parts' own fields (before: the ship as last committed): the elements are still
+	// worked out from the parts as they were (a Real ship's gear springs from the old ship mass), so they are not
+	// compared yet - the parts' tags put in (a typed calculated mass pinned), the ship rewired from them, and
+	// the elements then compared with what that makes (else the stale numbers read as the author's edits)
+	if (before) {
+		bool partsChanged = false;
+		{
+			json now = DocOf (def), was = DocOf (*before);
+			auto field = [](const json &doc, const std::string &id, const char *f) -> json {
+				if (doc.contains ("parts")) for (const json &pj : doc["parts"]) if (Str (pj, "id") == id) return pj.contains (f) ? pj[f] : json ();
+				return json ();
+			};
+			for (const Part &p : def.parts) {
+				if (!before->FindPart (p.id)) continue;
+				for (const char *f : EDITABLE) if (field (now, p.id, f) != field (was, p.id, f)) partsChanged = true;
+			}
+		}
+		if (partsChanged) {
+			TagsFromDoc (doc, def);
+			RewireImpl (def, cat, before);
+			doc = DocOf (def);
+			calcs = calc::Values (def, cat);
 		}
 	}
 	// the elements' fields
@@ -2119,6 +2210,58 @@ std::vector<std::string> AddParts (VesselDef &def, const Catalogue &cat, const N
 	return ids;
 }
 
+// [r19] xN on a part's nodes (design 19, 6.4): AddParts puts one copy on that node of each part of the
+// host's symmetric set (a node takes one part) - so N copies need N free nodes it fits across the set
+std::string RadialShortfall (const VesselDef &def, const Catalogue &cat, const NewPart &np, int copies, const std::string &host)
+{
+	if (copies <= 1) return std::string ();
+	const Part *hp = def.FindPart (host);
+	const Type *t = cat.Find (np.type);
+	if (!hp || !t) return std::string ();
+	json e = cat.Entry (*t, np.size.empty () ? t->sizes.front ().id : np.size, np.look);
+	if (IsShapeType (*t) && !np.params.is_null ()) e = ShapeEntry (t->id, np.params);
+	std::vector<std::string> kinds;
+	if (e.contains ("nodes")) for (const json &n : e["nodes"]) { std::string k = n.is_object () ? Str (n, "kind") : std::string (); kinds.push_back (k.empty () ? "stack" : k); }
+	auto fits = [&](const std::string &k) { for (const std::string &x : kinds) if (NodesFit (x, k)) return true; return false; };
+	// the host and the parts of its symmetric set (their mirror twins aside)
+	std::string tag = Str (Kit (*hp), "sym");
+	std::vector<const Part *> group;
+	for (const Part &q : def.parts)
+		if (q.mirrorOf.empty () && (q.id == host || (!tag.empty () && Str (Kit (q), "sym") == tag))) group.push_back (&q);
+	std::vector<FreeNode> free = FreeNodes (def, cat);
+	int have = 0;
+	std::string kindName;
+	std::vector<std::string> taken;
+	for (const Part *q : group) {
+		const Part &src = vdef::DataOf (def, *q);
+		json k = Kit (src), qe;
+		if (!k.is_null () && k.contains ("shape")) qe = ShapeEntryOf (k);
+		else if (!k.is_null ()) if (const Type *qt = cat.Find (Str (k, "type"))) qe = cat.Entry (*qt, Str (k, "size"), Str (k, "look"));
+		for (const vdef::Node &n : src.nodes) {
+			if (q->attachAt == n.id && !q->parent.empty ()) continue; // (it hangs there)
+			const json *en = qe.is_null () ? nullptr : EntryNode (qe, n.id);
+			std::string kind = en ? Str (*en, "kind") : std::string ();
+			if (kind.empty ()) kind = "stack";
+			if (!fits (kind) || kind == "stack") continue; // (radial places: side and mount nodes)
+			if (kindName.empty ()) kindName = kind;
+			bool isFree = false;
+			for (const FreeNode &f : free) if (f.part == q->id && f.node == n.id) isFree = true;
+			if (isFree) have++;
+			else taken.push_back (q->id + ": " + n.id);
+		}
+	}
+	if (have >= copies) return std::string ();
+	std::string where = host + (group.size () > 1 ? " and its " + std::to_string (group.size () - 1) + (group.size () > 2 ? " twins" : " twin") : std::string ());
+	std::string s = "x" + std::to_string (copies) + " needs " + std::to_string (copies) + " free " + (kindName.empty () ? std::string ("side") : kindName) + " nodes on " + where
+		+ "; it has " + std::to_string (have);
+	if (!taken.empty ()) {
+		s += " (";
+		for (size_t i = 0; i < taken.size (); i++) s += (i ? ", " : "") + taken[i];
+		s += " taken)";
+	}
+	return s;
+}
+
 std::vector<std::string> SymGroup (const VesselDef &def, const std::string &part)
 {
 	const Part *p = def.FindPart (part);
@@ -2129,6 +2272,22 @@ std::vector<std::string> SymGroup (const VesselDef &def, const std::string &part
 	if (tag.empty ()) {
 		out.push_back (d.id);
 		for (const Part &q : def.parts) if (q.mirrorOf == d.id) out.push_back (q.id);
+		// [r19] copies by where they hang (a ship written by hand: four boosters on a symmetric set of side
+		// decouplers): an untagged part on a node of a part of a symmetric set, with an untagged part of its
+		// type, size and look on that node of each of the others (MakeIndependent tags such copies when one
+		// leaves; InferredSym says a set is one of these)
+		std::string type = Str (Kit (d), "type");
+		const Part *host = d.parent.empty () || d.attachNode.empty () ? nullptr : def.FindPart (d.parent);
+		if (host && !type.empty () && !Str (Kit (vdef::DataOf (def, *host)), "sym").empty ())
+			for (const std::string &h : SymGroup (def, d.parent)) {
+				if (h == d.parent) continue;
+				for (const Part &q : def.parts)
+					if (q.parent == h && q.attachNode == d.attachNode && q.mirrorOf.empty () && Str (Kit (q), "sym").empty () && Str (Kit (q), "type") == type
+						&& Str (Kit (q), "size") == Str (Kit (d), "size") && Str (Kit (q), "look") == Str (Kit (d), "look")) { // [fix1] (identical: the same size and look)
+						out.push_back (q.id);
+						for (const Part &r : def.parts) if (r.mirrorOf == q.id) out.push_back (r.id);
+					}
+			}
 		return out;
 	}
 	for (const Part &q : def.parts)
@@ -2138,6 +2297,125 @@ std::vector<std::string> SymGroup (const VesselDef &def, const std::string &part
 		}
 	return out;
 }
+
+// [r19] symmetry (design 19, 6.4): make independent, edit all copies, the Mirror default
+
+bool MakeIndependent (VesselDef &def, const std::string &part)
+{
+	const Part *p = def.FindPart (part);
+	if (!p) return false;
+	std::vector<std::string> group = SymGroup (def, part);
+	std::string tag = Str (Kit (vdef::DataOf (def, *p)), "sym");
+	std::string src = p->mirrorOf.empty () ? p->id : p->mirrorOf;
+	// the twins to make plain copies: the part itself (a twin), or a source's twins
+	std::vector<std::string> twins;
+	if (!p->mirrorOf.empty ()) twins.push_back (p->id);
+	else for (const Part &q : def.parts) if (q.mirrorOf == p->id) twins.push_back (q.id);
+	// the others, still copies of each other: their sources (the part's own source aside when it is a twin)
+	std::vector<std::string> others;
+	for (const std::string &id : group) {
+		const Part *q = def.FindPart (id);
+		if (!q || !q->mirrorOf.empty () || id == p->id || (p->mirrorOf.empty () ? false : id == src)) continue;
+		others.push_back (id);
+	}
+	VesselDef before = def;
+	json doc = DocOf (def);
+	auto partJson = [&](const std::string &id) -> json * { for (json &j : doc["parts"]) if (Str (j, "id") == id) return &j; return nullptr; };
+	const Mat3 S{ -1, 0, 0, 0, 1, 0, 0, 0, 1 };
+	for (const std::string &tid : twins) {
+		const Part *t = before.FindPart (tid);
+		const Part *sp = t ? before.FindPart (t->mirrorOf) : nullptr;
+		json *tj = partJson (tid), *sj = sp ? partJson (sp->id) : nullptr;
+		if (!t || !sp || !tj || !sj) continue;
+		json c = *sj; // (the source's data, at the twin's place: its position mirrored, its turn S R S)
+		c["id"] = tid;
+		c.erase ("mirrorOf");
+		Vec3 pos = vdef::PlacementOf (before, *t).pos, rot{};
+		double sc = 1;
+		Mat3 R = MM (S, MM (vdef::RotationDeg (sp->rot), S));
+		// [fix1] a shape: its own mirror-image shape - a panel of the other hand (built mirrored in its frame's y:
+		// the twin's turn is then S R My), so that a swept or handed wing keeps its hand
+		json sk = Kit (*sp);
+		if (sk.is_object () && Str (sk, "shape") == "panel") {
+			json pp = sk.value ("params", json::object ());
+			if (pp.value ("hand", std::string ()) == "left") pp.erase ("hand"); else pp["hand"] = "left";
+			std::string se;
+			json e2 = ShapeEntry ("panel", pp, &se);
+			if (!e2.is_null ()) {
+				json v = KitValues (e2);
+				for (const char *f : KIT_FIELDS) { if (v.contains (f)) c[f] = v[f]; else c.erase (f); }
+				json k2 = ShapeKey (e2, std::string ());
+				for (auto it = sk.begin (); it != sk.end (); ++it) if (!k2.contains (it.key ()) && it.key () != "sym") k2[it.key ()] = it.value (); // (its starter, nodes, inside kept)
+				k2["params"] = pp;
+				c["kit"] = k2;
+				const Mat3 My{ 1, 0, 0, 0, -1, 0, 0, 0, 1 };
+				R = MM (S, MM (vdef::RotationDeg (sp->rot), My));
+			}
+		}
+		if (!vdef::FromLinear (R, rot, sc)) rot = Vec3{ 0, 0, 0 };
+		c["pos"] = J3 (pos, 1e5);
+		c["rot"] = J3 (rot, 1e4);
+		if (c.contains ("attach") && c["attach"].is_object ()) {
+			json &a = c["attach"];
+			const Part *host = before.FindPart (Str (a, "to"));
+			if (a.contains ("surface") && host) { // (its place on the host mirrored too)
+				Placement Ph = vdef::PlacementOf (before, *host);
+				Vec3 sp0 = V3 (a["surface"].value ("pos", json ())), sn = V3 (a["surface"].value ("normal", json ()), Vec3{ 0, 0, 1 });
+				Vec3 w = Ph.Apply (sp0), n = Ph.ApplyDir (sn);
+				w[0] = -w[0], n[0] = -n[0];
+				a["surface"]["pos"] = J3 (Ph.Unapply (w), 1e5);
+				a["surface"]["normal"] = J3 (Unit (Ph.UnapplyDir (n)), 1e6);
+			} else c["attach"] = json{ { "to", Str (a, "to") } }; // (not on the source's node: hung from its parent where it is)
+		}
+		if (c.contains ("kit") && c["kit"].is_object ()) c["kit"].erase ("sym");
+		*tj = c;
+	}
+	if (json *pj = partJson (p->id)) if (pj->contains ("kit") && (*pj)["kit"].is_object ()) (*pj)["kit"].erase ("sym");
+	// the others: still a set - tagged together when only where they hang made them one; a tag left on one
+	// part alone dropped
+	if (others.size () >= 2 && tag.empty ()) {
+		const Part *o = before.FindPart (others[0]);
+		std::string base = (o ? Str (Kit (*o), "type") : std::string ("part"));
+		base = base.substr (base.find ('/') == std::string::npos ? 0 : base.find ('/') + 1) + "s";
+		std::string nt = base;
+		for (int k = 2; ; k++) {
+			bool used = false;
+			for (const Part &q : before.parts) if (Str (Kit (q), "sym") == nt) used = true;
+			if (!used) break;
+			nt = base + std::to_string (k);
+		}
+		for (const std::string &id : others) if (json *oj = partJson (id)) if (oj->contains ("kit") && (*oj)["kit"].is_object ()) (*oj)["kit"]["sym"] = nt;
+	} else if (others.size () == 1 && !tag.empty ())
+		if (json *oj = partJson (others[0])) if (oj->contains ("kit") && (*oj)["kit"].is_object ()) (*oj)["kit"].erase ("sym");
+	if (!FromDoc (doc, def)) { ReplaceDef (def, std::move (before)); return false; }
+	return true;
+}
+
+bool ForSymmetry (VesselDef &def, const std::string &part, const std::function<bool (const std::string &, std::string &)> &f, std::string *err)
+{
+	VesselDef before = def;
+	std::string e;
+	for (const std::string &id : SymGroup (def, part)) {
+		const Part *p = def.FindPart (id);
+		if (!p || !p->mirrorOf.empty ()) continue; // (a mirror twin follows its source)
+		if (!f (id, e)) { ReplaceDef (def, std::move (before)); if (err) *err = e; return false; }
+	}
+	return true;
+}
+
+bool InferredSym (const VesselDef &def, const std::string &part)
+{
+	const Part *p = def.FindPart (part);
+	if (!p) return false;
+	const Part &d = vdef::DataOf (def, *p);
+	if (!Str (Kit (d), "sym").empty ()) return false;
+	size_t own = 1;
+	for (const Part &q : def.parts) if (q.mirrorOf == d.id) own++;
+	return SymGroup (def, part).size () > own;
+}
+
+bool MirrorType (const Type &t) { return IsShapeType (t) && t.id == "panel"; } // (Task 5.1: and the surface-tagged loft kinds)
+bool MirrorsByDefault (const Type &t, double x) { return MirrorType (t) && std::fabs (x) > 0.05; }
 
 std::string PartAt (const VesselDef &def, const Vec3 &w)
 {

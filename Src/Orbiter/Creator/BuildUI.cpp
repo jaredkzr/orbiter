@@ -182,6 +182,8 @@ namespace {
 		if (c == "structure") return ICON_LC_LINK;
 		if (c == "aero") return ICON_LC_PLANE;
 		if (c == "ground") return ICON_LC_FOOTPRINTS;
+		if (c == "utility") return ICON_LC_WRENCH; // [layout19] (the strip tells the categories by their icons)
+		if (c == "shapes") return ICON_LC_SHAPES;
 		return ICON_LC_BOX;
 	}
 	// [m2a] an engine's throttle range and a solid's burn, in words ("" not an engine)
@@ -263,19 +265,9 @@ namespace {
 		for (const kit::Type *t : Sorted ()) if (std::find (cats.begin (), cats.end (), t->category) == cats.end ()) cats.push_back (t->category);
 		ui::SearchField ("##bsearch", "Search parts", s.search, sizeof(s.search));
 		uianchor::SetItem ("build.search");
-		ImGui::Dummy (ImVec2(0, ui::Px (2)));
-		float right = ImGui::GetContentRegionMax().x;
-		if (Chip ("All", s.category.empty ())) s.category.clear (), s.catAuto = false;
-		uianchor::SetItem ("build.cat.All");
-		for (const std::string &c : cats) {
-			float w = ImGui::CalcTextSize (c.c_str()).x + ui::Px (24);
-			ImGui::SameLine ();
-			if (ImGui::GetCursorPosX () + w > right) ImGui::NewLine ();
-			if (Chip (c.c_str(), s.category == c)) s.category = s.category == c ? std::string () : c, s.catAuto = false;
-			uianchor::SetItem (("build.cat." + c).c_str());
-		}
+		(void)cats; // [layout19] (the categories are the strip's icons now: build.cat.<category>)
 		ImGui::Dummy (ImVec2(0, ui::Px (6)));
-		Note ("Click a part: it goes where it fits. Shift+click: hold it in hand, then click the node or hull it goes on."); // [impl16] (not only in a tooltip)
+		Note ("Drag a part into the view, or click it to hold it, then click a node, a hull or where its ghost shows."); // [impl16] (not only in a tooltip); [r19]
 		ImGui::BeginChild ("##btiles", ImVec2(0, 0), ImGuiChildFlags_None);
 		std::string flt = Lower (s.search);
 		float sp = ImGui::GetStyle().ItemSpacing.x;
@@ -303,12 +295,19 @@ namespace {
 			bool held = s.inHand && s.hand.type == t.Key ();
 			if (hov) curHover = t.Key ();
 			if (ImGui::IsItemActivated ()) pressedOn = prevHover == t.Key () ? t.Key () : std::string (); // [impl18]
-			if (clicked && pressedOn == t.Key ()) Pick (t.Key (), ImGui::GetIO ().KeyShift);
+			// [r19] a click holds it (placed by a click in the view); a drag from the tile into the view places it on
+			// release (Build.cpp: over a panel, put back)
+			bool dragged = ImGui::GetIO ().MouseDragMaxDistanceSqr[0] > ui::Px (6) * ui::Px (6);
+			if (clicked && pressedOn == t.Key () && !dragged) Pick (t.Key (), true);
+			if (ImGui::IsItemActive () && ImGui::IsMouseDragging (ImGuiMouseButton_Left, ui::Px (6)) && !s.dragging && !s.dragCancelled && pressedOn == t.Key ()) {
+				Pick (t.Key (), true);
+				s.dragging = s.inHand;
+			}
 			uianchor::SetItem (("build.tile." + t.Key ()).c_str());
 			if (hov) {
 				std::string tip = t.title + " (" + t.kit + " kit, version " + std::to_string (t.version) + ")\nSizes:";
 				for (const kit::Size &z : t.sizes) tip += "  " + z.title;
-				tip += t.surface == "attach" ? "\nClick: in hand, then click on a hull" : "\nClick: it goes where it fits (Shift+click: hold it)";
+				tip += t.surface == "attach" ? "\nDrag it onto a hull, or click: in hand, then click on a hull" : "\nDrag it onto a node, or click: in hand, then click a node or where its ghost shows";
 				if (kit::IsHollow (t)) tip += "\nAn interstage adapter goes on the engine: on the node the engine hangs from, the engine inside it"; // [impl18]
 				ImGui::SetTooltip ("%s", tip.c_str());
 			}
@@ -405,23 +404,105 @@ namespace {
 		Note ("A part's children are under it; parts in symmetry are one row (x4). Select one to change it.");
 	}
 
+	// [layout19] a square icon button of a strip (a label under it when given); a dot: something to see
+	bool StripButton (const char *anchor, const char *icon, const char *tip, bool on, bool dot = false)
+	{
+		const ui::Fonts &f = ui::GetFonts ();
+		float bs = ui::Px (38);
+		float pad = (ImGui::GetWindowWidth () - bs) * 0.5f;
+		ImGui::SetCursorPosX (pad);
+		ImVec2 p0 = ImGui::GetCursorScreenPos ();
+		ImGui::PushID (anchor);
+		bool r = ImGui::InvisibleButton ("##sb", ImVec2(bs, bs));
+		ImGui::PopID ();
+		uianchor::SetItem (anchor);
+		bool hov = ImGui::IsItemHovered ();
+		if (hov && tip) ImGui::SetTooltip ("%s", tip);
+		ImDrawList *dl = ImGui::GetWindowDrawList ();
+		ImVec2 p1 (p0.x + bs, p0.y + bs);
+		if (on) dl->AddRectFilled (p0, p1, ui::Col32 (ui::ACCENT, 0.20f), ui::Px (8));
+		else if (hov) dl->AddRectFilled (p0, p1, ui::Col32 (ui::RAISED_HOVER), ui::Px (8));
+		if (on) dl->AddRectFilled (ImVec2(p0.x - ui::Px (6), p0.y + ui::Px (8)), ImVec2(p0.x - ui::Px (3), p1.y - ui::Px (8)), ui::Col32 (ui::ACCENT), ui::Px (2));
+		ui::PushFont (f.medium, ui::SIZE_LARGE + 2);
+		ImVec2 is = ImGui::CalcTextSize (icon);
+		dl->AddText (ImVec2((p0.x + p1.x - is.x) * 0.5f, (p0.y + p1.y - is.y) * 0.5f), ui::Col32 (on ? ui::ACCENT : hov ? ui::TEXT : ui::TEXT_DIM), icon);
+		ui::PopFont ();
+		if (dot) dl->AddCircleFilled (ImVec2(p1.x - ui::Px (7), p0.y + ui::Px (7)), ui::Px (3.5f), ui::Col32 (ui::ACCENT), 12);
+		return r;
+	}
+	bool BeginStrip (const char *id, float x, float y, float w, float h)
+	{
+		ImGui::SetNextWindowPos (ImVec2(x, y));
+		ImGui::SetNextWindowSize (ImVec2(w, h));
+		ImGui::PushStyleColor (ImGuiCol_WindowBg, ui::Col (ui::WINDOW, 0.94f));
+		ImGui::PushStyleColor (ImGuiCol_Border, ui::Col (ui::LINE, 0.9f));
+		ImGui::PushStyleVar (ImGuiStyleVar_WindowRounding, ui::Px (10));
+		ImGui::PushStyleVar (ImGuiStyleVar_WindowPadding, ImVec2(0, ui::Px (10)));
+		ImGui::PushStyleVar (ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
+		ImGui::PushStyleVar (ImGuiStyleVar_ItemSpacing, ImVec2(0, ui::Px (4)));
+		bool r = ImGui::Begin (id, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
+		ImGui::PopStyleVar (4);
+		ImGui::PopStyleColor (2);
+		return r;
+	}
+	// the cards' places: the bin right of its strip, the inspector left of its strip; from under the
+	// second bar to above the checks
+	float CardsTop (const stages::Layout &l) { return l.top + l.slim + l.m; }
+	float CardsBottom (const stages::Layout &l) { return l.ds.y - l.m - l.chkH - l.m; }
+	constexpr float BIN_W = 318, INSP_W = 400;
+
 	void DrawLeft (const stages::Layout &l)
 	{
 		State &s = S();
-		float x = l.m + stages::RailWidth (), y = l.top + l.m, w = l.lw - stages::RailWidth ();
-		if (!BeginArea ("##bbin", ImVec2(x, y), ImVec2(w, l.ds.y - y - l.m))) { ImGui::End (); return; }
-		static const char *tabs[2] = { ICON_LC_BOX "  Parts", ICON_LC_LIST_TREE "  Assembly" };
-		ui::Segmented ("##btab", tabs, 2, &s.tab);
-		ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
-		uianchor::Set ("build.tab.parts", a.x + (b.x - a.x) * 0.25f, (a.y + b.y) * 0.5f);
-		uianchor::Set ("build.tab.assembly", a.x + (b.x - a.x) * 0.75f, (a.y + b.y) * 0.5f);
-		ImGui::Dummy (ImVec2(0, ui::Px (4)));
+		// the strip: all the parts, the assembly tree, a category each; its foot folds or opens the cards.
+		// ([layout19] the ids of the bin's old tabs and chips are the strip's: build.tab.parts,
+		// build.tab.assembly, build.cat.<category>; a click opens the card there)
+		float sx = l.m + stages::RailWidth (), sy = l.top + l.m, sw = l.lw - stages::RailWidth ();
+		std::vector<std::string> cats;
+		for (const kit::Type *t : Sorted ()) if (std::find (cats.begin (), cats.end (), t->category) == cats.end ()) cats.push_back (t->category);
+		if (BeginStrip ("##bstrip", sx, sy, sw, l.ds.y - sy - l.m)) {
+			// (Parts: the bin at its tiles, as its tab was; a second click shows all the categories)
+			if (StripButton ("build.tab.parts", ICON_LC_BOX, "The parts (again: all of them)", s.binOpen && s.tab == 0 && s.category.empty ())) {
+				if (s.binOpen && s.tab == 0) s.category.clear (), s.catAuto = false;
+				s.binOpen = true, s.tab = 0;
+			}
+			if (StripButton ("build.tab.assembly", ICON_LC_LIST_TREE, "Assembly: the ship's parts", s.binOpen && s.tab == 1)) s.binOpen = true, s.tab = 1;
+			ImGui::Dummy (ImVec2(0, ui::Px (2)));
+			{
+				ImVec2 c = ImGui::GetCursorScreenPos ();
+				ImGui::GetWindowDrawList ()->AddLine (ImVec2(sx + ui::Px (12), c.y), ImVec2(sx + sw - ui::Px (12), c.y), ui::Col32 (ui::DIVIDER), 1.0f);
+			}
+			ImGui::Dummy (ImVec2(0, ui::Px (2)));
+			for (const std::string &c : cats) {
+				bool on = s.binOpen && s.tab == 0 && s.category == c;
+				if (StripButton (("build.cat." + c).c_str (), IconOf (c), c.c_str (), on)) s.binOpen = true, s.tab = 0, s.category = c, s.catAuto = false;
+			}
+			ImGui::SetCursorPosY (ImGui::GetWindowHeight () - ui::Px (38) - ui::Px (10));
+			if (StripButton ("build.fold", Folded () ? ICON_LC_PANEL_LEFT_OPEN : ICON_LC_PANEL_LEFT_CLOSE, Folded () ? "Open the panels (Tab)" : "Fold the panels (Tab)", false)) SetFolded (!Folded ());
+		}
+		ImGui::End ();
+		if (!s.binOpen) return;
+		// the card, floating over the view: its title, a search, the tiles (or the assembly tree)
+		float x = sx + sw + ui::Px (8), y = CardsTop (l), w = ui::Px (BIN_W);
+		if (!BeginArea ("##bbin", ImVec2(x, y), ImVec2(w, CardsBottom (l) - y), 0.92f)) { ImGui::End (); return; }
+		if (s.tab == 0 && !stages::Full () && s.catAuto && !s.inHand) s.category = GuideCategory (); // (Guided: the guide's category)
+		std::string title = s.tab == 1 ? std::string ("ASSEMBLY") : s.category.empty () ? std::string ("ALL PARTS") : Lower (s.category);
+		if (s.tab == 0 && !s.category.empty ()) for (char &c : title) c = (char)std::toupper ((unsigned char)c);
+		ui::PushFont (ui::GetFonts ().medium, ui::SIZE_SMALL);
+		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::ACCENT));
+		ImGui::Text ("%s  %s", s.tab == 1 ? ICON_LC_LIST_TREE : s.category.empty () ? ICON_LC_BOX : IconOf (s.category), title.c_str ());
+		ImGui::PopStyleColor ();
+		ui::PopFont ();
+		uianchor::SetItem ("build.bin.title");
+		ImGui::SameLine (ImGui::GetContentRegionMax ().x - ui::Px (22));
+		if (ui::IconButton (ICON_LC_X, "Fold the bin (Tab folds both)")) s.binOpen = false;
+		uianchor::SetItem ("build.bin.close");
+		ImGui::Dummy (ImVec2(0, ui::Px (2)));
 		if (s.tab == 0) DrawTiles ();
 		else DrawTree ();
 		ImGui::End ();
 	}
-
-	// ---- the right panel: the part in hand, the selected part, or the guide -------
 
 	void SizeRow (const kit::Type &t, const std::string &cur, const char *anchor, const std::function<void (const std::string &)> &set)
 	{
@@ -460,13 +541,14 @@ namespace {
 		}
 		ui::SectionHeader ("Placing it");
 		FieldLabel ("Symmetry");
-		ui::Segmented ("##bsym", SYM_LABELS, 6, &s.sym);
+		if (ui::Segmented ("##bsym", SYM_LABELS, 6, &s.sym)) s.symAuto = false; // [r19] (chosen: as chosen)
+		if (s.symAuto && s.sym == 1) Note ("A wing or tail: Mirror by itself off the centre plane (Single on it).");
 		{
 			ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
 			for (int i = 0; i < 6; i++) uianchor::Set ((std::string ("build.sym.") + SYM_LABELS[i]).c_str(), a.x + (b.x - a.x) * (i + 0.5f) / 6, (a.y + b.y) * 0.5f);
 		}
 		Note (t->surface == "attach" ? "It mounts on a surface: point at a hull (radial copies go round that part's axis), or at a free mount node."
-			: "It snaps to a free node within reach of the mouse; elsewhere it goes where it fits by itself. On a node of a symmetric set (x4 side decouplers) it goes on each of them."); // [impl16]
+			: "Every free node it fits is ringed; it snaps to the nearest within reach of the mouse. Elsewhere its ghost shows where it would go, with a dashed line to the node: a click places it. On a node of a symmetric set (x4 side decouplers) it goes on each of them."); // [impl16]; [r19]
 		if (!s.candText.empty ()) {
 			ImGui::Dummy (ImVec2(0, ui::Px (4)));
 			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (s.candValid ? ui::ACCENT : ui::CAUTION));
@@ -489,6 +571,7 @@ namespace {
 		State &s = S();
 		Hangar &h = H();
 		vdef::VesselDef &d = h.doc.def;
+		if (MultiPanel ()) return; // [gizmo19] (several parts selected: how many, no part's fields)
 		const vdef::Part *pp = d.FindPart (s.sel);
 		if (!pp) { s.sel.clear (); return; }
 		const vdef::Part &src = vdef::DataOf (d, *pp);
@@ -516,6 +599,8 @@ namespace {
 		if (group.size () > 1) what += ". In symmetry: " + std::to_string (group.size ()) + " parts change together";
 		if (!pp->parent.empty ()) what += ". Hangs from " + pp->parent + (pp->attachNode.empty () ? std::string (" (on its surface)") : ": " + pp->attachNode);
 		Note (what + ".");
+		if (PlacementFields ()) return; // [gizmo19] (position and rotation: an edit builds the parts anew)
+		if (SymmetryRow ()) return; // [r19] ("Make independent": an edit builds the parts anew)
 		if (t && kit::IsHollow (*t)) { // [impl18] where an interstage adapter goes
 			std::string inside;
 			for (const vdef::Part &q : d.parts) if (q.id != pp->id && q.parent == pp->parent && !q.attachNode.empty () && q.attachNode == pp->attachNode) inside = q.id;
@@ -676,7 +761,9 @@ namespace {
 		ui::SectionHeader ("Mass");
 		double m = mp->mass;
 		if (num ("Dry mass [kg]", "mass", &m, "%.1f", std::max (1.0, m * 0.005))) {
-			ForGroup (s.sel, [&](const std::string &id, std::string &) { for (vdef::Part &p : d.parts) if (p.id == id) p.mass = m; kit::Rewire (d, Cat ()); return true; });
+			// ([merge] no rewire here: the commit's TrackEdits tags the typed mass first, then rewires - on a Real or
+			// Future ship a rewire before the tag put the calculated mass back and the edit was lost)
+			ForGroup (s.sel, [&](const std::string &id, std::string &) { for (vdef::Part &p : d.parts) if (p.id == id) p.mass = m; return true; });
 			return;
 		}
 		if (edited) return;
@@ -720,6 +807,13 @@ namespace {
 	{
 		const vdef::VesselDef &d = H().doc.def;
 		Header (ICON_LC_COMPASS, "BUILDING FROM PARTS");
+		{ // [merge] the ship's tech level (the controller's ruling: in the ship card, nothing selected; disabled on an example)
+			Hangar &h = H();
+			ImGui::BeginDisabled (h.doc.readOnly);
+			bool recalc = TechLevelRow (h.doc.def, "build.tech");
+			ImGui::EndDisabled ();
+			if (recalc) return;
+		}
 		guideui::DrawSteps (guideui::Steps ()); // [guided] (the guide's steps: GuideModel.h)
 		ImGui::Dummy (ImVec2(0, ui::Px (8)));
 		Note (d.parts.empty () ? "Pick a part in the bin: the first one is the root of the ship."
@@ -730,14 +824,53 @@ namespace {
 	void DrawRight (const stages::Layout &l)
 	{
 		State &s = S();
-		float y = l.top + l.m;
-		if (!BeginArea ("##binsp", ImVec2(l.ds.x - l.m - l.rw, y), ImVec2(l.rw, l.ds.y - y - l.m))) { ImGui::End (); return; }
+		float sw = l.rw, sx = l.ds.x - l.m - sw, sy = l.top + l.m;
+		bool something = s.inHand || !s.sel.empty () || shapeedit::Active ();
+		// (the controller's ruling: it opens when a part is selected or in hand, folds when none is - unless pinned)
+		if (something && !s.inspWanted) s.inspOpen = true;
+		if (!something && s.inspWanted && !s.inspPinned) s.inspOpen = false;
+		s.inspWanted = something;
+		if (BeginStrip ("##bistrip", sx, sy, sw, l.ds.y - sy - l.m)) {
+			const char *icon = shapeedit::Active () ? ICON_LC_PENCIL_RULER : s.inHand ? ICON_LC_HAND : ICON_LC_SLIDERS_HORIZONTAL;
+			const char *tip = shapeedit::Active () ? "Shaping" : s.inHand ? "The part in hand" : !s.sel.empty () ? "The selected part" : "The guide's steps";
+			if (StripButton ("build.strip.inspector", icon, tip, s.inspOpen, something && !s.inspOpen)) s.inspOpen = !s.inspOpen;
+			ImGui::SetCursorPosY (ImGui::GetWindowHeight () - ui::Px (38) - ui::Px (10));
+			if (StripButton ("build.fold.right", Folded () ? ICON_LC_PANEL_RIGHT_OPEN : ICON_LC_PANEL_RIGHT_CLOSE, Folded () ? "Open the panels (Tab)" : "Fold the panels (Tab)", false)) SetFolded (!Folded ());
+		}
+		ImGui::End ();
+		if (!s.inspOpen) return;
+		float w = ui::Px (INSP_W), x = sx - ui::Px (8) - w, y = CardsTop (l);
+		if (!BeginArea ("##binsp", ImVec2(x, y), ImVec2(w, CardsBottom (l) - y), 0.92f)) { ImGui::End (); return; }
+		{ // the pin: kept open with nothing selected
+			ImVec2 cp = ImGui::GetCursorPos ();
+			ImGui::SetCursorPos (ImVec2(ImGui::GetContentRegionMax ().x - ui::Px (22), cp.y - ui::Px (2)));
+			if (ui::IconButton (s.inspPinned ? ICON_LC_PIN : ICON_LC_PIN_OFF, s.inspPinned ? "Pinned open: click to let it fold when nothing is selected" : "Pin it open", s.inspPinned)) s.inspPinned = !s.inspPinned;
+			uianchor::SetItem ("build.insp.pin");
+			ImGui::SetCursorPos (cp);
+		}
 		if (shapeedit::Active ()) shapeedit::DrawPanel (); // [shape-edit]
 		else if (s.inHand) DrawHand ();
 		else if (!s.sel.empty ()) DrawPart ();
 		else DrawGuide ();
 		ImGui::End ();
 	}
+}
+
+// ---- [layout19] folding ---------------------------------------------------------------------
+
+bool Folded () { return !S().binOpen && !S().inspOpen; }
+void SetFolded (bool folded) { S().binOpen = S().inspOpen = !folded; }
+float StripWidth () { return ui::Px (52); }
+void ViewSpan (const stages::Layout &l, float &x0, float &x1)
+{
+	const State &s = S();
+	x0 = l.m + l.lw + l.m, x1 = l.ds.x - l.m - l.rw - l.m;
+	float a = x0, b = x1;
+	if (s.binOpen) a += ui::Px (BIN_W) + ui::Px (8);
+	if (s.inspOpen) b -= ui::Px (INSP_W) + ui::Px (8);
+	// (on a small screen the open cards would leave less than 40 % of it: they float over the view
+	// then, and the view keeps the width between the strips)
+	if (b - a >= 0.4f * l.ds.x) x0 = a, x1 = b;
 }
 
 void ReleasePictures ()

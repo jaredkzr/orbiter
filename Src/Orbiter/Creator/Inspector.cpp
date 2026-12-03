@@ -16,6 +16,7 @@
 #include <map>
 #include "PartsAero.h" // [shape-edit]
 #include "KitSession.h" // [shape-edit]
+#include "Build.h" // [gizmo19]
 #include "Calc.h" // [r19]
 #include "Vessel.h"
 #include "UiTheme.h"
@@ -593,6 +594,36 @@ static bool ListIntro (Kind k, const char *icon, const char *text)
 	return true;
 }
 
+// [r19] the ship's tech level (design 19, 9): another level recalculates every calculated number, after asking.
+// [merge] (the model lane's block in InspectGeneral, as a function with its anchors' prefix: Systems' General
+// (hangar.tech) and Build's part inspector (build.tech) show it; its logic unchanged). True: recalculated
+bool TechLevelRow (vdef::VesselDef &d, const char *anchor)
+{
+	bool done = false;
+	{
+		static int ask = -1; // (the level asked about; -1 none)
+		ui::SectionHeader ("Tech level");
+		const tech::Level cur = tech::Of (d);
+		ImGui::SetNextItemWidth (-FLT_MIN);
+		if (ui::BeginCombo ("##tech", tech::Name (cur))) {
+			for (tech::Level l : { tech::LEGACY, tech::REAL, tech::FUTURE })
+				if (ui::ComboItem (tech::Name (l), l == cur) && l != cur) ask = (int)l;
+			ui::EndCombo ();
+		}
+		uianchor::SetItem (anchor);
+		if (ask >= 0 && (tech::Level)ask != cur) {
+			ui::TextDim ("%s", calc::SetLevelQuestion ((tech::Level)ask).c_str ());
+			float bw = (ImGui::GetContentRegionAvail ().x - ImGui::GetStyle ().ItemSpacing.x) / 2.0f;
+			if (ui::PrimaryButton (ICON_LC_CALCULATOR "  Recalculate", ImVec2(bw, 0))) { if (calc::SetLevel (d, kit::Installed (), (tech::Level)ask)) Edited (), done = true; ask = -1; }
+			uianchor::SetItem ((std::string (anchor) + ".yes").c_str ());
+			ImGui::SameLine ();
+			if (ui::SecondaryButton ("Cancel", ImVec2(bw, 0))) ask = -1;
+			uianchor::SetItem ((std::string (anchor) + ".no").c_str ());
+		} else ask = -1;
+	}
+	return done;
+}
+
 void HangarDlg::InspectGeneral ()
 {
 	Hangar &h = H();
@@ -617,27 +648,7 @@ void HangarDlg::InspectGeneral ()
 		}
 	}
 	Switch ("Can take the focus", &d.meta.focusable);
-	{ // [r19] the ship's tech level (design 19, 9): another level recalculates every calculated number, after asking
-		static int ask = -1; // (the level asked about; -1 none)
-		ui::SectionHeader ("Tech level");
-		const tech::Level cur = tech::Of (d);
-		ImGui::SetNextItemWidth (-FLT_MIN);
-		if (ui::BeginCombo ("##tech", tech::Name (cur))) {
-			for (tech::Level l : { tech::LEGACY, tech::REAL, tech::FUTURE })
-				if (ui::ComboItem (tech::Name (l), l == cur) && l != cur) ask = (int)l;
-			ui::EndCombo ();
-		}
-		uianchor::SetItem ("hangar.tech");
-		if (ask >= 0 && (tech::Level)ask != cur) {
-			ui::TextDim ("%s", calc::SetLevelQuestion ((tech::Level)ask).c_str ());
-			float bw = (ImGui::GetContentRegionAvail ().x - ImGui::GetStyle ().ItemSpacing.x) / 2.0f;
-			if (ui::PrimaryButton (ICON_LC_CALCULATOR "  Recalculate", ImVec2(bw, 0))) { if (calc::SetLevel (d, kit::Installed (), (tech::Level)ask)) Edited (); ask = -1; }
-			uianchor::SetItem ("hangar.tech.yes");
-			ImGui::SameLine ();
-			if (ui::SecondaryButton ("Cancel", ImVec2(bw, 0))) ask = -1;
-			uianchor::SetItem ("hangar.tech.no");
-		} else ask = -1;
-	}
+	TechLevelRow (d, "hangar.tech"); // [r19] (the ship's tech level; [merge] a function: Build's inspector shows it too)
 	ui::SectionHeader ("Picture");
 	ui::TextDim (d.meta.thumbnail.empty () ? "None yet: taken from a 3/4 view with the next Save." : ("%s (taken again with each Save)"), d.meta.thumbnail.c_str());
 	if (ui::SecondaryButton (ICON_LC_CAMERA "  Take picture (this view)", ImVec2(-FLT_MIN, 0))) {
@@ -1382,5 +1393,121 @@ void HangarDlg::InspectAction ()
 	ImGui::BeginDisabled (h.doc.readOnly);
 	ImGui::EndChild ();
 }
+
+// =======================================================================
+// [gizmo19] the Build part inspector's exact position and rotation (design 19, 6.3; called by BuildUI's
+// DrawPart): the part's frame's origin [m] and its turn [deg] in the design frame; an edit is one move of
+// the part and its symmetry (build::MovePart)
+
+namespace build {
+
+bool MultiPanel ()
+{
+	std::vector<std::string> sel = Selected ();
+	if (sel.size () < 2) return false;
+	ui::PushFont (ui::GetFonts().strong, ui::SIZE_LARGE);
+	ImGui::Text ("%d parts selected", (int)sel.size ());
+	ui::PopFont ();
+	uianchor::SetItem ("build.multi");
+	std::string ids;
+	for (const std::string &id : sel) ids += (ids.empty () ? "" : ", ") + id;
+	ImGui::PushTextWrapPos (0);
+	ui::TextDim ("%s", ids.c_str ());
+	ImGui::Dummy (ImVec2(0, ui::Px (6)));
+	ui::TextDim ("The gizmo, the arrow keys, Delete and Ctrl+D act on all of them, each with its symmetry, as one edit. Shift-click a part to take it out; click one to select it alone.");
+	ImGui::PopTextWrapPos ();
+	return true;
+}
+
+bool SymmetryRow ()
+{
+	State &s = S();
+	Hangar &h = H();
+	std::vector<std::string> group = kit::SymGroup (h.doc.def, s.sel);
+	if (group.size () < 2) return false;
+	ui::SectionHeader ("Symmetry");
+	ImGui::PushTextWrapPos (0);
+	if (kit::InferredSym (h.doc.def, s.sel)) // [r19] (a set by where its copies hang)
+		ui::TextDim ("It and %d alike parts hang the same way on a symmetric set: an edit reaches all %d; Delete asks whether to take them all.", (int)group.size () - 1, (int)group.size ());
+	else ui::TextDim ("An edit to it reaches all %d copies.", (int)group.size ());
+	ImGui::PopTextWrapPos ();
+	ImGui::BeginDisabled (h.doc.readOnly);
+	bool go = ui::SecondaryButton ("Make independent", ImVec2(-FLT_MIN, 0));
+	ImGui::EndDisabled ();
+	uianchor::SetItem ("build.part.independent");
+	if (!go) return false;
+	vdef::VesselDef d = h.doc.def;
+	if (!kit::MakeIndependent (d, s.sel)) { h.status = "Not made independent", h.statusError = true, h.statusT = 0; return false; }
+	kit::Rewire (d, kit::Installed ()); // [r19] (a twin made its own shape: the parts' aerodynamics follow it)
+	ReplaceDef (h.doc.def, std::move (d));
+	Edited ();
+	h.status = s.sel + " is independent: an edit to it reaches only it", h.statusError = false, h.statusT = 0;
+	printf ("Creator: build: %s made independent\n", s.sel.c_str ());
+	return true;
+}
+
+bool PlacementFields ()
+{
+	State &s = S();
+	Hangar &h = H();
+	const vdef::Part *p = h.doc.def.FindPart (s.sel);
+	if (!p) return false;
+	bool twin = !p->mirrorOf.empty ();
+	vdef::Placement pl = vdef::PlacementOf (h.doc.def, *p);
+	const vdef::Part &src = vdef::DataOf (h.doc.def, *p);
+	double pos[3] = { pl.pos[0], pl.pos[1], pl.pos[2] }, rot[3] = { src.rot[0], src.rot[1], src.rot[2] };
+	// (while a field is dragged or typed in, its own value: the definition changes when it is let go)
+	static double held[6];
+	static ImGuiID heldId = 0;
+	auto field = [&](const char *id, double *v, int k, float speed, const char *fmt) {
+		ImGui::PushID (id);
+		ImGuiID gid = ImGui::GetID ("##v");
+		if (heldId == gid) *v = held[k];
+		ImGui::DragScalar ("##v", ImGuiDataType_Double, v, speed, nullptr, nullptr, fmt);
+		bool active = ImGui::IsItemActive (), done = ImGui::IsItemDeactivatedAfterEdit ();
+		uianchor::SetItem ((std::string ("build.place.") + id).c_str ());
+		ImGui::PopID ();
+		if (active) heldId = gid, held[k] = *v;
+		else if (heldId == gid) heldId = 0;
+		return done;
+	};
+	ui::SectionHeader ("Place");
+	float w = (ImGui::GetContentRegionAvail ().x - 2 * ImGui::GetStyle ().ItemSpacing.x) / 3;
+	FieldLabel ("Position [m]: x, y, z");
+	int edited = -1;
+	static const char *PID[3] = { "x", "y", "z" }, *RID[3] = { "rx", "ry", "rz" };
+	for (int i = 0; i < 3; i++) {
+		if (i) ImGui::SameLine ();
+		ImGui::SetNextItemWidth (w);
+		if (field (PID[i], &pos[i], i, 0.01f, "%.3f")) edited = i;
+	}
+	FieldLabel (twin ? "Rotation [deg] (its mirror source's; turn it with the gizmo)" : "Rotation [deg]: about x, then y, then z");
+	ImGui::BeginDisabled (twin);
+	for (int i = 0; i < 3; i++) {
+		if (i) ImGui::SameLine ();
+		ImGui::SetNextItemWidth (w);
+		if (field (RID[i], &rot[i], 3 + i, 0.5f, "%.1f")) edited = 3 + i;
+	}
+	ImGui::EndDisabled ();
+	if (edited < 0) return false;
+	if (h.doc.readOnly) return false;
+	vdef::VesselDef d = h.doc.def;
+	std::string err;
+	bool ok;
+	if (edited < 3) {
+		Vec3 t{ pos[0] - pl.pos[0], pos[1] - pl.pos[1], pos[2] - pl.pos[2] };
+		ok = MovePart (d, s.sel, vdef::Mat3{ 1, 0, 0, 0, 1, 0, 0, 0, 1 }, Vec3{ 0, 0, 0 }, t, &err);
+	} else {
+		vdef::Mat3 R1 = vdef::RotationDeg (Vec3{ rot[0], rot[1], rot[2] }), R0 = vdef::RotationDeg (src.rot), R{};
+		for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) R[i * 3 + j] += R1[i * 3 + k] * R0[j * 3 + k]; // (R1 R0^T)
+		ok = MovePart (d, s.sel, R, pl.pos, Vec3{ 0, 0, 0 }, &err);
+	}
+	if (!ok) { h.status = "Not moved: " + err, h.statusError = true, h.statusT = 0; return false; }
+	ReplaceDef (h.doc.def, std::move (d));
+	Edited ();
+	return true;
+}
+
+} // namespace build
 
 } // namespace creator

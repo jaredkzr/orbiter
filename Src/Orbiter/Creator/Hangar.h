@@ -57,6 +57,7 @@ namespace creator {
 		std::string status;        // the last thing done ("Saved", an error)
 		bool statusError = false;
 		double statusT = 0;
+		bool openChecks = false;   // [B1] (the checks list opened: a Save or Fly refused for an error)
 
 		// how the session ends
 		enum Outcome { STAY, LEAVE, FLY, QUIT, MOVE } outcome = STAY; // [stages] MOVE: opened again where env says
@@ -87,11 +88,44 @@ namespace creator {
 		double camDist = 0, camPhi = 0, camTht = 0; // (the view before the picture)
 
 		// the 3D view's tools
-		int tool = 0;              // 0 select, 1 move, 2 place on mesh, 3 rotate ([m0])
+		int tool = 0;              // 0 select (with the gizmo: [gizmo19] Move and Rotate were folded into it), 2 place on mesh
 		int camUpright = -1;       // [m0] the view: 1 upright (up the local vertical), 0 the ship's axes, -1 by itself
 		bool overlay[5] = { true, true, false, false, false }; // CG, thrust, lift, hulls, water
+
+		// [camera19] the camera that never loses the ship (design 19, 6.2; HangarView.cpp)
+		ImVec4 viewRect{ 0, 0, 0, 0 }; // the 3D view between the panels [pixels]: x0, y0, x1, y1 (set each frame)
+		int keepInView = 0;        // frames until KeepInView () (after a respawn, an axes switch, a size change)
+		/// What the camera orbits (the vessel frame: from the CG, as Camera::SetPivot takes it): the
+		/// selected part's box centre (its symmetry group's), else the ship's box centre
+		Vector OrbitCentre () const;
+		/// Point the camera at OrbitCentre () from where it looks now, at a distance that frames it
+		void FrameSelection ();
+		/// The ship's box on the screen, clipped to viewRect, is at least minFraction of its width or height
+		bool ShipInView (double minFraction = 0.15) const;
+		/// Frame the selection (or the ship) if the ship is not in view (or the camera looks at empty
+		/// space, or frameNext); [fix1] back the eye out of any hull
+		void KeepInView ();
+		/// [fix1] Parts about to be removed: if the camera is close on them, the next KeepInView frames
+		/// the selection (or the ship)
+		void NoteRemoval (const std::vector<std::string> &parts);
+		bool frameNext = false;    // [fix1] (NoteRemoval: frame at the next KeepInView)
 	};
 	Hangar &H ();
+	/// [camera19] The camera's eye is not inside any part's collision hull
+	bool EyeOutsideHull ();
+	/// [layout19] How far the slim bar's figures ran into its controls last frame [px] (0: they did not)
+	float SlimBarOverlap ();
+	/// [fix1] Move the eye out of every hull along its view line (true if it moved)
+	bool KeepEyeOut ();
+	/// [camera19] What the camera looks at (its pivot) is on the ship: within half the view's
+	/// half-height of a hull (else the middle of the view is empty space)
+	bool PivotOnShip ();
+	/// [camera19] The wheel's zoom, toward the mouse at mp (the point under it stays under it), by
+	/// notches (> 0 in); it stops outside the orbited hulls and while the ship is 5 % of the view
+	void CameraZoom (const ImVec2 &mp, double notches);
+	/// [gizmo19] A nudge key pressed this frame (the arrows: the axes nearest the screen's right and up;
+	/// PgUp/PgDn: the third, PgUp towards the viewer): its step in the design frame, 0.1 m (Shift: 1 m)
+	bool NudgeStep (Vector &step);
 
 	/// The ship's picture: beside its definition, 960 x 540, JPEG
 	constexpr const char *PICTURE = "thumbnail.jpg";
@@ -138,6 +172,9 @@ namespace creator {
 	/// false: it could not be done. FixWords: what the button does, in a few words
 	bool ApplyFix (const std::string &fix);
 	const char *FixWords (const std::string &fix);
+	/// [r19] The ship's tech level row (Inspector.cpp; [merge] Systems' General and Build's part inspector): a
+	/// combo, another level asked first, then every calculated number recalculated. True: recalculated
+	bool TechLevelRow (vdef::VesselDef &d, const char *anchor);
 	/// The ship's design-frame CG (the vessel frame's origin; [m0] with the
 	/// "inertia": "auto" parts' solids, as the runtime's)
 	Vec3 Cg ();
@@ -191,12 +228,11 @@ namespace creator {
 		void DrawTopBar ();
 		void DrawOutliner ();
 		void DrawChecks ();
-		void DrawFigures ();
+		void DrawSlimBar ();       // [layout19] (was DrawFigures, DrawHoldBar, DrawViewBar)
 		void DrawFly ();
 		void DrawLeave ();
 		void DrawDraftOffer ();    // [impl17]
 		void DrawAddMenu ();
-		void DrawHoldBar ();
 		void Shortcuts ();
 		// Inspector.cpp
 		void DrawInspector ();
@@ -224,29 +260,28 @@ namespace creator {
 		/// attachments) in the design frame; false if it has none
 		bool SelDir (Vector &dir, Vector *up) const;
 		void SetSelDir (const Vector &dir, const Vector &up);
-		void DrawViewBar ();       // [m0] HangarUI.cpp: upright / ship's axes
+		/// [gizmo19] Systems' keys on the selected element: arrows and PgUp/PgDn nudge it, Ctrl+D duplicates it
+		void SystemsKeys ();
 
 		// layout [pixels] (each frame)
 		float top = 0, lw = 0, rw = 0, m = 0, chkH = 0;
+		float slimH = 0;           // [layout19] the second bar's height
 		ImVec2 ds;
 		ImVec2 flyBtn;
 		bool flyOpen = false, checksOpen = false, addOpen = false;
 		int flyWhere = 0;
 		float flyFuel = 100;
-		// the view's drag: of a handle (axis 0..2), of the camera, none
-		int dragAxis = -1;
+		// the view's drag: [gizmo19] of the gizmo (a gizmo::Part; 0 none), of the camera, none
+		int gzActive = 0;
 		bool dragCam = false;
 		Vector dragStart;          // the element's position when the drag began
-		ImVec2 dragMouse;          // the mouse then
-		ImVec2 dragDir;            // the axis on the screen (unit), its pixels per metre
-		float dragPpm = 1;
-		// [m0] a rotate handle being dragged (axis 0..2), the camera being panned
-		int rotAxis = -1;
+		ImVec2 dragMouse;          // the mouse then ([gizmo19] a ring: last frame)
 		Vector rotDir0, rotUp0;    // the element's direction and up when the drag began
-		Vector rotK;               // the axis the angle turns about
-		ImVec2 rotC;               // the ring's centre on the screen
-		double rotA = 0, rotLast = 0, rotSign = 1, rotShown = 0; // the angle so far, the last mouse angle, its sense, the angle applied
+		double rotA = 0, rotShown = 0; // a ring's angle so far, the angle applied (snapped)
 		bool dragPan = false;
+		bool wasOrbit = false;     // [camera19] an orbit drag last frame (its start moves the pivot to OrbitCentre)
+		int pivotGlide = 0;        // [camera19] frames left of the pivot's glide to pivotGoal
+		Vector pivotGoal;
 		// the view's marks for picking: screen position -> selection
 		struct Pick { ImVec2 s; Selection sel; };
 		std::vector<Pick> picks;

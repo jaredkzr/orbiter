@@ -1272,6 +1272,117 @@ void Interpreter::LoadAPI ()
 	};
 	luaL_openlib (L, "oapi", oapiLib, 0);
 
+#ifndef _WIN32
+	// [camera19] the creator's hangar probes, for input tests (oapiCreatorProbe)
+	{
+		struct Probe {
+			static int Bool (lua_State *L, const char *name) { double v = luaL_optnumber (L, 1, 0); lua_pushboolean (L, oapiCreatorProbe (name, &v) && v != 0); return 1; }
+			static int ShipInView (lua_State *L) { return Bool (L, "ship_in_view"); } // ([fraction]: of the view, default 0.15)
+			static int EyeOutsideHull (lua_State *L) { return Bool (L, "eye_outside_hull"); }
+			static int PivotOnShip (lua_State *L) { return Bool (L, "pivot_on_ship"); }
+			static int PivotAtSelection (lua_State *L) { return Bool (L, "pivot_at_selection"); }
+			static int ShipFramed (lua_State *L) { return Bool (L, "ship_framed"); }
+			static int SelectionFramed (lua_State *L) { return Bool (L, "selection_framed"); }
+			static int Num (lua_State *L, const char *name) { double v = 0; if (oapiCreatorProbe (name, &v)) lua_pushnumber (L, v); else lua_pushnil (L); return 1; }
+			static int ViewFraction (lua_State *L) { return Num (L, "view_fraction"); } // [layout19]
+			static int CameraPolarDeg (lua_State *L) { return Num (L, "camera_polar_deg"); }
+			static int GuideHeight (lua_State *L) { return Num (L, "guide_height"); }
+			static int Named (lua_State *L, const char *pre) { std::string n = std::string (pre) + luaL_checkstring (L, 1); return Num (L, n.c_str ()); }
+			static int CameraAngleDeg (lua_State *L) { return Named (L, "camera_angle_deg:"); } // (a face's label: "TOP" ...)
+			static int CubeAxis (lua_State *L) { return Named (L, "cube_axis:"); }
+			static int CameraPhiDeg (lua_State *L) { return Num (L, "camera_phi_deg"); }
+			static int CameraThtDeg (lua_State *L) { return Num (L, "camera_tht_deg"); }
+			static int ViewWidthFraction (lua_State *L) { return Num (L, "view_width_fraction"); }
+			static int SlimOverlap (lua_State *L) { return Num (L, "slim_overlap"); }
+			static int DisplayW (lua_State *L) { return Num (L, "display_w"); }
+			static int NodeMarkers (lua_State *L) { return Num (L, "placing:markers"); } // [r19]
+			static int FreeFittingNodes (lua_State *L) { return Num (L, "placing:fitting"); }
+			static int CandFallback (lua_State *L) { return Bool (L, "placing:fallback"); }
+			static int GhostShown (lua_State *L) { return Bool (L, "placing:ghost"); }
+			static int GhostParts (lua_State *L) { return Num (L, "placing:ghostparts"); }
+			static int CandText (lua_State *L) { char b[512] = ""; if (!oapiCreatorProbeText ("placing:text", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
+			static int CandMode (lua_State *L) { // ("none", "root", "node", "surface", "free")
+				static const char *n[] = { "none", "root", "node", "surface", "free" };
+				double v = 0;
+				int i = oapiCreatorProbe ("placing:mode", &v) ? (int)v : 0;
+				lua_pushstring (L, n[i >= 0 && i < 5 ? i : 0]);
+				return 1;
+			}
+			static int DisplayH (lua_State *L) { return Num (L, "display_h"); }
+			static int PartPos (lua_State *L) { // [gizmo19] {x, y, z} of a part (nil: no such part)
+				std::string id = luaL_checkstring (L, 1);
+				double v[3];
+				for (int i = 0; i < 3; i++) { std::string n = "part_pos:" + id + ":" + (char)('x' + i); v[i] = 0; if (!oapiCreatorProbe (n.c_str (), &v[i])) { lua_pushnil (L); return 1; } }
+				lua_createtable (L, 0, 3);
+				lua_pushnumber (L, v[0]); lua_setfield (L, -2, "x");
+				lua_pushnumber (L, v[1]); lua_setfield (L, -2, "y");
+				lua_pushnumber (L, v[2]); lua_setfield (L, -2, "z");
+				return 1;
+			}
+			static int ShipAxis (lua_State *L) { // [gizmo19] the ship's axis ("x", "y", "z") in its surface body's frame: {x, y, z}
+				std::string a = luaL_checkstring (L, 1);
+				double v[3];
+				for (int i = 0; i < 3; i++) { std::string n = "ship_axis:" + a + ":" + (char)('x' + i); v[i] = 0; if (!oapiCreatorProbe (n.c_str (), &v[i])) { lua_pushnil (L); return 1; } }
+				lua_createtable (L, 0, 3);
+				lua_pushnumber (L, v[0]); lua_setfield (L, -2, "x");
+				lua_pushnumber (L, v[1]); lua_setfield (L, -2, "y");
+				lua_pushnumber (L, v[2]); lua_setfield (L, -2, "z");
+				return 1;
+			}
+			static int HiddenCount (lua_State *L) { return Num (L, "hidden_count"); }
+			static int XRay (lua_State *L) { return Bool (L, "xray"); }
+			static int SelectedCount (lua_State *L) { return Num (L, "selected_count"); }
+			static int ShipDef (lua_State *L) { return Bool (L, "ship_def"); } // [B1]
+			static int Anchor (lua_State *L) { std::string n = std::string ("anchor:") + luaL_checkstring (L, 1); double v = 0; lua_pushboolean (L, oapiCreatorProbe (n.c_str (), &v) && v != 0); return 1; } // [merge]
+			static int TestHook (lua_State *L) { std::string n = std::string ("test:") + luaL_checkstring (L, 1); double v = 0; lua_pushboolean (L, oapiCreatorProbe (n.c_str (), &v) && v != 0); return 1; }
+			static int Status (lua_State *L) { char b[512] = ""; if (!oapiCreatorProbeText ("status", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
+			static int ShipMeshCount (lua_State *L) { return Num (L, "ship_mesh_count"); }
+			static int Selected (lua_State *L) { char b[256] = ""; if (!oapiCreatorProbeText ("selected", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
+			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
+		};
+		static const struct luaL_reg creatorLib[] = {
+			{"ship_in_view", Probe::ShipInView},
+			{"eye_outside_hull", Probe::EyeOutsideHull},
+			{"pivot_on_ship", Probe::PivotOnShip},
+			{"pivot_at_selection", Probe::PivotAtSelection},
+			{"ship_framed", Probe::ShipFramed},
+			{"selection_framed", Probe::SelectionFramed},
+			{"part_count", Probe::PartCount},
+			{"view_fraction", Probe::ViewFraction},
+			{"camera_polar_deg", Probe::CameraPolarDeg},
+			{"guide_height", Probe::GuideHeight},
+			{"camera_angle_deg", Probe::CameraAngleDeg},
+			{"cube_axis", Probe::CubeAxis},
+			{"camera_phi_deg", Probe::CameraPhiDeg},
+			{"camera_tht_deg", Probe::CameraThtDeg},
+			{"view_width_fraction", Probe::ViewWidthFraction},
+			{"slim_overlap", Probe::SlimOverlap},
+			{"display_w", Probe::DisplayW},
+			{"node_markers", Probe::NodeMarkers},
+			{"free_fitting_nodes", Probe::FreeFittingNodes},
+			{"cand_mode", Probe::CandMode},
+			{"cand_fallback", Probe::CandFallback},
+			{"ghost_shown", Probe::GhostShown},
+			{"ghost_parts", Probe::GhostParts},
+			{"cand_text", Probe::CandText},
+			{"display_h", Probe::DisplayH},
+			{"part_pos", Probe::PartPos},
+			{"hidden_count", Probe::HiddenCount},
+			{"ship_axis", Probe::ShipAxis},
+			{"xray", Probe::XRay},
+			{"selected_count", Probe::SelectedCount},
+			{"ship_def", Probe::ShipDef},
+			{"anchor", Probe::Anchor},
+			{"test_hook", Probe::TestHook},
+			{"status", Probe::Status},
+			{"ship_mesh_count", Probe::ShipMeshCount},
+			{"selected", Probe::Selected},
+			{NULL, NULL}
+		};
+		luaL_openlib (L, "creator", creatorLib, 0);
+	}
+#endif
+
 	// Load the (dummy) term library
 	static const struct luaL_reg termLib[] = {
 		{"out", termOut},

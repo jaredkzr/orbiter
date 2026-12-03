@@ -1,0 +1,214 @@
+# [gizmo19] Design 19, 6.3 (task 1.4): one Select tool with a move/rotate gizmo. A new ship from parts on the
+# pad: a pod, a tank under it, a fin on the tank's skin (Single).
+# - the selected fin has its gizmo (arrows, planes, rings); in the Front view Right x3 nudges it 0.3 m along x
+#   (creator.part_pos ("fin")), y and z kept; Ctrl+Z takes back one nudge (one edit each);
+# - PgUp moves it along the third axis (towards the viewer);
+# - its gizmo's x arrow dragged moves x only; its body dragged up slides it along the tank (z changes);
+# - Ctrl+D duplicates it (part_count +1: a Single part);
+# - H hides it (creator.hidden_count () 1, nothing selected), Alt+H shows all (0);
+# - the X-ray chip turns X-ray on and off.
+# [fix1] review round 1:
+# - the ship keeps its heading (and the view its side) when its lowest part, the fin, moves up: the tail's
+#   base set comes from the parts on the ship's axis, not a lone fin's tip;
+# - Shift-click adds a part to the selection ("2 parts selected"); a nudge moves both, one undo takes both
+#   back; Delete asks first and removes both;
+# - hidden parts and X-ray belong to the ship: another ship opened shows every part, pickable, X-ray off.
+timeout 150
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Gizmo19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+waitfor @build.tab.parts
+wait 60
+
+click @build.cat.Command
+wait 5
+click @build.tile.Stock/pod
+wait 10
+click @build.drop
+wait 60
+click @build.cat.Tanks
+wait 5
+drag @build.tile.Stock/tank @build.node.pod.aft 40
+wait 60
+click @build.cat.Aero
+wait 5
+click @build.tile.Stock/fin
+wait 10
+move @build.part.tank.low
+wait 20
+click @build.part.tank.low
+wait 60
+lua check ("three parts", creator.part_count () == 3, string.format ("%d parts", creator.part_count ()))
+lua check ("the fin selected", creator.selected () == "fin", creator.selected ())
+waitfor @hangar.handle.x
+lua check ("its gizmo: arrows, planes, rings", true, "drawn")
+
+# [fix1] the fin (its tip the ship's lowest point) moved up 0.4 m: the ship keeps its heading, the view its side
+lua a0 = creator.camera_angle_deg ("FRONT"); y0 = creator.ship_axis ("y"); z0 = creator.ship_axis ("z")
+lua h0 = creator.part_pos ("fin")
+key Up
+wait 30
+key Up
+wait 30
+key Up
+wait 30
+key Up
+wait 60
+lua h1 = creator.part_pos ("fin")
+lua check ("Up x4: the fin 0.4 m up", math.abs (math.abs (h1.z - h0.z) - 0.4) < 1e-3, string.format ("z %.3f -> %.3f", h0.z, h1.z))
+lua local y1, z1 = creator.ship_axis ("y"), creator.ship_axis ("z"); local dy, dz = y0.x * y1.x + y0.y * y1.y + y0.z * y1.z, z0.x * z1.x + z0.y * z1.y + z0.z * z1.z; check ("the ship's heading kept (1 deg)", dy > math.cos (math.rad (1)) and dz > math.cos (math.rad (1)), string.format ("y axes %.5f, z axes %.5f", dy, dz))
+lua local a1 = creator.camera_angle_deg ("FRONT"); check ("the view kept its side (1 deg)", math.abs (a1 - a0) < 1, string.format ("%.1f deg from FRONT, was %.1f", a1, a0))
+waitfor @hangar.rotate.z
+waitfor @hangar.plane.xy
+
+# the Front view: Right x3 nudges it 0.3 m along x
+click @viewcube.front
+wait 40
+lua p0 = creator.part_pos ("fin")
+key Right
+wait 30
+key Right
+wait 30
+key Right
+wait 30
+lua p1 = creator.part_pos ("fin")
+lua check ("Right x3: x by 0.3 m", math.abs (math.abs (p1.x - p0.x) - 0.3) < 1e-3, string.format ("x %.4f -> %.4f", p0.x, p1.x))
+lua check ("Right x3: y and z kept", math.abs (p1.y - p0.y) < 1e-4 and math.abs (p1.z - p0.z) < 1e-4, string.format ("y %.4f -> %.4f, z %.4f -> %.4f", p0.y, p1.y, p0.z, p1.z))
+lua check ("still selected", creator.selected () == "fin", creator.selected ())
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 40
+lua p2 = creator.part_pos ("fin")
+lua check ("Ctrl+Z: one nudge back", math.abs (math.abs (p2.x - p0.x) - 0.2) < 1e-3, string.format ("x %.4f (was %.4f)", p2.x, p0.x))
+key PageUp
+wait 40
+lua p3 = creator.part_pos ("fin")
+lua check ("PgUp: the third axis, 0.1 m", math.abs (p3.x - p2.x) < 1e-4 and math.abs (math.abs (p3.y - p2.y) + math.abs (p3.z - p2.z) - 0.1) < 1e-3, string.format ("%.3f %.3f %.3f -> %.3f %.3f %.3f", p2.x, p2.y, p2.z, p3.x, p3.y, p3.z))
+
+# the gizmo's x arrow dragged: x only
+click @viewcube.34
+wait 40
+waitfor @hangar.handle.x
+lua q0 = creator.part_pos ("fin")
+drag @hangar.handle.x @hangar.handle.x+60,0 20
+wait 40
+lua q1 = creator.part_pos ("fin")
+lua check ("x arrow: x moved", math.abs (q1.x - q0.x) > 0.05, string.format ("x %.3f -> %.3f", q0.x, q1.x))
+lua check ("x arrow: y and z kept", math.abs (q1.y - q0.y) < 1e-4 and math.abs (q1.z - q0.z) < 1e-4, string.format ("y %.4f -> %.4f, z %.4f -> %.4f", q0.y, q1.y, q0.z, q1.z))
+
+# [fix2] Shift held from the start of a drag on the z arrow: the gizmo still takes it, snapped to whole metres
+lua s0 = creator.part_pos ("fin")
+keydown Left Shift
+drag @hangar.handle.z @hangar.handle.z+0,-120 25
+keyup Left Shift
+wait 40
+lua s1 = creator.part_pos ("fin")
+lua check ("Shift-drag on the z arrow: moved", math.abs (s1.z - s0.z) > 0.1, string.format ("z %.4f -> %.4f", s0.z, s1.z))
+lua check ("Shift-drag on the z arrow: whole metres", math.abs (s1.z - math.floor (s1.z + 0.5)) < 1e-6, string.format ("z %.6f", s1.z))
+lua check ("Shift-drag on the z arrow: x and y kept", math.abs (s1.x - s0.x) < 1e-4 and math.abs (s1.y - s0.y) < 1e-4, string.format ("x %.4f -> %.4f, y %.4f -> %.4f", s0.x, s1.x, s0.y, s1.y))
+lua check ("Shift-drag on the z arrow: the selection kept", creator.selected () == "fin" and creator.selected_count () == 1, creator.selected ())
+
+# its body dragged up: it slides along the tank (its height changes, it stays on the tank)
+lua b0 = creator.part_pos ("fin")
+drag @build.part.fin @build.part.fin+0,-70 25
+wait 40
+lua b1 = creator.part_pos ("fin")
+lua check ("body drag: slid along the tank", math.abs (b1.z - b0.z) > 0.2, string.format ("z %.3f -> %.3f", b0.z, b1.z))
+lua check ("body drag: still selected", creator.selected () == "fin", creator.selected ())
+
+# Ctrl+D: a copy (Single: one part)
+lua n0 = creator.part_count ()
+keydown Left Ctrl
+key D
+keyup Left Ctrl
+wait 60
+lua check ("Ctrl+D: one more part", creator.part_count () == n0 + 1, string.format ("%d parts (was %d)", creator.part_count (), n0))
+
+# H hides the selection, Alt+H shows all
+key H
+wait 20
+lua check ("H: one hidden", creator.hidden_count () == 1, string.format ("%d hidden", creator.hidden_count ()))
+lua check ("H: nothing selected", creator.selected () == "", creator.selected ())
+keydown Left Alt
+key H
+keyup Left Alt
+wait 40
+lua check ("Alt+H: none hidden", creator.hidden_count () == 0, string.format ("%d hidden", creator.hidden_count ()))
+
+# [fix1] Shift-click adds the copy to the selection: a nudge moves both, one undo takes both back
+click @build.part.fin
+wait 10
+keydown Left Shift
+click @build.part.fin2
+keyup Left Shift
+wait 10
+waitfor @build.multi
+lua check ("Shift-click: two selected", creator.selected_count () == 2, string.format ("%d selected", creator.selected_count ()))
+lua m0, n0b = creator.part_pos ("fin"), creator.part_pos ("fin2")
+key Right
+wait 40
+lua m1, n1 = creator.part_pos ("fin"), creator.part_pos ("fin2")
+lua local dx1, dx2 = m1.x - m0.x, n1.x - n0b.x; local dy1, dy2 = m1.y - m0.y, n1.y - n0b.y; check ("a nudge moves both alike", math.abs (math.abs (dx1) + math.abs (dy1) - 0.1) < 1e-3 and math.abs (dx1 - dx2) < 1e-4 and math.abs (dy1 - dy2) < 1e-4, string.format ("fin %.3f %.3f, fin2 %.3f %.3f", dx1, dy1, dx2, dy2))
+lua check ("still two selected", creator.selected_count () == 2, string.format ("%d selected", creator.selected_count ()))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 40
+lua local a, b = creator.part_pos ("fin"), creator.part_pos ("fin2"); check ("one undo: both back", math.abs (a.x - m0.x) + math.abs (a.y - m0.y) < 1e-4 and math.abs (b.x - n0b.x) + math.abs (b.y - n0b.y) < 1e-4, string.format ("fin %.3f, fin2 %.3f", a.x, b.x))
+# Delete: asked first, both removed
+key Delete
+waitfor @build.delete.all
+lua check ("Delete of two: asked first", creator.part_count () == n0 + 1, string.format ("%d parts", creator.part_count ()))
+click @build.delete.all
+wait 60
+lua check ("Delete of two: both removed", creator.part_count () == n0 - 1, string.format ("%d parts (was %d)", creator.part_count (), n0 + 1))
+lua check ("nothing selected", creator.selected_count () == 0, string.format ("%d selected", creator.selected_count ()))
+
+# X-ray: the top bar's chip
+click @hangar.overlay.xray
+wait 20
+lua check ("X-ray on", creator.xray (), "off")
+click @hangar.overlay.xray
+wait 40
+lua check ("X-ray off", not creator.xray (), "on")
+
+# [fix1] the tank hidden, X-ray on; the ship saved, left and opened again: every part shown and pickable, X-ray off
+click @build.part.tank
+wait 10
+key H
+wait 20
+lua check ("the tank hidden", creator.hidden_count () == 1, string.format ("%d hidden", creator.hidden_count ()))
+click @hangar.overlay.xray
+wait 20
+keydown Left Ctrl
+key S
+keyup Left Ctrl
+wait 30
+click @hangar.leave
+waitfor @creator.ship.Gizmo19
+wait 10
+click @creator.ship.Gizmo19
+wait 5
+click @creator.open
+waitfor @build.tab.parts
+wait 60
+lua check ("opened again: the same parts", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
+lua check ("opened again: no part hidden", creator.hidden_count () == 0, string.format ("%d hidden", creator.hidden_count ()))
+lua check ("opened again: X-ray off", not creator.xray (), "on")
+lua check ("opened again: made from its definition", creator.ship_def () and creator.ship_mesh_count () == 2, string.format ("def %s, %s meshes", tostring (creator.ship_def ()), tostring (creator.ship_mesh_count ()))) -- [B1]
+click @build.part.tank
+wait 10
+lua check ("opened again: the tank picked", creator.selected () == "tank", creator.selected ())
+exit

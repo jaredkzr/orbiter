@@ -23,8 +23,8 @@ click @hangar.live.tip
 waitfor @hangar.handle.y
 lua check ("tip mark on the thruster (in nose's frame)", true, "selected")
 
-# the rotate handle turns the selected thruster's direction (in its part's frame)
-click "@ui:Rotate"
+# the rotate handle turns the selected thruster's direction (in its part's frame); [gizmo19] its ring is the
+# gizmo's (one Select tool: no Rotate tool to pick first)
 waitfor @hangar.rotate.x
 lua d0 = ship ():get_thrusterdir (ship ():get_thrusterhandle (1))
 drag @hangar.rotate.x @hangar.rotate.x+90,90 20

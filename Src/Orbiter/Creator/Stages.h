@@ -38,7 +38,7 @@ namespace stages {
 	void SetFull (bool full);
 
 	/// The hangar's layout, from HangarDlg::Display (lw: the rail and the left panel)
-	struct Layout { float top, m, lw, rw, chkH; ImVec2 ds; };
+	struct Layout { float top, m, lw, rw, chkH; ImVec2 ds; float slim = 0; }; // ([layout19] slim: the second bar's height under top)
 	float RailWidth ();
 	void DrawRail (const Layout &l);
 	/// The workbench's panels other than Systems' (v1's outliner and inspector)
@@ -68,6 +68,10 @@ namespace stages {
 	bool Dirty ();
 	/// Save the documents other than H().doc (false: H().status says why)
 	bool SaveOthers ();
+	/// [B1] The ship's definitions saved as one (SaveAll): the one in the hangar (written even unchanged if
+	/// forceActive), then every other changed member; any of them with an error: none written, their work in
+	/// their drafts, the status "Not saved: <member>: <error>" (a ship with no members: no name), false
+	bool SaveStack (bool forceActive);
 	/// The member classes' documents (the ship's is H().doc or the stored one)
 	Document *DocOf (const std::string &cls);
 	/// [impl17] Every document open: the ship's first, then its members' (loaded ones)

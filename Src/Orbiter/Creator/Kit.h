@@ -36,6 +36,7 @@
 #define __CREATOR_KIT_H
 
 #include "VesselDef.h"
+#include <functional>
 #include <map>
 #include <string>
 #include <utility>
@@ -193,9 +194,28 @@ namespace kit {
 	/// where it is free. Returns their ids
 	std::vector<std::string> AddParts (vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, const Attach &at,
 		int n, bool mirror, std::string *err = nullptr);
+	/// [r19] Why a xN placement on a part's nodes cannot be made (design 19, 6.4): copies need copies
+	/// free nodes of a kind the part fits on the host and the parts of its symmetric set; "" when they
+	/// are there (or copies <= 1), else e.g. "x4 needs 4 free side nodes on decoupler and its 1 twin;
+	/// it has 2 (decoupler3: side taken)"
+	std::string RadialShortfall (const vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, int copies, const std::string &host);
 	/// The parts an edit of this one applies to: those with its symmetry tag and their mirror twins
 	/// (itself alone if it has none)
 	std::vector<std::string> SymGroup (const vdef::VesselDef &def, const std::string &part);
+	/// [r19] Make a part independent of its symmetry (design 19, 6.4): its sym tag dropped (the others keep
+	/// theirs; copies linked only by where they hang are tagged together), a mirror twin made a plain copy at
+	/// the same place (its source's data, its placement), and a source's mirror twins likewise. False: no part
+	bool MakeIndependent (vdef::VesselDef &def, const std::string &part);
+	/// [r19] An edit applied to a part and every copy of its symmetry (each its own call of f; a mirror twin
+	/// follows its source, not called), one edit: f's first failure puts def back and returns false
+	bool ForSymmetry (vdef::VesselDef &def, const std::string &part, const std::function<bool (const std::string &, std::string &)> &f, std::string *err = nullptr);
+	/// [r19] The part's set is one by where its copies hang alone (untagged; identical type, size and look):
+	/// edits reach all of them, a removal takes only the part unless all are asked for
+	bool InferredSym (const vdef::VesselDef &def, const std::string &part);
+	/// [r19] A part type that defaults to Mirror when placed off the centre plane (|x| > 0.05 m) with Single
+	/// in hand: the wing and tail shapes (panel). [Task 5.1 adds the surface-tagged loft kinds: MirrorType]
+	bool MirrorType (const Type &t);
+	bool MirrorsByDefault (const Type &t, double x);
 	/// The part whose hulls are nearest a design-frame point ("" none)
 	std::string PartAt (const vdef::VesselDef &def, const Vec3 &p);
 
@@ -209,6 +229,10 @@ namespace kit {
 	/// equals) what the kit gives. Parts made with another version of their type are left as
 	/// they are (see NewerKit). Returns how many tags changed.
 	int TrackEdits (vdef::VesselDef &def, const Catalogue &cat);
+	/// [merge] The same after an edit (before: the ship as last committed): when the parts' own fields changed,
+	/// their tags are put in and the ship rewired before the elements are compared (a Real ship's gear springs
+	/// follow the new mass instead of reading as the author's; a typed calculated mass is pinned, not lost)
+	int TrackEdits (vdef::VesselDef &def, const Catalogue &cat, const vdef::VesselDef *before);
 	/// "Back to the kit's values": a field (or every field: "") of a part or element
 	bool BackToKit (vdef::VesselDef &def, const Catalogue &cat, const std::string &path, const std::string &field = "");
 
@@ -286,6 +310,14 @@ namespace kit {
 	/// A part attached on a surface moved to another point of it (its parent's frame; the surface's
 	/// normal kept), seated again, what hangs from it with it
 	bool MoveOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, std::string *err = nullptr);
+	/// [gizmo19] A rigid move of a placed part and the parts of its symmetry (KitMove.cpp): a point x of it goes
+	/// to R (x - c) + c + t (design frame; R row-major, a rotation); each part of its symmetry takes its own
+	/// image of the move (a mirror twin moves its source, mirrored; radial copies turned about their host's
+	/// axis), what hangs from them moves with them, a part on a surface keeps its place there. False: not done
+	bool MovePart (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const vdef::Mat3 &R, const Vec3 &c, const Vec3 &t, std::string *err = nullptr);
+	/// [gizmo19] A part on a surface slid so its mount point is at mount (design frame), the parts of its
+	/// symmetry to their images of it (MoveOnSurface each). False: not done (def as it was)
+	bool SlideOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &mount, std::string *err = nullptr);
 	/// The propellant an inside tank holds [kg] (0: none)
 	double ShapeTankMass (const vdef::VesselDef &def, const Catalogue &cat, const std::string &part);
 

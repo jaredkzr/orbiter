@@ -25,6 +25,9 @@ lua function ship () return vessel.get_focusinterface () end
 lua function def () local f = io.open ("TestVessels/KitPlace/vessel.def", "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
 lua function hangs (id, on) local d = def (); local i = d:find ('"id": "' .. id .. '"', 1, true); if not i then return false end local j = d:find ('"to": "', i, true); return j ~= nil and d:sub (j + 7, j + 7 + string.len (on)) == on .. '"' end
 click @build.tile.Stock/pod
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
 wait 40
 # (the 3.0 m tank's ring does not match the pod's 2.0 m node: held in hand, snapped to the pod's aft node)
 click @build.tile.Stock/tank
@@ -51,10 +54,16 @@ wait 40
 click @build.cat.Tanks
 wait 5
 click @build.tile.Stock/tank
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
 wait 40
 click @build.cat.Engines
 wait 5
 click @build.tile.Stock/engine_kero_l
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
 wait 60
 lua check ("five parts", ship ():get_partcount () == 5, string.format ("%d parts", ship ():get_partcount ()))
 click @hangar.save

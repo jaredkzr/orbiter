@@ -126,6 +126,7 @@ public:
 
 	generic_vessel::Behaviour *GetBehaviour () { return behaviour.get(); }
 	const VesselDef &GetDef () const { return def; } // [stacks]
+	int MeshIndexOf (const std::string &part) const { auto it = meshIdx.find(part); return it == meshIdx.end() ? -1 : (int)it->second; } // [gizmo19]
 	VesselStack *GetStack () { return stack.get(); } // [stacks]
 
 	// ---- [logic] the logic script's hooks (GenericVesselLogic.cpp; the
@@ -998,6 +999,12 @@ const VesselDef *DefOf (OBJHANDLE hVessel)
 	Vessel *vs = (Vessel*)hVessel;
 	if (!vs->DefCreated()) return nullptr;
 	return &static_cast<GenericVessel*>(vs->GetModuleInterface())->GetDef();
+}
+
+int PartMeshIndex (OBJHANDLE hVessel, const std::string &part) // [gizmo19]
+{
+	if (!DefOf(hVessel)) return -1;
+	return static_cast<GenericVessel*>(((Vessel*)hVessel)->GetModuleInterface())->MeshIndexOf(part);
 }
 
 std::string DefPath (const char *classname)

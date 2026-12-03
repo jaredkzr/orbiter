@@ -120,6 +120,34 @@ OAPIFUNC void oapiInputControllerState (int idx, const OAPI_CONTROLLERSTATE *sta
 OAPIFUNC bool oapiInputUiAnchor (const char *name, float *x, float *y);
 
 /**
+ * \brief [camera19] A probe of the creator's hangar, for input tests (Lua: creator.<name> ()):
+ *   "ship_in_view" (1: the ship is in the 3D view; value in: the least fraction of the view it
+ *   must fill, 0: 0.15), "eye_outside_hull" (1: the camera is not inside the ship's hull),
+ *   "pivot_on_ship" (1: what the camera looks at is on the ship), "pivot_at_selection" (1: it
+ *   orbits the selection's centre, else the ship's), "ship_framed", "selection_framed" (1: all of
+ *   it in the view, at least 30 % of it), "part_count" (the definition's parts); [layout19]
+ *   "view_fraction" (the share of the screen's width across its middle not covered by a window),
+ *   "camera_polar_deg" (the camera's angle from the view cube's TOP face), "guide_height" (the guide
+ *   strip's height at 1080 lines, 0 none), "camera_angle_deg:<FACE>" (from a cube face's axis),
+ *   "cube_axis:<FACE>" (its ship axis: 1 x, 2 y, 3 z, negative the minus side), "camera_phi_deg",
+ *   "camera_tht_deg" (the camera's azimuth and polar), "view_width_fraction" (the view rectangle's
+ *   width over the screen's), "slim_overlap" (the slim bar's figures over its controls [px]),
+ *   "display_w", "display_h" (the screen's size [px]); [r19] "placing:markers", "placing:fitting",
+ *   "placing:mode" (0 none, 1 root, 2 node, 3 surface, 4 free), "placing:fallback", "placing:ghost", "placing:ghostparts";
+ *   [gizmo19] "part_pos:<id>:x|y|z" (a part's position, design frame [m]), "hidden_count", "xray", "selected_count",
+ *   "ship_axis:<a>:<c>" (the ship's axis a, component c, in its surface body's frame); [B1] "ship_def" (the live
+ *   ship made from its definition), "ship_mesh_count".
+ * \param name the probe
+ * \param value in: the probe's argument (0 none); out: its value
+ * \return false if there is no such probe or no hangar
+ */
+OAPIFUNC bool oapiCreatorProbe (const char *name, double *value);
+/// [r19] A text probe of the hangar ("placing:text": what the part in hand's candidate says; "" none;
+/// [gizmo19] "selected": the selected part (Build) or element (Systems));
+/// false if there is no such probe
+OAPIFUNC bool oapiCreatorProbeText (const char *name, char *buf, int len);
+
+/**
  * \brief The user interface's elements drawn in the last frame (as
  *   oapiInputUiAnchor), for remote control: one per line, "name x y".
  * \param prefix only names starting with this (empty: all)

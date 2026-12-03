@@ -1,0 +1,491 @@
+# [camera19] Design 19, 6.2: the hangar's camera never loses the ship. A new ship from parts on the
+# pad: a tank and an engine. Probes (Lua creator.*, oapiCreatorProbe): ship_in_view (the ship's box on
+# the screen, clipped to the 3D view, at least 15 % of its width or height), pivot_on_ship (what the
+# camera looks at is on the ship), ship_framed / selection_framed (all of it in the view, 30 % of it),
+# pivot_at_selection (it orbits the selection's centre), eye_outside_hull (the eye in no part's
+# collision hull), part_count.
+# - the wheel zooms toward the cursor (5 notches on the engine: it stays under the mouse);
+# - the engine deleted while the camera is close on it: the ship is framed (controller's ruling);
+#   undo, redo, undo; the axes switch: the ship in view and looked at after each;
+# - F with the engine selected frames it; an orbit with it selected keeps the pivot at its centre;
+# - the tank made long, the engine selected, an orbit until the view runs along the ship, a full
+#   zoom-in: the eye stays outside the tank (the guard covers every hull, not only the orbited one);
+# - a full zoom-in toward a point off the centre, then an orbit: the eye stays outside the hull;
+# - the tank selected, framed, zoomed in fully, a size step ( ] ): the eye stays outside the hull;
+# - the view panned off the ship, then undo: the ship is back in view;
+# - a one-part ship (the engine deleted): F frames it, a full zoom-in and an orbit keep the eye out;
+# - 60 notches out: the ship is still 5 % of the view.
+# (impl17 item 15: after undo, delete or an axes switch the view framed empty space.)
+timeout 60
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Camera19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+
+waitfor @build.tab.parts
+wait 60
+click @build.cat.Tanks
+wait 5
+click @build.tile.Stock/tank
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
+wait 60
+click @build.cat.Engines
+wait 5
+click @build.tile.Stock/engine_kero_l
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
+wait 90
+lua check ("two parts", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
+lua check ("in view: placed", creator.ship_in_view (), "")
+
+# an orbit, then 5 notches with the mouse on the engine: the engine stays under it
+move 1750,450
+wait 3
+down right
+move 1720,460
+move 1690,470
+move 1660,480
+move 1630,490
+move 1600,500
+up right
+wait 30
+move @build.part.engine
+wait 5
+lua ex0, ey0 = oapi.ui_anchor ("build.part.engine")
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wait 60
+lua ex1, ey1 = oapi.ui_anchor ("build.part.engine"); local d = ex0 and ex1 and math.sqrt ((ex1 - ex0) ^ 2 + (ey1 - ey0) ^ 2) or 1e9; check ("zoomed toward the cursor", d < 40, string.format ("the engine moved %.0f px", d))
+
+# the engine deleted with the camera close on it: the ship is framed
+click @build.part.engine
+wait 10
+key Delete
+wait 90
+lua check ("one part", creator.part_count () == 1, string.format ("%d parts", creator.part_count ()))
+lua check ("in view: deleted", creator.ship_in_view (), "")
+lua check ("deleted close up: the ship framed", creator.ship_framed (), "")
+
+# undone, redone, undone
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua check ("two parts again", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
+lua check ("in view: undone", creator.ship_in_view (), "")
+lua check ("looking at the ship: undone", creator.pivot_on_ship (), "")
+keydown Left Ctrl
+key Y
+keyup Left Ctrl
+wait 90
+lua check ("one part: redone", creator.part_count () == 1, string.format ("%d parts", creator.part_count ()))
+lua check ("in view: redone", creator.ship_in_view (), "")
+lua check ("looking at the ship: redone", creator.pivot_on_ship (), "")
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua check ("two parts: undone again", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
+
+# the ship's axes
+click @hangar.view.axes
+wait 90
+lua check ("in view: ship axes", creator.ship_in_view (), "")
+lua check ("looking at the ship: ship axes", creator.pivot_on_ship (), "")
+
+# F with the engine selected frames it; an orbit keeps the pivot at its centre
+click @build.tab.assembly
+wait 5
+click @build.tree.engine
+wait 5
+key F
+wait 30
+lua check ("F: the engine framed", creator.selection_framed (), "")
+lua check ("F: the pivot at the engine", creator.pivot_at_selection (), "")
+move @build.part.engine+300,0
+wheel 1
+wheel 1
+wheel 1
+wait 10
+move 1750,450
+wait 3
+down right
+move 1720,460
+move 1690,470
+move 1660,480
+move 1630,490
+move 1600,500
+up right
+wait 30
+lua check ("orbit: the pivot at the engine", creator.pivot_at_selection (), "")
+lua check ("eye outside the hull: orbit", creator.eye_outside_hull (), "")
+
+# a long tank (two size steps), the engine selected and framed, an orbit until the view runs along
+# the ship from the nose: the eye must not end up inside the tank (the zoom's floor was the engine's
+# sphere and the ship's size from the pivot; the tank reaches past both), nor after a full zoom-in
+click @build.tree.tank
+wait 5
+key ]
+wait 60
+key ]
+wait 90
+lua check ("eye outside the hull: two size steps", creator.eye_outside_hull (), "")
+# (the view set again: upright, then the ship's axes - the 3/4 view the orbit below starts from)
+click @hangar.view.upright
+wait 30
+click @hangar.view.axes
+wait 60
+click @build.tree.engine
+wait 5
+key F
+wait 30
+move 1700,400
+wait 3
+down right
+move 1693,382
+move 1687,365
+move 1681,347
+move 1674,330
+move 1668,312
+move 1662,295
+move 1655,277
+move 1649,260
+move 1643,242
+move 1637,225
+up right
+wait 20
+lua check ("eye outside the hull: orbit along the ship, the engine selected", creator.eye_outside_hull (), "")
+lua check ("orbit along the ship: the pivot at the engine", creator.pivot_at_selection (), "")
+move @build.part.engine
+wait 5
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wait 30
+lua check ("eye outside the hull: full zoom-in along the ship", creator.eye_outside_hull (), "")
+
+# a full zoom-in toward a point off the centre, then an orbit: the eye stays outside the hull
+move @build.part.engine+70,-50
+wait 5
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wait 30
+move 1750,450
+wait 3
+down right
+move 1720,460
+move 1690,470
+move 1660,480
+move 1630,490
+move 1600,500
+up right
+wait 30
+lua check ("eye outside the hull: orbit after a full zoom-in", creator.eye_outside_hull (), "")
+lua check ("in view: orbit after a full zoom-in", creator.ship_in_view (), "")
+
+# the tank selected, framed, zoomed in fully, a size step: the eye stays outside the hull
+click @build.tree.tank
+wait 5
+key F
+wait 30
+move @build.part.tank
+wait 5
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wait 30
+lua check ("eye outside the hull: zoomed in on the tank", creator.eye_outside_hull (), "")
+key ]
+wait 90
+lua check ("eye outside the hull: a size step", creator.eye_outside_hull (), "")
+lua check ("in view: a size step", creator.ship_in_view (), "")
+
+# the view panned off the ship (Shift+drag on empty space), then undo: back in view
+key F
+wait 30
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wait 20
+# ([layout19] the panels folded first: the drag starts on empty space right of the ship, where the
+# inspector's card floats when open)
+key Tab
+wait 20
+keydown Left Shift
+drag 2300,500 1050,1250 40
+drag 2300,500 1050,1250 40
+keyup Left Shift
+wait 20
+lua check ("panned off", not creator.ship_in_view (), "the ship is still in view")
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua check ("in view: panned off, undone", creator.ship_in_view (), "")
+lua check ("looking at the ship: panned off, undone", creator.pivot_on_ship (), "")
+key Tab
+wait 20
+
+# a one-part ship: F frames it; a full zoom-in and an orbit keep the eye out
+click @build.tree.engine
+wait 5
+key Delete
+wait 90
+lua check ("one part: the engine deleted", creator.part_count () == 1, string.format ("%d parts", creator.part_count ()))
+lua check ("in view: one part", creator.ship_in_view (), "")
+key F
+wait 30
+lua check ("one part: F frames it", creator.ship_framed (), "")
+move @build.part.tank
+wait 5
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wait 30
+move 1750,450
+wait 3
+down right
+move 1720,460
+move 1690,470
+move 1660,480
+move 1630,490
+move 1600,500
+up right
+wait 30
+lua check ("eye outside the hull: one part", creator.eye_outside_hull (), "")
+lua check ("in view: one part, zoomed in", creator.ship_in_view (), "")
+
+# 60 notches out: it stops while the ship is still 5 % of the view
+move @build.part.tank
+wait 5
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wheel -1
+wait 120
+lua check ("zoomed out: the ship 5 percent of the view", creator.ship_in_view (0.045), "")
+exit
