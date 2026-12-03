@@ -625,6 +625,7 @@ namespace {
 						const vdef::Part *q = d.FindPart (id);
 						json np = shapegen::Starter (kind, z);
 						if (q && JStr (JObj (Kit (*q), "params"), "hand") == "left") np["hand"] = "left";
+						kit::SetInsetByHand (d, id, false); // [r19] (task 5.2 fix2: a template again: the kit buries its root)
 						if (!kit::SetShape (d, Cat (), id, np, &err)) return false;
 						for (vdef::Part &qq : d.parts) if (qq.id == id && qq.extra.is_object () && qq.extra["kit"].is_object ()) qq.extra["kit"]["starter"] = z;
 						return true;

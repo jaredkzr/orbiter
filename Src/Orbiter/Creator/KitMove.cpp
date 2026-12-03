@@ -105,7 +105,7 @@ bool SlideOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::stri
 	return SlideImpl (def, cat, part, mount, err, rebury);
 }
 
-bool MovePart (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Mat3 &R0, const Vec3 &c0, const Vec3 &t0, std::string *err)
+bool MovePart (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Mat3 &R0, const Vec3 &c0, const Vec3 &t0, std::string *err, bool rebury)
 {
 	const vdef::Part *p = def.FindPart (part);
 	const vdef::Part *sp = SourceOf (def, part);
@@ -150,6 +150,7 @@ bool MovePart (vdef::VesselDef &def, const Catalogue &cat, const std::string &pa
 	bool kitShip = false;
 	for (const vdef::Part &x : def.parts) if (IsKitPart (def, x.id) || IsShapePart (def, x.id)) kitShip = true;
 	if (kitShip) Rewire (def, cat); // (the elements the parts made, moved with them)
+	if (rebury) for (const std::string &id : movers) ReburyRoots (def, cat, id); // [r19] (task 5.2 fix2: moved or turned, its root buried again)
 	return true;
 }
 

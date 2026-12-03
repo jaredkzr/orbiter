@@ -103,7 +103,7 @@ namespace shapeedit {
 	std::string Kind ();
 	json &Params ();
 	/// Apply parameters to the shape and the parts of its symmetry: one undo step. False: Status says why
-	bool Apply (const json &params);
+	bool Apply (const json &params, bool insetByHand = false); // [fix2] (insetByHand: the "Sunk into the hull" field typed)
 
 	/// A click in the 3D view ([panes19] Shape mode's preview corner): a node placed while "Place a node" waits
 	/// (true: taken). The outlines and handles are drawn in the flat panes (ShapePanes.h)

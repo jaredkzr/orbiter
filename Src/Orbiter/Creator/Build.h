@@ -136,7 +136,7 @@ namespace build {
 	/// A rigid move of a part and the parts of its symmetry (each its own image of it), one edit of def:
 	/// a point x of the part goes to R (x - c) + c + t (design frame; R row-major); what hangs from them
 	/// moves with them; a part on a surface keeps its place on it. False and err: not done
-	bool MovePart (vdef::VesselDef &def, const std::string &part, const vdef::Mat3 &R, const Vec3 &c, const Vec3 &t, std::string *err = nullptr);
+	bool MovePart (vdef::VesselDef &def, const std::string &part, const vdef::Mat3 &R, const Vec3 &c, const Vec3 &t, std::string *err = nullptr, bool rebury = true);
 	/// Hidden parts (H): not drawn, not picked
 	bool Hidden (const std::string &part);
 	int HiddenCount ();

@@ -442,7 +442,8 @@ namespace {
 		apply |= Field ("Thickness (of the chord)", P, "thickness", 0.001, 0.01, 0.4, "%.3f", 0.1);
 		apply |= Pick ("Family", P, "family", { "symmetric", "cambered", "wedge", "flat" }, "symmetric");
 		apply |= Pick ("Leading edge", P, "edge", { "blunt", "sharp" }, "blunt");
-		apply |= Field ("Sunk into the hull [m]", P, "inset", 0.005, 0, 2, "%.2f m", 0.15);
+		const bool insetTyped = Field ("Sunk into the hull [m]", P, "inset", 0.005, 0, 2, "%.2f m", 0.15); // [r19] (task 5.2 fix2: the author's)
+		apply |= insetTyped;
 		ui::SectionHeader ("Control surfaces");
 		if (!P.contains ("controls")) P["controls"] = json::array ();
 		int gone = -1;
@@ -456,7 +457,7 @@ namespace {
 		}
 		if (gone >= 0) { P["controls"].erase (P["controls"].begin () + gone); apply = true; }
 		if (ui::SecondaryButton (ICON_LC_PLUS " Control surface (aft edge)", ImVec2(-FLT_MIN, 0))) { P["controls"].push_back (json{ { "from", 0.5 }, { "to", 0.9 }, { "chord", 0.25 } }); apply = true; }
-		if (apply) Apply (P);
+		if (apply) Apply (P, insetTyped);
 	}
 
 	void NumbersTab (json &P, const std::string &kind)

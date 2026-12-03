@@ -3915,14 +3915,104 @@ TEST_CASE ("[r19] a wing's root stays buried when it slides or is reshaped", "[r
 	REQUIRE (kit::SetShape (d, c, "body", bp, &err));
 	CHECK (std::fabs (InsetOf (d, w) - i2) > 1e-3);
 	CHECK (RootExcess (d, w) <= 1e-3);
-	// an inset typed by hand is the author's: kept through a slide
+	// moved 2 m forward by the gizmo's arrow (a rigid move: kit::MovePart): buried again
+	const double i3 = InsetOf (d, w);
+	REQUIRE (kit::MovePart (d, c, w, vdef::Mat3{ 1, 0, 0, 0, 1, 0, 0, 0, 1 }, Vec3{ 0, 0, 0 }, Vec3{ 0, 0, -2.0 }, &err));
+	CHECK (std::fabs (InsetOf (d, w) - i3) > 1e-3);
+	CHECK_THAT (InsetOf (d, w), WithinAbs (kit::RootExtension (d, w), 2e-3));
+	CHECK (RootExcess (d, w) <= 1e-3);
+	// an inset typed by hand ("Sunk into the hull": kit::SetInsetByHand) is the author's: kept through a slide
 	pp = vdef::DataOf (d, *d.FindPart (w)).extra["kit"]["params"];
 	pp["inset"] = 0.3;
+	REQUIRE (kit::SetInsetByHand (d, w, true));
 	REQUIRE (kit::SetShape (d, c, w, pp, &err));
 	CHECK_THAT (InsetOf (d, w), WithinAbs (0.3, 1e-6));
 	sp[2] -= 1.0;
 	REQUIRE (kit::MoveOnSurface (d, c, w, sp, &err));
 	CHECK_THAT (InsetOf (d, w), WithinAbs (0.3, 1e-6));
+	// the flag taken off (Start again from): the kit's root again
+	REQUIRE (kit::SetInsetByHand (d, w, false));
+	REQUIRE (kit::SetShape (d, c, w, shapegen::Starter ("panel", "dg_delta"), &err));
+	CHECK_THAT (InsetOf (d, w), WithinAbs (kit::RootExtension (d, w), 2e-3));
+	CHECK (RootExcess (d, w) <= 1e-3);
+}
+
+// [r19] (task 5.2 fix round 2) an inset is the author's only when typed: an edit sent to every copy of a radial set (the
+// first copy's parameters) or a loop over parameters read once (Balance it for me) buries each root again, flags none;
+// a fin pair dropped on the wing's mirror twin is buried again when the wing is reshaped
+TEST_CASE ("[r19] a root stays buried through set edits, stale parameters and a twin host", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	auto flagged = [](const vdef::VesselDef &x, const std::string &id) { return vdef::DataOf (x, *x.FindPart (id)).extra["kit"].value ("insetByHand", false); };
+	Vec3 chine;
+	std::string err;
+	{
+		// three V tails round the DG body (x3), one edit with the first copy's parameters (Shape mode's Apply)
+		vdef::VesselDef d = DgBody (c, chine);
+		double ytop = -1e30;
+		for (const auto &h : d.FindPart ("body")->hulls) for (const Vec3 &q : h) if (std::fabs (q[2] - 2.0) < 0.6) ytop = std::max (ytop, q[1]);
+		REQUIRE (ytop > -1e29);
+		kit::Attach at;
+		at.mode = kit::Attach::SURFACE, at.parent = "body", at.pos = Vec3{ 0, ytop, 2.0 }, at.normal = Vec3{ 0, 1, 0 };
+		std::vector<std::string> ids = kit::AddParts (d, c, { "Shapes/tail", "vtail", "", "" }, at, 3, false, &err);
+		INFO (err);
+		REQUIRE (ids.size () == 3);
+		json p0 = vdef::DataOf (d, *d.FindPart (ids[0])).extra["kit"]["params"];
+		p0["thickness"] = p0.value ("thickness", 0.1) * 1.3;
+		REQUIRE (kit::ForSymmetry (d, ids[0], [&](const std::string &id, std::string &e) { return kit::SetShape (d, c, id, p0, &e); }, &err));
+		for (const std::string &id : ids) {
+			INFO (id);
+			CHECK_FALSE (flagged (d, id));
+			CHECK_THAT (InsetOf (d, id), WithinAbs (kit::RootExtension (d, id), 2e-3));
+		}
+	}
+	{
+		// parameters read once and scaled in a loop (Balance it for me's bigger tail)
+		vdef::VesselDef d = DgBody (c, chine);
+		kit::Attach at;
+		at.mode = kit::Attach::SURFACE, at.parent = "body", at.pos = chine, at.normal = Vec3{ 1, 0, 0 };
+		std::string w = kit::AddPart (d, c, { "Shapes/wing", "dg_delta", "", "" }, at, &err);
+		REQUIRE (!w.empty ());
+		const json k = vdef::DataOf (d, *d.FindPart (w)).extra["kit"];
+		for (double s : { 1.1, 1.2 }) {
+			INFO (s);
+			json p = k["params"];
+			p["rootChord"] = p["rootChord"].get<double> () * s;
+			for (json &q : p["panels"]) { q["span"] = q["span"].get<double> () * s; q["tipChord"] = q["tipChord"].get<double> () * s; }
+			REQUIRE (kit::SetShape (d, c, w, p, &err));
+			CHECK_FALSE (flagged (d, w));
+			CHECK_THAT (InsetOf (d, w), WithinAbs (kit::RootExtension (d, w), 2e-3));
+		}
+	}
+	{
+		// a tip-fin pair dropped with Mirror on the wing's mirror twin; the wing then made thinner
+		vdef::VesselDef d = DgBody (c, chine);
+		kit::Attach at;
+		at.mode = kit::Attach::SURFACE, at.parent = "body", at.pos = chine, at.normal = Vec3{ 1, 0, 0 };
+		std::vector<std::string> wings = kit::AddParts (d, c, { "Shapes/wing", "dg_delta", "", "" }, at, 1, true, &err);
+		REQUIRE (wings.size () == 2);
+		const std::string twin = wings[1];
+		REQUIRE (d.FindPart (twin)->mirrorOf == wings[0]);
+		shapegen::Result wr;
+		REQUIRE (shapegen::Generate ("panel", vdef::DataOf (d, *d.FindPart (twin)).extra["kit"]["params"], wr));
+		double xs = 1e30;
+		for (const auto &gr : wr.mesh.groups) for (const auto &v : gr.vtx) if (std::fabs (v.p[0] - 3.0) < std::fabs (xs - 3.0)) xs = v.p[0];
+		double ytop = -1e30, zlo = 1e30, zhi = -1e30;
+		for (const auto &gr : wr.mesh.groups) for (const auto &v : gr.vtx) if (std::fabs (v.p[0] - xs) < 1e-6) ytop = std::max (ytop, v.p[1]), zlo = std::min (zlo, v.p[2]), zhi = std::max (zhi, v.p[2]);
+		kit::Attach af;
+		af.mode = kit::Attach::SURFACE, af.parent = twin, af.pos = Vec3{ xs, ytop, 0.5 * (zlo + zhi) }, af.normal = Vec3{ 0, 1, 0 };
+		std::vector<std::string> fins = kit::AddParts (d, c, { "Shapes/tail", "dg_tipfins", "", "" }, af, 1, true, &err);
+		INFO (err);
+		REQUIRE (fins.size () == 2);
+		CHECK (d.FindPart (fins[0])->parent == twin);
+		const double f0 = InsetOf (d, fins[0]);
+		json wp = vdef::DataOf (d, *d.FindPart (wings[0])).extra["kit"]["params"];
+		wp["thickness"] = 0.04;
+		REQUIRE (kit::SetShape (d, c, wings[0], wp, &err));
+		CHECK (std::fabs (InsetOf (d, fins[0]) - f0) > 1e-3);
+		CHECK_THAT (InsetOf (d, fins[0]), WithinAbs (kit::RootExtension (d, fins[0]), 2e-3));
+	}
 }
 
 TEST_CASE ("[r19] a root is buried in a host thinner than the inset's reach", "[r19]")

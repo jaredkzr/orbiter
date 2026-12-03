@@ -250,9 +250,9 @@ namespace {
 		return out;
 	}
 	// one rigid move of every selected part (each with its symmetry), into d
-	bool MoveAll (vdef::VesselDef &d, const Mat3 &R, const Vec3 &c, const Vec3 &t, std::string *err)
+	bool MoveAll (vdef::VesselDef &d, const Mat3 &R, const Vec3 &c, const Vec3 &t, std::string *err, bool rebury = true)
 	{
-		for (const std::string &id : MoveSet (d)) if (!MovePart (d, id, R, c, t, err)) return false;
+		for (const std::string &id : MoveSet (d)) if (!MovePart (d, id, R, c, t, err, rebury)) return false;
 		return true;
 	}
 	// the selection's box centre (design frame; every selected part's box)
@@ -369,9 +369,9 @@ namespace {
 
 // =======================================================================
 
-bool MovePart (vdef::VesselDef &def, const std::string &part, const Mat3 &R, const Vec3 &c, const Vec3 &t, std::string *err)
+bool MovePart (vdef::VesselDef &def, const std::string &part, const Mat3 &R, const Vec3 &c, const Vec3 &t, std::string *err, bool rebury)
 {
-	return kit::MovePart (def, Cat (), part, R, c, t, err);
+	return kit::MovePart (def, Cat (), part, R, c, t, err, rebury);
 }
 
 bool Hidden (const std::string &part) { return Lk ().hidden.count (part) > 0; }
@@ -569,7 +569,7 @@ bool GizmoDrag ()
 			if (key != g.key) {
 				g.key = key;
 				g.ghost = g.before;
-				g.ghostOk = MoveAll (g.ghost, R, W(g.origin), t, nullptr);
+				g.ghostOk = MoveAll (g.ghost, R, W(g.origin), t, nullptr, false); // ([r19] task 5.2 fix2: the roots buried on letting go)
 			}
 		} else { // BODY: the host's skin under the mouse (its hulls)
 			const vdef::Part *sp = SourceOf (g.before, g.id);
@@ -612,7 +612,8 @@ bool GizmoDrag ()
 		if (mode == Drag::BODY) { // [r19] (task 5.2) the slide made again with the roots buried (once, not on every move)
 			vdef::VesselDef r = g.before;
 			if (kit::SlideOnSurface (r, Cat (), g.id, W(g.slideTo), nullptr, true)) nd = std::move (r);
-		}
+		} else // [fix2] a gizmo move or turn: the moved parts' roots (and their copies') buried once
+			for (const std::string &id : MoveSet (nd)) for (const std::string &q : kit::SymGroup (nd, id)) kit::ReburyRoots (nd, Cat (), q);
 		g = Drag ();
 		Commit (std::move (nd), b);
 	} else g = Drag ();

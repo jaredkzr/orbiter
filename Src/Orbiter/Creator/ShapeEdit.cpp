@@ -194,7 +194,7 @@ json &Params ()
 	return s.live;
 }
 
-bool Apply (const json &params0)
+bool Apply (const json &params0, bool insetByHand)
 {
 	State &s = S();
 	vdef::VesselDef &d = H().doc.def;
@@ -212,6 +212,7 @@ bool Apply (const json &params0)
 			std::string hand = KitOf (*p).value ("params", json::object ()).value ("hand", std::string ());
 			if (hand == "left") q["hand"] = "left"; else q.erase ("hand");
 		}
+		if (insetByHand) kit::SetInsetByHand (d, id, true); // [r19] (task 5.2 fix2: the author's inset, its root left as typed)
 		return kit::SetShape (d, Cat (), id, q, &err);
 	});
 	s.liveValid = false;

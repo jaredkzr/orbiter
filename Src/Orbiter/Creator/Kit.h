@@ -326,7 +326,7 @@ namespace kit {
 	/// to R (x - c) + c + t (design frame; R row-major, a rotation); each part of its symmetry takes its own
 	/// image of the move (a mirror twin moves its source, mirrored; radial copies turned about their host's
 	/// axis), what hangs from them moves with them, a part on a surface keeps its place there. False: not done
-	bool MovePart (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const vdef::Mat3 &R, const Vec3 &c, const Vec3 &t, std::string *err = nullptr);
+	bool MovePart (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const vdef::Mat3 &R, const Vec3 &c, const Vec3 &t, std::string *err = nullptr, bool rebury = true);
 	/// [gizmo19] A part on a surface slid so its mount point is at mount (design frame), the parts of its
 	/// symmetry to their images of it (MoveOnSurface each; rebury as there). False: not done (def as it was)
 	bool SlideOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &mount, std::string *err = nullptr, bool rebury = true);
@@ -347,6 +347,13 @@ namespace kit {
 	/// third (the middle of it) on the centre line (x = 0), at 60 % of the skin's height there; it looks along +z.
 	/// False: no cabin
 	bool CabinView (const json &kitKey, Vec3 &pos);
+	/// [fix2] The panel's inset typed by hand (Shape mode's "Sunk into the hull" field): its root no longer buried by
+	/// the kit (true), or the kit's again (false: Start again from). Set by the caller that knows; SetShape never infers
+	/// it. False: no such part
+	bool SetInsetByHand (vdef::VesselDef &def, const std::string &part, bool byHand);
+	/// [fix2] The part's root (a surface panel's), and those of the panels on it or on its mirror twins, buried again
+	/// (AddPart, MoveOnSurface, SetShape, a size change and MovePart do it; the gizmo once a drag ends)
+	void ReburyRoots (vdef::VesselDef &def, const Catalogue &cat, const std::string &part);
 
 	// ---- [impl16] engines with nothing they can burn ---------------------------
 

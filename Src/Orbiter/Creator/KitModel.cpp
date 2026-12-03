@@ -1620,8 +1620,8 @@ std::string KitType (const VesselDef &def, const std::string &part, std::string 
 // [r19] (task 5.2; design 19, 6.3) buried roots: a wing, tail or canard of the Airframe group (its kit key's
 // "surface") on a hull has its root extended inward until it is buried in the host (no gap at the root), as the
 // panel's inset (kit::RootExtension) - when it is placed, slid over the skin, reshaped, or its host is reshaped or
-// resized. An inset typed by hand (SetShape with another "inset") is the author's: kit.insetByHand, kept until the
-// part starts again from a template
+// resized, or moved by the gizmo. An inset typed by hand is the author's: kit.insetByHand, set by the caller that
+// knows (SetInsetByHand: Shape mode's field; cleared by Start again from), never inferred from an edit's parameters
 namespace {
 	bool SetShapeImpl (VesselDef &def, const Catalogue &cat, const std::string &part, const json &params, std::string *err, bool keepStarter);
 	bool RootPanel (const Part &p) { json k = Kit (p); return Str (k, "shape") == "panel" && k.value ("surface", false); }
@@ -1635,8 +1635,10 @@ namespace {
 		const Part *p = def.FindPart (part);
 		if (!p) return;
 		const std::string src = p->mirrorOf.empty () ? part : p->mirrorOf;
+		std::set<std::string> hosts{ part, src }; // [fix2] (and the part's mirror twins: a fin pair dropped on the twin wing)
+		for (const Part &q : def.parts) if (q.mirrorOf == src) hosts.insert (q.id);
 		std::vector<std::string> ids;
-		for (const Part &q : def.parts) if ((q.id == src || q.parent == part || q.parent == src) && BuriesItsRoot (q)) ids.push_back (q.id);
+		for (const Part &q : def.parts) if ((q.id == src || hosts.count (q.parent)) && BuriesItsRoot (q)) ids.push_back (q.id);
 		for (const std::string &id : ids) {
 			double x = RootExtension (def, id);
 			const Part *q = def.FindPart (id);
@@ -1647,6 +1649,8 @@ namespace {
 		}
 	}
 }
+
+void ReburyRoots (VesselDef &def, const Catalogue &cat, const std::string &part) { Rebury (def, cat, part); } // [fix2]
 
 std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, const Attach &at, std::string *err)
 {
@@ -2615,23 +2619,24 @@ bool MoveOnSurface (VesselDef &def, const Catalogue &cat, const std::string &par
 // =======================================================================
 // [shapes] a shape's parameters changed (M4b's editing; KitShapes.cpp has the rest)
 
+bool SetInsetByHand (VesselDef &def, const std::string &part, bool byHand)
+{
+	// [r19] (task 5.2 fix2) set by the caller that knows (Shape mode's "Sunk into the hull" field; Start again from): an
+	// edit's parameters are often another copy's or read before an earlier step (a radial set's edit, Balance it for
+	// me's loop), so SetShape never infers it
+	for (Part &q : def.parts)
+		if (q.id == part) {
+			if (!q.extra.contains ("kit") || !q.extra["kit"].is_object ()) return false;
+			if (byHand) q.extra["kit"]["insetByHand"] = true; else q.extra["kit"].erase ("insetByHand");
+			return true;
+		}
+	return false;
+}
+
 bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, const json &params, std::string *err)
 {
-	// [r19] (task 5.2) an inset other than the part's: typed by hand (the author's, kept); none given: started again
-	// from a template (the kit's again)
-	const Part *p0 = def.FindPart (part);
-	int hand = 0; // (1 typed, -1 the kit's again)
-	if (p0 && RootPanel (*p0) && params.is_object ()) {
-		if (!params.contains ("inset")) hand = -1;
-		else if (params["inset"].is_number () && std::fabs (params["inset"].get<double> () - Kit (*p0).value ("params", json::object ()).value ("inset", 0.15)) > 1e-6) hand = 1;
-	}
 	if (!SetShapeImpl (def, cat, part, params, err, false)) return false;
-	if (hand)
-		for (Part &q : def.parts)
-			if (q.id == part && q.extra.contains ("kit") && q.extra["kit"].is_object ()) {
-				if (hand > 0) q.extra["kit"]["insetByHand"] = true; else q.extra["kit"].erase ("insetByHand");
-			}
-	Rebury (def, cat, part); // (its root, and those of the panels on it)
+	Rebury (def, cat, part); // [r19] (task 5.2) its root, and those of the panels on it (kit.insetByHand: left as typed)
 	return true;
 }
 
