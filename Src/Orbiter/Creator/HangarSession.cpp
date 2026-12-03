@@ -9,6 +9,7 @@
 // =======================================================================
 
 #include "Hangar.h"
+#include "RefImages.h" // [refimg19]
 #include "Stages.h" // [stages]
 #include "KitSession.h" // [catalogue]
 #include "Tech.h" // [r19]
@@ -842,6 +843,13 @@ bool Save ()
 		if (!stages::SaveStack (false)) return false; // [B1] (every changed definition checked before any is written)
 		Status ("Saved " + h.doc.path + " and the ship's other definitions");
 		return true;
+	}
+	{ // [refimg19] Shape mode's reference images into the ship's folder (<ship>/ref/), their paths its own
+		vdef::json ex = h.doc.def.extra;
+		std::string note;
+		bool ok = refimg::CopyIntoShip (ex, h.doc.Dir (), note);
+		if (ex != h.doc.def.extra) { h.doc.def.extra = ex; Edited (); }
+		if (!ok) printf ("Creator: save: %s\n", note.c_str ());
 	}
 	if (h.doc.def.meta.thumbnail != PICTURE) { // (none yet, or an older thumbnail.png)
 		h.doc.def.meta.thumbnail = PICTURE;

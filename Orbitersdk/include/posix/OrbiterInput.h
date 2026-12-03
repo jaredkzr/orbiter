@@ -142,14 +142,16 @@ OAPIFUNC bool oapiInputUiAnchor (const char *name, float *x, float *y);
  *   [shapeops19] "camera_kept" (Shape mode's Assemble camera kept), "shape_points" (the shaped part's points a section,
  *   0 superellipses), "part_volume:<id>" (a shaped part's volume [m3]), "pane_dragging" (a drag in a pane),
  *   "shape_points_shown" (the points a section Shape mode shows), "shape_selected" (its picked points), "def_hash"
- *   (the definition as written, hashed); [4.3] "part_param:<id>:<json pointer>" (a shaped part's parameter).
+ *   (the definition as written, hashed); [4.3] "part_param:<id>:<json pointer>" (a shaped part's parameter); [refimg19]
+ *   "ref_mpp:<view>" (a reference image's metres a pixel, 0 none), "ship_file:<path>" (a file in the ship's folder).
  * \param name the probe
  * \param value in: the probe's argument (0 none); out: its value
  * \return false if there is no such probe or no hangar
  */
 OAPIFUNC bool oapiCreatorProbe (const char *name, double *value);
 /// [r19] A text probe of the hangar ("placing:text": what the part in hand's candidate says; "" none;
-/// [gizmo19] "selected": the selected part (Build) or element (Systems));
+/// [gizmo19] "selected": the selected part (Build) or element (Systems); [refimg19] "ref_file:<view>": a reference
+/// image's file, as the definition has it);
 /// false if there is no such probe
 OAPIFUNC bool oapiCreatorProbeText (const char *name, char *buf, int len);
 

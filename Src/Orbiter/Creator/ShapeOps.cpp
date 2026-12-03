@@ -620,9 +620,10 @@ bool DragGrip (json &p, const std::string &kind, const GripMove &m, std::string 
 	case KG_PLATE: {
 		if (!P.contains ("size") || !P["size"].is_array () || P["size"].size () != 3) break;
 		double W = P["size"][0].get<double> (), Ht = P["size"][1].get<double> (), L = P["size"][2].get<double> ();
-		if (m.idx == 0) Ht = in (m.g1[1], 0.01), L = 2 * std::fabs (q[2]);         // (Side: its thickness by 1 cm)
-		else if (m.idx == 1) W = 2 * std::fabs (q[0]), L = 2 * std::fabs (q[2]);   // (Top)
-		else W = 2 * std::fabs (q[0]), Ht = in (m.g1[1], 0.01);                    // (Front)
+		// (its sizes snapped, not its corner: a corner's 5 cm is 10 cm of width; [4.4] was the corner, 0.2 m steps)
+		if (m.idx == 0) Ht = in (m.g1[1], 0.01), L = in (2 * std::fabs (m.g1[2]), 0.1);                // (Side: its thickness by 1 cm)
+		else if (m.idx == 1) W = in (2 * std::fabs (m.g1[0]), 0.1), L = in (2 * std::fabs (m.g1[2]), 0.1); // (Top)
+		else W = in (2 * std::fabs (m.g1[0]), 0.1), Ht = in (m.g1[1], 0.01);                           // (Front)
 		ok = SetPlateSize (P, W, Ht, L);
 		snprintf (b, sizeof (b), "%.2f x %.3f x %.2f m", P["size"][0].get<double> (), P["size"][1].get<double> (), P["size"][2].get<double> ());
 		break;

@@ -5,6 +5,9 @@
 // shared scale), the drawing (grid, the ship faint behind, the part's lines, the handles) and the mouse.
 
 #include "ShapePanesInt.h"
+#include "RefImages.h" // [refimg19]
+#include "Orbiter.h" // [refimg19] (the graphics client: an image as a texture)
+#include "GraphicsAPI.h"
 #include "Build.h"
 #include "ShapeGen.h"
 #include "Viewport.h"
@@ -20,6 +23,8 @@
 #include <map>
 #include <string>
 #include <vector>
+
+extern Orbiter *g_pOrbiter; // [refimg19]
 
 namespace creator {
 namespace panes {
@@ -366,6 +371,84 @@ namespace in {
 		if (!shared) return;
 		ZoomAt (t.o[SECTION], Mid (SECTION), t.o[SIDE].ppm / t.o[SECTION].ppm);
 		t.o[SECTION].ppm = t.o[SIDE].ppm;
+	}
+
+	// ---- [refimg19] the reference images, under the grid ------------------------------------------------
+
+	struct RefTex { SURFHANDLE s = nullptr; int w = 0, h = 0; };
+	std::map<std::string, RefTex> &RefTexs () { static std::map<std::string, RefTex> m; return m; }
+	const RefTex *RefTexture (const std::string &path)
+	{
+		auto &m = RefTexs ();
+		auto it = m.find (path);
+		if (it == m.end ()) {
+			RefTex r;
+			std::string kind, note;
+			auto *gc = g_pOrbiter ? g_pOrbiter->GetGraphicsClient () : nullptr;
+			if (gc && refimg::Load (path, note) && refimg::Header (path, kind, r.w, r.h, note))
+				r.s = gc->clbkLoadSurface (path.c_str (), OAPISURFACE_TEXTURE, true);
+			it = m.emplace (path, r).first;
+		}
+		return it->second.s ? &it->second : nullptr;
+	}
+	void ReleaseRefs ()
+	{
+		auto *gc = g_pOrbiter ? g_pOrbiter->GetGraphicsClient () : nullptr;
+		for (auto &r : RefTexs ()) if (r.second.s && gc) gc->clbkReleaseSurface (r.second.s);
+		RefTexs ().clear ();
+	}
+	// a view's entry (null: none)
+	const json *RefOf (Pane p)
+	{
+		const json *e = refimg::Entries (H().doc.def.extra);
+		return e && p < SECTION && e->contains (NAMES[p]) && (*e)[NAMES[p]].is_object () ? &(*e)[NAMES[p]] : nullptr;
+	}
+	// an image point [px] to the pane's (a, b) [m] and back: point "a" of the entry is at "at", mpp metres a pixel
+	bool RefMap (const json &e, double &mpp, double &au, double &av, double &atA, double &atB)
+	{
+		mpp = refimg::MetresPerPixel (e);
+		if (mpp <= 0 || !e.contains ("at") || !e["at"].is_array () || e["at"].size () != 2) return false;
+		au = e["a"][0].get<double> (), av = e["a"][1].get<double> (), atA = e["at"][0].get<double> (), atB = e["at"][1].get<double> ();
+		return true;
+	}
+	void DrawRef (ImDrawList *dl, Pane p)
+	{
+		const json *e = RefOf (p);
+		if (!e || !e->contains ("file") || !(*e)["file"].is_string ()) return;
+		const RefTex *t = RefTexture (refimg::Resolve ((*e)["file"].get<std::string> (), H().doc.Dir ()));
+		double mpp, au, av, atA, atB;
+		if (!t || !RefMap (*e, mpp, au, av, atA, atB)) return;
+		auto *gc = g_pOrbiter->GetGraphicsClient ();
+		const Ortho &o = T().o[p];
+		ImVec2 p0 = o.ToScreen (atA + au * mpp, atB + av * mpp), p1 = o.ToScreen (atA - (t->w - au) * mpp, atB - (t->h - av) * mpp);
+		float alpha = (float)std::clamp (e->value ("opacity", 0.5), 0.05, 1.0);
+		dl->AddImage ((ImTextureID)gc->clbkImGuiSurfaceTexture (t->s), p0, p1, ImVec2 (0, 0), ImVec2 (1, 1), IM_COL32 (255, 255, 255, (int)(alpha * 255)));
+		// the scale's two points, while they are clicked
+		shapeedit::State &s = shapeedit::S();
+		if (s.refPane == (int)p && s.refCalib >= 2) {
+			for (int i = 0; i < (s.refCalib >= 3 ? 2 : 1); i++) {
+				ImVec2 q = i ? s.refB : s.refA;
+				ImVec2 at = o.ToScreen (atA - (q.x - au) * mpp, atB - (q.y - av) * mpp);
+				dl->AddCircle (at, ui::Px (7), ui::Col32 (ui::CAUTION), 16, 2.0f);
+				dl->AddLine (ImVec2 (at.x - ui::Px (10), at.y), ImVec2 (at.x + ui::Px (10), at.y), ui::Col32 (ui::CAUTION), 1.5f);
+				dl->AddLine (ImVec2 (at.x, at.y - ui::Px (10)), ImVec2 (at.x, at.y + ui::Px (10)), ui::Col32 (ui::CAUTION), 1.5f);
+			}
+		}
+	}
+	// a click in a view with an image while its scale is set: the point on the image (true: taken)
+	bool RefClick (Pane p, const ImVec2 &mp)
+	{
+		shapeedit::State &s = shapeedit::S();
+		if (s.refCalib < 1 || s.refCalib > 2 || s.refPane != (int)p) return false;
+		const json *e = RefOf (p);
+		double mpp, au, av, atA, atB;
+		if (!e || !RefMap (*e, mpp, au, av, atA, atB)) { s.refCalib = 0; return false; }
+		double A, B;
+		T().o[p].ToWorld (mp, A, B);
+		ImVec2 q ((float)(au + (atA - A) / mpp), (float)(av + (atB - B) / mpp));
+		if (s.refCalib == 1) s.refA = q, s.refCalib = 2, H().status = "Now the second point on the image", H().statusError = false, H().statusT = 0;
+		else s.refB = q, s.refCalib = 3, H().status = "Type the metres between the two points (Reference images, on the right)", H().statusError = false, H().statusT = 0;
+		return true;
 	}
 
 	// ---- the grid and the frame ------------------------------------------------------------------
@@ -801,6 +884,10 @@ namespace in {
 			ImGui::SetCursorPosY (cy);
 			if (Chip (ICON_LC_GRID_3X3 " Grid 0.1 m", s.grid, "shape.tool.grid", "Points, silhouettes and stations snap to 0.1 m (Shift: free)")) s.grid = !s.grid;
 			ImGui::EndDisabled ();
+			// [refimg19] the reference images (a section in the numbers column): any kind
+			ImGui::SameLine (0, ui::Px (6));
+			ImGui::SetCursorPosY (cy);
+			if (Chip (ICON_LC_IMAGE " Reference image...", s.refOpen, "shape.tool.ref", "An image under a view to trace from: load it, scale it by two points, set how faint")) s.refOpen = !s.refOpen;
 			ui::PopFont ();
 		}
 		ImGui::End ();
@@ -929,6 +1016,7 @@ void Draw ()
 		ImVec2 p0, p1;
 		Area (p, p0, p1);
 		dl->PushClipRect (p0, p1, true);
+		if (p != SECTION) DrawRef (dl, p); // [refimg19] (under the grid)
 		Grid (dl, p);
 		if (p != SECTION)   // the rest of the ship, faint
 			for (size_t k = 0; k < ctx.hulls[p].size (); k++) {
@@ -977,7 +1065,7 @@ void Draw ()
 			s.softRadius = (float)std::clamp (s.softRadius * std::pow (1.15, io.MouseWheel), 0.1, 100.0), s.softOn = true;
 			H().status = Fmt ("Soft select: %.1f m along the spine", s.softRadius), H().statusError = false, H().statusT = 0;
 		} else if (io.MouseWheel != 0) Zoom (over, mp, std::pow (1.2, io.MouseWheel));
-		if (ImGui::IsMouseClicked (ImGuiMouseButton_Left)) Click (over, mp);
+		if (ImGui::IsMouseClicked (ImGuiMouseButton_Left) && !RefClick (over, mp)) Click (over, mp); // ([refimg19] the scale's points first)
 	} else if (In (t.preview, mp) && s.placing && ImGui::IsMouseClicked (ImGuiMouseButton_Left)) shapeedit::ViewClick (mp);
 }
 
@@ -991,6 +1079,18 @@ bool Keys ()
 }
 
 bool Dragging () { return shapeedit::S().handle >= 0 || shapeedit::S().dragging || T().drag != D_NONE; }
+
+void RefPlace (int view, int w, int h, vdef::json &entry)
+{
+	// (the image's width the part's length (or width) in that view, its top left at the part's)
+	double b[4];
+	if (view < 0 || view > 2 || w <= 0 || !BoxOf ((Pane)view, false, b)) b[0] = -5, b[2] = 5, b[1] = -2, b[3] = 2;
+	entry["a"] = vdef::json::array ({ 0.0, 0.0 });
+	entry["b"] = vdef::json::array ({ (double)w, 0.0 });
+	entry["metres"] = std::max (0.1, b[2] - b[0]);
+	entry["at"] = vdef::json::array ({ b[2], b[3] });
+	(void)h;
+}
 
 bool NeighbourOutline (std::vector<std::array<double, 2>> &outline, std::string &who)
 {
@@ -1021,6 +1121,7 @@ void Entered ()
 
 void Left ()
 {
+	ReleaseRefs (); // [refimg19]
 	State &t = T();
 	t.drawn = 0, t.panning = NONE, t.previewFrames = 0;
 	H().RestoreCamera ();

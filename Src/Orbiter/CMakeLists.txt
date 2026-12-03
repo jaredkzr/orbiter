@@ -238,6 +238,7 @@ list(APPEND creator_src
 	Creator/ShapePanes.cpp # [panes19]
 	Creator/ShapePanesLoft.cpp # [shapeops19]
 	Creator/ShapePanesKinds.cpp # [4.3]
+	Creator/RefImages.cpp # [refimg19]
 	Creator/ShapeOps.cpp # [shapeops19]
 	# [flights] the Flights workbench (design 5, M8)
 	Creator/FlightsModel.cpp

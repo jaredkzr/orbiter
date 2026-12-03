@@ -1349,6 +1349,10 @@ void Interpreter::LoadAPI ()
 			static int ShapePointsShown (lua_State *L) { return Num (L, "shape_points_shown"); } // [shapeops19] fix1
 			static int ShapeSelected (lua_State *L) { return Num (L, "shape_selected"); }
 			static int DefHash (lua_State *L) { return Num (L, "def_hash"); }
+			static int RefMpp (lua_State *L) { return Named (L, "ref_mpp:"); } // [refimg19]
+			static int ShipFile (lua_State *L) { return Bool1 (L, (std::string ("ship_file:") + luaL_checkstring (L, 1)).c_str ()); }
+			static int Bool1 (lua_State *L, const char *name) { double v = 0; lua_pushboolean (L, oapiCreatorProbe (name, &v) && v != 0); return 1; }
+			static int RefFile (lua_State *L) { char b[512] = ""; std::string n = std::string ("ref_file:") + luaL_checkstring (L, 1); if (!oapiCreatorProbeText (n.c_str (), b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
 			static int PartParam (lua_State *L) { std::string n = std::string ("part_param:") + luaL_checkstring (L, 1) + ":" + luaL_checkstring (L, 2); return Num (L, n.c_str ()); } // [4.3]
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
@@ -1401,6 +1405,9 @@ void Interpreter::LoadAPI ()
 			{"shape_selected", Probe::ShapeSelected},
 			{"def_hash", Probe::DefHash},
 			{"part_param", Probe::PartParam},
+			{"ref_mpp", Probe::RefMpp},
+			{"ship_file", Probe::ShipFile},
+			{"ref_file", Probe::RefFile},
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);

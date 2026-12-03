@@ -24,6 +24,8 @@
 #include "GenericVessel.h" // [B1] (ship_def)
 #include "ShapeEdit.h" // [panes19]
 #include "ShapePanes.h" // [panes19]
+#include "RefImages.h" // [refimg19]
+#include <filesystem>
 #include "UiTheme.h"
 #include "IconsLucide.h"
 #include "UiAnchor.h"
@@ -1183,6 +1185,16 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		} catch (...) { return false; }
 		return true;
 	}
+	if (!strncmp (name, "ref_mpp:", 8)) { // [refimg19] a view's reference image's scale [m a px] (0: none)
+		const vdef::json *e = refimg::Entries (H().doc.def.extra);
+		*value = e && e->contains (name + 8) ? refimg::MetresPerPixel ((*e)[name + 8]) : 0;
+		return true;
+	}
+	if (!strncmp (name, "ship_file:", 10)) { // [refimg19] a file in the ship's folder exists
+		std::error_code ec;
+		*value = std::filesystem::exists (std::filesystem::path (H().doc.Dir ()) / (name + 10), ec) ? 1 : 0;
+		return true;
+	}
 	if (!strcmp (name, "pane_dragging")) { *value = panes::Dragging () ? 1 : 0; return true; }
 	if (!strcmp (name, "section_shared")) { *value = panes::SectionShared () ? 1 : 0; return true; } // [panes19] fix1
 	if (!strncmp (name, "pane_context:", 13)) { // [panes19] fix1 the rest of the ship as a pane draws it (width + height [m])
@@ -1206,6 +1218,10 @@ DLLEXPORT bool oapiCreatorProbeText (const char *name, char *buf, int len)
 	if (!strcmp (name, "placing:text")) t = build::S().inHand ? build::S().candText : std::string ();
 	else if (!strcmp (name, "selected")) t = stages::GetBench () == stages::BUILD ? build::S().sel : H().sel.id; // [gizmo19]
 	else if (!strcmp (name, "status")) t = H().status; // [B1] the last thing said
+	else if (!strncmp (name, "ref_file:", 9)) { // [refimg19] a view's reference image's file, as the definition has it
+		const vdef::json *e = refimg::Entries (H().doc.def.extra);
+		t = e && e->contains (name + 9) ? (*e)[name + 9].value ("file", std::string ()) : std::string ();
+	}
 	else return false;
 	snprintf (buf, (size_t)len, "%s", t.c_str ());
 	return true;

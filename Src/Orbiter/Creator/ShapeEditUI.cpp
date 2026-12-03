@@ -8,6 +8,8 @@
 
 #include "ShapeEdit.h"
 #include "ShapePanes.h" // [shapeops19] (a neighbour's outline)
+#include "RefImages.h" // [refimg19]
+#include <filesystem>
 #include "Hangar.h"
 #include "Build.h"
 #include "KitSession.h"
@@ -490,6 +492,120 @@ namespace {
 	}
 }
 
+namespace {
+	// [refimg19] the reference images: a view's image picked (a path, or from the list of its folder), loaded, scaled by
+	// two points clicked on it and the metres between them, made fainter or not, removed
+	void RefSection ()
+	{
+		State &s = S();
+		static const char *views[3] = { "Side", "Top", "Front" }, *keys[3] = { "side", "top", "front" };
+		ui::SectionHeader ("Reference images");
+		ui::Segmented ("##refview", views, 3, &s.refPane);
+		{
+			ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
+			for (int i = 0; i < 3; i++) uianchor::Set ((std::string ("shape.ref.view.") + keys[i]).c_str (), a.x + (b.x - a.x) * (i + 0.5f) / 3, (a.y + b.y) * 0.5f);
+		}
+		const std::string view = keys[std::clamp (s.refPane, 0, 2)];
+		const json *refs = refimg::Entries (H().doc.def.extra);
+		const json *e = refs && refs->contains (view) ? &(*refs)[view] : nullptr;
+		// the path: typed, or picked from its folder's images
+		char buf[512];
+		snprintf (buf, sizeof (buf), "%s", s.refPath.c_str ());
+		Label ("Image (PNG or JPG)");
+		ImGui::SetNextItemWidth (-FLT_MIN);
+		if (ImGui::InputText ("##refpath", buf, sizeof (buf))) s.refPath = buf;
+		uianchor::SetItem ("shape.ref.path");
+		{
+			namespace fs = std::filesystem;
+			std::error_code ec;
+			fs::path dir = s.refPath.empty () ? fs::path (H().doc.Dir ()) : fs::path (s.refPath);
+			if (!fs::is_directory (dir, ec)) dir = dir.parent_path ();
+			if (dir.empty ()) dir = ".";
+			std::vector<std::pair<std::string, bool>> list;   // (name, a folder)
+			if (fs::is_directory (dir, ec))
+				for (const auto &de : fs::directory_iterator (dir, ec)) {
+					std::string n = de.path ().filename ().string (), x = de.path ().extension ().string ();
+					for (char &c : x) c = (char)std::tolower ((unsigned char)c);
+					bool folder = de.is_directory (ec);
+					if (n.empty () || n[0] == '.') continue;
+					if (folder || x == ".png" || x == ".jpg" || x == ".jpeg") list.push_back ({ n, folder });
+					if (list.size () > 200) break;
+				}
+			std::sort (list.begin (), list.end (), [](const auto &a, const auto &b) { return a.second != b.second ? a.second : a.first < b.first; });
+			ImGui::BeginChild ("##reflist", ImVec2 (0, ui::Px (110)), ImGuiChildFlags_Borders);
+			if (ImGui::Selectable (ICON_LC_FOLDER_UP "  ..")) s.refPath = (dir.parent_path ()).string () + "/";
+			for (const auto &it : list) {
+				std::string label = std::string (it.second ? ICON_LC_FOLDER "  " : ICON_LC_IMAGE "  ") + it.first;
+				if (ImGui::Selectable (label.c_str ())) s.refPath = (dir / it.first).string () + (it.second ? "/" : "");
+			}
+			ImGui::EndChild ();
+		}
+		float bw = (ImGui::GetContentRegionAvail ().x - ImGui::GetStyle ().ItemSpacing.x) / 2;
+		if (ui::SecondaryButton ((std::string (ICON_LC_IMAGE_UP "  Load under ") + views[std::clamp (s.refPane, 0, 2)]).c_str (), ImVec2 (bw, 0))) {
+			std::string note, kind;
+			int w = 0, h = 0;
+			std::string path = std::filesystem::absolute (std::filesystem::path (s.refPath)).lexically_normal ().string ();
+			if (refimg::Load (path, note) && refimg::Header (path, kind, w, h, note)) {
+				EditRef (view, [&](json &x) {
+					x = json{ { "file", path }, { "opacity", x.is_object () ? x.value ("opacity", 0.5) : 0.5 } };
+					panes::RefPlace (s.refPane, w, h, x);
+				});
+				s.refCalib = 0;
+				H().status = "Reference image under " + std::string (views[s.refPane]) + ": " + std::filesystem::path (path).filename ().string () + " (scale it by two points)", H().statusError = false, H().statusT = 0;
+			} else H().status = note, H().statusError = true, H().statusT = 0;
+		}
+		uianchor::SetItem ("shape.ref.load");
+		ImGui::SameLine ();
+		ImGui::BeginDisabled (!e);
+		if (ui::SecondaryButton (ICON_LC_TRASH_2 "  Remove", ImVec2 (bw, 0))) { EditRef (view, [](json &x) { x = json (); }); s.refCalib = 0; e = nullptr; }
+		uianchor::SetItem ("shape.ref.remove");
+		ImGui::EndDisabled ();
+		if (!e) return;
+		// how faint; the scale
+		std::string file = e->value ("file", std::string ());
+		ui::TextDim ("%s   %.4f m a pixel", std::filesystem::path (file).filename ().string ().c_str (), refimg::MetresPerPixel (*e));
+		static float op = 0.5f;
+		if (!ImGui::IsAnyItemActive ()) op = (float)e->value ("opacity", 0.5);
+		Label ("Opacity");
+		ImGui::SetNextItemWidth (-FLT_MIN);
+		ImGui::SliderFloat ("##refop", &op, 0.05f, 1.0f, "%.2f");
+		uianchor::SetItem ("shape.ref.opacity");
+		if (ImGui::IsItemDeactivatedAfterEdit ()) { float v = op; EditRef (view, [v](json &x) { x["opacity"] = std::round (v * 100) / 100.0; }); }
+		if (s.refCalib == 0 || s.refCalib > 3) {
+			if (ui::SecondaryButton (ICON_LC_RULER "  Scale: click two points on it", ImVec2 (-FLT_MIN, 0))) {
+				s.refCalib = 1;
+				H().status = "Click the first point on the image (in " + std::string (views[s.refPane]) + ")", H().statusError = false, H().statusT = 0;
+			}
+			uianchor::SetItem ("shape.ref.scale");
+		} else if (s.refCalib < 3) {
+			ui::TextDim ("Click the %s point on the image in %s (Esc: no)", s.refCalib == 1 ? "first" : "second", views[s.refPane]);
+			if (ImGui::IsKeyPressed (ImGuiKey_Escape, false)) s.refCalib = 0;
+		} else {
+			Label ("Metres between the two points");
+			ImGui::SetNextItemWidth (bw);
+			ImGui::InputDouble ("##refm", &s.refMetres, 0.1, 1.0, "%.2f");
+			uianchor::SetItem ("shape.ref.metres");
+			ImGui::SameLine ();
+			if (ui::PrimaryButton ("Set the scale", ImVec2 (bw, 0))) {
+				double m = s.refMetres;
+				ImVec2 A = s.refA, B = s.refB;
+				bool ok = false;
+				EditRef (view, [&](json &x) {
+					// (point A stays where it was clicked: the image scales about it)
+					double mpp = refimg::MetresPerPixel (x);
+					if (mpp <= 0 || !x.contains ("at")) return;
+					double au = x["a"][0].get<double> (), av = x["a"][1].get<double> ();
+					double atA = x["at"][0].get<double> () - (A.x - au) * mpp, atB = x["at"][1].get<double> () - (A.y - av) * mpp;
+					if ((ok = refimg::Calibrate (x, A, B, m))) x["at"] = json::array ({ atA, atB });
+				});
+				s.refCalib = 0;
+				H().status = ok ? "Scaled: " + std::to_string (m).substr (0, 5) + " m between the two points" : "Not scaled: the points too close, or no distance", H().statusError = !ok, H().statusT = 0;
+			}
+			uianchor::SetItem ("shape.ref.set");
+		}
+	}
+}
+
 void DrawPanel ()
 {
 	State &s = S();
@@ -551,6 +667,7 @@ void DrawPanel ()
 	}
 	if (ui::PrimaryButton (ICON_LC_CHECK "  Done shaping", ImVec2(-FLT_MIN, 0))) { Done (); return; } // ([shapeops19] the soft radius kept)
 	uianchor::SetItem ("shape.done");
+	if (s.refOpen) RefSection (); // [refimg19]
 	// the ship's balance ("From the parts") in words, with its button
 	{
 		if (b.valid) {

@@ -12,6 +12,7 @@
 #include "Creator/Model.h"
 #include "Creator/ShapeOps.h" // [shapeops19]
 #include "ShapeGen.h" // [shapeops19]
+#include "Creator/RefImages.h" // [refimg19]
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -1103,13 +1104,14 @@ TEST_CASE ("[r19] the other kinds' grips snap in their own units", "[shapeops19]
 	T = W;
 	REQUIRE (shapeedit::DragGrip (T, "panel", cd));
 	CHECK_THAT (T["controls"][0]["chord"].get<double> (), WithinAbs (0.30, 1e-9));
-	// a 0.1 m deck plate: its corner in Side up to 0.123 m - 0.12 m (the metre grid made it 0.2 m); its length by the metre grid
+	// a 0.1 m deck plate: its corner in Side up to 0.123 m - 0.12 m (the metre grid made it 0.2 m); its length by 0.1 m
+	// ([4.4] the length snapped, not the corner: 2.08 m - 2.1 m)
 	sjson P{ { "size", sjson::array ({ 1.0, 0.1, 2.0 }) } };
 	GripMove pm;
 	pm.grip = shapeedit::KG_PLATE, pm.idx = 0, pm.g0 = { 0, 0.1, 1.0 }, pm.g1 = { 0, 0.123, 1.04 };
 	REQUIRE (shapeedit::DragGrip (P, "plate", pm));
 	CHECK_THAT (P["size"][1].get<double> (), WithinAbs (0.12, 1e-9));
-	CHECK_THAT (P["size"][2].get<double> (), WithinAbs (2.0, 1e-9));
+	CHECK_THAT (P["size"][2].get<double> (), WithinAbs (2.1, 1e-9));
 	// a revolution's top by the metre grid: moved 0.26 m - 0.3 m
 	sjson C{ { "profile", "cone" }, { "diameter", 2.0 }, { "top", 0.6 }, { "length", 3.0 } };
 	GripMove rm;
@@ -1144,4 +1146,109 @@ TEST_CASE ("[r19] a control surface dragged out of the trailing edge", "[shapeop
 	CHECK_THAT (G["controls"][1]["from"].get<double> (), WithinAbs (0.02, 0.011));
 	CHECK_THAT (G["controls"][1]["to"].get<double> (), WithinAbs (0.16, 0.011));
 	CHECK_THAT (G["controls"][1]["chord"].get<double> (), WithinAbs (0.30, 0.011));
+}
+
+// [4.4] a plate's size snaps by 0.1 m (its corner moved half that); reference images
+
+TEST_CASE ("[r19] a plate's width and length snap to 0.1 m, not their corner", "[shapeops19]")
+{
+	sjson P{ { "size", sjson::array ({ 1.0, 0.1, 2.0 }) } };
+	shapeedit::GripMove m;
+	m.grip = shapeedit::KG_PLATE, m.idx = 1, m.g0 = { 0.5, 0.1, 1.0 }, m.g1 = { 0.55, 0.1, 1.04 }; // (Top: its corner)
+	REQUIRE (shapeedit::DragGrip (P, "plate", m));
+	CHECK_THAT (P["size"][0].get<double> (), WithinAbs (1.1, 1e-9)); // (the corner's 5 cm: 10 cm of width)
+	CHECK_THAT (P["size"][2].get<double> (), WithinAbs (2.1, 1e-9));
+}
+
+namespace {
+	namespace fs = std::filesystem;
+	// a PNG's signature and header (and its end): enough for a header's check
+	void WritePngHeader (const fs::path &p, uint32_t w, uint32_t h)
+	{
+		std::ofstream o (p, std::ios::binary);
+		const unsigned char sig[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+		o.write ((const char *)sig, 8);
+		auto u32 = [&](uint32_t v) { unsigned char b[4] = { (unsigned char)(v >> 24), (unsigned char)(v >> 16), (unsigned char)(v >> 8), (unsigned char)v }; o.write ((const char *)b, 4); };
+		u32 (13); o.write ("IHDR", 4); u32 (w); u32 (h);
+		const unsigned char rest[5] = { 8, 2, 0, 0, 0 };
+		o.write ((const char *)rest, 5);
+		u32 (0); // (its CRC: not checked by the header's reader)
+		u32 (0); o.write ("IEND", 4); u32 (0xAE426082);
+	}
+}
+
+TEST_CASE ("[r19] bad reference images are refused with a note", "[refimg19]")
+{
+	fs::path dir = fs::temp_directory_path () / "creator_refimg19";
+	fs::remove_all (dir);
+	fs::create_directories (dir);
+	std::string note;
+	// a missing file
+	CHECK_FALSE (refimg::Load ((dir / "nothere.png").string (), note));
+	CHECK_FALSE (note.empty ());
+	// a text file named .png
+	{ std::ofstream o (dir / "text.png"); o << "not an image at all\n"; }
+	note.clear ();
+	CHECK_FALSE (refimg::Load ((dir / "text.png").string (), note));
+	CHECK_FALSE (note.empty ());
+	// a 20000 x 20000 PNG
+	WritePngHeader (dir / "huge.png", 20000, 20000);
+	note.clear ();
+	CHECK_FALSE (refimg::Load ((dir / "huge.png").string (), note));
+	CHECK (note.find ("8192") != std::string::npos);
+	// a path with a space and an e-acute: loads
+	fs::path odd = dir / "my drawings \xc3\xa9t\xc3\xa9";
+	fs::create_directories (odd);
+	WritePngHeader (odd / "side view.png", 1200, 400);
+	note.clear ();
+	CHECK (refimg::Load ((odd / "side view.png").string (), note));
+	std::string kind;
+	int w = 0, h = 0;
+	REQUIRE (refimg::Header ((odd / "side view.png").string (), kind, w, h, note));
+	CHECK (kind == "png");
+	CHECK (w == 1200);
+	CHECK (h == 400);
+	// the test drawing (Tests/Creator/ref_dg_side.png) reads as a PNG
+	REQUIRE (refimg::Header (std::string (SOURCE_DIR) + "/Tests/Creator/ref_dg_side.png", kind, w, h, note));
+	CHECK (w > 100);
+	fs::remove_all (dir);
+}
+
+TEST_CASE ("[r19] calibrate: two points 100 px apart, 10 m -> 0.1 m per px", "[refimg19]")
+{
+	refimg::json e = refimg::json::object ();
+	REQUIRE (refimg::Calibrate (e, ImVec2 (40, 50), ImVec2 (100, 130), 10.0)); // (60, 80: 100 px)
+	CHECK_THAT (refimg::MetresPerPixel (e), WithinAbs (0.1, 1e-9));
+	CHECK_FALSE (refimg::Calibrate (e, ImVec2 (1, 1), ImVec2 (1, 1), 10.0));
+	CHECK_FALSE (refimg::Calibrate (e, ImVec2 (0, 0), ImVec2 (100, 0), 0.0));
+	CHECK_THAT (refimg::MetresPerPixel (e), WithinAbs (0.1, 1e-9)); // (as it was)
+}
+
+TEST_CASE ("[r19] reference images copied into the ship's folder, their paths made its own", "[refimg19]")
+{
+	fs::path dir = fs::temp_directory_path () / "creator_refimg19_ship";
+	fs::remove_all (dir);
+	fs::create_directories (dir / "src");
+	WritePngHeader (dir / "src" / "drawing.PNG", 800, 300);
+	refimg::json extra = refimg::json::object ();
+	std::string note;
+	// no reference images: nothing done, the key not made
+	CHECK (refimg::CopyIntoShip (extra, (dir / "Ship").string (), note));
+	CHECK (extra.empty ());
+	extra["creator"]["refImages"]["side"] = refimg::json{ { "file", (dir / "src" / "drawing.PNG").string () }, { "opacity", 0.5 } };
+	REQUIRE (refimg::CopyIntoShip (extra, (dir / "Ship").string (), note));
+	CHECK (extra["creator"]["refImages"]["side"]["file"] == "ref/side.png");
+	CHECK (fs::exists (dir / "Ship" / "ref" / "side.png"));
+	CHECK (refimg::Resolve ("ref/side.png", (dir / "Ship").string ()) == (dir / "Ship" / "ref" / "side.png").string ());
+	// again: already there, unchanged
+	refimg::json again = extra;
+	REQUIRE (refimg::CopyIntoShip (again, (dir / "Ship").string (), note));
+	CHECK (again == extra);
+	// a missing one: a note, its entry kept
+	extra["creator"]["refImages"]["top"] = refimg::json{ { "file", (dir / "src" / "gone.png").string () } };
+	note.clear ();
+	CHECK_FALSE (refimg::CopyIntoShip (extra, (dir / "Ship").string (), note));
+	CHECK (note.find ("gone.png") != std::string::npos);
+	CHECK (extra["creator"]["refImages"].contains ("top"));
+	fs::remove_all (dir);
 }

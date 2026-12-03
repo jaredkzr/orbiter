@@ -188,12 +188,13 @@ set_tests_properties(VesselDef.Stack PROPERTIES TIMEOUT 60)
 # [creator] Creator mode's model (Src/Orbiter/Creator/Model.h): auto RCS, figures, checks, the document
 add_executable(Creator.Model Creator.Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsBalance.cpp # [shape-edit]
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/ShapeOps.cpp # [shapeops19] (Shape mode's pure edits)
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/RefImages.cpp # [refimg19] (the reference images' checks)
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Tech.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitCatalogue.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShapeGen.cpp # [r19] (tech levels: the catalogue's families, the generator's builds)
 	
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
 target_include_directories(Creator.Model PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
 target_compile_definitions(Creator.Model PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-target_link_libraries(Creator.Model Catch2::Catch2WithMain)
+target_link_libraries(Creator.Model Catch2::Catch2WithMain imgui) # ([refimg19] ImVec2)
 set_target_properties(Creator.Model PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME Creator.Model COMMAND $<TARGET_FILE:Creator.Model> WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
 set_tests_properties(Creator.Model PROPERTIES TIMEOUT 60 ENVIRONMENT "MALLOC_PERTURB_=165") # [impl17] (a read of freed memory fails)
@@ -256,7 +257,7 @@ set_tests_properties(Creator.Gizmo PROPERTIES TIMEOUT 60)
 # [panes19] Shape mode's flat panes: the orthographic projection's pure maths (Src/Orbiter/Creator/ShapePanes.h,
 # design 19, 7.1)
 add_executable(Creator.ShapePanes Creator.ShapePanes.cpp)
-target_include_directories(Creator.ShapePanes PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_include_directories(Creator.ShapePanes PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json) # ([refimg19] ShapePanes.h: RefPlace)
 target_link_libraries(Creator.ShapePanes Catch2::Catch2WithMain imgui)
 set_target_properties(Creator.ShapePanes PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME Creator.ShapePanes COMMAND $<TARGET_FILE:Creator.ShapePanes>)
@@ -1394,6 +1395,18 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.ShapeKinds19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeKinds19.input")
+		# [refimg19] Shape mode's reference images: loaded under Side, a bad path refused, scaled by two points, copied
+		# into the ship's folder on Save (the test drawing copied into the build's TestData/)
+		configure_file (${CMAKE_CURRENT_SOURCE_DIR}/Creator/ref_dg_side.png ${ORBITER_BINARY_ROOT_DIR}/TestData/ref_dg_side.png COPYONLY)
+		add_test(
+			NAME "Creator.RefImage19"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=RefImage19 -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.RefImage19 PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/RefImage19.input")
 		# [camera19] design 19, 6.2: the camera never loses the ship - after a delete, an undo and an axes
 		# switch the ship is in the view; 40 wheel notches in stop with the eye outside the hull
 		add_test(

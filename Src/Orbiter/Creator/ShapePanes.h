@@ -30,6 +30,7 @@
 #define __CREATOR_SHAPEPANES_H
 
 #include "imgui.h"
+#include "nlohmann/json.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -107,6 +108,9 @@ namespace panes {
 	/// [shapeops19] The outline of the part the selected (end) section meets at its station (the shaped part's frame):
 	/// the largest of the other parts' cuts there; who: that part. False: none
 	bool NeighbourOutline (std::vector<std::array<double, 2>> &outline, std::string &who);
+	/// [refimg19] A reference image's first place in a view (0 Side, 1 Top, 2 Front): its width the part's extent there,
+	/// its top left at the part's (the entry's a, b, metres and at)
+	void RefPlace (int view, int w, int h, nlohmann::ordered_json &entry);
 	/// [shapeops19] A pane drag going on (a handle, a point, a silhouette, a station, a box)
 	bool Dragging ();
 	/// (Probes) the rest of the ship as a pane draws it: its outlines' width plus height there [m] (Section:

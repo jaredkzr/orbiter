@@ -39,6 +39,7 @@
 #include "ShapeOps.h" // [shapeops19] (the loft's pure edits: AddSection, MovePoint ...)
 #include "Vecmat.h"
 #include "imgui.h"
+#include <functional>
 
 namespace creator {
 namespace shapeedit {
@@ -70,6 +71,13 @@ namespace shapeedit {
 		json clip;                 // a section's outline copied (Ctrl+C)
 		bool dragging = false;     // a point, a silhouette, a station or a box being dragged in a pane (ShapePanes.cpp)
 		bool asPoints = false;     // [fix1] a superellipse loft shown as points (16 a half); the first edit takes them with it
+		// [refimg19] the reference images (the tool row's "Reference image..."; the numbers column's section)
+		bool refOpen = false;      // its section shown
+		int refPane = 0;           // the view it is for: 0 Side, 1 Top, 2 Front
+		std::string refPath;       // the path typed or picked
+		int refCalib = 0;          // the scale: 0 none, 1 the first point to click, 2 the second, 3 the metres to type
+		ImVec2 refA{}, refB{};     // the two points clicked [image px]
+		double refMetres = 10.0;
 	};
 	enum Tool { T_SELECT, T_BOX, T_ADD, T_SHARP, T_COUNT };
 	constexpr double GRID = 0.1;   // [m]
@@ -89,6 +97,8 @@ namespace shapeedit {
 	void Done ();
 	/// [shapeops19] Shape mode left if its part is gone (an undo past its making), each frame
 	void Check ();
+	/// [refimg19] A reference image's entry (view: "side", "top", "front") changed (made when missing; null: removed), one edit
+	void EditRef (const std::string &view, const std::function<void (json &)> &f);
 	/// The shape's kind ("loft" ...) and its parameters as they stand (live while edited)
 	std::string Kind ();
 	json &Params ();

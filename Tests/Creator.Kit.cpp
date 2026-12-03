@@ -2852,3 +2852,57 @@ TEST_CASE ("[merge] on Legacy a typed mass behaves as before", "[r19]")
 		CHECK (vdef::ToJson (a).dump () == vdef::ToJson (b).dump ());
 	}
 }
+
+// [4.4] two fairings in one symmetry (as a radial placement makes them): an edit to one keeps the other
+TEST_CASE ("[r19] a fairing edited keeps the other fairing of its symmetry", "[shapes][r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	vdef::VesselDef d;
+	d.className = "TwoFairings";
+	std::string err;
+	kit::Attach root;
+	REQUIRE (kit::AddPart (d, c, { "Stock/tank", "30x03", "painted", "tank" }, root, &err) == "tank");
+	kit::Attach up;
+	up.mode = kit::Attach::NODE, up.parent = "tank", up.parentNode = "fwd";
+	REQUIRE (kit::AddPart (d, c, { "Shapes/fairing", "f30", "", "fairing" }, up, &err) == "fairing");
+	// a second fairing beside it, as a radial copy is made (its own petals, each copy's own group: the petals' first),
+	// and one symmetry tag over both and their petals
+	std::vector<vdef::Part> copies;
+	for (const vdef::Part &p : d.parts) {
+		if (!p.extra.contains ("kit") || !p.extra["kit"].contains ("petal")) continue;
+		vdef::Part q = p;
+		q.id = p.id + "_b";
+		q.pos[0] += 4.0;
+		if (q.extra["kit"].contains ("petalOf")) q.extra["kit"]["petalOf"] = "fairing_b";
+		copies.push_back (q);
+	}
+	REQUIRE (copies.size () == 2);
+	for (vdef::Part &q : copies) d.parts.push_back (q);
+	for (vdef::Part &p : d.parts) if (p.extra.contains ("kit") && p.extra["kit"].contains ("petal")) p.extra["kit"]["sym"] = "radial2";
+	REQUIRE (d.FindPart ("fairing_b"));
+	size_t n0 = d.parts.size ();
+	REQUIRE (n0 == 5);
+	nlohmann::json fp = d.FindPart ("fairing")->extra["kit"]["params"];
+	fp["nose"] = 5.0;
+	REQUIRE (kit::SetShape (d, c, "fairing", fp, &err));
+	CHECK (d.parts.size () == n0);
+	CHECK (d.FindPart ("fairing_b"));
+	int b = 0;
+	for (const vdef::Part &p : d.parts) if (p.id.rfind ("_b") == p.id.size () - 2) b++;
+	CHECK (b == 2); // (the other fairing's two petals kept)
+	// removing one fairing takes its own petals only
+	std::vector<std::string> gone = kit::RemovePart (d, c, "fairing");
+	CHECK (gone.size () == 2);
+	CHECK (d.FindPart ("fairing_b"));
+	// an old ship's petals (no group of their own) still go with their fairing's edit
+	vdef::VesselDef old;
+	old.className = "OldFairing";
+	REQUIRE (kit::AddPart (old, c, { "Stock/tank", "30x03", "painted", "tank" }, root, &err) == "tank");
+	REQUIRE (kit::AddPart (old, c, { "Shapes/fairing", "f30", "", "fairing" }, up, &err) == "fairing");
+	for (vdef::Part &p : old.parts) if (p.extra.contains ("kit")) p.extra["kit"].erase ("petalOf");
+	nlohmann::json op = old.FindPart ("fairing")->extra["kit"]["params"];
+	op["petals"] = 3;
+	REQUIRE (kit::SetShape (old, c, "fairing", op, &err));
+	CHECK (old.parts.size () == 4); // (the tank and three petals: the old second petal replaced)
+}

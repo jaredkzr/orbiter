@@ -144,6 +144,20 @@ void Done ()
 	Say ("Done shaping " + id);
 }
 
+void EditRef (const std::string &view, const std::function<void (json &)> &f)
+{
+	if (H().doc.readOnly) { Say ("An example ship: duplicate it to change it", true); return; }
+	json &ex = H().doc.def.extra;
+	json &refs = ex["creator"]["refImages"];
+	if (!refs.is_object ()) refs = json::object ();
+	json e = refs.contains (view) ? refs[view] : json::object ();
+	f (e);
+	if (e.is_null ()) refs.erase (view); else refs[view] = e;
+	if (refs.empty ()) ex["creator"].erase ("refImages");
+	if (ex["creator"].empty ()) ex.erase ("creator");
+	Edited ();
+}
+
 void Check ()
 {
 	if (!S().part.empty () && !Part ()) { printf ("Creator: shape: %s is gone, back to the assembly\n", S().part.c_str ()); Leave (); }
@@ -324,6 +338,7 @@ bool Keys ()
 	if (panes::Keys ()) return true; // [panes19] (F: fit a pane)
 	if (ImGui::IsKeyPressed (ImGuiKey_Escape, false)) {
 		if (s.placing) { s.placing = false; return true; }
+		if (s.refCalib > 0) { s.refCalib = 0; return true; } // [refimg19] (the scale's clicks given up)
 		Done ();
 		return true;
 	}

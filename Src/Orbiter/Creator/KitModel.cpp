@@ -1435,6 +1435,7 @@ namespace {
 			(*pj)["kit"]["sym"] = tag;
 		}
 		(*pj)["kit"]["petal"] = 0;
+		(*pj)["kit"]["petalOf"] = id; // [4.4] (its petals' own group: fairings in one symmetry keep theirs apart)
 		Placement P = vdef::PlacementOf (def, *p0);
 		for (int k = 1; k < n; k++) {
 			json q = *pj;
@@ -1462,7 +1463,8 @@ namespace {
 			json k = Kit (p);
 			if (!k.contains ("petal") || (int)Num (k, "petal") == 0 || Str (k, "sym").empty ()) continue;
 			const Part *first = nullptr;
-			for (const Part &q : def.parts) {
+			if (!Str (k, "petalOf").empty ()) first = def.FindPart (Str (k, "petalOf")); // [4.4] (its own fairing)
+			else for (const Part &q : def.parts) { // (an older ship's: by the symmetry tag)
 				json kq = Kit (q);
 				if (kq.contains ("petal") && (int)Num (kq, "petal") == 0 && Str (kq, "sym") == Str (k, "sym")) { first = &q; break; }
 			}
@@ -1666,7 +1668,8 @@ std::vector<std::string> RemovePart (VesselDef &def, const Catalogue &cat, const
 			if (!Has (gone, p.id) && Kit (p).contains ("petal"))
 				for (const std::string &g : std::vector<std::string> (gone))
 					if (const Part *q = def.FindPart (g))
-						if (Kit (*q).contains ("shape") && !Str (Kit (p), "sym").empty () && Str (Kit (*q), "sym") == Str (Kit (p), "sym")) { gone.push_back (p.id); more = true; break; }
+						if (Kit (*q).contains ("shape") && (!Str (Kit (p), "petalOf").empty () ? Str (Kit (*q), "petalOf") == Str (Kit (p), "petalOf") // [4.4] (its own group)
+							: !Str (Kit (p), "sym").empty () && Str (Kit (*q), "sym") == Str (Kit (p), "sym"))) { gone.push_back (p.id); more = true; break; }
 	}
 	VesselDef before = def;
 	def.parts.erase (std::remove_if (def.parts.begin (), def.parts.end (), [&](const Part &p) { return Has (gone, p.id); }), def.parts.end ());
@@ -2442,11 +2445,16 @@ bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, co
 	VesselDef before = def;
 	json doc = DocOf (def);
 	// (a fairing's old petals out: they are made again)
-	std::string tag = Str (k, "sym");
-	if (kind == "fairing" && !tag.empty ())
-		for (auto it = doc["parts"].begin (); it != doc["parts"].end (); )
-			if (Str (*it, "id") != part && it->contains ("kit") && Str ((*it)["kit"], "sym") == tag && (*it)["kit"].contains ("petal")) it = doc["parts"].erase (it);
+	std::string tag = Str (k, "sym"), group = Str (k, "petalOf");
+	if (kind == "fairing" && (!tag.empty () || !group.empty ()))
+		for (auto it = doc["parts"].begin (); it != doc["parts"].end (); ) {
+			// [4.4] its own petals (their group); an older ship's, by the symmetry tag (another fairing of the same
+			// symmetry kept: a radial pair shares the tag)
+			bool mine = it->contains ("kit") && (*it)["kit"].contains ("petal") &&
+				(group.empty () ? Str ((*it)["kit"], "sym") == tag : Str ((*it)["kit"], "petalOf") == group);
+			if (Str (*it, "id") != part && mine) it = doc["parts"].erase (it);
 			else ++it;
+		}
 	json *pj = PartJson (doc, part);
 	std::vector<std::string> ed = StrList (k.value ("edited", json ()));
 	json v = KitValues (e);
