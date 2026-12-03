@@ -622,6 +622,10 @@ if (ORBITER_TEST_EXE)
 	# [r19] (task 6.3) the Shuttle-like stack (Tests/Kit/CalibShuttleStack: the CalibShuttle orbiter on the ext_tank and srb
 	# templates, written by Creator.Calib) flown from the Cape to space: the main engines burning the tank's propellant
 	set_tests_properties(Scenario.ShuttleToSpace PROPERTIES TIMEOUT 900 FIXTURES_REQUIRED CalibShips ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
+	# [r19] (task 8.2) the DG lookalike (CalibDG) flies from the Cape's SLF 33 by its controls alone: off the ground within 2 500 m
+	# (rotating at the Creator's take-off speed read-out), 60 s hands-off at 3 km within 5 deg of pitch, back to runway 15,
+	# touchdown sinking under 3 m/s, nothing lost (damage on)
+	set_tests_properties(Scenario.CalibDGFlight PROPERTIES TIMEOUT 900 FIXTURES_REQUIRED CalibShips ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1")
 	# vessel definitions' logic scripts (GenericVesselLogic.cpp): the test
 	# vessel (Tests/VesselLogic, copied to the build tree's TestVessels/), hooks,
 	# state, channels, the sandbox and its limits; the same with full access;

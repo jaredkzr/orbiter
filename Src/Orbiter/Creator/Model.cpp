@@ -463,6 +463,11 @@ Figures ComputeFigures (const VesselDef &def0, const vdef::AutoInertia &autoIner
 			fg.colChord = b.pitch.ref;
 		}
 	}
+	{ // [r19] (task 8.2) stall, take-off and landing speeds
+		partsaero::Speeds sp = partsaero::AirSpeeds (def, fg.full, fg.dry);
+		fg.hasSpeeds = sp.valid;
+		fg.vStall = sp.stall, fg.vTakeoff = sp.takeoff, fg.vLanding = sp.landing;
+	}
 	return fg;
 }
 

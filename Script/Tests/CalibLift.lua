@@ -4,6 +4,7 @@
 -- up, controls and trim neutral, its tanks emptied; its own lift reading (vessel:get_lift) taken. Checked, each on its
 -- own: the lift at 5 degrees (built / stock within 0.9 .. 1.1), and the landing speed - the speed at which the lift at
 -- 10 degrees equals the weight, 150 m/s x sqrt (weight / lift) - (built / stock within 0.9 .. 1.1).
+-- [r19] (task 8.2) And CalibDG's landing speed against the Creator's read-out of it (within 0.9 .. 1.1).
 
 local failed = false
 local function log(s) oapi.write_log("CalibLift: " .. s) end
@@ -12,6 +13,7 @@ local function check(name, cond, msg)
 end
 
 local SPEED, ALT = 150, 50
+local READOUT_LANDING_CDG = 58.9 -- [m/s] [r19] (task 8.2) the Creator's read-out for CalibDG
 local earth, R
 
 -- (as ShapeGlideTest: going east at height alt above where the vessel stands, airspeed speed, level path, the nose
@@ -83,6 +85,12 @@ local function main()
 		local rl, rv = built.L5 / stock.L5, built.vland / stock.vland
 		check("lift", rl >= 0.9 and rl <= 1.1, string.format("%s / %s lift at 5 deg: %.0f / %.0f N = %.3f (0.9 .. 1.1)", p[1], p[2], built.L5, stock.L5, rl))
 		check("landing", rv >= 0.9 and rv <= 1.1, string.format("%s / %s landing speed: %.1f / %.1f m/s = %.3f (0.9 .. 1.1)", p[1], p[2], built.vland, stock.vland, rv))
+	end
+	-- [r19] (task 8.2) the Creator's landing speed read-out (partsaero::AirSpeeds: the airfoils' curves at 10 deg, sea-level
+	-- density, the empty mass; Creator.Calib "[r19] the speeds read-out" holds these values) against the one measured here
+	for n, ro in pairs({ CDG = READOUT_LANDING_CDG }) do
+		local r = ro / M[n].vland
+		check("readout", r >= 0.9 and r <= 1.1, string.format("%s landing speed: the read-out %.1f m/s / measured %.1f m/s = %.3f (0.9 .. 1.1)", n, ro, M[n].vland, r))
 	end
 end
 

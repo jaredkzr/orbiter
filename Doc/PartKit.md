@@ -499,6 +499,25 @@ kit's again. Legacy ships are never touched.
   slender pair (aspect 1 and less), a smoothstep blend between (slender-wing
   theory, R. T. Jones, NACA Report 835; the USAF DATCOM's subsonic
   aerodynamic centre, 4.1.4.2). Legacy ships keep the quarter chord.
+- **The pilot's trim** (task 8.2). A lifting panel's control cut makes an
+  elevator (half its area), an aileron (half) and an elevator trim: on a Real
+  or Future ship the trim is 0.3 of the cut (0.6 of the elevator;
+  `partsaero::TrimShare`), on Legacy 0.15. The parts' airfoils have no pitching
+  moment of their own, so a stable ship needs elevator in proportion to its
+  lift; at 0.15 CalibDG trimmed at 150 m/s at 3 km only with the trim at its
+  stop. At 0.3 it trims there at half travel (Scenario.CalibDGFlight).
+- **Speeds** (task 8.2; any level, a read-out only). The hangar's figures and
+  a part's card in Build show the stall, take-off and landing speeds
+  (`partsaero::AirSpeeds`, in `Figures`), at sea level (1.225 kg/m3) from the
+  lifting airfoils' own curves (flat plate as the runtime evaluates it; a table
+  model's first Mach row):
+  - landing: the lift at 10 degrees equals the empty ship's weight;
+  - take-off (the rotation speed): the same at the full mass;
+  - stall: the curves' peak lift equals the full ship's weight.
+
+  A ship with no lifting airfoil shows "n/a". The gear adds no lift in these
+  models. For CalibDG the speeds are 53 / 86 / 59 m/s; the landing speed
+  measured in the sim by Scenario.CalibLift is 58.0 m/s.
 - **The pilot's eye** (task 5.3). A shape cabin's camera is at the forward
   third of the cabin on the centre line, 60 % up its skin; with a canopy on
   the part over that station (a surface loft, upright) it is raised to 75 %

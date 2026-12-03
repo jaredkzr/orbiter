@@ -41,6 +41,7 @@
 #define __CREATOR_PARTSAERO_H
 
 #include "Kit.h"
+#include "Tech.h"
 
 namespace creator {
 namespace partsaero {
@@ -90,6 +91,35 @@ namespace partsaero {
 	/// more), half for a slender one (aspect 1 and less: slender-wing theory), a smooth blend between. Legacy ships
 	/// keep a quarter
 	double CpShare (double aspect);
+	/// [r19] (task 8.2) A lifting panel's elevator trim, as a share of its control cut's area (the elevator is half of
+	/// it): Legacy 0.15 (the trim 0.3 of the elevator), Real and Future 0.3 (0.6 of the elevator). The parts' airfoils
+	/// have no pitching moment of their own, so a stable ship needs the elevator in proportion to its lift; at 0.15
+	/// CalibDG trimmed at 150 m/s at 3 km only with the trim at its stop (Scenario.CalibDGFlight), and could not trim
+	/// on its approach (the stick held 0.21 more at 100 m/s); at 0.3 both are within the trim's travel
+	constexpr double TRIM_SHARE_LEGACY = 0.15, TRIM_SHARE = 0.3;
+	inline double TrimShare (tech::Level level) { return level == tech::LEGACY ? TRIM_SHARE_LEGACY : TRIM_SHARE; }
+
+	/// [r19] (task 8.2) The speed read-outs (design 19, 8: stall, take-off and landing speeds), from the ship's own
+	/// airfoil models (the lifting - "vertical" - airfoils' flat-plate or table curves, as the runtime evaluates them;
+	/// any ship, every tech level: a read-out only) at sea-level density. The gear changes no lift in these models, so
+	/// "gear down" is the same lift:
+	/// - landing speed: the speed at which the lift at SPEED_AOA_DEG equals the weight at the landing mass (the empty
+	///   ship: there is no reserve rule) - Scenario.CalibLift's definition, measured there in the sim;
+	/// - take-off (rotation) speed: the same at the take-off mass (tanks full);
+	/// - stall speed: the speed at which the most lift the curves give (their peak over 0..90 degrees: the flat plate's
+	///   blend has one) equals the weight at the take-off mass.
+	/// Invalid (the read-out shows "n/a"): no lifting airfoil with an area, or no lift at SPEED_AOA_DEG
+	constexpr double SPEED_AOA_DEG = 10.0;
+	constexpr double SEA_LEVEL_DENSITY = 1.225; // [kg/m^3] (ISA)
+	struct Speeds {
+		bool valid = false;
+		double stall = 0, takeoff = 0, landing = 0; // [m/s]
+		double liftArea = 0;                        // sum of cl x area at SPEED_AOA_DEG [m^2]
+		double liftAreaMax = 0, aoaMax = 0;         // the peak's [m^2] and its angle of attack [deg]
+	};
+	/// The lifting airfoils' sum of cl (aoa) x area [m^2] (table models: their first Mach row, linear)
+	double LiftArea (const vdef::VesselDef &def, double aoaDeg);
+	Speeds AirSpeeds (const vdef::VesselDef &def, double takeoffMass, double landingMass);
 
 } // namespace partsaero
 } // namespace creator

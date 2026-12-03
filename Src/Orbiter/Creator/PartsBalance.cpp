@@ -79,5 +79,72 @@ Balance Check (const VesselDef &def0, const vdef::AutoInertia &autoInertia)
 	return b;
 }
 
+// [r19] (task 8.2) the speed read-outs
+namespace {
+	// a lifting airfoil's cl at aoa [rad] (0 with no model it knows): the flat plate as the runtime's
+	// FlatPlateModel::Eval (the attached-flow slope blended into a plate's normal force past the stall), a table
+	// linearly between its knots (its first Mach row)
+	double ClOf (const vdef::Airfoil &a, double aoa)
+	{
+		const json &m = a.model;
+		std::string type = m.value ("type", std::string ());
+		if (type == "flatplate") {
+			const double D = PI / 180.0;
+			double A = m.value ("aspect", 0.0) > 0 ? m.value ("aspect", 0.0) : a.aspect;
+			double slope = m.value ("liftSlope", 0.0);
+			if (slope <= 0) slope = A > 0 ? 2 * PI * A / (2 + std::sqrt (A * A + 4)) : 2 * PI;
+			double aoa0 = m.value ("aoa0Deg", 0.0) * D, stall = m.value ("stallDeg", 15.0) * D, width = m.value ("stallWidthDeg", 4.0) * D;
+			double cd90 = m.value ("cd90", 1.2);
+			double x = aoa - aoa0;
+			if (x > PI) x -= 2 * PI; else if (x < -PI) x += 2 * PI;
+			double k = 4.0 / width, s = stall + 0.5 * width;
+			auto logistic = [](double z) { return z >= 0 ? 1.0 / (1.0 + std::exp (-z)) : std::exp (z) / (1.0 + std::exp (z)); };
+			double w = logistic (k * (s - x)) * logistic (k * (s + x));
+			double CN = cd90 * std::sin (aoa);
+			return w * slope * x + (1.0 - w) * CN * std::cos (aoa);
+		}
+		if (type == "table") {
+			auto di = m.find ("aoaDeg"), ci = m.find ("cl");
+			if (di == m.end () || ci == m.end () || !di->is_array () || !ci->is_array () || di->size () < 2 || ci->empty ()) return 0;
+			const json &deg = *di, &cl = (*ci)[0].is_array () ? (*ci)[0] : *ci;
+			if (cl.size () != deg.size ()) return 0;
+			double d = aoa * 180.0 / PI;
+			if (d <= deg[0].get<double> ()) return cl[0].get<double> ();
+			for (size_t i = 1; i < deg.size (); i++) {
+				double d0 = deg[i - 1].get<double> (), d1 = deg[i].get<double> ();
+				if (d <= d1) return cl[i - 1].get<double> () + (cl[i].get<double> () - cl[i - 1].get<double> ()) * (d - d0) / (d1 - d0);
+			}
+			return cl.back ().get<double> ();
+		}
+		return 0;
+	}
+}
+
+double LiftArea (const VesselDef &def, double aoaDeg)
+{
+	double sum = 0;
+	for (const auto &a : def.aero.airfoils)
+		if (a.orientation == "vertical" && a.area > 0) sum += a.area * ClOf (a, aoaDeg * PI / 180.0);
+	return sum;
+}
+
+Speeds AirSpeeds (const VesselDef &def, double takeoffMass, double landingMass)
+{
+	Speeds s;
+	const double G0 = 9.80665;
+	s.liftArea = LiftArea (def, SPEED_AOA_DEG);
+	for (int i = 0; i <= 1800; i++) { // (0 .. 90 deg by 0.05 deg)
+		double d = 0.05 * i, la = LiftArea (def, d);
+		if (la > s.liftAreaMax) s.liftAreaMax = la, s.aoaMax = d;
+	}
+	if (!(s.liftArea > 0) || !(s.liftAreaMax > 0) || !(takeoffMass > 0) || !(landingMass > 0)) return s;
+	auto speed = [&](double m, double la) { return std::sqrt (2 * m * G0 / (SEA_LEVEL_DENSITY * la)); };
+	s.valid = true;
+	s.landing = speed (landingMass, s.liftArea);
+	s.takeoff = speed (takeoffMass, s.liftArea);
+	s.stall = speed (takeoffMass, s.liftAreaMax);
+	return s;
+}
+
 } // namespace partsaero
 } // namespace creator

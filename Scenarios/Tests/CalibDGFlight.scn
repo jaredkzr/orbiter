@@ -1,0 +1,45 @@
+BEGIN_DESC
+The DG lookalike (CalibDG, design 19) takes off from the Cape's SLF, flies level hands-off for 60 s at 3 km, and lands back on the runway
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>The DG lookalike flies</h1>
+[r19] design 19 (U8, 12; task 8.2). CalibDG (Tests/Kit/CalibDG: the Delta-glider lookalike
+built from the Airframe templates on Future tech, written by Creator.Calib) stands on
+the Cape's Shuttle Landing Facility at the hangar's "Runway" start (SLF 33), tanks full,
+gear down. The test's pilot flies it by its controls alone (no autopilot, no trim made
+by the sim): full main engines; the nose wheel holds the runway heading; at the
+Creator's take-off speed read-out it rotates, lifts off, raises the gear and climbs;
+it levels at 3 km, the pilot sets the throttle and winds the elevator trim until the
+stick is neutral, then lets go of everything for 60 s: the pitch must stay within
+5 degrees of where it was. Then it turns back, descends on a glide path to runway 15
+(the same strip the other way), lowers the gear, flares and touches down sinking
+slower than 3 m/s, and brakes to a stop with no part lost (the damage model on).
+The take-off must be off the ground within 2 500 m of runway.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/CalibDGFlight
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship CDG
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET CDG
+  MODE Extern
+  POS 2.60 -20.00 30.00
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+CDG:CalibDG
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+END
+END_SHIPS
