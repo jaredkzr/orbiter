@@ -586,7 +586,8 @@ void SessionStarted ()
 	Dlg ().reset (new HangarDlg ());
 	g_pOrbiter->DlgMgr ()->AddEntry (Dlg ().get ());
 	g_pOrbiter->DlgMgr ()->SetExclusive (Dlg ().get ());
-	if (guide::Spaceplane (h.doc.def)) Dlg ()->SetFlyStart (1); // [r19] a spaceplane's start: the runway, Cape Canaveral SLF 33 (WriteFlight's case 1; design 19, 7.6)
+	if (tech::StackLaunch (h.doc.def)) Dlg ()->SetFlyStart (2); // [r19] (task 6.4) a stack launch's start: the launch pad, on the stand (WriteFlight's case 2), upright
+	else if (guide::Spaceplane (h.doc.def)) Dlg ()->SetFlyStart (1); // [r19] a spaceplane's start: the runway, Cape Canaveral SLF 33 (WriteFlight's case 1; design 19, 7.6)
 	stages::SessionStarted (); // [stages] (on the pad: the stand takes the ship)
 	h.camUpright = -1; // [m0] (chosen by itself until the user picks)
 	FrameShip ();

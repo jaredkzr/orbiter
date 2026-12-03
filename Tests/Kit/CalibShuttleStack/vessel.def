@@ -29142,6 +29142,33 @@
   "gear": {
     "sets": [
       {
+        "id": "base",
+        "points": [
+          {
+            "pos": [-0.0089, 4.6575, 0.0],
+            "stiffness": 5000000.0,
+            "damping": 500000.0,
+            "mu": 1.0,
+            "muLng": 1.0
+          },
+          {
+            "pos": [3.312, -1.0944, 0.0],
+            "stiffness": 5000000.0,
+            "damping": 500000.0,
+            "mu": 1.0,
+            "muLng": 1.0
+          },
+          {
+            "pos": [-3.3297, -1.0944, 0.0],
+            "stiffness": 5000000.0,
+            "damping": 500000.0,
+            "mu": 1.0,
+            "muLng": 1.0
+          }
+        ],
+        "from": ["ssme", "ssme_m", "ssme_top", "body"]
+      },
+      {
         "id": "gear",
         "when": "(anim:deploy >= 1) && (anim:gear_main_deploy >= 1)",
         "points": [
@@ -29171,33 +29198,6 @@
           }
         ],
         "from": ["gear_nose", "gear_main", "gear_main_m"]
-      },
-      {
-        "id": "base",
-        "points": [
-          {
-            "pos": [0.0, -2.9724, 31.5358],
-            "stiffness": 5000000.0,
-            "damping": 500000.0,
-            "mu": 1.0,
-            "muLng": 1.0
-          },
-          {
-            "pos": [-4.8502, -2.9724, -2.38],
-            "stiffness": 5000000.0,
-            "damping": 500000.0,
-            "mu": 1.0,
-            "muLng": 1.0
-          },
-          {
-            "pos": [4.8502, -2.9724, -2.38],
-            "stiffness": 5000000.0,
-            "damping": 500000.0,
-            "mu": 1.0,
-            "muLng": 1.0
-          }
-        ],
-        "from": ["body", "nose", "wing", "wing_m", "body_flap"]
       }
     ],
     "wheelBrake": 80000.0,
@@ -29217,7 +29217,7 @@
     {
       "id": "deploy",
       "initial": 1.0,
-      "start": 1.0,
+      "start": 0.0,
       "duration": 6.0,
       "sound": "gear",
       "components": [
@@ -29637,7 +29637,7 @@
     {
       "id": "gear_main_deploy",
       "initial": 1.0,
-      "start": 1.0,
+      "start": 0.0,
       "duration": 6.0,
       "sound": "gear",
       "components": [

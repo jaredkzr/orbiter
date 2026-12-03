@@ -1,0 +1,47 @@
+# [r19] task 6.4: a stack flies upright from the hangar pad (design 19, U8: the Shuttle-like stack "launched
+# vertically"). The fixture is CalibShuttleStack (Tests/Kit/CalibShuttleStack, baked by Kit.BakeCalib) under its own
+# class, StackPad19 (its members StackPad19/ET, StackPad19/SRB): a winged orbiter with wheels on a tank and two boosters,
+# its sequence "Release from the stand", "Ignite", ... Opened in the hangar, the Fly card starts it on the launch pad;
+# flown, it stands upright on the launch stand (its long axis within 2 deg of the local vertical), held there for 5 s
+# with every engine off without sinking (under 0.05 m), and released (Space) and lit (the throttle open, Space) it
+# climbs straight up past 200 m with nothing lost (the damage model on: no part lost, no vessel more). The test's pilot
+# (Script/Tests/StackPad19Pilot.lua, the flight's script) holds its nose up once it is off the stand.
+timeout 90
+waitfor @hangar.save
+wait 60
+lua check ("the hangar: the ship open", creator.ship_def () ~= nil, "no ship")
+lua check ("the Fly card starts on the pad", creator.fly_start () == 2, tostring (creator.fly_start ()))
+click @hangar.fly
+waitfor @hangar.fly.go
+wait 5
+click @hangar.fly.go
+wait 150
+# (a new session: a new interpreter)
+lua v = vessel.get_focusinterface ()
+lua function file (p) local f = io.open (p, "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+lua function tilt () local u = v:horizonrot ({ x = 0, y = 0, z = 1 }); return math.deg (math.acos (math.max (-1, math.min (1, u.y)))) end
+lua check ("flight", v:get_classname () == "StackPad19", v:get_classname ())
+lua check ("the stack and its stand", vessel.get_count () == 5, string.format ("%d vessels", vessel.get_count ()))
+lua check ("on the launch stand", file (os.getenv ("ORBITER_LOG") or "Orbiter.log"):find ("set on the launch stand", 1, true) ~= nil, "not set on a stand")
+lua check ("upright", tilt () < 2, string.format ("its axis %.2f deg off the vertical", tilt ()))
+lua alt0 = v:get_altitude (); oapi.write_log (string.format ("StackPad19: on the stand: %.3f m, %.3f deg off the vertical", alt0, tilt ()))
+wait 250
+lua check ("held 5 s, engines off", v:get_thrustergrouplevel (THGROUP.MAIN) == 0 and math.abs (v:get_altitude () - alt0) < 0.05, string.format ("%.3f m moved, main %.2f", v:get_altitude () - alt0, v:get_thrustergrouplevel (THGROUP.MAIN)))
+lua check ("still upright", tilt () < 2, string.format ("%.2f deg", tilt ()))
+# release from the stand (the first step), the throttle open, ignite (the second: the main engines and the boosters)
+key Space
+wait 10
+lua v:set_thrustergrouplevel (THGROUP.MAIN, 1); worst = 0
+wait 2
+key Space
+wait 250
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("StackPad19: 5 s after ignition: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+wait 250
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("StackPad19: 10 s after ignition: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+wait 250
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("StackPad19: 15 s after ignition: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+wait 250
+lua local a = v:get_altitude () - alt0; oapi.write_log (string.format ("StackPad19: 20 s after ignition: %.1f m up, %.2f deg off the vertical", a, tilt ())); check ("climbs past 200 m", a > 200, string.format ("%.1f m up", a))
+lua worst = math.max (worst, tilt ()); check ("climbs vertically", worst < 3, string.format ("at most %.2f deg off the vertical (5, 10, 15 and 20 s)", worst))
+lua check ("nothing lost", vessel.get_count () == 5 and file (os.getenv ("ORBITER_LOG") or "Orbiter.log"):find ("lost: the elements on it stop", 1, true) == nil, string.format ("%d vessels", vessel.get_count ()))
+exit

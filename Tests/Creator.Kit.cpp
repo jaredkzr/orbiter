@@ -1264,6 +1264,133 @@ TEST_CASE ("[r19] a spaceplane's lone fuselage rests on its belly", "[r19]")
 	}
 }
 
+// [r19] task 6.4: a stack launch (vdef::StackLaunch: stack members, and a sequence that releases the launch stand or
+// lights engines before anything drops) stands upright on its tail, whatever its root's wings and wheels: the
+// Shuttle-like stack's orbiter (Tests/Kit/CalibShuttleStack). The belly rule stays for spaceplanes and single-body planes:
+// CalibDG and the lone CalibShuttle orbiter rest level on their bellies. The sequence written (or taken out) in the
+// hangar turns the stance with it: the old base is the kit's, not the author's edit
+TEST_CASE ("[r19] a stack launch stands on its tail, a plane on its belly", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	REQUIRE (tech::Load (SOURCE_DIR));
+	kit::AddShapeTypes (c);
+	auto load = [](const char *cls) {
+		vdef::VesselDef d;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/" + cls + "/vessel.def", d, f));
+		return d;
+	};
+	// Save's steps (the hangar's BeforeSave): the kit's values, edits tracked, rewired
+	auto save = [&](vdef::VesselDef d) {
+		std::vector<std::string> notes;
+		kit::CopyKitValues (d, c, &notes);
+		kit::Rewire (d, c);
+		kit::TrackEdits (d, c);
+		return d;
+	};
+	// an edit committed in the hangar (Build's BeforeCommit: edits tracked against the ship as last committed), then saved
+	auto commit = [&](const vdef::VesselDef &was, vdef::VesselDef now) {
+		kit::TrackEdits (now, c, &was);
+		return save (now);
+	};
+	auto base = [](const vdef::VesselDef &d) -> const vdef::TouchdownSet * {
+		for (const auto &s : d.gear.sets) if (s.id == "base") return &s;
+		return nullptr;
+	};
+	// upright: a ring at the tail (one z, across the axis)
+	auto upright = [&](const vdef::VesselDef &d) {
+		const vdef::TouchdownSet *b = base (d);
+		REQUIRE (b);
+		REQUIRE (b->points.size () == 3);
+		bool ring = true;
+		for (const auto &p : b->points) ring = ring && std::fabs (p.pos[2] - b->points[0].pos[2]) < 1e-6;
+		return ring;
+	};
+	// level: the three at one height, the nose first
+	auto level = [&](const vdef::VesselDef &d) {
+		const vdef::TouchdownSet *b = base (d);
+		REQUIRE (b);
+		REQUIRE (b->points.size () == 3);
+		bool flat = true;
+		for (const auto &p : b->points) flat = flat && std::fabs (p.pos[1] - b->points[0].pos[1]) < 1e-6;
+		return flat && b->points[0].pos[2] > b->points[1].pos[2] + 5;
+	};
+	const vdef::VesselDef stack = load ("CalibShuttleStack"), dg = load ("CalibDG"), orbiter = load ("CalibShuttle");
+	CHECK (vdef::StackLaunch (stack));
+	CHECK_FALSE (vdef::StackLaunch (dg));
+	CHECK_FALSE (vdef::StackLaunch (orbiter));
+	{
+		INFO ("the stack as committed, saved: its orbiter upright, on its tail");
+		const vdef::VesselDef s = save (stack);
+		CHECK (upright (s));
+		CHECK_FALSE (level (s));
+		// the tail: the orbiter's aft end (its frame's z from there), not its nose
+		const vdef::TouchdownSet *b = base (s);
+		REQUIRE (b);
+		CHECK (b->points[0].pos[2] < 2.0);
+		// the wheels still there for a landing (their own set, by the gear's animation)
+		bool gear = false;
+		for (const auto &g : s.gear.sets) if (g.id == "gear") gear = true;
+		CHECK (gear);
+		// made standing on it (Orbiter lands a ship as made on its first set), its gear in (the wheels' set waits for it)
+		CHECK (s.gear.sets[0].id == "base");
+		for (const auto &a : s.animations) if (a.id == "deploy" || a.id == "gear_main_deploy") { INFO (a.id); CHECK ((a.start && *a.start == 0.0)); }
+		// made a spaceplane too: a stack launch still stands
+		vdef::VesselDef sp = stack;
+		tech::SetSpaceplane (sp, true);
+		CHECK (upright (commit (stack, sp)));
+	}
+	{
+		INFO ("a Legacy stack launch keeps its stance: on its belly");
+		vdef::VesselDef legacy = stack;
+		tech::Set (legacy, tech::LEGACY);
+		CHECK (vdef::StackLaunch (legacy));
+		CHECK_FALSE (tech::StackLaunch (legacy));
+		CHECK (tech::StackLaunch (stack));
+		CHECK (level (commit (stack, legacy)));
+	}
+	{
+		INFO ("CalibDG: level on its belly");
+		CHECK (level (save (dg)));
+	}
+	{
+		INFO ("the orbiter alone: level on its belly");
+		const vdef::VesselDef o = save (orbiter);
+		CHECK (level (o));
+		// on its wheels as made, as before
+		CHECK (o.gear.sets[0].id == "gear");
+		for (const auto &a : o.animations) if (a.id == "deploy") CHECK (a.start.value_or (a.initial) == 1.0);
+	}
+	vdef::VesselDef parked = stack;
+	parked.extra.erase ("sequence");
+	CHECK_FALSE (vdef::StackLaunch (parked));
+	const vdef::VesselDef parkedSaved = commit (stack, parked);
+	{
+		INFO ("the sequence taken out in the hangar: no stack launch, on its belly");
+		CHECK (level (parkedSaved));
+	}
+	{
+		INFO ("the sequence written again in the hangar: upright");
+		CHECK (upright (commit (parkedSaved, stack)));
+	}
+	{
+		INFO ("a carrier: its first step drops the member, then lights it: on its belly");
+		vdef::VesselDef carrier = parkedSaved;
+		carrier.extra["sequence"] = vdef::json::array ({
+			vdef::json{ { "id", "drop" }, { "do", { { "separate", "etsep" } } } },
+			vdef::json{ { "id", "go" }, { "do", { { "ignite", "ship" } } } } });
+		CHECK_FALSE (vdef::StackLaunch (carrier));
+		CHECK (level (commit (parkedSaved, carrier)));
+	}
+	{
+		INFO ("lit at lift-off with no stand step: a stack launch, upright");
+		vdef::VesselDef lit = parkedSaved;
+		lit.extra["sequence"] = vdef::json::array ({ vdef::json{ { "id", "liftoff" }, { "do", { { "ignite", vdef::json::array ({ "ship", "srb_l" }) } } } } });
+		CHECK (vdef::StackLaunch (lit));
+		CHECK (upright (commit (parkedSaved, lit)));
+	}
+}
+
 // [m2a] The kit's first ships written by hand (design 5, M2a: a rocket, a lander and a spaceplane's
 // fittings): Tests/Kit/<ship>/hand.def names each part's kit type and size (or a shape's
 // parameters) and where it hangs, nothing else of it; Save's copy of the kit's values fills them in.

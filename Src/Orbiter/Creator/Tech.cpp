@@ -48,6 +48,8 @@ bool Spaceplane (const vdef::VesselDef &def) // [r19] (task 8.1)
 	return it != def.extra.end () && it->is_object () && it->value ("kind", std::string ()) == "spaceplane";
 }
 
+bool StackLaunch (const vdef::VesselDef &def) { return Of (def) != LEGACY && vdef::StackLaunch (def); } // [r19] (task 6.4)
+
 void SetSpaceplane (vdef::VesselDef &def, bool plane)
 {
 	if (plane) {

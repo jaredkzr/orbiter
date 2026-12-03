@@ -924,6 +924,10 @@ namespace {
 					if (std::fabs (n[0]) > std::fabs (n[1])) wing = true;
 				}
 				belly = wheels || wing || tech::Spaceplane (def); // [r19] (task 8.1: a spaceplane on its belly from its first part)
+				// [r19] (task 6.4) a stack launch (tech::StackLaunch: a Real or Future ship with members, and a sequence that
+				// lifts it off) stands on its tail, upright on the pad, whatever the root's wings or wheels: the Shuttle-like
+				// stack's orbiter. A Legacy ship as before
+				if (tech::StackLaunch (def)) belly = false, tail = true;
 				if (belly) tail = false;
 			}
 			if (fixedPts.size () < 3 && belly) {
@@ -1042,6 +1046,12 @@ namespace {
 				}
 			}
 			Settle (made, oldList ("sets"), D.frozen);
+			// [r19] (task 6.4) a stack launch is made standing on its base (Orbiter lands a ship as it is made on its first
+			// set: GenericVessel), its gear in until the pilot lets it down (the gear's set holds then)
+			if (tech::StackLaunch (def)) {
+				std::stable_partition (made.begin (), made.end (), [](const Made &m) { return !m.ids.empty () && m.ids[0] == "base"; });
+				for (Made &a : D.lists["animations"]) if (gearAnims.count (Str (a.e, "id"))) a.e["start"] = 0.0;
+			}
 			D.lists["sets"] = made;
 		}
 
@@ -1939,7 +1949,10 @@ int TrackEdits (VesselDef &def, const Catalogue &cat, const VesselDef *before)
 				for (const char *f : EDITABLE) if (field (now, p.id, f) != field (was, p.id, f)) partsChanged = true;
 			}
 		}
-		if (partsChanged) {
+		// [r19] (task 6.4) likewise when the sequence or the stack made it a stack launch or no longer one: the base set the
+		// stance rule made stands the other way now (tech::StackLaunch), the old one not the author's edit
+		const bool stanceChanged = tech::StackLaunch (def) != tech::StackLaunch (*before);
+		if (partsChanged || stanceChanged) {
 			TagsFromDoc (doc, def);
 			RewireImpl (def, cat, before);
 			doc = DocOf (def);

@@ -43,6 +43,9 @@ namespace tech {
 	/// the guide too (its steps: GuideModel.h). SetSpaceplane false: the key erased, and an empty bag with it
 	bool Spaceplane (const vdef::VesselDef &def);
 	void SetSpaceplane (vdef::VesselDef &def, bool plane = true);
+	/// [r19] (task 6.4) A Real or Future ship that is a stack launch (vdef::StackLaunch: members, and a sequence that
+	/// lifts it off): it stands upright on its tail and flies from the launch pad. A Legacy ship keeps its stance and start
+	bool StackLaunch (const vdef::VesselDef &def);
 
 	/// Read <root>/Parts/Stock/tech.json (the profiles; the hangar loads it beside the kit catalogue,
 	/// from the same root). False: err (and LastError) says why; the profiles are then empty and the

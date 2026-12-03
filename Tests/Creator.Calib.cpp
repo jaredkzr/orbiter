@@ -295,8 +295,8 @@ namespace {
 			{ "joints", json::array ({ json{ { "id", "etsep" }, { "a", "ship:et" }, { "b", "et:orbiter" }, { "push", 1 } },
 				json{ { "id", "srbl" }, { "a", "et:left" }, { "b", "srb_l:side" }, { "push", 3 }, { "spin", 4 } },
 				json{ { "id", "srbr" }, { "a", "et:right" }, { "b", "srb_r:side" }, { "push", 3 }, { "spin", 4 } } }) } };
-		Save (d);
-		REQUIRE (kit::FeedEngines (d, Cat (), { { "et", &et } }) == 3);
+		// [r19] (task 6.4) the sequence before Save: with it the ship is a stack launch (vdef::StackLaunch), and the
+		// kit model stands its orbiter on its tail, upright on the pad (the hangar turns it when the sequence is written)
 		d.extra["sequence"] = json::array ({
 			json{ { "id", "release" }, { "label", "Release from the stand" }, { "do", { { "release", "stand" } } } },
 			json{ { "id", "liftoff" }, { "label", "Ignite" }, { "do", { { "ignite", json::array ({ "ship", "srb_l", "srb_r" }) } } } },
@@ -304,6 +304,9 @@ namespace {
 				{ "do", { { "separate", json::array ({ "srbl", "srbr" }) } } } },
 			json{ { "id", "tank" }, { "label", "Drop the tank" }, { "do", { { "separate", "etsep" } } } },
 			json{ { "id", "oms" }, { "label", "Fire the OMS" }, { "do", { { "ignite", json::array ({ "oms_engine", "oms_engine_m" }) } } } } });
+		kit::Rewire (d, Cat ()); // (the stance made again with it, before Save tracks the edits)
+		Save (d);
+		REQUIRE (kit::FeedEngines (d, Cat (), { { "et", &et } }) == 3);
 		return d;
 	}
 }
