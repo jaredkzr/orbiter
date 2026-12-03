@@ -7,8 +7,11 @@
 ShapeGenTool, is held to what an authored part is held to - the shared materials at 512 texels per
 metre within a quarter, a stack node ending in the standard joint ring (every point of its section, on
 the diameter's number of sides, within 1 mm), convex hulls (every point on its surface, at most 200),
-the hulls covering the drawn mesh within 3 cm and standing no more than 5 cm proud of it, no
-degenerate triangles, a mass with its rule, the centre of gravity inside the bounds.
+the hulls covering the drawn mesh within 3 cm and standing no more than 5 cm proud of it, no degenerate
+triangles, a mass with its rule, the centre of gravity inside the bounds. [r19] An end not fitted to a ring
+(an open loft end, a body's plain base) is only held to the axis: the ladder and the ring are a fitted
+end's. Every starter
+also has its bin tile, Parts/Shapes/pictures/<shape>_<starter>.jpg, 256 x 256 (shapetiles.py renders them).
 
     shape_check.py <ShapeGenTool> [--keep DIR] [-v]
 
@@ -60,6 +63,20 @@ def whole (root, e):
 	w['cg'] = [0, 0, e['cg'][2]]
 	return w
 
+def unfitted (e):
+	"""[r19] the ids of a shape's stack nodes at an end not fitted to a ring (a loft's open end - an intake, a
+	nacelle's mouth -, a body of revolution's plain base or top): the generator sizes them to the end itself, so
+	the ladder and the joint ring are not asked of them (only a fitted end is the kit's ring)"""
+	p = e.get ('params', {})
+	out = set ()
+	if e['shape'] == 'loft':
+		for k in ('aft', 'fwd'):
+			if p.get (k, {}).get ('end') == 'open': out.add (k)
+	elif e['shape'] == 'revolution':
+		if not p.get ('fitBase'): out.add ('aft')
+		if not p.get ('fitTop'): out.add ('fwd')
+	return out
+
 def main ():
 	ap = argparse.ArgumentParser (description=__doc__.split ('\n')[0])
 	ap.add_argument ('tool'); ap.add_argument ('--keep'); ap.add_argument ('-v', action='store_true')
@@ -79,10 +96,24 @@ def main ():
 			where = '%s %s (%s)' % (e['shape'], e['starter'], e['mesh'])
 			if e.get ('copies', 1) > 1: e = whole (work, e)
 			R0 = len (R.fails)
-			pc.check_mesh (R, where, work, {}, e, 'hero')
+			free = unfitted (e)
+			ce = dict (e)
+			ce['nodes'] = [dict (n, kind='end') if n['kind'] == 'stack' and n['id'] in free else n for n in e.get ('nodes', [])]
+			pc.check_mesh (R, where, work, {}, ce, 'hero')
+			for n in e.get ('nodes', []):   # [r19] (an end not fitted to a ring: on the axis, along it, its size the end's)
+				if n['kind'] != 'stack' or n['id'] not in free: continue
+				p, d = n['pos'], n['dir']
+				R.check ('%s node %s' % (where, n['id']), 'an unfitted end: on the part\'s axis, along it, with a size', abs (p[0]) < 1e-4 and abs (p[1]) < 1e-4 and abs (abs (d[2]) - 1) < 1e-4 and n['size'] > 0)
 			# (what a shape is not asked for)
 			R.fails = R.fails[:R0] + [f for f in R.fails[R0:] if not any (x in f for x in NOT_ASKED)]
 			checked += 1
+			# [r19] its bin tile (task 5.1: the airframe templates' tiles)
+			pic = os.path.join (ROOT, 'Parts', 'Shapes', 'pictures', '%s_%s.jpg' % (e['shape'], e['starter']))
+			if R.check (where, 'its bin tile ' + os.path.relpath (pic, ROOT), os.path.isfile (pic), 'Utils/PartKit/shapetiles.py renders it'):
+				try:
+					from PIL import Image
+					with Image.open (pic) as im: R.check (where, 'its bin tile a 256 x 256 JPEG', im.size == (256, 256) and im.format == 'JPEG', '%s %dx%d' % (im.format, im.size[0], im.size[1]))
+				except ImportError: pass
 		print ('shape_check: %d shapes, %d checks, %d failed' % (checked, R.checks, len (R.fails)))
 		for f in R.fails: print ('  ' + f)
 		sys.exit (1 if R.fails else 0)

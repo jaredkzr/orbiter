@@ -185,6 +185,7 @@ namespace {
 		if (c == "ground") return ICON_LC_FOOTPRINTS;
 		if (c == "utility") return ICON_LC_WRENCH; // [layout19] (the strip tells the categories by their icons)
 		if (c == "shapes") return ICON_LC_SHAPES;
+		if (c == "airframe") return ICON_LC_PLANE_TAKEOFF; // [r19] (task 5.1: the airframe templates)
 		return ICON_LC_BOX;
 	}
 	// [m2a] an engine's throttle range and a solid's burn, in words ("" not an engine)
@@ -614,7 +615,7 @@ namespace {
 			uianchor::SetItem ("build.part.editshape");
 			ui::TextDim ("%.0f kg", src.mass);
 			std::string kind = JStr (Kit (src), "shape");
-			if (const kit::Type *st = Cat ().Find (std::string (kit::SHAPES_KIT) + "/" + kind)) {
+			if (const kit::Type *st = kit::StarterType (Cat (), kind, JStr (Kit (src), "starter"))) { // [r19] (an airframe template: its part's templates)
 				ui::SectionHeader ("Start again from");
 				SizeRow (*st, JStr (Kit (src), "starter"), "build.size", [&](const std::string &z) {
 					ForGroup (s.sel, [&](const std::string &id, std::string &err) {

@@ -51,6 +51,17 @@ class Report:
 
 def hull_planes (P, eps=1e-6):
 	"""the supporting planes (n, d: n.p <= d for all points) of a point set's convex hull"""
+	# [r19] (design 19, task 5.1) with scipy, its facets' planes (Qhull): the brute force below takes every triple of
+	# points (n^4 work) and needed minutes for the generated shapes' hulls of up to 200 points
+	try:
+		from scipy.spatial import ConvexHull
+		h = ConvexHull (P)
+		out = np.concatenate ([h.equations[:, :3], -h.equations[:, 3:4]], 1)
+		key = np.round (out, 5)
+		_, first = np.unique (key, axis=0, return_index=True)
+		return out[np.sort (first)]
+	except ImportError: pass
+	except Exception: pass     # (Qhull refuses a flat or degenerate set: the brute force says what it is)
 	n = len (P)
 	planes = []
 	idx = np.array ([(i, j, k) for i in range (n) for j in range (i + 1, n) for k in range (j + 1, n)])

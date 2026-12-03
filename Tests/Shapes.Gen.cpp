@@ -514,20 +514,22 @@ namespace {
 
 TEST_CASE ("[v2] v1 parameters still give v1 bytes", "[v2]")
 {
+	// [r19] (task 5.1) the 17 starters held by name: the airframe templates added since are not v1 shapes
+	// (or are new v1 panels, plates and bodies: their own names), so the goldens are walked, not Starters ()
 	size_t n = 0;
-	for (const char *k : KINDS)
-		for (const auto &s : Starters (k)) {
-			Result r = Gen (k, Starter (k, s.first));
-			std::string text = TextHash (r.mesh.Text ());
-			const Golden *g = nullptr;
-			for (const Golden &x : GOLDEN_V1) if (std::string (x.kind) == k && s.first == x.id) g = &x;
-			INFO ("{ \"" << k << "\", \"" << s.first << "\", \"" << r.hash << "\", \"" << text << "\" },");
-			CHECK (g);
-			if (!g) continue;
-			CHECK (r.hash == g->name);
-			CHECK (text == g->text);
-			n++;
-		}
+	for (const Golden &g : GOLDEN_V1) {
+		bool listed = false;
+		for (const auto &s : Starters (g.kind)) if (s.first == g.id) listed = true;
+		INFO (g.kind << " " << g.id);
+		CHECK (listed);
+		Result r = Gen (g.kind, Starter (g.kind, g.id));
+		std::string text = TextHash (r.mesh.Text ());
+		INFO ("{ \"" << g.kind << "\", \"" << g.id << "\", \"" << r.hash << "\", \"" << text << "\" },");
+		CHECK (r.version == 1);
+		CHECK (r.hash == g.name);
+		CHECK (text == g.text);
+		n++;
+	}
 	CHECK (n == 17);
 	// the starter loft/body by name (the brief's case)
 	Result b = Gen ("loft", Starter ("loft", "body"));
@@ -1113,4 +1115,103 @@ TEST_CASE ("[v2] a lifting body's planform", "[v2]")
 	json q = Starter ("loft", "body");
 	q["liftingBody"] = false;
 	CHECK (Gen ("loft", q).hash == Gen ("loft", Starter ("loft", "body")).hash);
+}
+
+// [r19] (design 19, task 5.1) the airframe templates: the bin's "Airframe" group (Creator/KitShapes.cpp),
+// traced from the stock Delta-glider and Atlantis meshes
+namespace {
+	struct Template { const char *kind, *id, *title; };
+	const Template AIRFRAME[] = {
+		{ "loft", "dg_body", "Fuselage: DG lifting body" }, { "loft", "orbiter_body", "Fuselage: Shuttle orbiter body" },
+		{ "loft", "slim_tube", "Fuselage: slim tube" }, { "loft", "cargo_body", "Fuselage: cargo body" },
+		{ "loft", "dg_nose", "Nose: DG" }, { "loft", "blunt_nose", "Nose: blunt" }, { "loft", "pointed_nose", "Nose: pointed" },
+		{ "loft", "dg_canopy", "Canopy: DG bubble" }, { "loft", "orbiter_canopy", "Canopy: Shuttle windscreen" },
+		{ "loft", "dg_nacelle", "Nacelle: DG engine pod" }, { "loft", "oms_pod", "Nacelle: OMS pod" }, { "loft", "slim_pod", "Nacelle: slim" },
+		{ "panel", "dg_delta", "Wing: DG delta" }, { "panel", "double_delta", "Wing: Shuttle double delta" },
+		{ "panel", "straight", "Wing: straight" }, { "panel", "swept", "Wing: swept" },
+		{ "panel", "fin", "Tail: single fin" }, { "panel", "dg_tipfins", "Tail: DG wingtip fins" }, { "panel", "vtail", "Tail: V-tail" },
+		{ "panel", "canard_delta", "Canard: small delta" }, { "panel", "canard_straight", "Canard: straight" },
+		{ "plate", "body_flap", "Flap: body flap" },
+		{ "revolution", "ext_tank", "External tank" }, { "revolution", "srb", "Solid booster" },
+	};
+	bool Finite3 (const Vec3 &v) { return std::isfinite (v[0]) && std::isfinite (v[1]) && std::isfinite (v[2]); }
+	const Node *NodeOf (const Result &r, const std::string &id) { for (const Node &n : r.nodes) if (n.id == id) return &n; return nullptr; }
+}
+
+TEST_CASE ("[r19] every airframe template generates, hulls convex, finite figures", "[r19]")
+{
+	for (const Template &t : AIRFRAME) {
+		INFO (t.kind << "/" << t.id);
+		std::string title;
+		for (const auto &s : Starters (t.kind)) if (s.first == t.id) title = s.second;
+		CHECK (title == t.title);
+		json p = Starter (t.kind, t.id);
+		REQUIRE (p.is_object ());
+		Result r = Gen (t.kind, p);
+		CheckHulls (r);
+		CHECK (std::isfinite (r.volume));
+		CHECK (r.volume > 0);
+		CHECK (std::isfinite (r.area));
+		CHECK (r.area > 0);
+		CHECK (std::isfinite (r.mass));
+		CHECK (r.mass > 0);
+		CHECK (Finite3 (r.cg));
+		CHECK (Finite3 (r.inertia));
+		CHECK (r.inertia[0] > 0);
+		CHECK (r.inertia[1] > 0);
+		CHECK (r.inertia[2] > 0);
+		for (const Group &g : r.mesh.groups) for (const Vertex &v : g.vtx) { if (!Finite3 (v.p) || !Finite3 (v.n)) FAIL ("a vertex not finite in " << g.label); }
+		// the same bytes again
+		Result again = Gen (t.kind, p);
+		CHECK (again.mesh.Text () == r.mesh.Text ());
+		CHECK (again.hulls == r.hulls);
+		WARN (t.kind << "/" << t.id << ": " << r.hulls.size () << " hulls, " << r.mesh.Triangles () << " triangles, "
+			<< r.volume << " m3, " << r.area << " m2, " << r.mass << " kg");
+		if (std::string (t.kind) == "loft") {
+			// freeform sections (generator version 2), 8 points a half (a whole outline: 14)
+			CHECK (r.version == 2);
+			bool mirror = r.params.value ("mirror", true);
+			for (const json &s : r.params["sections"]) CHECK (s["points"].size () == (mirror ? 8u : 14u));
+		}
+	}
+	// the lifting bodies: a cabin and a top-view planform
+	for (const char *id : { "dg_body", "orbiter_body" }) {
+		INFO (id);
+		Result r = Gen ("loft", Starter ("loft", id));
+		CHECK (r.params.value ("liftingBody", false));
+		REQUIRE (r.body);
+		CHECK (r.body->area > 20);
+		REQUIRE (r.cabin);
+		CHECK ((*r.cabin)[1] > (*r.cabin)[0]);
+	}
+	// the DG nose ends in a 1.3 m ring (a dock fits it); a nacelle's open aft end is sized to an engine node
+	{
+		Result n = Gen ("loft", Starter ("loft", "dg_nose"));
+		const Node *f = NodeOf (n, "fwd");
+		REQUIRE (f);
+		CHECK (f->kind == "stack");
+		CHECK_THAT (f->size, WithinAbs (1.3, 1e-9));
+	}
+	for (const char *id : { "dg_nacelle", "oms_pod", "slim_pod" }) {
+		INFO (id);
+		Result n = Gen ("loft", Starter ("loft", id));
+		CHECK (n.params["aft"]["end"] == "open");
+		const Node *a = NodeOf (n, "aft");
+		REQUIRE (a);
+		bool near = false;
+		for (double d : LADDER) if (std::fabs (a->size - d) < 0.05 * d) near = true;
+		CHECK (near);
+	}
+	// the solid booster: a solid motor inside, its aft end node the nozzle's, the profile ending in a bell flare
+	{
+		Result s = Gen ("revolution", Starter ("revolution", "srb"));
+		REQUIRE (s.solid);
+		CHECK (s.solid->volume > 100);
+		const Node *a = NodeOf (s, "aft");
+		REQUIRE (a);
+		CHECK (a->pos[2] == 0);
+		const json &pts = s.params["points"];
+		REQUIRE (pts.size () >= 3);
+		CHECK (pts[0][0].get<double> () > pts[1][0].get<double> ()); // (the bell: widest at its exit, narrowing to the throat)
+	}
 }

@@ -204,7 +204,9 @@ namespace kit {
 	std::vector<std::string> SymGroup (const vdef::VesselDef &def, const std::string &part);
 	/// [r19] Make a part independent of its symmetry (design 19, 6.4): its sym tag dropped (the others keep
 	/// theirs; copies linked only by where they hang are tagged together), a mirror twin made a plain copy at
-	/// the same place (its source's data, its placement), and a source's mirror twins likewise. False: no part
+	/// the same place (its source's data, its placement), and a source's mirror twins likewise; a shape twin is its
+	/// source's true mirror image (a panel of the other hand; [r19] a loft with a whole outline made anew mirrored, a
+	/// loft's surface nodes mirrored). False: no part
 	bool MakeIndependent (vdef::VesselDef &def, const std::string &part);
 	/// [r19] An edit applied to a part and every copy of its symmetry (each its own call of f; a mirror twin
 	/// follows its source, not called), one edit: f's first failure puts def back and returns false
@@ -213,7 +215,8 @@ namespace kit {
 	/// edits reach all of them, a removal takes only the part unless all are asked for
 	bool InferredSym (const vdef::VesselDef &def, const std::string &part);
 	/// [r19] A part type that defaults to Mirror when placed off the centre plane (|x| > 0.05 m) with Single
-	/// in hand: the wing and tail shapes (panel). [Task 5.1 adds the surface-tagged loft kinds: MirrorType]
+	/// in hand: the wing and tail shapes (panel), and [r19] (task 5.1) the loft types whose templates are all tagged
+	/// "surface" (the Airframe group's canopies and nacelles)
 	bool MirrorType (const Type &t);
 	bool MirrorsByDefault (const Type &t, double x);
 	/// The part whose hulls are nearest a design-frame point ("" none)
@@ -273,6 +276,12 @@ namespace kit {
 	/// The five primitives as part types of the kit "Shapes" (the hangar's catalogue holds them)
 	void AddShapeTypes (Catalogue &cat);
 	bool IsShapeType (const Type &t);
+	/// [r19] The primitive a shape type makes ("loft" ...): the type's id for the five "Shapes" types, the
+	/// type's "shape" for an "Airframe" type (design 19, task 5.1: "fuselage" makes lofts); "" not a shape type
+	std::string ShapeKind (const Type &t);
+	/// [r19] The shape type a part made from a starter offers to start again from: the Airframe type whose sizes hold
+	/// the starter (a template: its part's other templates), else the primitive's "Shapes" type (null: not installed)
+	const Type *StarterType (const Catalogue &cat, const std::string &kind, const std::string &starter);
 	/// A part made by a shape generator (its kit key names a shape)
 	bool IsShapePart (const vdef::VesselDef &def, const std::string &part);
 	/// [4.4] A fairing petal's first petal (the part shaped; the part itself for a first): "" not a petal

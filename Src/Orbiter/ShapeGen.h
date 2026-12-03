@@ -180,7 +180,8 @@ namespace shapegen {
 	/// [v2] The generator version parameters are made as: 2 for a loft with points sections, else 1
 	int VersionOf (const std::string &kind, const json &params);
 
-	/// A primitive's starters (the bin offers them): ids and titles, the first the default
+	/// A primitive's starters (the bin offers them): ids and titles, the first the default; [r19] after the M4a
+	/// starters design 19's airframe templates ("dg_body", "Fuselage: DG lifting body"; the bin's Airframe group)
 	std::vector<std::pair<std::string, std::string>> Starters (const std::string &kind);
 	/// A starter's parameters (null: no such starter)
 	json Starter (const std::string &kind, const std::string &id);

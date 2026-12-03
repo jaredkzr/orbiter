@@ -267,6 +267,39 @@ shapes alone; a shape's hulls count for the fallback `base` touchdown set.
 `Utils/PartKit/shape_check.py` (ctest `Shapes.Check`) holds every starter
 to the validator's mesh checks.
 
+### Airframe templates (design 19, Task 5.1)
+
+Besides the 17 starters (category "Shapes", one type per primitive), the bin's
+**"Airframe"** group offers templates by part: a type of the `Shapes` kit per
+part kind whose sizes are the templates (`shapegen::Starters` / `Starter`,
+ids `<shape>/<id>`; `kit::ShapeKind` gives a type's primitive, `kit::StarterType`
+the type a part's starter came from, for "Start again from"):
+
+| type | part | primitive | templates |
+|---|---|---|---|
+| `fuselage` | Fuselage | loft | `dg_body`, `orbiter_body`, `slim_tube`, `cargo_body` |
+| `nose` | Nose | loft | `dg_nose` (a 1.3 m ring for a dock), `blunt_nose`, `pointed_nose` |
+| `canopy` | Canopy | loft | `dg_canopy`, `orbiter_canopy` |
+| `nacelle` | Nacelle | loft | `dg_nacelle`, `oms_pod`, `slim_pod` (an open aft end sized to an engine) |
+| `wing` | Wing | panel | `dg_delta`, `double_delta`, `straight`, `swept` |
+| `tail` | Tail | panel | `fin`, `dg_tipfins`, `vtail` |
+| `canard` | Canard | panel | `canard_delta`, `canard_straight` |
+| `flap` | Flap | plate | `body_flap` |
+| `et` | External tank | revolution | `ext_tank` (with its inside tank: hydrogen, fill 0.95) |
+| `srb` | Solid booster | revolution | `srb` (a solid motor; the bell flare at its aft node) |
+
+Each size carries `part` (its kind) and, for canopies, nacelles, wings, tails,
+canards and flaps, `"surface": true` (they go on a hull's surface). Lofts use
+freeform sections, 8 points a half (`oms_pod`: a whole outline, its inboard side
+flatter); `dg_body` and `orbiter_body` are `liftingBody` with a `cabin`. The DG
+and Shuttle templates are traced from the stock meshes (impl19-model LOG, Task 5.1).
+Canopies and nacelles take Mirror by default off the centre plane, as wings and
+tails do (`kit::MirrorType`); a twin of a loft with a whole outline, made
+independent, is made anew mirrored. A body of revolution wider than the ladder's
+widest ring (over 2.5 m radius) gets hull points close enough round that its skin
+is within 1 cm of them. `shape_check.py` also wants every starter's bin tile
+(`Parts/Shapes/pictures/<shape>_<id>.jpg`, `shapetiles.py`).
+
 ### Freeform loft sections (design 19; generator version 2)
 
 A loft's sections may instead be **points**: `{at, raise, points: [{x, y,

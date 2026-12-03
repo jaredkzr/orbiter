@@ -1457,6 +1457,7 @@ namespace {
 		k["shape"] = e.value ("shape", json ());
 		k["params"] = e.value ("params", json::object ());
 		if (e.contains ("id") && e["id"].is_string ()) k["starter"] = e["id"]; // [shape-edit] (the starter it began as)
+		if (e.contains ("inside") && e["inside"].is_object ()) k["inside"] = e["inside"]; // [r19] (a template's inside tank: the external tank's)
 		if (!sym.empty ()) k["sym"] = sym;
 		return k;
 	}
@@ -1581,10 +1582,10 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 	json e = cat.Entry (*t, size, look);
 	if (IsShapeType (*t) && !np.params.is_null ()) { // [shapes] (a shape's own parameters)
 		std::string se;
-		e = ShapeEntry (t->id, np.params, &se);
+		e = ShapeEntry (ShapeKind (*t), np.params, &se); // [r19] (an Airframe type: its primitive)
 		if (e.is_null ()) return fail (se);
 	}
-	if (IsShapeType (*t) && t->id == "panel" && at.mode == Attach::SURFACE) { // [shape-edit] a wing on a left side is a left wing
+	if (IsShapeType (*t) && ShapeKind (*t) == "panel" && at.mode == Attach::SURFACE) { // [shape-edit] a wing on a left side is a left wing
 		const Part *hp = def.FindPart (at.parent);
 		Vec3 n = hp ? vdef::PlacementOf (def, *hp).ApplyDir (at.normal) : at.normal;
 		json pp = e.value ("params", json::object ());
@@ -1592,8 +1593,8 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 		if (left != (pp.value ("hand", std::string ()) == "left")) {
 			if (left) pp["hand"] = "left"; else pp.erase ("hand");
 			std::string se;
-			json e2 = ShapeEntry (t->id, pp, &se);
-			if (!e2.is_null ()) e = e2;
+			json e2 = ShapeEntry (ShapeKind (*t), pp, &se);
+			if (!e2.is_null ()) { for (const char *k : { "id", "title", "picture", "part", "surface", "inside" }) if (e.contains (k)) e2[k] = e[k]; e = e2; } // [r19] (its template's tags kept)
 		}
 	}
 	std::string id = np.id;
@@ -2123,7 +2124,7 @@ bool Suggest (const VesselDef &def, const Catalogue &cat, const NewPart &np, Att
 	if (def.parts.empty ()) { at = Attach (); return true; }
 	if (t->surface == "attach") return false;
 	json e = cat.Entry (*t, np.size.empty () ? t->sizes.front ().id : np.size, np.look);
-	if (IsShapeType (*t) && !np.params.is_null ()) e = ShapeEntry (t->id, np.params);
+	if (IsShapeType (*t) && !np.params.is_null ()) e = ShapeEntry (ShapeKind (*t), np.params); // [r19]
 	if (!e.contains ("nodes")) return false;
 	// [flights] the free node and its own node that fit: the same ring size (within 1 cm; else it is held
 	// in hand), and the part the way it is made to stand (its node's direction opposite the free one's
@@ -2238,7 +2239,7 @@ std::string RadialShortfall (const VesselDef &def, const Catalogue &cat, const N
 	const Type *t = cat.Find (np.type);
 	if (!hp || !t) return std::string ();
 	json e = cat.Entry (*t, np.size.empty () ? t->sizes.front ().id : np.size, np.look);
-	if (IsShapeType (*t) && !np.params.is_null ()) e = ShapeEntry (t->id, np.params);
+	if (IsShapeType (*t) && !np.params.is_null ()) e = ShapeEntry (ShapeKind (*t), np.params); // [r19]
 	std::vector<std::string> kinds;
 	if (e.contains ("nodes")) for (const json &n : e["nodes"]) { std::string k = n.is_object () ? Str (n, "kind") : std::string (); kinds.push_back (k.empty () ? "stack" : k); }
 	auto fits = [&](const std::string &k) { for (const std::string &x : kinds) if (NodesFit (x, k)) return true; return false; };
@@ -2378,6 +2379,41 @@ bool MakeIndependent (VesselDef &def, const std::string &part)
 				const Mat3 My{ 1, 0, 0, 0, -1, 0, 0, 0, 1 };
 				R = MM (S, MM (vdef::RotationDeg (sp->rot), My));
 			}
+		} else if (sk.is_object () && Str (sk, "shape") == "loft") {
+			// [r19] (task 5.1) a loft: with its outline mirrored (the default) it is its own mirror image in its frame's
+			// x, and the turn S R S makes the twin; a whole outline ("mirror": false: an OMS pod's) is made anew
+			// mirrored (each section's points' x turned over, their order turned so that it still runs clockwise from
+			// top centre), and the nodes placed on its surface are mirrored too
+			json k2 = sk;
+			k2.erase ("sym");
+			json &pp = k2["params"];
+			bool remake = false;
+			if (pp.is_object () && !pp.value ("mirror", true) && pp.contains ("sections") && pp["sections"].is_array ())
+				for (json &sec : pp["sections"]) {
+					if (!sec.is_object () || !sec.contains ("points") || !sec["points"].is_array () || sec["points"].empty ()) continue;
+					const json pts = sec["points"];
+					json out = json::array ();
+					for (size_t k = 0; k < pts.size (); k++) {
+						json q = pts[k == 0 ? 0 : pts.size () - k];
+						if (q.is_object () && q.contains ("x") && q["x"].is_number ()) q["x"] = -q["x"].get<double> ();
+						out.push_back (q);
+					}
+					sec["points"] = out;
+					remake = true;
+				}
+			if (k2.contains ("nodes") && k2["nodes"].is_array ())
+				for (json &n : k2["nodes"])
+					for (const char *f : { "pos", "normal" })
+						if (n.is_object () && n.contains (f) && n[f].is_array () && n[f].size () == 3 && n[f][0].is_number ()) { n[f][0] = -n[f][0].get<double> (); remake = true; }
+			if (remake) {
+				std::string se;
+				json e2 = ShapeEntryOf (k2, &se);
+				if (!e2.is_null ()) {
+					json v = KitValues (e2);
+					for (const char *f : KIT_FIELDS) { if (v.contains (f)) c[f] = v[f]; else c.erase (f); }
+					c["kit"] = k2;
+				}
+			}
 		}
 		if (!vdef::FromLinear (R, rot, sc)) rot = Vec3{ 0, 0, 0 };
 		c["pos"] = J3 (pos, 1e5);
@@ -2441,7 +2477,16 @@ bool InferredSym (const VesselDef &def, const std::string &part)
 	return SymGroup (def, part).size () > own;
 }
 
-bool MirrorType (const Type &t) { return IsShapeType (t) && t.id == "panel"; } // (Task 5.1: and the surface-tagged loft kinds)
+bool MirrorType (const Type &t)
+{
+	// the wing and tail shapes; [r19] (task 5.1) and the loft kinds whose templates go on a hull's surface (canopies,
+	// nacelles: every size tagged "surface")
+	const std::string k = ShapeKind (t);
+	if (k == "panel") return true;
+	if (k != "loft" || !t.data.contains ("sizes") || !t.data["sizes"].is_array () || t.data["sizes"].empty ()) return false;
+	for (const json &z : t.data["sizes"]) if (!z.is_object () || !z.value ("surface", false)) return false;
+	return true;
+}
 bool MirrorsByDefault (const Type &t, double x) { return MirrorType (t) && std::fabs (x) > 0.05; }
 
 std::string PartAt (const VesselDef &def, const Vec3 &w)
@@ -2577,6 +2622,13 @@ namespace {
 		for (const std::string &f : StrList (t.extra.value ("from", json ()))) {
 			const Part *p = def.FindPart (f);
 			if (p) { json sk = Kit (vdef::DataOf (def, *p)); if (sk.contains ("shape") && sk.value ("params", json::object ()).contains ("solid") && !sk.contains ("inside")) return "solid"; } // [r19] (a shape's solid region)
+			if (p) { // [r19] (task 5.1) a shape's inside tank holds its propellant (the external tank template's hydrogen; was "attitude")
+				json sk = Kit (vdef::DataOf (def, *p));
+				if (sk.contains ("shape") && sk.contains ("inside") && sk["inside"].is_object () && sk["inside"].contains ("tank")) {
+					std::string k = Str (sk["inside"]["tank"], "propellant");
+					return k.empty () ? std::string ("kerosene") : k;
+				}
+			}
 			KitPart kp;
 			if (!p || !KitPartOf (def, cat, *p, kp)) continue;
 			const json &mk = kp.t->data.value ("makes", json ());

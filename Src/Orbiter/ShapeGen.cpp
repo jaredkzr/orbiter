@@ -1673,6 +1673,17 @@ namespace {
 		bool full = cols == n;
 		int step = 1;
 		if (!inner && full) step = HullStep (n);
+		// [r19] (task 5.1) a body wider than the kit's widest ring (a drawn profile out past 2.5 m: the Shuttle's
+		// external tank, a booster's skirt): its hulls' points close enough round that the skin is within 1 cm of
+		// them (at most every vertex). Bodies within the ladder keep their hulls as they were
+		double rmax = 0;
+		for (double rr : o.r) rmax = std::max (rmax, rr);
+		if (!inner && full && rmax > 2.5 + 1e-6)
+			while (step > 1 && rmax * (1 - std::cos (PI * step / n)) > 0.01) {
+				int s = step - 1;
+				while (s > 1 && n % s) s--;
+				step = s;
+			}
 		auto innerR = [&](double z) {
 			if (!inner || inner->z.empty ()) return -1.0;
 			if (z < inner->z.front () - 1e-9 || z > inner->z.back () + 1e-9) return -1.0;
@@ -3044,13 +3055,257 @@ bool Generate (const std::string &kind, const json &params, Result &r, std::stri
 	return true;
 }
 
+// =======================================================================
+// [r19] design 19's airframe templates (task 5.1): parameter sets for the primitives, offered by the bin's
+// "Airframe" group by part (Creator/KitShapes.cpp). Traced from the stock meshes' dimensions
+// (Src/Vessel/DeltaGlider/Meshes/deltaglider.msh; Src/Vessel/Atlantis/Atlantis*/Meshes/Atlantis*.msh):
+// sections cut from them, then simplified to 8 points a half (sharp and part-way sharp points for chines
+// and corners, not more points). The sources of each main dimension: impl19-model/LOG.md, Task 5.1.
+
+namespace {
+	/// a freeform section: its station, raise and points {x, y, sharpness 0 .. 1} (the right half, top centre
+	/// to bottom centre; with "mirror": false the whole outline clockwise from top centre)
+	json PSec (double at, double raise, std::initializer_list<std::array<double, 3>> pts)
+	{
+		json a = json::array ();
+		for (const auto &q : pts) {
+			json p{ { "x", q[0] }, { "y", q[1] } };
+			if (q[2] >= 1) p["sharp"] = true;
+			else if (q[2] > 0) p["sharp"] = q[2];
+			a.push_back (p);
+		}
+		return json{ { "at", at }, { "raise", raise }, { "points", a } };
+	}
+	/// an ellipse's right half (half width rx, half height ry) as 8 points, top centre to bottom centre
+	json ESec (double at, double rx, double ry, double raise = 0)
+	{
+		json a = json::array ();
+		for (int k = 0; k < 8; k++) {
+			double t = PI / 2 - PI * k / 7;
+			a.push_back (json{ { "x", k == 0 || k == 7 ? 0.0 : Rn (rx * std::cos (t), 1e4) }, { "y", Rn (ry * std::sin (t), 1e4) } });
+		}
+		return json{ { "at", at }, { "raise", raise }, { "points", a } };
+	}
+	/// a whole outline (mirror false) scaled about its centre
+	json WSec (double at, double scale, const std::vector<std::array<double, 3>> &pts, double raise = 0)
+	{
+		json a = json::array ();
+		for (const auto &q : pts) {
+			json p{ { "x", Rn (q[0] * scale, 1e4) }, { "y", Rn (q[1] * scale, 1e4) } };
+			if (q[2] >= 1) p["sharp"] = true;
+			else if (q[2] > 0) p["sharp"] = q[2];
+			a.push_back (p);
+		}
+		return json{ { "at", at }, { "raise", raise }, { "points", a } };
+	}
+	json Ends (const json &aft, const json &fwd) { return json{ { "aft", aft }, { "fwd", fwd } }; }
+	json Flat () { return json{ { "end", "flat" } }; }
+	json Open () { return json{ { "end", "open" } }; }
+	json Ring (double fit) { return json{ { "end", "ring" }, { "fit", fit } }; }
+	json Point (double blunt) { return json{ { "end", "point" }, { "blunt", blunt } }; }
+	json Loft (json sections, const json &ends, json skin = json::object ())
+	{
+		json p{ { "sections", std::move (sections) }, { "aft", ends["aft"] }, { "fwd", ends["fwd"] } };
+		if (!skin.empty ()) p["skin"] = std::move (skin);
+		return p;
+	}
+	json Panel (double root, json panels, double thick, json controls, const char *family = "symmetric", json skin = json::object ())
+	{
+		json p{ { "rootChord", root }, { "panels", std::move (panels) }, { "thickness", thick }, { "family", family } };
+		if (!controls.empty ()) p["controls"] = std::move (controls);
+		if (!skin.empty ()) p["skin"] = std::move (skin);
+		return p;
+	}
+	json Pn (double span, double tip, double sweep, double dihedral = 0)
+	{
+		json p{ { "span", span }, { "tipChord", tip }, { "sweep", sweep } };
+		if (dihedral != 0) p["dihedral"] = dihedral;
+		return p;
+	}
+	json Ctl (double from, double to, double chord) { return json::array ({ json{ { "from", from }, { "to", to }, { "chord", chord } } }); }
+
+	// the OMS pod's outline (a whole one: its inboard side, -x, flatter, as the stock pod meets the fuselage), unit scale
+	const std::vector<std::array<double, 3>> OMS = {
+		{ 0, 1.1, 0 }, { 0.55, 1.0, 0 }, { 0.9, 0.7, 0 }, { 1.0, 0.2, 0 }, { 0.95, -0.3, 0 }, { 0.75, -0.75, 0 }, { 0.4, -1.0, 0 },
+		{ 0, -1.08, 0 }, { -0.45, -1.0, 0 }, { -0.75, -0.8, 0.4 }, { -0.85, -0.3, 0 }, { -0.85, 0.2, 0 }, { -0.75, 0.65, 0 }, { -0.45, 0.98, 0 } };
+
+	json Airframe (const std::string &kind, const std::string &id)
+	{
+		if (kind == "loft") {
+			// --- fuselages
+			if (id == "dg_body") {
+				// the DG's fuselage from its aft face (DG z -7.0) to the nose's joint (z 7.0): the cabin hump down to the
+				// wing's upper surface (a crisp edge), the lower body out to the strake's chine (part-way sharp), the belly
+				// deepest under the hover engine (deltaglider.msh cut every 1 m; the wings, fins and inside groups left out)
+				json s = json::array ({
+					PSec (0.0, 0, { { { 0, 0.65, 0 } }, { { 1.0, 0.65, 0 } }, { { 1.55, 0.55, 0 } }, { { 1.8, 0.3, 0 } }, { { 1.85, 0.0, 1 } }, { { 1.85, -0.45, 0.5 } }, { { 1.55, -0.72, 0 } }, { { 0, -0.75, 0 } } }),
+					PSec (2.0, 0, { { { 0, 1.2, 0 } }, { { 1.2, 1.2, 0 } }, { { 1.75, 0.95, 0 } }, { { 2.0, 0.5, 0 } }, { { 2.05, 0.0, 1 } }, { { 2.15, -0.55, 0.5 } }, { { 1.85, -1.0, 0 } }, { { 0, -1.05, 0 } } }),
+					PSec (5.0, 0, { { { 0, 1.8, 0 } }, { { 1.1, 1.78, 0 } }, { { 1.7, 1.45, 0 } }, { { 2.05, 0.8, 0 } }, { { 2.15, 0.05, 1 } }, { { 2.3, -0.55, 0.5 } }, { { 1.75, -1.2, 0 } }, { { 0, -1.38, 0 } } }),
+					PSec (8.0, 0, { { { 0, 2.02, 0 } }, { { 1.0, 2.0, 0 } }, { { 1.6, 1.62, 0 } }, { { 2.05, 1.0, 0 } }, { { 2.15, 0.1, 1 } }, { { 2.3, -0.55, 0.5 } }, { { 1.65, -1.3, 0 } }, { { 0, -1.46, 0 } } }),
+					PSec (11.0, 0, { { { 0, 2.05, 0 } }, { { 0.9, 1.98, 0 } }, { { 1.5, 1.55, 0 } }, { { 1.85, 0.9, 0 } }, { { 2.0, 0.1, 1 } }, { { 2.3, -0.5, 0.5 } }, { { 1.9, -1.0, 0 } }, { { 0, -1.12, 0 } } }),
+					PSec (12.5, 0, { { { 0, 1.9, 0 } }, { { 0.6, 1.82, 0 } }, { { 1.15, 1.4, 0 } }, { { 1.55, 0.8, 0 } }, { { 1.75, 0.05, 1 } }, { { 2.2, -0.45, 0.5 } }, { { 1.65, -0.95, 0 } }, { { 0, -1.12, 0 } } }),
+					PSec (14.0, 0, { { { 0, 1.55, 0 } }, { { 0.45, 1.47, 0 } }, { { 0.92, 1.12, 0 } }, { { 1.28, 0.6, 0 } }, { { 1.42, 0.0, 1 } }, { { 2.0, -0.4, 0.5 } }, { { 1.3, -0.95, 0 } }, { { 0, -1.18, 0 } } }) });
+				json p = Loft (s, Ends (Flat (), Flat ()), json{ { "finish", "skin" }, { "tint", "white" }, { "belly", { { "finish", "tiles" }, { "tint", "grey" }, { "up", 0.6 } } } });
+				p["liftingBody"] = true;
+				p["cabin"] = json{ { "from", 10.6 }, { "to", 14.0 } }; // (DG z 3.6 .. 7.0: the passenger seats to the pilot's)
+				return p;
+			}
+			if (id == "orbiter_body") {
+				// Atlantis's fuselage from its aft bulkhead (Atlantis z -12.0) to behind the nose cap (z 16.0): the payload
+				// bay doors' crown, the door sill (part-way sharp), straight sides, the lower chine and the flat belly; the crew
+				// module's top lower (the windscreen hump is the canopy template) (Atlantis.msh cut every 1 to 2 m)
+				json mid = PSec (4.0, 0, { { { 0, 3.47, 0 } }, { { 1.25, 3.25, 0 } }, { { 2.3, 2.45, 0 } }, { { 2.84, 1.28, 0.6 } }, { { 2.88, -0.6, 0 } }, { { 2.84, -1.9, 0.5 } }, { { 2.0, -2.75, 0 } }, { { 0, -2.85, 0 } } });
+				json mid2 = mid;
+				mid2["at"] = 18.0;
+				mid2["points"][6]["y"] = -2.65, mid2["points"][7]["y"] = -2.75;
+				json s = json::array ({
+					PSec (0.0, 0, { { { 0, 3.5, 0 } }, { { 1.2, 3.35, 0 } }, { { 2.2, 2.7, 0 } }, { { 2.75, 1.5, 0.6 } }, { { 2.8, -0.5, 0 } }, { { 2.75, -1.8, 0.5 } }, { { 1.9, -2.45, 0 } }, { { 0, -2.55, 0 } } }),
+					mid, mid2,
+					PSec (22.0, 0, { { { 0, 3.47, 0 } }, { { 1.25, 3.25, 0 } }, { { 2.3, 2.45, 0 } }, { { 2.84, 1.28, 0.6 } }, { { 2.9, -0.6, 0 } }, { { 2.84, -1.85, 0.5 } }, { { 2.0, -2.55, 0 } }, { { 0, -2.62, 0 } } }),
+					PSec (24.0, 0, { { { 0, 2.6, 0 } }, { { 1.3, 2.5, 0 } }, { { 2.3, 2.1, 0 } }, { { 2.85, 1.3, 0.6 } }, { { 2.9, -0.5, 0 } }, { { 2.8, -1.7, 0.5 } }, { { 1.9, -2.4, 0 } }, { { 0, -2.53, 0 } } }),
+					PSec (28.0, 0, { { { 0, 1.87, 0 } }, { { 1.0, 1.8, 0 } }, { { 1.75, 1.35, 0 } }, { { 2.1, 0.6, 0.3 } }, { { 2.13, -0.6, 0 } }, { { 2.0, -1.7, 0.3 } }, { { 1.3, -2.25, 0 } }, { { 0, -2.34, 0 } } }) });
+				json p = Loft (s, Ends (Flat (), Flat ()), json{ { "finish", "skin" }, { "tint", "white" }, { "belly", { { "finish", "tiles" }, { "tint", "black" }, { "up", 0.5 } } } });
+				p["build"] = "tiles";
+				p["liftingBody"] = true;
+				p["cabin"] = json{ { "from", 24.0 }, { "to", 28.0 } }; // (Atlantis z 12 .. 16: the crew module, under its windows)
+				return p;
+			}
+			if (id == "slim_tube") // a plain round fuselage, 2.0 m, rings at both ends (8 m)
+				return Loft (json::array ({ ESec (0, 1.0, 1.0), ESec (4.0, 1.0, 1.0), ESec (8.0, 1.0, 1.0) }), Ends (Ring (2.0), Ring (2.0)));
+			if (id == "cargo_body") {
+				// a box 4.0 m wide and 3.6 m high, its corners part-way sharp, a little smaller at the front
+				auto box = [](double at, double k) {
+					return PSec (at, 0, { { { 0, 1.8 * k, 0 } }, { { 1.1 * k, 1.8 * k, 0 } }, { { 1.75 * k, 1.72 * k, 0.45 } }, { { 2.0 * k, 1.0 * k, 0 } },
+						{ { 2.0 * k, -0.9 * k, 0 } }, { { 1.75 * k, -1.72 * k, 0.45 } }, { { 1.1 * k, -1.8 * k, 0 } }, { { 0, -1.8 * k, 0 } } });
+				};
+				return Loft (json::array ({ box (0, 1), box (9.0, 1), box (10.5, 0.9) }), Ends (Flat (), Flat ()));
+			}
+			// --- noses
+			if (id == "dg_nose") {
+				// the DG's nose from the fuselage's joint (DG z 7.0, the dg_body's front section) to the dock's ring
+				// (z 10.08, 1.3 m, its centre 0.49 m down: the stock dock's), the strake running out. The ring is on the
+				// part's axis (the kit's rings are), the rest raised 0.49 m: its aft node sits 0.49 m up, so on the
+				// fuselage's node the ring is where the DG's dock is
+				json s = json::array ({
+					PSec (0.0, 0.49, { { { 0, 1.55, 0 } }, { { 0.45, 1.47, 0 } }, { { 0.92, 1.12, 0 } }, { { 1.28, 0.6, 0 } }, { { 1.42, 0.0, 1 } }, { { 2.0, -0.4, 0.5 } }, { { 1.3, -0.95, 0 } }, { { 0, -1.18, 0 } } }),
+					PSec (1.0, 0.49, { { { 0, 0.95, 0 } }, { { 0.45, 0.88, 0 } }, { { 0.85, 0.6, 0 } }, { { 1.1, 0.2, 0 } }, { { 1.12, -0.2, 1 } }, { { 1.5, -0.55, 0.5 } }, { { 0.9, -1.0, 0 } }, { { 0, -1.18, 0 } } }),
+					PSec (2.0, 0.49, { { { 0, 0.5, 0 } }, { { 0.38, 0.45, 0 } }, { { 0.68, 0.27, 0 } }, { { 0.85, 0.0, 0 } }, { { 0.9, -0.3, 0.6 } }, { { 1.0, -0.6, 0.4 } }, { { 0.6, -1.02, 0 } }, { { 0, -1.13, 0 } } }),
+					ESec (3.08, 0.65, 0.65) });
+				return Loft (s, Ends (Flat (), Ring (1.3)));
+			}
+			if (id == "blunt_nose") {
+				// Atlantis's nose from behind its cap (Atlantis z 16.0: the orbiter body's front section) to its tip
+				// (z 20.6, 0.9 m down), blunt
+				json s = json::array ({
+					PSec (0.0, 0, { { { 0, 1.87, 0 } }, { { 1.0, 1.8, 0 } }, { { 1.75, 1.35, 0 } }, { { 2.1, 0.6, 0.3 } }, { { 2.13, -0.6, 0 } }, { { 2.0, -1.7, 0.3 } }, { { 1.3, -2.25, 0 } }, { { 0, -2.34, 0 } } }),
+					PSec (1.5, -0.42, { { { 0, 1.72, 0 } }, { { 0.85, 1.64, 0 } }, { { 1.45, 1.27, 0 } }, { { 1.75, 0.62, 0 } }, { { 1.78, -0.18, 0 } }, { { 1.65, -1.08, 0 } }, { { 1.05, -1.58, 0 } }, { { 0, -1.73, 0 } } }),
+					PSec (3.0, -0.63, { { { 0, 1.22, 0 } }, { { 0.6, 1.15, 0 } }, { { 1.05, 0.88, 0 } }, { { 1.3, 0.38, 0 } }, { { 1.32, -0.07, 0 } }, { { 1.22, -0.67, 0 } }, { { 0.75, -1.09, 0 } }, { { 0, -1.22, 0 } } }),
+					ESec (4.6, 0.1, 0.1, -0.9) });
+				return Loft (s, Ends (Flat (), Point (0.7)), json{ { "finish", "skin" }, { "tint", "white" }, { "belly", { { "finish", "tiles" }, { "tint", "black" }, { "up", 0.5 } } },
+					{ "nose", { { "from", 3.7 }, { "finish", "composite" }, { "tint", "grey" } } } });
+			}
+			if (id == "pointed_nose") // an ogive-like point on a 2.0 m ring
+				return Loft (json::array ({ ESec (0, 1.0, 1.0), ESec (1.6, 0.93, 0.93), ESec (3.0, 0.62, 0.62), ESec (4.2, 0.25, 0.25), ESec (4.8, 0.05, 0.05) }), Ends (Ring (2.0), Point (0.2)));
+			// --- canopies (surface parts: they sit on a fuselage; flat underneath)
+			if (id == "dg_canopy") {
+				// the DG's glazing over its cockpit (DG z 4.2 .. 7.6, 1.6 m wide, 0.6 m proud), a bubble tapering both ways
+				json s = json::array ({
+					PSec (0.0, 0, { { { 0, 0.5, 0 } }, { { 0.3, 0.48, 0 } }, { { 0.55, 0.38, 0 } }, { { 0.7, 0.22, 0 } }, { { 0.77, 0.1, 0 } }, { { 0.78, 0.0, 1 } }, { { 0.4, 0.0, 0 } }, { { 0, 0.0, 0 } } }),
+					PSec (0.7, 0, { { { 0, 0.5, 0 } }, { { 0.3, 0.48, 0 } }, { { 0.55, 0.38, 0 } }, { { 0.7, 0.22, 0 } }, { { 0.77, 0.1, 0 } }, { { 0.78, 0.0, 1 } }, { { 0.4, 0.0, 0 } }, { { 0, 0.0, 0 } } }),
+					PSec (1.9, 0, { { { 0, 0.62, 0 } }, { { 0.38, 0.6, 0 } }, { { 0.65, 0.48, 0 } }, { { 0.78, 0.28, 0 } }, { { 0.8, 0.1, 0 } }, { { 0.8, 0.0, 1 } }, { { 0.4, 0.0, 0 } }, { { 0, 0.0, 0 } } }),
+					PSec (2.9, 0, { { { 0, 0.45, 0 } }, { { 0.3, 0.43, 0 } }, { { 0.5, 0.34, 0 } }, { { 0.62, 0.2, 0 } }, { { 0.65, 0.07, 0 } }, { { 0.65, 0.0, 1 } }, { { 0.33, 0.0, 0 } }, { { 0, 0.0, 0 } } }),
+					PSec (3.5, 0, { { { 0, 0.45, 0 } }, { { 0.3, 0.43, 0 } }, { { 0.5, 0.34, 0 } }, { { 0.62, 0.2, 0 } }, { { 0.65, 0.07, 0 } }, { { 0.65, 0.0, 1 } }, { { 0.33, 0.0, 0 } }, { { 0, 0.0, 0 } } }) });
+				return Loft (s, Ends (Point (0.6), Point (0.5)), json{ { "finish", "composite" }, { "tint", "black" } });
+			}
+			if (id == "orbiter_canopy") {
+				// Atlantis's windscreen hump over the crew module (Atlantis z 11.6 .. 15.8, 3.7 m wide, its top 1.05 m
+				// over the body's), the windows forward
+				json s = json::array ({
+					PSec (0.0, 0, { { { 0, 1.0, 0 } }, { { 0.8, 0.97, 0 } }, { { 1.4, 0.8, 0 } }, { { 1.75, 0.5, 0 } }, { { 1.85, 0.2, 0 } }, { { 1.85, 0.0, 1 } }, { { 1.0, 0.0, 0 } }, { { 0, 0.0, 0 } } }),
+					PSec (1.6, 0, { { { 0, 1.05, 0 } }, { { 0.8, 1.02, 0 } }, { { 1.4, 0.85, 0 } }, { { 1.75, 0.55, 0 } }, { { 1.85, 0.22, 0 } }, { { 1.85, 0.0, 1 } }, { { 1.0, 0.0, 0 } }, { { 0, 0.0, 0 } } }),
+					PSec (3.0, 0, { { { 0, 0.6, 0 } }, { { 0.75, 0.58, 0 } }, { { 1.3, 0.48, 0 } }, { { 1.65, 0.32, 0 } }, { { 1.75, 0.12, 0 } }, { { 1.75, 0.0, 1 } }, { { 0.9, 0.0, 0 } }, { { 0, 0.0, 0 } } }),
+					PSec (4.2, 0, { { { 0, 0.15, 0 } }, { { 0.7, 0.14, 0 } }, { { 1.2, 0.12, 0 } }, { { 1.5, 0.08, 0 } }, { { 1.6, 0.03, 0 } }, { { 1.6, 0.0, 1 } }, { { 0.8, 0.0, 0 } }, { { 0, 0.0, 0 } } }) });
+				return Loft (s, Ends (Flat (), Flat ()), json{ { "finish", "skin" }, { "tint", "white" }, { "nose", { { "from", 2.2 }, { "finish", "composite" }, { "tint", "black" } } } });
+			}
+			// --- nacelles (surface parts: an open aft end sized to an engine node)
+			if (id == "dg_nacelle") // the DG's main engine housing (outer radius 0.73 m at DG z -8.0 .. -7.4), 5.4 m long, open aft for a 1.3 m engine
+				return Loft (json::array ({ ESec (0, 0.65, 0.65), ESec (0.5, 0.73, 0.73), ESec (2.8, 0.75, 0.7), ESec (4.6, 0.55, 0.5), ESec (5.4, 0.1, 0.1) }), Ends (Open (), Point (0.7)));
+			if (id == "oms_pod") {
+				// Atlantis's OMS pod (Atlantis z -6.6 .. -13.0, 2.1 m wide, 2.3 m high), its inboard side flatter: a whole
+				// outline (not its own mirror image), open aft for a 1.3 m engine
+				json p = Loft (json::array ({ WSec (0, 0.65, OMS), WSec (0.6, 0.95, OMS), WSec (2.8, 1.05, OMS), WSec (4.8, 0.8, OMS), WSec (6.0, 0.1, OMS) }), Ends (Open (), Point (0.6)));
+				p["mirror"] = false;
+				return p;
+			}
+			if (id == "slim_pod") // a 1.0 m pod 3.8 m long, open aft for a 0.9 m engine
+				return Loft (json::array ({ ESec (0, 0.45, 0.45), ESec (0.4, 0.5, 0.5), ESec (2.4, 0.5, 0.5), ESec (3.3, 0.32, 0.32), ESec (3.8, 0.05, 0.05) }), Ends (Open (), Point (0.5)));
+		}
+		if (kind == "panel") {
+			// --- wings (root on the hull's side; span along +x, chord along z)
+			if (id == "dg_delta") // the DG's wing from the strake's chine (DG x 2.3: root chord 14.0 m, DG z 7.0 .. -7.0) to its tip (x 8.9), the
+				// leading edge 58 degrees, ailerons DG x 4.2 .. 8.3
+				return Panel (14.0, json::array ({ Pn (6.6, 3.2, 58.3) }), 0.075, Ctl (0.25, 0.92, 0.2), "symmetric",
+					json{ { "finish", "skin" }, { "tint", "white" }, { "lower", { { "finish", "tiles" }, { "tint", "grey" } } } });
+			if (id == "double_delta") { // Atlantis's wing from the fuselage's side (x 2.84: Atlantis z 12.4 .. -11.6): the glove at 80 degrees to
+				// x 4.92, the wing at 45.6 degrees to the tip (x 11.88), 3.5 degrees dihedral, the elevons outboard of the glove
+				json p = Panel (24.0, json::array ({ Pn (2.08, 12.0, 80.0), Pn (6.96, 4.0, 45.6, 3.5) }), 0.06, Ctl (0.24, 0.98, 0.3), "symmetric",
+					json{ { "finish", "skin" }, { "tint", "white" }, { "lower", { { "finish", "tiles" }, { "tint", "black" } } }, { "edge", { { "finish", "composite" }, { "tint", "grey" }, { "chord", 0.06 } } } });
+				p["build"] = "tiles";
+				return p;
+			}
+			if (id == "straight") return Panel (2.2, json::array ({ Pn (5.5, 1.5, 3.0, 4.0) }), 0.12, Ctl (0.55, 0.95, 0.25), "cambered");
+			if (id == "swept") return Panel (4.0, json::array ({ Pn (6.0, 1.4, 38.0, 3.0) }), 0.09, Ctl (0.5, 0.95, 0.25), "cambered");
+			// --- tails (a fin's root on the hull's top: its span up)
+			if (id == "fin") { // Atlantis's fin (root chord Atlantis z -6.7 .. -12.3 at y 3.5, 7.9 m high, the leading edge 45.5 degrees), the rudder
+				json p = Panel (5.6, json::array ({ Pn (7.9, 1.6, 45.5) }), 0.1, Ctl (0.22, 0.92, 0.35));
+				p["build"] = "tiles";
+				return p;
+			}
+			if (id == "dg_tipfins") // a DG wingtip fin (DG z -3.5 .. -7.1 at the tip, 2.6 m over the wing, the leading edge 37 degrees), the rudder:
+				// placed off the centre plane it is a mirrored pair
+				return Panel (3.6, json::array ({ Pn (2.6, 1.8, 37.0) }), 0.08, Ctl (0.05, 0.95, 0.35));
+			if (id == "vtail") // (placed on the hull's side: up at the generator's most dihedral, 30 degrees; a mirrored pair makes the V)
+				return Panel (2.4, json::array ({ Pn (2.6, 1.0, 40.0, 30.0) }), 0.09, Ctl (0.1, 0.9, 0.35));
+			// --- canards
+			if (id == "canard_delta") return Panel (2.2, json::array ({ Pn (1.5, 0.35, 55.0) }), 0.06, Ctl (0.1, 0.95, 0.3));
+			if (id == "canard_straight") return Panel (1.1, json::array ({ Pn (1.8, 0.7, 12.0) }), 0.09, Ctl (0.1, 0.9, 0.3));
+		}
+		if (kind == "plate" && id == "body_flap") // Atlantis's body flap (6.6 m wide, 2.3 m long: Atlantis z -12.1 .. -14.4)
+			return json{ { "size", json::array ({ 6.6, 0.4, 2.3 }) }, { "bevel", 0.05 }, { "build", "tiles" }, { "skin", { { "finish", "tiles" }, { "tint", "black" } } } };
+		if (kind == "revolution") {
+			if (id == "ext_tank") // the Shuttle's external tank (Atlantis_tank.msh: 8.4 m, 46.9 m long; its aft dome 2.6 m deep, its ogive from 37.6 m;
+				// the dome's flat 3.2 m across, so that the body has the generator's 96 sides)
+				return json{ { "profile", "curve" }, { "points", json::array ({ { 1.6, 0 }, { 2.4, 0.2 }, { 3.0, 0.5 }, { 3.5, 0.92 }, { 3.85, 1.37 }, { 4.05, 1.81 },
+					{ 4.15, 2.2 }, { 4.2, 2.6 }, { 4.2, 37.1 }, { 4.12, 37.6 }, { 3.58, 40.6 }, { 2.76, 42.6 }, { 1.83, 44.6 }, { 0.58, 46.6 }, { 0.25, 46.85 }, { 0, 46.95 } }) },
+					{ "along", 64 }, { "skin", { { "finish", "foam" }, { "tint", "orange" } } } };
+			if (id == "srb") // the Shuttle's solid booster (Atlantis_SRB.msh: 3.74 m, 45.25 m long): the nozzle's bell from its 3.7 m exit (the aft
+				// node: the nozzle's) narrowing to 2.6 m, the skirt flaring to 5.1 m, the case, the nose; a solid motor in the case, burning 124 s
+				return json{ { "profile", "curve" }, { "points", json::array ({ { 1.85, 0 }, { 1.62, 0.6 }, { 1.42, 1.2 }, { 1.32, 1.7 }, { 2.55, 1.8 }, { 2.15, 2.8 }, { 1.87, 3.7 },
+					{ 1.87, 40.2 }, { 1.62, 41.8 }, { 1.0, 43.8 }, { 0.55, 44.75 }, { 0.3, 45.1 }, { 0, 45.25 } }) },
+					{ "along", 64 }, { "build", "heavy" }, { "solid", { { "from", 3.75 }, { "to", 40.2 }, { "burn", 124 } } },
+					{ "skin", { { "finish", "skin" }, { "tint", "white" }, { "bands", json::array ({ { { "from", 0 }, { "to", 1.75 }, { "finish", "nozzle" }, { "tint", "natural" } } }) } } } };
+		}
+		return json ();
+	}
+}
+
 std::vector<std::pair<std::string, std::string>> Starters (const std::string &kind)
 {
-	if (kind == "loft") return { { "tube", "Tube, 3.0 m" }, { "tapered", "Tapered tube, 3.0 to 2.0 m" }, { "body", "Flat-bottomed body" }, { "capsule", "Capsule nose, 2.0 m" } };
-	if (kind == "panel") return { { "wing", "Wing" }, { "delta", "Double delta wing" }, { "tail", "Tail fin" }, { "canard", "Canard" } };
-	if (kind == "revolution") return { { "ogive", "Nose cone, 3.0 m" }, { "cone", "Cone, 2.0 m" }, { "adapter", "Adapter, 3.0 to 2.0 m" }, { "dome", "Dome, 2.0 m" } };
+	// (the M4a starters first, then [r19] design 19's airframe templates (task 5.1): the bin's "Airframe" group,
+	// Creator/KitShapes.cpp, groups them by part)
+	if (kind == "loft") return { { "tube", "Tube, 3.0 m" }, { "tapered", "Tapered tube, 3.0 to 2.0 m" }, { "body", "Flat-bottomed body" }, { "capsule", "Capsule nose, 2.0 m" },
+		{ "dg_body", "Fuselage: DG lifting body" }, { "orbiter_body", "Fuselage: Shuttle orbiter body" }, { "slim_tube", "Fuselage: slim tube" }, { "cargo_body", "Fuselage: cargo body" },
+		{ "dg_nose", "Nose: DG" }, { "blunt_nose", "Nose: blunt" }, { "pointed_nose", "Nose: pointed" },
+		{ "dg_canopy", "Canopy: DG bubble" }, { "orbiter_canopy", "Canopy: Shuttle windscreen" },
+		{ "dg_nacelle", "Nacelle: DG engine pod" }, { "oms_pod", "Nacelle: OMS pod" }, { "slim_pod", "Nacelle: slim" } };
+	if (kind == "panel") return { { "wing", "Wing" }, { "delta", "Double delta wing" }, { "tail", "Tail fin" }, { "canard", "Canard" },
+		{ "dg_delta", "Wing: DG delta" }, { "double_delta", "Wing: Shuttle double delta" }, { "straight", "Wing: straight" }, { "swept", "Wing: swept" },
+		{ "fin", "Tail: single fin" }, { "dg_tipfins", "Tail: DG wingtip fins" }, { "vtail", "Tail: V-tail" },
+		{ "canard_delta", "Canard: small delta" }, { "canard_straight", "Canard: straight" } };
+	if (kind == "revolution") return { { "ogive", "Nose cone, 3.0 m" }, { "cone", "Cone, 2.0 m" }, { "adapter", "Adapter, 3.0 to 2.0 m" }, { "dome", "Dome, 2.0 m" },
+		{ "ext_tank", "External tank" }, { "srb", "Solid booster" } };
 	if (kind == "fairing") return { { "f30", "Fairing, 3.0 m" }, { "f20", "Fairing, 2.0 m" } };
-	if (kind == "plate") return { { "deck", "Deck" }, { "beam", "Beam" }, { "pylon", "Pylon" } };
+	if (kind == "plate") return { { "deck", "Deck" }, { "beam", "Beam" }, { "pylon", "Pylon" }, { "body_flap", "Flap: body flap" } };
 	return {};
 }
 
@@ -3091,6 +3346,7 @@ json Starter (const std::string &kind, const std::string &id)
 		if (id == "f30") return json{ { "diameter", 3.0 }, { "cylinder", 4.0 }, { "nose", 4.0 }, { "profile", "ogive" }, { "tip", 0.3 }, { "petals", 2 } };
 		if (id == "f20") return json{ { "diameter", 2.0 }, { "cylinder", 2.5 }, { "nose", 2.8 }, { "profile", "ogive" }, { "tip", 0.2 }, { "petals", 2 } };
 	}
+	if (json a = Airframe (kind, id); !a.is_null ()) return a; // [r19]
 	if (kind == "plate") {
 		if (id == "deck") return json{ { "size", json::array ({ 2.0, 0.1, 2.0 }) }, { "bevel", 0.01 }, { "skin", { { "finish", "metal" }, { "tint", "grey" } } } };
 		if (id == "beam") return json{ { "size", json::array ({ 0.3, 0.3, 3.0 }) }, { "bevel", 0.02 }, { "skin", { { "finish", "metal" }, { "tint", "metal" } } } };

@@ -63,6 +63,51 @@ namespace {
 	json KitOf (const vdef::Part &p) { return p.extra.contains ("kit") && p.extra["kit"].is_object () ? p.extra["kit"] : json (); }
 }
 
+namespace {
+	// [r19] (design 19, task 5.1) the bin's "Airframe" group: a part type per part kind, the templates of a
+	// primitive (shapegen::Starters) its sizes. "surface": the kinds that go on a hull's surface (Task 5.2's
+	// surface attach; canopies and nacelles also take Mirror by default off the centre plane: MirrorType)
+	struct AirframePart { const char *type, *title, *shape; bool surface; std::vector<const char *> templates; };
+	const std::vector<AirframePart> &Airframe ()
+	{
+		static const std::vector<AirframePart> parts = {
+			{ "fuselage", "Fuselage", "loft", false, { "dg_body", "orbiter_body", "slim_tube", "cargo_body" } },
+			{ "nose", "Nose", "loft", false, { "dg_nose", "blunt_nose", "pointed_nose" } },
+			{ "canopy", "Canopy", "loft", true, { "dg_canopy", "orbiter_canopy" } },
+			{ "nacelle", "Nacelle", "loft", true, { "dg_nacelle", "oms_pod", "slim_pod" } },
+			{ "wing", "Wing", "panel", true, { "dg_delta", "double_delta", "straight", "swept" } },
+			{ "tail", "Tail", "panel", true, { "fin", "dg_tipfins", "vtail" } },
+			{ "canard", "Canard", "panel", true, { "canard_delta", "canard_straight" } },
+			{ "flap", "Flap", "plate", true, { "body_flap" } },
+			{ "et", "External tank", "revolution", false, { "ext_tank" } },
+			{ "srb", "Solid booster", "revolution", false, { "srb" } },
+		};
+		return parts;
+	}
+	bool IsTemplate (const std::string &kind, const std::string &id)
+	{
+		for (const AirframePart &a : Airframe ()) if (kind == a.shape) for (const char *t : a.templates) if (id == t) return true;
+		return false;
+	}
+	/// [r19] what a template brings inside besides its form (the kit model's inside tank): the external tank's
+	/// propellant (hydrogen: the kit's hydrolox bulk density), from just above its aft dome to below its nose
+	json TemplateInside (const std::string &kind, const std::string &id)
+	{
+		if (kind == "revolution" && id == "ext_tank")
+			return json{ { "tank", { { "from", 0.5 }, { "to", 44.0 }, { "propellant", "hydrogen" }, { "fill", 0.95 } } } };
+		return json ();
+	}
+	json StarterEntry (const char *kind, const std::string &id, const std::string &title)
+	{
+		json e = ShapeEntry (kind, shapegen::Starter (kind, id));
+		if (e.is_null ()) return e;
+		e["id"] = id;
+		e["title"] = title;
+		e["picture"] = std::string (kind) + "_" + id + ".jpg"; // [shape-edit] (Parts/Shapes/pictures: Utils/PartKit/shapetiles.py)
+		return e;
+	}
+}
+
 void AddShapeTypes (Catalogue &cat)
 {
 	cat.AddKit (SHAPES_KIT, json{ { "kit", SHAPES_KIT }, { "title", "Generated shapes" }, { "version", shapegen::VERSION } });
@@ -77,11 +122,38 @@ void AddShapeTypes (Catalogue &cat)
 		pf["shape"] = kind;
 		json sizes = json::array ();
 		for (const auto &s : shapegen::Starters (kind)) {
-			json e = ShapeEntry (kind, shapegen::Starter (kind, s.first));
+			if (IsTemplate (kind, s.first)) continue; // [r19] (the airframe templates: the Airframe group's, below)
+			json e = StarterEntry (kind, s.first, s.second);
+			if (!e.is_null ()) sizes.push_back (e);
+		}
+		if (sizes.empty ()) continue;
+		pf["sizes"] = sizes;
+		cat.AddType (SHAPES_KIT, pf);
+	}
+	// [r19] the Airframe group: the templates by part, each tagged with its part ("part") and, for the kinds that
+	// go on a hull's surface, "surface": true
+	for (const AirframePart &a : Airframe ()) {
+		json pf = json::object ();
+		pf["type"] = a.type;
+		pf["title"] = a.title;
+		pf["category"] = "Airframe";
+		pf["class"] = "hero";
+		pf["surface"] = (std::string (a.shape) == "panel" || std::string (a.shape) == "plate") ? "attach" : "host";
+		pf["version"] = shapegen::VERSION;
+		pf["shape"] = a.shape;
+		pf["part"] = a.title;
+		json sizes = json::array ();
+		for (const char *id : a.templates) {
+			std::string title;
+			for (const auto &s : shapegen::Starters (a.shape)) if (s.first == id) title = s.second;
+			const std::string prefix = std::string (a.title) + ": ";   // ("Fuselage: DG lifting body": under Fuselage, "DG lifting body")
+			if (title.rfind (prefix, 0) == 0 && title.size () > prefix.size ()) title = title.substr (prefix.size ());
+			json e = StarterEntry (a.shape, id, title);
 			if (e.is_null ()) continue;
-			e["id"] = s.first;
-			e["title"] = s.second;
-			e["picture"] = std::string (kind) + "_" + s.first + ".jpg"; // [shape-edit] (Parts/Shapes/pictures: Utils/PartKit/shapetiles.py)
+			e["part"] = a.title;
+			if (a.surface) e["surface"] = true;
+			json in = TemplateInside (a.shape, id);
+			if (!in.is_null ()) e["inside"] = in;
 			sizes.push_back (e);
 		}
 		if (sizes.empty ()) continue;
@@ -91,6 +163,21 @@ void AddShapeTypes (Catalogue &cat)
 }
 
 bool IsShapeType (const Type &t) { return t.kit == SHAPES_KIT && t.data.contains ("shape"); }
+
+std::string ShapeKind (const Type &t) // [r19]
+{
+	if (!IsShapeType (t)) return std::string ();
+	const json &k = t.data["shape"];
+	return k.is_string () ? k.get<std::string> () : t.id;
+}
+
+const Type *StarterType (const Catalogue &cat, const std::string &kind, const std::string &starter) // [r19]
+{
+	if (!starter.empty ())
+		for (const Type &t : cat.Types ())
+			if (IsShapeType (t) && ShapeKind (t) == kind && t.FindSize (starter)) return &t;
+	return cat.Find (std::string (SHAPES_KIT) + "/" + kind);
+}
 
 bool IsShapePart (const vdef::VesselDef &def, const std::string &part)
 {

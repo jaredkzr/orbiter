@@ -3428,3 +3428,176 @@ TEST_CASE ("[r19] a fairing duplicated and edited keeps the original", "[shapes]
 	REQUIRE (kit::SetShape (e, c, cp[0], fp, &err));
 	CHECK (PetalsAt (e, fa[0]) == 2);
 }
+
+// [r19] (design 19, task 5.1) the airframe templates in the bin's "Airframe" group: a part type per part kind,
+// the templates its sizes, tagged with their kind and (canopy, nacelle, wing, tail, canard, flap) "surface"
+TEST_CASE ("[r19] the Airframe group offers the templates by part", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	struct G { const char *type, *shape, *title; std::vector<std::string> sizes; bool surface; };
+	const G groups[] = {
+		{ "fuselage", "loft", "Fuselage", { "dg_body", "orbiter_body", "slim_tube", "cargo_body" }, false },
+		{ "nose", "loft", "Nose", { "dg_nose", "blunt_nose", "pointed_nose" }, false },
+		{ "canopy", "loft", "Canopy", { "dg_canopy", "orbiter_canopy" }, true },
+		{ "nacelle", "loft", "Nacelle", { "dg_nacelle", "oms_pod", "slim_pod" }, true },
+		{ "wing", "panel", "Wing", { "dg_delta", "double_delta", "straight", "swept" }, true },
+		{ "tail", "panel", "Tail", { "fin", "dg_tipfins", "vtail" }, true },
+		{ "canard", "panel", "Canard", { "canard_delta", "canard_straight" }, true },
+		{ "flap", "plate", "Flap", { "body_flap" }, true },
+		{ "et", "revolution", "External tank", { "ext_tank" }, false },
+		{ "srb", "revolution", "Solid booster", { "srb" }, false },
+	};
+	for (const G &g : groups) {
+		INFO (g.type);
+		const kit::Type *t = c.Find (std::string (kit::SHAPES_KIT) + "/" + g.type);
+		REQUIRE (t);
+		CHECK (kit::IsShapeType (*t));
+		CHECK (kit::ShapeKind (*t) == g.shape);
+		CHECK (t->category == "Airframe");
+		CHECK (t->title == g.title);
+		REQUIRE (t->sizes.size () == g.sizes.size ());
+		for (size_t i = 0; i < g.sizes.size (); i++) {
+			INFO (g.sizes[i]);
+			CHECK (t->sizes[i].id == g.sizes[i]);
+			std::string title;
+			for (const auto &s : shapegen::Starters (g.shape)) if (s.first == g.sizes[i]) title = s.second;
+			CHECK (!title.empty ());
+			CHECK ((t->sizes[i].title == title || std::string (g.title) + ": " + t->sizes[i].title == title)); // (under its part: "DG lifting body")
+			CHECK (t->sizes[i].title.find (':') == std::string::npos);
+			nlohmann::ordered_json e = c.Entry (*t, g.sizes[i]);
+			CHECK (e.value ("shape", std::string ()) == g.shape);
+			CHECK (e.value ("part", std::string ()) == g.title);
+			CHECK (e.value ("surface", false) == g.surface);
+			CHECK (e.value ("picture", std::string ()) == std::string (g.shape) + "_" + g.sizes[i] + ".jpg");
+		}
+	}
+	// the 17 starters stay under Shapes, one type per primitive
+	size_t n = 0;
+	for (const kit::Type &t : c.Types ()) if (t.category == "Shapes") { CHECK (kit::ShapeKind (t) == t.id); n += t.sizes.size (); }
+	CHECK (n == 17);
+	REQUIRE (c.Find ("Shapes/loft"));
+	CHECK (c.Find ("Shapes/loft")->sizes.size () == 4);
+	// a template placed: a shape part that remembers it
+	vdef::VesselDef d;
+	d.className = "AirframeTest";
+	std::string err;
+	kit::Attach root;
+	REQUIRE (kit::AddPart (d, c, { "Shapes/fuselage", "dg_body", "", "" }, root, &err) == "fuselage");
+	const vdef::Part *f = d.FindPart ("fuselage");
+	REQUIRE (f);
+	CHECK (kit::IsShapePart (d, "fuselage"));
+	CHECK (f->extra["kit"]["shape"] == "loft");
+	CHECK (f->extra["kit"]["starter"] == "dg_body");
+	CHECK (f->extra["kit"]["params"].value ("liftingBody", false));
+	CHECK (f->mesh.rfind ("gen/loft-", 0) == 0);
+	// "Start again from" offers its part's templates (a plain starter: its primitive's)
+	REQUIRE (kit::StarterType (c, "loft", "dg_body"));
+	CHECK (kit::StarterType (c, "loft", "dg_body")->Key () == "Shapes/fuselage");
+	CHECK (kit::StarterType (c, "loft", "tube")->Key () == "Shapes/loft");
+	CHECK (kit::StarterType (c, "loft", "")->Key () == "Shapes/loft");
+	CHECK (kit::StarterType (c, "panel", "fin")->Key () == "Shapes/tail");
+	// the external tank comes with its tank inside (hydrogen), the solid booster with its motor
+	vdef::VesselDef s;
+	s.className = "AirframeStack";
+	REQUIRE (kit::AddPart (s, c, { "Shapes/et", "ext_tank", "", "" }, root, &err) == "et");
+	bool lh2 = false;
+	for (const vdef::Tank &tk : s.tanks) if (tk.capacity > 1e5 && kit::TankKind (s, c, tk) == "hydrogen") lh2 = true; // (TankKind: a shape's inside tank holds its propellant)
+	CHECK (lh2);
+	vdef::VesselDef b;
+	b.className = "AirframeBooster";
+	REQUIRE (kit::AddPart (b, c, { "Shapes/srb", "srb", "", "" }, root, &err) == "srb");
+	CHECK (!b.thrusters.empty ());
+	std::vector<vdef::Finding> fd;
+	for (vdef::VesselDef *x : { &d, &s, &b }) {
+		fd.clear ();
+		vdef::Validate (*x, fd);
+		for (auto &q : fd) if (q.level == vdef::Finding::ERROR) FAIL_CHECK (x->className << ": " << vdef::ToString (q));
+	}
+}
+
+// [r19] (task 5.1) Mirror by default: the wing and tail shapes, and the surface-tagged lofts (canopies, nacelles)
+TEST_CASE ("[r19] canopies and nacelles default to Mirror off the centre plane", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	for (const char *ty : { "canopy", "nacelle", "wing", "tail", "canard", "panel" }) {
+		INFO (ty);
+		const kit::Type *t = c.Find (std::string (kit::SHAPES_KIT) + "/" + ty);
+		REQUIRE (t);
+		CHECK (kit::MirrorType (*t));
+		CHECK (kit::MirrorsByDefault (*t, 1.5));
+		CHECK_FALSE (kit::MirrorsByDefault (*t, 0.0));
+	}
+	for (const char *ty : { "fuselage", "nose", "flap", "et", "srb", "loft", "plate", "revolution" }) {
+		INFO (ty);
+		const kit::Type *t = c.Find (std::string (kit::SHAPES_KIT) + "/" + ty);
+		REQUIRE (t);
+		CHECK_FALSE (kit::MirrorType (*t));
+		CHECK_FALSE (kit::MirrorsByDefault (*t, 1.5));
+	}
+}
+
+// [r19] (task 5.1) a loft's mirror twin is its source's true mirror image: placed with Mirror (the twin a
+// reflection), and made independent (a plain copy: an outline that is not its own mirror image made anew
+// mirrored, its nodes too)
+TEST_CASE ("[r19] a loft twin is the mirror image of its source, placed and made independent", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	auto world = [&](const vdef::VesselDef &x, const std::string &id) {
+		std::vector<vdef::Vec3> out;
+		const vdef::Part *p = x.FindPart (id);
+		vdef::Placement pl = vdef::PlacementOf (x, *p);
+		for (const auto &h : vdef::DataOf (x, *p).hulls) for (const vdef::Vec3 &q : h) out.push_back (pl.Apply (q));
+		for (const vdef::Node &nd : vdef::DataOf (x, *p).nodes) out.push_back (pl.Apply (nd.pos));
+		return out;
+	};
+	auto worst = [](const std::vector<vdef::Vec3> &got, const std::vector<vdef::Vec3> &want) {
+		double w = 0;
+		for (const auto &g : got) {
+			double best = 1e30;
+			for (const auto &m : want) best = std::min (best, std::hypot (g[0] - m[0], g[1] - m[1], g[2] - m[2]));
+			w = std::max (w, best);
+		}
+		return w;
+	};
+	for (const char *starter : { "oms_pod", "dg_canopy" }) {
+		INFO (starter);
+		vdef::VesselDef d;
+		d.className = "LoftTwin";
+		std::string err;
+		kit::Attach root;
+		REQUIRE (kit::AddPart (d, c, { "Shapes/fuselage", "orbiter_body", "", "body" }, root, &err) == "body");
+		// the nacelle off the centre plane, turned a little (yawed and rolled), Mirror
+		kit::Attach at;
+		at.mode = kit::Attach::FREE, at.parent = "body", at.pos = vdef::Vec3{ 2.4, 2.6, 1.0 }, at.rot = vdef::Vec3{ 4, 7, 12 };
+		kit::NewPart np;
+		np.type = std::string (kit::SHAPES_KIT) + "/" + (std::string (starter) == "oms_pod" ? "nacelle" : "canopy"), np.size = starter;
+		std::vector<std::string> ids = kit::AddParts (d, c, np, at, 1, true, &err);
+		INFO (err);
+		REQUIRE (ids.size () == 2);
+		const std::string src = ids[0], twin = ids[1];
+		// a node of its own on its surface, off its centre plane (it must follow the mirror image too)
+		REQUIRE (!kit::AddShapeNode (d, c, src, vdef::Vec3{ 0.6, 0.3, 2.0 }, vdef::Vec3{ 1, 0.2, 0 }, &err).empty ());
+		std::vector<vdef::Vec3> mirrored = world (d, src);
+		for (auto &q : mirrored) q[0] = -q[0];
+		REQUIRE (!mirrored.empty ());
+		// placed: the twin is the reflection
+		CHECK (worst (world (d, twin), mirrored) < 1e-3);
+		// made independent: a plain copy, every point still on the source's mirror image (within 1 mm)
+		REQUIRE (kit::MakeIndependent (d, twin));
+		kit::Rewire (d, c);
+		const vdef::Part *t = d.FindPart (twin);
+		REQUIRE (t);
+		CHECK (t->mirrorOf.empty ());
+		CHECK (kit::IsShapePart (d, twin));
+		std::vector<vdef::Vec3> got = world (d, twin);
+		REQUIRE (got.size () == mirrored.size ());
+		CHECK (worst (got, mirrored) < 1e-3);
+		CHECK (worst (mirrored, got) < 1e-3);
+		std::vector<vdef::Finding> f;
+		vdef::Validate (d, f);
+		for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+	}
+}
