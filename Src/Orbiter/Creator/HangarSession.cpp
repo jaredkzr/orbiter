@@ -1013,7 +1013,9 @@ bool ApplyFix (const std::string &fix)
 		q.insert (q.begin (), vdef::json{ { "id", id }, { "label", "Release from the stand" }, { "do", vdef::json{ { "release", "stand" } } } });
 		said = "A first step: Space releases the stand, the next Space runs the rest";
 	} else if (fix == "feed-engines") { // [impl16]
-		int n = kit::FeedEngines (d, kit::Installed ());
+		std::map<std::string, const vdef::VesselDef*> mem; // [r19] (the stack's members: an engine may burn a docked member's tank)
+		for (const auto &p : stages::M ().pieces) if (p.def && &p != &stages::M ().pieces.front ()) mem[p.id] = p.def;
+		int n = kit::FeedEngines (d, kit::Installed (), mem);
 		if (n <= 0) { Status ("No tank beside those engines can hold what they burn: put one of their kind on the same stage", true); return false; }
 		said = std::to_string (n) + " tank" + (n > 1 ? "s" : "") + " now hold what the engines burn";
 	} else if (fix == "write-steps") { // [impl16]

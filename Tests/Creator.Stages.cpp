@@ -346,3 +346,61 @@ TEST_CASE ("Delta-v per stage of a ship of one vessel, one store per tank", "[st
 	CHECK (m.burn.stepT[0] > 0);
 	CHECK_THAT (m.burn.stepT[0], WithinRel (t1, 1e-6));
 }
+
+// [r19] design 19 (task 6.1): a shape holding a solid motor is a booster to the stages, as the kit's solid
+TEST_CASE ("[r19] the stages see it as a solid", "[stages][r19]")
+{
+	// a core and a shaped booster (a revolution with a "solid" region; its store and motor as the kit model
+	// makes them), fixed straight to the core, then on a side decoupler
+	const char *SHIP = R"({ "format": 1, "class": "T", "size": 4,
+	  "parts": [ { "id": "core", "mass": 1000, "inertia": [1, 1, 1] },
+	             { "id": "srb", "parent": "core", "mass": 800, "inertia": [1, 1, 1],
+	               "kit": { "shape": "revolution", "params": { "profile": "cone", "diameter": 1.3, "top": 1.3, "length": 10, "solid": { "from": 0.5, "to": 9.5, "burn": 60 } } } } ],
+	  "tanks": [ { "id": "t", "capacity": 4000 }, { "id": "srb_solid", "capacity": 18000, "from": ["srb"] } ],
+	  "thrusters": [ { "id": "main", "pos": [0, 0, -2], "dir": [0, 0, 1], "thrust": 100000, "isp": 3000, "tank": "t" },
+	                 { "id": "srb_main", "part": "srb", "pos": [0, 0, 0], "dir": [0, 0, 1], "thrust": 700000, "isp": 2600, "tank": "srb_solid", "plume": { "type": "solid" }, "from": "srb" } ],
+	  "groups": { "main": ["main", "srb_main"] } })";
+	vdef::VesselDef d;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::Parse (SHIP, d, f));
+	CHECK (PartKind (d, "srb") == "Booster");
+	CHECK (TankName (d, "srb_solid").find ("(solid)") != std::string::npos);
+	// a booster fixed straight to the core never leaves: said, as for the kit's solid
+	bool stuck = false;
+	for (const Split &s : DecouplerProblems (d)) if (s.part == "srb" && s.text.find ("not to a side decoupler") != std::string::npos) stuck = true;
+	CHECK (stuck);
+	// without the solid region it is a plain shape, not a booster
+	vdef::VesselDef plain = d;
+	for (vdef::Part &p : plain.parts) if (p.id == "srb") p.extra["kit"]["params"].erase ("solid");
+	CHECK (PartKind (plain, "srb") != "Booster");
+}
+
+// [r19] design 19 (task 6.2): an engine burning a docked member's tank ("et/lh2") on paper: the member's tank
+// while it is docked, then its own ("feed")
+TEST_CASE ("[r19] a crossfed engine burns the member's tank on paper", "[stages][r19]")
+{
+	const char *SHIP = R"({ "format": 1, "class": "X", "size": 4,
+	  "parts": [ { "id": "core", "mass": 2000, "inertia": [1, 1, 1] } ],
+	  "tanks": [ { "id": "own", "capacity": 600 } ],
+	  "thrusters": [ { "id": "main", "pos": [0, 0, -2], "dir": [0, 0, 1], "thrust": 180000, "isp": 4400, "tank": "et/lh2", "feed": ["et/lh2", "own"] } ],
+	  "groups": { "main": ["main"] },
+	  "docks": [ { "id": "aft", "pos": [0, 0, -3], "dir": [0, 0, -1], "rot": [0, 1, 0], "joint": true } ],
+	  "stack": { "members": [ { "id": "et", "class": "X/ET" } ], "joints": [ { "id": "sep", "a": "ship:aft", "b": "et:top" } ] },
+	  "sequence": [ { "id": "go", "label": "Ignite", "do": { "ignite": "ship" } },
+	                { "id": "sep", "label": "Drop the tank", "auto": "stack:et.tank:lh2 <= 0", "do": { "separate": "sep" } } ] })";
+	const char *ET = R"({ "format": 1, "class": "X/ET", "size": 6,
+	  "parts": [ { "id": "core", "mass": 3000, "inertia": [1, 1, 1] } ],
+	  "tanks": [ { "id": "lh2", "capacity": 20000 } ],
+	  "docks": [ { "id": "top", "pos": [0, 0, 10], "dir": [0, 0, 1], "rot": [0, 1, 0], "joint": true } ] })";
+	vdef::VesselDef ship, et;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::Parse (SHIP, ship, f));
+	REQUIRE (vdef::Parse (ET, et, f));
+	Model m = Build (ship, { { "et", &et } });
+	const double mdot = 180000.0 / 4400.0;
+	// the tank's member empties first (the step that drops it runs then), then the ship burns its own
+	REQUIRE (m.burn.stepT.size () == 2);
+	CHECK_THAT (m.burn.stepT[1], WithinRel (20000.0 / mdot, 1e-4));
+	const double M0 = 2000 + 600 + 3000 + 20000, M1 = M0 - 20000, M2 = M1 - 3000;
+	CHECK_THAT (m.burn.dvVac, WithinRel (4400.0 * std::log (M0 / M1) + 4400.0 * std::log (M2 / (M2 - 600)), 1e-6));
+}

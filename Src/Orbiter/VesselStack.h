@@ -44,6 +44,7 @@ public:
 		const std::map<std::string, ATTACHMENTHANDLE> *attachments;
 		const std::map<std::string, THGROUP_HANDLE> *userGroups;
 		const std::map<std::string, std::string> *thrusterParts = nullptr; // [impl18] thruster id -> its part (its "part" is cleared once placed)
+		const std::map<std::string, PROPELLANT_HANDLE> *tanks = nullptr;   // [r19] tank id -> handle (a crossfed engine's own tanks)
 	};
 
 	// One for a definition with a stack or a sequence (nullptr: neither).
@@ -52,6 +53,7 @@ public:
 	~VesselStack ();
 
 	void PostCreation ();            // the members made and docked, or found
+	void PreStep (double simdt);     // [r19] a crossfeed's feed tank sized and filled for the coming step
 	void PostStep (double simt, double simdt);
 	void SaveState (FILEHANDLE scn); // STACK, STACK_LIT, STACK_SHIP, STAGE_STEP
 	bool ParseLine (const char *line);
@@ -82,6 +84,12 @@ public:
 	// [impl16] the launch stand: a step releases it ({"release": "stand"}), and it has run
 	bool ReleasesStand () const;
 	bool StandReleased () const;
+
+	// [r19] crossfeed: a thruster whose tank is a docked member's ("<member>/<tank>") burns from a small
+	// feed tank of its own (1 s of its full flow), topped up each step from the member's tank with what it
+	// burnt, while the member is docked and has some; else from the ship's own tanks (its "feed" after
+	// the member's tank). Whether it draws on the member now (also the channel crossfeed:<thruster>)
+	bool CrossfeedActive (const std::string &thrusterId) const;
 
 	// (the core) ignited stages are docked and follow the ship: the
 	// autopilots' authority is the stack's (Vessel::MaxAngularMoment)

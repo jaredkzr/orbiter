@@ -653,6 +653,23 @@ if (ORBITER_TEST_EXE)
 	foreach(f vessel.def s2core.msh payload.msh petal.msh S1/vessel.def S1/s1core.msh B/vessel.def B/booster.msh)
 		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Stacks/StackRocket/${f} ${ORBITER_BINARY_ROOT_DIR}/TestVessels/StackRocket/${f} COPYONLY)
 	endforeach()
+	# [r19] the crossfeed test (Tests/Stacks/Crossfeed: an orbiter burning its docked tank's propellant; the stack
+	# rocket's meshes): burned, separated, the tank deleted mid-burn, the dock broken by impact, saved and loaded
+	foreach(f vessel.def ET/vessel.def)
+		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Stacks/Crossfeed/${f} ${ORBITER_BINARY_ROOT_DIR}/TestVessels/Crossfeed/${f} COPYONLY)
+	endforeach()
+	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Stacks/StackRocket/s2core.msh ${ORBITER_BINARY_ROOT_DIR}/TestVessels/Crossfeed/s2core.msh COPYONLY)
+	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Stacks/StackRocket/S1/s1core.msh ${ORBITER_BINARY_ROOT_DIR}/TestVessels/Crossfeed/ET/s1core.msh COPYONLY)
+	set_tests_properties(Scenario.CrossfeedTest PROPERTIES TIMEOUT 120 FIXTURES_SETUP CrossfeedRoundtrip ENVIRONMENT "ORBITER_NO_SCATTER=1")
+	set_tests_properties(Scenario.CrossfeedDeleteTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_NO_SCATTER=1")
+	set_tests_properties(Scenario.CrossfeedWarpTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_NO_SCATTER=1")
+	set_tests_properties(Scenario.CrossfeedImpactTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_NO_SCATTER=1;ORBITER_DAMAGE=1")
+	add_test(
+		NAME "Scenario.CrossfeedLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/CrossfeedRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.CrossfeedLoadTest PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED CrossfeedRoundtrip ENVIRONMENT "ORBITER_NO_SCATTER=1;ORBITER_DAMAGE=0")
 	set_tests_properties(Scenario.StackFlightTest PROPERTIES TIMEOUT 600 FIXTURES_SETUP StackFlightRoundtrip ENVIRONMENT "ORBITER_NO_SCATTER=1")
 	add_test(
 		NAME "Scenario.StackFlightLoadTest"

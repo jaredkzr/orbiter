@@ -190,7 +190,7 @@ Behaviour::Ref Behaviour::Resolve (const std::string &name) const
 	};
 	for (const auto &f : flight) if (name == f.n) { r.kind = f.k; return r; }
 	if (name == "rcsmode") { r.kind = Ref::RCSMODE; return r; } // [panels]
-	if (name == "stage:step" || name.compare(0, 6, "stack:") == 0) { // [stacks] (VesselStack.cpp's)
+	if (name == "stage:step" || name.compare(0, 6, "stack:") == 0 || name.compare(0, 10, "crossfeed:") == 0) { // [stacks] (VesselStack.cpp's) [r19] crossfeed:<thruster>
 		r.kind = Ref::STACK;
 		r.i = (int)(std::find(stackNames.begin(), stackNames.end(), name) - stackNames.begin());
 		if (r.i == (int)stackNames.size()) stackNames.push_back(name);

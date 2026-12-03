@@ -142,6 +142,7 @@ public:
 		UpdatePartDrag(); // [aero]
 		UpdateFeeds(); // [impl13]
 		UpdateDefaultTank(); // [impl18]
+		if (stack) stack->PreStep(simdt); // [r19] (a crossfeed's feed tank filled for the coming step)
 		if (logic) logic->PreStep(simt, simdt, mjd);
 	}
 	int clbkNavProcess (int mode) override { return logic ? logic->NavProcess(mode) : mode; }
@@ -331,7 +332,7 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 
 	// ---- thrusters, their flames and streams
 	for (const Thruster &t : def.thrusters) {
-		PROPELLANT_HANDLE ph = t.tank.empty() ? NULL : tankH[t.tank];
+		PROPELLANT_HANDLE ph = t.tank.empty() || !tankH.count(t.tank) ? NULL : tankH[t.tank]; // [r19] (a docked member's tank "<member>/<tank>": the stack feeds it)
 		THRUSTER_HANDLE th = t.ispRef
 			? CreateThruster(P(t.pos), Unit(t.dir), t.thrust, ph, t.isp, *t.ispRef, t.pRef)
 			: CreateThruster(P(t.pos), Unit(t.dir), t.thrust, ph, t.isp);
@@ -339,7 +340,8 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 		if (t.minLevel > 0) minLevel.push_back({ th, t.minLevel }); // [m2a]
 		{ // [impl13] "feed": the tanks it draws from in turn (the first not empty, nor gone)
 			auto f = t.extra.find("feed");
-			if (f != t.extra.end() && f->is_array() && f->size() > 1) {
+			std::string xm, xt; // [r19] (a crossfed engine's feed is the stack's: VesselStack)
+			if (f != t.extra.end() && f->is_array() && f->size() > 1 && !vdef::SplitMemberTank(t.tank, xm, xt)) {
 				std::vector<PROPELLANT_HANDLE> l;
 				for (const auto &x : *f) if (x.is_string() && tankH.count(x.get<std::string>())) l.push_back(tankH[x.get<std::string>()]);
 				if (l.size() > 1) feeds.push_back({ th, l });
@@ -547,7 +549,7 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	}
 
 	// ---- [stacks] the stack and the sequence (VesselStack.cpp)
-	stack.reset(VesselStack::Create(this, def, {&thrusterH, &dockH, &attachH, &userGroupH, &owners.thrusters})); // ([impl18] which part each thruster is on)
+	stack.reset(VesselStack::Create(this, def, {&thrusterH, &dockH, &attachH, &userGroupH, &owners.thrusters, &tankH})); // ([impl18] which part each thruster is on) [r19] (the tanks: a crossfed engine's own)
 	if (stack) {
 		behaviour->stackChannel = [this](const std::string &n, double &x) { return stack->Channel(n, x); };
 		behaviour->stackSetChannel = [this](const std::string &n, double x) { return stack->SetChannel(n, x); };

@@ -16,7 +16,6 @@ namespace calc {
 namespace {
 	using vdef::json;
 	constexpr double G0 = 9.80665;
-	constexpr double SOLID_FILL = 0.9, SOLID_DENSITY = 1750.0;  // a solid's propellant: volume x 0.9 x 1750
 	constexpr double FILL = 0.95;                               // a part type's tank fill when it gives none
 	constexpr double SHAPE_FILL = 0.85;                         // a shape's inside tank: its own default, at every level (KitShapes)
 
@@ -79,16 +78,34 @@ namespace {
 		for (vdef::Thruster &t : def.thrusters) if (t.extra.value ("from", json ()) == part) out.push_back (&t);
 		return out;
 	}
-	/// a family's reference size: of all the kit's sizes of that family's engines, the kit thrust nearest the profile's
+	/// a type's thruster group (makes.thruster.group; "" when not given)
+	std::string GroupOf (const kit::Type &t)
+	{
+		const json mk = t.data.value ("makes", json::object ());
+		return mk.contains ("thruster") && mk["thruster"].is_object () ? mk["thruster"].value ("group", std::string ()) : std::string ();
+	}
+	/// a family's reference size: of all the kit's sizes of that family's main engines, the kit thrust nearest the
+	/// profile's ([r19] task 7.1: hover and retro engines scale by it but are not candidates)
 	double RefThrust (const kit::Catalogue &cat, const std::string &family, double profile)
 	{
 		double best = 0, bd = 1e300;
 		for (const kit::Type &t : cat.Types ()) {
-			if (t.family != family) continue;
-			for (const kit::Size &s : t.sizes) {
-				double th = Num (cat.Entry (t, s.id), "thrust");
-				if (th > 0 && std::fabs (th - profile) < bd) bd = std::fabs (th - profile), best = th;
+			const json mk = t.data.value ("makes", json::object ());
+			if (mk.contains ("thruster") && mk["thruster"].is_object ()) {
+				std::string g = mk["thruster"].value ("group", std::string ());
+				if (!g.empty () && g != "main") continue;
 			}
+			// [r19] (task 7.1) every look's entry: a type may give its family per look
+			std::vector<std::string> looks;
+			for (const auto &l : t.looks) looks.push_back (l.first);
+			if (looks.empty ()) looks.push_back (std::string ());
+			for (const kit::Size &s : t.sizes)
+				for (const std::string &l : looks) {
+					json e = cat.Entry (t, s.id, l);
+					if (tech::FamilyName (t, e) != family) continue;
+					double th = Num (e, "thrust");
+					if (th > 0 && std::fabs (th - profile) < bd) bd = std::fabs (th - profile), best = th;
+				}
 		}
 		return best;
 	}
@@ -136,11 +153,22 @@ namespace {
 
 		// engines: the profile family's thrust, scaled by the kit's ratio to the family's reference size
 		for (KP &kp : kps) {
-			const std::string &f = kp.t->family;
+			const std::string f = tech::FamilyName (*kp.t, kp.e);   // [r19] (task 7.1) a family per look
 			if (f.empty () || f == "solid" || !prof) continue;
 			const json fams = prof->value ("families", json::object ());
 			double Tp = fams.contains (f) ? Num (fams[f], "thrust") : 0;
-			double ref = Tp > 0 ? RefThrust (cat, f, Tp) : 0;
+			double ref = 0;
+			// [r19] (task 7.1 fix 1) a hover or retro engine: the profile's thrust for its group, scaled by the kit's
+			// ratio to the type's own size m (else its first size); the family's rule when the profile has none
+			const std::string grp = GroupOf (*kp.t);
+			const json grps = prof->value ("groups", json::object ());
+			if (!grp.empty () && grp != "main" && grps.contains (grp) && Num (grps[grp], "thrust") > 0) {
+				Tp = Num (grps[grp], "thrust");
+				const kit::Size *zm = kp.t->FindSize ("m");
+				if (!zm) zm = &kp.t->sizes.front ();
+				ref = Num (cat.Entry (*kp.t, zm->id, Str (kp.k, "look")), "thrust");
+			}
+			else ref = Tp > 0 ? RefThrust (cat, f, Tp) : 0;
 			if (ref <= 0) continue;
 			std::vector<double> kt = KitThrusts (kp.e);
 			std::vector<vdef::Thruster *> th = MadeBy (def, kp.p->id);
@@ -158,13 +186,22 @@ namespace {
 				for (vdef::Part &q : def.parts) if (q.id == f) p = &q;
 				if (!p) continue;
 				json k = KitKey (vdef::DataOf (def, *p));
+				if (k.contains ("shape") && k.value ("params", json::object ()).contains ("solid")) { // [r19] (task 6.1) a solid region
+					// (a shape with a tank as well - refused by the editor, but a file may say so: its stores cannot be
+					// told apart here, so not calculated: the kit model's numbers stand)
+					if (k.contains ("inside")) continue;
+					const json &sr = k["params"]["solid"];
+					cap += SolidPropellant (kit::ShapeVolumeBetween (Str (k, "shape"), k["params"], Num (sr, "from"), Num (sr, "to")));
+					any = true;
+					continue;
+				}
 				if (k.contains ("shape")) { // a shape's inside tank
 					if (!k.contains ("inside") || !k["inside"].contains ("tank")) continue;
 					const json &it = k["inside"]["tank"];
 					std::string kind = Str (it, "propellant");
 					if (kind.empty ()) kind = "kerosene";
 					double vol = kit::ShapeVolumeBetween (Str (k, "shape"), k.value ("params", json::object ()), Num (it, "from"), Num (it, "to"));
-					cap += kind == "solid" ? vol * SOLID_FILL * SOLID_DENSITY : vol * Num (it, "fill", SHAPE_FILL) * tech::Density (lvl, cat, "Stock", kind);
+					cap += kind == "solid" ? SolidPropellant (vol) : vol * Num (it, "fill", SHAPE_FILL) * tech::Density (lvl, cat, "Stock", kind);
 					any = true;
 					continue;
 				}
@@ -175,14 +212,14 @@ namespace {
 				if (!mk.contains ("tank") || vol <= 0) continue;
 				std::string kind = kit::TankKind (def, cat, tk);
 				if (kind.empty () || kind == "attitude") continue;
-				cap += kind == "solid" ? vol * SOLID_FILL * SOLID_DENSITY : vol * Num (mk["tank"], "fill", FILL) * tech::Density (lvl, cat, kp.t->kit, kind);
+				cap += kind == "solid" ? SolidPropellant (vol) : vol * Num (mk["tank"], "fill", FILL) * tech::Density (lvl, cat, kp.t->kit, kind);
 				any = true;
 			}
 			if (any) put ("tanks/" + tk.id, "capacity", std::round (cap), Pinned (tk.extra, "capacity"), tk.capacity);   // (to the kg, as the kit model rounds a store)
 		}
 		// solids: propellant x Isp (vacuum) / burn time
 		for (KP &kp : kps) {
-			if (kp.t->family != "solid") continue;
+			if (tech::FamilyName (*kp.t, kp.e) != "solid") continue;
 			double burn = Num (kp.e, "burn");
 			if (burn <= 0) for (const kit::Size &s : kp.t->sizes) if (s.id == Str (kp.k, "size")) burn = s.burn;
 			double isp = Num (tech::Family (lvl, cat, *kp.t, kp.e), "ispVac");
@@ -195,11 +232,25 @@ namespace {
 			int nMain = 0;
 			for (size_t i = 0; i < th.size () && i < kt.size (); i++) if (kt[i] > 0) nMain++;
 			for (size_t i = 0; i < th.size () && i < kt.size (); i++)
-				if (kt[i] > 0) put ("thrusters/" + th[i]->id, "thrust", Rn (prop * isp * G0 / burn / nMain, 1), Pinned (th[i]->extra, "thrust"), th[i]->thrust);
+				if (kt[i] > 0) put ("thrusters/" + th[i]->id, "thrust", Rn (SolidThrust (prop, isp * G0, burn) / nMain, 1), Pinned (th[i]->extra, "thrust"), th[i]->thrust);
+		}
+		// [r19] (task 6.1) a shape's solid region: the same rule (its thruster made by the kit model; burn from its parameters)
+		for (vdef::Part &p : def.parts) {
+			if (!p.mirrorOf.empty ()) continue;
+			json k = KitKey (p);
+			const json pr = k.value ("params", json::object ());
+			if (!k.contains ("shape") || !pr.contains ("solid") || k.contains ("inside")) continue;   // (with a tank too: see above)
+			double burn = Num (pr["solid"], "burn");
+			double isp = Num (tech::FamilyOf (lvl, cat, "Stock", "solid"), "ispVac");
+			double prop = 0;
+			for (const vdef::Tank &tk : def.tanks)
+				for (const std::string &f : List (tk.extra.value ("from", json ()))) if (f == p.id) prop += tk.capacity;
+			if (burn <= 0 || isp <= 0 || prop <= 0) continue;
+			for (vdef::Thruster *t : MadeBy (def, p.id)) put ("thrusters/" + t->id, "thrust", Rn (SolidThrust (prop, isp * G0, burn), 1), Pinned (t->extra, "thrust"), t->thrust);
 		}
 		// engines' mass: thrust / (twr x g0)
 		for (KP &kp : kps) {
-			if (kp.t->family.empty () || !kp.p->mirrorOf.empty ()) continue;
+			if (tech::FamilyName (*kp.t, kp.e).empty () || !kp.p->mirrorOf.empty ()) continue;
 			double twr = Num (tech::Family (lvl, cat, *kp.t, kp.e), "twr");
 			if (twr <= 0) continue;
 			std::vector<double> kt = KitThrusts (kp.e);

@@ -86,6 +86,81 @@ struct VesselStack::Impl {
 	}
 	TankSpec *cmdTank = nullptr;
 
+	// [r19] crossfeed (VesselStack.h): a thruster burning a docked member's tank
+	struct Crossfeed {
+		std::string thruster, member, tank;     // the member's tank, by id (found again every step)
+		THRUSTER_HANDLE th = nullptr;
+		PROPELLANT_HANDLE feed = nullptr;       // its own feed tank: 1 s of its full flow
+		std::vector<PROPELLANT_HANDLE> own;     // the ship's own tanks it burns without the member (its "feed" after it), in turn
+		double flow = 0.0;                      // its full flow [kg/s]
+		bool active = false;
+	};
+	std::vector<Crossfeed> crossfeeds;
+	// the member's tank of a crossfeed now (nullptr: the member gone, not docked, or no such tank)
+	PROPELLANT_HANDLE Source (const Crossfeed &c, VESSEL *&mv)
+	{
+		mv = nullptr;
+		MemberRt *m = Find(c.member);
+		if (!m || !m->docked || !Core(m->h) || !IsClass(m->h, m->def->cls)) return nullptr;
+		const VesselDef *md = generic_vessel::DefOf(m->h);
+		mv = oapiGetVesselInterface(m->h);
+		if (!md || !mv) return nullptr;
+		for (size_t i = 0; i < md->tanks.size(); i++)
+			if (md->tanks[i].id == c.tank) return mv->GetPropellantHandleByIndex((DWORD)i);
+		return nullptr;
+	}
+	// before a step of simdt: the feed tank sized to hold all the thruster can burn in it (1 s of its full
+	// flow, more in a longer step: time acceleration) and filled from the member's tank; any more than that
+	// in it (a shorter step again) goes back to the member. Every kilogram moved comes out of the other
+	void FillFeeds (double simdt)
+	{
+		for (auto &c : crossfeeds) {
+			VESSEL *mv = nullptr;
+			PROPELLANT_HANDLE src = Source(c, mv);
+			if (!src) continue;
+			const double cap = c.flow * std::max(1.0, 1.05 * simdt);
+			double cur = v->GetPropellantMass(c.feed), have = mv->GetPropellantMass(src);
+			if (cur > cap) { // (back to the member, as much as it takes)
+				const double back = std::min(cur - cap, std::max(0.0, mv->GetPropellantMaxMass(src) - have));
+				if (back > 0.0) { mv->SetPropellantMass(src, have + back); have += back; v->SetPropellantMass(c.feed, cur - back); cur -= back; }
+			}
+			if (std::fabs(v->GetPropellantMaxMass(c.feed) - std::max(cap, cur)) > 1e-9) v->SetPropellantMaxMass(c.feed, std::max(cap, cur));
+			const double move = std::min(std::max(0.0, cap - cur), have);
+			if (move > 0.0) {
+				mv->SetPropellantMass(src, have - move);
+				v->SetPropellantMass(c.feed, cur + move);
+			}
+			if (have > 0.0 || cur > 0.0) { c.active = true; if (v->GetThrusterResource(c.th) != c.feed) v->SetThrusterResource(c.th, c.feed); }
+		}
+	}
+	// each step: the member's tank found again through the member (by its handle checked against the
+	// simulation's vessels, docked to the ship, and of its class: never a cached pointer alone); while it is
+	// docked and holds some, what the feed tank burnt is moved into it from there and the thruster burns
+	// it; else the thruster burns the ship's own tanks
+	void Crossfeeds ()
+	{
+		for (auto &c : crossfeeds) {
+			VESSEL *mv = nullptr;
+			PROPELLANT_HANDLE src = Source(c, mv);
+			const double have = src ? mv->GetPropellantMass(src) : 0.0;
+			c.active = src && have > 0.0;
+			if (c.active) {
+				const double cap = v->GetPropellantMaxMass(c.feed), cur = v->GetPropellantMass(c.feed);
+				const double move = std::min(std::max(0.0, cap - cur), have);
+				if (move > 0.0) {
+					mv->SetPropellantMass(src, have - move);
+					v->SetPropellantMass(c.feed, cur + move);
+				}
+				if (v->GetThrusterResource(c.th) != c.feed) v->SetThrusterResource(c.th, c.feed);
+			} else {
+				PROPELLANT_HANDLE o = nullptr;
+				for (PROPELLANT_HANDLE x : c.own) if (v->GetPropellantMass(x) > 0.0) { o = x; break; }
+				if (!o && !c.own.empty()) o = c.own.front();
+				if (v->GetThrusterResource(c.th) != o) v->SetThrusterResource(c.th, o);
+			}
+		}
+	}
+
 	// the sequence
 	int next = 0;                    // the step due (steps.size(): done)
 	int running = -1;                // a step whose effects are under way (a wait)
@@ -142,7 +217,7 @@ struct VesselStack::Impl {
 	// The members: found through the joints' docks, else by name
 	void Locate ()
 	{
-		for (auto &m : members) if (m.h && !Core(m.h)) { m.h = nullptr; m.ignited = false; }
+		for (auto &m : members) if (m.h && (!Core(m.h) || !IsClass(m.h, m.def->cls))) { m.h = nullptr; m.ignited = false; } // [r19] (and of its class: a handle reused by another vessel is not it)
 		for (bool more = true; more; ) {
 			more = false;
 			for (const auto &j : stack.joints) {
@@ -749,9 +824,38 @@ VesselStack *VesselStack::Create (VESSEL4 *ship, const VesselDef &def, const Han
 			d.cmd[g] = (ThrustSpec*)ship->CreateThruster(_V(0, 0, 0), _V(0, 0, 1), 0.0, (PROPELLANT_HANDLE)d.cmdTank,
 				d.own[g].empty() ? 3000.0 : d.own[g][0]->isp0);
 	}
+	// [r19] crossfeed: each thruster burning a member's tank gets a feed tank of its own (1 s of its full flow,
+	// empty: filled from the member once it is found), its own tanks to fall back on
+	for (const auto &t : def.thrusters) {
+		std::string mem, tid;
+		if (!vdef::SplitMemberTank(t.tank, mem, tid)) continue;
+		auto th = h.thrusters->find(t.id);
+		if (!d.Find(mem)) { LOGOUT_WARN("Vessel class %s: thruster %s: no member \"%s\" in the stack: no crossfeed", def.className.c_str(), t.id.c_str(), mem.c_str()); continue; }
+		if (th == h.thrusters->end() || !th->second) continue;
+		Impl::Crossfeed c;
+		c.thruster = t.id, c.member = mem, c.tank = tid, c.th = th->second;
+		const double flow = t.thrust / (t.isp > 0 ? t.isp : 5e4);
+		c.flow = flow;
+		c.feed = ship->CreatePropellantResource(std::max(flow * 1.0, 1e-6), 0.0);
+		auto f = t.extra.find("feed");
+		if (f != t.extra.end() && f->is_array() && h.tanks)
+			for (const auto &x : *f) {
+				if (!x.is_string()) continue;
+				auto k = h.tanks->find(x.get<std::string>());
+				if (k != h.tanks->end() && k->second) c.own.push_back(k->second);
+			}
+		ship->SetThrusterResource(c.th, c.feed);
+		d.crossfeeds.push_back(c);
+	}
 	d.Compose(false);
 	s->stack_rt = vs;
 	return vs;
+}
+
+bool VesselStack::CrossfeedActive (const std::string &thrusterId) const
+{
+	for (const auto &c : d->crossfeeds) if (c.thruster == thrusterId) return c.active;
+	return false;
 }
 
 void VesselStack::PostCreation ()
@@ -764,15 +868,22 @@ void VesselStack::PostCreation ()
 		x.stackMade = true;
 	}
 	x.Compose(false);
+	x.Crossfeeds(); // [r19] (the feed tanks filled, or the own tanks taken, before the first step)
 	// (the commands as saved: the throttle the stages follow)
 	for (int g = 0; g < 3; g++)
 		if (x.loadedCmd[g] >= 0.0) for (ThrustSpec *t : x.cur[g]) x.Ship()->SetThrusterLevel(t, x.loadedCmd[g]);
+}
+
+void VesselStack::PreStep (double simdt)
+{
+	if (!d->crossfeeds.empty()) d->FillFeeds(simdt); // [r19]
 }
 
 void VesselStack::PostStep (double simt, double simdt)
 {
 	Impl &x = *d;
 	if (!x.stack.members.empty()) x.Locate();
+	x.Crossfeeds(); // [r19] (propellant flows also in a recording played back: the burn is the physics')
 	if (x.Ship()->InPlayback()) return; // (a recording plays: its own events stage it)
 	x.NoteLevels(); // [impl18]
 	x.Compose(false);
@@ -804,6 +915,10 @@ void VesselStack::SaveState (FILEHANDLE scn)
 		std::string l = "  STACK_HELD";
 		for (const auto &t : x.held) l += " " + t;
 		oapiWriteLine(scn, (char*)l.c_str());
+	}
+	for (const auto &c : x.crossfeeds) { // [r19] what a crossfed engine's feed tank holds (the rest is the member's)
+		snprintf(line, sizeof(line), "  STACK_FEED %s %.6g", c.thruster.c_str(), x.v->GetPropellantMass(c.feed));
+		oapiWriteLine(scn, line);
 	}
 	if (!x.steps.empty()) {
 		if (x.running >= 0) snprintf(line, sizeof(line), "  STAGE_STEP %s %d %.4f", x.steps[x.running].id.c_str(), (int)x.runEffect, x.waitLeft);
@@ -837,6 +952,17 @@ bool VesselStack::ParseLine (const char *line)
 			rest += n;
 			if (x.engines.count(id)) x.held.insert(id);
 		}
+		return true;
+	}
+	if (!strcmp(key, "STACK_FEED")) { // [r19]
+		char id[128] = "";
+		double m = 0.0;
+		if (sscanf(rest, " %127s %lf", id, &m) == 2)
+			for (auto &c : x.crossfeeds) if (c.thruster == id) {
+				m = std::max(0.0, m);
+				if (m > x.v->GetPropellantMaxMass(c.feed)) x.v->SetPropellantMaxMass(c.feed, m); // (saved at time acceleration: more than 1 s of flow)
+				x.v->SetPropellantMass(c.feed, m);
+			}
 		return true;
 	}
 	if (!strcmp(key, "STACK_SHIP")) {
@@ -919,6 +1045,10 @@ bool VesselStack::Channel (const std::string &name, double &val) const
 {
 	const Impl &x = *d;
 	if (name == "stage:step") { val = x.next; return !x.steps.empty(); }
+	if (name.compare(0, 10, "crossfeed:") == 0) { // [r19]
+		for (const auto &c : x.crossfeeds) if (c.thruster == name.substr(10)) { val = c.active ? 1.0 : 0.0; return true; }
+		return false;
+	}
 	if (name.compare(0, 6, "stack:") != 0) return false;
 	size_t dot = name.find('.', 6);
 	if (dot == std::string::npos) return false;

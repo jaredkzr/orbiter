@@ -1096,6 +1096,38 @@ action with a `stage` effect takes over (its own key). A step under way (a
 A vessel without a stack may have a sequence too (drop tanks as debris,
 chutes).
 
+### Crossfeed: an engine burning a docked member's tank (design 19)
+
+A thruster's `tank` may name a tank in a member of the ship's stack,
+`"<member>/<tank>"` (`"tank": "et/lh2"`: member `et`, its tank `lh2`); its
+`feed` lists that first, then the ship's own tanks to burn without it:
+
+```json
+{ "id": "main", "thrust": 2.17e6, "isp": 4444, "tank": "et/lh2", "feed": ["et/lh2", "own"] }
+```
+
+- **While the member is docked** and its tank holds some, the thruster burns
+  a small feed tank of its own, filled from the member's tank before each
+  step with all the step can burn (1 s of its full flow, more in a longer
+  step: time acceleration; any more than that goes back to the member) and
+  topped up after it: every kilogram it burns comes out of the member's
+  tank, the ship's own stays full.
+- **Once the member is gone** (separated, broken off in an impact, deleted)
+  the thruster burns the ship's own tanks in its `feed`, from the next step;
+  what is left in the feed tank (under 1 s of flow) stays there. The member
+  is found again every step through the stack (its vessel still in the
+  simulation, of its class, docked to the ship): no handle outlives it.
+- The channel `crossfeed:<thruster>` (1 or 0) says whether it burns the
+  member's tank now (`VesselStack::CrossfeedActive`); the feed tank's
+  contents are saved as `STACK_FEED <thruster> <kg>`.
+- The validator takes `"<member>/<tank>"` when the stack has that member
+  (the member's tank is its own definition's). The Stages workbench burns
+  it on paper from the member's tank while it is docked, then from the
+  `feed`; the kit model's "Fill the tanks for the engines" offers it to an
+  engine with nothing it can burn on its own stage, when a member joined
+  to the ship has a tank of its propellant (`kit::FeedEngines`; kept as the
+  author's choice: tagged edited).
+
 ### Channels
 
 | channel | value |

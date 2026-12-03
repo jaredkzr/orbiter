@@ -183,3 +183,34 @@ TEST_CASE("The test rocket's definitions are valid", "[VesselDefStack]")
 		CHECK_FALSE(HasErrors(f));
 	}
 }
+
+// [r19] design 19 (task 6.2): a thruster may burn a docked member's tank ("tank": "<member>/<tank>")
+TEST_CASE("[r19] member/tank parses and round-trips", "[VesselDefStack][r19]")
+{
+	const std::string text = With(R"("tank": "main"} ],)", R"("tank": "s1/lox", "feed": ["s1/lox", "main"]} ],)");
+	VesselDef d;
+	std::vector<Finding> f;
+	REQUIRE(Parse(text, d, f));
+	REQUIRE(d.thrusters.size() == 1);
+	CHECK(d.thrusters[0].tank == "s1/lox");
+	Validate(d, f);
+	CHECK_FALSE(Has(f, Finding::ERROR, "thrusters/main/tank"));
+	// written back as read, and read again the same
+	const std::string w = Write(d);
+	CHECK(w.find("\"tank\": \"s1/lox\"") != std::string::npos);
+	VesselDef e;
+	std::vector<Finding> g;
+	REQUIRE(Parse(w, e, g));
+	CHECK(Write(e) == w);
+	CHECK(e.thrusters[0].tank == "s1/lox");
+	// a member the stack does not have: an error
+	CHECK(Has(Check(With(R"("tank": "main"} ],)", R"("tank": "et/lox"} ],)")), Finding::ERROR, "thrusters/main/tank"));
+	// a split name helper
+	std::string m, t;
+	CHECK(SplitMemberTank("s1/lox", m, t));
+	CHECK(m == "s1");
+	CHECK(t == "lox");
+	CHECK_FALSE(SplitMemberTank("main", m, t));
+	CHECK_FALSE(SplitMemberTank("/lox", m, t));
+	CHECK_FALSE(SplitMemberTank("s1/", m, t));
+}

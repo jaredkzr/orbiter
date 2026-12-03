@@ -265,7 +265,10 @@ bool SetShapeTank (vdef::VesselDef &def, const Catalogue &cat, const std::string
 	if (!p) return false;
 	json k = p->extra["kit"];
 	if (tank.is_null ()) k.erase ("inside");
-	else {
+	else if (k.value ("params", json::object ()).contains ("solid")) { // [r19] (task 6.1)
+		if (err) *err = "\"" + part + "\" holds a solid motor: a shape holds a solid motor or a tank, not both";
+		return false;
+	} else {
 		if (!tank.is_object () || !tank.contains ("from") || !tank.contains ("to")) { if (err) *err = "a tank needs from and to stations"; return false; }
 		json t = tank;
 		if (!t.contains ("propellant")) t["propellant"] = "kerosene";

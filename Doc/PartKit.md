@@ -346,6 +346,24 @@ stays the same):
 | `solid: {from, to, burn}` | a solid motor inside between two stations; `burn` [60 s] its burn time (0.5 .. 1000 s) | `solid`: {z0, z1, volume}, the volume the envelope's between them (`VolumeBetween`) |
 | `liftingBody: true` (loft only) | the loft is a lifting body | `body`: its top-view planform |
 
+**A solid motor in a shape** (design 19, Task 6.1). A part whose shape has a
+`solid` region makes, at every tech level, a solid store `<part>_solid`
+(propellant = the region's volume x 0.9 x 1750 kg/m3) and a motor
+`<part>_main` at its `aft` node, thrusting forward (+z in the part's frame),
+fed from that store, in the kit's `solid` family (Isp in vacuum and at sea
+level: kit.json's, a Real or Future ship the profile's), thrust = propellant
+x Isp / `burn`, plume `solid`, in the main group: the kit's solid booster's
+rules (one formula: `calc::SolidPropellant`, `calc::SolidThrust`). On a Real
+or Future ship they are calculated numbers (pinned when edited). The stages
+take such a part as a Booster (`stages::PartKind`): its steps, its name, and
+the check that a booster fixed straight to a tank never leaves. A shape
+holds a solid motor or a tank, not both: setting one on a shape with the
+other is refused with a reason (`kit::SetShape`, `kit::SetShapeTank`). The
+nozzle: the shape's `aft` end node is the motor's nozzle node, where a kit
+nozzle part snaps; a plain generated bell is the srb template's own profile,
+which ends in a bell flare (Task 5.1). It burns once lit as the kit solid
+does (the runtime is the same for both).
+
 Refused with a reason: a region that ends less than 1 cm forward of its
 start, one outside the shape (a loft's first to last section, a body's base
 to top), a cabin and a solid motor that overlap, a solid motor in a hollow
@@ -395,7 +413,7 @@ Rewire) instead of copied from the kit:
 
 | number | rule |
 |---|---|
-| an engine's thrust | the profile family's thrust x (the kit thrust of this size / the kit thrust of the family's reference size: of all the family's engine sizes, the one nearest the profile's thrust), so sizes keep their ratios |
+| an engine's thrust | the profile family's thrust x (the kit thrust of this size / the kit thrust of the family's reference size: of all the family's **main** engine sizes, the one nearest the profile's thrust; hover and retro engines are never it), so sizes keep their ratios. The family is the size entry's (a family per look) else the type's. **A hover or retro engine** (its type's `makes.thruster.group`) takes the profile's `groups.<group>.thrust` instead, scaled by its kit thrust over its own type's size m; only when the profile has no value for its group does it follow the family's rule |
 | a solid's thrust | propellant x Isp (vacuum, the profile's) x g0 / the size's burn time |
 | an engine's mass | its thrust / (twr x g0): the profile's twr, else kit.json's (a solid has none: its kit mass) |
 | a tank's capacity | inside volume x fill x density (kit.json `propellants`), to the kg: the fill is a part type's own, else 0.95; a shape's inside tank keeps its own fill, else its 0.85 default, at every level (so an untouched shape tank holds the same at Legacy, Real and Future); a solid's volume x 0.9 x 1750 (the RCS store is the kit's) |
@@ -511,3 +529,19 @@ rectangle's width. The panel hangs below the view `pilot` and carries
 which every ship has: the MFDs, the attitude ball, altitude, vertical
 speed, delta-v, the orbit, the main engines, the autopilot modes and the
 RCS mode. The pod, the lander cabin and the cockpit nose all name it.
+
+## Flush engines: hover grille and retro port (design 19, task 7.1) [r19]
+
+- `hover_grille` and `retro_port` are surface-attach engines (`makes.thruster.group` `hover` and `retro`). Each has two
+  looks that are engine **families**: `fusion` (the default; fictional, Future) and `hydrogen` (Real). The family is
+  given per look: the size entries carry `family`, `mass` and `massRule` per look (`perLook`), and the catalogue,
+  `tech::Family`, `tech::FamilyName`, `tech::Fictional` and Calc read the look's.
+- The retro port's `doors` animation (one component, `visor`) starts shut; the action `retro_doors` ("Retro doors",
+  key `O`) toggles it. **The port can fire with its visor shut:** the format cannot tie a thruster to an animation
+  state.
+- On Real and Future ships their thrust is calibrated per group (tech.json `groups`): a size m gives the group's
+  thrust, the other size the kit's ratio. Future: hover 110 kN, retro 34 kN (the delta-glider's). Real: retro 26.7 kN
+  (the Atlantis OMS); hover 26.7 kN is a **placeholder** (Atlantis has no hover engine). Isp and the engine's mass
+  (thrust / (twr x g0)) come from the look's family. Legacy ships keep the kit's thrusts (hover m 137.5 kN, s 45 kN;
+  retro m 42.5 kN, s 13.75 kN).
+

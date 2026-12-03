@@ -64,7 +64,8 @@ namespace {
 		std::vector<Eng> out;
 		for (const auto &id : d.groups.main) {
 			const vdef::Thruster *t = d.FindThruster (id);
-			if (!t || t->tank.empty () || !d.FindTank (t->tank) || t->isp <= 0 || t->thrust <= 0) continue;
+			std::string mem, tid; // [r19] (a docked member's tank: "et/lh2", crossfeed)
+			if (!t || t->tank.empty () || (!d.FindTank (t->tank) && !vdef::SplitMemberTank (t->tank, mem, tid)) || t->isp <= 0 || t->thrust <= 0) continue;
 			Eng e;
 			e.F = t->thrust;
 			e.mdot = t->thrust / t->isp;
@@ -75,7 +76,7 @@ namespace {
 			if (e.part.empty ()) { auto f = t->extra.find ("from"); if (f != t->extra.end () && f->is_string ()) e.part = f->get<std::string> (); }
 			auto fd = t->extra.find ("feed");
 			if (fd != t->extra.end () && fd->is_array ())
-				for (const auto &x : *fd) if (x.is_string () && d.FindTank (x.get<std::string> ())) e.feed.push_back (x.get<std::string> ());
+				for (const auto &x : *fd) if (x.is_string () && (d.FindTank (x.get<std::string> ()) || vdef::SplitMemberTank (x.get<std::string> (), mem, tid))) e.feed.push_back (x.get<std::string> ());
 			if (e.feed.empty ()) e.feed.push_back (e.tank);
 			out.push_back (e);
 		}
@@ -158,7 +159,7 @@ namespace {
 			}
 			return s;
 		}
-		struct Burning { size_t piece; const Eng *e; std::string tank; }; // [impl13] tank: the one it draws from now
+		struct Burning { size_t piece; const Eng *e; std::string tank; size_t from; }; // [impl13] tank: the one it draws from now; [r19] from: the piece that holds it (a docked member's: crossfeed)
 		std::vector<Burning> Engines () const
 		{
 			std::vector<Burning> out;
@@ -168,8 +169,16 @@ namespace {
 					if (p == 0 && !e.part.empty () && gone.count (e.part)) continue; // [impl13] (its part dropped)
 					if (p == 0 && (held.count (e.id) || (!e.part.empty () && held.count (e.part)))) continue; // [impl18] (held until its step)
 					for (const auto &id : e.feed) { // (the first of its feed not empty)
+						std::string mem, tid;
+						if (vdef::SplitMemberTank (id, mem, tid)) { // [r19] a docked member's tank: while it is docked (attached)
+							int q = m.PieceOf (mem);
+							if (q <= 0 || !attached[(size_t)q]) continue;
+							auto it = tank[(size_t)q].find (tid);
+							if (it != tank[(size_t)q].end() && it->second > 1e-9) { out.push_back ({ p, &e, tid, (size_t)q }); break; }
+							continue;
+						}
 						auto it = tank[p].find (id);
-						if (it != tank[p].end() && it->second > 1e-9) { out.push_back ({ p, &e, id }); break; }
+						if (it != tank[p].end() && it->second > 1e-9) { out.push_back ({ p, &e, id, p }); break; }
 					}
 				}
 			}
@@ -219,7 +228,7 @@ namespace {
 		{
 			auto tk = tank;
 			for (const auto &x : b) {
-				double &k = tk[x.piece][x.tank];
+				double &k = tk[x.from][x.tank];
 				k = std::max (0.0, k - x.e->mdot * dt);
 			}
 			return tk;
@@ -378,7 +387,7 @@ static void RunBurn (Model &m)
 		// burn until a tank runs dry, a wait ends or the due step's condition holds
 		double F = 0, mdot = 0;
 		std::map<std::pair<size_t, std::string>, double> rate;
-		for (const auto &b : burning) { F += b.e->F; mdot += b.e->mdot; rate[{ b.piece, b.tank }] += b.e->mdot; }
+		for (const auto &b : burning) { F += b.e->F; mdot += b.e->mdot; rate[{ b.from, b.tank }] += b.e->mdot; }
 		double dt = 1e30;
 		for (const auto &r : rate) dt = std::min (dt, s.tank[r.first.first][r.first.second] / r.second);
 		if (running >= 0) dt = std::min (dt, waitLeft);
@@ -883,6 +892,10 @@ std::string PartKind (const VesselDef &d, const std::string &part)
 {
 	const vdef::Part *p = d.FindPart (part);
 	if (!p) return part;
+	{ // [r19] (task 6.1) a shape holding a solid motor is a booster, as the kit's solid
+		auto k = vdef::DataOf (d, *p).extra.find ("kit");
+		if (k != vdef::DataOf (d, *p).extra.end () && k->is_object () && k->contains ("shape") && k->value ("params", json::object ()).contains ("solid")) return "Booster";
+	}
 	std::string t = KitTypeOf (*p);
 	if (t.empty ()) return part;
 	size_t sl = t.rfind ('/');

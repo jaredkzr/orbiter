@@ -37,6 +37,7 @@
 
 #include "VesselDef.h"
 #include <functional>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -334,6 +335,11 @@ namespace kit {
 	/// "Fill the tanks for the engines": the tanks in each unfed engine's island that can hold its
 	/// propellant are set to it, the elements rebuilt. Returns how many tanks changed
 	int FeedEngines (vdef::VesselDef &def, const Catalogue &cat);
+	/// [r19] The same, then for an engine still with nothing it can burn on its own stage: a tank of its
+	/// propellant in a docked member (members: the stack's member definitions by member id; one joined to the
+	/// ship, the first that has one) - a crossfeed: its "tank" the member's ("<member>/<tank>"), then the ship's
+	/// own of its kind ("feed"), kept as the author's (edited). Returns how many tanks and engines changed
+	int FeedEngines (vdef::VesselDef &def, const Catalogue &cat, const std::map<std::string, const vdef::VesselDef*> &members);
 	/// Another part as the ship's first (root) part: each link from it to the old root turned round
 	/// (the same nodes; a part on a surface: its host hangs from it by no node), the parts listed
 	/// from the new root out, the elements rebuilt. False and err: not done
