@@ -332,6 +332,21 @@ namespace kit {
 	/// The propellant an inside tank holds [kg] (0: none)
 	double ShapeTankMass (const vdef::VesselDef &def, const Catalogue &cat, const std::string &part);
 
+	// ---- [r19] surface attach for shaped parts (design 19, 6.3 and 11; task 5.2) ----------------
+
+	/// A part placed off the nodes on a hull's surface: a type that mounts on a surface ("attach": the panels and
+	/// plates), or a size tagged "surface" (the Airframe group's wings, tails, canards, flaps, nacelles, canopies)
+	bool SurfaceMounted (const Type &t, const json &entry);
+	/// The span-wise distance [m] a wing's root is extended inward (from its mount, along -x of its frame) until
+	/// the root chord's points are inside its host's convex hulls (bisection, 1 mm; points that no extension up to
+	/// the inset's 2 m puts inside, off the host's ends, are left out); applied as the panel's "inset". -1: not a
+	/// panel on a surface, or no host hulls
+	double RootExtension (const vdef::VesselDef &def, const std::string &wingPart);
+	/// A shape's cabin view (its kit key): the cockpit camera's place in the part's frame, at the cabin's forward
+	/// third (the middle of it) on the centre line (x = 0), at 60 % of the skin's height there; it looks along +z.
+	/// False: no cabin
+	bool CabinView (const json &kitKey, Vec3 &pos);
+
 	// ---- [impl16] engines with nothing they can burn ---------------------------
 
 	/// A kit engine's thruster that has no propellant it can burn: no tank (no store of its kind in

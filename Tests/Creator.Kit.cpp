@@ -25,6 +25,7 @@
 #include "Creator/Tech.h" // [r19]
 #include "Creator/Calc.h" // [r19]
 #include "VesselDefCockpit.h" // [cockpit]
+#include "ConvexGeometry.h" // [r19] (task 5.2: a root inside its host's hulls)
 #include "ShapeGen.h"
 #include <cmath>
 #include <cstdlib>
@@ -3599,5 +3600,240 @@ TEST_CASE ("[r19] a loft twin is the mirror image of its source, placed and made
 		std::vector<vdef::Finding> f;
 		vdef::Validate (d, f);
 		for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+	}
+}
+
+// =======================================================================
+// [r19] design 19, 6.3 and 11 (task 5.2): surface attach for shaped parts - a wing's root buried in its host
+// (kit::RootExtension, as the panel's inset), a nacelle or canopy stuck where it is dropped, the cabin's camera,
+// panel and crew
+
+namespace {
+	// a point's furthest excess over the planes of the nearest of convex hulls (<= 0: inside one of them)
+	double OutsideHulls (const std::vector<convex::Polytope> &hulls, const Vec3 &q)
+	{
+		double best = 1e30;
+		for (const convex::Polytope &P : hulls) {
+			double o = -1e30;
+			for (const convex::Face &f : P.f) o = std::max (o, dotp (f.n, Vector (q[0], q[1], q[2])) - f.d);
+			best = std::min (best, o);
+		}
+		return best;
+	}
+	std::vector<convex::Polytope> HullsOf (const vdef::Part &p)
+	{
+		std::vector<convex::Polytope> out;
+		for (const auto &h : p.hulls) {
+			std::vector<Vector> pts;
+			for (const Vec3 &q : h) pts.push_back (Vector (q[0], q[1], q[2]));
+			convex::Polytope P;
+			if (convex::Build (pts, P)) out.push_back (P);
+		}
+		return out;
+	}
+	// the DG body (dg_body) as the root, "body"; its chine half way along (where the DG's wing meets it)
+	vdef::VesselDef DgBody (const kit::Catalogue &c, Vec3 &chine)
+	{
+		vdef::VesselDef d;
+		d.className = "DgBody";
+		std::string err;
+		kit::Attach root;
+		REQUIRE (kit::AddPart (d, c, { "Shapes/fuselage", "dg_body", "", "body" }, root, &err) == "body");
+		chine = Vec3{ -1, 0, 7.0 };
+		for (const auto &h : d.FindPart ("body")->hulls)
+			for (const Vec3 &q : h) if (std::fabs (q[2] - 7.0) < 0.6 && q[0] > chine[0]) chine = Vec3{ q[0], q[1], 7.0 };
+		return d;
+	}
+}
+
+TEST_CASE ("[r19] a wing dropped on the DG body has its root inside the hull", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	Vec3 chine;
+	vdef::VesselDef d = DgBody (c, chine);
+	std::string err;
+	kit::Attach at;
+	at.mode = kit::Attach::SURFACE, at.parent = "body", at.pos = chine, at.normal = Vec3{ 1, 0, 0 };
+	std::vector<std::string> ids = kit::AddParts (d, c, { "Shapes/wing", "dg_delta", "", "" }, at, 1, true, &err);
+	INFO (err);
+	REQUIRE (ids.size () == 2);
+	const vdef::Part *body = d.FindPart ("body");
+	std::vector<convex::Polytope> host = HullsOf (*body);
+	REQUIRE (host.size () == body->hulls.size ());
+	vdef::Placement Ph = vdef::PlacementOf (d, *body);
+	const double ext = kit::RootExtension (d, ids[0]);
+	CHECK (ext > 0);
+	CHECK (ext <= 2.0);
+	for (const std::string &id : ids) {
+		INFO (id);
+		const vdef::Part *w = d.FindPart (id);
+		REQUIRE (w);
+		const vdef::Part &wd = vdef::DataOf (d, *w);
+		// the extension is the panel's inset (the source's: a mirror twin is its image)
+		double inset = wd.extra["kit"]["params"].value ("inset", -1.0);
+		CHECK_THAT (inset, WithinAbs (ext, 1e-4));
+		CHECK_THAT (kit::RootExtension (d, id), WithinAbs (ext, 2e-3));
+		// every point of the root chord (the wing's hull points at the root's end, x = -inset) inside a host hull
+		vdef::Placement Pw = vdef::PlacementOf (d, *w);
+		int n = 0;
+		double worst = -1e30;
+		for (const auto &h : wd.hulls)
+			for (const Vec3 &q : h)
+				if (std::fabs (q[0] + inset) < 1e-6) { n++; worst = std::max (worst, OutsideHulls (host, Ph.Unapply (Pw.Apply (q)))); }
+		CHECK (n >= 8);
+		CHECK (worst <= 1e-3);
+	}
+	// the default inset (0.15 m) would leave the root out of the hull: the extension is needed
+	CHECK (ext > 0.15);
+	// with its wings the ship rests level on its belly (a fuselage alone stands on its tail, as a rocket)
+	const vdef::TouchdownSet *base = nullptr;
+	for (const auto &s : d.gear.sets) if (s.id == "base") base = &s;
+	REQUIRE (base);
+	REQUIRE (base->points.size () == 3);
+	for (const auto &p : base->points) CHECK_THAT (p.pos[1], WithinAbs (base->points[0].pos[1], 1e-6));
+	CHECK (base->points[0].pos[2] > base->points[1].pos[2] + 5);
+	CHECK (base->points[1].pos[0] < 0);
+	CHECK (base->points[2].pos[0] > 0);
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+}
+
+TEST_CASE ("[r19] a nacelle or canopy dropped on a hull sticks there, along the host's axis", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	struct K { const char *type, *size; Vec3 pos, normal; };
+	Vec3 chine;
+	vdef::VesselDef base = DgBody (c, chine);
+	const K cases[] = {
+		{ "Shapes/nacelle", "dg_nacelle", Vec3{ chine[0], chine[1], 3.0 }, Vec3{ 1, 0, 0 } },  // (on the side)
+		{ "Shapes/canopy", "dg_canopy", Vec3{ 0, 1.8, 11.0 }, Vec3{ 0, 1, 0 } },              // (on top)
+	};
+	for (const K &k : cases) {
+		INFO (k.size);
+		vdef::VesselDef d = base;
+		std::string err;
+		kit::Attach at;
+		at.mode = kit::Attach::SURFACE, at.parent = "body", at.pos = k.pos, at.normal = k.normal;
+		std::string id = kit::AddPart (d, c, { k.type, k.size, "", "" }, at, &err);
+		INFO (err);
+		REQUIRE (!id.empty ());
+		const vdef::Part *p = d.FindPart (id);
+		REQUIRE (p->attachExtra.contains ("surface"));
+		vdef::Placement P = vdef::PlacementOf (d, *p);
+		// along the host's axis (its +z the ship's +z), its base (the skin's lowest point half way along) on the
+		// spot it was dropped, its underside facing the hull
+		Vec3 z = P.ApplyDir (Vec3{ 0, 0, 1 }), down = P.ApplyDir (Vec3{ 0, -1, 0 });
+		CHECK_THAT (z[2], WithinAbs (1.0, 1e-6));
+		CHECK_THAT (down[0] * k.normal[0] + down[1] * k.normal[1] + down[2] * k.normal[2], WithinAbs (-1.0, 1e-6));
+		double ylo = 1e30, zlo = 1e30, zhi = -1e30;
+		for (const auto &h : p->hulls) for (const Vec3 &q : h) ylo = std::min (ylo, q[1]), zlo = std::min (zlo, q[2]), zhi = std::max (zhi, q[2]);
+		Vec3 b = P.Apply (Vec3{ 0, ylo, 0.5 * (zlo + zhi) });
+		CHECK (std::hypot (b[0] - k.pos[0], b[1] - k.pos[1], b[2] - k.pos[2]) < 1e-3);
+		// moved again (a rewire, a resize): it stays there
+		kit::Rewire (d, c);
+		vdef::Placement P2 = vdef::PlacementOf (d, *d.FindPart (id));
+		Vec3 b2 = P2.Apply (Vec3{ 0, ylo, 0.5 * (zlo + zhi) });
+		CHECK (std::hypot (b2[0] - k.pos[0], b2[1] - k.pos[1], b2[2] - k.pos[2]) < 1e-3);
+		// its own nodes are not mounts for others: a nacelle's open end is for an engine
+		for (const kit::FreeNode &fn : kit::FreeNodes (d, c)) if (fn.part == id) CHECK (fn.kind != "mount");
+	}
+}
+
+TEST_CASE ("[r19] a cabin makes a camera and a default panel", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	Vec3 chine;
+	vdef::VesselDef d = DgBody (c, chine);
+	const vdef::Part *b = d.FindPart ("body");
+	const json pr = b->extra["kit"]["params"];
+	REQUIRE (pr.contains ("cabin"));
+	const double z0 = pr["cabin"]["from"].get<double> (), z1 = pr["cabin"]["to"].get<double> ();
+	// the camera: at the cabin's forward third (the middle of it), on the centre line, at 60 % of the body's
+	// height there, looking forward
+	REQUIRE (d.cockpit.cameraPos);
+	CHECK (d.cockpit.cameraPart == "body");
+	const Vec3 cp = *d.cockpit.cameraPos;
+	const double zc = z1 - (z1 - z0) / 6;
+	CHECK_THAT (cp[0], WithinAbs (0, 1e-6));
+	CHECK_THAT (cp[2], WithinAbs (zc, 1e-3));
+	json sec;
+	REQUIRE (shapegen::LoftSectionAt (pr, zc, sec));
+	json pts = sec;
+	if (!sec.contains ("points")) REQUIRE (shapegen::SectionToPoints (sec, 16, pts));
+	double ylo = 1e30, yhi = -1e30;
+	for (const auto &q : shapegen::Outline (pts, pr.value ("mirror", true), 256)) ylo = std::min (ylo, q[1]), yhi = std::max (yhi, q[1]);
+	REQUIRE (yhi > ylo);
+	CHECK_THAT (cp[1], WithinAbs (ylo + 0.6 * (yhi - ylo), 0.02));
+	REQUIRE (d.cockpit.cameraDir);
+	CHECK_THAT ((*d.cockpit.cameraDir)[2], WithinAbs (1.0, 1e-9));
+	// the default panel, as a pod makes it: the stock kit's layout, under the pilot's view
+	REQUIRE (d.cockpit.extra.contains ("panels"));
+	REQUIRE (d.cockpit.extra["panels"].size () == 1);
+	CHECK (d.cockpit.extra["panels"][0]["from"] == "body");
+	CHECK (d.cockpit.extra["panels"][0]["below"] == "pilot");
+	CHECK (d.cockpit.extra["panels"][0]["widgets"].size () > 10);
+	// the crew: a cabin is the crew's place (the guide's first step done)
+	std::string err;
+	kit::Attach fr;
+	fr.mode = kit::Attach::FREE, fr.parent = "body", fr.pos = Vec3{ 0, 0, -3 };
+	REQUIRE (kit::AddPart (d, c, { "Stock/tank", "", "", "" }, fr, &err) == "tank");
+	guide::Facts gf;
+	CHECK (StepOf (guide::Steps (d, &c, gf), "crew").done);
+	std::vector<vdef::Finding> f;
+	vdef::Validate (d, f);
+	for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+	// a fuselage with no cabin: neither
+	vdef::VesselDef t;
+	t.className = "Tube";
+	kit::Attach root;
+	REQUIRE (kit::AddPart (t, c, { "Shapes/fuselage", "slim_tube", "", "tube" }, root, &err) == "tube");
+	CHECK_FALSE (t.cockpit.cameraPos);
+	CHECK_FALSE (t.cockpit.extra.contains ("panels"));
+}
+
+// [r19] (task 5.2, review of 5.1) the bin shows a body of revolution's widest diameter (the external tank's 8.4 m,
+// not its aft dome's flat)
+TEST_CASE ("[r19] a body of revolution's tile shows its widest diameter", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	REQUIRE (c.Find ("Shapes/et"));
+	CHECK_THAT (c.Find ("Shapes/et")->sizes.front ().diameter, WithinAbs (8.4, 0.01));
+	REQUIRE (c.Find ("Shapes/srb"));
+	CHECK_THAT (c.Find ("Shapes/srb")->sizes.front ().diameter, WithinAbs (5.1, 0.01));
+}
+
+// [r19] (task 5.2, review of 5.1) a twin whose source's shape cannot be made again is not made independent
+// (no wrong-handed copy left in its place)
+TEST_CASE ("[r19] a twin whose mirror image cannot be made stays a twin", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	for (const char *ty : { "wing", "nacelle" }) {
+		INFO (ty);
+		vdef::VesselDef d;
+		d.className = "BadTwin";
+		std::string err;
+		kit::Attach root;
+		REQUIRE (kit::AddPart (d, c, { "Shapes/fuselage", "orbiter_body", "", "body" }, root, &err) == "body");
+		kit::Attach at;
+		at.mode = kit::Attach::FREE, at.parent = "body", at.pos = Vec3{ 2.4, 0.5, 6.0 };
+		kit::NewPart np{ std::string ("Shapes/") + ty, std::string (ty) == "wing" ? "dg_delta" : "oms_pod", "", "" };
+		std::vector<std::string> ids = kit::AddParts (d, c, np, at, 1, true, &err);
+		REQUIRE (ids.size () == 2);
+		// the source's parameters spoiled by hand (a thickness, a span the generators refuse)
+		for (vdef::Part &p : d.parts)
+			if (p.id == ids[0]) {
+				json &pp = p.extra["kit"]["params"];
+				if (std::string (ty) == "wing") pp["thickness"] = 5.0; else pp["sections"][0]["at"] = 1e6;
+			}
+		const std::string before = vdef::ToJson (d).dump ();
+		CHECK_FALSE (kit::MakeIndependent (d, ids[1]));
+		CHECK (vdef::ToJson (d).dump () == before);
+		CHECK (d.FindPart (ids[1])->mirrorOf == ids[0]);
 	}
 }

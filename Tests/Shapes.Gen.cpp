@@ -1148,6 +1148,8 @@ TEST_CASE ("[r19] every airframe template generates, hulls convex, finite figure
 		json p = Starter (t.kind, t.id);
 		REQUIRE (p.is_object ());
 		Result r = Gen (t.kind, p);
+		INFO (t.kind << "/" << t.id << ": " << r.hulls.size () << " hulls, " << r.mesh.Triangles () << " triangles, "
+			<< r.volume << " m3, " << r.area << " m2, " << r.mass << " kg"); // [r19] (task 5.2: shown only on a failure)
 		CheckHulls (r);
 		CHECK (std::isfinite (r.volume));
 		CHECK (r.volume > 0);
@@ -1165,8 +1167,6 @@ TEST_CASE ("[r19] every airframe template generates, hulls convex, finite figure
 		Result again = Gen (t.kind, p);
 		CHECK (again.mesh.Text () == r.mesh.Text ());
 		CHECK (again.hulls == r.hulls);
-		WARN (t.kind << "/" << t.id << ": " << r.hulls.size () << " hulls, " << r.mesh.Triangles () << " triangles, "
-			<< r.volume << " m3, " << r.area << " m2, " << r.mass << " kg");
 		if (std::string (t.kind) == "loft") {
 			// freeform sections (generator version 2), 8 points a half (a whole outline: 14)
 			CHECK (r.version == 2);

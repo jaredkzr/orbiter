@@ -1354,6 +1354,7 @@ void Interpreter::LoadAPI ()
 			static int Bool1 (lua_State *L, const char *name) { double v = 0; lua_pushboolean (L, oapiCreatorProbe (name, &v) && v != 0); return 1; }
 			static int RefFile (lua_State *L) { char b[512] = ""; std::string n = std::string ("ref_file:") + luaL_checkstring (L, 1); if (!oapiCreatorProbeText (n.c_str (), b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
 			static int PartParam (lua_State *L) { std::string n = std::string ("part_param:") + luaL_checkstring (L, 1) + ":" + luaL_checkstring (L, 2); return Num (L, n.c_str ()); } // [4.3]
+			static int SymGroupSize (lua_State *L) { return Named (L, "sym_group_size:"); } // [r19] (task 5.2)
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
 		static const struct luaL_reg creatorLib[] = {
@@ -1408,6 +1409,7 @@ void Interpreter::LoadAPI ()
 			{"ref_mpp", Probe::RefMpp},
 			{"ship_file", Probe::ShipFile},
 			{"ref_file", Probe::RefFile},
+			{"sym_group_size", Probe::SymGroupSize},
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);

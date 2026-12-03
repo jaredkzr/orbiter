@@ -309,7 +309,7 @@ namespace {
 			if (hov) {
 				std::string tip = t.title + " (" + t.kit + " kit, version " + std::to_string (t.version) + ")\nSizes:";
 				for (const kit::Size &z : t.sizes) tip += "  " + z.title;
-				tip += t.surface == "attach" ? "\nDrag it onto a hull, or click: in hand, then click on a hull" : "\nDrag it onto a node, or click: in hand, then click a node or where its ghost shows";
+				tip += kit::SurfaceMounted (t, Cat ().Entry (t, t.sizes.front ().id)) ? "\nDrag it onto a hull, or click: in hand, then click on a hull" : "\nDrag it onto a node, or click: in hand, then click a node or where its ghost shows";
 				if (kit::IsHollow (t)) tip += "\nAn interstage adapter goes on the engine: on the node the engine hangs from, the engine inside it"; // [impl18]
 				ImGui::SetTooltip ("%s", tip.c_str());
 			}
@@ -544,12 +544,15 @@ namespace {
 		ui::SectionHeader ("Placing it");
 		FieldLabel ("Symmetry");
 		if (ui::Segmented ("##bsym", SYM_LABELS, 6, &s.sym)) s.symAuto = false; // [r19] (chosen: as chosen)
-		if (s.symAuto && s.sym == 1) Note ("A wing or tail: Mirror by itself off the centre plane (Single on it).");
-		{
+		{ // (the segments' anchors: before the note below, which would be the last item)
 			ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
 			for (int i = 0; i < 6; i++) uianchor::Set ((std::string ("build.sym.") + SYM_LABELS[i]).c_str(), a.x + (b.x - a.x) * (i + 0.5f) / 6, (a.y + b.y) * 0.5f);
 		}
-		Note (t->surface == "attach" ? "It mounts on a surface: point at a hull (radial copies go round that part's axis), or at a free mount node."
+		if (s.symAuto && s.sym == 1 && kit::MirrorType (*t)) // [r19] (task 5.2: worded by the kinds MirrorType takes)
+			Note (kit::ShapeKind (*t) == "panel" ? "A wing or tail: Mirror by itself off the centre plane (Single on it)."
+				: "A canopy or nacelle: Mirror by itself off the centre plane (Single on it).");
+		const nlohmann::ordered_json he = Cat ().Entry (*t, s.hand.size.empty () ? t->sizes.front ().id : s.hand.size, s.hand.look); // [r19] (task 5.2)
+		Note (kit::SurfaceMounted (*t, he) ? "It mounts on a surface: point at a hull (radial copies go round that part's axis), or at a free mount node."
 			: "Every free node it fits is ringed; it snaps to the nearest within reach of the mouse. Elsewhere its ghost shows where it would go, with a dashed line to the node: a click places it. On a node of a symmetric set (x4 side decouplers) it goes on each of them."); // [impl16]; [r19]
 		if (!s.candText.empty ()) {
 			ImGui::Dummy (ImVec2(0, ui::Px (4)));

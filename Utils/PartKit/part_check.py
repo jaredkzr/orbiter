@@ -49,30 +49,31 @@ class Report:
 		if self.verbose or not ok: print ('%s %s: %s%s' % ('ok  ' if ok else 'FAIL', where, what, (' (' + detail + ')') if detail else ''))
 		return ok
 
-def hull_planes (P, eps=1e-6):
+def hull_planes (P):
 	"""the supporting planes (n, d: n.p <= d for all points) of a point set's convex hull: its facets' planes, each
 	once. [r19] (design 19, task 5.1) an incremental hull (each point added in turn: the faces it sees go, the
 	horizon's edges to it come), so a hull of 200 points takes milliseconds; numpy only. A flat or degenerate set
-	(no tetrahedron in it) gets the brute force over every triple of points"""
+	(no tetrahedron in it) gets the brute force over every triple of points. [r19] (task 5.2) checked against the brute
+	force on every run (self_test)"""
 	P = np.asarray (P, float)
 	n = len (P)
-	if n < 4: return hull_planes_brute (P, eps)
+	if n < 4: return hull_planes_brute (P)
 	scale = max (1.0, float (np.abs (P).max ()))
 	tol = 1e-9 * scale                       # (a point this close to a face's plane is on it, not outside)
 	# a first tetrahedron: far apart points
 	i0 = int (np.argmin (P[:, 0]))
 	i1 = int (np.argmax (np.linalg.norm (P - P[i0], axis=1)))
 	u = P[i1] - P[i0]
-	if np.linalg.norm (u) < 1e3 * tol: return hull_planes_brute (P, eps)
+	if np.linalg.norm (u) < 1e3 * tol: return hull_planes_brute (P)
 	u = u / np.linalg.norm (u)
 	r = (P - P[i0]) - np.outer ((P - P[i0]) @ u, u)
 	i2 = int (np.argmax (np.linalg.norm (r, axis=1)))
-	if np.linalg.norm (r[i2]) < 1e3 * tol: return hull_planes_brute (P, eps)
+	if np.linalg.norm (r[i2]) < 1e3 * tol: return hull_planes_brute (P)
 	nn = np.cross (P[i1] - P[i0], P[i2] - P[i0])
 	nn = nn / np.linalg.norm (nn)
 	h = (P - P[i0]) @ nn
 	i3 = int (np.argmax (np.abs (h)))
-	if abs (h[i3]) < 1e3 * tol: return hull_planes_brute (P, eps)
+	if abs (h[i3]) < 1e3 * tol: return hull_planes_brute (P)
 	inner = ((P[i0] + P[i1] + P[i2] + P[i3]) / 4).tolist ()
 	L = P.tolist ()
 	faces, N, D = [], [], []
@@ -234,6 +235,37 @@ def inside (P, A, Bq, C):
 			cnt[c0:c0 + 256] = (ok[None] & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 1e-9)).sum (axis=1)
 		votes += cnt % 2
 	return votes >= 2
+
+def self_test (R):
+	"""[r19] (task 5.2) the fast paths checked against their references on every run: hull_planes (incremental)
+	against hull_planes_brute, point_tri_dist (pruned) against point_tri_dist_all, on a lattice (coplanar points
+	by the dozen), two rings (a cylinder's hull, as the shapes' hulls are) and a non-convex set (points inside)"""
+	rng = np.random.default_rng (5)
+	g = np.arange (3, dtype=float)
+	lattice = np.array ([(x, y, z) for x in g for y in g for z in g])
+	a = np.linspace (0, 2 * math.pi, 12, endpoint=False)
+	rings = np.concatenate ([np.stack ([np.cos (a), np.sin (a), np.full_like (a, z)], 1) for z in (0.0, 2.5)])
+	star = rng.normal (size=(30, 3))
+	star *= (0.3 + 0.7 * (np.arange (30) % 2))[:, None]       # (every other point pulled in: inside the hull)
+	def same (A, B):
+		if A.shape != B.shape: return False
+		ka, kb = A[np.lexsort (np.round (A, 6).T[::-1])], B[np.lexsort (np.round (B, 6).T[::-1])]
+		return np.allclose (ka, kb, atol=1e-6)
+	for name, P in (('lattice', lattice), ('rings', rings), ('non-convex', star)):
+		inc, brute = hull_planes (P), hull_planes_brute (P)
+		R.check ('self-test', 'hull_planes is the brute force\'s hull on the %s set' % name, same (inc, brute), '%d planes, brute %d' % (len (inc), len (brute)))
+	# a closed cylinder of 2 x 48 triangles and its caps (over 64: the pruned path), points inside, outside and on it
+	n = 48
+	b = np.linspace (0, 2 * math.pi, n, endpoint=False)
+	lo, hi = np.stack ([np.cos (b), np.sin (b), np.zeros (n)], 1), np.stack ([np.cos (b), np.sin (b), np.full (n, 3.0)], 1)
+	T = []
+	for i in range (n):
+		j = (i + 1) % n
+		T += [(lo[i], lo[j], hi[j]), (lo[i], hi[j], hi[i]), ((0, 0, 0), lo[j], lo[i]), ((0, 0, 3.0), hi[i], hi[j])]
+	T = np.array (T, float)
+	P = np.concatenate ([rng.uniform (-2, 2, size=(200, 3)) * (1, 1, 2), rings, lattice])
+	d1, d2 = point_tri_dist (P, T[:, 0], T[:, 1], T[:, 2]), point_tri_dist_all (P, T[:, 0], T[:, 1], T[:, 2])
+	R.check ('self-test', 'point_tri_dist is point_tri_dist_all (%d triangles, %d points)' % (len (T), len (P)), len (T) > 64 and np.allclose (d1, d2, atol=1e-12), 'worst %.3g' % float (np.abs (d1 - d2).max ()))
 
 def dds_ok (path):
 	try:
@@ -438,6 +470,7 @@ def main ():
 	ap.add_argument ('--no-pictures', action='store_true', help='the bin pictures are not made yet')
 	a = ap.parse_args ()
 	R = Report (a.v)
+	self_test (R) # [r19] (task 5.2)
 	pdir = os.path.join (a.root, 'Parts', kd.KIT)
 	types = sorted (f[:-5] for f in os.listdir (pdir) if f.endswith ('.part')) if a.types == ['all'] else a.types
 	nmesh = 0

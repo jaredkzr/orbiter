@@ -162,6 +162,28 @@ namespace {
 		for (const json &n : e["nodes"]) if (Str (n, "kind") == "mount") return &n;
 		return &e["nodes"][0];
 	}
+	// [r19] (task 5.2; design 19, 6.3) the node a part is seated on a surface by: a loft tagged "surface" (a canopy, a
+	// nacelle) by its base - its skin's lowest point half way along (of its hulls), facing down (-y), its axis (+z)
+	// along the host's - so that it sticks where it is dropped (its own nodes are its ends: a nacelle's open end is
+	// for an engine); any other part by its mount node (MountNode). False: none
+	bool SurfaceNode (const json &e, bool loftBase, vdef::Node &out)
+	{
+		if (loftBase && e.contains ("hulls") && e["hulls"].is_array ()) {
+			double ylo = 1e30, zlo = 1e30, zhi = -1e30;
+			for (const json &h : e["hulls"]) for (const json &q : h) { Vec3 v = V3 (q); ylo = std::min (ylo, v[1]), zlo = std::min (zlo, v[2]), zhi = std::max (zhi, v[2]); }
+			if (ylo < 1e29) {
+				out = vdef::Node ();
+				out.id = "base", out.pos = Vec3{ 0, ylo, 0.5 * (zlo + zhi) }, out.dir = Vec3{ 0, -1, 0 }, out.up = Vec3{ 0, 0, 1 };
+				return true;
+			}
+		}
+		const json *m = MountNode (e);
+		if (!m) return false;
+		out = NodeOf (*m);
+		return true;
+	}
+	// [r19] (task 5.2) a loft that sits on a hull's surface by its base (its kit key or entry tagged "surface")
+	bool LoftOnSurface (const json &keyOrEntry) { return Str (keyOrEntry, "shape") == "loft" && keyOrEntry.value ("surface", false); }
 
 	// ---- a part's values from the kit ------------------------------------------
 
@@ -411,6 +433,22 @@ namespace {
 		if (!any) return std::nullopt;
 		double ext = std::max ({ hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2] });
 		return std::ceil (ext / 2 / 0.5 - 1e-9) * 0.5;
+	}
+
+	// [cockpit] a kit's default panel (design 5, 6.1): the layout the part's "makes" names (mk: {panel, layout}) on its
+	// mount rectangle (the entry's "panels": its width sets the plate's scale; none: the plate's default, 0.8 m);
+	// null: the kit has no such layout. [r19] (task 5.2) a pod's and a shape's cabin's alike
+	json KitPanel (const Catalogue &cat, const std::string &kitId, const json &mk, const json &e, const std::string &part)
+	{
+		const KitInfo *ki = cat.FindKit (kitId);
+		std::string lay = Str (mk, "layout"), pid = Str (mk, "panel");
+		const json *layouts = ki && ki->data.contains ("panelLayouts") ? &ki->data["panelLayouts"] : nullptr;
+		if (!layouts || !layouts->contains (lay.empty () ? "default" : lay)) return json ();
+		double mw = 0;
+		if (e.is_object () && e.contains ("panels") && e["panels"].is_array ())
+			for (const json &mr : e["panels"])
+				if (pid.empty () || Str (mr, "id") == pid) { if (mr.contains ("size") && mr["size"].is_array ()) mw = mr["size"][0].get<double> (); break; }
+		return cockpit::DefaultPanel ((*layouts)[lay.empty () ? "default" : lay], "main", mw, part);
 	}
 
 	Derived Derive (const VesselDef &def, const Catalogue &cat, const json &old)
@@ -1107,19 +1145,25 @@ namespace {
 					D.camera = m;
 				}
 				// [cockpit] a pod's default panel (design 5, 6.1): the kit's layout on its mount rectangle
-				if (D.panel.is_null () && mk.contains ("panel") && mk["panel"].is_object ()) {
-					const KitInfo *ki = cat.FindKit (kp.t->kit);
-					std::string lay = Str (mk["panel"], "layout"), pid = Str (mk["panel"], "panel");
-					const json *layouts = ki && ki->data.contains ("panelLayouts") ? &ki->data["panelLayouts"] : nullptr;
-					if (layouts && layouts->contains (lay.empty () ? "default" : lay)) {
-						double mw = 0;
-						if (kp.e.contains ("panels") && kp.e["panels"].is_array ())
-							for (const json &mr : kp.e["panels"])
-								if (pid.empty () || Str (mr, "id") == pid) { if (mr.contains ("size") && mr["size"].is_array ()) mw = mr["size"][0].get<double> (); break; }
-						D.panel = cockpit::DefaultPanel ((*layouts)[lay.empty () ? "default" : lay], "main", mw, kp.p->id);
-					}
-				}
+				if (D.panel.is_null () && mk.contains ("panel") && mk["panel"].is_object ()) D.panel = KitPanel (cat, kp.t->kit, mk["panel"], kp.e, kp.p->id);
 			}
+			// [r19] (task 5.2; design 19, 11) a shape's cabin makes the cockpit camera, at the cabin's forward third
+			// looking forward, and the default panel, as a pod makes them (the stock kit's layout; a pod's come first)
+			if (!D.camera || D.panel.is_null ())
+				for (const Part &sp : def.parts) {
+					if (!sp.mirrorOf.empty ()) continue;
+					Vec3 cp;
+					if (!CabinView (Kit (sp), cp)) continue;
+					if (!D.camera) {
+						Made m;
+						m.e = json{ { "part", sp.id }, { "pos", json::array ({ cp[0], cp[1], cp[2] }) }, { "dir", json::array ({ 0, 0, 1 }) }, { "from", sp.id } };
+						if (old.contains ("cockpit") && old["cockpit"].contains ("camera") && old["cockpit"]["camera"].contains ("from"))
+							m.old = old["cockpit"]["camera"];
+						D.camera = m;
+					}
+					if (D.panel.is_null ()) D.panel = KitPanel (cat, "Stock", json{ { "panel", "main" }, { "layout", "default" } }, json (), sp.id);
+					break;
+				}
 			Settle (lights, oldList ("lights"), D.frozen);
 			Settle (docks, oldList ("docks"), D.frozen);
 			D.lists["lights"] = lights;
@@ -1376,9 +1420,9 @@ namespace {
 			SeatOnNode (P, *pn, *cn, fresh ? nullptr : &R, 0, pos, R);
 		} else if (p->attachExtra.contains ("surface")) {
 			const json &s = p->attachExtra["surface"];
-			const json *m = MountNode (entry);
-			if (!m) return;
-			SeatOnSurface (P, V3 (s.value ("pos", json ())), V3 (s.value ("normal", json ()), Vec3{ 0, 0, 1 }), NodeOf (*m), fresh ? nullptr : &R, 0, pos, R);
+			vdef::Node m;
+			if (!SurfaceNode (entry, LoftOnSurface (Kit (vdef::DataOf (def, *p))), m)) return; // [r19] (a canopy, a nacelle: by its base)
+			SeatOnSurface (P, V3 (s.value ("pos", json ())), V3 (s.value ("normal", json ()), Vec3{ 0, 0, 1 }), m, fresh ? nullptr : &R, 0, pos, R);
 		} else return;
 		SetPlace (*p, pos, R);
 	}
@@ -1458,6 +1502,7 @@ namespace {
 		k["params"] = e.value ("params", json::object ());
 		if (e.contains ("id") && e["id"].is_string ()) k["starter"] = e["id"]; // [shape-edit] (the starter it began as)
 		if (e.contains ("inside") && e["inside"].is_object ()) k["inside"] = e["inside"]; // [r19] (a template's inside tank: the external tank's)
+		if (e.value ("surface", false)) k["surface"] = true; // [r19] (task 5.2: a template that sits on a hull's surface)
 		if (!sym.empty ()) k["sym"] = sym;
 		return k;
 	}
@@ -1657,10 +1702,10 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 	}
 	case Attach::SURFACE: {
 		if (!par) return fail ("no part \"" + at.parent + "\" to attach to");
-		const json *m = MountNode (e);
-		if (!m) return fail (t->title + " has no node to mount it by");
+		vdef::Node m;
+		if (!SurfaceNode (e, LoftOnSurface (e), m)) return fail (t->title + " has no node to mount it by"); // [r19] (a canopy, a nacelle: by its base)
 		Vec3 n = Unit (at.normal);
-		SeatOnSurface (vdef::PlacementOf (def, *par), at.pos, n, NodeOf (*m), nullptr, at.roll, pos, R);
+		SeatOnSurface (vdef::PlacementOf (def, *par), at.pos, n, m, nullptr, at.roll, pos, R);
 		pj["attach"] = json{ { "to", at.parent }, { "surface", json{ { "pos", J3 (at.pos, 1e5) }, { "normal", J3 (n, 1e6) } } } };
 		break;
 	}
@@ -1684,6 +1729,17 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 	if (!FromDoc (doc, def)) { ReplaceDef (def, std::move (before)); return fail ("the part could not be read back"); }
 	if (IsShapeType (*t) && !AddPetals (def, id, e)) { ReplaceDef (def, std::move (before)); return fail ("the fairing's petals could not be made"); } // [shapes]
 	RewireImpl (def, cat, &before);
+	// [r19] (task 5.2; design 19, 6.3) a wing, tail or canard of the Airframe group dropped on a hull: its root
+	// extended inward until it is buried in the host (no gap at the root), as the panel's inset
+	if (at.mode == Attach::SURFACE && ShapeKind (*t) == "panel" && e.value ("surface", false)) {
+		double x = RootExtension (def, id);
+		json pp = Kit (*def.FindPart (id)).value ("params", json::object ());
+		if (x >= 0 && std::fabs (x - pp.value ("inset", 0.0)) > 1e-4) {
+			pp["inset"] = x;
+			std::string se;
+			if (!SetShape (def, cat, id, pp, &se)) { ReplaceDef (def, std::move (before)); return fail (se); }
+		}
+	}
 	return id;
 }
 
@@ -2369,16 +2425,15 @@ bool MakeIndependent (VesselDef &def, const std::string &part)
 			if (pp.value ("hand", std::string ()) == "left") pp.erase ("hand"); else pp["hand"] = "left";
 			std::string se;
 			json e2 = ShapeEntry ("panel", pp, &se);
-			if (!e2.is_null ()) {
-				json v = KitValues (e2);
-				for (const char *f : KIT_FIELDS) { if (v.contains (f)) c[f] = v[f]; else c.erase (f); }
-				json k2 = ShapeKey (e2, std::string ());
-				for (auto it = sk.begin (); it != sk.end (); ++it) if (!k2.contains (it.key ()) && it.key () != "sym") k2[it.key ()] = it.value (); // (its starter, nodes, inside kept)
-				k2["params"] = pp;
-				c["kit"] = k2;
-				const Mat3 My{ 1, 0, 0, 0, -1, 0, 0, 0, 1 };
-				R = MM (S, MM (vdef::RotationDeg (sp->rot), My));
-			}
+			if (e2.is_null ()) return false; // [r19] (task 5.2: its mirror image cannot be made - no wrong-handed copy; def untouched)
+			json v = KitValues (e2);
+			for (const char *f : KIT_FIELDS) { if (v.contains (f)) c[f] = v[f]; else c.erase (f); }
+			json k2 = ShapeKey (e2, std::string ());
+			for (auto it = sk.begin (); it != sk.end (); ++it) if (!k2.contains (it.key ()) && it.key () != "sym") k2[it.key ()] = it.value (); // (its starter, nodes, inside kept)
+			k2["params"] = pp;
+			c["kit"] = k2;
+			const Mat3 My{ 1, 0, 0, 0, -1, 0, 0, 0, 1 };
+			R = MM (S, MM (vdef::RotationDeg (sp->rot), My));
 		} else if (sk.is_object () && Str (sk, "shape") == "loft") {
 			// [r19] (task 5.1) a loft: with its outline mirrored (the default) it is its own mirror image in its frame's
 			// x, and the turn S R S makes the twin; a whole outline ("mirror": false: an OMS pod's) is made anew
@@ -2408,11 +2463,10 @@ bool MakeIndependent (VesselDef &def, const std::string &part)
 			if (remake) {
 				std::string se;
 				json e2 = ShapeEntryOf (k2, &se);
-				if (!e2.is_null ()) {
-					json v = KitValues (e2);
-					for (const char *f : KIT_FIELDS) { if (v.contains (f)) c[f] = v[f]; else c.erase (f); }
-					c["kit"] = k2;
-				}
+				if (e2.is_null ()) return false; // [r19] (task 5.2: as a panel's)
+				json v = KitValues (e2);
+				for (const char *f : KIT_FIELDS) { if (v.contains (f)) c[f] = v[f]; else c.erase (f); }
+				c["kit"] = k2;
 			}
 		}
 		if (!vdef::FromLinear (R, rot, sc)) rot = Vec3{ 0, 0, 0 };

@@ -27,6 +27,8 @@ namespace {
 		KitView k;
 		if (!cat) return k;
 		for (const vdef::Part &p : def.parts) {
+			vdef::Vec3 cv;
+			if (p.mirrorOf.empty () && kit::CabinView (p.extra.value ("kit", json ()), cv)) k.command = true; // [r19] (task 5.2: a shape's cabin is the crew's place, as a pod)
 			const kit::Type *t = cat->Find (kit::KitType (def, p.id));
 			if (!t) continue;
 			k.any = true;

@@ -1176,6 +1176,11 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		*value = (double)(std::hash<std::string> () (vdef::Write (H().doc.def)) % (1ull << 52));
 		return true;
 	}
+	if (!strncmp (name, "sym_group_size:", 15)) { // [r19] (task 5.2) the parts an edit of this one reaches (kit::SymGroup)
+		if (!H().doc.def.FindPart (name + 15)) return false;
+		*value = (double)kit::SymGroup (H().doc.def, name + 15).size ();
+		return true;
+	}
 	if (!strncmp (name, "part_param:", 11)) { // [4.3] a shaped part's parameter: part_param:<id>:<json pointer> (a number)
 		std::string rest = name + 11;
 		size_t k = rest.find (':');

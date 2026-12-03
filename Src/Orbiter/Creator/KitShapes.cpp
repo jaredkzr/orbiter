@@ -11,6 +11,7 @@
 #include "BoundedCache.h" // [r19]
 #include "Model.h" // [impl17] (ReplaceDef)
 #include "ShapeGen.h"
+#include "ConvexGeometry.h" // [r19] (task 5.2: a wing's root buried in its host's hulls)
 #include <cmath>
 #include <filesystem>
 #include <set>
@@ -58,6 +59,11 @@ namespace {
 		e["tris"] = r.mesh.Triangles ();
 		if (r.copies > 1) e["petals"] = r.copies;
 		for (const shapegen::Node &n : r.nodes) if (n.kind == "stack") { e["diameter"] = n.size; break; }
+		if (r.kind == "revolution") { // [r19] (task 5.2) a body of revolution: its widest (the external tank's 8.4 m, not its aft dome's flat)
+			double rmax = 0;
+			for (const shapegen::Group &g : r.mesh.groups) for (const shapegen::Vertex &v : g.vtx) rmax = std::max (rmax, std::hypot (v.p[0], v.p[1]));
+			if (rmax > 0) e["diameter"] = std::round (2 * rmax * 1e3) / 1e3;
+		}
 		return e;
 	}
 	json KitOf (const vdef::Part &p) { return p.extra.contains ("kit") && p.extra["kit"].is_object () ? p.extra["kit"] : json (); }
@@ -377,6 +383,104 @@ double ShapeTankMass (const vdef::VesselDef &def, const Catalogue &cat, const st
 	const json &t = k["inside"]["tank"];
 	return ShapeVolumeBetween (k.value ("shape", std::string ()), k.value ("params", json::object ()), t.value ("from", 0.0), t.value ("to", 0.0))
 		* t.value ("fill", 0.85) * tech::Density (tech::Of (def), cat, "Stock", t.value ("propellant", std::string ("kerosene"))); // [r19]
+}
+
+// =======================================================================
+// [r19] surface attach for shaped parts (design 19, 6.3 and 11; task 5.2)
+
+bool SurfaceMounted (const Type &t, const json &entry)
+{
+	return t.surface == "attach" || (entry.is_object () && entry.value ("surface", false));
+}
+
+double RootExtension (const vdef::VesselDef &def, const std::string &wingPart)
+{
+	const vdef::Part *p = def.FindPart (wingPart);
+	if (!p || p->parent.empty ()) return -1;
+	const vdef::Part &d = vdef::DataOf (def, *p); // (a mirror twin: its source's, on the surface)
+	if (!d.attachExtra.contains ("surface")) return -1;
+	json k = KitOf (d);
+	if (k.value ("shape", std::string ()) != "panel") return -1;
+	const vdef::Part *host = def.FindPart (p->parent);
+	if (!host) return -1;
+	// the host's convex hulls (its frame)
+	std::vector<convex::Polytope> hulls;
+	for (const auto &h : vdef::DataOf (def, *host).hulls) {
+		std::vector<Vector> pts;
+		for (const Vec3 &q : h) pts.push_back (Vector (q[0], q[1], q[2]));
+		convex::Polytope P;
+		if (convex::Build (pts, P)) hulls.push_back (std::move (P));
+	}
+	if (hulls.empty ()) return -1;
+	// the root chord's points: the root section's outline (the wing's hull points at its root's end, x = -inset),
+	// moved to the mount (x = 0)
+	const double inset = k.value ("params", json::object ()).value ("inset", 0.0);
+	std::vector<Vec3> root;
+	for (const auto &h : d.hulls) for (const Vec3 &q : h) if (std::fabs (q[0] + inset) < 1e-6) root.push_back (Vec3{ 0, q[1], q[2] });
+	if (root.empty ()) return -1;
+	const vdef::Placement Pw = vdef::PlacementOf (def, *p), Ph = vdef::PlacementOf (def, *host);
+	const double MAX = 2.0, TOL = 1e-3; // (the panel's inset reaches 2 m; a point within 1 mm of a hull is in it)
+	auto in = [&](const Vec3 &q, double s) {
+		Vec3 w = Ph.Unapply (Pw.Apply (Vec3{ q[0] - s, q[1], q[2] }));
+		Vector v (w[0], w[1], w[2]);
+		for (const convex::Polytope &P : hulls) {
+			double o = -1e30;
+			for (const convex::Face &f : P.f) o = std::max (o, dotp (f.n, v) - f.d);
+			if (o <= TOL) return true;
+		}
+		return false;
+	};
+	// (a point no extension puts inside - off the host's ends - is left out)
+	std::vector<Vec3> pts;
+	for (const Vec3 &q : root) if (in (q, MAX)) pts.push_back (q);
+	if (pts.empty ()) return -1;
+	auto all = [&](double s) { for (const Vec3 &q : pts) if (!in (q, s)) return false; return true; };
+	if (all (0)) return 0;
+	double lo = 0, hi = MAX;
+	while (hi - lo > 1e-3) {
+		double mid = 0.5 * (lo + hi);
+		if (all (mid)) hi = mid; else lo = mid;
+	}
+	return std::ceil (hi * 1e3 - 1e-9) / 1e3;
+}
+
+bool CabinView (const json &kitKey, Vec3 &pos)
+{
+	if (!kitKey.is_object () || !kitKey.contains ("shape") || !kitKey["shape"].is_string ()) return false;
+	const json pr = kitKey.value ("params", json::object ());
+	if (!pr.is_object () || !pr.contains ("cabin")) return false;
+	// (the kit model asks on every Rewire: the last shapes' views kept)
+	struct View { bool ok = false; Vec3 pos{}; };
+	static BoundedCache<View> cache (32);
+	const std::string key = kitKey["shape"].get<std::string> () + ":" + pr.dump ();
+	const View *v = cache.Find (key);
+	if (!v) {
+		View nv;
+		shapegen::Result r;
+		if (shapegen::Generate (kitKey["shape"].get<std::string> (), pr, r) && r.cabin) {
+			const double z0 = (*r.cabin)[0], z1 = (*r.cabin)[1], zc = z1 - (z1 - z0) / 6;
+			// the skin's top and bottom on the centre line there: the line x = 0, z = zc through its triangles
+			double ylo = 1e30, yhi = -1e30;
+			for (const shapegen::Group &g : r.mesh.groups) {
+				if (g.flag & 0x100) continue; // (thin detail)
+				for (const auto &t : g.tri) {
+					const shapegen::Vec3 &a = g.vtx[t[0]].p, &b = g.vtx[t[1]].p, &c = g.vtx[t[2]].p;
+					double e1x = b[0] - a[0], e1z = b[2] - a[2], e2x = c[0] - a[0], e2z = c[2] - a[2], px = -a[0], pz = zc - a[2];
+					double dd = e1x * e2z - e2x * e1z;
+					if (std::fabs (dd) < 1e-12) continue;
+					double u = (px * e2z - e2x * pz) / dd, w = (e1x * pz - px * e1z) / dd;
+					if (u < -1e-9 || w < -1e-9 || u + w > 1 + 1e-9) continue;
+					double y = a[1] + u * (b[1] - a[1]) + w * (c[1] - a[1]);
+					ylo = std::min (ylo, y), yhi = std::max (yhi, y);
+				}
+			}
+			if (yhi > ylo) nv.ok = true, nv.pos = Vec3{ 0, std::round ((ylo + 0.6 * (yhi - ylo)) * 1e4) / 1e4, std::round (zc * 1e4) / 1e4 };
+		}
+		v = &cache.Put (key, nv);
+	}
+	if (!v->ok) return false;
+	pos = v->pos;
+	return true;
 }
 
 } // namespace kit

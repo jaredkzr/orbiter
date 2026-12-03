@@ -136,11 +136,14 @@ namespace {
 	PlaceInfo placeInfo; // [r19] (last frame's)
 
 	// [r19] the free nodes the part in hand fits (its nodes' kinds; a part that mounts on a surface: mount
-	// nodes only; a hollow part: where it may share)
+	// nodes only - [r19] (task 5.2) a canopy or nacelle none: it sticks where it is dropped; a hollow part: where
+	// it may share)
 	std::vector<kit::FreeNode> FittingNodes (const kit::Type &t, const nlohmann::ordered_json &e)
 	{
 		std::vector<kit::FreeNode> out;
 		if (!e.contains ("nodes")) return out;
+		const bool surface = kit::SurfaceMounted (t, e);
+		if (surface && kit::ShapeKind (t) == "loft") return out;
 		for (const kit::FreeNode &f : kit::FreeNodes (H().doc.def, Cat (), true)) {
 			if (!kit::NodeAccepts (f, kit::IsHollow (t))) continue; // [flights] (a hollow part and the part inside it share a node)
 			bool fits = false;
@@ -148,7 +151,7 @@ namespace {
 				std::string k = n.is_object () && n.contains ("kind") && n["kind"].is_string () ? n["kind"].get<std::string> () : std::string ("stack");
 				if (kit::NodesFit (k, f.kind)) fits = true;
 			}
-			if (!fits || (t.surface == "attach" && f.kind != "mount")) continue;
+			if (!fits || (surface && f.kind != "mount")) continue;
 			out.push_back (f);
 		}
 		return out;
@@ -199,8 +202,9 @@ namespace {
 				}
 			}
 		if (s.candValid) { shortfall (s.cand.parent); return; }
-		// on the hull under the mouse (a part that mounts on a surface)
-		if (overView && t->surface == "attach") {
+		// on the hull under the mouse (a part that mounts on a surface; [r19] (task 5.2) the Airframe group's wings,
+		// tails, canards, flaps, nacelles and canopies too)
+		if (overView && kit::SurfaceMounted (*t, e)) {
 			Vector hit, nn;
 			if (PickMesh (v.Eye () + cg, v.Ray (mp), hit, nn)) {
 				std::string host = kit::PartAt (d, W(hit));
@@ -405,18 +409,9 @@ PlaceInfo Placing ()
 	State &s = S();
 	p.candMode = !s.inHand || !s.candValid ? 0 : s.cand.mode == kit::Attach::ROOT ? 1 : s.cand.mode == kit::Attach::NODE ? 2 : s.cand.mode == kit::Attach::SURFACE ? 3 : 4;
 	p.fitting = 0;
-	if (s.inHand) if (const kit::Type *t = Cat ().Find (s.hand.type)) { // (counted on their own: the kinds the part's nodes fit)
+	if (s.inHand) if (const kit::Type *t = Cat ().Find (s.hand.type)) { // (the kinds the part's nodes fit: [r19] (task 5.2) as FittingNodes)
 		nlohmann::ordered_json e = Cat ().Entry (*t, s.hand.size.empty () ? t->sizes.front ().id : s.hand.size, s.hand.look);
-		for (const kit::FreeNode &f : kit::FreeNodes (H().doc.def, Cat (), true)) {
-			if (!kit::NodeAccepts (f, kit::IsHollow (*t))) continue;
-			if (t->surface == "attach" && f.kind != "mount") continue;
-			bool fits = false;
-			if (e.contains ("nodes")) for (const auto &n : e["nodes"]) {
-				std::string k = n.is_object () && n.contains ("kind") && n["kind"].is_string () ? n["kind"].get<std::string> () : std::string ("stack");
-				if (kit::NodesFit (k, f.kind)) fits = true;
-			}
-			if (fits) p.fitting++;
-		}
+		p.fitting = (int)FittingNodes (*t, e).size ();
 	}
 	return p;
 }
