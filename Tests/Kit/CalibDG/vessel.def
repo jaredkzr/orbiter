@@ -27840,7 +27840,7 @@
         "id": "wing_ctrl1_trim",
         "part": "wing",
         "type": "elevatortrim",
-        "area": 1.0191,
+        "area": 2.0382,
         "dcl": 1.4,
         "ref": [3.861, 0.0, -5.3971],
         "generated": "parts"
@@ -27868,7 +27868,7 @@
         "id": "wing_m_ctrl1_trim",
         "part": "wing_m",
         "type": "elevatortrim",
-        "area": 1.0191,
+        "area": 2.0382,
         "dcl": 1.4,
         "ref": [3.861, 0.0, -5.3971],
         "generated": "parts"

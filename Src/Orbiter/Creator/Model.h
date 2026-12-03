@@ -153,11 +153,16 @@ namespace creator {
 		Vec3 col{};
 		double colMargin = 0;                    // CG minus CoL along z [m] (> 0: the lift acts behind the CG: stable)
 		double colChord = 0;                     // their mean chord [m]
+		// [r19] (task 8.2) the speeds read-out (partsaero::AirSpeeds: sea level, from the airfoils' curves;
+		// landing at the empty mass, take-off and stall at the full mass); hasSpeeds false: "n/a"
+		bool hasSpeeds = false;
+		double vStall = 0, vTakeoff = 0, vLanding = 0; // [m/s]
 	};
 	/// [m0] autoInertia: the solids of "inertia": "auto" parts (as the runtime's,
 	/// GenericParts; none: those parts count as point masses at their origins).
 	/// Elements given in a part's frame are placed first (vdef::Resolved).
-	Figures ComputeFigures (const vdef::VesselDef &def, const vdef::AutoInertia &autoInertia = nullptr);
+	/// [r19] (task 8.2 fix 1) speeds: work out the speeds read-out too (RunChecks does not use it)
+	Figures ComputeFigures (const vdef::VesselDef &def, const vdef::AutoInertia &autoInertia = nullptr, bool speeds = true);
 
 	// ---- checks ----------------------------------------------------------
 

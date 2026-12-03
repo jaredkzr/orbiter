@@ -170,7 +170,7 @@ bool Make (VesselDef &def, const kit::Catalogue *cat)
 			double x = pl.Apply (mid)[0];
 			add ("elevator", "auto", 0.5);
 			add ("aileron", x >= 0 ? "+x" : "-x", 0.5);
-			add ("elevatortrim", "auto", 0.15);   // (the pilot's trim: a ship balanced by its lift alone trims only at no lift)
+			add ("elevatortrim", "auto", TrimShare (tech::Of (def)));   // (the pilot's trim: a ship balanced by its lift alone trims only at no lift)
 		}
 	}
 	// [flights] the kit's fins: an airfoil each where its part file says, at its own place; a steerable

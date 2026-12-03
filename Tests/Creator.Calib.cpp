@@ -21,9 +21,11 @@
 #include "Creator/PartsAero.h"
 #include "Creator/Tech.h"
 #include "Creator/Calc.h"
+#include "Creator/Model.h" // [r19] (task 8.2: the speeds read-out in the figures)
 #include "ConvexGeometry.h"
 #include "ShapeGen.h"
 #include "VesselDefStack.h"
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -529,6 +531,71 @@ TEST_CASE ("[r19] CalibShuttle is stable in pitch and yaw", "[r19][calib]")
 }
 
 // The committed ships (flown by Scenario.CalibLift) are what the builder makes: CREATOR_CALIB=write writes them again
+// [r19] (task 8.2) the speeds read-out (design 19, 8; partsaero::AirSpeeds, in the figures) against hand-computed values:
+// - CalibDG: at 10 deg every lifting airfoil is below its stall (the flat plate's blend is 1 to 1e-6 there), so its cl is
+//   its lift slope x 10 deg: wings 2 x 56.76 m2 x 2.133, body 62.2608 x 0.7952, nose 5.719 x 2, canopy 0.8795 x 2,
+//   nacelles 2 x 1.6903 x 2: 311.606 /rad x 0.174533 = 54.3855 m2; the curves' peak 142.975 m2 at 27.9 deg (the wings'
+//   stall at 27.64 deg, the blend's peak just after it);
+// - the stock DG's definition (Vessels/DGDef: table models): the wing's cl at 10 deg 0.494118 x 90 m2 = 44.4706 m2, its
+//   peak 1.0 x 90 m2 at 20 deg;
+// each speed is sqrt (2 m g0 / (1.225 x that)): landing at the empty mass, take-off and stall at the full mass.
+// A ship with no lifting airfoil: none (the read-out says n/a)
+TEST_CASE ("[r19] the speeds read-out: stall, take-off and landing", "[r19][calib]")
+{
+	auto speed = [](double m, double la) { return std::sqrt (2 * m * 9.80665 / (1.225 * la)); };
+	{
+		const vdef::VesselDef &d = Built (false);
+		Figures fg = ComputeFigures (d);
+		INFO ("CalibDG: empty " << fg.dry << " kg, full " << fg.full << " kg; stall " << fg.vStall << ", take-off " << fg.vTakeoff << ", landing " << fg.vLanding << " m/s");
+		REQUIRE (fg.hasSpeeds);
+		partsaero::Speeds sp = partsaero::AirSpeeds (vdef::Resolved (d), fg.full, fg.dry);
+		CHECK_THAT (sp.liftArea, WithinRel (54.3855, 1e-4));
+		CHECK_THAT (sp.liftAreaMax, WithinRel (142.975, 1e-4));
+		CHECK_THAT (sp.aoaMax, WithinAbs (27.9, 0.051));
+		CHECK_THAT (fg.vLanding, WithinRel (speed (fg.dry, 54.3855), 1e-4));
+		CHECK_THAT (fg.vTakeoff, WithinRel (speed (fg.full, 54.3855), 1e-4));
+		CHECK_THAT (fg.vStall, WithinRel (speed (fg.full, 142.975), 1e-4));
+		CHECK_THAT (fg.vLanding, WithinAbs (58.9, 0.2)); // (11 800 kg; the sim's in Scenario.CalibLift: 58.0 m/s)
+		CHECK_THAT (fg.vTakeoff, WithinAbs (86.3, 0.2)); // (25 297 kg)
+	}
+	{
+		vdef::VesselDef g;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Vessels/DGDef/vessel.def", g, f));
+		Figures fg = ComputeFigures (g);
+		INFO ("DGDef: empty " << fg.dry << " kg, full " << fg.full << " kg; stall " << fg.vStall << ", take-off " << fg.vTakeoff << ", landing " << fg.vLanding << " m/s");
+		REQUIRE (fg.hasSpeeds);
+		CHECK_THAT (fg.vLanding, WithinRel (speed (fg.dry, 44.4706), 1e-4));
+		CHECK_THAT (fg.vTakeoff, WithinRel (speed (fg.full, 44.4706), 1e-4));
+		CHECK_THAT (fg.vStall, WithinRel (speed (fg.full, 90.0), 1e-4));
+	}
+	{
+		vdef::VesselDef n = Built (false);
+		n.aero.airfoils.clear ();
+		CHECK_FALSE (ComputeFigures (n).hasSpeeds);
+	}
+}
+
+// [r19] (task 8.2) the trim on Real and Future: a lifting panel's elevator trim is 0.6 of its elevator (partsaero::TrimShare;
+// Legacy 0.3): CalibDG trims hands-off at 150 m/s at 3 km within the trim's travel (Scenario.CalibDGFlight)
+TEST_CASE ("[r19] CalibDG's elevator trim is 0.6 of its elevator", "[r19][calib]")
+{
+	CHECK (partsaero::TrimShare (tech::LEGACY) == 0.15);
+	CHECK (partsaero::TrimShare (tech::FUTURE) == 0.3);
+	CHECK (partsaero::TrimShare (tech::REAL) == 0.3);
+	for (bool shuttle : { false, true }) {
+		const vdef::VesselDef &d = Built (shuttle);
+		double elev = 0, trim = 0;
+		for (const vdef::Surface &s : d.aero.surfaces) {
+			if (s.type == "elevator") elev += s.area;
+			if (s.type == "elevatortrim") trim += s.area;
+		}
+		INFO (d.className << ": elevators " << elev << " m2, trim " << trim << " m2");
+		REQUIRE (elev > 0);
+		CHECK_THAT (trim / elev, WithinRel (0.6, 1e-3));
+	}
+}
+
 TEST_CASE ("[r19] the calibration ships are what the builder makes", "[r19][calib]")
 {
 	const char *mode = getenv ("CREATOR_CALIB");
@@ -741,6 +808,34 @@ TEST_CASE ("[r19] the cabin-fittings fixture is what the builder makes", "[r19][
 }
 
 // (hidden) the figures a tuning needs: CALIB_SHIP=shuttle for CalibShuttle
+// [r19] (task 8.2 fix 1, hidden) what the speeds read-out costs an edit: ComputeFigures, partsaero::AirSpeeds alone and
+// RunChecks, on CalibDG (7 lifting airfoils) and KitSixty (60 parts, 16 airfoils); mean over N calls [ms]
+TEST_CASE ("[.speeds-time] the speeds read-out's cost", "[.speeds-time]")
+{
+	auto ms = [](auto &&f, int n) {
+		auto t0 = std::chrono::steady_clock::now ();
+		for (int i = 0; i < n; i++) f ();
+		return std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count () / n;
+	};
+	std::vector<std::pair<std::string, vdef::VesselDef>> ships;
+	ships.push_back ({ "CalibDG", Built (false) });
+	{
+		vdef::VesselDef g;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/KitSixty/vessel.def", g, f));
+		ships.push_back ({ "KitSixty", g });
+	}
+	for (auto &[name, d] : ships) {
+		const int N = 50;
+		const vdef::VesselDef r = vdef::Resolved (d);
+		double fig = ms ([&] { volatile double v = ComputeFigures (d).vTakeoff; (void)v; }, N);
+		double sp = ms ([&] { volatile double v = partsaero::AirSpeeds (r, 2e4, 1e4).takeoff; (void)v; }, N);
+		double chk = ms ([&] { volatile size_t v = RunChecks (d).size (); (void)v; }, N);
+		WARN (name << " (" << d.parts.size () << " parts, " << d.aero.airfoils.size () << " airfoils): ComputeFigures " << fig << " ms, AirSpeeds " << sp
+			<< " ms, RunChecks " << chk << " ms (mean of " << N << ")");
+	}
+}
+
 TEST_CASE ("[.calib-print] the calibration ships' figures", "[.calib-print]")
 {
 	const char *which = getenv ("CALIB_SHIP");
