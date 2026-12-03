@@ -3279,10 +3279,11 @@ namespace {
 					{ 4.15, 2.2 }, { 4.2, 2.6 }, { 4.2, 37.1 }, { 4.12, 37.6 }, { 3.58, 40.6 }, { 2.76, 42.6 }, { 1.83, 44.6 }, { 0.58, 46.6 }, { 0.25, 46.85 }, { 0, 46.95 } }) },
 					{ "along", 64 }, { "skin", { { "finish", "foam" }, { "tint", "orange" } } } };
 			if (id == "srb") // the Shuttle's solid booster (Atlantis_SRB.msh: 3.74 m, 45.25 m long): the nozzle's bell from its 3.7 m exit (the aft
-				// node: the nozzle's) narrowing to 2.6 m, the skirt flaring to 5.1 m, the case, the nose; a solid motor in the case, burning 124 s
+				// node: the nozzle's) narrowing to 2.6 m, the skirt flaring to 5.1 m, the case, the nose; a solid motor in the case, burning 118 s:
+				// [r19] (task 6.3) the case's 630 t at the Real solid Isp give the Shuttle booster's 14 MN (Atlantis.h SRB_THRUST 14.1 MN)
 				return json{ { "profile", "curve" }, { "points", json::array ({ { 1.85, 0 }, { 1.62, 0.6 }, { 1.42, 1.2 }, { 1.32, 1.7 }, { 2.55, 1.8 }, { 2.15, 2.8 }, { 1.87, 3.7 },
 					{ 1.87, 40.2 }, { 1.62, 41.8 }, { 1.0, 43.8 }, { 0.55, 44.75 }, { 0.3, 45.1 }, { 0, 45.25 } }) },
-					{ "along", 64 }, { "build", "heavy" }, { "solid", { { "from", 3.75 }, { "to", 40.2 }, { "burn", 124 } } },
+					{ "along", 64 }, { "build", "heavy" }, { "solid", { { "from", 3.75 }, { "to", 40.2 }, { "burn", 118 } } },
 					{ "skin", { { "finish", "skin" }, { "tint", "white" }, { "bands", json::array ({ { { "from", 0 }, { "to", 1.75 }, { "finish", "nozzle" }, { "tint", "natural" } } }) } } } };
 		}
 		return json ();

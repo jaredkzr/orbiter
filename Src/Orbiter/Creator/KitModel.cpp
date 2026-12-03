@@ -1955,7 +1955,12 @@ int TrackEdits (VesselDef &def, const Catalogue &cat, const VesselDef *before)
 		}
 	}
 	std::set<std::string> stale;
-	for (const Part &p : def.parts) if (!Kit (vdef::DataOf (def, p)).is_null () && !Current (def, cat, p)) stale.insert (p.id);
+	for (const Part &p : def.parts) {
+		const json k = Kit (vdef::DataOf (def, p));
+		// [r19] (task 6.3) a shape part (its kit key the primitive, no type) is not a stale kit part: the elements it makes
+		// (an inside tank, a solid motor) are compared too, an author's edit of one kept
+		if (!k.is_null () && !k.contains ("shape") && !Current (def, cat, p)) stale.insert (p.id);
+	}
 	auto track = [&](json &mine, const json &theirs, const std::string &list) {
 		if (!IsKitMade (mine, D.frozen)) return;
 		for (const std::string &f : StrList (mine["from"])) if (stale.count (f)) return;

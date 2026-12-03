@@ -12,6 +12,8 @@
 // Lift at 5 degrees and 150 m/s, and the landing speed, are measured in the sim (Scenario.CalibLift).
 // The committed ships (Tests/Kit/CalibDG, Tests/Kit/CalibShuttle; flown by Scenario.CalibLift) must be what
 // the builder makes: CREATOR_CALIB=write writes them again (and prints their figures).
+// [r19] (task 6.3) CalibShuttleStack: the CalibShuttle orbiter on the ext_tank and srb templates (Tests/Kit/
+// CalibShuttleStack and its ET/, SRB/ members; flown to space by Scenario.ShuttleToSpace), written the same way.
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -21,6 +23,7 @@
 #include "Creator/Calc.h"
 #include "ConvexGeometry.h"
 #include "ShapeGen.h"
+#include "VesselDefStack.h"
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -175,7 +178,8 @@ namespace {
 	// (orbiter_body's aft end at Atlantis z -12) ---------------------------------------------------------------------
 	constexpr double ATZ = 12.0;
 
-	vdef::VesselDef CalibShuttle ()
+	/// ssmeCant: the main engines tilted up by this [deg] at rest (their thrust down through the stack: the stack ship's)
+	vdef::VesselDef CalibShuttle (double ssmeCant = 0.0)
 	{
 		vdef::VesselDef d;
 		d.className = "CalibShuttle";
@@ -217,11 +221,98 @@ namespace {
 		// attitude jets on the nose's sides (Atlantis's forward RCS)
 		AddPair (d, { "Stock/rcs_block", "q", "", "rcs_fwd" }, OnSurface (d, "nose", Vec3{ 10, -0.5, ATZ + 17.5 }, Vec3{ -1, 0, 0 }));
 		// the three main engines on the aft face (Atlantis's SSMEs: x +-1.55, y -0.37; x 0, y 2.7), 2 170 732 N each on Real
-		AddPair (d, { "Stock/engine_h2_vac", "20", "", "ssme" }, OnSurface (d, body, Vec3{ 1.55, -0.37, -10 }, Vec3{ 0, 0, 1 }, Vec3{ 0, 0, -1 }));
-		Add (d, { "Stock/engine_h2_vac", "20", "", "ssme_top" }, OnSurface (d, body, Vec3{ 0, 2.7, -10 }, Vec3{ 0, 0, 1 }, Vec3{ 0, 0, -1 }));
+		const double cant = ssmeCant * 3.14159265358979323846 / 180.0;
+		const Vec3 mount{ 0, std::sin (cant), -std::cos (cant) };
+		AddPair (d, { "Stock/engine_h2_vac", "20", "", "ssme" }, OnSurface (d, body, Vec3{ 1.55, -0.37, -10 }, Vec3{ 0, 0, 1 }, mount));
+		Add (d, { "Stock/engine_h2_vac", "20", "", "ssme_top" }, OnSurface (d, body, Vec3{ 0, 2.7, -10 }, Vec3{ 0, 0, 1 }, mount));
 		// the gear: the nose wheel under the nose, the mains under the wings (Atlantis's wheels: x 0, z 17.5; x +-3.96, z -3.2)
 		Add (d, { "Stock/gear_nose", "m", "", "gear_nose" }, OnSurface (d, "nose", Vec3{ 0, -10, ATZ + 17.0 }, Vec3{ 0, 1, 0 }));
 		AddPair (d, { "Stock/gear_main", "m", "", "gear_main" }, OnSurface (d, wings[0], Vec3{ 3.96, -10, ATZ - 3.2 }, Vec3{ 0, 1, 0 }));
+		return d;
+	}
+
+	// ---- [r19] (task 6.3) CalibShuttleStack: the CalibShuttle orbiter on a shaped external tank and two shaped solid
+	// boosters (the Airframe group's ext_tank and srb templates, Real tech), at the stock Atlantis stack's places: the
+	// stages are docked vessels (stack members), joined at the stock docks (Atlantis.cpp, Atlantis_Tank.cpp,
+	// Atlantis_SRB.cpp). The templates' frames: z from the aft end, = the stock meshes' z + these
+	constexpr double ETZ = 23.5, SRBZ = 21.18;   // (Atlantis_tank.msh z -23.57 .. 23.57; Atlantis_SRB.msh -21.18 .. 23.78)
+
+	vdef::Dock JointDock (const std::string &id, const Vec3 &pos, const Vec3 &dir, const Vec3 &rot)
+	{
+		vdef::Dock k;
+		k.id = id, k.pos = pos, k.dir = dir, k.rot = rot;
+		k.extra["joint"] = true;
+		return k;
+	}
+	/// the external tank (member "et"): the ext_tank template (its inside hydrogen tank), the orbiter's joint on its
+	/// top (stock: (0, 5.5, -5) up) and the boosters' at its sides (stock: (-+4.25, 0, -6.4) out)
+	vdef::VesselDef CalibET ()
+	{
+		vdef::VesselDef d;
+		d.className = "CalibShuttleStack/ET";
+		d.extra["meta"] = json{ { "title", "Calibration stack: the external tank (Real tech)" } };
+		tech::Set (d, tech::REAL);
+		Add (d, { "Shapes/et", "ext_tank", "", "tank" }, kit::Attach ());
+		d.docks.push_back (JointDock ("orbiter", Vec3{ 0, 5.5, -5 + ETZ }, Vec3{ 0, 1, 0 }, Vec3{ 0, 0, 1 }));
+		d.docks.push_back (JointDock ("left", Vec3{ -4.25, 0, -6.4 + ETZ }, Vec3{ -1, 0, 0 }, Vec3{ 0, 0, 1 }));
+		d.docks.push_back (JointDock ("right", Vec3{ 4.25, 0, -6.4 + ETZ }, Vec3{ 1, 0, 0 }, Vec3{ 0, 0, 1 }));
+		return d;
+	}
+	/// a solid booster (members "srb_l", "srb_r", one class): the srb template (its solid motor), joined at its side
+	/// (stock: (1.95, 0, 5) out). Its nozzle gimbals the Shuttle booster's 8 deg (SRB_GIMBAL, the author's: the motor a
+	/// shape makes has none) - the stack's roll: the main engines all sit on one side of it
+	constexpr double SRB_GIMBAL = 8.0, SRB_GIMBAL_RATE = 10.0; // [deg], [deg/s]
+	vdef::VesselDef CalibSRB ()
+	{
+		vdef::VesselDef d;
+		d.className = "CalibShuttleStack/SRB";
+		d.extra["meta"] = json{ { "title", "Calibration stack: a solid booster (Real tech)" } };
+		tech::Set (d, tech::REAL);
+		Add (d, { "Shapes/srb", "srb", "", "srb" }, kit::Attach ());
+		d.docks.push_back (JointDock ("side", Vec3{ 1.95, 0, 5 + SRBZ }, Vec3{ 1, 0, 0 }, Vec3{ 0, 0, 1 }));
+		Save (d);
+		REQUIRE (d.thrusters.size () == 1);
+		d.thrusters[0].extra["gimbal"] = json{ { "range", SRB_GIMBAL }, { "rate", SRB_GIMBAL_RATE } };
+		kit::TrackEdits (d, Cat ());
+		return d;
+	}
+	/// the ship: CalibShuttle's orbiter, its joint on its belly (stock: (0, -2.48, 8.615) down), the stack (the tank on
+	/// the orbiter, the boosters on the tank), the main engines burning the tank's propellant (Fill the tanks offers
+	/// the docked tank's: a crossfeed), and the sequence an author writes in Stages: release from the launch stand (the
+	/// editor's first step on the pad); ignite the main engines and the boosters; the boosters drop by themselves once
+	/// burnt out; Space drops the tank; Space fires the OMS. The OMS engines are named by a step of their own, so they
+	/// are held (out of the main group) until it runs: the ascent's main group is the three main engines only
+	/// (Atlantis.cpp switches its main group from them to the OMS likewise).
+	/// The main engines' thrust is off the stack's centre of gravity (the orbiter rides 8 m off the tank's axis): as on
+	/// the Shuttle, they are mounted tilted up (SSME_CANT: their thrust through the stack's centre of gravity in the
+	/// middle of the ascent; the trim it needs runs from 9 to 19 deg) and gimbal the Shuttle's main engines' 10.5 deg
+	/// (SSME_GIMBAL, the author's: the kit engine's 4 deg cannot trim the stack)
+	constexpr double SSME_CANT = 15.0, SSME_GIMBAL = 10.5; // [deg]
+	vdef::VesselDef CalibShuttleStack (const vdef::VesselDef &et)
+	{
+		vdef::VesselDef d = CalibShuttle (SSME_CANT);
+		d.className = "CalibShuttleStack";
+		d.extra["meta"] = json{ { "title", "Calibration: the Shuttle-like stack (Real tech)" } };
+		d.docks.push_back (JointDock ("et", Vec3{ 0, -2.48, 8.615 + ATZ }, Vec3{ 0, -1, 0 }, Vec3{ 0, 0, 1 }));
+		d.extra["stack"] = json{
+			{ "members", json::array ({ json{ { "id", "et" }, { "class", "CalibShuttleStack/ET" } },
+				json{ { "id", "srb_l" }, { "class", "CalibShuttleStack/SRB" } },
+				json{ { "id", "srb_r" }, { "class", "CalibShuttleStack/SRB" }, { "mirror", true } } }) },
+			{ "joints", json::array ({ json{ { "id", "etsep" }, { "a", "ship:et" }, { "b", "et:orbiter" }, { "push", 1 } },
+				json{ { "id", "srbl" }, { "a", "et:left" }, { "b", "srb_l:side" }, { "push", 3 }, { "spin", 4 } },
+				json{ { "id", "srbr" }, { "a", "et:right" }, { "b", "srb_r:side" }, { "push", 3 }, { "spin", 4 } } }) } };
+		Save (d);
+		REQUIRE (kit::FeedEngines (d, Cat (), { { "et", &et } }) == 3);
+		for (vdef::Thruster &t : d.thrusters)
+			if (t.extra.value ("from", std::string ()).rfind ("ssme", 0) == 0) t.extra["gimbal"]["range"] = SSME_GIMBAL;
+		kit::TrackEdits (d, Cat ());
+		d.extra["sequence"] = json::array ({
+			json{ { "id", "release" }, { "label", "Release from the stand" }, { "do", { { "release", "stand" } } } },
+			json{ { "id", "liftoff" }, { "label", "Ignite" }, { "do", { { "ignite", json::array ({ "ship", "srb_l", "srb_r" }) } } } },
+			json{ { "id", "boosters" }, { "label", "Drop the boosters" }, { "auto", "stack:srb_l.tank:srb_solid <= 0" },
+				{ "do", { { "separate", json::array ({ "srbl", "srbr" }) } } } },
+			json{ { "id", "tank" }, { "label", "Drop the tank" }, { "do", { { "separate", "etsep" } } } },
+			json{ { "id", "oms" }, { "label", "Fire the OMS" }, { "do", { { "ignite", json::array ({ "oms_engine", "oms_engine_m" }) } } } } });
 		return d;
 	}
 }
@@ -250,6 +341,22 @@ namespace {
 			made[shuttle] = true;
 		}
 		return d;
+	}
+	/// [r19] (task 6.3) the stack as the builder makes it: the ship, the external tank, a booster
+	struct StackDefs { vdef::VesselDef ship, et, srb; };
+	const StackDefs &StackBuilt ()
+	{
+		static StackDefs s;
+		static bool made = false;
+		if (!made) {
+			s.et = CalibET ();
+			Save (s.et);
+			s.srb = CalibSRB ();
+			Save (s.srb);
+			s.ship = CalibShuttleStack (s.et);
+			made = true;
+		}
+		return s;
 	}
 	double MainFuel (const vdef::VesselDef &d)
 	{
@@ -455,6 +562,104 @@ TEST_CASE ("[r19] the calibration ships are what the builder makes", "[r19][cali
 	}
 }
 
+// [r19] (task 6.3) the Shuttle-like stack's templates are sized like the Shuttle's (the brief's figures: the external tank
+// about 730 t of propellant, Atlantis's 728.7 t; a booster about 14 MN, Atlantis's 14.1 MN), both calculated: the tank's from
+// its inside volume, the booster's thrust from its solid region's propellant, the Real solid Isp and its burn time
+TEST_CASE ("[r19] the stack's tank and boosters are sized like the Shuttle's", "[r19][calib]")
+{
+	const StackDefs &s = StackBuilt ();
+	REQUIRE (s.et.tanks.size () == 1);
+	INFO ("the tank's propellant " << s.et.tanks[0].capacity << " kg");
+	CHECK (kit::TankKind (s.et, Cat (), s.et.tanks[0]) == "hydrogen");
+	CHECK_THAT (s.et.tanks[0].capacity, WithinRel (730e3, 0.02));
+	REQUIRE (s.srb.thrusters.size () == 1);
+	const vdef::Thruster &m = s.srb.thrusters[0];
+	INFO ("the booster's thrust " << m.thrust << " N (Isp " << m.isp << " m/s), propellant " << s.srb.FindTank (m.tank)->capacity << " kg");
+	CHECK_THAT (m.thrust, WithinRel (14e6, 0.02));
+	CHECK (calc::IsCalculated (s.srb, Cat (), "thrusters/" + m.id, "thrust"));
+	CHECK (kit::Edited (s.srb, "thrusters/" + m.id) == std::vector<std::string>{ "gimbal" }); // (its gimbal the author's, its numbers calculated)
+}
+
+// [r19] (task 6.3) the stack's wiring: the main engines burn the docked tank's propellant (the crossfeed Fill the tanks
+// offers), the boosters drop by themselves once burnt out, and the OMS engines wait for a step of their own - so the
+// ascent's main group is the three main engines, the OMS neither fed from the tank nor lit with them (Atlantis.cpp
+// switches its main group from the main engines to the OMS likewise)
+TEST_CASE ("[r19] the stack's main engines burn the tank, the OMS wait", "[r19][calib]")
+{
+	const StackDefs &s = StackBuilt ();
+	const vdef::VesselDef &d = s.ship;
+	const std::string tank = "et/" + s.et.tanks[0].id;
+	for (const vdef::Thruster *t : FromParts (d, "ssme")) {
+		INFO (t->id);
+		CHECK (t->tank == tank);
+		CHECK (t->extra.value ("feed", json ()) == json::array ({ tank }));
+	}
+	for (const vdef::Thruster *t : FromParts (d, "oms_engine")) CHECK (t->tank == "main");
+	vdef::stack::Stack st;
+	std::vector<vdef::stack::Step> steps;
+	REQUIRE (vdef::stack::Read (d, st, steps, nullptr));
+	REQUIRE (steps.size () == 5);
+	auto ignites = [&](size_t i, const std::string &x) {
+		for (const auto &e : steps[i].effects)
+			if (e.op == "ignite" && std::find (e.targets.begin (), e.targets.end (), x) != e.targets.end ()) return true;
+		return false;
+	};
+	CHECK ((steps[0].effects.size () == 1 && steps[0].effects[0].op == "release"));
+	CHECK (ignites (1, "ship"));
+	CHECK (ignites (1, "srb_l"));
+	CHECK (ignites (1, "srb_r"));
+	CHECK (ignites (4, "oms_engine"));                 // (held until the step: out of the main group while the tank burns)
+	CHECK (ignites (4, "oms_engine_m"));
+	CHECK (!ignites (1, "oms_engine"));
+	CHECK (steps[2].autoWhen == "stack:srb_l.tank:" + s.srb.tanks[0].id + " <= 0");
+	// the main engines mounted tilted up, gimballing the Shuttle's 10.5 deg; the boosters' nozzles 8 deg (the author's)
+	for (const vdef::Thruster *t : FromParts (d, "ssme")) {
+		INFO (t->id);
+		const vdef::Placement P = vdef::PlacementOf (d, *d.FindPart (t->part));
+		const Vec3 u = P.ApplyDir (t->dir);
+		CHECK_THAT (u[1], WithinAbs (-std::sin (SSME_CANT * 3.14159265358979323846 / 180.0), 1e-3));
+		CHECK_THAT (t->extra["gimbal"]["range"].get<double> (), WithinAbs (SSME_GIMBAL, 1e-9));
+		const std::vector<std::string> ed = kit::Edited (d, "thrusters/" + t->id);
+		CHECK (std::find (ed.begin (), ed.end (), std::string ("gimbal")) != ed.end ());
+	}
+	CHECK_THAT (s.srb.thrusters[0].extra["gimbal"]["range"].get<double> (), WithinAbs (SRB_GIMBAL, 1e-9));
+	for (const vdef::VesselDef *v : { &s.ship, &s.et, &s.srb }) {
+		INFO (v->className);
+		std::vector<vdef::Finding> f;
+		vdef::Validate (*v, f);
+		for (auto &x : f) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+	}
+}
+
+// [r19] (task 6.3) the committed stack (flown by Scenario.ShuttleToSpace) is what the builder makes: CREATOR_CALIB=write
+TEST_CASE ("[r19] the calibration stack is what the builder makes", "[r19][calib]")
+{
+	const char *mode = getenv ("CREATOR_CALIB");
+	const bool write = mode && std::string (mode) == "write";
+	const StackDefs &s = StackBuilt ();
+	for (const vdef::VesselDef *d : { &s.ship, &s.et, &s.srb }) {
+		INFO (d->className);
+		const std::string file = std::string (SOURCE_DIR) + "/Tests/Kit/" + d->className + "/vessel.def";
+		if (write) {
+			std::ofstream out (file);
+			REQUIRE (out);
+			out << "// [r19] design 19 (task 6.3): " << (d == &s.ship ? "CalibShuttleStack, the CalibShuttle orbiter on a shaped external tank and two shaped solid boosters"
+				: d == &s.et ? "CalibShuttleStack/ET, the stack's external tank" : "CalibShuttleStack/SRB, the stack's solid boosters") << " (Real tech),\n"
+				"// built from the Airframe templates and kit parts through the kit model (Tests/Creator.Calib.cpp); do not edit, write it again:\n"
+				"// CREATOR_CALIB=write Creator.Calib \"[calib]\"\n" << vdef::Write (*d);
+			continue;
+		}
+		vdef::VesselDef g;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (file, g, f));
+		const json a = json::parse (vdef::ToJson (*d).dump ()), b = json::parse (vdef::ToJson (g).dump ());
+		std::string diff = json::diff (b, a).dump ();
+		if (diff.size () > 3000) diff = diff.substr (0, 3000) + " ...";
+		INFO ("the builder's against the committed file (JSON patch): " << diff);
+		CHECK (a == b);
+	}
+}
+
 // [r19] (task 5.3 fix 1) the fixture of Creator.Fittings19 (Tests/Creator/Fittings19: the Build inspector's cabin fittings
 // field, calculated, typed and pinned, back to calculated): the DG body and its canopy on Future tech
 TEST_CASE ("[r19] the cabin-fittings fixture is what the builder makes", "[r19][calib]")
@@ -485,8 +690,11 @@ TEST_CASE ("[r19] the cabin-fittings fixture is what the builder makes", "[r19][
 TEST_CASE ("[.calib-print] the calibration ships' figures", "[.calib-print]")
 {
 	const char *which = getenv ("CALIB_SHIP");
-	vdef::VesselDef d = which && std::string (which) == "shuttle" ? CalibShuttle () : CalibDG ();
-	Save (d);
+	const std::string w = which ? which : "";
+	vdef::VesselDef d;
+	if (w == "et" || w == "srb") { d = w == "et" ? CalibET () : CalibSRB (); Save (d); }
+	else if (w == "stack") { vdef::VesselDef et = CalibET (); Save (et); d = CalibShuttleStack (et); }
+	else { d = w == "shuttle" ? CalibShuttle () : CalibDG (); Save (d); }
 	vdef::MassProps mp = vdef::ComputeMassProps (d);
 	double fuel = 0;
 	for (const vdef::Tank &t : d.tanks) if (kit::TankKind (d, Cat (), t) != "attitude") fuel += t.capacity;
@@ -501,6 +709,13 @@ TEST_CASE ("[.calib-print] the calibration ships' figures", "[.calib-print]")
 			P.pos[0], P.pos[1], P.pos[2], vdef::DataOf (d, p).extra.value ("kit", json::object ()).value ("params", json::object ()).value ("inset", -1.0));
 	}
 	for (const vdef::Tank &t : d.tanks) printf ("  tank %s %.1f\n", t.id.c_str (), t.capacity);
-	for (const vdef::Thruster &t : d.thrusters) printf ("  thruster %s %.0f N isp %.0f\n", t.id.c_str (), t.thrust, t.isp);
+	for (const vdef::Thruster &t : d.thrusters) {
+		Vec3 pos = t.pos, dir = t.dir;
+		if (const vdef::Part *p = d.FindPart (t.part)) { vdef::Placement P = vdef::PlacementOf (d, *p); pos = P.Apply (t.pos), dir = P.ApplyDir (t.dir); }
+		printf ("  thruster %s %.0f N isp %.0f at [%.2f %.2f %.2f] dir [%.3f %.3f %.3f] tank %s feed %s\n", t.id.c_str (), t.thrust, t.isp, pos[0], pos[1], pos[2],
+			dir[0], dir[1], dir[2], t.tank.c_str (), t.extra.value ("feed", json ()).dump ().c_str ());
+	}
+	for (const vdef::Dock &k : d.docks) printf ("  dock %s [%.2f %.2f %.2f]\n", k.id.c_str (), k.pos[0], k.pos[1], k.pos[2]);
+	printf ("  groups.main %s\n", json (d.groups.main).dump ().c_str ());
 	for (const vdef::Airfoil &a : d.aero.airfoils) printf ("  airfoil %s %s area %.2f chord %.2f aspect %.2f ref [%.2f %.2f %.2f]\n", a.id.c_str (), a.orientation.c_str (), a.area, a.chord, a.aspect, a.ref[0], a.ref[1], a.ref[2]);
 }

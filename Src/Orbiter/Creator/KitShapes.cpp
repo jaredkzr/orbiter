@@ -96,11 +96,12 @@ namespace {
 		return false;
 	}
 	/// [r19] what a template brings inside besides its form (the kit model's inside tank): the external tank's
-	/// propellant (hydrogen: the kit's hydrolox bulk density), from just above its aft dome to below its nose
+	/// propellant (hydrogen: the kit's hydrolox bulk density), from just above its aft dome to below its nose, filled
+	/// to 0.9: [r19] (task 6.3) its 735 t, the Shuttle tank's 729 t (Atlantis.h TANK_MAX_PROPELLANT_MASS)
 	json TemplateInside (const std::string &kind, const std::string &id)
 	{
 		if (kind == "revolution" && id == "ext_tank")
-			return json{ { "tank", { { "from", 0.5 }, { "to", 44.0 }, { "propellant", "hydrogen" }, { "fill", 0.95 } } } };
+			return json{ { "tank", { { "from", 0.5 }, { "to", 44.0 }, { "propellant", "hydrogen" }, { "fill", 0.9 } } } };
 		return json ();
 	}
 	json StarterEntry (const char *kind, const std::string &id, const std::string &title)

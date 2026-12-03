@@ -1,0 +1,66 @@
+BEGIN_DESC
+The Shuttle-like stack built from the Airframe templates reaches space (design 19, task 6.3)
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>The shaped Shuttle stack reaches space</h1>
+Design 19's Real-level test (U8): the CalibShuttle orbiter on a shaped external
+tank and two shaped solid boosters (Tests/Kit/CalibShuttleStack, written by
+Creator.Calib), held upright on a launch stand at the Cape by its boosters' skirts
+(set upright by its AROT line: the orbiter alone would rest on its gear). The script
+(Script/Tests/ShuttleToSpace) presses Space to release it from the stand and again to
+ignite the main engines and the boosters,
+flies a pitch programme by the ship's attitude commands, sees the boosters drop
+by themselves once burnt out, presses Space to drop the tank once the main
+engines have burnt it dry, and Space again to fire the OMS on the orbiter's own
+propellant. The apoapsis must reach 100 km by 60 s after the tank leaves, the
+orbiter's own tanks still at least 90 % full when it does (the main engines
+burnt the tank's propellant across the dock: the crossfeed).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/ShuttleToSpace
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship STS
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET STS
+  MODE Extern
+  POS 3 -60 50
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_MFD Left
+  TYPE Orbit
+  PROJ Ship
+  FRAME Equator
+  REF Earth
+END_MFD
+
+BEGIN_MFD Right
+  TYPE Surface
+END_MFD
+
+BEGIN_SHIPS
+Pad:LaunchStand
+  STATUS Landed Earth
+  POS -80.6838740 28.5988713
+  HEADING 0.00
+END
+STS:CalibShuttleStack
+  STATUS Landed Earth
+  POS -80.6838740 28.5988713
+  HEADING 0.00
+  ALT 18.000
+  AROT 151.080 -8.171 -85.510
+  ANIM deploy 0.0000 CLOSED
+  ANIM gear_main_deploy 0.0000 CLOSED
+  STAND Pad
+END
+END_SHIPS

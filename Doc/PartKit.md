@@ -288,8 +288,8 @@ the type a part's starter came from, for "Start again from"):
 | `tail` | Tail | panel | `fin`, `dg_tipfins`, `vtail` |
 | `canard` | Canard | panel | `canard_delta`, `canard_straight` |
 | `flap` | Flap | plate | `body_flap` |
-| `et` | External tank | revolution | `ext_tank` (with its inside tank: hydrogen, fill 0.95) |
-| `srb` | Solid booster | revolution | `srb` (a solid motor; the bell flare at its aft node) |
+| `et` | External tank | revolution | `ext_tank` (with its inside tank: hydrogen, fill 0.9: 735 t, the Shuttle tank's 729 t) |
+| `srb` | Solid booster | revolution | `srb` (a solid motor burning 118 s: 14.0 MN at Real; the bell flare at its aft node) |
 
 Each size carries `part` (its kind) and, for canopies, nacelles, wings, tails,
 canards and flaps, `"surface": true` (they go on a hull's surface). Lofts use

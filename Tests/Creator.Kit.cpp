@@ -2790,6 +2790,32 @@ TEST_CASE ("[r19] an srb template makes a solid tank and thruster", "[r19]")
 	}
 }
 
+// [r19] (task 6.3) the elements a shape part makes are the kit's like any part's: an author's edit of one (a gimbal on a
+// shaped booster's motor, which the solid family does not gimbal) is tagged and kept through the rebuilds - it was
+// dropped: a shape part counted as a stale kit part, its elements never compared
+TEST_CASE ("[r19] an author's edit of a shaped motor is kept", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d;
+	d.className = "SrbEdit";
+	tech::Set (d, tech::REAL);
+	kit::Attach a;
+	std::string err;
+	REQUIRE (kit::AddPart (d, c, { "Shapes/srb", "srb", "", "srb" }, a, &err) == "srb");
+	kit::Rewire (d, c);
+	REQUIRE (d.thrusters.size () == 1);
+	const std::string id = d.thrusters[0].id;
+	CHECK (kit::TrackEdits (d, c) == 0);
+	d.thrusters[0].extra["gimbal"] = json{ { "range", 8.0 }, { "rate", 10.0 } };
+	CHECK (kit::TrackEdits (d, c) == 1);
+	CHECK (kit::Edited (d, "thrusters/" + id) == std::vector<std::string>{ "gimbal" });
+	kit::Rewire (d, c);
+	REQUIRE (d.FindThruster (id));
+	CHECK (d.FindThruster (id)->extra.value ("gimbal", json ()) == json{ { "range", 8.0 }, { "rate", 10.0 } });
+	CHECK (kit::TrackEdits (d, c) == 0);
+}
+
 TEST_CASE ("[r19] a shape holds a solid motor or a tank, not both", "[r19]")
 {
 	REQUIRE (tech::Load (SOURCE_DIR));
