@@ -3646,6 +3646,35 @@ namespace {
 	}
 }
 
+namespace {
+	// [fix1] a surface panel's root points (its hull points at x = -inset) in its host's frame, and how far the worst
+	// of them lies outside the host's hulls; the points no depth up to 2 m puts inside the host (looked for every
+	// centimetre: off its ends, or where it is too thin) left out, as the design leaves them
+	double RootExcess (const vdef::VesselDef &d, const std::string &id, int *count = nullptr)
+	{
+		const vdef::Part *w = d.FindPart (id);
+		const vdef::Part &wd = vdef::DataOf (d, *w);
+		const vdef::Part *host = d.FindPart (w->parent);
+		std::vector<convex::Polytope> hulls = HullsOf (vdef::DataOf (d, *host));
+		const double inset = wd.extra["kit"]["params"].value ("inset", 0.0);
+		vdef::Placement Pw = vdef::PlacementOf (d, *w), Ph = vdef::PlacementOf (d, *host);
+		double worst = -1e30;
+		int n = 0;
+		for (const auto &h : wd.hulls)
+			for (const Vec3 &q : h)
+				if (std::fabs (q[0] + inset) < 1e-6) {
+					bool can = false;
+					for (int k = 0; k <= 200 && !can; k++) can = OutsideHulls (hulls, Ph.Unapply (Pw.Apply (Vec3{ -0.01 * k, q[1], q[2] }))) <= 1e-3;
+					if (!can) continue;
+					n++;
+					worst = std::max (worst, OutsideHulls (hulls, Ph.Unapply (Pw.Apply (q))));
+				}
+		if (count) *count = n;
+		return worst;
+	}
+	double InsetOf (const vdef::VesselDef &d, const std::string &id) { return vdef::DataOf (d, *d.FindPart (id)).extra["kit"]["params"].value ("inset", -1.0); }
+}
+
 TEST_CASE ("[r19] a wing dropped on the DG body has its root inside the hull", "[r19]")
 {
 	kit::Catalogue c = Cat ();
@@ -3686,6 +3715,10 @@ TEST_CASE ("[r19] a wing dropped on the DG body has its root inside the hull", "
 	}
 	// the default inset (0.15 m) would leave the root out of the hull: the extension is needed
 	CHECK (ext > 0.15);
+	// [fix1] still its template (Start again from offers the Airframe wing's templates)
+	CHECK (vdef::DataOf (d, *d.FindPart (ids[0])).extra["kit"].value ("starter", std::string ()) == "dg_delta");
+	REQUIRE (kit::StarterType (c, "panel", "dg_delta"));
+	CHECK (kit::StarterType (c, "panel", vdef::DataOf (d, *d.FindPart (ids[0])).extra["kit"].value ("starter", std::string ()))->Key () == "Shapes/wing");
 	// with its wings the ship rests level on its belly (a fuselage alone stands on its tail, as a rocket)
 	const vdef::TouchdownSet *base = nullptr;
 	for (const auto &s : d.gear.sets) if (s.id == "base") base = &s;
@@ -3836,4 +3869,106 @@ TEST_CASE ("[r19] a twin whose mirror image cannot be made stays a twin", "[r19]
 		CHECK (vdef::ToJson (d).dump () == before);
 		CHECK (d.FindPart (ids[1])->mirrorOf == ids[0]);
 	}
+}
+
+// [r19] (task 5.2 fix round 1) the root stays buried: after a slide over the host's skin, a reshape of the wing or of
+// its host; an inset typed by hand is kept; a host thinner than the inset's reach (a wing on a slim tube, a fin on a wing)
+TEST_CASE ("[r19] a wing's root stays buried when it slides or is reshaped", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	Vec3 chine;
+	vdef::VesselDef d = DgBody (c, chine);
+	std::string err;
+	kit::Attach at;
+	at.mode = kit::Attach::SURFACE, at.parent = "body", at.pos = chine, at.normal = Vec3{ 1, 0, 0 };
+	std::vector<std::string> ids = kit::AddParts (d, c, { "Shapes/wing", "dg_delta", "", "" }, at, 1, true, &err);
+	INFO (err);
+	REQUIRE (ids.size () == 2);
+	const std::string w = ids[0];
+	const double i0 = InsetOf (d, w);
+	int n = 0;
+	CHECK (RootExcess (d, w, &n) <= 1e-3);
+	CHECK (n >= 8);
+	// slid 3 m forward over the skin (the body narrows towards the nose): buried again, the starter kept
+	Vec3 sp = chine;
+	sp[2] += 3.0;
+	REQUIRE (kit::MoveOnSurface (d, c, w, sp, &err));
+	CHECK (std::fabs (InsetOf (d, w) - i0) > 1e-3);
+	CHECK_THAT (InsetOf (d, w), WithinAbs (kit::RootExtension (d, w), 2e-3));
+	CHECK (RootExcess (d, w, &n) <= 1e-3);
+	CHECK (n >= 8);
+	CHECK (vdef::DataOf (d, *d.FindPart (w)).extra["kit"].value ("starter", std::string ()) == "dg_delta");
+	for (const std::string &id : ids) CHECK (RootExcess (d, id) <= 1e-3);
+	// the wing reshaped (a thicker root, the inset as it was): buried again
+	json pp = vdef::DataOf (d, *d.FindPart (w)).extra["kit"]["params"];
+	const double i1 = InsetOf (d, w);
+	pp["thickness"] = 0.09;
+	REQUIRE (kit::SetShape (d, c, w, pp, &err));
+	CHECK (std::fabs (InsetOf (d, w) - i1) > 1e-3);
+	CHECK_THAT (InsetOf (d, w), WithinAbs (kit::RootExtension (d, w), 2e-3));
+	CHECK (RootExcess (d, w) <= 1e-3);
+	// its host reshaped (the body 10 % slimmer): the wing's root buried in it again
+	json bp = vdef::DataOf (d, *d.FindPart ("body")).extra["kit"]["params"];
+	for (json &sec : bp["sections"]) for (json &q : sec["points"]) q["x"] = q["x"].get<double> () * 0.9;
+	const double i2 = InsetOf (d, w);
+	REQUIRE (kit::SetShape (d, c, "body", bp, &err));
+	CHECK (std::fabs (InsetOf (d, w) - i2) > 1e-3);
+	CHECK (RootExcess (d, w) <= 1e-3);
+	// an inset typed by hand is the author's: kept through a slide
+	pp = vdef::DataOf (d, *d.FindPart (w)).extra["kit"]["params"];
+	pp["inset"] = 0.3;
+	REQUIRE (kit::SetShape (d, c, w, pp, &err));
+	CHECK_THAT (InsetOf (d, w), WithinAbs (0.3, 1e-6));
+	sp[2] -= 1.0;
+	REQUIRE (kit::MoveOnSurface (d, c, w, sp, &err));
+	CHECK_THAT (InsetOf (d, w), WithinAbs (0.3, 1e-6));
+}
+
+TEST_CASE ("[r19] a root is buried in a host thinner than the inset's reach", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	std::string err;
+	// a wing on a slim tube (2.0 m across: 2 m inward the root comes out the far side)
+	vdef::VesselDef d;
+	d.className = "ThinHost";
+	kit::Attach root;
+	REQUIRE (kit::AddPart (d, c, { "Shapes/fuselage", "slim_tube", "", "tube" }, root, &err) == "tube");
+	double xr = 0;
+	for (const auto &h : d.FindPart ("tube")->hulls) for (const Vec3 &q : h) if (std::fabs (q[2] - 4.0) < 0.6) xr = std::max (xr, q[0]);
+	kit::Attach at;
+	at.mode = kit::Attach::SURFACE, at.parent = "tube", at.pos = Vec3{ xr, 0, 4.0 }, at.normal = Vec3{ 1, 0, 0 };
+	std::string wid = kit::AddPart (d, c, { "Shapes/wing", "straight", "", "" }, at, &err);
+	INFO (err);
+	REQUIRE (!wid.empty ());
+	CHECK (kit::RootExtension (d, wid) >= 0);
+	CHECK_THAT (InsetOf (d, wid), WithinAbs (kit::RootExtension (d, wid), 2e-3));
+	int n = 0;
+	CHECK (RootExcess (d, wid, &n) <= 1e-3);
+	CHECK (n >= 8);
+	// the DG's tip fin on the DG wing (about 0.3 m deep there): a root extension found
+	Vec3 chine;
+	vdef::VesselDef g = DgBody (c, chine);
+	kit::Attach aw;
+	aw.mode = kit::Attach::SURFACE, aw.parent = "body", aw.pos = chine, aw.normal = Vec3{ 1, 0, 0 };
+	std::string wing = kit::AddPart (g, c, { "Shapes/wing", "dg_delta", "", "" }, aw, &err);
+	REQUIRE (!wing.empty ());
+	const vdef::Part &wd = vdef::DataOf (g, *g.FindPart (wing));
+	shapegen::Result wr;
+	REQUIRE (shapegen::Generate ("panel", wd.extra["kit"]["params"], wr));
+	double xs = 1e30; // (the span station nearest 3 m: the wing's section there)
+	for (const auto &gr : wr.mesh.groups) for (const auto &v : gr.vtx) if (std::fabs (v.p[0] - 3.0) < std::fabs (xs - 3.0)) xs = v.p[0];
+	double ytop = -1e30, zlo = 1e30, zhi = -1e30;
+	for (const auto &gr : wr.mesh.groups) for (const auto &v : gr.vtx) if (std::fabs (v.p[0] - xs) < 1e-6) ytop = std::max (ytop, v.p[1]), zlo = std::min (zlo, v.p[2]), zhi = std::max (zhi, v.p[2]);
+	REQUIRE (ytop > -1e29);
+	kit::Attach af;
+	af.mode = kit::Attach::SURFACE, af.parent = wing, af.pos = Vec3{ xs, ytop, 0.5 * (zlo + zhi) }, af.normal = Vec3{ 0, 1, 0 };
+	std::string fin = kit::AddPart (g, c, { "Shapes/tail", "dg_tipfins", "", "" }, af, &err);
+	INFO (err);
+	REQUIRE (!fin.empty ());
+	const double fe = kit::RootExtension (g, fin);
+	CHECK (fe >= 0);
+	CHECK (fe < 0.5);
+	CHECK_THAT (InsetOf (g, fin), WithinAbs (fe, 2e-3));
 }

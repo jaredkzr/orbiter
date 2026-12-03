@@ -393,6 +393,29 @@ bool SurfaceMounted (const Type &t, const json &entry)
 	return t.surface == "attach" || (entry.is_object () && entry.value ("surface", false));
 }
 
+namespace {
+	// [r19] (task 5.2) a host's convex hulls (its frame) as polytopes, kept by the hulls' points (a slide asks again
+	// every frame of a drag: the host's hulls are the same)
+	const std::vector<convex::Polytope> &HostHulls (const vdef::Part &host)
+	{
+		static BoundedCache<std::vector<convex::Polytope>> cache (8);
+		std::string key;
+		for (const auto &h : host.hulls) {
+			key.append (reinterpret_cast<const char *> (h.data ()), h.size () * sizeof (Vec3));
+			key.push_back ('|');
+		}
+		if (const auto *v = cache.Find (key)) return *v;
+		std::vector<convex::Polytope> hulls;
+		for (const auto &h : host.hulls) {
+			std::vector<Vector> pts;
+			for (const Vec3 &q : h) pts.push_back (Vector (q[0], q[1], q[2]));
+			convex::Polytope P;
+			if (convex::Build (pts, P)) hulls.push_back (std::move (P));
+		}
+		return cache.Put (key, std::move (hulls));
+	}
+}
+
 double RootExtension (const vdef::VesselDef &def, const std::string &wingPart)
 {
 	const vdef::Part *p = def.FindPart (wingPart);
@@ -403,14 +426,7 @@ double RootExtension (const vdef::VesselDef &def, const std::string &wingPart)
 	if (k.value ("shape", std::string ()) != "panel") return -1;
 	const vdef::Part *host = def.FindPart (p->parent);
 	if (!host) return -1;
-	// the host's convex hulls (its frame)
-	std::vector<convex::Polytope> hulls;
-	for (const auto &h : vdef::DataOf (def, *host).hulls) {
-		std::vector<Vector> pts;
-		for (const Vec3 &q : h) pts.push_back (Vector (q[0], q[1], q[2]));
-		convex::Polytope P;
-		if (convex::Build (pts, P)) hulls.push_back (std::move (P));
-	}
+	const std::vector<convex::Polytope> &hulls = HostHulls (vdef::DataOf (def, *host));
 	if (hulls.empty ()) return -1;
 	// the root chord's points: the root section's outline (the wing's hull points at its root's end, x = -inset),
 	// moved to the mount (x = 0)
@@ -419,27 +435,46 @@ double RootExtension (const vdef::VesselDef &def, const std::string &wingPart)
 	for (const auto &h : d.hulls) for (const Vec3 &q : h) if (std::fabs (q[0] + inset) < 1e-6) root.push_back (Vec3{ 0, q[1], q[2] });
 	if (root.empty ()) return -1;
 	const vdef::Placement Pw = vdef::PlacementOf (def, *p), Ph = vdef::PlacementOf (def, *host);
-	const double MAX = 2.0, TOL = 1e-3; // (the panel's inset reaches 2 m; a point within 1 mm of a hull is in it)
+	const double MAX = 2.0, TOL = 1e-3, STEP = 0.02; // (the panel's inset reaches 2 m; a point within 1 mm of a hull is in it)
 	auto in = [&](const Vec3 &q, double s) {
 		Vec3 w = Ph.Unapply (Pw.Apply (Vec3{ q[0] - s, q[1], q[2] }));
 		Vector v (w[0], w[1], w[2]);
 		for (const convex::Polytope &P : hulls) {
+			if (v.dist (P.centre) > P.radius + TOL) continue;
 			double o = -1e30;
-			for (const convex::Face &f : P.f) o = std::max (o, dotp (f.n, v) - f.d);
+			for (const convex::Face &f : P.f) { o = std::max (o, dotp (f.n, v) - f.d); if (o > TOL) break; }
 			if (o <= TOL) return true;
 		}
 		return false;
 	};
-	// (a point no extension puts inside - off the host's ends - is left out)
+	// [fix1] being inside is an interval of s for each point (a host thinner than 2 m along the span: the point comes
+	// out of its far side), so it is sampled every 2 cm: the points inside at some depth are the ones to bury (the
+	// others, off the host's ends, are left out); the depth is the first sample where all of them are inside (or, if
+	// none holds them all, the first that holds the most), refined to 1 mm back towards the sample before
+	const int N = (int)std::lround (MAX / STEP);
+	std::vector<std::vector<char>> inside (root.size (), std::vector<char> (N + 1, 0));
 	std::vector<Vec3> pts;
-	for (const Vec3 &q : root) if (in (q, MAX)) pts.push_back (q);
+	std::vector<std::vector<char>> pin;
+	for (size_t i = 0; i < root.size (); i++) {
+		bool any = false;
+		for (int j = 0; j <= N; j++) any |= (inside[i][j] = in (root[i], j * STEP)) != 0;
+		if (any) pts.push_back (root[i]), pin.push_back (inside[i]);
+	}
 	if (pts.empty ()) return -1;
-	auto all = [&](double s) { for (const Vec3 &q : pts) if (!in (q, s)) return false; return true; };
-	if (all (0)) return 0;
-	double lo = 0, hi = MAX;
+	int best = -1, bestCount = -1;
+	for (int j = 0; j <= N; j++) {
+		int cnt = 0;
+		for (const auto &r : pin) cnt += r[j];
+		if (cnt > bestCount) bestCount = cnt, best = j;
+		if (cnt == (int)pts.size ()) break;
+	}
+	if (best == 0) return 0;
+	// (between the sample before and the first that holds them: the least depth that holds as many)
+	auto count = [&](double s) { int c = 0; for (const Vec3 &q : pts) c += in (q, s); return c; };
+	double lo = (best - 1) * STEP, hi = best * STEP;
 	while (hi - lo > 1e-3) {
 		double mid = 0.5 * (lo + hi);
-		if (all (mid)) hi = mid; else lo = mid;
+		if (count (mid) >= bestCount) hi = mid; else lo = mid;
 	}
 	return std::ceil (hi * 1e3 - 1e-9) / 1e3;
 }

@@ -155,6 +155,7 @@ namespace {
 		// a body's slide: its mount point (design frame) when it began, the mouse's offset from it on the screen
 		Vector s0;
 		ImVec2 off;
+		Vector slideTo;            // [r19] (task 5.2) the last point it was slid to (design frame): its root buried there on letting go
 	};
 	Drag &D () { static Drag d; return d; }
 
@@ -589,7 +590,8 @@ bool GizmoDrag ()
 					if (b != g.key) {
 						g.key = b;
 						g.ghost = g.before;
-						g.ghostOk = kit::SlideOnSurface (g.ghost, Cat (), g.id, W(hit), nullptr);
+						g.ghostOk = kit::SlideOnSurface (g.ghost, Cat (), g.id, W(hit), nullptr, false); // (the root buried on letting go)
+						g.slideTo = hit;
 					}
 				}
 			}
@@ -607,6 +609,10 @@ bool GizmoDrag ()
 		if (mode == Drag::GIZMO && gizmo::IsRing (g.part)) snprintf (b, sizeof (b), "Turned %s %+.1f° about %c", who.c_str (), g.shown * DEG, "xyz"[gizmo::AxisIndex (g.part)]);
 		else snprintf (b, sizeof (b), "%s %s by %.2f, %.2f, %.2f m", mode == Drag::BODY ? "Slid" : "Moved", who.c_str (), g.moved.x, g.moved.y, g.moved.z);
 		vdef::VesselDef nd = std::move (g.ghost);
+		if (mode == Drag::BODY) { // [r19] (task 5.2) the slide made again with the roots buried (once, not on every move)
+			vdef::VesselDef r = g.before;
+			if (kit::SlideOnSurface (r, Cat (), g.id, W(g.slideTo), nullptr, true)) nd = std::move (r);
+		}
 		g = Drag ();
 		Commit (std::move (nd), b);
 	} else g = Drag ();

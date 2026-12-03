@@ -319,16 +319,17 @@ namespace kit {
 	/// A shape's inside tank set (tank: {from, to, propellant, fill}) or removed (null)
 	bool SetShapeTank (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const json &tank, std::string *err = nullptr);
 	/// A part attached on a surface moved to another point of it (its parent's frame; the surface's
-	/// normal kept), seated again, what hangs from it with it
-	bool MoveOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, std::string *err = nullptr);
+	/// normal kept), seated again, what hangs from it with it; [r19] (task 5.2) rebury: its root (and those of the
+	/// panels on it) buried again there (false: left for the end of a drag)
+	bool MoveOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, std::string *err = nullptr, bool rebury = true);
 	/// [gizmo19] A rigid move of a placed part and the parts of its symmetry (KitMove.cpp): a point x of it goes
 	/// to R (x - c) + c + t (design frame; R row-major, a rotation); each part of its symmetry takes its own
 	/// image of the move (a mirror twin moves its source, mirrored; radial copies turned about their host's
 	/// axis), what hangs from them moves with them, a part on a surface keeps its place there. False: not done
 	bool MovePart (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const vdef::Mat3 &R, const Vec3 &c, const Vec3 &t, std::string *err = nullptr);
 	/// [gizmo19] A part on a surface slid so its mount point is at mount (design frame), the parts of its
-	/// symmetry to their images of it (MoveOnSurface each). False: not done (def as it was)
-	bool SlideOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &mount, std::string *err = nullptr);
+	/// symmetry to their images of it (MoveOnSurface each; rebury as there). False: not done (def as it was)
+	bool SlideOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &mount, std::string *err = nullptr, bool rebury = true);
 	/// The propellant an inside tank holds [kg] (0: none)
 	double ShapeTankMass (const vdef::VesselDef &def, const Catalogue &cat, const std::string &part);
 

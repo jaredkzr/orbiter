@@ -60,7 +60,7 @@ namespace {
 
 	// a body's slide: the selected part's mount point to S2 (design frame), the parts of its symmetry with it
 	// (radial copies on the same host: turned about its axis; others: the move's image), by kit::MoveOnSurface
-	bool SlideImpl (vdef::VesselDef &d, const Catalogue &cat, const std::string &part, const Vec3 &S2in, std::string *err)
+	bool SlideImpl (vdef::VesselDef &d, const Catalogue &cat, const std::string &part, const Vec3 &S2in, std::string *err, bool rebury)
 	{
 		const vdef::Part *p = d.FindPart (part);
 		const vdef::Part *sp = SourceOf (d, part);
@@ -93,16 +93,16 @@ namespace {
 				Mat3 M = Mul (vdef::RotationDeg (q->rot), Tr (Rs));
 				target = Pq.Unapply (Add (Pq.Apply (qs), MV (M, dS)));
 			}
-			if (!MoveOnSurface (d, cat, id, target, err)) { ReplaceDef (d, std::move (before)); return false; }
+			if (!MoveOnSurface (d, cat, id, target, err, rebury)) { ReplaceDef (d, std::move (before)); return false; }
 		}
 		return true;
 	}
 
 }
 
-bool SlideOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &mount, std::string *err)
+bool SlideOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &mount, std::string *err, bool rebury)
 {
-	return SlideImpl (def, cat, part, mount, err);
+	return SlideImpl (def, cat, part, mount, err, rebury);
 }
 
 bool MovePart (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Mat3 &R0, const Vec3 &c0, const Vec3 &t0, std::string *err)

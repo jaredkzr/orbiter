@@ -1451,6 +1451,7 @@ namespace {
 		return nullptr;
 	}
 
+	void Rebury (VesselDef &def, const Catalogue &cat, const std::string &part); // [r19] (task 5.2; below AddPart)
 	bool ChangeEntry (VesselDef &def, const Catalogue &cat, const std::string &part, const std::string &size, const std::string &look, std::string *err)
 	{
 		auto fail = [&](const std::string &s) { if (err) *err = s; return false; };
@@ -1474,6 +1475,7 @@ namespace {
 		Reseat (def, part, e);
 		PlaceChildrenImpl (def, part, before);
 		RewireImpl (def, cat, &before);
+		Rebury (def, cat, part); // [r19] (task 5.2: the roots on it)
 		return true;
 	}
 
@@ -1615,6 +1617,37 @@ std::string KitType (const VesselDef &def, const std::string &part, std::string 
 	return Str (k, "type");
 }
 
+// [r19] (task 5.2; design 19, 6.3) buried roots: a wing, tail or canard of the Airframe group (its kit key's
+// "surface") on a hull has its root extended inward until it is buried in the host (no gap at the root), as the
+// panel's inset (kit::RootExtension) - when it is placed, slid over the skin, reshaped, or its host is reshaped or
+// resized. An inset typed by hand (SetShape with another "inset") is the author's: kit.insetByHand, kept until the
+// part starts again from a template
+namespace {
+	bool SetShapeImpl (VesselDef &def, const Catalogue &cat, const std::string &part, const json &params, std::string *err, bool keepStarter);
+	bool RootPanel (const Part &p) { json k = Kit (p); return Str (k, "shape") == "panel" && k.value ("surface", false); }
+	bool BuriesItsRoot (const Part &p)
+	{
+		return p.mirrorOf.empty () && !p.parent.empty () && p.attachExtra.contains ("surface") && RootPanel (p) && !Kit (p).value ("insetByHand", false);
+	}
+	/// the part's root, and those of the panels on its surface, buried again (a mirror twin: its source's)
+	void Rebury (VesselDef &def, const Catalogue &cat, const std::string &part)
+	{
+		const Part *p = def.FindPart (part);
+		if (!p) return;
+		const std::string src = p->mirrorOf.empty () ? part : p->mirrorOf;
+		std::vector<std::string> ids;
+		for (const Part &q : def.parts) if ((q.id == src || q.parent == part || q.parent == src) && BuriesItsRoot (q)) ids.push_back (q.id);
+		for (const std::string &id : ids) {
+			double x = RootExtension (def, id);
+			const Part *q = def.FindPart (id);
+			json pp = q ? Kit (*q).value ("params", json::object ()) : json ();
+			if (!q || x < 0 || std::fabs (x - pp.value ("inset", 0.0)) <= 1e-4) continue;
+			pp["inset"] = x;
+			SetShapeImpl (def, cat, id, pp, nullptr, true); // (still its template: the starter kept)
+		}
+	}
+}
+
 std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, const Attach &at, std::string *err)
 {
 	auto fail = [&](const std::string &s) { if (err) *err = s; return std::string (); };
@@ -1729,17 +1762,7 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 	if (!FromDoc (doc, def)) { ReplaceDef (def, std::move (before)); return fail ("the part could not be read back"); }
 	if (IsShapeType (*t) && !AddPetals (def, id, e)) { ReplaceDef (def, std::move (before)); return fail ("the fairing's petals could not be made"); } // [shapes]
 	RewireImpl (def, cat, &before);
-	// [r19] (task 5.2; design 19, 6.3) a wing, tail or canard of the Airframe group dropped on a hull: its root
-	// extended inward until it is buried in the host (no gap at the root), as the panel's inset
-	if (at.mode == Attach::SURFACE && ShapeKind (*t) == "panel" && e.value ("surface", false)) {
-		double x = RootExtension (def, id);
-		json pp = Kit (*def.FindPart (id)).value ("params", json::object ());
-		if (x >= 0 && std::fabs (x - pp.value ("inset", 0.0)) > 1e-4) {
-			pp["inset"] = x;
-			std::string se;
-			if (!SetShape (def, cat, id, pp, &se)) { ReplaceDef (def, std::move (before)); return fail (se); }
-		}
-	}
+	Rebury (def, cat, id); // [r19] (task 5.2) a wing, tail or canard dropped on a hull: its root buried in it
 	return id;
 }
 
@@ -2570,7 +2593,7 @@ std::string PartAt (const VesselDef &def, const Vec3 &w)
 // =======================================================================
 // [shape-edit] a part moved on its parent's surface (Balance it for me slides wings)
 
-bool MoveOnSurface (VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, std::string *err)
+bool MoveOnSurface (VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, std::string *err, bool rebury)
 {
 	Part *p = FindPartMut (def, part);
 	if (!p || !p->attachExtra.contains ("surface")) { if (err) *err = "\"" + part + "\" is not on a surface"; return false; }
@@ -2585,6 +2608,7 @@ bool MoveOnSurface (VesselDef &def, const Catalogue &cat, const std::string &par
 	Reseat (def, part, e);
 	PlaceChildrenImpl (def, part, before);
 	RewireImpl (def, cat, &before);
+	if (rebury) Rebury (def, cat, part); // [r19] (task 5.2: slid over the skin, its root buried there)
 	return true;
 }
 
@@ -2592,6 +2616,27 @@ bool MoveOnSurface (VesselDef &def, const Catalogue &cat, const std::string &par
 // [shapes] a shape's parameters changed (M4b's editing; KitShapes.cpp has the rest)
 
 bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, const json &params, std::string *err)
+{
+	// [r19] (task 5.2) an inset other than the part's: typed by hand (the author's, kept); none given: started again
+	// from a template (the kit's again)
+	const Part *p0 = def.FindPart (part);
+	int hand = 0; // (1 typed, -1 the kit's again)
+	if (p0 && RootPanel (*p0) && params.is_object ()) {
+		if (!params.contains ("inset")) hand = -1;
+		else if (params["inset"].is_number () && std::fabs (params["inset"].get<double> () - Kit (*p0).value ("params", json::object ()).value ("inset", 0.15)) > 1e-6) hand = 1;
+	}
+	if (!SetShapeImpl (def, cat, part, params, err, false)) return false;
+	if (hand)
+		for (Part &q : def.parts)
+			if (q.id == part && q.extra.contains ("kit") && q.extra["kit"].is_object ()) {
+				if (hand > 0) q.extra["kit"]["insetByHand"] = true; else q.extra["kit"].erase ("insetByHand");
+			}
+	Rebury (def, cat, part); // (its root, and those of the panels on it)
+	return true;
+}
+
+namespace {
+bool SetShapeImpl (VesselDef &def, const Catalogue &cat, const std::string &part, const json &params, std::string *err, bool keepStarter)
 {
 	auto fail = [&](const std::string &s) { if (err) *err = s; return false; };
 	const Part *p = def.FindPart (part);
@@ -2642,7 +2687,7 @@ bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, co
 	json nk = (*pj)["kit"];
 	nk["params"] = e["params"];
 	nk.erase ("petal");
-	nk.erase ("starter"); // [shape-edit] (edited: no longer a starter as it was)
+	if (!keepStarter) nk.erase ("starter"); // [shape-edit] (edited: no longer a starter as it was; [r19] a buried root: still it)
 	(*pj)["kit"] = nk;
 	if (!FromDoc (doc, def)) { ReplaceDef (def, std::move (before)); return fail ("the definition could not be read back"); }
 	Reseat (def, part, e);
@@ -2651,6 +2696,7 @@ bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, co
 	RewireImpl (def, cat, &before);
 	return true;
 }
+} // namespace
 
 // =======================================================================
 // [impl16] Engines with nothing they can burn
