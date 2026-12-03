@@ -839,17 +839,23 @@ bool Save ()
 	Hangar &h = H();
 	if (h.doc.readOnly) { Status ("An example ship: duplicate it to change it", true); return false; }
 	kit::BeforeSave (); // [catalogue] (the kit's values copied into the ship)
+	// [refimg19] Shape mode's reference images into each ship's folder (<ship>/ref/), their paths its own: [4.4 fix1]
+	// before any definition is written, the one in hand and a staged ship's others alike
+	for (Document *d : stages::Docs ()) {
+		if (!d || d->readOnly) continue;
+		vdef::json ex = d->def.extra;
+		std::string note;
+		bool ok = refimg::CopyIntoShip (ex, d->Dir (), note);
+		if (ex != d->def.extra) {
+			d->def.extra = ex;
+			if (d == &h.doc) Edited (); else d->Commit ();
+		}
+		if (!ok) printf ("Creator: save: %s: %s\n", d->path.c_str (), note.c_str ());
+	}
 	if (!stages::Active ().empty ()) { // [stages] a member's definition in hand: it and every other written (the ship's picture kept)
 		if (!stages::SaveStack (false)) return false; // [B1] (every changed definition checked before any is written)
 		Status ("Saved " + h.doc.path + " and the ship's other definitions");
 		return true;
-	}
-	{ // [refimg19] Shape mode's reference images into the ship's folder (<ship>/ref/), their paths its own
-		vdef::json ex = h.doc.def.extra;
-		std::string note;
-		bool ok = refimg::CopyIntoShip (ex, h.doc.Dir (), note);
-		if (ex != h.doc.def.extra) { h.doc.def.extra = ex; Edited (); }
-		if (!ok) printf ("Creator: save: %s\n", note.c_str ());
 	}
 	if (h.doc.def.meta.thumbnail != PICTURE) { // (none yet, or an older thumbnail.png)
 		h.doc.def.meta.thumbnail = PICTURE;

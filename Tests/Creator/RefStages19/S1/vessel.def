@@ -1,0 +1,24 @@
+// [stages] Creator.StagesHangar's first stage (class RefStages19/S1): five
+// engines, the joint dock for the ship on its top.
+{
+  "format": 1,
+  "class": "RefStages19/S1",
+  "meta": { "title": "Two-stage test rocket: first stage" },
+  "size": 18,
+  "parts": [ { "id": "core", "mesh": "s1core", "mass": 6000, "inertia": [102, 102, 2.0] } ],
+  "tanks": [ { "id": "main", "capacity": 60000 } ],
+  "thrusters": [
+    { "id": "e0", "pos": [0, 0, -17.8], "dir": [0, 0, 1], "thrust": 320000, "isp": 3000, "ispRef": 2700, "tank": "main", "exhausts": [ { "length": 10, "width": 1.0 } ] },
+    { "id": "e1", "pos": [1.2, 0, -17.8], "dir": [0, 0, 1], "thrust": 320000, "isp": 3000, "ispRef": 2700, "tank": "main", "exhausts": [ { "length": 10, "width": 1.0 } ] },
+    { "id": "e2", "pos": [-1.2, 0, -17.8], "dir": [0, 0, 1], "thrust": 320000, "isp": 3000, "ispRef": 2700, "tank": "main", "exhausts": [ { "length": 10, "width": 1.0 } ] },
+    { "id": "e3", "pos": [0, 1.2, -17.8], "dir": [0, 0, 1], "thrust": 320000, "isp": 3000, "ispRef": 2700, "tank": "main", "exhausts": [ { "length": 10, "width": 1.0 } ] },
+    { "id": "e4", "pos": [0, -1.2, -17.8], "dir": [0, 0, 1], "thrust": 320000, "isp": 3000, "ispRef": 2700, "tank": "main", "exhausts": [ { "length": 10, "width": 1.0 } ] }
+  ],
+  "groups": { "main": ["e0", "e1", "e2", "e3", "e4"] },
+  "aero": { "body": { "cw": [0.3, 0.6, 1.2, 1.2], "crossSections": [140, 140, 12.6] } },
+  "gear": { "sets": [ { "id": "base", "points": [
+    { "pos": [0, 2, -17.8], "stiffness": 2e7, "damping": 2e6 },
+    { "pos": [1.732, -1, -17.8], "stiffness": 2e7, "damping": 2e6 },
+    { "pos": [-1.732, -1, -17.8], "stiffness": 2e7, "damping": 2e6 } ] } ] },
+  "docks": [ { "id": "top", "pos": [0, 0, 17.8], "dir": [0, 0, 1], "rot": [0, 1, 0], "joint": true } ]
+}

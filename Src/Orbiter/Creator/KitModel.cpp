@@ -1497,18 +1497,34 @@ namespace {
 		return FromDoc (doc, def);
 	}
 
+	// [4.4] a fairing's petal's first petal (the part shaped): its group's (petalOf); an older ship's, by the
+	// symmetry tag ([4.4 fix1] of a radial pair, the first where the petal stands); the part itself if a first
+	const Part *FirstPetalOf (const VesselDef &def, const Part &p)
+	{
+		json k = Kit (p);
+		if (!k.contains ("petal")) return nullptr;
+		if ((int)Num (k, "petal") == 0) return &p;
+		if (!Str (k, "petalOf").empty ()) return def.FindPart (Str (k, "petalOf"));
+		if (Str (k, "sym").empty ()) return nullptr;
+		const Part *first = nullptr;
+		double best = 1e30;
+		for (const Part &q : def.parts) {
+			json kq = Kit (q);
+			if (!kq.contains ("petal") || (int)Num (kq, "petal") != 0 || Str (kq, "sym") != Str (k, "sym")) continue;
+			double d2 = 0;
+			for (int i = 0; i < 3; i++) d2 += (q.pos[i] - p.pos[i]) * (q.pos[i] - p.pos[i]);
+			if (d2 < best) best = d2, first = &q;
+		}
+		return first;
+	}
+
 	// [shapes] a fairing's other petals put where its first is (turned about its axis), with its values
 	void SyncPetals (VesselDef &def)
 	{
 		for (Part &p : def.parts) {
 			json k = Kit (p);
-			if (!k.contains ("petal") || (int)Num (k, "petal") == 0 || Str (k, "sym").empty ()) continue;
-			const Part *first = nullptr;
-			if (!Str (k, "petalOf").empty ()) first = def.FindPart (Str (k, "petalOf")); // [4.4] (its own fairing)
-			else for (const Part &q : def.parts) { // (an older ship's: by the symmetry tag)
-				json kq = Kit (q);
-				if (kq.contains ("petal") && (int)Num (kq, "petal") == 0 && Str (kq, "sym") == Str (k, "sym")) { first = &q; break; }
-			}
+			if (!k.contains ("petal") || (int)Num (k, "petal") == 0 || (Str (k, "sym").empty () && Str (k, "petalOf").empty ())) continue;
+			const Part *first = FirstPetalOf (def, p);
 			if (!first) continue;
 			int n = (int)Num (Kit (*first).value ("params", json::object ()), "petals");
 			if (n < 2) continue;
@@ -1709,8 +1725,8 @@ std::vector<std::string> RemovePart (VesselDef &def, const Catalogue &cat, const
 			if (!Has (gone, p.id) && Kit (p).contains ("petal"))
 				for (const std::string &g : std::vector<std::string> (gone))
 					if (const Part *q = def.FindPart (g))
-						if (Kit (*q).contains ("shape") && (!Str (Kit (p), "petalOf").empty () ? Str (Kit (*q), "petalOf") == Str (Kit (p), "petalOf") // [4.4] (its own group)
-							: !Str (Kit (p), "sym").empty () && Str (Kit (*q), "sym") == Str (Kit (p), "sym"))) { gone.push_back (p.id); more = true; break; }
+						if (Kit (*q).contains ("shape") && (!Str (Kit (p), "petalOf").empty () ? Str (Kit (p), "petalOf") == q->id // [4.4] (its own fairing's)
+							: !Str (Kit (p), "sym").empty () && Str (Kit (*q), "sym") == Str (Kit (p), "sym") && std::fabs (q->pos[0] - p.pos[0]) + std::fabs (q->pos[1] - p.pos[1]) + std::fabs (q->pos[2] - p.pos[2]) < 1e-4)) { gone.push_back (p.id); more = true; break; } // ([fix1] an older pair's: where it stands)
 	}
 	VesselDef before = def;
 	def.parts.erase (std::remove_if (def.parts.begin (), def.parts.end (), [&](const Part &p) { return Has (gone, p.id); }), def.parts.end ());
@@ -2303,6 +2319,13 @@ std::vector<std::string> SymGroup (const VesselDef &def, const std::string &part
 
 // [r19] symmetry (design 19, 6.4): make independent, edit all copies, the Mirror default
 
+std::string FirstPetal (const VesselDef &def, const std::string &part)
+{
+	const Part *p = def.FindPart (part);
+	const Part *f = p ? FirstPetalOf (def, *p) : nullptr;
+	return f ? f->id : std::string ();
+}
+
 bool MakeIndependent (VesselDef &def, const std::string &part)
 {
 	const Part *p = def.FindPart (part);
@@ -2333,6 +2356,7 @@ bool MakeIndependent (VesselDef &def, const std::string &part)
 		json c = *sj; // (the source's data, at the twin's place: its position mirrored, its turn S R S)
 		c["id"] = tid;
 		c.erase ("mirrorOf");
+		if (c.contains ("kit") && c["kit"].is_object () && c["kit"].contains ("petalOf")) c["kit"]["petalOf"] = tid; // [4.4 fix1] (its own petals' group)
 		Vec3 pos = vdef::PlacementOf (before, *t).pos, rot{};
 		double sc = 1;
 		Mat3 R = MM (S, MM (vdef::RotationDeg (sp->rot), S));
@@ -2488,14 +2512,24 @@ bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, co
 	VesselDef before = def;
 	json doc = DocOf (def);
 	// (a fairing's old petals out: they are made again)
-	std::string tag = Str (k, "sym"), group = Str (k, "petalOf");
-	if (kind == "fairing" && (!tag.empty () || !group.empty ()))
+	// [4.4] its own petals: their group (the first petal's id: [fix1] the part's own, so a copy that carries another's
+	// key takes none of the other's); an older ship's (no group): the other petals of its symmetry tag where it stands
+	// (a radial pair shares the tag; another fairing's first petal is never one)
+	std::string tag = Str (k, "sym");
+	const bool grouped = !Str (k, "petalOf").empty ();
+	if (kind == "fairing" && (grouped || !tag.empty ()))
 		for (auto it = doc["parts"].begin (); it != doc["parts"].end (); ) {
-			// [4.4] its own petals (their group); an older ship's, by the symmetry tag (another fairing of the same
-			// symmetry kept: a radial pair shares the tag)
-			bool mine = it->contains ("kit") && (*it)["kit"].contains ("petal") &&
-				(group.empty () ? Str ((*it)["kit"], "sym") == tag : Str ((*it)["kit"], "petalOf") == group);
-			if (Str (*it, "id") != part && mine) it = doc["parts"].erase (it);
+			bool mine = false;
+			if (Str (*it, "id") != part && it->contains ("kit") && (*it)["kit"].contains ("petal")) {
+				const json &kq = (*it)["kit"];
+				if (grouped) mine = Str (kq, "petalOf") == part;
+				else if ((int)Num (kq, "petal") != 0 && Str (kq, "sym") == tag && kq.value ("petalOf", std::string ()).empty ()) {
+					const json pj2 = it->value ("pos", json ());
+					mine = pj2.is_array () && pj2.size () == 3;
+					for (int i = 0; mine && i < 3; i++) mine = pj2[i].is_number () && std::fabs (pj2[i].get<double> () - p->pos[i]) < 1e-4;
+				}
+			}
+			if (mine) it = doc["parts"].erase (it);
 			else ++it;
 		}
 	json *pj = PartJson (doc, part);

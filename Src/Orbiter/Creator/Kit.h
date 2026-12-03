@@ -275,6 +275,8 @@ namespace kit {
 	bool IsShapeType (const Type &t);
 	/// A part made by a shape generator (its kit key names a shape)
 	bool IsShapePart (const vdef::VesselDef &def, const std::string &part);
+	/// [4.4] A fairing petal's first petal (the part shaped; the part itself for a first): "" not a petal
+	std::string FirstPetal (const vdef::VesselDef &def, const std::string &part);
 	/// A shape's part entry, as a part file's size (mesh, mass, massRule, cg, inertia, hulls, nodes
 	/// with their kinds, volume, area, tris; params and shape): null and err if the parameters are bad
 	json ShapeEntry (const std::string &kind, const json &params, std::string *err = nullptr);

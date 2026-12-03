@@ -109,14 +109,9 @@ void Enter (const std::string &part)
 	s = State ();
 	if (!kit::IsShapePart (H().doc.def, part)) return;
 	s.part = part;
-	{ // [4.3 fix1] a fairing's other petal: its first one is the one shaped
-		const vdef::Part *p = H().doc.def.FindPart (part);
-		json k = p ? KitOf (*p) : json::object ();
-		if (k.contains ("petal") && k.value ("petal", 0) != 0 && k.contains ("sym"))
-			for (const vdef::Part &q : H().doc.def.parts) {
-				json kq = KitOf (q);
-				if (kq.value ("petal", -1) == 0 && kq.value ("sym", std::string ()) == k.value ("sym", std::string ())) { s.part = q.id; break; }
-			}
+	{ // [4.3 fix1] a fairing's other petal: its first one is the one shaped ([4.4 fix1] its own fairing's)
+		std::string first = kit::FirstPetal (H().doc.def, part);
+		if (!first.empty ()) s.part = first;
 	}
 	if (const json *k = KeptSoft (H().doc.def, part)) s.softRadius = (float)k->get<double> ();
 	panes::Entered (); // [panes19] (the flat panes; the Assemble camera kept)

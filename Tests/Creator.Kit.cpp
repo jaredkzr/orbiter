@@ -3317,3 +3317,114 @@ TEST_CASE ("[r19] a fairing edited keeps the other fairing of its symmetry", "[s
 	REQUIRE (kit::SetShape (old, c, "fairing", op, &err));
 	CHECK (old.parts.size () == 4); // (the tank and three petals: the old second petal replaced)
 }
+
+// [4.4 fix1] fairings as a radial placement makes them (on two side boosters): an older ship's pair (no petal group)
+// edited keeps both; a fairing duplicated (as Ctrl+D makes it: a new part with its parameters) and edited keeps the
+// original as it was
+namespace {
+	// a pod, a tank, two side boosters (2 m tanks on side decouplers): their tops are free 2 m nodes
+	vdef::VesselDef BoosterTops (const kit::Catalogue &c, std::vector<std::string> &tops)
+	{
+		vdef::VesselDef d;
+		d.className = "FairingPair";
+		std::string err;
+		REQUIRE (kit::AddPart (d, c, { "Stock/pod", "20", "", "pod" }, kit::Attach (), &err) == "pod");
+		kit::Attach a;
+		REQUIRE (kit::Suggest (d, c, { "Stock/tank", "20x08" }, a));
+		REQUIRE (kit::AddPart (d, c, { "Stock/tank", "20x08", "", "tank" }, a, &err) == "tank");
+		kit::Attach s;
+		s.mode = kit::Attach::SURFACE, s.parent = "tank", s.pos = Vec3{ 1.0, 0, 2.0 }, s.normal = Vec3{ 1, 0, 0 };
+		auto decs = kit::AddParts (d, c, { "Stock/decoupler_side", "m" }, s, 2, false, &err);
+		REQUIRE (decs.size () == 2);
+		kit::Attach n;
+		n.mode = kit::Attach::NODE, n.parent = decs[0], n.parentNode = "side";
+		tops = kit::AddParts (d, c, { "Stock/tank", "20x08" }, n, 1, false, &err);
+		REQUIRE (tops.size () == 2);
+		return d;
+	}
+	int PetalsAt (const vdef::VesselDef &d, const std::string &first)
+	{
+		const vdef::Part *f = d.FindPart (first);
+		if (!f) return 0;
+		int n = 0;
+		for (const vdef::Part &p : d.parts)
+			if (p.extra.contains ("kit") && p.extra["kit"].contains ("petal") && std::fabs (p.pos[0] - f->pos[0]) + std::fabs (p.pos[1] - f->pos[1]) + std::fabs (p.pos[2] - f->pos[2]) < 1e-4) n++;
+		return n;
+	}
+}
+
+TEST_CASE ("[r19] an older ship's fairing pair: an edit to one keeps both", "[shapes][r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	std::vector<std::string> tops;
+	vdef::VesselDef d = BoosterTops (c, tops);
+	std::string err;
+	kit::Attach f;
+	f.mode = kit::Attach::NODE, f.parent = tops[0], f.parentNode = "fwd";
+	auto fa = kit::AddParts (d, c, { "Shapes/fairing", "f20" }, f, 1, false, &err);
+	REQUIRE (fa.size () == 2); // (one on each booster: one symmetry tag)
+	REQUIRE (PetalsAt (d, fa[0]) == 2);
+	REQUIRE (PetalsAt (d, fa[1]) == 2);
+	// as saved before the petals had a group of their own
+	for (vdef::Part &p : d.parts) if (p.extra.contains ("kit")) p.extra["kit"].erase ("petalOf");
+	size_t n0 = d.parts.size ();
+	nlohmann::json fp = d.FindPart (fa[0])->extra["kit"]["params"];
+	fp["nose"] = 3.5;
+	REQUIRE (kit::SetShape (d, c, fa[0], fp, &err));
+	CHECK (d.parts.size () == n0);
+	CHECK (PetalsAt (d, fa[0]) == 2);
+	CHECK (PetalsAt (d, fa[1]) == 2); // (the other fairing, both its petals)
+	// each petal's first its own fairing's (the one Shape mode opens for it)
+	for (const vdef::Part &p : d.parts)
+		if (p.extra.contains ("kit") && p.extra["kit"].contains ("petal")) {
+			const vdef::Part *f = d.FindPart (kit::FirstPetal (d, p.id));
+			REQUIRE (f);
+			CHECK (std::fabs (f->pos[0] - p.pos[0]) + std::fabs (f->pos[1] - p.pos[1]) + std::fabs (f->pos[2] - p.pos[2]) < 1e-4);
+		}
+	// and removing one takes its own petals only
+	auto gone = kit::RemovePart (d, c, fa[1]);
+	CHECK (gone.size () == 2);
+	CHECK (PetalsAt (d, fa[0]) == 2);
+}
+
+TEST_CASE ("[r19] a fairing duplicated and edited keeps the original", "[shapes][r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	std::vector<std::string> tops;
+	vdef::VesselDef d = BoosterTops (c, tops);
+	std::string err;
+	kit::Attach f;
+	f.mode = kit::Attach::NODE, f.parent = tops[0], f.parentNode = "fwd";
+	auto fa = kit::AddParts (d, c, { "Shapes/fairing", "f20" }, f, 1, false, &err);
+	REQUIRE (!fa.empty ());
+	// (keep only the first: a lone fairing, then its copy on the other booster as Ctrl+D makes it)
+	if (fa.size () > 1) kit::RemovePart (d, c, fa[1]);
+	REQUIRE (PetalsAt (d, fa[0]) == 2);
+	kit::NewPart np{ "Shapes/fairing", "", "", "" };
+	np.params = d.FindPart (fa[0])->extra["kit"]["params"];
+	kit::Attach g;
+	g.mode = kit::Attach::NODE, g.parent = tops[1], g.parentNode = "fwd";
+	auto cp = kit::AddParts (d, c, np, g, 1, false, &err);
+	REQUIRE (!cp.empty ());
+	CHECK (d.FindPart (cp[0])->extra["kit"].value ("petalOf", std::string ()) == cp[0]);
+	nlohmann::json before = nlohmann::json::parse (vdef::ToJson (d).dump ());
+	nlohmann::json orig;
+	for (const auto &p : before["parts"]) if (p.value ("id", std::string ()) == fa[0]) orig = p;
+	nlohmann::json fp = d.FindPart (cp[0])->extra["kit"]["params"];
+	fp["nose"] = 3.0;
+	REQUIRE (kit::SetShape (d, c, cp[0], fp, &err));
+	REQUIRE (d.FindPart (fa[0]));
+	CHECK (PetalsAt (d, fa[0]) == 2);
+	CHECK (PetalsAt (d, cp[0]) == 2);
+	nlohmann::json after = nlohmann::json::parse (vdef::ToJson (d).dump ());
+	nlohmann::json orig2;
+	for (const auto &p : after["parts"]) if (p.value ("id", std::string ()) == fa[0]) orig2 = p;
+	CHECK (orig2 == orig); // (the original unchanged)
+	// a copy that carries the original's group (cloned data): its edit takes none of the original's petals
+	vdef::VesselDef e = d;
+	for (vdef::Part &p : e.parts) if (p.id == cp[0]) p.extra["kit"]["petalOf"] = fa[0];
+	REQUIRE (kit::SetShape (e, c, cp[0], fp, &err));
+	CHECK (PetalsAt (e, fa[0]) == 2);
+}

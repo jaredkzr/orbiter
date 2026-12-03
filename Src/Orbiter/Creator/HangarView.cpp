@@ -1125,6 +1125,11 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 			af.push_back (a);
 		} else if (w == "drop_orphans") af.erase (std::remove_if (af.begin (), af.end (), [](const vdef::Airfoil &x) { return x.part == "ghost"; }), af.end ());
 		else if (w == "touch") { if (d->def.parts.empty ()) return false; d->def.parts[0].mass += 1; } // (a valid change)
+		else if (w == "refimg") { // [refimg19] fix1 the test drawing (TestData/ref_dg_side.png) under Side, by its absolute path
+			std::error_code ec;
+			d->def.extra["creator"]["refImages"]["side"] = vdef::json{ { "file", std::filesystem::absolute ("TestData/ref_dg_side.png", ec).string () },
+				{ "a", vdef::json::array ({ 0.0, 0.0 }) }, { "b", vdef::json::array ({ 1600.0, 0.0 }) }, { "metres", 16.0 }, { "at", vdef::json::array ({ 8.0, 2.0 }) }, { "opacity", 0.5 } };
+		}
 		else return false;
 		if (d == &H().doc) Edited (); else d->Commit ();
 		*value = 1;
