@@ -347,6 +347,16 @@ namespace kit {
 	/// third (the middle of it) on the centre line (x = 0), at 60 % of the skin's height there; it looks along +z.
 	/// False: no cabin
 	bool CabinView (const json &kitKey, Vec3 &pos);
+	/// [r19] (task 5.3) The same, and the skin's bottom there (y, the part's frame)
+	bool CabinView (const json &kitKey, Vec3 &pos, double *bottom);
+	/// [r19] (task 5.3) The pilot's eye of a part's cabin in the ship (the part's frame): CabinView's, raised under a canopy
+	/// on it (a surface loft hanging from the part, upright, over the camera's station) to CANOPY_EYE of the way from the
+	/// skin's bottom to the canopy's top there. False: no cabin
+	constexpr double CANOPY_EYE = 0.75;
+	bool CockpitEye (const vdef::VesselDef &def, const std::string &part, Vec3 &pos);
+	/// [r19] (task 5.3) A shape's cabin region: its volume [m^3] and its centre (the part's frame: the volume's centre along
+	/// the axis, on the centre line half way up the skin there), where its fittings' mass goes. False: no cabin
+	bool CabinCentroid (const json &kitKey, Vec3 &centre, double &volume);
 	/// [fix2] The panel's inset typed by hand (Shape mode's "Sunk into the hull" field): its root no longer buried by
 	/// the kit (true), or the kit's again (false: Start again from). Set by the caller that knows; SetShape never infers
 	/// it. False: no such part

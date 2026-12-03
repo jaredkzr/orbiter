@@ -617,6 +617,24 @@ namespace {
 			if (ui::PrimaryButton (ICON_LC_PEN_TOOL "  Edit shape (E)", ImVec2(-FLT_MIN, 0))) shapeedit::Enter (vdef::DataOf (d, *pp).id);
 			uianchor::SetItem ("build.part.editshape");
 			ui::TextDim ("%.0f kg", src.mass);
+			// [r19] (task 5.3) a crew cabin's fittings on a Real or Future ship (calc::CrewCabin): the mass split into its
+			// structure and the fittings; the fittings typed are pinned, the pin back to calculated
+			for (const calc::Value &v : calc::Values (d, Cat ())) {
+				if (v.path != "parts/" + src.id || v.field != "fittings") continue;
+				ui::TextDim ("structure %.0f kg + cabin fittings (crew, avionics, life support) %.0f kg", src.mass - v.value, v.value);
+				FieldLabel ("Cabin fittings [kg]", v.pinned ? "pinned" : "calculated", v.pinned ? ui::ACCENT : ui::TEXT_FAINT);
+				double f = v.value, lo = 0, hi = 1e7;
+				ImGui::SetNextItemWidth (ImGui::GetContentRegionAvail().x - ui::Px (40));
+				ImGui::DragScalar ("##fittings", ImGuiDataType_Double, &f, (float)std::max (1.0, f * 0.005), &lo, &hi, "%.0f");
+				uianchor::SetItem ("build.field.fittings");
+				if (ImGui::IsItemDeactivatedAfterEdit ()) { if (calc::PinFittings (d, Cat (), src.id, f)) Edited (); return; }
+				if (v.pinned) {
+					ImGui::SameLine ();
+					if (ui::IconButton (ICON_LC_PIN, "Pinned: back to calculated")) { if (kit::BackToKit (d, Cat (), "parts/" + src.id, "fittings")) Edited (); return; }
+					uianchor::SetItem ("build.back.fittings");
+				}
+				break;
+			}
 			std::string kind = JStr (Kit (src), "shape");
 			if (const kit::Type *st = kit::StarterType (Cat (), kind, JStr (Kit (src), "starter"))) { // [r19] (an airframe template: its part's templates)
 				ui::SectionHeader ("Start again from");

@@ -15,6 +15,7 @@ namespace calc {
 
 namespace {
 	using vdef::json;
+	using vdef::Vec3;
 	constexpr double G0 = 9.80665;
 	constexpr double FILL = 0.95;                               // a part type's tank fill when it gives none
 	constexpr double SHAPE_FILL = 0.85;                         // a shape's inside tank: its own default, at every level (KitShapes)
@@ -116,6 +117,17 @@ namespace {
 		std::string key = Str (k, "shape") + ":" + k.value ("params", json::object ()).dump ();
 		if (const double *m = cache.Find (key)) return *m;
 		return cache.Put (key, Num (kit::ShapeEntryOf (k), "mass"));
+	}
+	/// [r19] (task 5.3) a shape's centre of gravity as its generator makes it (its shell's), kept per parameters
+	Vec3 ShapeCg (const json &k)
+	{
+		static BoundedCache<Vec3> cache (256);
+		std::string key = Str (k, "shape") + ":" + k.value ("params", json::object ()).dump ();
+		if (const Vec3 *c = cache.Find (key)) return *c;
+		const json e = kit::ShapeEntryOf (k);
+		Vec3 c{};
+		if (e.contains ("cg") && e["cg"].is_array () && e["cg"].size () == 3) c = Vec3{ e["cg"][0].get<double> (), e["cg"][1].get<double> (), e["cg"][2].get<double> () };
+		return cache.Put (key, c);
 	}
 	std::string ShapeBuild (const json &k)
 	{
@@ -260,7 +272,11 @@ namespace {
 			if (T <= 0) continue;
 			put ("parts/" + kp.p->id, "mass", Rn (T / (twr * G0), 10), Pinned (kp.k, "mass"), kp.p->mass);
 		}
-		// shapes' structure mass: area x the level's areal mass + frames (the generator's rule)
+		// shapes' structure mass: area x the level's areal mass + frames (the generator's rule); [r19] (task 5.3) the crew
+		// cabin's fittings (crew, avionics, life support: its volume x the profile's cabin.fittingsPerM3) added, at the
+		// cabin's centre, as a pod's mass holds its own
+		const std::string crew = CrewCabin (def, cat);
+		const double perM3 = prof && prof->contains ("cabin") ? Num ((*prof)["cabin"], "fittingsPerM3") : 0;
 		for (vdef::Part &p : def.parts) {
 			if (!p.mirrorOf.empty ()) continue;
 			json k = KitKey (p);
@@ -268,7 +284,35 @@ namespace {
 			double m1 = ShapeMass (k);
 			std::string b = ShapeBuild (k);
 			if (m1 <= 0) continue;
-			put ("parts/" + p.id, "mass", Rn (m1 * tech::Areal (lvl, b) / tech::Areal (tech::LEGACY, b), 10), Pinned (k, "mass"), p.mass);
+			double m = Rn (m1 * tech::Areal (lvl, b) / tech::Areal (tech::LEGACY, b), 10);
+			Vec3 cc;
+			double vol = 0;
+			if (p.id == crew && perM3 > 0 && kit::CabinCentroid (k, cc, vol)) {
+				json &kk = p.extra["kit"];
+				const bool fp = Pinned (k, "fittings") && k.contains ("fittings") && k["fittings"].is_number ();
+				const double F = fp ? k["fittings"].get<double> () : Rn (vol * perM3, 10);
+				if (out) out->push_back (Value{ "parts/" + p.id, "fittings", F, fp });
+				if (!kk.contains ("fittings") || !kk["fittings"].is_number () || kk["fittings"].get<double> () != F) kk["fittings"] = F, changed++;
+				if (!Pinned (k, "mass") && m + F > 0) {
+					const Vec3 cs = ShapeCg (k);
+					Vec3 cg;
+					for (int i = 0; i < 3; i++) cg[i] = std::round ((cs[i] * m + cc[i] * F) / (m + F) * 1e4) / 1e4;
+					if (!p.cg || *p.cg != cg) p.cg = cg, changed++;
+				}
+				m = Rn (m + F, 10);
+			}
+			else if (k.contains ("fittings")) {
+				// (no longer the crew's place - a pod came aboard - or no cabin now: its fittings go, its own cg again)
+				json &kk = p.extra["kit"];
+				kk.erase ("fittings");
+				std::vector<std::string> ed = List (kk.value ("edited", json ()));
+				ed.erase (std::remove (ed.begin (), ed.end (), std::string ("fittings")), ed.end ());
+				if (ed.empty ()) kk.erase ("edited");
+				else kk["edited"] = ed;
+				if (!Pinned (k, "cg")) p.cg = ShapeCg (k);
+				changed++;
+			}
+			put ("parts/" + p.id, "mass", m, Pinned (k, "mass"), p.mass);
 		}
 		// landing gear: spring and damping from the ship's full mass, shared by the set's points
 		if (prof && prof->contains ("gear")) {
@@ -318,6 +362,17 @@ bool SetLevel (vdef::VesselDef &def, const kit::Catalogue &cat, tech::Level leve
 {
 	if (tech::Of (def) == level) return false;
 	if (level == tech::LEGACY) {
+		// [r19] (task 5.3) a cabin's fittings go: the shape's own centre of gravity again
+		for (vdef::Part &p : def.parts) {
+			if (!p.extra.contains ("kit") || !p.extra["kit"].is_object () || !p.extra["kit"].contains ("fittings")) continue;
+			json &k = p.extra["kit"];
+			k.erase ("fittings");
+			std::vector<std::string> ed = List (k.value ("edited", json ()));
+			ed.erase (std::remove (ed.begin (), ed.end (), std::string ("fittings")), ed.end ());
+			if (ed.empty ()) k.erase ("edited");
+			else k["edited"] = ed;
+			if (!Pinned (k, "cg")) p.cg = ShapeCg (k);
+		}
 		// the calculated part values back to the kit's (the elements' are made again from the kit by Rewire); pinned ones stay
 		for (const Value &v : Values (def, cat)) {
 			if (v.pinned || v.path.rfind ("parts/", 0) != 0 || v.field != "mass") continue;
@@ -339,6 +394,39 @@ std::string SetLevelQuestion (tech::Level level)
 {
 	if (level == tech::LEGACY) return "Go back to Legacy tech: the kit's numbers for every calculated one? Pinned numbers stay.";
 	return std::string ("Recalculate every calculated number for ") + tech::Name (level) + " tech? Pinned numbers stay.";
+}
+
+std::string CrewCabin (const vdef::VesselDef &def, const kit::Catalogue &cat)
+{
+	if (tech::Of (def) == tech::LEGACY) return std::string ();
+	// a kit part that makes the crew's place (a pod, the lander cabin) has its own fittings in its mass: it wins
+	for (const vdef::Part &p : def.parts) {
+		const json k = KitKey (vdef::DataOf (def, p));
+		const kit::Type *t = k.is_object () && k.contains ("type") ? cat.Find (Str (k, "type")) : nullptr;
+		if (t && t->data.value ("makes", json::object ()).contains ("crew")) return std::string ();
+	}
+	for (const vdef::Part &p : def.parts) {
+		if (!p.mirrorOf.empty ()) continue;
+		Vec3 c;
+		double v;
+		if (kit::CabinCentroid (KitKey (p), c, v)) return p.id;
+	}
+	return std::string ();
+}
+
+bool PinFittings (vdef::VesselDef &def, const kit::Catalogue &cat, const std::string &part, double kg)
+{
+	if (part.empty () || CrewCabin (def, cat) != part || !(kg >= 0)) return false;
+	for (vdef::Part &p : def.parts) {
+		if (p.id != part) continue;
+		json &k = p.extra["kit"];
+		k["fittings"] = Rn (kg, 10);
+		std::vector<std::string> ed = List (k.value ("edited", json ()));
+		if (std::find (ed.begin (), ed.end (), std::string ("fittings")) == ed.end ()) ed.push_back ("fittings");
+		k["edited"] = ed;
+	}
+	kit::Rewire (def, cat);
+	return true;
 }
 
 } // namespace calc

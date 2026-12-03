@@ -479,13 +479,80 @@ double RootExtension (const vdef::VesselDef &def, const std::string &wingPart)
 	return std::ceil (hi * 1e3 - 1e-9) / 1e3;
 }
 
-bool CabinView (const json &kitKey, Vec3 &pos)
+namespace {
+	// the skin's top and bottom on the centre line at station zc: the line x = x0 (0: the centre line), z = zc through the
+	// mesh's triangles
+	bool SkinSpan (const shapegen::Result &r, double zc, double &ylo, double &yhi, double x0 = 0)
+	{
+		ylo = 1e30, yhi = -1e30;
+		for (const shapegen::Group &g : r.mesh.groups) {
+			if (g.flag & 0x100) continue; // (thin detail)
+			for (const auto &t : g.tri) {
+				const shapegen::Vec3 &a = g.vtx[t[0]].p, &b = g.vtx[t[1]].p, &c = g.vtx[t[2]].p;
+				double e1x = b[0] - a[0], e1z = b[2] - a[2], e2x = c[0] - a[0], e2z = c[2] - a[2], px = x0 - a[0], pz = zc - a[2];
+				double dd = e1x * e2z - e2x * e1z;
+				if (std::fabs (dd) < 1e-12) continue;
+				double u = (px * e2z - e2x * pz) / dd, w = (e1x * pz - px * e1z) / dd;
+				if (u < -1e-9 || w < -1e-9 || u + w > 1 + 1e-9) continue;
+				double y = a[1] + u * (b[1] - a[1]) + w * (c[1] - a[1]);
+				ylo = std::min (ylo, y), yhi = std::max (yhi, y);
+			}
+		}
+		return yhi > ylo;
+	}
+}
+
+bool CabinCentroid (const json &kitKey, Vec3 &centre, double &volume)
+{
+	if (!kitKey.is_object () || !kitKey.contains ("shape") || !kitKey["shape"].is_string ()) return false;
+	const json pr = kitKey.value ("params", json::object ());
+	if (!pr.is_object () || !pr.contains ("cabin")) return false;
+	struct C { bool ok = false; Vec3 c{}; double v = 0; };
+	static BoundedCache<C> cache (32);
+	const std::string kind = kitKey["shape"].get<std::string> ();
+	const std::string key = kind + ":" + pr.dump ();
+	const C *v = cache.Find (key);
+	if (!v) {
+		C nc;
+		shapegen::Result r;
+		if (shapegen::Generate (kind, pr, r) && r.cabin) {
+			const double z0 = (*r.cabin)[0], z1 = (*r.cabin)[1];
+			// the volume's centre along the axis (its cross-section areas between the cabin's stations)
+			double vz = 0, vv = 0;
+			const auto &A = r.areaAlong;
+			for (size_t i = 1; i < A.size (); i++) {
+				double a = std::max (A[i - 1][0], z0), b = std::min (A[i][0], z1);
+				if (b <= a || A[i][0] <= A[i - 1][0]) continue;
+				auto at = [&](double z) { return A[i - 1][1] + (A[i][1] - A[i - 1][1]) * (z - A[i - 1][0]) / (A[i][0] - A[i - 1][0]); };
+				double dv = 0.5 * (at (a) + at (b)) * (b - a);
+				vv += dv, vz += dv * 0.5 * (a + b);
+			}
+			double ylo, yhi;
+			if (vv > 0) {
+				const double zc = vz / vv;
+				if (SkinSpan (r, zc, ylo, yhi)) {
+					nc.ok = true;
+					nc.c = Vec3{ 0, std::round (0.5 * (ylo + yhi) * 1e4) / 1e4, std::round (zc * 1e4) / 1e4 };
+					nc.v = ShapeVolumeBetween (kind, pr, z0, z1);
+				}
+			}
+		}
+		v = &cache.Put (key, nc);
+	}
+	if (!v->ok) return false;
+	centre = v->c, volume = v->v;
+	return true;
+}
+
+bool CabinView (const json &kitKey, Vec3 &pos) { return CabinView (kitKey, pos, nullptr); }
+
+bool CabinView (const json &kitKey, Vec3 &pos, double *bottom)
 {
 	if (!kitKey.is_object () || !kitKey.contains ("shape") || !kitKey["shape"].is_string ()) return false;
 	const json pr = kitKey.value ("params", json::object ());
 	if (!pr.is_object () || !pr.contains ("cabin")) return false;
 	// (the kit model asks on every Rewire: the last shapes' views kept)
-	struct View { bool ok = false; Vec3 pos{}; };
+	struct View { bool ok = false; Vec3 pos{}; double ylo = 0; };
 	static BoundedCache<View> cache (32);
 	const std::string key = kitKey["shape"].get<std::string> () + ":" + pr.dump ();
 	const View *v = cache.Find (key);
@@ -494,27 +561,52 @@ bool CabinView (const json &kitKey, Vec3 &pos)
 		shapegen::Result r;
 		if (shapegen::Generate (kitKey["shape"].get<std::string> (), pr, r) && r.cabin) {
 			const double z0 = (*r.cabin)[0], z1 = (*r.cabin)[1], zc = z1 - (z1 - z0) / 6;
-			// the skin's top and bottom on the centre line there: the line x = 0, z = zc through its triangles
-			double ylo = 1e30, yhi = -1e30;
-			for (const shapegen::Group &g : r.mesh.groups) {
-				if (g.flag & 0x100) continue; // (thin detail)
-				for (const auto &t : g.tri) {
-					const shapegen::Vec3 &a = g.vtx[t[0]].p, &b = g.vtx[t[1]].p, &c = g.vtx[t[2]].p;
-					double e1x = b[0] - a[0], e1z = b[2] - a[2], e2x = c[0] - a[0], e2z = c[2] - a[2], px = -a[0], pz = zc - a[2];
-					double dd = e1x * e2z - e2x * e1z;
-					if (std::fabs (dd) < 1e-12) continue;
-					double u = (px * e2z - e2x * pz) / dd, w = (e1x * pz - px * e1z) / dd;
-					if (u < -1e-9 || w < -1e-9 || u + w > 1 + 1e-9) continue;
-					double y = a[1] + u * (b[1] - a[1]) + w * (c[1] - a[1]);
-					ylo = std::min (ylo, y), yhi = std::max (yhi, y);
-				}
-			}
-			if (yhi > ylo) nv.ok = true, nv.pos = Vec3{ 0, std::round ((ylo + 0.6 * (yhi - ylo)) * 1e4) / 1e4, std::round (zc * 1e4) / 1e4 };
+			// the skin's top and bottom on the centre line there
+			double ylo, yhi;
+			if (SkinSpan (r, zc, ylo, yhi)) nv.ok = true, nv.ylo = ylo, nv.pos = Vec3{ 0, std::round ((ylo + 0.6 * (yhi - ylo)) * 1e4) / 1e4, std::round (zc * 1e4) / 1e4 };
 		}
 		v = &cache.Put (key, nv);
 	}
 	if (!v->ok) return false;
 	pos = v->pos;
+	if (bottom) *bottom = v->ylo;
+	return true;
+}
+
+bool CockpitEye (const vdef::VesselDef &def, const std::string &part, Vec3 &pos)
+{
+	const vdef::Part *cp = def.FindPart (part);
+	if (!cp) return false;
+	const json k = cp->extra.value ("kit", json ());
+	double bottom = 0;
+	if (!CabinView (k, pos, &bottom)) return false;
+	// a canopy on the cabin's part (a surface loft hanging from it, set upright) over the camera's station: its top on the
+	// line through the eye there; the highest of them
+	const vdef::Placement Pc = vdef::PlacementOf (def, *cp);
+	const Vec3 eye = Pc.Apply (pos), low = Pc.Apply (Vec3{ pos[0], bottom, pos[2] });
+	double top = -1e30;
+	for (const vdef::Part &q : def.parts) {
+		if (q.parent != part) continue;
+		const vdef::Part &qd = vdef::DataOf (def, q);
+		const json qk = qd.extra.value ("kit", json ());
+		if (!qk.is_object () || qk.value ("shape", std::string ()) != "loft" || !qk.value ("surface", false)) continue;
+		const vdef::Placement Pq = vdef::PlacementOf (def, q);
+		if (Pq.ApplyDir (Vec3{ 0, 1, 0 })[1] < 0.99) continue;   // (upright: a canopy on top)
+		struct Mesh { bool ok = false; shapegen::Result r; };
+		static BoundedCache<Mesh> meshes (8);
+		const std::string key = qk.value ("params", json::object ()).dump ();
+		const Mesh *m = meshes.Find (key);
+		if (!m) { Mesh nm; nm.ok = shapegen::Generate ("loft", qk.value ("params", json::object ()), nm.r); m = &meshes.Put (key, nm); }
+		if (!m->ok) continue;
+		const Vec3 l = Pq.Unapply (eye);
+		double ylo, yhi;
+		if (!SkinSpan (m->r, l[2], ylo, yhi, l[0])) continue;
+		top = std::max (top, Pq.Apply (Vec3{ l[0], yhi, l[2] })[1]);
+	}
+	if (top <= eye[1]) return true;
+	const Vec3 raised{ eye[0], low[1] + CANOPY_EYE * (top - low[1]), eye[2] };
+	const Vec3 p = Pc.Unapply (raised);
+	pos = Vec3{ pos[0], std::round (p[1] * 1e4) / 1e4, pos[2] };
 	return true;
 }
 

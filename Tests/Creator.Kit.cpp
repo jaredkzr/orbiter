@@ -2625,7 +2625,7 @@ TEST_CASE ("[r19] a lifting body adds lift", "[r19]")
 	CHECK_THAT (a->area, WithinAbs (40.0, 0.4));
 	CHECK_THAT (a->chord, WithinAbs (10.0, 0.1));
 	CHECK_THAT (a->ref[2], WithinAbs (10.0 - 2.5, 0.05));     // (the quarter chord, in the part's frame)
-	CHECK_THAT (a->model["liftSlope"].get<double> (), WithinAbs (partsaero::LiftSlope (a->aspect), 1e-3));
+	CHECK_THAT (a->model["liftSlope"].get<double> (), WithinAbs (partsaero::BODY_LIFT_SLOPE_SCALE * partsaero::LiftSlope (a->aspect), 1e-3)); // [r19] (task 5.3: tuned)
 	CHECK (a->extra.value ("generated", std::string ()) == "parts");
 	// the ship flies on "From the parts" for it (made by Rewire too), on Real as on Future
 	CHECK (partsaero::Uses (body, &c));
@@ -2745,12 +2745,13 @@ TEST_CASE ("[r19] a type whose family is fictional is Future tech too", "[r19]")
 
 TEST_CASE ("[r19] an srb template makes a solid tank and thruster", "[r19]")
 {
-	// TODO (task 5.1): point this at the srb template (Starter ("revolution", "srb")) once it exists; until then a
-	// body of revolution with a "solid" region, made here
+	// [r19] (task 5.3) the Airframe group's solid booster template (revolution/srb: task 5.1), as the bin makes it
 	REQUIRE (tech::Load (SOURCE_DIR));
 	const kit::Catalogue &c = Installed19 ();
 	const double g0 = 9.80665;
-	const json params{ { "profile", "cone" }, { "diameter", 1.3 }, { "top", 1.3 }, { "length", 10 }, { "solid", { { "from", 0.5 }, { "to", 9.5 }, { "burn", 60 } } } };
+	const json params = shapegen::Starter ("revolution", "srb");
+	REQUIRE (params.contains ("solid"));
+	const double burn = params["solid"]["burn"].get<double> ();
 	shapegen::Result r;
 	REQUIRE (shapegen::Generate ("revolution", params, r));
 	REQUIRE (r.solid);
@@ -2762,9 +2763,8 @@ TEST_CASE ("[r19] an srb template makes a solid tank and thruster", "[r19]")
 		d.className = "SrbTest";
 		kit::Attach a;
 		std::string err;
-		kit::NewPart np{ "Shapes/revolution", "", "", "srb" };
-		np.params = params;
-		REQUIRE (kit::AddPart (d, c, np, a, &err) == "srb");
+		REQUIRE (kit::AddPart (d, c, { "Shapes/srb", "srb", "", "srb" }, a, &err) == "srb");
+		CHECK (MPart (d, "srb").extra["kit"].value ("starter", std::string ()) == "srb");
 		tech::Set (d, lvl);
 		kit::Rewire (d, c);
 		// its solid store: volume x 0.9 x 1750
@@ -2778,7 +2778,7 @@ TEST_CASE ("[r19] an srb template makes a solid tank and thruster", "[r19]")
 		REQUIRE (m);
 		const double isp = lvl == tech::LEGACY ? kf["ispVac"].get<double> () : (*tech::Profile (lvl))["families"]["solid"]["ispVac"].get<double> ();
 		CHECK_THAT (m->isp, WithinAbs (isp * g0, 1));
-		CHECK_THAT (m->thrust, Catch::Matchers::WithinRel (t->capacity * isp * g0 / 60, 0.01));
+		CHECK_THAT (m->thrust, Catch::Matchers::WithinRel (t->capacity * isp * g0 / burn, 0.01));
 		CHECK (m->tank == t->id);
 		CHECK (m->dir == Vec3{ 0, 0, 1 });
 		CHECK (m->extra["plume"]["type"] == "solid");
@@ -4061,4 +4061,232 @@ TEST_CASE ("[r19] a root is buried in a host thinner than the inset's reach", "[
 	CHECK (fe >= 0);
 	CHECK (fe < 0.5);
 	CHECK_THAT (InsetOf (g, fin), WithinAbs (fe, 2e-3));
+}
+
+// [r19] (task 5.3, carried from 5.2's reviews) a pair dropped with Mirror on a part that has a mirror twin (the DG's tip
+// fins on a wing of a mirrored pair): the twin hangs on the host's twin, where it is, and its root is buried there
+TEST_CASE ("[r19] a mirrored pair on a mirrored host hangs its twin on the host's twin", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	for (int onTwin = 0; onTwin < 2; onTwin++) {
+		INFO ((onTwin ? "dropped on the wing's twin" : "dropped on the wing"));
+		Vec3 chine;
+		vdef::VesselDef d = DgBody (c, chine);
+		std::string err;
+		kit::Attach at;
+		at.mode = kit::Attach::SURFACE, at.parent = "body", at.pos = chine, at.normal = Vec3{ 1, 0, 0 };
+		std::vector<std::string> wings = kit::AddParts (d, c, { "Shapes/wing", "dg_delta", "", "" }, at, 1, true, &err);
+		REQUIRE (wings.size () == 2);
+		const std::string host = wings[onTwin], other = wings[1 - onTwin];
+		// the wing's top near its tip (its frame; the twin's frame is the source's, mirrored)
+		shapegen::Result wr;
+		REQUIRE (shapegen::Generate ("panel", vdef::DataOf (d, *d.FindPart (host)).extra["kit"]["params"], wr));
+		double xs = 1e30;
+		for (const auto &gr : wr.mesh.groups) for (const auto &v : gr.vtx) if (std::fabs (v.p[0] - 6.3) < std::fabs (xs - 6.3)) xs = v.p[0];
+		double ytop = -1e30, zlo = 1e30, zhi = -1e30;
+		for (const auto &gr : wr.mesh.groups) for (const auto &v : gr.vtx) if (std::fabs (v.p[0] - xs) < 1e-6) ytop = std::max (ytop, v.p[1]), zlo = std::min (zlo, v.p[2]), zhi = std::max (zhi, v.p[2]);
+		kit::Attach af;
+		af.mode = kit::Attach::SURFACE, af.parent = host, af.pos = Vec3{ xs, ytop, 0.5 * (zlo + zhi) }, af.normal = Vec3{ 0, 1, 0 };
+		std::vector<std::string> fins = kit::AddParts (d, c, { "Shapes/tail", "dg_tipfins", "", "" }, af, 1, true, &err);
+		INFO (err);
+		REQUIRE (fins.size () == 2);
+		CHECK (d.FindPart (fins[0])->parent == host);
+		CHECK (d.FindPart (fins[1])->parent == other);
+		// each root buried in its own wing (the twin's extension its source's, mirrored)
+		const double e0 = kit::RootExtension (d, fins[0]), e1 = kit::RootExtension (d, fins[1]);
+		CHECK (e0 >= 0);
+		CHECK_THAT (e1, WithinAbs (e0, 2e-3));
+		CHECK (RootExcess (d, fins[1]) <= 1e-3);
+		// the twin is the source's mirror image, across the centre plane
+		vdef::Placement P0 = vdef::PlacementOf (d, *d.FindPart (fins[0])), P1 = vdef::PlacementOf (d, *d.FindPart (fins[1]));
+		CHECK_THAT (P1.pos[0], WithinAbs (-P0.pos[0], 1e-6));
+		// removing the wing takes its own fin; the other wing keeps its own
+		std::vector<std::string> gone = kit::RemovePart (d, c, other);
+		CHECK (std::find (gone.begin (), gone.end (), fins[1]) != gone.end ());
+	}
+}
+
+// [r19] (task 5.3) a tech level's propellant densities (design 19, 9: "it sets defaults only: ... propellant densities"):
+// tech.json "densities" on Real and Future, the kit's where a level gives none; Legacy always the kit's
+TEST_CASE ("[r19] a level's densities: tech.json's on Future, the kit's on Legacy", "[r19]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	const json *fut = tech::Profile (tech::FUTURE);
+	REQUIRE (fut);
+	REQUIRE (fut->contains ("densities"));
+	const double kitFusion = c.Density ("Stock", "fusion"), futFusion = (*fut)["densities"]["fusion"].get<double> ();
+	CHECK (futFusion != kitFusion);
+	CHECK (tech::Density (tech::FUTURE, c, "Stock", "fusion") == futFusion);
+	CHECK (tech::Density (tech::LEGACY, c, "Stock", "fusion") == kitFusion);
+	// a propellant the level does not name: the kit's (Real's are the kit's physical ones)
+	for (const char *p : { "hydrogen", "kerosene", "attitude" }) {
+		INFO (p);
+		if (!(*fut)["densities"].contains (p)) CHECK (tech::Density (tech::FUTURE, c, "Stock", p) == c.Density ("Stock", p));
+		CHECK (tech::Density (tech::REAL, c, "Stock", p) == c.Density ("Stock", p));
+		CHECK (tech::Density (tech::LEGACY, c, "Stock", p) == c.Density ("Stock", p));
+	}
+	// a shape's fusion tank: Legacy holds volume x fill x the kit's density (as before), Future the level's
+	auto ship = [&](tech::Level lvl) {
+		vdef::VesselDef d;
+		d.className = "DensityTest";
+		std::string err;
+		kit::Attach a;
+		REQUIRE (kit::AddPart (d, c, { "Shapes/loft", "tube", "", "hull" }, a, &err) == "hull");
+		REQUIRE (kit::SetShapeTank (d, c, "hull", json{ { "from", 0.5 }, { "to", 5.0 }, { "propellant", "fusion" } }, &err));
+		tech::Set (d, lvl);
+		kit::Rewire (d, c);
+		return d;
+	};
+	const vdef::VesselDef leg = ship (tech::LEGACY), fu = ship (tech::FUTURE);
+	const json k = leg.FindPart ("hull")->extra["kit"];
+	const double vol = kit::ShapeVolumeBetween ("loft", k["params"], 0.5, 5.0);
+	REQUIRE (vol > 0);
+	const vdef::Tank *lt = TankFrom (leg, "hull"), *ft = TankFrom (fu, "hull");
+	REQUIRE (lt);
+	REQUIRE (ft);
+	CHECK_THAT (lt->capacity, WithinAbs (std::round (vol * 0.85 * kitFusion), 1.0));
+	CHECK_THAT (kit::ShapeTankMass (leg, c, "hull"), WithinAbs (std::round (vol * 0.85 * kitFusion), 1.0));
+	CHECK_THAT (ft->capacity, WithinAbs (std::round (vol * 0.85 * futFusion), 1.0));
+}
+
+// [r19] (task 5.3, ruling A) a low-aspect panel's lift acts further aft on Real and Future: from a quarter of its
+// mean chord (an ordinary wing) toward half of it (a slender delta), smoothly in the pair's aspect ratio
+TEST_CASE ("[r19] a low-aspect wing's lift acts further aft on Real and Future", "[r19]")
+{
+	// the blend's ends, and between them a smooth fall
+	CHECK (partsaero::CpShare (0.5) == 0.5);
+	CHECK (partsaero::CpShare (1.0) == 0.5);
+	CHECK (partsaero::CpShare (3.0) == 0.25);
+	CHECK (partsaero::CpShare (8.0) == 0.25);
+	CHECK_THAT (partsaero::CpShare (2.0), WithinAbs (0.375, 1e-12));
+	double last = 1;
+	for (double A = 0.5; A <= 4.0; A += 0.05) { CHECK (partsaero::CpShare (A) <= last + 1e-12); last = partsaero::CpShare (A); }
+	// (no step at the ends)
+	CHECK_THAT (partsaero::CpShare (1.001), WithinAbs (0.5, 1e-5));
+	CHECK_THAT (partsaero::CpShare (2.999), WithinAbs (0.25, 1e-5));
+	// the DG wing pair (aspect 1.5): on Future its airfoil at that share of its mean chord; on Legacy at a quarter
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	REQUIRE (tech::Load (SOURCE_DIR));
+	for (tech::Level lvl : { tech::LEGACY, tech::FUTURE, tech::REAL }) {
+		INFO (tech::Name (lvl));
+		Vec3 chine;
+		vdef::VesselDef d = DgBody (c, chine);
+		tech::Set (d, lvl);
+		std::string err;
+		kit::Attach at;
+		at.mode = kit::Attach::SURFACE, at.parent = "body", at.pos = chine, at.normal = Vec3{ 1, 0, 0 };
+		std::vector<std::string> wings = kit::AddParts (d, c, { "Shapes/wing", "dg_delta", "", "" }, at, 1, true, &err);
+		REQUIRE (wings.size () == 2);
+		shapegen::Result r;
+		REQUIRE (shapegen::Generate ("panel", vdef::DataOf (d, *d.FindPart (wings[0])).extra["kit"]["params"], r));
+		const double A = 2 * r.planform->aspect;
+		CHECK (A < 2);
+		const double share = lvl == tech::LEGACY ? 0.25 : partsaero::CpShare (A);
+		for (const vdef::Airfoil &a : d.aero.airfoils) {
+			if (a.id != wings[0]) continue;
+			CHECK_THAT (a.ref[2], WithinAbs (r.planform->cp[2] - (share - 0.25) * r.planform->mac, 1e-3));
+			CHECK_THAT (a.ref[0], WithinAbs (r.planform->cp[0], 1e-3));
+		}
+	}
+}
+
+// [r19] (task 5.3, ruling B) a cabin carries its fittings (crew, avionics, life support) on Real and Future: its volume x
+// the level's kg per cubic metre, at the cabin; a calculated number, pinned when typed; none when a kit part (a pod) is
+// the crew's place, and none on Legacy
+TEST_CASE ("[r19] a cabin carries its fittings on Real and Future", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	REQUIRE (tech::Load (SOURCE_DIR));
+	Vec3 chine;
+	const vdef::VesselDef leg = DgBody (c, chine);
+	const json k = leg.FindPart ("body")->extra["kit"];
+	const json &cab = k["params"]["cabin"];
+	const double vol = kit::ShapeVolumeBetween ("loft", k["params"], cab["from"].get<double> (), cab["to"].get<double> ());
+	REQUIRE (vol > 0);
+	const double gen = kit::ShapeEntryOf (k)["mass"].get<double> ();
+	// Legacy: the generator's mass, no fittings
+	CHECK (leg.FindPart ("body")->mass == gen);
+	CHECK (calc::CrewCabin (leg, c).empty ());
+	CHECK_FALSE (leg.FindPart ("body")->extra["kit"].contains ("fittings"));
+	for (tech::Level lvl : { tech::FUTURE, tech::REAL }) {
+		INFO (tech::Name (lvl));
+		vdef::VesselDef d = leg;
+		REQUIRE (calc::SetLevel (d, c, lvl));
+		const json *pr = tech::Profile (lvl);
+		REQUIRE (pr->contains ("cabin"));
+		const double perM3 = (*pr)["cabin"]["fittingsPerM3"].get<double> ();
+		const double F = std::round (vol * perM3 * 10) / 10;
+		CHECK (calc::CrewCabin (d, c) == "body");
+		const vdef::Part &b = *d.FindPart ("body");
+		const double structure = std::round (gen * tech::Areal (lvl, "light") / tech::Areal (tech::LEGACY, "light") * 10) / 10;
+		CHECK_THAT (b.extra["kit"]["fittings"].get<double> (), WithinAbs (F, 0.05));
+		CHECK_THAT (b.mass, WithinAbs (structure + F, 0.15));
+		bool listed = false;
+		for (const calc::Value &v : calc::Values (d, c)) if (v.path == "parts/body" && v.field == "fittings") { listed = true; CHECK_THAT (v.value, WithinAbs (F, 0.05)); CHECK_FALSE (v.pinned); }
+		CHECK (listed);
+		CHECK (calc::IsCalculated (d, c, "parts/body", "fittings"));
+		// at the cabin: the part's centre of gravity moves forward, toward the cabin
+		const double cg0 = kit::ShapeEntryOf (k)["cg"][2].get<double> ();
+		const double zc = b.cg.value ()[2];
+		CHECK (zc > cg0);
+		CHECK (zc < cab["to"].get<double> ());
+		CHECK (kit::TrackEdits (d, c) == 0);
+		// typed: pinned, kept through a rewire; back to calculated
+		REQUIRE (calc::PinFittings (d, c, "body", 250));
+		CHECK (kit::Edited (d, "parts/body") == std::vector<std::string>{ "fittings" });
+		kit::Rewire (d, c);
+		CHECK (d.FindPart ("body")->extra["kit"]["fittings"].get<double> () == 250);
+		CHECK_THAT (d.FindPart ("body")->mass, WithinAbs (structure + 250, 0.15));
+		for (const calc::Value &v : calc::Values (d, c)) if (v.field == "fittings") CHECK (v.pinned);
+		REQUIRE (kit::BackToKit (d, c, "parts/body", "fittings"));
+		CHECK (kit::Edited (d, "parts/body").empty ());
+		CHECK_THAT (d.FindPart ("body")->extra["kit"]["fittings"].get<double> (), WithinAbs (F, 0.05));
+		// a pod aboard is the crew's place: the cabin adds nothing
+		vdef::VesselDef p = d;
+		std::string err;
+		kit::Attach on;
+		on.mode = kit::Attach::NODE, on.parent = "body", on.parentNode = "fwd";
+		REQUIRE (!kit::AddPart (p, c, { "Stock/pod", "", "", "pod" }, on, &err).empty ());
+		CHECK (calc::CrewCabin (p, c).empty ());
+		CHECK_THAT (p.FindPart ("body")->mass, WithinAbs (structure, 0.15));
+		for (const calc::Value &v : calc::Values (p, c)) CHECK (v.field != "fittings");
+		CHECK_FALSE (p.FindPart ("body")->extra["kit"].contains ("fittings"));
+		CHECK_THAT (p.FindPart ("body")->cg.value ()[2], WithinAbs (cg0, 1e-3));
+		// back to Legacy: the generator's mass, no fittings
+		REQUIRE (calc::SetLevel (d, c, tech::LEGACY));
+		CHECK (d.FindPart ("body")->mass == gen);
+		CHECK_FALSE (d.FindPart ("body")->extra["kit"].contains ("fittings"));
+	}
+}
+
+// [r19] (task 5.3, ruling 4) a canopy on the cabin raises the pilot's eye: three quarters of the way from the skin's bottom
+// up to the canopy's top on the centre line at the camera's station (without one: 60 % of the cabin's own skin height)
+TEST_CASE ("[r19] a canopy on the cabin raises the pilot's eye", "[r19]")
+{
+	kit::Catalogue c = Cat ();
+	kit::AddShapeTypes (c);
+	Vec3 chine;
+	vdef::VesselDef d = DgBody (c, chine);
+	REQUIRE (d.cockpit.cameraPos);
+	const Vec3 bare = *d.cockpit.cameraPos;
+	std::string err;
+	kit::Attach at;
+	at.mode = kit::Attach::SURFACE, at.parent = "body", at.pos = Vec3{ 0, 1.84, 12.83 }, at.normal = Vec3{ 0, 1, 0 };
+	REQUIRE (kit::AddPart (d, c, { "Shapes/canopy", "dg_canopy", "", "canopy" }, at, &err) == "canopy");
+	REQUIRE (d.cockpit.cameraPos);
+	const Vec3 eye = *d.cockpit.cameraPos;
+	// the same station, raised: within 0.3 m of the stock Delta-glider's pilot (DeltaGlider.cpp: y 1.467; the body's
+	// frame is the DG's, its aft end at the DG's z -7)
+	CHECK_THAT (eye[0], WithinAbs (bare[0], 1e-6));
+	CHECK_THAT (eye[2], WithinAbs (bare[2], 1e-6));
+	CHECK (eye[1] > bare[1] + 0.5);
+	CHECK_THAT (eye[1], WithinAbs (1.467, 0.3));
+	// the canopy taken away again: the cabin's own height
+	REQUIRE (!kit::RemovePart (d, c, "canopy").empty ());
+	REQUIRE (d.cockpit.cameraPos);
+	CHECK_THAT ((*d.cockpit.cameraPos)[1], WithinAbs (bare[1], 1e-6));
 }

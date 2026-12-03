@@ -19,6 +19,10 @@
 //   dampPerKg, shared by the set's points;
 // - a shape's structure mass: area x tech::Areal + frames, as the generator's
 //   rule (its mass scaled by the level's areal mass over Legacy's).
+// - [r19] (task 5.3) the crew cabin's fittings (CrewCabin): its cabin volume x
+//   the profile's cabin.fittingsPerM3, added to the part's mass at the cabin's
+//   centre (kit::CabinCentroid; the part's cg moves), its kit key's "fittings"
+//   (a calculated value of field "fittings": pinned when typed, PinFittings).
 // A field tagged edited (kit::Edited: "pinned") is kept, and what follows from
 // it follows it (a pinned thrust gives the engine's mass). The kit model runs
 // Apply at the end of every Rewire, and TrackEdits compares with these values
@@ -63,6 +67,13 @@ namespace calc {
 	bool SetLevel (vdef::VesselDef &def, const kit::Catalogue &cat, tech::Level level);
 	/// The question to ask before SetLevel
 	std::string SetLevelQuestion (tech::Level level);
+
+	/// [r19] (task 5.3) The shape part whose cabin region is the crew's place on a Real or Future ship (its fittings
+	/// mass, below): the first with a cabin, unless a kit part makes the crew's place (a pod: it has its own). "" none
+	std::string CrewCabin (const vdef::VesselDef &def, const kit::Catalogue &cat);
+	/// [r19] (task 5.3) The cabin's fittings typed (kg): kept (pinned) until kit::BackToKit (part, "fittings"). False:
+	/// the part is not the crew cabin
+	bool PinFittings (vdef::VesselDef &def, const kit::Catalogue &cat, const std::string &part, double kg);
 
 } // namespace calc
 } // namespace creator

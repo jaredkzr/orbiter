@@ -58,7 +58,8 @@ namespace tech {
 	bool Fictional (const kit::Catalogue &cat, const kit::Type &type, const json &entry);
 	/// [r19] A family by name (a kit's kit.json "families"), with the profile's overrides as Family's. Null: none
 	json FamilyOf (Level level, const kit::Catalogue &cat, const std::string &kitId, const std::string &family);
-	/// A propellant's density [kg/m^3]: the kit's at every level (tech.json gives none)
+	/// A propellant's density [kg/m^3]: [r19] (task 5.3) a Real or Future profile's "densities" where it names the propellant,
+	/// else the kit's (always the kit's on LEGACY)
 	double Density (Level level, const kit::Catalogue &cat, const std::string &kitId, const std::string &propellant);
 	/// A build class's heat limit [K] on a Real or Future ship (0: none given, or LEGACY: the part's own)
 	double MaxTemp (Level level, const std::string &build);

@@ -81,6 +81,15 @@ namespace partsaero {
 
 	/// Helmbold's lift slope of a wing of aspect A [1/rad]
 	double LiftSlope (double aspect);
+	/// [r19] A lifting body's lift slope (a loft flagged liftingBody on a Real or Future ship): this times Helmbold's at its
+	/// planform's aspect (span^2 / area). Task 5.3 tuned it 1.0 -> 1.5, so CalibShuttle's lift at 5 degrees comes within
+	/// 10 % of Atlantis's (0.891 at 1.0) and CalibDG's stays within 10 % of the DG's
+	constexpr double BODY_LIFT_SLOPE_SCALE = 1.5;
+	/// [r19] (task 5.3) Where along its mean chord a panel's lift acts on a Real or Future ship, as a share of the
+	/// mean chord aft of its leading edge, from the pair's aspect ratio: a quarter for an ordinary wing (aspect 3 and
+	/// more), half for a slender one (aspect 1 and less: slender-wing theory), a smooth blend between. Legacy ships
+	/// keep a quarter
+	double CpShare (double aspect);
 
 } // namespace partsaero
 } // namespace creator

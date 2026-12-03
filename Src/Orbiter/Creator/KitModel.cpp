@@ -1153,7 +1153,7 @@ namespace {
 				for (const Part &sp : def.parts) {
 					if (!sp.mirrorOf.empty ()) continue;
 					Vec3 cp;
-					if (!CabinView (Kit (sp), cp)) continue;
+					if (!CockpitEye (def, sp.id, cp)) continue; // [r19] (task 5.3: raised under a canopy)
 					if (!D.camera) {
 						Made m;
 						m.e = json{ { "part", sp.id }, { "pos", json::array ({ cp[0], cp[1], cp[2] }) }, { "dir", json::array ({ 0, 0, 1 }) }, { "from", sp.id } };
@@ -1998,6 +1998,21 @@ bool BackToKit (VesselDef &def, const Catalogue &cat, const std::string &path, c
 	if (path.rfind ("parts/", 0) == 0) {
 		if (!x->contains ("kit")) return false;
 		json k = (*x)["kit"]; // (a copy: x may grow below)
+		if (k.is_object () && k.contains ("shape")) {
+			// [r19] (task 5.3) a shape's pinned calculated number (its cabin's fittings, its mass): untagged, then worked
+			// out again by the rewire's calculation
+			std::vector<std::string> ed = StrList (k.value ("edited", json ()));
+			const size_t n = ed.size ();
+			if (field.empty ()) ed.clear ();
+			else ed.erase (std::remove (ed.begin (), ed.end (), field), ed.end ());
+			if (ed.size () == n) return false;
+			if (ed.empty ()) k.erase ("edited");
+			else k["edited"] = ed;
+			(*x)["kit"] = k;
+			if (!FromDoc (doc, def)) { ReplaceDef (def, std::move (before)); return false; }
+			RewireImpl (def, cat, &before);
+			return true;
+		}
 		const Type *t = cat.Find (Str (k, "type"));
 		if (!t) return false;
 		json e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
@@ -2303,7 +2318,15 @@ std::vector<std::string> AddParts (VesselDef &def, const Catalogue &cat, const N
 		std::string src = ids[0], twin = src + "_m";
 		for (int k = 2; def.FindPart (twin); k++) twin = src + "_m" + std::to_string (k);
 		json mp = json{ { "id", twin }, { "mirrorOf", src } };
-		if (const Part *sp = def.FindPart (src)) if (!sp->parent.empty ()) mp["parent"] = sp->parent;
+		if (const Part *sp = def.FindPart (src)) if (!sp->parent.empty ()) {
+			// [r19] (task 5.3) on a host with a mirror twin (a tip fin on a wing of a pair): the twin hangs on the host's
+			// twin, where its image is (its root buried there); a host on the centre plane holds both
+			std::string host = sp->parent;
+			const Part *hp = def.FindPart (host);
+			if (hp && !hp->mirrorOf.empty ()) host = hp->mirrorOf;
+			else for (const Part &q : def.parts) if (q.mirrorOf == sp->parent) { host = q.id; break; }
+			mp["parent"] = host;
+		}
 		doc["parts"].push_back (mp);
 		VesselDef b2 = def;
 		if (!FromDoc (doc, def)) { ReplaceDef (def, std::move (before)); if (err) *err = "the mirror twin could not be made"; return {}; }

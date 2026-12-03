@@ -1,0 +1,59 @@
+BEGIN_HYPERDESC
+<h1>Calibration: lift and landing speed</h1>
+The design 19 calibration ships (Tests/Kit/CalibDG on Future tech, Tests/Kit/CalibShuttle
+on Real tech, built from the Airframe templates) against the stock vessels their tech
+levels are calibrated to: the Delta-glider and Atlantis. Each is held at 5 and at 10
+degrees angle of attack at 150 m/s near sea level, gear up, controls and trim neutral,
+tanks empty, and its own lift reading taken. The built ship's lift at 5 degrees, and its
+landing speed (the speed at which the lift at 10 degrees equals the weight), must be
+within 10 % of the stock vessel's.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/CalibLift
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship DG
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET DG
+  MODE Extern
+  POS 4 0 -30
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+DG:DeltaGlider
+  STATUS Landed Earth
+  POS -80.0000 28.0000
+  HEADING 90.00
+  GEAR 0 0.0000
+  PRPLEVEL 0:0.000 1:0.000
+END
+AT:Atlantis
+  STATUS Landed Earth
+  POS -80.0000 28.0300
+  HEADING 90.00
+  CONFIGURATION 3
+  GEAR 0 0.0000
+END
+CDG:CalibDG
+  STATUS Landed Earth
+  POS -80.0300 28.0000
+  HEADING 90.00
+  ANIM deploy 0.0000 CLOSED
+  ANIM gear_main_deploy 0.0000 CLOSED
+END
+CSH:CalibShuttle
+  STATUS Landed Earth
+  POS -80.0300 28.0300
+  HEADING 90.00
+  ANIM deploy 0.0000 CLOSED
+  ANIM gear_main_deploy 0.0000 CLOSED
+END
+END_SHIPS

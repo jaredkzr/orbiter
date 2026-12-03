@@ -216,6 +216,23 @@ target_link_libraries(Creator.Kit Catch2::Catch2WithMain)
 set_target_properties(Creator.Kit PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME Creator.Kit COMMAND $<TARGET_FILE:Creator.Kit> WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
 set_tests_properties(Creator.Kit PROPERTIES TIMEOUT 60)
+# [r19] the calibration ships (design 19, 9 and 12; task 5.3): CalibDG (Future) and CalibShuttle (Real) built through the
+# kit model from the Airframe templates, within 10 % of the stock Delta-glider and Atlantis; written to Tests/Kit/Calib*
+# (CREATOR_CALIB=write), flown by Scenario.CalibLift
+add_executable(Creator.Calib Creator.Calib.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitCatalogue.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitModel.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitMove.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/CockpitModel.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/GuideModel.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/KitShapes.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShapeGen.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/ConvexGeometry.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Tech.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Calc.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsAero.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/PartsBalance.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/Model.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Creator/StageModel.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDef.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefExpr.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefLogic.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefFx.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefStack.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/VesselDefCockpit.cpp)
+target_include_directories(Creator.Calib PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)
+target_compile_definitions(Creator.Calib PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(Creator.Calib Catch2::Catch2WithMain)
+set_target_properties(Creator.Calib PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Creator.Calib COMMAND $<TARGET_FILE:Creator.Calib> WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
+set_tests_properties(Creator.Calib PROPERTIES TIMEOUT 60)
 # [shapes] the shape generators (Src/Orbiter/ShapeGen.h, design 5 M4a): volume and area against
 # closed forms, every hull convex, the same parameters the same bytes, a fitted end's ring the kit's
 add_executable(Shapes.Gen Shapes.Gen.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShapeGen.cpp
@@ -593,6 +610,14 @@ if (ORBITER_TEST_EXE)
 	add_test(NAME Shapes.BakeGlide COMMAND $<TARGET_FILE:ShapeGenTool> bake ${ORBITER_BINARY_ROOT_DIR}/TestVessels/GlideAft/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/GlideFwd/vessel.def)
 	set_tests_properties(Shapes.BakeGlide PROPERTIES FIXTURES_SETUP ShapeGlide)
 	set_tests_properties(Scenario.ShapeGlideTest PROPERTIES TIMEOUT 180 FIXTURES_REQUIRED ShapeGlide ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
+	# [r19] the calibration ships (design 19, 12; task 5.3: Tests/Kit/CalibDG, CalibShuttle, written by Creator.Calib) against
+	# the stock Delta-glider and Atlantis: lift at 5 degrees and landing speed in the sim. Their shapes' meshes baked first
+	foreach(c CalibDG CalibShuttle)
+		configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Kit/${c}/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/${c}/vessel.def COPYONLY)
+	endforeach()
+	add_test(NAME Kit.BakeCalib COMMAND $<TARGET_FILE:ShapeGenTool> bake ${ORBITER_BINARY_ROOT_DIR}/TestVessels/CalibDG/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/CalibShuttle/vessel.def)
+	set_tests_properties(Kit.BakeCalib PROPERTIES FIXTURES_SETUP CalibShips)
+	set_tests_properties(Scenario.CalibLift PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED CalibShips ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
 	# vessel definitions' logic scripts (GenericVesselLogic.cpp): the test
 	# vessel (Tests/VesselLogic, copied to the build tree's TestVessels/), hooks,
 	# state, channels, the sandbox and its limits; the same with full access;

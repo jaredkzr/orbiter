@@ -137,7 +137,12 @@ json Family (Level level, const kit::Catalogue &cat, const kit::Type &type, cons
 
 double Density (Level level, const kit::Catalogue &cat, const std::string &kitId, const std::string &propellant)
 {
-	(void)level;
+	// [r19] (task 5.3) a Real or Future profile's "densities" (design 19, 9); the kit's where it names none, and always on Legacy
+	const json *pr = level == LEGACY ? nullptr : Profile (level);
+	if (pr && pr->contains ("densities") && (*pr)["densities"].is_object ()) {
+		const double d = Num ((*pr)["densities"], propellant.c_str (), 0);
+		if (d > 0) return d;
+	}
 	return cat.Density (kitId, propellant);
 }
 

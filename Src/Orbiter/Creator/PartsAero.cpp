@@ -24,11 +24,23 @@ namespace {
 	// from its top-view planform (shapegen::Result::body). Its numbers in one place: Task 5.3 tunes them
 	// against the stock DG and Atlantis.
 	namespace bodylift {
-		constexpr double SLOPE_SCALE = 1.0;               // x Helmbold's lift slope at the planform's aspect (span^2 / area)
+		constexpr double SLOPE_SCALE = BODY_LIFT_SLOPE_SCALE; // (PartsAero.h)
 		constexpr double STALL_MIN = 14.0, STALL_MAX = 32.0; // [deg] its stall (12 + 24 / aspect, as a wing's, within these)
 		constexpr double CD0 = 0.0, CD90 = 0.0;           // (its drag is the body's: the ship's cross sections)
 	}
 	bool LiftingBody (const VesselDef &def, const Part &p);
+
+	// [r19] (task 5.3) Where a panel's lift acts on a Real or Future ship (CpShare): a share of its mean chord aft of the
+	// leading edge, a quarter for an ordinary wing, half for a slender one, a smooth (smoothstep) blend in the pair's
+	// aspect ratio between. The trend: slender-wing theory (R. T. Jones, "Properties of low-aspect-ratio pointed wings at
+	// speeds below and above the speed of sound", NACA Report 835, 1946: a slender pointed delta's lift acts at 2/3 of its
+	// root chord from the apex, which is half its mean chord) and the USAF Stability and Control DATCOM (section 4.1.4.2,
+	// the wing's subsonic aerodynamic centre: x_ac / c_MAC rises from about 0.25 toward 0.5 as a swept or delta
+	// planform's aspect ratio falls below about 3). Legacy ships keep the quarter chord.
+	namespace lowaspect {
+		constexpr double A_SLENDER = 1.0, A_PLAIN = 3.0;       // the pair's aspect ratio at the blend's ends
+		constexpr double SHARE_SLENDER = 0.5, SHARE_PLAIN = 0.25;
+	}
 
 	json KitOf (const Part &p) { return p.extra.contains ("kit") && p.extra["kit"].is_object () ? p.extra["kit"] : json::object (); } // [flights] (an object: a part with no kit key reads as one with nothing in it)
 	std::string ShapeOf (const VesselDef &def, const Part &p) { return KitOf (vdef::DataOf (def, p)).value ("shape", std::string ()); }
@@ -132,7 +144,9 @@ bool Make (VesselDef &def, const kit::Catalogue *cat)
 		a.id = pn.p->id;
 		a.part = pn.p->id;
 		a.orientation = pn.lifting ? "vertical" : "horizontal";
-		a.ref = R4 (pf.cp);
+		Vec3 cp = pf.cp;
+		if (tech::Of (def) != tech::LEGACY) cp[2] -= (CpShare (A) - 0.25) * pf.mac; // [r19] (task 5.3: a low-aspect panel's lift further aft; +z its leading edge)
+		a.ref = R4 (cp);
 		a.chord = R4 (pf.mac), a.area = R4 (pf.area), a.aspect = R4 (A);
 		a.model = Plate (slope, A, std::clamp (12.0 + 24.0 / std::max (A, 1.0), 14.0, 32.0), 0.012, 1.2);
 		a.extra["generated"] = "parts";
@@ -414,6 +428,15 @@ bool BalanceForMe (VesselDef &def, const kit::Catalogue &cat, std::string &said,
 	}
 	if (did.empty () && !done) def = start;
 	return done;
+}
+
+double CpShare (double aspect)
+{
+	using namespace lowaspect;
+	if (aspect <= A_SLENDER) return SHARE_SLENDER;
+	if (aspect >= A_PLAIN) return SHARE_PLAIN;
+	const double t = (A_PLAIN - aspect) / (A_PLAIN - A_SLENDER);   // 1 slender .. 0 plain
+	return SHARE_PLAIN + (SHARE_SLENDER - SHARE_PLAIN) * t * t * (3 - 2 * t);
 }
 
 } // namespace partsaero

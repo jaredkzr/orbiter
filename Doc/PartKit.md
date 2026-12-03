@@ -430,16 +430,22 @@ Real and Future take their defaults from `Parts/Stock/tech.json`
 | `first: [...]` | the engine families the bin offers first |
 | `maxTemp: {light, tiles, heavy}` | the build classes' heat limits [K] |
 | `gear: {springPerKg, dampPerKg}` | gear sizing from the ship's mass |
+| `cabin: {fittingsPerM3}` | a shape cabin's fittings (crew, avionics, life support) per m3 of its cabin region [kg/m3] (task 5.3) |
+| `densities: {<propellant>: kg/m3}` | the level's propellant densities where they differ from kit.json's (task 5.3: Future `fusion` only; Real names none) |
 
 The engine families hold the calibration ships' numbers: Real the stock
 Atlantis's (hydrogen: the SSME, 2 170 732 N at Isp 453 s vacuum, 363 s at sea
 level; its OMS 26 700 N at 316 s and RCS 7 740 N are noted for later tasks),
-Future the stock Delta-glider's (fusion: 160 kN at 40 km/s, 4079 s). The
-areal masses, heat limits and gear sizing are a **first guess**: design 19's
-Task 5.3 tunes them so that the calibration ships land within 10 %. The
-file's `note` says the same. Propellant densities are kit.json's at every
-level. The kit model reads the families and densities through `tech::` for
-the ship's level, so a Legacy ship gets exactly the kit's values.
+Future the stock Delta-glider's (fusion: 160 kN at 40 km/s, 4079 s). Design
+19's Task 5.3 tuned the areal masses, the cabin fittings and the Future fusion
+density so that the calibration ships (`Tests/Kit/CalibDG`, `CalibShuttle`,
+built by `Tests/Creator.Calib.cpp`; their lift in `Scenario.CalibLift`) land
+within 10 % of the stock DG and Atlantis; the other areal masses, the heat
+limits and the gear sizing are still a first guess (no calibration measures
+them). The file's `note` says the same. Propellant densities are kit.json's
+unless the level's `densities` names one (Legacy: always kit.json's). The kit
+model reads the families and densities through `tech::` for the ship's level,
+so a Legacy ship gets exactly the kit's values.
 
 ### Calculated numbers and pins (Real and Future)
 
@@ -454,6 +460,7 @@ Rewire) instead of copied from the kit:
 | an engine's mass | its thrust / (twr x g0): the profile's twr, else kit.json's (a solid has none: its kit mass) |
 | a tank's capacity | inside volume x fill x density (kit.json `propellants`), to the kg: the fill is a part type's own, else 0.95; a shape's inside tank keeps its own fill, else its 0.85 default, at every level (so an untouched shape tank holds the same at Legacy, Real and Future); a solid's volume x 0.9 x 1750 (the RCS store is the kit's) |
 | a shape's structure mass | the generator's rule with the level's areal mass (its mass x `tech::Areal` / the Legacy areal mass) |
+| a cabin's fittings | the crew cabin (`calc::CrewCabin`: the first shape with a cabin region, unless a kit part makes the crew's place - a pod has its own) carries `cabin.fittingsPerM3` x its cabin volume, at the cabin's centre (`kit::CabinCentroid`): added to the part's mass and moving its centre of gravity; kept in its kit key's `fittings`, shown in Build as "structure + cabin fittings", pinned when typed (`calc::PinFittings`) |
 | landing gear | each point of a set the kit's gear parts made: spring = full ship mass x springPerKg / points, damping = full ship mass x dampPerKg / points |
 
 A number the author changes is **pinned**: tagged edited as any kit value,
@@ -477,9 +484,20 @@ kit's again. Legacy ships are never touched.
   loft's slender-body airfoil on that axis: a level lifting body has
   `<part>_lift` and the slender yaw term `<part>_bodyy`, no `<part>_body`. Its numbers (a scale on the lift slope, the stall range,
   no drag of its own: the ship's cross sections carry it) are in one place,
-  `bodylift` in `Src/Orbiter/Creator/PartsAero.cpp`, for design 19's Task 5.3
-  to tune against the stock DG and Atlantis. A lifting body alone makes the
+  `bodylift` in `Src/Orbiter/Creator/PartsAero.cpp`; Task 5.3 tuned the lift
+  slope's scale 1.0 -> 1.5 (`partsaero::BODY_LIFT_SLOPE_SCALE`) against the
+  stock DG and Atlantis. A lifting body alone makes the
   ship fly on "From the parts". Legacy ships are unchanged (no such airfoil).
+- **A low-aspect wing's lift further aft** (task 5.3). On a Real or Future
+  ship a panel's airfoil sits at `partsaero::CpShare` of its mean chord aft of
+  the leading edge: a quarter for a pair of aspect 3 and more, half for a
+  slender pair (aspect 1 and less), a smoothstep blend between (slender-wing
+  theory, R. T. Jones, NACA Report 835; the USAF DATCOM's subsonic
+  aerodynamic centre, 4.1.4.2). Legacy ships keep the quarter chord.
+- **The pilot's eye** (task 5.3). A shape cabin's camera is at the forward
+  third of the cabin on the centre line, 60 % up its skin; with a canopy on
+  the part over that station (a surface loft, upright) it is raised to 75 %
+  of the way from the skin's bottom to the canopy's top (`kit::CockpitEye`).
 - **A tip.** A part whose type or family is fictional (the fusion engine) on
   a Real ship is a tip in the checks list: "<part> is Future tech on a Real
   ship" (`tech::FutureOnReal`; a type is fictional when it says so or its
