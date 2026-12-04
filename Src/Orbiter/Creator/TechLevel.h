@@ -104,6 +104,73 @@ namespace tech {
 	}
 	/// [accfixA] The lift-off thrust more than 45 deg off +z (LiftAxis -1: Checks' tip "turn the root in Build")
 	inline bool ThrustOffAxis (const vdef::VesselDef &def) { return LiftAxis (def) < 0; }
+
+	/// [accfixB] (B2) Whether a thruster burns at lift-off (LiftAxis' engines: the main and hover groups and the solid
+	/// motors, not the RCS or the retros)
+	inline bool LiftsOffWith (const vdef::VesselDef &def, const vdef::Thruster &t, bool *solid = nullptr)
+	{
+		auto in = [](const std::vector<std::string> &l, const std::string &id) { for (const auto &x : l) if (x == id) return true; return false; };
+		bool s = false;
+		auto pl = t.extra.find ("plume");
+		if (pl != t.extra.end () && pl->is_object ()) s = pl->value ("type", std::string ()) == "solid";
+		if (solid) *solid = s;
+		if (in (def.groups.retro, t.id)) return false;
+		for (const auto &g : def.groups.rcs) if (in (g.second, t.id)) return false;
+		return in (def.groups.main, t.id) || in (def.groups.hover, t.id) || s;
+	}
+	/// [accfixB] (B2) The lift-off thrust line against the centre of gravity: the engines that burn at lift-off (LiftsOffWith)
+	/// at their sea-level thrust (the vacuum thrust times the Isp at pRef over the vacuum Isp, as Orbiter's falls), in the
+	/// design frame (part frames placed); the CG the parts' (vdef::ComputeMassProps: the run time's - the propellant has no
+	/// place of its own there). miss: from the CG to the nearest point of the line the thrust acts along [m]; dir: the thrust's
+	/// direction. False: no engine burns at lift-off
+	inline bool LiftThrustMiss (const vdef::VesselDef &def, vdef::Vec3 &miss, vdef::Vec3 &dir, const vdef::AutoInertia &autoInertia = nullptr)
+	{
+		const vdef::Vec3 cg = vdef::ComputeMassProps (def, autoInertia).cg;
+		double F[3] = { 0, 0, 0 }, T[3] = { 0, 0, 0 };
+		for (const auto &t : def.thrusters) {
+			if (!LiftsOffWith (def, t)) continue;
+			vdef::Vec3 p = t.pos, d = t.dir;
+			if (!t.part.empty ()) {
+				const vdef::Part *pp = def.FindPart (t.part);
+				if (!pp) continue;
+				const vdef::Placement pl = vdef::PlacementOf (def, *pp);
+				p = pl.Apply (p), d = pl.ApplyDir (d);
+			}
+			const double l = std::sqrt (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+			if (!(l > 0)) continue;
+			const double f = (t.ispRef && t.isp > 0 ? t.thrust * (*t.ispRef / t.isp) : t.thrust) / l;
+			const double fv[3] = { f * d[0], f * d[1], f * d[2] }, r[3] = { p[0] - cg[0], p[1] - cg[1], p[2] - cg[2] };
+			for (int i = 0; i < 3; i++) F[i] += fv[i];
+			T[0] += r[1] * fv[2] - r[2] * fv[1], T[1] += r[2] * fv[0] - r[0] * fv[2], T[2] += r[0] * fv[1] - r[1] * fv[0];
+		}
+		const double F2 = F[0] * F[0] + F[1] * F[1] + F[2] * F[2];
+		if (!(F2 > 0)) return false;
+		// (the line's nearest point to the CG: F x T / |F|^2 - for one force the part of its lever across it)
+		miss = vdef::Vec3{ (F[1] * T[2] - F[2] * T[1]) / F2, (F[2] * T[0] - F[0] * T[2]) / F2, (F[0] * T[1] - F[1] * T[0]) / F2 };
+		const double l = std::sqrt (F2);
+		dir = vdef::Vec3{ F[0] / l, F[1] / l, F[2] / l };
+		return true;
+	}
+	/// [accfixB] (B2) The engines Checks' "Point the main engines through the centre of gravity" turns: the parts of the
+	/// liquid engines that burn at lift-off (not a solid motor), each once (a mirror twin follows its source)
+	inline std::vector<std::string> AimableEngines (const vdef::VesselDef &def)
+	{
+		std::vector<std::string> out;
+		for (const auto &t : def.thrusters) {
+			bool solid = false;
+			if (t.part.empty () || !LiftsOffWith (def, t, &solid) || solid) continue;
+			const vdef::Part *p = def.FindPart (t.part);
+			if (!p) continue;
+			if (!p->mirrorOf.empty ()) p = def.FindPart (p->mirrorOf);
+			if (!p || !p->extra.contains ("kit") || p->extra["kit"].contains ("shape")) continue; // (a kit engine, not a shape's motor)
+			bool seen = false;
+			for (const auto &x : out) if (x == p->id) seen = true;
+			if (!seen) out.push_back (p->id);
+		}
+		return out;
+	}
+	/// [accfixB] (B2) A stack launch whose lift-off thrust misses the CG by more than this gets Checks' tip [m]
+	constexpr double THRUST_MISS_TIP = 0.1;
 	/// [accfixA] The launch the ship would have, its main thrust's axis aside: the player's choice; else (the rule) a ship
 	/// that is not a spaceplane, with stages to drop (members or decoupler stages), whose sequence lifts it off (a stand
 	/// release, or an ignite before any drop: vdef::LiftsOff). A Legacy ship: none
@@ -133,6 +200,10 @@ namespace tech {
 	/// rule: not a spaceplane, stages to drop, a sequence that lifts it off) - unless the thrust that lifts it off does not push along
 	/// +z (LiftAxis: a root turned by hand - the hangar says so in Checks, its stance left as it is - or no such engine)
 	inline bool StackLaunch (const vdef::VesselDef &def) { return UprightLaunch (def) && LiftAxis (def) > 0; } // ([accfixA] fix 2: none lifting it: not stood up either)
+	/// [accfixB] fix 1: whether Checks' thrust-line tip and its fix-it apply: a stack launch that is one ship, its stages on
+	/// decouplers. A stack of docked members (extra.stack.members: CalibShuttleStack) is not - its members' mass and thrust
+	/// are in their own files, and its main engines' cant is aimed through the whole stack's CG (CalibShuttle's 15 deg)
+	inline bool ThrustLineChecked (const vdef::VesselDef &def) { return tech::StackLaunch (def) && DecouplerStages (def) && !StackMembers (def); }
 	/// [accfixA] The Fly card's start until the player picks one (HangarSession DefaultFlyStart): a stack launch the launch pad
 	/// (2, on the stand), a spaceplane or a ship the player launches level the runway (1), else where it stands (0)
 	inline int FlyStartDefault (const vdef::VesselDef &def)

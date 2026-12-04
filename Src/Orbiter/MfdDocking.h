@@ -12,6 +12,9 @@
 
 class Instrument_Docking: public Instrument {
 public:
+	// [accfixE] the session is over: its ship and bodies are gone (the next session's may sit at the same addresses)
+	static void ForgetSession () { saveprm.usr = 0; saveprm.Legacy_ref = 0; }
+	static const Vessel *SavedShip () { return saveprm.usr; } // [accfixE] (the ship its saved state names: creator.mfd_saved_gone)
 	Instrument_Docking (Pane *_pane, INT_PTR _id, const Spec &spec, Vessel *_vessel, bool restore);
 	virtual ~Instrument_Docking ();
 	int Type () const { return MFD_DOCKING; }

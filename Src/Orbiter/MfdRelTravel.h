@@ -23,6 +23,9 @@ namespace reltravel { class Controller; }
 
 class Instrument_RelTravel: public Instrument {
 public:
+	// [accfixE] the session is over: its ship and bodies are gone (the next session's may sit at the same addresses)
+	static void ForgetSession () { saveprm.usr = nullptr; }
+	static const Vessel *SavedShip () { return saveprm.usr; } // [accfixE] (the ship its saved state names: creator.mfd_saved_gone)
 	Instrument_RelTravel (Pane *_pane, INT_PTR _id, const Spec &spec, Vessel *_vessel);
 	virtual ~Instrument_RelTravel ();
 	int Type () const { return MFD_RELTRAVEL; }

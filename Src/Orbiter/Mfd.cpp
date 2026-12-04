@@ -209,6 +209,36 @@ void Instrument::GlobalExit (oapi::GraphicsClient *gc)
 	}
 }
 
+void Instrument::SavedShips (std::vector<const Vessel*> &v)
+{
+	v.push_back (Instrument_Orbit::SavedShip ());
+	v.push_back (Instrument_OPlaneAlign::SavedShip ());
+	v.push_back (Instrument_Transfer::SavedShip ());
+	v.push_back (Instrument_OSync::SavedShip ());
+	v.push_back (Instrument_Docking::SavedShip ());
+	v.push_back (Instrument_Landing::SavedShip ());
+	v.push_back (Instrument_HSI::SavedShip ());
+	v.push_back (Instrument_Map::SavedShip ());
+	v.push_back (Instrument_MapOld::SavedShip ());
+	v.push_back (Instrument_Planner::SavedShip ());
+	v.push_back (Instrument_RelTravel::SavedShip ());
+}
+
+void Instrument::ForgetSession ()
+{
+	Instrument_Orbit::ForgetSession ();
+	Instrument_OPlaneAlign::ForgetSession ();
+	Instrument_Transfer::ForgetSession ();
+	Instrument_OSync::ForgetSession ();
+	Instrument_Docking::ForgetSession ();
+	Instrument_Landing::ForgetSession ();
+	Instrument_HSI::ForgetSession ();
+	Instrument_Map::ForgetSession ();
+	Instrument_MapOld::ForgetSession ();
+	Instrument_Planner::ForgetSession ();
+	Instrument_RelTravel::ForgetSession ();
+}
+
 void Instrument::RegisterBuiltinModes ()
 {
 	static MFDMODESPECEX def_mode[BUILTIN_MFD_MODES] = {

@@ -311,18 +311,70 @@ bool ViewClick (const ImVec2 &mp)
 	Vessel *ship = Ship ();
 	View v;
 	if (!ship || !v.Begin (ship)) return false;
-	vdef::Placement pl = vdef::PlacementOf (H().doc.def, *p);
 	Vector hit, n;
 	s.placing = false;
 	if (!PickMesh (v.Eye () + V(Cg ()), v.Ray (mp), hit, n) || kit::PartAt (H().doc.def, W(hit)) != s.part) { Say ("That is not on " + s.part, true); return true; }
+	PlaceNodeAt (W(hit), W(n));
+	return true;
+}
+
+namespace {
+	// [accfixB] a pane's ray, design frame: Side seen from the ship's left (-x), Top from above (+y), Front from in front (+z);
+	// Section (a, b: the shaped part's x, y) along the part's spine, from the end nearer the selected section
+	bool PaneRay (int pane, double a, double b, const vdef::Part &p, Vec3 &org, Vec3 &dir)
+	{
+		const vdef::Placement pl = vdef::PlacementOf (H().doc.def, p);
+		const double REACH = 1e3;
+		if (pane == panes::SECTION) {
+			double z0 = 1e30, z1 = -1e30;
+			for (const auto &h : vdef::DataOf (H().doc.def, p).hulls) for (const Vec3 &q : h) z0 = std::min (z0, q[2]), z1 = std::max (z1, q[2]);
+			if (z0 > z1) return false;
+			double at = 0.5 * (z0 + z1);
+			const json &P = Params ();
+			if (Kind () == "loft" && P.contains ("sections") && P["sections"].is_array () && S().sec >= 0 && S().sec < (int)P["sections"].size ())
+				at = P["sections"][S().sec].value ("at", at);
+			const bool aft = at <= 0.5 * (z0 + z1);
+			org = pl.Apply (Vec3{ a, b, aft ? z0 - REACH : z1 + REACH });
+			dir = pl.ApplyDir (Vec3{ 0, 0, aft ? 1.0 : -1.0 });
+			return true;
+		}
+		int ia, ib;
+		panes::Axes ((panes::Pane)pane, ia, ib);
+		const int ic = 3 - ia - ib;
+		const double from = pane == panes::SIDE ? -1 : 1; // (the side the pane is seen from along its third axis)
+		org = Vec3{ 0, 0, 0 }, dir = Vec3{ 0, 0, 0 };
+		org[ia] = a, org[ib] = b, org[ic] = from * REACH;
+		dir[ic] = -from;
+		return true;
+	}
+}
+
+bool PaneClick (int pane, double a, double b)
+{
+	State &s = S();
+	const vdef::Part *p = Part ();
+	if (!p || !s.placing) return false;
+	s.placing = false;
+	Vec3 org, dir;
+	Vector hit, n;
+	if (!PaneRay (pane, a, b, *p, org, dir) || !PickMesh (V(org), V(dir), s.part, hit, n)) { Say ("That is not on " + s.part + ": click on its outline", true); return true; }
+	PlaceNodeAt (W(hit), W(n));
+	return true;
+}
+
+void PlaceNodeAt (const Vec3 &hit, const Vec3 &normal)
+{
+	State &s = S();
+	const vdef::Part *p = Part ();
+	if (!p) return;
+	vdef::Placement pl = vdef::PlacementOf (H().doc.def, *p);
 	std::string err, id;
 	vdef::VesselDef before = H().doc.def;
-	id = kit::AddShapeNode (H().doc.def, Cat (), s.part, pl.Unapply (W(hit)), pl.UnapplyDir (W(n)), &err);
-	if (id.empty ()) { ReplaceDef (H().doc.def, std::move (before)); Say (err, true); return true; }
+	id = kit::AddShapeNode (H().doc.def, Cat (), s.part, pl.Unapply (hit), pl.UnapplyDir (normal), s.nodeKind, s.nodeSize, &err); // [accfixB] (its kind)
+	if (id.empty ()) { ReplaceDef (H().doc.def, std::move (before)); Say (err, true); return; }
 	s.liveValid = false;
 	Edited ();
-	Say ("Placed node " + id + " on " + s.part + ": kit parts snap to it");
-	return true;
+	Say ("Placed " + std::string (s.nodeKind == "engine" ? "engine node " : "node ") + id + " on " + s.part + (s.nodeKind == "engine" ? ": an engine of its size hangs from it" : ": kit parts snap to it"));
 }
 
 bool Keys ()

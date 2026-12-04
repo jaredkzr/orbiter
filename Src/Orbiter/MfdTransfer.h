@@ -12,6 +12,9 @@
 
 class Instrument_Transfer: public Instrument {
 public:
+	// [accfixE] the session is over: its ship and bodies are gone (the next session's may sit at the same addresses)
+	static void ForgetSession () { saveprm.usr = 0; saveprm.elref = 0; saveprm.src = 0; saveprm.tgt = 0; }
+	static const Vessel *SavedShip () { return saveprm.usr; } // [accfixE] (the ship its saved state names: creator.mfd_saved_gone)
 	Instrument_Transfer (Pane *_pane, INT_PTR _id, const Spec &spec, Vessel *_vessel);
 	virtual ~Instrument_Transfer ();
 	int Type() const { return MFD_TRANSFER; }

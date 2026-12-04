@@ -1380,6 +1380,9 @@ void Interpreter::LoadAPI ()
 				return 1;
 			}
 			static int BinSearch (lua_State *L) { char b[256] = ""; if (!oapiCreatorProbeText ("bin_search", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; } // [accfixD]
+			static int ThrustMiss (lua_State *L) { return Num (L, "thrust_miss"); } // [accfixB]
+			static int MfdSavedGone (lua_State *L) { return Num (L, "mfd_saved_gone"); } // [accfixE] (in any session)
+			static int EngineNodes (lua_State *L) { return Named (L, "engine_nodes:"); } // [accfixB]
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
 		static const struct luaL_reg creatorLib[] = {
@@ -1443,6 +1446,9 @@ void Interpreter::LoadAPI ()
 			{"part_axis", Probe::PartAxis}, // [accfixD]
 			{"bin_search", Probe::BinSearch}, // [accfixD]
 			{"anchor_pos", Probe::AnchorPos}, // [accfixD]
+			{"thrust_miss", Probe::ThrustMiss}, // [accfixB] (the lift-off thrust line's distance from the CG)
+			{"engine_nodes", Probe::EngineNodes}, // [accfixB] (a shape's engine nodes)
+			{"mfd_saved_gone", Probe::MfdSavedGone}, // [accfixE] (the MFDs' saved states naming a ship of a session gone)
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);

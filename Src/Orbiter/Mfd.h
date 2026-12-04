@@ -329,6 +329,13 @@ public:
 
 	static void GlobalInit (oapi::GraphicsClient *gc);
 	static void GlobalExit (oapi::GraphicsClient *gc);
+	// [accfixE] The built-in MFDs' saved states (an MFD's mode closed and opened again on the same ship keeps its
+	// reference, target, ...) forget the ship and bodies they name: called when a session ends, they are gone. The
+	// next session's ship could sit at the old ship's address and take the old reference - freed memory, or another
+	// body now (design 19 acceptance: a Creator ship's Orbit MFD opened on Europa in a later flight of the same run)
+	static void ForgetSession ();
+	// [accfixE] the ships the built-in MFDs' saved states name (null: none), for the input tests (creator.mfd_saved_gone)
+	static void SavedShips (std::vector<const Vessel*> &v);
 
 private:
 	void ReleaseSurface ();

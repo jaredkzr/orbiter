@@ -13,6 +13,9 @@
 
 class Instrument_Orbit: public Instrument {
 public:
+	// [accfixE] the session is over: its ship and bodies are gone (the next session's may sit at the same addresses)
+	static void ForgetSession () { saveprm.usr = 0; saveprm.elref = 0; saveprm.tgt = 0; }
+	static const Vessel *SavedShip () { return saveprm.usr; } // [accfixE] (the ship its saved state names: creator.mfd_saved_gone)
 	enum ProjectionMode { PRJ_FRM, PRJ_SHIP, PRJ_TGT };
 	enum FrameMode { FRM_ECL, FRM_EQU };
 	enum DistMode { DIST_RAD, DIST_ALT };

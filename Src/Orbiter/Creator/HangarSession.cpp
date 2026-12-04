@@ -968,6 +968,7 @@ const char *FixWords (const std::string &fix)
 	if (fix == "reroot") return "Make the command part the ship's first part"; // [impl16]
 	if (fix == "fire-engines") return "Light it when the stage below drops"; // [impl18]
 	if (fix == "order-steps") return "Drop the stages from the bottom up"; // [impl18]
+	if (fix == "aim-engines") return "Point the main engines through the centre of gravity"; // [accfixB]
 	return "Fix it";
 }
 
@@ -1048,6 +1049,10 @@ bool ApplyFix (const std::string &fix)
 		int n = stages::FireUpperEngines (d);
 		if (n <= 0) { Status ("No engine fires while covered", true); return false; }
 		said = std::to_string (n) + " engine" + (n > 1 ? "s" : "") + " now held until the stage below drops (Stages shows the Fire)";
+	} else if (fix == "aim-engines") { // [accfixB] (B2) the liquid engines that lift it off canted: the thrust through the CG
+		const bool ok = kit::AimEngines (d, kit::Installed (), &said, AutoInertia ());
+		printf ("Creator: fix aim-engines: %s\n", said.c_str ());
+		if (!ok) { Status (said, true); return false; }
 	} else if (fix == "order-steps") { // [impl18]
 		if (!stages::OrderDropSteps (d)) { Status ("The drop steps are already in order", true); return false; }
 		said = "The stages drop from the bottom up now (Stages shows the order)";
@@ -1067,13 +1072,18 @@ bool ApplyFix (const std::string &fix)
 
 bool PickMesh (const Vector &org, const Vector &dir, Vector &hit, Vector &normal)
 {
+	return PickMesh (org, dir, std::string (), hit, normal);
+}
+
+bool PickMesh (const Vector &org, const Vector &dir, const std::string &only, Vector &hit, Vector &normal)
+{
 	const Geometry &g = Geo ();
 	double best = 1e30;
 	size_t f = 0, skipTo = 0; // [gizmo19] (hidden parts' triangles passed through)
 	for (size_t i = 0; i + 2 < g.tri.size(); i += 3) {
 		while (f < g.from.size () && g.from[f].second <= i) {
 			size_t end = f + 1 < g.from.size () ? g.from[f + 1].second : g.tri.size ();
-			skipTo = build::Hidden (g.from[f].first) ? end : skipTo;
+			skipTo = build::Hidden (g.from[f].first) || (!only.empty () && g.from[f].first != only) ? end : skipTo; // ([accfixB] only: that part's)
 			f++;
 		}
 		if (i < skipTo) continue;

@@ -1296,6 +1296,18 @@ void HUD::Write (ostream &ofs) const
 
 HUD_Orbit::SavePrm HUD_Orbit::saveprm = {0,0};
 
+void HUD::ForgetSession ()
+{
+	HUD_Orbit::ForgetSession ();
+	HUD_Docking::ForgetSession ();
+}
+
+void HUD::SavedShips (std::vector<const Vessel*> &v)
+{
+	v.push_back (HUD_Orbit::SavedShip ());
+	v.push_back (HUD_Docking::SavedShip ());
+}
+
 HUD_Orbit::HUD_Orbit (const Pane *_pane)
 : HUD (_pane)
 {

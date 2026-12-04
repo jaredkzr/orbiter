@@ -1,0 +1,55 @@
+# [accfixE] design 19 acceptance, group E (M3): a Creator ship's glass-cockpit Orbit MFD opens referenced to the
+# body the ship sits on - Earth, for a flight from the runway - in every flight of a run, not only the first (the
+# tester's AccDG, Tests/Kit/AccDGHome under its own class, flew its second and third flights with the Orbit MFD on
+# Europa: the Orbit MFD's saved state named the last session's ship and body, both gone with that session).
+# As the tester went: the launchpad over its live scene (the backdrop: a session of its own), the ship
+# opened from the Create page, then three flights from the runway, back to the hangar between them; in each the
+# live MFD's reference is read from a scenario saved there (the Orbit MFD writes "REF <body>"), and no MFD's or HUD's
+# saved state names a ship that is not in the session (creator.mfd_saved_gone: the state the Orbit MFD restores when it
+# opens on the ship it names - the tester's took the gone session's Earth, Europa in the new one, as its ship's new
+# instance sat where the old one had; which address a ship gets is luck, the stale state is not).
+timeout 240
+waitfor @creator.ship.AccMfdE
+wait 10
+click @creator.ship.AccMfdE
+wait 5
+click @creator.open
+waitfor @hangar.fly
+wait 30
+# flight 1
+click @hangar.fly
+waitfor "@hangar.fly.Runway"
+click "@hangar.fly.Runway"
+click @hangar.fly.go
+waitfor @flightcard.hangar
+wait 30
+lua function ref (n) local name = "Quicksave/MfdRef19-" .. n; oapi.save_scenario (name, "accfixE"); local f = io.open ("Scenarios/" .. name .. ".scn", "r"); local t = f and f:read ("*a") or ""; if f then f:close () end; os.remove ("Scenarios/" .. name .. ".scn"); local s = t:match ("BEGIN_MFD Left(.-)END_MFD") or ""; return s:match ("TYPE (%a+)"), s:match ("REF ([^\r\n]+)") end
+lua local g = creator.mfd_saved_gone (); check ("flight 1: no MFD state names a ship of a session gone", g == 0, string.format ("%s saved states name a ship not here", tostring (g)))
+lua local ty, r = ref (1); check ("flight 1: Orbit MFD on Earth", vessel.get_focusinterface ():get_classname () == "AccMfdE" and ty == "Orbit" and r == "Earth", string.format ("%s: %s %s", vessel.get_focusinterface ():get_classname (), tostring (ty), tostring (r)))
+click @flightcard.hangar
+waitfor @hangar.save
+wait 20
+# flight 2
+click @hangar.fly
+waitfor "@hangar.fly.Runway"
+click "@hangar.fly.Runway"
+click @hangar.fly.go
+waitfor @flightcard.hangar
+wait 30
+lua function ref (n) local name = "Quicksave/MfdRef19-" .. n; oapi.save_scenario (name, "accfixE"); local f = io.open ("Scenarios/" .. name .. ".scn", "r"); local t = f and f:read ("*a") or ""; if f then f:close () end; os.remove ("Scenarios/" .. name .. ".scn"); local s = t:match ("BEGIN_MFD Left(.-)END_MFD") or ""; return s:match ("TYPE (%a+)"), s:match ("REF ([^\r\n]+)") end
+lua local g = creator.mfd_saved_gone (); check ("flight 2: no MFD state names a ship of a session gone", g == 0, string.format ("%s saved states name a ship not here", tostring (g)))
+lua local ty, r = ref (2); check ("flight 2: Orbit MFD on Earth", ty == "Orbit" and r == "Earth", string.format ("%s %s", tostring (ty), tostring (r)))
+click @flightcard.hangar
+waitfor @hangar.save
+wait 20
+# flight 3
+click @hangar.fly
+waitfor "@hangar.fly.Runway"
+click "@hangar.fly.Runway"
+click @hangar.fly.go
+waitfor @flightcard.hangar
+wait 30
+lua function ref (n) local name = "Quicksave/MfdRef19-" .. n; oapi.save_scenario (name, "accfixE"); local f = io.open ("Scenarios/" .. name .. ".scn", "r"); local t = f and f:read ("*a") or ""; if f then f:close () end; os.remove ("Scenarios/" .. name .. ".scn"); local s = t:match ("BEGIN_MFD Left(.-)END_MFD") or ""; return s:match ("TYPE (%a+)"), s:match ("REF ([^\r\n]+)") end
+lua local g = creator.mfd_saved_gone (); check ("flight 3: no MFD state names a ship of a session gone", g == 0, string.format ("%s saved states name a ship not here", tostring (g)))
+lua local ty, r = ref (3); check ("flight 3: Orbit MFD on Earth", ty == "Orbit" and r == "Earth", string.format ("%s %s", tostring (ty), tostring (r)))
+exit

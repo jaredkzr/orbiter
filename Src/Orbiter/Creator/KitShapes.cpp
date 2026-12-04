@@ -104,10 +104,28 @@ namespace {
 			return json{ { "tank", { { "from", 0.5 }, { "to", 44.0 }, { "propellant", "hydrogen" }, { "fill", 0.9 } } } };
 		return json ();
 	}
+	/// [accfixB] (B2) what a template brings on its surface: nodes as Shape mode's "Place a node" makes them (kit.nodes).
+	/// The Shuttle orbiter's aft bulkhead: three 2.0 m engine nodes where Atlantis's main engines are (x +-1.55, y -0.37;
+	/// x 0, y 2.7: CalibShuttle's), facing aft - the kit's 2.0 m hydrogen engine hangs from each as from any stack node
+	json TemplateNodes (const std::string &kind, const std::string &id)
+	{
+		if (kind == "loft" && id == "orbiter_body") {
+			auto n = [](const char *nid, double x, double y) {
+				return json{ { "id", nid }, { "kind", "engine" }, { "pos", json::array ({ x, y, 0.0 }) }, { "normal", json::array ({ 0.0, 0.0, -1.0 }) }, { "size", 2.0 } };
+			};
+			return json::array ({ n ("engine_r", 1.55, -0.37), n ("engine_l", -1.55, -0.37), n ("engine_top", 0.0, 2.7) });
+		}
+		return json ();
+	}
 	json StarterEntry (const char *kind, const std::string &id, const std::string &title)
 	{
 		json e = ShapeEntry (kind, shapegen::Starter (kind, id));
 		if (e.is_null ()) return e;
+		json tn = TemplateNodes (kind, id); // [accfixB] (its nodes on the surface: in the entry, and kept by the part's kit key)
+		if (!tn.is_null ()) {
+			json ek = ShapeEntryOf (json{ { "shape", kind }, { "params", e["params"] }, { "nodes", tn } });
+			if (!ek.is_null ()) e = ek, e["kitNodes"] = tn;
+		}
 		e["id"] = id;
 		e["title"] = title;
 		e["picture"] = std::string (kind) + "_" + id + ".jpg"; // [shape-edit] (Parts/Shapes/pictures: Utils/PartKit/shapetiles.py)
@@ -338,8 +356,11 @@ json ShapeEntryOf (const json &k, std::string *err)
 		shapegen::Vec3 up{ z[0] - dz * d[0], z[1] - dz * d[1], z[2] - dz * d[2] };
 		double lu = std::sqrt (up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
 		for (double &x : up) x /= lu;
-		e["nodes"].push_back (json{ { "id", n.value ("id", std::string ("node")) }, { "kind", "mount" }, { "pos", n["pos"] },
-			{ "dir", V (d) }, { "up", V (up) }, { "size", n.value ("size", 0.6) } });
+		// [accfixB] (B2) its kind: "mount" (fittings, gear: the kind's own nodes), or "engine" - a stack node an engine's
+		// top hangs from (any stack part fits it), its ring the size given (2.0 m when none)
+		const bool engine = n.value ("kind", std::string ()) == "engine";
+		e["nodes"].push_back (json{ { "id", n.value ("id", std::string ("node")) }, { "kind", engine ? "stack" : "mount" }, { "pos", n["pos"] },
+			{ "dir", V (d) }, { "up", V (up) }, { "size", n.value ("size", engine ? 2.0 : 0.6) } });
 	}
 	return e;
 }
@@ -377,6 +398,13 @@ namespace {
 
 std::string AddShapeNode (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, const Vec3 &normal, std::string *err)
 {
+	return AddShapeNode (def, cat, part, pos, normal, "mount", 0, err);
+}
+
+std::string AddShapeNode (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, const Vec3 &normal,
+	const std::string &kind, double size, std::string *err)
+{
+	if (kind != "mount" && kind != "engine") { if (err) *err = "a node is a mount or an engine node"; return std::string (); }
 	vdef::Part *p = ShapePart (def, part, err);
 	if (!p) return std::string ();
 	vdef::VesselDef before = def;
@@ -384,10 +412,12 @@ std::string AddShapeNode (vdef::VesselDef &def, const Catalogue &cat, const std:
 	if (!k.contains ("nodes")) k["nodes"] = json::array ();
 	std::set<std::string> ids;
 	for (const vdef::Node &n : p->nodes) ids.insert (n.id);
-	std::string id = "mount";
-	for (int i = 2; ids.count (id); i++) id = "mount" + std::to_string (i);
+	std::string id = kind; // ([accfixB] mount, mount2 ...; engine, engine2 ...)
+	for (int i = 2; ids.count (id); i++) id = kind + std::to_string (i);
 	auto r4 = [](double x) { return std::round (x * 1e4) / 1e4; };
-	k["nodes"].push_back (json{ { "id", id }, { "pos", { r4 (pos[0]), r4 (pos[1]), r4 (pos[2]) } }, { "normal", { r4 (normal[0]), r4 (normal[1]), r4 (normal[2]) } } });
+	json nj{ { "id", id }, { "pos", { r4 (pos[0]), r4 (pos[1]), r4 (pos[2]) } }, { "normal", { r4 (normal[0]), r4 (normal[1]), r4 (normal[2]) } } };
+	if (kind == "engine") nj["kind"] = "engine", nj["size"] = size > 0 ? size : 2.0; // [accfixB] (a mount node as before: no kind written)
+	k["nodes"].push_back (nj);
 	p->extra["kit"] = k;
 	if (!SetShape (def, cat, part, k.value ("params", json::object ()), err)) { ReplaceDef (def, std::move (before)); return std::string (); }
 	return id;

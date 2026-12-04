@@ -770,6 +770,17 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 		const std::string tip = "The main engines don't push along the ship's axis: turn the root in Build so they point down the tail";
 		add (Check::TIP, tip, def0.parts.empty () ? std::string ("groups/main") : "parts/" + def0.parts[0].id, "", tip);
 	}
+	// [accfixB] (B2) a stack launch whose lift-off thrust misses the CG: it turns as it leaves the stand. The fix-it cants the
+	// liquid engines that lift it off (kit::AimEngines) - offered, never applied unasked
+	if (tech::ThrustLineChecked (def0) && !tech::AimableEngines (def0).empty ()) { // ([accfixB] fix 1: one ship, not a stack of members)
+		Vec3 miss, dir;
+		if (tech::LiftThrustMiss (def0, miss, dir, autoInertia) && Len (miss) > tech::THRUST_MISS_TIP) {
+			char b[256];
+			snprintf (b, sizeof (b), "At lift-off the thrust passes %.2f m from the centre of gravity: the stack turns as it rises", Len (miss));
+			add (Check::TIP, b, "groups/main", "aim-engines",
+				std::string (b) + ". Cant the main engines so their thrust goes through it (Fix it), or move the parts");
+		}
+	}
 	if (def.docks.empty()) add (Check::TIP, "No docking port", "docks", "", "It cannot dock: no docking port");
 	if (!def.cockpit.cameraPos && !def.cockpit.extra.contains ("views")) add (Check::TIP, "No cockpit camera: the cockpit view is at the CG", "cockpit", "camera", "The cockpit view is at its centre of mass: no seat for the camera yet"); // ([cockpit] views: the first is the camera)
 	if (def.meta.thumbnail.empty()) add (Check::TIP, "No picture yet: taken with the next Save", "meta/thumbnail", "picture", "No picture of it yet: Save takes one");

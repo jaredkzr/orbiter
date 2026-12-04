@@ -26,6 +26,8 @@ public:
 	void RenderCustom (MESHHANDLE hMesh, SURFHANDLE *hTex);
 	virtual void Resize (bool isVC);
 	static HUD *Create (std::ifstream &ifs, const Pane *_pane, oapi::GraphicsClient *gc);
+	static void ForgetSession (); // [accfixE] (as Instrument::ForgetSession: the HUDs' saved ship and reference)
+	static void SavedShips (std::vector<const Vessel*> &v); // [accfixE] (as Instrument::SavedShips)
 	void Write (std::ostream &ofs) const;
 	virtual void SelectReference () {}
 	virtual void ProcessMessage (int msg, void *data) {}
@@ -134,6 +136,9 @@ public:
 
 class HUD_Orbit: public HUD {
 public:
+	// [accfixE] the session is over: its ship and bodies are gone (the next session's may sit at the same addresses)
+	static void ForgetSession () { saveprm.vessel = 0; saveprm.ref = 0; }
+	static const Vessel *SavedShip () { return saveprm.vessel; } // [accfixE] (the ship its saved state names: creator.mfd_saved_gone)
 	HUD_Orbit (const Pane *_pane);
 	~HUD_Orbit ();
 	int Mode() const { return HUD_ORBIT; }
@@ -191,6 +196,9 @@ private:
 
 class HUD_Docking: public HUD {
 public:
+	// [accfixE] the session is over: its ship and bodies are gone (the next session's may sit at the same addresses)
+	static void ForgetSession () { saveprm.vessel = 0; saveprm.lref = 0; }
+	static const Vessel *SavedShip () { return saveprm.vessel; } // [accfixE] (the ship its saved state names: creator.mfd_saved_gone)
 	HUD_Docking (const Pane *_pane);
 	~HUD_Docking ();
 	int Mode() const { return HUD_DOCKING; }

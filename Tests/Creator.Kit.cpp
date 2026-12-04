@@ -5269,7 +5269,14 @@ TEST_CASE ("[accfixA] the guard reads every lift-off engine; a level rocket need
 	kit::Rewire (s, c);
 	kit::TrackEdits (s, c);
 	INFO ("main " << s.groups.main.size () << ", hover " << s.groups.hover.size ());
-	CHECK (s.groups.main.empty ()); // (the case the main group alone missed)
+	// ([accfixB] the kit now groups by the root's axes: the turned SSME is main. The guard still reads hover - the case the
+	// main group alone missed - shown with the SSME put in Hover by hand)
+	CHECK_FALSE (s.groups.main.empty ());
+	{
+		vdef::VesselDef h = s;
+		h.groups.hover = h.groups.main, h.groups.main.clear ();
+		CHECK (tech::LiftAxis (h) < 0);
+	}
 	CHECK (tech::UprightLaunch (s));
 	CHECK (tech::LiftAxis (s) < 0);
 	CHECK_FALSE (tech::StackLaunch (s));
@@ -5580,4 +5587,341 @@ TEST_CASE ("[accfixD] a typed length stretches the tank's stations; a profile po
 	c2["length"] = coneC["length"].get<double> () * 2;
 	kit::TypedSize ("revolution", coneC, c2, &r);
 	CHECK_THAT (r, WithinAbs (2.0, 1e-9));
+}
+
+// =======================================================================
+// [accfixB] Design 19 acceptance, group B (out/vessel-format/impl19-accept/REPORT.md: B2 and the minor about Shape -> Nodes):
+// an orbiter can carry Shuttle-style main engines. The "Shuttle orbiter" template brings three 2.0 m engine nodes on its aft
+// bulkhead (where CalibShuttle's SSMEs are); Shape -> Nodes places a mount or an engine node; the engine groups follow the
+// thrust in the ship's own axes (its root's), and an author's group choice survives Save; a stack launch whose lift-off
+// thrust misses the CG gets a tip with a fix-it that cants the main engines through it
+
+namespace {
+	vdef::Part *PartMut (vdef::VesselDef &d, const std::string &id)
+	{
+		for (vdef::Part &p : d.parts) if (p.id == id) return &p;
+		return nullptr;
+	}
+	bool InGroup (const std::vector<std::string> &l, const std::string &id) { return std::find (l.begin (), l.end (), id) != l.end (); }
+	std::string ThrusterOf (const vdef::VesselDef &d, const std::string &part)
+	{
+		for (const auto &t : d.thrusters) if (t.part == part) return t.id;
+		return std::string ();
+	}
+	vdef::VesselDef SaveB (vdef::VesselDef d, const kit::Catalogue &c)
+	{
+		std::vector<std::string> notes;
+		kit::CopyKitValues (d, c, &notes);
+		kit::Rewire (d, c);
+		kit::TrackEdits (d, c);
+		return d;
+	}
+	kit::Attach OnNodeB (const std::string &host, const std::string &node)
+	{
+		kit::Attach a;
+		a.mode = kit::Attach::NODE, a.parent = host, a.parentNode = node;
+		return a;
+	}
+	/// the tester's stack (AccStack19: AccShuttle without its root's hand rotation) built the Shuttle way: the engine plate,
+	/// its adapter and the one SSME taken off, the fuselage given the "Shuttle orbiter" template's engine nodes (as the
+	/// template makes the part now), a 2.0 m hydrogen engine on each (the two low ones a mirrored pair, as a player places them)
+	vdef::VesselDef AccStackB (const kit::Catalogue &c)
+	{
+		vdef::VesselDef d = ReadDef ("Tests/Creator/AccStack19/vessel.def");
+		d.className = "AccStackB19";
+		d.meta.title = "AccStackB19";
+		REQUIRE_FALSE (kit::RemovePart (d, c, "engine").empty ());
+		REQUIRE_FALSE (d.FindPart ("engine2"));
+		const kit::Type *ft = c.Find ("Shapes/fuselage");
+		REQUIRE (ft);
+		const json e = c.Entry (*ft, "orbiter_body");
+		REQUIRE (e.contains ("kitNodes"));
+		vdef::Part *fp = PartMut (d, "fuselage");
+		REQUIRE (fp);
+		json k = fp->extra["kit"];
+		k["nodes"] = e["kitNodes"];
+		fp->extra["kit"] = k;
+		std::string err;
+		REQUIRE (kit::SetShape (d, c, "fuselage", k["params"], &err));
+		std::vector<std::string> pair = kit::AddParts (d, c, { "Stock/engine_h2_vac", "20", "", "ssme" }, OnNodeB ("fuselage", "engine_r"), 1, true, &err);
+		INFO (err);
+		REQUIRE (pair.size () == 2);
+		REQUIRE_FALSE (kit::AddPart (d, c, { "Stock/engine_h2_vac", "20", "", "ssme_top" }, OnNodeB ("fuselage", "engine_top"), &err).empty ());
+		return SaveB (d, c);
+	}
+}
+
+TEST_CASE ("[accfixB] the Shuttle orbiter template carries three 2.0 m engine nodes; three hydrogen engines fit", "[r19][accfixB]")
+{
+	kit::Catalogue c = Cat ();
+	REQUIRE (tech::Load (SOURCE_DIR));
+	kit::AddShapeTypes (c);
+	vdef::VesselDef d;
+	d.className = "B2Orbiter";
+	tech::Set (d, tech::REAL);
+	std::string err;
+	const std::string body = kit::AddPart (d, c, { "Shapes/fuselage", "orbiter_body", "", "body" }, kit::Attach (), &err);
+	INFO (err);
+	REQUIRE (body == "body");
+	// the engine nodes: stack nodes of 2.0 m on the aft bulkhead (z 0, facing aft), where CalibShuttle's SSMEs are
+	struct Want { const char *id; double x, y; };
+	const Want want[3] = { { "engine_r", 1.55, -0.37 }, { "engine_l", -1.55, -0.37 }, { "engine_top", 0, 2.7 } };
+	auto freeOf = [&](const vdef::VesselDef &x) { return kit::FreeNodes (x, c); };
+	for (const Want &w : want) {
+		INFO (w.id);
+		const kit::FreeNode *f = nullptr;
+		std::vector<kit::FreeNode> fr = freeOf (d);
+		for (const auto &x : fr) if (x.part == body && x.node == w.id) f = &x;
+		REQUIRE (f);
+		CHECK (f->kind == "stack");
+		CHECK_THAT (f->size, WithinAbs (2.0, 1e-9));
+		CHECK_THAT (f->pos[0], WithinAbs (w.x, 1e-6));
+		CHECK_THAT (f->pos[1], WithinAbs (w.y, 1e-6));
+		CHECK_THAT (f->pos[2], WithinAbs (0, 1e-6));
+		CHECK_THAT (f->dir[2], WithinAbs (-1, 1e-9));
+		CHECK (kit::NodesFit ("stack", f->kind)); // (the engine's own node: a stack node)
+	}
+	// the aft end's own node stays a mount node (the engine plate's way, as before)
+	for (const auto &x : freeOf (d)) if (x.node == "aft") CHECK (x.kind == "mount");
+	// the two low engines a mirrored pair (the twin over engine_l), the top one alone: three SSMEs in the main group
+	std::vector<std::string> pair = kit::AddParts (d, c, { "Stock/engine_h2_vac", "20", "", "ssme" }, OnNodeB (body, "engine_r"), 1, true, &err);
+	REQUIRE (pair.size () == 2);
+	REQUIRE_FALSE (kit::AddPart (d, c, { "Stock/engine_h2_vac", "20", "", "ssme_top" }, OnNodeB (body, "engine_top"), &err).empty ());
+	for (const auto &x : freeOf (d)) CHECK (x.node.rfind ("engine_", 0) != 0); // (all three taken: the twin's too)
+	int n = 0;
+	for (const auto &t : d.thrusters) {
+		if (t.part.rfind ("ssme", 0) != 0) continue;
+		n++;
+		INFO (t.id);
+		CHECK (InGroup (d.groups.main, t.id));
+		const vdef::Placement pl = vdef::PlacementOf (d, *d.FindPart (t.part));
+		const Vec3 u = pl.ApplyDir (t.dir), top = pl.Apply (Vec3{ 0, 0, 0 });
+		CHECK_THAT (u[2], WithinAbs (1, 1e-6));
+		CHECK (std::fabs (top[2]) < 1e-6);
+		CHECK (((std::fabs (std::fabs (top[0]) - 1.55) < 1e-6 && std::fabs (top[1] + 0.37) < 1e-6) || (std::fabs (top[0]) < 1e-6 && std::fabs (top[1] - 2.7) < 1e-6)));
+	}
+	CHECK (n == 3);
+	std::vector<vdef::Finding> v;
+	vdef::Validate (d, v);
+	for (auto &x : v) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+	{
+		INFO ("Shape -> Nodes: an engine node of a size, or a mount node (the default, as before)");
+		vdef::VesselDef t = d;
+		const std::string en = kit::AddShapeNode (t, c, body, Vec3{ 0, -1.5, 0 }, Vec3{ 0, 0, -1 }, "engine", 1.3, &err);
+		CHECK (en == "engine");
+		const std::string mn = kit::AddShapeNode (t, c, body, Vec3{ 0, -2.5, 10 }, Vec3{ 0, -1, 0 }, &err);
+		CHECK (mn == "mount");
+		bool eFound = false, mFound = false;
+		for (const auto &x : freeOf (t)) {
+			if (x.node == en) { eFound = true; CHECK (x.kind == "stack"); CHECK_THAT (x.size, WithinAbs (1.3, 1e-9)); }
+			if (x.node == mn) { mFound = true; CHECK (x.kind == "mount"); }
+		}
+		CHECK (eFound);
+		CHECK (mFound);
+		CHECK_FALSE (kit::AddPart (t, c, { "Stock/engine_h2_land", "13", "", "lander" }, OnNodeB (body, en), &err).empty ());
+		CHECK (kit::AddShapeNode (t, c, body, Vec3{ 0, 0, 0 }, Vec3{ 0, 0, -1 }, "hatch", 0, &err).empty ());
+	}
+}
+
+TEST_CASE ("[accfixB] an author's engine group survives Save and reopening; the kit's back on request", "[r19][accfixB]")
+{
+	kit::Catalogue c = Cat ();
+	REQUIRE (tech::Load (SOURCE_DIR));
+	kit::AddShapeTypes (c);
+	vdef::VesselDef d = AccStackB (c);
+	const std::string top = ThrusterOf (d, "ssme_top");
+	REQUIRE_FALSE (top.empty ());
+	REQUIRE (InGroup (d.groups.main, top));
+	// Systems' Groups chips: Main off, Hover on (a commit: TrackEdits against the last one)
+	const vdef::VesselDef last = d;
+	d.groups.main.erase (std::find (d.groups.main.begin (), d.groups.main.end (), top));
+	d.groups.hover.push_back (top);
+	kit::TrackEdits (d, c, &last);
+	CHECK (kit::Edited (d, "thrusters/" + top) == std::vector<std::string>{ "group" });
+	vdef::VesselDef s = SaveB (d, c);
+	CHECK (InGroup (s.groups.hover, top));
+	CHECK_FALSE (InGroup (s.groups.main, top));
+	{
+		INFO ("the file read again and rewired (opened, edited)");
+		vdef::VesselDef r;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::Parse (vdef::Write (s), r, f));
+		kit::Rewire (r, c);
+		CHECK (InGroup (r.groups.hover, top));
+		CHECK_FALSE (InGroup (r.groups.main, top));
+		// the other engines still the kit's
+		for (const auto &t : r.thrusters) if (t.part.rfind ("ssme", 0) == 0 && t.id != top) CHECK (InGroup (r.groups.main, t.id));
+		// back to the kit's
+		REQUIRE (kit::BackToKit (r, c, "thrusters/" + top, "group"));
+		CHECK (InGroup (r.groups.main, top));
+		CHECK_FALSE (InGroup (r.groups.hover, top));
+		CHECK (kit::Edited (r, "thrusters/" + top).empty ());
+	}
+	{
+		INFO ("the tester's way: an engine the kit puts in Hover set to Main by the author (CalibDG's belly grille)");
+		vdef::VesselDef g = ReadDef ("Tests/Kit/CalibDG/vessel.def");
+		const std::string h = ThrusterOf (g, "hover");
+		REQUIRE (InGroup (g.groups.hover, h));
+		const vdef::VesselDef was = g;
+		g.groups.hover.erase (std::find (g.groups.hover.begin (), g.groups.hover.end (), h));
+		g.groups.main.push_back (h);
+		kit::TrackEdits (g, c, &was);
+		const vdef::VesselDef gs = SaveB (g, c);
+		CHECK (InGroup (gs.groups.main, h));
+		CHECK_FALSE (InGroup (gs.groups.hover, h));
+	}
+	{
+		INFO ("a ship saved with the groups an older rule gave (AccStack19: its SSME in Hover) is not read as the author's: rewired, it is main");
+		vdef::VesselDef o = ReadDef ("Tests/Creator/AccStack19/vessel.def");
+		REQUIRE (InGroup (o.groups.hover, "main"));
+		kit::TrackEdits (o, c);
+		CHECK (kit::Edited (o, "thrusters/main").empty ());
+		kit::Rewire (o, c);
+		CHECK (InGroup (o.groups.main, "main"));
+		CHECK (o.groups.hover.empty ());
+	}
+}
+
+TEST_CASE ("[accfixB] standing a stack upright does not turn its main engines into hover", "[r19][accfixB]")
+{
+	kit::Catalogue c = Cat ();
+	REQUIRE (tech::Load (SOURCE_DIR));
+	kit::AddShapeTypes (c);
+	{
+		INFO ("the tester's way: the root turned by hand (AccShuttle as saved, rot -90 about x: its SSME pushing along design +y)");
+		vdef::VesselDef s = ReadDef ("Tests/Creator/AccShuttleSaved.def");
+		REQUIRE (InGroup (s.groups.hover, "main"));
+		s = SaveB (s, c);
+		CHECK (InGroup (s.groups.main, "main"));
+		CHECK_FALSE (InGroup (s.groups.hover, "main"));
+		CHECK (tech::LiftAxis (s) < 0); // (still not stood on its tail: Checks says to turn the root back)
+	}
+	{
+		INFO ("[accfixB] fix 1: a Legacy ship keeps today's rule (the design frame): the turned SSME stays Hover");
+		vdef::VesselDef l = ReadDef ("Tests/Creator/AccShuttleSaved.def");
+		tech::Set (l, tech::LEGACY);
+		l = SaveB (l, c);
+		CHECK (InGroup (l.groups.hover, "main"));
+		CHECK_FALSE (InGroup (l.groups.main, "main"));
+	}
+	{
+		INFO ("the hangar's way: the stance rule stands it on its tail (AccStack19 opened: Restance)");
+		vdef::VesselDef o = ReadDef ("Tests/Creator/AccStack19/vessel.def");
+		REQUIRE (kit::Restance (o, c));
+		o = SaveB (o, c);
+		CHECK (tech::StackLaunch (o));
+		CHECK (InGroup (o.groups.main, "main"));
+		CHECK (o.groups.hover.empty ());
+	}
+	{
+		INFO ("the Shuttle way: three SSMEs and the boosters main, nothing hover");
+		const vdef::VesselDef b = AccStackB (c);
+		CHECK (tech::StackLaunch (b));
+		CHECK (b.groups.main.size () == 5);
+		CHECK (b.groups.hover.empty ());
+		// it stands on its lowest points (the fin's tip; the SSMEs off the axis no longer leave the fuselage's end as the
+		// level: the tank, the boosters and the engines 2.4 m through the stand), a ring round its CG, the kit's (not tagged:
+		// a second rewire makes the same ring)
+		const vdef::TouchdownSet *base = nullptr;
+		for (const auto &st : b.gear.sets) if (st.id == "base") base = &st;
+		REQUIRE (base);
+		CHECK (base->extra.value ("edited", json ()).is_null ());
+		double zlo = 1e30;
+		for (const auto &p : b.parts) {
+			const vdef::Placement pl = vdef::PlacementOf (b, p);
+			for (const auto &h : vdef::DataOf (b, p).hulls) for (const Vec3 &q : h) zlo = std::min (zlo, pl.Apply (q)[2]);
+		}
+		for (const auto &q : base->points) CHECK_THAT (q.pos[2], WithinAbs (zlo, 1e-3));
+		vdef::VesselDef again = b;
+		kit::Rewire (again, c);
+		CHECK (vdef::Write (again) == vdef::Write (b));
+	}
+}
+
+TEST_CASE ("[accfixB] a stack whose thrust misses its CG: the tip's fix-it points the main engines through it", "[r19][accfixB]")
+{
+	kit::Catalogue c = Cat ();
+	REQUIRE (tech::Load (SOURCE_DIR));
+	kit::AddShapeTypes (c);
+	vdef::VesselDef d = AccStackB (c);
+	Vec3 miss, dir;
+	REQUIRE (tech::LiftThrustMiss (d, miss, dir));
+	const double m0 = std::sqrt (miss[0] * miss[0] + miss[1] * miss[1] + miss[2] * miss[2]);
+	INFO ("before: the thrust " << m0 << " m from the CG");
+	CHECK (m0 > tech::THRUST_MISS_TIP);
+	CHECK (tech::AimableEngines (d).size () == 2); // (ssme with its twin, ssme_top; the boosters' motors are not turned)
+	auto tip = [](const vdef::VesselDef &x) {
+		for (const Check &k : RunChecks (x)) if (k.level == Check::TIP && k.fix == "aim-engines") return true;
+		return false;
+	};
+	const std::string text = vdef::Write (d);
+	CHECK (tip (d));
+	CHECK (vdef::Write (d) == text); // (offered: the checks change nothing)
+	std::map<std::string, Vec3> dirs;
+	auto dirOf = [](const vdef::VesselDef &x, const vdef::Thruster &t) { return vdef::PlacementOf (x, *x.FindPart (t.part)).ApplyDir (t.dir); };
+	for (const auto &t : d.thrusters) dirs[t.id] = dirOf (d, t);
+	std::string said;
+	REQUIRE (kit::AimEngines (d, c, &said));
+	INFO (said);
+	REQUIRE (tech::LiftThrustMiss (d, miss, dir));
+	const double m1 = std::sqrt (miss[0] * miss[0] + miss[1] * miss[1] + miss[2] * miss[2]);
+	INFO ("after: " << m1 << " m");
+	CHECK (m1 < 0.1);
+	CHECK (m1 < 0.01);
+	CHECK_FALSE (tip (d));
+	double most = 0;
+	for (const auto &t : d.thrusters) {
+		const Vec3 u = dirOf (d, t), u0 = dirs[t.id];
+		const double turn = std::acos (std::min (1.0, u[0] * u0[0] + u[1] * u0[1] + u[2] * u0[2])) * 180 / 3.14159265358979323846;
+		INFO (t.id << " turned " << turn << " deg");
+		if (t.part.rfind ("ssme", 0) == 0) CHECK (turn > 0.1);
+		else CHECK (turn < 1e-6);
+		most = std::max (most, turn);
+	}
+	{ // ([accfixB] fix 1) the angle said is the most an engine's thrust turned
+		char want[32];
+		snprintf (want, sizeof (want), "canted %.1f deg", most);
+		CHECK (said.find (want) != std::string::npos);
+	}
+	// the cant is the ship's: Save keeps it, the stack still stands on its tail, the main engines still main
+	const vdef::VesselDef s = SaveB (d, c);
+	REQUIRE (tech::LiftThrustMiss (s, miss, dir));
+	CHECK (std::sqrt (miss[0] * miss[0] + miss[1] * miss[1] + miss[2] * miss[2]) < 0.1);
+	CHECK (tech::StackLaunch (s));
+	CHECK (s.groups.main.size () == 5);
+	std::vector<vdef::Finding> v;
+	vdef::Validate (s, v);
+	for (auto &x : v) if (x.level == vdef::Finding::ERROR) FAIL_CHECK (vdef::ToString (x));
+	// asked again: nothing to do
+	vdef::VesselDef again = s;
+	CHECK_FALSE (kit::AimEngines (again, c, &said));
+	// not a stack launch (the orbiter alone, CalibShuttle): no tip
+	CHECK_FALSE (tip (ReadDef ("Tests/Kit/CalibShuttle/vessel.def")));
+	{
+		INFO ("[accfixB] fix 1: a stack of docked members (CalibShuttleStack: its SSMEs canted 15 deg through the whole stack's CG) - no tip, and the fix-it leaves it");
+		vdef::VesselDef cs = ReadDef ("Tests/Kit/CalibShuttleStack/vessel.def");
+		REQUIRE (tech::StackLaunch (cs));
+		CHECK_FALSE (tech::ThrustLineChecked (cs));
+		CHECK_FALSE (tip (cs));
+		const std::string before = vdef::Write (cs);
+		std::string why;
+		CHECK_FALSE (kit::AimEngines (cs, c, &why));
+		CHECK (vdef::Write (cs) == before);
+	}
+	// [accfixB] the input test's fixture (Tests/Creator/AccStackB19): this ship, before the fix-it (CREATOR_ACCB=write writes it)
+	const vdef::VesselDef b = AccStackB (c);
+	const std::string file = std::string (SOURCE_DIR) + "/Tests/Creator/AccStackB19/vessel.def";
+	const char *mode = getenv ("CREATOR_ACCB");
+	if (mode && std::string (mode) == "write") {
+		std::ofstream out (file);
+		REQUIRE (out);
+		out << "// [accfixB] design 19 acceptance, group B: the tester's AccShuttle stack (Tests/Creator/AccStack19) built the Shuttle way - three\n"
+			"// 2.0 m hydrogen engines on the \"Shuttle orbiter\" template's engine nodes in place of the plate, adapter and one SSME. Written by\n"
+			"// Tests/Creator.Kit.cpp (CREATOR_ACCB=write Creator.Kit \"[accfixB]\"); do not edit\n" << vdef::Write (b);
+	} else {
+		vdef::VesselDef g;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::ParseFile (file, g, f));
+		CHECK (vdef::Write (g) == vdef::Write (b));
+	}
 }

@@ -14,6 +14,9 @@
 
 class Instrument_MapOld: public Instrument {
 public:
+	// [accfixE] the session is over: its ship and bodies are gone (the next session's may sit at the same addresses)
+	static void ForgetSession () { saveprm.usr = 0; saveprm.ref = 0; saveprm.btgt = 0; saveprm.otgt = 0; }
+	static const Vessel *SavedShip () { return saveprm.usr; } // [accfixE] (the ship its saved state names: creator.mfd_saved_gone)
 	Instrument_MapOld (Pane *_pane, INT_PTR _id, const Spec &spec, Vessel *_vessel);
 	~Instrument_MapOld();
 	int Type () const { return MFD_MAP; }
