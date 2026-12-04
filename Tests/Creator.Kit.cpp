@@ -5522,6 +5522,14 @@ TEST_CASE ("[accfixB] standing a stack upright does not turn its main engines in
 		CHECK (tech::LiftAxis (s) < 0); // (still not stood on its tail: Checks says to turn the root back)
 	}
 	{
+		INFO ("[accfixB] fix 1: a Legacy ship keeps today's rule (the design frame): the turned SSME stays Hover");
+		vdef::VesselDef l = ReadDef ("Tests/Creator/AccShuttleSaved.def");
+		tech::Set (l, tech::LEGACY);
+		l = SaveB (l, c);
+		CHECK (InGroup (l.groups.hover, "main"));
+		CHECK_FALSE (InGroup (l.groups.main, "main"));
+	}
+	{
 		INFO ("the hangar's way: the stance rule stands it on its tail (AccStack19 opened: Restance)");
 		vdef::VesselDef o = ReadDef ("Tests/Creator/AccStack19/vessel.def");
 		REQUIRE (kit::Restance (o, c));
@@ -5586,12 +5594,19 @@ TEST_CASE ("[accfixB] a stack whose thrust misses its CG: the tip's fix-it point
 	CHECK (m1 < 0.1);
 	CHECK (m1 < 0.01);
 	CHECK_FALSE (tip (d));
+	double most = 0;
 	for (const auto &t : d.thrusters) {
 		const Vec3 u = dirOf (d, t), u0 = dirs[t.id];
 		const double turn = std::acos (std::min (1.0, u[0] * u0[0] + u[1] * u0[1] + u[2] * u0[2])) * 180 / 3.14159265358979323846;
 		INFO (t.id << " turned " << turn << " deg");
 		if (t.part.rfind ("ssme", 0) == 0) CHECK (turn > 0.1);
 		else CHECK (turn < 1e-6);
+		most = std::max (most, turn);
+	}
+	{ // ([accfixB] fix 1) the angle said is the most an engine's thrust turned
+		char want[32];
+		snprintf (want, sizeof (want), "canted %.1f deg", most);
+		CHECK (said.find (want) != std::string::npos);
 	}
 	// the cant is the ship's: Save keeps it, the stack still stands on its tail, the main engines still main
 	const vdef::VesselDef s = SaveB (d, c);
@@ -5607,6 +5622,17 @@ TEST_CASE ("[accfixB] a stack whose thrust misses its CG: the tip's fix-it point
 	CHECK_FALSE (kit::AimEngines (again, c, &said));
 	// not a stack launch (the orbiter alone, CalibShuttle): no tip
 	CHECK_FALSE (tip (ReadDef ("Tests/Kit/CalibShuttle/vessel.def")));
+	{
+		INFO ("[accfixB] fix 1: a stack of docked members (CalibShuttleStack: its SSMEs canted 15 deg through the whole stack's CG) - no tip, and the fix-it leaves it");
+		vdef::VesselDef cs = ReadDef ("Tests/Kit/CalibShuttleStack/vessel.def");
+		REQUIRE (tech::StackLaunch (cs));
+		CHECK_FALSE (tech::ThrustLineChecked (cs));
+		CHECK_FALSE (tip (cs));
+		const std::string before = vdef::Write (cs);
+		std::string why;
+		CHECK_FALSE (kit::AimEngines (cs, c, &why));
+		CHECK (vdef::Write (cs) == before);
+	}
 	// [accfixB] the input test's fixture (Tests/Creator/AccStackB19): this ship, before the fix-it (CREATOR_ACCB=write writes it)
 	const vdef::VesselDef b = AccStackB (c);
 	const std::string file = std::string (SOURCE_DIR) + "/Tests/Creator/AccStackB19/vessel.def";

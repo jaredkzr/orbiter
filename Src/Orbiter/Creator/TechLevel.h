@@ -200,6 +200,10 @@ namespace tech {
 	/// rule: not a spaceplane, stages to drop, a sequence that lifts it off) - unless the thrust that lifts it off does not push along
 	/// +z (LiftAxis: a root turned by hand - the hangar says so in Checks, its stance left as it is - or no such engine)
 	inline bool StackLaunch (const vdef::VesselDef &def) { return UprightLaunch (def) && LiftAxis (def) > 0; } // ([accfixA] fix 2: none lifting it: not stood up either)
+	/// [accfixB] fix 1: whether Checks' thrust-line tip and its fix-it apply: a stack launch that is one ship, its stages on
+	/// decouplers. A stack of docked members (extra.stack.members: CalibShuttleStack) is not - its members' mass and thrust
+	/// are in their own files, and its main engines' cant is aimed through the whole stack's CG (CalibShuttle's 15 deg)
+	inline bool ThrustLineChecked (const vdef::VesselDef &def) { return tech::StackLaunch (def) && DecouplerStages (def) && !StackMembers (def); }
 	/// [accfixA] The Fly card's start until the player picks one (HangarSession DefaultFlyStart): a stack launch the launch pad
 	/// (2, on the stand), a spaceplane or a ship the player launches level the runway (1), else where it stands (0)
 	inline int FlyStartDefault (const vdef::VesselDef &def)

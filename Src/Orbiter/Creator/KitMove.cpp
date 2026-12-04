@@ -14,6 +14,7 @@
 #include "TechLevel.h" // [accfixB] (tech::LiftThrustMiss, AimableEngines)
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace creator {
 namespace kit {
@@ -213,6 +214,9 @@ namespace {
 bool AimEngines (vdef::VesselDef &def, const Catalogue &cat, std::string *said, const vdef::AutoInertia &autoInertia)
 {
 	auto say = [&](const std::string &s) { if (said) *said = s; };
+	// ([accfixB] fix 1: one ship's stack only - a stack of docked members is aimed through the whole stack's CG, which this
+	// ship's def alone does not hold: its engines are never turned here)
+	if (!tech::ThrustLineChecked (def)) { say ("Not done: only a stack whose stages hang on decouplers is pointed here (a stack of docked members is left as it is)"); return false; }
 	const std::vector<std::string> ids = tech::AimableEngines (def);
 	if (ids.empty ()) { say ("No liquid engine lifts it off: nothing to point"); return false; }
 	Vec3 m, dir;
@@ -221,7 +225,25 @@ bool AimEngines (vdef::VesselDef &def, const Catalogue &cat, std::string *said, 
 	const double GOAL = 0.005, MAXT = 25 * 3.14159265358979323846 / 180; // [m] [rad]
 	if (m0 < 2 * GOAL) { say ("The thrust already goes through the centre of gravity"); return false; }
 	vdef::VesselDef cur = def;
-	double turned = 0;
+	// ([accfixB] fix 1) the turn so far: the most any of the engines' thrust has turned from where it was [rad]
+	auto thrustDir = [](const vdef::VesselDef &d, const vdef::Thruster &t) {
+		const vdef::Part *p = d.FindPart (t.part);
+		return p ? Unit3 (vdef::PlacementOf (d, *p).ApplyDir (t.dir)) : Unit3 (t.dir);
+	};
+	std::map<std::string, Vec3> was;
+	for (const vdef::Thruster &t : def.thrusters) {
+		const vdef::Part *p = def.FindPart (t.part);
+		const std::string src = p && !p->mirrorOf.empty () ? p->mirrorOf : t.part;
+		if (std::find (ids.begin (), ids.end (), src) != ids.end ()) was[t.id] = thrustDir (def, t);
+	}
+	auto turnedBy = [&](const vdef::VesselDef &d) {
+		double most = 0;
+		for (const vdef::Thruster &t : d.thrusters) {
+			auto it = was.find (t.id);
+			if (it != was.end ()) most = std::max (most, std::acos (std::clamp (Dot3 (thrustDir (d, t), it->second), -1.0, 1.0)));
+		}
+		return most;
+	};
 	// (along the miss: a turn about the axis across the thrust and the miss, its angle by the secant rule; again for what is
 	// left across that - a mirror pair turned about another axis than x moves less than the rest)
 	for (int outer = 0; outer < 3 && Len3 (m) >= GOAL; outer++) {
@@ -243,16 +265,23 @@ bool AimEngines (vdef::VesselDef &def, const Catalogue &cat, std::string *said, 
 			if (!at (t1)) { say ("Not done: the engines could not be turned"); return false; }
 			s1 = Dot3 (m1, u);
 		}
-		cur = d1, m = m1, dir = dir1, turned += t1;
+		cur = d1, m = m1, dir = dir1;
+		if (turnedBy (cur) > MAXT + 1e-9) break; // ([accfixB] fix 1: 25 deg at most in all)
 	}
 	char b[256];
+	const double turned = turnedBy (cur);
+	if (turned > MAXT + 1e-9) {
+		snprintf (b, sizeof (b), "Not done: the engines would turn %.1f deg, more than 25 (move the parts instead)", turned * 180 / 3.14159265358979323846);
+		say (b);
+		return false;
+	}
 	if (Len3 (m) > 0.05 || Len3 (m) >= m0) {
 		snprintf (b, sizeof (b), "Not done: canting the engines leaves the thrust %.2f m from the centre of gravity (move the parts instead)", Len3 (m));
 		say (b);
 		return false;
 	}
 	ReplaceDef (def, std::move (cur));
-	snprintf (b, sizeof (b), "The main engines canted %.1f deg: the thrust passes %.3f m from the centre of gravity", std::fabs (turned) * 180 / 3.14159265358979323846, Len3 (m));
+	snprintf (b, sizeof (b), "The main engines canted %.1f deg: the thrust passes %.3f m from the centre of gravity", turned * 180 / 3.14159265358979323846, Len3 (m));
 	say (b);
 	return true;
 }

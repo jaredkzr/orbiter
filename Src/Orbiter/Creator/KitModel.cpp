@@ -14,6 +14,7 @@
 #include "Calc.h" // [r19]
 #include <algorithm>
 #include <cctype>
+#include <array>
 #include <cmath>
 #include <map>
 #include <optional>
@@ -635,8 +636,9 @@ namespace {
 			// design frame: a root turned by hand to stand the ship up (the tester's orbiter at rot -90 about x, its SSME then
 			// pushing along design +y) keeps its main engines main. A root not turned: the design frame, as before
 			Mat3 toShip{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
-			for (const Part &rp : def.parts)
-				if (rp.parent.empty () && rp.mirrorOf.empty ()) { toShip = Tr (vdef::PlacementOf (def, rp).rot); break; }
+			if (lvl != tech::LEGACY) // ([accfixB] fix 1: a Legacy ship keeps today's rule, the design frame)
+				for (const Part &rp : def.parts)
+					if (rp.parent.empty () && rp.mirrorOf.empty ()) { toShip = Tr (vdef::PlacementOf (def, rp).rot); break; }
 			std::vector<Made> made;
 			for (const KitPart &kp : kps) {
 				if (!kp.e.contains ("thrusters") || !kp.e["thrusters"].is_array ()) continue;
@@ -1411,6 +1413,19 @@ namespace {
 		if (made.empty ()) def.gear.extra.erase ("kitMade"); else def.gear.extra["kitMade"] = made;
 	}
 
+	// [accfixB] fix 1: the parts' mass and mass-weighted centre (design frame), as the kit's CG ring is made round it
+	std::array<double, 4> PartsCentre (const VesselDef &def)
+	{
+		double M = 0;
+		Vec3 c{};
+		for (const Part &p : def.parts) {
+			const Part &d = vdef::DataOf (def, p);
+			c = Add (c, Mul (vdef::PlacementOf (def, p).Apply (d.cg ? *d.cg : Vec3{ 0, 0, 0 }), d.mass));
+			M += d.mass;
+		}
+		return { M, c[0], c[1], c[2] };
+	}
+
 	void SyncPetals (VesselDef &def);
 	void RewireImpl (VesselDef &def, const Catalogue &cat, const VesselDef *before)
 	{
@@ -1423,11 +1438,12 @@ namespace {
 		bool derivedBefore = before && before->size && SizeOf (*before) && std::fabs (*before->size - *SizeOf (*before)) < 1e-9;
 		if (s && (!def.size || derivedBefore)) doc["size"] = *s;
 		FromDoc (doc, def);
+		const std::array<double, 4> centre = PartsCentre (def); // [accfixB] fix 1 (the parts' mass and centre the base ring was made round)
 		calc::Apply (def, cat); // [r19] (a Real or Future ship's calculated numbers; Legacy: nothing)
 		// [accfixB] (B2) a stack launch on decouplers stands on a ring round its CG (the kit's base), which the calculation just
 		// made moves (the parts' centres): the elements made once more from them - else the next rewire moved the ring, and
 		// TrackEdits read the base as the author's edit (its points kept from then on)
-		if (tech::StackLaunch (def) && tech::DecouplerStages (def)) {
+		if (tech::StackLaunch (def) && tech::DecouplerStages (def) && PartsCentre (def) != centre) { // ([accfixB] fix 1: only when it moved)
 			json old2 = DocOf (def);
 			Derived D2 = Derive (def, cat, old2);
 			json doc2 = Rebuild (old2, D2, false);

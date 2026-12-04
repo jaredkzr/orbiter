@@ -346,8 +346,9 @@ namespace kit {
 	bool SlideOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &mount, std::string *err = nullptr, bool rebury = true);
 	/// [accfixB] (B2) Checks' "Point the main engines through the centre of gravity" (KitMove.cpp): the liquid engines that
 	/// lift the ship off (tech::AimableEngines) canted together - one turn about each engine's mount, across the thrust -
-	/// until the lift-off thrust line (tech::LiftThrustMiss) passes within 1 cm of the CG (at most 25 deg). said: what was
-	/// done, or why not. False: nothing done (def as it was)
+	/// aiming the lift-off thrust line (tech::LiftThrustMiss) within 5 mm of the CG; done when it ends within 5 cm and no
+	/// engine's thrust turned more than 25 deg in all. Only a one-ship stack (tech::ThrustLineChecked): a stack of docked
+	/// members is never changed. said: what was done (the most any engine turned), or why not. False: nothing done (def as it was)
 	bool AimEngines (vdef::VesselDef &def, const Catalogue &cat, std::string *said = nullptr, const vdef::AutoInertia &autoInertia = nullptr);
 	/// The propellant an inside tank holds [kg] (0: none)
 	double ShapeTankMass (const vdef::VesselDef &def, const Catalogue &cat, const std::string &part);

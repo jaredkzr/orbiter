@@ -767,7 +767,7 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 	}
 	// [accfixB] (B2) a stack launch whose lift-off thrust misses the CG: it turns as it leaves the stand. The fix-it cants the
 	// liquid engines that lift it off (kit::AimEngines) - offered, never applied unasked
-	if (tech::StackLaunch (def0) && !tech::AimableEngines (def0).empty ()) {
+	if (tech::ThrustLineChecked (def0) && !tech::AimableEngines (def0).empty ()) { // ([accfixB] fix 1: one ship, not a stack of members)
 		Vec3 miss, dir;
 		if (tech::LiftThrustMiss (def0, miss, dir, autoInertia) && Len (miss) > tech::THRUST_MISS_TIP) {
 			char b[256];
