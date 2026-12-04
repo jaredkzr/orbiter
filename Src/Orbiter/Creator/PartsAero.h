@@ -121,6 +121,25 @@ namespace partsaero {
 	double LiftArea (const vdef::VesselDef &def, double aoaDeg);
 	Speeds AirSpeeds (const vdef::VesselDef &def, double takeoffMass, double landingMass);
 
+	/// [r19] (accfix C, M2) The speed at which the elevators, fully up (the stick fully back; the trim neutral), raise the
+	/// nose about the main wheels on the runway - the other half of VR, which the wing's lift (AirSpeeds) does not see: a
+	/// DG lookalike whose main wheels stood far ahead of its lift needed 120 m/s with the trim wound full, its VR read 77.
+	/// The ship stands on its first touchdown set (seen from the side, the edge of their lower hull under the centre of
+	/// gravity: its forward end the nose wheel, its aft end the main wheels; that line the ground, level), sea-level air, its main engines full (sea-level thrust); at that speed the nose-up
+	/// moment about the main wheels of the lifting airfoils' lift (at the stand's angle of attack, as AirSpeeds reads their
+	/// curves), of the elevators' lift and drag (as the runtime applies a control surface's) and of the main thrust equals
+	/// the weight's and the main wheels' rolling friction's (the mass given, at the centre of gravity cg, design frame;
+	/// their mu_lng, on the weight the air does not hold). The wheels roll: a force's upward part turns about their
+	/// contact, its part along the runway about the centre of gravity's height (the whole ship speeds up: thrust through
+	/// the centre of gravity raises no nose). The stand as the nose wheel lifts: its strut at its length, the main
+	/// wheels' pressed by the weight the air does not hold. Within 10 % of the sim (the stick held fully back from brake
+	/// release, Scenario.SpaceplaneRotate: AccDGHome 126 against 133 m/s, CalibDG 81 against 88; the stock DG, full, 155
+	/// against 159.5). def: resolved (design frame).
+	/// 0: nothing to raise (no nose wheel ahead of the main wheels and the centre of gravity, or it rises standing still);
+	/// ROTATE_NEVER: the elevators can never raise it (none, or their moment does not grow with the speed)
+	constexpr double ROTATE_NEVER = -1.0;
+	double RotateSpeed (const vdef::VesselDef &def, double mass, const vdef::Vec3 &cg);
+
 } // namespace partsaero
 } // namespace creator
 

@@ -28,6 +28,7 @@
 #include "VesselDefStack.h" // [stacks]
 #include "StandHold.h" // [stages]
 #include "GenericPanel.h" // [panels]
+#include "Creator/TechLevel.h" // [r19] (accfix C: a ship's tech level, from its definition alone)
 #include "Log.h"
 #include "Platform.h"
 #include "Psys.h"
@@ -93,6 +94,18 @@ PARTICLESTREAMSPEC SpecOf (const StreamSpec &s)
 	p.amin = s.amin; p.amax = s.amax;
 	if (!s.texture.empty()) p.tex = oapiRegisterParticleTexture((char*)s.texture.c_str());
 	return p;
+}
+
+// [r19] (accfix C, M1) A Creator spaceplane starts with its control surfaces connected to the stick (AFCMODE 7), as the
+// stock DG's scenarios start it: a ship marked a spaceplane (creator.kind), or a Real or Future ship with an elevator.
+// Any other ship keeps Orbiter's start (off: Alt+Num / connects them)
+bool SurfacesOnAtStart (const VesselDef &def)
+{
+	auto c = def.extra.find("creator");
+	if (c != def.extra.end() && c->is_object() && c->value("kind", std::string()) == "spaceplane") return true;
+	if (creator::tech::Of(def) == creator::tech::LEGACY) return false;
+	for (const Surface &s : def.aero.surfaces) if (s.type == "elevator") return true;
+	return false;
 }
 
 } // namespace
@@ -202,6 +215,7 @@ private:
 	VesselDef def;
 	std::string defPath, hash;
 	MassProps mp;
+	bool surfacesOn = false; // [r19] (accfix C, M1) the class starts with its control surfaces on (SurfacesOnAtStart)
 
 	// id -> handle tables
 	std::map<std::string, UINT> meshIdx;          // part id -> mesh index
@@ -463,6 +477,10 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	if (b.pitchMomentScale) SetPitchMomentScale(*b.pitchMomentScale);
 	if (b.yawMomentScale) SetYawMomentScale(*b.yawMomentScale);
 	if (b.trimScale) SetTrimScale(*b.trimScale);
+	// [r19] (accfix C, M1) a Creator spaceplane: its control surfaces on from the start (a scenario's AFCMODE line, read
+	// after this, still decides; clbkSaveState writes "AFCMODE 0" when they were switched off, so that it stays so)
+	surfacesOn = SurfacesOnAtStart(def);
+	if (surfacesOn) SetADCtrlMode(7);
 
 	// ---- gear: the first touchdown set (the behaviour chooses by `when`
 	// once the vessel's state is known: GenericBehaviour.cpp)
@@ -837,6 +855,7 @@ void GenericVessel::clbkSaveState (FILEHANDLE scn)
 	char line[256];
 	snprintf(line, sizeof(line), "  DEFHASH %s", hash.c_str());
 	oapiWriteLine(scn, line);
+	if (surfacesOn && !GetADCtrlMode()) oapiWriteLine(scn, (char*)"  AFCMODE 0"); // [r19] (accfix C, M1) (switched off: the core writes only a mode that is on)
 	for (const Tank &t : def.tanks) {
 		snprintf(line, sizeof(line), "  TANK %s %.6g", t.id.c_str(), GetPropellantMass(tankH[t.id]) / std::max(t.capacity, 1e-30));
 		if (t.capacity > 0) oapiWriteLine(scn, line);

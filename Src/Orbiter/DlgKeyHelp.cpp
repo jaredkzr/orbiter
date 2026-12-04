@@ -108,6 +108,7 @@ namespace {
 				{"Bank", K2(OAPI_LKEY_RCSBankLeft, OAPI_LKEY_RCSBankRight)},
 				{"Forward / back", K2(OAPI_LKEY_RCSForward, OAPI_LKEY_RCSBack)},
 				{"Fine control", K1(FIXED), "Ctrl + key"},
+				{"Control surfaces on / off (the stick)", K1(FIXED), "Alt+Num /"}, // [r19] (accfix C, M1: Vessel::ConsumeBufferedKey's Alt+Num /)
 			}},
 			{"Autopilots", ICON_LC_NAVIGATION, {
 				{"Kill rotation", K1(OAPI_LKEY_NMKillrot)},

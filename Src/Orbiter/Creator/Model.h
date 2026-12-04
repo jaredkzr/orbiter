@@ -157,6 +157,9 @@ namespace creator {
 		// landing at the empty mass, take-off and stall at the full mass); hasSpeeds false: "n/a"
 		bool hasSpeeds = false;
 		double vStall = 0, vTakeoff = 0, vLanding = 0; // [m/s]
+		// [r19] (accfix C, M2) VR's two halves: the wing's (vTakeoffLift: AirSpeeds) and the elevators' (vRotate: partsaero::
+		// RotateSpeed - 0 nothing to raise, ROTATE_NEVER they cannot); vTakeoff, the VR shown, the higher (ROTATE_NEVER: never)
+		double vTakeoffLift = 0, vRotate = 0;          // [m/s]
 	};
 	/// [m0] autoInertia: the solids of "inertia": "auto" parts (as the runtime's,
 	/// GenericParts; none: those parts count as point masses at their origins).

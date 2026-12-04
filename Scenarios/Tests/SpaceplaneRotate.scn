@@ -1,0 +1,55 @@
+BEGIN_DESC
+Creator spaceplanes on the runway: their control surfaces start on, and they rotate at the Creator's VR read-out
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>A Creator spaceplane rotates at its VR</h1>
+[r19] design 19 acceptance fix group C (M1, M2). The acceptance tester's Delta-glider
+lookalike (AccDGHome: Tests/Kit/AccDGHome, Future tech, as the hangar saved it) and CalibDG
+stand on the Cape's Shuttle Landing Facility (the hangar's "Runway" start, SLF 33), with
+KitPlane (a Legacy plane of kit parts) parked beside.
+M1: the two Creator spaceplanes start with their control surfaces connected to the stick
+(as the stock DG's scenarios start it: AFCMODE 7); the Legacy plane keeps Orbiter's start
+(off). Switched off and saved, a spaceplane's scenario says so (AFCMODE 0).
+M2: each spaceplane takes off at full main thrust, its nose wheel on the runway heading:
+the pilot pulls the stick fully back at the Creator's VR read-out, and the nose comes up
+(1 degree above its stand) by 10 % past VR; with the stick held fully back from brake
+release, the nose of a ship whose VR is set by its elevator comes up no sooner than 10 %
+before VR.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/SpaceplaneRotate
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship ADG
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET ADG
+  MODE Extern
+  POS 2.60 -20.00 30.00
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+ADG:AccDGHome
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+END
+CDG:CalibDG
+  STATUS Landed Earth
+  POS -80.0300 28.0000
+  HEADING 90.00
+END
+KP:KitPlane
+  STATUS Landed Earth
+  POS -80.0600 28.0000
+  HEADING 90.00
+END
+END_SHIPS
