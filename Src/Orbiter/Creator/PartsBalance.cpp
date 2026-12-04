@@ -5,6 +5,7 @@
 // definition alone (Model.cpp's checks use it).
 
 #include "PartsAero.h"
+#include "VesselDefExpr.h" // [r19] (accfix C fix 1: the gear set the ship stands on)
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -183,12 +184,33 @@ Speeds AirSpeeds (const VesselDef &def, double takeoffMass, double landingMass)
 double RotateSpeed (const VesselDef &def, double mass, const Vec3 &cg)
 {
 	const double G0 = 9.80665;
-	if (def.gear.sets.empty () || def.gear.sets[0].points.size () < 2 || !(mass > 0)) return 0;
+	if (def.gear.sets.empty () || !(mass > 0)) return 0;
+	// the set it stands on, as the runtime picks it (GenericBehaviour::SelectTouchdownSet): the first whose `when` holds -
+	// here the ship as it starts, its animations at their start states (the gear down on the runway), landed - else the
+	// fallback set (no `when`, or "default"), else the first
+	const vdef::TouchdownSet *set = nullptr, *fallback = nullptr;
+	for (const auto &gs : def.gear.sets) {
+		if (gs.when.empty () || gs.when == "default") { if (!fallback) fallback = &gs; continue; }
+		vdef::Expr e;
+		std::string err;
+		if (!e.Parse (gs.when, err)) continue;
+		auto value = [&](int i) {
+			const std::string &ch = e.Channels ()[(size_t)i];
+			if (ch.rfind ("anim:", 0) == 0)
+				for (const auto &a : def.animations) if ("anim:" + a.id == ch) return a.start.value_or (a.initial);
+			return ch == "landed" || ch == "contact" ? 1.0 : 0.0;
+		};
+		if (e.True (value)) { set = &gs; break; }
+	}
+	if (!set) set = fallback ? fallback : &def.gear.sets[0];
+	if (set->points.size () < 2) return 0;
 	// what it stands on, seen from the side: the lower hull of the touchdown points (z, y); the edge under the centre of
 	// gravity holds it - its forward end the nose wheel, its aft end the main wheels (other points of the set, a wing
-	// tip's or the tail's, stand clear of the ground)
+	// tip's or the tail's, stand clear of the ground). (A taildragger: its main wheels are that edge's forward end and the
+	// tail wheel its aft end, so this is the speed at which the elevator lifts the main wheels about the tail wheel - the
+	// three-point lift-off, not a rotation; the read-out keeps the name VR)
 	std::vector<std::pair<double, double>> zy;
-	for (const auto &p : def.gear.sets[0].points) zy.push_back ({ p.pos[2], p.pos[1] });
+	for (const auto &p : set->points) zy.push_back ({ p.pos[2], p.pos[1] });
 	std::sort (zy.begin (), zy.end ());
 	std::vector<std::pair<double, double>> lo;   // (the lower hull, by z: Andrew's monotone chain)
 	for (const auto &q : zy) {
@@ -206,7 +228,7 @@ double RotateSpeed (const VesselDef &def, double mass, const Vec3 &cg)
 			zm = lo[i - 1].first, ym = lo[i - 1].second, zn = lo[i].first, yn = lo[i].second, held = true;
 	if (!held) return 0;   // (nothing ahead of and behind the centre of gravity to stand on: no nose wheel to raise)
 	double mu = 0, k = 0, nm = 0;   // the main wheels' rolling friction (TOUCHDOWNVTX::mu_lng) and their struts' stiffness
-	for (const auto &p : def.gear.sets[0].points)
+	for (const auto &p : set->points)
 		if (std::fabs (p.pos[2] - zm) < 1e-6 && std::fabs (p.pos[1] - ym) < 1e-6) mu += p.muLng, k += p.stiffness, nm++;
 	if (nm > 0) mu /= nm;
 	const double W = mass * G0;
@@ -252,14 +274,19 @@ double RotateSpeed (const VesselDef &def, double mass, const Vec3 &cg)
 	};
 	// the stand as the nose wheel lifts: its strut unloaded (at its length), the main wheels' struts pressed by the
 	// weight the air does not hold (so the nose sits higher than standing still: a few tenths of a degree up to two)
+	// (a fixed point: the speed sets the struts' load, the load the stand; it settles in two or three rounds - stops when
+	// the speed moves less than 0.01 m/s, at most 20 rounds)
 	double v = 0, ymain = ym;
-	for (int it = 0; it < 4; it++) {
+	for (int it = 0; it < 20; it++) {
 		const double th = std::atan2 (ymain - yn, zn - zm);
 		double perQ, still, liftQ;
 		moments (th, ymain, perQ, still, liftQ);
 		if (still >= 0) return 0;              // (the nose rises standing still)
 		if (!(perQ > 0)) return ROTATE_NEVER;  // (the elevators cannot raise it)
-		v = std::sqrt (2 * -still / (SEA_LEVEL_DENSITY * perQ));
+		const double vn = std::sqrt (2 * -still / (SEA_LEVEL_DENSITY * perQ));
+		const bool settled = std::fabs (vn - v) < 0.01;
+		v = vn;
+		if (settled) break;
 		const double load = std::max (0.0, W - 0.5 * SEA_LEVEL_DENSITY * v * v * liftQ);
 		ymain = ym + (k > 0 ? load / k : 0.0);
 	}

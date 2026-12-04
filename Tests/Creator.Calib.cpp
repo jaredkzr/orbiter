@@ -39,7 +39,7 @@ using vdef::json;
 
 // [r19] (accfix C, M2) the VR read-outs Scenario.SpaceplaneRotate flies: AccDGHome's (set by its elevators), CalibDG's and
 // its elevators' half [m/s]
-constexpr double ACC_VR = 126.2, CDG_VR = 86.3, CDG_VROT = 81.4;
+constexpr double ACC_VR = 128.3, CDG_VR = 86.3, CDG_VROT = 81.4;
 
 namespace {
 	const kit::Catalogue &Cat ()

@@ -6,16 +6,15 @@ BEGIN_HYPERDESC
 <h1>A Creator spaceplane rotates at its VR</h1>
 [r19] design 19 acceptance fix group C (M1, M2). The acceptance tester's Delta-glider
 lookalike (AccDGHome: Tests/Kit/AccDGHome, Future tech, as the hangar saved it) and CalibDG
-stand on the Cape's Shuttle Landing Facility (the hangar's "Runway" start, SLF 33), with
-KitPlane (a Legacy plane of kit parts) parked beside.
-M1: the two Creator spaceplanes start with their control surfaces connected to the stick
-(as the stock DG's scenarios start it: AFCMODE 7); the Legacy plane keeps Orbiter's start
-(off). Switched off and saved, a spaceplane's scenario says so (AFCMODE 0).
-M2: each spaceplane takes off at full main thrust, its nose wheel on the runway heading:
-the pilot pulls the stick fully back at the Creator's VR read-out, and the nose comes up
-(1 degree above its stand) by 10 % past VR; with the stick held fully back from brake
-release, the nose of a ship whose VR is set by its elevator comes up no sooner than 10 %
-before VR.
+on the Cape's Shuttle Landing Facility (the hangar's "Runway" start, SLF 33), with KitPlane
+(a Legacy plane of kit parts) and a second AccDGHome whose scenario says AFCMODE 0 parked.
+M1: the Creator spaceplanes start with their control surfaces connected to the stick (as
+the stock DG's scenarios start it: AFCMODE 7); the Legacy plane keeps Orbiter's start (off);
+the scenario's own AFCMODE 0 wins. Switched off and saved, a spaceplane's block says
+AFCMODE 0, and the saved scenario loads it off (Scenario.SpaceplaneRotateLoad).
+M2: each spaceplane rolls at full main thrust with the stick held fully back from brake
+release, its nose wheel on the runway heading: the nose comes up (pitching up faster than
+1 degree a second on its wheels) within 10 % of the Creator's VR read-out.
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT
@@ -46,6 +45,12 @@ CDG:CalibDG
   STATUS Landed Earth
   POS -80.0300 28.0000
   HEADING 90.00
+END
+ADG0:AccDGHome
+  STATUS Landed Earth
+  POS -80.1200 28.0000
+  HEADING 90.00
+  AFCMODE 0
 END
 KP:KitPlane
   STATUS Landed Earth

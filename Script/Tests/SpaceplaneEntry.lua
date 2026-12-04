@@ -15,6 +15,10 @@
 -- - subsonic within its gliding reach of the Cape (the height x its lift-to-drag ratio); it glides there and arrives over
 --   the Shuttle Landing Facility (within 5 km) below 3.5 km, with the height Scenario.CalibDGFlight lands CalibDG from; no
 --   departure on the way, nothing lost.
+-- First, each ship's own damping alone: released hands off at Mach 6 (41 km) with the jets off, its swing under 5 deg
+-- within 20 s and no departure (freeResponse). In the entry the jets' rate terms (a rate damper) act only under 300 Pa of
+-- dynamic pressure; the swing, the settled angle and the yaw rate are judged only where they are off (at least 60 percent
+-- of the time above Mach 3): the jets, where they still act up to 2 kPa, push on the angle's error and the slip alone.
 -- A ship's samples go to SpaceplaneEntry-<class>.csv (the working folder): time, Mach, height, angle of attack, slip,
 -- pitch and yaw rates, bank, the elevator.
 
@@ -33,11 +37,14 @@ local SLF_LNG, SLF_LAT = -80.6825040, 28.5968040 -- SLF 33's start
 local SLF_MID = { lng = -80.6942, lat = 28.6148 } -- (its middle: 2.3 km along 330 deg)
 local SHIPS = {
 	-- arc: the orbit's start, this much of its arc before the Cape [deg] (the burn made there: the range a ship's glide
-	-- covers - AccDGHome flies the entry at a lift-to-drag ratio of about 4, CalibDG at about 1.5); dv: the burn [m/s]
+	-- covers - both fly the entry at a lift-to-drag ratio of about 4 to 5: a long glide, almost a turn round the Earth;
+	-- set so that wings level they would end about 800 km past the Cape, the bank taking that off); dv: the burn [m/s]
 	-- (from 200 km: periapsis about 20 km); reach: the share of an equilibrium glide's range (at the lift-to-drag ratio it
-	-- shows) it covers below Mach 15, measured flying it with the wings level
-	{ name = "ADG", arc = 394, dv = 55, reach = 0.42 },
-	{ name = "CDG", arc = 56, dv = 55, reach = 0.65 },
+	-- shows) it covers below Mach 15, measured flying it with the wings level; release: the free response's angle of attack
+	-- [deg] (as far from where the full trim holds it as gives a swing well over 5 deg: AccDGHome trims at about 4.5, CalibDG
+	-- about 9)
+	{ name = "ADG", arc = 394, dv = 55, reach = 0.42, release = 12 },
+	{ name = "CDG", arc = 56, dv = 55, reach = 0.65, release = -4 },
 }
 local STEP_WARP = 1 / 30 / 0.02 -- (the test runs at 0.02 s a step: this time acceleration makes it 1/30 s)
 
@@ -92,6 +99,50 @@ local function lost(v)
 	return n
 end
 
+-- (fix round 1) the ship's own damping, alone: at Mach 6, 41 km up (1900 m/s, the path 2 deg down), released at its
+-- release angle of attack (SHIPS) with the trim wound full (as the tester flew it), no rotation; hands off, the jets off, at the 1/30 s
+-- step: 20 s on, its swing (half the angle of attack's range over the next 5 s) under 5 deg, and the yaw rate under
+-- 0.3 rad/s throughout (the core's 0.01 damping: AccDGHome's swing grew, CalibDG's still over 5 deg)
+local function freeResponse(s)
+	local v = vessel.get_interface(s.name)
+	local e = oapi.global_to_equ(earth, v:get_globalpos())
+	local c = oapi.get_globalpos(earth)
+	local alt, spd, aoa, fpa = 41000, 1900, math.rad(s.release), math.rad(-2)
+	local p0 = vec.sub(oapi.equ_to_global(earth, {lng = e.lng, lat = e.lat, rad = R + alt}), c)
+	local up = vec.unit(p0)
+	local east = vec.unit(vec.sub(vec.sub(oapi.equ_to_global(earth, {lng = e.lng + 1e-6, lat = e.lat, rad = R + alt}), c), p0))
+	local function tilt(a) return vec.add(vec.mul(east, math.cos(a)), vec.mul(up, math.sin(a))), vec.sub(vec.mul(up, math.cos(a)), vec.mul(east, math.sin(a))) end
+	local z, y = tilt(aoa + fpa)
+	local x = vec.crossp(y, z)
+	if vec.dotp(vec.crossp(z, x), y) < 0 then x = vec.mul(x, -1) end
+	local st = v:get_status(2)
+	st.status = 0; st.rbody = earth; st.vrot = {x = 0, y = 0, z = 0}; st.rpos = p0
+	local dir = tilt(fpa)
+	st.rvel = vec.add(vec.mul(east, 2 * math.pi / 86164.1 * (R + alt) * math.cos(e.lat)), vec.mul(dir, spd))
+	local Rg = {m11 = x.x, m12 = y.x, m13 = z.x, m21 = x.y, m22 = y.y, m23 = z.y, m31 = x.z, m32 = y.z, m33 = z.z}
+	st.arot = {x = atan2(Rg.m23, Rg.m33), y = -math.asin(Rg.m13), z = atan2(Rg.m12, Rg.m11)}
+	v:set_adclevel(AIRCTRL.ELEVATOR, 0); v:set_adclevel(AIRCTRL.ELEVATORTRIM, 1)
+	proc.wait_simdt(1.5) -- (the trim wound)
+	v:defset_status(st)
+	proc.wait_frames(1)
+	v:set_rotationmatrix(Rg); v:set_angvel({x = 0, y = 0, z = 0})
+	oapi.set_tacc(STEP_WARP)
+	local t0 = oapi.get_simtime()
+	local lo0, hi0, lo, hi, yaw = 1e9, -1e9, 1e9, -1e9, 0
+	while oapi.get_simtime() - t0 < 25 do
+		proc.wait_frames(1)
+		local t, a = oapi.get_simtime() - t0, math.deg(v:get_aoa())
+		if t < 5 then lo0, hi0 = math.min(lo0, a), math.max(hi0, a) end
+		if t >= 20 then lo, hi = math.min(lo, a), math.max(hi, a) end
+		yaw = math.max(yaw, math.abs(v:get_angvel().y))
+	end
+	oapi.set_tacc(1)
+	v:set_adclevel(AIRCTRL.ELEVATORTRIM, 0)
+	local rd = v:get_rotdrag()
+	check("free response", (hi - lo) / 2 < 5 and yaw < 0.3, string.format("%s, hands off at Mach 6 (rotDrag %.3f %.3f %.3f): the swing %.1f deg the first 5 s, %.1f from 20 to 25 s (under 5); the yaw rate at most %.3f rad/s (under 0.3)",
+		s.name, rd.x, rd.y, rd.z, (hi0 - lo0) / 2, (hi - lo) / 2, yaw))
+end
+
 local function fly(s)
 	local v = vessel.get_interface(s.name)
 	local cls = v:get_classname()
@@ -131,6 +182,10 @@ local function fly(s)
 	-- the air too thin for the controls: the jets hold the attitude (the dynamic pressure under 1 kPa; let go by 2 kPa, as
 	-- the Shuttle's pitch and yaw jets), then the elevator, the ailerons and the ship's own stability
 	local function thin() return clamp((2000 - v:get_dynpressure()) / 1000, 0, 1) end
+	-- (fix round 1) the jets' rate terms - a rate damper - only where the air is too thin to damp anything (the dynamic
+	-- pressure under 200 Pa, let go by 300 Pa); above that the jets push on the angle's error and the slip alone, and the
+	-- ship's damping is its own: the checks judge only where the rate terms are off
+	local function rates() return clamp((300 - v:get_dynpressure()) / 100, 0, 1) end
 	local function fire()
 		for g, l in pairs(jets) do if l <= 0 then v:set_thrustergrouplevel(g, 0) end end
 		for g, l in pairs(jets) do if l > 0 then v:set_thrustergrouplevel(g, l) end end
@@ -138,7 +193,7 @@ local function fly(s)
 	local function pitch(aT)
 		local w = v:get_angvel()
 		local err = aT - math.deg(v:get_aoa())
-		local j = thin() * (0.15 * err - 2.0 * math.deg(w.x)) -- (the jets while the air is thin: then the elevator alone)
+		local j = thin() * 0.15 * err - rates() * 2.0 * math.deg(w.x) -- (the jets while the air is thin: then the elevator alone)
 		jets[THGROUP.ATT_PITCHUP] = clamp(j, 0, 1)
 		jets[THGROUP.ATT_PITCHDOWN] = clamp(-j, 0, 1)
 		elev = clamp(elev + 0.02 * err * dt(), -1, 1) -- (wound like a trim wheel: no rate in it)
@@ -151,14 +206,16 @@ local function fly(s)
 		local b = math.deg(v:get_bank())
 		local pS = clamp(0.5 * wrap(bT - b), -5, 5) -- [deg/s]
 		local w = v:get_angvel()
+		local r = rates()
 		local eR = math.rad(pS) * math.cos(a) - BANK_SIGN * w.z
 		-- (the yaw jets, while the air is thin, also hold the slip off)
 		local rY = math.rad(pS) * math.sin(a) + math.rad(0.5 * math.deg(v:get_slipangle()))
-		local eY = rY - w.y -- (w.y: nose left positive; a roll to the left about the air yaws it left; a slip left: the nose left)
-		local roll = clamp(BANK_SIGN * 8 * eR, -1, 1)
+		local eY = rY - r * w.y -- (w.y: nose left positive; a roll to the left about the air yaws it left; a slip left: the nose left)
+		local roll = clamp(BANK_SIGN * 8 * eR, -1, 1) -- (the ailerons: on the roll rate)
+		local rollJ = clamp(BANK_SIGN * 8 * (math.rad(pS) * math.cos(a) - r * BANK_SIGN * w.z), -1, 1) -- (the jets: on it only where the air is thinnest)
 		local yaw = clamp(BANK_SIGN * 8 * eY, -1, 1)
 		local t = thin()
-		jets[THGROUP.ATT_BANKLEFT], jets[THGROUP.ATT_BANKRIGHT] = clamp(-t * roll, 0, 1), clamp(t * roll, 0, 1)
+		jets[THGROUP.ATT_BANKLEFT], jets[THGROUP.ATT_BANKRIGHT] = clamp(-t * rollJ, 0, 1), clamp(t * rollJ, 0, 1)
 		jets[THGROUP.ATT_YAWLEFT], jets[THGROUP.ATT_YAWRIGHT] = clamp(-t * yaw, 0, 1), clamp(t * yaw, 0, 1)
 		v:set_adclevel(AIRCTRL.AILERON, roll)
 		fire()
@@ -196,6 +253,7 @@ local function fly(s)
 	local t0 = oapi.get_simtime()
 	local side = 1
 	local amp, ampAt, lastA, lastDir, lastExt = 0, "", nil, nil, nil
+	local tAbove, tOff, samples = 0, 0, {}
 	local yawMax, yawAt, lastLog, nextRow = 0, "", 0, 0
 	local LD = 1.0
 	local aMax = 90
@@ -237,11 +295,19 @@ local function fly(s)
 		local now = oapi.get_simtime()
 		local a, sl = math.deg(v:get_aoa()), math.deg(v:get_slipangle())
 		local w = v:get_angvel()
-		-- the swing: half the change from one turn of the angle of attack to the next (a peak, then a trough or the other
-		-- way) when they come within 4 s - an oscillation, or an overshoot; a steady change is no swing
+		-- judged only where the jets' rate terms are off (rates() 0: the dynamic pressure 300 Pa or more) - the ship's own
+		-- damping, not the jets' (fix round 1). The swing: half the change from one turn of the angle of attack to the next (a peak, then a trough
+		-- or the other way) when they come within 4 s - an oscillation, or an overshoot; a steady change is no swing
+		local off = rates() == 0
+		local step = oapi.get_simstep()
 		if M > 3 and h < 100e3 then
+			tAbove = tAbove + step
+			if off then
+				tOff = tOff + step
+				samples[#samples + 1] = { t = now, r = a - aT, aT = aT, M = M, h = h }
+			end
 			local da = a - (lastA or a)
-			if da ~= 0 then
+			if da ~= 0 and off then
 				local dir = da > 0 and 1 or -1
 				if lastDir and dir ~= lastDir then
 					if lastExt and now - lastExt.t < 4 and math.abs(lastA - lastExt.a) / 2 > amp then
@@ -250,10 +316,10 @@ local function fly(s)
 					lastExt = { a = lastA, t = now }
 				end
 				lastDir = dir
-			end
+			elseif not off then lastDir, lastExt = nil, nil end
 		end
 		lastA = a
-		if math.abs(w.y) > yawMax then yawMax = math.abs(w.y); yawAt = string.format("Mach %.1f, %.0f km", M, h / 1000) end
+		if off and math.abs(w.y) > yawMax then yawMax = math.abs(w.y); yawAt = string.format("Mach %.1f, %.0f km", M, h / 1000) end
 		if f and now >= nextRow then
 			nextRow = now + 0.1
 			f:write(string.format("%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.2f,%.3f,%.2f\n", now - t0, M, h / 1000, a, sl, math.deg(w.x), math.deg(w.y), math.deg(v:get_bank()), elev, aT))
@@ -267,8 +333,29 @@ local function fly(s)
 	end
 	if f then f:close() end
 	local M, h = v:get_machnumber(), v:get_altitude()
-	check("held", amp < 5, string.format("%s: above Mach 3 the angle of attack swung %.1f deg either way at most (at %s; under 5)", s.name, amp, ampAt))
-	check("no departure", yawMax < 0.3 and M < 1.05, string.format("%s: down to Mach %.2f (%.1f km): the yaw rate at most %.3f rad/s (at %s; under 0.3)", s.name, M, h / 1000, yawMax, yawAt))
+	-- settled: over any 10 s with the jets off and the angle wanted steady (it moves less than 0.5 deg), the angle of attack
+	-- less than 5 deg either way of its middle about the one wanted (a slow or a split oscillation too; fix round 1, M1)
+	local settle, settleAt, j = 0, "", 1
+	for i = 1, #samples do
+		while samples[j].t < samples[i].t - 10 do j = j + 1 end
+		if samples[i].t - samples[j].t > 9.5 then
+			local rlo, rhi, alo, ahi, gap = 1e9, -1e9, 1e9, -1e9, false
+			for k = j, i do
+				local q = samples[k]
+				rlo, rhi, alo, ahi = math.min(rlo, q.r), math.max(rhi, q.r), math.min(alo, q.aT), math.max(ahi, q.aT)
+				if k > j and q.t - samples[k - 1].t > 1 then gap = true end
+			end
+			if not gap and ahi - alo < 0.5 and (rhi - rlo) / 2 > settle then
+				settle = (rhi - rlo) / 2; settleAt = string.format("Mach %.1f, %.0f km", samples[i].M, samples[i].h / 1000)
+			end
+		end
+	end
+	local share = tAbove > 0 and tOff / tAbove or 0
+	log(string.format("%s: above Mach 3, %.0f of %.0f s with no rate in the jets (%.0f percent): judged there", s.name, tOff, tAbove, 100 * share))
+	check("no rate", share >= 0.6, string.format("%s: above Mach 3 no rate in the jets %.0f percent of the time (at least 60: the ship's own damping judged)", s.name, 100 * share))
+	check("held", amp < 5, string.format("%s: above Mach 3, no rate in the jets, the angle of attack swung %.1f deg either way at most (at %s; under 5)", s.name, amp, ampAt))
+	check("settled", settle < 5, string.format("%s: above Mach 3, no rate in the jets, over any 10 s the angle of attack within %.1f deg either way of its middle (at %s; under 5)", s.name, settle, settleAt))
+	check("no departure", yawMax < 0.3 and M < 1.05, string.format("%s: down to Mach %.2f (%.1f km), no rate in the jets: the yaw rate at most %.3f rad/s (at %s; under 0.3)", s.name, M, h / 1000, yawMax, yawAt))
 
 	-- ---- the glide to the Cape (subsonic): within its gliding reach at Mach 1 (the height x the lift-to-drag ratio it
 	-- flies at), then over the runway with the height for the approach (Scenario.CalibDGFlight's landing from 3 km); too
@@ -296,6 +383,13 @@ local function fly(s)
 		end
 	end
 	local dE, hE = nav(), v:get_altitude()
+	if d1 >= reach1 then -- (fix round 1, M2: the de-orbit's arc to try: the Cape still ahead, the start too far back - and
+		-- 7 deg of margin, ~800 km, left for the bank to take off; the Cape behind, the start too near)
+		local _, b1 = nav()
+		local ahead = math.abs(wrap(b1 - course())) < 90
+		log(string.format("%s: the range missed by %.0f km (the Cape %s): try the arc %.0f deg (now %.0f)", s.name, d1 / 1000, ahead and "ahead" or "behind",
+			ahead and s.arc - d1 / 111195 - 7 or s.arc + d1 / 111195 - 7, s.arc))
+	end
 	check("reach", d1 < reach1, string.format("%s: subsonic %.1f km from the Cape, %.1f km up: within its gliding reach (%.0f km at L/D %.2f)", s.name, d1 / 1000, h1 / 1000, reach1 / 1000, LD))
 	check("glide", reached and yawMax < 0.3, string.format("%s: glided to the runway (within 5 km, under 3.5 km up: %.1f km away, %.0f m up): %s; the yaw rate at most %.3f rad/s",
 		s.name, dE / 1000, hE, tostring(reached), yawMax))
@@ -316,7 +410,7 @@ local function main()
 	earth = oapi.get_objhandle("Earth"); R = oapi.get_size(earth)
 	check("damage", vessel.get_interface("ADG"):get_damagemodel() ~= 0, "the damage model on (ORBITER_DAMAGE=1: a part lost would count)")
 	local only = os.getenv("SPACEPLANE_ENTRY_SHIP") -- (a run of one ship)
-	for _, s in ipairs(SHIPS) do if not only or only == s.name then fly(s) end end
+	for _, s in ipairs(SHIPS) do if not only or only == s.name then freeResponse(s); fly(s) end end
 end
 
 local ok, err = xpcall(main, debug.traceback)

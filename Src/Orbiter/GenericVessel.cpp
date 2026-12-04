@@ -97,13 +97,13 @@ PARTICLESTREAMSPEC SpecOf (const StreamSpec &s)
 }
 
 // [r19] (accfix C, M1) A Creator spaceplane starts with its control surfaces connected to the stick (AFCMODE 7), as the
-// stock DG's scenarios start it: a ship marked a spaceplane (creator.kind), or a Real or Future ship with an elevator.
-// Any other ship keeps Orbiter's start (off: Alt+Num / connects them)
+// stock DG's scenarios start it: a Real or Future ship marked a spaceplane (creator.kind) or with an elevator. A Legacy
+// ship keeps Orbiter's start whatever it is marked (off: Alt+Num / connects them) [fix 1: the ruling]
 bool SurfacesOnAtStart (const VesselDef &def)
 {
+	if (creator::tech::Of(def) == creator::tech::LEGACY) return false;
 	auto c = def.extra.find("creator");
 	if (c != def.extra.end() && c->is_object() && c->value("kind", std::string()) == "spaceplane") return true;
-	if (creator::tech::Of(def) == creator::tech::LEGACY) return false;
 	for (const Surface &s : def.aero.surfaces) if (s.type == "elevator") return true;
 	return false;
 }
@@ -116,7 +116,9 @@ bool SurfacesOnAtStart (const VesselDef &def)
 // rotation is damped as its calibration ship's is, for its inertia (the same rate of decay at the same dynamic
 // pressure): Future the stock DG's, Real Atlantis's -
 //   rotDrag_k = ref_k x (ref cs.y / cs.y) x (pmi_k x mass) / (ref pmi_k x ref mass)
-// (the core's damping moment: dynamic pressure x cs.y x rotDrag x the rate). Legacy ships keep the core's
+// (the core's damping moment: dynamic pressure x cs.y x rotDrag x the rate). Legacy ships keep the core's. Set once, from
+// the whole ship: after a part is lost the core scales the cross sections but this rotDrag stays (a damaged ship is a
+// little under-damped)
 bool LevelRotDrag (const VesselDef &def, const MassProps &mp, double csy, Vec3 &rd)
 {
 	using creator::tech::Level;

@@ -98,6 +98,7 @@ namespace {
 				{"Main and retro off", K1(OAPI_LKEY_KillMainRetro)},
 				{"Hover thrust up / down", K2(OAPI_LKEY_IncHoverThrust, OAPI_LKEY_DecHoverThrust)},
 				{"Elevator trim", K2(OAPI_LKEY_IncElevatorTrim, OAPI_LKEY_DecElevatorTrim)},
+				{"Control surfaces on / off (the stick)", K1(FIXED), "Alt+Num /"}, // [r19] (accfix C, M1: Vessel::ConsumeBufferedKey's Alt+Num /)
 				{"Wheel brakes", K2(OAPI_LKEY_WheelbrakeLeft, OAPI_LKEY_WheelbrakeRight)},
 			}},
 			{"Attitude thrusters", ICON_LC_ROTATE_3D, {
@@ -108,7 +109,6 @@ namespace {
 				{"Bank", K2(OAPI_LKEY_RCSBankLeft, OAPI_LKEY_RCSBankRight)},
 				{"Forward / back", K2(OAPI_LKEY_RCSForward, OAPI_LKEY_RCSBack)},
 				{"Fine control", K1(FIXED), "Ctrl + key"},
-				{"Control surfaces on / off (the stick)", K1(FIXED), "Alt+Num /"}, // [r19] (accfix C, M1: Vessel::ConsumeBufferedKey's Alt+Num /)
 			}},
 			{"Autopilots", ICON_LC_NAVIGATION, {
 				{"Kill rotation", K1(OAPI_LKEY_NMKillrot)},

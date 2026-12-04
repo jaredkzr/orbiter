@@ -2,8 +2,9 @@
 -- AccDGHome (the acceptance tester's DG lookalike, Tests/Kit/AccDGHome) and CalibDG (Tests/Kit/CalibDG), both Future tech,
 -- and KitPlane (Legacy, kit parts):
 -- - M1: the spaceplanes start with their control surfaces connected to the stick (get_adcmode 7, as the stock DG's
---   scenarios start it), the Legacy plane as Orbiter starts any ship (0); a spaceplane switched off and saved: its block
---   says AFCMODE 0 (so it loads off), one left on says AFCMODE 7;
+--   scenarios start it), the Legacy plane as Orbiter starts any ship (0), a spaceplane whose scenario says AFCMODE 0 off;
+--   a spaceplane switched off and saved: its block says AFCMODE 0, one left on AFCMODE 7 - and the saved scenario, written
+--   to Scenarios/SpaceplaneRotateLoad.scn, loads the one saved off as off (Scenario.SpaceplaneRotateLoad);
 -- - M2: each spaceplane, from the SLF 33 start (the hangar's "Runway"), tanks full, full main thrust, the stick held fully
 --   back from brake release, the nose wheel on the runway heading by the rudder: the nose comes up (pitching up faster
 --   than 1 deg/s, still on its wheels) within 10 percent of the Creator's VR read-out (VR below; Creator.Calib "[r19]
@@ -21,7 +22,7 @@ local function wrap(d) return (d + 180) % 360 - 180 end
 -- [m/s] the Creator's VR read-out (Figures::vTakeoff: the higher of the wing's speed and the elevators' - the speed at
 -- which the elevators, fully up, raise the nose about the main wheels), tanks full
 local SHIPS = {
-	{ name = "ADG", VR = 126.2 },
+	{ name = "ADG", VR = 128.3 },
 	{ name = "CDG", VR = 86.3 },
 }
 local RWY_LNG, RWY_LAT, RWY = -80.6825040, 28.5968040, 330.01 -- SLF 33, the hangar's Runway start
@@ -78,12 +79,20 @@ local function main()
 	check("surfaces", ADG:get_adcmode() == 7 and CDG:get_adcmode() == 7,
 		string.format("the spaceplanes' control surfaces on at the start: AccDGHome %d, CalibDG %d (7: all three)", ADG:get_adcmode(), CDG:get_adcmode()))
 	check("legacy", KP:get_adcmode() == 0, string.format("the Legacy plane's off, as Orbiter starts any ship: %d", KP:get_adcmode()))
+	local ADG0 = vessel.get_interface("ADG0")
+	check("scenario", ADG0:get_adcmode() == 0, string.format("a spaceplane whose scenario says AFCMODE 0 starts off: %d", ADG0:get_adcmode()))
 	ADG:set_adcmode(0)
 	oapi.save_scenario("SpaceplaneRotateSaved", "accfix C: AFCMODE kept")
 	local f = io.open("Scenarios/SpaceplaneRotateSaved.scn", "r")
 	local text = f and f:read("*a") or ""
 	if f then f:close() end
 	os.remove("Scenarios/SpaceplaneRotateSaved.scn")
+	-- (the saved scenario, its script Scenario.SpaceplaneRotateLoad's: it loads the ship saved off and checks it is off)
+	local load = text:gsub("\n%s*Script [^\n]*", "")
+	load = load:gsub("BEGIN_ENVIRONMENT\n", "BEGIN_ENVIRONMENT\n  Script Tests/SpaceplaneRotateLoad\n", 1)
+	local g = io.open("Scenarios/SpaceplaneRotateLoad.scn", "w")
+	if g then g:write(load); g:close() end
+	check("written", g ~= nil and load:find("Tests/SpaceplaneRotateLoad", 1, true) ~= nil, "the saved scenario written for Scenario.SpaceplaneRotateLoad")
 	local function block(name) return text:match("\n" .. name .. ":[^\n]*\n(.-)\nEND\n") or "" end
 	local function afc(name) return block(name):match("AFCMODE%s+(%d+)") end
 	check("saved", afc("ADG") == "0" and afc("CDG") == "7" and afc("KP") == nil,

@@ -532,7 +532,7 @@ kit's again. Legacy ships are never touched.
   centre of gravity's height (the wheels roll), the main wheels' rolling
   friction (mu_lng) on their load. "never" when the elevators cannot raise
   it. Against the sim (Scenario.SpaceplaneRotate, the stick held back from
-  release): the acceptance tester's DG lookalike 126 against 133 m/s (its
+  release): the acceptance tester's DG lookalike 128 against 133 m/s (its
   wing alone said 77), CalibDG 86 (wing; its elevators' 81) against 88, the
   stock DG full 155.5 against 159.5.
 - **Rotation damping** ([r19] accfix C). Orbiter's airfoils feel no rotation
