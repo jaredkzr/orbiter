@@ -299,10 +299,14 @@ namespace kit {
 	/// [accfixD] The starter a shape part began as (its kit key's "starter"; once its shape is edited, "began": the one it was
 	/// before): what StarterType offers to start again from (M6: an edited tank's set stays the tank's). "" none
 	std::string BeganAs (const json &kitKey);
-	/// [accfixD] A side node for a shaped body hung on a side node (a side decoupler's) that has none of its own: on its skin
+	/// [accfixD] A side node for a body hung on a side node (a side decoupler's) that has none of its own (a body of revolution or a
+	/// loft, [fix 1] or a kit part made as a body along its axis: a stock tank): on its skin
 	/// at the middle of its length, under it (-y), along its axis (M4: the stage stays parallel to the decoupler's host). Its
-	/// kit key's "side" makes ShapeEntryOf give it again. Null: no hulls
+	/// kit key's "side" makes ShapeEntryOf (and, for a kit part, the kit model's entry of it) give it again. Null: no hulls
 	json SideNode (const json &entry);
+	/// [accfixD] fix 1 Whether an entry has a side node (a node of kind "side", or one named "side"): one test for AddPart and
+	/// ShapeEntryOf, so a made node is never added twice nor under an id taken
+	bool HasSideNode (const json &entry);
 	/// [accfixD] A shape's parameters as typed in the Shape panel against its old ones (M6): a body of revolution drawn as a
 	/// profile ("curve": its points carry its size) whose typed length or base diameter differs from its points' has its
 	/// points scaled to it (its length along the axis, its radii); lengthRatio: the body's new length over its old one (1:

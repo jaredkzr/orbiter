@@ -164,10 +164,23 @@ namespace {
 	// surface faces within 70 deg of the hit's. A click on the top or bottom edge in a side view hits the shoulder beside the
 	// ridge or the keel: the tester's single fin at x 1.5 m rolled 60 deg, the nose gear at x 1.8 m turned 33 deg, the
 	// decoupler under the orbiter 43 deg round
+	// [accfixD] fix 1 the part in hand is a tail (its template a tail's: the Airframe "tail" set, or the plain panel's "tail" starter)
+	bool TailInHand ()
+	{
+		const State &s = S();
+		const kit::Type *t = Cat ().Find (s.hand.type);
+		if (!t || kit::ShapeKind (*t) != "panel" || t->sizes.empty ()) return false;
+		const std::string size = s.hand.size.empty () ? t->sizes.front ().id : s.hand.size;
+		const kit::Type *st = kit::StarterType (Cat (), "panel", size);
+		return (st && st->category == "Airframe" ? st->id : size) == "tail";
+	}
+
 	bool CentreSnap (const View &v, const Vector &cg, const ImVec2 &mp, const vdef::VesselDef &d, Vector &hit, Vector &nn)
 	{
 		const State &s = S();
-		if (!(s.sym == 0 || (s.symAuto && s.sym == 1))) return false;
+		// ([fix 1] held as one by choice; Mirror by itself only for a tail - a low wing, canard or nacelle clicked on a flank is
+		// meant as a pair, and the snap turned it into one centre panel)
+		if (!(s.sym == 0 || (s.symAuto && s.sym == 1 && TailInHand ()))) return false;
 		if (std::fabs (hit.x) < 1e-4) return false;
 		Vector c (0, nn.y, nn.z);
 		if (c.length () < 0.3) return false; // (a side facing sideways: not by the centre plane)

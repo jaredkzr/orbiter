@@ -295,13 +295,24 @@ json TypedSize (const std::string &kind, const json &old, const json &params, do
 		json &pts = p["points"];
 		const double Lp = pts.back ()[1].get<double> (), Dp = 2 * pts[0][0].get<double> ();
 		const double L = num (p, "length"), D = num (p, "diameter");
-		if (L > 0 && Lp > 0 && std::fabs (L - Lp) > 1e-6) for (json &q : pts) q[1] = q[1].get<double> () * L / Lp;
+		if (L > 0 && Lp > 0 && std::fabs (L - Lp) > 1e-6) {
+			for (json &q : pts) q[1] = q[1].get<double> () * L / Lp;
+			if (ratio) *ratio = L / Lp; // ([fix 1] only a typed length stretches the tank's stations: not a point dragged or added)
+		}
 		if (D > 0 && Dp > 0 && std::fabs (D - Dp) > 1e-6) for (json &q : pts) q[0] = q[0].get<double> () * D / Dp;
+	} else if (!curve (p) && !curve (old)) { // (a drawn profile's length is its points': only a plain one's is typed)
+		const double L0 = num (old, "length"), L1 = num (p, "length");
+		if (ratio && L0 > 0 && L1 > 0 && std::fabs (L1 - L0) > 1e-6) *ratio = L1 / L0;
 	}
-	const double L0 = curve (old) ? old["points"].back ()[1].get<double> () : num (old, "length");
-	const double L1 = curve (p) ? p["points"].back ()[1].get<double> () : num (p, "length");
-	if (ratio && L0 > 0 && L1 > 0) *ratio = L1 / L0;
 	return p;
+}
+
+bool HasSideNode (const json &e) // [accfixD] fix 1
+{
+	if (!e.is_object () || !e.contains ("nodes") || !e["nodes"].is_array ()) return false;
+	for (const json &n : e["nodes"])
+		if (n.is_object () && (n.value ("id", std::string ()) == "side" || n.value ("kind", std::string ()) == "side")) return true;
+	return false;
 }
 
 json ShapeEntryOf (const json &k, std::string *err)
@@ -309,9 +320,7 @@ json ShapeEntryOf (const json &k, std::string *err)
 	if (!k.is_object () || !k.contains ("shape") || !k["shape"].is_string ()) { if (err) *err = "not a shape"; return json (); }
 	json e = ShapeEntry (k["shape"].get<std::string> (), k.value ("params", json::object ()), err);
 	if (!e.is_null () && k.value ("side", false)) { // [accfixD] (hung by its side: the side node made when it was placed)
-		bool has = false;
-		if (e.contains ("nodes")) for (const json &n : e["nodes"]) if (n.value ("id", std::string ()) == "side") has = true;
-		json sn = has ? json () : SideNode (e);
+		json sn = HasSideNode (e) ? json () : SideNode (e); // [fix 1] (the one test AddPart uses)
 		if (!sn.is_null ()) { if (!e.contains ("nodes")) e["nodes"] = json::array (); e["nodes"].push_back (sn); }
 	}
 	if (e.is_null () || !k.contains ("nodes") || !k["nodes"].is_array ()) return e;

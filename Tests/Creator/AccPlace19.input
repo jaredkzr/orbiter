@@ -37,6 +37,62 @@ lua check ("the DG body placed", creator.part_count () == 1, string.format ("%d 
 # the side view; the nose wheel gear, Single, clicked on the belly's edge (just inside its outline)
 click @viewcube.side
 wait 60
+
+# [accfixD] fix round 1: a wing and a nacelle (Mirror by themselves) clicked on the body's lower flank in the side view stay a
+# Mirror pair off the centre plane (the centre snap is for a part held as one, or a tail: a low wing turned into one centre panel).
+# Clicked on the belly's edge where the nose gear goes next (the snap takes a Single part there onto the keel); each taken
+# back (Ctrl+Z) before the next
+lua n0 = creator.part_count ()
+click @build.cat.Airframe
+wait 10
+click @build.search
+wait 3
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Wing
+wait 10
+click @build.tile.Shapes/wing
+wait 10
+click @build.part.fuselage.bottom+0,-4
+wait 60
+lua check ("the wing pair placed", creator.part_count () == n0 + 2, string.format ("%d parts (was %d)", creator.part_count (), n0))
+lua check ("the wing off the centre plane", math.abs ((creator.part_pos ("wing") or { x = 0 }).x) > 0.3, string.format ("x %.3f", (creator.part_pos ("wing") or { x = 0 }).x))
+lua check ("the wings a Mirror pair", creator.sym_group_size ("wing") == 2, tostring (creator.sym_group_size ("wing")))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 120
+lua n0 = creator.part_count ()
+click @build.search
+wait 3
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Nacelle
+wait 10
+click @build.tile.Shapes/nacelle
+wait 10
+click @build.part.fuselage.bottom+0,-4
+wait 60
+lua check ("the nacelle pair placed", creator.part_count () == n0 + 2, string.format ("%d parts (was %d)", creator.part_count (), n0))
+lua check ("the nacelle off the centre plane", math.abs ((creator.part_pos ("nacelle") or { x = 0 }).x) > 0.3, string.format ("x %.3f", (creator.part_pos ("nacelle") or { x = 0 }).x))
+lua check ("the nacelles a Mirror pair", creator.sym_group_size ("nacelle") == 2, tostring (creator.sym_group_size ("nacelle")))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 120
+lua check ("both taken back", creator.part_count () == 1, string.format ("%d parts", creator.part_count ()))
+# (the side view again, the body selected: as the nose gear's click had it before the wing and nacelle)
+click @build.tab.assembly
+wait 5
+click @build.tree.fuselage
+wait 10
+click @viewcube.side
+wait 60
+click @build.tab.parts
+wait 5
+
 click @build.cat.Ground
 wait 10
 click @build.search
@@ -99,6 +155,15 @@ click @build.tab.parts
 wait 10
 click @build.search
 wait 5
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Main
+wait 5
+click @build.bin.title
+wait 10
+click @build.search
+wait 5
 text Nose
 wait 10
 lua check ("the search holds what was typed", creator.bin_search () == "Nose", "\"" .. creator.bin_search () .. "\"")
@@ -109,7 +174,7 @@ key A
 keyup Left Ctrl
 key Backspace
 wait 5
-key Escape
+click @build.bin.title
 wait 10
 
 # the bin keeps its scroll per group: Airframe scrolled down, Ground looked at, Airframe again (the tester picked a wrong card)

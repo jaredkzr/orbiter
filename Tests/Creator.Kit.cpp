@@ -5518,3 +5518,66 @@ TEST_CASE ("[accfixD] a tank's typed length resizes it about its attach node, it
 	REQUIRE (kit::SetShape (h, c, "et", r, &err));
 	CHECK (Dist3 (h.FindPart ("et")->pos, pos0) < 1e-4);
 }
+
+// [accfixD] fix round 1 (review Important 2, Minor 4): a kit stock stage on a side decoupler hangs by its side too - a side node
+// made on it (kit.side), kept through a size change, Save's copy and the edit tracking; a panel on a side node gets none
+TEST_CASE ("[accfixD] a kit tank on a side decoupler hangs by its side, parallel, through a size change and Save", "[r19][accfixD]")
+{
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d = SideCore (c);
+	std::string err;
+	kit::Attach on;
+	on.mode = kit::Attach::NODE, on.parent = "dec", on.parentNode = "side";
+	REQUIRE (kit::AddPart (d, c, { "Stock/tank", "20x04", "", "booster" }, on, &err) == "booster");
+	CHECK (d.FindPart ("booster")->attachAt == "side");
+	CHECK (std::fabs (Dot3 (AxisOf (d, "booster", Vec3{ 0, 0, 1 }), Vec3{ 0, 0, 1 })) > 0.9999);
+	CHECK (Dist3 (NodeAt (d, "booster", "side"), NodeAt (d, "dec", "side")) < 1e-3);
+	CHECK (AttachFindings (d, "booster") == 0);
+	kit::TrackEdits (d, c);
+	CHECK (kit::Edited (d, "parts/booster").empty ()); // (its made node is the kit's, not the author's)
+	// another size: its side node made again for it, still on the decoupler's
+	REQUIRE (kit::SetSize (d, c, "booster", "20x08", &err));
+	CHECK (d.FindPart ("booster")->attachAt == "side");
+	CHECK (std::fabs (Dot3 (AxisOf (d, "booster", Vec3{ 0, 0, 1 }), Vec3{ 0, 0, 1 })) > 0.9999);
+	CHECK (Dist3 (NodeAt (d, "booster", "side"), NodeAt (d, "dec", "side")) < 1e-3);
+	// saved and opened again: the same, no edit tagged
+	vdef::VesselDef s = Reread (d);
+	kit::CopyKitValues (s, c);
+	kit::Rewire (s, c);
+	kit::TrackEdits (s, c);
+	CHECK (kit::Edited (s, "parts/booster").empty ());
+	CHECK (Dist3 (NodeAt (s, "booster", "side"), NodeAt (s, "dec", "side")) < 1e-3);
+	CHECK (AttachFindings (s, "booster") == 0);
+	// a panel on a side node: no side node made (it hangs by its own node, as before)
+	vdef::VesselDef p = SideCore (c);
+	const std::string pid = kit::AddPart (p, c, { "Shapes/tail", "fin", "", "fin" }, on, &err);
+	if (!pid.empty ()) CHECK (p.FindPart (pid)->attachAt != "side");
+}
+
+// [accfixD] fix round 1 (review Minor 1): only a typed length stretches an inside tank's stations - a drawn profile's point
+// dragged or added changes the length without stretching them
+TEST_CASE ("[accfixD] a typed length stretches the tank's stations; a profile point edited does not", "[r19][accfixD]")
+{
+	const json old = shapegen::Starter ("revolution", "ext_tank");
+	REQUIRE (old.value ("profile", std::string ()) == "curve");
+	json oldC;
+	REQUIRE (shapegen::Canonical ("revolution", old, oldC));
+	double r = 0;
+	json typed = oldC;
+	typed["length"] = 38.0;
+	kit::TypedSize ("revolution", oldC, typed, &r);
+	CHECK_THAT (r, WithinAbs (38.0 / 46.95, 1e-6));
+	json pointAdded = oldC;
+	pointAdded["points"].push_back (json::array ({ 0.0, 48.0 }));
+	pointAdded["points"][pointAdded["points"].size () - 2][0] = 0.1;
+	r = 0;
+	kit::TypedSize ("revolution", oldC, pointAdded, &r);
+	CHECK (r == 1.0);
+	// a plain profile's length typed
+	json cone = shapegen::Starter ("revolution", "cone"), coneC;
+	REQUIRE (shapegen::Canonical ("revolution", cone, coneC));
+	json c2 = coneC;
+	c2["length"] = coneC["length"].get<double> () * 2;
+	kit::TypedSize ("revolution", coneC, c2, &r);
+	CHECK_THAT (r, WithinAbs (2.0, 1e-9));
+}

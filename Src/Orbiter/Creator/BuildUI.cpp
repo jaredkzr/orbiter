@@ -275,8 +275,12 @@ namespace {
 		// the categories, in the bin's order
 		std::vector<std::string> cats;
 		for (const kit::Type *t : Sorted ()) if (std::find (cats.begin (), cats.end (), t->category) == cats.end ()) cats.push_back (t->category);
+		{ // [accfixD] fix 1 (the field's middle: the item last drawn is its clear button once it holds text - a click "on the field"
+			// cleared it, and what was typed next went nowhere)
+			const ImVec2 p0 = ImGui::GetCursorScreenPos ();
+			uianchor::Set ("build.search", p0.x + 0.5f * ImGui::GetContentRegionAvail ().x, p0.y + 0.5f * ImGui::GetFrameHeight ());
+		}
 		ui::SearchField ("##bsearch", "Search parts", s.search, sizeof(s.search));
-		uianchor::SetItem ("build.search");
 		(void)cats; // [layout19] (the categories are the strip's icons now: build.cat.<category>)
 		ImGui::Dummy (ImVec2(0, ui::Px (6)));
 		Note ("Drag a part into the view, or click it to hold it, then click a node, a hull or where its ghost shows."); // [impl16] (not only in a tooltip); [r19]
@@ -656,7 +660,7 @@ namespace {
 						if (q && JStr (JObj (Kit (*q), "params"), "hand") == "left") np["hand"] = "left";
 						kit::SetInsetByHand (d, id, false); // [r19] (task 5.2 fix2: a template again: the kit buries its root)
 						if (!kit::SetShape (d, Cat (), id, np, &err)) return false;
-						for (vdef::Part &qq : d.parts) if (qq.id == id && qq.extra.is_object () && qq.extra["kit"].is_object ()) qq.extra["kit"]["starter"] = z;
+						for (vdef::Part &qq : d.parts) if (qq.id == id && qq.extra.is_object () && qq.extra["kit"].is_object ()) qq.extra["kit"]["starter"] = z, qq.extra["kit"].erase ("began"); // [accfixD] fix 1 (a template again: no stale "began")
 						return true;
 					});
 					edited = true;

@@ -209,6 +209,33 @@ namespace {
 		if (e.contains ("structure")) p["structure"] = e["structure"];
 		return p;
 	}
+	// [accfixD] fix 1 a kit part's entry as its part has it: the size's, with the side node made when it was hung by its side
+	// (its kit key's "side")
+	json WithSide (json e, const json &k)
+	{
+		if (e.is_null () || !k.is_object () || !k.value ("side", false) || HasSideNode (e)) return e;
+		json sn = SideNode (e);
+		if (!sn.is_null ()) { if (!e.contains ("nodes")) e["nodes"] = json::array (); e["nodes"].push_back (sn); }
+		return e;
+	}
+	json KitEntry (const Catalogue &cat, const Type &t, const json &k, const std::string &size, const std::string &look) { return WithSide (cat.Entry (t, size, look), k); }
+	// [accfixD] fix 1 a body that may hang by its side on a side node: a body of revolution or a loft; a kit part with stack nodes
+	// both ways along its axis (a tank, a booster's case; not a panel, plate or box)
+	bool SideBody (const Type &t, const json &e)
+	{
+		if (IsShapeType (t)) { const std::string k = ShapeKind (t); return k == "revolution" || k == "loft"; }
+		if (!e.contains ("nodes") || !e["nodes"].is_array ()) return false;
+		bool aft = false, fwd = false;
+		for (const json &n : e["nodes"]) {
+			const std::string kind = Str (n, "kind");
+			if (!kind.empty () && kind != "stack") continue;
+			const Vec3 d = V3 (n.value ("dir", json ()), Vec3{ 0, 0, 1 });
+			if (d[2] < -0.99) aft = true;
+			if (d[2] > 0.99) fwd = true;
+		}
+		return aft && fwd;
+	}
+
 	// those values as the definition writes them (to compare with a part's)
 	json CanonPart (const json &values)
 	{
@@ -462,7 +489,7 @@ namespace {
 			if (k.is_null ()) continue;
 			if (k.contains ("shape")) continue; // [shape-edit] (a shape makes its own elements: its inside tank, below)
 			KitPart kp{ &p, cat.Find (Str (k, "type")), json (), k, vdef::PlacementOf (def, p), Str (k, "look") };
-			if (kp.t) kp.e = cat.Entry (*kp.t, Str (k, "size"), kp.look);
+			if (kp.t) kp.e = KitEntry (cat, *kp.t, k, Str (k, "size"), kp.look);
 			if (!kp.t || kp.e.is_null ()) { D.frozen.insert (p.id); continue; }
 			if (kp.look.empty ()) kp.look = Str (kp.e, "look");
 			kps.push_back (kp);
@@ -1533,7 +1560,7 @@ namespace {
 		if (!t) return fail ("the part type " + Str (k, "type") + " is not installed");
 		if (!t->FindSize (size)) return fail (t->title + " has no size \"" + size + "\"");
 		if (!t->HasLook (look)) return fail (t->title + " has no look \"" + look + "\"");
-		json e = cat.Entry (*t, size, look);
+		json e = KitEntry (cat, *t, k, size, look); // [accfixD] fix 1 (a side node made for it: made again for the size)
 		// its own node on the parent must still be there
 		if (!p->attachAt.empty () && !EntryNode (e, p->attachAt)) return fail ("the size has no node \"" + p->attachAt + "\" to hang from");
 		VesselDef before = def;
@@ -1790,14 +1817,13 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 				json k = Kit (vdef::DataOf (def, *par));
 				if (k.contains ("shape")) return ShapeEntryOf (k); // [shape-edit] (its nodes' kinds)
 				const Type *pt = cat.Find (Str (k, "type"));
-				return pt ? cat.Entry (*pt, Str (k, "size"), Str (k, "look")) : json ();
+				return pt ? KitEntry (cat, *pt, k, Str (k, "size"), Str (k, "look")) : json (); // [accfixD] fix 1
 			} ();
 			if (const json *pnj = pe.is_null () ? nullptr : EntryNode (pe, at.parentNode)) kind = Str (*pnj, "kind");
-			// [accfixD] (M4) a shaped body on a side node (a side decoupler's) with no side node of its own hangs by its side,
-			// parallel to the decoupler's host: a side node made on it (its kit key's "side" gives it again)
-			bool hasSide = false;
-			for (const json &n : e["nodes"]) if (Str (n, "kind") == "side") hasSide = true;
-			if (kind == "side" && !hasSide && IsShapeType (*t)) {
+			// [accfixD] (M4) a body on a side node (a side decoupler's) with no side node of its own hangs by its side, parallel
+			// to the decoupler's host: a side node made on it (its kit key's "side" gives it again). [fix 1] A shaped body of
+			// revolution or loft, or a kit body along its axis (a stock tank); not a panel, plate or box
+			if (kind == "side" && !HasSideNode (e) && SideBody (*t, e)) {
 				json sn = SideNode (e);
 				if (!sn.is_null ()) {
 					e["nodes"].push_back (sn);
@@ -2011,7 +2037,7 @@ int TrackEdits (VesselDef &def, const Catalogue &cat, const VesselDef *before)
 		if (!p || !p->mirrorOf.empty () || !Current (def, cat, *p) || !pj.contains ("kit")) continue;
 		json &k = pj["kit"];
 		const Type *t = cat.Find (Str (k, "type"));
-		json e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
+		json e = KitEntry (cat, *t, k, Str (k, "size"), Str (k, "look"));
 		if (e.is_null ()) continue;
 		json kv = CanonPart (KitValues (e));
 		for (const calc::Value &v : calcs) if (v.path == "parts/" + Str (pj, "id")) kv[v.field] = v.value; // [r19]
@@ -2129,7 +2155,7 @@ bool BackToKit (VesselDef &def, const Catalogue &cat, const std::string &path, c
 		}
 		const Type *t = cat.Find (Str (k, "type"));
 		if (!t) return false;
-		json e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
+		json e = KitEntry (cat, *t, k, Str (k, "size"), Str (k, "look"));
 		if (e.is_null ()) return false;
 		json kv = KitValues (e);
 		std::vector<std::string> ed = StrList (k.value ("edited", json ()));
@@ -2188,7 +2214,7 @@ int CopyKitValues (VesselDef &def, const Catalogue &cat, std::vector<std::string
 		if (!t) { if (notes) notes->push_back ("parts/" + pid + ": the part type " + Str (k, "type") + " is not installed: its values are the ship's own"); continue; }
 		std::string size = Str (k, "size");
 		if (size.empty ()) size = t->sizes.front ().id;
-		json e = cat.Entry (*t, size, Str (k, "look"));
+		json e = KitEntry (cat, *t, k, size, Str (k, "look"));
 		if (e.is_null ()) { if (notes) notes->push_back ("parts/" + pid + ": " + t->title + " has no size \"" + size + "\""); continue; }
 		json v = KitValues (e);
 		bool any = false;
@@ -2209,7 +2235,7 @@ int CopyKitValues (VesselDef &def, const Catalogue &cat, std::vector<std::string
 			json sk = sp ? Kit (vdef::DataOf (def, *sp)) : json ();
 			if (!sk.is_null () && sk.contains ("shape")) { Reseat (def, id, ShapeEntryOf (sk), true); continue; }
 			const Type *t = cat.Find (KitType (def, id, &size, &look));
-			if (t) Reseat (def, id, cat.Entry (*t, size, look), true);
+			if (t) Reseat (def, id, KitEntry (cat, *t, sk, size, look), true);
 		}
 		(void)before;
 	}
@@ -2228,7 +2254,7 @@ std::vector<Newer> NewerKit (const VesselDef &def, const Catalogue &cat)
 		const Type *t = cat.Find (Str (k, "type"));
 		if (!t || (int)Num (k, "version") >= t->version) continue;
 		Newer n{ Str (pj, "id"), t->Key (), (int)Num (k, "version"), t->version, {} };
-		json e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
+		json e = KitEntry (cat, *t, k, Str (k, "size"), Str (k, "look"));
 		if (e.is_null ()) n.fields.push_back ("size");
 		else {
 			json kv = CanonPart (KitValues (e));
@@ -2255,7 +2281,7 @@ int TakeNewer (VesselDef &def, const Catalogue &cat)
 	for (const Newer &x : nw) {
 		json *pj = PartJson (doc, x.part);
 		const Type *t = cat.Find (x.type);
-		json e = cat.Entry (*t, Str ((*pj)["kit"], "size"), Str ((*pj)["kit"], "look"));
+		json e = KitEntry (cat, *t, (*pj)["kit"], Str ((*pj)["kit"], "size"), Str ((*pj)["kit"], "look"));
 		if (e.is_null ()) continue; // (a size the newer kit no longer has: left as it is)
 		TakeValues (*pj, *t, e);
 		done.push_back (x.part);
@@ -2265,7 +2291,8 @@ int TakeNewer (VesselDef &def, const Catalogue &cat)
 	for (const std::string &id : done) {
 		std::string size, look;
 		const Type *t = cat.Find (KitType (def, id, &size, &look));
-		if (t) Reseat (def, id, cat.Entry (*t, size, look));
+		const Part *rp = def.FindPart (id);
+		if (t) Reseat (def, id, KitEntry (cat, *t, rp ? Kit (vdef::DataOf (def, *rp)) : json (), size, look));
 	}
 	// (a parent before its children: the parts are in tree order as the editor makes them)
 	for (const Part &p : before.parts) if (p.parent.empty ()) PlaceChildrenImpl (def, p.id, before);
@@ -2289,7 +2316,7 @@ std::vector<FreeNode> FreeNodes (const VesselDef &def, const Catalogue &cat, boo
 		json k = Kit (d), e;
 		if (!k.is_null () && k.contains ("shape")) e = ShapeEntryOf (k); // [shape-edit] (its nodes' kinds)
 		else if (!k.is_null ())
-			if (const Type *t = cat.Find (Str (k, "type"))) e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
+			if (const Type *t = cat.Find (Str (k, "type"))) e = KitEntry (cat, *t, k, Str (k, "size"), Str (k, "look"));
 		vdef::Node mounted; // [accfixD] (a part on a surface is mounted there by its mount node: not a free one - a main gear
 		// clicked by the nose gear went on the nose gear's mount, upside down)
 		const bool onSurface = !p.parent.empty () && d.attachExtra.contains ("surface") && !e.is_null () && SurfaceNode (e, LoftOnSurface (k), mounted);
@@ -2480,7 +2507,7 @@ std::string RadialShortfall (const VesselDef &def, const Catalogue &cat, const N
 		const Part &src = vdef::DataOf (def, *q);
 		json k = Kit (src), qe;
 		if (!k.is_null () && k.contains ("shape")) qe = ShapeEntryOf (k);
-		else if (!k.is_null ()) if (const Type *qt = cat.Find (Str (k, "type"))) qe = cat.Entry (*qt, Str (k, "size"), Str (k, "look"));
+		else if (!k.is_null ()) if (const Type *qt = cat.Find (Str (k, "type"))) qe = KitEntry (cat, *qt, k, Str (k, "size"), Str (k, "look"));
 		for (const vdef::Node &n : src.nodes) {
 			if (q->attachAt == n.id && !q->parent.empty ()) continue; // (it hangs there)
 			const json *en = qe.is_null () ? nullptr : EntryNode (qe, n.id);
@@ -2789,7 +2816,7 @@ bool MoveOnSurface (VesselDef &def, const Catalogue &cat, const std::string &par
 	json k = Kit (*pp);
 	json e = k.contains ("shape") ? ShapeEntryOf (k) : json ();
 	if (e.is_null () && !k.is_null ())
-		if (const Type *t = cat.Find (Str (k, "type"))) e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
+		if (const Type *t = cat.Find (Str (k, "type"))) e = KitEntry (cat, *t, k, Str (k, "size"), Str (k, "look"));
 	if (e.is_null ()) { ReplaceDef (def, std::move (before)); if (err) *err = "no entry for \"" + part + "\""; return false; }
 	Reseat (def, part, e);
 	PlaceChildrenImpl (def, part, before);
@@ -2907,7 +2934,7 @@ namespace {
 		const Type *t = cat.Find (Str (k, "type"));
 		if (!t) return false;
 		kp = KitPart{ &p, t, json (), k, vdef::PlacementOf (def, p), Str (k, "look") };
-		kp.e = cat.Entry (*t, Str (k, "size"), kp.look);
+		kp.e = KitEntry (cat, *t, k, Str (k, "size"), kp.look);
 		if (kp.e.is_null ()) return false;
 		if (kp.look.empty ()) kp.look = Str (kp.e, "look");
 		return true;
@@ -3130,7 +3157,7 @@ std::vector<std::string> RemoveOnly (VesselDef &def, const Catalogue &cat, const
 		kind = "stack";
 		json k = Kit (d), e;
 		if (!k.is_null () && k.contains ("shape")) e = ShapeEntryOf (k);
-		else if (!k.is_null ()) if (const Type *t = cat.Find (Str (k, "type"))) e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
+		else if (!k.is_null ()) if (const Type *t = cat.Find (Str (k, "type"))) e = KitEntry (cat, *t, k, Str (k, "size"), Str (k, "look"));
 		if (const json *en = e.is_null () ? nullptr : EntryNode (e, n)) { std::string x = Str (*en, "kind"); if (!x.empty ()) kind = x; }
 		return PartNode (d, n);
 	};
