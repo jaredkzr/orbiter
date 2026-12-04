@@ -28822,11 +28822,11 @@
           "stallDeg": 32.0,
           "stallWidthDeg": 6,
           "cd0": 0.0,
-          "cd90": 0.0,
+          "cd90": 1.2,
           "oswald": 0.8,
           "cm0": 0,
           "cmSlope": 0,
-          "cpAft": 0,
+          "cpAft": 0.2587,
           "wave": false
         },
         "generated": "parts"

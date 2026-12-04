@@ -1,0 +1,46 @@
+BEGIN_DESC
+Creator spaceplanes fly home: from orbit, a de-orbit burn, an entry at 40 degrees angle of attack, the glide to the Cape
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>A Creator spaceplane flies home</h1>
+[r19] design 19 acceptance fix group C (B3): the Future promise, runway - orbit - runway.
+The acceptance tester's Delta-glider lookalike (AccDGHome: Tests/Kit/AccDGHome, as the hangar
+saved it - every entry it flew tumbled) and CalibDG, each in turn, damage on: in a 200 km
+orbit whose ground track crosses the Cape, a de-orbit burn, then the entry at the time step
+the tester flew at (1/30 s), held at 40 degrees angle of attack (down to 10 by Mach 1) by a
+simple pitch and bank script - nothing on the rudder, no yaw damping: above Mach 3 the angle
+of attack swings less than 5 degrees either way, and down to Mach 1 no departure (the yaw
+rate under 0.3 rad/s); then the glide to the Shuttle Landing Facility, reached below 1.5 km.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/SpaceplaneEntry
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship ADG
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET ADG
+  MODE Extern
+  POS 2.60 -20.00 30.00
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+ADG:AccDGHome
+  STATUS Landed Earth
+  POS -80.0900 28.0000
+  HEADING 90.00
+END
+CDG:CalibDG
+  STATUS Landed Earth
+  POS -80.0300 28.0000
+  HEADING 90.00
+END
+END_SHIPS

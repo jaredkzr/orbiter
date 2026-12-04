@@ -539,8 +539,9 @@ TEST_CASE ("[r19] CalibShuttle is stable in pitch and yaw", "[r19][calib]")
 // [r19] (task 8.2) the speeds read-out (design 19, 8; partsaero::AirSpeeds, in the figures) against hand-computed values:
 // - CalibDG: at 10 deg every lifting airfoil is below its stall (the flat plate's blend is 1 to 1e-6 there), so its cl is
 //   its lift slope x 10 deg: wings 2 x 56.76 m2 x 2.133, body 62.2608 x 0.7952, nose 5.719 x 2, canopy 0.8795 x 2,
-//   nacelles 2 x 1.6903 x 2: 311.606 /rad x 0.174533 = 54.3855 m2; the curves' peak 142.975 m2 at 27.9 deg (the wings'
-//   stall at 27.64 deg, the blend's peak just after it);
+//   nacelles 2 x 1.6903 x 2: 311.606 /rad x 0.174533 = 54.3855 m2; the curves' peak 143.250 m2 at 27.9 deg (the wings'
+//   stall at 27.64 deg, the blend's peak just after it; [r19] accfix C: 142.975 before the lifting body's post-stall normal
+//   force, cd90 1.2, which adds its share of the blend there);
 // - the stock DG's definition (Vessels/DGDef: table models): the wing's cl at 10 deg 0.494118 x 90 m2 = 44.4706 m2, its
 //   peak 1.0 x 90 m2 at 20 deg;
 // each speed is sqrt (2 m g0 / (1.225 x that)): landing at the empty mass, take-off and stall at the full mass.
@@ -555,11 +556,11 @@ TEST_CASE ("[r19] the speeds read-out: stall, take-off and landing", "[r19][cali
 		REQUIRE (fg.hasSpeeds);
 		partsaero::Speeds sp = partsaero::AirSpeeds (vdef::Resolved (d), fg.full, fg.dry);
 		CHECK_THAT (sp.liftArea, WithinRel (54.3855, 1e-4));
-		CHECK_THAT (sp.liftAreaMax, WithinRel (142.975, 1e-4));
+		CHECK_THAT (sp.liftAreaMax, WithinRel (143.250, 1e-4));
 		CHECK_THAT (sp.aoaMax, WithinAbs (27.9, 0.051));
 		CHECK_THAT (fg.vLanding, WithinRel (speed (fg.dry, 54.3855), 1e-4));
 		CHECK_THAT (fg.vTakeoff, WithinRel (speed (fg.full, 54.3855), 1e-4));
-		CHECK_THAT (fg.vStall, WithinRel (speed (fg.full, 142.975), 1e-4));
+		CHECK_THAT (fg.vStall, WithinRel (speed (fg.full, 143.250), 1e-4));
 		CHECK_THAT (fg.vLanding, WithinAbs (58.9, 0.2)); // (11 800 kg; the sim's in Scenario.CalibLift: 58.0 m/s)
 		CHECK_THAT (fg.vTakeoff, WithinAbs (86.3, 0.2)); // (25 297 kg)
 	}

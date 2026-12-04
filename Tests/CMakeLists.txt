@@ -628,11 +628,12 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.CalibDGFlight PROPERTIES TIMEOUT 900 FIXTURES_REQUIRED CalibShips ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1")
 	# [r19] design 19 acceptance fix group C: the acceptance tester's DG lookalike (Tests/Kit/AccDGHome, as the hangar saved it)
 	# and CalibDG: their control surfaces on at the start, rotating at the Creator's VR read-out (Scenario.SpaceplaneRotate; KitPlane
-	# the Legacy plane beside)
+	# the Legacy plane beside); runway -> orbit -> runway, the entry (Scenario.SpaceplaneEntry)
 	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Kit/AccDGHome/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/AccDGHome/vessel.def COPYONLY)
 	add_test(NAME Kit.BakeAccDGHome COMMAND $<TARGET_FILE:ShapeGenTool> bake ${ORBITER_BINARY_ROOT_DIR}/TestVessels/AccDGHome/vessel.def)
 	set_tests_properties(Kit.BakeAccDGHome PROPERTIES FIXTURES_SETUP AccDGHome)
 	set_tests_properties(Scenario.SpaceplaneRotate PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED "CalibShips;KitPlane;AccDGHome" ENVIRONMENT "ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1")
+	set_tests_properties(Scenario.SpaceplaneEntry PROPERTIES TIMEOUT 900 FIXTURES_REQUIRED "CalibShips;AccDGHome" ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1")
 	# vessel definitions' logic scripts (GenericVesselLogic.cpp): the test
 	# vessel (Tests/VesselLogic, copied to the build tree's TestVessels/), hooks,
 	# state, channels, the sandbox and its limits; the same with full access;

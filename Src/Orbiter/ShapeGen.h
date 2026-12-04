@@ -134,6 +134,7 @@ namespace shapegen {
 		double aspect = 0;                       // span^2 / area (one side; a mirrored pair has twice this)
 		double sweep = 0;                        // [deg] quarter-chord sweep (area-weighted)
 		Vec3 cp{};                               // the quarter chord of the mean chord (the part's frame)
+		Vec3 centroid{};                         // [r19] (accfix C) a lifting body's: its planform area's centroid (the part's frame; z the one read)
 		Vec3 normal{ 0, 1, 0 };                  // its lift direction (the part's frame)
 	};
 
