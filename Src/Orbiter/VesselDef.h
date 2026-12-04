@@ -464,8 +464,13 @@ bool StackHasMember (const VesselDef &def, const std::string &member);
 // [r19] (task 6.4) A stack launch: a ship with stack members (extra.stack.members) whose sequence lifts it off - a
 // step releases the launch stand ({"release": "stand"}), or lights engines before any step drops anything (separate,
 // jettison, or a release of anything but the stand). A Real or Future one (creator's tech::StackLaunch) starts upright
-// on the pad, on the stack's tail, whatever the root's wings or wheels. Read from the parsed steps (VesselDefStack.cpp)
+// on the pad, on the stack's tail, whatever the root's wings or wheels. Read from the parsed steps (VesselDefStack.cpp).
+// [accfixA] The creator's rule (tech::StackLaunch, TechLevel.h) adds decoupler stages, the ship's kind, the player's launch
+// choice and the lift-off thrust's axis; nothing at run time reads either
 bool StackLaunch (const VesselDef &def);
+// [accfixA] The sequence lifts the ship off, StackLaunch's rule on the steps alone: a step releases the launch stand, or
+// lights engines before any step drops anything
+bool LiftsOff (const VesselDef &def);
 bool ParseFile (const std::string &path, VesselDef &def, std::vector<Finding> &findings);
 
 // Check references, ranges and physical sense. Findings carry element paths.

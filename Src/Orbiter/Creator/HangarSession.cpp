@@ -1252,7 +1252,18 @@ bool WriteFlight (const std::string &cls, const vdef::VesselDef &def, Env env, i
 	switch (where) {
 	case 0: o << "  STATUS Landed Earth\n  POS " << HANGAR_LNG << " " << HANGAR_LAT << "\n  HEADING " << HANGAR_HDG << "\n"; break;
 	case 1: o << "  STATUS Landed Earth\n  POS -80.6825040 28.5968040\n  HEADING 330.01\n"; break; // (SLF runway 33, as Mission 1's DG)
-	case 2: o << "  STATUS Landed Earth\n  BASE Cape Canaveral:1\n  HEADING 0\n  STAND " << stand << "\n"; break; // [stages] (the stand)
+	case 2: { // [stages] (the stand)
+		// [accfixA] at pad 1's place, not "BASE": a ship a scenario lands on a base's pad is refuelled there (Orbiter's
+		// "Refuel on pads": the Fly card's fuel was lost, 83 % became 100 %); the stand sets it on its top either way
+		OBJHANDLE e = oapiGetGbodyByName ((char*)"Earth");
+		OBJHANDLE b = e ? oapiGetBaseByName (e, (char*)"Cape Canaveral") : nullptr;
+		double lng, lat;
+		char pos[96];
+		if (b && oapiGetBasePadEquPos (b, 0, &lng, &lat, nullptr)) snprintf (pos, sizeof(pos), "  POS %.7f %.7f\n", lng * DEG, lat * DEG);
+		else snprintf (pos, sizeof(pos), "  BASE Cape Canaveral:1\n"); // (no session: the launcher's page, the tanks full)
+		o << "  STATUS Landed Earth\n" << pos << "  HEADING 0\n  STAND " << stand << "\n";
+		break;
+	}
 	case 3: o << "  STATUS Orbiting Earth\n" << ORBIT_STATE; break;
 	case 4: o << "  STATUS Landed Moon\n  BASE Brighton Beach:1\n  HEADING 0\n"; break;
 	default: o << "  STATUS Landed Earth\n  POS -80.4000000 28.5000000\n  HEADING 90.00\n"; break; // (the Atlantic, 25 km offshore)
@@ -1266,9 +1277,9 @@ int FlyStart () { return Dlg () ? Dlg ()->FlyStart () : -1; } // [r19]
 
 int DefaultFlyStart (const vdef::VesselDef &def)
 {
-	if (tech::StackLaunch (def)) return 2; // [r19] (task 6.4) the launch pad, on the stand (WriteFlight's case 2), upright
-	if (guide::Spaceplane (def)) return 1; // [r19] the runway, Cape Canaveral SLF 33 (WriteFlight's case 1; design 19, 7.6)
-	return 0;
+	// [r19] (task 6.4) a stack launch: the launch pad, on the stand (WriteFlight's case 2), upright; a spaceplane the runway,
+	// Cape Canaveral SLF 33 (case 1; design 19, 7.6); [accfixA] a ship the player launches level the runway too
+	return tech::FlyStartDefault (def);
 }
 
 bool Fly (int where, double fuel)

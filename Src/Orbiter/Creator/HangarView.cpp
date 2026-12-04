@@ -1257,6 +1257,7 @@ DLLEXPORT bool oapiCreatorProbeText (const char *name, char *buf, int len)
 	if (!strcmp (name, "placing:text")) t = build::S().inHand ? build::S().candText : std::string ();
 	else if (!strcmp (name, "selected")) t = stages::GetBench () == stages::BUILD ? build::S().sel : H().sel.id; // [gizmo19]
 	else if (!strcmp (name, "status")) t = H().status; // [B1] the last thing said
+	else if (!strncmp (name, "stat:", 5)) t = StatShown (name + 5); // [accfixA] a figure of the top bar as shown
 	else if (!strcmp (name, "bin_group")) t = build::S().binOpen && build::S().tab == 0 ? build::S().category : std::string (); // [r19] (task 8.1: the bin's group shown; "" all, or not open)
 	else if (!strncmp (name, "ref_file:", 9)) { // [refimg19] a view's reference image's file, as the definition has it
 		const vdef::json *e = refimg::Entries (H().doc.def.extra);

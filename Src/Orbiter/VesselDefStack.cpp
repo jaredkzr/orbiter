@@ -426,27 +426,60 @@ int CheckChannel (const VesselDef &def, const std::string &name, std::string &wh
 
 } // namespace stack
 
+namespace {
+	// [r19] (task 6.4) the steps lift the ship off: a step releases the launch stand, or lights engines before any step
+	// drops anything ([accfixA] apart from the members: LiftsOff)
+	bool StepsLiftOff (const std::vector<stack::Step> &steps)
+	{
+		for (const auto &step : steps) {
+			bool drops = false;
+			for (const auto &e : step.effects) {
+				if (e.op == "release") {
+					for (const auto &t : e.targets) {
+						if (t == "stand") return true; // (let go of the launch stand: it lifts off)
+						drops = true;                  // (an attachment let go: something leaves)
+					}
+				} else if ((e.op == "separate" || e.op == "jettison") && !e.targets.empty ()) drops = true;
+				else if (e.op == "ignite" && !drops) return true; // (lit before anything leaves: its lift-off)
+			}
+			if (drops) return false; // (something dropped first: launched from a carrier, not from the ground)
+		}
+		return false;
+	}
+}
+
+namespace {
+	// [accfixA] the steps' parse, kept by what it reads (extra.sequence and extra.stack): the hangar asks the rule each
+	// frame (its figures, the Fly card) - parsed again only when the steps or the stack change
+	struct LiftMemo { json seq, stack; bool members = false, lifts = false, used = false; };
+	const LiftMemo &Lift (const VesselDef &def)
+	{
+		static thread_local LiftMemo memo[4];
+		static thread_local int next = 0;
+		static const json none;
+		auto at = [&](const char *k) -> const json & { auto it = def.extra.find (k); return it == def.extra.end () ? none : *it; };
+		const json &seq = at ("sequence"), &stk = at ("stack");
+		for (const LiftMemo &m : memo) if (m.used && m.seq == seq && m.stack == stk) return m;
+		LiftMemo &m = memo[next];
+		next = (next + 1) % 4;
+		stack::Stack st;
+		std::vector<stack::Step> steps;
+		stack::Read (def, st, steps);
+		m.seq = seq, m.stack = stk, m.used = true;
+		m.members = !st.members.empty ();
+		m.lifts = StepsLiftOff (steps);
+		return m;
+	}
+}
+
 // [r19] (task 6.4) VesselDef.h: a stack launch, from the steps as the stack runs them (stack::Read's effects)
 bool StackLaunch (const VesselDef &def)
 {
-	stack::Stack st;
-	std::vector<stack::Step> steps;
-	stack::Read (def, st, steps);
-	if (st.members.empty ()) return false;
-	for (const auto &step : steps) {
-		bool drops = false;
-		for (const auto &e : step.effects) {
-			if (e.op == "release") {
-				for (const auto &t : e.targets) {
-					if (t == "stand") return true; // (let go of the launch stand: it lifts off)
-					drops = true;                  // (an attachment let go: something leaves)
-				}
-			} else if ((e.op == "separate" || e.op == "jettison") && !e.targets.empty ()) drops = true;
-			else if (e.op == "ignite" && !drops) return true; // (lit before anything leaves: its lift-off)
-		}
-		if (drops) return false; // (something dropped first: launched from a carrier, not from the ground)
-	}
-	return false;
+	const LiftMemo &m = Lift (def);
+	return m.members && m.lifts;
 }
+
+// [accfixA] VesselDef.h: the sequence lifts the ship off, whatever its stages
+bool LiftsOff (const VesselDef &def) { return Lift (def).lifts; }
 
 } // namespace vdef

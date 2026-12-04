@@ -503,6 +503,11 @@ void HangarDlg::DrawSlimBar ()
 		stats.push_back ({ "Stall/VR/land", fg.hasSpeeds ? Fmt ("%.0f / ", fg.vStall) + (fg.vTakeoff < 0 ? std::string ("never / ") : Fmt ("%.0f / ", fg.vTakeoff)) + Fmt ("%.0f m/s", fg.vLanding) : std::string ("n/a"),
 			fg.hasSpeeds && fg.vTakeoff < 0 ? ui::CAUTION : ui::TEXT }); // [r19] (accfix C, M2: VR never - the elevators cannot raise the nose)
 	stats.push_back ({ "Floats", !h.floatKnown ? "-" : h.floats ? Fmt ("yes, %.2f m", h.floatDepth) : "no", h.floatKnown && !h.floats ? ui::CAUTION : ui::TEXT });
+	{ // [accfixA] (tests: the figures as the bar shows them - StatShown)
+		auto &shown = StatsShown ();
+		shown.clear ();
+		for (const Stat &st : stats) shown[st.label] = st.val;
+	}
 	auto statW = [&](const Stat &st) {
 		ui::PushFont (f.medium, ui::SIZE_SMALL - 1);
 		float w = ImGui::CalcTextSize (st.label.c_str ()).x + ui::Px (6);
@@ -681,6 +686,14 @@ void HangarDlg::DrawChecks ()
 
 // ---- Fly: where the flight starts ------------------------------------------------
 
+// [accfixA] the top bar's figures as last drawn (label -> value), for the tests' probe (creator.stat)
+std::map<std::string, std::string> &StatsShown () { static std::map<std::string, std::string> m; return m; }
+std::string StatShown (const std::string &label)
+{
+	auto it = StatsShown ().find (label);
+	return it == StatsShown ().end () ? std::string () : it->second;
+}
+
 void HangarDlg::DrawFly ()
 {
 	Hangar &h = H();
@@ -707,6 +720,33 @@ void HangarDlg::DrawFly ()
 		if (ui::ListRow ("##st", st[i][0], st[i][1], st[i][2], flyWhere == i)) flyWhere = i, flyPicked = true;
 		uianchor::SetItem ((std::string ("hangar.fly.") + st[i][1]).c_str());
 		ImGui::PopID ();
+	}
+	if (tech::LaunchChoosable (h.doc.def)) { // [accfixA] fix 1: how it launches - the player's choice, the rule's until picked
+		ui::SectionHeader ("Launch");
+		static const char *launchL[2] = { "Upright from the pad", "Level from the runway" };
+		const bool chosen = !tech::LaunchChoice (h.doc.def).empty ();
+		const bool offAxis = tech::UprightLaunch (h.doc.def) && tech::ThrustOffAxis (h.doc.def); // ([accfixA] fix 2: it is not stood up)
+		// (shown: the choice, else what the ship does - its default start agrees: tech::FlyStartDefault)
+		int sel = chosen ? (tech::LaunchChoice (h.doc.def) == "upright" ? 0 : 1) : (tech::StackLaunch (h.doc.def) ? 0 : 1);
+		bool clicked = false;
+		ImGui::BeginDisabled (h.doc.readOnly);
+		ui::Segmented ("##launch", launchL, 2, &sel, &clicked);
+		if (clicked && (!chosen || tech::LaunchChoice (h.doc.def) != (sel == 0 ? "upright" : "level"))) {
+			// ([accfixA] fix 2: a click on the option shown records it too - the player's own choice from then on)
+			tech::SetLaunchChoice (h.doc.def, sel == 0 ? "upright" : "level");
+			Edited (); // (the author's choice: kept by Save)
+			if (!flyPicked) flyWhere = DefaultFlyStart (h.doc.def);
+		}
+		ImGui::EndDisabled ();
+		uianchor::SetItem ("hangar.fly.launch");
+		ImGui::PushTextWrapPos (w - ui::Px (20));
+		if (offAxis) {
+			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::CAUTION));
+			ImGui::TextUnformatted (ICON_LC_TRIANGLE_ALERT "  Its engines don't push along its axis: it is not stood up. Turn the root in Build so they point down the tail.");
+			ImGui::PopStyleColor ();
+		} else ui::TextDim (chosen ? "Your choice, kept with the ship." : sel == 0 ? "From the ship: its stages drop away, and it is no spaceplane."
+			: "From the ship: a spaceplane, or no step that lifts it off a stand yet.");
+		ImGui::PopTextWrapPos ();
 	}
 	if (tech::StackLaunch (h.doc.def) && !(flyWhere == 2 || (flyWhere == 0 && h.env == PAD))) { // [r19] (task 6.4 fix 1)
 		ImGui::PushTextWrapPos (w - ui::Px (20));
@@ -739,6 +779,7 @@ void HangarDlg::DrawFly ()
 	}
 	ui::SectionHeader ("Fuel");
 	ui::Slider ("##fuel", &flyFuel, 0, 100, "%.0f %%");
+	uianchor::SetItem ("hangar.fly.fuel"); // [accfixA] (tests: the fuel a flight starts with)
 	ui::Toggle ("Back to the hangar when the flight ends", &h.backToHangar);
 	ImGui::Dummy (ImVec2(0, ui::Px (6)));
 	float bh = ImGui::GetFrameHeight () * 1.5f;

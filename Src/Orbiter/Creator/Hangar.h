@@ -22,6 +22,7 @@
 #include "Vecmat.h"
 #include "imgui.h"
 #include <ctime>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -169,6 +170,9 @@ namespace creator {
 	/// [r19] The Fly card's start as it is chosen now (as Fly's where; -1 no hangar open): a spaceplane's is the
 	/// runway (1) when the hangar opens (design 19, 7.6)
 	int FlyStart ();
+	/// [accfixA] A figure of the top bar as last drawn, by its label ("Stall/VR/land"; "" not shown)
+	std::string StatShown (const std::string &label);
+	std::map<std::string, std::string> &StatsShown ();
 	/// [r19] (task 6.4 fix 1) The Fly card's default start for the ship as it is now: a stack launch's the launch pad (2,
 	/// tech::StackLaunch), a spaceplane's the runway (1), else here (0). The card takes it each time it opens, until the
 	/// user picks a start

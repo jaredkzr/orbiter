@@ -1,0 +1,110 @@
+# [accfixA] Design 19 acceptance, group A (B1 and the Fly card's fuel): a stack built in the hangar as a player builds
+# one launches upright. The fixture (Tests/Creator/AccStack19) is the acceptance tester's AccShuttle with the hand rotation
+# of its root taken out: an orbiter with wings and a fin, its external tank on a side decoupler, two boosters on mirrored
+# side decouplers on the tank, its sequence "Release from the stand", then the drops. One ship, no stack members: its
+# stages drop through decouplers; saved on its belly, as the tester's was before the rule took it. Opened in the hangar
+# (its base made again by the rule, an unsaved change) on the Ground apron it stands on its tail, nose up (its long axis
+# within 2 deg of the local vertical, the main engines pushing up), settled; so on the Pad. The Fly card starts it on
+# the launch pad; flown with the fuel slider at about half, it stands upright on the launch stand, nose up, with the
+# fuel the card gave (not refuelled by the pad), held 5 s. In between, the steps taken out and written again by the hangar
+# (an edit of the parts) turn its stance with them; its speeds read "n/a" (a rocket); [accfixA] fix 1: the Fly card's launch
+# choice puts it level (belly, runway, speeds) and upright again. Before: it lay on its belly on the stand, 83 % fuel became 100 %.
+timeout 120
+waitfor @hangar.save
+wait 100
+lua v = vessel.get_focusinterface ()
+lua function tilt () local u = v:horizonrot ({ x = 0, y = 0, z = 1 }); return math.deg (math.acos (math.max (-1, math.min (1, u.y)))) end
+lua function thrustoff () local n = v:get_groupthrustercount (THGROUP.MAIN); local s = { x = 0, y = 0, z = 0 }; for i = 0, n - 1 do local th = v:get_groupthruster (THGROUP.MAIN, i); local d = v:get_thrusterdir (th); local f = v:get_thrustermax0 (th); s.x = s.x + d.x * f; s.y = s.y + d.y * f; s.z = s.z + d.z * f end; local h = v:horizonrot (s); local l = math.sqrt (h.x * h.x + h.y * h.y + h.z * h.z); if l == 0 then return 180 end; return math.deg (math.acos (math.max (-1, math.min (1, h.y / l)))) end
+lua check ("the hangar: the ship open", creator.ship_def () ~= nil and v:get_classname () == "AccStack19", v:get_classname ())
+lua check ("a stack launch: the Fly card starts on the pad", creator.fly_start () == 2, tostring (creator.fly_start ()))
+lua check ("its base a ring at its tail", creator.base_upright () == 1, tostring (creator.base_upright ()))
+lua check ("ground: upright, nose up", tilt () < 2, string.format ("its axis %.2f deg off the vertical", tilt ()))
+lua check ("ground: the main engines push up", thrustoff () < 3, string.format ("the main thrust %.2f deg off the vertical", thrustoff ()))
+lua alt0 = v:get_altitude (); oapi.write_log (string.format ("AccStack19: ground: %.3f m, %.3f deg off the vertical, thrust %.3f deg", alt0, tilt (), thrustoff ()))
+wait 100
+lua check ("ground: settled, it stays (2 s)", math.abs (v:get_altitude () - alt0) < 0.05 and tilt () < 2, string.format ("%.3f m moved, %.2f deg", v:get_altitude () - alt0, tilt ()))
+lua check ("a rocket's read-out: no stall, rotation or landing speed", creator.stat ("Stall/VR/land") == "n/a", creator.stat ("Stall/VR/land"))
+
+
+# the player's way: the steps taken out (no stack launch: on its belly), then an edit of the parts - the hangar writes the
+# steps from the decouplers again, and the stance turns with them (before: the base made on its belly read as the author's)
+lua check ("the sequence taken out", creator.test_hook ("seq_off"), "no hook")
+wait 20
+lua check ("no steps: on its belly", creator.base_upright () == 0, tostring (creator.base_upright ()))
+lua check ("an edit of the parts", creator.test_hook ("touch"), "no hook")
+wait 20
+lua check ("the steps written again: on its tail", creator.base_upright () == 1, tostring (creator.base_upright ()))
+
+# [accfixA] fix 1: the launch is the player's to choose on the Fly card ("upright from the pad" | "level from the runway"),
+# the rule's until picked: level puts it on its belly with its speeds read and the runway first; upright stands it again
+click @hangar.fly
+waitfor @hangar.fly.launch
+wait 5
+# (fix 2: a click on the option shown - the rule's "Upright from the pad" - records it as the player's choice)
+lua h0 = creator.def_hash ()
+click "@ui:Upright from the pad"
+wait 10
+lua check ("the option shown, clicked: recorded", creator.def_hash () ~= h0 and creator.base_upright () == 1 and creator.fly_start () == 2, string.format ("hash %s -> %s, upright %s", tostring (h0), tostring (creator.def_hash ()), tostring (creator.base_upright ())))
+lua h1 = creator.def_hash ()
+click "@ui:Upright from the pad"
+wait 10
+lua check ("clicked again: nothing more", creator.def_hash () == h1, "changed")
+click "@ui:Level from the runway"
+wait 20
+lua check ("level: on its belly", creator.base_upright () == 0, tostring (creator.base_upright ()))
+lua check ("level: the runway first", creator.fly_start () == 1, tostring (creator.fly_start ()))
+lua check ("level: its speeds read", creator.stat ("Stall/VR/land") ~= "n/a" and creator.stat ("Stall/VR/land") ~= "", creator.stat ("Stall/VR/land"))
+click "@ui:Upright from the pad"
+wait 20
+lua check ("upright again: on its tail", creator.base_upright () == 1, tostring (creator.base_upright ()))
+lua check ("upright again: the pad first", creator.fly_start () == 2, tostring (creator.fly_start ()))
+click @hangar.fly
+wait 10
+
+# on the pad, on the launch stand
+click "@ui:Pad"
+waitfor @hangar.save
+wait 100
+# (a new session: a new interpreter)
+lua v = vessel.get_focusinterface ()
+lua function tilt () local u = v:horizonrot ({ x = 0, y = 0, z = 1 }); return math.deg (math.acos (math.max (-1, math.min (1, u.y)))) end
+lua check ("pad: upright, nose up", tilt () < 2, string.format ("its axis %.2f deg off the vertical", tilt ()))
+lua alt0 = v:get_altitude (); oapi.write_log (string.format ("AccStack19: pad: %.3f m, %.3f deg off the vertical", alt0, tilt ()))
+wait 100
+lua check ("pad: settled, it stays (2 s)", math.abs (v:get_altitude () - alt0) < 0.05 and tilt () < 2, string.format ("%.3f m moved, %.2f deg", v:get_altitude () - alt0, tilt ()))
+click "@ui:Ground"
+waitfor @hangar.save
+wait 20
+
+# Fly: the launch pad (picked too: the card's start checked above), the fuel slider clicked at its middle (about half)
+click @hangar.fly
+waitfor @hangar.fly.go
+wait 5
+lua check ("the card opens on the pad", creator.fly_start () == 2, tostring (creator.fly_start ()))
+click "@hangar.fly.Launch pad"
+wait 5
+click @hangar.fly.fuel
+wait 5
+click @hangar.fly.go
+wait 150
+# (a new session: a new interpreter)
+lua v = vessel.get_focusinterface ()
+lua function file (p) local f = io.open (p, "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+lua function tilt () local u = v:horizonrot ({ x = 0, y = 0, z = 1 }); return math.deg (math.acos (math.max (-1, math.min (1, u.y)))) end
+lua function thrustoff () local n = v:get_groupthrustercount (THGROUP.MAIN); local s = { x = 0, y = 0, z = 0 }; for i = 0, n - 1 do local th = v:get_groupthruster (THGROUP.MAIN, i); local d = v:get_thrusterdir (th); local f = v:get_thrustermax0 (th); s.x = s.x + d.x * f; s.y = s.y + d.y * f; s.z = s.z + d.z * f end; local h = v:horizonrot (s); local l = math.sqrt (h.x * h.x + h.y * h.y + h.z * h.z); if l == 0 then return 180 end; return math.deg (math.acos (math.max (-1, math.min (1, h.y / l)))) end
+# (the fuel the card wrote: the flight scenario's TANK lines; each tank's level now)
+lua fuel = tonumber (file ("Scenarios/Creator/AccStack19.scn"):match ("TANK main ([%d%.]+)")) or -1
+lua function levels () local s = ""; local worst = 0; for i = 0, v:get_propellantcount () - 1 do local h = v:get_propellanthandle (i); local l = v:get_propellantmass (h) / v:get_propellantmaxmass (h); s = s .. string.format (" %.3f", l); worst = math.max (worst, math.abs (l - fuel)) end; return worst, s end
+lua from = 0; local t = file (os.getenv ("ORBITER_LOG") or "Orbiter.log"); local i = 0; while true do local k = t:find ("Creator: Saved", i + 1, true); if not k then break end; i = k end; from = i
+lua check ("flight", v:get_classname () == "AccStack19", v:get_classname ())
+lua check ("the ship and its stand", vessel.get_count () == 2, string.format ("%d vessels", vessel.get_count ()))
+lua check ("on the launch stand (in this flight)", from > 0 and file (os.getenv ("ORBITER_LOG") or "Orbiter.log"):find ("set on the launch stand", from + 1, true) ~= nil, "not set on a stand after the Fly")
+lua check ("on the stand: upright, nose up", tilt () < 2, string.format ("its axis %.2f deg off the vertical", tilt ()))
+lua check ("on the stand: the main engines push up", thrustoff () < 3, string.format ("the main thrust %.2f deg off the vertical", thrustoff ()))
+lua check ("the card's fuel: about half", fuel > 0.2 and fuel < 0.8, string.format ("TANK main %s", tostring (fuel)))
+lua local w, s = levels (); check ("the tanks as the card filled them (not refuelled on the pad)", w < 0.002, string.format ("card %.3f, tanks%s", fuel, s))
+lua alt0 = v:get_altitude (); oapi.write_log (string.format ("AccStack19: on the stand: %.3f m, %.3f deg off the vertical, thrust %.3f deg, fuel %.3f", alt0, tilt (), thrustoff (), fuel))
+wait 250
+lua check ("held 5 s", math.abs (v:get_altitude () - alt0) < 0.05 and tilt () < 2, string.format ("%.3f m moved, %.2f deg", v:get_altitude () - alt0, tilt ()))
+lua local w, s = levels (); check ("still the card's fuel", w < 0.002, string.format ("card %.3f, tanks%s", fuel, s))
+exit

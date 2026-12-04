@@ -1031,6 +1031,41 @@ namespace {
 					double r = 0;
 					for (const auto &q : pts) if (q.first[2] < zlo + 0.01) r = std::max (r, std::hypot (q.first[0] - cx, q.first[1] - cy));
 					r = std::max (r, 0.1);
+					// [accfixA] a stack launch whose stages hang on decouplers stands on its whole tail when its lowest ring
+					// alone would not hold it up - the empty ship's centre of gravity off the ring's middle half (the tester's
+					// orbiter's engine 2.8 m below the tank's and boosters' ends: a ring of 0.2 m under the engine, and the
+					// stack fell over on the stand). Then the ring is round the centre of gravity, out to the lowest points of
+					// each part reaching within a band of the lowest (the tank's and boosters' ends), let down to that level
+					if (tech::StackLaunch (def) && tech::DecouplerStages (def)) {
+						double M = 0;
+						Vec3 cg{};
+						for (const Part &p : def.parts) {
+							const Part &d = vdef::DataOf (def, p);
+							cg = Add (cg, Mul (vdef::PlacementOf (def, p).Apply (d.cg ? *d.cg : Vec3{ 0, 0, 0 }), d.mass));
+							M += d.mass;
+						}
+						if (M > 0) cg = Mul (cg, 1.0 / M);
+						if (M > 0 && std::hypot (cg[0] - cx, cg[1] - cy) > 0.5 * r) {
+							double zhi = zlo;
+							std::map<std::string, double> lowest; // (each part's lowest level)
+							for (const auto &q : pts) {
+								zhi = std::max (zhi, q.first[2]);
+								auto it = lowest.find (q.second);
+								if (it == lowest.end ()) lowest[q.second] = q.first[2];
+								else it->second = std::min (it->second, q.first[2]);
+							}
+							const double band = std::max (1.0, 0.15 * (zhi - zlo));
+							double rr = 0;
+							std::vector<std::string> fr;
+							for (const auto &q : pts) {
+								const double lo = lowest[q.second];
+								if (lo > zlo + band || q.first[2] > lo + 0.01) continue;
+								rr = std::max (rr, std::hypot (q.first[0] - cg[0], q.first[1] - cg[1]));
+								if (!Has (fr, q.second)) fr.push_back (q.second);
+							}
+							if (rr > 0.1) cx = cg[0], cy = cg[1], r = rr, from = fr;
+						}
+					}
 					json bp = json::array ();
 					for (double az : { 90.0, 330.0, 210.0 }) {
 						double a = az * 3.14159265358979323846 / 180.0;
@@ -1899,6 +1934,29 @@ namespace {
 }
 
 int TrackEdits (VesselDef &def, const Catalogue &cat) { return TrackEdits (def, cat, nullptr); }
+
+bool StanceAfterSteps (VesselDef &def, const Catalogue &cat, const VesselDef &before)
+{
+	if (tech::StackLaunch (def) == tech::StackLaunch (before)) return false;
+	TrackEdits (def, cat, &before); // (the stance changed against before: rewired, the base made again)
+	return true;
+}
+
+bool Restance (VesselDef &def, const Catalogue &cat)
+{
+	if (!tech::StackLaunch (def)) return false; // ([accfixA] fix 1: not when its main engines push across its axis either)
+	auto base = std::find_if (def.gear.sets.begin (), def.gear.sets.end (), [](const vdef::TouchdownSet &s) { return s.id == "base"; });
+	if (base == def.gear.sets.end () || !base->extra.contains ("from")) return false; // (none, or not the kit's)
+	// (as the rule stands it: first, a ring across the axis at the tail - one z)
+	bool ring = base == def.gear.sets.begin () && base->points.size () >= 3;
+	for (const auto &q : base->points) ring = ring && std::fabs (q.pos[2] - base->points[0].pos[2]) < 1e-6;
+	if (ring || !StrList (base->extra.value ("edited", json ())).empty ()) return false; // (the author's own, any field of it: kept)
+	VesselDef was = def;
+	def.gear.sets.erase (base);
+	RewireImpl (def, cat, nullptr); // (the kit's base made again: on its tail, the first set)
+	if (vdef::Write (def) == vdef::Write (was)) return false;
+	return true;
+}
 
 int TrackEdits (VesselDef &def, const Catalogue &cat, const VesselDef *before)
 {
