@@ -1433,13 +1433,13 @@ namespace {
 			// its rotation as it was on the parent
 			Mat3 R = MM (P.rot, MM (Tr (Pb.rot), RotOf (*cb)));
 			Vec3 pos;
-			const vdef::Node *pn = PartNode (*pp, c->attachNode), *cn = PartNode (*c, c->attachAt);
+			const vdef::Node *pn = PartNode (vdef::DataOf (def, *pp), c->attachNode), *cn = PartNode (*c, c->attachAt); // [accfixD] (a twin's: its source's)
 			if (pn && cn) {
 				// [gizmo19] a part moved off its node by hand (the gizmo) keeps that offset (in its parent's frame)
 				Vec3 off{ 0, 0, 0 };
 				// (only where it hung the same way before: re-linked parts - RemoveOnly, Reroot - are seated afresh)
 				bool same = cb->parent == id && cb->attachNode == c->attachNode && cb->attachAt == c->attachAt;
-				const vdef::Node *pnb = same ? PartNode (*pb, cb->attachNode) : nullptr, *cnb = same ? PartNode (*cb, cb->attachAt) : nullptr;
+				const vdef::Node *pnb = same ? PartNode (vdef::DataOf (before, *pb), cb->attachNode) : nullptr, *cnb = same ? PartNode (*cb, cb->attachAt) : nullptr;
 				if (pnb && cnb) {
 					Mat3 Rb = RotOf (*cb);
 					Vec3 posb;
@@ -1458,7 +1458,9 @@ namespace {
 
 	// a part seated again on its parent (its own nodes changed): its rotation kept (fresh: from the
 	// node or surface, for a part that gave no place)
-	void Reseat (VesselDef &def, const std::string &id, const json &entry, bool fresh = false)
+	// [accfixD] (before: the ship before its nodes changed - a part moved off its node by hand keeps that offset, as
+	// PlaceChildren keeps it: M6, a tank's typed length resized it where it was instead of moving it)
+	void Reseat (VesselDef &def, const std::string &id, const json &entry, bool fresh = false, const VesselDef *before = nullptr)
 	{
 		Part *p = FindPartMut (def, id);
 		if (!p || p->parent.empty ()) return;
@@ -1468,9 +1470,23 @@ namespace {
 		Mat3 R = RotOf (*p);
 		Vec3 pos;
 		if (!p->attachNode.empty () && !p->attachAt.empty ()) {
-			const vdef::Node *pn = PartNode (*par, p->attachNode), *cn = PartNode (*p, p->attachAt);
+			const vdef::Node *pn = PartNode (vdef::DataOf (def, *par), p->attachNode), *cn = PartNode (*p, p->attachAt); // [accfixD] (a twin's: its source's)
 			if (!pn || !cn) return;
+			Vec3 off{ 0, 0, 0 };
+			const Part *pb = before && !fresh ? before->FindPart (id) : nullptr;
+			const Part *parb = pb ? before->FindPart (pb->parent) : nullptr;
+			if (parb && pb->parent == p->parent && pb->attachNode == p->attachNode && pb->attachAt == p->attachAt) {
+				const vdef::Node *pnb = PartNode (vdef::DataOf (*before, *parb), pb->attachNode), *cnb = PartNode (*pb, pb->attachAt);
+				if (pnb && cnb) {
+					Mat3 Rb = RotOf (*pb);
+					Vec3 posb;
+					SeatOnNode (vdef::PlacementOf (*before, *parb), *pnb, *cnb, &Rb, 0, posb, Rb);
+					const Vec3 o = Sub (pb->pos, posb);
+					if (Len (o) > 1e-4) off = o;
+				}
+			}
 			SeatOnNode (P, *pn, *cn, fresh ? nullptr : &R, 0, pos, R);
+			for (int i = 0; i < 3; i++) pos[i] += off[i];
 		} else if (p->attachExtra.contains ("surface")) {
 			const json &s = p->attachExtra["surface"];
 			vdef::Node m;
@@ -1525,7 +1541,7 @@ namespace {
 		json *pj = PartJson (doc, part);
 		TakeValues (*pj, *t, e);
 		if (!FromDoc (doc, def)) return fail ("the definition could not be read back");
-		Reseat (def, part, e);
+		Reseat (def, part, e, false, &before); // [accfixD] (moved off its node by hand: kept so)
 		PlaceChildrenImpl (def, part, before);
 		RewireImpl (def, cat, &before);
 		Rebury (def, cat, part); // [r19] (task 5.2: the roots on it)
@@ -1755,7 +1771,7 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 		break;
 	case Attach::NODE: {
 		if (!par) return fail ("no part \"" + at.parent + "\" to attach to");
-		const vdef::Node *pn = PartNode (*par, at.parentNode);
+		const vdef::Node *pn = PartNode (vdef::DataOf (def, *par), at.parentNode); // [accfixD] (M5: a mirror twin's nodes are its source's)
 		if (!pn) return fail ("\"" + at.parent + "\" has no node \"" + at.parentNode + "\"");
 		{ // [flights] a node holds one part, or a hollow part and the part inside it
 			std::vector<const Part *> occ;
@@ -1777,6 +1793,20 @@ std::string AddPart (VesselDef &def, const Catalogue &cat, const NewPart &np, co
 				return pt ? cat.Entry (*pt, Str (k, "size"), Str (k, "look")) : json ();
 			} ();
 			if (const json *pnj = pe.is_null () ? nullptr : EntryNode (pe, at.parentNode)) kind = Str (*pnj, "kind");
+			// [accfixD] (M4) a shaped body on a side node (a side decoupler's) with no side node of its own hangs by its side,
+			// parallel to the decoupler's host: a side node made on it (its kit key's "side" gives it again)
+			bool hasSide = false;
+			for (const json &n : e["nodes"]) if (Str (n, "kind") == "side") hasSide = true;
+			if (kind == "side" && !hasSide && IsShapeType (*t)) {
+				json sn = SideNode (e);
+				if (!sn.is_null ()) {
+					e["nodes"].push_back (sn);
+					json y = json::object ();
+					for (const char *k : { "id", "pos", "dir", "up", "size" }) y[k] = sn[k];
+					pj["nodes"].push_back (y);
+					pj["kit"]["side"] = true;
+				}
+			}
 			double best = 2;
 			for (int pass = 0; pass < 2 && !cn; pass++)
 				for (const json &n : e["nodes"]) {
@@ -2260,8 +2290,12 @@ std::vector<FreeNode> FreeNodes (const VesselDef &def, const Catalogue &cat, boo
 		if (!k.is_null () && k.contains ("shape")) e = ShapeEntryOf (k); // [shape-edit] (its nodes' kinds)
 		else if (!k.is_null ())
 			if (const Type *t = cat.Find (Str (k, "type"))) e = cat.Entry (*t, Str (k, "size"), Str (k, "look"));
+		vdef::Node mounted; // [accfixD] (a part on a surface is mounted there by its mount node: not a free one - a main gear
+		// clicked by the nose gear went on the nose gear's mount, upside down)
+		const bool onSurface = !p.parent.empty () && d.attachExtra.contains ("surface") && !e.is_null () && SurfaceNode (e, LoftOnSurface (k), mounted);
 		for (const vdef::Node &n : d.nodes) {
 			if (p.attachAt == n.id && !p.parent.empty ()) continue; // (it hangs from its parent there)
+			if (onSurface && n.id == mounted.id) continue;
 			int taken = 0;
 			const Part *occ = nullptr;
 			for (const Part &c : def.parts) if (c.parent == p.id && c.attachNode == n.id) { taken++; occ = &c; }
@@ -2712,6 +2746,36 @@ std::string PartAt (const VesselDef &def, const Vec3 &w)
 	return best;
 }
 
+bool Natural (const VesselDef &def, const Catalogue &cat, const NewPart &np, Attach &at) // [accfixD] (M4)
+{
+	if (at.mode != Attach::SURFACE) return false;
+	const Part *hp = def.FindPart (at.parent);
+	const Type *t = cat.Find (np.type);
+	if (!hp || !t || t->sizes.empty ()) return false;
+	const Placement pl = vdef::PlacementOf (def, *hp);
+	const Vec3 n = Unit (at.normal);
+	// wheel gear on the ground side: plumb (its strut down in the ship, its wheels along it)
+	const json mk = t->data.value ("makes", json ());
+	if (mk.is_object () && mk.contains ("touchdown") && mk["touchdown"].is_object () && mk["touchdown"].value ("wheel", false)) {
+		if (pl.ApplyDir (n)[1] > -0.25) return false; // (on a side or on top: no ground side there)
+		const Vec3 down = Unit (pl.UnapplyDir (Vec3{ 0, -1, 0 }));
+		if (Len (Sub (down, n)) < 1e-9) return false;
+		at.normal = down;
+		return true;
+	}
+	// a part with a side node (a side decoupler): square to its host's axis (the host's z)
+	const json e = cat.Entry (*t, np.size.empty () ? t->sizes.front ().id : np.size, np.look);
+	bool side = false;
+	if (e.contains ("nodes") && e["nodes"].is_array ())
+		for (const json &nd : e["nodes"]) if (nd.is_object () && Str (nd, "kind") == "side") side = true;
+	if (!side || !SurfaceMounted (*t, e)) return false;
+	const Vec3 r{ n[0], n[1], 0 };
+	if (Len (r) < 0.3) return false; // (an end face: no side to stand on)
+	if (Len (Sub (Unit (r), n)) < 1e-9) return false;
+	at.normal = Unit (r);
+	return true;
+}
+
 // =======================================================================
 // [shape-edit] a part moved on its parent's surface (Balance it for me slides wings)
 
@@ -2759,7 +2823,7 @@ bool SetShape (VesselDef &def, const Catalogue &cat, const std::string &part, co
 }
 
 namespace {
-bool SetShapeImpl (VesselDef &def, const Catalogue &cat, const std::string &part, const json &params, std::string *err, bool keepStarter)
+bool SetShapeImpl (VesselDef &def, const Catalogue &cat, const std::string &part, const json &params0, std::string *err, bool keepStarter)
 {
 	auto fail = [&](const std::string &s) { if (err) *err = s; return false; };
 	const Part *p = def.FindPart (part);
@@ -2769,6 +2833,8 @@ bool SetShapeImpl (VesselDef &def, const Catalogue &cat, const std::string &part
 	if (!k.contains ("shape")) return fail ("\"" + part + "\" is not a shape");
 	if (k.contains ("petal") && (int)Num (k, "petal") != 0) return fail ("change the fairing's first petal");
 	std::string kind = Str (k, "shape");
+	double lengthRatio = 1;
+	const json params = TypedSize (kind, k.value ("params", json::object ()), params0, &lengthRatio); // [accfixD] (M6: a drawn profile's typed length)
 	if (params.is_object () && params.contains ("solid") && k.contains ("inside")) // [r19] (task 6.1)
 		return fail ("\"" + part + "\" holds a tank: a shape holds a solid motor or a tank, not both (remove its tank first)");
 	json nk0 = k;
@@ -2810,10 +2876,17 @@ bool SetShapeImpl (VesselDef &def, const Catalogue &cat, const std::string &part
 	json nk = (*pj)["kit"];
 	nk["params"] = e["params"];
 	nk.erase ("petal");
-	if (!keepStarter) nk.erase ("starter"); // [shape-edit] (edited: no longer a starter as it was; [r19] a buried root: still it)
+	if (!keepStarter && nk.contains ("starter")) { // [shape-edit] (edited: no longer a starter as it was; [r19] a buried root: still it)
+		nk["began"] = nk["starter"]; // [accfixD] (M6: what it began as: its "Start again from" stays its set)
+		nk.erase ("starter");
+	}
+	if (std::fabs (lengthRatio - 1) > 1e-9 && nk.contains ("inside") && nk["inside"].is_object () && nk["inside"].contains ("tank") && nk["inside"]["tank"].is_object ()) {
+		json &tk = nk["inside"]["tank"]; // [accfixD] (M6: its tank's stations with its length: the fuel follows)
+		for (const char *f : { "from", "to" }) if (tk.contains (f) && tk[f].is_number ()) tk[f] = std::round (tk[f].get<double> () * lengthRatio * 1e4) / 1e4;
+	}
 	(*pj)["kit"] = nk;
 	if (!FromDoc (doc, def)) { ReplaceDef (def, std::move (before)); return fail ("the definition could not be read back"); }
-	Reseat (def, part, e);
+	Reseat (def, part, e, false, &before); // [accfixD] (M6: about its attach node, where it was put)
 	PlaceChildrenImpl (def, part, before);
 	if (!AddPetals (def, part, e)) { ReplaceDef (def, std::move (before)); return fail ("the fairing's petals could not be made"); }
 	RewireImpl (def, cat, &before);

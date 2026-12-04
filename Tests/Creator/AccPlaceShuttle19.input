@@ -1,0 +1,184 @@
+# [accfixD] Design 19 acceptance, group D (M4, M5, M6): the tester's Shuttle-like stack placements replayed (out/playtest/
+# acc19-notes/actions-obj3.log): a new rocket on the pad, the Shuttle orbiter body, then in the side view
+# - the single fin clicked on the top's edge (the tester's 790,452): before, on the shoulder at x 1.5 m rolled 60 deg; now on
+#   the centre plane, upright (the surface's normal there);
+# - a side decoupler, Single, clicked on the belly's edge: before, on the belly's curve 43 deg round; now under it on the centre
+#   plane, square to the body's axis;
+# - the external tank on its side node: before, it stood out across the orbiter (rot 89.8, 43.3) by its end; now it hangs by its
+#   side, parallel to the orbiter;
+# - in the front view a decoupler pair with Mirror on the tank's side, then a solid booster with Mirror on the mirrored
+#   decoupler's side node: before, "Not placed: 'decoupler2_m' has no node 'side'"; now the pair, parallel;
+# - the tank's length typed in Shape mode (38 m): before, it moved instead (the drawn profile ignored the length) and its
+#   "Start again from" became the nose cones'; now it is 38 m long about its attach node and its set is the tank's.
+timeout 60
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.rocket
+click @creator.new.rocket
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text AccPlaceShuttle19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+
+waitfor @build.tab.parts
+wait 60
+lua function axis (id, a) local u = creator.part_axis (id, a); return u and string.format ("(%.3f %.3f %.3f)", u.x, u.y, u.z) or "none" end
+lua function along (id, a, c, e) local u = creator.part_axis (id, a); return u and math.abs (math.abs (u[c]) - 1) < e end
+lua function px (id) local p = creator.part_pos (id); return p and p.x or 99 end
+
+# the Shuttle orbiter body: the root
+click @build.cat.Airframe
+wait 10
+click @build.tile.Shapes/fuselage
+wait 10
+click @build.hand.size.orbiter_body
+wait 5
+click @build.drop
+wait 90
+lua check ("the orbiter body placed", creator.part_count () == 1, string.format ("%d parts", creator.part_count ()))
+# (the default view, Upright, as the tester's: the side view sees the orbiter standing, its top's edge on the left)
+click @viewcube.side
+wait 60
+
+# the single fin on the top's edge
+click @build.cat.Airframe
+wait 10
+click @build.search
+wait 3
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Tail
+wait 10
+click @build.tile.Shapes/tail
+wait 10
+click @build.hand.size.fin
+wait 5
+click @build.sym.Single
+wait 5
+move @build.part.fuselage.top->@build.part.fuselage*0.08
+wait 30
+lua check ("the fin goes on the surface", creator.cand_mode () == "surface", creator.cand_mode () .. ": " .. creator.cand_text ())
+click @build.part.fuselage.top->@build.part.fuselage*0.08
+wait 60
+lua check ("the fin placed", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
+lua check ("the fin on the centre plane", math.abs (px ("tail")) < 0.02, string.format ("x %.3f", px ("tail")))
+lua check ("the fin upright", along ("tail", "n", "y", 1e-6), axis ("tail", "n"))
+
+# a side decoupler, Single, on the belly's edge
+# the side view in the ship's axes (the orbiter side on, level, as the tester's was), the orbiter selected (the view frames it):
+# the belly's edge
+click @build.tab.assembly
+wait 5
+click @build.tree.fuselage
+wait 10
+click @hangar.view.axes
+wait 10
+click @viewcube.side
+wait 60
+click @build.tab.parts
+wait 5
+click @build.cat.Structure
+wait 10
+click @build.search
+wait 3
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Side
+wait 10
+click @build.tile.Stock/decoupler_side
+wait 10
+click @build.sym.Single
+wait 5
+click @build.part.fuselage.bottom+0,-4
+wait 60
+lua check ("the decoupler placed", creator.part_count () == 3, string.format ("%d parts", creator.part_count ()))
+lua check ("the decoupler on the centre plane", math.abs (px ("decoupler")) < 0.02, string.format ("x %.3f", px ("decoupler")))
+lua check ("the decoupler square to the body", along ("decoupler", "z", "z", 1e-4), axis ("decoupler", "z"))
+
+# the external tank on its side node: by its side, parallel
+click @build.cat.Airframe
+wait 10
+click @build.search
+wait 3
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text External
+wait 10
+click @build.tile.Shapes/et
+wait 10
+click @build.node.decoupler.side
+wait 90
+lua check ("the tank placed", creator.part_count () == 4, string.format ("%d parts", creator.part_count ()))
+lua check ("the tank parallel to the orbiter", along ("et", "z", "z", 1e-4), axis ("et", "z"))
+lua check ("the tank under the orbiter", creator.part_pos ("et").y < creator.part_pos ("decoupler").y - 3, string.format ("tank y %.2f, decoupler y %.2f", creator.part_pos ("et").y, creator.part_pos ("decoupler").y))
+lua check ("the tank on the centre plane", math.abs (px ("et")) < 0.02, string.format ("x %.3f", px ("et")))
+
+# in the front view, a decoupler pair with Mirror on the tank's side
+click @viewcube.front
+wait 60
+click @build.cat.Structure
+wait 10
+click @build.search
+wait 3
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Side
+wait 10
+click @build.tile.Stock/decoupler_side
+wait 10
+click @build.sym.Mirror
+wait 5
+click @build.part.et.right+-4,0
+wait 60
+lua check ("the decoupler pair placed", creator.part_count () == 6, string.format ("%d parts", creator.part_count ()))
+lua check ("square to the tank", along ("decoupler2", "z", "z", 1e-4), axis ("decoupler2", "z"))
+
+# a solid booster with Mirror on the mirrored decoupler's side node
+click @build.cat.Airframe
+wait 10
+click @build.search
+wait 3
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Solid
+wait 10
+click @build.tile.Shapes/srb
+wait 10
+click @build.sym.Mirror
+wait 5
+click @build.node.decoupler2_m.side
+wait 90
+lua check ("the booster pair placed on the mirrored decoupler", creator.part_count () == 8, string.format ("%d parts; %s", creator.part_count (), creator.status ()))
+lua check ("the boosters parallel", along ("srb", "z", "z", 1e-4), axis ("srb", "z"))
+
+# the tank's length typed in Shape mode (a plain click on the field)
+click @build.tab.assembly
+wait 5
+click @build.tree.et
+wait 10
+click @hangar.mode.shape
+wait 40
+lua z0 = creator.part_pos ("et").z
+click @shape.field.length
+wait 5
+text 38
+wait 2
+key Return
+wait 40
+lua check ("the tank 38 m long", math.abs ((creator.part_param ("et", "/length") or 0) - 38) < 0.01, tostring (creator.part_param ("et", "/length")))
+click @shape.done
+wait 40
+lua check ("its set to start again from: the tank's", creator.anchor ("build.size.ext_tank") and not creator.anchor ("build.size.cone"), "ext_tank " .. tostring (creator.anchor ("build.size.ext_tank")) .. ", cone " .. tostring (creator.anchor ("build.size.cone")))
+lua local z1 = creator.part_pos ("et").z; check ("resized about its attach node (its middle held: its aft end moved 4.5 m forward)", math.abs ((z1 - z0) - (46.95 - 38) / 2) < 0.05, string.format ("z %.3f -> %.3f", z0, z1))
+exit

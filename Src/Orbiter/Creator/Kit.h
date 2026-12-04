@@ -221,6 +221,12 @@ namespace kit {
 	bool MirrorsByDefault (const Type &t, double x);
 	/// The part whose hulls are nearest a design-frame point ("" none)
 	std::string PartAt (const vdef::VesselDef &def, const Vec3 &p);
+	/// [accfixD] A part placed on a surface takes the way it is made to stand there (design 19 acceptance, M4): wheel gear
+	/// (its type makes a wheel) on a surface facing the ground side (down in the ship, more than 15 deg) hangs plumb, its
+	/// wheels rolling along the ship; a part with a side node (a side decoupler) stands square to its host's axis, so it and
+	/// the stage on it stay parallel to the host. Anything else (a fin: up or out along the surface's normal) as the surface
+	/// is. at.normal (the host's frame) changed; false: as it was (not a surface place, or nothing to change)
+	bool Natural (const vdef::VesselDef &def, const Catalogue &cat, const NewPart &np, Attach &at);
 
 	// ---- edited fields -----------------------------------------------------
 
@@ -290,6 +296,18 @@ namespace kit {
 	/// [r19] The shape type a part made from a starter offers to start again from: the Airframe type whose sizes hold
 	/// the starter (a template: its part's other templates), else the primitive's "Shapes" type (null: not installed)
 	const Type *StarterType (const Catalogue &cat, const std::string &kind, const std::string &starter);
+	/// [accfixD] The starter a shape part began as (its kit key's "starter"; once its shape is edited, "began": the one it was
+	/// before): what StarterType offers to start again from (M6: an edited tank's set stays the tank's). "" none
+	std::string BeganAs (const json &kitKey);
+	/// [accfixD] A side node for a shaped body hung on a side node (a side decoupler's) that has none of its own: on its skin
+	/// at the middle of its length, under it (-y), along its axis (M4: the stage stays parallel to the decoupler's host). Its
+	/// kit key's "side" makes ShapeEntryOf give it again. Null: no hulls
+	json SideNode (const json &entry);
+	/// [accfixD] A shape's parameters as typed in the Shape panel against its old ones (M6): a body of revolution drawn as a
+	/// profile ("curve": its points carry its size) whose typed length or base diameter differs from its points' has its
+	/// points scaled to it (its length along the axis, its radii); lengthRatio: the body's new length over its old one (1:
+	/// not a body of revolution, or unchanged). Other shapes and other edits: params as given
+	json TypedSize (const std::string &kind, const json &oldParams, const json &params, double *lengthRatio = nullptr);
 	/// A part made by a shape generator (its kit key names a shape)
 	bool IsShapePart (const vdef::VesselDef &def, const std::string &part);
 	/// [4.4] A fairing petal's first petal (the part shaped; the part itself for a first): "" not a petal

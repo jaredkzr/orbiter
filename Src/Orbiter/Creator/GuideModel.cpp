@@ -69,7 +69,7 @@ namespace {
 			if (shape == "panel") {
 				// what the panel began as (its starter): the Airframe type holding it (tail, canard, wing), or the plain
 				// "Shapes" panel's own starters ("tail", "canard"); anything else is a wing
-				const std::string starter = k.value ("starter", std::string ());
+				const std::string starter = kit::BeganAs (k); // [accfixD] (a tail edited in Shape mode is still a tail)
 				const kit::Type *t = cat ? kit::StarterType (*cat, "panel", starter) : nullptr;
 				const std::string role = t && t->category == "Airframe" ? t->id : starter;
 				if (role == "tail") v.tail = true;

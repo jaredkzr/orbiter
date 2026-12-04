@@ -99,6 +99,13 @@ void HangarDlg::Display ()
 	Hangar &h = H();
 	build::ApplyLook (); // [gizmo19] (hidden parts, X-ray: Build's, on the live ship; taken off for the picture and elsewhere)
 	if (h.hideUi) return; // (the picture's frame)
+	// [accfixD] a plain click on a number field takes typing (the whole number selected); a drag still drags. The tester typed
+	// a field only after a double-click (M4). The hangar's own: put back for the rest of Orbiter when its panels are drawn
+	struct ClickToType {
+		bool was = ImGui::GetIO ().ConfigDragClickToInputText;
+		ClickToType () { ImGui::GetIO ().ConfigDragClickToInputText = true; }
+		~ClickToType () { ImGui::GetIO ().ConfigDragClickToInputText = was; }
+	} clickToType;
 	// [impl17] a frame of panels: what an edit replaces (the checks, the stages' model, a whole
 	// definition) waits for its end or is kept to it - each panel holds references while it draws
 	BeginFrame ();

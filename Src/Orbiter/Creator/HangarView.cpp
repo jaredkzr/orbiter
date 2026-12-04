@@ -1118,7 +1118,32 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		*value = vdef::PlacementOf (H().doc.def, *p).pos[rest[k + 1] - 'x'];
 		return true;
 	}
+	if (!strncmp (name, "part_axis:", 10)) { // [accfixD] a part's own axis x|y|z (n: the surface's normal where it is attached), in the
+		// design frame, component x|y|z: part_axis:<id>:<a>:<c>
+		std::string rest = name + 10;
+		size_t k = rest.rfind (':');
+		if (k == std::string::npos || k < 2 || k + 2 != rest.size () || rest[k - 2] != ':') return false;
+		const char a = rest[k - 1], c = rest[k + 1];
+		const vdef::VesselDef &d = H().doc.def;
+		const vdef::Part *p = d.FindPart (rest.substr (0, k - 2));
+		if (!p || c < 'x' || c > 'z') return false;
+		vdef::Vec3 w{ 0, 0, 0 };
+		if (a == 'n') { // (not a mirror twin's)
+			const vdef::Part *par = d.FindPart (p->parent);
+			if (!par || !p->mirrorOf.empty () || !p->attachExtra.contains ("surface")) return false;
+			const vdef::json &n = p->attachExtra["surface"]["normal"];
+			w = vdef::PlacementOf (d, *par).ApplyDir (vdef::Vec3{ n[0].get<double> (), n[1].get<double> (), n[2].get<double> () });
+		} else if (a >= 'x' && a <= 'z') {
+			vdef::Vec3 e{ 0, 0, 0 };
+			e[a - 'x'] = 1;
+			w = vdef::PlacementOf (d, *p).ApplyDir (e);
+		} else return false;
+		const double l = std::sqrt (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+		*value = l > 0 ? w[c - 'x'] / l : 0;
+		return true;
+	}
 	if (!strcmp (name, "hidden_count")) { *value = build::HiddenCount (); return true; } // [gizmo19]
+	if (!strncmp (name, "anchor_x:", 9) || !strncmp (name, "anchor_y:", 9)) { float x, y; if (!uianchor::Get (name + 9, x, y)) return false; *value = name[7] == 'x' ? x : y; return true; } // [accfixD]
 	if (!strncmp (name, "anchor:", 7)) { float x, y; *value = uianchor::Get (name + 7, x, y) ? 1 : 0; return true; } // [merge] (published this frame or the last)
 	if (!strncmp (name, "test:", 5) && uianchor::Enabled ()) { // [B1] (tests only) test:<what>[:<member class>], one edit
 		std::string w = name + 5, cls;
@@ -1258,6 +1283,7 @@ DLLEXPORT bool oapiCreatorProbeText (const char *name, char *buf, int len)
 	else if (!strcmp (name, "selected")) t = stages::GetBench () == stages::BUILD ? build::S().sel : H().sel.id; // [gizmo19]
 	else if (!strcmp (name, "status")) t = H().status; // [B1] the last thing said
 	else if (!strncmp (name, "stat:", 5)) t = StatShown (name + 5); // [accfixA] a figure of the top bar as shown
+	else if (!strcmp (name, "bin_search")) t = build::S().search; // [accfixD] (the bin's search field as typed)
 	else if (!strcmp (name, "bin_group")) t = build::S().binOpen && build::S().tab == 0 ? build::S().category : std::string (); // [r19] (task 8.1: the bin's group shown; "" all, or not open)
 	else if (!strncmp (name, "ref_file:", 9)) { // [refimg19] a view's reference image's file, as the definition has it
 		const vdef::json *e = refimg::Entries (H().doc.def.extra);

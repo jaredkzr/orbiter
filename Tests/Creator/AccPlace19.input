@@ -1,0 +1,128 @@
+# [accfixD] Design 19 acceptance, group D (M4 and the bin's minors): the tester's DG placements replayed (out/playtest/acc19-notes/
+# actions-obj1-final.log): a new spaceplane, the DG body, then in the side view the nose wheel gear clicked on the belly's edge
+# (the tester's 1084,542 - "Nose", Single). Before: it went on the curve beside the keel, x 1.3 to 1.8 m, turned with the surface
+# (rot z -170); now it snaps onto the centre plane (x 0) and hangs plumb. The main gear with Mirror on the belly's curve: both
+# plumb. A plain click on a number field types into it (the tester needed a double-click); the bin's search field, clicked and
+# typed into, holds what was typed (the tester saw "NoseNose"); the bin keeps its scroll per group (the tester's wrong card).
+timeout 60
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.spaceplane
+click @creator.new.spaceplane
+wait 3
+waitfor @creator.new.tech.future
+click @creator.new.tech.future
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text AccPlace19
+wait 3
+click @creator.new.create
+
+waitfor @build.tab.parts
+wait 60
+lua function near (a, b, e) return a and b and math.abs (a - b) < e end
+lua function down (id) local u = creator.part_axis (id, "y"); return u and u.y < -0.999 and math.abs (u.x) < 0.02 end
+lua function axis (id, a) local u = creator.part_axis (id, a); return u and string.format ("(%.3f %.3f %.3f)", u.x, u.y, u.z) or "none" end
+
+# the DG body: the root
+click @build.tile.Shapes/fuselage
+wait 10
+click @build.drop
+wait 90
+lua check ("the DG body placed", creator.part_count () == 1, string.format ("%d parts", creator.part_count ()))
+
+# the side view; the nose wheel gear, Single, clicked on the belly's edge (just inside its outline)
+click @viewcube.side
+wait 60
+click @build.cat.Ground
+wait 10
+click @build.search
+wait 3
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Nose
+wait 10
+click @build.tile.Stock/gear_nose
+wait 10
+click @build.sym.Single
+wait 5
+move @build.part.fuselage.bottom+0,-4
+wait 30
+lua check ("the nose gear goes on the surface", creator.cand_mode () == "surface", creator.cand_mode () .. ": " .. creator.cand_text ())
+click @build.part.fuselage.bottom+0,-4
+wait 60
+lua check ("the nose gear placed", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
+lua local p = creator.part_pos ("gear"); check ("the nose gear on the centre plane", p and math.abs (p.x) < 0.02, p and string.format ("x %.3f", p.x) or "no gear")
+lua check ("the nose gear hangs plumb", down ("gear"), axis ("gear", "y"))
+lua check ("its wheels roll along the ship", (creator.part_axis ("gear", "z") or { z = 0 }).z > 0.999, axis ("gear", "z"))
+
+# the main pair with Mirror on the belly's curve (off the centre line, aft): both plumb
+click @build.cat.Ground
+wait 10
+click @build.search
+wait 3
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Main
+wait 10
+click @build.tile.Stock/gear_main
+wait 10
+click @build.sym.Mirror
+wait 5
+click @build.part.fuselage.bottom+-60,-4
+wait 60
+lua check ("the main pair placed", creator.part_count () == 4, string.format ("%d parts", creator.part_count ()))
+lua check ("the main gear hangs plumb", down ("gear2"), axis ("gear2", "y"))
+lua check ("its twin too", down ("gear2_m"), axis ("gear2_m", "y"))
+
+# a plain click on a number field takes typing (the tester needed a double-click): the body's height, typed
+click @build.tab.assembly
+wait 5
+click @build.tree.fuselage
+wait 10
+lua y0 = creator.part_pos ("fuselage").y
+click @build.place.y
+wait 5
+text 0.75
+wait 2
+key Return
+wait 30
+lua local p = creator.part_pos ("fuselage"); check ("a click and typing moved it", p and near (p.y, 0.75, 1e-3), p and string.format ("y %.3f (was %.3f)", p.y, y0) or "none")
+
+# the bin's search field, clicked and typed into: what was typed (the tester's "NoseNose": a click put the caret after the old text)
+click @build.tab.parts
+wait 10
+click @build.search
+wait 5
+text Nose
+wait 10
+lua check ("the search holds what was typed", creator.bin_search () == "Nose", "\"" .. creator.bin_search () .. "\"")
+click @build.search
+wait 5
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+key Backspace
+wait 5
+key Escape
+wait 10
+
+# the bin keeps its scroll per group: Airframe scrolled down, Ground looked at, Airframe again (the tester picked a wrong card)
+click @build.cat.Airframe
+wait 10
+move @build.tile.Shapes/fuselage
+wait 5
+wheel -6
+wait 20
+lua a0 = creator.anchor_pos ("build.tile.Shapes/wing")
+click @build.cat.Ground
+wait 10
+click @build.cat.Airframe
+wait 10
+lua local a1 = creator.anchor_pos ("build.tile.Shapes/wing"); check ("Airframe's scroll kept", a0 and a1 and math.abs (a0.y - a1.y) < 2, string.format ("the wing tile at y %s, then %s", a0 and string.format ("%.0f", a0.y) or "none", a1 and string.format ("%.0f", a1.y) or "none"))
+exit

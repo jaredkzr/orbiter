@@ -1360,6 +1360,26 @@ void Interpreter::LoadAPI ()
 			static int RefFile (lua_State *L) { char b[512] = ""; std::string n = std::string ("ref_file:") + luaL_checkstring (L, 1); if (!oapiCreatorProbeText (n.c_str (), b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
 			static int PartParam (lua_State *L) { std::string n = std::string ("part_param:") + luaL_checkstring (L, 1) + ":" + luaL_checkstring (L, 2); return Num (L, n.c_str ()); } // [4.3]
 			static int SymGroupSize (lua_State *L) { return Named (L, "sym_group_size:"); } // [r19] (task 5.2)
+			static int PartAxis (lua_State *L) { // [accfixD] {x, y, z}: a part's own axis "x" | "y" | "z" ("n": its surface's normal) in the ship (nil: none)
+				std::string id = luaL_checkstring (L, 1), a = luaL_checkstring (L, 2);
+				double v[3];
+				for (int i = 0; i < 3; i++) { std::string n = "part_axis:" + id + ":" + a + ":" + (char)('x' + i); v[i] = 0; if (!oapiCreatorProbe (n.c_str (), &v[i])) { lua_pushnil (L); return 1; } }
+				lua_createtable (L, 0, 3);
+				lua_pushnumber (L, v[0]); lua_setfield (L, -2, "x");
+				lua_pushnumber (L, v[1]); lua_setfield (L, -2, "y");
+				lua_pushnumber (L, v[2]); lua_setfield (L, -2, "z");
+				return 1;
+			}
+			static int AnchorPos (lua_State *L) { // [accfixD] {x, y} of a UI anchor (nil: not published)
+				std::string a = luaL_checkstring (L, 1);
+				double x = 0, y = 0;
+				if (!oapiCreatorProbe (("anchor_x:" + a).c_str (), &x) || !oapiCreatorProbe (("anchor_y:" + a).c_str (), &y)) { lua_pushnil (L); return 1; }
+				lua_createtable (L, 0, 2);
+				lua_pushnumber (L, x); lua_setfield (L, -2, "x");
+				lua_pushnumber (L, y); lua_setfield (L, -2, "y");
+				return 1;
+			}
+			static int BinSearch (lua_State *L) { char b[256] = ""; if (!oapiCreatorProbeText ("bin_search", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; } // [accfixD]
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
 		static const struct luaL_reg creatorLib[] = {
@@ -1420,6 +1440,9 @@ void Interpreter::LoadAPI ()
 			{"fly_start", Probe::FlyStart},
 			{"base_upright", Probe::BaseUpright}, // [r19] (task 6.4 fix 1)
 			{"mark_offset", Probe::MarkOffset}, // [r19] (task 6.6)
+			{"part_axis", Probe::PartAxis}, // [accfixD]
+			{"bin_search", Probe::BinSearch}, // [accfixD]
+			{"anchor_pos", Probe::AnchorPos}, // [accfixD]
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);

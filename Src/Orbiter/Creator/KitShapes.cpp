@@ -186,6 +186,13 @@ const Type *StarterType (const Catalogue &cat, const std::string &kind, const st
 	return cat.Find (std::string (SHAPES_KIT) + "/" + kind);
 }
 
+std::string BeganAs (const json &k) // [accfixD]
+{
+	if (!k.is_object ()) return std::string ();
+	const std::string s = k.value ("starter", std::string ());
+	return s.empty () ? k.value ("began", std::string ()) : s;
+}
+
 bool IsShapePart (const vdef::VesselDef &def, const std::string &part)
 {
 	const vdef::Part *p = def.FindPart (part);
@@ -259,10 +266,54 @@ int PruneShapes (const vdef::VesselDef &def, const std::string &dir)
 // =======================================================================
 // [shape-edit] what a shape carries beside its parameters
 
+json SideNode (const json &e) // [accfixD]
+{
+	if (!e.contains ("hulls") || !e["hulls"].is_array ()) return json ();
+	double z0 = 1e30, z1 = -1e30;
+	for (const json &h : e["hulls"]) for (const json &q : h) z0 = std::min (z0, q[2].get<double> ()), z1 = std::max (z1, q[2].get<double> ());
+	if (z0 > z1) return json ();
+	const double zm = 0.5 * (z0 + z1);
+	double r = 0;
+	for (const json &h : e["hulls"]) { // (the hull pieces across the middle: their widest)
+		double lo = 1e30, hi = -1e30, w = 0;
+		for (const json &q : h) lo = std::min (lo, q[2].get<double> ()), hi = std::max (hi, q[2].get<double> ()), w = std::max (w, std::hypot (q[0].get<double> (), q[1].get<double> ()));
+		if (lo <= zm + 1e-9 && hi >= zm - 1e-9) r = std::max (r, w);
+	}
+	if (r <= 0) return json ();
+	auto r4 = [](double x) { double v = std::round (x * 1e4) / 1e4; return v == 0 ? 0.0 : v; };
+	return json{ { "id", "side" }, { "kind", "side" }, { "pos", { 0.0, r4 (-r), r4 (zm) } }, { "dir", { 0.0, -1.0, 0.0 } }, { "up", { 0.0, 0.0, 1.0 } }, { "size", 0.5 } };
+}
+
+json TypedSize (const std::string &kind, const json &old, const json &params, double *ratio) // [accfixD]
+{
+	json p = params;
+	if (ratio) *ratio = 1;
+	if (kind != "revolution" || !old.is_object () || !p.is_object ()) return p;
+	auto num = [](const json &j, const char *k) { return j.contains (k) && j[k].is_number () ? j[k].get<double> () : -1.0; };
+	auto curve = [](const json &j) { return j.value ("profile", std::string ()) == "curve" && j.contains ("points") && j["points"].is_array () && j["points"].size () >= 2; };
+	if (curve (p) && curve (old) && p["points"] == old["points"]) { // (the points as they were: the size fields typed)
+		json &pts = p["points"];
+		const double Lp = pts.back ()[1].get<double> (), Dp = 2 * pts[0][0].get<double> ();
+		const double L = num (p, "length"), D = num (p, "diameter");
+		if (L > 0 && Lp > 0 && std::fabs (L - Lp) > 1e-6) for (json &q : pts) q[1] = q[1].get<double> () * L / Lp;
+		if (D > 0 && Dp > 0 && std::fabs (D - Dp) > 1e-6) for (json &q : pts) q[0] = q[0].get<double> () * D / Dp;
+	}
+	const double L0 = curve (old) ? old["points"].back ()[1].get<double> () : num (old, "length");
+	const double L1 = curve (p) ? p["points"].back ()[1].get<double> () : num (p, "length");
+	if (ratio && L0 > 0 && L1 > 0) *ratio = L1 / L0;
+	return p;
+}
+
 json ShapeEntryOf (const json &k, std::string *err)
 {
 	if (!k.is_object () || !k.contains ("shape") || !k["shape"].is_string ()) { if (err) *err = "not a shape"; return json (); }
 	json e = ShapeEntry (k["shape"].get<std::string> (), k.value ("params", json::object ()), err);
+	if (!e.is_null () && k.value ("side", false)) { // [accfixD] (hung by its side: the side node made when it was placed)
+		bool has = false;
+		if (e.contains ("nodes")) for (const json &n : e["nodes"]) if (n.value ("id", std::string ()) == "side") has = true;
+		json sn = has ? json () : SideNode (e);
+		if (!sn.is_null ()) { if (!e.contains ("nodes")) e["nodes"] = json::array (); e["nodes"].push_back (sn); }
+	}
 	if (e.is_null () || !k.contains ("nodes") || !k["nodes"].is_array ()) return e;
 	if (!e.contains ("nodes")) e["nodes"] = json::array ();
 	for (const json &n : k["nodes"]) {

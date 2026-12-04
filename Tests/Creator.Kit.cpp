@@ -5306,3 +5306,215 @@ TEST_CASE ("[accfixA] the guard reads every lift-off engine; a level rocket need
 		CHECK_FALSE (asks (r));
 	}
 }
+
+// =======================================================================
+// [accfixD] Design 19 acceptance, group D (M4, M5, M6): placing a part puts it where a player expects. The tester's
+// ships (out/vessel-format/impl19-accept): a nose gear off the centre line and turned nearly over, the external tank on its
+// side decoupler standing out across the orbiter (89.8 / 43.3 deg), the boosters' decouplers tilted; "Not placed:
+// 'decoupler2_m' has no node 'side'" with Mirror on the mirrored decoupler; the tank's typed length moved it instead of
+// resizing it, and its "Start again from" became the nose cones'
+
+namespace {
+	double Dot3 (const Vec3 &a, const Vec3 &b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+	Vec3 Unit3 (Vec3 a) { double l = std::sqrt (Dot3 (a, a)); for (double &x : a) x /= l; return a; }
+	/// where a part's own direction a points in the ship (design frame)
+	Vec3 AxisOf (const vdef::VesselDef &d, const std::string &id, const Vec3 &a) { return Unit3 (vdef::PlacementOf (d, *d.FindPart (id)).ApplyDir (a)); }
+	/// a part's node in the ship (design frame; a mirror twin: its source's node, mirrored)
+	Vec3 NodeAt (const vdef::VesselDef &d, const std::string &id, const std::string &node)
+	{
+		const vdef::Part *p = d.FindPart (id);
+		REQUIRE (p);
+		for (const vdef::Node &n : vdef::DataOf (d, *p).nodes) if (n.id == node) return vdef::PlacementOf (d, *p).Apply (n.pos);
+		FAIL ("no node " << node << " on " << id);
+		return Vec3{};
+	}
+	vdef::VesselDef Reread (const vdef::VesselDef &d)
+	{
+		vdef::VesselDef r;
+		std::vector<vdef::Finding> f;
+		REQUIRE (vdef::Parse (vdef::Write (d), r, f));
+		return r;
+	}
+	double Dist3 (const Vec3 &a, const Vec3 &b) { return std::sqrt ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])); }
+	/// the validator's findings about a part's attachment
+	int AttachFindings (const vdef::VesselDef &d, const std::string &id)
+	{
+		std::vector<vdef::Finding> f;
+		vdef::Validate (d, f);
+		int n = 0;
+		for (const auto &x : f) if (x.path.find ("parts/" + id + "/attach") != std::string::npos) { WARN (vdef::ToString (x)); n++; }
+		return n;
+	}
+	/// a core tank with a side decoupler on a curved place (its surface leaning 26 deg along the axis, as on a nose's ogive or
+	/// an orbiter's tapering belly), placed as the hangar places it (kit::Natural on the point under the mouse)
+	vdef::VesselDef SideCore (const kit::Catalogue &c)
+	{
+		vdef::VesselDef d;
+		d.className = "SideStage";
+		std::string err;
+		REQUIRE (kit::AddPart (d, c, { "Stock/tank", "30x12", "", "core" }, kit::Attach (), &err) == "core");
+		kit::Attach a;
+		a.mode = kit::Attach::SURFACE, a.parent = "core", a.pos = Vec3{ 0.5, -1.4, 4 }, a.normal = Unit3 (Vec3{ 0.3, -0.85, 0.43 });
+		kit::NewPart dec{ "Stock/decoupler_side", "m", "", "dec" };
+		CHECK (kit::Natural (d, c, dec, a));
+		REQUIRE (kit::AddPart (d, c, dec, a, &err) == "dec");
+		return d;
+	}
+}
+
+TEST_CASE ("[accfixD] wheel gear hangs plumb with its wheels on the ground side; a fin stands along the surface", "[r19][accfixD]")
+{
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d;
+	d.className = "GearPlumb";
+	std::string err;
+	REQUIRE (kit::AddPart (d, c, { "Stock/tank", "30x12", "", "body" }, kit::Attach (), &err) == "body");
+	// the tester's nose gear: a click on the belly's curve off the centre line (its normal 37 deg off the vertical)
+	kit::Attach a;
+	a.mode = kit::Attach::SURFACE, a.parent = "body", a.pos = Vec3{ 0.9, -1.2, 10 }, a.normal = Unit3 (Vec3{ 0.6, -0.8, 0.05 });
+	kit::NewPart ng{ "Stock/gear_nose", "", "", "nose" };
+	CHECK (kit::Natural (d, c, ng, a));
+	REQUIRE (kit::AddPart (d, c, ng, a, &err) == "nose");
+	CHECK (Dot3 (AxisOf (d, "nose", Vec3{ 0, 1, 0 }), Vec3{ 0, -1, 0 }) > 0.9999); // (its strut, its own +y, straight down)
+	CHECK (Dot3 (AxisOf (d, "nose", Vec3{ 0, 0, 1 }), Vec3{ 0, 0, 1 }) > 0.9999); // (its wheels roll along the ship)
+	// the mount it hangs by is not a free node (a main gear clicked beside it went onto it, upside down)
+	for (const kit::FreeNode &fn : kit::FreeNodes (d, c, true)) { INFO (fn.part << ": " << fn.node); CHECK (fn.part != "nose"); }
+	// a main pair with Mirror on the curve: both plumb
+	kit::Attach m;
+	m.mode = kit::Attach::SURFACE, m.parent = "body", m.pos = Vec3{ 1.0, -1.1, 3 }, m.normal = Unit3 (Vec3{ 0.6, -0.8, 0 });
+	kit::NewPart mg{ "Stock/gear_main", "", "", "main" };
+	CHECK (kit::Natural (d, c, mg, m));
+	const auto ids = kit::AddParts (d, c, mg, m, 1, true, &err);
+	REQUIRE (ids.size () == 2);
+	for (const std::string &id : ids) { INFO (id); CHECK (Dot3 (AxisOf (d, id, Vec3{ 0, 1, 0 }), Vec3{ 0, -1, 0 }) > 0.9999); }
+	// gear on a side or on top (no ground side there) keeps the surface's normal
+	kit::Attach sd;
+	sd.mode = kit::Attach::SURFACE, sd.parent = "body", sd.pos = Vec3{ 1.5, 0, 6 }, sd.normal = Vec3{ 1, 0, 0 };
+	CHECK_FALSE (kit::Natural (d, c, mg, sd));
+	CHECK (sd.normal == Vec3{ 1, 0, 0 });
+	// a fin stands along the surface's normal (up on top, out at the side, as on a shoulder): unchanged
+	kit::Attach f;
+	f.mode = kit::Attach::SURFACE, f.parent = "body", f.pos = Vec3{ 0.75, 1.3, 1 }, f.normal = Unit3 (Vec3{ 0.5, 0.866, 0 });
+	const Vec3 n0 = f.normal;
+	CHECK_FALSE (kit::Natural (d, c, { "Stock/fin", "", "", "fin" }, f));
+	CHECK (f.normal == n0);
+}
+
+TEST_CASE ("[accfixD] a side decoupler stands square to its host's axis; the stage on it hangs by its side, parallel", "[r19][accfixD]")
+{
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d = SideCore (c);
+	// the decoupler: its own +z along the core's axis, its side node square to it
+	CHECK (Dot3 (AxisOf (d, "dec", Vec3{ 0, 0, 1 }), Vec3{ 0, 0, 1 }) > 0.9999);
+	CHECK (std::fabs (AxisOf (d, "dec", Vec3{ 0, 1, 0 })[2]) < 1e-4);
+	// the external tank template on its side node: by its side (a node made on it), parallel to the core
+	std::string err;
+	kit::Attach on;
+	on.mode = kit::Attach::NODE, on.parent = "dec", on.parentNode = "side";
+	REQUIRE (kit::AddPart (d, c, { "Shapes/et", "ext_tank", "", "et" }, on, &err) == "et");
+	CHECK (d.FindPart ("et")->attachAt == "side");
+	CHECK (std::fabs (Dot3 (AxisOf (d, "et", Vec3{ 0, 0, 1 }), Vec3{ 0, 0, 1 })) > 0.9999);
+	CHECK (Dist3 (NodeAt (d, "et", "side"), NodeAt (d, "dec", "side")) < 1e-3);
+	CHECK (AttachFindings (d, "et") == 0);
+	// its side at its middle, on its skin (the 8.4 m tank: 4.2 m out)
+	for (const vdef::Node &n : d.FindPart ("et")->nodes) if (n.id == "side") { CHECK_THAT (n.pos[1], WithinAbs (-4.2, 0.05)); CHECK_THAT (n.pos[2], WithinAbs (46.95 / 2, 0.05)); }
+	// the solid booster template likewise, on a side decoupler on the tank (x2 radial: both parallel)
+	kit::Attach bd;
+	bd.mode = kit::Attach::SURFACE, bd.parent = "et", bd.pos = Vec3{ 4.2, 0, 40.6 }, bd.normal = Unit3 (Vec3{ 0.9, 0, 0.42 }); // (the tank's ogive)
+	kit::NewPart dec2{ "Stock/decoupler_side", "m" };
+	CHECK (kit::Natural (d, c, dec2, bd));
+	const auto decs = kit::AddParts (d, c, dec2, bd, 2, false, &err);
+	REQUIRE (decs.size () == 2);
+	for (const std::string &id : decs) { INFO (id); CHECK (std::fabs (Dot3 (AxisOf (d, id, Vec3{ 0, 0, 1 }), Vec3{ 0, 0, 1 })) > 0.9999); }
+	kit::Attach bo;
+	bo.mode = kit::Attach::NODE, bo.parent = decs[0], bo.parentNode = "side";
+	const auto srbs = kit::AddParts (d, c, { "Shapes/srb", "srb", "", "srb" }, bo, 1, false, &err);
+	REQUIRE (srbs.size () == 2); // (on the side node of each decoupler of the pair)
+	for (const std::string &id : srbs) { INFO (id); CHECK (std::fabs (Dot3 (AxisOf (d, id, Vec3{ 0, 0, 1 }), Vec3{ 0, 0, 1 })) > 0.9999); CHECK (AttachFindings (d, id) == 0); }
+	// saved and read back: the made side node is the shape's (its kit key says so), the same
+	const vdef::VesselDef again = Reread (d);
+	REQUIRE (again.FindPart ("et"));
+	CHECK (kit::ShapeEntryOf (again.FindPart ("et")->extra["kit"]).dump ().find ("\"side\"") != std::string::npos);
+}
+
+TEST_CASE ("[accfixD] Mirror on a mirrored decoupler finds its node", "[r19][accfixD]")
+{
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d = SideCore (c);
+	std::string err;
+	kit::Attach on;
+	on.mode = kit::Attach::NODE, on.parent = "dec", on.parentNode = "side";
+	REQUIRE (kit::AddPart (d, c, { "Shapes/et", "ext_tank", "", "et" }, on, &err) == "et");
+	// a decoupler with its mirror twin on the tank's side (the tester's decoupler2, decoupler2_m)
+	kit::Attach sd;
+	sd.mode = kit::Attach::SURFACE, sd.parent = "et", sd.pos = Vec3{ 4.2, 0, 20 }, sd.normal = Vec3{ 1, 0, 0 };
+	const auto decs = kit::AddParts (d, c, { "Stock/decoupler_side", "m" }, sd, 1, true, &err);
+	REQUIRE (decs.size () == 2);
+	REQUIRE (!d.FindPart (decs[1])->mirrorOf.empty ());
+	// the booster with Mirror, on the mirrored decoupler's side node
+	kit::Attach bo;
+	bo.mode = kit::Attach::NODE, bo.parent = decs[1], bo.parentNode = "side";
+	const auto srbs = kit::AddParts (d, c, { "Shapes/srb", "srb", "", "srb" }, bo, 1, true, &err);
+	INFO (err);
+	REQUIRE (srbs.size () == 2);
+	CHECK (d.FindPart (srbs[0])->parent == decs[1]);
+	CHECK (d.FindPart (srbs[1])->parent == decs[0]); // (its twin on the other decoupler)
+	CHECK (Dist3 (NodeAt (d, srbs[0], "side"), NodeAt (d, decs[1], "side")) < 1e-3);
+	CHECK (Dist3 (NodeAt (d, srbs[1], "side"), NodeAt (d, decs[0], "side")) < 1e-3);
+	CHECK (AttachFindings (d, srbs[0]) == 0);
+	// Single on the mirrored decoupler's node likewise
+	vdef::VesselDef one = d;
+	kit::RemovePart (one, c, srbs[0]);
+	REQUIRE (!kit::AddPart (one, c, { "Shapes/srb", "srb", "", "solo" }, bo, &err).empty ());
+}
+
+TEST_CASE ("[accfixD] a tank's typed length resizes it about its attach node, its mass and fuel following", "[r19][accfixD]")
+{
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d = SideCore (c);
+	std::string err;
+	kit::Attach on;
+	on.mode = kit::Attach::NODE, on.parent = "dec", on.parentNode = "side";
+	REQUIRE (kit::AddPart (d, c, { "Shapes/et", "ext_tank", "", "et" }, on, &err) == "et");
+	kit::Rewire (d, c);
+	const double m0 = d.FindPart ("et")->mass;
+	REQUIRE (TankFrom (d, "et"));
+	const double fuel0 = TankFrom (d, "et")->capacity;
+	// the Shape panel's Length field (the template's drawn profile: its points carry the length)
+	json p = MPart (d, "et").extra["kit"]["params"];
+	REQUIRE (p.value ("profile", std::string ()) == "curve");
+	p["length"] = 38.0;
+	REQUIRE (kit::SetShape (d, c, "et", p, &err));
+	const json &k = d.FindPart ("et")->extra["kit"];
+	CHECK_THAT (k["params"]["length"].get<double> (), WithinAbs (38.0, 1e-3));
+	CHECK_THAT (k["params"]["points"].back ()[1].get<double> (), WithinAbs (38.0, 1e-3));
+	CHECK_THAT (k["params"]["diameter"].get<double> (), WithinAbs (3.2, 1e-3)); // (its width kept)
+	CHECK (d.FindPart ("et")->mass < 0.9 * m0);
+	REQUIRE (TankFrom (d, "et"));
+	CHECK (TankFrom (d, "et")->capacity < 0.9 * fuel0);
+	CHECK_THAT (k["inside"]["tank"]["to"].get<double> (), WithinAbs (44.0 * 38.0 / 46.95, 0.01)); // (the tank's stations with it)
+	// about its attach node: its side still on the decoupler's
+	CHECK (Dist3 (NodeAt (d, "et", "side"), NodeAt (d, "dec", "side")) < 1e-3);
+	// its "Start again from": the external tank's set still
+	const kit::Type *st = kit::StarterType (c, "revolution", kit::BeganAs (k));
+	REQUIRE (st);
+	CHECK (st->id == "et");
+	// its diameter typed: the drawn profile's radii scaled
+	json q = k["params"];
+	q["diameter"] = 6.4;
+	REQUIRE (kit::SetShape (d, c, "et", q, &err));
+	CHECK_THAT (d.FindPart ("et")->extra["kit"]["params"]["diameter"].get<double> (), WithinAbs (6.4, 1e-3));
+	CHECK_THAT (d.FindPart ("et")->extra["kit"]["params"]["length"].get<double> (), WithinAbs (38.0, 1e-3));
+
+	// the tester's own ship: the tank hung by its aft node, then moved by hand; the length typed keeps it where it was
+	vdef::VesselDef h = SideCore (c);
+	kit::Attach aft = on;
+	aft.node = "aft";
+	REQUIRE (kit::AddPart (h, c, { "Shapes/et", "ext_tank", "", "et" }, aft, &err) == "et");
+	REQUIRE (kit::MovePart (h, c, "et", vdef::Mat3{ 1, 0, 0, 0, 1, 0, 0, 0, 1 }, Vec3{ 0, 0, 0 }, Vec3{ 0.5, -0.3, 1.2 }, &err));
+	const Vec3 pos0 = h.FindPart ("et")->pos;
+	json r = MPart (h, "et").extra["kit"]["params"];
+	r["length"] = 38.0;
+	REQUIRE (kit::SetShape (h, c, "et", r, &err));
+	CHECK (Dist3 (h.FindPart ("et")->pos, pos0) < 1e-4);
+}

@@ -1514,6 +1514,30 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.NewPlane19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/NewPlane19.input")
+		# [accfixD] design 19 acceptance, group D: the tester's DG placements replayed - the nose gear clicked on the belly's edge in
+		# the side view snaps onto the centre plane and hangs plumb, the main pair too; a plain click types into a number field; the
+		# bin's search holds what was typed; the bin keeps its scroll per group
+		add_test(
+			NAME "Creator.AccPlace19"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=AccPlace19 -DWINDOW=1920x1080 -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.AccPlace19 PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/AccPlace19.input")
+		# [accfixD] the tester's Shuttle-like stack placements replayed: the single fin upright on the centre plane, the side
+		# decoupler under the orbiter square to it, the tank on it parallel, Mirror boosters on the mirrored decoupler, the tank's
+		# typed length resizing it about its attach node with its set kept
+		add_test(
+			NAME "Creator.AccPlaceShuttle19"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=AccPlaceShuttle19 -DWINDOW=1920x1080 -P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.AccPlaceShuttle19 PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/AccPlaceShuttle19.input")
 		# [r19] task 6.4: a stack flies upright from the hangar pad. The Shuttle-like stack (Kit.BakeCalib's baked
 		# TestVessels/CalibShuttleStack, its classes renamed: StackPad19, StackPad19/ET, StackPad19/SRB - never the
 		# calibration ship's own folder, which Scenario.ShuttleToSpace flies) opened in the hangar and flown from the pad;

@@ -158,6 +158,36 @@ namespace {
 		return out;
 	}
 
+	// [accfixD] (M4) a part held as one (Single; a Mirror by itself is Single on the centre plane) dropped near the ship's centre
+	// plane snaps onto it: the hull's point at x = 0 on the side the hit faces (its normal turned into the centre plane), when
+	// that point is on the same part, within the snap's reach of the mouse on the screen (design 19, 6.3: 64 px), and its
+	// surface faces within 70 deg of the hit's. A click on the top or bottom edge in a side view hits the shoulder beside the
+	// ridge or the keel: the tester's single fin at x 1.5 m rolled 60 deg, the nose gear at x 1.8 m turned 33 deg, the
+	// decoupler under the orbiter 43 deg round
+	bool CentreSnap (const View &v, const Vector &cg, const ImVec2 &mp, const vdef::VesselDef &d, Vector &hit, Vector &nn)
+	{
+		const State &s = S();
+		if (!(s.sym == 0 || (s.symAuto && s.sym == 1))) return false;
+		if (std::fabs (hit.x) < 1e-4) return false;
+		Vector c (0, nn.y, nn.z);
+		if (c.length () < 0.3) return false; // (a side facing sideways: not by the centre plane)
+		c = c.unit ();
+		Vector h2, n2;
+		bool got = false;
+		for (double x : { 0.0, 1e-4, -1e-4 }) // (the centre line may run along the mesh's seam: just beside it)
+			if (!got && PickMesh (Vector (x, hit.y, hit.z) + c * 1e3, -c, h2, n2)) got = true;
+		if (!got || std::fabs (h2.x) > 0.01 || dotp (n2, nn) < 0.342) return false;
+		h2.x = 0, n2.x = 0; // (on the centre plane of a ship made symmetric: its surface faces along it - the mesh's facet beside the
+		n2 = n2.unit ();     // seam leans a degree or so)
+		if (kit::PartAt (d, W(h2)) != kit::PartAt (d, W(hit))) return false;
+		ImVec2 sp;
+		if (!v.Project (h2 - cg, sp)) return false;
+		const float dx = sp.x - mp.x, dy = sp.y - mp.y;
+		if (dx * dx + dy * dy > SnapRadius () * SnapRadius ()) return false;
+		hit = h2, nn = n2;
+		return true;
+	}
+
 	// where the part in hand would go with the mouse at mp ([r19] design 19, 6.3: the nearest fitting free
 	// node within 64 px; off them a surface part sticks to the hull under the mouse, a stack part goes
 	// where it goes by itself - or else on the nearest fitting free node - shown by its ghost and a dashed
@@ -208,6 +238,7 @@ namespace {
 		if (overView && kit::SurfaceMounted (*t, e)) {
 			Vector hit, nn;
 			if (PickMesh (v.Eye () + cg, v.Ray (mp), hit, nn)) {
+				CentreSnap (v, cg, mp, d, hit, nn); // [accfixD]
 				std::string host = kit::PartAt (d, W(hit));
 				if (const vdef::Part *hp = d.FindPart (host)) {
 					vdef::Placement pl = vdef::PlacementOf (d, *hp);
@@ -217,6 +248,7 @@ namespace {
 					s.cand.pos = pl.Unapply (W(hit));
 					s.cand.normal = pl.UnapplyDir (W(nn));
 					s.cand.roll = s.roll;
+					kit::Natural (d, Cat (), s.hand, s.cand); // [accfixD] (M4: gear plumb, a side decoupler square to its host)
 					s.candValid = true;
 					s.candText = "On " + host + "'s surface";
 				}
@@ -277,6 +309,10 @@ namespace {
 			if (v.Project (V(pl.Apply (mid)) - cg, c)) uianchor::Set (("build.part." + p.id).c_str(), c.x, c.y);
 			Vec3 low{ mid[0], mid[1], lo[2] + 0.125 * (hi[2] - lo[2]) };
 			if (v.Project (V(pl.Apply (low)) - cg, c)) uianchor::Set (("build.part." + p.id + ".low").c_str(), c.x, c.y);
+			// [accfixD] (its box's bottom, top and +x side at its middle: a click on its outline, as a player clicks an edge)
+			const Vec3 edge[3] = { { mid[0], lo[1], mid[2] }, { mid[0], hi[1], mid[2] }, { hi[0], mid[1], mid[2] } };
+			static const char *const EDGE[3] = { ".bottom", ".top", ".right" };
+			for (int k = 0; k < 3; k++) if (v.Project (V(pl.Apply (edge[k])) - cg, c)) uianchor::Set (("build.part." + p.id + EDGE[k]).c_str(), c.x, c.y);
 		}
 		if (XRay ()) // [gizmo19] (see-through: every part's outline)
 			for (const vdef::Part &p : d.parts) if (!Hidden (p.id)) HullWire (v, dl, d, p, cg, ui::Col32 (ui::TEXT, 0.45f), 1.0f);

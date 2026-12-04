@@ -482,7 +482,7 @@ bool SearchField (const char *id, const char *hint, char *buf, size_t size, floa
 	ImGui::PushStyleVar (ImGuiStyleVar_FramePadding, ImVec2(Px (32), ImGui::GetStyle().FramePadding.y + (compact ? 0.0f : Px (2))));
 	ImGui::SetNextItemWidth (width);
 	ImGui::SetNextItemAllowOverlap (); // (the clear button over its right end)
-	bool r = ImGui::InputTextWithHint (id, hint, buf, size);
+	bool r = ImGui::InputTextWithHint (id, hint, buf, size, ImGuiInputTextFlags_AutoSelectAll); // [accfixD] (a click selects the old search: typing replaces it)
 	ImGui::PopStyleVar ();
 	ImVec2 r0 = ImGui::GetItemRectMin (), r1 = ImGui::GetItemRectMax ();
 	float ih = ImGui::GetFontSize ();

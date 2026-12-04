@@ -280,8 +280,9 @@ namespace {
 		(void)cats; // [layout19] (the categories are the strip's icons now: build.cat.<category>)
 		ImGui::Dummy (ImVec2(0, ui::Px (6)));
 		Note ("Drag a part into the view, or click it to hold it, then click a node, a hull or where its ghost shows."); // [impl16] (not only in a tooltip); [r19]
-		ImGui::BeginChild ("##btiles", ImVec2(0, 0), ImGuiChildFlags_None);
 		std::string flt = Lower (s.search);
+		// [accfixD] (a scroll of its own per group, and for a search: the tester's wrong card after a group was looked at)
+		ImGui::BeginChild ((std::string ("##btiles.") + (flt.empty () ? s.category : std::string ("?search"))).c_str (), ImVec2(0, 0), ImGuiChildFlags_None);
 		float sp = ImGui::GetStyle().ItemSpacing.x;
 		float tw = (ImGui::GetContentRegionAvail().x - sp) * 0.5f, th = tw + ui::Px (46);
 		int col = 0;
@@ -519,15 +520,15 @@ namespace {
 	void SizeRow (const kit::Type &t, const std::string &cur, const char *anchor, const std::function<void (const std::string &)> &set)
 	{
 		std::vector<const char *> labels;
-		int sel = 0;
+		int sel = -1; // [accfixD] (none: a shape edited away from its template is none of them, and each can be picked)
 		for (size_t i = 0; i < t.sizes.size (); i++) { labels.push_back (t.sizes[i].title.c_str()); if (t.sizes[i].id == cur) sel = (int)i; }
-		if (labels.size () > 1) {
+		if (labels.size () > 1 || sel < 0) {
 			int was = sel;
 			ui::Segmented ("##bsize", labels.data (), (int)labels.size (), &sel);
 			ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
 			for (size_t i = 0; i < t.sizes.size (); i++)
 				uianchor::Set ((std::string (anchor) + "." + t.sizes[i].id).c_str(), a.x + (b.x - a.x) * (i + 0.5f) / t.sizes.size (), (a.y + b.y) * 0.5f);
-			if (sel != was) set (t.sizes[sel].id);
+			if (sel != was && sel >= 0) set (t.sizes[sel].id);
 		} else Mono (t.sizes.front ().title);
 	}
 
@@ -646,7 +647,7 @@ namespace {
 				break;
 			}
 			std::string kind = JStr (Kit (src), "shape");
-			if (const kit::Type *st = kit::StarterType (Cat (), kind, JStr (Kit (src), "starter"))) { // [r19] (an airframe template: its part's templates)
+			if (const kit::Type *st = kit::StarterType (Cat (), kind, kit::BeganAs (Kit (src)))) { // [r19] (an airframe template: its part's templates); [accfixD] (edited: the set it began in)
 				ui::SectionHeader ("Start again from");
 				SizeRow (*st, JStr (Kit (src), "starter"), "build.size", [&](const std::string &z) {
 					ForGroup (s.sel, [&](const std::string &id, std::string &err) {
