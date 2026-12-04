@@ -28,6 +28,7 @@
 #include "VesselDefStack.h" // [stacks]
 #include "StandHold.h" // [stages]
 #include "GenericPanel.h" // [panels]
+#include "Creator/TechLevel.h" // [r19] (accfix C: a ship's tech level, from its definition alone)
 #include "Log.h"
 #include "Platform.h"
 #include "Psys.h"
@@ -93,6 +94,43 @@ PARTICLESTREAMSPEC SpecOf (const StreamSpec &s)
 	p.amin = s.amin; p.amax = s.amax;
 	if (!s.texture.empty()) p.tex = oapiRegisterParticleTexture((char*)s.texture.c_str());
 	return p;
+}
+
+// [r19] (accfix C, M1) A Creator spaceplane starts with its control surfaces connected to the stick (AFCMODE 7), as the
+// stock DG's scenarios start it: a Real or Future ship marked a spaceplane (creator.kind) or with an elevator. A Legacy
+// ship keeps Orbiter's start whatever it is marked (off: Alt+Num / connects them) [fix 1: the ruling]
+bool SurfacesOnAtStart (const VesselDef &def)
+{
+	if (creator::tech::Of(def) == creator::tech::LEGACY) return false;
+	auto c = def.extra.find("creator");
+	if (c != def.extra.end() && c->is_object() && c->value("kind", std::string()) == "spaceplane") return true;
+	for (const Surface &s : def.aero.surfaces) if (s.type == "elevator") return true;
+	return false;
+}
+
+// [r19] (accfix C, B3) The rotational damping of a Real or Future ship whose definition gives none (aero.body.rotDrag).
+// Orbiter's airfoils feel no rotation (each reads the angle of attack at the centre of gravity), so a ship's damping is
+// its rotDrag alone; the stock ships set theirs by hand (the DG's 0.10 0.13 0.04, Atlantis's 0.43 0.43 0.29), and a ship of
+// parts flew on the core's 0.01: undamped, the frame-held aerodynamic moments (Vessel::GetIntermediateMoments) pumped
+// its pitch and yaw at a 30 fps step into the swings and the flat spin of design 19's acceptance entry. So a level ship's
+// rotation is damped as its calibration ship's is, for its inertia (the same rate of decay at the same dynamic
+// pressure): Future the stock DG's, Real Atlantis's -
+//   rotDrag_k = ref_k x (ref cs.y / cs.y) x (pmi_k x mass) / (ref pmi_k x ref mass)
+// (the core's damping moment: dynamic pressure x cs.y x rotDrag x the rate). Legacy ships keep the core's. Set once, from
+// the whole ship: after a part is lost the core scales the cross sections but this rotDrag stays (a damaged ship is a
+// little under-damped)
+bool LevelRotDrag (const VesselDef &def, const MassProps &mp, double csy, Vec3 &rd)
+{
+	using creator::tech::Level;
+	const Level lv = creator::tech::Of(def);
+	if (lv == creator::tech::LEGACY || def.aero.body.rotDrag || !(csy > 0) || !(mp.mass > 0)) return false;
+	struct Ref { double rd[3], csy, pmi[3], mass; };
+	static const Ref DG = { {0.10, 0.13, 0.04}, 186.9, {15.5, 22.1, 7.7}, 11000.0 };   // (Src/Vessel/DeltaGlider: empty)
+	static const Ref AT = { {0.43, 0.43, 0.29}, 389.1, {78.2, 82.1, 10.7}, 77564.3 };  // (Src/Vessel/Atlantis: the orbiter, empty)
+	const Ref &r = lv == creator::tech::FUTURE ? DG : AT;
+	for (int k = 0; k < 3; k++)
+		rd[k] = r.rd[k] * (r.csy / csy) * (mp.pmi[k] * mp.mass) / (r.pmi[k] * r.mass);
+	return true;
 }
 
 } // namespace
@@ -202,6 +240,7 @@ private:
 	VesselDef def;
 	std::string defPath, hash;
 	MassProps mp;
+	bool surfacesOn = false; // [r19] (accfix C, M1) the class starts with its control surfaces on (SurfacesOnAtStart)
 
 	// id -> handle tables
 	std::map<std::string, UINT> meshIdx;          // part id -> mesh index
@@ -460,9 +499,19 @@ void GenericVessel::clbkSetClassCaps (FILEHANDLE cfg)
 	if (b.wingEffectiveness) SetWingEffectiveness(*b.wingEffectiveness);
 	if (b.crossSections) SetCrossSections(V(*b.crossSections));
 	if (b.rotDrag) SetRotDrag(V(*b.rotDrag));
+	else { // [r19] (accfix C, B3) a Real or Future ship: damped as its level's calibration ship (LevelRotDrag)
+		VECTOR3 cs;
+		GetCrossSections(cs);
+		Vec3 rd;
+		if (LevelRotDrag(def, mp, cs.y, rd)) SetRotDrag(V(rd));
+	}
 	if (b.pitchMomentScale) SetPitchMomentScale(*b.pitchMomentScale);
 	if (b.yawMomentScale) SetYawMomentScale(*b.yawMomentScale);
 	if (b.trimScale) SetTrimScale(*b.trimScale);
+	// [r19] (accfix C, M1) a Creator spaceplane: its control surfaces on from the start (a scenario's AFCMODE line, read
+	// after this, still decides; clbkSaveState writes "AFCMODE 0" when they were switched off, so that it stays so)
+	surfacesOn = SurfacesOnAtStart(def);
+	if (surfacesOn) SetADCtrlMode(7);
 
 	// ---- gear: the first touchdown set (the behaviour chooses by `when`
 	// once the vessel's state is known: GenericBehaviour.cpp)
@@ -837,6 +886,7 @@ void GenericVessel::clbkSaveState (FILEHANDLE scn)
 	char line[256];
 	snprintf(line, sizeof(line), "  DEFHASH %s", hash.c_str());
 	oapiWriteLine(scn, line);
+	if (surfacesOn && !GetADCtrlMode()) oapiWriteLine(scn, (char*)"  AFCMODE 0"); // [r19] (accfix C, M1) (switched off: the core writes only a mode that is on)
 	for (const Tank &t : def.tanks) {
 		snprintf(line, sizeof(line), "  TANK %s %.6g", t.id.c_str(), GetPropellantMass(tankH[t.id]) / std::max(t.capacity, 1e-30));
 		if (t.capacity > 0) oapiWriteLine(scn, line);

@@ -1,0 +1,53 @@
+BEGIN_DESC
+Creator spaceplanes fly home: their own damping hands off at Mach 6, then from orbit a de-orbit burn, the entry, the glide to the Cape
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>A Creator spaceplane flies home</h1>
+[r19] design 19 acceptance fix group C (B3): the Future promise, runway - orbit - runway.
+The acceptance tester's Delta-glider lookalike (AccDGHome: Tests/Kit/AccDGHome, as the hangar
+saved it - every entry it flew tumbled) and CalibDG, each in turn, damage on, at the time step
+the tester flew at (1/30 s):
+first released hands off at Mach 6, 41 km up, with the jets off: the swing under 5 degrees
+within 20 s, no departure (the ship's own damping alone);
+then in a 200 km orbit whose ground track crosses the Cape, a de-orbit burn timed for the
+glide the ship flies, and the entry by a simple pitch and bank script: the angle of attack at
+20 degrees (12 by Mach 2, 10 below; no more than the elevator holds), wound by the elevator
+as a trim wheel; the bank by the ailerons; the attitude jets only while the dynamic
+pressure is under 1-2 kPa, pushing on the angle's error and the slip, their rate terms only
+under 300 Pa - the swing, the settled angle and the yaw rate judged only where those are off
+(at least 60 % of the time above Mach 3): the swing under 5 degrees, no departure (the yaw rate under 0.3 rad/s) down to
+Mach 1; then subsonic within gliding reach of the Cape, over the Shuttle Landing Facility
+below 3.5 km (Scenario.CalibDGFlight lands from there).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/SpaceplaneEntry
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship ADG
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET ADG
+  MODE Extern
+  POS 2.60 -20.00 30.00
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+ADG:AccDGHome
+  STATUS Landed Earth
+  POS -80.0900 28.0000
+  HEADING 90.00
+END
+CDG:CalibDG
+  STATUS Landed Earth
+  POS -80.0300 28.0000
+  HEADING 90.00
+END
+END_SHIPS

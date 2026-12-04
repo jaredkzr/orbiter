@@ -37,6 +37,10 @@ using Catch::Matchers::WithinRel;
 using vdef::Vec3;
 using vdef::json;
 
+// [r19] (accfix C, M2) the VR read-outs Scenario.SpaceplaneRotate flies: AccDGHome's (set by its elevators), CalibDG's and
+// its elevators' half [m/s]
+constexpr double ACC_VR = 128.3, CDG_VR = 86.3, CDG_VROT = 81.4;
+
 namespace {
 	const kit::Catalogue &Cat ()
 	{
@@ -535,8 +539,9 @@ TEST_CASE ("[r19] CalibShuttle is stable in pitch and yaw", "[r19][calib]")
 // [r19] (task 8.2) the speeds read-out (design 19, 8; partsaero::AirSpeeds, in the figures) against hand-computed values:
 // - CalibDG: at 10 deg every lifting airfoil is below its stall (the flat plate's blend is 1 to 1e-6 there), so its cl is
 //   its lift slope x 10 deg: wings 2 x 56.76 m2 x 2.133, body 62.2608 x 0.7952, nose 5.719 x 2, canopy 0.8795 x 2,
-//   nacelles 2 x 1.6903 x 2: 311.606 /rad x 0.174533 = 54.3855 m2; the curves' peak 142.975 m2 at 27.9 deg (the wings'
-//   stall at 27.64 deg, the blend's peak just after it);
+//   nacelles 2 x 1.6903 x 2: 311.606 /rad x 0.174533 = 54.3855 m2; the curves' peak 143.250 m2 at 27.9 deg (the wings'
+//   stall at 27.64 deg, the blend's peak just after it; [r19] accfix C: 142.975 before the lifting body's post-stall normal
+//   force, cd90 1.2, which adds its share of the blend there);
 // - the stock DG's definition (Vessels/DGDef: table models): the wing's cl at 10 deg 0.494118 x 90 m2 = 44.4706 m2, its
 //   peak 1.0 x 90 m2 at 20 deg;
 // each speed is sqrt (2 m g0 / (1.225 x that)): landing at the empty mass, take-off and stall at the full mass.
@@ -551,11 +556,11 @@ TEST_CASE ("[r19] the speeds read-out: stall, take-off and landing", "[r19][cali
 		REQUIRE (fg.hasSpeeds);
 		partsaero::Speeds sp = partsaero::AirSpeeds (vdef::Resolved (d), fg.full, fg.dry);
 		CHECK_THAT (sp.liftArea, WithinRel (54.3855, 1e-4));
-		CHECK_THAT (sp.liftAreaMax, WithinRel (142.975, 1e-4));
+		CHECK_THAT (sp.liftAreaMax, WithinRel (143.250, 1e-4));
 		CHECK_THAT (sp.aoaMax, WithinAbs (27.9, 0.051));
 		CHECK_THAT (fg.vLanding, WithinRel (speed (fg.dry, 54.3855), 1e-4));
 		CHECK_THAT (fg.vTakeoff, WithinRel (speed (fg.full, 54.3855), 1e-4));
-		CHECK_THAT (fg.vStall, WithinRel (speed (fg.full, 142.975), 1e-4));
+		CHECK_THAT (fg.vStall, WithinRel (speed (fg.full, 143.250), 1e-4));
 		CHECK_THAT (fg.vLanding, WithinAbs (58.9, 0.2)); // (11 800 kg; the sim's in Scenario.CalibLift: 58.0 m/s)
 		CHECK_THAT (fg.vTakeoff, WithinAbs (86.3, 0.2)); // (25 297 kg)
 	}
@@ -567,13 +572,57 @@ TEST_CASE ("[r19] the speeds read-out: stall, take-off and landing", "[r19][cali
 		INFO ("DGDef: empty " << fg.dry << " kg, full " << fg.full << " kg; stall " << fg.vStall << ", take-off " << fg.vTakeoff << ", landing " << fg.vLanding << " m/s");
 		REQUIRE (fg.hasSpeeds);
 		CHECK_THAT (fg.vLanding, WithinRel (speed (fg.dry, 44.4706), 1e-4));
-		CHECK_THAT (fg.vTakeoff, WithinRel (speed (fg.full, 44.4706), 1e-4));
+		CHECK_THAT (fg.vTakeoffLift, WithinRel (speed (fg.full, 44.4706), 1e-4));
+		// [r19] (accfix C, M2) VR: its elevators' half sets it (the stock DG, full: the nose comes up at 159.5 m/s in the sim
+		// with the stick fully back; the read-out's 155.5)
+		CHECK_THAT (fg.vRotate, WithinAbs (155.5, 0.2));
+		CHECK (fg.vTakeoff == fg.vRotate);
 		CHECK_THAT (fg.vStall, WithinRel (speed (fg.full, 90.0), 1e-4));
 	}
 	{
 		vdef::VesselDef n = Built (false);
 		n.aero.airfoils.clear ();
 		CHECK_FALSE (ComputeFigures (n).hasSpeeds);
+	}
+}
+
+// [r19] design 19 acceptance fix group C (M2): VR waits for the elevators to raise the nose. The acceptance tester's DG
+// lookalike (Tests/Kit/AccDGHome) read VR 77 m/s - the wing's lift at 10 deg - but its main wheels stand far ahead of its
+// lift: with the stick fully back its nose comes up at about 134 m/s in the sim (Scenario.SpaceplaneRotate). VR now is
+// the higher of the wing's speed and the elevators' (partsaero::RotateSpeed: the nose-up moment about the main wheels of
+// the lift at the stand's angle of attack, the elevators fully up and the main thrust, against the weight's); the values
+// below are Scenario.SpaceplaneRotate's (it flies them). No elevator: never; no nose wheel ahead: nothing to raise (0)
+TEST_CASE ("[r19] accfix C: VR waits for the elevators to raise the nose", "[r19][calib]")
+{
+	vdef::VesselDef acc;
+	std::vector<vdef::Finding> f;
+	REQUIRE (vdef::ParseFile (std::string (SOURCE_DIR) + "/Tests/Kit/AccDGHome/vessel.def", acc, f));
+	struct Case { const char *name; const vdef::VesselDef *d; double vr, lift, rotate; } cases[] = {
+		{ "AccDGHome", &acc, ACC_VR, 77.3, ACC_VR },
+		{ "CalibDG", &Built (false), CDG_VR, 86.3, CDG_VROT },
+	};
+	for (const Case &c : cases) {
+		Figures fg = ComputeFigures (*c.d);
+		INFO (c.name << ": VR " << fg.vTakeoff << " m/s (the wing's " << fg.vTakeoffLift << ", the elevators' " << fg.vRotate << ")");
+		REQUIRE (fg.hasSpeeds);
+		CHECK_THAT (fg.vTakeoffLift, WithinAbs (c.lift, 0.2));
+		CHECK_THAT (fg.vRotate, WithinAbs (c.rotate, 0.2));
+		CHECK_THAT (fg.vTakeoff, WithinAbs (c.vr, 0.2));
+		CHECK (fg.vTakeoff == std::max (fg.vTakeoffLift, fg.vRotate));
+	}
+	{ // no elevator: the nose never comes up
+		vdef::VesselDef n = acc;
+		n.aero.surfaces.erase (std::remove_if (n.aero.surfaces.begin (), n.aero.surfaces.end (), [](const vdef::Surface &s) { return s.type == "elevator"; }), n.aero.surfaces.end ());
+		Figures fg = ComputeFigures (n);
+		CHECK (fg.vRotate == partsaero::ROTATE_NEVER);
+		CHECK (fg.vTakeoff == partsaero::ROTATE_NEVER);
+	}
+	{ // no gear to stand on: nothing to raise (the wing's VR)
+		vdef::VesselDef n = acc;
+		n.gear.sets.clear ();
+		Figures fg = ComputeFigures (n);
+		CHECK (fg.vRotate == 0);
+		CHECK (fg.vTakeoff == fg.vTakeoffLift);
 	}
 }
 

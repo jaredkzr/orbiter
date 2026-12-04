@@ -478,6 +478,11 @@ Figures ComputeFigures (const VesselDef &def0, const vdef::AutoInertia &autoIner
 		partsaero::Speeds sp = partsaero::AirSpeeds (def, fg.full, fg.dry);
 		fg.hasSpeeds = sp.valid;
 		fg.vStall = sp.stall, fg.vTakeoff = sp.takeoff, fg.vLanding = sp.landing;
+		// [r19] (accfix C, M2) and whether the elevators can raise the nose by then (the main wheels far ahead of the lift)
+		fg.vTakeoffLift = sp.takeoff;
+		fg.vRotate = sp.valid ? partsaero::RotateSpeed (def, fg.full, fg.cg) : 0.0;
+		if (fg.vRotate == partsaero::ROTATE_NEVER) fg.vTakeoff = partsaero::ROTATE_NEVER;
+		else fg.vTakeoff = std::max (fg.vTakeoff, fg.vRotate);
 	}
 	return fg;
 }

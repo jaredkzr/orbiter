@@ -488,7 +488,10 @@ kit's again. Legacy ships are never touched.
   for a loft set level, horizontal rolled 90 degrees). It **replaces** the
   loft's slender-body airfoil on that axis: a level lifting body has
   `<part>_lift` and the slender yaw term `<part>_bodyy`, no `<part>_body`. Its numbers (a scale on the lift slope, the stall range,
-  no drag of its own: the ship's cross sections carry it) are in one place,
+  no drag of its own below the stall: the ship's cross sections carry it; past the stall the flat plate's normal force,
+  `cd90` 1.2 as a panel's, acting at the planform's area centroid (the flat plate's `cpAft`: from the quarter chord back
+  to `shapegen::Planform::centroid`, in mean chords; CalibDG's 0.25) - [r19] accfix C: with 0 the body's force vanished
+  past its stall; at the quarter chord, ahead of the centre of gravity, it pitched CalibDG up past 35 degrees) are in one place,
   `bodylift` in `Src/Orbiter/Creator/PartsAero.cpp`; Task 5.3 tuned the lift
   slope's scale 1.0 -> 1.5 (`partsaero::BODY_LIFT_SLOPE_SCALE`) against the
   stock DG and Atlantis. A lifting body alone makes the
@@ -518,6 +521,43 @@ kit's again. Legacy ships are never touched.
   A ship with no lifting airfoil shows "n/a". The gear adds no lift in these
   models. For CalibDG the speeds are 53 / 86 / 59 m/s; the landing speed
   measured in the sim by Scenario.CalibLift is 58.0 m/s.
+
+  [r19] (accfix C) VR is the higher of that and the speed at which the
+  elevators, fully up (the trim neutral), raise the nose about the main wheels
+  (`partsaero::RotateSpeed`): the ship on its first touchdown set (the side
+  view's lower-hull edge under the centre of gravity: nose wheel ahead, main
+  wheels behind), the nose strut unloaded and the main struts pressed by the
+  weight the air does not hold, sea-level air, the main engines full; upward
+  forces turn about the main wheels' contact, forces along the runway about the
+  centre of gravity's height (the wheels roll), the main wheels' rolling
+  friction (mu_lng) on their load. "never" when the elevators cannot raise
+  it. Against the sim (Scenario.SpaceplaneRotate, the stick held back from
+  release): the acceptance tester's DG lookalike 128 against 133 m/s (its
+  wing alone said 77), CalibDG 86 (wing; its elevators' 81) against 88, the
+  stock DG full 155.5 against 159.5.
+- **Rotation damping** ([r19] accfix C). Orbiter's airfoils feel no rotation
+  (each reads the angle of attack at the centre of gravity), so a ship's
+  rotation is damped by its `aero.body.rotDrag` alone (the core's moment:
+  dynamic pressure x cs.y x rotDrag x the rate; Vessel.cpp). The stock ships
+  set theirs by hand; a ship of parts had the core's 0.01, and at a 30 fps step
+  the frame-held aerodynamic moments pumped its pitch and yaw at hypersonic
+  speed (the acceptance tester's entries: swings of 35 degrees, a flat spin).
+  A Real or Future ship whose definition gives no rotDrag is damped as its
+  level's calibration ship is, for its inertia (the runtime: `LevelRotDrag`
+  in `Src/Orbiter/GenericVessel.cpp`; a definition's own rotDrag wins; Legacy
+  ships keep the core's):
+
+  `rotDrag_k = ref_k x (ref cs.y / cs.y) x (pmi_k x mass) / (ref pmi_k x ref mass)`
+  (mass: the empty ship's)
+
+  | level | ref rotDrag (x, y, z) | ref cs.y [m2] | ref PMI (x, y, z) [m2] | ref mass [kg] | from |
+  |---|---|---|---|---|---|
+  | Future | 0.10, 0.13, 0.04 | 186.9 | 15.5, 22.1, 7.7 | 11 000 | the stock DG: `SetRotDrag`, `SetCrossSections`, `SetPMI`, `EMPTY_MASS` (Src/Vessel/DeltaGlider/DeltaGlider.cpp, .h) |
+  | Real | 0.43, 0.43, 0.29 | 389.1 | 78.2, 82.1, 10.7 | 77 564.3 | Atlantis: `SetRotDrag`, `ORBITER_CS`, `SetPMI`, `ORBITER_EMPTY_MASS` (Src/Vessel/Atlantis/Atlantis/Atlantis.cpp, .h) |
+
+  The acceptance tester's DG lookalike gets 0.58, 0.71, 0.19; CalibDG 0.50,
+  0.62, 0.17 (Scenario.SpaceplaneEntry: from orbit to the Cape at a 1/30 s
+  step).
 - **The pilot's eye** (task 5.3). A shape cabin's camera is at the forward
   third of the cabin on the centre line, 60 % up its skin; with a canopy on
   the part over that station (a surface loft, upright) it is raised to 75 %

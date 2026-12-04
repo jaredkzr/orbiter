@@ -2915,6 +2915,15 @@ namespace {
 		pf.aspect = Rn ((hi - lo) * (hi - lo) / area, 1e4);
 		pf.sweep = 0;
 		pf.cp = Rn3 (Vec3{ xc, cy, cz }, 1e4);
+		{ // [r19] (accfix C) the area's centroid along z (the width straight between rings): where a stalled body's normal force acts
+			double Az = 0, A = 0;
+			for (size_t k = 0; k + 1 < n; k++) {
+				const double w0 = x1[k] - x0[k], w1 = x1[k + 1] - x0[k + 1], dz = z[k + 1] - z[k];
+				A += 0.5 * (w0 + w1) * dz;
+				Az += dz * (w0 * (z[k] / 2 + z[k + 1] / 6 - z[k] / 6) + w1 * (z[k] / 6 + z[k + 1] / 3));
+			}
+			pf.centroid = Rn3 (Vec3{ xc, cy, A > 0 ? Az / A : cz }, 1e4);
+		}
 		pf.normal = Vec3{ 0, 1, 0 };
 		return pf;
 	}

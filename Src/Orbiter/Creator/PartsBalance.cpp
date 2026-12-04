@@ -5,6 +5,7 @@
 // definition alone (Model.cpp's checks use it).
 
 #include "PartsAero.h"
+#include "VesselDefExpr.h" // [r19] (accfix C fix 1: the gear set the ship stands on)
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -20,6 +21,7 @@ using json = vdef::json;
 namespace {
 	constexpr double PI = 3.14159265358979323846;
 	bool Made (const vdef::Airfoil &a) { return a.extra.value ("generated", std::string ()) == "parts"; }
+	Vec3 Sub (const Vec3 &a, const Vec3 &b) { return Vec3{ a[0] - b[0], a[1] - b[1], a[2] - b[2] }; }
 	double SlopeOf (const vdef::Airfoil &a)
 	{
 		double s = a.model.value ("liftSlope", 0.0);
@@ -177,6 +179,118 @@ Speeds AirSpeeds (const VesselDef &def, double takeoffMass, double landingMass)
 	s.takeoff = speed (takeoffMass, s.liftArea);
 	s.stall = speed (takeoffMass, s.liftAreaMax);
 	return s;
+}
+
+double RotateSpeed (const VesselDef &def, double mass, const Vec3 &cg)
+{
+	const double G0 = 9.80665;
+	if (def.gear.sets.empty () || !(mass > 0)) return 0;
+	// the set it stands on, as the runtime picks it (GenericBehaviour::SelectTouchdownSet): the first whose `when` holds -
+	// here the ship as it starts, its animations at their start states (the gear down on the runway), landed - else the
+	// fallback set (no `when`, or "default"), else the first
+	const vdef::TouchdownSet *set = nullptr, *fallback = nullptr;
+	for (const auto &gs : def.gear.sets) {
+		if (gs.when.empty () || gs.when == "default") { if (!fallback) fallback = &gs; continue; }
+		vdef::Expr e;
+		std::string err;
+		if (!e.Parse (gs.when, err)) continue;
+		auto value = [&](int i) {
+			const std::string &ch = e.Channels ()[(size_t)i];
+			if (ch.rfind ("anim:", 0) == 0)
+				for (const auto &a : def.animations) if ("anim:" + a.id == ch) return a.start.value_or (a.initial);
+			return ch == "landed" || ch == "contact" ? 1.0 : 0.0;
+		};
+		if (e.True (value)) { set = &gs; break; }
+	}
+	if (!set) set = fallback ? fallback : &def.gear.sets[0];
+	if (set->points.size () < 2) return 0;
+	// what it stands on, seen from the side: the lower hull of the touchdown points (z, y); the edge under the centre of
+	// gravity holds it - its forward end the nose wheel, its aft end the main wheels (other points of the set, a wing
+	// tip's or the tail's, stand clear of the ground). (A taildragger: its main wheels are that edge's forward end and the
+	// tail wheel its aft end, so this is the speed at which the elevator lifts the main wheels about the tail wheel - the
+	// three-point lift-off, not a rotation; the read-out keeps the name VR)
+	std::vector<std::pair<double, double>> zy;
+	for (const auto &p : set->points) zy.push_back ({ p.pos[2], p.pos[1] });
+	std::sort (zy.begin (), zy.end ());
+	std::vector<std::pair<double, double>> lo;   // (the lower hull, by z: Andrew's monotone chain)
+	for (const auto &q : zy) {
+		while (lo.size () >= 2) {
+			const auto &a = lo[lo.size () - 2], &b = lo.back ();
+			if ((b.first - a.first) * (q.second - a.second) - (b.second - a.second) * (q.first - a.first) <= 0) lo.pop_back ();
+			else break;
+		}
+		lo.push_back (q);
+	}
+	double zn = 0, yn = 0, zm = 0, ym = 0;
+	bool held = false;
+	for (size_t i = 1; i < lo.size () && !held; i++)
+		if (lo[i - 1].first <= cg[2] && cg[2] <= lo[i].first && lo[i].first > lo[i - 1].first + 0.1)
+			zm = lo[i - 1].first, ym = lo[i - 1].second, zn = lo[i].first, yn = lo[i].second, held = true;
+	if (!held) return 0;   // (nothing ahead of and behind the centre of gravity to stand on: no nose wheel to raise)
+	double mu = 0, k = 0, nm = 0;   // the main wheels' rolling friction (TOUCHDOWNVTX::mu_lng) and their struts' stiffness
+	for (const auto &p : set->points)
+		if (std::fabs (p.pos[2] - zm) < 1e-6 && std::fabs (p.pos[1] - ym) < 1e-6) mu += p.muLng, k += p.stiffness, nm++;
+	if (nm > 0) mu /= nm;
+	const double W = mass * G0;
+	auto dot = [](const Vec3 &a, const Vec3 &b) { return a[1] * b[1] + a[2] * b[2]; };
+	// the nose-up moment at the stand's pitch th (the air along the runway: the angle of attack th), as perQ q + still
+	// [m^3, N m], and the air's upward force per dynamic pressure liftQ [m^2]
+	auto moments = [&](double th, double ymain, double &perQ, double &still, double &liftQ) {
+		const double ca = std::cos (th), sa = std::sin (th);
+		const Vec3 ldir{ 0, ca, sa }, ddir{ 0, sa, -ca };   // (the runtime's lift and drag directions)
+		const Vec3 up{ 0, ca, sa }, fwd{ 0, -sa, ca };      // (the world's up and the runway's forward, in the ship's frame)
+		const Vec3 P{ 0, ymain, zm };
+		// a force f at r: its upward part about the main wheels' contact (the ground holds them down), its part along
+		// the runway about the centre of gravity's height (the wheels roll: nothing on the ground holds the ship back,
+		// the whole ship speeds up or slows down - the engines' thrust through the centre of gravity raises no nose)
+		auto nose = [&](const Vec3 &r, const Vec3 &f) {
+			return dot (Sub (r, P), fwd) * dot (f, up) - (dot (Sub (r, P), up) - dot (Sub (cg, P), up)) * dot (f, fwd);
+		};
+		perQ = still = liftQ = 0;
+		auto add = [&](const Vec3 &r, const Vec3 &f) { perQ += nose (r, f), liftQ += dot (f, up); };
+		for (const auto &a : def.aero.airfoils) {
+			if (a.orientation != "vertical" || !(a.area > 0)) continue;
+			const double cl = CurveOf (a).Cl (th);
+			add (a.ref, Vec3{ 0, ldir[1] * cl * a.area, ldir[2] * cl * a.area });
+		}
+		for (const auto &s : def.aero.surfaces) {
+			if (s.type != "elevator" || !(s.area > 0)) continue;
+			const double sense = s.axis == "-x" ? -1.0 : 1.0;   // (+x and auto: the runtime's AIRCTRL_AXIS_XPOS)
+			const double lift = -sense * s.dcl * s.area;        // (the stick fully back: level +1)
+			add (s.ref, Vec3{ 0, ldir[1] * lift + ddir[1] * s.area, ldir[2] * lift + ddir[2] * s.area });
+		}
+		still += nose (cg, Vec3{ 0, -up[1] * W, -up[2] * W });
+		// the main wheels' rolling friction, on the ground behind them (their load the weight less the air's lift; the
+		// nose wheel's none as it rises): nose down about the centre of gravity's height
+		const double h = dot (Sub (cg, P), up);
+		still -= mu * h * W, perQ += mu * h * liftQ;
+		for (const std::string &id : def.groups.main) {
+			const vdef::Thruster *t = def.FindThruster (id);
+			if (!t || !(t->thrust > 0)) continue;
+			const double f = t->thrust * (t->ispRef && t->isp > 0 ? *t->ispRef / t->isp : 1.0);   // (at sea level)
+			const double l = std::sqrt (t->dir[0] * t->dir[0] + t->dir[1] * t->dir[1] + t->dir[2] * t->dir[2]);
+			if (l > 0) still += nose (t->pos, Vec3{ 0, f * t->dir[1] / l, f * t->dir[2] / l });
+		}
+	};
+	// the stand as the nose wheel lifts: its strut unloaded (at its length), the main wheels' struts pressed by the
+	// weight the air does not hold (so the nose sits higher than standing still: a few tenths of a degree up to two)
+	// (a fixed point: the speed sets the struts' load, the load the stand; it settles in two or three rounds - stops when
+	// the speed moves less than 0.01 m/s, at most 20 rounds)
+	double v = 0, ymain = ym;
+	for (int it = 0; it < 20; it++) {
+		const double th = std::atan2 (ymain - yn, zn - zm);
+		double perQ, still, liftQ;
+		moments (th, ymain, perQ, still, liftQ);
+		if (still >= 0) return 0;              // (the nose rises standing still)
+		if (!(perQ > 0)) return ROTATE_NEVER;  // (the elevators cannot raise it)
+		const double vn = std::sqrt (2 * -still / (SEA_LEVEL_DENSITY * perQ));
+		const bool settled = std::fabs (vn - v) < 0.01;
+		v = vn;
+		if (settled) break;
+		const double load = std::max (0.0, W - 0.5 * SEA_LEVEL_DENSITY * v * v * liftQ);
+		ymain = ym + (k > 0 ? load / k : 0.0);
+	}
+	return v;
 }
 
 } // namespace partsaero

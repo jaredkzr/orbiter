@@ -26,7 +26,11 @@ namespace {
 	namespace bodylift {
 		constexpr double SLOPE_SCALE = BODY_LIFT_SLOPE_SCALE; // (PartsAero.h)
 		constexpr double STALL_MIN = 14.0, STALL_MAX = 32.0; // [deg] its stall (12 + 24 / aspect, as a wing's, within these)
-		constexpr double CD0 = 0.0, CD90 = 0.0;           // (its drag is the body's: the ship's cross sections)
+		// (its drag at low angles is the body's: the ship's cross sections. Past its stall the flat plate's normal force: a
+		// body at a high angle of attack pushes a large normal force as a wing does - CD90 0 dropped all of it past the
+		// stall, so between the panels' stall and the body's the pitching moment turned unstable and CalibDG fell through
+		// its 35 deg trim [r19] accfix C; the panels' 1.2. Below the stall it is the attached-flow slope alone)
+		constexpr double CD0 = 0.0, CD90 = 1.2;
 	}
 	bool LiftingBody (const VesselDef &def, const Part &p);
 
@@ -73,10 +77,10 @@ namespace {
 		}
 		return out;
 	}
-	json Plate (double slope, double aspect, double stallDeg, double cd0, double cd90)
+	json Plate (double slope, double aspect, double stallDeg, double cd0, double cd90, double cpAft = 0)
 	{
 		return json{ { "type", "flatplate" }, { "liftSlope", R4 (slope) }, { "aspect", R4 (aspect) }, { "aoa0Deg", 0 }, { "stallDeg", R4 (stallDeg) },
-			{ "stallWidthDeg", 6 }, { "cd0", cd0 }, { "cd90", R4 (cd90) }, { "oswald", 0.8 }, { "cm0", 0 }, { "cmSlope", 0 }, { "cpAft", 0 }, { "wave", false } };
+			{ "stallWidthDeg", 6 }, { "cd0", cd0 }, { "cd90", R4 (cd90) }, { "oswald", 0.8 }, { "cm0", 0 }, { "cmSlope", 0 }, { "cpAft", cpAft > 0 ? json (R4 (cpAft)) : json (0) }, { "wave", false } };
 	}
 }
 
@@ -240,8 +244,12 @@ bool Make (VesselDef &def, const kit::Catalogue *cat)
 			a.orientation = bodyAxis;
 			a.ref = R4 (b.cp);
 			a.chord = R4 (b.mac), a.area = R4 (b.area), a.aspect = R4 (b.aspect);
+			// (past the stall its normal force acts at the planform's area centroid, not the attached flow's quarter chord: the
+			// flat plate's cpAft, in mean chords - [r19] accfix C; at the quarter chord, ahead of the centre of gravity, the
+			// stalled body's force pitched CalibDG up past 35 deg)
+			const double cpAft = b.mac > 0 ? std::max (0.0, (b.cp[2] - b.centroid[2]) / b.mac) : 0.0;
 			a.model = Plate (bodylift::SLOPE_SCALE * LiftSlope (b.aspect), b.aspect,
-				std::clamp (12.0 + 24.0 / std::max (b.aspect, 1e-3), bodylift::STALL_MIN, bodylift::STALL_MAX), bodylift::CD0, bodylift::CD90);
+				std::clamp (12.0 + 24.0 / std::max (b.aspect, 1e-3), bodylift::STALL_MIN, bodylift::STALL_MAX), bodylift::CD0, bodylift::CD90, cpAft);
 			a.extra["generated"] = "parts";
 			ae.airfoils.push_back (a);
 			any = true;
