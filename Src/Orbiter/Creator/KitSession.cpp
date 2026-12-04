@@ -68,10 +68,10 @@ bool BeforeSave ()
 void Opened ()
 {
 	// [accfixA] a ship saved on its belly before the stance rule took it (a stack built on decouplers): on its tail now,
-	// an unsaved change (Fly saves it)
-	if (!H().doc.readOnly && Restance (H().doc.def, Installed ())) {
+	// an unsaved change (Fly saves it) - the editor's, not the author's: no undo step (fix 1)
+	if (!H().doc.readOnly && Restance (H().doc.def, Installed ()) && H().doc.Amend ()) {
 		printf ("Creator: a stack launch: its base made again, on its tail\n");
-		creator::Edited ();
+		creator::Changed ();
 	}
 	Offer &o = O();
 	o.parts = NewerKit (H().doc.def, Installed ());

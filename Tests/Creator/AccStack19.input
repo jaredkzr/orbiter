@@ -7,7 +7,8 @@
 # within 2 deg of the local vertical, the main engines pushing up), settled; so on the Pad. The Fly card starts it on
 # the launch pad; flown with the fuel slider at about half, it stands upright on the launch stand, nose up, with the
 # fuel the card gave (not refuelled by the pad), held 5 s. In between, the steps taken out and written again by the hangar
-# (an edit of the parts) turn its stance with them. Before: it lay on its belly on the stand, 83 % fuel became 100 %.
+# (an edit of the parts) turn its stance with them; its speeds read "n/a" (a rocket); [accfixA] fix 1: the Fly card's launch
+# choice puts it level (belly, runway, speeds) and upright again. Before: it lay on its belly on the stand, 83 % fuel became 100 %.
 timeout 120
 waitfor @hangar.save
 wait 100
@@ -22,6 +23,8 @@ lua check ("ground: the main engines push up", thrustoff () < 3, string.format (
 lua alt0 = v:get_altitude (); oapi.write_log (string.format ("AccStack19: ground: %.3f m, %.3f deg off the vertical, thrust %.3f deg", alt0, tilt (), thrustoff ()))
 wait 100
 lua check ("ground: settled, it stays (2 s)", math.abs (v:get_altitude () - alt0) < 0.05 and tilt () < 2, string.format ("%.3f m moved, %.2f deg", v:get_altitude () - alt0, tilt ()))
+lua check ("a rocket's read-out: no stall, rotation or landing speed", creator.stat ("Stall/VR/land") == "n/a", creator.stat ("Stall/VR/land"))
+
 
 # the player's way: the steps taken out (no stack launch: on its belly), then an edit of the parts - the hangar writes the
 # steps from the decouplers again, and the stance turns with them (before: the base made on its belly read as the author's)
@@ -31,6 +34,23 @@ lua check ("no steps: on its belly", creator.base_upright () == 0, tostring (cre
 lua check ("an edit of the parts", creator.test_hook ("touch"), "no hook")
 wait 20
 lua check ("the steps written again: on its tail", creator.base_upright () == 1, tostring (creator.base_upright ()))
+
+# [accfixA] fix 1: the launch is the player's to choose on the Fly card ("upright from the pad" | "level from the runway"),
+# the rule's until picked: level puts it on its belly with its speeds read and the runway first; upright stands it again
+click @hangar.fly
+waitfor @hangar.fly.launch
+wait 5
+click "@ui:Level from the runway"
+wait 20
+lua check ("level: on its belly", creator.base_upright () == 0, tostring (creator.base_upright ()))
+lua check ("level: the runway first", creator.fly_start () == 1, tostring (creator.fly_start ()))
+lua check ("level: its speeds read", creator.stat ("Stall/VR/land") ~= "n/a" and creator.stat ("Stall/VR/land") ~= "", creator.stat ("Stall/VR/land"))
+click "@ui:Upright from the pad"
+wait 20
+lua check ("upright again: on its tail", creator.base_upright () == 1, tostring (creator.base_upright ()))
+lua check ("upright again: the pad first", creator.fly_start () == 2, tostring (creator.fly_start ()))
+click @hangar.fly
+wait 10
 
 # on the pad, on the launch stand
 click "@ui:Pad"

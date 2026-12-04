@@ -207,6 +207,14 @@ bool Document::Commit ()
 	return true;
 }
 
+bool Document::Amend ()
+{
+	std::string t = vdef::Write (def);
+	if (t == current) return false;
+	current = t;
+	return true;
+}
+
 void Document::Revert ()
 {
 	Set (current);
@@ -745,11 +753,17 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 				none ? "On a launch pad the stand holds the rocket until you release it: add a first step, \"Release from the stand\" (Space)"
 					: "On a launch pad the stand holds the rocket until you release it: add a first step, \"Release from the stand\" (Space); now Space's first step, \"" + first + "\", lets it go");
 		}
-		if (!PadFirstStepOk (def0, &first))
+		if (!tech::LevelLaunch (def0) && !PadFirstStepOk (def0, &first)) // ([accfixA] launched level, from the runway: no stand)
 			add (Check::WARNING, "From a launch pad the stand holds it until Space runs the first step, here \"" + first
 				+ "\": add a first step that releases the stand ({\"release\": \"stand\"})", "sequence", "release-step",
 				"On a launch pad, Space lets go of the stand - and its first step, \"" + first + "\", runs at the same time. "
 				"Add a first step that only releases the stand");
+	}
+	// [accfixA] a ship that would launch upright whose main engines push across its axis (a root turned by hand): it is
+	// not stood up on its tail (it would lie on its back) - said, not changed
+	if (tech::UprightLaunch (def0) && tech::ThrustOffAxis (def0)) {
+		const std::string tip = "The main engines don't push along the ship's axis: turn the root in Build so they point down the tail";
+		add (Check::TIP, tip, def0.parts.empty () ? std::string ("groups/main") : "parts/" + def0.parts[0].id, "", tip);
 	}
 	if (def.docks.empty()) add (Check::TIP, "No docking port", "docks", "", "It cannot dock: no docking port");
 	if (!def.cockpit.cameraPos && !def.cockpit.extra.contains ("views")) add (Check::TIP, "No cockpit camera: the cockpit view is at the CG", "cockpit", "camera", "The cockpit view is at its centre of mass: no seat for the camera yet"); // ([cockpit] views: the first is the camera)

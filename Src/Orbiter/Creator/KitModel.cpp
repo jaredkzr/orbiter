@@ -1944,13 +1944,13 @@ bool StanceAfterSteps (VesselDef &def, const Catalogue &cat, const VesselDef &be
 
 bool Restance (VesselDef &def, const Catalogue &cat)
 {
-	if (!tech::StackLaunch (def)) return false;
+	if (!tech::StackLaunch (def)) return false; // ([accfixA] fix 1: not when its main engines push across its axis either)
 	auto base = std::find_if (def.gear.sets.begin (), def.gear.sets.end (), [](const vdef::TouchdownSet &s) { return s.id == "base"; });
 	if (base == def.gear.sets.end () || !base->extra.contains ("from")) return false; // (none, or not the kit's)
 	// (as the rule stands it: first, a ring across the axis at the tail - one z)
 	bool ring = base == def.gear.sets.begin () && base->points.size () >= 3;
 	for (const auto &q : base->points) ring = ring && std::fabs (q.pos[2] - base->points[0].pos[2]) < 1e-6;
-	if (ring || Has (StrList (base->extra.value ("edited", json ())), "points")) return false; // (the author's own: kept)
+	if (ring || !StrList (base->extra.value ("edited", json ())).empty ()) return false; // (the author's own, any field of it: kept)
 	VesselDef was = def;
 	def.gear.sets.erase (base);
 	RewireImpl (def, cat, nullptr); // (the kit's base made again: on its tail, the first set)

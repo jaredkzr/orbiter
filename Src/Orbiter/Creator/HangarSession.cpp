@@ -1277,9 +1277,9 @@ int FlyStart () { return Dlg () ? Dlg ()->FlyStart () : -1; } // [r19]
 
 int DefaultFlyStart (const vdef::VesselDef &def)
 {
-	if (tech::StackLaunch (def)) return 2; // [r19] (task 6.4) the launch pad, on the stand (WriteFlight's case 2), upright
-	if (guide::Spaceplane (def)) return 1; // [r19] the runway, Cape Canaveral SLF 33 (WriteFlight's case 1; design 19, 7.6)
-	return 0;
+	// [r19] (task 6.4) a stack launch: the launch pad, on the stand (WriteFlight's case 2), upright; a spaceplane the runway,
+	// Cape Canaveral SLF 33 (case 1; design 19, 7.6); [accfixA] a ship the player launches level the runway too
+	return tech::FlyStartDefault (def);
 }
 
 bool Fly (int where, double fuel)

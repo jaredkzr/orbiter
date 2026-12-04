@@ -12,6 +12,8 @@
 #define __CREATOR_TECHLEVEL_H
 
 #include "VesselDef.h"
+#include "KitType.h" // [accfixA] (a part's kit tag)
+#include <cmath>
 #include <string>
 
 namespace creator {
@@ -30,33 +32,101 @@ namespace tech {
 		return w == "real" ? REAL : w == "future" ? FUTURE : LEGACY;
 	}
 
-	/// [accfixA] Whether the ship's stages drop through decouplers: a part of the kit's decoupler or side decoupler (a
-	/// mirror twin by its source's type) with a part hanging from it. The hangar's stack: one ship, its stages dropped
-	/// as debris ("stages as docked vessels" at run time), not the calibration file's stack members
+	/// [accfixA] Whether the ship's stages drop through decouplers: a part of the kit's decoupler or side decoupler type
+	/// (KitType.h: PartKind's test too; a mirror twin by its source's type) with a part hanging from it. The hangar's stack:
+	/// one ship, its stages dropped as debris ("stages as docked vessels" at run time), not the calibration file's members
 	inline bool DecouplerStages (const vdef::VesselDef &def)
 	{
 		for (const auto &p : def.parts) {
-			const vdef::Part &d = vdef::DataOf (def, p);
-			auto k = d.extra.find ("kit");
-			if (k == d.extra.end () || !k->is_object ()) continue;
-			const std::string t = k->value ("type", std::string ());
-			const size_t sl = t.rfind ('/');
-			const std::string n = sl == std::string::npos ? t : t.substr (sl + 1);
-			if (n != "decoupler" && n != "decoupler_side") continue;
+			if (!kittag::IsDecouplerName (kittag::Name (def, p))) continue;
 			for (const auto &q : def.parts) if (q.parent == p.id) return true;
 		}
 		return false;
 	}
-
-	/// [r19] (task 6.4) A Real or Future ship that is a stack launch (vdef::StackLaunch: members, and a sequence that
-	/// lifts it off): it stands upright on its tail and flies from the launch pad. A Legacy ship keeps its stance and start.
-	/// [accfixA] Stages dropping through decouplers count as members do (DecouplerStages, and a sequence that lifts it off:
-	/// vdef::LiftsOff) - the stack a player builds in the hangar: a winged orbiter on side decouplers stands on its tail
-	/// too, nose up. A spaceplane with no stage to drop keeps the belly rule
-	inline bool StackLaunch (const vdef::VesselDef &def)
+	/// [accfixA] Stack members (extra.stack.members, the calibration file's form)
+	inline bool StackMembers (const vdef::VesselDef &def)
+	{
+		auto s = def.extra.find ("stack");
+		if (s == def.extra.end () || !s->is_object ()) return false;
+		auto m = s->find ("members");
+		return m != s->end () && m->is_array () && !m->empty ();
+	}
+	/// [accfixA] The ship's kind as the "New ship" card set it: a spaceplane (extra creator.kind; Tech.h's Spaceplane)
+	inline bool KindSpaceplane (const vdef::VesselDef &def)
+	{
+		auto c = def.extra.find ("creator");
+		return c != def.extra.end () && c->is_object () && c->value ("kind", std::string ()) == "spaceplane";
+	}
+	/// [accfixA] The player's launch choice (extra creator.launch: "upright", from the pad; "level", from the runway; ""
+	/// none - the rule decides). Kept by the reader (the creator bag), ignored by the run time
+	inline std::string LaunchChoice (const vdef::VesselDef &def)
+	{
+		auto c = def.extra.find ("creator");
+		if (c == def.extra.end () || !c->is_object ()) return std::string ();
+		const std::string w = c->value ("launch", std::string ());
+		return w == "upright" || w == "level" ? w : std::string ();
+	}
+	inline void SetLaunchChoice (vdef::VesselDef &def, const std::string &w)
+	{
+		if (w.empty ()) {
+			auto c = def.extra.find ("creator");
+			if (c != def.extra.end () && c->is_object ()) c->erase ("launch");
+			return;
+		}
+		if (!def.extra.contains ("creator") || !def.extra["creator"].is_object ()) def.extra["creator"] = vdef::json::object ();
+		def.extra["creator"]["launch"] = w;
+	}
+	/// [accfixA] The main engines' net thrust (the main group, design frame) more than 45 deg off +z, the axis a stack stands
+	/// on: a root turned by hand (the tester's orbiter at rot -90: its engines pushing along +y). False: no main thrust
+	inline bool ThrustOffAxis (const vdef::VesselDef &def)
+	{
+		double F[3] = { 0, 0, 0 };
+		for (const auto &id : def.groups.main) {
+			const vdef::Thruster *t = def.FindThruster (id);
+			if (!t) continue;
+			vdef::Vec3 d = t->dir;
+			if (!t->part.empty ()) if (const vdef::Part *p = def.FindPart (t->part)) d = vdef::PlacementOf (def, *p).ApplyDir (d);
+			for (int i = 0; i < 3; i++) F[i] += t->thrust * d[i];
+		}
+		const double l = std::sqrt (F[0] * F[0] + F[1] * F[1] + F[2] * F[2]);
+		return l > 0 && F[2] / l < 0.70710678118654752; // (cos 45 deg)
+	}
+	/// [accfixA] The launch the ship would have, its main thrust's axis aside: the player's choice; else (the rule) a ship
+	/// that is not a spaceplane, with stages to drop (members or decoupler stages), whose sequence lifts it off (a stand
+	/// release, or an ignite before any drop: vdef::LiftsOff). A Legacy ship: none
+	inline bool UprightLaunch (const vdef::VesselDef &def)
 	{
 		if (Of (def) == LEGACY) return false;
-		return vdef::StackLaunch (def) || (DecouplerStages (def) && vdef::LiftsOff (def));
+		const std::string c = LaunchChoice (def);
+		if (!c.empty ()) return c == "upright";
+		return !KindSpaceplane (def) && (StackMembers (def) || DecouplerStages (def)) && vdef::LiftsOff (def);
+	}
+	/// [accfixA] A ship launched level, from the runway: the player's choice, or (no choice) a spaceplane. The hangar's
+	/// sequence then has no "Release from the stand" (StageModel DecouplerSequence)
+	inline bool LevelLaunch (const vdef::VesselDef &def)
+	{
+		if (Of (def) == LEGACY) return false;
+		const std::string c = LaunchChoice (def);
+		return c.empty () ? KindSpaceplane (def) : c == "level";
+	}
+	/// [accfixA] Whether the launch is the player's to choose: a Real or Future ship with stages to drop
+	inline bool LaunchChoosable (const vdef::VesselDef &def)
+	{
+		return Of (def) != LEGACY && (StackMembers (def) || DecouplerStages (def));
+	}
+
+	/// [r19] (task 6.4) A Real or Future ship that is a stack launch: it stands upright on its tail (design -z) and flies
+	/// from the launch pad. A Legacy ship keeps its stance and start. [accfixA] UprightLaunch (the player's choice, else the
+	/// rule: not a spaceplane, stages to drop, a sequence that lifts it off) - unless its main engines do not push along
+	/// +z (ThrustOffAxis: a root turned by hand; the hangar says so in Checks, its stance left as it is)
+	inline bool StackLaunch (const vdef::VesselDef &def) { return UprightLaunch (def) && !ThrustOffAxis (def); }
+	/// [accfixA] The Fly card's start until the player picks one (HangarSession DefaultFlyStart): a stack launch the launch pad
+	/// (2, on the stand), a spaceplane or a ship the player launches level the runway (1), else where it stands (0)
+	inline int FlyStartDefault (const vdef::VesselDef &def)
+	{
+		if (tech::StackLaunch (def)) return 2;
+		if (KindSpaceplane (def) || LaunchChoice (def) == "level") return 1;
+		return 0;
 	}
 
 } // namespace tech

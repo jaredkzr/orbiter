@@ -6,6 +6,7 @@
 #include "StageModel.h"
 #include "VesselDefExpr.h"
 #include "TechLevel.h" // [r19] (task 6.4: tech::StackLaunch)
+#include "KitType.h" // [accfixA] (a part's kit tag)
 #include <algorithm>
 #include <cctype>
 #include <climits>
@@ -988,22 +989,9 @@ std::string NameOf (const Model &m, const std::string &member)
 // [impl13] parts in words
 
 namespace {
-	// [accfixA] (a mirror twin's kit tag is its source's: a mirror image has none of its own - the twin of a side
-	// decoupler was no decoupler, the hangar's sequence named it "decoupler2_m" and dropped one booster in a step)
-	std::string KitTypeOf (const VesselDef &d, const vdef::Part &p)
-	{
-		const vdef::Part &s = vdef::DataOf (d, p);
-		auto k = s.extra.find ("kit");
-		if (k == s.extra.end () || !k->is_object ()) return std::string ();
-		return k->value ("type", std::string ());
-	}
-	std::string KitSym (const VesselDef &d, const vdef::Part &p)
-	{
-		const vdef::Part &s = vdef::DataOf (d, p);
-		auto k = s.extra.find ("kit");
-		if (k == s.extra.end () || !k->is_object ()) return std::string ();
-		return k->value ("sym", std::string ());
-	}
+	// [accfixA] a part's kit tag: KitType.h (a mirror twin's is its source's - the twin of a side decoupler was no
+	// decoupler, the hangar's sequence named it "decoupler2_m" and dropped one booster in a step)
+	std::string KitSym (const VesselDef &d, const vdef::Part &p) { return kittag::Sym (d, p); }
 	bool IsDecoupler (const std::string &kind) { return kind == "Decoupler" || kind == "Side decoupler"; }
 	std::string Lower (std::string s) { if (!s.empty () && !(s.size () > 1 && std::isupper ((unsigned char)s[1]))) s[0] = (char)std::tolower ((unsigned char)s[0]); return s; } // ([impl16] "RCS" kept)
 	std::string Plural (const std::string &kind)
@@ -1022,12 +1010,11 @@ std::string PartKind (const VesselDef &d, const std::string &part)
 		auto k = vdef::DataOf (d, *p).extra.find ("kit");
 		if (k != vdef::DataOf (d, *p).extra.end () && k->is_object () && k->contains ("shape") && k->value ("params", json::object ()).contains ("solid")) return "Booster";
 	}
-	std::string t = KitTypeOf (d, *p);
-	if (t.empty ()) return part;
-	size_t sl = t.rfind ('/');
-	std::string n = sl == std::string::npos ? t : t.substr (sl + 1);
+	std::string n = kittag::Name (d, *p);
+	if (n.empty ()) return part;
+	if (kittag::IsDecouplerName (n)) return n == "decoupler_side" ? "Side decoupler" : "Decoupler"; // [accfixA] (KitType.h: the rule's test too)
 	static const std::pair<const char*, const char*> K[] = {
-		{ "solid", "Booster" }, { "decoupler_side", "Side decoupler" }, { "decoupler", "Decoupler" }, { "tank", "Tank" },
+		{ "solid", "Booster" }, { "tank", "Tank" },
 		{ "engine_plate", "Engine plate" }, { "pod", "Pod" }, { "parachute", "Parachute" }, { "rcs_block", "RCS block" },
 		{ "bottle", "Bottle" }, { "leg", "Leg" }, { "interstage", "Interstage" }, { "fairing", "Fairing" }, { "nose", "Nose cone" },
 	};
@@ -1472,7 +1459,7 @@ json DecouplerSequence (const VesselDef &d)
 	json q = json::array ();
 	auto order = DropOrder (d);
 	if (order.empty ()) return q;
-	q.push_back (ReleaseJson ());
+	if (!tech::LevelLaunch (d)) q.push_back (ReleaseJson ()); // [accfixA] (launched level, from the runway: no stand to let go of)
 	auto upper = UpperEngines (d);
 	int k = 1;
 	for (const auto &pk : order) q.push_back (DropStep (d, "drop" + std::to_string (k++), pk.second, upper));
@@ -1508,7 +1495,11 @@ bool UpdateDecouplerSequence (const VesselDef &before, VesselDef &after)
 	json q = DecouplerSequence (after);
 	if (q.empty ()) {
 		// (no decoupler left: a release step stays, if there was one)
-		if (was.is_array () && !was.empty () && !ReleaseOnly (was)) { after.extra["sequence"] = json::array ({ ReleaseJson () }); return true; }
+		if (was.is_array () && !was.empty () && !ReleaseOnly (was)) {
+			if (tech::LevelLaunch (after)) after.extra.erase ("sequence"); // [accfixA] (launched level: no stand step either)
+			else after.extra["sequence"] = json::array ({ ReleaseJson () });
+			return true;
+		}
 		return false;
 	}
 	if (q == now) return false;
@@ -1549,7 +1540,7 @@ int AddMissingDropSteps (VesselDef &d)
 		return id;
 	};
 	int n = 0;
-	if (ReleaseStep (d) < 0) { q.insert (q.begin (), ReleaseJson (fresh ("release"))); n++; }
+	if (ReleaseStep (d) < 0 && !tech::LevelLaunch (d)) { q.insert (q.begin (), ReleaseJson (fresh ("release"))); n++; } // [accfixA] (level: none)
 	std::set<std::string> gone = Dropped (d);
 	auto upper = UpperEngines (d);
 	for (const auto &pk : DropOrder (d)) {

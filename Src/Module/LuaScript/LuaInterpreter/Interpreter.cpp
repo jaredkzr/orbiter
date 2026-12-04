@@ -1340,6 +1340,7 @@ void Interpreter::LoadAPI ()
 			static int MarkOffset (lua_State *L) { return Num (L, "mark_offset"); } // [r19] (task 6.6: the marks against the parts' meshes [m])
 			static int BaseUpright (lua_State *L) { return Num (L, "base_upright"); } // [r19] (task 6.4 fix 1: 1 the first set a base ring across the axis)
 			static int Status (lua_State *L) { char b[512] = ""; if (!oapiCreatorProbeText ("status", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
+			static int Stat (lua_State *L) { char b[256] = ""; std::string n = std::string ("stat:") + luaL_checkstring (L, 1); if (!oapiCreatorProbeText (n.c_str (), b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; } // [accfixA]
 			static int ShipMeshCount (lua_State *L) { return Num (L, "ship_mesh_count"); }
 			static int Selected (lua_State *L) { char b[256] = ""; if (!oapiCreatorProbeText ("selected", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
 			static int ShapePanes (lua_State *L) { return Num (L, "shape_panes"); } // [panes19]
@@ -1396,6 +1397,7 @@ void Interpreter::LoadAPI ()
 			{"anchor", Probe::Anchor},
 			{"test_hook", Probe::TestHook},
 			{"status", Probe::Status},
+			{"stat", Probe::Stat}, // [accfixA] (a figure of the hangar's top bar as shown, by its label)
 			{"ship_mesh_count", Probe::ShipMeshCount},
 			{"selected", Probe::Selected},
 			{"shape_panes", Probe::ShapePanes},

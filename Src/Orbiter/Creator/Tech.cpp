@@ -33,11 +33,7 @@ void Set (vdef::VesselDef &def, Level level)
 	def.extra["creator"]["tech"] = Key (level);
 }
 
-bool Spaceplane (const vdef::VesselDef &def) // [r19] (task 8.1)
-{
-	auto it = def.extra.find ("creator");
-	return it != def.extra.end () && it->is_object () && it->value ("kind", std::string ()) == "spaceplane";
-}
+bool Spaceplane (const vdef::VesselDef &def) { return KindSpaceplane (def); } // [r19] (task 8.1) ([accfixA] the key: TechLevel.h)
 
 void SetSpaceplane (vdef::VesselDef &def, bool plane)
 {

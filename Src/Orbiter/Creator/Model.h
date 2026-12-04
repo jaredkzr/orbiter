@@ -91,6 +91,9 @@ namespace creator {
 		/// After def was changed: an undo step if it differs from the last step
 		/// (returns true then)
 		bool Commit ();
+		/// [accfixA] After def was changed by the editor itself as the ship opened (not the author's edit): the committed
+		/// state without an undo step or a draft - an unsaved change, made again each time it opens until saved
+		bool Amend ();
 		/// Back to the last committed state (an edit abandoned)
 		void Revert ();
 		bool CanUndo () const { return !undo.empty(); }

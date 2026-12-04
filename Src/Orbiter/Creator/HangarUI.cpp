@@ -502,6 +502,11 @@ void HangarDlg::DrawSlimBar ()
 	if (!stages::CardIsStack ()) // [r19] (task 8.2) the speeds read-out (partsaero::AirSpeeds: stall and VR full, landing empty; a stack's card: its own figures, none)
 		stats.push_back ({ "Stall/VR/land", fg.hasSpeeds ? Fmt ("%.0f / ", fg.vStall) + Fmt ("%.0f / ", fg.vTakeoff) + Fmt ("%.0f m/s", fg.vLanding) : std::string ("n/a"), ui::TEXT });
 	stats.push_back ({ "Floats", !h.floatKnown ? "-" : h.floats ? Fmt ("yes, %.2f m", h.floatDepth) : "no", h.floatKnown && !h.floats ? ui::CAUTION : ui::TEXT });
+	{ // [accfixA] (tests: the figures as the bar shows them - StatShown)
+		auto &shown = StatsShown ();
+		shown.clear ();
+		for (const Stat &st : stats) shown[st.label] = st.val;
+	}
 	auto statW = [&](const Stat &st) {
 		ui::PushFont (f.medium, ui::SIZE_SMALL - 1);
 		float w = ImGui::CalcTextSize (st.label.c_str ()).x + ui::Px (6);
@@ -680,6 +685,14 @@ void HangarDlg::DrawChecks ()
 
 // ---- Fly: where the flight starts ------------------------------------------------
 
+// [accfixA] the top bar's figures as last drawn (label -> value), for the tests' probe (creator.stat)
+std::map<std::string, std::string> &StatsShown () { static std::map<std::string, std::string> m; return m; }
+std::string StatShown (const std::string &label)
+{
+	auto it = StatsShown ().find (label);
+	return it == StatsShown ().end () ? std::string () : it->second;
+}
+
 void HangarDlg::DrawFly ()
 {
 	Hangar &h = H();
@@ -706,6 +719,24 @@ void HangarDlg::DrawFly ()
 		if (ui::ListRow ("##st", st[i][0], st[i][1], st[i][2], flyWhere == i)) flyWhere = i, flyPicked = true;
 		uianchor::SetItem ((std::string ("hangar.fly.") + st[i][1]).c_str());
 		ImGui::PopID ();
+	}
+	if (tech::LaunchChoosable (h.doc.def)) { // [accfixA] fix 1: how it launches - the player's choice, the rule's until picked
+		ui::SectionHeader ("Launch");
+		static const char *launchL[2] = { "Upright from the pad", "Level from the runway" };
+		const bool chosen = !tech::LaunchChoice (h.doc.def).empty ();
+		int sel = tech::UprightLaunch (h.doc.def) ? 0 : 1;
+		ImGui::BeginDisabled (h.doc.readOnly);
+		if (ui::Segmented ("##launch", launchL, 2, &sel)) {
+			tech::SetLaunchChoice (h.doc.def, sel == 0 ? "upright" : "level");
+			Edited (); // (the author's choice: kept by Save)
+			if (!flyPicked) flyWhere = DefaultFlyStart (h.doc.def);
+		}
+		ImGui::EndDisabled ();
+		uianchor::SetItem ("hangar.fly.launch");
+		ImGui::PushTextWrapPos (w - ui::Px (20));
+		ui::TextDim (chosen ? "Your choice, kept with the ship." : sel == 0 ? "From the ship: its stages drop away, and it is no spaceplane."
+			: "From the ship: a spaceplane, or nothing that lifts it off a stand.");
+		ImGui::PopTextWrapPos ();
 	}
 	if (tech::StackLaunch (h.doc.def) && !(flyWhere == 2 || (flyWhere == 0 && h.env == PAD))) { // [r19] (task 6.4 fix 1)
 		ImGui::PushTextWrapPos (w - ui::Px (20));

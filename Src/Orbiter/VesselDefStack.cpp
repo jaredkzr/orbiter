@@ -448,22 +448,38 @@ namespace {
 	}
 }
 
+namespace {
+	// [accfixA] the steps' parse, kept by what it reads (extra.sequence and extra.stack): the hangar asks the rule each
+	// frame (its figures, the Fly card) - parsed again only when the steps or the stack change
+	struct LiftMemo { json seq, stack; bool members = false, lifts = false, used = false; };
+	const LiftMemo &Lift (const VesselDef &def)
+	{
+		static thread_local LiftMemo memo[4];
+		static thread_local int next = 0;
+		static const json none;
+		auto at = [&](const char *k) -> const json & { auto it = def.extra.find (k); return it == def.extra.end () ? none : *it; };
+		const json &seq = at ("sequence"), &stk = at ("stack");
+		for (const LiftMemo &m : memo) if (m.used && m.seq == seq && m.stack == stk) return m;
+		LiftMemo &m = memo[next];
+		next = (next + 1) % 4;
+		stack::Stack st;
+		std::vector<stack::Step> steps;
+		stack::Read (def, st, steps);
+		m.seq = seq, m.stack = stk, m.used = true;
+		m.members = !st.members.empty ();
+		m.lifts = StepsLiftOff (steps);
+		return m;
+	}
+}
+
 // [r19] (task 6.4) VesselDef.h: a stack launch, from the steps as the stack runs them (stack::Read's effects)
 bool StackLaunch (const VesselDef &def)
 {
-	stack::Stack st;
-	std::vector<stack::Step> steps;
-	stack::Read (def, st, steps);
-	return !st.members.empty () && StepsLiftOff (steps);
+	const LiftMemo &m = Lift (def);
+	return m.members && m.lifts;
 }
 
 // [accfixA] VesselDef.h: the sequence lifts the ship off, whatever its stages
-bool LiftsOff (const VesselDef &def)
-{
-	stack::Stack st;
-	std::vector<stack::Step> steps;
-	stack::Read (def, st, steps);
-	return StepsLiftOff (steps);
-}
+bool LiftsOff (const VesselDef &def) { return Lift (def).lifts; }
 
 } // namespace vdef
