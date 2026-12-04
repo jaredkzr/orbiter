@@ -505,9 +505,10 @@ bool SearchField (const char *id, const char *hint, char *buf, size_t size, floa
 	return r;
 }
 
-bool Segmented (const char *id, const char *const *labels, int n, int *sel)
+bool Segmented (const char *id, const char *const *labels, int n, int *sel, bool *clicked)
 {
 	bool changed = false;
+	if (clicked) *clicked = false;
 	ImGui::PushID (id);
 	float avail = ImGui::GetContentRegionAvail().x, pad = Px (3);
 	float h = ImGui::GetFrameHeight ();
@@ -521,7 +522,10 @@ bool Segmented (const char *id, const char *const *labels, int n, int *sel)
 		ImVec2 a (p.x + pad + i * w, p.y + pad), b (a.x + w, p.y + h - pad);
 		ImGui::SetCursorScreenPos (a);
 		ImGui::PushID (i);
-		if (ImGui::InvisibleButton ("##seg", ImVec2(w, b.y - a.y)) && *sel != i) { *sel = i; changed = true; }
+		if (ImGui::InvisibleButton ("##seg", ImVec2(w, b.y - a.y))) {
+			if (clicked) *clicked = true;
+			if (*sel != i) { *sel = i; changed = true; }
+		}
 		ReportItem (labels[i], ImGuiItemStatusFlags_Checkable | (*sel == i ? ImGuiItemStatusFlags_Checked : 0));
 		bool hov = ImGui::IsItemHovered ();
 		ImGui::PopID ();

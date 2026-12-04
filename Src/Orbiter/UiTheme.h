@@ -126,7 +126,8 @@ namespace ui {
 	/// default; compact: as high as the other controls, for a toolbar)
 	bool SearchField (const char *id, const char *hint, char *buf, size_t size, float width = -FLT_MIN, bool compact = false);
 	/// A segmented control: one of n options, the chosen one filled (full width)
-	bool Segmented (const char *id, const char *const *labels, int n, int *sel);
+	/// [accfixA] clicked (if given): set when any option is clicked, the chosen one too (a choice confirmed)
+	bool Segmented (const char *id, const char *const *labels, int n, int *sel, bool *clicked = nullptr);
 	/// A row of a list: icon, label, a detail right-aligned (mono, dimmed),
 	/// an accent bar when selected. Returns true when clicked; *activated
 	/// (if given): double-clicked or Enter

@@ -5251,3 +5251,58 @@ TEST_CASE ("[accfixA] a root turned by hand is not turned onto its back; Checks 
 	// the un-turned copy (AccStack19) has no such tip
 	for (const Check &k : RunChecks (ReadDef ("Tests/Creator/AccStack19/vessel.def"))) CHECK (k.text.find ("don't push along") == std::string::npos);
 }
+
+// [accfixA] fix 2: the guard reads every engine that burns at lift-off (main, hover and the solid motors; not the RCS or
+// the retros). The tester's AccShuttle as saved without its boosters (decoupler2 removed: the orbiter and its tank): the
+// kit puts the turned SSME - pushing along design +y - in Hover, so the main group is empty; it is still not laid on its
+// back, the tip shows, and the Fly card says level, from the runway. A wingless rocket set level is not asked for a stand
+TEST_CASE ("[accfixA] the guard reads every lift-off engine; a level rocket needs no stand", "[r19][accfixA]")
+{
+	kit::Catalogue c = Cat ();
+	REQUIRE (tech::Load (SOURCE_DIR));
+	kit::AddShapeTypes (c);
+	vdef::VesselDef s = ReadDef ("Tests/Creator/AccShuttleSaved.def");
+	REQUIRE_FALSE (kit::RemovePart (s, c, "decoupler2").empty ());
+	REQUIRE_FALSE (s.FindPart ("srb"));
+	std::vector<std::string> notes;
+	kit::CopyKitValues (s, c, &notes);
+	kit::Rewire (s, c);
+	kit::TrackEdits (s, c);
+	INFO ("main " << s.groups.main.size () << ", hover " << s.groups.hover.size ());
+	CHECK (s.groups.main.empty ()); // (the case the main group alone missed)
+	CHECK (tech::UprightLaunch (s));
+	CHECK (tech::LiftAxis (s) < 0);
+	CHECK_FALSE (tech::StackLaunch (s));
+	CHECK (tech::FlyStartDefault (s) == 1);
+	vdef::VesselDef opened = s;
+	CHECK_FALSE (kit::Restance (opened, c));
+	const vdef::TouchdownSet *b = nullptr;
+	for (const auto &x : s.gear.sets) if (x.id == "base") b = &x;
+	REQUIRE (b);
+	bool ring = true;
+	for (const auto &q : b->points) ring = ring && std::fabs (q.pos[2] - b->points[0].pos[2]) < 1e-6;
+	CHECK_FALSE (ring); // (not on design -z: its back)
+	bool tip = false;
+	for (const Check &k : RunChecks (s)) if (k.level == Check::TIP && k.text.find ("The main engines don't push along the ship's axis") == 0) tip = true;
+	CHECK (tip);
+	{
+		INFO ("no engine that lifts it off: not stood up either");
+		vdef::VesselDef none = ReadDef ("Tests/Creator/AccStack19/vessel.def");
+		none.groups.main.clear (), none.groups.hover.clear ();
+		for (auto &t : none.thrusters) t.extra.erase ("plume");
+		CHECK (tech::LiftAxis (none) == 0);
+		CHECK_FALSE (tech::StackLaunch (none));
+		CHECK (tech::LiftAxis (ReadDef ("Tests/Creator/AccStack19/vessel.def")) == 1);
+		CHECK (tech::StackLaunch (ReadDef ("Tests/Kit/CalibShuttleStack/vessel.def")));
+	}
+	{
+		INFO ("a wingless rocket set level: no stand-release warning (KitKestrel made Real, its steps taken out)");
+		vdef::VesselDef r = ReadDef ("Tests/Kit/KitKestrel/vessel.def");
+		r.extra.erase ("sequence");
+		tech::Set (r, tech::REAL);
+		auto asks = [](const vdef::VesselDef &d) { for (const Check &k : RunChecks (d)) if (k.text.find ("From a launch pad") == 0) return true; return false; };
+		CHECK (asks (r)); // (as before: the stand holds it until a step releases it)
+		tech::SetLaunchChoice (r, "level");
+		CHECK_FALSE (asks (r));
+	}
+}

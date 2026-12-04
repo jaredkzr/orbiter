@@ -746,7 +746,7 @@ std::vector<Check> RunChecks (const VesselDef &def0, const vdef::AutoInertia &au
 		// [impl16] (the user's rule: the stand holds a rocket until a step releases it; a rocket: main
 		// engines and no wings, which flies from the pad)
 		bool rocket = fg.hasMain && def.aero.airfoils.empty ();
-		if (rocket && PadReleaseStep (def0) < 0 && PadFirstStepOk (def0, &first)) {
+		if (rocket && !tech::LevelLaunch (def0) && PadReleaseStep (def0) < 0 && PadFirstStepOk (def0, &first)) { // ([accfixA] fix 2: level, no stand)
 			bool none = first.empty ();
 			add (Check::WARNING, "From a launch pad the stand holds it until a step releases it: add a first step that releases the stand ({\"release\": \"stand\"})",
 				"sequence", "release-step",

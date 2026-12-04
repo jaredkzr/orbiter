@@ -40,6 +40,15 @@ lua check ("the steps written again: on its tail", creator.base_upright () == 1,
 click @hangar.fly
 waitfor @hangar.fly.launch
 wait 5
+# (fix 2: a click on the option shown - the rule's "Upright from the pad" - records it as the player's choice)
+lua h0 = creator.def_hash ()
+click "@ui:Upright from the pad"
+wait 10
+lua check ("the option shown, clicked: recorded", creator.def_hash () ~= h0 and creator.base_upright () == 1 and creator.fly_start () == 2, string.format ("hash %s -> %s, upright %s", tostring (h0), tostring (creator.def_hash ()), tostring (creator.base_upright ())))
+lua h1 = creator.def_hash ()
+click "@ui:Upright from the pad"
+wait 10
+lua check ("clicked again: nothing more", creator.def_hash () == h1, "changed")
 click "@ui:Level from the runway"
 wait 20
 lua check ("level: on its belly", creator.base_upright () == 0, tostring (creator.base_upright ()))

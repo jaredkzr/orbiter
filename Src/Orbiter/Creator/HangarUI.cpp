@@ -724,9 +724,14 @@ void HangarDlg::DrawFly ()
 		ui::SectionHeader ("Launch");
 		static const char *launchL[2] = { "Upright from the pad", "Level from the runway" };
 		const bool chosen = !tech::LaunchChoice (h.doc.def).empty ();
-		int sel = tech::UprightLaunch (h.doc.def) ? 0 : 1;
+		const bool offAxis = tech::UprightLaunch (h.doc.def) && tech::ThrustOffAxis (h.doc.def); // ([accfixA] fix 2: it is not stood up)
+		// (shown: the choice, else what the ship does - its default start agrees: tech::FlyStartDefault)
+		int sel = chosen ? (tech::LaunchChoice (h.doc.def) == "upright" ? 0 : 1) : (tech::StackLaunch (h.doc.def) ? 0 : 1);
+		bool clicked = false;
 		ImGui::BeginDisabled (h.doc.readOnly);
-		if (ui::Segmented ("##launch", launchL, 2, &sel)) {
+		ui::Segmented ("##launch", launchL, 2, &sel, &clicked);
+		if (clicked && (!chosen || tech::LaunchChoice (h.doc.def) != (sel == 0 ? "upright" : "level"))) {
+			// ([accfixA] fix 2: a click on the option shown records it too - the player's own choice from then on)
 			tech::SetLaunchChoice (h.doc.def, sel == 0 ? "upright" : "level");
 			Edited (); // (the author's choice: kept by Save)
 			if (!flyPicked) flyWhere = DefaultFlyStart (h.doc.def);
@@ -734,8 +739,12 @@ void HangarDlg::DrawFly ()
 		ImGui::EndDisabled ();
 		uianchor::SetItem ("hangar.fly.launch");
 		ImGui::PushTextWrapPos (w - ui::Px (20));
-		ui::TextDim (chosen ? "Your choice, kept with the ship." : sel == 0 ? "From the ship: its stages drop away, and it is no spaceplane."
-			: "From the ship: a spaceplane, or nothing that lifts it off a stand.");
+		if (offAxis) {
+			ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::CAUTION));
+			ImGui::TextUnformatted (ICON_LC_TRIANGLE_ALERT "  Its engines don't push along its axis: it is not stood up. Turn the root in Build so they point down the tail.");
+			ImGui::PopStyleColor ();
+		} else ui::TextDim (chosen ? "Your choice, kept with the ship." : sel == 0 ? "From the ship: its stages drop away, and it is no spaceplane."
+			: "From the ship: a spaceplane, or no step that lifts it off a stand yet.");
 		ImGui::PopTextWrapPos ();
 	}
 	if (tech::StackLaunch (h.doc.def) && !(flyWhere == 2 || (flyWhere == 0 && h.env == PAD))) { // [r19] (task 6.4 fix 1)

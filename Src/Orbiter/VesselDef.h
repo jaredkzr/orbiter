@@ -465,7 +465,8 @@ bool StackHasMember (const VesselDef &def, const std::string &member);
 // step releases the launch stand ({"release": "stand"}), or lights engines before any step drops anything (separate,
 // jettison, or a release of anything but the stand). A Real or Future one (creator's tech::StackLaunch) starts upright
 // on the pad, on the stack's tail, whatever the root's wings or wheels. Read from the parsed steps (VesselDefStack.cpp).
-// [accfixA] The creator's rule takes a ship whose stages drop through decouplers too (tech::StackLaunch)
+// [accfixA] The creator's rule (tech::StackLaunch, TechLevel.h) adds decoupler stages, the ship's kind, the player's launch
+// choice and the lift-off thrust's axis; nothing at run time reads either
 bool StackLaunch (const VesselDef &def);
 // [accfixA] The sequence lifts the ship off, StackLaunch's rule on the steps alone: a step releases the launch stand, or
 // lights engines before any step drops anything

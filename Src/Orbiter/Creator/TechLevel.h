@@ -76,21 +76,34 @@ namespace tech {
 		if (!def.extra.contains ("creator") || !def.extra["creator"].is_object ()) def.extra["creator"] = vdef::json::object ();
 		def.extra["creator"]["launch"] = w;
 	}
-	/// [accfixA] The main engines' net thrust (the main group, design frame) more than 45 deg off +z, the axis a stack stands
-	/// on: a root turned by hand (the tester's orbiter at rot -90: its engines pushing along +y). False: no main thrust
-	inline bool ThrustOffAxis (const vdef::VesselDef &def)
+	/// [accfixA] fix 2: the axis of the thrust that lifts it off - the net thrust (design frame, part frames placed) of every
+	/// engine that burns at lift-off: the main and hover groups and the solid motors (a thruster with a solid plume), not the
+	/// RCS or the retros. 1: within 45 deg of +z, the axis a stack stands on; -1: further off (a root turned by hand: the
+	/// tester's orbiter at rot -90, its SSME - pushing along +y - in Hover, its boosters in Main); 0: no such engine
+	inline int LiftAxis (const vdef::VesselDef &def)
 	{
+		auto in = [](const std::vector<std::string> &l, const std::string &id) { for (const auto &x : l) if (x == id) return true; return false; };
+		auto rcs = [&](const std::string &id) { for (const auto &g : def.groups.rcs) if (in (g.second, id)) return true; return false; };
 		double F[3] = { 0, 0, 0 };
-		for (const auto &id : def.groups.main) {
-			const vdef::Thruster *t = def.FindThruster (id);
-			if (!t) continue;
-			vdef::Vec3 d = t->dir;
-			if (!t->part.empty ()) if (const vdef::Part *p = def.FindPart (t->part)) d = vdef::PlacementOf (def, *p).ApplyDir (d);
-			for (int i = 0; i < 3; i++) F[i] += t->thrust * d[i];
+		for (const auto &t : def.thrusters) {
+			bool solid = false;
+			auto pl = t.extra.find ("plume");
+			if (pl != t.extra.end () && pl->is_object ()) solid = pl->value ("type", std::string ()) == "solid";
+			if (!(in (def.groups.main, t.id) || in (def.groups.hover, t.id) || solid) || in (def.groups.retro, t.id) || rcs (t.id)) continue;
+			vdef::Vec3 d = t.dir;
+			if (!t.part.empty ()) {
+				const vdef::Part *p = def.FindPart (t.part);
+				if (!p) continue; // (its part removed: the kit drops it as it rewires - the stance is made before that)
+				d = vdef::PlacementOf (def, *p).ApplyDir (d);
+			}
+			for (int i = 0; i < 3; i++) F[i] += t.thrust * d[i];
 		}
 		const double l = std::sqrt (F[0] * F[0] + F[1] * F[1] + F[2] * F[2]);
-		return l > 0 && F[2] / l < 0.70710678118654752; // (cos 45 deg)
+		if (!(l > 0)) return 0;
+		return F[2] / l >= 0.70710678118654752 ? 1 : -1; // (cos 45 deg)
 	}
+	/// [accfixA] The lift-off thrust more than 45 deg off +z (LiftAxis -1: Checks' tip "turn the root in Build")
+	inline bool ThrustOffAxis (const vdef::VesselDef &def) { return LiftAxis (def) < 0; }
 	/// [accfixA] The launch the ship would have, its main thrust's axis aside: the player's choice; else (the rule) a ship
 	/// that is not a spaceplane, with stages to drop (members or decoupler stages), whose sequence lifts it off (a stand
 	/// release, or an ignite before any drop: vdef::LiftsOff). A Legacy ship: none
@@ -117,15 +130,17 @@ namespace tech {
 
 	/// [r19] (task 6.4) A Real or Future ship that is a stack launch: it stands upright on its tail (design -z) and flies
 	/// from the launch pad. A Legacy ship keeps its stance and start. [accfixA] UprightLaunch (the player's choice, else the
-	/// rule: not a spaceplane, stages to drop, a sequence that lifts it off) - unless its main engines do not push along
-	/// +z (ThrustOffAxis: a root turned by hand; the hangar says so in Checks, its stance left as it is)
-	inline bool StackLaunch (const vdef::VesselDef &def) { return UprightLaunch (def) && !ThrustOffAxis (def); }
+	/// rule: not a spaceplane, stages to drop, a sequence that lifts it off) - unless the thrust that lifts it off does not push along
+	/// +z (LiftAxis: a root turned by hand - the hangar says so in Checks, its stance left as it is - or no such engine)
+	inline bool StackLaunch (const vdef::VesselDef &def) { return UprightLaunch (def) && LiftAxis (def) > 0; } // ([accfixA] fix 2: none lifting it: not stood up either)
 	/// [accfixA] The Fly card's start until the player picks one (HangarSession DefaultFlyStart): a stack launch the launch pad
 	/// (2, on the stand), a spaceplane or a ship the player launches level the runway (1), else where it stands (0)
 	inline int FlyStartDefault (const vdef::VesselDef &def)
 	{
 		if (tech::StackLaunch (def)) return 2;
-		if (KindSpaceplane (def) || LaunchChoice (def) == "level") return 1;
+		// ([accfixA] fix 2: a ship whose launch is the player's to choose, not launched upright, is shown "Level from the runway"
+		// on the Fly card: it starts there too)
+		if (KindSpaceplane (def) || LaunchChoice (def) == "level" || LaunchChoosable (def)) return 1;
 		return 0;
 	}
 

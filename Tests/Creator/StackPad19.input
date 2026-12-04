@@ -7,8 +7,8 @@
 # climbs straight up past 200 m with nothing lost (the damage model on: no part lost, no vessel more). The test's pilot
 # (Script/Tests/StackPad19Pilot.lua, the flight's script) holds its nose up once it is off the stand.
 # [r19] (task 6.4 fix 1) In the hangar first: the sequence taken out and put back (test hooks, each one commit, as the
-# Stages editor's) turns the ship's stance with it, and the Fly card's start follows the ship as the card opens (here,
-# then the pad); a stack launch set to start off the pad (the runway) says on the card that it has no stand there.
+# Stages editor's) turns the ship's stance with it, and the Fly card's start follows the ship as the card opens (the
+# runway - [accfixA] fix 2: as its Launch control shows, level - then the pad); a stack launch set to start off the pad (the runway) says on the card that it has no stand there.
 timeout 90
 waitfor @hangar.save
 wait 60
@@ -21,7 +21,7 @@ lua check ("no stack launch: on its belly", creator.base_upright () == 0, tostri
 click @hangar.fly
 waitfor @hangar.fly.go
 wait 5
-lua check ("the card opens here", creator.fly_start () == 0, tostring (creator.fly_start ()))
+lua check ("the card opens on the runway (its Launch shown level: accfixA fix 2)", creator.fly_start () == 1, tostring (creator.fly_start ()))
 lua check ("no stand warning (no stack launch)", creator.anchor ("hangar.fly.nostand") == false, "warned")
 click @hangar.fly
 wait 10
