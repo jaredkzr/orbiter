@@ -311,7 +311,8 @@ namespace kit {
 	int PruneShapes (const vdef::VesselDef &def, const std::string &dir);
 
 	// ---- [shape-edit] shape editing (design 5, 3.3; M4b): what a shape carries beside its parameters
-	//   kit.nodes:  [{id, pos, normal}] mount nodes placed on its surface ("Place a node")
+	//   kit.nodes:  [{id, pos, normal}] mount nodes placed on its surface ("Place a node"); [accfixB] with
+	//               kind "engine" and size: a stack node for an engine
 	//   kit.inside: {tank: {from, to, propellant, fill}} a propellant store in its hull between two
 	//               stations (its volume there x fill x the propellant's density, pooled with the
 	//               ship's store of that kind)
@@ -322,6 +323,11 @@ namespace kit {
 	double ShapeVolumeBetween (const std::string &kind, const json &params, double z0, double z1);
 	/// A mount node on a shape's surface (pos, normal in its frame); returns its id ("" and err: not made)
 	std::string AddShapeNode (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, const Vec3 &normal, std::string *err = nullptr);
+	/// [accfixB] (B2) A node of a kind on a shape's surface: "mount" (as above) or "engine" - a stack node of ring size
+	/// (0: 2.0 m) an engine hangs from by its top (kit.nodes: kind "engine", size; ids engine, engine2 ...). A template may
+	/// bring such nodes (the Shuttle orbiter's three on its aft bulkhead): its entry's "kitNodes", kept in the kit key
+	std::string AddShapeNode (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &pos, const Vec3 &normal,
+		const std::string &kind, double size, std::string *err = nullptr);
 	/// A node placed on a shape's surface removed (with what hangs from it)
 	bool RemoveShapeNode (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const std::string &node, std::string *err = nullptr);
 	/// A shape's inside tank set (tank: {from, to, propellant, fill}) or removed (null)
@@ -338,6 +344,11 @@ namespace kit {
 	/// [gizmo19] A part on a surface slid so its mount point is at mount (design frame), the parts of its
 	/// symmetry to their images of it (MoveOnSurface each; rebury as there). False: not done (def as it was)
 	bool SlideOnSurface (vdef::VesselDef &def, const Catalogue &cat, const std::string &part, const Vec3 &mount, std::string *err = nullptr, bool rebury = true);
+	/// [accfixB] (B2) Checks' "Point the main engines through the centre of gravity" (KitMove.cpp): the liquid engines that
+	/// lift the ship off (tech::AimableEngines) canted together - one turn about each engine's mount, across the thrust -
+	/// until the lift-off thrust line (tech::LiftThrustMiss) passes within 1 cm of the CG (at most 25 deg). said: what was
+	/// done, or why not. False: nothing done (def as it was)
+	bool AimEngines (vdef::VesselDef &def, const Catalogue &cat, std::string *said = nullptr, const vdef::AutoInertia &autoInertia = nullptr);
 	/// The propellant an inside tank holds [kg] (0: none)
 	double ShapeTankMass (const vdef::VesselDef &def, const Catalogue &cat, const std::string &part);
 

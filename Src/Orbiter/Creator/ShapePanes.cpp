@@ -745,6 +745,12 @@ namespace in {
 	void Click (Pane p, const ImVec2 &mp)
 	{
 		shapeedit::State &s = shapeedit::S();
+		if (s.placing) { // [accfixB] "Place a node" in a flat pane too (not only the 3D preview)
+			double a, b;
+			T().o[p].ToWorld (mp, a, b);
+			shapeedit::PaneClick ((int)p, a, b);
+			return;
+		}
 		// a handle
 		const Grip *best = nullptr;
 		float bd = ui::Px (12) * ui::Px (12);

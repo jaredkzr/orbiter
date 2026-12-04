@@ -1360,6 +1360,8 @@ void Interpreter::LoadAPI ()
 			static int RefFile (lua_State *L) { char b[512] = ""; std::string n = std::string ("ref_file:") + luaL_checkstring (L, 1); if (!oapiCreatorProbeText (n.c_str (), b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
 			static int PartParam (lua_State *L) { std::string n = std::string ("part_param:") + luaL_checkstring (L, 1) + ":" + luaL_checkstring (L, 2); return Num (L, n.c_str ()); } // [4.3]
 			static int SymGroupSize (lua_State *L) { return Named (L, "sym_group_size:"); } // [r19] (task 5.2)
+			static int ThrustMiss (lua_State *L) { return Num (L, "thrust_miss"); } // [accfixB]
+			static int EngineNodes (lua_State *L) { return Named (L, "engine_nodes:"); } // [accfixB]
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
 		static const struct luaL_reg creatorLib[] = {
@@ -1420,6 +1422,8 @@ void Interpreter::LoadAPI ()
 			{"fly_start", Probe::FlyStart},
 			{"base_upright", Probe::BaseUpright}, // [r19] (task 6.4 fix 1)
 			{"mark_offset", Probe::MarkOffset}, // [r19] (task 6.6)
+			{"thrust_miss", Probe::ThrustMiss}, // [accfixB] (the lift-off thrust line's distance from the CG)
+			{"engine_nodes", Probe::EngineNodes}, // [accfixB] (a shape's engine nodes)
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);

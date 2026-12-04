@@ -192,7 +192,9 @@ namespace {
 			for (const json &n : k["nodes"]) {
 				std::string id = n.value ("id", std::string ());
 				ImGui::PushID (id.c_str ());
-				ImGui::Text ("%s  at %.2f, %.2f, %.2f", id.c_str (), n["pos"][0].get<double> (), n["pos"][1].get<double> (), n["pos"][2].get<double> ());
+				if (n.value ("kind", std::string ()) == "engine") // [accfixB] (an engine node: its ring)
+					ImGui::Text ("%s  (engine, %.1f m)  at %.2f, %.2f, %.2f", id.c_str (), n.value ("size", 2.0), n["pos"][0].get<double> (), n["pos"][1].get<double> (), n["pos"][2].get<double> ());
+				else ImGui::Text ("%s  at %.2f, %.2f, %.2f", id.c_str (), n["pos"][0].get<double> (), n["pos"][1].get<double> (), n["pos"][2].get<double> ());
 				ImGui::SameLine (ImGui::GetContentRegionMax ().x - ui::Px (28));
 				if (ui::IconButton (ICON_LC_TRASH_2, "Remove the node (and what hangs from it)")) gone = id;
 				ImGui::PopID ();
@@ -202,9 +204,31 @@ namespace {
 			std::string err;
 			if (kit::RemoveShapeNode (d, Cat (), s.part, gone, &err)) Edited (); else { ReplaceDef (d, std::move (before)); H().status = err, H().statusError = true; }
 		}
-		if (ui::SecondaryButton (s.placing ? "Click on the shape ... (Esc: no)" : ICON_LC_PLUS "  Place a node", ImVec2(-FLT_MIN, 0))) s.placing = !s.placing;
+		{ // [accfixB] (B2) the kind of node placed: a mount node (fittings, gear) or an engine node (an engine's top hangs from it)
+			static const char *kinds[2] = { "Mount", "Engine" };
+			int k = s.nodeKind == "engine" ? 1 : 0;
+			Label ("Kind");
+			if (ui::Segmented ("##nodekind", kinds, 2, &k)) s.nodeKind = k ? "engine" : "mount";
+			ImVec2 a = ImGui::GetItemRectMin (), b = ImGui::GetItemRectMax ();
+			uianchor::Set ("shape.node.kind.mount", a.x + (b.x - a.x) * 0.25f, (a.y + b.y) * 0.5f);
+			uianchor::Set ("shape.node.kind.engine", a.x + (b.x - a.x) * 0.75f, (a.y + b.y) * 0.5f);
+			if (s.nodeKind == "engine") {
+				Label ("Engine size");
+				ImGui::SetNextItemWidth (-FLT_MIN);
+				if (ImGui::BeginCombo ("##nodesize", (std::to_string (s.nodeSize).substr (0, 3) + " m").c_str ())) {
+					for (double dd : shapegen::LADDER) if (ui::ComboItem ((std::to_string (dd).substr (0, 3) + " m").c_str (), std::fabs (dd - s.nodeSize) < 1e-6)) s.nodeSize = dd;
+					ImGui::EndCombo ();
+				}
+				uianchor::SetItem ("shape.node.size");
+			}
+		}
+		if (ui::SecondaryButton (s.placing ? "Click on the shape ... (Esc: no)" : (s.nodeKind == "engine" ? ICON_LC_PLUS "  Place an engine node" : ICON_LC_PLUS "  Place a node"), ImVec2(-FLT_MIN, 0))) s.placing = !s.placing;
 		uianchor::SetItem ("shape.node.place");
-		Note ("A mount node anywhere on the surface: engines, gear and fittings snap to it as to any node.");
+		if (s.nodeKind == "engine")
+			Note ("An engine node on the surface: an engine of its size hangs from it by its top, pushing along the surface's normal into the hull. "
+				"Click in the 3D corner or a flat view (Section: on the end nearer the picked section - the aft section for an aft bulkhead).");
+		else Note ("A mount node anywhere on the surface: gear and fittings snap to it as to any node. Click in the 3D corner or a flat view "
+			"(Section: on the end nearer the picked section). Engines need an engine node.");
 	}
 
 	// the ends (point, flat, open, a kit ring)

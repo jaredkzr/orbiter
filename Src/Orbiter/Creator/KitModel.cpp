@@ -631,6 +631,12 @@ namespace {
 		std::vector<std::pair<size_t, Jet>> jets; // (index in made, jet)
 		std::vector<std::pair<size_t, int>> groupOf; // (index in made, 0 main 1 retro 2 hover)
 		{
+			// [accfixB] (B2) main, hover and retro by the thrust's direction in the ship's own axes - its root's - not the
+			// design frame: a root turned by hand to stand the ship up (the tester's orbiter at rot -90 about x, its SSME then
+			// pushing along design +y) keeps its main engines main. A root not turned: the design frame, as before
+			Mat3 toShip{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+			for (const Part &rp : def.parts)
+				if (rp.parent.empty () && rp.mirrorOf.empty ()) { toShip = Tr (vdef::PlacementOf (def, rp).rot); break; }
 			std::vector<Made> made;
 			for (const KitPart &kp : kps) {
 				if (!kp.e.contains ("thrusters") || !kp.e["thrusters"].is_array ()) continue;
@@ -722,7 +728,7 @@ namespace {
 					Vec3 pw = kp.pl.Apply (V3 (m.e["pos"])), dw = kp.pl.ApplyDir (V3 (m.e["dir"]));
 					if (rcs) jets.push_back ({ made.size (), Jet{ "", pw, dw } });
 					else {
-						Vec3 u = Unit (dw);
+						Vec3 u = Unit (MV (toShip, dw)); // ([accfixB] in the root's axes)
 						// [impl18] hover only on a ship with wings (a VTOL plane); on a rocket every engine is a main one
 						bool winged = !def.aero.airfoils.empty ();
 						groupOf.push_back ({ made.size (), u[2] < -0.7 ? 1 : (winged && u[1] > 0.7 && std::fabs (u[2]) < 0.7) ? 2 : 0 });
@@ -761,7 +767,7 @@ namespace {
 				m.e["from"] = sp.id;
 				m.ids = { "main", sp.id + "_main" };
 				Placement pl = vdef::PlacementOf (def, sp);
-				Vec3 u = Unit (pl.ApplyDir (Vec3{ 0, 0, 1 }));
+				Vec3 u = Unit (MV (toShip, pl.ApplyDir (Vec3{ 0, 0, 1 }))); // ([accfixB] in the root's axes)
 				groupOf.push_back ({ made.size (), u[2] < -0.7 ? 1 : 0 });
 				made.push_back (m);
 			}
@@ -1015,7 +1021,10 @@ namespace {
 							lopsided = std::hypot (cx, cy) > std::max (r, 0.05);
 						}
 					}
-					if (lopsided && za < 1e29 && za > zlo + 1e-9) {
+					// [accfixB] (B2) not for a stack launch whose stages hang on decouplers: its base is the ring round its CG at
+					// the lowest level (below), which holds it up - the tail fin's tip of the orbiter lowest, its SSMEs off the axis,
+					// the axis parts' level (the fuselage's end) left the tank, the boosters and the engines 2.4 m through the stand
+					if (lopsided && za < 1e29 && za > zlo + 1e-9 && !(tech::StackLaunch (def) && tech::DecouplerStages (def))) {
 						std::vector<std::pair<Vec3, std::string>> kept;
 						for (const auto &q : pts) if (q.first[2] >= za - 1e-9) kept.push_back (q);
 						pts.swap (kept);
@@ -1304,14 +1313,24 @@ namespace {
 		}
 		{
 			json g = old.contains ("groups") ? old["groups"] : json::object ();
+			// [accfixB] (B2) a kit engine whose engine group the author chose (TrackEdits' "group" tag on it, an engine the kit
+			// still makes): its groups as the author left them, not the kit's (pure: the kit's, to compare with)
+			std::set<std::string> own;
+			if (!pure) {
+				std::set<std::string> madeIds;
+				for (const Made &m : D.lists.at ("thrusters")) madeIds.insert (Str (m.e, "id"));
+				if (old.contains ("thrusters") && old["thrusters"].is_array ())
+					for (const json &t : old["thrusters"])
+						if (madeIds.count (Str (t, "id")) && IsKitMade (t, D.frozen) && Has (StrList (t.value ("edited", json ())), "group")) own.insert (Str (t, "id"));
+			}
 			auto keep = [&](const json &l) {
 				json r = json::array ();
-				if (l.is_array ()) for (const json &x : l) if (!(x.is_string () && D.kitThr.count (x.get<std::string> ()))) r.push_back (x);
+				if (l.is_array ()) for (const json &x : l) if (!(x.is_string () && D.kitThr.count (x.get<std::string> ()) && !own.count (x.get<std::string> ()))) r.push_back (x);
 				return r;
 			};
 			for (auto kv : { std::make_pair ("main", &D.main), std::make_pair ("retro", &D.retro), std::make_pair ("hover", &D.hover) }) {
 				json l = keep (g.value (kv.first, json::array ()));
-				for (const std::string &s : *kv.second) l.push_back (s);
+				for (const std::string &s : *kv.second) if (!own.count (s)) l.push_back (s);
 				if (l.empty ()) g.erase (kv.first);
 				else g[kv.first] = l;
 			}
@@ -1405,6 +1424,15 @@ namespace {
 		if (s && (!def.size || derivedBefore)) doc["size"] = *s;
 		FromDoc (doc, def);
 		calc::Apply (def, cat); // [r19] (a Real or Future ship's calculated numbers; Legacy: nothing)
+		// [accfixB] (B2) a stack launch on decouplers stands on a ring round its CG (the kit's base), which the calculation just
+		// made moves (the parts' centres): the elements made once more from them - else the next rewire moved the ring, and
+		// TrackEdits read the base as the author's edit (its points kept from then on)
+		if (tech::StackLaunch (def) && tech::DecouplerStages (def)) {
+			json old2 = DocOf (def);
+			Derived D2 = Derive (def, cat, old2);
+			json doc2 = Rebuild (old2, D2, false);
+			if (doc2 != old2) { FromDoc (doc2, def); calc::Apply (def, cat); }
+		}
 		KitExtras (def, cat); // [flights] (a parachute's drag, the wheels' brakes and steering)
 		if (partsaero::Uses (def, &cat)) partsaero::Make (def, &cat); // [shape-edit] ("From the parts" aerodynamics follow the parts) [flights] (kit fins too)
 		else { // [B1] (the last wing or fin gone: what the parts made for it goes too - an airfoil naming a removed part
@@ -1557,6 +1585,7 @@ namespace {
 		k["params"] = e.value ("params", json::object ());
 		if (e.contains ("id") && e["id"].is_string ()) k["starter"] = e["id"]; // [shape-edit] (the starter it began as)
 		if (e.contains ("inside") && e["inside"].is_object ()) k["inside"] = e["inside"]; // [r19] (a template's inside tank: the external tank's)
+		if (e.contains ("kitNodes") && e["kitNodes"].is_array ()) k["nodes"] = e["kitNodes"]; // [accfixB] (a template's nodes on its surface: the orbiter's engine nodes)
 		if (e.value ("surface", false)) k["surface"] = true; // [r19] (task 5.2: a template that sits on a hull's surface)
 		if (!sym.empty ()) k["sym"] = sym;
 		return k;
@@ -2069,6 +2098,34 @@ int TrackEdits (VesselDef &def, const Catalogue &cat, const VesselDef *before)
 			if (const json *y = pure.contains ("gear") && pure["gear"].contains ("sets") ? byId (pure["gear"]["sets"], Str (x, "id")) : nullptr) track (x, *y, "sets");
 	if (doc.contains ("cockpit") && doc["cockpit"].contains ("camera") && pure.contains ("cockpit") && pure["cockpit"].contains ("camera"))
 		track (doc["cockpit"]["camera"], pure["cockpit"]["camera"], "camera");
+	{ // [accfixB] (B2) a kit engine's groups (main, hover, retro) the author changed against the last commit (Systems' Groups
+		// chips), unlike the kit's: tagged "group" on the thruster, so Rewire keeps them (Save, the next edit). Tagged, it stays the
+		// author's while it differs from the kit's; back at the kit's, untagged. With no last commit (before null) a tag is only
+		// kept or dropped, never made: a ship saved with groups an older rule gave is not read as the author's choice
+		auto inList = [](const json &l, const std::string &id) { if (l.is_array ()) for (const json &x : l) if (x.is_string () && x.get<std::string> () == id) return true; return false; };
+		auto inVec = [](const std::vector<std::string> &l, const std::string &id) { return std::find (l.begin (), l.end (), id) != l.end (); };
+		const json pg = pure.value ("groups", json::object ());
+		if (doc.contains ("thrusters"))
+			for (json &x : doc["thrusters"]) {
+				if (!IsKitMade (x, D.frozen)) continue;
+				bool skip = false;
+				for (const std::string &f : StrList (x["from"])) if (stale.count (f)) skip = true;
+				if (skip) continue;
+				const std::string id = Str (x, "id");
+				const int now = (inVec (def.groups.main, id) ? 1 : 0) | (inVec (def.groups.retro, id) ? 2 : 0) | (inVec (def.groups.hover, id) ? 4 : 0);
+				const int kit = (inList (pg.value ("main", json ()), id) ? 1 : 0) | (inList (pg.value ("retro", json ()), id) ? 2 : 0) | (inList (pg.value ("hover", json ()), id) ? 4 : 0);
+				const bool had = Has (StrList (x.value ("edited", json ())), "group");
+				bool on = false;
+				if (now != kit) {
+					if (had) on = true;
+					else if (before && before->FindThruster (id)) {
+						const int was = (inVec (before->groups.main, id) ? 1 : 0) | (inVec (before->groups.retro, id) ? 2 : 0) | (inVec (before->groups.hover, id) ? 4 : 0);
+						on = was != now;
+					}
+				}
+				tag (x, x, "group", on);
+			}
+	}
 	if (changed) TagsFromDoc (doc, def);
 	return changed;
 }
@@ -2265,6 +2322,14 @@ std::vector<FreeNode> FreeNodes (const VesselDef &def, const Catalogue &cat, boo
 			int taken = 0;
 			const Part *occ = nullptr;
 			for (const Part &c : def.parts) if (c.parent == p.id && c.attachNode == n.id) { taken++; occ = &c; }
+			if (!taken && std::fabs (n.pos[0]) > 1e-3) // [accfixB] (a mirror twin sits on the node across the centre plane from its source's: the orbiter's
+				// engine_l under the twin of an engine on engine_r)
+				for (const Part &c : def.parts) {
+					if (c.mirrorOf.empty () || c.parent != p.id) continue;
+					const Part *src = def.FindPart (c.mirrorOf);
+					const vdef::Node *m = src && src->parent == p.id && !src->attachNode.empty () ? PartNode (d, src->attachNode) : nullptr;
+					if (m && std::fabs (m->pos[0] + n.pos[0]) < 1e-3 && std::fabs (m->pos[1] - n.pos[1]) < 1e-3 && std::fabs (m->pos[2] - n.pos[2]) < 1e-3) { taken++; occ = &c; }
+				}
 			if (taken > 1 || (taken == 1 && !shared)) continue;   // [flights] (shared: one part on it)
 			FreeNode f;
 			if (occ) f.occupant = occ->id, f.occupantHollow = Kit (vdef::DataOf (def, *occ)).value ("hollow", false);

@@ -25,6 +25,7 @@
 #include "ShapeEdit.h" // [panes19]
 #include "ShapePanes.h" // [panes19]
 #include "RefImages.h" // [refimg19]
+#include "TechLevel.h" // [accfixB] (thrust_miss)
 #include <filesystem>
 #include "UiTheme.h"
 #include "IconsLucide.h"
@@ -1105,6 +1106,19 @@ DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 		bool up = !sets.empty () && sets[0].id == "base" && sets[0].points.size () >= 3;
 		if (up) for (const auto &q : sets[0].points) up = up && std::fabs (q.pos[2] - sets[0].points[0].pos[2]) < 1e-6;
 		*value = up ? 1 : 0;
+		return true;
+	}
+	if (!strcmp (name, "thrust_miss")) { // [accfixB] the lift-off thrust line's distance from the CG [m] (-1: no engine lifts it off)
+		vdef::Vec3 m, d;
+		*value = tech::LiftThrustMiss (H().doc.def, m, d, AutoInertia ()) ? std::sqrt (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]) : -1;
+		return true;
+	}
+	if (!strncmp (name, "engine_nodes:", 13)) { // [accfixB] a shape part's engine nodes on its surface (kit.nodes of kind "engine")
+		const vdef::Part *p = H().doc.def.FindPart (name + 13);
+		int n = 0;
+		if (p && p->extra.contains ("kit") && p->extra["kit"].contains ("nodes") && p->extra["kit"]["nodes"].is_array ())
+			for (const auto &x : p->extra["kit"]["nodes"]) if (x.is_object () && x.value ("kind", std::string ()) == "engine") n++;
+		*value = n;
 		return true;
 	}
 	if (!strcmp (name, "pivot_on_ship")) { *value = PivotOnShip () ? 1 : 0; return true; }

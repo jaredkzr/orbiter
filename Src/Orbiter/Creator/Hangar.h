@@ -210,6 +210,8 @@ namespace creator {
 	/// A ray against the ship's mesh (design frame): the nearest hit, its
 	/// surface normal (towards the ray's origin); false if it misses
 	bool PickMesh (const Vector &org, const Vector &dir, Vector &hit, Vector &normal);
+	/// [accfixB] The same against one part's mesh only (the others passed through: Shape mode's flat views)
+	bool PickMesh (const Vector &org, const Vector &dir, const std::string &part, Vector &hit, Vector &normal);
 	/// The mesh's box and hull volume (design frame), for a new ship
 	bool MeshBox (const std::string &meshName, MeshInfo &info);
 	/// The ship's box (design frame), from its mesh; false if it has none

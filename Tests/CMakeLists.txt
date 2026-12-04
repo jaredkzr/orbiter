@@ -1553,6 +1553,20 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.AccStack19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=AccStack19;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/AccStack19.input")
+		# [accfixB] design 19 acceptance, group B (B2): the tester's stack built the Shuttle way (Tests/Creator/AccStackB19:
+		# three SSMEs on the "Shuttle orbiter" template's engine nodes; written by Creator.Kit "[accfixB]"): Checks offers
+		# "Point the main engines through the centre of gravity" and applies it only when clicked; Shape mode's Nodes tab
+		# places an engine node in a flat pane; flown from the pad with no steering, it climbs past 1 km near the vertical
+		add_test(
+			NAME "Creator.AccStackB19"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=AccStackB19 "-DFIXTURE=${CMAKE_SOURCE_DIR}/Tests/Creator/AccStackB19"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.AccStackB19 PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=AccStackB19;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/AccStackB19.input")
 		# [gizmo19] one Select tool with a move/rotate gizmo (design 19, 6.3): the nudge keys, the gizmo's arrow, a
 		# surface part dragged by its body, Ctrl+D, H and Alt+H, X-ray
 		add_test(

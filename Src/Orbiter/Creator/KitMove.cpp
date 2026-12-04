@@ -11,6 +11,8 @@
 
 #include "Kit.h"
 #include "Model.h" // (ReplaceDef)
+#include "TechLevel.h" // [accfixB] (tech::LiftThrustMiss, AimableEngines)
+#include <algorithm>
 #include <cmath>
 
 namespace creator {
@@ -151,6 +153,107 @@ bool MovePart (vdef::VesselDef &def, const Catalogue &cat, const std::string &pa
 	for (const vdef::Part &x : def.parts) if (IsKitPart (def, x.id) || IsShapePart (def, x.id)) kitShip = true;
 	if (kitShip) Rewire (def, cat); // (the elements the parts made, moved with them)
 	if (rebury) for (const std::string &id : movers) ReburyRoots (def, cat, id); // [r19] (task 5.2 fix2: moved or turned, its root buried again)
+	return true;
+}
+
+// =======================================================================
+// [accfixB] (B2) the engines pointed through the centre of gravity
+
+namespace {
+	double Dot3 (const Vec3 &a, const Vec3 &b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+	double Len3 (const Vec3 &a) { return std::sqrt (Dot3 (a, a)); }
+	Vec3 Cross3 (const Vec3 &a, const Vec3 &b) { return Vec3{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] }; }
+	Vec3 Unit3 (const Vec3 &a) { double l = Len3 (a); return l > 0 ? Vec3{ a[0] / l, a[1] / l, a[2] / l } : Vec3{ 0, 0, 1 }; }
+	/// a turn by th [rad] about the unit axis a
+	Mat3 AxisAngle (const Vec3 &a, double th)
+	{
+		const double c = std::cos (th), s = std::sin (th), k = 1 - c;
+		return Mat3{ c + k * a[0] * a[0], k * a[0] * a[1] - s * a[2], k * a[0] * a[2] + s * a[1],
+			k * a[1] * a[0] + s * a[2], c + k * a[1] * a[1], k * a[1] * a[2] - s * a[0],
+			k * a[2] * a[0] - s * a[1], k * a[2] * a[1] + s * a[0], c + k * a[2] * a[2] };
+	}
+	/// the engines (not mirror twins: theirs follow) each turned by R (design frame) about its mount - the node it hangs
+	/// by (a part on a surface: its first) - what hangs from them with them, the ship rewired. False: a turn not made
+	bool TurnEngines (vdef::VesselDef &d, const Catalogue &cat, const std::vector<std::string> &ids, const Mat3 &R)
+	{
+		const vdef::VesselDef before = d;
+		for (const std::string &id : ids) {
+			const vdef::Part *b = before.FindPart (id);
+			vdef::Part *q = nullptr;
+			for (vdef::Part &x : d.parts) if (x.id == id) q = &x;
+			if (!b || !q || !b->mirrorOf.empty ()) return false;
+			const vdef::Placement pl = vdef::PlacementOf (before, *b);
+			const vdef::Node *mn = nullptr;
+			for (const vdef::Node &n : b->nodes) if (n.id == b->attachAt) mn = &n;
+			if (!mn && !b->nodes.empty ()) mn = &b->nodes[0];
+			const Vec3 c = mn ? pl.Apply (mn->pos) : b->pos;
+			Vec3 rot;
+			double sc = 1;
+			if (!vdef::FromLinear (Mul (R, vdef::RotationDeg (b->rot)), rot, sc)) return false;
+			const Vec3 np = Rigid (R, c, Vec3{ 0, 0, 0 }, b->pos);
+			for (int i = 0; i < 3; i++) q->pos[i] = Rn (np[i], 1e5), q->rot[i] = Rn (rot[i], 1e4);
+			if (OnSurface (*q)) { // (its place on the host's surface turned with it, as MovePart's)
+				if (const vdef::Part *host = before.FindPart (q->parent)) {
+					vdef::Placement Ph = vdef::PlacementOf (before, *host);
+					vdef::json &sf = q->attachExtra["surface"];
+					Vec3 spv = J3 (sf.value ("pos", vdef::json ()), Vec3{ 0, 0, 0 }), sn = J3 (sf.value ("normal", vdef::json ()), Vec3{ 0, 0, 1 });
+					Vec3 s2 = Ph.Unapply (Rigid (R, c, Vec3{ 0, 0, 0 }, Ph.Apply (spv)));
+					Vec3 n2 = Unit3 (Ph.UnapplyDir (MV (R, Ph.ApplyDir (sn))));
+					sf["pos"] = vdef::json::array ({ Rn (s2[0], 1e5), Rn (s2[1], 1e5), Rn (s2[2], 1e5) });
+					sf["normal"] = vdef::json::array ({ Rn (n2[0], 1e6), Rn (n2[1], 1e6), Rn (n2[2], 1e6) });
+				}
+			}
+		}
+		for (const std::string &id : ids) PlaceChildren (d, id, before);
+		Rewire (d, cat);
+		return true;
+	}
+}
+
+bool AimEngines (vdef::VesselDef &def, const Catalogue &cat, std::string *said, const vdef::AutoInertia &autoInertia)
+{
+	auto say = [&](const std::string &s) { if (said) *said = s; };
+	const std::vector<std::string> ids = tech::AimableEngines (def);
+	if (ids.empty ()) { say ("No liquid engine lifts it off: nothing to point"); return false; }
+	Vec3 m, dir;
+	if (!tech::LiftThrustMiss (def, m, dir, autoInertia)) { say ("No engine lifts it off"); return false; }
+	const double m0 = Len3 (m);
+	const double GOAL = 0.005, MAXT = 25 * 3.14159265358979323846 / 180; // [m] [rad]
+	if (m0 < 2 * GOAL) { say ("The thrust already goes through the centre of gravity"); return false; }
+	vdef::VesselDef cur = def;
+	double turned = 0;
+	// (along the miss: a turn about the axis across the thrust and the miss, its angle by the secant rule; again for what is
+	// left across that - a mirror pair turned about another axis than x moves less than the rest)
+	for (int outer = 0; outer < 3 && Len3 (m) >= GOAL; outer++) {
+		const Vec3 u = Unit3 (m), a = Unit3 (Cross3 (dir, u));
+		const vdef::VesselDef base = cur;
+		vdef::VesselDef d1;
+		Vec3 m1, dir1;
+		auto at = [&](double th) {
+			d1 = base;
+			if (!TurnEngines (d1, cat, ids, AxisAngle (a, th))) return false;
+			return tech::LiftThrustMiss (d1, m1, dir1, autoInertia);
+		};
+		double t0 = 0, s0 = Dot3 (m, u), t1 = 2 * 3.14159265358979323846 / 180;
+		if (!at (t1)) { say ("Not done: the engines could not be turned"); return false; }
+		double s1 = Dot3 (m1, u);
+		for (int k = 0; k < 24 && Len3 (m1) >= GOAL && std::fabs (s1 - s0) > 1e-12; k++) {
+			double t2 = std::clamp (t1 - s1 * (t1 - t0) / (s1 - s0), -MAXT, MAXT);
+			t0 = t1, s0 = s1, t1 = t2;
+			if (!at (t1)) { say ("Not done: the engines could not be turned"); return false; }
+			s1 = Dot3 (m1, u);
+		}
+		cur = d1, m = m1, dir = dir1, turned += t1;
+	}
+	char b[256];
+	if (Len3 (m) > 0.05 || Len3 (m) >= m0) {
+		snprintf (b, sizeof (b), "Not done: canting the engines leaves the thrust %.2f m from the centre of gravity (move the parts instead)", Len3 (m));
+		say (b);
+		return false;
+	}
+	ReplaceDef (def, std::move (cur));
+	snprintf (b, sizeof (b), "The main engines canted %.1f deg: the thrust passes %.3f m from the centre of gravity", std::fabs (turned) * 180 / 3.14159265358979323846, Len3 (m));
+	say (b);
 	return true;
 }
 

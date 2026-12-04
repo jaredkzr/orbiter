@@ -53,6 +53,8 @@ namespace shapeedit {
 		int tab = 0;               // the panel's tab
 		bool more = false;         // Guided: every handle
 		bool placing = false;      // "Place a node": the next click on the shape
+		std::string nodeKind = "mount"; // [accfixB] the kind of node it places: "mount" or "engine"
+		double nodeSize = 2.0;     // [accfixB] an engine node's ring [m]
 		json live;                 // the parameters as edited (a drag, a number) before they are applied
 		bool liveValid = false;
 		// a handle being dragged ([panes19] in a pane)
@@ -108,6 +110,12 @@ namespace shapeedit {
 	/// A click in the 3D view ([panes19] Shape mode's preview corner): a node placed while "Place a node" waits
 	/// (true: taken). The outlines and handles are drawn in the flat panes (ShapePanes.h)
 	bool ViewClick (const ImVec2 &mp);
+	/// [accfixB] A click in a flat pane at (a, b) - the pane's axes, design frame; Section: the part's x, y - while "Place a
+	/// node" waits: the node placed where the pane's ray first meets the shape (Side from the left, Top from above, Front from
+	/// in front; Section along the spine from the end nearer the selected section - its bulkhead). True: taken
+	bool PaneClick (int pane, double a, double b);
+	/// [accfixB] A node of the kind chosen (S().nodeKind, nodeSize) placed on the shape at hit, normal (design frame): one edit
+	void PlaceNodeAt (const Vec3 &hit, const Vec3 &normal);
 	/// [panes19] A handle shown at the level (Guided: width, height, length and the planform's corners)
 	bool Shown (int handle);
 	/// [panes19] A loft's section fitted to a kit ring (an end "ring": only its station and raise move)
