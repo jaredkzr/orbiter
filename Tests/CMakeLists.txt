@@ -1551,6 +1551,20 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Creator.MarksDG66 PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED CalibShips
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
 			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=MarksDG66;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/MarksDG66.input")
+		# [accfixE] design 19 acceptance, group E (M3): the tester's DG lookalike (Kit.BakeAccDGHome's TestVessels/AccDGHome
+		# under its own class, AccMfdE) opened from the launchpad (over its backdrop session) and flown from the runway three
+		# times, back to the hangar between: in each flight its Orbit MFD is on Earth (the tester's was on Europa: the MFDs'
+		# saved state outlived its session)
+		add_test(
+			NAME "Creator.MfdRef19"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-DCLASS=AccMfdE "-DFIXTURE=${ORBITER_BINARY_ROOT_DIR}/TestVessels/AccDGHome" -DFIXTURE_CLASS=AccDGHome
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Creator/CreatorTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Creator.MfdRef19 PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED AccDGHome
+			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/MfdRef19.input")
 		# [accfixA] design 19 acceptance, group A: a stack a player builds in the hangar (one ship, its stages on decouplers:
 		# Tests/Creator/AccStack19, the tester's AccShuttle without the hand rotation of its root, under its own class)
 		# stands on its tail, nose up, on the Ground and the Pad, starts upright on the launch stand from Fly, and keeps the

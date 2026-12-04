@@ -1034,6 +1034,8 @@ void Orbiter::CloseSession ()
 		if (g_pane) { delete g_pane;   g_pane = 0; }
 		if (pDlgMgr)  { delete pDlgMgr; pDlgMgr = 0; }
 		Instrument::GlobalExit (gclient);
+		Instrument::ForgetSession (); // [accfixE] (the MFDs' and HUDs' saved states name this session's ship and bodies)
+		HUD::ForgetSession ();
 		meshmanager.Flush(); // destroy buffered meshes
 		DestroyWorld ();     // destroy logical objects
 		if (gclient)

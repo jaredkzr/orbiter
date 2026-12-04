@@ -1361,6 +1361,7 @@ void Interpreter::LoadAPI ()
 			static int PartParam (lua_State *L) { std::string n = std::string ("part_param:") + luaL_checkstring (L, 1) + ":" + luaL_checkstring (L, 2); return Num (L, n.c_str ()); } // [4.3]
 			static int SymGroupSize (lua_State *L) { return Named (L, "sym_group_size:"); } // [r19] (task 5.2)
 			static int ThrustMiss (lua_State *L) { return Num (L, "thrust_miss"); } // [accfixB]
+			static int MfdSavedGone (lua_State *L) { return Num (L, "mfd_saved_gone"); } // [accfixE] (in any session)
 			static int EngineNodes (lua_State *L) { return Named (L, "engine_nodes:"); } // [accfixB]
 			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
 		};
@@ -1424,6 +1425,7 @@ void Interpreter::LoadAPI ()
 			{"mark_offset", Probe::MarkOffset}, // [r19] (task 6.6)
 			{"thrust_miss", Probe::ThrustMiss}, // [accfixB] (the lift-off thrust line's distance from the CG)
 			{"engine_nodes", Probe::EngineNodes}, // [accfixB] (a shape's engine nodes)
+			{"mfd_saved_gone", Probe::MfdSavedGone}, // [accfixE] (the MFDs' saved states naming a ship of a session gone)
 			{NULL, NULL}
 		};
 		luaL_openlib (L, "creator", creatorLib, 0);

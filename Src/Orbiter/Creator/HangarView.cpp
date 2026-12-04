@@ -26,6 +26,9 @@
 #include "ShapePanes.h" // [panes19]
 #include "RefImages.h" // [refimg19]
 #include "TechLevel.h" // [accfixB] (thrust_miss)
+#include "Mfd.h" // [accfixE] (mfd_saved_gone)
+#include "hud.h"
+#include "Psys.h"
 #include <filesystem>
 #include "UiTheme.h"
 #include "IconsLucide.h"
@@ -36,6 +39,7 @@
 #include <cstring>
 
 extern Camera *g_camera; // [camera19]
+extern PlanetarySystem *g_psys; // [accfixE]
 
 namespace creator {
 
@@ -1018,6 +1022,19 @@ bool EyeOutsideHull ()
 DLLEXPORT bool oapiCreatorProbe (const char *name, double *value)
 {
 	using namespace creator;
+	if (name && value && !strcmp (name, "mfd_saved_gone")) { // [accfixE] (any session) the MFDs' and HUDs' saved states naming
+		std::vector<const Vessel*> v;                         // a ship not in this session (a session gone: its ship and bodies)
+		Instrument::SavedShips (v);
+		HUD::SavedShips (v);
+		int n = 0;
+		for (const Vessel *s : v) {
+			bool here = !s;
+			for (DWORD i = 0; !here && g_psys && i < g_psys->nVessel (); i++) here = g_psys->GetVessel (i) == s;
+			if (!here) n++;
+		}
+		*value = n;
+		return true;
+	}
 	if (!name || !value || !Ship ()) return false;
 	if (!strcmp (name, "ship_in_view")) { *value = (*value > 0 ? H().ShipInView (*value) : H().ShipInView ()) ? 1 : 0; return true; } // (in: the fraction, 0 the default)
 	if (!strcmp (name, "pivot_at_selection")) { // [fix1] the pivot at OrbitCentre (within 5 % of what it orbits)
