@@ -535,6 +535,15 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.DamageLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DamageRoundtrip)
+	# [basebuilder] saving and loading a scenario's bases: the save test writes
+	# the scenario the load test runs (in the build tree)
+	set_tests_properties(Scenario.WorldBasesSaveTest PROPERTIES FIXTURES_SETUP WorldBasesRoundtrip)
+	add_test(
+		NAME "Scenario.WorldBasesLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/WorldBasesRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.WorldBasesLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED WorldBasesRoundtrip)
 	# real water: a calm sea (no swell) for the floating test
 	set_tests_properties(Scenario.WaterFloatTest PROPERTIES ENVIRONMENT "ORBITER_SEA_WIND=0;ORBITER_DAMAGE=0")
 	set_tests_properties(Scenario.WaterEntryTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=0")
