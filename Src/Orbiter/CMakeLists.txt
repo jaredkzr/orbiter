@@ -84,6 +84,7 @@ set(common_src
 	ContactSolver.cpp
 	CollisionHull.cpp
 	ConvexGeometry.cpp
+	BaseDoc.cpp
 	ConvexDecomposition.cpp
 	VesselCollision.cpp
 	Structure.cpp
