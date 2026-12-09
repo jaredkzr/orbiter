@@ -9,7 +9,7 @@ milestone leaves working, tested software.
 
 | # | Milestone | Spec sections | Delivers | Depends on |
 |---|---|---|---|---|
-| M1 | Save-carried bases | 1 (BEGIN_BASES), 3 (text form) | A base made from text; `BEGIN_BASES` NEW/EDIT/REMOVE read before vessels and written on save; VK lights from the save. Round-trip tested. | — |
+| M1 | Save-carried bases — **landed 2026-12-09** (b14f5d0..e1bd197, branch base-builder/m1) | 1 (BEGIN_BASES), 3 (text form) | A base made from text; `BEGIN_BASES` NEW/EDIT/REMOVE applied in each Planet constructor before `Planet::Setup` (so levelling, decks and dry land come from the final list) and written on save; damaged sections kept; VK lights and runway lights from the base's own text. Round-trip tested; full serial ctest 342/342. | — |
 | M2 | Worlds | 1, 2, 5 (ship snapshots) | `Worlds/<name>/` folders, `BEGIN_WORLD`, autosave rotation, quicksave into the world, `BEGIN_SHIPDEFS` + `ShipDefs/` snapshots, launcher Worlds tab (Continue / Load / New from scenario / Fresh start with a first ship / Rename / Delete). | M1 |
 | M3 | Live base edits | 3 | `BaseEdit` API: create / delete / add, move, remove object at runtime; per-base rebuild of levelling (TerrainDetail flats, tile invalidation), collision hulls (content-hash cache), pads and runways, nav; VK client rebuilds the changed base. Lua bindings for tests. Parked-ship refusal rules. | M1 |
 | M4 | Piece catalogue + Earth clearing | 4 (catalogue), 9, 7 (body variants) | `Config/BaseKit/Catalogue.cfg` generated from `footprints.json` / `kit_lights.json`; closest-match body variants; city and scatter runtime clearing + `BEGIN_CLEARED`. | M3 |
@@ -31,3 +31,17 @@ Project rules that apply to every milestone:
   variables), one Orbiter session at a time.
 - Never `git checkout` files with uncommitted edits.
 - New art (M9 only) is CC0, made by Blender scripts; ask first.
+
+## Notes for later milestones (from M1)
+
+- Saved bases are applied while the world is made (`WorldBases::ApplyToPlanet`
+  in the Planet constructor). M3's live edits cannot rely on that: changing a
+  base mid-session must redo what `Base::Setup` and `Planet::Setup` did —
+  ElevationManager decks and dry land (no removal API yet), TerrainDetail
+  flats (`basesOnce` is a `std::once_flag`), collision hulls, the VK base.
+- `Planet::RemoveBase` does not tell vessels' NAV receivers about removed
+  VORs; fine at load, needed for M3.
+- Deferred minors from the M1 review: handle-type checks in
+  `oapiGetBaseSourceText`/`oapiGetBaseVkLights`/`oapiGetPlanetNavCount`; a
+  `BEGIN_BASES` line inside another section is taken; `NAME` vs the text's
+  `Name =` mismatch unwarned; test hook `ORBITER_TEST_REMOVE_BASE` ships.
