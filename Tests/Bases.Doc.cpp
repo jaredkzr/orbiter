@@ -155,3 +155,49 @@ TEST_CASE ("ScenarioWithSection", "[basedoc]")
 	REQUIRE (out.size () == 3);
 	REQUIRE (out[2].kind == Kind::Remove);
 }
+
+// [review M1 #3] a damaged section loses nothing: the text from the entry
+// that cannot be read through END_BASES is kept and written back as it was
+TEST_CASE ("ParseErrorKeepsTail", "[basedoc]")
+{
+	std::string text =
+		"BEGIN_BASES\n"
+		"REMOVE\n  PLANET Mars\n  NAME Olympus\nEND\n"
+		"NEW\n  PLANET Moon\n  NAME Broken\n  BOGUS line\nBEGIN_BASEFILE\nBASE-V2.0\nEND_BASEFILE\nEND\n"
+		"REMOVE\n  PLANET Moon\n  NAME Later\nEND\n"
+		"END_BASES\n"
+		"BEGIN_SHIPS\nEND_SHIPS\n";
+	std::istringstream is (text);
+	std::string first;
+	std::getline (is, first);
+	std::vector<Entry> out;
+	std::string err, tail;
+	REQUIRE_FALSE (ParseSection (is, out, &err, &tail));
+	REQUIRE (out.size () == 1);
+	REQUIRE (tail == "NEW\n  PLANET Moon\n  NAME Broken\n  BOGUS line\nBEGIN_BASEFILE\nBASE-V2.0\nEND_BASEFILE\nEND\n"
+		"REMOVE\n  PLANET Moon\n  NAME Later\nEND\n");
+	// (the rest of the scenario is not swallowed)
+	std::string next;
+	std::getline (is, next);
+	REQUIRE (next == "BEGIN_SHIPS");
+	std::ostringstream os;
+	WriteSection (os, out, tail);
+	REQUIRE (os.str () == text.substr (0, text.find ("BEGIN_SHIPS")));
+}
+
+// [review M1 #3] a body missing its end stops at END_BASES: the scenario's
+// next sections are not read as base text
+TEST_CASE ("UnterminatedBodyStopsAtEndBases", "[basedoc]")
+{
+	std::string text = "BEGIN_BASES\nNEW\n  PLANET Moon\n  NAME X\nBEGIN_BASEFILE\nBASE-V2.0\nEND_BASES\nBEGIN_SHIPS\n";
+	std::istringstream is (text);
+	std::string first;
+	std::getline (is, first);
+	std::vector<Entry> out;
+	std::string tail;
+	REQUIRE_FALSE (ParseSection (is, out, nullptr, &tail));
+	std::string next;
+	std::getline (is, next);
+	REQUIRE (next == "BEGIN_SHIPS");
+	REQUIRE (tail == "NEW\n  PLANET Moon\n  NAME X\nBEGIN_BASEFILE\nBASE-V2.0\n");
+}

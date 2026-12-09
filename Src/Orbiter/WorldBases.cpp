@@ -6,23 +6,31 @@
 #include "WorldBases.h"
 #include "Base.h"
 #include "Planet.h"
-#include "Psys.h"
 #include "Log.h"
+#include <cctype>
 #include <fstream>
 #include <sstream>
 
 using basedoc::Entry;
 using basedoc::Kind;
 
+WorldBases *WorldBases::making = nullptr;
+
 namespace {
 
 	const char *KindName (Kind k) { return k == Kind::New ? "NEW" : k == Kind::Edit ? "EDIT" : "REMOVE"; }
 
-	// applies one entry; "" or why not
-	std::string ApplyOne (const Entry &e, PlanetarySystem *psys)
+	bool SameName (const std::string &a, const std::string &b)
 	{
-		Planet *pl = psys->GetPlanet (e.planet.c_str (), true);
-		if (!pl) return "no planet " + e.planet;
+		if (a.size () != b.size ()) return false;
+		for (size_t i = 0; i < a.size (); i++)
+			if (std::tolower ((unsigned char)a[i]) != std::tolower ((unsigned char)b[i])) return false;
+		return true;
+	}
+
+	// applies one entry to its planet: "" or why not
+	std::string ApplyOne (const Entry &e, Planet *pl)
+	{
 		Base *old = pl->GetBase (e.name.c_str (), true);
 		switch (e.kind) {
 		case Kind::New:
@@ -45,30 +53,60 @@ namespace {
 
 } // namespace
 
-int WorldBases::Load (const char *scnPath, PlanetarySystem *psys)
+void WorldBases::Clear ()
 {
-	std::ifstream ifs (scnPath);
-	if (!ifs) return 0;
-	std::vector<Entry> read;
-	std::string err;
-	if (!basedoc::ReadFromScenario (ifs, read, &err))
-		LOGOUT_WARN ("Bases: %s (the entries before it are applied)", err.c_str ());
-	return Apply (read, psys);
+	entries.clear ();
+	state.clear ();
+	rawTail.clear ();
+	parseError.clear ();
+	if (making == this) making = nullptr;
 }
 
-int WorldBases::Apply (const std::vector<Entry> &in, PlanetarySystem *psys)
+void WorldBases::Begin (const char *scnPath)
 {
-	int failed = 0;
-	for (const Entry &e : in) {
-		std::string why = ApplyOne (e, psys);
-		if (!why.empty ()) {
+	Clear ();
+	std::ifstream ifs (scnPath);
+	if (ifs && !basedoc::ReadFromScenario (ifs, entries, &parseError, &rawTail))
+		LOGOUT_WARN ("Bases: %s (the entries before it are applied; the rest is kept as it is)", parseError.c_str ());
+	state.assign (entries.size (), 0);
+	making = this;
+}
+
+void WorldBases::ApplyToPlanet (Planet *planet)
+{
+	if (making) making->Apply (planet);
+}
+
+void WorldBases::Apply (Planet *pl)
+{
+	for (size_t i = 0; i < entries.size (); i++) {
+		const Entry &e = entries[i];
+		if (state[i] || !SameName (e.planet, pl->Name ())) continue;
+		std::string why = ApplyOne (e, pl);
+		if (why.empty ()) state[i] = 1;
+		else {
+			state[i] = -1;
 			LOGOUT_WARN ("Bases: %s %s/%s not applied: %s", KindName (e.kind), e.planet.c_str (), e.name.c_str (), why.c_str ());
-			failed++;
 		}
-		entries.push_back (e); // (kept either way: written back on save)
 	}
-	if (failed) {
-		std::string n = std::to_string (failed) + (failed == 1 ? " entry" : " entries") + ", see Orbiter.log";
+}
+
+int WorldBases::End ()
+{
+	if (making == this) making = nullptr;
+	int failed = 0;
+	for (size_t i = 0; i < entries.size (); i++) {
+		if (state[i] == 0) {
+			const Entry &e = entries[i];
+			LOGOUT_WARN ("Bases: %s %s/%s not applied: no planet %s", KindName (e.kind), e.planet.c_str (), e.name.c_str (), e.planet.c_str ());
+			state[i] = -1;
+		}
+		if (state[i] < 0) failed++;
+	}
+	if (failed || !parseError.empty ()) {
+		std::string n = std::to_string (failed) + (failed == 1 ? " entry" : " entries");
+		if (!parseError.empty ()) n += " and a damaged section (kept as it is)";
+		n += ", see Orbiter.log";
 		oapiAddNotification (OAPINOTIF_WARNING, "Some saved bases could not be placed", n.c_str ());
 	}
 	return failed;
@@ -76,7 +114,7 @@ int WorldBases::Apply (const std::vector<Entry> &in, PlanetarySystem *psys)
 
 void WorldBases::Write (std::ostream &os) const
 {
-	if (entries.empty ()) return;
-	basedoc::WriteSection (os, entries);
+	if (entries.empty () && rawTail.empty ()) return;
+	basedoc::WriteSection (os, entries, rawTail);
 	os << '\n';
 }

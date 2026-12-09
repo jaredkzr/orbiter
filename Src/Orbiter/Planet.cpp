@@ -15,6 +15,7 @@
 #include "Astro.h"
 #include "Element.h"
 #include "Planet.h"
+#include "WorldBases.h"
 #include <algorithm>
 #include "ProcTerrain.h"
 #include "elevmgr.h"
@@ -475,6 +476,7 @@ Planet::Planet (char *fname)
 		if (label_version > 1)
 		ScanLabelLegend();
 
+	WorldBases::ApplyToPlanet (this); // [basebuilder] the scenario's bases for it, before they are set up
 	Setup();
 }
 

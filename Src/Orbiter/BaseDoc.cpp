@@ -50,18 +50,42 @@ namespace {
 		return true;
 	}
 
-	bool Fail (std::string *err, int lineNo, const std::string &msg)
-	{
-		if (err) *err = "BEGIN_BASES line " + std::to_string (lineNo) + ": " + msg;
-		return false;
-	}
+	// reads a section line by line, keeping the current entry's raw text, so
+	// that a failure keeps what cannot be read (written back as it was)
+	struct Reader {
+		std::istream &is;
+		int lineNo = 0;
+		std::string raw;      // the current entry's lines so far
+		bool endSeen = false; // END_BASES read
 
-	// a block's body, through the line "endKw" (only that line, trimmed, ends it)
-	bool ReadBody (std::istream &is, const char *endKw, std::string &body, int &lineNo)
+		bool Next (std::string &line)
+		{
+			if (endSeen || !GetLine (is, line, lineNo)) return false;
+			if (Is (Trim (line), "END_BASES")) { endSeen = true; return false; }
+			raw += line;
+			raw += '\n';
+			return true;
+		}
+
+		// a failure: the entry's text and the rest through END_BASES into tail
+		bool Fail (std::string *err, std::string *tail, const std::string &msg)
+		{
+			if (err) *err = "BEGIN_BASES line " + std::to_string (lineNo) + ": " + msg;
+			std::string line;
+			while (Next (line));
+			if (tail) *tail = raw;
+			return false;
+		}
+	};
+
+	// a block's body, through the line "endKw" (only that line, trimmed, ends
+	// it; END_BASES too, as a failure: the scenario's next sections are not
+	// base text)
+	bool ReadBody (Reader &r, const char *endKw, std::string &body)
 	{
 		std::string line;
 		body.clear ();
-		while (GetLine (is, line, lineNo)) {
+		while (r.Next (line)) {
 			if (Is (Trim (line), endKw)) return true;
 			body += line;
 			body += '\n';
@@ -78,21 +102,26 @@ namespace {
 
 } // namespace
 
-bool ParseSection (std::istream &is, std::vector<Entry> &out, std::string *err)
+bool ParseSection (std::istream &is, std::vector<Entry> &out, std::string *err, std::string *rawTail)
 {
+	Reader r{ is };
 	std::string line;
-	int lineNo = 0;
-	while (GetLine (is, line, lineNo)) {
+	if (rawTail) rawTail->clear ();
+	for (;;) {
+		r.raw.clear ();
+		if (!r.Next (line)) {
+			if (r.endSeen) return true;
+			return r.Fail (err, rawTail, "no END_BASES");
+		}
 		std::string t = Trim (line);
 		if (t.empty ()) continue;
-		if (Is (t, "END_BASES")) return true;
 		Entry e{};
 		if (Is (t, "NEW")) e.kind = Kind::New;
 		else if (Is (t, "EDIT")) e.kind = Kind::Edit;
 		else if (Is (t, "REMOVE")) e.kind = Kind::Remove;
-		else return Fail (err, lineNo, "expected NEW, EDIT, REMOVE or END_BASES, not \"" + t + "\"");
+		else return r.Fail (err, rawTail, "expected NEW, EDIT, REMOVE or END_BASES, not \"" + t + "\"");
 		bool haveBody = false, ended = false;
-		while (!ended && GetLine (is, line, lineNo)) {
+		while (!ended && r.Next (line)) {
 			t = Trim (line);
 			std::string v;
 			if (t.empty ()) continue;
@@ -100,25 +129,24 @@ bool ParseSection (std::istream &is, std::vector<Entry> &out, std::string *err)
 			else if (Item (t, "PLANET", v)) e.planet = v;
 			else if (Item (t, "NAME", v)) e.name = v;
 			else if (Is (t, "BEGIN_BASEFILE")) {
-				if (e.kind == Kind::Remove) return Fail (err, lineNo, "REMOVE takes no BEGIN_BASEFILE");
-				if (!ReadBody (is, "END_BASEFILE", e.baseText, lineNo)) return Fail (err, lineNo, "no END_BASEFILE");
+				if (e.kind == Kind::Remove) return r.Fail (err, rawTail, "REMOVE takes no BEGIN_BASEFILE");
+				if (!ReadBody (r, "END_BASEFILE", e.baseText)) return r.Fail (err, rawTail, "no END_BASEFILE");
 				haveBody = true;
 			} else if (Is (t, "BEGIN_VKLIGHTS")) {
-				if (e.kind == Kind::Remove) return Fail (err, lineNo, "REMOVE takes no BEGIN_VKLIGHTS");
-				if (!ReadBody (is, "END_VKLIGHTS", e.vkLights, lineNo)) return Fail (err, lineNo, "no END_VKLIGHTS");
-			} else return Fail (err, lineNo, "unexpected \"" + t + "\" in an entry");
+				if (e.kind == Kind::Remove) return r.Fail (err, rawTail, "REMOVE takes no BEGIN_VKLIGHTS");
+				if (!ReadBody (r, "END_VKLIGHTS", e.vkLights)) return r.Fail (err, rawTail, "no END_VKLIGHTS");
+			} else return r.Fail (err, rawTail, "unexpected \"" + t + "\" in an entry");
 		}
-		if (!ended) return Fail (err, lineNo, "no END for the entry");
-		if (e.planet.empty () || e.name.empty ()) return Fail (err, lineNo, "an entry needs PLANET and NAME");
-		if (e.kind != Kind::Remove && !haveBody) return Fail (err, lineNo, "NEW and EDIT need a BEGIN_BASEFILE");
+		if (!ended) return r.Fail (err, rawTail, "no END for the entry");
+		if (e.planet.empty () || e.name.empty ()) return r.Fail (err, rawTail, "an entry needs PLANET and NAME");
+		if (e.kind != Kind::Remove && !haveBody) return r.Fail (err, rawTail, "NEW and EDIT need a BEGIN_BASEFILE");
 		out.push_back (std::move (e));
 	}
-	return Fail (err, lineNo, "no END_BASES");
 }
 
-void WriteSection (std::ostream &os, const std::vector<Entry> &entries)
+void WriteSection (std::ostream &os, const std::vector<Entry> &entries, const std::string &rawTail)
 {
-	if (entries.empty ()) return;
+	if (entries.empty () && rawTail.empty ()) return;
 	os << "BEGIN_BASES\n";
 	for (const Entry &e : entries) {
 		os << (e.kind == Kind::New ? "NEW" : e.kind == Kind::Edit ? "EDIT" : "REMOVE") << '\n';
@@ -130,15 +158,17 @@ void WriteSection (std::ostream &os, const std::vector<Entry> &entries)
 		}
 		os << "END\n";
 	}
+	os << rawTail;
+	if (!rawTail.empty () && rawTail.back () != '\n') os << '\n';
 	os << "END_BASES\n";
 }
 
-bool ReadFromScenario (std::istream &is, std::vector<Entry> &out, std::string *err)
+bool ReadFromScenario (std::istream &is, std::vector<Entry> &out, std::string *err, std::string *rawTail)
 {
 	std::string line;
 	int lineNo = 0;
 	while (GetLine (is, line, lineNo))
-		if (Is (Trim (line), "BEGIN_BASES")) return ParseSection (is, out, err);
+		if (Is (Trim (line), "BEGIN_BASES")) return ParseSection (is, out, err, rawTail);
 	return true;
 }
 

@@ -14,7 +14,30 @@ function M.bases(check)
 	check("Edited", bb ~= nil and oapi.get_basepadcount(bb) == 2,
 		"Brighton Beach edited to 2 pads (" .. tostring(bb and oapi.get_basepadcount(bb)) .. ")")
 	check("Removed", oapi.get_basebyname(mars, "Olympus") == nil, "Olympus removed from Mars")
+	M.ground(check, op)
 	return op
+end
+
+-- the ground the bases make: Aphrodite's deck (edited: 0.02 deg east of the
+-- stock base) where the edit puts it and not where the stock base was;
+-- Test Outpost's pad levelled
+function M.ground(check, op)
+	local venus, moon = oapi.get_objhandle("Venus"), oapi.get_objhandle("Moon")
+	local DECK = 55000.0
+	local enew = oapi.surface_elevation(venus, math.rad(105.02), math.rad(-5.00))
+	local eold = oapi.surface_elevation(venus, math.rad(105.00), math.rad(-5.00))
+	check("DeckMoved", math.abs(enew - DECK) < 0.01 and math.abs(eold) < 2000.0,
+		string.format("Aphrodite's deck at the edited place (%.1f m), none at the stock one (%.1f m)", enew, eold))
+	if not op then check("PadLevel", false, "no Test Outpost"); return end
+	local R = oapi.get_size(moon)
+	local plng, plat = oapi.get_basepadequpos(op, 0)
+	local e0 = oapi.surface_elevation(moon, plng, plat)
+	local worst = 0
+	for _, d in ipairs({{15, 0}, {-15, 0}, {0, 15}, {0, -15}}) do
+		local e = oapi.surface_elevation(moon, plng + d[1] / (R * math.cos(plat)), plat + d[2] / R)
+		worst = math.max(worst, math.abs(e - e0))
+	end
+	check("PadLevel", worst < 0.05, string.format("Test Outpost's pad levelled: 15 m out the ground is within %.3f m of its centre's", worst))
 end
 
 -- A1 stays on Test Outpost's pad for 5 s

@@ -842,20 +842,23 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 	else if (Cfg()->CfgDebugPrm.FixedStep > 0.0)
 		td.SetFixedStep(Cfg()->CfgDebugPrm.FixedStep);
 
+	// [basebuilder] The scenario's bases (BEGIN_BASES) go onto the planets as
+	// the world is made: each planet takes its entries before it sets up its
+	// bases (Planet constructor), so a saved base is set up like a stock one
+	// and the terrain's levelling, decks and dry land are made from the final
+	// list; and before the vessels are read (InitState below), so a vessel
+	// landed on a saved base's pad finds it. (The graphics client makes the
+	// bases' visuals later still, in clbkPostCreation.)
+	worldBases.Begin (ScnPath (scenario));
 	if (!InitializeWorld (pState->Solsys())) {
+		worldBases.Clear ();
 		LOGOUT_ERR_FILENOTFOUND_MSG(g_pOrbiter->ConfigPath (pState->Solsys()), "while initialising solar system %s", pState->Solsys());
 		TerminateOnError();
 		return 0;
 	}
+	worldBases.End ();
 	LOGOUT("Finished initialising world");
 	time_prev = std::chrono::steady_clock::now() - std::chrono::milliseconds(1); // make sure SimDT > 0 for first frame
-
-	// [basebuilder] The scenario's bases (BEGIN_BASES) go onto the planets
-	// before its vessels are read: a vessel landed on a saved base's pad
-	// finds it. (The graphics client makes the planets' and bases' visuals
-	// later, in clbkPostCreation below, so it sees the final list.)
-	worldBases.Clear ();
-	worldBases.Load (ScnPath (scenario), g_psys);
 
 	if (const char *rb = getenv ("ORBITER_TEST_REMOVE_BASE")) { // [basebuilder] test hook (Scenario.BaseTextTest): "Planet/Base"
 		std::string spec (rb);

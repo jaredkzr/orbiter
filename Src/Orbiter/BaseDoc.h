@@ -40,15 +40,18 @@ namespace basedoc {
 
 	/// Reads entries from is (just after its "BEGIN_BASES" line) through
 	/// "END_BASES". False on a structural error (err: which line); the
-	/// entries read before it are in out
-	bool ParseSection (std::istream &is, std::vector<Entry> &out, std::string *err = nullptr);
+	/// entries read before it are in out, and rawTail gets the text from the
+	/// entry that could not be read through END_BASES (not included), to be
+	/// written back as it was
+	bool ParseSection (std::istream &is, std::vector<Entry> &out, std::string *err = nullptr, std::string *rawTail = nullptr);
 
-	/// Writes BEGIN_BASES..END_BASES (nothing when entries is empty)
-	void WriteSection (std::ostream &os, const std::vector<Entry> &entries);
+	/// Writes BEGIN_BASES..END_BASES, a failed parse's rawTail after the
+	/// entries (nothing when both are empty)
+	void WriteSection (std::ostream &os, const std::vector<Entry> &entries, const std::string &rawTail = std::string ());
 
 	/// Finds a scenario's "BEGIN_BASES" line and parses the section after it;
 	/// true with out empty if there is none
-	bool ReadFromScenario (std::istream &is, std::vector<Entry> &out, std::string *err = nullptr);
+	bool ReadFromScenario (std::istream &is, std::vector<Entry> &out, std::string *err = nullptr, std::string *rawTail = nullptr);
 
 } // namespace basedoc
 

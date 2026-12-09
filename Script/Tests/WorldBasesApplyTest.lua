@@ -15,8 +15,10 @@ local function main()
 	-- UnknownTargetsKept: the two entries not applied are written back
 	check("save", oapi.savescenario("Tests/WorldBasesApply_out", "Saved by WorldBasesApplyTest"), "scenario saved")
 	local b = W.block("Scenarios/Tests/WorldBasesApply_out.scn")
-	check("UnknownTargetsKept", W.count(b) == 5 and b:find("PLANET Vulcan", 1, true) ~= nil and b:find("NAME No Such Base", 1, true) ~= nil,
-		"the save keeps all 5 entries (" .. W.count(b) .. "), the 2 not applied too")
+	check("DamagedKept", b:find("NAME Damaged\n  BOGUS line\nEND\nEND_BASES\n", 1, true) ~= nil,
+		"the damaged entry is written back as it was")
+	check("UnknownTargetsKept", W.count(b) == 7 and b:find("PLANET Vulcan", 1, true) ~= nil and b:find("NAME No Such Base", 1, true) ~= nil,
+		"the save keeps all 7 entries (" .. W.count(b) .. "), the 2 not applied too")
 end
 
 local ok, err = xpcall(main, debug.traceback)
