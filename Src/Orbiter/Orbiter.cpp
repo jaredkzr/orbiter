@@ -849,6 +849,22 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 	LOGOUT("Finished initialising world");
 	time_prev = std::chrono::steady_clock::now() - std::chrono::milliseconds(1); // make sure SimDT > 0 for first frame
 
+	if (const char *rb = getenv ("ORBITER_TEST_REMOVE_BASE")) { // [basebuilder] test hook (Scenario.BaseTextTest): "Planet/Base"
+		std::string spec (rb);
+		size_t sl = spec.find ('/');
+		Planet *pl = sl == std::string::npos ? nullptr : g_psys->GetPlanet (spec.substr (0, sl).c_str (), true);
+		Base *b = pl ? pl->GetBase (spec.substr (sl + 1).c_str (), true) : nullptr;
+		if (b) {
+			LOGOUT ("RemoveBase test hook: %s navs %u", rb, (unsigned)pl->NavMgr ().nNav ());
+#ifdef _WIN32
+			_putenv_s ("ORBITER_TEST_REMOVE_BASE_NAVS", std::to_string (pl->NavMgr ().nNav ()).c_str ()); // (the count before, for the script)
+#else
+			setenv ("ORBITER_TEST_REMOVE_BASE_NAVS", std::to_string (pl->NavMgr ().nNav ()).c_str (), 1); // (the count before, for the script)
+#endif
+			if (!pl->RemoveBase (b)) LOGOUT_WARN ("RemoveBase test hook: %s refused", rb);
+		} else LOGOUT_WARN ("RemoveBase test hook: no base %s", rb);
+	}
+
 	g_psys->InitState (ScnPath (scenario));
 
 	predictor = std::make_unique<trajectory::Predictor>();

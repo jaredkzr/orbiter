@@ -5763,6 +5763,20 @@ OAPIFUNC void oapiGetBaseEquPos (OBJHANDLE hBase, double *lng, double *lat, doub
 OAPIFUNC DWORD oapiGetBasePadCount (OBJHANDLE hBase);
 
 	/**
+	* \brief [basebuilder] The BASE-V2.0 text a base was made from (a stock
+	*   base's: its config file; a saved base's: its save entry)
+	* \param hBase base handle
+	* \return the text (valid while the base exists)
+	*/
+OAPIFUNC const char *oapiGetBaseSourceText (OBJHANDLE hBase);
+
+	/**
+	* \brief [basebuilder] The number of navigation transmitters of a planet
+	*   (its own list and its bases' VOR beacons; not pads' and runways')
+	*/
+OAPIFUNC DWORD oapiGetPlanetNavCount (OBJHANDLE hPlanet);
+
+	/**
 	* \brief Returns the equatorial coordinates (longitude, latitude and radius)
 	*  of the location of a VTOL landing pad.
 	* \param hBase surface base handle

@@ -12,6 +12,8 @@
 #include "CollisionHull.h"
 #include <future>
 #include <vector>
+#include <istream>
+#include <string>
 
 class Planet;
 class PlanetarySystem;
@@ -46,6 +48,16 @@ public:
 	Base (char *fname, Planet *_planet, double _lng = 0, double _lat = 0);
 	// create a Base from a config file
 	// lng and lat are only used if not defined in the config file
+
+	/// [basebuilder] A base from BASE-V2.0 text (a save's BEGIN_BASES entry),
+	/// named _name (not the text's Name item); vkLights: the Vulkan client's
+	/// lights for it (Config/VK/Bases lines; "" = the file there, as a stock base's)
+	Base (const char *_name, Planet *_planet, std::istream &text, const std::string &vkLights);
+
+	/// [basebuilder] The BASE-V2.0 text it was made from (a stock base's: its file)
+	const std::string &SourceText () const { return srcText; }
+	/// [basebuilder] Its own Vulkan lights text ("" = none: Config/VK/Bases/<Name>.cfg)
+	const std::string &VkLightsText () const { return vkLightsText; }
 
 	virtual ~Base ();
 
@@ -228,6 +240,9 @@ public:
 	// Load and free textures required by the planet's visual
 
 private:
+	void Load (std::istream &is, Planet *_planet, bool ok); // (both constructors: ok false = no file, a bare base)
+	std::string srcText;           // [basebuilder] the BASE-V2.0 text it was made from
+	std::string vkLightsText;      // [basebuilder] its own Vulkan lights ("" = none)
 	//const Planet *planet;
 	double rad, lng, lat;          // equatorial coords of the base
 	double elev;                   // mean elevation of the base

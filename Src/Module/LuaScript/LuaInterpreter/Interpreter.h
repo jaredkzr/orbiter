@@ -407,6 +407,8 @@ protected:
 	static int oapi_get_basecount (lua_State *L);
 	static int oapi_get_basebyindex (lua_State *L);
 	static int oapi_get_basebyname (lua_State *L);
+	static int oapi_get_basesourcetext (lua_State *L); // [basebuilder]
+	static int oapi_get_planetnavcount (lua_State *L); // [basebuilder]
 	static int oapi_get_baseequpos (lua_State *L);
 	static int oapi_get_basepadcount (lua_State *L);
 	static int oapi_get_basepadequpos (lua_State *L);

@@ -16,6 +16,7 @@
 #include <cmath>
 #include "GraphicsAPI.h"
 #include <fstream>
+#include <sstream>
 #include <chrono>
 
 using namespace std;
@@ -44,6 +45,27 @@ int         Base::ngenerictex = 0;
 Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 : Body (fname), lng (_lng), lat (_lat)
 {
+	ifstream f (g_pOrbiter->ConfigPath(fname));
+	if (f) { std::ostringstream ss; ss << f.rdbuf (); srcText = ss.str (); }
+	std::istringstream is (srcText);
+	Load (is, _planet, (bool)f);
+}
+
+Base::Base (const char *_name, Planet *_planet, std::istream &text, const std::string &vkLights)
+: Body (), lng (0.0), lat (0.0), vkLightsText (vkLights)
+{
+	std::ostringstream ss;
+	ss << text.rdbuf ();
+	srcText = ss.str ();
+	{ std::istringstream is (srcText); ReadBodyItems (is); }
+	std::string n (_name);
+	SetName (n.data ());
+	std::istringstream is (srcText);
+	Load (is, _planet, true);
+}
+
+void Base::Load (std::istream &is, Planet *_planet, bool ok)
+{
 	char cbuf[256];
 	int texid = 0, bias = 0;
 	//visual = 0;
@@ -52,10 +74,9 @@ Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 
 	InitDeviceObjects ();
 
-	ifstream ifs (g_pOrbiter->ConfigPath(fname));
 
 	// read location information from file, if available
-	if (ifs && GetItemString (ifs, "LOCATION", cbuf)) {
+	if (is && GetItemString (is, "LOCATION", cbuf)) {
 		sscanf (cbuf, "%lf%lf", &lng, &lat);
 		lng *= RAD; lat *= RAD;
 	}
@@ -64,44 +85,44 @@ Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 
 	// read list of objects
 	nobj = npad = nrwy = nnav = nvor = 0;
-	if (!ifs) return;
+	if (!ok) return;
 
 	// default base object size scale
-	if (!GetItemReal (ifs, "OBJECTSIZE", objscale)) objscale = 100.0;
+	if (!GetItemReal (is, "OBJECTSIZE", objscale)) objscale = 100.0;
 
 	// map base objects onto sphere (take into account planet curvature)?
-	if (!GetItemBool (ifs, "MAPOBJECTSTOSPHERE", bObjmapsphere)) bObjmapsphere = false;
+	if (!GetItemBool (is, "MAPOBJECTSTOSPHERE", bObjmapsphere)) bObjmapsphere = false;
 
 	// a floating base: its altitude, its decks
-	if (GetItemReal (ifs, "ALTITUDE", elev)) floating = true;
+	if (GetItemReal (is, "ALTITUDE", elev)) floating = true;
 	// bare earth about the base (TerrainDetail): radius [blend] [m]
-	if (GetItemString (ifs, "BAREEARTH", cbuf)) {
+	if (GetItemString (is, "BAREEARTH", cbuf)) {
 		double r = 0.0, b = bareBlend;
 		if (sscanf (cbuf, "%lf%lf", &r, &b) >= 1 && r > 0.0) bareR = r, bareBlend = std::max (b, 1.0);
 	}
-	ifs.clear (); // (an item not found leaves the stream failed: FindLine would not rewind it)
-	if (floating && FindLine (ifs, "BEGIN_DECKS")) {
+	is.clear (); // (an item not found leaves the stream failed: FindLine would not rewind it)
+	if (floating && FindLine (is, "BEGIN_DECKS")) {
 		for (;;) {
-			if (!ifs.getline (cbuf, 256) || !_strnicmp (trim_string (cbuf), "END_DECKS", 9)) break;
+			if (!is.getline (cbuf, 256) || !_strnicmp (trim_string (cbuf), "END_DECKS", 9)) break;
 			Deck d;
 			if (sscanf (cbuf, "%lf%lf%lf%lf", &d.x, &d.z, &d.r, &d.h) == 4) decks.push_back (d);
 		}
 	}
 
 	// areas the bare earth leaves alone
-	if (bareR > 0.0 && FindLine (ifs, "BEGIN_BAREEARTH_KEEP")) {
+	if (bareR > 0.0 && FindLine (is, "BEGIN_BAREEARTH_KEEP")) {
 		for (;;) {
-			if (!ifs.getline (cbuf, 256) || !_strnicmp (trim_string (cbuf), "END_BAREEARTH_KEEP", 18)) break;
+			if (!is.getline (cbuf, 256) || !_strnicmp (trim_string (cbuf), "END_BAREEARTH_KEEP", 18)) break;
 			BareKeep k{ 0.0, 0.0, 0.0, 200.0 };
 			if (sscanf (cbuf, "%lf%lf%lf%lf", &k.x, &k.z, &k.r, &k.blend) >= 3) bareKeep.push_back (k);
 		}
 	}
-	ifs.clear ();
+	is.clear ();
 
 	// graded ground
-	if (FindLine (ifs, "BEGIN_GRADE")) {
+	if (FindLine (is, "BEGIN_GRADE")) {
 		for (;;) {
-			if (!ifs.getline (cbuf, 256) || !_strnicmp (trim_string (cbuf), "END_GRADE", 9)) break;
+			if (!is.getline (cbuf, 256) || !_strnicmp (trim_string (cbuf), "END_GRADE", 9)) break;
 			Grade g;
 			int plane = 0, group = 0;
 			if (sscanf (cbuf, "%lf%lf%lf%lf%lf%d%d", &g.x, &g.z, &g.len, &g.wid, &g.bearing, &plane, &group) >= 5) {
@@ -113,10 +134,10 @@ Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 	}
 
 	// read list of VOR transmitters into planet data base
-	if (FindLine (ifs, "BEGIN_NAVBEACON")) {
+	if (FindLine (is, "BEGIN_NAVBEACON")) {
 		char cbuf[256];
 		for (;;) {
-			if (!ifs.getline (cbuf, 256) || !_strnicmp (cbuf, "END_NAVBEACON", 13)) break;
+			if (!is.getline (cbuf, 256) || !_strnicmp (cbuf, "END_NAVBEACON", 13)) break;
 			Nav *nv = ParseNav (cbuf, _planet);
 			if (nv) {
 				_planet->NavMgr().AddNav (nv);
@@ -138,9 +159,9 @@ Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 	nobjmsh_os = nobjmsh_us = nobjmsh_sh = 0;
 	objmsh_valid = false;
 
-	if (FindLine (ifs, "BEGIN_OBJECTLIST")) {
+	if (FindLine (is, "BEGIN_OBJECTLIST")) {
 		BaseObject *bo;
-		while (bo = BaseObject::Create (this, ifs)) {
+		while (bo = BaseObject::Create (this, is)) {
 			BaseObject **tmp = new BaseObject*[nobj+1]; TRACENEW
 			memcpy (tmp, obj, nobj*sizeof(BaseObject*));
 			if (nobj) delete []obj;
@@ -206,11 +227,11 @@ Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 
 	// read list of surface tiles
 	ntile = ntilebuf = 0;
-	if (FindLine (ifs, "BEGIN_SURFTILELIST")) {
+	if (FindLine (is, "BEGIN_SURFTILELIST")) {
 		char cbuf[256];
 		int res, texflag, ilng, ilat;
 		for (;;) {
-			if (!ifs.getline(cbuf,256) || !_strnicmp (cbuf, "END_SURFTILELIST", 16)) break;
+			if (!is.getline(cbuf,256) || !_strnicmp (cbuf, "END_SURFTILELIST", 16)) break;
 			sscanf (cbuf, "%d%d%d%d", &res, &ilng, &ilat, &texflag);
 			if (ntile == ntilebuf) {
 				SurftileSpec *tmp = new SurftileSpec[ntilebuf+32]; TRACENEW

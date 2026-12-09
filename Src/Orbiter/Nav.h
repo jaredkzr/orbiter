@@ -27,6 +27,7 @@ class Nav {
 	friend class NavManager;
 public:
 	Nav (float _freq = 100.0, float _range = 500e3);
+	virtual ~Nav () {} // [basebuilder] (deleted through Nav*: Planet::RemoveBase)
 	virtual DWORD Type() const { return TRANSMITTER_NONE; }
 	void SetFreq (float _freq);
 	void SetStep (DWORD _step);
@@ -155,6 +156,8 @@ public:
 	~NavManager ();
 	void Clear ();
 	void AddNav (Nav *_nav);
+	/// [basebuilder] Takes _nav out of the list (not deleted: the caller owns it then); false if not in it
+	bool DelNav (Nav *_nav);
 	DWORD nNav() const { return nnav; }
 	inline const Nav *GetNav (DWORD i) const { return nav[i]; }
 	inline Nav **GetNavlist () { return nav; }

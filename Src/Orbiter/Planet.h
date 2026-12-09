@@ -118,6 +118,12 @@ public:
 	bool AddBase (Base *_base);
 	// Add _base to planet's base list. Returns false if base with this name already exists
 
+	/// [basebuilder] Removes and deletes one of its bases, and its VOR beacons
+	/// from the planet's transmitters. False (nothing done): not its base, or
+	/// a vessel holds one of its pads. (Vessels' radios tuned to its beacons
+	/// are not told: remove bases before vessels exist, until M3)
+	bool RemoveBase (Base *_base);
+
 	Base *GetBase (DWORD i) const { return baselist[i]; }
 	// return the planet's i'th surface base (assuming all children are bases)
 

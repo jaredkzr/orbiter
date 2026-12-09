@@ -2475,6 +2475,16 @@ DLLEXPORT bool oapiGetBasePadSpec (OBJHANDLE hBase, DWORD pad, PADSPEC *spec)
 	return ((Base*)hBase)->GetPadSpec (pad, spec);
 }
 
+DLLEXPORT const char *oapiGetBaseSourceText (OBJHANDLE hBase)
+{
+	return ((Base*)hBase)->SourceText ().c_str ();
+}
+
+DLLEXPORT DWORD oapiGetPlanetNavCount (OBJHANDLE hPlanet)
+{
+	return ((Planet*)hPlanet)->NavMgr ().nNav ();
+}
+
 DLLEXPORT DWORD oapiGetBasePadCount (OBJHANDLE hBase)
 {
 	return ((Base*)hBase)->nPad();

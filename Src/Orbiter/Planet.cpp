@@ -586,6 +586,24 @@ bool Planet::AddBase (Base *base)
 	return true;
 }
 
+bool Planet::RemoveBase (Base *base)
+{
+	DWORD i;
+	for (i = 0; i < nbase && baselist[i] != base; i++);
+	if (i == nbase) return false;
+	for (DWORD p = 0; p < base->nPad (); p++)
+		if (base->PadStatus ((int)p)->status) return false;
+	for (DWORD v = 0; v < base->nVOR (); v++) {
+		Nav *nv = base->VOR (v);
+		if (navlist.DelNav (nv)) delete nv;
+	}
+	nnav = navlist.nNav ();
+	for (; i + 1 < nbase; i++) baselist[i] = baselist[i + 1];
+	nbase--;
+	delete base;
+	return true;
+}
+
 void Planet::ScanLabelLists (ifstream &cfg)
 {
 	int i;

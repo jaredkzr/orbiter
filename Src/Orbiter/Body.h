@@ -192,8 +192,12 @@ protected:
 	Vector rvel_base { 0, 0, 0 }, rvel_add { 0, 0, 0 }; // base and incremental parts of rvel
 	int updcount { 0 };               // update counter
 
-private:
+protected:
 	void SetName (char *_name = 0);
+	/// Mass, Size, AlbedoRGB, InitPos, InitVel from a config text (the file constructor's items but Name)
+	void ReadBodyItems (std::istream &is);
+
+private:
 
 	StateVectors sv[2];  // State vectors for current and updated state - don't use directly
 };

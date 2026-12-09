@@ -506,6 +506,8 @@ if (ORBITER_TEST_EXE)
 	# (every pad of every base: and the bases' collision hulls are made anew
 	# where their files changed, which is minutes on the first run)
 	set_tests_properties(Scenario.BasePadsTest PROPERTIES TIMEOUT 600)
+	# [basebuilder] a base keeps its text; the planet removes a base (and its VOR)
+	set_tests_properties(Scenario.BaseTextTest PROPERTIES ENVIRONMENT "ORBITER_TEST_REMOVE_BASE=Moon/Brighton Beach")
 	# transfer planning: searches and targeting, flights to the Moon and to Mars
 	set_tests_properties(Scenario.TransferPlanTest Scenario.TransferFlightTest PROPERTIES TIMEOUT 180)
 	set_tests_properties(Scenario.TransferMarsFlightTest PROPERTIES TIMEOUT 400)

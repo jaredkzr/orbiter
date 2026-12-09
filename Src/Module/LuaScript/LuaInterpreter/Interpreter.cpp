@@ -959,6 +959,8 @@ void Interpreter::LoadAPI ()
 		{"get_basepadequpos", oapi_get_basepadequpos},
 		{"get_basebuildings", oapi_get_basebuildings},
 		{"get_basetrains", oapi_get_basetrains},
+		{"get_basesourcetext", oapi_get_basesourcetext}, // [basebuilder]
+		{"get_planetnavcount", oapi_get_planetnavcount}, // [basebuilder]
 		{"create_annotation", oapiCreateAnnotation},
 		{"del_annotation", oapiDelAnnotation},
 		{"get_annotations", oapiGetAnnotations},
@@ -3325,6 +3327,34 @@ Returns a surface base of a planet by its name.
 @tparam string name base name
 @treturn handle base handle (nil if not found)
 */
+/***
+[basebuilder] The BASE-V2.0 text a base was made from.
+@function get_basesourcetext
+@tparam handle hBase base handle
+@treturn string its text
+*/
+int Interpreter::oapi_get_basesourcetext (lua_State *L)
+{
+	OBJHANDLE hB;
+	ASSERT_SYNTAX(lua_islightuserdata (L,1) && (hB = lua_toObject (L,1)), "Argument 1: invalid object");
+	lua_pushstring (L, ::oapiGetBaseSourceText (hB));
+	return 1;
+}
+
+/***
+[basebuilder] The number of a planet's navigation transmitters (its own and its bases' VORs).
+@function get_planetnavcount
+@tparam handle hPlanet planet handle
+@treturn int number of transmitters
+*/
+int Interpreter::oapi_get_planetnavcount (lua_State *L)
+{
+	OBJHANDLE hP;
+	ASSERT_SYNTAX(lua_islightuserdata (L,1) && (hP = lua_toObject (L,1)), "Argument 1: invalid object");
+	lua_pushinteger (L, ::oapiGetPlanetNavCount (hP));
+	return 1;
+}
+
 int Interpreter::oapi_get_basebyname (lua_State *L)
 {
 	OBJHANDLE hP;
