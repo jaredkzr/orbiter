@@ -5771,6 +5771,15 @@ OAPIFUNC DWORD oapiGetBasePadCount (OBJHANDLE hBase);
 OAPIFUNC const char *oapiGetBaseSourceText (OBJHANDLE hBase);
 
 	/**
+	* \brief [basebuilder] A base's own Vulkan lights (Config/VK/Bases-style
+	*   lines: LIGHT, LIGHTABS, FLOODLIGHT, FLOODLIGHTH), as a save carries them
+	* \param hBase base handle
+	* \return the text, or NULL if the base has none of its own (the client
+	*   reads Config/VK/Bases/<Name>.cfg then)
+	*/
+OAPIFUNC const char *oapiGetBaseVkLights (OBJHANDLE hBase);
+
+	/**
 	* \brief [basebuilder] The number of navigation transmitters of a planet
 	*   (its own list and its bases' VOR beacons; not pads' and runways')
 	*/

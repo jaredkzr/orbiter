@@ -2480,6 +2480,12 @@ DLLEXPORT const char *oapiGetBaseSourceText (OBJHANDLE hBase)
 	return ((Base*)hBase)->SourceText ().c_str ();
 }
 
+DLLEXPORT const char *oapiGetBaseVkLights (OBJHANDLE hBase)
+{
+	const std::string &t = ((Base*)hBase)->VkLightsText ();
+	return t.empty () ? NULL : t.c_str ();
+}
+
 DLLEXPORT DWORD oapiGetPlanetNavCount (OBJHANDLE hPlanet)
 {
 	return ((Planet*)hPlanet)->NavMgr ().nNav ();

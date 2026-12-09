@@ -4390,27 +4390,15 @@ namespace {
 
 void VBase::ReadLights ()
 {
-	char name[256], pname[256];
+	char name[256];
 	oapiGetObjectName (hBase, name, 256);
-	oapiGetObjectName (oapiGetBasePlanet (hBase), pname, 256);
-	// the base's configuration: the file whose Name matches
-	std::error_code ec;
-	std::string cfg;
-	for (auto &e : std::filesystem::directory_iterator (std::string ("Config/") + pname + "/Base", ec)) {
-		std::ifstream f (e.path ());
-		std::string line;
-		for (int i = 0; i < 10 && std::getline (f, line); i++) {
-			auto eq = line.find ('=');
-			if (eq != std::string::npos && BaseLower (Trim (line.substr (0, eq))) == "name" && Trim (line.substr (eq + 1)) == name) {
-				cfg = e.path ().string ();
-				break;
-			}
-		}
-		if (!cfg.empty ()) break;
-	}
+	// the base's configuration: the text it was made from ([basebuilder] a
+	// stock base's file, or a save's base - a file found by Name would be the
+	// stock one for an edited base, none for a new one)
+	const char *src = oapiGetBaseSourceText (hBase);
 	auto vec = [](std::istringstream &ss) { VECTOR3 v{}; ss >> v.x >> v.y >> v.z; return v; };
-	if (!cfg.empty ()) {
-		std::ifstream f (cfg);
+	if (src && *src) {
+		std::istringstream f (src);
 		std::string line, block;
 		VECTOR3 e1{}, e2{};
 		double width = 0.0, size = 1.0;
@@ -4457,9 +4445,15 @@ void VBase::ReadLights ()
 	// (FLOODLIGHTH: y its height above the ground there);
 	// lamps of the bases' kit assets (Utils/BaseKit/kitlights.py): LIGHT x h z r g b size (h above
 	// the ground there), LIGHTABS x y z r g b size (base frame: a floating base's)
-	std::string vk = std::string ("Config/VK/Bases/") + name + ".cfg";
-	for (auto &c : vk) if (c == ' ') c = '_';
-	std::ifstream f (vk);
+	// ([basebuilder] a saved base's own lights, else Config/VK/Bases/<Name>.cfg)
+	std::unique_ptr<std::istream> fp;
+	if (const char *own = oapiGetBaseVkLights (hBase)) fp = std::make_unique<std::istringstream> (own);
+	else {
+		std::string vk = std::string ("Config/VK/Bases/") + name + ".cfg";
+		for (auto &c : vk) if (c == ' ') c = '_';
+		fp = std::make_unique<std::ifstream> (vk);
+	}
+	std::istream &f = *fp;
 	std::string line;
 	while (std::getline (f, line)) {
 		if (auto c = line.find (';'); c != std::string::npos) line.resize (c);
