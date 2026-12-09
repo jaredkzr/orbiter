@@ -69,6 +69,8 @@ set(headless_src
 	ContactSolver.cpp
 	CollisionHull.cpp
 	ConvexGeometry.cpp
+	BaseDoc.cpp
+	WorldBases.cpp
 	ConvexDecomposition.cpp
 	VesselCollision.cpp
 	Structure.cpp

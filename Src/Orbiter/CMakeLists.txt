@@ -85,6 +85,7 @@ set(common_src
 	CollisionHull.cpp
 	ConvexGeometry.cpp
 	BaseDoc.cpp
+	WorldBases.cpp
 	ConvexDecomposition.cpp
 	VesselCollision.cpp
 	Structure.cpp

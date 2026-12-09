@@ -17,6 +17,7 @@
 #include <chrono>
 #include <memory>
 #include <map>
+#include "WorldBases.h"
 
 class DInput;
 class Config;
@@ -474,6 +475,7 @@ protected:
 
 private:
 	std::unique_ptr<trajectory::Predictor> predictor; // (exists during a session)
+	WorldBases worldBases; // [basebuilder] the bases the scenario carries (BEGIN_BASES)
 	std::unique_ptr<audio::System> m_audio; // sound (Src/Orbiter/Audio)
 	const Body     *predictTarget = nullptr;
 	class MapView  *mapView = nullptr;      // map view and burn cue overlay (with a graphics client)

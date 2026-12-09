@@ -41,6 +41,7 @@
 #include "Vessel.h"
 #include "resource.h"
 #include "Orbiter.h"
+#include "WorldBases.h"
 #include "Launchpad.h"
 #include "MenuInfoBar.h"
 #include "Dialogs.h"
@@ -849,6 +850,13 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 	LOGOUT("Finished initialising world");
 	time_prev = std::chrono::steady_clock::now() - std::chrono::milliseconds(1); // make sure SimDT > 0 for first frame
 
+	// [basebuilder] The scenario's bases (BEGIN_BASES) go onto the planets
+	// before its vessels are read: a vessel landed on a saved base's pad
+	// finds it. (The graphics client makes the planets' and bases' visuals
+	// later, in clbkPostCreation below, so it sees the final list.)
+	worldBases.Clear ();
+	worldBases.Load (ScnPath (scenario), g_psys);
+
 	if (const char *rb = getenv ("ORBITER_TEST_REMOVE_BASE")) { // [basebuilder] test hook (Scenario.BaseTextTest): "Planet/Base"
 		std::string spec (rb);
 		size_t sl = spec.find ('/');
@@ -1007,6 +1015,7 @@ void Orbiter::CloseSession ()
 		const char* desc = pConfig->CfgDebugPrm.bSaveExitScreen ? "CurrentState_img" : "CurrentState";
 		SaveScenario (CurrentScenario, desc, 2);
 	}
+	worldBases.Clear (); // [basebuilder] (after the last save of the session)
 	if (mfdWindows) {
 		if (!bBackdrop && !noSave)
 			if (const char *path = MfdWindowsFile ()) mfdWindows->Save (path);
@@ -1810,6 +1819,7 @@ bool Orbiter::SaveScenario (const char *fname, const char *desc, int desc_type)
 		//pState->Write(ofs, 0, pConfig->CfgDebugPrm.bSaveExitScreen ? "CurrentState_img" : "CurrentState");
 		g_camera->Write (ofs);
 		if (g_pane) g_pane->Write (ofs);
+		worldBases.Write (ofs); // [basebuilder] (the bases before the vessels on them)
 		g_psys->Write (ofs);
 
 		// let plugins save their states to the scenario file
