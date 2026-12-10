@@ -85,6 +85,7 @@ set(common_src
 	CollisionHull.cpp
 	ConvexGeometry.cpp
 	BaseDoc.cpp
+	BaseText.cpp
 	WorldBases.cpp
 	WorldStore.cpp
 	ShipDefs.cpp
