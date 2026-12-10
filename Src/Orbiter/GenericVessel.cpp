@@ -1057,9 +1057,37 @@ int PartMeshIndex (OBJHANDLE hVessel, const std::string &part) // [gizmo19]
 	return static_cast<GenericVessel*>(((Vessel*)hVessel)->GetModuleInterface())->MeshIndexOf(part);
 }
 
+static std::map<std::string, std::string> &ClassOverrides () // [basebuilder]
+{
+	static std::map<std::string, std::string> m;
+	return m;
+}
+
+void SetClassOverride (const std::string &cls, const std::string &defPath)
+{
+	ClassOverrides ()[cls] = defPath;
+}
+
+void ClearClassOverrides ()
+{
+	ClassOverrides ().clear ();
+}
+
+bool HasClassOverride (const std::string &cls, std::string *defPath)
+{
+	auto it = ClassOverrides ().find (cls);
+	if (it == ClassOverrides ().end ()) return false;
+	if (defPath) *defPath = it->second;
+	return true;
+}
+
 std::string DefPath (const char *classname)
 {
 	if (!classname || !*classname) return "";
+	{
+		std::string ov;
+		if (HasClassOverride (classname, &ov)) return ov; // [basebuilder] (a world's snapshot of the design)
+	}
 	char buf[512];
 	snprintf(buf, sizeof(buf), "Vessels/%s/vessel.def", classname);
 	orbiter::platform::ResolvePathInPlace(buf);

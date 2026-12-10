@@ -87,6 +87,7 @@ set(common_src
 	BaseDoc.cpp
 	WorldBases.cpp
 	WorldStore.cpp
+	ShipDefs.cpp
 	ConvexDecomposition.cpp
 	VesselCollision.cpp
 	Structure.cpp

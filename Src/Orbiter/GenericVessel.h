@@ -21,6 +21,14 @@ namespace generic_vessel {
 // The class's definition file, if there is one ("" if not)
 std::string DefPath (const char *classname);
 
+// [basebuilder] A world session's ship design snapshots: while a class has
+// an override, DefPath gives that definition file (a world's
+// ShipDefs/<Class>@<hash>/vessel.def, relative to the Orbiter folder) instead
+// of Vessels/<Class>/vessel.def. Cleared when the session ends.
+void SetClassOverride (const std::string &cls, const std::string &defPath);
+void ClearClassOverrides ();
+bool HasClassOverride (const std::string &cls, std::string *defPath = nullptr);
+
 // A GenericVessel for the definition: nullptr if the file cannot be read or
 // is invalid (the reasons are logged; the caller falls back to a plain
 // VESSEL, so a bad definition is not fatal)

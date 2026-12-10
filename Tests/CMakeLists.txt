@@ -80,6 +80,14 @@ set_target_properties(Worlds.Store PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITE
 add_test(NAME Worlds.Store COMMAND $<TARGET_FILE:Worlds.Store>)
 set_tests_properties(Worlds.Store PROPERTIES TIMEOUT 30)
 
+# [basebuilder] Creator ship design snapshots (Src/Orbiter/ShipDefs.h)
+add_executable(Worlds.ShipDefs Worlds.ShipDefs.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShipDefs.cpp)
+target_include_directories(Worlds.ShipDefs PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(Worlds.ShipDefs Catch2::Catch2WithMain)
+set_target_properties(Worlds.ShipDefs PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Worlds.ShipDefs COMMAND $<TARGET_FILE:Worlds.ShipDefs>)
+set_tests_properties(Worlds.ShipDefs PROPERTIES TIMEOUT 30)
+
 # The GPU particle pool's bookkeeping (CPU only, no Vulkan)
 add_executable(Particles.Pool Particles.Pool.cpp
 	${CMAKE_SOURCE_DIR}/OVP/VulkanClient/ParticlePool.cpp)
