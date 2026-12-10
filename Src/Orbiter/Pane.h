@@ -25,6 +25,7 @@
 #define MSG_CREATEVESSEL  0x1002
 #define MSG_PAUSE         0x1003
 #define MSG_FOCUSVESSEL   0x1004
+#define MSG_KILLBASE      0x1005 // [basebuilder] (data: the Base edited or deleted)
 
 // =======================================================================
 // forward declarations
@@ -91,6 +92,8 @@ public:
 	// Called after focus has changed to "focus"
 
 	void DelVessel (const Vessel *vessel);
+	/// [basebuilder] A base is edited or deleted (MSG_KILLBASE to the MFDs and HUD)
+	void DelBase (const Base *base);
 	// notification that "vessel" is about to be destroyed
 
 	void SetSketchpadDefault (oapi::Sketchpad *skp);

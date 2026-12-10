@@ -394,6 +394,10 @@ int Instrument_MapOld::ProcessMessage (int msg, void *data)
 	case MSG_KILLVESSEL:
 		if ((Body*)data == otgt) otgt = 0; // current target object was destroyed
 		return 1;
+	case MSG_KILLBASE: // [basebuilder]
+		if ((Body*)data == otgt) otgt = 0;
+		if ((Body*)data == btgt) btgt = 0;
+		return 1;
 	}
 	return 0;
 }

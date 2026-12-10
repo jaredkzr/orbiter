@@ -1217,6 +1217,10 @@ public:
 	// Called after a change of MFD mode. 'mfd': MFD id, 'mode': new MFD mode
 
 	inline void SetLandingTarget (Base *target) { landtgt = target; }
+	/// [basebuilder] A base was edited (nw: the new Base in old's place) or
+	/// deleted (nw null): the pointers to it follow; nav receivers look up
+	/// their senders again (the planet's list changed)
+	void BaseReplaced (const Base *old, Base *nw);
 	inline Base *LandingTarget () const { return landtgt; }
 	inline DWORD PortNo () const { return nport; }
 	inline int   LCommsStatus() const { return lstatus; }

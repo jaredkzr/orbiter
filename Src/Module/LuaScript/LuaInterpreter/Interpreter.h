@@ -413,6 +413,17 @@ protected:
 	static int oapi_world_save (lua_State *L); // [basebuilder]
 	static int oapi_world_skipped (lua_State *L); // [basebuilder]
 	static int oapi_world_save_error (lua_State *L); // [basebuilder]
+	static int oapi_base_create (lua_State *L); // [basebuilder]
+	static int oapi_base_delete (lua_State *L); // [basebuilder]
+	static int oapi_base_rename (lua_State *L); // [basebuilder]
+	static int oapi_base_add_mesh (lua_State *L); // [basebuilder]
+	static int oapi_base_add_pad (lua_State *L); // [basebuilder]
+	static int oapi_base_add_runway (lua_State *L); // [basebuilder]
+	static int oapi_base_move_object (lua_State *L); // [basebuilder]
+	static int oapi_base_remove_object (lua_State *L); // [basebuilder]
+	static int oapi_base_objects (lua_State *L); // [basebuilder]
+	static int oapi_base_edit_pending (lua_State *L); // [basebuilder]
+	static int oapi_base_revision (lua_State *L); // [basebuilder]
 	static int oapi_get_baseequpos (lua_State *L);
 	static int oapi_get_basepadcount (lua_State *L);
 	static int oapi_get_basepadequpos (lua_State *L);

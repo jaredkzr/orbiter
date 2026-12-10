@@ -5796,6 +5796,35 @@ OAPIFUNC const char *oapiWorldSaveError ();
 OAPIFUNC int oapiWorldSkippedCount ();
 OAPIFUNC const char *oapiWorldSkippedName (int i);
 
+/**
+ * \brief [basebuilder] Live base edits. Each call checks the edit at once and
+ *   queues it; queued edits are made at the end of the frame (an edited base
+ *   is a new base object: its handle changes - bases are named). err (errlen
+ *   characters) gets why an edit is refused. Angles in radians; x, z in the
+ *   base frame (x south, z east) [m].
+ * \return true (an index >= 0) if the edit is queued
+ */
+OAPIFUNC bool oapiBaseCreate (OBJHANDLE hPlanet, const char *name, double lng, double lat, char *err, int errlen);
+OAPIFUNC bool oapiBaseDelete (OBJHANDLE hPlanet, const char *name, char *err, int errlen);
+OAPIFUNC bool oapiBaseRename (OBJHANDLE hPlanet, const char *name, const char *newName, char *err, int errlen);
+/// \return the object's place in the base's list, or -1
+OAPIFUNC int oapiBaseAddMesh (OBJHANDLE hPlanet, const char *base, const char *meshFile, double x, double z, double rot, char *err, int errlen);
+/// size: 0 small, 1 medium, 2 large
+OAPIFUNC int oapiBaseAddPad (OBJHANDLE hPlanet, const char *base, int size, double x, double z, double rot, char *err, int errlen);
+/// (lights: its lights as the next object; they move and go with it)
+OAPIFUNC int oapiBaseAddRunway (OBJHANDLE hPlanet, const char *base, double x, double z, double heading, double length, double width, bool lights, char *err, int errlen);
+OAPIFUNC bool oapiBaseMoveObject (OBJHANDLE hPlanet, const char *base, int index, double x, double z, double rot, char *err, int errlen);
+OAPIFUNC bool oapiBaseRemoveObject (OBJHANDLE hPlanet, const char *base, int index, char *err, int errlen);
+/// a base's objects as they will be (with the queued edits): their number (-1 no such base), each one's keyword and place
+OAPIFUNC int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base);
+OAPIFUNC bool oapiBaseObject (OBJHANDLE hPlanet, const char *base, int index, char *keyword, int keywordlen, double *x, double *z, double *rot);
+/// edits waiting for the end of the frame
+OAPIFUNC int oapiBaseEditPending ();
+/// a base object's own number (an edited base is a new one) and a planet's
+/// count of bases added, replaced or removed (a client's visuals follow them)
+OAPIFUNC DWORD oapiGetBaseRevision (OBJHANDLE hBase);
+OAPIFUNC DWORD oapiGetBaseGeneration (OBJHANDLE hPlanet);
+
 	/**
 	* \brief [basebuilder] A base's own Vulkan lights (Config/VK/Bases-style
 	*   lines: LIGHT, LIGHTABS, FLOODLIGHT, FLOODLIGHTH), as a save carries them

@@ -1065,6 +1065,7 @@ void Orbiter::CloseSession ()
 		SaveScenario (CurrentScenario, desc, 2);
 	}
 	worldBases.Clear (); // [basebuilder] (after the last save of the session)
+	baseEditor.Clear (); // [basebuilder] (edits not made yet dropped; old bases freed)
 	world.End ();
 	if (mfdWindows) {
 		if (!bBackdrop && !noSave)
@@ -2502,6 +2503,7 @@ VOID Orbiter::UpdateWorld ()
 		if (hRenderWnd) DestroyWindow (hRenderWnd);
 #endif
 	}
+	if (bSession) baseEditor.Apply (); // [basebuilder] live base edits (outside the state update)
 
 	// (the focus vessel lost: the simulation runs on - the wreck, its debris
 	// and fire, as they come; its banner (Vessel::Destroy) says so, and Esc

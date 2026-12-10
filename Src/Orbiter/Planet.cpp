@@ -440,6 +440,7 @@ Planet::Planet (char *fname)
 				sscanf (cbuf, "%s%lf%lf", nm, &lng, &lat) == 3) {
 				Base *base = new Base (nm, this, Rad(lng), Rad(lat)); TRACENEW
 				base->Attach (this);
+				base->RegisterVORs (navlist); // [basebuilder] (as Base::Load did)
 			}
 		}
 	}
@@ -585,6 +586,9 @@ bool Planet::AddBase (Base *base)
 	}
 	baselist = tmp;
 	baselist[nbase++] = base;
+	base->RegisterVORs (navlist); // [basebuilder] (not at construction: a base refused here leaves none behind)
+	nnav = navlist.nNav ();
+	baseGeneration++;
 	return true;
 }
 
@@ -595,14 +599,31 @@ bool Planet::RemoveBase (Base *base)
 	if (i == nbase) return false;
 	for (DWORD p = 0; p < base->nPad (); p++)
 		if (base->PadStatus ((int)p)->status) return false;
-	for (DWORD v = 0; v < base->nVOR (); v++) {
-		Nav *nv = base->VOR (v);
-		if (navlist.DelNav (nv)) delete nv;
-	}
+	base->UnregisterVORs (navlist); // (the base deletes them)
 	nnav = navlist.nNav ();
 	for (; i + 1 < nbase; i++) baselist[i] = baselist[i + 1];
 	nbase--;
+	baseGeneration++;
 	delete base;
+	return true;
+}
+
+bool Planet::ReplaceBase (Base *old, Base *nw)
+{
+	DWORD i;
+	for (i = 0; i < nbase && baselist[i] != old; i++);
+	if (i == nbase) return false;
+	old->UnregisterVORs (navlist);
+	if (nw) {
+		nw->Attach (this);
+		baselist[i] = nw;
+		nw->RegisterVORs (navlist);
+	} else {
+		for (; i + 1 < nbase; i++) baselist[i] = baselist[i + 1];
+		nbase--;
+	}
+	nnav = navlist.nNav ();
+	baseGeneration++;
 	return true;
 }
 

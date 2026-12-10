@@ -105,6 +105,7 @@ int Instrument_Map::ProcessMessage (int msg, void *data)
 {
 	switch (msg) {
 	case MSG_KILLVESSEL:
+	case MSG_KILLBASE: // [basebuilder]
 		if (data == map->GetSelection().obj)
 			UnselectTarget();
 		return 1;

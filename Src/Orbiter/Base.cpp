@@ -51,9 +51,10 @@ Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 	Load (is, _planet, (bool)f);
 }
 
-Base::Base (const char *_name, Planet *_planet, std::istream &text, const std::string &vkLights)
+Base::Base (const char *_name, Planet *_planet, std::istream &text, const std::string &vkLights, bool _stock)
 : Body (), lng (0.0), lat (0.0), vkLightsText (vkLights)
 {
+	stock = _stock;
 	std::ostringstream ss;
 	ss << text.rdbuf ();
 	srcText = ss.str ();
@@ -66,6 +67,8 @@ Base::Base (const char *_name, Planet *_planet, std::istream &text, const std::s
 
 void Base::Load (std::istream &is, Planet *_planet, bool ok)
 {
+	static uint32_t nextRevision = 0;
+	revision = ++nextRevision;
 	char cbuf[256];
 	int texid = 0, bias = 0;
 	//visual = 0;
@@ -133,14 +136,13 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 		}
 	}
 
-	// read list of VOR transmitters into planet data base
+	// read list of VOR transmitters (into the planet's list: RegisterVORs)
 	if (FindLine (is, "BEGIN_NAVBEACON")) {
 		char cbuf[256];
 		for (;;) {
 			if (!is.getline (cbuf, 256) || !_strnicmp (cbuf, "END_NAVBEACON", 13)) break;
 			Nav *nv = ParseNav (cbuf, _planet);
 			if (nv) {
-				_planet->NavMgr().AddNav (nv);
 				Nav **tmp = new Nav*[nvor+1]; TRACENEW
 				if (nvor) {
 					memcpy (tmp, vor, nvor*sizeof(Nav*));
@@ -264,7 +266,10 @@ Base::~Base ()
 		delete []obj;
 		obj = NULL;
 	}
-	if (nvor) { delete []vor; vor = NULL; }
+	if (nvor) {
+		if (!vorRegistered) for (DWORD i = 0; i < nvor; i++) delete vor[i]; // [basebuilder] (never in, or taken out of, the planet's list)
+		delete []vor; vor = NULL;
+	}
 	//if (genmsh_os) delete genmsh_os;
 	//if (genmsh_us) delete genmsh_us;
 	// Need to think about this! Destructor tries to release mesh textures,
@@ -467,6 +472,29 @@ void Base::DestroySurfaceTiles ()
 		tile = NULL;
 		ntile = ntilebuf = 0;
 	}
+}
+
+void Base::RegisterVORs (NavManager &nm)
+{
+	if (vorRegistered) return;
+	for (DWORD i = 0; i < nvor; i++) nm.AddNav (vor[i]);
+	vorRegistered = true;
+}
+
+void Base::UnregisterVORs (NavManager &nm)
+{
+	if (!vorRegistered) return;
+	for (DWORD i = 0; i < nvor; i++) nm.DelNav (vor[i]);
+	vorRegistered = false;
+}
+
+void Base::SetPadStatus (int pad, int status, VesselBase *vessel)
+{
+	if (pad < 0 || pad >= (int)npad) return;
+	if (!lspec[pad].status && status) padfree--;
+	else if (lspec[pad].status && !status) padfree++;
+	lspec[pad].status = status;
+	lspec[pad].vessel = status ? vessel : 0;
 }
 
 void Base::Attach (Planet *_parent)
@@ -987,16 +1015,16 @@ int Base::ReportTouchdown (VesselBase *vessel, double vlng, double vlat)
 			break;
 		}
 	}
-	if (padno != (DWORD)-1) { // cancel all other requests for this vessel
-		if (g_pOrbiter->Cfg()->CfgLogicPrm.bPadRefuel)
-			vessel->Refuel();
-		for (i = 0; i < npad; i++) {
-			if (i == padno) continue;
-			if (lspec[i].status && lspec[i].vessel == vessel) {
-				lspec[i].status = 0;
-				lspec[i].vessel = 0;
-				padfree++;
-			}
+	if (padno != (DWORD)-1 && g_pOrbiter->Cfg()->CfgLogicPrm.bPadRefuel)
+		vessel->Refuel();
+	// cancel all other requests for this vessel ([basebuilder] also when it
+	// is set down off the pads: a pad it held is free)
+	for (i = 0; i < npad; i++) {
+		if (i == padno) continue;
+		if (lspec[i].status && lspec[i].vessel == vessel) {
+			lspec[i].status = 0;
+			lspec[i].vessel = 0;
+			padfree++;
 		}
 	}
 	return (int)padno;

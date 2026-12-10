@@ -48,6 +48,8 @@ public:
 
 	/// A vessel is deleted
 	void Forget (VesselBase *v);
+	/// [basebuilder] A base is edited or deleted: what was kept of its parts goes
+	void ForgetBase (const Base *base);
 
 private:
 	struct Pair { VesselBase *a, *b; };

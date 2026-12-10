@@ -7,6 +7,7 @@
 #ifndef __BASE_H
 #define __BASE_H
 
+#include <cstdint>
 #include "Body.h"
 #include "Nav.h"
 #include "CollisionHull.h"
@@ -18,6 +19,7 @@
 class Planet;
 class PlanetarySystem;
 class Vessel;
+class VesselBase;
 class Mesh;
 class BaseObject;
 class Base;
@@ -52,7 +54,21 @@ public:
 	/// [basebuilder] A base from BASE-V2.0 text (a save's BEGIN_BASES entry),
 	/// named _name (not the text's Name item); vkLights: the Vulkan client's
 	/// lights for it (Config/VK/Bases lines; "" = the file there, as a stock base's)
-	Base (const char *_name, Planet *_planet, std::istream &text, const std::string &vkLights);
+	Base (const char *_name, Planet *_planet, std::istream &text, const std::string &vkLights, bool stock = false);
+
+	/// [basebuilder] A stock base (from Config/, or a save's or a live edit
+	/// of one: it keeps its name), not one a player made
+	bool Stock () const { return stock; }
+	/// [basebuilder] Each Base made has its own (the client's visual of a base
+	/// follows it: an edited base is a new Base)
+	uint32_t Revision () const { return revision; }
+	/// [basebuilder] Its VORs into (out of) the planet's list (Planet::AddBase,
+	/// ReplaceBase, RemoveBase): the base owns them when they are out
+	void RegisterVORs (NavManager &nm);
+	void UnregisterVORs (NavManager &nm);
+	/// [basebuilder] A pad's status and vessel, as an edited base's ships keep theirs
+	void SetPadStatus (int pad, int status, VesselBase *vessel);
+	inline DWORD nObj () const { return nobj; }
 
 	/// [basebuilder] The BASE-V2.0 text it was made from (a stock base's: its file)
 	const std::string &SourceText () const { return srcText; }
@@ -223,6 +239,9 @@ public:
 	// moving ones are left out. Made in the background when first asked for
 	// (empty until they are ready; cached on disk)
 
+	/// [basebuilder] the hulls as they are now (none made yet: empty), nothing started
+	const std::vector<collision::Hull> &CollisionHullsIfReady () const { return colHulls; }
+
 	double CollisionRadius () const { CollisionHulls (); return colRadius; }
 	// bounding radius of the collision hulls about the base's origin [m]
 
@@ -270,6 +289,9 @@ private:
 
 	DWORD nvor;                    // number of associated VOR transmitters
 	Nav **vor;                     // list of VOR transmitters
+	bool vorRegistered = false;    // [basebuilder] (in the planet's list: the planet's to delete)
+	bool stock = true;             // [basebuilder]
+	uint32_t revision;             // [basebuilder]
 
 	BaseObject **obj;              // list of base objects
 	DWORD nobj;                    // number of base objects

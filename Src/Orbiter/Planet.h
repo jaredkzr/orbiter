@@ -123,6 +123,11 @@ public:
 	/// a vessel holds one of its pads. (Vessels' radios tuned to its beacons
 	/// are not told: remove bases before vessels exist, until M3)
 	bool RemoveBase (Base *_base);
+	/// [basebuilder] An edited base in its old one's place (nw null: the old
+	/// one taken out); the old one is not deleted (BaseEdit frees it later)
+	bool ReplaceBase (Base *old, Base *nw);
+	/// [basebuilder] Changes with every base added, replaced or removed
+	uint32_t BaseGeneration () const { return baseGeneration; }
 
 	Base *GetBase (DWORD i) const { return baselist[i]; }
 	// return the planet's i'th surface base (assuming all children are bases)
@@ -317,6 +322,7 @@ private:
 
 	DWORD nbase;
 	Base **baselist;
+	uint32_t baseGeneration = 0; // [basebuilder]
 	// list of surface bases
 
 	int nnav;

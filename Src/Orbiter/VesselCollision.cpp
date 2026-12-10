@@ -411,6 +411,19 @@ void VesselCollider::Released (VesselBase *parent, VesselBase *payload, bool pie
 	releases.push_back (r);
 }
 
+void VesselCollider::ForgetBase (const Base *base)
+{
+	// (vessels inside a part of its structure: those parts are gone; a part
+	// of the new base met overlapping is passed through until apart, as at load)
+	const std::vector<collision::Hull> &h = base->CollisionHullsIfReady ();
+	if (!h.empty ()) {
+		const void *a = h.data (), *b = h.data () + h.size ();
+		for (auto it = inside.begin(); it != inside.end(); )
+			it = (it->second >= a && it->second < b) ? inside.erase (it) : std::next (it);
+	}
+	basePairs.clear ();
+}
+
 void VesselCollider::Forget (VesselBase *v)
 {
 	releases.erase (std::remove_if (releases.begin(), releases.end(), [v](const Release &r) { return r.a == v || r.b == v; }), releases.end());

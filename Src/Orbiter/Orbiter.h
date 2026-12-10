@@ -18,6 +18,7 @@
 #include <memory>
 #include <map>
 #include "WorldBases.h"
+#include "BaseEdit.h"
 #include "WorldSession.h"
 
 class DInput;
@@ -402,6 +403,7 @@ public:
 	/// the save's path, "" when not in a world or the save failed
 	std::string SaveWorld (const char *kind);
 	WorldSession &World () { return world; }
+	baseedit::Editor &BaseEditor () { return baseEditor; } // [basebuilder]
 	/// [basebuilder] Why the last launch started no session ("" it did); cleared by the call
 	std::string TakeLaunchError () { std::string e; e.swap (lastLaunchError); return e; }
 	const std::string &RootScenario () const { return rootScenario; }
@@ -483,6 +485,7 @@ protected:
 private:
 	std::unique_ptr<trajectory::Predictor> predictor; // (exists during a session)
 	WorldBases worldBases; // [basebuilder] the bases the scenario carries (BEGIN_BASES)
+	baseedit::Editor baseEditor; // [basebuilder] live base edits
 	WorldSession world;    // [basebuilder] the world of the session (none: an ordinary scenario)
 	std::string lastLaunchError; // [basebuilder] why the last launch did not start a session ("" it did)
 	std::unique_ptr<audio::System> m_audio; // sound (Src/Orbiter/Audio)

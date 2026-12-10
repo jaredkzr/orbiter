@@ -965,6 +965,17 @@ void Interpreter::LoadAPI ()
 		{"world_save", oapi_world_save}, // [basebuilder]
 		{"world_skipped", oapi_world_skipped}, // [basebuilder]
 		{"world_save_error", oapi_world_save_error}, // [basebuilder]
+		{"base_create", oapi_base_create}, // [basebuilder]
+		{"base_delete", oapi_base_delete}, // [basebuilder]
+		{"base_rename", oapi_base_rename}, // [basebuilder]
+		{"base_add_mesh", oapi_base_add_mesh}, // [basebuilder]
+		{"base_add_pad", oapi_base_add_pad}, // [basebuilder]
+		{"base_add_runway", oapi_base_add_runway}, // [basebuilder]
+		{"base_move_object", oapi_base_move_object}, // [basebuilder]
+		{"base_remove_object", oapi_base_remove_object}, // [basebuilder]
+		{"base_objects", oapi_base_objects}, // [basebuilder]
+		{"base_edit_pending", oapi_base_edit_pending}, // [basebuilder]
+		{"base_revision", oapi_base_revision}, // [basebuilder]
 		{"create_annotation", oapiCreateAnnotation},
 		{"del_annotation", oapiDelAnnotation},
 		{"get_annotations", oapiGetAnnotations},
@@ -3381,6 +3392,125 @@ int Interpreter::oapi_world_save (lua_State *L)
 	ASSERT_SYNTAX(lua_isstring (L,1), "Argument 1: string expected");
 	const char *p = ::oapiWorldSave (lua_tostring (L,1));
 	if (p) lua_pushstring (L, p); else lua_pushnil (L);
+	return 1;
+}
+
+/***
+[basebuilder] Live base edits: each call checks the edit and queues it; queued
+edits are made at the end of the frame (an edited base gets a new handle:
+bases are named). Angles in radians, x and z in the base frame (x south, z
+east) [m].
+@function base_create
+@tparam handle hplanet planet
+@tparam string name
+@tparam number lng
+@tparam number lat
+@treturn bool queued
+@treturn string why not
+*/
+static int BaseEditReturn (lua_State *L, bool ok, const char *err)
+{
+	lua_pushboolean (L, ok);
+	if (ok) lua_pushnil (L); else lua_pushstring (L, err);
+	return 2;
+}
+static int BaseEditIndex (lua_State *L, int idx, const char *err)
+{
+	if (idx >= 0) { lua_pushinteger (L, idx); lua_pushnil (L); }
+	else { lua_pushnil (L); lua_pushstring (L, err); }
+	return 2;
+}
+int Interpreter::oapi_base_create (lua_State *L)
+{
+	OBJHANDLE hP = lua_toObject (L, 1);
+	char err[256] = "";
+	bool ok = ::oapiBaseCreate (hP, luaL_checkstring (L, 2), luaL_checknumber (L, 3), luaL_checknumber (L, 4), err, sizeof (err));
+	return BaseEditReturn (L, ok, err);
+}
+/*** @function base_delete @tparam handle hplanet @tparam string name @treturn bool @treturn string */
+int Interpreter::oapi_base_delete (lua_State *L)
+{
+	char err[256] = "";
+	bool ok = ::oapiBaseDelete (lua_toObject (L, 1), luaL_checkstring (L, 2), err, sizeof (err));
+	return BaseEditReturn (L, ok, err);
+}
+/*** @function base_rename @tparam handle hplanet @tparam string name @tparam string newname @treturn bool @treturn string */
+int Interpreter::oapi_base_rename (lua_State *L)
+{
+	char err[256] = "";
+	bool ok = ::oapiBaseRename (lua_toObject (L, 1), luaL_checkstring (L, 2), luaL_checkstring (L, 3), err, sizeof (err));
+	return BaseEditReturn (L, ok, err);
+}
+/*** @function base_add_mesh @tparam handle hplanet @tparam string base @tparam string mesh @tparam number x @tparam number z @tparam number rot @treturn int index (nil: refused) @treturn string */
+int Interpreter::oapi_base_add_mesh (lua_State *L)
+{
+	char err[256] = "";
+	int i = ::oapiBaseAddMesh (lua_toObject (L, 1), luaL_checkstring (L, 2), luaL_checkstring (L, 3), luaL_checknumber (L, 4), luaL_checknumber (L, 5), luaL_optnumber (L, 6, 0.0), err, sizeof (err));
+	return BaseEditIndex (L, i, err);
+}
+/*** @function base_add_pad @tparam handle hplanet @tparam string base @tparam string size "small", "medium" or "large" @tparam number x @tparam number z @tparam number rot @treturn int index @treturn string */
+int Interpreter::oapi_base_add_pad (lua_State *L)
+{
+	char err[256] = "";
+	std::string s = luaL_checkstring (L, 3);
+	int size = s == "small" ? 0 : s == "large" ? 2 : 1;
+	int i = ::oapiBaseAddPad (lua_toObject (L, 1), luaL_checkstring (L, 2), size, luaL_checknumber (L, 4), luaL_checknumber (L, 5), luaL_optnumber (L, 6, 0.0), err, sizeof (err));
+	return BaseEditIndex (L, i, err);
+}
+/*** @function base_add_runway @tparam handle hplanet @tparam string base @tparam number x @tparam number z @tparam number heading @tparam number length @tparam number width @tparam bool lights @treturn int index @treturn string */
+int Interpreter::oapi_base_add_runway (lua_State *L)
+{
+	char err[256] = "";
+	int i = ::oapiBaseAddRunway (lua_toObject (L, 1), luaL_checkstring (L, 2), luaL_checknumber (L, 3), luaL_checknumber (L, 4), luaL_checknumber (L, 5),
+		luaL_checknumber (L, 6), luaL_checknumber (L, 7), lua_toboolean (L, 8) != 0, err, sizeof (err));
+	return BaseEditIndex (L, i, err);
+}
+/*** @function base_move_object @tparam handle hplanet @tparam string base @tparam int index @tparam number x @tparam number z @tparam number rot @treturn bool @treturn string */
+int Interpreter::oapi_base_move_object (lua_State *L)
+{
+	char err[256] = "";
+	bool ok = ::oapiBaseMoveObject (lua_toObject (L, 1), luaL_checkstring (L, 2), (int)luaL_checkinteger (L, 3), luaL_checknumber (L, 4), luaL_checknumber (L, 5), luaL_optnumber (L, 6, 0.0), err, sizeof (err));
+	return BaseEditReturn (L, ok, err);
+}
+/*** @function base_remove_object @tparam handle hplanet @tparam string base @tparam int index @treturn bool @treturn string */
+int Interpreter::oapi_base_remove_object (lua_State *L)
+{
+	char err[256] = "";
+	bool ok = ::oapiBaseRemoveObject (lua_toObject (L, 1), luaL_checkstring (L, 2), (int)luaL_checkinteger (L, 3), err, sizeof (err));
+	return BaseEditReturn (L, ok, err);
+}
+/*** A base's objects as they will be (with the queued edits).
+@function base_objects @tparam handle hplanet @tparam string base @treturn table {kind=, x=, z=, rot=} each, from 1 (nil: no such base) */
+int Interpreter::oapi_base_objects (lua_State *L)
+{
+	OBJHANDLE hP = lua_toObject (L, 1);
+	const char *b = luaL_checkstring (L, 2);
+	int n = ::oapiBaseObjectCount (hP, b);
+	if (n < 0) { lua_pushnil (L); return 1; }
+	lua_createtable (L, n, 0);
+	for (int i = 0; i < n; i++) {
+		char kw[64];
+		double x, z, r;
+		::oapiBaseObject (hP, b, i, kw, sizeof (kw), &x, &z, &r);
+		lua_createtable (L, 0, 4);
+		lua_pushstring (L, kw); lua_setfield (L, -2, "kind");
+		lua_pushnumber (L, x); lua_setfield (L, -2, "x");
+		lua_pushnumber (L, z); lua_setfield (L, -2, "z");
+		lua_pushnumber (L, r); lua_setfield (L, -2, "rot");
+		lua_rawseti (L, -2, i + 1);
+	}
+	return 1;
+}
+/*** @function base_edit_pending @treturn int edits waiting for the end of the frame */
+int Interpreter::oapi_base_edit_pending (lua_State *L)
+{
+	lua_pushinteger (L, ::oapiBaseEditPending ());
+	return 1;
+}
+/*** @function base_revision @tparam handle hbase @treturn int the base object's own number */
+int Interpreter::oapi_base_revision (lua_State *L)
+{
+	lua_pushinteger (L, (lua_Integer)::oapiGetBaseRevision (lua_toObject (L, 1)));
 	return 1;
 }
 

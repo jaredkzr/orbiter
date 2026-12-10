@@ -143,6 +143,12 @@ void Pane::DelVessel (const Vessel *vessel)
 	if (hud) hud->ProcessMessage (MSG_KILLVESSEL, (void*)vessel);
 }
 
+void Pane::DelBase (const Base *base)
+{
+	BroadcastMFDMessage (MSG_KILLBASE, (void*)base);
+	if (hud) hud->ProcessMessage (MSG_KILLBASE, (void*)base);
+}
+
 bool Pane::MFDConsumeKeyBuffered (int id, DWORD key)
 {
 	if (key == OAPI_KEY_ESCAPE) {

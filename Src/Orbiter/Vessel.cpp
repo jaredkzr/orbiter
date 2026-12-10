@@ -3925,6 +3925,13 @@ void Vessel::InitOrbiting (const Vector &relr, const Vector &relv, const Vector 
 	}
 }
 
+void Vessel::BaseReplaced (const Base *old, Base *nw)
+{
+	if (proxybase == old) proxybase = nw;
+	if (landtgt == old) landtgt = nw;
+	for (DWORD i = 0; i < nnav; i++) nav[i].dbidx = -1;
+}
+
 void Vessel::SetProxyplanet (Planet *pp)
 {
 	VesselBase::SetProxyplanet (pp);

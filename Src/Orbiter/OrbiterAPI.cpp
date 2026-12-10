@@ -2505,6 +2505,103 @@ DLLEXPORT const char *oapiWorldSkippedName (int i) // [basebuilder]
 	return i >= 0 && i < (int)v.size () ? v[i].c_str () : NULL;
 }
 
+namespace { // [basebuilder] live base edits
+	Planet *EditPlanet (OBJHANDLE h)
+	{
+		Body *b = (Body*)h;
+		return b && b->Type () == OBJTP_PLANET ? (Planet*)b : nullptr;
+	}
+	bool EditResult (const baseedit::Result &r, char *err, int errlen)
+	{
+		if (!r.ok && err && errlen > 0) snprintf (err, errlen, "%s", r.err.c_str ());
+		return r.ok;
+	}
+}
+
+DLLEXPORT bool oapiBaseCreate (OBJHANDLE hPlanet, const char *name, double lng, double lat, char *err, int errlen)
+{
+	return EditResult (g_pOrbiter->BaseEditor ().CreateBase (EditPlanet (hPlanet), name ? name : "", lng, lat), err, errlen);
+}
+
+DLLEXPORT bool oapiBaseDelete (OBJHANDLE hPlanet, const char *name, char *err, int errlen)
+{
+	return EditResult (g_pOrbiter->BaseEditor ().DeleteBase (EditPlanet (hPlanet), name ? name : ""), err, errlen);
+}
+
+DLLEXPORT bool oapiBaseRename (OBJHANDLE hPlanet, const char *name, const char *newName, char *err, int errlen)
+{
+	return EditResult (g_pOrbiter->BaseEditor ().RenameBase (EditPlanet (hPlanet), name ? name : "", newName ? newName : ""), err, errlen);
+}
+
+DLLEXPORT int oapiBaseAddMesh (OBJHANDLE hPlanet, const char *base, const char *meshFile, double x, double z, double rot, char *err, int errlen)
+{
+	baseedit::Result r = g_pOrbiter->BaseEditor ().AddObject (EditPlanet (hPlanet), base ? base : "", basetext::MakeMesh (meshFile ? meshFile : "", x, z, rot * DEG));
+	return EditResult (r, err, errlen) ? r.index : -1;
+}
+
+DLLEXPORT int oapiBaseAddPad (OBJHANDLE hPlanet, const char *base, int size, double x, double z, double rot, char *err, int errlen)
+{
+	basetext::PadSize s = size <= 0 ? basetext::PadSize::Small : size == 1 ? basetext::PadSize::Medium : basetext::PadSize::Large;
+	baseedit::Result r = g_pOrbiter->BaseEditor ().AddObject (EditPlanet (hPlanet), base ? base : "", basetext::MakePad (s, x, z, rot * DEG));
+	return EditResult (r, err, errlen) ? r.index : -1;
+}
+
+DLLEXPORT int oapiBaseAddRunway (OBJHANDLE hPlanet, const char *base, double x, double z, double heading, double length, double width, bool lights, char *err, int errlen)
+{
+	baseedit::Editor &ed = g_pOrbiter->BaseEditor ();
+	Planet *pl = EditPlanet (hPlanet);
+	baseedit::Result r = ed.AddObject (pl, base ? base : "", basetext::MakeRunway (x, z, heading * DEG, length, width));
+	if (r.ok && lights) ed.AddObject (pl, base, basetext::MakeRunwayLights (x, z, heading * DEG, length, width));
+	return EditResult (r, err, errlen) ? r.index : -1;
+}
+
+DLLEXPORT bool oapiBaseMoveObject (OBJHANDLE hPlanet, const char *base, int index, double x, double z, double rot, char *err, int errlen)
+{
+	return EditResult (g_pOrbiter->BaseEditor ().MoveObject (EditPlanet (hPlanet), base ? base : "", index, x, z, rot * DEG), err, errlen);
+}
+
+DLLEXPORT bool oapiBaseRemoveObject (OBJHANDLE hPlanet, const char *base, int index, char *err, int errlen)
+{
+	return EditResult (g_pOrbiter->BaseEditor ().RemoveObject (EditPlanet (hPlanet), base ? base : "", index), err, errlen);
+}
+
+DLLEXPORT int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base)
+{
+	std::vector<basetext::Object> objs;
+	if (!g_pOrbiter->BaseEditor ().Objects (EditPlanet (hPlanet), base ? base : "", objs)) return -1;
+	return (int)objs.size ();
+}
+
+DLLEXPORT bool oapiBaseObject (OBJHANDLE hPlanet, const char *base, int index, char *keyword, int keywordlen, double *x, double *z, double *rot)
+{
+	std::vector<basetext::Object> objs;
+	if (!g_pOrbiter->BaseEditor ().Objects (EditPlanet (hPlanet), base ? base : "", objs) || index < 0 || index >= (int)objs.size ()) return false;
+	const basetext::Object &o = objs[index];
+	if (keyword && keywordlen > 0) snprintf (keyword, keywordlen, "%s", o.keyword.c_str ());
+	double px = 0.0, pz = 0.0, pr = 0.0;
+	basetext::Place (o, px, pz, pr);
+	if (x) *x = px;
+	if (z) *z = pz;
+	if (rot) *rot = pr * RAD;
+	return true;
+}
+
+DLLEXPORT int oapiBaseEditPending ()
+{
+	return g_pOrbiter->BaseEditor ().Pending ();
+}
+
+DLLEXPORT DWORD oapiGetBaseRevision (OBJHANDLE hBase)
+{
+	return hBase ? ((Base*)hBase)->Revision () : 0;
+}
+
+DLLEXPORT DWORD oapiGetBaseGeneration (OBJHANDLE hPlanet)
+{
+	Planet *pl = EditPlanet (hPlanet);
+	return pl ? pl->BaseGeneration () : 0;
+}
+
 DLLEXPORT const char *oapiGetBaseSourceText (OBJHANDLE hBase)
 {
 	return ((Base*)hBase)->SourceText ().c_str ();
