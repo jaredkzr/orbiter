@@ -193,6 +193,10 @@ public:
 	/// planet out of sight: its frame preparation and drawing are skipped
 	/// (the loading's hold had waited a second for all the exoplanets')
 	bool RootsIn ();
+	/// [basebuilder] The ground changed within radius [m] of (lng, lat) [rad]
+	/// (a base edited): the tiles meeting it remeshed (their meshes kept
+	/// until the new ones are made)
+	void InvalidateArea (double lng, double lat, double radius);
 	/// the tile layers (shared with the loader thread; SurfaceQuery reads masks through them)
 	const std::shared_ptr<PlanetLayers> &Layers () const { return layers; }
 

@@ -4009,8 +4009,11 @@ namespace {
 	constexpr double FLOOD_IRRADIANCE = 0.01;
 }
 
-VBase::VBase (OBJHANDLE h, Scene *s) : hBase(h), scene(s)
+VBase::VBase (OBJHANDLE h, Scene *s) : hBase(h), revision (oapiGetBaseRevision (h)), scene(s)
 {
+	char nm[256];
+	oapiGetObjectName (h, nm, 256);
+	name = nm;
 	VulkanClient *gc = scene->Client();
 	MESHHANDLE *bs = nullptr, *as = nullptr;
 	DWORD nbs = 0, nas = 0;
@@ -4643,6 +4646,28 @@ void VPlanet::RenderShadow (ShadowMap &sm)
 void VPlanet::UpdateBases ()
 {
 	DWORD n = oapiGetBaseCount (hObj);
+	// [basebuilder] bases edited or deleted: their visuals dropped (an edited
+	// base is a new object, its handle may be an old one's address: the
+	// revision tells); not touched if gone (the core frees it soon after)
+	DWORD gen = oapiGetBaseGeneration (hObj);
+	if (gen != baseGen) {
+		baseGen = gen;
+		for (auto it = bases.begin (); it != bases.end (); ) {
+			OBJHANDLE hb = (*it)->Handle ();
+			bool live = false;
+			for (DWORD i = 0; i < n && !live; i++) live = oapiGetBaseByIndex (hObj, i) == hb;
+			if (live && oapiGetBaseRevision (hb) == (*it)->Revision ()) { ++it; continue; }
+			rebuiltBases.push_back ((*it)->Name ());
+			it = bases.erase (it);
+		}
+	}
+	if (surface) {
+		DWORD tg = oapiGetTerrainEditGeneration (hObj);
+		for (; terrainGen < tg; terrainGen++) {
+			double lng, lat, r;
+			if (oapiGetTerrainEdit (hObj, terrainGen, &lng, &lat, &r)) surface->InvalidateArea (lng, lat, r);
+		}
+	}
 	for (DWORD i = 0; i < n; i++) {
 		OBJHANDLE hb = oapiGetBaseByIndex (hObj, i);
 		VECTOR3 bp;
@@ -4650,8 +4675,18 @@ void VPlanet::UpdateBases ()
 		double d = length (bp - scene->CameraPos());
 		auto it = std::find_if (bases.begin(), bases.end(), [hb](const auto &b) { return b->Handle() == hb; });
 		bool have = it != bases.end();
-		if (!have && d < BASE_VIS_RANGE)
+		if (!have && d < BASE_VIS_RANGE) {
 			bases.push_back (std::make_unique<VBase> (hb, scene));
+			if (!rebuiltBases.empty ()) { // [basebuilder]
+				char name[256];
+				oapiGetObjectName (hb, name, 256);
+				auto r = std::find (rebuiltBases.begin (), rebuiltBases.end (), std::string (name));
+				if (r != rebuiltBases.end ()) {
+					oapiWriteLogV ("VulkanClient: VBase rebuilt %s", name);
+					rebuiltBases.erase (r);
+				}
+			}
+		}
 		else if (have && d > BASE_VIS_RANGE * 1.2)
 			bases.erase (it);
 	}

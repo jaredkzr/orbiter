@@ -1435,6 +1435,30 @@ bool PlanetSurface::RootsIn ()
 	return true;
 }
 
+void PlanetSurface::InvalidateArea (double lng, double lat, double radius)
+{
+	const VECTOR3 dir = _V(cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng));
+	const double ang = radius / oapiGetSize (hPlanet);
+	int count = 0;
+	std::function<void (Node*)> visit = [&](Node *n) {
+		if (!n) return;
+		double c = dotp (dir, unit (n->centre));
+		if (acos (std::max (-1.0, std::min (1.0, c))) > n->angRadius + ang) return;
+		// (a tile whose vertices are further apart than the area is wide shows
+		// no change worth a new mesh: its finer tiles do)
+		bool fine = 2.0 * n->angRadius / TileRenderer::GRID < 2.0 * ang;
+		if (fine && (n->vbuf.buffer || n->meshJob)) {
+			n->meshElevLvl = -1; // (not the level it has: made again)
+			n->meshDetailed = false;
+			n->meshJob = 0;      // (one being made: from the old ground, dropped when it comes)
+			count++;
+		}
+		for (auto &ch : n->child) visit (ch.get ());
+	};
+	for (auto &r : root) visit (r.get ());
+	oapiWriteLogV ("VulkanClient: terrain: %d tiles remeshed", count);
+}
+
 void PlanetSurface::Update ()
 {
 	if (!RootsIn ()) return;

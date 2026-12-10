@@ -130,7 +130,8 @@ public:
 	uint32_t BaseGeneration () const { return baseGeneration; }
 	/// [basebuilder] The ground of an edited base made again, before the new
 	/// one's Setup (old: what it was; either may be null): the old one's
-	/// decks and dry land out, the levelled ground rebuilt; the area recorded
+	/// decks and dry land out, the levelled ground rebuilt, the ground scatter
+	/// cleared on the new one; the area recorded
 	/// (TerrainEditsSince). The new one's Setup within the elevation
 	/// manager's BeginAreaEdit, EndAreaEdit
 	void BaseGround (const Base *old, const Base *nw);
@@ -138,6 +139,7 @@ public:
 	/// changes with every area of ground edited; the areas edited since gen
 	uint32_t TerrainEditGeneration () const { return (uint32_t)terrainEdits.size (); }
 	std::vector<TerrainEdit> TerrainEditsSince (uint32_t gen) const;
+	const TerrainEdit *GetTerrainEdit (uint32_t i) const { return i < terrainEdits.size () ? &terrainEdits[i] : nullptr; }
 
 	Base *GetBase (DWORD i) const { return baselist[i]; }
 	// return the planet's i'th surface base (assuming all children are bases)

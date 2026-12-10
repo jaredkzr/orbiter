@@ -977,6 +977,7 @@ void Interpreter::LoadAPI ()
 		{"base_edit_pending", oapi_base_edit_pending}, // [basebuilder]
 		{"base_revision", oapi_base_revision}, // [basebuilder]
 		{"base_hulls_ready", oapi_base_hulls_ready}, // [basebuilder]
+		{"save_frame", oapi_save_frame}, // [basebuilder]
 		{"create_annotation", oapiCreateAnnotation},
 		{"del_annotation", oapiDelAnnotation},
 		{"get_annotations", oapiGetAnnotations},
@@ -3517,6 +3518,13 @@ int Interpreter::oapi_base_hulls_ready (lua_State *L)
 	lua_pushinteger (L, parts);
 	lua_pushinteger (L, made);
 	return 3;
+}
+/*** The next rendered frame saved as a JPEG (tests, pictures).
+@function save_frame @tparam string fname @tparam int w @tparam int h @treturn bool asked for (the client can) */
+int Interpreter::oapi_save_frame (lua_State *L)
+{
+	lua_pushboolean (L, ::oapiSaveFrame (luaL_checkstring (L, 1), (DWORD)luaL_checkinteger (L, 2), (DWORD)luaL_checkinteger (L, 3)));
+	return 1;
 }
 /*** @function base_revision @tparam handle hbase @treturn int the base object's own number */
 int Interpreter::oapi_base_revision (lua_State *L)

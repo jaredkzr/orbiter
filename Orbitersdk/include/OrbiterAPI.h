@@ -5827,6 +5827,14 @@ OAPIFUNC DWORD oapiGetBaseGeneration (OBJHANDLE hPlanet);
 /// a base's collision hulls made (asks for them); parts: its objects with
 /// hulls, decomposed: those not from the cache
 OAPIFUNC bool oapiBaseHullsReady (OBJHANDLE hBase, int *parts, int *decomposed);
+/// [basebuilder] Areas of a planet's ground changed by base edits: their
+/// count (it grows with each) and each one's centre [rad] and radius [m]
+/// (a client remeshes its terrain there)
+OAPIFUNC DWORD oapiGetTerrainEditGeneration (OBJHANDLE hPlanet);
+OAPIFUNC bool oapiGetTerrainEdit (OBJHANDLE hPlanet, DWORD i, double *lng, double *lat, double *radius);
+/// [basebuilder] The next rendered frame saved as a JPEG of w x h pixels (the
+/// graphics client's clbkSaveFrameScaled); false if the client cannot
+OAPIFUNC bool oapiSaveFrame (const char *fname, DWORD w, DWORD h);
 
 	/**
 	* \brief [basebuilder] A base's own Vulkan lights (Config/VK/Bases-style

@@ -360,6 +360,9 @@ public:
 	VBase (OBJHANDLE hBase, Scene *scene);
 	~VBase ();
 	OBJHANDLE Handle () const { return hBase; }
+	/// [basebuilder] the base object's revision it was made from (an edited base is a new one)
+	DWORD Revision () const { return revision; }
+	const std::string &Name () const { return name; }
 	void Render (RenderPass pass);
 	void RenderShadow (ShadowMap &sm);
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n);
@@ -382,6 +385,8 @@ private:
 	/// how dark it is at the base (0 day .. 1 night: the sun below the horizon)
 	float NightFactor () const;
 	OBJHANDLE hBase;
+	DWORD revision = 0;
+	std::string name; // [basebuilder] (read when made: a gone base is not asked)
 	Scene *scene;
 	std::vector<std::unique_ptr<VkMesh>> ground;     // rendered before shadows (runways, pads)
 	std::vector<std::unique_ptr<VkMesh>> structures; // rendered after shadows (buildings)
@@ -473,6 +478,9 @@ private:
 	std::unique_ptr<PlanetSurface> clouds;  // tiled cloud layer, if available
 	Atmosphere *veilAir = nullptr;          // (the air its cloud layer is seen through this frame: SetVeilAir)
 	std::vector<std::unique_ptr<VBase>> bases; // bases near the camera
+	DWORD baseGen = 0;                         // [basebuilder] (the planet's base generation they were checked at)
+	std::vector<std::string> rebuiltBases;     // [basebuilder] (dropped after an edit: logged when made again)
+	DWORD terrainGen = 0;                      // [basebuilder] (the planet's terrain edits taken: surface remeshed there)
 	std::unique_ptr<vkscatter::Gallery> gallery; // preview of the ground scatter assets (ORBITER_VK_SCATTER_GALLERY)
 	std::unique_ptr<vkscatter::Field> field;     // the ground scatter around the camera
 	bool fieldInit = false;

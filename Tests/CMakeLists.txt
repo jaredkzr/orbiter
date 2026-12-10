@@ -1342,6 +1342,18 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Vulkan.Fsr4 PROPERTIES TIMEOUT 180
 			PASS_REGULAR_EXPRESSION "Fsr4Test: passed"
 			FAIL_REGULAR_EXPRESSION "Fsr4Test: failed")
+		# [basebuilder] live base edits seen in the client: the base's visual and the terrain rebuilt
+		add_test(
+			NAME "Vulkan.BaseEditView"
+			COMMAND ${CMAKE_COMMAND}
+				"-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				"-DSCN=${CMAKE_SOURCE_DIR}/Scenarios/Tests/Vulkan/BaseEditView.scn"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/BaseEditView.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Vulkan.BaseEditView PROPERTIES TIMEOUT 420
+			PASS_REGULAR_EXPRESSION "BaseEditView: passed"
+			FAIL_REGULAR_EXPRESSION "BaseEditView: failed")
 		# (FSR 3 asked for: FSR 4 is the default)
 		add_test(
 			NAME "Vulkan.Fsr3"

@@ -636,7 +636,16 @@ void Planet::BaseGround (const Base *old, const Base *nw)
 		// (as far as its levelled ground reaches: TerrainDetail::MakeFlat)
 		double r = 1.5 * (b->FootprintRadius () + 300.0) + 1000.0;
 		if (b->BareEarthRadius () > 0.0) r = std::max (r, b->BareEarthRadius () + b->BareEarthBlend ());
+		if (b == nw && old && !terrainEdits.empty () && terrainEdits.back ().lng == lng && terrainEdits.back ().lat == lat) {
+			terrainEdits.back ().radius = std::max (terrainEdits.back ().radius, r); // (in the same place: one area)
+			continue;
+		}
 		terrainEdits.push_back ({ lng, lat, r });
+	}
+	if (nw) { // (no rocks or trees on it: as a base loaded with the planet)
+		double lng, lat;
+		nw->EquPos (lng, lat);
+		ClearScatter (Vector (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)) * Size (), nw->FootprintRadius () + 150.0);
 	}
 	if (!emgr) return;
 	if (old) {

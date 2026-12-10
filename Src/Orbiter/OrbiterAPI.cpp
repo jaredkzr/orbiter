@@ -2607,6 +2607,29 @@ DLLEXPORT bool oapiBaseHullsReady (OBJHANDLE hBase, int *parts, int *decomposed)
 	return hBase && ((Base*)hBase)->HullsReady (parts, decomposed);
 }
 
+DLLEXPORT DWORD oapiGetTerrainEditGeneration (OBJHANDLE hPlanet)
+{
+	Planet *pl = EditPlanet (hPlanet);
+	return pl ? pl->TerrainEditGeneration () : 0;
+}
+
+DLLEXPORT bool oapiGetTerrainEdit (OBJHANDLE hPlanet, DWORD i, double *lng, double *lat, double *radius)
+{
+	Planet *pl = EditPlanet (hPlanet);
+	const Planet::TerrainEdit *e = pl ? pl->GetTerrainEdit (i) : nullptr;
+	if (!e) return false;
+	if (lng) *lng = e->lng;
+	if (lat) *lat = e->lat;
+	if (radius) *radius = e->radius;
+	return true;
+}
+
+DLLEXPORT bool oapiSaveFrame (const char *fname, DWORD w, DWORD h)
+{
+	oapi::GraphicsClient *gc = g_pOrbiter->GetGraphicsClient ();
+	return gc && fname && gc->clbkSaveFrameScaled (fname, w, h);
+}
+
 DLLEXPORT const char *oapiGetBaseSourceText (OBJHANDLE hBase)
 {
 	return ((Base*)hBase)->SourceText ().c_str ();

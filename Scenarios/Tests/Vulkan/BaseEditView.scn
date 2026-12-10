@@ -1,0 +1,33 @@
+BEGIN_DESC
+[basebuilder] Live base edits seen in the Vulkan client (Tests/Vulkan/BaseEditView.cmake,
+Script/Tests/BaseEditView.lua): a base made on the Moon beside the ship, a pad and a
+hangar added, the hangar moved; frames saved before and after.
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51983.25
+  Script Tests/BaseEditView
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship E1
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET E1
+  MODE Extern
+  POS 14.0 30.0 20.0
+  TRACKMODE TargetRelative
+  FOV 60.00
+END_CAMERA
+
+BEGIN_SHIPS
+E1:DeltaGlider
+  STATUS Landed Moon
+  POS -33.3500000 41.2000000
+  HEADING 90.00
+  GEAR 1 1.0000
+  PRPLEVEL 0:0.050 1:1.000
+END
+END_SHIPS
