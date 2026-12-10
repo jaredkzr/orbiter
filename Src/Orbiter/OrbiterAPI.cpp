@@ -2475,6 +2475,30 @@ DLLEXPORT bool oapiGetBasePadSpec (OBJHANDLE hBase, DWORD pad, PADSPEC *spec)
 	return ((Base*)hBase)->GetPadSpec (pad, spec);
 }
 
+DLLEXPORT const char *oapiWorldDir () // [basebuilder]
+{
+	return g_pOrbiter->World ().Dir ().c_str ();
+}
+
+DLLEXPORT const char *oapiWorldSave (const char *kind) // [basebuilder]
+{
+	static std::string path;
+	if (!kind || (strcmp (kind, "quick") && strcmp (kind, "autosave"))) return NULL;
+	path = g_pOrbiter->SaveWorld (kind);
+	return path.empty () ? NULL : path.c_str ();
+}
+
+DLLEXPORT int oapiWorldSkippedCount () // [basebuilder]
+{
+	return (int)g_pOrbiter->World ().Skipped ().size ();
+}
+
+DLLEXPORT const char *oapiWorldSkippedName (int i) // [basebuilder]
+{
+	const auto &v = g_pOrbiter->World ().Skipped ();
+	return i >= 0 && i < (int)v.size () ? v[i].c_str () : NULL;
+}
+
 DLLEXPORT const char *oapiGetBaseSourceText (OBJHANDLE hBase)
 {
 	return ((Base*)hBase)->SourceText ().c_str ();

@@ -6,6 +6,9 @@
 #ifndef __PSYS_H
 #define __PSYS_H
 
+#include <set>
+#include <string>
+#include <vector>
 #include "Base.h"
 #include "Star.h"
 #include "Planet.h"
@@ -36,7 +39,8 @@ public:
 	void Clear ();
 	// Remove all objects from the system
 
-	void InitState (const char *fname);
+	/// [basebuilder] skipClasses: ships of these classes are left out (their names into skipped)
+	void InitState (const char *fname, const std::set<std::string> *skipClasses = nullptr, std::vector<std::string> *skipped = nullptr);
 	// Init psys from a scenario file
 
 	void PostCreation ();

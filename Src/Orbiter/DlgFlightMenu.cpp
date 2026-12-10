@@ -16,6 +16,14 @@
 #include <cstring>
 #include <string>
 
+// (a quicksave's name as the menu shows it: "Quicksave/<name>", or a world's save path)
+static std::string QuickLabel (const std::string &q)
+{
+	std::string n = q.substr (q.find_last_of ("/\\") == std::string::npos ? 0 : q.find_last_of ("/\\") + 1);
+	if (n.size () > 4 && n.compare (n.size () - 4, 4, ".scn") == 0) n.resize (n.size () - 4);
+	return n;
+}
+
 extern Orbiter *g_pOrbiter;
 extern char ScenarioName[256];
 extern TimeData td;
@@ -151,11 +159,11 @@ void DlgFlightMenu::Display ()
 		if (v != g_focusobj && v->GetEnableFocus () && !v->Destroyed ()) other = true;
 	}
 	if (over) {
-		if (!g_pOrbiter->RootScenario ().empty () && Entry (ICON_LC_ROTATE_CCW, "Restart scenario")) {
+		if (!g_pOrbiter->RootScenario ().empty () && Entry (ICON_LC_ROTATE_CCW, g_pOrbiter->World ().Active () ? "Restart from the loaded save" : "Restart scenario")) {
 			close = true;
 			g_pOrbiter->RequestRelaunch (g_pOrbiter->RootScenario ()); // (the one chosen, not a quicksave loaded since)
 		}
-		if (!quick.empty () && Entry (ICON_LC_HISTORY, "Load latest quicksave", quick.c_str() + 10)) {
+		if (!quick.empty () && Entry (ICON_LC_HISTORY, "Load latest quicksave", QuickLabel (quick).c_str())) {
 			close = true;
 			g_pOrbiter->RequestRelaunch (quick, true);
 		}
@@ -209,11 +217,11 @@ void DlgFlightMenu::Display ()
 	}
 #endif
 	if (!over) {
-		if (!g_pOrbiter->RootScenario ().empty () && Entry (ICON_LC_ROTATE_CCW, "Restart scenario")) {
+		if (!g_pOrbiter->RootScenario ().empty () && Entry (ICON_LC_ROTATE_CCW, g_pOrbiter->World ().Active () ? "Restart from the loaded save" : "Restart scenario")) {
 			close = true;
 			g_pOrbiter->RequestRelaunch (g_pOrbiter->RootScenario ()); // (the one chosen, not a quicksave loaded since)
 		}
-		if (!quick.empty () && Entry (ICON_LC_HISTORY, "Load latest quicksave", quick.c_str() + 10)) {
+		if (!quick.empty () && Entry (ICON_LC_HISTORY, "Load latest quicksave", QuickLabel (quick).c_str())) {
 			close = true;
 			g_pOrbiter->RequestRelaunch (quick, true);
 		}

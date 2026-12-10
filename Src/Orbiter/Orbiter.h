@@ -18,6 +18,7 @@
 #include <memory>
 #include <map>
 #include "WorldBases.h"
+#include "WorldSession.h"
 
 class DInput;
 class Config;
@@ -397,6 +398,12 @@ public:
 	void RequestRelaunch (const std::string &scenario, bool keepRoot = false) { relaunch = scenario; relaunchRoot = keepRoot ? rootScenario : std::string (); bPlatformClose = true; }
 	/// The scenario the player launched (a quicksave loaded from the flight
 	/// menu keeps it: Restart goes back to it, its quicksaves are offered)
+	/// [basebuilder] Save into the session's world (kind: "quick", "autosave"):
+	/// the save's path, "" when not in a world or the save failed
+	std::string SaveWorld (const char *kind);
+	WorldSession &World () { return world; }
+	/// [basebuilder] Why the last launch started no session ("" it did); cleared by the call
+	std::string TakeLaunchError () { std::string e; e.swap (lastLaunchError); return e; }
 	const std::string &RootScenario () const { return rootScenario; }
 	std::string TakeRelaunch () { std::string s; s.swap (relaunch); return s; }
 	/// This scenario's newest quicksave ("Quicksave/<name> NNNN"; "" if none)
@@ -476,6 +483,8 @@ protected:
 private:
 	std::unique_ptr<trajectory::Predictor> predictor; // (exists during a session)
 	WorldBases worldBases; // [basebuilder] the bases the scenario carries (BEGIN_BASES)
+	WorldSession world;    // [basebuilder] the world of the session (none: an ordinary scenario)
+	std::string lastLaunchError; // [basebuilder] why the last launch did not start a session ("" it did)
 	std::unique_ptr<audio::System> m_audio; // sound (Src/Orbiter/Audio)
 	const Body     *predictTarget = nullptr;
 	class MapView  *mapView = nullptr;      // map view and burn cue overlay (with a graphics client)

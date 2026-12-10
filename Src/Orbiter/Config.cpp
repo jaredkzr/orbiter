@@ -80,7 +80,8 @@ CFG_LOGICPRM CfgLogicPrm_default = {
 	1,			// MFDMapVersion (new style map MFD mode)
 	0.5,		// InstrUpdDT (MFD update interval [s])
 	1.0,		// PanelScale (old-style 2D instrument panel scale)
-	300.0		// PanelScrollSpeed (scrolling speed for 2D instrument panel [pixel/s])
+	300.0,		// PanelScrollSpeed (scrolling speed for 2D instrument panel [pixel/s])
+	5.0			// WorldAutosaveMin ([basebuilder] a world's autosave interval [min])
 };
 
 CFG_VISUALPRM CfgVisualPrm_default = {
@@ -603,6 +604,7 @@ bool Config::Load(const char *fname)
 	GetInt (ifs, "GenericMFDSize", CfgLogicPrm.MFDSize);
 	GetInt (ifs, "MFDMapVersion", CfgLogicPrm.MFDMapVersion);
 	GetReal (ifs, "InstrumentUpdateInterval", CfgLogicPrm.InstrUpdDT);
+	GetReal (ifs, "WorldAutosaveMin", CfgLogicPrm.WorldAutosaveMin); // [basebuilder]
 	GetReal (ifs, "PanelScale", CfgLogicPrm.PanelScale);
 	GetReal (ifs, "PanelScrollSpeed", CfgLogicPrm.PanelScrollSpeed);
 
@@ -1062,6 +1064,8 @@ BOOL Config::Write (const char *fname) const
 			ofs << "MFDMapVersion = " << CfgLogicPrm.MFDMapVersion << '\n';
 		if (fabs (CfgLogicPrm.InstrUpdDT-CfgLogicPrm_default.InstrUpdDT) > 1e-8 || bEchoAll)
 			ofs << "InstrumentUpdateInterval = " << CfgLogicPrm.InstrUpdDT << '\n';
+		if (CfgLogicPrm.WorldAutosaveMin != CfgLogicPrm_default.WorldAutosaveMin || bEchoAll) // [basebuilder]
+			ofs << "WorldAutosaveMin = " << CfgLogicPrm.WorldAutosaveMin << '\n';
 		if (fabs (CfgLogicPrm.PanelScale-CfgLogicPrm_default.PanelScale) > 1e-8 || bEchoAll)
 			ofs << "PanelScale = " << CfgLogicPrm.PanelScale << '\n';
 		if (fabs (CfgLogicPrm.PanelScrollSpeed-CfgLogicPrm_default.PanelScrollSpeed) > 1e-8 || bEchoAll)

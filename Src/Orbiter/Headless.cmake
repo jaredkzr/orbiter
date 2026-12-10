@@ -73,6 +73,7 @@ set(headless_src
 	WorldBases.cpp
 	WorldStore.cpp
 	ShipDefs.cpp
+	WorldSession.cpp
 	ConvexDecomposition.cpp
 	VesselCollision.cpp
 	Structure.cpp

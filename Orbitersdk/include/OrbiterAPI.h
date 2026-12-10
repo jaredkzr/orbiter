@@ -5770,6 +5770,26 @@ OAPIFUNC DWORD oapiGetBasePadCount (OBJHANDLE hBase);
 	*/
 OAPIFUNC const char *oapiGetBaseSourceText (OBJHANDLE hBase);
 
+/**
+ * \brief [basebuilder] The session's world: its folder ("" when the session
+ *   is an ordinary scenario, not one of a world's saves).
+ */
+OAPIFUNC const char *oapiWorldDir ();
+
+/**
+ * \brief [basebuilder] Save into the session's world.
+ * \param kind "quick" or "autosave"
+ * \return the save's path, or NULL (not in a world, or the save failed)
+ */
+OAPIFUNC const char *oapiWorldSave (const char *kind);
+
+/**
+ * \brief [basebuilder] The ships left out of the world save loaded (their
+ *   designs were missing from the world): their number, and each name.
+ */
+OAPIFUNC int oapiWorldSkippedCount ();
+OAPIFUNC const char *oapiWorldSkippedName (int i);
+
 	/**
 	* \brief [basebuilder] A base's own Vulkan lights (Config/VK/Bases-style
 	*   lines: LIGHT, LIGHTABS, FLOODLIGHT, FLOODLIGHTH), as a save carries them

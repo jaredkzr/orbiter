@@ -68,6 +68,7 @@
 #include "imgui_impl_win32.h"
 #endif
 #include <filesystem>
+#include "WorldStore.h"
 #include <limits>
 
 // file of the MFD windows kept between sessions (ORBITER_MFD_WINDOWS: another
@@ -749,6 +750,21 @@ VOID Orbiter::Launch (const char *scenario)
 		TerminateOnError();
 	}
 
+	// [basebuilder] a world's save: its ship designs from the world's
+	// snapshots (before anything of the session is made); a save with no
+	// ship left starts no session
+	lastLaunchError.clear ();
+	{
+		std::string werr, path (ScnPath (scenario));
+		if (!world.Begin (path, werr)) {
+			LOGOUT_ERR ("%s", werr.c_str ());
+			printf ("%s\n", werr.c_str ());
+			fflush (stdout);
+			lastLaunchError = werr;
+			return;
+		}
+	}
+
 	long m0 = memstat->HeapUsage();
 	CreateRenderWindow (pConfig, scenario);
 	simheapsize = memstat->HeapUsage()-m0;
@@ -876,7 +892,11 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 		} else LOGOUT_WARN ("RemoveBase test hook: no base %s", rb);
 	}
 
-	g_psys->InitState (ScnPath (scenario));
+	{
+		std::vector<std::string> left; // [basebuilder] a world's ships whose designs are missing
+		g_psys->InitState (ScnPath (scenario), world.Active () ? &world.SkippedClasses () : nullptr, &left);
+		world.ReportSkipped (left);
+	}
 
 	predictor = std::make_unique<trajectory::Predictor>();
 	predictor->maxDays = pConfig->CfgPhysicsPrm.PredictionDays;
@@ -988,6 +1008,10 @@ void Orbiter::PreCloseSession()
 		Render3DEnvironment(true);
 		gclient->clbkSaveSurfaceToImage (0, "Images\\CurrentState", oapi::IMAGE_JPG);
 	}
+	if (gclient && world.Active () && !bBackdrop) { // [basebuilder] the exit save's thumbnail (CloseSession writes the save)
+		std::string next = worlds::NextSavePath (world.Dir (), "autosave");
+		gclient->clbkSaveFrameScaled ((next.substr (0, next.size () - 4) + ".jpg").c_str (), 480, 270, 0.85f);
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -1014,11 +1038,18 @@ void Orbiter::CloseSession ()
 	// each other's)
 	const char *noSaveEnv = getenv ("ORBITER_NO_SAVE");
 	const bool noSave = noSaveEnv && *noSaveEnv == '1';
-	if (!bBackdrop && !noSave) {
+	if (world.Active () && !bBackdrop) {
+		// [basebuilder] a world's session ends with a save into the world (also
+		// in tests: ORBITER_NO_SAVE keeps the user's own state, which this is not),
+		// and not into Scenarios/(Current state): that would carry the world's
+		// bases and designs into an ordinary scenario
+		SaveWorld ("autosave");
+	} else if (!bBackdrop && !noSave) {
 		const char* desc = pConfig->CfgDebugPrm.bSaveExitScreen ? "CurrentState_img" : "CurrentState";
 		SaveScenario (CurrentScenario, desc, 2);
 	}
 	worldBases.Clear (); // [basebuilder] (after the last save of the session)
+	world.End ();
 	if (mfdWindows) {
 		if (!bBackdrop && !noSave)
 			if (const char *path = MfdWindowsFile ()) mfdWindows->Save (path);
@@ -1620,6 +1651,11 @@ void Orbiter::SetShipWarp (double warp)
 
 std::string Orbiter::LatestQuicksave () const
 {
+	if (world.Active ()) { // [basebuilder] the world's newest quicksave (its full path)
+		for (const worlds::SaveInfo &s : worlds::Saves (world.Dir ()))
+			if (s.kind == "quick") return std::filesystem::absolute (s.path).string ();
+		return "";
+	}
 	// (Quicksave\<scenario> NNNN.scn: the newest of this scenario's)
 	std::string base (rootScenario.empty () ? std::string (ScenarioName) : rootScenario);
 	size_t sl = base.find_last_of ("/\\");
@@ -1819,6 +1855,14 @@ bool Orbiter::SaveScenario (const char *fname, const char *desc, int desc_type)
 	if (ofs) {
 		// save scenario state
 		pState->Write(ofs, desc, desc_type, 0);
+		if (world.Active ()) { // [basebuilder] (a save into the world: BEGIN_WORLD, BEGIN_SHIPDEFS)
+			std::vector<std::string> classes;
+			for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+				const Vessel *v = g_psys->GetVessel (i);
+				if ((!v->Destroyed () || v == g_focusobj) && v->ClassName ()) classes.push_back (v->ClassName ());
+			}
+			world.WriteSections (ofs, classes);
+		}
 		//pState->Write(ofs, 0, pConfig->CfgDebugPrm.bSaveExitScreen ? "CurrentState_img" : "CurrentState");
 		g_camera->Write (ofs);
 		if (g_pane) g_pane->Write (ofs);
@@ -1840,11 +1884,48 @@ bool Orbiter::SaveScenario (const char *fname, const char *desc, int desc_type)
 }
 
 //-----------------------------------------------------------------------------
+// [basebuilder] A save into the session's world
+//-----------------------------------------------------------------------------
+std::string Orbiter::SaveWorld (const char *kind)
+{
+	if (!world.Active () || !g_psys) return "";
+	std::error_code ec;
+	std::string path = std::filesystem::absolute (worlds::NextSavePath (world.Dir (), kind), ec).string ();
+	if (!std::filesystem::is_directory (std::filesystem::path (path).parent_path (), ec)) {
+		LOGOUT_ERR ("World %s: cannot save: no folder %s", world.Name ().c_str (), std::filesystem::path (path).parent_path ().string ().c_str ());
+		return "";
+	}
+	char desc[256];
+	snprintf (desc, sizeof (desc), "World %s, %s save at T = %0.0f", world.Name ().c_str (), kind, td.SimT0);
+	world.BeginSave (kind);
+	bool ok = SaveScenario (path.c_str (), desc, 0);
+	world.EndSave ();
+	world.Saved ();
+	if (!ok) {
+		std::filesystem::remove (path, ec);
+		LOGOUT_ERR ("World %s: cannot write %s", world.Name ().c_str (), path.c_str ());
+		return "";
+	}
+	if (!strcmp (kind, "autosave")) worlds::RotateAutosaves (world.Dir (), 5);
+	worlds::Touch (world.Dir ());
+	LOGOUT ("World %s: saved %s", world.Name ().c_str (), path.c_str ());
+	return path;
+}
+
+//-----------------------------------------------------------------------------
 // Name: Quicksave()
 // Desc: save current status in-game
 //-----------------------------------------------------------------------------
 VOID Orbiter::Quicksave ()
 {
+	if (world.Active ()) { // [basebuilder] into the world
+		std::string path = SaveWorld ("quick");
+		if (!path.empty ()) {
+			if (gclient) gclient->clbkSaveFrameScaled ((path.substr (0, path.size () - 4) + ".jpg").c_str (), 480, 270, 0.85f);
+			oapiAddNotification (OAPINOTIF_SUCCESS, "Saved", std::filesystem::path (path).stem ().string ().c_str ());
+		} else oapiAddNotification (OAPINOTIF_ERROR, "Failed to save", world.Name ().c_str ());
+		return;
+	}
 	char desc[256], fname[512];
 	sprintf (desc, "Orbiter saved state at T = %0.0f", td.SimT0);
 	// (named after the scenario the player chose - also after loading one of
@@ -2195,6 +2276,9 @@ void Orbiter::EndTimeStep (bool running)
 
 	// Sound (and a render's mix of this step)
 	if (m_audio) m_audio->Step ();
+
+	// [basebuilder] a world's autosave (real time; between steps)
+	if (bSession && world.AutosaveDue ()) SaveWorld ("autosave");
 
 	// check for termination of demo mode
 	if (SessionLimitReached()) {

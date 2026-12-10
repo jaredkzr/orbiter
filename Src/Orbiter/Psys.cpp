@@ -79,7 +79,7 @@ void PlanetarySystem::Clear ()
 	debris.clear();
 }
 
-void PlanetarySystem::InitState (const char *fname)
+void PlanetarySystem::InitState (const char *fname, const std::set<std::string> *skipClasses, std::vector<std::string> *skipped)
 {
 	char cbuf[256], *pc, *pd;
 	ifstream ifs (fname);
@@ -92,6 +92,11 @@ void PlanetarySystem::InitState (const char *fname)
 			for (pd = pc; *pd != '\0' && *pd != ':'; pd++);
 			if (*pd) *pd++ = '\0';
 			else pd = 0;
+			if (skipClasses && skipClasses->count (trim_string (pd ? pd : pc))) { // [basebuilder] (a world's missing design: the block read past)
+				if (skipped) skipped->push_back (pc);
+				while (ifs.getline (cbuf, 256) && _stricmp (trim_string (cbuf), "END"));
+				continue;
+			}
 			AddVessel (new Vessel (this, pc, pd, ifs)); TRACENEW
 		}
 	}

@@ -560,6 +560,36 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.WorldBasesLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED WorldBasesRoundtrip)
+	# [basebuilder] worlds (Src/Orbiter/WorldSession.h): template worlds (Tests/Worlds/Templates)
+	# copied to TestWorlds/ (ORBITER_WORLDS_DIR) before the tests that load their saves; a Creator
+	# ship class of their own (WorldShip) in TestVessels/
+	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Worlds/Vessels/WorldShip/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/WorldShip/vessel.def COPYONLY)
+	add_test(NAME Scenario.WorldFixtureClean COMMAND ${CMAKE_COMMAND} -E rm -rf ${ORBITER_BINARY_ROOT_DIR}/TestWorlds)
+	add_test(NAME Scenario.WorldFixtureCopy COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/Worlds/Templates ${ORBITER_BINARY_ROOT_DIR}/TestWorlds)
+	set_tests_properties(Scenario.WorldFixtureClean PROPERTIES FIXTURES_SETUP WorldClean)
+	set_tests_properties(Scenario.WorldFixtureCopy PROPERTIES FIXTURES_SETUP WorldFixture FIXTURES_REQUIRED WorldClean)
+	foreach(w WTest:WorldSessionTest WSnap:WorldSnapshotTest WMiss:WorldMissingDefTest WNone:WorldNoShipLeft WExit:WorldExitTest)
+		string(REPLACE ":" ";" wp ${w})
+		list(GET wp 0 world)
+		list(GET wp 1 tname)
+		set(save start)
+		if(NOT world STREQUAL "WTest" AND NOT world STREQUAL "WExit")
+			set(save quick-0001)
+		endif()
+		set(extra "--fixedstep=0.02")
+		if(world STREQUAL "WExit")
+			set(extra "--fixedstep=0.02" "--maxframes=60")
+		endif()
+		add_test(NAME Scenario.${tname}
+			COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/TestWorlds/${world}/Saves/${save}.scn" ${extra}
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
+		set_tests_properties(Scenario.${tname} PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED WorldFixture
+			ENVIRONMENT "ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0.01")
+	endforeach()
+	set_tests_properties(Scenario.WorldNoShipLeft PROPERTIES PASS_REGULAR_EXPRESSION "World: no ship left")
+	set_tests_properties(Scenario.WorldExitTest PROPERTIES FIXTURES_SETUP WorldExit ENVIRONMENT "ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0")
+	add_test(NAME Scenario.WorldExitCheck COMMAND ${CMAKE_COMMAND} -DWORLD=${ORBITER_BINARY_ROOT_DIR}/TestWorlds/WExit -P ${CMAKE_CURRENT_SOURCE_DIR}/Worlds/ExitCheck.cmake)
+	set_tests_properties(Scenario.WorldExitCheck PROPERTIES FIXTURES_REQUIRED WorldExit)
 	# real water: a calm sea (no swell) for the floating test
 	set_tests_properties(Scenario.WaterFloatTest PROPERTIES ENVIRONMENT "ORBITER_SEA_WIND=0;ORBITER_DAMAGE=0")
 	set_tests_properties(Scenario.WaterEntryTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=0")

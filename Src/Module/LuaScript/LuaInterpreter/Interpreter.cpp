@@ -961,6 +961,9 @@ void Interpreter::LoadAPI ()
 		{"get_basetrains", oapi_get_basetrains},
 		{"get_basesourcetext", oapi_get_basesourcetext}, // [basebuilder]
 		{"get_planetnavcount", oapi_get_planetnavcount}, // [basebuilder]
+		{"world_dir", oapi_world_dir}, // [basebuilder]
+		{"world_save", oapi_world_save}, // [basebuilder]
+		{"world_skipped", oapi_world_skipped}, // [basebuilder]
 		{"create_annotation", oapiCreateAnnotation},
 		{"del_annotation", oapiDelAnnotation},
 		{"get_annotations", oapiGetAnnotations},
@@ -3352,6 +3355,47 @@ int Interpreter::oapi_get_planetnavcount (lua_State *L)
 	OBJHANDLE hP;
 	ASSERT_SYNTAX(lua_islightuserdata (L,1) && (hP = lua_toObject (L,1)), "Argument 1: invalid object");
 	lua_pushinteger (L, ::oapiGetPlanetNavCount (hP));
+	return 1;
+}
+
+/***
+[basebuilder] The session's world: its folder ("" in an ordinary scenario).
+@function world_dir
+@treturn string folder
+*/
+int Interpreter::oapi_world_dir (lua_State *L)
+{
+	lua_pushstring (L, ::oapiWorldDir ());
+	return 1;
+}
+
+/***
+[basebuilder] Save into the session's world.
+@function world_save
+@tparam string kind "quick" or "autosave"
+@treturn string the save's path, or nil (not in a world, or the save failed)
+*/
+int Interpreter::oapi_world_save (lua_State *L)
+{
+	ASSERT_SYNTAX(lua_isstring (L,1), "Argument 1: string expected");
+	const char *p = ::oapiWorldSave (lua_tostring (L,1));
+	if (p) lua_pushstring (L, p); else lua_pushnil (L);
+	return 1;
+}
+
+/***
+[basebuilder] The ships left out of the world save loaded (their designs missing).
+@function world_skipped
+@treturn table names
+*/
+int Interpreter::oapi_world_skipped (lua_State *L)
+{
+	int n = ::oapiWorldSkippedCount ();
+	lua_createtable (L, n, 0);
+	for (int i = 0; i < n; i++) {
+		lua_pushstring (L, ::oapiWorldSkippedName (i));
+		lua_rawseti (L, -2, i + 1);
+	}
 	return 1;
 }
 

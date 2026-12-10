@@ -96,6 +96,7 @@ struct CFG_LOGICPRM {
 	double InstrUpdDT;			// instrument update interval [s]
 	double PanelScale;			// old-style 2D instrument panel scale
 	double PanelScrollSpeed;	// speed for panel panning [pixel/sec]
+	double WorldAutosaveMin;	// [basebuilder] a world's autosave interval [min] (0: only on exit)
 };
 
 struct CFG_VISUALPRM {
