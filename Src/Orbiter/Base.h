@@ -239,6 +239,12 @@ public:
 	// moving ones are left out. Made in the background when first asked for
 	// (empty until they are ready; cached on disk)
 
+	/// [basebuilder] An edited base: the old one's hulls used until its own are
+	/// made (the parts it shares with the old one come from the cache)
+	void AdoptInterimHulls (const Base &old);
+	/// [basebuilder] its own hulls made (asks for them); parts: the objects
+	/// with hulls, made: those decomposed (not from the cache)
+	bool HullsReady (int *parts = nullptr, int *made = nullptr) const;
 	/// [basebuilder] the hulls as they are now (none made yet: empty), nothing started
 	const std::vector<collision::Hull> &CollisionHullsIfReady () const { return colHulls; }
 
@@ -299,8 +305,9 @@ private:
 	mutable std::vector<collision::Hull> colHulls; // collision hulls of the structures
 	mutable double colRadius = 0.0;
 	mutable int colState = 0;      // 0: not asked for, 1: being made, 2: ready
-	mutable std::future<std::vector<collision::Hull>> colFuture;
-	mutable bool colCached = false;
+	struct ColResult { std::vector<collision::Hull> hulls; int parts = 0, made = 0; }; // (made: parts decomposed, not from the cache)
+	mutable std::future<ColResult> colFuture;
+	mutable int colParts = 0, colMade = 0;
 
 	mutable Mesh *genmsh_os, *genmsh_us; // meshes for generic base structures (above/below shadows)
 	mutable Mesh **objmsh_os, **objmsh_us; // meshes for base structures (above/below shadows)

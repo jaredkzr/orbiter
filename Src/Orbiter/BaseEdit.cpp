@@ -345,6 +345,7 @@ void Editor::ApplyOne (State &s)
 	}
 	std::istringstream text (s.text);
 	Base *nw = new Base (s.name.c_str (), pl, text, s.vk, s.stock);
+	if (live) nw->AdoptInterimHulls (*live); // (until its own are made)
 	// ships on the old base's pads: on the new base's pad at the same place and of the same reach
 	std::vector<std::pair<int, int>> moves; // (old pad, new pad)
 	if (live)

@@ -1,6 +1,7 @@
 // Copyright (c) Martin Schweiger
 // Licensed under the MIT License
 
+#include <thread>
 #include "Orbiter.h"
 #include "Base.h"
 #include "Baseobj.h"
@@ -257,6 +258,8 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 
 Base::~Base ()
 {
+	if (colState == 1 && colFuture.valid ()) // [basebuilder] (hulls being made: not waited for)
+		std::thread ([f = std::move (colFuture)]() mutable { f.wait (); }).detach ();
 	if (npad) {	delete []lspec; lspec = NULL; }
 	if (nrwy) { delete []rwy; rwy = NULL; }
 	if (nobj) { 
@@ -741,11 +744,13 @@ const std::vector<collision::Hull> &Base::CollisionHulls () const
 	if (colState == 2) return colHulls;
 	if (colState == 1) {
 		if (colFuture.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return colHulls;
-		colHulls = colFuture.get();
+		ColResult r = colFuture.get();
+		colHulls = std::move (r.hulls);
+		colParts = r.parts, colMade = r.made;
 		colRadius = 0.0;
 		for (const collision::Hull &h : colHulls)
 			colRadius = std::max (colRadius, h.centre.length() + h.radius);
-		LOGOUT ("Collision hulls of base %s: %d%s", Name(), (int)colHulls.size(), colCached ? " (cached)" : "");
+		LOGOUT ("Collision hulls of base %s: %d from %d parts (%d decomposed)", Name(), (int)colHulls.size(), colParts, colMade);
 		colState = 2;
 		return colHulls;
 	}
@@ -798,12 +803,36 @@ const std::vector<collision::Hull> &Base::CollisionHulls () const
 	// (the objects' triangles are gathered here: base objects are not
 	// thread-safe; their decomposition goes to a worker, or is waited for
 	// with a fixed time step: repeatable runs)
-	bool *cached = &colCached;
-	colFuture = std::async (std::launch::async, [parts = std::move (parts), cached]() {
-		return collision::TriangleHulls ("base", parts, false, cached);
+	// ([basebuilder] each object's hulls cached by its own triangles: an
+	// edited base decomposes only the objects that changed)
+	colFuture = std::async (std::launch::async, [parts = std::move (parts)]() {
+		ColResult r;
+		r.parts = (int)parts.size ();
+		for (const auto &p : parts) {
+			bool cached = false;
+			std::vector<collision::Hull> h = collision::TriangleHulls ("base part", { p }, false, &cached);
+			if (!cached) r.made++;
+			for (collision::Hull &x : h) r.hulls.push_back (std::move (x));
+		}
+		return r;
 	});
 	if (td.FixedStep() > 0.0) colFuture.wait ();
 	return CollisionHulls ();
+}
+
+void Base::AdoptInterimHulls (const Base &old)
+{
+	if (old.colState != 2 || colState != 0) return;
+	colHulls = old.colHulls;
+	colRadius = old.colRadius;
+}
+
+bool Base::HullsReady (int *parts, int *made) const
+{
+	CollisionHulls ();
+	if (parts) *parts = colParts;
+	if (made) *made = colMade;
+	return colState == 2;
 }
 
 void Base::Update (bool force)

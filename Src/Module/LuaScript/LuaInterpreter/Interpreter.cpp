@@ -976,6 +976,7 @@ void Interpreter::LoadAPI ()
 		{"base_objects", oapi_base_objects}, // [basebuilder]
 		{"base_edit_pending", oapi_base_edit_pending}, // [basebuilder]
 		{"base_revision", oapi_base_revision}, // [basebuilder]
+		{"base_hulls_ready", oapi_base_hulls_ready}, // [basebuilder]
 		{"create_annotation", oapiCreateAnnotation},
 		{"del_annotation", oapiDelAnnotation},
 		{"get_annotations", oapiGetAnnotations},
@@ -3506,6 +3507,16 @@ int Interpreter::oapi_base_edit_pending (lua_State *L)
 {
 	lua_pushinteger (L, ::oapiBaseEditPending ());
 	return 1;
+}
+/*** @function base_hulls_ready @tparam handle hbase @treturn bool its collision hulls made @treturn int objects with hulls @treturn int of those decomposed (not cached) */
+int Interpreter::oapi_base_hulls_ready (lua_State *L)
+{
+	int parts = 0, made = 0;
+	bool ok = ::oapiBaseHullsReady (lua_toObject (L, 1), &parts, &made);
+	lua_pushboolean (L, ok);
+	lua_pushinteger (L, parts);
+	lua_pushinteger (L, made);
+	return 3;
 }
 /*** @function base_revision @tparam handle hbase @treturn int the base object's own number */
 int Interpreter::oapi_base_revision (lua_State *L)

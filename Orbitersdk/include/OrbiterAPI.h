@@ -5824,6 +5824,9 @@ OAPIFUNC int oapiBaseEditPending ();
 /// count of bases added, replaced or removed (a client's visuals follow them)
 OAPIFUNC DWORD oapiGetBaseRevision (OBJHANDLE hBase);
 OAPIFUNC DWORD oapiGetBaseGeneration (OBJHANDLE hPlanet);
+/// a base's collision hulls made (asks for them); parts: its objects with
+/// hulls, decomposed: those not from the cache
+OAPIFUNC bool oapiBaseHullsReady (OBJHANDLE hBase, int *parts, int *decomposed);
 
 	/**
 	* \brief [basebuilder] A base's own Vulkan lights (Config/VK/Bases-style

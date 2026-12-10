@@ -2602,6 +2602,11 @@ DLLEXPORT DWORD oapiGetBaseGeneration (OBJHANDLE hPlanet)
 	return pl ? pl->BaseGeneration () : 0;
 }
 
+DLLEXPORT bool oapiBaseHullsReady (OBJHANDLE hBase, int *parts, int *decomposed)
+{
+	return hBase && ((Base*)hBase)->HullsReady (parts, decomposed);
+}
+
 DLLEXPORT const char *oapiGetBaseSourceText (OBJHANDLE hBase)
 {
 	return ((Base*)hBase)->SourceText ().c_str ();
