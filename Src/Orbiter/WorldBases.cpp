@@ -46,7 +46,7 @@ namespace {
 			return "";
 		}
 		std::istringstream text (e.baseText);
-		Base *b = new Base (e.name.c_str (), pl, text, e.vkLights);
+		Base *b = new Base (e.name.c_str (), pl, text, e.vkLights, e.kind == Kind::Edit); // (an edited stock base is still one)
 		if (!pl->AddBase (b)) { delete b; return "a base of that name exists"; }
 		return "";
 	}
@@ -110,6 +110,30 @@ int WorldBases::End ()
 		oapiAddNotification (OAPINOTIF_WARNING, "Some saved bases could not be placed", n.c_str ());
 	}
 	return failed;
+}
+
+void WorldBases::Record (const Planet *pl, const std::string &oldName, const Base *nw, bool stock)
+{
+	const std::string planet (pl->Name ());
+	int at = -1;
+	if (!oldName.empty ())
+		for (size_t i = 0; i < entries.size (); i++)
+			if (SameName (entries[i].planet, planet) && SameName (entries[i].name, oldName)) at = (int)i;
+	if (!nw) { // deleted
+		if (at >= 0 && entries[at].kind == Kind::New) { // (made in a session: nothing left of it)
+			entries.erase (entries.begin () + at);
+			state.erase (state.begin () + at);
+			return;
+		}
+		if (!stock) { if (at >= 0) entries.erase (entries.begin () + at), state.erase (state.begin () + at); return; }
+		Entry e{ Kind::Remove, planet, oldName, "", "" };
+		if (at >= 0) entries[at] = e;
+		else entries.push_back (e), state.push_back (1);
+		return;
+	}
+	Entry e{ stock ? Kind::Edit : Kind::New, planet, nw->Name (), nw->SourceText (), nw->VkLightsText () };
+	if (at >= 0) entries[at] = e;
+	else entries.push_back (e), state.push_back (1);
 }
 
 void WorldBases::Write (std::ostream &os) const

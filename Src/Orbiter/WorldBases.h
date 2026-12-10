@@ -24,6 +24,7 @@
 #include <vector>
 
 class Planet;
+class Base;
 
 class WorldBases {
 public:
@@ -40,6 +41,12 @@ public:
 	/// The section (nothing if there are no entries)
 	void Write (std::ostream &os) const;
 	const std::vector<basedoc::Entry> &Entries () const { return entries; }
+	/// A live edit made (BaseEdit): the entries kept current. oldName: the
+	/// base's name before (empty: made now); nw: the base now (null:
+	/// deleted); stock: the base was made from Config/. A stock base edited
+	/// or removed: EDIT / REMOVE; a base made in a session: NEW, updated by
+	/// its edits, dropped when it is deleted
+	void Record (const Planet *pl, const std::string &oldName, const Base *nw, bool stock);
 	void Clear ();
 
 private:

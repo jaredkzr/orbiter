@@ -568,6 +568,14 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.WorldBasesLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED WorldBasesRoundtrip)
+	# [basebuilder] live base edits carried by saves: the save test writes the scenario the load test runs
+	set_tests_properties(Scenario.BaseEditSaveTest PROPERTIES FIXTURES_SETUP BaseEditRoundtrip)
+	add_test(
+		NAME "Scenario.BaseEditLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/BaseEditRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.BaseEditLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED BaseEditRoundtrip)
 	# [basebuilder] worlds (Src/Orbiter/WorldSession.h): template worlds (Tests/Worlds/Templates)
 	# copied to TestWorlds/ (ORBITER_WORLDS_DIR) before the tests that load their saves; a Creator
 	# ship class of their own (WorldShip) in TestVessels/

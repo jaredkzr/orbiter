@@ -324,6 +324,10 @@ VOID DestroyWorld ()
 //-----------------------------------------------------------------------------
 Orbiter::Orbiter ()
 {
+	// [basebuilder] live base edits kept in the scenario's bases (saved with it)
+	baseEditor.OnApplied ([this](Planet *pl, const Base *old, Base *nw) {
+		worldBases.Record (pl, old ? old->Name () : "", nw, old ? old->Stock () : false);
+	});
 	// override base class defaults
     //m_bAppUseZBuffer  = TRUE;
     //m_fnConfirmDevice = ConfirmDevice;
