@@ -84,11 +84,14 @@
 #define __TERRAINDETAIL_H
 
 #include "Vecmat.h"
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <vector>
 
 class Planet;
+class Base;
+class ElevationManager;
 class PlayaMap;
 class GroundFilter;
 namespace cities { class CityMap; }
@@ -144,6 +147,12 @@ public:
 
 	TerrainDetail (const Planet *planet, const Params &prm);
 	~TerrainDetail ();
+	/// [basebuilder] A base edited (old: what it was, nw: the new one; either
+	/// may be null): its levelled ground made again, published as a new set
+	/// (threads reading the ground see the old set or the new one). The
+	/// ground filter of bare earth is not made after the start: a base made
+	/// asking for bare earth has none until the next load
+	void RebuildBase (const Base *old, const Base *nw);
 
 	const Params &Prm () const { return prm; }
 	/// the graphics client renders the detail (oapiSurfaceDetailSupported)
@@ -245,7 +254,13 @@ private:
 	struct Grade { Vector dir, along, across; double hl, hw, g0, gl, gw; }; // graded ground: centre, axes, half extents [m], level g0 + gl s + gw t
 	struct Keep { Vector dir; double r, blend; }; // (an area the bare earth leaves alone: centre, radius, the bare earth blended back in over [m])
 	struct Flat { Vector dir; double r0, r1; std::vector<Pad> pads; std::vector<Grade> grades; double reach; double bare0 = 0.0, bare1 = 0.0; std::vector<Keep> bareKeep; }; // fully flat within r0, detail beyond r1; pads and grades within reach [m]; bare earth within bare0, blended out by bare1 [m] (Base::BareEarthRadius; 0: none), but not within the keep areas
-	mutable std::vector<Flat> flats;
+	struct FlatSet { uint64_t serial; std::vector<Flat> flats; std::vector<const Base*> owner; }; // (each base's flat, published whole)
+	mutable std::atomic<const FlatSet*> flatSet{ nullptr };
+	mutable std::vector<std::unique_ptr<FlatSet>> flatSets; // (every set published: freed with the detail)
+	mutable std::mutex flatEdit;
+	std::unique_ptr<ElevationManager> editRaw; // (RebuildBase's data: kept, its tiles loaded once)
+	const FlatSet &Flats () const; // (the published set: InitBases first)
+	Flat MakeFlat (const Base *b, std::unique_ptr<ElevationManager> &raw) const;
 	/// landing pads and graded ground (Base::Grades): the ground levelled
 	/// to the pad's level over its mesh (Pad::r0: its reach and 2 m, PAD_R0
 	/// at least), blended back to the data's by r1 (PAD_BLEND further); graded areas likewise, blended over GRADE_BLEND (the share
@@ -255,7 +270,7 @@ private:
 	mutable std::once_flag basesOnce;          // (any thread)
 	/// the flats that may reach a point (of those that may reach points about
 	/// it: the thread's last few), in their order
-	const std::vector<int> &FlatsNear (const Vector &dir) const;
+	const std::vector<int> &FlatsNear (const FlatSet &fs, const Vector &dir) const;
 	/// bare earth about bases (Base::BareEarthRadius): the share (0-1) of
 	/// the data levelled to the ground under their canopy at a point of
 	/// elevation elev [m], and that ground g [m] (bare: the ground filter,

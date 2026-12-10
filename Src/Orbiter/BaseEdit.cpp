@@ -333,6 +333,7 @@ void Editor::ApplyOne (State &s)
 	if (s.deleted) {
 		if (!live) return;
 		pl->ReplaceBase (live, nullptr);
+		pl->BaseGround (live, nullptr);
 		Fixup (pl, live, nullptr);
 		graveyard.push_back ({ live, GRAVE_FRAMES });
 		LOGOUT ("Base edit: %s deleted", shown.c_str ());
@@ -361,7 +362,10 @@ void Editor::ApplyOne (State &s)
 		}
 	if (live) pl->ReplaceBase (live, nw);
 	else if (!pl->AddBase (nw)) { delete nw; Refused (shown, "there is already a base called " + s.name); return; }
+	pl->BaseGround (live, nw);
+	if (pl->ElevMgr ()) pl->ElevMgr ()->BeginAreaEdit ();
 	nw->Setup ();
+	if (pl->ElevMgr ()) pl->ElevMgr ()->EndAreaEdit ();
 	nw->BeginStateUpdate ();
 	nw->Update (true);
 	nw->EndStateUpdate ();

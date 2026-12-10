@@ -9,6 +9,7 @@
 #include "ZTreeMgr.h"
 #include <vector>
 #include <memory>
+#include <atomic>
 
 class CelestialBody;
 
@@ -82,7 +83,7 @@ public:
 	* \param radius [m]
 	* \param elev above the mean radius [m]
 	*/
-	void AddDeck (double lat, double lng, double radius, double elev);
+	void AddDeck (double lat, double lng, double radius, double elev, const void *owner = nullptr);
 	/// the highest deck covering (lat, lng) [m above the mean radius], or -1e10 if none
 	double DeckElevation (double lat, double lng) const;
 	/**
@@ -91,7 +92,16 @@ public:
 	*   terrain's data and the water mask say
 	* \param radius [m]
 	*/
-	void AddDryLand (double lat, double lng, double radius);
+	void AddDryLand (double lat, double lng, double radius, const void *owner = nullptr);
+	/// [basebuilder] An owner's (a base's) decks and dry land taken out. Between
+	/// BeginAreaEdit and EndAreaEdit, changes go to a copy published at the
+	/// end (threads reading the elevation see the old set or the new one);
+	/// outside them (at load) they are made in place
+	void RemoveOwner (const void *owner);
+	/// [basebuilder] the detail's levelled ground about an edited base made again (TerrainDetail::RebuildBase)
+	void RebuildBase (const class Base *old, const class Base *nw);
+	void BeginAreaEdit ();
+	void EndAreaEdit ();
 	bool DryLand (double lat, double lng) const;
 
 	/// nodes per tile side of RefTile's data (a border of one node before and two after)
@@ -136,9 +146,15 @@ private:
 	mutable std::unique_ptr<class TerrainDetail> detail;
 	mutable bool detailInit = false;
 	bool dataOnly = false; // (SetNoDetail)
-	struct Deck { double lng, slat, clat, cosr, elev; };
-	std::vector<Deck> decks; // (AddDeck)
-	std::vector<Deck> dry;   // (AddDryLand: elev unused)
+	struct Deck { double lng, slat, clat, cosr, elev; const void *owner; };
+	struct Areas {
+		std::vector<Deck> decks; // (AddDeck)
+		std::vector<Deck> dry;   // (AddDryLand: elev unused)
+	};
+	Areas *Editable (); // (the set changes go to)
+	std::atomic<const Areas*> areas;                   // the published set
+	std::vector<std::unique_ptr<Areas>> areaSets;      // (every set published: freed with the manager)
+	std::unique_ptr<Areas> staging;                    // (BeginAreaEdit: the copy changed)
 };
 
 #endif // !__ELEVMGR_H

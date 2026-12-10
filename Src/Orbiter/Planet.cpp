@@ -627,6 +627,32 @@ bool Planet::ReplaceBase (Base *old, Base *nw)
 	return true;
 }
 
+void Planet::BaseGround (const Base *old, const Base *nw)
+{
+	for (const Base *b : { old, nw }) {
+		if (!b) continue;
+		double lng, lat;
+		b->EquPos (lng, lat);
+		// (as far as its levelled ground reaches: TerrainDetail::MakeFlat)
+		double r = 1.5 * (b->FootprintRadius () + 300.0) + 1000.0;
+		if (b->BareEarthRadius () > 0.0) r = std::max (r, b->BareEarthRadius () + b->BareEarthBlend ());
+		terrainEdits.push_back ({ lng, lat, r });
+	}
+	if (!emgr) return;
+	if (old) {
+		emgr->BeginAreaEdit ();
+		emgr->RemoveOwner (old);
+		emgr->EndAreaEdit ();
+	}
+	emgr->RebuildBase (old, nw);
+}
+
+std::vector<Planet::TerrainEdit> Planet::TerrainEditsSince (uint32_t gen) const
+{
+	if (gen >= terrainEdits.size ()) return {};
+	return std::vector<TerrainEdit> (terrainEdits.begin () + gen, terrainEdits.end ());
+}
+
 void Planet::ScanLabelLists (ifstream &cfg)
 {
 	int i;

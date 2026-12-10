@@ -633,8 +633,9 @@ double TerrainDetail::BareWeight (const Flat &fl, const Vector &dir, double lat,
 double TerrainDetail::BareEarth (const Vector &dir, double lat, double lng, double elev, double &g) const
 {
 	double w = 0.0;
-	for (int i : FlatsNear (dir)) { // (InitBases first: bare)
-		double gi, wi = BareWeight (flats[i], dir, lat, lng, elev, gi);
+	const FlatSet &fs = Flats (); // (InitBases first: bare)
+	for (int i : FlatsNear (fs, dir)) {
+		double gi, wi = BareWeight (fs.flats[i], dir, lat, lng, elev, gi);
 		if (wi > w) w = wi, g = gi;
 	}
 	return w;
@@ -651,123 +652,158 @@ void TerrainDetail::InitBases () const
 			bare = std::make_unique<GroundFilter> (planet, BarePrm ());
 			break;
 		}
+	auto fs = std::make_unique<FlatSet> ();
+	fs->serial = detailSerial++;
 	for (DWORD i = 0; i < planet->nBase(); i++) {
-		const Base *b = planet->GetBase (i);
-		double lng, lat;
-		b->EquPos (lng, lat);
-		double r = b->FootprintRadius () + 300.0;
-		Flat fl{ Vector (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)), r, r * 1.5 + 1000.0, {}, {}, r * 1.5 + 1000.0 };
-		if (bare && !b->Floating () && b->BareEarthRadius () > 0.0) {
-			fl.bare0 = b->BareEarthRadius ();
-			fl.bare1 = fl.bare0 + b->BareEarthBlend ();
-			fl.reach = std::max (fl.reach, fl.bare1);
-			for (const Base::BareKeep &k : b->BareEarthKeep ()) {
-				double klng, klat;
-				b->Rel_EquPos (Vector (k.x, 0.0, k.z), klng, klat);
-				fl.bareKeep.push_back ({ Vector (cos (klat) * cos (klng), sin (klat), cos (klat) * sin (klng)), k.r, k.blend });
-			}
-		}
-		// (the pads' and grades' levels: the data's, or the bare earth's about the base)
-		auto groundAt = [&](double la, double ln) {
-			double e = raw->Elevation (la, ln), g;
-			double w = BareWeight (fl, Vector (cos (la) * cos (ln), sin (la), cos (la) * sin (ln)), la, ln, e, g);
-			return w > 0.0 ? e + w * (g - e) : e;
-		};
-		if (!b->Floating ()) { // (a floating base's pads: on its decks)
-			for (DWORD k = 0; k < b->nPad (); k++) {
-				double plng, plat;
-				b->Pad_EquPos (k, plng, plat);
-				if (!raw) raw = std::make_unique<ElevationManager> (planet), raw->SetNoDetail ();
-				// (the level: the data's mean over the pad, not a point of it, which
-				// a surface model's bumps would set off from the ground about it)
-				// (level over all of it: a square pad's corners reach 57 m)
-				double r0 = std::max (PAD_R0, b->PadReach (k) + 2.0);
-				double g = 0.0;
-				int n = 0;
-				for (double rr : { 0.0, 0.5 * r0, r0 })
-					for (int a = 0; a < (rr > 0.0 ? 8 : 1); a++, n++) {
-						double ang = Pi2 * a / 8.0;
-						g += groundAt (plat + rr * cos (ang) / radius, plng + rr * sin (ang) / (radius * std::max (cos (plat), 1e-6)));
-					}
-				fl.pads.push_back ({ Vector (cos (plat) * cos (plng), sin (plat), cos (plat) * sin (plng)), g / n, r0, r0 + PAD_BLEND });
-			}
-		}
-		std::map<int, std::pair<double, int>> groupSum; // (graded areas of a group: their samples' sum, count)
-		std::vector<int> groupOf;
-		if (!b->Floating ()) { // graded ground: the data's mean, or a plane fitted to them
-			for (const Base::Grade &gr : b->Grades ()) {
-				double glng, glat;
-				b->Rel_EquPos (Vector (gr.x, 0.0, gr.z), glng, glat);
-				Vector c (cos (glat) * cos (glng), sin (glat), cos (glat) * sin (glng));
-				Vector east (-sin (glng), 0.0, cos (glng));
-				Vector north (-sin (glat) * cos (glng), cos (glat), -sin (glat) * sin (glng));
-				double br = gr.bearing * RAD;
-				Grade g;
-				g.dir = c;
-				g.along = north * cos (br) + east * sin (br);
-				g.across = north * (-sin (br)) + east * cos (br);
-				g.hl = 0.5 * gr.len, g.hw = 0.5 * gr.wid;
-				if (!raw) raw = std::make_unique<ElevationManager> (planet), raw->SetNoDetail ();
-				const int NS = 9, NT = 5;
-				double se = 0.0, sse = 0.0, tse = 0.0, ss = 0.0, tt = 0.0;
-				for (int i = 0; i < NS; i++)
-					for (int k = 0; k < NT; k++) {
-						double s = g.hl * (2.0 * i / (NS - 1) - 1.0), tq = g.hw * (2.0 * k / (NT - 1) - 1.0);
-						Vector p = (c * radius + g.along * s + g.across * tq).unit();
-						double e = groundAt (asin (p.y), atan2 (p.z, p.x));
-						se += e, sse += s * e, tse += tq * e, ss += s * s, tt += tq * tq;
-					}
-				g.g0 = se / (NS * NT);
-				g.gl = gr.plane && ss > 0.0 ? sse / ss : 0.0;
-				g.gw = gr.plane && !gr.level && tt > 0.0 ? tse / tt : 0.0;
-				if (gr.group > 0) groupSum[gr.group].first += se, groupSum[gr.group].second += NS * NT, g.gl = g.gw = 0.0;
-				groupOf.push_back (gr.group);
-				fl.grades.push_back (g);
-				fl.reach = std::max (fl.reach, (c - fl.dir).length () * radius + g.hl + g.hw + GRADE_BLEND); // (graded ground far out)
-			}
-		}
-		for (size_t k = 0; k < fl.grades.size(); k++) // (a group: one level)
-			if (groupOf[k] > 0) fl.grades[k].g0 = groupSum[groupOf[k]].first / groupSum[groupOf[k]].second;
-		{	// (pads side by side, an apron of them: one level, their mean - each its
-			// own, the step between them broke through the coarser terrain's
-			// triangles over the lower one)
-			size_t n = fl.pads.size ();
-			std::vector<size_t> grp (n);
-			for (size_t i = 0; i < n; i++) grp[i] = i;
-			std::function<size_t (size_t)> root = [&](size_t i) { return grp[i] == i ? i : grp[i] = root (grp[i]); };
-			for (size_t i = 0; i < n; i++)
-				for (size_t j = i + 1; j < n; j++)
-					if ((fl.pads[i].dir - fl.pads[j].dir).length () * radius < fl.pads[i].r0 + fl.pads[j].r0)
-						grp[root (i)] = root (j);
-			std::map<size_t, std::pair<double, int>> sum;
-			for (size_t i = 0; i < n; i++) sum[root (i)].first += fl.pads[i].g, sum[root (i)].second++;
-			for (size_t i = 0; i < n; i++) fl.pads[i].g = sum[root (i)].first / sum[root (i)].second;
-		}
-		for (Pad &p : fl.pads) // (pads in a level area: its level)
-			for (const Grade &gr : fl.grades) {
-				if (gr.gl != 0.0 || gr.gw != 0.0) continue;
-				Vector off = (p.dir - gr.dir) * radius;
-				if (fabs (dotp (off, gr.along)) <= gr.hl && fabs (dotp (off, gr.across)) <= gr.hw) { p.g = gr.g0; break; }
-			}
-		flats.push_back (std::move (fl));
+		fs->flats.push_back (MakeFlat (planet->GetBase (i), raw));
+		fs->owner.push_back (planet->GetBase (i));
 	}
+	std::lock_guard<std::mutex> lk (flatEdit);
+	flatSet.store (fs.get (), std::memory_order_release);
+	flatSets.push_back (std::move (fs));
 }
 
-const std::vector<int> &TerrainDetail::FlatsNear (const Vector &dir) const
+TerrainDetail::Flat TerrainDetail::MakeFlat (const Base *b, std::unique_ptr<ElevationManager> &raw) const
+{
+	double lng, lat;
+	b->EquPos (lng, lat);
+	double r = b->FootprintRadius () + 300.0;
+	Flat fl{ Vector (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)), r, r * 1.5 + 1000.0, {}, {}, r * 1.5 + 1000.0 };
+	if (bare && !b->Floating () && b->BareEarthRadius () > 0.0) {
+		fl.bare0 = b->BareEarthRadius ();
+		fl.bare1 = fl.bare0 + b->BareEarthBlend ();
+		fl.reach = std::max (fl.reach, fl.bare1);
+		for (const Base::BareKeep &k : b->BareEarthKeep ()) {
+			double klng, klat;
+			b->Rel_EquPos (Vector (k.x, 0.0, k.z), klng, klat);
+			fl.bareKeep.push_back ({ Vector (cos (klat) * cos (klng), sin (klat), cos (klat) * sin (klng)), k.r, k.blend });
+		}
+	}
+	// (the pads' and grades' levels: the data's, or the bare earth's about the base)
+	auto groundAt = [&](double la, double ln) {
+		double e = raw->Elevation (la, ln), g;
+		double w = BareWeight (fl, Vector (cos (la) * cos (ln), sin (la), cos (la) * sin (ln)), la, ln, e, g);
+		return w > 0.0 ? e + w * (g - e) : e;
+	};
+	if (!b->Floating ()) { // (a floating base's pads: on its decks)
+		for (DWORD k = 0; k < b->nPad (); k++) {
+			double plng, plat;
+			b->Pad_EquPos (k, plng, plat);
+			if (!raw) raw = std::make_unique<ElevationManager> (planet), raw->SetNoDetail ();
+			// (the level: the data's mean over the pad, not a point of it, which
+			// a surface model's bumps would set off from the ground about it)
+			// (level over all of it: a square pad's corners reach 57 m)
+			double r0 = std::max (PAD_R0, b->PadReach (k) + 2.0);
+			double g = 0.0;
+			int n = 0;
+			for (double rr : { 0.0, 0.5 * r0, r0 })
+				for (int a = 0; a < (rr > 0.0 ? 8 : 1); a++, n++) {
+					double ang = Pi2 * a / 8.0;
+					g += groundAt (plat + rr * cos (ang) / radius, plng + rr * sin (ang) / (radius * std::max (cos (plat), 1e-6)));
+				}
+			fl.pads.push_back ({ Vector (cos (plat) * cos (plng), sin (plat), cos (plat) * sin (plng)), g / n, r0, r0 + PAD_BLEND });
+		}
+	}
+	std::map<int, std::pair<double, int>> groupSum; // (graded areas of a group: their samples' sum, count)
+	std::vector<int> groupOf;
+	if (!b->Floating ()) { // graded ground: the data's mean, or a plane fitted to them
+		for (const Base::Grade &gr : b->Grades ()) {
+			double glng, glat;
+			b->Rel_EquPos (Vector (gr.x, 0.0, gr.z), glng, glat);
+			Vector c (cos (glat) * cos (glng), sin (glat), cos (glat) * sin (glng));
+			Vector east (-sin (glng), 0.0, cos (glng));
+			Vector north (-sin (glat) * cos (glng), cos (glat), -sin (glat) * sin (glng));
+			double br = gr.bearing * RAD;
+			Grade g;
+			g.dir = c;
+			g.along = north * cos (br) + east * sin (br);
+			g.across = north * (-sin (br)) + east * cos (br);
+			g.hl = 0.5 * gr.len, g.hw = 0.5 * gr.wid;
+			if (!raw) raw = std::make_unique<ElevationManager> (planet), raw->SetNoDetail ();
+			const int NS = 9, NT = 5;
+			double se = 0.0, sse = 0.0, tse = 0.0, ss = 0.0, tt = 0.0;
+			for (int i = 0; i < NS; i++)
+				for (int k = 0; k < NT; k++) {
+					double s = g.hl * (2.0 * i / (NS - 1) - 1.0), tq = g.hw * (2.0 * k / (NT - 1) - 1.0);
+					Vector p = (c * radius + g.along * s + g.across * tq).unit();
+					double e = groundAt (asin (p.y), atan2 (p.z, p.x));
+					se += e, sse += s * e, tse += tq * e, ss += s * s, tt += tq * tq;
+				}
+			g.g0 = se / (NS * NT);
+			g.gl = gr.plane && ss > 0.0 ? sse / ss : 0.0;
+			g.gw = gr.plane && !gr.level && tt > 0.0 ? tse / tt : 0.0;
+			if (gr.group > 0) groupSum[gr.group].first += se, groupSum[gr.group].second += NS * NT, g.gl = g.gw = 0.0;
+			groupOf.push_back (gr.group);
+			fl.grades.push_back (g);
+			fl.reach = std::max (fl.reach, (c - fl.dir).length () * radius + g.hl + g.hw + GRADE_BLEND); // (graded ground far out)
+		}
+	}
+	for (size_t k = 0; k < fl.grades.size(); k++) // (a group: one level)
+		if (groupOf[k] > 0) fl.grades[k].g0 = groupSum[groupOf[k]].first / groupSum[groupOf[k]].second;
+	{	// (pads side by side, an apron of them: one level, their mean - each its
+		// own, the step between them broke through the coarser terrain's
+		// triangles over the lower one)
+		size_t n = fl.pads.size ();
+		std::vector<size_t> grp (n);
+		for (size_t i = 0; i < n; i++) grp[i] = i;
+		std::function<size_t (size_t)> root = [&](size_t i) { return grp[i] == i ? i : grp[i] = root (grp[i]); };
+		for (size_t i = 0; i < n; i++)
+			for (size_t j = i + 1; j < n; j++)
+				if ((fl.pads[i].dir - fl.pads[j].dir).length () * radius < fl.pads[i].r0 + fl.pads[j].r0)
+					grp[root (i)] = root (j);
+		std::map<size_t, std::pair<double, int>> sum;
+		for (size_t i = 0; i < n; i++) sum[root (i)].first += fl.pads[i].g, sum[root (i)].second++;
+		for (size_t i = 0; i < n; i++) fl.pads[i].g = sum[root (i)].first / sum[root (i)].second;
+	}
+	for (Pad &p : fl.pads) // (pads in a level area: its level)
+		for (const Grade &gr : fl.grades) {
+			if (gr.gl != 0.0 || gr.gw != 0.0) continue;
+			Vector off = (p.dir - gr.dir) * radius;
+			if (fabs (dotp (off, gr.along)) <= gr.hl && fabs (dotp (off, gr.across)) <= gr.hw) { p.g = gr.g0; break; }
+		}
+	return fl;
+}
+
+const TerrainDetail::FlatSet &TerrainDetail::Flats () const
+{
+	std::call_once (basesOnce, [this]() { InitBases (); });
+	return *flatSet.load (std::memory_order_acquire);
+}
+
+void TerrainDetail::RebuildBase (const Base *old, const Base *nw)
+{
+	bool ran = false;
+	std::call_once (basesOnce, [&]() { InitBases (); ran = true; });
+	if (ran) return; // (made from the planet's bases as they are now)
+	std::unique_ptr<FlatSet> fs;
+	{
+		std::lock_guard<std::mutex> lk (flatEdit);
+		fs = std::make_unique<FlatSet> (*flatSet.load (std::memory_order_acquire));
+	}
+	fs->serial = detailSerial++;
+	for (size_t i = fs->owner.size (); i-- > 0; )
+		if (fs->owner[i] == old) fs->owner.erase (fs->owner.begin () + i), fs->flats.erase (fs->flats.begin () + i);
+	if (nw) fs->flats.push_back (MakeFlat (nw, editRaw)), fs->owner.push_back (nw);
+	std::lock_guard<std::mutex> lk (flatEdit);
+	flatSet.store (fs.get (), std::memory_order_release);
+	flatSets.push_back (std::move (fs));
+}
+
+const std::vector<int> &TerrainDetail::FlatsNear (const FlatSet &fs, const Vector &dir) const
 {
 	// (every point of every mesh tested every base's flat, pads and grades:
 	// most of the meshes' time about a base.) The flats that may reach
 	// points within FLAT_CELL of a point, kept for the next points within it
 	// (the thread's last four)
 	const double FLAT_CELL = 0.05 * RAD; // [rad]
-	std::call_once (basesOnce, [this]() { InitBases (); });
 	struct Cell { uint64_t owner = 0; Vector dir; std::vector<int> flats; };
 	thread_local Cell cache[4];
 	thread_local unsigned next = 0;
 	for (const Cell &c : cache)
-		if (c.owner == serial && (c.dir - dir).length2() < FLAT_CELL * FLAT_CELL) return c.flats;
+		if (c.owner == fs.serial && (c.dir - dir).length2() < FLAT_CELL * FLAT_CELL) return c.flats;
 	Cell &c = cache[next++ & 3];
-	c.owner = serial, c.dir = dir, c.flats.clear ();
+	c.owner = fs.serial, c.dir = dir, c.flats.clear ();
+	const std::vector<Flat> &flats = fs.flats;
 	for (size_t i = 0; i < flats.size(); i++)
 		if ((dir - flats[i].dir).length() < std::max (flats[i].reach, flats[i].r1) / radius + FLAT_CELL)
 			c.flats.push_back ((int)i);
@@ -777,8 +813,9 @@ const std::vector<int> &TerrainDetail::FlatsNear (const Vector &dir) const
 double TerrainDetail::PadLevel (const Vector &dir, double &g) const
 {
 	double w = 0.0;
-	for (int i : FlatsNear (dir)) {
-		const Flat &fl = flats[i];
+	const FlatSet &fs = Flats ();
+	for (int i : FlatsNear (fs, dir)) {
+		const Flat &fl = fs.flats[i];
 		if ((dir - fl.dir).length() * radius > fl.reach) continue;
 		for (const Pad &p : fl.pads) {
 			double d = (dir - p.dir).length() * radius;
@@ -802,8 +839,9 @@ double TerrainDetail::PadLevel (const Vector &dir, double &g) const
 double TerrainDetail::Fade (const Vector &dir, double *bases, double *built, double wb, const double *latlng) const
 {
 	double f = 1.0;
-	for (int i : FlatsNear (dir)) {
-		const Flat &fl = flats[i];
+	const FlatSet &fs = Flats ();
+	for (int i : FlatsNear (fs, dir)) {
+		const Flat &fl = fs.flats[i];
 		double d = (dir - fl.dir).length() * radius;
 		if (d < fl.r1) f = std::min (f, SmoothStep (fl.r0, fl.r1, d));
 	}

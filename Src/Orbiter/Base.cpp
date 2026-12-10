@@ -390,7 +390,7 @@ void Base::Setup ()
 		for (const Deck &d : decks) {
 			double dlng, dlat;
 			Rel_EquPos (Vector (d.x, 0, d.z), dlng, dlat);
-			emgr->AddDeck (dlat, dlng, d.r, elev + d.h);
+			emgr->AddDeck (dlat, dlng, d.r, elev + d.h, this);
 		}
 		// (a land base's pads are ground, not sea: a coast's data at the datum and its water mask
 		// would have the swell over a pad)
@@ -401,7 +401,7 @@ void Base::Setup ()
 					double plng, plat;
 					Rel_EquPos (pad->GetPos (), plng, plat);
 					// (at least the ground a vessel on it stands on: some pads are markers, drawn at no size)
-					emgr->AddDryLand (plat, plng, std::max (pad->Reach (), DRY_PAD_MIN));
+					emgr->AddDryLand (plat, plng, std::max (pad->Reach (), DRY_PAD_MIN), this);
 				}
 	}
 

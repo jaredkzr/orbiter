@@ -106,6 +106,8 @@ namespace {
 ElevationManager::ElevationManager (const CelestialBody *_cbody)
 : cbody(_cbody)
 {
+	areaSets.push_back (std::make_unique<Areas> ()); // [basebuilder] (decks and dry land: none yet)
+	areas.store (areaSets.back ().get ());
 	mode = g_pOrbiter->Cfg()->CfgVisualPrm.ElevMode;
 	tilesource = g_pOrbiter->Cfg()->CfgPRenderPrm.TileLoadFlags;
 	maxlvl = MAXLVL_LIMIT;
@@ -447,10 +449,11 @@ bool ElevationManager::LoadElevationTile_mod (int lvl, int ilat, int ilng, doubl
 double ElevationManager::Elevation (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, int *reslvl) const
 {
 	double e = Terrain (lat, lng, reqlvl, tilecache, normal, reslvl);
-	if (!decks.empty() && !dataOnly) {
+	const Areas *ar = areas.load (std::memory_order_acquire);
+	if (!ar->decks.empty() && !dataOnly) {
 		double R = cbody->Size();
 		double slat = sin (lat), clat = cos (lat);
-		for (const Deck &d : decks) {
+		for (const Deck &d : ar->decks) {
 			if (d.elev <= e) continue;
 			// (great-circle distance to the deck's centre)
 			double c = slat * d.slat + clat * d.clat * cos (lng - d.lng);
@@ -462,29 +465,62 @@ double ElevationManager::Elevation (double lat, double lng, int reqlvl, std::vec
 	return e;
 }
 
-void ElevationManager::AddDeck (double lat, double lng, double radius, double elev)
+ElevationManager::Areas *ElevationManager::Editable ()
+{
+	return staging ? staging.get () : const_cast<Areas*> (areas.load (std::memory_order_relaxed));
+}
+
+void ElevationManager::AddDeck (double lat, double lng, double radius, double elev, const void *owner)
 {
 	Deck d;
 	d.lng = lng, d.slat = sin (lat), d.clat = cos (lat);
 	d.cosr = cos (radius / cbody->Size());
 	d.elev = elev;
-	decks.push_back (d);
+	d.owner = owner;
+	Editable ()->decks.push_back (d);
 }
 
-void ElevationManager::AddDryLand (double lat, double lng, double radius)
+void ElevationManager::AddDryLand (double lat, double lng, double radius, const void *owner)
 {
 	Deck d;
 	d.lng = lng, d.slat = sin (lat), d.clat = cos (lat);
 	d.cosr = cos (radius / cbody->Size());
 	d.elev = 0.0;
-	dry.push_back (d);
+	d.owner = owner;
+	Editable ()->dry.push_back (d);
+}
+
+void ElevationManager::RemoveOwner (const void *owner)
+{
+	Areas *a = Editable ();
+	auto gone = [owner](const Deck &d) { return d.owner == owner; };
+	a->decks.erase (std::remove_if (a->decks.begin (), a->decks.end (), gone), a->decks.end ());
+	a->dry.erase (std::remove_if (a->dry.begin (), a->dry.end (), gone), a->dry.end ());
+}
+
+void ElevationManager::RebuildBase (const Base *old, const Base *nw)
+{
+	if (detailInit && detail) detail->RebuildBase (old, nw);
+}
+
+void ElevationManager::BeginAreaEdit ()
+{
+	if (!staging) staging = std::make_unique<Areas> (*areas.load (std::memory_order_relaxed));
+}
+
+void ElevationManager::EndAreaEdit ()
+{
+	if (!staging) return;
+	areas.store (staging.get (), std::memory_order_release);
+	areaSets.push_back (std::move (staging));
 }
 
 bool ElevationManager::DryLand (double lat, double lng) const
 {
-	if (dry.empty()) return false;
+	const Areas *ar = areas.load (std::memory_order_acquire);
+	if (ar->dry.empty()) return false;
 	const double slat = sin (lat), clat = cos (lat);
-	for (const Deck &d : dry)
+	for (const Deck &d : ar->dry)
 		if (slat * d.slat + clat * d.clat * cos (lng - d.lng) >= d.cosr) return true;   // (within its great-circle radius)
 	return false;
 }
@@ -492,9 +528,10 @@ bool ElevationManager::DryLand (double lat, double lng) const
 double ElevationManager::DeckElevation (double lat, double lng) const
 {
 	double e = -1e10;
-	if (decks.empty() || dataOnly) return e;
+	const Areas *ar = areas.load (std::memory_order_acquire);
+	if (ar->decks.empty() || dataOnly) return e;
 	double slat = sin (lat), clat = cos (lat);
-	for (const Deck &d : decks) {
+	for (const Deck &d : ar->decks) {
 		double c = slat * d.slat + clat * d.clat * cos (lng - d.lng);
 		if (c >= d.cosr) e = std::max (e, d.elev);
 	}
