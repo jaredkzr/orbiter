@@ -72,6 +72,14 @@ set_target_properties(Bases.Doc PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_B
 add_test(NAME Bases.Doc COMMAND $<TARGET_FILE:Bases.Doc>)
 set_tests_properties(Bases.Doc PROPERTIES TIMEOUT 30)
 
+# [basebuilder] Worlds on disk (Src/Orbiter/WorldStore.h)
+add_executable(Worlds.Store Worlds.Store.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/WorldStore.cpp)
+target_include_directories(Worlds.Store PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(Worlds.Store Catch2::Catch2WithMain)
+set_target_properties(Worlds.Store PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Worlds.Store COMMAND $<TARGET_FILE:Worlds.Store>)
+set_tests_properties(Worlds.Store PROPERTIES TIMEOUT 30)
+
 # The GPU particle pool's bookkeeping (CPU only, no Vulkan)
 add_executable(Particles.Pool Particles.Pool.cpp
 	${CMAKE_SOURCE_DIR}/OVP/VulkanClient/ParticlePool.cpp)

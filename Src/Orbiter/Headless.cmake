@@ -71,6 +71,7 @@ set(headless_src
 	ConvexGeometry.cpp
 	BaseDoc.cpp
 	WorldBases.cpp
+	WorldStore.cpp
 	ConvexDecomposition.cpp
 	VesselCollision.cpp
 	Structure.cpp
