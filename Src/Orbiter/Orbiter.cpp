@@ -745,7 +745,20 @@ VOID Orbiter::Launch (const char *scenario)
 	m_pLaunchpad->WriteExtraParams ();
 #endif
 
+	// [basebuilder] why a launch started no session, for the launcher (kept
+	// over the backdrop session launched after it, until the page takes it)
+	if (!bBackdrop) lastLaunchError.clear ();
 	if (!have_state && !pState->Read (ScnPath (scenario))) {
+		std::string path (ScnPath (scenario));
+		if (!worlds::WorldOfSave (path).empty ()) { // [basebuilder] a world's save that is gone: back to the launcher
+			std::string werr = "World: this save is gone: " + std::filesystem::path (path).stem ().string ();
+			LOGOUT_ERR ("%s", werr.c_str ());
+			printf ("%s\n", werr.c_str ());
+			fflush (stdout);
+			lastLaunchError = werr;
+			relaunchRoot.clear ();
+			return;
+		}
 		LOGOUT_ERR ("Scenario not found: %s", scenario);
 		TerminateOnError();
 	}
@@ -753,7 +766,6 @@ VOID Orbiter::Launch (const char *scenario)
 	// [basebuilder] a world's save: its ship designs from the world's
 	// snapshots (before anything of the session is made); a save with no
 	// ship left starts no session
-	lastLaunchError.clear ();
 	{
 		std::string werr, path (ScnPath (scenario));
 		if (!world.Begin (path, werr)) {
@@ -761,6 +773,7 @@ VOID Orbiter::Launch (const char *scenario)
 			printf ("%s\n", werr.c_str ());
 			fflush (stdout);
 			lastLaunchError = werr;
+			relaunchRoot.clear ();
 			return;
 		}
 	}
@@ -1010,7 +1023,9 @@ void Orbiter::PreCloseSession()
 	}
 	if (gclient && world.Active () && !bBackdrop) { // [basebuilder] the exit save's thumbnail (CloseSession writes the save)
 		std::string next = worlds::NextSavePath (world.Dir (), "autosave");
-		gclient->clbkSaveFrameScaled ((next.substr (0, next.size () - 4) + ".jpg").c_str (), 480, 270, 0.85f);
+		// (taken at the end of the next frame: one rendered now, without the dialogs)
+		if (gclient->clbkSaveFrameScaled ((next.substr (0, next.size () - 4) + ".jpg").c_str (), 480, 270, 0.85f))
+			Render3DEnvironment (true);
 	}
 }
 
@@ -1043,7 +1058,8 @@ void Orbiter::CloseSession ()
 		// in tests: ORBITER_NO_SAVE keeps the user's own state, which this is not),
 		// and not into Scenarios/(Current state): that would carry the world's
 		// bases and designs into an ordinary scenario
-		SaveWorld ("autosave");
+		if (SaveWorld ("autosave").empty ()) // (the launcher says so)
+			lastLaunchError = "World " + world.Name () + ": the exit save failed: " + world.SaveError ();
 	} else if (!bBackdrop && !noSave) {
 		const char* desc = pConfig->CfgDebugPrm.bSaveExitScreen ? "CurrentState_img" : "CurrentState";
 		SaveScenario (CurrentScenario, desc, 2);
@@ -1892,7 +1908,8 @@ std::string Orbiter::SaveWorld (const char *kind)
 	std::error_code ec;
 	std::string path = std::filesystem::absolute (worlds::NextSavePath (world.Dir (), kind), ec).string ();
 	if (!std::filesystem::is_directory (std::filesystem::path (path).parent_path (), ec)) {
-		LOGOUT_ERR ("World %s: cannot save: no folder %s", world.Name ().c_str (), std::filesystem::path (path).parent_path ().string ().c_str ());
+		world.SetSaveError ("cannot save: no folder " + std::filesystem::path (path).parent_path ().string ());
+		LOGOUT_ERR ("World %s: %s", world.Name ().c_str (), world.SaveError ().c_str ());
 		return "";
 	}
 	char desc[256];
@@ -1903,10 +1920,13 @@ std::string Orbiter::SaveWorld (const char *kind)
 	world.Saved ();
 	if (!ok) {
 		std::filesystem::remove (path, ec);
-		LOGOUT_ERR ("World %s: cannot write %s", world.Name ().c_str (), path.c_str ());
+		world.SetSaveError ("cannot write " + path);
+		LOGOUT_ERR ("World %s: %s", world.Name ().c_str (), world.SaveError ().c_str ());
 		return "";
 	}
-	if (!strcmp (kind, "autosave")) worlds::RotateAutosaves (world.Dir (), 5);
+	world.SetSaveError ("");
+	// (the save the session was loaded from stays: Restart goes back to it)
+	if (!strcmp (kind, "autosave")) worlds::RotateAutosaves (world.Dir (), 5, rootScenario.empty () ? std::string () : std::string (ScnPath (rootScenario.c_str ())));
 	worlds::Touch (world.Dir ());
 	LOGOUT ("World %s: saved %s", world.Name ().c_str (), path.c_str ());
 	return path;
@@ -2278,7 +2298,10 @@ void Orbiter::EndTimeStep (bool running)
 	if (m_audio) m_audio->Step ();
 
 	// [basebuilder] a world's autosave (real time; between steps)
-	if (bSession && world.AutosaveDue ()) SaveWorld ("autosave");
+	if (bSession && world.AutosaveDue ()) { // [basebuilder] (a failing autosave: told once, until one is made)
+		if (world.AutosaveResult (!SaveWorld ("autosave").empty ()))
+			oapiAddNotification (OAPINOTIF_ERROR, "Autosave failed", (world.Name () + ": " + world.SaveError ()).c_str ());
+	}
 
 	// check for termination of demo mode
 	if (SessionLimitReached()) {

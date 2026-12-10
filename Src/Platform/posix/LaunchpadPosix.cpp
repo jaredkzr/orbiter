@@ -624,7 +624,7 @@ PosixLaunchpad::Action PosixLaunchpad::Draw (bool backdrop)
 	case WORLDS: { // [basebuilder]
 		if (!worldsPage) worldsPage = std::make_unique<WorldsPage> (orbiter);
 		if (worldsPage->Draw (x, top, w, h) == WorldsPage::LAUNCH) {
-			selScenario = worldsPage->Launch ();
+			worldLaunch = worldsPage->Launch (); // (the Scenarios page's selection stays)
 			action = LAUNCH;
 		}
 		break;
@@ -656,8 +656,10 @@ PosixLaunchpad::Action PosixLaunchpad::Draw (bool backdrop)
 	} else if (!autoScenario.empty() && frame == 40)
 		action = EXIT;
 
-	if (action == LAUNCH && selScenario.empty()) action = NONE;
-	if (action == LAUNCH) AddRecent (selScenario);
+	if (action == LAUNCH) launchScenario = worldLaunch.empty () ? selScenario : worldLaunch;
+	worldLaunch.clear ();
+	if (action == LAUNCH && launchScenario.empty()) action = NONE;
+	if (action == LAUNCH) AddRecent (launchScenario);
 	if (action != NONE) SaveState ();
 	return action;
 }
@@ -995,13 +997,14 @@ void PosixLaunchpad::DrawLoading ()
 
 	const ui::Fonts &f = ui::GetFonts();
 	float m = ui::Px (56);
-	std::string title = selScenario.substr (selScenario.find_last_of ('/') + 1);
+	std::string title = launchScenario.substr (launchScenario.find_last_of ('/') + 1);
+	bool inWorld = false;
 	{ // [basebuilder] (a world's save: the world's name)
-		std::string wd = worlds::WorldOfSave (selScenario);
+		std::string wd = worlds::WorldOfSave (launchScenario);
 		worlds::WorldInfo wi;
-		if (!wd.empty () && worlds::Read (wd, wi)) title = wi.name;
+		if (!wd.empty () && worlds::Read (wd, wi)) title = wi.name, inWorld = true;
 	}
-	if (!desc.empty() && desc[0].type == TextBlock::HEADING) title = desc[0].text;
+	if (!inWorld && !desc.empty() && desc[0].type == TextBlock::HEADING) title = desc[0].text;
 	ui::PushFont (f.medium, ui::SIZE_SMALL);
 	float sh = ImGui::GetFontSize ();
 	ui::PopFont ();

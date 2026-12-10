@@ -4,6 +4,7 @@
 #include "WorldStore.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -227,14 +228,17 @@ std::string NextSavePath (const std::string &worldDir, const std::string &kind)
 	return (fs::path (worldDir) / "Saves" / name).string ();
 }
 
-int RotateAutosaves (const std::string &worldDir, int keep)
+int RotateAutosaves (const std::string &worldDir, int keep, const std::string &protect)
 {
+	std::error_code ec;
+	auto same = [&](const std::string &a) {
+		return !protect.empty () && fs::weakly_canonical (fs::absolute (a, ec), ec) == fs::weakly_canonical (fs::absolute (protect, ec), ec);
+	};
 	std::vector<SaveInfo> autos;
-	for (const SaveInfo &s : Saves (worldDir)) if (s.kind == "autosave") autos.push_back (s);
+	for (const SaveInfo &s : Saves (worldDir)) if (s.kind == "autosave" && !same (s.path)) autos.push_back (s);
 	// (by number: the newest are the highest, whatever the files' times)
 	std::sort (autos.begin (), autos.end (), [](const SaveInfo &a, const SaveInfo &b) { return a.number > b.number; });
 	int removed = 0;
-	std::error_code ec;
 	for (size_t i = (size_t)std::max (keep, 0); i < autos.size (); i++) {
 		fs::path p (autos[i].path);
 		if (fs::remove (p, ec)) removed++;

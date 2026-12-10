@@ -568,13 +568,19 @@ if (ORBITER_TEST_EXE)
 	add_test(NAME Scenario.WorldFixtureCopy COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/Worlds/Templates ${ORBITER_BINARY_ROOT_DIR}/TestWorlds)
 	set_tests_properties(Scenario.WorldFixtureClean PROPERTIES FIXTURES_SETUP WorldClean)
 	set_tests_properties(Scenario.WorldFixtureCopy PROPERTIES FIXTURES_SETUP WorldFixture FIXTURES_REQUIRED WorldClean)
-	foreach(w WTest:WorldSessionTest WSnap:WorldSnapshotTest WMiss:WorldMissingDefTest WNone:WorldNoShipLeft WExit:WorldExitTest)
+	add_test(NAME Scenario.WorldFixtureStack COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/Stacks/StackRocket
+		-DDST=${ORBITER_BINARY_ROOT_DIR}/TestWorlds/WStack/ShipDefs/StackRocket@00000000000000aa -P ${CMAKE_CURRENT_SOURCE_DIR}/Worlds/StackSnapshot.cmake)
+	set_tests_properties(Scenario.WorldFixtureStack PROPERTIES FIXTURES_SETUP WorldFixture FIXTURES_REQUIRED WorldClean)
+	foreach(w WTest:WorldSessionTest WSnap:WorldSnapshotTest WMiss:WorldMissingDefTest WNone:WorldNoShipLeft WExit:WorldExitTest WRoot:WorldRestartTest WStack:WorldStackTest)
 		string(REPLACE ":" ";" wp ${w})
 		list(GET wp 0 world)
 		list(GET wp 1 tname)
 		set(save start)
-		if(NOT world STREQUAL "WTest" AND NOT world STREQUAL "WExit")
+		if(NOT world STREQUAL "WTest" AND NOT world STREQUAL "WExit" AND NOT world STREQUAL "WStack")
 			set(save quick-0001)
+		endif()
+		if(world STREQUAL "WRoot")
+			set(save autosave-0001)
 		endif()
 		set(extra "--fixedstep=0.02")
 		if(world STREQUAL "WExit")
@@ -587,6 +593,12 @@ if (ORBITER_TEST_EXE)
 			ENVIRONMENT "ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0.01")
 	endforeach()
 	set_tests_properties(Scenario.WorldNoShipLeft PROPERTIES PASS_REGULAR_EXPRESSION "World: no ship left")
+	# a world's save that is gone (rotated away, deleted): no session, back to the launcher with why
+	add_test(NAME Scenario.WorldSaveGone
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/TestWorlds/WRoot/Saves/autosave-0099.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR})
+	set_tests_properties(Scenario.WorldSaveGone PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED WorldFixture
+		ENVIRONMENT "ORBITER_WORLDS_DIR=TestWorlds" PASS_REGULAR_EXPRESSION "World: this save is gone: autosave-0099")
 	set_tests_properties(Scenario.WorldExitTest PROPERTIES FIXTURES_SETUP WorldExit ENVIRONMENT "ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0")
 	add_test(NAME Scenario.WorldExitCheck COMMAND ${CMAKE_COMMAND} -DWORLD=${ORBITER_BINARY_ROOT_DIR}/TestWorlds/WExit -P ${CMAKE_CURRENT_SOURCE_DIR}/Worlds/ExitCheck.cmake)
 	set_tests_properties(Scenario.WorldExitCheck PROPERTIES FIXTURES_REQUIRED WorldExit)
@@ -1293,12 +1305,12 @@ if (ORBITER_TEST_EXE)
 		add_test(
 			NAME "Launchpad.Worlds"
 			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
-				-P ${CMAKE_CURRENT_SOURCE_DIR}/Launchpad/WorldsTest.cmake
+				"-DTEMPLATES=${CMAKE_CURRENT_SOURCE_DIR}/Worlds/Templates" -P ${CMAKE_CURRENT_SOURCE_DIR}/Launchpad/WorldsTest.cmake
 			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 		)
 		set_tests_properties(Launchpad.Worlds PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "WorldsTest: passed" FAIL_REGULAR_EXPRESSION "WorldsTest: failed"
-			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=6;ORBITER_WORLDS_DIR=TestWorlds2;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Launchpad/Worlds.input")
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=6;ORBITER_WORLDS_DIR=TestWorlds2;ORBITER_VESSEL_PATH=TestVessels;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Launchpad/Worlds.input")
 
 		# FSR 4 as the upscaler (the default: OVP/VulkanClient/Fsr4.h): a session runs and
 		# ends with it - or, where FSR 4 is not built in or the graphics card is

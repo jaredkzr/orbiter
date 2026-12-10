@@ -274,6 +274,7 @@ void VulkanClient::clbkSaveSettings ()
 void VulkanClient::clbkCloseSession (bool fastclose)
 {
 	CloseVideo (); // (the session's video ends with it)
+	ctx.RequestCapture (nullptr); // (a picture of the session asked for and not taken: not of what comes next)
 	GraphicsClient::clbkCloseSession (fastclose);
 	DeleteStreams (true);
 	if (testInput) testInput->SessionEnd ();
@@ -906,6 +907,7 @@ bool VulkanClient::clbkSaveFrameScaled (const char *fname, DWORD width, DWORD he
 		std::vector<uint8_t> pic = image::Scaled (rgb.data(), w, h, ow, oh);
 		bool ok = png ? image::WritePNG (path, ow, oh, pic.data()) : image::WriteJPG (path, ow, oh, pic.data(), q);
 		if (!ok) oapiWriteLogError ("VulkanClient: could not write %s", path.c_str());
+		else oapiWriteLogV ("VulkanClient: saved frame %s", path.c_str());
 	});
 	return true;
 }

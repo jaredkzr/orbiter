@@ -117,3 +117,46 @@ TEST_CASE ("SectionRoundTrip", "[shipdefs]")
 	std::stringstream none ("BEGIN_SHIPS\nEND_SHIPS\n");
 	CHECK_FALSE (ReadSection (none, out));
 }
+
+TEST_CASE ("StartSnapshots", "[shipdefs]")
+{
+	// a world's save 0: the Creator designs its ships use, snapshotted and
+	// listed; a stock class is not; a member class (Cls/S1) is part of its ship's
+	Temp t;
+	fs::path c = MakeClass (t);
+	Put (c / "S1" / "vessel.def", "{\"format\": 1, \"class\": \"Cls/S1\"}");
+	fs::path world = t.dir / "World";
+	fs::create_directories (world);
+	auto defPath = [&](const std::string &cls) -> std::string {
+		if (cls == "Cls") return (c / "vessel.def").string ();
+		if (cls == "Cls/S1") return (c / "S1" / "vessel.def").string ();
+		return std::string ();
+	};
+	std::string text =
+		"BEGIN_ENVIRONMENT\n  System Sol\nEND_ENVIRONMENT\n"
+		"BEGIN_SHIPS\nA:Cls\n  STATUS Landed Moon\nEND\nA-S1:Cls/S1\n  STATUS Landed Moon\nEND\nB:DeltaGlider\n  STATUS Landed Moon\nEND\nEND_SHIPS\n";
+	std::string out, err;
+	REQUIRE (AddSnapshots (world.string (), text, defPath, out, err));
+	std::stringstream ss (out);
+	std::vector<Entry> e;
+	REQUIRE (ReadSection (ss, e));
+	REQUIRE (e.size () == 1);
+	CHECK (e[0].cls == "Cls");
+	CHECK (fs::exists (fs::path (SnapshotDir (world.string (), "Cls", e[0].hash)) / "S1" / "vessel.def"));
+	CHECK (out.find ("BEGIN_SHIPDEFS") < out.find ("BEGIN_SHIPS"));
+	CHECK (out.find ("B:DeltaGlider") != std::string::npos);
+	CHECK_FALSE (fs::exists (world / "ShipDefs" / "Cls"));          // (no folder of the member's own)
+	// nothing to snapshot: the text as it was
+	std::string plain = "BEGIN_SHIPS\nB:DeltaGlider\nEND\nEND_SHIPS\n", out2;
+	REQUIRE (AddSnapshots (world.string (), plain, defPath, out2, err));
+	CHECK (out2 == plain);
+}
+
+TEST_CASE ("ClassRoot", "[shipdefs]")
+{
+	CHECK (ClassRoot ("Cls") == "Cls");
+	CHECK (ClassRoot ("Cls/S1") == "Cls");
+	CHECK (ClassRoot ("Cls/S1/Booster") == "Cls");
+	CHECK (MemberPath ("Cls/S1/Booster") == "S1/Booster");
+	CHECK (MemberPath ("Cls").empty ());
+}

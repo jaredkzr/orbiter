@@ -1087,6 +1087,13 @@ std::string DefPath (const char *classname)
 	{
 		std::string ov;
 		if (HasClassOverride (classname, &ov)) return ov; // [basebuilder] (a world's snapshot of the design)
+		// (a member class of a staged ship, "Cls/S1": in its ship's snapshot)
+		std::string cls (classname);
+		size_t sl = cls.find ('/');
+		if (sl != std::string::npos && HasClassOverride (cls.substr (0, sl), &ov)) {
+			std::string m = (std::filesystem::path (ov).parent_path () / cls.substr (sl + 1) / "vessel.def").generic_string ();
+			if (FileExists (m.c_str ())) return m;
+		}
 	}
 	char buf[512];
 	snprintf(buf, sizeof(buf), "Vessels/%s/vessel.def", classname);

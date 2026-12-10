@@ -5784,6 +5784,12 @@ OAPIFUNC const char *oapiWorldDir ();
 OAPIFUNC const char *oapiWorldSave (const char *kind);
 
 /**
+ * \brief [basebuilder] Why the last save into the world failed.
+ * \return the reason, or NULL (it did not fail, or not in a world)
+ */
+OAPIFUNC const char *oapiWorldSaveError ();
+
+/**
  * \brief [basebuilder] The ships left out of the world save loaded (their
  *   designs were missing from the world): their number, and each name.
  */

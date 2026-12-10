@@ -4,6 +4,8 @@
 #include "ShipDefs.h"
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <set>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -122,6 +124,59 @@ bool ReadSection (std::istream &is, std::vector<Entry> &entries)
 		if (!e.cls.empty () && !e.hash.empty ()) entries.push_back (e);
 	}
 	return found;
+}
+
+std::string ClassRoot (const std::string &cls)
+{
+	size_t s = cls.find ('/');
+	return s == std::string::npos ? cls : cls.substr (0, s);
+}
+
+std::string MemberPath (const std::string &cls)
+{
+	size_t s = cls.find ('/');
+	return s == std::string::npos ? std::string () : cls.substr (s + 1);
+}
+
+std::vector<std::string> ShipClasses (std::istream &is)
+{
+	std::vector<std::string> v;
+	std::string line;
+	bool in = false, block = false;
+	while (std::getline (is, line)) {
+		std::string t = Trim (line);
+		if (!in) { if (t == "BEGIN_SHIPS") in = true; continue; }
+		if (t == "END_SHIPS") break;
+		if (block) { if (t == "END") block = false; continue; }
+		if (t.empty ()) continue;
+		size_t c = t.find (':');
+		v.push_back (Trim (c == std::string::npos ? t : t.substr (c + 1)));
+		block = true;
+	}
+	return v;
+}
+
+bool AddSnapshots (const std::string &worldDir, const std::string &text,
+	const std::function<std::string (const std::string &)> &defPath, std::string &out, std::string &err)
+{
+	std::istringstream is (text);
+	std::set<std::string> roots;
+	for (const std::string &c : ShipClasses (is)) roots.insert (ClassRoot (c));
+	std::vector<Entry> entries;
+	for (const std::string &cls : roots) {
+		std::string def = defPath (cls);
+		if (def.empty ()) continue; // (a stock class)
+		std::string hash;
+		if (!Snapshot (worldDir, cls, fs::path (def).parent_path ().string (), hash, err)) return false;
+		entries.push_back ({ cls, hash });
+	}
+	if (entries.empty ()) { out = text; return true; }
+	std::ostringstream sec;
+	WriteSection (sec, entries);
+	size_t at = text.find ("BEGIN_SHIPS");
+	if (at == std::string::npos) at = text.size ();
+	out = text.substr (0, at) + sec.str () + "\n" + text.substr (at);
+	return true;
 }
 
 } // namespace shipdefs

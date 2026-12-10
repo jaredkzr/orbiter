@@ -21,6 +21,7 @@
 #ifndef __SHIPDEFS_H
 #define __SHIPDEFS_H
 
+#include <functional>
 #include <iosfwd>
 #include <string>
 #include <vector>
@@ -38,12 +39,27 @@ bool Snapshot (const std::string &worldDir, const std::string &cls, const std::s
 /// <worldDir>/ShipDefs/<cls>@<hash>
 std::string SnapshotDir (const std::string &worldDir, const std::string &cls, const std::string &hash);
 
+/// A member class of a staged ship ("Cls/S1": Vessels/Cls/S1/vessel.def) is
+/// part of its ship's design: its root class, and its path in the design
+std::string ClassRoot (const std::string &cls);  // "Cls/S1" -> "Cls"
+std::string MemberPath (const std::string &cls); // "Cls/S1" -> "S1" ("" for a root class)
+
+/// The class of each ship in a scenario's BEGIN_SHIPS ("name:class"; a ship without one is its own)
+std::vector<std::string> ShipClasses (std::istream &is);
+
 struct Entry { std::string cls, hash; };
 
 /// The section (nothing when the list is empty)
 void WriteSection (std::ostream &os, const std::vector<Entry> &entries);
 /// False: the stream has no section
 bool ReadSection (std::istream &is, std::vector<Entry> &entries);
+
+/// A world's save 0 (made from a scenario or a fresh start): each design its
+/// ships use (defPath: a class's vessel.def, "" for a stock class)
+/// snapshotted into the world and listed in a BEGIN_SHIPDEFS put before
+/// BEGIN_SHIPS; out: the text (as it was when there is none). False: err
+bool AddSnapshots (const std::string &worldDir, const std::string &text,
+	const std::function<std::string (const std::string &)> &defPath, std::string &out, std::string &err);
 
 } // namespace shipdefs
 

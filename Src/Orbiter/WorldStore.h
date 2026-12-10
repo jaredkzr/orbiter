@@ -66,8 +66,10 @@ std::vector<SaveInfo> Saves (const std::string &worldDir);
 /// The path for the next save of a kind: Saves/<kind>-NNNN.scn, one past the highest present
 std::string NextSavePath (const std::string &worldDir, const std::string &kind);
 
-/// Remove all but the newest `keep` autosaves (and their thumbnails); returns the number removed
-int RotateAutosaves (const std::string &worldDir, int keep = 5);
+/// Remove all but the newest `keep` autosaves (and their thumbnails); returns
+/// the number removed. protect: a save kept whatever its age (the one the
+/// session was loaded from: Restart goes back to it)
+int RotateAutosaves (const std::string &worldDir, int keep = 5, const std::string &protect = std::string ());
 
 /// The world a save belongs to ("" none)
 std::string WorldOfSave (const std::string &scnPath);

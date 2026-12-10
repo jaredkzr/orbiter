@@ -37,7 +37,7 @@ public:
 	Action Draw (bool backdrop = false);
 
 	/// The selected scenario (path relative to the scenario directory, without extension)
-	const std::string &Scenario () const { return selScenario; }
+	const std::string &Scenario () const { return launchScenario; } // (the one launched: a world's save, or the selected scenario)
 
 	/// The scenario file the builder asked to see behind the launchpad (absolute path)
 	const std::string &PreviewScenario () const { return previewScenario; }
@@ -114,6 +114,8 @@ private:
 	bool scanned = false;
 	Page page = SCENARIOS;
 	std::string selScenario;   // selected scenario
+	std::string launchScenario; // the one launched (a world's save is not the browser's selection: [basebuilder])
+	std::string worldLaunch;   // [basebuilder] a world's save to launch (this frame)
 	std::string selPath;       // selected tree entry (scenario or directory)
 	bool selDirectory = false;
 	int selCount = 0;          // scenarios in the selected directory

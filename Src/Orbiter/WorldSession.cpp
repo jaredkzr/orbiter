@@ -18,32 +18,6 @@ extern Orbiter *g_pOrbiter;
 
 namespace {
 
-std::string Trim (const std::string &s)
-{
-	size_t a = s.find_first_not_of (" \t\r\n");
-	if (a == std::string::npos) return std::string ();
-	return s.substr (a, s.find_last_not_of (" \t\r\n") - a + 1);
-}
-
-/// The classes of the save's ships, one per ship ("name:class"; a ship without a class is its own)
-std::vector<std::string> ShipClasses (std::istream &is)
-{
-	std::vector<std::string> v;
-	std::string line;
-	bool in = false, block = false;
-	while (std::getline (is, line)) {
-		std::string t = Trim (line);
-		if (!in) { if (t == "BEGIN_SHIPS") in = true; continue; }
-		if (t == "END_SHIPS") break;
-		if (block) { if (t == "END") block = false; continue; }
-		if (t.empty ()) continue;
-		size_t c = t.find (':');
-		v.push_back (Trim (c == std::string::npos ? t : t.substr (c + 1)));
-		block = true;
-	}
-	return v;
-}
-
 /// a path relative to the Orbiter folder where it can be (meshes beside a
 /// definition are named relative to Meshes/)
 std::string Relative (const std::string &p)
@@ -88,8 +62,8 @@ bool WorldSession::Begin (const std::string &scnPath, std::string &err)
 	if (!skippedClasses.empty ()) {
 		ifs.clear ();
 		ifs.seekg (0);
-		std::vector<std::string> cls = ShipClasses (ifs);
-		bool left = std::any_of (cls.begin (), cls.end (), [this](const std::string &c) { return !skippedClasses.count (c); });
+		std::vector<std::string> cls = shipdefs::ShipClasses (ifs);
+		bool left = std::any_of (cls.begin (), cls.end (), [this](const std::string &c) { return !skippedClasses.count (shipdefs::ClassRoot (c)); });
 		if (!left) {
 			std::string list;
 			for (const std::string &c : skippedClasses) list += (list.empty () ? "" : ", ") + c;
@@ -103,6 +77,8 @@ bool WorldSession::Begin (const std::string &scnPath, std::string &err)
 
 void WorldSession::End ()
 {
+	saveError.clear ();
+	autosaveFailing = false;
 	if (!dir.empty () || !hashes.empty ()) generic_vessel::ClearClassOverrides ();
 	dir.clear ();
 	name.clear ();
@@ -126,7 +102,9 @@ void WorldSession::WriteSections (std::ostream &os, const std::vector<std::strin
 {
 	if (!Active () || saving.empty ()) return;
 	worlds::WriteWorldSection (os, name, saving, std::time (nullptr));
-	std::set<std::string> uniq (classes.begin (), classes.end ());
+	// (a staged ship's stages, "Cls/S1", are part of its design: Cls is kept)
+	std::set<std::string> uniq;
+	for (const std::string &c : classes) uniq.insert (shipdefs::ClassRoot (c));
 	std::vector<shipdefs::Entry> defs;
 	for (const std::string &cls : uniq) {
 		auto it = hashes.find (cls);

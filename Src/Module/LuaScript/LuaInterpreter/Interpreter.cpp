@@ -964,6 +964,7 @@ void Interpreter::LoadAPI ()
 		{"world_dir", oapi_world_dir}, // [basebuilder]
 		{"world_save", oapi_world_save}, // [basebuilder]
 		{"world_skipped", oapi_world_skipped}, // [basebuilder]
+		{"world_save_error", oapi_world_save_error}, // [basebuilder]
 		{"create_annotation", oapiCreateAnnotation},
 		{"del_annotation", oapiDelAnnotation},
 		{"get_annotations", oapiGetAnnotations},
@@ -3380,6 +3381,18 @@ int Interpreter::oapi_world_save (lua_State *L)
 	ASSERT_SYNTAX(lua_isstring (L,1), "Argument 1: string expected");
 	const char *p = ::oapiWorldSave (lua_tostring (L,1));
 	if (p) lua_pushstring (L, p); else lua_pushnil (L);
+	return 1;
+}
+
+/***
+[basebuilder] Why the last save into the world failed.
+@function world_save_error
+@treturn string the reason, or nil (it did not fail)
+*/
+int Interpreter::oapi_world_save_error (lua_State *L)
+{
+	const char *e = ::oapiWorldSaveError ();
+	if (e) lua_pushstring (L, e); else lua_pushnil (L);
 	return 1;
 }
 

@@ -2488,6 +2488,12 @@ DLLEXPORT const char *oapiWorldSave (const char *kind) // [basebuilder]
 	return path.empty () ? NULL : path.c_str ();
 }
 
+DLLEXPORT const char *oapiWorldSaveError () // [basebuilder]
+{
+	const std::string &e = g_pOrbiter->World ().SaveError ();
+	return e.empty () ? NULL : e.c_str ();
+}
+
 DLLEXPORT int oapiWorldSkippedCount () // [basebuilder]
 {
 	return (int)g_pOrbiter->World ().Skipped ().size ();

@@ -57,6 +57,13 @@ public:
 	/// (a save into the world was made: the interval starts again)
 	void Saved ();
 
+	/// The last save into the world failed: why ("" it did not)
+	const std::string &SaveError () const { return saveError; }
+	void SetSaveError (const std::string &e) { saveError = e; }
+	/// A timed autosave was made (ok) or failed: true if the player is to be
+	/// told (the first failure of a run of them)
+	bool AutosaveResult (bool ok) { bool tell = !ok && !autosaveFailing; autosaveFailing = !ok; return tell; }
+
 private:
 	std::string dir, name, saving;
 	std::map<std::string, std::string> hashes; // class -> the snapshot in use
@@ -64,6 +71,8 @@ private:
 	std::vector<std::string> skipped;
 	std::chrono::steady_clock::time_point lastSave;
 	double intervalMin = 5.0;
+	std::string saveError;
+	bool autosaveFailing = false;
 };
 
 #endif // !__WORLDSESSION_H

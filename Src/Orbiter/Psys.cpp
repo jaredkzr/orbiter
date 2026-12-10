@@ -13,6 +13,7 @@
 #include <filesystem>
 
 #include "Config.h"
+#include "ShipDefs.h" // [basebuilder]
 #include "Psys.h"
 #include "BlackHole.h"
 #include "Debris.h"
@@ -92,7 +93,7 @@ void PlanetarySystem::InitState (const char *fname, const std::set<std::string> 
 			for (pd = pc; *pd != '\0' && *pd != ':'; pd++);
 			if (*pd) *pd++ = '\0';
 			else pd = 0;
-			if (skipClasses && skipClasses->count (trim_string (pd ? pd : pc))) { // [basebuilder] (a world's missing design: the block read past)
+			if (skipClasses && skipClasses->count (shipdefs::ClassRoot (trim_string (pd ? pd : pc)))) { // [basebuilder] (a world's missing design: the block read past)
 				if (skipped) skipped->push_back (pc);
 				while (ifs.getline (cbuf, 256) && _stricmp (trim_string (cbuf), "END"));
 				continue;

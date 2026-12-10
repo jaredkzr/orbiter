@@ -184,3 +184,22 @@ TEST_CASE ("WorldSectionRoundTrip", "[worlds]")
 	std::stringstream none ("BEGIN_SHIPS\nEND_SHIPS\n");
 	CHECK_FALSE (ReadWorldSection (none, name, kind, when));
 }
+
+TEST_CASE ("RotationKeepsProtected", "[worlds]")
+{
+	// (the save the session was loaded from stays: Restart goes back to it)
+	TempRoot r;
+	WorldInfo w = Make (r, "Alpha");
+	fs::path s = fs::path (w.dir) / "Saves";
+	for (int i = 1; i <= 7; i++) {
+		char n[32];
+		snprintf (n, sizeof (n), "autosave-%04d.scn", i);
+		Touch (s / n);
+	}
+	// (kept besides the newest five)
+	CHECK (RotateAutosaves (w.dir, 5, (s / "autosave-0001.scn").string ()) == 1);
+	CHECK (fs::exists (s / "autosave-0001.scn"));
+	CHECK_FALSE (fs::exists (s / "autosave-0002.scn"));
+	CHECK (fs::exists (s / "autosave-0003.scn"));
+	CHECK (fs::exists (s / "autosave-0007.scn"));
+}

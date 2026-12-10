@@ -5,6 +5,8 @@
 #include "ScenarioBuilder.h"
 #include "Orbiter.h"
 #include "Config.h"
+#include "ShipDefs.h"
+#include "GenericVessel.h"
 #include "GraphicsAPI.h"
 #include "UiTheme.h"
 #include "UiAnchor.h"
@@ -19,6 +21,13 @@
 #include <sstream>
 
 namespace fs = std::filesystem;
+
+/// a world's folder name: what the page keys it by (two folders may carry one Name, a copy made by hand)
+static std::string Folder (const worlds::WorldInfo &w)
+{
+	return fs::path (w.dir).filename ().string ();
+}
+
 
 namespace {
 
@@ -85,7 +94,7 @@ void WorldsPage::Scan ()
 {
 	list = worlds::List (root);
 	if (!sel.empty () && !Selected ()) sel.clear ();
-	if (sel.empty () && !list.empty ()) sel = list[0].name;
+	if (sel.empty () && !list.empty ()) sel = Folder (list[0]);
 	saves.clear ();
 	if (const worlds::WorldInfo *w = Selected ()) saves = worlds::Saves (w->dir);
 	if (!selSave.empty () && std::none_of (saves.begin (), saves.end (), [this](const worlds::SaveInfo &s) { return s.stem == selSave; }))
@@ -113,9 +122,30 @@ void WorldsPage::ScanScenarios ()
 	scenariosScanned = true;
 }
 
+/// a new world's save 0 keeps the designs of its Creator ships (a copy of
+/// each in the world, listed in the save) - as every save of a world does;
+/// the world is removed again if they cannot be kept
+static bool KeepDesigns (const worlds::WorldInfo &w, const std::string &text, std::string &err)
+{
+	std::string out;
+	auto defPath = [](const std::string &cls) { return generic_vessel::DefPath (cls.c_str ()); };
+	bool ok = shipdefs::AddSnapshots (w.dir, text, defPath, out, err);
+	if (ok && out != text) {
+		std::ofstream s (fs::path (w.dir) / "Saves" / "start.scn", std::ios::binary | std::ios::trunc);
+		s << out;
+		if (!s) ok = false, err = "Cannot write the world's start.";
+	}
+	if (!ok) {
+		std::error_code ec;
+		fs::remove_all (w.dir, ec);
+		err = "Cannot keep the ships' designs: " + err;
+	}
+	return ok;
+}
+
 const worlds::WorldInfo *WorldsPage::Selected () const
 {
-	for (const worlds::WorldInfo &w : list) if (w.name == sel) return &w;
+	for (const worlds::WorldInfo &w : list) if (Folder (w) == sel) return &w;
 	return nullptr;
 }
 
@@ -163,13 +193,14 @@ void WorldsPage::DrawList (Result &res)
 	if (list.empty ()) ui::TextDim ("No worlds yet. A world is a game that goes on: its ships, bases and time are saved together.");
 	for (const worlds::WorldInfo &wi : list) {
 		bool activated = false;
-		if (ui::ListRow (("##w" + wi.name).c_str (), ICON_LC_GLOBE, wi.name.c_str (), wi.lastPlayed.c_str (), wi.name == sel && !creating, &activated)) {
-			if (sel != wi.name) selSave.clear ();
-			sel = wi.name;
+		const std::string folder = Folder (wi);
+		if (ui::ListRow (("##w" + folder).c_str (), ICON_LC_GLOBE, wi.name.c_str (), wi.lastPlayed.c_str (), folder == sel && !creating, &activated)) {
+			if (sel != folder) selSave.clear ();
+			sel = folder;
 			creating = false;
 			scanned = false;
 		}
-		uianchor::SetItem (("worlds.item." + wi.name).c_str ());
+		uianchor::SetItem (("worlds.item." + folder).c_str ());
 		if (activated && !saves.empty ()) {
 			launch = fs::absolute (saves[0].path).string ();
 			res = LAUNCH;
@@ -352,9 +383,10 @@ void WorldsPage::DrawNew (Result &res)
 			text = builder->Text (), start = "fresh";
 		}
 		worlds::WorldInfo made;
-		if (newError.empty () && worlds::Create (root, newName, start, text, made, newError)) {
+		if (newError.empty () && worlds::Create (root, newName, start, text, made, newError)
+			&& KeepDesigns (made, text, newError)) {
 			creating = false;
-			sel = made.name;
+			sel = Folder (made);
 			selSave.clear ();
 			scanned = false;
 			launch = fs::absolute (fs::path (made.dir) / "Saves" / "start.scn").string ();
@@ -379,7 +411,7 @@ void WorldsPage::DrawRename ()
 	ImGui::PopStyleVar (2);
 	ImGui::PopStyleColor ();
 	ui::PushFont (f.strong, ui::SIZE_TITLE);
-	ImGui::Text ("Rename %s", sel.c_str ());
+	ImGui::Text ("Rename %s", Selected () ? Selected ()->name.c_str () : sel.c_str ());
 	ui::PopFont ();
 	FieldLabel ("New name");
 	ImGui::SetNextItemWidth (-FLT_MIN);
@@ -420,7 +452,7 @@ void WorldsPage::DrawDelete ()
 	ImGui::PopStyleVar (2);
 	ImGui::PopStyleColor ();
 	ui::PushFont (f.strong, ui::SIZE_TITLE);
-	ImGui::Text ("Delete %s?", sel.c_str ());
+	ImGui::Text ("Delete %s?", Selected () ? Selected ()->name.c_str () : sel.c_str ());
 	ui::PopFont ();
 	ImGui::TextWrapped ("All of its saves, its bases and its copies of ship designs are deleted. This cannot be undone.");
 	Warning (deleteError, "worlds.delete.error");

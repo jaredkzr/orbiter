@@ -22,8 +22,13 @@ T.run(function()
 	-- a save that cannot be written
 	local moved = os.rename(dir .. "/Saves", dir .. "/Saves.away")
 	local bad = oapi.world_save("quick")
+	-- (the timed autosaves fail too, and say why: the player is told)
+	local tw = os.time()
+	while os.time() - tw < 2 do proc.wait_frames(1) end
+	local why = oapi.world_save_error()
 	os.rename(dir .. "/Saves.away", dir .. "/Saves")
 	T.check("SaveFailsCleanly", moved and bad == nil, "no save without the Saves folder (" .. tostring(bad) .. ")")
+	T.check("SaveErrorSaid", why ~= nil and why:find("cannot save") ~= nil, "why: " .. tostring(why))
 
 	-- autosaves every 0.01 min (ORBITER_WORLD_AUTOSAVE_MIN): the newest 5 kept
 	local t0 = os.time()
@@ -33,4 +38,5 @@ T.run(function()
 	T.check("StartKept", C.exists(dir .. "/Saves/start.scn") and C.exists(dir .. "/Saves/quick-0001.scn"), "start and quicksave kept")
 	local auto = C.read(string.format("%s/Saves/autosave-%04d.scn", dir, a[#a] or 0)) or ""
 	T.check("AutosaveKind", auto:find("KIND autosave") ~= nil, "autosave marked")
+	T.check("SaveErrorCleared", oapi.world_save_error() == nil, "saving again clears it: " .. tostring(oapi.world_save_error()))
 end)
