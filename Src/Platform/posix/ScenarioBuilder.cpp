@@ -816,6 +816,74 @@ void ScenarioBuilder::DrawGeneral (float w)
 	ui::Segmented ("##camera", cams, 2, &camera);
 }
 
+void ScenarioBuilder::DrawWorldStart (float w)
+{
+	// (one ship, on a base, in focus, seen from outside)
+	if (ships.size () > 1) ships.resize (1);
+	if (ships.empty ()) ships.push_back (Ship ());
+	focus = sel = 0;
+	camera = 1;
+	Ship &s = ships[0];
+	s.where = AT_BASE;
+	float lw = ui::Px (150);
+	Label ("System", lw);
+	if (Choice ("##wsystem", &sysSel, systems, "(no planetary systems found)") && sysSel < (int)systems.size()) {
+		snprintf (system, sizeof(system), "%s", systems[sysSel].c_str());
+		ReadSystem ();
+		s.body = 0, s.base = s.site = 0;
+		for (int i = 0; i < (int)bodies.size(); i++) if (!bodies[i].star) { s.body = i; break; }
+	}
+	uianchor::SetItem ("worlds.fresh.system");
+	Label ("Date (UTC)", lw);
+	{
+		float avail = ImGui::GetContentRegionAvail().x, gap = ImGui::GetStyle().ItemSpacing.x;
+		float fw = (avail - 4 * gap) / 6.0f;
+		static const char *ids[5] = { "##wy", "##wmo", "##wd", "##wh", "##wmi" };
+		static const int lo[5] = { 1900, 1, 1, 0, 0 }, hi[5] = { 2200, 12, 31, 23, 59 };
+		for (int i = 0; i < 5; i++) {
+			if (i) ImGui::SameLine (0, gap);
+			ImGui::SetNextItemWidth (i == 0 ? 2 * fw : fw);
+			ImGui::InputInt (ids[i], &date[i], 0, 0);
+			date[i] = std::clamp (date[i], lo[i], hi[i]);
+		}
+	}
+	Label ("First ship's name", lw);
+	ImGui::InputText ("##wsname", s.name, sizeof(s.name), ImGuiInputTextFlags_CharsNoBlank);
+	Label ("Class", lw);
+	Choice ("##wclass", &s.cls, classLabels, "(no vessel classes found)");
+	uianchor::SetItem ("worlds.fresh.class");
+	std::vector<std::string> bn;
+	for (const Body &b : bodies) bn.push_back (b.name);
+	Label ("Body", lw);
+	if (Choice ("##wbody", &s.body, bn, "(no bodies found)")) s.base = s.site = 0;
+	uianchor::SetItem ("worlds.fresh.body");
+	if (s.body >= (int)bodies.size()) return;
+	Body &b = bodies[s.body];
+	ReadBases (b);
+	std::vector<std::string> names;
+	for (const BaseRec &r : b.bases) names.push_back (r.name);
+	Label ("Starting base", lw);
+	if (Choice ("##wbase", &s.base, names, "(this body has no bases)")) s.site = 0;
+	uianchor::SetItem ("worlds.fresh.base");
+	if (s.base < (int)b.bases.size()) {
+		std::vector<std::string> sites = Sites (b.bases[s.base]);
+		Label ("Pad or runway", lw);
+		Choice ("##wsite", &s.site, sites, "(none: at the base's centre)");
+		uianchor::SetItem ("worlds.fresh.site");
+	}
+}
+
+bool ScenarioBuilder::WorldStartValid (std::string &err) const
+{
+	if (ships.empty () || classes.empty ()) { err = "No vessel classes were found."; return false; }
+	const Ship &s = ships[0];
+	std::string n = s.name;
+	if (Trim (n).empty () || n.find_first_of (" \t:") != std::string::npos) { err = "The ship's name may not be empty or hold spaces or colons."; return false; }
+	if (s.body >= (int)bodies.size () || s.base >= (int)bodies[s.body].bases.size ()) { err = "Choose a body with a base to start at."; return false; }
+	if (ShipText (s).empty ()) { err = "The ship has no place to start."; return false; }
+	return true;
+}
+
 void ScenarioBuilder::DrawShips (float w)
 {
 	ImGui::Dummy (ImVec2(0, ui::Px (8)));

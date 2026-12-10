@@ -1288,6 +1288,18 @@ if (ORBITER_TEST_EXE)
 			PASS_REGULAR_EXPRESSION "Scenario builder: check passed"
 			FAIL_REGULAR_EXPRESSION "Scenario builder: check failed")
 
+		# [basebuilder] the launchpad's Worlds page (Src/Platform/posix/WorldsPage.h): new worlds from
+		# a scenario and from a fresh start, flown, a quicksave, rename (and a refused name), delete
+		add_test(
+			NAME "Launchpad.Worlds"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Launchpad/WorldsTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Launchpad.Worlds PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "WorldsTest: passed" FAIL_REGULAR_EXPRESSION "WorldsTest: failed"
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=6;ORBITER_WORLDS_DIR=TestWorlds2;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Launchpad/Worlds.input")
+
 		# FSR 4 as the upscaler (the default: OVP/VulkanClient/Fsr4.h): a session runs and
 		# ends with it - or, where FSR 4 is not built in or the graphics card is
 		# given none, with FSR 3 in its place (the test says which)

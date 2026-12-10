@@ -222,6 +222,7 @@ set(headless_src
 	${PLATFORM_DIR}/posix/OrbiterPosix.cpp
 	${PLATFORM_DIR}/posix/PosixPlatform.cpp
 	${PLATFORM_DIR}/posix/ScenarioBuilder.cpp
+	${PLATFORM_DIR}/posix/WorldsPage.cpp
 )
 
 # [creator] Creator mode (the vessel editor, Creator/; its launchpad page): a list of its own, for merging

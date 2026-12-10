@@ -10,7 +10,9 @@
 #include "UiTheme.h"
 #include "IconsLucide.h"
 #include "ScenarioBuilder.h"
-#include "CreatorPage.h" // [creator]
+#include "CreatorPage.h"
+#include "WorldsPage.h" // [basebuilder]
+#include "WorldStore.h" // [creator]
 #include "UiAnchor.h"
 #include <algorithm>
 #include <cmath>
@@ -229,6 +231,7 @@ PosixLaunchpad::~PosixLaunchpad ()
 void PosixLaunchpad::ReleaseResources ()
 {
 	if (creator) creator->ReleaseResources (); // [creator]
+	if (worldsPage) worldsPage->ReleaseResources (); // [basebuilder]
 	if (image) {
 		if (auto *gc = orbiter->GetGraphicsClient()) gc->clbkReleaseSurface (image);
 		image = NULL;
@@ -240,6 +243,7 @@ void PosixLaunchpad::ReleaseResources ()
 void PosixLaunchpad::Refresh ()
 {
 	if (creator) creator->Refresh (); // [creator]
+	if (worldsPage) worldsPage->Refresh (); // [basebuilder]
 	frame = 0;
 	scanned = false;
 	modulesScanned = false;
@@ -279,6 +283,7 @@ void PosixLaunchpad::SaveState () const
 
 void PosixLaunchpad::AddRecent (const std::string &path)
 {
+	if (!path.empty () && path[0] == '/') return; // [basebuilder] (a world's save: the Worlds page lists those)
 	recent.erase (std::remove (recent.begin(), recent.end(), path), recent.end());
 	recent.insert (recent.begin(), path);
 	if (recent.size() > RECENT_MAX) recent.resize (RECENT_MAX);
@@ -616,6 +621,14 @@ PosixLaunchpad::Action PosixLaunchpad::Draw (bool backdrop)
 		}
 		break;
 	}
+	case WORLDS: { // [basebuilder]
+		if (!worldsPage) worldsPage = std::make_unique<WorldsPage> (orbiter);
+		if (worldsPage->Draw (x, top, w, h) == WorldsPage::LAUNCH) {
+			selScenario = worldsPage->Launch ();
+			action = LAUNCH;
+		}
+		break;
+	}
 	case CREATOR: { // [creator]
 		if (!creator) creator = std::make_unique<CreatorPage> (orbiter);
 		CreatorPage::Result r = creator->Draw (x, top, w, h);
@@ -684,8 +697,8 @@ void PosixLaunchpad::DrawHeader (float x, float y, float w)
 
 	// pages, right-aligned, and the power button
 	// (in the header's order: the builder beside the scenarios)
-	static const char *names[NPAGE] = { "Scenarios", "Build", "Create", "Settings", "Add-ons", "About" }; // [creator] Create
-	static const Page pages[NPAGE] = { SCENARIOS, BUILDER, CREATOR, SETTINGS, ADDONS, ABOUT };
+	static const char *names[NPAGE] = { "Worlds", "Scenarios", "Build", "Create", "Settings", "Add-ons", "About" }; // [creator] Create; [basebuilder] Worlds
+	static const Page pages[NPAGE] = { WORLDS, SCENARIOS, BUILDER, CREATOR, SETTINGS, ADDONS, ABOUT };
 	float gap = ui::Px (30);
 	ui::PushFont (f.medium, ui::SIZE_LARGE);
 	float tw = 0;
@@ -983,6 +996,11 @@ void PosixLaunchpad::DrawLoading ()
 	const ui::Fonts &f = ui::GetFonts();
 	float m = ui::Px (56);
 	std::string title = selScenario.substr (selScenario.find_last_of ('/') + 1);
+	{ // [basebuilder] (a world's save: the world's name)
+		std::string wd = worlds::WorldOfSave (selScenario);
+		worlds::WorldInfo wi;
+		if (!wd.empty () && worlds::Read (wd, wi)) title = wi.name;
+	}
 	if (!desc.empty() && desc[0].type == TextBlock::HEADING) title = desc[0].text;
 	ui::PushFont (f.medium, ui::SIZE_SMALL);
 	float sh = ImGui::GetFontSize ();

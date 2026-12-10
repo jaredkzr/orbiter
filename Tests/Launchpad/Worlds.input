@@ -1,0 +1,98 @@
+# [basebuilder] The launchpad's Worlds page (Src/Platform/posix/WorldsPage.h):
+# a world made from a scenario and flown (Continue), a quicksave into it,
+# back on the page with the save listed; renamed (a name another world has,
+# in another case, refused); a fresh start made and flown; the first world
+# deleted after confirming. Worlds go to TestWorlds2 (ORBITER_WORLDS_DIR).
+
+timeout 240
+waitfor @worlds.new
+lua check ("empty", oapi.world_dir () == "", "the backdrop is no world")
+
+# a world from a scenario
+click @worlds.new
+waitfor @worlds.new.name
+click @worlds.new.name
+text Input World
+click @worlds.new.filter
+text Delta-glider/Brighton
+wait 5
+waitfor "@worlds.scn.Delta-glider/Brighton Beach"
+click "@worlds.scn.Delta-glider/Brighton Beach"
+wait 3
+click @worlds.new.create
+wait 90
+lua check ("in world", oapi.world_dir ():find ("TestWorlds2/Input World$") ~= nil, oapi.world_dir ())
+lua check ("start save", io.open ("TestWorlds2/Input World/Saves/start.scn", "r") ~= nil, "no start.scn")
+# the quicksave key: into the world
+click 400,400
+keydown Left Ctrl
+key S
+keyup Left Ctrl
+wait 10
+lua check ("quicksave", io.open ("TestWorlds2/Input World/Saves/quick-0001.scn", "r") ~= nil, "no quick-0001")
+key Escape
+waitfor "@ui:Quit to launchpad"
+click "@ui:Quit to launchpad"
+
+# back on the page: the exit save and the quicksave listed
+waitfor "@worlds.item.Input World"
+wait 10
+waitfor @worlds.save.quick-0001
+lua check ("exit save", io.open ("TestWorlds2/Input World/Saves/autosave-0001.scn", "r") ~= nil, "no exit autosave")
+
+# a fresh start (the builder's first ship and base)
+click @worlds.new
+waitfor @worlds.new.name
+click @worlds.new.name
+text Fresh
+click @worlds.new.fresh
+wait 5
+waitfor @worlds.fresh.base
+click @worlds.new.create
+wait 90
+lua check ("fresh world", oapi.world_dir ():find ("TestWorlds2/Fresh$") ~= nil, oapi.world_dir ())
+lua local v = vessel.get_focusinterface (); check ("fresh landed", v ~= nil and v:get_flightstatus () % 2 == 1, "the first ship is not landed")
+click 400,400
+key Escape
+waitfor "@ui:Quit to launchpad"
+click "@ui:Quit to launchpad"
+waitfor @worlds.item.Fresh
+wait 10
+
+# rename the first world; then try the second with the first's new name in another case
+click "@worlds.item.Input World"
+wait 3
+click @worlds.rename
+waitfor @worlds.rename.name
+click @worlds.rename.name
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Renamed World
+click @worlds.rename.ok
+waitfor "@worlds.item.Renamed World"
+lua local f = io.open ("TestWorlds2/Renamed World/world.cfg", "r"); local t = f and f:read ("*a") or ""; if f then f:close () end; check ("renamed", t:find ("Name = Renamed World") ~= nil, t)
+click @worlds.item.Fresh
+wait 3
+click @worlds.rename
+waitfor @worlds.rename.name
+click @worlds.rename.name
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text renamed world
+click @worlds.rename.ok
+waitfor @worlds.rename.error
+lua check ("rename refused", io.open ("TestWorlds2/Fresh/world.cfg", "r") ~= nil, "Fresh was renamed")
+key Escape
+wait 5
+
+# delete the first world (asked first)
+click "@worlds.item.Renamed World"
+wait 3
+click @worlds.delete
+waitfor @worlds.delete.confirm
+click @worlds.delete.confirm
+wait 10
+lua check ("deleted", io.open ("TestWorlds2/Renamed World/world.cfg", "r") == nil, "still there")
+exit

@@ -50,6 +50,12 @@ public:
 
 	/// The scenario as text (preview: without a description, time stopped from running away: as it is)
 	std::string Text () const;
+	/// [basebuilder] A world's fresh start (the launchpad's Worlds page): the
+	/// system, the date and one ship on a base's pad or runway - its class,
+	/// body, base and site - drawn in the width given; Text() is its scenario
+	void DrawWorldStart (float w);
+	/// (false: err says why the fresh start cannot be made)
+	bool WorldStartValid (std::string &err) const;
 	/// Write it to Scenarios/Custom/<name>.scn (false: err says why not)
 	bool Save (std::string &err);
 
