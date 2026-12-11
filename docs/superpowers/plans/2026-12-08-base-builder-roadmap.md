@@ -11,7 +11,7 @@ milestone leaves working, tested software.
 |---|---|---|---|---|
 | M1 | Save-carried bases — **landed 2026-12-09** (b14f5d0..e1bd197, branch base-builder/m1) | 1 (BEGIN_BASES), 3 (text form) | A base made from text; `BEGIN_BASES` NEW/EDIT/REMOVE applied in each Planet constructor before `Planet::Setup` (so levelling, decks and dry land come from the final list) and written on save; damaged sections kept; VK lights and runway lights from the base's own text. Round-trip tested; full serial ctest 342/342. | — |
 | M2 | Worlds — **landed 2026-12-10** (d2ca8d2..HEAD, branch base-builder/m2; final review fixes included) | 1, 2, 5 (ship snapshots) | `Worlds/<name>/` folders, `BEGIN_WORLD`, autosave rotation, quicksave into the world, `BEGIN_SHIPDEFS` + `ShipDefs/` snapshots, launcher Worlds tab (Continue / Load / New from scenario / Fresh start with a first ship / Rename / Delete). | M1 |
-| M3 | Live base edits | 3 | `BaseEdit` API: create / delete / add, move, remove object at runtime; per-base rebuild of levelling (TerrainDetail flats, tile invalidation), collision hulls (content-hash cache), pads and runways, nav; VK client rebuilds the changed base. Lua bindings for tests. Parked-ship refusal rules. | M1 |
+| M3 | Live base edits — **landed 2026-12-10** (d3e2068..HEAD, branch base-builder/m3 from m2) | 3 | `BaseEdit` API: create / delete / add, move, remove object at runtime; per-base rebuild of levelling (TerrainDetail flats, tile invalidation), collision hulls (content-hash cache), pads and runways, nav; VK client rebuilds the changed base. Lua bindings for tests. Parked-ship refusal rules. | M1 |
 | M4 | Piece catalogue + Earth clearing | 4 (catalogue), 9, 7 (body variants) | `Config/BaseKit/Catalogue.cfg` generated from `footprints.json` / `kit_lights.json`; closest-match body variants; city and scatter runtime clearing + `BEGIN_CLEARED`. | M3 |
 | M5 | Builder mode UI | 4 | Site picker on map/globe, placement camera, catalogue panel, ghost preview with rule colours, Creator gizmo move/rotate, delete, undo/redo, stock base copy-on-edit + Reset to stock. | M3, M4 |
 | M6 | Launch dialog + orbit spawn | 5 | Spawn stock/Creator ships on pads and runway thresholds (size and occupancy checks), orbit spawn (body, altitude or Ap/Pe, inclination, LAN), last-ship-lost opens the dialog. | M2, M3 |
@@ -74,3 +74,59 @@ Project rules that apply to every milestone:
   hitch unmeasured, relaunch exit autosaves, UTC vs local times, 64 bytes vs
   characters, page error never cleared, `.renaming` leftover, same-second
   save order.
+
+## Notes for later milestones (from M3)
+
+- The edit API (`Src/Orbiter/BaseEdit.h`, OAPI `oapiBase*` in OrbiterAPI.h,
+  Lua `oapi.base_*`): `Create`, `Delete`, `Rename`, `AddMesh`, `AddPad`
+  (small/medium/large), `AddRunway` (lights as the next object, moved and
+  removed with it), `MoveObject`, `RemoveObject`, `base_objects` (the list as
+  it will be, with queued edits). Each call checks at once and queues;
+  queued edits are made after `KillVessels` at the end of the frame, in
+  order. Angles in radians, x south / z east in the base frame [m].
+- An edited base is a NEW `Base` object: its handle changes (bases are
+  named; M5 must look a base up by name after each frame with edits). The
+  old one is kept 3 frames (graveyard), then emptied to a shell (name,
+  place, pads; no objects, meshes or hulls) that lives until the session
+  ends, so a stale handle reads safely; `oapiGetBaseRevision`
+  tells a reused address apart, `oapiGetBaseGeneration` (per planet) says
+  the list changed. Clients drop their visuals on a generation change.
+- Refusals come back as text (`err`; Lua: nil/false, why): a ship on or
+  cleared to a pad that would move/go ("a ship is on pad N"), a stock
+  base's name, an unknown mesh, a name taken, no such base. A refusal at
+  apply time (rare: the world changed in between) is logged and shown as a
+  warning notification ("Base not changed"). M5's UI should show `err`.
+- Ground: `Planet::BaseGround` rebuilds the old and new base's levelling
+  (TerrainDetail flat sets), decks and dry land (owner-tagged in the
+  elevation manager), clears the ground scatter, and records the area
+  (`oapiGetTerrainEdit*`) for the client to remesh. Bare earth (the ground
+  filter) is only made at load: a new base asking for it gets none until
+  reload. A deleted base's ground stays clear of scatter until reload.
+- Collision hulls are cached per object (its triangles in the base frame):
+  an edit decomposes only the objects that changed; meanwhile the old
+  base's hulls are used.
+- Saves: `WorldBases::Record` keeps `BEGIN_BASES` current through
+  `Editor::OnApplied` (NEW for a base made in play and its later edits,
+  EDIT/REMOVE for stock ones; a deleted NEW base leaves no entry). An EDIT
+  entry loads as a stock base (keeps its name).
+- `Base::ReportTouchdown` now frees a ship's pads when it sets down off
+  them (before, a ship moved off by `defset_status` held its pad forever),
+  and takes the nearest pad within its touch radius (the stock 30 m,
+  scaled for a pad larger than stock: a large pad 48 m).
+- Ships landed in an edited base's area are set down again (`InitLanded`
+  at the same place) after the ground changes; a ship already landed where
+  a building appears ends up inside it - M5's placement should refuse a
+  part over a landed ship. Ships in flight look up their nearest base when
+  one is made; a ship's own pad number follows a pad renumbering.
+- Deferred from the M3 review (M5 should pick these up): every edit keeps
+  a terrain-edit area and a retired flat/area set (M5's drags must
+  coalesce edits); Lua `base_objects` is 1-based but indices are 0-based;
+  a runway's heading is a base-frame angle; name lookups are case-
+  sensitive; a refusal at apply drops all that base's queued edits; Size
+  from a coarse footprint; an occupied pad can be rotated; the terrain
+  edit radius ignores the grade; mesh names are not escaped in base text;
+  the map deselects an edited base instead of following it; a base
+  deleted and re-made in one frame inherits the stock flag; lazy base-list
+  readers can race the swap; stock VK runway lights can linger until the
+  VBase rebuild.
+
