@@ -1,10 +1,7 @@
 name: On Push (Linux)
 
 on:
-  push:
-    branches:
-      - main
-    paths-ignore: [ 'Doc/**', 'Flights/**', 'Html/**', 'Images/**', 'Localdoc/**', 'Textures/**', 'Textures2/**']
+  # (no build on push: on a pull request into main, or run by hand)
   pull_request:
     branches:
       - main
