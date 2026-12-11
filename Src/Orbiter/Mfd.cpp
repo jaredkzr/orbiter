@@ -18,6 +18,10 @@
 #include "MfdAlign.h"
 #include "MfdSync.h"
 #include "MfdTransfer.h"
+#include "MfdPlanner.h"
+#include "MfdRelTravel.h"
+#include "MFDUI.h"
+#include "UiAnchor.h"
 #include "MfdUser.h"
 #include "Log.h"
 #include "Util.h"
@@ -75,6 +79,8 @@ Instrument *Instrument::Create (int type, Pane *_pane,
 	case MFD_OSYNC:       TRACENEW return new Instrument_OSync       (_pane, _id, spec, _vessel, restore);
 	case MFD_TRANSFER:    TRACENEW return new Instrument_Transfer    (_pane, _id, spec, _vessel);
 	case MFD_COMMS:       TRACENEW return new Instrument_Comms       (_pane, _id, spec, _vessel);
+	case MFD_PLANNER:     TRACENEW return new Instrument_Planner     (_pane, _id, spec, _vessel);
+	case MFD_RELTRAVEL:   TRACENEW return new Instrument_RelTravel   (_pane, _id, spec, _vessel);
 	case MFD_USERTYPE:    TRACENEW return new Instrument_User        (_pane, _id, spec, _vessel); // generic user type
 	}
 
@@ -120,6 +126,8 @@ Instrument *Instrument::Create (ifstream &ifs, Pane *_pane,
 			else if (!_strnicmp (pc, "Docking", 7))  instr = Create (MFD_DOCKING, _pane, _id, spec, _vessel);
 			else if (!_strnicmp (pc, "OAlign", 6))   instr = Create (MFD_OPLANEALIGN, _pane, _id, spec, _vessel, false);
 			else if (!_strnicmp (pc, "OSync", 5))    instr = Create (MFD_OSYNC, _pane, _id, spec, _vessel, false);
+			else if (!_strnicmp (pc, "Planner", 7))  instr = Create (MFD_PLANNER, _pane, _id, spec, _vessel);
+			else if (!_strnicmp (pc, "RelTravel", 9)) instr = Create (MFD_RELTRAVEL, _pane, _id, spec, _vessel);
 			else if (!_strnicmp (pc, "Transfer", 8)) instr = Create (MFD_TRANSFER, _pane, _id, spec, _vessel);
 			else if (!_strnicmp (pc, "COM/NAV", 4))  instr = Create (MFD_COMMS, _pane, _id, spec, _vessel);
 			else if (!_strnicmp (pc, "User", 4))     instr = Create (MFD_USERTYPE, _pane, _id, spec, _vessel);
@@ -177,7 +185,11 @@ void Instrument::GlobalInit (oapi::GraphicsClient *gc)
 		RGB(128,128,0), RGB(64,64,0), RGB(128,128,128)
 	};
 	for (i = 0; i < MAXPEN; i++) {
+#ifdef _WIN32
 		hdefpen[i] = CreatePen (PS_SOLID, 0, pencol[i]);
+#else
+		hdefpen[i] = NULL; // no GDI
+#endif
 	}
 }
 
@@ -185,14 +197,46 @@ void Instrument::GlobalExit (oapi::GraphicsClient *gc)
 {
 	int i, j;
 
+#ifdef _WIN32
 	for (i = 0; i < MAXPEN; i++)
 		DeleteObject (hdefpen[i]);
+#endif
 	for (i = 0; i < MAXDEFCOL; i++) {
 		for (j = 0; j < 2; j++) {
 			if (gc && draw[i][j].solidpen) gc->clbkReleasePen (draw[i][j].solidpen);
 			if (gc && draw[i][j].dashpen)  gc->clbkReleasePen (draw[i][j].dashpen);
 		}
 	}
+}
+
+void Instrument::SavedShips (std::vector<const Vessel*> &v)
+{
+	v.push_back (Instrument_Orbit::SavedShip ());
+	v.push_back (Instrument_OPlaneAlign::SavedShip ());
+	v.push_back (Instrument_Transfer::SavedShip ());
+	v.push_back (Instrument_OSync::SavedShip ());
+	v.push_back (Instrument_Docking::SavedShip ());
+	v.push_back (Instrument_Landing::SavedShip ());
+	v.push_back (Instrument_HSI::SavedShip ());
+	v.push_back (Instrument_Map::SavedShip ());
+	v.push_back (Instrument_MapOld::SavedShip ());
+	v.push_back (Instrument_Planner::SavedShip ());
+	v.push_back (Instrument_RelTravel::SavedShip ());
+}
+
+void Instrument::ForgetSession ()
+{
+	Instrument_Orbit::ForgetSession ();
+	Instrument_OPlaneAlign::ForgetSession ();
+	Instrument_Transfer::ForgetSession ();
+	Instrument_OSync::ForgetSession ();
+	Instrument_Docking::ForgetSession ();
+	Instrument_Landing::ForgetSession ();
+	Instrument_HSI::ForgetSession ();
+	Instrument_Map::ForgetSession ();
+	Instrument_MapOld::ForgetSession ();
+	Instrument_Planner::ForgetSession ();
+	Instrument_RelTravel::ForgetSession ();
 }
 
 void Instrument::RegisterBuiltinModes ()
@@ -207,7 +251,9 @@ void Instrument::RegisterBuiltinModes ()
 		{(char*)"Align Planes", OAPI_KEY_A, 0, 0},
 		{(char*)"Sync Orbit",   OAPI_KEY_Y, 0, 0},
 		{(char*)"Transfer",     OAPI_KEY_X, 0, 0},
-		{(char*)"COM/NAV",      OAPI_KEY_C, 0, 0}
+		{(char*)"COM/NAV",      OAPI_KEY_C, 0, 0},
+		{(char*)"Transfer Planner", OAPI_KEY_P, 0, 0},
+		{(char*)"Relativistic Travel", OAPI_KEY_R, 0, 0}
 	};
 	static MFDMODESPEC def_oldmode[BUILTIN_MFD_MODES] = { // obsolete
 		{(char*)"Orbit",        OAPI_KEY_O, 0},
@@ -219,7 +265,9 @@ void Instrument::RegisterBuiltinModes ()
 		{(char*)"Align Planes", OAPI_KEY_A, 0},
 		{(char*)"Sync Orbit",   OAPI_KEY_Y, 0},
 		{(char*)"Transfer",     OAPI_KEY_X, 0},
-		{(char*)"COM/NAV",      OAPI_KEY_C, 0}
+		{(char*)"COM/NAV",      OAPI_KEY_C, 0},
+		{(char*)"Transfer Planner", OAPI_KEY_P, 0},
+		{(char*)"Relativistic Travel", OAPI_KEY_R, 0}
 	};
 
 	static int def_id[BUILTIN_MFD_MODES] = {
@@ -233,6 +281,8 @@ void Instrument::RegisterBuiltinModes ()
 		MFD_OSYNC,
 		MFD_TRANSFER,
 		MFD_COMMS,
+		MFD_PLANNER,
+		MFD_RELTRAVEL,
 	};
 	if (nGlobalModes) {
 		for (DWORD i = BUILTIN_MFD_MODES; i < nGlobalModes; i++)
@@ -268,6 +318,13 @@ int Instrument::ModeFromNameOld (char *name, MFDMODESPEC **spec)
 		}
 	}
 	return MFD_NONE;
+}
+
+const char *Instrument::ModeName (int id)
+{
+	for (DWORD i = 0; i < nGlobalModes; i++)
+		if (GlobalMode[i].id == id) return GlobalMode[i].spec->name;
+	return NULL;
 }
 
 int Instrument::ModeFromName (char *name, MFDMODESPECEX **spec)
@@ -478,7 +535,7 @@ Instrument::Instrument (Pane *_pane, INT_PTR _id, const Spec &spec, Vessel *_ves
 	use_skp_interface = true;
 	instrDT = g_pOrbiter->Cfg()->CfgLogicPrm.InstrUpdDT;
 	updT = td.SimT0-1.0;
-	updSysT = td.SysT0-1.0;
+	updSysT = td.UiT0-1.0;
 	dT = 1.0, pT = -1.0;
 	blink = true;
 	showmenu = false;
@@ -509,16 +566,16 @@ Instrument::~Instrument ()
 
 bool Instrument::BufKey (char key, double repdelay)
 {
-	if ((key == lastkey) && (td.SysT0 - lastkeytime < repdelay)) return false;
+	if ((key == lastkey) && (td.UiT0 - lastkeytime < repdelay)) return false;
 	lastkey = key;
-	lastkeytime = td.SysT0;
+	lastkeytime = td.UiT0;
 	return true;
 }
 
 void Instrument::SetBuf (char key)
 {
 	lastkey = key;
-	lastkeytime = td.SysT0;
+	lastkeytime = td.UiT0;
 }
 
 bool Instrument::ConsumeKeyImmediate (char *kstate)
@@ -761,6 +818,7 @@ void Instrument::EndDraw (oapi::Sketchpad *skp)
 
 HDC Instrument::BeginDrawHDC ()
 {
+#ifdef _WIN32
 	HDC hDC;
 	if (gc && (hDC = gc->clbkGetSurfaceDC (surf))) {
 		SetTextColor (hDC, draw[0][0].col);
@@ -775,21 +833,29 @@ HDC Instrument::BeginDrawHDC ()
 	} else {
 		return 0;
 	}
+#else
+	return 0;
+#endif
 }
 
 void Instrument::EndDrawHDC (HDC hDC)
 {
+#ifdef _WIN32
 	if (gc && hDC) {
 		SelectObject (hDC, GetStockObject (NULL_PEN));
 		SelectObject (hDC, GetStockObject (NULL_BRUSH));
 		gc->clbkReleaseSurfaceDC (surf, hDC);
 	}
+#endif
 }
 
 bool Instrument::Update (double upDTscale)
 {
 	if (!gc) return false;
-	bool tstep = (td.SimT1 >= updT && td.SysT1 >= updSysT);
+	bool live = td.UiT1 < liveUntil;
+	if (mfdui::Context *c = UIContext ())
+		live = live || c->Dirty () || c->Dragging ();
+	bool tstep = live || (td.SimT1 >= updT && td.UiT1 >= updSysT);
 	if (tstep && !showmenu && modepage < 0) {
 		dT = td.SimT1 - pT; // actual update interval
 		pT = td.SimT1;
@@ -799,6 +865,9 @@ bool Instrument::Update (double upDTscale)
 		if (use_skp_interface) {
 			oapi::Sketchpad *skp = BeginDraw();
 			if (skp) {
+				bool rec = uianchor::Enabled ();
+				if (rec) anchors.clear ();
+				if (rec) if (mfdui::Context *c = UIContext ()) c->RecordIds (true);
 				UpdateDraw (skp);
 				EndDraw (skp);
 			}
@@ -811,22 +880,76 @@ bool Instrument::Update (double upDTscale)
 		}
 		if (tex) gc->clbkBlt (tex, 0, 0, surf); // 'tex' not used in ExternMFD
 		updT = td.SimT1 + instrDT * upDTscale;
-		updSysT = td.SysT1 + 0.1; // don't exceed 10Hz update rate
+		updSysT = td.UiT1 + 0.1; // don't exceed 10Hz update rate
 		return true;
 	} else return false;
+}
+
+mfdui::Context &Instrument::UI ()
+{
+	if (!ui) ui = std::make_unique<mfdui::Context> ();
+	return *ui;
+}
+
+bool Instrument::ConsumePointer (const MFDPOINTER &p)
+{
+	if (modepage >= 0 || showmenu) return false;
+	bool used = false;
+	mfdui::Context *c = UIContext ();
+	if (c) used = c->Pointer (p);
+	if (!used) used = ProcessPointer (p);
+	if (used || (c && c->Dirty ())) RedrawLive (0.3);
+	return used;
+}
+
+bool Instrument::Editing ()
+{
+	mfdui::Context *c = UIContext ();
+	return c && c->Editing ();
+}
+
+bool Instrument::EditKey (DWORD key)
+{
+	mfdui::Context *c = UIContext ();
+	if (!c || !c->Key (key)) return false;
+	RedrawLive (0.3);
+	return true;
+}
+
+void Instrument::Anchor (const char *name, float x, float y)
+{
+	if (uianchor::Enabled ()) anchors.emplace_back (name, oapi::FVECTOR2 (x, y));
+}
+
+void Instrument::Anchors (std::vector<std::pair<std::string, oapi::FVECTOR2>> &list) const
+{
+	list = anchors;
+	if (mfdui::Context *c = const_cast<Instrument*>(this)->UIContext ()) {
+		for (int i = 0; i < c->WidgetCount (); i++) {
+			mfdui::Rect r = c->WidgetRect (i);
+			list.emplace_back (c->WidgetId (i), oapi::FVECTOR2 (r.CX(), r.CY()));
+			list.emplace_back (std::string (c->WidgetId (i)) + ".tl", oapi::FVECTOR2 (r.x0, r.y0));
+			list.emplace_back (std::string (c->WidgetId (i)) + ".br", oapi::FVECTOR2 (r.x1, r.y1));
+		}
+	}
+}
+
+void Instrument::RedrawLive (double seconds)
+{
+	liveUntil = std::max (liveUntil, td.UiT0 + seconds);
 }
 
 void Instrument::Timejump ()
 {
 	Refresh ();
 	pT = td.SimT0;
-	lastkeytime = td.SysT0;
+	lastkeytime = td.UiT0;
 }
 
 void Instrument::Refresh ()
 {
 	updT = td.SimT0-1.0;
-	updSysT = td.SysT0-1.0;
+	updSysT = td.UiT0-1.0;
 }
 
 void Instrument::RepaintButtons ()
@@ -841,8 +964,12 @@ oapi::Font *Instrument::GetDefaultFont (DWORD fontidx)
 
 HFONT Instrument::SelectDefaultFont (HDC hDC, DWORD i)
 {
+#ifdef _WIN32
 	// obsolete
 	return (i < 4 ? (HFONT)SelectObject (hDC, mfdfont[i]->GetGDIFont()) : 0);
+#else
+	return 0;
+#endif
 }
 
 oapi::Pen *Instrument::GetDefaultPen (DWORD colidx, DWORD intens, DWORD style)
@@ -860,8 +987,12 @@ oapi::Pen *Instrument::GetDefaultPen (DWORD colidx, DWORD intens, DWORD style)
 
 HPEN Instrument::SelectDefaultPen (HDC hDC, DWORD i)
 {
+#ifdef _WIN32
 	// obsolete
 	return (i < 6 ? (HPEN)SelectObject (hDC, hdefpen[i]) : 0);
+#else
+	return 0;
+#endif
 }
 
 DWORD Instrument::GetDefaultColour (DWORD colidx, DWORD intens) const
@@ -880,9 +1011,11 @@ void Instrument::DisplayTitle (oapi::Sketchpad *skp, const char *title) const
 
 void Instrument::DisplayTitle (HDC hDC, const char *title) const
 {
+#ifdef _WIN32
 	// obsolete
 	SetTextColor (hDC, col_grey1);
 	TextOut (hDC, cw/2, 0, title, strlen(title));
+#endif
 }
 
 void Instrument::DisplayModes (int page)

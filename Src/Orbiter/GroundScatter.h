@@ -1,0 +1,259 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// =======================================================================
+// Ground scatter: rocks, boulders, trees, shrubs and grass on a planet's
+// surface, placed deterministically, so that physics and graphics clients
+// (oapiScatter*) see the same objects. Large boulders and tree trunks are
+// obstacles vessels collide with; small rocks, shrubs and grass are only
+// drawn.
+//
+// The assets and layers of a body are in Config/Scatter/<body>.cfg:
+//   ASSETS <file>                         asset list made by the tools
+//                                         (Utils/ScatterAssets: ROCK lines;
+//                                         sets shared between bodies)
+//   ASSETS <file> size=<min>:<max>        only the assets of that size range
+//                                         [m] (largest of width and height)
+//   TINT <r> <g> <b>                      colour factor of the assets
+//                                         listed after it (a shared set on
+//                                         another body)
+//   TINT auto <mix> <albedo> <r> <g> <b>  procedural worlds (SurfaceClass):
+//                                         the tint that brings a set (base
+//                                         albedo r g b, linear) to the
+//                                         albedo times the world's lowland
+//                                         to highland colour at <mix> (0-1),
+//                                         hue shifts limited to +-60%
+//   ROCK <mesh stem> <radius> <height> .. a rock (meshes <stem>_lod0..2;
+//                                         its collision hull: the convex
+//                                         hull of the coarsest level)
+//   PLANT <TREE|SHRUB|GRASS> <name> <height> <trunk radius> [options]
+//                                         a plant made by the graphics
+//                                         client (by name). Options:
+//                                         lat=<a>:<b> latitudes [deg, absolute]
+//                                         it grows between, fading 5 deg beyond;
+//                                         lng=<a>:<b> longitudes [deg, -180 to
+//                                         180; a > b: across 180], fading 5 deg
+//                                         beyond; cover=<name> its habitat:
+//                                         only in layers of that cover
+//   LAYER <name> <kind> <min size> <max size> <cell> <spacing> <density>
+//         <range> <collide> <cover>
+//                                         objects of a kind and size range
+//                                         [m] (size: largest of width and
+//                                         height); cells of <cell> m with a
+//                                         candidate every <spacing> m (a
+//                                         jittered grid), <density> per m²
+//                                         on open ground; drawn within
+//                                         <range> m; <collide> 1: obstacles;
+//                                         <cover>: none, slope (more on
+//                                         slopes), bare (rocky ground, from
+//                                         the surface texture), forest,
+//                                         bush, meadow (vegetation, from the
+//                                         surface texture; no water), arid
+//                                         (dry ground: tan to reddish, not
+//                                         dunes); plants with a habitat
+//                                         (cover=) only in layers of it
+//
+// Procedural worlds (SurfaceClass, not Gas) without a <body>.cfg use the
+// default template Config/Scatter/Default_<Class>.cfg (Rock, Ocean, Ice,
+// Desert, Lava). Their scatter is gated by the ground's climate as the
+// graphics client draws it (ProcTerrain::GroundAt): none on water, sea ice or
+// slush, fewer on snow and on sediment coasts. This gate also applies to a
+// procedural world's own cfg. It does not change the random sequence: bodies
+// with their own cfg are placed exactly as before.
+//
+// Cells: rows of latitude <cell> m high, each split in longitude into
+// cells about <cell> m wide. Each cell's objects come from a hash of the
+// body, the layer and the cell. No objects near surface bases or around
+// vessels that start landed. Ground cover is read from the planet's
+// surface texture (Surf) and water mask (Mask) tiles.
+//
+// On only with Orbiter.cfg GroundScatter (default on) and a graphics client
+// that draws it (oapiScatterSupported), or without a graphics client;
+// ORBITER_NO_SCATTER=1 turns it off (tests).
+// =======================================================================
+
+#ifndef __GROUNDSCATTER_H
+#define __GROUNDSCATTER_H
+
+#include "Vecmat.h"
+#include "ConvexGeometry.h"
+#include <atomic>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <shared_mutex>
+#include <string>
+#include <vector>
+
+class Planet;
+class ZTreeMgr;
+class ProcTerrain;
+class TerrainDetail;
+struct ElevationTile;
+
+namespace scatter {
+
+	enum Kind { ROCK = 0, GRASS = 1, SHRUB = 2, TREE = 3 };
+
+	struct Asset {
+		Kind kind;
+		std::string name;      ///< mesh stem (rocks) or plant name
+		double radius, height; ///< horizontal extent, height [m]
+		double trunk = 0.0;    ///< trunk radius at the base [m] (trees)
+		double lat0 = 0.0, lat1 = 90.0; ///< latitude range [deg] (plants)
+		double lng0 = -180.0, lng1 = 180.0; ///< longitude range [deg] (plants)
+		std::string cover;     ///< habitat (layer cover; empty: any)
+		Vector tint = Vector (1, 1, 1); ///< colour factor
+		double Size () const { return std::max (2.0 * radius, height); }
+		convex::Polytope hull; ///< collision shape (object frame, unit scale)
+		bool hasHull = false;
+	};
+
+	struct Layer {
+		std::string name;
+		Kind kind;
+		double minSize, maxSize, cell, spacing, density, range;
+		bool collide;
+		enum Cover { NONE, SLOPE, BARE, FOREST, BUSH, MEADOW, ARID } cover;
+		std::string coverName;
+		std::vector<int> assets; ///< assets of the layer
+		std::vector<double> weight; ///< their relative frequencies
+	};
+
+	/// An object: in the planet frame (rotating with it)
+	struct Instance {
+		int asset;
+		Vector pos;  ///< position of the object's origin [m]
+		Matrix rot;  ///< object frame (x east, y up, z north) -> planet frame
+		double scale;
+	};
+
+	/// An obstacle: an instance's collision hull in the planet frame
+	struct Obstacle {
+		convex::Polytope hull;
+		int asset;
+	};
+
+	/// DXT1 (BC1) blocks of a DDS image -> RGBA8 (r in the low byte; alpha 0:
+	/// the transparent texels of 3-colour blocks)
+	bool DecodeDXT1 (const uint8_t *data, size_t n, std::vector<uint32_t> &px, int &w, int &h);
+
+	/// Ground cover from the surface texture and water mask tiles
+	class Cover {
+	public:
+		Cover (const Planet *planet);
+		~Cover ();
+		/// colour (linear 0-1) and water (0 or 1) at a point; false if there are no tiles
+		bool Sample (double lat, double lng, Vector &rgb, double &water); ///< (any thread)
+		/// whether there is a water mask tile at a point
+		bool HasMask (double lat, double lng) { return Get (1, lat, lng) != nullptr; }
+	private:
+		struct Tile { int lvl, ilat, ilng; std::vector<uint32_t> px; int w = 0, h = 0; uint64_t used = 0; };
+		const Tile *Get (int layer, double lat, double lng);
+		bool Load (int layer, int lvl, int ilat, int ilng, Tile &t);
+		const Planet *planet;
+		::ZTreeMgr *tree[2] = { nullptr, nullptr }; // Surf, Mask
+		std::string dir[2];  // loose tiles
+		std::vector<Tile> cache[2];
+		uint64_t clock = 0;
+		int maxLevel;
+		std::mutex mtx; // (Sample: the tile cache, from any thread)
+	};
+
+	class GroundScatter {
+	public:
+		GroundScatter (const Planet *planet);
+		~GroundScatter ();
+
+		/// On for this planet: configuration found, enabled, supported
+		bool Active () const { return active; }
+		/// the graphics client draws the scatter (oapiScatterSupported)
+		static bool clientSupport;
+
+		const std::vector<Asset> &Assets () const { return assets; }
+		const std::vector<Layer> &Layers () const { return layers; }
+
+		/// Cells of a layer within radius [m] of a point (planet frame)
+		void CellsNear (int layer, const Vector &p, double radius, std::vector<std::pair<int,int>> &cells) const;
+		/// The objects of a cell (cached)
+		const std::vector<Instance> &Cell (int layer, int row, int col);
+		/// Make a cell's objects ahead, on any thread, for Cell (on the main
+		/// thread) to take: the same objects. CellsNear first (on the main
+		/// thread: what it needs set up). Nothing if the cell is made already
+		void Prefetch (int layer, int row, int col);
+		/// The obstacles of colliding layers within radius [m] of a point
+		/// (planet frame)
+		void Obstacles (const Vector &p, double radius, std::vector<const Obstacle*> &out);
+
+		/// Clear the ground of objects within radius [m] of a point (planet
+		/// frame), e.g. under a vessel placed there; cells already made are
+		/// made again
+		void Clear (const Vector &p, double radius);
+		/// incremented when cells change (Clear)
+		unsigned Generation () const { return generation; }
+
+	private:
+		struct CellData {
+			std::vector<Instance> inst;
+			std::vector<Obstacle> obst; // (colliding layers, made on demand)
+			bool obstDone = false;
+			uint64_t used = 0;
+		};
+		void Load ();
+		/// (included: listed by ASSETS; only assets of sizes sizeMin to sizeMax); false: cannot read
+		bool LoadAssets (const std::string &file, bool included = false, double sizeMin = 0.0, double sizeMax = 1e30);
+		Vector tint = Vector (1, 1, 1); // (TINT: of the assets that follow)
+		void Make (int layer, int row, int col, CellData &cd);
+		/// Make's objects of a cell, any thread (with PrepareThreads done):
+		/// those in built-up ground with the margin to check for buildings
+		/// (occ: < 0 none), which Finish does (on the main thread: the city
+		/// map's cells), etile the thread's elevation tiles
+		void MakeObjects (int layer, int row, int col, std::vector<Instance> &inst, std::vector<double> &occ, std::vector<ElevationTile> *etile);
+		void Finish (std::vector<Instance> &inst, const std::vector<double> &occ) const;
+		/// what Make sets up on first use, before Prefetch's threads (main thread)
+		void PrepareThreads () const;
+		double CoverFactor (const Layer &L, const Vector &rgb, double water, bool haveCover) const;
+		double Clearance (const Vector &dir) const; // 0 at bases and cleared ground, 1 away from them
+		void Trim ();
+		int Rows (const Layer &L) const;
+		int Cols (const Layer &L, int row) const;
+
+		const Planet *planet;
+		double R;
+		bool active = false;
+		uint32_t seed;
+		std::vector<Asset> assets;
+		std::vector<Layer> layers;
+		std::unique_ptr<Cover> cover;
+		std::map<uint64_t, CellData> cells;
+		uint64_t clock = 0;
+		std::unique_ptr<std::vector<ElevationTile>> etile;
+		struct Clearing { Vector dir; double r0, r1; }; // nothing within r0, fewer to r1 [m]
+		std::vector<Clearing> clear;
+		bool basesDone = false;
+		unsigned generation = 0;
+		const ProcTerrain *proc = nullptr; // (procedural world: the climate gate)
+		std::string defaultTemplate;       // (Default_<Class>.cfg, if used)
+		const TerrainDetail *site = nullptr; // (procedural world with site materials: the rocks follow the mask; fetched in Make)
+		bool siteChecked = false;
+		double krMax = 1.0;                  // (largest rock factor of the site materials)
+		double statSite = 0.0;               // [s]
+		// cost statistics of a procedural world (logged after PROC_STAT_CELLS cells)
+		double statTotal = 0.0, statClimate = 0.0; // [s]
+		int statCells = 0, statEvals = 0;
+		bool statLogged = false;
+		std::mutex statMtx;
+		// (Prefetch: cells made ahead, taken by Cell; Clear waits for those
+		// being made and drops them)
+		struct Prefetched { std::vector<Instance> inst; std::vector<double> occ; };
+		std::map<uint64_t, Prefetched> prefetched;
+		std::mutex prefMtx;
+		mutable std::shared_mutex makeMtx;
+		mutable std::atomic<bool> threadsReady{ false };
+		const uint64_t serial;            // (the threads' elevation tiles: whose)
+	};
+
+} // namespace scatter
+
+#endif // !__GROUNDSCATTER_H

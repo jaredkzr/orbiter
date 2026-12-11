@@ -7,12 +7,19 @@
 #ifndef __BASE_H
 #define __BASE_H
 
+#include <cstdint>
 #include "Body.h"
 #include "Nav.h"
+#include "CollisionHull.h"
+#include <future>
+#include <vector>
+#include <istream>
+#include <string>
 
 class Planet;
 class PlanetarySystem;
 class Vessel;
+class VesselBase;
 class Mesh;
 class BaseObject;
 class Base;
@@ -44,6 +51,30 @@ public:
 	// create a Base from a config file
 	// lng and lat are only used if not defined in the config file
 
+	/// [basebuilder] A base from BASE-V2.0 text (a save's BEGIN_BASES entry),
+	/// named _name (not the text's Name item); vkLights: the Vulkan client's
+	/// lights for it (Config/VK/Bases lines; "" = the file there, as a stock base's)
+	Base (const char *_name, Planet *_planet, std::istream &text, const std::string &vkLights, bool stock = false);
+
+	/// [basebuilder] A stock base (from Config/, or a save's or a live edit
+	/// of one: it keeps its name), not one a player made
+	bool Stock () const { return stock; }
+	/// [basebuilder] Each Base made has its own (the client's visual of a base
+	/// follows it: an edited base is a new Base)
+	uint32_t Revision () const { return revision; }
+	/// [basebuilder] Its VORs into (out of) the planet's list (Planet::AddBase,
+	/// ReplaceBase, RemoveBase): the base owns them when they are out
+	void RegisterVORs (NavManager &nm);
+	void UnregisterVORs (NavManager &nm);
+	/// [basebuilder] A pad's status and vessel, as an edited base's ships keep theirs
+	void SetPadStatus (int pad, int status, VesselBase *vessel);
+	inline DWORD nObj () const { return nobj; }
+
+	/// [basebuilder] The BASE-V2.0 text it was made from (a stock base's: its file)
+	const std::string &SourceText () const { return srcText; }
+	/// [basebuilder] Its own Vulkan lights text ("" = none: Config/VK/Bases/<Name>.cfg)
+	const std::string &VkLightsText () const { return vkLightsText; }
+
 	virtual ~Base ();
 
 	int Type () const { return OBJTP_SURFBASE; }
@@ -63,7 +94,55 @@ public:
 	// Return equatoral coordinates
 
 	inline double Elevation() const { return elev; }
-	// Return mean base elevation
+	// Return mean base elevation (a floating base's: its altitude)
+
+	/// Graded ground (BEGIN_GRADE: "x z length width bearing [plane [group]]"
+	/// per line; centre in the base frame (x south, z east) [m], length along
+	/// the bearing [deg from north]): the terrain within levelled to the
+	/// data's mean there, or (plane 1) to the plane fitted to them (runways
+	/// on a slope), blended back to the data's ground about it. Areas of one
+	/// group (> 0) share a level: the mean over all of them. Landing pads in
+	/// a level area take its level
+	struct Grade { double x, z, len, wid, bearing; bool plane; int group; bool level = false; bool paved = true; }; // (level: across it, a runway; paved: not a lakebed runway's bare ground)
+	const std::vector<Grade> &Grades () const { return grades; }
+	/// Bare earth about the base (BareEarth = radius [blend], [m]; default
+	/// none, blend 3000): the elevation data are surface models (trees,
+	/// buildings: Cape Canaveral's canopy stood 5-10 m over its flat ground);
+	/// within radius of the base the terrain is levelled to the ground under
+	/// them (GroundFilter), blended back to the data over blend beyond it.
+	/// Its pads and graded ground levelled to that ground too. Areas where
+	/// the data stay (BEGIN_BAREEARTH_KEEP: "x z radius [blend]" per line,
+	/// base frame [m]; the bare earth blended back in over blend beyond,
+	/// default 200 m): ground built up on purpose, e.g. launch pads on their
+	/// mounds, the pads' meshes and vessels' heights set on the data there
+	double BareEarthRadius () const { return bareR; }
+	double BareEarthBlend () const { return bareBlend; }
+	struct BareKeep { double x, z, r, blend; };
+	const std::vector<BareKeep> &BareEarthKeep () const { return bareKeep; }
+	/// A place (equatorial) on its graded ground: a runway, its overruns and
+	/// shoulders, a graded area (the sounds: paved)
+	bool Paved (double lng, double lat) const;
+	/// Its runways (up to n into spec, which may be null): their number
+	DWORD GetRunways (RUNWAYSPEC *spec, DWORD n) const;
+	/// Its generic buildings (BLOCK, HANGAR, HANGAR2, HANGAR3, TANK; up to n into spec): their number
+	DWORD GetBuildings (BASEBUILDINGSPEC *spec, DWORD n) const;
+	/// Its trains (TRAIN1, TRAIN2; up to n into spec): their number
+	DWORD GetTrains (TRAINSPEC *spec, DWORD n) const;
+	/// a generic texture's name (Config/Base.cfg) by its id (NameToId); null: none
+	static const char *GenericTextureName (LONGLONG id);
+	/// Its landing pad pad (0-based); false: none
+	bool GetPadSpec (DWORD pad, PADSPEC *spec) const;
+	/// how far its landing pad pad's mesh reaches from its centre [m] (0: none)
+	double PadReach (DWORD pad) const;
+	/// [basebuilder] how near its centre a touchdown takes the pad [m]: the
+	/// stock 30 m, scaled with a pad larger than stock (stock pads unchanged)
+	double PadTouchRadius (DWORD pad) const;
+
+	inline bool Floating() const { return floating; }
+	// A floating base (ALTITUDE in its file): an aerostat; its origin at its
+	// altitude above the mean radius, its objects about it (not on the
+	// ground). Its decks (BEGIN_DECKS: circles "x z radius height" in the
+	// base frame) are the ground for vessels over them (ElevationManager::AddDeck)
 
 	void Rel_EquPos (const Vector &relpos, double &_lng, double &_lat) const;
 	// converts a base-relative position into longitude/latitude
@@ -119,6 +198,9 @@ public:
 	// Return cosine of angle between surface normal and direction to
 	// the sun (which is assumed in the centre of the global coord system)
 
+	double FootprintRadius () const;
+	// distance of the farthest object, pad or runway end from the base centre [m]
+
 	inline Vector SunDirection () const
 	{ return (s1 ? tmul(s1->R, -s1->pos.unit()) : tmul (s0->R, -s0->pos.unit())); }
 	// Return vector pointing towards sun (= world coordiate origin) in
@@ -154,9 +236,27 @@ public:
 	// restructure the object elements. Can be used for shadow projection
 	// calculations
 
-	void ExportCollisionMeshes (Mesh ***mesh_col, DWORD *nmesh_col) const;
-	// Export base structures marked with COLLISION as mesh lists for
-	// vessel-to-base collision detection
+	const std::vector<collision::Hull> &CollisionHulls () const;
+	// Collision hulls of the base's structures (base frame): the convex parts
+	// of each object; flat objects (runways, pads, ground markings) and
+	// moving ones are left out. Made in the background when first asked for
+	// (empty until they are ready; cached on disk)
+
+	/// [basebuilder] An old base (edited or deleted) kept as a shell until the
+	/// session ends (handles held elsewhere stay readable): its objects,
+	/// meshes and hulls freed; name, place, pads and beacons kept
+	void ReleaseContents ();
+	/// [basebuilder] An edited base: the old one's hulls used until its own are
+	/// made (the parts it shares with the old one come from the cache)
+	void AdoptInterimHulls (const Base &old);
+	/// [basebuilder] its own hulls made (asks for them); parts: the objects
+	/// with hulls, made: those decomposed (not from the cache)
+	bool HullsReady (int *parts = nullptr, int *made = nullptr) const;
+	/// [basebuilder] the hulls as they are now (none made yet: empty), nothing started
+	const std::vector<collision::Hull> &CollisionHullsIfReady () const { return colHulls; }
+
+	double CollisionRadius () const { CollisionHulls (); return colRadius; }
+	// bounding radius of the collision hulls about the base's origin [m]
 
 	inline bool MapObjectsToSphere() const { return bObjmapsphere; }
 	// map base objects onto spherical planet surface?
@@ -172,9 +272,18 @@ public:
 	// Load and free textures required by the planet's visual
 
 private:
+	void Load (std::istream &is, Planet *_planet, bool ok); // (both constructors: ok false = no file, a bare base)
+	std::string srcText;           // [basebuilder] the BASE-V2.0 text it was made from
+	std::string vkLightsText;      // [basebuilder] its own Vulkan lights ("" = none)
 	//const Planet *planet;
 	double rad, lng, lat;          // equatorial coords of the base
 	double elev;                   // mean elevation of the base
+	bool floating = false;         // a floating base (ALTITUDE)
+	struct Deck { double x, z, r, h; };
+	std::vector<Deck> decks;       // a floating base's decks (base frame)
+	std::vector<Grade> grades;     // graded ground (base frame)
+	double bareR = 0.0, bareBlend = 3000.0; // bare earth about the base (BareEarth) [m]
+	std::vector<BareKeep> bareKeep; // areas the bare earth leaves alone (base frame)
 	Vector rpos;                   // base position in local planet frame
 	Matrix rrot;                   // rotation matrix in local planet frame
 	double objscale;               // size of "typical" base object (for camera-distance dependent render cutoff)
@@ -193,16 +302,25 @@ private:
 
 	DWORD nvor;                    // number of associated VOR transmitters
 	Nav **vor;                     // list of VOR transmitters
+	bool vorRegistered = false;    // [basebuilder] (in the planet's list: the planet's to delete)
+	bool stock = true;             // [basebuilder]
+	uint32_t revision;             // [basebuilder]
 
 	BaseObject **obj;              // list of base objects
 	DWORD nobj;                    // number of base objects
 
-	mutable Mesh *genmsh_os, *genmsh_us, *genmsh_col; // meshes for generic base structures (above/below shadows/collision)
+	mutable std::vector<collision::Hull> colHulls; // collision hulls of the structures
+	mutable double colRadius = 0.0;
+	mutable int colState = 0;      // 0: not asked for, 1: being made, 2: ready
+	struct ColResult { std::vector<collision::Hull> hulls; int parts = 0, made = 0; }; // (made: parts decomposed, not from the cache)
+	mutable std::future<ColResult> colFuture;
+	mutable int colParts = 0, colMade = 0;
+
+	mutable Mesh *genmsh_os, *genmsh_us; // meshes for generic base structures (above/below shadows)
 	mutable Mesh **objmsh_os, **objmsh_us; // meshes for base structures (above/below shadows)
 	mutable Mesh **objmsh_sh;              // meshes for shadow projection calculations
-	mutable Mesh **objmsh_col;             // meshes for collision
 	mutable double *sh_elev;               // object elevation (for shadow projection calculation)
-	mutable DWORD nobjmsh_os, nobjmsh_us, nobjmsh_sh, nobjmsh_col; // list lenghts
+	mutable DWORD nobjmsh_os, nobjmsh_us, nobjmsh_sh; // list lenghts
 	mutable bool objmsh_valid;
 
 	SurftileSpec *tile;            // list of surface tiles

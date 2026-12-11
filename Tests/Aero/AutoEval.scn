@@ -1,0 +1,73 @@
+BEGIN_HYPERDESC
+<h1>Automatic aerodynamics: evaluation</h1>
+Stock vessels (delta-glider, Shuttle-PB, Atlantis) against twins whose
+airfoils, cross sections and rotational damping are derived from their
+meshes (VESSEL::GetAutoAero): polars, and glide, approach and reentry
+flights side by side. Script/Tests/AeroAutoEval.lua; results in the log
+(lines AUTO, POLAR, FLIGHT).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/AeroAutoEval
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship CAM
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET CAM
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+DG_S:DeltaGlider
+  STATUS Landed Earth
+  POS -70.0000 28.0000
+  HEADING 90.00
+  GEAR 0 0.0000
+  PRPLEVEL 0:0.200 1:1.000
+END
+DG_X:DeltaGlider
+  STATUS Landed Earth
+  POS -69.9000 28.0000
+  HEADING 90.00
+  GEAR 0 0.0000
+  PRPLEVEL 0:0.200 1:1.000
+END
+PB_S:ShuttlePB
+  STATUS Landed Earth
+  POS -70.0000 27.9000
+  HEADING 90.00
+  PRPLEVEL 0:0.200
+END
+PB_X:ShuttlePB
+  STATUS Landed Earth
+  POS -69.9000 27.9000
+  HEADING 90.00
+  PRPLEVEL 0:0.200
+END
+AT_S:Atlantis
+  STATUS Landed Earth
+  POS -70.0000 27.8000
+  HEADING 90.00
+  PRPLEVEL 0:0.100 1:0.100
+END
+AT_X:Atlantis
+  STATUS Landed Earth
+  POS -69.9000 27.8000
+  HEADING 90.00
+  PRPLEVEL 0:0.100 1:0.100
+END
+CAM:ShuttlePB
+  STATUS Landed Earth
+  POS -70.0000 27.5000
+  HEADING 90.00
+  PRPLEVEL 0:0.200
+END
+END_SHIPS

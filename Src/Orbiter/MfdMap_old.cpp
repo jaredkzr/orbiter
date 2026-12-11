@@ -394,6 +394,10 @@ int Instrument_MapOld::ProcessMessage (int msg, void *data)
 	case MSG_KILLVESSEL:
 		if ((Body*)data == otgt) otgt = 0; // current target object was destroyed
 		return 1;
+	case MSG_KILLBASE: // [basebuilder]
+		if ((Body*)data == otgt) otgt = 0;
+		if ((Body*)data == btgt) btgt = 0;
+		return 1;
 	}
 	return 0;
 }
@@ -470,6 +474,7 @@ void Instrument_MapOld::LoadMap (Planet *p)
 
 SURFHANDLE Instrument_MapOld::LoadBitmap (const char *cbuf, int *w, int *h)
 {
+#ifdef _WIN32
 	if (!gc) return NULL;
 
 	// Load bitmap
@@ -495,6 +500,9 @@ SURFHANDLE Instrument_MapOld::LoadBitmap (const char *cbuf, int *w, int *h)
 	}
 	DeleteObject (hbm);
 	return surf;
+#else
+	return NULL;
+#endif
 }
 
 void Instrument_MapOld::SetZoom (bool newzoom)

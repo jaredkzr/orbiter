@@ -1,18 +1,24 @@
 // Copyright (c) Martin Schweiger
 // Licensed under the MIT License
 
+#include <thread>
 #include "Orbiter.h"
 #include "Base.h"
 #include "Baseobj.h"
 #include "Vessel.h"
 #include "Planet.h"
+#include "elevmgr.h"
 #include "Psys.h"
 #include "Astro.h"
 #include "Mesh.h"
 #include "Log.h"
 #include "Util.h"
+#include <algorithm>
+#include <cmath>
 #include "GraphicsAPI.h"
 #include <fstream>
+#include <sstream>
+#include <chrono>
 
 using namespace std;
 
@@ -40,6 +46,30 @@ int         Base::ngenerictex = 0;
 Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 : Body (fname), lng (_lng), lat (_lat)
 {
+	ifstream f (g_pOrbiter->ConfigPath(fname));
+	if (f) { std::ostringstream ss; ss << f.rdbuf (); srcText = ss.str (); }
+	std::istringstream is (srcText);
+	Load (is, _planet, (bool)f);
+}
+
+Base::Base (const char *_name, Planet *_planet, std::istream &text, const std::string &vkLights, bool _stock)
+: Body (), lng (0.0), lat (0.0), vkLightsText (vkLights)
+{
+	stock = _stock;
+	std::ostringstream ss;
+	ss << text.rdbuf ();
+	srcText = ss.str ();
+	{ std::istringstream is (srcText); ReadBodyItems (is); }
+	std::string n (_name);
+	SetName (n.data ());
+	std::istringstream is (srcText);
+	Load (is, _planet, true);
+}
+
+void Base::Load (std::istream &is, Planet *_planet, bool ok)
+{
+	static uint32_t nextRevision = 0;
+	revision = ++nextRevision;
 	char cbuf[256];
 	int texid = 0, bias = 0;
 	//visual = 0;
@@ -48,10 +78,9 @@ Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 
 	InitDeviceObjects ();
 
-	ifstream ifs (g_pOrbiter->ConfigPath(fname));
 
 	// read location information from file, if available
-	if (ifs && GetItemString (ifs, "LOCATION", cbuf)) {
+	if (is && GetItemString (is, "LOCATION", cbuf)) {
 		sscanf (cbuf, "%lf%lf", &lng, &lat);
 		lng *= RAD; lat *= RAD;
 	}
@@ -60,22 +89,61 @@ Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 
 	// read list of objects
 	nobj = npad = nrwy = nnav = nvor = 0;
-	if (!ifs) return;
+	if (!ok) return;
 
 	// default base object size scale
-	if (!GetItemReal (ifs, "OBJECTSIZE", objscale)) objscale = 100.0;
+	if (!GetItemReal (is, "OBJECTSIZE", objscale)) objscale = 100.0;
 
 	// map base objects onto sphere (take into account planet curvature)?
-	if (!GetItemBool (ifs, "MAPOBJECTSTOSPHERE", bObjmapsphere)) bObjmapsphere = false;
+	if (!GetItemBool (is, "MAPOBJECTSTOSPHERE", bObjmapsphere)) bObjmapsphere = false;
 
-	// read list of VOR transmitters into planet data base
-	if (FindLine (ifs, "BEGIN_NAVBEACON")) {
+	// a floating base: its altitude, its decks
+	if (GetItemReal (is, "ALTITUDE", elev)) floating = true;
+	// bare earth about the base (TerrainDetail): radius [blend] [m]
+	if (GetItemString (is, "BAREEARTH", cbuf)) {
+		double r = 0.0, b = bareBlend;
+		if (sscanf (cbuf, "%lf%lf", &r, &b) >= 1 && r > 0.0) bareR = r, bareBlend = std::max (b, 1.0);
+	}
+	is.clear (); // (an item not found leaves the stream failed: FindLine would not rewind it)
+	if (floating && FindLine (is, "BEGIN_DECKS")) {
+		for (;;) {
+			if (!is.getline (cbuf, 256) || !_strnicmp (trim_string (cbuf), "END_DECKS", 9)) break;
+			Deck d;
+			if (sscanf (cbuf, "%lf%lf%lf%lf", &d.x, &d.z, &d.r, &d.h) == 4) decks.push_back (d);
+		}
+	}
+
+	// areas the bare earth leaves alone
+	if (bareR > 0.0 && FindLine (is, "BEGIN_BAREEARTH_KEEP")) {
+		for (;;) {
+			if (!is.getline (cbuf, 256) || !_strnicmp (trim_string (cbuf), "END_BAREEARTH_KEEP", 18)) break;
+			BareKeep k{ 0.0, 0.0, 0.0, 200.0 };
+			if (sscanf (cbuf, "%lf%lf%lf%lf", &k.x, &k.z, &k.r, &k.blend) >= 3) bareKeep.push_back (k);
+		}
+	}
+	is.clear ();
+
+	// graded ground
+	if (FindLine (is, "BEGIN_GRADE")) {
+		for (;;) {
+			if (!is.getline (cbuf, 256) || !_strnicmp (trim_string (cbuf), "END_GRADE", 9)) break;
+			Grade g;
+			int plane = 0, group = 0;
+			if (sscanf (cbuf, "%lf%lf%lf%lf%lf%d%d", &g.x, &g.z, &g.len, &g.wid, &g.bearing, &plane, &group) >= 5) {
+				g.plane = plane != 0;
+				g.group = group;
+				grades.push_back (g);
+			}
+		}
+	}
+
+	// read list of VOR transmitters (into the planet's list: RegisterVORs)
+	if (FindLine (is, "BEGIN_NAVBEACON")) {
 		char cbuf[256];
 		for (;;) {
-			if (!ifs.getline (cbuf, 256) || !_strnicmp (cbuf, "END_NAVBEACON", 13)) break;
+			if (!is.getline (cbuf, 256) || !_strnicmp (cbuf, "END_NAVBEACON", 13)) break;
 			Nav *nv = ParseNav (cbuf, _planet);
 			if (nv) {
-				_planet->NavMgr().AddNav (nv);
 				Nav **tmp = new Nav*[nvor+1]; TRACENEW
 				if (nvor) {
 					memcpy (tmp, vor, nvor*sizeof(Nav*));
@@ -88,16 +156,15 @@ Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 		}
 	}
 
-	genmsh_os = genmsh_us = genmsh_col = 0;
+	genmsh_os = genmsh_us = 0;
 	objmsh_os = objmsh_us = 0;
 	objmsh_sh = 0; sh_elev = 0;
-	objmsh_col = 0;
-	nobjmsh_os = nobjmsh_us = nobjmsh_sh = nobjmsh_col = 0;
+	nobjmsh_os = nobjmsh_us = nobjmsh_sh = 0;
 	objmsh_valid = false;
 
-	if (FindLine (ifs, "BEGIN_OBJECTLIST")) {
+	if (FindLine (is, "BEGIN_OBJECTLIST")) {
 		BaseObject *bo;
-		while (bo = BaseObject::Create (this, ifs)) {
+		while (bo = BaseObject::Create (this, is)) {
 			BaseObject **tmp = new BaseObject*[nobj+1]; TRACENEW
 			memcpy (tmp, obj, nobj*sizeof(BaseObject*));
 			if (nobj) delete []obj;
@@ -131,6 +198,21 @@ Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 				Orthodome (rwy[nrwy].lng1, rwy[nrwy].lat1, rwy[nrwy].lng2, rwy[nrwy].lat2, rwy[nrwy].length, rwy[nrwy].appr1);
 				rwy[nrwy].appr1 = posangle (rwy[nrwy].appr1);
 				rwy[nrwy].length *= cbody->Size();
+				{	// (the ground along it graded, overruns and shoulders too: no
+					// procedural relief on a runway, the data levelled to a plane
+					// along it - a runway kilometres from the base's centre lay
+					// on the detail's bumps, and broke up gliders taking off)
+					const double OVERRUN = 150.0, SHOULDER = 30.0, MINWIDTH = 45.0;
+					Vector mid ((p1 + p2) * 0.5);
+					Grade g;
+					g.x = mid.x, g.z = mid.z;
+					g.len = rwy[nrwy].length + 2.0 * OVERRUN;
+					g.wid = std::max (2.0 * prwy->width, MINWIDTH) + 2.0 * SHOULDER;
+					g.bearing = rwy[nrwy].appr1 * DEG;
+					g.plane = true, g.group = 0, g.level = true; // (sloping along it as the ground does, level across)
+					g.paved = !prwy->Unpaved (); // (marked out on a dry lake: bare ground - tracks, its sound)
+					grades.push_back (g);
+				}
 				if (float freq = prwy->GetILSfreq(0)) {
 					navlist.AddNav (rwy[nrwy].ils1 = new Nav_ILS (this, rwy[nrwy].appr1, rwy[nrwy].lng1, rwy[nrwy].lat1, freq)); TRACENEW
 				}
@@ -148,11 +230,11 @@ Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 
 	// read list of surface tiles
 	ntile = ntilebuf = 0;
-	if (FindLine (ifs, "BEGIN_SURFTILELIST")) {
+	if (FindLine (is, "BEGIN_SURFTILELIST")) {
 		char cbuf[256];
 		int res, texflag, ilng, ilat;
 		for (;;) {
-			if (!ifs.getline(cbuf,256) || !_strnicmp (cbuf, "END_SURFTILELIST", 16)) break;
+			if (!is.getline(cbuf,256) || !_strnicmp (cbuf, "END_SURFTILELIST", 16)) break;
 			sscanf (cbuf, "%d%d%d%d", &res, &ilng, &ilat, &texflag);
 			if (ntile == ntilebuf) {
 				SurftileSpec *tmp = new SurftileSpec[ntilebuf+32]; TRACENEW
@@ -176,6 +258,8 @@ Base::Base (char *fname, Planet *_planet, double _lng, double _lat)
 
 Base::~Base ()
 {
+	if (colState == 1 && colFuture.valid ()) // [basebuilder] (hulls being made: not waited for)
+		std::thread ([f = std::move (colFuture)]() mutable { f.wait (); }).detach ();
 	if (npad) {	delete []lspec; lspec = NULL; }
 	if (nrwy) { delete []rwy; rwy = NULL; }
 	if (nobj) { 
@@ -185,7 +269,10 @@ Base::~Base ()
 		delete []obj;
 		obj = NULL;
 	}
-	if (nvor) { delete []vor; vor = NULL; }
+	if (nvor) {
+		if (!vorRegistered) for (DWORD i = 0; i < nvor; i++) delete vor[i]; // [basebuilder] (never in, or taken out of, the planet's list)
+		delete []vor; vor = NULL;
+	}
 	//if (genmsh_os) delete genmsh_os;
 	//if (genmsh_us) delete genmsh_us;
 	// Need to think about this! Destructor tries to release mesh textures,
@@ -194,7 +281,6 @@ Base::~Base ()
 	if (objmsh_os) { delete []objmsh_os; objmsh_os = NULL; }
 	if (objmsh_us) { delete []objmsh_us; objmsh_us = NULL; }
 	if (objmsh_sh) { delete []objmsh_sh; objmsh_sh = NULL; }
-	if (objmsh_col) { delete []objmsh_col; objmsh_col = NULL; }
 	if (sh_elev) { delete []sh_elev; sh_elev = NULL; }
 }
 
@@ -248,7 +334,7 @@ void Base::CreateStaticDeviceObjects ()
 			sprintf (fname, "%s.dds", generic_tex_name[i]);
 			generic_dtex[i] = gclient->clbkLoadTexture (fname);
 			sprintf (fname, "%s_n.dds", generic_tex_name[i]);
-			generic_ntex[i] = gclient->clbkLoadTexture (fname);
+			generic_ntex[i] = gclient->clbkLoadTexture (fname, 0x10); // (optional: few textures have a night map)
 		} else {
 			generic_dtex[i] = NULL;
 			generic_ntex[i] = NULL;
@@ -289,12 +375,37 @@ void Base::DestroyDeviceObjects ()
 	Body::DestroyDeviceObjects ();
 }
 
+namespace {
+	/// A landing pad keeps at least this much ground about its centre dry [m] (a vessel on it:
+	/// some pads are markers, drawn at no size)
+	constexpr double DRY_PAD_MIN = 50.0;
+}
+
 void Base::Setup ()
 {
-	elev = RefPlanet()->Elevation (lng, lat); 
+	if (!floating) elev = RefPlanet()->Elevation (lng, lat);
 	if (elev) {
 		rad += elev;
 		cbody->EquatorialToLocal (lng, lat, rad, rpos);
+	}
+
+	if (ElevationManager *emgr = ((Planet*)cbody)->ElevMgr()) {
+		for (const Deck &d : decks) {
+			double dlng, dlat;
+			Rel_EquPos (Vector (d.x, 0, d.z), dlng, dlat);
+			emgr->AddDeck (dlat, dlng, d.r, elev + d.h, this);
+		}
+		// (a land base's pads are ground, not sea: a coast's data at the datum and its water mask
+		// would have the swell over a pad)
+		if (!floating)
+			for (DWORD i = 0; i < nobj; i++)
+				if (obj[i]->GetSpecs() & OBJSPEC_LPAD) {
+					const Lpad *pad = (const Lpad*)obj[i];
+					double plng, plat;
+					Rel_EquPos (pad->GetPos (), plng, plat);
+					// (at least the ground a vessel on it stands on: some pads are markers, drawn at no size)
+					emgr->AddDryLand (plat, plng, std::max (pad->Reach (), DRY_PAD_MIN), this);
+				}
 	}
 
 	for (DWORD i = 0; i < nobj; i++)
@@ -366,6 +477,29 @@ void Base::DestroySurfaceTiles ()
 	}
 }
 
+void Base::RegisterVORs (NavManager &nm)
+{
+	if (vorRegistered) return;
+	for (DWORD i = 0; i < nvor; i++) nm.AddNav (vor[i]);
+	vorRegistered = true;
+}
+
+void Base::UnregisterVORs (NavManager &nm)
+{
+	if (!vorRegistered) return;
+	for (DWORD i = 0; i < nvor; i++) nm.DelNav (vor[i]);
+	vorRegistered = false;
+}
+
+void Base::SetPadStatus (int pad, int status, VesselBase *vessel)
+{
+	if (pad < 0 || pad >= (int)npad) return;
+	if (!lspec[pad].status && status) padfree--;
+	else if (lspec[pad].status && !status) padfree++;
+	lspec[pad].status = status;
+	lspec[pad].vessel = status ? vessel : 0;
+}
+
 void Base::Attach (Planet *_parent)
 {
 	cbody = _parent;
@@ -374,7 +508,7 @@ void Base::Attach (Planet *_parent)
 	double slng = sin(lng), clng = cos(lng);
 	double slat = sin(lat), clat = cos(lat);
 	rad = cbody->Size(); // dist from planet centre
-	elev = 0.0;
+	if (!floating) elev = 0.0;
 	cbody->EquatorialToLocal (slng, clng, slat, clat, rad, rpos);
 	s0->vel.Set (0,0,0);                         // base is fixed to ground
 	rrot.Set ( clng*slat, clng*clat, -slng,   // rotate from local
@@ -407,11 +541,83 @@ void Base::ExportShadowGeometry (Mesh ***mesh_shadow, double **elev, DWORD *nmes
 	*nmesh_shadow = nobjmsh_sh;
 }
 
-void Base::ExportCollisionMeshes (Mesh ***mesh_col, DWORD *nmesh_col) const
+// the merged meshes' group flags: bit 0 no ground shadow; MESHGRP_RUNWAY a
+// runway with markings (its texture coordinates its slabs: the client draws
+// the markings; with MESHGRP_UNPAVED one marked out on bare ground: its
+// lines only)
+static DWORD GroupFlag (BaseObject *bo, bool groundsh)
 {
-	ScanObjectMeshes();
-	*mesh_col = objmsh_col;
-	*nmesh_col = nobjmsh_col;
+	DWORD f = groundsh ? 0 : 1;
+	if ((bo->GetSpecs() & OBJSPEC_RWY) && ((Runway*)bo)->Marked ()) f |= MESHGRP_RUNWAY;
+	if ((bo->GetSpecs() & OBJSPEC_RWY) && ((Runway*)bo)->Unpaved ()) f |= MESHGRP_UNPAVED;
+	if ((bo->GetSpecs() & OBJSPEC_LPAD) && ((Lpad*)bo)->Marked ()) f |= MESHGRP_PAD;
+	if (bo->GetBuildingSpec (nullptr)) f |= MESHGRP_BUILDING;
+	if (bo->GetTrainSpec (nullptr)) f |= MESHGRP_TRAIN | MESHGRP_NOCOLLIDE; // (trains: no collision shapes, as before)
+	return f;
+}
+
+double Base::PadReach (DWORD pad) const
+{
+	for (DWORD i = 0; i < nobj; i++)
+		if ((obj[i]->GetSpecs() & OBJSPEC_LPAD) && ((Lpad*)obj[i])->GetPadno () == pad) return ((Lpad*)obj[i])->Reach ();
+	return 0.0;
+}
+
+double Base::PadTouchRadius (DWORD pad) const
+{
+	for (DWORD i = 0; i < nobj; i++)
+		if ((obj[i]->GetSpecs() & OBJSPEC_LPAD) && ((Lpad*)obj[i])->GetPadno () == pad) return 30.0 * std::max (1.0, ((Lpad*)obj[i])->Scale ());
+	return 30.0;
+}
+
+bool Base::GetPadSpec (DWORD pad, PADSPEC *spec) const
+{
+	for (DWORD i = 0; i < nobj; i++)
+		if ((obj[i]->GetSpecs() & OBJSPEC_LPAD) && ((Lpad*)obj[i])->GetPadno () == pad) {
+			((Lpad*)obj[i])->GetSpec (spec);
+			return true;
+		}
+	return false;
+}
+
+DWORD Base::GetBuildings (BASEBUILDINGSPEC *spec, DWORD n) const
+{
+	DWORD k = 0;
+	for (DWORD i = 0; i < nobj; i++)
+		if (obj[i]->GetBuildingSpec (nullptr)) {
+			if (spec && k < n) obj[i]->GetBuildingSpec (spec + k), spec[k].index = k;
+			k++;
+		}
+	return k;
+}
+
+DWORD Base::GetTrains (TRAINSPEC *spec, DWORD n) const
+{
+	DWORD k = 0;
+	for (DWORD i = 0; i < nobj; i++)
+		if (obj[i]->GetTrainSpec (nullptr)) {
+			if (spec && k < n) obj[i]->GetTrainSpec (spec + k);
+			k++;
+		}
+	return k;
+}
+
+const char *Base::GenericTextureName (LONGLONG id)
+{
+	for (int i = 0; i < ngenerictex; i++)
+		if (generic_tex_id[i] == id) return generic_tex_name[i];
+	return nullptr;
+}
+
+DWORD Base::GetRunways (RUNWAYSPEC *spec, DWORD n) const
+{
+	DWORD k = 0;
+	for (DWORD i = 0; i < nobj; i++)
+		if (obj[i]->GetSpecs() & OBJSPEC_RWY) {
+			if (spec && k < n) ((Runway*)obj[i])->GetSpec (spec + k);
+			k++;
+		}
+	return k;
 }
 
 void Base::ScanObjectMeshes () const
@@ -421,9 +627,9 @@ void Base::ScanObjectMeshes () const
 	DWORD i, j, k, ng, spec, nvtx, nidx;
 	LONGLONG texid;
 	bool undersh, groundsh;
-	GroupSpec *grp_os = 0, *grp_us = 0, *grp_col = 0; // mesh groups for the meshes compiled from generic primitives (over and under shadows)
-	DWORD ngrp_os = 0, ngrp_us = 0, ngrp_col = 0;
-	nobjmsh_os = nobjmsh_us = nobjmsh_sh = nobjmsh_col = 0;
+	GroupSpec *grp_os = 0, *grp_us = 0; // mesh groups for the meshes compiled from generic primitives (over and under shadows)
+	DWORD ngrp_os = 0, ngrp_us = 0;
+	nobjmsh_os = nobjmsh_us = nobjmsh_sh = 0;
 	bool bshadow = g_pOrbiter->Cfg()->CfgVisualPrm.bShadows;
 
 	for (i = 0; i < nobj; i++) {
@@ -437,8 +643,9 @@ void Base::ScanObjectMeshes () const
 					DWORD &ngrp     = (undersh ? ngrp_us : ngrp_os);
 					GroupSpec *&grp = (undersh ? grp_us : grp_os);
 					DWORD texidx = GetGenericTextureIdx (texid);
+					DWORD flag = GroupFlag (bo, groundsh);
 					for (k = 0; k < ngrp; k++) {
-						if (grp[k].TexIdx == texidx && (grp[k].UsrFlag & 0x1) != groundsh) {
+						if (grp[k].TexIdx == texidx && grp[k].UsrFlag == flag) {
 							grp[k].nVtx += nvtx;
 							grp[k].nIdx += nidx;
 							break;
@@ -454,36 +661,8 @@ void Base::ScanObjectMeshes () const
 						grp[ngrp].nVtx = nvtx;
 						grp[ngrp].nIdx = nidx;
 						grp[ngrp].TexIdx = texidx;
-						grp[ngrp].UsrFlag = (groundsh ? 0:1);
+						grp[ngrp].UsrFlag = flag;
 						ngrp++;
-					}
-				}
-			}
-		}
-		if ((spec & OBJSPEC_COLLISION) && (spec & OBJSPEC_EXPORTVERTEX)) {
-			ng = bo->nGroup();
-			for (j = 0; j < ng; j++) {
-				if (bo->GetGroupSpec (j, nvtx, nidx, texid, undersh, groundsh)) {
-					DWORD texidx = GetGenericTextureIdx (texid);
-					for (k = 0; k < ngrp_col; k++) {
-						if (grp_col[k].TexIdx == texidx && (grp_col[k].UsrFlag & 0x1) != groundsh) {
-							grp_col[k].nVtx += nvtx;
-							grp_col[k].nIdx += nidx;
-							break;
-						}
-					}
-					if (k == ngrp_col) {
-						GroupSpec *tmp = new GroupSpec[ngrp_col+1]; TRACENEW
-						if (ngrp_col) {
-							memcpy (tmp, grp_col, ngrp_col*sizeof(GroupSpec));
-							delete []grp_col;
-						}
-						grp_col = tmp;
-						grp_col[ngrp_col].nVtx = nvtx;
-						grp_col[ngrp_col].nIdx = nidx;
-						grp_col[ngrp_col].TexIdx = texidx;
-						grp_col[ngrp_col].UsrFlag = (groundsh ? 0:1);
-						ngrp_col++;
 					}
 				}
 			}
@@ -492,14 +671,11 @@ void Base::ScanObjectMeshes () const
 			if (spec & OBJSPEC_UNDERSHADOW) nobjmsh_us++;
 			else                            nobjmsh_os++;
 		}
-		if ((spec & OBJSPEC_COLLISION) && (spec & OBJSPEC_EXPORTMESH)) nobjmsh_col++;
 		if (bshadow && (spec & OBJSPEC_EXPORTSHADOWMESH)) nobjmsh_sh++;
 	}
-
-	for (i = 0; i < 3; i++) {
-		DWORD &ngrp = (i==0 ? ngrp_us : (i==1 ? ngrp_os : ngrp_col));
-		if (!ngrp) continue;
-		GroupSpec *&grp = (i==0 ? grp_us : (i==1 ? grp_os : grp_col));
+	for (i = 0; i < 2; i++) {
+		DWORD &ngrp = (i==0 ? ngrp_us : ngrp_os);
+		GroupSpec *&grp = (i==0 ? grp_us : grp_os);
 		for (j = 0; j < ngrp; j++) {
 			grp[j].Vtx = new NTVERTEX[grp[j].nVtx]; TRACENEW
 			grp[j].Idx = new WORD[grp[j].nIdx]; TRACENEW
@@ -509,11 +685,9 @@ void Base::ScanObjectMeshes () const
 	}
 	if (ngrp_os) nobjmsh_os++;
 	if (ngrp_us) nobjmsh_us++;
-	if (ngrp_col) nobjmsh_col++;
 	if (nobjmsh_os) { objmsh_os = new Mesh*[nobjmsh_os]; nobjmsh_os = 0; TRACENEW }
 	if (nobjmsh_us) { objmsh_us = new Mesh*[nobjmsh_us]; nobjmsh_us = 0; TRACENEW }
 	if (nobjmsh_sh) { objmsh_sh = new Mesh*[nobjmsh_sh]; sh_elev = new double[nobjmsh_sh]; nobjmsh_sh = 0; TRACENEW }
-	if (nobjmsh_col) { objmsh_col = new Mesh*[nobjmsh_col]; nobjmsh_col = 0; TRACENEW }
 
 	for (i = 0; i < nobj; i++) {
 		BaseObject *bo = obj[i];
@@ -525,34 +699,18 @@ void Base::ScanObjectMeshes () const
 				DWORD &ngrp     = (undersh ? ngrp_us : ngrp_os);
 				GroupSpec *&grp = (undersh ? grp_us : grp_os);
 				DWORD texidx = GetGenericTextureIdx (texid);
+				DWORD flag = GroupFlag (bo, groundsh);
 				for (k = 0; k < ngrp; k++) {
-					if (grp[k].TexIdx == texidx && (grp[k].UsrFlag & 0x1) != groundsh) break;
+					if (grp[k].TexIdx == texidx && grp[k].UsrFlag == flag) break;
 				}
 				bo->ExportGroup (j, grp[k].Vtx+grp[k].nVtx, grp[k].Idx+grp[k].nIdx, grp[k].nVtx);
 				grp[k].nVtx += nvtx;
 				grp[k].nIdx += nidx;
 			}
 		}
-		if ((spec & OBJSPEC_COLLISION) && (spec & OBJSPEC_EXPORTVERTEX)) {
-			ng = bo->nGroup();
-			for (j = 0; j < ng; j++) {
-				bo->GetGroupSpec (j, nvtx, nidx, texid, undersh, groundsh);
-				DWORD texidx = GetGenericTextureIdx (texid);
-				for (k = 0; k < ngrp_col; k++) {
-					if (grp_col[k].TexIdx == texidx && (grp_col[k].UsrFlag & 0x1) != groundsh) break;
-				}
-				bo->ExportGroup (j, grp_col[k].Vtx+grp_col[k].nVtx, grp_col[k].Idx+grp_col[k].nIdx, grp_col[k].nVtx);
-				grp_col[k].nVtx += nvtx;
-				grp_col[k].nIdx += nidx;
-			}
-		}
 		if (spec & OBJSPEC_EXPORTMESH) {
 			if (spec & OBJSPEC_UNDERSHADOW) objmsh_us[nobjmsh_us++] = bo->ExportMesh();
 			else                            objmsh_os[nobjmsh_os++] = bo->ExportMesh();
-		}
-		if ((spec & OBJSPEC_COLLISION) && (spec & OBJSPEC_EXPORTMESH)) {
-			Mesh *col_msh = bo->ExportMesh();
-			if (col_msh) objmsh_col[nobjmsh_col++] = col_msh;
 		}
 		if (bshadow && (spec & OBJSPEC_EXPORTSHADOWMESH)) {
 			Mesh *shmsh = bo->ExportShadowMesh (sh_elev[nobjmsh_sh]);
@@ -560,33 +718,147 @@ void Base::ScanObjectMeshes () const
 		}
 	}
 
-	for (i = 0; i < 3; i++) {
-		DWORD &ngrp = (i==0 ? ngrp_us : (i==1 ? ngrp_os : ngrp_col));
-		if (!ngrp) continue;
-		GroupSpec *&grp = (i==0 ? grp_us : (i==1 ? grp_os : grp_col));
-		Mesh *mesh = new Mesh; TRACENEW
-		if (i==0) genmsh_us = mesh;
-		else if (i==1) genmsh_os = mesh;
-		else genmsh_col = mesh;
-
-		for (j = 0; j < ngrp; j++) {
-			DWORD texidx = grp[j].TexIdx;
-			int tidx = (texidx != (DWORD)-1 ? mesh->AddTexture (generic_dtex[texidx]) : SPEC_DEFAULT);
-			int gidx = mesh->AddGroup (grp[j].Vtx, grp[j].nVtx, grp[j].Idx, grp[j].nIdx, SPEC_DEFAULT, tidx);
-			mesh->GetGroup(gidx)->UsrFlag = grp[j].UsrFlag;
-			if (texidx != (DWORD)-1 && generic_ntex[texidx]) {
-				tidx = mesh->AddTexture (generic_ntex[texidx]);
-				mesh->GetGroup(gidx)->TexIdxEx[0] = tidx;
+	for (i = 0; i < 2; i++) {
+		DWORD &ngrp = (i==0 ? ngrp_us : ngrp_os);
+		if (ngrp) {
+			GroupSpec *&grp = (i==0 ? grp_us : grp_os);
+			Mesh *mesh = new Mesh; TRACENEW
+			if (i==0) genmsh_us = mesh;
+			else      genmsh_os = mesh;
+			for (j = 0; j < ngrp; j++) {
+				DWORD texidx = grp[j].TexIdx;
+				int tidx = (texidx != (DWORD)-1 ? mesh->AddTexture (generic_dtex[texidx]) : SPEC_DEFAULT);
+				// note: shallow copy - don't delete vertex and index arrays!
+				int gidx = mesh->AddGroup (grp[j].Vtx, grp[j].nVtx, grp[j].Idx, grp[j].nIdx, SPEC_DEFAULT, tidx);
+				mesh->GetGroup(gidx)->UsrFlag = grp[j].UsrFlag;
+				// add night texture
+				if (texidx != (DWORD)-1 && generic_ntex[texidx]) {
+					tidx = mesh->AddTexture (generic_ntex[texidx]);
+					mesh->GetGroup(gidx)->TexIdxEx[0] = tidx;
+				}
 			}
+			delete []grp;
+			grp = NULL;
+			if (i==0) objmsh_us[nobjmsh_us++] = mesh;
+			else      objmsh_os[nobjmsh_os++] = mesh;
 		}
-		delete []grp;
-		grp = NULL;
-		if (i==0) objmsh_us[nobjmsh_us++] = mesh;
-		else if (i==1) objmsh_os[nobjmsh_os++] = mesh;
-		else objmsh_col[nobjmsh_col++] = mesh;
 	}
 	objmsh_valid = true;
 }
+
+const std::vector<collision::Hull> &Base::CollisionHulls () const
+{
+	if (colState == 2) return colHulls;
+	if (colState == 1) {
+		if (colFuture.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return colHulls;
+		ColResult r = colFuture.get();
+		colHulls = std::move (r.hulls);
+		colParts = r.parts, colMade = r.made;
+		colRadius = 0.0;
+		for (const collision::Hull &h : colHulls)
+			colRadius = std::max (colRadius, h.centre.length() + h.radius);
+		LOGOUT ("Collision hulls of base %s: %d from %d parts (%d decomposed)", Name(), (int)colHulls.size(), colParts, colMade);
+		colState = 2;
+		return colHulls;
+	}
+	colState = 1;
+	const double MIN_HEIGHT = 1.0; // [m] objects lower than this are flat (driven over)
+	std::vector<std::vector<convex::Triangle>> parts;
+	std::vector<NTVERTEX> vtx;
+	std::vector<WORD> idx;
+	for (DWORD i = 0; i < nobj; i++) {
+		BaseObject *bo = obj[i];
+		DWORD spec = bo->GetSpecs();
+		if (spec & (OBJSPEC_LPAD | OBJSPEC_RWY | OBJSPEC_UPDATEVERTEX | OBJSPEC_UNDERSHADOW)) continue;
+		bo->Activate();
+		std::vector<convex::Triangle> tris;
+		auto addTris = [&](const NTVERTEX *v, const WORD *ix, DWORD nidx) {
+			for (DWORD k = 0; k + 2 < nidx; k += 3)
+				tris.push_back ({Vector (v[ix[k]].x, v[ix[k]].y, v[ix[k]].z), Vector (v[ix[k+1]].x, v[ix[k+1]].y, v[ix[k+1]].z),
+				                 Vector (v[ix[k+2]].x, v[ix[k+2]].y, v[ix[k+2]].z)});
+		};
+		if (spec & OBJSPEC_EXPORTVERTEX) {
+			for (int j = 0; j < bo->nGroup(); j++) {
+				DWORD nvtx, nidx;
+				LONGLONG texid;
+				bool undersh, groundsh;
+				if (!bo->GetGroupSpec (j, nvtx, nidx, texid, undersh, groundsh) || undersh || !nvtx || !nidx) continue;
+				vtx.assign (nvtx, NTVERTEX{});
+				idx.assign (nidx, 0);
+				DWORD ofs = 0;
+				bo->ExportGroup (j, vtx.data(), idx.data(), ofs);
+				addTris (vtx.data(), idx.data(), nidx);
+			}
+		}
+		if (spec & OBJSPEC_EXPORTMESH) {
+			if (Mesh *m = bo->ExportMesh()) {
+				bool proxy = collision::HasProxy (*m);
+				for (DWORD g = 0; g < m->nGroup(); g++) {
+					const GroupSpec *grp = m->GetGroup (g);
+					if (!grp || grp->nIdx < 3 || !collision::Collides (grp->UsrFlag, proxy)) continue;
+					addTris (grp->Vtx, grp->Idx, grp->nIdx);
+				}
+			}
+		}
+		if (tris.empty()) continue;
+		double ylo = 1e30, yhi = -1e30;
+		for (const convex::Triangle &t : tris)
+			for (const Vector *p : {&t.a, &t.b, &t.c}) ylo = std::min (ylo, p->y), yhi = std::max (yhi, p->y);
+		if (yhi - ylo < MIN_HEIGHT) continue;
+		parts.push_back (std::move (tris));
+	}
+	// (the objects' triangles are gathered here: base objects are not
+	// thread-safe; their decomposition goes to a worker, or is waited for
+	// with a fixed time step: repeatable runs)
+	// ([basebuilder] each object's hulls cached by its own triangles: an
+	// edited base decomposes only the objects that changed)
+	colFuture = std::async (std::launch::async, [parts = std::move (parts)]() {
+		ColResult r;
+		r.parts = (int)parts.size ();
+		for (const auto &p : parts) {
+			bool cached = false;
+			std::vector<collision::Hull> h = collision::TriangleHulls ("base part", { p }, false, &cached);
+			if (!cached) r.made++;
+			for (collision::Hull &x : h) r.hulls.push_back (std::move (x));
+		}
+		return r;
+	});
+	if (td.FixedStep() > 0.0) colFuture.wait ();
+	return CollisionHulls ();
+}
+
+void Base::ReleaseContents ()
+{
+	DestroyDeviceObjects ();
+	if (nobj) {
+		for (DWORD i = 0; i < nobj; i++) delete obj[i];
+		delete []obj;
+		obj = NULL;
+		nobj = 0;
+	}
+	if (objmsh_os) { delete []objmsh_os; objmsh_os = NULL; }
+	if (objmsh_us) { delete []objmsh_us; objmsh_us = NULL; }
+	if (objmsh_sh) { delete []objmsh_sh; objmsh_sh = NULL; }
+	if (sh_elev) { delete []sh_elev; sh_elev = NULL; }
+	nobjmsh_os = nobjmsh_us = nobjmsh_sh = 0;
+	if (colState == 2) std::vector<collision::Hull> ().swap (colHulls);
+}
+
+void Base::AdoptInterimHulls (const Base &old)
+{
+	if (old.colState != 2 || colState != 0) return;
+	colHulls = old.colHulls;
+	colRadius = old.colRadius;
+}
+
+bool Base::HullsReady (int *parts, int *made) const
+{
+	CollisionHulls ();
+	if (parts) *parts = colParts;
+	if (made) *made = colMade;
+	return colState == 2;
+}
+
 void Base::Update (bool force)
 {
 	s1->R.Set (rrot);
@@ -608,18 +880,44 @@ void Base::Update (bool force)
 
 void Base::Rel_EquPos (const Vector &relpos, double &_lng, double &_lat) const
 {
-	_lng = lng + relpos.z/(cbody->Size()*cos(lat));
-	_lat = lat - relpos.x/cbody->Size();
+	// (the point of the base's tangent plane, where its objects are drawn,
+	// projected to the sphere: exact also near the poles)
+	double R = cbody->Size();
+	double slng = sin(lng), clng = cos(lng), slat = sin(lat), clat = cos(lat);
+	double px = R*clat*clng + relpos.x*slat*clng - relpos.z*slng;
+	double py = R*slat      - relpos.x*clat;
+	double pz = R*clat*slng + relpos.x*slat*slng + relpos.z*clng;
+	_lng = atan2 (pz, px);
+	_lat = atan2 (py, hypot (px, pz));
+}
+
+bool Base::Paved (double _lng, double _lat) const
+{
+	if (grades.empty ()) return false;
+	// (in its tangent plane: x south, z east; the inverse of Rel_EquPos)
+	double R = cbody->Size ();
+	double slng = sin (lng), clng = cos (lng), slat = sin (lat), clat = cos (lat);
+	Vector p (cos (_lat) * cos (_lng), sin (_lat), cos (_lat) * sin (_lng));
+	Vector c (clat * clng, slat, clat * slng);
+	if (dotp (p, c) < 0.99) return false; // (some 900 km away at least on Earth)
+	double x = R * dotp (p, Vector (slat * clng, -clat, slat * slng));
+	double z = R * dotp (p, Vector (-slng, 0.0, clng));
+	for (const Grade &g : grades) {
+		if (!g.paved) continue;
+		double br = g.bearing * RAD;
+		double dx = x - g.x, dz = z - g.z;
+		double along = -dx * cos (br) + dz * sin (br), across = dx * sin (br) + dz * cos (br);
+		if (fabs (along) <= 0.5 * g.len && fabs (across) <= 0.5 * g.wid) return true;
+	}
+	return false;
 }
 
 void Base::Pad_EquPos (DWORD padno, double &_lng, double &_lat) const
 {
 	_lng = lng;
 	_lat = lat;
-	if (padno < npad) {
-		_lng += lspec[padno].relpos.z/(cbody->Size()*cos(lat));
-		_lat -= lspec[padno].relpos.x/cbody->Size();
-	}
+	if (padno < npad)
+		Rel_EquPos (lspec[padno].relpos, _lng, _lat);
 }
 
 bool Base::GetGenericTexture (LONGLONG id, SURFHANDLE &daytex, SURFHANDLE &nighttex) const
@@ -648,7 +946,7 @@ int Base::OccupyPad (Vessel *vessel, int pad, bool forcepad)
 	DWORD i;
 
 	if (forcepad) {
-		if (pad < 0) return -1;
+		if (pad < 0 || pad >= (int)npad) return -1; // ([basebuilder] a pad an edit took away)
 		if (lspec[pad].status == 0) padfree--;
 		lspec[pad].status = 1;
 		lspec[pad].vessel = vessel;
@@ -754,32 +1052,32 @@ void Base::ReportTakeoff (Vessel *vessel)
 
 int Base::ReportTouchdown (VesselBase *vessel, double vlng, double vlat)
 {
-	const double padrad = 30.0; // landing pad size
 	double plng, plat, dist, bdir;
 	DWORD i, padno = (DWORD)-1;
+	// ([basebuilder] the nearest pad within its touch radius: 30 m, further on a pad larger than stock)
+	double best = 1e30;
 	for (i = 0; i < npad; i++) {
 		Pad_EquPos (i, plng, plat);
 		Orthodome (vlng, vlat, plng, plat, dist, bdir);
 		dist *= cbody->Size();
-		if (dist < padrad) {
-			if (lspec[i].status == 0) padfree--;
-			// else lspec[i].vessel->CancelClearance();
-			lspec[i].status = 1;
-			lspec[i].vessel = vessel;
-			padno = i;
-			break;
-		}
+		if (dist < PadTouchRadius (i) && dist < best) best = dist, padno = i;
 	}
-	if (padno != (DWORD)-1) { // cancel all other requests for this vessel
-		if (g_pOrbiter->Cfg()->CfgLogicPrm.bPadRefuel)
-			vessel->Refuel();
-		for (i = 0; i < npad; i++) {
-			if (i == padno) continue;
-			if (lspec[i].status && lspec[i].vessel == vessel) {
-				lspec[i].status = 0;
-				lspec[i].vessel = 0;
-				padfree++;
-			}
+	if (padno != (DWORD)-1) {
+		if (lspec[padno].status == 0) padfree--;
+		// else lspec[padno].vessel->CancelClearance();
+		lspec[padno].status = 1;
+		lspec[padno].vessel = vessel;
+	}
+	if (padno != (DWORD)-1 && g_pOrbiter->Cfg()->CfgLogicPrm.bPadRefuel)
+		vessel->Refuel();
+	// cancel all other requests for this vessel ([basebuilder] also when it
+	// is set down off the pads: a pad it held is free)
+	for (i = 0; i < npad; i++) {
+		if (i == padno) continue;
+		if (lspec[i].status && lspec[i].vessel == vessel) {
+			lspec[i].status = 0;
+			lspec[i].vessel = 0;
+			padfree++;
 		}
 	}
 	return (int)padno;
@@ -788,4 +1086,24 @@ int Base::ReportTouchdown (VesselBase *vessel, double vlng, double vlat)
 double Base::CosSunAlt () const
 {
 	return (s0->R.m12*s0->pos.x + s0->R.m22*s0->pos.y + s0->R.m32*s0->pos.z) / (-s0->pos.length());
+}
+
+double Base::FootprintRadius () const
+{
+	double r = 0.0;
+	for (DWORD i = 0; i < nobj; i++) {
+		const Vector &p = obj[i]->RelPos();
+		r = std::max (r, std::hypot (p.x, p.z));
+	}
+	for (DWORD i = 0; i < npad; i++)
+		r = std::max (r, std::hypot (lspec[i].relpos.x, lspec[i].relpos.z));
+	double R = RefPlanet()->Size();
+	for (DWORD i = 0; i < nrwy; i++) {
+		for (int k = 0; k < 2; k++) {
+			double rlng = k ? rwy[i].lng2 : rwy[i].lng1, rlat = k ? rwy[i].lat2 : rwy[i].lat1;
+			double c = sin (lat) * sin (rlat) + cos (lat) * cos (rlat) * cos (rlng - lng);
+			r = std::max (r, R * acos (std::min (1.0, std::max (-1.0, c))));
+		}
+	}
+	return r;
 }

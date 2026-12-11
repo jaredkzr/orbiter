@@ -38,7 +38,11 @@
 using std::min;
 using std::max;
 
+#ifdef _WIN32
 #define LOADBMP(id) (LoadBitmap (g_Param.hDLL, MAKEINTRESOURCE (id)))
+#else
+#define LOADBMP(id) ((HBITMAP)NULL) // no Win32 bitmap resources (panels require a graphics client)
+#endif
 
 // ==============================================================
 // Global parameters
@@ -690,7 +694,7 @@ void ShuttleA::ComputePayloadMass()
 
 		}
 	}
-	SetEmptyMass (EMPTY_MASS + payload_mass);
+	// (the payloads' mass is part of the dynamics: IncludeAttachedMass)
 
 }
 
@@ -1069,6 +1073,7 @@ void ShuttleA::clbkSetClassCaps (FILEHANDLE cfg)
 	SetSize (17.0);
 	SetClipRadius(19.0);
 	SetPMI (_V(86.6, 89.8, 5.5));
+	IncludeAttachedMass (true); // (cargo pods)
 	SetEmptyMass (EMPTY_MASS);
 	payload_mass = 0.0;
 	VECTOR3 r[2] = {{0,0,8}, {0,0,-8}};
@@ -1428,7 +1433,7 @@ void ShuttleA::clbkPostCreation ()
 	SetAnimation (anim_dock, dock_proc);
 	SetAnimation (anim_gear, gear_proc);
 
-	SetEmptyMass (EMPTY_MASS + payload_mass);
+	SetEmptyMass (EMPTY_MASS);
 }
 
 // --------------------------------------------------------------
@@ -2485,6 +2490,7 @@ DLLCLBK void ovcExit (VESSEL *vessel)
 	if (vessel) delete (ShuttleA*)vessel;
 }
 
+#ifdef _WIN32 // scenario editor pages (Win32 dialogs)
 // ==============================================================
 // Scenario editor interface
 // ==============================================================
@@ -2610,3 +2616,4 @@ DLLCLBK void secInit (HWND hEditor, OBJHANDLE hVessel)
 	EditorPageSpec eps1 = {"Animations", g_Param.hDLL, IDD_EDITOR_PG1, EdPg1Proc};
 	SendMessage (hEditor, WM_SCNEDITOR, SE_ADDPAGEBUTTON, (LPARAM)&eps1);
 }
+#endif // _WIN32

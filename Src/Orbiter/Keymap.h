@@ -10,6 +10,7 @@
 
 #include "windows.h"
 #include "Orbitersdk.h"
+#include <string>
 
 // key modifier list
 #define KMOD_LSHIFT 0x0100
@@ -42,6 +43,13 @@ public:
 	// return true if logical function lfunc is selected by key and kstate
 	// (kstate only used for modifier keys)
 	// if clearkey == true then key is set to 0 on return, if a match is found
+
+	WORD Key (int lfunc) const { return func[lfunc]; }
+	// key assigned to logical function lfunc (LOBYTE: key id; HIBYTE: modifier)
+
+	std::string Label (int lfunc) const;
+	// the key assigned to logical function lfunc, for display (e.g. "Ctrl+F1",
+	// "Num 5"); empty if none
 
 private:
 	bool IsMatchingModifier (char *kstate, WORD key) const;

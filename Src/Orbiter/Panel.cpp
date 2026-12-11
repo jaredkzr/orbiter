@@ -5,8 +5,10 @@
 #include "Panel.h"
 #include "Pane.h"
 #include "Vessel.h"
-#include "Texture.h"
 #include "Log.h"
+#ifndef _WIN32
+#include "Platform.h"
+#endif
 
 using namespace std;
 
@@ -120,6 +122,29 @@ void Panel::Move (LONG dx, LONG dy)
 	MFDMoved();
 }
 
+bool Panel::MFDAt (int x, int y, int &id, float &u, float &v, bool unbounded) const
+{
+	for (int i = 0; i < MAXMFD; i++) {
+		if (unbounded && i != id) continue;
+		if (!mfd[i].exist || !pane->mfd[i].instr || mfd[i].w <= 0 || mfd[i].h <= 0) continue;
+		float uu = (x + 0.5f - (mfd[i].panel_pos.left + X0)) / mfd[i].w;
+		float vv = (y + 0.5f - (mfd[i].panel_pos.top + Y0)) / mfd[i].h;
+		if (unbounded || (uu >= 0.0f && uu < 1.0f && vv >= 0.0f && vv < 1.0f)) {
+			id = i, u = uu, v = vv;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool Panel::MFDToScreen (int i, float u, float v, float &x, float &y) const
+{
+	if (i < 0 || i >= MAXMFD || !mfd[i].exist) return false;
+	x = mfd[i].panel_pos.left + X0 + u * mfd[i].w;
+	y = mfd[i].panel_pos.top + Y0 + v * mfd[i].h;
+	return true;
+}
+
 void Panel::MFDMoved ()
 {
 	for (int i = 0; i < MAXMFD; i++) {
@@ -139,6 +164,7 @@ void Panel::MFDMoved ()
 
 void Panel::DefineBackground (HBITMAP hBmp, DWORD flag, DWORD _ck)
 {
+#ifdef _WIN32
 	if (!gc) return;
 
 	//HRESULT res;
@@ -213,6 +239,7 @@ void Panel::DefineBackground (HBITMAP hBmp, DWORD flag, DWORD _ck)
 	}
 
 	visible = true;
+#endif
 }
 
 void Panel::DefineArea (int aid, const RECT &pos, int draw_mode, int mouse_mode, int bkmode)
@@ -357,7 +384,7 @@ void Panel::RegisterMFD (int id, const MFDSPEC &spec)
 	mfd[id].exist = true;
 }
 
-void Panel::Point2Screen (long srcX, long srcY, long &tgtX, long &tgtY) const
+void Panel::Point2Screen (LONG srcX, LONG srcY, LONG &tgtX, LONG &tgtY) const
 {
 	if (scaled) {
 		srcX = (long)(srcX*scale);
@@ -420,10 +447,14 @@ bool Panel::ProcessMouse (UINT event, DWORD state, int x, int y)
 void Panel::GetMouseState (int &idx, int &state, int &mx, int &my) const
 {
 	if (mstate & PANEL_MOUSE_PRESSED) {
-		POINT pt;
+		POINT pt = {0, 0};
+#ifdef _WIN32
 		GetCursorPos (&pt);
 		if (cwnd) // need to subtract client window offset
 			ScreenToClient (cwnd, &pt);
+#else
+		{ int x, y; orbiter::platform::GetMousePos (x, y); pt.x = x, pt.y = y; } // (the cursor in the render window)
+#endif
 		pt.x -= X0, pt.y -= Y0;
 		if (scaled) pt.x = (int)(pt.x*iscale), pt.y = (int)(pt.y*iscale);
 		mousex = pt.x - area[idx_mfocus]->pos.left;

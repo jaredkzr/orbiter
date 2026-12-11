@@ -1,0 +1,182 @@
+# [accfixB] Design 19 acceptance, group B (B2): a Shuttle-style stack flies straight up with no stick input once its main
+# engines point through the centre of gravity. The fixture (Tests/Creator/AccStackB19, written by Creator.Kit "[accfixB]")
+# is the tester's AccShuttle stack (AccStack19) built the Shuttle way: three 2.0 m hydrogen engines on the "Shuttle
+# orbiter" template's engine nodes, its tank on a side decoupler, two boosters on mirrored side decouplers on the tank,
+# "Release from the stand" first. Opened in the hangar, its lift-off thrust misses the CG by more than 0.1 m: Checks has a
+# tip with the fix-it "Point the main engines through the centre of gravity", which nothing applies unasked; clicked, the
+# thrust passes within 0.1 m of it. In Shape mode the fuselage's Nodes tab places an engine node by a click in a flat pane
+# (Section, the aft section picked: on the aft bulkhead), taken back with Ctrl+Z; [accfixB] fix 1: a mount node by a click
+# in the Front pane, taken back; Systems' Groups chips put the top SSME in Hover, Save keeps it (tagged the author's), and
+# back to Main it is the kit's again. Flown from the launch pad, the throttle open and Space releasing the stand, it climbs
+# with no other input: under 5 deg off the vertical for the first 10 s (sampled every 0.5 s), and past 1 km up within 10
+# deg of it. Before: the tester's stack sank, tipped and broke up 33 m up.
+timeout 200
+waitfor @hangar.save
+wait 100
+lua check ("the hangar: the ship open", creator.ship_def () ~= nil and vessel.get_focusinterface ():get_classname () == "AccStackB19", vessel.get_focusinterface ():get_classname ())
+lua check ("a stack launch, upright", creator.fly_start () == 2 and creator.base_upright () == 1, string.format ("start %s, upright %s", tostring (creator.fly_start ()), tostring (creator.base_upright ())))
+lua m0 = creator.thrust_miss (); check ("the thrust misses the CG by more than 0.1 m", m0 > 0.1, string.format ("%.3f m", m0))
+lua check ("the template's three engine nodes", creator.engine_nodes ("fuselage") == 3, tostring (creator.engine_nodes ("fuselage")))
+# Checks: the tip and its fix-it, offered
+click @hangar.checks
+waitfor @hangar.fix.aim-engines
+wait 20
+# (a tip: under the warnings, the list scrolled down to it)
+move @hangar.check.0
+wheel -20
+wait 20
+lua check ("offered, not applied", math.abs (creator.thrust_miss () - m0) < 1e-9, string.format ("%.3f m, was %.3f m", creator.thrust_miss (), m0))
+click @hangar.fix.aim-engines
+wait 60
+lua m1 = creator.thrust_miss (); check ("fixed: the thrust within 0.1 m of the CG", m1 >= 0 and m1 < 0.1, string.format ("%.4f m", m1))
+lua check ("the tip gone", creator.anchor ("hangar.fix.aim-engines") == false, "still offered")
+lua check ("still a stack launch, upright", creator.fly_start () == 2 and creator.base_upright () == 1, string.format ("start %s, upright %s", tostring (creator.fly_start ()), tostring (creator.base_upright ())))
+click @hangar.checks
+wait 10
+
+# Shape mode, the fuselage's Nodes tab: an engine node placed by a click in the Section pane (the aft section, picked as
+# Shape mode opens), then taken back
+click @hangar.rail.Build
+wait 10
+click @build.tab.assembly
+wait 5
+click @build.tree.fuselage
+wait 10
+click @build.part.editshape
+waitfor @shape.done
+wait 10
+click @shape.more
+wait 10
+click @shape.tab.Nodes
+wait 10
+click @shape.node.kind.engine
+wait 5
+click @shape.node.place
+wait 5
+click @shape.pane.section
+wait 60
+lua check ("an engine node placed in a flat pane", creator.engine_nodes ("fuselage") == 4, tostring (creator.engine_nodes ("fuselage")))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 60
+lua check ("taken back", creator.engine_nodes ("fuselage") == 3, tostring (creator.engine_nodes ("fuselage")))
+# [accfixB] fix 1: a mount node by a click in the Front pane (seen from in front: on the fuselage's forward end), taken back
+lua hn = creator.def_hash ()
+click @shape.node.kind.mount
+wait 5
+click @shape.node.place
+wait 5
+click @shape.pane.front
+wait 60
+lua check ("a mount node placed in the Front pane", creator.def_hash () ~= hn and creator.engine_nodes ("fuselage") == 3 and tostring (creator.status ()):find ("Placed node mount on fuselage", 1, true) ~= nil, tostring (creator.status ()))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 60
+lua check ("taken back too", creator.def_hash () == hn, "changed")
+lua m2 = creator.thrust_miss (); check ("the fix kept", m2 >= 0 and m2 < 0.1, string.format ("%.4f m", m2))
+click @shape.done
+wait 20
+
+# [accfixB] fix 1: Systems' Groups chips for the top SSME (Hover on, Main off), saved: the file has it in Hover, tagged the
+# author's; back to Main, saved again: the kit's (untagged)
+lua function file (p) local f = io.open (p, "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+lua function hovered () return file ("TestVessels/AccStackB19/vessel.def"):match ('"hover": %[[^%]]*"ssme_top_main"') ~= nil end
+click @hangar.rail.Systems
+wait 20
+click @hangar.cat.Thrusters
+wait 10
+click @hangar.el.ssme_top_main
+waitfor @hangar.group.Hover
+wait 5
+click @hangar.group.Hover
+wait 10
+click @hangar.group.Main
+wait 10
+click @hangar.save
+wait 90
+lua local t = file ("TestVessels/AccStackB19/vessel.def"); check ("saved: the top SSME in Hover, the author's", hovered () and t:find ('"edited": %["group"%]') ~= nil, hovered () and "untagged" or "not in hover")
+click @hangar.group.Main
+wait 10
+click @hangar.group.Hover
+wait 10
+click @hangar.save
+wait 90
+lua local t = file ("TestVessels/AccStackB19/vessel.def"); check ("back to Main, saved: the kit's", not hovered () and t:find ('"edited": %["group"%]') == nil, hovered () and "still hover" or "still tagged")
+lua m3 = creator.thrust_miss (); check ("the fix still kept", m3 >= 0 and m3 < 0.1, string.format ("%.4f m", m3))
+
+# Fly from the launch pad
+click @hangar.fly
+waitfor @hangar.fly.go
+wait 5
+click "@hangar.fly.Launch pad"
+wait 5
+click @hangar.fly.go
+wait 150
+# (a new session: a new interpreter)
+lua v = vessel.get_focusinterface ()
+lua function tilt () local u = v:horizonrot ({ x = 0, y = 0, z = 1 }); return math.deg (math.acos (math.max (-1, math.min (1, u.y)))) end
+lua check ("flight", v:get_classname () == "AccStackB19", v:get_classname ())
+lua check ("on the stand: upright", tilt () < 2, string.format ("its axis %.2f deg off the vertical", tilt ()))
+lua alt0 = v:get_altitude (); oapi.write_log (string.format ("AccStackB19: on the stand: %.3f m, %.3f deg off the vertical", alt0, tilt ()))
+# the throttle open (the stand holds it), then Space: the stand lets go. No other input
+lua v:set_thrustergrouplevel (THGROUP.MAIN, 1); worst = 0
+wait 10
+key Space
+# (sampled every 0.5 s for the first 10 s)
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("AccStackB19: 2.5 s: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("AccStackB19: 5 s: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("AccStackB19: 7.5 s: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ())
+wait 25
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("AccStackB19: 10 s: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+lua check ("off the stand", v:get_altitude () - alt0 > 20, string.format ("%.1f m up", v:get_altitude () - alt0))
+lua check ("10 s with no steering: under 5 deg off the vertical", worst < 5, string.format ("at most %.2f deg", worst))
+wait 250
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("AccStackB19: 15 s: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+wait 250
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("AccStackB19: 20 s: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+wait 250
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("AccStackB19: 25 s: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+wait 250
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("AccStackB19: 30 s: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+wait 250
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("AccStackB19: 35 s: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+lua local a = v:get_altitude () - alt0; check ("past 1 km up", a > 1000, string.format ("%.1f m up", a))
+lua check ("within 10 deg of the vertical all the way", worst < 10, string.format ("at most %.2f deg", worst))
+exit

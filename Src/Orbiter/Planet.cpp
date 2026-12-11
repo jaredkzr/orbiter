@@ -5,6 +5,7 @@
 
 #define OAPI_IMPLEMENTATION
 
+#include <algorithm>
 #include <fstream>
 #include <stdio.h>
 #include <string.h>
@@ -14,11 +15,18 @@
 #include "Astro.h"
 #include "Element.h"
 #include "Planet.h"
+#include "WorldBases.h"
+#include <algorithm>
+#include "ProcTerrain.h"
 #include "elevmgr.h"
 #include "Base.h"
 #include "Camera.h"
 #include "Log.h"
 #include "Util.h"
+#include "TerrainDetail.h"
+#include "GroundScatter.h"
+#include "Cities.h"
+#include "Sea.h"
 
 #define UPDMODE_ANALYTIC 0
 #define UPDMODE_DYNAMIC  1
@@ -259,6 +267,11 @@ Planet::Planet (char *fname)
 			atm.R = 286.91; // default to air
 		if (!GetItemReal (ifs, "AtmGamma", atm.gamma) && !atm.gamma)
 			atm.gamma = 1.4;  // default to air
+		// partial pressure of oxygen at zero altitude [Pa]: what burns on in
+		// the air (a fuel spill, burning wreckage - the Vulkan client's crash
+		// fires). Absent: none (a gas constant like air's does not say there
+		// is oxygen: Titan's nitrogen has it)
+		if (!GetItemReal (ifs, "AtmO2pp", atm.O2pp)) atm.O2pp = 0.0;
 		if (!GetItemReal (ifs, "AtmHazeExtent", hazerange)) hazerange = 0.1;
 		hazerange = max (0.0, min (0.9, hazerange));
 		if (!GetItemReal (ifs, "AtmHazeShift", hazeshift)) hazeshift = 0.0;
@@ -278,6 +291,20 @@ Planet::Planet (char *fname)
 		if (!GetItemVector (ifs, "AtmTintColor", tintcol))
 			tintcol.Set (fog.col.x*0.2, fog.col.y*0.2, fog.col.z*0.2);
 	}
+	{
+		// a gas giant: its own atmosphere model and winds, no solid surface
+		auto gg = std::make_unique<GasGiant>();
+		if (gg->Load (ifs, atm.R ? atm.R : 3615.0, atm.gamma ? atm.gamma : 1.4, Ggrav * mass / (size * size))) {
+			if (!AtmInterface) { // (defaults as for config parameters)
+				atm.altlimit = 3000e3, atm.horizonalt = 1000e3;
+				atm.R = 3615.0, atm.gamma = 1.4;
+			}
+			AtmInterface = 5;
+			atm.p0 = gg->Pressure1 (), atm.rho0 = gg->Density1 ();
+			gasgiant = std::move (gg);
+		}
+		ifs.clear (); ifs.seekg (0);
+	}
 
 	GetItemReal (ifs, "HorizonExcess", horizon_excess);
 	GetItemReal (ifs, "BBExcess", bb_excess);
@@ -291,6 +318,42 @@ Planet::Planet (char *fname)
 	GetItemReal (ifs, "MinElevation", minelev);
 	GetItemReal (ifs, "MaxElevation", maxelev);
 	GetItemReal (ifs, "ElevationResolution", elev_res);
+	{
+		ProcTerrain::Params pp;
+		if (ProcTerrain::Read (ifs, pp)) proc_ = std::make_unique<ProcTerrain> (pp, size);
+	}
+	// procedural terrain detail (TerrainDetail.h): its parameters, and
+	// whether it is on (not with a graphics client that doesn't draw it)
+	{
+		TerrainDetail::Overrides &o = detail_cfg;
+		GetItemReal (ifs, "TerrainDetail", o.gain);
+		GetItemReal (ifs, "TerrainDetailHurst", o.hurst);
+		GetItemReal (ifs, "TerrainDetailRidge", o.ridge);
+		GetItemReal (ifs, "TerrainDetailFloor", o.floor);
+		bool b;
+		if (GetItemBool (ifs, "TerrainDetailSea", b)) o.sea = b ? 1.0 : 0.0;
+		GetItemReal (ifs, "TerrainDetailCraters", o.craters);
+		GetItemReal (ifs, "TerrainDetailCraterDepth", o.craterDepth);
+		GetItemReal (ifs, "TerrainDetailCraterFresh", o.craterFresh);
+		GetItemReal (ifs, "TerrainDetailPebbles", o.pebbles);
+		char sbuf[512]; // (GetItemString's own limit: a long value overran a short buffer, code review m3)
+		if (GetItemString (ifs, "TerrainDetailPebbleShape", sbuf)) {
+			int sh = TerrainDetail::ShapeByName (sbuf);
+			if (sh >= 0) o.pebbleShape = sh;
+			else LOGOUT_WARN("Planet %s: unknown TerrainDetailPebbleShape %s", name, sbuf);
+		}
+		GetItemReal (ifs, "TerrainDetailPebbleAlbedo", o.pebbleAlbedo);
+		GetItemReal (ifs, "TerrainDetailMicro", o.micro);
+		GetItemReal (ifs, "TerrainDetailGrit", o.grit);
+		GetItemReal (ifs, "TerrainDetailPlaya", o.playa);
+		GetItemReal (ifs, "TerrainDetailSite", o.site);
+		int lvl;
+		if (GetItemInt (ifs, "TerrainDetailLevel", lvl)) o.level = lvl;
+		detail_on = g_pOrbiter->Cfg()->CfgVisualPrm.bTerrainDetail && !(o.gain == 0.0);
+		if (g_pOrbiter->GetGraphicsClient() && !TerrainDetail::clientSupport) detail_on = false;
+		if (const char *nd = getenv ("ORBITER_NO_TERRAIN_DETAIL")) // (tests that need the plain elevation data)
+			if (*nd && *nd != '0') detail_on = false;
+	}
 
 	bHasRings = (GetItemReal (ifs, "RingMinRadius", ringmin) &&
 		         GetItemReal (ifs, "RingMaxRadius", ringmax));
@@ -377,6 +440,7 @@ Planet::Planet (char *fname)
 				sscanf (cbuf, "%s%lf%lf", nm, &lng, &lat) == 3) {
 				Base *base = new Base (nm, this, Rad(lng), Rad(lat)); TRACENEW
 				base->Attach (this);
+				base->RegisterVORs (navlist); // [basebuilder] (as Base::Load did)
 			}
 		}
 	}
@@ -413,6 +477,7 @@ Planet::Planet (char *fname)
 		if (label_version > 1)
 		ScanLabelLegend();
 
+	WorldBases::ApplyToPlanet (this); // [basebuilder] the scenario's bases for it, before they are set up
 	Setup();
 }
 
@@ -521,7 +586,80 @@ bool Planet::AddBase (Base *base)
 	}
 	baselist = tmp;
 	baselist[nbase++] = base;
+	base->RegisterVORs (navlist); // [basebuilder] (not at construction: a base refused here leaves none behind)
+	nnav = navlist.nNav ();
+	baseGeneration++;
 	return true;
+}
+
+bool Planet::RemoveBase (Base *base)
+{
+	DWORD i;
+	for (i = 0; i < nbase && baselist[i] != base; i++);
+	if (i == nbase) return false;
+	for (DWORD p = 0; p < base->nPad (); p++)
+		if (base->PadStatus ((int)p)->status) return false;
+	base->UnregisterVORs (navlist); // (the base deletes them)
+	nnav = navlist.nNav ();
+	for (; i + 1 < nbase; i++) baselist[i] = baselist[i + 1];
+	nbase--;
+	baseGeneration++;
+	delete base;
+	return true;
+}
+
+bool Planet::ReplaceBase (Base *old, Base *nw)
+{
+	DWORD i;
+	for (i = 0; i < nbase && baselist[i] != old; i++);
+	if (i == nbase) return false;
+	old->UnregisterVORs (navlist);
+	if (nw) {
+		nw->Attach (this);
+		baselist[i] = nw;
+		nw->RegisterVORs (navlist);
+	} else {
+		for (; i + 1 < nbase; i++) baselist[i] = baselist[i + 1];
+		nbase--;
+	}
+	nnav = navlist.nNav ();
+	baseGeneration++;
+	return true;
+}
+
+void Planet::BaseGround (const Base *old, const Base *nw)
+{
+	for (const Base *b : { old, nw }) {
+		if (!b) continue;
+		double lng, lat;
+		b->EquPos (lng, lat);
+		// (as far as its levelled ground reaches: TerrainDetail::MakeFlat)
+		double r = 1.5 * (b->FootprintRadius () + 300.0) + 1000.0;
+		if (b->BareEarthRadius () > 0.0) r = std::max (r, b->BareEarthRadius () + b->BareEarthBlend ());
+		if (b == nw && old && !terrainEdits.empty () && terrainEdits.back ().lng == lng && terrainEdits.back ().lat == lat) {
+			terrainEdits.back ().radius = std::max (terrainEdits.back ().radius, r); // (in the same place: one area)
+			continue;
+		}
+		terrainEdits.push_back ({ lng, lat, r });
+	}
+	if (nw) { // (no rocks or trees on it: as a base loaded with the planet)
+		double lng, lat;
+		nw->EquPos (lng, lat);
+		ClearScatter (Vector (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)) * Size (), nw->FootprintRadius () + 150.0);
+	}
+	if (!emgr) return;
+	if (old) {
+		emgr->BeginAreaEdit ();
+		emgr->RemoveOwner (old);
+		emgr->EndAreaEdit ();
+	}
+	emgr->RebuildBase (old, nw);
+}
+
+std::vector<Planet::TerrainEdit> Planet::TerrainEditsSince (uint32_t gen) const
+{
+	if (gen >= terrainEdits.size ()) return {};
+	return std::vector<TerrainEdit> (terrainEdits.begin () + gen, terrainEdits.end ());
 }
 
 void Planet::ScanLabelLists (ifstream &cfg)
@@ -664,7 +802,9 @@ void Planet::Setup ()
 	bEnableWind = g_pOrbiter->Cfg()->CfgPhysicsPrm.bAtmWind;
 	// should be done only once rather than for every planet
 
-	if (tmgr_version == 2)
+	// (and planets with only legacy textures: flat, with the procedural
+	// detail; not gas giants)
+	if (tmgr_version == 2 || mass < 1e25)
 		emgr = new ElevationManager(this);
 	for (DWORD i = 0; i < nbase; i++)
 		baselist[i]->Setup();
@@ -772,6 +912,13 @@ void Planet::EndStateUpdate ()
 		baselist[i]->EndStateUpdate();
 }
 
+void Planet::SyncStateBuffers ()
+{
+	CelestialBody::SyncStateBuffers ();
+	for (DWORD i = 0; i < nbase; i++)
+		baselist[i]->SyncStateBuffers ();
+}
+
 void Planet::Update (bool force)
 {
 	if (bHasCloudlayer) {
@@ -850,6 +997,9 @@ bool Planet::GetAtmParam (double alt, double lng, double lat, ATMPARAM *prm) con
 		case 3:
 			module->clbkAtmParam (alt, prm);
 			return true;
+		case 5:
+			gasgiant->AtmParam (alt, prm);
+			return true;
 		case 4: {
 			ATMOSPHERE::PRM_IN prm_in;
 			ATMOSPHERE::PRM_OUT prm_out;
@@ -888,6 +1038,15 @@ double Planet::Elevation (double lng, double lat) const
 	return (emgr ? emgr->Elevation(lat,lng) : 0.0);
 }
 
+bool Planet::Paved (double lng, double lat) const
+{
+	// (a base's pads, decks and graded ground: a pad on the Moon is paved too)
+	if (emgr && (emgr->DeckElevation (lat, lng) > -1e9 || emgr->DryLand (lat, lng))) return true;
+	for (DWORD i = 0; i < nBase (); i++)
+		if (GetBase (i)->Paved (lng, lat)) return true;
+	return false;
+}
+
 Vector Planet::GroundVelocity (double lng, double lat, double alt, int frame)
 {
 	if (frame < 2 || frame > 3) return Vector(0,0,0); // sanity check
@@ -898,41 +1057,98 @@ Vector Planet::GroundVelocity (double lng, double lat, double alt, int frame)
 	else            return mul (s0->R, v) + s0->vel;
 }
 
+// the wind of the planet's layers at altitude alt (surface frame: x east,
+// z north), the same everywhere (WindVelocity's, without the gusts; whether
+// or not the wind is enabled): a prevailing wind, light at the ground,
+// strongest in a jet stream near the tropopause (some 35 m/s at 11 km),
+// weaker above it and rising again in the stratosphere, veering with height
+// (some 30 degrees within the lowest 1.5 km, then slowly), its direction
+// random for the session; and a random wind for each kilometre (+-6 m/s
+// each way), interpolated cubically between them. (It was the random
+// layers alone, +-25 m/s: no prevailing wind, smoke trails snaked to and
+// fro.)
+Vector Planet::LayeredWind (double alt) const
+{
+	Vector wv(0,0,0);
+	if (!HasAtmosphere()) return wv;
+	int k, dim;
+	DWORD r, rnd;
+	Vector wv0[4];
+
+	// cubic interpolation
+	double alt_km = std::max (alt, 0.0)*1e-3;
+	double alt0 = floor(alt_km);
+	double mk0, mk1, t, t2, t3, h00, h10, h01, h11;
+	t = alt_km-alt0;
+	t3 = (t2 = t*t)*t;
+	h00 = 2.0*t3 - 3.0*t2 + 1.0;
+	h10 = t3 - 2.0*t2 + t;
+	h01 = -2.0*t3 + 3.0*t2;
+	h11 = t3-t2;
+	r = (DWORD)alt0;
+	for (k = 0; k < 4; k++) {
+		oapi_srand(g_rseed[(r+k)%100]);
+		for (dim = 0; dim < 3; dim+=2) {
+			rnd = oapi_rand();
+			wv0[k].data[dim] = ((double)rnd/OAPI_RAND_MAX-0.5)*12;
+		}
+	}
+	for (dim = 0; dim < 3; dim+=2) {
+		mk0 = 0.5 * (wv0[2].data[dim] - wv0[0].data[dim]);
+		mk1 = 0.5 * (wv0[3].data[dim] - wv0[1].data[dim]);
+		wv.data[dim] = h00*wv0[1].data[dim] + h10*mk0 + h01*wv0[2].data[dim] + h11*mk1;
+	}
+
+	// the prevailing wind: speed by altitude [km] (piecewise linear), and
+	// its direction (towards which it blows, from east, counterclockwise)
+	static const double hk[] = { 0.0, 1.0, 5.0, 11.0, 16.0, 22.0, 35.0, 50.0, 70.0 };
+	static const double uk[] = { 5.0, 9.0, 18.0, 35.0, 18.0, 8.0, 15.0, 25.0, 15.0 };
+	const int nk = sizeof(hk) / sizeof(hk[0]);
+	double u = uk[nk-1];
+	for (int i = 0; i < nk-1; i++)
+		if (alt_km < hk[i+1]) { u = uk[i] + (uk[i+1] - uk[i]) * (alt_km - hk[i]) / (hk[i+1] - hk[i]); break; }
+	oapi_srand (g_rseed[17]);
+	double dir0 = (double)oapi_rand() / OAPI_RAND_MAX * Pi2;
+	double veer = 30.0*RAD * std::min (alt_km / 1.5, 1.0) + 1.5*RAD * std::max (alt_km - 1.5, 0.0);
+	double dir = dir0 - veer; // (veering: turning clockwise with height)
+	wv.data[0] += u * cos (dir);
+	wv.data[2] += u * sin (dir);
+	return wv;
+}
+
 Vector Planet::WindVelocity (double lng, double lat, double alt, int frame, WindPrm *prm, double *windspeed)
 {
 	Vector wv(0,0,0);
 
-	if (bEnableWind && HasAtmosphere()) {
-		
-		int k, dim;
-		DWORD r, rnd;
-		Vector wv0[4];
-
-		// cubic interpolation
-		double alt_km = alt*1e-3;
-		double alt0 = floor(alt_km);
-		double mk0, mk1, t, t2, t3, h00, h10, h01, h11;
-		t = alt_km-alt0;
-		t3 = (t2 = t*t)*t;
-		h00 = 2.0*t3 - 3.0*t2 + 1.0;
-		h10 = t3 - 2.0*t2 + t;
-		h01 = -2.0*t3 + 3.0*t2;
-		h11 = t3-t2;
-		r = (DWORD)alt0;
-		for (k = 0; k < 4; k++) {
-			oapi_srand(g_rseed[(r+k)%100]);
-			for (dim = 0; dim < 3; dim+=2) {
-				rnd = oapi_rand();
-				wv0[k].data[dim] = ((double)rnd/OAPI_RAND_MAX-0.5)*50;
-				//pert = ((double)(g_rseed[((DWORD)(t*100)+dim+k+r)%100]>>16)/OAPI_RAND_MAX-0.5)*20;
-				//wv0[k].data[dim] += pert;
+	if (gasgiant) {
+		// the jets and storms, and gusts: a random perturbation per vessel
+		// with the turbulence's rms (vertically half), in two parts with
+		// their own correlation times (Ornstein-Uhlenbeck processes, exact
+		// for any step: the gusts' strength independent of the frame rate):
+		// gusts of some seconds, and the chop of a fraction of one
+		double t = (td.MJD1 - 51544.5) * 86400.0;
+		wv = gasgiant->Wind (lng, lat, alt, t);
+		if (prm) {
+			double amp = gasgiant->Turbulence (lng, lat, alt, t);
+			const double tauSlow = 2.0, tauFast = 0.25, shareFast = 0.25; // [s], [s], variance
+			double tp = td.SimT1, dt = fabs (tp - prm->pert_t);
+			if (dt > 10.0) dt = 10.0;
+			double aS = exp (-dt / tauSlow), aF = exp (-dt / tauFast);
+			double sS = amp * sqrt ((1.0 - shareFast) * (1.0 - aS * aS)), sF = amp * sqrt (shareFast * (1.0 - aF * aF));
+			auto gauss = []() {
+				double u1 = ((double)rand() + 1.0) / ((double)RAND_MAX + 2.0), u2 = (double)rand() / (double)RAND_MAX;
+				return sqrt (-2.0 * log (u1)) * cos (Pi2 * u2);
+			};
+			for (int dim = 0; dim < 3; dim++) {
+				double f = dim == 1 ? 0.5 : 1.0;
+				prm->pert_v.data[dim] = aS * prm->pert_v.data[dim] + f * sS * gauss ();
+				prm->pert_v2.data[dim] = aF * prm->pert_v2.data[dim] + f * sF * gauss ();
+				wv.data[dim] += prm->pert_v.data[dim] + prm->pert_v2.data[dim];
 			}
+			prm->pert_t = tp;
 		}
-		for (dim = 0; dim < 3; dim+=2) {
-			mk0 = 0.5 * (wv0[2].data[dim] - wv0[0].data[dim]);
-			mk1 = 0.5 * (wv0[3].data[dim] - wv0[1].data[dim]);
-			wv.data[dim] = h00*wv0[1].data[dim] + h10*mk0 + h01*wv0[2].data[dim] + h11*mk1;
-		}
+	} else if (bEnableWind && HasAtmosphere()) {
+		wv = LayeredWind (alt);
 
 		// short-term temporal perturbations
 		if (prm) {
@@ -941,7 +1157,7 @@ Vector Planet::WindVelocity (double lng, double lat, double alt, int frame, Wind
 			double tp = td.SimT1;
 			double t_dist = fabs(tp-prm->pert_t);
 			double corr = 1.0 - min (1.0, t_dist/corr_length);
-			for (dim = 0; dim < 3; dim += 2) {
+			for (int dim = 0; dim < 3; dim += 2) {
 				double p = ((double)rand()/(double)RAND_MAX - 0.5)*pert_amplitude; // make this a normal distribution
 				if (corr)
 					p = corr * prm->pert_v.data[dim] + (1.0-corr) * p;
@@ -1040,3 +1256,61 @@ void Planet::ClearModule ()
 	memset (&modIntf, 0, sizeof (modIntf));
 }
 #endif
+// ==============================================================
+
+scatter::GroundScatter *Planet::Scatter () const
+{
+	if (!scatterInit) {
+		scatterInit = true;
+		auto gs = std::make_unique<scatter::GroundScatter> (this);
+		if (gs->Active ()) scatter_ = std::move (gs);
+		scatterReady = true;
+	}
+	return scatter_.get();
+}
+
+scatter::Cover *Planet::GroundCover () const
+{
+	if (!coverInit) {
+		coverInit = true;
+		cover_ = std::make_unique<scatter::Cover> (this);
+	}
+	return cover_.get();
+}
+
+void Planet::ClearScatter (const Vector &p, double radius)
+{
+	scatterClear.push_back ({ p, radius });
+	if (scatter_) scatter_->Clear (p, radius);
+	if (cities_) cities_->Clear (p, radius);
+}
+
+sea::Sea *Planet::GetSea () const
+{
+	std::call_once (seaOnce, [this]() {
+		auto s = std::make_unique<sea::Sea> (this);
+		if (s->Active ()) sea_ = std::move (s);
+	});
+	return sea_.get();
+}
+
+double Planet::SolidElevation (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal) const
+{
+	if (sea::Sea *s = GetSea()) {
+		sea::Point p = s->At (lat, lng);
+		if (p.water) {
+			if (normal) *normal = Vector (0, 1, 0);
+			return p.seabed;
+		}
+	}
+	return emgr ? emgr->Elevation (lat, lng, reqlvl, tilecache, normal) : 0.0;
+}
+
+cities::CityMap *Planet::Cities () const
+{
+	std::call_once (citiesOnce, [this]() {
+		auto cm = std::make_unique<cities::CityMap> (this);
+		if (cm->Active ()) cities_ = std::move (cm);
+	});
+	return cities_.get();
+}

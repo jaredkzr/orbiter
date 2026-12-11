@@ -22,13 +22,22 @@
 #define __VESSEL_H
 
 #include <array>
-#include <fstream>
 #include <vector>
+#include <map>
+#include <fstream>
+#include <memory>
 
 #include "Vesselbase.h"
 #include "Log.h"
+#include "Maneuver.h"
+#include "Structure.h"
+#include "HullWater.h"
 
 class Elements;
+class Debris;
+class VesselStack; // [stacks]
+namespace aero { class Model; }
+namespace vfx { class VesselFx; } // (fx lane: VesselFx.h)
 class CelestialBody;
 class Planet;
 class PlanetarySystem;
@@ -37,6 +46,7 @@ class Station;
 class HUD;
 class Panel2D;
 class Nav;
+namespace audio { enum class SurfaceKind; }
 class Nav_IDS;
 class Nav_XPDR;
 class ExhaustStream;
@@ -54,19 +64,15 @@ struct ScenarioData { // packed vessel state
 	DWORD size;             // size of the complete data block
 	DWORD flag;
 	BYTE fstate;            // flight status
-	union {
-		struct {
-			Vector rpos;    // reference body-relative position
-			Vector rvel;    // reference body-relative velocity
-			Vector arot;    // orientation (Euler angles)
-			Vector vrot;    // angular velocity
-		};
-		struct {
-			double lng;     // longitude of landing site [rad]
-			double lat;     // latitude of landing site [rad]
-			double hdg;     // orientation on the ground
-		};
-	};
+	// freeflight state
+	Vector rpos;            // reference body-relative position
+	Vector rvel;            // reference body-relative velocity
+	Vector arot;            // orientation (Euler angles)
+	Vector vrot;            // angular velocity
+	// landed state
+	double lng;             // longitude of landing site [rad]
+	double lat;             // latitude of landing site [rad]
+	double hdg;             // orientation on the ground
 	char buf[1];            // pointer to variable-length parameters
 };
 
@@ -114,6 +120,7 @@ typedef struct {      // airfoil definition
 	double c;             //   airfoil chord length
 	double S;             //   reference area (wing)
 	double A;             //   aspect ratio (b^2/S with wingspan b)
+	std::shared_ptr<const aero::Model> model; // data airfoil: its model (then cf = aero::ModelCoeffFunc, context = the model); none: a callback (VesselAero.cpp)
 } AirfoilSpec;
 
 typedef struct {      // airfoil control surface definition
@@ -137,6 +144,8 @@ typedef struct {      // docking port definition
 	Vector rot;             // longitudinal rotation alignment direction
 	Vessel *mate;           // vessel attached to port (NULL for none)
 	Vessel *pending;        // vessel being currently docked/undocked
+	Vessel *refused;        // vessel whose port refused to capture this one in the current approach (reported once)
+	int refusedPort = -1;   // ... that port (the approach ends when it is far again)
 	Vessel *owner;			// vessel that's owns this docking port
 	int status;             // 0=normal (docked/free), 1=docking in progress, 2=undocking in progress
 	DWORD matedock;         // mate dock index
@@ -200,13 +209,6 @@ struct FRecord_att {      // flight recorder attitude sample
 	Quaternion q;             // orientation
 };
 
-struct BaseCollisionResult {
-    bool hit;
-    VECTOR3 normal;
-    double depth;
-    VECTOR3 contactPtLocal;
-};
-
 // =======================================================================
 // Module interface methods
 
@@ -216,6 +218,8 @@ typedef void (*VESSEL_Exit)(VESSEL *vessel);
 // =======================================================================
 // Class Vessel
 
+namespace reltravel { class Controller; }
+
 class Vessel: public VesselBase {
 	friend class Orbiter;
 	friend class VESSEL;
@@ -223,8 +227,11 @@ class Vessel: public VesselBase {
 	friend class VESSEL3;
 	friend class Pane;
 	friend class DefaultPanel;
+	friend class VirtualCockpit;
 	friend class VVessel;
 	friend class SuperVessel;
+	friend class StackBreak;
+	friend class Replay;
 	friend class ExhaustStream;
 	friend class ReentryStream;
 	friend class Instrument_Landing;
@@ -232,6 +239,10 @@ class Vessel: public VesselBase {
 	friend class Instrument_Docking;
 	friend class Instrument_Comms;
 	friend class HUD_Docking;
+	friend class GenericVessel;
+	friend class vfx::VesselFx; // (fx lane)
+	friend class VesselStack; // [stacks] (VesselStack.cpp)
+	friend class StandHold; // [stages] (StandHold.cpp: a ship held on a launch stand)
 
 public:
 	Vessel (const PlanetarySystem *psys, const char *_name, const char *_classname, const VESSELSTATUS &status);
@@ -838,6 +849,16 @@ public:
 	void ClearAirfoilDefinitions ();
 	// Remove all airfoil lift,drag definitions
 
+	// data airfoils, enumeration, evaluation, sampling (VesselAero.cpp)
+	AirfoilSpec *CreateAirfoil (AIRFOIL_ORIENTATION align, const Vector &ref, std::shared_ptr<const aero::Model> model, double c, double S, double A);
+	bool SetAirfoilModel (AirfoilSpec *af, std::shared_ptr<const aero::Model> model);
+	DWORD AirfoilCount () const { return nairfoil; }
+	AirfoilSpec *GetAirfoil (DWORD i) const { return i < nairfoil ? airfoil[i] : 0; }
+	bool IsAirfoil (const AirfoilSpec *af) const;
+	bool EvalAirfoil (const AirfoilSpec *af, double aoa, double M, double Re, double *cl, double *cm, double *cd) const;
+	void AirfoilEdited (AirfoilSpec *af, DWORD flag);
+	void ExternalTriangles (std::vector<Vector> &tri, std::vector<Vector> *nrm = 0) const; // the external meshes' triangles (vessel frame: 3 vertices each; nrm: a normal each, from the vertex normals)
+
 	CtrlsurfSpec *CreateControlSurface (AIRCTRL_TYPE ctrl, double area, double dCl, const Vector &ref, int axis, double delay = 1.0, UINT anim = (UINT)-1);
 	// Create a new control surface definition of the specified type
 
@@ -858,7 +879,8 @@ public:
 	void ApplyControlSurfaceLevels ();
 	// synchronise actual with target airfoil control surface levels
 
-	void CreateVariableDragElement (const double *drag, double factor, const Vector &ref);
+	const void *CreateVariableDragElement (const double *drag, double factor, const Vector &ref);
+	// (returns the element: an id for PinElementPart)
 	// creates a drag source whose magnitude is controlled by external variable "drag"
 	// useful for drag generated by landing gear, speed brakes etc.
 
@@ -1073,6 +1095,11 @@ public:
 	// return value indicates validity of request (i.e. "false" means child will not detach)
 
 	inline bool isAttached() const { return attach != NULL; }
+	/// The vessel this one is attached to (as a child), or null
+	inline const Vessel *AttachParent () const { return attach ? attach->mate : nullptr; }
+	/// The vessels attached to this one (as children)
+	inline DWORD nAttachChild () const { return ncattach; }
+	inline const Vessel *AttachChild (DWORD i) const { return i < ncattach && cattach[i] ? cattach[i]->mate : nullptr; }
 	// true if we are attached to a parent vessel
 
 	void InitAttachmentToParent (AttachmentSpec *asc, bool allow_loose = true);
@@ -1126,6 +1153,7 @@ public:
 	const BEACONLIGHTSPEC *GetBeacon (DWORD idx) const;
 
 	inline VESSEL *GetModuleInterface () { return modIntf.v; }
+	inline bool DefCreated () const { return modIntf.defCreated; } // a GenericVessel (Vessels/<Class>/vessel.def)
 	// Return module interface for vessel. Guaranteed to exist even if the
 	// vessle class isn't managed by a module
 
@@ -1142,10 +1170,10 @@ public:
 	void UpdateThrustForces ();
 	void UpdateRadiationForces ();
 	void UpdateAerodynamicForces ();
+	double DragElementBound () const; // [impl18] (the drag elements' scale in a long step: no reversal of the airflow)
 	void UpdateAerodynamicForces_OLD ();
-	bool AddSurfaceForces (Vector *F, Vector *M,
-		const StateVectors *s=NULL, double tfrac=1.0, double dt=0.0,
-		bool allow_groundcontact=true) const;
+	void CollectGroundContacts (const StateVectors &s, const StateVectors &sb, int body, double h,
+		std::vector<contact::Point> &pts) const;
 
 	void PostUpdate ();
 	// called after all vessels have been updated (i.e. states are synced)
@@ -1189,6 +1217,17 @@ public:
 	// Called after a change of MFD mode. 'mfd': MFD id, 'mode': new MFD mode
 
 	inline void SetLandingTarget (Base *target) { landtgt = target; }
+	/// [basebuilder] A base was edited (nw: the new Base in old's place) or
+	/// deleted (nw null): the pointers to it follow; nav receivers look up
+	/// their senders again (the planet's list changed)
+	void BaseReplaced (const Base *old, Base *nw) override;
+	/// [basebuilder] its pad on an edited base (the pads renumbered)
+	void SetPadNo (DWORD pad) { nport = pad; }
+	/// [basebuilder] The ground within radius [m] of (lng, lat) of planet pl
+	/// changed (a base edited): landed there, set down on it again
+	void GroundEdited (const Planet *pl, double lng, double lat, double radius);
+	/// [basebuilder] a base was made or moved: its nearest base looked up again
+	void BaseAdded (const Planet *pl);
 	inline Base *LandingTarget () const { return landtgt; }
 	inline DWORD PortNo () const { return nport; }
 	inline int   LCommsStatus() const { return lstatus; }
@@ -1199,6 +1238,9 @@ public:
 	inline Vessel *ProxyVessel() const { return proxyvessel; }
 
 	inline SuperVessel *SuperStruct() const { return supervessel; }
+	inline VesselStack *StackRt() const { return stack_rt; } // [stages] (the hangar's tests: Creator/StagesSession.cpp)
+	bool standHold = false; // [stages] held on a launch stand (StandHold.cpp): landed, it does not take off whatever its forces
+	bool chuteOpen = false; // [impl18] a parachute is out (GenericBehaviour): time acceleration is held to the air's limit
 	inline void SetSuperStruct (SuperVessel *sv) { supervessel = sv; }
 
 	bool GetSuperStructCG (Vector &cg) const;
@@ -1244,6 +1286,18 @@ public:
 
 	void IssueClearanceRequest ();
 	// ask current landing target for takeoff/landing clearance
+
+	DWORD DamageVersion () const;
+	// changes when the parts shown change (the number of parts not shown)
+	DWORD HiddenTriangles (UINT mesh, DWORD grp, BYTE *mask, DWORD ntri) const;
+	// for each triangle of a group of a mesh: 0 shown, 1 not shown (its part
+	// broke off), 2 shown at the fracture. Returns the number not shown.
+	bool Destroyed () const { return destroyed; }
+	double DestroyedT () const { return destroyed_t; }           ///< [s] simulation time it was destroyed
+	const std::string &DestroyReason () const { return destroy_reason; }
+	// destroyed: a hidden ghost that follows the largest piece of its wreck
+	// (the focus vessel, until the user switches to another vessel; others
+	// while the instant replay still shows them), then deleted
 
 	inline double EmptyMass () const { return emass; }
 	inline void   SetEmptyMass (double m) { emass = m; UpdateMass(); }
@@ -1294,6 +1348,12 @@ public:
 
 protected:
 	bool OpenConfigFile (std::ifstream &cfgfile) const;
+public:
+	/// a vessel class's configuration file is there (where OpenConfigFile looks)
+	static bool ClassExists (const char *classname);
+	/// [creator] How it would float on a still sea (FloatEquilibrium): the CG's height above the water [m], pitch, roll [rad]; false if it sinks
+	bool FloatTrim (double &cgelev, double &pitch, double &roll) const { return FloatEquilibrium (cgelev, pitch, roll); }
+private:
 	// returns configuration file for the vessel
 	// This first looks in Config\Vessels, then in Config
 
@@ -1313,13 +1373,174 @@ protected:
 	void HoverHoldAltitude ();
 
 	bool CheckSurfaceContact () const;
+
+	const std::vector<collision::Hull> &Hulls () const;
+	// Collision hulls (vessel frame), made from the external meshes or read
+	// from Config/Collision/<class>.cfg when first needed
+	void CollectHulls (const StateVectors &s, std::vector<collision::HullRef> &hulls) const;
+	const structure::Model &Structure () const;
+	// Parts and joints of the vessel, for damage (Structure.h): made from the
+	// hulls and the external meshes when first needed
+	int BreakPart (int part, double vsep = 0.0);
+	// The joint of a part to its parent breaks: the part and the parts
+	// beyond it still attached break off as a piece of debris, pushed apart
+	// at vsep [m/s]. Returns the number of parts broken off (0: none; the
+	// core part, and vessels docked or attached, do not break up).
+	bool PartLost (int part) const;
+	// a part has broken off
+	bool PartShown (int part) const;
+	// a part is shown (not broken off; in the instant replay: not by the
+	// time shown)
+	bool ElementLost (const void *e, const Vector &ref) const { return !part_lost.empty() && PartLost (ElementPart (e, ref)); }
+	// an element (thruster, touchdown point, port...) at ref is on a part
+	// that has broken off
+	int ElementPart (const void *e, const Vector &ref) const;
+	// the part an element at ref is on (cached per element)
+	void ForgetElement (const void *e) const { element_part.erase (e); element_pin.erase (e); }
+	// an element is deleted: its cached part and its pin go (a new element
+	// made at the same address must not inherit them)
+	void PinElementPart (const void *e, const std::vector<std::string> &parts);
+	// [m0] an element is on a named part whatever its position (a
+	// definition's element given in a part's frame): the first of parts
+	// (the part, then those above it) that is a part of the structure.
+	// Empty: by its position again
+	void ContactsResolved (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre = nullptr) override;
+	/// What the step's contacts sound like (to the audio system)
+	void SoundContacts (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre) const;
+	/// The ground under it, as it sounds (paved, regolith, soil)
+	audio::SurfaceKind ContactSurface () const;
+	/// what the ground is at a point of its proxy planet (paved, regolith,
+	/// or by the surface texture: soil, rock, snow, water)
+	static audio::SurfaceKind SurfaceAt (const Planet *pl, double lng, double lat);
+	void UpdateStructuralLoads ();
+	void KeepImpulse (class Debris *d, const Vector &J);
+	Vector BoundKept (const std::vector<int> &parts, const Vector &dv) const;
+	// after the step (damage model on): the loads of the joints from the
+	// forces on the parts and the vessel's motion; overloaded joints break,
+	// a vessel overloaded at its core (or crushed) breaks up
+	void Destroy (const char *reason);
+	std::string ImpactWords (double g, bool contact, double hit, const char *part, double over) const;
+	// [impl13] why it broke up, in words: "hit the ground at 5500 m/s (3165 g)", a blow's closing
+	// speed, or the load (part: the joint that gave, nullptr none; over: its load / strength)
+	// breaks up: every part becomes a piece of debris, the vessel is deleted
+	Debris *Wreck () const { return wreck; }
+	void FollowWreck ();
+	float PartLoad (int part) const { return part >= 0 && part < (int)part_load.size() ? part_load[part] : 0.0f; }
+	// load of a part's joint / its strength in the last step
+	double PartTemp (int part) const { return part >= 0 && part < (int)part_temp.size() ? part_temp[part] : 0.0; }
+	// [K] temperature of a part (damage model on; 0: not known)
+	void UpdateHeating ();
+	// after the step: aerodynamic heating and radiative cooling of the
+	// parts; parts too hot fail
+	bool PortLost (DWORD i) const { return !part_lost.empty() && ElementLost (dock[i], dock[i]->ref); }
+	double StructMass () const { return std::max (emass - lost_mass, 0.0); }
+	// empty mass without the parts broken off
+	void CollectFreePorts (const StateVectors &s, std::vector<collision::Port> &ports) const;
+	void ContactStateChanged ();
+	void WakeFromContact ();
+	bool InPlayback () const { return bFRplayback; }
+	double CollisionRadius () const;
+
+	void IncludeAttachedMass (bool include);
+	// attached payloads' mass and inertia part of the vessel's dynamics
+	inline bool AttachedMassIncluded () const { return attached_mass; }
+	void AccumulatePayload (const Vector &ofs, const Matrix &rot, double &m, double I[3][3]) const;
+	// mass and inertia (about the root vessel's origin, its frame) of this
+	// vessel as a payload at ofs, turned by rot, and of its own payloads
+	double OwnMass () const { return StructMass() + fmass; }
+	Vector OwnPMI () const { return pmi_own_set ? pmi_own : pmi; }
+	void SetOwnPMI (const Vector &p);
+	void AddVelocity (const Vector &dv);
+	// a velocity change (e.g. the recoil of releasing a payload), at any phase
+	collision::Port PortState (const StateVectors &s, DWORD i) const;
+	void DockRefused (DWORD port, Vessel *mate, DWORD mateport, int reason, double value, double limit);
+	// docking port 'port' refused to capture port 'mateport' of mate: notify
+	// the module (VMSG_DOCKREFUSED) and the user
+	DWORD AddCollisionHull (const VECTOR3 *pt, DWORD npt);
+	// hull defined by the vessel (replaces those from the meshes)
+	void SetCustomHulls (bool custom);
+	// custom: no hulls but those added (cleared); false: hulls from the meshes
+	// docking port i in the global frame, at state s
 	// Returns true if any part of the vessel is in contact with a planet surface
 	// Should be called only after update phase, and assumes that sp is up to date.
 
+public:
+	/// The hottest part's temperature against what it stands (1: it burns off; 0: not known)
+	double HeatFraction () const;
+	/// The most loaded part's load against its strength, last step (1: it breaks; 0: not known)
+	double LoadFraction () const;
+	/// A black hole's tides pulling the core apart, against what tears it (1: it does; 0: none)
+	double TidalLoad () const { return tidal_load; }
+	/// Fraction of the sun's light reaching the vessel (0: in shadow; estimated every few seconds)
+	double IlluminationFactor () const;
 	bool ThrustEngaged () const { return m_bThrustEngaged; }
 
+	// Relativistic travel (RelFlight.cpp, Vessel.cpp): the ideal drive, a
+	// proper acceleration along the vessel's z axis, either way (negative:
+	// reversed; the Relativistic Travel MFD's; no propellant). While it is on, or the vessel moves
+	// faster than any natural orbit, the vessel flies relativistically.
+	struct RelDrive {
+		bool on = false;
+		double accel = 0.0; // proper acceleration along +z [m/s^2] (negative: along -z)
+		double until = 0.0; // simulation time at which it stops (0: not set; the trip autopilot's burn ends within a step)
+	};
+	static constexpr double RELDRIVE_MAX_ACCEL = 1.25e6 * 9.80665; // [m/s^2] (trips plan up to 10^6 g: a reserve for the autopilot)
+	static constexpr double REL_SPEED = 0.003 * 299792458.0;    // above this: relativistic without the drive [m/s]
+	static constexpr double WATER_CRASH_SPEED = 40.0; // [m/s] ... on the water
+	static constexpr double CRASH_SPEED = 20.0; // [m/s] a long step's impact faster than this destroys the vessel (damage simulation on)
+	const RelDrive &GetRelDrive () const { return reldrive; }
+	bool SetRelDrive (double accel, bool on); // false if refused (docked, attached)
+	bool Relativistic () const override;
+	Vector ProperAccel (const StateVectors &s, double t) const override;
+	double DriveCutoff () const override;
+	void SetRelDriveCutoff (double t) { reldrive.until = t; }
+	bool RelImpact (const CelestialBody *body, const Vector &rpos, const Vector &rvel) override;
+	void RelDiverged () override;
+	void RelSwallowed (const CelestialBody *hole) override;
+	void RelHorizon (const CelestialBody *hole) override;
+	void Impacted (const Vector &gpos, const Vector &gvel, double speed) override;
+	reltravel::Controller *RelTrip (bool create = true);  // the trip autopilot (created on demand)
+	const reltravel::Controller *RelTripIf () const { return reltrip.get(); }
+
+	// manoeuvre nodes, in time order
+	const std::vector<maneuver::Node> &ManeuverNodes () const { return mnodes; }
+	DWORD AddManeuverNode (const maneuver::Node &node);  // returns its index
+	bool SetManeuverNode (DWORD idx, const maneuver::Node &node); // (index may change)
+	bool DelManeuverNode (DWORD idx);
+	void ClearManeuverNodes ();
+	DWORD ManeuverVersion () const { return mnode_version; } // incremented on each change
+
+	// burn autopilot (nodes with autoburn set): state of the next node's burn
+	struct BurnState {
+		enum Phase { NONE, ALIGN, BURN } phase = NONE;
+		double tstart = 0.0, tburn = 0.0; // start [simt] and estimated duration [s]
+		Vector dvg;                       // remaining velocity change (global) [m/s]
+		bool aligned = false;
+	};
+	const BurnState &Burn () const { return burn; }
+	bool MainEngines (double &thrust, double &ve, Vector &dir) const;
+	// combined vacuum thrust [N], exhaust velocity [m/s] and thrust direction
+	// (vessel frame) of the main engines with propellant; false if none
+	double BurnDuration (double dv) const; // [s] for velocity change dv (-1: no main engines)
+	double SteerTowards (const Vector &gdir, const Vector &axis);
+	double TurnTowards (const Vector &gdir, const Vector &axis, double maxAngle);
+	// turns the vessel itself (no thrusters: the ideal drive's attitude
+	// control) by at most maxAngle [rad] so that axis points towards gdir,
+	// no roll; returns the remaining angle [rad]
+	bool AttitudeThrustersUsable () const;
+	// whether the pitch and yaw attitude thrusters have propellant
+	// turns the vessel axis 'axis' (vessel frame, unit) towards the global
+	// direction gdir (unit) with the attitude thrusters (overrides, no
+	// roll); returns the angle between them [rad]
+
+protected:
 	bool IsComponent () const { return supervessel != 0 || attach; }
 	const VesselBase *GetSuperStructure () const;
+
+	/// Whether a point (vessel frame) lies on a part that broke off
+	bool ForceOnLostPart (const Vector &r) const;
+	/// A force a module applies (VESSEL::AddForce): the joints are made to carry it
+	void RecordModuleForce (const Vector &F, const Vector &r);
 
 	inline void AddForce (const Vector &F, const Vector &r)
 	{
@@ -1416,6 +1637,21 @@ protected:
 	// returns template handle for pre-loaded mesh, or NULL if not available
 
 	const char *GetMeshName (UINT idx) const;
+	Vector GetMeshOffset (UINT idx) const; // offset of a mesh in vessel coordinates
+	// [parts] mesh instance transforms (MeshTransform.cpp): p_vessel = L p_mesh + ofs,
+	// L = rot * scale (rot orthonormal, det -1 allowed: a mirrored instance)
+	bool SetMeshTransform (UINT idx, const Vector &ofs, const Matrix &rot, double scale);
+	Matrix GetMeshLinear (UINT idx) const;       // L (the identity without a transform)
+	bool MeshTransformed (UINT idx) const;       // L is not the identity
+	Vector MeshToVessel (UINT idx, const Vector &p) const;   // a point of the mesh, in the vessel frame
+	Vector VesselToMesh (UINT idx, const Vector &p) const;   // a point of the vessel frame, in the mesh's
+	Vector VesselDirToMesh (UINT idx, const Vector &d) const; // a direction (not normalised: rays keep their parameter)
+	// [parts] a mesh's collision hulls: mode 0 from the mesh (default), 1 none,
+	// 2 the given point sets (mesh frame; each made convex)
+	bool SetMeshCollision (UINT idx, int mode, const std::vector<std::vector<Vector>> *hulls = nullptr);
+	// [parts] the structure given as parts and joints (Structure.h); nullptr: automatic
+	void SetExplicitStructure (const structure::Explicit *ex);
+	const std::vector<int> &HullMesh () const { Hulls (); return hull_mesh; } // [parts] the mesh each hull was made from (-1: not from a mesh)
 	// returns mesh name for on-demand mesh, or NULL for pre-loaded mesh
 
 	Mesh *CopyMeshFromTemplate (UINT idx);
@@ -1447,7 +1683,15 @@ protected:
 		VESSEL_Init ovcInit;
 		VESSEL_Exit ovcExit;
 		bool coreCreated;
+		bool defCreated;   // a GenericVessel, built from defPath (fork addition)
 	} modIntf;
+	std::string defPath;   // the class's vessel definition (Vessels/<Class>/vessel.def), "" none
+	VesselStack *stack_rt = nullptr; // [stacks] a definition ship's stack and sequence (VesselStack.cpp); null: none
+	vfx::VesselFx *m_fx = nullptr; // (fx lane) engine look, sound, lights and gimbals declared per thruster (VesselFx.cpp); null: none
+
+	bool OpenClassConfig (std::ifstream &cfgfile);
+	// The class's definition and configuration: a definition file, with or
+	// without a cfg (then optional), else the cfg (false: neither)
 
 	TOUCHDOWN_VTX *HullvtxFirst ();
 	TOUCHDOWN_VTX *HullvtxNext ();
@@ -1499,9 +1743,6 @@ private:
 
 	void UpdateReceiverStatus (DWORD idx = 0xffff);
 	// update reception status for NAV receiver idx (or for all by default)
-
-	double IlluminationFactor () const;
-	// returns the sun illumination factor (0-1) at current position.
 	// only considers shadowing effect from closest planet
 	// currently ignores atmospheric effects
 
@@ -1532,6 +1773,13 @@ private:
 	DWORD ncontrail;
 	oapi::ParticleStream **reentrystream;
 	DWORD nreentrystream;
+	// particle streams as defined (also where the client made none): for
+	// GetParticleStreamInfo (fork addition)
+	struct PsRecord { PARTICLESTREAMINFO info; oapi::ParticleStream *ps; };
+	std::vector<PsRecord> psrec;
+	bool psDefaultReentry = false; // (in SetDefaultReentryStream)
+	void PsRecordAdd (int kind, ThrustSpec *ts, const PARTICLESTREAMSPEC *pss, const Vector *pos, const Vector *dir, const double *lvl, oapi::ParticleStream *ps);
+	void PsRecordDel (oapi::ParticleStream *ps);
 
 	// propellant resource specs
 	TankSpec **tank;                             // list of propellant resource definitions
@@ -1572,6 +1820,12 @@ private:
 	AttachmentSpec *attach;                      // the current attachment to a parent, if applicable
 	Matrix attach_rrot;                          // rotation matrix from vessel to current parent
 	Vector attach_rpos;                          // position of vessel in current parent's frame
+
+	// attached payloads in the vessel's dynamics (IncludeAttachedMass)
+	bool attached_mass = false;                  // their mass and inertia are added to the vessel's
+	Vector pmi_own;                              // the vessel's own principal moments of inertia (SetPMI)
+	bool pmi_own_set = false;
+	double payload_mass = 0.0;                   // mass of the attached payloads
 
 	struct {                                     // this structure is used when parsing attachment
 		DWORD ci, pi;                            // info from a scenario to prepare deferred attachment
@@ -1623,8 +1877,123 @@ private:
 	bool nosesteering;           // nosewheel steering active?
 	double nosewheeldir;         // nosewheel orientation (-1..1)
 
-	double E0_comp;              // compression energy due to surface impact at current time step
-	mutable double E_comp;       // compression energy due to surface impact after last AddSurfaceForces call
+	// impulses on the touchdown points in the last step (normal, longitudinal,
+	// lateral; for warm starting the contact solver)
+	mutable std::vector<double> contact_warm;
+
+	// collision hulls and the mesh state they were made for
+	mutable std::vector<collision::Hull> hulls;
+	mutable std::vector<Vector> hull_meshofs;
+	mutable std::vector<Matrix> hull_meshlin;   // [parts] (and the transforms: made again when they change)
+	mutable std::vector<int> hull_mesh;         // [parts] the mesh of each hull (-1 none)
+	std::unique_ptr<structure::Explicit> structure_explicit; // [parts] the given parts and joints (none: automatic)
+	mutable DWORD_PTR hull_crc = 0;
+	mutable bool hulls_valid = false;
+	mutable unsigned hull_gen = 0;               // (counts the hulls made)
+	mutable structure::Model structure_;
+	mutable unsigned structure_gen = (unsigned)-1; // (hull_gen it was made for)
+	mutable double structure_emass = -1.0;
+	mutable std::vector<double> structure_thrust; // (each thruster's thrust the joints were designed for)
+	std::vector<std::array<double,6>> module_force; // (the most force a module applied to each part along +-x,y,z: designed for too)
+	bool module_force_risen = false;
+	/// Design load cases of the engines firing together (all thrusters
+	/// pushing one way at full thrust), again when a thruster's thrust has
+	/// risen beyond what they were designed for (scramjets: set in flight)
+	void DesignEngineLoads (bool always) const;
+	std::vector<char> part_lost;                 // parts broken off (empty: none)
+	std::vector<std::pair<double,int>> lost_log; // when each part broke off [s simulation time] (instant replay)
+	double lost_mass = 0.0;                      // [kg] their mass
+	Vector pmi_intact;                           // (its PMI before the first part broke off: a floor for what is left)
+	bool pmi_intact_set = false;
+	struct DamageEffects {                       // of the parts broken off
+		Vector cg;                               // centre of gravity of what is left (vessel frame; the origin stays)
+		Vector cs = Vector (1,1,1);              // fraction of the cross sections (x, y, z) left
+		double liftV = 1.0, liftH = 1.0;         // fraction of the planform left (airfoils with vertical, horizontal lift)
+		Vector refV, refH;                       // shift of their lift points
+	} dmg;
+	void UpdateDamageEffects ();
+	mutable std::map<const void*, std::pair<Vector,int>> element_part; // (ElementPart cache)
+	mutable std::map<const void*, std::pair<std::vector<std::string>, int>> element_pin; // [m0] (PinElementPart: names, the part found; -2 not yet)
+	// the water (VesselWater.cpp)
+	const hydro::Model *WaterModel () const override;
+	Vector WaterCG () const override { return dmg.cg; }
+	int WaterParts () const override;
+	void WaterLoads (const hydro::Result &r, double h) override;
+	mutable std::unique_ptr<hydro::Model> water_model;
+	mutable unsigned water_model_gen = (unsigned)-1;  // (hull_gen it was made for)
+	mutable DWORD water_model_dmg = (DWORD)-1;        // (DamageVersion it was made for)
+	uint64_t WaterPose (std::vector<std::pair<Matrix,Vector>> *hullXf) const; // (the animations' pose: a key; each hull's transform)
+	mutable std::vector<std::pair<int,int>> hull_group; // (each hull's mesh and group)
+	mutable unsigned hull_group_gen = (unsigned)-1;
+	mutable uint64_t water_model_pose = 0;
+	mutable double water_model_t = -1e10;
+	mutable uint64_t water_pose_seen = 0;
+	static constexpr double WATER_POSE_DT = 0.5;
+	void TakeFloat () override;
+	bool FloatEquilibrium (double &cgelev, double &pitch, double &roll) const;
+	bool InitAfloat (Planet *planet, double lng, double lat, double dir);
+	void FollowSwell ();
+	void ReportSplashdown ();
+	double float_cgelev = 0.0;
+	static constexpr double WATER_STROKE = 0.5;       // [m] a structure meeting the water is decelerated over this (WaterLoads)
+	std::vector<Vector> water_Ff;                     // the water's forces on the parts, low-passed (body frame)
+	Vector water_Tf;                                  // ... its torque (Hydro's sense)
+	bool loads_on = false;                       // forces on the parts recorded in this step
+	std::vector<Vector> part_F, part_Fc;         // forces on the parts in the step (vessel frame): the vessel's own, contacts
+	Vector part_Frec;                            // (the vessel's own recorded on their parts)
+	Vector contact_tau;                          // moment of the contact forces about the centre of gravity
+	std::vector<Vector> part_vx;                 // velocity of what each part touched in the step, before (global; weighted by the impulse)
+	std::vector<double> part_jx;                 // ... the impulses' sum (0: not touched)
+	std::vector<double> part_hit;                // closing speed of the hardest blow on each part in the step (fragments)
+	std::vector<Vector> part_hitpos;             // ... where (vessel frame)
+	Vector vel_pre;                              // its velocity before the contacts of the step (global)
+	double contact_sr = 1.0;                     // share of the contacts' impulse taken as force in the step (crush stroke)
+	std::vector<Vector> break_J;                 // the impulse each part keeps when it breaks loose (vessel frame; Destroy)
+	std::vector<float> part_load;                // load / strength of each part's joint in the last step
+	float tidal_load = 0.0f;                     // a black hole's tides on the core / what tears it, last step
+	std::vector<double> part_temp;               // [K] temperature of each part
+	bool destroyed = false;
+	double destroyed_t = 0.0;                    // [s] simulation time when it was destroyed
+	double step_groundspd = 0.0;                 // [impl13] the ground speed at the step's start (ImpactWords)
+	std::string destroy_reason;                  // (why: "broke up at 14 g ...")
+	Debris *wreck = nullptr;                     // the largest piece of its wreck
+	Debris *last_debris = nullptr;               // (BreakPart: the piece made)
+	bool breaking_up = false;                    // (Destroy: the core part breaks off too)
+	bool jettison_break = false;                 // [stacks] (BreakPart for a deliberate jettison: a docked vessel too)
+	bool silent_break = false;                   // (parts lost read from a scenario: no debris, no push, no message)
+	std::vector<int> saved_lost;                 // (scenario: DAMAGE, DESTROYED)
+	size_t saved_nparts = 0;
+	std::vector<std::string> saved_lost_names;   // [parts] (scenario: PART_LOST <id>)
+	bool saved_destroyed = false;
+	void ApplySavedDamage ();
+	// the parts lost in a scenario (after the module made the vessel)
+	void RecordForce (const Vector &F, const void *e, const Vector &ref);
+	// a force of the vessel's on the part of element e at ref (loads)
+	struct ExtGroup {                            // a group of an external mesh
+		UINT mesh;
+		const Mesh *meshp;
+		DWORD group;
+		const void *grp;                         // (its GroupSpec)
+		Vector ofs;                              // the mesh's offset
+		Matrix lin = Matrix (1,0,0, 0,1,0, 0,0,1); // [parts] its rotation times scale
+		bool xf = false;                         // [parts] lin is not the identity
+		Vector P (const Vector &p) const { return xf ? mul (lin, p) + ofs : p + ofs; } // a mesh point, vessel frame
+	};
+	void ExternalGroups (std::vector<ExtGroup> &eg) const;
+	mutable std::map<std::pair<UINT,DWORD>, size_t> group_tri; // (the structure's first triangle of each external group)
+	// the groups of the external meshes, in order (the structure's triangles)
+	mutable double hull_bound = 0.0; // bounding radius of the hulls about the vessel's origin
+	mutable collision::Hull td_hull; // hull of the touchdown points (obstacles on the ground, if the vessel has no hulls)
+	mutable DWORD td_hull_n = (DWORD)-1;
+	bool hulls_custom = false;                   // hulls defined by the vessel (AddCollisionHull)
+	std::vector<collision::Hull> custom_hulls;
+
+	RelDrive reldrive;                           // the ideal drive (relativistic travel)
+	std::unique_ptr<reltravel::Controller> reltrip; // its trip autopilot
+	std::vector<maneuver::Node> mnodes;          // manoeuvre nodes (time order)
+	DWORD mnode_version = 0;
+	BurnState burn;
+	void UpdateBurn ();                          // burn autopilot (in UpdateThrustForces)
 
 	double vd_forw, vd_back, vd_vert, vd_side;  // resistance constants against translation in atmosphere
 
@@ -1646,10 +2015,17 @@ private:
 
 	Vessel *proxyvessel;      // closest vessel
 	SuperVessel *supervessel; // vessel superstructure (docking complex)
+	double touched_t = -1e10;     // [s] its last contact (ground, obstacle, vessel)
+	// (ContactSurface's: where it last looked, what it found - again only
+	// SURFACE_MOVE m on, or on another planet)
+	mutable const Planet *surf_pl = nullptr;
+	mutable double surf_lng = 0.0, surf_lat = 0.0;
+	mutable audio::SurfaceKind surf_kind {};
+	static constexpr double SURFACE_MOVE = 5.0;
+	static constexpr double CRASH_CONTACT_T = 0.5; // [s] destroyed this soon after a contact: a crash
 	Base    *landtgt;         // landing target (base)
 	int   lstatus;            // landing/docking comms status (0=no contact, 1=contact,
 	DWORD nport;              // allocated landing pad/docking port no (>=0, (DWORD)-1=none)
-	UINT  scanvessel;         // next vessel to check for docking event
 
 	mutable bool surfprm_valid;
 	bool pyp_valid;
@@ -1661,6 +2037,7 @@ private:
 	Vector touchdown_cg;   // projection of CG onto touchdown plane
 	TOUCHDOWN_VTX *touchdown_vtx;
 	DWORD ntouchdown_vtx;    // number of touchdown vertices
+	unsigned td_gen = 0;     // (counts SetTouchdownPoints calls: a landed vessel whose points change while it is created is set down again)
 	DWORD next_hullvtx;      // used by hull vertex iterator
 
 	Vector campos;             // internal camera position (cockpit mode);
@@ -1704,82 +2081,22 @@ private:
 	int forcevecbuf;   // length of vector list
 	mutable int nforcevec;     // number of vectors to render
 
-	int nforcevec_col; // number of collision vectors
-	Vector col_forcevec[10];
-	Vector col_forcepos[10];
-	double collisionCooldownT; // simulation time until which orbit stabilisation is suppressed after collision
-
-	// Debug visualization data for vessel-to-vessel collisions
-	struct CollisionDebugVis {
-		bool active;           // true if a collision was detected this frame
-		VECTOR3 contactPt;     // contact point in vessel-local frame
-		VECTOR3 normal;        // collision normal in vessel-local frame (points outward)
-		double depth;          // penetration depth
-		VECTOR3 impulseDir;    // impulse direction in vessel-local frame
-		double impulseMag;     // impulse magnitude
-		VECTOR3 leverArm;      // lever arm from CoM to contact in vessel-local frame
-		double showTime;       // simulation time until which this debug data should be rendered
-	} mutable m_colDebug;
-
 	char *classname;   // vessel class name
 	char *onlinehelp;  // string for online help support (or NULL if none)
 
 	struct MeshList {
-		Str64 meshname;    // mesh file names for the visual
+		char meshname[256]; // mesh file names for the visual ([shape-edit] was 64: a definition's "../Vessels/<Class>/gen/<shape>-<hash>" overflowed it)
 		MESHHANDLE hMesh;  // pointer to preloaded mesh, if present
 		VECTOR3 meshofs;   // mesh offset in vessel coords
+		Matrix meshlin = Matrix (1,0,0, 0,1,0, 0,0,1); // [parts] rotation times scale (det < 0: mirrored): p_vessel = meshlin p_mesh + meshofs
+		bool meshxf = false; // [parts] meshlin is not the identity
+		int collide = 0;     // [parts] its collision hulls: 0 from the mesh, 1 none, 2 the given ones (hullPts)
+		std::vector<std::vector<Vector>> hullPts; // [parts] (mesh frame)
 		DWORD_PTR crc;         // mesh id
 		WORD vismode;      // visibility mode: 1=external only, 2=internal only, 3=both
 	} **meshlist;
 	UINT nmesh;        // number of meshes
 	DWORD_PTR mesh_crc;    // visual state checksum
-
-	bool bIsConvexCollider; // If true, uses GJK Convex Hull. If false, uses Point-vs-Triangle mesh collision.
-
-public:
-	// Hull vertex cache for mesh collision (vessel-local coords)
-	struct HullVertex {
-		VECTOR3 pos;
-		UINT meshIdx;
-		DWORD groupIdx;
-		DWORD clusterIdx;
-	};
-	struct HullGroupSlice {
-		size_t startIdx;
-		size_t count;
-		Vector minP, maxP;
-		bool isDockClearZone;
-	};
-protected:
-	std::vector<HullVertex> m_hullCacheStatic; // original untransformed vertices
-	std::vector<HullGroupSlice> m_hullGroupSlices; // groups of vertices by submesh
-	std::vector<VECTOR3> m_hullCache;   // cached hull vertices in vessel-local frame (animated)
-	std::vector<WORD> m_convexHullIdx;  // quickhull triangle indices (3 per face) for visualization
-	mutable std::vector<VECTOR3> m_clearZoneCache; // cache for clear zone bounding boxes (min/max pairs)
-	UINT m_hullCacheMeshCount;          // nmesh when cache was last built
-	std::vector<VECTOR3> m_hullCacheP;  // hull points in planet-local frame
-	Vector m_hullMinP, m_hullMaxP;      // AABB of hull points in planet-local frame
-	bool m_hullCachePValid;             // true if m_hullCacheP is valid for current frame
-	bool m_hullVisualValid;             // true if m_convexHullIdx is valid for current animation state
-	void RebuildHullCache();            // (re)build m_hullCacheStatic from meshlist
-	void RebuildConvexHullVisual();     // rebuild m_convexHullIdx from m_hullCache
-	void ApplyAnimationToHullCache();   // animate m_hullCacheStatic to m_hullCache
-	void UpdateHullCacheP();            // update m_hullCacheP from m_hullCache
-	void CheckBaseCollisions(class Planet *pp);
-	void ResolveCollisionWith(Vessel *v);
-	bool CheckMeshCollision(const class Mesh *m, const Matrix &M_mesh2planet, const VECTOR3 &vPosPlanet, const Vector &vRelPlanet, BaseCollisionResult &res, const std::vector<Vector>* dockPtsP = nullptr);
-	bool CheckVesselOverlap(Vessel *v, double margin = 0.0);
-
-public:
-	void RefreshCollisionOverlapState();
-	static DWORD GetDisabledCollisionPairCount();
-	static bool GetDisabledCollisionPair(DWORD index, OBJHANDLE *hVessel1, OBJHANDLE *hVessel2);
-	static bool IsCollisionPairDisabled(const Vessel *v1, const Vessel *v2);
-	static void AddDisabledCollisionPair(Vessel *v1, Vessel *v2);
-	static void RemoveDisabledCollisionPair(const Vessel *v1, const Vessel *v2);
-	static void RemoveVesselFromDisabledCollisionPairs(const Vessel *v);
-
-protected:
 
 	UINT exhaust_id;   // next exhaust id to attach
 

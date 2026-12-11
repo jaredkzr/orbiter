@@ -13,9 +13,16 @@
 #include "Orbiter.h"
 #include "Element.h"
 #include "Celbody.h"
+#include "Star.h"
 #include "Log.h"
 #include "Orbitersdk.h"
 #include "PinesGrav.h"
+#include "Psys.h"
+#include "Maneuver.h"
+#include <algorithm>
+#include <mutex>
+
+extern PlanetarySystem *g_psys;
 
 using namespace std;
 
@@ -25,6 +32,10 @@ extern char DBG_MSG[256];
 
 void Pol2Crt (double *pol, double *crt, bool dopos, bool dovel);
 void InterpretEphemeris (double *data, int flg, Vector *pos, Vector *vel, Vector *bpos, Vector *bvel);
+
+// Ephemeris modules are not thread-safe: their calls are serialised (the
+// trajectory predictor calls them from its own thread)
+static std::recursive_mutex ephemMutex;
 
 // =======================================================================
 // class CelestialBody
@@ -56,6 +67,11 @@ CelestialBody::CelestialBody (char *fname)
 
 	if (GetItemString (ifs, "Module", cbuf))
 		RegisterModule (cbuf);
+	{
+		double yr = 3000.0; // (VSOP87: within 1" over 2000-6000 years of J2000 by planet)
+		GetItemReal (ifs, "EphemerisRange", yr);
+		ephemRange = std::max (yr, 0.0) * 365.25;
+	}
 
 	GetItemReal (ifs, "SidRotPeriod", rot_T);
 	GetItemReal (ifs, "SidRotOffset", Dphi);
@@ -121,6 +137,14 @@ CelestialBody::CelestialBody (char *fname)
 		}
 	}
 
+	if (GetItemString (ifs, "SkyOrbit", cbuf) &&
+		sscanf (cbuf, "%lf%lf%lf%lf%lf%lf", &skyP, &skyT, &skyE, &skyI, &skyNode, &skyW) == 6 && skyP > 0.0) {
+		skyOrbit = true;
+		skyE = std::clamp (skyE, 0.0, 0.99);
+		if (GetItemString (ifs, "SkyOrbitEpoch", cbuf)) skyConjunction = !_strnicmp (trim_string (cbuf), "Conj", 4);
+	}
+	GetItemBool (ifs, "TidalLock", tidalLock);
+
 	if (GetItemBool (ifs, "HasElements", bInitFromElements) && bInitFromElements) {
 		if (GetItemString (ifs, "ElReference", cbuf) &&
 			!_stricmp (cbuf, "ParentEquator"))
@@ -169,6 +193,7 @@ CelestialBody::~CelestialBody ()
 
 void CelestialBody::DefaultParam ()
 {
+	ephemRange        = 0.0;   // (no module: unlimited)
 	eps_ref           = 0.0;   // precession reference is ecliptic normal
 	lan_ref           = 0.0;
 	eps_rel           = 0.0;   // obliquity of axis against reference
@@ -223,6 +248,7 @@ void CelestialBody::Attach (CelestialBody *_parent)
 		_parent->AddSecondary (this);
 		// we add ourselves to the parent's list of secondaries
 		el->Setup (mass, cbody->Mass(), td.MJD_ref);
+		if (skyOrbit) InitSkyOrbit ();
 
 		int flg = ExternPosition ();
 		if (flg) {
@@ -247,12 +273,84 @@ void CelestialBody::Attach (CelestialBody *_parent)
 	} 
 
 	RPlace (s0->pos, s0->vel);
+	if (cbody && tidalLock) InitTidalLock ();
 
 #ifdef UNDEF
 	// temporary, for debugging
 	if (!strcmp (name, "Jupiter"))
 		bDynamicPosVel = true;
 #endif
+}
+
+void CelestialBody::InitSkyOrbit ()
+{
+	// the orbit's axes on the sky at the primary (seen from the Sun), its
+	// size from the period and the masses (Kepler's third law: the period as
+	// observed)
+	const double PI = 3.14159265358979323846;
+	Vector x, v, helio;
+	if (cbody->AnchoredState (td.SimT0, x, v)) helio = x + (g_psys ? g_psys->Origin () : Vector ());
+	else helio = cbody->GPos () + (g_psys ? g_psys->Origin () : Vector ());
+	Vector dir (helio.length () > 0.0 ? helio.unit () : Vector (1, 0, 0));
+	Vector P, Q;
+	SkyOrbitAxes (dir, skyI, skyNode, skyW, P, Q);
+	double mu = Ggrav * (mass + cbody->Mass ());
+	double n = 2.0 * PI / (skyP * 86400.0), a = std::cbrt (mu / (n * n)), e = skyE, q = std::sqrt (1.0 - e * e);
+	// (the periapsis passage: at a conjunction in front of the primary the
+	// body is nearest the Sun, w + f = 270 deg)
+	double tp = skyT;
+	if (skyConjunction) {
+		double f = (270.0 - skyW) * PI / 180.0;
+		double E = 2.0 * std::atan (std::sqrt ((1.0 - e) / (1.0 + e)) * std::tan (0.5 * f));
+		tp -= (E - e * std::sin (E)) / n / 86400.0;
+	}
+	double jd = td.MJD_ref + td.SimT0 / 86400.0 + 2400000.5;
+	double M = std::remainder (n * (jd - tp) * 86400.0, 2.0 * PI), E = M;
+	for (int k = 0; k < 50; k++) {
+		double dE = (E - e * std::sin (E) - M) / (1.0 - e * std::cos (E));
+		E -= dE;
+		if (std::fabs (dE) < 1e-15) break;
+	}
+	Vector r ((P * (std::cos (E) - e) + Q * (q * std::sin (E))) * a);
+	Vector w ((P * -std::sin (E) + Q * (q * std::cos (E))) * (std::sqrt (mu * a) / (a * (1.0 - e * std::cos (E)))));
+	el->Calculate (r, w, td.SimT0);
+	bInitFromElements = true;
+	elframe = ELFRAME_ECLIPTIC;
+}
+
+void CelestialBody::InitTidalLock ()
+{
+	// the axis along the orbit's normal (its sense the orbit's), no
+	// precession; a sidereal day of one orbit; the meridian 0 to the primary
+	Vector r0, v0;
+	el->PosVel (r0, v0, td.SimT0);
+	double T = el->OrbitT ();
+	if (!(T > 0.0) || !(r0.length () > 0.0)) return;
+	Vector h (crossp (r0, v0).unit ());
+	eps_ref = 0.0, lan_ref = 0.0, prec_T = 0.0;
+	rot_T = T;
+	double best = -2.0, bestDphi = 0.0, bestEps = 0.0, bestL = 0.0;
+	for (double sgn : { 1.0, -1.0 }) {
+		Vector ax (h * sgn);
+		eps_rel = std::acos (std::clamp (ax.y, -1.0, 1.0));
+		Lrel0 = std::atan2 (-ax.x, ax.z);
+		mjd_rel = td.MJD_ref;
+		Dphi = 0.0;
+		CelestialBody::Setup ();
+		Vector u (tmul (R_ecl, -r0.unit ()));
+		double rot = std::atan2 (u.z, u.x);
+		Dphi = rot - td.SimT0 * rot_omega + Lrel * cos_eps - rotation_off;
+		// (the sense of the turning: the meridian still to the primary an
+		// eighth of an orbit on)
+		Vector r1, v1;
+		el->PosVel (r1, v1, td.SimT0 + 0.125 * T);
+		Matrix R;
+		GetRotation (td.SimT0 + 0.125 * T, R);
+		double d = dotp (mul (R, Vector (1, 0, 0)), -r1.unit ());
+		if (d > best) best = d, bestDphi = Dphi, bestEps = eps_rel, bestL = Lrel0;
+	}
+	eps_rel = bestEps, Lrel0 = bestL, Dphi = bestDphi;
+	CelestialBody::Setup ();
 }
 
 void CelestialBody::AddSecondary (CelestialBody *sec)
@@ -351,6 +449,13 @@ int CelestialBody::RelTrueAndBaryState()
 			}
 			el_valid = false;
 
+		} else if (!cbody) {
+
+			// a root body without an ephemeris (a black hole's system): at
+			// rest at the system's barycentre
+			cpos.Set (0, 0, 0), cvel.Set (0, 0, 0);
+			havetrue = true;
+
 		} else {
 
 			el->Update (bpos, bvel);
@@ -415,12 +520,24 @@ void CelestialBody::AbsTrueState()
 
 	s1->pos = cpos;
 	s1->vel = cvel;
+	Vector ax, av;
 	if (cbody) {
 		s1->pos += cbody->s1->pos;
 		s1->vel += cbody->s1->vel;
+	} else if (AnchoredState (td.SimT1, ax, av)) {
+		s1->pos = ax, s1->vel = av; // (a star of the catalogue: its own law)
+	} else if (g_psys) {
+		s1->pos -= g_psys->Origin (); // (a root: relative to the global frame's origin)
 	}
 	for (i = 0; i < nsecondary; i++)
 		secondary[i]->AbsTrueState();
+}
+
+const CelestialBody *CelestialBody::Root () const
+{
+	const CelestialBody *b = this;
+	while (b->cbody) b = b->cbody;
+	return b;
 }
 
 void CelestialBody::Update (bool force)
@@ -547,8 +664,109 @@ void CelestialBody::GetRotation (double t, Matrix &rot) const
 	rot.premul (R_ecl);
 }
 
+bool CelestialBody::EphemerisAtTime (double t, EphemState &s, const Elements *els) const
+{
+	s = EphemState();
+	if (bDynamicPosVel) return false;
+	// a star of the sky's catalogue: its own law (relative to the global
+	// frame's origin); a root body without an ephemeris: at rest at the
+	// system's barycentre
+	Vector ax, av;
+	if (AnchoredState (t, ax, av)) {
+		s.cpos = s.bpos = ax, s.cvel = s.bvel = av;
+		s.havetrue = s.havebary = true;
+		return true;
+	}
+	if (!cbody && !HasEphemerisModule()) {
+		s.cpos = s.bpos = g_psys ? -g_psys->Origin () : Vector ();
+		s.havetrue = s.havebary = true;
+		return true;
+	}
+	if (HasEphemerisModule()) {
+		double state[12];
+		int flg = ExternEphemeris (td.MJD_ref + Day(t), EPHEM_TRUEPOS | EPHEM_TRUEVEL | EPHEM_BARYPOS | EPHEM_BARYVEL, state);
+		if (!flg) return false;
+		bool havevel;
+		if (flg & EPHEM_BARYISTRUE) {
+			double *p = state;
+			if (flg & EPHEM_TRUEPOS) havevel = ((flg & EPHEM_TRUEVEL) != 0);
+			else p = state+6, havevel = ((flg & EPHEM_BARYVEL) != 0);
+			if (flg & EPHEM_POLAR) Pol2Crt (p, p, true, havevel);
+			s.cpos = s.bpos = Vector (p[0], p[1], p[2]);
+			if (havevel) s.cvel = s.bvel = Vector (p[3], p[4], p[5]);
+			s.havetrue = s.havebary = true;
+		} else {
+			if (flg & EPHEM_TRUEPOS) {
+				s.havetrue = true;
+				havevel = ((flg & EPHEM_TRUEVEL) != 0);
+				if (flg & EPHEM_POLAR) Pol2Crt (state, state, true, havevel);
+				s.cpos = Vector (state[0], state[1], state[2]);
+				if (havevel) s.cvel = Vector (state[3], state[4], state[5]);
+			}
+			if (flg & EPHEM_BARYPOS) {
+				s.havebary = true;
+				havevel = ((flg & EPHEM_BARYVEL) != 0);
+				if (flg & EPHEM_POLAR) Pol2Crt (state+6, state+6, true, havevel);
+				s.bpos = Vector (state[6], state[7], state[8]);
+				if (havevel) s.bvel = Vector (state[9], state[10], state[11]);
+			}
+		}
+		s.parentbary = ((flg & EPHEM_PARENTBARY) != 0);
+	} else {
+		if (!els) els = el;
+		if (!els) return false;
+		els->PosVel (s.bpos, s.bvel, t);
+		s.havebary = true;
+	}
+	return true;
+}
+
 int CelestialBody::ExternEphemeris (double mjd, int req, double *res) const
 {
+	if (EphemOutOfRange (mjd) && HasEphemerisModule ())
+		return FallbackEphemeris (mjd, req, res);
+	return ModuleEphemeris (mjd, req, res);
+}
+
+int CelestialBody::FallbackEphemeris (double mjd, int req, double *res) const
+{
+	std::lock_guard<std::recursive_mutex> lock (ephemMutex);
+	int side = mjd > 51544.5 ? 1 : 0;
+	EphemFallback &f = ephemFallback[side];
+	if (!f.valid) {
+		f.edge = 51544.5 + (side ? ephemRange : -ephemRange);
+		double r[12] = {0};
+		int flg = ModuleEphemeris (f.edge, EPHEM_TRUEPOS | EPHEM_TRUEVEL | EPHEM_BARYPOS | EPHEM_BARYVEL, r);
+		InterpretEphemeris (r, flg, &f.p, &f.v, &f.bp, &f.bv);
+		f.flg = flg & ~EPHEM_POLAR;
+		f.valid = true;
+		LOGOUT ("%s: beyond its ephemeris (MJD %.0f): carried on along a conic about %s", Name(), f.edge,
+			cbody ? cbody->Name() : "the barycentre (held)");
+	}
+	// (a root: held where it was)
+	double dt = (mjd - f.edge) * 86400.0;
+	double mu = cbody ? Ggrav * (cbody->Mass() + Mass()) : 0.0;
+	auto carry = [&](const Vector &p0, const Vector &v0, double *out) {
+		Vector p (p0), v (v0);
+		if (mu <= 0.0) v.Set (0, 0, 0);
+		else if (!maneuver::Kepler (p0, v0, mu, dt, p, v)) p = p0 + v0 * dt, v = v0;
+		out[0] = p.x, out[1] = p.y, out[2] = p.z, out[3] = v.x, out[4] = v.y, out[5] = v.z;
+	};
+	int flg = f.flg;
+	const int BARY = EPHEM_BARYPOS | EPHEM_BARYVEL, TRUE_ = EPHEM_TRUEPOS | EPHEM_TRUEVEL;
+	if ((flg & BARY) == BARY && !(flg & EPHEM_BARYISTRUE)) {
+		carry (f.bp, f.bv, res + 6);
+		flg &= ~TRUE_;
+	} else {
+		carry (f.p, f.v, res);
+		flg = (flg & ~BARY) | TRUE_;
+	}
+	return flg;
+}
+
+int CelestialBody::ModuleEphemeris (double mjd, int req, double *res) const
+{
+	std::lock_guard<std::recursive_mutex> lock (ephemMutex);
 	if (module)
 		return module->clbkEphemeris (mjd, req, res); // new interface
 	if (modIntf.oplanetEphemeris) {                   // OBSOLETE!
@@ -561,6 +779,8 @@ int CelestialBody::ExternEphemeris (double mjd, int req, double *res) const
 
 int CelestialBody::ExternFastEphemeris (double simt, int req, double *res) const
 {
+	if (EphemOutOfRange (td.MJD_ref + Day (simt))) return 0; // (ExternEphemeris: the fallback)
+	std::lock_guard<std::recursive_mutex> lock (ephemMutex);
 	if (module) {
 		return module->clbkFastEphemeris (simt, req, res); // new interface
 	}
@@ -666,6 +886,8 @@ Vector CelestialBody::InterpolatePosition (double n) const
 	double n1 = 1.0;                   // upper bound of search bracket
 	double nm = 0.5, d = 0.5;          // current trial point
 	double rdm = (rd0+rd1)*0.5;        // trial radius
+	if ((rp0+rp1).length2() == 0.0)    // (at the origin, a root body at rest: no direction to bisect)
+		return s0->pos + (s1->pos - s0->pos)*n;
 	Vector rpm = (rp0+rp1).unit()*rdm; // trial position
 	while (fabs (nm-n) > eps && d > eps) { // interval too large - continue
 		d *= 0.5;                         // new interval width

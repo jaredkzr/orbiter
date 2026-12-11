@@ -261,7 +261,7 @@ void NavManager::Clear ()
 {
 	if (nbuf) {
 		for (DWORD i = 0; i < nnav; i++) {
-			delete []nav[i];
+			delete nav[i]; // ([basebuilder] was delete []: each is a single new - wrong once Nav got its virtual destructor)
 			nav[i] = NULL;
 		}
 		delete []nav;
@@ -288,6 +288,17 @@ void NavManager::AddNav (Nav *_nav)
 	}
 	nav[i] = _nav;
 	nnav++;
+}
+
+bool NavManager::DelNav (Nav *_nav)
+{
+	for (DWORD i = 0; i < nnav; i++) {
+		if (nav[i] != _nav) continue;
+		for (; i + 1 < nnav; i++) nav[i] = nav[i + 1];
+		nnav--;
+		return true;
+	}
+	return false;
 }
 
 DWORD NavManager::Read (ifstream &ifs, const Planet *planet, bool append)

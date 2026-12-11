@@ -5,6 +5,9 @@
 #include "Pane.h"
 #include "Util.h"
 #include "Vessel.h"
+#ifndef _WIN32
+#include "Platform.h"
+#endif
 
 using std::min;
 using std::max;
@@ -144,6 +147,7 @@ void DefaultPanel::SetGeometry ()
 				mfdx0 = min (mfdx0, viewW/2 + (viewH*45)/100 + btnw + gapw + 0.5f);
 		}
 		float mfdx1 = mfdx0 + (float)mfdw;
+		mfdr[n][0] = mfdx0 + 0.5f, mfdr[n][1] = mfdy0 + 0.5f, mfdr[n][2] = mfdx1 + 0.5f, mfdr[n][3] = mfdy1 + 0.5f;
 		Vtx = new NTVERTEX[nVtx = 4];
 		Idx = new WORD[nIdx = 6];
 		memset (Vtx, 0, nVtx*sizeof(NTVERTEX));
@@ -582,6 +586,44 @@ bool DefaultPanel::ProcessMouse (UINT event, DWORD state, int x, int y)
 	return false;
 }
 
+bool DefaultPanel::MFDAt (int x, int y, int &mfd, float &u, float &v, bool unbounded) const
+{
+	for (int i = 0; i < 2; i++) {
+		if (unbounded && i != mfd) continue;
+		if (!pane->mfd[i].instr) continue;
+		const float *r = mfdr[i];
+		float uu = (x + 0.5f - r[0]) / (r[2] - r[0]), vv = (y + 0.5f - r[1]) / (r[3] - r[1]);
+		if (unbounded || (uu >= 0.0f && uu < 1.0f && vv >= 0.0f && vv < 1.0f)) {
+			mfd = i, u = uu, v = vv;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool DefaultPanel::MFDToScreen (int mfd, float u, float v, float &x, float &y) const
+{
+	if (mfd < 0 || mfd > 1) return false;
+	const float *r = mfdr[mfd];
+	x = r[0] + u * (r[2] - r[0]);
+	y = r[1] + v * (r[3] - r[1]);
+	return true;
+}
+
+bool DefaultPanel::MFDButtonCentre (int mfd, int btn, float &x, float &y) const
+{
+	if (mfd < 0 || mfd > 1 || btn < 0 || btn > 14) return false;
+	if (!pane->mfd[mfd].instr && btn != 12) return false; // (off: the power button only)
+	if (btn < 12) {
+		x = btnx[mfd][btn/6] + btnw*0.5f;
+		y = btny[btn%6] + btnh*0.5f;
+	} else {
+		x = bbtnx[mfd][btn-12] + btnw*0.5f;
+		y = bbtny + btnh*0.5f;
+	}
+	return true;
+}
+
 bool DefaultPanel::GetMFDButton (int mx, int my, int &mfd, int &btn) const
 {
 	int i, j, k;
@@ -693,9 +735,16 @@ void DefaultPanel::PressTrimButton (int btn)
 void DefaultPanel::GetButtonState (int &state, int &mfd, int &btn)
 {
 	if (activemfd >= 0 && mstate & PANEL_MOUSE_PRESSED) {
-		POINT pt;
+		POINT pt = {0, 0};
+#ifdef _WIN32
 		GetCursorPos (&pt);
 		g_pOrbiter->ScreenToClient (&pt);
+#else
+		// (the cursor in the render window, as the graphics client reported it;
+		// without it a held button was never under the cursor, so the side
+		// buttons never reached the MFD)
+		{ int x, y; orbiter::platform::GetMousePos (x, y); pt.x = x, pt.y = y; }
+#endif
 		if (GetMFDButton (pt.x, pt.y, mfd, btn) && mfd == activemfd && btn == activebtn) {
 			if (btn < 12) {
 				state = mstate;

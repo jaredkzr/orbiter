@@ -437,6 +437,339 @@ public:
 	DWORD GetTouchdownPointCount () const;
 
 	/**
+	 * \brief Adds a collision hull for collisions with other vessels.
+	 * \param pt list of points in the vessel frame [<b>m</b>]
+	 * \param npt number of points (at least 1)
+	 * \return index of the hull
+	 * \note A vessel collides with other vessels by a set of convex hulls.
+	 *   By default they are made from the vessel's external meshes (one for
+	 *   each mesh group). Once hulls are added with this method, they
+	 *   replace those made from the meshes.
+	 * \note The hull is the convex shape around the points (slightly
+	 *   enlarged, by a few centimetres).
+	 * \note A file Config/Collision/<classname>.cfg, where present, takes
+	 *   precedence over hulls defined by the vessel.
+	 * \sa ClearCollisionHulls, ResetCollisionHulls, GetCollisionHullCount
+	 */
+	DWORD AddCollisionHull (const VECTOR3 *pt, DWORD npt) const;
+
+	/**
+	 * \brief Removes the vessel's collision hulls: it does not collide with
+	 *   other vessels (until hulls are added with AddCollisionHull).
+	 * \sa AddCollisionHull, ResetCollisionHulls
+	 */
+	void ClearCollisionHulls () const;
+
+	/**
+	 * \brief Returns to the default collision hulls, made from the vessel's
+	 *   external meshes.
+	 * \sa AddCollisionHull, ClearCollisionHulls
+	 */
+	void ResetCollisionHulls () const;
+
+	/**
+	 * \brief Returns the number of the vessel's collision hulls.
+	 * \return Number of hulls (0: the vessel does not collide with other
+	 *   vessels)
+	 * \sa AddCollisionHull
+	 */
+	DWORD GetCollisionHullCount () const;
+
+	/**
+	 * \brief Returns the number of the vessel's structural parts: the pieces
+	 *   that can break off it when it is damaged.
+	 * \return Number of parts (at least 1: the core part)
+	 * \note The parts are made from the collision hulls (each mesh triangle
+	 *   belongs to the hull nearest to it, and the hulls are clustered into
+	 *   connected parts of similar size), unless set in
+	 *   Config/Damage/<classname>.cfg. They form a tree: part 0, the core
+	 *   part at the vessel's origin, is its root, and each other part hangs
+	 *   from its parent by a joint.
+	 * \sa GetPartInfo, GetPartAt
+	 */
+	DWORD GetPartCount () const;
+
+	/**
+	 * \brief Returns a description of a structural part.
+	 * \param idx part index (>= 0, < GetPartCount())
+	 * \param info the part's description (see \ref PARTINFO)
+	 * \return false if idx is out of range
+	 * \sa GetPartCount, GetPartAt
+	 */
+	bool GetPartInfo (DWORD idx, PARTINFO *info) const;
+
+	/**
+	 * \brief The vessel in the water: buoyancy, wetting, the last water entry.
+	 * \param ws receives the state (see \ref WATERSTATE)
+	 * \param size sizeof (WATERSTATE) of the caller (no more is written)
+	 * \return false if ws is NULL
+	 */
+	bool GetWaterState (WATERSTATE *ws, size_t size = sizeof (WATERSTATE)) const;
+
+	/**
+	 * \brief Returns the structural part at (or nearest to) a point.
+	 * \param pos point in the vessel frame [<b>m</b>]
+	 * \return part index (-1 if the vessel has no parts)
+	 * \sa GetPartCount, GetPartInfo
+	 */
+	int GetPartAt (const VECTOR3 &pos) const;
+
+	/**
+	 * \brief Breaks a part off the vessel: the joint of the part to its
+	 *   parent breaks, and the part, with the parts beyond it still attached,
+	 *   becomes a piece of debris.
+	 * \param idx part index (> 0: the core part does not break off)
+	 * \param vsep separation speed [m/s] (the piece and the vessel are
+	 *   pushed apart along the line from the vessel's centre of gravity to
+	 *   the piece's; momentum is conserved)
+	 * \return number of parts broken off (0 if none: the part is lost
+	 *   already, or the vessel is docked or attached)
+	 * \note The vessel's mass is reduced by the piece's mass (GetEmptyMass
+	 *   still returns the mass set with SetEmptyMass). Its collision hulls
+	 *   of the parts broken off are removed.
+	 * \sa GetPartCount, GetPartInfo, oapiGetDebrisCount
+	 */
+	DWORD BreakPart (DWORD idx, double vsep = 0.0) const;
+
+	/**
+	 * \brief Adds a manoeuvre node: a planned velocity change, shown in the
+	 *   map view with the predicted trajectory after it.
+	 * \param node the node (see \ref MANEUVERNODE)
+	 * \return index of the node (nodes are kept in time order)
+	 * \note Nodes with autoburn set are flown by the burn autopilot: it
+	 *   turns the main engines into the burn direction shortly before the
+	 *   node and burns, centred on the node time, until the velocity change
+	 *   is reached; the node is then removed.
+	 * \note Nodes are saved with the vessel's state in scenarios (MNODE).
+	 * \sa GetManeuverNodeCount, GetManeuverNode, SetManeuverNode, DelManeuverNode
+	 */
+	DWORD AddManeuverNode (const MANEUVERNODE &node) const;
+
+	/**
+	 * \brief Returns the number of manoeuvre nodes.
+	 * \sa AddManeuverNode
+	 */
+	DWORD GetManeuverNodeCount () const;
+
+	/**
+	 * \brief Returns a manoeuvre node.
+	 * \param idx node index (0: the next node)
+	 * \param node receives the node
+	 * \return false if idx is out of range
+	 */
+	bool GetManeuverNode (DWORD idx, MANEUVERNODE &node) const;
+
+	/**
+	 * \brief Changes a manoeuvre node.
+	 * \param idx node index
+	 * \param node new parameters (a changed time may change the node order)
+	 * \return false if idx is out of range
+	 */
+	bool SetManeuverNode (DWORD idx, const MANEUVERNODE &node) const;
+
+	/**
+	 * \brief Removes a manoeuvre node.
+	 * \param idx node index
+	 * \return false if idx is out of range
+	 */
+	bool DelManeuverNode (DWORD idx) const;
+
+	/**
+	 * \brief Removes all manoeuvre nodes.
+	 */
+	void ClearManeuverNodes () const;
+
+	/**
+	 * \brief Returns the number of aerodynamic control surfaces (fork addition).
+	 * \sa GetControlSurfaceHandleByIndex, GetControlSurfaceParams
+	 */
+	DWORD GetControlSurfaceCount () const;
+
+	/**
+	 * \brief Returns the handle of a control surface by its index (fork addition).
+	 * \param idx index (>= 0, < GetControlSurfaceCount())
+	 * \return handle (NULL if idx is out of range)
+	 */
+	CTRLSURFHANDLE GetControlSurfaceHandleByIndex (DWORD idx) const;
+
+	/**
+	 * \brief Returns a control surface's definition (fork addition): the
+	 *   parameters of CreateControlSurface3.
+	 * \param hCtrlSurf control surface handle
+	 * \param type, area, dCl, ref, axis, delay, anim receive the parameters
+	 *   (any may be NULL); axis is the axis as set (AIRCTRL_AXIS_AUTO resolved),
+	 *   anim is (UINT)-1 for none
+	 * \return false if the handle is not a control surface of this vessel
+	 */
+	bool GetControlSurfaceParams (CTRLSURFHANDLE hCtrlSurf, AIRCTRL_TYPE *type, double *area, double *dCl,
+		VECTOR3 *ref, int *axis, double *delay, UINT *anim) const;
+
+	/**
+	 * \brief Returns the number of variable drag elements (fork addition).
+	 * \sa CreateVariableDragElement, GetVariableDragElement
+	 */
+	DWORD GetVariableDragElementCount () const;
+
+	/**
+	 * \brief Returns a variable drag element's definition (fork addition).
+	 * \param idx index (>= 0, < GetVariableDragElementCount())
+	 * \param factor receives the drag factor (may be NULL)
+	 * \param ref receives the attack point (may be NULL)
+	 * \param drag receives the pointer to the drag magnitude the element
+	 *   follows (may be NULL)
+	 * \return false if idx is out of range
+	 */
+	bool GetVariableDragElement (DWORD idx, double *factor, VECTOR3 *ref, const double **drag) const;
+
+	/**
+	 * \brief Returns the number of particle streams the vessel has defined
+	 *   (exhaust, level-bound and reentry streams; fork addition).
+	 * \note Streams are counted as defined, also where the graphics client
+	 *   made none (no client, or particle streams turned off).
+	 * \sa GetParticleStreamInfo
+	 */
+	DWORD GetParticleStreamCount () const;
+
+	/**
+	 * \brief Returns a particle stream's definition (fork addition).
+	 * \param idx index (>= 0, < GetParticleStreamCount())
+	 * \param info receives the definition (see \ref PARTICLESTREAMINFO)
+	 * \return false if idx is out of range
+	 */
+	bool GetParticleStreamInfo (DWORD idx, PARTICLESTREAMINFO &info) const;
+
+	/**
+	 * \brief Returns the maximum wheel brake force (fork addition).
+	 * \sa SetMaxWheelbrakeForce
+	 */
+	double GetMaxWheelbrakeForce () const;
+
+	/**
+	 * \brief Writes the vessel's definition as a vessel definition file
+	 *   (Vessels/<Class>/vessel.def format, see Doc/VesselDef.md; fork
+	 *   addition), read through the vessel's getters.
+	 * \param path file to write
+	 * \param notes receives what could not be captured, one item per line
+	 *   (may be NULL)
+	 * \param nlen size of the notes buffer
+	 * \return false if the file could not be written
+	 * \note Behaviour (a module's code: keys, autopilots, panels, saved
+	 *   state) and values bound by pointer (airfoil coefficient functions,
+	 *   drag elements, levels) are not captured; the notes list them.
+	 */
+	bool ExportDefinition (const char *path, char *notes = 0, int nlen = 0) const;
+
+	// ---- Engine look and sound declared on a thruster (fork addition;
+	// vessel definitions' thruster "plume", "sound", "light", "gimbal"; Src/Orbiter/VesselFx.cpp)
+
+	/**
+	 * \brief Declares the plume look of all exhausts of a thruster (fork addition).
+	 * \param th thruster handle
+	 * \param spec the look (NULL: none declared, the client's own)
+	 * \note An exhaust's own declaration (SetExhaustPlume) wins field by field.
+	 *   Declared fields win over the class's Config/VK/Plumes file (a
+	 *   difference is logged).
+	 */
+	bool SetThrusterPlume (THRUSTER_HANDLE th, const PLUMESPEC *spec);
+
+	/**
+	 * \brief Declares the plume look of one exhaust (fork addition).
+	 * \param idx exhaust index (as GetExhaustSpec)
+	 * \param spec the look (NULL: none declared)
+	 */
+	bool SetExhaustPlume (UINT idx, const PLUMESPEC *spec);
+
+	/**
+	 * \brief The plume look of an exhaust as the graphics client should draw
+	 *   it (fork addition): the class's Config/VK/Plumes rules, then its
+	 *   thruster's declaration, then its own.
+	 * \param idx exhaust index
+	 * \param spec receives the look (flags 0: nothing set, the client's choice)
+	 * \return false if idx is out of range
+	 */
+	bool GetExhaustPlume (UINT idx, PLUMESPEC *spec) const;
+
+	/**
+	 * \brief A thruster's sound (fork addition): factors on the loudness and
+	 *   pitch of the engine sound synthesized for it, or a recording looped in
+	 *   its place, as loud as the thruster's level.
+	 * \param th thruster handle
+	 * \param level loudness factor (1: as synthesized)
+	 * \param pitch pitch factor
+	 * \param file a recording (NULL or "": synthesized)
+	 */
+	bool SetThrusterSound (THRUSTER_HANDLE th, double level, double pitch, const char *file = 0);
+
+	/**
+	 * \brief A thruster's sound as set (fork addition; defaults 1, 1, "").
+	 * \return false if no sound was set for it
+	 */
+	bool GetThrusterSound (THRUSTER_HANDLE th, double *level, double *pitch, char *file = 0, int flen = 0) const;
+
+	/**
+	 * \brief A point light that follows a thruster's level (fork addition):
+	 *   as bright as the thruster fires (times \a intensity), removed with the
+	 *   thruster. The core binds it; no pointer to keep.
+	 * \param th thruster handle
+	 * \param pos the light's position [m] (vessel frame)
+	 * \param range, att0, att1, att2 as AddPointLight
+	 * \param col the light's colour (diffuse and specular)
+	 * \param intensity at full thrust
+	 */
+	LightEmitter *AddThrusterLight (THRUSTER_HANDLE th, const VECTOR3 &pos, double range, double att0, double att1, double att2, COLOUR4 col, double intensity);
+
+	/**
+	 * \brief The light a thruster's level drives (AddThrusterLight; fork addition).
+	 * \param intensity receives its intensity at full thrust (may be NULL)
+	 * \param col receives its colour (may be NULL)
+	 * \return the light (NULL: none)
+	 */
+	LightEmitter *GetThrusterLight (THRUSTER_HANDLE th, double *intensity = 0, COLOUR4 *col = 0) const;
+
+	/**
+	 * \brief A gimballed thruster (fork addition): its thrust direction turns
+	 *   up to \a range from its nominal direction, at up to \a rate, to give
+	 *   the rotation the attitude controls ask for (the rotation thruster
+	 *   groups' levels, and the manual controls of the vessel in focus).
+	 * \param th thruster handle
+	 * \param range [rad] (0: not gimballed; the nominal direction again)
+	 * \param rate [rad/s] (0: at once)
+	 */
+	bool SetThrusterGimbal (THRUSTER_HANDLE th, double range, double rate);
+
+	/**
+	 * \brief A thruster's gimbal (fork addition).
+	 * \param range, rate as set (may be NULL)
+	 * \param defl receives the present deflection [rad] (may be NULL)
+	 * \return false if not gimballed
+	 */
+	bool GetThrusterGimbal (THRUSTER_HANDLE th, double *range, double *rate, double *defl = 0) const;
+
+	/**
+	 * \brief Animations a gimbal's deflection drives (fork addition): state
+	 *   0.5 at the nominal direction, 0 and 1 at full deflection each way.
+	 * \param th thruster handle
+	 * \param pitchAnim, yawAnim animation indices ((UINT)-1: none)
+	 * \note Pitch and yaw as GetThrusterGimbalAngles.
+	 */
+	bool SetThrusterGimbalAnim (THRUSTER_HANDLE th, UINT pitchAnim, UINT yawAnim);
+
+	/**
+	 * \brief The animations a gimbal drives (fork addition; (UINT)-1: none).
+	 * \return false if not gimballed
+	 */
+	bool GetThrusterGimbalAnim (THRUSTER_HANDLE th, UINT *pitchAnim, UINT *yawAnim) const;
+
+	/**
+	 * \brief A gimbal's present deflection as pitch and yaw angles [rad]
+	 *   (fork addition). The yaw axis is the vessel's x made perpendicular to
+	 *   the nominal thrust direction (z if that is along x); for an engine
+	 *   along +z, pitch > 0 turns the thrust toward +y and yaw > 0 toward +x.
+	 * \return false if not gimballed
+	 */
+	bool GetThrusterGimbalAngles (THRUSTER_HANDLE th, double *pitch, double *yaw) const;
+
+	/**
 	 * \brief Set friction coefficients for ground contact.
 	 * \param mu_lng friction coefficient in longitudinal direction.
 	 * \param mu_lat friction coefficient in lateral direction.
@@ -527,6 +860,28 @@ public:
 	 * \sa GetPMI
 	 */
 	void SetPMI (const VECTOR3 &pmi) const;
+
+	/**
+	 * \brief Includes the attached payloads (child vessels) in the vessel's
+	 *   dynamics: their mass and their moments of inertia are added to the
+	 *   vessel's.
+	 * \param include true to include them, false to leave them out (the
+	 *   default: payloads are carried without mass, unless the vessel adds
+	 *   it itself, e.g. with SetEmptyMass)
+	 * \note The payloads' moments of inertia are added about the vessel's
+	 *   origin (the centre of mass is not moved). GetMass then includes the
+	 *   payloads; GetPMI and SetPMI refer to the vessel's own moments.
+	 * \note Attaching and detaching payloads conserves momentum: the
+	 *   vessel recoils from a payload released with an ejection velocity.
+	 * \sa AttachChild, DetachChild, AttachedMassIncluded
+	 */
+	void IncludeAttachedMass (bool include) const;
+
+	/**
+	 * \brief Whether the attached payloads are part of the vessel's dynamics.
+	 * \sa IncludeAttachedMass
+	 */
+	bool AttachedMassIncluded () const;
 
 	/**
 	 * \brief Returns the vessel's damping coefficient for gravity field
@@ -1600,6 +1955,140 @@ public:
 	void ClearAirfoilDefinitions () const;
 
 	/**
+	 * \brief Creates an airfoil whose coefficients are a table (fork addition).
+	 * \param align orientation of the lift vector (LIFT_VERTICAL or LIFT_HORIZONTAL)
+	 * \param ref centre of pressure in vessel coordinates [<b>m</b>]
+	 * \param tbl the coefficients (see \ref AIRFOILTABLE; copied)
+	 * \param c chord length [m]
+	 * \param S wing area [m<sup>2</sup>]
+	 * \param A wing aspect ratio
+	 * \param err if not NULL, receives what is wrong with tbl (empty if nothing)
+	 * \return Handle for the new airfoil (NULL if tbl is not valid or align is FORCE_AND_MOMENT)
+	 * \note The airfoil acts as one made by CreateAirfoil3 with a callback
+	 *   that returns the table's interpolated values: a table with the knots
+	 *   and values of a piecewise linear callback gives the same forces.
+	 * \note Unlike a callback, the table can be read back (GetAirfoilTable).
+	 * \sa CreateAirfoilFlatPlate, SetAirfoilTable, GetAirfoilTable, SampleAirfoil
+	 */
+	AIRFOILHANDLE CreateAirfoilTable (AIRFOIL_ORIENTATION align, const VECTOR3 &ref, const AIRFOILTABLE &tbl, double c, double S, double A, std::string *err = 0) const;
+
+	/**
+	 * \brief Creates an airfoil whose coefficients follow a parametric thin
+	 *   wing / flat plate model (fork addition).
+	 * \param align orientation of the lift vector (LIFT_VERTICAL or LIFT_HORIZONTAL)
+	 * \param ref centre of pressure in vessel coordinates [<b>m</b>]
+	 * \param fp the model's parameters (see \ref AIRFOILFLATPLATE; the defaults make a plausible small wing)
+	 * \param c chord length [m]
+	 * \param S wing area [m<sup>2</sup>]
+	 * \param A wing aspect ratio (the model's, where fp.aspect is 0)
+	 * \param err if not NULL, receives what is wrong with fp (empty if nothing)
+	 * \return Handle for the new airfoil (NULL if fp is not valid or align is FORCE_AND_MOMENT)
+	 * \sa CreateAirfoilTable, SetAirfoilFlatPlate, GetAirfoilFlatPlate
+	 */
+	AIRFOILHANDLE CreateAirfoilFlatPlate (AIRFOIL_ORIENTATION align, const VECTOR3 &ref, const AIRFOILFLATPLATE &fp, double c, double S, double A, std::string *err = 0) const;
+
+	/**
+	 * \brief Gives an existing airfoil (callback or data) a table as its
+	 *   coefficients (fork addition).
+	 * \return false if the handle or the table is not valid, or the airfoil
+	 *   is a FORCE_AND_MOMENT one
+	 * \note Its orientation, centre of pressure, chord, area and aspect
+	 *   ratio are kept. A callback's context is no longer used (a Lua
+	 *   airfoil's small context and its function reference are then not
+	 *   released).
+	 */
+	bool SetAirfoilTable (AIRFOILHANDLE hAirfoil, const AIRFOILTABLE &tbl, std::string *err = 0) const;
+
+	/**
+	 * \brief Gives an existing airfoil a flat plate model as its
+	 *   coefficients (fork addition). See SetAirfoilTable.
+	 */
+	bool SetAirfoilFlatPlate (AIRFOILHANDLE hAirfoil, const AIRFOILFLATPLATE &fp, std::string *err = 0) const;
+
+	/**
+	 * \brief Returns the number of the vessel's airfoils (fork addition).
+	 * \sa GetAirfoilHandle, GetAirfoilInfo
+	 */
+	DWORD GetAirfoilCount () const;
+
+	/**
+	 * \brief Returns the handle of an airfoil by index (fork addition).
+	 * \param idx airfoil index (>= 0, < GetAirfoilCount(); in creation order)
+	 * \return handle (NULL if idx is out of range)
+	 */
+	AIRFOILHANDLE GetAirfoilHandle (DWORD idx) const;
+
+	/**
+	 * \brief Returns an airfoil's definition (fork addition).
+	 * \param hAirfoil airfoil handle
+	 * \param info receives orientation, centre of pressure, chord, area,
+	 *   aspect ratio and the kind of model (see \ref AIRFOILINFO)
+	 * \return false if the handle is not valid
+	 */
+	bool GetAirfoilInfo (AIRFOILHANDLE hAirfoil, AIRFOILINFO *info) const;
+
+	/**
+	 * \brief Returns the table of a table airfoil (fork addition).
+	 * \return false if the handle is not valid or the airfoil has no table
+	 *   (a callback or flat plate: see SampleAirfoil)
+	 */
+	bool GetAirfoilTable (AIRFOILHANDLE hAirfoil, AIRFOILTABLE *tbl) const;
+
+	/**
+	 * \brief Returns the parameters of a flat plate airfoil (fork addition).
+	 * \return false if the handle is not valid or the airfoil is not a flat plate
+	 * \note The parameters are returned as given (0 for "the airfoil's aspect
+	 *   ratio" stays 0).
+	 */
+	bool GetAirfoilFlatPlate (AIRFOILHANDLE hAirfoil, AIRFOILFLATPLATE *fp) const;
+
+	/**
+	 * \brief Evaluates an airfoil's coefficients (fork addition).
+	 * \param hAirfoil airfoil handle
+	 * \param aoa angle of attack (slip angle, for LIFT_HORIZONTAL) [rad]
+	 * \param M Mach number
+	 * \param Re Reynolds number
+	 * \param cl, cm, cd receive the lift, moment and drag coefficients
+	 * \return false if the handle is not valid or the airfoil is a
+	 *   FORCE_AND_MOMENT one
+	 * \note A callback is called as the vessel's force code calls it.
+	 */
+	bool EvalAirfoil (AIRFOILHANDLE hAirfoil, double aoa, double M, double Re, double *cl, double *cm, double *cd) const;
+
+	/**
+	 * \brief Samples an airfoil (callback or data) into a table (fork addition).
+	 * \param hAirfoil airfoil handle
+	 * \param tbl receives the table: linear, knots over -pi .. pi chosen so
+	 *   that it follows the airfoil within the tolerances; Mach: none if the
+	 *   airfoil does not depend on it, a Mach drag if only its drag does (by
+	 *   the same amount at every angle), else a Mach axis
+	 * \param opt sampling grid and tolerances (NULL: the defaults of \ref AIRFOILSAMPLING)
+	 * \param err if not NULL, receives how well the table follows the airfoil
+	 * \return false if the handle is not valid or the airfoil is a
+	 *   FORCE_AND_MOMENT one
+	 * \note The airfoil is not changed (SetAirfoilTable does that).
+	 */
+	bool SampleAirfoil (AIRFOILHANDLE hAirfoil, AIRFOILTABLE *tbl, const AIRFOILSAMPLING *opt = 0, AIRFOILSAMPLEERR *err = 0) const;
+
+	/**
+	 * \brief Derives aerodynamics from the vessel's shape (fork addition; a
+	 *   prototype).
+	 * \param aa receives two flat-plate airfoils (planform and side view),
+	 *   cross sections and rotational damping (see \ref AUTOAERO)
+	 * \param stableMargin the airfoils' reference points are put at least
+	 *   this far aft of the centre of gravity [mean chords], so that the
+	 *   vessel is stable in pitch and yaw (< 0: at the shape's aerodynamic
+	 *   centres, wherever they are; a shape with its aerodynamic centre ahead
+	 *   of the CG then tumbles)
+	 * \return false if the vessel has no external mesh
+	 * \note Nothing is applied to the vessel: to fly with it, create the two
+	 *   airfoils (CreateAirfoilFlatPlate with LIFT_VERTICAL for aa->wing and
+	 *   LIFT_HORIZONTAL for aa->fin) and set the cross sections and the
+	 *   rotational damping.
+	 */
+	bool GetAutoAero (AUTOAERO *aa, double stableMargin = 0.03) const;
+
+	/**
 	 * \brief Creates an aerodynamic control surface.
 	 * \param type control surface type (see \ref airctrltype)
 	 * \param area control surface area [m<sup>2</sup>]
@@ -2137,44 +2626,6 @@ public:
 	 * \sa GetForceVector
 	 */
 	void AddForce (const VECTOR3 &F, const VECTOR3 &r) const;
-
-	/**
-	 * \brief Returns debug visualization data for the last vessel-to-vessel collision
-	 * \param[out] contactPt contact point in vessel-local frame [<b>m</b>]
-	 * \param[out] normal collision normal in vessel-local frame
-	 * \param[out] impulseDir impulse direction in vessel-local frame
-	 * \param[out] leverArm lever arm from CoM to contact in vessel-local frame [<b>m</b>]
-	 * \param[out] depth penetration depth [<b>m</b>]
-	 * \param[out] impulseMag impulse magnitude [<b>Ns</b>]
-	 * \return true if a collision was detected this frame, false otherwise
-	 */
-	bool GetCollisionDebugData (VECTOR3 &contactPt, VECTOR3 &normal, VECTOR3 &impulseDir, VECTOR3 &leverArm, double &depth, double &impulseMag) const;
-
-	/**
-	 * \brief Returns the hull cache point cloud used for collision detection.
-	 * \param nPts [out] Number of points in the cloud
-	 * \return Pointer to array of VECTOR3 local points, or NULL if none
-	 */
-	const VECTOR3 *GetCollisionPointCloud (DWORD &nPts) const;
-
-	/**
-	 * \brief Returns the generated QuickHull triangle indices for the convex hull.
-	 * \param nIdx [out] Number of indices (always a multiple of 3)
-	 * \return Pointer to array of WORD indices into the point cloud, or NULL if none
-	 */
-	const WORD *GetCollisionHullIndices (DWORD &nIdx) const;
-
-	/**
-	 * \brief Returns true if the vessel uses the implicit GJK Convex Hull for collisions.
-	 */
-	bool IsConvexCollider () const;
-
-	/**
-	 * \brief Returns a list of AABB (min/max pairs) for chunks marked as docking clear zones.
-	 * \param nBoxes [out] Number of bounding boxes
-	 * \return Pointer to an array of VECTOR3 pairs (min, max, min, max, ...), or NULL if none
-	 */
-	const VECTOR3 *GetCollisionClearZones (DWORD &nBoxes) const;
 	//@}
 
 
@@ -3754,6 +4205,36 @@ public:
 	 * \sa AddMesh, InsertMesh, ShiftMesh, ShiftMeshes
 	 */
 	bool GetMeshOffset (UINT idx, VECTOR3 &ofs) const;
+
+	/**
+	 * \brief Places a mesh by an offset, a rotation and a uniform scale (a
+	 *   mesh instance transform): a point p of the mesh is at
+	 *   scale * rot * p + ofs in the vessel frame.
+	 * \param idx mesh index (0 <= idx < GetMeshCount())
+	 * \param ofs mesh offset [<b>m</b>] (as ShiftMesh: replaces it)
+	 * \param rot rotation matrix (orthonormal; a determinant of -1, a rotation
+	 *   and a mirror, places the mirror image of the mesh)
+	 * \param scale uniform scale factor (> 0)
+	 * \return false if idx is not a mesh, or rot is not orthonormal, or scale <= 0
+	 * \note The mesh's animations stay in its own frame (their reference
+	 *   points and axes are transformed with it). Its collision hulls, the
+	 *   vessel's structure and water model follow. A graphics client asks for
+	 *   the transform with GetMeshTransform (a client that reads only
+	 *   GetMeshOffset shows the mesh unrotated).
+	 * \sa GetMeshTransform, GetMeshOffset, ShiftMesh
+	 */
+	bool SetMeshTransform (UINT idx, const VECTOR3 &ofs, const MATRIX3 &rot, double scale = 1.0) const;
+
+	/**
+	 * \brief A mesh's placement in the vessel frame: p_vessel = lin * p_mesh + ofs
+	 * \param idx mesh index
+	 * \param[out] ofs mesh offset [<b>m</b>]
+	 * \param[out] lin rotation times scale (the identity without a transform;
+	 *   determinant < 0: mirrored)
+	 * \return true if idx refers to a valid mesh
+	 * \sa SetMeshTransform
+	 */
+	bool GetMeshTransform (UINT idx, VECTOR3 &ofs, MATRIX3 &lin) const;
 
 	/**
 	 * \brief Number of meshes

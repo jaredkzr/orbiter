@@ -24,7 +24,11 @@
 #endif
 #endif
 #include <fstream>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "posix/win32compat.h"
+#endif
 #include <float.h>
 #include <math.h>
 #include <vector>
@@ -37,10 +41,15 @@ extern "C" {
 #include <lua/lua.h>
 }
 
-// Assumes MS VC++ compiler. Modify these statements for other compilers
+#ifdef _WIN32
 #define DLLEXPORT __declspec(dllexport)
 #define DLLIMPORT __declspec(dllimport)
 #define DLLCLBK extern "C" __declspec(dllexport)
+#else
+#define DLLEXPORT __attribute__((visibility("default")))
+#define DLLIMPORT
+#define DLLCLBK extern "C" __attribute__((visibility("default")))
+#endif
 
 #ifdef OAPI_IMPLEMENTATION
 #define OAPIFUNC DLLEXPORT
@@ -48,10 +57,12 @@ extern "C" {
 #define OAPIFUNC DLLIMPORT
 #endif
 
+#ifdef _MSC_VER
 #pragma warning(disable: 4201)
+#endif
 
-// Message loop return type - maintain backward compatibility for 32-bit
-#ifdef _WIN64
+// Message loop return type - maintain backward compatibility for 32-bit Windows
+#if defined(_WIN64) || !defined(_WIN32)
 #define OAPI_MSGTYPE LRESULT
 #else
 #define OAPI_MSGTYPE int
@@ -70,6 +81,7 @@ const double C0    = 299792458.0;   ///< speed of light in vacuum [m/s]
 const double TAUA  = 499.004783806; ///< light time for 1 AU [s]
 const double AU    = C0*TAUA;       ///< astronomical unit (mean geocentric distance of the sun) [m]
 const double GGRAV = 6.67259e-11;   ///< gravitational constant [m^3 kg^-1 s^-2]
+const double REL_VIEW_BETA = 1e-3;  ///< the relativistic view (aberration, light-time in the global frame) for observers this fast [units of c] or faster
 const double G     = 9.81;          ///< gravitational acceleration [m/s^2] at Earth mean radius
 const double ATMP  = 101.4e3;       ///< atmospheric pressure [Pa] at Earth sea level
 const double ATMD  = 1.293;         ///< atmospheric density [kg/m^3] at Earth sea level
@@ -617,6 +629,48 @@ typedef struct {
 } EXHAUSTSPEC;
 
 /**
+ * \ingroup defines
+ * \defgroup plumeflag Bitflags for PLUMESPEC flags field (fork addition): the fields set
+ * \sa PLUMESPEC
+ */
+//@{
+#define PLUMEF_TYPE       0x0001 ///< type is set
+#define PLUMEF_SCALE      0x0002 ///< scale is set
+#define PLUMEF_LENGTH     0x0004 ///< length is set
+#define PLUMEF_BRIGHTNESS 0x0008 ///< brightness is set
+#define PLUMEF_SMOKE      0x0010 ///< smoke (and its spec) is set
+#define PLUMEF_LIGHT      0x0020 ///< light is set
+//@}
+#define PLUMESMOKE_AUTO 0 ///< the engine type's smoke
+#define PLUMESMOKE_NONE 1 ///< no smoke
+#define PLUMESMOKE_SPEC 2 ///< the engine type's smoke with the fields of the spec that are >= 0
+#define PLUMELIGHT_AUTO 0 ///< the flame lights its surroundings as the client draws it
+#define PLUMELIGHT_NONE 1 ///< the flame casts no light
+
+/**
+ * \brief An engine plume's look, declared for a thruster or an exhaust
+ *   (fork addition): read by the graphics client in place of its own choice
+ *   (inferred from the thruster's Isp and thrust). Client-neutral: the
+ *   engine type is a name the client knows (the Vulkan client's: ion,
+ *   plasma, hydrolox, methalox, kerolox, hypergolic, solid, rcs, coldgas,
+ *   texture). Fields not flagged in \a flags are the client's.
+ * \sa VESSEL::SetThrusterPlume, VESSEL::SetExhaustPlume, VESSEL::GetExhaustPlume
+ */
+typedef struct {
+	DWORD flags;           ///< PLUMEF_* bits: the fields set
+	char type[32];         ///< engine type name
+	double scale;          ///< nozzle size factor (radius and length)
+	double length;         ///< length factor
+	double brightness;     ///< brightness factor (of the flame drawn and of the light it casts)
+	int smoke;             ///< PLUMESMOKE_*
+	double smokeColour[3]; ///< (PLUMESMOKE_SPEC) colour 0..1 (negative: the type's)
+	double smokeOpacity;   ///< (PLUMESMOKE_SPEC) opacity of a puff 0..1 (negative: the type's)
+	double smokeLife;      ///< (PLUMESMOKE_SPEC) lifetime [s] (negative: the type's)
+	double smokeTrail;     ///< (PLUMESMOKE_SPEC) strength of the long trail left in the air, 0 none, 1 a solid motor's (negative: the type's)
+	int light;             ///< PLUMELIGHT_*
+} PLUMESPEC;
+
+/**
  * \brief Particle stream parameters
  * \note The following mapping methods (LEVELMAP) between stream
  *   level L and opacity a are supported:
@@ -686,6 +740,10 @@ public:
 	virtual ~ImGuiDialog();
 	bool IsActive() { return active; }
 	void Activate();
+	/// Name of the dialog window
+	const std::string &Name() const { return name; }
+	/// Close the dialog (as its close button does)
+	void Deactivate();
 	virtual void Display();
 	void SetHelp(const char *file, const char *topic = NULL) {
 		helpfile = file;
@@ -1738,6 +1796,153 @@ typedef enum {
 } AIRFOIL_ORIENTATION;
 //@}
 
+// ===========================================================================
+/// \ingroup defines
+/// \defgroup airfoilmodel Data airfoil models (fork addition)
+// ===========================================================================
+//@{
+/**
+ * \brief Where an airfoil's coefficients come from (VESSEL::GetAirfoilModelType)
+ * \note Data models (table, flat plate) can be read back, saved and edited;
+ *   a callback cannot (but it can be sampled into a table:
+ *   VESSEL::SampleAirfoil).
+ */
+#define AIRFOILMODEL_CALLBACK  0 ///< a callback function (CreateAirfoil .. CreateAirfoil4)
+#define AIRFOILMODEL_TABLE     1 ///< tabulated over angle of attack, optionally Mach (\ref AIRFOILTABLE)
+#define AIRFOILMODEL_FLATPLATE 2 ///< parametric thin wing / flat plate (\ref AIRFOILFLATPLATE)
+
+#define AIRFOIL_INTERP_LINEAR 0  ///< piecewise linear between knots (as the stock callbacks)
+#define AIRFOIL_INTERP_PCHIP  1  ///< monotone piecewise cubic (Fritsch-Carlson): continuous slope, no overshoot
+
+/**
+ * \brief Airfoil coefficients as a table (VESSEL::CreateAirfoilTable)
+ * \note cl, cm and cd are given at the knots of angle of attack (and of Mach
+ *   number, if mach is not empty) and interpolated between them: along the
+ *   angle of attack as set by interp, along Mach linearly. Outside the knots
+ *   the end values hold. The angle of attack passed to an airfoil is in
+ *   (-pi, pi], so the knots should span -pi .. pi.
+ * \note With a Mach axis, the coefficient arrays hold aoa.size()*mach.size()
+ *   values, Mach-major: v[im*aoa.size() + ia]. Without, aoa.size() values.
+ * \note Two optional terms are added to the interpolated cd:
+ *   - machDragCd over machDragM (interpolated linearly, end values held):
+ *     drag that depends on Mach only, such as the stock wave drag;
+ *   - induced drag cl^2/(pi inducedA inducedE) on the interpolated cl, if
+ *     inducedA and inducedE are both > 0 (as oapiGetInducedDrag).
+ * \note The Reynolds number is not used.
+ */
+struct AIRFOILTABLE {
+	std::vector<double> aoa;        ///< angle of attack knots [rad], strictly increasing, at least 2
+	std::vector<double> mach;       ///< Mach knots, strictly increasing (empty: no Mach axis)
+	std::vector<double> cl;         ///< lift coefficient at the knots
+	std::vector<double> cm;         ///< moment coefficient at the knots
+	std::vector<double> cd;         ///< drag coefficient at the knots
+	int interp = AIRFOIL_INTERP_LINEAR; ///< interpolation along the angle of attack (AIRFOIL_INTERP_*)
+	std::vector<double> machDragM;  ///< Mach knots of the Mach drag (strictly increasing; empty: none)
+	std::vector<double> machDragCd; ///< drag added at those Mach numbers
+	double inducedA = 0.0;          ///< aspect ratio for induced drag (0: none)
+	double inducedE = 0.0;          ///< Oswald efficiency factor for induced drag (0: none)
+};
+
+/**
+ * \brief A parametric airfoil: a thin wing in attached flow below the stall,
+ *   a flat plate above it (VESSEL::CreateAirfoilFlatPlate)
+ * \note With a = d(cl)/d(aoa), sigma the blend from attached (0) to separated
+ *   flow (1) over stallWidth, centred half a stallWidth beyond +-stall (so
+ *   that the lift peaks at about the stall angle), CN = cd90 sin(aoa), and
+ *   aoa' = aoa - aoa0:
+ *   - cl = (1-sigma) a aoa' + sigma CN cos(aoa)
+ *   - cd = cd0 + (1-sigma) (a aoa')^2/(pi A e) + sigma CN sin(aoa) + wave drag
+ *   - cm = (1-sigma) (cm0 + cmSlope aoa') - sigma cpAft CN
+ * \note A default-constructed AIRFOILFLATPLATE is a plausible small wing of
+ *   the airfoil's aspect ratio.
+ * \note Broadside (aoa 90 deg) the drag coefficient is cd0 + cd90.
+ */
+struct AIRFOILFLATPLATE {
+	double liftSlope = 0.0;    ///< d(cl)/d(aoa) in attached flow [1/rad] (0: from the aspect ratio, 2 pi A/(2 + sqrt(A^2+4)))
+	double aspect = 0.0;       ///< aspect ratio for the lift slope and induced drag (0: the airfoil's A)
+	double aoa0 = 0.0;         ///< zero-lift angle of attack [rad] (cambered wings: negative)
+	double stall = 15.0*RAD;   ///< stall angle of attack (about that of the most lift), from aoa0 [rad]
+	double stallWidth = 4.0*RAD; ///< angle over which the flow separates (sigma 0.12 .. 0.88) [rad]
+	double cd0 = 0.02;         ///< zero-lift (profile) drag coefficient
+	double cd90 = 1.2;         ///< normal-force coefficient of the plate in separated flow: drag broadside (aoa 90 deg), above cd0
+	double oswald = 0.7;       ///< Oswald efficiency factor for induced drag
+	double cm0 = 0.0;          ///< moment coefficient at zero lift
+	double cmSlope = 0.0;      ///< d(cm)/d(aoa) in attached flow [1/rad] (< 0: stable about the reference point)
+	double cpAft = 0.0;        ///< how far aft of the reference point the centre of pressure moves in separated flow [chords]
+	double waveM1 = 0.75, waveM2 = 1.0, waveM3 = 1.1; ///< wave drag Mach numbers (as oapiGetWaveDrag)
+	double waveCd = 0.04;      ///< wave drag peak (0: none)
+};
+
+/**
+ * \brief An airfoil's definition (VESSEL::GetAirfoilInfo)
+ */
+struct AIRFOILINFO {
+	AIRFOIL_ORIENTATION align = LIFT_VERTICAL; ///< lift direction (LIFT_VERTICAL, LIFT_HORIZONTAL or FORCE_AND_MOMENT)
+	VECTOR3 ref = { 0, 0, 0 }; ///< centre of pressure in vessel coordinates [m]
+	double c = 0.0;            ///< chord length [m]
+	double S = 0.0;            ///< wing area [m^2] (0: the vessel's projected cross sections)
+	double A = 0.0;            ///< aspect ratio
+	int model = AIRFOILMODEL_CALLBACK; ///< where its coefficients come from (AIRFOILMODEL_*)
+};
+
+/**
+ * \brief An airfoil derived from a vessel's shape (\ref AUTOAERO)
+ */
+struct AUTOAEROWING {
+	VECTOR3 ref = { 0, 0, 0 }; ///< reference point [m]: the aerodynamic centre, or aft of the CG by the stable margin
+	VECTOR3 ac = { 0, 0, 0 };  ///< the shape's aerodynamic centre [m] (ahead of the CG: unstable)
+	double c = 0.0;            ///< mean aerodynamic chord [m]
+	double S = 0.0;            ///< area [m^2] (0: none)
+	double A = 0.0;            ///< aspect ratio
+	AIRFOILFLATPLATE model;    ///< coefficients
+};
+
+/**
+ * \brief Aerodynamics derived from a vessel's shape (VESSEL::GetAutoAero;
+ *   a prototype)
+ * \note From the external meshes' silhouettes: the planform and the side
+ *   view as thin wings in a vortex lattice (lift slope, aerodynamic centre),
+ *   the stall from the aspect ratio, profile drag from the wetted area
+ *   (Raymer's equivalent skin friction 0.004) and the blunt base, induced
+ *   drag with partial leading-edge suction, the centre of pressure at the
+ *   area's centroid in separated flow, wave drag from the frontal area,
+ *   rotational damping from the silhouettes turning (at 150 m/s).
+ */
+struct AUTOAERO {
+	AUTOAEROWING wing;           ///< the LIFT_VERTICAL airfoil: the planform
+	AUTOAEROWING fin;            ///< the LIFT_HORIZONTAL airfoil: the side view
+	VECTOR3 cs = { 0, 0, 0 };    ///< cross sections (silhouette areas along x, y, z) [m^2] (SetCrossSections)
+	VECTOR3 rotdrag = { 0, 0, 0 }; ///< rotational damping (SetRotDrag)
+	double wetted = 0.0;         ///< wetted area [m^2]
+	double base = 0.0;           ///< blunt base area (aft-facing) [m^2]
+};
+
+/**
+ * \brief How VESSEL::SampleAirfoil samples an airfoil into a table
+ */
+struct AIRFOILSAMPLING {
+	double step = 0.25*RAD;    ///< dense grid of angle of attack the knots are chosen from [rad]
+	double tolCl = 1e-4;       ///< largest difference to the airfoil allowed on that grid: lift ...
+	double tolCm = 1e-5;       ///< ... moment ...
+	double tolCd = 1e-4;       ///< ... drag
+	double machMax = 30.0;     ///< Mach range sampled (0 .. machMax)
+	double Re = 1e7;           ///< Reynolds number passed to the callback
+};
+
+/**
+ * \brief How well a sampled table follows its airfoil (VESSEL::SampleAirfoil)
+ * \note Measured on a grid of angle of attack 25 times finer than the
+ *   sampling step, at the Mach knots and half-way between them.
+ */
+struct AIRFOILSAMPLEERR {
+	double cl = 0.0, cm = 0.0, cd = 0.0;          ///< largest absolute difference
+	double clRms = 0.0, cmRms = 0.0, cdRms = 0.0; ///< root mean square difference
+	double clRange = 0.0, cdRange = 0.0;          ///< the airfoil's range of cl and cd (to judge the errors by)
+	bool machAxis = false;     ///< the table has a Mach axis (cl or cm depend on Mach, or the drag's Mach dependence differs between angles)
+	bool reDependent = false;  ///< the callback gives other values at another Reynolds number (not captured)
+};
+//@}
+
 
 // ===========================================================================
 /// \ingroup defines
@@ -1783,7 +1988,9 @@ typedef enum {
 #define OBJTP_CBODY              2
 #define OBJTP_STAR               3
 #define OBJTP_PLANET             4
+#define OBJTP_BLACKHOLE          5 ///< a black hole (a root body: Kerr spacetime)
 #define OBJTP_VESSEL            10
+#define OBJTP_DEBRIS            11 ///< a piece broken off a vessel
 #define OBJTP_SURFBASE          20
 
 /** *********************************************************************
@@ -1883,6 +2090,14 @@ typedef enum {
 #define CAM_TARGETTOOBJECT       4
 #define CAM_TARGETFROMOBJECT     5
 #define CAM_GROUNDOBSERVER       6
+// the external camera's modes (CAM_TARGETRELATIVE to CAM_TARGETFROMOBJECT
+// are no longer used: a classic mode becomes the closest of these)
+#define CAM_AUTO                 7 ///< Free near a body, Orbital higher up
+#define CAM_FREE                 8 ///< horizon level about the local vertical
+#define CAM_ORBITAL              9 ///< up: the orbit's normal, turning with the orbit
+#define CAM_CHASE               10 ///< behind the direction of travel
+#define CAM_LOCKED              11 ///< fixed to the target's axes
+#define CAM_FLYBY               12 ///< a point ahead on the target's path
 
 // time propagation modes
 #define PROP_ORBITAL             0x0F
@@ -1958,8 +2173,10 @@ typedef union {
 #define MFD_OSYNC                8 ///< Orbit synchronisation MFD mode
 #define MFD_TRANSFER             9 ///< Transfer orbit MFD mode
 #define MFD_COMMS               10 ///< Communications MFD mode
+#define MFD_PLANNER             11 ///< Transfer planner MFD mode
+#define MFD_RELTRAVEL           12 ///< Relativistic travel MFD mode
 #define MFD_USERTYPE            64 ///< User-defined MFD mode
-#define BUILTIN_MFD_MODES       10 ///< Number of built-in MFD modes
+#define BUILTIN_MFD_MODES       12 ///< Number of built-in MFD modes
 //@}
 
 // ===========================================================================
@@ -2098,8 +2315,156 @@ typedef union {
 //@{
 #define VMSG_LUAINTERPRETER    0x0001 ///< initialise Lua interpreter
 #define VMSG_LUAINSTANCE       0x0002 ///< create Lua vessel instance
+#define VMSG_DOCKREFUSED       0x0003 ///< docking refused: prm is the vessel's docking port index, context a pointer to a DOCKREFUSEDINFO
+#define VMSG_PARTLOST          0x0004 ///< a structural part broke off: prm is the part's index, context a pointer to a PARTLOSTINFO
+#define VMSG_SPLASHDOWN        0x0005 ///< the vessel came down on the water: context a pointer to its WATERSTATE (entry speed, peak acceleration)
 #define VMSG_USER              0x1000 ///< base index for user-defined messages
 //@}
+
+/**
+ * \brief Why two docking ports did not capture each other (VMSG_DOCKREFUSED)
+ * \note The limits are set in Orbiter.cfg (DockingSpeedLimit, DockingAngleLimit).
+ */
+typedef struct {
+	OBJHANDLE hMate;   ///< the other vessel
+	DWORD mateport;    ///< its docking port index
+	int reason;        ///< DOCKREFUSED_SPEED, DOCKREFUSED_APPROACH or DOCKREFUSED_ROLL
+	double value;      ///< the relative speed [m/s] or misalignment [rad]
+	double limit;      ///< the limit it exceeded (same units)
+} DOCKREFUSEDINFO;
+
+/**
+ * \brief A part broke off a vessel (VMSG_PARTLOST)
+ * \note The core has already applied the loss: the vessel's mass, centre of
+ *   gravity and inertia, thrusters, airfoils (planform), control surfaces,
+ *   drag elements, touchdown points and docking ports on the parts lost.
+ * \sa VESSEL::BreakPart, VESSEL::GetPartInfo
+ */
+typedef struct {
+	DWORD part;        ///< index of the part whose joint broke
+	DWORD nparts;      ///< number of parts broken off with it (the parts beyond it)
+	double mass;       ///< mass broken off [kg]
+	OBJHANDLE hDebris; ///< the piece of debris (see oapiGetDebrisInfo)
+} PARTLOSTINFO;
+
+#define DOCKREFUSED_SPEED     1 ///< the ports' relative speed is above the limit
+#define DOCKREFUSED_APPROACH  2 ///< the ports do not face each other closely enough
+#define DOCKREFUSED_ROLL      3 ///< the ports are turned against each other about the docking axis
+#define DOCKREFUSED_OFFSET    4 ///< the ports are off each other's axis
+
+/**
+ * \brief A structural part of a vessel (VESSEL::GetPartInfo)
+ * \note A joint's strength is the force it carries when the parts beyond it
+ *   are accelerated at the design load factor, times the safety factor.
+ */
+typedef struct {
+	char name[64];     ///< name (from Config/Damage/<class>.cfg, or from where the part lies)
+	double mass;       ///< mass [kg] (the empty mass shared out by surface area)
+	VECTOR3 cg;        ///< centre of gravity [m] (vessel frame)
+	double radius;     ///< bounding radius about cg [m]
+	int parent;        ///< index of the part it hangs from (-1: the core part)
+	double loadfactor; ///< design load factor of the joint to the parent [g]
+	double strength;   ///< strength of the joint to the parent [N] (0: core part)
+	DWORD nhull;       ///< number of collision hulls it is made of
+	VECTOR3 projarea;  ///< its area projected along x, y and z [m^2] (y: its share of the planform)
+	double load;       ///< load of the joint in the last step, as a fraction of its strength (damage model on; > 1: it breaks)
+	double temp;       ///< temperature [K] (aerodynamic heating, radiative cooling; damage model on; 0: not known). Above the class's MAXTEMP (default 1800 K) the part fails
+	DWORD flags;       ///< state flags (PART_LOST, PART_HIDDEN)
+} PARTINFO;
+
+/**
+ * \brief A vessel in the water (VESSEL::GetWaterState; core: Src/Orbiter/Hydro.h)
+ */
+struct WATERSTATE {
+	bool nearWater = false;   ///< within reach of open water in the last step
+	bool wet = false;         ///< touching it
+	double submerged = 0.0;   ///< volume under water [m^3]
+	double volume = 0.0;      ///< displacement fully under [m^3]
+	double wetted = 0.0;      ///< wetted area [m^2]
+	double waterline = 0.0;   ///< waterplane area [m^2]
+	double entrySpeed = 0.0;  ///< fastest panel speed into the water in the last entry [m/s]
+	double slamMax = 0.0;     ///< highest slam pressure of the last entry [Pa]
+	double accMax = 0.0;      ///< highest acceleration by the water in the last entry [m/s^2]
+	double tWet = -1e10;      ///< simulation time it last became wet [s]
+	VECTOR3 force = { 0, 0, 0 }; ///< the water's mean force in the last step (global frame) [N]
+	int substeps = 0;         ///< sub-steps of the last step in the water
+	bool afloat = false;      ///< resting afloat (held on the swell)
+	bool flooded = false;     ///< flooded (a wreck: sinks by its structure's density)
+	VECTOR3 contact = { 0, 0, 0 }; ///< centre of the wetted surface (global frame)
+	double speed = 0.0;       ///< speed through the water there [m/s]
+};
+
+#define PART_LOST   0x0001 ///< the part has broken off the vessel
+#define PART_HIDDEN 0x0002 ///< the part is not shown (broken off; in the instant replay: by the time shown)
+
+/**
+ * \brief A piece of debris: a part (or parts) broken off a vessel
+ * \sa oapiGetDebrisCount, oapiGetDebrisByIndex, oapiGetDebrisInfo
+ */
+typedef struct {
+	char name[128];    ///< name (vessel name and part name)
+	char source[64];   ///< name of the vessel it broke off
+	double mass;       ///< mass [kg]
+	double size;       ///< bounding radius [m]
+	DWORD flags;       ///< DEBRIS_ATREST, DEBRIS_HIDDEN
+	DWORD serial;      ///< unique number of the piece (handles of deleted pieces may be reused)
+	DWORD ngroup;      ///< number of groups of triangles (oapiGetDebrisGroup)
+	double created;    ///< simulation time it broke off [s]
+	double fuel;       ///< propellant released into it when its vessel broke up [kg] (the fireball)
+	double burn;       ///< how long it goes on burning [s] (0: not burning)
+	double temp;       ///< its temperature [K] (hot when burned off or burning; cooling)
+	double scrape;     ///< in the last step: the fastest sliding of a ground contact [m/s] (sparks)
+	double impact;     ///< in the last step: its velocity change by ground contacts [m/s] (dust)
+	unsigned long long parts; ///< the parts of the source vessel it is made of (bit i: part i, for i < 64; 0: not known)
+	double hit;        ///< the hardest blow by another body (vessel or piece) when it broke off or since: closing speed [m/s] (fragments, sparks)
+	double hitT;       ///< simulation time of that blow [s]
+	VECTOR3 hitpos;    ///< where it was struck: relative to its centre of gravity, in its own frame [m] (oapiLocalToGlobal)
+} DEBRISINFO;
+
+/**
+ * \brief Triangles of a piece of debris from one group of a vessel's mesh
+ *   (for graphics clients)
+ * \sa oapiGetDebrisGroup
+ */
+typedef struct {
+	MESHHANDLE hMesh;     ///< the mesh they came from, for its textures and materials (NULL: a mesh made by a vessel module)
+	DWORD group;          ///< the group in that mesh
+	const NTVERTEX *vtx;  ///< three vertices for each triangle, in the piece's frame
+	DWORD nvtx;           ///< number of vertices
+	const float *edge;    ///< for each triangle: 1 at the fracture (charred), 0 not (NULL: none known)
+	VECTOR3 ofs;          ///< the mesh's offset in the piece's frame (the group's vertices are its own plus this)
+	MATRIX3 lin;          ///< the mesh's rotation times scale (the group's vertices are lin times its own plus ofs; the identity unless the vessel set a mesh transform)
+	int mesh;             ///< the mesh's index in the vessel it broke off (-1: not known, e.g. from a scenario)
+} DEBRISGROUP;
+
+#define DEBRIS_ATREST 0x0001 ///< at rest on the ground
+#define DEBRIS_HIDDEN 0x0002 ///< not shown (in the instant replay: not broken off by the time shown)
+
+/**
+ * \brief A manoeuvre node: a planned (impulsive) velocity change of a vessel
+ * \sa VESSEL::AddManeuverNode
+ */
+typedef struct {
+	double mjd;      ///< time of the velocity change [MJD]
+	VECTOR3 dv;      ///< velocity change [m/s]: x prograde, y orbit normal, z radial (outward), in the orbital frame of the reference body at the node
+	bool autoburn;   ///< flown by the burn autopilot
+} MANEUVERNODE;
+
+/**
+ * \brief Particle stream as defined by a vessel (fork addition)
+ * \sa VESSEL::GetParticleStreamCount, VESSEL::GetParticleStreamInfo
+ */
+typedef struct {
+	int kind;                ///< 0: exhaust stream of a thruster, 1: particle stream with its own level, 2: reentry stream, 3: the default reentry stream
+	THRUSTER_HANDLE th;      ///< the thruster (kind 0), else NULL
+	PARTICLESTREAMSPEC spec; ///< the stream's parameters as defined
+	bool fixedPos;           ///< pos is a fixed position (kind 0: else the thruster's)
+	bool fixedDir;           ///< dir is a fixed direction (kind 0: else the thruster's)
+	VECTOR3 pos;             ///< source position [m] (vessel frame)
+	VECTOR3 dir;             ///< emission direction
+	const double *level;     ///< the level the stream follows (kind 1: the module's variable)
+	bool created;            ///< the graphics client made the stream (false: none, or particle streams are off)
+} PARTICLESTREAMINFO;
 
 
 // ===========================================================================
@@ -2411,7 +2776,8 @@ public:
 	void Store (char *str);
 	Mode GetMode() const { return CM_TRACK; }
 	void GetDescr (char *str, int len);
-	enum TrackMode { TM_CURRENT, TM_RELATIVE, TM_ABSDIR, TM_GLOBAL, TM_TARGETTOREF, TM_TARGETFROMREF };
+	enum TrackMode { TM_CURRENT, TM_RELATIVE, TM_ABSDIR, TM_GLOBAL, TM_TARGETTOREF, TM_TARGETFROMREF,
+		TM_AUTO, TM_FREE, TM_ORBITAL, TM_CHASE, TM_LOCKED, TM_FLYBY }; // (the classic modes become the closest new one)
 	TrackMode GetTrackMode () const { return tmode; }
 	void SetTrackMode (TrackMode trackmode, OBJHANDLE refobj = 0);
 	OBJHANDLE GetRef() const { return ref; }
@@ -2610,7 +2976,9 @@ OAPIFUNC DWORD oapiGetObjectCount ();
  *   <tr><td>OBJTP_STAR</td><td>star</td></tr>
  *   <tr><td>OBJTP_PLANET</td><td>planet (used for all celestial bodies that are not stars,
  *       including moons, comets, etc.)</td></tr>
+ *   <tr><td>OBJTP_BLACKHOLE</td><td>black hole</td></tr>
  *   <tr><td>OBJTP_VESSEL</td><td>vessel (spacecraft, space stations, etc.)</td></tr>
+ *   <tr><td>OBJTP_DEBRIS</td><td>debris (a piece broken off a vessel)</td></tr>
  *   <tr><td>OBJTP_SURFBASE</td><td>surface base (spaceport)</td></tr>
  *   </table>
  * \note This function searches through Orbiter's object list to determine if the
@@ -2618,6 +2986,71 @@ OAPIFUNC DWORD oapiGetObjectCount ();
  * \sa oapiGetObjectParam, oapiGetObjectCount
  */
 OAPIFUNC int oapiGetObjectType (OBJHANDLE hObj);
+
+/**
+ * \brief Returns the number of pieces of debris (parts broken off vessels).
+ * \note Debris are objects of their own (type OBJTP_DEBRIS), not vessels:
+ *   they are not in the vessel list, but their handles can be used with
+ *   oapiGetGlobalPos, oapiGetGlobalVel, oapiGetRotationMatrix and as
+ *   camera targets.
+ * \sa oapiGetDebrisByIndex, oapiGetDebrisInfo, VESSEL::BreakPart
+ */
+OAPIFUNC DWORD oapiGetDebrisCount ();
+
+/**
+ * \brief Returns the handle of a piece of debris.
+ * \param index index (>= 0, < oapiGetDebrisCount())
+ * \return handle (NULL if index is out of range)
+ */
+OAPIFUNC OBJHANDLE oapiGetDebrisByIndex (DWORD index);
+
+/**
+ * \brief Returns a description of a piece of debris.
+ * \param hDebris debris handle
+ * \param info description (see \ref DEBRISINFO)
+ * \return false if hDebris is not a piece of debris
+ */
+OAPIFUNC bool oapiGetDebrisInfo (OBJHANDLE hDebris, DEBRISINFO *info);
+
+/**
+ * \brief The water state of a piece of debris (as VESSEL::GetWaterState).
+ * \param hDebris debris handle
+ * \param ws receives the state (see \ref WATERSTATE)
+ * \param size sizeof (WATERSTATE) of the caller (no more is written)
+ * \return false if hDebris is not a piece of debris
+ */
+OAPIFUNC bool oapiGetDebrisWaterState (OBJHANDLE hDebris, WATERSTATE *ws, size_t size = sizeof (WATERSTATE));
+
+/**
+ * \brief Returns a group of triangles of a piece of debris (for graphics
+ *   clients: the piece's geometry, with the mesh it came from).
+ * \param hDebris debris handle
+ * \param i group index (< DEBRISINFO::ngroup)
+ * \param grp the triangles (valid while the piece exists)
+ * \return false if hDebris is not a piece of debris or i out of range
+ */
+OAPIFUNC bool oapiGetDebrisGroup (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp);
+
+/**
+ * \brief A number that changes when the parts of a vessel that are shown
+ *   change (parts broken off; in the instant replay, by the time shown).
+ *   Graphics clients update the triangles they draw when it changes.
+ * \sa oapiGetVesselHiddenTriangles
+ */
+OAPIFUNC DWORD oapiGetVesselDamageVersion (OBJHANDLE hVessel);
+
+/**
+ * \brief The triangles of a group of a vessel's mesh not to be drawn (their
+ *   part broke off).
+ * \param hVessel vessel handle
+ * \param mesh mesh index (as for VESSEL::GetMesh)
+ * \param grp group index
+ * \param mask for each triangle of the group (ntri): 0 shown, 1 not shown,
+ *   2 shown, at the fracture (charred)
+ * \param ntri number of triangles of the group
+ * \return number of triangles not shown
+ */
+OAPIFUNC DWORD oapiGetVesselHiddenTriangles (OBJHANDLE hVessel, UINT mesh, DWORD grp, BYTE *mask, DWORD ntri);
 
 /**
  * \brief Returns an object-specific configuration parameter.
@@ -2884,25 +3317,6 @@ OAPIFUNC OBJHANDLE oapiCreateVesselEx (const char *name, const char *classname, 
  * \sa oapiCreateVessel, oapiCreateVesselEx
  */
 OAPIFUNC bool oapiDeleteVessel (OBJHANDLE hVessel, OBJHANDLE hAlternativeCameraTarget = 0);
-
-/**
- * \brief Returns the number of vessel pairs that currently have collision
- *   detection disabled due to overlapping at spawn or after a state edit.
- * \return Number of collision-disabled vessel pairs.
- * \sa oapiGetDisabledCollisionPair
- */
-OAPIFUNC DWORD oapiGetDisabledCollisionPairCount ();
-
-/**
- * \brief Returns a pair of vessels that currently have collision detection
- *   disabled due to overlapping at spawn or after a state edit.
- * \param index pair index (0 <= index < oapiGetDisabledCollisionPairCount())
- * \param[out] hVessel1 pointer receiving handle of the first vessel in the pair
- * \param[out] hVessel2 pointer receiving handle of the second vessel in the pair
- * \return \e true if index is valid and handles were written, \e false otherwise.
- * \sa oapiGetDisabledCollisionPairCount
- */
-OAPIFUNC bool oapiGetDisabledCollisionPair (DWORD index, OBJHANDLE *hVessel1, OBJHANDLE *hVessel2);
 //@}
 
 /**
@@ -2965,6 +3379,50 @@ OAPIFUNC void oapiGetGlobalPos (OBJHANDLE hObj, VECTOR3 *pos);
  * \sa oapiGetBarycentre, oapiGetGlobalPos
  */
 OAPIFUNC void oapiGetGlobalVel (OBJHANDLE hObj, VECTOR3 *vel);
+
+/**
+ * \brief Returns the global reference frame's origin relative to the
+ *  barycentre of the system it is in.
+ * \param origin pointer to vector receiving the origin [m]
+ * \note Zero in the Solar System. In deep space, or in another star system,
+ *  the core moves the origin near the focus to keep precision; every
+ *  global position then shifts by minus the move, from one frame to the
+ *  next. A position kept across frames carries over as
+ *  pos - (origin_now - origin_then).
+ * \sa oapiGetGlobalPos
+ */
+OAPIFUNC void oapiGetGlobalOrigin (VECTOR3 *origin);
+
+/**
+ * \brief The wall-clock time the core's last state update took, in parts
+ * \param t array of 3 receiving [ms]: the pre-step callbacks (plugins and
+ *  vessels, and any origin shift), the state update (the planetary system,
+ *  vessels, playback, dialogs), the post-step callbacks
+ * \note For profiling (the graphics client's frame-time log); zero before
+ *  the first step.
+ */
+OAPIFUNC void oapiGetCoreStepTimes (double *t);
+
+/**
+ * \brief Where an observer sees an object: its place when it emitted the
+ *  light now reaching the observer (light-time).
+ * \param hObj object handle
+ * \param obsPos the observer's global position [m]
+ * \param obsVel the observer's global velocity [m/s]
+ * \param pos receives the position (global frame)
+ * \return the light's travel time [s]
+ * \note An observer at REL_VIEW_BETA of c or faster (the relativistic
+ *  view: directions then aberrated by obsVel): the object's global
+ *  position at the emission. Slower: in the observer's frame, to first
+ *  order (that position plus the observer's motion over the travel time),
+ *  only for objects at relativistic speeds relative to the observer
+ *  (fading in from 2e-4 to 8e-4 c; slower: their position now, so a
+ *  planet's surface and what is on it stay together).
+ * \note The object moves in a circle about its orbit's reference body,
+ *  which moves straight.
+ * \sa oapiGetGlobalPos, oapiGetGlobalVel
+ */
+OAPIFUNC double oapiGetObservedPos (OBJHANDLE hObj, const VECTOR3 &obsPos, const VECTOR3 &obsVel, VECTOR3 *pos);
 
 /**
  * \brief Returns the distance vector from hRef to hObj in the ecliptic reference frame.
@@ -3080,6 +3538,475 @@ OAPIFUNC DOCKHANDLE oapiGetDockHandle (OBJHANDLE hVessel, UINT n);
 OAPIFUNC OBJHANDLE oapiGetDockStatus (DOCKHANDLE dock);
 
 /**
+ * \brief An event of a predicted trajectory
+ * \sa oapiGetTrajectoryEvents
+ */
+typedef struct {
+	int type;        ///< TRAJEVENT_xxx
+	double mjd;      ///< time [MJD]
+	OBJHANDLE hRef;  ///< reference body (the body whose sphere of influence the vessel is in)
+	VECTOR3 pos;     ///< position relative to hRef (global frame orientation) [m]
+	double value;    ///< altitude above hRef's surface [m] (TRAJEVENT_CLOSEST: distance to the target)
+	double speed;    ///< TRAJEVENT_CLOSEST: relative speed [m/s]
+	int node;        ///< the manoeuvre node the part of the trajectory starts at (-1: before the first)
+} TRAJECTORYEVENT;
+
+#define TRAJEVENT_PERIAPSIS 0 ///< periapsis about hRef
+#define TRAJEVENT_APOAPSIS  1 ///< apoapsis about hRef
+#define TRAJEVENT_SOIENTER  2 ///< entering the sphere of influence of hRef
+#define TRAJEVENT_SOIEXIT   3 ///< leaving a sphere of influence (hRef: the body whose sphere it enters)
+#define TRAJEVENT_IMPACT    4 ///< reaching the surface of hRef
+#define TRAJEVENT_CLOSEST   5 ///< closest approach to the target (see oapiSetTrajectoryTarget)
+
+/**
+ * \brief Returns the events of the predicted trajectory of the focus vessel
+ *   (with its manoeuvre nodes applied): apsides, sphere of influence
+ *   changes, impact and closest approaches to the target.
+ * \param hVessel vessel (only the focus vessel's trajectory is predicted)
+ * \param ev array receiving the events, in time order (may be NULL)
+ * \param nmax size of the array
+ * \return number of events (may exceed nmax), or -1 if no prediction is
+ *   available for the vessel (yet)
+ * \note The prediction is made in the background and renewed when the
+ *   vessel's manoeuvre nodes change, periodically, and frequently while
+ *   it is under thrust.
+ */
+OAPIFUNC int oapiGetTrajectoryEvents (OBJHANDLE hVessel, TRAJECTORYEVENT *ev, int nmax);
+
+/**
+ * \brief Sets the target of trajectory predictions (closest approaches),
+ *   a celestial body or a vessel, or none (NULL).
+ */
+OAPIFUNC void oapiSetTrajectoryTarget (OBJHANDLE hTarget);
+
+/**
+ * \brief Switches the map view (the focus vessel's trajectory and manoeuvre
+ *   nodes, seen from afar) on or off.
+ * \return false if there is no map view (no graphics client)
+ */
+OAPIFUNC bool oapiSetMapView (bool on);
+
+/**
+ * \brief Centres the map view on a body: the focus vessel's reference body
+ *   or one of its parents (the Sun shows the planets' orbits).
+ * \return false if the map view is off or the body is not one of these
+ */
+OAPIFUNC bool oapiSetMapCentre (OBJHANDLE hBody);
+
+/**
+ * \brief Returns true while the map view is shown.
+ */
+OAPIFUNC bool oapiGetMapView ();
+
+/**
+ * \brief Opens an MFD window (an MFD in a window of its own inside the
+ *   render window, resizable, with its buttons and pointer input).
+ * \param mode MFD mode (MFD_xxx) to open it in
+ * \return window slot (>= 0), or -1 if there are no MFD windows (no
+ *   graphics client)
+ */
+OAPIFUNC int oapiOpenMFDWindow (int mode);
+
+/**
+ * \brief Closes an MFD window.
+ * \param slot window slot (see oapiOpenMFDWindow)
+ */
+OAPIFUNC bool oapiCloseMFDWindow (int slot);
+
+/**
+ * \brief Mode of the MFD in a window (MFD_NONE if the window is closed or off)
+ */
+OAPIFUNC int oapiGetMFDWindowMode (int slot);
+
+/**
+ * \brief State of a vessel's transfer planner (see oapiTransferSearch)
+ */
+typedef struct {
+	int job;              ///< running computation: 0 none, 1 search, 2 targeting, 3 correction, 4 route suggestions
+	float progress;       ///< of the computation (0..1)
+	unsigned int serial;  ///< incremented with each finished computation
+	int valid;            ///< a transfer was found (the selected one is described)
+	double dep;           ///< departure [MJD]
+	double tof;           ///< time of flight [days]
+	double dvEject;       ///< [m/s] ejection from the parking orbit
+	double dvCapture;     ///< [m/s] capture at the target
+	double dvTotal;       ///< [m/s] as counted by the objective
+	double c3;            ///< [m^2/s^2] departure energy (transfers to other planets)
+	double vinfArr;       ///< [m/s] arrival hyperbolic excess speed
+	double burnMjd;       ///< ejection burn [MJD]
+	VECTOR3 burnDv;       ///< ejection burn (prograde, normal, radial) [m/s]
+	int planValid;        ///< manoeuvre nodes were made
+	double arrMjd;        ///< predicted arrival periapsis [MJD]
+	double periAlt;       ///< predicted periapsis altitude [m]
+	double periTarget;    ///< targeted periapsis altitude [m]
+	double incl;          ///< predicted inclination at arrival (to the target's equator) [rad]
+	double inclMin;       ///< least inclination the arrival asymptote allows [rad]
+	int nCorrections;     ///< corrections computed
+	double nextMjd;       ///< next burn of the plan (node or correction to compute) [MJD] (0: none)
+	int nextRole;         ///< its role: 0 ejection, 1 correction, 2 capture, 3 powered flyby, 4 deep-space manoeuvre
+	char message[128];    ///< last result or error
+	int nFlyby;           ///< flybys of the selected route (0: a direct transfer)
+	double dvFlyby;       ///< [m/s] powered flybys of the route
+	double dvDsm;         ///< [m/s] deep-space manoeuvres of the route
+} TRANSFERINFO;
+
+/**
+ * \brief Starts a transfer search for a vessel: the launch windows over the
+ *   next years and the best transfer of the first good window (computed in
+ *   the background; see oapiTransferInfo).
+ * \param hVessel vessel (in orbit about its departure body)
+ * \param hTarget target: a body with the same parent as the vessel's
+ *   reference body, or a moon of it
+ * \param objective 0: least total velocity change (ejection + capture),
+ *   1: least ejection velocity change (flyby, aerocapture)
+ * \param capAlt periapsis altitude at the target [m] (0: default)
+ * \param capApo apoapsis altitude of the capture orbit [m] (0: circular)
+ * \return false if no transfer is possible from here to this target
+ */
+OAPIFUNC bool oapiTransferSearch (OBJHANDLE hVessel, OBJHANDLE hTarget, int objective, double capAlt, double capApo);
+
+/**
+ * \brief Selects a transfer of the search (departure [MJD], time of flight
+ *   [days]); dep < 0: the optimum.
+ */
+OAPIFUNC bool oapiTransferSelect (OBJHANDLE hVessel, double dep, double tof);
+
+/**
+ * \brief Makes the manoeuvre nodes of the selected transfer (replacing the
+ *   vessel's): ejection (refined with the numerical trajectory prediction to
+ *   reach the target periapsis), capture; corrections are computed shortly
+ *   before they are due. Computed in the background.
+ * \param arm fly the nodes with the burn autopilot
+ */
+OAPIFUNC bool oapiTransferMakeNodes (OBJHANDLE hVessel, bool arm);
+
+/**
+ * \brief Computes the next correction burn of the transfer now.
+ */
+OAPIFUNC bool oapiTransferCorrect (OBJHANDLE hVessel);
+
+/**
+ * \brief State of a vessel's transfer planner.
+ * \return false if the vessel has no planner
+ */
+OAPIFUNC bool oapiTransferInfo (OBJHANDLE hVessel, TRANSFERINFO *info);
+
+/**
+ * \brief State of a vessel's relativistic travel: the ideal drive and the
+ *   clock carried along (see oapiGetRelState).
+ */
+typedef struct {
+	DWORD flags;     ///< RELSTATE_DRIVE: the drive is on; RELSTATE_RELATIVISTIC: the vessel flies relativistically; RELSTATE_STRONGFIELD: in a black hole's strong field (its Kerr spacetime); RELSTATE_SWALLOWED: lost in a black hole
+	double accel;    ///< the drive's proper acceleration along +z [m/s^2] (negative: along -z)
+	double speed;    ///< speed in the global frame [m/s]
+	double gamma;    ///< Lorentz factor of that speed
+	double clockOfs; ///< the vessel's clock less the simulation time [s] (proper time, incl. gravitational time dilation)
+	double shipMJD;  ///< the vessel's clock as a date
+	// in a black hole's strong field (RELSTATE_STRONGFIELD; else 0):
+	OBJHANDLE hole;  ///< the black hole
+	double holeR;    ///< the vessel's spheroidal radius r about it [m] (the horizon: r+ = its size)
+	double clockRate;///< rate of the vessel's clock against the simulation's (gravity and motion)
+	double tidal;    ///< tidal acceleration across the vessel (its size), about [m/s^2]
+	double hover;    ///< proper acceleration needed to stay at rest there [m/s^2] (0: none can, within the ergosphere)
+	double speedStatic; ///< speed relative to an observer at rest there [m/s] (0: within the ergosphere)
+	BOOL insideHorizon; ///< inside the event horizon
+} RELSTATE;
+/**
+ * \brief A black hole's spacetime (see oapiGetBlackHoleInfo): its Kerr
+ *   coordinates (Kerr-Schild: Cartesian far away, regular across the
+ *   horizon; right-handed, the spin along +z), lengths in metres.
+ */
+typedef struct {
+	double mass;        ///< [kg]
+	double M;           ///< its mass as a length: G m / c^2 [m]
+	double a;           ///< spin as a length: J / (m c) [m] (a/M: the dimensionless spin, 0 to 0.998)
+	VECTOR3 axis;       ///< spin axis (its north pole: turning counterclockwise seen from it), global frame
+	VECTOR3 ex, ey;     ///< the Kerr coordinates' x and y axes in the global frame (z: axis); a global vector v relative to the hole has Kerr coordinates (v.ex, v.ey, v.axis)
+	double horizon;     ///< event horizon r+ [m] (its size)
+	double isco;        ///< innermost stable circular orbit, prograde [m]
+	double photonOrbit; ///< circular photon orbit, prograde [m]
+	double strongRange; ///< vessels closer than this fly in its spacetime [m]
+	double discRate;    ///< its accretion disc's rate, in units of the Eddington rate (0: no disc)
+	double discOuter;   ///< the disc's outer radius [m] (its inner: the ISCO)
+	double discTempScale; ///< T_K [K]: the disc's temperature T (r) = T_K Q(sqrt (r/M))^(1/4), Q Page and Thorne's flux shape (M = 1)
+	double discTmax;    ///< the disc's hottest [K]
+	double discLuminosity; ///< [W]
+	OBJHANDLE donor;    ///< a star feeding the disc (orbiting the hole, filling its Roche lobe: a stream from it to the disc's rim); NULL: none
+	double discGlow;    ///< the disc's cool outer parts drawn lit by its inner parts (an artistic liberty; 0: not drawn, 1: clearly seen)
+	double jets;        ///< relativistic jets along the spin axis drawn (an artistic liberty; 0: none, 1: clearly seen)
+	double jetLength;   ///< their length [m]
+} BLACKHOLEINFO;
+
+/**
+ * \brief Describes a black hole (an object of type OBJTP_BLACKHOLE).
+ * \return false if hBody is not a black hole
+ */
+OAPIFUNC bool oapiGetBlackHoleInfo (OBJHANDLE hBody, BLACKHOLEINFO *info);
+
+#define RELSTATE_DRIVE        0x0001
+#define RELSTATE_RELATIVISTIC 0x0002
+#define RELSTATE_STRONGFIELD  0x0004
+#define RELSTATE_SWALLOWED    0x0008
+
+/**
+ * \brief Sets a vessel's ideal drive (relativistic travel): a proper
+ *   acceleration along the vessel's z axis, either way, needing no propellant. While it
+ *   is on, or the vessel moves faster than any natural orbit (0.003 c), the
+ *   vessel flies relativistically (special relativity, post-Newtonian
+ *   gravity, its own clock).
+ * \param accel proper acceleration along +z [m/s^2] (negative: along -z; at most 1.25 10^6 g)
+ * \param on drive on
+ * \return false if refused (docked or attached vessels)
+ */
+OAPIFUNC bool oapiSetRelDrive (OBJHANDLE hVessel, double accel, bool on);
+
+/**
+ * \brief State of a vessel's relativistic travel.
+ */
+OAPIFUNC bool oapiGetRelState (OBJHANDLE hVessel, RELSTATE *state);
+
+/**
+ * \brief Sets the clock a vessel carries along: its time less the simulation time [s].
+ */
+OAPIFUNC bool oapiSetShipClock (OBJHANDLE hVessel, double clockOfs);
+
+/**
+ * \brief Sets a ship-time warp: time acceleration on the focus vessel's own
+ *   clock (its proper time). The simulation's time acceleration then follows
+ *   it each step (warp / the clock's rate): up to 10^5, beyond in deep space
+ *   (where the bodies' gravity is below 10^-8 m/s^2), where vessels about
+ *   the bodies follow conics. Setting the simulation's time acceleration
+ *   (oapiSetTimeAcceleration) ends it.
+ * \param warp time acceleration on the vessel's clock (0.1 to 10^9; 0: off)
+ */
+OAPIFUNC void oapiSetShipWarp (double warp);
+
+/**
+ * \brief The ship-time warp (0: off).
+ */
+OAPIFUNC double oapiGetShipWarp ();
+
+/**
+ * \brief A named star (interstellar travel: Config/CSphere/Sky/stars_named.csv),
+ *   as at the current simulation time.
+ */
+typedef struct {
+	const char *name;  ///< e.g. "Sirius" (valid while the session runs)
+	int index;         ///< in the sky's star catalogue (stars.bin; -1: none: a point, the Galactic Centre, or a star of the world placed by its configuration)
+	double teff;       ///< effective temperature [K] (0: not a star)
+	double lum;        ///< bolometric luminosity [L_sun] (as a black body)
+	double lumV;       ///< V band luminosity [L_sun,V]
+	double radius;     ///< [m]
+	VECTOR3 pos, vel;  ///< global frame [m], [m/s]
+	OBJHANDLE body;    ///< the star body of the world it is (Config/Systems; its state, radius, temperature then), or NULL
+} NAMEDSTAR;
+
+/**
+ * \brief Number of named stars (the targets of interstellar travel; the
+ *   first is the Galactic Centre).
+ */
+OAPIFUNC int oapiNamedStarCount ();
+
+/**
+ * \brief A named star, as at the current simulation time.
+ */
+OAPIFUNC bool oapiGetNamedStar (int i, NAMEDSTAR *star);
+
+/**
+ * \brief A trip of the ideal drive's autopilot (relativistic travel, see oapiRelTripSet).
+ */
+typedef struct {
+	OBJHANDLE hTarget; ///< celestial body or vessel
+	int arrival;       ///< 0: at rest at the altitude, 1: in a circular orbit at the altitude, 2: passing at the altitude
+	double altitude;   ///< above the target's surface [m] (a star: the distance from it; 0: its default, where its light is the Sun's at 1 AU; a black hole: above its horizon, 0: its default, where the drive holds the vessel with a quarter of its acceleration, at least 20 GM/c^2 out)
+	double accel;      ///< proper acceleration [m/s^2] (at most 10^6 g)
+	int fastest;       ///< nonzero: as soon as possible; else arriving after tripTime
+	double tripTime;   ///< [s] (Solar System time)
+	const char *star;  ///< with hTarget NULL: a named star (or "Galactic Centre"; interstellar travel: arrival at rest or passing)
+} RELTRIPSPEC;
+
+/**
+ * \brief State of the trip autopilot: the plan (while engaged the
+ *   autopilot's, else a preview from the current state).
+ */
+typedef struct {
+	int phase;         ///< 0 idle, 1 aligning, 2 accelerating, 3 coasting, 4 decelerating, 5 arrived, 6 no trip, 7 holding (at rest by a black hole, on the drive)
+	int planOk;        ///< nonzero: the plan is valid
+	double arriveMJD;  ///< arrival (Solar System time)
+	double tripTime;   ///< time to the arrival from now (Solar System) [s]
+	double shipTime;   ///< the same on the vessel's clock [s]
+	double vmax;       ///< top speed [m/s]
+	double properDv;   ///< acceleration x burn time [m/s] (the cost of a real rocket)
+	double attErr;     ///< attitude error of the drive [rad]
+	char message[128];
+	OBJHANDLE hTarget; ///< the settings (RELTRIPSPEC)
+	int arrival;
+	double altitude, accel, setTime;
+	int fastest;
+	char star[64];     ///< the target star's name ("": a body)
+	double distance;   ///< to the target now [m]
+	double speed;      ///< relative to the target now [m/s]
+} RELTRIPINFO;
+
+/**
+ * \brief Sets the trip of a vessel's ideal-drive autopilot (relativistic travel).
+ */
+OAPIFUNC bool oapiRelTripSet (OBJHANDLE hVessel, const RELTRIPSPEC *spec);
+
+/**
+ * \brief Engages or disengages the trip autopilot.
+ * \return false if refused (no target, docked or attached)
+ */
+OAPIFUNC bool oapiRelTripEngage (OBJHANDLE hVessel, bool on);
+
+/**
+ * \brief State of the trip autopilot (and its plan).
+ */
+OAPIFUNC bool oapiRelTripInfo (OBJHANDLE hVessel, RELTRIPINFO *info);
+
+/// \brief oapiTransferSetRoute flag: one deep-space manoeuvre per leg (else powered flybys)
+#define TRANSFER_ROUTE_DSM 0x0001
+
+/**
+ * \brief Sets the route of a vessel's transfer planner: gravity assists
+ *   (the planner's advanced mode). The next oapiTransferSearch optimises the
+ *   route (patched conics); oapiTransferMakeNodes then targets each flyby in
+ *   full gravity.
+ * \param hVessel vessel
+ * \param hFlyby the flyby bodies in order (moons or planets orbiting the
+ *   target's parent; a body may appear more than once)
+ * \param nFlyby their number (0: direct transfers, the advanced mode off)
+ * \param minAlt least periapsis altitude of each flyby [m] (NULL or 0: default)
+ * \param flags TRANSFER_ROUTE_DSM
+ * \param maxRevs full revolutions about the central body per leg (0-3)
+ * \param maxTof longest flight [days] (0: no limit)
+ */
+OAPIFUNC bool oapiTransferSetRoute (OBJHANDLE hVessel, const OBJHANDLE *hFlyby, int nFlyby, const double *minAlt, DWORD flags, int maxRevs, double maxTof);
+
+/**
+ * \brief A flyby of the selected route (see oapiTransferFlyby)
+ */
+typedef struct {
+	OBJHANDLE hBody;      ///< the body flown by
+	double mjd;           ///< planned periapsis [MJD]
+	double alt;           ///< planned periapsis altitude [m]
+	double minAlt;        ///< least altitude allowed [m]
+	double turn;          ///< turn of the excess velocity [rad]
+	double vinfIn, vinfOut; ///< excess speeds [m/s]
+	double dv;            ///< powered flyby: burn at the periapsis [m/s]
+	double predMjd;       ///< predicted periapsis (after oapiTransferMakeNodes; 0: none) [MJD]
+	double predAlt;       ///< predicted periapsis altitude [m]
+} TRANSFERFLYBY;
+
+/**
+ * \brief Flybys of the selected route.
+ * \param i flyby (0 ... count-1)
+ * \param f receives the flyby (may be NULL to get the count)
+ * \return number of flybys (0: no route)
+ */
+OAPIFUNC int oapiTransferFlyby (OBJHANDLE hVessel, int i, TRANSFERFLYBY *f);
+
+/**
+ * \brief Starts a search for routes to the target of the last
+ *   oapiTransferSearch with up to three flybys (in the background; job 4 of
+ *   TRANSFERINFO). See oapiTransferSuggestion.
+ */
+OAPIFUNC bool oapiTransferSuggest (OBJHANDLE hVessel);
+
+/**
+ * \brief A route found by oapiTransferSuggest
+ */
+typedef struct {
+	int nFlyby;           ///< flybys (0: the direct transfer, for comparison)
+	OBJHANDLE hFlyby[6];  ///< the flyby bodies in order
+	double dv;            ///< [m/s] as counted by the objective
+	double dep;           ///< departure [MJD]
+	double tof;           ///< flight time [days]
+} TRANSFERSUGGESTION;
+
+/**
+ * \brief Routes found by oapiTransferSuggest, best first.
+ * \return number of routes
+ */
+OAPIFUNC int oapiTransferSuggestion (OBJHANDLE hVessel, int i, TRANSFERSUGGESTION *s);
+
+/**
+ * \brief Takes a route found by oapiTransferSuggest (its flybys, see
+ *   oapiTransferSetRoute) and searches it again from the suggestion.
+ */
+OAPIFUNC bool oapiTransferUseSuggestion (OBJHANDLE hVessel, int i);
+
+/**
+ * \brief A launch from the surface into a parking orbit for the selected
+ *   transfer (see oapiTransferLaunch)
+ */
+typedef struct {
+	double launchMjd;     ///< lift-off [MJD]
+	double azimuth;       ///< launch heading from north, clockwise [rad]
+	double incl;          ///< parking orbit inclination to the equator [rad]
+	double insMjd;        ///< orbit insertion [MJD]
+	VECTOR3 rIns, vIns;   ///< insertion state relative to the departure body (ecliptic frame) [m, m/s]
+	double burnMjd;       ///< ejection burn [MJD]
+	VECTOR3 burnDv;       ///< ejection burn (prograde, normal, radial) [m/s]
+	double dvEject;       ///< [m/s]
+	double dvPenalty;     ///< ascent velocity change above a launch due east [m/s]
+	double dvTotal;       ///< penalty + ejection + capture (by the objective) [m/s]
+	double tof;           ///< flight time from the ejection [days]
+	int selected;         ///< the chosen opportunity
+} TRANSFERLAUNCH;
+
+/**
+ * \brief Launch opportunities of a landed vessel for the selected transfer:
+ *   lift-off times and headings into a parking orbit that contains the
+ *   transfer's departure direction.
+ * \param hVessel vessel (on the surface of its departure body)
+ * \param i opportunity (0 ... count-1, by lift-off time)
+ * \param l receives the opportunity (may be NULL to get the count)
+ * \return number of opportunities (0: the vessel is not landed, or no transfer selected)
+ */
+OAPIFUNC int oapiTransferLaunch (OBJHANDLE hVessel, int i, TRANSFERLAUNCH *l);
+
+/**
+ * \brief Starts or ends the instant replay: the simulation is held and the
+ *   scene shows recorded states of the last minutes; ending it returns to
+ *   the live state.
+ * \return false if the replay could not be started (nothing recorded yet)
+ */
+OAPIFUNC bool oapiSetReplay (bool on);
+
+/**
+ * \brief Returns true while the instant replay is active, and the
+ *   recorded time span and current replay time [MJD].
+ */
+OAPIFUNC bool oapiGetReplay (double *mjd0 = NULL, double *mjd1 = NULL, double *mjd = NULL);
+
+/**
+ * \brief Shows the recorded state at time mjd (within the recorded span) and
+ *   pauses the replay there.
+ */
+OAPIFUNC void oapiReplaySeek (double mjd);
+
+/**
+ * \brief Exports the replay between mjd0 and mjd1 as an image sequence at
+ *   fps frames per second (and an MP4 video, if ffmpeg is available), in a
+ *   new folder in Images/. One frame is rendered per exported frame,
+ *   without the user interface. The replay must be active.
+ */
+OAPIFUNC void oapiReplayExport (double mjd0, double mjd1, int fps);
+
+/**
+ * \brief Adds a keyframe of the cinematic camera at the current replay time:
+ *   the camera's target, mode, distance, direction and field of view.
+ */
+OAPIFUNC void oapiReplayCameraKey ();
+
+/**
+ * \brief Switches the cinematic camera (the camera follows the keyframes
+ *   during the replay) on or off.
+ */
+OAPIFUNC void oapiReplayCinematic (bool on);
+
+/**
 * \brief Set a docking port to auto capture when in close proximity with some other docking port.
 * \param hDock docking port handle
 * \param enable Enable or disable auto capture
@@ -3088,11 +4015,48 @@ OAPIFUNC OBJHANDLE oapiGetDockStatus (DOCKHANDLE dock);
 OAPIFUNC void oapiSetAutoCapture(DOCKHANDLE hDock, bool enable);
 
 /**
+ * \brief Starts or stops the flight recorder (fork addition).
+ * \param on true: start recording (Flights/<name>/, and the playback
+ *   scenario Scenarios/Playback/<name>.scn); false: stop
+ * \param name the recording's name (NULL: the recorder dialog's, or the
+ *   scenario's); an existing recording of that name is replaced
+ * \return false while a playback runs, or if the recording could not start.
+ */
+OAPIFUNC bool oapiSetRecorder (bool on, const char *name = NULL);
+
+/**
 * \brief Get the vessel a docking port belongs to.
 * \param hDock dock handle
 * \return Vessel owning the docking port.
 */
 OAPIFUNC OBJHANDLE oapiGetDockOwner(DOCKHANDLE hDock);
+
+/**
+ * \brief A value of a vessel defined by data (Vessels/<Class>/vessel.def,
+ *   Doc/VesselDef.md): one of its channels (fork addition).
+ * \param hVessel vessel handle
+ * \param name channel name: anim:<id>, switch:<id>, state:<id>,
+ *   thruster:<id>, group:<name>, tank:<id>, dock:<id>, or landed,
+ *   contact, dynp, alt, mach, airspeed
+ * \param value receives the value
+ * \return false if the vessel is not a definition's, or the name unknown.
+ */
+OAPIFUNC bool oapiVesselChannel (OBJHANDLE hVessel, const char *name, double *value);
+
+/**
+ * \brief Sets a channel of a vessel defined by data (fork addition):
+ *   anim:<id> sets the animation's target (it moves there at its speed);
+ *   switch:<id> and state:<id> take the value at once.
+ * \return false if the vessel is not a definition's, or the channel cannot be set.
+ */
+OAPIFUNC bool oapiSetVesselChannel (OBJHANDLE hVessel, const char *name, double value);
+
+/**
+ * \brief Runs an action of a vessel defined by data, as if its key were
+ *   pressed (its enabledWhen applies; it is recorded) (fork addition).
+ * \return false if there is no such action, or it is not enabled now.
+ */
+OAPIFUNC bool oapiVesselAction (OBJHANDLE hVessel, const char *action);
 
 /**
  * \brief Returns the position of the current focus object in the global reference frame.
@@ -3971,6 +4935,152 @@ OAPIFUNC void oapiGetPlanetAtmParams (OBJHANDLE hPlanet, double rad, ATMPARAM *p
 OAPIFUNC void oapiGetPlanetAtmParams (OBJHANDLE hPlanet, double alt, double lng, double lat, ATMPARAM *prm);
 
 	/**
+	* \brief Returns the speed of sound in a planet's air at a position.
+	* \param hPlanet planet handle
+	* \param gpos position in the global frame [m]
+	* \return speed of sound [m/s] (sqrt(gamma R T) of the air there), or 0
+	*   where there is no air to carry sound (beyond the atmosphere, or a
+	*   density below 1e-7 kg/m^3)
+	* \sa oapiGetPlanetAtmParams
+	*/
+OAPIFUNC double oapiGetSoundSpeed (OBJHANDLE hPlanet, const VECTOR3 *gpos);
+
+/**
+ * \defgroup audio Sound
+ * Sounds of vessels and the interface (Src/Orbiter/Audio). A vessel's
+ * engines, thrusters, air, contacts and docking sound by themselves; these
+ * functions add sounds, give animations a motor's sound, and tune a
+ * vessel's sounds.
+ * @{
+ */
+#define AUDIO_ANIM_NONE  0 ///< no sound (removes one set before)
+#define AUDIO_ANIM_MOTOR 1 ///< a servo: a hum while it moves
+#define AUDIO_ANIM_DOOR  2 ///< a door or cover: its actuator, a latch at its ends
+#define AUDIO_ANIM_GEAR  3 ///< landing gear: hydraulics, a heavy lock at its ends
+
+/**
+ * \brief Plays a sound file on a vessel, or on the interface.
+ * \param hVessel the vessel (heard as its other sounds are: through the air
+ *   with its travel time and Doppler shift, through the hull in its cockpit,
+ *   not at all through vacuum), or NULL: the interface (no position)
+ * \param file WAV, FLAC or MP3 file (as given, or under Sound/)
+ * \param pos position in the vessel's frame [m] (ignored for the interface)
+ * \param level loudness: at 2 m from the vessel, as a fraction of 130 dB SPL
+ *   (1: very loud); for the interface, a gain
+ * \param loop play over and over until stopped
+ * \return a handle (0: not played: no sound, or no such file). A sound not
+ *   looped is gone when it has played.
+ */
+OAPIFUNC int oapiAudioPlay (OBJHANDLE hVessel, const char *file, const VECTOR3 *pos, double level, bool loop);
+/// \brief Stops a sound played with oapiAudioPlay. \return false: no such sound (any more)
+OAPIFUNC bool oapiAudioStop (int handle);
+/// \brief Sets a sound's level and pitch (a negative level, a pitch <= 0: unchanged). \return false: no such sound
+OAPIFUNC bool oapiAudioSet (int handle, double level, double pitch);
+/// \brief Is the sound still playing?
+OAPIFUNC bool oapiAudioPlaying (int handle);
+/// Buses (oapiAudioPlayOn): heard as they are, not in the world
+#define AUDIO_BUS_OUTSIDE 0 ///< what is heard outside (through the air; levels physical: AUDIO_LEVEL_PA)
+#define AUDIO_BUS_COCKPIT 1 ///< in the cockpit (levels physical)
+#define AUDIO_BUS_VOICE   2 ///< the crew's voice, in the headset (speech brought to one loudness)
+#define AUDIO_BUS_RADIO   3 ///< the radio (speech brought to one loudness)
+#define AUDIO_BUS_MUSIC   4
+#define AUDIO_BUS_UI      5 ///< the interface (plays on in a pause)
+/// A level of one pascal (94 dB SPL) on the physical buses and on vessels (oapiAudioPlay)
+#define AUDIO_LEVEL_PA (1.0 / 63.2)
+/**
+ * \brief Plays a sound file on a bus: heard as it is, not in the world.
+ * \param bus AUDIO_BUS_*
+ * \param level on the physical buses (outside, cockpit), as oapiAudioPlay's
+ *   (AUDIO_LEVEL_PA: 1 Pa); else a gain - speech on the voice and radio
+ *   buses brought to one loudness first
+ * \return a handle (0: not played)
+ */
+OAPIFUNC int oapiAudioPlayOn (int bus, const char *file, double level, bool loop);
+/// \brief Holds a sound (pause: true) or lets it go on from where it was. \return false: no such sound
+OAPIFUNC bool oapiAudioPause (int handle, bool pause);
+/// \brief Is the sound held?
+OAPIFUNC bool oapiAudioPaused (int handle);
+/// \brief To a time in the sound's file [s]. \return false: no such sound
+OAPIFUNC bool oapiAudioSeek (int handle, double seconds);
+/// \brief Where the sound is in its file [s] (< 0: no such sound)
+OAPIFUNC double oapiAudioCursor (int handle);
+/// \brief Pans a sound on a bus, left (-1) to right (1). \return false: no such sound, or one on a vessel
+OAPIFUNC bool oapiAudioPan (int handle, double pan);
+/// \brief A sound's pan (-100: no such sound) and pitch (0: no such sound)
+OAPIFUNC double oapiAudioGetPan (int handle);
+OAPIFUNC double oapiAudioGetPitch (int handle);
+/// \brief Is there such a sound file (as given, or under Sound/)?
+OAPIFUNC bool oapiAudioHasFile (const char *file);
+/// A vessel's own sounds (oapiAudioDefaultSound)
+#define AUDIO_SOUND_ENGINES  0 ///< its engines' (all but the attitude thrusters)
+#define AUDIO_SOUND_RCS      1 ///< its attitude thrusters'
+#define AUDIO_SOUND_AIR      2 ///< the air over it
+#define AUDIO_SOUND_CONTACTS 3 ///< its wheels', its hull's, docking
+/**
+ * \brief Switches one of a vessel's own sounds off (a module playing its own
+ *   in its place) or on again. Its tune (oapiAudioTune) is kept.
+ * \return false: no such vessel or sound
+ */
+OAPIFUNC bool oapiAudioDefaultSound (OBJHANDLE hVessel, int sound, bool on);
+/**
+ * \brief Gives one of a vessel's animations a motor's sound (while it moves)
+ *   and, for doors and gear, a latch or lock at its ends.
+ * \param kind AUDIO_ANIM_MOTOR, _DOOR, _GEAR (_NONE: none)
+ * \param level loudness (1: as usual)
+ */
+OAPIFUNC void oapiAudioAnimation (OBJHANDLE hVessel, UINT anim, int kind, double level);
+/**
+ * \brief Tunes a vessel's own sounds: factors (1: as usual) on
+ *   "engine_level", "engine_pitch", "rumble", "whine", "crackle",
+ *   "rcs_level", "rcs_pitch", "air_level", "contact_level". (Also in
+ *   Config/Sound/<class>.cfg, as "key = value" lines.)
+ * \return false: no such key
+ */
+OAPIFUNC bool oapiAudioTune (OBJHANDLE hVessel, const char *key, double value);
+/**
+ * \brief The voice's callouts said lately (for the vessel in focus): the
+ *   files, newest first.
+ * \param n 0: the newest
+ * \return the file, or NULL: no such callout
+ */
+OAPIFUNC const char *oapiAudioCallout (int n);
+/**
+ * \brief A control's click, for an add-on's own controls (Orbiter's
+ *   cockpits, MFDs and menus click by themselves): played at the frame's
+ *   end, one a frame.
+ * \param kind 0: the interface's (a menu, a dialog); 1: a cockpit's switch
+ *   or knob (heard in the cabin); 2: a cockpit's push button
+ */
+OAPIFUNC void oapiAudioClick (int kind);
+/**
+ * \brief A moment of a vessel's flight its own code knows (a staging, a
+ *   separation): heard as the sound, the crew's line and the ground's
+ *   reply that go with it. Events: "BoosterSeparation", "TankSeparation"
+ *   (a pyrotechnic bang; the commander's call; Mission Control's reply).
+ *   The callouts and the radio follow the vessel in focus only.
+ * \return false: no such event
+ */
+OAPIFUNC bool oapiAudioEvent (OBJHANDLE hVessel, const char *event);
+/**
+ * \brief The music's mood now (it follows the vessel in focus): "silent",
+ *   "menu", "ground", "ascent", "orbit", "deep", "approach" or "reentry".
+ */
+OAPIFUNC const char *oapiAudioMusic ();
+/**
+ * \brief A lightning flash: its thunder (the channel's N-waves, heard as
+ *   their sound arrives; graphics clients post their storms' flashes).
+ * \param hPlanet the planet whose air it is in
+ * \param start where its channel starts (global frame) [m]
+ * \param dir its way (global frame)
+ * \param length the channel's length [m]
+ * \param energyPerLength [J/m] (Earth's lightning about 1e5-1e6)
+ * \param strokes its return strokes, over `duration` [s]
+ * \param seed its channel's kinks
+ */
+OAPIFUNC void oapiAudioLightning (OBJHANDLE hPlanet, const VECTOR3 &start, const VECTOR3 &dir, double length, double energyPerLength, int strokes, double duration, unsigned seed);
+/** @} */
+
+	/**
 	* \brief Returns atmospheric constants for a planet.
 	* \param hPlanet planet handle
 	* \return pointer to \c ATMCONST structure containing atmospheric coefficients for the planet (see notes)
@@ -4037,6 +5147,70 @@ OAPIFUNC VECTOR3 oapiGetGroundVector (OBJHANDLE hPlanet, double lng, double lat,
 	 *   should not rely on this limitation, but use this function instead.
 	 */
 OAPIFUNC VECTOR3 oapiGetWindVector (OBJHANDLE hPlanet, double lng, double lat, double alt, int frame = 0, double *windspeed = NULL);
+
+/**
+ * \brief The steady wind of a planet's atmosphere at a point, as the wind
+ *   model gives it whether or not wind effects are enabled (for visuals:
+ *   smoke drifting in the wind)
+ * \param hPlanet planet handle
+ * \param lng longitude [rad]
+ * \param lat latitude [rad]
+ * \param alt altitude above mean radius [m]
+ * \return wind velocity relative to the surface, local horizon frame
+ *   (x east, y up, z north) [m/s]; zero without an atmosphere
+ * \note Without the gusts of oapiGetWindVector. On terrestrial planets the
+ *   wind changes with altitude only (a layer each kilometre).
+ */
+OAPIFUNC VECTOR3 oapiGetModelWind (OBJHANDLE hPlanet, double lng, double lat, double alt);
+
+	/**
+	* \brief Whether a planet has a solid surface (false for gas giants, which
+	*   have a deep atmosphere instead: vessels descend through it).
+	* \param hPlanet planet handle
+	*/
+OAPIFUNC bool oapiPlanetHasSurface (OBJHANDLE hPlanet);
+
+	/**
+	* \brief The convective storm at a point of a gas giant's atmosphere (storm
+	*   cells drift with the jets and wax and wane over hours).
+	* \param hPlanet planet handle
+	* \param lng longitude [rad]
+	* \param lat latitude [rad]
+	* \param alt altitude above the 1-bar level [m]
+	* \param strength the storm's activity there, 0..1 (output)
+	* \param updraft its updraft there [m/s] (output, may be NULL)
+	* \return false if the planet is not a gas giant (outputs 0)
+	*/
+OAPIFUNC bool oapiGetStorm (OBJHANDLE hPlanet, double lng, double lat, double alt, double *strength, double *updraft = NULL);
+
+	/**
+	* \brief A convective storm cell of a gas giant (see \ref oapiGetStormCells)
+	*/
+typedef struct {
+	double lng, lat;  ///< centre [rad]
+	double radius;    ///< [m]
+	double strength;  ///< activity 0..1
+	double updraft;   ///< peak updraft [m/s]
+	unsigned int id;  ///< identity (stable while the cell drifts and lives)
+} STORMCELL;
+
+	/**
+	* \brief The active storm cells of a gas giant within range of a point.
+	* \param hPlanet planet handle
+	* \param lng longitude [rad]
+	* \param lat latitude [rad]
+	* \param range [m]
+	* \param cells list to fill
+	* \param max its length
+	* \return number of cells (0 if the planet is not a gas giant)
+	*/
+OAPIFUNC int oapiGetStormCells (OBJHANDLE hPlanet, double lng, double lat, double range, STORMCELL *cells, int max);
+
+	/**
+	* \brief The pressure beyond which a gas giant's atmosphere crushes vessels
+	*   [Pa] (0: none). Not enforced yet.
+	*/
+OAPIFUNC double oapiGetCrushPressure (OBJHANDLE hPlanet);
 
 	/**
 	* \brief Returns the number of perturbation coefficients defined for a planet.
@@ -4105,6 +5279,411 @@ OAPIFUNC ELEVHANDLE oapiElevationManager (OBJHANDLE hPlanet);
  * \note If no elevation data are available for the specified body, the function returns 0.
  */
 OAPIFUNC double oapiSurfaceElevation (OBJHANDLE hPlanet, double lng, double lat);
+
+/**
+ * \brief Procedural terrain detail: elevation finer than the planet's
+ *   elevation data (fractal noise and craters), which the surface elevation
+ *   functions include. For graphics clients that build surface meshes from
+ *   the elevation tiles, so that the rendered surface matches the one
+ *   vessels touch down on.
+ * \param hPlanet planet object handle
+ * \param lng longitude [rad]
+ * \param lat latitude [rad]
+ * \param elev elevation of the data there [m] (interpolated)
+ * \param spacing node spacing of the elevation tile used there [m] (latitude extent / 256)
+ * \param relief local relief there [m]: for each corner node of the tile's
+ *   cell containing the point, the largest absolute height difference to its
+ *   four neighbours, interpolated bilinearly over the cell
+ * \param lambdaMin shortest wavelength wanted [m] (e.g. a few times the mesh
+ *   node spacing); never below the one of the surface elevation (see
+ *   oapiSurfaceDetailParams)
+ * \param [out] amplitude if set, receives the noise amplitude factor A [m]:
+ *   the noise is a sum of octaves of wavelengths 2^j m with amplitudes
+ *   A*(lambda/spacing)^hurst (for shading finer octaves); reduced on playas: TerrainDetailPlaya
+ * \param [out] fade if set, receives the fade factor of the craters, pebbles
+ *   and micro relief (0 at surface bases and, on bodies with seas, on the
+ *   flat sea: at and below the sea level of the data where the data have no
+ *   relief; 1 elsewhere; reduced on playas: TerrainDetailPlaya)
+ * \param [out] playa if set, receives the playa weight (0-1) at the point: the
+ *   ground is levelled to a smoothed reference by this share and the client
+ *   cracks it (TerrainDetailPlaya); 0 where there is no playa, the rule is off,
+ *   or the point is on a landing pad
+ * \return Elevation [m] to add to the interpolated elevation data
+ * \note Returns 0 if the planet has no terrain detail (configuration:
+ *   TerrainDetail in Orbiter.cfg and the planet's file).
+ */
+OAPIFUNC double oapiSurfaceDetail (OBJHANDLE hPlanet, double lng, double lat, double elev, double spacing, double relief,
+	double lambdaMin, double *amplitude, double *fade, double *playa);
+/// The same without the playa weight (the first signature: kept for modules built against it)
+OAPIFUNC double oapiSurfaceDetail (OBJHANDLE hPlanet, double lng, double lat, double elev, double spacing, double relief,
+	double lambdaMin, double *amplitude = 0, double *fade = 0);
+
+/// Parameters of the procedural terrain detail of a planet (see the
+/// TerrainDetail entries of the planet configuration files)
+struct SURFDETAILPARAM {
+	double lambdaMin;    ///< shortest wavelength in the surface elevation [m] (finer detail may be added by shading)
+	int level;           ///< finest mesh level of the detail
+	double hurst;        ///< exponent of the octave amplitudes
+	double ridge;        ///< ridged share of the octaves of 8 m and more
+	double craters;      ///< share of crater cells (0: none)
+	double craterDepth;  ///< crater depth scale
+	double craterFresh;  ///< share of fresh craters
+	double pebbles;      ///< pebble and clod cells per lattice cell (0: none)
+	double flatSpacing;  ///< node spacing to use where there is no elevation data [m] (elevation 0, relief 0)
+	bool sea = false;    ///< the planet has seas: the ground at or below elevation 0 is water
+	// pebble shape (TerrainDetail.h: the presets Angular, Rounded, Platy)
+	double pebbleSize = 1.0;    ///< radius scale
+	double pebbleRound = 0.0;   ///< outline: 0 a rounded polygon, 1 an ellipse
+	double pebbleElong = 0.0;   ///< elongation along a random axis (outline longer by 1/(1-elong))
+	double pebbleHeight = 1.0;  ///< height/radius scale
+	double pebbleBevel = 0.6;   ///< top profile: the share of the radius over which the sides rise
+	double pebbleTilt = 0.5;    ///< tilt of the tops
+	double pebbleCrag = 1.0;    ///< roughness of the faces (shading only)
+	double pebbleTone = 0.0;    ///< spread of the stones' albedo (shading only)
+	double pebbleAlbedo = 0.9;  ///< albedo factor of the stones (shading only)
+	double micro = 0.0;         ///< slope floor (amplitude/wavelength) of the noise octaves of 2 m and less
+	double grit = 0.0;          ///< density of the grains of a few mm (shading only; 0: none)
+	bool pebbleGate = false;    ///< no stones on vegetation, snow and bright flats, judged by the client from the texture (shading only)
+	double playa = 0.0;        ///< strength of the playa rule (dry lakes, salt flats): flattened by the core, cracked by the client (0: none)
+	// site materials (F3): coarse, fine and flat sub-materials at 30 m - 1 km scale on procedural worlds
+	// (TerrainDetail::SitePreset); the core's mask, evaluated identically by the client
+	bool site = false;                          ///< site materials are on
+	unsigned int siteSeed = 0;                  ///< lattice seed (< 65536)
+	double siteEdge = 0.03;                     ///< edge softness (field units)
+	double siteThresh[3] = { 1e9, -1e9, 1e9 };  ///< coarse where field A > [0], fine where field A < [1], flat where field B > [2]
+	double siteCover[3] = { 0, 0, 0 };          ///< the materials' shares of the surface (coarse, fine, flat)
+	double siteTint[3][3] = {};                 ///< colour factor (linear rgb) per material
+	double siteAbs[3][4] = {};                  ///< colour mixed in (rgb) and its amount (a) per material
+	double sitePebbles[3] = {};                 ///< pebble density factor per material
+	double siteGrit[3] = {};                    ///< grit density factor per material (shading only)
+	double siteCrack[3] = {};                   ///< crack weight per material (shading only)
+	double siteSmooth[3] = {};                  ///< smoothing of mottling and grain per material (shading only)
+	double siteRocks[3] = {};                   ///< rock and boulder density factor per material (ground scatter)
+};
+
+/**
+ * \brief Parameters of the procedural terrain detail of a planet.
+ * \return false if the planet has no terrain detail
+ */
+OAPIFUNC bool oapiSurfaceDetailParamsEx (OBJHANDLE hPlanet, SURFDETAILPARAM *prm, size_t size);
+
+/**
+ * \brief The parameters of the procedural terrain detail, as the first SDK with this call had
+ *   them: only the fields up to sea are written (modules built against that structure).
+ *   New code: oapiSurfaceDetailParamsEx (hPlanet, &prm, sizeof (prm)), which writes no more
+ *   than the caller's structure holds as the structure grows.
+ */
+OAPIFUNC bool oapiSurfaceDetailParams (OBJHANDLE hPlanet, SURFDETAILPARAM *prm);
+
+/**
+ * \brief A planet's sea (Config/Sea.cfg; core: Src/Orbiter/Sea.h): its liquid and its swell,
+ *   the long waves the physics feels (the client draws the shorter waves itself).
+ */
+struct SEAPARAM {
+	double density = 0.0;    ///< liquid density [kg/m^3]
+	double viscosity = 0.0;  ///< kinematic viscosity [m^2/s]
+	double wind = 0.0;       ///< wind 10 m above the water [m/s] (the sea state)
+	double bearing = 0.0;    ///< direction the wind and the waves go towards [rad], clockwise from north
+	double hs = 0.0;         ///< significant wave height of the swell [m] (0: calm)
+	double hsFull = 0.0;     ///< significant wave height of the wind's whole sea [m]
+	double tp = 0.0;         ///< peak period [s]
+	double lambdaMin = 0.0;  ///< the swell's shortest wave [m]
+	double lambdaMax = 0.0;  ///< the swell's longest wave [m]
+	double crestMax = 0.0;   ///< bound of the swell's height [m]
+	double floorDepth = 0.0; ///< nominal seabed depth [m]
+};
+
+/**
+ * \brief The sea of a planet.
+ * \param size sizeof (SEAPARAM) of the caller (no more is written)
+ * \return false if the planet has no sea
+ */
+OAPIFUNC bool oapiGetSeaParams (OBJHANDLE hPlanet, SEAPARAM *prm, size_t size);
+
+/**
+ * \brief What lies at a point of a planet's surface: open water or ground.
+ * \param datum receives the elevation of the water's mean surface [m] (water only; may be NULL)
+ * \param seabed receives the elevation of the ground under the water [m] (water only; may be NULL)
+ * \return true if the point is open water (false: ground, a deck, or no sea)
+ */
+OAPIFUNC bool oapiIsWater (OBJHANDLE hPlanet, double lng, double lat, double *datum = 0, double *seabed = 0);
+
+/**
+ * \brief The swell's surface at a point at a time.
+ * \param mjd the time (MJD; e.g. oapiGetSimMJD())
+ * \param depth depth below the mean level for vel [m] (>= 0)
+ * \param h receives the height above the mean level [m]
+ * \param slope (may be NULL) receives the slopes (x: dh/d east, z: dh/d north; y 1)
+ * \param vel (may be NULL) receives the water's orbital velocity at depth (x east, y up, z north) [m/s]
+ * \return false if the planet has no sea
+ */
+OAPIFUNC bool oapiSeaSurface (OBJHANDLE hPlanet, double lng, double lat, double mjd, double depth, double *h, VECTOR3 *slope = 0, VECTOR3 *vel = 0);
+
+/// \brief A component of the swell about a reference point (oapiSeaSwellComponents)
+struct SEASWELLCOMP {
+	double a;      ///< amplitude [m] (the anchor cells' weights at the reference included)
+	double k;      ///< wavenumber [1/m]
+	double dx, dz; ///< unit direction of travel (east, north at the reference)
+	double phase;  ///< phase at the reference, at the time asked [rad]
+};
+
+/**
+ * \brief The swell's components about a reference point at a time, for
+ *   evaluating its surface near it (a few km): the height at a point x east,
+ *   z north of the reference (its tangent plane) [m] is
+ *   sum a cos (k (dx x + dz z) + phase).
+ * \return the number of components written (at most maxComp; 0: no sea, or calm)
+ */
+OAPIFUNC int oapiSeaSwellComponents (OBJHANDLE hPlanet, double lng, double lat, double mjd, SEASWELLCOMP *comp, int maxComp);
+
+/**
+ * \brief The site materials' weights at a point of a planet with procedural terrain detail:
+ *   the core's full-resolution mask (no ground gate), shared by the pebbles, the ground scatter
+ *   and the client's colour.
+ * \param hPlanet planet handle
+ * \param lng, lat position [rad]
+ * \param [out] w weights (0-1) of the coarse, fine and flat material; their sum is at most 1
+ *   (the rest is the base material)
+ * \return false if the planet has no site materials (w is not set)
+ * \note Thread safe.
+ */
+OAPIFUNC bool oapiSiteMaterial (OBJHANDLE hPlanet, double lng, double lat, double w[3]);
+
+/**
+ * \brief The playa factor (0-1) at a point: dry lakes and salt flats, from the
+ *   surface texture's colour (bright, unsaturated), the snow line (latitude,
+ *   elevation) and the data's relief. The terrain detail flattens them.
+ * \param elev elevation [m]
+ * \param relief local relief of the elevation data [m] (see oapiSurfaceDetail; 0: left out)
+ * \return 0 if the planet has no terrain detail or no playa rule (TerrainDetailPlaya)
+ */
+OAPIFUNC double oapiSurfacePlaya (OBJHANDLE hPlanet, double lng, double lat, double elev, double relief = 0.0);
+
+/**
+ * \brief Paved ground at a point: a floating deck, a landing pad, a base's
+ *   graded ground (its runways with their overruns and shoulders). Wheels
+ *   leave no tracks there; contacts sound paved.
+ * \param hPlanet planet handle
+ * \param lng, lat longitude and latitude [rad]
+ * \return false if hPlanet is not a planet
+ */
+OAPIFUNC bool oapiSurfacePaved (OBJHANDLE hPlanet, double lng, double lat);
+
+/**
+ * \brief A graphics client that renders the procedural terrain detail
+ *   (oapiSurfaceDetail) calls this when it is initialised. With other
+ *   graphics clients the surface elevation has no detail, so that vessels
+ *   stand on the ground that is drawn.
+ */
+OAPIFUNC void oapiSurfaceDetailSupported ();
+
+/// Parameters of the procedural surface of a planet without elevation data
+/// or textures (the exoplanets: SurfaceClass and the other Surface entries
+/// of the planet configuration files)
+struct PROCSURFACEPARAM {
+	int surfClass;       ///< 0 rock, 1 ocean, 2 ice, 3 desert, 4 lava, 5 gas giant
+	unsigned int seed;   ///< the world's seed
+	int maxLevel;        ///< finest elevation tile level
+	double relief;       ///< continents and basins [m]
+	double mountains;    ///< ranges and ridges [m]
+	double sea;          ///< share of the surface below the datum
+	double craters;      ///< large craters (0 to 1)
+	double openWater;    ///< angular radius of open water about the substellar point (tidally locked), else latitude of the ice edge [rad]
+	double colLow[3];    ///< albedo of the lowlands (or a gas giant's belts)
+	double colHigh[3];   ///< albedo of the highlands (or a gas giant's zones)
+	bool tidalLock;      ///< meridian 0 always faces the primary
+};
+
+/**
+ * \brief Parameters of the procedural surface of a planet.
+ * \return false if the planet has none
+ */
+OAPIFUNC bool oapiProcSurfaceParams (OBJHANDLE hPlanet, PROCSURFACEPARAM *prm);
+
+/**
+ * \brief An elevation tile of a planet's procedural surface, as the core
+ *   uses it (before oapi::PolarElevationRows): 259 x 259 nodes, rows south
+ *   to north, a border of one node before and two after the 256 intervals.
+ * \param lvl tile level (4: the hemispheres)
+ * \param trunc wavelengths down to two node spacings of this level (0: lvl)
+ * \param res elevation unit [m]
+ * \param seabed an ocean world's sea floor (default: the seas' surface, the
+ *   ground of the core)
+ * \return false if the planet has no procedural surface
+ * \note Thread safe.
+ */
+OAPIFUNC bool oapiProcElevationTile (OBJHANDLE hPlanet, int lvl, int ilat, int ilng, int trunc, double res, short *elev, bool seabed = false);
+
+/// A ring of dust about a star (a debris disc: DustRing in the star's
+/// configuration file)
+struct DUSTRINGINFO {
+	double radius;       ///< [m]
+	double width;        ///< full width at half maximum [m]
+	double fraction;     ///< fractional luminosity (the dust's share of the star's light)
+	double luminosity;   ///< the star's, relative to the Sun's
+	VECTOR3 axis;        ///< the ring's axis (global frame, unit)
+};
+
+/**
+ * \brief The ring of dust about a star.
+ * \return false if it has none
+ */
+OAPIFUNC bool oapiGetDustRing (OBJHANDLE hStar, DUSTRINGINFO *ring);
+
+/// Kinds of ground scatter objects
+enum SCATTERKIND { SCATTER_ROCK = 0, SCATTER_GRASS = 1, SCATTER_SHRUB = 2, SCATTER_TREE = 3 };
+
+/// A kind of object of a planet's ground scatter (Config/Scatter/<planet>.cfg)
+struct SCATTERASSET {
+	int kind;           ///< SCATTERKIND
+	const char *name;   ///< rocks: mesh stem (meshes <name>_lod0 to _lod2); plants: name of the plant
+	double radius;      ///< horizontal extent [m] (at scale 1)
+	double height;      ///< height [m] (at scale 1)
+	bool collide;       ///< vessels collide with it (large boulders, trees)
+	VECTOR3 tint;       ///< colour factor of its textures
+};
+
+/// A layer of a planet's ground scatter: objects in cells of a grid
+struct SCATTERLAYER {
+	int kind;           ///< SCATTERKIND
+	double cell;        ///< cell size [m]
+	double range;       ///< distance up to which the objects are drawn [m]
+	bool collide;       ///< its objects are obstacles
+};
+
+/// An object of the ground scatter, in the planet frame (rotating with it)
+struct SCATTERINSTANCE {
+	int asset;          ///< index of its asset (oapiScatterAsset)
+	VECTOR3 pos;        ///< position of its origin (on the ground) [m]
+	MATRIX3 rot;        ///< object frame (x east, y up, z north) -> planet frame
+	double scale;       ///< size factor
+};
+
+/**
+ * \brief Ground scatter: rocks and vegetation placed on a planet's surface,
+ *   the same for physics and graphics clients. Large boulders and trees are
+ *   obstacles for vessels. A graphics client that draws the scatter calls
+ *   oapiScatterSupported when it is initialised; with other clients there
+ *   is none.
+ * \return number of assets of the planet (0: it has no ground scatter)
+ */
+OAPIFUNC int oapiScatterAssetCount (OBJHANDLE hPlanet);
+OAPIFUNC bool oapiScatterAsset (OBJHANDLE hPlanet, int idx, SCATTERASSET *asset);
+OAPIFUNC int oapiScatterLayerCount (OBJHANDLE hPlanet);
+OAPIFUNC bool oapiScatterLayer (OBJHANDLE hPlanet, int layer, SCATTERLAYER *prm);
+
+/**
+ * \brief Cells of a scatter layer within a distance of a point.
+ * \param pos point in the planet frame [m]
+ * \param radius distance [m]
+ * \param cells receives pairs (row, column), up to maxCells
+ * \return number of cells (may be more than maxCells)
+ */
+OAPIFUNC int oapiScatterCells (OBJHANDLE hPlanet, int layer, const VECTOR3 &pos, double radius, int *cells, int maxCells);
+
+/**
+ * \brief The objects of a cell of a scatter layer.
+ * \param inst receives up to maxInst objects (may be null to count them)
+ * \return number of objects in the cell
+ */
+OAPIFUNC int oapiScatterCell (OBJHANDLE hPlanet, int layer, int row, int col, SCATTERINSTANCE *inst, int maxInst);
+
+/**
+ * \brief Make the objects of a cell ahead, on any thread (a client's worker),
+ *   so that oapiScatterCell (on the main thread) returns them at once: the
+ *   same objects. oapiScatterCells is called first (on the main thread).
+ */
+OAPIFUNC void oapiScatterPrefetchCell (OBJHANDLE hPlanet, int layer, int row, int col);
+
+/**
+ * \brief Incremented whenever cells of the planet's scatter change (e.g.
+ *   the ground cleared under a vessel placed there): cells kept by a
+ *   client must then be read again.
+ */
+OAPIFUNC unsigned oapiScatterGeneration (OBJHANDLE hPlanet);
+
+/**
+ * \brief A graphics client that draws the ground scatter calls this when
+ *   it is initialised.
+ */
+OAPIFUNC void oapiScatterSupported ();
+
+/// Kinds of city buildings
+enum CITYKIND { CITY_HOUSE = 0, CITY_LOWRISE = 1, CITY_MIDRISE = 2, CITY_TOWER = 3, CITY_INDUSTRIAL = 4 };
+
+/// A building of a planet's procedural cities, in the planet frame (rotating with it)
+struct CITYBUILDING {
+	VECTOR3 pos;        ///< centre of its footprint on the ground [m]
+	MATRIX3 rot;        ///< building frame (x along its front, y up, z back) -> planet frame
+	double width;       ///< extent along x [m]
+	double depth;       ///< extent along z [m]
+	double height;      ///< height above pos [m]
+	double sunk;        ///< part of the height below the ground at pos [m]
+	double storeyHeight;///< [m]
+	int storeys;        ///< storeys above the ground; the height above them is the roof's (pitched roof, parapet)
+	int kind;           ///< CITYKIND
+	int style;          ///< its region's style (oapiCityStyle)
+	unsigned seed;      ///< for its looks
+};
+
+/**
+ * \brief Procedural cities: buildings on a planet's built-up ground (from
+ *   its night lights), the same for physics and graphics clients; vessels
+ *   collide with them. A graphics client that draws them calls
+ *   oapiCitySupported when it is initialised; with other clients there are
+ *   none.
+ * \return size of the cells the buildings are kept in [m] (0: the planet
+ *   has no cities)
+ */
+OAPIFUNC double oapiCityCellSize (OBJHANDLE hPlanet);
+
+/**
+ * \brief Name of a building style of a planet's cities (Config/Cities/<planet>.cfg)
+ * \return null if there is no such style
+ */
+OAPIFUNC const char *oapiCityStyle (OBJHANDLE hPlanet, int style);
+
+/**
+ * \brief Cells within a distance of a point.
+ * \param pos point in the planet frame [m]
+ * \param cells receives pairs (row, column), up to maxCells
+ * \return number of cells (may be more than maxCells)
+ */
+OAPIFUNC int oapiCityCells (OBJHANDLE hPlanet, const VECTOR3 &pos, double radius, int *cells, int maxCells);
+
+/**
+ * \brief The buildings of a cell at least minHeight [m] tall.
+ * \param b receives up to maxB buildings (may be null to count them)
+ * \return number of buildings
+ */
+OAPIFUNC int oapiCityCell (OBJHANDLE hPlanet, int row, int col, double minHeight, CITYBUILDING *b, int maxB);
+
+/// A piece of a street's centre line, in the planet frame (its ends on the ground)
+struct CITYSTREET {
+	VECTOR3 a, b;       ///< ends [m]
+	double width;       ///< [m]
+	int kind;           ///< 0 street, 1 avenue
+};
+
+/**
+ * \brief The streets of a cell (about its built-up blocks).
+ * \param s receives up to maxS pieces (may be null to count them)
+ * \return number of pieces
+ */
+OAPIFUNC int oapiCityStreets (OBJHANDLE hPlanet, int row, int col, CITYSTREET *s, int maxS);
+
+/**
+ * \brief Incremented whenever cells of the planet's cities change (e.g. the
+ *   ground cleared under a vessel placed there): cells kept by a client
+ *   must then be read again.
+ */
+OAPIFUNC unsigned oapiCityGeneration (OBJHANDLE hPlanet);
+
+/**
+ * \brief A graphics client that draws the cities calls this when it is
+ *   initialised.
+ */
+OAPIFUNC void oapiCitySupported ();
 
 struct ElevationTile;
 
@@ -4184,6 +5763,95 @@ OAPIFUNC void oapiGetBaseEquPos (OBJHANDLE hBase, double *lng, double *lat, doub
 OAPIFUNC DWORD oapiGetBasePadCount (OBJHANDLE hBase);
 
 	/**
+	* \brief [basebuilder] The BASE-V2.0 text a base was made from (a stock
+	*   base's: its config file; a saved base's: its save entry)
+	* \param hBase base handle
+	* \return the text (valid while the base exists)
+	*/
+OAPIFUNC const char *oapiGetBaseSourceText (OBJHANDLE hBase);
+
+/**
+ * \brief [basebuilder] The session's world: its folder ("" when the session
+ *   is an ordinary scenario, not one of a world's saves).
+ */
+OAPIFUNC const char *oapiWorldDir ();
+
+/**
+ * \brief [basebuilder] Save into the session's world.
+ * \param kind "quick" or "autosave"
+ * \return the save's path, or NULL (not in a world, or the save failed)
+ */
+OAPIFUNC const char *oapiWorldSave (const char *kind);
+
+/**
+ * \brief [basebuilder] Why the last save into the world failed.
+ * \return the reason, or NULL (it did not fail, or not in a world)
+ */
+OAPIFUNC const char *oapiWorldSaveError ();
+
+/**
+ * \brief [basebuilder] The ships left out of the world save loaded (their
+ *   designs were missing from the world): their number, and each name.
+ */
+OAPIFUNC int oapiWorldSkippedCount ();
+OAPIFUNC const char *oapiWorldSkippedName (int i);
+
+/**
+ * \brief [basebuilder] Live base edits. Each call checks the edit at once and
+ *   queues it; queued edits are made at the end of the frame (an edited base
+ *   is a new base object: its handle changes - bases are named). err (errlen
+ *   characters) gets why an edit is refused. Angles in radians; x, z in the
+ *   base frame (x south, z east) [m].
+ * \return true (an index >= 0) if the edit is queued
+ */
+OAPIFUNC bool oapiBaseCreate (OBJHANDLE hPlanet, const char *name, double lng, double lat, char *err, int errlen);
+OAPIFUNC bool oapiBaseDelete (OBJHANDLE hPlanet, const char *name, char *err, int errlen);
+OAPIFUNC bool oapiBaseRename (OBJHANDLE hPlanet, const char *name, const char *newName, char *err, int errlen);
+/// \return the object's place in the base's list, or -1
+OAPIFUNC int oapiBaseAddMesh (OBJHANDLE hPlanet, const char *base, const char *meshFile, double x, double z, double rot, char *err, int errlen);
+/// size: 0 small, 1 medium, 2 large
+OAPIFUNC int oapiBaseAddPad (OBJHANDLE hPlanet, const char *base, int size, double x, double z, double rot, char *err, int errlen);
+/// (lights: its lights as the next object; they move and go with it)
+OAPIFUNC int oapiBaseAddRunway (OBJHANDLE hPlanet, const char *base, double x, double z, double heading, double length, double width, bool lights, char *err, int errlen);
+OAPIFUNC bool oapiBaseMoveObject (OBJHANDLE hPlanet, const char *base, int index, double x, double z, double rot, char *err, int errlen);
+OAPIFUNC bool oapiBaseRemoveObject (OBJHANDLE hPlanet, const char *base, int index, char *err, int errlen);
+/// a base's objects as they will be (with the queued edits): their number (-1 no such base), each one's keyword and place
+OAPIFUNC int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base);
+OAPIFUNC bool oapiBaseObject (OBJHANDLE hPlanet, const char *base, int index, char *keyword, int keywordlen, double *x, double *z, double *rot);
+/// edits waiting for the end of the frame
+OAPIFUNC int oapiBaseEditPending ();
+/// a base object's own number (an edited base is a new one) and a planet's
+/// count of bases added, replaced or removed (a client's visuals follow them)
+OAPIFUNC DWORD oapiGetBaseRevision (OBJHANDLE hBase);
+OAPIFUNC DWORD oapiGetBaseGeneration (OBJHANDLE hPlanet);
+/// a base's collision hulls made (asks for them); parts: its objects with
+/// hulls, decomposed: those not from the cache
+OAPIFUNC bool oapiBaseHullsReady (OBJHANDLE hBase, int *parts, int *decomposed);
+/// [basebuilder] Areas of a planet's ground changed by base edits: their
+/// count (it grows with each) and each one's centre [rad] and radius [m]
+/// (a client remeshes its terrain there)
+OAPIFUNC DWORD oapiGetTerrainEditGeneration (OBJHANDLE hPlanet);
+OAPIFUNC bool oapiGetTerrainEdit (OBJHANDLE hPlanet, DWORD i, double *lng, double *lat, double *radius);
+/// [basebuilder] The next rendered frame saved as a JPEG of w x h pixels (the
+/// graphics client's clbkSaveFrameScaled); false if the client cannot
+OAPIFUNC bool oapiSaveFrame (const char *fname, DWORD w, DWORD h);
+
+	/**
+	* \brief [basebuilder] A base's own Vulkan lights (Config/VK/Bases-style
+	*   lines: LIGHT, LIGHTABS, FLOODLIGHT, FLOODLIGHTH), as a save carries them
+	* \param hBase base handle
+	* \return the text, or NULL if the base has none of its own (the client
+	*   reads Config/VK/Bases/<Name>.cfg then)
+	*/
+OAPIFUNC const char *oapiGetBaseVkLights (OBJHANDLE hBase);
+
+	/**
+	* \brief [basebuilder] The number of navigation transmitters of a planet
+	*   (its own list and its bases' VOR beacons; not pads' and runways')
+	*/
+OAPIFUNC DWORD oapiGetPlanetNavCount (OBJHANDLE hPlanet);
+
+	/**
 	* \brief Returns the equatorial coordinates (longitude, latitude and radius)
 	*  of the location of a VTOL landing pad.
 	* \param hBase surface base handle
@@ -4223,6 +5891,163 @@ OAPIFUNC bool oapiGetBasePadStatus (OBJHANDLE hBase, DWORD pad, int *status);
 	* \note 0 <= pad < oapiGetBasePadCount() is required.
 	*/
 OAPIFUNC NAVHANDLE oapiGetBasePadNav (OBJHANDLE hBase, DWORD pad);
+
+/// Runway markings (RUNWAYSPEC::markings)
+#define RWMARK_NONE          0
+#define RWMARK_VISUAL        1
+#define RWMARK_NONPRECISION  2
+#define RWMARK_PRECISION     3
+#define RWMARK_LAKEBED       4   ///< a runway marked out on bare ground (a dry lake): dark lines, no pavement
+/// Runway surfaces (RUNWAYSPEC::surface)
+#define RWSURF_CONCRETE      0
+#define RWSURF_ASPHALT       1
+
+	/**
+	* \brief A runway of a base, as its file describes it (RUNWAY).
+	* \note Runways with markings (markings >= 0: MARKINGS in the base's file)
+	*  have a mesh whose texture coordinates run across and along it in units
+	*  of 4 slabs (30.48 m), the pavement tiled; their markings are the
+	*  graphics client's to draw. The mesh's groups carry user flag
+	*  MESHGRP_RUNWAY.
+	*/
+typedef struct {
+	VECTOR3 end1, end2;  ///< the paved ends, base frame [m] (thresholds: overrun[] in from them)
+	double width;        ///< [m]
+	double overrun[2];   ///< paved beyond the thresholds at END1, END2 [m] (blast pads)
+	char desig[2][4];    ///< designators at END1 (landing towards END2) and END2 ("33", "22L")
+	int markings;        ///< RWMARK_xxx; -1: none described (a texture laid out along it)
+	int surface;         ///< RWSURF_xxx
+	double concreteEnds; ///< asphalt runways: concrete this far past each threshold [m]
+} RUNWAYSPEC;
+
+/// Mesh group user flag: a runway's surface (its markings drawn by the client)
+#define MESHGRP_RUNWAY 0x10
+/// Mesh group user flag: a landing pad's surface (its markings drawn by the client)
+#define MESHGRP_PAD    0x20
+/// Mesh group user flag (with MESHGRP_RUNWAY): a runway marked out on bare
+/// ground (RWMARK_LAKEBED) - no pavement: only its lines are drawn, over the terrain
+#define MESHGRP_UNPAVED 0x400
+/// Mesh group user flag: a base's generic buildings (BLOCK, HANGAR, HANGAR2,
+/// HANGAR3, TANK), described by oapiGetBaseBuildings (a client may draw its own)
+#define MESHGRP_BUILDING  0x40
+/// Mesh group user flag: a base's trains (track, cars at rest), described by
+/// oapiGetBaseTrains (a client may draw and move its own)
+#define MESHGRP_TRAIN     0x80
+/// Mesh group user flag (mesh files): detail left out of the collision hulls
+/// (railings, lattice, antennas, pipes)
+#define MESHGRP_NOCOLLIDE 0x100
+/// Mesh group user flag (mesh files): a collision proxy - with the hidden flag
+/// (0x2): not drawn. A mesh with any: only those collide
+#define MESHGRP_COLLISION 0x200
+
+/// Landing pad shapes (PADSPEC::shape)
+#define PADSHAPE_OCTAGON 0   ///< LPAD1: 80 m across the flats, a raised rim about it
+#define PADSHAPE_SQUARE  1   ///< LPAD2, LPAD2A: 80 m square
+/// Landing pad surfaces (PADSPEC::surface)
+#define PADSURF_CONCRETE 0
+#define PADSURF_PAVERS   1   ///< sintered regolith, the local ground's colour
+
+	/**
+	* \brief A landing pad of a base, as its file describes it (LPADx).
+	* \note Pads with markings (marked: all but STYLE classic) have a mesh
+	*  whose texture coordinates run across the pad in units of 4 slabs
+	*  (30.48 m) from its centre (u along its x axis, v its z), the pavement
+	*  tiled; their markings are the graphics client's to draw. The mesh's
+	*  group carries user flag MESHGRP_PAD.
+	*/
+typedef struct {
+	VECTOR3 pos;    ///< its centre, base frame [m]
+	double rot;     ///< its rotation about the vertical [rad] (base frame x = cos x' - sin z', z = sin x' + cos z')
+	double scale;   ///< its size against the standard (80 m across)
+	int shape;      ///< PADSHAPE_xxx
+	int number;     ///< its number (1-based, as the base's pads are counted)
+	int surface;    ///< PADSURF_xxx
+	bool marked;    ///< markings described (else the pad's own texture, as laid out)
+} PADSPEC;
+
+	/**
+	* \brief A generic building of a base (BLOCK, HANGAR, HANGAR2, HANGAR3, TANK),
+	*  as its file describes it; its geometry the core exports in groups
+	*  flagged MESHGRP_BUILDING (a client may draw its own).
+	*/
+typedef struct {
+	int type;           ///< BLDG_xxx
+	DWORD index;        ///< its place among the base's buildings (a stable seed)
+	VECTOR3 pos;        ///< its base's centre, base frame [m] (on the ground there)
+	double rot;         ///< its rotation about the vertical [rad] (base frame x = cos x' - sin z', z = sin x' + cos z')
+	VECTOR3 size;       ///< SCALE: width (x'), height, depth (z') [m]; a TANK: radius, height, radius
+	double wallh;       ///< height of its walls [m] (HANGAR: half the height; HANGAR2: to the eaves; HANGAR3: 0, an arch from the ground)
+	int nstep;          ///< a TANK's segments
+	char tex[3][32];    ///< its textures' names (TEX1..3; "": none): style hints
+	float texrep[3][2]; ///< their repeats (su, sv)
+} BASEBUILDINGSPEC;
+/// building types (BASEBUILDINGSPEC::type)
+#define BLDG_BLOCK  0   ///< walls and a flat roof
+#define BLDG_HANGAR 1   ///< walls half the height, a round roof across x', along z'; its door at -z'
+#define BLDG_GABLE  2   ///< walls, a gable roof, its ridge along z' (HANGAR2)
+#define BLDG_ARCH   3   ///< an arch from the ground (height (1 - (2x'/w)^2)), along z'; its door, recessed, at +z' (HANGAR3)
+#define BLDG_TANK   4   ///< a vertical cylinder
+
+	/**
+	* \brief The generic buildings of a base.
+	* \param hBase surface base handle
+	* \param spec array to receive up to n of them (may be NULL)
+	* \param n its size
+	* \return the number of generic buildings of the base
+	*/
+OAPIFUNC DWORD oapiGetBaseBuildings (OBJHANDLE hBase, BASEBUILDINGSPEC *spec, DWORD n);
+
+/**
+ * \brief A base's train (TRAIN1, TRAIN2), described by oapiGetBaseTrains (a
+ *   client may draw and move its own; the core's groups of it carry
+ *   MESHGRP_TRAIN). Its cars shuttle between minpos and maxpos along the
+ *   track from end1: from rest at 1 m/s, the speed growing with the distance
+ *   from the end, (d - minpos) (maxspeed - 1) / (slowzone - minpos) + 1, up
+ *   to maxspeed; the same towards the other end (Train::MoveCabin). TRAIN1:
+ *   one car riding on a rail on the ground, from minpos; TRAIN2: two cars
+ *   hanging 1 m under a rail on portals height up, 2.5 m either side of the
+ *   track (+x' the first, from minpos; -x' the second, from maxpos).
+ */
+typedef struct {
+	int type;          ///< TRAIN_MONORAIL (TRAIN1), TRAIN_HANGRAIL (TRAIN2)
+	VECTOR3 end1;      ///< the track's ends (base frame, on the ground there) [m]
+	VECTOR3 end2;
+	double height;     ///< TRAIN2: the rail's height over the ground [m]
+	double maxspeed;   ///< [m/s]
+	double slowzone;   ///< [m]
+	double minpos;     ///< the cars' turning points (distance from end1) [m]
+	double maxpos;
+	char tex[32];      ///< the core's texture (Config/Base.cfg)
+} TRAINSPEC;
+#define TRAIN_MONORAIL 1
+#define TRAIN_HANGRAIL 2
+
+	/**
+	* \brief The trains of a base.
+	* \param hBase surface base handle
+	* \param spec array to receive up to n of them (may be NULL)
+	* \param n its size
+	* \return the number of trains of the base
+	*/
+OAPIFUNC DWORD oapiGetBaseTrains (OBJHANDLE hBase, TRAINSPEC *spec, DWORD n);
+
+	/**
+	* \brief A landing pad of a base.
+	* \param hBase surface base handle
+	* \param pad pad index (0 <= pad < oapiGetBasePadCount())
+	* \param spec receives it
+	* \return false: no such pad
+	*/
+OAPIFUNC bool oapiGetBasePadSpec (OBJHANDLE hBase, DWORD pad, PADSPEC *spec);
+
+	/**
+	* \brief The runways of a base.
+	* \param hBase surface base handle
+	* \param spec array to receive up to n of them (may be NULL)
+	* \param n its size
+	* \return the number of runways of the base
+	*/
+OAPIFUNC DWORD oapiGetBaseRunways (OBJHANDLE hBase, RUNWAYSPEC *spec, DWORD n);
 //@}
 
 
@@ -6407,7 +8232,7 @@ OAPIFUNC void oapiWriteLogV (const char *format, ...);
 	* \param ... List of output parameters. Must match the parameter flags in the format string.
 	* \sa oapiWriteLog, oapiWriteLogV
 	*/
-#define oapiWriteLogError(format, ...) __writeLogError(__FUNCTION__,__FILE__,__LINE__, format, __VA_ARGS__)
+#define oapiWriteLogError(format, ...) __writeLogError(__FUNCTION__,__FILE__,__LINE__, format, ##__VA_ARGS__)
 OAPIFUNC void __writeLogError(const char *func, const char *file, int line, const char *format, ...);
 
    /**
@@ -7159,7 +8984,9 @@ OAPIFUNC void oapiTriggerRedrawArea (int panel_id, int vc_id, int area_id);
 #define OAPI_LKEY_SelectPrevVessel 102 ///< switch focus to previous vessel
 #define OAPI_LKEY_DlgCapture       103 ///< open screen capture dialog
 #define OAPI_LKEY_DlgOptions       104 ///< open options dialog
-#define LKEY_COUNT 105                 ///< number of logical key definitions
+#define OAPI_LKEY_MapView          105 ///< toggle the map view (trajectories and manoeuvre nodes)
+#define OAPI_LKEY_Replay           106 ///< toggle the instant replay
+#define LKEY_COUNT 107                 ///< number of logical key definitions
 //@}
 
 // ======================================================================

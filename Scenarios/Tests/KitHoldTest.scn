@@ -1,0 +1,39 @@
+BEGIN_DESC
+The prograde hold turns a long rocket round on its pod's RCS without swinging, and without spending its RCS propellant
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>The prograde hold on a long ship</h1>
+[impl13] The acceptance playtest's rocket in orbit after its boosters
+are dropped - three tanks and an engine under the pod, turned only by the
+pod's four RCS blocks - swung +-60 deg about prograde for minutes on the
+hold and spent its 380 kg of RCS propellant. KitBoosters is set in
+orbit with its nose straight up; the hold turns it to prograde and
+keeps it there.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/KitHoldTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship B
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET B
+  MODE Extern
+  POS 5 20 -90
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+B:KitBoosters
+  STATUS Landed Earth
+  POS -80.6000 28.5000
+  HEADING 90.00
+END
+END_SHIPS

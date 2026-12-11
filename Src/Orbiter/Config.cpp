@@ -10,6 +10,8 @@
 #define __CONFIG_CPP
 #define STRICT 1
 
+#include <algorithm>
+#include "Platform.h"
 #include <fstream>
 #include <iomanip>
 #include <string.h>
@@ -45,8 +47,6 @@ CFG_PHYSICSPRM CfgPhysicsPrm_default = {
 	false,		// bNonsphericalGrav (no nonspherical gravity effects)
 	false,		// bRadiationPressure (no radiation pressure effects)
 	false,      // bAtmWind (enable wind effects)
-	true,       // bBaseCollision (enable surface base collision)
-	true,       // bVesselCollision (enable vessel collision)
 	true,		// bOrbitStabilise (use Encke orbit stabilisation)
 	0.05,		// Stabilise_PLimit (perturbation limit for stabilisation)
 	0.01,		// Stabilise_SLimit (step size limit for stabilisation)
@@ -62,7 +62,10 @@ CFG_PHYSICSPRM CfgPhysicsPrm_default = {
 	20.0*RAD,	// APropSubLimit (angle step limit for angular subsampling)
 	10, 		// PropSubMax (max number of subsampling steps)
 	30.0*RAD,	// APropCouplingLimit (angle step limit for cross term suppresion)
-	3600.0*RAD	// APropTorqueLimit (angle step limit for torque suppression)
+	3600.0*RAD,	// APropTorqueLimit (angle step limit for torque suppression)
+	0.5,        // DockSpeedLimit (largest relative speed of docking ports at capture)
+	10.0*RAD,   // DockAngleLimit (largest misalignment of docking ports at capture)
+	400.0       // PredictionDays (longest trajectory prediction)
 };
 
 CFG_LOGICPRM CfgLogicPrm_default = {
@@ -77,7 +80,8 @@ CFG_LOGICPRM CfgLogicPrm_default = {
 	1,			// MFDMapVersion (new style map MFD mode)
 	0.5,		// InstrUpdDT (MFD update interval [s])
 	1.0,		// PanelScale (old-style 2D instrument panel scale)
-	300.0		// PanelScrollSpeed (scrolling speed for 2D instrument panel [pixel/s])
+	300.0,		// PanelScrollSpeed (scrolling speed for 2D instrument panel [pixel/s])
+	5.0			// WorldAutosaveMin ([basebuilder] a world's autosave interval [min])
 };
 
 CFG_VISUALPRM CfgVisualPrm_default = {
@@ -87,7 +91,7 @@ CFG_VISUALPRM CfgVisualPrm_default = {
 	false,		// bCloudShadows (no cloud shadows)
 	true,		// bNightlights (enable city lights)
 	true,		// bWaterreflect (specular reflection from water surfaces)
-	false,		// bSpecularRipple (no ripple effects on water surfaces)
+	true,		// bSpecularRipple (waves on water surfaces: on, the Vulkan client's default look)
 	true,		// bHaze (enable horizon haze effects)
 	true,		// bFog (enable distance fog effects)
 	true,		// bSpecular (enable specular reflections from objects)
@@ -106,7 +110,10 @@ CFG_VISUALPRM CfgVisualPrm_default = {
 	true,       // bUseBgImage (render celestial sphere background image)
 	"csphere\\milkyway_2020",   // CSphereBgPath (path to celestial background images)
 	0.3,		// CSphereBgIntens (intensity of celestial sphere background image)
-	2			// ElevMode (cubic spline)
+	2,			// ElevMode (cubic spline)
+	true,		// bTerrainDetail (procedural terrain detail)
+	true,		// bGroundScatter (rocks and vegetation on the ground)
+	true		// bCities (procedural cities on built-up ground)
 };
 
 CFG_CAPTUREPRM CfgCapturePrm_default = {
@@ -175,7 +182,8 @@ CFG_RECPLAYPRM CfgRecPlayPrm_default = {
 	true,		// bReplayFocus (replay focus events?)
 	true,		// bReplayCam (replay camera events?)
 	true,		// bSysInterval (use system time for sampling intervals?)
-	true		// bShowNotes (show playback onscreen annotations?)
+	true,		// bShowNotes (show playback onscreen annotations?)
+	36000		// ReplayFrames (frames kept for the instant replay: 10 minutes at 60 fps)
 };
 
 CFG_DEVPRM CfgDevPrm_default = {
@@ -216,7 +224,9 @@ CFG_UIPRM CfgUIPrm_default = {
 	10,         // MenuScrollspeed (1-20)
 	0,          // SelVesselTab: tab to open in vessel selection dialog
 	4,          // SelVesselRange "nearby" range for vessel selection dialog (100km)
-	false       // bSelVesselFlat (no flat assemblies) in vessel selection dialog)
+	false,      // bSelVesselFlat (no flat assemblies) in vessel selection dialog)
+	1.0f,       // UIScale (interface size 100 %)
+	true        // bLaunchpadBackdrop (a live scene behind the launchpad)
 };
 
 CFG_DEMOPRM CfgDemoPrm_default = {
@@ -231,9 +241,9 @@ CFG_FONTPRM CfgFontPrm_default = {
 	1.0f,		// dlgFont_Scale (scaling factor for inline dialog fonts)
 	"Arial",	// dlgFont1_Face (default dialog font face name)
 	14.0f,		// ImGui_FontSize
-	"Fonts/Roboto-Medium.ttf",    // ImGui_DefaultFontFile
-	"Fonts/Cousine-Regular.ttf",  // ImGui_ConsoleFontFile
-	"Fonts/Lekton-Bold.ttf",      // ImGui_MonospacedFontFile
+	"Fonts/Inter-Regular.ttf",          // ImGui_DefaultFontFile (Medium and SemiBold beside it)
+	"Fonts/JetBrainsMono-Regular.ttf",  // ImGui_ConsoleFontFile
+	"Fonts/JetBrainsMono-Regular.ttf",  // ImGui_MonospacedFontFile
 	"Fonts/architext.regular.ttf" // ImGui_ManuscriptFontFile
 };
 
@@ -241,6 +251,18 @@ CFG_CAMERAPRM CfgCameraPrm_default = {
 	100.0,		// Panspeed (camera panning speed)
 	50.0,       // altitude limit for terrain-following mode [m]
 	0			// HUDCol (green HUD colour)
+};
+
+CFG_SOUNDPRM CfgSoundPrm_default = {
+	true,       // bEnabled (sound on)
+	true,       // bCallouts (the voice's callouts)
+	true,       // bMusic (the generative music)
+	false,      // bHrtf (headphones: binaural)
+	2,          // Compression (medium)
+	1.0f,       // Master volume (0 dB: the mix about -20 LUFS)
+	{ 1.0f, 1.0f, 0.9f, 0.85f, 0.8f, 0.7f }, // Bus volumes: outside, cockpit, voice, radio, music, interface
+	0,          // Realism (physical)
+	0           // CalloutVoice (Orbiter's)
 };
 
 CFG_CMDLINEPRM CfgCmdlinePrm_default = {
@@ -582,6 +604,7 @@ bool Config::Load(const char *fname)
 	GetInt (ifs, "GenericMFDSize", CfgLogicPrm.MFDSize);
 	GetInt (ifs, "MFDMapVersion", CfgLogicPrm.MFDMapVersion);
 	GetReal (ifs, "InstrumentUpdateInterval", CfgLogicPrm.InstrUpdDT);
+	GetReal (ifs, "WorldAutosaveMin", CfgLogicPrm.WorldAutosaveMin); // [basebuilder]
 	GetReal (ifs, "PanelScale", CfgLogicPrm.PanelScale);
 	GetReal (ifs, "PanelScrollSpeed", CfgLogicPrm.PanelScrollSpeed);
 
@@ -590,11 +613,12 @@ bool Config::Load(const char *fname)
 	GetBool (ifs, "NonsphericalGravitySources", CfgPhysicsPrm.bNonsphericalGrav);
 	GetBool (ifs, "RadiationPressure", CfgPhysicsPrm.bRadiationPressure);
 	GetBool (ifs, "AtmosphericWind", CfgPhysicsPrm.bAtmWind);
-	GetBool (ifs, "BaseCollision", CfgPhysicsPrm.bBaseCollision);
-	GetBool (ifs, "VesselCollision", CfgPhysicsPrm.bVesselCollision);
 	GetBool (ifs, "StabiliseOrbits", CfgPhysicsPrm.bOrbitStabilise);
 	GetReal (ifs, "StabilisePLimit", CfgPhysicsPrm.Stabilise_PLimit);
 	GetReal (ifs, "StabiliseSLimit", CfgPhysicsPrm.Stabilise_SLimit);
+	GetReal (ifs, "DockingSpeedLimit", CfgPhysicsPrm.DockSpeedLimit);
+	if (GetReal (ifs, "DockingAngleLimit", CfgPhysicsPrm.DockAngleLimit)) CfgPhysicsPrm.DockAngleLimit *= RAD;
+	GetReal (ifs, "PredictionDays", CfgPhysicsPrm.PredictionDays);
 	if (GetString (ifs, "PertPropSubsampling", cbuf))
 		sscanf (cbuf, "%d%lf", &CfgPhysicsPrm.PPropSubMax, &CfgPhysicsPrm.PPropSubLimit);
 	GetReal (ifs, "PertPropNonsphericalLimit", CfgPhysicsPrm.PPropStepLimit);
@@ -660,6 +684,9 @@ bool Config::Load(const char *fname)
 		CfgVisualPrm.LightBrightness = max (0.0, min (1.0, d));
 	if (GetInt (ifs, "ElevationMode", i) && i >= 0 && i <= 1)
 		CfgVisualPrm.ElevMode = i;
+	GetBool (ifs, "TerrainDetail", CfgVisualPrm.bTerrainDetail);
+	GetBool (ifs, "GroundScatter", CfgVisualPrm.bGroundScatter);
+	GetBool (ifs, "Cities", CfgVisualPrm.bCities);
 	GetBool(ifs, "EnableBackgroundStars", CfgVisualPrm.bUseStarDots);
 	if (GetString(ifs, "StarPrm", cbuf)) {
 		sscanf(cbuf, "%lf%lf%lf%d", &CfgVisualPrm.StarPrm.mag_hi, &CfgVisualPrm.StarPrm.mag_lo, &CfgVisualPrm.StarPrm.brt_min, &i);
@@ -717,6 +744,21 @@ bool Config::Load(const char *fname)
 	GetReal (ifs, "CameraTerrainLimit", CfgCameraPrm.TerrainLimit);
 	GetInt (ifs, "HUDColIdx", CfgCameraPrm.HUDCol);
 
+	// sound parameters
+	GetBool (ifs, "Sound", CfgSoundPrm.bEnabled);
+	GetBool (ifs, "SoundCallouts", CfgSoundPrm.bCallouts);
+	GetBool (ifs, "SoundMusicOn", CfgSoundPrm.bMusic);
+	GetBool (ifs, "SoundHeadphones", CfgSoundPrm.bHrtf);
+	if (GetInt (ifs, "SoundCompression", i) && i >= 0 && i <= 3) CfgSoundPrm.Compression = i;
+	if (GetReal (ifs, "SoundVolume", d)) CfgSoundPrm.Master = (float)std::clamp (d, 0.0, 1.0);
+	{
+		static const char *busKey[6] = { "SoundOutside", "SoundCockpit", "SoundVoice", "SoundRadio", "SoundMusic", "SoundInterface" };
+		for (int b = 0; b < 6; b++)
+			if (GetReal (ifs, busKey[b], d)) CfgSoundPrm.Bus[b] = (float)std::clamp (d, 0.0, 1.0);
+	}
+	if (GetInt (ifs, "SoundRealism", i) && i >= 0 && i <= 1) CfgSoundPrm.Realism = i;
+	if (GetInt (ifs, "SoundCalloutVoice", i) && i >= 0 && i <= 1) CfgSoundPrm.CalloutVoice = i;
+
 	// user interface parameters
 	if (GetInt(ifs, "MouseFocusMode", i) && i >= 0 && i <= 2)
 		CfgUIPrm.MouseFocusMode = (DWORD)i;
@@ -743,6 +785,9 @@ bool Config::Load(const char *fname)
 	GetInt (ifs, "SelVesselTab", CfgUIPrm.SelVesselTab);
 	GetInt (ifs, "SelVesselRange", CfgUIPrm.SelVesselRange);
 	GetBool (ifs, "SelVesselFlat", CfgUIPrm.bSelVesselFlat);
+	if (GetReal (ifs, "UIScale", d) && d >= 0.5 && d <= 2.5)
+		CfgUIPrm.UIScale = (float)d;
+	GetBool (ifs, "LaunchpadBackdrop", CfgUIPrm.bLaunchpadBackdrop);
 
 	// demo parameters
 	GetBool (ifs, "DemoMode", CfgDemoPrm.bDemo);
@@ -761,6 +806,7 @@ bool Config::Load(const char *fname)
 	GetBool (ifs, "ReplayCameraEvent", CfgRecPlayPrm.bReplayCam);
 	GetBool (ifs, "SystimeSampling", CfgRecPlayPrm.bSysInterval);
 	GetBool (ifs, "PlaybackNotes", CfgRecPlayPrm.bShowNotes);
+	GetInt (ifs, "ReplayFrames", CfgRecPlayPrm.ReplayFrames);
 
 	// font characteristics
 	if (GetReal (ifs, "DialogFont_Scale", d)) CfgFontPrm.dlgFont_Scale = (float)d;
@@ -841,9 +887,13 @@ void Config::SetDefaults ()
 	bEchoAll = bEchoAll_default;
 	memset (&rLaunchpad, 0, sizeof(RECT));
 
+#ifdef _WIN32
 	RECT r;
 	GetWindowRect (GetDesktopWindow(), &r);
 	CfgDevPrm_default.WinW = r.right-r.left; CfgDevPrm_default.WinH = r.bottom-r.top;
+#else
+	CfgDevPrm_default.WinW = 1920; CfgDevPrm_default.WinH = 1080;
+#endif
 	// use the screen size as the default render window size
 
 	AmbientColour = 0x0c0c0c0c;
@@ -864,6 +914,7 @@ void Config::SetDefaults ()
 	CfgDemoPrm = CfgDemoPrm_default;             // demo parameters
 	CfgFontPrm = CfgFontPrm_default;             // ingame font characteristics
 	CfgCameraPrm = CfgCameraPrm_default;         // camera parameters
+	CfgSoundPrm = CfgSoundPrm_default;           // sound parameters
 	CfgWindowPos = CfgWindowPos_default;         // subwindow positions
 	CfgCmdlinePrm = CfgCmdlinePrm_default;       // command line parameters
 
@@ -1013,6 +1064,8 @@ BOOL Config::Write (const char *fname) const
 			ofs << "MFDMapVersion = " << CfgLogicPrm.MFDMapVersion << '\n';
 		if (fabs (CfgLogicPrm.InstrUpdDT-CfgLogicPrm_default.InstrUpdDT) > 1e-8 || bEchoAll)
 			ofs << "InstrumentUpdateInterval = " << CfgLogicPrm.InstrUpdDT << '\n';
+		if (CfgLogicPrm.WorldAutosaveMin != CfgLogicPrm_default.WorldAutosaveMin || bEchoAll) // [basebuilder]
+			ofs << "WorldAutosaveMin = " << CfgLogicPrm.WorldAutosaveMin << '\n';
 		if (fabs (CfgLogicPrm.PanelScale-CfgLogicPrm_default.PanelScale) > 1e-8 || bEchoAll)
 			ofs << "PanelScale = " << CfgLogicPrm.PanelScale << '\n';
 		if (fabs (CfgLogicPrm.PanelScrollSpeed-CfgLogicPrm_default.PanelScrollSpeed) > 1e-8 || bEchoAll)
@@ -1074,6 +1127,12 @@ BOOL Config::Write (const char *fname) const
 			ofs << "CSphereBgIntensity = " << CfgVisualPrm.CSphereBgIntens << '\n';
 		if (CfgVisualPrm.ElevMode != CfgVisualPrm_default.ElevMode || bEchoAll)
 			ofs << "ElevationMode = " << CfgVisualPrm.ElevMode << '\n';
+		if (CfgVisualPrm.bTerrainDetail != CfgVisualPrm_default.bTerrainDetail || bEchoAll)
+			ofs << "TerrainDetail = " << BoolStr(CfgVisualPrm.bTerrainDetail) << '\n';
+		if (CfgVisualPrm.bGroundScatter != CfgVisualPrm_default.bGroundScatter || bEchoAll)
+			ofs << "GroundScatter = " << BoolStr(CfgVisualPrm.bGroundScatter) << '\n';
+		if (CfgVisualPrm.bCities != CfgVisualPrm_default.bCities || bEchoAll)
+			ofs << "Cities = " << BoolStr(CfgVisualPrm.bCities) << '\n';
 	}
 
 	if (memcmp (&CfgCapturePrm, &CfgCapturePrm_default, sizeof(CFG_CAPTUREPRM)) || bEchoAll) {
@@ -1157,10 +1216,6 @@ BOOL Config::Write (const char *fname) const
 			ofs << "RadiationPressure = " << BoolStr (CfgPhysicsPrm.bRadiationPressure) << '\n';
 		if (CfgPhysicsPrm.bAtmWind != CfgPhysicsPrm_default.bAtmWind || bEchoAll)
 			ofs << "AtmosphericWind = " << BoolStr (CfgPhysicsPrm.bAtmWind) << '\n';
-		if (CfgPhysicsPrm.bBaseCollision != CfgPhysicsPrm_default.bBaseCollision || bEchoAll)
-			ofs << "BaseCollision = " << BoolStr (CfgPhysicsPrm.bBaseCollision) << '\n';
-		if (CfgPhysicsPrm.bVesselCollision != CfgPhysicsPrm_default.bVesselCollision || bEchoAll)
-			ofs << "VesselCollision = " << BoolStr (CfgPhysicsPrm.bVesselCollision) << '\n';
 		if (CfgPhysicsPrm.bOrbitStabilise != CfgPhysicsPrm_default.bOrbitStabilise || bEchoAll)
 			ofs << "StabiliseOrbits = " << BoolStr (CfgPhysicsPrm.bOrbitStabilise) << '\n';
 		if (CfgPhysicsPrm.Stabilise_PLimit != CfgPhysicsPrm_default.Stabilise_PLimit || bEchoAll)
@@ -1188,6 +1243,12 @@ BOOL Config::Write (const char *fname) const
 			ofs << "AngPropSubsampling = " << CfgPhysicsPrm.APropSubMax << ' ' << CfgPhysicsPrm.APropSubLimit << '\n';
 		if (CfgPhysicsPrm.APropCouplingLimit != CfgPhysicsPrm_default.APropCouplingLimit || CfgPhysicsPrm.APropTorqueLimit != CfgPhysicsPrm_default.APropTorqueLimit || bEchoAll)
 			ofs << "AngPropLimits = " << CfgPhysicsPrm.APropCouplingLimit << ' ' << CfgPhysicsPrm.APropTorqueLimit << '\n';
+		if (CfgPhysicsPrm.DockSpeedLimit != CfgPhysicsPrm_default.DockSpeedLimit || bEchoAll)
+			ofs << "DockingSpeedLimit = " << CfgPhysicsPrm.DockSpeedLimit << '\n';
+		if (CfgPhysicsPrm.DockAngleLimit != CfgPhysicsPrm_default.DockAngleLimit || bEchoAll)
+			ofs << "DockingAngleLimit = " << CfgPhysicsPrm.DockAngleLimit*DEG << '\n';
+		if (CfgPhysicsPrm.PredictionDays != CfgPhysicsPrm_default.PredictionDays || bEchoAll)
+			ofs << "PredictionDays = " << CfgPhysicsPrm.PredictionDays << '\n';
 #endif
 		if (CfgPhysicsPrm.PropSubMax != CfgPhysicsPrm_default.PropSubMax || bEchoAll)
 			ofs << "PropSubsampling = " << CfgPhysicsPrm.PropSubMax << '\n';
@@ -1233,12 +1294,45 @@ BOOL Config::Write (const char *fname) const
 			ofs << "HUDColIdx = " << CfgCameraPrm.HUDCol << endl;
 	}
 
-	if (CfgDevPrm.Device_idx >= 0) { // otherwise undefined
+	if (memcmp (&CfgSoundPrm, &CfgSoundPrm_default, sizeof(CFG_SOUNDPRM)) || bEchoAll) {
+		ofs << "\n; === Sound parameters ===\n";
+		if (CfgSoundPrm.bEnabled != CfgSoundPrm_default.bEnabled || bEchoAll)
+			ofs << "Sound = " << BoolStr (CfgSoundPrm.bEnabled) << '\n';
+		if (CfgSoundPrm.bCallouts != CfgSoundPrm_default.bCallouts || bEchoAll)
+			ofs << "SoundCallouts = " << BoolStr (CfgSoundPrm.bCallouts) << '\n';
+		if (CfgSoundPrm.bHrtf != CfgSoundPrm_default.bHrtf || bEchoAll)
+			ofs << "SoundHeadphones = " << BoolStr (CfgSoundPrm.bHrtf) << '\n';
+		if (CfgSoundPrm.bMusic != CfgSoundPrm_default.bMusic || bEchoAll)
+			ofs << "SoundMusicOn = " << BoolStr (CfgSoundPrm.bMusic) << '\n';
+		if (CfgSoundPrm.Compression != CfgSoundPrm_default.Compression || bEchoAll)
+			ofs << "SoundCompression = " << CfgSoundPrm.Compression << '\n';
+		if (CfgSoundPrm.Master != CfgSoundPrm_default.Master || bEchoAll)
+			ofs << "SoundVolume = " << CfgSoundPrm.Master << '\n';
+		static const char *busKey[6] = { "SoundOutside", "SoundCockpit", "SoundVoice", "SoundRadio", "SoundMusic", "SoundInterface" };
+		for (int b = 0; b < 6; b++)
+			if (CfgSoundPrm.Bus[b] != CfgSoundPrm_default.Bus[b] || bEchoAll)
+				ofs << busKey[b] << " = " << CfgSoundPrm.Bus[b] << '\n';
+		if (CfgSoundPrm.Realism != CfgSoundPrm_default.Realism || bEchoAll)
+			ofs << "SoundRealism = " << CfgSoundPrm.Realism << '\n';
+		if (CfgSoundPrm.CalloutVoice != CfgSoundPrm_default.CalloutVoice || bEchoAll)
+			ofs << "SoundCalloutVoice = " << CfgSoundPrm.CalloutVoice << '\n';
+	}
+
+	// (the device's indices only when one was chosen; the window's settings
+	// regardless: without a device chosen (no launchpad, e.g. Linux) they
+	// were lost whenever Orbiter wrote its configuration)
+	bool devWin = CfgDevPrm.bForceEnum != CfgDevPrm_default.bForceEnum || CfgDevPrm.bFullscreen != CfgDevPrm_default.bFullscreen ||
+		CfgDevPrm.bStereo != CfgDevPrm_default.bStereo || CfgDevPrm.bNoVsync != CfgDevPrm_default.bNoVsync ||
+		CfgDevPrm.bTryStencil != CfgDevPrm_default.bTryStencil || CfgDevPrm.bPageflip != CfgDevPrm_default.bPageflip ||
+		CfgDevPrm.WinW != CfgDevPrm_default.WinW || CfgDevPrm.WinH != CfgDevPrm_default.WinH;
+	if (CfgDevPrm.Device_idx >= 0 || devWin || bEchoAll) {
 		ofs << "\n; === Device settings ===\n";
-		ofs << "DeviceIndex = " << CfgDevPrm.Device_idx << '\n';
-		ofs << "ModeIndex = " << CfgDevPrm.Device_mode << '\n';
-		ofs << "OutputIndex = " << CfgDevPrm.Device_out << '\n';
-		ofs << "Style = " << CfgDevPrm.Device_style << '\n';
+		if (CfgDevPrm.Device_idx >= 0) { // otherwise undefined
+			ofs << "DeviceIndex = " << CfgDevPrm.Device_idx << '\n';
+			ofs << "ModeIndex = " << CfgDevPrm.Device_mode << '\n';
+			ofs << "OutputIndex = " << CfgDevPrm.Device_out << '\n';
+			ofs << "Style = " << CfgDevPrm.Device_style << '\n';
+		}
 
 		if (CfgDevPrm.bForceEnum != CfgDevPrm_default.bForceEnum || bEchoAll)
 			ofs << "DeviceForceEnum = " << BoolStr (CfgDevPrm.bForceEnum) << '\n';
@@ -1304,6 +1398,10 @@ BOOL Config::Write (const char *fname) const
 			ofs << "SelVesselRange = " << CfgUIPrm.SelVesselRange << '\n';
 		if (CfgUIPrm.bSelVesselFlat != CfgUIPrm_default.bSelVesselFlat || bEchoAll)
 			ofs << "SelVesselFlat = " << BoolStr (CfgUIPrm.bSelVesselFlat) << '\n';
+		if (CfgUIPrm.UIScale != CfgUIPrm_default.UIScale || bEchoAll)
+			ofs << "UIScale = " << CfgUIPrm.UIScale << '\n';
+		if (CfgUIPrm.bLaunchpadBackdrop != CfgUIPrm_default.bLaunchpadBackdrop || bEchoAll)
+			ofs << "LaunchpadBackdrop = " << BoolStr (CfgUIPrm.bLaunchpadBackdrop) << '\n';
 	}
 
 	if (memcmp (&CfgDemoPrm, &CfgDemoPrm_default, sizeof(CFG_DEMOPRM)) || bEchoAll) {
@@ -1340,6 +1438,8 @@ BOOL Config::Write (const char *fname) const
 			ofs << "SystimeSampling = " << BoolStr (CfgRecPlayPrm.bSysInterval) << '\n';
 		if (CfgRecPlayPrm.bShowNotes != CfgRecPlayPrm_default.bShowNotes || bEchoAll)
 			ofs << "PlaybackNotes = " << BoolStr (CfgRecPlayPrm.bShowNotes) << '\n';
+		if (CfgRecPlayPrm.ReplayFrames != CfgRecPlayPrm_default.ReplayFrames || bEchoAll)
+			ofs << "ReplayFrames = " << CfgRecPlayPrm.ReplayFrames << '\n';
 	}
 
 	if (memcmp (&CfgFontPrm, &CfgFontPrm_default, sizeof(CFG_FONTPRM)) || bEchoAll) {
@@ -1398,32 +1498,32 @@ BOOL Config::Write (const char *fname) const
 char *Config::ConfigPath (const char *name) const
 {
 	strcpy (cfgpath+cfglen, name);
-	return strcat (cfgpath, ".cfg");
+	return orbiter::platform::ResolvePathInPlace (strcat (cfgpath, ".cfg"));
 }
 
 char *Config::ConfigPathNoext (const char *name)
 {
 	strcpy (cfgpath+cfglen, name);
-	return cfgpath;
+	return orbiter::platform::ResolvePathInPlace (cfgpath);
 }
 
 char *Config::MeshPath (const char *name)
 {
 	strcpy (mshpath+mshlen, name);
-	return strcat (mshpath, ".msh");
+	return orbiter::platform::ResolvePathInPlace (strcat (mshpath, ".msh"));
 }
 
 char *Config::TexPath (const char *name, const char *ext)
 {
 	strcpy (texpath+texlen, name);
-	return strcat (texpath, ext ? ext : ".dds");
+	return orbiter::platform::ResolvePathInPlace (strcat (texpath, ext ? ext : ".dds"));
 }
 
 char *Config::HTexPath (const char *name, const char *ext)
 {
 	if (!htxlen) return 0;
 	strcpy (htxpath+htxlen, name);
-	return strcat (htxpath, ext ? ext : ".dds");
+	return orbiter::platform::ResolvePathInPlace (strcat (htxpath, ext ? ext : ".dds"));
 }
 
 char* Config::PTexPath(const char* name, const char* ext)
@@ -1431,16 +1531,20 @@ char* Config::PTexPath(const char* name, const char* ext)
 	if (!ptxlen) return 0;
 	strcpy(ptxpath + ptxlen, name);
 	if (ext) strcat(ptxpath, ext);
-	return ptxpath;
+	return orbiter::platform::ResolvePathInPlace (ptxpath);
 }
 
 const char *Config::ScnPath (const char *name)
 {
+#ifdef _WIN32
 	if (name[1] == ':') { // assume full absolute path
+#else
+	if (name[0] == '/') { // absolute path
+#endif
 		return name;
 	} else {
 		strcpy (scnpath+scnlen, name);
-		return strcat (scnpath, ".scn");
+		return orbiter::platform::ResolvePathInPlace (strcat (scnpath, ".scn"));
 	}
 }
 

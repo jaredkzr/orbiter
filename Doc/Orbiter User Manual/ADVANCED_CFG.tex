@@ -74,7 +74,7 @@ Normally, only entries whose values differ from their default setting are writte
 	\hline\rule{0pt}{2ex}
 	EnableWaterReflection & Bool & Enable rendering of specular reflections from water surfaces. Default: TRUE\\
 	\hline\rule{0pt}{2ex}
-	EnableSpecularRipples & Bool & Enable microtextures on water surfaces for ripple effects. Default: FALSE\\
+	EnableSpecularRipples & Bool & Waves on water surfaces, with the sea state, whitecaps and surf (Vulkan client). Default: TRUE\\
 	\hline\rule{0pt}{2ex}
 	EnableHorizonHaze & Bool & Enable rendering of atmospheric effects at the horizon. Default: TRUE\\
 	\hline\rule{0pt}{2ex}
@@ -584,21 +584,5 @@ Missing entries in keymap.cfg are substituted by their default values. To revert
 	\end{longtable}
 %\end{table}
 
-
-\subsection{Planetary base configuration}
-Planetary bases are defined in configuration files located in the \texttt{Config\textbackslash Bases} subdirectory (or a subfolder thereof). These files define the location of the base and the objects (buildings, pads, etc.) it contains.\\
-Objects are typically defined using the \texttt{MESH} entry:
-
-\begin{lstlisting}[language=OSFS]
-MESH
-	FILE <mesh_name>
-	POS <x> <y> <z>
-	ROT <angle>
-	[COLLISION]
-END
-\end{lstlisting}
-
-\noindent
-The \texttt{COLLISION} keyword is a new addition that enables mesh-accurate collision detection for the object. When present, vessels can physically impact the mesh, and the collision will be resolved using the rigid-body physics engine. If \texttt{COLLISION} is omitted, the object remains "ghost-like" and vessels can fly through it without interaction. This is useful for performance optimization or for objects that should not have physical presence (e.g. purely visual effects or underground structures).
 
 \end{document}

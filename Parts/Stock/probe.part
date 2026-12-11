@@ -1,0 +1,110 @@
+{
+  "type": "probe",
+  "title": "Probe core ring",
+  "category": "Command",
+  "class": "medium",
+  "makes": {
+    "control": { "crew": 0 },
+    "camera": { "view": "nav" }
+  },
+  "version": 1,
+  "refs": [
+    { "title": "Saturn instrument units in assembly: a short ring, equipment on cold plates inside", "url": "https://images.nasa.gov/details/6759444" },
+    { "title": "Saturn V instrument unit: the outer skin, access door, umbilical plate, antennas", "url": "https://images.nasa.gov/details/6861934" },
+    { "title": "Instrument unit on its stage: proportions of the ring in the stack", "url": "https://images.nasa.gov/details/6755795" },
+    { "title": "Instrument unit lowered onto the third stage", "url": "https://images.nasa.gov/details/6974207" },
+    { "title": "Saturn V instrument unit: what the ring carries (drawing)", "url": "https://images.nasa.gov/details/0100984" }
+  ],
+  "sizes": [
+    {
+      "id": "13",
+      "title": "1.3 m",
+      "diameter": 1.3,
+      "length": 0.36,
+      "nodes": [
+        {
+          "id": "aft",
+          "kind": "stack",
+          "pos": [0, 0, 0],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 1.3
+        },
+        {
+          "id": "fwd",
+          "kind": "stack",
+          "pos": [0, 0, 0.36],
+          "dir": [0, 0, 1],
+          "up": [0, 1, 0],
+          "size": 1.3
+        }
+      ],
+      "views": [
+        {
+          "id": "nav",
+          "pos": [0, 0.73, 0.18],
+          "dir": [0, 0, 1]
+        }
+      ],
+      "hulls": [
+        [[0.6677, 0, 0], [0.645, 0.1728, 0], [0.5783, 0.3339, 0], [0.4721, 0.4721, 0], [0.3339, 0.5783, 0], [0.1728, 0.645, 0], [0, 0.6677, 0], [-0.1728, 0.645, 0], [-0.3339, 0.5783, 0], [-0.4721, 0.4721, 0], [-0.5783, 0.3339, 0], [-0.645, 0.1728, 0], [-0.6677, 0, 0], [-0.645, -0.1728, 0], [-0.5783, -0.3339, 0], [-0.4721, -0.4721, 0], [-0.3339, -0.5783, 0], [-0.1728, -0.645, 0], [0, -0.6677, 0], [0.1728, -0.645, 0], [0.3339, -0.5783, 0], [0.4721, -0.4721, 0], [0.5783, -0.3339, 0], [0.645, -0.1728, 0], [0.6677, 0, 0.36], [0.645, 0.1728, 0.36], [0.5783, 0.3339, 0.36], [0.4721, 0.4721, 0.36], [0.3339, 0.5783, 0.36], [0.1728, 0.645, 0.36], [0, 0.6677, 0.36], [-0.1728, 0.645, 0.36], [-0.3339, 0.5783, 0.36], [-0.4721, 0.4721, 0.36], [-0.5783, 0.3339, 0.36], [-0.645, 0.1728, 0.36], [-0.6677, 0, 0.36], [-0.645, -0.1728, 0.36], [-0.5783, -0.3339, 0.36], [-0.4721, -0.4721, 0.36], [-0.3339, -0.5783, 0.36], [-0.1728, -0.645, 0.36], [0, -0.6677, 0.36], [0.1728, -0.645, 0.36], [0.3339, -0.5783, 0.36], [0.4721, -0.4721, 0.36], [0.5783, -0.3339, 0.36], [0.645, -0.1728, 0.36]]
+      ],
+      "tris": 8106,
+      "groups": ["antennas", "blades", "connectors", "deck", "deck_under", "doors", "equip_dark", "equip_feet", "equip_gold", "equip_grey", "equip_metal", "equip_plates", "frames", "harness", "radiators", "ring_bolts", "rings", "skin", "studs", "tracker_baffles", "tracker_baffles", "trackers", "umbilical", "wall", "decals"],
+      "mass": 136,
+      "massRule": "avionics 60 kg + 45 kg x diameter squared",
+      "cg": [0, 0, 0.18],
+      "inertia": "auto",
+      "drag": { "cw": 0.5, "area": 1.327 },
+      "structure": { "loadFactor": 8 },
+      "control": { "crew": 0, "power": "battery" },
+      "mesh": "Kit/Stock/probe_13",
+      "picture": "probe_13.jpg"
+    },
+    {
+      "id": "20",
+      "title": "2.0 m",
+      "diameter": 2,
+      "length": 0.42,
+      "nodes": [
+        {
+          "id": "aft",
+          "kind": "stack",
+          "pos": [0, 0, 0],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 2
+        },
+        {
+          "id": "fwd",
+          "kind": "stack",
+          "pos": [0, 0, 0.42],
+          "dir": [0, 0, 1],
+          "up": [0, 1, 0],
+          "size": 2
+        }
+      ],
+      "views": [
+        {
+          "id": "nav",
+          "pos": [0, 1.08, 0.21],
+          "dir": [0, 0, 1]
+        }
+      ],
+      "hulls": [
+        [[1.0207, 0, 0], [0.986, 0.2642, 0], [0.884, 0.5104, 0], [0.7218, 0.7218, 0], [0.5104, 0.884, 0], [0.2642, 0.986, 0], [0, 1.0207, 0], [-0.2642, 0.986, 0], [-0.5104, 0.884, 0], [-0.7218, 0.7218, 0], [-0.884, 0.5104, 0], [-0.986, 0.2642, 0], [-1.0207, 0, 0], [-0.986, -0.2642, 0], [-0.884, -0.5104, 0], [-0.7218, -0.7218, 0], [-0.5104, -0.884, 0], [-0.2642, -0.986, 0], [0, -1.0207, 0], [0.2642, -0.986, 0], [0.5104, -0.884, 0], [0.7218, -0.7218, 0], [0.884, -0.5104, 0], [0.986, -0.2642, 0], [1.0207, 0, 0.42], [0.986, 0.2642, 0.42], [0.884, 0.5104, 0.42], [0.7218, 0.7218, 0.42], [0.5104, 0.884, 0.42], [0.2642, 0.986, 0.42], [0, 1.0207, 0.42], [-0.2642, 0.986, 0.42], [-0.5104, 0.884, 0.42], [-0.7218, 0.7218, 0.42], [-0.884, 0.5104, 0.42], [-0.986, 0.2642, 0.42], [-1.0207, 0, 0.42], [-0.986, -0.2642, 0.42], [-0.884, -0.5104, 0.42], [-0.7218, -0.7218, 0.42], [-0.5104, -0.884, 0.42], [-0.2642, -0.986, 0.42], [0, -1.0207, 0.42], [0.2642, -0.986, 0.42], [0.5104, -0.884, 0.42], [0.7218, -0.7218, 0.42], [0.884, -0.5104, 0.42], [0.986, -0.2642, 0.42]]
+      ],
+      "tris": 10382,
+      "groups": ["antennas", "blades", "connectors", "deck", "deck_under", "doors", "equip_dark", "equip_feet", "equip_gold", "equip_grey", "equip_metal", "equip_plates", "frames", "harness", "radiators", "ring_bolts", "rings", "skin", "studs", "tracker_baffles", "tracker_baffles", "trackers", "umbilical", "wall", "decals"],
+      "mass": 240,
+      "massRule": "avionics 60 kg + 45 kg x diameter squared",
+      "cg": [0, 0, 0.21],
+      "inertia": "auto",
+      "drag": { "cw": 0.5, "area": 3.142 },
+      "structure": { "loadFactor": 8 },
+      "control": { "crew": 0, "power": "battery" },
+      "mesh": "Kit/Stock/probe_20",
+      "picture": "probe_20.jpg"
+    }
+  ]
+}

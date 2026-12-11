@@ -6,14 +6,35 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include <stdio.h>
 #include "OrbiterAPI.h"
+#include "UiTheme.h"
+#include "IconsLucide.h"
 #include "DlgMgr.h"
-#include "Resource.h"
+#include "UiAnchor.h"
+#include "resource.h"
 #include "Orbiter.h"
+#include "Audio/AudioSystem.h"
 #include "Log.h"
 #include "imgui.h"
+#include <set>
+#include <string>
+
+namespace {
+	// (dialogs opened: given the focus as their window is drawn - a window
+	// not drawn yet cannot be focused, and Esc went to the flight menu)
+	std::set<std::string> g_focusPending;
+	// (the dialogs in the order they were opened: Esc closes the last one open;
+	// only windows of the standard dialog frame - overlays such as the event
+	// banners are dialogs too, drawn by their own Display)
+	std::vector<ImGuiDialog*> g_opened;
+	std::set<const ImGuiDialog*> g_framed;
+}
+
+#include "imgui_internal.h"
 #include "imgui_internal.h"
 #include "imgui_extras.h"
+#ifdef _WIN32
 #include "imgui_impl_win32.h"
+#endif
 #include "implot.h"
 #include "IconsFontAwesome6.h"
 #include <chrono>
@@ -27,10 +48,12 @@ using namespace oapi;
 extern char DBG_MSG[256];
 extern Orbiter *g_pOrbiter;
 
+#ifdef _WIN32
 static int x_sizeframe = GetSystemMetrics (SM_CXSIZEFRAME);
 static int y_sizeframe = GetSystemMetrics (SM_CYSIZEFRAME);
 static int x_fixedframe = GetSystemMetrics (SM_CXFIXEDFRAME);
 static int y_fixedframe = GetSystemMetrics (SM_CYFIXEDFRAME);
+#endif
 
 static bool doflip = true;
 static void RenderNotifications();
@@ -83,6 +106,7 @@ void DialogManager::Init (HWND hAppWnd)
 
 void DialogManager::Clear ()
 {
+#ifdef _WIN32 // Win32 dialog windows (none exist on other platforms)
 	DIALOGENTRY *tmp;
 	while (firstEntry) {
 		tmp = firstEntry;
@@ -90,6 +114,7 @@ void DialogManager::Clear ()
 		delete tmp->dlg;
 		delete tmp;
 	}
+#endif
 	lastEntry = NULL;
 	if (nListBuf) {
 		delete []DlgList;
@@ -128,12 +153,17 @@ bool DialogManager::CloseDialog (HWND hDlg)
 
 void *DialogManager::GetDialogContext (HWND hDlg)
 {
+#ifdef _WIN32
 	DialogWin *dlg = (DialogWin*)GetWindowLongPtr (hDlg, DWLP_USER);
 	return (dlg ? dlg->GetContext() : 0);
+#else
+	return 0;
+#endif
 }
 
 DIALOGENTRY *DialogManager::AddWindow (HINSTANCE hInst, HWND hWnd, HWND hParent, DWORD flag)
 {
+#ifdef _WIN32
 	DIALOGENTRY *tmp = new DIALOGENTRY; TRACENEW
 	de_create = tmp;
 	tmp->dlg = new DialogWin (hInst, hWnd, hParent, flag);
@@ -153,15 +183,23 @@ DIALOGENTRY *DialogManager::AddWindow (HINSTANCE hInst, HWND hWnd, HWND hParent,
 	AddList (tmp->dlg->GetHwnd());
 
 	return tmp;
+#else
+	return NULL;
+#endif
 }
 
 HWND DialogManager::AddEntry (HINSTANCE hInst, int id, HWND hParent, DLGPROC pDlg, DWORD flag, void *context)
 {
+#ifdef _WIN32
 	return AddEntry (new DialogWin (hInst, hParent, id, pDlg, flag, context));
+#else
+	return NULL;
+#endif
 }
 
 HWND DialogManager::AddEntry (DialogWin *dlg)
 {
+#ifdef _WIN32
 	DIALOGENTRY *tmp = new DIALOGENTRY; TRACENEW
 	de_create = tmp;
 	tmp->dlg = dlg;
@@ -177,10 +215,14 @@ HWND DialogManager::AddEntry (DialogWin *dlg)
 	HWND hWnd = tmp->dlg->OpenWindow(); // is this the best place to create the window?
 	AddList (hWnd);
 	return hWnd;
+#else
+	return NULL;
+#endif
 }
 
 void DialogManager::AddEntryAsync (HINSTANCE hInst, int id, HWND hParent, DLGPROC pDlg, DWORD flag, void *context)
 {
+#ifdef _WIN32
 #ifdef USEDLGTHREAD
 	g_tdata.hInst = hInst;
 	g_tdata.hParent = hParent;
@@ -192,10 +234,12 @@ void DialogManager::AddEntryAsync (HINSTANCE hInst, int id, HWND hParent, DLGPRO
 #else
 	AddEntry (hInst, id, hParent, pDlg, flag, context);
 #endif
+#endif
 }
 
 bool DialogManager::DelEntry (HWND hDlg, HINSTANCE hInst, int id)
 {
+#ifdef _WIN32
 	DIALOGENTRY *tmp;
 	for (tmp = firstEntry; tmp; tmp = tmp->next) {
 		DialogWin *dlg = tmp->dlg;
@@ -213,10 +257,14 @@ bool DialogManager::DelEntry (HWND hDlg, HINSTANCE hInst, int id)
 		return true;
 	}
 	return false;
+#else
+	return false;
+#endif
 }
 
 void DialogManager::AddList (HWND hWnd)
 {
+#ifdef _WIN32
 	if (nList == nListBuf) { // grow buffer
 		HWND *tmp = new HWND[nListBuf += 16];
 		if (nList) {
@@ -226,10 +274,12 @@ void DialogManager::AddList (HWND hWnd)
 		DlgList = tmp;
 	}
 	DlgList[nList++] = hWnd;
+#endif
 }
 
 void DialogManager::DelList (HWND hWnd)
 {
+#ifdef _WIN32
 	DWORD i;
 	for (i = 0; i < nList; i++) {
 		if (DlgList[i] == hWnd) break;
@@ -240,10 +290,12 @@ void DialogManager::DelList (HWND hWnd)
 		DlgList[i] = NULL;
 		nList--;
 	}
+#endif
 }
 
 HWND DialogManager::GetNextEntry (HWND hWnd) const
 {
+#ifdef _WIN32
 	if (!hWnd) {
 		if (firstEntry) {
 			searchEntry = firstEntry;
@@ -259,10 +311,14 @@ HWND DialogManager::GetNextEntry (HWND hWnd) const
 		if (searchEntry) searchEntry = searchEntry->next;
 		return (searchEntry ? searchEntry->dlg->GetHwnd() : NULL);
 	}
+#else
+	return NULL;
+#endif
 }
 
 HWND DialogManager::IsEntry (HINSTANCE hInst, int id)
 {
+#ifdef _WIN32
 	DIALOGENTRY *tmp = firstEntry;
 	while (tmp) {
 		DialogWin *dlg = tmp->dlg;
@@ -271,24 +327,36 @@ HWND DialogManager::IsEntry (HINSTANCE hInst, int id)
 		tmp = tmp->next;
 	}
 	return 0;
+#else
+	return NULL;
+#endif
 }
 
 bool DialogManager::AddTitleButton (DWORD msg, HBITMAP hBmp, DWORD flag)
 {
+#ifdef _WIN32
 	return DialogWin::Create_AddTitleButton (msg, hBmp, flag);
+#else
+	return false;
+#endif
 }
 
 DWORD DialogManager::GetTitleButtonState (HWND hDlg, DWORD msg)
 {
+#ifdef _WIN32
 	DIALOGENTRY *tmp;
 	for (tmp = firstEntry; tmp; tmp = tmp->next)
 		if (hDlg == tmp->dlg->GetHwnd())
 			return tmp->dlg->GetTitleButtonState (msg);
 	return 0;
+#else
+	return 0;
+#endif
 }
 
 bool DialogManager::SetTitleButtonState (HWND hDlg, DWORD msg, DWORD state)
 {
+#ifdef _WIN32
 	state = (state ? 1:0);
 	if (DialogWin::Create_SetTitleButtonState (msg, state)) return true;
 
@@ -297,20 +365,27 @@ bool DialogManager::SetTitleButtonState (HWND hDlg, DWORD msg, DWORD state)
 		if (hDlg == de->dlg->GetHwnd())
 			return de->dlg->SetTitleButtonState (msg, state);
 	return false;
+#else
+	return false;
+#endif
 }
 
 void DialogManager::UpdateDialogs ()
 {
+#ifdef _WIN32
 	for (DIALOGENTRY *tmp = firstEntry; tmp; tmp = tmp->next) {
 		if (tmp->dlg->UpdateContinuously())
 			tmp->dlg->Update();
 	}
+#endif
 }
 
 void DialogManager::BroadcastMessage (DWORD msg, void *data)
 {
+#ifdef _WIN32
 	for (DIALOGENTRY *tmp = firstEntry; tmp; tmp = tmp->next)
 		tmp->dlg->Message (msg, data);
+#endif
 }
 
 //-----------------------------------------------------------------------------
@@ -319,6 +394,7 @@ void DialogManager::BroadcastMessage (DWORD msg, void *data)
 //-----------------------------------------------------------------------------
 INT_PTR OrbiterDefDialogProc (HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
+#ifdef _WIN32
 	switch (uMsg) {
 	case WM_SETCURSOR:
 		// implements "focus follows mouse" behaviour
@@ -367,6 +443,9 @@ INT_PTR OrbiterDefDialogProc (HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam
 	//	} return (INT_PTR)GetStockObject (GRAY_BRUSH);
 	}
 	return FALSE;
+#else
+	return FALSE;
+#endif
 }
 
 // ====================================================================
@@ -375,18 +454,23 @@ INT_PTR OrbiterDefDialogProc (HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam
 
 void DialogManager::StartDialogThread ()
 {
+#ifdef _WIN32
 	DWORD WINAPI DlgThreadProc (void *data);
 	hThread = CreateThread (NULL, 2048, DlgThreadProc, this, 0, &thid);
 	hCreateDlg = CreateEvent (NULL, FALSE, FALSE, NULL);
+#endif
 }
 
 void DialogManager::DestroyDialogThread ()
 {
+#ifdef _WIN32
 	PostThreadMessage (thid, WM_QUIT, 0, 0);
 	CloseHandle (hThread);
 	CloseHandle (hCreateDlg);
+#endif
 }
 
+#ifdef _WIN32
 DWORD WINAPI DlgThreadProc (void *data)
 {
 	DialogManager *dlgmgr = (DialogManager*)data;
@@ -408,6 +492,7 @@ DWORD WINAPI DlgThreadProc (void *data)
 
 	return 0;
 }
+#endif // _WIN32
 
 // ====================================================================
 // End tread management
@@ -419,103 +504,6 @@ DWORD WINAPI DlgThreadProc (void *data)
 
 DLLEXPORT ImGuiContext* GImGui = NULL;
 DLLEXPORT ImPlotContext* GImPlot = NULL;
-static void ApplyGlowTheme(const ImVec4& accent)
-{
-    ImGuiStyle& style = ImGui::GetStyle();
-    ImVec4* colors = style.Colors;
-
-    // Base backgrounds
-    const ImVec4 bgDark   = ImVec4(0.02f, 0.03f, 0.05f, 1.0f);
-    const ImVec4 bgMed    = ImVec4(0.07f, 0.08f, 0.12f, 1.0f);
-
-    // Glow layers
-    ImVec4 glowSoft   = ImVec4(accent.x, accent.y, accent.z, 0.20f);
-    ImVec4 glowMedium = ImVec4(accent.x, accent.y, accent.z, 0.35f);
-    ImVec4 glowStrong = ImVec4(accent.x * 1.2f, accent.y * 1.2f, accent.z * 1.2f, 1.0f);
-    ImVec4 title = ImVec4(accent.x * 0.2f, accent.y * 0.2f, accent.z * 0.2f, 1.0f);
-    ImVec4 titleActive = ImVec4(accent.x * 0.35f, accent.y * 0.35f, accent.z * 0.35f, 1.0f);
-
-    // Neon text: bright foreground + soft glow shadow
-    colors[ImGuiCol_Text]         = ImVec4(1, 1, 1, 1);
-    colors[ImGuiCol_TextDisabled] = ImVec4(0.4f, 0.4f, 0.44f, 1);
-
-    // Window backgrounds
-    colors[ImGuiCol_WindowBg] = bgDark;
-    colors[ImGuiCol_ChildBg]  = bgDark;
-    colors[ImGuiCol_PopupBg]  = bgMed;
-
-    // Glow-ish borders
-    colors[ImGuiCol_Border]       = glowMedium;
-    colors[ImGuiCol_BorderShadow] = ImVec4(0,0,0,0);
-
-    // Frames (inputs, checkboxes, sliders)
-    colors[ImGuiCol_FrameBg]        = bgMed;
-    colors[ImGuiCol_FrameBgHovered] = glowSoft;
-    colors[ImGuiCol_FrameBgActive]  = glowMedium;
-
-    // Buttons
-    colors[ImGuiCol_Button]        = glowSoft;
-    colors[ImGuiCol_ButtonHovered] = glowMedium;
-    colors[ImGuiCol_ButtonActive]  = glowStrong;
-
-    // Headers (collapsing header, tree node)
-    colors[ImGuiCol_Header]        = glowSoft;
-    colors[ImGuiCol_HeaderHovered] = glowMedium;
-    colors[ImGuiCol_HeaderActive]  = glowStrong;
-
-    // Checkmark & sliders use bright neon
-    colors[ImGuiCol_CheckMark]       = glowStrong;
-    colors[ImGuiCol_SliderGrab]      = glowMedium;
-    colors[ImGuiCol_SliderGrabActive]= glowStrong;
-
-    // Scrollbar
-    colors[ImGuiCol_ScrollbarBg]          = bgDark;
-    colors[ImGuiCol_ScrollbarGrab]        = glowSoft;
-    colors[ImGuiCol_ScrollbarGrabHovered] = glowMedium;
-    colors[ImGuiCol_ScrollbarGrabActive]  = glowStrong;
-
-    // Separators: bright neon lines
-    colors[ImGuiCol_Separator]        = glowMedium;
-    colors[ImGuiCol_SeparatorHovered] = glowStrong;
-    colors[ImGuiCol_SeparatorActive]  = glowStrong;
-
-    // Title bar
-    colors[ImGuiCol_TitleBg]          = title;
-    colors[ImGuiCol_TitleBgActive]    = titleActive;
-    colors[ImGuiCol_TitleBgCollapsed] = bgDark;
-
-    // Resize grip
-    colors[ImGuiCol_ResizeGrip]        = glowSoft;
-    colors[ImGuiCol_ResizeGripHovered] = glowMedium;
-    colors[ImGuiCol_ResizeGripActive]  = glowStrong;
-
-    // Tabs
-    colors[ImGuiCol_Tab]                = glowSoft;
-    colors[ImGuiCol_TabHovered]         = glowMedium;
-    colors[ImGuiCol_TabActive]          = glowMedium;
-    colors[ImGuiCol_TabUnfocused]       = ImVec4(glowSoft.x, glowSoft.y, glowSoft.z, 0.5f);
-    colors[ImGuiCol_TabUnfocusedActive] = glowMedium;
-
-    style.FrameRounding = 6;
-    style.GrabRounding  = 4;
-    style.WindowRounding = 4;
-
-    style.FrameBorderSize = 1.0f;
-    style.ChildBorderSize = 1.0f;
-    style.WindowBorderSize = 1.0f;
-}
-
-static void ImGuiSetStyle()
-{
-    ImVec4 green = ImVec4(0.0f, 1.0f, 0.0f, 1.0f);
-    ApplyGlowTheme(green);
-
-    ImGuiStyle& style = ImGui::GetStyle();
-    style.WindowMenuButtonPosition = ImGuiDir_Right;
-
-    style.Colors[ImGuiCol_Separator] = style.Colors[ImGuiCol_Button];
-}
-
 void DialogManager::InitImGui()
 {
 	if(!gc) return;
@@ -531,22 +519,23 @@ void DialogManager::InitImGui()
 	//io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // Enable Gamepad Controls
 	//io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
-	ImGuiSetStyle();
+	// the look (UiTheme.h): palette, sizes, fonts
+	ui::SetUserScale (pOrbiter->Cfg()->CfgUIPrm.UIScale);
+	ui::Apply ();
 
-	ImFontConfig icons_config;
-	icons_config.MergeMode = true;
-	icons_config.PixelSnapH = true;
-	icons_config.FontDataOwnedByAtlas = false;
-	
 	const CFG_FONTPRM &prm = g_pOrbiter->Cfg()->CfgFontPrm;
 
-	defaultFont = io.Fonts->AddFontFromFileTTF(prm.ImGui_DefaultFontFile, prm.ImGui_FontSize);
-	io.Fonts->AddFontFromFileTTF("Fonts/fa-solid-900.ttf", prm.ImGui_FontSize, &icons_config);
-	consoleFont = io.Fonts->AddFontFromFileTTF(prm.ImGui_ConsoleFontFile, prm.ImGui_FontSize);
-	monoFont = io.Fonts->AddFontFromFileTTF(prm.ImGui_MonospacedFontFile, prm.ImGui_FontSize);
-	manuscriptFont = io.Fonts->AddFontFromFileTTF(prm.ImGui_ManuscriptFontFile, prm.ImGui_FontSize);
+	const ui::Fonts &uf = ui::LoadFonts (prm.ImGui_DefaultFontFile, prm.ImGui_MonospacedFontFile, ui::SIZE_BODY);
+	defaultFont = uf.body;
+	monoFont = uf.mono;
+	consoleFont = io.Fonts->AddFontFromFileTTF(prm.ImGui_ConsoleFontFile, ui::SIZE_BODY);
+	if (!consoleFont) consoleFont = monoFont;
+	manuscriptFont = io.Fonts->AddFontFromFileTTF(prm.ImGui_ManuscriptFontFile, ui::SIZE_BODY);
+	if (!manuscriptFont) manuscriptFont = defaultFont;
 
+#ifdef _WIN32
 	ImGui_ImplWin32_Init(hWnd);
+#endif
 	gc->clbkImGuiInit();
 }
 
@@ -555,7 +544,9 @@ void DialogManager::ShutdownImGui()
 	if(!gc) return;
 
 	gc->clbkImGuiShutdown();
+#ifdef _WIN32
 	ImGui_ImplWin32_Shutdown();
+#endif
 	ImPlot::DestroyContext();
 	ImGui::DestroyContext();
 }
@@ -565,8 +556,13 @@ void DialogManager::ImGuiNewFrame()
 	if(!gc) return;
 
 	gc->clbkImGuiNewFrame();
+#ifdef _WIN32
 	ImGui_ImplWin32_NewFrame();
+#endif
+	ui::SetUserScale (pOrbiter->Cfg()->CfgUIPrm.UIScale);
+	ui::UpdateScale (ImGui::GetIO().DisplaySize.y);
 	ImGui::NewFrame();
+	uianchor::NewFrame();
 
 	// Focus-follows-mouse: when the mouse is not over any ImGui window,
 	// clear ImGui's internal focused window. Without this, clicking an
@@ -580,15 +576,31 @@ void DialogManager::ImGuiNewFrame()
 		}
 	}
 
-	RenderNotifications();
+	if (!exclusive) RenderNotifications();
 
 	// We can't use a range-based loop here because Display() may unregister the current dialog
 	for (auto it = DlgImGuiList.begin(); it != DlgImGuiList.end();)
 	{
 		auto current = it++;
+		if (exclusive && *current != exclusive) continue;
 		if ((*current)->IsActive()) {
 			(*current)->Display();
 		}
+	}
+
+	// a control pressed (clicked, or by a key): its click - not a window
+	// moved or resized, nor scrolled
+	{
+		ImGuiContext &g = *GImGui;
+		ImGuiWindow *w = g.ActiveIdWindow;
+		bool control = g.ActiveId && g.ActiveIdIsJustActivated && !g.MovingWindow;
+		if (control && w) {
+			if (g.ActiveId == w->MoveId || g.ActiveId == ImGui::GetWindowScrollbarID (w, ImGuiAxis_X) || g.ActiveId == ImGui::GetWindowScrollbarID (w, ImGuiAxis_Y))
+				control = false;
+			for (int n = 0; n < 4 && control; n++)
+				if (g.ActiveId == ImGui::GetWindowResizeCornerID (w, n) || g.ActiveId == ImGui::GetWindowResizeBorderID (w, (ImGuiDir)n)) control = false;
+		}
+		if (control && pOrbiter->Audio ()) pOrbiter->Audio ()->Click (audio::System::CLICK_UI);
 	}
 
 	ImGui::EndFrame();
@@ -607,13 +619,14 @@ ImFont *DialogManager::GetFont(ImGuiFont f)
 
 void DialogManager::SetMainColor(COLORREF col)
 {
-    ImVec4 color = ImVec4((col & 0xff) / 255.0f, ((col >> 8) & 0xff) / 255.0f, (col >> 16)/255.0f, 1.0f);
-    ApplyGlowTheme(color);
+	// (the dialogs no longer take the HUD's colour: UiTheme.h)
 }
 
 ImGuiDialog::~ImGuiDialog(){
 	// Make sure this dialog is no longer referenced in the DialogManager
 	oapiCloseDialog(this);
+	g_opened.erase (std::remove (g_opened.begin(), g_opened.end(), this), g_opened.end());
+	g_framed.erase (this);
 }
 
 bool ImGuiDialog::HandleHelpButton() {
@@ -632,20 +645,137 @@ bool ImGuiDialog::HandleHelpButton() {
 	return false;
 }
 
-void ImGuiDialog::Display() {
-	ImGui::SetNextWindowSize(ImVec2(defaultSize.width, defaultSize.height), ImGuiCond_FirstUseEver);
+namespace {
+	// Where a dialog opens: its remembered place, unless that is off the
+	// screen, ImGui's default or on another window; then the first free
+	// place down the right edge, then the left, below the info bars, clear
+	// of the other windows and the middle of the view (the vessel, the HUD)
+	ImVec2 DialogPlace (const char *name, ImVec2 size, bool &place)
+	{
+		ImGuiContext &g = *GImGui;
+		const ImGuiViewport *vp = ImGui::GetMainViewport ();
+		ImVec2 V0 = vp->Pos, V1 (vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y);
+		float m = ui::Px (16);
+		auto overlaps = [&](ImVec2 p, ImVec2 s) {
+			ImRect r (p, ImVec2(p.x + s.x, p.y + s.y));
+			r.Expand (ui::Px (6));
+			for (ImGuiWindow *w : g.Windows) {
+				if (!w->WasActive || w->Hidden || (w->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_Popup))) continue;
+				if (strcmp (w->Name, name) == 0) continue;
+				if (r.Overlaps (w->Rect ())) return true;
+			}
+			return false;
+		};
+		auto inside = [&](ImVec2 p, ImVec2 s) {
+			return p.x >= V0.x && p.y >= V0.y && p.x + s.x <= V1.x && p.y + s.y <= V1.y;
+		};
+		ImRect middle (ImVec2(V0.x + vp->Size.x * 0.32f, V0.y + vp->Size.y * 0.22f), ImVec2(V0.x + vp->Size.x * 0.68f, V0.y + vp->Size.y * 0.78f));
 
-	if(ImGui::Begin(name.c_str(), &active)) {
+		// the remembered place
+		ImVec2 pos;
+		bool have = false;
+		if (ImGuiWindow *w = ImGui::FindWindowByName (name)) pos = w->Pos, size = w->SizeFull, have = true;
+		else if (ImGuiWindowSettings *s = ImGui::FindWindowSettingsByID (ImHashStr (name))) {
+			pos = ImVec2((float)s->Pos.x, (float)s->Pos.y);
+			if (s->Size.x > 0 && s->Size.y > 0) size = ImVec2((float)s->Size.x, (float)s->Size.y);
+			have = true;
+		}
+		place = !have || !inside (pos, size) || (pos.x == 60.0f && pos.y == 60.0f) || overlaps (pos, size);
+		if (!place) return pos;
+
+		float top = V0.y + ui::Px (84), step = ui::Px (12);
+		for (int side = 0; side < 2; side++) {
+			float x = side == 0 ? V1.x - m - size.x : V0.x + m;
+			for (float y = top; y + size.y <= V1.y - m; y += step) {
+				ImVec2 p (x, y);
+				if (overlaps (p, size)) continue;
+				if (ImRect(p, ImVec2(p.x + size.x, p.y + size.y)).Overlaps (middle)) continue;
+				return p;
+			}
+		}
+		// (the edges taken: anywhere free, the middle too, from the top)
+		for (float y = top; y + size.y <= V1.y - m; y += step * 2)
+			for (float x = V1.x - m - size.x; x >= V0.x + m; x -= step * 2) {
+				ImVec2 p (x, y);
+				if (!overlaps (p, size)) return p;
+			}
+		// (no free place: cascade from the top right)
+		static int n = 0;
+		n = (n + 1) % 8;
+		return ImVec2(std::max (V0.x + m, V1.x - m - size.x - n * ui::Px (28)), top + n * ui::Px (28));
+	}
+}
+
+void PlaceDialog (const char *name, float width, float height)
+{
+	ImVec2 size (width * ui::Scale (), height * ui::Scale ());
+	ImGuiWindow *prev = ImGui::FindWindowByName (name);
+	if (!prev || !prev->WasActive) { // (opening)
+		bool place;
+		ImVec2 pos = DialogPlace (name, size, place);
+		if (place) ImGui::SetNextWindowPos (pos, ImGuiCond_Always);
+	}
+	ImGui::SetNextWindowSize(size, ImGuiCond_FirstUseEver);
+}
+
+void ImGuiDialog::Display() {
+	PlaceDialog (name.c_str(), defaultSize.width, defaultSize.height);
+
+	// (a taller title bar, the title clear of the window's edge)
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ui::Px(14), ui::Px(9)));
+	if (g_focusPending.erase (name)) ImGui::SetNextWindowFocus ();
+	g_framed.insert (this);
+	bool open = ImGui::Begin(name.c_str(), &active);
+	ImGui::PopStyleVar();
+	if(open) {
 		HandleHelpButton();
 		OnDraw();
+		// Esc closes the dialog that has the focus (not while typing)
+		if (ImGui::IsWindowFocused (ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput &&
+			ImGui::IsKeyPressed (ImGuiKey_Escape, false))
+			active = false;
+		ui::ScrollFade();
 	}
 	ImGui::End();
 	if (!active) OnClose();
 }
 
+bool DialogManager::DialogFocused () const
+{
+	ImGuiContext *ctx = ImGui::GetCurrentContext ();
+	if (!ctx || !ctx->NavWindow) return false;
+	const ImGuiWindow *root = ctx->NavWindow->RootWindow;
+	for (ImGuiDialog *d : DlgImGuiList)
+		if (d->IsActive () && root && d->Name () == root->Name) return true;
+	return false;
+}
+
 void ImGuiDialog::Activate() {
 	active = true;
 	ImGui::SetWindowFocus(name.c_str());
+	g_focusPending.insert (name);
+	g_opened.erase (std::remove (g_opened.begin(), g_opened.end(), this), g_opened.end());
+	g_opened.push_back (this);
+}
+
+void ImGuiDialog::Deactivate() {
+	if (!active) return;
+	active = false;
+	OnClose();
+}
+
+bool DialogManager::CloseLastOpened ()
+{
+	// (the last one opened that is still open and still a dialog of the manager)
+	while (!g_opened.empty ()) {
+		ImGuiDialog *d = g_opened.back ();
+		g_opened.pop_back ();
+		if (std::find (DlgImGuiList.begin(), DlgImGuiList.end(), d) != DlgImGuiList.end() && d->IsActive () && g_framed.count (d)) {
+			d->Deactivate ();
+			return true;
+		}
+	}
+	return false;
 }
 
 /* 
@@ -697,11 +827,14 @@ static const ImVec4 notifcolors[4] = {
 };
 
 static const char *notificons[4] = {
-	ICON_FA_CIRCLE_CHECK,         // Success
-	ICON_FA_TRIANGLE_EXCLAMATION, // Warning
-	ICON_FA_CIRCLE_EXCLAMATION,	  // Error
-	ICON_FA_CIRCLE_INFO			  // Info
+	ICON_LC_CIRCLE_CHECK,    // Success
+	ICON_LC_TRIANGLE_ALERT,  // Warning
+	ICON_LC_CIRCLE_X,        // Error
+	ICON_LC_INFO             // Info
 };
+
+// the severity's colour (UiTheme.h)
+static const ui::Colour notifcolour[4] = { ui::SUCCESS, ui::CAUTION, ui::WARNING, ui::ACCENT };
 
 static duration_t notifduration[4] = {
 	3.0s,  // Success
@@ -789,9 +922,16 @@ static void RenderNotifications()
 	{
 		notif.UpdateState(now, height, dt);
 
+		// a card at the bottom right: a strip and an icon in the severity's
+		// colour, the title, the message dimmed below it
+		float m = ui::Px(16);
 		ImGui::PushStyleVar(ImGuiStyleVar_Alpha, notif.color.w);
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 5.f);
-		ImGui::SetNextWindowPos(ImVec2(vp_size.x - NOTIFY_PADDING_X, vp_size.y - NOTIFY_PADDING_Y - notif.height), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, ui::Px(10));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui::Px(16), ui::Px(12)));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ui::Px(8), ui::Px(3)));
+		ImGui::PushStyleColor(ImGuiCol_WindowBg, ui::Col(ui::PANEL, 0.98f));
+		ImGui::SetNextWindowPos(ImVec2(vp_size.x - m, vp_size.y - m - notif.height), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+		ImGui::SetNextWindowSizeConstraints(ImVec2(ui::Px(300), 0), ImVec2(ui::Px(420), FLT_MAX));
 
 		// Generate new unique name for this notification
 		char window_name[32];
@@ -805,36 +945,43 @@ static void RenderNotifications()
 		// Prevent the notification from spawning outside the main window
 		ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
 		ImGui::Begin(window_name, NULL, wf);
+		ui::Colour sev = notifcolour[notif.type < 4 ? notif.type : OAPINOTIF_INFO];
+		{
+			ImGuiWindow *w = ImGui::GetCurrentWindow();
+			float r = ui::Px(10);
+			w->DrawList->AddRectFilled(w->Pos, ImVec2(w->Pos.x + ui::Px(4), w->Pos.y + w->Size.y), ui::Col32(sev), r, ImDrawFlags_RoundCornersLeft);
+		}
 
-		ImGui::PushTextWrapPos(vp_size.x / 2.0f);
+		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ui::Px(360));
 
-		ImGui::PushStyleColor(ImGuiCol_Text, notif.color);
+		ImGui::PushStyleColor(ImGuiCol_Text, ui::Col(sev));
 		ImGui::TextUnformatted(notif.icon);
 		ImGui::PopStyleColor();
 
-		ImGui::SameLine();
+		ImGui::SameLine(0, ui::Px(10));
+		ui::PushFont(ui::GetFonts().medium);
 		if(notif.occurrences > 1) {
-			ImGui::Text("%s (x%d)", notif.title.c_str(), notif.occurrences);
+			ImGui::Text("%s (\xC3\x97%d)", notif.title.c_str(), notif.occurrences);
 		} else {
 			ImGui::TextUnformatted(notif.title.c_str());
 		}
+		ui::PopFont();
 
 		if(notif.permanent)
 		{
-			ImGui::SameLine();
-			if (ImGui::SmallButton(ICON_FA_XMARK))
+			ImGui::SameLine(0, ui::Px(12));
+			if (ui::IconButton(ICON_LC_X, "Dismiss"))
 			{
 				// Change duration so that the notification will expire right now;
 				notif.duration = now - notif.creation - FADE_TIME;
 			}
 		}
 
-		// In case ANYTHING was rendered in the top, we want to add a small padding so the text (or icon) looks centered vertically
 		if (!notif.content.empty())
 		{
-			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5.0f); // Must be a better way to do this!!!!
-			ImGui::Separator();
+			ImGui::PushStyleColor(ImGuiCol_Text, ui::Col(ui::TEXT_DIM));
 			ImGui::TextUnformatted(notif.content.c_str()); // Render content text
+			ImGui::PopStyleColor();
 
 			// Allow copying error messages to the clipboard
 			if(notif.permanent) {
@@ -852,9 +999,10 @@ static void RenderNotifications()
 		}
 
 		ImGui::PopTextWrapPos();
-		ImGui::PopStyleVar(2);
+		ImGui::PopStyleColor();
+		ImGui::PopStyleVar(4);
 		// Save height for next notification
-		height += ImGui::GetWindowHeight() + NOTIFY_PADDING_MESSAGE_Y;
+		height += ImGui::GetWindowHeight() + ui::Px(NOTIFY_PADDING_MESSAGE_Y);
 
 		// End
 		ImGui::End();
@@ -964,7 +1112,9 @@ namespace ImGui {
 		float width = (strlen(label)+1) * g.FontSize;
 		float offset = titleBarRect.Max.x - width - titleBarRect.Min.x - g.Style.FramePadding.x;
 		offset -= xoffset;
-		ImGui::SetCursorPos( ImVec2( offset, 0.0f ) );
+		// (centred in the title bar, whatever its height)
+		float y = std::max(0.0f, (titleBarRect.GetHeight() - (g.FontSize + 2.0f * style.FramePadding.y)) * 0.5f);
+		ImGui::SetCursorPos( ImVec2( offset, y ) );
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);   // no border
 		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0,0,0,0));
 		ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0,0,0,0));    // invisible border color		bool ret = ImGui::Button( label );
@@ -1129,7 +1279,14 @@ namespace ImGui {
 				state.state = AnimatedHeaderState::Open;
 		}
 
+		// (a neutral bar, the label in the medium weight: the accent marks selections)
+		ImGui::PushStyleColor(ImGuiCol_Header, ui::Col(ui::RAISED, 0.55f));
+		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ui::Col(ui::RAISED_HOVER, 0.8f));
+		ImGui::PushStyleColor(ImGuiCol_HeaderActive, ui::Col(ui::RAISED_ACTIVE));
+		ui::PushFont(ui::GetFonts().medium, ImGui::GetStyle().FontSizeBase);
 		bool visible = ImGui::CollapsingHeader(label, flags);
+		ui::PopFont();
+		ImGui::PopStyleColor(3);
 
 		if(visible) {
 			switch(state.state) {

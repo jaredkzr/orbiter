@@ -1,0 +1,53 @@
+# [r19] task 6.6: a stack stands upright in the hangar wherever it is shown. The Shuttle-like stack (Kit.BakeCalib's
+# baked TestVessels/CalibShuttleStack under its own class, Stack66; its members Stack66/ET, Stack66/SRB) opened in the
+# hangar on the Ground apron, then moved to the Pad and to Orbit. On the Ground and on the Pad its long axis is within
+# 2 deg of the local vertical, and settled it neither sinks nor moves (under 0.05 m in 2 s; on the Ground a drop test
+# lands it on its tail, upright where it stood, and says it settled); everywhere the marks the
+# hangar draws (the Build view's node markers, the gizmo, the Systems marks: one frame) sit on the parts drawn - each
+# part's mesh where the marks put that part (under 1 cm). Before: on the Ground it fell over onto the orbiter (79 deg)
+# and sank 4 m, the orbiter and its markers under the apron.
+timeout 120
+waitfor @hangar.save
+wait 100
+lua v = vessel.get_focusinterface ()
+lua function tilt () local u = v:horizonrot ({ x = 0, y = 0, z = 1 }); return math.deg (math.acos (math.max (-1, math.min (1, u.y)))) end
+lua check ("ground: the stack's preview, every part drawn", v:get_classname () == "Stack66" and v:get_meshcount () == 24, string.format ("%s, %d meshes", v:get_classname (), v:get_meshcount ()))
+lua check ("ground: upright", tilt () < 2, string.format ("its axis %.2f deg off the vertical", tilt ()))
+lua alt0 = v:get_altitude (); oapi.write_log (string.format ("Stack66: ground: %.3f m, %.3f deg off the vertical", alt0, tilt ()))
+wait 100
+lua check ("ground: settled, it stays (2 s)", math.abs (v:get_altitude () - alt0) < 0.05 and tilt () < 2, string.format ("%.3f m moved, %.2f deg", v:get_altitude () - alt0, tilt ()))
+lua local d = creator.mark_offset (); check ("ground: the marks on the parts", d ~= nil and d >= 0 and d < 0.01, string.format ("%s m", tostring (d)))
+click @hangar.rail.Build
+wait 30
+lua local d = creator.mark_offset (); check ("ground, Build: the marks on the parts", d ~= nil and d >= 0 and d < 0.01, string.format ("%s m", tostring (d)))
+# the drop test on the Ground: let go 1 m up, it lands on its tail and settles upright where it stood; the verdict says so
+# (it judged a ship pitched over 45 deg "tipped over": a rocket on its tail is pitched 90)
+click @hangar.drop
+wait 5
+lua check ("ground: dropping", v:get_flightstatus () % 2 == 0, "still landed")
+wait 300
+lua local s = creator.status (); check ("ground: the drop test settles upright", tilt () < 2 and s:find ("Settled", 1, true) == 1, string.format ("%.2f deg; %s", tilt (), s))
+lua check ("ground: where it stood", math.abs (v:get_altitude () - alt0) < 0.05, string.format ("%.3f m", v:get_altitude () - alt0))
+
+# on the pad, on the launch stand
+click "@ui:Pad"
+waitfor @hangar.save
+wait 100
+lua v = vessel.get_focusinterface ()
+lua function tilt () local u = v:horizonrot ({ x = 0, y = 0, z = 1 }); return math.deg (math.acos (math.max (-1, math.min (1, u.y)))) end
+lua check ("pad: upright", tilt () < 2, string.format ("its axis %.2f deg off the vertical", tilt ()))
+lua alt0 = v:get_altitude (); oapi.write_log (string.format ("Stack66: pad: %.3f m, %.3f deg off the vertical", alt0, tilt ()))
+wait 100
+lua check ("pad: settled, it stays (2 s)", math.abs (v:get_altitude () - alt0) < 0.05 and tilt () < 2, string.format ("%.3f m moved, %.2f deg", v:get_altitude () - alt0, tilt ()))
+lua local d = creator.mark_offset (); check ("pad: the marks on the parts", d ~= nil and d >= 0 and d < 0.01, string.format ("%s m", tostring (d)))
+
+# in orbit (nothing to stand on): the marks on the parts
+click "@ui:Orbit"
+waitfor @hangar.save
+wait 60
+lua local d = creator.mark_offset (); check ("orbit: the marks on the parts", d ~= nil and d >= 0 and d < 0.01, string.format ("%s m", tostring (d)))
+# (back on the Ground: the ship's next visit opens there)
+click "@ui:Ground"
+waitfor @hangar.save
+wait 20
+exit

@@ -1,0 +1,144 @@
+{
+  "format": 1,
+  "class": "HSTDef",
+  "meta": {
+    "title": "Hubble Space Telescope (definition)",
+    "description": "HST.lua ported to a vessel definition and logic.lua. Ctrl+1: hi-gain antennas, Ctrl+2: telescope hatch, Ctrl+3: solar arrays."
+  },
+  "size": 7.52,
+  "parts": [
+    {
+      "id": "core",
+      "mesh": "HST_STS-109",
+      "mass": 10886.0,
+      "inertia": [15.04, 15.04, 7.52]
+    }
+  ],
+  "animations": [
+    {
+      "id": "antenna",
+      "initial": 0.0196,
+      "components": [
+        {
+          "id": "antenna1",
+          "part": "core",
+          "groups": [1, 3],
+          "type": "rotate",
+          "ref": [-0.002579, 1.99367, 0.238158],
+          "axis": [-1.0, 0.0, 0.0],
+          "angle": 91.8,
+          "range": [0.0, 0.5]
+        },
+        {
+          "id": "antenna2",
+          "part": "core",
+          "groups": [0, 2],
+          "type": "rotate",
+          "ref": [0.00274, -2.013091, 0.238118],
+          "axis": [1.0, 0.0, 0.0],
+          "angle": 91.8
+        }
+      ]
+    },
+    {
+      "id": "hatch",
+      "components": [
+        {
+          "part": "core",
+          "groups": [86],
+          "type": "rotate",
+          "ref": [0.089688, 1.456229, 7.526453],
+          "axis": [-1.0, 0.0, 0.0],
+          "angle": 113.0
+        }
+      ]
+    },
+    {
+      "id": "array",
+      "initial": 1.0,
+      "components": [
+        {
+          "part": "core",
+          "groups": [87, 88, 89, 90, 103],
+          "type": "rotate",
+          "ref": [-1.9, 0.053583, 1.429349],
+          "axis": [0.0, -1.0, 0.0],
+          "angle": 90.0,
+          "range": [0.0, 0.4]
+        },
+        {
+          "part": "core",
+          "groups": [87, 88, 89, 90, 103],
+          "type": "rotate",
+          "ref": [0.0, 0.053583, 1.429349],
+          "axis": [-1.0, 0.0, 0.0],
+          "angle": 90.0,
+          "range": [0.4, 0.6]
+        },
+        {
+          "part": "core",
+          "groups": [87, 88, 89, 90],
+          "type": "scale",
+          "ref": [0.0, 0.053583, 1.429349],
+          "scale": [1.0, 1.0, 4.0],
+          "range": [0.6, 1.0]
+        },
+        {
+          "part": "core",
+          "groups": [92, 93, 94, 95, 102],
+          "type": "rotate",
+          "ref": [1.9, 0.053583, 1.429349],
+          "axis": [0.0, 1.0, 0.0],
+          "angle": 90.0,
+          "range": [0.0, 0.4]
+        },
+        {
+          "part": "core",
+          "groups": [92, 93, 94, 95, 102],
+          "type": "rotate",
+          "ref": [0.0, 0.053583, 1.429349],
+          "axis": [-1.0, 0.0, 0.0],
+          "angle": 90.0,
+          "range": [0.4, 0.6]
+        },
+        {
+          "part": "core",
+          "groups": [92, 93, 94, 95],
+          "type": "scale",
+          "ref": [0.0, 0.053583, 1.429349],
+          "scale": [1.0, 1.0, 4.0],
+          "range": [0.6, 1.0]
+        }
+      ]
+    }
+  ],
+  "states": [
+    {
+      "id": "ant_status",
+      "type": "int"
+    },
+    {
+      "id": "ant_proc"
+    },
+    {
+      "id": "hatch_status",
+      "type": "int"
+    },
+    {
+      "id": "hatch_proc"
+    },
+    {
+      "id": "array_status",
+      "type": "int",
+      "initial": 1.0
+    },
+    {
+      "id": "array_proc",
+      "initial": 1.0
+    }
+  ],
+  "logic": {
+    "script": "logic.lua",
+    "hooks": ["postcreation", "poststep", "consumebufferedkey", "loadstate"]
+  }
+}

@@ -1,0 +1,39 @@
+BEGIN_HYPERDESC
+<h1>Real balance: two spaceplanes glide unflown</h1>
+Two ships built from shapes and kit parts (Tests/Shapes, "From the parts"
+aerodynamics): the wing aft (a 15 % margin) and the wing forward (unstable).
+Their pitch margin is measured in flight and compared with the editor's
+balance check; then both glide with nobody at the controls: the aft-wing ship
+keeps its nose into the wind, the forward-wing one tumbles.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/ShapeGlideTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship GA
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET GA
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+GA:GlideAft
+  STATUS Landed Earth
+  POS -70.0000 28.0000
+  HEADING 90.00
+END
+GF:GlideFwd
+  STATUS Landed Earth
+  POS -69.9500 28.0000
+  HEADING 90.00
+END
+END_SHIPS

@@ -1,0 +1,47 @@
+BEGIN_HYPERDESC
+<h1>A vessel definition's logic script</h1>
+VL1, a VlogicTest (Tests/VesselLogic: a ShuttlePB definition with a
+logic.lua), in low Earth orbit, with STATE lines and a line of the script's
+own. Its script records what it sees (counts in its declared state, words
+in its own VLOG lines): its hooks (setclasscaps, postcreation, pre- and
+post-step, navprocess, drawhud, keys, savestate, loadstate, destroy), its
+Lua action, its ids, its channels, the restricted environment and its
+limits (or full access: Scenario.VesselLogicFullTest).
+Script/Tests/VesselLogicTest reads the state back from saved scenarios and
+checks what the script did to the vessel; it also makes and deletes a second
+one, checks the Lua airfoil, and writes the scenario that
+Scenario.VesselLogicLoadTest loads.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/VesselLogicTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship VL1
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET VL1
+  MODE Cockpit
+  FOV 50.00
+END_CAMERA
+
+BEGIN_HUD
+  TYPE Orbit
+END_HUD
+
+BEGIN_SHIPS
+VL1:VlogicTest
+  STATUS Orbiting Earth
+  RPOS 6778000 0 0
+  RVEL 0 0 7668.6
+  AROT 0 0 0
+  STATE ratio 0.3
+  STATE keys notanumber
+  STATE nosuch 5
+  VLOG custom loaded
+END
+END_SHIPS

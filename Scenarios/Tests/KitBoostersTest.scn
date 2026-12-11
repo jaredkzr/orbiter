@@ -1,0 +1,40 @@
+BEGIN_DESC
+A kit rocket with four radial boosters keeps its drag after each jettison, and its throttle keys relight the core engine after staging
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>Radial boosters: drag and throttle after staging</h1>
+[impl13] KitBoosters (Tests/Kit/KitBoosters: the acceptance playtest's
+rocket, one ship): a crew pod on a core of three hydrogen tanks and a
+vacuum engine, with four solid boosters on side decouplers. Set going at
+25 km, the test's pilot opens the throttle with the keys, cuts it, drops
+the boosters (Space): the ship still has its drag, and the throttle keys
+bring the core engine back to full. Space then drops the core: the pod
+has its drag.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/KitBoostersTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship B
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET B
+  MODE Extern
+  POS 5 20 -90
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+B:KitBoosters
+  STATUS Landed Earth
+  POS -80.6000 28.5000
+  HEADING 90.00
+END
+END_SHIPS

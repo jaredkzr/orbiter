@@ -1,0 +1,149 @@
+{
+  "type": "retro_port",
+  "title": "Retro port",
+  "category": "Engines",
+  "class": "medium",
+  "surface": "attach",
+  "looks": { "fusion": "Fusion (fictional)", "hydrogen": "Hydrogen" },
+  "makes": {
+    "thruster": { "group": "retro" },
+    "animation": {
+      "id": "doors",
+      "initial": 0,
+      "start": 0,
+      "duration": 3,
+      "sound": "gear"
+    },
+    "action": {
+      "id": "retro_doors",
+      "label": "Retro doors",
+      "key": "O",
+      "do": { "toggle": "doors" },
+      "once": true
+    }
+  },
+  "version": 1,
+  "refs": [
+    { "title": "A shuttle orbiter's forward reaction control module being installed: thruster ports flush in the nose's side", "url": "https://images.nasa.gov/details/KSC-2009-6720" },
+    { "title": "The forward reaction control module on its handling fixture: the ports' spacing and their bulkhead", "url": "https://images.nasa.gov/details/KSC-2009-6716" },
+    { "title": "An orbiter's external tank door open: its hinge arms, the bare structure inside, the seal", "url": "https://images.nasa.gov/details/KSC-2010-1070" },
+    { "title": "An orbiter's side seen in orbit: flush doors and panels on a smooth skin", "url": "https://images.nasa.gov/details/iss016e005885" },
+    { "title": "An orbital maneuvering pod opened up in the processing facility: engine bay structure", "url": "https://images.nasa.gov/details/KSC-2012-3416" },
+    { "title": "A reaction control thruster in the laboratory: coated chamber and nozzle, bolted flange", "url": "https://images.nasa.gov/details/GRC-2005-C-01164" },
+    { "title": "A Hall thruster on its mount: magnet poles about the exit, harness", "url": "https://images.nasa.gov/details/GRC-2017-C-01056" }
+  ],
+  "sizes": [
+    {
+      "id": "m",
+      "title": "Standard",
+      "mesh": { "fusion": "Kit/Stock/retro_port_m_f", "hydrogen": "Kit/Stock/retro_port_m_h" },
+      "picture": { "fusion": "retro_port_m_f.jpg", "hydrogen": "retro_port_m_h.jpg" },
+      "nodes": [
+        {
+          "id": "mount",
+          "kind": "mount",
+          "pos": [0, 0, 0],
+          "dir": [0, -1, 0],
+          "up": [0, 0, 1],
+          "size": 0.6
+        }
+      ],
+      "thrusters": [
+        {
+          "id": "retro",
+          "pos": [0, 0.08, 0.208],
+          "dir": [0, 0, -1],
+          "group": "retro",
+          "radius": 0.06
+        }
+      ],
+      "animations": [
+        {
+          "id": "doors",
+          "components": [
+            {
+              "id": "visor",
+              "groups": ["visor"],
+              "range": [0, 1],
+              "type": "rotate",
+              "ref": [0, 0.156, 0.2],
+              "axis": [1, 0, 0],
+              "angle": -75
+            }
+          ]
+        }
+      ],
+      "hulls": [
+        [[0, -0.01, -0.5], [0.3804, -0.03, -0.0163], [0.3804, 0, -0.0163], [0.1902, 0.0988, -0.0163], [0.1456, 0.12, -0.0163], [0.0985, 0.1371, -0.0163], [0.0497, 0.1483, -0.0163], [0, 0.1522, -0.0163], [-0.0497, 0.1483, -0.0163], [-0.0985, 0.1371, -0.0163], [-0.1456, 0.12, -0.0163], [-0.1902, 0.0988, -0.0163], [-0.3804, 0, -0.0163], [-0.3804, -0.03, -0.0163], [0.3236, -0.03, -0.2114], [0.3236, 0, -0.2114], [0.1618, 0.0841, -0.2114], [0.1238, 0.1021, -0.2114], [0.0838, 0.1167, -0.2114], [0.0422, 0.1261, -0.2114], [0, 0.1294, -0.2114], [-0.0422, 0.1261, -0.2114], [-0.0838, 0.1167, -0.2114], [-0.1238, 0.1021, -0.2114], [-0.1618, 0.0841, -0.2114], [-0.3236, 0, -0.2114], [-0.3236, -0.03, -0.2114], [0.2351, -0.03, -0.3663], [0.2351, 0, -0.3663], [0.1176, 0.0611, -0.3663], [0.09, 0.0742, -0.3663], [0.0609, 0.0848, -0.3663], [0.0307, 0.0917, -0.3663], [0, 0.094, -0.3663], [-0.0307, 0.0917, -0.3663], [-0.0609, 0.0848, -0.3663], [-0.09, 0.0742, -0.3663], [-0.1176, 0.0611, -0.3663], [-0.2351, 0, -0.3663], [-0.2351, -0.03, -0.3663], [0.1236, -0.03, -0.4657], [0.1236, 0, -0.4657], [0.0618, 0.0321, -0.4657], [0.0473, 0.039, -0.4657], [0.032, 0.0446, -0.4657], [0.0161, 0.0482, -0.4657], [0, 0.0494, -0.4657], [-0.0161, 0.0482, -0.4657], [-0.032, 0.0446, -0.4657], [-0.0473, 0.039, -0.4657], [-0.0618, 0.0321, -0.4657], [-0.1236, 0, -0.4657], [-0.1236, -0.03, -0.4657], [0.4048, -0.03, 0.208], [0.4048, 0, 0.208], [0.2024, 0.1052, 0.208], [0.1549, 0.1277, 0.208], [0.1048, 0.1459, 0.208], [0.0528, 0.1578, 0.208], [0, 0.1619, 0.208], [-0.0528, 0.1578, 0.208], [-0.1048, 0.1459, 0.208], [-0.1549, 0.1277, 0.208], [-0.2024, 0.1052, 0.208], [-0.4048, 0, 0.208], [-0.4048, -0.03, 0.208]]
+      ],
+      "tris": { "fusion": 2690, "hydrogen": 3418 },
+      "groups": ["housing", "nozzle", "visor"],
+      "sheet": "flush",
+      "thrust": 42500,
+      "family": { "fusion": "fusion", "hydrogen": "hydrogen" },
+      "mass": { "fusion": 185, "hydrogen": 85 },
+      "massRule": { "fusion": "engine: thrust / (25 x g0) = 173 kg; fairing and bulkhead: 0.12 kg per kN = 5 kg; doors and hinges 6 kg", "hydrogen": "engine: thrust / (60 x g0) = 72 kg; fairing and bulkhead: 0.12 kg per kN = 5 kg; doors and hinges 6 kg" },
+      "cg": [0, 0.07, -0.05],
+      "inertia": "auto",
+      "drag": { "cw": 0.1, "area": 0.09 },
+      "structure": { "loadFactor": 8 },
+      "perLook": ["mesh", "picture", "tris", "family", "mass", "massRule"]
+    },
+    {
+      "id": "s",
+      "title": "Small",
+      "mesh": { "fusion": "Kit/Stock/retro_port_s_f", "hydrogen": "Kit/Stock/retro_port_s_h" },
+      "picture": { "fusion": "retro_port_s_f.jpg", "hydrogen": "retro_port_s_h.jpg" },
+      "nodes": [
+        {
+          "id": "mount",
+          "kind": "mount",
+          "pos": [0, 0, 0],
+          "dir": [0, -1, 0],
+          "up": [0, 0, 1],
+          "size": 0.35
+        }
+      ],
+      "thrusters": [
+        {
+          "id": "retro",
+          "pos": [0, 0.0464, 0.12064],
+          "dir": [0, 0, -1],
+          "group": "retro",
+          "radius": 0.0348
+        }
+      ],
+      "animations": [
+        {
+          "id": "doors",
+          "components": [
+            {
+              "id": "visor",
+              "groups": ["visor"],
+              "range": [0, 1],
+              "type": "rotate",
+              "ref": [0, 0.09048, 0.116],
+              "axis": [1, 0, 0],
+              "angle": -75
+            }
+          ]
+        }
+      ],
+      "hulls": [
+        [[0, -0.0058, -0.29], [0.2206, -0.0174, -0.0095], [0.2206, 0, -0.0095], [0.1103, 0.0573, -0.0095], [0.0844, 0.0696, -0.0095], [0.0571, 0.0795, -0.0095], [0.0288, 0.086, -0.0095], [0, 0.0883, -0.0095], [-0.0288, 0.086, -0.0095], [-0.0571, 0.0795, -0.0095], [-0.0844, 0.0696, -0.0095], [-0.1103, 0.0573, -0.0095], [-0.2206, 0, -0.0095], [-0.2206, -0.0174, -0.0095], [0.1877, -0.0174, -0.1226], [0.1877, 0, -0.1226], [0.0938, 0.0488, -0.1226], [0.0718, 0.0592, -0.1226], [0.0486, 0.0677, -0.1226], [0.0245, 0.0732, -0.1226], [0, 0.0751, -0.1226], [-0.0245, 0.0732, -0.1226], [-0.0486, 0.0677, -0.1226], [-0.0718, 0.0592, -0.1226], [-0.0938, 0.0488, -0.1226], [-0.1877, 0, -0.1226], [-0.1877, -0.0174, -0.1226], [0.1364, -0.0174, -0.2125], [0.1364, 0, -0.2125], [0.0682, 0.0354, -0.2125], [0.0522, 0.043, -0.2125], [0.0353, 0.0492, -0.2125], [0.0178, 0.0532, -0.2125], [0, 0.0545, -0.2125], [-0.0178, 0.0532, -0.2125], [-0.0353, 0.0492, -0.2125], [-0.0522, 0.043, -0.2125], [-0.0682, 0.0354, -0.2125], [-0.1364, 0, -0.2125], [-0.1364, -0.0174, -0.2125], [0.0717, -0.0174, -0.2701], [0.0717, 0, -0.2701], [0.0358, 0.0186, -0.2701], [0.0274, 0.0226, -0.2701], [0.0186, 0.0258, -0.2701], [0.0094, 0.0279, -0.2701], [0, 0.0287, -0.2701], [-0.0094, 0.0279, -0.2701], [-0.0186, 0.0258, -0.2701], [-0.0274, 0.0226, -0.2701], [-0.0358, 0.0186, -0.2701], [-0.0717, 0, -0.2701], [-0.0717, -0.0174, -0.2701], [0.2348, -0.0174, 0.1206], [0.2348, 0, 0.1206], [0.1174, 0.061, 0.1206], [0.0898, 0.0741, 0.1206], [0.0608, 0.0846, 0.1206], [0.0306, 0.0915, 0.1206], [0, 0.0939, 0.1206], [-0.0306, 0.0915, 0.1206], [-0.0608, 0.0846, 0.1206], [-0.0898, 0.0741, 0.1206], [-0.1174, 0.061, 0.1206], [-0.2348, 0, 0.1206], [-0.2348, -0.0174, 0.1206]]
+      ],
+      "tris": { "fusion": 2690, "hydrogen": 3418 },
+      "groups": ["housing", "nozzle", "visor"],
+      "sheet": "flush",
+      "thrust": 13750,
+      "family": { "fusion": "fusion", "hydrogen": "hydrogen" },
+      "mass": { "fusion": 60, "hydrogen": 25 },
+      "massRule": { "fusion": "engine: thrust / (25 x g0) = 56 kg; fairing and bulkhead: 0.12 kg per kN = 2 kg; doors and hinges 2 kg", "hydrogen": "engine: thrust / (60 x g0) = 23 kg; fairing and bulkhead: 0.12 kg per kN = 2 kg; doors and hinges 2 kg" },
+      "cg": [0, 0.0406, -0.029],
+      "inertia": "auto",
+      "drag": { "cw": 0.1, "area": 0.0303 },
+      "structure": { "loadFactor": 8 },
+      "perLook": ["mesh", "picture", "tris", "family", "mass", "massRule"]
+    }
+  ]
+}

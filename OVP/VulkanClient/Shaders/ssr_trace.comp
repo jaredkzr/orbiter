@@ -1,0 +1,9 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// Screen-space reflections, tracing (screen space only)
+
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+#include "ssr_trace.glsl"

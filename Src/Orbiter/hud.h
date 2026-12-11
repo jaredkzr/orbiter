@@ -26,6 +26,8 @@ public:
 	void RenderCustom (MESHHANDLE hMesh, SURFHANDLE *hTex);
 	virtual void Resize (bool isVC);
 	static HUD *Create (std::ifstream &ifs, const Pane *_pane, oapi::GraphicsClient *gc);
+	static void ForgetSession (); // [accfixE] (as Instrument::ForgetSession: the HUDs' saved ship and reference)
+	static void SavedShips (std::vector<const Vessel*> &v); // [accfixE] (as Instrument::SavedShips)
 	void Write (std::ostream &ofs) const;
 	virtual void SelectReference () {}
 	virtual void ProcessMessage (int msg, void *data) {}
@@ -54,7 +56,15 @@ protected:
 
 	void AddMesh_Billboard (int &ivtx, int &iidx, double x0, double y0, double dx, double dy, int texx, int texy, int texw, int texh);
 	void AddMesh_CenterMarker (int &ivtx, int &iidx);
-	bool AddMesh_Marker (int &ivtx, int &iidx, const Vector &dir, int markerid, double *xcnt=0, double *ycnt=0);
+	bool AddMesh_Marker (int &ivtx, int &iidx, const Vector &dir, int markerid, double *xcnt=0, double *ycnt=0, double scale=1.0);
+
+	// the direction an object is seen in from the focus vessel: light-time
+	// (oapiGetObservedPos), aberrated in the relativistic view (the vessel
+	// at REL_VIEW_BETA of c or faster); unit vector, global frame
+	static Vector SeenDir (const Body *obj, const Body *self);
+	// whether directions a (seen) and b (where it is) are far enough apart
+	// on the HUD for a ghost marker at b
+	bool GhostApart (const Vector &a, const Vector &b) const;
 	void AddMesh_DirectionMarker (int &ivtx, int &iidx, const Vector &dir, bool prograde=false, double *xcnt=0, double *ycnt=0);
 	void AddMesh_Readout (int &ivtx, int &iidx, int side, const char *str, int label=0);
 
@@ -126,6 +136,9 @@ public:
 
 class HUD_Orbit: public HUD {
 public:
+	// [accfixE] the session is over: its ship and bodies are gone (the next session's may sit at the same addresses)
+	static void ForgetSession () { saveprm.vessel = 0; saveprm.ref = 0; }
+	static const Vessel *SavedShip () { return saveprm.vessel; } // [accfixE] (the ship its saved state names: creator.mfd_saved_gone)
 	HUD_Orbit (const Pane *_pane);
 	~HUD_Orbit ();
 	int Mode() const { return HUD_ORBIT; }
@@ -183,6 +196,9 @@ private:
 
 class HUD_Docking: public HUD {
 public:
+	// [accfixE] the session is over: its ship and bodies are gone (the next session's may sit at the same addresses)
+	static void ForgetSession () { saveprm.vessel = 0; saveprm.lref = 0; }
+	static const Vessel *SavedShip () { return saveprm.vessel; } // [accfixE] (the ship its saved state names: creator.mfd_saved_gone)
 	HUD_Docking (const Pane *_pane);
 	~HUD_Docking ();
 	int Mode() const { return HUD_DOCKING; }

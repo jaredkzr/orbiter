@@ -1,0 +1,50 @@
+# [4.3 fix1] a fairing in the panes: a new ship from parts, a tank, a fairing on its free ring, shaped: its tip dragged
+# in Side - the nose's length changes; undo.
+timeout 90
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Kinds19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+waitfor @build.tab.parts
+wait 60
+click @build.cat.Tanks
+wait 5
+click @build.tile.Stock/tank
+wait 10
+click @build.drop
+wait 60
+click @build.cat.Shapes
+wait 5
+click @build.tile.Shapes/fairing
+wait 10
+click @build.drop
+wait 90
+lua check ("a fairing on the tank", creator.part_param ("fairing", "/nose") ~= nil, "no part fairing")
+click @build.tab.assembly
+wait 5
+click @build.tree.fairing
+wait 10
+key E
+wait 60
+lua n0 = creator.part_param ("fairing", "/nose"); c0 = creator.part_param ("fairing", "/cylinder")
+drag @shape.grip.side.nose @shape.grip.side.nose+-40,0 30
+wait 90
+lua local n1 = creator.part_param ("fairing", "/nose"); check ("its tip dragged in Side: the nose", math.abs (n1 - n0) > 0.05 and creator.part_param ("fairing", "/cylinder") == c0, string.format ("nose %.2f m, was %.2f m", n1, n0))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua check ("undo: the nose back", math.abs (creator.part_param ("fairing", "/nose") - n0) < 1e-6, "not back")
+key Escape
+wait 10
+exit

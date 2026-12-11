@@ -1,0 +1,20 @@
+# [impl17] Autosave, part 1 of 3 (AutosaveTest.cmake): an edit in the hangar (Checks' Fix it writes
+# the boosters' step) is in the draft beside the ship at once, the saved file untouched; then the
+# game is killed (SIGKILL: no clean-up of any kind), as a crash would stop it.
+timeout 90
+waitfor @hangar.rail.Stages
+wait 60
+lua function slurp (p) local f = io.open (p, "r"); if not f then return nil end local t = f:read ("*a"); f:close (); return t end
+lua function steps (t) local ids = { n = 0 }; if not t then return ids end local k = t:find ('"sequence"', 1, true); if not k then return ids end for id in t:sub (k):gmatch ('"id": "([^"]+)"') do ids.n = ids.n + 1; ids[ids.n] = id end return ids end
+lua check ("no draft at first", slurp ("TestVessels/Kestrel/draft.def") == nil, "a draft before any edit")
+click @hangar.checks
+waitfor @hangar.fix.write-steps
+wait 5
+click @hangar.fix.write-steps
+wait 30
+lua local d = steps (slurp ("TestVessels/Kestrel/draft.def")); check ("the draft has the edit", d.n == 4, string.format ("%d steps in the draft", d.n))
+lua local f = steps (slurp ("TestVessels/Kestrel/vessel.def")); check ("the file has not", f.n == 3, string.format ("%d steps in the file", f.n))
+lua local s = slurp ("/proc/self/stat"); local pid = s and s:match ("^(%d+)"); check ("pid", pid ~= nil, "no /proc/self/stat"); if pid then os.execute ("kill -KILL " .. pid) end
+wait 200
+lua check ("killed", false, "still running after kill -KILL")
+exit

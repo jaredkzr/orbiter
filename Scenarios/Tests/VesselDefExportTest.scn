@@ -1,0 +1,39 @@
+BEGIN_HYPERDESC
+<h1>Vessel definitions exported</h1>
+Every stock vessel class is created in turn, 2 km above the Cape, and its
+definition written with vessel:export_def (Doc/VesselDef.md): the export
+must succeed, give a definition the validator accepts, and list what it
+could not capture. The files go to Testing/vdef-export in the build tree
+(or $VDEF_EXPORT_DIR), with a report of what was not captured. Then a
+vessel is made from each exported definition (TestVessels/&lt;class&gt;_rt in the
+build tree): it must have the same thrusters, airfoils, tanks, docks, attachments,
+lights, control surfaces, drag elements, touchdown points, meshes, flames,
+streams, mass, size and inertia.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/VesselDefExportTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship PB
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET PB
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+PB:ShuttlePB
+  STATUS Landed Earth
+  POS -80.6758 28.5978
+  HEADING 330.00
+  PRPLEVEL 0:1.000
+END
+END_SHIPS

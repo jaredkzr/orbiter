@@ -2,10 +2,20 @@
 // Licensed under the MIT License
 
 #include "elevmgr.h"
+#include "ProcTerrain.h"
+#include "PolarElevation.h"
+#include <algorithm>
+#include <cmath>
 #include "Celbody.h"
 #include "Planet.h"
 #include "Orbiter.h"
+#include "TerrainDetail.h"
 #include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <tuple>
+#include <vector>
 
 using std::min;
 using std::max;
@@ -17,6 +27,24 @@ static int MAXLVL_LIMIT = SURF_MAX_PATCHLEVEL2 - 7;
 extern Orbiter *g_pOrbiter;
 extern TimeData td;
 extern char DBG_MSG[256];
+
+namespace {
+	// Tiles as loaded (with their modifications; before the graphics
+	// client's filter), shared by the managers of a body. Each manager has a
+	// tile cache of its own: those made per thread (cities' ground, a
+	// client's mesh workers) each read and inflated the same tiles, a cold
+	// one 30 ms a block of ground. (Those not there too: the levels tried
+	// below the data.)
+	struct SharedTile { std::shared_ptr<const std::vector<INT16>> data; uint64_t used = 0; };
+	typedef std::tuple<const CelestialBody*, int, int, int> SharedKey;
+	struct SharedTiles {
+		std::mutex m;
+		std::map<SharedKey, SharedTile> tiles;
+		uint64_t clock = 0;
+	};
+	SharedTiles &Shared () { static SharedTiles *s = new SharedTiles; return *s; } // (not destroyed: managers may outlive statics)
+	const size_t SHARED_MAX = 256; // (34 MB)
+}
 
 #pragma pack(push,1)
 
@@ -35,9 +63,51 @@ struct ELEVFILEHEADER { // file header for patch elevation data file
 
 #pragma pack(pop)
 
+namespace {
+	// The surface vessels touch: the terrain detail down to wavelengths of
+	// about wheel and footpad size (the meshes show the pebbles and smallest
+	// craters below it; a wheel rolls over them, a single contact point per
+	// wheel would feel each one as a step)
+	constexpr double PHYSICS_LMIN = 0.3;
+
+	// Elevation tiles may mark nodes without data with -32768 (Vesta: its
+	// unmapped north): filled from their neighbours, pass by pass (the
+	// average of the known ones, rounded), the same in graphics clients
+	// (PlanetSurface: DecodeElv)
+	void FillElevationGaps (INT16 *e, int n)
+	{
+		const INT16 NODATA = -32768;
+		bool any = false;
+		for (int i = 0; i < n * n && !any; i++) any = e[i] == NODATA;
+		if (!any) return;
+		std::vector<INT16> next (e, e + n * n);
+		for (int pass = 0; pass < 2 * n; pass++) {
+			bool left = false, changed = false;
+			for (int y = 0; y < n; y++)
+				for (int x = 0; x < n; x++) {
+					int i = y * n + x;
+					if (e[i] != NODATA) continue;
+					long sum = 0;
+					int cnt = 0;
+					if (x > 0 && e[i - 1] != NODATA) sum += e[i - 1], cnt++;
+					if (x < n - 1 && e[i + 1] != NODATA) sum += e[i + 1], cnt++;
+					if (y > 0 && e[i - n] != NODATA) sum += e[i - n], cnt++;
+					if (y < n - 1 && e[i + n] != NODATA) sum += e[i + n], cnt++;
+					if (cnt) next[i] = (INT16)std::floor ((double)sum / cnt + 0.5), changed = true;
+					else left = true;
+				}
+			std::copy (next.begin(), next.end(), e);
+			if (!left || !changed) break;
+		}
+		for (int i = 0; i < n * n; i++) if (e[i] == NODATA) e[i] = 0;
+	}
+}
+
 ElevationManager::ElevationManager (const CelestialBody *_cbody)
 : cbody(_cbody)
 {
+	areaSets.push_back (std::make_unique<Areas> ()); // [basebuilder] (decks and dry land: none yet)
+	areas.store (areaSets.back ().get ());
 	mode = g_pOrbiter->Cfg()->CfgVisualPrm.ElevMode;
 	tilesource = g_pOrbiter->Cfg()->CfgPRenderPrm.TileLoadFlags;
 	maxlvl = MAXLVL_LIMIT;
@@ -64,6 +134,14 @@ ElevationManager::ElevationManager (const CelestialBody *_cbody)
 	auto x = std::filesystem::status(path);
 	bDirExists = std::filesystem::is_directory(x);
 
+	hasData = treeMgr[0] || bDirExists;
+	// (no data: the procedural relief, if any)
+	if (!hasData && cbody->Type() == OBJTP_PLANET) {
+		proc = ((const Planet*)cbody)->ProcSurface ();
+		if (proc && proc->Prm ().cls == ProcTerrain::GAS) proc = nullptr;
+		hasData = proc != nullptr;
+	}
+
 	sprintf(fname, "%s\\Elev_mod", cbody->Name());
 	g_pOrbiter->Cfg()->PTexPath(path, fname);
 	auto y = std::filesystem::status(path);
@@ -72,6 +150,12 @@ ElevationManager::ElevationManager (const CelestialBody *_cbody)
 
 ElevationManager::~ElevationManager ()
 {
+	{ // (the body's shared tiles: its pointer may be another body's next)
+		SharedTiles &sh = Shared ();
+		std::lock_guard<std::mutex> lock (sh.m);
+		for (auto it = sh.tiles.begin(); it != sh.tiles.end(); )
+			if (std::get<0> (it->first) == cbody) it = sh.tiles.erase (it); else ++it;
+	}
 	if (local_cache) delete local_cache;
 	for (int i = 0; i < 2; i++)
 		if (treeMgr[i])
@@ -97,13 +181,14 @@ bool ElevationManager::TileIdx (double lat, double lng, int lvl, int *ilat, int 
 	int nlat = 1 << lvl;
 	int nlng = 2 << lvl;
 
-	*ilat = (int)((Pi05-lat)/Pi * nlat);
-	*ilng = (int)((lng+Pi)/Pi2 * nlng);
+	*ilat = std::clamp ((int)((Pi05-lat)/Pi * nlat), 0, nlat-1); // (the poles and the date line: the last tile)
+	*ilng = std::clamp ((int)((lng+Pi)/Pi2 * nlng), 0, nlng-1);
 	return true;
 }
 
 bool ElevationManager::HasElevationTile(int lvl, int ilat, int ilng) const
 {
+	if (mode && proc) return lvl >= 4 && lvl <= proc->Prm ().maxLevel;
 	if (mode) {
 		if (tilesource & 0x0001 && bDirExists) {
 			char fname[256], path[256];
@@ -118,11 +203,52 @@ bool ElevationManager::HasElevationTile(int lvl, int ilat, int ilng) const
 	return false;
 }
 
+INT16 *ElevationManager::LoadSharedTile (int lvl, int ilat, int ilng) const
+{
+	const size_t ndat = (size_t)elev_stride * elev_stride;
+	SharedKey key (cbody, lvl, ilat, ilng);
+	SharedTiles &sh = Shared ();
+	{
+		std::lock_guard<std::mutex> lock (sh.m);
+		auto it = sh.tiles.find (key);
+		if (it != sh.tiles.end()) {
+			it->second.used = ++sh.clock;
+			if (!it->second.data) return nullptr;
+			INT16 *elev = new INT16[ndat];
+			memcpy (elev, it->second.data->data(), ndat * sizeof(INT16));
+			return elev;
+		}
+	}
+	// (read outside the lock: two threads at once at worst)
+	INT16 *elev = LoadElevationTile (lvl, ilat, ilng, elev_res);
+	if (elev) LoadElevationTile_mod (lvl, ilat, ilng, elev_res, elev); // load modifications
+	std::shared_ptr<const std::vector<INT16>> data;
+	if (elev) data = std::make_shared<const std::vector<INT16>> (elev, elev + ndat);
+	std::lock_guard<std::mutex> lock (sh.m);
+	if (sh.tiles.size() >= SHARED_MAX) { // (the least recently used)
+		auto old = sh.tiles.begin();
+		for (auto it = sh.tiles.begin(); it != sh.tiles.end(); ++it)
+			if (it->second.used < old->second.used) old = it;
+		sh.tiles.erase (old);
+	}
+	SharedTile &st = sh.tiles[key];
+	st.data = std::move (data);
+	st.used = ++sh.clock;
+	return elev;
+}
+
 INT16 *ElevationManager::LoadElevationTile (int lvl, int ilat, int ilng, double tgt_res) const
 {
 	INT16 *elev = 0;
 	INT16 ofs;
 
+	if (mode && proc) {
+		if (lvl < 4 || lvl > proc->Prm ().maxLevel) return nullptr;
+		elev = new INT16[elev_stride*elev_stride];
+		proc->Tile (lvl, ilat, ilng, 0, tgt_res, elev);
+		oapi::PolarElevationRows (elev, elev_stride, lvl, ilat);
+		return elev;
+	}
 	if (mode) {
 		int i;
 		const int ndat = elev_stride*elev_stride;
@@ -188,6 +314,7 @@ INT16 *ElevationManager::LoadElevationTile (int lvl, int ilat, int ilng, double 
 			}
 		}
 		if (elev) {
+			FillElevationGaps (elev, elev_stride);
 			if (scale != tgt_res) { // rescale the data
 				double rescale = scale/tgt_res;
 				for (i = 0; i < ndat; i++)
@@ -198,6 +325,7 @@ INT16 *ElevationManager::LoadElevationTile (int lvl, int ilat, int ilng, double 
 				for (i = 0; i < ndat; i++)
 					elev[i] += sofs;
 			}
+			oapi::PolarElevationRows (elev, elev_stride, lvl, ilat); // (towards the poles: rows resampled)
 		}
 	}
 	return elev;
@@ -320,9 +448,123 @@ bool ElevationManager::LoadElevationTile_mod (int lvl, int ilat, int ilng, doubl
 
 double ElevationManager::Elevation (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, int *reslvl) const
 {
-	double e = 0.0;
+	double e = Terrain (lat, lng, reqlvl, tilecache, normal, reslvl);
+	const Areas *ar = areas.load (std::memory_order_acquire);
+	if (!ar->decks.empty() && !dataOnly) {
+		double R = cbody->Size();
+		double slat = sin (lat), clat = cos (lat);
+		for (const Deck &d : ar->decks) {
+			if (d.elev <= e) continue;
+			// (great-circle distance to the deck's centre)
+			double c = slat * d.slat + clat * d.clat * cos (lng - d.lng);
+			if (c < d.cosr) continue;
+			e = d.elev;
+			if (normal) *normal = Vector (0, 1, 0);
+		}
+	}
+	return e;
+}
+
+ElevationManager::Areas *ElevationManager::Editable ()
+{
+	return staging ? staging.get () : const_cast<Areas*> (areas.load (std::memory_order_relaxed));
+}
+
+void ElevationManager::AddDeck (double lat, double lng, double radius, double elev, const void *owner)
+{
+	Deck d;
+	d.lng = lng, d.slat = sin (lat), d.clat = cos (lat);
+	d.cosr = cos (radius / cbody->Size());
+	d.elev = elev;
+	d.owner = owner;
+	Editable ()->decks.push_back (d);
+}
+
+void ElevationManager::AddDryLand (double lat, double lng, double radius, const void *owner)
+{
+	Deck d;
+	d.lng = lng, d.slat = sin (lat), d.clat = cos (lat);
+	d.cosr = cos (radius / cbody->Size());
+	d.elev = 0.0;
+	d.owner = owner;
+	Editable ()->dry.push_back (d);
+}
+
+void ElevationManager::RemoveOwner (const void *owner)
+{
+	Areas *a = Editable ();
+	auto gone = [owner](const Deck &d) { return d.owner == owner; };
+	a->decks.erase (std::remove_if (a->decks.begin (), a->decks.end (), gone), a->decks.end ());
+	a->dry.erase (std::remove_if (a->dry.begin (), a->dry.end (), gone), a->dry.end ());
+}
+
+void ElevationManager::RebuildBase (const Base *old, const Base *nw)
+{
+	if (detailInit && detail) detail->RebuildBase (old, nw);
+}
+
+void ElevationManager::BeginAreaEdit ()
+{
+	if (!staging) staging = std::make_unique<Areas> (*areas.load (std::memory_order_relaxed));
+}
+
+void ElevationManager::EndAreaEdit ()
+{
+	if (!staging) return;
+	areas.store (staging.get (), std::memory_order_release);
+	areaSets.push_back (std::move (staging));
+}
+
+bool ElevationManager::DryLand (double lat, double lng) const
+{
+	const Areas *ar = areas.load (std::memory_order_acquire);
+	if (ar->dry.empty()) return false;
+	const double slat = sin (lat), clat = cos (lat);
+	for (const Deck &d : ar->dry)
+		if (slat * d.slat + clat * d.clat * cos (lng - d.lng) >= d.cosr) return true;   // (within its great-circle radius)
+	return false;
+}
+
+double ElevationManager::DeckElevation (double lat, double lng) const
+{
+	double e = -1e10;
+	const Areas *ar = areas.load (std::memory_order_acquire);
+	if (ar->decks.empty() || dataOnly) return e;
+	double slat = sin (lat), clat = cos (lat);
+	for (const Deck &d : ar->decks) {
+		double c = slat * d.slat + clat * d.clat * cos (lng - d.lng);
+		if (c >= d.cosr) e = std::max (e, d.elev);
+	}
+	return e;
+}
+
+double ElevationManager::Terrain (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, int *reslvl) const
+{
+	double e = 0.0, dh = 0.0;
 	if (reslvl) *reslvl = 0;
 	reqlvl = (reqlvl ? min (max(0,reqlvl-7), maxlvl) : maxlvl);
+	// (any longitude, wrapped; latitudes beyond the poles held there: the
+	// tile and its samples must contain the point; callers sampling about a
+	// point, e.g. across the date line, pass these)
+	if (!std::isfinite (lat) || !std::isfinite (lng)) return 0.0;
+	if (lng < -Pi || lng >= Pi) lng -= Pi2 * floor ((lng + Pi) / Pi2);
+	lat = std::clamp (lat, -Pi05, Pi05);
+
+	if (!hasData) { // (no elevation data: flat, with the procedural detail)
+		if (normal) *normal = Vector (0, 1, 0);
+		const TerrainDetail *det = Detail ();
+		if (!det) return 0.0;
+		double sp = det->FlatSpacing ();
+		dh = det->Height (lat, lng, 0.0, sp, 0.0, PHYSICS_LMIN);
+		if (normal && dh != 0.0) {
+			double d = 0.25 * det->LambdaMin(), R = cbody->Size();
+			double dlat = d / R, dlng = d / (R * max (cos (lat), 1e-6));
+			double sx = (det->Height (lat, lng + dlng, 0.0, sp, 0.0, PHYSICS_LMIN) - det->Height (lat, lng - dlng, 0.0, sp, 0.0, PHYSICS_LMIN)) / (2.0 * d);
+			double sz = (det->Height (lat + dlat, lng, 0.0, sp, 0.0, PHYSICS_LMIN) - det->Height (lat - dlat, lng, 0.0, sp, 0.0, PHYSICS_LMIN)) / (2.0 * d);
+			*normal = Vector (-sx, 1.0, -sz).unit();
+		}
+		return dh;
+	}
 
 	if (mode) {
 		ElevationTile *tile;
@@ -340,6 +582,13 @@ double ElevationManager::Elevation (double lat, double lng, int reqlvl, std::vec
 
 		int i, lvl, ilat, ilng;
 		ElevationTile *t = 0;
+		// (least recently used by a count of the cache's own uses: the UI
+		// frame's time, as it was, is one value for all of a frame's lookups -
+		// and frozen in the client's loading hold - so a full cache replaced
+		// the same slot each time: worker threads making terrain copied a
+		// 134 KB tile from the shared store every few samples)
+		double newest = 0.0;
+		for (i = 0; i < ntile; i++) newest = std::max (newest, tile[i].last_access);
 
 		for (i = 0; i < ntile; i++) {
 			if (tile[i].data &&
@@ -369,9 +618,8 @@ double ElevationManager::Elevation (double lat, double lng, int reqlvl, std::vec
 
 			for (lvl = reqlvl; lvl >= 0; lvl--) {
 				TileIdx (lat, lng, lvl, &ilat, &ilng);
-				t->data = LoadElevationTile (lvl+4, ilat, ilng, elev_res);
+				t->data = LoadSharedTile (lvl+4, ilat, ilng); // (with the modifications)
 				if (t->data) {
-					LoadElevationTile_mod (lvl+4, ilat, ilng, elev_res, t->data); // load modifications
 					int nlat = 1 << lvl;
 					int nlng = 2 << lvl;
 					t->mgr = this;
@@ -400,7 +648,7 @@ double ElevationManager::Elevation (double lat, double lng, int reqlvl, std::vec
 					//oapiWriteLogV("LoadTile[0x%X]: lvl=%d, flags=0x%X, q=%d, i(%d, %d)", t, lvl, t->quadrants, q, ilng, ilat);
 
 					// still need to store emin and emax
-					auto gc = g_pOrbiter->GetGraphicsClient();
+					auto gc = dataOnly ? nullptr : g_pOrbiter->GetGraphicsClient(); // (data only: any thread)
 					if (gc) gc->clbkFilterElevation((OBJHANDLE)cbody, ilat, ilng, lvl, elev_res, t->data);
 					break;
 				}
@@ -410,8 +658,8 @@ double ElevationManager::Elevation (double lat, double lng, int reqlvl, std::vec
 
 		if (t->data) {
 			INT16 *elev_base = t->data+elev_stride+1; // strip padding
-			double latidx = (lat-t->latmin) * elev_grid/(t->latmax-t->latmin);
-			double lngidx = (lng-t->lngmin) * elev_grid/(t->lngmax-t->lngmin);
+			double latidx = std::clamp ((lat-t->latmin) * elev_grid/(t->latmax-t->latmin), 0.0, elev_grid - 1e-9);
+			double lngidx = std::clamp ((lng-t->lngmin) * elev_grid/(t->lngmax-t->lngmin), 0.0, elev_grid - 1e-9);
 			int lat0 = (int)latidx;
 			int lng0 = (int)lngidx;
 			INT16 *eptr = elev_base + lat0*elev_stride + lng0;
@@ -431,11 +679,11 @@ double ElevationManager::Elevation (double lat, double lng, int reqlvl, std::vec
 					double dx = dlng * cbody->Size() * cos(lat);
 					double nx01 = eptr[1]-eptr[0];
 					double nx02 = eptr[elev_stride+1]-eptr[elev_stride];
-					double nx = w_lat*nx02 + (1.0-w_lat)*nx01;
+					double nx = (w_lat*nx02 + (1.0-w_lat)*nx01) * elev_res; // (elevation differences in metres)
 					Vector vnx(dx,nx,0);
 					double nz01 = eptr[elev_stride]-eptr[0];
 					double nz02 = eptr[elev_stride+1]-eptr[1];
-					double nz = w_lng*nz02 + (1.0-w_lng)*nz01;
+					double nz = (w_lng*nz02 + (1.0-w_lng)*nz01) * elev_res;
 					Vector vnz(0,nz,dz);
 					*normal = crossp(vnz,vnx).unit();
 				}
@@ -493,19 +741,90 @@ double ElevationManager::Elevation (double lat, double lng, int reqlvl, std::vec
 					double w0_lng = 1.0-w1_lng;
 					double dex = (dex00+dex10)*0.5*w0_lng + (dex01+dex11)*0.5*w1_lng;
 					double dez = (dez00+dez10)*0.5*w0_lat + (dez01+dez11)*0.5*w1_lat;
-					normal->x = -dex;
-					normal->z = -dez;
-					normal->y = 0.5*(dx+dz);
+					// (slopes: elevation differences in metres over the grid spacing)
+					normal->x = -dex * elev_res / dx;
+					normal->z = -dez * elev_res / dz;
+					normal->y = 1.0;
 					normal->unify();
 				}
 			}
-			t->last_access = td.SysT0;
+			// procedural detail finer than the data
+			if (const TerrainDetail *det = Detail ()) {
+				int la = min (lat0, elev_grid - 1), ln = min (lng0, elev_grid - 1);
+				double spacing = cbody->Size() * (t->latmax - t->latmin) / elev_grid;
+				double relief = TerrainDetail::Relief (elev_base + la*elev_stride + ln, elev_stride, elev_res, latidx - la, lngidx - ln);
+				double e0 = e * elev_res;
+				dh = det->Height (lat, lng, e0, spacing, relief, PHYSICS_LMIN);
+				if (normal && dh != 0.0) {
+					// (levelled ground: the data's slopes replaced by the ground's,
+					// which the differences below give)
+					double lv = det->Levelled (lat, lng, spacing, e0, relief);
+					if (lv > 0.0) *normal = Vector (normal->x * (1.0 - lv), normal->y, normal->z * (1.0 - lv)).unit();
+					// slopes of the detail by central differences
+					double d = 0.25 * det->LambdaMin(), R = cbody->Size();
+					double dlat = d / R, dlng = d / (R * max (cos (lat), 1e-6));
+					double sx = (det->Height (lat, lng + dlng, e0, spacing, relief, PHYSICS_LMIN) - det->Height (lat, lng - dlng, e0, spacing, relief, PHYSICS_LMIN)) / (2.0 * d);
+					double sz = (det->Height (lat + dlat, lng, e0, spacing, relief, PHYSICS_LMIN) - det->Height (lat - dlat, lng, e0, spacing, relief, PHYSICS_LMIN)) / (2.0 * d);
+					// (normal: x east, y up, z north; its x and z are minus the slopes times y)
+					*normal = Vector (normal->x / normal->y - sx, 1.0, normal->z / normal->y - sz).unit();
+				}
+			}
+			t->last_access = newest + 1.0;
 			t->lat0 = lat0;
 			t->lng0 = lng0;
 			if (reslvl) *reslvl = t->lvl+7;
 		}
 	}
-	return e*elev_res;
+	return e*elev_res + dh;
+}
+
+int ElevationManager::RefStride ()
+{
+	return elev_stride;
+}
+
+bool ElevationManager::RefTile (int lvl, int ilat, int ilng, std::vector<float> &out) const
+{
+	if (!mode || !hasData || lvl < 5) return false;
+	const size_t ndat = (size_t)elev_stride * elev_stride;
+	if (INT16 *d = LoadSharedTile (lvl, ilat, ilng)) {
+		out.resize (ndat);
+		for (size_t i = 0; i < ndat; i++) out[i] = (float)(d[i] * elev_res);
+		delete []d;
+		return true;
+	}
+	for (int plvl = lvl - 1; plvl >= 4; plvl--) {
+		int sh = lvl - plvl;
+		INT16 *p = LoadSharedTile (plvl, ilat >> sh, ilng >> sh);
+		if (!p) continue;
+		out.resize (ndat);
+		ElevationGrid (ilat, ilng, lvl - 4, ilat >> sh, ilng >> sh, plvl - 4, p, out.data());
+		delete []p;
+		for (size_t i = 0; i < ndat; i++) out[i] = (float)(out[i] * elev_res);
+		return true;
+	}
+	return false;
+}
+
+void ElevationManager::SetNoDetail ()
+{
+	detailInit = true;
+	detail.reset ();
+	dataOnly = true;
+}
+
+const TerrainDetail *ElevationManager::Detail () const
+{
+	if (!detailInit) {
+		detailInit = true;
+		if (cbody->Type() == OBJTP_PLANET && ((Planet*)cbody)->TerrainDetailOn()) {
+			const Planet *p = (const Planet*)cbody;
+			TerrainDetail::Params prm = TerrainDetail::Defaults (p);
+			p->TerrainDetailCfg().Apply (prm);
+			detail = std::make_unique<TerrainDetail> (p, prm);
+		}
+	}
+	return detail.get();
 }
 
 void ElevationManager::ElevationGrid (int ilat, int ilng, int lvl, int pilat, int pilng, int plvl, INT16 *pelev, float *elev, double *emean) const

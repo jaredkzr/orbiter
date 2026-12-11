@@ -13,6 +13,7 @@
 // Hierarchy:  Body --> RigidBody
 // =======================================================================
 
+#include <cmath>
 #include "Orbiter.h"
 #include "Rigidbody.h"
 #include "Celbody.h"
@@ -37,6 +38,17 @@ int        RigidBody::nPropLevel = 1;
 RigidBody::PROPMODE RigidBody::PropMode[MAX_PROP_LEVEL] = {&RigidBody::RK2_LinAng, 0, 0.0, 0.0, 0.0, 0.0};
 
 const double gfielddata_updt_interval = 60.0;
+
+namespace {
+	bool Bad (const Vector &v) { return !std::isfinite (v.x) || !std::isfinite (v.y) || !std::isfinite (v.z); }
+	// (a state gone non-finite: position, velocity, turning or orientation)
+	bool BadState (const StateVectors &s)
+	{
+		const Matrix &R = s.R;
+		return Bad (s.pos) || Bad (s.vel) || Bad (s.omega) ||
+			!std::isfinite (R.m11 + R.m12 + R.m13 + R.m21 + R.m22 + R.m23 + R.m31 + R.m32 + R.m33);
+	}
+}
 
 inline Vector Call_EulerInv_full (RigidBody *body, const Vector &tau, const Vector &omega)
 { return body->EulerInv_full (tau, omega); }
@@ -117,6 +129,18 @@ void RigidBody::SetOrbitReference (CelestialBody *body)
 	}
 }
 
+bool RigidBody::ConicDefined () const
+{
+	// (a radial state, as at rest relative to the body, has no orbital plane:
+	// its elements are undefined; nearly radial, the eccentricity rounds to
+	// 1 and the elements' formulas fail: the semi-latus rectum h^2/mu a
+	// tiny part of the distance)
+	if (!cbody) return false;
+	double mu = Ggrav * (cbody->Mass () + mass), r = cpos.length ();
+	double h2 = crossp (cpos, cvel).length2 ();
+	return mu > 0.0 && r > 0.0 && h2 / mu > 1e-6 * r;
+}
+
 const Elements *RigidBody::Els () const
 {
 	extern bool g_bStateUpdate;
@@ -183,6 +207,19 @@ void RigidBody::Update (bool force)
 {
 	if (bDynamicPosVel) {
 
+		if (resyncPending) {
+			// (the state vectors were set from elsewhere: the integration
+			// goes on from them, not from its stale bases. A docked group
+			// leaving a playback had jumped 800 km and blown up)
+			resyncPending = false;
+			rpos_base = s0->pos, rpos_add.Set (0,0,0);
+			rvel_base = s0->vel, rvel_add.Set (0,0,0);
+			if (cbody) cpos = s0->pos - cbody->s0->pos, cvel = s0->vel - cbody->s0->vel;
+			acc = g_psys->Gacc (s0->pos, 0, &gfielddata);
+			arot.Set (0,0,0);
+			bOrbitStabilised = el_valid = false;
+		}
+
 		// Update velocity and position according to
 		// graviational field.
 		// Notes:
@@ -211,10 +248,20 @@ void RigidBody::Update (bool force)
 			gfielddata.updt = td.SimT0 + gfielddata_updt_interval;
 		}
 
-		// First check if we should do a stabilised state update
-		if (bCanUpdateStabilised &&
+		relStep = false;
+		if (Relativistic ()) {
+
+			// (special relativity, post-Newtonian gravity: RelFlight.cpp)
+			RelativisticUpdate ();
+			relStep = true;
+			el_valid = bOrbitStabilised = false;
+
+		// First check if we should do a stabilised state update (always at
+		// time accelerations beyond Orbiter's limit: a ship-time warp in deep
+		// space; the world then follows conics)
+		} else if ((cbody && Orbiter::WorldParked (s0->pos, cbody->Root ()) && ConicDefined ()) || (bCanUpdateStabilised &&
 			ostep > g_pOrbiter->Cfg()->CfgPhysicsPrm.Stabilise_SLimit &&
-			g_psys->GetGravityContribution (cbody, cpos+cbody->GPos()) > 1-g_pOrbiter->Cfg()->CfgPhysicsPrm.Stabilise_PLimit) {
+			g_psys->GetGravityContribution (cbody, cpos+cbody->GPos()) > 1-g_pOrbiter->Cfg()->CfgPhysicsPrm.Stabilise_PLimit)) {
 
 			nPropSubsteps = 1; // for now
 			double dt = td.SimDT/nPropSubsteps;
@@ -237,6 +284,7 @@ void RigidBody::Update (bool force)
 			s1->R.Set (s1->Q);
 			GetIntermediateMoments (acc, tau, *s1, 1, dt);
 			el_valid = bOrbitStabilised = true;
+			SurfaceImpact (); // (the ground: a stabilised step is long)
 
 		} else { // do a dynamic state vector integration
 
@@ -260,7 +308,14 @@ void RigidBody::Update (bool force)
 					arot.Set (EulerInv_full (tau, s1->omega));
 				}
 			} while (!ValidateStateUpdate (s1));
-			//s1->R.Set (s1->Q);
+			// (a state gone non-finite in the propagation - a numerical runaway,
+			// a piece's long step at time acceleration - is not handed to the
+			// water or the contacts: their grids and searches indexed with NaN
+			// fault; the step is undone below)
+			if (!BadState (*s1)) {
+				HydroStep (td.SimDT);
+				if (!SurfaceImpact ()) ResolveContacts (td.SimDT);
+			}
 
 			if (updcount++ == 1000) { // flush increments
 				rpos_base += rpos_add;
@@ -291,6 +346,20 @@ void RigidBody::Update (bool force)
 				vmag = vmag_max;
 			}
 			arot.Set(0,0,0);
+		}
+
+		// (a state gone non-finite - a numerical runaway: the step undone, at
+		// rest relative to the start of it, rather than NaN spreading to
+		// everything near it)
+		if (BadState (*s1)) {
+			static int nlog = 0;
+			if (nlog++ < 10) LOGOUT_WARN ("%s: the state diverged; the step is undone", Name());
+			s1->Set (*s0);
+			s1->omega.Set (0,0,0);
+			rpos_base = s1->pos, rpos_add.Set (0,0,0);
+			rvel_base = s1->vel, rvel_add.Set (0,0,0);
+			arot.Set (0,0,0);
+			el_valid = false;
 		}
 	}
 	Body::Update (force);
@@ -450,7 +519,9 @@ Vector RigidBody::GetTorque () const
 
 void RigidBody::SetAngVel (const Vector &omega)
 {
+	extern bool g_bStateUpdate;
 	s0->omega.Set (omega);
+	if (g_bStateUpdate && s1 && s1 != s0) s1->omega.Set (omega); // (during the state update, e.g. a post-step script: the new state too)
 }
 
 // =======================================================================

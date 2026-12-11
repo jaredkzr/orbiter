@@ -64,6 +64,11 @@ Body::Body(char* fname)
 	if (GetItemString (ifs, "Name", cbuf)) _name = cbuf;
 	SetName (_name);
 
+	ReadBodyItems (ifs);
+}
+
+void Body::ReadBodyItems (std::istream &ifs)
+{
 	if (!GetItemReal (ifs, "Mass", mass)) mass = 1.0; // desperate default
 	if (!GetItemReal (ifs, "Size", size)) size = 1.0; // desperate default
 

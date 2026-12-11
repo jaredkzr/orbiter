@@ -42,8 +42,17 @@ else()
 endif()
 
 # This is important for building using vs generator (jarmonik)
-if (NOT ${CMAKE_GENERATOR} STREQUAL "Ninja")
+if (MSVC AND NOT ${CMAKE_GENERATOR} STREQUAL "Ninja")
 	add_compile_options(/MP)
+endif()
+
+# Non-Windows platforms build a headless Orbiter (simulation core without
+# graphics client, launchpad or Win32 dialogs). See Src/Platform.
+if(WIN32)
+	set(ORBITER_HEADLESS OFF)
+else()
+	set(ORBITER_HEADLESS ON)
+	set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
 
 # Define directories and file paths for some common binaries
@@ -127,6 +136,8 @@ add_custom_target(CopyData ALL
 	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/GravityModels/ ${CMAKE_BINARY_DIR}/GravityModels
 	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/Kernels/ ${CMAKE_BINARY_DIR}/Kernels
 	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/Flights/ ${CMAKE_BINARY_DIR}/Flights
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/Vessels/ ${CMAKE_BINARY_DIR}/Vessels
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/Parts/ ${CMAKE_BINARY_DIR}/Parts # [catalogue] (the parts kits: the creator's catalogue)
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${ORBITER_BINARY_SDK_DIR}/lib/Lua
 )
 set_target_properties(CopyData
@@ -153,11 +164,19 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/pdftex_fix.bat.in ${PDFTEX_CMD}
 # =====================================================================================
 
 set(OrbiterTgt Orbiter)
-set(ORBITER_LIB $<TARGET_LINKER_FILE:Orbiter>)
+if(ORBITER_HEADLESS)
+	set(ORBITER_LIB OrbiterCore) # see Src/Orbiter/Headless.cmake
+else()
+	set(ORBITER_LIB $<TARGET_LINKER_FILE:Orbiter>)
+endif()
 
 # =====================================================================================
 # Build Spice module for celbodies. If false, build legacy (VSOP87/ELP82,etc)
-set(SPICE_BUILD TRUE)
+option(ORBITER_SPICE_CELBODIES
+	"Build the SPICE celestial body module (requires SPICE kernels in Kernels/). Otherwise build the legacy VSOP87/ELP82 modules."
+	ON
+)
+set(SPICE_BUILD ${ORBITER_SPICE_CELBODIES})
 
 # =====================================================================================
 
@@ -221,6 +240,25 @@ option(ORBITER_TRACY_PROFILER
 	OFF
 )
 
+if(ORBITER_HEADLESS)
+	# Windows-only components
+	set(ORBITER_BUILD_D3D9CLIENT OFF)
+	set(ORBITER_BUILD_XRSOUND OFF)
+endif()
+
+# Vulkan client: built by default on non-Windows platforms when the SDL3
+# development package is installed
+find_package(SDL3 CONFIG QUIET)
+if(ORBITER_HEADLESS AND SDL3_FOUND)
+	set(VULKANCLIENT_DEFAULT ON)
+else()
+	set(VULKANCLIENT_DEFAULT OFF)
+endif()
+option(ORBITER_BUILD_VULKANCLIENT
+	"Build the Vulkan graphics client (SDL3 windowing)"
+	${VULKANCLIENT_DEFAULT}
+)
+
 include(cmake/tracy.cmake)
 
 if(ORBITER_BUILD_D3D9CLIENT)
@@ -267,7 +305,7 @@ endfunction()
 
 
 # Installation
-install(DIRECTORY Scenarios Textures Meshes Config GravityModels Kernels Script Flights BinAssets/
+install(DIRECTORY Scenarios Textures Meshes Config GravityModels Kernels Script Flights Vessels Parts BinAssets/ # [catalogue] Parts
 	DESTINATION ${ORBITER_INSTALL_ROOT_DIR}
 )
 
@@ -294,11 +332,19 @@ INSTALL(FILES LICENSE
 # Sub-projects
 add_subdirectory(Extern)
 add_subdirectory(Src)
-add_subdirectory(Utils)
-add_subdirectory(Orbitersdk)
-add_subdirectory(OVP)
-add_subdirectory(Sound)
-add_subdirectory(Html)
+if(ORBITER_BUILD_VULKANCLIENT)
+	add_subdirectory(OVP/VulkanClient)
+endif()
+if(ORBITER_HEADLESS)
+	add_subdirectory(Utils/meshc) # mesh compiler, used to build vessel modules
+	add_subdirectory(Sound) # (XRSound's header and sounds: the shim)
+else()
+	add_subdirectory(Utils)
+	add_subdirectory(Orbitersdk)
+	add_subdirectory(OVP)
+	add_subdirectory(Sound)
+	add_subdirectory(Html)
+endif()
 
 if(ORBITER_MAKE_DOC)
 	add_subdirectory(Doc)
@@ -310,7 +356,11 @@ endif()
 configure_file(${CMAKE_SOURCE_DIR}/cmake/CPackOptions.cmake.in
 	${CMAKE_BINARY_DIR}/OrbiterCPackOptions.cmake)
 
-set(CPACK_GENERATOR "WIX;ZIP")
+if(WIN32)
+	set(CPACK_GENERATOR "WIX;ZIP")
+else()
+	set(CPACK_GENERATOR "TGZ")
+endif()
 set(CPACK_PACKAGE_NAME OpenOrbiter)
 set(CPACK_PACKAGE_VENDOR Orbitersim)
 set(CPACK_PACKAGE_DESCRIPTION "Orbiter is an Open-source spaceflight simulator for Windows PCs.")
@@ -352,4 +402,9 @@ cpack_add_component(RuntimeLibraries
 if (ORBITER_MAKE_TESTS)
       enable_testing()
       add_subdirectory(Tests)
+endif()
+
+if(ORBITER_HEADLESS)
+	include(cmake/headless.cmake)
+	orbiter_fixup_modules(${CMAKE_SOURCE_DIR}/Src)
 endif()

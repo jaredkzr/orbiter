@@ -13,10 +13,8 @@
 
 #include "Orbitersdk.h"
 #include <stdio.h>
+#ifdef _WIN32
 #include <windows.h>
-
-#ifndef _WIN32
-typedef void *HDC;
 #endif
 
 /// \defgroup cfgprm Configuration parameter identifiers
@@ -385,6 +383,40 @@ class Sketchpad;
 class ParticleStream;
 class ScreenAnnotation;
 
+/**
+ * \brief A setting of a graphics client, shown on the Graphics page of the
+ *   user interface's settings (GraphicsClient::clbkGetSettings).
+ *
+ * Values are floats: a TOGGLE's is 0 or 1, a CHOICE's the index of the
+ * choice, a SLIDER's the value itself.
+ */
+struct GraphicsSetting {
+	enum Type { TOGGLE, CHOICE, SLIDER };
+	/// when a change takes effect
+	enum Apply {
+		LIVE,          ///< at once
+		NEXT_SESSION,  ///< when a simulation session starts
+		RESTART        ///< when Orbiter starts
+	};
+	const char *key;      ///< identifier (e.g. the key in the client's configuration file)
+	const char *group;    ///< heading of the group it is listed under
+	const char *label;
+	const char *help;     ///< a sentence about it, or NULL
+	Type type;
+	Apply apply;
+	int nchoice;                ///< CHOICE: number of choices
+	const char *const *choice;  ///< CHOICE: their labels
+	float vmin, vmax, step;     ///< SLIDER: range and step (0: continuous)
+	const char *format;         ///< SLIDER: printf format of the displayed value (e.g. "%.0f %%")
+	float display;              ///< SLIDER: factor from value to displayed value (e.g. 100 for percent)
+	float value;                ///< the setting
+	float effective;            ///< the value in effect (differs from value until a change applies)
+	float preset[4];            ///< its value in the Low, Medium, High and Ultra presets (NAN: not part of them)
+	const char *lockedBy;       ///< set by this environment variable (not changeable), or NULL
+	const char *unavailable;    ///< why it cannot be used here (e.g. no hardware support), or NULL
+	const char *requires;       ///< only used if this setting is on: "key" (a TOGGLE) or "key=n" (a CHOICE), or NULL
+};
+
 // ======================================================================
 // class GraphicsClient
 // ======================================================================
@@ -495,6 +527,8 @@ public:
 	 *   - bit 1 set: decompress, even if format is supported by device
 	 *   - bit 2 set: don't load mipmaps, even if supported by device
 	 *   - bit 3 set: load as global resource (can be managed by graphics client)
+	 *   - bit 4 set: the file is optional (e.g. a night texture "<name>_n.dds"):
+	 *     if it does not exist, return NULL without reporting an error
 	 * \note If bit 3 of flags is set, orbiter will not try to modify or release
 	 *   the texture. The client should manage the texture (i.e. keep it in a
 	 *   repository and release it at destruction). Any further call of
@@ -530,6 +564,20 @@ public:
 	 */
 	virtual bool clbkSaveSurfaceToImage (SURFHANDLE surf, const char *fname,
 		ImageFileFormat fmt, float quality=0.7f)
+	{ return false; }
+
+	/**
+	 * \brief Save the frame being rendered, scaled down to a picture of a given size
+	 * \param fname image file path relative to orbiter root directory (with its
+	 *   extension: .jpg or .png)
+	 * \param width, height the picture's size [pixels]; the frame is cropped to
+	 *   its aspect ratio (about its centre) and filtered down
+	 * \param quality JPEG quality (0-1)
+	 * \return true if the picture will be written (after the frame is presented)
+	 * \default Nothing, returns false
+	 * \note [creator] The hangar's ship pictures (Vessels/<Class>/thumbnail.jpg).
+	 */
+	virtual bool clbkSaveFrameScaled (const char *fname, DWORD width, DWORD height, float quality = 0.85f)
 	{ return false; }
 
 	/**
@@ -999,14 +1047,6 @@ public:
 	 *   reference plane of the base.
 	 */
 	void GetBaseShadowGeometry (OBJHANDLE hBase, MESHHANDLE **mesh_sh, double **elev, DWORD *nmesh_sh) const;
-
-	/**
-	 * \brief Returns meshes for base objects marked with COLLISION.
-	 * \param hBase surface base handle
-	 * \param mesh_col mesh list for collidable base objects (NULL if none)
-	 * \param nmesh_col length of mesh_col list
-	 */
-	void GetBaseCollisionStructures (OBJHANDLE hBase, MESHHANDLE **mesh_col, DWORD *nmesh_col) const;
 
 	/**
 	 * \brief Render an instrument panel in cockpit view as a 2D billboard.
@@ -1498,6 +1538,31 @@ public:
 	// before the frame is ended by e.g. incrementing its reference
 	// counter and releasing it once the frame has been rendered.
 	virtual uint64_t clbkImGuiSurfaceTexture(SURFHANDLE surf) = 0;
+
+	/**
+	 * \name Settings of the client (the settings screen's Graphics page)
+	 */
+	// @{
+	/**
+	 * \brief The client's settings, in the order they are listed
+	 * \param list receives a pointer to the client's array (valid until the
+	 *   next call of a settings method)
+	 * \return number of settings
+	 * \default None (0).
+	 */
+	virtual int clbkGetSettings (const GraphicsSetting **list) { *list = 0; return 0; }
+	/**
+	 * \brief Change a setting
+	 * \param index the setting's index in the list of clbkGetSettings
+	 * \param value its new value
+	 * \note A LIVE setting takes effect at once.
+	 */
+	virtual void clbkSetSetting (int index, float value) {}
+	/**
+	 * \brief Write the settings to the client's configuration
+	 */
+	virtual void clbkSaveSettings () {}
+	// @}
 
 protected:
 	/** \brief Launchpad video tab indicator
@@ -2043,6 +2108,14 @@ public:
 	 * \brief Render the annotation text into the simulation window.
 	 */
 	virtual void Render ();
+
+	/// The annotation's state, for a user interface that draws it itself
+	/// (the Orbiter core draws annotations as panels)
+	const char *Text () const { return txtlen ? txt : ""; }
+	void Box (int &x1, int &y1, int &x2, int &y2) const { x1 = nx1, y1 = ny1, x2 = nx2, y2 = ny2; }
+	COLORREF Colour () const { return txtcol; }
+	double Size () const { return txtscale; }
+	DWORD ViewHeight () const { return viewH; }
 
 private:
 	GraphicsClient *gc;

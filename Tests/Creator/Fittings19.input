@@ -1,0 +1,42 @@
+# [r19] task 5.3 fix 1: a crew cabin's fittings in the Build inspector (BuildUI.cpp, calc::CrewCabin): the DG body with its
+# canopy on Future tech (Tests/Creator/Fittings19, written by Creator.Calib) opened in the hangar, the body selected:
+# - its card shows the fittings field, calculated (no pin);
+# - a number typed there (build.field.fittings): the ship's empty mass follows it, the field pinned ("back to calculated");
+# - the pin clicked (build.back.fittings): the calculated fittings again, the empty mass as before.
+timeout 120
+waitfor @hangar.rail.Build
+wait 100
+click @hangar.rail.Build
+wait 60
+click @build.tab.assembly
+wait 10
+click @build.tree.body
+wait 30
+lua check ("the body selected", creator.selected () == "body", creator.selected ())
+lua function ship () return vessel.get_focusinterface () end
+lua e0 = ship ():get_emptymass ()
+waitfor @build.field.fittings
+lua check ("the fittings field", creator.anchor ("build.field.fittings"), "no fittings field")
+lua check ("calculated: no pin", not creator.anchor ("build.back.fittings"), "a pin before any edit")
+keydown Left Ctrl
+click @build.field.fittings
+keyup Left Ctrl
+wait 15
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+wait 5
+text 500
+wait 5
+key Return
+wait 60
+lua e1 = ship ():get_emptymass ()
+lua check ("the typed fittings: the empty mass follows", math.abs (e1 - (e0 - 2972 + 500)) < 2, string.format ("empty mass %.1f kg, was %.1f kg", e1, e0))
+waitfor @build.back.fittings
+lua check ("pinned: back to calculated offered", creator.anchor ("build.back.fittings"), "no pin")
+click @build.back.fittings
+wait 60
+lua e2 = ship ():get_emptymass ()
+lua check ("back to calculated: the empty mass as before", math.abs (e2 - e0) < 1, string.format ("empty mass %.1f kg, was %.1f kg", e2, e0))
+lua check ("calculated again: no pin", not creator.anchor ("build.back.fittings"), "still pinned")
+exit

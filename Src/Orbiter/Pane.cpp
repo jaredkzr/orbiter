@@ -14,6 +14,9 @@
 #include "D3dmath.h"
 #include "Log.h"
 #include "DlgMgr.h"
+#include "UiAnchor.h"
+#include "Orbiter.h"
+#include "Audio/AudioSystem.h"
 #include <assert.h>
 
 using namespace std;
@@ -29,6 +32,13 @@ static COLORREF infoColor   = RGB (224, 192, 0);
 static COLORREF brightColor = RGB (255, 224, 128);
 
 			   
+
+// a control in the cockpit used: its click (Audio)
+static void Click (audio::System::ClickKind k)
+{
+	if (g_pOrbiter && g_pOrbiter->Audio ()) g_pOrbiter->Audio ()->Click (k);
+}
+
 Pane::Pane (oapi::GraphicsClient *gclient, HWND hwnd, int width, int height, int bpp)
 {
 	// Note: gclient is assumed to be a valid pointer. Nongraphics orbiter
@@ -80,8 +90,6 @@ Pane::Pane (oapi::GraphicsClient *gclient, HWND hwnd, int width, int height, int
 	mfdTex_blank = NULL;
 	if (gc) {
 		mfdTex_blank = gc->clbkCreateTexture (2,2);
-		static DDBLTFX bltfx = {sizeof(DDBLTFX), 0};
-		bltfx.dwFillColor = 0;
 		gc->clbkFillSurface (mfdTex_blank, 0);
 	}
 }
@@ -135,6 +143,12 @@ void Pane::DelVessel (const Vessel *vessel)
 	if (hud) hud->ProcessMessage (MSG_KILLVESSEL, (void*)vessel);
 }
 
+void Pane::DelBase (const Base *base)
+{
+	BroadcastMFDMessage (MSG_KILLBASE, (void*)base);
+	if (hud) hud->ProcessMessage (MSG_KILLBASE, (void*)base);
+}
+
 bool Pane::MFDConsumeKeyBuffered (int id, DWORD key)
 {
 	if (key == OAPI_KEY_ESCAPE) {
@@ -143,6 +157,127 @@ bool Pane::MFDConsumeKeyBuffered (int id, DWORD key)
 	} else if (mfd[id].instr) {
 		return mfd[id].instr->ConsumeKeyBuffered (key);
 	}
+	return false;
+}
+
+bool Pane::MFDAt (int x, int y, int &id, float &u, float &v, bool unbounded)
+{
+	switch (panelmode) {
+	case 1: return defpanel && defpanel->MFDAt (x, y, id, u, v, unbounded);
+	case 2:
+		if (panel2d) return panel2d->MFDAt (x, y, id, u, v, unbounded);
+		if (panel) return panel->MFDAt (x, y, id, u, v, unbounded);
+		return false;
+	case 3: return vcockpit && vcockpit->MFDAt (x, y, id, u, v, unbounded);
+	}
+	return false;
+}
+
+bool Pane::MFDPointer (UINT event, DWORD state, int x, int y)
+{
+	MFDPOINTER p = {};
+	switch (event) {
+	case WM_LBUTTONDOWN: p.event = MFD_POINTER_DOWN, p.button = 0, ptrButtons |= 1; break;
+	case WM_RBUTTONDOWN: p.event = MFD_POINTER_DOWN, p.button = 1, ptrButtons |= 2; break;
+	case WM_LBUTTONUP:   p.event = MFD_POINTER_UP,   p.button = 0, ptrButtons &= ~1u; break;
+	case WM_RBUTTONUP:   p.event = MFD_POINTER_UP,   p.button = 1, ptrButtons &= ~2u; break;
+	case WM_MOUSEMOVE:   p.event = MFD_POINTER_MOVE; break;
+	case WM_MOUSEWHEEL:  p.event = MFD_POINTER_WHEEL, p.wheel = (short)HIWORD (state) / 120.0f; break;
+	default: return false;
+	}
+	p.buttons = ptrButtons;
+
+	auto Leave = [&]() {
+		if (ptrMfd >= 0 && ptrMfd < MAXMFD && mfd[ptrMfd].instr) {
+			MFDPOINTER l = {};
+			l.event = MFD_POINTER_LEAVE;
+			l.x = l.y = -1.0f;
+			mfd[ptrMfd].instr->ConsumePointer (l);
+		}
+		ptrMfd = -1;
+	};
+
+	int id = ptrMfd;
+	float u, v;
+	if (ptrCapture) {
+		if (!MFDAt (x, y, id, u, v, true)) { // the display is gone
+			ptrCapture = false;
+			Leave ();
+			return false;
+		}
+	} else if (!MFDAt (x, y, id, u, v)) {
+		Leave ();
+		return false;
+	} else if (id != ptrMfd) {
+		Leave ();
+		ptrMfd = id;
+	}
+	Instrument *in = (id >= 0 && id < MAXMFD) ? mfd[id].instr : 0;
+	if (!in) return false;
+	p.x = u * in->Width ();
+	p.y = v * in->Height ();
+	bool used = in->ConsumePointer (p);
+	if (p.event == MFD_POINTER_DOWN && used) ptrCapture = true;
+	if (p.event == MFD_POINTER_UP && !ptrButtons) {
+		used = used || ptrCapture;
+		ptrCapture = false;
+	}
+	return used;
+}
+
+bool Pane::MFDToScreen (int id, float u, float v, float &x, float &y)
+{
+	switch (panelmode) {
+	case 1: return defpanel && defpanel->MFDToScreen (id, u, v, x, y);
+	case 2:
+		if (panel2d) return panel2d->MFDToScreen (id, u, v, x, y);
+		return panel && panel->MFDToScreen (id, u, v, x, y);
+	case 3: return vcockpit && vcockpit->MFDToScreen (id, u, v, x, y);
+	}
+	return false;
+}
+
+void Pane::PublishMFDAnchors ()
+{
+	std::vector<std::pair<std::string, oapi::FVECTOR2>> list;
+	char name[256];
+	for (int i = 0; i < MAXMFD; i++) {
+		float x, y;
+		// the glass cockpit's buttons: mfd<n>.btn<k> (0-11 left and right, 12-14 bottom)
+		if (panelmode == 1 && defpanel)
+			for (int b = 0; b < 15; b++)
+				if (defpanel->MFDButtonCentre (i, b, x, y)) {
+					snprintf (name, sizeof (name), "mfd%d.btn%d", i, b);
+					uianchor::Set (name, x, y);
+				}
+		Instrument *in = mfd[i].instr;
+		if (!in || in->Width () <= 0 || in->Height () <= 0) continue;
+		if (MFDToScreen (i, 0.0f, 0.0f, x, y)) { snprintf (name, sizeof (name), "mfd%d.tl", i); uianchor::Set (name, x, y); }
+		if (MFDToScreen (i, 1.0f, 1.0f, x, y)) { snprintf (name, sizeof (name), "mfd%d.br", i); uianchor::Set (name, x, y); }
+		in->Anchors (list);
+		for (auto &a : list)
+			if (MFDToScreen (i, a.second.x / in->Width (), a.second.y / in->Height (), x, y)) {
+				snprintf (name, sizeof (name), "mfd%d.%s", i, a.first.c_str());
+				uianchor::Set (name, x, y);
+			}
+	}
+}
+
+bool Pane::MFDEditing ()
+{
+	for (int i = 0; i < MAXMFD; i++)
+		if (mfd[i].instr && mfd[i].instr->Editing ()) return true;
+	for (DWORD i = 0; i < nemfd; i++)
+		if (emfd[i]->instr && emfd[i]->instr->Editing ()) return true;
+	return false;
+}
+
+bool Pane::MFDEditKey (DWORD key)
+{
+	for (int i = 0; i < MAXMFD; i++)
+		if (mfd[i].instr && mfd[i].instr->Editing ()) return mfd[i].instr->EditKey (key);
+	for (DWORD i = 0; i < nemfd; i++)
+		if (emfd[i]->instr && emfd[i]->instr->Editing ()) return emfd[i]->instr->EditKey (key);
 	return false;
 }
 
@@ -508,12 +643,12 @@ void Pane::SetHUDIntens (double val)
 
 void Pane::IncHUDIntens ()
 {
-	SetHUDColour (-1, min (1.0, hudIntens + td.SysDT*0.3));
+	SetHUDColour (-1, min (1.0, hudIntens + td.UiDT ()*0.3));
 }
 
 void Pane::DecHUDIntens ()
 {
-	SetHUDColour (-1, max (0.0, hudIntens - td.SysDT*0.3));
+	SetHUDColour (-1, max (0.0, hudIntens - td.UiDT ()*0.3));
 }
 
 void Pane::RenderCustomHUD (MESHHANDLE hMesh, SURFHANDLE *hTex)
@@ -541,6 +676,7 @@ void Pane::Update (double simt, double syst)
 				mfd[i].instr->Update (mfd[i].upDTscale);
 			}
 		}
+		if (uianchor::Enabled ()) PublishMFDAnchors ();
 		if (panel2d) {
 			int idx, aid, mstate, mx, my;
 			void *context;
@@ -549,7 +685,9 @@ void Pane::Update (double simt, double syst)
 			if (mstate) {
 				aid = panel2d->area[idx]->id;
 				context = panel2d->area[idx]->context;
-				if (g_focusobj->PanelMouseEvent (aid, mstate, mx, my, context) && (panel2d->area[idx]->redraw & PANEL_REDRAW_MOUSE))
+				const bool used = g_focusobj->PanelMouseEvent (aid, mstate, mx, my, context);
+				if (used && (mstate & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_RBDOWN))) Click (audio::System::CLICK_SWITCH); // (a switch, a knob: its click)
+				if (used && (panel2d->area[idx]->redraw & PANEL_REDRAW_MOUSE))
 					panel2d->RedrawArea (idx, PANEL_REDRAW_MOUSE);
 				int nmstate = 0;
 				if (panel2d->area[idx]->mouse & PANEL_MOUSE_LBPRESSED && mstate & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBPRESSED)) nmstate |= PANEL_MOUSE_LBPRESSED;
@@ -562,7 +700,9 @@ void Pane::Update (double simt, double syst)
 			panel->GetMouseState (idx, mstate, mx, my);
 			if (mstate) {
 				aid = panel->area[idx]->id;
-				if (g_focusobj->PanelMouseEvent (aid, mstate, mx, my, 0) && (panel->area[idx]->redraw & PANEL_REDRAW_MOUSE))
+				const bool used = g_focusobj->PanelMouseEvent (aid, mstate, mx, my, 0);
+				if (used && (mstate & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_RBDOWN))) Click (audio::System::CLICK_SWITCH); // (a switch, a knob: its click)
+				if (used && (panel->area[idx]->redraw & PANEL_REDRAW_MOUSE))
 					panel->RedrawArea (idx, PANEL_REDRAW_MOUSE);
 				int nmstate = 0;
 				if (panel->area[idx]->mouse & PANEL_MOUSE_LBPRESSED && mstate & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBPRESSED)) nmstate |= PANEL_MOUSE_LBPRESSED;
@@ -576,7 +716,9 @@ void Pane::Update (double simt, double syst)
 			vcockpit->GetMouseState (idx, mstate, vx);
 			if (mstate) {
 				aid = vcockpit->area[idx]->id;
-				if (g_focusobj->VCMouseEvent (aid, mstate, vx) && (vcockpit->area[idx]->redraw & PANEL_REDRAW_MOUSE))
+				const bool used = g_focusobj->VCMouseEvent (aid, mstate, vx);
+				if (used && (mstate & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_RBDOWN))) Click (audio::System::CLICK_SWITCH); // (a switch, a knob: its click)
+				if (used && (vcockpit->area[idx]->redraw & PANEL_REDRAW_MOUSE))
 					vcockpit->RedrawArea (idx, PANEL_REDRAW_MOUSE);
 				int nmstate = 0;
 				if (vcockpit->area[idx]->mouse & PANEL_MOUSE_LBPRESSED && mstate & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBPRESSED)) nmstate |= PANEL_MOUSE_LBPRESSED;
@@ -592,8 +734,8 @@ void Pane::Update (double simt, double syst)
 				if (mstate & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBPRESSED)) nmstate |= PANEL_MOUSE_LBPRESSED;
 				if (mstate & (PANEL_MOUSE_RBDOWN | PANEL_MOUSE_RBPRESSED)) nmstate |= PANEL_MOUSE_RBPRESSED;
 				defpanel->SetMouseState (nmstate);
-				if (mfd[mf].instr)
-					mfd[mf].instr->ConsumeButton (bt, mstate);
+				if (mfd[mf].instr && mfd[mf].instr->ConsumeButton (bt, mstate) && (mstate & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_RBDOWN)))
+					Click (audio::System::CLICK_BUTTON);
 			}
 		}
 
@@ -1173,7 +1315,9 @@ void Pane::RepaintMFDButtons (INT_PTR id, Instrument *instr)
 void Pane::RegisterPanelBackground (HBITMAP hBmp, DWORD flag, DWORD ck)
 {
 	if (panel) panel->DefineBackground (hBmp, flag, ck);
+#ifdef _WIN32
 	DeleteObject ((HGDIOBJ)hBmp);
+#endif
 }
 
 void Pane::RegisterPanelBackground (SURFHANDLE hSurf, DWORD flag)

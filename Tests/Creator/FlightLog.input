@@ -1,0 +1,32 @@
+# [flightlog] Creator.FlightLog, run 1 (Tests/Creator/FlightLogTest.cmake): the
+# stack test rocket flown from the hangar's launch pad by the test's pilot
+# (Script/Tests/FlightLogAscent.lua). Flight 1 lifts off and is started over
+# from the test-flight card; flight 2 flies to orbit; the pilot opens the
+# flight menu, and it ends back in the hangar.
+
+timeout 120
+waitfor @hangar.fly
+wait 30
+click @hangar.fly
+waitfor "@hangar.fly.Launch pad"
+click "@hangar.fly.Launch pad"
+click @hangar.fly.go
+
+# flight 1: off the pad, then Start over
+waitfor @flightcard.startover
+waitfor @flightcard.attitude
+wait 400
+lua function ship () return vessel.get_focusinterface () end
+lua check ("lifted off", ship ():get_flightstatus () % 2 == 0, "still on the pad")
+click @flightcard.startover
+
+# flight 2: to orbit (the pilot opens the flight menu at the end)
+wait 30
+waitfor @flightcard.startover
+timeout 3000
+waitfor "@ui:Resume"
+click "@ui:Back to the hangar"
+timeout 120
+waitfor @hangar.save
+wait 30
+exit

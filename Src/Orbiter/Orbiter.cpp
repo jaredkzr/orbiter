@@ -8,12 +8,19 @@
 #pragma comment(linker,"\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 #include <windows.h>
+#ifdef _WIN32
 #include <direct.h>
+#endif
+#include <algorithm>
 #include <stdio.h>
 #include <time.h>
 #include <fstream>
-#include <process.h> 
+#include <chrono>
+#ifdef _WIN32
+#include <process.h>
+#endif
 #include "cmdline.h"
+#include "Platform.h"
 #include "D3d7util.h"
 #include "D3dmath.h"
 #include "Log.h"
@@ -23,12 +30,18 @@
 #include "Camera.h"
 #include "Pane.h"
 #include "Select.h"
+#include "DlgFlightMenu.h"
+#include "DlgKeyHelp.h"
 #include "DlgMgr.h"
+#include "Creator/Creator.h" // [creator]
+#include "Creator/FlightLog.h" // [flightlog]
 #include "Psys.h"
+#include "Debris.h"
 #include "Base.h"
 #include "Vessel.h"
 #include "resource.h"
 #include "Orbiter.h"
+#include "WorldBases.h"
 #include "Launchpad.h"
 #include "MenuInfoBar.h"
 #include "Dialogs.h"
@@ -43,9 +56,29 @@
 #include "DlgCtrl.h"
 #include "GraphicsAPI.h"
 #include "ConsoleManager.h"
+#include "Trajectory.h"
+#include "MapView.h"
+#include "Relativity.h"
+#include "MfdWindow.h"
+#include "Transfer.h"
+#include "Replay.h"
+#include "Audio/AudioSystem.h"
 #include "imgui.h"
+#ifdef _WIN32
 #include "imgui_impl_win32.h"
+#endif
 #include <filesystem>
+#include "WorldStore.h"
+#include <limits>
+
+// file of the MFD windows kept between sessions (ORBITER_MFD_WINDOWS: another
+// file, or 0: none)
+static const char *MfdWindowsFile ()
+{
+	const char *e = getenv ("ORBITER_MFD_WINDOWS");
+	if (e && !strcmp (e, "0")) return nullptr;
+	return (e && *e) ? e : "MFDWindows.cfg";
+}
 
 #include "Tracy.hpp"
 
@@ -86,8 +119,6 @@ extern BOOL     g_bAppUseZBuffer;
 extern BOOL     g_bAppUseBackBuffer;
 double          g_nearplane      = 5.0;
 double          g_farplane       = 5e6;
-const double    MinWarpLimit     = 0.1;  // make variable
-const double    MaxWarpLimit     = 1e5;  // make variable
 DWORD           g_qsaveid        = 0;
 DWORD           g_customcmdid    = 0;
 int             g_iCursorShowCount = 0;
@@ -138,13 +169,15 @@ HELPCONTEXT DefHelpContext = {
 // =======================================================================
 // Function prototypes
 
+#ifdef _WIN32
 HRESULT ConfirmDevice (DDCAPS*, D3DDEVICEDESC7*);
 
 //LRESULT CALLBACK WndProc3D (HWND, UINT, WPARAM, LPARAM);
 INT_PTR CALLBACK BkMsgProc (HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
+void    SetEnvironmentVars ();
+#endif
 
 VOID    DestroyWorld ();
-void    SetEnvironmentVars ();
 HANDLE hMutex = 0;
 HANDLE hConsoleMutex = 0;
 
@@ -152,6 +185,7 @@ HANDLE hConsoleMutex = 0;
 // _matherr()
 // trap global math exceptions
 
+#ifdef _WIN32
 int _matherr(struct _exception *except )
 {
 	if (!strcmp (except->name, "acos")) {
@@ -160,6 +194,7 @@ int _matherr(struct _exception *except )
 	}
 	return 0;
 }
+#endif // _WIN32
 
 
 // =======================================================================
@@ -167,6 +202,7 @@ int _matherr(struct _exception *except )
 // Application entry containing message loop
 
 
+#ifdef _WIN32
 INT WINAPI WinMain (HINSTANCE hInstance, HINSTANCE, LPSTR strCmdLine, INT nCmdShow)
 {
 #ifdef _CRTDBG_MAP_ALLOC
@@ -220,7 +256,9 @@ INT WINAPI WinMain (HINSTANCE hInstance, HINSTANCE, LPSTR strCmdLine, INT nCmdSh
 	delete g_pOrbiter;
 	return 0;
 }
+#endif // _WIN32
 
+#ifdef _WIN32
 void SetEnvironmentVars ()
 {
 	// Set search path to "Modules" subdirectory so that DLLs are found
@@ -236,6 +274,7 @@ void SetEnvironmentVars ()
 	}
 	_getcwd (cwd, 512);
 }
+#endif // _WIN32
 
 // =======================================================================
 // InitializeWorld()
@@ -285,12 +324,18 @@ VOID DestroyWorld ()
 //-----------------------------------------------------------------------------
 Orbiter::Orbiter ()
 {
+	// [basebuilder] live base edits kept in the scenario's bases (saved with it)
+	baseEditor.OnApplied ([this](Planet *pl, const Base *old, Base *nw) {
+		worldBases.Record (pl, old ? old->Name () : "", nw, old ? old->Stock () : false);
+	});
 	// override base class defaults
     //m_bAppUseZBuffer  = TRUE;
     //m_fnConfirmDevice = ConfirmDevice;
 
+#ifdef _WIN32
 	// Initialise timer
 	timeBeginPeriod(1);
+#endif
 
 	pDI             = new DInput(this); TRACENEW
 	pConfig         = new Config; TRACENEW
@@ -344,14 +389,26 @@ Orbiter::Orbiter ()
 	RegisterMenuCmd("Info",     "MenuInfoBar/info.png",     [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgInfo>();});
 	RegisterMenuCmd("Options",  "MenuInfoBar/options.png",  [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgOptions>();});
 	RegisterMenuCmd("Map",      "MenuInfoBar/map.png",      [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgMap>();});
+	RegisterMenuCmd("MFD",      "MenuInfoBar/Default/ExtMFD.png", [](void *) {if (g_pOrbiter->GetMfdWindows()) g_pOrbiter->GetMfdWindows()->Open();});
 	RegisterMenuCmd("Record",   "MenuInfoBar/record.png",   [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgRecorder>();});
+#ifdef _WIN32
 	RegisterMenuCmd("Help",     "MenuInfoBar/help.png",     [](void *) {
 			extern HELPCONTEXT DefHelpContext;
 			DefHelpContext.topic = (char*)"/mainmenu.htm";
 			g_pOrbiter->OpenHelp (&DefHelpContext);			
 		});
+#else
+	RegisterMenuCmd("Help",     "MenuInfoBar/help.png",     [](void *) {g_pOrbiter->OpenKeyHelp();}); // (no help viewer: the keys)
+#endif
 	RegisterMenuCmd("Save",     "MenuInfoBar/save.png",     [](void *) {g_pOrbiter->Quicksave();});
+#ifdef _WIN32
 	RegisterMenuCmd("Exit",     "MenuInfoBar/exit.png",     [](void *) {PostMessage(g_pOrbiter->GetRenderWnd(), WM_CLOSE, 0, 0);});
+#else
+	// (closed after the frame, as the flight menu does: closing the session
+	// at once, from within the menu bar being drawn, ended its user
+	// interface under it - a crash)
+	RegisterMenuCmd("Exit",     "MenuInfoBar/exit.png",     [](void *) {g_pOrbiter->PlatformCloseRequest();});
+#endif
 
 }
 
@@ -364,6 +421,7 @@ Orbiter::~Orbiter ()
 	CloseApp ();
 }
 
+#ifdef _WIN32
 //-----------------------------------------------------------------------------
 // Name: Create()
 // Desc: This method selects a D3D device
@@ -449,6 +507,7 @@ HRESULT Orbiter::Create (HINSTANCE hInstance)
 	
 	return S_OK;
 }
+#endif // _WIN32
 
 //-----------------------------------------------------------------------------
 // Name: SaveConfig()
@@ -456,8 +515,12 @@ HRESULT Orbiter::Create (HINSTANCE hInstance)
 //-----------------------------------------------------------------------------
 void Orbiter::SaveConfig ()
 {
+	const char *noSave = getenv ("ORBITER_NO_SAVE");
+	if (noSave && *noSave == '1') return; // (tests: ORBITER_NO_SAVE)
 	pConfig->Write (); // save current settings
+#ifdef _WIN32
 	m_pLaunchpad->WriteExtraParams ();
+#endif
 }
 
 //-----------------------------------------------------------------------------
@@ -467,6 +530,7 @@ void Orbiter::SaveConfig ()
 VOID Orbiter::CloseApp (bool fast_shutdown)
 {
 	SaveConfig();
+	m_audio.reset (); // (also before a fast exit: the device stops, a render's file is closed)
 	while (m_Plugin.size()) UnloadModule (m_Plugin.begin()->hDLL);
 
 	if (bRoughType)
@@ -476,8 +540,10 @@ VOID Orbiter::CloseApp (bool fast_shutdown)
 		delete pDI;
 		if (memstat) delete memstat;
 		if (pConfig)  delete pConfig;
+#ifdef _WIN32
 		if (m_pLaunchpad) delete m_pLaunchpad;
 		if (hBk) DestroyWindow (hBk);
+#endif
 		if (pState)   delete pState;
 		if (script) delete script;
 		if (ncustomcmd) {
@@ -488,9 +554,13 @@ VOID Orbiter::CloseApp (bool fast_shutdown)
 			delete []customcmd;
 			customcmd = NULL;
 		}
+#ifdef _WIN32
 		oapiUnregisterCustomControls (hInst);
+#endif
 	}
+#ifdef _WIN32
 	timeEndPeriod (1);
+#endif
 }
 
 //-----------------------------------------------------------------------------
@@ -518,7 +588,7 @@ int Orbiter::GetVersion () const
 static bool FindStandaloneDll(const char *path, const char *name, char* cbufOut)
 {
 	sprintf (cbufOut, "%s\\%s.dll", path, name);
-	return fs::exists(cbufOut);
+	return fs::exists(orbiter::platform::ModulePath(cbufOut));
 }
 
 //! Finds module consisting of a plugin DLL inside a plugin-specific folder
@@ -527,7 +597,7 @@ static bool FindStandaloneDll(const char *path, const char *name, char* cbufOut)
 static bool FindDllInPluginFolder(const char *path, const char *name, char* cbufOut)
 {
 	sprintf(cbufOut, "%s\\%s\\%s.dll", path, name, name);
-	return fs::exists(cbufOut);
+	return fs::exists(orbiter::platform::ModulePath(cbufOut));
 }
 
 void Orbiter::LoadModules(const std::string& path, const std::list<std::string>& names)
@@ -538,9 +608,10 @@ void Orbiter::LoadModules(const std::string& path, const std::list<std::string>&
 
 void Orbiter::LoadModules(const std::string& path)
 {
-	for (const auto& entry : fs::directory_iterator(path)) {
+	std::error_code ec; // a missing module directory just means there's nothing to load
+	for (const auto& entry : fs::directory_iterator(orbiter::platform::ResolvePath(path), ec)) {
 		auto fpath = entry.path();
-		if (fpath.extension().string() == ".dll") {
+		if (fpath.extension().string() == orbiter::platform::ModuleExt) {
 			LoadModule(path.c_str(), fpath.stem().string().c_str());
 		}
 	}
@@ -668,20 +739,55 @@ VOID Orbiter::Launch (const char *scenario)
 {
 	PrintModules();
 
+#ifdef _WIN32
 	HCURSOR hCursor = SetCursor (LoadCursor (NULL, IDC_WAIT));
+#endif
 	bool have_state = false;
-	pConfig->Write (); // save current settings
+	const char *noSave = getenv ("ORBITER_NO_SAVE");
+	if (!(noSave && *noSave == '1')) pConfig->Write (); // save current settings (tests: not - ORBITER_NO_SAVE)
+#ifdef _WIN32
 	m_pLaunchpad->WriteExtraParams ();
+#endif
 
+	// [basebuilder] why a launch started no session, for the launcher (kept
+	// over the backdrop session launched after it, until the page takes it)
+	if (!bBackdrop) lastLaunchError.clear ();
 	if (!have_state && !pState->Read (ScnPath (scenario))) {
+		std::string path (ScnPath (scenario));
+		if (!worlds::WorldOfSave (path).empty ()) { // [basebuilder] a world's save that is gone: back to the launcher
+			std::string werr = "World: this save is gone: " + std::filesystem::path (path).stem ().string ();
+			LOGOUT_ERR ("%s", werr.c_str ());
+			printf ("%s\n", werr.c_str ());
+			fflush (stdout);
+			lastLaunchError = werr;
+			relaunchRoot.clear ();
+			return;
+		}
 		LOGOUT_ERR ("Scenario not found: %s", scenario);
 		TerminateOnError();
+	}
+
+	// [basebuilder] a world's save: its ship designs from the world's
+	// snapshots (before anything of the session is made); a save with no
+	// ship left starts no session
+	{
+		std::string werr, path (ScnPath (scenario));
+		if (!world.Begin (path, werr)) {
+			LOGOUT_ERR ("%s", werr.c_str ());
+			printf ("%s\n", werr.c_str ());
+			fflush (stdout);
+			lastLaunchError = werr;
+			relaunchRoot.clear ();
+			return;
+		}
 	}
 
 	long m0 = memstat->HeapUsage();
 	CreateRenderWindow (pConfig, scenario);
 	simheapsize = memstat->HeapUsage()-m0;
+#ifdef _WIN32
 	SetCursor (hCursor);
+#endif
 }
 
 //-----------------------------------------------------------------------------
@@ -696,7 +802,9 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 	LOGOUT("");
 	LOGOUT("**** Creating simulation session");
 
+#ifdef _WIN32
 	m_pLaunchpad->Hide(); // hide launchpad dialog while the render window is visible
+#endif
 	
 	if (gclient) {
 		if(pState->SplashScreen())
@@ -732,6 +840,9 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 		pDlgMgr->AddEntry(g_select);
 		g_input = new InputBox(); TRACENEW
 		pDlgMgr->AddEntry(g_input);
+		mapView = new MapView(); TRACENEW
+		pDlgMgr->AddEntry(mapView);
+		mfdWindows = std::make_unique<MfdWindows> (pDlgMgr);
 
 		// playback screen annotation manager
 		snote_playback = gclient->clbkCreateAnnotation ();
@@ -739,9 +850,15 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 	else {
 		pDlgMgr = new DialogManager(this, m_pConsole->WindowHandle());
 	}
+	if (pConfig->CfgRecPlayPrm.ReplayFrames > 1 && !bBackdrop) {
+		replay = new Replay ((size_t)pConfig->CfgRecPlayPrm.ReplayFrames); TRACENEW
+		pDlgMgr->AddEntry(replay);
+	}
 
 	// read simulation environment state
 	strcpy (ScenarioName, scenario);
+	rootScenario = relaunchRoot.empty () ? std::string (scenario) : relaunchRoot;
+	relaunchRoot.clear ();
 	g_qsaveid = 0;
 	launch_tick = 3;
 
@@ -758,15 +875,49 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 	else if (Cfg()->CfgDebugPrm.FixedStep > 0.0)
 		td.SetFixedStep(Cfg()->CfgDebugPrm.FixedStep);
 
+	// [basebuilder] The scenario's bases (BEGIN_BASES) go onto the planets as
+	// the world is made: each planet takes its entries before it sets up its
+	// bases (Planet constructor), so a saved base is set up like a stock one
+	// and the terrain's levelling, decks and dry land are made from the final
+	// list; and before the vessels are read (InitState below), so a vessel
+	// landed on a saved base's pad finds it. (The graphics client makes the
+	// bases' visuals later still, in clbkPostCreation.)
+	worldBases.Begin (ScnPath (scenario));
 	if (!InitializeWorld (pState->Solsys())) {
+		worldBases.Clear ();
 		LOGOUT_ERR_FILENOTFOUND_MSG(g_pOrbiter->ConfigPath (pState->Solsys()), "while initialising solar system %s", pState->Solsys());
 		TerminateOnError();
 		return 0;
 	}
+	worldBases.End ();
 	LOGOUT("Finished initialising world");
 	time_prev = std::chrono::steady_clock::now() - std::chrono::milliseconds(1); // make sure SimDT > 0 for first frame
 
-	g_psys->InitState (ScnPath (scenario));
+	if (const char *rb = getenv ("ORBITER_TEST_REMOVE_BASE")) { // [basebuilder] test hook (Scenario.BaseTextTest): "Planet/Base"
+		std::string spec (rb);
+		size_t sl = spec.find ('/');
+		Planet *pl = sl == std::string::npos ? nullptr : g_psys->GetPlanet (spec.substr (0, sl).c_str (), true);
+		Base *b = pl ? pl->GetBase (spec.substr (sl + 1).c_str (), true) : nullptr;
+		if (b) {
+			LOGOUT ("RemoveBase test hook: %s navs %u", rb, (unsigned)pl->NavMgr ().nNav ());
+#ifdef _WIN32
+			_putenv_s ("ORBITER_TEST_REMOVE_BASE_NAVS", std::to_string (pl->NavMgr ().nNav ()).c_str ()); // (the count before, for the script)
+#else
+			setenv ("ORBITER_TEST_REMOVE_BASE_NAVS", std::to_string (pl->NavMgr ().nNav ()).c_str (), 1); // (the count before, for the script)
+#endif
+			if (!pl->RemoveBase (b)) LOGOUT_WARN ("RemoveBase test hook: %s refused", rb);
+		} else LOGOUT_WARN ("RemoveBase test hook: no base %s", rb);
+	}
+
+	{
+		std::vector<std::string> left; // [basebuilder] a world's ships whose designs are missing
+		g_psys->InitState (ScnPath (scenario), world.Active () ? &world.SkippedClasses () : nullptr, &left);
+		world.ReportSkipped (left);
+	}
+
+	predictor = std::make_unique<trajectory::Predictor>();
+	predictor->maxDays = pConfig->CfgPhysicsPrm.PredictionDays;
+	predictTarget = nullptr;
 
 	g_focusobj = 0;
 	Vessel *vfocus = g_psys->GetVessel (pState->Focus());
@@ -837,7 +988,7 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 		LOGOUT ("Finished initialising panels");
 	}
 
-	if (pCfg->CfgLogicPrm.bStartPaused) {
+	if (pCfg->CfgLogicPrm.bStartPaused && !bBackdrop) {
 		BeginTimeStep (true);
 		UpdateWorld(); // otherwise it doesn't get initialised during pause
 		EndTimeStep (true);
@@ -847,11 +998,17 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 	if (m_pConsole)
 		m_pConsole->EchoIntro();
 
+	creator::SessionStarted (); // [creator] the hangar's user interface
+
+	// the MFD windows of the last session
+	if (mfdWindows && !bBackdrop)
+		if (const char *path = MfdWindowsFile ()) mfdWindows->Restore (path);
+
 	// suppress throttle update on launch
 	if (pDI->joyprop.bThrottle && pCfg->CfgJoystickPrm.bThrottleIgnore) {
 		DIJOYSTATE2 js;
 		if (pDI->PollJoystick(&js))
-			plZ4 = *(long*)(((BYTE*)&js) + pDI->joyprop.ThrottleOfs) >> 3;
+			plZ4 = *(LONG*)(((BYTE*)&js) + pDI->joyprop.ThrottleOfs) >> 3;
 	}
 
 	return hRenderWnd;
@@ -862,11 +1019,17 @@ void Orbiter::PreCloseSession()
 	// DEBUG
 	if (pDlgMgr)  { pDlgMgr->Clear(); }
 
-	if (gclient && pConfig->CfgDebugPrm.bSaveExitScreen) {
+	if (gclient && pConfig->CfgDebugPrm.bSaveExitScreen && !bBackdrop) {
 		// Render the scene once without the ImGui dialogs shown
 		// so they don't appear on the preview
 		Render3DEnvironment(true);
 		gclient->clbkSaveSurfaceToImage (0, "Images\\CurrentState", oapi::IMAGE_JPG);
+	}
+	if (gclient && world.Active () && !bBackdrop) { // [basebuilder] the exit save's thumbnail (CloseSession writes the save)
+		std::string next = worlds::NextSavePath (world.Dir (), "autosave");
+		// (taken at the end of the next frame: one rendered now, without the dialogs)
+		if (gclient->clbkSaveFrameScaled ((next.substr (0, next.size () - 4) + ".jpg").c_str (), 480, 270, 0.85f))
+			Render3DEnvironment (true);
 	}
 }
 
@@ -878,12 +1041,41 @@ void Orbiter::CloseSession ()
 {
 	DWORD i;
 
+	creator::flightlog::SessionEnding (); // [flightlog] (a hangar flight's log is finished)
+	creator::KeepMfds (); // [cockpit] (a hangar flight's MFD modes, for the next flight)
+	if (replay) replay->Exit (); // (the live state is saved)
 	bSession = false;
+	if (m_audio) m_audio->EndSession ();
+	predictor.reset(); // (stops its thread before the world goes)
+	planners.clear();  // (as their workers)
+	predictTarget = nullptr;
 
 	if      (bRecord)   ToggleRecorder();
 	else if (bPlayback) EndPlayback();
-	const char* desc = pConfig->CfgDebugPrm.bSaveExitScreen ? "CurrentState_img" : "CurrentState";
-	SaveScenario (CurrentScenario, desc, 2);
+	// (the launchpad's backdrop session leaves the user's state and windows as they were)
+	// (ORBITER_NO_SAVE=1: tests running side by side in one folder leave the user's state alone - and
+	// each other's)
+	const char *noSaveEnv = getenv ("ORBITER_NO_SAVE");
+	const bool noSave = noSaveEnv && *noSaveEnv == '1';
+	if (world.Active () && !bBackdrop) {
+		// [basebuilder] a world's session ends with a save into the world (also
+		// in tests: ORBITER_NO_SAVE keeps the user's own state, which this is not),
+		// and not into Scenarios/(Current state): that would carry the world's
+		// bases and designs into an ordinary scenario
+		if (SaveWorld ("autosave").empty ()) // (the launcher says so)
+			lastLaunchError = "World " + world.Name () + ": the exit save failed: " + world.SaveError ();
+	} else if (!bBackdrop && !noSave) {
+		const char* desc = pConfig->CfgDebugPrm.bSaveExitScreen ? "CurrentState_img" : "CurrentState";
+		SaveScenario (CurrentScenario, desc, 2);
+	}
+	worldBases.Clear (); // [basebuilder] (after the last save of the session)
+	baseEditor.Clear (); // [basebuilder] (edits not made yet dropped; old bases freed)
+	world.End ();
+	if (mfdWindows) {
+		if (!bBackdrop && !noSave)
+			if (const char *path = MfdWindowsFile ()) mfdWindows->Save (path);
+		mfdWindows->CloseAll ();
+	}
 	if (hScnInterp) {
 		script->DelInterpreter (hScnInterp);
 		hScnInterp = NULL;
@@ -898,8 +1090,10 @@ void Orbiter::CloseSession ()
 	}
 
 	if (pConfig->CfgDebugPrm.ShutdownMode == 0 && !bFastExit) { // normal cleanup
+#ifdef _WIN32
 		m_pLaunchpad->Show(); // show launchpad dialog again
 		m_pLaunchpad->ShowWaitPage (true, simheapsize);
+#endif
 		if (gclient) {
 			gclient->clbkCloseSession (false);
 			Base::DestroyStaticDeviceObjects ();
@@ -912,11 +1106,16 @@ void Orbiter::CloseSession ()
 			nsnote = 0;
 		}
 
+		if (mapView)  { pDlgMgr->DelEntry (mapView); delete mapView; mapView = 0; }
+		mfdWindows.reset ();
+		if (replay)   { pDlgMgr->DelEntry (replay); delete replay; replay = 0; }
 		if (g_input)  { delete g_input; g_input = 0; }
 		if (g_select) { delete g_select; g_select = 0; }
 		if (g_pane) { delete g_pane;   g_pane = 0; }
 		if (pDlgMgr)  { delete pDlgMgr; pDlgMgr = 0; }
 		Instrument::GlobalExit (gclient);
+		Instrument::ForgetSession (); // [accfixE] (the MFDs' and HUDs' saved states name this session's ship and bodies)
+		HUD::ForgetSession ();
 		meshmanager.Flush(); // destroy buffered meshes
 		DestroyWorld ();     // destroy logical objects
 		if (gclient)
@@ -929,8 +1128,12 @@ void Orbiter::CloseSession ()
 		pDI->DestroyDevices();
 		pDI->SetRenderWindow(NULL);
 
+#ifdef _WIN32
 		m_pLaunchpad->ShowWaitPage (false);
+#endif
 	} else {
+		if (mapView)  { if (pDlgMgr) pDlgMgr->DelEntry (mapView); delete mapView; mapView = 0; }
+		if (replay)   { if (pDlgMgr) pDlgMgr->DelEntry (replay); delete replay; replay = 0; }
 		if (pDlgMgr)  { delete pDlgMgr; pDlgMgr = 0; }
 		if (gclient) {
 			gclient->clbkCloseSession (true);
@@ -948,8 +1151,12 @@ void Orbiter::CloseSession ()
 			exit (0); // just kill the process
 		} else {
 			LOGOUT("**** Respawning Orbiter process\r\n");
+#ifdef _WIN32
 			const char *name = "orbiter.exe";
 			_execl (name, name, "-l", NULL);   // respawn the process
+#else
+			exit (0); // no launchpad to return to
+#endif
 		}
 	}
 	LOGOUT("**** Closing simulation session");
@@ -998,6 +1205,7 @@ HRESULT Orbiter::Render3DEnvironment (bool hidedialogs)
     return S_OK;
 }
 
+#ifdef _WIN32
 //-----------------------------------------------------------------------------
 // Name: ScreenToClient()
 // Desc: Converts screen to client coordinates. In fullscreen mode they are identical
@@ -1007,7 +1215,9 @@ void Orbiter::ScreenToClient (POINT *pt) const
 	if (!IsFullscreen() && hRenderWnd)
 		::ScreenToClient (hRenderWnd, pt);
 }
+#endif // _WIN32
 
+#ifdef _WIN32
 //-----------------------------------------------------------------------------
 // Name: Run()
 // Desc: Message-processing loop. Idle time is used to render the scene.
@@ -1057,7 +1267,7 @@ INT Orbiter::Run ()
 			}
         }
 		if (bRenderOnce && bVisible) {
-			if (FAILED (Render3DEnvironment ()))
+			if (FAILED (Render3DEnvironment (replay && replay->Exporting())))
 				if (hRenderWnd) DestroyWindow (hRenderWnd);
 			bRenderOnce = FALSE;
 		}
@@ -1073,6 +1283,7 @@ INT Orbiter::Run ()
 	hRenderWnd = NULL;
     return msg.wParam;
 }
+#endif // _WIN32
 
 void Orbiter::SingleFrame ()
 {
@@ -1089,6 +1300,7 @@ void Orbiter::SingleFrame ()
 	}
 }
 
+#ifdef _WIN32
 void Orbiter::TerminateOnError ()
 {
 	LogOut (">>> TERMINATING <<<");
@@ -1098,7 +1310,9 @@ void Orbiter::TerminateOnError ()
 		"Orbiter: Critical Error", MB_OK | MB_ICONERROR);
 	exit (1);
 }
+#endif // _WIN32
 
+#ifdef _WIN32
 void Orbiter::UpdateServerWnd (HWND hWnd)
 {
 	char cbuf[256];
@@ -1117,7 +1331,9 @@ void Orbiter::UpdateServerWnd (HWND hWnd)
 	sprintf (cbuf, "%zd", g_psys->nVessel());
 	SetWindowText (GetDlgItem (hWnd, IDC_STATIC7), cbuf);
 }
+#endif // _WIN32
 
+#ifdef _WIN32
 void Orbiter::InitRotationMode ()
 {
 	bKeepFocus = true;
@@ -1141,7 +1357,9 @@ void Orbiter::InitRotationMode ()
 		ClipCursor (&rScreen);
 	}
 }
+#endif // _WIN32
 
+#ifdef _WIN32
 void Orbiter::ExitRotationMode ()
 {
 	bKeepFocus = false;
@@ -1157,6 +1375,7 @@ void Orbiter::ExitRotationMode ()
 		ClipCursor (NULL);
 	}
 }
+#endif // _WIN32
 
 void Orbiter::OnOptionChanged(DWORD cat, DWORD item)
 {
@@ -1176,7 +1395,9 @@ void Orbiter::OnOptionChanged(DWORD cat, DWORD item)
 //-----------------------------------------------------------------------------
 void Orbiter::Pause (bool bPause)
 {
-	if (bRunning != bPause) return;  // nothing to do
+	if (!bPause && replay && replay->Active()) return; // (held during the replay)
+	// (against the pending request: a pause and resume in the same frame cancel)
+	if (bRequestRunning != bPause) return;  // nothing to do
 	bRequestRunning = !bPause;
 }
 
@@ -1309,6 +1530,9 @@ bool Orbiter::KillVessels ()
 			// broadcast vessel destruction to all open dialogs
 			//if (gclient) gclient->clbkDialogBroadcast (MSG_KILLVESSEL, vessel);
 			if (pDlgMgr) pDlgMgr->BroadcastMessage (MSG_KILLVESSEL, vessel);
+			if (replay) replay->Forget (vessel);
+			if (predictTarget == vessel) predictTarget = nullptr;
+			planners.erase (vessel);
 			// echo deletion on console window
 			if (m_pConsole) {
 				char cbuf[256];
@@ -1320,6 +1544,15 @@ bool Orbiter::KillVessels ()
 		}
 	}
 	return true;
+}
+
+transfer::Planner *Orbiter::TransferPlanner (Vessel *v, bool create)
+{
+	if (!v) return nullptr;
+	auto it = planners.find (v);
+	if (it != planners.end()) return it->second.get();
+	if (!create) return nullptr;
+	return (planners[v] = std::make_unique<transfer::Planner> (v)).get();
 }
 
 void Orbiter::NotifyObjectJump (const Body *obj, const Vector &shift)
@@ -1346,12 +1579,26 @@ void Orbiter::NotifyObjectSize (const Body *obj)
 //-----------------------------------------------------------------------------
 void Orbiter::SetWarpFactor (double warp, bool force, double delay)
 {
+	shipWarp = 0.0; // (Orbiter's clock from here)
 	if (warp == td.Warp())
 		return; // nothing to do
 	if (bPlayback && pConfig->CfgRecPlayPrm.bReplayWarp && !force) return;
 	const double EPS = 1e-6;
-	if      (warp < MinWarpLimit) warp = MinWarpLimit;
+	// (ORBITER_MIN_WARP=<w>: slower than MinWarpLimit allowed - renders' deep
+	// slow motion, e.g. a black hole's break-up; not for play)
+	static const double minWarp = [] { const char *e = getenv ("ORBITER_MIN_WARP"); double w = e ? atof (e) : 0.0; return w > 0.0 ? std::min (w, MinWarpLimit) : MinWarpLimit; } ();
+	if      (warp < minWarp) warp = minWarp;
 	else if (warp > MaxWarpLimit) warp = MaxWarpLimit;
+	if (warp > td.Warp() && warp > ATM_WARP_LIMIT) {
+		double lim = AtmWarpLimit ();
+		if (warp > lim) {
+			warp = std::max (lim, std::min (td.Warp(), warp));
+			char cbuf[64];
+			snprintf (cbuf, sizeof (cbuf), "%gx while flying in the atmosphere", lim);
+			flightevent::Post (flightevent::INFO, "Time acceleration limited", cbuf);
+			if (warp == td.Warp()) return;
+		}
+	}
 	if (fabs (warp-td.Warp()) > EPS) {
 		td.SetWarp (warp, delay);
 		if (td.WarpChanged()) ApplyWarpFactor();
@@ -1378,6 +1625,10 @@ void Orbiter::SetWarpFactor (double warp, bool force, double delay)
 void Orbiter::IncWarpFactor ()
 {
 	const double EPS = 1e-6;
+	if (shipWarp > 0.0) {
+		SetShipWarp (pow (10.0, floor (log10 (shipWarp)+EPS)+1.0));
+		return;
+	}
 	double logw = log10 (td.Warp());
 	SetWarpFactor (pow (10.0, floor (logw+EPS)+1.0));
 }
@@ -1389,8 +1640,191 @@ void Orbiter::IncWarpFactor ()
 void Orbiter::DecWarpFactor ()
 {
 	const double EPS = 1e-6;
+	if (shipWarp > 0.0) {
+		SetShipWarp (pow (10.0, ceil (log10 (shipWarp)-EPS)-1.0));
+		return;
+	}
 	double logw = log10 (td.Warp());
 	SetWarpFactor (pow (10.0, ceil (logw-EPS)-1.0));
+}
+
+//-----------------------------------------------------------------------------
+// Ship-time warp: time acceleration on the focus vessel's clock
+//-----------------------------------------------------------------------------
+void Orbiter::SetShipWarp (double warp)
+{
+	if (warp <= 0.0) {
+		if (shipWarp > 0.0) {
+			shipWarp = 0.0;
+			if (td.Warp() > MaxWarpLimit) SetWarpFactor (MaxWarpLimit, true);
+			if (m_pConsole) m_pConsole->Echo ("Ship-time warp off");
+		}
+		return;
+	}
+	shipWarp = std::clamp (warp, MinWarpLimit, ShipWarpLimit);
+	UpdateShipWarp ();
+	if (m_pConsole) {
+		char cbuf[256];
+		sprintf (cbuf, "Ship-time warp set to %0.4g", shipWarp);
+		m_pConsole->Echo (cbuf);
+	}
+}
+
+std::string Orbiter::LatestQuicksave () const
+{
+	if (world.Active ()) { // [basebuilder] the world's newest quicksave (its full path)
+		for (const worlds::SaveInfo &s : worlds::Saves (world.Dir ()))
+			if (s.kind == "quick") return std::filesystem::absolute (s.path).string ();
+		return "";
+	}
+	// (Quicksave\<scenario> NNNN.scn: the newest of this scenario's)
+	std::string base (rootScenario.empty () ? std::string (ScenarioName) : rootScenario);
+	size_t sl = base.find_last_of ("/\\");
+	if (sl != std::string::npos) base = base.substr (sl + 1);
+	if (base.size() > 4 && base.compare (base.size() - 4, 4, ".scn") == 0) base.resize (base.size() - 4);
+	if (base.empty ()) return "";
+	std::string dir (pConfig->CfgDirPrm.ScnDir);
+	for (char &c : dir) if (c == '\\') c = '/';
+	std::error_code ec;
+	std::filesystem::path qdir (orbiter::platform::ResolvePath ((dir + "Quicksave").c_str()));
+	std::string best;
+	std::filesystem::file_time_type bt;
+	for (const auto &e : std::filesystem::directory_iterator (qdir, ec)) {
+		if (!e.is_regular_file (ec) || e.path().extension() != ".scn") continue;
+		std::string stem = e.path().stem().string();
+		if (stem.size() <= base.size() || stem.compare (0, base.size() + 1, base + " ") != 0) continue;
+		auto t = e.last_write_time (ec);
+		if (best.empty () || t > bt) best = stem, bt = t;
+	}
+	return best.empty () ? std::string () : "Quicksave/" + best;
+}
+
+double Orbiter::AtmWarpLimit () const
+{
+	const double NONE = std::numeric_limits<double>::infinity (); // (nothing in the air: no limit of its own)
+	if (!g_psys) return NONE;
+	auto flying = [](const VesselBase *v) {
+		const SurfParam *sp = v->SurfaceParams ();
+		return v->InFreeFlight () && sp && sp->is_in_atm && sp->dynp > ATM_WARP_DYNP;
+	};
+	// (debris only near the ship flown or the camera: pieces falling far
+	// behind - a rocket's spent boosters while it climbs on to orbit - fly
+	// on at any time acceleration, their drag bounded per step: Debris::
+	// UpdateBodyForces. They held the ship in orbit at 10x)
+	const double NEAR2 = ATM_WARP_DEBRIS_RANGE * ATM_WARP_DEBRIS_RANGE;
+	auto near = [&](const VesselBase *d) {
+		if (g_focusobj && d->GPos().dist2 (g_focusobj->GPos()) < NEAR2) return true;
+		if (g_camera && (g_camera->Target() == d || d->GPos().dist2 (g_camera->GPos()) < NEAR2)) return true;
+		return false;
+	};
+	// [impl18] coming down near the ground: under a parachute (slow, so the dynamic pressure is
+	// low, but a long step at 100x overshot the canopy's drag and broke it off), or below
+	// ATM_WARP_DESCENT over the ground, descending in the air - capped as soon as it starts, so
+	// that no step jumps into the ground
+	auto descending = [](const Vessel *v) {
+		if (!v->InFreeFlight ()) return false;
+		const SurfParam *sp = v->SurfaceParams ();
+		if (v->chuteOpen && sp && sp->is_in_atm) return true;
+		return sp && sp->is_in_atm && sp->atmrho > 0.0 && sp->alt < ATM_WARP_DESCENT && sp->vspd < -1.0;
+	};
+	for (DWORD i = 0; i < g_psys->nVessel(); i++) {
+		const Vessel *v = g_psys->GetVessel (i);
+		if (v->Destroyed ()) continue;
+		if (flying (v)) return ATM_WARP_LIMIT;
+		if (descending (v) && near (v)) return ATM_WARP_LIMIT;
+	}
+	for (size_t i = 0; i < g_psys->nDebris(); i++) {
+		const Debris *d = g_psys->GetDebris (i);
+		if (flying (d) && near (d)) return ATM_WARP_LIMIT;
+	}
+	return NONE;
+}
+
+void Orbiter::CapWarp (double warp)
+{
+	if (td.Warp() <= warp) return;
+	if (shipWarp > 0.0) {
+		shipWarp = std::max (MinWarpLimit, shipWarp * warp / td.Warp());
+		td.SetWarp (warp, 0.0);
+		ApplyWarpFactor ();
+	} else SetWarpFactor (warp);
+}
+
+bool Orbiter::DeepSpace (const Vector &gpos)
+{
+	if (!g_psys) return false;
+	return g_psys->Gacc (gpos).length() < DeepSpaceG;
+}
+
+int Orbiter::originSettle = 0;
+
+bool Orbiter::WorldParked (const Vector &gpos, const CelestialBody *root)
+{
+	bool moved = originSettle > 0 || (g_psys && g_psys->Origin().length2() > 0.0);
+	if (!moved && td.Warp() <= MaxWarpLimit * (1.0 + 1e-9)) return false;
+	// (in the system the origin is at, at a usual time warp: flown as ever)
+	if (root && g_psys && root == g_psys->OriginRoot () && originSettle <= 0 && td.Warp() <= MaxWarpLimit * (1.0 + 1e-9)) return false;
+	return !DeepSpace (gpos);
+}
+
+void Orbiter::UpdateOrigin ()
+{
+	// Precision far from the Sun: doubles resolve 4 m at a parsec, 32 km at
+	// 8 kpc. In deep space the global frame's origin follows the focus
+	// (moved to it whenever it is OriginRange away); elsewhere it is the
+	// Solar System's barycentre. While it is away, the vessels about the
+	// bodies follow their conics (exact relative to their reference bodies,
+	// WorldParked), for a few steps after it returned too (their positions
+	// recovered from the conics).
+	// In another star system (the focus's reference body's root is not the
+	// Sun's) the origin is at that system's root, moved to it again when it
+	// has moved OriginRange from it; the vessels of other systems are parked.
+	if (!g_psys) return;
+	const Vector &o = g_psys->Origin ();
+	Vector delta;
+	// (deep space, with a margin to leave it once the origin moved)
+	bool deep = g_focusobj && g_psys->Gacc (g_focusobj->GPos ()).length () < DeepSpaceG * (o.length2 () > 0.0 ? 2.0 : 1.0);
+	const CelestialBody *sunRoot = g_psys->nStar () ? g_psys->GetStar (0) : nullptr;
+	const CelestialBody *home = g_focusobj && g_focusobj->ElRef () ? g_focusobj->ElRef ()->Root () : nullptr;
+	const CelestialBody *root = g_psys->OriginRoot ();
+	if (deep) {
+		if (g_focusobj->GPos ().length () > OriginRange) delta = g_focusobj->GPos (), root = nullptr;
+	} else if (home && home != sunRoot) {
+		if (root != home || home->GPos ().length () > OriginRange) {
+			delta = home->GPos ();
+			if (root != home) originSettle = 2;
+			root = home;
+		}
+	} else if (o.length2 () > 0.0) {
+		delta = -o, root = nullptr;
+		originSettle = 2;
+	}
+	if (delta.length2 () > 0.0) {
+		g_psys->ShiftOrigin (delta);
+		g_psys->SetOriginRoot (root);
+		if (g_psys->Origin ().length2 () == 0.0)
+			LOGOUT ("Global frame: origin back at the Solar System's barycentre");
+		else if (root)
+			LOGOUT ("Global frame: origin at %s", root->Name ());
+	} else if (originSettle > 0) originSettle--;
+}
+
+void Orbiter::UpdateShipWarp ()
+{
+	if (shipWarp <= 0.0) return;
+	// (Orbiter's clock per the vessel's: dt/dtau, from its speed and the
+	// potential; the vessel's own step stays bounded on its clock)
+	double rate = 1.0, wmax = MaxWarpLimit;
+	if (g_focusobj) {
+		double phi = RigidBody::Potential (g_focusobj->GPos());
+		rate = 1.0 / (1.0 + relativity::ClockRateMinus1 (g_focusobj->GVel().length2(), phi));
+		if (DeepSpace (g_focusobj->GPos())) wmax = DeepWarpLimit;
+	}
+	double w = std::clamp (shipWarp * rate, MinWarpLimit, wmax);
+	if (fabs (w - td.Warp()) > 1e-6 * w) {
+		td.SetWarp (w, 0.0);
+		ApplyWarpFactor ();
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -1442,9 +1876,18 @@ bool Orbiter::SaveScenario (const char *fname, const char *desc, int desc_type)
 	if (ofs) {
 		// save scenario state
 		pState->Write(ofs, desc, desc_type, 0);
+		if (world.Active ()) { // [basebuilder] (a save into the world: BEGIN_WORLD, BEGIN_SHIPDEFS)
+			std::vector<std::string> classes;
+			for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+				const Vessel *v = g_psys->GetVessel (i);
+				if ((!v->Destroyed () || v == g_focusobj) && v->ClassName ()) classes.push_back (v->ClassName ());
+			}
+			world.WriteSections (ofs, classes);
+		}
 		//pState->Write(ofs, 0, pConfig->CfgDebugPrm.bSaveExitScreen ? "CurrentState_img" : "CurrentState");
 		g_camera->Write (ofs);
 		if (g_pane) g_pane->Write (ofs);
+		worldBases.Write (ofs); // [basebuilder] (the bases before the vessels on them)
 		g_psys->Write (ofs);
 
 		// let plugins save their states to the scenario file
@@ -1462,17 +1905,66 @@ bool Orbiter::SaveScenario (const char *fname, const char *desc, int desc_type)
 }
 
 //-----------------------------------------------------------------------------
+// [basebuilder] A save into the session's world
+//-----------------------------------------------------------------------------
+std::string Orbiter::SaveWorld (const char *kind)
+{
+	if (!world.Active () || !g_psys) return "";
+	std::error_code ec;
+	std::string path = std::filesystem::absolute (worlds::NextSavePath (world.Dir (), kind), ec).string ();
+	if (!std::filesystem::is_directory (std::filesystem::path (path).parent_path (), ec)) {
+		world.SetSaveError ("cannot save: no folder " + std::filesystem::path (path).parent_path ().string ());
+		LOGOUT_ERR ("World %s: %s", world.Name ().c_str (), world.SaveError ().c_str ());
+		return "";
+	}
+	char desc[256];
+	snprintf (desc, sizeof (desc), "World %s, %s save at T = %0.0f", world.Name ().c_str (), kind, td.SimT0);
+	world.BeginSave (kind);
+	bool ok = SaveScenario (path.c_str (), desc, 0);
+	world.EndSave ();
+	world.Saved ();
+	if (!ok) {
+		std::filesystem::remove (path, ec);
+		world.SetSaveError ("cannot write " + path);
+		LOGOUT_ERR ("World %s: %s", world.Name ().c_str (), world.SaveError ().c_str ());
+		return "";
+	}
+	world.SetSaveError ("");
+	// (the save the session was loaded from stays: Restart goes back to it)
+	if (!strcmp (kind, "autosave")) worlds::RotateAutosaves (world.Dir (), 5, rootScenario.empty () ? std::string () : std::string (ScnPath (rootScenario.c_str ())));
+	worlds::Touch (world.Dir ());
+	LOGOUT ("World %s: saved %s", world.Name ().c_str (), path.c_str ());
+	return path;
+}
+
+//-----------------------------------------------------------------------------
 // Name: Quicksave()
 // Desc: save current status in-game
 //-----------------------------------------------------------------------------
 VOID Orbiter::Quicksave ()
 {
-	int i;
-	char desc[256], fname[256];
+	if (world.Active ()) { // [basebuilder] into the world
+		std::string path = SaveWorld ("quick");
+		if (!path.empty ()) {
+			if (gclient) gclient->clbkSaveFrameScaled ((path.substr (0, path.size () - 4) + ".jpg").c_str (), 480, 270, 0.85f);
+			oapiAddNotification (OAPINOTIF_SUCCESS, "Saved", std::filesystem::path (path).stem ().string ().c_str ());
+		} else oapiAddNotification (OAPINOTIF_ERROR, "Failed to save", world.Name ().c_str ());
+		return;
+	}
+	char desc[256], fname[512];
 	sprintf (desc, "Orbiter saved state at T = %0.0f", td.SimT0);
-	for (i = strlen(ScenarioName)-1; i > 0; i--)
-		if (ScenarioName[i-1] == '\\') break;
-	sprintf (fname, "Quicksave\\%s %04d", ScenarioName+i, ++g_qsaveid);
+	// (named after the scenario the player chose - also after loading one of
+	// its quicksaves - and numbered on from the newest there: a session
+	// started again begins at 1 and overwrote it)
+	std::string base (rootScenario.empty () ? std::string (ScenarioName) : rootScenario);
+	size_t sl = base.find_last_of ("/\\");
+	if (sl != std::string::npos) base = base.substr (sl + 1);
+	if (base.size() > 4 && base.compare (base.size() - 4, 4, ".scn") == 0) base.resize (base.size() - 4);
+	std::string latest = LatestQuicksave ();
+	int n = 0;
+	if (!latest.empty () && sscanf (latest.c_str() + latest.size() - 4, "%d", &n) != 1) n = 0;
+	g_qsaveid = std::max<DWORD> (g_qsaveid, (DWORD)std::max (n, 0)) + 1;
+	snprintf (fname, sizeof (fname), "Quicksave\\%s %04d", base.c_str(), (int)g_qsaveid);
 	if(SaveScenario (fname, desc, 0))
 		oapiAddNotification(OAPINOTIF_SUCCESS, "Scenario saved successfully", fname);
 	else
@@ -1527,11 +2019,11 @@ const char *Orbiter::GetDefRecordName (void) const
 	const char *playbackdir = pState->PlaybackDir();
 	int i;
 	for (i = strlen(playbackdir)-1; i > 0; i--)
-		if (playbackdir[i-1] == '\\') break;
+		if (playbackdir[i-1] == '\\' || playbackdir[i-1] == '/') break;
 	return playbackdir+i;
 }
 
-bool Orbiter::ToggleRecorder (bool force, bool append)
+bool Orbiter::ToggleRecorder (bool force, bool append, const char *name)
 {
 	if (bPlayback) return true; // don't allow recording during playback
 
@@ -1541,7 +2033,9 @@ bool Orbiter::ToggleRecorder (bool force, bool append)
 	char cbuf[256];
 	bool bStartRecorder = !bRecord;
 	if (bStartRecorder) {
-		if (pDlg) {
+		if (name && *name) {
+			sname = name;
+		} else if (pDlg) {
 			pDlg->GetRecordName (cbuf, 256);
 			sname = cbuf;
 		} else sname = GetDefRecordName();
@@ -1731,11 +2225,13 @@ const Mesh *Orbiter::LoadMeshGlobal (const char *fname, LoadMeshClbkFunc fClbk)
 VOID Orbiter::Output2DData ()
 {
 	g_pane->Draw ();
-	if (g_pane) {
-		for (DWORD i = 0; i < nsnote; i++)
-			snote[i]->Render();
-		if (snote_playback && pConfig->CfgRecPlayPrm.bShowNotes) snote_playback->Render();
-	}
+	// (screen annotations and flight events are drawn as panels by the
+	// user interface: MenuInfoBar's AnnotationPanels and EventBanners)
+}
+
+void Orbiter::ShowInfoMessage (const char *msg, double duration)
+{
+	flightevent::Post (flightevent::INFO, msg, nullptr, nullptr, nullptr, duration);
 }
 
 //-----------------------------------------------------------------------------
@@ -1776,6 +2272,7 @@ bool Orbiter::BeginTimeStep (bool running)
 	if(deltat>0.1) deltat=0.1; // Prevent huge deltat when using breakpoints
 
 	time_prev = time_curr;
+	if (running) UpdateShipWarp ();
 	td.BeginStep (deltat, running);
 
 	if (!running) return true;
@@ -1796,16 +2293,30 @@ void Orbiter::EndTimeStep (bool running)
 
 	// Update panels
 	if (g_camera) g_camera->Update ();                           // camera
-	if (g_pane) g_pane->Update (td.SimT1, td.SysT1);
+	if (g_pane) g_pane->Update (td.SimT1, td.UiT1);   // (the session's clock: repeatable in fixed-step runs)
 
 	// Update visual states
 	if (gclient) gclient->clbkUpdate (bRunning);
 	g_bForceUpdate = false;                        // clear flag
 
+	// Sound (and a render's mix of this step)
+	if (m_audio) m_audio->Step ();
+
+	// [basebuilder] a world's autosave (real time; between steps)
+	if (bSession && world.AutosaveDue ()) { // [basebuilder] (a failing autosave: told once, until one is made)
+		if (world.AutosaveResult (!SaveWorld ("autosave").empty ()))
+			oapiAddNotification (OAPINOTIF_ERROR, "Autosave failed", (world.Name () + ": " + world.SaveError ()).c_str ());
+	}
+
 	// check for termination of demo mode
-	if (SessionLimitReached())
+	if (SessionLimitReached()) {
+#ifdef _WIN32
 		if (hRenderWnd) PostMessage(hRenderWnd, WM_CLOSE, 0, 0);
 		else CloseSession();
+#else
+		CloseSession();
+#endif
+	}
 }
 
 bool Orbiter::SessionLimitReached() const
@@ -1938,6 +2449,7 @@ void Orbiter::ModulePostStep ()
 	// broadcast to vessels
 	for (DWORD i = 0; i < g_psys->nVessel(); i++)
 		g_psys->GetVessel(i)->ModulePostStep (td.SimT1, td.SimDT, td.MJD1);
+	creator::flightlog::Step (); // [flightlog] (a hangar flight's log)
 
 	// broadcast to modules
 	for (auto it = m_Plugin.begin(); it != m_Plugin.end(); it++)
@@ -1948,26 +2460,66 @@ void Orbiter::ModulePostStep ()
 // Name: UpdateWorld()
 // Desc: Update world to current time
 //-----------------------------------------------------------------------------
+// wall-clock time of the last UpdateWorld's parts [ms]: the pre-step
+// callbacks, the state update, the post-step callbacks (oapiGetCoreStepTimes)
+double g_coreStepTimes[3] = { 0.0, 0.0, 0.0 };
+
 VOID Orbiter::UpdateWorld ()
 {
-	// module pre-timestep callbacks
+	using clk = std::chrono::steady_clock;
+	auto ms = [](clk::time_point a, clk::time_point b) { return std::chrono::duration<double, std::milli> (b - a).count (); };
+	auto t0 = clk::now ();
+	// the global frame's origin (deep space), then module pre-timestep callbacks
+	if (bRunning && td.SimDT) UpdateOrigin ();
 	if (bRunning) ModulePreStep ();
+	auto t1 = clk::now ();
 
 	// update world
 	g_bStateUpdate = true;
 	if (bRunning && td.SimDT) {
 		if (bPlayback) FRecorder_Play();
 		g_psys->Update (g_bForceUpdate);           // logical objects
+		if (replay) replay->Record ();
+		// (something flying into the air at a time acceleration too high there)
+		if (td.Warp() > ATM_WARP_LIMIT && !(replay && replay->Active())) {
+			double lim = AtmWarpLimit ();
+			if (td.Warp() > lim) {
+				CapWarp (lim);
+				char cbuf[64];
+				snprintf (cbuf, sizeof (cbuf), "%gx while flying in the atmosphere", lim);
+				flightevent::Post (flightevent::INFO, "Time acceleration limited", cbuf);
+			}
+		}
 	}
+	if (replay && replay->Active()) replay->Update ();
 	if (pDlgMgr) pDlgMgr->UpdateDialogs(); // SHOULD BE DONE BY GRAPHICS CLIENT!
+	auto t2 = clk::now ();
 
 	// module post-timestep callbacks
 	if (bRunning) ModulePostStep ();
+	auto t3 = clk::now ();
+	g_coreStepTimes[0] = ms (t0, t1), g_coreStepTimes[1] = ms (t1, t2), g_coreStepTimes[2] = ms (t2, t3);
 
 	g_bStateUpdate = false;
 
-	if (!KillVessels())  // kill any vessels marked for deletion
+	if (!KillVessels()) { // kill any vessels marked for deletion
+#ifdef _WIN32
 		if (hRenderWnd) DestroyWindow (hRenderWnd);
+#endif
+	}
+	if (bSession) baseEditor.Apply (); // [basebuilder] live base edits (outside the state update)
+
+	// (the focus vessel lost: the simulation runs on - the wreck, its debris
+	// and fire, as they come; its banner (Vessel::Destroy) says so, and Esc
+	// opens the flight menu as "flight over": nothing pauses by itself)
+
+	// trajectory prediction of the focus vessel
+	if (predictor && g_focusobj && bSession && !(replay && replay->Active()))
+		predictor->Update (g_focusobj, predictTarget);
+
+	// transfer planners: results of their workers, corrections due
+	if (bSession && !(replay && replay->Active()))
+		for (auto &p : planners) p.second->Update ();
 
 	//g_texmanager->OutputInfo();
 }
@@ -1977,6 +2529,7 @@ const char *Orbiter::KeyState() const
 	return simkstate;
 }
 
+#ifdef _WIN32
 //-----------------------------------------------------------------------------
 // Name: UserInput()
 // Desc: Process user input via DirectInput keyboard and joystick (but not
@@ -2004,9 +2557,11 @@ HRESULT Orbiter::UserInput ()
 		// When focus-follows-mouse is active and the mouse is not over any
 		// ImGui window, route keyboard input to the simulation even though
 		// ImGui's WantCaptureKeyboard may still be true (NavEnableKeyboard
-		// keeps ImGui's internal focus alive after a click).
+		// keeps ImGui's internal focus alive after a click). (Not
+		// io.WantCaptureMouse: overlays like the map view set it over their
+		// own graphics, which would block the keyboard there.)
 		bool imguiWantsKeyboard = io.WantCaptureKeyboard &&
-			(pConfig->CfgUIPrm.MouseFocusMode == 0 || io.WantCaptureMouse);
+			(pConfig->CfgUIPrm.MouseFocusMode == 0 || ImGui::IsWindowHovered (ImGuiHoveredFlags_AnyWindow) || ImGui::IsAnyItemActive ());
 
 		// keyboard input: immediate key interpretation
 		hr = didev->GetDeviceState (sizeof(buffer), &buffer);
@@ -2017,7 +2572,9 @@ HRESULT Orbiter::UserInput ()
 		if (SUCCEEDED (hr) && !imguiWantsKeyboard)
 			for (i = 0; i < 256; i++)
 				simkstate[i] |= buffer[i];
-		bool consume = BroadcastImmediateKeyboardEvent (simkstate);
+		// a field of an MFD display is being edited: it takes the keys
+		bool mfdEdit = g_pane && g_pane->MFDEditing ();
+		bool consume = mfdEdit || BroadcastImmediateKeyboardEvent (simkstate);
 		if (!skipkbd && !consume) {
 			KbdInputImmediate_System (simkstate);
 			if (bRunning) KbdInputImmediate_OnRunning (simkstate);
@@ -2027,7 +2584,10 @@ HRESULT Orbiter::UserInput ()
 		hr = didev->GetDeviceData (sizeof(DIDEVICEOBJECTDATA), dod, &dwItems, 0);
 		if ((hr == DIERR_NOTACQUIRED || hr == DIERR_INPUTLOST) && SUCCEEDED (didev->Acquire()))
 			hr = didev->GetDeviceData (sizeof(DIDEVICEOBJECTDATA), dod, &dwItems, 0);
-		if (SUCCEEDED (hr) && !imguiWantsKeyboard) {
+		if (SUCCEEDED (hr) && !imguiWantsKeyboard && mfdEdit) {
+			for (DWORD k = 0; k < dwItems; k++)
+				if (dod[k].dwData & 0x80) g_pane->MFDEditKey (dod[k].dwOfs);
+		} else if (SUCCEEDED (hr) && !imguiWantsKeyboard) {
 			BroadcastBufferedKeyboardEvent (buffer, dod, dwItems);
 			if (!skipkbd) {
 				KbdInputBuffered_System (buffer, dod, dwItems);
@@ -2054,6 +2614,7 @@ HRESULT Orbiter::UserInput ()
 
 	return S_OK;
 }
+#endif // _WIN32
 
 //-----------------------------------------------------------------------------
 // Name: SendKbdBuffered()
@@ -2086,7 +2647,7 @@ bool Orbiter::SendKbdImmediate(char kstate[256], bool onRunningOnly)
 {
 	if (onRunningOnly && !bRunning) return false;
 	for (int i = 0; i < 256; i++)
-		simkstate[i] |= kstate[i];
+		simkstate[i] |= kstate[i], simkPending[i] |= kstate[i]; // [catalogue] (pending: for the next input pass)
 	bAllowInput = true; // make sure the render window processes inputs
 	return true;
 }
@@ -2101,7 +2662,7 @@ void Orbiter::KbdInputImmediate_System (char *kstate)
 	bool smooth_cam = true; // make user-selectable
 
 	const double cam_acc = 0.02;
-	double cam_vmax = td.SysDT * 1.0;
+	double cam_vmax = td.UiDT () * 1.0;
 	double max_dv = cam_vmax*cam_acc;
 
 	static double dphi = 0.0, dtht = 0.0;
@@ -2179,8 +2740,8 @@ void Orbiter::KbdInputImmediate_System (char *kstate)
 		//if (keymap.IsLogicalKey (kstate, OAPI_LKEY_TrackRotateUp))      g_camera->ShiftTheta (-td.SysDT);
 		//if (keymap.IsLogicalKey (kstate, OAPI_LKEY_TrackRotateDown))    g_camera->ShiftTheta ( td.SysDT);
 		// move external camera in/out
-		if (keymap.IsLogicalKey (kstate, OAPI_LKEY_TrackAdvance))       g_camera->ShiftDist (-td.SysDT);
-		if (keymap.IsLogicalKey (kstate, OAPI_LKEY_TrackRetreat))       g_camera->ShiftDist ( td.SysDT);
+		if (keymap.IsLogicalKey (kstate, OAPI_LKEY_TrackAdvance))       g_camera->ShiftDist (-td.UiDT());
+		if (keymap.IsLogicalKey (kstate, OAPI_LKEY_TrackRetreat))       g_camera->ShiftDist ( td.UiDT());
 		// tilt ground observer camera
 		//if (keymap.IsLogicalKey (kstate, OAPI_LKEY_GroundTiltLeft))     g_camera->Rotate ( td.SysDT,  0);
 		//if (keymap.IsLogicalKey (kstate, OAPI_LKEY_GroundTiltRight))    g_camera->Rotate (-td.SysDT,  0);
@@ -2193,13 +2754,13 @@ void Orbiter::KbdInputImmediate_System (char *kstate)
 		//if (keymap.IsLogicalKey (kstate, OAPI_LKEY_CockpitRotateUp))    g_camera->Rotate ( 0,  td.SysDT, true);
 		//if (keymap.IsLogicalKey (kstate, OAPI_LKEY_CockpitRotateDown))  g_camera->Rotate ( 0, -td.SysDT, true);
 		// shift 2-D panels
-		if (keymap.IsLogicalKey (kstate, OAPI_LKEY_PanelShiftLeft))     g_pane->ShiftPanel ( td.SysDT*pConfig->CfgLogicPrm.PanelScrollSpeed, 0.0);
-		if (keymap.IsLogicalKey (kstate, OAPI_LKEY_PanelShiftRight))    g_pane->ShiftPanel (-td.SysDT*pConfig->CfgLogicPrm.PanelScrollSpeed, 0.0);
-		if (keymap.IsLogicalKey (kstate, OAPI_LKEY_PanelShiftUp))       g_pane->ShiftPanel (0.0,  td.SysDT*pConfig->CfgLogicPrm.PanelScrollSpeed);
-		if (keymap.IsLogicalKey (kstate, OAPI_LKEY_PanelShiftDown))     g_pane->ShiftPanel (0.0, -td.SysDT*pConfig->CfgLogicPrm.PanelScrollSpeed);
+		if (keymap.IsLogicalKey (kstate, OAPI_LKEY_PanelShiftLeft))     g_pane->ShiftPanel ( td.UiDT ()*pConfig->CfgLogicPrm.PanelScrollSpeed, 0.0);
+		if (keymap.IsLogicalKey (kstate, OAPI_LKEY_PanelShiftRight))    g_pane->ShiftPanel (-td.UiDT ()*pConfig->CfgLogicPrm.PanelScrollSpeed, 0.0);
+		if (keymap.IsLogicalKey (kstate, OAPI_LKEY_PanelShiftUp))       g_pane->ShiftPanel (0.0,  td.UiDT ()*pConfig->CfgLogicPrm.PanelScrollSpeed);
+		if (keymap.IsLogicalKey (kstate, OAPI_LKEY_PanelShiftDown))     g_pane->ShiftPanel (0.0, -td.UiDT ()*pConfig->CfgLogicPrm.PanelScrollSpeed);
 	}
-	if (keymap.IsLogicalKey (kstate, OAPI_LKEY_IncFOV)) IncFOV ( 0.4*g_camera->Aperture()*td.SysDT);
-	if (keymap.IsLogicalKey (kstate, OAPI_LKEY_DecFOV)) IncFOV (-0.4*g_camera->Aperture()*td.SysDT);
+	if (keymap.IsLogicalKey (kstate, OAPI_LKEY_IncFOV)) IncFOV ( 0.4*g_camera->Aperture()*td.UiDT());
+	if (keymap.IsLogicalKey (kstate, OAPI_LKEY_DecFOV)) IncFOV (-0.4*g_camera->Aperture()*td.UiDT());
 }
 
 //-----------------------------------------------------------------------------
@@ -2277,6 +2838,27 @@ void Orbiter::KbdInputBuffered_System (char *kstate, DIDEVICEOBJECTDATA *dod, DW
 		if (!(dod[i].dwData & 0x80)) continue; // only process key down events
 		DWORD key = dod[i].dwOfs;
 
+		// Esc (no modifier): the flight menu
+		if (key == OAPI_KEY_ESCAPE && !KEYMOD_SHIFT(kstate) && !KEYMOD_CONTROL(kstate) && !KEYMOD_ALT(kstate) && pDlgMgr && gclient) {
+			DlgKeyHelp *keys = pDlgMgr->EntryExists<DlgKeyHelp>();
+			if (keys && keys->IsActive()) { // (the shortcut sheet closes first)
+				keys->Close();
+				continue;
+			}
+			// (a dialog with the focus closes itself on this Esc; else the dialog
+			// opened last closes - focus follows the mouse, often in the view -
+			// and only with none open does the menu open)
+			DlgFlightMenu *open = pDlgMgr->EntryExists<DlgFlightMenu>();
+			if (!(open && open->IsActive())) {
+				if (pDlgMgr->DialogFocused ()) continue;
+				if (pDlgMgr->CloseLastOpened ()) continue;
+			}
+			DlgFlightMenu *menu = pDlgMgr->EntryExists<DlgFlightMenu>();
+			if (!menu) menu = pDlgMgr->MakeEntry<DlgFlightMenu>();
+			menu->Toggle();
+			continue;
+		}
+
 		if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_Pause))                TogglePause();
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_Quicksave))            Quicksave();
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_StepIncFOV))           SetFOV(ceil((g_camera->Aperture() * DEG + 1e-6) / 5.0) * 5.0 * RAD);
@@ -2285,12 +2867,14 @@ void Orbiter::KbdInputBuffered_System (char *kstate, DIDEVICEOBJECTDATA *dod, DW
 			CFG_UIPRM &prm = g_pOrbiter->Cfg()->CfgUIPrm;
 			prm.MenuMode = prm.MenuMode == 0 ? 2:0;
 		}
-		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgHelp))              pDlgMgr->EnsureEntry<DlgHelp>();
+		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgHelp))              OpenKeyHelp();
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgCamera))            pDlgMgr->EnsureEntry<DlgCamera>();
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgSimspeed))          pDlgMgr->EnsureEntry<DlgTacc>();
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgCustomCmd))         pDlgMgr->EnsureEntry<DlgFunction>();
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgInfo))              pDlgMgr->EnsureEntry<DlgInfo>();
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgMap))               pDlgMgr->EnsureEntry<DlgMap>();
+		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_MapView))              { if (mapView) mapView->Toggle(); }
+		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_Replay))               { if (replay) replay->Toggle(); }
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgRecorder))          pDlgMgr->EnsureEntry<DlgRecorder>();
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_ToggleCamInternal))    SetView(g_focusobj, !g_camera->IsExternal());
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgVisHelper))         pDlgMgr->EnsureEntry<DlgOptions>()->SwitchPage("Visual helpers");
@@ -2303,7 +2887,9 @@ void Orbiter::KbdInputBuffered_System (char *kstate, DIDEVICEOBJECTDATA *dod, DW
 			if (bPlayback) EndPlayback();
 			else ToggleRecorder ();
 		} else if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_Quit)) {
+#ifdef _WIN32
 			if (hRenderWnd) PostMessage (hRenderWnd, WM_CLOSE, 0, 0);
+#endif
 		} else if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_SelectPrevVessel)) {
 			if (g_pfocusobj) SetFocusObject (g_pfocusobj);
 		}
@@ -2323,7 +2909,11 @@ void Orbiter::KbdInputBuffered_System (char *kstate, DIDEVICEOBJECTDATA *dod, DW
 
 			else if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_HUDColour))        g_pane->ToggleHUDColour();
 		} else {
-			if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_ToggleTrackMode))  g_camera->SetTrackMode ((ExtCamMode)(((int)g_camera->GetExtMode()+1)%3));
+			// F2: the next camera mode, Shift+F2 the previous one
+			if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_ToggleTrackMode))  g_camera->CycleTrackMode (1);
+			else if (key == (keymap.Key (OAPI_LKEY_ToggleTrackMode) & 0xFF) && KEYMOD_SHIFT (kstate) && !KEYMOD_CONTROL (kstate) && !KEYMOD_ALT (kstate))
+				g_camera->CycleTrackMode (-1);
+			else if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_CockpitResetCam)) g_camera->ResetExtView (); // (Home: behind the target)
 		}
 	}
 }
@@ -2385,27 +2975,27 @@ void Orbiter::UserJoyInput_System (DIJOYSTATE2 *js)
 		DWORD dir = js->rgdwPOV[0];
 		if (g_camera->IsExternal()) {  // use the joystick's coolie hat to rotate external camera
 			if (js->rgbButtons[2]) { // shift instrument panel
-				if      (dir <  5000 || dir > 31000) g_camera->Rotate (0,  td.SysDT);
-				else if (dir > 13000 && dir < 23000) g_camera->Rotate (0, -td.SysDT);
-				if      (dir >  4000 && dir < 14000) g_camera->Rotate (-td.SysDT, 0);
-				else if (dir > 22000 && dir < 32000) g_camera->Rotate ( td.SysDT, 0);
+				if      (dir <  5000 || dir > 31000) g_camera->Rotate (0,  td.UiDT());
+				else if (dir > 13000 && dir < 23000) g_camera->Rotate (0, -td.UiDT());
+				if      (dir >  4000 && dir < 14000) g_camera->Rotate (-td.UiDT(), 0);
+				else if (dir > 22000 && dir < 32000) g_camera->Rotate ( td.UiDT(), 0);
 			} else {
-				if      (dir <  5000 || dir > 31000) g_camera->AddTheta (-td.SysDT);
-				else if (dir > 13000 && dir < 23000) g_camera->AddTheta ( td.SysDT);
-				if      (dir >  4000 && dir < 14000) g_camera->AddPhi   ( td.SysDT);
-				else if (dir > 22000 && dir < 32000) g_camera->AddPhi   (-td.SysDT);
+				if      (dir <  5000 || dir > 31000) g_camera->AddTheta (-td.UiDT());
+				else if (dir > 13000 && dir < 23000) g_camera->AddTheta ( td.UiDT());
+				if      (dir >  4000 && dir < 14000) g_camera->AddPhi   ( td.UiDT ());
+				else if (dir > 22000 && dir < 32000) g_camera->AddPhi   (-td.UiDT ());
 			}
 		} else { // internal view
 			if (js->rgbButtons[2]) { // shift instrument panel
-				if      (dir <  5000 || dir > 31000) g_pane->ShiftPanel (0.0,  td.SysDT*pConfig->CfgLogicPrm.PanelScrollSpeed);
-				else if (dir > 13000 && dir < 23000) g_pane->ShiftPanel (0.0, -td.SysDT*pConfig->CfgLogicPrm.PanelScrollSpeed);
-				if      (dir >  4000 && dir < 14000) g_pane->ShiftPanel (-td.SysDT*pConfig->CfgLogicPrm.PanelScrollSpeed, 0.0);
-				else if (dir > 22000 && dir < 32000) g_pane->ShiftPanel ( td.SysDT*pConfig->CfgLogicPrm.PanelScrollSpeed, 0.0);
+				if      (dir <  5000 || dir > 31000) g_pane->ShiftPanel (0.0,  td.UiDT ()*pConfig->CfgLogicPrm.PanelScrollSpeed);
+				else if (dir > 13000 && dir < 23000) g_pane->ShiftPanel (0.0, -td.UiDT ()*pConfig->CfgLogicPrm.PanelScrollSpeed);
+				if      (dir >  4000 && dir < 14000) g_pane->ShiftPanel (-td.UiDT ()*pConfig->CfgLogicPrm.PanelScrollSpeed, 0.0);
+				else if (dir > 22000 && dir < 32000) g_pane->ShiftPanel ( td.UiDT ()*pConfig->CfgLogicPrm.PanelScrollSpeed, 0.0);
 			} else {                 // rotate camera
-				if      (dir <  5000 || dir > 31000) g_camera->Rotate (0,  td.SysDT, true);
-				else if (dir > 13000 && dir < 23000) g_camera->Rotate (0, -td.SysDT, true);
-				if      (dir >  4000 && dir < 14000) g_camera->Rotate (-td.SysDT, 0, true);
-				else if (dir > 22000 && dir < 32000) g_camera->Rotate ( td.SysDT, 0, true);
+				if      (dir <  5000 || dir > 31000) g_camera->Rotate (0,  td.UiDT (), true);
+				else if (dir > 13000 && dir < 23000) g_camera->Rotate (0, -td.UiDT (), true);
+				if      (dir >  4000 && dir < 14000) g_camera->Rotate (-td.UiDT (), 0, true);
+				else if (dir > 22000 && dir < 32000) g_camera->Rotate ( td.UiDT (), 0, true);
 			}
 		}
 	}
@@ -2438,7 +3028,7 @@ void Orbiter::UserJoyInput_OnRunning (DIJOYSTATE2 *js)
 	}
 
 	if (pDI->joyprop.bThrottle) { // main thrusters via throttle control
-		long lZ4 = *(long*)(((BYTE*)js)+pDI->joyprop.ThrottleOfs) >> 3;
+		long lZ4 = *(LONG*)(((BYTE*)js)+pDI->joyprop.ThrottleOfs) >> 3;
 		if (lZ4 != plZ4) {
 			if (ignorefirst) {
 				if (abs(lZ4-plZ4) > 10) ignorefirst = false;
@@ -2461,6 +3051,7 @@ bool Orbiter::MouseEvent (UINT event, DWORD state, DWORD x, DWORD y)
 	}
 
 	if (BroadcastMouseEvent (event, state, x, y)) return true;
+	if (g_pane && g_pane->MFDPointer (event, state, x, y)) return true; // the MFD displays (also while paused)
 	if (event == WM_MOUSEMOVE) return false; // may be lifted later
 
 	if (bRunning) {
@@ -2513,6 +3104,7 @@ void Orbiter::BroadcastBufferedKeyboardEvent (char *kstate, DIDEVICEOBJECTDATA *
 // Desc: Render window message handler
 //-----------------------------------------------------------------------------
 
+#ifdef _WIN32
 LRESULT Orbiter::MsgProc (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
 	if (ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam))
@@ -2529,7 +3121,7 @@ LRESULT Orbiter::MsgProc (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	case WM_KEYDOWN: {
 		ImGuiIO& io = ImGui::GetIO();
 		bool imguiWantsKbd = io.WantCaptureKeyboard &&
-			(pConfig->CfgUIPrm.MouseFocusMode == 0 || io.WantCaptureMouse);
+			(pConfig->CfgUIPrm.MouseFocusMode == 0 || ImGui::IsWindowHovered (ImGuiHoveredFlags_AnyWindow) || ImGui::IsAnyItemActive ());
 		if (imguiWantsKbd) {
 			return 0;
 		}
@@ -2657,7 +3249,9 @@ LRESULT Orbiter::MsgProc (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	}
     return DefWindowProc (hWnd, uMsg, wParam, lParam);
 }
+#endif // _WIN32
 
+#ifdef _WIN32
 //-----------------------------------------------------------------------------
 // Name: ActivateRoughType()
 // Desc: Suppress font smoothing
@@ -2675,7 +3269,9 @@ bool Orbiter::ActivateRoughType ()
 		return true;
 	} else return false;
 }
+#endif // _WIN32
 
+#ifdef _WIN32
 //-----------------------------------------------------------------------------
 // Name: DeactivateRoughType()
 // Desc: Re-enable font smoothing
@@ -2690,6 +3286,7 @@ bool Orbiter::DeactivateRoughType ()
 		return true;
 	} else return false;
 }
+#endif // _WIN32
 
 //-----------------------------------------------------------------------------
 // Name: AttachGraphicsClient()
@@ -2722,7 +3319,9 @@ bool Orbiter::RegisterWindow (HINSTANCE hInstance, HWND hWnd, DWORD flag)
 
 void Orbiter::UpdateDeallocationProgress()
 {
+#ifdef _WIN32
 	m_pLaunchpad->UpdateWaitProgress();
+#endif
 }
 
 HWND Orbiter::OpenDialog (int id, DLGPROC pDlg, void *context)
@@ -2743,6 +3342,14 @@ HWND Orbiter::OpenDialog (HINSTANCE hInstance, int id, DLGPROC pDlg, void *conte
 HWND Orbiter::OpenDialogEx (HINSTANCE hInstance, int id, DLGPROC pDlg, DWORD flag, void *context)
 {
 	return (pDlgMgr ? pDlgMgr->OpenDialogEx (hInstance, id, hRenderWnd, pDlg, flag, context) : NULL);
+}
+
+void Orbiter::OpenKeyHelp ()
+{
+	if (!pDlgMgr) return;
+	DlgKeyHelp *dlg = pDlgMgr->EntryExists<DlgKeyHelp>();
+	if (!dlg) dlg = pDlgMgr->MakeEntry<DlgKeyHelp>();
+	dlg->Toggle();
 }
 
 void Orbiter::OpenHelp (const HELPCONTEXT *hcontext)
@@ -2779,6 +3386,7 @@ HWND Orbiter::IsDialog (HINSTANCE hInstance, DWORD resId)
 // Nonmember functions
 //=============================================================================
 
+#ifdef _WIN32
 INT_PTR CALLBACK BkMsgProc (HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
 	switch (uMsg) {
@@ -2790,3 +3398,4 @@ INT_PTR CALLBACK BkMsgProc (HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	}
 	return 0;
 }
+#endif // _WIN32

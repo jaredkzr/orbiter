@@ -1,0 +1,35 @@
+BEGIN_HYPERDESC
+<h1>A vessel defined by a script</h1>
+The Lua ShuttlePB (Config/Vessels/ScriptPB.cfg: class, meshes, thrusters,
+airfoils and animations set up by its script through the ScriptVessel
+module) on the ground at Edwards: it must be made as its script says, lift
+off on its hover engine, fly forward on its main engine and use its
+attitude thrusters (Script/Tests/ScriptVesselTest).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/ScriptVesselTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship SPB
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET SPB
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+SPB:ScriptPB
+  STATUS Landed Earth
+  POS -117.8000 34.9000
+  HEADING 90.00
+  PRPLEVEL 0:1.000
+END
+END_SHIPS

@@ -1,0 +1,42 @@
+{
+  "note": "[r19] Tech levels (design 19, section 9; Doc/PartKit.md 'Tech levels'). Legacy is not here: it means today's code paths. Real: the stock Atlantis's numbers (SSME 2 170 732 N at Isp 453 s vacuum, 363 s sea level; RCS 7 740 N at 316 s; 77 564.3 kg empty; its OMS, 26 700 N at 316 s, is the kerosene family's Isp - 311 s - with the thrust the author's: the kit has no ~25-30 kN orbital engine, CalibShuttle pins it). Future: the stock Delta-glider's (two 160 kN mains, hover 110 kN front + 2 x 36 kN aft, retro 34 kN, RCS 2.5 kN, all at 40 km/s = 4079 s; 600 kg RCS fuel; 11 000 kg empty). Task 5.3 tuned the areal masses (Future light 9.0 -> 6.9, Real tiles 24.0 -> 30.0) so the calibration ships (Tests/Kit/CalibDG, CalibShuttle) land within 10 %; the other areal masses, the heat limits and the gear sizing are still a first guess (no calibration measures them). [r19] cabin (task 5.3): a shape cabin that is the crew's place carries fittings (crew, avionics, life support) of fittingsPerM3 x its volume, at its centre (a pod part has its own). [r19] densities (task 5.3): a level's propellant densities [kg/m3] where they differ from the kit's; Future fusion 127 (the DG's 12 900 kg in the DG body's tank); Real names none (the kit's physical ones). [r19] attitude (task 5.3 fix 1): attitude jets on Real and Future: thrust [N], isp [s] and perJet [kg of the attitude store a jet brings] over the kit's (400 N, 220 s, 10 kg); Future the DG's 2.5 kN at 4079 s, perJet 37.5 (CalibDG's 16 jets carry the DG's 600 kg); Real Atlantis's 7 740 N at 316 s, the kit's 10 kg a jet (no target). [r19] groups (task 7.1): hover and retro engines are calibrated per group, not by their family: a size m hover or retro part gives the group's thrust, other sizes by the kit's ratio. Future: the DG's hover 110 kN and retro 34 kN. Real: the Atlantis OMS's 26 700 N for retro; Atlantis has no hover engine, so Real hover is a PLACEHOLDER at the same OMS class (26 700 N). [r19] (task 6.3 fix 1) solid (Real, Future): a shape's solid motor - its grain fills loadFraction of the region (a bored grain; Legacy 0.9), its case and nozzle weigh caseFraction x the propellant (the shape's shell when more): the srb template holds the Shuttle booster's 501.7 t and weighs its 87.6 t inert (Atlantis.h). Real light 14 -> 19: the external tank template's dry mass, 29.4 t against Atlantis's 29.9 t. Real hydrogen gimbal 10.5: the SSME's (a thruster's gimbal range on Real/Future when its family gives one).",
+  "real": {
+    "areal": { "light": 19.0, "tiles": 30.0, "heavy": 40.0 },
+    "families": {
+      "hydrogen": { "thrust": 2170732, "ispVac": 453, "ispSl": 363, "twr": 70, "gimbal": 10.5 },
+      "kerosene": { "thrust": 845000, "ispVac": 311, "ispSl": 282, "twr": 150 },
+      "solid": { "thrust": 12500000, "ispVac": 268, "ispSl": 242 },
+      "fusion": { "thrust": 160000, "ispVac": 4079, "ispSl": 4079, "twr": 25 }
+    },
+    "first": [ "hydrogen", "kerosene", "solid" ],
+    "groups": {
+      "hover": { "thrust": 26700 },
+      "retro": { "thrust": 26700 }
+    },
+    "maxTemp": { "light": 450, "tiles": 1650, "heavy": 800 },
+    "gear": { "springPerKg": 100, "dampPerKg": 10 },
+    "cabin": { "fittingsPerM3": 100 },
+    "attitude": { "thrust": 7740, "isp": 316 },
+    "solid": { "loadFraction": 0.72, "caseFraction": 0.17 }
+  },
+  "future": {
+    "areal": { "light": 6.9, "tiles": 15.0, "heavy": 26.0 },
+    "families": {
+      "fusion": { "thrust": 160000, "ispVac": 4079, "ispSl": 4079, "twr": 25 },
+      "hydrogen": { "thrust": 2170732, "ispVac": 453, "ispSl": 363, "twr": 70 },
+      "kerosene": { "thrust": 845000, "ispVac": 311, "ispSl": 282, "twr": 150 },
+      "solid": { "thrust": 12500000, "ispVac": 268, "ispSl": 242 }
+    },
+    "first": [ "fusion" ],
+    "groups": {
+      "hover": { "thrust": 110000 },
+      "retro": { "thrust": 34000 }
+    },
+    "maxTemp": { "light": 900, "tiles": 2500, "heavy": 1500 },
+    "gear": { "springPerKg": 100, "dampPerKg": 10 },
+    "cabin": { "fittingsPerM3": 90 },
+    "densities": { "fusion": 127 },
+    "attitude": { "thrust": 2500, "isp": 4079, "perJet": 37.5 },
+    "solid": { "loadFraction": 0.72, "caseFraction": 0.17 }
+  }
+}

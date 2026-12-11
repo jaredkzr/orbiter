@@ -105,6 +105,7 @@ int Instrument_Map::ProcessMessage (int msg, void *data)
 {
 	switch (msg) {
 	case MSG_KILLVESSEL:
+	case MSG_KILLBASE: // [basebuilder]
 		if (data == map->GetSelection().obj)
 			UnselectTarget();
 		return 1;
@@ -142,7 +143,7 @@ bool Instrument_Map::KeyBuffered (DWORD key)
 		case OAPI_KEY_RBRACKET:
 		case OAPI_KEY_MINUS:
 		case OAPI_KEY_EQUALS:
-			scroll_t0 = scroll_tp = td.SysT0;
+			scroll_t0 = scroll_tp = td.UiT0;
 			break;
 		}
 		break;
@@ -177,7 +178,7 @@ bool Instrument_Map::KeyBuffered (DWORD key)
 
 bool Instrument_Map::KeyImmediate (char *kstate)
 {
-	double t = td.SysT0;
+	double t = td.UiT0;
 	double dt = max(t-scroll_t0, 0.0);
 	double mag = min(dt*0.5, 8.0);
 	double step = (t-scroll_tp) * mag / zoom;
@@ -573,6 +574,16 @@ bool Instrument_Map::UnselectTarget ()
 }
 
 // =======================================================================
+
+bool Instrument_Map::ProcessPointer (const MFDPOINTER &p)
+{
+	if (p.event != MFD_POINTER_WHEEL) return false;
+	for (int i = 0; i < (int)fabs (p.wheel) && i < 4; i++)
+		if (p.wheel > 0.0f) ZoomIn (); else ZoomOut ();
+	if (fabs (p.wheel) < 1.0f) { if (p.wheel > 0.0f) ZoomIn (); else ZoomOut (); }
+	Refresh ();
+	return true;
+}
 
 void Instrument_Map::ZoomIn ()
 {

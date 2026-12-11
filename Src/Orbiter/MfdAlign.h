@@ -12,6 +12,9 @@
 
 class Instrument_OPlaneAlign: public Instrument {
 public:
+	// [accfixE] the session is over: its ship and bodies are gone (the next session's may sit at the same addresses)
+	static void ForgetSession () { saveprm.usr = 0; saveprm.elref = 0; saveprm.tgt = 0; }
+	static const Vessel *SavedShip () { return saveprm.usr; } // [accfixE] (the ship its saved state names: creator.mfd_saved_gone)
 	Instrument_OPlaneAlign (Pane *_pane, INT_PTR _id, const Spec &spec, Vessel *_vessel, bool restore);
 	virtual ~Instrument_OPlaneAlign();
 	int Type () const { return MFD_OPLANEALIGN; }
@@ -40,6 +43,12 @@ private:
 	bool SelectTarget (char *name);
 	void SetTarget (const Body *target);        // set target body for target elements
 	void CycleModes();
+	void NodeButton (oapi::Sketchpad *skp); // "Node": a manoeuvre node at the next node of the planes
+
+	// the plane change at the next node of the planes (ORBIT mode)
+	bool nodeValid = false;
+	double nodeMjd = 0.0;
+	Vector nodeDv;  // in the node frame (prograde, normal, radial)
 
 	enum Mode { ORBIT, BALLISTIC, SURFACE } mode;
 	bool automode;

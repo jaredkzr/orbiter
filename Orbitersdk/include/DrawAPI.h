@@ -31,6 +31,12 @@
 #include "d3dx9.h"
 #endif
 
+#ifdef _MSC_VER
+#define OAPI_ALIGN16 __declspec(align(16))
+#else
+#define OAPI_ALIGN16 alignas(16)
+#endif
+
 /// \brief Poly object handle
 typedef void* HPOLY;
 
@@ -359,7 +365,7 @@ namespace oapi {
 	* \brief 32-bit floating point 4D vector type.
 	* \note This structure is compatible with the D3DXVECTOR4 type.
 	*/
-	typedef union __declspec(align(16)) FVECTOR4
+	typedef union OAPI_ALIGN16 FVECTOR4
 	{
 		DWORD dword_abgr() const
 		{
@@ -608,7 +614,7 @@ namespace oapi {
 	* \brief Float-valued 4x4 matrix.
 	* \note This structure is compatible with the D3DXMATRIX.
 	*/
-	typedef union __declspec(align(16)) FMATRIX4
+	typedef union OAPI_ALIGN16 FMATRIX4
 	{
 		FMATRIX4() {
 			m11 = m12 = m13, m14 = m21 = m22 = m23 = m24 = m31 = m32 = m33 = m34 = m41 = m42 = m43 = m44 = 0;
@@ -665,7 +671,9 @@ namespace oapi {
 		}
 
 		float data[16];
-		struct { FVECTOR4 _x, _y, _z, _p; };
+#ifdef _MSC_VER
+		struct { FVECTOR4 _x, _y, _z, _p; }; // MSVC extension: members with constructors in an anonymous struct
+#endif
 		struct { float m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34, m41, m42, m43, m44; };
 	} FMATRIX4;
 
@@ -975,6 +983,22 @@ public:
  * derived graphics clients. An example for a DrawingObject implementation
  * is via the Windows GDI (graphics device interface).
  */
+/**
+ * \brief [relight] The light on a 2D panel's sprites (Sketchpad::SetSpriteLight).
+ * The panel's frame: x right, y up, z towards the viewer. Colours are linear,
+ * scaled so that 1 lights an albedo-1 surface facing the light at full white.
+ */
+struct SpriteLight {
+	float sun[3];       ///< unit direction to the sun
+	float sunE;         ///< the sun's irradiance (0: none)
+	float sky[3];       ///< the sky's light from above (the panel's "up")
+	float cabin;        ///< the minimum cabin light, everywhere
+	float ground[3];    ///< the ground's light from below
+	float emissive;     ///< 1: the next sprites' emission masks glow, 0: not
+	float up[3];        ///< unit local vertical
+	float flood[3];     ///< the panel's flood light (from above and in front), 0: off
+};
+
 class OAPIFUNC Sketchpad 
 {
 public:
@@ -1701,6 +1725,49 @@ public:
 	* \Note Only works in perspective projection
 	*/
 	virtual void SetWorldBillboard(const FVECTOR3& wpos, float scl = 1.0f, bool bFixed = true, const FVECTOR3 *index = NULL) { assert(false); }
+
+	/**
+	 * \name Version 4: anti-aliased drawing at fractional pixel positions
+	 * Only available if GetVersion() >= 4 (check before calling: older
+	 * graphics clients don't have these functions). The colours of pens,
+	 * brushes and text may carry an opacity in the top byte (0xAABBGGRR;
+	 * 0 is taken as opaque, as for older code).
+	 */
+	//@{
+	/**
+	 * \brief Draws a polyline with the current pen, anti-aliased.
+	 * \param pt vertices [pixels, fractional; the pixel (i,j) covers i..i+1, j..j+1]
+	 * \param npt number of vertices
+	 * \param closed connect the last vertex to the first
+	 * \note The origin (SetOrigin) is applied.
+	 */
+	virtual void PolylineF (const FVECTOR2 *pt, int npt, bool closed = false) { assert(false); }
+
+	/**
+	 * \brief Fills a simple polygon with the current brush and outlines it
+	 *   with the current pen (if any), anti-aliased.
+	 */
+	virtual void PolygonF (const FVECTOR2 *pt, int npt) { assert(false); }
+
+	/**
+	 * \brief Draws an image from memory, scaled to a rectangle.
+	 * \param pix w x h pixels, rows from the top, each 0xAABBGGRR (alpha 0: transparent)
+	 * \param x0, y0, x1, y1 target rectangle [pixels, fractional]
+	 * \param smooth bilinear filtering (otherwise nearest pixel)
+	 * \note The image is copied: the caller may free pix afterwards.
+	 */
+	virtual void Image (const DWORD *pix, int w, int h, float x0, float y0, float x1, float y1, bool smooth = true) { assert(false); }
+
+	/**
+	 * \brief [relight] Lights the sprites drawn by CopyTetragon from now on
+	 *   (2D panels whose sprites carry material maps: ART-SPEC v2).
+	 * \param l the light (NULL: unlit again, as before)
+	 * \return false: this client cannot light sprites (they are drawn unlit)
+	 * \note Only sources with a normal map ("_norm") and a material map
+	 *   ("_rghn") beside them are lit; others are copied as before.
+	 */
+	virtual bool SetSpriteLight (const SpriteLight *l) { return false; }
+	//@}
 private:
 	SURFHANDLE surf;
 };

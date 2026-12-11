@@ -9,10 +9,17 @@
 #include "Select.h"
 #include "Keymap.h"
 #include <stdio.h>
+#ifdef _WIN32
 #include <commctrl.h>
+#endif
 #include "Mesh.h"
 #include "TimeData.h"
 #include <chrono>
+#include <memory>
+#include <map>
+#include "WorldBases.h"
+#include "BaseEdit.h"
+#include "WorldSession.h"
 
 class DInput;
 class Config;
@@ -27,12 +34,18 @@ class OrbiterServer;
 class OrbiterClient;
 class PlaybackEditor;
 class MemStat;
+namespace audio { class System; }
 class DDEServer;
 class ImageIO;
+class ScriptInterface;
 namespace orbiter {
 	class ConsoleNG;
 	class LaunchpadDialog;
 }
+namespace trajectory {
+	class Predictor;
+}
+namespace transfer { class Planner; }
 
 //-----------------------------------------------------------------------------
 // Structure for module callback functions
@@ -97,6 +110,7 @@ public:
 	HWND OpenDialog (HINSTANCE hInst, int id, DLGPROC pDlg, void *context = 0); // use this version for for calls from external dlls
 	HWND OpenDialogEx (int id, DLGPROC pDlg, DWORD flag = 0, void *context = 0); // extended version
 	HWND OpenDialogEx (HINSTANCE hInst, int id, DLGPROC pDlg, DWORD flag = 0, void *context = 0); // extended version
+	void OpenKeyHelp ();  // the keyboard shortcuts sheet (open or close)
 	void OpenHelp (const HELPCONTEXT *hcontext);
 	void OpenLaunchpadHelp (HELPCONTEXT *hcontext);
 	HELPCONTEXT DefaultHelpPage(const char* topic);
@@ -146,7 +160,46 @@ public:
 	void NotifyObjectSize (const Body *obj);
 
 	void SetWarpFactor (double warp, bool force = false, double delay = 0.0);
-	// Set time acceleration factor
+	// Set time acceleration factor (on Orbiter's clock: ends a ship-time warp)
+
+	static constexpr double MinWarpLimit = 0.1;
+	static constexpr double MaxWarpLimit = 1e5;      // (Orbiter's clock; beyond only in deep space, ship-time warp)
+	static constexpr double DeepWarpLimit = 1e15;    // in deep space
+	static constexpr double ShipWarpLimit = 1e9;     // ship-time warp
+	static constexpr double DeepSpaceG = 1e-8;       // [m/s^2] deep space: the bodies' gravity below this (~770 AU from the Sun)
+
+	void SetShipWarp (double warp);
+	// Ship-time warp: time acceleration on the focus vessel's own clock
+	// (its proper time), Orbiter's then follows (warp / the clock's rate,
+	// up to MaxWarpLimit, DeepWarpLimit in deep space). 0: off.
+	double ShipWarp () const { return shipWarp; }
+
+	void CapWarp (double warp);
+	// Time acceleration while anything flies in an atmosphere: aerodynamic
+	// forces are evaluated once per step, so long steps in dense air are
+	// numerically unstable (a vessel tumbles up to the spin limit and, with
+	// damage on, breaks up). The limit (infinite if nothing flies there).
+	double AtmWarpLimit () const;
+	static constexpr double ATM_WARP_LIMIT = 10.0;   ///< time acceleration in the air
+	std::string relaunch;                            // (a scenario to launch as the session closes)
+	std::string rootScenario, relaunchRoot;          // (the scenario the player chose; a quicksave of it keeps it)
+	static constexpr double ATM_WARP_DYNP = 1e3;     ///< [Pa] dynamic pressure from which it applies
+	static constexpr double ATM_WARP_DEBRIS_RANGE = 50e3; ///< [m] debris farther from the ship and the camera do not limit it
+	static constexpr double ATM_WARP_DESCENT = 10e3; ///< [m] [impl18] below this over the ground, descending in the air, it applies too
+	// Lower the time acceleration (Orbiter's clock) to at most warp (a ship-
+	// time warp in proportion)
+
+	static bool DeepSpace (const Vector &gpos);
+	// Whether a point is in deep space (the bodies' gravity below DeepSpaceG)
+
+	static bool WorldParked (const Vector &gpos, const class CelestialBody *root = nullptr);
+	// Whether a body in free flight at gpos follows a conic about its
+	// reference body: out of deep space, at time accelerations beyond
+	// MaxWarpLimit (no integration over such steps), or while the global
+	// frame's origin is away from its system (root: its reference body's
+	// root; positions there are coarse: the conics keep them exact)
+
+	static constexpr double OriginRange = 1e12; // [m] the global frame's origin moves to the focus in deep space when it is this far
 
 	VOID SetFOV (double fov, bool limit_range = true);
 	// Set camera field of view to fov (vertical half-screen) [rad]
@@ -174,16 +227,36 @@ public:
 
 	// DirectInput components
 	inline CDIFramework7 *GetDInput() const { return pDI->GetDIFrame(); }
+	inline DInput *GetInput() const { return pDI; }
 	inline LPDIRECTINPUTDEVICE8 GetKbdDevice() const { return pDI->GetKbdDevice(); }
 	inline LPDIRECTINPUTDEVICE8 GetJoyDevice() const { return pDI->GetJoyDevice(); }
+
+	/// Sound (null before Create)
+	audio::System *Audio () const { return m_audio.get(); }
 
 	// memory monitor
 	MemStat *memstat;
 	long simheapsize; // memory allocated during CreateRenderWindow
 
+	// trajectory prediction of the focus vessel (map view, manoeuvre nodes)
+	trajectory::Predictor *Predictor () const { return predictor.get(); }
+	const Body *PredictTarget () const { return predictTarget; }
+	void SetPredictTarget (const Body *target) { predictTarget = target; }
+	class MapView *GetMapView () const { return mapView; }
+	class MfdWindows *GetMfdWindows () const { return mfdWindows.get(); }
+	/// The transfer planner of a vessel (created on request)
+	transfer::Planner *TransferPlanner (Vessel *v, bool create = true);
+	class Replay *GetReplay () const { return replay; }
+
 	// Onscreen annotation
 	inline oapi::ScreenAnnotation *SNotePB() const { return snote_playback; }
+	inline DWORD nAnnotation () const { return nsnote; }
+	inline const oapi::ScreenAnnotation *Annotation (DWORD i) const { return snote[i]; }
 	oapi::ScreenAnnotation *CreateAnnotation (bool exclusive, double size, COLORREF col);
+	/// A message as a flight event banner (flightevent::Post for a level, a
+	/// detail and a key hint)
+	void ShowInfoMessage (const char *msg, double duration = 5.0);
+	// a short message on screen for duration seconds (system time), and in the log
 	bool DeleteAnnotation (oapi::ScreenAnnotation *sn);
 
 	// File locations - THESE FUNCTIONS ARE NOT THREADSAFE!
@@ -211,7 +284,7 @@ public:
 	std::ifstream *FRsys_stream; // system event playback file
 	double frec_sys_simt;        // system event timer
 	PlaybackEditor *FReditor;    // playback editor instance
-	bool ToggleRecorder (bool force = false, bool append = false);
+	bool ToggleRecorder (bool force = false, bool append = false, const char *name = nullptr); // (name: the recording's; default the dialog's or the scenario's)
 	void EndPlayback ();
 	inline int RecorderStatus() const { return (bRecord ? 1 : bPlayback ? 2 : 0); }
 	inline bool IsPlayback() const { return bPlayback; }
@@ -315,6 +388,50 @@ public:
 
 	void OnOptionChanged(DWORD cat, DWORD item = 0);
 
+#ifndef _WIN32
+	// User input passed in by the graphics client (see Orbitersdk/include/posix/OrbiterInput.h)
+	void PlatformKey (DWORD key, bool down);
+	void PlatformMouse (UINT event, DWORD state, int x, int y);
+	void PlatformFocus (bool active) { bActive = active; }
+	void PlatformCloseRequest () { bPlatformClose = true; }
+	/// Close the session and launch a scenario at once (Restart, Load
+	/// quicksave): the session loop starts it next
+	void RequestRelaunch (const std::string &scenario, bool keepRoot = false) { relaunch = scenario; relaunchRoot = keepRoot ? rootScenario : std::string (); bPlatformClose = true; }
+	/// The scenario the player launched (a quicksave loaded from the flight
+	/// menu keeps it: Restart goes back to it, its quicksaves are offered)
+	/// [basebuilder] Save into the session's world (kind: "quick", "autosave"):
+	/// the save's path, "" when not in a world or the save failed
+	std::string SaveWorld (const char *kind);
+	WorldSession &World () { return world; }
+	baseedit::Editor &BaseEditor () { return baseEditor; } // [basebuilder]
+	/// [basebuilder] Why the last launch started no session ("" it did); cleared by the call
+	std::string TakeLaunchError () { std::string e; e.swap (lastLaunchError); return e; }
+	const std::string &RootScenario () const { return rootScenario; }
+	std::string TakeRelaunch () { std::string s; s.swap (relaunch); return s; }
+	/// This scenario's newest quicksave ("Quicksave/<name> NNNN"; "" if none)
+	std::string LatestQuicksave () const;
+	/// End the session and the application (not back to the launchpad)
+	void RequestExit () { bExitRequested = bPlatformClose = true; }
+	bool PlatformMouseCaptured () const { return bKeepFocus; }
+	bool IsBackdrop () const { return bBackdrop; }
+
+private:
+	void GamepadInput ();
+	void SendLogicalKey (int lfunc);            // as if the key mapped to lfunc was pressed
+	bool RunLaunchpad (std::string &scenario);  // false: exit the application
+	bool RunBackdrop (std::string &scenario);   // the launchpad over a live scene; false: exit
+	void RunSession (const std::string &scenario);
+	void RunCreator ();                         // [creator] the hangar and the flights started from it (Creator/HangarSession.cpp)
+	bool RunHangar ();                          // [creator] the hangar's session; true: a flight asked for
+	void ApplyVideoSettings ();                 // the window's size and mode from the configuration
+	char platformKstate[256];                   // current key state
+	std::vector<DIDEVICEOBJECTDATA> platformKbuf; // key events since the last frame
+	bool bPlatformClose;                        // session end requested by the client
+	bool bExitRequested = false;                // the application's end requested (flight menu)
+	unsigned int padButtons = 0;                // gamepad buttons held in the last frame
+	class PosixLaunchpad *m_pPosixLaunchpad = nullptr;
+#endif
+
 protected:
 	HRESULT UserInput ();
 	void KbdInputImmediate_System    (char *kstate);
@@ -352,11 +469,31 @@ protected:
 	void ApplyWarpFactor ();
 	// broadcast new warp factor to components and modules
 
+	void UpdateShipWarp ();
+	// Before a step: Orbiter's time acceleration from the ship-time warp
+	double shipWarp = 0.0;
+
+	void UpdateOrigin ();
+	// Before a step: the global frame's origin near the focus in deep space,
+	// back at the Solar System's barycentre elsewhere
+	static int originSettle; // steps the world stays parked after the origin returned
+
     HRESULT InitDeviceObjects ();
 	HRESULT RestoreDeviceObjects ();
     HRESULT DeleteDeviceObjects ();
 
 private:
+	std::unique_ptr<trajectory::Predictor> predictor; // (exists during a session)
+	WorldBases worldBases; // [basebuilder] the bases the scenario carries (BEGIN_BASES)
+	baseedit::Editor baseEditor; // [basebuilder] live base edits
+	WorldSession world;    // [basebuilder] the world of the session (none: an ordinary scenario)
+	std::string lastLaunchError; // [basebuilder] why the last launch did not start a session ("" it did)
+	std::unique_ptr<audio::System> m_audio; // sound (Src/Orbiter/Audio)
+	const Body     *predictTarget = nullptr;
+	class MapView  *mapView = nullptr;      // map view and burn cue overlay (with a graphics client)
+	std::unique_ptr<class MfdWindows> mfdWindows; // MFD windows (with a graphics client)
+	std::map<const Vessel*, std::unique_ptr<transfer::Planner>> planners; // transfer planners of vessels
+	class Replay   *replay = nullptr;       // instant replay (with a graphics client)
 	Config         *pConfig;
 	State          *pState;
 	orbiter::LaunchpadDialog *m_pLaunchpad;
@@ -389,11 +526,13 @@ private:
 	char            cfgpath[256];
 	int             cfglen;
 	char            simkstate[256];// accumulated simulated key state
+	char            simkPending[256] = {}; // [catalogue] keys simulated (oapiSimulateImmediateKey) since the last input pass: held for it (UserInput clears simkstate first)
 
 	std::chrono::time_point<std::chrono::steady_clock> time_prev;       // used for time step calculation
 	std::chrono::time_point<std::chrono::steady_clock> time_suspend;    // used for time-skipping within a step
 	bool            bActive;       // render window has focus
 	bool            bAllowInput;   // allow input processing for the next frame even if render window doesn't have focus
+	bool            bBackdrop = false; // a session shown behind the launchpad: not saved, no input, no overlays
 	bool            bVisible;      // render window exists and is visible
 	bool            bRunning;      // simulation is running
 	bool            bRequestRunning; // pause/resume request

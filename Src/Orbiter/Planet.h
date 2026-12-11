@@ -21,7 +21,15 @@
 #include "Nav.h"
 #include "GraphicsAPI.h"
 #include "Orbiter.h"
+#include "TerrainDetail.h"
+#include "GasGiant.h"
+#include <atomic>
 #include <functional>
+#include <memory>
+#include <mutex>
+namespace scatter { class GroundScatter; class Cover; }
+namespace cities { class CityMap; }
+namespace sea { class Sea; }
 #include <filesystem>
 namespace fs = std::filesystem;
 
@@ -35,6 +43,8 @@ class TileManager;
 class SurfTile;
 class CloudTile;
 class ElevationManager;
+class ProcTerrain;
+template<class T> class TileManager2;
 
 struct _finddata_t;
 
@@ -108,6 +118,29 @@ public:
 	bool AddBase (Base *_base);
 	// Add _base to planet's base list. Returns false if base with this name already exists
 
+	/// [basebuilder] Removes and deletes one of its bases, and its VOR beacons
+	/// from the planet's transmitters. False (nothing done): not its base, or
+	/// a vessel holds one of its pads. (Vessels' radios tuned to its beacons
+	/// are not told: remove bases before vessels exist, until M3)
+	bool RemoveBase (Base *_base);
+	/// [basebuilder] An edited base in its old one's place (nw null: the old
+	/// one taken out); the old one is not deleted (BaseEdit frees it later)
+	bool ReplaceBase (Base *old, Base *nw);
+	/// [basebuilder] Changes with every base added, replaced or removed
+	uint32_t BaseGeneration () const { return baseGeneration; }
+	/// [basebuilder] The ground of an edited base made again, before the new
+	/// one's Setup (old: what it was; either may be null): the old one's
+	/// decks and dry land out, the levelled ground rebuilt, the ground scatter
+	/// cleared on the new one; the area recorded
+	/// (TerrainEditsSince). The new one's Setup within the elevation
+	/// manager's BeginAreaEdit, EndAreaEdit
+	void BaseGround (const Base *old, const Base *nw);
+	struct TerrainEdit { double lng, lat, radius; }; // [rad], [m]
+	/// changes with every area of ground edited; the areas edited since gen
+	uint32_t TerrainEditGeneration () const { return (uint32_t)terrainEdits.size (); }
+	std::vector<TerrainEdit> TerrainEditsSince (uint32_t gen) const;
+	const TerrainEdit *GetTerrainEdit (uint32_t i) const { return i < terrainEdits.size () ? &terrainEdits[i] : nullptr; }
+
 	Base *GetBase (DWORD i) const { return baselist[i]; }
 	// return the planet's i'th surface base (assuming all children are bases)
 
@@ -120,6 +153,7 @@ public:
 
 	void BeginStateUpdate ();
 	void EndStateUpdate ();
+	void SyncStateBuffers () override;
 
 	void Update (bool force = false);
 	// Perform time step
@@ -129,6 +163,9 @@ public:
 	// reference to ecliptic reference
 
 	inline bool HasAtmosphere() const { return AtmInterface != 0; }
+	/// a gas giant (GasGiant.h): deep atmosphere, winds, no solid surface
+	inline const GasGiant *GetGasGiant () const { return gasgiant.get(); }
+	inline bool HasSurface () const { return !gasgiant; }
 	inline const ATMCONST *AtmParams () const { return (AtmInterface ? &atm : 0); }
 	// atmospheric parameters
 
@@ -153,6 +190,8 @@ public:
 	inline DWORD MaxPatchLevel() const { return max_patch_level; }
 	inline double BBExcess() const { return bb_excess; }
 	inline double ElevationResolution() const { return elev_res; }
+	inline bool TerrainDetailOn() const { return detail_on; }
+	inline const TerrainDetail::Overrides &TerrainDetailCfg() const { return detail_cfg; }
 	inline int LabelFormat() const { return label_version; }
 	inline const oapi::GraphicsClient::LABELTYPE *LabelLegend() const { return labelLegend; }
 	inline int NumLabelLegend() const { return nLabelLegend; }
@@ -162,6 +201,8 @@ public:
 
 	Vector GroundVelocity (double lng, double lat, double alt=0.0, int frame=2);
 	Vector WindVelocity (double lng, double lat, double alt, int frame=0, WindPrm *prm=NULL, double *windspeed=NULL);
+	/// the wind of the layers at altitude alt (surface frame), enabled or not
+	Vector LayeredWind (double alt) const;
 	// returns a velocity vector in local planet coordinates for ground/air at a point given
 	// in equatorial coordinates
 
@@ -183,6 +224,31 @@ public:
 	TileManager *TileMgr() const { return tmgr; }
 	TileManager2<SurfTile> *SurfMgr2() const { return smgr2; }
 	ElevationManager *ElevMgr() const { return emgr; }
+	/// Paved ground at a point: a floating deck, a landing pad's dry land,
+	/// a base's graded ground (its runways with their overruns and
+	/// shoulders, graded areas). Contacts sound paved there; no tracks
+	bool Paved (double lng, double lat) const;
+	/// procedural relief (no elevation data: the exoplanets), or null
+	const ProcTerrain *ProcSurface () const { return proc_.get(); }
+	/// rocks and vegetation on the ground (GroundScatter.h; null if the planet has none)
+	scatter::GroundScatter *Scatter() const;
+	/// (as Scatter, without making it: any thread)
+	scatter::GroundScatter *ScatterIfMade () const { return scatterReady ? scatter_.get() : nullptr; }
+	/// the ground's cover read from the surface texture and water mask tiles
+	/// (a vessel's contacts: what it stands on; made on first use, its own
+	/// tile cache - not the scatter's)
+	scatter::Cover *GroundCover () const;
+	/// clear the ground scatter around a point (planet frame) where a vessel
+	/// is placed on the ground (kept until the scatter is made)
+	void ClearScatter (const Vector &p, double radius);
+	const std::vector<std::pair<Vector,double>> &ScatterClearings () const { return scatterClear; }
+	/// procedural cities (Cities.h; null if the planet has none)
+	cities::CityMap *Cities() const;
+	/// the sea (Sea.h; null if the planet has none)
+	sea::Sea *GetSea() const;
+	/// The ground under a point for contacts: as ElevationManager::Elevation
+	/// (terrain, decks), but under open water the seabed (normal: up)
+	double SolidElevation (double lat, double lng, int reqlvl = 0, std::vector<ElevationTile> *tilecache = 0, Vector *normal = 0) const;
 	TileManager2<CloudTile> *CloudMgr2() const { return cmgr2; }
 	void ForEach(int type, std::function<void(const fs::directory_entry&)> callback) {
 		extern Orbiter* g_pOrbiter;
@@ -256,6 +322,7 @@ protected:
 	double bb_excess;        // specifies how much to inflate the bounding box (1=double each side)
 	FogParam fog;            // distance fog render parameters
 	static bool bEnableWind; // allow atmospheric wind effects
+	std::unique_ptr<GasGiant> gasgiant;
 	oapi::GraphicsClient::LABELTYPE *labelLegend;  // label type legend (label_version >= 2)
 	int nLabelLegend;        // number of entries in legend
 
@@ -267,6 +334,8 @@ private:
 
 	DWORD nbase;
 	Base **baselist;
+	uint32_t baseGeneration = 0; // [basebuilder]
+	std::vector<TerrainEdit> terrainEdits; // [basebuilder] (every one: the count is the generation)
 	// list of surface bases
 
 	int nnav;
@@ -301,6 +370,19 @@ private:
 	TileManager2<CloudTile> *cmgr2;   // cloud layer manager
 	ElevationManager *emgr;           // elevation manager
 	double elev_res;                  // target elevation resolution [m]
+	bool detail_on;                   // procedural terrain detail
+	TerrainDetail::Overrides detail_cfg; // its parameters from the configuration file
+	std::unique_ptr<ProcTerrain> proc_;  // procedural relief (SurfaceClass)
+	mutable std::unique_ptr<scatter::GroundScatter> scatter_;
+	mutable bool scatterInit = false;
+	mutable std::atomic<bool> scatterReady{ false };
+	mutable std::unique_ptr<scatter::Cover> cover_;
+	mutable bool coverInit = false;
+	mutable std::unique_ptr<cities::CityMap> cities_;
+	mutable std::once_flag citiesOnce; // (TerrainDetail asks from the client's threads)
+	mutable std::unique_ptr<sea::Sea> sea_;
+	mutable std::once_flag seaOnce;
+	std::vector<std::pair<Vector,double>> scatterClear;
 };
 
 #endif // !__PLANET_H

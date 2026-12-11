@@ -1,0 +1,37 @@
+BEGIN_DESC
+The docked tank burnt at 100x time acceleration: every kilogram the engine burns comes from the tank
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>Crossfeed at time acceleration</h1>
+As Scenario.CrossfeedTest, at 100x time acceleration (2 s steps, longer than the feed tank's 1 s of flow):
+the tank's propellant goes down by the flow times the sim time, the orbiter's own tank untouched (Script/Tests/Crossfeed.lua).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/CrossfeedWarpTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship X
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET X
+  MODE Extern
+  POS 6 20 -60
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+X:Crossfeed
+  STATUS Orbiting Earth
+  RPOS 3221640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  AROT 0.000 0.000 0.000
+  TANK own 1
+END
+END_SHIPS

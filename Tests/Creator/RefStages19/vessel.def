@@ -1,0 +1,24 @@
+// [stages] Creator.StagesHangar's ship: a two-stage rocket (the stack test
+// rocket's second stage and first stage, no boosters, no sequence yet: the
+// test writes it from the stack in the Stages workbench).
+{
+  "format": 1,
+  "class": "RefStages19",
+  "meta": { "title": "Two-stage test rocket" },
+  "size": 8,
+  "parts": [ { "id": "core", "mesh": "s2core", "mass": 2200, "inertia": [7.75, 7.75, 2.0] } ],
+  "tanks": [ { "id": "main", "capacity": 12000 } ],
+  "thrusters": [
+    { "id": "main", "pos": [0, 0, -6.6], "dir": [0, 0, 1], "thrust": 180000, "isp": 3400, "ispRef": 2900, "tank": "main",
+      "exhausts": [ { "length": 9, "width": 1.3 } ] }
+  ],
+  "groups": { "main": ["main"] },
+  "gear": { "sets": [ { "id": "base", "points": [
+    { "pos": [0, 2, -6.6], "stiffness": 3e6, "damping": 3e5 },
+    { "pos": [1.732, -1, -6.6], "stiffness": 3e6, "damping": 3e5 },
+    { "pos": [-1.732, -1, -6.6], "stiffness": 3e6, "damping": 3e5 } ] } ] },
+  "docks": [ { "id": "aft", "pos": [0, 0, -5.0], "dir": [0, 0, -1], "rot": [0, 1, 0], "joint": true } ],
+  "stack": {
+    "members": [ { "id": "s1", "class": "RefStages19/S1" } ],
+    "joints": [ { "id": "sep1", "a": "ship:aft", "b": "s1:top", "push": 1.5 } ] }
+}

@@ -1,0 +1,102 @@
+{
+  "type": "engine_plate",
+  "title": "Engine plate",
+  "category": "Structure",
+  "class": "medium",
+  "surface": "host",
+  "version": 1,
+  "refs": [
+    { "title": "Saturn IB first stage thrust structure: ring, spider beams, engine mount points", "url": "https://images.nasa.gov/details/6974932" },
+    { "title": "Thrust structure assembly hoisted: a short stiffened barrel around the beams", "url": "https://images.nasa.gov/details/6974931" },
+    { "title": "First stage thrust structure in its assembly fixture, from above", "url": "https://images.nasa.gov/details/6973027" },
+    { "title": "Saturn V first stage thrust structure mock-up with an engine in place", "url": "https://images.nasa.gov/details/6319300" },
+    { "title": "Engines installed on a first stage thrust structure: mounts, feed lines", "url": "https://images.nasa.gov/details/6521876" }
+  ],
+  "sizes": [
+    {
+      "id": "30",
+      "title": "3.0 m, five mounts",
+      "diameter": 3,
+      "length": 0.7,
+      "nodes": [
+        {
+          "id": "aft",
+          "kind": "stack",
+          "pos": [0, 0, 0],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 3
+        },
+        {
+          "id": "centre",
+          "kind": "mount",
+          "pos": [0, 0, 0.2],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 0.9
+        },
+        {
+          "id": "e1",
+          "kind": "mount",
+          "pos": [0.70711, 0.70711, 0.2],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 0.9
+        },
+        {
+          "id": "e2",
+          "kind": "mount",
+          "pos": [-0.70711, 0.70711, 0.2],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 0.9
+        },
+        {
+          "id": "e3",
+          "kind": "mount",
+          "pos": [-0.70711, -0.70711, 0.2],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 0.9
+        },
+        {
+          "id": "e4",
+          "kind": "mount",
+          "pos": [0.70711, -0.70711, 0.2],
+          "dir": [0, 0, -1],
+          "up": [0, 1, 0],
+          "size": 0.9
+        },
+        {
+          "id": "fwd",
+          "kind": "stack",
+          "pos": [0, 0, 0.7],
+          "dir": [0, 0, 1],
+          "up": [0, 1, 0],
+          "size": 3
+        }
+      ],
+      "hulls": [
+        [[1.525, 0, 0], [1.4731, 0.3947, 0], [1.3207, 0.7625, 0], [1.0784, 1.0784, 0], [0.7625, 1.3207, 0], [0.3947, 1.4731, 0], [0, 1.525, 0], [-0.3947, 1.4731, 0], [-0.7625, 1.3207, 0], [-1.0784, 1.0784, 0], [-1.3207, 0.7625, 0], [-1.4731, 0.3947, 0], [-1.525, 0, 0], [-1.4731, -0.3947, 0], [-1.3207, -0.7625, 0], [-1.0784, -1.0784, 0], [-0.7625, -1.3207, 0], [-0.3947, -1.4731, 0], [0, -1.525, 0], [0.3947, -1.4731, 0], [0.7625, -1.3207, 0], [1.0784, -1.0784, 0], [1.3207, -0.7625, 0], [1.4731, -0.3947, 0], [1.525, 0, 0.7], [1.4731, 0.3947, 0.7], [1.3207, 0.7625, 0.7], [1.0784, 1.0784, 0.7], [0.7625, 1.3207, 0.7], [0.3947, 1.4731, 0.7], [0, 1.525, 0.7], [-0.3947, 1.4731, 0.7], [-0.7625, 1.3207, 0.7], [-1.0784, 1.0784, 0.7], [-1.3207, 0.7625, 0.7], [-1.4731, 0.3947, 0.7], [-1.525, 0, 0.7], [-1.4731, -0.3947, 0.7], [-1.3207, -0.7625, 0.7], [-1.0784, -1.0784, 0.7], [-0.7625, -1.3207, 0.7], [-0.3947, -1.4731, 0.7], [0, -1.525, 0.7], [0.3947, -1.4731, 0.7], [0.7625, -1.3207, 0.7], [1.0784, -1.0784, 0.7], [1.3207, -0.7625, 0.7], [1.4731, -0.3947, 0.7]],
+        [[-0.11, 1.45, 0.17], [-0.11, 1.565, 0.17], [-0.11, 1.45, 0.53], [-0.11, 1.565, 0.53], [0.11, 1.45, 0.17], [0.11, 1.565, 0.17], [0.11, 1.45, 0.53], [0.11, 1.565, 0.53]]
+      ],
+      "tris": 10456,
+      "groups": ["beams", "door_bolts", "doors", "feed", "feed_clamps", "fittings", "inside", "pads", "raceway", "ring_bolts", "rings", "skirt", "straps", "decals"],
+      "mass": 570,
+      "massRule": "skirt 6.6 m2 x 15 kg/m2 + beams 260 kg + 5 pads x 30 kg + feed 60 kg",
+      "cg": [0, 0, 0.4],
+      "inertia": "auto",
+      "drag": { "cw": 0.5, "area": 7.069 },
+      "structure": { "loadFactor": 6 },
+      "mounts": {
+        "circle": 1,
+        "plane": 0.2,
+        "padRadius": 0.27,
+        "spacing": 1,
+        "spacingOuter": 1.414
+      },
+      "mesh": "Kit/Stock/engine_plate_30",
+      "picture": "engine_plate_30.jpg"
+    }
+  ]
+}

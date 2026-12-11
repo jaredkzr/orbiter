@@ -64,6 +64,11 @@ public:
 	bool SetClickZone_Quadrilateral (int i, const Vector &p1, const Vector &p2, const Vector &p3, const Vector &p4);
 
 	bool ProcessMouse (UINT event, DWORD state, int x, int y);
+
+	/// MFD display under a screen point, by the mouse ray and the triangles of
+	/// the display's mesh group (u, v: position in it, 0..1)
+	bool MFDAt (int x, int y, int &mfd, float &u, float &v, bool unbounded);
+	bool MFDToScreen (int mfd, float u, float v, float &x, float &y);
 	void GetMouseState (int &idx, int &state, Vector &xs) const;
 	inline void SetMouseState (int state) { mstate = state; }
 
@@ -113,17 +118,13 @@ private:
 
 		// mouse click area definition - currently only spherical click areas are supported
 		enum ClickMode { CMODE_NONE, CMODE_SPHERICAL, CMODE_QUAD } cmode;
-		union {
-			struct {
-				Vector cnt;   // centre of click area in local vessel coords
-				double rad;   // radius of click area
-			};
-			struct {
-				Vector p[4];            // corner points
-				float a, b, c, d;       // coeffs for equation of plane: ax+by+cz+d = 0
-				float u[4], v[4];       // coefficients for transforming to local quad frame
-			};
-		};
+		// CMODE_SPHERICAL parameters
+		Vector cnt;   // centre of click area in local vessel coords
+		double rad;   // radius of click area
+		// CMODE_QUAD parameters
+		Vector p[4];            // corner points
+		float a, b, c, d;       // coeffs for equation of plane: ax+by+cz+d = 0
+		float u[4], v[4];       // coefficients for transforming to local quad frame
 	} **area;
 	int narea, nareabuf;
 };

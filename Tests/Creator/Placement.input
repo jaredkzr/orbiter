@@ -1,0 +1,88 @@
+# [impl18] Placing parts by plain clicks and taking one out of the middle (the third acceptance playtest:
+# a plain click put the decoupler between the pod and the tank, and deleting a mid-stack tank took
+# everything below it). A new ship from parts on the pad: pod, tank, then a decoupler by a plain click
+# goes under the tank (the part placed last), a second tank under the decoupler, an engine under it.
+# The first tank's Delete asks, with "Only this part": the decoupler and all below join the pod.
+timeout 60
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text KitPlace
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+
+waitfor @build.tab.parts
+wait 60
+lua function ship () return vessel.get_focusinterface () end
+lua function def () local f = io.open ("TestVessels/KitPlace/vessel.def", "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+lua function hangs (id, on) local d = def (); local i = d:find ('"id": "' .. id .. '"', 1, true); if not i then return false end local j = d:find ('"to": "', i, true); return j ~= nil and d:sub (j + 7, j + 7 + string.len (on)) == on .. '"' end
+click @build.tile.Stock/pod
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
+wait 40
+# (the 3.0 m tank's ring does not match the pod's 2.0 m node: held in hand, snapped to the pod's aft node)
+click @build.tile.Stock/tank
+wait 40
+move @build.node.pod.aft
+wait 20
+click @build.node.pod.aft
+wait 40
+# a decoupler: its first size (1.3 m) is held; ] ] makes it 3.0 m; a click in the view, away from the
+# nodes, puts it where it goes by itself: under the tank, the part placed last
+click @build.cat.Structure
+wait 5
+click @build.tile.Stock/decoupler
+wait 10
+key ]
+wait 3
+key ]
+wait 5
+move @build.part.tank
+wait 20
+click @build.part.tank
+wait 40
+# a second tank by a plain click: under the decoupler; an engine under it
+click @build.cat.Tanks
+wait 5
+click @build.tile.Stock/tank
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
+wait 40
+click @build.cat.Engines
+wait 5
+click @build.tile.Stock/engine_kero_l
+wait 10
+# [r19] (a click holds the part: a click in the view places it - here where it goes by itself)
+click @build.drop
+wait 60
+lua check ("five parts", ship ():get_partcount () == 5, string.format ("%d parts", ship ():get_partcount ()))
+click @hangar.save
+wait 80
+lua check ("decoupler under the tank", hangs ("decoupler", "tank"), "the decoupler does not hang from the tank")
+lua check ("second tank under the decoupler", hangs ("tank2", "decoupler"), "tank2 does not hang from the decoupler")
+
+# the second tank alone: Delete asks, "Only this part" joins the engine to the decoupler
+click @build.tab.assembly
+wait 5
+click @build.tree.tank2
+wait 5
+key Delete
+waitfor @build.delete.only
+wait 5
+click @build.delete.only
+wait 60
+lua check ("only the tank", ship ():get_partcount () == 4, string.format ("%d parts after Only this part", ship ():get_partcount ()))
+click @hangar.save
+wait 80
+lua check ("joined", hangs ("engine", "decoupler"), "the engine does not hang from the decoupler")
+exit

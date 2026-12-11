@@ -5,7 +5,9 @@
 
 #include "Interpreter.h"
 #include "VesselAPI.h"
-#include "MfdApi.h"
+#include "MFDAPI.h"
+#include <vector>
+#include <cstring>
 
 
 /*
@@ -251,6 +253,40 @@ void Interpreter::LoadVesselAPI ()
 		{"get_touchdownpointcount", v_get_touchdownpointcount},
 		{"get_touchdownpoints", v_get_touchdownpoints},
 		{"set_touchdownpoints", v_set_touchdownpoints},
+		{"add_collisionhull", v_add_collisionhull},
+		{"clear_collisionhulls", v_clear_collisionhulls},
+		{"reset_collisionhulls", v_reset_collisionhulls},
+		{"get_collisionhullcount", v_get_collisionhullcount},
+		{"get_partcount", v_get_partcount},
+		{"get_partinfo", v_get_partinfo},
+		{"get_waterstate", v_get_waterstate},
+		{"get_controlsurfacecount", v_get_controlsurfacecount},
+		{"get_controlsurfaceinfo", v_get_controlsurfaceinfo},
+		{"get_dragelementcount", v_get_dragelementcount},
+		{"get_dragelementinfo", v_get_dragelementinfo},
+		{"get_particlestreamcount", v_get_particlestreamcount},
+		{"get_particlestreaminfo", v_get_particlestreaminfo},
+		{"export_def", v_export_def},
+		{"get_exhaustplume", v_get_exhaustplume},     // (fx lane)
+		{"get_thrustersound", v_get_thrustersound},
+		{"get_thrusterlight", v_get_thrusterlight},
+		{"get_thrustergimbal", v_get_thrustergimbal},
+		{"set_thrusterplume", v_set_thrusterplume},
+		{"set_exhaustplume", v_set_exhaustplume},
+		{"set_thrustersound", v_set_thrustersound},
+		{"add_thrusterlight", v_add_thrusterlight},
+		{"set_thrustergimbal", v_set_thrustergimbal},
+		{"get_channel", v_get_channel},
+		{"set_channel", v_set_channel},
+		{"do_action", v_do_action},
+		{"get_partat", v_get_partat},
+		{"break_part", v_break_part},
+		{"add_maneuvernode", v_add_maneuvernode},
+		{"get_maneuvernodecount", v_get_maneuvernodecount},
+		{"get_maneuvernode", v_get_maneuvernode},
+		{"set_maneuvernode", v_set_maneuvernode},
+		{"del_maneuvernode", v_del_maneuvernode},
+		{"clear_maneuvernodes", v_clear_maneuvernodes},
 		{"set_visibilitylimit", v_set_visibilitylimit},
 		{"get_clipradius",v_get_clipradius},
 		{"set_albedoRGB", v_set_albedoRGB},
@@ -306,6 +342,14 @@ void Interpreter::LoadVesselAPI ()
 		{"create_airfoil", v_create_airfoil},
 		{"edit_airfoil", v_edit_airfoil},
 		{"del_airfoil", v_del_airfoil},
+		{"create_airfoil_model", v_create_airfoil_model},
+		{"set_airfoil_model", v_set_airfoil_model},
+		{"get_airfoil_count", v_get_airfoil_count},
+		{"get_airfoil", v_get_airfoil},
+		{"get_airfoil_info", v_get_airfoil_info},
+		{"eval_airfoil", v_eval_airfoil},
+		{"sample_airfoil", v_sample_airfoil},
+		{"get_autoaero", v_get_autoaero},
 		{"create_controlsurface", v_create_controlsurface},
 		{"del_controlsurface", v_del_controlsurface},
 		{"get_adcmode", v_get_adcmode},
@@ -343,6 +387,7 @@ void Interpreter::LoadVesselAPI ()
 		// fuel management
 		{"create_propellantresource", v_create_propellantresource },
 		{"set_default_propellantresource", v_set_default_propellantresource },
+		{"get_default_propellantresource", v_get_default_propellantresource }, // [impl18]
 		{"del_propellantresource", v_del_propellantresource},
 		{"clear_propellantresources", v_clear_propellantresources},
 		{"get_propellantcount", v_get_propellantcount},
@@ -449,6 +494,7 @@ void Interpreter::LoadVesselAPI ()
 		{"add_exhaust", v_add_exhaust},
 		{"del_exhaust", v_del_exhaust},
 		{"get_exhaustcount", v_get_exhaustcount},
+		{"get_exhaustlevel", v_get_exhaustlevel},
 		{"add_exhauststream", v_add_exhauststream },
 		{"add_reentrystream", v_add_reentrystream },
 		{"del_exhauststream", v_del_exhauststream },
@@ -497,6 +543,8 @@ void Interpreter::LoadVesselAPI ()
 		{"shift_mesh", v_shift_mesh},
 		{"shift_meshes", v_shift_meshes},
 		{"get_meshoffset", v_get_meshoffset },
+		{"set_meshtransform", v_set_meshtransform }, // [parts]
+		{"get_meshtransform", v_get_meshtransform }, // [parts]
 		{"get_devmesh", v_get_devmesh },
 		{"set_mesh_visibility_mode", v_set_mesh_visibility_mode },
 
@@ -690,6 +738,8 @@ void Interpreter::LoadVesselAPI ()
 	lua_pushnumber(L, MFD_OPLANEALIGN);        lua_setfield(L, -2, "OPLANEALIGN");
 	lua_pushnumber(L, MFD_OSYNC);              lua_setfield(L, -2, "OSYNC");
 	lua_pushnumber(L, MFD_TRANSFER);           lua_setfield(L, -2, "TRANSFER");
+	lua_pushnumber(L, MFD_PLANNER);            lua_setfield(L, -2, "PLANNER");
+	lua_pushnumber(L, MFD_RELTRAVEL);          lua_setfield(L, -2, "RELTRAVEL");
 	lua_pushnumber(L, MFD_COMMS);              lua_setfield(L, -2, "COMMS");
 	lua_pushnumber(L, MFD_USERTYPE);           lua_setfield(L, -2, "USERTYPE");
 	lua_setglobal(L, "MFDMODE");
@@ -1320,6 +1370,892 @@ int Interpreter::v_get_touchdownpointcount (lua_State *L)
 	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
 	lua_pushinteger(L, v->GetTouchdownPointCount());
 	return 1;
+}
+
+/***
+Add a collision hull.
+
+Adds a convex hull (the convex shape around the given points) for
+collisions with other vessels. Once hulls are added, they replace those made
+from the vessel's meshes.
+
+@function add_collisionhull
+@tparam table pts list of points (<i><b>@{types.vector|vector}</b></i>) in the vessel frame [m]
+@treturn int index of the hull
+@see vessel:clear_collisionhulls, vessel:reset_collisionhulls
+*/
+int Interpreter::v_add_collisionhull (lua_State *L)
+{
+	static const char *funcname = "add_collisionhull";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	ASSERT_SYNTAX(lua_istable(L, 2), "Argument 1: expected a table of vectors");
+	std::vector<VECTOR3> pts;
+	int n = (int)lua_objlen(L, 2);
+	for (int i = 1; i <= n; i++) {
+		lua_rawgeti(L, 2, i);
+		if (lua_isvector(L, -1)) pts.push_back(lua_tovector(L, -1));
+		lua_pop(L, 1);
+	}
+	ASSERT_SYNTAX(!pts.empty(), "Argument 1: expected at least one vector");
+	lua_pushinteger(L, v->AddCollisionHull(pts.data(), (DWORD)pts.size()));
+	return 1;
+}
+
+/***
+Remove the collision hulls.
+
+The vessel does not collide with other vessels (until hulls are added with
+add_collisionhull).
+
+@function clear_collisionhulls
+@see vessel:add_collisionhull, vessel:reset_collisionhulls
+*/
+int Interpreter::v_clear_collisionhulls (lua_State *L)
+{
+	static const char *funcname = "clear_collisionhulls";
+	AssertMtdMinPrmCount(L, 1, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	v->ClearCollisionHulls();
+	return 0;
+}
+
+/***
+Return to the default collision hulls.
+
+The vessel's collision hulls are made from its external meshes again.
+
+@function reset_collisionhulls
+@see vessel:add_collisionhull, vessel:clear_collisionhulls
+*/
+int Interpreter::v_reset_collisionhulls (lua_State *L)
+{
+	static const char *funcname = "reset_collisionhulls";
+	AssertMtdMinPrmCount(L, 1, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	v->ResetCollisionHulls();
+	return 0;
+}
+
+/***
+Get the number of collision hulls.
+
+@function get_collisionhullcount
+@treturn int number of hulls (0: the vessel does not collide with other vessels)
+@see vessel:add_collisionhull
+*/
+int Interpreter::v_get_collisionhullcount (lua_State *L)
+{
+	static const char *funcname = "get_collisionhullcount";
+	AssertMtdMinPrmCount(L, 1, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	lua_pushinteger(L, v->GetCollisionHullCount());
+	return 1;
+}
+
+/***
+Get the number of structural parts (pieces that can break off when the
+vessel is damaged).
+
+@function get_partcount
+@treturn int number of parts (at least 1: the core part, index 0)
+@see vessel:get_partinfo, vessel:get_partat
+*/
+int Interpreter::v_get_partcount (lua_State *L)
+{
+	static const char *funcname = "get_partcount";
+	AssertMtdMinPrmCount(L, 1, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	lua_pushinteger(L, v->GetPartCount());
+	return 1;
+}
+
+/***
+Get a description of a structural part.
+
+The table has fields name, mass [kg], cg (vessel frame [m]), radius [m],
+parent (index, -1 for the core part), loadfactor [g], strength [N] (of the
+joint to the parent), nhull (number of collision hulls), flags (1: lost),
+projarea (area projected along x, y, z [m^2]), load (of the joint in
+the last step, as a fraction of its strength) and temp (temperature [K];
+damage model on).
+
+@function get_partinfo
+@tparam int idx part index (>= 0)
+@treturn table description (nil if idx is out of range)
+@see vessel:get_partcount
+*/
+/***
+The vessel in the water.
+
+Fields: near, wet, afloat, flooded (booleans); submerged, volume [m^3],
+wetted, waterline [m^2], entryspeed [m/s], slammax [Pa], accmax [m/s^2],
+twet [s] (of the last entry), force (global frame [N]), substeps.
+
+@function get_waterstate
+@treturn table the water state
+*/
+int Interpreter::v_get_waterstate (lua_State *L)
+{
+	static const char *funcname = "get_waterstate";
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	WATERSTATE w;
+	v->GetWaterState (&w);
+	lua_newtable(L);
+	lua_pushboolean(L, w.nearWater);  lua_setfield(L, -2, "near");
+	lua_pushboolean(L, w.wet);        lua_setfield(L, -2, "wet");
+	lua_pushboolean(L, w.afloat);     lua_setfield(L, -2, "afloat");
+	lua_pushboolean(L, w.flooded);    lua_setfield(L, -2, "flooded");
+	lua_pushnumber(L, w.submerged);   lua_setfield(L, -2, "submerged");
+	lua_pushnumber(L, w.volume);      lua_setfield(L, -2, "volume");
+	lua_pushnumber(L, w.wetted);      lua_setfield(L, -2, "wetted");
+	lua_pushnumber(L, w.waterline);   lua_setfield(L, -2, "waterline");
+	lua_pushnumber(L, w.entrySpeed);  lua_setfield(L, -2, "entryspeed");
+	lua_pushnumber(L, w.slamMax);     lua_setfield(L, -2, "slammax");
+	lua_pushnumber(L, w.accMax);      lua_setfield(L, -2, "accmax");
+	lua_pushnumber(L, w.tWet);        lua_setfield(L, -2, "twet");
+	lua_pushvector(L, w.force);       lua_setfield(L, -2, "force");
+	lua_pushinteger(L, w.substeps);   lua_setfield(L, -2, "substeps");
+	return 1;
+}
+
+/***
+Number of aerodynamic control surfaces (fork addition).
+
+@function get_controlsurfacecount
+@treturn int number of control surfaces
+@see vessel:get_controlsurfaceinfo
+*/
+int Interpreter::v_get_controlsurfacecount (lua_State *L)
+{
+	VESSEL *v = lua_tovessel_safe(L, 1, "get_controlsurfacecount");
+	lua_pushinteger(L, v->GetControlSurfaceCount());
+	return 1;
+}
+
+/***
+A control surface's definition (fork addition).
+
+Fields: type (AIRCTRL), area [m^2], dcl, ref (vector [m]), axis (AIRCTRL_AXIS),
+delay [s], anim (animation index, -1 for none).
+
+@function get_controlsurfaceinfo
+@tparam int idx control surface index (>= 0)
+@treturn table definition (nil if idx is out of range)
+*/
+int Interpreter::v_get_controlsurfaceinfo (lua_State *L)
+{
+	static const char *funcname = "get_controlsurfaceinfo";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
+	CTRLSURFHANDLE h = idx >= 0 ? v->GetControlSurfaceHandleByIndex((DWORD)idx) : NULL;
+	AIRCTRL_TYPE type; double area, dcl, delay; VECTOR3 ref; int axis; UINT anim;
+	if (!h || !v->GetControlSurfaceParams(h, &type, &area, &dcl, &ref, &axis, &delay, &anim)) { lua_pushnil(L); return 1; }
+	lua_newtable(L);
+	lua_pushinteger(L, (int)type);  lua_setfield(L, -2, "type");
+	lua_pushnumber(L, area);        lua_setfield(L, -2, "area");
+	lua_pushnumber(L, dcl);         lua_setfield(L, -2, "dcl");
+	lua_pushvector(L, ref);         lua_setfield(L, -2, "ref");
+	lua_pushinteger(L, axis);       lua_setfield(L, -2, "axis");
+	lua_pushnumber(L, delay);       lua_setfield(L, -2, "delay");
+	lua_pushinteger(L, anim == (UINT)-1 ? -1 : (int)anim); lua_setfield(L, -2, "anim");
+	return 1;
+}
+
+/***
+Number of variable drag elements (fork addition).
+
+@function get_dragelementcount
+@treturn int number of drag elements
+@see vessel:get_dragelementinfo
+*/
+int Interpreter::v_get_dragelementcount (lua_State *L)
+{
+	VESSEL *v = lua_tovessel_safe(L, 1, "get_dragelementcount");
+	lua_pushinteger(L, v->GetVariableDragElementCount());
+	return 1;
+}
+
+/***
+A variable drag element (fork addition).
+
+Fields: factor, ref (vector [m]), value (the current drag magnitude it follows).
+
+@function get_dragelementinfo
+@tparam int idx drag element index (>= 0)
+@treturn table definition (nil if idx is out of range)
+*/
+int Interpreter::v_get_dragelementinfo (lua_State *L)
+{
+	static const char *funcname = "get_dragelementinfo";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
+	double factor; VECTOR3 ref; const double *drag;
+	if (idx < 0 || !v->GetVariableDragElement((DWORD)idx, &factor, &ref, &drag)) { lua_pushnil(L); return 1; }
+	lua_newtable(L);
+	lua_pushnumber(L, factor);              lua_setfield(L, -2, "factor");
+	lua_pushvector(L, ref);                 lua_setfield(L, -2, "ref");
+	lua_pushnumber(L, drag ? *drag : 0.0);  lua_setfield(L, -2, "value");
+	return 1;
+}
+
+/***
+Number of particle streams the vessel defined (fork addition).
+
+@function get_particlestreamcount
+@treturn int number of streams (exhaust, level-bound and reentry streams)
+@see vessel:get_particlestreaminfo
+*/
+int Interpreter::v_get_particlestreamcount (lua_State *L)
+{
+	VESSEL *v = lua_tovessel_safe(L, 1, "get_particlestreamcount");
+	lua_pushinteger(L, v->GetParticleStreamCount());
+	return 1;
+}
+
+/***
+A particle stream's definition (fork addition).
+
+Fields: kind (0 exhaust stream of a thruster, 1 level-bound, 2 reentry,
+3 the default reentry stream), thruster (handle, kind 0), pos, dir
+(vectors), fixedpos, fixeddir, created (booleans), level (the level it
+follows now, when it follows one), and the spec:
+srcsize, srcrate, v0, srcspread, lifetime, growthrate, atmslowdown,
+ltype, levelmap, lmin, lmax, atmsmap, amin, amax.
+
+@function get_particlestreaminfo
+@tparam int idx stream index (>= 0)
+@treturn table definition (nil if idx is out of range)
+*/
+int Interpreter::v_get_particlestreaminfo (lua_State *L)
+{
+	static const char *funcname = "get_particlestreaminfo";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
+	PARTICLESTREAMINFO pi;
+	if (idx < 0 || !v->GetParticleStreamInfo((DWORD)idx, pi)) { lua_pushnil(L); return 1; }
+	lua_newtable(L);
+	lua_pushinteger(L, pi.kind);              lua_setfield(L, -2, "kind");
+	if (pi.th) { lua_pushlightuserdata(L, pi.th); lua_setfield(L, -2, "thruster"); }
+	lua_pushvector(L, pi.pos);                lua_setfield(L, -2, "pos");
+	lua_pushvector(L, pi.dir);                lua_setfield(L, -2, "dir");
+	lua_pushboolean(L, pi.fixedPos);          lua_setfield(L, -2, "fixedpos");
+	lua_pushboolean(L, pi.fixedDir);          lua_setfield(L, -2, "fixeddir");
+	lua_pushboolean(L, pi.created);           lua_setfield(L, -2, "created");
+	if (pi.level) { lua_pushnumber(L, *pi.level); lua_setfield(L, -2, "level"); }
+	lua_pushnumber(L, pi.spec.srcsize);       lua_setfield(L, -2, "srcsize");
+	lua_pushnumber(L, pi.spec.srcrate);       lua_setfield(L, -2, "srcrate");
+	lua_pushnumber(L, pi.spec.v0);            lua_setfield(L, -2, "v0");
+	lua_pushnumber(L, pi.spec.srcspread);     lua_setfield(L, -2, "srcspread");
+	lua_pushnumber(L, pi.spec.lifetime);      lua_setfield(L, -2, "lifetime");
+	lua_pushnumber(L, pi.spec.growthrate);    lua_setfield(L, -2, "growthrate");
+	lua_pushnumber(L, pi.spec.atmslowdown);   lua_setfield(L, -2, "atmslowdown");
+	lua_pushinteger(L, (int)pi.spec.ltype);   lua_setfield(L, -2, "ltype");
+	lua_pushinteger(L, (int)pi.spec.levelmap);lua_setfield(L, -2, "levelmap");
+	lua_pushnumber(L, pi.spec.lmin);          lua_setfield(L, -2, "lmin");
+	lua_pushnumber(L, pi.spec.lmax);          lua_setfield(L, -2, "lmax");
+	lua_pushinteger(L, (int)pi.spec.atmsmap); lua_setfield(L, -2, "atmsmap");
+	lua_pushnumber(L, pi.spec.amin);          lua_setfield(L, -2, "amin");
+	lua_pushnumber(L, pi.spec.amax);          lua_setfield(L, -2, "amax");
+	return 1;
+}
+
+/***
+Write the vessel's definition as a vessel definition file (fork addition;
+Doc/VesselDef.md), read through the vessel's getters.
+
+@function export_def
+@tparam string path file to write
+@treturn bool true if written
+@treturn table what could not be captured (a list of strings)
+*/
+int Interpreter::v_export_def (lua_State *L)
+{
+	static const char *funcname = "export_def";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	const char *path = luaL_checkstring(L, 2);
+	std::vector<char> notes(65536, 0);
+	bool ok = v->ExportDefinition(path, notes.data(), (int)notes.size());
+	lua_pushboolean(L, ok);
+	lua_newtable(L);
+	int n = 0;
+	const char *p = notes.data();
+	while (*p) {
+		const char *e = strchr(p, '\n');
+		size_t len = e ? (size_t)(e - p) : strlen(p);
+		lua_pushlstring(L, p, len);
+		lua_rawseti(L, -2, ++n);
+		p += len + (e ? 1 : 0);
+	}
+	return 2;
+}
+
+/***
+A channel of a vessel defined by data (fork addition; Doc/VesselDef.md,
+"Channels"): anim:<id>, switch:<id>, state:<id>, thruster:<id>,
+group:<name>, tank:<id>, dock:<id>, or landed, contact, dynp, alt, mach,
+airspeed.
+
+@function get_channel
+@tparam string name channel name
+@treturn number value (nil if the vessel is not a definition's, or the name unknown)
+*/
+int Interpreter::v_get_channel (lua_State *L)
+{
+	static const char *funcname = "get_channel";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	const char *name = luaL_checkstring(L, 2);
+	double val;
+	if (oapiVesselChannel(v->GetHandle(), name, &val)) lua_pushnumber(L, val);
+	else lua_pushnil(L);
+	return 1;
+}
+
+/***
+Set a channel of a vessel defined by data (fork addition): anim:<id> sets
+the animation's target (it moves there at its speed), switch:<id> and
+state:<id> take the value at once.
+
+@function set_channel
+@tparam string name channel name
+@tparam number value
+@treturn bool true if set
+*/
+int Interpreter::v_set_channel (lua_State *L)
+{
+	static const char *funcname = "set_channel";
+	AssertMtdMinPrmCount(L, 3, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	const char *name = luaL_checkstring(L, 2);
+	double val = luaL_checknumber(L, 3);
+	lua_pushboolean(L, oapiSetVesselChannel(v->GetHandle(), name, val));
+	return 1;
+}
+
+/***
+Run an action of a vessel defined by data, as if its key were pressed
+(fork addition): its enabledWhen applies, and it is recorded.
+
+@function do_action
+@tparam string id action id
+@treturn bool true if it ran (false: no such action, or not enabled now)
+*/
+int Interpreter::v_do_action (lua_State *L)
+{
+	static const char *funcname = "do_action";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	const char *id = luaL_checkstring(L, 2);
+	lua_pushboolean(L, oapiVesselAction(v->GetHandle(), id));
+	return 1;
+}
+
+// ---- (fx lane) engine look and sound declared on thrusters (VesselFx.cpp)
+
+/***
+The plume look of an exhaust as the graphics client draws it: the class's
+Config/VK/Plumes rules, the thruster's and the exhaust's declarations
+(fork addition; VESSEL::GetExhaustPlume).
+
+@function get_exhaustplume
+@tparam int idx exhaust index (0-based)
+@treturn table|nil fields set: type, scale, length, brightness, smoke
+  ("auto", "none", "spec") with smokecolour, smokeopacity, smokelife,
+  smoketrail (negative: the type's), light ("auto", "none"); nil if idx is
+  out of range
+*/
+int Interpreter::v_get_exhaustplume (lua_State *L)
+{
+	static const char *funcname = "get_exhaustplume";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
+	PLUMESPEC s;
+	if (idx < 0 || !v->GetExhaustPlume((UINT)idx, &s)) { lua_pushnil(L); return 1; }
+	lua_newtable(L);
+	if (s.flags & PLUMEF_TYPE) { lua_pushstring(L, s.type); lua_setfield(L, -2, "type"); }
+	if (s.flags & PLUMEF_SCALE) { lua_pushnumber(L, s.scale); lua_setfield(L, -2, "scale"); }
+	if (s.flags & PLUMEF_LENGTH) { lua_pushnumber(L, s.length); lua_setfield(L, -2, "length"); }
+	if (s.flags & PLUMEF_BRIGHTNESS) { lua_pushnumber(L, s.brightness); lua_setfield(L, -2, "brightness"); }
+	if (s.flags & PLUMEF_SMOKE) {
+		lua_pushstring(L, s.smoke == PLUMESMOKE_NONE ? "none" : s.smoke == PLUMESMOKE_SPEC ? "spec" : "auto"); lua_setfield(L, -2, "smoke");
+		lua_pushvector(L, _V(s.smokeColour[0], s.smokeColour[1], s.smokeColour[2])); lua_setfield(L, -2, "smokecolour");
+		lua_pushnumber(L, s.smokeOpacity); lua_setfield(L, -2, "smokeopacity");
+		lua_pushnumber(L, s.smokeLife); lua_setfield(L, -2, "smokelife");
+		lua_pushnumber(L, s.smokeTrail); lua_setfield(L, -2, "smoketrail");
+	}
+	if (s.flags & PLUMEF_LIGHT) { lua_pushstring(L, s.light == PLUMELIGHT_NONE ? "none" : "auto"); lua_setfield(L, -2, "light"); }
+	return 1;
+}
+
+/***
+A thruster's declared sound (fork addition; VESSEL::GetThrusterSound).
+
+@function get_thrustersound
+@tparam handle th thruster handle
+@treturn table|nil {level, pitch, file}; nil: none declared
+*/
+int Interpreter::v_get_thrustersound (lua_State *L)
+{
+	static const char *funcname = "get_thrustersound";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	THRUSTER_HANDLE th = (THRUSTER_HANDLE)luamtd_tolightuserdata_safe(L, 2, funcname);
+	double level, pitch;
+	char file[512];
+	if (!v->GetThrusterSound(th, &level, &pitch, file, sizeof(file))) { lua_pushnil(L); return 1; }
+	lua_newtable(L);
+	lua_pushnumber(L, level); lua_setfield(L, -2, "level");
+	lua_pushnumber(L, pitch); lua_setfield(L, -2, "pitch");
+	lua_pushstring(L, file); lua_setfield(L, -2, "file");
+	return 1;
+}
+
+/***
+The light a thruster's level drives (fork addition; VESSEL::GetThrusterLight).
+
+@function get_thrusterlight
+@tparam handle th thruster handle
+@treturn table|nil {intensity (at full thrust), current (its intensity now),
+  colour, range, pos, attenuation}; nil: none
+*/
+int Interpreter::v_get_thrusterlight (lua_State *L)
+{
+	static const char *funcname = "get_thrusterlight";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	THRUSTER_HANDLE th = (THRUSTER_HANDLE)luamtd_tolightuserdata_safe(L, 2, funcname);
+	double inten = 0.0;
+	COLOUR4 col;
+	LightEmitter *le = v->GetThrusterLight(th, &inten, &col);
+	if (!le) { lua_pushnil(L); return 1; }
+	const PointLight *pl = (const PointLight*)le;
+	lua_newtable(L);
+	lua_pushnumber(L, inten); lua_setfield(L, -2, "intensity");
+	lua_pushnumber(L, le->GetIntensity()); lua_setfield(L, -2, "current");
+	lua_pushvector(L, _V(col.r, col.g, col.b)); lua_setfield(L, -2, "colour");
+	lua_pushnumber(L, pl->GetRange()); lua_setfield(L, -2, "range");
+	lua_pushvector(L, le->GetPosition()); lua_setfield(L, -2, "pos");
+	const double *att = pl->GetAttenuation();
+	lua_pushvector(L, _V(att[0], att[1], att[2])); lua_setfield(L, -2, "attenuation");
+	return 1;
+}
+
+/***
+A thruster's gimbal (fork addition; VESSEL::GetThrusterGimbal).
+
+@function get_thrustergimbal
+@tparam handle th thruster handle
+@treturn table|nil {range, rate [rad, rad/s], deflection [rad] now, pitch, yaw
+  (its angles [rad]), pitchanim, yawanim (the animations it drives, if any)};
+  nil: not gimballed
+*/
+int Interpreter::v_get_thrustergimbal (lua_State *L)
+{
+	static const char *funcname = "get_thrustergimbal";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	THRUSTER_HANDLE th = (THRUSTER_HANDLE)luamtd_tolightuserdata_safe(L, 2, funcname);
+	double range, rate, defl;
+	if (!v->GetThrusterGimbal(th, &range, &rate, &defl)) { lua_pushnil(L); return 1; }
+	lua_newtable(L);
+	lua_pushnumber(L, range); lua_setfield(L, -2, "range");
+	lua_pushnumber(L, rate); lua_setfield(L, -2, "rate");
+	lua_pushnumber(L, defl); lua_setfield(L, -2, "deflection");
+	double p = 0, y = 0;
+	v->GetThrusterGimbalAngles(th, &p, &y);
+	lua_pushnumber(L, p); lua_setfield(L, -2, "pitch");
+	lua_pushnumber(L, y); lua_setfield(L, -2, "yaw");
+	UINT ap = (UINT)-1, ay = (UINT)-1;
+	v->GetThrusterGimbalAnim(th, &ap, &ay);
+	if (ap != (UINT)-1) { lua_pushinteger(L, ap); lua_setfield(L, -2, "pitchanim"); }
+	if (ay != (UINT)-1) { lua_pushinteger(L, ay); lua_setfield(L, -2, "yawanim"); }
+	return 1;
+}
+
+// ---- (consolidate lane) the setters of the engine look and sound
+
+// a PLUMESPEC from a table with get_exhaustplume's fields (those given are set)
+static bool PlumeFromTable (lua_State *L, int idx, PLUMESPEC &s, const char *funcname)
+{
+	memset(&s, 0, sizeof(s));
+	s.smokeColour[0] = s.smokeColour[1] = s.smokeColour[2] = -1.0;
+	s.smokeOpacity = s.smokeLife = s.smokeTrail = -1.0;
+	auto num = [&](const char *k, double &x) {
+		lua_getfield(L, idx, k);
+		bool ok = lua_isnumber(L, -1) != 0;
+		if (ok) x = lua_tonumber(L, -1);
+		lua_pop(L, 1);
+		return ok;
+	};
+	auto str = [&](const char *k, std::string &x) {
+		lua_getfield(L, idx, k);
+		bool ok = lua_isstring(L, -1) != 0;
+		if (ok) x = lua_tostring(L, -1);
+		lua_pop(L, 1);
+		return ok;
+	};
+	std::string t;
+	if (str("type", t) && t != "auto") { strncpy(s.type, t.c_str(), sizeof(s.type) - 1); s.flags |= PLUMEF_TYPE; }
+	if (num("scale", s.scale)) s.flags |= PLUMEF_SCALE;
+	if (num("length", s.length)) s.flags |= PLUMEF_LENGTH;
+	if (num("brightness", s.brightness)) s.flags |= PLUMEF_BRIGHTNESS;
+	std::string sm;
+	bool smokeSpec = false;
+	lua_getfield(L, idx, "smokecolour");
+	if (lua_istable(L, -1)) {
+		VECTOR3 c = lua_tovector(L, -1);
+		s.smokeColour[0] = c.x, s.smokeColour[1] = c.y, s.smokeColour[2] = c.z;
+		smokeSpec = true;
+	}
+	lua_pop(L, 1);
+	smokeSpec |= num("smokeopacity", s.smokeOpacity);
+	smokeSpec |= num("smokelife", s.smokeLife);
+	smokeSpec |= num("smoketrail", s.smokeTrail);
+	if (str("smoke", sm)) {
+		if (sm == "none") s.smoke = PLUMESMOKE_NONE, s.flags |= PLUMEF_SMOKE;
+		else if (sm == "spec") s.smoke = PLUMESMOKE_SPEC, s.flags |= PLUMEF_SMOKE;
+		else if (sm != "auto") { luaL_error(L, "%s: smoke must be \"auto\", \"none\" or \"spec\"", funcname); return false; }
+		else if (smokeSpec) s.smoke = PLUMESMOKE_SPEC, s.flags |= PLUMEF_SMOKE;
+	} else if (smokeSpec) s.smoke = PLUMESMOKE_SPEC, s.flags |= PLUMEF_SMOKE;
+	std::string li;
+	if (str("light", li)) {
+		if (li == "none") s.light = PLUMELIGHT_NONE, s.flags |= PLUMEF_LIGHT;
+		else if (li != "auto") { luaL_error(L, "%s: light must be \"auto\" or \"none\"", funcname); return false; }
+	}
+	return true;
+}
+
+/***
+Declare the plume look of all exhausts of a thruster (fork addition;
+VESSEL::SetThrusterPlume). An exhaust's own declaration wins field by field.
+
+@function set_thrusterplume
+@tparam handle th thruster handle
+@tparam table|nil spec fields as get_exhaustplume's: type, scale, length,
+  brightness, smoke ("auto", "none", "spec"), smokecolour, smokeopacity,
+  smokelife, smoketrail, light ("auto", "none"); those left out are the
+  client's. nil: none declared
+@treturn bool false if th is not a thruster of the vessel
+*/
+int Interpreter::v_set_thrusterplume (lua_State *L)
+{
+	static const char *funcname = "set_thrusterplume";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	THRUSTER_HANDLE th = (THRUSTER_HANDLE)luamtd_tolightuserdata_safe(L, 2, funcname);
+	PLUMESPEC s;
+	if (lua_gettop(L) >= 3 && lua_istable(L, 3)) {
+		PlumeFromTable(L, 3, s, funcname);
+		lua_pushboolean(L, v->SetThrusterPlume(th, &s));
+	} else lua_pushboolean(L, v->SetThrusterPlume(th, NULL));
+	return 1;
+}
+
+/***
+Declare the plume look of one exhaust (fork addition; VESSEL::SetExhaustPlume).
+
+@function set_exhaustplume
+@tparam int idx exhaust index (0-based)
+@tparam table|nil spec as set_thrusterplume's; nil: none declared
+@treturn bool false if idx is out of range
+*/
+int Interpreter::v_set_exhaustplume (lua_State *L)
+{
+	static const char *funcname = "set_exhaustplume";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
+	if (idx < 0) { lua_pushboolean(L, 0); return 1; }
+	PLUMESPEC s;
+	if (lua_gettop(L) >= 3 && lua_istable(L, 3)) {
+		PlumeFromTable(L, 3, s, funcname);
+		lua_pushboolean(L, v->SetExhaustPlume((UINT)idx, &s));
+	} else lua_pushboolean(L, v->SetExhaustPlume((UINT)idx, NULL));
+	return 1;
+}
+
+/***
+A thruster's sound (fork addition; VESSEL::SetThrusterSound): factors on the
+loudness and pitch of its synthesized roar, or a recording looped in its place.
+
+@function set_thrustersound
+@tparam handle th thruster handle
+@tparam number level loudness factor (1: as synthesized)
+@tparam[opt=1] number pitch pitch factor
+@tparam[opt] string file a recording (a sound path)
+@treturn bool false if th is not a thruster of the vessel
+*/
+int Interpreter::v_set_thrustersound (lua_State *L)
+{
+	static const char *funcname = "set_thrustersound";
+	AssertMtdMinPrmCount(L, 3, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	THRUSTER_HANDLE th = (THRUSTER_HANDLE)luamtd_tolightuserdata_safe(L, 2, funcname);
+	double level = luamtd_tonumber_safe(L, 3, funcname);
+	double pitch = lua_gettop(L) >= 4 && lua_isnumber(L, 4) ? lua_tonumber(L, 4) : 1.0;
+	const char *file = lua_gettop(L) >= 5 && lua_isstring(L, 5) ? lua_tostring(L, 5) : NULL;
+	lua_pushboolean(L, v->SetThrusterSound(th, level, pitch, file));
+	return 1;
+}
+
+/***
+A point light that follows a thruster's level (fork addition;
+VESSEL::AddThrusterLight): as bright as the thruster fires, removed with it.
+
+@function add_thrusterlight
+@tparam handle th thruster handle
+@tparam[opt] table spec {pos (vector; the thruster's), range (200), att0
+  (1e-3), att1 (0), att2 (2e-3), colour (vector, 0..1; white), intensity
+  (at full thrust, 1)}
+@treturn object|nil the light emitter (nil: th is not a thruster of the vessel)
+*/
+int Interpreter::v_add_thrusterlight (lua_State *L)
+{
+	static const char *funcname = "add_thrusterlight";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	THRUSTER_HANDLE th = (THRUSTER_HANDLE)luamtd_tolightuserdata_safe(L, 2, funcname);
+	bool mine = false;
+	for (DWORD i = 0; i < v->GetThrusterCount() && !mine; i++) mine = v->GetThrusterHandleByIndex(i) == th;
+	if (!mine) { lua_pushnil(L); return 1; }
+	VECTOR3 pos = _V(0, 0, 0);
+	v->GetThrusterRef(th, pos);
+	double range = 200.0, att0 = 1e-3, att1 = 0.0, att2 = 2e-3, inten = 1.0;
+	COLOUR4 col = {1, 1, 1, 0};
+	if (lua_gettop(L) >= 3 && lua_istable(L, 3)) {
+		auto num = [&](const char *k, double &x) { lua_getfield(L, 3, k); if (lua_isnumber(L, -1)) x = lua_tonumber(L, -1); lua_pop(L, 1); };
+		num("range", range); num("att0", att0); num("att1", att1); num("att2", att2); num("intensity", inten);
+		lua_getfield(L, 3, "pos");
+		if (lua_istable(L, -1)) pos = lua_tovector(L, -1);
+		lua_pop(L, 1);
+		lua_getfield(L, 3, "colour");
+		if (lua_istable(L, -1)) { VECTOR3 c = lua_tovector(L, -1); col.r = (float)c.x, col.g = (float)c.y, col.b = (float)c.z; }
+		lua_pop(L, 1);
+	}
+	LightEmitter *le = v->AddThrusterLight(th, pos, range, att0, att1, att2, col, inten);
+	if (le) lua_pushlightemitter(L, le);
+	else lua_pushnil(L);
+	return 1;
+}
+
+/***
+Gimbal a thruster (fork addition; VESSEL::SetThrusterGimbal): its thrust
+direction turns up to range from its nominal direction, at up to rate, to
+give the rotation the attitude controls and autopilots ask for.
+
+@function set_thrustergimbal
+@tparam handle th thruster handle
+@tparam number range [rad] (0: not gimballed)
+@tparam[opt=0] number rate [rad/s] (0: at once)
+@tparam[opt] int pitchanim animation the pitch deflection drives (0.5 nominal, 0 and 1 full each way)
+@tparam[opt] int yawanim the same for the yaw deflection
+@treturn bool false if th is not a thruster of the vessel
+*/
+int Interpreter::v_set_thrustergimbal (lua_State *L)
+{
+	static const char *funcname = "set_thrustergimbal";
+	AssertMtdMinPrmCount(L, 3, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	THRUSTER_HANDLE th = (THRUSTER_HANDLE)luamtd_tolightuserdata_safe(L, 2, funcname);
+	double range = luamtd_tonumber_safe(L, 3, funcname);
+	double rate = lua_gettop(L) >= 4 && lua_isnumber(L, 4) ? lua_tonumber(L, 4) : 0.0;
+	bool ok = v->SetThrusterGimbal(th, range, rate);
+	if (ok && lua_gettop(L) >= 5) {
+		UINT ap = lua_isnumber(L, 5) ? (UINT)lua_tointeger(L, 5) : (UINT)-1;
+		UINT ay = lua_gettop(L) >= 6 && lua_isnumber(L, 6) ? (UINT)lua_tointeger(L, 6) : (UINT)-1;
+		v->SetThrusterGimbalAnim(th, ap, ay);
+	}
+	lua_pushboolean(L, ok);
+	return 1;
+}
+
+int Interpreter::v_get_partinfo (lua_State *L)
+{
+	static const char *funcname = "get_partinfo";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
+	PARTINFO info;
+	if (idx < 0 || !v->GetPartInfo((DWORD)idx, &info)) {
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_newtable(L);
+	lua_pushstring(L, info.name);           lua_setfield(L, -2, "name");
+	lua_pushnumber(L, info.mass);           lua_setfield(L, -2, "mass");
+	lua_pushvector(L, info.cg);             lua_setfield(L, -2, "cg");
+	lua_pushnumber(L, info.radius);         lua_setfield(L, -2, "radius");
+	lua_pushinteger(L, info.parent);        lua_setfield(L, -2, "parent");
+	lua_pushnumber(L, info.loadfactor);     lua_setfield(L, -2, "loadfactor");
+	lua_pushnumber(L, info.strength);       lua_setfield(L, -2, "strength");
+	lua_pushinteger(L, info.nhull);         lua_setfield(L, -2, "nhull");
+	lua_pushvector(L, info.projarea);       lua_setfield(L, -2, "projarea");
+	lua_pushinteger(L, info.flags);         lua_setfield(L, -2, "flags");
+	lua_pushnumber(L, info.load);           lua_setfield(L, -2, "load");
+	lua_pushnumber(L, info.temp);           lua_setfield(L, -2, "temp");
+	return 1;
+}
+
+/***
+Get the structural part at (or nearest to) a point.
+
+@function get_partat
+@tparam vector pos point in the vessel frame [m]
+@treturn int part index (-1 if none)
+@see vessel:get_partinfo
+*/
+int Interpreter::v_get_partat (lua_State *L)
+{
+	static const char *funcname = "get_partat";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	VECTOR3 pos = luamtd_tovector_safe(L, 2, funcname);
+	lua_pushinteger(L, v->GetPartAt(pos));
+	return 1;
+}
+
+/***
+Break a part off the vessel.
+
+The joint of the part to its parent breaks: the part, with the parts beyond
+it still attached, becomes a piece of debris (see oapi.get_debris).
+
+@function break_part
+@tparam int idx part index (> 0: the core part does not break off)
+@tparam[opt=0] number vsep separation speed [m/s]
+@treturn int number of parts broken off (0: none)
+@see vessel:get_partinfo, oapi.get_debriscount
+*/
+int Interpreter::v_break_part (lua_State *L)
+{
+	static const char *funcname = "break_part";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
+	double vsep = lua_gettop(L) >= 3 ? luamtd_tonumber_safe(L, 3, funcname) : 0.0;
+	lua_pushinteger(L, idx > 0 ? v->BreakPart((DWORD)idx, vsep) : 0);
+	return 1;
+}
+
+static MANEUVERNODE lua_tomaneuvernode (lua_State *L, int idx)
+{
+	MANEUVERNODE n;
+	lua_getfield (L, idx, "mjd");      n.mjd = lua_tonumber (L, -1);  lua_pop (L, 1);
+	lua_getfield (L, idx, "dv");       n.dv = lua_isnil (L, -1) ? _V(0,0,0) : lua_tovector (L, -1); lua_pop (L, 1);
+	lua_getfield (L, idx, "autoburn"); n.autoburn = lua_toboolean (L, -1) != 0; lua_pop (L, 1);
+	return n;
+}
+
+/***
+Add a manoeuvre node: a planned velocity change.
+
+@function add_maneuvernode
+@tparam table node {mjd=time [MJD], dv=@{types.vector|vector} [m/s] (x: prograde,
+  y: orbit normal, z: radial outward), autoburn=boolean (flown by the burn autopilot)}
+@treturn int index of the node (nodes are kept in time order)
+@see vessel:get_maneuvernode, vessel:del_maneuvernode
+*/
+int Interpreter::v_add_maneuvernode (lua_State *L)
+{
+	static const char *funcname = "add_maneuvernode";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	ASSERT_SYNTAX(lua_istable(L, 2), "Argument 1: expected a table");
+	lua_pushinteger(L, v->AddManeuverNode(lua_tomaneuvernode(L, 2)));
+	return 1;
+}
+
+/***
+Get the number of manoeuvre nodes.
+
+@function get_maneuvernodecount
+@treturn int number of nodes
+*/
+int Interpreter::v_get_maneuvernodecount (lua_State *L)
+{
+	static const char *funcname = "get_maneuvernodecount";
+	AssertMtdMinPrmCount(L, 1, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	lua_pushinteger(L, v->GetManeuverNodeCount());
+	return 1;
+}
+
+/***
+Get a manoeuvre node.
+
+@function get_maneuvernode
+@tparam int idx node index (0: the next node)
+@treturn table {mjd, dv, autoburn} (see @{add_maneuvernode}), or nil if idx is out of range
+*/
+int Interpreter::v_get_maneuvernode (lua_State *L)
+{
+	static const char *funcname = "get_maneuvernode";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	MANEUVERNODE n;
+	if (!v->GetManeuverNode((DWORD)lua_tointeger(L, 2), n)) {
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_createtable(L, 0, 3);
+	lua_pushnumber(L, n.mjd);       lua_setfield(L, -2, "mjd");
+	lua_pushvector(L, n.dv);        lua_setfield(L, -2, "dv");
+	lua_pushboolean(L, n.autoburn); lua_setfield(L, -2, "autoburn");
+	return 1;
+}
+
+/***
+Change a manoeuvre node.
+
+@function set_maneuvernode
+@tparam int idx node index
+@tparam table node new parameters (see @{add_maneuvernode})
+@treturn bool false if idx is out of range
+*/
+int Interpreter::v_set_maneuvernode (lua_State *L)
+{
+	static const char *funcname = "set_maneuvernode";
+	AssertMtdMinPrmCount(L, 3, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	ASSERT_SYNTAX(lua_istable(L, 3), "Argument 2: expected a table");
+	lua_pushboolean(L, v->SetManeuverNode((DWORD)lua_tointeger(L, 2), lua_tomaneuvernode(L, 3)));
+	return 1;
+}
+
+/***
+Remove a manoeuvre node.
+
+@function del_maneuvernode
+@tparam int idx node index
+@treturn bool false if idx is out of range
+*/
+int Interpreter::v_del_maneuvernode (lua_State *L)
+{
+	static const char *funcname = "del_maneuvernode";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	lua_pushboolean(L, v->DelManeuverNode((DWORD)lua_tointeger(L, 2)));
+	return 1;
+}
+
+/***
+Remove all manoeuvre nodes.
+
+@function clear_maneuvernodes
+*/
+int Interpreter::v_clear_maneuvernodes (lua_State *L)
+{
+	static const char *funcname = "clear_maneuvernodes";
+	AssertMtdMinPrmCount(L, 1, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	v->ClearManeuverNodes();
+	return 0;
 }
 
 /***
@@ -3540,13 +4476,24 @@ void AirfoilFunc (VESSEL *v, double aoa, double M, double Re,
 	lua_pushnumber (L, Re);                     // Reynolds number
 
 	// call the script callback function
-	Interpreter::LuaCall(L, 4, 3);
+	// (the first errors logged, later ones quietly)
+	int top = lua_gettop (L) - 5;               // (the stack as it was)
+	int res = ac->nerr < 3 ? Interpreter::LuaCall(L, 4, 3) : lua_pcall(L, 4, 3, 0);
+	if (res != 0) {
+		// (an error leaves one value, its message, not three: reading and
+		// popping three underflowed the interpreter's stack, which crashed
+		// it a few calls later - sampling ScriptPB's airfoil at -pi)
+		*cl = *cm = *cd = 0.0;
+		if (++ac->nerr == 3) oapiWriteLogError ("Lua airfoil: further errors of this coefficient function are not logged");
+		lua_settop (L, top);
+		return;
+	}
 
 	// retrieve results
 	*cl = lua_tonumber (L,-3);
 	*cm = lua_tonumber (L,-2);
 	*cd = lua_tonumber (L,-1);
-	lua_pop(L,3);
+	lua_settop (L, top);
 }
 
 /***
@@ -3676,7 +4623,11 @@ int Interpreter::v_edit_airfoil (lua_State *L)
 
 	if (flag & 0x02) { // only update the context if we want to change the callback
 		AirfoilContext* ac;
+		AIRFOILINFO info;
+		if (v->GetAirfoilInfo(hAirfoil, &info) && info.model != AIRFOILMODEL_CALLBACK)
+			return luaL_error(L, "edit_airfoil: a data airfoil's coefficients are changed with set_airfoil_model");
 		if (v->GetAirfoilParam(hAirfoil, NULL, NULL, (void**)&ac, NULL, NULL, NULL)) {
+			if (!ac) return luaL_error(L, "edit_airfoil: not an airfoil made in Lua");
 			int funcref;
 			if (lua_isstring(L, 5)) {
 				const char* fname = luamtd_tostring_safe(L, 5, funcname);
@@ -4712,6 +5663,24 @@ int Interpreter::v_set_default_propellantresource(lua_State* L)
 	PROPELLANT_HANDLE hPrp = (PROPELLANT_HANDLE)luamtd_tolightuserdata_safe(L, 2, funcname);
 	v->SetDefaultPropellantResource(hPrp);
 	return 0;
+}
+
+/***
+Returns the default propellant resource ([impl18]: a definition ship's follows its main engines;
+the instruments' main propellant gauge shows it).
+
+@function get_default_propellantresource
+@treturn handle hProp propellant resource handle (nil: none)
+@see vessel:set_default_propellantresource
+*/
+int Interpreter::v_get_default_propellantresource(lua_State* L)
+{
+	static const char* funcname = "get_default_propellantresource";
+	AssertMtdMinPrmCount(L, 1, funcname);
+	VESSEL* v = lua_tovessel_safe(L, 1, funcname);
+	PROPELLANT_HANDLE h = v->GetDefaultPropellantResource();
+	if (h) lua_pushlightuserdata(L, h); else lua_pushnil(L);
+	return 1;
 }
 
 /***
@@ -7721,6 +8690,53 @@ int Interpreter::v_get_meshoffset(lua_State* L)
 }
 
 /***
+Place a mesh by an offset, a rotation and a uniform scale (a mesh instance transform).
+
+@function set_meshtransform
+@tparam int idx mesh index (&ge; 0)
+@tparam vector ofs mesh offset [<b>m</b>]
+@tparam matrix rot rotation matrix (orthonormal; determinant -1: the mirror image)
+@tparam[opt=1] number scale uniform scale (&gt; 0)
+@treturn bool _true_ on success
+@see vessel:get_meshtransform, vessel:get_meshoffset
+*/
+int Interpreter::v_set_meshtransform(lua_State* L)
+{
+	static const char* funcname = "set_meshtransform";
+	AssertMtdMinPrmCount(L, 4, funcname);
+	VESSEL* v = lua_tovessel_safe(L, 1, funcname);
+	UINT idx = (UINT)luamtd_tointeger_safe(L, 2, funcname);
+	VECTOR3 ofs = lua_tovector_safe(L, 3, funcname);
+	MATRIX3 rot = lua_tomatrix_safe(L, 4, funcname);
+	double scale = lua_gettop(L) >= 5 ? luamtd_tonumber_safe(L, 5, funcname) : 1.0;
+	lua_pushboolean(L, v->SetMeshTransform(idx, ofs, rot, scale));
+	return 1;
+}
+
+/***
+A mesh's placement: p_vessel = lin * p_mesh + ofs.
+
+@function get_meshtransform
+@tparam int idx mesh index (&ge; 0)
+@return (<i><b>@{types.vector|vector}</b></i>) mesh offset [<b>m</b>], or _nil_ if index out of range
+@return (<i><b>@{types.matrix|matrix}</b></i>) rotation times scale
+@see vessel:set_meshtransform
+*/
+int Interpreter::v_get_meshtransform(lua_State* L)
+{
+	static const char* funcname = "get_meshtransform";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL* v = lua_tovessel_safe(L, 1, funcname);
+	UINT idx = (UINT)luamtd_tointeger_safe(L, 2, funcname);
+	VECTOR3 ofs;
+	MATRIX3 lin;
+	if (!v->GetMeshTransform(idx, ofs, lin)) { lua_pushnil(L); return 1; }
+	lua_pushvector(L, ofs);
+	lua_pushmatrix(L, lin);
+	return 2;
+}
+
+/***
 Get handle for a device-specific mesh instance
 
 For Orbiter_ng, this method returns a handle for a mesh instance managed
@@ -8818,6 +9834,25 @@ int Interpreter::v_del_exhaust (lua_State *L)
 }
 
 /***
+The level of an exhaust now (fork addition; VESSEL::GetExhaustLevel): its
+thruster's, or what drives it (a module's variable, a definition's channel
+expression).
+
+@function get_exhaustlevel
+@tparam int idx exhaust index (0-based)
+@treturn number level 0..1 (0 if idx is out of range)
+*/
+int Interpreter::v_get_exhaustlevel (lua_State *L)
+{
+	static const char *funcname = "get_exhaustlevel";
+	AssertMtdMinPrmCount(L, 2, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	int idx = (int)luamtd_tointeger_safe(L, 2, funcname);
+	lua_pushnumber(L, idx < 0 ? 0.0 : v->GetExhaustLevel((UINT)idx));
+	return 1;
+}
+
+/***
 Get number of exhaust render definitions for the vessel.
 
 @function get_exhaustcount
@@ -9754,8 +10789,12 @@ table.
 
 The return value is 1 if the vessel could process the key message, or 0 otherwise.
 
+An optional table of modifier keys held with it: {ctrl=true, shift=true, alt=true}
+(e.g. the delta-glider's Ctrl+H, folding its HUD away).
+
 @function send_bufferedkey
 @tparam int keycode key identifier
+@tparam[opt] table modifiers held: ctrl, shift, alt (booleans)
 @treturn int processing flag (1=key was processed, 0=key was ignored)
 */
 int Interpreter::v_send_bufferedkey (lua_State *L)
@@ -9764,7 +10803,17 @@ int Interpreter::v_send_bufferedkey (lua_State *L)
 	AssertMtdMinPrmCount(L, 2, funcname);
 	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
 	int key = luamtd_tointeger_safe (L, 2, funcname);
-	int res = v->SendBufferedKey (key);
+	char kstate[256] = {0};
+	bool mods = false;
+	if (lua_istable (L, 3)) {
+		static const struct { const char *name; int k; } M[] = {{"ctrl", OAPI_KEY_LCONTROL}, {"shift", OAPI_KEY_LSHIFT}, {"alt", OAPI_KEY_LALT}};
+		for (const auto &m : M) {
+			lua_getfield (L, 3, m.name);
+			if (lua_toboolean (L, -1)) kstate[m.k] = (char)0x80, mods = true;
+			lua_pop (L, 1);
+		}
+	}
+	int res = mods ? v->SendBufferedKey (key, true, kstate) : v->SendBufferedKey (key);
 	lua_pushnumber (L, res);
 	return 1;
 }

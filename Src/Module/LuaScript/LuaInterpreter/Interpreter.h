@@ -12,6 +12,7 @@ extern "C" {
 
 #include "OrbiterAPI.h"
 #include "VesselAPI.h" // for TOUCHDOWNVTX
+#include <thread>
 #include <unordered_set>
 
 class gcCore;
@@ -66,6 +67,7 @@ class XRSound;
 struct AirfoilContext {
 	lua_State *L;
 	int funcref;
+	int nerr = 0; // errors of the callback (the first few are logged)
 };
 
 struct VesselMFDContext {
@@ -154,6 +156,14 @@ public:
 	 *   thread.
 	 */
 	virtual void EndExec ();
+
+	/**
+	 * \brief Thread id is the interpreter's own (the one that runs its chunks
+	 *   in turn with Orbiter): set by whoever starts it, before the turn is
+	 *   first passed. Every other thread is then on Orbiter's side of the turn
+	 *   (WaitExec, EndExec), whichever thread made the interpreter.
+	 */
+	void BindThread (std::thread::id id = std::this_thread::get_id ());
 
 	/**
 	 * \brief Define functions for interfacing with Orbiter API
@@ -394,12 +404,72 @@ protected:
 	static int oapiGetObjectHandle (lua_State *L);
 	static int oapiGetObjectCount (lua_State *L);
 	static int oapiGetObjectName (lua_State *L);
+	static int oapi_get_basecount (lua_State *L);
+	static int oapi_get_basebyindex (lua_State *L);
+	static int oapi_get_basebyname (lua_State *L);
+	static int oapi_get_basesourcetext (lua_State *L); // [basebuilder]
+	static int oapi_get_planetnavcount (lua_State *L); // [basebuilder]
+	static int oapi_world_dir (lua_State *L); // [basebuilder]
+	static int oapi_world_save (lua_State *L); // [basebuilder]
+	static int oapi_world_skipped (lua_State *L); // [basebuilder]
+	static int oapi_world_save_error (lua_State *L); // [basebuilder]
+	static int oapi_base_create (lua_State *L); // [basebuilder]
+	static int oapi_base_delete (lua_State *L); // [basebuilder]
+	static int oapi_base_rename (lua_State *L); // [basebuilder]
+	static int oapi_base_add_mesh (lua_State *L); // [basebuilder]
+	static int oapi_base_add_pad (lua_State *L); // [basebuilder]
+	static int oapi_base_add_runway (lua_State *L); // [basebuilder]
+	static int oapi_base_move_object (lua_State *L); // [basebuilder]
+	static int oapi_base_remove_object (lua_State *L); // [basebuilder]
+	static int oapi_base_objects (lua_State *L); // [basebuilder]
+	static int oapi_base_edit_pending (lua_State *L); // [basebuilder]
+	static int oapi_base_revision (lua_State *L); // [basebuilder]
+	static int oapi_base_hulls_ready (lua_State *L); // [basebuilder]
+	static int oapi_save_frame (lua_State *L); // [basebuilder]
+	static int oapi_get_baseequpos (lua_State *L);
+	static int oapi_get_basepadcount (lua_State *L);
+	static int oapi_get_basepadequpos (lua_State *L);
+	static int oapi_get_basebuildings (lua_State *L);
+	static int oapi_get_basetrains (lua_State *L);
 	static int oapiCreateAnnotation (lua_State *L);
 	static int oapiDelAnnotation (lua_State *L);
 	static int oapiGetAnnotations (lua_State *L);
 	static int oapiDbgOut (lua_State *L);
 	static int oapiWriteLog(lua_State* L);
 	static int oapiExit(lua_State *L);
+	static int oapi_get_trajectoryevents (lua_State *L);
+	static int oapi_set_trajectorytarget (lua_State *L);
+	static int oapi_set_mapview (lua_State *L);
+	static int oapi_get_mapview (lua_State *L);
+	static int oapi_open_mfdwindow (lua_State *L);
+	static int oapi_close_mfdwindow (lua_State *L);
+	static int oapi_get_mfdwindowmode (lua_State *L);
+	static int oapi_transfer_search (lua_State *L);
+	static int oapi_transfer_select (lua_State *L);
+	static int oapi_transfer_nodes (lua_State *L);
+	static int oapi_transfer_correct (lua_State *L);
+	static int oapi_transfer_info (lua_State *L);
+	static int oapi_set_reldrive (lua_State *L);
+	static int oapi_set_shipwarp (lua_State *L);
+	static int oapi_get_shipwarp (lua_State *L);
+	static int oapi_get_namedstar (lua_State *L);
+	static int oapi_get_relstate (lua_State *L);
+	static int oapi_set_shipclock (lua_State *L);
+	static int oapi_reltrip_set (lua_State *L);
+	static int oapi_reltrip_engage (lua_State *L);
+	static int oapi_reltrip_info (lua_State *L);
+	static int oapi_transfer_launches (lua_State *L);
+	static int oapi_transfer_route (lua_State *L);
+	static int oapi_transfer_flybys (lua_State *L);
+	static int oapi_transfer_suggest (lua_State *L);
+	static int oapi_transfer_suggestions (lua_State *L);
+	static int oapi_transfer_use_suggestion (lua_State *L);
+	static int oapi_set_replay (lua_State *L);
+	static int oapi_get_replay (lua_State *L);
+	static int oapi_replay_seek (lua_State *L);
+	static int oapi_replay_export (lua_State *L);
+	static int oapi_replay_camerakey (lua_State *L);
+	static int oapi_replay_cinematic (lua_State *L);
 	static int oapiOpenHelp (lua_State *L);
 	static int oapiOpenInputBox (lua_State *L);
 	static int oapiReceiveInput (lua_State *L);
@@ -443,6 +513,8 @@ protected:
 	static int oapi_VC_registerHUD(lua_State* L);
 	static int oapi_VC_registermfd(lua_State* L);
 	static int oapi_cockpit_mode(lua_State* L);
+	static int oapi_set_panel(lua_State* L); // [panels]
+	static int oapi_ui_anchor(lua_State* L); // [panels]
 	static int oapi_render_hud(lua_State* L);
 	static int oapi_get_hudintensity(lua_State* L);
 	static int oapi_set_hudintensity(lua_State* L);
@@ -481,6 +553,12 @@ protected:
 	// Planets
 	static int oapi_get_planetperiod(lua_State* L);
 	static int oapi_get_objecttype(lua_State* L);
+	static int oapi_get_debriscount (lua_State *L);
+	static int oapi_get_seaparams (lua_State *L);
+	static int oapi_is_water (lua_State *L);
+	static int oapi_sea_surface (lua_State *L);
+	static int oapi_get_debris (lua_State *L);
+	static int oapi_get_debrisinfo (lua_State *L);
 	static int oapi_get_gbodyparent(lua_State* L);
 	static int oapi_get_gbody(lua_State* L);
 	static int oapi_get_gbodycount(lua_State* L);
@@ -493,9 +571,17 @@ protected:
 	static int oapi_get_planetatmparams(lua_State* L);
 	static int oapi_get_groundvector(lua_State* L);
 	static int oapi_get_windvector(lua_State* L);
+	static int oapi_planet_hassurface(lua_State* L);
+	static int oapi_get_storm(lua_State* L);
+	static int oapi_get_stormcells(lua_State* L);
+	static int oapi_get_crushpressure(lua_State* L);
 	static int oapi_get_planetjcoeffcount(lua_State* L);
 	static int oapi_get_planetjcoeff(lua_State* L);
 	static int oapi_surface_elevation(lua_State* L);
+	static int oapi_surface_playa(lua_State* L);
+	static int oapi_scatter_objects(lua_State* L);
+	static int oapi_site_material(lua_State* L);
+	static int oapi_city_buildings(lua_State* L);
 
 	// Vessel functions
 	static int oapi_get_propellanthandle (lua_State *L);
@@ -541,6 +627,11 @@ protected:
 	static int oapi_set_cameraaperture (lua_State *L);
 	static int oapi_get_cameraglobalpos (lua_State *L);
 	static int oapi_get_cameraglobaldir (lua_State *L);
+	static int oapi_get_cameramode (lua_State *L);
+	static int oapi_save_scenario (lua_State *L);
+	static int oapi_get_camerarotation (lua_State *L);
+	static int oapi_get_cameraview (lua_State *L);
+	static int oapi_rot_camera (lua_State *L);
 	static int oapi_move_groundcamera (lua_State *L);
 	static int oapi_set_cameracockpitdir (lua_State *L);
 
@@ -592,6 +683,7 @@ protected:
 	static int oapi_openfile (lua_State* L);
 	static int oapi_closefile (lua_State* L);
 	static int oapi_savescenario (lua_State* L);
+	static int oapi_set_recorder (lua_State* L);
 	static int oapi_writeline (lua_State* L);
 	// static int oapi_writelog (lua_State * L);    // see oapiWriteLog(lua_State* L) above!
 	// static int oapi_writelogv (lua_State * L);
@@ -706,6 +798,42 @@ protected:
 	static int v_get_touchdownpointcount (lua_State *L);
 	static int v_get_touchdownpoints (lua_State *L);
 	static int v_set_touchdownpoints (lua_State *L);
+	static int v_add_collisionhull (lua_State *L);
+	static int v_clear_collisionhulls (lua_State *L);
+	static int v_reset_collisionhulls (lua_State *L);
+	static int v_get_collisionhullcount (lua_State *L);
+	static int v_get_partcount (lua_State *L);
+	static int v_get_partinfo (lua_State *L);
+	static int v_get_waterstate (lua_State *L);
+	static int v_get_controlsurfacecount (lua_State *L);
+	static int v_get_controlsurfaceinfo (lua_State *L);
+	static int v_get_dragelementcount (lua_State *L);
+	static int v_get_dragelementinfo (lua_State *L);
+	static int v_get_particlestreamcount (lua_State *L);
+	static int v_get_particlestreaminfo (lua_State *L);
+	static int v_export_def (lua_State *L);
+	// (fx lane) engine look and sound declared on thrusters
+	static int v_get_exhaustplume (lua_State *L);
+	static int v_get_thrustersound (lua_State *L);
+	static int v_get_thrusterlight (lua_State *L);
+	static int v_get_thrustergimbal (lua_State *L);
+	static int v_get_exhaustlevel (lua_State *L);
+	static int v_set_thrusterplume (lua_State *L);   // (consolidate lane) the setters
+	static int v_set_exhaustplume (lua_State *L);
+	static int v_set_thrustersound (lua_State *L);
+	static int v_add_thrusterlight (lua_State *L);
+	static int v_set_thrustergimbal (lua_State *L);
+	static int v_get_channel (lua_State *L);
+	static int v_set_channel (lua_State *L);
+	static int v_do_action (lua_State *L);
+	static int v_get_partat (lua_State *L);
+	static int v_break_part (lua_State *L);
+	static int v_add_maneuvernode (lua_State *L);
+	static int v_get_maneuvernodecount (lua_State *L);
+	static int v_get_maneuvernode (lua_State *L);
+	static int v_set_maneuvernode (lua_State *L);
+	static int v_del_maneuvernode (lua_State *L);
+	static int v_clear_maneuvernodes (lua_State *L);
 	static int v_set_visibilitylimit (lua_State *L);
 	static int v_get_clipradius (lua_State *L);
 	static int v_set_albedoRGB (lua_State *L);
@@ -766,6 +894,7 @@ protected:
 	// propellant methods
 	static int v_create_propellantresource (lua_State *L);
 	static int v_set_default_propellantresource(lua_State* L);
+	static int v_get_default_propellantresource(lua_State* L); // [impl18]
 	static int v_del_propellantresource (lua_State *L);
 	static int v_clear_propellantresources (lua_State *L);
 	static int v_get_propellantcount (lua_State *L);
@@ -842,6 +971,14 @@ protected:
 	static int v_create_airfoil (lua_State *L);
 	static int v_edit_airfoil (lua_State *L);
 	static int v_del_airfoil (lua_State *L);
+	static int v_create_airfoil_model (lua_State *L);   // (data airfoils: lua_vessel_aero.cpp)
+	static int v_set_airfoil_model (lua_State *L);
+	static int v_get_airfoil_count (lua_State *L);
+	static int v_get_airfoil (lua_State *L);
+	static int v_get_airfoil_info (lua_State *L);
+	static int v_eval_airfoil (lua_State *L);
+	static int v_sample_airfoil (lua_State *L);
+	static int v_get_autoaero (lua_State *L);
 	static int v_create_controlsurface (lua_State *L);
 	static int v_del_controlsurface (lua_State *L);
 	static int v_get_adcmode (lua_State *L);
@@ -981,6 +1118,8 @@ protected:
 	static int v_shift_mesh (lua_State *L);
 	static int v_shift_meshes (lua_State *L);
 	static int v_get_meshoffset (lua_State *L);
+	static int v_set_meshtransform (lua_State *L); // [parts]
+	static int v_get_meshtransform (lua_State *L);
 	static int v_get_devmesh(lua_State* L);
 	static int v_set_mesh_visibility_mode(lua_State* L);
 
@@ -1123,6 +1262,20 @@ protected:
 	// Keep this virtual slot in every build so Interpreter has the same layout for SDK consumers.
 	virtual void LoadXRSoundAPI ();
 
+	// sound (lua_audio.cpp: the audio table)
+	void LoadAudioAPI ();
+	static OBJHANDLE audio_vessel (lua_State *L, int idx);
+	static int audio_play (lua_State *L);
+	static int audio_stop (lua_State *L);
+	static int audio_set (lua_State *L);
+	static int audio_playing (lua_State *L);
+	static int audio_animation (lua_State *L);
+	static int audio_tune (lua_State *L);
+	static int audio_callouts (lua_State *L);
+	static int audio_music (lua_State *L);
+	static int audio_click (lua_State *L);
+	static int audio_lightning (lua_State *L);
+
 #ifdef XRSOUND
 	// -------------------------------------------
 	// XRSound
@@ -1169,6 +1322,7 @@ private:
 	void *postcontext;
 
 	static inline std::unordered_set<VESSEL *>knownVessels; // for lua_isvessel
+	static inline std::unordered_set<VESSEL *>deadVessels;  // deleted (a new vessel may get the same address)
 
 
 	static int lua_tointeger_safe (lua_State *L, int idx, int prmno, const char *funcname);

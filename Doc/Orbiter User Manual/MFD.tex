@@ -43,6 +43,13 @@ The function of the buttons to the left and right of the display depends on the 
 Function buttons for the two main MFD instruments can also be activated with \Shift-key combinations. On pressing the MNU button below the bottom edge of the screen (keyboard shortcut: \Shift\keystroke{`}) a short description of all function buttons for this mode is displayed, together with the keyboard shortcuts to activate them. Pressing MNU again, or pressing a function button, restores the display.\\
 In glass cockpit view, and in most instrument panels in Orbiter, each MFD has 12 function buttons, but individual spacecraft can adopt a different layout in their panels. If an MFD mode assigns more function buttons than are physically present, pressing MNU repeatedly cycles through the available function pages.\\
 \\
+\textbf{Pointing at the display}\\
+Many MFD modes can also be operated on the display itself: with the mouse in the glass cockpit, on 2D panels and in the virtual cockpit (where the mouse pointer is traced to the display surface), or with a gamepad (pressing the right stick switches the gamepad cursor on and off: the right stick then moves the pointer, A and B are the left and right mouse buttons, the d-pad up and down turn the wheel). Displays that support it show buttons, tabs, lists and number fields: a click on a number field opens a keypad (values can also be typed on the keyboard while it is open), the mouse wheel or dragging sideways changes it step by step. Charts can be zoomed with the wheel (over an axis: only that axis) and panned by dragging; a \textit{Reset} button returns to the original view. Hovering over an element shows a tooltip.\\
+Among the standard modes, the Orbit MFD shows the vessel's manoeuvre nodes and the orbits after them (a click on the orbit adds a node, which can then be edited in a panel on the display, or dragged along the orbit), the Align Orbital Plane and Transfer modes have a \textit{Node} button that adds a manoeuvre node for the burn they compute, and the wheel zooms the Map and Docking displays.\\
+\\
+\textbf{MFD windows}\\
+Additional MFDs can be opened in windows of their own inside the simulation window, with the \textit{MFD} entry of the main menu. Any number of them can be open; they can be moved, docked and resized (the display is drawn again at the new size once the window size settles), and they have the same buttons and pointer input as the cockpit MFDs. The windows open at the end of a session are opened again in the next one (they are listed in MFDWindows.cfg).\\
+\\
 \textbf{Colour customisation}\\
 The default colour schemes for MFD displays can be modified by editing the Config\textbackslash MFD\textbackslash default.cfg text file. Note that some add-on MFD Modes may define their own colour scheme which cannot be customised.
 
@@ -739,7 +746,7 @@ Closing speed should be reduced as the ship approaches the dock (using RCS in li
 
 \begin{itemize}
 \item To dock successfully you must approach the dock to within 0.3 m. Additional restrictions may be implemented in the future (speed, alignment, etc.)
-\item Collision detection is now performed between vessels based on their surface meshes. If you fail to dock and impact the station, the collision will be resolved according to rigid-body physics, potentially damaging your vessel or knocking both objects out of their current state.
+\item No collision checks are currently performed. If you fail to dock and keep closing in, you may fly your ship through the target vessel.
 \end{itemize}
 
 
@@ -988,6 +995,133 @@ Using the Transfer MFD for Earth to Moon orbits should be straightforward. For i
 \item Immediately before the ejection burn, switch the source orbit to your ship, so that Dv can be estimated.
 \end{itemize}
 
+
+
+\subsection{Transfer Planner}
+\label{ssec:mfd_planner}
+The \textit{Transfer Planner} MFD mode (\Shift\keystroke{P}) plans transfers from the vessel's orbit to another body: to a planet with the same parent as the body the vessel orbits (for example from an Earth orbit to Mars), or to a moon of that body (from an Earth orbit to the Moon). It plans from the parking orbit, or from the ground: when to launch and in which direction. It finds the launch windows, shows the velocity change over departure date and flight time as a \textit{porkchop} chart, computes the ejection burn from the parking orbit, and makes the manoeuvre nodes of the whole flight: the ejection, mid-course corrections and the capture into an orbit about the target. The nodes can be flown by the burn autopilot. The display is operated with the mouse (see \textit{Pointing at the display} above) or with the function buttons. Its pages are selected with the tabs at the top:
+
+\begin{itemize}
+\item \textbf{Setup:} the target, the objective (the least total velocity change, ejection and capture; or the least ejection velocity change, for a flyby or an aerocapture), the periapsis and apoapsis altitudes of the orbit at the target (equal: a circular orbit), the plane of the arrival (the target's equator, or as the trajectory arrives) and the mid-course corrections (when, as a part of the flight time). \textit{Search} computes the launch windows and the chart of the first good window.
+\item \textbf{Chart:} the porkchop chart: the velocity change (blue: least, red: most) over departure date (horizontal) and flight time (vertical), with contours. The cross marks the optimum. Hovering shows the date, flight time and velocity change; a click selects that transfer. \textit{Optimum} selects the optimum again; \textit{Make nodes} makes the manoeuvre nodes of the selected transfer, \textit{Make \& arm} also hands them to the burn autopilot.
+\item \textbf{Dates:} the least velocity change for each departure date over the next years, with the launch windows marked. A click makes a chart around that date.
+\item \textbf{Launch:} for a vessel on the ground: the launches into a parking orbit from which the selected transfer leaves without a plane change. The parking orbit must contain the direction the transfer leaves in (the departure asymptote, or for a moon the direction to it at the arrival); as the launch site turns with the planet, a launch into such an orbit is cheapest at certain times of the day, usually twice (heading north-east and south-east) or, if the site's latitude is higher than the inclination needed, once (due east). The page lists these opportunities around the departure with the lift-off time, the heading (azimuth from north), the orbit's inclination and the total velocity change; for the chosen one it shows the coast in orbit, the ejection (time and velocity change), and the ascent: the orbital speed less the ground's speed for a launch due east (without gravity and drag losses), and the extra a launch on this heading costs. The parking orbit altitude, the ascent time (lift-off to insertion) and the least coast before the ejection can be set at the top. Fly the ascent at the given time and heading; once in orbit, \textit{Search} and \textit{Make nodes} plan the ejection from the orbit as flown. On the ground, the Burn page and the map view show the planned parking orbit, the insertion, the ejection burn and the departure asymptote.
+\item \textbf{Burn:} the selected transfer: the time of the ejection burn and the countdown to it, the arrival, the flight time, the departure energy C3 and the hyperbolic excess speed, the ejection and capture velocity changes and the burn's components (prograde, normal, radial). The diagram shows the parking orbit from above, the burn point and direction, the departure direction and the direction to the parent body. If the parking orbit is not aligned with the departure direction, the burn includes a plane change, which is reported.
+\item \textbf{Cruise:} the burns of the plan (ejection, corrections, capture) with their times and velocity changes, the predicted arrival (periapsis altitude against the target, inclination and the least inclination the arrival allows) and the B-plane: the targeted point and the predicted one. \textit{Correct now} computes the next correction from the trajectory as flown.
+\item \textbf{Budget:} the velocity changes of the plan (with a reserve for corrections) against the velocity change the vessel's main engines can give with its propellant, and the margin.
+\end{itemize}
+
+\noindent
+The search uses patched conics (Lambert's problem between the two bodies, a hyperbolic ejection from the parking orbit). \textit{Make nodes} then refines the ejection with the trajectory prediction of the map view (the gravity of all bodies), until the predicted trajectory passes the target at the chosen periapsis; the capture burn is placed at that periapsis. Since a long coast in a low orbit drifts from any prediction, the ejection is targeted again about two orbits before it. Corrections are computed shortly before they are due, from the trajectory as flown, and become manoeuvre nodes if they are needed (switch this off in Setup to compute them only with \textit{Correct now}). The planned transfer is drawn in the map view: the transfer orbit, the departure and target bodies where they will be at departure and arrival, the ejection burn and the departure asymptote.
+
+\begin{table}[H]
+	\centering
+	\begin{tabular}{lll}
+	\hline\rule{0pt}{2.5ex}
+	\textbf{Button} & \textbf{Key} & \textbf{Function}\\
+	\hline\rule{0pt}{2.5ex}
+	PG & \Shift\keystroke{P} & Next page\\
+	TGT & \Shift\keystroke{T} & Next target\\
+	SRC & \Shift\keystroke{S} & Search transfers\\
+	NOD & \Shift\keystroke{N} & Make the manoeuvre nodes of the selected transfer\\
+	ARM & \Shift\keystroke{A} & Fly the plan's nodes with the burn autopilot (on/off)\\
+	COR & \Shift\keystroke{C} & Compute the next correction now\\
+	OPT & \Shift\keystroke{O} & Select the optimum\\
+	CLR & \Shift\keystroke{X} & Remove the plan's nodes\\
+	\hline
+	\end{tabular}
+\end{table}
+
+\subsubsection{Gravity assists}
+\label{sssec:mfd_planner_assists}
+Switching on \textit{Advanced: gravity assists} on the Setup page plans routes that fly by other bodies on the way, as planetary missions do (Galileo reached Jupiter by Venus and twice by Earth; a tour of Jupiter's moons goes from one moon to the next). The flyby bodies orbit the same parent as the target: planets for a target planet, moons for a target moon (from an orbit about the planet, or from an orbit about another moon). With the switch off, the planner works as described above. With it on, the \textbf{Route} page takes the place of the chart:
+
+\begin{itemize}
+\item \textbf{The flybys:} the list of the flyby bodies in order, each with the least periapsis altitude allowed (by default the altitude of a parking orbit; set it for the selected flyby with the field below the buttons). Choose a body and \textit{Add} it after the selected flyby; \textit{Remove} takes the selected one out. A body may appear more than once (a return to Earth a year or two after leaving it).
+\item \textbf{Options:} \textit{Manoeuvres}: one deep-space manoeuvre on each leg, the flybys unpowered; otherwise a flyby whose incoming and outgoing speeds differ, or which must turn the trajectory more than the body can at the least altitude, is \textit{powered}: a burn at the periapsis. \textit{revs}: full revolutions about the parent allowed on a leg (more routes, such as resonant returns; but a leg of many months may pass a planet again, which the planning cannot target through, so 0 is the default). \textit{d max}: the longest flight in days (0: no limit).
+\item \textit{Search} finds the best route by these flybys; \textit{Suggest} searches routes with up to three flybys among the bodies whose orbits lie between half the smaller and 1.6 times the larger of the departure's and the target's, and lists the best few with the direct transfer for comparison (a click on one searches that route). \textit{Make nodes} targets the route and makes its nodes.
+\item \textbf{The route:} the departure, each flyby (date, periapsis altitude, the turn, the excess speeds in and out, the burn of a powered flyby, and after \textit{Make nodes} the predicted altitude), the manoeuvres, the arrival and the total. A leg that passes close to another body is reported.
+\end{itemize}
+
+\noindent
+The Dates page shows the route's velocity change by departure date near the best route (a click chooses that date); Burn shows the ejection; Cruise lists the burns and the flybys in time order with the predicted periapsis of each against its target; Budget adds the flyby burns or manoeuvres; the map view draws each leg, the flyby bodies where they will be at the flybys, and the manoeuvres. The map is centred on the body the vessel orbits; choose the Sun (or the planet, for a tour of its moons) as the \textit{Centre} in the map's panel to see the whole route among the planets' orbits. The map traces the orbits of the centre body's moons (the planets, about the Sun), and, zoomed out far enough, the centre body's own orbit and those of its neighbours.
+
+The search uses patched conics: Lambert's problem for each leg, the flybys as hyperbolas about the bodies, optimised over the departure date and the legs' times (and the manoeuvres' times and the departure velocity) by a global search. Routes whose legs pass close to another body (where the patched conics no longer describe the flight) are avoided. \textit{Make nodes} then targets each encounter in turn with the trajectory prediction: the ejection (or the first leg's manoeuvre) aims at the first flyby's B-plane point, the point that turns the trajectory as planned; a correction after each flyby (or the next leg's manoeuvre) aims at the next encounter; powered flybys become nodes at the periapses, the capture the last node. As with direct transfers, the corrections are computed again shortly before they are due. A flyby amplifies small errors, so the corrections after flybys are usually larger than those of a direct transfer; and in a planet's system of moons the patched conics are rough, so the correction after a moon flyby can be a hundred metres per second. Where an encounter cannot be targeted from far away (a slow arrival at a large planet with moons), the planner says the route is \textit{partly targeted}: the corrections on the way, closer in, aim at it again.
+
+\noindent
+Scripts can use the planner too: see the oapi.transfer\_search, transfer\_select, transfer\_nodes, transfer\_correct, transfer\_info, and for routes transfer\_route, transfer\_flybys, transfer\_suggest, transfer\_suggestions and transfer\_use\_suggestion functions of the Lua interface.
+
+
+\subsection{Relativistic Travel}
+\label{ssec:mfd_reltravel}
+The \textit{Relativistic Travel} MFD mode (\Shift\keystroke{R}) controls an \textit{ideal drive}: a proper acceleration (the acceleration felt on board) along the vessel's $z$ axis, either way, of up to a million g, needing no propellant. No real engine can do this, and no crew could survive more than a few g for long; the drive lets any vessel reach a sizeable part of the speed of light within the Solar System, where the effects of relativity become real parts of the flight. While the drive is on, or the vessel moves faster than any natural orbit (0.003 $c$), the vessel flies relativistically: its motion follows special relativity (its speed approaches but never reaches $c$), gravity includes the first relativistic correction (it bends a vessel moving at speed $v$ by the factor $1 + v^2/c^2$ more than Newton's gravity: up to twice as much near the speed of light), the trajectory prediction of the map view follows the same equations, and its clock runs slow by its speed and by gravity. The Orbit MFD's conic elements describe no such flight and are marked as not applicable. The pages:
+
+\begin{itemize}
+\item \textbf{Target:} the trip's target: in the \textit{Solar System} tab any body (moons are listed under their planets) or another vessel; in the \textit{Stars} tab a named star, nearest first, or the Galactic Centre (see Interstellar travel below). The arrival: \textit{at rest} relative to the target at an altitude above it, \textit{in orbit} (circular, at that altitude) or \textit{passing} it at speed at that altitude (a flyby). A star is a point to arrive at: at rest or passing, at a distance from it (at first where its light is as bright as the Sun's at Earth).
+\item \textbf{Trip:} the acceleration and the timing: as soon as possible, or a set trip time (the burns are then shorter, with a coast between them). The plan: the arrival on the Solar System's clock and on the ship's, the arrival date, the top speed and its Lorentz factor $\gamma$, and the speed plotted against Solar System time and against ship time: the faster the trip, the more the ship's clock falls behind. \textit{Engage} hands the trip to the autopilot.
+\item \textbf{Flight:} the speed relative to the target, $\gamma$ and the rapidity; the drive and the g-load it means for a crew; the ship's clock and how far it is behind the Solar System's; the distance to the target, as measured in the Solar System and as measured on board (contracted along the motion); the time to the arrival on both clocks. The time warp, on Orbiter's clock or on the ship's (see below). With the autopilot disengaged, the drive can be run by hand (on, acceleration, reversed).
+\item \textbf{Cost:} what a real rocket would need for the trip: the velocity change (the change of rapidity, in units of $c$); for a photon rocket (matter and antimatter annihilated into a beam of light, the best any rocket can do) the mass ratio, the propellant, its antimatter and the energy; and the mass ratio and propellant for any other exhaust speed (fusion: a few percent of $c$).
+\end{itemize}
+
+\noindent
+The autopilot turns the vessel (with its attitude thrusters if it has propellant for them, otherwise the drive turns it), waits if need be until the path leads away from the body it starts from, then drives. Since the drive pushes either way, the deceleration needs no turn at the midpoint: the drive reverses. The trip is solved again at every step from the vessel's state, so gravity and the lag of the attitude are corrected as they arise; the drive cancels gravity on the way (the trip is planned free of it). The deceleration brakes the vessel to the arrival point: a constant proper deceleration $a$ stops a vessel of Lorentz factor $\gamma$ within $c^2(\gamma - 1)/a$, so the autopilot coasts until the remaining distance asks the drive's deceleration, then brakes at exactly what the distance asks (holding a quarter of the drive in reserve). Time warp is lowered ahead of the arrival (a burn's end falls within a time step exactly, the drive cut there); a ship-time warp lowered for the arrival of a hop is raised back afterwards. Where the braking stops short of the arrival point (by more than a kilometre), the autopilot flies a short new trip from there. Hitting a body at speed destroys the vessel (with damage simulation on), or sets it down on the ground and stops the drive.
+
+\begin{table}[H]
+	\centering
+	\begin{tabular}{lll}
+	\hline\rule{0pt}{2.5ex}
+	\textbf{Button} & \textbf{Key} & \textbf{Function}\\
+	\hline\rule{0pt}{2.5ex}
+	PG & \Shift\keystroke{P} & Next page\\
+	TGT & \Shift\keystroke{T} & Next target\\
+	ENG & \Shift\keystroke{E} & Engage or disengage the autopilot\\
+	ARR & \Shift\keystroke{A} & Next arrival: at rest, in orbit, passing\\
+	AC+ & \Shift\keystroke{U} & Acceleration $\times$10\\
+	AC- & \Shift\keystroke{D} & Acceleration $\div$10\\
+	DRV & \Shift\keystroke{M} & The drive by hand (on/off)\\
+	SWP & \Shift\keystroke{W} & Ship-time warp (on/off)\\
+	\hline
+	\end{tabular}
+\end{table}
+
+\noindent
+Some numbers: Earth to Mars at their closest takes about two days at 1 g, at a top speed of 0.003 $c$; at 1,000 g about 1.6 hours at 0.09 $c$; at a million g about five minutes at 0.98 $c$, while the ship's clock counts less than half of that time. Scripts can use the drive and the autopilot: see oapi.set\_reldrive, get\_relstate, set\_shipclock, reltrip\_set, reltrip\_engage and reltrip\_info in the Lua interface.
+
+\subsubsection{Interstellar travel}
+\textbf{Ship-time warp.} A trip to the stars at a bearable acceleration lasts years on board and longer in the Solar System: to Barnard's Star (6 light years) at 1 g about 4 years on board and 7.7 in the Solar System; to the Galactic Centre (26,600 light years) about 20 years on board while 26,600 years pass at home. With the \textit{ship-time warp} (Flight page, SWP) the time acceleration counts on the ship's clock: Orbiter's own clock then runs faster by the time dilation, the vessel's steps stay bounded on board, and the time acceleration keys step the ship-time warp. Orbiter's time acceleration stays within its limit of $10^5$ until the vessel reaches \textit{deep space} (where the gravity of all the bodies is below $10^{-8}$ m/s$^2$, some 770 AU from the Sun); beyond, it is unlimited. While the time acceleration exceeds $10^5$, or the vessel is in deep space, the vessels about the planets follow their orbits as conics (no integration over steps of years), exactly, until the vessel returns. Setting Orbiter's time acceleration ends the ship-time warp.
+
+\textbf{Far from the Sun.} Positions are kept to the millimetre far from the Sun: in deep space the global frame's origin moves with the vessel. Over the millennia of a long trip the planets and moons follow conics from where their ephemerides end (VSOP87 and the moons' theories hold some thousands of years about the year 2000), and the stars move: each at its measured velocity, seen where it was when the light now arriving left it.
+
+\textbf{Arriving.} The named stars are the IAU's (IAU Working Group on Star Names) and some well-known neighbours, at their places in the sky's star catalogue. Near one, it is drawn as a sun, with a disc of its size and colour, and it lights the vessel in its light: a red dwarf orange, Sirius blue-white. The Sun becomes one of the stars. Seen moving fast, the light of the Universe's background (the microwave background, the infrared and optical light of all galaxies) is shifted towards the visible ahead: a faint glow at 0.9 $c$, and a brilliant point dead ahead from about 0.99999 $c$, where the 2.7 K microwave background is seen as light of thousands of degrees.
+
+Scripts: oapi.set\_shipwarp and get\_shipwarp; reltrip\_set with star = "Barnard's Star" (or the target's name); get\_namedstar.
+
+\subsubsection{Black holes}
+A black hole is a body of a planetary system (\texttt{BlackHole1 = name} in the system's file; its own file gives \texttt{Mass}, \texttt{Spin} as a fraction of the most a hole can turn, up to 0.998, and optionally an accretion disc: \texttt{AccretionRate} in units of the Eddington rate and \texttt{DiscOuter} in the hole's masses; \texttt{DiscGlow}, an artistic liberty, draws the disc's cool outer parts, too cool to glow, as gas lit by its hot inner parts and a feeding star, translucent, with tidal spiral arms, flaring thicker outwards; \texttt{Jets}, another, relativistic jets along the spin axis, \texttt{JetLength} masses long). Distances near it are counted in its \textit{masses}, $M = GM/c^2$: for the test hole of $10^5$ solar masses 148,000 km. Its event horizon lies at 1.44 $M$ for a spin of 0.9, its innermost stable circular orbit at 2.32 $M$ (with the spin).
+
+\textbf{Flying near it.} Within 10,000 masses of the hole a vessel flies in its spacetime exactly (the Kerr metric): orbits precess and have no stable circular orbit within the innermost one, clocks slow (the Flight page's \textit{Spacetime} row: the ship's clock against the Solar System's), and tides stretch the vessel. With the damage model on, the tides tear parts off and finally break the vessel up: a ship falls apart thousands of kilometres from a hole of 10 solar masses, while the horizon of the $10^5$ solar mass hole can be crossed in one piece. Nothing that crosses the horizon comes back; a vessel inside is lost at the inner horizon. To stay at rest near a hole takes the drive's thrust (the \textit{hover} acceleration shown); within the ergosphere nothing can stay at rest.
+
+\textbf{Trips to a hole.} Arriving \textit{at rest}, the autopilot holds the vessel there on the drive until disengaged; arriving \textit{in orbit}, it places the vessel on a circular orbit in the hole's equatorial plane at the hole's orbital speed and trims it. The default distance is where holding the vessel takes a quarter of the trip's acceleration, at least 20 masses out.
+
+\textbf{Seeing it} (Vulkan client). Near a hole the sky is traced through its spacetime: its black shadow, the Einstein ring, the stars and the Milky Way bent into rings, every image of a star; the light shifted by gravity and by the vessel's motion together. An accretion disc glows as a black body hotter towards its inner edge, the side coming towards the camera beamed brighter and bluer, its far side seen bent over the top of the hole; it lights the vessel. Objects behind the hole are drawn bent away from it.
+
+Scripts: get\_relstate's strongfield, holer, clockrate, tidal, hover and inside fields; reltrip\_set with the hole as target.
+
+\subsubsection{Other star systems}
+The Solar System shares its world with its neighbours, each a file of \texttt{Config/Systems} listing its stars and black holes (\texttt{Star1}, \texttt{BlackHole1}, \ldots): Alpha Centauri (A and B on their 80-year orbit, Proxima), Barnard's Star, Epsilon Eridani, TRAPPIST-1, the Galactic Centre (Sgr A*, $4.1 \times 10^6$ solar masses, and thirteen S-stars on their measured orbits about it) and Nyx, a fictional black hole of $10^5$ solar masses 80 light years away towards Sagittarius, fed by Hemera, a red dwarf on a 2.4-hour orbit that fills its Roche lobe. A star of the sky's catalogue becomes a body with \texttt{Catalogue = name}; a star of a binary names the other with \texttt{Binary} and gives the pair's visual orbit (\texttt{Orbit = P T e a i $\Omega$ $\omega$}: period and time of periastron in years, $a$ in arcseconds, angles in degrees); a star orbiting another names it with \texttt{Primary} (\texttt{OrbitAU}: $a$ in AU); a body of no catalogue is placed with \texttt{Place = l b d} (Galactic longitude and latitude in degrees, distance in parsecs) and \texttt{Velocity}. The stars move as the catalogue has them, the bodies about them on their orbits.
+
+\textbf{Travelling there.} The Stars page of the Relativistic Travel MFD lists them with the other named stars; one of the world is the trip's target as a body: arriving \textit{in orbit} about it, or \textit{at rest}, held there on the drive against its gravity. In another system the bodies page lists that system (titled with its name) instead of the Solar System. The global frame's origin moves to the system the vessel is in; the vessels of other systems wait on their orbits.
+
+\textbf{Seeing them} (Vulkan client). A star near the camera is drawn as a body: its limb darkened, granulation where the camera is close enough, spot groups in its active latitudes (a red dwarf heavily spotted, flaring now and then), a star filling its Roche lobe drawn out towards its companion; the eye adapts to a disc that fills the view. Up to four stars light the scene: the brightest casts the shadow maps, the others light it too, with ray traced shadows where the GPU traces rays. At Nyx, Hemera fills its Roche lobe, drawn out to a point towards the hole; from that point a stream of gas, clumped and heating as it falls, curls to the rim of the accretion disc and strikes it in a flickering splash, a thinner overflow skimming on over the disc's faces. The disc's outer parts, lit amber and thickening outwards, reach out to that rim; faint jets, their knots racing outwards, stand along the hole's axis. Passing behind the hole, Hemera is seen bent about it, an arc or a ring.
+
+\textbf{Light-time} (Vulkan client). What moves at a good fraction of the speed of light relative to the camera is seen where it was when the light now arriving left it: Hemera, at 0.07 $c$ about Nyx, is seen some 15 degrees back along its orbit from 700 masses away (six light-minutes), its stream and the disc's spiral arms with it; flying alongside it, it is seen where it is. (Everything slower is drawn where it is: the planets from near them.) The docking HUD's target marker shows the target where it is seen, and a small marker where it is when the two are apart; the map and the MFDs show where things are.
+
+\subsubsection{Exoplanets}
+The neighbours' known planets are in the world too: Proxima b and d, Barnard's Star b to e, Epsilon Eridani b and the seven planets of TRAPPIST-1, from the NASA Exoplanet Archive (\texttt{Utils/ExoKit} writes their files, \texttt{PlanetN} in the system files; \texttt{Primary} names the star a planet orbits). A planet's orbit is given as seen from the Sun (\texttt{SkyOrbit = P T e i $\Omega$ $\omega$}: period in days, epoch in Julian days, angles in degrees; \texttt{SkyOrbitEpoch = Conjunction} for a transit's time): the periods are the measured ones, and TRAPPIST-1's planets cross their star's disc as seen from the Sun when they were observed to. The red dwarfs' planets are tidally locked (\texttt{TidalLock}): they turn once per orbit, meridian 0 always facing the star. What is not measured (most orbits' orientation, the radial velocity planets' radii, all of the surfaces and atmospheres) is assumed, and marked so in the files.
+
+\textbf{Their surfaces} are made as they are needed (\texttt{SurfaceClass}: rock, ocean, ice, desert, lava or gas; \texttt{SurfaceRelief}, \texttt{SurfaceMountains}, \texttt{SurfaceSea}, \texttt{SurfaceCraters}, \texttt{SurfaceSeed}): continents and sea basins, mountain ranges, ridges and craters, the same ground for the vessels as on screen, with the terrain detail below. The temperate ocean worlds (TRAPPIST-1 e, Proxima b) are ``eyeballs'': open water about the substellar point (\texttt{SurfaceOpenWater}), ice beyond, a deck of cloud over the warmest water. TRAPPIST-1 b and c are dark bare rock, as JWST found them; f, g and h icy. Epsilon Eridani b is a cold gas giant with belts and zones; the star's ring of dust at 69\,AU (\texttt{DustRing}) glows in a narrow band across the sky seen from its plane, several times brighter than our zodiacal light (Vulkan client).
+
+\textbf{Under another star} (Vulkan client) the light, the sky and the clouds take the star's colour: a red dwarf's sky is amber rather than blue, its planets' ice orange. The planets of the system eclipse its star.
 
 
 \subsection{TransX}

@@ -1,0 +1,104 @@
+{
+  "type": "hover_grille",
+  "title": "Hover grille",
+  "category": "Engines",
+  "class": "medium",
+  "surface": "attach",
+  "looks": { "fusion": "Fusion (fictional)", "hydrogen": "Hydrogen" },
+  "makes": {
+    "thruster": { "group": "hover" }
+  },
+  "version": 1,
+  "refs": [
+    { "title": "Fan-in-wing lift model from above: flush round lift bays with their grilles in the wing", "url": "https://images.nasa.gov/details/A-28399" },
+    { "title": "Lift-engine fighter model: three flush lift-engine bays in a row in the fuselage", "url": "https://images.nasa.gov/details/A-38524" },
+    { "title": "XV-5A lift-fan aircraft: the wing fans' bays and the nose fan's louvred doors", "url": "https://images.nasa.gov/details/A-32745" },
+    { "title": "VZ-11 fan-in-wing aircraft on its struts: wing lift bays and their exit vanes", "url": "https://images.nasa.gov/details/AC-30211" },
+    { "title": "XV-5B in flight: the fan bays flush in the wing and the nose", "url": "https://images.nasa.gov/details/ARC-1971-AC71-2429" },
+    { "title": "A jet-lift aircraft in the hover: its nozzles under the fuselage", "url": "https://images.nasa.gov/details/ARC-1990-AC90-0686-2" },
+    { "title": "A Hall thruster on its mount: magnet poles about the exit, harness", "url": "https://images.nasa.gov/details/GRC-2017-C-01056" },
+    { "title": "A nozzle for a nuclear rocket engine being made: regeneratively cooled wall, heat-tinted metal", "url": "https://images.nasa.gov/details/GRC-1964-C-69680" }
+  ],
+  "sizes": [
+    {
+      "id": "m",
+      "title": "Large, 0.84 m",
+      "mesh": { "fusion": "Kit/Stock/hover_grille_m_f", "hydrogen": "Kit/Stock/hover_grille_m_h" },
+      "picture": { "fusion": "hover_grille_m_f.jpg", "hydrogen": "hover_grille_m_h.jpg" },
+      "nodes": [
+        {
+          "id": "mount",
+          "kind": "mount",
+          "pos": [0, 0, 0],
+          "dir": [0, -1, 0],
+          "up": [0, 0, 1],
+          "size": 0.84
+        }
+      ],
+      "thrusters": [
+        {
+          "id": "hover",
+          "pos": [0, 0.018, 0],
+          "dir": [0, -1, 0],
+          "group": "hover",
+          "radius": 0.3
+        }
+      ],
+      "hulls": [
+        [[0.4282, -0.03, 0], [0.3956, -0.03, 0.1639], [0.3028, -0.03, 0.3028], [0.1639, -0.03, 0.3956], [0, -0.03, 0.4282], [-0.1639, -0.03, 0.3956], [-0.3028, -0.03, 0.3028], [-0.3956, -0.03, 0.1639], [-0.4282, -0.03, 0], [-0.3956, -0.03, -0.1639], [-0.3028, -0.03, -0.3028], [-0.1639, -0.03, -0.3956], [0, -0.03, -0.4282], [0.1639, -0.03, -0.3956], [0.3028, -0.03, -0.3028], [0.3956, -0.03, -0.1639], [0.4282, 0, 0], [0.3956, 0, 0.1639], [0.3028, 0, 0.3028], [0.1639, 0, 0.3956], [0, 0, 0.4282], [-0.1639, 0, 0.3956], [-0.3028, 0, 0.3028], [-0.3956, 0, 0.1639], [-0.4282, 0, 0], [-0.3956, 0, -0.1639], [-0.3028, 0, -0.3028], [-0.1639, 0, -0.3956], [0, 0, -0.4282], [0.1639, 0, -0.3956], [0.3028, 0, -0.3028], [0.3956, 0, -0.1639], [0.3691, 0.018, 0], [0.341, 0.018, 0.1412], [0.261, 0.018, 0.261], [0.1412, 0.018, 0.341], [0, 0.018, 0.3691], [-0.1412, 0.018, 0.341], [-0.261, 0.018, 0.261], [-0.341, 0.018, 0.1412], [-0.3691, 0.018, 0], [-0.341, 0.018, -0.1412], [-0.261, 0.018, -0.261], [-0.1412, 0.018, -0.341], [0, 0.018, -0.3691], [0.1412, 0.018, -0.341], [0.261, 0.018, -0.261], [0.341, 0.018, -0.1412]]
+      ],
+      "tris": { "fusion": 2696, "hydrogen": 1344 },
+      "groups": ["frame", "nozzle"],
+      "sheet": "flush",
+      "thrust": 137500,
+      "family": { "fusion": "fusion", "hydrogen": "hydrogen" },
+      "mass": { "fusion": 575, "hydrogen": 250 },
+      "massRule": { "fusion": "engine: thrust / (25 x g0) = 561 kg; bay, frame and nozzle exit: 0.12 kg per kN = 16 kg", "hydrogen": "engine: thrust / (60 x g0) = 234 kg; bay, frame and nozzle exit: 0.12 kg per kN = 16 kg" },
+      "cg": [0, 0.008, 0],
+      "inertia": "auto",
+      "structure": { "loadFactor": 8 },
+      "showGround": "y",
+      "perLook": ["mesh", "picture", "tris", "family", "mass", "massRule"]
+    },
+    {
+      "id": "s",
+      "title": "Small, 0.55 m",
+      "mesh": { "fusion": "Kit/Stock/hover_grille_s_f", "hydrogen": "Kit/Stock/hover_grille_s_h" },
+      "picture": { "fusion": "hover_grille_s_f.jpg", "hydrogen": "hover_grille_s_h.jpg" },
+      "nodes": [
+        {
+          "id": "mount",
+          "kind": "mount",
+          "pos": [0, 0, 0],
+          "dir": [0, -1, 0],
+          "up": [0, 0, 1],
+          "size": 0.55
+        }
+      ],
+      "thrusters": [
+        {
+          "id": "hover",
+          "pos": [0, 0.0117, 0],
+          "dir": [0, -1, 0],
+          "group": "hover",
+          "radius": 0.195
+        }
+      ],
+      "hulls": [
+        [[0.2783, -0.0195, 0], [0.2572, -0.0195, 0.1065], [0.1968, -0.0195, 0.1968], [0.1065, -0.0195, 0.2572], [0, -0.0195, 0.2783], [-0.1065, -0.0195, 0.2572], [-0.1968, -0.0195, 0.1968], [-0.2572, -0.0195, 0.1065], [-0.2783, -0.0195, 0], [-0.2572, -0.0195, -0.1065], [-0.1968, -0.0195, -0.1968], [-0.1065, -0.0195, -0.2572], [0, -0.0195, -0.2783], [0.1065, -0.0195, -0.2572], [0.1968, -0.0195, -0.1968], [0.2572, -0.0195, -0.1065], [0.2783, 0, 0], [0.2572, 0, 0.1065], [0.1968, 0, 0.1968], [0.1065, 0, 0.2572], [0, 0, 0.2783], [-0.1065, 0, 0.2572], [-0.1968, 0, 0.1968], [-0.2572, 0, 0.1065], [-0.2783, 0, 0], [-0.2572, 0, -0.1065], [-0.1968, 0, -0.1968], [-0.1065, 0, -0.2572], [0, 0, -0.2783], [0.1065, 0, -0.2572], [0.1968, 0, -0.1968], [0.2572, 0, -0.1065], [0.2399, 0.0117, 0], [0.2216, 0.0117, 0.0918], [0.1696, 0.0117, 0.1696], [0.0918, 0.0117, 0.2216], [0, 0.0117, 0.2399], [-0.0918, 0.0117, 0.2216], [-0.1696, 0.0117, 0.1696], [-0.2216, 0.0117, 0.0918], [-0.2399, 0.0117, 0], [-0.2216, 0.0117, -0.0918], [-0.1696, 0.0117, -0.1696], [-0.0918, 0.0117, -0.2216], [0, 0.0117, -0.2399], [0.0918, 0.0117, -0.2216], [0.1696, 0.0117, -0.1696], [0.2216, 0.0117, -0.0918]]
+      ],
+      "tris": { "fusion": 2696, "hydrogen": 1344 },
+      "groups": ["frame", "nozzle"],
+      "sheet": "flush",
+      "thrust": 45000,
+      "family": { "fusion": "fusion", "hydrogen": "hydrogen" },
+      "mass": { "fusion": 190, "hydrogen": 80 },
+      "massRule": { "fusion": "engine: thrust / (25 x g0) = 184 kg; bay, frame and nozzle exit: 0.12 kg per kN = 5 kg", "hydrogen": "engine: thrust / (60 x g0) = 76 kg; bay, frame and nozzle exit: 0.12 kg per kN = 5 kg" },
+      "cg": [0, 0.0052, 0],
+      "inertia": "auto",
+      "structure": { "loadFactor": 8 },
+      "showGround": "y",
+      "perLook": ["mesh", "picture", "tris", "family", "mass", "massRule"]
+    }
+  ]
+}

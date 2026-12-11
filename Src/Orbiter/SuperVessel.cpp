@@ -15,6 +15,7 @@
 #include "Psys.h"
 #include "Log.h"
 #include <stdio.h>
+#include <algorithm>
 
 extern Orbiter *g_pOrbiter;
 extern TimeData td;
@@ -415,7 +416,6 @@ void SuperVessel::GetIntermediateMoments (Vector &acc, Vector &tau,
 	// TODO: Move this up to VesselBase
 	Vector F(Flin);
 	Vector M(Amom);
-	AddSurfaceForces (&F, &M, &state, tfrac, dt); // add ground contact forces and moments
 	RigidBody::GetIntermediateMoments (acc, tau, state, tfrac, dt);  // get gravitational component
 	acc += mul (state.Q, F/mass);
 	tau += M/mass;
@@ -735,26 +735,73 @@ bool SuperVessel::Merge (Vessel *vessel1, int port1, Vessel *vessel2, int port2)
 
 // =======================================================================
 
-bool SuperVessel::AddSurfaceForces (Vector *F, Vector *M, const StateVectors *s, double tfrac, double dt) const
+void SuperVessel::CollectHulls (const StateVectors &s, std::vector<collision::HullRef> &hulls) const
 {
-	bool impact = false;
-	DWORD comp;
 	StateVectors scomp;
-	for (comp = 0; comp < nv; comp++) {
-		Vector Fcomp, Mcomp;
-		ComponentStateVectors (s, &scomp, comp);
-		if (vlist[comp].vessel->AddSurfaceForces (&Fcomp, &Mcomp, &scomp, tfrac, dt)) {
-			AddComponentForceAndMoment (F, M, &Fcomp, &Mcomp, comp);
-			impact = true;
-		}
+	for (DWORD comp = 0; comp < nv; comp++) {
+		ComponentStateVectors (&s, &scomp, comp);
+		vlist[comp].vessel->CollectHulls (scomp, hulls);
 	}
-	return impact;
+}
+
+void SuperVessel::CollectFreePorts (const StateVectors &s, std::vector<collision::Port> &ports) const
+{
+	StateVectors scomp;
+	for (DWORD comp = 0; comp < nv; comp++) {
+		ComponentStateVectors (&s, &scomp, comp);
+		vlist[comp].vessel->CollectFreePorts (scomp, ports);
+	}
+}
+
+void SuperVessel::ContactStateChanged ()
+{
+	if (proxybody) UpdateSurfParams();
+	cpos = s1->pos - cbody->s1->pos;
+	cvel = s1->vel - cbody->s1->vel;
+	for (DWORD i = 0; i < nv; i++) {
+		ComponentStateVectors (s1, vlist[i].vessel->s1, i);
+		vlist[i].vessel->ContactStateChanged ();
+	}
+}
+
+double SuperVessel::CollisionRadius () const
+{
+	double r = -1.0;
+	for (DWORD i = 0; i < nv; i++) {
+		double rc = vlist[i].vessel->CollisionRadius ();
+		if (rc >= 0.0) r = std::max (r, (vlist[i].rpos - cg).length() + rc);
+	}
+	return r;
+}
+
+bool SuperVessel::InPlayback () const
+{
+	return nv && vlist[0].vessel->bFRplayback;
+}
+
+void SuperVessel::WakeFromContact ()
+{
+	for (DWORD i = 0; i < nv; i++) vlist[i].vessel->WakeFromContact ();
+}
+
+// =======================================================================
+
+void SuperVessel::CollectGroundContacts (const StateVectors &s, const StateVectors &sb, int body, double h,
+	std::vector<contact::Point> &pts) const
+{
+	StateVectors scomp;
+	for (DWORD comp = 0; comp < nv; comp++) {
+		ComponentStateVectors (&s, &scomp, comp);
+		vlist[comp].vessel->CollectGroundContacts (scomp, sb, body, h, pts);
+	}
 }
 
 // =======================================================================
 
 void SuperVessel::Update (bool force)
 {
+	stepStart.Set (*s0); // (StartState: s0 is s1, at the step's end once updated)
+	breaking = false;
 	DWORD i;
 	bool grot_changed = false;
 	bool el_updated = false;;
@@ -806,10 +853,13 @@ void SuperVessel::Update (bool force)
 		s1->R.premul (proxyplanet->s1->R);
 		s1->Q.Set (s1->R);
 		bActivationPending = false;
+		bool held = false; // [stages] (on a launch stand: it stays)
 		for (i = 0; i < nv; i++) {
 			ComponentStateVectors (s1, vlist[i].vessel->s1, i);
 			bActivationPending = bActivationPending || vlist[i].vessel->bForceActive;
+			held = held || vlist[i].vessel->standHold;
 		}
+		if (held) bActivationPending = false;
 	}
 
 	// check periodically for proxy-bodies
@@ -877,9 +927,18 @@ bool SuperVessel::CheckSurfaceContact () const
 void SuperVessel::InitLanded (Planet *planet, double lng, double lat, double dir, const Matrix *hrot, double cgelev, bool asComponent)
 {
 	dCHECK(!g_bStateUpdate, "SuperVessel::InitLanded must not be called during state update") // not valid during update phase
-	dCHECK(hrot, "hrot parameter for SuperVessel::InitLanded must be supplied")               // only support dynamic impact model for now
 
 	DWORD comp;
+	Matrix hcur;
+	if (!hrot) {
+		// (set down by a long step's impact, VesselBase::TakePendingLanding:
+		// as the group is, at its height above the terrain; a group has no
+		// touchdown points of its own to stand it on)
+		hcur.Set (s0->R);
+		hcur.tpremul (planet->s0->R); // (planet frame)
+		hrot = &hcur;
+		cgelev = s0->pos.dist (planet->s0->pos) - planet->Size() - planet->Elevation (lng, lat);
+	}
 	proxybody = proxyplanet = planet;
 	double slng = sin(lng), clng = cos(lng);
 	double slat = sin(lat), clat = cos(lat);
@@ -1170,4 +1229,7 @@ void SuperVessel::AddGravityGradientTorque (Vector &Torque)
 void SuperVessel::FRecorder_EndPlayback ()
 {
 	SetRotationMatrix (vlist[0].vessel->GRot(), vlist[0].vessel);
+	// (its state followed the lead vessel's playback; the integration's
+	// bases are still those of when it was formed)
+	resyncPending = true;
 }

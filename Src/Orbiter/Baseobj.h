@@ -7,6 +7,7 @@
 #include "D3dmath.h"
 #include "D3d7util.h"
 #include "Shadow.h"
+#include <vector>
 
 #define OBJSPEC_EXPORTMESH         0x0001 // object exports mesh
 #define OBJSPEC_EXPORTVERTEX       0x0002 // object exports vertex groups
@@ -21,10 +22,14 @@
 #define OBJSPEC_EXPORTSHADOWMESH   0x0400
 #define OBJSPEC_OWNSHADOW          0x0800 // meshobjects only: use mesh group flags for selecting shadow
 #define OBJSPEC_WRAPTOSURFACE      0x1000 // meshobjects only: wrap mesh to elevated surface (e.g. taxiways)
-#define OBJSPEC_COLLISION          0x2000 // object has collision
 
 // ======================================================================================
 // Atomic objects for surface bases
+
+/// pavement textures of runways and pads (RunwayConcrete, RunwayAsphalt,
+/// PadPavers: Utils/runway/make_pavement.py): slabs this size [m], this many a side
+constexpr float PAVE_SLAB = 7.62f;
+constexpr int PAVE_TEXSLABS = 4;
 
 class Base;
 class Mesh;
@@ -34,13 +39,16 @@ public:
 	BaseObject (const Base *_base);
 	virtual ~BaseObject() = default;
 
+	const Vector &RelPos () const { return relpos; }
+	// object position relative to the base frame
+
 	virtual int Read (std::istream &is);
 	// read object description from stream and return error flag (0=ok)
 
 	virtual int ParseLine (const char *label, const char *value) { return 0; }
 	// interpret a label/value pair read from the object description
 
-	virtual DWORD GetSpecs() const { return 0 | (bCollision ? OBJSPEC_COLLISION : 0); }
+	virtual DWORD GetSpecs() const { return 0; }
 
 	virtual void Setup();
 	// Initialisation after reading (but before activation)
@@ -58,6 +66,14 @@ public:
 	// Only objects which set OBJSPEC_EXPORTVERTEX need to implement this
 
 	virtual void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs) {}
+
+	/// A generic building's description (BLOCK, HANGAR, HANGAR2, HANGAR3, TANK:
+	/// oapiGetBaseBuildings; spec may be null); false: not one
+	virtual bool GetBuildingSpec (BASEBUILDINGSPEC *spec) const { return false; }
+
+	/// A train's description (TRAIN1, TRAIN2: oapiGetBaseTrains; spec may be
+	/// null); false: not one
+	virtual bool GetTrainSpec (TRAINSPEC *spec) const { return false; }
 	// Allow the object to export its groups into vertex list vtx and index list idx
 	// On call, idx_ofs is the current total length of the index list and should be
 	// updated by the function
@@ -67,8 +83,6 @@ public:
 	// Allow the object to export its visual as a mesh.
 
 	virtual Mesh *ExportShadowMesh (double &elev) { elev = 0.0; return NULL; }
-
-	virtual Mesh *GetCollisionMesh () { return NULL; }
 
 	virtual bool GetShadowSpec (DWORD &nvtx, DWORD &nidx)
 	{ return false; }
@@ -124,13 +138,15 @@ protected:
 
 	const Base *base; // pointer to associated surface base
 	int ngrp;         // number of mesh groups used by the object
+	/// (the generic buildings' GetBuildingSpec: type, wall height, textures (ids, repeats) and their number, tank segments)
+	void FillBuildingSpec (BASEBUILDINGSPEC *spec, int type, double wallh, const LONGLONG *texid, const D3DVALUE *tus, const D3DVALUE *tvs, int ntex, int nstep = 0) const;
+
 	Vector relpos;    // object position relative to basis frame
 	Vector equpos;    // object position in equatorial frame: x=lng [rad], y=lat [rad], z=radius [m]
 	Vector scale;     // object scaling factors
 	double rot;       // rotation around vertical axis
 	double elev;      // elevation of reference point above mean radius [m]
 	double yofs;      // vertical translation of reference point against base reference
-	bool bCollision;  // object has collision
 };
 
 // ======================================================================================
@@ -142,7 +158,7 @@ public:
 	~MeshObject ();
 	int ParseLine (const char *label, const char *value);
 	int Read (std::istream &is);
-	DWORD GetSpecs() const { return specs | (bCollision ? OBJSPEC_COLLISION : 0); }
+	DWORD GetSpecs() const { return specs; }
 	void Setup();
 	void Activate ();
 	void Deactivate();
@@ -151,7 +167,6 @@ public:
 	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
 	Mesh *ExportMesh ();
 	Mesh *ExportShadowMesh (double &elev);
-	Mesh *GetCollisionMesh ();
 	void UpdateShadow (Vector &fromsun, double az);
 	void Render (LPDIRECT3DDEVICE7 dev, bool day=true);
 	void RenderShadow (LPDIRECT3DDEVICE7 dev);
@@ -177,7 +192,8 @@ public:
 	Block (const Base *_base);
 	~Block ();
 	int ParseLine (const char *label, const char *value);
-	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOWMESH | (bCollision ? OBJSPEC_COLLISION : 0); }
+	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOWMESH; }
+	bool GetBuildingSpec (BASEBUILDINGSPEC *spec) const;
 	bool GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid,
 		bool &undershadow, bool &groundshadow);
 	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
@@ -206,7 +222,8 @@ public:
 	Hangar (const Base *_base);
 	~Hangar ();
 	int ParseLine (const char *label, const char *value);
-	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOWMESH | (bCollision ? OBJSPEC_COLLISION : 0); }
+	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOWMESH; }
+	bool GetBuildingSpec (BASEBUILDINGSPEC *spec) const;
 	bool GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid,
 		bool &undershadow, bool &groundshadow);
 	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
@@ -234,7 +251,8 @@ public:
 	Hangar2 (const Base *_base);
 	~Hangar2 ();
 	int ParseLine (const char *label, const char *value);
-	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOWMESH | (bCollision ? OBJSPEC_COLLISION : 0); }
+	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOWMESH; }
+	bool GetBuildingSpec (BASEBUILDINGSPEC *spec) const;
 	bool GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid,
 		bool &undershadow, bool &groundshadow);
 	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
@@ -264,7 +282,8 @@ public:
 	Hangar3 (const Base *_base);
 	~Hangar3 ();
 	int ParseLine (const char *label, const char *value);
-	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOWMESH | (bCollision ? OBJSPEC_COLLISION : 0); }
+	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOWMESH; }
+	bool GetBuildingSpec (BASEBUILDINGSPEC *spec) const;
 	bool GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid,
 		bool &undershadow, bool &groundshadow);
 	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
@@ -291,7 +310,8 @@ class Tank: public BaseObject {
 public:
 	Tank (const Base *_base);
 	int ParseLine (const char *label, const char *value);
-	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOWMESH | (bCollision ? OBJSPEC_COLLISION : 0); }
+	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOWMESH; }
+	bool GetBuildingSpec (BASEBUILDINGSPEC *spec) const;
 	bool GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid,
 		bool &undershadow, bool &groundshadow);
 	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
@@ -313,6 +333,17 @@ private:
 
 // ======================================================================================
 // class Lpad: base class for landing pads
+//
+// A pad's surface: pavement (a texture of slabs 25 ft square: concrete,
+// RunwayConcrete, on Earth; slabs of sintered regolith, PadPavers,
+// elsewhere), its markings described for the graphics client to draw
+// (oapiGetBasePadSpec: a perimeter stripe, a touchdown circle, the pad's
+// number; ring lights at night). Lines of an LPADx block:
+//   STYLE classic        the pad's own texture (TEX) as it was laid out
+//   SURFACE concrete|pavers
+// The mesh's texture coordinates: across the pad in units of the pavement
+// texture (PAVE_TEXSLABS slabs a side; u along the pad's x, v its z, 0 at
+// its centre); its group flagged MESHGRP_PAD (UsrFlag 0x20)
 
 class Lpad: public BaseObject {
 public:
@@ -321,20 +352,42 @@ public:
 	DWORD GetPadno () const { return padno; }
 	const Vector &GetPos () const { return relpos; }
 	const float GetILSfreq () const { return ILSfreq; }
+	/// how far the pad reaches from its centre [m] (the octagon's corners, scaled)
+	double Radius () const { return 41.85 * fabs (scale.x); }
+	/// how far its mesh reaches from its centre [m] (the octagon's rim, the square's corners)
+	double Reach () const { return (shape == PADSHAPE_OCTAGON ? 45.3 : 56.57) * fabs (scale.x); }
+	/// [basebuilder] its size against a stock pad's (1: stock size)
+	double Scale () const { return fabs (scale.x); }
+	/// markings described (not STYLE classic): drawn by the client, the pavement tiled
+	bool Marked () const { return !classic; }
+	void GetSpec (PADSPEC *spec) const;
 
 protected:
 	DWORD padno;         // pad number
 	float ILSfreq;       // frequency of pad's VTOL ILS signal transmitter [MHz]
+	int shape;           // PADSHAPE_xxx
+	bool classic = false;
+	int surface = -1;    // PADSURF_xxx (-1: by the body: concrete on Earth, pavers elsewhere)
+	/// STYLE, SURFACE (the subclasses' ParseLine)
+	void ParseCommon (const char *label, const char *value);
+	int Surface () const;
+	// (Marked: the mesh in the pad's frame, its texture coordinates in metres)
+	std::vector<NTVERTEX> mvtx;
+	std::vector<WORD> midx;
+	void BuildMarked ();
+	bool MarkedGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid, bool &undershadow, bool &groundshadow);
+	void ExportMarkedGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
 };
 
 // ======================================================================================
 // class Lpad01: octagonal landing pad
 
 class Lpad01: public Lpad {
+	friend class Lpad; // (its rim's template: the marked mesh's)
 public:
 	Lpad01 (const Base *_base);
 	int ParseLine (const char *label, const char *value);
-	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_LPAD | (bCollision ? OBJSPEC_COLLISION : 0); }
+	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_LPAD; }
 	bool GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid,
 		bool &undershadow, bool &groundshadow);
 	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
@@ -352,7 +405,7 @@ class Lpad02: public Lpad {
 public:
 	Lpad02 (const Base *_base);
 	int ParseLine (const char *label, const char *value);
-	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_LPAD | (bCollision ? OBJSPEC_COLLISION : 0); }
+	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_LPAD; }
 	bool GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid,
 		bool &undershadow, bool &groundshadow);
 	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
@@ -370,7 +423,7 @@ class Lpad02a: public Lpad {
 public:
 	Lpad02a (const Base *_base);
 	int ParseLine (const char *label, const char *value);
-	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_LPAD | (bCollision ? OBJSPEC_COLLISION : 0); }
+	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_LPAD; }
 	bool GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid,
 		bool &undershadow, bool &groundshadow);
 	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
@@ -388,7 +441,7 @@ private:
 class BeaconArray: public BaseObject {
 public:
 	BeaconArray (const Base *_base);
-	DWORD GetSpecs() const { return OBJSPEC_RENDERAFTERSHADOW | OBJSPEC_UPDATEVERTEX | (bCollision ? OBJSPEC_COLLISION : 0); }
+	DWORD GetSpecs() const { return OBJSPEC_RENDERAFTERSHADOW | OBJSPEC_UPDATEVERTEX; }
 	int Read (std::istream &is);
 	void Render (LPDIRECT3DDEVICE7 dev, bool day=true);
 	void Update ();
@@ -410,13 +463,32 @@ private:
 
 // ======================================================================================
 // class Runway: mesh for runway (no lighting)
+//
+// Its surface either as a texture laid out along it (RWTEX, NRWSEG, RWSEGi:
+// the texture's rectangles), or, with MARKINGS, its pavement (a texture
+// of slabs 25 ft square: RunwayConcrete, RunwayAsphalt, or RWTEX) and its
+// markings described for the graphics client to draw (oapiGetBaseRunways):
+//   MARKINGS precision|nonprecision|visual|none|lakebed
+//                        (lakebed: marked out on the bare ground of a dry
+//                        lake in dark lines - edges, thresholds, centreline,
+//                        designators; no pavement, the terrain shows)
+//   DESIG <d1> <d2>      designators at END1 (landing towards END2) and END2
+//                        (default: from the true heading, two digits)
+//   OVERRUN <m1> [<m2>]  paved beyond the thresholds at END1, END2 [m]
+//                        (blast pads: chevrons; default 0)
+//   SURFACE concrete|asphalt [<m>]  asphalt: concrete this far past each
+//                        threshold [m] (default 0)
+// The mesh's texture coordinates: across and along it in units of the
+// texture, TEXSLABS slabs a side (u: 0 on the centreline, to the right looking
+// from END1 to END2; v: 0 at END1); its groups flagged MESHGRP_RUNWAY
+// (UsrFlag 0x10)
 
 class Runway: public BaseObject {
 	friend class Base;
 public:
 	Runway (const Base *_base);
 	~Runway ();
-	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_RWY | (bCollision ? OBJSPEC_COLLISION : 0); }
+	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_RWY; }
 	bool GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid,
 		bool &undershadow, bool &groundshadow);
 	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
@@ -424,8 +496,25 @@ public:
 	void Activate ();
 	void Deactivate();
 	const float GetILSfreq (int i) const { return ILSfreq[i]; }
+	/// markings described (MARKINGS): drawn by the client, the pavement tiled
+	bool Marked () const { return markings >= 0; }
+	/// marked out on bare ground (MARKINGS lakebed): no pavement
+	bool Unpaved () const { return markings == RWMARK_LAKEBED; }
+	void GetSpec (RUNWAYSPEC *spec) const;
+
+	static constexpr float SLAB = PAVE_SLAB;      // [m] a slab of the pavement (25 ft)
+	static constexpr int TEXSLABS = PAVE_TEXSLABS; // slabs a side of the pavement textures
 
 private:
+	int markings = -1;        // RWMARK_xxx; -1: none described (RWSEG layout)
+	char desig[2][4] = {};    // designators at END1, END2 ("": from the heading)
+	float overrun[2] = {};    // [m]
+	int surface = RWSURF_CONCRETE;
+	float concreteEnds = 0.0f; // [m] (asphalt)
+	struct MarkedGroup { LONGLONG tex; std::vector<NTVERTEX> vtx; std::vector<WORD> idx; };
+	std::vector<MarkedGroup> mgrp; // (Marked: the mesh, a group per texture)
+	void ActivateMarked ();
+
 	D3DVECTOR end1, end2;
 	float ILSfreq[2];
 	DWORD nrwseg;      // number of texture segments in runway mesh
@@ -453,7 +542,7 @@ public:
 	RunwayLights (const Base *_base);
 	~RunwayLights ();
 	void Setup ();
-	DWORD GetSpecs() const { return OBJSPEC_RENDERAFTERSHADOW | OBJSPEC_UPDATEVERTEX | (bCollision ? OBJSPEC_COLLISION : 0); }
+	DWORD GetSpecs() const { return OBJSPEC_RENDERAFTERSHADOW | OBJSPEC_UPDATEVERTEX; }
 	int Read (std::istream &is);
 	void Render (LPDIRECT3DDEVICE7 dev, bool day=true);
 	void Update ();
@@ -523,6 +612,9 @@ protected:
 	// 'ofs' is a translation applied up front
 
 	D3DVALUE MoveCabin (D3DVALUE &pos, D3DVALUE &vel, bool &atmin);
+
+	void FillTrainSpec (TRAINSPEC *spec, int type, double height) const;
+	char texname[32] = "";   // its texture's name (TEX: as read; the generic textures' names are known only with a graphics client)
 	// update cabin position 'pos' and velocity 'vel' and return
 	// the displacement. if 'atmin' is true on exit, the cabin is
 	// at minpos
@@ -546,7 +638,8 @@ public:
 	Train1 (const Base *_base);
 	~Train1 ();
 	int Read (std::istream &is);
-	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOW | OBJSPEC_UPDATEVERTEX | (bCollision ? OBJSPEC_COLLISION : 0); }
+	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOW | OBJSPEC_UPDATEVERTEX; }
+	bool GetTrainSpec (TRAINSPEC *spec) const { if (spec) FillTrainSpec (spec, TRAIN_MONORAIL, 0.0); return true; }
 	bool GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 		bool &undershadow, bool &groundshadow);
 	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
@@ -579,7 +672,8 @@ public:
 	~Train2 ();
 	int Read (std::istream &is);
 	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOW |
-		OBJSPEC_RENDERAFTERSHADOW | OBJSPEC_RENDERSHADOW | OBJSPEC_UPDATEVERTEX | (bCollision ? OBJSPEC_COLLISION : 0); }
+		OBJSPEC_RENDERAFTERSHADOW | OBJSPEC_RENDERSHADOW | OBJSPEC_UPDATEVERTEX; }
+	bool GetTrainSpec (TRAINSPEC *spec) const { if (spec) FillTrainSpec (spec, TRAIN_HANGRAIL, height); return true; }
 	bool GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 		bool &undershadow, bool &groundshadow);
 	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
@@ -610,43 +704,30 @@ private:
 };
 
 // ======================================================================================
-// SolarPlant: array of solar panels, aligning themselves with the sun
+// SolarPlant: a grid of ground-mounted solar panels, each on a tripod stand, facing
+// the equator and tilted at the site's latitude (a fixed array: exported as static
+// geometry, so every client draws it and vessels collide with it)
 
 class SolarPlant: public BaseObject {
 public:
 	SolarPlant (const Base *_base);
 	~SolarPlant ();
-	int Read (std::istream &is);
-	DWORD GetSpecs() const { return OBJSPEC_RENDERAFTERSHADOW | OBJSPEC_RENDERSHADOW | OBJSPEC_UPDATEVERTEX | (bCollision ? OBJSPEC_COLLISION : 0); }
-	void Render (LPDIRECT3DDEVICE7 dev, bool day=true);
-	void RenderShadow (LPDIRECT3DDEVICE7 dev);
-	void Update ();
-	void UpdateShadow (Vector &fromsun, double az);
+	int ParseLine (const char *label, const char *value);
+	DWORD GetSpecs() const { return OBJSPEC_EXPORTVERTEX | OBJSPEC_EXPORTSHADOWMESH; }
+	bool GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid,
+		bool &undershadow, bool &groundshadow);
+	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs);
+	Mesh *ExportShadowMesh (double &elev);
 	void Activate ();
 	void Deactivate();
 
 private:
-	D3DVECTOR pos;             // position of footprint centre in local base coords
-	D3DVALUE scale;            // scale factor for panels
-	D3DVALUE rot;              // rotation around vertical axis
-	D3DVALUE sepx, sepz;       // panel spacing in x and z direction [m]
+	double sepx, sepz;         // panel spacing in x and z direction [m]
 	int nrow, ncol;            // number of rows and columns of panel matrix
 	int npanel;                // number of panels in the plant
 	LONGLONG texid;            // texture id
-	D3DVALUE tuscale, tvscale; // texture scaling factors
-	D3DVECTOR *ppos;           // reference positions for each panel
-	NTVERTEX *Vtx;            // panel vertices
-	VERTEX_XYZ *ShVtx;         // shadow vertices
-	WORD *Idx, *ShIdx;         // panel and shadow mesh indices
-	DWORD nVtx, nShVtx;        // number of vertices
-	DWORD nIdx, nShIdx;        // number of indices
-	bool *flash;               // panel flashing in sunlight?
-	LPDIRECTDRAWSURFACE7 tex;  // texture to use
-	Vector nml;                // pointing direction of panels (towards sun)
-	//VBase *vbase;              // associated base visual
-
-	double updT;             // time of next direction update
-	bool have_shadows;       // draw panel shadows?
+	static const int SV = 48;  // stand vertices a panel: three legs, four quads each
+	NTVERTEX *Vtx;             // panels (front faces, back faces: 8 vertices a panel), then the stands
 };
 
 

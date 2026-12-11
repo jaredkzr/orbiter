@@ -1,0 +1,57 @@
+# [guided] Creator mode's Guided level (Src/Orbiter/Creator/GuideUI.cpp, GuideModel.h, design 5 M11): a ship
+# from a mesh (the hangar tests' ShuttlePB without attitude groups; its control surfaces steer) opens with
+# the guide's one-line strip, opened to the card at its next step, flying; a check's "Fix it" (Auto RCS) makes the attitude groups;
+# a step skipped; Go to Flights; the guide folded to one line there, opened, hidden and shown again
+# from the checks; saved, the skipped step is kept with the ship (meta.guide).
+timeout 60
+waitfor @hangar.save
+wait 30
+lua function logt () local f = io.open (os.getenv ("ORBITER_LOG") or "Orbiter.log", "r"); local t = f and f:read ("*a") or ""; if f then f:close () end; return t end
+lua function step () local s = nil; for x in logt ():gmatch ("Creator: guide step (%S+)") do s = x end; return s end
+lua function ship () return vessel.get_focusinterface () end
+# [layout19] the guide opens as a one-line strip (design 19, 6.1): a click on it opens the card
+waitfor @guide.strip
+wait 10
+click @guide.strip
+waitfor @guide.now
+lua check ("first step", step () == "fly", tostring (step ()))
+lua check ("no rcs", ship ():get_groupthrustercount (THGROUP.ATT_PITCHUP) == 0, "already has attitude groups")
+
+# the check's Fix it
+click @hangar.checks
+waitfor @hangar.fix.auto-rcs
+wait 10
+click @hangar.fix.auto-rcs
+wait 60
+lua check ("fix it: rcs", ship ():get_groupthrustercount (THGROUP.ATT_PITCHUP) > 0, "no attitude groups after Fix it")
+lua check ("still flying next", step () == "fly", tostring (step ()))
+
+# skip it for now: the next one is Flights'
+wait 10
+click @guide.skip
+wait 30
+lua check ("skipped", step () == "again", tostring (step ()))
+click @guide.go
+wait 20
+# elsewhere the guide is one line: opened, hidden, shown again from the checks (Systems': the card)
+waitfor @guide.show
+wait 10
+click @guide.show
+waitfor @guide.hide
+wait 10
+click @guide.hide
+wait 30
+# (the checks: in Systems)
+click @hangar.rail.Systems
+wait 20
+waitfor @guide.unhide
+wait 10
+click @guide.unhide
+wait 30
+waitfor @guide.hide
+
+# saved: the skipped step is kept with the ship
+click @hangar.save
+wait 60
+lua local f = io.open ("TestVessels/GuidedShip/vessel.def", "r"); local t = f and f:read ("*a") or ""; if f then f:close () end; check ("kept", t:find ('"guide"', 1, true) ~= nil and t:find ('"fly"', 1, true) ~= nil, "no meta.guide in the file")
+exit

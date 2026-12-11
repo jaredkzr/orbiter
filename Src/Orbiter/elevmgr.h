@@ -5,9 +5,11 @@
 #define __ELEVMGR_H
 
 #include "windows.h"
-#include "vecmat.h"
+#include "Vecmat.h"
 #include "ZTreeMgr.h"
 #include <vector>
+#include <memory>
+#include <atomic>
 
 class CelestialBody;
 
@@ -68,13 +70,67 @@ public:
 	*/
 	void ElevationGrid (int ilat, int ilng, int lvl, int pilat, int pilng, int plvl, INT16 *pelev, float *elev, double *emean=0) const;
 	void ElevationGrid(int ilat, int ilng, int lvl, int pilat, int pilng, int plvl, INT16* pelev, INT16* elev, double* emean = 0) const;
+	/// procedural terrain detail (nullptr if off)
+	const class TerrainDetail *Detail () const;
+	/// the data alone: without the procedural detail and the graphics
+	/// client's filter (clbkFilterElevation); with a tile cache of its
+	/// own, safe on another thread
+	void SetNoDetail ();
+	/**
+	* \brief A deck of a floating base: inside the circle about (lat, lng)
+	*   the ground (for vessels, Elevation) is at least elev; not in the
+	*   terrain's meshes
+	* \param radius [m]
+	* \param elev above the mean radius [m]
+	*/
+	void AddDeck (double lat, double lng, double radius, double elev, const void *owner = nullptr);
+	/// the highest deck covering (lat, lng) [m above the mean radius], or -1e10 if none
+	double DeckElevation (double lat, double lng) const;
+	/**
+	* \brief Ground a base has made: a landing pad on a coast - inside the
+	*   circle about (lat, lng) no water (the sea: Sea::At), whatever the
+	*   terrain's data and the water mask say
+	* \param radius [m]
+	*/
+	void AddDryLand (double lat, double lng, double radius, const void *owner = nullptr);
+	/// [basebuilder] An owner's (a base's) decks and dry land taken out. Between
+	/// BeginAreaEdit and EndAreaEdit, changes go to a copy published at the
+	/// end (threads reading the elevation see the old set or the new one);
+	/// outside them (at load) they are made in place
+	void RemoveOwner (const void *owner);
+	/// [basebuilder] the detail's levelled ground about an edited base made again (TerrainDetail::RebuildBase)
+	void RebuildBase (const class Base *old, const class Base *nw);
+	void BeginAreaEdit ();
+	void EndAreaEdit ();
+	bool DryLand (double lat, double lng) const;
+
+	/// nodes per tile side of RefTile's data (a border of one node before and two after)
+	static int RefStride ();
+	/**
+	* \brief An elevation tile of the data alone (with its modifications; no
+	*   detail, no client filter) at file level lvl, in metres: row length
+	*   RefStride(), row 0 and column 0 the border node before the tile's
+	*   south-west node (rows south to north). Where the tile does not exist it
+	*   is made from the finest existing ancestor, as the meshes' elevation
+	*   is. Thread safe.
+	* \param lvl file level (at least 5)
+	* \param ilat, ilng tile indices (from the north pole, from -180 degrees)
+	* \param out receives RefStride()^2 values
+	* \return false if there is no data (no elevation, or no tile at any level)
+	*/
+	bool RefTile (int lvl, int ilat, int ilng, std::vector<float> &out) const;
 
 protected:
 	int  Quadrant(double lat, double lng, int lvl) const;
 	bool TileIdx (double lat, double lng, int lvl, int *ilat, int *ilng) const;
 	INT16 *LoadElevationTile (int lvl, int ilat, int ilng, double tgt_res) const;
+	/// LoadElevationTile and LoadElevationTile_mod at the body's resolution,
+	/// through the tiles shared by its managers (a copy; nullptr: none)
+	INT16 *LoadSharedTile (int lvl, int ilat, int ilng) const;
 	bool LoadElevationTile_mod (int lvl, int ilat, int ilng, double tgt_res, INT16 *elev) const;
 	bool HasElevationTile(int lvl, int ilat, int ilng) const;
+	/// the terrain alone (Elevation without the decks)
+	double Terrain (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, int *lvl) const;
 
 private:
 	const CelestialBody *cbody;
@@ -84,7 +140,21 @@ private:
 	DWORD tilesource = 2; // bit 1: try loading from cache, bit 2: try loading from archive
 	ZTreeMgr *treeMgr[5];
 	bool bDirExists, bModExists;
+	bool hasData = true; // elevation tiles (archive or directory); else flat, with the detail on it
+	const class ProcTerrain *proc = nullptr; // procedural relief (no data)
 	mutable std::vector<ElevationTile> *local_cache = nullptr;
+	mutable std::unique_ptr<class TerrainDetail> detail;
+	mutable bool detailInit = false;
+	bool dataOnly = false; // (SetNoDetail)
+	struct Deck { double lng, slat, clat, cosr, elev; const void *owner; };
+	struct Areas {
+		std::vector<Deck> decks; // (AddDeck)
+		std::vector<Deck> dry;   // (AddDryLand: elev unused)
+	};
+	Areas *Editable (); // (the set changes go to)
+	std::atomic<const Areas*> areas;                   // the published set
+	std::vector<std::unique_ptr<Areas>> areaSets;      // (every set published: freed with the manager)
+	std::unique_ptr<Areas> staging;                    // (BeginAreaEdit: the copy changed)
 };
 
 #endif // !__ELEVMGR_H

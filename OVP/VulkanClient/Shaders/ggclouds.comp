@@ -1,0 +1,1328 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// Cloud decks of gas giants (Config/VK/GasGiant), ray-marched at half
+// resolution from the camera through the decks and the gas between and
+// below them. Each deck: cloud features from 3D noise in zonally stretched
+// coordinates, advected by the jets (two blended phases: they shear
+// without smearing over time); thickened in the zones and thinned in the
+// belts of the planet map; convective storm towers (the core's storm
+// cells) rising from the water clouds to anvils. Lighting: sunlight
+// through the decks (a march towards the sun, the column above it beyond
+// that) and the gas; skylight from above, fading with the column above;
+// multiple scattering approximated by octaves (coloured by the particles'
+// albedo: brown where they absorb). Deeper, the light is diffuse, dimmed
+// and reddened by the clouds and the gas above (Rayleigh scattering,
+// methane absorption: pressure columns), fading to darkness. The storms'
+// vortices swirl the decks about them.
+// Output: light (rgb, premultiplied), transmittance (a).
+
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#define ATM_SET 1
+#include "atmosphere.glsl"
+
+layout(set = 0, binding = 1) uniform sampler3D shapeNoise;
+layout(set = 0, binding = 2) uniform sampler3D detailNoise;
+const float SHAPE_N = 128.0, DETAIL_N = 32.0; // (the volumes' sizes: Clouds.cpp)
+const float NOISE_F = 6.0; // (the shape noise's features per unit, about)
+float noiseMean = 0.5;     // (its mean: main, from its coarsest level)
+float detailMean = 0.5;    // (the detail noise's)
+layout(set = 0, binding = 3) uniform sampler2D prepass;   // view normal, view depth (w; 0: none)
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outClouds;
+
+const int MAX_LAYERS = 4, MAX_STORMS = 16, MAX_TOWERS = 64;
+struct GGParams {
+	vec4 layer[MAX_LAYERS];  // base, top radius [m], extinction [1/m], feature frequency [1/m]
+	vec4 albedo[MAX_LAYERS]; // rgb, coverage
+	vec4 lmisc[MAX_LAYERS];  // band contrast, zonal stretch (its own, times the planet's), jet factor at its height, clearings (0: none)
+	vec4 haze;               // albedo rgb, extinction at the 1-bar level [1/m]
+	vec4 hazeH;              // scale height [m], layer count, time [s], march range [m]
+	vec4 jets[16];           // eastward jet speed at the clouds, 64 latitudes from -90 to 90 degrees
+	vec4 storm[MAX_STORMS];  // centre direction (planet frame), radius [m]
+	vec4 stormP[MAX_STORMS]; // strength, seed, 0, 0
+	vec4 misc;               // storm count, sun irradiance scale, 1-bar radius [m], tower top radius [m]
+	vec4 misc2;              // zonal stretch, map tint, floor radius [m], tower count
+	vec4 tower[MAX_TOWERS];  // base centre direction (planet frame), radius [m]
+	vec4 towerP[MAX_TOWERS]; // top radius [m], strength, noise offset, anvil (1: the storm's tallest)
+	vec4 flash[8];           // lightning: position (planet frame), brightness
+	vec4 flashInfo;          // count, diffusion length [m]
+	vec4 prevRot[3];         // last frame's camera frame -> planet frame (columns)
+	vec4 prevCam;            // the camera's move since (this frame's position less that one's, planet frame, from doubles - the positions themselves, some 7e7 m, resolve 8 m in floats); w: history valid (1), and the camera still: half the tiles marched (2)
+	vec4 pres[4];            // log2 of the pressure [bar] at 16 radii (presInfo)
+	vec4 presInfo;           // the first of them [m], their spacing [m]
+	vec4 gasK;               // the gas's and aerosols' absorption per bar of the column above (rgb)
+	vec4 rayK;               // its Rayleigh scattering per bar (rgb)
+	vec4 vortex;             // the storms' peak swirl speed [m/s], core radius (share of the cell's), tower spin speed [m/s], spiral twist [rad]
+	vec4 bolt[128];           // lightning channels: vertices (planet frame), brightness (negative: a channel's first vertex)
+	vec4 boltInfo;           // vertex count
+	vec4 mapInfo;            // the cloud layer's rotation about the axis [rad] (the map seen from afar); the decks' opacity (fading out towards their reach); their share of the map's look (from afar)
+	vec4 gasD;               // the gas's absorption per bar more below the pressure w [bar] (rgb)
+	vec4 mapLevels;          // the map's luminance: belts below x, zones above y; its white (z)
+	vec4 popup;              // pop-up clouds: density (0: none), the deck they rise from, the band's base and top radius [m]
+	vec4 mapCal[MAX_LAYERS]; // the map's colour calibration for each deck (rgb: the haze and gas above it taken out)
+	vec4 chromo;             // the chromophores' layer: base, top radius [m] (none: top <= base), strength; the flow's folds' strength (0..1)
+	vec4 chromoCal;          // ... the map's colour calibration at its top (rgb); the lanes' (0..1)
+};
+layout(std430, set = 0, binding = 5) readonly buffer GGBuf { GGParams gg[]; };
+// temporal accumulation (ping-pong by parity): light and transmittance,
+// and the clouds' distance from the camera [m] (0: none)
+layout(set = 0, binding = 6) uniform sampler2D histIn[2];
+layout(set = 0, binding = 7) uniform sampler2D depthIn[2];
+layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D histOut[2];
+layout(set = 0, binding = 9, r32f) uniform writeonly image2D depthOut[2];
+
+layout(push_constant) uniform Params {
+	vec4 proj;       // fx, fy, output width, height
+	vec4 ambient;    // skylight above the decks (rgb), w: frame index
+	vec4 slot;       // x: parameter slot (frame in flight), y: parity (history to write)
+} pc;
+
+const float PI = 3.14159265;
+const float FLOW_PERIOD = 1800.0; // [s] the advection phases' period
+const float GC = 0.85; // asymmetry of the cloud particles' scattering
+// (the map's look from afar as the planet's cloud layer draws it: some 20
+// percent darker than the decks' own light, matched at the hand-over)
+const float MAP_LOOK = 0.5;
+
+GGParams P;
+
+// (octaves rotated against each other: the noise volumes' tiling hidden)
+const mat3 ROT = mat3 (0.788, 0.448, -0.422, -0.229, 0.855, 0.466, 0.571, -0.261, 0.778);
+
+float JetAt (float lat)
+{
+	float x = clamp ((lat / PI + 0.5) * 63.0, 0.0, 63.0);
+	int i = min (int (x), 62);
+	float f = x - float (i);
+	float a = P.jets[i >> 2][i & 3], b = P.jets[(i + 1) >> 2][(i + 1) & 3];
+	return mix (a, b, f);
+}
+
+// the planet map (bands) at latitude lat, longitude lng (planet frame; the
+// map in the cloud layer's, which turns against it); its texels filtered
+// over the footprint fp [m]: colour, and zone factor (bright zones 1, dark
+// belts 0)
+vec3 MapColour (float lat, float lng, float fp, out float zone)
+{
+	lng = mod (lng - P.mapInfo.x + PI, 2.0 * PI) - PI;
+	float v = clamp ((0.5 * PI - lat) / PI, 0.0, 1.0);
+	float lod = max (log2 (fp * float (textureSize (atmGround0, 0).y) / (PI * P.misc.z)), 0.0);
+	vec3 c = lng < 0.0 ? textureLod (atmGround0, vec2 ((lng + PI) / PI, v), lod).rgb
+	                   : textureLod (atmGround1, vec2 (lng / PI, v), lod).rgb;
+	float l = dot (c, vec3 (0.2126, 0.7152, 0.0722));
+	zone = smoothstep (P.mapLevels.x, P.mapLevels.y, l);
+	return c;
+}
+// the chromophores: a thin layer over the highest cloud deck absorbing
+// as the map's colour says (none under its white zones; the belts' brown),
+// after the "creme brulee" models of Jupiter's colours (Sromovsky and
+// Baines): the clouds, the gas below it and the light reaching them
+// coloured by it; its absorption [1/m] (rgb) for the map's colour c (there
+// and back through it above a white cloud: the map's colour)
+vec3 ChromoK (vec3 c)
+{
+	if (P.chromo.y <= P.chromo.x) return vec3 (0.0);
+	vec3 x = clamp (c * P.chromoCal.rgb / P.mapLevels.z, 0.03, 1.0);
+	return -log (x) * (0.325 * P.chromo.z / (P.chromo.y - P.chromo.x));
+}
+// ... the depth of it above radius r [m]
+float ChromoOver (float r) { return clamp (P.chromo.y - max (r, P.chromo.x), 0.0, P.chromo.y - P.chromo.x); }
+vec3 ctxChromo = vec3 (0.0); // (its absorption over the sample (ColumnAt: the light reaching it))
+bool chromoCtx = false;      // (... set (the ray's samples below the layer reuse it))
+
+// the albedo for which a thick cloud of deck i reflects the map's colour
+// (the haze and the gas above it taken out)
+vec3 MapAlbedo (vec3 c, int i)
+{
+	vec3 rm = clamp (c * P.mapCal[i].rgb / P.mapLevels.z * 0.97, 0.02, 0.995);
+	vec3 s = (1.0 - rm) / (1.0 + rm);
+	return (1.0 - s * s) / (1.0 - GC * s * s);
+}
+
+uint Pcg (uint v)
+{
+	uint state = v * 747796405u + 2891336453u;
+	uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+	return (word >> 22u) ^ word;
+}
+float Unit (uint h) { return float (h & 0xffffu) / 65535.0; }
+
+// small angles between unit vectors [rad] (without acos)
+float Ang (vec3 a, vec3 b) { return length (a - b); }
+
+// (the storms and towers the pixel's ray passes near: main's selection)
+const int MAX_CAND = 12;
+int towerList[MAX_CAND], nTower = 0;
+int moatList[4], nMoat = 0;
+
+// the swirl of storm i's vortex at a distance rho [m] from its centre:
+// angular rate [rad/s] (a Rankine vortex: turning as a body within its
+// core, the speed falling off beyond; cyclonic: anticlockwise in the
+// north)
+float VortexRate (int i, float rho)
+{
+	float rc = P.vortex.y * P.storm[i].w;
+	float v = P.vortex.x * P.stormP[i].x * (rho < rc ? rho / rc : rc / rho);
+	return sign (P.storm[i].y) * v / max (rho, 1.0);
+}
+
+// where the decks' cloud at u (east, north offsets [m]) came from tau [s]
+// ago: the storms' vortices turning it about their centres; and the
+// spiral they have wound it into (a standing twist, strongest at the
+// core). swStretch: how much the turning's shear has drawn the cloud out
+// (the noise finer across the spiral by as much: its lookups filtered
+// accordingly)
+float swStretch = 1.0;
+vec2 Swirl (vec3 u, float tau)
+{
+	vec2 dsp = vec2 (0.0);
+	float R = P.misc.z;
+	for (int k = 0; k < nMoat; k++) {
+		int i = moatList[k];
+		vec3 c = P.storm[i].xyz;
+		vec3 e = normalize (vec3 (-c.z, 0.0, c.x));
+		vec2 q = vec2 (dot (u - c, e), dot (u - c, cross (e, c))) * R;
+		float rho = length (q), Rs = P.storm[i].w;
+		if (rho > 1.6 * Rs) continue;
+		float rc = P.vortex.y * Rs;
+		float twist = sign (c.y) * P.vortex.w * P.stormP[i].x * rc * rc / (rho * rho + rc * rc);
+		float fade = 1.0 - smoothstep (Rs, 1.6 * Rs, rho);
+		float w = VortexRate (i, rho);
+		float a = -(w * tau + twist) * fade;
+		// (rho da/drho: the rate falling as 1/rho^2 beyond the core, the
+		// twist as rc^2/(rho^2+rc^2); the fade's slope)
+		float dw = rho > rc ? -2.0 * w * tau : 0.0;
+		float dtw = -2.0 * twist * rho * rho / (rho * rho + rc * rc);
+		float x = clamp ((rho - Rs) / (0.6 * Rs), 0.0, 1.0);
+		float dfa = (w * tau + twist) * rho * 6.0 * x * (1.0 - x) / (0.6 * Rs);
+		swStretch = max (swStretch, 1.0 + abs ((dw + dtw) * fade) + abs (dfa));
+		vec2 q0 = mat2 (cos (a), sin (a), -sin (a), cos (a)) * q;
+		dsp += q0 - q;
+	}
+	return dsp;
+}
+
+// the storm cells near a point: the clearing their downdrafts open in the
+// decks about them (0..1)
+float Moat (vec3 u)
+{
+	float m = 0.0;
+	float R = P.misc.z;
+	for (int k = 0; k < nMoat; k++) {
+		int i = moatList[k];
+		vec3 c = P.storm[i].xyz;
+		float d = Ang (u, c) * R / P.storm[i].w; // [cell radii]
+		if (d > 1.4) continue;
+		// (spiral arms: the storm's vortex winds the clearing up, turning
+		// with it)
+		vec3 e = normalize (vec3 (-c.z, 0.0, c.x));
+		vec2 q = vec2 (dot (u - c, e), dot (u - c, cross (e, c)));
+		float spin = VortexRate (i, P.vortex.y * P.storm[i].w) * P.hazeH.z;
+		// (the seed as an angle: the identity itself is too large a phase
+		// for float precision, and the arms would break where atan wraps)
+		float seed = 2.0 * PI * Unit (Pcg (uint (P.stormP[i].y)));
+		float arms = 0.5 + 0.5 * cos (3.0 * atan (q.y, q.x) - 4.0 * log (max (d, 0.05)) + seed - 3.0 * mod (spin, 2.0 * PI));
+		m = max (m, P.stormP[i].x * smoothstep (0.15, 0.45, d) * (1.0 - smoothstep (0.8, 1.4, d)) * mix (1.0, arms, 0.6));
+	}
+	return m;
+}
+
+// Convective towers of the storm cells: a few per cell, rising from the
+// water clouds through the decks above to anvils (TOWERTOP), leaning with
+// the wind shear, their edges billowing (noise rising with the updraft).
+// Density 0..1 at x (radius r, direction u).
+// the footprint of the view's sample [m] (a pixel's width at its
+// distance), and the mip level filtering a noise lookup to it (qPerM: the
+// lookup's coordinates per metre; size: the volume's texels per unit): far
+// away the fine noise averaged instead of aliased (streaks, hatching)
+float fpM = 0.0;
+// (the towers' and the pop-ups' noise a level coarser: their finest detail
+// over two pixels, not crumbs of one)
+float lodBias = 0.0;
+float Lod (float qPerM, float size)
+{
+	return max (log2 (fpM * qPerM * size) + lodBias, 0.0);
+}
+
+// a shelf of a tower where it meets a stable level (a deck's top), or its
+// anvil (as an anvil of an Earth thunderstorm): spread flat, far downwind
+// (east) and little upwind, thinning and fraying downwind; spiral arms
+// about the axis (the vortex). q: tower-local horizontal position (east,
+// north) [m], dz: height above the level [m], rt: tower radius; Ld, Lu, W:
+// downwind, upwind and lateral reach [m], th: thickness [m]; nz: noise
+float Shelf (vec2 q, float dz, float rt, float Ld, float Lu, float W, float th, float nz, float seed, bool anvil, bool detail)
+{
+	float ex = q.x > 0.0 ? q.x / Ld : q.x / Lu, ey = q.y / W;
+	float e2 = ex * ex + ey * ey;
+	if (e2 > (anvil ? 3.2 : 1.6)) return 0.0;
+	float thick = th * (1.0 - 0.7 * clamp (ex, 0.0, 1.0));
+	// (the anvil's top: gravity waves rippling out from the overshooting
+	// dome over the core (1.5 tower radii upwind of its centre), bubbling
+	// lumps on it; its edge drawn out downwind into fibres)
+	float relief = 0.0, fib = 0.0;
+	// (a shelf's top lumpy too: billows over half the tower across)
+	if (!anvil && detail)
+		relief = 900.0 * 6.0 * (textureLod (shapeNoise, vec3 (q / (0.5 * rt * NOISE_F), seed * 0.1 + 0.3), Lod (1.0 / (0.5 * rt * NOISE_F), SHAPE_N)).r - noiseMean);
+	if (anvil) {
+		float rc = length (q + vec2 (1.5 * rt, 0.0));
+		relief = 600.0 * cos (2.0 * PI * rc / (0.7 * rt) - P.hazeH.z / 300.0) * exp (-rc / (5.0 * rt)) * smoothstep (0.4 * rt, 1.0 * rt, rc);
+		if (detail) {
+			relief += 1.4e3 * 6.0 * (textureLod (shapeNoise, vec3 (q / (0.8 * rt * NOISE_F), seed * 0.1 + 0.5), Lod (1.0 / (0.8 * rt * NOISE_F), SHAPE_N)).r - noiseMean);
+			// (fibres: streaks along the outflow, bent by a broad warp)
+			vec2 qf = q + 1.5 * rt * 6.0 * vec2 (0.0, textureLod (shapeNoise, vec3 (q / (4.0 * rt * NOISE_F), seed * 0.1 + 0.7), Lod (1.0 / (4.0 * rt * NOISE_F), SHAPE_N)).r - noiseMean);
+			fib = 8.0 * (textureLod (shapeNoise, vec3 (qf / (vec2 (1.5, 0.3) * rt * NOISE_F), seed * 0.1 + 0.2), Lod (1.0 / (0.3 * rt * NOISE_F), SHAPE_N)).r - noiseMean);
+		}
+	}
+	// (a flat top; the underside lower near the tower, with pouches)
+	float bottom = -thick * (0.6 + 0.25 * nz) - (anvil ? 2.5e3 * max (nz, 0.0) : 0.0);
+	float v = smoothstep (bottom, bottom + 1e3, dz) * (1.0 - smoothstep (0.0, 700.0, dz - relief - 0.15 * thick * nz));
+	// (its own lumps and frayed edges: noise over a third of the tower)
+	float sn = detail ? textureLod (shapeNoise, vec3 (q / (3.0 * rt), dz / 6e3 + seed * 0.1), Lod (1.0 / (3.0 * rt), SHAPE_N)).r - 0.5 : 0.0;
+	float edge = smoothstep (1.0, 0.6, e2 + (nz + 2.0 * sn) * mix (0.25, 0.7, clamp (ex, 0.0, 1.0)) - 0.5 * fib * clamp (ex, 0.0, 1.0));
+	v *= 0.75 + 1.0 * sn;
+	// (downwind beyond it, a thin cirrus plume: streaks)
+	float plume = anvil && detail && ex > 0.3 ? 0.15 * smoothstep (-0.2, 0.6, fib) * smoothstep (3.0, 1.0, e2) * smoothstep (0.3, 0.8, ex)
+		* smoothstep (-0.5 * thick, -0.3 * thick, dz) * (1.0 - smoothstep (-800.0, 0.0, dz - relief)) : 0.0;
+	if (!detail) return 0.8 * v * edge; // (for the light: without the arms)
+	float rho = length (q), ang = atan (q.y, q.x);
+	float arms = 0.65 + 0.35 * cos (2.0 * ang - 2.5 * log (max (rho, 0.2 * rt) / rt) + seed);
+	return max (v * edge * arms, plume);
+}
+
+// whether a point (direction u, radius r) is within reach of tower i's
+// column, shelves or anvil, give or take margin [m]
+bool NearTower (int i, vec3 u, float r, float margin)
+{
+	vec3 c = P.tower[i].xyz;
+	float rt = P.tower[i].w, top = P.towerP[i].x;
+	float baseR = P.layer[int (P.hazeH.y) - 1].x;
+	if (r < baseR - margin || r > top + 6e3 + margin) return false;
+	vec3 e = normalize (vec3 (-c.z, 0.0, c.x)), nn = cross (c, e);
+	vec2 h = vec2 (dot (u - c, e), dot (u - c, nn)) * P.misc.z - vec2 (0.35 * (r - baseR), 0.0);
+	float hf = clamp ((r - baseR) / (top - baseR), 0.0, 1.0), ra = 0.6 * rt;
+	// (the column, flaring with height (Towers))
+	if (length (h) < 1.45 * rt * (0.7 + 0.4 * hf) + margin) return true;
+	// (the anvil: its ellipse, drawn out downwind (Shelf))
+	if (r > top - 18e3 - margin && P.towerP[i].w > 0.5) {
+		vec2 qa = h - vec2 (1.5 * ra, 0.0);
+		vec2 ea = qa / (vec2 (qa.x > 0.0 ? 6.0 * ra : 1.6 * ra, 2.6 * ra) + margin);
+		if (dot (ea, ea) < 3.2) return true;
+	}
+	// (the shelves at the decks' tops)
+	for (int l = 0; l < int (P.hazeH.y); l++)
+		if (abs (r - P.layer[l].y) < 6e3 + margin && length (h - vec2 (0.4 * rt, 0.0)) < 2.4 * rt + margin) return true;
+	return false;
+}
+
+float deckTopR = 0.0; // (the highest dense deck's cloud tops, about [m from the centre])
+float towerCrease = 0.0; // (Towers': the sample between the bulges (0: on one))
+float Towers (vec3 x, float r, vec3 u, bool detail)
+{
+	towerCrease = 0.0;
+	float dens = 0.0;
+	float R = P.misc.z;
+	float baseR = P.layer[int (P.hazeH.y) - 1].x; // (the lowest deck's base)
+	if (r < baseR || r > P.misc.w + 10e3) return 0.0;
+	lodBias = 1.0;
+	for (int k = 0; k < nTower; k++) {
+		int i = towerList[k];
+		vec3 c = P.tower[i].xyz;
+		float rt = P.tower[i].w, top = P.towerP[i].x, s = P.towerP[i].y, seed = P.towerP[i].z;
+		float hf = (r - baseR) / (top - baseR);
+		if (hf <= 0.0 || r > top + 6e3) continue;
+		// (tangent plane at the tower: east, north [m]; the axis leaning
+		// east with height: the jet's shear)
+		vec3 e = normalize (vec3 (-c.z, 0.0, c.x)), nn = cross (c, e);
+		vec2 h = vec2 (dot (u - c, e), dot (u - c, nn)) * R - vec2 (0.35 * (r - baseR), 0.0);
+		// (out of reach at this height: the column, a shelf near a deck's top,
+		// the anvil near the tower's top)
+		// (rt the column's radius: a cumulonimbus, wide; ra the anvil's and
+		// rn the billows' scale, smaller)
+		bool anvil = P.towerP[i].w > 0.5;
+		float ra = 0.6 * rt, rn = 0.5 * rt;
+		bool inCol = length (h) < 1.45 * rt * (0.7 + 0.4 * hf);
+		bool inShelf = false;
+		for (int l = 0; l < int (P.hazeH.y); l++) inShelf = inShelf || (abs (r - P.layer[l].y) < 6e3 && length (h - vec2 (0.4 * rt, 0.0)) < 2.4 * rt);
+		vec2 qa = h - vec2 (1.5 * ra, 0.0);
+		vec2 ea = qa / vec2 (qa.x > 0.0 ? 6.0 * ra : 1.6 * ra, 2.6 * ra);
+		bool inAnvil = anvil && r > top - 18e3 && dot (ea, ea) < 3.2;
+		if (!inCol && !inShelf && !inAnvil) continue;
+		// the vortex: the tower turns with height, faster near its core
+		float rho = length (h);
+		// (turning with the storm, south-up frame; the shelves slower, the
+		// anvil's outflow against it: anticyclonic, as Earth's)
+		float spin = sign (c.y) * P.vortex.z / rn * P.hazeH.z;
+		float phi = 2.2 * hf + seed + 1.2 * rn / (rho + rn) - mod (spin, 2.0 * PI);
+		vec2 hr = mat2 (cos (phi), sin (phi), -sin (phi), cos (phi)) * h;
+		// (billows a fifth of the tower across, smaller ones on them,
+		// rising with the updraft; the larger in the light march too: the
+		// billows shading each other, not a smooth column's light)
+		vec3 q = vec3 (hr, r - baseR - 25.0 * P.hazeH.z) / rn * 0.35 + vec3 (seed);
+		float lq = Lod (0.35 / rn, SHAPE_N);
+		float nz = 0.7 * textureLod (shapeNoise, q, lq).r + 0.3 * (detail ? textureLod (shapeNoise, ROT * q * 2.2, lq + 1.14).r : noiseMean) - 0.5;
+		nz = clamp (nz * 2.5, -0.6, 0.6); // (the noise's narrow range stretched)
+		// (and on them cauliflower: rounded bulges (the Worley noise's
+		// cells), some 3.5 and 1.5 km across, pushing the surface out)
+		float bl = 0.0;
+		if (detail) {
+			float lw = Lod (0.35 * 1.6 / rn, DETAIL_N);
+			bl = 0.65 * (textureLod (detailNoise, q * 1.6, lw).r - detailMean) + 0.35 * (textureLod (detailNoise, ROT * q * 4.0, lw + 1.32).r - detailMean);
+			bl = clamp (bl * 3.0, -0.5, 0.5);
+		}
+		// the column: lobed, asymmetric, flaring with height (as a
+		// cumulonimbus's, spreading under the stable air above)
+		float th = atan (hr.y, hr.x);
+		float rad = rt * (0.7 + 0.4 * hf) * (1.0 + 0.12 * sin (3.0 * th + seed) + 0.06 * sin (5.0 * th + 2.0 * seed));
+		// (its top rounded: a cauliflower cap, not a cut)
+		float cap = top - (5e3 + 0.35 * rad) * min (rho * rho / (rad * rad), 1.0);
+		// (a crisp surface, the bulges on it)
+		float v = smoothstep (1.0 * rad, 0.85 * rad, rho + nz * 0.45 * rad - bl * 0.25 * rad) * smoothstep (0.0, 0.04, hf) * (1.0 - smoothstep (cap - 1.5e3, cap, r - 4e3 * nz - bl * 3e3));
+		// (the overshooting dome over the core)
+		float dome = top + 4e3 * (1.0 - min (rho * rho / (0.25 * rt * rt), 1.0));
+		v = max (v, smoothstep (0.5 * rt, 0.35 * rt, rho + nz * 0.25 * rt) * step (top - 6e3, r) * (1.0 - smoothstep (dome - 1.5e3, dome, r - 1e3 * nz)));
+		// shelves where it passes the decks' tops, and the anvil at its top
+		for (int l = 0; l < int (P.hazeH.y); l++) {
+			float lev = P.layer[l].y;
+			if (lev > top - 8e3 || lev < baseR + 5e3 || abs (r - lev) > 6e3) continue;
+			v = max (v, 0.8 * Shelf (h, r - lev, rn, 1.8 * rt, 1.15 * rt, 1.4 * rt, 4e3, nz, seed + float (l) - 0.5 * mod (spin, 2.0 * PI), false, detail));
+		}
+		if (anvil && r > top - 18e3)
+			v = max (v, Shelf (h - vec2 (1.5 * ra, 0.0), r - top, ra, 6.0 * ra, 1.6 * ra, 2.6 * ra, 14e3, nz, seed + 0.3 * mod (spin, 2.0 * PI), true, detail));
+		v *= 0.7 + 0.6 * nz;
+		if (v > dens) towerCrease = max (0.15 - bl, 0.0); // (between the bulges: in their shade)
+		dens = max (dens, clamp (v, 0.0, 1.0) * mix (0.6, 1.0, s));
+	}
+	lodBias = 0.0;
+	return dens;
+}
+
+// density 0..1 of deck i at x (planet frame, radius r, unit direction u,
+// latitude lat, zone factor; moat: the storms' clearing); detail: the
+// eroding detail noise
+float deckHill = 0.5; // (Deck's: the height of the deck's top there, 0 (valley) .. 1 (hill))
+float deckChrom = 0.5; // (Deck's: the colour field along the folds, about 0.3..0.7)
+vec2 ctxFold = vec2 (0.0); // (SetContext's: the flow's folds at the sample (FoldField))
+vec2 deckFold = vec2 (0.0);
+// (the lanes: where the flow's folds clear the upper decks and the
+// chromophores; 0 there, 1 elsewhere)
+float Lane (float zone) { return mix (1.0, smoothstep (-0.65, -0.4, ctxFold.x + 0.4 * (zone - 0.5)), P.chromoCal.w); }
+// (the masses of the zones' cloud, carried by the folds into the belts:
+// 1 there, 0 elsewhere; fresh, white: few chromophores over them)
+float Mass (float zone) { return smoothstep (-0.12, 0.12, zone - 0.5 + 0.8 * P.chromo.w * ctxFold.x); }
+float ChromoAt (float zone) { return Lane (zone) * (1.0 - 0.8 * Mass (zone)); } // (Deck's: its marbling's displacement east, north [m]: the map's colours folded with it)
+float Deck (int i, vec3 x, float r, vec3 u, float lat, float lng, float zone, float moat, vec2 sw1, vec2 sw2, bool detail, bool coarse)
+{
+	deckHill = 0.5, deckChrom = 0.5, deckFold = vec2 (0.0);
+	vec4 L = P.layer[i];
+	vec4 m = P.lmisc[i];
+	float base = L.x, top = L.y;
+	float hf = (r - base) / (top - base);
+	if (hf <= 0.0 || hf >= 1.0) return 0.0;
+	// (the band: the deck thickened in the zones, thinned in the belts (or
+	// the other way, contrast negative), switching sharply where the
+	// flow's folds carry the one into the other: masses of cloud, lanes
+	// between)
+	// (without folds: the map's bands only, gradual)
+	float band = m.x * mix ((zone - 0.5) * 2.0, 2.0 * Mass (zone) - 1.0, P.chromo.w);
+	float cov = clamp (P.albedo[i].w + band, 0.0, 1.0);
+	cov *= 1.0 - 0.9 * moat;
+	// (and the lanes between the folds: the highest cloud deck thinned
+	// to wisps, the one below thinner (Jupiter's dark blue-grey hot
+	// spots), rarer in the zones)
+	if (i < int (P.hazeH.y) - 1) cov *= mix (i == 1 ? 0.15 : 0.6, 1.0, Lane (zone));
+	// zonally stretched coordinates [m], advected by the jet (two phases)
+	float R = P.misc.z;
+	float cl = cos (lat);
+	float uj = JetAt (lat) * m.z;
+	float t = P.hazeH.z;
+	float p1 = fract (t / FLOW_PERIOD), p2 = fract (t / FLOW_PERIOD + 0.5);
+	float w1 = 1.0 - abs (2.0 * p1 - 1.0);
+	float e0 = lng * R * cl / (P.misc2.x * m.y), n0 = lat * R, z0 = (r - R) * 3.0; // (stretched zonally: the planet's, the deck's own)
+	// clearings: large holes in the deck (where its noise at ~600 km is low;
+	// fewer where its band thickens it)
+	if (m.w > 0.0) {
+		float big = textureLod (shapeNoise, vec3 (e0 - uj * t / (P.misc2.x * m.y), n0, float (i) * 3e5) / 600e3, Lod (1.0 / 600e3, SHAPE_N)).r;
+		float th = m.w - 0.5 * max (band, 0.0);
+		cov *= smoothstep (th, th + 0.2, big);
+	}
+	if (cov <= 0.01) return 0.0;
+	// (flat bases, heaped tops: the profile falls over the upper 70 percent)
+	float profile;
+	// (the light march takes the same shape, without the detail's
+	// erosion: the clouds shadow themselves where they are seen; for far
+	// samples a single lookup)
+	// (the lookups' level: the noise 3 times finer vertically than
+	// meridionally, the zonal stretch coarser; the footprint taken between)
+	float lb = Lod (1.7 * L.w * swStretch, SHAPE_N);
+	if (coarse) {
+		float sh = textureLod (shapeNoise, vec3 (e0 - uj * t / (P.misc2.x * m.y), n0, z0) * L.w, lb).r;
+		sh = clamp ((sh - 0.15) / 0.7, 0.0, 1.0);
+		float spc = smoothstep (0.0, 0.08, hf) * max (sh - 0.9 * (1.0 - smoothstep (1.0, 0.3, hf)), 0.0); // (as below)
+		return clamp ((spc - (1.0 - cov) - 0.08 * cov) / max (0.92 * cov, 0.05) * 4.0, 0.0, 1.0);
+	}
+	// (and swirled by the storms' vortices: each phase's turn)
+	vec3 q1 = vec3 (e0 + (sw1.x - uj * p1 * FLOW_PERIOD) / (P.misc2.x * m.y), n0 + sw1.y, z0) * L.w;
+	vec3 q2 = vec3 (e0 + (sw2.x - uj * p2 * FLOW_PERIOD) / (P.misc2.x * m.y), n0 + sw2.y, z0) * L.w + vec3 (0.37, 0.71, 0.13);
+	// (warped by a field 7 periods across: the noise volume's repetition hidden)
+	vec3 qw = ROT * q1 * 0.143;
+	float lw = max (lb - 2.8, 0.0);
+	vec3 warp = vec3 (textureLod (shapeNoise, qw, lw).r, textureLod (shapeNoise, qw + vec3 (0.5, 0.2, 0.7), lw).r,
+		textureLod (shapeNoise, qw + vec3 (0.3, 0.8, 0.1), lw).r) - 0.5;
+	// (marbling: a second, finer field displaced by the first; together,
+	// displacements as large as their own features fold the deck's cloud
+	// into filaments, as the jets' shear and the eddies draw Jupiter's
+	// out; the fields' values (about +-0.2) normalized)
+	vec3 qv = ROT * ROT * (q1 * 0.45 + warp * 8.0);
+	float lv = max (lb - 1.15 + 1.0, 0.0);
+	vec3 warp2 = vec3 (textureLod (shapeNoise, qv, lv).r, textureLod (shapeNoise, qv + vec3 (0.6, 0.1, 0.4), lv).r,
+		textureLod (shapeNoise, qv + vec3 (0.2, 0.9, 0.5), lv).r) - 0.5;
+	vec3 disp = vec3 (warp.xy * 10.0 + warp2.xy * 3.0, warp.z * 2.0);
+	q1 += disp, q2 += disp;
+	deckFold = vec2 (disp.x * P.misc2.x * m.y, disp.y) / L.w;
+	// (the chromophores follow the folds: a broad field on the marbled
+	// coordinates)
+	deckChrom = textureLod (shapeNoise, ROT * q1 * 0.3, max (lb - 1.7, 0.0)).r;
+	// (the deck's top rising and falling with the warp field: hills of
+	// cloud some 175 km across, valleys between them)
+	float hn = clamp (warp.y * 2.5 + 0.5, 0.0, 1.0);
+	deckHill = hn;
+	float hft = hf / (0.6 + 0.4 * hn);
+	if (hft >= 1.0) return 0.0;
+	float pTop = smoothstep (1.0, 0.3, hft);
+	profile = smoothstep (0.0, 0.08, hf) * pTop;
+	// (two octaves: billows on the larger features)
+	float l2 = lb + 1.63;
+	float shape = mix (0.65 * textureLod (shapeNoise, q2, lb).r + 0.35 * textureLod (shapeNoise, ROT * q2 * 3.1, l2).r,
+	                   0.65 * textureLod (shapeNoise, q1, lb).r + 0.35 * textureLod (shapeNoise, ROT * q1 * 3.1, l2).r, w1);
+	// (near, a third octave: billows some 3 km across on the tops, a zone's
+	// dense deck heaped into cells, not a smooth white plain)
+	float l3 = lb + 3.2;
+	if (l3 < 4.5) {
+		float b3 = mix (textureLod (shapeNoise, ROT * ROT * q2 * 9.3 + vec3 (0.21, 0.43, 0.65), l3).r,
+		                textureLod (shapeNoise, ROT * ROT * q1 * 9.3 + vec3 (0.21, 0.43, 0.65), l3).r, w1);
+		shape += 0.25 * (b3 - noiseMean) * (1.0 - smoothstep (3.0, 4.5, l3));
+	}
+	shape = clamp ((shape - 0.15) / 0.7, 0.0, 1.0); // (the noise's range stretched)
+	// (sharp surfaces: full density a quarter of the way in, as cumulus;
+	// far away, where the noise is averaged over the pixel, softer: the
+	// sharpening would only draw out the averaged noise's remains)
+	float sharp = mix (4.0, 1.0, clamp ((lb - 2.0) / 3.0, 0.0, 1.0));
+	// (the top eroded by the profile, not scaled by it, and the faint tail
+	// over it cut: a dense deck (a zone's) otherwise a smooth fog some km
+	// deep, its relief (some 2 km) hidden; now its top where the noise and
+	// the profile cross the floor, some 6 km of relief: cells that shade)
+	const float FLOOR = 0.08;
+	float sp = smoothstep (0.0, 0.08, hf) * max (shape - 0.9 * (1.0 - pTop), 0.0);
+	float d = clamp ((sp - (1.0 - cov) - FLOOR * cov) / max ((1.0 - FLOOR) * cov, 0.05) * sharp, 0.0, 1.0);
+	// (farther still, the noise averaged over the pixel: thresholded, its
+	// remains would draw its contours; the cloud's mean instead, its
+	// coverage, the large structures' (the bands, their folds))
+	d = mix (d, cov * profile, smoothstep (2.5, 4.5, lb));
+	if (d <= 0.0 || !detail) return d;
+	float ld = Lod (1.7 * 5.7 * L.w * swStretch, DETAIL_N);
+	float det = mix (textureLod (detailNoise, ROT * ROT * q2 * 5.7, ld).r, textureLod (detailNoise, ROT * ROT * q1 * 5.7, ld).r, w1);
+	return clamp ((d - 0.2 * det) / 0.8, 0.0, 1.0);
+}
+
+// extinction [1/m] and scattering albedo of the decks, the towers and the
+// gas at x
+// (the planet map and the storms' moats change slowly: the light march
+// takes its sample's)
+vec3 ctxMap;
+float ctxZone, ctxMoat;
+vec2 ctxWarp; // (the map's folds at x: its displacement east, north [m])
+bool viewAlb = false; // (a view sample: the decks' colours wanted, not only their density)
+vec3 mHaze; // (Medium's haze and thin layers: extinction-weighted albedo sum; extinction in w)
+float mHazeE;
+bool coarseLight = false; // (the light march of a far sample: coarse densities)
+bool lightTowers = false; // (the light march of a sample within the towers' shadows' reach)
+// the noise's coordinates from longitude jump by the circumference at a
+// meridian (the seam: the cloud layer's frame's, or the planet's): within
+// SEAM [rad] of it, the field blended with its continuation across
+const float SEAM = 0.05;
+float CloudLng (float lng) { return mod (lng - P.mapInfo.x + PI, 2.0 * PI) - PI; } // (the cloud layer's frame: -pi..pi)
+float SeamW (float a) { return 0.5 * smoothstep (PI - SEAM, PI, abs (a)); } // (the continuation's share)
+float OtherLng (float a) { return a - sign (a) * 2.0 * PI; }
+// (two fields about zero blended: their spread kept, not halved)
+vec2 SeamMix (vec2 a, vec2 b, float t) { return mix (a, b, t) / sqrt ((1.0 - t) * (1.0 - t) + t * t); }
+
+// the map's large folds: the band edges drawn into waves and eddies by
+// the flow, two octaves (some 400 and 120 km across, zonally stretched;
+// the finer folding the coarser's displaced field), their displacement
+// east and north [m] at latitude lat, longitude a in the cloud layer's
+// frame (the map's features fixed in it; FlowWarpAt: planet frame)
+vec2 FlowWarp (float lat, float a)
+{
+	float R = P.misc.z;
+	vec2 m = vec2 (a * R * cos (lat), lat * R);
+	vec2 w = vec2 (0.0);
+	for (int k = 0; k < 2; k++) {
+		float L = k == 0 ? 400e3 : 120e3;
+		vec3 c = vec3 ((m + w) / vec2 (3.0 * L, L) / NOISE_F, 0.37 + 0.29 * float (k));
+		float lod = Lod (1.0 / (L * NOISE_F), SHAPE_N);
+		// (the noise's values, about +-0.06 about its mean, normalized)
+		vec2 n = vec2 (textureLod (shapeNoise, c, lod).r, textureLod (shapeNoise, c + vec3 (0.5, 0.2, 0.31), lod).r) - noiseMean;
+		w += n * 12.0 * (k == 0 ? vec2 (200e3, 150e3) : vec2 (60e3, 50e3));
+	}
+	return w;
+}
+vec2 FlowWarpAt (float lat, float lng)
+{
+	float a = CloudLng (lng), t = SeamW (a);
+	vec2 w = FlowWarp (lat, a);
+	return t > 0.0 ? SeamMix (w, FlowWarp (lat, OtherLng (a)), t) : w;
+}
+
+// the flow's folds within the bands: two marbled fields (about +-1) some
+// 300 km across, zonally stretched, displaced by a coarser one (folded
+// coordinates m [m]): the white cloud's tongues and the dark lanes
+// between (x), the chromophores' filaments (y, some 75 km across)
+vec2 FoldField (vec2 m)
+{
+	// (sheared along the jets: the coordinates and the displacement
+	// stretched zonally, unrotated)
+	vec3 q = vec3 (m / vec2 (4.0 * 300e3, 300e3) / NOISE_F, 0.83);
+	float lod = Lod (1.0 / (300e3 * NOISE_F), SHAPE_N);
+	vec3 qw = q * vec3 (0.5, 0.4, 1.0);
+	float lw = max (lod - 1.3, 0.0);
+	vec2 w = vec2 (textureLod (shapeNoise, qw, lw).r, textureLod (shapeNoise, qw + vec3 (0.5, 0.2, 0.37), lw).r) - noiseMean;
+	vec3 q2 = q + vec3 (w * vec2 (20.0, 8.0), 0.0);
+	float v1 = 0.65 * textureLod (shapeNoise, q2, lod).r + 0.35 * textureLod (shapeNoise, q2 * vec3 (2.7, 2.7, 1.0) + vec3 (0.0, 0.0, 0.29), lod + 1.4).r - noiseMean;
+	float v2 = textureLod (shapeNoise, q2 * vec3 (4.0, 4.0, 1.0) + vec3 (0.31, 0.57, 0.11), lod + 2.0).r - noiseMean;
+	return clamp (vec2 (v1, v2) * 9.0, -1.0, 1.0); // (about +-0.06 the noise's spread: +-0.5)
+}
+// the chromophores' concentration about the map's (mean about 1): richer
+// in the lanes, poorer in the white tongues; filaments
+float ChromoVar (vec2 f) { return exp (0.6 * f.y - 0.4 * f.x); }
+// the folded coordinates [m] at latitude lat, longitude a (the cloud
+// layer's frame), displaced by w [m]
+vec2 FoldCoord (float lat, float a, vec2 w) { return vec2 (a * P.misc.z * cos (lat), lat * P.misc.z) + w; }
+// the folds at latitude lat, longitude lng (planet frame), displaced by w
+vec2 FoldsAt (float lat, float lng, vec2 w)
+{
+	float a = CloudLng (lng), t = SeamW (a);
+	vec2 f = FoldField (FoldCoord (lat, a, w));
+	return t > 0.0 ? clamp (SeamMix (f, FoldField (FoldCoord (lat, OtherLng (a), w)), t), -1.0, 1.0) : f;
+}
+
+void SetContext (vec3 x)
+{
+	vec3 u = normalize (x);
+	float lat = asin (clamp (u.y, -1.0, 1.0)), lng = atan (u.z, u.x);
+	ctxWarp = FlowWarpAt (lat, lng);
+	ctxMap = MapColour (lat + ctxWarp.y / P.misc.z, lng + ctxWarp.x / (P.misc.z * max (cos (lat), 0.05)), fpM, ctxZone);
+	ctxMoat = Moat (u);
+	// (the bands folded: tongues of the zones' white cloud into the belts,
+	// lanes of the belts into the zones (Deck))
+	vec2 f = P.chromo.w > 0.0 || P.chromo.y > P.chromo.x ? FoldsAt (lat, lng, ctxWarp) : vec2 (0.0);
+	ctxFold = f;
+	ctxChromo = ChromoK (ctxMap) * ChromoVar (f) * ChromoAt (ctxZone);
+	chromoCtx = true;
+}
+
+// Pop-up clouds: small convective domes some 8-25 km across rising 5-12 km
+// above the highest deck's tops (fresh ammonia ice: white), one at most
+// in each cell of a 60 km grid (the cloud layer's frame), each growing and
+// decaying over some hours; dense about the storms, scattered in the
+// belts, rare in the zones (as Juno sees them); density 0..1 at x
+const float POP_CELL = 60e3;
+// the dome a cell of the grid (the cloud layer's frame, m [m]) would
+// have: its centre [m], radius, height over the band's base [m]; within its
+// cell (h: the cell's hash)
+void PopCell (vec2 cell, out vec2 c, out float rd, out float H, out uint h)
+{
+	h = Pcg (uint (int (cell.x) & 0xffff) | (uint (int (cell.y) & 0xffff) << 16u));
+	uint h1 = Pcg (h), h2 = Pcg (h1), h3 = Pcg (h2);
+	// (its life: rising, spreading, fading)
+	float life = sin (PI * fract (P.hazeH.z / 14400.0 + Unit (h3)));
+	rd = mix (8e3, 25e3, Unit (h1)) * (0.6 + 0.4 * life);
+	c = (cell + 0.5) * POP_CELL + (vec2 (Unit (h2), Unit (h2 >> 16)) - 0.5) * (POP_CELL - 2.0 * rd);
+	H = 4e3 + mix (5e3, 12e3, Unit (h1 >> 16)) * life;
+}
+// whether the cell (its dome's centre c, hash h) has it: how likely there
+// (the storms near, the band)
+bool PopHere (vec2 c, uint h)
+{
+	float R = P.misc.z;
+	float clat = c.y / R, clng = c.x / (R * max (cos (clat), 0.05)) + P.mapInfo.x, zone;
+	MapColour (clat, clng, 50e3, zone);
+	float p = mix (0.15, 0.02, zone);
+	vec3 cu = vec3 (cos (clat) * cos (clng), sin (clat), cos (clat) * sin (clng));
+	for (int i = 0; i < int (P.misc.x); i++)
+		p = max (p, 0.5 * P.stormP[i].x * (1.0 - smoothstep (0.8, 2.5, Ang (cu, P.storm[i].xyz) * R / P.storm[i].w)));
+	return Unit (h >> 16) <= p * P.popup.x;
+}
+// (the seam: none within a cell and the domes' reach of it)
+bool PopSeam (float a, float lat) { return abs (a) > PI - (POP_CELL + 40e3) / (P.misc.z * max (cos (lat), 0.05)); }
+
+float PopUp (vec3 x, float r, vec3 u, bool detail)
+{
+	if (r < P.popup.z || r > P.popup.w) return 0.0;
+	float R = P.misc.z;
+	float lat = asin (clamp (u.y, -1.0, 1.0)), lng = atan (u.z, u.x);
+	float a = CloudLng (lng);
+	if (PopSeam (a, lat)) return 0.0;
+	vec2 m = FoldCoord (lat, a, vec2 (0.0));
+	vec2 c;
+	float rd, H;
+	uint h;
+	PopCell (floor (m / POP_CELL), c, rd, H, h);
+	float d = length (m - c);
+	if (d > 1.4 * rd || !PopHere (c, h)) return 0.0;
+	// (a dome rooted in the deck, rounded to its edge, billowing: lumps
+	// some 6 km across, rising with the updraft)
+	float z = r - P.popup.z;
+	float q = clamp (1.0 - d * d / (rd * rd), -1.0, 1.0);
+	float prof = H * sign (q) * sqrt (abs (q)) - z;
+	lodBias = 1.0;
+	float lb = Lod (1.0 / 6e3, SHAPE_N);
+	float n = textureLod (shapeNoise, vec3 (m, r - R) / (6e3 * NOISE_F) + vec3 (0.0, 0.0, -0.02 * P.hazeH.z / 6e3), lb).r - noiseMean;
+	if (detail) n += 0.25 * (textureLod (detailNoise, vec3 (m, r - R) / 2.5e3 * 0.2, Lod (1.0 / 2.5e3, DETAIL_N)).r - 0.5);
+	lodBias = 0.0;
+	return clamp ((prof + 6.0 * n * H) / (0.15 * H), 0.0, 1.0);
+}
+
+// the domes' optical depth towards the sun from x (radius r, direction u):
+// the sun's ray through the cells it crosses below their tops, each dome
+// taken as its ellipsoid (exact, where the light march's steps, long far
+// away, would pass them by: their shadows faint)
+bool popInLight = true; // (Medium: the domes in the light march's densities; off: PopShadow's)
+float PopShadow (vec3 x, float r, vec3 u, vec3 sun)
+{
+	if (P.popup.x <= 0.0 || r > P.popup.w) return 0.0;
+	float su = dot (sun, u);
+	if (su < 0.03) return 0.0;
+	float lat = asin (clamp (u.y, -1.0, 1.0)), lng = atan (u.z, u.x);
+	float a = CloudLng (lng);
+	if (PopSeam (a, lat)) return 0.0;
+	vec2 m = FoldCoord (lat, a, vec2 (0.0));
+	vec3 e = normalize (vec3 (-u.z, 0.0, u.x)), nn = cross (e, u);
+	vec2 sh = vec2 (dot (sun, e), dot (sun, nn));
+	float z = r - P.popup.z;
+	float sMax = (P.popup.w - P.popup.z - z) / su; // (the ray's length below the tops)
+	float tau = 0.0;
+	vec2 last = vec2 (1e9);
+	for (int k = 0; k < 4; k++) {
+		vec2 cell = floor ((m + sh * sMax * float (k) / 3.0) / POP_CELL);
+		if (cell == last) continue;
+		last = cell;
+		vec2 c;
+		float rd, H;
+		uint h;
+		PopCell (cell, c, rd, H, h);
+		// (the ray in the ellipsoid's unit sphere)
+		vec3 O = vec3 ((m - c) / rd, z / H), D = vec3 (sh / rd, su / H);
+		float A = dot (D, D), B = dot (O, D), C = dot (O, O) - 1.0;
+		float disc = B * B - A * C;
+		if (disc <= 0.0) continue;
+		float sq = sqrt (disc);
+		float s1 = (-B - sq) / A, s2 = (-B + sq) / A;
+		if (s2 <= 0.0 || !PopHere (c, h)) continue;
+		tau += (s2 - max (s1, 0.0)) * 8e-4 * 0.8;
+	}
+	return tau;
+}
+
+float Medium (vec3 x, bool detail, out vec3 alb, bool towerDetail)
+{
+	float r = length (x);
+	vec3 u = x / r;
+	float lat = asin (clamp (u.y, -1.0, 1.0)), lng = atan (u.z, u.x);
+	float zone = ctxZone, moat = ctxMoat;
+	vec3 mapc = ctxMap;
+	float ext = 0.0;
+	vec3 sum = vec3 (0.0);
+	int n = int (P.hazeH.y);
+	vec2 sw1 = vec2 (0.0), sw2 = vec2 (0.0);
+	swStretch = 1.0;
+	if (nMoat > 0) {
+		float t = P.hazeH.z;
+		sw1 = Swirl (u, fract (t / FLOW_PERIOD) * FLOW_PERIOD), sw2 = Swirl (u, fract (t / FLOW_PERIOD + 0.5) * FLOW_PERIOD);
+	}
+	float thin = 0.0;
+	vec3 thinA = vec3 (0.0);
+	for (int i = 0; i < n; i++) {
+		// (thin layers, hazes, uniform: as the clear-air path takes them)
+		if (P.layer[i].z < 2e-5) {
+			if (r > P.layer[i].x && r < P.layer[i].y) {
+				float e = P.layer[i].z * 0.5 * P.albedo[i].w;
+				thin += e, thinA += e * P.albedo[i].rgb;
+			}
+			continue;
+		}
+		float d = Deck (i, x, r, u, lat, lng, zone, moat, sw1, sw2, detail, false);
+		// (the decks' own noise: the planet frame's seam)
+		float ts = SeamW (lng);
+		if (ts > 0.0) {
+			float h1 = deckHill, c1 = deckChrom;
+			vec2 f1 = deckFold;
+			d = mix (d, Deck (i, x, r, u, lat, OtherLng (lng), zone, moat, sw1, sw2, detail, false), ts);
+			deckHill = mix (h1, deckHill, ts), deckChrom = mix (c1, deckChrom, ts), deckFold = mix (f1, deckFold, ts);
+		}
+		if (d <= 0.0) continue;
+		float e = P.layer[i].z * d;
+		// (the upper decks take the planet map's colour: chromophores, the
+		// albedo for which a thick cloud reflects it; the map looked up
+		// where the large folds and the deck's own marbling take it, its
+		// colours drawn into the cloud's filaments)
+		vec3 a = P.albedo[i].rgb;
+		// (the chromophores: the hills' fresh ice whiter, the valleys'
+		// older cloud more coloured, as Juno sees the cloud tops)
+		// (the amount scales the absorption the map's colour implies,
+		// about it: on average the map's)
+		if (i < n - 1 && viewAlb) {
+			float R = P.misc.z, z;
+			vec2 off = ctxWarp + deckFold;
+			vec3 mc = MapColour (lat + off.y / R, lng + off.x / (R * max (cos (lat), 0.05)), fpM, z);
+			float ch = P.misc2.y * mix (1.35, 0.65, deckHill) * clamp (1.0 + 4.0 * (deckChrom - 0.5), 0.4, 1.6);
+			a = min (a, clamp (1.0 - (1.0 - MapAlbedo (mc, i)) * ch, 0.0, 1.0));
+		}
+		ext += e, sum += e * clamp (a, 0.0, 1.0);
+	}
+	float pu = P.popup.x > 0.0 && popInLight ? PopUp (x, r, u, detail) : 0.0;
+	if (pu > 0.0) {
+		float e = 8e-4 * pu;
+		ext += e, sum += e * vec3 (0.9999, 0.9998, 0.9995);
+	}
+	float tw = towerDetail || lightTowers ? Towers (x, r, u, towerDetail) : 0.0;
+	if (tw > 0.0) {
+		float e = 8e-4 * tw;
+		ext += e, sum += e * vec3 (0.9995, 0.999, 0.997); // (water and ammonia ice)
+	}
+	float hz = P.haze.w * exp (-(r - P.misc.z) / P.hazeH.x);
+	mHazeE = hz + thin, mHaze = hz * P.haze.rgb + thinA;
+	ext += mHazeE, sum += mHaze;
+	alb = ext > 0.0 ? sum / ext : vec3 (0.0);
+	return ext;
+}
+
+// light of the lightning flashes at p (in the cloud: diffused over about
+// the diffusion length about each flash)
+vec3 FlashLight (vec3 p)
+{
+	vec3 l = vec3 (0.0);
+	float ld = P.flashInfo.y;
+	for (int i = 0; i < int (P.flashInfo.x); i++) {
+		float d = length (p - P.flash[i].xyz);
+		l += P.flash[i].w * exp (-d / (4.0 * ld)) / (d * d + ld * ld);
+	}
+	return l * vec3 (0.80, 0.86, 1.0) * 1.2e10; // (bluish white; scale: a flash outshines the dim depths)
+}
+
+// the gas's pressure at radius r [bar], and its gradient's scale (1/scale
+// height [1/m])
+float Bar (float r, out float invH)
+{
+	float x = clamp ((r - P.presInfo.x) / P.presInfo.y, 0.0, 15.0);
+	int i = min (int (x), 14);
+	float a = P.pres[i >> 2][i & 3], b = P.pres[(i + 1) >> 2][(i + 1) & 3];
+	// (the gradient at the nodes, interpolated: no steps between them)
+	int i0 = max (i - 1, 0), i2 = min (i + 2, 15);
+	float ga = (P.pres[i0 >> 2][i0 & 3] - b) / float (i + 1 - i0), gb = (a - P.pres[i2 >> 2][i2 & 3]) / float (i2 - i);
+	invH = mix (ga, gb, x - float (i)) * 0.693147 / P.presInfo.y;
+	return exp2 (mix (a, b, x - float (i)));
+}
+
+// the gas's absorption per bar at pressure pb [bar] (rgb)
+vec3 GasRate (float pb) { return P.gasK.rgb + (pb > P.gasD.w ? P.gasD.rgb : vec3 (0.0)); }
+
+// the sunlight's share reaching radius r along a direction with sine of
+// elevation mu through the decks (mean densities), the haze and the gas
+// above (ColumnAt: their optical depths over r): the direct beam, and the
+// diffuse light (the clouds and gas as an absorbing, scattering slab:
+// diffusion; similarity scaling)
+struct Column { vec3 te, ta, ts; }; // extinction, absorption, scattering (similarity-scaled)
+Column ColumnAt (float r)
+{
+	float ib, pb = Bar (r, ib);
+	vec3 ta = P.gasK.rgb * pb + P.gasD.rgb * max (pb - P.gasD.w, 0.0) + ctxChromo * ChromoOver (r), ts = P.rayK.rgb * pb; // absorption, scattering (similarity-scaled)
+	vec3 te = ta + ts;                                 // extinction of the beam
+	int n = int (P.hazeH.y);
+	for (int i = 0; i < n; i++) {
+		float over = clamp (P.layer[i].y - max (r, P.layer[i].x), 0.0, P.layer[i].y - P.layer[i].x);
+		float tau = P.layer[i].z * 0.35 * P.albedo[i].w * over;
+		vec3 w = P.albedo[i].rgb;
+		te += tau, ta += tau * (1.0 - w), ts += tau * w * (1.0 - GC);
+	}
+	float th = P.haze.w * P.hazeH.x * exp (-(r - P.misc.z) / P.hazeH.x);
+	te += th, ta += th * (1.0 - P.haze.rgb), ts += th * P.haze.rgb * 0.4;
+	return Column (te, ta, ts);
+}
+void ColumnLight (Column c, float mu, out vec3 dir, out vec3 dif)
+{
+	float m = max (mu, 0.08);
+	dir = exp (-c.te / m);
+	vec3 tot = exp (-sqrt (3.0 * c.ta * (c.ta + c.ts))) / (1.0 + 0.75 * c.ts / m);
+	dif = max (tot - dir, vec3 (0.0));
+}
+
+// multiply scattered light's colour: a thick cloud's reflectance for
+// particles of single-scattering albedo w
+vec3 MultiAlbedo (vec3 w)
+{
+	vec3 s = sqrt ((1.0 - w) / max (1.0 - GC * w, vec3 (1e-4)));
+	return (1.0 - s) / (1.0 + s);
+}
+
+float HG (float c, float g)
+{
+	float g2 = g * g;
+	return (1.0 - g2) / (4.0 * PI * pow (max (1.0 + g2 - 2.0 * g * c, 1e-4), 1.5));
+}
+
+int cur, prv;
+
+// Lightning channels the pixel's ray passes: where along it (the closest
+// approach to a segment), and their light there (a line glowing over its
+// width, at least the pixel's footprint: thin channels drawn without
+// aliasing; added in the march, behind the cloud in front of it)
+const int MAX_HITS = 8;
+float hitT[MAX_HITS];
+vec3 hitL[MAX_HITS];
+int nHit = 0;
+void BoltHits (vec3 o, vec3 d, float t0, float t1, float pixAng)
+{
+	for (int i = 1; i < int (P.boltInfo.x); i++) {
+		float br = P.bolt[i].w;
+		if (br <= 0.0) continue; // (a channel's first vertex: no segment to it)
+		vec3 a = P.bolt[i - 1].xyz, u = P.bolt[i].xyz - a, w0 = o - a;
+		float B = dot (d, u), C = dot (u, u), D = dot (d, w0), E = dot (u, w0);
+		float s = clamp ((E - B * D) / max (C - B * B, 1e-6 * C), 0.0, 1.0);
+		float t = s * B - D;
+		if (t < t0 || t > t1) continue;
+		float dist = length (o + d * t - (a + s * u));
+		float wd = max (30.0, 0.6 * t * pixAng);
+		if (dist > 3.0 * wd) continue;
+		vec3 l = vec3 (0.85, 0.9, 1.0) * 120.0 * br * min (1.0, 100.0 / wd) * exp (-dist * dist / (wd * wd));
+		if (nHit < MAX_HITS) { hitT[nHit] = t; hitL[nHit] = l; nHit++; }
+		else for (int k = 0; k < MAX_HITS; k++) if (dot (l, l) > dot (hitL[k], hitL[k])) { hitT[k] = t; hitL[k] = l; break; }
+	}
+}
+
+void Store (ivec2 px, vec4 c, float depth)
+{
+	imageStore (outClouds, px, c);
+	imageStore (histOut[cur], px, c);
+	imageStore (depthOut[cur], px, vec4 (depth));
+}
+
+// the last frame's light and transmittance where the point x (planet
+// frame's axes, relative to the camera now) was seen, and whether it is
+// the same cloud (its distance then)
+bool History (vec3 x, float dist, out vec4 h)
+{
+	h = vec4 (0.0);
+	if (P.prevCam.w < 0.5) return false;
+	mat3 R = mat3 (P.prevRot[0].xyz, P.prevRot[1].xyz, P.prevRot[2].xyz);
+	x += P.prevCam.xyz; // (relative to the last frame's camera)
+	vec3 v = transpose (R) * x;
+	if (v.z <= 0.0) return false;
+	vec2 uv = vec2 (v.x / v.z * pc.proj.x, -v.y / v.z * pc.proj.y) * 0.5 + 0.5;
+	if (any (lessThan (uv, vec2 (0.0))) || any (greaterThan (uv, vec2 (1.0)))) return false;
+	h = textureLod (histIn[prv], uv, 0.0);
+	float dp = textureLod (depthIn[prv], uv, 0.0).r;
+	float dn = dist > 0.0 ? length (x) : 0.0;
+	if (dn == 0.0 || dp == 0.0) return (dn == 0.0) == (dp == 0.0);
+	return abs (dp - dn) < 0.15 * dn + 2e3;
+}
+
+// the march for pixel px: its light and transmittance (res), the clouds'
+// distance (0: none), where they were seen (planet frame's axes, relative
+// to the camera: the history's point), and whether res is final (taken from the history, or empty: false)
+bool March (ivec2 px, out vec4 res, out float dist, out vec3 hx)
+{
+	vec2 size = pc.proj.zw;
+	res = vec4 (0.0, 0.0, 0.0, 1.0), dist = 0.0, hx = vec3 (0.0);
+	// (the ray through a different place within the pixel each frame (R2
+	// sequence): the history averages the pixel's area, the clouds' finest
+	// detail not aliased into grain)
+	vec2 sub = fract (vec2 (0.7548777, 0.5698403) * pc.ambient.w + 0.5);
+	vec2 ndc = (vec2 (px) + sub) / size * 2.0 - 1.0;
+	vec3 dv = normalize (vec3 (ndc.x / pc.proj.x, -ndc.y / pc.proj.y, 1.0));
+	vec3 d = normalize (mat3 (atm.viewToPlanet) * dv);
+	vec3 o = atm.camPos.xyz;
+	// (the history looked up where the pixel's centre saw the clouds: at
+	// the jittered ray's point it would be resampled off the texels' centres
+	// each frame, blurred)
+	vec2 ndcC = (vec2 (px) + 0.5) / size * 2.0 - 1.0;
+	vec3 dc = normalize (mat3 (atm.viewToPlanet) * normalize (vec3 (ndcC.x / pc.proj.x, -ndcC.y / pc.proj.y, 1.0)));
+	// every other 8x8 tile (alternating each frame: whole workgroups, so
+	// that the work is saved) takes the last frame's result where it is
+	// valid: half the pixels marched per frame
+	if (P.prevCam.w > 1.5 && ((gl_WorkGroupID.x + gl_WorkGroupID.y + uint (cur)) & 1u) == 1u) {
+		float dl = texelFetch (depthIn[prv], px, 0).r;
+		vec3 x = dc * (dl > 0.0 ? dl : 1e7); // (relative to the camera)
+		vec4 h;
+		if (History (x, dl, h)) { res = h, dist = dl > 0.0 ? length (x) : 0.0; return false; }
+	}
+
+	// the segment within the decks' shell (above the floor), up to the
+	// scene and the march range
+	float topR = P.layer[0].y + 5e3;
+	for (int i = 1; i < int (P.hazeH.y); i++) topR = max (topR, P.layer[i].y + 5e3);
+	topR = max (topR, P.misc.w + 8e3);
+	vec2 tt = RaySphere (o, d, topR);
+	if (tt.x > tt.y || tt.y <= 0.0) return false;
+	float t0 = max (tt.x, 0.0), t1 = tt.y;
+	vec2 tf = RaySphere (o, d, P.misc2.z);
+	bool toFloor = tf.x < tf.y && tf.x > 0.0;
+	if (toFloor) t1 = min (t1, tf.x);
+	// (not the planet's own surface: its map, about the 1-bar level, drawn
+	// from afar; the decks within the march's range are drawn instead,
+	// those below it too)
+	float z = 1e30;
+	for (int k = 0; k < 4; k++) {
+		vec4 pk = texelFetch (prepass, px * 2 + ivec2 (k & 1, k >> 1), 0);
+		if (pk.w <= 0.0) continue;
+		vec3 xs = o + d * (pk.w / dv.z);
+		float rs = length (xs);
+		if (abs (rs - P.misc.z) < 30e3 && dot (mat3 (atm.viewToPlanet) * pk.xyz, xs / rs) > 0.95) continue;
+		z = min (z, pk.w);
+	}
+	bool scene = z < 1e30 && z / dv.z < t1;
+	if (scene) t1 = z / dv.z;
+	bool beyond = t1 > t0 + P.hazeH.w;
+	t1 = min (t1, t0 + P.hazeH.w);
+	if (t1 <= t0) return false;
+
+	// the towers and storms the ray passes near (towers: within their
+	// reach, and the shadows they cast along it)
+	{
+		float R = P.misc.z, baseR = P.layer[int (P.hazeH.y) - 1].x;
+		for (int i = 0; i < int (P.misc2.w) && nTower < MAX_CAND; i++) {
+			float top = P.towerP[i].x;
+			vec3 mid = P.tower[i].xyz * (0.5 * (baseR + top));
+			float tq = clamp (dot (mid - o, d), t0, t1);
+			float reach = 5.0 * P.tower[i].w + 0.35 * (top - baseR) + 0.5 * (top - baseR) + 120e3;
+			if (length (o + d * tq - mid) < reach) towerList[nTower++] = i;
+		}
+		for (int i = 0; i < int (P.misc.x) && nMoat < 4; i++) {
+			vec3 cc = P.storm[i].xyz * R;
+			float tq = clamp (dot (cc - o, d), t0, t1);
+			if (length (o + d * tq - cc) < 1.4 * P.storm[i].w + 150e3) moatList[nMoat++] = i;
+		}
+	}
+	float pixAng = 2.0 / (pc.proj.x * pc.proj.z); // (a pixel's angle)
+	if (P.boltInfo.x > 0.0) BoltHits (o, d, t0, t1, pixAng);
+	// (the samples' place within the steps: white noise over the pixels,
+	// turned by the golden ratio each frame; interleaved gradient noise
+	// left the steps' slices as diagonal streaks)
+	float jitter = fract (Unit (Pcg (uint (px.x) + 4099u * uint (px.y))) + 0.618034 * pc.ambient.w);
+	// steps of about a fiftieth of the distance within the decks and near
+	// the towers (their billows resolved, not smeared along the rays into
+	// streaks); through the clear air long ones, to the next deck's
+	// boundary; at most MAXIT (the steps lengthened to reach the range)
+	const int MAXIT = 128;
+	float ob = dot (o, d), oc = dot (o, o);
+	vec3 sun = atm.sunDir.xyz;
+	float mu = dot (d, sun);
+	vec3 L = vec3 (0.0);
+	vec3 T = vec3 (1.0); // (transmittance by colour: the gas's)
+	float tWeighted = 0.0, wSum = 0.0;
+	float baseLow = P.layer[int (P.hazeH.y) - 1].x;
+	float tc = t0;
+	// (the steps' grid itself shifted by the jitter, each frame anew, where
+	// it starts: at the shell, after a jump to a deck's boundary; fixed
+	// there, the first dense step's sample lay at the same depth below a
+	// surface every frame: light bands along the pop-up domes, terraces)
+	bool phase = true;
+	vec3 mapL = vec3 (0.0);
+	float mapW = 0.0;
+	for (int it = 0; it < MAXIT && tc < t1 && T.g > 0.005; it++) {
+		float ta = tc;
+		float rc = sqrt (max (oc + ta * (2.0 * ob + ta), 0.0));
+		// (longer as the light fades: behind a veil the detail matters less)
+		float fine = clamp (0.02 * ta, 250.0, 8e3) * (1.0 + 2.0 * (1.0 - T.g));
+		bool thick = false;
+		float thickCap = 1e30; // (steps through a deck: at most a sixth of its depth vertically)
+		float muv = abs (ob + ta) / max (rc, 1.0); // (the ray's sine of elevation there)
+		for (int l = 0; l < int (P.hazeH.y); l++)
+			if (P.layer[l].z >= 2e-5 && rc > P.layer[l].x && rc < P.layer[l].y) {
+				thick = true;
+				thickCap = min (thickCap, (P.layer[l].y - P.layer[l].x) / (6.0 * max (muv, 0.05)));
+			}
+		// (the pop-up clouds' band: fine steps)
+		if (P.popup.x > 0.0 && rc > P.popup.z && rc < P.popup.w) {
+			thick = true;
+			thickCap = min (thickCap, (P.popup.w - P.popup.z) / (5.0 * max (muv, 0.05)));
+		}
+		fine = min (fine, max (thickCap, 250.0));
+		// (the chromophores: a thin coat over the cloud tops, a grazing ray
+		// through them no longer than one at some 20 degrees elevation)
+		float chromoSlant = clamp (muv / 0.35, 0.2, 1.0);
+		float dt = fine;
+		bool jumped = false; // (this step a jump through clear air)
+		if (!thick) {
+			// (to the next boundary of a deck: the spheres' crossings ahead)
+			float tn = max (0.08 * ta, 3e3);
+			for (int l = 0; l <= int (P.hazeH.y); l++) {
+				if (l < int (P.hazeH.y) && P.layer[l].z < 2e-5) continue;
+				for (int e = 0; e < 2; e++) {
+					// (and the chromophores' layer, the pop-up clouds' band)
+					float Rb = l == int (P.hazeH.y) ? (e == 0 ? P.chromo.x : P.chromo.y) : e == 0 ? P.layer[l].x : P.layer[l].y;
+					if (l == int (P.hazeH.y) && P.popup.x > 0.0) {
+						float Rp = e == 0 ? P.popup.z : P.popup.w;
+						float dp = ob * ob - oc + Rp * Rp;
+						if (dp > 0.0) {
+							float x1 = -ob - sqrt (dp), x2 = -ob + sqrt (dp);
+							float xp = x1 > ta + 1.0 ? x1 : x2;
+							if (xp > ta + 1.0) tn = min (tn, xp - ta + 50.0);
+						}
+					}
+					float disc = ob * ob - oc + Rb * Rb;
+					if (disc <= 0.0) continue;
+					float sq = sqrt (disc);
+					float x1 = -ob - sq, x2 = -ob + sq;
+					float x = x1 > ta + 1.0 ? x1 : x2;
+					if (x > ta + 1.0) tn = min (tn, x - ta + 50.0);
+				}
+			}
+			dt = max (tn, fine);
+			if (tn > fine) phase = jumped = true;
+		}
+		dt = min (max (dt, (t1 - ta) / float (MAXIT - it)), t1 - ta);
+		// (near a tower: fine steps)
+		bool nearT = false;
+		{
+			vec3 pm = o + d * (ta + 0.5 * dt);
+			float rm = length (pm);
+			if (rm > baseLow && rm < P.misc.w + 10e3)
+				for (int k = 0; k < nTower && !nearT; k++)
+					nearT = NearTower (towerList[k], pm / rm, rm, 0.5 * dt);
+			if (nearT && dt > fine) dt = max (fine, (t1 - ta) / float (MAXIT - it));
+		}
+		if (phase && !jumped) { dt = min (dt * (0.5 + jitter), t1 - ta); phase = false; }
+		float tb = ta + dt;
+		tc = tb;
+		{
+		// (the lightning channels within the step, behind the cloud before it)
+		for (int k = 0; k < nHit; k++)
+			if ((hitT[k] >= ta || it == 0) && hitT[k] < tb) L += T * hitL[k];
+		// (the sample: anywhere within the step, a different place each
+		// frame; the history averages them)
+		vec3 p = o + d * (ta + jitter * dt);
+		float r = length (p);
+		// (the footprint: a grazing ray's pixel drawn out along the decks'
+		// level surfaces by 1/sin of its elevation; its geometric mean with
+		// the across: their finest noise filtered, not thresholded into crumbs)
+		fpM = (ta + jitter * dt) * pixAng * pow (max (muv, 0.06), -0.75);
+		vec3 alb;
+		vec3 up = p / r;
+		float muS = dot (up, sun);
+		// (clear air between the decks, away from storms: the haze only,
+		// lit through the column above instead of a march towards the sun)
+		// (thin layers, hazes, are taken as uniform: the clear-air path)
+		bool inDome = P.popup.x > 0.0 && r > P.popup.z && r < P.popup.w && PopUp (p, r, up, false) > 0.0;
+		bool inDeck = nearT || inDome;
+		float thin = 0.0;
+		vec3 thinAlb = vec3 (0.0);
+		for (int l = 0; l < int (P.hazeH.y) && !inDeck; l++)
+			if (r > P.layer[l].x && r < P.layer[l].y) {
+				if (P.layer[l].z >= 2e-5) inDeck = true;
+				else thin += P.layer[l].z * 0.5 * P.albedo[l].w, thinAlb += P.layer[l].z * 0.5 * P.albedo[l].w * P.albedo[l].rgb;
+			}
+		if (!inDeck) {
+			// (the haze, and the gas: its Rayleigh scattering, the fog of the
+			// depths, and its absorption; by colour)
+			float hg = P.haze.w * exp (-(r - P.misc.z) / P.hazeH.x);
+			float ib, pb = Bar (r, ib);
+			vec3 ray = P.rayK.rgb * pb * ib;
+			// (below the chromophores' top: their absorption, over the
+			// sample (the map where the flow folds it) and above it)
+			// (below it, the last sample's: they change slowly)
+			if (r < P.chromo.y && (r > P.chromo.x || !chromoCtx)) {
+				chromoCtx = true;
+				float lat = asin (clamp (up.y, -1.0, 1.0)), lng = atan (up.z, up.x), zz;
+				bool inL = r > P.chromo.x;
+				vec2 w = inL ? FlowWarpAt (lat, lng) : vec2 (0.0);
+				ctxChromo = ChromoK (MapColour (lat + w.y / P.misc.z, lng + w.x / (P.misc.z * max (cos (lat), 0.05)), max (fpM, 20e3), zz));
+				if (inL) {
+					ctxFold = FoldsAt (lat, lng, w);
+					ctxChromo *= ChromoVar (ctxFold) * ChromoAt (zz);
+				}
+			}
+			vec3 hz = hg + thin + ray + GasRate (pb) * pb * ib + (r > P.chromo.x && r < P.chromo.y ? ctxChromo * chromoSlant : vec3 (0.0));
+			vec3 hzAlb = (hg * P.haze.rgb + thinAlb + ray) / max (hz, vec3 (1e-12));
+			vec3 sunAtm = muS > -0.15 ? AtmSunTransmittance (p, max (r, atm.radii.x + 1.0), muS) * atm.radii.w * atm.sunTint.rgb : vec3 (0.0);
+			vec3 dir, dif, sdir, sdif;
+			Column col = ColumnAt (r);
+			ColumnLight (col, max (muS, 0.0), dir, dif);
+			ColumnLight (col, 0.5, sdir, sdif);
+			vec3 S = hz * hzAlb * (sunAtm * (mix (HG (mu, 0.6), 1.0 / (4.0 * PI), 0.5) * dir + max (muS, 0.0) * dif / PI)
+				+ pc.ambient.rgb * (sdir + sdif) + 0.15 * FlashLight (p)); // (the flashes: diffused in the clouds, hardly in clear air)
+			vec3 Tstep = exp (-hz * dt);
+			L += T * (S - S * Tstep) / max (hz, vec3 (1e-12));
+			T *= Tstep;
+			continue;
+		}
+		SetContext (p);
+		viewAlb = true;
+		float ext = Medium (p, ta < 200e3, alb, nearT); // (the towers: only where the step passes near one)
+		viewAlb = false;
+		float crease = nearT ? towerCrease : 0.0;
+		if (ext <= 1e-9) continue;
+		// (the clouds, apart from the haze and the gas: those lit as in
+		// clear air, so that the paths agree where they meet)
+		float hzE = mHazeE;
+		vec3 hzS = mHaze;
+		float cE = max (ext - hzE, 0.0);
+		vec3 cAlb = cE > 1e-9 ? clamp ((ext * alb - hzS) / cE, 0.0, 1.0) : vec3 (1.0);
+		// sunlight reaching p: a march towards the sun through the decks,
+		// the column above beyond it; the gas above the decks (tables)
+		float od = 0.0, ds = 2500.0, s = 0.0;
+		vec3 q = p;
+		coarseLight = ta > 250e3;
+		lightTowers = false;
+		for (int k = 0; k < nTower && !lightTowers; k++) lightTowers = NearTower (towerList[k], up, r, 100e3);
+		// (the pop-up domes: their shadows exact, not marched; within one,
+		// its soft edge marched)
+		popInLight = inDome;
+		for (int k = 0; k < (coarseLight ? 3 : 5); k++) {
+			s += ds;
+			q = p + sun * (s - 0.5 * ds);
+			vec3 al;
+			od += Medium (q, false, al, false) * ds;
+			ds *= coarseLight ? 3.0 : 2.0;
+		}
+		if (!inDome) od += PopShadow (p, r, up, sun);
+		// (a tower's creases between its bulges: shaded by them, which the
+		// march's steps are too long to see)
+		od += 12.0 * crease;
+		popInLight = true;
+		coarseLight = false, lightTowers = false;
+		vec3 qe = p + sun * s;
+		float re = length (qe);
+		vec3 dirE, difE, dirP, difP, sdir, sdif;
+		ColumnLight (ColumnAt (re), max (dot (qe / re, sun), 0.0), dirE, difE);
+		Column col = ColumnAt (r);
+		ColumnLight (col, max (muS, 0.0), dirP, difP);
+		ColumnLight (col, 0.5, sdir, sdif);
+		vec3 sunAtm = muS > -0.15 ? AtmSunTransmittance (p, max (r, atm.radii.x + 1.0), muS) * atm.radii.w * atm.sunTint.rgb : vec3 (0.0);
+		// light scattered in: the sun's beam (phase, octaves of multiple
+		// scattering in the cloud about p, coloured by the particles'
+		// albedo), the diffuse light from the column beyond the march
+		// (through the cloud about p); skylight
+		// (a thick cloud's colour is its multiple scattering's: each
+		// octave takes the cloud's reflectance, the higher ones deeper)
+		vec3 ms = MultiAlbedo (cAlb);
+		vec3 Ssun = vec3 (0.0), oc = ms / max (cAlb, vec3 (0.01));
+		float aa = 1.0, bb = 1.0, cc = 1.0;
+		for (int o2 = 0; o2 < 3; o2++) {
+			float ph = mix (HG (mu, 0.75 * cc), HG (mu, -0.2 * cc), 0.3);
+			Ssun += aa * oc * ph * exp (-bb * od);
+			aa *= 0.4, bb *= 0.5, cc *= 0.5, oc *= sqrt (ms);
+		}
+		Ssun = sunAtm * (Ssun * dirE + max (muS, 0.0) * difE * ms * exp (-0.25 * od) / PI);
+		vec3 sky = pc.ambient.rgb * (sdir + sdif);
+		vec3 fl = FlashLight (p);
+		// (above the cloud tops, near a tower: the decks' white floor below
+		// lights the undersides (anvils, the columns' lower flanks): the
+		// sunlit floor's radiance (its albedo: zones white, belts darker)
+		// from the lower hemisphere, through the cloud below the sample)
+		vec3 bounce = vec3 (0.0);
+		if (nearT && r > deckTopR && muS > 0.0) {
+			// (above the tops only the towers below: their density alone)
+			vec3 pd = p - up * 1500.0;
+			float rd = length (pd);
+			float odn = 8e-4 * Towers (pd, rd, pd / rd, false) * 3000.0;
+			bounce = mix (0.45, 0.85, ctxZone) * sunAtm * muS * dirP / (2.0 * PI) * ms * exp (-0.5 * odn);
+		}
+		vec3 S = cE * cAlb * (Ssun + bounce + sky * (0.3 + 0.7 * clamp (muS + 0.2, 0.0, 1.0)) + fl);
+		// the haze and the gas (Rayleigh scattering, absorption)
+		float ib, pb = Bar (r, ib);
+		vec3 ray = P.rayK.rgb * pb * ib;
+		vec3 extV = cE + hzE + ray + GasRate (pb) * pb * ib + (r > P.chromo.x && r < P.chromo.y ? ctxChromo * chromoSlant : vec3 (0.0));
+		S += (hzS + ray) * (sunAtm * (mix (HG (mu, 0.6), 1.0 / (4.0 * PI), 0.5) * dirP + max (muS, 0.0) * difP / PI) + sky + 0.15 * fl);
+		vec3 Tstep = exp (-extV * dt);
+		L += T * (S - S * Tstep) / max (extV, vec3 (1e-12));
+		float w = T.g * (1.0 - Tstep.g);
+		// (the first cloud: the planet map there, lit as the map seen from
+		// afar)
+		if (mapW == 0.0 && w > 0.0) mapL = MAP_LOOK * ctxMap * sunAtm * max (muS, 0.0) / PI, mapW = 1.0;
+		tWeighted += w * (ta + jitter * dt);
+		wSum += w;
+		T *= Tstep;
+		}
+	}
+	// (beyond the march range downwards, or at the floor: the dark depths)
+	if ((toFloor || beyond) && !scene && dot (d, o) < 0.0) T *= toFloor ? 0.0 : 0.3;
+	if (wSum <= 0.0 && T.g > 0.999 && nHit == 0) return false;
+
+	// (from high above, the decks take the map's look, as the planet's
+	// cloud layer shows it: the hand-over seamless; less so as they come
+	// near, their own below some 2000 km)
+	if (mapW > 0.0) L = mix (L, mapL * (1.0 - T), P.mapInfo.z);
+	// the gas above the decks between the camera and them (the camera high above)
+	if (t0 > 0.0) {
+		vec3 Tair;
+		vec3 Lair = AtmTonemap (Inscatter (d, t0, Tair));
+		L = L * Tair + (1.0 - T) * Lair;
+	}
+	// blended with the history of the same cloud (the noise of the march
+	// and its jitter averaged over frames)
+	dist = wSum > 0.0 ? tWeighted / wSum : 0.0;
+	// (fading out towards their reach: the planet's cloud layer behind)
+	L *= P.mapInfo.y, T = mix (vec3 (1.0), T, P.mapInfo.y);
+	res = vec4 (L, dot (T, vec3 (0.2126, 0.7152, 0.0722)));
+	hx = dc * (dist > 0.0 ? dist : 1e7); // (relative to the camera: History)
+	return true;
+}
+
+// the workgroup's marched pixels: the neighbourhood of each
+shared vec4 nbC[8][8];
+shared float nbD[8][8];
+
+void main ()
+{
+	ivec2 px = ivec2 (gl_GlobalInvocationID.xy), lp = ivec2 (gl_LocalInvocationID.xy);
+	bool inside = px.x < int (pc.proj.z) && px.y < int (pc.proj.w);
+	P = gg[int (pc.slot.x)];
+	noiseMean = textureLod (shapeNoise, vec3 (0.5), log2 (SHAPE_N)).r;
+	detailMean = textureLod (detailNoise, vec3 (0.5), log2 (DETAIL_N)).r;
+	for (int i = 0; i < int (P.hazeH.y); i++)
+		if (P.layer[i].z >= 2e-5) deckTopR = max (deckTopR, P.layer[i].y - 0.25 * (P.layer[i].y - P.layer[i].x));
+	cur = int (pc.slot.y), prv = 1 - cur;
+	vec4 res = vec4 (0.0, 0.0, 0.0, 1.0);
+	float dist = 0.0;
+	vec3 hx;
+	bool marched = inside && March (px, res, dist, hx);
+	nbC[lp.y][lp.x] = res, nbD[lp.y][lp.x] = dist;
+	barrier ();
+	if (!inside) return;
+	if (!marched) { Store (px, res, dist); return; }
+	// the history clipped to the spread of the 3x3 neighbourhood of the
+	// same cloud (by distance): moving fast, the clouds seen there before
+	// smeared over the ones there now otherwise
+	vec4 f = vec4 (0.0), m2 = vec4 (0.0), fa = vec4 (0.0);
+	float ws = 0.0, wa = 0.0;
+	for (int dy = -1; dy <= 1; dy++)
+		for (int dx = -1; dx <= 1; dx++) {
+			ivec2 q = lp + ivec2 (dx, dy);
+			if (any (lessThan (q, ivec2 (0))) || any (greaterThan (q, ivec2 (7)))) continue;
+			float dq = nbD[q.y][q.x];
+			float w = (dx == 0 ? 2.0 : 1.0) * (dy == 0 ? 2.0 : 1.0);
+			vec4 c = nbC[q.y][q.x];
+			fa += w * c, wa += w;
+			if ((dq == 0.0) != (dist == 0.0) || abs (dq - dist) > 0.1 * dist + 1e3) continue;
+			f += w * c, m2 += w * c * c, ws += w;
+		}
+	f /= ws;
+	vec4 sd = sqrt (max (m2 / ws - f * f, vec4 (0.0)));
+	// (the camera moving, the history short: the sample the neighbourhood's
+	// average, its noise less; still, its own, sharp)
+	if (P.prevCam.w < 1.5) res = f;
+	vec4 h;
+	if (History (hx, dist, h)) {
+		h = clamp (h, f - 1.25 * sd, f + 1.25 * sd);
+		res = mix (h, res, P.flashInfo.x > 0.0 ? 0.7 : 0.1); // (flashes: little lag)
+	}
+	// (none: newly uncovered, or a cloud's edge, there one frame and not the
+	// next (the jitter): the whole neighbourhood's average, soft, not a
+	// single sample's speckle)
+	else res = fa / wa;
+	Store (px, res, dist);
+}

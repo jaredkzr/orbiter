@@ -17,6 +17,7 @@
 #define __RIGIDBODY_H
 
 #include "Body.h"
+#include <vector>
 
 class RigidBody;
 
@@ -76,6 +77,8 @@ public:
 	// reset reference object for element calculation to "body"
 
 	const Elements *Els() const;
+	/// the state relative to the reference body has an orbital plane (not radial, not at rest)
+	bool ConicDefined () const;
 	// Returns pointer to orbital elements (after updating them, if
 	// necessary), or NULL if not supported
 
@@ -107,6 +110,55 @@ public:
 	// Note: state_rel.vel is not used by this method
 
 	virtual bool ValidateStateUpdate (StateVectors *s) { return true; }
+
+	virtual void ResolveContacts (double h) {}
+	virtual void HydroStep (double h) {}
+	// Called after a step's propagation, before SurfaceImpact and the
+	// contacts: the water's forces (VesselWater.cpp), the step re-integrated
+	// in the water
+	virtual bool SurfaceImpact () { return false; }
+	// Called after a step's propagation, before the contacts: true if the step
+	// hit the ground and the body has handled it (the contacts are skipped)
+	// Called after the state was propagated over a step h without contact
+	// forces: resolves contacts by modifying the new state (s1)
+
+	// Relativistic flight (RelFlight.cpp): special relativity and first
+	// post-Newtonian gravity of all the celestial bodies, impacts found
+	// along the path, the clock carried along
+	virtual bool Relativistic () const { return false; }
+	// whether the body moves relativistically (driven by the ideal drive,
+	// or faster than any natural orbit)
+	virtual Vector ProperAccel (const StateVectors &s, double t) const { return Vector(); }
+	// acceleration felt on board in state s at simulation time t
+	// (non-gravitational; global frame)
+	virtual double DriveCutoff () const { return 0.0; }
+	// simulation time at which a drive stops within the step (0: none)
+	virtual bool RelImpact (const CelestialBody *body, const Vector &rpos, const Vector &rvel) { return false; }
+	// a relativistic step hits the surface of body (position and velocity
+	// relative to it at the impact): true if handled (the step ends there,
+	// the body has set its own state)
+	virtual void RelDiverged () {}
+	// a relativistic step could not be integrated (dropped): stop what drives the body
+	virtual void RelSwallowed (const CelestialBody *hole) {}
+	// the body reached a black hole's inner horizon (lost: its state held from then on)
+	bool InStrongField () const { return StrongFieldHole () != nullptr; }
+	const class BlackHole *StrongFieldHole () const;
+	// within a black hole's strong field (Kerr flight): the hole
+	virtual void RelHorizon (const CelestialBody *hole) {}
+	// the body crossed a black hole's event horizon
+	inline bool InsideHorizon () const { return insideHorizon; }
+	inline bool Swallowed () const { return swallowed; }
+	struct RelSource; // a celestial body over a relativistic step (RelFlight.cpp)
+	inline double ClockOffset () const { return clockOfs; }
+	inline void SetClockOffset (double ofs) { clockOfs = clockOfs1 = ofs; }
+	// the clock carried along: its time less the simulation time [s] (at
+	// the state s0; during the update phase the step computes clockOfs1,
+	// adopted with the state at its end)
+	void BeginStateUpdate () override;
+	void EndStateUpdate () override;
+	void SyncStateBuffers () override;
+	static double Potential (const Vector &gpos);
+	// gravitational potential of the celestial bodies at gpos (end of the step)
 
 	virtual Vector GetPertAcc (const PertIntData &data, const Vector &pos, double tfrac);
 	// returns the gravity perturbation (on top of the spherical gravity field
@@ -175,7 +227,14 @@ public:
 
 	inline const GFieldData &GetGFieldData() const { return gfielddata; }
 
+	const StateVectors &StartState () const { return s0 == s1 ? stepStart : *s0; }
+	// The state at the start of the step being made (in the update phase).
+	// A supervessel's state is not double-buffered: its s0 is s1, at the
+	// step's end once it is updated; the start is kept in stepStart.
+
 protected:
+	StateVectors stepStart; // (see StartState; set by Update)
+
 	virtual void SetDefaultState ();
 	// Reset all state parameters to default values
 
@@ -213,6 +272,11 @@ protected:
 	// Indicates if the current step was updated by "orbit stabilisation",
 	// i.e. Encke's method.
 
+	bool resyncPending = false;
+	// The integration's own state (position and velocity bases, the state
+	// relative to the reference body) taken from the state vectors at the
+	// next update: they were set from elsewhere (e.g. a playback ended)
+
 	bool bIgnoreGravTorque;
 	// flag for suppressing gravity-gradient torque (to avoid numerical instability)
 
@@ -232,6 +296,16 @@ protected:
 	static bool bGPerturb;    // nonspherical gravity effects
 
 	GFieldData gfielddata;  // used for dynamic grav updates
+
+	void RelativisticUpdate ();
+	// the step of a relativistic body (RelFlight.cpp)
+	void KerrUpdate (const class BlackHole *bh, const std::vector<RelSource> &src, size_t ih);
+	// the step in a black hole's strong field: its Kerr spacetime
+	bool swallowed = false; // lost in a black hole
+	bool insideHorizon = false; // inside a black hole's event horizon
+	bool relStep = false;   // this step was relativistic (its clock is updated)
+	double clockOfs = 0.0;  // the clock carried along less the simulation time [s] (state s0)
+	double clockOfs1 = 0.0; // the same at the end of the step (state s1)
 
 private:
 	static void SetupPropagationModes ();

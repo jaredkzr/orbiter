@@ -1,0 +1,41 @@
+# [r19] Design 19, 6.3 (task 1.3) on the Kestrel (the third acceptance playtest's ship). Review round 1
+# (the controller's ruling: the fallback never changes what the player is placing): a 3.0 m tank in hand
+# shows every free node it fits; off them, with no free 3.0 m node, there is no fallback and no ghost, the
+# text says so, and a click places nothing. A 1.3 m tank pointed by hand at a booster's node snaps and is
+# placed as its ghost shows.
+timeout 90
+waitfor @hangar.rail.Build
+wait 30
+click @hangar.rail.Build
+waitfor @build.tab.parts
+wait 60
+lua n0 = creator.part_count ()
+click @build.cat.Tanks
+wait 5
+click @build.tile.Stock/tank
+wait 20
+move @build.drop
+wait 30
+lua check ("Kestrel: every fitting free node drawn", creator.node_markers () == creator.free_fitting_nodes () and creator.node_markers () > 0, string.format ("%d markers, %d fitting free nodes", creator.node_markers (), creator.free_fitting_nodes ()))
+lua check ("Kestrel: a 3.0 m tank off the nodes, no 3.0 m node: no fallback", not creator.cand_fallback () and creator.cand_mode () == "none", creator.cand_mode ())
+lua check ("Kestrel: no ghost", not creator.ghost_shown (), "a ghost")
+lua check ("Kestrel: it says why", creator.cand_text ():find ("No free 3.0 m node here", 1, true) ~= nil, creator.cand_text ())
+click @build.drop
+wait 60
+lua check ("Kestrel: a click there places nothing", creator.part_count () == n0, string.format ("%d parts (was %d)", creator.part_count (), n0))
+# a 1.3 m tank (the boosters' ring) by hand on a booster's top node: snapped, placed (a node of the pair: one on each, as before)
+key ]
+key ]
+key ]
+key ]
+key ]
+key ]
+wait 20
+move @build.node.solid.fwd+20,0
+wait 20
+lua check ("Kestrel: 1.3 m tank snapped by hand", creator.cand_mode () == "node" and not creator.cand_fallback (), creator.cand_mode ())
+lua g = creator.ghost_parts ()
+click @build.node.solid.fwd
+wait 90
+lua check ("Kestrel: placed by hand, as its ghost showed", g >= 1 and creator.part_count () == n0 + g, string.format ("%d parts (was %d; the ghost showed %d)", creator.part_count (), n0, g))
+exit

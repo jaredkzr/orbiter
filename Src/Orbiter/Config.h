@@ -62,8 +62,6 @@ struct CFG_PHYSICSPRM {
 	bool   bNonsphericalGrav;	// take into account nonspherical planet shapes for gravity calculations
 	bool   bRadiationPressure;	// take into account radiation pressure effects
 	bool   bAtmWind;            // nonzero wind speeds
-	bool   bBaseCollision;      // surface base collision
-	bool   bVesselCollision;    // vessel-to-vessel collision
 	bool   bOrbitStabilise;		// use Encke orbit stabilisation at high time accelerations
 	double Stabilise_PLimit;	// perturbation limit for stabilisation
 	double Stabilise_SLimit;	// step size limit for stabilisation
@@ -80,6 +78,9 @@ struct CFG_PHYSICSPRM {
 	int    PropSubMax;			// max number of subsampling steps
 	double APropCouplingLimit;	// angle step limit for cross term suppresion
 	double APropTorqueLimit;	// angle step limit for torque suppression
+	double DockSpeedLimit;      // largest relative speed of two docking ports at capture [m/s]
+	double DockAngleLimit;      // largest misalignment of two docking ports at capture (approach and roll) [rad]
+	double PredictionDays;      // longest trajectory prediction (map view, manoeuvre nodes) [days]
 };
 
 struct CFG_LOGICPRM {
@@ -95,6 +96,7 @@ struct CFG_LOGICPRM {
 	double InstrUpdDT;			// instrument update interval [s]
 	double PanelScale;			// old-style 2D instrument panel scale
 	double PanelScrollSpeed;	// speed for panel panning [pixel/sec]
+	double WorldAutosaveMin;	// [basebuilder] a world's autosave interval [min] (0: only on exit)
 };
 
 struct CFG_VISUALPRM {
@@ -124,6 +126,9 @@ struct CFG_VISUALPRM {
 	char   CSphereBgPath[128];	// background image path
 	double CSphereBgIntens;		// intensity of background image
 	int    ElevMode;            // elevation mode: 0=none, 1=linear, 2=cubic spline
+	bool   bTerrainDetail;      // procedural terrain detail finer than the elevation data
+	bool   bGroundScatter;      // rocks and vegetation on the ground (boulders and trees are obstacles)
+	bool   bCities;             // procedural cities on built-up ground (buildings are obstacles)
 };
 
 struct CFG_CAPTUREPRM {
@@ -201,6 +206,7 @@ struct CFG_RECPLAYPRM {
 	bool   bReplayCam;			// use recorded camera events during playback?
 	bool   bSysInterval;		// sample in system time intervals?
 	bool   bShowNotes;			// show inflight notes during playback?
+	int    ReplayFrames;        // frames kept for the instant replay (0: no recording)
 };
 
 struct CFG_DEVPRM {
@@ -242,6 +248,8 @@ struct CFG_UIPRM {              // user interface options
 	int    SelVesselTab;        // tab to open in vessel selection dialog
  	int    SelVesselRange;      // "nearby" range for vessel selection dialog
 	bool   bSelVesselFlat;      // flat assemblies for vessel selection dialog
+	float  UIScale;             // interface size (1: 100 %), on top of the window's resolution
+	bool   bLaunchpadBackdrop;  // launchpad (posix): a live scene behind it
 };
 
 struct CFG_DEMOPRM {
@@ -266,6 +274,18 @@ struct CFG_CAMERAPRM {
 	double Panspeed;			// camera panning speed (ground mode)
 	double TerrainLimit;        // altitude limit for terrain-following mode [m]
 	int    HUDCol;				// HUD colour index
+};
+
+struct CFG_SOUNDPRM {           // sound (Src/Orbiter/Audio)
+	bool   bEnabled;            // sound on
+	bool   bCallouts;           // the voice's callouts (Audio/Callouts.h)
+	bool   bMusic;              // the generative music (Audio/Music.h)
+	bool   bHrtf;               // headphones: binaural, head-related transfer functions (Audio/Hrtf.h)
+	int    Compression;         // the dynamics' compression (Audio/Ears.h): 0 off, 1 light, 2 medium, 3 strong
+	float  Master;              // master volume (0-1, as on the slider)
+	float  Bus[6];              // volumes of the buses (audio::Bus): outside, cockpit, voice, radio, music, interface
+	int    Realism;             // 0: physical (no sound through vacuum), 1: cinematic (sound everywhere)
+	int    CalloutVoice;        // 0: Orbiter's voice (Sound/Voice), 1: XRSound's recordings
 };
 
 struct CFG_WINDOWPOS {
@@ -406,6 +426,7 @@ public:
 	CFG_DEBUGPRM CfgDebugPrm;			// debugging parameters (shutdown method, fixed time steps, timer interface)
 	CFG_FONTPRM CfgFontPrm;				// ingame font characteristics
 	CFG_CAMERAPRM CfgCameraPrm;			// camera parameters
+	CFG_SOUNDPRM CfgSoundPrm;           // sound parameters
 	CFG_WINDOWPOS CfgWindowPos;         // subwindow positions
 	CFG_CMDLINEPRM CfgCmdlinePrm;       // Populated by command line parameters. Overrides interactive settings
 

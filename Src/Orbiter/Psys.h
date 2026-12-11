@@ -6,13 +6,18 @@
 #ifndef __PSYS_H
 #define __PSYS_H
 
+#include <set>
+#include <string>
+#include <vector>
 #include "Base.h"
 #include "Star.h"
 #include "Planet.h"
+#include "VesselCollision.h"
 #include <functional>
 
 class Vessel;
 class SuperVessel;
+class Debris;
 struct TimeJumpData;
 
 Vector SingleGacc (const Vector &rpos, const CelestialBody *body);
@@ -34,7 +39,8 @@ public:
 	void Clear ();
 	// Remove all objects from the system
 
-	void InitState (const char *fname);
+	/// [basebuilder] skipClasses: ships of these classes are left out (their names into skipped)
+	void InitState (const char *fname, const std::set<std::string> *skipClasses = nullptr, std::vector<std::string> *skipped = nullptr);
 	// Init psys from a scenario file
 
 	void PostCreation ();
@@ -72,6 +78,15 @@ public:
 
 	bool isVessel (const Vessel *v) const;
 	// returns true if v is a registered vessel
+
+	size_t nDebris () const { return debris.size(); }
+	Debris *GetDebris (size_t i) const { return debris[i]; }
+	bool isDebris (const Body *b) const;
+	void AddDebris (Debris *d, VesselBase *from = nullptr);
+	// add a piece broken off a vessel ('from': it does not collide with
+	// the vessel until they are apart). The oldest pieces at rest are
+	// removed beyond MAXDEBRIS.
+	void DelDebris (Debris *d);
 
 	DWORD nBase(const Planet *planet) const { return planet->nBase(); }
 	Base *GetBase (const Planet *planet, DWORD i) { return planet->GetBase(i); }
@@ -127,6 +142,9 @@ public:
 	void FinaliseUpdate ();
 
 	void Timejump (const TimeJumpData& jump);
+	void UpdateCelestials ();
+	// Update the celestial bodies' states to the current time td (no vessels;
+	// replay of recorded states)
 	// Discontinuous step
 
 	void ScanGFieldSources (const Vector *gpos, const Body *exclude, GFieldData *gfd) const;
@@ -140,6 +158,21 @@ public:
 	// gravity field at gpos for time t
 
 	Vector Gacc (const Vector &gpos, const Body *exclude = 0, const GFieldData *gfd = 0) const;
+
+	/// The global frame's origin relative to the barycentre of the system
+	/// (its root stars'): kept near the focus in deep space, for precision
+	/// far from the Sun (Orbiter::UpdateOrigin); else zero
+	const Vector &Origin () const { return origin; }
+	/// the simulation time the origin last moved (the stars' motion is
+	/// measured from it: their states smooth near it, Catalogue::State)
+	double OriginTime () const { return originT; }
+	/// Move the origin by delta: every body's global position shifts by -delta
+	void ShiftOrigin (const Vector &delta);
+	/// the system the origin is at (its root body, near the origin: the
+	/// focus is in it), else none (the Solar System's barycentre, or the
+	/// origin following the focus in deep space)
+	const CelestialBody *OriginRoot () const { return originRoot; }
+	void SetOriginRoot (const CelestialBody *root) { originRoot = root; }
 	// Acceleration vector due to gravitational forces at global position gpos for current time t0.
 	// If exclude != 0 then this object is omitted (to avoid objects interrogating themselves)
 	// If gfd != 0 then only g-sources from this list are computed
@@ -177,6 +210,8 @@ public:
 	// if defined, dominant returns true if the body is the major contributor
 
 	Vector GetMomentumFlux (const Vector &gpos) const;
+	Star *BrightestStar (const Vector &gpos) const;
+	// the star whose light is the brightest at gpos (none: null)
 	// returns the momentum flux [N/m^2] due to solar radiation at position gpos.
 	// - assumes single radiation source at origin
 	// - source luminosity is fixed to L=3.846e26 W (sun)
@@ -212,6 +247,9 @@ public:
 private:
 	std::string m_Name; // system's name
 
+	Vector origin;
+	double originT = 0.0;
+	const CelestialBody *originRoot = nullptr;
 	std::vector<Body*  > bodies;
 	std::vector<Star*  > stars;
 	std::vector<Planet*> planets;
@@ -225,6 +263,15 @@ private:
 
 	std::vector<SuperVessel*> supervessels;
 	// List of spacecraft groups (composite vessels)
+
+	std::vector<Debris*> debris;
+	// Pieces broken off vessels (not in 'bodies')
+
+	VesselCollider collider;
+	// Collisions between vessels
+public:
+	inline VesselCollider &Collider () { return collider; }
+private:
 
 	std::vector< oapi::GraphicsClient::LABELLIST> m_labelList; ///< list of celestial markers
 	//oapi::GraphicsClient::LABELLIST *labellist;
@@ -242,6 +289,10 @@ private:
 	void AddGrav (CelestialBody *body);
 	// Add "body" to the system's list of massive objects
 
+public:
+	size_t nSuperVessel () const { return supervessels.size (); } // [basebuilder]
+	SuperVessel *GetSuperVessel (size_t i) const { return supervessels[i]; }
+private:
 	void AddSuperVessel (SuperVessel *sv);
 	// add a vessel superstructure to the list
 

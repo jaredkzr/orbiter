@@ -1,0 +1,215 @@
+# [shapeops19] Shape mode's section and silhouette editing (Src/Orbiter/Creator/ShapeOps.h, design 19, 7.2; task 4.2),
+# from the launchpad: a new ship from parts on the pad, a fuselage placed and opened in Shape mode:
+# - [fix1] the superellipse fuselage is shown as points, 16 a half; entering and Esc change nothing; the switch in the
+#   top bar enters Shape mode; the first edit (a split) takes the points with it as one undo step;
+# - its top silhouette dragged up in Side about half a metre: the fuselage's volume grows;
+# - a point dragged in Section: the mass changes; undo: the old mass; [fix1] Box over a picked point keeps it;
+# - F while a silhouette is held does nothing (the drag keeps its scale);
+# - Esc: back in Assemble with the same selection, the Assemble camera back;
+# - [4.3] started from the flat-bottomed body: a plain click on a point moves nothing; a wing placed on its side,
+#   its tip dragged in Top (the span changes), undo;
+# - shaped again, then undone past the fuselage's making: out of Shape mode properly (the camera back).
+
+timeout 90
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text ShapeEdit19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+waitfor @build.tab.parts
+wait 60
+click @build.cat.Shapes
+wait 5
+click @build.tile.Shapes/loft
+wait 10
+click @build.drop
+wait 90
+lua function ship () return vessel.get_focusinterface () end
+lua n0 = creator.part_count ()
+click @build.tab.assembly
+wait 5
+click @build.tree.loft
+wait 10
+# [4.3] started again from the flat-bottomed body (a pointed nose: sections that are not fitted rings)
+click @build.size.body
+wait 90
+lua h0 = creator.def_hash (); mA = ship ():get_mass ()
+click @build.part.editshape
+waitfor @shape.done
+wait 60
+# [fix1] entering shows the superellipses as points (16 a half) and changes nothing; Esc with no edit: untouched
+lua check ("shown as points, 16 a half", creator.shape_points_shown () == 16, tostring (creator.shape_points_shown ()))
+lua check ("entering changes nothing", creator.def_hash () == h0 and creator.shape_points () == 0, string.format ("hash %s, points %d", tostring (creator.def_hash () == h0), creator.shape_points ()))
+# [4.3] a plain click on a point moves nothing (the superellipses stay, the ship untouched): pressed for a few frames
+# as a hand does, not moved
+move @shape.point.5
+wait 5
+down
+wait 8
+up
+wait 30
+lua check ("a click on a point moves nothing", creator.def_hash () == h0 and creator.shape_points () == 0, string.format ("hash %s, points %d", tostring (creator.def_hash () == h0), creator.shape_points ()))
+key Escape
+wait 30
+lua check ("Esc with no edit: the ship untouched", creator.def_hash () == h0 and math.abs (ship ():get_mass () - mA) < 1e-6, string.format ("hash %s, mass %.3f kg, was %.3f kg", tostring (creator.def_hash () == h0), ship ():get_mass (), mA))
+# [fix1] the Assemble | Shape switch in the top bar (the default window): Shape takes the selected fuselage
+lua check ("the Assemble | Shape switch", creator.anchor ("hangar.mode.shape"), "no switch in the bar")
+click @hangar.mode.shape
+wait 30
+lua check ("the switch enters Shape mode", creator.shape_panes () == 4, tostring (creator.shape_panes ()))
+# the first edit, a section split into the middle of the tube, takes the points with it: one undo step
+click @shape.more
+wait 10
+click @shape.sec.split
+wait 90
+lua check ("the split with the points", creator.shape_points () == 16 and creator.anchor ("shape.side.station.6"), tostring (creator.shape_points ()))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 60
+lua check ("one undo: superellipses, no split", creator.shape_points () == 0 and not creator.anchor ("shape.side.station.6"), tostring (creator.shape_points ()))
+keydown Left Ctrl
+key Y
+keyup Left Ctrl
+wait 60
+lua check ("redo: both again", creator.shape_points () == 16 and creator.anchor ("shape.side.station.6"), tostring (creator.shape_points ()))
+lua v0 = creator.part_volume ("loft"); sp0 = creator.pane_ppm ("side")
+# its top silhouette dragged up in Side (67 px: from 0.5 m to 0.8 m at the pane's fitted scale)
+drag @shape.sil.side.top.2 @shape.sil.side.top.2+0,-67 30
+wait 90
+lua local v1 = creator.part_volume ("loft"); check ("Side's top dragged up: volume", v1 > v0 * 1.02, string.format ("%.2f m3, was %.2f m3 (side %.1f px/m: %.2f m)", v1, v0, sp0, 67 / sp0))
+# a point dragged in Section: the mass changes; undo: as it was
+lua m0 = ship ():get_mass ()
+drag @shape.point.8 @shape.point.8+-40,0 30
+wait 90
+lua local m1 = ship ():get_mass (); check ("a point dragged in Section: mass", math.abs (m1 - m0) > 0.005 * m0, string.format ("mass %.1f kg, was %.1f kg", m1, m0))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua local m2 = ship ():get_mass (); check ("undo: the old mass", math.abs (m2 - m0) < 0.001 * m0, string.format ("mass %.1f kg after undo, was %.1f kg", m2, m0))
+# [fix1] Box over a picked point: it stays picked (points 4 to 6 boxed with point 5 picked)
+click @shape.point.5
+wait 5
+click @shape.tool.box
+wait 5
+drag @shape.point.4+18,-12 @shape.point.6+-18,12 20
+wait 10
+lua check ("Box over a picked point keeps it", creator.shape_selected () == 3, tostring (creator.shape_selected ()))
+click @shape.tool.select
+wait 5
+# F while the silhouette is held: ignored (the drag's scale kept), the drag goes on
+lua sp1 = creator.pane_ppm ("side")
+move @shape.sil.side.top.2
+wait 5
+down
+wait 3
+move @shape.sil.side.top.2+0,-20
+wait 5
+key F
+wait 5
+lua check ("F while held: no fit", math.abs (creator.pane_ppm ("side") - sp1) < 1e-3 * sp1 and creator.pane_dragging (), string.format ("side %.2f px/m, was %.2f; dragging %s", creator.pane_ppm ("side"), sp1, tostring (creator.pane_dragging ())))
+up
+wait 90
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 60
+# Esc: back in Assemble with the same selection, the Assemble camera back
+key Escape
+wait 10
+lua check ("Esc: no panes", creator.shape_panes () == 0, tostring (creator.shape_panes ()))
+lua check ("Esc: the fuselage selected", creator.selected () == "loft", creator.selected ())
+lua check ("Esc: the camera back", not creator.camera_kept (), "still kept")
+# [4.3] a wing on the fuselage's side, shaped: its tip dragged in the pane it is face-on in ([fix1] "face" anchors: Top or
+# Side, as it sits) - the span changes; undo
+click @build.cat.Shapes
+wait 5
+click @build.tile.Shapes/panel
+wait 10
+move @build.part.loft.low
+wait 20
+click @build.part.loft.low
+wait 90
+lua check ("a wing", creator.part_param ("panel", "/panels/0/span") ~= nil, "no part panel")
+click @build.tab.assembly
+wait 5
+click @build.tree.panel
+wait 10
+key E
+wait 60
+lua span0 = creator.part_param ("panel", "/panels/0/span")
+drag @shape.handle.face.tiple @shape.handle.face.tiple+0,-40 30
+wait 90
+lua local s1 = creator.part_param ("panel", "/panels/0/span"); check ("a wing tip dragged where it is face-on: the span", math.abs (s1 - span0) > 0.05, string.format ("span %.2f m, was %.2f m", s1, span0))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua local s2 = creator.part_param ("panel", "/panels/0/span"); check ("undo: the span back", math.abs (s2 - span0) < 1e-6, string.format ("span %.2f m, was %.2f m", s2, span0))
+# [4.3 fix1] a control surface dragged out of the trailing edge (inboard of the wing's own, 20 % to 85 %): a click there
+# makes nothing; a drag along it from 5 % to 15 % of the span, into the wing, makes one; undo
+move @shape.te.face.10
+wait 5
+down
+wait 8
+up
+wait 30
+lua check ("a click on the trailing edge makes nothing", creator.part_param ("panel", "/controls/1/from") == nil, "a control surface made")
+drag @shape.te.face.5 @shape.te.face.15+-20,0 30
+wait 90
+lua local f = creator.part_param ("panel", "/controls/1/from"); check ("a control surface dragged out of the trailing edge", f ~= nil and f < 0.12, string.format ("from %s", tostring (f)))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua check ("undo: gone again", creator.part_param ("panel", "/controls/1/from") == nil, "still there")
+key Escape
+wait 20
+click @build.tree.loft
+wait 10
+# shaped again, then undone past the fuselage's making: Shape mode left properly
+key E
+wait 30
+lua check ("shaped again", creator.shape_panes () == 4 and creator.camera_kept (), string.format ("%d panes, camera kept %s", creator.shape_panes (), tostring (creator.camera_kept ())))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 30
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 30
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 30
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 30
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 30
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 30
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 60
+lua check ("undone past its making: no fuselage", creator.part_count () < n0, string.format ("%d parts, were %d", creator.part_count (), n0))
+lua check ("its Shape mode left", creator.shape_panes () == 0, tostring (creator.shape_panes ()))
+lua check ("the camera back", not creator.camera_kept (), "still kept")
+exit

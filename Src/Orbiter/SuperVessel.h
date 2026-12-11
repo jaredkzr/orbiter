@@ -41,6 +41,10 @@
 
 #include "Vesselbase.h"
 #include "Vessel.h"
+#include "HullWater.h"
+#include <memory>
+#include <vector>
+#include <cstdint>
 
 typedef struct {     // vessel component specs
 	Vessel *vessel;     // vessel pointer
@@ -54,6 +58,9 @@ typedef struct {     // vessel component specs
 
 class SuperVessel: public VesselBase {
 	friend class Vessel;
+	friend class StackBreak;
+	friend class VesselStack; // [stacks]
+	friend class StandHold; // [stages]
 
 public:
 	SuperVessel (Vessel *vessel);
@@ -126,8 +133,8 @@ public:
 
 	void PostUpdate ();
 
-	bool AddSurfaceForces (Vector *F, Vector *M,
-		const StateVectors *s = NULL, double tfrac = 1.0, double dt = 0.0) const;
+	void CollectGroundContacts (const StateVectors &s, const StateVectors &sb, int body, double h,
+		std::vector<contact::Point> &pts) const;
 
 	void NotifyShiftVesselOrigin (Vessel *vessel, const Vector &dr);
 	// sent by a vessel to notify a shift of its local coordinate origin (i.e. its centre of mass)
@@ -161,6 +168,12 @@ protected:
 	// Switch to active flight mode
 
 	bool CheckSurfaceContact () const;
+	void CollectHulls (const StateVectors &s, std::vector<collision::HullRef> &hulls) const;
+	void CollectFreePorts (const StateVectors &s, std::vector<collision::Port> &ports) const;
+	void ContactStateChanged ();
+	void WakeFromContact ();
+	bool InPlayback () const;
+	double CollisionRadius () const;
 	// Returns true if any part of the vessel is in contact with a planet surface
 	// Should be called only after update phase, and assumes that sp is up to date.
 
@@ -169,6 +182,18 @@ protected:
 	TOUCHDOWN_VTX *HullvtxFirst ();
 	TOUCHDOWN_VTX *HullvtxNext ();
 	// hull vertex iterator: returns first/next hull vertex in supervessel frame
+
+	// Breaking apart on a destructive impact, and the water (StackBreak.cpp)
+	void ContactsResolved (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre = nullptr) override;
+	bool StackBreaking () const override { return breaking; }
+	bool IsStack () const override { return true; }
+	void Impacted (const Vector &gpos, const Vector &gvel, double speed) override;
+	void HydroStep (double h) override;
+	const hydro::Model *WaterModel () const override;
+	Vector WaterCG () const override { return Vector (0, 0, 0); } // (the model is about the centre of gravity)
+	int WaterParts () const override { return (int)nv; }         // (its "parts": the components)
+	void WaterLoads (const hydro::Result &r, double h) override;
+	void TakeFloat () override;
 
 private:
 	bool RemoveEntry (const Vessel *v);
@@ -225,6 +250,11 @@ private:
 
 	TOUCHDOWN_VTX hullvtx; // used by hull vertex iterator
 	DWORD next_hullvessel; // used by hull vertex iterator
+
+	bool breaking = false;              // docks failed in this step (StackBreak)
+	std::vector<Vector> water_Xf;       // the water's loads on the docks, per component, low-passed (StackBreak)
+	mutable std::unique_ptr<hydro::Model> water_cg; // the components' water models joined, about the centre of gravity
+	mutable uint64_t water_key = 0;     // (what it was joined from)
 };
 
 #endif // !__SUPERVESSEL_H

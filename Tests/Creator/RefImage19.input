@@ -1,0 +1,83 @@
+# [refimg19] Shape mode's reference images (Src/Orbiter/Creator/RefImages.h, design 19, 7.2; task 4.4): a new ship from
+# parts, a fuselage shaped; the test drawing (Tests/Creator/ref_dg_side.png, copied by CMake to TestData/) loaded under
+# Side, scaled by two points 200 px apart and 20 m; saved: the image is in the ship's folder (ref/side.png), the
+# definition's path its own.
+timeout 90
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text RefImage19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+waitfor @build.tab.parts
+wait 60
+click @build.cat.Shapes
+wait 5
+click @build.tile.Shapes/loft
+wait 10
+click @build.drop
+wait 90
+click @build.tab.assembly
+wait 5
+click @build.tree.loft
+wait 10
+click @build.part.editshape
+waitfor @shape.done
+wait 30
+click @shape.tool.ref
+wait 10
+click @shape.ref.path
+wait 5
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text TestData/ref_dg_side.png
+wait 5
+click @shape.ref.load
+wait 60
+lua mpp0 = creator.ref_mpp ("side"); ppm = creator.pane_ppm ("side")
+lua check ("loaded under Side", mpp0 > 0, string.format ("%.5f m a px", mpp0))
+# a bad path: refused with a note, the image kept
+click @shape.ref.path
+wait 5
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text TestData/no such image.png
+wait 5
+click @shape.ref.load
+wait 20
+lua check ("a missing image refused, a note", creator.status ():find ("No such image") ~= nil and creator.ref_mpp ("side") == mpp0, creator.status ())
+# the scale: two points 200 px apart on it, 20 m
+click @shape.ref.scale
+wait 5
+click @shape.pane.side+-100,0
+wait 5
+click @shape.pane.side+100,0
+wait 10
+click @shape.ref.metres
+wait 5
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 20
+key Return
+wait 5
+click @shape.ref.set
+wait 60
+lua local m1, want = creator.ref_mpp ("side"), 20 * ppm * mpp0 / 200; check ("scaled: 20 m over 200 px", math.abs (m1 - want) < 0.02 * want, string.format ("%.5f m a px, want %.5f", m1, want))
+key Escape
+wait 20
+click @hangar.save
+wait 90
+lua check ("copied into the ship's folder", creator.ship_file ("ref/side.png"), "no ref/side.png")
+lua check ("its path the ship's own", creator.ref_file ("side") == "ref/side.png", creator.ref_file ("side"))
+exit

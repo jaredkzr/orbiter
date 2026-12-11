@@ -7,8 +7,22 @@
 #include "VesselAPI.h"
 #include "MFDAPI.h"
 #include "DrawAPI.h"
+#ifndef _WIN32
+#include "posix/OrbiterInput.h" // [panels] (oapiInputUiAnchor)
+#endif
+#ifdef ORBITER_HAS_GCCORE
 #include "gcCoreAPI.h"
+#else
+// declarations otherwise provided by gcCoreAPI.h
+using namespace oapi;
+typedef void *CAMERAHANDLE;
+#endif
 #include <list>
+#include <atomic>
+#include <mutex>
+#include <condition_variable>
+#include <thread>
+#include <chrono>
 
 using std::min;
 using std::max;
@@ -51,6 +65,81 @@ VECTOR3 lua_tovector (lua_State *L, int idx)
 // ============================================================================
 // class Interpreter
 
+#ifndef _WIN32
+// The turn to execute, passed between the Orbiter thread and an interpreter's
+// thread (WaitExec, EndExec). A thread that gives the turn up does not get it
+// back before another thread has had it: a script's proc.skip() then waits
+// for a frame of the simulation, whenever the Orbiter thread comes for its
+// turn. (A pair of mutexes, as under Win32, left a gap between Orbiter's
+// EndExec and its WaitExec: was it held up there - the machine busy, a video
+// being encoded - the script took the turn again and again, and ran tens of
+// its steps in one frame of the simulation; a landing autopilot came down
+// 500 m short.) Should no other thread come within a second (the
+// interpreter's thread gone), the turn is taken back.
+//
+// The turn has two sides: the interpreter's own thread (BindThread) and the
+// Orbiter side, every other thread. The Orbiter side holds it to begin with,
+// whichever thread makes the interpreter, and takes it again recursively from
+// any of its threads: a script running in another interpreter's turn acts
+// for the Orbiter thread, which waits meanwhile. (Held by the thread that
+// made it - a Delta-glider, whose autopilot has an interpreter, created by
+// oapi.create_vessel from a script - the turn was that script thread's, which
+// never gave it up: the Orbiter thread, coming for it in clbkPostStep, waited
+// forever.) Before BindThread, sides are threads, as before.
+namespace {
+	class ExecTurn {
+	public:
+		ExecTurn () { owner = Side (), count = 1; } // (the Orbiter side's to begin with)
+		/// thread id is the interpreter's own; every other thread the Orbiter side
+		void BindThread (std::thread::id id)
+		{
+			std::lock_guard<std::mutex> lk (m);
+			// (a hold or a bar of another thread's - the one that made the
+			// interpreter - is the Orbiter side's from now on)
+			if (count && owner != id) owner = ORBITER;
+			if (barred && barredId != id) barredId = ORBITER;
+			interpThread = id;
+			bound = true;
+			cv.notify_all ();
+		}
+		void Take ()
+		{
+			const std::thread::id me = Side ();
+			std::unique_lock<std::mutex> lk (m);
+			if (count && owner == me) { count++; return; } // (recursive)
+			auto mine = [&] { return !count && !(barred && barredId == me); };
+			if (!cv.wait_for (lk, std::chrono::seconds (1), mine))
+				cv.wait (lk, [&] { return !count; }); // (no one else came)
+			owner = me, count = 1, barred = false;
+		}
+		void Give ()
+		{
+			const std::thread::id me = Side ();
+			std::lock_guard<std::mutex> lk (m);
+			if (!count || owner != me) return; // (not the holder's to give)
+			if (--count) return;
+			barred = true, barredId = me;
+			cv.notify_all ();
+		}
+	private:
+		// (the Orbiter side: a thread id no thread has)
+		static inline const std::thread::id ORBITER{};
+		std::thread::id Side () const
+		{
+			std::thread::id t = std::this_thread::get_id ();
+			if (!bound) return t;
+			return t == interpThread ? t : ORBITER;
+		}
+		std::mutex m;
+		std::condition_variable cv;
+		std::thread::id owner, barredId, interpThread;
+		std::atomic<bool> bound{ false };
+		int count = 0;
+		bool barred = false;
+	};
+}
+#endif
+
 Interpreter::Interpreter ()
 {
 	L = luaL_newstate();  // create new Lua context
@@ -67,15 +156,26 @@ Interpreter::Interpreter ()
 	lua_pushlightuserdata (L, this);
 	lua_setfield (L, LUA_REGISTRYINDEX, "interp");
 
+#ifdef _WIN32
 	hExecMutex = CreateMutex (NULL, TRUE, NULL);
 	hWaitMutex = CreateMutex (NULL, FALSE, NULL);
+#else
+	// The execution turn (ExecTurn, above): recursive, held by a side; the
+	// Orbiter side's to begin with.
+	hExecMutex = new ExecTurn;
+	hWaitMutex = NULL;
+#endif
 
 }
 
 void Interpreter::LazyInitGCCore() {
 	if(gcCoreInitialized) return;
 	gcCoreInitialized = true;
+#ifdef ORBITER_HAS_GCCORE
 	pCore = gcGetCoreInterface();
+#else
+	pCore = nullptr; // graphics client core extensions not available
+#endif
 }
 
 static int traceback(lua_State *L) {
@@ -112,8 +212,12 @@ Interpreter::~Interpreter ()
 {
 	lua_close (L);
 
+#ifdef _WIN32
 	if (hExecMutex) CloseHandle (hExecMutex);
 	if (hWaitMutex) CloseHandle (hWaitMutex);
+#else
+	delete static_cast<ExecTurn*>(hExecMutex);
+#endif
 }
 
 void Interpreter::Initialise ()
@@ -133,6 +237,7 @@ void Interpreter::Initialise ()
 #ifdef XRSOUND
 	LoadXRSoundAPI ();
 #endif
+	LoadAudioAPI ();      // sound (lua_audio.cpp)
 	LoadStartupScript (); // load default initialisation script
 }
 
@@ -531,6 +636,13 @@ void Interpreter::lua_pushvessel (lua_State *L, VESSEL *v)
 {
 	lua_pushlightuserdata(L,v);         // use object pointer as key
 	lua_gettable(L,LUA_REGISTRYINDEX);  // retrieve object from registry
+	if (!lua_isnil(L,-1) && deadVessels.erase(v)) {
+		// (the registry's object is a deleted vessel's whose memory the
+		// new vessel reuses: not known any more, nor its extensions. Made
+		// anew.)
+		lua_pop(L,1);
+		lua_pushnil(L);
+	}
 	if (lua_isnil(L,-1)) {              // object not found
 		lua_pop(L,1);                   // pop nil
 		VESSEL **pv = (VESSEL**)lua_newuserdata(L,sizeof(VESSEL*));
@@ -685,15 +797,32 @@ void Interpreter::WaitExec (DWORD timeout)
 {
 	// Called by orbiter thread or interpreter thread to wait its turn
 	// Orbiter waits for the script for 1 second to return
+#ifdef _WIN32
 	WaitForSingleObject (hWaitMutex, timeout); // wait for synchronisation mutex
 	WaitForSingleObject (hExecMutex, timeout); // wait for execution mutex
 	ReleaseMutex (hWaitMutex);              // release synchronisation mutex
+#else
+	static_cast<ExecTurn*>(hExecMutex)->Take();
+#endif
+}
+
+void Interpreter::BindThread (std::thread::id id)
+{
+#ifndef _WIN32
+	static_cast<ExecTurn*>(hExecMutex)->BindThread (id);
+#else
+	(void)id;
+#endif
 }
 
 void Interpreter::EndExec ()
 {
 	// called by orbiter thread or interpreter thread to hand over control
+#ifdef _WIN32
 	ReleaseMutex (hExecMutex);
+#else
+	static_cast<ExecTurn*>(hExecMutex)->Give();
+#endif
 }
 
 void Interpreter::frameskip (lua_State *L)
@@ -822,6 +951,33 @@ void Interpreter::LoadAPI ()
 		{"get_objhandle", oapiGetObjectHandle},
 		{"get_objcount", oapiGetObjectCount},
 		{"get_objname", oapiGetObjectName},
+		{"get_basecount", oapi_get_basecount},
+		{"get_basebyindex", oapi_get_basebyindex},
+		{"get_basebyname", oapi_get_basebyname},
+		{"get_baseequpos", oapi_get_baseequpos},
+		{"get_basepadcount", oapi_get_basepadcount},
+		{"get_basepadequpos", oapi_get_basepadequpos},
+		{"get_basebuildings", oapi_get_basebuildings},
+		{"get_basetrains", oapi_get_basetrains},
+		{"get_basesourcetext", oapi_get_basesourcetext}, // [basebuilder]
+		{"get_planetnavcount", oapi_get_planetnavcount}, // [basebuilder]
+		{"world_dir", oapi_world_dir}, // [basebuilder]
+		{"world_save", oapi_world_save}, // [basebuilder]
+		{"world_skipped", oapi_world_skipped}, // [basebuilder]
+		{"world_save_error", oapi_world_save_error}, // [basebuilder]
+		{"base_create", oapi_base_create}, // [basebuilder]
+		{"base_delete", oapi_base_delete}, // [basebuilder]
+		{"base_rename", oapi_base_rename}, // [basebuilder]
+		{"base_add_mesh", oapi_base_add_mesh}, // [basebuilder]
+		{"base_add_pad", oapi_base_add_pad}, // [basebuilder]
+		{"base_add_runway", oapi_base_add_runway}, // [basebuilder]
+		{"base_move_object", oapi_base_move_object}, // [basebuilder]
+		{"base_remove_object", oapi_base_remove_object}, // [basebuilder]
+		{"base_objects", oapi_base_objects}, // [basebuilder]
+		{"base_edit_pending", oapi_base_edit_pending}, // [basebuilder]
+		{"base_revision", oapi_base_revision}, // [basebuilder]
+		{"base_hulls_ready", oapi_base_hulls_ready}, // [basebuilder]
+		{"save_frame", oapi_save_frame}, // [basebuilder]
 		{"create_annotation", oapiCreateAnnotation},
 		{"del_annotation", oapiDelAnnotation},
 		{"get_annotations", oapiGetAnnotations},
@@ -829,6 +985,39 @@ void Interpreter::LoadAPI ()
 		{"write_log", oapiWriteLog},
 		{"open_help", oapiOpenHelp},
 		{"exit", oapiExit},
+		{"get_trajectoryevents", oapi_get_trajectoryevents},
+		{"set_trajectorytarget", oapi_set_trajectorytarget},
+		{"set_mapview", oapi_set_mapview},
+		{"get_mapview", oapi_get_mapview},
+		{"open_mfdwindow", oapi_open_mfdwindow},
+		{"close_mfdwindow", oapi_close_mfdwindow},
+		{"get_mfdwindowmode", oapi_get_mfdwindowmode},
+		{"transfer_search", oapi_transfer_search},
+		{"transfer_select", oapi_transfer_select},
+		{"transfer_nodes", oapi_transfer_nodes},
+		{"transfer_correct", oapi_transfer_correct},
+		{"transfer_info", oapi_transfer_info},
+		{"set_reldrive", oapi_set_reldrive},
+		{"get_relstate", oapi_get_relstate},
+		{"set_shipclock", oapi_set_shipclock},
+		{"set_shipwarp", oapi_set_shipwarp},
+		{"get_namedstar", oapi_get_namedstar},
+		{"get_shipwarp", oapi_get_shipwarp},
+		{"reltrip_set", oapi_reltrip_set},
+		{"reltrip_engage", oapi_reltrip_engage},
+		{"reltrip_info", oapi_reltrip_info},
+		{"transfer_launches", oapi_transfer_launches},
+		{"transfer_route", oapi_transfer_route},
+		{"transfer_flybys", oapi_transfer_flybys},
+		{"transfer_suggest", oapi_transfer_suggest},
+		{"transfer_suggestions", oapi_transfer_suggestions},
+		{"transfer_use_suggestion", oapi_transfer_use_suggestion},
+		{"set_replay", oapi_set_replay},
+		{"get_replay", oapi_get_replay},
+		{"replay_seek", oapi_replay_seek},
+		{"replay_export", oapi_replay_export},
+		{"replay_camerakey", oapi_replay_camerakey},
+		{"replay_cinematic", oapi_replay_cinematic},
 		{"open_inputbox", oapiOpenInputBox},
 		{"receive_input", oapiReceiveInput},
 		{"open_inputboxex", oapi_open_inputboxex},
@@ -866,6 +1055,8 @@ void Interpreter::LoadAPI ()
 		{"VC_registerHUD", oapi_VC_registerHUD},
 		{"VC_registermfd", oapi_VC_registermfd},
 		{"cockpit_mode", oapi_cockpit_mode},
+		{"set_panel", oapi_set_panel}, // [panels]
+		{"ui_anchor", oapi_ui_anchor}, // [panels]
 		{"render_hud", oapi_render_hud},
 		{"get_hudintensity", oapi_get_hudintensity},
 		{"set_hudintensity", oapi_set_hudintensity},
@@ -912,6 +1103,12 @@ void Interpreter::LoadAPI ()
 		{"get_planetperiod", oapi_get_planetperiod},
 		{"get_planetatmconstants", oapi_get_planetatmconstants},
 		{"get_objecttype", oapi_get_objecttype},
+		{"get_debriscount", oapi_get_debriscount},
+		{"get_seaparams", oapi_get_seaparams},
+		{"is_water", oapi_is_water},
+		{"sea_surface", oapi_sea_surface},
+		{"get_debris", oapi_get_debris},
+		{"get_debrisinfo", oapi_get_debrisinfo},
 		{"get_gbody", oapi_get_gbody},
 		{"get_gbodycount", oapi_get_gbodycount},
 		{"get_gbodyparent", oapi_get_gbodyparent},
@@ -923,9 +1120,17 @@ void Interpreter::LoadAPI ()
 		{"get_planetatmparams", oapi_get_planetatmparams},
 		{"get_groundvector", oapi_get_groundvector},
 		{"get_windvector", oapi_get_windvector},
+		{"planet_hassurface", oapi_planet_hassurface},
+		{"get_storm", oapi_get_storm},
+		{"get_stormcells", oapi_get_stormcells},
+		{"get_crushpressure", oapi_get_crushpressure},
 		{"get_planetjcoeffcount", oapi_get_planetjcoeffcount},
 		{"get_planetjcoeff", oapi_get_planetjcoeff},
 		{"surface_elevation", oapi_surface_elevation},
+		{"surface_playa", oapi_surface_playa},
+		{"scatter_objects", oapi_scatter_objects},
+		{"site_material", oapi_site_material},
+		{"city_buildings", oapi_city_buildings},
 		{"init_tilecache", oapi_init_tilecache},
 		{"release_tilecache", oapi_release_tilecache},
 
@@ -974,6 +1179,11 @@ void Interpreter::LoadAPI ()
 		{"set_cameraaperture", oapi_set_cameraaperture},
 		{"get_cameraglobalpos", oapi_get_cameraglobalpos},
 		{"get_cameraglobaldir", oapi_get_cameraglobaldir},
+		{"get_cameramode", oapi_get_cameramode},
+		{"save_scenario", oapi_save_scenario},
+		{"get_camerarotation", oapi_get_camerarotation},
+		{"get_cameraview", oapi_get_cameraview},
+		{"rot_camera", oapi_rot_camera},
 		{"move_groundcamera", oapi_move_groundcamera},
 		{"set_cameracockpitdir", oapi_set_cameracockpitdir},
 			
@@ -1016,6 +1226,7 @@ void Interpreter::LoadAPI ()
 		{"openfile", oapi_openfile},
 		{"closefile", oapi_closefile},
 		{"savescenario", oapi_savescenario},
+		{"set_recorder", oapi_set_recorder},
 		{"writeline", oapi_writeline},
 		// {"writelog", oapi_writelog}, // see "write_log" above!
 		// {"writelogv", oapi_writelogv}, //  ???
@@ -1079,6 +1290,189 @@ void Interpreter::LoadAPI ()
 		{NULL, NULL}
 	};
 	luaL_openlib (L, "oapi", oapiLib, 0);
+
+#ifndef _WIN32
+	// [camera19] the creator's hangar probes, for input tests (oapiCreatorProbe)
+	{
+		struct Probe {
+			static int Bool (lua_State *L, const char *name) { double v = luaL_optnumber (L, 1, 0); lua_pushboolean (L, oapiCreatorProbe (name, &v) && v != 0); return 1; }
+			static int ShipInView (lua_State *L) { return Bool (L, "ship_in_view"); } // ([fraction]: of the view, default 0.15)
+			static int EyeOutsideHull (lua_State *L) { return Bool (L, "eye_outside_hull"); }
+			static int PivotOnShip (lua_State *L) { return Bool (L, "pivot_on_ship"); }
+			static int PivotAtSelection (lua_State *L) { return Bool (L, "pivot_at_selection"); }
+			static int ShipFramed (lua_State *L) { return Bool (L, "ship_framed"); }
+			static int SelectionFramed (lua_State *L) { return Bool (L, "selection_framed"); }
+			static int Num (lua_State *L, const char *name) { double v = 0; if (oapiCreatorProbe (name, &v)) lua_pushnumber (L, v); else lua_pushnil (L); return 1; }
+			static int ViewFraction (lua_State *L) { return Num (L, "view_fraction"); } // [layout19]
+			static int CameraPolarDeg (lua_State *L) { return Num (L, "camera_polar_deg"); }
+			static int GuideHeight (lua_State *L) { return Num (L, "guide_height"); }
+			static int Named (lua_State *L, const char *pre) { std::string n = std::string (pre) + luaL_checkstring (L, 1); return Num (L, n.c_str ()); }
+			static int CameraAngleDeg (lua_State *L) { return Named (L, "camera_angle_deg:"); } // (a face's label: "TOP" ...)
+			static int CubeAxis (lua_State *L) { return Named (L, "cube_axis:"); }
+			static int CameraPhiDeg (lua_State *L) { return Num (L, "camera_phi_deg"); }
+			static int CameraThtDeg (lua_State *L) { return Num (L, "camera_tht_deg"); }
+			static int ViewWidthFraction (lua_State *L) { return Num (L, "view_width_fraction"); }
+			static int SlimOverlap (lua_State *L) { return Num (L, "slim_overlap"); }
+			static int DisplayW (lua_State *L) { return Num (L, "display_w"); }
+			static int NodeMarkers (lua_State *L) { return Num (L, "placing:markers"); } // [r19]
+			static int FreeFittingNodes (lua_State *L) { return Num (L, "placing:fitting"); }
+			static int CandFallback (lua_State *L) { return Bool (L, "placing:fallback"); }
+			static int GhostShown (lua_State *L) { return Bool (L, "placing:ghost"); }
+			static int GhostParts (lua_State *L) { return Num (L, "placing:ghostparts"); }
+			static int CandText (lua_State *L) { char b[512] = ""; if (!oapiCreatorProbeText ("placing:text", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
+			static int CandMode (lua_State *L) { // ("none", "root", "node", "surface", "free")
+				static const char *n[] = { "none", "root", "node", "surface", "free" };
+				double v = 0;
+				int i = oapiCreatorProbe ("placing:mode", &v) ? (int)v : 0;
+				lua_pushstring (L, n[i >= 0 && i < 5 ? i : 0]);
+				return 1;
+			}
+			static int DisplayH (lua_State *L) { return Num (L, "display_h"); }
+			static int PartPos (lua_State *L) { // [gizmo19] {x, y, z} of a part (nil: no such part)
+				std::string id = luaL_checkstring (L, 1);
+				double v[3];
+				for (int i = 0; i < 3; i++) { std::string n = "part_pos:" + id + ":" + (char)('x' + i); v[i] = 0; if (!oapiCreatorProbe (n.c_str (), &v[i])) { lua_pushnil (L); return 1; } }
+				lua_createtable (L, 0, 3);
+				lua_pushnumber (L, v[0]); lua_setfield (L, -2, "x");
+				lua_pushnumber (L, v[1]); lua_setfield (L, -2, "y");
+				lua_pushnumber (L, v[2]); lua_setfield (L, -2, "z");
+				return 1;
+			}
+			static int ShipAxis (lua_State *L) { // [gizmo19] the ship's axis ("x", "y", "z") in its surface body's frame: {x, y, z}
+				std::string a = luaL_checkstring (L, 1);
+				double v[3];
+				for (int i = 0; i < 3; i++) { std::string n = "ship_axis:" + a + ":" + (char)('x' + i); v[i] = 0; if (!oapiCreatorProbe (n.c_str (), &v[i])) { lua_pushnil (L); return 1; } }
+				lua_createtable (L, 0, 3);
+				lua_pushnumber (L, v[0]); lua_setfield (L, -2, "x");
+				lua_pushnumber (L, v[1]); lua_setfield (L, -2, "y");
+				lua_pushnumber (L, v[2]); lua_setfield (L, -2, "z");
+				return 1;
+			}
+			static int HiddenCount (lua_State *L) { return Num (L, "hidden_count"); }
+			static int XRay (lua_State *L) { return Bool (L, "xray"); }
+			static int SelectedCount (lua_State *L) { return Num (L, "selected_count"); }
+			static int ShipDef (lua_State *L) { return Bool (L, "ship_def"); } // [B1]
+			static int Anchor (lua_State *L) { std::string n = std::string ("anchor:") + luaL_checkstring (L, 1); double v = 0; lua_pushboolean (L, oapiCreatorProbe (n.c_str (), &v) && v != 0); return 1; } // [merge]
+			static int TestHook (lua_State *L) { std::string n = std::string ("test:") + luaL_checkstring (L, 1); double v = 0; lua_pushboolean (L, oapiCreatorProbe (n.c_str (), &v) && v != 0); return 1; }
+			static int BinGroup (lua_State *L) { char b[256] = ""; if (!oapiCreatorProbeText ("bin_group", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; } // [r19]
+			static int FlyStart (lua_State *L) { return Num (L, "fly_start"); } // [r19]
+			static int MarkOffset (lua_State *L) { return Num (L, "mark_offset"); } // [r19] (task 6.6: the marks against the parts' meshes [m])
+			static int BaseUpright (lua_State *L) { return Num (L, "base_upright"); } // [r19] (task 6.4 fix 1: 1 the first set a base ring across the axis)
+			static int Status (lua_State *L) { char b[512] = ""; if (!oapiCreatorProbeText ("status", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
+			static int Stat (lua_State *L) { char b[256] = ""; std::string n = std::string ("stat:") + luaL_checkstring (L, 1); if (!oapiCreatorProbeText (n.c_str (), b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; } // [accfixA]
+			static int ShipMeshCount (lua_State *L) { return Num (L, "ship_mesh_count"); }
+			static int Selected (lua_State *L) { char b[256] = ""; if (!oapiCreatorProbeText ("selected", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
+			static int ShapePanes (lua_State *L) { return Num (L, "shape_panes"); } // [panes19]
+			static int PanePpm (lua_State *L) { return Named (L, "pane_ppm:"); } // ("side", "top", "front", "section")
+			static int PaneContext (lua_State *L) { return Named (L, "pane_context:"); } // [panes19] fix1
+			static int SectionShared (lua_State *L) { return Bool (L, "section_shared"); }
+			static int CameraKept (lua_State *L) { return Bool (L, "camera_kept"); } // [shapeops19]
+			static int ShapePoints (lua_State *L) { return Num (L, "shape_points"); }
+			static int PartVolume (lua_State *L) { return Named (L, "part_volume:"); }
+			static int PaneDragging (lua_State *L) { return Bool (L, "pane_dragging"); }
+			static int ShapePointsShown (lua_State *L) { return Num (L, "shape_points_shown"); } // [shapeops19] fix1
+			static int ShapeSelected (lua_State *L) { return Num (L, "shape_selected"); }
+			static int DefHash (lua_State *L) { return Num (L, "def_hash"); }
+			static int RefMpp (lua_State *L) { return Named (L, "ref_mpp:"); } // [refimg19]
+			static int ShipFile (lua_State *L) { return Bool1 (L, (std::string ("ship_file:") + luaL_checkstring (L, 1)).c_str ()); }
+			static int Bool1 (lua_State *L, const char *name) { double v = 0; lua_pushboolean (L, oapiCreatorProbe (name, &v) && v != 0); return 1; }
+			static int RefFile (lua_State *L) { char b[512] = ""; std::string n = std::string ("ref_file:") + luaL_checkstring (L, 1); if (!oapiCreatorProbeText (n.c_str (), b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; }
+			static int PartParam (lua_State *L) { std::string n = std::string ("part_param:") + luaL_checkstring (L, 1) + ":" + luaL_checkstring (L, 2); return Num (L, n.c_str ()); } // [4.3]
+			static int SymGroupSize (lua_State *L) { return Named (L, "sym_group_size:"); } // [r19] (task 5.2)
+			static int PartAxis (lua_State *L) { // [accfixD] {x, y, z}: a part's own axis "x" | "y" | "z" ("n": its surface's normal) in the ship (nil: none)
+				std::string id = luaL_checkstring (L, 1), a = luaL_checkstring (L, 2);
+				double v[3];
+				for (int i = 0; i < 3; i++) { std::string n = "part_axis:" + id + ":" + a + ":" + (char)('x' + i); v[i] = 0; if (!oapiCreatorProbe (n.c_str (), &v[i])) { lua_pushnil (L); return 1; } }
+				lua_createtable (L, 0, 3);
+				lua_pushnumber (L, v[0]); lua_setfield (L, -2, "x");
+				lua_pushnumber (L, v[1]); lua_setfield (L, -2, "y");
+				lua_pushnumber (L, v[2]); lua_setfield (L, -2, "z");
+				return 1;
+			}
+			static int AnchorPos (lua_State *L) { // [accfixD] {x, y} of a UI anchor (nil: not published)
+				std::string a = luaL_checkstring (L, 1);
+				double x = 0, y = 0;
+				if (!oapiCreatorProbe (("anchor_x:" + a).c_str (), &x) || !oapiCreatorProbe (("anchor_y:" + a).c_str (), &y)) { lua_pushnil (L); return 1; }
+				lua_createtable (L, 0, 2);
+				lua_pushnumber (L, x); lua_setfield (L, -2, "x");
+				lua_pushnumber (L, y); lua_setfield (L, -2, "y");
+				return 1;
+			}
+			static int BinSearch (lua_State *L) { char b[256] = ""; if (!oapiCreatorProbeText ("bin_search", b, sizeof (b))) b[0] = 0; lua_pushstring (L, b); return 1; } // [accfixD]
+			static int ThrustMiss (lua_State *L) { return Num (L, "thrust_miss"); } // [accfixB]
+			static int MfdSavedGone (lua_State *L) { return Num (L, "mfd_saved_gone"); } // [accfixE] (in any session)
+			static int EngineNodes (lua_State *L) { return Named (L, "engine_nodes:"); } // [accfixB]
+			static int PartCount (lua_State *L) { double v = 0; if (oapiCreatorProbe ("part_count", &v)) lua_pushinteger (L, (lua_Integer)v); else lua_pushnil (L); return 1; }
+		};
+		static const struct luaL_reg creatorLib[] = {
+			{"ship_in_view", Probe::ShipInView},
+			{"eye_outside_hull", Probe::EyeOutsideHull},
+			{"pivot_on_ship", Probe::PivotOnShip},
+			{"pivot_at_selection", Probe::PivotAtSelection},
+			{"ship_framed", Probe::ShipFramed},
+			{"selection_framed", Probe::SelectionFramed},
+			{"part_count", Probe::PartCount},
+			{"view_fraction", Probe::ViewFraction},
+			{"camera_polar_deg", Probe::CameraPolarDeg},
+			{"guide_height", Probe::GuideHeight},
+			{"camera_angle_deg", Probe::CameraAngleDeg},
+			{"cube_axis", Probe::CubeAxis},
+			{"camera_phi_deg", Probe::CameraPhiDeg},
+			{"camera_tht_deg", Probe::CameraThtDeg},
+			{"view_width_fraction", Probe::ViewWidthFraction},
+			{"slim_overlap", Probe::SlimOverlap},
+			{"display_w", Probe::DisplayW},
+			{"node_markers", Probe::NodeMarkers},
+			{"free_fitting_nodes", Probe::FreeFittingNodes},
+			{"cand_mode", Probe::CandMode},
+			{"cand_fallback", Probe::CandFallback},
+			{"ghost_shown", Probe::GhostShown},
+			{"ghost_parts", Probe::GhostParts},
+			{"cand_text", Probe::CandText},
+			{"display_h", Probe::DisplayH},
+			{"part_pos", Probe::PartPos},
+			{"hidden_count", Probe::HiddenCount},
+			{"ship_axis", Probe::ShipAxis},
+			{"xray", Probe::XRay},
+			{"selected_count", Probe::SelectedCount},
+			{"ship_def", Probe::ShipDef},
+			{"anchor", Probe::Anchor},
+			{"test_hook", Probe::TestHook},
+			{"status", Probe::Status},
+			{"stat", Probe::Stat}, // [accfixA] (a figure of the hangar's top bar as shown, by its label)
+			{"ship_mesh_count", Probe::ShipMeshCount},
+			{"selected", Probe::Selected},
+			{"shape_panes", Probe::ShapePanes},
+			{"pane_ppm", Probe::PanePpm},
+			{"pane_context", Probe::PaneContext},
+			{"section_shared", Probe::SectionShared},
+			{"camera_kept", Probe::CameraKept},
+			{"shape_points", Probe::ShapePoints},
+			{"part_volume", Probe::PartVolume},
+			{"pane_dragging", Probe::PaneDragging},
+			{"shape_points_shown", Probe::ShapePointsShown},
+			{"shape_selected", Probe::ShapeSelected},
+			{"def_hash", Probe::DefHash},
+			{"part_param", Probe::PartParam},
+			{"ref_mpp", Probe::RefMpp},
+			{"ship_file", Probe::ShipFile},
+			{"ref_file", Probe::RefFile},
+			{"sym_group_size", Probe::SymGroupSize},
+			{"bin_group", Probe::BinGroup}, // [r19] (task 8.1)
+			{"fly_start", Probe::FlyStart},
+			{"base_upright", Probe::BaseUpright}, // [r19] (task 6.4 fix 1)
+			{"mark_offset", Probe::MarkOffset}, // [r19] (task 6.6)
+			{"part_axis", Probe::PartAxis}, // [accfixD]
+			{"bin_search", Probe::BinSearch}, // [accfixD]
+			{"anchor_pos", Probe::AnchorPos}, // [accfixD]
+			{"thrust_miss", Probe::ThrustMiss}, // [accfixB] (the lift-off thrust line's distance from the CG)
+			{"engine_nodes", Probe::EngineNodes}, // [accfixB] (a shape's engine nodes)
+			{"mfd_saved_gone", Probe::MfdSavedGone}, // [accfixE] (the MFDs' saved states naming a ship of a session gone)
+			{NULL, NULL}
+		};
+		luaL_openlib (L, "creator", creatorLib, 0);
+	}
+#endif
 
 	// Load the (dummy) term library
 	static const struct luaL_reg termLib[] = {
@@ -1361,13 +1755,15 @@ void Interpreter::LoadAPI ()
 	lua_pushnumber (L, oapi::ImageFileFormat::IMAGE_DDS); lua_setfield (L, -2, "DDS");
 	lua_setglobal (L, "IMAGEFORMAT");
 
-	lua_createtable (L, 0, 7);
+	lua_createtable (L, 0, 9);
 	lua_pushnumber (L, OBJTP_INVALID); lua_setfield (L, -2, "INVALID");
 	lua_pushnumber (L, OBJTP_GENERIC); lua_setfield (L, -2, "GENERIC");
 	lua_pushnumber (L, OBJTP_CBODY); lua_setfield (L, -2, "CBODY");
 	lua_pushnumber (L, OBJTP_STAR); lua_setfield (L, -2, "STAR");
 	lua_pushnumber (L, OBJTP_PLANET); lua_setfield (L, -2, "PLANET");
+	lua_pushnumber (L, OBJTP_BLACKHOLE); lua_setfield (L, -2, "BLACKHOLE");
 	lua_pushnumber (L, OBJTP_VESSEL); lua_setfield (L, -2, "VESSEL");
+	lua_pushnumber (L, OBJTP_DEBRIS); lua_setfield (L, -2, "DEBRIS");
 	lua_pushnumber (L, OBJTP_SURFBASE); lua_setfield (L, -2, "SURFBASE");
 	lua_setglobal (L, "OBJTP");
 
@@ -1703,6 +2099,7 @@ void Interpreter::DeleteVessel (OBJHANDLE hVessel)
 {
 	VESSEL *v = oapiGetVesselInterface(hVessel);
 	knownVessels.erase(v);
+	deadVessels.insert(v);
 }
 
 Interpreter *Interpreter::GetInterpreter (lua_State *L)
@@ -1825,6 +2222,10 @@ int Interpreter::AssertPrmType(lua_State *L, int idx, int prmno, int tp, const c
 		if (lua_isvector(L, idx))
 			return 1;
 
+	if (tp & PRMTP_MATRIX)
+		if (lua_ismatrix(L, idx))
+			return 1;
+
 	if (tp & PRMTP_USERDATA)
 		if (lua_isuserdata(L, idx))
 			return 1;
@@ -1848,6 +2249,8 @@ int Interpreter::AssertPrmType(lua_State *L, int idx, int prmno, int tp, const c
 		strcat(cbuf, " table or");
 	if (tp & PRMTP_VECTOR)
 		strcat(cbuf, " vector or");
+	if (tp & PRMTP_MATRIX)
+		strcat(cbuf, " matrix or");
 	if (tp & PRMTP_USERDATA)
 		strcat(cbuf, " userdata or");
 
@@ -2903,6 +3306,387 @@ int Interpreter::oapiGetObjectName (lua_State *L)
 }
 
 /***
+Returns the number of surface bases of a planet.
+@function get_basecount
+@tparam handle hplanet planet handle
+@treturn int number of bases
+*/
+int Interpreter::oapi_get_basecount (lua_State *L)
+{
+	OBJHANDLE hP;
+	ASSERT_SYNTAX(lua_islightuserdata (L,1) && (hP = lua_toObject (L,1)), "Argument 1: invalid object");
+	lua_pushinteger (L, ::oapiGetBaseCount (hP));
+	return 1;
+}
+
+/***
+Returns a surface base of a planet by its index.
+@function get_basebyindex
+@tparam handle hplanet planet handle
+@tparam int index base index (0 <= index < get_basecount(hplanet))
+@treturn handle base handle (nil if out of range)
+*/
+int Interpreter::oapi_get_basebyindex (lua_State *L)
+{
+	OBJHANDLE hP;
+	ASSERT_SYNTAX(lua_islightuserdata (L,1) && (hP = lua_toObject (L,1)), "Argument 1: invalid object");
+	ASSERT_SYNTAX(lua_isnumber (L,2), "Argument 2: invalid type (expected number)");
+	int i = (int)lua_tointeger (L,2);
+	OBJHANDLE hB = (i >= 0 && i < (int)::oapiGetBaseCount (hP) ? ::oapiGetBaseByIndex (hP, i) : 0);
+	if (hB) lua_pushlightuserdata (L, hB); else lua_pushnil (L);
+	return 1;
+}
+
+/***
+Returns a surface base of a planet by its name.
+@function get_basebyname
+@tparam handle hplanet planet handle
+@tparam string name base name
+@treturn handle base handle (nil if not found)
+*/
+/***
+[basebuilder] The BASE-V2.0 text a base was made from.
+@function get_basesourcetext
+@tparam handle hBase base handle
+@treturn string its text
+*/
+int Interpreter::oapi_get_basesourcetext (lua_State *L)
+{
+	OBJHANDLE hB;
+	ASSERT_SYNTAX(lua_islightuserdata (L,1) && (hB = lua_toObject (L,1)), "Argument 1: invalid object");
+	lua_pushstring (L, ::oapiGetBaseSourceText (hB));
+	return 1;
+}
+
+/***
+[basebuilder] The number of a planet's navigation transmitters (its own and its bases' VORs).
+@function get_planetnavcount
+@tparam handle hPlanet planet handle
+@treturn int number of transmitters
+*/
+int Interpreter::oapi_get_planetnavcount (lua_State *L)
+{
+	OBJHANDLE hP;
+	ASSERT_SYNTAX(lua_islightuserdata (L,1) && (hP = lua_toObject (L,1)), "Argument 1: invalid object");
+	lua_pushinteger (L, ::oapiGetPlanetNavCount (hP));
+	return 1;
+}
+
+/***
+[basebuilder] The session's world: its folder ("" in an ordinary scenario).
+@function world_dir
+@treturn string folder
+*/
+int Interpreter::oapi_world_dir (lua_State *L)
+{
+	lua_pushstring (L, ::oapiWorldDir ());
+	return 1;
+}
+
+/***
+[basebuilder] Save into the session's world.
+@function world_save
+@tparam string kind "quick" or "autosave"
+@treturn string the save's path, or nil (not in a world, or the save failed)
+*/
+int Interpreter::oapi_world_save (lua_State *L)
+{
+	ASSERT_SYNTAX(lua_isstring (L,1), "Argument 1: string expected");
+	const char *p = ::oapiWorldSave (lua_tostring (L,1));
+	if (p) lua_pushstring (L, p); else lua_pushnil (L);
+	return 1;
+}
+
+/***
+[basebuilder] Live base edits: each call checks the edit and queues it; queued
+edits are made at the end of the frame (an edited base gets a new handle:
+bases are named). Angles in radians, x and z in the base frame (x south, z
+east) [m].
+@function base_create
+@tparam handle hplanet planet
+@tparam string name
+@tparam number lng
+@tparam number lat
+@treturn bool queued
+@treturn string why not
+*/
+static int BaseEditReturn (lua_State *L, bool ok, const char *err)
+{
+	lua_pushboolean (L, ok);
+	if (ok) lua_pushnil (L); else lua_pushstring (L, err);
+	return 2;
+}
+static int BaseEditIndex (lua_State *L, int idx, const char *err)
+{
+	if (idx >= 0) { lua_pushinteger (L, idx); lua_pushnil (L); }
+	else { lua_pushnil (L); lua_pushstring (L, err); }
+	return 2;
+}
+int Interpreter::oapi_base_create (lua_State *L)
+{
+	OBJHANDLE hP = lua_toObject (L, 1);
+	char err[256] = "";
+	bool ok = ::oapiBaseCreate (hP, luaL_checkstring (L, 2), luaL_checknumber (L, 3), luaL_checknumber (L, 4), err, sizeof (err));
+	return BaseEditReturn (L, ok, err);
+}
+/*** @function base_delete @tparam handle hplanet @tparam string name @treturn bool @treturn string */
+int Interpreter::oapi_base_delete (lua_State *L)
+{
+	char err[256] = "";
+	bool ok = ::oapiBaseDelete (lua_toObject (L, 1), luaL_checkstring (L, 2), err, sizeof (err));
+	return BaseEditReturn (L, ok, err);
+}
+/*** @function base_rename @tparam handle hplanet @tparam string name @tparam string newname @treturn bool @treturn string */
+int Interpreter::oapi_base_rename (lua_State *L)
+{
+	char err[256] = "";
+	bool ok = ::oapiBaseRename (lua_toObject (L, 1), luaL_checkstring (L, 2), luaL_checkstring (L, 3), err, sizeof (err));
+	return BaseEditReturn (L, ok, err);
+}
+/*** @function base_add_mesh @tparam handle hplanet @tparam string base @tparam string mesh @tparam number x @tparam number z @tparam number rot @treturn int index (nil: refused) @treturn string */
+int Interpreter::oapi_base_add_mesh (lua_State *L)
+{
+	char err[256] = "";
+	int i = ::oapiBaseAddMesh (lua_toObject (L, 1), luaL_checkstring (L, 2), luaL_checkstring (L, 3), luaL_checknumber (L, 4), luaL_checknumber (L, 5), luaL_optnumber (L, 6, 0.0), err, sizeof (err));
+	return BaseEditIndex (L, i, err);
+}
+/*** @function base_add_pad @tparam handle hplanet @tparam string base @tparam string size "small", "medium" or "large" @tparam number x @tparam number z @tparam number rot @treturn int index @treturn string */
+int Interpreter::oapi_base_add_pad (lua_State *L)
+{
+	char err[256] = "";
+	std::string s = luaL_checkstring (L, 3);
+	int size = s == "small" ? 0 : s == "large" ? 2 : 1;
+	int i = ::oapiBaseAddPad (lua_toObject (L, 1), luaL_checkstring (L, 2), size, luaL_checknumber (L, 4), luaL_checknumber (L, 5), luaL_optnumber (L, 6, 0.0), err, sizeof (err));
+	return BaseEditIndex (L, i, err);
+}
+/*** @function base_add_runway @tparam handle hplanet @tparam string base @tparam number x @tparam number z @tparam number heading @tparam number length @tparam number width @tparam bool lights @treturn int index @treturn string */
+int Interpreter::oapi_base_add_runway (lua_State *L)
+{
+	char err[256] = "";
+	int i = ::oapiBaseAddRunway (lua_toObject (L, 1), luaL_checkstring (L, 2), luaL_checknumber (L, 3), luaL_checknumber (L, 4), luaL_checknumber (L, 5),
+		luaL_checknumber (L, 6), luaL_checknumber (L, 7), lua_toboolean (L, 8) != 0, err, sizeof (err));
+	return BaseEditIndex (L, i, err);
+}
+/*** @function base_move_object @tparam handle hplanet @tparam string base @tparam int index @tparam number x @tparam number z @tparam number rot @treturn bool @treturn string */
+int Interpreter::oapi_base_move_object (lua_State *L)
+{
+	char err[256] = "";
+	bool ok = ::oapiBaseMoveObject (lua_toObject (L, 1), luaL_checkstring (L, 2), (int)luaL_checkinteger (L, 3), luaL_checknumber (L, 4), luaL_checknumber (L, 5), luaL_optnumber (L, 6, 0.0), err, sizeof (err));
+	return BaseEditReturn (L, ok, err);
+}
+/*** @function base_remove_object @tparam handle hplanet @tparam string base @tparam int index @treturn bool @treturn string */
+int Interpreter::oapi_base_remove_object (lua_State *L)
+{
+	char err[256] = "";
+	bool ok = ::oapiBaseRemoveObject (lua_toObject (L, 1), luaL_checkstring (L, 2), (int)luaL_checkinteger (L, 3), err, sizeof (err));
+	return BaseEditReturn (L, ok, err);
+}
+/*** A base's objects as they will be (with the queued edits).
+@function base_objects @tparam handle hplanet @tparam string base @treturn table {kind=, x=, z=, rot=} each, from 1 (nil: no such base) */
+int Interpreter::oapi_base_objects (lua_State *L)
+{
+	OBJHANDLE hP = lua_toObject (L, 1);
+	const char *b = luaL_checkstring (L, 2);
+	int n = ::oapiBaseObjectCount (hP, b);
+	if (n < 0) { lua_pushnil (L); return 1; }
+	lua_createtable (L, n, 0);
+	for (int i = 0; i < n; i++) {
+		char kw[64];
+		double x, z, r;
+		::oapiBaseObject (hP, b, i, kw, sizeof (kw), &x, &z, &r);
+		lua_createtable (L, 0, 4);
+		lua_pushstring (L, kw); lua_setfield (L, -2, "kind");
+		lua_pushnumber (L, x); lua_setfield (L, -2, "x");
+		lua_pushnumber (L, z); lua_setfield (L, -2, "z");
+		lua_pushnumber (L, r); lua_setfield (L, -2, "rot");
+		lua_rawseti (L, -2, i + 1);
+	}
+	return 1;
+}
+/*** @function base_edit_pending @treturn int edits waiting for the end of the frame */
+int Interpreter::oapi_base_edit_pending (lua_State *L)
+{
+	lua_pushinteger (L, ::oapiBaseEditPending ());
+	return 1;
+}
+/*** @function base_hulls_ready @tparam handle hbase @treturn bool its collision hulls made @treturn int objects with hulls @treturn int of those decomposed (not cached) */
+int Interpreter::oapi_base_hulls_ready (lua_State *L)
+{
+	int parts = 0, made = 0;
+	bool ok = ::oapiBaseHullsReady (lua_toObject (L, 1), &parts, &made);
+	lua_pushboolean (L, ok);
+	lua_pushinteger (L, parts);
+	lua_pushinteger (L, made);
+	return 3;
+}
+/*** The next rendered frame saved as a JPEG (tests, pictures).
+@function save_frame @tparam string fname @tparam int w @tparam int h @treturn bool asked for (the client can) */
+int Interpreter::oapi_save_frame (lua_State *L)
+{
+	lua_pushboolean (L, ::oapiSaveFrame (luaL_checkstring (L, 1), (DWORD)luaL_checkinteger (L, 2), (DWORD)luaL_checkinteger (L, 3)));
+	return 1;
+}
+/*** @function base_revision @tparam handle hbase @treturn int the base object's own number */
+int Interpreter::oapi_base_revision (lua_State *L)
+{
+	lua_pushinteger (L, (lua_Integer)::oapiGetBaseRevision (lua_toObject (L, 1)));
+	return 1;
+}
+
+/***
+[basebuilder] Why the last save into the world failed.
+@function world_save_error
+@treturn string the reason, or nil (it did not fail)
+*/
+int Interpreter::oapi_world_save_error (lua_State *L)
+{
+	const char *e = ::oapiWorldSaveError ();
+	if (e) lua_pushstring (L, e); else lua_pushnil (L);
+	return 1;
+}
+
+/***
+[basebuilder] The ships left out of the world save loaded (their designs missing).
+@function world_skipped
+@treturn table names
+*/
+int Interpreter::oapi_world_skipped (lua_State *L)
+{
+	int n = ::oapiWorldSkippedCount ();
+	lua_createtable (L, n, 0);
+	for (int i = 0; i < n; i++) {
+		lua_pushstring (L, ::oapiWorldSkippedName (i));
+		lua_rawseti (L, -2, i + 1);
+	}
+	return 1;
+}
+
+int Interpreter::oapi_get_basebyname (lua_State *L)
+{
+	OBJHANDLE hP;
+	ASSERT_SYNTAX(lua_islightuserdata (L,1) && (hP = lua_toObject (L,1)), "Argument 1: invalid object");
+	ASSERT_SYNTAX(lua_isstring (L,2), "Argument 2: invalid type (expected string)");
+	char name[256];
+	strncpy (name, lua_tostring (L,2), 255); name[255] = '\0';
+	OBJHANDLE hB = ::oapiGetBaseByName (hP, name);
+	if (hB) lua_pushlightuserdata (L, hB); else lua_pushnil (L);
+	return 1;
+}
+
+/***
+Returns the position of a surface base.
+@function get_baseequpos
+@tparam handle hbase base handle
+@treturn number longitude [rad]
+@treturn number latitude [rad]
+@treturn number distance from the planet's centre [m]
+*/
+int Interpreter::oapi_get_baseequpos (lua_State *L)
+{
+	OBJHANDLE hB;
+	ASSERT_SYNTAX(lua_islightuserdata (L,1) && (hB = lua_toObject (L,1)), "Argument 1: invalid object");
+	double lng, lat, rad;
+	::oapiGetBaseEquPos (hB, &lng, &lat, &rad);
+	lua_pushnumber (L, lng); lua_pushnumber (L, lat); lua_pushnumber (L, rad);
+	return 3;
+}
+
+/***
+Returns the number of landing pads of a surface base.
+@function get_basepadcount
+@tparam handle hbase base handle
+@treturn int number of pads
+*/
+int Interpreter::oapi_get_basepadcount (lua_State *L)
+{
+	OBJHANDLE hB;
+	ASSERT_SYNTAX(lua_islightuserdata (L,1) && (hB = lua_toObject (L,1)), "Argument 1: invalid object");
+	lua_pushinteger (L, ::oapiGetBasePadCount (hB));
+	return 1;
+}
+
+/***
+Returns the position of a landing pad of a surface base.
+@function get_basepadequpos
+@tparam handle hbase base handle
+@tparam int pad pad index (0 <= pad < get_basepadcount(hbase))
+@treturn number longitude [rad] (nil if out of range)
+@treturn number latitude [rad]
+@treturn number distance from the planet's centre [m]
+*/
+int Interpreter::oapi_get_basepadequpos (lua_State *L)
+{
+	OBJHANDLE hB;
+	ASSERT_SYNTAX(lua_islightuserdata (L,1) && (hB = lua_toObject (L,1)), "Argument 1: invalid object");
+	ASSERT_SYNTAX(lua_isnumber (L,2), "Argument 2: invalid type (expected number)");
+	double lng, lat, rad;
+	if (!::oapiGetBasePadEquPos (hB, (DWORD)lua_tointeger (L,2), &lng, &lat, &rad)) { lua_pushnil (L); return 1; }
+	lua_pushnumber (L, lng); lua_pushnumber (L, lat); lua_pushnumber (L, rad);
+	return 3;
+}
+
+/***
+Returns the generic buildings of a surface base (BLOCK, HANGAR, HANGAR2,
+HANGAR3, TANK: oapiGetBaseBuildings).
+@function get_basebuildings
+@tparam handle hbase base handle
+@treturn table a list of tables {type, pos (vector, base frame), rot [rad], size (vector; a tank: radius in x and z), wallh, nstep, tex}
+*/
+int Interpreter::oapi_get_basebuildings (lua_State *L)
+{
+	OBJHANDLE hB;
+	ASSERT_SYNTAX(lua_islightuserdata (L,1) && (hB = lua_toObject (L,1)), "Argument 1: invalid object");
+	DWORD n = ::oapiGetBaseBuildings (hB, nullptr, 0);
+	std::vector<BASEBUILDINGSPEC> spec (n);
+	if (n) ::oapiGetBaseBuildings (hB, spec.data (), n);
+	lua_createtable (L, (int)n, 0);
+	for (DWORD i = 0; i < n; i++) {
+		const BASEBUILDINGSPEC &s = spec[i];
+		lua_createtable (L, 0, 7);
+		lua_pushinteger (L, s.type); lua_setfield (L, -2, "type");
+		lua_pushvector (L, s.pos); lua_setfield (L, -2, "pos");
+		lua_pushnumber (L, s.rot); lua_setfield (L, -2, "rot");
+		lua_pushvector (L, s.size); lua_setfield (L, -2, "size");
+		lua_pushnumber (L, s.wallh); lua_setfield (L, -2, "wallh");
+		lua_pushinteger (L, s.nstep); lua_setfield (L, -2, "nstep");
+		lua_pushstring (L, s.tex[0]); lua_setfield (L, -2, "tex");
+		lua_rawseti (L, -2, (int)i + 1);
+	}
+	return 1;
+}
+
+/***
+Returns the trains of a surface base (TRAIN1, TRAIN2: oapiGetBaseTrains).
+@function get_basetrains
+@tparam handle hbase base handle
+@treturn table a list of tables {type (1 monorail, 2 hangrail), end1, end2 (vectors, base frame), height, maxspeed, slowzone, minpos, maxpos, tex}
+*/
+int Interpreter::oapi_get_basetrains (lua_State *L)
+{
+	OBJHANDLE hB;
+	ASSERT_SYNTAX(lua_islightuserdata (L,1) && (hB = lua_toObject (L,1)), "Argument 1: invalid object");
+	DWORD n = ::oapiGetBaseTrains (hB, nullptr, 0);
+	std::vector<TRAINSPEC> spec (n);
+	if (n) ::oapiGetBaseTrains (hB, spec.data (), n);
+	lua_createtable (L, (int)n, 0);
+	for (DWORD i = 0; i < n; i++) {
+		const TRAINSPEC &s = spec[i];
+		lua_createtable (L, 0, 10);
+		lua_pushinteger (L, s.type); lua_setfield (L, -2, "type");
+		lua_pushvector (L, s.end1); lua_setfield (L, -2, "end1");
+		lua_pushvector (L, s.end2); lua_setfield (L, -2, "end2");
+		lua_pushnumber (L, s.height); lua_setfield (L, -2, "height");
+		lua_pushnumber (L, s.maxspeed); lua_setfield (L, -2, "maxspeed");
+		lua_pushnumber (L, s.slowzone); lua_setfield (L, -2, "slowzone");
+		lua_pushnumber (L, s.minpos); lua_setfield (L, -2, "minpos");
+		lua_pushnumber (L, s.maxpos); lua_setfield (L, -2, "maxpos");
+		lua_pushstring (L, s.tex); lua_setfield (L, -2, "tex");
+		lua_rawseti (L, -2, (int)i + 1);
+	}
+	return 1;
+}
+
+/***
 Delete a vessel object.
 @function del_vessel
 @tparam ?string|handle id vessel identifier: either the vessel name, or vessel handle
@@ -2925,14 +3709,45 @@ Create a vessel object.
 @function create_vessel
 @tparam string name vessel name
 @tparam string classname vessel class name
-@treturn handle|nil vessel handle
+@tparam vesselstatus|vesselstatus2|table status its state: from vessel:get_rawstatus(1 or 2), or a table
+  of VESSELSTATUS fields (as vessel:get_status(1) gives; rbody needed)
+@treturn handle|nil vessel handle (nil: no such vessel class)
 */
 int Interpreter::oapi_create_vessel(lua_State* L)
 {
+	static const char *funcname = "create_vessel";
+	AssertPrmType(L, 1, 1, PRMTP_STRING, funcname);
+	AssertPrmType(L, 2, 2, PRMTP_STRING, funcname);
 	const char* name = lua_tostring(L, 1);
 	const char* classname = lua_tostring(L, 2);
-	VESSELSTATUS *vs = (VESSELSTATUS*)lua_touserdata(L, 3);
-	OBJHANDLE hObj = oapiCreateVessel(name, classname, *vs);
+	// (the status: a raw VESSELSTATUS or VESSELSTATUS2, or a table; anything
+	// else was read as a VESSELSTATUS: a table crashed Orbiter)
+	auto isRaw = [L](const char *mt) {
+		if (!lua_isuserdata (L, 3) || lua_islightuserdata (L, 3) || !lua_getmetatable (L, 3)) return false;
+		luaL_getmetatable (L, mt);
+		bool same = lua_rawequal (L, -1, -2) != 0;
+		lua_pop (L, 2);
+		return same;
+	};
+	OBJHANDLE hObj = NULL;
+	if (isRaw ("VESSELSTATUS2.table")) {
+		hObj = oapiCreateVesselEx (name, classname, lua_touserdata (L, 3));
+	} else if (isRaw ("VESSELSTATUS.table")) {
+		hObj = oapiCreateVessel (name, classname, *(VESSELSTATUS*)lua_touserdata (L, 3));
+	} else if (lua_istable (L, 3)) {
+		VESSELSTATUS *vs = (VESSELSTATUS*)lua_newuserdata (L, sizeof (VESSELSTATUS));
+		memset (vs, 0, sizeof (VESSELSTATUS));
+		int ud = lua_gettop (L);
+		lua_pushcfunction (L, vsset);
+		lua_pushvalue (L, ud);
+		lua_pushvalue (L, 3);
+		lua_call (L, 2, 0);
+		if (!vs->rbody) return luaL_error (L, "%s: the status table has no rbody", funcname);
+		hObj = oapiCreateVessel (name, classname, *vs);
+		lua_pop (L, 1);
+	} else {
+		return luaL_error (L, "%s: argument 3: a vessel status expected (vessel:get_rawstatus or a table)", funcname);
+	}
 	if (hObj) lua_pushlightuserdata(L, hObj);
 	else lua_pushnil(L);
 	return 1;
@@ -3604,6 +4419,44 @@ int Interpreter::oapi_cockpit_mode(lua_State* L)
 }
 
 /***
+[panels] Show a 2D instrument panel (in the 2D panel cockpit mode).
+@function set_panel
+@tparam int id panel identifier (>= 0)
+@treturn bool true if the panel was shown
+*/
+int Interpreter::oapi_set_panel(lua_State* L)
+{
+	int id = (int)luaL_checkinteger(L, 1);
+	lua_pushboolean(L, oapiSetPanel(id) != 0);
+	return 1;
+}
+
+/***
+[panels] A named element's position on the screen, as input tests aim at
+it (posix builds: oapiInputUiAnchor; e.g. "panel.<widget>.needle").
+@function ui_anchor
+@tparam string name
+@treturn number x [pixels] (nil if the element is not drawn)
+@treturn number y [pixels]
+*/
+int Interpreter::oapi_ui_anchor(lua_State* L)
+{
+	const char *name = luaL_checkstring(L, 1);
+#ifndef _WIN32
+	float x = 0, y = 0;
+	if (oapiInputUiAnchor(name, &x, &y)) {
+		lua_pushnumber(L, x);
+		lua_pushnumber(L, y);
+		return 2;
+	}
+#else
+	(void)name;
+#endif
+	lua_pushnil(L);
+	return 1;
+}
+
+/***
 Render custom HUD elements.
 
 This function should only be called from within clbk_renderHUD.
@@ -3870,11 +4723,728 @@ Do not use it in published modules!
 
 @function exit
 */
+OAPIFUNC void oapiExitOrbiter(int code); // implemented in the Orbiter core
+
 int Interpreter::oapiExit(lua_State* L)
 {
 	auto code = lua_tointeger(L, 1);
-	exit(code);
+	oapiExitOrbiter((int)code);
 	return 0; // compiler warnings
+}
+
+/***
+Events of the predicted trajectory of the focus vessel.
+
+The trajectory with the vessel's manoeuvre nodes applied is predicted in the
+background; this returns nil until a prediction is available.
+
+@function get_trajectoryevents
+@tparam handle hVessel vessel handle (the focus vessel)
+@treturn table list of events in time order: {type=string ("periapsis",
+  "apoapsis", "soi_enter", "soi_exit", "impact", "closest"), mjd=number,
+  ref=handle (reference body), pos=vector (relative to ref) [m],
+  value=number (altitude [m]; closest: distance to the target),
+  speed=number (closest: relative speed [m/s]), node=int (the node the
+  trajectory part starts at, -1 before the first)}, or nil
+*/
+int Interpreter::oapi_get_trajectoryevents (lua_State *L)
+{
+	OBJHANDLE hVessel = lua_toObject (L, 1);
+	int n = oapiGetTrajectoryEvents (hVessel, NULL, 0);
+	if (n < 0) {
+		lua_pushnil (L);
+		return 1;
+	}
+	std::vector<TRAJECTORYEVENT> ev (n);
+	n = std::min (n, oapiGetTrajectoryEvents (hVessel, ev.data(), n));
+	static const char *types[] = { "periapsis", "apoapsis", "soi_enter", "soi_exit", "impact", "closest" };
+	lua_createtable (L, n, 0);
+	for (int i = 0; i < n; i++) {
+		lua_createtable (L, 0, 7);
+		lua_pushstring (L, types[ev[i].type]);   lua_setfield (L, -2, "type");
+		lua_pushnumber (L, ev[i].mjd);           lua_setfield (L, -2, "mjd");
+		lua_pushlightuserdata (L, ev[i].hRef);   lua_setfield (L, -2, "ref");
+		lua_pushvector (L, ev[i].pos);           lua_setfield (L, -2, "pos");
+		lua_pushnumber (L, ev[i].value);         lua_setfield (L, -2, "value");
+		lua_pushnumber (L, ev[i].speed);         lua_setfield (L, -2, "speed");
+		lua_pushinteger (L, ev[i].node);         lua_setfield (L, -2, "node");
+		lua_rawseti (L, -2, i + 1);
+	}
+	return 1;
+}
+
+/***
+Set the target of trajectory predictions (closest approaches).
+
+@function set_trajectorytarget
+@tparam handle hTarget celestial body or vessel handle (nil: none)
+*/
+int Interpreter::oapi_set_trajectorytarget (lua_State *L)
+{
+	oapiSetTrajectoryTarget (lua_isnil (L, 1) ? NULL : lua_toObject (L, 1));
+	return 0;
+}
+
+/***
+Switch the map view on or off.
+
+@function set_mapview
+@tparam bool on
+@tparam[opt] handle centre the body to centre the map on: the focus vessel's
+  reference body or one of its parents (handle or name)
+@treturn bool false if there is no map view (no graphics client)
+*/
+int Interpreter::oapi_set_mapview (lua_State *L)
+{
+	bool ok = oapiSetMapView (lua_toboolean (L, 1) != 0);
+	if (ok && lua_gettop (L) >= 2 && !lua_isnil (L, 2)) {
+		OBJHANDLE h = lua_isstring (L, 2) ? oapiGetObjectByName ((char*)lua_tostring (L, 2)) : lua_toObject (L, 2);
+		ok = h && oapiSetMapCentre (h);
+	}
+	lua_pushboolean (L, ok);
+	return 1;
+}
+
+/***
+Is the map view shown?
+
+@function get_mapview
+@treturn bool
+*/
+int Interpreter::oapi_get_mapview (lua_State *L)
+{
+	lua_pushboolean (L, oapiGetMapView ());
+	return 1;
+}
+
+/***
+Open an MFD window.
+
+@function open_mfdwindow
+@tparam int mode MFD mode (MFDMODE.xxx)
+@treturn int window slot (-1: no MFD windows without a graphics client)
+*/
+int Interpreter::oapi_open_mfdwindow (lua_State *L)
+{
+	lua_pushinteger (L, oapiOpenMFDWindow ((int)luaL_checkinteger (L, 1)));
+	return 1;
+}
+
+/***
+Close an MFD window.
+
+@function close_mfdwindow
+@tparam int slot window slot
+@treturn bool false if the window wasn't open
+*/
+int Interpreter::oapi_close_mfdwindow (lua_State *L)
+{
+	lua_pushboolean (L, oapiCloseMFDWindow ((int)luaL_checkinteger (L, 1)));
+	return 1;
+}
+
+/***
+Mode of the MFD in a window.
+
+@function get_mfdwindowmode
+@tparam int slot window slot
+@treturn int MFD mode (MFDMODE.xxx; MFDMODE.NONE if the window is closed or off)
+*/
+int Interpreter::oapi_get_mfdwindowmode (lua_State *L)
+{
+	lua_pushinteger (L, oapiGetMFDWindowMode ((int)luaL_checkinteger (L, 1)));
+	return 1;
+}
+
+/***
+Start a transfer search for a vessel: the launch windows over the next years
+and the best transfer of the first window (computed in the background: see
+transfer_info).
+
+@function transfer_search
+@tparam handle hVessel vessel in orbit about its departure body
+@tparam handle hTarget target (a body with the same parent, or a moon of the departure body)
+@tparam[opt=0] int objective 0: least total velocity change, 1: least ejection
+@tparam[opt=0] number alt periapsis altitude at the target [m] (0: default)
+@tparam[opt=0] number apo apoapsis altitude of the capture orbit [m] (0: circular)
+@treturn bool false if no transfer is possible
+*/
+int Interpreter::oapi_transfer_search (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1), ht = lua_toObject (L, 2);
+	int obj = (int)luaL_optinteger (L, 3, 0);
+	double alt = luaL_optnumber (L, 4, 0.0), apo = luaL_optnumber (L, 5, 0.0);
+	lua_pushboolean (L, hv && ht && oapiTransferSearch (hv, ht, obj, alt, apo));
+	return 1;
+}
+
+/***
+Select a transfer of the search.
+
+@function transfer_select
+@tparam handle hVessel
+@tparam number dep departure [MJD] (< 0: the optimum)
+@tparam number tof time of flight [days]
+@treturn bool
+*/
+int Interpreter::oapi_transfer_select (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	lua_pushboolean (L, hv && oapiTransferSelect (hv, luaL_checknumber (L, 2), luaL_optnumber (L, 3, 0.0)));
+	return 1;
+}
+
+/***
+Make the manoeuvre nodes of the selected transfer (computed in the background).
+
+@function transfer_nodes
+@tparam handle hVessel
+@tparam[opt=false] bool arm fly them with the burn autopilot
+@treturn bool
+*/
+int Interpreter::oapi_transfer_nodes (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	lua_pushboolean (L, hv && oapiTransferMakeNodes (hv, lua_toboolean (L, 2) != 0));
+	return 1;
+}
+
+/***
+Compute the next correction burn of the transfer now.
+
+@function transfer_correct
+@tparam handle hVessel
+@treturn bool
+*/
+int Interpreter::oapi_transfer_correct (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	lua_pushboolean (L, hv && oapiTransferCorrect (hv));
+	return 1;
+}
+
+/***
+State of a vessel's transfer planner.
+
+@function transfer_info
+@tparam handle hVessel
+@treturn table fields job (0 none, 1 search, 2 targeting, 3 correction, 4 suggestions), progress,
+  serial, valid, dep, tof, dv_eject, dv_capture, dv_total, c3, vinf_arr, burn_mjd,
+  burn_dv (vector), plan_valid, arr_mjd, peri_alt, peri_target, incl,
+  ncorrections, next_mjd, next_role (0 ejection, 1 correction, 2 capture, 3 flyby,
+  4 deep-space manoeuvre), nflyby, dv_flyby, dv_dsm, message; nil if the vessel has no planner
+*/
+int Interpreter::oapi_transfer_info (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	TRANSFERINFO ti;
+	if (!hv || !oapiTransferInfo (hv, &ti)) { lua_pushnil (L); return 1; }
+	lua_newtable (L);
+	auto num = [&](const char *k, double v) { lua_pushnumber (L, v); lua_setfield (L, -2, k); };
+	num ("job", ti.job); num ("progress", ti.progress); num ("serial", ti.serial);
+	lua_pushboolean (L, ti.valid); lua_setfield (L, -2, "valid");
+	num ("dep", ti.dep); num ("tof", ti.tof);
+	num ("dv_eject", ti.dvEject); num ("dv_capture", ti.dvCapture); num ("dv_total", ti.dvTotal);
+	num ("c3", ti.c3); num ("vinf_arr", ti.vinfArr); num ("burn_mjd", ti.burnMjd);
+	lua_pushvector (L, ti.burnDv); lua_setfield (L, -2, "burn_dv");
+	lua_pushboolean (L, ti.planValid); lua_setfield (L, -2, "plan_valid");
+	num ("arr_mjd", ti.arrMjd); num ("peri_alt", ti.periAlt); num ("peri_target", ti.periTarget);
+	num ("incl", ti.incl); num ("incl_min", ti.inclMin); num ("ncorrections", ti.nCorrections);
+	num ("next_mjd", ti.nextMjd); num ("next_role", ti.nextRole);
+	num ("nflyby", ti.nFlyby); num ("dv_flyby", ti.dvFlyby); num ("dv_dsm", ti.dvDsm);
+	lua_pushstring (L, ti.message); lua_setfield (L, -2, "message");
+	return 1;
+}
+
+/***
+Set a vessel's ideal drive (relativistic travel): a proper acceleration
+along the vessel's z axis, either way, needing no propellant. While it is on, or the
+vessel moves faster than 0.003 c, the vessel flies relativistically.
+
+@function set_reldrive
+@tparam handle hVessel
+@tparam number accel proper acceleration along +z [m/s^2] (negative: along -z; at most 1.25 10^6 g)
+@tparam bool on
+@treturn bool false if refused (docked or attached vessels)
+*/
+int Interpreter::oapi_set_reldrive (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	double a = luaL_checknumber (L, 2);
+	bool on = lua_toboolean (L, 3) != 0;
+	lua_pushboolean (L, hv && oapiSetRelDrive (hv, a, on));
+	return 1;
+}
+
+/***
+State of a vessel's relativistic travel.
+
+@function get_relstate
+@tparam handle hVessel
+@treturn table fields drive (bool: on), relativistic (bool), strongfield
+  (bool: in a black hole's strong field), swallowed (bool: lost in a black hole), accel [m/s^2],
+  in a strong field: hole (handle), holer [m], clockrate, tidal [m/s^2 across the vessel],
+  hover [m/s^2: to stay at rest there, 0: impossible], speedstatic [m/s], inside (bool: the horizon);
+  speed [m/s, global frame], gamma, clockofs (the vessel's clock less the
+  simulation time [s]), shipmjd; nil for an invalid vessel
+*/
+int Interpreter::oapi_get_relstate (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	RELSTATE rs;
+	if (!hv || !oapiGetRelState (hv, &rs)) { lua_pushnil (L); return 1; }
+	lua_newtable (L);
+	auto num = [&](const char *k, double v) { lua_pushnumber (L, v); lua_setfield (L, -2, k); };
+	lua_pushboolean (L, (rs.flags & RELSTATE_DRIVE) != 0); lua_setfield (L, -2, "drive");
+	lua_pushboolean (L, (rs.flags & RELSTATE_RELATIVISTIC) != 0); lua_setfield (L, -2, "relativistic");
+	lua_pushboolean (L, (rs.flags & RELSTATE_STRONGFIELD) != 0); lua_setfield (L, -2, "strongfield");
+	lua_pushboolean (L, (rs.flags & RELSTATE_SWALLOWED) != 0); lua_setfield (L, -2, "swallowed");
+	num ("accel", rs.accel); num ("speed", rs.speed); num ("gamma", rs.gamma);
+	num ("clockofs", rs.clockOfs); num ("shipmjd", rs.shipMJD);
+	if (rs.hole) {
+		lua_pushlightuserdata (L, rs.hole); lua_setfield (L, -2, "hole");
+		num ("holer", rs.holeR); num ("clockrate", rs.clockRate); num ("tidal", rs.tidal);
+		num ("hover", rs.hover); num ("speedstatic", rs.speedStatic);
+		lua_pushboolean (L, rs.insideHorizon); lua_setfield (L, -2, "inside");
+	}
+	return 1;
+}
+
+/***
+Set the clock a vessel carries along.
+
+@function set_shipclock
+@tparam handle hVessel
+@tparam number ofs the vessel's clock less the simulation time [s]
+@treturn bool
+*/
+int Interpreter::oapi_set_shipclock (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	lua_pushboolean (L, hv && oapiSetShipClock (hv, luaL_checknumber (L, 2)));
+	return 1;
+}
+
+/***
+Set a ship-time warp: time acceleration on the focus vessel's own clock
+(the simulation's follows it; beyond 10^5 only in deep space). Setting the
+simulation's time acceleration ends it.
+
+@function set_shipwarp
+@tparam number warp on the vessel's clock (0.1 to 10^9; 0: off)
+*/
+int Interpreter::oapi_set_shipwarp (lua_State *L)
+{
+	oapiSetShipWarp (luaL_checknumber (L, 1));
+	return 0;
+}
+
+/***
+A named star (interstellar travel), as at the current simulation time.
+
+@function get_namedstar
+@tparam string|number star name, or index (0: the Galactic Centre)
+@treturn table fields name, index (in the sky's catalogue), teff [K], lum
+  (bolometric [L_sun]), lumv (V band), radius [m], pos, vel (global frame
+  [m], [m/s]), body (the star body of the world it is, Config/Systems; if
+  any); nil if none
+*/
+int Interpreter::oapi_get_namedstar (lua_State *L)
+{
+	int idx = -1;
+	if (lua_isnumber (L, 1)) idx = (int)lua_tointeger (L, 1);
+	else if (lua_isstring (L, 1)) {
+		std::string want = lua_tostring (L, 1);
+		for (int i = 0; i < oapiNamedStarCount (); i++) {
+			NAMEDSTAR s;
+			if (oapiGetNamedStar (i, &s) && want == s.name) { idx = i; break; }
+		}
+	}
+	NAMEDSTAR s;
+	if (idx < 0 || !oapiGetNamedStar (idx, &s)) { lua_pushnil (L); return 1; }
+	lua_newtable (L);
+	lua_pushstring (L, s.name); lua_setfield (L, -2, "name");
+	lua_pushinteger (L, s.index); lua_setfield (L, -2, "index");
+	lua_pushnumber (L, s.teff); lua_setfield (L, -2, "teff");
+	lua_pushnumber (L, s.lum); lua_setfield (L, -2, "lum");
+	lua_pushnumber (L, s.lumV); lua_setfield (L, -2, "lumv");
+	lua_pushnumber (L, s.radius); lua_setfield (L, -2, "radius");
+	lua_pushvector (L, s.pos); lua_setfield (L, -2, "pos");
+	lua_pushvector (L, s.vel); lua_setfield (L, -2, "vel");
+	if (s.body) { lua_pushlightuserdata (L, s.body); lua_setfield (L, -2, "body"); }
+	return 1;
+}
+
+/***
+The ship-time warp (0: off).
+
+@function get_shipwarp
+@treturn number
+*/
+int Interpreter::oapi_get_shipwarp (lua_State *L)
+{
+	lua_pushnumber (L, oapiGetShipWarp ());
+	return 1;
+}
+
+/***
+Set the trip of a vessel's ideal-drive autopilot (relativistic travel).
+
+@function reltrip_set
+@tparam handle hVessel
+@tparam table spec fields target (handle or name; a name no object has: a
+  named star), star (a named star, or "Galactic Centre": interstellar
+  travel), arrival ("rest", "orbit" or "flyby"), alt (above the target's
+  surface [m], default 1000 km; a star: the distance from it, nil its
+  default; a black hole: above its horizon, nil its default, where the drive
+  holds the vessel), accel (proper
+  acceleration [m/s^2]), time (trip time [s]: arrive after it; nil: as soon
+  as possible)
+@treturn bool
+*/
+int Interpreter::oapi_reltrip_set (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	luaL_checktype (L, 2, LUA_TTABLE);
+	RELTRIPSPEC rs = {};
+	rs.accel = 1000.0 * 9.80665, rs.altitude = 1e6, rs.fastest = 1, rs.tripTime = 86400.0;
+	std::string star;
+	lua_getfield (L, 2, "target");
+	if (lua_isstring (L, -1)) {
+		// (a body or vessel by name, else a named star)
+		rs.hTarget = oapiGetObjectByName ((char*)lua_tostring (L, -1));
+		if (!rs.hTarget) star = lua_tostring (L, -1);
+	} else if (lua_islightuserdata (L, -1)) rs.hTarget = (OBJHANDLE)lua_touserdata (L, -1);
+	lua_pop (L, 1);
+	lua_getfield (L, 2, "star");
+	if (lua_isstring (L, -1)) star = lua_tostring (L, -1), rs.hTarget = 0;
+	lua_pop (L, 1);
+	if (!rs.hTarget && !star.empty ()) rs.star = star.c_str (), rs.altitude = 0.0;
+	if (rs.hTarget && oapiGetObjectType (rs.hTarget) == OBJTP_BLACKHOLE) rs.altitude = 0.0; // (its default)
+	lua_getfield (L, 2, "arrival");
+	if (lua_isstring (L, -1)) {
+		const char *a = lua_tostring (L, -1);
+		rs.arrival = !strcmp (a, "orbit") ? 1 : !strcmp (a, "flyby") ? 2 : 0;
+	}
+	lua_pop (L, 1);
+	lua_getfield (L, 2, "alt");
+	if (lua_isnumber (L, -1)) rs.altitude = lua_tonumber (L, -1);
+	lua_pop (L, 1);
+	lua_getfield (L, 2, "accel");
+	if (lua_isnumber (L, -1)) rs.accel = lua_tonumber (L, -1);
+	lua_pop (L, 1);
+	lua_getfield (L, 2, "time");
+	if (lua_isnumber (L, -1)) rs.fastest = 0, rs.tripTime = lua_tonumber (L, -1);
+	lua_pop (L, 1);
+	lua_pushboolean (L, hv && (rs.hTarget || rs.star) && oapiRelTripSet (hv, &rs));
+	return 1;
+}
+
+/***
+Engage or disengage a vessel's trip autopilot.
+
+@function reltrip_engage
+@tparam handle hVessel
+@tparam bool on
+@treturn bool false if refused
+*/
+int Interpreter::oapi_reltrip_engage (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	lua_pushboolean (L, hv && oapiRelTripEngage (hv, lua_toboolean (L, 2) != 0));
+	return 1;
+}
+
+/***
+State of a vessel's trip autopilot and its plan (engaged: the autopilot's;
+else a preview from the current state).
+
+@function reltrip_info
+@tparam handle hVessel
+@treturn table fields phase ("Idle", "Aligning", "Accelerating", "Coasting",
+  "Decelerating", "Arrived", "No trip"), phase_id, ok (plan valid), arr_mjd,
+  time (to the arrival [s]), shiptime (the same on the vessel's clock [s]),
+  vmax [m/s], dv (proper velocity change [m/s]), atterr [rad], message;
+  the settings: target (handle), star (a named star's name), arrival
+  ("rest", "orbit", "flyby"), alt, accel, fastest (bool), settime [s];
+  distance and speed (relative to the target now [m], [m/s])
+*/
+int Interpreter::oapi_reltrip_info (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	RELTRIPINFO ri;
+	if (!hv || !oapiRelTripInfo (hv, &ri)) { lua_pushnil (L); return 1; }
+	static const char *ph[] = { "Idle", "Aligning", "Accelerating", "Coasting", "Decelerating", "Arrived", "No trip", "Holding" };
+	lua_newtable (L);
+	auto num = [&](const char *k, double v) { lua_pushnumber (L, v); lua_setfield (L, -2, k); };
+	lua_pushstring (L, ri.phase >= 0 && ri.phase <= 7 ? ph[ri.phase] : "-"); lua_setfield (L, -2, "phase");
+	num ("phase_id", ri.phase);
+	lua_pushboolean (L, ri.planOk); lua_setfield (L, -2, "ok");
+	num ("arr_mjd", ri.arriveMJD); num ("time", ri.tripTime); num ("shiptime", ri.shipTime);
+	num ("vmax", ri.vmax); num ("dv", ri.properDv); num ("atterr", ri.attErr);
+	lua_pushstring (L, ri.message); lua_setfield (L, -2, "message");
+	if (ri.hTarget) { lua_pushlightuserdata (L, ri.hTarget); lua_setfield (L, -2, "target"); }
+	if (ri.star[0]) { lua_pushstring (L, ri.star); lua_setfield (L, -2, "star"); }
+	lua_pushnumber (L, ri.distance); lua_setfield (L, -2, "distance");
+	lua_pushnumber (L, ri.speed); lua_setfield (L, -2, "speed");
+	static const char *arr[] = { "rest", "orbit", "flyby" };
+	lua_pushstring (L, arr[ri.arrival < 0 ? 0 : ri.arrival > 2 ? 2 : ri.arrival]); lua_setfield (L, -2, "arrival");
+	num ("alt", ri.altitude); num ("accel", ri.accel);
+	lua_pushboolean (L, ri.fastest); lua_setfield (L, -2, "fastest");
+	num ("settime", ri.setTime);
+	return 1;
+}
+
+/***
+Set the route of a vessel's transfer planner: gravity assists (the
+advanced mode). The next transfer_search optimises the route; transfer_nodes
+then targets each flyby in full gravity.
+
+@function transfer_route
+@tparam handle hVessel
+@tparam table flybys the flyby bodies in order (handles or names; empty: direct transfers)
+@tparam[opt] table opts fields dsm (bool: deep-space manoeuvres instead of powered flybys),
+  revs (full revolutions per leg, default 0), maxtof (longest flight [days], 0: none),
+  alts (least altitude of each flyby [m])
+@treturn bool false if a body is invalid
+*/
+int Interpreter::oapi_transfer_route (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	luaL_checktype (L, 2, LUA_TTABLE);
+	std::vector<OBJHANDLE> fb;
+	std::vector<double> alt;
+	int n = (int)lua_objlen (L, 2);
+	for (int i = 1; i <= n; i++) {
+		lua_rawgeti (L, 2, i);
+		OBJHANDLE h = lua_isstring (L, -1) ? oapiGetObjectByName ((char*)lua_tostring (L, -1)) : lua_toObject (L, -1);
+		lua_pop (L, 1);
+		if (!h) { lua_pushboolean (L, 0); return 1; }
+		fb.push_back (h);
+	}
+	DWORD flags = 0;
+	int revs = 0;
+	double maxtof = 0.0;
+	if (lua_istable (L, 3)) {
+		lua_getfield (L, 3, "dsm"); if (lua_toboolean (L, -1)) flags |= TRANSFER_ROUTE_DSM; lua_pop (L, 1);
+		lua_getfield (L, 3, "revs"); if (lua_isnumber (L, -1)) revs = (int)lua_tointeger (L, -1); lua_pop (L, 1);
+		lua_getfield (L, 3, "maxtof"); if (lua_isnumber (L, -1)) maxtof = lua_tonumber (L, -1); lua_pop (L, 1);
+		lua_getfield (L, 3, "alts");
+		if (lua_istable (L, -1))
+			for (int i = 1; i <= n; i++) { lua_rawgeti (L, -1, i); alt.push_back (lua_isnumber (L, -1) ? lua_tonumber (L, -1) : 0.0); lua_pop (L, 1); }
+		lua_pop (L, 1);
+	}
+	lua_pushboolean (L, hv && oapiTransferSetRoute (hv, fb.data(), n, alt.empty() ? NULL : alt.data(), flags, revs, maxtof));
+	return 1;
+}
+
+/***
+Flybys of the selected route.
+
+@function transfer_flybys
+@tparam handle hVessel
+@treturn table list of {body (name), mjd, alt (planned periapsis [MJD], [m]), min_alt,
+  turn [rad], vinf_in, vinf_out, dv (powered flyby), pred_mjd, pred_alt (predicted after
+  transfer_nodes; 0 before)}
+*/
+int Interpreter::oapi_transfer_flybys (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	int n = hv ? oapiTransferFlyby (hv, 0, NULL) : 0;
+	lua_createtable (L, n, 0);
+	for (int i = 0; i < n; i++) {
+		TRANSFERFLYBY f;
+		oapiTransferFlyby (hv, i, &f);
+		lua_createtable (L, 0, 10);
+		char name[256];
+		::oapiGetObjectName (f.hBody, name, 256);
+		lua_pushstring (L, name); lua_setfield (L, -2, "body");
+		auto num = [&](const char *k, double v) { lua_pushnumber (L, v); lua_setfield (L, -2, k); };
+		num ("mjd", f.mjd); num ("alt", f.alt); num ("min_alt", f.minAlt); num ("turn", f.turn);
+		num ("vinf_in", f.vinfIn); num ("vinf_out", f.vinfOut); num ("dv", f.dv);
+		num ("pred_mjd", f.predMjd); num ("pred_alt", f.predAlt);
+		lua_rawseti (L, -2, i + 1);
+	}
+	return 1;
+}
+
+/***
+Search routes to the target of the last transfer_search with up to three
+flybys (in the background: job 4 of transfer_info).
+
+@function transfer_suggest
+@tparam handle hVessel
+@treturn bool
+*/
+int Interpreter::oapi_transfer_suggest (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	lua_pushboolean (L, hv && oapiTransferSuggest (hv));
+	return 1;
+}
+
+/***
+Take a route found by transfer_suggest and search it again from the
+suggestion (in the background).
+
+@function transfer_use_suggestion
+@tparam handle hVessel
+@tparam int i the route (1: the first of transfer_suggestions)
+@treturn bool
+*/
+int Interpreter::oapi_transfer_use_suggestion (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	lua_pushboolean (L, hv && oapiTransferUseSuggestion (hv, (int)luaL_checkinteger (L, 2) - 1));
+	return 1;
+}
+
+/***
+Routes found by transfer_suggest, best first.
+
+@function transfer_suggestions
+@tparam handle hVessel
+@treturn table list of {flybys (list of names; empty: the direct transfer), dv, dep, tof}
+*/
+int Interpreter::oapi_transfer_suggestions (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	int n = hv ? oapiTransferSuggestion (hv, 0, NULL) : 0;
+	lua_createtable (L, n, 0);
+	for (int i = 0; i < n; i++) {
+		TRANSFERSUGGESTION s;
+		oapiTransferSuggestion (hv, i, &s);
+		lua_createtable (L, 0, 4);
+		lua_createtable (L, s.nFlyby, 0);
+		for (int k = 0; k < s.nFlyby; k++) {
+			char name[256];
+			::oapiGetObjectName (s.hFlyby[k], name, 256);
+			lua_pushstring (L, name);
+			lua_rawseti (L, -2, k + 1);
+		}
+		lua_setfield (L, -2, "flybys");
+		auto num = [&](const char *k, double v) { lua_pushnumber (L, v); lua_setfield (L, -2, k); };
+		num ("dv", s.dv); num ("dep", s.dep); num ("tof", s.tof);
+		lua_rawseti (L, -2, i + 1);
+	}
+	return 1;
+}
+
+/***
+Launch opportunities of a landed vessel for the selected transfer (see
+transfer_search): lift-off times and headings into a parking orbit that
+contains the transfer's departure direction.
+
+@function transfer_launches
+@tparam handle hVessel
+@treturn table list of {launch_mjd, azimuth [rad], incl [rad], ins_mjd, rins, vins
+  (insertion state relative to the departure body), burn_mjd, burn_dv (vector),
+  dv_eject, dv_penalty (above a launch due east), dv_total, tof, selected}
+*/
+int Interpreter::oapi_transfer_launches (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	int n = hv ? oapiTransferLaunch (hv, 0, NULL) : 0;
+	lua_createtable (L, n, 0);
+	for (int i = 0; i < n; i++) {
+		TRANSFERLAUNCH l;
+		oapiTransferLaunch (hv, i, &l);
+		lua_createtable (L, 0, 14);
+		auto num = [&](const char *k, double v) { lua_pushnumber (L, v); lua_setfield (L, -2, k); };
+		num ("launch_mjd", l.launchMjd); num ("azimuth", l.azimuth); num ("incl", l.incl); num ("ins_mjd", l.insMjd);
+		lua_pushvector (L, l.rIns); lua_setfield (L, -2, "rins");
+		lua_pushvector (L, l.vIns); lua_setfield (L, -2, "vins");
+		num ("burn_mjd", l.burnMjd);
+		lua_pushvector (L, l.burnDv); lua_setfield (L, -2, "burn_dv");
+		num ("dv_eject", l.dvEject); num ("dv_penalty", l.dvPenalty); num ("dv_total", l.dvTotal); num ("tof", l.tof);
+		lua_pushboolean (L, l.selected); lua_setfield (L, -2, "selected");
+		lua_rawseti (L, -2, i + 1);
+	}
+	return 1;
+}
+
+/***
+Start or end the instant replay.
+
+@function set_replay
+@tparam bool on
+@treturn bool false if the replay could not be started (nothing recorded yet)
+*/
+int Interpreter::oapi_set_replay (lua_State *L)
+{
+	lua_pushboolean (L, oapiSetReplay (lua_toboolean (L, 1) != 0));
+	return 1;
+}
+
+/***
+State of the instant replay.
+
+@function get_replay
+@treturn table {mjd0, mjd1 = recorded span, mjd = replay time} while the replay is active, else nil
+*/
+int Interpreter::oapi_get_replay (lua_State *L)
+{
+	double mjd0, mjd1, mjd;
+	if (!oapiGetReplay (&mjd0, &mjd1, &mjd)) {
+		lua_pushnil (L);
+		return 1;
+	}
+	lua_createtable (L, 0, 3);
+	lua_pushnumber (L, mjd0); lua_setfield (L, -2, "mjd0");
+	lua_pushnumber (L, mjd1); lua_setfield (L, -2, "mjd1");
+	lua_pushnumber (L, mjd);  lua_setfield (L, -2, "mjd");
+	return 1;
+}
+
+/***
+Show a recorded time in the instant replay (and pause the replay there).
+
+@function replay_seek
+@tparam number mjd time [MJD] within the recorded span
+*/
+int Interpreter::oapi_replay_seek (lua_State *L)
+{
+	oapiReplaySeek (lua_tonumber (L, 1));
+	return 0;
+}
+
+/***
+Export the instant replay between two times as images (and a video, if
+ffmpeg is available) in a new folder in Images/.
+
+@function replay_export
+@tparam number mjd0 start [MJD]
+@tparam number mjd1 end [MJD]
+@tparam[opt=60] int fps frames per second
+*/
+/***
+Add a keyframe of the cinematic camera at the current replay time (the
+camera's target, mode, distance, direction and field of view).
+
+@function replay_camerakey
+*/
+int Interpreter::oapi_replay_camerakey (lua_State *L)
+{
+	oapiReplayCameraKey ();
+	return 0;
+}
+
+/***
+Switch the cinematic camera (following the keyframes during the replay) on or off.
+
+@function replay_cinematic
+@tparam bool on
+*/
+int Interpreter::oapi_replay_cinematic (lua_State *L)
+{
+	oapiReplayCinematic (lua_toboolean (L, 1) != 0);
+	return 0;
+}
+
+int Interpreter::oapi_replay_export (lua_State *L)
+{
+	oapiReplayExport (lua_tonumber (L, 1), lua_tonumber (L, 2), lua_isnumber (L, 3) ? (int)lua_tointeger (L, 3) : 60);
+	return 0;
 }
 
 static bool bInputClosed;
@@ -4474,6 +6044,135 @@ int Interpreter::oapi_get_planetatmconstants(lua_State* L)
 }
 
 /***
+Return the number of pieces of debris (parts broken off vessels).
+
+@function get_debriscount
+@treturn int number of pieces
+@see vessel:break_part, get_debris, get_debrisinfo
+*/
+/***
+Parameters of a planet's sea (Config/Sea.cfg): its liquid and its swell.
+
+@function get_seaparams
+@tparam handle hPlanet planet handle
+@treturn table|nil density, viscosity, wind, bearing, hs, hsfull, tp, lambdamin, lambdamax, crestmax, floordepth (nil: no sea)
+*/
+int Interpreter::oapi_get_seaparams (lua_State *L)
+{
+	OBJHANDLE h = lua_islightuserdata (L, 1) ? lua_toObject (L, 1) : nullptr;
+	SEAPARAM p;
+	if (!h || !oapiGetSeaParams (h, &p, sizeof (p))) { lua_pushnil (L); return 1; }
+	lua_createtable (L, 0, 11);
+	auto set = [&](const char *k, double v) { lua_pushnumber (L, v); lua_setfield (L, -2, k); };
+	set ("density", p.density); set ("viscosity", p.viscosity); set ("wind", p.wind); set ("bearing", p.bearing);
+	set ("hs", p.hs); set ("hsfull", p.hsFull); set ("tp", p.tp); set ("lambdamin", p.lambdaMin);
+	set ("lambdamax", p.lambdaMax); set ("crestmax", p.crestMax); set ("floordepth", p.floorDepth);
+	return 1;
+}
+
+/***
+Whether a point of a planet's surface is open water.
+
+@function is_water
+@tparam handle hPlanet planet handle
+@tparam number lng longitude [rad]
+@tparam number lat latitude [rad]
+@treturn bool open water
+@treturn number the water's mean surface (elevation [m]; water only)
+@treturn number the seabed (elevation [m]; water only)
+*/
+int Interpreter::oapi_is_water (lua_State *L)
+{
+	OBJHANDLE h = lua_islightuserdata (L, 1) ? lua_toObject (L, 1) : nullptr;
+	double datum = 0.0, seabed = 0.0;
+	bool w = h && oapiIsWater (h, luaL_checknumber (L, 2), luaL_checknumber (L, 3), &datum, &seabed);
+	lua_pushboolean (L, w);
+	if (!w) return 1;
+	lua_pushnumber (L, datum);
+	lua_pushnumber (L, seabed);
+	return 3;
+}
+
+/***
+The swell's surface at a point and time.
+
+@function sea_surface
+@tparam handle hPlanet planet handle
+@tparam number lng longitude [rad]
+@tparam number lat latitude [rad]
+@tparam[opt] number mjd time (default: now)
+@tparam[opt] number depth depth below the mean level for the velocity [m] (default 0)
+@treturn table|nil h (height [m]), slope (vector: x east, z north), vel (vector: x east, y up, z north) [m/s]
+*/
+int Interpreter::oapi_sea_surface (lua_State *L)
+{
+	OBJHANDLE h = lua_islightuserdata (L, 1) ? lua_toObject (L, 1) : nullptr;
+	double mjd = luaL_optnumber (L, 4, oapiGetSimMJD ()), depth = luaL_optnumber (L, 5, 0.0);
+	double ht;
+	VECTOR3 slope, vel;
+	if (!h || !oapiSeaSurface (h, luaL_checknumber (L, 2), luaL_checknumber (L, 3), mjd, depth, &ht, &slope, &vel)) { lua_pushnil (L); return 1; }
+	lua_createtable (L, 0, 3);
+	lua_pushnumber (L, ht); lua_setfield (L, -2, "h");
+	lua_pushvector (L, slope); lua_setfield (L, -2, "slope");
+	lua_pushvector (L, vel); lua_setfield (L, -2, "vel");
+	return 1;
+}
+
+int Interpreter::oapi_get_debriscount (lua_State *L)
+{
+	lua_pushinteger (L, oapiGetDebrisCount());
+	return 1;
+}
+
+/***
+Return the handle of a piece of debris.
+
+@function get_debris
+@tparam int idx index (>= 0)
+@treturn handle debris handle (nil if idx is out of range)
+@see get_debriscount
+*/
+int Interpreter::oapi_get_debris (lua_State *L)
+{
+	ASSERT_SYNTAX(lua_isnumber(L, 1), "Argument 1: invalid type (expected number)");
+	int idx = (int)lua_tointeger (L, 1);
+	OBJHANDLE h = idx >= 0 ? oapiGetDebrisByIndex ((DWORD)idx) : NULL;
+	if (h) lua_pushlightuserdata (L, h);
+	else lua_pushnil (L);
+	return 1;
+}
+
+/***
+Return a description of a piece of debris.
+
+The table has fields name, source (the vessel it broke off), mass [kg],
+size [m], atrest (true when at rest on the ground) and hidden (true when
+not shown: in the instant replay, not broken off by the time shown).
+
+@function get_debrisinfo
+@tparam handle hDebris debris handle
+@treturn table description (nil if hDebris is not a piece of debris)
+@see get_debris
+*/
+int Interpreter::oapi_get_debrisinfo (lua_State *L)
+{
+	ASSERT_SYNTAX(lua_islightuserdata(L, 1), "Argument 1: invalid type (expected handle)");
+	DEBRISINFO info;
+	if (!oapiGetDebrisInfo (lua_toObject (L, 1), &info)) {
+		lua_pushnil (L);
+		return 1;
+	}
+	lua_newtable (L);
+	lua_pushstring (L, info.name);    lua_setfield (L, -2, "name");
+	lua_pushstring (L, info.source);  lua_setfield (L, -2, "source");
+	lua_pushnumber (L, info.mass);    lua_setfield (L, -2, "mass");
+	lua_pushnumber (L, info.size);    lua_setfield (L, -2, "size");
+	lua_pushboolean (L, (info.flags & DEBRIS_ATREST) != 0); lua_setfield (L, -2, "atrest");
+	lua_pushboolean (L, (info.flags & DEBRIS_HIDDEN) != 0); lua_setfield (L, -2, "hidden");
+	return 1;
+}
+
+/***
 Return the type of an object identified by its handle.
  
 @function get_objecttype
@@ -4797,6 +6496,97 @@ int Interpreter::oapi_get_windvector(lua_State *L)
 }
 
 /***
+Whether a planet has a solid surface (false for gas giants).
+
+@function planet_hassurface
+@tparam handle hPlanet planet handle
+@treturn bool true if vessels can land on it
+*/
+int Interpreter::oapi_planet_hassurface(lua_State *L)
+{
+	OBJHANDLE hRef;
+	ASSERT_SYNTAX(lua_islightuserdata(L, 1), "Argument 1: invalid type (expected handle)");
+	ASSERT_SYNTAX(hRef = lua_toObject(L, 1), "Argument 1: invalid object");
+	lua_pushboolean(L, oapiPlanetHasSurface(hRef));
+	return 1;
+}
+
+/***
+The convective storm at a point of a gas giant's atmosphere.
+
+@function get_storm
+@tparam handle hPlanet planet handle
+@tparam number lng longitude [rad]
+@tparam number lat latitude [rad]
+@tparam number alt altitude above the 1-bar level [m]
+@treturn number storm activity there, 0..1 (nil if not a gas giant)
+@treturn number updraft there [m/s]
+*/
+int Interpreter::oapi_get_storm(lua_State *L)
+{
+	OBJHANDLE hRef;
+	ASSERT_SYNTAX(lua_islightuserdata(L, 1), "Argument 1: invalid type (expected handle)");
+	ASSERT_SYNTAX(hRef = lua_toObject(L, 1), "Argument 1: invalid object");
+	double lng = luaL_checknumber(L, 2);
+	double lat = luaL_checknumber(L, 3);
+	double alt = luaL_checknumber(L, 4);
+	double s, u;
+	if (!oapiGetStorm(hRef, lng, lat, alt, &s, &u)) { lua_pushnil(L); return 1; }
+	lua_pushnumber(L, s);
+	lua_pushnumber(L, u);
+	return 2;
+}
+
+/***
+The active storm cells of a gas giant within range of a point.
+
+@function get_stormcells
+@tparam handle hPlanet planet handle
+@tparam number lng longitude [rad]
+@tparam number lat latitude [rad]
+@tparam number range [m]
+@treturn table list of cells: {lng, lat [rad], radius [m], strength (0..1), updraft [m/s]}
+*/
+int Interpreter::oapi_get_stormcells(lua_State *L)
+{
+	OBJHANDLE hRef;
+	ASSERT_SYNTAX(lua_islightuserdata(L, 1), "Argument 1: invalid type (expected handle)");
+	ASSERT_SYNTAX(hRef = lua_toObject(L, 1), "Argument 1: invalid object");
+	double lng = luaL_checknumber(L, 2);
+	double lat = luaL_checknumber(L, 3);
+	double range = luaL_checknumber(L, 4);
+	STORMCELL c[64];
+	int n = oapiGetStormCells(hRef, lng, lat, range, c, 64);
+	lua_createtable(L, n, 0);
+	for (int i = 0; i < n; i++) {
+		lua_createtable(L, 0, 5);
+		lua_pushnumber(L, c[i].lng); lua_setfield(L, -2, "lng");
+		lua_pushnumber(L, c[i].lat); lua_setfield(L, -2, "lat");
+		lua_pushnumber(L, c[i].radius); lua_setfield(L, -2, "radius");
+		lua_pushnumber(L, c[i].strength); lua_setfield(L, -2, "strength");
+		lua_pushnumber(L, c[i].updraft); lua_setfield(L, -2, "updraft");
+		lua_rawseti(L, -2, i + 1);
+	}
+	return 1;
+}
+
+/***
+The pressure beyond which a gas giant crushes vessels (not enforced yet).
+
+@function get_crushpressure
+@tparam handle hPlanet planet handle
+@treturn number pressure [Pa] (0: none)
+*/
+int Interpreter::oapi_get_crushpressure(lua_State *L)
+{
+	OBJHANDLE hRef;
+	ASSERT_SYNTAX(lua_islightuserdata(L, 1), "Argument 1: invalid type (expected handle)");
+	ASSERT_SYNTAX(hRef = lua_toObject(L, 1), "Argument 1: invalid object");
+	lua_pushnumber(L, oapiGetCrushPressure(hRef));
+	return 1;
+}
+
+/***
 Returns the number of perturbation coefficients defined for a planet.
 
 Returns the number of perturbation coefficients defined for a planet to describe the
@@ -4930,6 +6720,189 @@ int Interpreter::oapi_surface_elevation (lua_State *L)
 		nret++;
 	}
 	return nret;
+}
+
+/***
+Playa weight at a point: dry lakes and salt flats (levelled to a smoothed ground, flattened and
+cracked), from the surface texture's colour, the snow line (latitude and elevation) and the
+landing pads (oapiSurfaceDetail's playa, for data of 40 m nodes).
+
+@function surface_playa
+@tparam handle hPlanet planet object handle
+@tparam number lng longitude [rad]
+@tparam number lat latitude [rad]
+@tparam[opt] number elev elevation [m] (default: the surface elevation there)
+@treturn number playa weight (0-1); 0 if the planet has no terrain detail or no playa rule
+*/
+int Interpreter::oapi_surface_playa (lua_State *L)
+{
+	int top = lua_gettop(L);
+
+	OBJHANDLE hPlanet;
+	ASSERT_SYNTAX (top >= 3, "Too few arguments");
+	ASSERT_SYNTAX (lua_islightuserdata (L,1), "Argument 1: invalid type (expected planet handle)");
+	ASSERT_SYNTAX (lua_isnumber (L,2), "Argument 2: invalid type (expected number)");
+	ASSERT_SYNTAX (lua_isnumber (L,3), "Argument 3: invalid type (expected number)");
+	ASSERT_SYNTAX (hPlanet = (OBJHANDLE)lua_toObject (L,1), "Argument 1: invalid object");
+	double lng = luaL_checknumber(L,2);
+	double lat = luaL_checknumber(L,3);
+	double elev;
+	if (top >= 4 && !lua_isnil (L,4)) {
+		ASSERT_SYNTAX (lua_isnumber (L,4), "Argument 4: invalid type (expected number)");
+		elev = luaL_checknumber(L,4);
+	} else
+		elev = oapiSurfaceElevation (hPlanet, lng, lat);
+	double w = 0.0;
+	oapiSurfaceDetail (hPlanet, lng, lat, elev, 40.0, 0.0, 0.0, nullptr, nullptr, &w);
+	lua_pushnumber (L, w);
+	return 1;
+}
+
+/***
+Site materials of a planet's procedural terrain at a point: the weights of
+the coarse (gravel, ejecta), fine (sand, fines, snow) and flat (pan, glaze ice)
+material (their sum is at most 1; the rest is the base ground). They set the
+pebble density and the rocks of the ground scatter.
+@function site_material
+@tparam handle hPlanet planet object handle
+@tparam number lng longitude [rad]
+@tparam number lat latitude [rad]
+@treturn table weights {coarse, fine, flat}, or nil if the planet has no site materials
+*/
+int Interpreter::oapi_site_material (lua_State *L)
+{
+	OBJHANDLE hPlanet;
+	ASSERT_SYNTAX (lua_islightuserdata (L,1), "Argument 1: invalid type (expected planet handle)");
+	ASSERT_SYNTAX (hPlanet = (OBJHANDLE)lua_toObject (L,1), "Argument 1: invalid object");
+	double lng = luaL_checknumber (L,2);
+	double lat = luaL_checknumber (L,3);
+	double w[3];
+	if (!oapiSiteMaterial (hPlanet, lng, lat, w)) {
+		lua_pushnil (L);
+		return 1;
+	}
+	lua_createtable (L, 3, 0);
+	for (int i = 0; i < 3; i++) {
+		lua_pushnumber (L, w[i]);
+		lua_rawseti (L, -2, i+1);
+	}
+	return 1;
+}
+
+/***
+Objects of a planet's ground scatter (rocks, boulders, trees, shrubs, grass)
+within a distance of a point.
+@function scatter_objects
+@tparam handle hPlanet planet object handle
+@tparam number lng longitude [rad]
+@tparam number lat latitude [rad]
+@tparam number radius distance [m]
+@tparam[opt=false] bool collide only the obstacles (large boulders, trees)
+@treturn table list of {lng, lat, elev, dist, radius, height, name, kind, collide}
+*/
+int Interpreter::oapi_scatter_objects (lua_State *L)
+{
+	OBJHANDLE hPlanet;
+	ASSERT_SYNTAX (lua_islightuserdata (L,1), "Argument 1: invalid type (expected planet handle)");
+	ASSERT_SYNTAX (hPlanet = (OBJHANDLE)lua_toObject (L,1), "Argument 1: invalid object");
+	double lng = luaL_checknumber (L,2);
+	double lat = luaL_checknumber (L,3);
+	double radius = luaL_checknumber (L,4);
+	bool collideOnly = lua_gettop (L) >= 5 && lua_toboolean (L,5);
+	double R = oapiGetSize (hPlanet);
+	VECTOR3 p = _V(cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)) * R;
+	lua_newtable (L);
+	int n = 0;
+	std::vector<int> cells;
+	std::vector<SCATTERINSTANCE> inst;
+	for (int l = 0; l < oapiScatterLayerCount (hPlanet); l++) {
+		SCATTERLAYER prm;
+		oapiScatterLayer (hPlanet, l, &prm);
+		if (collideOnly && !prm.collide) continue;
+		int nc = oapiScatterCells (hPlanet, l, p, radius, nullptr, 0);
+		cells.resize (2 * nc);
+		oapiScatterCells (hPlanet, l, p, radius, cells.data(), nc);
+		for (int c = 0; c < nc; c++) {
+			int ni = oapiScatterCell (hPlanet, l, cells[2*c], cells[2*c+1], nullptr, 0);
+			inst.resize (ni);
+			oapiScatterCell (hPlanet, l, cells[2*c], cells[2*c+1], inst.data(), ni);
+			for (const SCATTERINSTANCE &in : inst) {
+				VECTOR3 d = in.pos - _V(p.x, p.y, p.z) * (length (in.pos) / R);
+				double dist = length (d);
+				if (dist > radius) continue;
+				SCATTERASSET a;
+				oapiScatterAsset (hPlanet, in.asset, &a);
+				double r = length (in.pos);
+				lua_newtable (L);
+				lua_pushnumber (L, atan2 (in.pos.z, in.pos.x)); lua_setfield (L, -2, "lng");
+				lua_pushnumber (L, asin (in.pos.y / r)); lua_setfield (L, -2, "lat");
+				lua_pushnumber (L, r - R); lua_setfield (L, -2, "elev");
+				lua_pushnumber (L, dist); lua_setfield (L, -2, "dist");
+				lua_pushnumber (L, a.radius * in.scale); lua_setfield (L, -2, "radius");
+				lua_pushnumber (L, a.height * in.scale); lua_setfield (L, -2, "height");
+				lua_pushstring (L, a.name); lua_setfield (L, -2, "name");
+				lua_pushinteger (L, a.kind); lua_setfield (L, -2, "kind");
+				lua_pushboolean (L, prm.collide && a.collide); lua_setfield (L, -2, "collide");
+				lua_rawseti (L, -2, ++n);
+			}
+		}
+	}
+	return 1;
+}
+
+/***
+Buildings of a planet's procedural cities within a distance of a point.
+@function city_buildings
+@tparam handle hPlanet planet object handle
+@tparam number lng longitude [rad]
+@tparam number lat latitude [rad]
+@tparam number radius distance [m] (of the centres of their footprints)
+@treturn table list of {lng, lat, elev, dist, width, depth, height, kind, style, hdg}
+  (hdg: direction of the building's x axis [rad, from north towards east])
+*/
+int Interpreter::oapi_city_buildings (lua_State *L)
+{
+	OBJHANDLE hPlanet;
+	ASSERT_SYNTAX (lua_islightuserdata (L,1), "Argument 1: invalid type (expected planet handle)");
+	ASSERT_SYNTAX (hPlanet = (OBJHANDLE)lua_toObject (L,1), "Argument 1: invalid object");
+	double lng = luaL_checknumber (L,2);
+	double lat = luaL_checknumber (L,3);
+	double radius = luaL_checknumber (L,4);
+	double R = oapiGetSize (hPlanet);
+	VECTOR3 p = _V(cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)) * R;
+	lua_newtable (L);
+	int n = 0;
+	int nc = oapiCityCells (hPlanet, p, radius, nullptr, 0);
+	std::vector<int> cells (2 * nc);
+	oapiCityCells (hPlanet, p, radius, cells.data(), nc);
+	std::vector<CITYBUILDING> b;
+	for (int c = 0; c < nc; c++) {
+		int nb = oapiCityCell (hPlanet, cells[2*c], cells[2*c+1], 0.0, nullptr, 0);
+		b.resize (nb);
+		oapiCityCell (hPlanet, cells[2*c], cells[2*c+1], 0.0, b.data(), nb);
+		for (const CITYBUILDING &x : b) {
+			double r = length (x.pos);
+			double dist = length (x.pos - p * (r / R));
+			if (dist > radius) continue;
+			double bl = atan2 (x.pos.z, x.pos.x), ba = asin (x.pos.y / r);
+			// (x axis: east and north components)
+			VECTOR3 ax = _V(x.rot.m11, x.rot.m21, x.rot.m31);
+			VECTOR3 E = _V(-sin (bl), 0, cos (bl)), N = _V(-sin (ba) * cos (bl), cos (ba), -sin (ba) * sin (bl));
+			lua_newtable (L);
+			lua_pushnumber (L, bl); lua_setfield (L, -2, "lng");
+			lua_pushnumber (L, ba); lua_setfield (L, -2, "lat");
+			lua_pushnumber (L, r - R); lua_setfield (L, -2, "elev");
+			lua_pushnumber (L, dist); lua_setfield (L, -2, "dist");
+			lua_pushnumber (L, x.width); lua_setfield (L, -2, "width");
+			lua_pushnumber (L, x.depth); lua_setfield (L, -2, "depth");
+			lua_pushnumber (L, x.height); lua_setfield (L, -2, "height");
+			lua_pushinteger (L, x.kind); lua_setfield (L, -2, "kind");
+			lua_pushinteger (L, x.style); lua_setfield (L, -2, "style");
+			lua_pushnumber (L, atan2 (dotp (ax, E), dotp (ax, N))); lua_setfield (L, -2, "hdg");
+			lua_rawseti (L, -2, ++n);
+		}
+	}
+	return 1;
 }
 
 /***
@@ -5995,6 +7968,101 @@ int Interpreter::oapi_get_cameraglobaldir (lua_State *L)
 }
 
 /***
+Returns the camera mode.
+
+@function get_cameramode
+@treturn int mode (oapiCameraMode: 0 cockpit, 6 ground observer, 7 auto,
+  8 free, 9 orbital, 10 chase, 11 locked, 12 flyby, 3 inertial)
+@treturn string its name ("cockpit", "ground", "auto", "free", "orbital",
+  "chase", "locked", "flyby", "inertial")
+*/
+int Interpreter::oapi_get_cameramode (lua_State *L)
+{
+	int m = oapiCameraMode ();
+	const char *name = "";
+	switch (m) {
+	case CAM_COCKPIT:        name = "cockpit";  break;
+	case CAM_GROUNDOBSERVER: name = "ground";   break;
+	case CAM_AUTO:           name = "auto";     break;
+	case CAM_FREE:           name = "free";     break;
+	case CAM_ORBITAL:        name = "orbital";  break;
+	case CAM_CHASE:          name = "chase";    break;
+	case CAM_LOCKED:         name = "locked";   break;
+	case CAM_FLYBY:          name = "flyby";    break;
+	case CAM_GLOBALFRAME:    name = "inertial"; break;
+	}
+	lua_pushnumber (L, m);
+	lua_pushstring (L, name);
+	return 2;
+}
+
+/***
+Saves the current state as a scenario.
+
+@function save_scenario
+@tparam string fname file name, relative to the scenario folder, without ".scn"
+@tparam[opt] string desc description
+@treturn bool true if it was written
+*/
+int Interpreter::oapi_save_scenario (lua_State *L)
+{
+	const char *fname = luaL_checkstring (L, 1);
+	const char *desc = (lua_gettop (L) >= 2 ? luaL_checkstring (L, 2) : "");
+	lua_pushboolean (L, oapiSaveScenario (fname, desc));
+	return 1;
+}
+
+/***
+Returns the camera's rotation matrix (columns: its right, up and viewing
+direction in global coordinates).
+
+@function get_camerarotation
+@treturn MATRIX3 rotation
+*/
+int Interpreter::oapi_get_camerarotation (lua_State *L)
+{
+	MATRIX3 R;
+	oapiCameraRotationMatrix (&R);
+	lua_pushmatrix (L, R);
+	return 1;
+}
+
+/***
+Returns the external camera's distance from its target and its angles in
+the camera mode's frame.
+
+@function get_cameraview
+@treturn number distance [m]
+@treturn number azimuth (yaw) [rad]
+@treturn number polar angle (pitch) [rad]
+*/
+int Interpreter::oapi_get_cameraview (lua_State *L)
+{
+	lua_pushnumber (L, oapiCameraTargetDist ());
+	lua_pushnumber (L, oapiCameraAzimuth ());
+	lua_pushnumber (L, oapiCameraPolar ());
+	return 3;
+}
+
+/***
+Turns the external camera about its target (eased) and scales its distance.
+
+@function rot_camera
+@tparam number dazimuth azimuth change [rad]
+@tparam number dpolar polar angle change [rad]
+@tparam[opt=1] number dscale distance factor
+*/
+int Interpreter::oapi_rot_camera (lua_State *L)
+{
+	double da = luaL_checknumber (L, 1), dp = luaL_checknumber (L, 2);
+	double ds = (lua_gettop (L) >= 3 ? luaL_checknumber (L, 3) : 1.0);
+	if (da) oapiCameraRotAzimuth (2.0 * da); // (the API turns by half the angle)
+	if (dp) oapiCameraRotPolar (2.0 * dp);
+	if (ds != 1.0) oapiCameraScaleDist (ds);
+	return 0;
+}
+
+/***
 Set the camera mode.
 
 The camera mode is a table with the following fields :
@@ -6235,10 +8303,12 @@ int Interpreter::customcamera_collect(lua_State *L)
 {
 	CustomCamera_Lua *cc = (CustomCamera_Lua *)luaL_checkudata(L, 1, "CustomCamera.vtable");
 	luaL_unref(L, LUA_REGISTRYINDEX, cc->clbk);
+#ifdef ORBITER_HAS_GCCORE
 	LazyInitGCCore();
 	if(cc->hCam && pCore) { // in case the script did not delete the camera
 		pCore->DeleteCustomCamera(cc->hCam);
 	}
+#endif
 	return 0;
 }
 
@@ -6255,6 +8325,7 @@ static void lua_pushcustomcamera(lua_State *L, CAMERAHANDLE hCam)
 
 int Interpreter::oapi_setup_customcamera(lua_State *L)
 {
+#ifdef ORBITER_HAS_GCCORE
 	LazyInitGCCore();
 	if(pCore) {
 		CAMERAHANDLE hCam = nullptr;
@@ -6293,6 +8364,9 @@ int Interpreter::oapi_setup_customcamera(lua_State *L)
 		lua_pushnil(L);
 	}
 	return 1;
+#else
+	lua_pushnil(L); return 1;
+#endif
 }
 
 
@@ -6307,6 +8381,7 @@ Note : Always delete all cameras bound to a render surface before releasing the 
 */
 int Interpreter::oapi_delete_customcamera(lua_State *L)
 {
+#ifdef ORBITER_HAS_GCCORE
 	LazyInitGCCore();
 	if(pCore) {
 		CustomCamera_Lua *cc = (CustomCamera_Lua *)luaL_checkudata(L, 1, "CustomCamera.vtable");
@@ -6319,6 +8394,9 @@ int Interpreter::oapi_delete_customcamera(lua_State *L)
 		lua_pushnumber(L, -1);
 	}
 	return 1;
+#else
+	lua_pushnumber(L, -1); return 1;
+#endif
 }
 
 /***
@@ -6332,6 +8410,7 @@ Note : If multiple cameras are sharing the same rendering surface. Flickering wi
 */
 int Interpreter::oapi_customcamera_onoff(lua_State *L)
 {
+#ifdef ORBITER_HAS_GCCORE
 	LazyInitGCCore();
 	if(pCore) {
 		CustomCamera_Lua *cc = (CustomCamera_Lua *)luaL_checkudata(L, 1, "CustomCamera.vtable");
@@ -6339,6 +8418,9 @@ int Interpreter::oapi_customcamera_onoff(lua_State *L)
 		pCore->CustomCameraOnOff(cc->hCam, bOn);
 	}
 	return 0;
+#else
+	return 0;
+#endif
 }
 
 void Interpreter::customcamera_clbk(oapi::Sketchpad *skp, void *pParam)
@@ -6363,6 +8445,7 @@ Setup a custom camera overlay drawing callback.
 */
 int Interpreter::oapi_customcamera_overlay(lua_State *L)
 {
+#ifdef ORBITER_HAS_GCCORE
 	LazyInitGCCore();
 	if(pCore) {
 		CustomCamera_Lua *cc = (CustomCamera_Lua *)luaL_checkudata(L, 1, "CustomCamera.vtable");
@@ -6380,6 +8463,9 @@ int Interpreter::oapi_customcamera_overlay(lua_State *L)
 		pCore->CustomCameraOverlay(cc->hCam, customcamera_clbk, cc);
 	}
 	return 0;
+#else
+	return 0;
+#endif
 }
 
 /***
@@ -7269,6 +9355,24 @@ Note: The file name is always calculated relative from the default orbiter scena
 @tparam string desc scenario description
 @treturn boolean _true_ if scenario could be written successfully, _false_ if an error occurred.
 */
+/***
+Start or stop the flight recorder (fork addition).
+
+@function set_recorder
+@tparam bool on true: start recording, false: stop
+@tparam[opt] string name the recording's name (Flights/<name>/ and
+  Scenarios/Playback/<name>.scn); default the scenario's. An existing
+  recording of that name is replaced.
+@treturn bool true if the recorder is now as asked
+*/
+int Interpreter::oapi_set_recorder (lua_State* L)
+{
+	bool on = lua_toboolean(L, 1);
+	const char *name = lua_gettop(L) >= 2 && lua_isstring(L, 2) ? lua_tostring(L, 2) : NULL;
+	lua_pushboolean(L, oapiSetRecorder(on, name));
+	return 1;
+}
+
 int Interpreter::oapi_savescenario (lua_State* L)
 {
 	ASSERT_STRING(L, 1);

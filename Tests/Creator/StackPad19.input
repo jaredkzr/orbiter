@@ -1,0 +1,74 @@
+# [r19] task 6.4: a stack flies upright from the hangar pad (design 19, U8: the Shuttle-like stack "launched
+# vertically"). The fixture is CalibShuttleStack (Tests/Kit/CalibShuttleStack, baked by Kit.BakeCalib) under its own
+# class, StackPad19 (its members StackPad19/ET, StackPad19/SRB): a winged orbiter with wheels on a tank and two boosters,
+# its sequence "Release from the stand", "Ignite", ... Opened in the hangar, the Fly card starts it on the launch pad;
+# flown, it stands upright on the launch stand (its long axis within 2 deg of the local vertical), held there for 5 s
+# with every engine off without sinking (under 0.05 m), and released (Space) and lit (the throttle open, Space) it
+# climbs straight up past 200 m with nothing lost (the damage model on: no part lost, no vessel more). The test's pilot
+# (Script/Tests/StackPad19Pilot.lua, the flight's script) holds its nose up once it is off the stand.
+# [r19] (task 6.4 fix 1) In the hangar first: the sequence taken out and put back (test hooks, each one commit, as the
+# Stages editor's) turns the ship's stance with it, and the Fly card's start follows the ship as the card opens (the
+# runway - [accfixA] fix 2: as its Launch control shows, level - then the pad); a stack launch set to start off the pad (the runway) says on the card that it has no stand there.
+timeout 90
+waitfor @hangar.save
+wait 60
+lua check ("the hangar: the ship open", creator.ship_def () ~= nil, "no ship")
+lua check ("the Fly card starts on the pad", creator.fly_start () == 2, tostring (creator.fly_start ()))
+lua check ("upright in the hangar", creator.base_upright () == 1, tostring (creator.base_upright ()))
+lua check ("the sequence taken out", creator.test_hook ("seq_off"), "no hook")
+wait 20
+lua check ("no stack launch: on its belly", creator.base_upright () == 0, tostring (creator.base_upright ()))
+click @hangar.fly
+waitfor @hangar.fly.go
+wait 5
+lua check ("the card opens on the runway (its Launch shown level: accfixA fix 2)", creator.fly_start () == 1, tostring (creator.fly_start ()))
+lua check ("no stand warning (no stack launch)", creator.anchor ("hangar.fly.nostand") == false, "warned")
+click @hangar.fly
+wait 10
+lua check ("the sequence put back", creator.test_hook ("seq_on"), "no hook")
+wait 20
+lua check ("a stack launch again: upright", creator.base_upright () == 1, tostring (creator.base_upright ()))
+click @hangar.fly
+waitfor @hangar.fly.go
+wait 5
+lua check ("the card opens on the pad", creator.fly_start () == 2, tostring (creator.fly_start ()))
+lua check ("no stand warning on the pad", creator.anchor ("hangar.fly.nostand") == false, "warned")
+click "@hangar.fly.Runway"
+waitfor @hangar.fly.nostand
+lua check ("the runway picked: warned, no stand", creator.fly_start () == 1, tostring (creator.fly_start ()))
+click "@hangar.fly.Launch pad"
+wait 5
+lua check ("the pad picked: no warning", creator.fly_start () == 2 and creator.anchor ("hangar.fly.nostand") == false, tostring (creator.fly_start ()))
+click @hangar.fly.go
+wait 150
+# (a new session: a new interpreter)
+lua v = vessel.get_focusinterface ()
+lua function file (p) local f = io.open (p, "r"); if not f then return "" end local t = f:read ("*a"); f:close (); return t end
+lua function tilt () local u = v:horizonrot ({ x = 0, y = 0, z = 1 }); return math.deg (math.acos (math.max (-1, math.min (1, u.y)))) end
+# (the log looked at from Fly's save on, the last "Creator: Saved": this flight's lines)
+lua from = 0; local t = file (os.getenv ("ORBITER_LOG") or "Orbiter.log"); local i = 0; while true do local k = t:find ("Creator: Saved", i + 1, true); if not k then break end; i = k end; from = i
+lua check ("flight", v:get_classname () == "StackPad19", v:get_classname ())
+lua check ("the stack and its stand", vessel.get_count () == 5, string.format ("%d vessels", vessel.get_count ()))
+lua check ("on the launch stand (in this flight)", from > 0 and file (os.getenv ("ORBITER_LOG") or "Orbiter.log"):find ("set on the launch stand", from + 1, true) ~= nil, "not set on a stand after the Fly")
+lua check ("upright", tilt () < 2, string.format ("its axis %.2f deg off the vertical", tilt ()))
+lua alt0 = v:get_altitude (); oapi.write_log (string.format ("StackPad19: on the stand: %.3f m, %.3f deg off the vertical", alt0, tilt ()))
+wait 250
+lua check ("held 5 s, engines off", v:get_thrustergrouplevel (THGROUP.MAIN) == 0 and math.abs (v:get_altitude () - alt0) < 0.05, string.format ("%.3f m moved, main %.2f", v:get_altitude () - alt0, v:get_thrustergrouplevel (THGROUP.MAIN)))
+lua check ("still upright", tilt () < 2, string.format ("%.2f deg", tilt ()))
+# release from the stand (the first step), the throttle open, ignite (the second: the main engines and the boosters)
+key Space
+wait 10
+lua v:set_thrustergrouplevel (THGROUP.MAIN, 1); worst = 0
+wait 2
+key Space
+wait 250
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("StackPad19: 5 s after ignition: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+wait 250
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("StackPad19: 10 s after ignition: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+wait 250
+lua worst = math.max (worst, tilt ()); oapi.write_log (string.format ("StackPad19: 15 s after ignition: %.1f m up, %.2f deg off the vertical", v:get_altitude () - alt0, tilt ()))
+wait 250
+lua local a = v:get_altitude () - alt0; oapi.write_log (string.format ("StackPad19: 20 s after ignition: %.1f m up, %.2f deg off the vertical", a, tilt ())); check ("climbs past 200 m", a > 200, string.format ("%.1f m up", a))
+lua worst = math.max (worst, tilt ()); check ("climbs vertically", worst < 3, string.format ("at most %.2f deg off the vertical (5, 10, 15 and 20 s)", worst))
+lua local up = v:get_altitude () - alt0; check ("nothing lost, still climbing upright", vessel.get_count () == 5 and file (os.getenv ("ORBITER_LOG") or "Orbiter.log"):find ("lost: the elements on it stop", from + 1, true) == nil and up > 200 and tilt () < 3, string.format ("%d vessels, %.1f m up, %.2f deg", vessel.get_count (), up, tilt ()))
+exit

@@ -6,6 +6,11 @@
 
 #include "Rigidbody.h"
 #include "elevmgr.h"
+#include "ContactSolver.h"
+#include "CollisionHull.h"
+#include <algorithm>
+
+namespace hydro { struct Model; struct Result; }
 
 typedef enum {
 	FLIGHTSTATUS_FREEFLIGHT,
@@ -69,6 +74,7 @@ struct SurfParam {//Surface-relative vessel state
 struct WindPrm {           // per-vessel wind parameters
 	double pert_t;            // time for wind perturbation vector
 	Vector pert_v;            // wind perturbation vector
+	Vector pert_v2;           // its fast part (gas giants: the chop)
 };
 
 // =======================================================================
@@ -80,6 +86,7 @@ class Base;
 // Class VesselBase
 
 class VesselBase: public RigidBody {
+	friend class VesselCollider;
 public:
 	VesselBase ();
 	VesselBase (double _mass, double _size, const Vector &_pmi);
@@ -98,6 +105,9 @@ public:
 	// closest surface base
 
 	virtual void RPlace (const Vector &rpos, const Vector &rvel) {}
+	/// [basebuilder] A base edited (nw: the new one in old's place) or
+	/// deleted (nw null): a proxy base that was it follows
+	virtual void BaseReplaced (const Base *old, Base *nw) { if (old && proxybase == old) proxybase = nw; }
 	// Set vessel position and velocity in parent coords
 	// If the vessel is part of a superstructure, the complete structure
 	// is moved accordingly
@@ -125,8 +135,16 @@ public:
 	inline double Altitude() const
 	{ return sp.alt; }
 
+	/// Flying freely (not landed, not docked into another)
+	inline bool InFreeFlight () const
+	{ return fstatus == FLIGHTSTATUS_FREEFLIGHT; }
+
 	inline bool GroundContact() const
 	{ return bSurfaceContact; }
+
+	/// Surface-relative state (0 if no body is near)
+	inline const SurfParam *SurfaceParams () const
+	{ return proxybody ? &sp : 0; }
 
 protected:
 	virtual void SetDefaultState ();
@@ -171,27 +189,143 @@ protected:
 
 	virtual const VesselBase *GetSuperStructure () const { return NULL; }
 
-	virtual void SetPropagator (int &plevel, int &nstep) const;
-	// set timestep propagator parameters; overrides defaults during ground contact
+	void ResolveContacts (double h);
+	// Resolve ground contact after the step was propagated (GroundContact.h):
+	// impulses change the new velocities, and the new position follows them
 
-	virtual bool ValidateStateUpdate (StateVectors *s);
+	static constexpr double OBSTACLE_REACH = 500.0;
+	// [m] a step moving the vessel farther than this over the ground (high
+	// time acceleration, a fall at kilometres a second) leaves out the
+	// obstacles on the ground (rocks, buildings), and its impact on the
+	// terrain is found along its path (SurfaceImpact) rather than by contacts
 
-	virtual bool AddSurfaceForces (Vector *F, Vector *M,
-		const StateVectors *s = NULL, double tfrac = 1.0, double dt = 0.0) const;
-	// Return linear force F and angular moment M due to planet surface interaction,
-	// given state vectors s at fraction tfrac (0..1) of the current time step, with
-	// step interval dt.
+	bool SurfaceImpact () override;
+	// A long step that ends below the terrain: the impact, found along the
+	// step's path over the turning planet; handled by Impacted (true)
+
+	virtual void Impacted (const Vector &gpos, const Vector &gvel, double speed);
+	// The impact of a long step at gpos (global; on the terrain) at speed
+	// [m/s] relative to the ground (gvel: the ground's velocity there). By
+	// default the vessel comes to rest there, and is landed after the step.
+
+	bool landPending = false;
+	void TakePendingLanding ();
+	// (after the update phase: a vessel set down by an impact is landed,
+	// before contacts over long steps could throw it about)
+
+	contact::Body ContactBody () const;
+	// The vessel as a body for the contact solver, after the step's propagation
+
+	void ApplyContactVelocity (const contact::Body &b, double h, bool groundFrame);
+	// Take on the velocities of a body resolved by the contact solver; the new
+	// position and orientation follow them over the step h (groundFrame:
+	// relative to the turning ground, close to a planet's surface)
+
+	virtual void ContactStateChanged () {}
+	/// (pre: the bodies' velocities before the contacts, if known)
+	virtual void ContactsResolved (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre = nullptr) {}
+	// the contacts of the step were resolved (index: the body's in pts; the
+	// impulses are in the points), e.g. for structural loads
+	// The new state (s1) was changed after the update, by the contacts with
+	// other vessels: update what depends on it
+
+	virtual void CollectHulls (const StateVectors &s, std::vector<collision::HullRef> &hulls) const {}
+	// Collision hulls of the vessel (or the components of a composite) at state s
+
+	virtual void CollectFreePorts (const StateVectors &s, std::vector<collision::Port> &ports) const {}
+	// Free docking ports at state s (vessel-vessel contacts are not made near
+	// two ports lined up with each other, so that the vessels can dock)
+
+	virtual void WakeFromContact () {}
+
+	virtual bool StackBreaking () const { return false; }
+	virtual bool IsStack () const { return false; } // (a SuperVessel)
+	// A docked stack whose docks failed under the step's contacts or water
+	// (StackBreak.h): it does not take their response; it comes apart after
+	// the update and its pieces meet the impact on their own
+
+	virtual bool InPlayback () const { return false; }
+
+	virtual double CollisionRadius () const { return -1.0; }
+	// Bounding radius of the collision hulls about the centre of gravity
+	// (< 0: no hulls)
+	// state from a flight recording (not changed by contacts)
+	// Hit by another vessel while landed: become dynamic in the next step
+
+	// The water (Sea.h, Hydro.h; VesselWater.cpp)
+	void HydroStep (double h) override;
+	struct WaterState {
+		bool near = false;        ///< within reach of the water in the last step
+		bool wet = false;         ///< touching it
+		double submerged = 0.0;   ///< [m^3] at the end of the step
+		double volume = 0.0;      ///< [m^3] the model's (its displacement fully under)
+		double wetted = 0.0;      ///< [m^2]
+		double waterline = 0.0;   ///< [m^2]
+		double entrySpeed = 0.0;  ///< [m/s] of the last water entry (the fastest panel speed)
+		double slamMax = 0.0;     ///< [Pa] of the last entry
+		double accMax = 0.0;      ///< [m/s^2] the water's highest acceleration in the last entry (filtered over 0.02 s)
+		double accFilt = 0.0;
+		double tWet = -1e10;      ///< when it last became wet [s simulation time]
+		int substeps = 0;
+		Vector F;                 ///< the water's mean force in the last step (global frame)
+		Vector contact;           ///< centre of the wetted surface (global frame)
+		double speed = 0.0;       ///< [m/s] the body's speed through the water there
+		bool afloat = false;      ///< resting afloat, held on the swell (W7)
+		bool flooded = false;     ///< a wreck: displaces only its structure (W6)
+	};
+	const WaterState &Water () const { return water; }
+public:
+	/// the water state for the API (VESSEL::GetWaterState, oapiGetDebrisWaterState): size bytes of it
+	void GetWaterState (struct WATERSTATE *out, size_t size) const;
+protected:
+	/// the water's model of the body (built on demand; null: none)
+	virtual const hydro::Model *WaterModel () const { return nullptr; }
+	/// centre of gravity (body frame)
+	virtual Vector WaterCG () const { return Vector (0, 0, 0); }
+	/// structural parts the water's forces are given to (0: none)
+	virtual int WaterParts () const { return 0; }
+	/// the water's forces of a step (r.partF per part), e.g. for structural loads
+	virtual void WaterLoads (const hydro::Result &r, double h) {}
+	WaterState water;
+	Vector water_vel;             // the water's velocity at the body in the last step (global)
+	double floatCalm = 0.0;       // [s] afloat and calm (relative to the water) so far
+	double dryT = -1e10;          // [s] when it was last out of the water
+	bool splashReported = true;   // (the last entry was reported: Vessel::ReportSplashdown)
+	bool floatPending = false;    // calm long enough: rest afloat after the step (TakeFloat)
+	bool floatRedo = false;       // resting afloat in a new pose: rest anew after the step
+	/// rest afloat where it is (W7): held on the swell, as landed
+	virtual void TakeFloat () {}
+	static constexpr double FLOAT_CALM_T = 5.0;     // [s] calm this long to rest afloat
+	static constexpr double FLOAT_CALM_V = 0.6;     // [m/s] calm: slower than this relative to the water
+	static constexpr double FLOAT_CALM_W = 0.15;    // [rad/s] ... and turning slower than this (riding the swell)
+	bool impactWater = false;     // the last long step's impact was on the water (SurfaceImpact)
+	/// depth [m] of a point (body frame) under the sea's surface at the step's
+	/// start (< 0: above it; -1e10 away from the water)
+	double WaterDepth (const Vector &p) const;
+	/// share of an aerodynamic element at p (body frame) in the air: 0 under water
+	double AirShare (const Vector &p) const { return water.near ? std::clamp (0.5 - WaterDepth (p), 0.0, 1.0) : 1.0; }
+
+	bool contact_deferred = false; // ground contacts are resolved with the contacts with other vessels in this step
+	const VesselBase *contact_vessel = nullptr; // the vessel it last touched (pressed against)
+	double contact_vessel_t = -1e10;            // ... when [s simulation time]
+	/// Whether it touches another vessel (in the last moment)
+	bool Touching (const void *other) const;
+
+	virtual void CollectGroundContacts (const StateVectors &s, const StateVectors &sb, int body, double h,
+		std::vector<contact::Point> &pts) const {}
+	// Touchdown points in contact, or about to be within the step h, with the
+	// ground, for the body with state sb (index body in the solver) that this
+	// vessel is (part of); s: this vessel's state. States at the start of the
+	// step; vectors relative to the body's centre in the global frame's axes.
 
 	virtual TOUCHDOWN_VTX *HullvtxFirst () = 0;
 	virtual TOUCHDOWN_VTX *HullvtxNext () = 0;
 	// Hull vertex iterator
 
-	// Behaviour flags
-	bool bDynamicGroundContact;  // use dynamic model for ground contact forces
-
-	mutable bool update_with_collision;   // include surface contact forces in dynamic update
-	mutable bool collision_during_update; // surface contact during current step update?
-	mutable bool collision_speed_checked; // checked for valid speed during impact?
+	// Ground contact: force and moment of the last step (body frame), and
+	// the points of contact
+	Vector contact_force, contact_moment;
+	std::vector<contact::Point> contact_pts;
 
 	// Status flags
 	FlightStatus fstatus;
@@ -212,6 +346,10 @@ protected:
 		Vector surfpos;
 		Quaternion surfrot;
 	} LandingTest;
+public:
+	double restSpeed = 0.0;      // [impl18] in contact and slower than this [m/s] for 3 s: landed (0: the classic test only)
+protected:
+	double restT = 0.0;          // [impl18] (how long it has been so)
 
 private:
 	void CheckLanded ();

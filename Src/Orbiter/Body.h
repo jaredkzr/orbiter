@@ -111,6 +111,11 @@ public:
 	// update calculations.
 
 	virtual void EndStateUpdate ();
+
+	/// Both state buffers the current state (after a time jump: a jump made
+	/// during a step, from a module's or script's post-step callback, is
+	/// not undone by the step's own EndStateUpdate)
+	virtual void SyncStateBuffers () { sv[s0 == sv ? 1 : 0] = *s0; }
 	// Make the updated state active. Should be called by the system to advance
 	// the simulation state to the next time step, after the updated state has
 	// been calculated via Update by all objects in the system, and at the same
@@ -162,6 +167,11 @@ public:
 
 	inline const Vector &Acceleration() const { return acc; };
 
+	/// The global frame's origin moved by delta (PlanetarySystem::ShiftOrigin):
+	/// the body's global positions follow
+	void ShiftOrigin (const Vector &delta)
+	{ sv[0].pos -= delta; sv[1].pos -= delta; rpos_base -= delta; }
+
 protected:
 	double mass { 0.0 };         // current body mass [kg]
 	double size { 0.0 };         // (mean) body radius [m]
@@ -182,8 +192,12 @@ protected:
 	Vector rvel_base { 0, 0, 0 }, rvel_add { 0, 0, 0 }; // base and incremental parts of rvel
 	int updcount { 0 };               // update counter
 
-private:
+protected:
 	void SetName (char *_name = 0);
+	/// Mass, Size, AlbedoRGB, InitPos, InitVel from a config text (the file constructor's items but Name)
+	void ReadBodyItems (std::istream &is);
+
+private:
 
 	StateVectors sv[2];  // State vectors for current and updated state - don't use directly
 };

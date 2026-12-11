@@ -1,0 +1,46 @@
+# [flights] Creator mode's Flights workbench (Src/Orbiter/Creator/FlightsUI.cpp, design 5 M8): the pilot
+# ship with two canned flights (FlightsFixture.py: flight 1 flown by an older version, turned late) opened
+# in the hangar: the rail's Flights shows them; flight 2 compared with flight 1: "Changed on the ship" (the
+# tank's mass), both curves, the controls strip, the verdict; a goal added (goals.json written); the axis
+# over altitude; "Put the ship back as in flight 1" changes the ship (its tank lighter); undo.
+timeout 60
+waitfor @hangar.rail.Flights
+wait 30
+click @hangar.rail.Flights
+waitfor @flights.row.2
+wait 10
+# [impl16] the build panels (figures, drop test, stance) do not draw over the report
+lua check ("no build panels", oapi.ui_anchor ("hangar.drop") == nil, "the drop test drawn on the Flights page")
+click @flights.row.2
+wait 5
+click @flights.compare.1
+waitfor @flights.changed
+wait 10
+waitfor @flights.plot.alt
+waitfor @flights.controls
+waitfor @flights.verdict
+click @flights.axis.1
+wait 10
+waitfor @flights.plot.alt
+click @flights.axis.0
+wait 5
+lua function ship () return vessel.get_focusinterface () end
+lua m0 = ship ():get_emptymass ()
+click @flights.row.1
+wait 10
+click @flights.restore
+wait 90
+lua local m1 = ship ():get_emptymass (); check ("put back", math.abs (m1 - (m0 - 400)) < 1, string.format ("empty mass %.0f kg, was %.0f kg", m1, m0))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 90
+lua local m2 = ship ():get_emptymass (); check ("undo", math.abs (m2 - m0) < 1, string.format ("empty mass %.0f kg after undo", m2))
+lua local f = io.open ("TestVessels/FlightsDemo/flights/goals.json", "r"); local had = f ~= nil; if f then f:close () end; gl0 = had
+click @flights.goal.add
+wait 5
+key Down
+key Return
+wait 10
+lua local f = io.open ("TestVessels/FlightsDemo/flights/goals.json", "r"); local t = f and f:read ("*a") or ""; if f then f:close () end; check ("goal saved", t:find ('"kind"') ~= nil, t)
+exit

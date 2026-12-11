@@ -1,0 +1,86 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+
+// =======================================================================
+// [basebuilder] Worlds on disk: named, continuing games.
+//
+//   <root>/<Name>/world.cfg        Name, Created, Start, LastPlayed
+//   <root>/<Name>/Saves/start.scn  save 0 (never rotated)
+//                       autosave-NNNN.scn   the newest few kept
+//                       quick-NNNN.scn      quicksaves (never deleted)
+//                       <stem>.jpg          a save's thumbnail (optional)
+//   <root>/<Name>/ShipDefs/        Creator ship design snapshots (ShipDefs.h)
+//
+// The root is "Worlds" (relative to the Orbiter folder) unless
+// ORBITER_WORLDS_DIR names another. A save is part of a world when it lies
+// in <world>/Saves and <world>/world.cfg exists. Plain file-system code:
+// no Orbiter headers (unit tested on its own: Tests/Worlds.Store.cpp).
+// =======================================================================
+
+#ifndef __WORLDSTORE_H
+#define __WORLDSTORE_H
+
+#include <ctime>
+#include <iosfwd>
+#include <string>
+#include <vector>
+
+namespace worlds {
+
+struct SaveInfo {
+	std::string path;   // the file
+	std::string stem;   // "quick-0003"
+	std::string kind;   // "start", "autosave", "quick" (or "" for another .scn)
+	int number = 0;     // (start: 0)
+	std::time_t when = 0; // the file's time
+};
+
+struct WorldInfo {
+	std::string name, dir;            // its name; its folder
+	std::string created, start, lastPlayed; // (as world.cfg has them)
+};
+
+/// The worlds folder: ORBITER_WORLDS_DIR or "Worlds"
+std::string Root ();
+
+/// Whether name can be a world's name in root (trimmed; err says why not).
+/// except: the world being renamed (its own name, in any case, is allowed)
+bool ValidName (const std::string &name, const std::string &root, std::string &err, const std::string &except = std::string ());
+
+/// Make a world: its folder, world.cfg (Start = start) and Saves/start.scn (startText)
+bool Create (const std::string &root, const std::string &name, const std::string &start,
+	const std::string &startText, WorldInfo &out, std::string &err);
+
+/// The worlds in root, the one played last first
+std::vector<WorldInfo> List (const std::string &root);
+
+/// Read one world's world.cfg (false: not a world)
+bool Read (const std::string &worldDir, WorldInfo &out);
+
+bool Rename (const std::string &root, const std::string &from, const std::string &to, std::string &err);
+bool Remove (const std::string &root, const std::string &name, std::string &err);
+
+/// A world's saves, newest first
+std::vector<SaveInfo> Saves (const std::string &worldDir);
+
+/// The path for the next save of a kind: Saves/<kind>-NNNN.scn, one past the highest present
+std::string NextSavePath (const std::string &worldDir, const std::string &kind);
+
+/// Remove all but the newest `keep` autosaves (and their thumbnails); returns
+/// the number removed. protect: a save kept whatever its age (the one the
+/// session was loaded from: Restart goes back to it)
+int RotateAutosaves (const std::string &worldDir, int keep = 5, const std::string &protect = std::string ());
+
+/// The world a save belongs to ("" none)
+std::string WorldOfSave (const std::string &scnPath);
+
+/// Set the world's LastPlayed to now
+void Touch (const std::string &worldDir);
+
+/// BEGIN_WORLD .. END_WORLD: the world's name, the save's kind, its real time
+void WriteWorldSection (std::ostream &os, const std::string &name, const std::string &kind, std::time_t when);
+bool ReadWorldSection (std::istream &is, std::string &name, std::string &kind, std::time_t &when);
+
+} // namespace worlds
+
+#endif // !__WORLDSTORE_H

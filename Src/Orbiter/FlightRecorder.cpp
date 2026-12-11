@@ -139,11 +139,11 @@ void Vessel::FRecorder_Save (bool force)
 			double cddir = dotp (vel.unit(), frec_last.rvel.unit());
 
 			bool nextstep = (fstatus == FLIGHTSTATUS_FREEFLIGHT &&
-				(g_pOrbiter->Cfg()->CfgRecPlayPrm.bSysInterval ? td.SysT1 - frec_last_syst : td.SimT1 - frec_last.simt) > max_step);
+				(g_pOrbiter->Cfg()->CfgRecPlayPrm.bSysInterval ? td.UiT1 - frec_last_syst : td.SimT1 - frec_last.simt) > max_step);
 
 			if (nextstep || (cddir < 0.995) || force) {
 				frec_last.simt    = td.SimT1;
-				frec_last_syst    = td.SysT1;
+				frec_last_syst    = td.UiT1;
 				frec_last.fstatus = fstatus;
 				//frec_last.ref     = cbody;
 				//frec_last.rpos    = *gpos-cbody->GPos();
@@ -223,7 +223,7 @@ void Vessel::FRecorder_Save (bool force)
 				} break;
 			}
 			if (fstatus == FLIGHTSTATUS_FREEFLIGHT) {
-				bool finestep = ((g_pOrbiter->Cfg()->CfgRecPlayPrm.bSysInterval ? td.SysT1 - frec_att_last_syst : td.SimT1 - frec_att_last.simt) > att_step);
+				bool finestep = ((g_pOrbiter->Cfg()->CfgRecPlayPrm.bSysInterval ? td.UiT1 - frec_att_last_syst : td.SimT1 - frec_att_last.simt) > att_step);
 				alim = (finestep ? 1e-3 : 1e-2);
 				// the difference between two quaternions may have to be
 				// defined a bit more cleverly ...
@@ -243,7 +243,7 @@ void Vessel::FRecorder_Save (bool force)
 					ofs << ' ' << (/*frec_att_last.att[i] =*/ a[i]);
 				ofs << endl;
 				frec_att_last.q.Set (q);
-				frec_att_last_syst = td.SysT1;
+				frec_att_last_syst = td.UiT1;
 				frec_att_last.simt = td.SimT1;
 			}
 		
@@ -360,7 +360,7 @@ bool Vessel::FRecorder_Read (const char *scname)
 	char fname[256], cbuf[256];
 
 	for (i = strlen(scname)-1; i > 0; i--)
-		if (scname[i-1] == '\\') break;
+		if (scname[i-1] == '\\' || scname[i-1] == '/') break; // (either separator: a scenario path on Linux)
 	sprintf (fname, "Flights/%s/%s.pos", scname+i, name.c_str());
 
 	ifstream ifs (fname);
@@ -754,6 +754,7 @@ void Vessel::FRecorder_EndPlayback ()
 		rpos_base.Set (s0->pos);
 		rpos_add.Set(0,0,0);
 		s0->Q.Set (s0->R);
+		resyncPending = true; // (this step's state is still the playback's: from it at the next)
 		if (supervessel && supervessel->GetVessel(0) == this)
 			supervessel->FRecorder_EndPlayback();
 	}
@@ -821,7 +822,7 @@ void Orbiter::FRecorder_OpenPlayback (const char *scname)
 	if (FRsys_stream) delete FRsys_stream;
 
 	for (i = strlen(scname)-1; i > 0; i--)
-		if (scname[i-1] == '\\') break;
+		if (scname[i-1] == '\\' || scname[i-1] == '/') break;
 	sprintf (cbuf, "Flights\\%s\\system.dat", scname+i);
 	if (FRsysname) delete []FRsysname;
 	FRsysname = new char[strlen(cbuf)+1]; TRACENEW
@@ -922,7 +923,9 @@ void Orbiter::FRecorder_Play ()
 					g_pOrbiter->Timejump(tgtmjd, PROP_ORBITAL_FIXEDSURF);
 				}
 			} else if (!_strnicmp (s, "ENDSESSION", 10)) {
+#ifdef _WIN32
 				if (hRenderWnd) PostMessage (hRenderWnd, WM_CLOSE, 0, 0);
+#endif
 			}
 		}
 		*FRsys_stream >> frec_sys_simt; // read time for next event

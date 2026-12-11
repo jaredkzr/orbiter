@@ -1,0 +1,67 @@
+BEGIN_HYPERDESC
+<h1>Payloads in a crash</h1>
+Two Atlantis orbiters, each with a Carina satellite attached in its bay,
+let go above the ground near Edwards: one falls flat onto its belly at
+speed, the other is set down on its gear at a sink rate a landing takes.
+With the damage model on, the crashing orbiter must let its payload go
+(torn loose, or freed when the orbiter breaks up), which then takes its own
+impact; the landing one keeps it, whole. With the damage model off both
+keep their payloads (Script/Tests/PayloadCrashTest).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/PayloadCrashTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship REF
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET REF
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+CRASH:Atlantis
+  STATUS Orbiting Earth
+  RPOS 3221640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  AROT 110.000 -10.000 80.000
+  CONFIGURATION 3
+  GEAR 0 0.0000
+  CARGODOOR 0 0.0000
+END
+SAT1:Carina
+  STATUS Orbiting Earth
+  RPOS 3221640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  ATTACHED 0:0,CRASH
+END
+LAND:Atlantis
+  STATUS Orbiting Earth
+  RPOS 3231640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  AROT 110.000 -10.000 80.000
+  CONFIGURATION 3
+  GEAR 1 1.0000
+  CARGODOOR 0 0.0000
+END
+SAT2:Carina
+  STATUS Orbiting Earth
+  RPOS 3231640.692 5494094.585 -2174867.699
+  RVEL 6608.3935 -3946.1959 -166.9174
+  ATTACHED 0:0,LAND
+END
+REF:ShuttlePB
+  STATUS Landed Earth
+  POS -117.8000 34.9000
+  HEADING 0.00
+  PRPLEVEL 0:0.500
+END
+END_SHIPS

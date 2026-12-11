@@ -1,0 +1,22 @@
+// [m2a] The kit rocket's first stage (a stack member of KitRocket), written by hand: a 3.0 m stack
+// decoupler on top (it stays with this stage: its separation plane's aft side), a 6 m and a 3 m tank,
+// the engine plate under them with five small kerosene engines on its mounts. Its dock "top" is the
+// decoupler's forward face, where the second stage's interstage docks. vessel.def is made from it as
+// KitRocket's is.
+{
+  "format": 1,
+  "class": "KitRocket/S1",
+  "meta": { "title": "Kit rocket, first stage", "author": "Tests/Kit/KitRocket/S1/hand.def" },
+  "parts": [
+    { "id": "tank", "kit": { "type": "Stock/tank", "size": "30x06", "look": "painted" } },
+    { "id": "tank2", "attach": { "to": "tank", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/tank", "size": "30x03", "look": "roll" } },
+    { "id": "plate", "attach": { "to": "tank2", "node": "aft", "at": "fwd" }, "kit": { "type": "Stock/engine_plate", "size": "30" } },
+    { "id": "engine", "attach": { "to": "plate", "node": "centre", "at": "fwd" }, "kit": { "type": "Stock/engine_kero_s", "size": "m" } },
+    { "id": "engine1", "attach": { "to": "plate", "node": "e1", "at": "fwd" }, "kit": { "type": "Stock/engine_kero_s", "size": "m", "sym": "outer" } },
+    { "id": "engine2", "attach": { "to": "plate", "node": "e2", "at": "fwd" }, "kit": { "type": "Stock/engine_kero_s", "size": "m", "sym": "outer" } },
+    { "id": "engine3", "attach": { "to": "plate", "node": "e3", "at": "fwd" }, "kit": { "type": "Stock/engine_kero_s", "size": "m", "sym": "outer" } },
+    { "id": "engine4", "attach": { "to": "plate", "node": "e4", "at": "fwd" }, "kit": { "type": "Stock/engine_kero_s", "size": "m", "sym": "outer" } },
+    { "id": "decoupler", "attach": { "to": "tank", "node": "fwd", "at": "aft" }, "kit": { "type": "Stock/decoupler", "size": "30" } }
+  ],
+  "docks": [ { "id": "top", "pos": [0, 0, 6.26], "dir": [0, 0, 1], "rot": [0, 1, 0], "joint": true } ]
+}

@@ -31,7 +31,6 @@ BaseObject::BaseObject (const Base *_base): base(_base)
 	scale.x = scale.y = scale.z = 1.0;
 	rot = 0.0;
 	elev = yofs = 0.0;
-	bCollision = false;
 }
 
 BaseObject *BaseObject::Create (const Base *_base, istream &is)
@@ -125,8 +124,6 @@ int BaseObject::Read (istream &is)
 			} else {
 				rot *= RAD;
 			}
-		} else if (!_stricmp (label, "COLLISION")) {
-			bCollision = true;
 		} else {
 			r = ParseLine (label, value);
 			if (!res) res = r;
@@ -138,7 +135,8 @@ int BaseObject::Read (istream &is)
 void BaseObject::Setup ()
 {
 	base->Rel_EquPos (relpos, equpos.x, equpos.y);
-	elev = base->RefPlanet()->Elevation (equpos.x, equpos.y);
+	// (a floating base's objects: about its origin, not on the ground)
+	elev = (base->Floating() ? base->Elevation() : base->RefPlanet()->Elevation (equpos.x, equpos.y));
 	yofs = elev - base->Elevation();
 	if (base->MapObjectsToSphere())
 		yofs += ElevCorrection (relpos.x, relpos.z);
@@ -171,6 +169,7 @@ void BaseObject::MapToAltitude (NTVERTEX *vtx, int nvtx)
 {
 	double lng, lat;
 	double elev0 = base->Elevation();
+	if (base->Floating()) return;
 	for (int i = 0; i < nvtx; i++) {
 		base->Rel_EquPos (Vector (vtx[i].x, vtx[i].y, vtx[i].z), lng, lat);
 		vtx[i].y += (float)base->RefPlanet()->Elevation (lng, lat) - elev;
@@ -212,8 +211,6 @@ int MeshObject::ParseLine (const char *label, const char *value)
 		fname = _strdup (value);
 	} else if (!_stricmp (label, "WRAPTOSURFACE")) {
 		specs |= OBJSPEC_WRAPTOSURFACE;
-	} else if (!_stricmp (label, "COLLISION")) {
-		specs |= OBJSPEC_COLLISION;
 	} else if (!_stricmp (label, "SHADOW")) {
 		specs |= OBJSPEC_RENDERSHADOW /*| OBJSPEC_EXPORTSHADOWMESH*/;
 		// removed OBJSPEC_EXPORTSHADOWMESH to avoid accumulated shadow meshes with excessive
@@ -310,11 +307,6 @@ Mesh* MeshObject::ExportMesh ()
 {
 	if (specs & OBJSPEC_EXPORTMESH) return mesh;
 	else                            return NULL;
-}
-
-Mesh* MeshObject::GetCollisionMesh ()
-{
-	return mesh;
 }
 
 Mesh *MeshObject::ExportShadowMesh (double &shelev)
@@ -1148,7 +1140,7 @@ bool Hangar3::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 
 void Hangar3::ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs)
 {
-	static WORD sidx0[60] = {0,6,1,1,6,5,1,5,2,2,5,4,2,4,3, // back wall
+	static WORD sidx0[36] = {0,6,1,1,6,5,1,5,2,2,5,4,2,4,3, // back wall
 	          				 7,8,14,8,9,14,9,10,16,16,10,17,10,11,17,11,12,15,12,13,15}; // front wall
 	static WORD sidx1[24] = {0,1,5,5,4,0,6,7,4,4,5,6,2,3,7,7,6,2,1,2,6,6,5,1}; // entry
 	static WORD sidx2[36] = {0,1,7,8,7,1,1,2,8,9,8,2,2,3,9,10,9,3,3,4,10,4,11,10,4,5,11,12,11,5,5,6,12,13,12,6}; // roof
@@ -1158,7 +1150,7 @@ void Hangar3::ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs)
 	switch (grp) {
 	case 0:
 		memcpy (vtx, dyndata->Vtx, 18*sizeof(NTVERTEX));
-		for (i = 0; i < 60; i++) *idx++ = sidx0[i] + iofs;
+		for (i = 0; i < 36; i++) *idx++ = sidx0[i] + iofs; // (as GetGroupSpec: was 60, past the group's indices)
 		return;
 	case 1:
 		memcpy (vtx, dyndata->Vtx+18, 8*sizeof(NTVERTEX));
@@ -1548,12 +1540,174 @@ void Tank::UpdateShadow (Vector &fromsun, double az)
 #endif
 
 // ======================================================================================
+// generic buildings' descriptions (oapiGetBaseBuildings)
+
+void BaseObject::FillBuildingSpec (BASEBUILDINGSPEC *spec, int type, double wallh, const LONGLONG *texid, const D3DVALUE *tus, const D3DVALUE *tvs, int ntex, int nstep) const
+{
+	if (!spec) return;
+	memset (spec, 0, sizeof (*spec));
+	spec->type = type;
+	spec->pos = _V(relpos.x, relpos.y, relpos.z);
+	spec->rot = rot;
+	spec->size = _V(scale.x, scale.y, scale.z);
+	spec->wallh = wallh;
+	spec->nstep = nstep;
+	for (int i = 0; i < ntex && i < 3; i++) {
+		const char *n = texid[i] ? Base::GenericTextureName (texid[i]) : nullptr;
+		if (n) strncpy (spec->tex[i], n, 31);
+		spec->texrep[i][0] = tus[i], spec->texrep[i][1] = tvs[i];
+	}
+}
+
+bool Block::GetBuildingSpec (BASEBUILDINGSPEC *spec) const
+{
+	FillBuildingSpec (spec, BLDG_BLOCK, scale.y, texid, tuscale, tvscale, 3);
+	return true;
+}
+
+bool Hangar::GetBuildingSpec (BASEBUILDINGSPEC *spec) const
+{
+	FillBuildingSpec (spec, BLDG_HANGAR, 0.5 * scale.y, texid, tuscale, tvscale, 3);
+	return true;
+}
+
+bool Hangar2::GetBuildingSpec (BASEBUILDINGSPEC *spec) const
+{
+	double dy = scale.y, dy2 = (roofh < 0.0 || roofh > dy ? 0.5 * dy : roofh);
+	FillBuildingSpec (spec, BLDG_GABLE, dy - dy2, texid, tuscale, tvscale, 3);
+	return true;
+}
+
+bool Hangar3::GetBuildingSpec (BASEBUILDINGSPEC *spec) const
+{
+	FillBuildingSpec (spec, BLDG_ARCH, 0.0, texid, tuscale, tvscale, 3);
+	return true;
+}
+
+bool Tank::GetBuildingSpec (BASEBUILDINGSPEC *spec) const
+{
+	FillBuildingSpec (spec, BLDG_TANK, scale.y, texid, tuscale, tvscale, 2, (int)nstep);
+	return true;
+}
+
+// ======================================================================================
 // class Lpad: base class for landing pads
 
 Lpad::Lpad (const Base *_base): BaseObject (_base)
 {
 	padno = 0; // default
 	ILSfreq = 0.0f; // undefined
+	shape = PADSHAPE_SQUARE;
+}
+
+void Lpad::ParseCommon (const char *label, const char *value)
+{
+	char v[32] = "";
+	sscanf (value, "%31s", v);
+	if (!_stricmp (label, "STYLE")) classic = !_stricmp (v, "classic");
+	else if (!_stricmp (label, "SURFACE")) surface = !_stricmp (v, "concrete") ? PADSURF_CONCRETE : PADSURF_PAVERS;
+}
+
+int Lpad::Surface () const
+{
+	if (surface >= 0) return surface;
+	return !_stricmp (base->RefPlanet()->Name(), "Earth") ? PADSURF_CONCRETE : PADSURF_PAVERS;
+}
+
+void Lpad::GetSpec (PADSPEC *spec) const
+{
+	spec->pos = _V(relpos.x, relpos.y, relpos.z);
+	spec->rot = rot;
+	spec->scale = scale.x;
+	spec->shape = shape;
+	spec->number = (int)padno + 1;
+	spec->surface = Surface ();
+	spec->marked = Marked ();
+}
+
+void Lpad::BuildMarked ()
+{
+	// the pad's flat top: a fan about its centre through a ring halfway out
+	// (its ground followed: MapToAltitude), then the octagon's rim
+	mvtx.clear (), midx.clear ();
+	auto vtx = [&](double x, double z) {
+		NTVERTEX v{};
+		v.x = (float)x, v.z = (float)z, v.ny = 1.0f;
+		mvtx.push_back (v);
+		return (WORD)(mvtx.size() - 1);
+	};
+	auto tri = [&](WORD a, WORD b, WORD c) { // (front: clockwise seen from above, as the templates)
+		const NTVERTEX &p = mvtx[a], &q = mvtx[b], &r = mvtx[c];
+		double cr = (q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x);
+		if (cr > 0.0) std::swap (b, c);
+		midx.insert (midx.end(), { a, b, c });
+	};
+	if (shape == PADSHAPE_OCTAGON) {
+		WORD c = vtx (0, 0), in[8], out[8];
+		for (int k = 0; k < 8; k++) {
+			const NTVERTEX &t = Lpad01::Vtx[20 + k]; // (the octagon's corners)
+			in[k] = vtx (0.5 * t.x, 0.5 * t.z);
+			out[k] = vtx (t.x, t.z);
+		}
+		for (int k = 0; k < 8; k++) {
+			int j = (k + 1) % 8;
+			tri (c, in[k], in[j]);
+			tri (in[k], out[k], out[j]);
+			tri (in[k], out[j], in[j]);
+		}
+		WORD r0 = (WORD)mvtx.size();
+		for (int k = 20; k < 44; k++) mvtx.push_back (Lpad01::Vtx[k]);
+		for (int k = 54; k < 144; k++) midx.push_back ((WORD)(Lpad01::Idx[k] - 20 + r0));
+	} else {
+		const int N = 4; // (20 m cells)
+		WORD g[N + 1][N + 1];
+		for (int i = 0; i <= N; i++)
+			for (int j = 0; j <= N; j++) g[i][j] = vtx (-40.0 + 80.0 * i / N, -40.0 + 80.0 * j / N);
+		for (int i = 0; i < N; i++)
+			for (int j = 0; j < N; j++) {
+				tri (g[i][j], g[i + 1][j + 1], g[i + 1][j]);
+				tri (g[i][j], g[i][j + 1], g[i + 1][j + 1]);
+			}
+	}
+}
+
+bool Lpad::MarkedGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid, bool &undershadow, bool &groundshadow)
+{
+	if (grp != 0) return false;
+	if (mvtx.empty ()) BuildMarked ();
+	nvtx = (DWORD)mvtx.size(), nidx = (DWORD)midx.size();
+	texid = NameToId (Surface () == PADSURF_CONCRETE ? "RunwayConcrete" : "PadPavers");
+	undershadow = true;
+	groundshadow = false;
+	return true;
+}
+
+void Lpad::ExportMarkedGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs)
+{
+	if (grp != 0) return;
+	if (mvtx.empty ()) BuildMarked ();
+	double s = scale.x, c = cos (rot), sn = sin (rot), tex = 1.0 / (PAVE_SLAB * PAVE_TEXSLABS);
+	for (size_t i = 0; i < mvtx.size(); i++) {
+		const NTVERTEX &v = mvtx[i];
+		NTVERTEX &o = vtx[i];
+		o = v;
+		o.x = (float)(s * (c * v.x - sn * v.z) + relpos.x);
+		o.y = (float)(s * v.y + relpos.y);
+		o.z = (float)(s * (sn * v.x + c * v.z) + relpos.z);
+		o.nx = (float)(c * v.nx - sn * v.nz), o.nz = (float)(sn * v.nx + c * v.nz);
+		o.tu = (float)(s * v.x * tex), o.tv = (float)(s * v.z * tex);
+	}
+	MapToAltitude (vtx, (int)mvtx.size());
+	// (the planet's curvature across the pad: its height (relpos) has the
+	// curvature's drop at its centre, its vertices the difference from it -
+	// a pad kilometres from the base's centre otherwise a plane tilted
+	// against the ground, partly under it: 7 km out, 9 cm across it)
+	if (base->MapObjectsToSphere ()) {
+		D3DVALUE c0 = ElevCorrection ((D3DVALUE)relpos.x, (D3DVALUE)relpos.z);
+		for (size_t i = 0; i < mvtx.size(); i++) vtx[i].y += ElevCorrection (vtx[i].x, vtx[i].z) - c0;
+	}
+	WORD iofs = (WORD)idx_ofs;
+	for (WORD w : midx) *idx++ = w + iofs;
 }
 
 // ======================================================================================
@@ -1626,6 +1780,7 @@ Lpad01::Lpad01 (const Base *_base): Lpad (_base)
 {
 	ngrp = 1;
 	texid = 0;
+	shape = PADSHAPE_OCTAGON;
 }
 
 int Lpad01::ParseLine (const char *label, const char *value)
@@ -1638,13 +1793,14 @@ int Lpad01::ParseLine (const char *label, const char *value)
 			ParseError ("Lpad1: NAV: expected scalar value");
 			res = 2;
 		}
-	}
+	} else ParseCommon (label, value);
 	return res;
 }
 
 bool Lpad01::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 	bool &undershadow, bool &groundshadow)
 {
+	if (Marked ()) return MarkedGroupSpec (grp, nvtx, nidx, _texid, undershadow, groundshadow);
 	if (grp == 0) {
 		nvtx = 44;
 		nidx = 144;
@@ -1657,6 +1813,7 @@ bool Lpad01::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 
 void Lpad01::ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs)
 {
+	if (Marked ()) { ExportMarkedGroup (grp, vtx, idx, idx_ofs); return; }
 	if (grp == 0) {
 		D3DVALUE cosr = scale.x*(D3DVALUE)cos(rot), sinr = scale.x*(D3DVALUE)sin(rot);
 		DWORD i;
@@ -1737,13 +1894,14 @@ int Lpad02::ParseLine (const char *label, const char *value)
 			ParseError ("Lpad2: NAV: expected scalar value");
 			res = 2;
 		}
-	}
+	} else ParseCommon (label, value);
 	return res;
 }
 
 bool Lpad02::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 	bool &undershadow, bool &groundshadow)
 {
+	if (Marked ()) return MarkedGroupSpec (grp, nvtx, nidx, _texid, undershadow, groundshadow);
 	if (grp == 0) {
 		nvtx = 28;
 		nidx = 60;
@@ -1756,6 +1914,7 @@ bool Lpad02::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 
 void Lpad02::ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs)
 {
+	if (Marked ()) { ExportMarkedGroup (grp, vtx, idx, idx_ofs); return; }
 	if (grp == 0) {
 		D3DVALUE cosr = scale.x*(D3DVALUE)cos(rot), sinr = scale.x*(D3DVALUE)sin(rot);
 		DWORD i;
@@ -1855,13 +2014,14 @@ int Lpad02a::ParseLine (const char *label, const char *value)
 			ParseError ("Lpad2a: NAV: expected scalar value");
 			res = 2;
 		}
-	}
+	} else ParseCommon (label, value);
 	return res;
 }
 
 bool Lpad02a::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 	bool &undershadow, bool &groundshadow)
 {
+	if (Marked ()) return MarkedGroupSpec (grp, nvtx, nidx, _texid, undershadow, groundshadow);
 	if (grp == 0) {
 		nvtx = 37;
 		nidx = 96;
@@ -1874,6 +2034,7 @@ bool Lpad02a::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 
 void Lpad02a::ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs)
 {
+	if (Marked ()) { ExportMarkedGroup (grp, vtx, idx, idx_ofs); return; }
 	if (grp == 0) {
 		D3DVALUE cosr = scale.x*(D3DVALUE)cos(rot), sinr = scale.x*(D3DVALUE)sin(rot);
 		DWORD i;
@@ -1941,6 +2102,15 @@ Runway::~Runway ()
 bool Runway::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 	bool &undershadow, bool &groundshadow)
 {
+	if (Marked ()) {
+		if (grp < 0 || grp >= (int)mgrp.size()) return false;
+		nvtx = (DWORD)mgrp[grp].vtx.size();
+		nidx = (DWORD)mgrp[grp].idx.size();
+		_texid = mgrp[grp].tex;
+		undershadow = true;
+		groundshadow = false;
+		return true;
+	}
 	switch (grp) {
 	case 0:
 		nvtx = dyndata->nRwVtx;
@@ -1959,6 +2129,12 @@ void Runway::ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs)
 	DWORD i;
 	WORD iofs = (WORD)idx_ofs;
 
+	if (Marked ()) {
+		if (grp < 0 || grp >= (int)mgrp.size()) return;
+		memcpy (vtx, mgrp[grp].vtx.data(), mgrp[grp].vtx.size()*sizeof(NTVERTEX));
+		for (WORD w : mgrp[grp].idx) *idx++ = w + iofs;
+		return;
+	}
 	switch (grp) {
 	case 0:
 		memcpy (vtx, dyndata->RwVtx, dyndata->nRwVtx*sizeof(NTVERTEX));
@@ -2020,13 +2196,100 @@ int Runway::Read (istream &is)
 		} else if (!_stricmp (label, "RWTEX")) {
 			sscanf (cp+5, "%s", label);
 			texid[0] = NameToId (label);
+		} else if (!_stricmp (label, "MARKINGS")) {
+			char m[32] = "";
+			sscanf (cp+8, "%31s", m);
+			markings = !_stricmp (m, "precision") ? RWMARK_PRECISION : !_stricmp (m, "nonprecision") ? RWMARK_NONPRECISION
+				: !_stricmp (m, "visual") ? RWMARK_VISUAL : !_stricmp (m, "lakebed") ? RWMARK_LAKEBED : RWMARK_NONE;
+		} else if (!_stricmp (label, "DESIG")) {
+			sscanf (cp+5, "%3s%3s", desig[0], desig[1]);
+		} else if (!_stricmp (label, "OVERRUN")) {
+			int n = sscanf (cp+7, "%f%f", &overrun[0], &overrun[1]);
+			if (n == 1) overrun[1] = overrun[0];
+		} else if (!_stricmp (label, "SURFACE")) {
+			char m[32] = "";
+			sscanf (cp+7, "%31s%f", m, &concreteEnds);
+			surface = !_stricmp (m, "asphalt") ? RWSURF_ASPHALT : RWSURF_CONCRETE;
 		}
 	} while (_stricmp (label, "END"));
+	if (Marked ()) {
+		// designators not given: from the true heading (END1 to END2: north -x, east z)
+		double hdg = atan2 (end2.z - end1.z, -(end2.x - end1.x)) * DEG;
+		for (int k = 0; k < 2; k++)
+			if (!desig[k][0]) {
+				int n = (int)floor (posangle ((hdg + (k ? 180.0 : 0.0)) * RAD) * DEG / 10.0 + 0.5) % 36;
+				sprintf (desig[k], "%02d", n ? n : 36);
+			}
+	}
 	return 0;
+}
+
+void Runway::GetSpec (RUNWAYSPEC *spec) const
+{
+	spec->end1 = _V(end1.x, end1.y, end1.z);
+	spec->end2 = _V(end2.x, end2.y, end2.z);
+	spec->width = 2.0 * width;
+	spec->overrun[0] = overrun[0], spec->overrun[1] = overrun[1];
+	memcpy (spec->desig, desig, sizeof(desig));
+	spec->markings = markings;
+	spec->surface = surface;
+	spec->concreteEnds = concreteEnds;
+}
+
+void Runway::ActivateMarked ()
+{
+	// pieces along it by surface (an asphalt runway's concrete ends), each
+	// a strip of quads at most MAXQ long (curvature: their sag 0.2 mm)
+	const double MAXQ = 100.0;
+	double dx = end2.x - end1.x, dz = end2.z - end1.z, len = std::hypot (dx, dz);
+	if (len <= 0.0) return;
+	double ux = dx / len, uz = dz / len, rx = uz, rz = -ux; // along, to the right
+	LONGLONG tex[2] = { texid[0] ? texid[0] : NameToId ("RunwayConcrete"), texid[0] ? texid[0] : NameToId ("RunwayAsphalt") };
+	struct Piece { double s0, s1; int surf; };
+	std::vector<Piece> pieces;
+	if (surface == RWSURF_ASPHALT && concreteEnds > 0.0f) {
+		double a = std::min ((double)overrun[0] + concreteEnds, 0.5 * len), b = std::max (len - overrun[1] - concreteEnds, 0.5 * len);
+		pieces = { { 0.0, a, RWSURF_CONCRETE }, { a, b, RWSURF_ASPHALT }, { b, len, RWSURF_CONCRETE } };
+	} else
+		pieces = { { 0.0, len, surface } };
+	mgrp.clear ();
+	for (const Piece &pc : pieces) {
+		if (pc.s1 - pc.s0 < 1e-3) continue;
+		MarkedGroup *g = nullptr;
+		for (auto &m : mgrp) if (m.tex == tex[pc.surf]) g = &m;
+		if (!g) { mgrp.push_back ({ tex[pc.surf] }); g = &mgrp.back(); }
+		int nq = std::max (1, (int)ceil ((pc.s1 - pc.s0) / MAXQ));
+		WORD v0 = (WORD)g->vtx.size();
+		for (int j = 0; j <= nq; j++) {
+			double s = pc.s0 + (pc.s1 - pc.s0) * j / nq;
+			for (int side = 1; side >= -1; side -= 2) { // (right edge, then left: as RWSEG)
+				NTVERTEX v{};
+				v.x = (float)(end1.x + ux * s + rx * width * side);
+				v.z = (float)(end1.z + uz * s + rz * width * side);
+				v.ny = 1.0f;
+				v.tu = (float)(side * width / (SLAB * TEXSLABS));
+				v.tv = (float)(s / (SLAB * TEXSLABS));
+				g->vtx.push_back (v);
+			}
+		}
+		for (int j = 0; j < nq; j++) {
+			WORD o = (WORD)(v0 + 2 * j);
+			for (WORD w : { o, (WORD)(o+1), (WORD)(o+2), (WORD)(o+3), (WORD)(o+2), (WORD)(o+1) }) g->idx.push_back (w);
+		}
+	}
+	for (auto &m : mgrp) {
+		MapToAltitude (m.vtx.data(), (int)m.vtx.size());
+		MapToCurvature (m.vtx.data(), (int)m.vtx.size());
+	}
+	ngrp = (int)mgrp.size();
 }
 
 void Runway::Activate ()
 {
+	if (Marked ()) {
+		if (mgrp.empty ()) ActivateMarked ();
+		return;
+	}
 	if (dyndata) return; // active already
 	dyndata = new struct DYNDATA; TRACENEW
 
@@ -2094,6 +2357,7 @@ void Runway::Activate ()
 
 void Runway::Deactivate ()
 {
+	mgrp.clear ();
 	if (dyndata) {
 		delete []dyndata->RwVtx;
 		dyndata->RwVtx = NULL;
@@ -2603,10 +2867,22 @@ void Train::Init (const D3DVECTOR &_end1, const D3DVECTOR &_end2)
 void Train::Setup ()
 {
 	double lng, lat;
+	if (base->Floating()) return;
 	base->Rel_EquPos (Vector(end1.x, end1.y, end1.z), lng, lat);
 	end1.y += base->RefPlanet()->Elevation (lng, lat)-base->Elevation();
 	base->Rel_EquPos (Vector(end2.x, end2.y, end2.z), lng, lat);
 	end2.y += base->RefPlanet()->Elevation (lng, lat)-base->Elevation();
+}
+
+void Train::FillTrainSpec (TRAINSPEC *spec, int type, double height) const
+{
+	memset (spec, 0, sizeof (TRAINSPEC));
+	spec->type = type;
+	spec->end1 = _V(end1.x, end1.y, end1.z), spec->end2 = _V(end2.x, end2.y, end2.z);
+	spec->height = height;
+	spec->maxspeed = maxspeed, spec->slowzone = slowzone;
+	spec->minpos = minpos, spec->maxpos = maxpos;
+	strncpy (spec->tex, texname, sizeof (spec->tex) - 1);
 }
 
 void Train::SetCabin (DWORD nvtx, const NTVERTEX *ref, NTVERTEX *res, const D3DVECTOR &pos, const D3DVECTOR &ofs)
@@ -2734,6 +3010,7 @@ int Train1::Read (istream &is)
 		else if (!_stricmp (label, "TEX")) {
 			sscanf (cp+3, "%s%f", label, &tuscale_track);
 			texid = NameToId (label);
+			strncpy (texname, label, sizeof (texname) - 1);
 		}
 	} while (_stricmp (label, "END"));
 
@@ -2980,7 +3257,7 @@ Train2::Train2 (const Base *_base): Train (_base)
 {
 	texid = 0;
 	tuscale_track = 1.0f;
-	ngrp = 2;
+	ngrp = 3; // (the cabins; the girders and traverses: static)
 	height = 11;
 	dyndata = 0;
 }
@@ -3011,6 +3288,7 @@ int Train2::Read (istream &is)
 		else if (!_stricmp (label, "TEX")) {
 			sscanf (cp+3, "%s%f", label, &tuscale_track);
 			texid = NameToId (label);
+			strncpy (texname, label, sizeof (texname) - 1);
 		}
 	} while (_stricmp (label, "END"));
 
@@ -3125,6 +3403,14 @@ bool Train2::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 		undershadow = false;
 		groundshadow = true;
 		return true;
+	case 2: // the girders (two strips of 6 each) and traverses (two strips of 4 each; Render drew them)
+		if (!dyndata) return false;
+		nvtx = (dyndata->ng + 1) * 12 + dyndata->ng * 8;
+		nidx = ((dyndata->ng + 1) * 2 * 4 + dyndata->ng * 2 * 2) * 3;
+		_texid = texid;
+		undershadow = false;
+		groundshadow = true;
+		return true;
 	default:
 		return false;
 	}
@@ -3162,6 +3448,24 @@ void Train2::ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs)
 		ofs.z = (grp ? maxpos : minpos);
 		SetCabin (30, cabin2, vtx, end1, ofs);
 		for (i = 0; i < 78; i++) *idx++ = cabin1_idx[i] + iofs;
+		break;
+	case 2: { // girders and traverses (the strips as triangles, front faces outward: by the vertices' normals)
+		DWORD nv = (dyndata->ng + 1) * 12 + dyndata->ng * 8;
+		memcpy (vtx, dyndata->rail, nv * sizeof (NTVERTEX));
+		auto strip = [&](DWORD first, DWORD n) {
+			for (DWORD k = 0; k + 2 < n; k++) {
+				WORD a = (WORD)(first + k), b = (WORD)(first + k + 1), c = (WORD)(first + k + 2);
+				const NTVERTEX &p = vtx[a], &q = vtx[b], &r = vtx[c];
+				D3DVALUE ux = q.x - p.x, uy = q.y - p.y, uz = q.z - p.z, wx = r.x - p.x, wy = r.y - p.y, wz = r.z - p.z;
+				D3DVALUE nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+				if (nx * p.nx + ny * p.ny + nz * p.nz < 0.0f) std::swap (b, c); // (clockwise fronts: the right-handed cross product along the normal)
+				*idx++ = a + iofs, *idx++ = b + iofs, *idx++ = c + iofs;
+			}
+		};
+		DWORD v = 0;
+		for (int g = 0; g <= dyndata->ng; g++) { strip (v, 6); v += 6; strip (v, 6); v += 6; }
+		for (int g = 0; g < dyndata->ng; g++) { strip (v, 4); v += 4; strip (v, 4); v += 4; }
+		break; }
 	}
 }
 
@@ -3259,6 +3563,7 @@ void Train2::UpdateShadow (Vector &fromsun, double az)
 
 void Train2::Render (LPDIRECT3DDEVICE7 dev, bool day)
 {
+#ifdef _WIN32
 	int i;
 	NTVERTEX *vtx = dyndata->rail;
 	DWORD ambient;
@@ -3284,28 +3589,29 @@ void Train2::Render (LPDIRECT3DDEVICE7 dev, bool day)
 
 	dev->SetRenderState (D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
 	if (!day) dev->SetRenderState (D3DRENDERSTATE_AMBIENT, ambient);
+#endif
 }
 
 void Train2::RenderShadow (LPDIRECT3DDEVICE7 dev)
 {
+#ifdef _WIN32
 	dev->DrawPrimitive (
 		D3DPT_TRIANGLESTRIP, D3DFVF_XYZ /*| D3DFVF_DIFFUSE*/, dyndata->rshvtx, (dyndata->ng+1)*2, NULL);
+#endif
 }
 
 // ==============================================================================
-// class SolarPlant (self-aligning solar panel array)
+// class SolarPlant (a fixed array of solar panels)
 
 SolarPlant::SolarPlant (const Base *_base): BaseObject (_base)
 {
-	pos.x = pos.y = pos.z = 0.0f;
-	scale = 1.0f;
-	rot = 0.0f;
+	ngrp = 2; // panels, stands
 	sepx = sepz = 40.0;
 	nrow = 2;
 	ncol = 2;
 	texid = 0;
-	tuscale = tvscale = 1.0f;
 	npanel = nrow*ncol;
+	Vtx = NULL;
 }
 
 SolarPlant::~SolarPlant ()
@@ -3313,262 +3619,161 @@ SolarPlant::~SolarPlant ()
 	Deactivate();
 }
 
-int SolarPlant::Read (istream &is)
+int SolarPlant::ParseLine (const char *label, const char *value)
 {
-	char cbuf[256], *cp, label[32];
-	int i;
-
-	do {
-		if (!is.getline (cbuf, 256)) return 1; // premature end of file
-		cp = trim_string (cbuf);
-		sscanf (cp, "%s", label);
-		if (!_stricmp (label, "POS"))
-			sscanf (cp+3, "%f%f%f", &pos.x, &pos.y, &pos.z);
-		else if (!_stricmp (label, "SCALE"))
-			sscanf (cp+5, "%f", &scale);
-		else if (!_stricmp (label, "SPACING"))
-			sscanf (cp+7, "%f%f", &sepx, &sepz);
-		else if (!_stricmp (label, "GRID"))
-			sscanf (cp+4, "%d%d", &nrow, &ncol);
-		else if (!_stricmp (label, "ROT")) {
-			sscanf (cp+3, "%f", &rot);
-			rot *= (D3DVALUE)RAD;
-		} else if (!_stricmp (label, "TEX")) {
-			D3DVALUE su, sv;
-			i = sscanf (cp+3, "%s%f%f", label, &su, &sv);
-			texid = NameToId (label);
-			if (i > 1) tuscale = su;
-			if (i > 2) tvscale = sv;
+	int res = 0;
+	if (!_stricmp (label, "SPACING")) {
+		if (sscanf (value, "%lf%lf", &sepx, &sepz) != 2) {
+			ParseError("SolarPlant: SPACING: expected 2 scalar values");
+			res = 2;
 		}
-	} while (_stricmp (label, "END"));
-	npanel = nrow*ncol;
-	return 0;
-}
-
-void SolarPlant::Render (LPDIRECT3DDEVICE7 dev, bool)
-{
-	int i, j;
-
-	// check for flashing panels
-	Vector pc, cdir (tmul (base->GRot(), g_camera->GPos()-base->GPos()));
-	bool anyflash = false;
-	double alpha;
-	for (i = 0; i < npanel; i++) {
-		pc.Set (cdir.x - ppos[i].x, cdir.y - ppos[i].y, cdir.z - ppos[i].z);
-		pc.unify();
-		alpha = dotp (pc, nml);
-		if (alpha > 0.999) {
-			anyflash = flash[i] = true;
-			for (j = i*4; j < (i+1)*4; j++) Vtx[j].tu += 0.25;
+	} else if (!_stricmp (label, "GRID")) {
+		if (sscanf (value, "%d%d", &nrow, &ncol) != 2 || nrow < 1 || ncol < 1) {
+			ParseError("SolarPlant: GRID: expected 2 positive integers");
+			res = 2;
 		}
+		nrow = std::max (nrow, 1), ncol = std::max (ncol, 1);
+		// (a group's indices are WORDs: the stands' group has SV vertices a panel)
+		while (nrow*ncol*SV > 65535) (nrow > ncol ? nrow : ncol)--;
+	} else if (!_stricmp (label, "TEX")) {
+		char name[32];
+		if (sscanf (value, "%31s", name) == 1) texid = NameToId (name);
+		// (u, v scales after the name are accepted and not used: the panel's and the
+		// stand's parts of the texture are fixed)
 	}
-
-	// render panels and stands
-	dev->SetTexture (0, tex);
-	dev->SetRenderState (D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
-	dev->DrawIndexedPrimitive (
-		D3DPT_TRIANGLELIST, D3DFVF_VERTEX, Vtx, nVtx, Idx, nIdx, 0);
-	if (anyflash)
-		for (i = 0; i < npanel; i++)
-			if (flash[i]) {
-				for (j = i*4; j < (i+1)*4; j++) Vtx[j].tu -= 0.25;
-				flash[i] = false;
-			}
-	dev->SetRenderState (D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
-}
-
-void SolarPlant::RenderShadow (LPDIRECT3DDEVICE7 dev)
-{
-	if (have_shadows)
-		dev->DrawIndexedPrimitive (
-			D3DPT_TRIANGLELIST, D3DFVF_XYZ /*| D3DFVF_DIFFUSE*/, ShVtx, nShVtx, ShIdx, nShIdx, 0);
+	npanel = nrow*ncol;
+	return res;
 }
 
 void SolarPlant::Activate ()
 {
-	int i, j, idx, idx_ofs, vtx_ofs;
-	DWORD n;
-	D3DVALUE x, z;
-	D3DVALUE crot = (D3DVALUE)cos(rot);
-	D3DVALUE srot = (D3DVALUE)sin(rot);
-	ppos = new D3DVECTOR[npanel]; TRACENEW
-	for (i = idx = 0; i < nrow; i++) {
-		x = sepx * (i-0.5f*(nrow-1));
-		for (j = 0; j < ncol; j++) {
-			z = sepz * (j-0.5f*(ncol-1));
-			ppos[idx].x = pos.x + x*crot - z*srot;
-			ppos[idx].y = pos.y + scale*10.0f;
-			ppos[idx].z = pos.z + x*srot + z*crot;
-			idx++;
+	if (Vtx) return; // active already
+	// (the panels face the equator, tilted at the latitude: base frame x south, y up, z east)
+	double lat = equpos.y;
+	Vector nml (sin(lat), cos(lat), 0.0);
+	double tht = acos (nml.y), phi = atan2 (nml.z, nml.x);
+	double ctht = cos(tht), stht = sin(tht), cphi = cos(phi), sphi = sin(phi);
+	double r11 = cphi*ctht, r13 = -sphi, r21 = -stht, r31 = sphi*ctht, r33 = cphi;
+	double sc = scale.x;
+	double dx = 8.0*sc, dz = 4.0*sc;                // (half the panel's sides: along its slope, across)
+	double crot = cos(rot), srot = sin(rot);
+	double lr = 0.18*sc;                            // (the legs' half width)
+	const Vector feet[3] = {Vector (2.5*sc, 0, -1.44*sc), Vector (-2.5*sc, 0, -1.44*sc), Vector (0, 0, 2.89*sc)};
+	static const float tu[4] = {0.0f, 0.25f, 0.25f, 0.0f}, tv[4] = {0.0f, 0.0f, 0.5f, 0.5f};
+	static const double sx[4] = {-1, -1, 1, 1}, sz[4] = {-1, 1, 1, -1};
+	Vtx = new NTVERTEX[npanel*(8+SV)]; TRACENEW
+	memset (Vtx, 0, npanel*(8+SV)*sizeof(NTVERTEX));
+	NTVERTEX *front = Vtx, *back = Vtx + npanel*4, *stand = Vtx + npanel*8;
+	int i, j, k, n = 0;
+	for (i = 0; i < nrow; i++) {
+		double x = sepx * (i-0.5*(nrow-1));
+		for (j = 0; j < ncol; j++, n++) {
+			double z = sepz * (j-0.5*(ncol-1));
+			Vector c (relpos.x + x*crot - z*srot, relpos.y + 10.0*sc, relpos.z + x*srot + z*crot);
+			for (k = 0; k < 4; k++) {
+				NTVERTEX &f = front[n*4+k], &b = back[n*4+k];
+				f.x = b.x = (float)(c.x + sx[k]*r11*dx + sz[k]*r13*dz);
+				f.y = b.y = (float)(c.y + sx[k]*r21*dx);
+				f.z = b.z = (float)(c.z + sx[k]*r31*dx + sz[k]*r33*dz);
+				f.nx = (float)nml.x, f.ny = (float)nml.y, f.nz = (float)nml.z;
+				b.nx = -f.nx, b.ny = -f.ny, b.nz = -f.nz;
+				f.tu = b.tu = tu[k];
+				f.tv = tv[k], b.tv = tv[k] + 0.5f;
+			}
+			// (the stand: three legs from the ground up to under the panel's centre, square
+			// rods mapped to the texture's opaque right half: its lattice image needs alpha)
+			NTVERTEX *s = stand + n*SV;
+			Vector top (c.x, c.y - 0.3*sc, c.z);
+			for (int l = 0; l < 3; l++) {
+				Vector ft (c.x + feet[l].x, relpos.y, c.z + feet[l].z);
+				Vector ax = top - ft; ax.unify();
+				Vector e1 = crossp (ax, Vector (0, 1, 0)); e1.unify();
+				Vector e2 = crossp (e1, ax);
+				for (int f = 0; f < 4; f++, s += 4) {
+					double a0 = Pi05*f, a1 = Pi05*(f+1);
+					Vector d0 = (e1*cos(a0) + e2*sin(a0))*lr, d1 = (e1*cos(a1) + e2*sin(a1))*lr;
+					Vector nm = e1*cos(a0+Pi05*0.5) + e2*sin(a0+Pi05*0.5);
+					const Vector q[4] = {ft+d0, ft+d1, top+d1, top+d0};
+					for (int m = 0; m < 4; m++) {
+						s[m].x = (float)q[m].x, s[m].y = (float)q[m].y, s[m].z = (float)q[m].z;
+						s[m].nx = (float)nm.x, s[m].ny = (float)nm.y, s[m].nz = (float)nm.z;
+						s[m].tu = (m == 0 || m == 3) ? 0.6f : 0.9f;
+						s[m].tv = (m < 2) ? 0.9f : 0.1f;
+					}
+				}
+			}
 		}
 	}
-	Vtx = new NTVERTEX[nVtx = npanel*12]; TRACENEW
-	Idx = new WORD[nIdx = npanel*21]; TRACENEW
-	flash = new bool[npanel]; TRACENEW
-
-	// mesh for all panels
-	idx_ofs = npanel*6, vtx_ofs = npanel*4;
-	for (i = 0; i < npanel; i++) {
-		flash[i] = false;
-		Idx[i*6]             = i*4;
-		Idx[i*6+1]           = i*4+1;
-		Idx[i*6+2]           = i*4+2;
-		Idx[i*6+3]           = i*4+2;
-		Idx[i*6+4]           = i*4+3;
-		Idx[i*6+5]           = i*4;
-		Idx[idx_ofs + i*6]   = vtx_ofs + i*4+2;
-		Idx[idx_ofs + i*6+1] = vtx_ofs + i*4+1;
-		Idx[idx_ofs + i*6+2] = vtx_ofs + i*4;
-		Idx[idx_ofs + i*6+3] = vtx_ofs + i*4;
-		Idx[idx_ofs + i*6+4] = vtx_ofs + i*4+3;
-		Idx[idx_ofs + i*6+5] = vtx_ofs + i*4+2;
-
-		Vtx[i*4].tu   = 0.0;
-		Vtx[i*4].tv   = 0.0;
-		Vtx[i*4+1].tu = 0.25;
-		Vtx[i*4+1].tv = 0.0;
-		Vtx[i*4+2].tu = 0.25;
-		Vtx[i*4+2].tv = 0.5;
-		Vtx[i*4+3].tu = 0.0;
-		Vtx[i*4+3].tv = 0.5;
-		Vtx[vtx_ofs+i*4].tu   = 0.0;
-		Vtx[vtx_ofs+i*4].tv   = 0.5;
-		Vtx[vtx_ofs+i*4+1].tu = 0.25;
-		Vtx[vtx_ofs+i*4+1].tv = 0.5;
-		Vtx[vtx_ofs+i*4+2].tu = 0.25;
-		Vtx[vtx_ofs+i*4+2].tv = 1.0;
-		Vtx[vtx_ofs+i*4+3].tu = 0.0;
-		Vtx[vtx_ofs+i*4+3].tv = 1.0;
-	}
-	// the panel stands
-	idx_ofs = npanel*12; vtx_ofs = npanel*8;
-	D3DVALUE v1 = 2.89f*scale, v2 = 2.5f*scale, v3 = 1.44f*scale;
-	for (i = 0; i < npanel; i++) {
-		Idx[idx_ofs++] = vtx_ofs;
-		Idx[idx_ofs++] = vtx_ofs+1;
-		Idx[idx_ofs++] = vtx_ofs+2;
-		Idx[idx_ofs++] = vtx_ofs;
-		Idx[idx_ofs++] = vtx_ofs+2;
-		Idx[idx_ofs++] = vtx_ofs+3;
-		Idx[idx_ofs++] = vtx_ofs;
-		Idx[idx_ofs++] = vtx_ofs+3;
-		Idx[idx_ofs++] = vtx_ofs+1;
-		Vtx[vtx_ofs].x = ppos[i].x;           Vtx[vtx_ofs].nx = 0.0;        Vtx[vtx_ofs].tu = 0.375;
-		Vtx[vtx_ofs].y = 14.0f*scale;	  	  Vtx[vtx_ofs].ny = 1.0f;       Vtx[vtx_ofs].tv = 0.5f;
-		Vtx[vtx_ofs].z = ppos[i].z;           Vtx[vtx_ofs].nz = 0.0;
-		Vtx[vtx_ofs+1].x = ppos[i].x + v2;    Vtx[vtx_ofs+1].nx = 0.87f;    Vtx[vtx_ofs+1].tu = 0.25f;
-		Vtx[vtx_ofs+1].y = 0.0;               Vtx[vtx_ofs+1].ny = 0.0;      Vtx[vtx_ofs+1].tv = 1.0;
-		Vtx[vtx_ofs+1].z = ppos[i].z - v3;    Vtx[vtx_ofs+1].nz = -0.5;
-		Vtx[vtx_ofs+2].x = ppos[i].x - v2;    Vtx[vtx_ofs+2].nx = -0.87f;   Vtx[vtx_ofs+2].tu = 0.5f;
-		Vtx[vtx_ofs+2].y = 0.0;               Vtx[vtx_ofs+2].ny = 0.0;      Vtx[vtx_ofs+2].tv = 1.0;
-		Vtx[vtx_ofs+2].z = ppos[i].z - v3;    Vtx[vtx_ofs+2].nz = -0.5;
-		Vtx[vtx_ofs+3].x = ppos[i].x;         Vtx[vtx_ofs+3].nx = 0.0;      Vtx[vtx_ofs+3].tu = 0.375;
-		Vtx[vtx_ofs+3].y = 0.0;               Vtx[vtx_ofs+3].ny = 0.0;      Vtx[vtx_ofs+3].tv = 1.0;
-		Vtx[vtx_ofs+3].z = ppos[i].z + v1;    Vtx[vtx_ofs+3].nz = 1.0;
-		vtx_ofs += 4;
-	}
-	// shadow mesh
-	if (g_pOrbiter->Cfg()->CfgVisualPrm.bShadows) {
-		ShVtx = new VERTEX_XYZ[nShVtx = npanel*4]; TRACENEW
-		ShIdx = new WORD[nShIdx = npanel*6]; TRACENEW
-		Vector4 shadowCol = base->ShadowColor();
-		D3DCOLOR shcol = D3DRGBA(shadowCol.x, shadowCol.y, shadowCol.z, shadowCol.w);
-		for (n = 0; n < nShVtx; n++) {
-			ShVtx[n].y = 0.0f;
-			//ShVtx[n].col = shcol;
-		}
-		for (i = idx_ofs = 0; i < npanel; i++) {
-			ShIdx[idx_ofs++] = i*4;
-			ShIdx[idx_ofs++] = i*4+1;
-			ShIdx[idx_ofs++] = i*4+2;
-			ShIdx[idx_ofs++] = i*4+2;
-			ShIdx[idx_ofs++] = i*4+3;
-			ShIdx[idx_ofs++] = i*4;
-		}
-	}
-	have_shadows = false; // don't use before updated
-	SURFHANDLE dummy;
-	base->GetGenericTexture (texid, (SURFHANDLE&)tex, dummy);
-	updT = -1.0; // force update
 }
 
 void SolarPlant::Deactivate ()
 {
-	delete []ppos;
-	ppos = NULL;
 	delete []Vtx;
 	Vtx = NULL;
-	delete []Idx;
-	Idx = NULL;
-	delete []flash;
-	flash = NULL;
-	if (g_pOrbiter->Cfg()->CfgVisualPrm.bShadows) {
-		delete []ShVtx;
-		ShVtx = NULL;
-		delete []ShIdx;
-		ShIdx = NULL;
-	}
 }
 
-void SolarPlant::Update ()
+bool SolarPlant::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
+	bool &undershadow, bool &groundshadow)
 {
-	if (td.SimT1 < updT) return;
-
-	// panel orientation
-	nml = *base->SunDirectionBuffered();
-	if (nml.y < 0.0) {
-		nml.y = 0.0;
-		nml.unify();
+	switch (grp) {
+	case 0: // panels: front and back faces
+		nvtx = npanel*8;
+		nidx = npanel*12;
+		break;
+	case 1: // stands
+		nvtx = npanel*SV;
+		nidx = npanel*SV/4*6;
+		break;
+	default:
+		return false;
 	}
-
-	int i, vtx_ofs = npanel*4;
-	D3DVALUE dx = 8.0f*scale, dz = 4.0f*scale;
-	double tht = acos (nml.y);         // tilt angle
-	double phi = atan2 (nml.z, nml.x); // rotation angle
-	D3DVALUE ctht = (D3DVALUE)cos(tht), stht = (D3DVALUE)sin(tht);
-	D3DVALUE cphi = (D3DVALUE)cos(phi), sphi = (D3DVALUE)sin(phi);
-	// rotation matrix
-	D3DVALUE r11 = cphi*ctht, r12 = cphi*stht, r13 = -sphi;
-	D3DVALUE r21 = -stht,     r22 = ctht,      r23 = 0.0f;
-	D3DVALUE r31 = sphi*ctht, r32 = sphi*stht, r33 = cphi;
-
-	for (i = 0; i < npanel; i++) { // rotate panels into sun
-		Vtx[i*4].x   = Vtx[vtx_ofs+i*4].x   = ppos[i].x - r11*dx - r13*dz;
-		Vtx[i*4].y   = Vtx[vtx_ofs+i*4].y   = ppos[i].y - r21*dx;
-		Vtx[i*4].z   = Vtx[vtx_ofs+i*4].z   = ppos[i].z - r31*dx - r33*dz;
-		Vtx[i*4+1].x = Vtx[vtx_ofs+i*4+1].x = ppos[i].x - r11*dx + r13*dz;
-		Vtx[i*4+1].y = Vtx[vtx_ofs+i*4+1].y = ppos[i].y - r21*dx;
-		Vtx[i*4+1].z = Vtx[vtx_ofs+i*4+1].z = ppos[i].z - r31*dx + r33*dz;
-		Vtx[i*4+2].x = Vtx[vtx_ofs+i*4+2].x = ppos[i].x + r11*dx + r13*dz;
-		Vtx[i*4+2].y = Vtx[vtx_ofs+i*4+2].y = ppos[i].y + r21*dx;
-		Vtx[i*4+2].z = Vtx[vtx_ofs+i*4+2].z = ppos[i].z + r31*dx + r33*dz;
-		Vtx[i*4+3].x = Vtx[vtx_ofs+i*4+3].x = ppos[i].x + r11*dx - r13*dz;
-		Vtx[i*4+3].y = Vtx[vtx_ofs+i*4+3].y = ppos[i].y + r21*dx;
-		Vtx[i*4+3].z = Vtx[vtx_ofs+i*4+3].z = ppos[i].z + r31*dx - r33*dz;
-		Vtx[i*4].nx = Vtx[i*4+1].nx = Vtx[i*4+2].nx = Vtx[i*4+3].nx = (D3DVALUE)nml.x;
-		Vtx[i*4].ny = Vtx[i*4+1].ny = Vtx[i*4+2].ny = Vtx[i*4+3].ny = (D3DVALUE)nml.y;
-		Vtx[i*4].nz = Vtx[i*4+1].nz = Vtx[i*4+2].nz = Vtx[i*4+3].nz = (D3DVALUE)nml.z;
-		Vtx[vtx_ofs+i*4].nx = Vtx[vtx_ofs+i*4+1].nx = Vtx[vtx_ofs+i*4+2].nx = Vtx[vtx_ofs+i*4+3].nx = -(D3DVALUE)nml.x;
-		Vtx[vtx_ofs+i*4].ny = Vtx[vtx_ofs+i*4+1].ny = Vtx[vtx_ofs+i*4+2].ny = Vtx[vtx_ofs+i*4+3].ny = -(D3DVALUE)nml.x;
-		Vtx[vtx_ofs+i*4].nz = Vtx[vtx_ofs+i*4+1].nz = Vtx[vtx_ofs+i*4+2].nz = Vtx[vtx_ofs+i*4+3].nz = -(D3DVALUE)nml.x;
-	}
-	updT = td.SimT1 + 60.0;
+	_texid = texid;
+	undershadow = false;
+	groundshadow = true;
+	return true;
 }
 
-void SolarPlant::UpdateShadow (Vector &fromsun, double az)
+void SolarPlant::ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs)
 {
-	if (!g_pOrbiter->Cfg()->CfgVisualPrm.bShadows) return;
-	if (have_shadows = (nml.y > 0.2)) {
-		int i, j;
-		double a;
-		D3DVALUE anx, anz;
-		for (i = 0; i < 4; i++) {
-			a = Vtx[i].y/nml.y;
-			anx = (D3DVALUE)(a*nml.x), anz = (D3DVALUE)(a*nml.z);
-			for (j = 0; j < npanel; j++) {
-				ShVtx[j*4+i].x = Vtx[j*4+i].x - anx;
-				ShVtx[j*4+i].z = Vtx[j*4+i].z - anz;
-			}
+	WORD ofs = (WORD)idx_ofs;
+	int i;
+	switch (grp) {
+	case 0: {
+		memcpy (vtx, Vtx, npanel*8*sizeof(NTVERTEX));
+		WORD bk = (WORD)(npanel*4);
+		for (i = 0; i < npanel; i++) {
+			WORD p = (WORD)(ofs + i*4), q = (WORD)(ofs + bk + i*4);
+			*idx++ = p;   *idx++ = p+1; *idx++ = p+2;
+			*idx++ = p+2; *idx++ = p+3; *idx++ = p;
+			*idx++ = q+2; *idx++ = q+1; *idx++ = q;
+			*idx++ = q;   *idx++ = q+3; *idx++ = q+2;
 		}
+		} return;
+	case 1:
+		memcpy (vtx, Vtx + npanel*8, npanel*SV*sizeof(NTVERTEX));
+		for (i = 0; i < npanel*SV/4; i++) { // (quads)
+			WORD s = (WORD)(ofs + i*4);
+			*idx++ = s; *idx++ = s+2; *idx++ = s+1;
+			*idx++ = s; *idx++ = s+3; *idx++ = s+2;
+		}
+		return;
 	}
+}
+
+Mesh *SolarPlant::ExportShadowMesh (double &shelev)
+{
+	// (the panels and the stands, for their shadows on the ground)
+	DWORD nq = npanel*(1+SV/4), nvtx = nq*4, nidx = nq*6;
+	NTVERTEX *vtx = new NTVERTEX[nvtx]; TRACENEW
+	WORD *idx = new WORD[nidx]; TRACENEW
+	memcpy (vtx, Vtx, npanel*4*sizeof(NTVERTEX));
+	memcpy (vtx + npanel*4, Vtx + npanel*8, npanel*SV*sizeof(NTVERTEX));
+	WORD *id = idx;
+	for (DWORD i = 0; i < nq; i++) {
+		WORD p = (WORD)(i*4);
+		*id++ = p;   *id++ = p+1; *id++ = p+2;
+		*id++ = p+2; *id++ = p+3; *id++ = p;
+	}
+	shelev = yofs;
+	TRACENEW; return new Mesh (vtx, nvtx, idx, nidx);
 }

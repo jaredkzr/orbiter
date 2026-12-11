@@ -1,0 +1,38 @@
+BEGIN_DESC
+A crew pod hits the ground at 300 m/s with damage on: it is destroyed, by the impact
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>A fast ground impact destroys the pod</h1>
+[impl13] The acceptance playtest's pod met the ground at 5.5 km/s and
+bounced on; another impact was blamed on its parachute. KitBoosters
+(Tests/Kit/KitBoosters) drops its boosters and core, then the pod is set
+diving into the ground inland of the Cape at 300 m/s: it is destroyed,
+and the message names the impact.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/KitImpactTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship B
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET B
+  MODE Extern
+  POS 5 20 -90
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+B:KitBoosters
+  STATUS Landed Earth
+  POS -81.6000 28.6000
+  HEADING 90.00
+END
+END_SHIPS

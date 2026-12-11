@@ -119,6 +119,15 @@ int Instrument_Docking::ProcessMessage (int msg, void *data)
 	return 0;
 }
 
+bool Instrument_Docking::ProcessPointer (const MFDPOINTER &p)
+{
+	// the wheel switches the scale (in: x10, out: normal)
+	if (p.event != MFD_POINTER_WHEEL) return false;
+	scale = (p.wheel > 0.0f) ? 1 : 0;
+	Refresh ();
+	return true;
+}
+
 void Instrument_Docking::UpdateDraw (oapi::Sketchpad *skp)
 {
 	int i, len, rd, x0, x1, y0, y1, xc, yc, x = cw/2, y = ch;
@@ -284,12 +293,20 @@ void Instrument_Docking::UpdateDraw (oapi::Sketchpad *skp)
 		break;
 	}
 
-	// "docked" marker
+	// "docked" marker; "contact": pressed against the target, not docked (the
+	// distance and closing speed stop changing - blocked, beside the port)
 	if (vessel->DockMate (refdock)) {
 		skp->SetBackgroundMode (oapi::Sketchpad::BK_OPAQUE);
 		skp->SetBackgroundColor (col_yellow1);
 		skp->SetTextColor (0);
 		skp->Text (IW - cw * 9, ch, " DOCKED ", 8);
+		skp->SetTextColor (draw[0][0].col);
+		skp->SetBackgroundMode (oapi::Sketchpad::BK_TRANSPARENT);
+	} else if (tgt && vessel->Touching (tgt)) {
+		skp->SetBackgroundMode (oapi::Sketchpad::BK_OPAQUE);
+		skp->SetBackgroundColor (col_red1);
+		skp->SetTextColor (0);
+		skp->Text (IW - cw * 10, ch, " CONTACT ", 9);
 		skp->SetTextColor (draw[0][0].col);
 		skp->SetBackgroundMode (oapi::Sketchpad::BK_TRANSPARENT);
 	}

@@ -4,9 +4,13 @@
 #define STRICT 1
 #define OAPI_IMPLEMENTATION
 
+#include <cstddef>
 #include "Orbiter.h"
 #include "Launchpad.h"
 #include "Psys.h"
+#include "Audio/AudioSystem.h"
+#include "BlackHole.h"
+#include "Debris.h"
 #include "Camera.h"
 #include "Pane.h"
 #include "Defpanel.h"
@@ -23,6 +27,22 @@
 #include "resource.h"
 #include "Mesh.h"
 #include "MenuInfoBar.h"
+#include "Trajectory.h"
+#include "MapView.h"
+#include "MfdWindow.h"
+#include "Relativity.h"
+#include "RelTravel.h"
+#include "StarTargets.h"
+#include "Star.h"
+#include "ProcTerrain.h"
+#include "Transfer.h"
+#include "Replay.h"
+#include "TerrainDetail.h"
+#include "GroundScatter.h"
+#include "Cities.h"
+#include "Sea.h"
+#include "elevmgr.h"
+#include <algorithm>
 #include <zlib.h>
 #include "DrawAPI.h"
 
@@ -137,8 +157,80 @@ DLLEXPORT int oapiGetObjectType (OBJHANDLE hObj)
 		if (body == g_psys->GetVessel(i))
 			return body->Type();
 	}
+	if (g_psys->isDebris (body)) return OBJTP_DEBRIS;
 
 	return OBJTP_INVALID;
+}
+
+DLLEXPORT DWORD oapiGetDebrisCount ()
+{
+	return (DWORD)g_psys->nDebris();
+}
+
+DLLEXPORT OBJHANDLE oapiGetDebrisByIndex (DWORD index)
+{
+	return index < g_psys->nDebris() ? (OBJHANDLE)g_psys->GetDebris (index) : NULL;
+}
+
+DLLEXPORT bool oapiGetDebrisInfo (OBJHANDLE hDebris, DEBRISINFO *info)
+{
+	if (!info || !g_psys->isDebris ((Body*)hDebris)) return false;
+	const Debris *d = (const Debris*)hDebris;
+	memset (info, 0, sizeof(DEBRISINFO));
+	strncpy (info->name, d->Name(), sizeof(info->name) - 1);
+	strncpy (info->source, d->Source().c_str(), sizeof(info->source) - 1);
+	info->mass = d->Mass();
+	info->size = d->Size();
+	info->flags = (d->AtRest() ? DEBRIS_ATREST : 0) | (d->Hidden() ? DEBRIS_HIDDEN : 0);
+	info->serial = d->Serial();
+	info->ngroup = (DWORD)d->Groups().size();
+	info->created = d->CreatedT();
+	info->fuel = d->Fuel();
+	info->burn = d->BurnLeft();
+	info->temp = d->Temp();
+	info->scrape = d->Scrape();
+	info->impact = d->Impact();
+	info->parts = d->Parts();
+	info->hit = d->Hit();
+	info->hitT = d->HitT();
+	info->hitpos = _V(d->HitPos().x, d->HitPos().y, d->HitPos().z);
+	return true;
+}
+
+DLLEXPORT bool oapiGetDebrisWaterState (OBJHANDLE hDebris, WATERSTATE *ws, size_t size)
+{
+	if (!ws || !g_psys->isDebris ((Body*)hDebris)) return false;
+	((const Debris*)hDebris)->GetWaterState (ws, size);
+	return true;
+}
+
+DLLEXPORT bool oapiGetDebrisGroup (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp)
+{
+	if (!grp || !g_psys->isDebris ((Body*)hDebris)) return false;
+	const Debris *d = (const Debris*)hDebris;
+	if (i >= d->Groups().size()) return false;
+	const Debris::Group &g = d->Groups()[i];
+	// (the mesh only if it is a global one: its textures stay)
+	grp->hMesh = (g.mesh && g.mesh->GetName() && g.mesh->GetName()[0]) ? (MESHHANDLE)g.mesh : NULL;
+	grp->group = g.group;
+	grp->vtx = g.vtx.data();
+	grp->nvtx = (DWORD)g.vtx.size();
+	grp->edge = g.edge.size() * 3 == g.vtx.size() ? g.edge.data() : nullptr;
+	grp->ofs = _V(g.ofs.x, g.ofs.y, g.ofs.z);
+	const double *L = g.lin.data; // [parts]
+	grp->lin = _M(L[0], L[1], L[2], L[3], L[4], L[5], L[6], L[7], L[8]);
+	grp->mesh = g.meshIdx;
+	return true;
+}
+
+DLLEXPORT DWORD oapiGetVesselDamageVersion (OBJHANDLE hVessel)
+{
+	return ((Vessel*)hVessel)->DamageVersion();
+}
+
+DLLEXPORT DWORD oapiGetVesselHiddenTriangles (OBJHANDLE hVessel, UINT mesh, DWORD grp, BYTE *mask, DWORD ntri)
+{
+	return ((Vessel*)hVessel)->HiddenTriangles (mesh, grp, mask, ntri);
 }
 
 DLLEXPORT const void *oapiGetObjectParam (OBJHANDLE hObj, DWORD paramtype)
@@ -172,16 +264,6 @@ DLLEXPORT DWORD oapiGetVesselCount ()
 DLLEXPORT bool oapiIsVessel (OBJHANDLE hVessel)
 {
 	return (g_psys ? g_psys->isVessel ((const Vessel*)hVessel) : false);
-}
-
-DLLEXPORT DWORD oapiGetDisabledCollisionPairCount ()
-{
-	return Vessel::GetDisabledCollisionPairCount ();
-}
-
-DLLEXPORT bool oapiGetDisabledCollisionPair (DWORD index, OBJHANDLE *hVessel1, OBJHANDLE *hVessel2)
-{
-	return Vessel::GetDisabledCollisionPair (index, hVessel1, hVessel2);
 }
 
 DLLEXPORT OBJHANDLE oapiGetStationByName (char *name)
@@ -305,8 +387,18 @@ DLLEXPORT VESSEL *oapiGetFocusInterface ()
 	return g_focusobj->GetModuleInterface();
 }
 
+// (no class configuration: no vessel, instead of terminating Orbiter; from a
+// script's thread that also hung or crashed it)
+static bool CreatableClass (const char *name, const char *classname)
+{
+	if (Vessel::ClassExists (classname ? classname : name)) return true;
+	LOGOUT_WARN ("oapiCreateVessel: no configuration file for vessel class %s: %s not created", classname ? classname : name, name ? name : "");
+	return false;
+}
+
 DLLEXPORT OBJHANDLE oapiCreateVessel (const char *name, const char *classname, const VESSELSTATUS &status)
 {
+	if (!CreatableClass (name, classname)) return NULL;
 	Vessel *vessel = new Vessel (g_psys, name, classname, status); TRACENEW
 	g_pOrbiter->InsertVessel (vessel);
 	return (OBJHANDLE)vessel;
@@ -314,6 +406,7 @@ DLLEXPORT OBJHANDLE oapiCreateVessel (const char *name, const char *classname, c
 
 DLLEXPORT OBJHANDLE oapiCreateVesselEx (const char *name, const char *classname, const void *status)
 {
+	if (!CreatableClass (name, classname)) return NULL;
 	Vessel *vessel = new Vessel (g_psys, name, classname, status); TRACENEW
 	g_pOrbiter->InsertVessel (vessel);
 	return (OBJHANDLE)vessel;
@@ -381,6 +474,456 @@ DLLEXPORT OBJHANDLE oapiGetDockStatus (DOCKHANDLE dock)
 	return (OBJHANDLE)((PortSpec*)dock)->mate;
 }
 
+DLLEXPORT int oapiGetTrajectoryEvents (OBJHANDLE hVessel, TRAJECTORYEVENT *ev, int nmax)
+{
+	trajectory::Predictor *pr = g_pOrbiter->Predictor();
+	auto pred = pr ? pr->Latest() : nullptr;
+	if (!pred || !pred->complete || (OBJHANDLE)pred->vessel != hVessel) return -1;
+	std::vector<const trajectory::Event*> evs;
+	for (const auto &e : pred->events) evs.push_back (&e);
+	std::stable_sort (evs.begin(), evs.end(), [](const trajectory::Event *a, const trajectory::Event *b) { return a->t < b->t; });
+	static const int type[] = { TRAJEVENT_PERIAPSIS, TRAJEVENT_APOAPSIS, TRAJEVENT_SOIENTER, TRAJEVENT_SOIEXIT, TRAJEVENT_IMPACT, TRAJEVENT_CLOSEST };
+	for (int i = 0; i < (int)evs.size() && i < nmax && ev; i++) {
+		const auto &e = *evs[i];
+		ev[i].type = type[e.type];
+		ev[i].mjd = td.MJD_ref + Day (e.t);
+		ev[i].hRef = (OBJHANDLE)e.ref;
+		ev[i].pos = _V(e.r.x, e.r.y, e.r.z);
+		ev[i].value = e.value;
+		ev[i].speed = e.speed;
+		ev[i].node = e.node;
+	}
+	return (int)evs.size();
+}
+
+DLLEXPORT void oapiSetTrajectoryTarget (OBJHANDLE hTarget)
+{
+	g_pOrbiter->SetPredictTarget ((const Body*)hTarget);
+}
+
+DLLEXPORT bool oapiSetMapView (bool on)
+{
+	MapView *mv = g_pOrbiter->GetMapView();
+	if (!mv) return false;
+	mv->SetOn (on);
+	return true;
+}
+
+DLLEXPORT bool oapiSetMapCentre (OBJHANDLE hBody)
+{
+	MapView *mv = g_pOrbiter->GetMapView();
+	if (!mv || !mv->IsOn () || !g_focusobj) return false;
+	for (const CelestialBody *c = g_focusobj->ElRef (); c; c = c->Primary ())
+		if ((OBJHANDLE)c == hBody) { mv->Centre (c); return true; }
+	return false;
+}
+
+DLLEXPORT bool oapiGetMapView ()
+{
+	MapView *mv = g_pOrbiter->GetMapView();
+	return mv && mv->IsOn();
+}
+
+DLLEXPORT int oapiOpenMFDWindow (int mode)
+{
+	MfdWindows *mw = g_pOrbiter->GetMfdWindows();
+	if (!mw) return -1;
+	DlgMfdWindow *w = mw->Open (mode);
+	return w ? w->Slot () : -1;
+}
+
+DLLEXPORT bool oapiCloseMFDWindow (int slot)
+{
+	MfdWindows *mw = g_pOrbiter->GetMfdWindows();
+	DlgMfdWindow *w = mw ? mw->Window (slot) : nullptr;
+	if (!w || !w->IsActive ()) return false;
+	w->OnClose ();
+	return true;
+}
+
+DLLEXPORT bool oapiTransferSearch (OBJHANDLE hVessel, OBJHANDLE hTarget, int objective, double capAlt, double capApo)
+{
+	Vessel *v = (Vessel*)hVessel;
+	Body *t = (Body*)hTarget;
+	if (!v || !t || !(t->Type() == OBJTP_PLANET)) return false;
+	transfer::Planner *pl = g_pOrbiter->TransferPlanner (v);
+	if (!pl) return false;
+	pl->settings.target = (const CelestialBody*)t;
+	pl->settings.objective = objective;
+	pl->settings.capAlt = capAlt;
+	pl->settings.capApo = capApo;
+	return pl->Search ();
+}
+
+DLLEXPORT bool oapiTransferSelect (OBJHANDLE hVessel, double dep, double tof)
+{
+	transfer::Planner *pl = g_pOrbiter->TransferPlanner ((Vessel*)hVessel, false);
+	if (!pl) return false;
+	pl->Select (dep, tof);
+	return pl->Selected().valid;
+}
+
+DLLEXPORT bool oapiTransferMakeNodes (OBJHANDLE hVessel, bool arm)
+{
+	transfer::Planner *pl = g_pOrbiter->TransferPlanner ((Vessel*)hVessel, false);
+	return pl && pl->MakeNodes (arm);
+}
+
+DLLEXPORT bool oapiTransferCorrect (OBJHANDLE hVessel)
+{
+	transfer::Planner *pl = g_pOrbiter->TransferPlanner ((Vessel*)hVessel, false);
+	return pl && pl->Correct ();
+}
+
+DLLEXPORT bool oapiSetRelDrive (OBJHANDLE hVessel, double accel, bool on)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !g_psys->isVessel (v)) return false;
+	return v->SetRelDrive (accel, on);
+}
+
+DLLEXPORT bool oapiGetBlackHoleInfo (OBJHANDLE hBody, BLACKHOLEINFO *info)
+{
+	const Body *b = (const Body*)hBody;
+	if (!b || !info || b->Type () != OBJTP_BLACKHOLE) return false;
+	const BlackHole *bh = (const BlackHole*)b;
+	const kerr::Hole &K = bh->Kerr ();
+	info->mass = bh->Mass ();
+	info->M = K.M, info->a = K.a;
+	info->axis = MakeVECTOR3 (bh->SpinAxis ()), info->ex = MakeVECTOR3 (bh->KerrX ()), info->ey = MakeVECTOR3 (bh->KerrY ());
+	info->horizon = K.Horizon (), info->isco = K.ISCO (true), info->photonOrbit = K.PhotonOrbit (true);
+	info->strongRange = bh->StrongRange ();
+	info->discRate = bh->DiscRate (), info->discOuter = bh->DiscOuter ();
+	info->discTempScale = bh->DiscTempScale (), info->discTmax = bh->DiscTmax (), info->discLuminosity = bh->DiscLuminosity ();
+	info->discGlow = bh->DiscGlow ();
+	info->jets = bh->Jets (), info->jetLength = bh->JetLength () * K.M;
+	// (the star orbiting it whose Roche lobe it fills: its disc's donor)
+	info->donor = NULL;
+	for (size_t k = 0; g_psys && k < g_psys->nStar (); k++) {
+		const Star *s = g_psys->GetStar ((int)k);
+		if (s->OrbitPrimary () == bh && bh->DiscRate () > 0.0) { info->donor = (OBJHANDLE)s; break; }
+	}
+	return true;
+}
+
+DLLEXPORT bool oapiGetRelState (OBJHANDLE hVessel, RELSTATE *state)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !state || !g_psys->isVessel (v)) return false;
+	memset (state, 0, sizeof (RELSTATE));
+	const Vessel::RelDrive &d = v->GetRelDrive ();
+	if (d.on) state->flags |= RELSTATE_DRIVE;
+	if (v->Relativistic ()) state->flags |= RELSTATE_RELATIVISTIC;
+	if (const BlackHole *bh = v->StrongFieldHole ()) {
+		state->flags |= RELSTATE_STRONGFIELD;
+		BlackHole::Local loc;
+		if (bh->LocalState (v->GPos () - bh->GPos (), v->GVel () - bh->GVel (), loc)) {
+			state->hole = (OBJHANDLE)bh;
+			state->holeR = loc.r;
+			state->clockRate = loc.clockRate;
+			state->tidal = loc.tidalMax * v->Size ();
+			state->hover = loc.canHover ? loc.hover.length () : 0.0;
+			state->speedStatic = loc.speedStatic;
+			state->insideHorizon = loc.inside;
+		}
+	}
+	if (v->Swallowed ()) state->flags |= RELSTATE_SWALLOWED;
+	state->accel = d.accel;
+	state->speed = v->GVel ().length ();
+	state->gamma = relativity::Gamma (state->speed);
+	state->clockOfs = v->ClockOffset ();
+	state->shipMJD = td.MJD0 + state->clockOfs / 86400.0;
+	return true;
+}
+
+DLLEXPORT bool oapiSetShipClock (OBJHANDLE hVessel, double clockOfs)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !g_psys->isVessel (v)) return false;
+	v->SetClockOffset (clockOfs);
+	return true;
+}
+
+DLLEXPORT void oapiSetShipWarp (double warp)
+{
+	g_pOrbiter->SetShipWarp (warp);
+}
+
+DLLEXPORT double oapiGetShipWarp ()
+{
+	return g_pOrbiter->ShipWarp ();
+}
+
+DLLEXPORT int oapiNamedStarCount ()
+{
+	return (int)startargets::Get ().Stars ().size ();
+}
+
+DLLEXPORT bool oapiGetNamedStar (int i, NAMEDSTAR *star)
+{
+	const startargets::Catalogue &cat = startargets::Get ();
+	if (!star || i < 0 || i >= (int)cat.Stars ().size ()) return false;
+	const startargets::Star &s = cat.Stars ()[i];
+	star->name = s.name.c_str ();
+	star->index = (int)s.index;
+	star->teff = s.teff;
+	star->lum = cat.Luminosity (i);
+	star->lumV = s.IsStar () ? std::pow (10.0, -0.4 * (s.mv - 4.83)) : 0.0;
+	star->radius = cat.Radius (i);
+	Vector x, v;
+	cat.State (i, td.SimT0, x, v);
+	star->pos = _V(x.x, x.y, x.z), star->vel = _V(v.x, v.y, v.z);
+	star->body = NULL;
+	// a star of the world (Config/Systems): as the body (its own radius,
+	// temperature and luminosity, a binary's member where it is)
+	for (size_t k = 0; g_psys && k < g_psys->nStar (); k++) {
+		const Star *b = g_psys->GetStar ((int)k);
+		if (b->CatalogueIndex () != i) continue;
+		star->radius = b->Size ();
+		if (b->Teff () > 0.0) star->teff = b->Teff ();
+		if (b->Luminosity () > 0.0) {
+			if (star->lum > 0.0) star->lumV *= b->Luminosity () / star->lum;
+			star->lum = b->Luminosity ();
+		}
+		const Vector &gp = b->GPos (), &gv = b->GVel ();
+		star->pos = _V(gp.x, gp.y, gp.z), star->vel = _V(gv.x, gv.y, gv.z);
+		star->body = (OBJHANDLE)b;
+		break;
+	}
+	return true;
+}
+
+DLLEXPORT bool oapiRelTripSet (OBJHANDLE hVessel, const RELTRIPSPEC *spec)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !spec || !g_psys->isVessel (v)) return false;
+	reltravel::Controller *c = v->RelTrip ();
+	reltravel::Settings &rs = c->settings;
+	rs.arrival = std::clamp (spec->arrival, 0, 2);
+	rs.accel = std::clamp (spec->accel, 0.0, reltravel::MAX_ACCEL); // (before the target: a black hole's default altitude by it)
+	if (spec->hTarget || !spec->star) {
+		c->SetTarget ((const Body*)spec->hTarget);
+		const Body *b = (const Body*)spec->hTarget;
+		if (!(b && b->Type () == OBJTP_BLACKHOLE && spec->altitude <= 0.0)) rs.altitude = std::max (spec->altitude, 0.0);
+	} else {
+		int i = startargets::Get ().Find (spec->star);
+		if (i < 0) return false;
+		c->SetStar (i);
+		if (spec->altitude > 0.0) rs.altitude = spec->altitude;
+	}
+	rs.accel = std::clamp (spec->accel, 0.0, reltravel::MAX_ACCEL);
+	rs.fastest = spec->fastest != 0;
+	rs.tripTime = std::max (spec->tripTime, 1.0);
+	return true;
+}
+
+DLLEXPORT bool oapiRelTripEngage (OBJHANDLE hVessel, bool on)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !g_psys->isVessel (v)) return false;
+	return v->RelTrip()->Engage (on);
+}
+
+DLLEXPORT bool oapiRelTripInfo (OBJHANDLE hVessel, RELTRIPINFO *info)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !info || !g_psys->isVessel (v)) return false;
+	memset (info, 0, sizeof (RELTRIPINFO));
+	reltravel::Controller *c = v->RelTrip ();
+	const reltravel::Plan &p = c->Engaged () ? c->Current () : c->Preview ();
+	info->phase = c->GetPhase ();
+	info->planOk = p.ok ? 1 : 0;
+	double ts, tt;
+	if (c->Remaining (ts, tt)) {
+		info->arriveMJD = td.MJD0 + ts / 86400.0;
+		info->tripTime = ts, info->shipTime = tt;
+	}
+	if (p.ok) info->vmax = p.trip.vmax, info->properDv = p.trip.properDv;
+	info->attErr = c->AttitudeError ();
+	const reltravel::Settings &rs = c->settings;
+	info->hTarget = (OBJHANDLE)rs.target, info->arrival = rs.arrival;
+	info->altitude = rs.altitude, info->accel = rs.accel;
+	info->fastest = rs.fastest ? 1 : 0, info->setTime = rs.tripTime;
+	if (rs.star >= 0) strncpy (info->star, c->TargetName ().c_str(), sizeof (info->star) - 1);
+	if (c->HasTarget ()) {
+		Vector x, vv;
+		c->TargetState (td.SimT0, x, vv);
+		info->distance = (x - v->GPos ()).length ();
+		info->speed = relativity::AddVelocity (-vv, v->GVel ()).length ();
+	}
+	strncpy (info->message, c->Message ().c_str(), sizeof (info->message) - 1);
+	return true;
+}
+
+DLLEXPORT bool oapiTransferInfo (OBJHANDLE hVessel, TRANSFERINFO *info)
+{
+	transfer::Planner *pl = g_pOrbiter->TransferPlanner ((Vessel*)hVessel, false);
+	if (!pl || !info) return false;
+	memset (info, 0, sizeof (TRANSFERINFO));
+	transfer::Status st = pl->GetStatus ();
+	info->job = (int)st.job;
+	info->progress = st.progress;
+	info->serial = st.serial;
+	strncpy (info->message, st.message.c_str(), sizeof (info->message) - 1);
+	transfer::Solution s = pl->Selected ();
+	info->valid = s.valid ? 1 : 0;
+	info->dep = s.dep, info->tof = s.tof;
+	info->dvEject = s.burnValid ? s.burnDvMag : s.dvEject;
+	info->dvCapture = s.dvCapture, info->dvTotal = s.dvTotal;
+	info->c3 = s.c3, info->vinfArr = s.vinfArr;
+	info->burnMjd = s.burnMjd;
+	info->burnDv = _V(s.burnDv.x, s.burnDv.y, s.burnDv.z);
+	transfer::Plan p = pl->GetPlan ();
+	info->planValid = p.valid ? 1 : 0;
+	info->arrMjd = p.arrMjd, info->periAlt = p.periAlt, info->periTarget = p.periTarget, info->incl = p.incl, info->inclMin = p.inclMin;
+	for (const auto &n : p.nodes) if (n.role == transfer::ROLE_MCC && n.done) info->nCorrections++;
+	double now = td.MJD0;
+	for (const auto &n : p.nodes)
+		if (n.mjd > now && (!info->nextMjd || n.mjd < info->nextMjd)) info->nextMjd = n.mjd, info->nextRole = n.role;
+	transfer::Route r = pl->GetRoute ();
+	if (r.valid) info->nFlyby = (int)r.flybys.size (), info->dvFlyby = r.dvFlyby, info->dvDsm = r.dvDsm;
+	return true;
+}
+
+DLLEXPORT bool oapiTransferSetRoute (OBJHANDLE hVessel, const OBJHANDLE *hFlyby, int nFlyby, const double *minAlt, DWORD flags, int maxRevs, double maxTof)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v) return false;
+	transfer::Planner *pl = g_pOrbiter->TransferPlanner (v);
+	if (!pl) return false;
+	transfer::Settings &s = pl->settings;
+	s.flybys.clear (), s.flybyAlt.clear ();
+	for (int i = 0; i < nFlyby; i++) {
+		Body *b = (Body*)hFlyby[i];
+		if (!b || b->Type () != OBJTP_PLANET) return false;
+		s.flybys.push_back ((const CelestialBody*)b);
+		s.flybyAlt.push_back (minAlt ? minAlt[i] : 0.0);
+	}
+	s.assists = nFlyby > 0;
+	s.dsm = (flags & TRANSFER_ROUTE_DSM) != 0;
+	s.maxRevs = std::clamp (maxRevs, 0, 3);
+	s.maxTof = maxTof;
+	return true;
+}
+
+DLLEXPORT int oapiTransferFlyby (OBJHANDLE hVessel, int i, TRANSFERFLYBY *f)
+{
+	transfer::Planner *pl = g_pOrbiter->TransferPlanner ((Vessel*)hVessel, false);
+	if (!pl) return 0;
+	transfer::Route r = pl->GetRoute ();
+	if (!r.valid) return 0;
+	if (f && i >= 0 && i < (int)r.flybys.size ()) {
+		const transfer::RouteFlyby &fb = r.flybys[i];
+		memset (f, 0, sizeof (TRANSFERFLYBY));
+		f->hBody = (OBJHANDLE)fb.body;
+		f->mjd = fb.mjd, f->alt = fb.alt, f->minAlt = fb.minAlt, f->turn = fb.turn;
+		f->vinfIn = fb.vinfIn, f->vinfOut = fb.vinfOut, f->dv = fb.dv + fb.dvTurn;
+		transfer::Plan p = pl->GetPlan ();
+		if (p.valid && i < (int)p.flybys.size ()) f->predMjd = p.flybys[i].mjd, f->predAlt = p.flybys[i].alt;
+	}
+	return (int)r.flybys.size ();
+}
+
+DLLEXPORT bool oapiTransferSuggest (OBJHANDLE hVessel)
+{
+	transfer::Planner *pl = g_pOrbiter->TransferPlanner ((Vessel*)hVessel, false);
+	return pl && pl->settings.target && pl->Suggest ();
+}
+
+DLLEXPORT bool oapiTransferUseSuggestion (OBJHANDLE hVessel, int i)
+{
+	transfer::Planner *pl = g_pOrbiter->TransferPlanner ((Vessel*)hVessel, false);
+	return pl && pl->UseSuggestion (i);
+}
+
+DLLEXPORT int oapiTransferSuggestion (OBJHANDLE hVessel, int i, TRANSFERSUGGESTION *s)
+{
+	transfer::Planner *pl = g_pOrbiter->TransferPlanner ((Vessel*)hVessel, false);
+	if (!pl) return 0;
+	std::vector<transfer::Suggestion> sg = pl->Suggestions ();
+	if (s && i >= 0 && i < (int)sg.size ()) {
+		memset (s, 0, sizeof (TRANSFERSUGGESTION));
+		for (size_t k = 0; k < sg[i].flybys.size () && k < 6; k++) s->hFlyby[s->nFlyby++] = (OBJHANDLE)sg[i].flybys[k];
+		s->dv = sg[i].dv, s->dep = sg[i].dep, s->tof = sg[i].tof;
+	}
+	return (int)sg.size ();
+}
+
+DLLEXPORT int oapiTransferLaunch (OBJHANDLE hVessel, int i, TRANSFERLAUNCH *l)
+{
+	transfer::Planner *pl = g_pOrbiter->TransferPlanner ((Vessel*)hVessel, false);
+	if (!pl) return 0;
+	transfer::LaunchPlan lp = pl->Launch ();
+	if (l && i >= 0 && i < (int)lp.opp.size()) {
+		const transfer::LaunchOpportunity &o = lp.opp[i];
+		l->launchMjd = o.launchMjd, l->azimuth = o.azimuth, l->incl = o.incl, l->insMjd = o.insMjd;
+		l->rIns = _V(o.rIns.x, o.rIns.y, o.rIns.z), l->vIns = _V(o.vIns.x, o.vIns.y, o.vIns.z);
+		l->burnMjd = o.burnMjd, l->burnDv = _V(o.burnDv.x, o.burnDv.y, o.burnDv.z);
+		l->dvEject = o.dvEject, l->dvPenalty = o.dvPenalty, l->dvTotal = o.dvTotal, l->tof = o.tof;
+		l->selected = (i == lp.sel) ? 1 : 0;
+	}
+	return (int)lp.opp.size();
+}
+
+DLLEXPORT int oapiGetMFDWindowMode (int slot)
+{
+	MfdWindows *mw = g_pOrbiter->GetMfdWindows();
+	DlgMfdWindow *w = mw ? mw->Window (slot) : nullptr;
+	return (w && w->IsActive ()) ? w->Mode () : MFD_NONE;
+}
+
+DLLEXPORT bool oapiSetReplay (bool on)
+{
+	Replay *r = g_pOrbiter->GetReplay();
+	if (!r) return false;
+	if (on) return r->Active() || r->Enter();
+	r->Exit();
+	return true;
+}
+
+DLLEXPORT bool oapiGetReplay (double *mjd0, double *mjd1, double *mjd)
+{
+	Replay *r = g_pOrbiter->GetReplay();
+	if (!r || !r->Active()) return false;
+	if (mjd0) *mjd0 = td.MJD_ref + Day (r->Start());
+	if (mjd1) *mjd1 = td.MJD_ref + Day (r->End());
+	if (mjd) *mjd = td.MJD_ref + Day (r->Time());
+	return true;
+}
+
+DLLEXPORT void oapiReplayExport (double mjd0, double mjd1, int fps)
+{
+	Replay *r = g_pOrbiter->GetReplay();
+	if (r) r->Export ((mjd0 - td.MJD_ref) * 86400.0, (mjd1 - td.MJD_ref) * 86400.0, fps);
+}
+
+DLLEXPORT void oapiReplayCameraKey ()
+{
+	if (Replay *r = g_pOrbiter->GetReplay()) r->AddCameraKey ();
+}
+
+DLLEXPORT void oapiReplayCinematic (bool on)
+{
+	if (Replay *r = g_pOrbiter->GetReplay()) r->SetCinematic (on);
+}
+
+DLLEXPORT void oapiReplaySeek (double mjd)
+{
+	Replay *r = g_pOrbiter->GetReplay();
+	if (!r || !r->Active()) return;
+	r->SetPlaying (false);
+	r->Seek ((mjd - td.MJD_ref) * 86400.0);
+	r->ShowNow ();
+}
+
+DLLEXPORT bool oapiSetRecorder (bool on, const char *name)
+{
+	int st = g_pOrbiter->RecorderStatus ();
+	if (st == 2) return false;            // (a playback runs)
+	if ((st == 1) == on) return true;     // (as asked already)
+	return g_pOrbiter->ToggleRecorder (true, false, name) && (g_pOrbiter->RecorderStatus () == 1) == on;
+}
+
 DLLEXPORT void oapiSetAutoCapture(DOCKHANDLE hDock, bool enable)
 {
 	((PortSpec*)hDock)->autodock = enable;
@@ -410,6 +953,39 @@ DLLEXPORT void oapiGetGlobalVel (OBJHANDLE hObj, VECTOR3 *vel)
 		Vector gv(((Body*)hObj)->GVel());
 		vel->x = gv.x, vel->y = gv.y, vel->z = gv.z;
 	}
+}
+
+extern double g_coreStepTimes[3];
+DLLEXPORT void oapiGetCoreStepTimes (double *t)
+{
+	for (int i = 0; i < 3; i++) t[i] = g_coreStepTimes[i];
+}
+
+DLLEXPORT void oapiGetGlobalOrigin (VECTOR3 *origin)
+{
+	Vector o = g_psys ? g_psys->Origin () : Vector ();
+	origin->x = o.x, origin->y = o.y, origin->z = o.z;
+}
+
+DLLEXPORT double oapiGetObservedPos (OBJHANDLE hObj, const VECTOR3 &obsPos, const VECTOR3 &obsVel, VECTOR3 *pos)
+{
+	const Body *b = (const Body*)hObj;
+	Vector p (b->GPos ()), v (b->GVel ()), o (obsPos.x, obsPos.y, obsPos.z), vo (obsVel.x, obsVel.y, obsVel.z), pe;
+	*pos = _V(p.x, p.y, p.z);
+	if (!b->s0) return 0.0;
+	const CelestialBody *par = b->ElRef ();
+	Vector pp, vp;
+	if (par && par != b) pp = par->GPos (), vp = par->GVel ();
+	else par = nullptr;
+	double dt = relativity::EmissionPos (p, v, par ? &pp : nullptr, par ? &vp : nullptr, o, pe);
+	if (vo.length () < REL_VIEW_BETA * relativity::C) {
+		// (slow: the observer's frame, first order; only what moves at
+		// relativistic speeds relative to it)
+		double br = (v - vo).length () / relativity::C, f = std::clamp ((br - 2e-4) / 6e-4, 0.0, 1.0);
+		pe = p + (pe + vo * dt - p) * (f * f * (3.0 - 2.0 * f));
+	}
+	*pos = _V(pe.x, pe.y, pe.z);
+	return dt;
 }
 
 DLLEXPORT void oapiGetFocusGlobalPos (VECTOR3 *pos)
@@ -877,6 +1453,52 @@ DLLEXPORT VECTOR3 oapiGetWindVector (OBJHANDLE hPlanet, double lng, double lat, 
 	return MakeVECTOR3 (((Planet*)hPlanet)->WindVelocity (lng, lat, alt, frame, 0, windspeed));
 }
 
+DLLEXPORT VECTOR3 oapiGetModelWind (OBJHANDLE hPlanet, double lng, double lat, double alt)
+{
+	Body *b = (Body*)hPlanet;
+	if (!b || b->Type() != OBJTP_PLANET) return _V(0, 0, 0);
+	Planet *p = (Planet*)b;
+	if (const GasGiant *gg = p->GetGasGiant ()) return MakeVECTOR3 (gg->Wind (lng, lat, alt, (td.MJD1 - 51544.5) * 86400.0));
+	return MakeVECTOR3 (p->LayeredWind (alt));
+}
+
+DLLEXPORT bool oapiPlanetHasSurface (OBJHANDLE hPlanet)
+{
+	Body *b = (Body*)hPlanet;
+	if (b->Type() == OBJTP_BLACKHOLE) return false;
+	return b->Type() != OBJTP_PLANET || ((Planet*)b)->HasSurface();
+}
+
+DLLEXPORT bool oapiGetStorm (OBJHANDLE hPlanet, double lng, double lat, double alt, double *strength, double *updraft)
+{
+	Body *b = (Body*)hPlanet;
+	const GasGiant *gg = b->Type() == OBJTP_PLANET ? ((Planet*)b)->GetGasGiant () : nullptr;
+	GasGiant::Storm st{0.0, 0.0};
+	if (gg) st = gg->StormAt (lng, lat, alt, (td.MJD1 - 51544.5) * 86400.0);
+	if (strength) *strength = st.strength;
+	if (updraft) *updraft = st.updraft;
+	return gg != nullptr;
+}
+
+DLLEXPORT int oapiGetStormCells (OBJHANDLE hPlanet, double lng, double lat, double range, STORMCELL *cells, int max)
+{
+	Body *b = (Body*)hPlanet;
+	const GasGiant *gg = b->Type() == OBJTP_PLANET ? ((Planet*)b)->GetGasGiant () : nullptr;
+	if (!gg || max <= 0) return 0;
+	std::vector<GasGiant::Cell> c (max);
+	int n = gg->StormCells (lng, lat, range, (td.MJD1 - 51544.5) * 86400.0, c.data(), max);
+	for (int i = 0; i < n; i++)
+		cells[i] = { c[i].lng, c[i].lat, c[i].radius, c[i].strength, c[i].updraft, c[i].id };
+	return n;
+}
+
+DLLEXPORT double oapiGetCrushPressure (OBJHANDLE hPlanet)
+{
+	Body *b = (Body*)hPlanet;
+	const GasGiant *gg = b->Type() == OBJTP_PLANET ? ((Planet*)b)->GetGasGiant () : nullptr;
+	return gg ? gg->CrushPressure () : 0.0;
+}
+
 // ===========================================================================
 // Aerodynamics helper functions
 
@@ -1157,7 +1779,7 @@ DLLEXPORT int oapiCameraMode ()
 
 DLLEXPORT int oapiCockpitMode ()
 {
-	return g_pane->GetPanelMode();
+	return g_pane ? g_pane->GetPanelMode() : COCKPIT_GENERIC; // (headless: no panes - a vessel's poststep asking crashed it)
 }
 
 // Functions for planetary bodies
@@ -1206,6 +1828,161 @@ DLLEXPORT void oapiGetPlanetAtmParams (OBJHANDLE hPlanet, double alt, double lng
 	planet->GetAtmParam (alt, lng, lat, prm);
 }
 
+DLLEXPORT double oapiGetSoundSpeed (OBJHANDLE hPlanet, const VECTOR3 *gpos)
+{
+	const Body *b = (const Body*)hPlanet;
+	if (!b || !gpos || b->Type () != OBJTP_PLANET) return 0.0;
+	double g[3] = { gpos->x, gpos->y, gpos->z };
+	audio::Air a = audio::World::AirAt ((const Planet*)b, g);
+	return a.Present () ? a.c : 0.0;
+}
+
+// ---- sound -----------------------------------------------------------------
+
+namespace {
+	audio::System *Audio () { return g_pOrbiter ? g_pOrbiter->Audio () : nullptr; }
+	const Vessel *AsVessel (OBJHANDLE h)
+	{
+		const Body *b = (const Body*)h;
+		return b && b->Type () == OBJTP_VESSEL ? (const Vessel*)b : nullptr;
+	}
+}
+
+DLLEXPORT int oapiAudioPlay (OBJHANDLE hVessel, const char *file, const VECTOR3 *pos, double level, bool loop)
+{
+	audio::System *as = Audio ();
+	if (!as || !file) return 0;
+	const Vessel *v = hVessel ? AsVessel (hVessel) : nullptr;
+	if (hVessel && !v) return 0;
+	audio::V3 p = pos ? audio::V3 (pos->x, pos->y, pos->z) : audio::V3 ();
+	return as->Play (v, file, p, level, loop);
+}
+
+DLLEXPORT int oapiAudioPlayOn (int bus, const char *file, double level, bool loop)
+{
+	audio::System *as = Audio ();
+	if (!as || !file || bus < 0 || bus >= audio::NBUS) return 0;
+	return as->PlayOn ((audio::Bus)bus, file, level, loop);
+}
+
+DLLEXPORT bool oapiAudioPause (int handle, bool pause)
+{
+	audio::System *as = Audio ();
+	return as && as->Pause (handle, pause);
+}
+
+DLLEXPORT bool oapiAudioPaused (int handle)
+{
+	audio::System *as = Audio ();
+	return as && as->Paused (handle);
+}
+
+DLLEXPORT bool oapiAudioSeek (int handle, double seconds)
+{
+	audio::System *as = Audio ();
+	return as && as->Seek (handle, seconds);
+}
+
+DLLEXPORT double oapiAudioCursor (int handle)
+{
+	audio::System *as = Audio ();
+	return as ? as->Cursor (handle) : -1.0;
+}
+
+DLLEXPORT bool oapiAudioPan (int handle, double pan)
+{
+	audio::System *as = Audio ();
+	return as && as->SetPan (handle, (float)pan);
+}
+
+DLLEXPORT double oapiAudioGetPan (int handle)
+{
+	audio::System *as = Audio ();
+	return as ? as->GetPan (handle) : -100.0;
+}
+
+DLLEXPORT double oapiAudioGetPitch (int handle)
+{
+	audio::System *as = Audio ();
+	return as ? as->GetPitch (handle) : 0.0;
+}
+
+DLLEXPORT bool oapiAudioHasFile (const char *file)
+{
+	return file && !audio::System::FindSound (file).empty ();
+}
+
+DLLEXPORT bool oapiAudioDefaultSound (OBJHANDLE hVessel, int sound, bool on)
+{
+	audio::System *as = Audio ();
+	const Vessel *v = AsVessel (hVessel);
+	return as && v && as->DefaultSound (v, sound, on);
+}
+
+DLLEXPORT bool oapiAudioStop (int handle)
+{
+	audio::System *as = Audio ();
+	return as && as->StopSound (handle);
+}
+
+DLLEXPORT bool oapiAudioSet (int handle, double level, double pitch)
+{
+	audio::System *as = Audio ();
+	return as && as->SetSound (handle, level, pitch);
+}
+
+DLLEXPORT bool oapiAudioPlaying (int handle)
+{
+	audio::System *as = Audio ();
+	return as && as->Playing (handle);
+}
+
+DLLEXPORT void oapiAudioAnimation (OBJHANDLE hVessel, UINT anim, int kind, double level)
+{
+	audio::System *as = Audio ();
+	if (const Vessel *v = AsVessel (hVessel)) if (as) as->Animation (v, anim, kind, level);
+}
+
+DLLEXPORT bool oapiAudioTune (OBJHANDLE hVessel, const char *key, double value)
+{
+	audio::System *as = Audio ();
+	const Vessel *v = AsVessel (hVessel);
+	return as && v && key && as->Tune (v, key, value);
+}
+
+DLLEXPORT void oapiAudioLightning (OBJHANDLE hPlanet, const VECTOR3 &start, const VECTOR3 &dir, double length, double El, int strokes, double duration, unsigned seed)
+{
+	audio::System *as = Audio ();
+	const Body *b = (const Body*)hPlanet;
+	if (!as || !b || b->Type () != OBJTP_PLANET) return;
+	as->GetEffects ().Lightning ((const Planet*)b, Vector (start.x, start.y, start.z), Vector (dir.x, dir.y, dir.z), length, El, strokes, duration, seed);
+}
+
+DLLEXPORT const char *oapiAudioCallout (int n)
+{
+	audio::System *as = Audio ();
+	return as ? as->GetCallouts ().Recent (n) : nullptr;
+}
+
+DLLEXPORT bool oapiAudioEvent (OBJHANDLE hVessel, const char *event)
+{
+	audio::System *as = Audio ();
+	const Vessel *v = AsVessel (hVessel);
+	return as && v && event && as->VesselEvent (v, event);
+}
+
+DLLEXPORT void oapiAudioClick (int kind)
+{
+	if (audio::System *as = Audio ())
+		as->Click (kind <= 0 ? audio::System::CLICK_UI : kind == 1 ? audio::System::CLICK_SWITCH : audio::System::CLICK_BUTTON);
+}
+
+DLLEXPORT const char *oapiAudioMusic ()
+{
+	audio::System *as = Audio ();
+	return as ? audio::music::Name (as->GetMusic ().Current ()) : "silent";
+}
+
 DLLEXPORT const ATMCONST *oapiGetPlanetAtmConstants (OBJHANDLE hPlanet)
 {
 	return ((Planet*)hPlanet)->AtmParams ();
@@ -1240,6 +2017,410 @@ DLLEXPORT double oapiSurfaceElevation (OBJHANDLE hPlanet, double lng, double lat
 	return (emgr ? emgr->Elevation (lat, lng) : 0.0);
 }
 
+static const TerrainDetail *PlanetDetail (OBJHANDLE hPlanet)
+{
+	Body *body = (Body*)hPlanet;
+	if (!body || body->Type() != OBJTP_PLANET) return nullptr;
+	ElevationManager *emgr = ((Planet*)body)->ElevMgr();
+	return emgr ? emgr->Detail () : nullptr;
+}
+
+DLLEXPORT double oapiSurfaceDetail (OBJHANDLE hPlanet, double lng, double lat, double elev, double spacing, double relief,
+	double lambdaMin, double *amplitude, double *fade)
+{
+	// (the first SDK's signature: modules built against it)
+	return oapiSurfaceDetail (hPlanet, lng, lat, elev, spacing, relief, lambdaMin, amplitude, fade, (double*)nullptr);
+}
+
+DLLEXPORT double oapiSurfaceDetail (OBJHANDLE hPlanet, double lng, double lat, double elev, double spacing, double relief,
+	double lambdaMin, double *amplitude, double *fade, double *playa)
+{
+	const TerrainDetail *det = PlanetDetail (hPlanet);
+	if (!det) {
+		if (amplitude) *amplitude = 0.0;
+		if (fade) *fade = 0.0;
+		if (playa) *playa = 0.0;
+		return 0.0;
+	}
+	return det->Height (lat, lng, elev, spacing, relief, lambdaMin, amplitude, fade, playa);
+}
+
+DLLEXPORT void oapiSurfaceDetailSupported ()
+{
+	TerrainDetail::clientSupport = true;
+}
+
+static scatter::GroundScatter *PlanetScatter (OBJHANDLE hPlanet)
+{
+	Body *body = (Body*)hPlanet;
+	if (!body || body->Type() != OBJTP_PLANET) return nullptr;
+	return ((Planet*)body)->Scatter ();
+}
+
+DLLEXPORT int oapiScatterAssetCount (OBJHANDLE hPlanet)
+{
+	scatter::GroundScatter *gs = PlanetScatter (hPlanet);
+	return gs ? (int)gs->Assets().size() : 0;
+}
+
+DLLEXPORT bool oapiScatterAsset (OBJHANDLE hPlanet, int idx, SCATTERASSET *asset)
+{
+	scatter::GroundScatter *gs = PlanetScatter (hPlanet);
+	if (!gs || idx < 0 || idx >= (int)gs->Assets().size()) return false;
+	const scatter::Asset &a = gs->Assets()[idx];
+	asset->kind = a.kind;
+	asset->name = a.name.c_str();
+	asset->radius = a.radius;
+	asset->height = a.height;
+	asset->collide = false;
+	asset->tint = MakeVECTOR3 (a.tint);
+	if (a.hasHull)
+		for (const scatter::Layer &L : gs->Layers())
+			if (L.collide && std::find (L.assets.begin(), L.assets.end(), idx) != L.assets.end()) asset->collide = true;
+	return true;
+}
+
+DLLEXPORT int oapiScatterLayerCount (OBJHANDLE hPlanet)
+{
+	scatter::GroundScatter *gs = PlanetScatter (hPlanet);
+	return gs ? (int)gs->Layers().size() : 0;
+}
+
+DLLEXPORT bool oapiScatterLayer (OBJHANDLE hPlanet, int layer, SCATTERLAYER *prm)
+{
+	scatter::GroundScatter *gs = PlanetScatter (hPlanet);
+	if (!gs || layer < 0 || layer >= (int)gs->Layers().size()) return false;
+	const scatter::Layer &L = gs->Layers()[layer];
+	prm->kind = L.kind;
+	prm->cell = L.cell;
+	prm->range = L.range;
+	prm->collide = L.collide;
+	return true;
+}
+
+DLLEXPORT int oapiScatterCells (OBJHANDLE hPlanet, int layer, const VECTOR3 &pos, double radius, int *cells, int maxCells)
+{
+	scatter::GroundScatter *gs = PlanetScatter (hPlanet);
+	if (!gs) return 0;
+	std::vector<std::pair<int,int>> cl;
+	gs->CellsNear (layer, MakeVector (pos), radius, cl);
+	for (int i = 0; i < (int)cl.size() && i < maxCells; i++)
+		cells[2*i] = cl[i].first, cells[2*i+1] = cl[i].second;
+	return (int)cl.size();
+}
+
+DLLEXPORT int oapiScatterCell (OBJHANDLE hPlanet, int layer, int row, int col, SCATTERINSTANCE *inst, int maxInst)
+{
+	scatter::GroundScatter *gs = PlanetScatter (hPlanet);
+	if (!gs) return 0;
+	const std::vector<scatter::Instance> &c = gs->Cell (layer, row, col);
+	if (inst)
+		for (int i = 0; i < (int)c.size() && i < maxInst; i++) {
+			const scatter::Instance &in = c[i];
+			inst[i].asset = in.asset;
+			inst[i].pos = MakeVECTOR3 (in.pos);
+			const Matrix &r = in.rot;
+			inst[i].rot = _M(r.m11, r.m12, r.m13, r.m21, r.m22, r.m23, r.m31, r.m32, r.m33);
+			inst[i].scale = in.scale;
+		}
+	return (int)c.size();
+}
+
+DLLEXPORT void oapiScatterPrefetchCell (OBJHANDLE hPlanet, int layer, int row, int col)
+{
+	Body *body = (Body*)hPlanet;
+	if (!body || body->Type() != OBJTP_PLANET) return;
+	if (scatter::GroundScatter *gs = ((Planet*)body)->ScatterIfMade ()) gs->Prefetch (layer, row, col);
+}
+
+DLLEXPORT unsigned oapiScatterGeneration (OBJHANDLE hPlanet)
+{
+	scatter::GroundScatter *gs = PlanetScatter (hPlanet);
+	return gs ? gs->Generation () : 0;
+}
+
+DLLEXPORT void oapiScatterSupported ()
+{
+	scatter::GroundScatter::clientSupport = true;
+}
+
+static cities::CityMap *PlanetCities (OBJHANDLE hPlanet)
+{
+	Body *body = (Body*)hPlanet;
+	if (!body || body->Type() != OBJTP_PLANET) return nullptr;
+	return ((Planet*)body)->Cities ();
+}
+
+DLLEXPORT double oapiCityCellSize (OBJHANDLE hPlanet)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	return cm ? cm->CellSize () : 0.0;
+}
+
+DLLEXPORT const char *oapiCityStyle (OBJHANDLE hPlanet, int style)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	if (!cm || style < 0 || style >= (int)cm->Styles().size()) return nullptr;
+	return cm->Styles()[style].name.c_str();
+}
+
+DLLEXPORT int oapiCityCells (OBJHANDLE hPlanet, const VECTOR3 &pos, double radius, int *cells, int maxCells)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	if (!cm) return 0;
+	std::vector<std::pair<int,int>> cl;
+	cm->CellsNear (MakeVector (pos), radius, cl);
+	for (int i = 0; i < (int)cl.size() && i < maxCells; i++)
+		cells[2*i] = cl[i].first, cells[2*i+1] = cl[i].second;
+	return (int)cl.size();
+}
+
+DLLEXPORT int oapiCityCell (OBJHANDLE hPlanet, int row, int col, double minHeight, CITYBUILDING *b, int maxB)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	if (!cm) return 0;
+	const std::vector<cities::Building> &c = cm->Cell (row, col, minHeight);
+	if (b)
+		for (int i = 0; i < (int)c.size() && i < maxB; i++) {
+			const cities::Building &x = c[i];
+			b[i].pos = MakeVECTOR3 (x.pos);
+			const Matrix &r = x.rot;
+			b[i].rot = _M(r.m11, r.m12, r.m13, r.m21, r.m22, r.m23, r.m31, r.m32, r.m33);
+			b[i].width = x.w, b[i].depth = x.d, b[i].height = x.h;
+			b[i].sunk = x.sunk, b[i].storeyHeight = x.storey, b[i].storeys = x.storeys;
+			b[i].kind = x.kind, b[i].style = x.style;
+			b[i].seed = x.seed;
+		}
+	return (int)c.size();
+}
+
+DLLEXPORT int oapiCityStreets (OBJHANDLE hPlanet, int row, int col, CITYSTREET *s, int maxS)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	if (!cm) return 0;
+	const std::vector<cities::Street> &c = cm->Streets (row, col);
+	if (s)
+		for (int i = 0; i < (int)c.size() && i < maxS; i++) {
+			s[i].a = MakeVECTOR3 (c[i].a);
+			s[i].b = MakeVECTOR3 (c[i].b);
+			s[i].width = c[i].width;
+			s[i].kind = c[i].kind;
+		}
+	return (int)c.size();
+}
+
+DLLEXPORT unsigned oapiCityGeneration (OBJHANDLE hPlanet)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	return cm ? cm->Generation () : 0;
+}
+
+DLLEXPORT void oapiCitySupported ()
+{
+	cities::CityMap::clientSupport = true;
+}
+
+DLLEXPORT bool oapiSurfaceDetailParams (OBJHANDLE hPlanet, SURFDETAILPARAM *prm)
+{
+	// (modules built against the first SDK with this call pass the structure as it was then: up to sea;
+	// only that is written. Newer code calls oapiSurfaceDetailParamsEx with its structure's size)
+	SURFDETAILPARAM full;
+	if (!oapiSurfaceDetailParamsEx (hPlanet, &full, sizeof (full))) return false;
+	memcpy ((void*)prm, &full, offsetof (SURFDETAILPARAM, sea) + sizeof (full.sea));
+	return true;
+}
+
+static sea::Sea *PlanetSea (OBJHANDLE hPlanet)
+{
+	Body *b = (Body*)hPlanet;
+	if (!b || b->Type() != OBJTP_PLANET) return nullptr;
+	return ((Planet*)b)->GetSea();
+}
+
+DLLEXPORT bool oapiGetSeaParams (OBJHANDLE hPlanet, SEAPARAM *out, size_t size)
+{
+	sea::Sea *s = PlanetSea (hPlanet);
+	if (!s || !out) return false;
+	SEAPARAM p;
+	const sea::Swell &sw = s->GetSwell();
+	p.density = s->Density();
+	p.viscosity = s->Viscosity();
+	p.wind = sw.Prm().wind;
+	p.bearing = sw.Prm().bearing;
+	p.hs = sw.Hs();
+	p.hsFull = sw.HsFull();
+	p.tp = sw.Tp();
+	p.lambdaMin = sw.Prm().lambdaMin;
+	p.lambdaMax = sw.LambdaMax();
+	p.crestMax = sw.CrestMax();
+	p.floorDepth = s->Cfg().floorDepth;
+	memcpy ((void*)out, &p, std::min (size, sizeof (p)));
+	return true;
+}
+
+DLLEXPORT bool oapiIsWater (OBJHANDLE hPlanet, double lng, double lat, double *datum, double *seabed)
+{
+	sea::Sea *s = PlanetSea (hPlanet);
+	if (!s) return false;
+	sea::Point pt = s->At (lat, lng, seabed != nullptr);
+	if (pt.water) {
+		if (datum) *datum = pt.datum;
+		if (seabed) *seabed = pt.seabed;
+	}
+	return pt.water;
+}
+
+DLLEXPORT bool oapiSeaSurface (OBJHANDLE hPlanet, double lng, double lat, double mjd, double depth, double *h, VECTOR3 *slope, VECTOR3 *vel)
+{
+	sea::Sea *s = PlanetSea (hPlanet);
+	if (!s) return false;
+	double clat = cos (lat);
+	sea::SwellSample ss;
+	s->GetSwell().Sample (Vector (clat * cos (lng), sin (lat), clat * sin (lng)), sea::Sea::SwellTime (mjd), -std::max (depth, 0.0), ss);
+	if (h) *h = ss.h;
+	if (slope) *slope = _V(ss.sx, 1.0, ss.sz);
+	if (vel) *vel = MakeVECTOR3 (ss.vel);
+	return true;
+}
+
+DLLEXPORT int oapiSeaSwellComponents (OBJHANDLE hPlanet, double lng, double lat, double mjd, SEASWELLCOMP *comp, int maxComp)
+{
+	sea::Sea *s = PlanetSea (hPlanet);
+	if (!s || !comp || maxComp <= 0) return 0;
+	static std::vector<sea::Swell::Comp2> c;
+	double clat = cos (lat);
+	s->GetSwell().Components (Vector (clat * cos (lng), sin (lat), clat * sin (lng)), sea::Sea::SwellTime (mjd), c);
+	// (the strongest, if there are more than asked)
+	if ((int)c.size() > maxComp)
+		std::partial_sort (c.begin(), c.begin() + maxComp, c.end(), [](const sea::Swell::Comp2 &a, const sea::Swell::Comp2 &b) { return a.a > b.a; });
+	int n = std::min ((int)c.size(), maxComp);
+	for (int i = 0; i < n; i++) comp[i] = { c[i].a, c[i].k, c[i].dx, c[i].dz, c[i].phase };
+	return n;
+}
+
+DLLEXPORT bool oapiSurfaceDetailParamsEx (OBJHANDLE hPlanet, SURFDETAILPARAM *out, size_t size)
+{
+	const TerrainDetail *det = PlanetDetail (hPlanet);
+	if (!det || !out) return false;
+	SURFDETAILPARAM full;   // (filled whole, then as much copied as the caller's structure holds)
+	SURFDETAILPARAM *prm = &full;
+	const TerrainDetail::Params &p = det->Prm();
+	prm->lambdaMin = det->LambdaMin ();
+	prm->level = p.level;
+	prm->hurst = p.hurst;
+	prm->ridge = p.ridge;
+	prm->craters = p.craters;
+	prm->craterDepth = p.craterDepth;
+	prm->craterFresh = p.craterFresh;
+	prm->pebbles = p.pebbles;
+	prm->flatSpacing = det->FlatSpacing ();
+	prm->sea = p.sea;
+	prm->pebbleSize = p.shape.size;
+	prm->pebbleRound = p.shape.round;
+	prm->pebbleElong = p.shape.elong;
+	prm->pebbleHeight = p.shape.height;
+	prm->pebbleBevel = p.shape.bevel;
+	prm->pebbleTilt = p.shape.tilt;
+	prm->pebbleCrag = p.shape.crag;
+	prm->pebbleTone = p.shape.tone;
+	prm->pebbleAlbedo = p.pebbleAlbedo;
+	prm->micro = p.micro;
+	prm->grit = p.grit;
+	prm->pebbleGate = p.pebbleGate;
+	prm->playa = p.playa;
+	// site materials (F3)
+	const TerrainDetail::Params::Site &st = p.site;
+	prm->site = st.on;
+	if (st.on) {
+		const double *thr = det->SiteThresholds ();
+		prm->siteSeed = st.seed;
+		prm->siteEdge = st.edge;
+		for (int i = 0; i < 3; i++) {
+			const TerrainDetail::Params::Site::Mat &m = st.mat[i];
+			prm->siteThresh[i] = thr[i];
+			prm->siteCover[i] = st.cover[i];
+			for (int c = 0; c < 3; c++) prm->siteTint[i][c] = m.tint[c], prm->siteAbs[i][c] = m.abs[c];
+			prm->siteAbs[i][3] = m.amt;
+			prm->sitePebbles[i] = m.kp, prm->siteGrit[i] = m.kg, prm->siteCrack[i] = m.kc;
+			prm->siteSmooth[i] = m.km, prm->siteRocks[i] = m.kr;
+		}
+	} else {
+		prm->siteSeed = 0;
+		prm->siteEdge = 0.03;
+		for (int i = 0; i < 3; i++) {
+			prm->siteThresh[i] = i == 1 ? -1e9 : 1e9;
+			prm->siteCover[i] = 0.0, prm->sitePebbles[i] = prm->siteGrit[i] = prm->siteCrack[i] = prm->siteSmooth[i] = prm->siteRocks[i] = 0.0;
+			for (int c = 0; c < 3; c++) prm->siteTint[i][c] = 0.0;
+			for (int c = 0; c < 4; c++) prm->siteAbs[i][c] = 0.0;
+		}
+	}
+	memcpy ((void*)out, &full, std::min (size, sizeof (full)));
+	return true;
+}
+
+DLLEXPORT bool oapiSiteMaterial (OBJHANDLE hPlanet, double lng, double lat, double w[3])
+{
+	const TerrainDetail *det = PlanetDetail (hPlanet);
+	if (!det || !det->Prm().site.on) return false;
+	det->SiteWeights (Vector (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)), w);
+	return true;
+}
+
+DLLEXPORT double oapiSurfacePlaya (OBJHANDLE hPlanet, double lng, double lat, double elev, double relief)
+{
+	const TerrainDetail *det = PlanetDetail (hPlanet);
+	return det ? det->Playa (lat, lng, elev, relief) : 0.0;
+}
+
+DLLEXPORT bool oapiSurfacePaved (OBJHANDLE hPlanet, double lng, double lat)
+{
+	Body *body = (Body*)hPlanet;
+	if (!body || body->Type() != OBJTP_PLANET) return false;
+	return ((const Planet*)body)->Paved (lng, lat);
+}
+
+DLLEXPORT bool oapiGetDustRing (OBJHANDLE hStar, DUSTRINGINFO *ring)
+{
+	Body *body = (Body*)hStar;
+	if (!body || body->Type() != OBJTP_STAR) return false;
+	const Star *st = (const Star*)body;
+	const Star::DustRing *d = st->Dust ();
+	if (!d) return false;
+	const double AU = 1.495978707e11;
+	ring->radius = d->radius * AU, ring->width = d->width * AU, ring->fraction = d->fraction;
+	ring->luminosity = st->Luminosity () > 0.0 ? st->Luminosity () : 1.0;
+	Vector a (st->DustAxis ());
+	ring->axis = _V(a.x, a.y, a.z);
+	return true;
+}
+
+DLLEXPORT bool oapiProcSurfaceParams (OBJHANDLE hPlanet, PROCSURFACEPARAM *prm)
+{
+	Body *body = (Body*)hPlanet;
+	if (!body || body->Type() != OBJTP_PLANET) return false;
+	const ProcTerrain *pt = ((Planet*)body)->ProcSurface ();
+	if (!pt) return false;
+	const ProcTerrain::Params &p = pt->Prm ();
+	prm->surfClass = p.cls;
+	prm->seed = p.seed;
+	prm->maxLevel = p.maxLevel;
+	prm->relief = p.relief, prm->mountains = p.mountains, prm->sea = p.sea, prm->craters = p.craters;
+	prm->openWater = p.openWater * RAD;
+	for (int i = 0; i < 3; i++) prm->colLow[i] = p.colLow[i], prm->colHigh[i] = p.colHigh[i];
+	prm->tidalLock = ((Planet*)body)->TidallyLocked ();
+	return true;
+}
+
+DLLEXPORT bool oapiProcElevationTile (OBJHANDLE hPlanet, int lvl, int ilat, int ilng, int trunc, double res, short *elev, bool seabed)
+{
+	Body *body = (Body*)hPlanet;
+	if (!body || body->Type() != OBJTP_PLANET || lvl < 4 || lvl > 24) return false;
+	const ProcTerrain *pt = ((Planet*)body)->ProcSurface ();
+	if (!pt || pt->Prm ().cls == ProcTerrain::GAS) return false;
+	pt->Tile (lvl, ilat, ilng, trunc, res, (int16_t*)elev, seabed);
+	return true;
+}
+
 DLLEXPORT double oapiSurfaceElevationEx(OBJHANDLE hPlanet, double lng, double lat, int tgtlvl, std::vector<ElevationTile> *tilecache, VECTOR3 *nml, int *lvl)
 {
 	Body *body = (Body*)hPlanet;
@@ -1272,6 +2453,197 @@ DLLEXPORT void oapiGetBaseEquPos (OBJHANDLE hBase, double *lng, double *lat, dou
 	Base *base = (Base*)hBase;
 	base->EquPos (*lng, *lat);
 	if (rad) *rad = base->RefPlanet()->Size(); // for now
+}
+
+DLLEXPORT DWORD oapiGetBaseRunways (OBJHANDLE hBase, RUNWAYSPEC *spec, DWORD n)
+{
+	return ((Base*)hBase)->GetRunways (spec, n);
+}
+
+DLLEXPORT DWORD oapiGetBaseBuildings (OBJHANDLE hBase, BASEBUILDINGSPEC *spec, DWORD n)
+{
+	return ((Base*)hBase)->GetBuildings (spec, n);
+}
+
+DLLEXPORT DWORD oapiGetBaseTrains (OBJHANDLE hBase, TRAINSPEC *spec, DWORD n)
+{
+	return ((Base*)hBase)->GetTrains (spec, n);
+}
+
+DLLEXPORT bool oapiGetBasePadSpec (OBJHANDLE hBase, DWORD pad, PADSPEC *spec)
+{
+	return ((Base*)hBase)->GetPadSpec (pad, spec);
+}
+
+DLLEXPORT const char *oapiWorldDir () // [basebuilder]
+{
+	return g_pOrbiter->World ().Dir ().c_str ();
+}
+
+DLLEXPORT const char *oapiWorldSave (const char *kind) // [basebuilder]
+{
+	static std::string path;
+	if (!kind || (strcmp (kind, "quick") && strcmp (kind, "autosave"))) return NULL;
+	path = g_pOrbiter->SaveWorld (kind);
+	return path.empty () ? NULL : path.c_str ();
+}
+
+DLLEXPORT const char *oapiWorldSaveError () // [basebuilder]
+{
+	const std::string &e = g_pOrbiter->World ().SaveError ();
+	return e.empty () ? NULL : e.c_str ();
+}
+
+DLLEXPORT int oapiWorldSkippedCount () // [basebuilder]
+{
+	return (int)g_pOrbiter->World ().Skipped ().size ();
+}
+
+DLLEXPORT const char *oapiWorldSkippedName (int i) // [basebuilder]
+{
+	const auto &v = g_pOrbiter->World ().Skipped ();
+	return i >= 0 && i < (int)v.size () ? v[i].c_str () : NULL;
+}
+
+namespace { // [basebuilder] live base edits
+	Planet *EditPlanet (OBJHANDLE h)
+	{
+		Body *b = (Body*)h;
+		return b && b->Type () == OBJTP_PLANET ? (Planet*)b : nullptr;
+	}
+	bool EditResult (const baseedit::Result &r, char *err, int errlen)
+	{
+		if (!r.ok && err && errlen > 0) snprintf (err, errlen, "%s", r.err.c_str ());
+		return r.ok;
+	}
+}
+
+DLLEXPORT bool oapiBaseCreate (OBJHANDLE hPlanet, const char *name, double lng, double lat, char *err, int errlen)
+{
+	return EditResult (g_pOrbiter->BaseEditor ().CreateBase (EditPlanet (hPlanet), name ? name : "", lng, lat), err, errlen);
+}
+
+DLLEXPORT bool oapiBaseDelete (OBJHANDLE hPlanet, const char *name, char *err, int errlen)
+{
+	return EditResult (g_pOrbiter->BaseEditor ().DeleteBase (EditPlanet (hPlanet), name ? name : ""), err, errlen);
+}
+
+DLLEXPORT bool oapiBaseRename (OBJHANDLE hPlanet, const char *name, const char *newName, char *err, int errlen)
+{
+	return EditResult (g_pOrbiter->BaseEditor ().RenameBase (EditPlanet (hPlanet), name ? name : "", newName ? newName : ""), err, errlen);
+}
+
+DLLEXPORT int oapiBaseAddMesh (OBJHANDLE hPlanet, const char *base, const char *meshFile, double x, double z, double rot, char *err, int errlen)
+{
+	baseedit::Result r = g_pOrbiter->BaseEditor ().AddObject (EditPlanet (hPlanet), base ? base : "", basetext::MakeMesh (meshFile ? meshFile : "", x, z, rot * DEG));
+	return EditResult (r, err, errlen) ? r.index : -1;
+}
+
+DLLEXPORT int oapiBaseAddPad (OBJHANDLE hPlanet, const char *base, int size, double x, double z, double rot, char *err, int errlen)
+{
+	basetext::PadSize s = size <= 0 ? basetext::PadSize::Small : size == 1 ? basetext::PadSize::Medium : basetext::PadSize::Large;
+	baseedit::Result r = g_pOrbiter->BaseEditor ().AddObject (EditPlanet (hPlanet), base ? base : "", basetext::MakePad (s, x, z, rot * DEG));
+	return EditResult (r, err, errlen) ? r.index : -1;
+}
+
+DLLEXPORT int oapiBaseAddRunway (OBJHANDLE hPlanet, const char *base, double x, double z, double heading, double length, double width, bool lights, char *err, int errlen)
+{
+	baseedit::Editor &ed = g_pOrbiter->BaseEditor ();
+	Planet *pl = EditPlanet (hPlanet);
+	baseedit::Result r = ed.AddObject (pl, base ? base : "", basetext::MakeRunway (x, z, heading * DEG, length, width));
+	if (r.ok && lights) ed.AddObject (pl, base, basetext::MakeRunwayLights (x, z, heading * DEG, length, width));
+	return EditResult (r, err, errlen) ? r.index : -1;
+}
+
+DLLEXPORT bool oapiBaseMoveObject (OBJHANDLE hPlanet, const char *base, int index, double x, double z, double rot, char *err, int errlen)
+{
+	return EditResult (g_pOrbiter->BaseEditor ().MoveObject (EditPlanet (hPlanet), base ? base : "", index, x, z, rot * DEG), err, errlen);
+}
+
+DLLEXPORT bool oapiBaseRemoveObject (OBJHANDLE hPlanet, const char *base, int index, char *err, int errlen)
+{
+	return EditResult (g_pOrbiter->BaseEditor ().RemoveObject (EditPlanet (hPlanet), base ? base : "", index), err, errlen);
+}
+
+DLLEXPORT int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base)
+{
+	std::vector<basetext::Object> objs;
+	if (!g_pOrbiter->BaseEditor ().Objects (EditPlanet (hPlanet), base ? base : "", objs)) return -1;
+	return (int)objs.size ();
+}
+
+DLLEXPORT bool oapiBaseObject (OBJHANDLE hPlanet, const char *base, int index, char *keyword, int keywordlen, double *x, double *z, double *rot)
+{
+	std::vector<basetext::Object> objs;
+	if (!g_pOrbiter->BaseEditor ().Objects (EditPlanet (hPlanet), base ? base : "", objs) || index < 0 || index >= (int)objs.size ()) return false;
+	const basetext::Object &o = objs[index];
+	if (keyword && keywordlen > 0) snprintf (keyword, keywordlen, "%s", o.keyword.c_str ());
+	double px = 0.0, pz = 0.0, pr = 0.0;
+	basetext::Place (o, px, pz, pr);
+	if (x) *x = px;
+	if (z) *z = pz;
+	if (rot) *rot = pr * RAD;
+	return true;
+}
+
+DLLEXPORT int oapiBaseEditPending ()
+{
+	return g_pOrbiter->BaseEditor ().Pending ();
+}
+
+DLLEXPORT DWORD oapiGetBaseRevision (OBJHANDLE hBase)
+{
+	return hBase ? ((Base*)hBase)->Revision () : 0;
+}
+
+DLLEXPORT DWORD oapiGetBaseGeneration (OBJHANDLE hPlanet)
+{
+	Planet *pl = EditPlanet (hPlanet);
+	return pl ? pl->BaseGeneration () : 0;
+}
+
+DLLEXPORT bool oapiBaseHullsReady (OBJHANDLE hBase, int *parts, int *decomposed)
+{
+	return hBase && ((Base*)hBase)->HullsReady (parts, decomposed);
+}
+
+DLLEXPORT DWORD oapiGetTerrainEditGeneration (OBJHANDLE hPlanet)
+{
+	Planet *pl = EditPlanet (hPlanet);
+	return pl ? pl->TerrainEditGeneration () : 0;
+}
+
+DLLEXPORT bool oapiGetTerrainEdit (OBJHANDLE hPlanet, DWORD i, double *lng, double *lat, double *radius)
+{
+	Planet *pl = EditPlanet (hPlanet);
+	const Planet::TerrainEdit *e = pl ? pl->GetTerrainEdit (i) : nullptr;
+	if (!e) return false;
+	if (lng) *lng = e->lng;
+	if (lat) *lat = e->lat;
+	if (radius) *radius = e->radius;
+	return true;
+}
+
+DLLEXPORT bool oapiSaveFrame (const char *fname, DWORD w, DWORD h)
+{
+	oapi::GraphicsClient *gc = g_pOrbiter->GetGraphicsClient ();
+	return gc && fname && gc->clbkSaveFrameScaled (fname, w, h);
+}
+
+DLLEXPORT const char *oapiGetBaseSourceText (OBJHANDLE hBase)
+{
+	return ((Base*)hBase)->SourceText ().c_str ();
+}
+
+DLLEXPORT const char *oapiGetBaseVkLights (OBJHANDLE hBase)
+{
+	const std::string &t = ((Base*)hBase)->VkLightsText ();
+	return t.empty () ? NULL : t.c_str ();
+}
+
+DLLEXPORT DWORD oapiGetPlanetNavCount (OBJHANDLE hPlanet)
+{
+	return ((Planet*)hPlanet)->NavMgr ().nNav ();
 }
 
 DLLEXPORT DWORD oapiGetBasePadCount (OBJHANDLE hBase)
@@ -1725,8 +3097,14 @@ DLLEXPORT void oapiRefreshMFDButtons (int mfd, OBJHANDLE hVessel)
 
 DLLEXPORT bool oapiProcessMFDButton (int mfd, int bt, int event)
 {
-	Instrument *MFD = g_pane->MFD(mfd);
-	if (MFD) return MFD->ConsumeButton (bt, event);
+	Instrument *MFD = g_pane ? g_pane->MFD(mfd) : nullptr; // (no pane without a graphics client)
+	if (MFD) {
+		const bool used = MFD->ConsumeButton (bt, event);
+		// (pressed: its click; MFD here may be gone - a mode changed)
+		if (used && (event & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_RBDOWN)))
+			if (audio::System *as = Audio ()) as->Click (audio::System::CLICK_BUTTON);
+		return used;
+	}
 	else     return false;
 }
 
@@ -2011,7 +3389,9 @@ DLLEXPORT SURFHANDLE oapiCreateSurface (HBITMAP hBmp, bool release_bmp)
 	oapi::GraphicsClient *gc = g_pOrbiter->GetGraphicsClient();
 	SURFHANDLE surf = NULL;
 	if (gc) surf = gc->clbkCreateSurface (hBmp);
+#ifdef _WIN32
 	if (release_bmp) DeleteObject ((HGDIOBJ)hBmp);
+#endif
 	return surf;
 }
 
@@ -2046,7 +3426,9 @@ DLLEXPORT void oapiClearSurfaceColourKey (SURFHANDLE surf)
 	if (!surf) return;
 	oapi::GraphicsClient *gc = g_pOrbiter->GetGraphicsClient();
 	//if (gc) gc->clbClearSurfaceColourKey (surf); // TODO
+#ifdef _WIN32
 	((LPDIRECTDRAWSURFACE7)surf)->SetColorKey (DDCKEY_SRCBLT, 0);
+#endif
 }
 
 DLLEXPORT DWORD oapiGetColour (DWORD red, DWORD green, DWORD blue)
@@ -2136,17 +3518,29 @@ DLLEXPORT bool oapiAcceptDelayedKey (char key, double interval)
 
 DLLEXPORT LAUNCHPADITEM_HANDLE oapiRegisterLaunchpadItem (LaunchpadItem *item, LAUNCHPADITEM_HANDLE parent)
 {
+#ifdef _WIN32
 	return (LAUNCHPADITEM_HANDLE)g_pOrbiter->Launchpad()->RegisterExtraParam (item, (HTREEITEM)parent);
+#else
+	return NULL;
+#endif
 }
 
 DLLEXPORT bool oapiUnregisterLaunchpadItem (LaunchpadItem *item)
 {
+#ifdef _WIN32
 	return g_pOrbiter->Launchpad()->UnregisterExtraParam (item);
+#else
+	return false;
+#endif
 }
 
 DLLEXPORT LAUNCHPADITEM_HANDLE oapiFindLaunchpadItem (const char *name, LAUNCHPADITEM_HANDLE parent)
 {
+#ifdef _WIN32
 	return g_pOrbiter->Launchpad()->FindExtraParam (name, (HTREEITEM)parent);
+#else
+	return NULL;
+#endif
 }
 
 DLLEXPORT DWORD oapiRegisterCustomCmd (char *label, char *desc, CustomFunc func, void *context)
@@ -2349,7 +3743,14 @@ DLLEXPORT void oapiWriteLog (char *line)
 
 DLLEXPORT void oapiExitOrbiter(int code)
 {
+#ifdef _WIN32
 	exit(code);
+#else
+	// May be called from a script thread. Like ExitProcess on Windows, end the
+	// process without running module destructors while other threads are alive.
+	fflush(nullptr);
+	_exit(code);
+#endif
 }
 
 DLLEXPORT void oapiWriteLogV (const char *format, ...)
@@ -2581,10 +3982,10 @@ DLLEXPORT DWORD oapiDeflate (const BYTE *inp, DWORD ninp, BYTE *outp, DWORD nout
 
 DLLEXPORT DWORD oapiInflate (const BYTE *inp, DWORD ninp, BYTE *outp, DWORD noutp)
 {
-	DWORD ndata = noutp;
+	uLongf ndata = noutp;
 	if (uncompress (outp, &ndata, inp, ninp) != Z_OK)
 		return 0;
-	return ndata;
+	return (DWORD)ndata;
 }
 
 // ------------------------------------------------------------------------------

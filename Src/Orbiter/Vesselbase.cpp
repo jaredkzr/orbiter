@@ -2,8 +2,12 @@
 // Licensed under the MIT License
 
 #include "Orbiter.h"
+#include <algorithm>
+#include <cmath>
 #include "Vesselbase.h"
+#include "Sea.h"
 #include "Psys.h"
+#include "Planet.h"
 
 using std::max;
 
@@ -157,7 +161,7 @@ void SurfParam::SetLanded (double _lng, double _lat, double _alt, double _dir, c
 
 	if (is_in_atm = (planet && planet->HasAtmosphere() && rad < planet->AtmRadLimit())) {
 		ATMPARAM prm;
-		planet->GetAtmParam (alt, lng, lat, &prm);
+		planet->GetAtmParam (rad - ref->Size(), lng, lat, &prm); // (above the mean radius, as in flight: not above the ground, a floating base's deck)
 		atmT   = prm.T;
 		atmp   = prm.p;
 		atmrho = prm.rho;
@@ -196,7 +200,6 @@ void VesselBase::SetDefaultState ()
 	proxybody = 0;
 	proxyplanet = 0;
 	proxybase = 0;
-	bDynamicGroundContact = true;
 	bSurfaceContact = false;
 	LandingTest.testing = false;
 	proxyT    = -(double)rand()*100.0/(double)RAND_MAX - 1.0;
@@ -204,6 +207,7 @@ void VesselBase::SetDefaultState ()
 
 	windp.pert_t = 0;
 	windp.pert_v.Set(0,0,0);
+	windp.pert_v2.Set(0,0,0);
 }
 
 // =======================================================================
@@ -225,8 +229,19 @@ bool VesselBase::Activate (bool force)
 
 void VesselBase::PostUpdate ()
 {
+	TakePendingLanding ();
+	// (free and calm: comes to rest afloat; resting afloat in a new pose: rests anew)
+	if (floatPending) {
+		floatPending = false;
+		if (fstatus == FLIGHTSTATUS_FREEFLIGHT && !IsComponent()) TakeFloat ();
+	}
+	if (floatRedo) {
+		floatRedo = false;
+		if (fstatus == FLIGHTSTATUS_LANDED && water.afloat && !IsComponent()) TakeFloat ();
+	}
 	// Check periodically for proxy-bodies
-	if (fstatus == FLIGHTSTATUS_FREEFLIGHT && td.SimT1 > proxyT) {
+	// (each step while relativistic: a fast vessel crosses spheres of influence within seconds)
+	if (fstatus == FLIGHTSTATUS_FREEFLIGHT && (td.SimT1 > proxyT || Relativistic())) {
 		UpdateProxies ();
 		proxyT = td.SimT1 + 100.0;  // update every 100 seconds
 	}
@@ -250,6 +265,26 @@ void VesselBase::UpdateSurfParams ()
 
 void VesselBase::CheckLanded ()
 {
+	// (in the water: resting afloat is found by the water's step)
+	if (water.near && water.wet) { LandingTest.testing = false; restT = 0.0; return; }
+	// [impl18] a vessel that counts as landed once in contact and slower than restSpeed for 3 s (a
+	// capsule on a slope creeps on for minutes otherwise, never "landed")
+	if (restSpeed > 0.0 && proxybody && proxyplanet) {
+		if (bSurfaceContact && !ThrustEngaged() && sp.groundspd < restSpeed && s0->omega.length() < 0.05) restT += td.SimDT;
+		else restT = 0.0;
+		if (restT > 3.0) {
+			restT = 0.0;
+			LandingTest.testing = false;
+			Vector prel (tmul(proxybody->s0->R, s0->pos - proxybody->s0->pos));
+			double lng, lat, rad;
+			proxybody->LocalToEquatorial (prel, lng, lat, rad);
+			Matrix lrot (s0->R);
+			lrot.tpremul (proxyplanet->s0->R);
+			InitLanded (proxyplanet, lng, lat, LandedHeading (lng, lat), &lrot, Altitude());
+			if (proxybase) proxybase->ReportTouchdown (this, lng, lat);
+			return;
+		}
+	}
 	if (LandingTest.testing) {
 		if (!bSurfaceContact || ThrustEngaged())
 			LandingTest.testing = false;
@@ -259,9 +294,13 @@ void VesselBase::CheckLanded ()
 			double dt = td.SimT0 - LandingTest.testt;
 			if (dt < 0.1) return;
 			double dst2 = prel.dist2 (LandingTest.surfpos);
-			double dangle = angle (s0->Q, LandingTest.surfrot);
+			Matrix rrel (s0->R); // (orientation in the planet's frame: its rotation is not the vessel's)
+			rrel.tpremul (proxybody->s0->R);
+			Quaternion qrel;
+			qrel.Set (rrel);
+			double dangle = angle (qrel, LandingTest.surfrot);
 			LandingTest.surfpos = prel;
-			LandingTest.surfrot.Set (s0->Q);
+			LandingTest.surfrot.Set (qrel);
 			if (dst2/dt > 1e-4 || dangle/dt > 1e-4) {
 				LandingTest.testt = td.SimT0; // still moving -> reset timer
 			} else if (td.SimT0 - LandingTest.testt > 5.0) {
@@ -270,14 +309,10 @@ void VesselBase::CheckLanded ()
 				proxybody->LocalToEquatorial (prel, lng, lat, rad);
 				dir = LandedHeading (lng, lat);
 
-				if (bDynamicGroundContact) {
-					double alt = Altitude(); //rad - proxybody->Size();
-					Matrix lrot (s0->R);
-					lrot.tpremul (proxyplanet->s0->R);
-					InitLanded (proxyplanet, lng, lat, dir, &lrot, alt);
-				} else {
-					InitLanded (proxyplanet, lng, lat, dir);
-				}
+				double alt = Altitude(); //rad - proxybody->Size();
+				Matrix lrot (s0->R);
+				lrot.tpremul (proxyplanet->s0->R);
+				InitLanded (proxyplanet, lng, lat, dir, &lrot, alt);
 				if (proxybase) {
 					int pd = proxybase->ReportTouchdown (this, lng, lat);
 				}
@@ -288,7 +323,9 @@ void VesselBase::CheckLanded ()
 			LandingTest.testing = true;
 			LandingTest.testt = td.SimT0;
 			LandingTest.surfpos.Set (tmul(proxybody->s0->R, s0->pos - proxybody->s0->pos));
-			LandingTest.surfrot.Set (s0->Q); // should really subtract proxybody rotation here
+			Matrix rrel (s0->R); // (in the planet's frame)
+			rrel.tpremul (proxybody->s0->R);
+			LandingTest.surfrot.Set (rrel);
 		}
 	}
 }
@@ -384,50 +421,137 @@ bool VesselBase::SurfaceProximity () const
 
 // ==============================================================
 
-void VesselBase::SetPropagator (int &plevel, int &nstep) const
+void VesselBase::ResolveContacts (double h)
 {
-	RigidBody::SetPropagator (plevel, nstep);
-	if (bSurfaceContact) {
-		plevel = NumPropLevel()-1;
-		nstep = MaxSubStep(); // should be set according to (vertical?) speed
-		update_with_collision = true;
-	} else {
-		update_with_collision = false;
-	}
-	collision_during_update = false; // reset collision check
+	contact_force.Set (0,0,0);
+	contact_moment.Set (0,0,0);
+	if (!proxybody || IsComponent() || h <= 0.0 || contact_deferred) return;
+
+	contact_pts.clear();
+	CollectGroundContacts (StartState(), StartState(), 0, h, contact_pts);
+	if (contact_pts.empty()) return;
+
+	std::vector<contact::Body> b (1, ContactBody());
+	std::vector<Vector> P, L;
+	contact::Solve (contact_pts, b, h, &P, &L);
+	ContactsResolved (contact_pts, 0, h);
+	if (StackBreaking ()) return; // (its docks failed: the pieces meet the ground on their own)
+	if (!P[0].length() && !L[0].length() && !b[0].vp.length() && !b[0].wp.length()) return; // (no contact within the step)
+	ApplyContactVelocity (b[0], h, true);
+	contact_force = tmul (StartState().R, P[0]/h);
+	contact_moment = tmul (StartState().R, L[0]/h);
 }
 
-// =======================================================================
+// ==============================================================
 
-bool VesselBase::ValidateStateUpdate (StateVectors *s)
+bool VesselBase::SurfaceImpact ()
 {
-	if (collision_during_update) {
-		if (!update_with_collision) {
-			update_with_collision = true;
-			collision_speed_checked = false;
-			bSurfaceContact = true;
-			return false;
-		} else if (!collision_speed_checked) {
-			collision_speed_checked = true;
-			double vsmax = -0.1 * MaxSubStep()/td.SimDT; // allow max 0.1m / substep surface penetration
-			Vector hn (tmul(GRot(), GPos()-proxybody->GPos()).unit());
-			double vs = dotp (sp.groundvel_ship, hn);
-			if (vs < vsmax) {
-				Vector gv(sp.groundvel_ship * (vsmax/vs)); // rescaled surface-relative velocity
-				gv = mul (GRot(), gv);                    // map to global
-				s0->vel += (gv - sp.groundvel_glob);
-				rvel_base += (gv - sp.groundvel_glob);
-				return false;
-			}
-		}
-	}
+	if (!proxybody || IsComponent() || proxybody->Type() != OBJTP_PLANET) return false;
+	const Planet *pl = (const Planet*)proxybody;
+	if (!pl->HasSurface()) return false;
+	const StateVectors &P0 = *pl->s0, &P1 = *pl->s1;
+	if (td.SimDT <= 0.0) return false;
+	// the step's path over the ground (planet frame: the ground turns with it)
+	Vector p0 (tmul (P0.R, StartState().pos - P0.pos)), p1 (tmul (P1.R, s1->pos - P1.pos));
+	Vector dp (p1 - p0);
+	double travel = dp.length();
+	if (travel <= OBSTACLE_REACH) return false; // (the contacts take it)
+	auto elev = [&](const Vector &p) {
+		double lng, lat, rad;
+		pl->LocalToEquatorial (p, lng, lat, rad);
+		return pl->Elevation (lng, lat);
+	};
+	double R = pl->Size();
+	// (the step's end far above the ground (an elevation 100 km and more is
+	// none's): nothing to look up; a vessel placed parsecs away its elevation NaN)
+	if (!(p1.length() < R + 100e3)) return false;
+	double rs = R + elev (p1);
+	if (!std::isfinite (rs) || !(p1.length() < rs) || !(p0.length() >= rs)) return false; // (above the ground at the end, or below it from the start)
+	// where the path meets the terrain's sphere (the end point's elevation)
+	double A = dp.length2(), B = 2.0 * dotp (p0, dp), C = p0.length2() - rs * rs;
+	double disc = std::max (0.0, B*B - 4.0*A*C);
+	double f = std::clamp ((-B - std::sqrt (disc)) / (2.0 * A), 0.0, 1.0);
+	Vector pi (p0 + dp * f);
+	Vector up (pi.unit());
+	// (on the water: its centre at the surface, to float; on the terrain: its size above it)
+	double lngi, lati, radi;
+	pl->LocalToEquatorial (pi, lngi, lati, radi);
+	sea::Sea *sea = pl->GetSea();
+	impactWater = sea && sea->Water (lati, lngi);
+	Vector ps (up * (R + elev (pi) + (impactWater ? 0.0 : size)));
+	Vector g1 (mul (P1.R, ps) + P1.pos);
+	Vector g0 (mul (P0.R, ps) + P0.pos);
+	Vector gvel ((g1 - g0) / td.SimDT); // (the ground point's velocity)
+	Impacted (g1, gvel, travel / td.SimDT);
 	return true;
 }
 
-// =======================================================================
-
-bool VesselBase::AddSurfaceForces (Vector *F, Vector *M,
-	const StateVectors *s, double tfrac, double dt) const
+void VesselBase::Impacted (const Vector &gpos, const Vector &gvel, double speed)
 {
-	return false;
+	// at rest on the ground
+	s1->pos = gpos, s1->vel = gvel;
+	rpos_base = gpos, rpos_add.Set (0, 0, 0);
+	rvel_base = gvel, rvel_add.Set (0, 0, 0);
+	s1->omega.Set (0, 0, 0);
+	acc.Set (0, 0, 0);
+	el_valid = false;
+	landPending = true;
+}
+
+void VesselBase::TakePendingLanding ()
+{
+	if (!landPending) return;
+	landPending = false;
+	if (fstatus != FLIGHTSTATUS_FREEFLIGHT || !proxyplanet || IsComponent()) return;
+	Vector pl (tmul (proxyplanet->s0->R, s0->pos - proxyplanet->s0->pos));
+	double lng, lat, rad;
+	proxyplanet->LocalToEquatorial (pl, lng, lat, rad);
+	InitLanded (proxyplanet, lng, lat, LandedHeading (lng, lat));
+}
+
+// ==============================================================
+
+contact::Body VesselBase::ContactBody () const
+{
+	contact::Body b;
+	b.mass = mass;
+	b.pmi = pmi;
+	b.R = StartState().R;
+	b.v = s1->vel;
+	b.w = mul (s0->R, s1->omega);
+	return b;
+}
+
+// ==============================================================
+
+void VesselBase::ApplyContactVelocity (const contact::Body &b, double h, bool groundFrame)
+{
+	Vector dv (b.v - s1->vel);
+	Vector dw (tmul (StartState().R, b.w) - s1->omega);
+	s1->omega += dw;
+	s1->Q.Rotate ((dw + tmul (StartState().R, b.wp))*h);
+	s1->R.Set (s1->Q);
+	rvel_add += dv;
+	s1->vel = rvel_base + rvel_add;
+
+	if (groundFrame && proxybody) {
+		// new position: moved over the step with the new velocity relative to
+		// the ground point under the vessel's centre (so that a vessel at rest
+		// stays at rest on the turning planet)
+		const StateVectors &P0 = *proxybody->s0, &P1 = *proxybody->s1;
+		Vector pl (tmul (P0.R, StartState().pos - P0.pos)); // planet-local position at the start
+		double wrot = Pi2 / proxybody->RotT();
+		Vector g1 (P1.pos + mul (P1.R, pl));
+		Vector vg1 (P1.vel + mul (P1.R, Vector (-pl.z*wrot, 0, pl.x*wrot)));
+		rpos_add += (g1 - s1->pos) + (s1->vel - vg1 + b.vp)*h;
+	} else {
+		rpos_add += (dv + b.vp)*h;
+	}
+	s1->pos = rpos_base + rpos_add;
+}
+
+
+bool VesselBase::Touching (const void *other) const
+{
+	return other && contact_vessel == other && td.SimT1 - contact_vessel_t < 0.5;
 }

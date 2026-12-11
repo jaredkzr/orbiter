@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "class": "AudioDefTune",
+  "meta": {"description": "Audio.DefSound test vessel (Tests/Audio/DefSound, copied into the build tree)", "focusable": true},
+  "size": 4,
+  "parts": [ {"id": "core", "mesh": "ShuttlePB", "mass": 20000, "inertia": [2.3, 2.3, 0.8]} ],
+  "tanks": [ {"id": "main", "capacity": 10000} ],
+  "thrusters": [
+    {"id": "main", "pos": [0, 0, 0], "dir": [0, -1, 0], "thrust": 200000, "isp": 3000, "tank": "main",
+     "exhausts": [ {"length": 6, "width": 1, "pos": [0, 1, 0]} ]}
+  ],
+  "groups": {"main": ["main"]},
+  "gear": {"sets": [ {"id": "skids", "points": [
+    {"pos": [0, -1.5, 2], "stiffness": 2e6, "damping": 1e5, "mu": 3, "muLng": 3},
+    {"pos": [-1, -1.5, -1.5], "stiffness": 2e6, "damping": 1e5, "mu": 3, "muLng": 3},
+    {"pos": [1, -1.5, -1.5], "stiffness": 2e6, "damping": 1e5, "mu": 3, "muLng": 3} ]} ]},
+  "sound": {"engine_level": 0.1}
+}

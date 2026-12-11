@@ -11,7 +11,9 @@
 
 #define STRICT 1
 #include <windows.h>
+#ifdef _WIN32
 #include <mmsystem.h>
+#endif
 #include "Orbiter.h"
 #include "Body.h"
 #include "Mfd.h"
@@ -23,12 +25,18 @@
 #define MSG_CREATEVESSEL  0x1002
 #define MSG_PAUSE         0x1003
 #define MSG_FOCUSVESSEL   0x1004
+#define MSG_KILLBASE      0x1005 // [basebuilder] (data: the Base edited or deleted)
 
 // =======================================================================
 // forward declarations
 
 class HUD;
 class Vessel;
+class DefaultPanel;
+class Panel2D;
+class Panel;
+class VirtualCockpit;
+class MenuInfoBar;
 
 struct MFDspec {        // panel MFD specs
 	Instrument *instr;  // pointer to MFD instance
@@ -84,12 +92,21 @@ public:
 	// Called after focus has changed to "focus"
 
 	void DelVessel (const Vessel *vessel);
+	/// [basebuilder] A base is edited or deleted (MSG_KILLBASE to the MFDs and HUD)
+	void DelBase (const Base *base);
 	// notification that "vessel" is about to be destroyed
 
 	void SetSketchpadDefault (oapi::Sketchpad *skp);
 	// set HUD defaults for drawing objects (font, text colour, pen)
 
 	bool MFDConsumeKeyBuffered (int id, DWORD key);
+
+	/// Mouse events on the MFD displays of the cockpit (WM_xxx events); true
+	/// if an MFD used the event
+	bool MFDPointer (UINT event, DWORD state, int x, int y);
+	/// An MFD field is being edited: keys go to MFDEditKey
+	bool MFDEditing ();
+	bool MFDEditKey (DWORD key);
 	// Process a buffered key for MFD id
 
 	bool ProcessMouse_System(UINT event, DWORD state, DWORD x, DWORD y, const char *kstate);
@@ -296,6 +313,16 @@ private:
 		MESHHANDLE mesh2d;
 		SURFHANDLE tex;
 	} blinkmesh;
+
+	// MFD display under a screen point: id, position in the display (0..1).
+	// unbounded: the position for display id, also outside of it
+	bool MFDAt (int x, int y, int &id, float &u, float &v, bool unbounded = false);
+	// screen position of a display position (u, v: 0..1); not for all cockpit modes
+	bool MFDToScreen (int id, float u, float v, float &x, float &y);
+	void PublishMFDAnchors (); // (tests) "mfd<id>.<name>"
+	int ptrMfd = -1;           // MFD under the pointer (or capturing it)
+	bool ptrCapture = false;   // a pressed button was used by ptrMfd: it gets all events until released
+	DWORD ptrButtons = 0;      // buttons held
 };
 
 // =======================================================================

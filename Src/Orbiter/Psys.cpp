@@ -3,21 +3,34 @@
 
 // Implementation of class PlanetarySystem
 
+#include "GroundScatter.h"
 #include <fstream>
 #include <stdio.h>
 #include <string.h>
 #include <algorithm>
+#include <cstdlib>
+#include <vector>
+#include <filesystem>
 
 #include "Config.h"
+#include "ShipDefs.h" // [basebuilder]
 #include "Psys.h"
+#include "BlackHole.h"
+#include "Debris.h"
+#include "Camera.h"
+#include "Replay.h"
+#include "Orbiter.h"
 #include "TimeData.h"
 #include "Element.h"
 #include "Vessel.h"
 #include "SuperVessel.h"
+#include "StackBreak.h"
 #include "Log.h"
+#include "Audio/AudioSystem.h"
 
 using namespace std;
 
+extern Orbiter *g_pOrbiter;
 extern TimeData td;
 extern bool g_bForceUpdate;
 extern char DBG_MSG[256];
@@ -62,9 +75,12 @@ void PlanetarySystem::Clear ()
 		delete supervessels[i];
 	}
 	supervessels.clear();
+
+	for (Debris *d : debris) delete d;
+	debris.clear();
 }
 
-void PlanetarySystem::InitState (const char *fname)
+void PlanetarySystem::InitState (const char *fname, const std::set<std::string> *skipClasses, std::vector<std::string> *skipped)
 {
 	char cbuf[256], *pc, *pd;
 	ifstream ifs (fname);
@@ -77,7 +93,23 @@ void PlanetarySystem::InitState (const char *fname)
 			for (pd = pc; *pd != '\0' && *pd != ':'; pd++);
 			if (*pd) *pd++ = '\0';
 			else pd = 0;
+			if (skipClasses && skipClasses->count (shipdefs::ClassRoot (trim_string (pd ? pd : pc)))) { // [basebuilder] (a world's missing design: the block read past)
+				if (skipped) skipped->push_back (pc);
+				while (ifs.getline (cbuf, 256) && _stricmp (trim_string (cbuf), "END"));
+				continue;
+			}
 			AddVessel (new Vessel (this, pc, pd, ifs)); TRACENEW
+		}
+	}
+	// pieces of debris
+	if (FindLine (ifs, "BEGIN_DEBRIS")) {
+		std::string line;
+		while (std::getline (ifs, line)) {
+			line.erase (0, line.find_first_not_of (" \t"));
+			line.erase (line.find_last_not_of (" \t\r") + 1);
+			if (!_stricmp (line.c_str(), "END_DEBRIS")) break;
+			if (_strnicmp (line.c_str(), "PIECE ", 6)) continue;
+			if (Debris *d = Debris::Read (ifs, line.substr (6))) AddDebris (d);
 		}
 	}
 }
@@ -91,10 +123,17 @@ void PlanetarySystem::PostCreation ()
 
 void PlanetarySystem::Write (ostream &os)
 {
+	extern Vessel *g_focusobj;
 	os << "BEGIN_SHIPS" << endl;
 	for (size_t i = 0; i < vessels.size(); ++i)
-		vessels[i]->Write (os);
+		if (!vessels[i]->Destroyed() || vessels[i] == g_focusobj) // (destroyed: a ghost, kept only as the focus vessel)
+			vessels[i]->Write (os);
 	os << "END_SHIPS" << endl;
+	if (!debris.empty()) {
+		os << "\nBEGIN_DEBRIS" << endl;
+		for (const Debris *d : debris) d->Write (os);
+		os << "END_DEBRIS" << endl;
+	}
 }
 
 Body *PlanetarySystem::GetObj (const char *name, bool ignorecase)
@@ -130,6 +169,50 @@ bool PlanetarySystem::isObject (const Body *obj) const
 	for (DWORD i = 0; i < bodies.size(); i++)
 		if (bodies[i] == obj) return true;
 	return false;
+}
+
+bool PlanetarySystem::isDebris (const Body *b) const
+{
+	return std::find (debris.begin(), debris.end(), b) != debris.end();
+}
+
+namespace { const double WATER_PREP_ALT = 2000.0; } // [m]
+
+void PlanetarySystem::AddDebris (Debris *d, VesselBase *from)
+{
+	// (too many: the oldest at rest go, then the oldest)
+	const size_t MAXDEBRIS = 512;
+	while (debris.size() >= MAXDEBRIS) {
+		auto it = std::find_if (debris.begin(), debris.end(), [](const Debris *x) { return x->AtRest(); });
+		DelDebris (it != debris.end() ? *it : debris.front());
+	}
+	// (released from its vessel, and from the pieces broken off it in the
+	// same step: they overlap where they were joined, and pass through each
+	// other until apart)
+	for (Debris *e : debris)
+		if (e->CreatedT() == d->CreatedT() && e->Source() == d->Source()) collider.Released (e, d, true);
+	debris.push_back (d);
+	if (from) collider.Released (from, d, true);
+	// (breaking off low over a sea: its water model made meanwhile, with the
+	// other pieces' - each was made in turn as it first reached the water,
+	// 1.4 s of a crash's step)
+	if (from && from->ProxyPlanet() && from->ProxyPlanet()->GetSea() && from->Altitude() < WATER_PREP_ALT)
+		d->StartWaterModel ();
+}
+
+void PlanetarySystem::DelDebris (Debris *d)
+{
+	auto it = std::find (debris.begin(), debris.end(), d);
+	if (it == debris.end()) return;
+	debris.erase (it);
+	extern Camera *g_camera;
+	extern Vessel *g_focusobj;
+	extern Orbiter *g_pOrbiter;
+	collider.Forget (d);
+	if (Replay *rp = g_pOrbiter->GetReplay()) rp->Forget (d);
+	if (g_pOrbiter->Audio ()) g_pOrbiter->Audio ()->Forget (d); // (its sounds: a fire)
+	if (g_camera && g_camera->Target() == d) g_pOrbiter->SetView (g_focusobj, 1);
+	delete d;
 }
 
 bool PlanetarySystem::isVessel (const Vessel *v) const
@@ -184,6 +267,14 @@ bool PlanetarySystem::Read (char *fname, const Config* config, OutputLoadStatusC
 		OutputLoadStatus (cbuf, outputLoadStatus, callbackContext);
 		AddStar (new Star (cbuf)); TRACENEW
 	}
+	// black holes: root bodies like the stars (planets go about the first
+	// root body)
+	for (i = 0;; i++) {
+		sprintf (label, "BlackHole%d", i+1);
+		if (!GetItemString (ifs, label, cbuf)) break;
+		OutputLoadStatus (cbuf, outputLoadStatus, callbackContext);
+		AddStar (new BlackHole (cbuf)); TRACENEW
+	}
 
 	// read planets
 	for (i = 0;; i++) {
@@ -193,6 +284,58 @@ bool PlanetarySystem::Read (char *fname, const Config* config, OutputLoadStatusC
 		Planet *planet = new Planet (cbuf); TRACENEW
 		AddPlanet (planet, stars[0]);
 		ScanMoons (ifs, planet, planet->Name());
+	}
+
+	// the Solar System's neighbours (Config/Systems/<name>.cfg, each a system
+	// of stars and black holes of the sky's catalogue, StarN / BlackHoleN =
+	// their files relative to Config): in the same world (ORBITER_NO_NEIGHBOURS=1:
+	// left out)
+	if (!_stricmp (m_Name.c_str(), "Sol") && !(getenv ("ORBITER_NO_NEIGHBOURS") && atoi (getenv ("ORBITER_NO_NEIGHBOURS")))) {
+		std::error_code ec;
+		std::filesystem::path dir = std::filesystem::path (config->ConfigPath ("Systems/x")).parent_path ();
+		std::vector<std::filesystem::path> files;
+		for (const auto &e : std::filesystem::directory_iterator (dir, ec))
+			if (e.is_regular_file () && e.path ().extension () == ".cfg") files.push_back (e.path ());
+		std::sort (files.begin (), files.end ());
+		for (const auto &f : files) {
+			std::ifstream sfs (f);
+			std::string sysname = f.stem ().string ();
+			if (GetItemString (sfs, "Name", cbuf)) sysname = trim_string (cbuf);
+			int n = 0;
+			const CelestialBody *primary = nullptr; // (the system's root: its first)
+			for (const char *kind : { "BlackHole", "Star" }) // (black holes first: the stars about them name them)
+				for (i = 0;; i++) {
+					sprintf (label, "%s%d", kind, i+1);
+					if (!GetItemString (sfs, label, cbuf)) break;
+					OutputLoadStatus (cbuf, outputLoadStatus, callbackContext);
+					Star *st = !strcmp (kind, "Star") ? new Star (cbuf) : new BlackHole (cbuf);
+					AddStar (st);
+					st->SetSystemName (sysname);
+					st->LinkPrimary (this);
+					if (primary) st->SetSystemPrimary (primary);
+					else primary = st;
+					n++;
+				}
+			// its planets (PlanetN), each about the star its file names
+			// (Primary), else the system's first
+			for (i = 0; primary; i++) {
+				sprintf (label, "Planet%d", i+1);
+				if (!GetItemString (sfs, label, cbuf)) break;
+				OutputLoadStatus (cbuf, outputLoadStatus, callbackContext);
+				CelestialBody *host = const_cast<CelestialBody*> (primary);
+				char hname[256];
+				std::ifstream pfs (config->ConfigPath (cbuf));
+				if (GetItemString (pfs, "Primary", hname)) {
+					if (CelestialBody *h = GetGravObj (trim_string (hname), true)) host = h;
+					else LOGOUT_WARN ("Planet %s: its primary %s was not found; it goes about %s", cbuf, hname, primary->Name());
+				}
+				Planet *planet = new Planet (cbuf); TRACENEW
+				AddPlanet (planet, host);
+				ScanMoons (sfs, planet, planet->Name());
+				n++;
+			}
+			LOGOUT ("Neighbouring system %s: %d bodies", sysname.c_str(), n);
+		}
 	}
 
 	for (j = 0; j < stars.size(); j++) stars[j]->RelTrueAndBaryState();
@@ -338,6 +481,7 @@ bool PlanetarySystem::DelBody (Body *_body)
 	if (i == bodies.size())
 		return false; // bodies not found in list
 
+	if (g_pOrbiter && g_pOrbiter->Audio ()) g_pOrbiter->Audio ()->Forget (_body); // (its sounds)
 	//if (bodies[i]->s0) bodies[i]->s0 = NULL; // s0 is used in vessels destructor due to undocking of
 	//if (bodies[i]->s1) bodies[i]->s1 = NULL; // vessels before deletion.
 	
@@ -385,20 +529,34 @@ void PlanetarySystem::AddGrav (CelestialBody *newBody)
 	//While the sorting was technically more efficient this way (since most of the list was already sorted anyways),
 	//it doesn't really matter much since this function is not called very often.
 	//And this is just so much more readable.
+	// (the system's first star, the Sun, stays first whatever the masses of
+	// the neighbouring systems' stars and black holes: modules and plugins
+	// take gravity body 0 for the central star)
 	celestials.emplace_back(newBody);
-	std::sort(celestials.begin(), celestials.end(), [](CelestialBody* a, CelestialBody* b) { return a->Mass() > b->Mass(); });
+	const CelestialBody *central = stars.empty() ? nullptr : stars[0];
+	std::stable_sort(celestials.begin(), celestials.end(), [central](CelestialBody* a, CelestialBody* b) {
+		if ((a == central) != (b == central)) return a == central;
+		return a->Mass() > b->Mass();
+	});
 }
 
 size_t PlanetarySystem::AddVessel (Vessel *_vessel)
 {
 	vessels.emplace_back(_vessel);
 	AddBody (_vessel); // register in general list
+	// (a vessel placed on the ground: no rocks or trees under it)
+	if (_vessel->GetStatus() == FLIGHTSTATUS_LANDED && _vessel->ProxyPlanet()) {
+		Planet *pl = _vessel->ProxyPlanet();
+		pl->ClearScatter (tmul (pl->GRot(), _vessel->GPos() - pl->GPos()), _vessel->Size() * 1.5 + 10.0);
+	}
 	g_bForceUpdate = true;
 	return vessels.size();
 }
 
 bool PlanetarySystem::DelVessel (Vessel *_vessel)
 {
+	collider.Forget (_vessel);
+	StackBreak::Forget (_vessel);
 	size_t i;
 	for (i = 0; i < vessels.size(); i++) {
 		if (vessels[i] == _vessel)
@@ -423,6 +581,7 @@ void PlanetarySystem::AddSuperVessel (SuperVessel *sv)
 
 bool PlanetarySystem::DelSuperVessel (SuperVessel *sv)
 {
+	collider.Forget (sv);
 	size_t i;
 	for (i = 0; i < supervessels.size(); i++) {
 		if (supervessels[i] == sv)
@@ -805,31 +964,76 @@ double PlanetarySystem::GetGravityContribution (const Body *body, const Vector &
 
 Vector PlanetarySystem::GetMomentumFlux (const Vector &gpos) const
 {
-	const double L = 3.846e26;      // sun luminosity [W] - SHOULD BE CONFIGURABLE!
-	const double F = L/(4.0*PI*C0); // radiation force at unit distance
-	double r2 = gpos.length2();
-	double p  = F/r2;               // radiation pressure at distance r
-	return gpos * (p/sqrt(r2));
+	// the stars' light (each at its luminosity; the Sun's, if none given:
+	// 3.846e26 W), from where they are (the global frame's origin may be
+	// elsewhere)
+	Vector flux;
+	for (const Star *s : stars) {
+		if (s->Type () != OBJTP_STAR) continue; // (black holes)
+		double L = s->Luminosity () > 0.0 ? s->Luminosity () * 3.828e26 : 3.846e26;
+		Vector r (gpos - s->GPos ());
+		double r2 = std::max (r.length2 (), 1.0);
+		flux += r * (L / (4.0 * PI * C0) / r2 / std::sqrt (r2));
+	}
+	return flux;
+}
+
+Star *PlanetarySystem::BrightestStar (const Vector &gpos) const
+{
+	Star *best = nullptr;
+	double bmax = 0.0;
+	for (Star *s : stars) {
+		if (s->Type () != OBJTP_STAR) continue;
+		double L = s->Luminosity () > 0.0 ? s->Luminosity () : 1.0;
+		double b = L / std::max ((s->GPos () - gpos).length2 (), 1.0);
+		if (b > bmax) bmax = b, best = s;
+	}
+	return best;
 }
 
 void PlanetarySystem::Update (bool force)
 {
 	DWORD i;
 	for (i = 0; i < bodies      .size(); i++) bodies      [i]->BeginStateUpdate ();
+	for (Debris *d : debris) d->BeginStateUpdate ();
 	for (i = 0; i < stars       .size(); i++) stars       [i]->RelTrueAndBaryState();
 	for (i = 0; i < stars       .size(); i++) stars       [i]->AbsTrueState();
 	for (i = 0; i < celestials  .size(); i++) celestials  [i]->Update (force);
 	for (i = 0; i < vessels     .size(); i++) vessels     [i]->UpdateBodyForces ();
+	for (Debris *d : debris) d->UpdateBodyForces ();
+
+	// vessels (and debris) that may touch each other in this step
+	std::vector<VesselBase*> all (supervessels.begin(), supervessels.end());
+	all.insert (all.end(), vessels.begin(), vessels.end());
+	all.insert (all.end(), debris.begin(), debris.end());
+	collider.Begin (all, td.SimDT);
+
 	for (i = 0; i < supervessels.size(); i++) supervessels[i]->Update (force);
 	for (i = 0; i < vessels     .size(); i++) vessels     [i]->Update (force);
+	for (Debris *d : debris) d->Update (force);
+	collider.Resolve (td.SimDT);
 }
 
 void PlanetarySystem::FinaliseUpdate ()
 {
 	DWORD i;
 	for (i = 0; i < bodies.size(); i++) bodies[i]->EndStateUpdate ();
+	for (Debris *d : debris) d->EndStateUpdate ();
 	for (i = 0; i < supervessels.size(); i++) supervessels[i]->PostUpdate ();
+	StackBreak::Execute (); // (docked stacks torn apart in the step, payloads let go)
 	for (i = 0; i < vessels.size(); i++) vessels[i]->PostUpdate ();
+	for (Debris *d : debris) d->PostUpdate ();
+	for (size_t j = debris.size(); j-- > 0; )
+		if (debris[j]->Diverged ()) DelDebris (debris[j]);
+}
+
+void PlanetarySystem::ShiftOrigin (const Vector &delta)
+{
+	origin += delta;
+	originT = td.SimT0;
+	for (Body *b : bodies) b->ShiftOrigin (delta);
+	for (SuperVessel *sv : supervessels) sv->ShiftOrigin (delta);
+	for (Debris *d : debris) d->ShiftOrigin (delta);
 }
 
 void PlanetarySystem::Timejump (const TimeJumpData& jump)
@@ -840,9 +1044,27 @@ void PlanetarySystem::Timejump (const TimeJumpData& jump)
 	for (i = 0; i < stars.size(); i++) stars[i]->AbsTrueState();
 	for (i = 0; i < celestials.size(); i++) celestials[i]->Update (true);
 	for (i = 0; i < bodies.size(); i++) bodies[i]->EndStateUpdate ();
+	// (debris in flight is left behind: removed; at rest it stays on the ground)
+	for (size_t j = debris.size(); j-- > 0; )
+		if (!debris[j]->AtRest()) DelDebris (debris[j]);
 
 	for (i = 0; i < vessels.size(); i++)
 		vessels[i]->Timejump(jump.dt, jump.mode);
+	// (the jumped state in both buffers: a jump from a post-step callback
+	// comes before the step's EndStateUpdate, which would make the state
+	// before the step current again)
+	for (i = 0; i < bodies.size(); i++) bodies[i]->SyncStateBuffers ();
+	for (Debris *d : debris) d->SyncStateBuffers ();
+}
+
+void PlanetarySystem::UpdateCelestials ()
+{
+	size_t i;
+	for (i = 0; i < celestials.size(); i++) celestials[i]->BeginStateUpdate ();
+	for (i = 0; i < stars.size(); i++) stars[i]->RelTrueAndBaryState();
+	for (i = 0; i < stars.size(); i++) stars[i]->AbsTrueState();
+	for (i = 0; i < celestials.size(); i++) celestials[i]->Update (true);
+	for (i = 0; i < celestials.size(); i++) celestials[i]->EndStateUpdate ();
 }
 
 void PlanetarySystem::InitDeviceObjects ()

@@ -1,0 +1,71 @@
+{
+ "kit": "Stock",
+ "title": "Stock parts",
+ "author": "Orbiter",
+ "version": 1,
+ "families": {
+  "kerosene": {
+   "title": "Kerosene",
+   "ispSl": 300,
+   "ispVac": 340,
+   "throttle": [
+    0.4,
+    1.0
+   ],
+   "plume": "kerolox",
+   "twr": 110,
+   "propellant": "kerosene"
+  },
+  "hydrogen": {
+   "title": "Hydrogen",
+   "ispSl": 380,
+   "ispVac": 450,
+   "throttle": [
+    0.3,
+    1.0
+   ],
+   "plume": "hydrolox",
+   "twr": 60,
+   "propellant": "hydrogen"
+  },
+  "solid": {
+   "title": "Solid",
+   "ispSl": 240,
+   "ispVac": 270,
+   "throttle": [
+    1.0,
+    1.0
+   ],
+   "plume": "solid",
+   "twr": null,
+   "propellant": "solid"
+  },
+  "fusion": {
+   "title": "Fusion (fictional)",
+   "fictional": true,
+   "ispSl": 4000,
+   "ispVac": 4000,
+   "throttle": [
+    0.0,
+    1.0
+   ],
+   "plume": "plasma",
+   "twr": 25,
+   "propellant": "fusion"
+  }
+ },
+ "propellants": {
+  "kerosene": 1030.0,
+  "hydrogen": 360.0,
+  "fusion": 75.0,
+  "attitude": 1000.0,
+  "solid": 1750.0
+ },
+ "attitude": {
+  "title": "Attitude jets",
+  "isp": 220,
+  "thrust": 400.0,
+  "plume": "rcs",
+  "propellant": "attitude"
+ }
+}

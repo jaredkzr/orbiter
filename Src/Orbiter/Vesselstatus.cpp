@@ -8,7 +8,9 @@
 
 #include "Orbiter.h"
 #include "Vessel.h"
-#include "Supervessel.h"
+#include "RelTravel.h"
+#include <sstream>
+#include "SuperVessel.h"
 #include "Config.h"
 #include "Pane.h"
 #include "Element.h"
@@ -370,6 +372,53 @@ bool Vessel::ParseScenarioLineDirect (char *line)
 	} else if (!_strnicmp (line, "AFCMODE", 7)) {
 		sscanf (line+7, "%d", &ctrlsurfmode);
 		return true;
+	} else if (!_strnicmp (line, "MNODE", 5)) { // manoeuvre node: mjd dv_prograde dv_normal dv_radial [AUTO]
+		maneuver::Node n;
+		char flag[16] = "";
+		if (sscanf (line+5, "%lf%lf%lf%lf%15s", &n.mjd, &n.dv.x, &n.dv.y, &n.dv.z, flag) >= 4) {
+			n.autoburn = !_stricmp (flag, "AUTO");
+			AddManeuverNode (n);
+		}
+		return true;
+	} else if (!_strnicmp (line, "PART_LOST", 9)) { // [parts] a part lost, by its id (a definition's given parts)
+		std::istringstream ss (line+9);
+		std::string id;
+		if (ss >> id) saved_lost_names.push_back (id);
+		return true;
+	} else if (!_strnicmp (line, "DAMAGE", 6)) { // parts lost: number of parts, then the indices of those lost
+		std::istringstream ss (line+6);
+		ss >> saved_nparts;
+		int j;
+		while (ss >> j) saved_lost.push_back (j);
+		return true;
+	} else if (!_strnicmp (line, "RELDRIVE", 8)) { // ideal drive: proper acceleration [m/s^2] [ON]
+		double a = 0.0;
+		char flag[16] = "";
+		if (sscanf (line+8, "%lf%15s", &a, flag) >= 1)
+			SetRelDrive (a, !_stricmp (flag, "ON"));
+		return true;
+	} else if (!_strnicmp (line, "RELTRIP", 7)) { // trip autopilot: target arrival altitude accel fastest triptime phase arrive_mjd
+		char name[256];
+		int arr = 0, fastest = 1, ph = 0;
+		double alt = 0.0, acc = 0.0, ttrip = 0.0, mjdArr = 0.0;
+		if (sscanf (line+7, "%255s%d%lf%lf%d%lf%d%lf", name, &arr, &alt, &acc, &fastest, &ttrip, &ph, &mjdArr) >= 6) {
+			reltravel::Controller *c = RelTrip ();
+			c->settings.targetName = name, c->settings.target = nullptr;
+			c->settings.arrival = arr, c->settings.altitude = alt, c->settings.accel = acc;
+			c->settings.fastest = fastest != 0, c->settings.tripTime = ttrip;
+			if (mjdArr > 0.0) c->SetArriveT ((mjdArr - td.MJD_ref) * 86400.0);
+			// (an engaged trip continues, re-aligned first)
+			if (ph > reltravel::PH_IDLE && ph < reltravel::PH_ARRIVED) c->SetPhase (reltravel::PH_ALIGN);
+			else if (ph == reltravel::PH_HOLD) c->SetPhase (reltravel::PH_HOLD); // (held where it is)
+		}
+		return true;
+	} else if (!_strnicmp (line, "CLOCK", 5)) { // the clock carried along less the simulation time [s]
+		double ofs = 0.0;
+		if (sscanf (line+5, "%lf", &ofs) == 1) SetClockOffset (ofs);
+		return true;
+	} else if (!_strnicmp (line, "DESTROYED", 9)) {
+		saved_destroyed = true;
+		return true;
 	} else if (!_strnicmp (line, "ATTACHED", 8)) {
 		char cbuf[256];
 		sscanf (line+8, "%d:%d,%s", &attach_status.ci, &attach_status.pi, cbuf);
@@ -497,9 +546,6 @@ void Vessel::SetState (const VESSELSTATUS &status)
 	default:
 		break;
 	}
-	m_hullCachePValid = false;
-	if (g_psys && g_psys->isVessel(this))
-		RefreshCollisionOverlapState();
 }
 
 // ==============================================================
@@ -580,9 +626,30 @@ void Vessel::SetState2 (const void *status)
 			lstatus = 1;
 			proxybase = landtgt;
 		}
-		if (vs->arot.x <= 4.0) { // extended information available
-			Matrix lrot;
+		bool ext = vs->arot.x <= 4.0; // extended information available
+		Matrix lrot;
+		if (ext) {
 			lrot.Set (MakeVector(vs->arot));
+			// (the orientation is in the planet's frame, valid at the site it
+			// was read at: a vessel moved elsewhere with it, as from a status
+			// read and written back with a new position, would be set down
+			// tilted by the angle between the sites; then, if its y axis is
+			// tilted, it is set down anew. Moved: the status's position, which
+			// a status read from a vessel has (scenario files have none), is
+			// not at the new site. A vessel not moved keeps its orientation,
+			// such as the Shuttle standing on its tail on the launch pad.)
+			Vector rp (vs->rpos.x, vs->rpos.y, vs->rpos.z);
+			double slng = sin(vs->surf_lng), clng = cos(vs->surf_lng), slat = sin(vs->surf_lat), clat = cos(vs->surf_lat);
+			Vector up (clat*clng, slat, clat*slng);   // the site's vertical (planet frame)
+			bool moved = false;
+			if (rp.length2() > 0.0) {
+				Vector rl (tmul (cbody->GRot(), rp)); // (planet frame)
+				moved = dotp (rl.unit(), up) < cos (1e-3);
+			}
+			Vector vup (lrot.m12, lrot.m22, lrot.m32); // the vessel's y axis (planet frame)
+			if (moved && dotp (up, vup) < cos (20.0*RAD)) ext = false;
+		}
+		if (ext) {
 			double alt = vs->vrot.x;
 			InitLanded ((Planet*)cbody, vs->surf_lng, vs->surf_lat, vs->surf_hdg, &lrot, alt);
 		} else {
@@ -593,9 +660,6 @@ void Vessel::SetState2 (const void *status)
 		break;
 	}
 	if (xpdr && vs->xpdr) xpdr->SetStep (vs->xpdr);
-	m_hullCachePValid = false;
-	if (g_psys && g_psys->isVessel(this))
-		RefreshCollisionOverlapState();
 }
 
 // ==============================================================

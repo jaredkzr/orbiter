@@ -36,7 +36,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <time.h>
-#include "OrbiterSDK.h"
+#include "Orbitersdk.h"
 #include <imgui.h>
 
 using std::min;
@@ -686,6 +686,10 @@ double DeltaGlider::GetMaxHoverThrust () const
 
 void DeltaGlider::TestDamage ()
 {
+	// (the core's structural damage model breaks the airframe instead: parts
+	// break off when overloaded)
+	if (GetPartCount() > 1) return;
+
 	bool newdamage = false;
 	double dt = oapiGetSimStep();
 
@@ -1711,6 +1715,9 @@ int DeltaGlider::clbkGeneric (int msgid, int prm, void *context)
 		return Lua_InitInterpreter (context);
 	case VMSG_LUAINSTANCE:
 		return Lua_InitInstance (context);
+	case VMSG_PARTLOST: // (a part broke off: the core has applied the loss)
+		ssys_failure->MWSActivate();
+		return 1;
 	}
 	return 0;
 }
@@ -1769,6 +1776,7 @@ DLLCLBK void ovcExit (VESSEL *vessel)
 }
 
 
+#ifdef _WIN32 // scenario editor pages (Win32 dialogs)
 // ==============================================================
 // Scenario editor interface
 // ==============================================================
@@ -1965,6 +1973,7 @@ DLLCLBK void secInit (HWND hEditor, OBJHANDLE hVessel)
 		SendMessage (hEditor, WM_SCNEDITOR, SE_ADDPAGEBUTTON, (LPARAM)&eps3);
 	}
 }
+#endif // _WIN32
 
 // ==============================================================
 // Message callback function for damage dialog box

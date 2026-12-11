@@ -1,0 +1,79 @@
+# [r19] Design 19, 6.3 (task 5.2): surface attach for shaped parts. A new ship from parts on the pad:
+# - the DG body (the Airframe fuselage tile's first size, dg_body) placed as the root;
+# - the DG wing (the Airframe wing tile's first size, dg_delta) dragged onto the body's side with Mirror: a pair
+#   (two more parts, one symmetry of two) on the surface, its root extended into the body (its inset more than
+#   the default 0.15 m: kit::RootExtension);
+# - a nacelle in hand over the body's side goes on the surface there (it has no mount node: before, only stack
+#   nodes), Mirror by itself off the centre plane: a pair.
+timeout 60
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Surface19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+
+waitfor @build.tab.parts
+wait 60
+
+# the DG body: the root
+click @build.cat.Airframe
+wait 10
+click @build.tile.Shapes/fuselage
+wait 10
+click @build.drop
+wait 90
+lua check ("the DG body placed", creator.part_count () == 1, string.format ("%d parts", creator.part_count ()))
+
+# seen from the side (the body stands on its tail: its side faces the view)
+click @viewcube.side
+wait 60
+
+# the wing (found by the bin's search: below the fold): Mirror chosen (held, Mirror, put back), then dragged
+# from the bin onto the body's side
+click @build.search
+wait 3
+text wing
+wait 10
+click @build.tile.Shapes/wing
+wait 10
+click @build.sym.Mirror
+wait 5
+key Escape
+wait 10
+drag @build.tile.Shapes/wing @build.part.fuselage 40
+wait 90
+lua check ("the wing pair placed", creator.part_count () == 3, string.format ("%d parts", creator.part_count ()))
+lua check ("one symmetry of two", creator.sym_group_size ("wing") == 2, tostring (creator.sym_group_size ("wing")))
+lua check ("its root extended into the body", (creator.part_param ("wing", "/inset") or 0) > 0.15, tostring (creator.part_param ("wing", "/inset")))
+
+# the nacelle in hand over the body's side, low (below the wing): on the surface; a click places a pair
+click @build.search
+wait 3
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text nacelle
+wait 10
+click @build.tile.Shapes/nacelle
+wait 10
+click @build.sym.Single
+wait 5
+move @build.part.fuselage.low+40,0
+wait 30
+lua check ("a nacelle goes on the surface", creator.cand_mode () == "surface", creator.cand_mode () .. ": " .. creator.cand_text ())
+click @build.sym.Mirror
+wait 5
+click @build.part.fuselage.low+40,0
+wait 90
+lua check ("the nacelle pair placed", creator.part_count () == 5, string.format ("%d parts", creator.part_count ()))
+lua check ("the nacelles one symmetry of two", creator.sym_group_size ("nacelle") == 2, tostring (creator.sym_group_size ("nacelle")))
+exit

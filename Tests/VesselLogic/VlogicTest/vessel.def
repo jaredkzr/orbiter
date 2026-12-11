@@ -1,0 +1,40 @@
+// The test vessel of Scenario.VesselLogicTest (Tests/VesselLogic; copied to
+// the build tree's TestVessels/ by Tests/CMakeLists.txt): a ShuttlePB with a
+// logic script that uses every hook, declared state, channels, a Lua
+// airfoil, a Lua action and a module beside it.
+{
+  "format": 1,
+  "class": "VlogicTest",
+  "meta": { "title": "Logic test vessel", "description": "Tests only (Scenario.VesselLogicTest)" },
+  "size": 3.5,
+  "parts": [ { "id": "core", "mesh": "ShuttlePB", "mass": 500, "inertia": [2.28, 2.31, 0.79] } ],
+  "tanks": [ { "id": "main", "capacity": 750 } ],
+  "thrusters": [
+    { "id": "main", "pos": [0, 0, -4.35], "dir": [0, 0, 1], "thrust": 20000, "isp": 50000, "tank": "main" },
+    { "id": "hover", "pos": [0, -1.5, 0], "dir": [0, 1, 0], "thrust": 15000, "isp": 50000, "tank": "main" } ],
+  "groups": { "main": ["main"], "hover": ["hover"], "user": { "boost": ["main", "hover"] } },
+  "aero": {
+    "airfoils": [ { "id": "wing", "orientation": "vertical", "ref": [0, 0, -0.1], "chord": 2, "area": 2, "aspect": 2.5,
+                    "model": { "type": "lua", "fn": "wing_coeff" } } ] },
+  "docks": [ { "id": "top", "pos": [0, 1.3, -1], "dir": [0, 1, 0], "rot": [0, 0, -1] } ],
+  "lights": [
+    { "id": "nav", "type": "beacon", "pos": [0, 1, 0], "colour": [1, 0, 0], "size": 0.3, "on": false },
+    { "id": "lamp", "type": "spot", "pos": [0, -1, 2], "dir": [0, -0.3, 1], "range": 100, "umbra": 20, "penumbra": 40, "on": false } ],
+  "animations": [ { "id": "door", "components": [
+    { "part": "core", "groups": [2], "type": "rotate", "ref": [0, 0, 0], "axis": [1, 0, 0], "angle": 10 } ] } ],
+  "states": [
+    { "id": "pre", "type": "int" },
+    { "id": "post", "type": "int" },
+    { "id": "ratio", "type": "number", "initial": 0.5 },
+    { "id": "armed", "type": "bool", "initial": false },
+    { "id": "keys", "type": "int" },
+    { "id": "pings", "type": "int" },
+    { "id": "navseen", "type": "int" },
+    { "id": "hud", "type": "int" },
+    { "id": "scratch", "type": "number", "initial": 7, "saved": false } ],
+  "actions": [ { "id": "ping", "label": "Ping the logic", "key": "P", "do": { "lua": "on_ping" } } ],
+  "logic": {
+    "script": "logic.lua",
+    "hooks": ["setclasscaps", "postcreation", "prestep", "poststep", "navprocess", "drawhud",
+              "consumebufferedkey", "savestate", "loadstate", "destroy"] }
+}

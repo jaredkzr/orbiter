@@ -1,0 +1,26 @@
+# [refimg19] 4.4 fix round 1: a staged ship's reference images are copied on Save too. The two-stage test ship
+# (Tests/Creator/RefStages19: the ship and its first stage, class RefStages19/S1, a copy of CreatorStages), the
+# first stage's definition in hand (its Edit): it and the ship each given a Side drawing by its absolute path (a
+# test hook); Save copies each into its own folder (ref/side.png), the paths their own, in both saved files.
+timeout 60
+waitfor @hangar.save
+wait 60
+lua function slurp (p) local f = io.open (p, "rb"); if not f then return nil end local t = f:read ("*a"); f:close (); return t end
+lua function ship () return vessel.get_focusinterface () end
+waitfor @hangar.stage.1
+click @hangar.stage.edit.1
+wait 30
+waitfor @hangar.add
+lua check ("editing stage 1", ship ():get_classname () == "RefStages19/S1", ship ():get_classname ())
+lua check ("the first stage given a drawing", creator.test_hook ("refimg"), "no hook")
+lua check ("the ship given a drawing", creator.test_hook ("refimg:RefStages19"), "no hook")
+lua check ("its path the absolute one", creator.ref_file ("side"):find ("ref_dg_side.png", 1, true) ~= nil, creator.ref_file ("side"))
+wait 30
+click @hangar.save
+wait 30
+lua check ("saved", creator.status ():find ("Saved", 1, true) == 1, creator.status ())
+lua check ("the first stage's copy", creator.ship_file ("ref/side.png"), "no S1/ref/side.png")
+lua check ("its path its own", creator.ref_file ("side") == "ref/side.png", creator.ref_file ("side"))
+lua check ("the ship's copy", slurp ("TestVessels/RefStages19/ref/side.png") ~= nil, "no RefStages19/ref/side.png")
+lua for _, f in ipairs ({ "TestVessels/RefStages19/S1/vessel.def", "TestVessels/RefStages19/vessel.def" }) do local d = slurp (f); check (f .. " names its copy", d ~= nil and d:find ('"ref/side.png"', 1, true) ~= nil and d:find ("ref_dg_side.png", 1, true) == nil, "not its copy") end
+exit

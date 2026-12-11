@@ -1,0 +1,65 @@
+{
+  "type": "decoupler_side",
+  "title": "Side decoupler",
+  "category": "Structure",
+  "class": "small",
+  "surface": "attach",
+  "makes": {
+    "joint": { "separable": true, "push": 2 },
+    "step": "separate"
+  },
+  "version": 1,
+  "refs": [
+    { "title": "A main separation bolt fitting between tank and vehicle: machined fitting, primer structure", "url": "https://images.nasa.gov/details/KSC-2010-4648" },
+    { "title": "A technician at a separation bolt fitting", "url": "https://images.nasa.gov/details/KSC-2010-4647" },
+    { "title": "Technicians at a strap-on motor attach point on the stage", "url": "https://images.nasa.gov/details/VAFB-20160719-PH_JND01_0066" },
+    { "title": "Strap-on solid rocket motors mated to a first stage", "url": "https://images.nasa.gov/details/KSC-2014-2146" },
+    { "title": "Solid rocket boosters mated to a first stage: attach struts", "url": "https://images.nasa.gov/details/KSC-20191107-PH-FWM01_0223" }
+  ],
+  "sizes": [
+    {
+      "id": "m",
+      "title": "Standard",
+      "length": 0.9,
+      "nodes": [
+        {
+          "id": "mount",
+          "kind": "mount",
+          "pos": [0, 0, 0],
+          "dir": [0, -1, 0],
+          "up": [0, 0, 1],
+          "size": 0.3
+        },
+        {
+          "id": "side",
+          "kind": "side",
+          "pos": [0, 0.226, 0],
+          "dir": [0, 1, 0],
+          "up": [0, 0, 1],
+          "size": 0.3
+        }
+      ],
+      "hulls": [
+        [[-0.185, -0.03, -0.465], [-0.185, 0.02, -0.465], [-0.185, -0.03, 0.465], [-0.185, 0.02, 0.465], [0.185, -0.03, -0.465], [0.185, 0.02, -0.465], [0.185, -0.03, 0.465], [0.185, 0.02, 0.465]],
+        [[-0.17, 0.02, -0.4], [-0.17, 0.214, -0.4], [-0.17, 0.02, 0.4], [-0.17, 0.214, 0.4], [0.17, 0.02, -0.4], [0.17, 0.214, -0.4], [0.17, 0.02, 0.4], [0.17, 0.214, 0.4]]
+      ],
+      "tris": 1686,
+      "groups": ["bolts", "cable", "cutter", "foot", "frames", "frames", "head", "housing", "housing_cover", "pads", "release", "decals"],
+      "mass": 28,
+      "massRule": "foot, frames and housing 20 kg, release head and bolt 8 kg",
+      "cg": [0, 0.09, 0],
+      "inertia": "auto",
+      "drag": { "cw": 0.6, "area": 0.07 },
+      "structure": { "loadFactor": 6 },
+      "separation": {
+        "plane": [0, 0.226, 0],
+        "normal": [0, 1, 0],
+        "staysWith": "mount",
+        "push": 2
+      },
+      "standoff": 0.226,
+      "mesh": "Kit/Stock/decoupler_side_m",
+      "picture": "decoupler_side_m.jpg"
+    }
+  ]
+}

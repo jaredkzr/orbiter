@@ -9,7 +9,7 @@
 #ifndef __CELBODY_H
 #define __CELBODY_H
 
-#include "RigidBody.h"
+#include "Rigidbody.h"
 #include "OrbiterAPI.h"
 #include "PinesGrav.h"
 
@@ -35,6 +35,16 @@ public:
 	void DefaultParam ();
 	virtual void Setup ();
 	virtual int Type() const { return OBJTP_CBODY; }
+	/// A root body placed by a law of its own rather than an ephemeris (a
+	/// star of the sky's catalogue, Star): its state at simulation time t,
+	/// relative to the global frame's origin (false: not such a body)
+	virtual bool AnchoredState (double t, Vector &x, Vector &v) const { return false; }
+	/// the root body of the system this body belongs to (itself, a root)
+	const CelestialBody *Root () const;
+	/// the star system it belongs to, by its first root: a system of several
+	/// roots (Config/Systems: a binary, Proxima with Alpha Centauri) is one
+	const CelestialBody *System () const { const CelestialBody *r = Root (); return r->sysPrimary ? r->sysPrimary : r; }
+	void SetSystemPrimary (const CelestialBody *p) { sysPrimary = p; }
 	virtual void Update (bool force);
 
 	CELBODY *GetModuleInterface() { return module; }
@@ -52,6 +62,8 @@ public:
 	inline const CelestialBody *Secondary (DWORD i) const { return secondary[i]; }
 
 	inline double RotT() const { return rot_T; }
+	/// turning once per orbit, its meridian 0 to the primary (TidalLock)
+	bool TidallyLocked () const { return tidalLock; }
 	// rotation period
 
 	inline double Rotation() const { return rotation; }
@@ -115,6 +127,22 @@ public:
 	const Vector &Barycentre () const { return bpos; }
 	// Returns position of barycentre (planet + secondaries)
 
+	struct EphemState {
+		bool havetrue = false, havebary = false;
+		bool parentbary = false; // relative to the parent's barycentre (else its true position)
+		Vector cpos, cvel;       // true state
+		Vector bpos, bvel;       // barycentre state
+	};
+	bool EphemerisAtTime (double t, EphemState &s, const Elements *els = 0) const;
+	// The body's ephemeris relative to its parent at simulation time t, as
+	// used by RelTrueAndBaryState, without changing the body (for trajectory
+	// prediction; may be called from any thread). els: elements of a body
+	// without ephemeris module (a copy; the body's own are updated each step).
+	// Returns false if the body's state is not analytic.
+
+	bool HasEphemerisModule () const { return module != 0 || modIntf.oplanetEphemeris != 0; }
+	const Elements *ElementsPtr () const { return el; }
+
 	inline DWORD nJcoeff() const { return njcoeff; }
 	inline double Jcoeff (DWORD i) const { return jcoeff[i]; }
 	// returns number of coefficients and individual coefficients for planet
@@ -156,9 +184,40 @@ protected:
 	bool bInitFromElements;
 	// flag for reading osculating elements from configuration file
 
+	// an orbit as seen from the Sun (SkyOrbit: the exoplanets of other
+	// systems): period [d], epoch [JD], e, i, node, w [deg]; the epoch a
+	// conjunction in front of the primary (a transit) or a periapsis passage
+	bool skyOrbit = false, skyConjunction = false;
+	double skyP = 0.0, skyT = 0.0, skyE = 0.0, skyI = 0.0, skyNode = 0.0, skyW = 0.0;
+	void InitSkyOrbit ();
+	// turning once per orbit about the orbit's normal, its meridian 0 to the
+	// primary (TidalLock)
+	bool tidalLock = false;
+	void InitTidalLock ();
+
 	int ExternEphemeris (double mjd, int req, double *res) const;
 	// Try to obtain ephemeris data at mjd from external module
 	// req contains data request flags, return value contains satisfied requests
+	// (beyond the module's range: FallbackEphemeris)
+
+	int ModuleEphemeris (double mjd, int req, double *res) const;
+	// The module's ephemeris at mjd, whatever the date
+
+	int FallbackEphemeris (double mjd, int req, double *res) const;
+	// Beyond the module's range (ephemRange about J2000): the state at the
+	// range's edge, carried on along a conic about the parent (theories such
+	// as VSOP87 diverge some millennia out; interstellar travel reaches
+	// years far beyond). Cartesian; the barycentre's state where the module
+	// gives one (the true state then follows from the moons'), else the true
+
+	double ephemRange;
+	// [days] range of the ephemeris module about J2000 (0: unlimited; config
+	// EphemerisRange [years], default 3000)
+
+	struct EphemFallback { bool valid = false; int flg = 0; double edge = 0.0; Vector p, v, bp, bv; };
+	mutable EphemFallback ephemFallback[2]; // (before, after the range)
+
+	bool EphemOutOfRange (double mjd) const { return ephemRange > 0.0 && fabs (mjd - 51544.5) > ephemRange; }
 
 	int ExternFastEphemeris (double simt, int req, double *res) const;
 	// Try to obtain fast sequential ephemeris data at simt from
@@ -184,6 +243,7 @@ protected:
 	void RegisterModule (char *dllname);
 	void ClearModule ();
 	CELBODY *module;         // pointer to module interface class, if available
+	const CelestialBody *sysPrimary = nullptr; // a root's system's first root (another star of a binary)
 
 	bool bFixedElements;
 	// Set this to true if the object's elements never change

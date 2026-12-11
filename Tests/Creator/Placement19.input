@@ -1,0 +1,107 @@
+# [r19] Design 19, 6.3 (task 1.3): placing parts. A new ship from parts on the pad.
+# - a click on a tile holds the part (nothing placed); a click in the view places it (the first part: the root);
+# - a tile dragged into the view onto the pod's aft node places it there on release;
+# - with a tank in hand every free node it fits is drawn (creator.node_markers == creator.free_fitting_nodes);
+# - 60 px from a node it snaps (the snap reaches 64 px at 1080 lines);
+# - away from the nodes the "goes under" fallback shows its ghost and a dashed line, and places only on a
+#   click (never silently);
+# - xN that cannot be made (x2 on a single node) is refused (kit::RadialShortfall says what is missing);
+# - a drag released over a card places nothing; Esc during a drag puts the part back.
+timeout 60
+waitfor @creator.new
+click @creator.new
+waitfor @creator.new.from.parts
+click @creator.new.from.parts
+wait 3
+click @creator.new.class
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Placement19
+wait 3
+click @creator.new.env.pad
+wait 3
+click @creator.new.create
+
+waitfor @build.tab.parts
+wait 60
+
+# the pod: a click on its tile holds it; a click in the view places it (the root)
+click @build.cat.Command
+wait 5
+click @build.tile.Stock/pod
+wait 20
+lua check ("a click holds: nothing placed", creator.part_count () == 0, string.format ("%d parts", creator.part_count ()))
+lua check ("held: it would be the root", creator.cand_mode () == "root", creator.cand_mode ())
+click @build.drop
+wait 60
+lua check ("placed by a click in the view", creator.part_count () == 1, string.format ("%d parts", creator.part_count ()))
+
+# a tank dragged from the bin onto the pod's aft node
+click @build.cat.Tanks
+wait 5
+drag @build.tile.Stock/tank @build.node.pod.aft 40
+wait 60
+lua check ("dragged onto the pod's aft node", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
+
+# a tank in hand: every free node it fits drawn
+click @build.tile.Stock/tank
+wait 20
+move @build.drop
+wait 20
+lua check ("every fitting free node drawn", creator.node_markers () == creator.free_fitting_nodes () and creator.node_markers () > 0, string.format ("%d markers, %d fitting free nodes", creator.node_markers (), creator.free_fitting_nodes ()))
+
+# 60 px from the tank's aft node: it snaps
+move @build.node.tank.aft+60,0
+wait 20
+lua check ("60 px from a node: snapped", creator.cand_mode () == "node" and not creator.cand_fallback (), string.format ("%s, fallback %s", creator.cand_mode (), tostring (creator.cand_fallback ())))
+
+# x2 on the tank's aft node (one node, no symmetric set): it cannot make two - says so, places nothing
+click @build.sym.x2
+wait 5
+move @build.node.tank.aft+20,0
+wait 20
+lua check ("x2 on one node: refused", creator.cand_mode () == "none", creator.cand_mode ())
+click @build.node.tank.aft
+wait 30
+lua check ("x2 on one node: nothing placed", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
+click @build.sym.Single
+wait 5
+
+# away from every node: the fallback (goes under the part placed last) - its ghost, nothing placed until a click
+move @build.drop
+wait 30
+lua check ("off the nodes: the fallback", creator.cand_fallback (), creator.cand_mode ())
+lua check ("the fallback's ghost drawn", creator.ghost_shown (), "no ghost")
+lua check ("nothing placed without a click", creator.part_count () == 2, string.format ("%d parts", creator.part_count ()))
+click @build.drop
+wait 60
+lua check ("the fallback placed by a click", creator.part_count () == 3, string.format ("%d parts", creator.part_count ()))
+
+# a drag released over the bin's card: nothing placed, nothing held
+drag @build.tile.Stock/tank @build.bin.title 30
+wait 30
+lua check ("released over a card: nothing placed", creator.part_count () == 3, string.format ("%d parts", creator.part_count ()))
+lua check ("released over a card: nothing held", creator.cand_mode () == "none", creator.cand_mode ())
+
+# Esc during a drag: put back - and not picked up again while the button is still down; let go over the view:
+# nothing placed, nothing held
+move @build.tile.Stock/tank
+wait 5
+down
+wait 2
+move @build.tile.Stock/tank+80,0
+wait 2
+move @build.drop
+wait 5
+key Escape
+wait 5
+lua check ("Esc during a drag: put back at once", creator.cand_mode () == "none", creator.cand_mode ())
+move 1500,700
+wait 5
+lua check ("Esc during a drag: not picked up again while held", creator.cand_mode () == "none", creator.cand_mode ())
+up
+wait 30
+lua check ("Esc during a drag, let go over the view: nothing placed", creator.part_count () == 3, string.format ("%d parts", creator.part_count ()))
+lua check ("Esc during a drag, let go over the view: nothing held", creator.cand_mode () == "none", creator.cand_mode ())
+exit
