@@ -563,6 +563,13 @@ double Base::PadReach (DWORD pad) const
 	return 0.0;
 }
 
+double Base::PadTouchRadius (DWORD pad) const
+{
+	for (DWORD i = 0; i < nobj; i++)
+		if ((obj[i]->GetSpecs() & OBJSPEC_LPAD) && ((Lpad*)obj[i])->GetPadno () == pad) return 30.0 * std::max (1.0, ((Lpad*)obj[i])->Scale ());
+	return 30.0;
+}
+
 bool Base::GetPadSpec (DWORD pad, PADSPEC *spec) const
 {
 	for (DWORD i = 0; i < nobj; i++)
@@ -820,6 +827,23 @@ const std::vector<collision::Hull> &Base::CollisionHulls () const
 	return CollisionHulls ();
 }
 
+void Base::ReleaseContents ()
+{
+	DestroyDeviceObjects ();
+	if (nobj) {
+		for (DWORD i = 0; i < nobj; i++) delete obj[i];
+		delete []obj;
+		obj = NULL;
+		nobj = 0;
+	}
+	if (objmsh_os) { delete []objmsh_os; objmsh_os = NULL; }
+	if (objmsh_us) { delete []objmsh_us; objmsh_us = NULL; }
+	if (objmsh_sh) { delete []objmsh_sh; objmsh_sh = NULL; }
+	if (sh_elev) { delete []sh_elev; sh_elev = NULL; }
+	nobjmsh_os = nobjmsh_us = nobjmsh_sh = 0;
+	if (colState == 2) std::vector<collision::Hull> ().swap (colHulls);
+}
+
 void Base::AdoptInterimHulls (const Base &old)
 {
 	if (old.colState != 2 || colState != 0) return;
@@ -922,7 +946,7 @@ int Base::OccupyPad (Vessel *vessel, int pad, bool forcepad)
 	DWORD i;
 
 	if (forcepad) {
-		if (pad < 0) return -1;
+		if (pad < 0 || pad >= (int)npad) return -1; // ([basebuilder] a pad an edit took away)
 		if (lspec[pad].status == 0) padfree--;
 		lspec[pad].status = 1;
 		lspec[pad].vessel = vessel;
@@ -1028,21 +1052,21 @@ void Base::ReportTakeoff (Vessel *vessel)
 
 int Base::ReportTouchdown (VesselBase *vessel, double vlng, double vlat)
 {
-	const double padrad = 30.0; // landing pad size
 	double plng, plat, dist, bdir;
 	DWORD i, padno = (DWORD)-1;
+	// ([basebuilder] the nearest pad within its touch radius: 30 m, further on a pad larger than stock)
+	double best = 1e30;
 	for (i = 0; i < npad; i++) {
 		Pad_EquPos (i, plng, plat);
 		Orthodome (vlng, vlat, plng, plat, dist, bdir);
 		dist *= cbody->Size();
-		if (dist < padrad) {
-			if (lspec[i].status == 0) padfree--;
-			// else lspec[i].vessel->CancelClearance();
-			lspec[i].status = 1;
-			lspec[i].vessel = vessel;
-			padno = i;
-			break;
-		}
+		if (dist < PadTouchRadius (i) && dist < best) best = dist, padno = i;
+	}
+	if (padno != (DWORD)-1) {
+		if (lspec[padno].status == 0) padfree--;
+		// else lspec[padno].vessel->CancelClearance();
+		lspec[padno].status = 1;
+		lspec[padno].vessel = vessel;
 	}
 	if (padno != (DWORD)-1 && g_pOrbiter->Cfg()->CfgLogicPrm.bPadRefuel)
 		vessel->Refuel();

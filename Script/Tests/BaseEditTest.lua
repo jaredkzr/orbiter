@@ -36,6 +36,10 @@ T.run(function()
 	T.check("Added", hb2 ~= nil and oapi.get_basepadcount(hb2) == 1 and #oapi.base_objects(hM, "Edit Outpost") == 2, "a pad and a mesh")
 	T.check("NewHandle", hb2 ~= hb, "an edited base is a new one")
 	T.check("AddFrame", dt < 0.05, string.format("the edit's frame took %.1f ms", dt * 1000))
+	-- the old handle (a map's selection, a script's) still reads the base it was, frames later
+	proc.wait_frames(10)
+	local oname = oapi.get_objname(hb)
+	T.check("OldHandle", oname == "Edit Outpost" and oapi.get_basepadcount(hb) == 0, "the old handle reads " .. tostring(oname))
 	ok, err = oapi.base_move_object(hM, "Edit Outpost", 1, 120, 30, 0.5)
 	local objs = oapi.base_objects(hM, "Edit Outpost")
 	T.check("MovedPending", ok and math.abs(objs[2].x - 120) < 1e-6 and math.abs(objs[2].z - 30) < 1e-6 and math.abs(objs[2].rot - 0.5) < 1e-4,

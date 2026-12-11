@@ -1220,7 +1220,14 @@ public:
 	/// [basebuilder] A base was edited (nw: the new Base in old's place) or
 	/// deleted (nw null): the pointers to it follow; nav receivers look up
 	/// their senders again (the planet's list changed)
-	void BaseReplaced (const Base *old, Base *nw);
+	void BaseReplaced (const Base *old, Base *nw) override;
+	/// [basebuilder] its pad on an edited base (the pads renumbered)
+	void SetPadNo (DWORD pad) { nport = pad; }
+	/// [basebuilder] The ground within radius [m] of (lng, lat) of planet pl
+	/// changed (a base edited): landed there, set down on it again
+	void GroundEdited (const Planet *pl, double lng, double lat, double radius);
+	/// [basebuilder] a base was made or moved: its nearest base looked up again
+	void BaseAdded (const Planet *pl);
 	inline Base *LandingTarget () const { return landtgt; }
 	inline DWORD PortNo () const { return nport; }
 	inline int   LCommsStatus() const { return lstatus; }

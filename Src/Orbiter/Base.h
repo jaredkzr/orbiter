@@ -134,6 +134,9 @@ public:
 	bool GetPadSpec (DWORD pad, PADSPEC *spec) const;
 	/// how far its landing pad pad's mesh reaches from its centre [m] (0: none)
 	double PadReach (DWORD pad) const;
+	/// [basebuilder] how near its centre a touchdown takes the pad [m]: the
+	/// stock 30 m, scaled with a pad larger than stock (stock pads unchanged)
+	double PadTouchRadius (DWORD pad) const;
 
 	inline bool Floating() const { return floating; }
 	// A floating base (ALTITUDE in its file): an aerostat; its origin at its
@@ -239,6 +242,10 @@ public:
 	// moving ones are left out. Made in the background when first asked for
 	// (empty until they are ready; cached on disk)
 
+	/// [basebuilder] An old base (edited or deleted) kept as a shell until the
+	/// session ends (handles held elsewhere stay readable): its objects,
+	/// meshes and hulls freed; name, place, pads and beacons kept
+	void ReleaseContents ();
 	/// [basebuilder] An edited base: the old one's hulls used until its own are
 	/// made (the parts it shares with the old one come from the cache)
 	void AdoptInterimHulls (const Base &old);

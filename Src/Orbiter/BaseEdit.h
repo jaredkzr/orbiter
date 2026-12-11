@@ -61,7 +61,8 @@ public:
 
 	/// once a frame, outside the state update: the queued edits made
 	void Apply ();
-	/// the session ends: nothing queued, the old bases freed
+	/// the session ends: nothing queued, the old bases freed (until then an old
+	/// base's handle stays readable: its contents go 3 frames after the edit)
 	void Clear ();
 
 	/// (the other parts' work for a base that changed: old and nw either may
@@ -79,17 +80,20 @@ private:
 		std::string text, vk;     // its text when applied
 	};
 	typedef std::pair<Planet*, std::string> Key; // (planet, the name the calls use)
-	State *Find (Planet *pl, const std::string &name, std::string *err); // (the base's pending state, made from the live base: an edit follows)
+	bool Find (Planet *pl, const std::string &name, State &out, std::string *err) const; // (the base's pending state, or one made from the live base; nothing queued)
+	void Store (const State &s); // (an edit that passed: queued)
 	bool Lookup (Planet *pl, const std::string &name, State &out) const; // (as Find, nothing queued)
 	bool Exists (Planet *pl, const std::string &name) const { State s; return Lookup (pl, name, s); }
 	void Fixup (Planet *pl, const Base *old, Base *nw);
-	Result Commit (State *s, const basetext::Doc &d);
+	void Ground (Planet *pl, const Base *old, const Base *nw);
+	Result Commit (State &s, const basetext::Doc &d);
 	bool PadsKept (const State &s, const basetext::Doc &d, std::string &err) const;
 	void ApplyOne (State &s);
 
 	std::map<Key, State> states;
 	std::vector<Key> order;
-	std::vector<std::pair<Base*, int>> graveyard; // (old bases: frames left)
+	std::vector<std::pair<Base*, int>> graveyard; // (old bases: frames left until their contents go)
+	std::vector<Base*> retired;                   // (old bases' shells: freed when the session ends)
 	std::vector<Hook> hooks;
 };
 

@@ -28,7 +28,14 @@ T.run(function()
 	-- a ship 60 m from where the pad goes (on the levelling's blend)
 	local ls, bs = B.offset(lng, lat, 60, 0)
 	B.land_at(v, ls, bs)
-	local alt0 = v:get_altitude(1)
+	-- (the ship's height above the ground under it: its distance from the
+	-- centre less the radius and the ground's elevation there - not
+	-- get_altitude, which a landed ship reports from where it landed)
+	local function above()
+		local d = vec.length(vec.sub(v:get_globalpos(), oapi.get_globalpos(hM)))
+		return d - oapi.get_size(hM) - elev(ls, bs)
+	end
+	local alt0 = above()
 	local es0 = elev(ls, bs)
 	-- the base and its pad
 	oapi.base_create(hM, "Level Base", lng, lat)
@@ -40,9 +47,9 @@ T.run(function()
 	T.check("FarSame", math.abs(elev(lf, bf) - ef0) < 0.01, string.format("5 km away %.3f (was %.3f)", elev(lf, bf), ef0))
 	T.check("GroundMoved", math.abs(elev(ls, bs) - es0) > 0.05, string.format("the ground under the ship moved %.2f m", elev(ls, bs) - es0))
 	proc.wait_frames(10)
-	local alt1 = v:get_altitude(1)
-	T.check("ShipSetDown", v:get_flightstatus() % 2 == 1 and math.abs(alt1 - alt0) < 0.5,
-		string.format("landed, %.2f m above the ground (was %.2f)", alt1, alt0))
+	local alt1 = above()
+	T.check("ShipSetDown", v:get_flightstatus() % 2 == 1 and math.abs(alt1 - alt0) < 0.05,
+		string.format("landed, %.3f m above the ground under it (was %.3f)", alt1, alt0))
 	-- deleted: the data's ground (the ship moved off first: it is not on the pad)
 	oapi.base_delete(hM, "Level Base")
 	B.settle()

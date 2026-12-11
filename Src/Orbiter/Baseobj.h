@@ -356,6 +356,8 @@ public:
 	double Radius () const { return 41.85 * fabs (scale.x); }
 	/// how far its mesh reaches from its centre [m] (the octagon's rim, the square's corners)
 	double Reach () const { return (shape == PADSHAPE_OCTAGON ? 45.3 : 56.57) * fabs (scale.x); }
+	/// [basebuilder] its size against a stock pad's (1: stock size)
+	double Scale () const { return fabs (scale.x); }
 	/// markings described (not STYLE classic): drawn by the client, the pavement tiled
 	bool Marked () const { return !classic; }
 	void GetSpec (PADSPEC *spec) const;

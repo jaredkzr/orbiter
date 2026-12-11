@@ -7,6 +7,7 @@
 #include "Planet.h"
 #include "Psys.h"
 #include "Vessel.h"
+#include "SuperVessel.h"
 #include "Camera.h"
 #include "Pane.h"
 #include "DlgMgr.h"
@@ -122,18 +123,20 @@ bool Editor::Lookup (Planet *pl, const std::string &name, State &out) const
 	return true;
 }
 
-Editor::State *Editor::Find (Planet *pl, const std::string &name, std::string *err)
+bool Editor::Find (Planet *pl, const std::string &name, State &s, std::string *err) const
 {
-	auto it = states.find ({ pl, name });
-	if (it != states.end () && !it->second.deleted) return &it->second;
-	State s;
-	if (!Lookup (pl, name, s)) { if (err) *err = "there is no base called " + name; return nullptr; }
+	if (!Lookup (pl, name, s)) { if (err) *err = "there is no base called " + name; return false; }
 	basetext::Doc d;
 	std::string perr;
-	if (!basetext::Parse (s.text, d, &perr)) { if (err) *err = "its text cannot be edited (" + perr + ")"; return nullptr; }
-	Key k (pl, name);
-	order.push_back (k);
-	return &(states[k] = s);
+	if (!basetext::Parse (s.text, d, &perr)) { if (err) *err = "its text cannot be edited (" + perr + ")"; return false; }
+	return true;
+}
+
+void Editor::Store (const State &s)
+{
+	Key k (s.pl, s.name);
+	if (!states.count (k)) order.push_back (k);
+	states[k] = s;
 }
 
 bool Editor::PadsKept (const State &s, const basetext::Doc &d, std::string &err) const
@@ -156,15 +159,15 @@ bool Editor::PadsKept (const State &s, const basetext::Doc &d, std::string &err)
 	return true;
 }
 
-Result Editor::Commit (State *s, const basetext::Doc &d0)
+Result Editor::Commit (State &s, const basetext::Doc &d0)
 {
 	basetext::Doc d (d0);
 	std::string err;
-	if (!PadsKept (*s, d, err)) return Fail (err);
+	if (!PadsKept (s, d, err)) return Fail (err);
 	char size[32];
 	snprintf (size, sizeof (size), "%.0f", std::max (200.0, std::ceil (basetext::Footprint (d))));
 	basetext::SetHeader (d, "Size", size);
-	s->text = basetext::Write (d);
+	s.text = basetext::Write (d);
 	Result r;
 	r.ok = true;
 	return r;
@@ -202,17 +205,20 @@ Result Editor::CreateBase (Planet *pl, const std::string &name, double lng, doub
 Result Editor::DeleteBase (Planet *pl, const std::string &name)
 {
 	std::string err;
-	State *s = Find (pl, name, &err);
-	if (!s) return Fail (err);
-	if (const Base *b = s->liveName.empty () ? nullptr : pl->GetBase (s->liveName.c_str ()))
+	State s;
+	if (!Find (pl, name, s, &err)) return Fail (err);
+	if (const Base *b = s.liveName.empty () ? nullptr : pl->GetBase (s.liveName.c_str ()))
 		for (DWORD k = 0; k < b->nPad (); k++)
 			if (b->PadStatus ((int)k)->status)
 				return Fail ("a ship is on pad " + std::to_string (k + 1));
-	if (s->liveName.empty ()) { // (made in this frame: never made)
+	if (s.liveName.empty ()) { // (made in this frame: never made)
 		Key k (pl, name);
 		order.erase (std::remove (order.begin (), order.end (), k), order.end ());
 		states.erase (k);
-	} else s->deleted = true;
+	} else {
+		s.deleted = true;
+		Store (s);
+	}
 	Result r;
 	r.ok = true;
 	return r;
@@ -221,9 +227,9 @@ Result Editor::DeleteBase (Planet *pl, const std::string &name)
 Result Editor::RenameBase (Planet *pl, const std::string &name, const std::string &newName)
 {
 	std::string err;
-	State *s = Find (pl, name, &err);
-	if (!s) return Fail (err);
-	if (s->stock) return Fail ("a stock base keeps its name");
+	State s;
+	if (!Find (pl, name, s, &err)) return Fail (err);
+	if (s.stock) return Fail ("a stock base keeps its name");
 	std::string n (newName);
 	n.erase (0, n.find_first_not_of (" \t"));
 	n.erase (n.find_last_not_of (" \t") + 1);
@@ -232,40 +238,39 @@ Result Editor::RenameBase (Planet *pl, const std::string &name, const std::strin
 	if (n == name) { Result r; r.ok = true; return r; }
 	if (Exists (pl, n)) return Fail ("there is already a base called " + n);
 	basetext::Doc d;
-	basetext::Parse (s->text, d);
+	basetext::Parse (s.text, d);
 	basetext::SetHeader (d, "Name", n);
 	Result r = Commit (s, d);
 	if (!r.ok) return r;
-	State moved = *s;
-	moved.name = n;
+	s.name = n;
 	Key from (pl, name), to (pl, n);
-	states.erase (from);
-	states[to] = moved;
-	std::replace (order.begin (), order.end (), from, to);
+	if (states.erase (from)) std::replace (order.begin (), order.end (), from, to);
+	else order.push_back (to);
+	states[to] = s;
 	return r;
 }
 
 Result Editor::AddObject (Planet *pl, const std::string &base, const basetext::Object &o)
 {
 	std::string err;
-	State *s = Find (pl, base, &err);
-	if (!s) return Fail (err);
+	State s;
+	if (!Find (pl, base, s, &err)) return Fail (err);
 	if (!MeshExists (o)) return Fail ("there is no such mesh");
 	basetext::Doc d;
-	basetext::Parse (s->text, d);
+	basetext::Parse (s.text, d);
 	d.objects.push_back (o);
 	Result r = Commit (s, d);
-	if (r.ok) r.index = (int)d.objects.size () - 1;
+	if (r.ok) r.index = (int)d.objects.size () - 1, Store (s);
 	return r;
 }
 
 Result Editor::MoveObject (Planet *pl, const std::string &base, int index, double x, double z, double rotDeg)
 {
 	std::string err;
-	State *s = Find (pl, base, &err);
-	if (!s) return Fail (err);
+	State s;
+	if (!Find (pl, base, s, &err)) return Fail (err);
 	basetext::Doc d;
-	basetext::Parse (s->text, d);
+	basetext::Parse (s.text, d);
 	if (index < 0 || index >= (int)d.objects.size ()) return Fail ("there is no object " + std::to_string (index));
 	double ox, oz, orot;
 	if (!basetext::Place (d.objects[index], ox, oz, orot)) return Fail ("that object cannot be moved");
@@ -273,23 +278,25 @@ Result Editor::MoveObject (Planet *pl, const std::string &base, int index, doubl
 	basetext::SetPlace (d.objects[index], x, z, rotDeg);
 	if (lights >= 0) basetext::SetPlace (d.objects[lights], x, z, rotDeg); // (a runway's lights go with it)
 	Result r = Commit (s, d);
-	if (r.ok) r.index = index;
+	if (r.ok) r.index = index, Store (s);
 	return r;
 }
 
 Result Editor::RemoveObject (Planet *pl, const std::string &base, int index)
 {
 	std::string err;
-	State *s = Find (pl, base, &err);
-	if (!s) return Fail (err);
+	State s;
+	if (!Find (pl, base, s, &err)) return Fail (err);
 	basetext::Doc d;
-	basetext::Parse (s->text, d);
+	basetext::Parse (s.text, d);
 	if (index < 0 || index >= (int)d.objects.size ()) return Fail ("there is no object " + std::to_string (index));
 	int lights = Lights (d, index);
 	if (lights > index) d.objects.erase (d.objects.begin () + lights);
 	d.objects.erase (d.objects.begin () + index);
 	if (lights >= 0 && lights < index) d.objects.erase (d.objects.begin () + lights);
-	return Commit (s, d);
+	Result r = Commit (s, d);
+	if (r.ok) Store (s);
+	return r;
 }
 
 bool Editor::Objects (Planet *pl, const std::string &base, std::vector<basetext::Object> &out)
@@ -307,6 +314,9 @@ void Editor::Fixup (Planet *pl, const Base *old, Base *nw)
 	// ships: their proxy base, landing target, nav receivers (indices into
 	// the planet's list, which changed)
 	for (DWORD i = 0; i < g_psys->nVessel (); i++) g_psys->GetVessel (i)->BaseReplaced (old, nw);
+	for (size_t i = 0; i < g_psys->nSuperVessel (); i++) g_psys->GetSuperVessel (i)->BaseReplaced (old, nw);
+	if (nw && !old) // (a base made: ships in flight look for their nearest base again)
+		for (DWORD i = 0; i < g_psys->nVessel (); i++) g_psys->GetVessel (i)->BaseAdded (pl);
 	if (old) {
 		// nav senders that go with the old base
 		for (DWORD i = 0; i < old->nVOR (); i++) g_psys->BroadcastVessel (MSG_KILLNAVSENDER, (void*)old->VOR (i));
@@ -322,6 +332,18 @@ void Editor::Fixup (Planet *pl, const Base *old, Base *nw)
 	for (const Hook &h : hooks) h (pl, old, nw);
 }
 
+void Editor::Ground (Planet *pl, const Base *old, const Base *nw)
+{
+	// ships landed on ground that changed (the levelling, a pad's level): set down on it again
+	for (const Base *b : { old, nw }) {
+		if (!b) continue;
+		double lng, lat;
+		b->EquPos (lng, lat);
+		double r = 1.5 * (b->FootprintRadius () + 300.0) + 1000.0;
+		for (DWORD i = 0; i < g_psys->nVessel (); i++) g_psys->GetVessel (i)->GroundEdited (pl, lng, lat, r);
+	}
+}
+
 void Editor::ApplyOne (State &s)
 {
 	Planet *pl = s.pl;
@@ -334,6 +356,7 @@ void Editor::ApplyOne (State &s)
 		if (!live) return;
 		pl->ReplaceBase (live, nullptr);
 		pl->BaseGround (live, nullptr);
+		Ground (pl, live, nullptr);
 		Fixup (pl, live, nullptr);
 		graveyard.push_back ({ live, GRAVE_FRAMES });
 		LOGOUT ("Base edit: %s deleted", shown.c_str ());
@@ -373,7 +396,10 @@ void Editor::ApplyOne (State &s)
 	for (const auto &mv : moves) {
 		const LpadSpec *ps = live->PadStatus (mv.first);
 		nw->SetPadStatus (mv.second, ps->status, ps->vessel);
+		if (Vessel *v = dynamic_cast<Vessel*> (ps->vessel)) // (its pad number, the pads renumbered)
+			if (v->PortNo () == (DWORD)mv.first) v->SetPadNo ((DWORD)mv.second);
 	}
+	Ground (pl, live, nw);
 	Fixup (pl, live, nw);
 	if (live) graveyard.push_back ({ live, GRAVE_FRAMES });
 	LOGOUT ("Base edit: %s %s (%d objects)", s.name.c_str (), live ? "changed" : "made", (int)nw->nObj ());
@@ -391,8 +417,8 @@ void Editor::Apply ()
 	}
 	for (auto it = graveyard.begin (); it != graveyard.end ();) {
 		if (--it->second > 0) { ++it; continue; }
-		it->first->DestroyDeviceObjects ();
-		delete it->first;
+		it->first->ReleaseContents (); // (a shell kept: handles to it stay readable)
+		retired.push_back (it->first);
 		it = graveyard.erase (it);
 	}
 }
@@ -403,6 +429,8 @@ void Editor::Clear ()
 	order.clear ();
 	for (auto &g : graveyard) { g.first->DestroyDeviceObjects (); delete g.first; }
 	graveyard.clear ();
+	for (Base *b : retired) delete b;
+	retired.clear ();
 }
 
 } // namespace baseedit

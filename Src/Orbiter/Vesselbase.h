@@ -105,6 +105,9 @@ public:
 	// closest surface base
 
 	virtual void RPlace (const Vector &rpos, const Vector &rvel) {}
+	/// [basebuilder] A base edited (nw: the new one in old's place) or
+	/// deleted (nw null): a proxy base that was it follows
+	virtual void BaseReplaced (const Base *old, Base *nw) { if (old && proxybase == old) proxybase = nw; }
 	// Set vessel position and velocity in parent coords
 	// If the vessel is part of a superstructure, the complete structure
 	// is moved accordingly

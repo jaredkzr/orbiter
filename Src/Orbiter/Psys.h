@@ -289,6 +289,10 @@ private:
 	void AddGrav (CelestialBody *body);
 	// Add "body" to the system's list of massive objects
 
+public:
+	size_t nSuperVessel () const { return supervessels.size (); } // [basebuilder]
+	SuperVessel *GetSuperVessel (size_t i) const { return supervessels[i]; }
+private:
 	void AddSuperVessel (SuperVessel *sv);
 	// add a vessel superstructure to the list
 

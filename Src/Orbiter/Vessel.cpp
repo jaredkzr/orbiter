@@ -3927,9 +3927,24 @@ void Vessel::InitOrbiting (const Vector &relr, const Vector &relv, const Vector 
 
 void Vessel::BaseReplaced (const Base *old, Base *nw)
 {
-	if (proxybase == old) proxybase = nw;
-	if (landtgt == old) landtgt = nw;
+	if (old) { // (a base made: nothing pointed at it)
+		if (proxybase == old) proxybase = nw;
+		if (landtgt == old) landtgt = nw;
+	}
 	for (DWORD i = 0; i < nnav; i++) nav[i].dbidx = -1;
+}
+
+void Vessel::GroundEdited (const Planet *pl, double lng, double lat, double radius)
+{
+	if (fstatus != FLIGHTSTATUS_LANDED || proxyplanet != pl || attach || supervessel || water.afloat || standHold) return;
+	double d = pl->Size () * acos (std::clamp (sin (lat) * sin (sp.lat) + cos (lat) * cos (sp.lat) * cos (sp.lng - lng), -1.0, 1.0));
+	if (d > radius) return;
+	InitLanded (proxyplanet, sp.lng, sp.lat, sp.dir);
+}
+
+void Vessel::BaseAdded (const Planet *pl)
+{
+	if (fstatus == FLIGHTSTATUS_FREEFLIGHT && proxyplanet == pl && !attach) UpdateProxies ();
 }
 
 void Vessel::SetProxyplanet (Planet *pp)
