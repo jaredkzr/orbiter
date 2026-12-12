@@ -200,3 +200,25 @@ TEST_CASE ("Pads and runways clear their own shape", "[PadAndRunway]")
 	CHECK (basekit::Distance (r, 500, 1000) == Approx (0).margin (1e-9)); // (on the runway: heading 90 is along z)
 	CHECK (basekit::Distance ({}, 0, 0) > 1e9);
 }
+
+// [basebuilder] M5 review C1: the old objects' SCALE is their size (blocks and
+// hangars: the whole width and length; tanks: the radius), each axis its own
+TEST_CASE ("Old objects clear their own size", "[OldObjects]")
+{
+	basekit::Catalogue c;
+	REQUIRE (c.Load (KIT_CFG));
+	basetext::Doc d;
+	REQUIRE (basetext::Parse ("BASE-V2.0\nNAME = Old\nLOCATION = 0 0\nBEGIN_OBJECTLIST\n"
+		"HANGAR\n\tPOS 0 0 0\n\tSCALE 12 8 244\nEND\n"
+		"BLOCK\n\tPOS 100 0 0\n\tSCALE 20 5 40\nEND\n"
+		"TANK\n\tPOS -100 0 0\n\tSCALE 6 10 6\nEND\n"
+		"END_OBJECTLIST\n", d));
+	std::vector<basekit::Rect> r = basekit::Footprints (d, c);
+	REQUIRE (r.size () == 3);
+	CHECK (r[0].hx == Approx (6));
+	CHECK (r[0].hz == Approx (122));
+	CHECK (r[1].hx == Approx (10));
+	CHECK (r[1].hz == Approx (20));
+	CHECK (r[2].hx == Approx (6));
+	CHECK (r[2].hz == Approx (6));
+}

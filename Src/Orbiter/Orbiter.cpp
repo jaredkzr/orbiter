@@ -1059,6 +1059,7 @@ void Orbiter::CloseSession ()
 	creator::flightlog::SessionEnding (); // [flightlog] (a hangar flight's log is finished)
 	creator::KeepMfds (); // [cockpit] (a hangar flight's MFD modes, for the next flight)
 	if (replay) replay->Exit (); // (the live state is saved)
+	if (builderView) builderView->SetOn (false); // [basebuilder] (as the world and the current state are saved)
 	bSession = false;
 	if (m_audio) m_audio->EndSession ();
 	predictor.reset(); // (stops its thread before the world goes)
@@ -1887,6 +1888,7 @@ VOID Orbiter::IncFOV (double dfov)
 //-----------------------------------------------------------------------------
 bool Orbiter::SaveScenario (const char *fname, const char *desc, int desc_type)
 {
+	if (builderView) builderView->SetOn (false); // [basebuilder] (the camera saved is the player's, not the builder's ground view)
 	pState->Update ();
 
 	ofstream ofs (ScnPath (fname));

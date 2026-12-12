@@ -157,3 +157,62 @@ TEST_CASE ("A runway's lights", "[RunwayLights]")
 	CHECK (builder::RunwayLights (d, 0) == -1); // (not a runway)
 	CHECK (builder::RunwayLights (d, 9) == -1);
 }
+
+// [basebuilder] M5 review C1: stock bases stack old objects on each other; a
+// piece already overlapping another may still be moved, as long as it overlaps
+// nothing new
+TEST_CASE ("Rules: overlaps already there", "[RulesBefore]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Base0 ();
+	Flat g;
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\office", 0, 0, 0));
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\office", 3, 2, 10)); // (on the first, as stock bases are)
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\office", 200, 0, 0));
+	basetext::Doc before (d);
+	basetext::SetPlace (d.objects[1], 4, 2, 10);
+	CHECK (builder::Rules (d, 1, c, g, {}).v == builder::BAD); // (without the list before: as for a new piece)
+	CHECK (builder::Rules (d, 1, c, g, {}, &before).v == builder::OK);
+	basetext::SetPlace (d.objects[1], 198, 0, 0); // (onto the third: new)
+	builder::Check k = builder::Rules (d, 1, c, g, {}, &before);
+	CHECK (k.v == builder::BAD);
+	CHECK (k.why.find ("office") != std::string::npos);
+}
+
+// [basebuilder] M5 review I1: turning, deleting and undoing are checked
+// against parked ships too: any piece added, changed or removed next to one
+TEST_CASE ("Ships: a changed list", "[ShipCheck]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Base0 ();
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\office", 0, 0, 0));
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\office", 300, 0, 0));
+	std::vector<builder::Ship> ships { { { 0, 20, 8, 8, 0 }, "GL-01" } }; // (the office reaches z 8; the ship and its margin from 2)
+	basetext::Doc removed (d);
+	removed.objects.erase (removed.objects.begin ());
+	builder::Check k = builder::ShipCheck (d, removed, c, ships);
+	CHECK (k.v == builder::BAD);
+	CHECK (k.why == "a ship is there: GL-01");
+	CHECK (builder::ShipCheck (removed, d, c, ships).v == builder::BAD); // (put back: an undo of the delete)
+	basetext::Doc far (d);
+	far.objects.erase (far.objects.begin () + 1); // (the one far from the ship)
+	CHECK (builder::ShipCheck (d, far, c, ships).v == builder::OK);
+	CHECK (builder::ShipCheck (d, d, c, ships).v == builder::OK);
+}
+
+// [basebuilder] M5 review I2, M5: big stock bases spread their pieces km from
+// their origin: ships are looked for out to their farthest piece and 1 km more,
+// and a base is framed at its pieces' middle
+TEST_CASE ("A base's reach and middle", "[ShipRange][Middle]")
+{
+	std::vector<basekit::Rect> r { { 7400, 0, 50, 50, 0 }, { 7600, 200, 100, 30, 0 } };
+	CHECK (builder::ShipRange (r) == Approx (std::hypot (7600.0, 200.0) + std::hypot (100.0, 30.0) + 1000)); // (the farthest corner's reach)
+	CHECK (builder::ShipRange ({}) == Approx (1000));
+	double x, z;
+	builder::Middle (r, x, z);
+	CHECK (x == Approx (7500));
+	CHECK (z == Approx (100));
+	builder::Middle ({}, x, z);
+	CHECK (x == 0);
+	CHECK (z == 0);
+}

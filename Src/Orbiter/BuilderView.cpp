@@ -57,6 +57,46 @@ BuilderView::BuilderView (): ImGuiDialog ("Builder")
 
 BuilderView::~BuilderView () {}
 
+namespace {
+// the ground about a base for the rules: water and slopes from the planet
+struct PlanetGround: builder::Ground {
+	const Planet *pl;
+	Vector bpos;
+	Matrix brot;
+	void Equ (double x, double z, double &lng, double &lat) const
+	{
+		double rad;
+		pl->GlobalToEquatorial (bpos + mul (brot, Vector (x, 0, z)), lng, lat, rad);
+	}
+	bool Water (double x, double z) const override
+	{
+		double lng, lat;
+		Equ (x, z, lng, lat);
+		return oapiIsWater ((OBJHANDLE)pl, lng, lat);
+	}
+	double SlopeDeg (const basekit::Rect &r) const override
+	{
+		double a = r.rotDeg * RAD, c = cos (a), s = sin (a), e[5], px[5], pz[5];
+		const double sx[5] = { -1, 1, 1, -1, 0 }, sz[5] = { -1, -1, 1, 1, 0 };
+		for (int i = 0; i < 5; i++) {
+			double lx = sx[i] * r.hx, lz = sz[i] * r.hz, lng, lat;
+			px[i] = r.x + c * lx - s * lz, pz[i] = r.z + s * lx + c * lz;
+			Equ (px[i], pz[i], lng, lat);
+			e[i] = Elevation (pl, lng, lat);
+		}
+		double worst = 0.0;
+		for (int i = 0; i < 4; i++) { // (each corner against the middle)
+			double d = std::hypot (px[i] - px[4], pz[i] - pz[4]);
+			if (d > 0.5) worst = std::max (worst, atan (fabs (e[i] - e[4]) / d) * DEG);
+		}
+		return worst;
+	}
+};
+
+const ImU32 COL_OK = IM_COL32 (90, 230, 140, 255), COL_WARN = IM_COL32 (255, 190, 60, 255), COL_BAD = IM_COL32 (255, 80, 70, 255);
+ImU32 VerdictCol (builder::Verdict v) { return v == builder::BAD ? COL_BAD : v == builder::WARN ? COL_WARN : COL_OK; }
+} // namespace
+
 Planet *BuilderView::Body () const
 {
 	return body.empty () ? nullptr : g_psys->GetPlanet (body.c_str ());
@@ -66,10 +106,12 @@ void BuilderView::SetOn (bool o)
 {
 	if (o == on || !g_focusobj || !g_camera) return;
 	if (o) {
-		saved.target = g_camera->Target ();
+		const ::Body *tgt = g_camera->Target ();
+		saved.target = tgt ? tgt->Name () : "";
+		saved.planet = (tgt && tgt->Type () == OBJTP_SURFBASE) ? ((const Base*)tgt)->RefPlanet ()->Name () : "";
 		saved.external = g_camera->IsExternal ();
 		saved.extmode = g_camera->GetExtMode ();
-		saved.dist = g_camera->Distance () / std::max (1.0, saved.target->Size ());
+		saved.dist = g_camera->Distance () / std::max (1.0, tgt ? tgt->Size () : 1.0);
 		saved.phi = g_camera->Phi (), saved.theta = g_camera->Theta ();
 		// the focus's body (or the body it is nearest), the pivot under the focus
 		const SurfParam *sp = g_focusobj->GetSurfParam ();
@@ -89,14 +131,21 @@ void BuilderView::SetOn (bool o)
 		g_camera->CancelBlend (); // (a tool: at once)
 	} else {
 		on = false;
-		if (saved.target) {
-			g_pOrbiter->SetView (saved.target, saved.external ? 1 : 0);
-			if (saved.external) {
-				g_camera->SetTrackMode (saved.extmode);
-				g_camera->SetExtView (saved.dist, saved.phi, saved.theta);
-			}
-			g_camera->CancelBlend ();
-		}
+		// the camera found again by name (a vessel deleted meanwhile, a base
+		// edited: the focus); the external mode always put back (the builder's
+		// ground view is not one to keep: the ground camera's place is lost, Auto)
+		::Body *tgt = nullptr;
+		if (!saved.planet.empty ()) {
+			if (Planet *pl = g_psys->GetPlanet (saved.planet.c_str ())) tgt = pl->GetBase (saved.target.c_str ());
+		} else if (!saved.target.empty ()) tgt = g_psys->GetObj (saved.target.c_str ());
+		bool lost = !tgt;
+		if (lost) tgt = g_focusobj;
+		ExtCamMode mode = saved.extmode == CAMERA_GROUNDOBSERVER ? CAMERA_AUTO : saved.extmode;
+		g_pOrbiter->SetView (tgt, 1);
+		g_camera->SetTrackMode (mode);
+		if (!lost && saved.extmode != CAMERA_GROUNDOBSERVER) g_camera->SetExtView (saved.dist, saved.phi, saved.theta);
+		if (!saved.external) g_pOrbiter->SetView (tgt, 0);
+		g_camera->CancelBlend ();
 	}
 }
 
@@ -120,19 +169,27 @@ void BuilderView::Key (int key, bool ctrl, bool shift)
 		if (selected < 0 || dragPart || !MakeCtx (c) || selected >= (int)c.d.objects.size ()) return;
 		double x, z, r;
 		if (!basetext::Place (c.d.objects[selected], x, z, r)) return;
+		basetext::Doc before (c.d);
 		int li = builder::RunwayLights (c.d, selected);
 		basetext::SetPlace (c.d.objects[selected], x, z, fmod (r + d, 360.0));
 		if (li >= 0) basetext::SetPlace (c.d.objects[li], x, z, fmod (r + d, 360.0));
+		PlanetGround ground;
+		ground.pl = c.pl, ground.bpos = c.b->GPos (), ground.brot = c.b->GRot ();
+		builder::Check k = builder::Rules (c.d, selected, g_pOrbiter->Kit (), ground, c.ships, &before);
+		if (k.v == builder::BAD) { message = k.why; return; }
 		Send (c.d.objects);
 		return;
 	}
 	if (key == OAPI_KEY_DELETE && selected >= 0 && !dragPart) {
 		Ctx c;
 		if (!MakeCtx (c) || selected >= (int)c.d.objects.size ()) return;
+		basetext::Doc before (c.d);
 		int li = builder::RunwayLights (c.d, selected);
 		if (li > selected) c.d.objects.erase (c.d.objects.begin () + li);
 		c.d.objects.erase (c.d.objects.begin () + selected);
 		if (li >= 0 && li < selected) c.d.objects.erase (c.d.objects.begin () + li);
+		builder::Check k = builder::ShipCheck (before, c.d, g_pOrbiter->Kit (), c.ships);
+		if (k.v == builder::BAD) { message = k.why; return; }
 		if (Send (c.d.objects)) selected = -1;
 	}
 }
@@ -212,6 +269,17 @@ void BuilderView::GoToBase (const std::string &name)
 	const Base *b = pl ? pl->GetBase (name.c_str ()) : nullptr;
 	if (!b) return;
 	b->EquPos (pivLng, pivLat);
+	std::vector<basetext::Object> objs; // (big bases spread km from their origin: their pieces' middle)
+	if (g_pOrbiter->BaseEditor ().Objects (pl, name, objs)) {
+		basetext::Doc d;
+		d.objects = objs;
+		std::vector<basekit::Rect> r = basekit::Footprints (d, g_pOrbiter->Kit ());
+		double mx, mz;
+		builder::Middle (r, mx, mz);
+		Vector g (b->GPos () + mul (b->GRot (), Vector (mx, 0, mz)));
+		double rad;
+		pl->GlobalToEquatorial (g, pivLng, pivLat, rad);
+	}
 	dist = std::clamp (1.5 * b->FootprintRadius () + 200.0, DIST0, 0.8 * DIST_MAX);
 	// (looking at it with the ship beyond it, if the ship is near)
 	if (const SurfParam *sp = g_focusobj ? g_focusobj->GetSurfParam () : nullptr)
@@ -337,45 +405,6 @@ void BuilderView::DrawSite ()
 
 // ---- the place step -------------------------------------------------------
 
-namespace {
-// the ground about a base for the rules: water and slopes from the planet
-struct PlanetGround: builder::Ground {
-	const Planet *pl;
-	Vector bpos;
-	Matrix brot;
-	void Equ (double x, double z, double &lng, double &lat) const
-	{
-		double rad;
-		pl->GlobalToEquatorial (bpos + mul (brot, Vector (x, 0, z)), lng, lat, rad);
-	}
-	bool Water (double x, double z) const override
-	{
-		double lng, lat;
-		Equ (x, z, lng, lat);
-		return oapiIsWater ((OBJHANDLE)pl, lng, lat);
-	}
-	double SlopeDeg (const basekit::Rect &r) const override
-	{
-		double a = r.rotDeg * RAD, c = cos (a), s = sin (a), e[5], px[5], pz[5];
-		const double sx[5] = { -1, 1, 1, -1, 0 }, sz[5] = { -1, -1, 1, 1, 0 };
-		for (int i = 0; i < 5; i++) {
-			double lx = sx[i] * r.hx, lz = sz[i] * r.hz, lng, lat;
-			px[i] = r.x + c * lx - s * lz, pz[i] = r.z + s * lx + c * lz;
-			Equ (px[i], pz[i], lng, lat);
-			e[i] = Elevation (pl, lng, lat);
-		}
-		double worst = 0.0;
-		for (int i = 0; i < 4; i++) { // (each corner against the middle)
-			double d = std::hypot (px[i] - px[4], pz[i] - pz[4]);
-			if (d > 0.5) worst = std::max (worst, atan (fabs (e[i] - e[4]) / d) * DEG);
-		}
-		return worst;
-	}
-};
-
-const ImU32 COL_OK = IM_COL32 (90, 230, 140, 255), COL_WARN = IM_COL32 (255, 190, 60, 255), COL_BAD = IM_COL32 (255, 80, 70, 255);
-ImU32 VerdictCol (builder::Verdict v) { return v == builder::BAD ? COL_BAD : v == builder::WARN ? COL_WARN : COL_OK; }
-} // namespace
 
 bool BuilderView::MakeCtx (Ctx &c) const
 {
@@ -393,14 +422,16 @@ bool BuilderView::MakeCtx (Ctx &c) const
 	ImVec2 ds = ImGui::GetIO ().DisplaySize;
 	c.v.c = ImVec2 (ds.x * 0.5f, ds.y * 0.5f);
 	c.v.f = ds.y * 0.5 / g_camera->TanAperture ();
-	// landed ships within 1 km: a square of their size, turned with them
+	// landed ships out to the base's farthest piece and 1 km more: a square
+	// of their size, turned with them
 	c.ships.clear ();
+	double range = builder::ShipRange (basekit::Footprints (c.d, g_pOrbiter->Kit ()));
 	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 		const Vessel *v = g_psys->GetVessel (i);
 		const SurfParam *sp = v->GetSurfParam ();
-		if (!sp || sp->ref != c.pl || v->Destroyed ()) continue;
+		if (!sp || sp->ref != c.pl || v->Destroyed () || v->GetStatus () != FLIGHTSTATUS_LANDED) continue;
 		Vector p (tmul (c.b->GRot (), v->GPos () - c.b->GPos ()));
-		if (std::hypot (p.x, p.z) > 1000.0 || fabs (p.y) > 200.0) continue;
+		if (std::hypot (p.x, p.z) > range) continue;
 		Vector f (tmul (c.b->GRot (), mul (v->GRot (), Vector (0, 0, 1))));
 		c.ships.push_back ({ { p.x, p.z, v->Size (), v->Size (), atan2 (f.z, f.x) * DEG }, v->Name () });
 	}
@@ -444,11 +475,15 @@ void BuilderView::Undo (bool redo)
 	Ctx c;
 	if (!MakeCtx (c) || dragPart) return;
 	std::string cur = basetext::ObjectsText (c.d.objects);
+	builder::Stack keep (stack); // (put back if the step is refused: the stack follows the base)
 	std::string to = redo ? stack.Redo (cur) : stack.Undo (cur);
 	if (to == cur) return;
-	std::vector<basetext::Object> objs;
-	if (!basetext::ParseObjects (to, objs)) return;
-	if (Send (objs) && selected >= (int)objs.size ()) selected = -1;
+	basetext::Doc after;
+	if (!basetext::ParseObjects (to, after.objects)) { stack = keep; return; }
+	builder::Check k = builder::ShipCheck (c.d, after, g_pOrbiter->Kit (), c.ships);
+	if (k.v == builder::BAD) { message = k.why; stack = keep; return; }
+	if (!Send (after.objects)) { stack = keep; return; }
+	if (selected >= (int)after.objects.size ()) selected = -1;
 }
 
 bool BuilderView::Ghost (double x, double z, std::vector<basetext::Object> &out) const
@@ -612,6 +647,13 @@ void BuilderView::DrawScene (Ctx &c)
 	}
 
 	// ---- the placed pieces: the selection, its gizmo -----------------------
+	for (size_t i = 0; i < rects.size (); i++) { // (anchors at the pieces on screen: builder.piece<N>, N the object's index)
+		if (i && owner[i] == owner[i - 1]) continue;
+		ImVec2 ps;
+		if (gizmo::Project (c.v, Vector (rects[i].x, GroundY (c, rects[i].x, rects[i].z), rects[i].z), ps)
+			&& ps.x >= 0 && ps.y >= 0 && ps.x < io.DisplaySize.x && ps.y < io.DisplaySize.y)
+			uianchor::Set (("builder.piece" + std::to_string (owner[i])).c_str (), ps.x, ps.y);
+	}
 	for (size_t i = 0; i < rects.size (); i++)
 		if (owner[i] == selected) DrawRect (c, dl, rects[i], height (c.d.objects[owner[i]]), IM_COL32 (255, 255, 255, 230), 2.0f);
 	if (selected < 0) { check = builder::Check (); }
@@ -620,6 +662,7 @@ void BuilderView::DrawScene (Ctx &c)
 	gizmo::Part hot = gizmo::NONE;
 	Vector origin (sx, placed ? GroundY (c, sx, sz) : 0.0, sz);
 	if (placed && !dragPart && !overUi) hot = gizmo::HitTest (c.v, origin, m, gizmo::GROUND);
+	if (dragPart && !placed) dragPart = 0, check = builder::Check (); // (the piece gone meanwhile: a Lua edit)
 	if (dragPart) {
 		gizmo::Part p = (gizmo::Part)dragPart;
 		bool ctrl = io.KeyCtrl, shift = io.KeyShift;
@@ -637,7 +680,7 @@ void BuilderView::DrawScene (Ctx &c)
 		int li = builder::RunwayLights (d2, selected);
 		basetext::SetPlace (d2.objects[selected], nx, nz, nrot);
 		if (li >= 0) basetext::SetPlace (d2.objects[li], nx, nz, nrot);
-		check = builder::Rules (d2, selected, g_pOrbiter->Kit (), ground, c.ships);
+		check = builder::Rules (d2, selected, g_pOrbiter->Kit (), ground, c.ships, &c.d);
 		std::vector<int> ow2;
 		std::vector<basekit::Rect> r2 = basekit::Footprints (d2, g_pOrbiter->Kit (), &ow2);
 		for (size_t i = 0; i < r2.size (); i++)

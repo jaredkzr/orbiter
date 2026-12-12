@@ -3,6 +3,7 @@
 // [basebuilder] M5: the builder mode's pure parts (Builder.h).
 
 #include "Builder.h"
+#include <set>
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -65,7 +66,8 @@ bool Overlap (const basekit::Rect &a, const basekit::Rect &b)
 	return !Separated (a, b) && !Separated (b, a);
 }
 
-Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships)
+Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships,
+	const basetext::Doc *before)
 {
 	Check k;
 	std::vector<int> owner;
@@ -73,9 +75,19 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 	std::vector<basekit::Rect> mine;
 	for (size_t i = 0; i < r.size (); i++) if (owner[i] == index) mine.push_back (r[i]);
 	if (mine.empty ()) return k; // (nothing on the ground of its own: a runway's lights)
+	std::set<int> had; // (the objects it overlapped before a move or turn)
+	if (before && index < (int)before->objects.size ()) {
+		std::vector<int> ob;
+		std::vector<basekit::Rect> rb = basekit::Footprints (*before, c, &ob);
+		for (size_t a = 0; a < rb.size (); a++) {
+			if (ob[a] != index) continue;
+			for (size_t b = 0; b < rb.size (); b++)
+				if (ob[b] != index && Overlap (rb[a], rb[b])) had.insert (ob[b]);
+		}
+	}
 	for (const basekit::Rect &m : mine) {
 		for (size_t i = 0; i < r.size (); i++)
-			if (owner[i] != index && Overlap (m, r[i])) {
+			if (owner[i] != index && !had.count (owner[i]) && Overlap (m, r[i])) {
 				k.v = BAD, k.why = "overlaps " + Label (d.objects[owner[i]]);
 				return k;
 			}
@@ -94,6 +106,47 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 		k.v = WARN, k.why = buf;
 	}
 	return k;
+}
+
+Check ShipCheck (const basetext::Doc &before, const basetext::Doc &after, const basekit::Catalogue &c, const std::vector<Ship> &ships)
+{
+	Check k;
+	if (ships.empty ()) return k;
+	auto text = [](const basetext::Object &o) { return basetext::ObjectsText ({ o }); };
+	std::multiset<std::string> tb, ta;
+	for (const basetext::Object &o : before.objects) tb.insert (text (o));
+	for (const basetext::Object &o : after.objects) ta.insert (text (o));
+	auto test = [&](const basetext::Doc &d, const std::multiset<std::string> &other) {
+		basetext::Doc one;
+		for (const basetext::Object &o : d.objects) {
+			auto it = other.find (text (o));
+			if (it != other.end ()) continue; // (the same in both)
+			one.objects.assign (1, o);
+			for (const basekit::Rect &m : basekit::Footprints (one, c))
+				for (const Ship &s : ships) {
+					basekit::Rect grown = s.rect;
+					grown.hx += SHIP_MARGIN, grown.hz += SHIP_MARGIN;
+					if (Overlap (m, grown)) { k.v = BAD, k.why = "a ship is there: " + s.name; return true; }
+				}
+		}
+		return false;
+	};
+	if (!test (before, ta)) test (after, tb); // (removed or changed, then added or changed)
+	return k;
+}
+
+double ShipRange (const std::vector<basekit::Rect> &r)
+{
+	double reach = 0.0;
+	for (const basekit::Rect &q : r) reach = std::max (reach, std::hypot (q.x, q.z) + std::hypot (q.hx, q.hz));
+	return reach + 1000.0;
+}
+
+void Middle (const std::vector<basekit::Rect> &r, double &x, double &z)
+{
+	x = z = 0.0;
+	for (const basekit::Rect &q : r) x += q.x, z += q.z;
+	if (!r.empty ()) x /= r.size (), z /= r.size ();
 }
 
 int RunwayLights (const basetext::Doc &d, int rwy)

@@ -260,6 +260,14 @@ bool FootprintOf (const basetext::Object &o, const Catalogue &c, Rect &r)
 			0.5 * (p->hi[0] - p->lo[0]) * sx, 0.5 * (p->hi[2] - p->lo[2]) * sz, rot };
 		return true;
 	}
+	if (scaled && (k == "block" || k == "hangar" || k == "hangar2" || k == "hangar3")) { // (SCALE: the whole width and length, as Baseobj.cpp draws them)
+		r = { x, z, 0.5 * sx, 0.5 * sz, rot };
+		return true;
+	}
+	if (scaled && k == "tank") { // (SCALE: the radius)
+		r = { x, z, sx, sz, rot };
+		return true;
+	}
 	double h = scaled ? std::max (sx, sz) : MESH_REACH;
 	r = { x, z, h, h, rot };
 	return true;

@@ -116,7 +116,7 @@ private:
 	int step = 0;
 	std::string body, base; // (by name: a base's object changes with every edit)
 	struct SavedCamera {
-		::Body *target = nullptr;
+		std::string target, planet; // (by name, found again on leaving: a vessel may go, a base changes with every edit; planet: a base's)
 		bool external = true;
 		ExtCamMode extmode = CAMERA_AUTO;
 		double dist = 4.0, phi = 0.0, theta = 0.0;

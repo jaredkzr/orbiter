@@ -45,7 +45,22 @@ struct Ship { basekit::Rect rect; std::string name; };
 /// footprint overlapped (BAD "overlaps <its mesh or keyword>"), a ship within
 /// SHIP_MARGIN (BAD "a ship is there: <name>"), open sea under its centre (BAD
 /// "open sea"), ground steeper than SLOPE_WARN (WARN "steep ground (N deg)")
-Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships);
+/// With before (the list before a move or turn of that object), overlaps
+/// it already had there are not counted: stock bases stack their old objects.
+Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships,
+	const basetext::Doc *before = nullptr);
+
+/// a whole-list change (a delete, an undo or redo) next to a ship: every
+/// object added, changed or removed between before and after, its footprint
+/// within SHIP_MARGIN of a ship (BAD "a ship is there: <name>")
+Check ShipCheck (const basetext::Doc &before, const basetext::Doc &after, const basekit::Catalogue &c, const std::vector<Ship> &ships);
+
+/// how far from a base's origin ships are looked for: its farthest footprint's
+/// reach and 1 km more [m]
+double ShipRange (const std::vector<basekit::Rect> &r);
+
+/// the middle of a base's footprints (their centres' mean; 0 0 for none)
+void Middle (const std::vector<basekit::Rect> &r, double &x, double &z);
 
 /// a runway's lights (the RUNWAYLIGHTS object at its place and heading; -1 none, or
 /// the object at index is not a runway): they move and go with it

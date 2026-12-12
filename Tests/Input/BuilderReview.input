@@ -1,0 +1,107 @@
+# [basebuilder] M5 whole-branch review fixes (Src/Orbiter/BuilderView.cpp):
+# leaving the builder from the cockpit gives back a camera that follows the
+# ship (I3); a camera target deleted while building (I4); a save leaves the
+# builder first (M4); a stock base's old objects can be turned (C1); a piece
+# next to a parked ship is neither turned nor deleted (I1); the piece of a
+# gizmo drag removed by Lua meanwhile (M2). (Tests/Input/BuilderReview.scn:
+# the delta-glider landed 4 km north of Brighton Beach on the Moon.)
+
+lua v = vessel.get_focusinterface (); M = oapi.get_objhandle ("Moon"); R = oapi.get_size (M)
+lua function st () return oapi.builder_state () end
+lua function mode () return select (2, oapi.get_cameramode ()) end
+wait 10
+
+# I3: from the cockpit and back; F1 then gives a camera on the ship
+key F1
+wait 5
+lua check ("cockpit0", mode () == "cockpit", mode ())
+keydown Left Ctrl
+key B
+keyup Left Ctrl
+waitfor @builder.window
+key Escape
+wait 5
+lua check ("cockpit_back", not st ().on and mode () == "cockpit", mode ())
+key F1
+wait 5
+lua check ("external_after", mode () ~= "ground" and mode () ~= "cockpit" and oapi.get_cameratarget () == v:get_handle (), mode ())
+
+# I4: the camera's target deleted while building: back on the focus
+lua st0 = v:get_status (2); st0.surf_lat = st0.surf_lat + 200 / R; h2 = oapi.create_vessel ("Probe", "DeltaGlider", st0)
+wait 10
+lua oapi.set_cameratarget (h2, 1)
+wait 5
+keydown Left Ctrl
+key B
+keyup Left Ctrl
+waitfor @builder.window
+lua oapi.del_vessel (h2)
+wait 10
+key Escape
+wait 5
+lua check ("target_gone", not st ().on and oapi.get_cameratarget () == v:get_handle () and mode () ~= "ground", mode ())
+
+# M4: a save while building leaves the builder: the camera saved is the player's
+keydown Left Ctrl
+key B
+keyup Left Ctrl
+waitfor @builder.window
+lua saved = oapi.save_scenario ("Tests/BuilderReviewSave")
+lua check ("save_leaves", saved and not st ().on and mode () ~= "ground", tostring (st ().on) .. " " .. mode ())
+
+# C1: Brighton Beach's old objects stack on each other; one is still turned
+keydown Left Ctrl
+key B
+keyup Left Ctrl
+waitfor "@ui:Brighton Beach"
+click "@ui:Brighton Beach"
+wait 30
+waitfor @builder.piece1
+click @builder.piece1
+wait 5
+lua i = st ().selected; check ("stock_selected", i >= 0, "selected " .. i)
+lua r0 = oapi.base_objects (M, "Brighton Beach")[i + 1].rot
+key R
+wait 5
+lua r1 = oapi.base_objects (M, "Brighton Beach")[i + 1].rot
+lua check ("stock_turn", math.abs (math.deg (r1 - r0)) > 10, string.format ("%s rot %.1f deg (was %.1f)", oapi.base_objects (M, "Brighton Beach")[i + 1].kind, math.deg (r1), math.deg (r0)))
+key Escape
+click @builder.sites
+wait 5
+
+# I1: an office 12 m from the parked glider (put there by Lua): not turned, not deleted
+lua st1 = v:get_status (2); oapi.base_create (M, "Ship Base", st1.surf_lng, st1.surf_lat + 12 / R)
+wait 10
+lua ok = oapi.base_set_objects (M, "Ship Base", "MESH\n\tFILE BaseKit\\office\n\tPOS 0 0 0\n\tROT 0\n\tOWNMATERIAL\nEND\nMESH\n\tFILE BaseKit\\office\n\tPOS 0 0 200\n\tROT 0\n\tOWNMATERIAL\nEND\n"); check ("ship_base", ok, "set")
+wait 10
+waitfor "@ui:Ship Base"
+click "@ui:Ship Base"
+wait 30
+waitfor @builder.piece0
+click @builder.piece0
+wait 5
+lua check ("ship_selected", st ().selected == 0, "selected " .. st ().selected)
+key R
+wait 5
+lua o = oapi.base_objects (M, "Ship Base")[1]; check ("ship_turn_refused", math.abs (o.rot) < 1e-6, string.format ("rot %.1f deg", math.deg (o.rot)))
+key Delete
+wait 5
+lua check ("ship_delete_refused", table.getn (oapi.base_objects (M, "Ship Base")) == 2, table.getn (oapi.base_objects (M, "Ship Base")) .. " objects")
+
+# M2: the far office dragged by its gizmo while Lua takes it away: no crash
+key Escape
+waitfor @builder.piece1
+click @builder.piece1
+waitfor @builder.gizmo.handle.x
+move @builder.gizmo.handle.x
+down left
+move @builder.gizmo.handle.x+30,0
+wait 2
+lua oapi.base_set_objects (M, "Ship Base", "MESH\n\tFILE BaseKit\\office\n\tPOS 0 0 0\n\tROT 0\n\tOWNMATERIAL\nEND\n")
+wait 5
+move @builder.origin+200,50
+wait 2
+up left
+wait 5
+lua check ("drag_gone", st ().on and table.getn (oapi.base_objects (M, "Ship Base")) == 1, "on " .. tostring (st ().on) .. ", " .. table.getn (oapi.base_objects (M, "Ship Base")) .. " objects")
+exit
