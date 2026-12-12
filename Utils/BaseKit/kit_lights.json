@@ -1339,6 +1339,545 @@
    1.2
   ]
  ],
+ "space_corridor_airlock_callisto": [
+  [
+   [
+    0.0,
+    3.4000000000000004,
+    1.2
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   1.0
+  ]
+ ],
+ "space_corridor_airlock_ceres": [
+  [
+   [
+    0.0,
+    3.4000000000000004,
+    1.2
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   1.0
+  ]
+ ],
+ "space_corridor_airlock_europa": [
+  [
+   [
+    0.0,
+    5.8,
+    1.2
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   1.0
+  ]
+ ],
+ "space_corridor_airlock_mars": [
+  [
+   [
+    0.0,
+    3.4000000000000004,
+    1.2
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   1.0
+  ]
+ ],
+ "space_corridor_airlock_mercury": [
+  [
+   [
+    0.0,
+    3.4000000000000004,
+    1.2
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   1.0
+  ]
+ ],
+ "space_corridor_airlock_moon": [
+  [
+   [
+    0.0,
+    3.4000000000000004,
+    1.2
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   1.0
+  ]
+ ],
+ "space_corridor_airlock_titan": [
+  [
+   [
+    0.0,
+    3.4000000000000004,
+    1.2
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   1.0
+  ]
+ ],
+ "space_corridor_bend_callisto": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_bend_ceres": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_bend_europa": [
+  [
+   [
+    0,
+    7.6,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_bend_mars": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_bend_mercury": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_bend_moon": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_bend_titan": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_cross_callisto": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_cross_ceres": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_cross_europa": [
+  [
+   [
+    0,
+    7.6,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_cross_mars": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_cross_mercury": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_cross_moon": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_cross_titan": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_s16_callisto": [
+  [
+   [
+    0,
+    4.4,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.5
+  ]
+ ],
+ "space_corridor_s16_ceres": [
+  [
+   [
+    0,
+    4.4,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.5
+  ]
+ ],
+ "space_corridor_s16_europa": [
+  [
+   [
+    0,
+    6.4,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.5
+  ]
+ ],
+ "space_corridor_s16_mars": [
+  [
+   [
+    0,
+    4.4,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.5
+  ]
+ ],
+ "space_corridor_s16_mercury": [
+  [
+   [
+    0,
+    4.4,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.5
+  ]
+ ],
+ "space_corridor_s16_moon": [
+  [
+   [
+    0,
+    4.4,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.5
+  ]
+ ],
+ "space_corridor_s16_titan": [
+  [
+   [
+    0,
+    4.0,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.5
+  ]
+ ],
+ "space_corridor_s4_callisto": [],
+ "space_corridor_s4_ceres": [],
+ "space_corridor_s4_europa": [],
+ "space_corridor_s4_mars": [],
+ "space_corridor_s4_mercury": [],
+ "space_corridor_s4_moon": [],
+ "space_corridor_s4_titan": [],
+ "space_corridor_s8_callisto": [],
+ "space_corridor_s8_ceres": [],
+ "space_corridor_s8_europa": [],
+ "space_corridor_s8_mars": [],
+ "space_corridor_s8_mercury": [],
+ "space_corridor_s8_moon": [],
+ "space_corridor_s8_titan": [],
+ "space_corridor_tee_callisto": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_tee_ceres": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_tee_europa": [
+  [
+   [
+    0,
+    7.6,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_tee_mars": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_tee_mercury": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_tee_moon": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
+ "space_corridor_tee_titan": [
+  [
+   [
+    0,
+    5.2,
+    0
+   ],
+   [
+    1.0,
+    0.9,
+    0.7
+   ],
+   0.8
+  ]
+ ],
  "space_dome": [
   [
    [

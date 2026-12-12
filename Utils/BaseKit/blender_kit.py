@@ -13,7 +13,9 @@ kits' tiling materials (kittex.py), in world units. Collision: proxy shapes
 where the drawn ones are detailed (kitlib).
 
 Writes Meshes/BaseKit/<asset>.msh, and the assets' lights into
-Utils/BaseKit/kit_lights.json (for the layouts' LIGHT lines).
+Utils/BaseKit/kit_lights.json (for the layouts' LIGHT lines), their snap
+points and raised pads into Utils/BaseKit/kit_snaps.json (catalogue.py's
+PORT and PAD lines; base builder M9).
 """
 
 import json, math, os, subprocess, sys
@@ -1701,6 +1703,193 @@ def lcc (A):
 	for t in (0.33, 0.67):
 		p = a + d * t; A.add (box (2.0, 10.0, 2.0, (p.x, 0, p.z)), CONCRETE)
 
+# ----------------------------------------------------------------------
+# base builder M9: the corridor kit (docs/superpowers/specs/
+# 2026-12-12-base-builder-m9-art-design.md section 1): pressurised tubes
+# between the habs, their ports on a 4 m grid, each port a dark collar and
+# a steel flange (a mated pair reads as a berthing ring)
+
+CORR_R = 1.6                         # the tube's radius [m]
+CORR_KINDS = {'s4': 4.0, 's8': 8.0, 's16': 16.0}  # (the straights' lengths)
+CORR_NODES = {'bend': ((0, -1), (1, 0)), 'tee': ((-1, 0), (1, 0), (0, 1)), 'cross': ((-1, 0), (1, 0), (0, -1), (0, 1))}
+
+def corr_ax (body):
+	"""the tube's axis height: the hab's door sill + 1.2 m"""
+	return 4.3 if BODIES[body]['legs'] else 1.9
+
+def corr_style (body):
+	p = BODIES[body]
+	return 'legs' if p['legs'] else ('insul' if p['insul'] else 'berm')
+
+def hcyl (r, a, b, n=24, caps=(True, True)):
+	"""a cylinder of radius r about the horizontal line from a to b"""
+	a, b = Vector (a), Vector (b)
+	d = b - a
+	return cylinder (r, d.length, n, tuple (a), axis='z', caps=caps, rot_y=math.degrees (math.atan2 (d.x, d.z)))
+
+def corridor_port (A, p, d):
+	"""a port at p facing out along d (dx, dz): its collar and flange (detail:
+	the footprint stops 0.75 m short of a port), its snap point"""
+	x, y, z = p
+	inner = (x - d[0] * 0.75, y, z - d[1] * 0.75)
+	A.add (hcyl (1.95, inner, p), HULL_DARK, role='detail')
+	A.add (hcyl (2.05, (x - d[0] * 0.12, y, z - d[1] * 0.12), p), STEEL, role='detail')
+	A.port (p, d)
+
+def corridor_tube (A, body, z0, z1, ax):
+	"""a straight tube along z from z0 to z1, its axis ax up"""
+	mat = INSUL if BODIES[body]['insul'] else HULL
+	A.add (hcyl (CORR_R, (0, ax, z0), (0, ax, z1), caps=(False, False)), mat, uv='cyl', axis=(0, 0, 1), centre=(0, ax, 0))
+
+def ridge (A, body, z0, z1, taper=(True, True), seed=1):
+	"""regolith heaped over a tube along z (z0..z1): a half-ellipse 6.2 m wide,
+	3.9 m high, lumpy, its ends tapered down so the tube's neck shows"""
+	import random
+	L = z1 - z0
+	zs = sorted (set ([z0, z1] + [z0 + L * k / max (1, int (math.ceil (L / 2.0))) for k in range (int (math.ceil (L / 2.0)) + 1)]
+		+ ([z0 + t for t in (0.3, 0.7, 1.2)] if taper[0] else []) + ([z1 - t for t in (0.3, 0.7, 1.2)] if taper[1] else [])))
+	zs = [z for z in zs if z0 - 1e-6 <= z <= z1 + 1e-6]
+	def scale (z):
+		s = 1.0
+		for end, on in ((z - z0, taper[0]), (z1 - z, taper[1])):
+			if not on: continue
+			t = max (0.0, end)
+			for (a, sa), (b, sb) in zip (((0, 0.5), (0.3, 0.75), (0.7, 0.93), (1.2, 1.0)), ((0.3, 0.75), (0.7, 0.93), (1.2, 1.0), (1e9, 1.0))):
+				if a <= t <= b: s = min (s, sa + (sb - sa) * (t - a) / (b - a) if b < 1e8 else 1.0); break
+		return s
+	bm = kl._bm ()
+	rows = []
+	for z in zs:
+		s = scale (z)
+		row = []
+		for i in range (9):
+			a = math.pi * i / 8
+			x, y = 3.1 * math.cos (a) * s, 3.9 * math.sin (a) * s
+			k = 1.0 + 0.06 * (math.sin (7.1 * x + 3.0 * z + seed) * 0.5 + math.sin (11.3 * z - 5.2 * x + seed) * 0.5) * (y / 3.9)
+			row.append (bm.verts.new ((x * k, y * k, z)))
+		rows.append (row)
+	for r0, r1 in zip (rows, rows[1:]):
+		for i in range (8):
+			bm.faces.new ((r0[i], r0[i + 1], r1[i + 1], r1[i]))
+	for row, on in ((rows[0], True), (rows[-1], True)):
+		c = bm.verts.new ((0, 0, row[0].co.z))
+		for i in range (8): bm.faces.new ((c, row[i + 1], row[i]))
+	bmesh.ops.recalc_face_normals (bm, faces=bm.faces[:])
+	A.add (bm, soil (body))
+
+def corr_support (A, body, z, ax):
+	"""what carries the tube at z: a saddle (Titan), legs (Europa); under a berm nothing"""
+	st = corr_style (body)
+	if st == 'insul':
+		A.add (box (3.0, 0.9, 0.5, (0, 0, z)), STEEL)
+	elif st == 'legs':
+		A.add (box (2.6, 0.25, 0.4, (0, ax - 1.75, z)), STEEL)
+		for sx in (-1, 1):
+			A.add (rod_between ((sx * 2.4, 0, z), (sx * 1.1, ax - 1.7, z), 0.16, 8), STEEL)
+			A.add (cylinder (0.45, 0.12, 10, (sx * 2.4, 0, z)), STEEL)
+
+def a_corridor_straight (body, kind):
+	L = CORR_KINDS[kind]
+	A = Asset ('space_corridor_%s_%s' % (kind, body.lower ()))
+	ax, st = corr_ax (body), corr_style (body)
+	h = L / 2 - 0.75
+	corridor_tube (A, body, -h, h, ax)
+	for s in (-1, 1): corridor_port (A, (0, ax, s * L / 2), (0, s))
+	bays = [-L / 2 + 2 + 4 * k for k in range (int (L / 4))]
+	for z in bays: corr_support (A, body, z, ax)
+	if st == 'legs':
+		for z in bays:
+			A.add (cylinder (1.63, 0.6, 24, (0, ax, z - 0.3), axis='z', caps=(False, False)), MLI, uv='cyl', axis=(0, 0, 1), centre=(0, ax, 0))
+	if st in ('legs', 'insul'):
+		for k in range (1, int (L / 4)):
+			for sx in (-1, 1): A.add (box (0.1, 0.5, 1.0, (sx * 1.58, ax + 0.05, -L / 2 + 4 * k)), GLASS)
+		A.add (rod_between ((0.9, ax + 1.4, -h), (0.9, ax + 1.4, h), 0.07, 6), STEEL, role='detail')
+		A.add (box (0.3, 0.06, 2 * h, (-0.8, ax + 1.36, 0)), HULL_DARK, role='detail')
+	if st == 'berm':
+		ridge (A, body, -h, h, seed=sum (map (ord, body + kind)))
+		for sx in (-1, 1): A.add (box (0.35, 0.4, 2 * h, (sx * 3.25, 0, 0)), soil (body))
+	if kind == 's16':
+		top = 3.9 if st == 'berm' else ax + 1.6
+		if st == 'berm': A.add (cylinder (0.05, 0.3, 6, (0, top - 0.1, 0)), STEEL, role='detail')
+		A.add (box (0.3, 0.1, 0.3, (0, top + (0.2 if st == 'berm' else 0.0), 0)), LAMP, role='detail')
+		A.light ((0, top + 0.5, 0), WHITE, 0.5)
+	# collision
+	if st == 'berm': proxy_box (A, 5.0, 3.7, L, (0, 0, 0))
+	elif st == 'legs': proxy_box (A, 3.2, 3.2, L, (0, ax - 1.6, 0))
+	else: proxy_box (A, 3.2, ax + 1.6, L, (0, 0, 0))
+	return A
+
+def a_corridor_node (body, kind):
+	"""a junction: a vertical drum (the hab's node in small) with a stub per port, 8 x 8 m"""
+	A = Asset ('space_corridor_%s_%s' % (kind, body.lower ()))
+	ax, st = corr_ax (body), corr_style (body)
+	y0 = ax - CORR_R
+	tube = INSUL if st == 'insul' else HULL
+	A.add (cylinder (2.6, 4.4, 32, (0, y0, 0)), INSUL if st == 'insul' else HULL_DARK, uv='cyl', axis=(0, 1, 0), centre=(0, 0, 0))
+	if st != 'insul':
+		A.add (cylinder (2.66, 0.5, 32, (0, y0 + 3.5, 0), caps=(False, False)), MLI, uv='cyl', axis=(0, 1, 0), centre=(0, 0, 0))
+	A.add (cylinder (2.8, 0.2, 32, (0, y0 + 4.4, 0)), STEEL)
+	A.add (cylinder (0.6, 0.15, 16, (0.9, y0 + 4.6, -0.6)), HULL_DARK, role='detail')  # (an EVA hatch on the roof)
+	A.add (box (0.4, 0.12, 0.25, (0, y0 + 4.6, 2.4)), LAMP, role='detail')
+	A.light ((0, y0 + 4.9, 0), WHITE, 0.8)
+	dirs = CORR_NODES[kind]
+	for d in dirs:
+		A.add (hcyl (CORR_R, (d[0] * 2.4, ax, d[1] * 2.4), (d[0] * 3.25, ax, d[1] * 3.25), caps=(False, False)), tube, uv='cyl', axis=(d[0], 0, d[1]), centre=(0, ax, 0))
+		corridor_port (A, (d[0] * 4.0, ax, d[1] * 4.0), d)
+		proxy_box (A, 3.2, 3.2 if st == 'legs' else ax + 1.6, 1.5, (d[0] * 3.25, ax - 1.6 if st == 'legs' else 0, d[1] * 3.25), math.degrees (math.atan2 (d[0], d[1])))
+	for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+		if d in dirs: continue
+		A.add (box (1.2, 0.7, 0.1, (d[0] * 2.62, ax + 0.9, d[1] * 2.62), math.degrees (math.atan2 (d[0], d[1]))), GLASS)
+	if st in ('insul', 'berm'):
+		A.add (cylinder (2.2, 0.3, 16, (0, 0, 0)), STEEL)
+	if st == 'berm':
+		sk = cylinder (3.25, 2.4, 32, (0, 0, 0), caps=(False, True), r2=2.7)
+		seed = sum (map (ord, body + kind))
+		for v in sk.verts:
+			if v.co.y > 0.1:
+				k = 1.0 + 0.05 * math.sin (5.0 * math.atan2 (v.co.x, v.co.z) + seed)
+				v.co.x *= k; v.co.z *= k
+		A.add (sk, soil (body))
+	if st == 'legs':
+		for sx in (-1, 1):
+			for sz in (-1, 1):
+				A.add (rod_between ((sx * 2.3, 0, sz * 2.3), (sx * 1.6, y0 + 0.05, sz * 1.6), 0.2, 8), STEEL)
+				A.add (cylinder (0.45, 0.12, 10, (sx * 2.3, 0, sz * 2.3)), STEEL)
+	proxy_box (A, 5.2, 4.6 if st == 'legs' else y0 + 4.6, 5.2, (0, y0 if st == 'legs' else 0, 0))
+	return A
+
+def a_corridor_airlock (body):
+	"""an end cap: a short tube to a bulkhead with a hatch, a porch and steps
+	(Europa: a stair down from the raised door)"""
+	A = Asset ('space_corridor_airlock_%s' % body.lower ())
+	ax, st = corr_ax (body), corr_style (body)
+	sill = ax - 1.2
+	corridor_tube (A, body, -1.25, 0.6, ax)
+	corridor_port (A, (0, ax, -2.0), (0, -1))
+	A.add (cylinder (1.75, 0.35, 24, (0, ax, 0.6), axis='z'), STEEL)
+	hatch (A, (0, sill, 1.0))
+	A.add (box (3.0, sill, 1.6, (0, 0, 1.9)), STEEL)
+	A.add (box (3.0, 0.02, 1.6, (0, sill, 1.9)), GRATING, role='detail')
+	for sx in (-1, 1): handrail (A, (sx * 1.45, sill, 1.1), (sx * 1.45, sill, 2.7), posts=2)
+	if st == 'legs':
+		run = math.hypot (sill, 4.4)
+		A.add (place (box (1.2, 0.08, run, (0, 0, 0)), (0, sill / 2 - 0.04, 2.7 + 2.2), rot_x=math.degrees (math.atan2 (sill, 4.4))), GRATING)
+		for sx in (-1, 1): handrail (A, (sx * 0.6, sill, 2.7), (sx * 0.6, 0, 7.1), posts=3)
+	else:
+		A.add (box (3.0, 0.35, 0.4, (0, 0, 2.9)), STEEL)
+	corr_support (A, body, -0.3, ax)
+	if st == 'berm':
+		ridge (A, body, -1.25, 0.5, taper=(True, False), seed=sum (map (ord, body + 'airlock')))
+		A.add (box (6.4, 4.0, 0.15, (0, 0, 0.5)), HULL_DARK)
+	proxy_box (A, 3.2, ax + 1.6, 3.0, (0, 0, -0.5))
+	proxy_box (A, 3.0, sill, 1.6, (0, 0, 1.9))
+	return A
+
+def a_corridor (kind, body):
+	if kind in CORR_KINDS: return a_corridor_straight (body, kind)
+	if kind in CORR_NODES: return a_corridor_node (body, kind)
+	return a_corridor_airlock (body)
+
 KITS = {
 	'earth': {'tower_red': lambda: a_tower ('red'), 'tower_grey': lambda: a_tower ('grey'), 'mast': a_earth_mast,
 		'watertower': a_watertower, 'spheres': a_spheres, 'tanks': a_tanks,
@@ -1714,7 +1903,9 @@ KITS = {
 		+ [('space_dome', a_dome), ('space_greenhouse', a_greenhouse), ('space_solar', a_solar),
 		   ('space_radiator', a_radiator), ('space_reactor', a_reactor), ('space_comms', a_comms),
 		   ('space_garage', a_garage), ('space_massdriver', a_massdriver), ('space_solar_tower', a_solar_tower),
-		   ('space_radioarray', a_radioarray), ('space_aerostat', a_aerostat), ('space_aerostat_terminal', a_aerostat_terminal)]),
+		   ('space_radioarray', a_radioarray), ('space_aerostat', a_aerostat), ('space_aerostat_terminal', a_aerostat_terminal)]
+		+ [(('space_corridor_%s_%s' % (k, b.lower ())), (lambda k=k, b=b: a_corridor (k, b)))
+			for k in ('s4', 's8', 's16', 'bend', 'tee', 'cross', 'airlock') for b in BODIES]),
 	'cape': {'KLC39B': a_klc39b, 'KLC39A': a_klc39a, 'KLC39Bground': a_pad_ground, 'MLP': a_mlp, 'vab': a_vab},
 }
 
@@ -1728,6 +1919,8 @@ def main ():
 	check = '--check' in args
 	lights_path = os.path.join (HERE, 'kit_lights.json')
 	lights = json.load (open (lights_path)) if os.path.exists (lights_path) else {}
+	snaps_path = os.path.join (HERE, 'kit_snaps.json')
+	snaps = json.load (open (snaps_path)) if os.path.exists (snaps_path) else {}
 	failed = []
 	for name, build in KITS[kit].items ():
 		if which != 'all' and which != name: continue
@@ -1735,6 +1928,8 @@ def main ():
 		path = os.path.join (root, 'Meshes', 'BaseKit', name + '.msh')
 		ntri = kl.write (A, path)
 		lights[name] = [[list (p), list (c), s] for p, c, s in A.lights]
+		if A.ports or A.pad:  # (pieces without: theirs kept, e.g. the habs' doors, written by hand)
+			snaps[name] = dict ([('ports', A.ports)] if A.ports else []) | (dict (pad=A.pad) if A.pad else {})
 		print ('%s: %d triangles, %d lights' % (name, ntri, len (A.lights)), flush=True)
 		if check:
 			r = subprocess.run ([sys.executable if not sys.executable.endswith ('blender') else 'python3',
@@ -1744,6 +1939,7 @@ def main ():
 			print (r.stdout.rstrip ())
 			if r.returncode: failed.append (name)
 	json.dump (lights, open (lights_path, 'w'), indent=1, sort_keys=True)
+	json.dump (snaps, open (snaps_path, 'w'), indent=1, sort_keys=True)
 	if failed: raise SystemExit ('footprint/mesh checks failed: ' + ', '.join (failed))
 
 if __name__ == '__main__':

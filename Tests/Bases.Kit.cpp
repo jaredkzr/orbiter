@@ -361,3 +361,40 @@ TEST_CASE ("The kit's habs, dome and greenhouse have doors to snap to", "[Ports]
 	port ("space_greenhouse", 1.9, 20.15);
 	CHECK_FALSE (c.Find ("space_hab_moon")->hasPad);
 }
+
+TEST_CASE ("The corridor kit: seven kinds in seven bodies, ports on a 4 m grid", "[Corridors]")
+{
+	basekit::Catalogue c;
+	REQUIRE (c.Load (KIT_CFG));
+	const char *kinds[] = { "s4", "s8", "s16", "bend", "tee", "cross", "airlock" };
+	const int nports[] = { 2, 2, 2, 2, 3, 4, 1 };
+	for (const char *b : { "moon", "mars", "mercury", "titan", "europa", "callisto", "ceres" })
+		for (int k = 0; k < 7; k++) {
+			std::string mesh = std::string ("space_corridor_") + kinds[k] + "_" + b;
+			const basekit::Piece *p = c.Find (mesh);
+			INFO (mesh);
+			REQUIRE (p);
+			CHECK (p->group == std::string ("corridor_") + kinds[k]);
+			CHECK (p->category == "offworld");
+			CHECK ((int)p->ports.size () == nports[k]);
+			for (const basekit::Port &q : p->ports) CHECK (q.y == Approx (std::string (b) == "europa" ? 4.3 : 1.9));
+		}
+	auto has = [](const basekit::Piece *p, double x, double z, double dx, double dz) {
+		for (const basekit::Port &q : p->ports)
+			if (std::fabs (q.x - x) < 1e-6 && std::fabs (q.z - z) < 1e-6 && std::fabs (q.dx - dx) < 1e-6 && std::fabs (q.dz - dz) < 1e-6) return true;
+		return false;
+	};
+	const basekit::Piece *s8 = c.Find ("space_corridor_s8_moon");
+	CHECK (has (s8, 0, 4, 0, 1));
+	CHECK (has (s8, 0, -4, 0, -1));
+	CHECK (s8->hi[2] == Approx (4 - 0.75));
+	CHECK (s8->lo[2] == Approx (-(4 - 0.75)));
+	const basekit::Piece *bend = c.Find ("space_corridor_bend_europa");
+	CHECK (has (bend, 0, -4, 0, -1));
+	CHECK (has (bend, 4, 0, 1, 0));
+	const basekit::Piece *al = c.Find ("space_corridor_airlock_titan");
+	CHECK (has (al, 0, -2, 0, -1));
+	CHECK (al->lo[2] == Approx (-1.25));
+	CHECK (c.Resolve ("corridor_tee", "Moon", "") == "space_corridor_tee_moon");
+	CHECK (c.Resolve ("corridor_s16", "Europa", "") == "space_corridor_s16_europa");
+}
