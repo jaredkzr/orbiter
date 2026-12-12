@@ -980,6 +980,7 @@ void Interpreter::LoadAPI ()
 		{"save_frame", oapi_save_frame}, // [basebuilder]
 		{"basekit_pieces", oapi_basekit_pieces}, // [basebuilder]
 		{"basekit_resolve", oapi_basekit_resolve}, // [basebuilder]
+		{"base_vklights", oapi_base_vklights}, // [basebuilder]
 		{"create_annotation", oapiCreateAnnotation},
 		{"del_annotation", oapiDelAnnotation},
 		{"get_annotations", oapiGetAnnotations},
@@ -3551,6 +3552,14 @@ int Interpreter::oapi_basekit_pieces (lua_State *L)
 		}
 		lua_rawseti (L, -2, i + 1);
 	}
+	return 1;
+}
+/*** @function base_vklights @tparam handle hbase @treturn string its own Vulkan lights text (nil: a stock base's file is used) */
+int Interpreter::oapi_base_vklights (lua_State *L)
+{
+	OBJHANDLE h = lua_toObject (L, 1);
+	const char *t = h ? ::oapiGetBaseVkLights (h) : nullptr;
+	if (t) lua_pushstring (L, t); else lua_pushnil (L);
 	return 1;
 }
 /*** @function basekit_resolve @tparam handle hplanet @tparam string group (e.g. "hab") @treturn string the mesh of the planet's version, or nil */

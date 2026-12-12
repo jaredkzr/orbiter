@@ -16,6 +16,7 @@
 #ifndef __BASEKIT_H
 #define __BASEKIT_H
 
+#include "BaseText.h"
 #include <map>
 #include <string>
 #include <vector>
@@ -55,6 +56,15 @@ private:
 	std::map<std::string, std::string> byBody, byClass; // (lower-case name -> variant)
 	std::string defVariant;
 };
+
+/// A base's Vulkan lights text (Config/VK/Bases format; "" none) with its
+/// kit lights made again from its objects: the "; BEGIN kitlights" ...
+/// "; END kitlights" block, each MESH with FILE BaseKit\<piece> giving
+/// its piece's lights placed by its POS, ROT and SCALE (LIGHTABS for a
+/// floating base: an Altitude header), as Utils/BaseKit/kitlights.py
+/// writes them. Other lines kept. No block and no lights: unchanged; an
+/// empty text and lights: kitlights.py's header line first.
+std::string SetKitLights (const std::string &vk, const basetext::Doc &d, const Catalogue &c);
 
 /// (lower case, for lookups)
 std::string Lower (std::string s);

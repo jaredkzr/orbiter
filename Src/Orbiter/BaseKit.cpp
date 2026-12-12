@@ -4,6 +4,9 @@
 #include "BaseKit.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 
@@ -135,6 +138,71 @@ std::string Catalogue::Resolve (const std::string &group, const std::string &bod
 		if (c != byClass.end ()) { std::string m = mesh (c->second); if (!m.empty ()) return m; }
 	}
 	return mesh (defVariant);
+}
+
+// ---- kit lights
+
+namespace {
+const char *KIT_BEGIN = "; BEGIN kitlights";
+const char *KIT_END = "; END kitlights";
+
+// an object's line "KEY v..." (any case, leading blanks): its words after the key
+bool Line (const basetext::Object &o, const char *key, std::vector<std::string> &words)
+{
+	for (const std::string &l : o.lines) {
+		std::istringstream ss (l);
+		std::string k;
+		if (!(ss >> k) || Lower (k) != Lower (key)) continue;
+		words.clear ();
+		for (std::string w; ss >> w;) words.push_back (w);
+		return true;
+	}
+	return false;
+}
+} // namespace
+
+std::string SetKitLights (const std::string &vk, const basetext::Doc &d, const Catalogue &c)
+{
+	const bool floating = !basetext::Header (d, "Altitude").empty ();
+	std::string lines;
+	char buf[160];
+	for (const basetext::Object &o : d.objects) {
+		if (Lower (o.keyword) != "mesh") continue;
+		std::vector<std::string> w;
+		if (!Line (o, "FILE", w) || w.empty ()) continue;
+		std::string f = Lower (w[0]);
+		if (f.compare (0, 8, "basekit\\") != 0 && f.compare (0, 8, "basekit/") != 0) continue;
+		const Piece *p = c.Find (f.substr (8));
+		if (!p) continue;
+		double pos[3] = { 0, 0, 0 }, rot = 0, sc[3] = { 1, 1, 1 };
+		if (Line (o, "POS", w) && w.size () >= 3) for (int i = 0; i < 3; i++) pos[i] = std::atof (w[i].c_str ());
+		if (Line (o, "ROT", w) && !w.empty ()) rot = std::atof (w[0].c_str ());
+		if (Line (o, "SCALE", w) && !w.empty ()) {
+			if (w.size () >= 3) for (int i = 0; i < 3; i++) sc[i] = std::atof (w[i].c_str ());
+			else sc[0] = sc[1] = sc[2] = std::atof (w[0].c_str ());
+		}
+		double a = rot * 3.14159265358979323846 / 180.0;
+		for (const Light &l : p->lights) {
+			double x = l.x * sc[0], y = l.y * sc[1], z = l.z * sc[2];
+			double X = std::cos (a) * x - std::sin (a) * z; // (Mesh::Rotate ROTATE_Y)
+			double Z = std::sin (a) * x + std::cos (a) * z;
+			snprintf (buf, sizeof (buf), "%s %.2f %.2f %.2f  %.2f %.2f %.2f  %.2f\n", floating ? "LIGHTABS" : "LIGHT",
+				pos[0] + X, pos[1] + y, pos[2] + Z, l.r, l.g, l.b, l.size);
+			lines += buf;
+		}
+	}
+	size_t a = vk.find (KIT_BEGIN);
+	if (a == std::string::npos && lines.empty ()) return vk;
+	std::string block = std::string (KIT_BEGIN) + "\n; (made by Utils/BaseKit/kitlights.py: the kit's lights where the base puts its assets)\n" + lines + KIT_END + "\n";
+	if (a != std::string::npos) {
+		size_t b = vk.find (KIT_END, a);
+		b = b == std::string::npos ? std::string::npos : vk.find ('\n', b);
+		return vk.substr (0, a) + block + (b == std::string::npos ? std::string () : vk.substr (b + 1));
+	}
+	std::string text = vk;
+	if (text.empty ()) text = "; Lights of " + basetext::Header (d, "Name") + " for the Vulkan client (base frame [m]: x south, y up, z east)\n";
+	while (!text.empty () && text.back () == '\n') text.pop_back ();
+	return text + "\n" + block;
 }
 
 } // namespace basekit

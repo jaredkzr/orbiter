@@ -3,6 +3,8 @@
 // [basebuilder] Live base edits (BaseEdit.h).
 
 #include "BaseEdit.h"
+#include <fstream>
+#include "BaseKit.h"
 #include "Base.h"
 #include "Planet.h"
 #include "Psys.h"
@@ -168,6 +170,17 @@ Result Editor::Commit (State &s, const basetext::Doc &d0)
 	snprintf (size, sizeof (size), "%.0f", std::max (200.0, std::ceil (basetext::Footprint (d))));
 	basetext::SetHeader (d, "Size", size);
 	s.text = basetext::Write (d);
+	// its kit pieces' lamps where its pieces now are (a stock base's lights: its file's, the first time)
+	std::string vk = s.vk;
+	if (vk.empty () && s.stock) {
+		std::string fn = "Config/VK/Bases/" + s.name + ".cfg";
+		for (char &c : fn) if (c == ' ') c = '_';
+		std::ifstream f (fn, std::ios::binary);
+		std::stringstream ss;
+		ss << f.rdbuf ();
+		vk = ss.str ();
+	}
+	s.vk = basekit::SetKitLights (vk, d, g_pOrbiter->Kit ());
 	Result r;
 	r.ok = true;
 	return r;
