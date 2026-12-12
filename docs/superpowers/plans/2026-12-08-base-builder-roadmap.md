@@ -12,7 +12,7 @@ milestone leaves working, tested software.
 | M1 | Save-carried bases — **landed 2026-12-09** (b14f5d0..e1bd197, branch base-builder/m1) | 1 (BEGIN_BASES), 3 (text form) | A base made from text; `BEGIN_BASES` NEW/EDIT/REMOVE applied in each Planet constructor before `Planet::Setup` (so levelling, decks and dry land come from the final list) and written on save; damaged sections kept; VK lights and runway lights from the base's own text. Round-trip tested; full serial ctest 342/342. | — |
 | M2 | Worlds — **landed 2026-12-10** (d2ca8d2..HEAD, branch base-builder/m2; final review fixes included) | 1, 2, 5 (ship snapshots) | `Worlds/<name>/` folders, `BEGIN_WORLD`, autosave rotation, quicksave into the world, `BEGIN_SHIPDEFS` + `ShipDefs/` snapshots, launcher Worlds tab (Continue / Load / New from scenario / Fresh start with a first ship / Rename / Delete). | M1 |
 | M3 | Live base edits — **landed 2026-12-10** (d3e2068..HEAD, branch base-builder/m3 from m2) | 3 | `BaseEdit` API: create / delete / add, move, remove object at runtime; per-base rebuild of levelling (TerrainDetail flats, tile invalidation), collision hulls (content-hash cache), pads and runways, nav; VK client rebuilds the changed base. Lua bindings for tests. Parked-ship refusal rules. | M1 |
-| M4 | Piece catalogue + Earth clearing | 4 (catalogue), 9, 7 (body variants) | `Config/BaseKit/Catalogue.cfg` generated from `footprints.json` / `kit_lights.json`; closest-match body variants; city and scatter runtime clearing + `BEGIN_CLEARED`. | M3 |
+| M4 | Piece catalogue + Earth clearing — **landed 2026-12-11** (bf1dda9..HEAD, branch base-builder/m4 from main; final review fixes included) | 4 (catalogue), 9, 7 (body variants) | `Config/BaseKit/Catalogue.cfg` generated from `footprints.json` / `kit_lights.json`; closest-match body variants; kit lights follow edited pieces; city and scatter cleared under each piece's footprint (no `BEGIN_CLEARED`: the bases carry it); only the cells near an edit made again, in the core and the Vulkan client. Full serial ctest 385/385. | M3 |
 | M5 | Builder mode UI | 4 | Site picker on map/globe, placement camera, catalogue panel, ghost preview with rule colours, Creator gizmo move/rotate, delete, undo/redo, stock base copy-on-edit + Reset to stock. | M3, M4 |
 | M6 | Launch dialog + orbit spawn | 5 | Spawn stock/Creator ships on pads and runway thresholds (size and occupancy checks), orbit spawn (body, altitude or Ap/Pe, inclination, LAN), last-ship-lost opens the dialog. | M2, M3 |
 | M7 | Floating bases | 4 (floating) | Aerostats as pieces adding 75 m decks; deck-only placement; floating base creation at a chosen altitude. | M5 |
@@ -130,3 +130,50 @@ Project rules that apply to every milestone:
   readers can race the swap; stock VK runway lights can linger until the
   VBase rebuild.
 
+## Notes for later milestones (from M4)
+
+- The catalogue (`Src/Orbiter/BaseKit.h`, `g_pOrbiter->Kit ()`, loaded on
+  first use from `Config/BaseKit/Catalogue.cfg`; regenerate with
+  `Utils/BaseKit/catalogue.py`): `Pieces ()` (mesh, name, category, group,
+  variant, x/z box, lights), `Find (mesh)` (any case), `Resolve (group,
+  body, surfaceClass)` (body table, then the procedural class, then the
+  moon variant). OAPI `oapiBaseKitCount` / `oapiBaseKitPiece` /
+  `oapiBaseKitResolve`; Lua `oapi.basekit_pieces ()`, `oapi.basekit_resolve
+  (group, hPlanet)`. M5's catalogue panel lists `Pieces ()` by category
+  (`hidden`: no box; `launch`, `floating`, `offworld`, `earth`) and places
+  `BaseKit\<Resolve(...)>`.
+- Kit lights: `Editor::Commit` makes the base's VK lights again
+  (`basekit::SetKitLights`, the same bytes as `kitlights.py`); a stock base
+  starts from its `Config/VK/Bases` file the first time and keeps its other
+  lines. Lua `oapi.base_vklights (hBase)`.
+- Clearing: a base made from text (`Base::FromText`: a player's base, an
+  edited stock base) clears city buildings and scatter under each piece's
+  footprint (`basekit::Footprints`: a kit piece's box, a pad's square, a
+  runway's strip) and `CLEAR_MARGIN` 10 m about it, scatter thinned over
+  `CLEAR_FADE` 10 m more (`Planet::Clearing ()`, `GroundClearing`). Stock
+  bases from `Config/` keep their wide circles. Streets stay. M5's ghost
+  preview can show the cleared rectangle with `Footprints` of the edited
+  document.
+- Changes: `GroundScatter` / `CityMap::Invalidate (p, radius)` drop only the
+  cells within the area and record it (64 kept); `oapiScatterChanges` /
+  `oapiCityChanges (since)` give the areas (−1: read all again). Lua
+  `scatter_changes`, `city_changes`, `*_generation`, `*_cached`. An edit
+  rebuilds the clearing bounds and, where the ground is levelled again, the
+  pads' and grades' reach, or the whole flat's reach (~1.5-2 km) when the
+  base is made, deleted, or its footprint radius or bare earth changes:
+  M5's drags should coalesce edits, and moving a piece outward makes the
+  wide area again.
+- A cleared building still counts in its cell's index, so the others keep
+  their looks (Lua `city_buildings` returns `seed`). A vessel's clearing
+  circle still shifts them (deferred).
+- Deferred from the M4 review: `Planet::RemoveBase` keeps the base's
+  clearing entry (WorldBases EDIT/REMOVE of a text-made base);
+  `SetKitLights` with no catalogue empties a stock base's kit-light block;
+  `GroundScatter::Clear` drops all prefetched cells; no test of a stock
+  circle over city blocks; `Footprints` ignores a mirrored SCALE's sign;
+  `GroundClearing::Distance` takes an atomic shared_ptr load per scatter
+  candidate; a first far set still building keeps dropped cells'
+  instances; `oapiBaseKitResolve` repeats the class-name table; scatter
+  cells beyond the clearing's area keep a cleared building's "occupied"
+  result (not reproduced); the old city set shows under a new piece for
+  ~0.25 s while the new one builds.
