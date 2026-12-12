@@ -10,6 +10,7 @@
 #include "Vessel.h"
 #include "elevmgr.h"
 #include "VectorMap.h"
+#include "Creator/Gizmo.h"
 #include "UiTheme.h"
 #include "UiAnchor.h"
 #include "IconsLucide.h"
@@ -17,6 +18,7 @@
 #include "imgui_extras.h" // (ImGui::ImageButton of a surface)
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 extern Orbiter *g_pOrbiter;
 extern PlanetarySystem *g_psys;
@@ -100,9 +102,39 @@ void BuilderView::SetOn (bool o)
 
 void BuilderView::Key (int key, bool ctrl, bool shift)
 {
-	(void)shift;
-	if (key == OAPI_KEY_ESCAPE) { SetOn (false); return; }
-	(void)ctrl; // (the place step's keys: BuilderView placing, M5 Task 4)
+	if (key == OAPI_KEY_ESCAPE) { // (one step back at a time: a drag, a ghost, a selection, the mode)
+		if (dragPart) dragPart = 0, check = builder::Check ();
+		else if (wantReset) wantReset = false;
+		else if (arm != Arm::NONE) Disarm ();
+		else if (selected >= 0) selected = -1;
+		else SetOn (false);
+		return;
+	}
+	if (step != 1) return;
+	if (key == OAPI_KEY_Z && ctrl) { Undo (false); return; }
+	if (key == OAPI_KEY_Y && ctrl) { Undo (true); return; }
+	if (key == OAPI_KEY_R && !ctrl) { // (the ghost turns; a selected piece turns with one edit)
+		double d = shift ? 90.0 : 15.0;
+		if (arm != Arm::NONE) { armRot = fmod (armRot + d, 360.0); return; }
+		Ctx c;
+		if (selected < 0 || dragPart || !MakeCtx (c) || selected >= (int)c.d.objects.size ()) return;
+		double x, z, r;
+		if (!basetext::Place (c.d.objects[selected], x, z, r)) return;
+		int li = builder::RunwayLights (c.d, selected);
+		basetext::SetPlace (c.d.objects[selected], x, z, fmod (r + d, 360.0));
+		if (li >= 0) basetext::SetPlace (c.d.objects[li], x, z, fmod (r + d, 360.0));
+		Send (c.d.objects);
+		return;
+	}
+	if (key == OAPI_KEY_DELETE && selected >= 0 && !dragPart) {
+		Ctx c;
+		if (!MakeCtx (c) || selected >= (int)c.d.objects.size ()) return;
+		int li = builder::RunwayLights (c.d, selected);
+		if (li > selected) c.d.objects.erase (c.d.objects.begin () + li);
+		c.d.objects.erase (c.d.objects.begin () + selected);
+		if (li >= 0 && li < selected) c.d.objects.erase (c.d.objects.begin () + li);
+		if (Send (c.d.objects)) selected = -1;
+	}
 }
 
 BuilderState BuilderView::State () const
@@ -113,6 +145,11 @@ BuilderState BuilderView::State () const
 	s.step = step;
 	s.body = body;
 	s.base = base;
+	s.selected = selected;
+	s.undo = stack.Undos ();
+	s.redo = stack.Redos ();
+	s.verdict = (int)check.v;
+	s.why = check.why;
 	return s;
 }
 
@@ -175,10 +212,20 @@ void BuilderView::GoToBase (const std::string &name)
 	const Base *b = pl ? pl->GetBase (name.c_str ()) : nullptr;
 	if (!b) return;
 	b->EquPos (pivLng, pivLat);
-	dist = std::clamp (1.5 * b->FootprintRadius () + 200.0, DIST_MIN, 0.8 * DIST_MAX);
+	dist = std::clamp (1.5 * b->FootprintRadius () + 200.0, DIST0, 0.8 * DIST_MAX);
+	// (looking at it with the ship beyond it, if the ship is near)
+	if (const SurfParam *sp = g_focusobj ? g_focusobj->GetSurfParam () : nullptr)
+		if (sp->ref == pl) {
+			double dn = (sp->lat - pivLat) * pl->Size (), de = Wrap (sp->lng - pivLng) * pl->Size () * cos (pivLat);
+			if (std::hypot (dn, de) < 5000.0 && std::hypot (dn, de) > 1.0) az = atan2 (-de, -dn); // (the eye opposite the ship)
+		}
 	base = name;
 	step = 1;
 	message.clear ();
+	Disarm ();
+	selected = -1, dragPart = 0, wantReset = false;
+	stack.Clear ();
+	sent.clear ();
 }
 
 void BuilderView::DrawMap (float w, float h)
@@ -244,8 +291,13 @@ void BuilderView::DrawSite ()
 		while (pl->GetBase (("Base " + std::to_string (n)).c_str ())) n++;
 		std::string name = "Base " + std::to_string (n);
 		baseedit::Result r = g_pOrbiter->BaseEditor ().CreateBase (pl, name, pivLng, pivLat);
-		if (r.ok) { base = name, step = 1, message.clear (); dist = DIST0; }
-		else message = r.err;
+		if (r.ok) {
+			base = name, step = 1, message.clear (); dist = DIST0;
+			Disarm ();
+			selected = -1, dragPart = 0, wantReset = false;
+			stack.Clear ();
+			sent.clear ();
+		} else message = r.err;
 	}
 	uianchor::SetItem ("builder.site.new");
 	if (!message.empty ()) ImGui::TextColored (ImVec4 (1, 0.45f, 0.35f, 1), "%s", message.c_str ());
@@ -283,17 +335,406 @@ void BuilderView::DrawSite ()
 	DrawMap (avail.x, std::max (ui::Px (160), std::min (avail.y, avail.x * 0.6f)));
 }
 
+// ---- the place step -------------------------------------------------------
+
+namespace {
+// the ground about a base for the rules: water and slopes from the planet
+struct PlanetGround: builder::Ground {
+	const Planet *pl;
+	Vector bpos;
+	Matrix brot;
+	void Equ (double x, double z, double &lng, double &lat) const
+	{
+		double rad;
+		pl->GlobalToEquatorial (bpos + mul (brot, Vector (x, 0, z)), lng, lat, rad);
+	}
+	bool Water (double x, double z) const override
+	{
+		double lng, lat;
+		Equ (x, z, lng, lat);
+		return oapiIsWater ((OBJHANDLE)pl, lng, lat);
+	}
+	double SlopeDeg (const basekit::Rect &r) const override
+	{
+		double a = r.rotDeg * RAD, c = cos (a), s = sin (a), e[5], px[5], pz[5];
+		const double sx[5] = { -1, 1, 1, -1, 0 }, sz[5] = { -1, -1, 1, 1, 0 };
+		for (int i = 0; i < 5; i++) {
+			double lx = sx[i] * r.hx, lz = sz[i] * r.hz, lng, lat;
+			px[i] = r.x + c * lx - s * lz, pz[i] = r.z + s * lx + c * lz;
+			Equ (px[i], pz[i], lng, lat);
+			e[i] = Elevation (pl, lng, lat);
+		}
+		double worst = 0.0;
+		for (int i = 0; i < 4; i++) { // (each corner against the middle)
+			double d = std::hypot (px[i] - px[4], pz[i] - pz[4]);
+			if (d > 0.5) worst = std::max (worst, atan (fabs (e[i] - e[4]) / d) * DEG);
+		}
+		return worst;
+	}
+};
+
+const ImU32 COL_OK = IM_COL32 (90, 230, 140, 255), COL_WARN = IM_COL32 (255, 190, 60, 255), COL_BAD = IM_COL32 (255, 80, 70, 255);
+ImU32 VerdictCol (builder::Verdict v) { return v == builder::BAD ? COL_BAD : v == builder::WARN ? COL_WARN : COL_OK; }
+} // namespace
+
+bool BuilderView::MakeCtx (Ctx &c) const
+{
+	c.pl = Body ();
+	c.b = c.pl ? c.pl->GetBase (base.c_str ()) : nullptr;
+	if (!c.b || !g_camera) return false;
+	std::vector<basetext::Object> objs;
+	if (!g_pOrbiter->BaseEditor ().Objects (c.pl, base, objs)) return false;
+	c.d = basetext::Doc ();
+	c.d.objects = objs;
+	c.v.cpos = g_camera->GPos ();
+	c.v.crot = g_camera->GRot ();
+	c.v.vpos = c.b->GPos ();
+	c.v.vrot = c.b->GRot ();
+	ImVec2 ds = ImGui::GetIO ().DisplaySize;
+	c.v.c = ImVec2 (ds.x * 0.5f, ds.y * 0.5f);
+	c.v.f = ds.y * 0.5 / g_camera->TanAperture ();
+	// landed ships within 1 km: a square of their size, turned with them
+	c.ships.clear ();
+	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+		const Vessel *v = g_psys->GetVessel (i);
+		const SurfParam *sp = v->GetSurfParam ();
+		if (!sp || sp->ref != c.pl || v->Destroyed ()) continue;
+		Vector p (tmul (c.b->GRot (), v->GPos () - c.b->GPos ()));
+		if (std::hypot (p.x, p.z) > 1000.0 || fabs (p.y) > 200.0) continue;
+		Vector f (tmul (c.b->GRot (), mul (v->GRot (), Vector (0, 0, 1))));
+		c.ships.push_back ({ { p.x, p.z, v->Size (), v->Size (), atan2 (f.z, f.x) * DEG }, v->Name () });
+	}
+	return true;
+}
+
+double BuilderView::GroundY (const Ctx &c, double x, double z) const
+{
+	Vector g (c.b->GPos () + mul (c.b->GRot (), Vector (x, 0, z)));
+	double lng, lat, rad;
+	c.pl->GlobalToEquatorial (g, lng, lat, rad);
+	return c.pl->Size () + Elevation (c.pl, lng, lat) - rad;
+}
+
+bool BuilderView::Pick (const Ctx &c, const ImVec2 &m, double &x, double &z) const
+{
+	Vector eye (creator::gizmo::Eye (c.v)), dir (creator::gizmo::Ray (c.v, m));
+	auto height = [&](const Vector &p) {
+		Vector g (c.b->GPos () + mul (c.b->GRot (), p));
+		double lng, lat, rad;
+		c.pl->GlobalToEquatorial (g, lng, lat, rad);
+		return rad - c.pl->Size () - Elevation (c.pl, lng, lat);
+	};
+	Vector hit;
+	if (!builder::PickGround (eye, dir, height, 6.0 * DIST_MAX, hit)) return false;
+	x = hit.x, z = hit.z;
+	return true;
+}
+
+bool BuilderView::Send (const std::vector<basetext::Object> &objs)
+{
+	baseedit::Result r = g_pOrbiter->BaseEditor ().SetObjects (Body (), base, objs);
+	if (!r.ok) { message = r.err; return false; }
+	sent = basetext::ObjectsText (objs);
+	message.clear ();
+	return true;
+}
+
+void BuilderView::Undo (bool redo)
+{
+	Ctx c;
+	if (!MakeCtx (c) || dragPart) return;
+	std::string cur = basetext::ObjectsText (c.d.objects);
+	std::string to = redo ? stack.Redo (cur) : stack.Undo (cur);
+	if (to == cur) return;
+	std::vector<basetext::Object> objs;
+	if (!basetext::ParseObjects (to, objs)) return;
+	if (Send (objs) && selected >= (int)objs.size ()) selected = -1;
+}
+
+bool BuilderView::Ghost (double x, double z, std::vector<basetext::Object> &out) const
+{
+	out.clear ();
+	switch (arm) {
+	case Arm::MESH: out.push_back (basetext::MakeMesh (armMesh, x, z, armRot)); break;
+	case Arm::PAD: out.push_back (basetext::MakePad ((basetext::PadSize)armPad, x, z, armRot)); break;
+	case Arm::RUNWAY:
+		out.push_back (basetext::MakeRunway (x, z, armRot, armLength, 60.0));
+		out.push_back (basetext::MakeRunwayLights (x, z, armRot, armLength, 60.0));
+		break;
+	default: return false;
+	}
+	return true;
+}
+
+void BuilderView::DrawRect (const Ctx &c, ImDrawList *dl, const basekit::Rect &r, double height, ImU32 col, float th) const
+{
+	double a = r.rotDeg * RAD, cs = cos (a), sn = sin (a);
+	const double sx[4] = { -1, 1, 1, -1 }, sz[4] = { -1, -1, 1, 1 };
+	Vector lo[4], hi[4];
+	for (int i = 0; i < 4; i++) {
+		double lx = sx[i] * r.hx, lz = sz[i] * r.hz, x = r.x + cs * lx - sn * lz, z = r.z + sn * lx + cs * lz;
+		double y = GroundY (c, x, z) + 0.3;
+		lo[i] = Vector (x, y, z), hi[i] = Vector (x, y + height, z);
+	}
+	for (int i = 0; i < 4; i++) {
+		creator::Line (c.v, dl, lo[i], lo[(i + 1) % 4], col, th);
+		if (height > 0.0) {
+			creator::Line (c.v, dl, hi[i], hi[(i + 1) % 4], col, th * 0.7f);
+			creator::Line (c.v, dl, lo[i], hi[i], col, th * 0.7f);
+		}
+	}
+}
+
+void BuilderView::DrawCatalogue (const Ctx &c)
+{
+	ImGui::SeparatorText ("Pieces");
+	float h = std::max (ui::Px (230), ImGui::GetContentRegionAvail ().y - ui::Px (130));
+	if (ImGui::BeginChild ("##catalogue", ImVec2 (0, h), ImGuiChildFlags_Borders)) {
+		if (ImGui::CollapsingHeader ("Pads and runways", ImGuiTreeNodeFlags_DefaultOpen)) {
+			static const char *PADS[3] = { "small", "medium", "large" }, *PADN[3] = { "Small pad", "Medium pad", "Large pad" };
+			for (int i = 0; i < 3; i++) {
+				bool on = arm == Arm::PAD && armPad == i;
+				if (ImGui::Selectable (PADN[i], on)) {
+					if (on) Disarm ();
+					else arm = Arm::PAD, armPad = i, selected = -1;
+				}
+				if (ImGui::IsItemVisible ()) uianchor::SetItem ((std::string ("builder.cat.pad.") + PADS[i]).c_str ());
+			}
+			bool on = arm == Arm::RUNWAY;
+			if (ImGui::Selectable ("Runway", on)) {
+				if (on) Disarm ();
+				else arm = Arm::RUNWAY, selected = -1;
+			}
+			if (ImGui::IsItemVisible ()) uianchor::SetItem ("builder.cat.runway");
+			if (on) {
+				float len = (float)armLength;
+				ImGui::SetNextItemWidth (ui::Px (160));
+				if (ImGui::SliderFloat ("Length", &len, 1000.0f, 4000.0f, "%.0f m"))
+					armLength = std::round (len / 100.0f) * 100.0;
+			}
+		}
+		const basekit::Catalogue &kit = g_pOrbiter->Kit ();
+		struct Cat { const char *cat, *title; };
+		static const Cat OFF[] = { { "offworld", "Off-world" }, { "earth", "Earth" }, { "launch", "Launch" } },
+			EARTH[] = { { "earth", "Earth" }, { "launch", "Launch" }, { "offworld", "Off-world" } };
+		const Cat *cats = !strcmp (c.pl->Name (), "Earth") ? EARTH : OFF; // (the body's own pieces first)
+		for (int ci = 0; ci < 3; ci++) {
+			const Cat &ct = cats[ci];
+			if (!ImGui::CollapsingHeader (ct.title, ImGuiTreeNodeFlags_DefaultOpen)) continue;
+			std::vector<std::string> groups;
+			for (const basekit::Piece &p : kit.Pieces ()) {
+				if (p.category != ct.cat) continue;
+				std::string mesh = p.mesh;
+				if (!p.group.empty ()) { // (a piece made in body versions: once, the body's)
+					if (std::find (groups.begin (), groups.end (), p.group) != groups.end ()) continue;
+					groups.push_back (p.group);
+					mesh = oapiBaseKitResolve ((OBJHANDLE)c.pl, p.group.c_str ());
+					if (mesh.empty ()) continue;
+				}
+				const basekit::Piece *q = kit.Find (mesh);
+				std::string file = "BaseKit\\" + mesh;
+				bool on = arm == Arm::MESH && armMesh == file;
+				if (ImGui::Selectable ((q ? q->name : mesh).c_str (), on)) {
+					if (on) Disarm ();
+					else arm = Arm::MESH, armMesh = file, selected = -1;
+				}
+				if (ImGui::IsItemVisible ()) uianchor::SetItem (("builder.cat." + mesh).c_str ()); // (scrolled away: none)
+			}
+		}
+	}
+	ImGui::EndChild ();
+}
+
+void BuilderView::DrawScene (Ctx &c)
+{
+	using namespace creator;
+	ImGuiIO &io = ImGui::GetIO ();
+	ImDrawList *dl = ImGui::GetBackgroundDrawList ();
+	gizmo::SetPx (ui::Px (1));
+	bool overUi = ImGui::IsWindowHovered (ImGuiHoveredFlags_AnyWindow) || ImGui::IsAnyItemActive ();
+	ImVec2 m = io.MousePos;
+
+	ImVec2 s;
+	if (gizmo::Project (c.v, Vector (0, GroundY (c, 0, 0), 0), s)) uianchor::Set ("builder.origin", s.x, s.y);
+	// the ships' keep-out squares
+	for (size_t i = 0; i < c.ships.size (); i++) {
+		basekit::Rect r = c.ships[i].rect;
+		r.hx += builder::SHIP_MARGIN, r.hz += builder::SHIP_MARGIN;
+		DrawRect (c, dl, r, 0.0, IM_COL32 (200, 200, 200, 110), 1.0f);
+		if (gizmo::Project (c.v, Vector (r.x, GroundY (c, r.x, r.z), r.z), s))
+			uianchor::Set (("builder.ship" + std::to_string (i)).c_str (), s.x, s.y);
+	}
+	std::vector<int> owner;
+	std::vector<basekit::Rect> rects = basekit::Footprints (c.d, g_pOrbiter->Kit (), &owner);
+	PlanetGround ground;
+	ground.pl = c.pl, ground.bpos = c.b->GPos (), ground.brot = c.b->GRot ();
+	auto height = [&](const basetext::Object &o) {
+		std::vector<std::string> f;
+		for (const std::string &l : o.lines) {
+			size_t p = l.find_first_not_of (" \t");
+			if (p != std::string::npos && l.compare (p, 4, "FILE") == 0) {
+				std::string file = l.substr (p + 4);
+				file.erase (0, file.find_first_not_of (" \t"));
+				file.erase (file.find_last_not_of (" \t\r") + 1);
+				size_t sl = file.find_last_of ("\\/");
+				const basekit::Piece *pc = g_pOrbiter->Kit ().Find (sl == std::string::npos ? file : file.substr (sl + 1));
+				return pc && pc->hasBox ? pc->hi[1] - pc->lo[1] : 0.0;
+			}
+		}
+		return 0.0;
+	};
+	if (selected >= (int)c.d.objects.size ()) selected = -1;
+
+	// ---- a ghost to place --------------------------------------------------
+	if (arm != Arm::NONE) {
+		double x, z;
+		std::vector<basetext::Object> g;
+		if (!overUi && Pick (c, m, x, z) && Ghost (x, z, g)) {
+			basetext::Doc d2 (c.d);
+			int idx = (int)d2.objects.size ();
+			d2.objects.insert (d2.objects.end (), g.begin (), g.end ());
+			check = builder::Rules (d2, idx, g_pOrbiter->Kit (), ground, c.ships);
+			std::vector<int> ow2;
+			std::vector<basekit::Rect> r2 = basekit::Footprints (d2, g_pOrbiter->Kit (), &ow2);
+			for (size_t i = 0; i < r2.size (); i++)
+				if (ow2[i] == idx) DrawRect (c, dl, r2[i], height (d2.objects[idx]), VerdictCol (check.v), 2.5f);
+			if (gizmo::Project (c.v, Vector (x, GroundY (c, x, z), z), s)) {
+				uianchor::Set ("builder.ghost", s.x, s.y);
+				if (!check.why.empty ()) dl->AddText (ImVec2 (s.x + ui::Px (14), s.y + ui::Px (10)), VerdictCol (check.v), check.why.c_str ());
+			}
+			ImGui::SetNextFrameWantCaptureMouse (true);
+			if (ImGui::IsMouseClicked (ImGuiMouseButton_Left)) {
+				if (check.v == builder::BAD) message = check.why;
+				else Send (d2.objects);
+			}
+		}
+		return;
+	}
+
+	// ---- the placed pieces: the selection, its gizmo -----------------------
+	for (size_t i = 0; i < rects.size (); i++)
+		if (owner[i] == selected) DrawRect (c, dl, rects[i], height (c.d.objects[owner[i]]), IM_COL32 (255, 255, 255, 230), 2.0f);
+	if (selected < 0) { check = builder::Check (); }
+	double sx = 0, sz = 0, srot = 0;
+	bool placed = selected >= 0 && basetext::Place (c.d.objects[selected], sx, sz, srot);
+	gizmo::Part hot = gizmo::NONE;
+	Vector origin (sx, placed ? GroundY (c, sx, sz) : 0.0, sz);
+	if (placed && !dragPart && !overUi) hot = gizmo::HitTest (c.v, origin, m, gizmo::GROUND);
+	if (dragPart) {
+		gizmo::Part p = (gizmo::Part)dragPart;
+		bool ctrl = io.KeyCtrl, shift = io.KeyShift;
+		double nx = sx, nz = sz, nrot = srot;
+		if (gizmo::IsMove (p)) {
+			Vector q (gizmo::DragMove (p, c.v, dragStart, dragM0, m, gizmo::SnapMove (ctrl, shift)));
+			nx = q.x, nz = q.z;
+		} else {
+			double a = gizmo::DragAngle (p, c.v, dragStart, dragM0, m, gizmo::SnapAngle (ctrl, shift));
+			nrot = fmod (dragRot0 - a * DEG + 360.0, 360.0); // (RY turns z towards x; a piece's ROT x towards z)
+			nx = dragStart.x, nz = dragStart.z;
+		}
+		if (gizmo::IsMove (p)) nrot = dragRot0;
+		basetext::Doc d2 (c.d);
+		int li = builder::RunwayLights (d2, selected);
+		basetext::SetPlace (d2.objects[selected], nx, nz, nrot);
+		if (li >= 0) basetext::SetPlace (d2.objects[li], nx, nz, nrot);
+		check = builder::Rules (d2, selected, g_pOrbiter->Kit (), ground, c.ships);
+		std::vector<int> ow2;
+		std::vector<basekit::Rect> r2 = basekit::Footprints (d2, g_pOrbiter->Kit (), &ow2);
+		for (size_t i = 0; i < r2.size (); i++)
+			if (ow2[i] == selected) DrawRect (c, dl, r2[i], height (d2.objects[selected]), VerdictCol (check.v), 2.5f);
+		dragObjs = d2.objects;
+		origin = Vector (nx, GroundY (c, nx, nz), nz);
+		ImGui::SetNextFrameWantCaptureMouse (true);
+		if (!ImGui::IsMouseDown (ImGuiMouseButton_Left)) { // (released: one edit, or back if refused)
+			if (check.v == builder::BAD) message = check.why;
+			else Send (dragObjs);
+			dragPart = 0;
+			check = builder::Check ();
+		}
+	}
+	if (placed) {
+		gizmo::Draw (c.v, dl, origin, gizmo::GROUND, hot, (gizmo::Part)dragPart, "builder.gizmo");
+		if (gizmo::Project (c.v, origin, s)) uianchor::Set ("builder.gizmo", s.x, s.y);
+	}
+	if (overUi || dragPart) return;
+	if (hot != gizmo::NONE) {
+		ImGui::SetNextFrameWantCaptureMouse (true);
+		if (ImGui::IsMouseClicked (ImGuiMouseButton_Left)) {
+			dragPart = (int)hot, dragM0 = m, dragStart = origin, dragRot0 = srot;
+			message.clear ();
+		}
+		return;
+	}
+	if (ImGui::IsMouseClicked (ImGuiMouseButton_Left)) { // a piece under the mouse: selected (the smallest)
+		double x, z;
+		int best = -1;
+		double area = 1e30;
+		if (Pick (c, m, x, z))
+			for (size_t i = 0; i < rects.size (); i++) {
+				const basekit::Rect &r = rects[i];
+				double a = r.rotDeg * RAD, dx = x - r.x, dz = z - r.z;
+				double lx = cos (a) * dx + sin (a) * dz, lz = -sin (a) * dx + cos (a) * dz;
+				if (fabs (lx) <= r.hx && fabs (lz) <= r.hz && r.hx * r.hz < area) area = r.hx * r.hz, best = owner[i];
+			}
+		selected = best;
+	}
+}
+
 void BuilderView::DrawPlace ()
 {
-	Planet *pl = Body ();
-	const Base *b = pl ? pl->GetBase (base.c_str ()) : nullptr;
-	ImGui::Text ("%s", base.c_str ());
-	if (b) {
-		ImGui::SameLine ();
-		ImGui::TextDisabled ("%s%d objects", b->Stock () ? "stock, " : "", (int)b->nObj ());
+	Ctx c;
+	bool ok = MakeCtx (c);
+	// an edit sent: on the undo stack once made (refused when it is made: not)
+	if (ok && g_pOrbiter->BaseEditor ().Pending () == 0) {
+		std::string cur = basetext::ObjectsText (c.d.objects);
+		if (!sent.empty ()) {
+			if (cur == sent) stack.Push (sent);
+			else message = "the edit was refused";
+			sent.clear ();
+		}
+		if (!stack.Undos () && !stack.Redos ()) stack.Push (cur); // (the list before any edit)
 	}
-	if (ImGui::Button (ICON_LC_ARROW_LEFT " Sites")) { step = 0, base.clear (); mapDirty = true; }
+	ImGui::Text ("%s", base.c_str ());
+	if (c.b) {
+		ImGui::SameLine ();
+		ImGui::TextDisabled ("%s%d objects", c.b->Stock () ? "stock, " : "", (int)c.d.objects.size ());
+	}
+	if (ImGui::Button (ICON_LC_ARROW_LEFT " Sites")) { step = 0, base.clear (); mapDirty = true; Disarm (); selected = -1; return; }
+	uianchor::SetItem ("builder.sites");
+	ImGui::SameLine ();
+	ImGui::BeginDisabled (!stack.CanUndo ());
+	if (ImGui::Button (ICON_LC_UNDO_2)) Undo (false);
+	ImGui::EndDisabled ();
+	uianchor::SetItem ("builder.undo");
+	ImGui::SameLine ();
+	ImGui::BeginDisabled (!stack.CanRedo ());
+	if (ImGui::Button (ICON_LC_REDO_2)) Undo (true);
+	ImGui::EndDisabled ();
+	uianchor::SetItem ("builder.redo");
+	if (c.b && c.b->Stock () && c.b->FromText ()) { // (an edited stock base)
+		ImGui::SameLine ();
+		if (ImGui::Button (ICON_LC_ROTATE_CCW " Reset to stock")) wantReset = true;
+		uianchor::SetItem ("builder.reset");
+	}
+	if (wantReset) {
+		ImGui::TextWrapped ("Put %s back as it ships? Your changes to it are lost.", base.c_str ());
+		if (ImGui::Button ("Reset")) {
+			baseedit::Result r = g_pOrbiter->BaseEditor ().ResetBase (c.pl, base);
+			if (r.ok) { selected = -1; Disarm (); stack.Clear (); sent.clear (); message.clear (); }
+			else message = r.err;
+			wantReset = false;
+		}
+		uianchor::SetItem ("builder.reset.yes");
+		ImGui::SameLine ();
+		if (ImGui::Button ("Keep it")) wantReset = false;
+	}
 	if (!message.empty ()) ImGui::TextColored (ImVec4 (1, 0.45f, 0.35f, 1), "%s", message.c_str ());
+	if (!ok) { ImGui::TextDisabled ("(being made)"); return; }
+	DrawCatalogue (c);
+	if (arm != Arm::NONE) ImGui::TextDisabled ("Click to place, R turns it (Shift+R: 90 deg), Esc stops.");
+	else if (selected >= 0) ImGui::TextDisabled ("Drag the arrows or the ring; R turns it, Delete removes it.");
+	else ImGui::TextDisabled ("Choose a piece, or click one to select it.");
+	DrawScene (c);
 }
 
 void BuilderView::Display ()

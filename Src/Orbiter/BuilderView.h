@@ -23,8 +23,11 @@
 #include "OrbiterAPI.h"
 #include "Camera.h"
 #include "Builder.h"
+#include "BaseText.h"
+#include "Creator/Viewport.h"
 #include <memory>
 #include <string>
+#include <vector>
 
 class Body;
 class Planet;
@@ -38,6 +41,7 @@ struct BuilderState {
 	int selected = -1;     // the selected object's index (-1 none)
 	int undo = 0, redo = 0;
 	int verdict = 0;       // the ghost's rule verdict (builder::Verdict)
+	std::string why;       // (its reason)
 };
 
 class BuilderView: public ImGuiDialog {
@@ -67,6 +71,46 @@ private:
 	void ChooseBody (Planet *pl);
 	void GoToBase (const std::string &name);
 	Planet *Body () const;
+
+	// ---- the place step -----------------------------------------------------
+	/// what the place step works on this frame: the base (looked up by name: an
+	/// edited base is a new object), the camera's view in its frame, its objects
+	/// with the queued edits, the landed ships near it
+	struct Ctx {
+		Planet *pl = nullptr;
+		const Base *b = nullptr;
+		creator::View v;
+		basetext::Doc d;
+		std::vector<builder::Ship> ships;
+	};
+	bool MakeCtx (Ctx &c) const;
+	double GroundY (const Ctx &c, double x, double z) const; ///< the ground's height in the base frame
+	bool Pick (const Ctx &c, const ImVec2 &m, double &x, double &z) const; ///< the ground under a screen point
+	/// one edit: the whole list (pushed on the undo stack once made)
+	bool Send (const std::vector<basetext::Object> &objs);
+	void DrawCatalogue (const Ctx &c);
+	void DrawScene (Ctx &c);
+	void DrawRect (const Ctx &c, ImDrawList *dl, const basekit::Rect &r, double height, ImU32 col, float th) const;
+	bool Ghost (double x, double z, std::vector<basetext::Object> &out) const; ///< the armed piece at x, z
+	void Disarm () { arm = Arm::NONE; check = builder::Check (); }
+	void Undo (bool redo);
+
+	enum class Arm { NONE, MESH, PAD, RUNWAY };
+	Arm arm = Arm::NONE;
+	std::string armMesh;           // (MESH: its file, BaseKit\<mesh>)
+	int armPad = 1;                // (PAD: 0 small, 1 medium, 2 large)
+	double armLength = 2000.0;     // (RUNWAY [m])
+	double armRot = 0.0;           // [deg]
+	builder::Check check;          // the ghost's (or the dragged piece's) verdict
+	int selected = -1;             // (an index into the base's objects)
+	int dragPart = 0;              // (creator::gizmo::Part being dragged; 0 none)
+	ImVec2 dragM0;
+	Vector dragStart;
+	double dragRot0 = 0.0;
+	std::vector<basetext::Object> dragObjs; // (the list as the drag leaves it)
+	builder::Stack stack;
+	std::string sent;              // (the last list sent, pushed once made)
+	bool wantReset = false;
 
 	bool on = false;
 	int step = 0;

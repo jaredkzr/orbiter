@@ -151,3 +151,29 @@ TEST_CASE ("the middle is the part's: no ring there, even edge on", "[gizmo]")
 	double R = gizmo::RING * gizmo::Length (v, o);
 	CHECK (gizmo::HitTest (v, o, At (v, Vector (R, 0, 0))) == gizmo::RY); // (its ends still are)
 }
+
+// [basebuilder] M5: the builder's GROUND mask - only what moves a piece on the
+// ground: the x and z arrows, the zx plane, the ring about y
+TEST_CASE ("GROUND: no y arrow, no upright plane, no tilting ring", "[gizmo][GroundMask]")
+{
+	View v = Camera (Vector (8, 6, -10));
+	Vector o (0, 0, 0);
+	double L = gizmo::Length (v, o);
+	int seen[10] = {};
+	// every screen point about the gizmo
+	ImVec2 c = At (v, o);
+	for (int y = -260; y <= 260; y += 3)
+		for (int x = -260; x <= 260; x += 3) {
+			gizmo::Part p = gizmo::HitTest (v, o, ImVec2 (c.x + x, c.y + y), gizmo::GROUND);
+			seen[p]++;
+			CHECK ((p == gizmo::NONE || p == gizmo::AX || p == gizmo::AZ || p == gizmo::PZX || p == gizmo::RY));
+		}
+	CHECK (seen[gizmo::AX] > 0);
+	CHECK (seen[gizmo::AZ] > 0);
+	CHECK (seen[gizmo::PZX] > 0);
+	CHECK (seen[gizmo::RY] > 0);
+	// the y arrow's tip: under ALL it is AY; under GROUND, not
+	ImVec2 tip = At (v, o + Vector (0, 0.8 * L, 0));
+	CHECK (gizmo::HitTest (v, o, tip, gizmo::ALL) == gizmo::AY);
+	CHECK (gizmo::HitTest (v, o, tip, gizmo::GROUND) != gizmo::AY);
+}

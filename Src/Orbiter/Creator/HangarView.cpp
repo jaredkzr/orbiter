@@ -46,7 +46,6 @@ namespace creator {
 namespace {
 	Vector V (const Vec3 &a) { return Vector (a[0], a[1], a[2]); }
 	Vec3 W (const Vector &a) { return Vec3{ a.x, a.y, a.z }; }
-	const char *AXIS[3] = { "X", "Y", "Z" };
 	ImU32 Rgb (unsigned rgb, float a = 1.0f) { return ImGui::ColorConvertFloat4ToU32 (ui::Srgb (rgb, a)); }
 	// the marks' colours: thrust amber, lift green, water blue, hulls pale blue
 	constexpr unsigned THRUST = 0xF2A33A, LIFT = 0x6FE3B4, WATER = 0x3FA9F5, HULL = 0x8FD3FF;
@@ -171,53 +170,6 @@ View DesignView (const View &v, const Vector &cg)
 
 // [gizmo19] the gizmo drawn (Gizmo.h): rings, planes' squares, arrows; anchors for the input tests:
 // hangar.handle.x|y|z (an arrow's middle), hangar.plane.xy|yz|zx, hangar.rotate.x|y|z (a point on a ring)
-void gizmo::Draw (const View &v, ImDrawList *dl, const Vector &o, unsigned mask, Part hot, Part active)
-{
-	double L = Length (v, o);
-	auto alpha = [&](Part p) { return active == NONE ? (p == hot ? 1.0f : 0.85f) : (p == active ? 1.0f : 0.22f); };
-	auto thick = [&](Part p) { return p == hot || p == active ? 4.0f : 2.5f; };
-	static const char *AXN[3] = { "x", "y", "z" }, *PL[3] = { "xy", "yz", "zx" };
-	if (mask & ROTATE)
-		for (Part p : { RX, RY, RZ }) {
-			int ax = AxisIndex (p);
-			Ring (v, dl, o, Axis (p), RING * L, AxisColour (ax, alpha (p)), thick (p) - 0.5f, RING_SEG);
-			Vector u, w;
-			RingBasis (p, u, w);
-			ImVec2 s;
-			if (Project (v, o + (u + w) * (RING * L * 0.70710678), s)) uianchor::Set ((std::string ("hangar.rotate.") + AXN[ax]).c_str (), s.x, s.y);
-		}
-	if (mask & MOVE) {
-		for (Part p : { PXY, PYZ, PZX }) {
-			int ia = AxisIndex (p), ib = (ia + 1) % 3;
-			Vector a (ia == 0, ia == 1, ia == 2), b (ib == 0, ib == 1, ib == 2);
-			double r0 = PLANE_IN * L, r1 = PLANE_OUT * L;
-			Vector c[4] = { o + a * r0 + b * r0, o + a * r1 + b * r0, o + a * r1 + b * r1, o + a * r0 + b * r1 };
-			ImVec2 q[4];
-			bool ok = true;
-			for (int i = 0; i < 4 && ok; i++) ok = Project (v, c[i], q[i]);
-			if (!ok) continue;
-			int nx = 3 - ia - ib; // (coloured as the axis it moves across: its normal's)
-			dl->AddQuadFilled (q[0], q[1], q[2], q[3], AxisColour (nx, alpha (p) * (p == hot || p == active ? 0.55f : 0.28f)));
-			dl->AddQuad (q[0], q[1], q[2], q[3], AxisColour (nx, alpha (p)), 1.5f);
-			ImVec2 m ((q[0].x + q[2].x) * 0.5f, (q[0].y + q[2].y) * 0.5f);
-			uianchor::Set ((std::string ("hangar.plane.") + PL[ia]).c_str (), m.x, m.y);
-		}
-		for (Part p : { AX, AY, AZ }) {
-			int ax = AxisIndex (p);
-			Vector e = Axis (p);
-			Arrow (v, dl, o + e * (ARROW_FROM * L), o + e * L, AxisColour (ax, alpha (p)), thick (p), ui::Px (13));
-			ImVec2 s;
-			if (Project (v, o + e * (L * 1.14), s)) dl->AddText (ImVec2(s.x - ui::Px (4), s.y - ui::Px (8)), AxisColour (ax, alpha (p)), AXIS[ax]);
-			if (Project (v, o + e * (L * 0.7), s)) uianchor::Set ((std::string ("hangar.handle.") + AXN[ax]).c_str (), s.x, s.y);
-		}
-		ImVec2 c;
-		if (Project (v, o, c)) {
-			dl->AddCircleFilled (c, ui::Px (4.5f), ui::Col32 (ui::WINDOW, 0.9f));
-			dl->AddCircle (c, ui::Px (4.5f), ui::Col32 (ui::TEXT, 0.9f), 0, 1.5f);
-		}
-	}
-}
-
 // =======================================================================
 
 void HangarDlg::DrawView ()

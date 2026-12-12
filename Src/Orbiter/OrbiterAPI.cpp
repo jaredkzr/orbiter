@@ -2631,7 +2631,7 @@ DLLEXPORT bool oapiBaseReset (OBJHANDLE hPlanet, const char *name, char *err, in
 	return EditResult (g_pOrbiter->BaseEditor ().ResetBase (EditPlanet (hPlanet), name ? name : ""), err, errlen);
 }
 
-DLLEXPORT bool oapiBuilderState (int *step, char *body, int bodylen, char *base, int baselen, int *selected, int *undo, int *redo, int *verdict)
+DLLEXPORT bool oapiBuilderState (int *step, char *body, int bodylen, char *base, int baselen, int *selected, int *undo, int *redo, int *verdict, char *why, int whylen)
 {
 	BuilderView *bv = g_pOrbiter->Builder ();
 	BuilderState s;
@@ -2643,6 +2643,7 @@ DLLEXPORT bool oapiBuilderState (int *step, char *body, int bodylen, char *base,
 	if (undo) *undo = s.undo;
 	if (redo) *redo = s.redo;
 	if (verdict) *verdict = s.verdict;
+	if (why && whylen > 0) snprintf (why, whylen, "%s", s.why.c_str ());
 	return s.on;
 }
 

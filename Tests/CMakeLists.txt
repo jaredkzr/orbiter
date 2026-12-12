@@ -1380,6 +1380,19 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Vulkan.BaseEditView PROPERTIES TIMEOUT 420
 			PASS_REGULAR_EXPRESSION "BaseEditView: passed"
 			FAIL_REGULAR_EXPRESSION "BaseEditView: failed")
+		# [basebuilder] M5: the builder mode in the Vulkan client (ghosts, gizmo, edit frames under 50 ms)
+		add_test(
+			NAME "Vulkan.BuilderView"
+			COMMAND ${CMAKE_COMMAND}
+				"-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				"-DSCN=${CMAKE_SOURCE_DIR}/Scenarios/Tests/Vulkan/BuilderView.scn"
+				"-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/BuilderView.input"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/BuilderView.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Vulkan.BuilderView PROPERTIES TIMEOUT 420
+			PASS_REGULAR_EXPRESSION "BuilderView: passed"
+			FAIL_REGULAR_EXPRESSION "BuilderView: failed")
 		# [basebuilder] ground cleared by a base's pieces: only the client's cells near the change refreshed
 		add_test(
 			NAME "Vulkan.BaseClearView"

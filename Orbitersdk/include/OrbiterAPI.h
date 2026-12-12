@@ -5852,8 +5852,8 @@ OAPIFUNC int oapiBaseObjectsText (OBJHANDLE hPlanet, const char *base, char *buf
 OAPIFUNC bool oapiBaseReset (OBJHANDLE hPlanet, const char *name, char *err, int errlen);
 /// [basebuilder] M5: the builder mode's state; false: off (or no graphics).
 /// step 0 site, 1 place; selected: an object's index (-1 none); verdict:
-/// the ghost's rule verdict (0 ok, 1 warning, 2 refused)
-OAPIFUNC bool oapiBuilderState (int *step, char *body, int bodylen, char *base, int baselen, int *selected, int *undo, int *redo, int *verdict);
+/// the ghost's rule verdict (0 ok, 1 warning, 2 refused) and its reason (why)
+OAPIFUNC bool oapiBuilderState (int *step, char *body, int bodylen, char *base, int baselen, int *selected, int *undo, int *redo, int *verdict, char *why, int whylen);
 /// a base's objects as they will be (with the queued edits): their number (-1 no such base), each one's keyword and place
 OAPIFUNC int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base);
 OAPIFUNC bool oapiBaseObject (OBJHANDLE hPlanet, const char *base, int index, char *keyword, int keywordlen, double *x, double *z, double *rot);

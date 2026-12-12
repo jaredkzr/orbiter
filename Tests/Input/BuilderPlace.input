@@ -1,0 +1,106 @@
+# Placing in the builder mode (Src/Orbiter/BuilderView.cpp, base builder M5):
+# a base made 300 m north of the delta-glider (Tests/Input/BuilderPlace.scn:
+# landed 4 km north of Brighton Beach on the Moon) is picked in the site
+# list; a dome is placed 60 m from its origin; another on the first is
+# refused (red); the dome is selected, moved along x and turned with the
+# gizmo (the selection stays on it after each edit: the base is a new
+# object then); Delete, Ctrl+Z, Ctrl+Y; a large pad over the glider is
+# refused (a ship is there); Brighton Beach edited, then reset to stock.
+
+lua M = oapi.get_objhandle ("Moon"); v = vessel.get_focusinterface ()
+lua function st () return oapi.builder_state () end
+lua function objs () return oapi.base_objects (M, "Test Base") or {} end
+lua st0 = v:get_status (2); R = oapi.get_size (M)
+lua oapi.base_create (M, "Test Base", st0.surf_lng, st0.surf_lat + 300 / R)
+lua nBB = table.getn (oapi.base_objects (M, "Brighton Beach"))
+wait 10
+
+keydown Left Ctrl
+key B
+keyup Left Ctrl
+waitfor "@ui:Test Base"
+click "@ui:Test Base"
+waitfor @builder.ship0
+wait 20
+lua check ("picked", st ().step == 1 and st ().base == "Test Base", tostring (st ().base))
+
+# a dome 60 m from the origin, towards the glider
+click @builder.cat.space_dome
+move @builder.origin->@builder.ship0*0.2
+wait 5
+lua check ("ghost_ok", st ().verdict == 0, string.format ("verdict %d %s", st ().verdict, st ().why))
+click @builder.origin->@builder.ship0*0.2
+wait 10
+lua o = objs ()[1]; check ("placed", table.getn (objs ()) == 1 and o and math.abs (math.sqrt (o.x^2 + o.z^2) - 60) < 25, o and string.format ("%d objects, %.1f m from the origin", table.getn (objs ()), math.sqrt (o.x^2 + o.z^2)) or "none")
+
+# another on it: red, not placed
+move @builder.origin->@builder.ship0*0.2+3,2
+wait 5
+lua check ("ghost_bad", st ().verdict == 2 and st ().why:find ("overlaps") ~= nil, string.format ("verdict %d %s", st ().verdict, st ().why))
+click @builder.origin->@builder.ship0*0.2+3,2
+wait 10
+lua check ("refused", table.getn (objs ()) == 1, table.getn (objs ()) .. " objects")
+key Escape
+wait 3
+lua check ("disarmed", st ().on and st ().step == 1, "on " .. tostring (st ().on))
+
+# select it; the gizmo's x arrow moves it, its ring turns it
+click @builder.origin->@builder.ship0*0.2
+waitfor @builder.gizmo.handle.x
+lua check ("selected", st ().selected == 0, "selected " .. st ().selected)
+lua x0, z0, r0 = objs ()[1].x, objs ()[1].z, objs ()[1].rot
+drag @builder.gizmo.handle.x @builder.gizmo->@builder.gizmo.handle.x*2.5 20
+wait 10
+lua o = objs ()[1]; check ("moved", math.abs (o.x - x0) > 2 and math.abs (o.z - z0) < 0.01 and st ().selected == 0, string.format ("x %.1f (was %.1f), z %.2f (was %.2f), selected %d", o.x, x0, o.z, z0, st ().selected))
+waitfor @builder.gizmo.rotate.y
+drag @builder.gizmo.rotate.y @builder.gizmo.rotate.y->@builder.gizmo.handle.z*1 20
+wait 10
+lua o = objs ()[1]; check ("turned", math.abs (math.deg (o.rot - r0)) > 5 and st ().selected == 0, string.format ("rot %.1f deg (was %.1f), selected %d", math.deg (o.rot), math.deg (r0), st ().selected))
+
+# Delete, undo, redo
+key Delete
+wait 10
+lua check ("deleted", table.getn (objs ()) == 0, table.getn (objs ()) .. " objects")
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 10
+lua check ("undo", table.getn (objs ()) == 1, table.getn (objs ()) .. " objects")
+keydown Left Ctrl
+key Y
+keyup Left Ctrl
+wait 10
+lua check ("redo", table.getn (objs ()) == 0, table.getn (objs ()) .. " objects")
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 10
+lua check ("undo_again", table.getn (objs ()) == 1 and st ().undo >= 1, table.getn (objs ()) .. " objects, " .. st ().undo .. " undos")
+
+# a large pad over the glider: a ship is there
+click @builder.cat.pad.large
+move @builder.ship0
+wait 5
+lua check ("ship_rule", st ().verdict == 2 and st ().why:find ("ship") ~= nil, string.format ("verdict %d %s", st ().verdict, st ().why))
+click @builder.ship0
+wait 10
+lua check ("ship_refused", table.getn (objs ()) == 1, table.getn (objs ()) .. " objects")
+key Escape
+wait 3
+
+# Brighton Beach: a building removed, then reset to stock
+click @builder.sites
+waitfor "@ui:Brighton Beach"
+click "@ui:Brighton Beach"
+wait 10
+lua oapi.base_remove_object (M, "Brighton Beach", nBB - 1)
+wait 10
+lua check ("edited", table.getn (oapi.base_objects (M, "Brighton Beach")) == nBB - 1, table.getn (oapi.base_objects (M, "Brighton Beach")) .. " objects")
+waitfor @builder.reset
+click @builder.reset
+waitfor @builder.reset.yes
+click @builder.reset.yes
+wait 20
+lua hb = oapi.get_basebyname (M, "Brighton Beach")
+lua check ("reset", table.getn (oapi.base_objects (M, "Brighton Beach")) == nBB and oapi.base_vklights (hb) == nil, table.getn (oapi.base_objects (M, "Brighton Beach")) .. " objects (stock " .. nBB .. ")")
+exit

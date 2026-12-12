@@ -3522,12 +3522,12 @@ int Interpreter::oapi_base_reset (lua_State *L)
 	return BaseEditReturn (L, ok, err);
 }
 /*** [basebuilder] M5: the builder mode's state.
-@function builder_state @treturn table {on=, step= (0 site, 1 place), body=, base=, selected= (-1 none), undo=, redo=, verdict= (0 ok, 1 warning, 2 refused)}; only on=false while off */
+@function builder_state @treturn table {on=, step= (0 site, 1 place), body=, base=, selected= (-1 none), undo=, redo=, verdict= (0 ok, 1 warning, 2 refused), why= (its reason)}; only on=false while off */
 int Interpreter::oapi_builder_state (lua_State *L)
 {
 	int step, sel, undo, redo, verdict;
-	char body[128], base[256];
-	bool on = ::oapiBuilderState (&step, body, sizeof (body), base, sizeof (base), &sel, &undo, &redo, &verdict);
+	char body[128], base[256], why[256];
+	bool on = ::oapiBuilderState (&step, body, sizeof (body), base, sizeof (base), &sel, &undo, &redo, &verdict, why, sizeof (why));
 	lua_newtable (L);
 	lua_pushboolean (L, on); lua_setfield (L, -2, "on");
 	if (!on) return 1;
@@ -3538,6 +3538,7 @@ int Interpreter::oapi_builder_state (lua_State *L)
 	lua_pushinteger (L, undo); lua_setfield (L, -2, "undo");
 	lua_pushinteger (L, redo); lua_setfield (L, -2, "redo");
 	lua_pushinteger (L, verdict); lua_setfield (L, -2, "verdict");
+	lua_pushstring (L, why); lua_setfield (L, -2, "why");
 	return 1;
 }
 /*** A base's objects as they will be (with the queued edits).

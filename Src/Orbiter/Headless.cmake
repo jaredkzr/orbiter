@@ -264,6 +264,7 @@ list(APPEND creator_src
 	Creator/BuildUI.cpp
 	Creator/ViewCube.cpp
 	Creator/Gizmo.cpp # [gizmo19]
+	Creator/GizmoDraw.cpp # [basebuilder] (gizmo::Draw, from HangarView.cpp)
 	Creator/BuildGizmo.cpp # [gizmo19]
 	Creator/KitMove.cpp # [gizmo19]
 )

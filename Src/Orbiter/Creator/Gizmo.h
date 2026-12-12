@@ -26,7 +26,11 @@ namespace gizmo {
 	enum Part { NONE, AX, AY, AZ, PXY, PYZ, PZX, RX, RY, RZ };
 
 	/// The parts shown (HitTest's mask): the move arrows and planes, the rotate rings
-	enum Mask : unsigned { MOVE = 1, ROTATE = 2, ALL = 3 };
+	/// ([basebuilder] GROUND: only what moves a thing on the ground - the x and z arrows,
+	/// the zx plane, the ring about y; with or without the others)
+	enum Mask : unsigned { MOVE = 1, ROTATE = 2, ALL = 3, GROUND = 4 };
+	/// a part is drawn and grabbed under mask
+	bool Shown (Part p, unsigned mask);
 
 	// sizes on the screen [design pixels: 1080 lines; times Px ()]
 	constexpr float ARROW_PX = 96.0f;   // an arrow's length
@@ -85,8 +89,9 @@ namespace gizmo {
 	Vector Ray (const View &v, const ImVec2 &s);
 	Vector Eye (const View &v);
 
-	/// Draw the gizmo (HangarView.cpp): hot is under the mouse, active being dragged (NONE: none)
-	void Draw (const View &v, ImDrawList *dl, const Vector &origin, unsigned mask, Part hot, Part active);
+	/// Draw the gizmo (GizmoDraw.cpp): hot is under the mouse, active being dragged (NONE: none);
+	/// its parts' uianchors <anchors>.handle.x, .plane.zx, .rotate.y ...
+	void Draw (const View &v, ImDrawList *dl, const Vector &origin, unsigned mask, Part hot, Part active, const char *anchors = "hangar");
 
 } // namespace gizmo
 

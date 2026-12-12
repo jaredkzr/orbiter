@@ -5,6 +5,7 @@
 #include "Builder.h"
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstdio>
 
 namespace builder {
@@ -93,6 +94,20 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 		k.v = WARN, k.why = buf;
 	}
 	return k;
+}
+
+int RunwayLights (const basetext::Doc &d, int rwy)
+{
+	auto upper = [](std::string k) { for (char &c : k) c = (char)std::toupper ((unsigned char)c); return k; };
+	if (rwy < 0 || rwy >= (int)d.objects.size () || upper (d.objects[rwy].keyword) != "RUNWAY") return -1;
+	double x, z, r;
+	if (!basetext::Place (d.objects[rwy], x, z, r)) return -1;
+	for (int i = 0; i < (int)d.objects.size (); i++) {
+		if (upper (d.objects[i].keyword) != "RUNWAYLIGHTS") continue;
+		double lx, lz, lr;
+		if (basetext::Place (d.objects[i], lx, lz, lr) && std::hypot (lx - x, lz - z) < 0.01 && std::fabs (lr - r) < 0.01) return i;
+	}
+	return -1;
 }
 
 void Stack::Push (const std::string &objectsText)

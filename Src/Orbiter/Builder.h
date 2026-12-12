@@ -47,6 +47,10 @@ struct Ship { basekit::Rect rect; std::string name; };
 /// "open sea"), ground steeper than SLOPE_WARN (WARN "steep ground (N deg)")
 Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships);
 
+/// a runway's lights (the RUNWAYLIGHTS object at its place and heading; -1 none, or
+/// the object at index is not a runway): they move and go with it
+int RunwayLights (const basetext::Doc &d, int index);
+
 /// whole object lists (as text) for undo and redo: each accepted edit's list
 /// pushed (the first: the list before any edit)
 class Stack {

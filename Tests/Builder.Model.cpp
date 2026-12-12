@@ -144,3 +144,16 @@ TEST_CASE ("Picking the ground", "[PickFlat][PickMiss][PickHill]")
 	CHECK (hit.x == Approx (40).margin (0.06));
 	CHECK_FALSE (builder::PickGround (Vector (0, 100, 0), Vector (1, -1, 0).unit (), plane, 50, hit)); // (beyond maxDist)
 }
+
+TEST_CASE ("A runway's lights", "[RunwayLights]")
+{
+	basetext::Doc d = Base0 ();
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\office", 300, 0, 0));
+	d.objects.push_back (basetext::MakeRunway (0, 0, 90, 2000, 60));
+	d.objects.push_back (basetext::MakeRunway (0, 500, 90, 2000, 60));
+	d.objects.push_back (basetext::MakeRunwayLights (0, 0, 90, 2000, 60));
+	CHECK (builder::RunwayLights (d, 1) == 3);
+	CHECK (builder::RunwayLights (d, 2) == -1); // (no lights of its own)
+	CHECK (builder::RunwayLights (d, 0) == -1); // (not a runway)
+	CHECK (builder::RunwayLights (d, 9) == -1);
+}
