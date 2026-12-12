@@ -623,21 +623,39 @@ double CityMap::Clearance (const Vector &dir) const
 	return f;
 }
 
-void CityMap::Invalidate (const Vector &, double)
+void CityMap::Invalidate (const Vector &p, double radius)
 {
 	if (!active) return;
-	cells.clear();
-	streetCells.clear();
+	// (a block belongs to the cell of its centre: the cells within a block's reach more)
+	double reach = 0.0;
+	for (const Style &st : styles) reach = std::max (reach, std::hypot (st.blockS, st.blockT) * (0.5 + st.jitter) + st.warp);
+	radius += reach;
+	std::vector<std::pair<int,int>> rc;
+	CellsNear (p, radius, rc);
+	std::set<uint64_t> near;
+	for (auto &c : rc) near.insert (CellKey (c.first, c.second, 0.0));
+	const uint64_t RC = (uint64_t(1) << 40) - 1; // (the row and column of a key; any minHeight)
+	for (auto i = cells.begin (); i != cells.end (); ) if (near.count (i->first & RC)) i = cells.erase (i); else ++i;
+	for (auto i = streetCells.begin (); i != streetCells.end (); ) if (near.count (i->first & RC)) i = streetCells.erase (i); else ++i;
 	generation++;
+	history.push_back ({ generation, p, radius });
+	if (history.size () > CHANGE_HISTORY) history.pop_front ();
+}
+
+bool CityMap::Changes (unsigned since, std::vector<Change> &out) const
+{
+	out.clear ();
+	if (since >= generation) return true;
+	if (history.empty () || history.front ().gen > since + 1) return false;
+	for (const Change &c : history) if (c.gen > since) out.push_back (c);
+	return true;
 }
 
 void CityMap::Clear (const Vector &p, double radius)
 {
 	if (!active) return;
 	if (basesDone) clear.push_back ({ p.unit(), radius, radius * 1.2 + 20.0 });
-	cells.clear();
-	streetCells.clear();
-	generation++;
+	Invalidate (p, radius * 1.2 + 20.0);
 }
 
 bool CityMap::Water (double lat, double lng)

@@ -84,6 +84,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <string>
+#include <deque>
 #include <vector>
 
 class Planet;
@@ -161,6 +162,8 @@ namespace scatter {
 		std::mutex mtx; // (Sample: the tile cache, from any thread)
 	};
 
+	const size_t CHANGE_HISTORY = 64; ///< [basebuilder] changed areas kept (Changes)
+
 	class GroundScatter {
 	public:
 		GroundScatter (const Planet *planet);
@@ -190,10 +193,18 @@ namespace scatter {
 		/// frame), e.g. under a vessel placed there; cells already made are
 		/// made again
 		void Clear (const Vector &p, double radius);
-		/// incremented when cells change (Clear)
+		/// incremented when cells change (Clear, Invalidate)
 		unsigned Generation () const { return generation; }
+		/// [basebuilder] an area whose cells changed: the generation it made, centre (planet frame), radius [m]
+		struct Change { unsigned gen; Vector p; double radius; };
+		/// the areas changed after generation `since` (oldest first); false: the
+		/// history (CHANGE_HISTORY) no longer reaches back to it
+		bool Changes (unsigned since, std::vector<Change> &out) const;
+		/// (test hook) cells made and kept
+		int CachedCells () const { return (int)cells.size (); }
 
 	private:
+		std::deque<Change> history;
 		struct CellData {
 			std::vector<Instance> inst;
 			std::vector<Obstacle> obst; // (colliding layers, made on demand)
@@ -212,7 +223,8 @@ namespace scatter {
 		void MakeObjects (int layer, int row, int col, std::vector<Instance> &inst, std::vector<double> &occ, std::vector<ElevationTile> *etile);
 		void Finish (std::vector<Instance> &inst, const std::vector<double> &occ) const;
 	public:
-		/// [basebuilder] cells about a point made again (the clearings changed: GroundClearing)
+		/// [basebuilder] the cells within radius [m] of a point (planet frame)
+		/// made again (the clearings changed: GroundClearing); recorded as a change
 		void Invalidate (const Vector &p, double radius);
 	private:
 		/// what Make sets up on first use, before Prefetch's threads (main thread)

@@ -29,9 +29,18 @@ T.run(function()
 	T.check("Far", ok and nFar0 > 0 and C.same(far0, far1) and nNear1 == nNear0,
 		string.format("%d buildings 150-400 m (%d before), %d within 60 m (%d before): %s", nFar1, nFar0, nNear1, nNear0, tostring(err)))
 
-	-- an office placed on it
+	-- an office placed on it: only the cells about it made again
+	oapi.scatter_objects(h, lng, lat, 600); oapi.city_buildings(h, lng, lat, 2000) -- (the cells about it cached; scatter: 2 km is too many objects)
+	local sg0, cg0 = oapi.scatter_generation(h), oapi.city_generation(h)
+	local sc0, cc0 = oapi.scatter_cached(h), oapi.city_cached(h)
 	oapi.base_add_mesh(h, "Clear Base", "BaseKit\\office", 0, 0, 0)
 	B.settle()
+	local sch, cch = oapi.scatter_changes(h, sg0), oapi.city_changes(h, cg0)
+	local sc1, cc1 = oapi.scatter_cached(h), oapi.city_cached(h)
+	T.check("OnlyNearCells", sch and #sch == 1 and sch[1].radius < 200 and cch and #cch == 1 and cch[1].radius < 400
+		and sc1 >= 0.8 * sc0 and cc1 >= 0.8 * cc0,
+		string.format("%s scatter areas (r %.0f m), %s city areas (r %.0f m); cells kept: scatter %d of %d, city %d of %d",
+			sch and #sch or "nil", sch and sch[1] and sch[1].radius or -1, cch and #cch or "nil", cch and cch[1] and cch[1].radius or -1, sc1, sc0, cc1, cc0))
 	local nb, ns = C.inside(h, lng, lat, C.office_rect(0, 0, 0))
 	T.check("Cleared", nNear0 > 0 and nb == 0 and ns == 0, string.format("%d buildings, %d scatter objects within 10 m of the office", nb, ns))
 	far1 = C.ring(h, lng, lat, 150, 400)
@@ -50,6 +59,17 @@ T.run(function()
 	local tree2, nTree2 = C.ring(h, lng, lat, 0, 60, true)
 	T.check("Restored", C.same(near0, near2) and C.same(tree0, tree2),
 		string.format("%d buildings (%d), %d scatter objects (%d) within 60 m", nNear2, nNear0, nTree2, nTree0))
+
+	-- more than 64 changes: the history does not reach back to the start
+	for i = 1, 33 do
+		oapi.base_add_mesh(h, "Clear Base", "BaseKit\\office", 300, 0, 0)
+		B.settle()
+		oapi.base_remove_object(h, "Clear Base", 0)
+		B.settle()
+	end
+	T.check("OldHistory", oapi.scatter_changes(h, 0) == nil and oapi.city_changes(h, 0) == nil and oapi.scatter_changes(h, oapi.scatter_generation(h)) ~= nil,
+		"changes since generation 0: nil (read everything again); since now: none")
+	B.settle()
 
 	-- a stock base edited: its wide clearing stays
 	local hc = oapi.get_basebyname(h, "Cape Canaveral")

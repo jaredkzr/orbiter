@@ -2139,6 +2139,25 @@ DLLEXPORT unsigned oapiScatterGeneration (OBJHANDLE hPlanet)
 	return gs ? gs->Generation () : 0;
 }
 
+DLLEXPORT int oapiScatterChanges (OBJHANDLE hPlanet, unsigned since, VECTOR3 *pos, double *radius, int maxAreas)
+{
+	scatter::GroundScatter *gs = PlanetScatter (hPlanet);
+	if (!gs) return 0;
+	std::vector<scatter::GroundScatter::Change> c;
+	if (!gs->Changes (since, c)) return -1;
+	for (int i = 0; i < (int)c.size () && i < maxAreas; i++) {
+		if (pos) pos[i] = _V(c[i].p.x, c[i].p.y, c[i].p.z);
+		if (radius) radius[i] = c[i].radius;
+	}
+	return (int)c.size ();
+}
+
+DLLEXPORT int oapiScatterCachedCells (OBJHANDLE hPlanet)
+{
+	scatter::GroundScatter *gs = PlanetScatter (hPlanet);
+	return gs ? gs->CachedCells () : 0;
+}
+
 DLLEXPORT void oapiScatterSupported ()
 {
 	scatter::GroundScatter::clientSupport = true;
@@ -2213,6 +2232,25 @@ DLLEXPORT unsigned oapiCityGeneration (OBJHANDLE hPlanet)
 {
 	cities::CityMap *cm = PlanetCities (hPlanet);
 	return cm ? cm->Generation () : 0;
+}
+
+DLLEXPORT int oapiCityChanges (OBJHANDLE hPlanet, unsigned since, VECTOR3 *pos, double *radius, int maxAreas)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	if (!cm) return 0;
+	std::vector<cities::CityMap::Change> c;
+	if (!cm->Changes (since, c)) return -1;
+	for (int i = 0; i < (int)c.size () && i < maxAreas; i++) {
+		if (pos) pos[i] = _V(c[i].p.x, c[i].p.y, c[i].p.z);
+		if (radius) radius[i] = c[i].radius;
+	}
+	return (int)c.size ();
+}
+
+DLLEXPORT int oapiCityCachedCells (OBJHANDLE hPlanet)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	return cm ? cm->CachedCells () : 0;
 }
 
 DLLEXPORT void oapiCitySupported ()

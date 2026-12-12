@@ -585,6 +585,12 @@ protected:
 	static int oapi_scatter_objects(lua_State* L);
 	static int oapi_site_material(lua_State* L);
 	static int oapi_city_buildings(lua_State* L);
+	static int oapi_scatter_changes (lua_State *L); // [basebuilder]
+	static int oapi_city_changes (lua_State *L);
+	static int oapi_scatter_generation (lua_State *L);
+	static int oapi_city_generation (lua_State *L);
+	static int oapi_scatter_cached (lua_State *L);
+	static int oapi_city_cached (lua_State *L);
 
 	// Vessel functions
 	static int oapi_get_propellanthandle (lua_State *L);

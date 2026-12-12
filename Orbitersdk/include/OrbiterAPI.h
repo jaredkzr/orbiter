@@ -5603,6 +5603,20 @@ OAPIFUNC void oapiScatterPrefetchCell (OBJHANDLE hPlanet, int layer, int row, in
 OAPIFUNC unsigned oapiScatterGeneration (OBJHANDLE hPlanet);
 
 /**
+ * \brief [basebuilder] The areas whose scatter cells changed after
+ *   generation \a since (oapiScatterGeneration), oldest first: their centres
+ *   (planet frame [m]) and radii [m]. A client drops only its cells within
+ *   them.
+ * \param pos, radius arrays of maxAreas entries (or NULL)
+ * \return the number of areas (only maxAreas written); -1: the history no
+ *   longer reaches back to \a since (read every cell again)
+ */
+OAPIFUNC int oapiScatterChanges (OBJHANDLE hPlanet, unsigned since, VECTOR3 *pos, double *radius, int maxAreas);
+
+/// \brief [basebuilder] (test hook) scatter cells made and kept by the core
+OAPIFUNC int oapiScatterCachedCells (OBJHANDLE hPlanet);
+
+/**
  * \brief A graphics client that draws the ground scatter calls this when
  *   it is initialised.
  */
@@ -5678,6 +5692,19 @@ OAPIFUNC int oapiCityStreets (OBJHANDLE hPlanet, int row, int col, CITYSTREET *s
  *   must then be read again.
  */
 OAPIFUNC unsigned oapiCityGeneration (OBJHANDLE hPlanet);
+
+/**
+ * \brief [basebuilder] The areas whose city buildings changed after
+ *   generation \a since (oapiCityGeneration), oldest first: their centres
+ *   (planet frame [m]) and radii [m] (a block's reach included). A client
+ *   drops only its cells within them.
+ * \return the number of areas (only maxAreas written); -1: the history no
+ *   longer reaches back to \a since (read every cell again)
+ */
+OAPIFUNC int oapiCityChanges (OBJHANDLE hPlanet, unsigned since, VECTOR3 *pos, double *radius, int maxAreas);
+
+/// \brief [basebuilder] (test hook) city cells made and kept by the core
+OAPIFUNC int oapiCityCachedCells (OBJHANDLE hPlanet);
 
 /**
  * \brief A graphics client that draws the cities calls this when it is

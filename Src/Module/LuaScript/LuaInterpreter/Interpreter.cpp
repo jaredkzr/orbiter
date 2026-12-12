@@ -1134,6 +1134,12 @@ void Interpreter::LoadAPI ()
 		{"scatter_objects", oapi_scatter_objects},
 		{"site_material", oapi_site_material},
 		{"city_buildings", oapi_city_buildings},
+		{"scatter_changes", oapi_scatter_changes}, // [basebuilder]
+		{"city_changes", oapi_city_changes},
+		{"scatter_generation", oapi_scatter_generation},
+		{"city_generation", oapi_city_generation},
+		{"scatter_cached", oapi_scatter_cached},
+		{"city_cached", oapi_city_cached},
 		{"init_tilecache", oapi_init_tilecache},
 		{"release_tilecache", oapi_release_tilecache},
 
@@ -6910,6 +6916,40 @@ Buildings of a planet's procedural cities within a distance of a point.
 @treturn table list of {lng, lat, elev, dist, width, depth, height, kind, style, hdg}
   (hdg: direction of the building's x axis [rad, from north towards east])
 */
+// [basebuilder] changed areas of a planet's scatter or cities: nil (history lost) or {{x, y, z, radius}, ...}
+static int PushChanges (lua_State *L, OBJHANDLE h, int (*fn) (OBJHANDLE, unsigned, VECTOR3 *, double *, int))
+{
+	unsigned since = (unsigned)luaL_checkinteger (L, 2);
+	int n = h ? fn (h, since, nullptr, nullptr, 0) : 0;
+	if (n < 0) { lua_pushnil (L); return 1; }
+	std::vector<VECTOR3> p (n);
+	std::vector<double> r (n);
+	if (n) fn (h, since, p.data (), r.data (), n);
+	lua_createtable (L, n, 0);
+	for (int i = 0; i < n; i++) {
+		lua_createtable (L, 0, 4);
+		lua_pushnumber (L, p[i].x); lua_setfield (L, -2, "x");
+		lua_pushnumber (L, p[i].y); lua_setfield (L, -2, "y");
+		lua_pushnumber (L, p[i].z); lua_setfield (L, -2, "z");
+		lua_pushnumber (L, r[i]); lua_setfield (L, -2, "radius");
+		lua_rawseti (L, -2, i + 1);
+	}
+	return 1;
+}
+
+/*** @function scatter_changes @tparam handle hplanet @tparam int since @treturn table|nil areas changed after generation since (nil: read all again) */
+int Interpreter::oapi_scatter_changes (lua_State *L) { return PushChanges (L, lua_toObject (L, 1), oapiScatterChanges); }
+/*** @function city_changes @tparam handle hplanet @tparam int since @treturn table|nil */
+int Interpreter::oapi_city_changes (lua_State *L) { return PushChanges (L, lua_toObject (L, 1), oapiCityChanges); }
+/*** @function scatter_generation @tparam handle hplanet @treturn int */
+int Interpreter::oapi_scatter_generation (lua_State *L) { OBJHANDLE h = lua_toObject (L, 1); lua_pushinteger (L, h ? oapiScatterGeneration (h) : 0); return 1; }
+/*** @function city_generation @tparam handle hplanet @treturn int */
+int Interpreter::oapi_city_generation (lua_State *L) { OBJHANDLE h = lua_toObject (L, 1); lua_pushinteger (L, h ? oapiCityGeneration (h) : 0); return 1; }
+/*** @function scatter_cached @tparam handle hplanet @treturn int scatter cells the core keeps (test hook) */
+int Interpreter::oapi_scatter_cached (lua_State *L) { OBJHANDLE h = lua_toObject (L, 1); lua_pushinteger (L, h ? oapiScatterCachedCells (h) : 0); return 1; }
+/*** @function city_cached @tparam handle hplanet @treturn int */
+int Interpreter::oapi_city_cached (lua_State *L) { OBJHANDLE h = lua_toObject (L, 1); lua_pushinteger (L, h ? oapiCityCachedCells (h) : 0); return 1; }
+
 int Interpreter::oapi_city_buildings (lua_State *L)
 {
 	OBJHANDLE hPlanet;

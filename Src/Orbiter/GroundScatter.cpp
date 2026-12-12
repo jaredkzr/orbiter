@@ -487,16 +487,33 @@ double GroundScatter::Clearance (const Vector &dir) const
 	return f * SmoothStep (CLEAR_MARGIN, CLEAR_MARGIN + CLEAR_FADE, planet->Clearing ().Distance (dir));
 }
 
-void GroundScatter::Invalidate (const Vector &, double)
+void GroundScatter::Invalidate (const Vector &p, double radius)
 {
 	if (!active) return;
-	std::unique_lock<std::shared_mutex> lk (makeMtx);
+	std::vector<uint64_t> keys; // (the cells within radius: an object belongs to the cell it stands in)
+	std::vector<std::pair<int,int>> rc;
+	for (int l = 0; l < (int)layers.size (); l++) {
+		CellsNear (l, p, radius, rc);
+		for (auto &c : rc) keys.push_back (CellKey (l, c.first, c.second));
+	}
+	std::unique_lock<std::shared_mutex> lk (makeMtx); // (cells being made ahead: done first)
 	{
 		std::lock_guard<std::mutex> pk (prefMtx);
-		prefetched.clear();
+		for (uint64_t k : keys) prefetched.erase (k);
 	}
-	cells.clear();
+	for (uint64_t k : keys) cells.erase (k);
 	generation++;
+	history.push_back ({ generation, p, radius });
+	if (history.size () > CHANGE_HISTORY) history.pop_front ();
+}
+
+bool GroundScatter::Changes (unsigned since, std::vector<Change> &out) const
+{
+	out.clear ();
+	if (since >= generation) return true;
+	if (history.empty () || history.front ().gen > since + 1) return false;
+	for (const Change &c : history) if (c.gen > since) out.push_back (c);
+	return true;
 }
 
 void GroundScatter::Clear (const Vector &p, double radius)
@@ -508,8 +525,8 @@ void GroundScatter::Clear (const Vector &p, double radius)
 		prefetched.clear();
 	}
 	if (basesDone) clear.push_back ({ p.unit(), radius, radius * 1.2 }); // (else: with the bases, from the planet's list)
-	cells.clear();
-	generation++;
+	lk.unlock ();
+	Invalidate (p, radius * 1.2);
 }
 
 double GroundScatter::CoverFactor (const Layer &L, const Vector &c, double water, bool have) const
