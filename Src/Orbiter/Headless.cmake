@@ -94,6 +94,7 @@ set(headless_src
 	Kerr.cpp
 	Routes.cpp
 	MapView.cpp
+	BuilderView.cpp
 	UiAnchor.cpp
 	UiTheme.cpp
 	SettingsUI.cpp

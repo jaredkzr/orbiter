@@ -984,6 +984,7 @@ void Interpreter::LoadAPI ()
 		{"base_set_objects", oapi_base_set_objects}, // [basebuilder] M5
 		{"base_objects_text", oapi_base_objects_text},
 		{"base_reset", oapi_base_reset},
+		{"builder_state", oapi_builder_state},
 		{"create_annotation", oapiCreateAnnotation},
 		{"del_annotation", oapiDelAnnotation},
 		{"get_annotations", oapiGetAnnotations},
@@ -3519,6 +3520,25 @@ int Interpreter::oapi_base_reset (lua_State *L)
 	char err[256] = "";
 	bool ok = ::oapiBaseReset (lua_toObject (L, 1), luaL_checkstring (L, 2), err, sizeof (err));
 	return BaseEditReturn (L, ok, err);
+}
+/*** [basebuilder] M5: the builder mode's state.
+@function builder_state @treturn table {on=, step= (0 site, 1 place), body=, base=, selected= (-1 none), undo=, redo=, verdict= (0 ok, 1 warning, 2 refused)}; only on=false while off */
+int Interpreter::oapi_builder_state (lua_State *L)
+{
+	int step, sel, undo, redo, verdict;
+	char body[128], base[256];
+	bool on = ::oapiBuilderState (&step, body, sizeof (body), base, sizeof (base), &sel, &undo, &redo, &verdict);
+	lua_newtable (L);
+	lua_pushboolean (L, on); lua_setfield (L, -2, "on");
+	if (!on) return 1;
+	lua_pushinteger (L, step); lua_setfield (L, -2, "step");
+	lua_pushstring (L, body); lua_setfield (L, -2, "body");
+	lua_pushstring (L, base); lua_setfield (L, -2, "base");
+	lua_pushinteger (L, sel); lua_setfield (L, -2, "selected");
+	lua_pushinteger (L, undo); lua_setfield (L, -2, "undo");
+	lua_pushinteger (L, redo); lua_setfield (L, -2, "redo");
+	lua_pushinteger (L, verdict); lua_setfield (L, -2, "verdict");
+	return 1;
 }
 /*** A base's objects as they will be (with the queued edits).
 @function base_objects @tparam handle hplanet @tparam string base @treturn table {kind=, x=, z=, rot=} each, from 1 (nil: no such base) */

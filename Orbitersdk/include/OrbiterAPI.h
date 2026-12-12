@@ -5850,6 +5850,10 @@ OAPIFUNC bool oapiBaseSetObjects (OBJHANDLE hPlanet, const char *base, const cha
 OAPIFUNC int oapiBaseObjectsText (OBJHANDLE hPlanet, const char *base, char *buf, int buflen);
 /// [basebuilder] M5: an (edited) stock base back to its Config/ file
 OAPIFUNC bool oapiBaseReset (OBJHANDLE hPlanet, const char *name, char *err, int errlen);
+/// [basebuilder] M5: the builder mode's state; false: off (or no graphics).
+/// step 0 site, 1 place; selected: an object's index (-1 none); verdict:
+/// the ghost's rule verdict (0 ok, 1 warning, 2 refused)
+OAPIFUNC bool oapiBuilderState (int *step, char *body, int bodylen, char *base, int baselen, int *selected, int *undo, int *redo, int *verdict);
 /// a base's objects as they will be (with the queued edits): their number (-1 no such base), each one's keyword and place
 OAPIFUNC int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base);
 OAPIFUNC bool oapiBaseObject (OBJHANDLE hPlanet, const char *base, int index, char *keyword, int keywordlen, double *x, double *z, double *rot);
@@ -9036,7 +9040,8 @@ OAPIFUNC void oapiTriggerRedrawArea (int panel_id, int vc_id, int area_id);
 #define OAPI_LKEY_DlgOptions       104 ///< open options dialog
 #define OAPI_LKEY_MapView          105 ///< toggle the map view (trajectories and manoeuvre nodes)
 #define OAPI_LKEY_Replay           106 ///< toggle the instant replay
-#define LKEY_COUNT 107                 ///< number of logical key definitions
+#define OAPI_LKEY_Builder          107 ///< [basebuilder] toggle the builder mode
+#define LKEY_COUNT 108                 ///< number of logical key definitions
 //@}
 
 // ======================================================================

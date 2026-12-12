@@ -271,6 +271,10 @@ public:
 	void SetGroundMode (ExtCamMode mode, const Body *ref, double lng, double lat, double alt,
 		const GroundObserverSite *_gos = 0, bool alt_above_ground = true);
 	const GroundObserverSite *GetGroundObserverSite() const { return &gos; }
+	/// [basebuilder] the ground observer at lng, lat, alt over the mean radius,
+	/// looking along phi, tht (its local horizon), not locked to the target
+	void SetGroundView (const Body *ref, double lng, double lat, double alt, double phi, double tht)
+	{ SetGroundMode (CAMERA_GROUNDOBSERVER, ref, lng, lat, alt, 0, false); go.tgtlock = false; go.phi = phi; go.tht = tht; }
 	// get/set camera tracking mode for external views
 
 	double GroundObserver_PanSpeed() const { return go.panspeed; }

@@ -57,6 +57,7 @@ namespace {
 				{"Faster / slower", K2(OAPI_LKEY_IncSimSpeed, OAPI_LKEY_DecSimSpeed)},
 				{"Time acceleration", K1(OAPI_LKEY_DlgSimspeed)},
 				{"Instant replay", K1(OAPI_LKEY_Replay)},
+				{"Build a base", K1(OAPI_LKEY_Builder)},
 				{"Record / play back", K1(OAPI_LKEY_ToggleRecPlay)},
 				{"Flight recorder", K1(OAPI_LKEY_DlgRecorder)},
 			}},

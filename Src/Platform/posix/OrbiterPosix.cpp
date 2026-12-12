@@ -33,6 +33,7 @@
 #include "Replay.h"
 #include "Audio/AudioSystem.h"
 #include "Pane.h"
+#include "BuilderView.h" // [basebuilder]
 #include "imgui.h"
 #include <cmath>
 #include <filesystem>
@@ -399,7 +400,8 @@ HRESULT Orbiter::UserInput ()
 	memset (simkPending, 0, 256);
 	// a field of an MFD display is being edited: it takes the keys
 	bool mfdEdit = g_pane && g_pane->MFDEditing ();
-	bool consume = mfdEdit || BroadcastImmediateKeyboardEvent (simkstate);
+	bool build = builderView && builderView->TakesKeys (); // [basebuilder] (Delete, R, Z: the builder's, not the ship's)
+	bool consume = mfdEdit || build || BroadcastImmediateKeyboardEvent (simkstate);
 	if (!skipkbd && !consume) {
 		KbdInputImmediate_System (simkstate);
 		if (bRunning) KbdInputImmediate_OnRunning (simkstate);
@@ -410,6 +412,13 @@ HRESULT Orbiter::UserInput ()
 	if (nItems && !imguiWantsKeyboard && mfdEdit) {
 		for (DWORD k = 0; k < nItems; k++)
 			if (platformKbuf[k].dwData & 0x80) g_pane->MFDEditKey (platformKbuf[k].dwOfs);
+	} else if (nItems && build && !io.WantTextInput) { // (also over the builder's own window: only a text field keeps them)
+		for (DWORD k = 0; k < nItems; k++) {
+			if (!(platformKbuf[k].dwData & 0x80)) continue;
+			DWORD key = platformKbuf[k].dwOfs;
+			if (keymap.IsLogicalKey (key, buffer, OAPI_LKEY_Builder)) builderView->Toggle ();
+			else builderView->Key ((int)key, KEYMOD_CONTROL (buffer), KEYMOD_SHIFT (buffer));
+		}
 	} else if (nItems && !imguiWantsKeyboard) {
 		BroadcastBufferedKeyboardEvent (buffer, platformKbuf.data(), nItems);
 		if (!skipkbd) {

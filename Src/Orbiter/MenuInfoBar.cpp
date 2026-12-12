@@ -83,7 +83,7 @@ static const char *BuiltinGlyph(const char *label)
 		{"Pause", ICON_LC_PAUSE}, {"Function", ICON_LC_SQUARE_FUNCTION}, {"Info", ICON_LC_INFO},
 		{"Options", ICON_LC_SETTINGS}, {"Map", ICON_LC_MAP}, {"MFD", ICON_LC_MONITOR},
 		{"Record", ICON_LC_CIRCLE_DOT}, {"Help", ICON_LC_CIRCLE_HELP}, {"Save", ICON_LC_SAVE},
-		{"Exit", ICON_LC_LOG_OUT},
+		{"Exit", ICON_LC_LOG_OUT}, {"Build", ICON_LC_HAMMER},
 	};
 	for (auto &e : g) if (!strcmp(label, e.label)) return e.glyph;
 	return nullptr;

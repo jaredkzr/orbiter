@@ -31,6 +31,7 @@
 #include "Pane.h"
 #include "Select.h"
 #include "DlgFlightMenu.h"
+#include "BuilderView.h" // [basebuilder]
 #include "DlgKeyHelp.h"
 #include "DlgMgr.h"
 #include "Creator/Creator.h" // [creator]
@@ -402,6 +403,7 @@ Orbiter::Orbiter ()
 	RegisterMenuCmd("Map",      "MenuInfoBar/map.png",      [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgMap>();});
 	RegisterMenuCmd("MFD",      "MenuInfoBar/Default/ExtMFD.png", [](void *) {if (g_pOrbiter->GetMfdWindows()) g_pOrbiter->GetMfdWindows()->Open();});
 	RegisterMenuCmd("Record",   "MenuInfoBar/record.png",   [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgRecorder>();});
+	RegisterMenuCmd("Build",    "MenuInfoBar/build.png",    [](void *) {if (g_pOrbiter->Builder()) g_pOrbiter->Builder()->Toggle();}); // [basebuilder]
 #ifdef _WIN32
 	RegisterMenuCmd("Help",     "MenuInfoBar/help.png",     [](void *) {
 			extern HELPCONTEXT DefHelpContext;
@@ -853,6 +855,8 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 		pDlgMgr->AddEntry(g_input);
 		mapView = new MapView(); TRACENEW
 		pDlgMgr->AddEntry(mapView);
+		builderView = new BuilderView(); TRACENEW // [basebuilder]
+		pDlgMgr->AddEntry(builderView);
 		mfdWindows = std::make_unique<MfdWindows> (pDlgMgr);
 
 		// playback screen annotation manager
@@ -1118,6 +1122,7 @@ void Orbiter::CloseSession ()
 		}
 
 		if (mapView)  { pDlgMgr->DelEntry (mapView); delete mapView; mapView = 0; }
+		if (builderView) { pDlgMgr->DelEntry (builderView); delete builderView; builderView = 0; }
 		mfdWindows.reset ();
 		if (replay)   { pDlgMgr->DelEntry (replay); delete replay; replay = 0; }
 		if (g_input)  { delete g_input; g_input = 0; }
@@ -1144,6 +1149,7 @@ void Orbiter::CloseSession ()
 #endif
 	} else {
 		if (mapView)  { if (pDlgMgr) pDlgMgr->DelEntry (mapView); delete mapView; mapView = 0; }
+		if (builderView) { if (pDlgMgr) pDlgMgr->DelEntry (builderView); delete builderView; builderView = 0; }
 		if (replay)   { if (pDlgMgr) pDlgMgr->DelEntry (replay); delete replay; replay = 0; }
 		if (pDlgMgr)  { delete pDlgMgr; pDlgMgr = 0; }
 		if (gclient) {
@@ -2886,6 +2892,7 @@ void Orbiter::KbdInputBuffered_System (char *kstate, DIDEVICEOBJECTDATA *dod, DW
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgMap))               pDlgMgr->EnsureEntry<DlgMap>();
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_MapView))              { if (mapView) mapView->Toggle(); }
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_Replay))               { if (replay) replay->Toggle(); }
+		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_Builder))              { if (builderView) builderView->Toggle(); } // [basebuilder]
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgRecorder))          pDlgMgr->EnsureEntry<DlgRecorder>();
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_ToggleCamInternal))    SetView(g_focusobj, !g_camera->IsExternal());
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgVisHelper))         pDlgMgr->EnsureEntry<DlgOptions>()->SwitchPage("Visual helpers");

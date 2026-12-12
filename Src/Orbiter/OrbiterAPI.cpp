@@ -29,6 +29,7 @@
 #include "MenuInfoBar.h"
 #include "Trajectory.h"
 #include "MapView.h"
+#include "BuilderView.h" // [basebuilder]
 #include "MfdWindow.h"
 #include "Relativity.h"
 #include "RelTravel.h"
@@ -2628,6 +2629,21 @@ DLLEXPORT int oapiBaseObjectsText (OBJHANDLE hPlanet, const char *base, char *bu
 DLLEXPORT bool oapiBaseReset (OBJHANDLE hPlanet, const char *name, char *err, int errlen)
 {
 	return EditResult (g_pOrbiter->BaseEditor ().ResetBase (EditPlanet (hPlanet), name ? name : ""), err, errlen);
+}
+
+DLLEXPORT bool oapiBuilderState (int *step, char *body, int bodylen, char *base, int baselen, int *selected, int *undo, int *redo, int *verdict)
+{
+	BuilderView *bv = g_pOrbiter->Builder ();
+	BuilderState s;
+	if (bv) s = bv->State ();
+	if (step) *step = s.step;
+	if (body && bodylen > 0) snprintf (body, bodylen, "%s", s.body.c_str ());
+	if (base && baselen > 0) snprintf (base, baselen, "%s", s.base.c_str ());
+	if (selected) *selected = s.selected;
+	if (undo) *undo = s.undo;
+	if (redo) *redo = s.redo;
+	if (verdict) *verdict = s.verdict;
+	return s.on;
 }
 
 DLLEXPORT int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base)
