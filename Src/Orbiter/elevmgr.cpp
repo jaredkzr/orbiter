@@ -470,6 +470,15 @@ double ElevationManager::ElevationUnder (double lat, double lng, double alt, int
 			if (normal) *normal = Vector (0, 1, 0);
 		}
 	}
+	if (!ar->strips.empty() && !dataOnly) { // [basebuilder] M9
+		const Vector u (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng));
+		for (const Strip &st : ar->strips) {
+			if (st.elev <= e || st.elev > alt + DECK_REACH) continue;
+			if (!OnStrip (st, u)) continue;
+			e = st.elev;
+			if (normal) *normal = Vector (0, 1, 0);
+		}
+	}
 	return e;
 }
 
@@ -488,6 +497,29 @@ void ElevationManager::AddDeck (double lat, double lng, double radius, double el
 	Editable ()->decks.push_back (d);
 }
 
+void ElevationManager::AddStrip (double lat0, double lng0, double lat1, double lng1, double width, double elev, const void *owner)
+{
+	Strip st;
+	st.p0 = Vector (cos (lat0) * cos (lng0), sin (lat0), cos (lat0) * sin (lng0));
+	st.p1 = Vector (cos (lat1) * cos (lng1), sin (lat1), cos (lat1) * sin (lng1));
+	st.halfw = 0.5 * width / cbody->Size ();
+	st.elev = elev;
+	st.owner = owner;
+	Editable ()->strips.push_back (st);
+}
+
+bool ElevationManager::OnStrip (const Strip &st, const Vector &u) const
+{
+	// (on the unit sphere: within halfw of the chord p0-p1, between its ends - metres apart, the chord is the arc)
+	const Vector d = st.p1 - st.p0;
+	const double L2 = dotp (d, d);
+	if (L2 <= 0.0) return false;
+	const double t = dotp (u - st.p0, d) / L2;
+	if (t < 0.0 || t > 1.0) return false;
+	const Vector q = st.p0 + d * t;
+	return (u - q).length () <= st.halfw;
+}
+
 void ElevationManager::AddDryLand (double lat, double lng, double radius, const void *owner)
 {
 	Deck d;
@@ -503,6 +535,7 @@ void ElevationManager::RemoveOwner (const void *owner)
 	Areas *a = Editable ();
 	auto gone = [owner](const Deck &d) { return d.owner == owner; };
 	a->decks.erase (std::remove_if (a->decks.begin (), a->decks.end (), gone), a->decks.end ());
+	a->strips.erase (std::remove_if (a->strips.begin (), a->strips.end (), [owner](const Strip &st) { return st.owner == owner; }), a->strips.end ());
 	a->dry.erase (std::remove_if (a->dry.begin (), a->dry.end (), gone), a->dry.end ());
 }
 
@@ -542,6 +575,10 @@ double ElevationManager::DeckElevation (double lat, double lng) const
 	for (const Deck &d : ar->decks) {
 		double c = slat * d.slat + clat * d.clat * cos (lng - d.lng);
 		if (c >= d.cosr) e = std::max (e, d.elev);
+	}
+	if (!ar->strips.empty ()) { // [basebuilder] M9
+		const Vector u (clat * cos (lng), slat, clat * sin (lng));
+		for (const Strip &st : ar->strips) if (OnStrip (st, u)) e = std::max (e, st.elev);
 	}
 	return e;
 }

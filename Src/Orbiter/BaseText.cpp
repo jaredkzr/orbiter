@@ -400,6 +400,115 @@ std::vector<Deck> Decks (const Doc &d)
 	return v;
 }
 
+namespace {
+bool IsMeshOf (const Object &o, const char *piece)
+{
+	if (Upper (o.keyword) != "MESH") return false;
+	for (const std::string &l : o.lines) {
+		std::string t = Trim (l);
+		if (Upper (t.substr (0, 4)) != "FILE") continue;
+		std::string f = Trim (t.substr (4));
+		size_t sl = f.find_last_of ("\\/");
+		return Upper (sl == std::string::npos ? f : f.substr (sl + 1)) == Upper (piece);
+	}
+	return false;
+}
+
+// a walkway's two ends (tag: their objects' indices); false: not two
+bool WalkwayEnds (const Doc &d, const std::string &tag, double p[2][2])
+{
+	int n = 0;
+	for (const Object &o : d.objects) {
+		double x, z, rot;
+		if (WalkwayTag (o) != tag || !IsMeshOf (o, "space_walkway_end") || !Place (o, x, z, rot)) continue;
+		if (n < 2) p[n][0] = x, p[n][1] = z;
+		n++;
+	}
+	return n == 2;
+}
+
+std::vector<std::string> WalkwayTags (const Doc &d)
+{
+	std::vector<std::string> tags;
+	for (const Object &o : d.objects) {
+		std::string t = WalkwayTag (o);
+		if (!t.empty () && std::find (tags.begin (), tags.end (), t) == tags.end ()) tags.push_back (t);
+	}
+	return tags;
+}
+} // namespace
+
+std::string WalkwayTag (const Object &o)
+{
+	for (const std::string &l : o.lines) {
+		std::string t = Trim (l);
+		if (Upper (t.substr (0, 7)) != "WALKWAY" || (t.size () > 7 && t[7] != ' ' && t[7] != '\t')) continue;
+		return Trim (t.substr (7));
+	}
+	return std::string ();
+}
+
+std::vector<Strip> Strips (const Doc &d)
+{
+	std::vector<Strip> v;
+	bool in = false;
+	for (const std::string &l : d.head) {
+		std::string t = Upper (Trim (l));
+		if (t == "BEGIN_DECKS") { in = true; continue; }
+		if (t == "END_DECKS") { in = false; continue; }
+		Strip s;
+		if (in && sscanf (t.c_str (), "STRIP %lf %lf %lf %lf %lf %lf", &s.x0, &s.z0, &s.x1, &s.z1, &s.w, &s.h) == 6) v.push_back (s);
+	}
+	return v;
+}
+
+bool MakeWalkway (const Doc &d, const Deck &a, const Deck &b, std::vector<Object> &out, std::string *err)
+{
+	out.clear ();
+	double dx = b.x - a.x, dz = b.z - a.z, L = std::hypot (dx, dz);
+	double D = L - a.r - b.r;
+	char buf[64];
+	if (D < WALKWAY_MIN) { snprintf (buf, sizeof (buf), "too short (%.0f m)", D); if (err) *err = buf; return false; }
+	if (D > WALKWAY_MAX) { snprintf (buf, sizeof (buf), "too long (%.0f m)", D); if (err) *err = buf; return false; }
+	std::vector<std::string> used = WalkwayTags (d);
+	std::string tag;
+	for (int n = 1; tag.empty (); n++)
+		if (std::find (used.begin (), used.end (), "w" + std::to_string (n)) == used.end ()) tag = "w" + std::to_string (n);
+	const double ux = dx / L, uz = dz / L;
+	// (a piece's +z along (ux, uz): base x = cos r x' - sin r z', z = sin r x' + cos r z')
+	const double rotA = std::atan2 (-ux, uz) * 180.0 / PI, rotB = std::atan2 (ux, -uz) * 180.0 / PI;
+	auto tagged = [&](Object o) { o.lines.push_back ("\tWALKWAY " + tag); return o; };
+	out.push_back (tagged (MakeMesh ("BaseKit\\space_walkway_end", a.x + ux * a.r, a.z + uz * a.r, rotA)));
+	const int N = std::max (1, (int)std::lround ((D - 2.0) / WALKWAY_SPAN));
+	const double k = (D - 2.0) / (WALKWAY_SPAN * N);
+	for (int i = 0; i < N; i++) {
+		double s = a.r + 1.0 + WALKWAY_SPAN * k * (i + 0.5);
+		Object o = tagged (MakeMesh ("BaseKit\\space_walkway_span", a.x + ux * s, a.z + uz * s, rotA));
+		o.lines.push_back ("\tSCALE 1 1 " + Num (k));
+		out.push_back (o);
+	}
+	out.push_back (tagged (MakeMesh ("BaseKit\\space_walkway_end", b.x - ux * b.r, b.z - uz * b.r, rotB)));
+	return true;
+}
+
+void DropOrphanWalkways (Doc &d)
+{
+	std::vector<Deck> decks;
+	for (const Object &o : d.objects) {
+		double x, z, rot;
+		if (IsAerostat (o) && Place (o, x, z, rot)) decks.push_back ({ x, z, DECK_RADIUS, 0.0 });
+	}
+	auto onRim = [&](double x, double z) {
+		for (const Deck &k : decks) if (std::fabs (std::hypot (x - k.x, z - k.z) - k.r) <= 1.0) return true;
+		return false;
+	};
+	for (const std::string &tag : WalkwayTags (d)) {
+		double p[2][2];
+		if (WalkwayEnds (d, tag, p) && onRim (p[0][0], p[0][1]) && onRim (p[1][0], p[1][1])) continue;
+		d.objects.erase (std::remove_if (d.objects.begin (), d.objects.end (), [&](const Object &o) { return WalkwayTag (o) == tag; }), d.objects.end ());
+	}
+}
+
 void SyncDecks (Doc &d)
 {
 	if (!Floating (d)) return;
@@ -407,6 +516,14 @@ void SyncDecks (Doc &d)
 	for (const Object &o : d.objects) {
 		double x, z, rot;
 		if (IsAerostat (o) && Place (o, x, z, rot)) lines.push_back (Num (x) + " " + Num (z) + " " + Num (DECK_RADIUS) + " 0");
+	}
+	for (const std::string &tag : WalkwayTags (d)) { // [basebuilder] M9 (1 m inside each rim)
+		double p[2][2];
+		if (!WalkwayEnds (d, tag, p)) continue;
+		double dx = p[1][0] - p[0][0], dz = p[1][1] - p[0][1], L = std::hypot (dx, dz);
+		if (L <= 0.0) continue;
+		dx /= L, dz /= L;
+		lines.push_back ("STRIP " + Num (p[0][0] - dx) + " " + Num (p[0][1] - dz) + " " + Num (p[1][0] + dx) + " " + Num (p[1][1] + dz) + " " + Num (WALKWAY_WIDTH) + " 0");
 	}
 	size_t b = d.head.size (), e = d.head.size ();
 	for (size_t i = 0; i < d.head.size (); i++) {

@@ -2625,6 +2625,12 @@ DLLEXPORT int oapiBaseAddRoad (OBJHANDLE hPlanet, const char *base, double x, do
 	return EditResult (r, err, errlen) ? r.index : -1;
 }
 
+DLLEXPORT int oapiBaseAddWalkway (OBJHANDLE hPlanet, const char *base, int aerostat1, int aerostat2, char *err, int errlen)
+{
+	baseedit::Result r = g_pOrbiter->BaseEditor ().AddWalkway (EditPlanet (hPlanet), base ? base : "", aerostat1, aerostat2);
+	return EditResult (r, err, errlen) ? r.index : -1;
+}
+
 DLLEXPORT bool oapiBaseMoveObject (OBJHANDLE hPlanet, const char *base, int index, double x, double z, double rot, char *err, int errlen)
 {
 	return EditResult (g_pOrbiter->BaseEditor ().MoveObject (EditPlanet (hPlanet), base ? base : "", index, x, z, rot * DEG), err, errlen);

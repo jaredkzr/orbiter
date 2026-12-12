@@ -271,3 +271,112 @@ TEST_CASE ("New ground bases' patches", "[GroundPatch]")
 	REQUIRE (basetext::Parse ("BASE-V2.0\nName = Stock\nBEGIN_OBJECTLIST\nEND_OBJECTLIST\n", s));
 	CHECK (basetext::GroundPatch (s) == 0.0);
 }
+
+// ---- [basebuilder] M9: aerostat walkways
+
+// an object's line KEY's words after the key ("" none)
+static std::string Val (const Object &o, const std::string &key)
+{
+	std::string l = Line (o, key);
+	size_t a = l.find (key);
+	if (a == std::string::npos) return std::string ();
+	size_t b = l.find_first_not_of (" \t", a + key.size ());
+	return b == std::string::npos ? std::string () : l.substr (b);
+}
+
+static Doc TwoAerostats (double z2)
+{
+	Doc d;
+	REQUIRE (Parse (NewFloatingBase ("Walk Test", 0, 0, 52000), d));
+	d.objects.push_back (MakeMesh ("BaseKit\\space_aerostat", 0, z2, 0));
+	SyncDecks (d);
+	return d;
+}
+
+TEST_CASE ("A walkway between two decks: ends on the rims, spans between, a strip of deck", "[Walkway]")
+{
+	Doc d = TwoAerostats (320);
+	std::vector<Deck> decks = Decks (d);
+	REQUIRE (decks.size () == 2);
+	std::vector<Object> w;
+	std::string err;
+	REQUIRE (MakeWalkway (d, decks[0], decks[1], w, &err));
+	REQUIRE (w.size () == 9); // (two ends, 7 spans of 24 m: 170 m edge to edge)
+	int ends = 0, spans = 0;
+	std::vector<double> endz;
+	for (const Object &o : w) {
+		CHECK (WalkwayTag (o) == "w1");
+		CHECK (Val (o, "WALKWAY") == "w1");
+		double x, z, rot;
+		REQUIRE (Place (o, x, z, rot));
+		CHECK (x == Approx (0).margin (1e-6));
+		if (Val (o, "FILE").find ("space_walkway_end") != std::string::npos) ends++, endz.push_back (z);
+		if (Val (o, "FILE").find ("space_walkway_span") != std::string::npos) {
+			spans++;
+			CHECK (Val (o, "SCALE") == "1 1 1");
+		}
+	}
+	CHECK (ends == 2);
+	CHECK (spans == 7);
+	REQUIRE (endz.size () == 2);
+	CHECK (std::min (endz[0], endz[1]) == Approx (75));
+	CHECK (std::max (endz[0], endz[1]) == Approx (245));
+	for (Object &o : w) d.objects.push_back (o);
+	SyncDecks (d);
+	std::vector<Strip> st = Strips (d);
+	REQUIRE (st.size () == 1);
+	CHECK (st[0].x0 == Approx (0).margin (1e-6));
+	CHECK (std::min (st[0].z0, st[0].z1) == Approx (74));
+	CHECK (std::max (st[0].z0, st[0].z1) == Approx (246));
+	CHECK (st[0].w == Approx (6));
+	CHECK (st[0].h == Approx (0));
+	CHECK (Decks (d).size () == 2); // (the strip is not a round deck)
+	const std::string text = Write (d);
+	CHECK (text.find ("STRIP 0 74 0 246 6 0") != std::string::npos);
+	// a second walkway: the next tag
+	std::vector<Object> w2;
+	REQUIRE (MakeWalkway (d, decks[0], decks[1], w2, &err));
+	CHECK (WalkwayTag (w2[0]) == "w2");
+}
+
+TEST_CASE ("A walkway's length: stretched spans, limits", "[Walkway]")
+{
+	Doc d = TwoAerostats (330); // (180 m: 178 / 24 -> 7 spans of 25.4 m)
+	std::vector<Deck> k = Decks (d);
+	std::vector<Object> w;
+	std::string err;
+	REQUIRE (MakeWalkway (d, k[0], k[1], w, &err));
+	CHECK (w.size () == 9);
+	for (const Object &o : w)
+		if (Val (o, "FILE").find ("span") != std::string::npos) {
+			double a = 0, b = 0, k3 = 0;
+			REQUIRE (sscanf (Val (o, "SCALE").c_str (), "%lf %lf %lf", &a, &b, &k3) == 3);
+			CHECK (a == 1); CHECK (b == 1);
+			CHECK (k3 == Approx (178.0 / 168.0).epsilon (1e-4));
+		}
+	d = TwoAerostats (500); // (350 m)
+	k = Decks (d);
+	CHECK_FALSE (MakeWalkway (d, k[0], k[1], w, &err));
+	CHECK (err.find ("too long") != std::string::npos);
+	d = TwoAerostats (170); // (20 m)
+	k = Decks (d);
+	CHECK_FALSE (MakeWalkway (d, k[0], k[1], w, &err));
+	CHECK (err.find ("too short") != std::string::npos);
+}
+
+TEST_CASE ("A walkway whose aerostat went goes too", "[Walkway]")
+{
+	Doc d = TwoAerostats (320);
+	std::vector<Deck> k = Decks (d);
+	std::vector<Object> w;
+	REQUIRE (MakeWalkway (d, k[0], k[1], w));
+	for (Object &o : w) d.objects.push_back (o);
+	Doc kept = d;
+	DropOrphanWalkways (kept);
+	CHECK (kept.objects.size () == 11);
+	d.objects.erase (d.objects.begin () + 1); // (the second aerostat)
+	DropOrphanWalkways (d);
+	CHECK (d.objects.size () == 1);
+	SyncDecks (d);
+	CHECK (Strips (d).empty ());
+}

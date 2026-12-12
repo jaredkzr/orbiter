@@ -338,3 +338,42 @@ TEST_CASE ("Rules: roads", "[RulesRoad]")
 	CHECK (k.why.find ("ROAD") != std::string::npos);
 	CHECK (builder::Rules (d, 1, c, g, {}).v == builder::BAD); // (a road on a piece)
 }
+
+TEST_CASE ("Rules: a walkway between two aerostats", "[WalkwayRules]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Float0 ();
+	Flat g;
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_aerostat", 0, 320, 0));
+	basetext::SyncDecks (d);
+	std::vector<basetext::Deck> k = basetext::Decks (d);
+	std::vector<basetext::Object> w;
+	REQUIRE (basetext::MakeWalkway (d, k[0], k[1], w));
+	for (basetext::Object &o : w) d.objects.push_back (o);
+	for (int i = 2; i < (int)d.objects.size (); i++) {
+		INFO (i);
+		CHECK (builder::Rules (d, i, c, g, {}).v == builder::OK); // (off the decks, over the rims: a walkway's place)
+	}
+	CHECK (builder::DeckCheck (d, c).v == builder::OK);
+	// an aerostat moved or turned under its walkway: refused
+	basetext::Doc before = d;
+	basetext::SetPlace (d.objects[0], 10, 0, 0);
+	builder::Check m = builder::Rules (d, 0, c, g, {}, &before);
+	CHECK (m.v == builder::BAD);
+	CHECK (m.why == "a walkway is attached");
+	d = before;
+	basetext::SetPlace (d.objects[1], 0, 320, 20);
+	CHECK (builder::Rules (d, 1, c, g, {}, &before).why == "a walkway is attached");
+	// an aerostat with no walkway moves freely
+	d = before;
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_aerostat", 700, 0, 0));
+	basetext::Doc b2 = d;
+	basetext::SetPlace (d.objects.back (), 720, 0, 0);
+	CHECK (builder::Rules (d, (int)d.objects.size () - 1, c, g, {}, &b2).v == builder::OK);
+	// an aerostat deleted: its walkway goes, the rest stays on the decks
+	d = before;
+	d.objects.erase (d.objects.begin () + 1);
+	basetext::DropOrphanWalkways (d);
+	CHECK (d.objects.size () == 1);
+	CHECK (builder::DeckCheck (d, c).v == builder::OK);
+}

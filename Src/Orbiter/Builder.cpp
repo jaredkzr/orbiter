@@ -31,6 +31,10 @@ void Corners (const basekit::Rect &r, double cx[4], double cz[4])
 // overlap them, either way); not pieces
 bool Joins (const basetext::Object &a, const basetext::Object &b)
 {
+	{ // [basebuilder] M9: a walkway's pieces butt and overlap each other
+		std::string ta = basetext::WalkwayTag (a);
+		if (!ta.empty () && ta == basetext::WalkwayTag (b)) return true;
+	}
 	auto kind = [](const basetext::Object &o) {
 		std::string k;
 		for (char ch : o.keyword) k += (char)std::toupper ((unsigned char)ch);
@@ -71,10 +75,22 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 	if (mine.empty ()) return k; // (nothing on the ground of its own: a runway's lights)
 	const bool floating = basetext::Floating (d);
 	const bool aero = floating && basetext::IsAerostat (d.objects[index]);
+	const bool walk = floating && !basetext::WalkwayTag (d.objects[index]).empty (); // [basebuilder] M9 (between the decks, over their rims)
+	if (aero && before && index < (int)before->objects.size ()) { // (M9: a walkway's aerostats stay where it lands on them)
+		double x0, z0, r0, x1, z1, r1;
+		if (basetext::Place (before->objects[index], x0, z0, r0) && basetext::Place (d.objects[index], x1, z1, r1)
+			&& (x0 != x1 || z0 != z1 || r0 != r1))
+			for (const basetext::Object &o : before->objects) {
+				double x, z, rot;
+				if (basetext::WalkwayTag (o).empty () || !basetext::Place (o, x, z, rot)) continue;
+				if (o.lines.end () == std::find_if (o.lines.begin (), o.lines.end (), [](const std::string &l) { return l.find ("space_walkway_end") != std::string::npos; })) continue;
+				if (std::fabs (std::hypot (x - x0, z - z0) - basetext::DECK_RADIUS) <= 1.0) { k.v = BAD, k.why = "a walkway is attached"; return k; }
+			}
+	}
 	std::vector<bool> aeroOf (d.objects.size (), false); // (on a floating base: which objects are aerostats)
 	if (floating) {
 		for (size_t i = 0; i < d.objects.size (); i++) aeroOf[i] = basetext::IsAerostat (d.objects[i]);
-		if (!aero) {
+		if (!aero && !walk) {
 			std::vector<basetext::Deck> decks = AerostatDecks (d);
 			for (const basekit::Rect &m : mine)
 				if (!OnDeck (m, decks)) { k.v = BAD, k.why = "off the deck"; return k; }
@@ -147,7 +163,8 @@ Check DeckCheck (const basetext::Doc &after, const basekit::Catalogue &c)
 	std::vector<int> owner;
 	std::vector<basekit::Rect> r = basekit::Footprints (after, c, &owner);
 	for (size_t i = 0; i < r.size (); i++)
-		if (!basetext::IsAerostat (after.objects[owner[i]]) && !OnDeck (r[i], decks)) { k.v = BAD, k.why = "pieces would be off a deck"; return k; }
+		if (!basetext::IsAerostat (after.objects[owner[i]]) && basetext::WalkwayTag (after.objects[owner[i]]).empty () // (a walkway: between the decks, M9)
+			&& !OnDeck (r[i], decks)) { k.v = BAD, k.why = "pieces would be off a deck"; return k; }
 	return k;
 }
 

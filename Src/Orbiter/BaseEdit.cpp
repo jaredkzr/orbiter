@@ -169,6 +169,7 @@ Result Editor::Commit (State &s, const basetext::Doc &d0)
 	std::string err;
 	basekit::SyncMounts (d, g_pOrbiter->Kit ()); // [basebuilder] M9 (a launch mount's pad goes with it: before the pads are checked)
 	if (!PadsKept (s, d, err)) return Fail (err);
+	basetext::DropOrphanWalkways (d); // [basebuilder] M9 (an aerostat moved or removed from under a walkway: it goes)
 	// [basebuilder] M7: a floating base keeps an aerostat, its pieces on the decks, which follow the aerostats
 	builder::Check dk = builder::DeckCheck (d, g_pOrbiter->Kit ());
 	if (dk.v == builder::BAD) return Fail (dk.why);
@@ -312,6 +313,7 @@ Result Editor::MoveObject (Planet *pl, const std::string &base, int index, doubl
 	basetext::Doc d;
 	basetext::Parse (s.text, d);
 	if (index < 0 || index >= (int)d.objects.size ()) return Fail ("there is no object " + std::to_string (index));
+	if (!basetext::WalkwayTag (d.objects[index]).empty ()) return Fail ("a walkway follows its aerostats"); // [basebuilder] M9
 	double ox, oz, orot;
 	if (!basetext::Place (d.objects[index], ox, oz, orot)) return Fail ("that object cannot be moved");
 	int lights = Lights (d, index);
@@ -330,12 +332,41 @@ Result Editor::RemoveObject (Planet *pl, const std::string &base, int index)
 	basetext::Doc d;
 	basetext::Parse (s.text, d);
 	if (index < 0 || index >= (int)d.objects.size ()) return Fail ("there is no object " + std::to_string (index));
+	const std::string tag = basetext::WalkwayTag (d.objects[index]);
+	if (!tag.empty ()) { // [basebuilder] M9 (a walkway goes whole)
+		d.objects.erase (std::remove_if (d.objects.begin (), d.objects.end (), [&](const basetext::Object &o) { return basetext::WalkwayTag (o) == tag; }), d.objects.end ());
+		Result r = Commit (s, d);
+		if (r.ok) Store (s);
+		return r;
+	}
 	int lights = Lights (d, index);
 	if (lights > index) d.objects.erase (d.objects.begin () + lights);
 	d.objects.erase (d.objects.begin () + index);
 	if (lights >= 0 && lights < index) d.objects.erase (d.objects.begin () + lights);
 	Result r = Commit (s, d);
 	if (r.ok) Store (s);
+	return r;
+}
+
+Result Editor::AddWalkway (Planet *pl, const std::string &base, int i, int j)
+{
+	std::string err;
+	State s;
+	if (!Find (pl, base, s, &err)) return Fail (err);
+	basetext::Doc d;
+	basetext::Parse (s.text, d);
+	double x[2], z[2], rot;
+	int ij[2] = { i, j };
+	for (int k = 0; k < 2; k++)
+		if (ij[k] < 0 || ij[k] >= (int)d.objects.size () || !basetext::IsAerostat (d.objects[ij[k]]) || !basetext::Place (d.objects[ij[k]], x[k], z[k], rot))
+			return Fail ("object " + std::to_string (ij[k]) + " is not an aerostat");
+	if (i == j) return Fail ("a walkway joins two aerostats");
+	std::vector<basetext::Object> w;
+	if (!basetext::MakeWalkway (d, { x[0], z[0], basetext::DECK_RADIUS, 0.0 }, { x[1], z[1], basetext::DECK_RADIUS, 0.0 }, w, &err)) return Fail (err);
+	const int first = (int)d.objects.size ();
+	for (const basetext::Object &o : w) d.objects.push_back (o);
+	Result r = Commit (s, d);
+	if (r.ok) r.index = first, Store (s);
 	return r;
 }
 

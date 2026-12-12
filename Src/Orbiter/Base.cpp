@@ -119,7 +119,9 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 		for (;;) {
 			if (!is.getline (cbuf, 256) || !_strnicmp (trim_string (cbuf), "END_DECKS", 9)) break;
 			Deck d;
+			Strip st;
 			if (sscanf (cbuf, "%lf%lf%lf%lf", &d.x, &d.z, &d.r, &d.h) == 4) decks.push_back (d);
+			else if (sscanf (trim_string (cbuf), "STRIP%lf%lf%lf%lf%lf%lf", &st.x0, &st.z0, &st.x1, &st.z1, &st.w, &st.h) == 6) strips.push_back (st); // [basebuilder] M9
 		}
 	}
 
@@ -489,6 +491,12 @@ void Base::Setup ()
 			double dlng, dlat;
 			Rel_EquPos (Vector (d.x, 0, d.z), dlng, dlat);
 			emgr->AddDeck (dlat, dlng, d.r, elev + d.h, this);
+		}
+		for (const Strip &st : strips) { // [basebuilder] M9 (a walkway)
+			double lng0, lat0, lng1, lat1;
+			Rel_EquPos (Vector (st.x0, 0, st.z0), lng0, lat0);
+			Rel_EquPos (Vector (st.x1, 0, st.z1), lng1, lat1);
+			emgr->AddStrip (lat0, lng0, lat1, lng1, st.w, elev + st.h, this);
 		}
 		// (a land base's pads are ground, not sea: a coast's data at the datum and its water mask
 		// would have the swell over a pad)
