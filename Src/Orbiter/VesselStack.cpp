@@ -320,13 +320,13 @@ struct VesselStack::Impl {
 				Vector g (c->GPos() + mul(c->GRot(), c->touchdown_vtx[k].pos));
 				double lng, lat, rad;
 				pl->GlobalToEquatorial(g, lng, lat, rad);
-				hmin = std::min(hmin, rad - pl->Size() - pl->Elevation(lng, lat));
+				hmin = std::min(hmin, rad - pl->Size() - pl->ElevationUnder(lng, lat, rad - pl->Size())); // [basebuilder] M7 (its own level)
 			}
 		}
 		if (hmin > 1e29 || std::fabs(hmin) < 1e-3) return;
 		double lng, lat, rad;
 		pl->GlobalToEquatorial(sv->GPos(), lng, lat, rad);
-		double cgelev = rad - pl->Size() - pl->Elevation(lng, lat) - hmin;
+		double cgelev = rad - pl->Size() - pl->ElevationUnder(lng, lat, rad - pl->Size()) - hmin;
 		if (!sv->proxybody) sv->proxybody = sv->proxyplanet = pl; // (a composite made just now has none yet)
 		Matrix hrot (sv->GRot());
 		hrot.tpremul(pl->GRot());

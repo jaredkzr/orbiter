@@ -2024,6 +2024,7 @@ private:
 	static constexpr double SURFACE_MOVE = 5.0;
 	static constexpr double CRASH_CONTACT_T = 0.5; // [s] destroyed this soon after a contact: a crash
 	Base    *landtgt;         // landing target (base)
+	const Base *landAt = nullptr; // [basebuilder] M7: the base a status sets it down at (its level: its deck, or the ground), for that InitLanded
 	int   lstatus;            // landing/docking comms status (0=no contact, 1=contact,
 	DWORD nport;              // allocated landing pad/docking port no (>=0, (DWORD)-1=none)
 

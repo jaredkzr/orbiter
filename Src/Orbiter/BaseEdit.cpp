@@ -171,6 +171,25 @@ Result Editor::Commit (State &s, const basetext::Doc &d0)
 	// [basebuilder] M7: a floating base keeps an aerostat, its pieces on the decks, which follow the aerostats
 	builder::Check dk = builder::DeckCheck (d, g_pOrbiter->Kit ());
 	if (dk.v == builder::BAD) return Fail (dk.why);
+	// (nor a deck from under a landed ship: a script removing or moving its aerostat)
+	if (basetext::Floating (d) && !s.liveName.empty ())
+		if (const Base *b = s.pl->GetBase (s.liveName.c_str ()); b && b->Floating ()) {
+			basetext::Doc od;
+			basetext::Parse (s.text, od);
+			const std::vector<basetext::Deck> was = basetext::Decks (od), now = builder::AerostatDecks (d);
+			for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+				const Vessel *v = g_psys->GetVessel (i);
+				const SurfParam *sp = v->GetSurfParam ();
+				if (!sp || sp->ref != s.pl || v->Destroyed () || v->GetStatus () != FLIGHTSTATUS_LANDED) continue;
+				if (std::fabs (sp->alt0 - b->Elevation ()) > v->Size () + 50.0) continue; // (not at its decks' level)
+				Vector p (tmul (b->GRot (), v->GPos () - b->GPos ()));
+				auto on = [&](const std::vector<basetext::Deck> &ds) {
+					for (const basetext::Deck &k : ds) if (std::hypot (p.x - k.x, p.z - k.z) <= k.r) return true;
+					return false;
+				};
+				if (on (was) && !on (now)) return Fail (std::string ("a ship is on that deck: ") + v->Name ());
+			}
+		}
 	basetext::SyncDecks (d);
 	char size[32];
 	snprintf (size, sizeof (size), "%.0f", std::max (200.0, std::ceil (basetext::Footprint (d))));

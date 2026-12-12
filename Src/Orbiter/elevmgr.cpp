@@ -448,7 +448,10 @@ bool ElevationManager::LoadElevationTile_mod (int lvl, int ilat, int ilng, doubl
 
 double ElevationManager::Elevation (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, int *reslvl) const
 {
-	return ElevationUnder (lat, lng, 1e30, reqlvl, tilecache, normal, reslvl);
+	// (the callers of old: a gas giant off its decks is at its mean radius;
+	// NO_GROUND only from ElevationUnder, for the physics)
+	double e = ElevationUnder (lat, lng, 1e30, reqlvl, tilecache, normal, reslvl);
+	return e <= NO_GROUND ? 0.0 : e;
 }
 
 double ElevationManager::ElevationUnder (double lat, double lng, double alt, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, int *reslvl) const

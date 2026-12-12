@@ -384,7 +384,7 @@ namespace {
 
 void Base::Setup ()
 {
-	if (!floating) elev = RefPlanet()->Elevation (lng, lat);
+	if (!floating) elev = RefPlanet()->GroundElevation (lng, lat); // [basebuilder] M7 (not a floating base's deck over it)
 	if (elev) {
 		rad += elev;
 		cbody->EquatorialToLocal (lng, lat, rad, rpos);

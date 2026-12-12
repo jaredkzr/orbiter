@@ -36,6 +36,7 @@ void SurfParam::Set (const StateVectors &s, const StateVectors &s_ref, const Cel
 	slat = sin(lat), clat = cos(lat);
 	alt0 = alt = rad - ref->Size();
 	elev = 0.0;
+	noGround = false;
 	surfnml.Set(0,1,0);
 	if (etilecache && alt < alt_max) {
 		if (ref->Type() == OBJTP_PLANET) {
@@ -43,7 +44,7 @@ void SurfParam::Set (const StateVectors &s, const StateVectors &s_ref, const Cel
 			if (emgr) {
 				int reslvl = (int)(32.0-log(max(alt0,100.0))*LOG2);
 				elev = emgr->ElevationUnder (lat, lng, alt0, reslvl, etilecache, &surfnml, &elev_lvl); // [basebuilder] M7 (not a deck over it)
-				if (elev <= NO_GROUND) elev = 0.0; // [basebuilder] M7 (a gas giant off its decks: over its mean radius, as before)
+				if (elev <= NO_GROUND) elev = 0.0, noGround = true; // [basebuilder] M7 (a gas giant off its decks: over its mean radius, as before)
 				alt -= elev;
 			}
 		}
@@ -458,10 +459,14 @@ bool VesselBase::SurfaceImpact ()
 	Vector dp (p1 - p0);
 	double travel = dp.length();
 	if (travel <= OBSTACLE_REACH) return false; // (the contacts take it)
+	// (the level from the step's start: a long step ends far under a deck it
+	// fell onto; a gas giant off its decks: no ground, NO_GROUND, never met)
+	const double from = p0.length() - pl->Size();
 	auto elev = [&](const Vector &p) {
 		double lng, lat, rad;
 		pl->LocalToEquatorial (p, lng, lat, rad);
-		return pl->ElevationUnder (lng, lat, rad - pl->Size ());
+		const ElevationManager *em = pl->ElevMgr();
+		return em ? em->ElevationUnder (lat, lng, std::max (from, rad - pl->Size ())) : 0.0;
 	};
 	double R = pl->Size();
 	// (the step's end far above the ground (an elevation 100 km and more is

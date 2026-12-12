@@ -219,6 +219,9 @@ public:
 	double Elevation (double lng, double lat) const;
 	/// [basebuilder] M7: the ground under something alt [m] over the mean radius (ElevationManager::ElevationUnder)
 	double ElevationUnder (double lng, double lat, double alt) const;
+	/// [basebuilder] M7: the ground's own height: the terrain and decks lying on it (not one
+	/// floating over it) - a ground base's, a stand's, a stack's [m]
+	double GroundElevation (double lng, double lat) const;
 	// returns surface elevation at lng/lat w.r.t. planet radius (size)
 
 	GROUNDOBSERVERSPEC const *GetGroundObserver (char *site, char *addr) const;

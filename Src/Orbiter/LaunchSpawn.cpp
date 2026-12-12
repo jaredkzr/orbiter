@@ -45,7 +45,7 @@ bool Surface (Planet *pl, std::string &err)
 /// size and a margin of the ground); null: none
 const Vessel *LandedNear (const Planet *pl, const Base *b, double lng, double lat, double reach)
 {
-	const double ground = b->Floating () ? b->Elevation () : pl->Elevation (lng, lat); // (the pad's: its deck, or the ground)
+	const double ground = b->Floating () ? b->Elevation () : pl->GroundElevation (lng, lat); // (the pad's: its deck, or the ground)
 	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 		const Vessel *v = g_psys->GetVessel (i);
 		const SurfParam *sp = v->GetSurfParam ();

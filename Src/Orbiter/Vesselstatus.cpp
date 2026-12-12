@@ -541,7 +541,9 @@ void Vessel::SetState (const VESSELSTATUS &status)
 			//landtgt->Pad_EquPos (nport, lng, lat);
 			proxybase = landtgt;
 		}
+		landAt = (const Base*)status.base;
 		InitLanded ((Planet*)cbody, lng, lat, dir);
+		landAt = nullptr;
 		break;
 	default:
 		break;
@@ -649,12 +651,14 @@ void Vessel::SetState2 (const void *status)
 			Vector vup (lrot.m12, lrot.m22, lrot.m32); // the vessel's y axis (planet frame)
 			if (moved && dotp (up, vup) < cos (20.0*RAD)) ext = false;
 		}
+		landAt = (const Base*)vs->base;
 		if (ext) {
 			double alt = vs->vrot.x;
 			InitLanded ((Planet*)cbody, vs->surf_lng, vs->surf_lat, vs->surf_hdg, &lrot, alt);
 		} else {
 			InitLanded ((Planet*)cbody, vs->surf_lng, vs->surf_lat, vs->surf_hdg);
 		}
+		landAt = nullptr;
 		if (proxybase = landtgt)
 			proxybase->ReportTouchdown (this, vs->surf_lng, vs->surf_lat);
 		break;
