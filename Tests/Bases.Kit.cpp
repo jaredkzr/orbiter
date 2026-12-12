@@ -398,3 +398,26 @@ TEST_CASE ("The corridor kit: seven kinds in seven bodies, ports on a 4 m grid",
 	CHECK (c.Resolve ("corridor_tee", "Moon", "") == "space_corridor_tee_moon");
 	CHECK (c.Resolve ("corridor_s16", "Europa", "") == "space_corridor_s16_europa");
 }
+
+TEST_CASE ("Launch mounts: Earth and off-world, small and medium, each a raised pad", "[Mounts]")
+{
+	basekit::Catalogue c;
+	REQUIRE (c.Load (KIT_CFG));
+	struct M { const char *mesh, *cat; double r, h, s; } ms[] = {
+		{ "launch_mount_small", "launch", 2.5, 3.0, 0.6 }, { "launch_mount_medium", "launch", 7.0, 6.0, 1.0 },
+		{ "space_mount_small", "offworld", 2.5, 3.0, 0.6 }, { "space_mount_medium", "offworld", 7.0, 6.0, 1.0 } };
+	for (const M &m : ms) {
+		INFO (m.mesh);
+		const basekit::Piece *p = c.Find (m.mesh);
+		REQUIRE (p);
+		CHECK (p->category == m.cat);
+		CHECK (p->hasPad);
+		CHECK (p->padR == Approx (m.r));
+		CHECK (p->padH == Approx (m.h));
+		CHECK (p->padScale == Approx (m.s));
+		CHECK (p->name.find ("Launch mount") == 0);
+	}
+	const basekit::Piece *p = c.Find ("launch_mount_medium");
+	CHECK (p->lo[0] == Approx (-17.2)); CHECK (p->lo[2] == Approx (-21));
+	CHECK (p->hi[0] == Approx (17.2)); CHECK (p->hi[1] == Approx (88.3)); CHECK (p->hi[2] == Approx (23.5));
+}

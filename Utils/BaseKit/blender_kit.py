@@ -1890,11 +1890,212 @@ def a_corridor (kind, body):
 	if kind in CORR_NODES: return a_corridor_node (body, kind)
 	return a_corridor_airlock (body)
 
+# ----------------------------------------------------------------------
+# base builder M9: launch mounts (docs/superpowers/specs/2026-12-12-base-
+# builder-m9-art-design.md section 2): a launch table over a one-sided flame
+# deflector, the rocket on hold-down beams across the flame hole, an
+# umbilical tower at -z with its arms reaching +z; the flame leaves to +z.
+# The table is a raised pad (its deck carries the ship)
+
+MOUNT = KitMat ('mount_steel', 'kit_steel', (0.50, 0.51, 0.53))
+DEFLECT = KitMat ('deflector', 'kit_steel', (0.26, 0.25, 0.24))
+
+def slope_plate (A, w, t, a, b, mat):
+	"""a plate w wide, t thick, its top from (z, y) a down to b (along z)"""
+	L = math.hypot (b[0] - a[0], b[1] - a[1])
+	ang = math.degrees (math.atan2 (a[1] - b[1], b[0] - a[0]))
+	A.add (place (box (w, t, L, (0, -t, 0)), (0, (a[1] + b[1]) / 2, (a[0] + b[0]) / 2), rot_x=ang), mat)
+
+def legs_to (A, c, r, y, n, rod, mat, ground=0.0):
+	"""n legs from a tank's equator (centre c, radius r, at height y) splayed to the ground"""
+	for i in range (n):
+		a = 2 * math.pi * (i + 0.5) / n
+		A.add (rod_between ((c[0] + r * math.cos (a), y, c[1] + r * math.sin (a)), (c[0] + 1.15 * r * math.cos (a), ground, c[1] + 1.15 * r * math.sin (a)), rod, 6), STEEL_GREY)
+
+def rails (A, pts, y):
+	for p, q in zip (pts, pts[1:]): handrail (A, (p[0], y, p[1]), (q[0], y, q[1]), posts=max (1, int (math.hypot (q[0] - p[0], q[1] - p[1]) / 2.5)))
+
+def a_mount (size, earth):
+	A = Asset (('launch_mount_' if earth else 'space_mount_') + size)
+	struct = TOWER_STEEL if earth else STEEL
+	table = MOUNT if earth else HULL_DARK
+	paint = STEEL_GREY if earth else STEEL
+	white = PAINT_WHITE if earth else HULL
+	posts = STEEL_RED if earth else HAZARD
+	base = CONCRETE if earth else HULL_DARK
+	beacon = KitMat ('beacon', None, RED, emissive=RED)
+	if size == 'small':
+		t = 0.3 if earth else 0.15
+		A.add (box (16, t, 21, (0, 0, -2.5)), CONCRETE if earth else DECK_PLATE)
+		for s in (-1, 1):
+			A.add (box (5.0, 0.6, 1.2, (0, 2.4, s * 1.9)), table)
+			A.add (box (1.2, 0.6, 2.6, (s * 1.9, 2.4, 0)), table)
+		for sx in (-1, 1):
+			for sz in (-1, 1): A.add (box (0.5, 2.1, 0.5, (sx * 2.2, 0.3, sz * 2.2)), paint)
+		br = [((sx * 2.2, 0.4, -2.2), (sx * 2.2, 2.3, 2.2)) for sx in (-1, 1)] + [((sx * 2.2, 2.3, -2.2), (sx * 2.2, 0.4, 2.2)) for sx in (-1, 1)] \
+			+ [((-2.2, 0.4, -2.2), (2.2, 2.3, -2.2)), ((2.2, 0.4, -2.2), (-2.2, 2.3, -2.2))]
+		A.add (merge (*[rod_between (a, b, 0.06, 6) for a, b in br]), paint, role='detail')
+		for s in (-1, 1):
+			A.add (box (0.2, 0.25, 2.6, (s * 0.45, 2.75, 0)), table, role='detail')
+			A.add (box (2.6, 0.25, 0.2, (0, 2.75, s * 0.45)), table, role='detail')
+			A.add (box (2.6, 0.02, 0.25, (0, 3.0, s * 1.425)), HAZARD, role='detail')
+			A.add (box (0.25, 0.02, 2.6, (s * 1.425, 3.0, 0)), HAZARD, role='detail')
+		for sx in (-1, 1):
+			for sz in (-1, 1): A.add (box (0.3, 0.45, 0.3, (sx * 1.55, 3.0, sz * 1.55)), posts, role='detail')
+		slope_plate (A, 2.8, 0.2, (-1.2, 2.0), (2.8, 0.4), DEFLECT)
+		for s in (-1, 1): A.add (box (0.2, 1.9, 4.0, (s * 1.5, 0.3, 0.8)), DEFLECT)
+		A.add (box (3.4, 0.05, 5.5, (0, t, 5.25)), DEFLECT)
+		A.add (box (0.6, 2.7, 0.08, (2.55, 0.3, 1.5)), GRATING, role='detail')
+		# the tower, its platforms and arms
+		lattice (A, -1, 1, -6, -4, t, 26, 2.57, struct, w=0.22, role='drawn')
+		for y in (2.85, 9, 15, 21):
+			A.add (box (3.0, 0.15, 3.0, (0, y, -5)), GRATING, role='detail')
+			rails (A, [(-1.5, -3.5), (-1.5, -6.5), (1.5, -6.5), (1.5, -3.5)], y + 0.15)
+		A.add (box (1.2, 0.1, 1.5, (0, 2.9, -3.25)), GRATING, role='detail')
+		A.add (box (0.6, 25, 0.1, (0, 0.3, -6.15)), GRATING, role='detail')
+		for y in (9, 17):
+			A.add (truss ((0, y + 0.4, -4), (0, y + 0.4, -1.9), 0.7, 0.7, 0.7, 0.04), struct, role='detail')
+			A.add (box (1.0, 1.0, 0.6, (0, y - 0.1, -1.6)), white)
+			for s in (-1, 1): pipe (A, [(s * 0.3, y - 0.1, -1.6), (s * 0.3, y - 2.0, -2.6), (s * 0.3, y - 4.0, -4.0)], 0.05, HULL_DARK)
+			proxy_box (A, 1.0, 1.4, 2.8, (0, y - 0.3, -2.7))
+		A.add (box (2.6, 0.15, 2.6, (0, 26, -5)), paint)
+		top = 26.15 + (7.0 if earth else 3.0)
+		A.add (cylinder (0.12 if earth else 0.06, top - 26.15, 8, (0, 26.15, -5), r2=0.04 if earth else None), FIBRE if earth else STEEL, role='detail')
+		A.add (sphere (0.15, (0, top + 0.05, -5), 8, 6), beacon, role='detail')
+		A.light ((0, top + 0.25, -5), RED, 1.2)
+		A.light ((0.9, 15.2, -3.9), WHITE, 0.8); A.light ((-0.9, 21.2, -3.9), WHITE, 0.8)
+		# propellant on -x, services on +x
+		if earth:
+			A.add (cylinder (1.2, 4.5, 20, (-5, 1.3, -7)), PAINT_WHITE, uv='cyl', axis=(0, 1, 0), centre=(-5, 0, -7))
+			A.add (sphere (1.2, (-5, 5.8, -7), 20, 10, cut=0.0), PAINT_WHITE)
+			legs_to (A, (-5, -7), 1.0, 1.4, 4, 0.1, STEEL_GREY, ground=t)
+			A.add (cylinder (0.9, 4.0, 16, (-5, 1.5, -4), axis='z'), STEEL_GREY, uv='cyl', axis=(0, 0, 1), centre=(-5, 1.5, -2))
+			for z in (-3.3, -0.7): A.add (box (1.4, 0.7, 0.3, (-5, t, z)), STEEL_GREY)
+			pipe (A, [(-5, 0.6, -5.8), (-3.5, 0.6, -2.2), (-2.2, 0.6, -2.2)], 0.08)
+			pipe (A, [(5.5, 0.6, -4.0), (3.0, 0.6, -4.0), (3.0, 0.6, 2.2), (3.0, 1.8, 2.2)], 0.12)
+			A.add (cylinder (0.3, 34, 12, (6.5, t, 4), r2=0.1), STEEL_GREY)
+			A.add (cylinder (0.1, 4, 6, (6.5, 34.3, 4), r2=0.03), FIBRE)
+			A.light ((6.5, 38.4, 4), RED, 1.0)
+			proxy_box (A, 0.7, 34, 0.7, (6.5, 0, 4))
+		else:
+			for z in (-7, -4):
+				A.add (sphere (1.2, (-5, 1.9, z), 20, 10), GOLD)
+				legs_to (A, (-5, z), 1.0, 1.9, 4, 0.1, STEEL, ground=t)
+			A.add (box (0.25, 3.2, 6.0, (-3.3, t, -5.5)), HULL_DARK)
+			A.add (box (0.27, 0.2, 6.0, (-3.3, t + 3.2, -5.5)), HAZARD, role='detail')
+			pipe (A, [(-5, 0.6, -5.8), (-3.5, 0.6, -2.2), (-2.2, 0.6, -2.2)], 0.12, MLI)
+			mast (A, (6, t, 4), 6)
+		A.add (box (2.4, 2.6, 6.0, (5.5, t, -7)), white)
+		A.add (box (0.9, 2.0, 0.05, (5.5, t, -3.98)), HULL_DARK)
+		if not earth:
+			A.add (box (2.46, 0.5, 6.06, (5.5, t + 1.6, -7)), MLI, role='detail')
+			A.add (box (2.2, 0.08, 5.6, (5.5, t + 2.6, -7)), RADIATOR)
+		A.light ((5.5, 2.7, -3.9), WHITE, 0.6)
+		proxy_box (A, 3.2, 1.9, 4.0, (0, 0.3, 0.8)); proxy_box (A, 2.4, 26, 2.4, (0, 0, -5))
+		proxy_box (A, 3.0, 6.0, 6.0, (-5, 0, -5.5)); proxy_box (A, 2.4, 2.6, 6.0, (5.5, 0, -7))
+		A.raised_pad (2.5, 3.0, 0.6)
+		return A
+	# medium
+	t = 0.4 if earth else 0.15
+	A.add (box (34, t, 30, (0, 0, -6)), CONCRETE if earth else DECK_PLATE)
+	A.add (box (11.2, t, 14.5, (0, 0, 16.25)), CONCRETE if earth else DECK_PLATE)
+	for s in (-1, 1):
+		A.add (box (16, 1.5, 4, (0, 4.5, s * 5)), table)
+		A.add (box (3, 1.5, 6, (s * 6.5, 4.5, 0)), table)
+	for sx in (-1, 1):
+		for sz in (-1, 1): A.add (box (2.4, 4.1, 2.4, (sx * 6.8, 0.4, sz * 5.8)), base)
+	for x in (-3.6, -1.25, 1.25, 3.6): A.add (box (0.5, 0.6, 6.0, (x, 5.4, 0)), table, role='detail')
+	for s in (-1, 1):
+		A.add (box (10, 0.6, 0.5, (0, 5.4, s * 1.25)), table, role='detail')
+		A.add (box (10, 0.02, 0.5, (0, 6.0, s * 3.25)), HAZARD, role='detail')
+		A.add (box (0.5, 0.02, 6.0, (s * 5.25, 6.0, 0)), HAZARD, role='detail')
+		A.add (box (1.6, 4.5, 1.2, (s * 6.6, 6.0, -4.6)), white)
+		A.add (box (1.8, 0.3, 1.4, (s * 6.6, 10.5, -4.6)), paint)
+	for sx in (-1, 1):
+		for sz in (-1, 1): A.add (box (0.9, 1.0, 0.9, (sx * 5.4, 6.0, sz * 3.4)), posts, role='detail')
+	rails (A, [(-1.5, -7), (-8, -7), (-8, 7), (8, 7), (8, -7), (1.5, -7)], 6.0)
+	if earth:
+		for sx in (-1, 1):
+			for sz in (-1, 1): pipe (A, [(sx * 7.2, 6, sz * 6.2), (sx * 7.2, 8.5, sz * 6.2), (sx * 6.2, 8.5, sz * 6.2)], 0.3)
+	slope_plate (A, 10, 0.4, (-3.0, 4.3), (4.5, 0.5), DEFLECT)
+	A.add (box (10, 2.2, 4.0, (0, 0.4, -1.0)), base)
+	for s in (-1, 1):
+		A.add (box (0.6, 4.1, 8.0, (s * 5.3, 0.4, 1.0)), base)
+		A.add (box (0.6, 2.6, 19, (s * 5.3, 0.4, 14.0)), base)
+	A.add (box (10, 0.1, 19, (0, 0.4, 14.0)), DEFLECT)
+	# the tower: platforms, lift shaft, swing arms, the access arm
+	lattice (A, -3, 3, -15, -9, t, 66, 6, struct, w=0.5, role='drawn')
+	for y in (5.75, 17, 28, 39, 50, 61):
+		A.add (box (6.6, 0.25, 6.6, (0, y, -12)), GRATING, role='detail')
+		rails (A, [(-3.3, -15.3), (-3.3, -8.7), (3.3, -8.7), (3.3, -15.3)], y + 0.25)
+	A.add (box (3.0, 0.2, 2.2, (0, 5.8, -8.0)), GRATING, role='detail')
+	A.add (box (2.6, 68, 2.6, (0, t, -16.5)), CLAD if earth else HULL)
+	A.add (box (2.8, 0.3, 2.8, (0, 68.4, -16.5)), paint)
+	for y in (28, 50):
+		A.add (truss ((0, y + 1, -9), (0, y + 1, -4.2), 1.8, 1.8, 1.5, 0.07), struct, role='detail')
+		A.add (box (2.0, 0.15, 4.8, (0, y, -6.6)), GRATING, role='detail')
+		A.add (box (2.6, 2.6, 1.4, (0, y - 0.2, -3.5)), white)
+		for s in (-1, 1): pipe (A, [(s * 0.6, y, -3.5), (s * 0.6, y - 4.0, -5.5), (s * 0.6, y - 8.0, -9.0)], 0.1, HULL_DARK)
+		proxy_box (A, 2.6, 3.2, 6, (0, y - 0.5, -6))
+	A.add (box (2.2, 2.6, 5.6, (0, 61, -6.0)), white)
+	A.add (box (2.26, 0.7, 4.0, (0, 62.2, -6.0)), GLASS)
+	proxy_box (A, 2.6, 3.2, 6, (0, 60.5, -6))
+	A.add (box (7, 0.3, 7, (0, 66, -12)), paint)
+	top = 66.3 + (12.0 if earth else 6.0)
+	A.add (cylinder (0.3 if earth else 0.06, top - 66.3, 10, (0, 66.3, -12), r2=0.08 if earth else None), FIBRE if earth else STEEL, role='detail' if not earth else 'drawn')
+	A.add (sphere (0.25, (0, top + 0.1, -12), 8, 6), KitMat ('beacon', None, RED, emissive=RED), role='detail')
+	A.light ((0, top + 0.2, -12), RED, 1.4)
+	for (x, y, z) in ((-3.2, 39, -15.2), (3.2, 39, -8.8), (-3.2, 66.4, -15.2), (3.2, 66.4, -8.8)): A.light ((x, y, z), RED, 1.0)
+	for s in (-1, 1):
+		A.light ((s * 2.5, 17.3, -8.7), WHITE, 1.0); A.light ((s * 2.5, 50.3, -8.7), WHITE, 1.0)
+		for sz in (-1, 1): A.light ((s * 8, 7.4, sz * 7), WHITE, 1.0)
+	if earth:
+		for s in (-1, 1):  # (catenary lightning protection)
+			tapered_lattice (A, s * 15, 0, t, 78, 1.8, 0.4, 13, TOWER_STEEL, col=0.3)
+			A.add (cylinder (0.25, 10, 8, (s * 15, 78, 0), r2=0.08), FIBRE)
+			A.add (box (4.4, 0.6, 4.4, (s * 15, 0, 0)), CONCRETE)
+			A.light ((s * 15, 40, 0), RED, 1.2); A.light ((s * 15, 88.2, 0), RED, 1.2)
+			proxy_box (A, 4, 78, 4, (s * 15, 0, 0))
+		wire (A, (-15, 88, 0), (15, 88, 0), 3.0, 0.05)
+		# the water tower (sound suppression), its main to the table
+		tapered_lattice (A, 13, -15, t, 18, 2.6, 1.8, 3, STEEL_GREY)
+		A.add (cylinder (3.2, 6.5, 24, (13, 18, -15)), PAINT_WHITE, uv='cyl', axis=(0, 1, 0), centre=(13, 0, -15))
+		A.add (cylinder (3.2, 1.2, 24, (13, 24.5, -15), r2=0.3), PAINT_WHITE)
+		pipe (A, [(13, 18, -15), (13, 0.9, -15), (13, 0.9, -5), (8, 0.9, -5), (8, 5, -5)], 0.35)
+		A.light ((13, 25.9, -15), RED, 1.0)
+		proxy_box (A, 6.6, 26, 6.6, (13, 0, -15))
+		A.add (sphere (3.2, (-12.5, 4.6, -14), 32, 16), PAINT_WHITE)
+		A.add (cylinder (3.25, 0.3, 32, (-12.5, 4.45, -14), caps=(False, False)), STEEL_GREY)
+		legs_to (A, (-12.5, -14), 3.1, 4.6, 6, 0.2, STEEL_GREY, ground=t)
+		for x in (-10.5, -14.2):
+			A.add (cylinder (1.5, 9, 20, (x, 2.6, -8), axis='z'), STEEL_GREY, uv='cyl', axis=(0, 0, 1), centre=(x, 2.6, -3.5))
+			for z in (-6.5, -0.5): A.add (box (2.6, 1.4, 0.6, (x, t, z)), CONCRETE)
+		for k, y in enumerate ((1.0, 1.2, 1.4)):
+			pipe (A, [(-10.5, y, -3 + k * 0.4), (-8.0, y, -3 + k * 0.4), (-8.0, y, -5.8), (-6.8, y + 3.0, -5.8)], 0.15)
+		proxy_box (A, 6, 7.8, 6, (-12.5, 0.8, -14)); proxy_box (A, 6.8, 4.2, 9, (-12.35, 0, -3.5))
+	else:
+		for (r, y, z) in ((3.2, 4.6, -14), (2.4, 3.4, -5)):
+			A.add (sphere (r, (-12.5, y, z), 32, 16), GOLD)
+			legs_to (A, (-12.5, z), r * 0.95, y, 6, 0.2, STEEL, ground=t)
+			proxy_box (A, 2 * r - 0.4, y + r, 2 * r - 0.4, (-12.5, 0, z))
+		A.add (box (0.4, 6.0, 12, (-8.6, t, -9)), HULL_DARK)
+		A.add (box (0.42, 0.3, 12, (-8.6, t + 6.0, -9)), HAZARD, role='detail')
+		for k, y in enumerate ((1.0, 1.4)):
+			pipe (A, [(-10.0, y, -5 + k * 0.5), (-8.0, y, -5 + k * 0.5), (-8.0, y, -5.8), (-6.8, y + 3.0, -5.8)], 0.12, MLI)
+		for s in (-1, 1):
+			A.add (box (6, 4, 0.15, (13, 1.6, -15 + s * 1.5)), RADIATOR)
+			for x in (10.5, 15.5): A.add (rod_between ((x, t, -15 + s * 1.5), (x, 1.7, -15 + s * 1.5), 0.1, 6), STEEL)
+			mast (A, (s * 15, t, 0), 10)
+	proxy_box (A, 10, 3.0, 7.5, (0, 0.4, 0.75)); proxy_box (A, 6.5, 66, 6.5, (0, 0, -12))
+	A.raised_pad (7.0, 6.0, 1.0)
+	return A
+
 KITS = {
 	'earth': {'tower_red': lambda: a_tower ('red'), 'tower_grey': lambda: a_tower ('grey'), 'mast': a_earth_mast,
 		'watertower': a_watertower, 'spheres': a_spheres, 'tanks': a_tanks,
 		'assembly': lambda: a_assembly ('assembly', 90.0, 60.0, 80.0), 'assembly_small': lambda: a_assembly ('assembly_small', 60.0, 44.0, 56.0),
-		'hangar': a_earth_hangar, 'office': a_office, 'control': a_control, 'radome': a_radome},
+		'hangar': a_earth_hangar, 'office': a_office, 'control': a_control, 'radome': a_radome,
+		'launch_mount_small': lambda: a_mount ('small', True), 'launch_mount_medium': lambda: a_mount ('medium', True)},
 	'trains': {'train_hangrail_girder': a_hangrail_girder, 'train_hangrail_beam': a_hangrail_beam,
 		'train_hangrail_car': a_hangrail_car, 'train_monorail_beam': a_monorail_beam, 'train_monorail_car': a_monorail_car},
 	'offworld': dict ([(('space_hab_' + b.lower ()), (lambda b=b: a_hab (b))) for b in BODIES]
@@ -1905,7 +2106,8 @@ KITS = {
 		   ('space_garage', a_garage), ('space_massdriver', a_massdriver), ('space_solar_tower', a_solar_tower),
 		   ('space_radioarray', a_radioarray), ('space_aerostat', a_aerostat), ('space_aerostat_terminal', a_aerostat_terminal)]
 		+ [(('space_corridor_%s_%s' % (k, b.lower ())), (lambda k=k, b=b: a_corridor (k, b)))
-			for k in ('s4', 's8', 's16', 'bend', 'tee', 'cross', 'airlock') for b in BODIES]),
+			for k in ('s4', 's8', 's16', 'bend', 'tee', 'cross', 'airlock') for b in BODIES]
+		+ [('space_mount_small', lambda: a_mount ('small', False)), ('space_mount_medium', lambda: a_mount ('medium', False))]),
 	'cape': {'KLC39B': a_klc39b, 'KLC39A': a_klc39a, 'KLC39Bground': a_pad_ground, 'MLP': a_mlp, 'vab': a_vab},
 }
 

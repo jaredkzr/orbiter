@@ -1,4 +1,18 @@
 {
+ "launch_mount_medium": {
+  "pad": [
+   7.0,
+   6.0,
+   1.0
+  ]
+ },
+ "launch_mount_small": {
+  "pad": [
+   2.5,
+   3.0,
+   0.6
+  ]
+ },
  "space_corridor_airlock_callisto": {
   "ports": [
    [
@@ -1076,6 +1090,20 @@
     0,
     1
    ]
+  ]
+ },
+ "space_mount_medium": {
+  "pad": [
+   7.0,
+   6.0,
+   1.0
+  ]
+ },
+ "space_mount_small": {
+  "pad": [
+   2.5,
+   3.0,
+   0.6
   ]
  }
 }
