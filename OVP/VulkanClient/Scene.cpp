@@ -3455,7 +3455,7 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			pc.maps[0] = maps ? (float)maps->flags : 0.0f;
 			pc.maps[1] = transparent || decal ? 1.0f : 0.0f; // not in the prepass: no ambient occlusion
 			pc.maps[2] = grp.alphaTest;
-			// (a base's ground: its detail; -1 - (first + 128 count + 16384 kind) its
+			// (a base's ground: its detail; -1 - (first + 512 count + 262144 kind) its
 			// runways' (kind 0) or pads' (1) markings, its roads' (2) or patches' (3)
 			// looks: mesh.frag)
 			if (!groundOn) pc.maps[3] = 0.0f;
@@ -3464,7 +3464,7 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 				const int *r = (f & VkMesh::GRP_RUNWAY) ? groundRw : (f & VkMesh::GRP_PAD) ? groundPad
 					: (f & (VkMesh::GRP_ROAD | VkMesh::GRP_PATCH)) ? groundMark : nullptr;
 				int kind = (f & VkMesh::GRP_RUNWAY) ? 0 : (f & VkMesh::GRP_PAD) ? 1 : (f & VkMesh::GRP_ROAD) ? 2 : 3;
-				pc.maps[3] = r && r[1] > 0 ? -(1.0f + (float)(r[0] + 128 * r[1] + 16384 * kind)) : -1.0f;
+				pc.maps[3] = r && r[1] > 0 ? -(1.0f + (float)(r[0] + 512 * std::min (r[1], 511) + 262144 * kind)) : -1.0f;
 			}
 			if (transparent && !ovr)
 				for (int k = 0; k < 3; k++) pc.emissive[k] += objGlassGlow[k];

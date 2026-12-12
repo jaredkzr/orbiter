@@ -4,7 +4,7 @@
 set(ENV{ORBITER_VK_OFFSCREEN} 1)
 set(ENV{ORBITER_VK_SKY} 0)
 set(ENV{ORBITER_MFD_WINDOWS} 0)
-foreach(f m0 m1 m2 e0 e1)
+foreach(f m0 m1 m2 m3 m4 e0 e1)
 	file(REMOVE ${ROOT}/GroundMarkView-${f}.png)
 endforeach()
 file(REMOVE ${ROOT}/imgui.ini)

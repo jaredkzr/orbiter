@@ -86,9 +86,9 @@ constexpr int MAX_PADS = 64; // must match frame.glsl
 /// the shaders take it (frame.glsl marks[], 3 vec4; mark.glsl): base frame [m]
 ///   [0] its centre (x, z), cos, sin of its direction (its length along it)
 ///   [1] half its length, half its width, type (GROUNDMARK_xxx), surface (GMSURF_xxx)
-///   [2] the ground's tint (rgb: the local ground's colour over the pavers'), a seed
+///   [2] (rgb unused), a seed
 struct MarkGpu { float v[12]; };
-constexpr int MAX_MARKS = 64; // must match frame.glsl
+constexpr int MAX_MARKS = 256; // must match frame.glsl
 
 /// Replacement texture for a mesh group, rendered unlit (e.g. VC MFD displays)
 struct GroupTexOverride {

@@ -5,7 +5,9 @@
 #    m2 scaled onto m1 by the pad's yellow edge: the patch's level, shared with the pad,
 #    moves it - a few pixels)
 #  - the road and patch drawn: over 5 % of the frame changed outside the pad (m1 -> m2)
-#  - Earth's road marked: of the pixels the road changed (e0 -> e1), over 1.5 % white
+#  - the joined patch of two domes (m3, m4): darker than the ground by day, no stripe where
+#    one patch ends inside the other, no lighter than the ground at night
+#  - Earth's road marked (after a base nearby with 64 roads): of the pixels the road changed (e0 -> e1), over 1.5 % white
 #    (its edge lines and centre dashes)
 #   python3 -I GroundMarkView.py <dir>
 import sys
@@ -45,8 +47,31 @@ drawn = sum(1 for i in range(w * h) if inside[i] and not pad[i] and changed(m1[i
 road = [inside[i] and changed(e0[i], e1[i]) for i in range(w * h)]
 nroad = sum(road)
 white = sum(1 for i in range(w * h) if road[i] and min(e1[i]) > 200)
+# the joined patch of two domes (m3, by day; m4 at night), seen in the gap between them
+# (x 580-640, y 280-300 px: where one dome's patch ends inside the other's) against the
+# ground beside it (x 700-800): packed regolith darker than the ground by day, and no
+# lighter than it at night (no glow); along its right band (x 642-656, y 205-290, across
+# the overlap) no stripe: each row within 4 of the band's median
+m3, m4 = frame("m3"), frame("m4")
+def mean(f, x0, y0, x1, y1):
+    return sum(f[y * w + x][0] for y in range(y0, y1) for x in range(x0, x1)) / float((x1 - x0) * (y1 - y0))
+band, ground = mean(m3, 580, 280, 640, 300), mean(m3, 700, 280, 800, 300)
+rows = sorted(mean(m3, 642, y, 656, y + 1) for y in range(205, 290))
+med = rows[len(rows) // 2]
+stripe = max(abs(r - med) for r in rows)
+nband, nground = mean(m4, 580, 280, 640, 300), mean(m4, 700, 280, 800, 300)
 msgs = []
 ok = True
+if not (0.6 * ground < band < 0.96 * ground):
+    ok = False; msgs.append("the patch %.0f against the ground's %.0f by day" % (band, ground))
+else:
+    msgs.append("the patch %.0f, the ground %.0f by day" % (band, ground))
+if stripe > 4:
+    ok = False; msgs.append("a stripe in the joined patch (%.0f off its median %.0f)" % (stripe, med))
+if nband > nground + 1:
+    ok = False; msgs.append("the patch lit at night (%.0f, the ground %.0f)" % (nband, nground))
+else:
+    msgs.append("at night %.0f, the ground %.0f" % (nband, nground))
 if npad < 0.02 * nIn:
     ok = False; msgs.append("the pad not seen (%d px)" % npad)
 elif padHit > 0.03 * npad:

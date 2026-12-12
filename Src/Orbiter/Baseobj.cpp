@@ -3813,8 +3813,13 @@ void GroundMark::Activate ()
 		for (const auto &q : h) p.push_back ({ q.first, q.second });
 		cut.push_back (p);
 	}
-	for (const GroundArea &a : areas) {
+	for (size_t ai = 0; ai < areas.size (); ai++) {
+		const GroundArea &a = areas[ai];
 		if (a.hl <= 0.0 || a.hw <= 0.0) continue;
+		if (ai) { // (the areas before it: overlaps drawn once)
+			const GroundArea &e = areas[ai - 1];
+			cut.push_back (basekit::RectPoly ({ e.x, e.z, e.hl, e.hw, e.dir * DEG }));
+		}
 		int nl = std::max (1, (int)ceil (2.0 * a.hl / CELL)), nw = std::max (1, (int)ceil (2.0 * a.hw / CELL));
 		double cx = cos (a.dir), cz = sin (a.dir); // (along; across: -cz, cx)
 		for (int i = 0; i < nl; i++)

@@ -89,12 +89,12 @@ float GroundDetail (vec2 p, float fp, out float alb)
 
 void main()
 {
-	// a base's runway or pad group (draw.maps.w = -1 - (first + 128 count +
-	// 16384 kind); kind 0 runways, 1 pads, 2 roads, 3 ground patches): the
+	// a base's runway or pad group (draw.maps.w = -1 - (first + 512 count +
+	// 262144 kind); kind 0 runways, 1 pads, 2 roads, 3 ground patches): the
 	// runway, pad or mark and the slab the pixel is on, where its pavement's
 	// maps are sampled
 	int rw = draw.maps.w < 0.0 ? int (-draw.maps.w + 0.5) - 1 : 0;
-	int gkind = rw / 16384, gfirst = (rw % 16384) % 128, gcount = (rw % 16384) / 128;
+	int gkind = rw / 262144, gfirst = (rw % 262144) % 512, gcount = (rw % 262144) / 512;
 	vec3 dpx = dFdx (vPosObj), dpy = dFdy (vPosObj);
 	RunwayHit hit;
 	PadHit phit;
@@ -141,6 +141,10 @@ void main()
 			base = RW_OIL, mat.rough = 0.9, mat.N = normalize (vNormalView);
 		} else if (onRw) RunwayShade (vPosObj.xz, dpx.xz, dpy.xz, hit, base, mat.rough);
 		if (onPad) PadShade (dpx.xz, dpy.xz, phit, base, mat.rough);
+		if (onMark && MarkDecal (mhit)) { // (regolith: the ground under it darkened - a decal, MESHGRP_UNPAVED)
+			outColor = vec4 (0.0, 0.0, 0.0, MarkDarken (dpx.xz, dpy.xz, mhit));
+			return;
+		}
 		if (onMark) MarkShade (dpx.xz, dpy.xz, mhit, base, mat.rough);
 		float alb;
 		float h = GroundDetail (vPosObj.xz, fp, alb);

@@ -104,6 +104,26 @@ T.run(function()
 	end
 	T.check("road_meets_pad", jump < 0.03, string.format("%.3f m in 1 m along road A at z %d at worst", jump, zj))
 
+	-- a boulder 300-450 m out (the colliding ground scatter) under a short road: cleared
+	do
+		local R = oapi.get_size(hM)
+		local cl, cb = B.offset(lng, lat, 375, 375)
+		local bx, bz
+		for _, o in ipairs(oapi.scatter_objects(hM, cl, cb, 75) or {}) do
+			if o.collide then bx, bz = -(o.lat - lat) * R, (o.lng - lng) * R * math.cos(lat); break end
+		end
+		local function near()
+			local n, ol, ob = 0, B.offset(lng, lat, bx, bz)
+			for _, o in ipairs(oapi.scatter_objects(hM, ol, ob, 8) or {}) do if o.collide then n = n + 1 end end
+			return n
+		end
+		local n0 = bx and near() or 0
+		if bx then oapi.base_add_road(hM, "Patch Base", bx, bz, 0, 20, 8); B.settle(); proc.wait_frames(5) end
+		local n1 = bx and near() or -1
+		T.check("road_clear", bx ~= nil and n0 > 0 and n1 == 0,
+			string.format("%d boulders within 8 m of %.0f %.0f before a road over it, %d after", n0, bx or 0, bz or 0, n1))
+	end
+
 	-- a stock base: no patches; a piece added levels nothing
 	local hBB = oapi.get_basebyname(hM, "Brighton Beach")
 	local bl, bb = oapi.get_baseequpos(hBB)

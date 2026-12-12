@@ -4134,17 +4134,14 @@ void VBase::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu>
 	rwCount = std::max (0, std::min ((int)runways.size (), MAX_RUNWAYS - rwFirst));
 	rws.insert (rws.end (), runways.begin (), runways.begin () + rwCount);
 	// the pavers' tint: the ground's colour about the base (its tiles read in the background: until then grey)
-	// (and its regolith roads' and patches')
-	if (!padTint && (!pads.empty () || !marks.empty ())) {
+	if (!padTint && !pads.empty ()) {
 		double lng, lat;
 		oapiGetBaseEquPos (hBase, &lng, &lat);
-		float rgb[3], gnd[3];
-		if (vksurf::DustColour (scene, oapiGetBasePlanet (hBase), lng, lat, rgb, nullptr, nullptr, gnd)) {
+		float rgb[3];
+		if (vksurf::DustColour (scene, oapiGetBasePlanet (hBase), lng, lat, rgb)) {
 			padTint = true;
 			for (PadGpu &g : pads)
 				for (int k = 0; k < 3; k++) g.v[8 + k] = std::clamp (rgb[k] / PAVER_MEAN, 0.05f, 2.5f);
-			for (MarkGpu &g : marks) // (regolith: the ground's own colour, not the dust's; mark.glsl)
-				for (int k = 0; k < 3; k++) g.v[8 + k] = std::clamp (gnd[k] / PAVER_MEAN, 0.02f, 2.5f);
 		}
 	}
 	padFirst = (int)pd.size ();

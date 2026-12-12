@@ -93,9 +93,7 @@ private:
 /// texel give way to the default. The default alone where the body has no surface tiles or none read within 20 km yet.
 /// pt: the point's Query if the caller has it (else made here). veg: the plant share 0..1 (may be null).
 /// true: the ground was sampled. Main thread.
-/// (ground: [basebuilder] M8 the ground's own colour there, linear - the tile's,
-/// not lifted to the dust's; the table's default until the tile is read)
-bool DustColour (Scene *scene, OBJHANDLE hp, double lng, double lat, float rgb[3], const Point *pt = nullptr, float *veg = nullptr, float *ground = nullptr);
+bool DustColour (Scene *scene, OBJHANDLE hp, double lng, double lat, float rgb[3], const Point *pt = nullptr, float *veg = nullptr);
 /// ... at the surface below a global position
 bool DustColourGlobal (Scene *scene, OBJHANDLE hp, const VECTOR3 &gpos, float rgb[3], const Point *pt = nullptr, float *veg = nullptr);
 

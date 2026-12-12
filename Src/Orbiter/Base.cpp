@@ -308,11 +308,18 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 					0.5 * rs.width + 0.5, atan2 (dz, dx) * DEG }));
 			}
 		}
-		if (any) {
+		if (any) { // (a road also about the roads before it: overlaps drawn once - a regolith road a decal)
 			std::vector<Outline> both (under);
 			both.insert (both.end (), roads.begin (), roads.end ());
+			size_t nr = 0;
 			for (DWORD i = 0; i < nobj; i++)
-				if (GroundMark *gm = dynamic_cast<GroundMark*> (obj[i])) gm->SetHoles (gm->MarkType () == GROUNDMARK_PATCH ? both : under);
+				if (GroundMark *gm = dynamic_cast<GroundMark*> (obj[i])) {
+					if (gm->MarkType () == GROUNDMARK_PATCH) { gm->SetHoles (both); continue; }
+					std::vector<Outline> h (under);
+					h.insert (h.end (), roads.begin (), roads.begin () + std::min (nr, roads.size ()));
+					gm->SetHoles (h);
+					nr++;
+				}
 		}
 	}
 
@@ -641,7 +648,10 @@ static DWORD GroupFlag (BaseObject *bo, bool groundsh)
 	if ((bo->GetSpecs() & OBJSPEC_LPAD) && ((Lpad*)bo)->Marked ()) f |= MESHGRP_PAD;
 	if (bo->GetBuildingSpec (nullptr)) f |= MESHGRP_BUILDING;
 	if (bo->GetTrainSpec (nullptr)) f |= MESHGRP_TRAIN | MESHGRP_NOCOLLIDE; // (trains: no collision shapes, as before)
-	if (const GroundMark *gm = dynamic_cast<const GroundMark*> (bo)) f |= gm->MarkFlag () | MESHGRP_NOCOLLIDE; // [basebuilder] M8
+	if (const GroundMark *gm = dynamic_cast<const GroundMark*> (bo)) { // [basebuilder] M8 (regolith: the ground darkened, a decal over it)
+		f |= gm->MarkFlag () | MESHGRP_NOCOLLIDE;
+		if (gm->Surface () == GMSURF_REGOLITH) f |= MESHGRP_UNPAVED;
+	}
 	return f;
 }
 

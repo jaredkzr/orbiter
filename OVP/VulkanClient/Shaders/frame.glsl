@@ -13,7 +13,7 @@
 const int MAX_LIGHTS = 64; // (Scene.h)
 const int MAX_RUNWAYS = 32; // (Scene.h)
 const int MAX_PADS = 64;    // (Scene.h)
-const int MAX_MARKS = 64;   // (Scene.h)
+const int MAX_MARKS = 256;  // (Scene.h)
 const int SWELL_MAX = 192; // (Scene.cpp)
 
 struct LocalLight {
