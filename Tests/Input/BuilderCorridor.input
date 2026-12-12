@@ -48,8 +48,8 @@ lua check ("ghost", st ().verdict == 0, string.format ("verdict %d %s", st ().ve
 click @builder.piece0->@builder.port0.0*1.3
 wait 10
 lua o = objs (); h = o[1]; c = o[2]
-lua a = h and h.rot * math.pi / 180 or 0; ex, ez = h and h.x - math.sin (a) * 16.7 or 0, h and h.z + math.cos (a) * 16.7 or 0
-lua check ("snapped", c ~= nil and math.abs (c.x - ex) < 0.01 and math.abs (c.z - ez) < 0.01 and math.abs (math.fmod (c.rot - h.rot + 360, 360)) < 0.01, c and string.format ("corridor at %.3f %.3f rot %.2f (door's %.3f %.3f rot %.2f)", c.x, c.z, c.rot, ex, ez, h.rot) or "no corridor")
+lua a = h and h.rot or 0; ex, ez = h and h.x - math.sin (a) * 16.7 or 0, h and h.z + math.cos (a) * 16.7 or 0
+lua check ("snapped", c ~= nil and math.abs (c.x - ex) < 0.01 and math.abs (c.z - ez) < 0.01 and math.abs (math.sin (c.rot - h.rot)) < 1e-4 and math.cos (c.rot - h.rot) > 0, c and string.format ("corridor at %.3f %.3f rot %.2f (door's %.3f %.3f rot %.2f)", c.x, c.z, c.rot, ex, ez, h.rot) or "no corridor")
 key Escape
 wait 3
 
@@ -60,8 +60,33 @@ move @builder.port1.0->@builder.port1.1*1.5
 wait 5
 click @builder.port1.0->@builder.port1.1*1.5
 wait 10
-lua o = objs (); b = o[3]; c = o[2]; a = c.rot * math.pi / 180; bx, bz = c.x - math.sin (a) * 8, c.z + math.cos (a) * 8
+lua o = objs (); b = o[3]; c = o[2]; a = c.rot; bx, bz = c.x - math.sin (a) * 8, c.z + math.cos (a) * 8
 lua check ("bend_snapped", b ~= nil and math.abs (b.x - bx) < 0.01 and math.abs (b.z - bz) < 0.01, b and string.format ("bend at %.3f %.3f rot %.2f (expected %.3f %.3f)", b.x, b.z, b.rot, bx, bz) or "no bend")
+key Escape
+wait 3
+
+# a tee, armed unturned, held off the bend's side door: turned onto it (any door of it)
+click @builder.cat.space_corridor_tee_moon
+waitfor @builder.port2.1
+move @builder.piece2->@builder.port2.1*1.5
+wait 5
+lua check ("tee_ghost", st ().verdict == 0, string.format ("verdict %d %s", st ().verdict, st ().why))
+click @builder.piece2->@builder.port2.1*1.5
+wait 10
+lua o = objs (); t = o[4]; b = o[3]; a = b.rot; tx, tz = b.x + math.cos (a) * 8, b.z + math.sin (a) * 8
+lua check ("tee_snapped", t ~= nil and math.abs (t.x - tx) < 0.01 and math.abs (t.z - tz) < 0.01, t and string.format ("tee at %.3f %.3f rot %.2f (expected %.3f %.3f)", t.x, t.z, t.rot, tx, tz) or "no tee")
+key Escape
+wait 3
+
+# a straight corridor armed unturned (doors along z) off the tee's +x door: turned 90 deg onto it
+click @builder.cat.space_corridor_s8_moon
+waitfor @builder.port3.1
+move @builder.piece3->@builder.port3.1*1.5
+wait 5
+click @builder.piece3->@builder.port3.1*1.5
+wait 10
+lua o = objs (); c2 = o[5]; t = o[4]; a = t.rot; cx, cz = t.x + math.cos (a) * 8, t.z + math.sin (a) * 8
+lua check ("turned_snapped", c2 ~= nil and math.abs (c2.x - cx) < 0.01 and math.abs (c2.z - cz) < 0.01 and math.abs (math.cos (c2.rot - t.rot)) < 1e-4, c2 and string.format ("corridor at %.3f %.3f rot %.2f (expected %.3f %.3f, turned 90)", c2.x, c2.z, c2.rot, cx, cz) or "no corridor")
 key Escape
 wait 5
 screenshot BuilderCorridor.png

@@ -741,7 +741,7 @@ void BuilderView::DrawScene (Ctx &c)
 			d2.objects.insert (d2.objects.end (), g.begin (), g.end ());
 			if (arm == Arm::MESH) { // [basebuilder] M9: a corridor snaps onto a free door near it
 				double sx2 = x, sz2 = z, sr2 = armRot;
-				if (builder::Snap (d2, idx, g_pOrbiter->Kit (), sx2, sz2, sr2)) basetext::SetPlace (d2.objects[idx], sx2, sz2, sr2);
+				if (builder::Snap (d2, idx, g_pOrbiter->Kit (), sx2, sz2, sr2, 180.0)) basetext::SetPlace (d2.objects[idx], sx2, sz2, sr2); // (any door, turned to it)
 				if (const basekit::Piece *pc = basekit::PieceOf (d2.objects[idx], g_pOrbiter->Kit ())) // (a mount: its pad's circle)
 					if (pc->hasPad) {
 						double px, pz, pr;

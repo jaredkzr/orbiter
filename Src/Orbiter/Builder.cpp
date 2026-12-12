@@ -325,7 +325,7 @@ std::vector<WPort> WorldPorts (const basetext::Doc &d, const basekit::Catalogue 
 }
 } // namespace
 
-bool Snap (const basetext::Doc &d, int index, const basekit::Catalogue &c, double &x, double &z, double &rotDeg)
+bool Snap (const basetext::Doc &d, int index, const basekit::Catalogue &c, double &x, double &z, double &rotDeg, double maxTurn)
 {
 	if (index < 0 || index >= (int)d.objects.size ()) return false;
 	const basekit::Piece *me = basekit::PieceOf (d.objects[index], c);
@@ -338,7 +338,7 @@ bool Snap (const basetext::Doc &d, int index, const basekit::Catalogue &c, doubl
 		for (size_t b = 0; b < others.size (); b++)
 			if (others[a].owner != others[b].owner && std::hypot (others[a].x - others[b].x, others[a].z - others[b].z) < 0.01
 				&& std::fabs (others[a].y - others[b].y) <= 0.1) taken[a] = true;
-	double best = SNAP_DIST, bx = 0, bz = 0, br = 0;
+	double best = SNAP_DIST, bestTurn = 1e9, bx = 0, bz = 0, br = 0;
 	bool found = false;
 	for (const basekit::Port &p : me->ports)
 		for (size_t k = 0; k < others.size (); k++) {
@@ -347,11 +347,12 @@ bool Snap (const basetext::Doc &d, int index, const basekit::Catalogue &c, doubl
 			// (the turn that points p along -q's direction)
 			double phi = (std::atan2 (-q.dz, -q.dx) - std::atan2 (p.dz, p.dx)) * 180.0 / PI;
 			double diff = std::remainder (phi - rotDeg, 360.0);
-			if (std::fabs (diff) > 45.0) continue;
+			if (std::fabs (diff) > maxTurn) continue;
 			const double r = rotDeg + diff, a = r * PI / 180.0, ca = std::cos (a), sa = std::sin (a);
 			const double nx = q.x - (ca * p.x - sa * p.z), nz = q.z - (sa * p.x + ca * p.z);
 			const double move = std::hypot (nx - x, nz - z);
-			if (move <= best) best = move, bx = nx, bz = nz, br = r, found = true;
+			if (move < best - 1e-6 || (move <= best + 1e-6 && std::fabs (diff) < bestTurn))
+				best = move, bestTurn = std::fabs (diff), bx = nx, bz = nz, br = r, found = true;
 		}
 	if (!found) return false;
 	x = bx, z = bz, rotDeg = br;

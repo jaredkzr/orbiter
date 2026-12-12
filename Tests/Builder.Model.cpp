@@ -509,3 +509,30 @@ TEST_CASE ("A new walkway keeps the rules", "[WalkwayNew]")
 	CHECK (err == "those decks are already joined");
 	CHECK_FALSE (basetext::MakeWalkway (t, k[1], k[0], w2, &err));
 }
+
+TEST_CASE ("A piece being placed snaps at any turn; a dragged one within 45 deg", "[SnapTurn]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Base0 ();
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_hab_moon", 0, 0, 0));
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_corridor_s8_moon", 0, 16.7, 0)); // (free end at 0, 20.7, facing +z)
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_corridor_tee_moon", 0.4, 25.2, 0)); // (armed at 0 deg: its doors face x and +z)
+	const int tee = 2;
+	double x = 0.4, z = 25.2, rot = 0;
+	CHECK_FALSE (builder::Snap (d, tee, c, x, z, rot)); // (dragged: 90 deg away)
+	x = 0.4, z = 25.2, rot = 0;
+	REQUIRE (builder::Snap (d, tee, c, x, z, rot, 180.0));
+	CHECK (x == Approx (0).margin (1e-6));
+	CHECK (z == Approx (24.7));
+	CHECK (std::fabs (std::remainder (rot, 360.0)) == Approx (90)); // (a side door on the corridor; least turn)
+	basetext::SetPlace (d.objects[tee], x, z, rot);
+	Flat g;
+	CHECK (builder::Rules (d, tee, c, g, {}).v == builder::OK);
+	// a hab at the chain's end, armed at 0 deg: turned to face it
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_hab_moon", 0, 41, 0));
+	const int hab = 3;
+	double hx = 0, hz = 41, hr = 0;
+	REQUIRE (builder::Snap (d, hab, c, hx, hz, hr, 180.0));
+	basetext::SetPlace (d.objects[hab], hx, hz, hr);
+	CHECK (builder::Rules (d, hab, c, g, {}).v == builder::OK);
+}

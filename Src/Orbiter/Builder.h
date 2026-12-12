@@ -121,8 +121,10 @@ void Normalise (basetext::Doc &d, const basekit::Catalogue &c);
 // so the two face each other (within 45 degrees of its turn) and moved so they
 // meet, the candidate moving it least, if that is within SNAP_DIST
 const double SNAP_DIST = 3.0;
-/// x, z, rotDeg: the object at index's place to try; changed (true) when it snaps
-bool Snap (const basetext::Doc &d, int index, const basekit::Catalogue &c, double &x, double &z, double &rotDeg);
+/// x, z, rotDeg: the object at index's place to try; changed (true) when it snaps.
+/// maxTurn [deg]: how far it may turn (a dragged piece 45; one being placed 180:
+/// any door; of equal moves, the least turn)
+bool Snap (const basetext::Doc &d, int index, const basekit::Catalogue &c, double &x, double &z, double &rotDeg, double maxTurn = 45.0);
 
 } // namespace builder
 
