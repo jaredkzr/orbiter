@@ -631,12 +631,12 @@ if (ORBITER_TEST_EXE)
 	add_test(NAME Scenario.WorldFixtureStack COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/Stacks/StackRocket
 		-DDST=${ORBITER_BINARY_ROOT_DIR}/TestWorlds/WStack/ShipDefs/StackRocket@00000000000000aa -P ${CMAKE_CURRENT_SOURCE_DIR}/Worlds/StackSnapshot.cmake)
 	set_tests_properties(Scenario.WorldFixtureStack PROPERTIES FIXTURES_SETUP WorldFixture FIXTURES_REQUIRED WorldClean)
-	foreach(w WTest:WorldSessionTest WSnap:WorldSnapshotTest WMiss:WorldMissingDefTest WNone:WorldNoShipLeft WExit:WorldExitTest WRoot:WorldRestartTest WStack:WorldStackTest)
+	foreach(w WTest:WorldSessionTest WSnap:WorldSnapshotTest WMiss:WorldMissingDefTest WNone:WorldNoShipLeft WExit:WorldExitTest WRoot:WorldRestartTest WStack:WorldStackTest WLaunch:LaunchLastShipWorldTest)
 		string(REPLACE ":" ";" wp ${w})
 		list(GET wp 0 world)
 		list(GET wp 1 tname)
 		set(save start)
-		if(NOT world STREQUAL "WTest" AND NOT world STREQUAL "WExit" AND NOT world STREQUAL "WStack")
+		if(NOT world STREQUAL "WTest" AND NOT world STREQUAL "WExit" AND NOT world STREQUAL "WStack" AND NOT world STREQUAL "WLaunch")
 			set(save quick-0001)
 		endif()
 		if(world STREQUAL "WRoot")
@@ -653,6 +653,8 @@ if (ORBITER_TEST_EXE)
 			ENVIRONMENT "ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0.01")
 	endforeach()
 	set_tests_properties(Scenario.WorldNoShipLeft PROPERTIES PASS_REGULAR_EXPRESSION "World: no ship left")
+	# ([basebuilder] M6: the last ship lost in a world, destroyed in a crash)
+	set_tests_properties(Scenario.LaunchLastShipWorldTest PROPERTIES ENVIRONMENT "ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0.01;ORBITER_DAMAGE=1")
 	# a world's save that is gone (rotated away, deleted): no session, back to the launcher with why
 	add_test(NAME Scenario.WorldSaveGone
 		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/TestWorlds/WRoot/Saves/autosave-0099.scn" "--fixedstep=0.02"
@@ -1473,6 +1475,16 @@ if (ORBITER_TEST_EXE)
 			set_tests_properties(Input.${test_name} PROPERTIES TIMEOUT 120
 				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_VK_TEST_INPUT=${InputTest}")
 		endforeach()
+
+		# [basebuilder] M6 the last ship lost in a world: the launch dialog opens by itself
+		# (the test world WLaunchUi, Tests/Worlds/Templates)
+		add_test(
+			NAME "Input.LaunchLost"
+			COMMAND ${ORBITER_TEST_EXE} -p VulkanClient "--scenariox=${ORBITER_BINARY_ROOT_DIR}/TestWorlds/WLaunchUi/Saves/start.scn" "--fixedstep=0.02"
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Input.LaunchLost PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED WorldFixture
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Input/World/LaunchLost.input")
 
 		# [creator] Creator mode (Src/Orbiter/Creator, Src/Platform/posix/CreatorPage.h),
 		# driven by scripted input (Tests/Creator/*.input; Tests/Creator/CreatorTest.cmake

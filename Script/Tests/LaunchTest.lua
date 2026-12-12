@@ -132,4 +132,27 @@ T.run(function()
 		local n1 = vessel.get_count()
 		T.check("stack_pad", s1 ~= nil and low > -0.5 and n1 > n0 + 1, string.format("s1 %s, lowest altitude %.2f, vessels %d -> %d", tostring(s1), low, n0, n1))
 	end
+
+	-- names a save could not read back: a space, a colon
+	local h9, e9 = oapi.launch_pad(M, "Brighton Beach", 6, "DeltaGlider", "My Rocket")
+	local h10, e10 = oapi.launch_orbit(M, { alt = 200 }, "DeltaGlider", "a:b")
+	T.check("bad_name", h9 == nil and h10 == nil and e9 ~= nil and e9:find("spaces or colons") ~= nil and e10 ~= nil and e10:find("spaces or colons") ~= nil,
+		string.format("%s / %s", tostring(e9), tostring(e10)))
+
+	-- a ship over a pad not (yet) landed: GL-01 in free flight 3 m above pad 4 (free: the ISS was refused there)
+	-- (put there directly, never landed on it: the pad's own record stays free; its
+	-- velocity the ground's where it stands now, a few hundred metres away)
+	local g = vessel.get_interface("GL-01")
+	local l6, t6 = oapi.get_basepadequpos(hb, 3)
+	local st = g:get_status(2)
+	local p6 = oapi.equ_to_global(M, { lng = l6, lat = t6, rad = R + oapi.surface_elevation(M, l6, t6) + 3 })
+	local pm = oapi.get_globalpos(M)
+	st.status = 0
+	st.rbody = M
+	st.rpos = { x = p6.x - pm.x, y = p6.y - pm.y, z = p6.z - pm.z }
+	g:defset_status(st)
+	proc.wait_frames(2)
+	local h11, e11 = oapi.launch_pad(M, "Brighton Beach", 4, "DeltaGlider")
+	T.check("hovering", h11 == nil and e11 ~= nil and e11:find("taken by GL%-01") ~= nil,
+		string.format("status %d, %.1f m up: %s", g:get_flightstatus(), g:get_altitude(ALTMODE.GROUND), tostring(e11)))
 end)

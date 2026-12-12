@@ -40,13 +40,16 @@ bool Surface (Planet *pl, std::string &err)
 	return true;
 }
 
-/// a landed ship on the body within reach [m] of a place; null: none
+/// a ship at the ground of the body within reach [m] of a place - landed, or not
+/// yet (touching down, standing with an engine on, hovering low: within its
+/// size and a margin of the ground); null: none
 const Vessel *LandedNear (const Planet *pl, double lng, double lat, double reach)
 {
 	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 		const Vessel *v = g_psys->GetVessel (i);
 		const SurfParam *sp = v->GetSurfParam ();
-		if (!sp || sp->ref != pl || v->GetStatus () != FLIGHTSTATUS_LANDED || v->KillPending ()) continue;
+		if (!sp || sp->ref != pl || v->KillPending () || v->Destroyed ()) continue;
+		if (v->GetStatus () != FLIGHTSTATUS_LANDED && sp->alt > v->Size () + 10.0) continue;
 		double dn = (sp->lat - lat) * pl->Size (), de = remainder (sp->lng - lng, 2.0 * PI) * pl->Size () * cos (lat);
 		if (std::hypot (dn, de) < reach) return v;
 	}
@@ -62,6 +65,7 @@ std::string Name (const std::string &cls, const std::string &name)
 Result Make (const std::string &cls, const std::string &name, VESSELSTATUS2 &vs)
 {
 	Result r;
+	if (name.find_first_of (" \t:") != std::string::npos) { r.err = "the name may not hold spaces or colons"; return r; } // (a save could not read it back)
 	std::string n = Name (cls, name);
 	if (g_psys->GetVessel (n.c_str (), true)) { r.err = "a ship is named " + n + " already"; return r; }
 	r.v = new Vessel (g_psys, n.c_str (), cls.c_str (), &vs); TRACENEW

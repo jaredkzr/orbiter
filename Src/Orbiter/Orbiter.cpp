@@ -32,6 +32,7 @@
 #include "Select.h"
 #include "DlgFlightMenu.h"
 #include "DlgLaunch.h" // [basebuilder] M6
+#include "LaunchSpawn.h"
 #include "BuilderView.h" // [basebuilder]
 #include "DlgKeyHelp.h"
 #include "DlgMgr.h"
@@ -1061,6 +1062,9 @@ void Orbiter::CloseSession ()
 	creator::KeepMfds (); // [cockpit] (a hangar flight's MFD modes, for the next flight)
 	if (replay) replay->Exit (); // (the live state is saved)
 	if (builderView) builderView->SetOn (false); // [basebuilder] (as the world and the current state are saved)
+	launch::Forget (); // [basebuilder] M6 (class sizes: a design may change before the next session)
+	launchRequested = lostAsked = false;
+	LOGOUT ("Launch: the session's class sizes forgotten");
 	bSession = false;
 	if (m_audio) m_audio->EndSession ();
 	predictor.reset(); // (stops its thread before the world goes)
@@ -2551,8 +2555,10 @@ VOID Orbiter::UpdateWorld ()
 	if (bSession) baseEditor.Apply (); // [basebuilder] live base edits (outside the state update)
 	// [basebuilder] M6 (the last ship lost - deleted, or destroyed: a new one asked for, once a loss)
 	if (bSession) {
+		// (a world: never without a ship - spec section 2; elsewhere the crash plays on and
+		// Esc's "flight over" menu offers the launch, as a hangar flight offers the hangar)
 		bool lost = LastShipLost ();
-		if (lost && !lostAsked) OpenLaunch ();
+		if (lost && !lostAsked && world.Active () && !creator::FlightFromHangar ()) OpenLaunch ();
 		lostAsked = lost;
 	}
 

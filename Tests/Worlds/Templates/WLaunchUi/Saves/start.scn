@@ -1,6 +1,6 @@
 BEGIN_DESC
-[basebuilder] M6 the last ship lost (Tests/Input/LaunchLost.input): the only ship, GL-01, on
-Brighton Beach's pad 1, the Moon.
+[basebuilder] Template world WLaunchUi (Tests/Worlds): the only ship, GL-01, on Brighton Beach pad 1;
+run by Input.LaunchLost (Tests/Input/World/LaunchLost.input).
 END_DESC
 
 BEGIN_ENVIRONMENT
