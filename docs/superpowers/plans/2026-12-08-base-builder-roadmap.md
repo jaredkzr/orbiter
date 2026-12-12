@@ -15,7 +15,7 @@ milestone leaves working, tested software.
 | M4 | Piece catalogue + Earth clearing — **landed 2026-12-11** (bf1dda9..HEAD, branch base-builder/m4 from main; final review fixes included) | 4 (catalogue), 9, 7 (body variants) | `Config/BaseKit/Catalogue.cfg` generated from `footprints.json` / `kit_lights.json`; closest-match body variants; kit lights follow edited pieces; city and scatter cleared under each piece's footprint (no `BEGIN_CLEARED`: the bases carry it); only the cells near an edit made again, in the core and the Vulkan client. Full serial ctest 385/385. | M3 |
 | M5 | Builder mode UI — **landed 2026-12-11** (ea8cbeba..HEAD, branch base-builder/m5 from m4; final review fixes included) | 4 | Ctrl+B / toolbar Build / Esc menu: site step (body, bases nearest first, map, New base here), orbit placement camera, catalogue panel, ghost preview with rule colours, Creator gizmo (GROUND mask) move/rotate, R turns, delete, undo/redo, stock base copy-on-edit + Reset to stock. Full serial ctest 394/394. | M3, M4 |
 | M6 | Launch dialog + orbit spawn — **landed 2026-12-12** (c1120e5..HEAD, branch base-builder/m6 from m5; final review fixes included) | 5 | Spawn stock/Creator ships on pads and runway thresholds (size and occupancy checks), orbit spawn (body, altitude or Ap/Pe, inclination, LAN), last-ship-lost opens the dialog (in a world). Full serial ctest 404/404. | M2, M3 |
-| M7 | Floating bases | 4 (floating) | Aerostats as pieces adding 75 m decks; deck-only placement; floating base creation at a chosen altitude. | M5 |
+| M7 | Floating bases — **landed 2026-12-12** (c15a0f0..HEAD, branch base-builder/m7 from m6; final review and playtest fixes included) | 4 (floating) | Aerostats as pieces adding 75 m decks (`BEGIN_DECKS` derived on every edit); deck-only placement; floating base creation at a chosen altitude (builder site step, any body, gas giants with deck-only ground); decks are ground only for what is on or over them; ships land on their own level; the Vulkan client draws floating bases within a gas giant's cloud decks. Full serial ctest 411/411. | M5 |
 | M8 | Ground patch + roads | 7 | Procedural ground patch per footprint (body material), road piece (graded, drawn). | M3, M5 |
 | M9 | Art: corridor kit, launch mount, aerostat walkways | 8 | **STOP: ask the user before starting any Blender work.** Then the three kits via `Utils/BaseKit/blender_kit.py`, catalogue entries, snap points, strip decks for walkways. | M5, M7 |
 | — | Acceptance | 6 | Full serial ctest, offscreen screenshots (Moon, Mars, exoplanet, floating), frame-time check with the bench harness, playtest of the success story. | all |
@@ -129,6 +129,53 @@ Project rules that apply to every milestone:
   deleted and re-made in one frame inherits the stock flag; lazy base-list
   readers can race the swap; stock VK runway lights can linger until the
   VBase rebuild.
+
+## Notes for later milestones (from M7)
+
+- Floating base text: `Altitude = <m>` in the header and `BEGIN_DECKS`
+  ("x z r h" per deck) derived from the `space_aerostat` meshes
+  (`basetext::SyncDecks`, DECK_RADIUS 75 m) on every commit; `builder::
+  DeckCheck` (pieces on a deck, DECK_OVERHANG 10 m; a floating base keeps one
+  aerostat) runs in `Editor::Commit` for every edit path. OAPI
+  `oapiBaseCreateFloating`; Lua `base_create (hP, name, lng, lat [, alt])`.
+- Ground levels: `ElevationManager::ElevationUnder (lat, lng, alt)` counts a
+  deck only up to DECK_REACH = 50 m over the asker; `Elevation` is the top
+  level (legacy callers; never NO_GROUND). `Planet::GroundElevation` is the
+  ground's own (terrain and decks lying on it) for ground bases, their
+  objects and pads. A gas giant with a floating base has a deck-only manager
+  (`Planet::DeckGround`, `HasGround ()`); off its decks `ElevationUnder`
+  returns NO_GROUND (-1e9) and `SurfParam::noGround` is set.
+- Landing: `Vessel::InitLanded` takes the level the ship is at (within
+  max(100 m, 10 sizes) of its old place), else, for a status naming a base
+  within 5 km (`Vessel::landAt`), that base's level, else the top one.
+  Lua's `defset_status` keeps fields the script leaves out (the base too).
+- Builder: `BuilderState.floating`; the site step's "New floating base" and
+  altitude field (`builder.site.float`, `builder.site.alt`, default the 1-bar
+  level, else 1 km over the ground); on a floating base the pivot, picking
+  and ghost use the deck plane, the "Floating" category comes first.
+- M8: a ground patch and roads belong to ground bases only; a floating base
+  has no terrain to patch (its decks are meshes).
+- M9: aerostat walkways should add strip decks (`BEGIN_DECKS` rows) the way
+  `SyncDecks` makes round ones; `DeckCheck` needs to know strips.
+- Vulkan client: a gas giant's cloud march skips up-facing prepass pixels near
+  the 1-bar radius (the planet's map) only when the map is in the prepass
+  (`VPlanet::SurfaceInPrepass`); bases are drawn within the decks and on
+  sphere-drawn bodies; `oapiGroundElevation` for the sphere's radius.
+  `Vulkan.FloatingDeckView` checks frames with Python/Pillow (skipped without
+  Python).
+- Deferred from the M7 playtest: a DG cannot taxi or take off from a Jupiter
+  deck (2.5 g, friction, wind); combo popups see-through; refusals name meshes
+  ("overlaps space_aerostat"); the aerostat ghost is a box.
+- Deferred from the M7 review: sea under an Earth floating base turns solid;
+  `deckOnly` not atomic and the gas giant manager made at run time;
+  SuperVessel's level from s0 (a step apart); a floating altitude under the
+  terrain accepted; floating bases on airless bodies allowed (user to
+  confirm); `oapiBuilderState`'s exported symbol changed; the input test lacks
+  the second-aerostat step; InitLanded's terrain normal from the top level;
+  add-on floating bases with other deck meshes rewritten; a base edit puts
+  nearby landed ships a step of the planet's orbit off for one frame; I1
+  (decks passed through on long steps) fixed without a reproducing test
+  (atmosphere caps warp at 10x, contacts substep).
 
 ## Notes for later milestones (from M6)
 
