@@ -13,7 +13,7 @@ milestone leaves working, tested software.
 | M2 | Worlds — **landed 2026-12-10** (d2ca8d2..HEAD, branch base-builder/m2; final review fixes included) | 1, 2, 5 (ship snapshots) | `Worlds/<name>/` folders, `BEGIN_WORLD`, autosave rotation, quicksave into the world, `BEGIN_SHIPDEFS` + `ShipDefs/` snapshots, launcher Worlds tab (Continue / Load / New from scenario / Fresh start with a first ship / Rename / Delete). | M1 |
 | M3 | Live base edits — **landed 2026-12-10** (d3e2068..HEAD, branch base-builder/m3 from m2) | 3 | `BaseEdit` API: create / delete / add, move, remove object at runtime; per-base rebuild of levelling (TerrainDetail flats, tile invalidation), collision hulls (content-hash cache), pads and runways, nav; VK client rebuilds the changed base. Lua bindings for tests. Parked-ship refusal rules. | M1 |
 | M4 | Piece catalogue + Earth clearing — **landed 2026-12-11** (bf1dda9..HEAD, branch base-builder/m4 from main; final review fixes included) | 4 (catalogue), 9, 7 (body variants) | `Config/BaseKit/Catalogue.cfg` generated from `footprints.json` / `kit_lights.json`; closest-match body variants; kit lights follow edited pieces; city and scatter cleared under each piece's footprint (no `BEGIN_CLEARED`: the bases carry it); only the cells near an edit made again, in the core and the Vulkan client. Full serial ctest 385/385. | M3 |
-| M5 | Builder mode UI | 4 | Site picker on map/globe, placement camera, catalogue panel, ghost preview with rule colours, Creator gizmo move/rotate, delete, undo/redo, stock base copy-on-edit + Reset to stock. | M3, M4 |
+| M5 | Builder mode UI — **landed 2026-12-11** (ea8cbeba..HEAD, branch base-builder/m5 from m4; final review fixes included) | 4 | Ctrl+B / toolbar Build / Esc menu: site step (body, bases nearest first, map, New base here), orbit placement camera, catalogue panel, ghost preview with rule colours, Creator gizmo (GROUND mask) move/rotate, R turns, delete, undo/redo, stock base copy-on-edit + Reset to stock. Full serial ctest 394/394. | M3, M4 |
 | M6 | Launch dialog + orbit spawn | 5 | Spawn stock/Creator ships on pads and runway thresholds (size and occupancy checks), orbit spawn (body, altitude or Ap/Pe, inclination, LAN), last-ship-lost opens the dialog. | M2, M3 |
 | M7 | Floating bases | 4 (floating) | Aerostats as pieces adding 75 m decks; deck-only placement; floating base creation at a chosen altitude. | M5 |
 | M8 | Ground patch + roads | 7 | Procedural ground patch per footprint (body material), road piece (graded, drawn). | M3, M5 |
@@ -129,6 +129,45 @@ Project rules that apply to every milestone:
   deleted and re-made in one frame inherits the stock flag; lazy base-list
   readers can race the swap; stock VK runway lights can linger until the
   VBase rebuild.
+
+## Notes for later milestones (from M5)
+
+- The builder (`Src/Orbiter/BuilderView.{h,cpp}`, pure parts in
+  `Src/Orbiter/Builder.{h,cpp}`): `builder::Rules (doc, index, kit, ground,
+  ships, before)` (overlap, a ship within `SHIP_MARGIN` 10 m, open sea, slope
+  over 15 deg a warning; with `before`, overlaps a moved piece already had
+  don't count), `ShipCheck (before, after, ...)` for whole-list changes,
+  `ShipRange`, `Middle`, `Stack` (undo, 100 lists as text), `PickGround`.
+  Whole-list edits: `BaseEdit::SetObjects`, `ResetBase`; OAPI
+  `oapiBaseSetObjects` / `oapiBaseObjectsText` / `oapiBaseReset`, Lua
+  `base_set_objects`, `base_objects_text`, `base_reset`, `builder_state ()`
+  (`on, step, body, base, selected, undo, redo, verdict, why`).
+- Anchors for input tests: `builder.window`, `builder.site.base<N>`,
+  `builder.site.new`, `builder.cat.<mesh>` (visible rows only),
+  `builder.cat.pad.small|medium|large`, `builder.cat.runway`,
+  `builder.ghost`, `builder.origin`, `builder.ship<N>`, `builder.piece<N>`
+  (object index), `builder.gizmo[.handle.x|z|.plane.zx|.rotate.y]`,
+  `builder.undo|redo|reset|reset.yes|sites`.
+- The builder takes every buffered key while on (Esc steps back: drag,
+  reset prompt, ghost, selection, mode). Any scenario save and the session's
+  end leave it first. Leaving finds the camera target again by name.
+- Old stock objects' footprints are now their own size per axis (BLOCK and
+  HANGAR*: half SCALE; TANK: SCALE as radius), which also shrinks the
+  clearing rectangles of an edited stock base (it was the larger SCALE as a
+  square).
+- M7 (floating): `PlanetGround` and `PickGround` assume the ground; a deck
+  base needs its own `builder::Ground` and a pick against the deck height.
+  The catalogue lists `floating` after the body's own categories.
+- M8: the ghost and selection are ImGui wireframes; a ground patch can reuse
+  `DrawRect` for its preview.
+- Deferred from the M5 review and playtest (see the M5 plan's ledger, in git
+  history): a base removed or renamed by Lua while open shows "(being made)";
+  pause/time-warp keys swallowed while building; Sites leaves a reset prompt
+  armed; `base_reset` is case-sensitive about the name; Sites and back clears
+  undo; the water rule checks a piece's centre only; refusal reasons use
+  internal names; the selected-piece hint is clipped; `landed` lags ~5 s on a
+  new pad; the Map MFD names only stock bases; edit cost at Cape Canaveral
+  not measured (acceptance pass).
 
 ## Notes for later milestones (from M4)
 

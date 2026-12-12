@@ -133,7 +133,7 @@ docs/superpowers/plans/2026-12-08-base-builder-roadmap.md.
 
 ### Milestone end
 
-- [ ] Full serial `ctest`; build-tree `Orbiter.cfg` matches `Orbiter.cfg.good`.
-- [ ] A playtest (playtest skill): open the builder at Brighton Beach and on a new Moon base, place a pad and a hangar, move and turn them, undo, land the DG on the new pad; findings fixed or ledgered.
-- [ ] Whole-branch review (Opus), one fix pass; roadmap: M5 row landed and "Notes for later milestones (from M5)".
-- [ ] Push `base-builder/m5`; no merge into `main` (asked once at the end of the project).
+- [x] Full serial `ctest`; build-tree `Orbiter.cfg` matches `Orbiter.cfg.good`.
+- [x] A playtest (playtest skill): open the builder at Brighton Beach and on a new Moon base, place a pad and a hangar, move and turn them, undo, land the DG on the new pad; findings fixed or ledgered.
+- [x] Whole-branch review (Opus), one fix pass; roadmap: M5 row landed and "Notes for later milestones (from M5)".
+- [x] Push `base-builder/m5`; no merge into `main` (asked once at the end of the project).
