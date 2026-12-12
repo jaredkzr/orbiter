@@ -418,7 +418,9 @@ protected:
 	static int oapi_base_rename (lua_State *L); // [basebuilder]
 	static int oapi_base_add_mesh (lua_State *L); // [basebuilder]
 	static int oapi_base_add_pad (lua_State *L); // [basebuilder]
-	static int oapi_base_add_runway (lua_State *L); // [basebuilder]
+	static int oapi_base_add_runway (lua_State *L);
+	static int oapi_base_add_road (lua_State *L); // [basebuilder] M8
+	static int oapi_base_groundmarks (lua_State *L); // [basebuilder] M8 // [basebuilder]
 	static int oapi_base_move_object (lua_State *L); // [basebuilder]
 	static int oapi_base_remove_object (lua_State *L); // [basebuilder]
 	static int oapi_base_objects (lua_State *L); // [basebuilder]

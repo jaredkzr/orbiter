@@ -730,5 +730,59 @@ private:
 	NTVERTEX *Vtx;             // panels (front faces, back faces: 8 vertices a panel), then the stands
 };
 
+// ==============================================================================
+// [basebuilder] M8: ground drawn over the levelled terrain - roads (ROAD) and the
+// patches under a player's pieces (PatchSet: the base's GroundPatch header) - its
+// texture coordinates in units of PAVE_TEXSLABS slabs from each area's centre (u
+// along it, v across), the surface's look the client's (GROUNDMARKSPEC,
+// MESHGRP_ROAD, MESHGRP_PATCH). Concrete or asphalt on Earth, regolith elsewhere.
+
+/// an area of ground mark: its centre (base frame x, z [m]), half its length along
+/// dir (base frame: [rad] from x towards z) and half its width across
+struct GroundArea { double x, z, hl, hw, dir; };
+
+class GroundMark: public BaseObject {
+public:
+	GroundMark (const Base *_base): BaseObject (_base) { ngrp = 0; }
+	DWORD GetSpecs () const override { return OBJSPEC_EXPORTVERTEX | OBJSPEC_UNDERSHADOW; } // (flat: no collision hull)
+	bool GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid, bool &undershadow, bool &groundshadow) override;
+	void ExportGroup (int grp, NTVERTEX *vtx, WORD *idx, DWORD &idx_ofs) override;
+	void Activate () override;
+	/// the group's user flag (MESHGRP_ROAD or MESHGRP_PATCH)
+	virtual DWORD MarkFlag () const = 0;
+	virtual int MarkType () const = 0; ///< GROUNDMARK_xxx
+	int Surface () const { return surface; } ///< GMSURF_xxx
+	const std::vector<GroundArea> &Areas () const { return areas; }
+	void GetSpec (int area, GROUNDMARKSPEC *spec) const;
+protected:
+	/// the body's surface (GMSURF_CONCRETE or GMSURF_ASPHALT on Earth: paved; else regolith)
+	int BodySurface (bool asphalt) const;
+	std::vector<GroundArea> areas;
+	int surface = -1;
+private:
+	std::vector<NTVERTEX> vtx;
+	std::vector<WORD> idx;
+	bool built = false;
+};
+
+/// ROAD: END1 x y z, END2 x y z, WIDTH w [m] (default 8), SURFACE asphalt|concrete|regolith
+/// (default: asphalt on Earth, regolith elsewhere); levelled along its length (Base: a grade)
+class Road: public GroundMark {
+public:
+	Road (const Base *_base): GroundMark (_base) {}
+	int Read (std::istream &is) override;
+	DWORD MarkFlag () const override { return MESHGRP_ROAD; }
+	int MarkType () const override { return GROUNDMARK_ROAD; }
+	double Length () const { return 2.0 * (areas.empty () ? 0.0 : areas[0].hl); }
+	double Width () const { return 2.0 * (areas.empty () ? 0.0 : areas[0].hw); }
+};
+
+/// the ground patches under a base's pieces (made by the base, not read)
+class PatchSet: public GroundMark {
+public:
+	PatchSet (const Base *_base, const std::vector<GroundArea> &a);
+	DWORD MarkFlag () const override { return MESHGRP_PATCH; }
+	int MarkType () const override { return GROUNDMARK_PATCH; }
+};
 
 #endif // !__BASEOBJ_H

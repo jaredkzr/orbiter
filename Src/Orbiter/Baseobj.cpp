@@ -75,6 +75,8 @@ BaseObject *BaseObject::Create (const Base *_base, istream &is)
 			bo = new Train2 (_base); TRACENEW
 		} else if (!_stricmp (tok, "SOLARPLANT")) {
 			bo = new SolarPlant (_base); TRACENEW
+		} else if (!_stricmp (tok, "ROAD")) { // [basebuilder] M8
+			bo = new Road (_base); TRACENEW
 		} else {
 			LOGOUT ("BaseObject: Parse error");
 			return 0;
@@ -3776,4 +3778,114 @@ Mesh *SolarPlant::ExportShadowMesh (double &shelev)
 	}
 	shelev = yofs;
 	TRACENEW; return new Mesh (vtx, nvtx, idx, nidx);
+}
+
+// ======================================================================================
+// [basebuilder] M8: ground marks (roads, the patches under pieces)
+
+int GroundMark::BodySurface (bool asphalt) const
+{
+	if (_stricmp (base->RefPlanet()->Name(), "Earth")) return GMSURF_REGOLITH;
+	return asphalt ? GMSURF_ASPHALT : GMSURF_CONCRETE;
+}
+
+void GroundMark::GetSpec (int i, GROUNDMARKSPEC *spec) const
+{
+	const GroundArea &a = areas[i];
+	spec->pos = _V(a.x, 0.0, a.z);
+	spec->dir = a.dir;
+	spec->halfLen = a.hl, spec->halfWid = a.hw;
+	spec->type = MarkType ();
+	spec->surface = surface;
+}
+
+void GroundMark::Activate ()
+{
+	if (built) return;
+	built = true;
+	// each area a grid of cells at most CELL a side (laid on the ground at its vertices: the levelled ground is flat)
+	const double CELL = 10.0, U = PAVE_SLAB * PAVE_TEXSLABS;
+	for (const GroundArea &a : areas) {
+		if (a.hl <= 0.0 || a.hw <= 0.0) continue;
+		int nl = std::max (1, (int)ceil (2.0 * a.hl / CELL)), nw = std::max (1, (int)ceil (2.0 * a.hw / CELL));
+		if (vtx.size () + (size_t)(nl + 1) * (nw + 1) > 65535) break;
+		double cx = cos (a.dir), cz = sin (a.dir); // (along; across: -cz, cx)
+		WORD v0 = (WORD)vtx.size ();
+		for (int i = 0; i <= nl; i++)
+			for (int j = 0; j <= nw; j++) {
+				double u = -a.hl + 2.0 * a.hl * i / nl, w = -a.hw + 2.0 * a.hw * j / nw;
+				NTVERTEX v{};
+				v.x = (float)(a.x + cx * u - cz * w);
+				v.z = (float)(a.z + cz * u + cx * w);
+				v.ny = 1.0f;
+				v.tu = (float)(u / U), v.tv = (float)(w / U);
+				vtx.push_back (v);
+			}
+		auto tri = [&](WORD p, WORD q, WORD r) { // (front: as the runways' - n.y of (q-p)x(r-p) as below > 0)
+			const NTVERTEX &A = vtx[p], &B = vtx[q], &C = vtx[r];
+			double ny = (B.z - A.z) * (C.x - A.x) - (B.x - A.x) * (C.z - A.z);
+			if (ny < 0.0) std::swap (q, r);
+			idx.push_back (p), idx.push_back (q), idx.push_back (r);
+		};
+		for (int i = 0; i < nl; i++)
+			for (int j = 0; j < nw; j++) {
+				WORD k = (WORD)(v0 + i * (nw + 1) + j);
+				WORD k1 = (WORD)(k + nw + 1);
+				tri (k, (WORD)(k + 1), k1);
+				tri ((WORD)(k + 1), (WORD)(k1 + 1), k1);
+			}
+	}
+	MapToAltitude (vtx.data (), (int)vtx.size ());
+	MapToCurvature (vtx.data (), (int)vtx.size ());
+	ngrp = idx.empty () ? 0 : 1;
+}
+
+bool GroundMark::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid, bool &undershadow, bool &groundshadow)
+{
+	if (grp != 0 || idx.empty ()) return false;
+	nvtx = (DWORD)vtx.size (), nidx = (DWORD)idx.size ();
+	static const LONGLONG tex[3] = { NameToId ("RunwayConcrete"), NameToId ("RunwayAsphalt"), NameToId ("PadPavers") };
+	texid = tex[std::clamp (surface, 0, 2)];
+	undershadow = true;
+	groundshadow = false;
+	return true;
+}
+
+void GroundMark::ExportGroup (int grp, NTVERTEX *v, WORD *ix, DWORD &idx_ofs)
+{
+	if (grp != 0) return;
+	memcpy (v, vtx.data (), vtx.size () * sizeof (NTVERTEX));
+	WORD o = (WORD)idx_ofs;
+	for (WORD w : idx) *ix++ = w + o;
+}
+
+int Road::Read (istream &is)
+{
+	char cbuf[256], *cp, label[32] = "";
+	double e1[3] = { 0, 0, 0 }, e2[3] = { 0, 0, 0 }, width = 8.0;
+	do {
+		if (!is.getline (cbuf, 256)) return 1; // premature end of file
+		cp = trim_string (cbuf);
+		label[0] = '\0';
+		sscanf (cp, "%31s", label);
+		if (!_stricmp (label, "END1")) sscanf (cp + 4, "%lf%lf%lf", e1, e1 + 1, e1 + 2);
+		else if (!_stricmp (label, "END2")) sscanf (cp + 4, "%lf%lf%lf", e2, e2 + 1, e2 + 2);
+		else if (!_stricmp (label, "WIDTH")) sscanf (cp + 5, "%lf", &width);
+		else if (!_stricmp (label, "SURFACE")) {
+			char m[32] = "";
+			sscanf (cp + 7, "%31s", m);
+			surface = !_stricmp (m, "asphalt") ? GMSURF_ASPHALT : !_stricmp (m, "concrete") ? GMSURF_CONCRETE
+				: !_stricmp (m, "regolith") ? GMSURF_REGOLITH : -1;
+		}
+	} while (_stricmp (label, "END"));
+	if (surface < 0) surface = BodySurface (true);
+	double dx = e2[0] - e1[0], dz = e2[2] - e1[2];
+	areas.push_back ({ 0.5 * (e1[0] + e2[0]), 0.5 * (e1[2] + e2[2]), 0.5 * std::hypot (dx, dz), 0.5 * std::max (width, 0.1), atan2 (dz, dx) });
+	return 0;
+}
+
+PatchSet::PatchSet (const Base *_base, const std::vector<GroundArea> &a): GroundMark (_base)
+{
+	areas = a;
+	surface = BodySurface (false);
 }

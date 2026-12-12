@@ -5853,6 +5853,8 @@ OAPIFUNC int oapiBaseAddMesh (OBJHANDLE hPlanet, const char *base, const char *m
 OAPIFUNC int oapiBaseAddPad (OBJHANDLE hPlanet, const char *base, int size, double x, double z, double rot, char *err, int errlen);
 /// (lights: its lights as the next object; they move and go with it)
 OAPIFUNC int oapiBaseAddRunway (OBJHANDLE hPlanet, const char *base, double x, double z, double heading, double length, double width, bool lights, char *err, int errlen);
+/// [basebuilder] M8: a road (centre x, z, heading [rad] as a runway's, length and width [m]); its index, or -1
+OAPIFUNC int oapiBaseAddRoad (OBJHANDLE hPlanet, const char *base, double x, double z, double heading, double length, double width, char *err, int errlen);
 OAPIFUNC bool oapiBaseMoveObject (OBJHANDLE hPlanet, const char *base, int index, double x, double z, double rot, char *err, int errlen);
 OAPIFUNC bool oapiBaseRemoveObject (OBJHANDLE hPlanet, const char *base, int index, char *err, int errlen);
 /// [basebuilder] M5: a base's whole object list in one edit (BASE-V2.0 object
@@ -6020,6 +6022,34 @@ typedef struct {
 /// Mesh group user flag (mesh files): a collision proxy - with the hidden flag
 /// (0x2): not drawn. A mesh with any: only those collide
 #define MESHGRP_COLLISION 0x200
+/// [basebuilder] Mesh group user flags: a base's roads (ROAD) and the ground
+/// patches under its pieces, described by oapiGetBaseGroundMarks (their look the
+/// client's to draw)
+#define MESHGRP_ROAD   0x800
+#define MESHGRP_PATCH  0x1000
+
+/// Ground mark types and surfaces (GROUNDMARKSPEC)
+#define GROUNDMARK_ROAD  0
+#define GROUNDMARK_PATCH 1
+#define GMSURF_CONCRETE  0
+#define GMSURF_ASPHALT   1
+#define GMSURF_REGOLITH  2   ///< compacted regolith, the local ground's colour
+
+	/**
+	* \brief [basebuilder] A road of a base, or the patch of ground under one of
+	*  its pieces (a base with GroundPatch in its file): a rectangle on the
+	*  levelled ground. Its mesh's texture coordinates run from its centre in
+	*  units of 4 slabs (30.48 m), u along it, v across; groups flagged
+	*  MESHGRP_ROAD or MESHGRP_PATCH.
+	*/
+typedef struct {
+	VECTOR3 pos;    ///< its centre, base frame [m]
+	double dir;     ///< the direction of its length [rad] (base frame: x = cos dir, z = sin dir)
+	double halfLen; ///< half its length [m]
+	double halfWid; ///< half its width [m]
+	int type;       ///< GROUNDMARK_xxx
+	int surface;    ///< GMSURF_xxx
+} GROUNDMARKSPEC;
 
 /// Landing pad shapes (PADSPEC::shape)
 #define PADSHAPE_OCTAGON 0   ///< LPAD1: 80 m across the flats, a raised rim about it
@@ -6120,6 +6150,15 @@ OAPIFUNC DWORD oapiGetBaseTrains (OBJHANDLE hBase, TRAINSPEC *spec, DWORD n);
 	* \return false: no such pad
 	*/
 OAPIFUNC bool oapiGetBasePadSpec (OBJHANDLE hBase, DWORD pad, PADSPEC *spec);
+
+/**
+ * \brief [basebuilder] A base's roads, then the ground patches under its pieces.
+ * \param hBase base handle
+ * \param spec list to fill (may be NULL: the count only)
+ * \param n its size
+ * \return the number of ground marks the base has
+ */
+OAPIFUNC DWORD oapiGetBaseGroundMarks (OBJHANDLE hBase, GROUNDMARKSPEC *spec, DWORD n);
 
 	/**
 	* \brief The runways of a base.

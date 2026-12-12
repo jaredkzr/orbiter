@@ -971,6 +971,8 @@ void Interpreter::LoadAPI ()
 		{"base_add_mesh", oapi_base_add_mesh}, // [basebuilder]
 		{"base_add_pad", oapi_base_add_pad}, // [basebuilder]
 		{"base_add_runway", oapi_base_add_runway}, // [basebuilder]
+		{"base_add_road", oapi_base_add_road}, // [basebuilder] M8
+		{"base_groundmarks", oapi_base_groundmarks}, // [basebuilder] M8
 		{"base_move_object", oapi_base_move_object}, // [basebuilder]
 		{"base_remove_object", oapi_base_remove_object}, // [basebuilder]
 		{"base_objects", oapi_base_objects}, // [basebuilder]
@@ -3486,6 +3488,36 @@ int Interpreter::oapi_base_add_runway (lua_State *L)
 	int i = ::oapiBaseAddRunway (lua_toObject (L, 1), luaL_checkstring (L, 2), luaL_checknumber (L, 3), luaL_checknumber (L, 4), luaL_checknumber (L, 5),
 		luaL_checknumber (L, 6), luaL_checknumber (L, 7), lua_toboolean (L, 8) != 0, err, sizeof (err));
 	return BaseEditIndex (L, i, err);
+}
+/*** @function base_add_road @tparam handle hplanet @tparam string base @tparam number x @tparam number z @tparam number heading [rad] @tparam number length @tparam number width @treturn int index @treturn string */
+int Interpreter::oapi_base_add_road (lua_State *L)
+{
+	char err[256] = "";
+	int i = ::oapiBaseAddRoad (lua_toObject (L, 1), luaL_checkstring (L, 2), luaL_checknumber (L, 3), luaL_checknumber (L, 4), luaL_checknumber (L, 5),
+		luaL_checknumber (L, 6), luaL_checknumber (L, 7), err, sizeof (err));
+	return BaseEditIndex (L, i, err);
+}
+/*** @function base_groundmarks @tparam handle hbase @treturn table its roads, then its pieces' ground patches: {x, z, dir, hl, hw, type (0 road, 1 patch), surface (0 concrete, 1 asphalt, 2 regolith)} */
+int Interpreter::oapi_base_groundmarks (lua_State *L)
+{
+	OBJHANDLE hB = lua_toObject (L, 1);
+	if (!hB) { lua_pushnil (L); return 1; }
+	DWORD n = ::oapiGetBaseGroundMarks (hB, nullptr, 0);
+	std::vector<GROUNDMARKSPEC> s (n);
+	if (n) ::oapiGetBaseGroundMarks (hB, s.data (), n);
+	lua_createtable (L, (int)n, 0);
+	for (DWORD k = 0; k < n; k++) {
+		lua_createtable (L, 0, 7);
+		lua_pushnumber (L, s[k].pos.x); lua_setfield (L, -2, "x");
+		lua_pushnumber (L, s[k].pos.z); lua_setfield (L, -2, "z");
+		lua_pushnumber (L, s[k].dir); lua_setfield (L, -2, "dir");
+		lua_pushnumber (L, s[k].halfLen); lua_setfield (L, -2, "hl");
+		lua_pushnumber (L, s[k].halfWid); lua_setfield (L, -2, "hw");
+		lua_pushinteger (L, s[k].type); lua_setfield (L, -2, "type");
+		lua_pushinteger (L, s[k].surface); lua_setfield (L, -2, "surface");
+		lua_rawseti (L, -2, (int)k + 1);
+	}
+	return 1;
 }
 /*** @function base_move_object @tparam handle hplanet @tparam string base @tparam int index @tparam number x @tparam number z @tparam number rot @treturn bool @treturn string */
 int Interpreter::oapi_base_move_object (lua_State *L)

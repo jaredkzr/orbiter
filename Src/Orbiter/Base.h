@@ -135,6 +135,10 @@ public:
 	static const char *GenericTextureName (LONGLONG id);
 	/// Its landing pad pad (0-based); false: none
 	bool GetPadSpec (DWORD pad, PADSPEC *spec) const;
+	/// [basebuilder] M8: its roads, then its pieces' ground patches (spec may be null); their count
+	DWORD GetGroundMarks (GROUNDMARKSPEC *spec, DWORD n) const;
+	/// [basebuilder] M8: the margin of its pieces' ground patches (GroundPatch; 0: none, or floating) [m]
+	double GroundPatchMargin () const { return patchMargin; }
 	/// how far its landing pad pad's mesh reaches from its centre [m] (0: none)
 	double PadReach (DWORD pad) const;
 	/// [basebuilder] how near its centre a touchdown takes the pad [m]: the
@@ -285,6 +289,7 @@ private:
 	struct Deck { double x, z, r, h; };
 	std::vector<Deck> decks;       // a floating base's decks (base frame)
 	std::vector<Grade> grades;     // graded ground (base frame)
+	double patchMargin = 0.0;      // [basebuilder] M8 (GroundPatch)
 	double bareR = 0.0, bareBlend = 3000.0; // bare earth about the base (BareEarth) [m]
 	std::vector<BareKeep> bareKeep; // areas the bare earth leaves alone (base frame)
 	Vector rpos;                   // base position in local planet frame

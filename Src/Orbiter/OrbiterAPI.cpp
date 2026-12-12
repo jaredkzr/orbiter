@@ -2525,6 +2525,11 @@ DLLEXPORT bool oapiGetBasePadSpec (OBJHANDLE hBase, DWORD pad, PADSPEC *spec)
 	return ((Base*)hBase)->GetPadSpec (pad, spec);
 }
 
+DLLEXPORT DWORD oapiGetBaseGroundMarks (OBJHANDLE hBase, GROUNDMARKSPEC *spec, DWORD n)
+{
+	return ((Base*)hBase)->GetGroundMarks (spec, n);
+}
+
 DLLEXPORT const char *oapiWorldDir () // [basebuilder]
 {
 	return g_pOrbiter->World ().Dir ().c_str ();
@@ -2611,6 +2616,12 @@ DLLEXPORT int oapiBaseAddRunway (OBJHANDLE hPlanet, const char *base, double x, 
 	Planet *pl = EditPlanet (hPlanet);
 	baseedit::Result r = ed.AddObject (pl, base ? base : "", basetext::MakeRunway (x, z, heading * DEG, length, width));
 	if (r.ok && lights) ed.AddObject (pl, base, basetext::MakeRunwayLights (x, z, heading * DEG, length, width));
+	return EditResult (r, err, errlen) ? r.index : -1;
+}
+
+DLLEXPORT int oapiBaseAddRoad (OBJHANDLE hPlanet, const char *base, double x, double z, double heading, double length, double width, char *err, int errlen)
+{
+	baseedit::Result r = g_pOrbiter->BaseEditor ().AddObject (EditPlanet (hPlanet), base ? base : "", basetext::MakeRoad (x, z, heading * DEG, length, width));
 	return EditResult (r, err, errlen) ? r.index : -1;
 }
 
