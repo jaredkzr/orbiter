@@ -96,11 +96,14 @@ private:
 	void Disarm () { arm = Arm::NONE; check = builder::Check (); }
 	void Undo (bool redo);
 
-	enum class Arm { NONE, MESH, PAD, RUNWAY };
+	enum class Arm { NONE, MESH, PAD, RUNWAY, ROAD };
 	Arm arm = Arm::NONE;
 	std::string armMesh;           // (MESH: its file, BaseKit\<mesh>)
 	int armPad = 1;                // (PAD: 0 small, 1 medium, 2 large)
 	double armLength = 2000.0;     // (RUNWAY [m])
+	double roadLength = 100.0, roadWidth = 8.0; // ([basebuilder] M8 ROAD [m])
+	/// [basebuilder] M8: the ground patch outline of a kit piece (objects[idx] of d), on a base with GroundPatch
+	void DrawPatch (const Ctx &c, ImDrawList *dl, const basetext::Doc &d, int idx) const;
 	double armRot = 0.0;           // [deg]
 	builder::Check check;          // the ghost's (or the dragged piece's) verdict
 	int selected = -1;             // (an index into the base's objects)

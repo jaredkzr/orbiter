@@ -457,6 +457,7 @@ bool BuilderView::MakeCtx (Ctx &c) const
 	c.d = basetext::Doc ();
 	c.d.objects = objs;
 	if (c.b->Floating ()) basetext::SetHeader (c.d, "Altitude", std::to_string (c.b->Elevation ())); // (the rules: a floating base's)
+	if (c.b->GroundPatchMargin () > 0.0) basetext::SetHeader (c.d, "GroundPatch", std::to_string (c.b->GroundPatchMargin ())); // ([basebuilder] M8: its patches' outlines)
 	c.v.cpos = g_camera->GPos ();
 	c.v.crot = g_camera->GRot ();
 	c.v.vpos = c.b->GPos ();
@@ -539,6 +540,7 @@ bool BuilderView::Ghost (double x, double z, std::vector<basetext::Object> &out)
 		out.push_back (basetext::MakeRunway (x, z, armRot, armLength, 60.0));
 		out.push_back (basetext::MakeRunwayLights (x, z, armRot, armLength, 60.0));
 		break;
+	case Arm::ROAD: out.push_back (basetext::MakeRoad (x, z, armRot, roadLength, roadWidth)); break;
 	default: return false;
 	}
 	return true;
@@ -560,6 +562,21 @@ void BuilderView::DrawRect (const Ctx &c, ImDrawList *dl, const basekit::Rect &r
 			creator::Line (c.v, dl, hi[i], hi[(i + 1) % 4], col, th * 0.7f);
 			creator::Line (c.v, dl, lo[i], hi[i], col, th * 0.7f);
 		}
+	}
+}
+
+void BuilderView::DrawPatch (const Ctx &c, ImDrawList *dl, const basetext::Doc &d, int idx) const
+{
+	double margin = basetext::GroundPatch (d);
+	if (margin <= 0.0 || idx < 0 || idx >= (int)d.objects.size ()) return;
+	basetext::Doc one;
+	one.head = d.head, one.tail = d.tail;
+	one.objects.push_back (d.objects[idx]);
+	std::vector<basekit::Rect> pa = basekit::PatchAreas (one, g_pOrbiter->Kit (), margin);
+	for (const basekit::Rect &r : pa) {
+		DrawRect (c, dl, r, 0.0, IM_COL32 (190, 190, 190, 170), 1.5f);
+		ImVec2 s;
+		if (creator::gizmo::Project (c.v, Vector (r.x, GroundY (c, r.x, r.z), r.z), s)) uianchor::Set ("builder.patch", s.x, s.y);
 	}
 }
 
@@ -589,6 +606,20 @@ void BuilderView::DrawCatalogue (const Ctx &c)
 				ImGui::SetNextItemWidth (ui::Px (160));
 				if (ImGui::SliderFloat ("Length", &len, 1000.0f, 4000.0f, "%.0f m"))
 					armLength = std::round (len / 100.0f) * 100.0;
+			}
+			// [basebuilder] M8: a road (taxiways, tracks between the pieces)
+			bool onRoad = arm == Arm::ROAD;
+			if (ImGui::Selectable ("Road", onRoad)) {
+				if (onRoad) Disarm ();
+				else arm = Arm::ROAD, selected = -1;
+			}
+			if (ImGui::IsItemVisible ()) uianchor::SetItem ("builder.cat.road");
+			if (onRoad) {
+				float len = (float)roadLength, wid = (float)roadWidth;
+				ImGui::SetNextItemWidth (ui::Px (160));
+				if (ImGui::SliderFloat ("Length##road", &len, 20.0f, 500.0f, "%.0f m")) roadLength = std::round (len / 10.0f) * 10.0;
+				ImGui::SetNextItemWidth (ui::Px (160));
+				if (ImGui::SliderFloat ("Width##road", &wid, 4.0f, 20.0f, "%.0f m")) roadWidth = std::round (wid);
 			}
 		}
 		const basekit::Catalogue &kit = g_pOrbiter->Kit ();
@@ -679,6 +710,7 @@ void BuilderView::DrawScene (Ctx &c)
 			std::vector<basekit::Rect> r2 = basekit::Footprints (d2, g_pOrbiter->Kit (), &ow2);
 			for (size_t i = 0; i < r2.size (); i++)
 				if (ow2[i] == idx) DrawRect (c, dl, r2[i], height (d2.objects[idx]), VerdictCol (check.v), 2.5f);
+			DrawPatch (c, dl, d2, idx);
 			if (gizmo::Project (c.v, Vector (x, GroundY (c, x, z), z), s)) {
 				uianchor::Set ("builder.ghost", s.x, s.y);
 				if (!check.why.empty ()) dl->AddText (ImVec2 (s.x + ui::Px (14), s.y + ui::Px (10)), VerdictCol (check.v), check.why.c_str ());
@@ -702,6 +734,7 @@ void BuilderView::DrawScene (Ctx &c)
 	}
 	for (size_t i = 0; i < rects.size (); i++)
 		if (owner[i] == selected) DrawRect (c, dl, rects[i], height (c.d.objects[owner[i]]), IM_COL32 (255, 255, 255, 230), 2.0f);
+	if (!dragPart) DrawPatch (c, dl, c.d, selected);
 	if (selected < 0) { check = builder::Check (); }
 	double sx = 0, sz = 0, srot = 0;
 	bool placed = selected >= 0 && basetext::Place (c.d.objects[selected], sx, sz, srot);
@@ -731,6 +764,7 @@ void BuilderView::DrawScene (Ctx &c)
 		std::vector<basekit::Rect> r2 = basekit::Footprints (d2, g_pOrbiter->Kit (), &ow2);
 		for (size_t i = 0; i < r2.size (); i++)
 			if (ow2[i] == selected) DrawRect (c, dl, r2[i], height (d2.objects[selected]), VerdictCol (check.v), 2.5f);
+		DrawPatch (c, dl, d2, selected);
 		dragObjs = d2.objects;
 		origin = Vector (nx, GroundY (c, nx, nz), nz);
 		ImGui::SetNextFrameWantCaptureMouse (true);
