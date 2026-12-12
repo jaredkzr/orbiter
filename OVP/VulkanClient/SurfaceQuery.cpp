@@ -341,7 +341,7 @@ namespace {
 	}
 }
 
-bool DustColour (Scene *scene, OBJHANDLE hp, double lng, double lat, float rgb[3], const Point *pt, float *veg)
+bool DustColour (Scene *scene, OBJHANDLE hp, double lng, double lat, float rgb[3], const Point *pt, float *veg, float *ground)
 {
 	char nm[64];
 	oapiGetObjectName (hp, nm, 64);
@@ -350,6 +350,7 @@ bool DustColour (Scene *scene, OBJHANDLE hp, double lng, double lat, float rgb[3
 	if (veg) *veg = 0.0f;
 	auto defOnly = [&](const char *why) {
 		for (int c = 0; c < 3; c++) rgb[c] = def[c];
+		if (ground) for (int c = 0; c < 3; c++) ground[c] = def[c];
 		if (DustLogNow ()) oapiWriteLogV ("VulkanClient: dust %s: default (%.3f %.3f %.3f) %s (%s)", nm, def[0], def[1], def[2],
 			fromTable ? "table" : "grey", why);
 		return false;
@@ -405,6 +406,7 @@ bool DustColour (Scene *scene, OBJHANDLE hp, double lng, double lat, float rgb[3
 	LiftRGB (s, lifted);
 	for (int c = 0; c < 3; c++) rgb[c] = std::clamp (def[c] + (lifted[c] - def[c]) * wS, 0.02f, 0.95f);
 	if (veg) *veg = v;
+	if (ground) for (int c = 0; c < 3; c++) ground[c] = std::clamp (s[c], 0.01f, 0.95f);
 	if (DustLogNow ())
 		oapiWriteLogV ("VulkanClient: dust %s lng %.4f lat %.4f (deg): playa %.2f, tile L%d lin (%.3f %.3f %.3f) veg %.2f water %.2f lifted (%.3f %.3f %.3f) default (%.3f %.3f %.3f) %s share %.2f -> (%.3f %.3f %.3f) site %.2f %.2f %.2f",
 			nm, lng * 180.0 / PI_, lat * 180.0 / PI_, playa, lvl, s[0], s[1], s[2], v, p.water, lifted[0], lifted[1], lifted[2],

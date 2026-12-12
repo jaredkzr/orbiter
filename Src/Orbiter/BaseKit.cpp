@@ -329,6 +329,62 @@ bool Overlap (const Rect &a, const Rect &b)
 	return !Separated (a, b) && !Separated (b, a);
 }
 
+Poly RectPoly (const Rect &r)
+{
+	double cx[4], cz[4];
+	RectCorners (r, cx, cz);
+	return { { cx[0], cz[0] }, { cx[1], cz[1] }, { cx[2], cz[2] }, { cx[3], cz[3] } };
+}
+
+namespace {
+// p clipped to the side of the line a->b where s * cross > 0 (s +1: left)
+Poly ClipHalf (const Poly &p, const Pt &a, const Pt &b, double s)
+{
+	Poly out;
+	auto side = [&](const Pt &q) { return s * ((b.x - a.x) * (q.z - a.z) - (b.z - a.z) * (q.x - a.x)); };
+	for (size_t i = 0; i < p.size (); i++) {
+		const Pt &c = p[i], &d = p[(i + 1) % p.size ()];
+		double sc = side (c), sd = side (d);
+		if (sc >= 0.0) out.push_back (c);
+		if ((sc >= 0.0) != (sd >= 0.0) && sc != sd) {
+			double t = sc / (sc - sd);
+			out.push_back ({ c.x + t * (d.x - c.x), c.z + t * (d.z - c.z) });
+		}
+	}
+	return out;
+}
+double Area2 (const Poly &p)
+{
+	double a = 0.0;
+	for (size_t i = 0; i < p.size (); i++) a += p[i].x * p[(i + 1) % p.size ()].z - p[(i + 1) % p.size ()].x * p[i].z;
+	return a;
+}
+} // namespace
+
+std::vector<Poly> Subtract (const Poly &a, const Poly &b)
+{
+	// (each of b's edges in turn: the part of a outside it is a piece; the rest goes on)
+	const double EPS = 1e-9;
+	if (b.size () < 3 || a.size () < 3) return { a };
+	{	// (apart: a whole, not split along b's edges' lines)
+		double ax0 = 1e300, ax1 = -1e300, az0 = 1e300, az1 = -1e300, bx0 = 1e300, bx1 = -1e300, bz0 = 1e300, bz1 = -1e300;
+		for (const Pt &p : a) ax0 = std::min (ax0, p.x), ax1 = std::max (ax1, p.x), az0 = std::min (az0, p.z), az1 = std::max (az1, p.z);
+		for (const Pt &p : b) bx0 = std::min (bx0, p.x), bx1 = std::max (bx1, p.x), bz0 = std::min (bz0, p.z), bz1 = std::max (bz1, p.z);
+		if (ax1 <= bx0 || bx1 <= ax0 || az1 <= bz0 || bz1 <= az0) return { a };
+	}
+	double orient = Area2 (b) > 0.0 ? 1.0 : -1.0; // (b's inside: left of its edges if counter-clockwise)
+	std::vector<Poly> out;
+	Poly rest = a;
+	for (size_t i = 0; i < b.size () && rest.size () >= 3; i++) {
+		const Pt &p = b[i], &q = b[(i + 1) % b.size ()];
+		Poly outside = ClipHalf (rest, p, q, -orient);
+		if (outside.size () >= 3 && std::fabs (Area2 (outside)) > EPS) out.push_back (outside);
+		rest = ClipHalf (rest, p, q, orient);
+	}
+	if (rest.size () < 3 || std::fabs (Area2 (rest)) <= EPS) return out; // (the rest: inside b)
+	return out;
+}
+
 std::vector<Rect> PatchAreas (const basetext::Doc &d, const Catalogue &c, double margin, std::vector<int> *group)
 {
 	std::vector<Rect> out;

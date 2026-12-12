@@ -41,7 +41,7 @@ public:
 	virtual void RenderShadow (ShadowMap &sm) {}
 	virtual void CollectLights (std::vector<LightSource> &lights) {}
 	/// runways and landing pads with markings of its bases near the camera (frame runways[], pads[])
-	virtual void CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads) {}
+	virtual void CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads, std::vector<MarkGpu> &marks) {}
 	/// engine plumes of this frame (before the prepass)
 	virtual void CollectPlumes (class PlumeRenderer &pr) {}
 	/// crash fireballs of this frame, marched as volumes (before the prepass)
@@ -371,7 +371,7 @@ public:
 	/// its runways and landing pads with markings (from the core:
 	/// oapiGetBaseRunways, oapiGetBasePadSpec), their place in the frame's
 	/// lists kept for Render
-	void CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads);
+	void CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads, std::vector<MarkGpu> &marks);
 
 private:
 	/// lights of the base (base frame): runway edge lights and beacon arrays
@@ -418,6 +418,9 @@ private:
 	int padFirst = 0, padCount = 0;
 	bool padTint = false;           // (the pavers' tint found: the ground's colour, read from its tiles)
 	void ReadPads ();
+	std::vector<MarkGpu> marks;     // [basebuilder] M8: its roads and pieces' ground patches
+	int markFirst = 0, markCount = 0;
+	void ReadMarks ();
 };
 
 namespace vksurf { class TileProbe; }
@@ -447,7 +450,7 @@ public:
 	bool WarmUp (bool report = false);
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) override;
 	void CollectLights (std::vector<LightSource> &lights) override;
-	void CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads) override;
+	void CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads, std::vector<MarkGpu> &marks) override;
 	Atmosphere *GetAtmosphere () override { return atmosphere.get(); }
 	/// sunlight scattered by its rings onto a point (global frame): the
 	/// irradiance (units of the sun's at normal incidence, rgb) and where it

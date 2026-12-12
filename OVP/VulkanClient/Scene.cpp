@@ -108,7 +108,9 @@ namespace {
 		} lights[MAX_LIGHTS];
 		RunwayGpu runways[MAX_RUNWAYS]; // (bases near the camera: VObject::CollectGroundMarks)
 		PadGpu pads[MAX_PADS];
+		MarkGpu marks[MAX_MARKS]; // [basebuilder] M8
 	};
+	static_assert (sizeof (FrameUniforms) <= 65536, "the frame's uniforms within the smallest maxUniformBufferRange");
 
 	// shadows are cast within this range of the camera target, in units of
 	// the camera distance (plus the target's size)
@@ -2809,9 +2811,11 @@ void Scene::FillFrameUniforms (void *pfu)
 	// and landing pads
 	std::vector<RunwayGpu> rws;
 	std::vector<PadGpu> pads;
-	for (auto &it : Visuals ()) it.second->CollectGroundMarks (rws, pads);
+	std::vector<MarkGpu> marks;
+	for (auto &it : Visuals ()) it.second->CollectGroundMarks (rws, pads, marks);
 	memcpy (fu.runways, rws.data(), std::min (rws.size(), (size_t)MAX_RUNWAYS) * sizeof(RunwayGpu));
 	memcpy (fu.pads, pads.data(), std::min (pads.size(), (size_t)MAX_PADS) * sizeof(PadGpu));
+	memcpy (fu.marks, marks.data(), std::min (marks.size(), (size_t)MAX_MARKS) * sizeof(MarkGpu));
 }
 
 
@@ -3452,11 +3456,14 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			pc.maps[1] = transparent || decal ? 1.0f : 0.0f; // not in the prepass: no ambient occlusion
 			pc.maps[2] = grp.alphaTest;
 			// (a base's ground: its detail; -1 - (first + 128 count + 16384 kind) its
-			// runways' (kind 0) or pads' (1) markings: mesh.frag)
+			// runways' (kind 0) or pads' (1) markings, its roads' (2) or patches' (3)
+			// looks: mesh.frag)
 			if (!groundOn) pc.maps[3] = 0.0f;
 			else {
-				const int *r = (grp.usrFlag & VkMesh::GRP_RUNWAY) ? groundRw : (grp.usrFlag & VkMesh::GRP_PAD) ? groundPad : nullptr;
-				int kind = (grp.usrFlag & VkMesh::GRP_RUNWAY) ? 0 : 1;
+				const DWORD f = grp.usrFlag;
+				const int *r = (f & VkMesh::GRP_RUNWAY) ? groundRw : (f & VkMesh::GRP_PAD) ? groundPad
+					: (f & (VkMesh::GRP_ROAD | VkMesh::GRP_PATCH)) ? groundMark : nullptr;
+				int kind = (f & VkMesh::GRP_RUNWAY) ? 0 : (f & VkMesh::GRP_PAD) ? 1 : (f & VkMesh::GRP_ROAD) ? 2 : 3;
 				pc.maps[3] = r && r[1] > 0 ? -(1.0f + (float)(r[0] + 128 * r[1] + 16384 * kind)) : -1.0f;
 			}
 			if (transparent && !ovr)

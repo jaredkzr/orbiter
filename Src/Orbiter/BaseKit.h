@@ -81,6 +81,15 @@ std::vector<Rect> Footprints (const basetext::Doc &d, const Catalogue &c, std::v
 double Distance (const std::vector<Rect> &r, double x, double z);
 /// two footprints overlap (separating axes; touching edges do not)
 bool Overlap (const Rect &a, const Rect &b);
+
+/// [basebuilder] M8: convex polygons in the base frame (x, z), cut about what lies
+/// on the ground (a road's mesh about the pads it crosses)
+struct Pt { double x, z; };
+typedef std::vector<Pt> Poly;
+/// a footprint's corners (turned as Footprints turns a piece)
+Poly RectPoly (const Rect &r);
+/// a convex polygon less another: the convex pieces left (none: covered; a itself: apart)
+std::vector<Poly> Subtract (const Poly &a, const Poly &b);
 /// [basebuilder] M8: the ground patches' areas (basetext::GroundPatch): each
 /// kit piece's box (MESH BaseKit\<piece> with a box; not an aerostat) grown
 /// by margin about it; group: per area its cluster (overlapping areas share

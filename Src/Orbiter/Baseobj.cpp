@@ -14,6 +14,7 @@
 #include "Log.h"
 #include "Shadow.h"
 #include "Util.h"
+#include "BaseKit.h"
 
 using namespace std;
 
@@ -3803,36 +3804,52 @@ void GroundMark::Activate ()
 {
 	if (built) return;
 	built = true;
-	// each area a grid of cells at most CELL a side (laid on the ground at its vertices: the levelled ground is flat)
+	// each area cells at most CELL a side (laid on the ground at their vertices: the levelled
+	// ground is flat), less what lies on it (each piece a fan)
 	const double CELL = 10.0, U = PAVE_SLAB * PAVE_TEXSLABS;
+	std::vector<basekit::Poly> cut;
+	for (const auto &h : holes) {
+		basekit::Poly p;
+		for (const auto &q : h) p.push_back ({ q.first, q.second });
+		cut.push_back (p);
+	}
 	for (const GroundArea &a : areas) {
 		if (a.hl <= 0.0 || a.hw <= 0.0) continue;
 		int nl = std::max (1, (int)ceil (2.0 * a.hl / CELL)), nw = std::max (1, (int)ceil (2.0 * a.hw / CELL));
-		if (vtx.size () + (size_t)(nl + 1) * (nw + 1) > 65535) break;
 		double cx = cos (a.dir), cz = sin (a.dir); // (along; across: -cz, cx)
-		WORD v0 = (WORD)vtx.size ();
-		for (int i = 0; i <= nl; i++)
-			for (int j = 0; j <= nw; j++) {
-				double u = -a.hl + 2.0 * a.hl * i / nl, w = -a.hw + 2.0 * a.hw * j / nw;
-				NTVERTEX v{};
-				v.x = (float)(a.x + cx * u - cz * w);
-				v.z = (float)(a.z + cz * u + cx * w);
-				v.ny = 1.0f;
-				v.tu = (float)(u / U), v.tv = (float)(w / U);
-				vtx.push_back (v);
-			}
-		auto tri = [&](WORD p, WORD q, WORD r) { // (front: as the runways' - n.y of (q-p)x(r-p) as below > 0)
-			const NTVERTEX &A = vtx[p], &B = vtx[q], &C = vtx[r];
-			double ny = (B.z - A.z) * (C.x - A.x) - (B.x - A.x) * (C.z - A.z);
-			if (ny < 0.0) std::swap (q, r);
-			idx.push_back (p), idx.push_back (q), idx.push_back (r);
-		};
 		for (int i = 0; i < nl; i++)
 			for (int j = 0; j < nw; j++) {
-				WORD k = (WORD)(v0 + i * (nw + 1) + j);
-				WORD k1 = (WORD)(k + nw + 1);
-				tri (k, (WORD)(k + 1), k1);
-				tri ((WORD)(k + 1), (WORD)(k1 + 1), k1);
+				double u0 = -a.hl + 2.0 * a.hl * i / nl, u1 = -a.hl + 2.0 * a.hl * (i + 1) / nl;
+				double w0 = -a.hw + 2.0 * a.hw * j / nw, w1 = -a.hw + 2.0 * a.hw * (j + 1) / nw;
+				basekit::Rect r{ a.x + cx * 0.5 * (u0 + u1) - cz * 0.5 * (w0 + w1), a.z + cz * 0.5 * (u0 + u1) + cx * 0.5 * (w0 + w1),
+					0.5 * (u1 - u0), 0.5 * (w1 - w0), a.dir * DEG };
+				std::vector<basekit::Poly> pieces { basekit::RectPoly (r) };
+				for (const basekit::Poly &h : cut) {
+					std::vector<basekit::Poly> nxt;
+					for (const basekit::Poly &p : pieces) {
+						std::vector<basekit::Poly> s = basekit::Subtract (p, h);
+						nxt.insert (nxt.end (), s.begin (), s.end ());
+					}
+					pieces.swap (nxt);
+				}
+				for (const basekit::Poly &p : pieces) {
+					if (p.size () < 3 || vtx.size () + p.size () > 65535) continue;
+					WORD v0 = (WORD)vtx.size ();
+					for (const basekit::Pt &q : p) {
+						double dx = q.x - a.x, dz = q.z - a.z;
+						NTVERTEX v{};
+						v.x = (float)q.x, v.z = (float)q.z, v.ny = 1.0f;
+						v.tu = (float)((cx * dx + cz * dz) / U), v.tv = (float)((-cz * dx + cx * dz) / U);
+						vtx.push_back (v);
+					}
+					for (size_t k = 1; k + 1 < p.size (); k++) {
+						WORD q = (WORD)(v0 + k), r2 = (WORD)(v0 + k + 1);
+						const NTVERTEX &A = vtx[v0], &B = vtx[q], &C = vtx[r2];
+						double ny = (B.z - A.z) * (C.x - A.x) - (B.x - A.x) * (C.z - A.z); // (front: as the runways' - this > 0)
+						if (ny < 0.0) std::swap (q, r2);
+						idx.push_back (v0), idx.push_back (q), idx.push_back (r2);
+					}
+				}
 			}
 	}
 	MapToAltitude (vtx.data (), (int)vtx.size ());

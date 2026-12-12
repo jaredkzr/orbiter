@@ -4024,6 +4024,7 @@ VBase::VBase (OBJHANDLE h, Scene *s) : hBase(h), revision (oapiGetBaseRevision (
 		if (as[i]) structures.push_back (std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), as[i]));
 	ReadLights ();
 	ReadPads ();
+	ReadMarks ();
 	ReadBuildings ();
 	ReadTrains ();
 	// runways with markings
@@ -4111,25 +4112,47 @@ void VBase::ReadPads ()
 	}
 }
 
-void VBase::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pd)
+void VBase::ReadMarks ()
+{
+	DWORD n = oapiGetBaseGroundMarks (hBase, nullptr, 0);
+	std::vector<GROUNDMARKSPEC> s (n);
+	if (n) oapiGetBaseGroundMarks (hBase, s.data (), n);
+	for (DWORD i = 0; i < n; i++) {
+		MarkGpu g{};
+		float *v = g.v;
+		v[0] = (float)s[i].pos.x, v[1] = (float)s[i].pos.z, v[2] = (float)cos (s[i].dir), v[3] = (float)sin (s[i].dir);
+		v[4] = (float)s[i].halfLen, v[5] = (float)s[i].halfWid, v[6] = (float)s[i].type, v[7] = (float)s[i].surface;
+		v[8] = v[9] = v[10] = 1.0f;
+		v[11] = (float)(i * 11 + 7);
+		marks.push_back (g);
+	}
+}
+
+void VBase::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pd, std::vector<MarkGpu> &mk)
 {
 	rwFirst = (int)rws.size ();
 	rwCount = std::max (0, std::min ((int)runways.size (), MAX_RUNWAYS - rwFirst));
 	rws.insert (rws.end (), runways.begin (), runways.begin () + rwCount);
 	// the pavers' tint: the ground's colour about the base (its tiles read in the background: until then grey)
-	if (!padTint && !pads.empty ()) {
+	// (and its regolith roads' and patches')
+	if (!padTint && (!pads.empty () || !marks.empty ())) {
 		double lng, lat;
 		oapiGetBaseEquPos (hBase, &lng, &lat);
-		float rgb[3];
-		if (vksurf::DustColour (scene, oapiGetBasePlanet (hBase), lng, lat, rgb)) {
+		float rgb[3], gnd[3];
+		if (vksurf::DustColour (scene, oapiGetBasePlanet (hBase), lng, lat, rgb, nullptr, nullptr, gnd)) {
 			padTint = true;
 			for (PadGpu &g : pads)
 				for (int k = 0; k < 3; k++) g.v[8 + k] = std::clamp (rgb[k] / PAVER_MEAN, 0.05f, 2.5f);
+			for (MarkGpu &g : marks) // (regolith: the ground's own colour, not the dust's; mark.glsl)
+				for (int k = 0; k < 3; k++) g.v[8 + k] = std::clamp (gnd[k] / PAVER_MEAN, 0.02f, 2.5f);
 		}
 	}
 	padFirst = (int)pd.size ();
 	padCount = std::max (0, std::min ((int)pads.size (), MAX_PADS - padFirst));
 	pd.insert (pd.end (), pads.begin (), pads.begin () + padCount);
+	markFirst = (int)mk.size ();
+	markCount = std::max (0, std::min ((int)marks.size (), MAX_MARKS - markFirst));
+	mk.insert (mk.end (), marks.begin (), marks.begin () + markCount);
 }
 
 VBase::~VBase ()
@@ -4538,7 +4561,7 @@ void VBase::Render (RenderPass pass)
 	scene->Sunlight (gpos);
 	Mat4 pulled = Mat4::Scale (1.0 - GROUND_DEPTH_PULL, 1.0 - GROUND_DEPTH_PULL, 1.0 - GROUND_DEPTH_PULL) * mv;
 	scene->SetObjectNight (NightFactor ()); // (night maps: windows lit as it gets dark)
-	scene->SetBaseGround (true, rwFirst, rwCount, padFirst, padCount); // (runways, pads: the pavement's grain below their texels; their markings)
+	scene->SetBaseGround (true, rwFirst, rwCount, padFirst, padCount, markFirst, markCount); // (runways, pads, roads, patches: the pavement's grain below their texels; their markings)
 	for (auto &m : ground) scene->DrawMesh (m.get(), pulled, pass);
 	scene->SetBaseGround (false);
 	for (auto &m : structures) scene->DrawMesh (m.get(), mv, pass);
@@ -4781,9 +4804,9 @@ void VPlanet::CollectLights (std::vector<LightSource> &lights)
 	for (auto &b : bases) b->CollectLights (lights);
 }
 
-void VPlanet::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads)
+void VPlanet::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads, std::vector<MarkGpu> &marks)
 {
-	for (auto &b : bases) b->CollectGroundMarks (rws, pads);
+	for (auto &b : bases) b->CollectGroundMarks (rws, pads, marks);
 }
 
 void VPlanet::PrepareFrame ()

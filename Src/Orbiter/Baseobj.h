@@ -754,6 +754,8 @@ public:
 	int Surface () const { return surface; } ///< GMSURF_xxx
 	const std::vector<GroundArea> &Areas () const { return areas; }
 	void GetSpec (int area, GROUNDMARKSPEC *spec) const;
+	/// what lies on it (pads, runways; a patch: roads), base frame x-z: its mesh cut about them
+	void SetHoles (const std::vector<std::vector<std::pair<double, double>>> &h) { holes = h; }
 protected:
 	/// the body's surface (GMSURF_CONCRETE or GMSURF_ASPHALT on Earth: paved; else regolith)
 	int BodySurface (bool asphalt) const;
@@ -762,6 +764,7 @@ protected:
 private:
 	std::vector<NTVERTEX> vtx;
 	std::vector<WORD> idx;
+	std::vector<std::vector<std::pair<double, double>>> holes;
 	bool built = false;
 };
 

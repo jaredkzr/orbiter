@@ -291,3 +291,29 @@ TEST_CASE ("Ground patch areas", "[PatchAreas]")
 	fl.objects.push_back (basetext::MakeMesh ("BaseKit\\hangar", 20, 0, 0));
 	CHECK (basekit::PatchAreas (fl, c, 5.0).empty ());
 }
+
+TEST_CASE ("Ground cut around what lies on it", "[Subtract]")
+{
+	auto area = [](const basekit::Poly &p) {
+		double a = 0.0;
+		for (size_t i = 0; i < p.size (); i++) a += p[i].x * p[(i + 1) % p.size ()].z - p[(i + 1) % p.size ()].x * p[i].z;
+		return std::fabs (0.5 * a);
+	};
+	auto total = [&](const std::vector<basekit::Poly> &v) { double s = 0.0; for (const auto &p : v) s += area (p); return s; };
+	basekit::Poly a = basekit::RectPoly ({ 0, 0, 10, 5, 0 });   // (20 x 10)
+	CHECK (area (a) == Approx (200));
+	std::vector<basekit::Poly> r = basekit::Subtract (a, basekit::RectPoly ({ 0, 0, 2, 2, 45 }));
+	CHECK (total (r) == Approx (200 - 16));
+	for (const auto &p : r) CHECK (p.size () >= 3);
+	r = basekit::Subtract (a, basekit::RectPoly ({ 100, 0, 2, 2, 0 })); // (apart: a kept)
+	REQUIRE (r.size () == 1);
+	CHECK (area (r[0]) == Approx (200));
+	CHECK (basekit::Subtract (a, basekit::RectPoly ({ 0, 0, 50, 50, 10 })).empty ()); // (covered)
+	r = basekit::Subtract (a, basekit::RectPoly ({ 10, 0, 4, 20, 0 })); // (its end cut off: x 6..10)
+	CHECK (total (r) == Approx (200 - 40));
+	// (as a rect turns a piece: rotDeg from x towards z)
+	basekit::Poly t = basekit::RectPoly ({ 0, 0, 10, 1, 90 });
+	double zmax = -1e9;
+	for (const basekit::Pt &p : t) zmax = std::max (zmax, p.z);
+	CHECK (zmax == Approx (10));
+}

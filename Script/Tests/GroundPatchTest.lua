@@ -3,7 +3,8 @@
 -- ground under it and 5 m about it is levelled, and the base describes its patch;
 -- moved, the patch and the levelling go with it. Two roads, along and across the
 -- slope: each level across its width, following the ground along it; a ship rests
--- on one. A stock base (Brighton Beach) edited: no patches, nothing levelled. A
+-- on one. A pad on a road, a hangar's patch reaching onto it: one level with the
+-- patch, the road ramped to it (no step). A stock base (Brighton Beach) edited: no patches, nothing levelled. A
 -- floating base: no patches.
 local B = dofile("Script/Tests/BaseEditCommon.lua")
 local T = B.new("GroundPatchTest")
@@ -87,6 +88,21 @@ T.run(function()
 	local a1 = above()
 	T.check("ship_on_road", v:get_flightstatus() % 2 == 1 and math.abs(a1 - a0) < 0.05 and a1 > 0 and a1 < 4,
 		string.format("landed %s, %.3f m then %.3f m over the road", tostring(v:get_flightstatus() % 2 == 1), a0, a1))
+
+	-- a small pad on road A and a hangar beside it, its patch reaching 3 m onto the pad:
+	-- pad and patch one level; along the road the ground ramps to the pad, no step
+	oapi.base_add_pad(hM, "Patch Base", "small", -150, -60, 0)
+	oapi.base_add_mesh(hM, "Patch Base", "BaseKit\\hangar", -100, -60 + 5.85, 0)
+	B.settle()
+	proc.wait_frames(5)
+	local dpp = math.abs(at(-150, -60) - at(-100, -60))
+	T.check("pad_meets_patch", dpp < 0.05, string.format("pad %.3f m off the hangar's patch", dpp))
+	local jump, zj = 0, 0
+	for z = -60, 60 do
+		local d = math.abs(at(-150, z + 1) - at(-150, z))
+		if d > jump then jump, zj = d, z end
+	end
+	T.check("road_meets_pad", jump < 0.03, string.format("%.3f m in 1 m along road A at z %d at worst", jump, zj))
 
 	-- a stock base: no patches; a piece added levels nothing
 	local hBB = oapi.get_basebyname(hM, "Brighton Beach")

@@ -82,6 +82,13 @@ constexpr int MAX_RUNWAYS = 32; // must match frame.glsl
 ///   [2] the pavers' tint (rgb: the local ground's colour over theirs), a seed
 struct PadGpu { float v[12]; };
 constexpr int MAX_PADS = 64; // must match frame.glsl
+/// [basebuilder] M8: a base's road or the ground patch under one of its pieces, as
+/// the shaders take it (frame.glsl marks[], 3 vec4; mark.glsl): base frame [m]
+///   [0] its centre (x, z), cos, sin of its direction (its length along it)
+///   [1] half its length, half its width, type (GROUNDMARK_xxx), surface (GMSURF_xxx)
+///   [2] the ground's tint (rgb: the local ground's colour over the pavers'), a seed
+struct MarkGpu { float v[12]; };
+constexpr int MAX_MARKS = 64; // must match frame.glsl
 
 /// Replacement texture for a mesh group, rendered unlit (e.g. VC MFD displays)
 struct GroupTexOverride {
@@ -242,8 +249,9 @@ public:
 	/// the fine detail of mesh.frag GroundDetail; its runway groups'
 	/// markings, from frame runways[first, first + count); its pad groups'
 	/// from pads[]: CollectGroundMarks)
-	void SetBaseGround (bool on, int rwFirst = 0, int rwCount = 0, int padFirst = 0, int padCount = 0)
-	{ groundOn = on, groundRw[0] = rwFirst, groundRw[1] = rwCount, groundPad[0] = padFirst, groundPad[1] = padCount; }
+	/// ([basebuilder] M8: its road and patch groups' looks from marks[first, first + count))
+	void SetBaseGround (bool on, int rwFirst = 0, int rwCount = 0, int padFirst = 0, int padCount = 0, int markFirst = 0, int markCount = 0)
+	{ groundOn = on, groundRw[0] = rwFirst, groundRw[1] = rwCount, groundPad[0] = padFirst, groundPad[1] = padCount, groundMark[0] = markFirst, groundMark[1] = markCount; }
 	float ObjectLight () const { return objLight; }
 	/// emission added to transparent (glass) groups of subsequent DrawMesh calls
 	void SetObjectGlassGlow (const float g[3]) { for (int i = 0; i < 3; i++) objGlassGlow[i] = g[i]; }
@@ -651,7 +659,7 @@ private:
 	OBJHANDLE hSun = nullptr;
 	float objLight = 1.0f;
 	float objNight = 1.0f; // (SetObjectNight)
-	bool groundOn = false; int groundRw[2] = { 0, 0 }, groundPad[2] = { 0, 0 }; // (SetBaseGround)
+	bool groundOn = false; int groundRw[2] = { 0, 0 }, groundPad[2] = { 0, 0 }, groundMark[2] = { 0, 0 }; // (SetBaseGround)
 	float objGlassGlow[3] = { 0, 0, 0 };
 	float objHeat[4] = { 0, 0, 0, 0 };
 	uint32_t objOwner = 0;  // VObject::Id of the object being drawn into the prepass

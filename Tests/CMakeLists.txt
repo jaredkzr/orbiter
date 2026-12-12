@@ -1437,6 +1437,19 @@ if (ORBITER_TEST_EXE)
 			set_tests_properties(Vulkan.FloatingDeckView PROPERTIES TIMEOUT 330
 				PASS_REGULAR_EXPRESSION "FloatingDeckView: passed"
 				FAIL_REGULAR_EXPRESSION "FloatingDeckView: failed")
+			# [basebuilder] M8: ground patches and roads drawn (a pad left intact under them; Earth's roads marked)
+			add_test(
+				NAME "Vulkan.GroundMarkView"
+				COMMAND ${CMAKE_COMMAND}
+					"-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+					"-DSCN=${CMAKE_SOURCE_DIR}/Scenarios/Tests/Vulkan/GroundMarkView.scn"
+					"-DPY=${Python3_EXECUTABLE}" "-DCHECK=${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/GroundMarkView.py"
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/GroundMarkView.cmake
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.GroundMarkView PROPERTIES TIMEOUT 430
+				PASS_REGULAR_EXPRESSION "GroundMarkView: passed"
+				FAIL_REGULAR_EXPRESSION "GroundMarkView: failed")
 		endif()
 		# [basebuilder] ground cleared by a base's pieces: only the client's cells near the change refreshed
 		add_test(

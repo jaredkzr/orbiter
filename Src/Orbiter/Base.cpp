@@ -202,7 +202,7 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 				g.x = a.x, g.z = a.z;
 				g.len = 2.0 * a.hl, g.wid = 2.0 * a.hw + 2.0 * ROAD_SHOULDER;
 				g.bearing = atan2 (sin (a.dir), -cos (a.dir)) * DEG; // (base frame: north -x, east z)
-				g.plane = true, g.group = 0, g.level = true;
+				g.plane = true, g.group = 0, g.level = true, g.layer = 1;
 				g.paved = rd->Surface () != GMSURF_REGOLITH;
 				if (!floating) grades.push_back (g);
 			} else if (bo->GetSpecs() & OBJSPEC_RWY) {
@@ -262,7 +262,7 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 			g.x = r.x, g.z = r.z;
 			g.len = 2.0 * r.hx, g.wid = 2.0 * r.hz;
 			g.bearing = 180.0 - r.rotDeg; // (its x axis: base frame x south, z east)
-			g.plane = false, g.group = PATCH_GROUP0 + grp[i];
+			g.plane = false, g.group = PATCH_GROUP0 + grp[i], g.layer = 2;
 			g.paved = earth;
 			grades.push_back (g);
 			areas.push_back ({ r.x, r.z, r.hx, r.hz, r.rotDeg * RAD });
@@ -272,6 +272,47 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 			if (nobj) memcpy (tmp, obj, nobj*sizeof(BaseObject*)), delete []obj;
 			obj = tmp;
 			obj[nobj++] = new PatchSet (this, areas); TRACENEW
+		}
+	}
+	{	// [basebuilder] M8: ground marks cut about what lies on them: pads, runways (a patch: roads too)
+		typedef std::vector<std::pair<double, double>> Outline;
+		auto outline = [](const basekit::Rect &r) {
+			Outline o;
+			for (const basekit::Pt &p : basekit::RectPoly (r)) o.push_back ({ p.x, p.z });
+			return o;
+		};
+		std::vector<Outline> under, roads;
+		bool any = false;
+		for (DWORD i = 0; i < nobj; i++) {
+			if (dynamic_cast<GroundMark*> (obj[i])) any = true;
+			if (Road *rd = dynamic_cast<Road*> (obj[i])) {
+				const GroundArea &a = rd->Areas ()[0];
+				roads.push_back (outline ({ a.x, a.z, a.hl, a.hw, a.dir * DEG }));
+			} else if (obj[i]->GetSpecs () & OBJSPEC_LPAD) {
+				PADSPEC ps;
+				((Lpad*)obj[i])->GetSpec (&ps);
+				double sc = fabs (ps.scale), c = cos (ps.rot), s = sin (ps.rot);
+				Outline o;
+				if (ps.shape == PADSHAPE_OCTAGON) // (its rim's reach: 45.3 m across the flats from the centre, pad.glsl)
+					for (int k = 0; k < 8; k++) {
+						double a = PI * (0.125 + 0.25 * k), r = 45.3 * sc / cos (PI * 0.125), lx = r * cos (a), lz = r * sin (a);
+						o.push_back ({ ps.pos.x + c * lx - s * lz, ps.pos.z + s * lx + c * lz });
+					}
+				else o = outline ({ ps.pos.x, ps.pos.z, 40.0 * sc, 40.0 * sc, ps.rot * DEG });
+				under.push_back (o);
+			} else if (obj[i]->GetSpecs () & OBJSPEC_RWY) {
+				RUNWAYSPEC rs;
+				((Runway*)obj[i])->GetSpec (&rs);
+				double dx = rs.end2.x - rs.end1.x, dz = rs.end2.z - rs.end1.z;
+				under.push_back (outline ({ 0.5 * (rs.end1.x + rs.end2.x), 0.5 * (rs.end1.z + rs.end2.z), 0.5 * std::hypot (dx, dz) + 0.5,
+					0.5 * rs.width + 0.5, atan2 (dz, dx) * DEG }));
+			}
+		}
+		if (any) {
+			std::vector<Outline> both (under);
+			both.insert (both.end (), roads.begin (), roads.end ());
+			for (DWORD i = 0; i < nobj; i++)
+				if (GroundMark *gm = dynamic_cast<GroundMark*> (obj[i])) gm->SetHoles (gm->MarkType () == GROUNDMARK_PATCH ? both : under);
 		}
 	}
 
