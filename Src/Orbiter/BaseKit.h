@@ -74,7 +74,8 @@ struct Rect { double x, z, hx, hz, rotDeg; };
 /// a pad (LPADn): its square, half side 40 x SCALE; a RUNWAY: END1-END2 by
 /// WIDTH (its RUNWAYLIGHTS: nothing of their own); any other placed
 /// object: a square of half side its largest SCALE x or z, else MESH_REACH
-std::vector<Rect> Footprints (const basetext::Doc &d, const Catalogue &c);
+std::vector<Rect> Footprints (const basetext::Doc &d, const Catalogue &c, std::vector<int> *owner = nullptr);
+/// (owner: each rectangle's object index in d.objects)
 /// distance [m] from a point of the base frame to the nearest rectangle (0
 /// inside; very large for none)
 double Distance (const std::vector<Rect> &r, double x, double z);

@@ -1,0 +1,148 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+// [basebuilder] M5: the builder mode's pure parts (Builder.h).
+
+#include "Builder.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace builder {
+
+namespace {
+const double PI = 3.14159265358979323846;
+
+// a footprint's corners in the base frame (x, z)
+void Corners (const basekit::Rect &r, double cx[4], double cz[4])
+{
+	double a = r.rotDeg * PI / 180.0, c = std::cos (a), s = std::sin (a);
+	const double sx[4] = { -1, 1, 1, -1 }, sz[4] = { -1, -1, 1, 1 };
+	for (int i = 0; i < 4; i++) {
+		double lx = sx[i] * r.hx, lz = sz[i] * r.hz;
+		cx[i] = r.x + c * lx - s * lz; // (as basekit::Footprints turns a piece)
+		cz[i] = r.z + s * lx + c * lz;
+	}
+}
+
+// the corners of b project apart from a along a's axes, or a's apart from b's
+bool Separated (const basekit::Rect &a, const basekit::Rect &b)
+{
+	double bx[4], bz[4];
+	Corners (b, bx, bz);
+	double ang = a.rotDeg * PI / 180.0, c = std::cos (ang), s = std::sin (ang);
+	const double ax[2][2] = { { c, s }, { -s, c } }; // (a's own x and z axes)
+	const double half[2] = { a.hx, a.hz };
+	for (int k = 0; k < 2; k++) {
+		double lo = 1e30, hi = -1e30;
+		for (int i = 0; i < 4; i++) {
+			double p = (bx[i] - a.x) * ax[k][0] + (bz[i] - a.z) * ax[k][1];
+			lo = std::min (lo, p), hi = std::max (hi, p);
+		}
+		const double EPS = 1e-6;
+		if (lo >= half[k] - EPS || hi <= -half[k] + EPS) return true;
+	}
+	return false;
+}
+
+std::string Label (const basetext::Object &o)
+{
+	for (const std::string &l : o.lines) {
+		size_t p = l.find_first_not_of (" \t");
+		if (p == std::string::npos || l.compare (p, 4, "FILE") != 0) continue;
+		std::string f = l.substr (p + 4);
+		f.erase (0, f.find_first_not_of (" \t"));
+		f.erase (f.find_last_not_of (" \t\r") + 1);
+		size_t sl = f.find_last_of ("\\/");
+		return sl == std::string::npos ? f : f.substr (sl + 1);
+	}
+	return o.keyword;
+}
+} // namespace
+
+bool Overlap (const basekit::Rect &a, const basekit::Rect &b)
+{
+	return !Separated (a, b) && !Separated (b, a);
+}
+
+Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships)
+{
+	Check k;
+	std::vector<int> owner;
+	std::vector<basekit::Rect> r = basekit::Footprints (d, c, &owner);
+	std::vector<basekit::Rect> mine;
+	for (size_t i = 0; i < r.size (); i++) if (owner[i] == index) mine.push_back (r[i]);
+	if (mine.empty ()) return k; // (nothing on the ground of its own: a runway's lights)
+	for (const basekit::Rect &m : mine) {
+		for (size_t i = 0; i < r.size (); i++)
+			if (owner[i] != index && Overlap (m, r[i])) {
+				k.v = BAD, k.why = "overlaps " + Label (d.objects[owner[i]]);
+				return k;
+			}
+		for (const Ship &s : ships) {
+			basekit::Rect grown = s.rect;
+			grown.hx += SHIP_MARGIN, grown.hz += SHIP_MARGIN;
+			if (Overlap (m, grown)) { k.v = BAD, k.why = "a ship is there: " + s.name; return k; }
+		}
+		if (g.Water (m.x, m.z)) { k.v = BAD, k.why = "open sea"; return k; }
+	}
+	double slope = 0.0;
+	for (const basekit::Rect &m : mine) slope = std::max (slope, g.SlopeDeg (m));
+	if (slope > SLOPE_WARN) {
+		char buf[64];
+		snprintf (buf, sizeof (buf), "steep ground (%.0f deg)", slope);
+		k.v = WARN, k.why = buf;
+	}
+	return k;
+}
+
+void Stack::Push (const std::string &objectsText)
+{
+	if (!states.empty () && states.back () == objectsText) return;
+	states.push_back (objectsText);
+	if ((int)states.size () > UNDO_MAX) states.erase (states.begin ());
+	redo.clear ();
+}
+
+std::string Stack::Undo (const std::string &current)
+{
+	if (states.empty () || states.back () != current) Push (current); // (changed outside the builder: kept)
+	if (states.size () < 2) return current;
+	redo.push_back (states.back ());
+	states.pop_back ();
+	return states.back ();
+}
+
+std::string Stack::Redo (const std::string &current)
+{
+	if (redo.empty ()) return current;
+	states.push_back (redo.back ());
+	redo.pop_back ();
+	return states.back ();
+}
+
+bool PickGround (const Vector &eye, const Vector &dir, const std::function<double (const Vector &p)> &height, double maxDist, Vector &hit)
+{
+	double t0 = 0.0, h0 = height (eye);
+	if (h0 <= 0.0) { hit = eye; return true; }
+	double t = 0.0;
+	while (t < maxDist) {
+		double step = std::max (0.25, std::min (0.5 * h0, 0.01 * t + 0.5)); // (never past the ground at the height above it, nor too far ahead)
+		double t1 = std::min (t + step, maxDist);
+		double h1 = height (eye + dir * t1);
+		if (h1 <= 0.0) {
+			double a = t, b = t1;
+			while (b - a > 0.05) {
+				double m = 0.5 * (a + b);
+				if (height (eye + dir * m) <= 0.0) b = m; else a = m;
+			}
+			hit = eye + dir * b;
+			return true;
+		}
+		t = t1, h0 = h1;
+		if (t1 >= maxDist) break;
+	}
+	(void)t0;
+	return false;
+}
+
+} // namespace builder

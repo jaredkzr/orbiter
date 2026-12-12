@@ -89,6 +89,15 @@ set_target_properties(Bases.Kit PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_B
 add_test(NAME Bases.Kit COMMAND $<TARGET_FILE:Bases.Kit>)
 set_tests_properties(Bases.Kit PROPERTIES TIMEOUT 60)
 
+# [basebuilder] M5: the builder's rules, undo stack and ground picking (Src/Orbiter/Builder.h)
+add_executable(Builder.Model Builder.Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Builder.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseKit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseText.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
+target_include_directories(Builder.Model PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_compile_definitions(Builder.Model PRIVATE KIT_CFG="${CMAKE_SOURCE_DIR}/Config/BaseKit/Catalogue.cfg")
+target_link_libraries(Builder.Model Catch2::Catch2WithMain)
+set_target_properties(Builder.Model PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Builder.Model COMMAND $<TARGET_FILE:Builder.Model>)
+set_tests_properties(Builder.Model PROPERTIES TIMEOUT 60)
+
 # [basebuilder] Worlds on disk (Src/Orbiter/WorldStore.h)
 add_executable(Worlds.Store Worlds.Store.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/WorldStore.cpp)
 target_include_directories(Worlds.Store PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)

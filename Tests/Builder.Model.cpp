@@ -1,0 +1,146 @@
+// [basebuilder] M5: the builder's pure parts (Src/Orbiter/Builder.h): footprint
+// overlap, the placement rules, the undo stack, picking the ground under the mouse.
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
+#include "Builder.h"
+#include <cmath>
+
+using Catch::Approx;
+
+namespace {
+struct Flat: builder::Ground {
+	double slope = 0.0;
+	bool water = false;
+	bool Water (double, double) const override { return water; }
+	double SlopeDeg (const basekit::Rect &) const override { return slope; }
+};
+basetext::Doc Base0 ()
+{
+	basetext::Doc d;
+	basetext::Parse (basetext::NewBase ("Rule Base", -33.35, 41.2), d);
+	return d;
+}
+basekit::Catalogue Kit ()
+{
+	basekit::Catalogue c;
+	c.Load (KIT_CFG);
+	return c;
+}
+} // namespace
+
+TEST_CASE ("Footprints overlap", "[Overlap]")
+{
+	basekit::Rect a { 0, 0, 5, 5, 0 };
+	CHECK (builder::Overlap (a, { 9, 0, 5, 5, 0 }));
+	CHECK_FALSE (builder::Overlap (a, { 11, 0, 5, 5, 0 }));
+	CHECK (builder::Overlap (a, { 11.5, 0, 5, 5, 45 }));   // (its corner reaches 12.07)
+	CHECK_FALSE (builder::Overlap (a, { 12.5, 0, 5, 5, 45 }));
+	CHECK_FALSE (builder::Overlap (a, { 10, 0, 5, 5, 0 })); // (touching edges)
+	CHECK (builder::Overlap ({ 0, 0, 50, 2, 30 }, { 0, 0, 2, 50, 0 })); // (a cross)
+}
+
+TEST_CASE ("Rules: another piece", "[RulesOverlap]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Base0 ();
+	Flat g;
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\office", 0, 0, 0));
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\office", 3, 2, 10));
+	builder::Check k = builder::Rules (d, 1, c, g, {});
+	CHECK (k.v == builder::BAD);
+	CHECK (k.why.find ("office") != std::string::npos);
+	basetext::SetPlace (d.objects[1], 40, 40, 0);
+	CHECK (builder::Rules (d, 1, c, g, {}).v == builder::OK);
+}
+
+TEST_CASE ("Rules: a ship", "[RulesShip]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Base0 ();
+	Flat g;
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\office", 0, 0, 0));
+	const basekit::Piece *p = c.Find ("office");
+	REQUIRE (p);
+	double reach = 0.5 * std::hypot (p->hi[0] - p->lo[0], p->hi[2] - p->lo[2]) + std::hypot (0.5 * (p->hi[0] + p->lo[0]), 0.5 * (p->hi[2] + p->lo[2]));
+	builder::Ship s { { reach + 5 + 8, 0, 8, 8, 0 }, "GL-01" }; // (5 m from its footprint at most)
+	builder::Check k = builder::Rules (d, 0, c, g, { s });
+	CHECK (k.v == builder::BAD);
+	CHECK (k.why.find ("GL-01") != std::string::npos);
+	s.rect.x = reach + builder::SHIP_MARGIN + 8 + 5;
+	CHECK (builder::Rules (d, 0, c, g, { s }).v == builder::OK);
+}
+
+TEST_CASE ("Rules: water and slopes", "[RulesWater][RulesSlope]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Base0 ();
+	Flat g;
+	d.objects.push_back (basetext::MakePad (basetext::PadSize::Medium, 0, 0, 0));
+	g.water = true;
+	builder::Check k = builder::Rules (d, 0, c, g, {});
+	CHECK (k.v == builder::BAD);
+	CHECK (k.why == "open sea");
+	g.water = false;
+	g.slope = 20;
+	k = builder::Rules (d, 0, c, g, {});
+	CHECK (k.v == builder::WARN);
+	CHECK (k.why.find ("steep") != std::string::npos);
+	g.slope = 10;
+	CHECK (builder::Rules (d, 0, c, g, {}).v == builder::OK);
+}
+
+TEST_CASE ("Rules: a runway and its lights", "[RulesPadAndLights]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Base0 ();
+	Flat g;
+	d.objects.push_back (basetext::MakeRunway (0, 0, 90, 2000, 60));
+	d.objects.push_back (basetext::MakeRunwayLights (0, 0, 90, 2000, 60));
+	CHECK (builder::Rules (d, 0, c, g, {}).v == builder::OK);
+	CHECK (builder::Rules (d, 1, c, g, {}).v == builder::OK);
+	d.objects.push_back (basetext::MakePad (basetext::PadSize::Small, 0, 300, 0)); // (on the runway: heading 90 runs along z)
+	CHECK (builder::Rules (d, 2, c, g, {}).v == builder::BAD);
+}
+
+TEST_CASE ("Undo and redo", "[UndoRedo][UndoAfterRefusal][UndoMax]")
+{
+	builder::Stack s;
+	CHECK_FALSE (s.CanUndo ());
+	s.Push ("A"); s.Push ("B"); s.Push ("C");
+	CHECK (s.CanUndo ());
+	CHECK (s.Undo ("C") == "B");
+	CHECK (s.Undo ("B") == "A");
+	CHECK_FALSE (s.CanUndo ());
+	CHECK (s.CanRedo ());
+	CHECK (s.Redo ("A") == "B");
+	s.Push ("D");
+	CHECK_FALSE (s.CanRedo ());
+	CHECK (s.Undo ("D") == "B");
+
+	builder::Stack r; // (a refused edit pushes nothing)
+	r.Push ("A"); r.Push ("B");
+	CHECK (r.Undo ("B") == "A");
+
+	builder::Stack m;
+	for (int i = 0; i <= builder::UNDO_MAX; i++) m.Push (std::to_string (i));
+	int n = 0;
+	std::string cur = std::to_string (builder::UNDO_MAX);
+	while (m.CanUndo ()) cur = m.Undo (cur), n++;
+	CHECK (n == builder::UNDO_MAX - 1); // (UNDO_MAX states kept: UNDO_MAX - 1 steps back)
+	CHECK (cur == "1");
+}
+
+TEST_CASE ("Picking the ground", "[PickFlat][PickMiss][PickHill]")
+{
+	Vector hit;
+	auto plane = [](const Vector &p) { return p.y; };
+	REQUIRE (builder::PickGround (Vector (0, 100, 0), Vector (1, -1, 0).unit (), plane, 5000, hit));
+	CHECK (hit.x == Approx (100).margin (0.05));
+	CHECK (hit.y == Approx (0).margin (0.05));
+	CHECK_FALSE (builder::PickGround (Vector (0, 100, 0), Vector (1, 1, 0).unit (), plane, 5000, hit));
+	auto hill = [](const Vector &p) { return p.y - (p.x > 40 && p.x < 60 ? 60.0 : 0.0); };
+	REQUIRE (builder::PickGround (Vector (0, 100, 0), Vector (1, -1, 0).unit (), hill, 5000, hit));
+	CHECK (hit.x == Approx (40).margin (0.06));
+	CHECK_FALSE (builder::PickGround (Vector (0, 100, 0), Vector (1, -1, 0).unit (), plane, 50, hit)); // (beyond maxDist)
+}

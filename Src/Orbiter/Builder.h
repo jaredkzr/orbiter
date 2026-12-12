@@ -1,0 +1,74 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+// =======================================================================
+// [basebuilder] M5: the builder mode's pure parts (docs/superpowers/specs/
+// 2026-12-08-base-builder-design.md, section 4): the placement rules a
+// ghost's colour shows, the undo stack (whole object lists as text), and
+// picking the ground under the mouse. No ImGui, no Orbiter state: the
+// overlay (BuilderView) gives them the ground and the ships.
+//
+// Base frame as the base files: x south, y up, z east [m].
+// =======================================================================
+
+#ifndef __BUILDER_H
+#define __BUILDER_H
+
+#include "BaseKit.h"
+#include "Vecmat.h"
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace builder {
+
+const double SHIP_MARGIN = 10.0; ///< nothing placed this near a landed ship's footprint [m]
+const double SLOPE_WARN = 15.0;  ///< steeper ground under a piece: a warning [deg]
+const int UNDO_MAX = 100;        ///< object lists kept for undo
+
+/// two footprints overlap (separating axes; touching edges do not)
+bool Overlap (const basekit::Rect &a, const basekit::Rect &b);
+
+enum Verdict { OK = 0, WARN = 1, BAD = 2 };
+struct Check { Verdict v = OK; std::string why; };
+
+/// the ground about a base (its frame)
+struct Ground {
+	virtual bool Water (double x, double z) const = 0;     ///< open sea at a point
+	virtual double SlopeDeg (const basekit::Rect &r) const = 0; ///< the ground's slope under a footprint [deg]
+	virtual ~Ground () {}
+};
+
+/// a landed ship: its footprint (its size as a square, turned with it) and name
+struct Ship { basekit::Rect rect; std::string name; };
+
+/// the rules for the object at index of d where d places it: another piece's
+/// footprint overlapped (BAD "overlaps <its mesh or keyword>"), a ship within
+/// SHIP_MARGIN (BAD "a ship is there: <name>"), open sea under its centre (BAD
+/// "open sea"), ground steeper than SLOPE_WARN (WARN "steep ground (N deg)")
+Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships);
+
+/// whole object lists (as text) for undo and redo: each accepted edit's list
+/// pushed (the first: the list before any edit)
+class Stack {
+public:
+	void Push (const std::string &objectsText);
+	bool CanUndo () const { return states.size () >= 2; }
+	bool CanRedo () const { return !redo.empty (); }
+	/// the list to set (current: the list now; one that was never pushed is kept first)
+	std::string Undo (const std::string &current);
+	std::string Redo (const std::string &current);
+	void Clear () { states.clear (), redo.clear (); }
+	int Undos () const { return states.empty () ? 0 : (int)states.size () - 1; }
+	int Redos () const { return (int)redo.size (); }
+private:
+	std::vector<std::string> states, redo;
+};
+
+/// the ground hit by a ray from eye along dir (unit): height (p) is p's height
+/// over the ground (< 0 below it); marched in steps growing with distance,
+/// then bisected to 0.05 m; false: no hit within maxDist
+bool PickGround (const Vector &eye, const Vector &dir, const std::function<double (const Vector &p)> &height, double maxDist, Vector &hit);
+
+} // namespace builder
+
+#endif // !__BUILDER_H
