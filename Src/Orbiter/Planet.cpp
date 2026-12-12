@@ -643,15 +643,50 @@ void Planet::BaseGround (const Base *old, const Base *nw)
 		}
 		terrainEdits.push_back ({ lng, lat, r });
 	}
-	// the ground its pieces cleared, and the ground they clear now: made again
-	std::vector<std::pair<Vector, double>> redo;
+	// scatter and buildings made again where the ground changed: where its pieces
+	// cleared it and clear it now, and where it is levelled (TerrainDetail::MakeFlat):
+	// all its flat's reach when that moved (made, deleted, its footprint radius or
+	// bare earth changed), else as far as its pads and graded ground reach
+	auto flatReach = [] (const Base *b) {
+		double r = 1.5 * (b->FootprintRadius () + 300.0) + 1000.0;
+		if (b->BareEarthRadius () > 0.0) r = std::max (r, b->BareEarthRadius () + b->BareEarthBlend ());
+		return r;
+	};
+	auto levelReach = [] (const Base *b) {
+		double r = 0.0;
+		for (DWORD k = 0; k < b->nPad (); k++) {
+			const Vector &p = b->PadStatus ((int)k)->relpos;
+			r = std::max (r, std::hypot (p.x, p.z) + std::max (30.0, b->PadReach (k) + 2.0) + 50.0); // (TerrainDetail PAD_R0, PAD_BLEND)
+		}
+		for (const Base::Grade &g : b->Grades ())
+			r = std::max (r, std::hypot (g.x, g.z) + 0.5 * (g.len + g.wid) + 50.0); // (GRADE_BLEND)
+		return r;
+	};
+	bool sameFlat = false;
+	if (old && nw) {
+		double l0, b0, l1, b1;
+		old->EquPos (l0, b0), nw->EquPos (l1, b1);
+		sameFlat = l0 == l1 && b0 == b1 && old->FootprintRadius () == nw->FootprintRadius () &&
+			old->BareEarthRadius () == nw->BareEarthRadius () && old->BareEarthBlend () == nw->BareEarthBlend () && old->Floating () == nw->Floating ();
+	}
+	std::vector<std::pair<Vector, double>> redo; // (centre, radius [m])
+	auto add = [&redo] (const Vector &c, double r) {
+		for (auto &q : redo) if ((q.first - c).length () < 1e-12) { q.second = std::max (q.second, r); return; } // (the same place: one area)
+		redo.push_back ({ c, r });
+	};
+	for (const Base *b : { old, nw }) {
+		if (!b) continue;
+		double lng, lat;
+		b->EquPos (lng, lat);
+		add (Vector (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)), sameFlat ? levelReach (b) : flatReach (b));
+	}
 	Vector c;
 	double r;
-	if (old && Clearing ().Bounds (old, c, r)) redo.push_back ({ c, r });
+	if (old && Clearing ().Bounds (old, c, r)) add (c, r + CLEAR_MARGIN + CLEAR_FADE);
 	if (old) Clearing ().Remove (old);
 	if (nw && nw->FromText ()) Clearing ().Set (nw);
-	if (nw && Clearing ().Bounds (nw, c, r)) redo.push_back ({ c, r });
-	for (auto &q : redo) InvalidateGround (q.first * Size (), q.second + CLEAR_MARGIN + CLEAR_FADE);
+	if (nw && Clearing ().Bounds (nw, c, r)) add (c, r + CLEAR_MARGIN + CLEAR_FADE);
+	for (auto &q : redo) InvalidateGround (q.first * Size (), q.second);
 	if (!emgr) return;
 	if (old) {
 		emgr->BeginAreaEdit ();
