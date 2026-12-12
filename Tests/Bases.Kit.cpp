@@ -222,3 +222,72 @@ TEST_CASE ("Old objects clear their own size", "[OldObjects]")
 	CHECK (r[2].hx == Approx (6));
 	CHECK (r[2].hz == Approx (6));
 }
+
+// [basebuilder] M8: roads' footprints and the ground patches' areas
+
+namespace {
+basekit::Catalogue M8Kit ()
+{
+	basekit::Catalogue c;
+	c.Load (KIT_CFG);
+	return c;
+}
+basetext::Doc M8Base ()
+{
+	basetext::Doc d;
+	basetext::Parse (basetext::NewBase ("Patch Base", 10, 20), d);
+	return d;
+}
+} // namespace
+
+TEST_CASE ("A road's footprint", "[RoadFootprint]")
+{
+	basekit::Catalogue c = M8Kit ();
+	basetext::Doc d = M8Base ();
+	d.objects.push_back (basetext::MakeRoad (5, -3, 90, 200, 8));
+	std::vector<basekit::Rect> r = basekit::Footprints (d, c);
+	REQUIRE (r.size () == 1);
+	CHECK (r[0].x == Approx (5));
+	CHECK (r[0].z == Approx (-3));
+	CHECK (r[0].hx == Approx (100));
+	CHECK (r[0].hz == Approx (4));
+	CHECK (r[0].rotDeg == Approx (90));
+}
+
+TEST_CASE ("Ground patch areas", "[PatchAreas]")
+{
+	basekit::Catalogue c = M8Kit ();
+	basetext::Doc d = M8Base ();
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\hangar", 0, 0, 30));
+	d.objects.push_back (basetext::MakePad (basetext::PadSize::Small, 0, 200, 0));
+	d.objects.push_back (basetext::MakeRoad (0, -200, 0, 100, 8));
+	std::vector<int> grp;
+	std::vector<basekit::Rect> a = basekit::PatchAreas (d, c, 5.0, &grp);
+	REQUIRE (a.size () == 1); // (the hangar's: not the pad's, not the road's)
+	basekit::Rect f = basekit::Footprints (d, c)[0];
+	CHECK (a[0].x == Approx (f.x));
+	CHECK (a[0].z == Approx (f.z));
+	CHECK (a[0].hx == Approx (24 + 5));
+	CHECK (a[0].hz == Approx (26.15 + 5));
+	CHECK (a[0].rotDeg == Approx (30));
+	REQUIRE (grp.size () == 1);
+	CHECK (grp[0] == 1);
+
+	// (two hangars 6 m apart: one level; 30 m apart: each its own)
+	basetext::Doc n = M8Base ();
+	n.objects.push_back (basetext::MakeMesh ("BaseKit\\hangar", 0, 0, 0));
+	n.objects.push_back (basetext::MakeMesh ("BaseKit\\hangar", 54, 0, 0));
+	n.objects.push_back (basetext::MakeMesh ("BaseKit\\hangar", 54 + 78, 0, 0));
+	a = basekit::PatchAreas (n, c, 5.0, &grp);
+	REQUIRE (a.size () == 3);
+	CHECK (grp[0] == grp[1]);
+	CHECK (grp[2] != grp[0]);
+	CHECK (std::min (grp[0], grp[2]) == 1);
+	CHECK (std::max (grp[0], grp[2]) == 2);
+
+	// (a floating base: none)
+	basetext::Doc fl;
+	basetext::Parse (basetext::NewFloatingBase ("Float Base", 10, 20, 50000), fl);
+	fl.objects.push_back (basetext::MakeMesh ("BaseKit\\hangar", 20, 0, 0));
+	CHECK (basekit::PatchAreas (fl, c, 5.0).empty ());
+}

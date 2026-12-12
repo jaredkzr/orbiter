@@ -26,24 +26,18 @@ void Corners (const basekit::Rect &r, double cx[4], double cz[4])
 	}
 }
 
-// the corners of b project apart from a along a's axes, or a's apart from b's
-bool Separated (const basekit::Rect &a, const basekit::Rect &b)
+
+// [basebuilder] M8: a road joins pads, runways and other roads (it may
+// overlap them, either way); not pieces
+bool Joins (const basetext::Object &a, const basetext::Object &b)
 {
-	double bx[4], bz[4];
-	Corners (b, bx, bz);
-	double ang = a.rotDeg * PI / 180.0, c = std::cos (ang), s = std::sin (ang);
-	const double ax[2][2] = { { c, s }, { -s, c } }; // (a's own x and z axes)
-	const double half[2] = { a.hx, a.hz };
-	for (int k = 0; k < 2; k++) {
-		double lo = 1e30, hi = -1e30;
-		for (int i = 0; i < 4; i++) {
-			double p = (bx[i] - a.x) * ax[k][0] + (bz[i] - a.z) * ax[k][1];
-			lo = std::min (lo, p), hi = std::max (hi, p);
-		}
-		const double EPS = 1e-6;
-		if (lo >= half[k] - EPS || hi <= -half[k] + EPS) return true;
-	}
-	return false;
+	auto kind = [](const basetext::Object &o) {
+		std::string k;
+		for (char ch : o.keyword) k += (char)std::toupper ((unsigned char)ch);
+		return k == "ROAD" ? 1 : (k == "RUNWAY" || k.compare (0, 4, "LPAD") == 0) ? 2 : 0;
+	};
+	int ka = kind (a), kb = kind (b);
+	return (ka == 1 && kb > 0) || (kb == 1 && ka > 0);
 }
 
 std::string Label (const basetext::Object &o)
@@ -63,7 +57,7 @@ std::string Label (const basetext::Object &o)
 
 bool Overlap (const basekit::Rect &a, const basekit::Rect &b)
 {
-	return !Separated (a, b) && !Separated (b, a);
+	return basekit::Overlap (a, b);
 }
 
 Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships,
@@ -93,19 +87,20 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 		for (size_t a = 0; a < rb.size (); a++) {
 			if (ob[a] != index) continue;
 			for (size_t b = 0; b < rb.size (); b++)
-				if (ob[b] != index && Overlap (rb[a], rb[b])) had.insert (ob[b]);
+				if (ob[b] != index && builder::Overlap (rb[a], rb[b])) had.insert (ob[b]);
 		}
 	}
 	for (const basekit::Rect &m : mine) {
 		for (size_t i = 0; i < r.size (); i++)
-			if (owner[i] != index && !had.count (owner[i]) && (!floating || aeroOf[owner[i]] == aero) && Overlap (m, r[i])) {
+			if (owner[i] != index && !had.count (owner[i]) && (!floating || aeroOf[owner[i]] == aero)
+				&& !Joins (d.objects[index], d.objects[owner[i]]) && builder::Overlap (m, r[i])) {
 				k.v = BAD, k.why = "overlaps " + Label (d.objects[owner[i]]);
 				return k;
 			}
 		for (const Ship &s : ships) {
 			basekit::Rect grown = s.rect;
 			grown.hx += SHIP_MARGIN, grown.hz += SHIP_MARGIN;
-			if (Overlap (m, grown)) { k.v = BAD, k.why = "a ship is there: " + s.name; return k; }
+			if (builder::Overlap (m, grown)) { k.v = BAD, k.why = "a ship is there: " + s.name; return k; }
 		}
 		if (!floating && g.Water (m.x, m.z)) { k.v = BAD, k.why = "open sea"; return k; }
 	}
@@ -187,7 +182,7 @@ Check ShipCheck (const basetext::Doc &before, const basetext::Doc &after, const 
 				for (const Ship &s : ships) {
 					basekit::Rect grown = s.rect;
 					grown.hx += SHIP_MARGIN, grown.hz += SHIP_MARGIN;
-					if (Overlap (m, grown)) { k.v = BAD, k.why = "a ship is there: " + s.name; return true; }
+					if (builder::Overlap (m, grown)) { k.v = BAD, k.why = "a ship is there: " + s.name; return true; }
 				}
 		}
 		return false;

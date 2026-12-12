@@ -79,6 +79,13 @@ std::vector<Rect> Footprints (const basetext::Doc &d, const Catalogue &c, std::v
 /// distance [m] from a point of the base frame to the nearest rectangle (0
 /// inside; very large for none)
 double Distance (const std::vector<Rect> &r, double x, double z);
+/// two footprints overlap (separating axes; touching edges do not)
+bool Overlap (const Rect &a, const Rect &b);
+/// [basebuilder] M8: the ground patches' areas (basetext::GroundPatch): each
+/// kit piece's box (MESH BaseKit\<piece> with a box; not an aerostat) grown
+/// by margin about it; group: per area its cluster (overlapping areas share
+/// one, numbered from 1), to share one level. None for a floating base
+std::vector<Rect> PatchAreas (const basetext::Doc &d, const Catalogue &c, double margin, std::vector<int> *group = nullptr);
 const double MESH_REACH = 50.0; ///< [m] (as BaseText's)
 
 /// (lower case, for lookups)

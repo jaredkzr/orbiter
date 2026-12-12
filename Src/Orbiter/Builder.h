@@ -46,7 +46,7 @@ struct Ship { basekit::Rect rect; std::string name; };
 /// SHIP_MARGIN (BAD "a ship is there: <name>"), open sea under its centre (BAD
 /// "open sea"), ground steeper than SLOPE_WARN (WARN "steep ground (N deg)");
 /// on a floating base, a piece off the decks (BAD "off the deck"), no water
-/// or slope rules
+/// or slope rules. A road may overlap pads, runways and other roads (M8)
 /// With before (the list before a move or turn of that object), overlaps
 /// it already had there are not counted: stock bases stack their old objects.
 Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships,

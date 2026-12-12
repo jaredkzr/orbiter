@@ -230,3 +230,44 @@ TEST_CASE ("Decks follow the aerostats", "[SyncDecks]")
 	SyncDecks (g);
 	CHECK (Write (g) == before);
 }
+
+// [basebuilder] M8: road pieces and the ground patch header
+
+TEST_CASE ("A road", "[RoadText]")
+{
+	basetext::Object o = basetext::MakeRoad (10, 20, 30, 100, 8);
+	CHECK (o.keyword == "ROAD");
+	double x, z, r;
+	REQUIRE (basetext::Place (o, x, z, r));
+	CHECK (x == Approx (10));
+	CHECK (z == Approx (20));
+	CHECK (r == Approx (30));
+	basetext::SetPlace (o, -5, 7, 120);
+	REQUIRE (basetext::Place (o, x, z, r));
+	CHECK (x == Approx (-5));
+	CHECK (z == Approx (7));
+	CHECK (r == Approx (120));
+	basetext::Doc d;
+	REQUIRE (basetext::Parse (basetext::NewBase ("Road Base", 10, 20), d));
+	d.objects.push_back (o);
+	basetext::Doc d2;
+	REQUIRE (basetext::Parse (basetext::Write (d), d2));
+	REQUIRE (d2.objects.size () == 1);
+	CHECK (d2.objects[0].keyword == "ROAD");
+	CHECK (basetext::Write (d2) == basetext::Write (d));
+	CHECK (basetext::Footprint (d2) == Approx (std::hypot (-5.0, 7.0) + 50.0)); // (its length kept: 100 m)
+}
+
+TEST_CASE ("New ground bases' patches", "[GroundPatch]")
+{
+	CHECK (basetext::PATCH_MARGIN == 5.0);
+	basetext::Doc d;
+	REQUIRE (basetext::Parse (basetext::NewBase ("Patch Base", 10, 20), d));
+	CHECK (basetext::GroundPatch (d) == Approx (basetext::PATCH_MARGIN));
+	basetext::Doc f;
+	REQUIRE (basetext::Parse (basetext::NewFloatingBase ("Float Base", 10, 20, 50000), f));
+	CHECK (basetext::GroundPatch (f) == 0.0);
+	basetext::Doc s;
+	REQUIRE (basetext::Parse ("BASE-V2.0\nName = Stock\nBEGIN_OBJECTLIST\nEND_OBJECTLIST\n", s));
+	CHECK (basetext::GroundPatch (s) == 0.0);
+}

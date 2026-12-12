@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
+#include <map>
 #include <sstream>
 
 namespace basekit {
@@ -231,9 +233,9 @@ bool FootprintOf (const basetext::Object &o, const Catalogue &c, Rect &r)
 	std::string k = Lower (o.keyword);
 	std::vector<double> a, b, w;
 	if (k == "runwaylights") return false;
-	if (k == "runway") {
+	if (k == "runway" || k == "road") { // (a road: M8)
 		if (!Numbers (o, "END1", a) || !Numbers (o, "END2", b) || a.size () < 3 || b.size () < 3) return false;
-		double width = Numbers (o, "WIDTH", w) && !w.empty () ? w[0] : 50.0;
+		double width = Numbers (o, "WIDTH", w) && !w.empty () ? w[0] : k == "road" ? 8.0 : 50.0;
 		r = { 0.5 * (a[0] + b[0]), 0.5 * (a[2] + b[2]), 0.5 * std::hypot (b[0] - a[0], b[2] - a[2]), 0.5 * width,
 			std::atan2 (b[2] - a[2], b[0] - a[0]) * 180.0 / PI };
 		return true;
@@ -283,6 +285,80 @@ std::vector<Rect> Footprints (const basetext::Doc &d, const Catalogue &c, std::v
 		if (!FootprintOf (d.objects[i], c, r)) continue;
 		out.push_back (r);
 		if (owner) owner->push_back ((int)i);
+	}
+	return out;
+}
+
+namespace {
+// a footprint's corners (x, z), as Footprints turns a piece
+void RectCorners (const Rect &r, double cx[4], double cz[4])
+{
+	const double PI = 3.14159265358979323846;
+	double a = r.rotDeg * PI / 180.0, c = std::cos (a), s = std::sin (a);
+	const double sx[4] = { -1, 1, 1, -1 }, sz[4] = { -1, -1, 1, 1 };
+	for (int i = 0; i < 4; i++) {
+		double lx = sx[i] * r.hx, lz = sz[i] * r.hz;
+		cx[i] = r.x + c * lx - s * lz;
+		cz[i] = r.z + s * lx + c * lz;
+	}
+}
+// the corners of b project apart from a along a's axes, or a's apart from b's
+bool Separated (const Rect &a, const Rect &b)
+{
+	double bx[4], bz[4];
+	RectCorners (b, bx, bz);
+	const double PI = 3.14159265358979323846;
+	double ang = a.rotDeg * PI / 180.0, c = std::cos (ang), s = std::sin (ang);
+	const double ax[2][2] = { { c, s }, { -s, c } }; // (a's own x and z axes)
+	const double half[2] = { a.hx, a.hz };
+	for (int k = 0; k < 2; k++) {
+		double lo = 1e30, hi = -1e30;
+		for (int i = 0; i < 4; i++) {
+			double p = (bx[i] - a.x) * ax[k][0] + (bz[i] - a.z) * ax[k][1];
+			lo = std::min (lo, p), hi = std::max (hi, p);
+		}
+		const double EPS = 1e-6;
+		if (lo >= half[k] - EPS || hi <= -half[k] + EPS) return true;
+	}
+	return false;
+}
+} // namespace
+
+bool Overlap (const Rect &a, const Rect &b)
+{
+	return !Separated (a, b) && !Separated (b, a);
+}
+
+std::vector<Rect> PatchAreas (const basetext::Doc &d, const Catalogue &c, double margin, std::vector<int> *group)
+{
+	std::vector<Rect> out;
+	if (group) group->clear ();
+	if (basetext::Floating (d)) return out;
+	for (const basetext::Object &o : d.objects) {
+		std::vector<std::string> f;
+		if (Lower (o.keyword) != "mesh" || basetext::IsAerostat (o) || !Line (o, "FILE", f) || f.empty ()) continue;
+		std::string fl = Lower (f[0]);
+		if (fl.compare (0, 8, "basekit\\") != 0 && fl.compare (0, 8, "basekit/") != 0) continue;
+		const Piece *p = c.Find (fl.substr (8));
+		Rect r;
+		if (!p || !p->hasBox || !FootprintOf (o, c, r)) continue;
+		r.hx += margin, r.hz += margin;
+		out.push_back (r);
+	}
+	if (group) { // (overlapping areas: one cluster, numbered from 1 in order of their first area)
+		size_t n = out.size ();
+		std::vector<size_t> up (n);
+		for (size_t i = 0; i < n; i++) up[i] = i;
+		std::function<size_t (size_t)> root = [&](size_t i) { return up[i] == i ? i : up[i] = root (up[i]); };
+		for (size_t i = 0; i < n; i++)
+			for (size_t j = i + 1; j < n; j++)
+				if (Overlap (out[i], out[j])) up[root (j)] = root (i);
+		std::map<size_t, int> num;
+		for (size_t i = 0; i < n; i++) {
+			size_t r = root (i);
+			if (!num.count (r)) { int k = (int)num.size () + 1; num[r] = k; }
+			group->push_back (num[r]);
+		}
 	}
 	return out;
 }

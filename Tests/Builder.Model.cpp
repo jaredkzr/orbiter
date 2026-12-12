@@ -316,3 +316,25 @@ TEST_CASE ("A floating base's default altitude: the 1-bar level", "[OneBar]")
 	CHECK (builder::OneBarAltitude (mars, 200e3) < 0.0);
 	CHECK (builder::OneBarAltitude ([](double) { return 0.0; }, 200e3) < 0.0);
 }
+
+TEST_CASE ("Rules: roads", "[RulesRoad]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Base0 ();
+	Flat g;
+	d.objects.push_back (basetext::MakePad (basetext::PadSize::Small, 0, 0, 0));
+	d.objects.push_back (basetext::MakeRoad (0, 0, 0, 200, 8)); // (along x, through the pad)
+	CHECK (builder::Rules (d, 1, c, g, {}).v == builder::OK);
+	CHECK (builder::Rules (d, 0, c, g, {}).v == builder::OK);  // (a pad on a road)
+	d.objects.push_back (basetext::MakeRoad (50, 0, 90, 100, 8)); // (across the first)
+	CHECK (builder::Rules (d, 2, c, g, {}).v == builder::OK);
+	d.objects.push_back (basetext::MakeRunway (0, 0, 90, 2000, 60)); // (across both)
+	CHECK (builder::Rules (d, 1, c, g, {}).v == builder::OK);
+	CHECK (builder::Rules (d, 3, c, g, {}).v == builder::BAD);   // (the runway on the pad, as before)
+	d.objects.erase (d.objects.begin () + 3);
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\hangar", 80, 30, 0)); // (on the first road)
+	builder::Check k = builder::Rules (d, 3, c, g, {});
+	CHECK (k.v == builder::BAD);
+	CHECK (k.why.find ("ROAD") != std::string::npos);
+	CHECK (builder::Rules (d, 1, c, g, {}).v == builder::BAD); // (a road on a piece)
+}

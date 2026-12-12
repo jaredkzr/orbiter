@@ -84,10 +84,10 @@ void SetLine (Object &o, const std::string &key, const std::string &values, size
 	else o.lines.insert (o.lines.begin () + std::min (insertAt, o.lines.size ()), line);
 }
 
-bool Runway (const Object &o)
+bool Runway (const Object &o) // (and roads: placed by their ends)
 {
 	std::string k = Upper (o.keyword);
-	return k == "RUNWAY" || k == "RUNWAYLIGHTS";
+	return k == "RUNWAY" || k == "RUNWAYLIGHTS" || k == "ROAD";
 }
 
 Object RunwayObject (const char *keyword, double x, double z, double h, double len, double width)
@@ -289,12 +289,24 @@ Object MakeRunwayLights (double x, double z, double headingDeg, double length, d
 	return o;
 }
 
+Object MakeRoad (double x, double z, double headingDeg, double length, double width)
+{
+	return RunwayObject ("ROAD", x, z, headingDeg, length, width);
+}
+
 std::string NewBase (const std::string &name, double lngDeg, double latDeg)
 {
 	char loc[96];
 	snprintf (loc, sizeof (loc), "%+.6f %+.6f", lngDeg, latDeg);
-	return "BASE-V2.0\nName = " + name + "\nLocation = " + loc + "\nSize = 200\nMapObjectsToSphere = TRUE\n\n"
-		"BEGIN_OBJECTLIST\nEND_OBJECTLIST\n";
+	return "BASE-V2.0\nName = " + name + "\nLocation = " + loc + "\nSize = 200\nMapObjectsToSphere = TRUE\n"
+		"GroundPatch = " + Num (PATCH_MARGIN) + "\n\nBEGIN_OBJECTLIST\nEND_OBJECTLIST\n";
+}
+
+double GroundPatch (const Doc &d)
+{
+	if (Floating (d)) return 0.0;
+	std::string v = Header (d, "GroundPatch");
+	return v.empty () ? 0.0 : std::max (0.0, atof (v.c_str ()));
 }
 
 double Footprint (const Doc &d)

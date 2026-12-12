@@ -63,9 +63,19 @@ Object MakeMesh (const std::string &file, double x, double z, double rotDeg);
 Object MakePad (PadSize s, double x, double z, double rotDeg);
 Object MakeRunway (double x, double z, double headingDeg, double length, double width);
 Object MakeRunwayLights (double x, double z, double headingDeg, double length, double width);
+/// [basebuilder] M8: a road (ROAD: END1, END2, WIDTH, as a runway): laid on
+/// the levelled ground, graded along its length; placed as a runway is
+Object MakeRoad (double x, double z, double headingDeg, double length, double width);
 
-/// A new base's text: no objects
+/// A new base's text: no objects; its pieces' ground patches GroundPatch = PATCH_MARGIN
 std::string NewBase (const std::string &name, double lngDeg, double latDeg);
+
+/// [basebuilder] M8: a ground base's pieces each get a levelled, drawn patch
+/// of ground (their footprint and this margin about it, [m]) when its text
+/// has the header "GroundPatch = <margin>" (new ground bases do)
+const double PATCH_MARGIN = 5.0;
+/// the GroundPatch header's margin [m]; 0: none (or a floating base)
+double GroundPatch (const Doc &d);
 
 /// The farthest any object reaches from the base's origin [m] (its place
 /// and its size: SCALE, a pad's reach, a runway's half length)
