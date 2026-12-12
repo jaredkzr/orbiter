@@ -286,4 +286,56 @@ bool PickGround (const Vector &eye, const Vector &dir, const std::function<doubl
 	return false;
 }
 
+namespace {
+struct WPort { double x, y, z, dx, dz; int owner; };
+// every port of every object but skip, in the base frame
+std::vector<WPort> WorldPorts (const basetext::Doc &d, const basekit::Catalogue &c, int skip)
+{
+	std::vector<WPort> v;
+	for (size_t i = 0; i < d.objects.size (); i++) {
+		if ((int)i == skip) continue;
+		const basekit::Piece *p = basekit::PieceOf (d.objects[i], c);
+		double x, z, rot;
+		if (!p || p->ports.empty () || !basetext::Place (d.objects[i], x, z, rot)) continue;
+		const double a = rot * 3.14159265358979323846 / 180.0, ca = std::cos (a), sa = std::sin (a);
+		for (const basekit::Port &q : p->ports)
+			v.push_back ({ x + ca * q.x - sa * q.z, q.y, z + sa * q.x + ca * q.z, ca * q.dx - sa * q.dz, sa * q.dx + ca * q.dz, (int)i });
+	}
+	return v;
+}
+} // namespace
+
+bool Snap (const basetext::Doc &d, int index, const basekit::Catalogue &c, double &x, double &z, double &rotDeg)
+{
+	if (index < 0 || index >= (int)d.objects.size ()) return false;
+	const basekit::Piece *me = basekit::PieceOf (d.objects[index], c);
+	if (!me || me->ports.empty ()) return false;
+	const double PI = 3.14159265358979323846;
+	std::vector<WPort> others = WorldPorts (d, c, index);
+	// (a port another object's port already sits on is taken)
+	std::vector<bool> taken (others.size (), false);
+	for (size_t a = 0; a < others.size (); a++)
+		for (size_t b = 0; b < others.size (); b++)
+			if (others[a].owner != others[b].owner && std::hypot (others[a].x - others[b].x, others[a].z - others[b].z) < 0.01
+				&& std::fabs (others[a].y - others[b].y) <= 0.1) taken[a] = true;
+	double best = SNAP_DIST, bx = 0, bz = 0, br = 0;
+	bool found = false;
+	for (const basekit::Port &p : me->ports)
+		for (size_t k = 0; k < others.size (); k++) {
+			const WPort &q = others[k];
+			if (taken[k] || std::fabs (p.y - q.y) > 0.1) continue;
+			// (the turn that points p along -q's direction)
+			double phi = (std::atan2 (-q.dz, -q.dx) - std::atan2 (p.dz, p.dx)) * 180.0 / PI;
+			double diff = std::remainder (phi - rotDeg, 360.0);
+			if (std::fabs (diff) > 45.0) continue;
+			const double r = rotDeg + diff, a = r * PI / 180.0, ca = std::cos (a), sa = std::sin (a);
+			const double nx = q.x - (ca * p.x - sa * p.z), nz = q.z - (sa * p.x + ca * p.z);
+			const double move = std::hypot (nx - x, nz - z);
+			if (move <= best) best = move, bx = nx, bz = nz, br = r, found = true;
+		}
+	if (!found) return false;
+	x = bx, z = bz, rotDeg = br;
+	return true;
+}
+
 } // namespace builder

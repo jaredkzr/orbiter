@@ -1,0 +1,51 @@
+# Walkways in the builder (Src/Orbiter/BuilderView.cpp, basetext::MakeWalkway,
+# base builder M9): over Venus (Tests/Input/BuilderWalkway.scn) a new floating
+# base gets a second aerostat 320 m out (by Lua); the catalogue's Walkway, a
+# click on each deck, joins them (9 objects tagged WALKWAY). A span clicked is
+# selected with no gizmo; Delete removes the whole walkway; Ctrl+Z brings it back.
+
+lua V = oapi.get_objhandle ("Venus")
+lua function st () return oapi.builder_state () end
+lua function objs () return oapi.base_objects (V, "Base 1") or {} end
+lua function walks () local n = 0; for _ in (oapi.base_objects_text (V, "Base 1") or ""):gmatch ("WALKWAY") do n = n + 1 end; return n end
+wait 10
+
+keydown Left Ctrl
+key B
+keyup Left Ctrl
+waitfor @builder.site.float
+click @builder.site.float
+waitfor @builder.origin
+wait 20
+lua i, e = oapi.base_add_mesh (V, "Base 1", "BaseKit\\space_aerostat", 0, 320, 0); check ("second", i ~= nil, tostring (e))
+wait 20
+# (zoomed out over the scene: both decks in view)
+move @builder.origin+300,0
+wheel -6
+wait 10
+
+waitfor @builder.cat.walkway
+click @builder.cat.walkway
+waitfor @builder.aerostat1
+wait 3
+click @builder.aerostat0
+wait 5
+waitfor @builder.walkway.first
+click @builder.aerostat1
+wait 10
+lua check ("walkway", table.getn (objs ()) == 11 and walks () == 9, string.format ("%d objects, %d tagged; %s", table.getn (objs ()), walks (), tostring (st ().why)))
+wait 5
+screenshot BuilderWalkway.png
+
+click @builder.piece6
+wait 5
+lua check ("selected", st ().selected >= 2, string.format ("selected %d", st ().selected))
+key Delete
+wait 10
+lua check ("deleted", table.getn (objs ()) == 2 and walks () == 0, string.format ("%d objects, %d tagged", table.getn (objs ()), walks ()))
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 10
+lua check ("undo", table.getn (objs ()) == 11 and walks () == 9, string.format ("%d objects, %d tagged", table.getn (objs ()), walks ()))
+exit

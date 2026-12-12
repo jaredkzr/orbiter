@@ -1,0 +1,52 @@
+# Launch mounts in the builder (Src/Orbiter/BuilderView.cpp, basekit::SyncMounts,
+# base builder M9): on a new Earth base (Tests/Input/BuilderMount.scn: the
+# delta-glider landed in the Arizona desert) a small launch mount is placed (its
+# ghost draws its pad's circle: builder.mountpad); the base gets the mount and its
+# raised pad; the mount dragged with the gizmo takes its pad along; Ctrl+Z puts
+# both back.
+
+lua E = oapi.get_objhandle ("Earth")
+lua function st () return oapi.builder_state () end
+lua function objs () return oapi.base_objects (E, "Base 1") or {} end
+lua function text () return oapi.base_objects_text (E, "Base 1") or "" end
+wait 10
+
+keydown Left Ctrl
+key B
+keyup Left Ctrl
+waitfor @builder.site.new
+click @builder.site.new
+waitfor @builder.origin
+wait 20
+
+waitfor @builder.cat.pad.small
+move @builder.cat.pad.small
+wheel -7
+wait 3
+wait 3
+waitfor @builder.cat.launch_mount_small
+click @builder.cat.launch_mount_small
+move @builder.origin+0,220
+wait 5
+waitfor @builder.mountpad
+lua check ("ghost", st ().verdict ~= 2, string.format ("verdict %d %s", st ().verdict, st ().why))
+click @builder.origin+0,220
+wait 10
+lua o = objs (); check ("mesh", table.getn (o) == 2 and o[1].kind == "MESH", table.getn (o) .. " objects")
+lua check ("pad", text ():find ("RAISED") ~= nil and o[2] ~= nil and o[2].kind:upper ():find ("LPAD") ~= nil and math.abs (o[2].x - o[1].x) < 0.01 and math.abs (o[2].z - o[1].z) < 0.01, text ())
+key Escape
+wait 3
+
+click @builder.piece0
+waitfor @builder.gizmo.handle.z
+lua x0, z0 = objs ()[1].x, objs ()[1].z
+drag @builder.gizmo.handle.z @builder.gizmo->@builder.gizmo.handle.z*2.0 20
+wait 10
+lua o = objs (); check ("pad_follows", math.abs (o[1].x - x0) + math.abs (o[1].z - z0) > 2 and math.abs (o[2].x - o[1].x) < 0.01 and math.abs (o[2].z - o[1].z) < 0.01, string.format ("mount %.1f %.1f (was %.1f %.1f), pad %.1f %.1f, %s", o[1].x, o[1].z, x0, z0, o[2].x, o[2].z, st ().why))
+
+keydown Left Ctrl
+key Z
+keyup Left Ctrl
+wait 10
+lua o = objs (); check ("undo", table.getn (o) == 2 and math.abs (o[1].x - x0) < 0.01 and math.abs (o[1].z - z0) < 0.01 and math.abs (o[2].x - x0) < 0.01 and math.abs (o[2].z - z0) < 0.01, string.format ("mount %.1f %.1f, pad %.1f %.1f", o[1].x, o[1].z, o[2].x, o[2].z))
+exit

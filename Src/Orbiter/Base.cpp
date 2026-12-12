@@ -826,7 +826,7 @@ void Base::ScanObjectMeshes () const
 		if (spec & OBJSPEC_EXPORTVERTEX) {
 			ng = bo->nGroup();
 			for (j = 0; j < ng; j++) {
-				bo->GetGroupSpec (j, nvtx, nidx, texid, undersh, groundsh);
+				if (!bo->GetGroupSpec (j, nvtx, nidx, texid, undersh, groundsh)) continue; // [basebuilder] M9 (as the count above: a raised pad has none)
 				DWORD &ngrp     = (undersh ? ngrp_us : ngrp_os);
 				GroupSpec *&grp = (undersh ? grp_us : grp_os);
 				DWORD texidx = GetGenericTextureIdx (texid);

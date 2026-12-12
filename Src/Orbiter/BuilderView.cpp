@@ -169,6 +169,7 @@ void BuilderView::Key (int key, bool ctrl, bool shift)
 		Ctx c;
 		if (selected < 0 || dragPart || !MakeCtx (c) || selected >= (int)c.d.objects.size ()) return;
 		double x, z, r;
+		if (!basetext::WalkwayTag (c.d.objects[selected]).empty ()) { message = "a walkway follows its aerostats"; return; } // [basebuilder] M9
 		if (!basetext::Place (c.d.objects[selected], x, z, r)) return;
 		basetext::Doc before (c.d);
 		int li = builder::RunwayLights (c.d, selected);
@@ -185,10 +186,15 @@ void BuilderView::Key (int key, bool ctrl, bool shift)
 		Ctx c;
 		if (!MakeCtx (c) || selected >= (int)c.d.objects.size ()) return;
 		basetext::Doc before (c.d);
-		int li = builder::RunwayLights (c.d, selected);
-		if (li > selected) c.d.objects.erase (c.d.objects.begin () + li);
-		c.d.objects.erase (c.d.objects.begin () + selected);
-		if (li >= 0 && li < selected) c.d.objects.erase (c.d.objects.begin () + li);
+		const std::string tag = basetext::WalkwayTag (c.d.objects[selected]);
+		if (!tag.empty ()) // [basebuilder] M9 (a walkway goes whole)
+			c.d.objects.erase (std::remove_if (c.d.objects.begin (), c.d.objects.end (), [&](const basetext::Object &o) { return basetext::WalkwayTag (o) == tag; }), c.d.objects.end ());
+		else {
+			int li = builder::RunwayLights (c.d, selected);
+			if (li > selected) c.d.objects.erase (c.d.objects.begin () + li);
+			c.d.objects.erase (c.d.objects.begin () + selected);
+			if (li >= 0 && li < selected) c.d.objects.erase (c.d.objects.begin () + li);
+		}
 		builder::Check k = builder::ShipCheck (before, c.d, g_pOrbiter->Kit (), c.ships);
 		if (k.v == builder::BAD) { message = k.why; return; }
 		if (Send (c.d.objects)) selected = -1;
@@ -658,6 +664,14 @@ void BuilderView::DrawCatalogue (const Ctx &c)
 				}
 				if (ImGui::IsItemVisible ()) uianchor::SetItem (("builder.cat." + mesh).c_str ()); // (scrolled away: none)
 			}
+			if (!strcmp (ct.cat, "floating")) { // [basebuilder] M9: a walkway between two aerostats
+				bool onW = arm == Arm::WALKWAY;
+				if (ImGui::Selectable ("Walkway", onW)) {
+					if (onW) Disarm ();
+					else Disarm (), arm = Arm::WALKWAY, selected = -1;
+				}
+				if (ImGui::IsItemVisible ()) uianchor::SetItem ("builder.cat.walkway");
+			}
 		}
 	}
 	ImGui::EndChild ();
@@ -702,15 +716,45 @@ void BuilderView::DrawScene (Ctx &c)
 		return 0.0;
 	};
 	if (selected >= (int)c.d.objects.size ()) selected = -1;
+	for (size_t i = 0; i < rects.size (); i++) { // (anchors at the pieces on screen: builder.piece<N>, N the object's index)
+		if (i && owner[i] == owner[i - 1]) continue;
+		ImVec2 ps;
+		if (gizmo::Project (c.v, Vector (rects[i].x, GroundY (c, rects[i].x, rects[i].z), rects[i].z), ps)
+			&& ps.x >= 0 && ps.y >= 0 && ps.x < io.DisplaySize.x && ps.y < io.DisplaySize.y)
+			uianchor::Set (("builder.piece" + std::to_string (owner[i])).c_str (), ps.x, ps.y);
+	}
+
+	// ---- [basebuilder] M9: a walkway, two aerostats clicked ------------------
+	if (arm == Arm::WALKWAY) { DrawWalkway (c, dl, m, overUi); return; }
 
 	// ---- a ghost to place --------------------------------------------------
 	if (arm != Arm::NONE) {
 		double x, z;
 		std::vector<basetext::Object> g;
+		if (arm == Arm::MESH) DrawPorts (c, dl, c.d, -1);
 		if (!overUi && Pick (c, m, x, z) && Ghost (x, z, g)) {
 			basetext::Doc d2 (c.d);
 			int idx = (int)d2.objects.size ();
 			d2.objects.insert (d2.objects.end (), g.begin (), g.end ());
+			if (arm == Arm::MESH) { // [basebuilder] M9: a corridor snaps onto a free door near it
+				double sx2 = x, sz2 = z, sr2 = armRot;
+				if (builder::Snap (d2, idx, g_pOrbiter->Kit (), sx2, sz2, sr2)) basetext::SetPlace (d2.objects[idx], sx2, sz2, sr2);
+				if (const basekit::Piece *pc = basekit::PieceOf (d2.objects[idx], g_pOrbiter->Kit ())) // (a mount: its pad's circle)
+					if (pc->hasPad) {
+						double px, pz, pr;
+						basetext::Place (d2.objects[idx], px, pz, pr);
+						const double R = pc->padR, Y = GroundY (c, px, pz) + pc->padH;
+						ImVec2 a, b;
+						bool ok = false;
+						for (int k = 0; k <= 32; k++) {
+							double t = k * 2.0 * PI / 32.0;
+							if (!gizmo::Project (c.v, Vector (px + R * cos (t), Y, pz + R * sin (t)), b)) { ok = false; continue; }
+							if (ok) dl->AddLine (a, b, IM_COL32 (255, 220, 90, 230), ui::Px (2));
+							a = b, ok = true;
+						}
+						if (gizmo::Project (c.v, Vector (px, Y, pz), a)) uianchor::Set ("builder.mountpad", a.x, a.y);
+					}
+			}
 			check = builder::Rules (d2, idx, g_pOrbiter->Kit (), ground, c.ships);
 			std::vector<int> ow2;
 			std::vector<basekit::Rect> r2 = basekit::Footprints (d2, g_pOrbiter->Kit (), &ow2);
@@ -731,19 +775,15 @@ void BuilderView::DrawScene (Ctx &c)
 	}
 
 	// ---- the placed pieces: the selection, its gizmo -----------------------
-	for (size_t i = 0; i < rects.size (); i++) { // (anchors at the pieces on screen: builder.piece<N>, N the object's index)
-		if (i && owner[i] == owner[i - 1]) continue;
-		ImVec2 ps;
-		if (gizmo::Project (c.v, Vector (rects[i].x, GroundY (c, rects[i].x, rects[i].z), rects[i].z), ps)
-			&& ps.x >= 0 && ps.y >= 0 && ps.x < io.DisplaySize.x && ps.y < io.DisplaySize.y)
-			uianchor::Set (("builder.piece" + std::to_string (owner[i])).c_str (), ps.x, ps.y);
-	}
+	// (a walkway selected: all of it outlined, no gizmo - it follows its aerostats; M9)
+	const std::string selTag = selected >= 0 ? basetext::WalkwayTag (c.d.objects[selected]) : std::string ();
 	for (size_t i = 0; i < rects.size (); i++)
-		if (owner[i] == selected) DrawRect (c, dl, rects[i], height (c.d.objects[owner[i]]), IM_COL32 (255, 255, 255, 230), 2.0f);
+		if (owner[i] == selected || (!selTag.empty () && basetext::WalkwayTag (c.d.objects[owner[i]]) == selTag))
+			DrawRect (c, dl, rects[i], height (c.d.objects[owner[i]]), IM_COL32 (255, 255, 255, 230), 2.0f);
 	if (!dragPart) DrawPatch (c, dl, c.d, selected);
 	if (selected < 0) { check = builder::Check (); }
 	double sx = 0, sz = 0, srot = 0;
-	bool placed = selected >= 0 && basetext::Place (c.d.objects[selected], sx, sz, srot);
+	bool placed = selected >= 0 && selTag.empty () && basetext::Place (c.d.objects[selected], sx, sz, srot);
 	gizmo::Part hot = gizmo::NONE;
 	Vector origin (sx, placed ? GroundY (c, sx, sz) : 0.0, sz);
 	if (placed && !dragPart && !overUi) hot = gizmo::HitTest (c.v, origin, m, gizmo::GROUND);
@@ -764,6 +804,8 @@ void BuilderView::DrawScene (Ctx &c)
 		basetext::Doc d2 (c.d);
 		int li = builder::RunwayLights (d2, selected);
 		basetext::SetPlace (d2.objects[selected], nx, nz, nrot);
+		if (gizmo::IsMove (p) && builder::Snap (d2, selected, g_pOrbiter->Kit (), nx, nz, nrot)) // [basebuilder] M9 (a corridor dragged to a door)
+			basetext::SetPlace (d2.objects[selected], nx, nz, nrot);
 		if (li >= 0) basetext::SetPlace (d2.objects[li], nx, nz, nrot);
 		check = builder::Rules (d2, selected, g_pOrbiter->Kit (), ground, c.ships, &c.d);
 		std::vector<int> ow2;
@@ -807,6 +849,80 @@ void BuilderView::DrawScene (Ctx &c)
 			}
 		selected = best;
 	}
+}
+
+void BuilderView::DrawPorts (const Ctx &c, ImDrawList *dl, const basetext::Doc &d, int skip)
+{
+	using namespace creator;
+	struct P { double x, y, z; int obj, k; };
+	std::vector<P> all;
+	for (size_t i = 0; i < d.objects.size (); i++) {
+		if ((int)i == skip) continue;
+		const basekit::Piece *pc = basekit::PieceOf (d.objects[i], g_pOrbiter->Kit ());
+		double x, z, rot;
+		if (!pc || pc->ports.empty () || !basetext::Place (d.objects[i], x, z, rot)) continue;
+		const double a = rot * RAD, ca = cos (a), sa = sin (a);
+		for (size_t k = 0; k < pc->ports.size (); k++) {
+			const basekit::Port &q = pc->ports[k];
+			all.push_back ({ x + ca * q.x - sa * q.z, q.y, z + sa * q.x + ca * q.z, (int)i, (int)k });
+		}
+	}
+	for (const P &p : all) {
+		ImVec2 s;
+		if (!gizmo::Project (c.v, Vector (p.x, GroundY (c, p.x, p.z) + p.y, p.z), s)) continue;
+		uianchor::Set (("builder.port" + std::to_string (p.obj) + "." + std::to_string (p.k)).c_str (), s.x, s.y);
+		bool taken = false; // (another piece's port on it: a mated door)
+		for (const P &o : all) taken = taken || (o.obj != p.obj && std::hypot (o.x - p.x, o.z - p.z) < 0.01);
+		if (!taken) dl->AddCircle (s, ui::Px (6), IM_COL32 (120, 220, 255, 220), 12, ui::Px (2));
+	}
+}
+
+void BuilderView::DrawWalkway (const Ctx &c, ImDrawList *dl, const ImVec2 &m, bool overUi)
+{
+	using namespace creator;
+	struct A { int obj; double x, z; };
+	std::vector<A> aero;
+	for (size_t i = 0; i < c.d.objects.size (); i++) {
+		double x, z, r;
+		if (basetext::IsAerostat (c.d.objects[i]) && basetext::Place (c.d.objects[i], x, z, r)) aero.push_back ({ (int)i, x, z });
+	}
+	auto ScreenAt = [&](const A &a, ImVec2 &s) { return gizmo::Project (c.v, Vector (a.x, GroundY (c, a.x, a.z), a.z), s); };
+	const A *first = nullptr;
+	for (const A &a : aero) {
+		ImVec2 s;
+		const ImVec2 ds = ImGui::GetIO ().DisplaySize;
+		if (ScreenAt (a, s) && s.x >= 0 && s.y >= 0 && s.x < ds.x && s.y < ds.y) uianchor::Set (("builder.aerostat" + std::to_string (a.obj)).c_str (), s.x, s.y);
+		if (a.obj == walkFirst) first = &a;
+	}
+	if (walkFirst >= 0 && !first) walkFirst = -1; // (gone meanwhile)
+	ImVec2 fs;
+	if (first && ScreenAt (*first, fs)) {
+		uianchor::Set ("builder.walkway.first", fs.x, fs.y);
+		dl->AddCircle (fs, ui::Px (12), IM_COL32 (120, 220, 255, 230), 24, ui::Px (3));
+	}
+	double x, z;
+	if (overUi || !Pick (c, m, x, z)) return;
+	const A *hover = nullptr; // (the deck under the mouse)
+	for (const A &a : aero) if (std::hypot (x - a.x, z - a.z) <= basetext::DECK_RADIUS) hover = &a;
+	check = builder::Check ();
+	std::vector<basetext::Object> w;
+	if (first && hover && hover != first) {
+		std::string err;
+		if (!basetext::MakeWalkway (c.d, { first->x, first->z, basetext::DECK_RADIUS, 0.0 }, { hover->x, hover->z, basetext::DECK_RADIUS, 0.0 }, w, &err))
+			check.v = builder::BAD, check.why = err;
+		ImVec2 hs;
+		if (ScreenAt (*hover, hs)) {
+			dl->AddLine (fs, hs, VerdictCol (check.v), ui::Px (3));
+			if (!check.why.empty ()) dl->AddText (ImVec2 (hs.x + ui::Px (14), hs.y + ui::Px (10)), VerdictCol (check.v), check.why.c_str ());
+		}
+	}
+	ImGui::SetNextFrameWantCaptureMouse (true);
+	if (!ImGui::IsMouseClicked (ImGuiMouseButton_Left) || !hover) return;
+	if (!first || hover == first) { walkFirst = hover->obj; return; }
+	if (check.v == builder::BAD) { message = check.why; return; }
+	std::vector<basetext::Object> objs = c.d.objects;
+	objs.insert (objs.end (), w.begin (), w.end ());
+	if (Send (objs)) Disarm ();
 }
 
 void BuilderView::DrawPlace ()

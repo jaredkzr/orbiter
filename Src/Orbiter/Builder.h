@@ -109,6 +109,14 @@ private:
 /// then bisected to 0.05 m; false: no hit within maxDist
 bool PickGround (const Vector &eye, const Vector &dir, const std::function<double (const Vector &p)> &height, double maxDist, Vector &hit);
 
+// [basebuilder] M9: corridor snapping. A piece's ports (basekit::Port) mate
+// with another object's free port at the same height (0.1 m): the piece turned
+// so the two face each other (within 45 degrees of its turn) and moved so they
+// meet, the candidate moving it least, if that is within SNAP_DIST
+const double SNAP_DIST = 3.0;
+/// x, z, rotDeg: the object at index's place to try; changed (true) when it snaps
+bool Snap (const basetext::Doc &d, int index, const basekit::Catalogue &c, double &x, double &z, double &rotDeg);
+
 } // namespace builder
 
 #endif // !__BUILDER_H

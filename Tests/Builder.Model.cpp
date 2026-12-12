@@ -377,3 +377,84 @@ TEST_CASE ("Rules: a walkway between two aerostats", "[WalkwayRules]")
 	CHECK (d.objects.size () == 1);
 	CHECK (builder::DeckCheck (d, c).v == builder::OK);
 }
+
+namespace {
+// a piece's port k in the base frame (as basekit::Footprints turns it)
+void PortAt (const basetext::Object &o, const basekit::Catalogue &c, int k, double &x, double &z, double &dx, double &dz)
+{
+	const basekit::Piece *p = basekit::PieceOf (o, c);
+	REQUIRE (p);
+	REQUIRE (k < (int)p->ports.size ());
+	double ox, oz, rot;
+	REQUIRE (basetext::Place (o, ox, oz, rot));
+	const double a = rot * 3.14159265358979323846 / 180.0, ca = std::cos (a), sa = std::sin (a);
+	const basekit::Port &q = p->ports[k];
+	x = ox + ca * q.x - sa * q.z, z = oz + sa * q.x + ca * q.z;
+	dx = ca * q.dx - sa * q.dz, dz = sa * q.dx + ca * q.dz;
+}
+} // namespace
+
+TEST_CASE ("Corridors snap to doors and to each other", "[Snap]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Base0 ();
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_hab_moon", 0, 0, 0));
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_corridor_s8_moon", 0, 17.6, 3));
+	const int hab = (int)d.objects.size () - 2, cor = hab + 1;
+	double x = 0, z = 17.6, rot = 3;
+	REQUIRE (builder::Snap (d, cor, c, x, z, rot));
+	CHECK (x == Approx (0).margin (1e-6));
+	CHECK (z == Approx (16.7));
+	CHECK (std::fmod (rot + 360.0, 360.0) == Approx (0).margin (1e-6));
+	basetext::SetPlace (d.objects[cor], x, z, rot);
+	double hx, hz, hdx, hdz, px, pz, pdx, pdz;
+	PortAt (d.objects[hab], c, 0, hx, hz, hdx, hdz);
+	PortAt (d.objects[cor], c, 0, px, pz, pdx, pdz);
+	CHECK (std::hypot (px - hx, pz - hz) < 0.001);
+	CHECK (pdx * hdx + pdz * hdz == Approx (-1));
+	// 5 m off: left where it is
+	x = 5, z = 20, rot = 0;
+	CHECK_FALSE (builder::Snap (d, cor, c, x, z, rot));
+	CHECK (x == 5);
+	// another height (a Europa hab's door at 4.3 m): no snap
+	basetext::Doc e = Base0 ();
+	e.objects.push_back (basetext::MakeMesh ("BaseKit\\space_hab_europa", 0, 0, 0));
+	e.objects.push_back (basetext::MakeMesh ("BaseKit\\space_corridor_s8_moon", 0, 17.6, 3));
+	x = 0, z = 17.6, rot = 3;
+	CHECK_FALSE (builder::Snap (e, (int)e.objects.size () - 1, c, x, z, rot));
+	// a chain: the corridor, a bend on its free end, a second straight on the bend
+	basetext::SetPlace (d.objects[cor], 0, 16.7, 0);
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_corridor_bend_moon", 0.5, 25.5, 10));
+	const int bend = cor + 1;
+	x = 0.5, z = 25.5, rot = 10;
+	REQUIRE (builder::Snap (d, bend, c, x, z, rot));
+	CHECK (x == Approx (0).margin (1e-6));
+	CHECK (z == Approx (24.7));
+	basetext::SetPlace (d.objects[bend], x, z, rot);
+	PortAt (d.objects[bend], c, 1, px, pz, pdx, pdz);
+	CHECK (px == Approx (4));
+	CHECK (pz == Approx (24.7));
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_corridor_s8_moon", 8.5, 25, 268));
+	const int s2 = bend + 1;
+	x = 8.5, z = 25, rot = 268;
+	REQUIRE (builder::Snap (d, s2, c, x, z, rot));
+	CHECK (x == Approx (8));
+	CHECK (z == Approx (24.7));
+	basetext::SetPlace (d.objects[s2], x, z, rot);
+	Flat g;
+	for (int i : { hab, cor, bend, s2 }) {
+		INFO (i);
+		CHECK (builder::Rules (d, i, c, g, {}).v == builder::OK);
+	}
+	// the hab's door, taken by the first corridor: not offered to another
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_corridor_s8_moon", 0.5, 17, 0));
+	x = 0.5, z = 17, rot = 0;
+	if (builder::Snap (d, (int)d.objects.size () - 1, c, x, z, rot)) { // (it may snap elsewhere; never onto the taken door)
+		basetext::SetPlace (d.objects.back (), x, z, rot);
+		double ax, az, adx, adz, bx2, bz2, bdx, bdz;
+		PortAt (d.objects.back (), c, 0, ax, az, adx, adz);
+		PortAt (d.objects.back (), c, 1, bx2, bz2, bdx, bdz);
+		CHECK (std::hypot (ax - hx, az - hz) > 0.01);
+		CHECK (std::hypot (bx2 - hx, bz2 - hz) > 0.01);
+	}
+}

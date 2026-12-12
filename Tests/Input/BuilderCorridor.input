@@ -1,0 +1,68 @@
+# Corridors in the builder (Src/Orbiter/BuilderView.cpp, builder::Snap, base
+# builder M9): on a new Moon base (Tests/Input/BuilderCorridor.scn: the
+# delta-glider landed 4 km north of Brighton Beach) a habitat is placed; a
+# straight corridor armed and held near its door snaps onto it (the door's
+# anchor builder.port0.0: the corridor's near end on it, facing it); a bend
+# held near the corridor's free end snaps onto that.
+
+lua M = oapi.get_objhandle ("Moon")
+lua function st () return oapi.builder_state () end
+lua function objs () return oapi.base_objects (M, "Base 1") or {} end
+wait 10
+
+keydown Left Ctrl
+key B
+keyup Left Ctrl
+waitfor @builder.site.new
+click @builder.site.new
+waitfor @builder.origin
+wait 20
+
+# a habitat away from the glider (x points at it)
+waitfor @builder.cat.space_dome
+move @builder.cat.space_dome
+wheel -3
+wait 3
+waitfor @builder.cat.space_hab_moon
+click @builder.cat.space_hab_moon
+move @builder.origin+0,200
+wait 5
+click @builder.origin+0,200
+wait 10
+lua check ("hab", table.getn (objs ()) == 1, table.getn (objs ()) .. " objects")
+key Escape
+wait 3
+
+# a straight corridor near the door (its centre ~4 m past it): snapped
+# (the corridors are at the catalogue's end: scrolled to)
+move @builder.cat.space_hab_moon
+wheel -4
+wait 3
+wait 3
+waitfor @builder.cat.space_corridor_s8_moon
+click @builder.cat.space_corridor_s8_moon
+waitfor @builder.port0.0
+move @builder.piece0->@builder.port0.0*1.3
+wait 5
+lua check ("ghost", st ().verdict == 0, string.format ("verdict %d %s", st ().verdict, st ().why))
+click @builder.piece0->@builder.port0.0*1.3
+wait 10
+lua o = objs (); h = o[1]; c = o[2]
+lua a = h and h.rot * math.pi / 180 or 0; ex, ez = h and h.x - math.sin (a) * 16.7 or 0, h and h.z + math.cos (a) * 16.7 or 0
+lua check ("snapped", c ~= nil and math.abs (c.x - ex) < 0.01 and math.abs (c.z - ez) < 0.01 and math.abs (math.fmod (c.rot - h.rot + 360, 360)) < 0.01, c and string.format ("corridor at %.3f %.3f rot %.2f (door's %.3f %.3f rot %.2f)", c.x, c.z, c.rot, ex, ez, h.rot) or "no corridor")
+key Escape
+wait 3
+
+# a bend near the corridor's free end: snapped on (its port 0 there)
+click @builder.cat.space_corridor_bend_moon
+waitfor @builder.port1.1
+move @builder.port1.0->@builder.port1.1*1.5
+wait 5
+click @builder.port1.0->@builder.port1.1*1.5
+wait 10
+lua o = objs (); b = o[3]; c = o[2]; a = c.rot * math.pi / 180; bx, bz = c.x - math.sin (a) * 8, c.z + math.cos (a) * 8
+lua check ("bend_snapped", b ~= nil and math.abs (b.x - bx) < 0.01 and math.abs (b.z - bz) < 0.01, b and string.format ("bend at %.3f %.3f rot %.2f (expected %.3f %.3f)", b.x, b.z, b.rot, bx, bz) or "no bend")
+key Escape
+wait 5
+screenshot BuilderCorridor.png
+exit

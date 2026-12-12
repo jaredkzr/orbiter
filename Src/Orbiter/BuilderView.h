@@ -93,10 +93,13 @@ private:
 	void DrawScene (Ctx &c);
 	void DrawRect (const Ctx &c, ImDrawList *dl, const basekit::Rect &r, double height, ImU32 col, float th) const;
 	bool Ghost (double x, double z, std::vector<basetext::Object> &out) const; ///< the armed piece at x, z
-	void Disarm () { arm = Arm::NONE; check = builder::Check (); }
+	void Disarm () { arm = Arm::NONE; check = builder::Check (); walkFirst = -1; }
 	void Undo (bool redo);
 
-	enum class Arm { NONE, MESH, PAD, RUNWAY, ROAD };
+	enum class Arm { NONE, MESH, PAD, RUNWAY, ROAD, WALKWAY };
+	int walkFirst = -1;            // (WALKWAY, M9: the first aerostat clicked, -1 none yet)
+	void DrawWalkway (const Ctx &c, ImDrawList *dl, const ImVec2 &m, bool overUi); ///< WALKWAY armed: two aerostats clicked
+	void DrawPorts (const Ctx &c, ImDrawList *dl, const basetext::Doc &d, int skip); ///< anchors at the pieces' ports, marks on the free ones (M9)
 	Arm arm = Arm::NONE;
 	std::string armMesh;           // (MESH: its file, BaseKit\<mesh>)
 	int armPad = 1;                // (PAD: 0 small, 1 medium, 2 large)
