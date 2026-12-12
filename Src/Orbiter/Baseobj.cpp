@@ -14,6 +14,7 @@
 #include "Log.h"
 #include "Shadow.h"
 #include "Util.h"
+#include "BaseKit.h"
 
 using namespace std;
 
@@ -75,6 +76,8 @@ BaseObject *BaseObject::Create (const Base *_base, istream &is)
 			bo = new Train2 (_base); TRACENEW
 		} else if (!_stricmp (tok, "SOLARPLANT")) {
 			bo = new SolarPlant (_base); TRACENEW
+		} else if (!_stricmp (tok, "ROAD")) { // [basebuilder] M8
+			bo = new Road (_base); TRACENEW
 		} else {
 			LOGOUT ("BaseObject: Parse error");
 			return 0;
@@ -136,7 +139,7 @@ void BaseObject::Setup ()
 {
 	base->Rel_EquPos (relpos, equpos.x, equpos.y);
 	// (a floating base's objects: about its origin, not on the ground)
-	elev = (base->Floating() ? base->Elevation() : base->RefPlanet()->Elevation (equpos.x, equpos.y));
+	elev = (base->Floating() ? base->Elevation() : base->RefPlanet()->GroundElevation (equpos.x, equpos.y));
 	yofs = elev - base->Elevation();
 	if (base->MapObjectsToSphere())
 		yofs += ElevCorrection (relpos.x, relpos.z);
@@ -172,7 +175,7 @@ void BaseObject::MapToAltitude (NTVERTEX *vtx, int nvtx)
 	if (base->Floating()) return;
 	for (int i = 0; i < nvtx; i++) {
 		base->Rel_EquPos (Vector (vtx[i].x, vtx[i].y, vtx[i].z), lng, lat);
-		vtx[i].y += (float)base->RefPlanet()->Elevation (lng, lat) - elev;
+		vtx[i].y += (float)base->RefPlanet()->GroundElevation (lng, lat) - elev;
 	}
 }
 
@@ -2869,9 +2872,9 @@ void Train::Setup ()
 	double lng, lat;
 	if (base->Floating()) return;
 	base->Rel_EquPos (Vector(end1.x, end1.y, end1.z), lng, lat);
-	end1.y += base->RefPlanet()->Elevation (lng, lat)-base->Elevation();
+	end1.y += (base->Floating() ? base->Elevation() : base->RefPlanet()->GroundElevation (lng, lat))-base->Elevation();
 	base->Rel_EquPos (Vector(end2.x, end2.y, end2.z), lng, lat);
-	end2.y += base->RefPlanet()->Elevation (lng, lat)-base->Elevation();
+	end2.y += (base->Floating() ? base->Elevation() : base->RefPlanet()->GroundElevation (lng, lat))-base->Elevation();
 }
 
 void Train::FillTrainSpec (TRAINSPEC *spec, int type, double height) const
@@ -3776,4 +3779,135 @@ Mesh *SolarPlant::ExportShadowMesh (double &shelev)
 	}
 	shelev = yofs;
 	TRACENEW; return new Mesh (vtx, nvtx, idx, nidx);
+}
+
+// ======================================================================================
+// [basebuilder] M8: ground marks (roads, the patches under pieces)
+
+int GroundMark::BodySurface (bool asphalt) const
+{
+	if (_stricmp (base->RefPlanet()->Name(), "Earth")) return GMSURF_REGOLITH;
+	return asphalt ? GMSURF_ASPHALT : GMSURF_CONCRETE;
+}
+
+void GroundMark::GetSpec (int i, GROUNDMARKSPEC *spec) const
+{
+	const GroundArea &a = areas[i];
+	spec->pos = _V(a.x, 0.0, a.z);
+	spec->dir = a.dir;
+	spec->halfLen = a.hl, spec->halfWid = a.hw;
+	spec->type = MarkType ();
+	spec->surface = surface;
+}
+
+void GroundMark::Activate ()
+{
+	if (built) return;
+	built = true;
+	// each area cells at most CELL a side (laid on the ground at their vertices: the levelled
+	// ground is flat), less what lies on it (each piece a fan)
+	const double CELL = 10.0, U = PAVE_SLAB * PAVE_TEXSLABS;
+	std::vector<basekit::Poly> cut;
+	for (const auto &h : holes) {
+		basekit::Poly p;
+		for (const auto &q : h) p.push_back ({ q.first, q.second });
+		cut.push_back (p);
+	}
+	for (size_t ai = 0; ai < areas.size (); ai++) {
+		const GroundArea &a = areas[ai];
+		if (a.hl <= 0.0 || a.hw <= 0.0) continue;
+		if (ai) { // (the areas before it: overlaps drawn once)
+			const GroundArea &e = areas[ai - 1];
+			cut.push_back (basekit::RectPoly ({ e.x, e.z, e.hl, e.hw, e.dir * DEG }));
+		}
+		int nl = std::max (1, (int)ceil (2.0 * a.hl / CELL)), nw = std::max (1, (int)ceil (2.0 * a.hw / CELL));
+		double cx = cos (a.dir), cz = sin (a.dir); // (along; across: -cz, cx)
+		for (int i = 0; i < nl; i++)
+			for (int j = 0; j < nw; j++) {
+				double u0 = -a.hl + 2.0 * a.hl * i / nl, u1 = -a.hl + 2.0 * a.hl * (i + 1) / nl;
+				double w0 = -a.hw + 2.0 * a.hw * j / nw, w1 = -a.hw + 2.0 * a.hw * (j + 1) / nw;
+				basekit::Rect r{ a.x + cx * 0.5 * (u0 + u1) - cz * 0.5 * (w0 + w1), a.z + cz * 0.5 * (u0 + u1) + cx * 0.5 * (w0 + w1),
+					0.5 * (u1 - u0), 0.5 * (w1 - w0), a.dir * DEG };
+				std::vector<basekit::Poly> pieces { basekit::RectPoly (r) };
+				for (const basekit::Poly &h : cut) {
+					std::vector<basekit::Poly> nxt;
+					for (const basekit::Poly &p : pieces) {
+						std::vector<basekit::Poly> s = basekit::Subtract (p, h);
+						nxt.insert (nxt.end (), s.begin (), s.end ());
+					}
+					pieces.swap (nxt);
+				}
+				for (const basekit::Poly &p : pieces) {
+					if (p.size () < 3 || vtx.size () + p.size () > 65535) continue;
+					WORD v0 = (WORD)vtx.size ();
+					for (const basekit::Pt &q : p) {
+						double dx = q.x - a.x, dz = q.z - a.z;
+						NTVERTEX v{};
+						v.x = (float)q.x, v.z = (float)q.z, v.ny = 1.0f;
+						v.tu = (float)((cx * dx + cz * dz) / U), v.tv = (float)((-cz * dx + cx * dz) / U);
+						vtx.push_back (v);
+					}
+					for (size_t k = 1; k + 1 < p.size (); k++) {
+						WORD q = (WORD)(v0 + k), r2 = (WORD)(v0 + k + 1);
+						const NTVERTEX &A = vtx[v0], &B = vtx[q], &C = vtx[r2];
+						double ny = (B.z - A.z) * (C.x - A.x) - (B.x - A.x) * (C.z - A.z); // (front: as the runways' - this > 0)
+						if (ny < 0.0) std::swap (q, r2);
+						idx.push_back (v0), idx.push_back (q), idx.push_back (r2);
+					}
+				}
+			}
+	}
+	MapToAltitude (vtx.data (), (int)vtx.size ());
+	MapToCurvature (vtx.data (), (int)vtx.size ());
+	ngrp = idx.empty () ? 0 : 1;
+}
+
+bool GroundMark::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &texid, bool &undershadow, bool &groundshadow)
+{
+	if (grp != 0 || idx.empty ()) return false;
+	nvtx = (DWORD)vtx.size (), nidx = (DWORD)idx.size ();
+	static const LONGLONG tex[3] = { NameToId ("RunwayConcrete"), NameToId ("RunwayAsphalt"), NameToId ("PadPavers") };
+	texid = tex[std::clamp (surface, 0, 2)];
+	undershadow = true;
+	groundshadow = false;
+	return true;
+}
+
+void GroundMark::ExportGroup (int grp, NTVERTEX *v, WORD *ix, DWORD &idx_ofs)
+{
+	if (grp != 0) return;
+	memcpy (v, vtx.data (), vtx.size () * sizeof (NTVERTEX));
+	WORD o = (WORD)idx_ofs;
+	for (WORD w : idx) *ix++ = w + o;
+}
+
+int Road::Read (istream &is)
+{
+	char cbuf[256], *cp, label[32] = "";
+	double e1[3] = { 0, 0, 0 }, e2[3] = { 0, 0, 0 }, width = 8.0;
+	do {
+		if (!is.getline (cbuf, 256)) return 1; // premature end of file
+		cp = trim_string (cbuf);
+		label[0] = '\0';
+		sscanf (cp, "%31s", label);
+		if (!_stricmp (label, "END1")) sscanf (cp + 4, "%lf%lf%lf", e1, e1 + 1, e1 + 2);
+		else if (!_stricmp (label, "END2")) sscanf (cp + 4, "%lf%lf%lf", e2, e2 + 1, e2 + 2);
+		else if (!_stricmp (label, "WIDTH")) sscanf (cp + 5, "%lf", &width);
+		else if (!_stricmp (label, "SURFACE")) {
+			char m[32] = "";
+			sscanf (cp + 7, "%31s", m);
+			surface = !_stricmp (m, "asphalt") ? GMSURF_ASPHALT : !_stricmp (m, "concrete") ? GMSURF_CONCRETE
+				: !_stricmp (m, "regolith") ? GMSURF_REGOLITH : -1;
+		}
+	} while (_stricmp (label, "END"));
+	if (surface < 0) surface = BodySurface (true);
+	double dx = e2[0] - e1[0], dz = e2[2] - e1[2];
+	areas.push_back ({ 0.5 * (e1[0] + e2[0]), 0.5 * (e1[2] + e2[2]), 0.5 * std::hypot (dx, dz), 0.5 * std::max (width, 0.1), atan2 (dz, dx) });
+	return 0;
+}
+
+PatchSet::PatchSet (const Base *_base, const std::vector<GroundArea> &a): GroundMark (_base)
+{
+	areas = a;
+	surface = BodySurface (false);
 }

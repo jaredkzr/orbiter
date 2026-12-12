@@ -59,6 +59,9 @@ public:
 	/// [basebuilder] A stock base (from Config/, or a save's or a live edit
 	/// of one: it keeps its name), not one a player made
 	bool Stock () const { return stock; }
+	/// [basebuilder] Made by the text constructor (a player's base, an edited
+	/// stock base): its pieces clear the ground under them (GroundClearing)
+	bool FromText () const { return fromText; }
 	/// [basebuilder] Each Base made has its own (the client's visual of a base
 	/// follows it: an edited base is a new Base)
 	uint32_t Revision () const { return revision; }
@@ -103,7 +106,7 @@ public:
 	/// on a slope), blended back to the data's ground about it. Areas of one
 	/// group (> 0) share a level: the mean over all of them. Landing pads in
 	/// a level area take its level
-	struct Grade { double x, z, len, wid, bearing; bool plane; int group; bool level = false; bool paved = true; }; // (level: across it, a runway; paved: not a lakebed runway's bare ground)
+	struct Grade { double x, z, len, wid, bearing; bool plane; int group; bool level = false; bool paved = true; int layer = 0; }; // (level: across it, a runway; paved: not a lakebed runway's bare ground; layer: [basebuilder] M8 1 a road, 2 a piece's ground patch - blended under the pads and other grades, TerrainDetail::PadLevel)
 	const std::vector<Grade> &Grades () const { return grades; }
 	/// Bare earth about the base (BareEarth = radius [blend], [m]; default
 	/// none, blend 3000): the elevation data are surface models (trees,
@@ -132,6 +135,10 @@ public:
 	static const char *GenericTextureName (LONGLONG id);
 	/// Its landing pad pad (0-based); false: none
 	bool GetPadSpec (DWORD pad, PADSPEC *spec) const;
+	/// [basebuilder] M8: its roads, then its pieces' ground patches (spec may be null); their count
+	DWORD GetGroundMarks (GROUNDMARKSPEC *spec, DWORD n) const;
+	/// [basebuilder] M8: the margin of its pieces' ground patches (GroundPatch; 0: none, or floating) [m]
+	double GroundPatchMargin () const { return patchMargin; }
 	/// how far its landing pad pad's mesh reaches from its centre [m] (0: none)
 	double PadReach (DWORD pad) const;
 	/// [basebuilder] how near its centre a touchdown takes the pad [m]: the
@@ -282,6 +289,7 @@ private:
 	struct Deck { double x, z, r, h; };
 	std::vector<Deck> decks;       // a floating base's decks (base frame)
 	std::vector<Grade> grades;     // graded ground (base frame)
+	double patchMargin = 0.0;      // [basebuilder] M8 (GroundPatch)
 	double bareR = 0.0, bareBlend = 3000.0; // bare earth about the base (BareEarth) [m]
 	std::vector<BareKeep> bareKeep; // areas the bare earth leaves alone (base frame)
 	Vector rpos;                   // base position in local planet frame
@@ -304,6 +312,7 @@ private:
 	Nav **vor;                     // list of VOR transmitters
 	bool vorRegistered = false;    // [basebuilder] (in the planet's list: the planet's to delete)
 	bool stock = true;             // [basebuilder]
+	bool fromText = false;         // [basebuilder]
 	uint32_t revision;             // [basebuilder]
 
 	BaseObject **obj;              // list of base objects

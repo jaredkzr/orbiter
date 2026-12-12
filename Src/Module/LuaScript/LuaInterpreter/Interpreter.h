@@ -418,7 +418,9 @@ protected:
 	static int oapi_base_rename (lua_State *L); // [basebuilder]
 	static int oapi_base_add_mesh (lua_State *L); // [basebuilder]
 	static int oapi_base_add_pad (lua_State *L); // [basebuilder]
-	static int oapi_base_add_runway (lua_State *L); // [basebuilder]
+	static int oapi_base_add_runway (lua_State *L);
+	static int oapi_base_add_road (lua_State *L); // [basebuilder] M8
+	static int oapi_base_groundmarks (lua_State *L); // [basebuilder] M8 // [basebuilder]
 	static int oapi_base_move_object (lua_State *L); // [basebuilder]
 	static int oapi_base_remove_object (lua_State *L); // [basebuilder]
 	static int oapi_base_objects (lua_State *L); // [basebuilder]
@@ -426,6 +428,17 @@ protected:
 	static int oapi_base_revision (lua_State *L); // [basebuilder]
 	static int oapi_base_hulls_ready (lua_State *L); // [basebuilder]
 	static int oapi_save_frame (lua_State *L); // [basebuilder]
+	static int oapi_basekit_pieces (lua_State *L); // [basebuilder]
+	static int oapi_basekit_resolve (lua_State *L); // [basebuilder]
+	static int oapi_base_vklights (lua_State *L); // [basebuilder]
+	static int oapi_base_set_objects (lua_State *L); // [basebuilder] M5
+	static int oapi_base_objects_text (lua_State *L);
+	static int oapi_base_reset (lua_State *L);
+	static int oapi_builder_state (lua_State *L); // [basebuilder] M5
+	static int oapi_launch_pad (lua_State *L); // [basebuilder] M6
+	static int oapi_launch_runway (lua_State *L);
+	static int oapi_launch_orbit (lua_State *L);
+	static int oapi_launch_state (lua_State *L);
 	static int oapi_get_baseequpos (lua_State *L);
 	static int oapi_get_basepadcount (lua_State *L);
 	static int oapi_get_basepadequpos (lua_State *L);
@@ -582,6 +595,12 @@ protected:
 	static int oapi_scatter_objects(lua_State* L);
 	static int oapi_site_material(lua_State* L);
 	static int oapi_city_buildings(lua_State* L);
+	static int oapi_scatter_changes (lua_State *L); // [basebuilder]
+	static int oapi_city_changes (lua_State *L);
+	static int oapi_scatter_generation (lua_State *L);
+	static int oapi_city_generation (lua_State *L);
+	static int oapi_scatter_cached (lua_State *L);
+	static int oapi_city_cached (lua_State *L);
 
 	// Vessel functions
 	static int oapi_get_propellanthandle (lua_State *L);

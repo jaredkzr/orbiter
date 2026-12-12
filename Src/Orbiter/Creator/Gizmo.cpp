@@ -111,6 +111,13 @@ int AxisIndex (Part p)
 	}
 }
 
+bool Shown (Part p, unsigned mask)
+{
+	if (mask & GROUND) return p == AX || p == AZ || p == PZX || p == RY;
+	if (IsRing (p)) return (mask & ROTATE) != 0;
+	return p != NONE && (mask & MOVE) != 0;
+}
+
 Part HitTest (const View &v, const Vector &o, const ImVec2 &mp, unsigned mask)
 {
 	ImVec2 so;
@@ -122,12 +129,13 @@ Part HitTest (const View &v, const Vector &o, const ImVec2 &mp, unsigned mask)
 	// the viewer or a plane seen near edge on would cover it)
 	float dc2 = (mp.x - so.x) * (mp.x - so.x) + (mp.y - so.y) * (mp.y - so.y), mc = MIDDLE * ARROW_PX * px;
 	if (dc2 < mc * mc) return NONE;
-	if (mask & MOVE) {
+	if (mask & (MOVE | GROUND)) {
 		// a plane's square: inside it wins (inside two, as they overlap on the screen: the nearer)
 		Part plane = NONE;
 		double nearest = 1e30;
 		Vector eye = Eye (v), ray = Ray (v, mp);
 		for (Part p : { PXY, PYZ, PZX }) {
+			if (!Shown (p, mask)) continue;
 			Vector a, b;
 			PlaneAxes (p, a, b);
 			ImVec2 q[4];
@@ -143,6 +151,7 @@ Part HitTest (const View &v, const Vector &o, const ImVec2 &mp, unsigned mask)
 		if (plane != NONE) return plane;
 		// the arrows (from ARROW_FROM of their length to their tip)
 		for (Part p : { AX, AY, AZ }) {
+			if (!Shown (p, mask)) continue;
 			ImVec2 a, b;
 			Vector e = Axis (p);
 			if (!Project (v, o + e * (ARROW_FROM * L), a) || !Project (v, o + e * L, b)) continue;
@@ -154,8 +163,9 @@ Part HitTest (const View &v, const Vector &o, const ImVec2 &mp, unsigned mask)
 	}
 	// (a ring seen nearly edge on crosses the middle: the middle is left to the part itself, its body's drag)
 	float rc = RING_CLEAR * ARROW_PX * px;
-	if ((mask & ROTATE) && dc2 >= rc * rc)
+	if ((mask & (ROTATE | GROUND)) && dc2 >= rc * rc)
 		for (Part p : { RX, RY, RZ }) {
+			if (!Shown (p, mask)) continue;
 			Vector u, w;
 			RingBasis (p, u, w);
 			double R = RING * L;

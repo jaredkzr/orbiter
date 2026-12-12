@@ -90,6 +90,7 @@ public:
 		float sky[3];               // skylight above the decks
 		double time;                // [s]
 		MATRIX3 viewToPlanet;       // camera frame -> planet frame (rotation)
+		bool surfaceInPrepass = true; // [basebuilder] M7: the planet's map in the prepass (else all there is an object's: a floating base's decks too)
 	};
 	/// Ray-march a gas giant's decks (outside rendering scopes, after the prepass)
 	void RenderGasGiant (const GasGiantFrame &f);

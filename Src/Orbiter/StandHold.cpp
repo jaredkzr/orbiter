@@ -77,7 +77,7 @@ bool StandHold::Place ()
 	Vector C ((sv ? sv->GPos () : s->GPos ()) + (H - G));
 	double lng, lat, rad;
 	pl->GlobalToEquatorial (C, lng, lat, rad);
-	double cgelev = rad - pl->Size () - pl->Elevation (lng, lat);
+	double cgelev = rad - pl->Size () - pl->ElevationUnder (lng, lat, rad - pl->Size ()); // [basebuilder] M7 (its own level)
 	Matrix hrot (sv ? sv->GRot () : s->GRot ());
 	hrot.tpremul (pl->GRot ());
 	if (sv) {

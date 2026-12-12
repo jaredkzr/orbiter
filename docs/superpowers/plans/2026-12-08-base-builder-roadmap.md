@@ -12,11 +12,11 @@ milestone leaves working, tested software.
 | M1 | Save-carried bases — **landed 2026-12-09** (b14f5d0..e1bd197, branch base-builder/m1) | 1 (BEGIN_BASES), 3 (text form) | A base made from text; `BEGIN_BASES` NEW/EDIT/REMOVE applied in each Planet constructor before `Planet::Setup` (so levelling, decks and dry land come from the final list) and written on save; damaged sections kept; VK lights and runway lights from the base's own text. Round-trip tested; full serial ctest 342/342. | — |
 | M2 | Worlds — **landed 2026-12-10** (d2ca8d2..HEAD, branch base-builder/m2; final review fixes included) | 1, 2, 5 (ship snapshots) | `Worlds/<name>/` folders, `BEGIN_WORLD`, autosave rotation, quicksave into the world, `BEGIN_SHIPDEFS` + `ShipDefs/` snapshots, launcher Worlds tab (Continue / Load / New from scenario / Fresh start with a first ship / Rename / Delete). | M1 |
 | M3 | Live base edits — **landed 2026-12-10** (d3e2068..HEAD, branch base-builder/m3 from m2) | 3 | `BaseEdit` API: create / delete / add, move, remove object at runtime; per-base rebuild of levelling (TerrainDetail flats, tile invalidation), collision hulls (content-hash cache), pads and runways, nav; VK client rebuilds the changed base. Lua bindings for tests. Parked-ship refusal rules. | M1 |
-| M4 | Piece catalogue + Earth clearing | 4 (catalogue), 9, 7 (body variants) | `Config/BaseKit/Catalogue.cfg` generated from `footprints.json` / `kit_lights.json`; closest-match body variants; city and scatter runtime clearing + `BEGIN_CLEARED`. | M3 |
-| M5 | Builder mode UI | 4 | Site picker on map/globe, placement camera, catalogue panel, ghost preview with rule colours, Creator gizmo move/rotate, delete, undo/redo, stock base copy-on-edit + Reset to stock. | M3, M4 |
-| M6 | Launch dialog + orbit spawn | 5 | Spawn stock/Creator ships on pads and runway thresholds (size and occupancy checks), orbit spawn (body, altitude or Ap/Pe, inclination, LAN), last-ship-lost opens the dialog. | M2, M3 |
-| M7 | Floating bases | 4 (floating) | Aerostats as pieces adding 75 m decks; deck-only placement; floating base creation at a chosen altitude. | M5 |
-| M8 | Ground patch + roads | 7 | Procedural ground patch per footprint (body material), road piece (graded, drawn). | M3, M5 |
+| M4 | Piece catalogue + Earth clearing — **landed 2026-12-11** (bf1dda9..HEAD, branch base-builder/m4 from main; final review fixes included) | 4 (catalogue), 9, 7 (body variants) | `Config/BaseKit/Catalogue.cfg` generated from `footprints.json` / `kit_lights.json`; closest-match body variants; kit lights follow edited pieces; city and scatter cleared under each piece's footprint (no `BEGIN_CLEARED`: the bases carry it); only the cells near an edit made again, in the core and the Vulkan client. Full serial ctest 385/385. | M3 |
+| M5 | Builder mode UI — **landed 2026-12-11** (ea8cbeba..HEAD, branch base-builder/m5 from m4; final review fixes included) | 4 | Ctrl+B / toolbar Build / Esc menu: site step (body, bases nearest first, map, New base here), orbit placement camera, catalogue panel, ghost preview with rule colours, Creator gizmo (GROUND mask) move/rotate, R turns, delete, undo/redo, stock base copy-on-edit + Reset to stock. Full serial ctest 394/394. | M3, M4 |
+| M6 | Launch dialog + orbit spawn — **landed 2026-12-12** (c1120e5..HEAD, branch base-builder/m6 from m5; final review fixes included) | 5 | Spawn stock/Creator ships on pads and runway thresholds (size and occupancy checks), orbit spawn (body, altitude or Ap/Pe, inclination, LAN), last-ship-lost opens the dialog (in a world). Full serial ctest 404/404. | M2, M3 |
+| M7 | Floating bases — **landed 2026-12-12** (c15a0f0..HEAD, branch base-builder/m7 from m6; final review and playtest fixes included) | 4 (floating) | Aerostats as pieces adding 75 m decks (`BEGIN_DECKS` derived on every edit); deck-only placement; floating base creation at a chosen altitude (builder site step, any body, gas giants with deck-only ground); decks are ground only for what is on or over them; ships land on their own level; the Vulkan client draws floating bases within a gas giant's cloud decks. Full serial ctest 411/411. | M5 |
+| M8 | Ground patch + roads — **landed 2026-12-12** (e2971da..HEAD, branch base-builder/m8 from m7; final review and playtest fixes included) | 7 | `GroundPatch = 5` in new bases' text: each kit piece's box + 5 m levelled (a cluster one level, shared with a pad it touches) and drawn (Earth concrete, elsewhere compacted regolith as a decal darkening the ground); ROAD pieces (4–20 m wide, 20–500 m long) graded along, level across, asphalt with lines on Earth; meshes cut about pads and runways; roads and patches ramp to pads; builder Road item and patch outline. Full serial ctest 415/415. | M3, M5 |
 | M9 | Art: corridor kit, launch mount, aerostat walkways | 8 | **STOP: ask the user before starting any Blender work.** Then the three kits via `Utils/BaseKit/blender_kit.py`, catalogue entries, snap points, strip decks for walkways. | M5, M7 |
 | — | Acceptance | 6 | Full serial ctest, offscreen screenshots (Moon, Mars, exoplanet, floating), frame-time check with the bench harness, playtest of the success story. | all |
 
@@ -130,3 +130,209 @@ Project rules that apply to every milestone:
   readers can race the swap; stock VK runway lights can linger until the
   VBase rebuild.
 
+## Notes for later milestones (from M8)
+
+- Base text: `GroundPatch = <margin m>` in the header (new bases: 5; stock
+  and pre-M8 bases have none, so nothing changes for them); `ROAD` objects
+  (END1, END2, WIDTH, SURFACE) placed by their ends like runways.
+  `basekit::PatchAreas` (kit MESH pieces with a box, not aerostats, grown by
+  the margin, union-find clusters), `basekit::Subtract`/`RectPoly`.
+- Core: `Base::Grade::layer` 1 road, 2 patch; `TerrainDetail::PadLevel`
+  composites layer grades (roads, then patches over them) under the pads and
+  classic grades, and a pad whose level circle touches a patch cluster shares
+  its level. `GroundMark` objects (`Road`, `PatchSet`): cells <= 10 m cut about
+  pads, runways, earlier roads (a patch: also roads, earlier areas).
+  `MESHGRP_ROAD`/`MESHGRP_PATCH`; regolith ones also `MESHGRP_UNPAVED`.
+  OAPI `oapiGetBaseGroundMarks`, `oapiBaseAddRoad`; Lua `base_groundmarks`,
+  `base_add_road` (0-based like `base_add_runway`).
+- Vulkan: frame `marks[256]` (MarkGpu, 3 vec4); group range code
+  `-1 - (first + 512 count + 262144 kind)`, kinds 0 runways, 1 pads, 2 roads,
+  3 patches; `mark.glsl` (MarkFind: the mark a point is deepest in). Regolith
+  marks are decals (alpha over black) over the terrain: never give them an
+  albedo of their own (it cannot match mottled, differently lit terrain).
+- Collision hulls are cached by shape (each part shifted by its lowest point).
+- Deferred from the M8 review: no migration adds `GroundPatch` to pre-M8
+  player bases; `Base::FootprintRadius` ignores roads; `oapiBaseAddRoad`
+  does not validate sizes; a regolith road's ragged edge inside a patch;
+  GroundMarkView's "drawn" check weaker than ring/strip masks; no
+  rolls-along-a-road or clustered piece-on-level checks; WORD index wrap past
+  65 k merged road/patch vertices; road meshes are 10 m chords (terrain may
+  poke above them on steep ramps into pads: 2 m cells would fix it).
+- Deferred from the M8 playtest: base meshes black once at 1e5x warp; a
+  transient dark crack while terrain remeshes after an edit; a ship launched
+  on a built pad starts gear up.
+
+## Notes for later milestones (from M7)
+
+- Floating base text: `Altitude = <m>` in the header and `BEGIN_DECKS`
+  ("x z r h" per deck) derived from the `space_aerostat` meshes
+  (`basetext::SyncDecks`, DECK_RADIUS 75 m) on every commit; `builder::
+  DeckCheck` (pieces on a deck, DECK_OVERHANG 10 m; a floating base keeps one
+  aerostat) runs in `Editor::Commit` for every edit path. OAPI
+  `oapiBaseCreateFloating`; Lua `base_create (hP, name, lng, lat [, alt])`.
+- Ground levels: `ElevationManager::ElevationUnder (lat, lng, alt)` counts a
+  deck only up to DECK_REACH = 50 m over the asker; `Elevation` is the top
+  level (legacy callers; never NO_GROUND). `Planet::GroundElevation` is the
+  ground's own (terrain and decks lying on it) for ground bases, their
+  objects and pads. A gas giant with a floating base has a deck-only manager
+  (`Planet::DeckGround`, `HasGround ()`); off its decks `ElevationUnder`
+  returns NO_GROUND (-1e9) and `SurfParam::noGround` is set.
+- Landing: `Vessel::InitLanded` takes the level the ship is at (within
+  max(100 m, 10 sizes) of its old place), else, for a status naming a base
+  within 5 km (`Vessel::landAt`), that base's level, else the top one.
+  Lua's `defset_status` keeps fields the script leaves out (the base too).
+- Builder: `BuilderState.floating`; the site step's "New floating base" and
+  altitude field (`builder.site.float`, `builder.site.alt`, default the 1-bar
+  level, else 1 km over the ground); on a floating base the pivot, picking
+  and ghost use the deck plane, the "Floating" category comes first.
+- M8: a ground patch and roads belong to ground bases only; a floating base
+  has no terrain to patch (its decks are meshes).
+- M9: aerostat walkways should add strip decks (`BEGIN_DECKS` rows) the way
+  `SyncDecks` makes round ones; `DeckCheck` needs to know strips.
+- Vulkan client: a gas giant's cloud march skips up-facing prepass pixels near
+  the 1-bar radius (the planet's map) only when the map is in the prepass
+  (`VPlanet::SurfaceInPrepass`); bases are drawn within the decks and on
+  sphere-drawn bodies; `oapiGroundElevation` for the sphere's radius.
+  `Vulkan.FloatingDeckView` checks frames with Python/Pillow (skipped without
+  Python).
+- Deferred from the M7 playtest: a DG cannot taxi or take off from a Jupiter
+  deck (2.5 g, friction, wind); combo popups see-through; refusals name meshes
+  ("overlaps space_aerostat"); the aerostat ghost is a box.
+- Deferred from the M7 review: sea under an Earth floating base turns solid;
+  `deckOnly` not atomic and the gas giant manager made at run time;
+  SuperVessel's level from s0 (a step apart); a floating altitude under the
+  terrain accepted; floating bases on airless bodies allowed (user to
+  confirm); `oapiBuilderState`'s exported symbol changed; the input test lacks
+  the second-aerostat step; InitLanded's terrain normal from the top level;
+  add-on floating bases with other deck meshes rewritten; a base edit puts
+  nearby landed ships a step of the planet's orbit off for one frame; I1
+  (decks passed through on long steps) fixed without a reproducing test
+  (atmosphere caps warp at 10x, contacts substep).
+
+## Notes for later milestones (from M6)
+
+- Launching (`Src/Orbiter/Launch.{h,cpp}` pure: `OrbitState`, `RunwayStart`,
+  `Fits`, `UniqueName`; `Src/Orbiter/LaunchSpawn.{h,cpp}`: `OnPad`, `OnRunway`,
+  `ToOrbit`, `PadRefusal`, `RunwayRefusal`, `ClassSize` (a probe vessel, cached
+  per session; `Forget` at session end)). OAPI `oapiLaunchOnPad/OnRunway/
+  ToOrbit/State`; Lua `oapi.launch_pad (hP, base, pad1, cls[, name])`,
+  `launch_runway (hP, base, rwy1, end1, cls[, name])`, `launch_orbit (hP,
+  {alt=|ap=,pe=, inc=, lan=}, cls[, name])` (1-based pads/runways, unlike
+  `get_basepadequpos`), `launch_state ()` (`lost, requested, open, mode, body,
+  base, err`).
+- A pad is taken by its record or by any ship within PAD_HALF x scale that is
+  landed or near the ground (within its size + 10 m). Names may not hold
+  spaces or colons.
+- `Orbiter::LastShipLost ()`: the focus deleted (kept, pending, until another
+  ship has the focus) or destroyed with no intact focusable ship. The dialog
+  opens by itself only in a world and not in a hangar flight; the Esc menu's
+  "Launch a ship" and the map's rocket button open it anywhere.
+- `SurfParam::SetLanded` sets `alt0` (a ship set down at run time reported a
+  mean-radius altitude ~230 m off on the Moon).
+- `VesselClasses.{h,cpp}`: the class list shared by the launch dialog and the
+  launchpad's scenario builder.
+- Anchors: `launch.window`, `launch.mode.base|orbit`, `launch.body`,
+  `launch.obody`, `launch.base<N>`, `launch.site<N>` (pads, then two per
+  runway), `launch.class<N>`, `launch.filter`, `launch.name`, `launch.alt|ap|
+  pe|inc|lan`, `launch.go`; `map.search`, `map.launch`.
+- Test worlds `WLaunch` / `WLaunchUi` (Tests/Worlds/Templates) for world-only
+  behaviour.
+- M7: `launch::Surface` refuses gas giants; floating bases over them need it
+  to allow bodies with decks. Gas giants have no ElevationManager and the
+  contact code returns early for them (`!HasSurface ()`).
+- Deferred from the M6 review (ledger in git history: plan file): status-2
+  (booked) pads would name a possibly deleted vessel (no code books pads
+  today); the dialog's per-row refusal checks touch the filesystem
+  (ClassExists) each frame; `ClassSize` builds a probe vessel per class
+  clicked (meshes stay loaded); a deleted last ship holds its pad until the
+  new one has the focus; the runway occupancy check is not at the spawn
+  point for long ships; staged ships fit pads by their core's size; a
+  deleted-but-kept last ship is saved intact; class names take the cfg
+  file's spelling ("Deltaglider-1").
+
+## Notes for later milestones (from M5)
+
+- The builder (`Src/Orbiter/BuilderView.{h,cpp}`, pure parts in
+  `Src/Orbiter/Builder.{h,cpp}`): `builder::Rules (doc, index, kit, ground,
+  ships, before)` (overlap, a ship within `SHIP_MARGIN` 10 m, open sea, slope
+  over 15 deg a warning; with `before`, overlaps a moved piece already had
+  don't count), `ShipCheck (before, after, ...)` for whole-list changes,
+  `ShipRange`, `Middle`, `Stack` (undo, 100 lists as text), `PickGround`.
+  Whole-list edits: `BaseEdit::SetObjects`, `ResetBase`; OAPI
+  `oapiBaseSetObjects` / `oapiBaseObjectsText` / `oapiBaseReset`, Lua
+  `base_set_objects`, `base_objects_text`, `base_reset`, `builder_state ()`
+  (`on, step, body, base, selected, undo, redo, verdict, why`).
+- Anchors for input tests: `builder.window`, `builder.site.base<N>`,
+  `builder.site.new`, `builder.cat.<mesh>` (visible rows only),
+  `builder.cat.pad.small|medium|large`, `builder.cat.runway`,
+  `builder.ghost`, `builder.origin`, `builder.ship<N>`, `builder.piece<N>`
+  (object index), `builder.gizmo[.handle.x|z|.plane.zx|.rotate.y]`,
+  `builder.undo|redo|reset|reset.yes|sites`.
+- The builder takes every buffered key while on (Esc steps back: drag,
+  reset prompt, ghost, selection, mode). Any scenario save and the session's
+  end leave it first. Leaving finds the camera target again by name.
+- Old stock objects' footprints are now their own size per axis (BLOCK and
+  HANGAR*: half SCALE; TANK: SCALE as radius), which also shrinks the
+  clearing rectangles of an edited stock base (it was the larger SCALE as a
+  square).
+- M7 (floating): `PlanetGround` and `PickGround` assume the ground; a deck
+  base needs its own `builder::Ground` and a pick against the deck height.
+  The catalogue lists `floating` after the body's own categories.
+- M8: the ghost and selection are ImGui wireframes; a ground patch can reuse
+  `DrawRect` for its preview.
+- Deferred from the M5 review and playtest (see the M5 plan's ledger, in git
+  history): a base removed or renamed by Lua while open shows "(being made)";
+  pause/time-warp keys swallowed while building; Sites leaves a reset prompt
+  armed; `base_reset` is case-sensitive about the name; Sites and back clears
+  undo; the water rule checks a piece's centre only; refusal reasons use
+  internal names; the selected-piece hint is clipped; `landed` lags ~5 s on a
+  new pad; the Map MFD names only stock bases; edit cost at Cape Canaveral
+  not measured (acceptance pass).
+
+## Notes for later milestones (from M4)
+
+- The catalogue (`Src/Orbiter/BaseKit.h`, `g_pOrbiter->Kit ()`, loaded on
+  first use from `Config/BaseKit/Catalogue.cfg`; regenerate with
+  `Utils/BaseKit/catalogue.py`): `Pieces ()` (mesh, name, category, group,
+  variant, x/z box, lights), `Find (mesh)` (any case), `Resolve (group,
+  body, surfaceClass)` (body table, then the procedural class, then the
+  moon variant). OAPI `oapiBaseKitCount` / `oapiBaseKitPiece` /
+  `oapiBaseKitResolve`; Lua `oapi.basekit_pieces ()`, `oapi.basekit_resolve
+  (group, hPlanet)`. M5's catalogue panel lists `Pieces ()` by category
+  (`hidden`: no box; `launch`, `floating`, `offworld`, `earth`) and places
+  `BaseKit\<Resolve(...)>`.
+- Kit lights: `Editor::Commit` makes the base's VK lights again
+  (`basekit::SetKitLights`, the same bytes as `kitlights.py`); a stock base
+  starts from its `Config/VK/Bases` file the first time and keeps its other
+  lines. Lua `oapi.base_vklights (hBase)`.
+- Clearing: a base made from text (`Base::FromText`: a player's base, an
+  edited stock base) clears city buildings and scatter under each piece's
+  footprint (`basekit::Footprints`: a kit piece's box, a pad's square, a
+  runway's strip) and `CLEAR_MARGIN` 10 m about it, scatter thinned over
+  `CLEAR_FADE` 10 m more (`Planet::Clearing ()`, `GroundClearing`). Stock
+  bases from `Config/` keep their wide circles. Streets stay. M5's ghost
+  preview can show the cleared rectangle with `Footprints` of the edited
+  document.
+- Changes: `GroundScatter` / `CityMap::Invalidate (p, radius)` drop only the
+  cells within the area and record it (64 kept); `oapiScatterChanges` /
+  `oapiCityChanges (since)` give the areas (−1: read all again). Lua
+  `scatter_changes`, `city_changes`, `*_generation`, `*_cached`. An edit
+  rebuilds the clearing bounds and, where the ground is levelled again, the
+  pads' and grades' reach, or the whole flat's reach (~1.5-2 km) when the
+  base is made, deleted, or its footprint radius or bare earth changes:
+  M5's drags should coalesce edits, and moving a piece outward makes the
+  wide area again.
+- A cleared building still counts in its cell's index, so the others keep
+  their looks (Lua `city_buildings` returns `seed`). A vessel's clearing
+  circle still shifts them (deferred).
+- Deferred from the M4 review: `Planet::RemoveBase` keeps the base's
+  clearing entry (WorldBases EDIT/REMOVE of a text-made base);
+  `SetKitLights` with no catalogue empties a stock base's kit-light block;
+  `GroundScatter::Clear` drops all prefetched cells; no test of a stock
+  circle over city blocks; `Footprints` ignores a mirrored SCALE's sign;
+  `GroundClearing::Distance` takes an atomic shared_ptr load per scatter
+  candidate; a first far set still building keeps dropped cells'
+  instances; `oapiBaseKitResolve` repeats the class-name table; scatter
+  cells beyond the clearing's area keep a cleared building's "occupied"
+  result (not reproduced); the old city set shows under a new piece for
+  ~0.25 s while the new one builds.

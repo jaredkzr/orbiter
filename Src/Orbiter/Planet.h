@@ -23,6 +23,7 @@
 #include "Orbiter.h"
 #include "TerrainDetail.h"
 #include "GasGiant.h"
+#include "GroundClearing.h"
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -166,6 +167,12 @@ public:
 	/// a gas giant (GasGiant.h): deep atmosphere, winds, no solid surface
 	inline const GasGiant *GetGasGiant () const { return gasgiant.get(); }
 	inline bool HasSurface () const { return !gasgiant; }
+	/// [basebuilder] M7: ground for vessels somewhere: a surface, or a gas
+	/// giant's floating bases' decks (its deck-only ElevationManager)
+	bool HasGround () const;
+	/// [basebuilder] M7: the manager a floating base's decks go to (made
+	/// deck-only for a gas giant on its first floating base)
+	ElevationManager *DeckGround ();
 	inline const ATMCONST *AtmParams () const { return (AtmInterface ? &atm : 0); }
 	// atmospheric parameters
 
@@ -210,6 +217,11 @@ public:
 	{ _cloudalt = cloudalt; return bHasCloudlayer; }
 
 	double Elevation (double lng, double lat) const;
+	/// [basebuilder] M7: the ground under something alt [m] over the mean radius (ElevationManager::ElevationUnder)
+	double ElevationUnder (double lng, double lat, double alt) const;
+	/// [basebuilder] M7: the ground's own height: the terrain and decks lying on it (not one
+	/// floating over it) - a ground base's, a stand's, a stack's [m]
+	double GroundElevation (double lng, double lat) const;
 	// returns surface elevation at lng/lat w.r.t. planet radius (size)
 
 	GROUNDOBSERVERSPEC const *GetGroundObserver (char *site, char *addr) const;
@@ -241,6 +253,15 @@ public:
 	/// clear the ground scatter around a point (planet frame) where a vessel
 	/// is placed on the ground (kept until the scatter is made)
 	void ClearScatter (const Vector &p, double radius);
+	/// [basebuilder] the ground text-made bases' pieces clear (any thread)
+	GroundClearing &Clearing () const;
+	/// [basebuilder] M5: the Config/ file a stock base was made from (as the
+	/// Base file constructor takes it, and the place the planet's list gave
+	/// it: 0 0 = the file's own); false: none (not a stock base's name)
+	struct StockFile { std::string path; double lng = 0.0, lat = 0.0; };
+	bool StockBaseFile (const std::string &name, StockFile &out) const;
+	/// [basebuilder] scatter and city cells about a point made again (no clearing added)
+	void InvalidateGround (const Vector &p, double radius);
 	const std::vector<std::pair<Vector,double>> &ScatterClearings () const { return scatterClear; }
 	/// procedural cities (Cities.h; null if the planet has none)
 	cities::CityMap *Cities() const;
@@ -248,7 +269,7 @@ public:
 	sea::Sea *GetSea() const;
 	/// The ground under a point for contacts: as ElevationManager::Elevation
 	/// (terrain, decks), but under open water the seabed (normal: up)
-	double SolidElevation (double lat, double lng, int reqlvl = 0, std::vector<ElevationTile> *tilecache = 0, Vector *normal = 0) const;
+	double SolidElevation (double lat, double lng, int reqlvl = 0, std::vector<ElevationTile> *tilecache = 0, Vector *normal = 0, double under = 1e30) const;
 	TileManager2<CloudTile> *CloudMgr2() const { return cmgr2; }
 	void ForEach(int type, std::function<void(const fs::directory_entry&)> callback) {
 		extern Orbiter* g_pOrbiter;
@@ -383,6 +404,9 @@ private:
 	mutable std::unique_ptr<sea::Sea> sea_;
 	mutable std::once_flag seaOnce;
 	std::vector<std::pair<Vector,double>> scatterClear;
+	mutable std::unique_ptr<GroundClearing> clearing_; // [basebuilder]
+	std::map<std::string, StockFile> stockFiles;       // [basebuilder] (stock bases' files, by name)
+	mutable std::once_flag clearingOnce;
 };
 
 #endif // !__PLANET_H

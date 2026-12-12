@@ -1,0 +1,59 @@
+# Roads in the builder (Src/Orbiter/BuilderView.cpp, base builder M8): on a new
+# base on the Moon (Tests/Input/BuilderRoad.scn: the delta-glider landed 4 km
+# north of Brighton Beach) the catalogue's Road is placed away from the glider;
+# a dome beside it shows its ground patch's outline (builder.patch) while armed;
+# placed, the road is selected and moved with the gizmo (along z: x points at the glider). The base then has a ROAD,
+# and its ground marks one road and one patch.
+
+lua M = oapi.get_objhandle ("Moon")
+lua function st () return oapi.builder_state () end
+lua function objs () return oapi.base_objects (M, "Base 1") or {} end
+lua function marks () return oapi.base_groundmarks (oapi.get_basebyname (M, "Base 1")) or {} end
+lua function kinds () local s = ""; for _, o in ipairs (objs ()) do s = s .. o.kind .. " " end; return s end
+wait 10
+
+keydown Left Ctrl
+key B
+keyup Left Ctrl
+waitfor @builder.site.new
+click @builder.site.new
+waitfor @builder.origin
+wait 20
+lua s = st (); check ("made", s.step == 1 and s.base == "Base 1", string.format ("step %d base %s", s.step, tostring (s.base)))
+
+# a road 100 m long, away from the glider
+waitfor @builder.cat.road
+click @builder.cat.road
+move @builder.origin+0,260
+wait 5
+lua check ("road_ghost", st ().verdict == 0, string.format ("verdict %d %s", st ().verdict, st ().why))
+click @builder.origin+0,260
+wait 10
+lua check ("road_placed", table.getn (objs ()) == 1 and objs ()[1].kind == "ROAD", kinds ())
+key Escape
+wait 3
+
+# a dome beside it: its patch outlined while armed
+click @builder.cat.space_dome
+move @builder.origin+170,260
+wait 5
+waitfor @builder.patch
+lua check ("dome_ghost", st ().verdict == 0, string.format ("verdict %d %s", st ().verdict, st ().why))
+screenshot BuilderRoad-ghost.png
+click @builder.origin+170,260
+wait 10
+lua check ("dome_placed", table.getn (objs ()) == 2, kinds ())
+key Escape
+wait 3
+
+# the road selected and moved
+click @builder.piece0
+waitfor @builder.gizmo.handle.z
+lua x0, z0 = objs ()[1].x, objs ()[1].z
+drag @builder.gizmo.handle.z @builder.gizmo->@builder.gizmo.handle.z*2.0 20
+wait 10
+lua o = objs ()[1]; check ("road_moved", o.kind == "ROAD" and math.abs (o.x - x0) + math.abs (o.z - z0) > 2, string.format ("%s at %.1f %.1f (was %.1f %.1f), selected %d, verdict %d %s", o.kind, o.x, o.z, x0, z0, st ().selected, st ().verdict, st ().why))
+
+lua r, p = 0, 0; for _, g in ipairs (marks ()) do if g.type == 0 then r = r + 1 else p = p + 1 end end
+lua check ("marks", r == 1 and p == 1, string.format ("%d roads, %d patches", r, p))
+exit

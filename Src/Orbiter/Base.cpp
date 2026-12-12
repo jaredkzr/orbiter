@@ -19,6 +19,13 @@
 #include <fstream>
 #include <sstream>
 #include <chrono>
+#include "BaseKit.h"
+#include "BaseText.h"
+
+namespace {
+	const double ROAD_SHOULDER = 2.0; // [basebuilder] M8: a road's grade beyond its edges [m]
+	const int PATCH_GROUP0 = 1000;    // [basebuilder] M8: ground patches' grade groups from here (a cluster's level)
+}
 
 using namespace std;
 
@@ -56,6 +63,7 @@ Base::Base (const char *_name, Planet *_planet, std::istream &text, const std::s
 : Body (), lng (0.0), lat (0.0), vkLightsText (vkLights)
 {
 	stock = _stock;
+	fromText = true;
 	std::ostringstream ss;
 	ss << text.rdbuf ();
 	srcText = ss.str ();
@@ -99,6 +107,8 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 
 	// a floating base: its altitude, its decks
 	if (GetItemReal (is, "ALTITUDE", elev)) floating = true;
+	// [basebuilder] M8: its pieces' ground patches (a ground base's)
+	if (!GetItemReal (is, "GROUNDPATCH", patchMargin) || floating || patchMargin < 0.0) patchMargin = 0.0;
 	// bare earth about the base (TerrainDetail): radius [blend] [m]
 	if (GetItemString (is, "BAREEARTH", cbuf)) {
 		double r = 0.0, b = bareBlend;
@@ -186,6 +196,15 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 					navlist.AddNav (lspec[npad].nav = new Nav_VTOL (this, npad, plng, plat, freq)); TRACENEW
 				} else lspec[npad].nav = 0;
 				npad++;
+			} else if (Road *rd = dynamic_cast<Road*> (bo)) { // [basebuilder] M8: graded along it, level across (as a runway, 2 m shoulders)
+				const GroundArea &a = rd->Areas ()[0];
+				Grade g;
+				g.x = a.x, g.z = a.z;
+				g.len = 2.0 * a.hl, g.wid = 2.0 * a.hw + 2.0 * ROAD_SHOULDER;
+				g.bearing = atan2 (sin (a.dir), -cos (a.dir)) * DEG; // (base frame: north -x, east z)
+				g.plane = true, g.group = 0, g.level = true, g.layer = 1;
+				g.paved = rd->Surface () != GMSURF_REGOLITH;
+				if (!floating) grades.push_back (g);
 			} else if (bo->GetSpecs() & OBJSPEC_RWY) {
 				Runway *prwy = (Runway*)bo;
 				RwySpec *tmp = new RwySpec[nrwy+1]; TRACENEW
@@ -227,6 +246,82 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 	}
 	nnav = navlist.nNav();
 	padfree = npad;
+
+	// [basebuilder] M8: its pieces' ground patches: levelled (a cluster of them one
+	// level), drawn by a PatchSet after its own objects
+	if (patchMargin > 0.0) {
+		basetext::Doc d;
+		std::vector<int> grp;
+		std::vector<basekit::Rect> pa;
+		if (basetext::Parse (srcText, d)) pa = basekit::PatchAreas (d, g_pOrbiter->Kit (), patchMargin, &grp);
+		std::vector<GroundArea> areas;
+		const bool earth = !_stricmp (RefPlanet()->Name(), "Earth");
+		for (size_t i = 0; i < pa.size (); i++) {
+			const basekit::Rect &r = pa[i];
+			Grade g;
+			g.x = r.x, g.z = r.z;
+			g.len = 2.0 * r.hx, g.wid = 2.0 * r.hz;
+			g.bearing = 180.0 - r.rotDeg; // (its x axis: base frame x south, z east)
+			g.plane = false, g.group = PATCH_GROUP0 + grp[i], g.layer = 2;
+			g.paved = earth;
+			grades.push_back (g);
+			areas.push_back ({ r.x, r.z, r.hx, r.hz, r.rotDeg * RAD });
+		}
+		if (!areas.empty ()) {
+			BaseObject **tmp = new BaseObject*[nobj+1]; TRACENEW
+			if (nobj) memcpy (tmp, obj, nobj*sizeof(BaseObject*)), delete []obj;
+			obj = tmp;
+			obj[nobj++] = new PatchSet (this, areas); TRACENEW
+		}
+	}
+	{	// [basebuilder] M8: ground marks cut about what lies on them: pads, runways (a patch: roads too)
+		typedef std::vector<std::pair<double, double>> Outline;
+		auto outline = [](const basekit::Rect &r) {
+			Outline o;
+			for (const basekit::Pt &p : basekit::RectPoly (r)) o.push_back ({ p.x, p.z });
+			return o;
+		};
+		std::vector<Outline> under, roads;
+		bool any = false;
+		for (DWORD i = 0; i < nobj; i++) {
+			if (dynamic_cast<GroundMark*> (obj[i])) any = true;
+			if (Road *rd = dynamic_cast<Road*> (obj[i])) {
+				const GroundArea &a = rd->Areas ()[0];
+				roads.push_back (outline ({ a.x, a.z, a.hl, a.hw, a.dir * DEG }));
+			} else if (obj[i]->GetSpecs () & OBJSPEC_LPAD) {
+				PADSPEC ps;
+				((Lpad*)obj[i])->GetSpec (&ps);
+				double sc = fabs (ps.scale), c = cos (ps.rot), s = sin (ps.rot);
+				Outline o;
+				if (ps.shape == PADSHAPE_OCTAGON) // (its rim's reach: 45.3 m across the flats from the centre, pad.glsl)
+					for (int k = 0; k < 8; k++) {
+						double a = PI * (0.125 + 0.25 * k), r = 45.3 * sc / cos (PI * 0.125), lx = r * cos (a), lz = r * sin (a);
+						o.push_back ({ ps.pos.x + c * lx - s * lz, ps.pos.z + s * lx + c * lz });
+					}
+				else o = outline ({ ps.pos.x, ps.pos.z, 40.0 * sc, 40.0 * sc, ps.rot * DEG });
+				under.push_back (o);
+			} else if (obj[i]->GetSpecs () & OBJSPEC_RWY) {
+				RUNWAYSPEC rs;
+				((Runway*)obj[i])->GetSpec (&rs);
+				double dx = rs.end2.x - rs.end1.x, dz = rs.end2.z - rs.end1.z;
+				under.push_back (outline ({ 0.5 * (rs.end1.x + rs.end2.x), 0.5 * (rs.end1.z + rs.end2.z), 0.5 * std::hypot (dx, dz) + 0.5,
+					0.5 * rs.width + 0.5, atan2 (dz, dx) * DEG }));
+			}
+		}
+		if (any) { // (a road also about the roads before it: overlaps drawn once - a regolith road a decal)
+			std::vector<Outline> both (under);
+			both.insert (both.end (), roads.begin (), roads.end ());
+			size_t nr = 0;
+			for (DWORD i = 0; i < nobj; i++)
+				if (GroundMark *gm = dynamic_cast<GroundMark*> (obj[i])) {
+					if (gm->MarkType () == GROUNDMARK_PATCH) { gm->SetHoles (both); continue; }
+					std::vector<Outline> h (under);
+					h.insert (h.end (), roads.begin (), roads.begin () + std::min (nr, roads.size ()));
+					gm->SetHoles (h);
+					nr++;
+				}
+		}
+	}
 
 	// read list of surface tiles
 	ntile = ntilebuf = 0;
@@ -383,13 +478,13 @@ namespace {
 
 void Base::Setup ()
 {
-	if (!floating) elev = RefPlanet()->Elevation (lng, lat);
+	if (!floating) elev = RefPlanet()->GroundElevation (lng, lat); // [basebuilder] M7 (not a floating base's deck over it)
 	if (elev) {
 		rad += elev;
 		cbody->EquatorialToLocal (lng, lat, rad, rpos);
 	}
 
-	if (ElevationManager *emgr = ((Planet*)cbody)->ElevMgr()) {
+	if (ElevationManager *emgr = floating ? ((Planet*)cbody)->DeckGround () : ((Planet*)cbody)->ElevMgr()) {
 		for (const Deck &d : decks) {
 			double dlng, dlat;
 			Rel_EquPos (Vector (d.x, 0, d.z), dlng, dlat);
@@ -553,6 +648,10 @@ static DWORD GroupFlag (BaseObject *bo, bool groundsh)
 	if ((bo->GetSpecs() & OBJSPEC_LPAD) && ((Lpad*)bo)->Marked ()) f |= MESHGRP_PAD;
 	if (bo->GetBuildingSpec (nullptr)) f |= MESHGRP_BUILDING;
 	if (bo->GetTrainSpec (nullptr)) f |= MESHGRP_TRAIN | MESHGRP_NOCOLLIDE; // (trains: no collision shapes, as before)
+	if (const GroundMark *gm = dynamic_cast<const GroundMark*> (bo)) { // [basebuilder] M8 (regolith: the ground darkened, a decal over it)
+		f |= gm->MarkFlag () | MESHGRP_NOCOLLIDE;
+		if (gm->Surface () == GMSURF_REGOLITH) f |= MESHGRP_UNPAVED;
+	}
 	return f;
 }
 
@@ -578,6 +677,19 @@ bool Base::GetPadSpec (DWORD pad, PADSPEC *spec) const
 			return true;
 		}
 	return false;
+}
+
+DWORD Base::GetGroundMarks (GROUNDMARKSPEC *spec, DWORD n) const
+{
+	DWORD k = 0;
+	for (int pass = 0; pass < 2; pass++) // (roads, then patches)
+		for (DWORD i = 0; i < nobj; i++) {
+			const GroundMark *gm = dynamic_cast<const GroundMark*> (obj[i]);
+			if (!gm || (gm->MarkType () == GROUNDMARK_ROAD) != (pass == 0)) continue;
+			for (size_t a = 0; a < gm->Areas ().size (); a++, k++)
+				if (spec && k < n) gm->GetSpec ((int)a, spec + k);
+		}
+	return k;
 }
 
 DWORD Base::GetBuildings (BASEBUILDINGSPEC *spec, DWORD n) const
@@ -764,6 +876,7 @@ const std::vector<collision::Hull> &Base::CollisionHulls () const
 	colState = 1;
 	const double MIN_HEIGHT = 1.0; // [m] objects lower than this are flat (driven over)
 	std::vector<std::vector<convex::Triangle>> parts;
+	std::vector<double> partY; // [basebuilder] M8 (each part from its lowest point: see below)
 	std::vector<NTVERTEX> vtx;
 	std::vector<WORD> idx;
 	for (DWORD i = 0; i < nobj; i++) {
@@ -805,21 +918,28 @@ const std::vector<collision::Hull> &Base::CollisionHulls () const
 		for (const convex::Triangle &t : tris)
 			for (const Vector *p : {&t.a, &t.b, &t.c}) ylo = std::min (ylo, p->y), yhi = std::max (yhi, p->y);
 		if (yhi - ylo < MIN_HEIGHT) continue;
+		// [basebuilder] M8: the part cached by its shape from its lowest point (to 0.1 mm),
+		// not by its height in the base: levelled ground under another piece moves the
+		// base's origin, and with it every part's height, by the change of its ground
+		auto q = [](double v) { return std::round (v * 1e4) * 1e-4; };
+		for (convex::Triangle &t : tris)
+			for (Vector *p : {&t.a, &t.b, &t.c}) p->Set (q (p->x), q (p->y - ylo), q (p->z));
 		parts.push_back (std::move (tris));
+		partY.push_back (ylo);
 	}
 	// (the objects' triangles are gathered here: base objects are not
 	// thread-safe; their decomposition goes to a worker, or is waited for
 	// with a fixed time step: repeatable runs)
 	// ([basebuilder] each object's hulls cached by its own triangles: an
 	// edited base decomposes only the objects that changed)
-	colFuture = std::async (std::launch::async, [parts = std::move (parts)]() {
+	colFuture = std::async (std::launch::async, [parts = std::move (parts), partY = std::move (partY)]() {
 		ColResult r;
 		r.parts = (int)parts.size ();
-		for (const auto &p : parts) {
+		for (size_t i = 0; i < parts.size (); i++) {
 			bool cached = false;
-			std::vector<collision::Hull> h = collision::TriangleHulls ("base part", { p }, false, &cached);
+			std::vector<collision::Hull> h = collision::TriangleHulls ("base part", { parts[i] }, false, &cached);
 			if (!cached) r.made++;
-			for (collision::Hull &x : h) r.hulls.push_back (std::move (x));
+			for (collision::Hull &x : h) x.Translate (Vector (0.0, partY[i], 0.0)), r.hulls.push_back (std::move (x));
 		}
 		return r;
 	});

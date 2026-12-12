@@ -31,6 +31,9 @@
 #include "Pane.h"
 #include "Select.h"
 #include "DlgFlightMenu.h"
+#include "DlgLaunch.h" // [basebuilder] M6
+#include "LaunchSpawn.h"
+#include "BuilderView.h" // [basebuilder]
 #include "DlgKeyHelp.h"
 #include "DlgMgr.h"
 #include "Creator/Creator.h" // [creator]
@@ -318,6 +321,17 @@ VOID DestroyWorld ()
 // Desc: Main application class
 //=============================================================================
 
+// [basebuilder] the base-kit piece catalogue, read on first use (the log is
+// open by then; none: the builder lists no pieces, edits work without kit lights)
+const basekit::Catalogue &Orbiter::Kit () const
+{
+	std::call_once (kitOnce, [this]() {
+		std::string err;
+		if (!kit.Load ("Config/BaseKit/Catalogue.cfg", &err)) LOGOUT ("BaseKit: %s", err.c_str ());
+	});
+	return kit;
+}
+
 //-----------------------------------------------------------------------------
 // Name: Orbiter()
 // Desc: Application constructor. Sets attributes for the app.
@@ -391,6 +405,7 @@ Orbiter::Orbiter ()
 	RegisterMenuCmd("Map",      "MenuInfoBar/map.png",      [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgMap>();});
 	RegisterMenuCmd("MFD",      "MenuInfoBar/Default/ExtMFD.png", [](void *) {if (g_pOrbiter->GetMfdWindows()) g_pOrbiter->GetMfdWindows()->Open();});
 	RegisterMenuCmd("Record",   "MenuInfoBar/record.png",   [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgRecorder>();});
+	RegisterMenuCmd("Build",    "MenuInfoBar/build.png",    [](void *) {if (g_pOrbiter->Builder()) g_pOrbiter->Builder()->Toggle();}); // [basebuilder]
 #ifdef _WIN32
 	RegisterMenuCmd("Help",     "MenuInfoBar/help.png",     [](void *) {
 			extern HELPCONTEXT DefHelpContext;
@@ -842,6 +857,8 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 		pDlgMgr->AddEntry(g_input);
 		mapView = new MapView(); TRACENEW
 		pDlgMgr->AddEntry(mapView);
+		builderView = new BuilderView(); TRACENEW // [basebuilder]
+		pDlgMgr->AddEntry(builderView);
 		mfdWindows = std::make_unique<MfdWindows> (pDlgMgr);
 
 		// playback screen annotation manager
@@ -1044,6 +1061,10 @@ void Orbiter::CloseSession ()
 	creator::flightlog::SessionEnding (); // [flightlog] (a hangar flight's log is finished)
 	creator::KeepMfds (); // [cockpit] (a hangar flight's MFD modes, for the next flight)
 	if (replay) replay->Exit (); // (the live state is saved)
+	if (builderView) builderView->SetOn (false); // [basebuilder] (as the world and the current state are saved)
+	launch::Forget (); // [basebuilder] M6 (class sizes: a design may change before the next session)
+	launchRequested = lostAsked = false;
+	LOGOUT ("Launch: the session's class sizes forgotten");
 	bSession = false;
 	if (m_audio) m_audio->EndSession ();
 	predictor.reset(); // (stops its thread before the world goes)
@@ -1107,6 +1128,7 @@ void Orbiter::CloseSession ()
 		}
 
 		if (mapView)  { pDlgMgr->DelEntry (mapView); delete mapView; mapView = 0; }
+		if (builderView) { pDlgMgr->DelEntry (builderView); delete builderView; builderView = 0; }
 		mfdWindows.reset ();
 		if (replay)   { pDlgMgr->DelEntry (replay); delete replay; replay = 0; }
 		if (g_input)  { delete g_input; g_input = 0; }
@@ -1133,6 +1155,7 @@ void Orbiter::CloseSession ()
 #endif
 	} else {
 		if (mapView)  { if (pDlgMgr) pDlgMgr->DelEntry (mapView); delete mapView; mapView = 0; }
+		if (builderView) { if (pDlgMgr) pDlgMgr->DelEntry (builderView); delete builderView; builderView = 0; }
 		if (replay)   { if (pDlgMgr) pDlgMgr->DelEntry (replay); delete replay; replay = 0; }
 		if (pDlgMgr)  { delete pDlgMgr; pDlgMgr = 0; }
 		if (gclient) {
@@ -1445,6 +1468,27 @@ Vessel *Orbiter::SetFocusObject (Vessel *vessel, bool setview)
 	return g_pfocusobj;
 }
 
+// [basebuilder] M6 the world's last ship lost
+
+bool Orbiter::LastShipLost () const
+{
+	const Vessel *f = g_focusobj;
+	if (!f || !g_psys || (!f->KillPending () && !f->Destroyed ())) return false;
+	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+		const Vessel *v = g_psys->GetVessel (i);
+		if (v != f && !v->KillPending () && !v->Destroyed () && v->GetEnableFocus ()) return false;
+	}
+	return true;
+}
+
+void Orbiter::OpenLaunch (const Base *preset)
+{
+	launchRequested = true;
+	LOGOUT ("Launch: a ship asked for%s", LastShipLost () ? " (the last one lost)" : "");
+	if (DlgLaunch *d = gclient && pDlgMgr ? pDlgMgr->EnsureEntry<DlgLaunch> () : nullptr) // (with a graphics client: headless, none)
+		if (preset) d->Preset (preset);
+}
+
 // =======================================================================
 // SetView()
 // Change camera target, or camera mode (cockpit/external)
@@ -1507,7 +1551,7 @@ bool Orbiter::KillVessels ()
 						}
 					}
 					if (tgt) SetFocusObject (tgt, false);
-					else return false; // no focus object available - give up
+					else continue; // [basebuilder] M6 (the world's last ship: kept, pending, until a new one has the focus - LastShipLost)
 				}
 			}
 			if (vessel == g_pfocusobj)
@@ -1870,6 +1914,7 @@ VOID Orbiter::IncFOV (double dfov)
 //-----------------------------------------------------------------------------
 bool Orbiter::SaveScenario (const char *fname, const char *desc, int desc_type)
 {
+	if (builderView) builderView->SetOn (false); // [basebuilder] (the camera saved is the player's, not the builder's ground view)
 	pState->Update ();
 
 	ofstream ofs (ScnPath (fname));
@@ -2508,6 +2553,14 @@ VOID Orbiter::UpdateWorld ()
 #endif
 	}
 	if (bSession) baseEditor.Apply (); // [basebuilder] live base edits (outside the state update)
+	// [basebuilder] M6 (the last ship lost - deleted, or destroyed: a new one asked for, once a loss)
+	if (bSession) {
+		// (a world: never without a ship - spec section 2; elsewhere the crash plays on and
+		// Esc's "flight over" menu offers the launch, as a hangar flight offers the hangar)
+		bool lost = LastShipLost ();
+		if (lost && !lostAsked && world.Active () && !creator::FlightFromHangar ()) OpenLaunch ();
+		lostAsked = lost;
+	}
 
 	// (the focus vessel lost: the simulation runs on - the wreck, its debris
 	// and fire, as they come; its banner (Vessel::Destroy) says so, and Esc
@@ -2875,6 +2928,7 @@ void Orbiter::KbdInputBuffered_System (char *kstate, DIDEVICEOBJECTDATA *dod, DW
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgMap))               pDlgMgr->EnsureEntry<DlgMap>();
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_MapView))              { if (mapView) mapView->Toggle(); }
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_Replay))               { if (replay) replay->Toggle(); }
+		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_Builder))              { if (builderView) builderView->Toggle(); } // [basebuilder]
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgRecorder))          pDlgMgr->EnsureEntry<DlgRecorder>();
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_ToggleCamInternal))    SetView(g_focusobj, !g_camera->IsExternal());
 		else if (keymap.IsLogicalKey(key, kstate, OAPI_LKEY_DlgVisHelper))         pDlgMgr->EnsureEntry<DlgOptions>()->SwitchPage("Visual helpers");

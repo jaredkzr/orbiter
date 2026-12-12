@@ -65,6 +65,7 @@
 #include <atomic>
 #include <string>
 #include <unordered_map>
+#include <deque>
 #include <vector>
 
 class Planet;
@@ -156,6 +157,8 @@ namespace cities {
 		const uint64_t serial; // (this one, for the threads' caches: not its address, reused)
 	};
 
+	const size_t CHANGE_HISTORY = 64; ///< [basebuilder] changed areas kept (Changes)
+
 	class CityMap {
 	public:
 		CityMap (const Planet *planet);
@@ -194,8 +197,15 @@ namespace cities {
 		/// Clear the ground of buildings within radius [m] of a point (planet
 		/// frame); cells already made are made again
 		void Clear (const Vector &p, double radius);
-		/// incremented when cells change (Clear)
+		/// incremented when cells change (Clear, Invalidate)
 		unsigned Generation () const { return generation; }
+		/// [basebuilder] an area whose buildings changed: the generation it made, centre (planet frame), radius [m]
+		struct Change { unsigned gen; Vector p; double radius; };
+		/// the areas changed after generation `since` (oldest first); false: the
+		/// history (CHANGE_HISTORY) no longer reaches back to it
+		bool Changes (unsigned since, std::vector<Change> &out) const;
+		/// (test hook) cells made and kept
+		int CachedCells () const { return (int)cells.size (); }
 
 	private:
 		struct CellData {
@@ -223,6 +233,13 @@ namespace cities {
 		void Near (const Vector &dir, double radius, std::vector<int> &out) const; // centres within radius [m]
 		void NearScan (const Vector &dir, double radius, std::vector<int> &out) const; // (Near: the bins' search)
 		double Clearance (const Vector &dir) const; // 0 at bases and cleared ground, 1 away from them
+	public:
+		/// [basebuilder] the buildings within radius [m] of a point (planet
+		/// frame) made again (the clearings changed: GroundClearing): the cells
+		/// within it and a block's reach; recorded as a change (that far)
+		void Invalidate (const Vector &p, double radius);
+	private:
+		std::deque<Change> history;
 		void Trim ();
 		int Rows () const;
 		int Cols (int row) const;

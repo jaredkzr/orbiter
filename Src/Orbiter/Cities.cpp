@@ -606,6 +606,7 @@ double CityMap::Clearance (const Vector &dir) const
 		self->basesDone = true;
 		for (DWORD i = 0; i < planet->nBase(); i++) {
 			const Base *b = planet->GetBase (i);
+			if (!b->Stock ()) continue; // ([basebuilder] a player's base: its pieces' footprints, in emit)
 			double lng, lat;
 			b->EquPos (lng, lat);
 			double r = b->FootprintRadius () + 300.0;
@@ -622,13 +623,39 @@ double CityMap::Clearance (const Vector &dir) const
 	return f;
 }
 
+void CityMap::Invalidate (const Vector &p, double radius)
+{
+	if (!active) return;
+	// (a block belongs to the cell of its centre: the cells within a block's reach more)
+	double reach = 0.0;
+	for (const Style &st : styles) reach = std::max (reach, std::hypot (st.blockS, st.blockT) * (0.5 + st.jitter) + st.warp);
+	radius += reach;
+	std::vector<std::pair<int,int>> rc;
+	CellsNear (p, radius, rc);
+	std::set<uint64_t> near;
+	for (auto &c : rc) near.insert (CellKey (c.first, c.second, 0.0));
+	const uint64_t RC = (uint64_t(1) << 40) - 1; // (the row and column of a key; any minHeight)
+	for (auto i = cells.begin (); i != cells.end (); ) if (near.count (i->first & RC)) i = cells.erase (i); else ++i;
+	for (auto i = streetCells.begin (); i != streetCells.end (); ) if (near.count (i->first & RC)) i = streetCells.erase (i); else ++i;
+	generation++;
+	history.push_back ({ generation, p, radius });
+	if (history.size () > CHANGE_HISTORY) history.pop_front ();
+}
+
+bool CityMap::Changes (unsigned since, std::vector<Change> &out) const
+{
+	out.clear ();
+	if (since >= generation) return true;
+	if (history.empty () || history.front ().gen > since + 1) return false;
+	for (const Change &c : history) if (c.gen > since) out.push_back (c);
+	return true;
+}
+
 void CityMap::Clear (const Vector &p, double radius)
 {
 	if (!active) return;
 	if (basesDone) clear.push_back ({ p.unit(), radius, radius * 1.2 + 20.0 });
-	cells.clear();
-	streetCells.clear();
-	generation++;
+	Invalidate (p, radius * 1.2 + 20.0);
 }
 
 bool CityMap::Water (double lat, double lng)
@@ -772,6 +799,7 @@ void CityMap::Make (int row, int col, double minHeight, CellData &cd)
 {
 	cd.b.clear();
 	ElevationManager *emgr = planet->ElevMgr();
+	uint32_t nCleared = 0; // [basebuilder] (buildings a base's piece clears: still counted, so the others keep their looks)
 	Blocks (row, col, [&](const Grid &g, int64_t bi, int64_t bj, const Vector &bdir) {
 				const Style &st = *g.st;
 				double s0 = g.Line (0, bi), s1 = g.Line (0, bi + 1), t0 = g.Line (1, bj), t1 = g.Line (1, bj + 1);
@@ -814,6 +842,7 @@ void CityMap::Make (int row, int col, double minHeight, CellData &cd)
 					double la, lo;
 					LatLng (d0, la, lo);
 					if (Clearance (d0) < 0.5) return;
+					const bool cleared = planet->Clearing ().Distance (d0) < CLEAR_MARGIN + 0.5 * std::hypot (w, d); // [basebuilder] (a piece's footprint)
 					if (Water (la, lo)) return;
 					// its frame: x along the street, y up
 					Vector up (d0);
@@ -827,13 +856,14 @@ void CityMap::Make (int row, int col, double minHeight, CellData &cd)
 					double slope = sqrt (std::max (0.0, 1.0 - nh.y * nh.y)) / std::max (nh.y, 0.1); // (tan)
 					if (slope > (k == HOUSE ? 0.35 : 0.2)) return;
 					double sink = 0.5 * sqrt (w * w + d * d) * slope + 0.3;
+					if (cleared) { nCleared++; return; }
 					Building b;
 					b.pos = up * (R + elev - sink);
 					b.rot = Matrix (fx.x, up.x, fz.x, fx.y, up.y, fz.y, fx.z, up.z, fz.z);
 					b.w = (float)w, b.d = (float)d, b.h = (float)(h + sink);
 					b.sunk = (float)sink, b.storey = (float)sh, b.storeys = (uint16_t)std::max (1, storeys);
 					b.kind = (uint8_t)k, b.style = (uint8_t)g.style;
-					b.seed = (uint32_t)Hash (rb.s, cd.b.size());
+					b.seed = (uint32_t)Hash (rb.s, cd.b.size() + nCleared);
 					cd.b.push_back (b);
 				};
 				double pLot = std::min (1.0, built * 1.3);

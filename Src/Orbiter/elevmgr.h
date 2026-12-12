@@ -50,11 +50,25 @@ struct ElevationTile {
 	const class ElevationManager* mgr;
 };
 
+/// [basebuilder] M7: no ground at all (a gas giant's deck-only manager, off its decks) [m]
+const double NO_GROUND = -1e9;
+
 class ElevationManager {
 public:
 	ElevationManager (const CelestialBody *_cbody);
+	/// [basebuilder] M7: only decks for ground (a gas giant with floating
+	/// bases): the terrain is NO_GROUND everywhere
+	void SetDeckOnly () { deckOnly = true; }
+	bool DeckOnly () const { return deckOnly; }
 	~ElevationManager();
 	double Elevation (double lat, double lng, int reqlvl=0, std::vector<ElevationTile> *tilecache = 0, Vector *normal=0, int *lvl=0) const;
+	/// [basebuilder] M7 (Elevation: never NO_GROUND - 0 there; ElevationUnder: NO_GROUND
+	/// where a deck-only manager has no deck under the asker)
+	/// [basebuilder] M7: the ground under something alt [m] over the mean
+	/// radius: the terrain and the decks no more than DECK_REACH over it (a
+	/// deck is ground for what is on or over it, not for what is under it)
+	double ElevationUnder (double lat, double lng, double alt, int reqlvl=0, std::vector<ElevationTile> *tilecache = 0, Vector *normal=0, int *lvl=0) const;
+	static constexpr double DECK_REACH = 50.0;
 	/**
 	* \brief Synthesize an elevation tile by interpolating from the parent
 	* \param ilat latitude index of target tile
@@ -146,6 +160,7 @@ private:
 	mutable std::unique_ptr<class TerrainDetail> detail;
 	mutable bool detailInit = false;
 	bool dataOnly = false; // (SetNoDetail)
+	bool deckOnly = false; // (SetDeckOnly)
 	struct Deck { double lng, slat, clat, cosr, elev; const void *owner; };
 	struct Areas {
 		std::vector<Deck> decks; // (AddDeck)

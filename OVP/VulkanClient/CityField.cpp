@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include "CityField.h"
+#include <unordered_set>
 #include "Shadows.h"
 #include "VulkanClient.h"
 #include <algorithm>
@@ -181,15 +182,42 @@ void Field::Prepare ()
 		}
 	}
 	unsigned gen = oapiCityGeneration (hPlanet);
+	bool changed = false;
 	if (gen != generation) {
-		cells.clear(), generation = gen;
-		build.active = false;
-		set.id = 0; // (rebuilt at once)
-		first = true;
+		// [basebuilder] only the cells within the changed areas read again, the set
+		// made again from the others while the old one is drawn (all: the history lost)
+		int na = cells.empty () ? -1 : oapiCityChanges (hPlanet, generation, nullptr, nullptr, 0);
+		if (na < 0) {
+			cells.clear();
+			build.active = false;
+			set.id = 0; // (rebuilt at once)
+			first = true;
+		} else {
+			std::vector<VECTOR3> ap (na);
+			std::vector<double> ar (na);
+			if (na) oapiCityChanges (hPlanet, generation, ap.data (), ar.data (), na);
+			std::unordered_set<uint64_t> drop; // (row, column)
+			std::vector<int> cl;
+			for (int a = 0; a < na; a++) {
+				int n = oapiCityCells (hPlanet, ap[a], ar[a], nullptr, 0);
+				cl.resize (2 * n);
+				oapiCityCells (hPlanet, ap[a], ar[a], cl.data (), n);
+				for (int i = 0; i < n; i++) drop.insert (((uint64_t)(uint32_t)cl[2*i] << 28) | (uint64_t)(uint32_t)cl[2*i+1]);
+			}
+			const uint64_t RC = (uint64_t(1) << 56) - 1; // (a key's row and column: any tier)
+			size_t m = cells.size (), nd = 0;
+			for (auto it = cells.begin (); it != cells.end (); )
+				if (drop.count (it->first & RC)) it = cells.erase (it), nd++; else ++it;
+			for (uint64_t rk : drop) streets.erase (rk);
+			build.active = false;
+			changed = true;
+			oapiWriteLogV ("VulkanClient: city refreshed %zu of %zu cells", nd, m);
+		}
+		generation = gen;
 	}
 
-	// a new set: the camera has moved from the anchor
-	if (!build.active && (!set.id || length (P - set.anchor) > MOVE)) {
+	// a new set: the camera has moved from the anchor (or cells changed)
+	if (!build.active && (!set.id || changed || length (P - set.anchor) > MOVE)) {
 		build.active = true;
 		build.id = std::max (set.id, build.id) + 1;
 		build.anchor = P;

@@ -13,6 +13,7 @@
 const int MAX_LIGHTS = 64; // (Scene.h)
 const int MAX_RUNWAYS = 32; // (Scene.h)
 const int MAX_PADS = 64;    // (Scene.h)
+const int MAX_MARKS = 256;  // (Scene.h)
 const int SWELL_MAX = 192; // (Scene.cpp)
 
 struct LocalLight {
@@ -61,6 +62,7 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	LocalLight lights[MAX_LIGHTS];
 	vec4 runways[MAX_RUNWAYS * 4]; // bases' runways with markings (Scene.h RunwayGpu; runway.glsl)
 	vec4 pads[MAX_PADS * 3];       // their landing pads with markings (Scene.h PadGpu; pad.glsl)
+	vec4 marks[MAX_MARKS * 3];     // [basebuilder] their roads and pieces' ground patches (Scene.h MarkGpu; mark.glsl)
 } frame;
 
 // Relativistic view (the camera faster than 0.001 c): what the camera sees

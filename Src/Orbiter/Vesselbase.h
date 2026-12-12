@@ -41,7 +41,10 @@ struct SurfParam {//Surface-relative vessel state
 		std::vector<ElevationTile> *etilecache=NULL);
 	// recalculate altitude
 
-	void SetLanded (double lng, double lat, double alt, double dir, const Vector &nml, const CelestialBody *ref);
+	/// under: [basebuilder] M7 the height [m] over the mean radius it is set
+	/// down from (decks over that are not its ground); unknown: the top one
+	void SetLanded (double lng, double lat, double alt, double dir, const Vector &nml, const CelestialBody *ref, double under = 1e30);
+	bool noGround = false; ///< [basebuilder] M7: nothing under it (a gas giant off its decks; alt is over the mean radius then)
 	// Set surface parameters for a landed object
 
 	const CelestialBody *ref; // body to which data refer

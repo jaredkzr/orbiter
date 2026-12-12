@@ -3,6 +3,9 @@
 // [basebuilder] Live base edits (BaseEdit.h).
 
 #include "BaseEdit.h"
+#include <fstream>
+#include "BaseKit.h"
+#include "Builder.h"
 #include "Base.h"
 #include "Planet.h"
 #include "Psys.h"
@@ -161,21 +164,57 @@ bool Editor::PadsKept (const State &s, const basetext::Doc &d, std::string &err)
 
 Result Editor::Commit (State &s, const basetext::Doc &d0)
 {
+	s.reset = false; // (an edit after a reset: made from text again)
 	basetext::Doc d (d0);
 	std::string err;
 	if (!PadsKept (s, d, err)) return Fail (err);
+	// [basebuilder] M7: a floating base keeps an aerostat, its pieces on the decks, which follow the aerostats
+	builder::Check dk = builder::DeckCheck (d, g_pOrbiter->Kit ());
+	if (dk.v == builder::BAD) return Fail (dk.why);
+	// (nor a deck from under a landed ship: a script removing or moving its aerostat)
+	if (basetext::Floating (d) && !s.liveName.empty ())
+		if (const Base *b = s.pl->GetBase (s.liveName.c_str ()); b && b->Floating ()) {
+			basetext::Doc od;
+			basetext::Parse (s.text, od);
+			const std::vector<basetext::Deck> was = basetext::Decks (od), now = builder::AerostatDecks (d);
+			for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+				const Vessel *v = g_psys->GetVessel (i);
+				const SurfParam *sp = v->GetSurfParam ();
+				if (!sp || sp->ref != s.pl || v->Destroyed () || v->GetStatus () != FLIGHTSTATUS_LANDED) continue;
+				if (std::fabs (sp->alt0 - b->Elevation ()) > v->Size () + 50.0) continue; // (not at its decks' level)
+				Vector p (tmul (b->GRot (), v->GPos () - b->GPos ()));
+				auto on = [&](const std::vector<basetext::Deck> &ds) {
+					for (const basetext::Deck &k : ds) if (std::hypot (p.x - k.x, p.z - k.z) <= k.r) return true;
+					return false;
+				};
+				if (on (was) && !on (now)) return Fail (std::string ("a ship is on that deck: ") + v->Name ());
+			}
+		}
+	basetext::SyncDecks (d);
 	char size[32];
 	snprintf (size, sizeof (size), "%.0f", std::max (200.0, std::ceil (basetext::Footprint (d))));
 	basetext::SetHeader (d, "Size", size);
 	s.text = basetext::Write (d);
+	// its kit pieces' lamps where its pieces now are (a stock base's lights: its file's, the first time)
+	std::string vk = s.vk;
+	if (vk.empty () && s.stock) {
+		std::string fn = "Config/VK/Bases/" + s.name + ".cfg";
+		for (char &c : fn) if (c == ' ') c = '_';
+		std::ifstream f (fn, std::ios::binary);
+		std::stringstream ss;
+		ss << f.rdbuf ();
+		vk = ss.str ();
+	}
+	s.vk = basekit::SetKitLights (vk, d, g_pOrbiter->Kit ());
 	Result r;
 	r.ok = true;
 	return r;
 }
 
-Result Editor::CreateBase (Planet *pl, const std::string &name, double lng, double lat)
+Result Editor::CreateBase (Planet *pl, const std::string &name, double lng, double lat, double altitude)
 {
 	if (!pl) return Fail ("no planet");
+	if (altitude < 0.0 && !pl->HasSurface ()) return Fail (std::string (pl->Name ()) + " has no surface: only a floating base");
 	std::string n (name);
 	n.erase (0, n.find_first_not_of (" \t"));
 	n.erase (n.find_last_not_of (" \t") + 1);
@@ -188,7 +227,7 @@ Result Editor::CreateBase (Planet *pl, const std::string &name, double lng, doub
 	State s;
 	s.pl = pl;
 	s.name = n;
-	s.text = basetext::NewBase (n, lng * DEG, lat * DEG);
+	s.text = altitude >= 0.0 ? basetext::NewFloatingBase (n, lng * DEG, lat * DEG, altitude) : basetext::NewBase (n, lng * DEG, lat * DEG);
 	if (it != states.end ()) { // (deleted, then made again: one swap)
 		s.liveName = it->second.liveName;
 		s.stock = it->second.stock;
@@ -299,6 +338,45 @@ Result Editor::RemoveObject (Planet *pl, const std::string &base, int index)
 	return r;
 }
 
+Result Editor::SetObjects (Planet *pl, const std::string &base, const std::vector<basetext::Object> &objs)
+{
+	std::string err;
+	State s;
+	if (!Find (pl, base, s, &err)) return Fail (err);
+	for (const basetext::Object &o : objs) if (!MeshExists (o)) return Fail ("there is no such mesh");
+	basetext::Doc d;
+	basetext::Parse (s.text, d);
+	d.objects = objs;
+	s.reset = false;
+	Result r = Commit (s, d);
+	if (r.ok) Store (s);
+	return r;
+}
+
+Result Editor::ResetBase (Planet *pl, const std::string &name)
+{
+	std::string err;
+	State s;
+	if (!Find (pl, name, s, &err)) return Fail (err);
+	if (!s.stock) return Fail ("not a stock base");
+	Planet::StockFile sf;
+	if (!pl->StockBaseFile (name, sf)) return Fail ("no stock file for " + name);
+	std::ifstream f (g_pOrbiter->ConfigPath (sf.path.c_str ()), std::ios::binary);
+	std::stringstream ss;
+	ss << f.rdbuf ();
+	basetext::Doc d;
+	if (!f || !basetext::Parse (ss.str (), d)) return Fail ("its stock file cannot be read");
+	if (!PadsKept (s, d, err)) return Fail (err);
+	s.text = ss.str ();
+	s.vk.clear ();
+	s.reset = true;
+	s.file = sf.path, s.flng = sf.lng, s.flat = sf.lat;
+	Store (s);
+	Result r;
+	r.ok = true;
+	return r;
+}
+
 bool Editor::Objects (Planet *pl, const std::string &base, std::vector<basetext::Object> &out)
 {
 	State s;
@@ -367,7 +445,10 @@ void Editor::ApplyOne (State &s)
 		if (other && other != live) { Refused (shown, "there is already a base called " + s.name); return; }
 	}
 	std::istringstream text (s.text);
-	Base *nw = new Base (s.name.c_str (), pl, text, s.vk, s.stock);
+	std::vector<char> fn (s.file.begin (), s.file.end ());
+	fn.push_back ('\0');
+	Base *nw = s.reset ? new Base (fn.data (), pl, s.flng, s.flat) // (as the planet made it: stock, not from text)
+		: new Base (s.name.c_str (), pl, text, s.vk, s.stock);
 	if (live) nw->AdoptInterimHulls (*live); // (until its own are made)
 	// ships on the old base's pads: on the new base's pad at the same place and of the same reach
 	std::vector<std::pair<int, int>> moves; // (old pad, new pad)

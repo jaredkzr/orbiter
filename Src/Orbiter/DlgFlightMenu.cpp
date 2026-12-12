@@ -8,6 +8,7 @@
 #include "DlgMgr.h"
 #include "DlgOptions.h"
 #include "DlgFocus.h"
+#include "BuilderView.h" // [basebuilder]
 #include "Psys.h"
 #include "Vessel.h"
 #include "UiTheme.h"
@@ -173,6 +174,10 @@ void DlgFlightMenu::Display ()
 		}
 		if (Entry (ICON_LC_EYE, "Keep watching", "Esc")) close = true;
 	} else if (Entry (ICON_LC_PLAY, "Resume", "Esc")) close = true;
+	if (Entry (ICON_LC_ROCKET, "Launch a ship")) { // [basebuilder] M6 (DlgLaunch)
+		close = true;
+		g_pOrbiter->OpenLaunch ();
+	}
 	if (!saving) {
 		if (Entry (ICON_LC_SAVE, "Save scenario\xE2\x80\xA6")) {
 			saving = true;
@@ -196,6 +201,10 @@ void DlgFlightMenu::Display ()
 			saving = false;
 		}
 		ImGui::Dummy (ImVec2(0, ui::Px (4)));
+	}
+	if (!over && g_pOrbiter->Builder () && Entry (ICON_LC_HAMMER, "Build a base", "Ctrl+B")) { // [basebuilder]
+		close = true;
+		g_pOrbiter->Builder ()->SetOn (true);
 	}
 	if (Entry (ICON_LC_DOWNLOAD, "Quick save", "Ctrl+S")) {
 		g_pOrbiter->Quicksave ();

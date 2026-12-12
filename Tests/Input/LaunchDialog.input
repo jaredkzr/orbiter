@@ -1,0 +1,86 @@
+# The launch dialog (Src/Orbiter/DlgLaunch.cpp, base builder M6): the Esc
+# menu's "Launch a ship" opens it; at Brighton Beach pad 1 (taken by GL-01)
+# a launch is refused, on pad 3 it makes a new delta-glider there, in focus;
+# into orbit: a polar 100 km orbit of the Moon; the map dialog's rocket
+# button opens it with the selected base chosen (Baikonur:
+# the map opens on Earth). (Tests/Input/LaunchDialog.scn:
+# GL-01 on Brighton Beach pad 1.)
+
+lua M = oapi.get_objhandle ("Moon"); hb = oapi.get_basebyname (M, "Brighton Beach"); R = oapi.get_size (M)
+lua function st () return oapi.launch_state () end
+lua function dist (a, b) return math.sqrt ((a.x-b.x)^2 + (a.y-b.y)^2 + (a.z-b.z)^2) end
+lua function elements (h) local p, v = oapi.get_relativepos (h, M), oapi.get_relativevel (h, M); local O = oapi.get_planetobliquitymatrix (M); local function tm (x) return { x = O.m11*x.x + O.m21*x.y + O.m31*x.z, y = O.m12*x.x + O.m22*x.y + O.m32*x.z, z = O.m13*x.x + O.m23*x.y + O.m33*x.z } end; p, v = tm (p), tm (v); local mu = 6.67259e-11 * oapi.get_mass (M); local r = math.sqrt (p.x^2 + p.y^2 + p.z^2); local s2 = v.x^2 + v.y^2 + v.z^2; local hx, hy, hz = v.y*p.z - p.y*v.z, v.z*p.x - p.z*v.x, v.x*p.y - p.x*v.y; local hl = math.sqrt (hx^2 + hy^2 + hz^2); return 1 / (2 / r - s2 / mu), math.deg (math.acos (hy / hl)) end
+wait 10
+
+# the Esc menu's row opens it
+key Escape
+waitfor "@ui:Launch a ship"
+click "@ui:Launch a ship"
+waitfor @launch.window
+lua s = st (); check ("open", s.open and not s.lost, string.format ("open %s, lost %s", tostring (s.open), tostring (s.lost)))
+
+# Brighton Beach (the nearest base), pad 1: taken by GL-01, refused
+click @launch.mode.base
+waitfor @launch.base0
+click @launch.base0
+wait 2
+lua s = st (); check ("base", s.body == "Moon" and s.base == "Brighton Beach", string.format ("%s, %s", tostring (s.body), tostring (s.base)))
+click @launch.filter
+text DeltaGlider
+wait 2
+click @launch.class0
+click @launch.site0
+click @launch.go
+wait 3
+lua s = st (); check ("refused", s.open and s.err:find ("taken by GL%-01") ~= nil, string.format ("open %s, err '%s'", tostring (s.open), s.err))
+
+# pad 3: a new delta-glider there, in focus; the dialog closed
+click @launch.site2
+click @launch.go
+wait 10
+lua s = st (); v = vessel.get_focusinterface (); lng, lat = oapi.get_basepadequpos (hb, 2); ep = v:get_equpos (); d = math.sqrt (((ep.lng - lng) * math.cos (lat))^2 + (ep.lat - lat)^2) * R
+lua check ("pad3", not s.open and v:get_name () ~= "GL-01" and v:get_classname ():lower () == "deltaglider" and v:get_flightstatus () == 1 and d < 5, string.format ("open %s, focus %s (%s), status %d, %.1f m from pad 3", tostring (s.open), v:get_name (), v:get_classname (), v:get_flightstatus (), d))
+
+# into orbit: the Moon, 100 km, inclination 90
+key Escape
+waitfor "@ui:Launch a ship"
+click "@ui:Launch a ship"
+waitfor @launch.mode.orbit
+click @launch.mode.orbit
+waitfor @launch.alt
+click @launch.alt
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 100
+key Return
+click @launch.inc
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 90
+key Return
+wait 2
+click @launch.go
+wait 10
+lua s = st (); h = vessel.get_focushandle (); a, i = elements (h)
+lua check ("orbit", not s.open and vessel.get_focusinterface ():get_flightstatus () == 0 and math.abs (a - (R + 100e3)) < 2000 and math.abs (i - 90) < 0.5, string.format ("open %s, a %.0f km (want %.0f), i %.2f", tostring (s.open), a / 1000, (R + 100e3) / 1000, i))
+
+# the map (it opens on Earth): Baikonur selected, its rocket button opens the dialog with it chosen
+keydown Left Ctrl
+key M
+keyup Left Ctrl
+waitfor @map.search
+click @map.search
+text Baikonur
+wait 3
+click @map.launch
+waitfor @launch.window
+lua s = st (); check ("map", s.open and s.body == "Earth" and s.base == "Baikonur" and s.mode == 0, string.format ("open %s, %s, %s, mode %s", tostring (s.open), tostring (s.body), tostring (s.base), tostring (s.mode)))
+# the chosen base's row is in sight (its anchor is published only when visible),
+# its first free pad chosen: Launch at once puts the ship there
+waitfor @launch.base.selected
+click @launch.go
+wait 30
+lua local v = vessel.get_focusinterface (); local e = oapi.get_objhandle ("Earth"); check ("map_go", v:get_surfaceref () == e and v:get_flightstatus () == 1 and not st ().open, string.format ("%s on Earth %s, landed %s", v:get_name (), tostring (v:get_surfaceref () == e), tostring (v:get_flightstatus ())))
+exit

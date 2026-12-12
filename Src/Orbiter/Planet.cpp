@@ -420,6 +420,7 @@ Planet::Planet (char *fname)
 					Base *base = new Base (nm, this, Rad(lng), Rad(lat)); TRACENEW
 					if (!AddBase (base))
 						delete base;
+					else stockFiles[base->Name ()] = { nm, Rad(lng), Rad(lat) }; // [basebuilder]
 				} else {
 					LOGOUT_WARN("Parse error in configuration file for %s:\nSyntax error in SURFBASE list. Skipping line.", fname);
 				}
@@ -567,6 +568,7 @@ void Planet::ScanBases (char *path)
 			Base* base = new Base(spath, this); TRACENEW
 			if (!AddBase(base))
 				delete base;
+			else stockFiles[base->Name ()] = { spath, 0.0, 0.0 }; // [basebuilder]
 		}
 	}
 }
@@ -577,6 +579,7 @@ bool Planet::AddBase (Base *base)
 		return false;  // a base of this name exists already
 
 	base->Attach (this);
+	if (base->FromText ()) Clearing ().Set (base); // [basebuilder] (its pieces clear the ground)
 
 	Base **tmp = new Base*[nbase+1];
 	if (nbase) {
@@ -642,11 +645,50 @@ void Planet::BaseGround (const Base *old, const Base *nw)
 		}
 		terrainEdits.push_back ({ lng, lat, r });
 	}
-	if (nw) { // (no rocks or trees on it: as a base loaded with the planet)
-		double lng, lat;
-		nw->EquPos (lng, lat);
-		ClearScatter (Vector (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)) * Size (), nw->FootprintRadius () + 150.0);
+	// scatter and buildings made again where the ground changed: where its pieces
+	// cleared it and clear it now, and where it is levelled (TerrainDetail::MakeFlat):
+	// all its flat's reach when that moved (made, deleted, its footprint radius or
+	// bare earth changed), else as far as its pads and graded ground reach
+	auto flatReach = [] (const Base *b) {
+		double r = 1.5 * (b->FootprintRadius () + 300.0) + 1000.0;
+		if (b->BareEarthRadius () > 0.0) r = std::max (r, b->BareEarthRadius () + b->BareEarthBlend ());
+		return r;
+	};
+	auto levelReach = [] (const Base *b) {
+		double r = 0.0;
+		for (DWORD k = 0; k < b->nPad (); k++) {
+			const Vector &p = b->PadStatus ((int)k)->relpos;
+			r = std::max (r, std::hypot (p.x, p.z) + std::max (30.0, b->PadReach (k) + 2.0) + 50.0); // (TerrainDetail PAD_R0, PAD_BLEND)
+		}
+		for (const Base::Grade &g : b->Grades ())
+			r = std::max (r, std::hypot (g.x, g.z) + 0.5 * (g.len + g.wid) + 50.0); // (GRADE_BLEND)
+		return r;
+	};
+	bool sameFlat = false;
+	if (old && nw) {
+		double l0, b0, l1, b1;
+		old->EquPos (l0, b0), nw->EquPos (l1, b1);
+		sameFlat = l0 == l1 && b0 == b1 && old->FootprintRadius () == nw->FootprintRadius () &&
+			old->BareEarthRadius () == nw->BareEarthRadius () && old->BareEarthBlend () == nw->BareEarthBlend () && old->Floating () == nw->Floating ();
 	}
+	std::vector<std::pair<Vector, double>> redo; // (centre, radius [m])
+	auto add = [&redo] (const Vector &c, double r) {
+		for (auto &q : redo) if ((q.first - c).length () < 1e-12) { q.second = std::max (q.second, r); return; } // (the same place: one area)
+		redo.push_back ({ c, r });
+	};
+	for (const Base *b : { old, nw }) {
+		if (!b) continue;
+		double lng, lat;
+		b->EquPos (lng, lat);
+		add (Vector (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)), sameFlat ? levelReach (b) : flatReach (b));
+	}
+	Vector c;
+	double r;
+	if (old && Clearing ().Bounds (old, c, r)) add (c, r + CLEAR_MARGIN + CLEAR_FADE);
+	if (old) Clearing ().Remove (old);
+	if (nw && nw->FromText ()) Clearing ().Set (nw);
+	if (nw && Clearing ().Bounds (nw, c, r)) add (c, r + CLEAR_MARGIN + CLEAR_FADE);
+	for (auto &q : redo) InvalidateGround (q.first * Size (), q.second);
 	if (!emgr) return;
 	if (old) {
 		emgr->BeginAreaEdit ();
@@ -1035,7 +1077,40 @@ do_test=false;
 
 double Planet::Elevation (double lng, double lat) const
 {
-	return (emgr ? emgr->Elevation(lat,lng) : 0.0);
+	if (!emgr) return 0.0;
+	double e = emgr->Elevation (lat, lng);
+	return e <= NO_GROUND ? 0.0 : e; // (a gas giant off its decks: its mean radius, as without decks)
+}
+
+bool Planet::HasGround () const
+{
+	return !gasgiant || (emgr && emgr->DeckOnly ());
+}
+
+double Planet::ElevationUnder (double lng, double lat, double alt) const
+{
+	if (!emgr) return 0.0;
+	double e = emgr->ElevationUnder (lat, lng, alt);
+	return e <= NO_GROUND ? 0.0 : e;
+}
+
+double Planet::GroundElevation (double lng, double lat) const
+{
+	if (!emgr) return 0.0;
+	double t = emgr->ElevationUnder (lat, lng, -1e30); // (the terrain: no deck)
+	double e = emgr->ElevationUnder (lat, lng, t);
+	return e <= NO_GROUND ? 0.0 : e;
+}
+
+ElevationManager *Planet::DeckGround ()
+{
+	// (a gas giant's own manager, if it has one - Jupiter's tiles - is made deck-only)
+	if (gasgiant && !(emgr && emgr->DeckOnly ())) {
+		if (!emgr) emgr = new ElevationManager (this);
+		emgr->SetDeckOnly ();
+		LOGOUT ("%s: deck-only ground for its floating bases", Name ());
+	}
+	return emgr;
 }
 
 bool Planet::Paved (double lng, double lat) const
@@ -1278,6 +1353,26 @@ scatter::Cover *Planet::GroundCover () const
 	return cover_.get();
 }
 
+bool Planet::StockBaseFile (const std::string &name, StockFile &out) const
+{
+	auto it = stockFiles.find (name);
+	if (it == stockFiles.end ()) return false;
+	out = it->second;
+	return true;
+}
+
+GroundClearing &Planet::Clearing () const
+{
+	std::call_once (clearingOnce, [this]() { clearing_ = std::make_unique<GroundClearing> (Size ()); });
+	return *clearing_;
+}
+
+void Planet::InvalidateGround (const Vector &p, double radius)
+{
+	if (scatter_) scatter_->Invalidate (p, radius);
+	if (cities_) cities_->Invalidate (p, radius);
+}
+
 void Planet::ClearScatter (const Vector &p, double radius)
 {
 	scatterClear.push_back ({ p, radius });
@@ -1294,7 +1389,7 @@ sea::Sea *Planet::GetSea () const
 	return sea_.get();
 }
 
-double Planet::SolidElevation (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal) const
+double Planet::SolidElevation (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, double under) const
 {
 	if (sea::Sea *s = GetSea()) {
 		sea::Point p = s->At (lat, lng);
@@ -1303,7 +1398,7 @@ double Planet::SolidElevation (double lat, double lng, int reqlvl, std::vector<E
 			return p.seabed;
 		}
 	}
-	return emgr ? emgr->Elevation (lat, lng, reqlvl, tilecache, normal) : 0.0;
+	return emgr ? emgr->ElevationUnder (lat, lng, under, reqlvl, tilecache, normal) : 0.0;
 }
 
 cities::CityMap *Planet::Cities () const

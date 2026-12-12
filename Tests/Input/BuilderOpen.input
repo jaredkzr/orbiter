@@ -1,0 +1,53 @@
+# The builder mode (Src/Orbiter/BuilderView.cpp, base builder M5): Ctrl+B
+# opens it at the site step; the toolbar's Build button closes and opens
+# it; picking Brighton Beach goes to the place step with the camera over
+# the base; Delete and Z go to the builder, not to the delta-glider's trim
+# and the camera's field of view; Esc leaves it with the camera as before,
+# and Delete trims the glider again. (Tests/Input/BuilderOpen.scn: the
+# delta-glider landed 4 km north of Brighton Beach on the Moon.)
+
+lua v = vessel.get_focusinterface (); M = oapi.get_objhandle ("Moon")
+lua function st () return oapi.builder_state () end
+lua function trim () return v:get_adclevel (AIRCTRL.ELEVATORTRIM) end
+lua function dist (a, b) return math.sqrt ((a.x-b.x)^2 + (a.y-b.y)^2 + (a.z-b.z)^2) end
+wait 10
+lua mode0 = select (2, oapi.get_cameramode ()); tgt0 = oapi.get_cameratarget (); fov0 = oapi.get_cameraaperture (); trim0 = trim ()
+
+keydown Left Ctrl
+key B
+keyup Left Ctrl
+waitfor @builder.window
+lua s = st (); check ("open", s and s.on and s.step == 0, s and string.format ("on %s step %d", tostring (s.on), s.step) or "no state")
+
+# the toolbar's Build button closes it and opens it again
+click "@ui:Build"
+wait 3
+lua check ("toolbar_close", not st ().on, "off")
+click "@ui:Build"
+waitfor @builder.window
+lua check ("toolbar_open", st ().on and st ().step == 0, "on, step " .. tostring (st ().step))
+
+# Brighton Beach's row: the place step, the camera over the base
+waitfor "@ui:Brighton Beach"
+click "@ui:Brighton Beach"
+wait 30
+lua s = st (); hb = oapi.get_basebyname (M, "Brighton Beach"); d = dist (oapi.get_cameraglobalpos (), oapi.get_globalpos (hb))
+lua check ("pick_base", s.step == 1 and s.base == "Brighton Beach" and s.body == "Moon" and d < 3000, string.format ("step %d base %s body %s, camera %.0f m from the base", s.step, tostring (s.base), tostring (s.body), d))
+
+# keys go to the builder (the mouse over the view, not its window)
+move @builder.window+600,300
+wait 2
+key Delete
+key Z
+wait 5
+lua check ("keys_taken", trim () == trim0 and oapi.get_cameraaperture () == fov0, string.format ("trim %.4f (was %.4f), fov %.4f (was %.4f)", trim (), trim0, oapi.get_cameraaperture (), fov0))
+
+# Esc leaves: the camera as before, Delete trims the glider again
+key Escape
+wait 5
+lua m = select (2, oapi.get_cameramode ())
+lua check ("leave", not st ().on and m == mode0 and oapi.get_cameratarget () == tgt0, string.format ("on %s, mode %s (was %s)", tostring (st ().on), m, mode0))
+key Delete
+wait 5
+lua check ("keys_back", trim () ~= trim0, string.format ("trim %.4f (was %.4f)", trim (), trim0))
+exit

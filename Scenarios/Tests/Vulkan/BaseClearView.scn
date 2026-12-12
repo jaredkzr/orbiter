@@ -1,0 +1,33 @@
+BEGIN_HYPERDESC
+<h1>[basebuilder] Cleared ground seen in the Vulkan client</h1>
+(Tests/Vulkan/BaseClearView.cmake, Script/Tests/BaseClearView.lua): an office placed among
+Houston houses north of the ship, then removed; frames saved.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/BaseClearView
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship GL
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET GL
+  MODE Extern
+  POS 260.0 180.0 25.0
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+GL:DeltaGlider
+  STATUS Landed Earth
+  POS -95.7000 29.9500
+  HEADING 0.00
+  GEAR 1 1.0000
+  PRPLEVEL 0:0.300 1:1.000
+END
+END_SHIPS

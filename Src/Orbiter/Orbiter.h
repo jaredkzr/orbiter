@@ -19,6 +19,8 @@
 #include <map>
 #include "WorldBases.h"
 #include "BaseEdit.h"
+#include "BaseKit.h"
+#include <mutex>
 #include "WorldSession.h"
 
 class DInput;
@@ -243,6 +245,15 @@ public:
 	const Body *PredictTarget () const { return predictTarget; }
 	void SetPredictTarget (const Body *target) { predictTarget = target; }
 	class MapView *GetMapView () const { return mapView; }
+	class BuilderView *Builder () const { return builderView; } // [basebuilder]
+	/// [basebuilder] M6: the focus vessel deleted or destroyed with no other (intact,
+	/// focusable) vessel to fly: the world's last ship lost (the session goes on)
+	bool LastShipLost () const;
+	/// [basebuilder] M6: a new ship asked for (the launch dialog; preset: a base chosen in it)
+	void OpenLaunch (const class Base *preset = nullptr);
+	/// [basebuilder] M6: a ship asked for and none launched since
+	bool LaunchRequested () const { return launchRequested; }
+	void LaunchDone () { launchRequested = false; }
 	class MfdWindows *GetMfdWindows () const { return mfdWindows.get(); }
 	/// The transfer planner of a vessel (created on request)
 	transfer::Planner *TransferPlanner (Vessel *v, bool create = true);
@@ -404,6 +415,7 @@ public:
 	std::string SaveWorld (const char *kind);
 	WorldSession &World () { return world; }
 	baseedit::Editor &BaseEditor () { return baseEditor; } // [basebuilder]
+	const basekit::Catalogue &Kit () const; // [basebuilder] the base-kit piece catalogue (read on first use)
 	/// [basebuilder] Why the last launch started no session ("" it did); cleared by the call
 	std::string TakeLaunchError () { std::string e; e.swap (lastLaunchError); return e; }
 	const std::string &RootScenario () const { return rootScenario; }
@@ -486,11 +498,16 @@ private:
 	std::unique_ptr<trajectory::Predictor> predictor; // (exists during a session)
 	WorldBases worldBases; // [basebuilder] the bases the scenario carries (BEGIN_BASES)
 	baseedit::Editor baseEditor; // [basebuilder] live base edits
+	mutable basekit::Catalogue kit; // [basebuilder] Config/BaseKit/Catalogue.cfg
+	mutable std::once_flag kitOnce;
 	WorldSession world;    // [basebuilder] the world of the session (none: an ordinary scenario)
 	std::string lastLaunchError; // [basebuilder] why the last launch did not start a session ("" it did)
 	std::unique_ptr<audio::System> m_audio; // sound (Src/Orbiter/Audio)
 	const Body     *predictTarget = nullptr;
 	class MapView  *mapView = nullptr;      // map view and burn cue overlay (with a graphics client)
+	class BuilderView *builderView = nullptr; // [basebuilder] the builder mode (with a graphics client)
+	bool launchRequested = false; // [basebuilder] M6 (OpenLaunch called, no ship launched since)
+	bool lostAsked = false;       // [basebuilder] M6 (this loss of the last ship asked for a new one)
 	std::unique_ptr<class MfdWindows> mfdWindows; // MFD windows (with a graphics client)
 	std::map<const Vessel*, std::unique_ptr<transfer::Planner>> planners; // transfer planners of vessels
 	class Replay   *replay = nullptr;       // instant replay (with a graphics client)

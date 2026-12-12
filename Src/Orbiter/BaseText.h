@@ -40,6 +40,10 @@ struct Doc {
 /// False: not a base's text, or an object without END (err: why)
 bool Parse (const std::string &text, Doc &out, std::string *err = nullptr);
 std::string Write (const Doc &d);
+/// [basebuilder] objects alone as text (each its comment lines, keyword line,
+/// lines and END; newline-terminated), and back; false: an object with no END
+std::string ObjectsText (const std::vector<Object> &objs);
+bool ParseObjects (const std::string &text, std::vector<Object> &out, std::string *err = nullptr);
 
 /// A header line's value ("Name = Brighton Beach": "Brighton Beach"; "" none)
 std::string Header (const Doc &d, const std::string &key);
@@ -59,13 +63,41 @@ Object MakeMesh (const std::string &file, double x, double z, double rotDeg);
 Object MakePad (PadSize s, double x, double z, double rotDeg);
 Object MakeRunway (double x, double z, double headingDeg, double length, double width);
 Object MakeRunwayLights (double x, double z, double headingDeg, double length, double width);
+/// [basebuilder] M8: a road (ROAD: END1, END2, WIDTH, as a runway): laid on
+/// the levelled ground, graded along its length; placed as a runway is
+Object MakeRoad (double x, double z, double headingDeg, double length, double width);
 
-/// A new base's text: no objects
+/// A new base's text: no objects; its pieces' ground patches GroundPatch = PATCH_MARGIN
 std::string NewBase (const std::string &name, double lngDeg, double latDeg);
+
+/// [basebuilder] M8: a ground base's pieces each get a levelled, drawn patch
+/// of ground (their footprint and this margin about it, [m]) when its text
+/// has the header "GroundPatch = <margin>" (new ground bases do)
+const double PATCH_MARGIN = 5.0;
+/// the GroundPatch header's margin [m]; 0: none (or a floating base)
+double GroundPatch (const Doc &d);
 
 /// The farthest any object reaches from the base's origin [m] (its place
 /// and its size: SCALE, a pad's reach, a runway's half length)
 double Footprint (const Doc &d);
+
+// [basebuilder] M7: floating bases (an "Altitude" header; its decks, the
+// ground for vessels over them, one per aerostat: Config/Venus/Base/Aphrodite.cfg)
+const double DECK_RADIUS = 75.0; ///< an aerostat's deck [m]
+struct Deck { double x, z, r, h; }; ///< a deck circle, base frame [m]
+/// A new floating base's text: its altitude [m] over the mean radius, one
+/// aerostat at its origin and that aerostat's deck
+std::string NewFloatingBase (const std::string &name, double lngDeg, double latDeg, double altitude);
+/// An "Altitude" header (altitude: its value [m])
+bool Floating (const Doc &d, double *altitude = nullptr);
+/// A MESH of the aerostat (BaseKit\space_aerostat; not its terminal)
+bool IsAerostat (const Object &o);
+/// The head's BEGIN_DECKS circles ("x z radius height" lines)
+std::vector<Deck> Decks (const Doc &d);
+/// A floating base: its BEGIN_DECKS block rewritten, one DECK_RADIUS circle
+/// per aerostat ("x z 75 0"; added before the object list when missing).
+/// A ground base: unchanged
+void SyncDecks (Doc &d);
 
 } // namespace basetext
 

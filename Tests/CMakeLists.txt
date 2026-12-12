@@ -80,6 +80,32 @@ set_target_properties(Bases.Text PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_
 add_test(NAME Bases.Text COMMAND $<TARGET_FILE:Bases.Text>)
 set_tests_properties(Bases.Text PROPERTIES TIMEOUT 30)
 
+# [basebuilder] the base-kit piece catalogue (Src/Orbiter/BaseKit.h)
+add_executable(Bases.Kit Bases.Kit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseKit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseText.cpp)
+target_include_directories(Bases.Kit PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_compile_definitions(Bases.Kit PRIVATE KIT_CFG="${CMAKE_SOURCE_DIR}/Config/BaseKit/Catalogue.cfg" SRC_ROOT="${CMAKE_SOURCE_DIR}")
+target_link_libraries(Bases.Kit Catch2::Catch2WithMain)
+set_target_properties(Bases.Kit PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Bases.Kit COMMAND $<TARGET_FILE:Bases.Kit>)
+set_tests_properties(Bases.Kit PROPERTIES TIMEOUT 60)
+
+# [basebuilder] M5: the builder's rules, undo stack and ground picking (Src/Orbiter/Builder.h)
+# [basebuilder] M6: the launch model (orbit state, runway starts, pad fit, names)
+add_executable(Launch.Model Launch.Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Launch.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
+target_include_directories(Launch.Model PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(Launch.Model Catch2::Catch2WithMain)
+set_target_properties(Launch.Model PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Launch.Model COMMAND $<TARGET_FILE:Launch.Model>)
+set_tests_properties(Launch.Model PROPERTIES TIMEOUT 60)
+
+add_executable(Builder.Model Builder.Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Builder.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseKit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseText.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
+target_include_directories(Builder.Model PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_compile_definitions(Builder.Model PRIVATE KIT_CFG="${CMAKE_SOURCE_DIR}/Config/BaseKit/Catalogue.cfg" APHRODITE_CFG="${CMAKE_SOURCE_DIR}/Src/Celbody/Vsop87/Venus/Config/Venus/Base/Aphrodite.cfg")
+target_link_libraries(Builder.Model Catch2::Catch2WithMain)
+set_target_properties(Builder.Model PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Builder.Model COMMAND $<TARGET_FILE:Builder.Model>)
+set_tests_properties(Builder.Model PROPERTIES TIMEOUT 60)
+
 # [basebuilder] Worlds on disk (Src/Orbiter/WorldStore.h)
 add_executable(Worlds.Store Worlds.Store.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/WorldStore.cpp)
 target_include_directories(Worlds.Store PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
@@ -553,6 +579,8 @@ if (ORBITER_TEST_EXE)
 	# saving and loading damage: the save test writes the scenario the load
 	# test runs (in the build tree)
 	set_tests_properties(Scenario.DamageSaveTest PROPERTIES FIXTURES_SETUP DamageRoundtrip ENVIRONMENT "ORBITER_DAMAGE=1")
+	# ([basebuilder] M6: the last ship destroyed in a crash)
+	set_tests_properties(Scenario.LaunchLastShipTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=1")
 	add_test(
 		NAME "Scenario.DamageLoadTest"
 		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/DamageRoundtrip.scn" "--fixedstep=0.02"
@@ -569,6 +597,22 @@ if (ORBITER_TEST_EXE)
 	)
 	set_tests_properties(Scenario.WorldBasesLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED WorldBasesRoundtrip)
 	# [basebuilder] live base edits carried by saves: the save test writes the scenario the load test runs
+	# [basebuilder] M7: a floating base carried by saves: FloatingSaveTest writes FloatingRoundtrip.scn, FloatingLoadTest loads it
+	set_tests_properties(Scenario.FloatingSaveTest PROPERTIES FIXTURES_SETUP FloatingRoundtrip)
+	add_test(
+		NAME "Scenario.FloatingLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/FloatingRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.FloatingLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED FloatingRoundtrip)
+	# [basebuilder] M6: a launched ship carried by saves: LaunchSaveTest writes LaunchRoundtrip.scn, LaunchLoadTest loads it
+	set_tests_properties(Scenario.LaunchSaveTest PROPERTIES FIXTURES_SETUP LaunchRoundtrip)
+	add_test(
+		NAME "Scenario.LaunchLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/LaunchRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.LaunchLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED LaunchRoundtrip)
 	set_tests_properties(Scenario.BaseEditSaveTest PROPERTIES FIXTURES_SETUP BaseEditRoundtrip)
 	add_test(
 		NAME "Scenario.BaseEditLoadTest"
@@ -576,6 +620,14 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.BaseEditLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED BaseEditRoundtrip)
+	# [basebuilder] cleared ground carried by saves: BaseClearSaveTest writes BaseClearRoundtrip.scn, BaseClearLoadTest loads it
+	set_tests_properties(Scenario.BaseClearSaveTest PROPERTIES FIXTURES_SETUP BaseClearRoundtrip)
+	add_test(
+		NAME "Scenario.BaseClearLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/BaseClearRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.BaseClearLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED BaseClearRoundtrip)
 	# [basebuilder] worlds (Src/Orbiter/WorldSession.h): template worlds (Tests/Worlds/Templates)
 	# copied to TestWorlds/ (ORBITER_WORLDS_DIR) before the tests that load their saves; a Creator
 	# ship class of their own (WorldShip) in TestVessels/
@@ -587,12 +639,12 @@ if (ORBITER_TEST_EXE)
 	add_test(NAME Scenario.WorldFixtureStack COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/Stacks/StackRocket
 		-DDST=${ORBITER_BINARY_ROOT_DIR}/TestWorlds/WStack/ShipDefs/StackRocket@00000000000000aa -P ${CMAKE_CURRENT_SOURCE_DIR}/Worlds/StackSnapshot.cmake)
 	set_tests_properties(Scenario.WorldFixtureStack PROPERTIES FIXTURES_SETUP WorldFixture FIXTURES_REQUIRED WorldClean)
-	foreach(w WTest:WorldSessionTest WSnap:WorldSnapshotTest WMiss:WorldMissingDefTest WNone:WorldNoShipLeft WExit:WorldExitTest WRoot:WorldRestartTest WStack:WorldStackTest)
+	foreach(w WTest:WorldSessionTest WSnap:WorldSnapshotTest WMiss:WorldMissingDefTest WNone:WorldNoShipLeft WExit:WorldExitTest WRoot:WorldRestartTest WStack:WorldStackTest WLaunch:LaunchLastShipWorldTest)
 		string(REPLACE ":" ";" wp ${w})
 		list(GET wp 0 world)
 		list(GET wp 1 tname)
 		set(save start)
-		if(NOT world STREQUAL "WTest" AND NOT world STREQUAL "WExit" AND NOT world STREQUAL "WStack")
+		if(NOT world STREQUAL "WTest" AND NOT world STREQUAL "WExit" AND NOT world STREQUAL "WStack" AND NOT world STREQUAL "WLaunch")
 			set(save quick-0001)
 		endif()
 		if(world STREQUAL "WRoot")
@@ -609,6 +661,8 @@ if (ORBITER_TEST_EXE)
 			ENVIRONMENT "ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0.01")
 	endforeach()
 	set_tests_properties(Scenario.WorldNoShipLeft PROPERTIES PASS_REGULAR_EXPRESSION "World: no ship left")
+	# ([basebuilder] M6: the last ship lost in a world, destroyed in a crash)
+	set_tests_properties(Scenario.LaunchLastShipWorldTest PROPERTIES ENVIRONMENT "ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0.01;ORBITER_DAMAGE=1")
 	# a world's save that is gone (rotated away, deleted): no session, back to the launcher with why
 	add_test(NAME Scenario.WorldSaveGone
 		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/TestWorlds/WRoot/Saves/autosave-0099.scn" "--fixedstep=0.02"
@@ -1354,6 +1408,61 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Vulkan.BaseEditView PROPERTIES TIMEOUT 420
 			PASS_REGULAR_EXPRESSION "BaseEditView: passed"
 			FAIL_REGULAR_EXPRESSION "BaseEditView: failed")
+		# [basebuilder] M5: the builder mode in the Vulkan client (ghosts, gizmo, edit frames under 50 ms)
+		add_test(
+			NAME "Vulkan.BuilderView"
+			COMMAND ${CMAKE_COMMAND}
+				"-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				"-DSCN=${CMAKE_SOURCE_DIR}/Scenarios/Tests/Vulkan/BuilderView.scn"
+				"-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/BuilderView.input"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/BuilderView.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Vulkan.BuilderView PROPERTIES TIMEOUT 420
+			PASS_REGULAR_EXPRESSION "BuilderView: passed"
+			FAIL_REGULAR_EXPRESSION "BuilderView: failed")
+		# [basebuilder] M7: a floating base over Jupiter drawn from within its cloud decks (not marched through)
+		find_package(Python3 COMPONENTS Interpreter)
+		if (Python3_FOUND)
+			add_test(
+				NAME "Vulkan.FloatingDeckView"
+				COMMAND ${CMAKE_COMMAND}
+					"-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+					"-DSCN=${CMAKE_SOURCE_DIR}/Scenarios/Tests/Vulkan/FloatingDeckView.scn"
+					"-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/FloatingDeckView.input"
+					"-DPY=${Python3_EXECUTABLE}" "-DCHECK=${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/FloatingDeckView.py"
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/FloatingDeckView.cmake
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.FloatingDeckView PROPERTIES TIMEOUT 330
+				PASS_REGULAR_EXPRESSION "FloatingDeckView: passed"
+				FAIL_REGULAR_EXPRESSION "FloatingDeckView: failed")
+			# [basebuilder] M8: ground patches and roads drawn (a pad left intact under them; Earth's roads marked)
+			add_test(
+				NAME "Vulkan.GroundMarkView"
+				COMMAND ${CMAKE_COMMAND}
+					"-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+					"-DSCN=${CMAKE_SOURCE_DIR}/Scenarios/Tests/Vulkan/GroundMarkView.scn"
+					"-DPY=${Python3_EXECUTABLE}" "-DCHECK=${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/GroundMarkView.py"
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/GroundMarkView.cmake
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.GroundMarkView PROPERTIES TIMEOUT 430
+				PASS_REGULAR_EXPRESSION "GroundMarkView: passed"
+				FAIL_REGULAR_EXPRESSION "GroundMarkView: failed")
+		endif()
+		# [basebuilder] ground cleared by a base's pieces: only the client's cells near the change refreshed
+		add_test(
+			NAME "Vulkan.BaseClearView"
+			COMMAND ${CMAKE_COMMAND}
+				"-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				"-DSCN=${CMAKE_SOURCE_DIR}/Scenarios/Tests/Vulkan/BaseClearView.scn"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/BaseClearView.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Vulkan.BaseClearView PROPERTIES TIMEOUT 420
+			PASS_REGULAR_EXPRESSION "BaseClearView: passed"
+			FAIL_REGULAR_EXPRESSION "BaseClearView: failed")
 		# (FSR 3 asked for: FSR 4 is the default)
 		add_test(
 			NAME "Vulkan.Fsr3"
@@ -1404,6 +1513,16 @@ if (ORBITER_TEST_EXE)
 			set_tests_properties(Input.${test_name} PROPERTIES TIMEOUT 120
 				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_VK_TEST_INPUT=${InputTest}")
 		endforeach()
+
+		# [basebuilder] M6 the last ship lost in a world: the launch dialog opens by itself
+		# (the test world WLaunchUi, Tests/Worlds/Templates)
+		add_test(
+			NAME "Input.LaunchLost"
+			COMMAND ${ORBITER_TEST_EXE} -p VulkanClient "--scenariox=${ORBITER_BINARY_ROOT_DIR}/TestWorlds/WLaunchUi/Saves/start.scn" "--fixedstep=0.02"
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Input.LaunchLost PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED WorldFixture
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Input/World/LaunchLost.input")
 
 		# [creator] Creator mode (Src/Orbiter/Creator, Src/Platform/posix/CreatorPage.h),
 		# driven by scripted input (Tests/Creator/*.input; Tests/Creator/CreatorTest.cmake

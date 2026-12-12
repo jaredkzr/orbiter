@@ -1,0 +1,17 @@
+# [basebuilder] M7: a floating base over Jupiter seen from within its cloud decks
+# (Scenarios/Tests/Vulkan/FloatingDeckView.scn): a ground camera 400 m over the
+# 1-bar level, 40 degrees west of the subsolar point, looking down; frames before
+# and after a floating base is made 30 m ahead of it at the 1-bar level
+# (FloatingDeckView-0/1.png in the build tree; Tests/Vulkan/FloatingDeckView.py
+# compares them: its deck, flat at the level the cloud march took for the
+# planet's own map, was marched through and drawn over)
+lua hJ = oapi.get_objhandle ("Jupiter")
+lua sub = oapi.global_to_equ (hJ, oapi.get_globalpos (oapi.get_objhandle ("Sun")))
+lua lng, lat = sub.lng - math.rad (40.0), math.rad (10.0)
+lua oapi.set_cameramode ({ mode = "ground", ref = "Jupiter", lng = math.deg (lng), lat = math.deg (lat), alt = 400, alt_above_ground = 0, phi = 0, tht = math.rad (-60) })
+wait 90
+screenshot FloatingDeckView-0.png
+lua oapi.base_create (hJ, "Deck View", lng, lat + 30 / oapi.get_size (hJ), 0)
+wait 90
+screenshot FloatingDeckView-1.png
+exit

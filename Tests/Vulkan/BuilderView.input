@@ -1,0 +1,37 @@
+# [basebuilder] M5 Vulkan.BuilderView (Tests/Vulkan/BuilderView.cmake): the builder
+# mode over a new base on the Moon, offscreen - a dome placed, another armed
+# beside it (a green ghost), one on top of the first (red); frames saved
+# (BuilderView-<n>.png in the build tree). The scenario's script logs the
+# frames that make the edits.
+
+lua M = oapi.get_objhandle ("Moon"); v = vessel.get_focusinterface ()
+lua st0 = v:get_status (2); R = oapi.get_size (M)
+lua oapi.base_create (M, "View Base", st0.surf_lng, st0.surf_lat + 300 / R)
+wait 60
+keydown Left Ctrl
+key B
+keyup Left Ctrl
+waitfor "@ui:View Base"
+click "@ui:View Base"
+waitfor @builder.ship0
+wait 200
+click @builder.cat.space_dome
+click @builder.origin->@builder.ship0*0.2
+wait 10
+click @builder.origin->@builder.ship0*0.2+-330,60
+wait 10
+lua check ("placed", table.getn (oapi.base_objects (M, "View Base")) == 2, table.getn (oapi.base_objects (M, "View Base")) .. " objects")
+move @builder.origin->@builder.ship0*0.2+330,40
+wait 100
+screenshot BuilderView-1.png
+lua check ("ghost_ok", oapi.builder_state ().verdict == 0, oapi.builder_state ().why)
+move @builder.origin->@builder.ship0*0.2+4,2
+wait 5
+screenshot BuilderView-2.png
+lua check ("ghost_bad", oapi.builder_state ().verdict == 2, oapi.builder_state ().why)
+key Escape
+click @builder.origin->@builder.ship0*0.2
+waitfor @builder.gizmo.handle.x
+wait 5
+screenshot BuilderView-3.png
+exit

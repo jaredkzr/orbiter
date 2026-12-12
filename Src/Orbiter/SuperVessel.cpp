@@ -937,14 +937,15 @@ void SuperVessel::InitLanded (Planet *planet, double lng, double lat, double dir
 		hcur.Set (s0->R);
 		hcur.tpremul (planet->s0->R); // (planet frame)
 		hrot = &hcur;
-		cgelev = s0->pos.dist (planet->s0->pos) - planet->Size() - planet->Elevation (lng, lat);
+		double cgalt = s0->pos.dist (planet->s0->pos) - planet->Size();
+		cgelev = cgalt - planet->ElevationUnder (lng, lat, cgalt);
 	}
 	proxybody = proxyplanet = planet;
 	double slng = sin(lng), clng = cos(lng);
 	double slat = sin(lat), clat = cos(lat);
 	Matrix L2H (-slng,0,clng, clat*clng,slat,clat*slng, -slat*clng,clat,-slat*slng);
 	Vector nml (tmul (*hrot, tmul (L2H, Vector(0,1,0))));
-	sp.SetLanded (lng, lat, cgelev, dir, nml, planet);
+	sp.SetLanded (lng, lat, cgelev, dir, nml, planet, s0->pos.dist (planet->s0->pos) - planet->Size()); // (on the level it is at)
 
 	double vground = Pi2 * /*sp.rad*/planet->Size() * sp.clat / planet->RotT();
 	s0->vel.Set (-vground*sp.slng, 0.0, vground*sp.clng);
@@ -962,7 +963,7 @@ void SuperVessel::InitLanded (Planet *planet, double lng, double lat, double dir
 		double lng, lat, rad, dir, elev;
 		ComponentStateVectors (s0, &scomp, comp);
 		planet->GlobalToEquatorial (scomp.pos, lng, lat, rad);
-		elev = planet->Elevation (lng, lat);
+		elev = planet->ElevationUnder (lng, lat, rad - planet->Size());
 		dir = LandedHeading (lng, lat);
 		Matrix hrotcomp (*hrot);
 		hrotcomp.postmul (vlist[comp].rrot);

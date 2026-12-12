@@ -29,6 +29,7 @@
 #include "MenuInfoBar.h"
 #include "Trajectory.h"
 #include "MapView.h"
+#include "BuilderView.h" // [basebuilder]
 #include "MfdWindow.h"
 #include "Relativity.h"
 #include "RelTravel.h"
@@ -45,6 +46,8 @@
 #include <algorithm>
 #include <zlib.h>
 #include "DrawAPI.h"
+#include "DlgLaunch.h"
+#include "LaunchSpawn.h" // [basebuilder] M6
 
 #include "Orbitersdk.h"
 
@@ -2014,7 +2017,15 @@ DLLEXPORT double oapiSurfaceElevation (OBJHANDLE hPlanet, double lng, double lat
 	if (body->Type() != OBJTP_PLANET) return 0.0;
 	Planet *planet = (Planet*)body;
 	ElevationManager *emgr = planet->ElevMgr();
-	return (emgr ? emgr->Elevation (lat, lng) : 0.0);
+	double e = emgr ? emgr->Elevation (lat, lng) : 0.0;
+	return e <= NO_GROUND ? 0.0 : e; // [basebuilder] M7 (a gas giant off its decks: its mean radius)
+}
+
+DLLEXPORT double oapiGroundElevation (OBJHANDLE hPlanet, double lng, double lat)
+{
+	Body *body = (Body*)hPlanet;
+	if (!body || body->Type() != OBJTP_PLANET) return 0.0;
+	return ((Planet*)body)->GroundElevation (lng, lat);
 }
 
 static const TerrainDetail *PlanetDetail (OBJHANDLE hPlanet)
@@ -2139,6 +2150,25 @@ DLLEXPORT unsigned oapiScatterGeneration (OBJHANDLE hPlanet)
 	return gs ? gs->Generation () : 0;
 }
 
+DLLEXPORT int oapiScatterChanges (OBJHANDLE hPlanet, unsigned since, VECTOR3 *pos, double *radius, int maxAreas)
+{
+	scatter::GroundScatter *gs = PlanetScatter (hPlanet);
+	if (!gs) return 0;
+	std::vector<scatter::GroundScatter::Change> c;
+	if (!gs->Changes (since, c)) return -1;
+	for (int i = 0; i < (int)c.size () && i < maxAreas; i++) {
+		if (pos) pos[i] = _V(c[i].p.x, c[i].p.y, c[i].p.z);
+		if (radius) radius[i] = c[i].radius;
+	}
+	return (int)c.size ();
+}
+
+DLLEXPORT int oapiScatterCachedCells (OBJHANDLE hPlanet)
+{
+	scatter::GroundScatter *gs = PlanetScatter (hPlanet);
+	return gs ? gs->CachedCells () : 0;
+}
+
 DLLEXPORT void oapiScatterSupported ()
 {
 	scatter::GroundScatter::clientSupport = true;
@@ -2213,6 +2243,25 @@ DLLEXPORT unsigned oapiCityGeneration (OBJHANDLE hPlanet)
 {
 	cities::CityMap *cm = PlanetCities (hPlanet);
 	return cm ? cm->Generation () : 0;
+}
+
+DLLEXPORT int oapiCityChanges (OBJHANDLE hPlanet, unsigned since, VECTOR3 *pos, double *radius, int maxAreas)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	if (!cm) return 0;
+	std::vector<cities::CityMap::Change> c;
+	if (!cm->Changes (since, c)) return -1;
+	for (int i = 0; i < (int)c.size () && i < maxAreas; i++) {
+		if (pos) pos[i] = _V(c[i].p.x, c[i].p.y, c[i].p.z);
+		if (radius) radius[i] = c[i].radius;
+	}
+	return (int)c.size ();
+}
+
+DLLEXPORT int oapiCityCachedCells (OBJHANDLE hPlanet)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	return cm ? cm->CachedCells () : 0;
 }
 
 DLLEXPORT void oapiCitySupported ()
@@ -2431,6 +2480,7 @@ DLLEXPORT double oapiSurfaceElevationEx(OBJHANDLE hPlanet, double lng, double la
 	if (nml)
 		normal = MakeVector(*nml);
 	double elev = (emgr ? emgr->Elevation(lat, lng, tgtlvl, tilecache, nml ? &normal : 0, lvl) : 0.0);
+	if (elev <= NO_GROUND) elev = 0.0; // [basebuilder] M7 (a gas giant off its decks: its mean radius)
 	if (nml)
 		*nml = MakeVECTOR3(normal);
 	return elev;
@@ -2473,6 +2523,11 @@ DLLEXPORT DWORD oapiGetBaseTrains (OBJHANDLE hBase, TRAINSPEC *spec, DWORD n)
 DLLEXPORT bool oapiGetBasePadSpec (OBJHANDLE hBase, DWORD pad, PADSPEC *spec)
 {
 	return ((Base*)hBase)->GetPadSpec (pad, spec);
+}
+
+DLLEXPORT DWORD oapiGetBaseGroundMarks (OBJHANDLE hBase, GROUNDMARKSPEC *spec, DWORD n)
+{
+	return ((Base*)hBase)->GetGroundMarks (spec, n);
 }
 
 DLLEXPORT const char *oapiWorldDir () // [basebuilder]
@@ -2523,6 +2578,15 @@ DLLEXPORT bool oapiBaseCreate (OBJHANDLE hPlanet, const char *name, double lng, 
 	return EditResult (g_pOrbiter->BaseEditor ().CreateBase (EditPlanet (hPlanet), name ? name : "", lng, lat), err, errlen);
 }
 
+DLLEXPORT bool oapiBaseCreateFloating (OBJHANDLE hPlanet, const char *name, double lng, double lat, double altitude, char *err, int errlen)
+{
+	if (altitude < 0.0) {
+		if (err && errlen > 0) snprintf (err, errlen, "a floating base's altitude is not below the mean radius");
+		return false;
+	}
+	return EditResult (g_pOrbiter->BaseEditor ().CreateBase (EditPlanet (hPlanet), name ? name : "", lng, lat, altitude), err, errlen);
+}
+
 DLLEXPORT bool oapiBaseDelete (OBJHANDLE hPlanet, const char *name, char *err, int errlen)
 {
 	return EditResult (g_pOrbiter->BaseEditor ().DeleteBase (EditPlanet (hPlanet), name ? name : ""), err, errlen);
@@ -2555,6 +2619,12 @@ DLLEXPORT int oapiBaseAddRunway (OBJHANDLE hPlanet, const char *base, double x, 
 	return EditResult (r, err, errlen) ? r.index : -1;
 }
 
+DLLEXPORT int oapiBaseAddRoad (OBJHANDLE hPlanet, const char *base, double x, double z, double heading, double length, double width, char *err, int errlen)
+{
+	baseedit::Result r = g_pOrbiter->BaseEditor ().AddObject (EditPlanet (hPlanet), base ? base : "", basetext::MakeRoad (x, z, heading * DEG, length, width));
+	return EditResult (r, err, errlen) ? r.index : -1;
+}
+
 DLLEXPORT bool oapiBaseMoveObject (OBJHANDLE hPlanet, const char *base, int index, double x, double z, double rot, char *err, int errlen)
 {
 	return EditResult (g_pOrbiter->BaseEditor ().MoveObject (EditPlanet (hPlanet), base ? base : "", index, x, z, rot * DEG), err, errlen);
@@ -2563,6 +2633,87 @@ DLLEXPORT bool oapiBaseMoveObject (OBJHANDLE hPlanet, const char *base, int inde
 DLLEXPORT bool oapiBaseRemoveObject (OBJHANDLE hPlanet, const char *base, int index, char *err, int errlen)
 {
 	return EditResult (g_pOrbiter->BaseEditor ().RemoveObject (EditPlanet (hPlanet), base ? base : "", index), err, errlen);
+}
+
+DLLEXPORT bool oapiBaseSetObjects (OBJHANDLE hPlanet, const char *base, const char *objectsText, char *err, int errlen)
+{
+	std::vector<basetext::Object> objs;
+	std::string perr;
+	if (!basetext::ParseObjects (objectsText ? objectsText : "", objs, &perr))
+		return EditResult (baseedit::Result { false, perr, -1 }, err, errlen);
+	return EditResult (g_pOrbiter->BaseEditor ().SetObjects (EditPlanet (hPlanet), base ? base : "", objs), err, errlen);
+}
+
+DLLEXPORT int oapiBaseObjectsText (OBJHANDLE hPlanet, const char *base, char *buf, int buflen)
+{
+	std::vector<basetext::Object> objs;
+	if (!g_pOrbiter->BaseEditor ().Objects (EditPlanet (hPlanet), base ? base : "", objs)) return -1;
+	std::string t = basetext::ObjectsText (objs);
+	if (buf && buflen > 0) {
+		size_t n = std::min (t.size (), (size_t)buflen - 1);
+		memcpy (buf, t.data (), n);
+		buf[n] = '\0';
+	}
+	return (int)t.size () + 1;
+}
+
+DLLEXPORT bool oapiBaseReset (OBJHANDLE hPlanet, const char *name, char *err, int errlen)
+{
+	return EditResult (g_pOrbiter->BaseEditor ().ResetBase (EditPlanet (hPlanet), name ? name : ""), err, errlen);
+}
+
+DLLEXPORT bool oapiBuilderState (int *step, char *body, int bodylen, char *base, int baselen, int *selected, int *undo, int *redo, int *verdict, char *why, int whylen, bool *floating)
+{
+	BuilderView *bv = g_pOrbiter->Builder ();
+	BuilderState s;
+	if (bv) s = bv->State ();
+	if (step) *step = s.step;
+	if (body && bodylen > 0) snprintf (body, bodylen, "%s", s.body.c_str ());
+	if (base && baselen > 0) snprintf (base, baselen, "%s", s.base.c_str ());
+	if (selected) *selected = s.selected;
+	if (undo) *undo = s.undo;
+	if (redo) *redo = s.redo;
+	if (verdict) *verdict = s.verdict;
+	if (why && whylen > 0) snprintf (why, whylen, "%s", s.why.c_str ());
+	if (floating) *floating = s.floating;
+	return s.on;
+}
+
+static OBJHANDLE LaunchResult (const launch::Result &r, char *err, int errlen)
+{
+	if (err && errlen > 0) snprintf (err, errlen, "%s", r.err.c_str ());
+	return (OBJHANDLE)r.v;
+}
+
+DLLEXPORT OBJHANDLE oapiLaunchOnPad (OBJHANDLE hPlanet, const char *base, int pad, const char *cls, const char *name, char *err, int errlen)
+{
+	return LaunchResult (launch::OnPad (EditPlanet (hPlanet), base ? base : "", pad, cls ? cls : "", name ? name : ""), err, errlen);
+}
+
+DLLEXPORT OBJHANDLE oapiLaunchOnRunway (OBJHANDLE hPlanet, const char *base, int rwy, int end, const char *cls, const char *name, char *err, int errlen)
+{
+	return LaunchResult (launch::OnRunway (EditPlanet (hPlanet), base ? base : "", rwy, end, cls ? cls : "", name ? name : ""), err, errlen);
+}
+
+DLLEXPORT OBJHANDLE oapiLaunchToOrbit (OBJHANDLE hPlanet, double apKm, double peKm, double incDeg, double lanDeg, const char *cls, const char *name, char *err, int errlen)
+{
+	launch::OrbitRequest q;
+	q.apPe = true, q.apKm = apKm, q.peKm = peKm;
+	q.incDeg = incDeg, q.lanDeg = lanDeg;
+	return LaunchResult (launch::ToOrbit (EditPlanet (hPlanet), q, cls ? cls : "", name ? name : ""), err, errlen);
+}
+
+DLLEXPORT bool oapiLaunchState (bool *requested, bool *open, int *mode, char *body, int bodylen, char *base, int baselen, char *err, int errlen)
+{
+	if (requested) *requested = g_pOrbiter->LaunchRequested ();
+	DlgLaunch *d = g_pOrbiter->DlgMgr () ? g_pOrbiter->DlgMgr ()->EntryExists<DlgLaunch> () : nullptr;
+	if (open) *open = d && d->IsActive ();
+	if (mode) *mode = d ? d->Mode () : 0;
+	auto put = [](char *buf, int len, const std::string &s) { if (buf && len > 0) snprintf (buf, len, "%s", s.c_str ()); };
+	put (body, bodylen, d ? d->BodyName () : "");
+	put (base, baselen, d ? d->BaseName () : "");
+	put (err, errlen, d ? d->Error () : "");
+	return g_pOrbiter->LastShipLost ();
 }
 
 DLLEXPORT int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base)
@@ -2605,6 +2756,36 @@ DLLEXPORT DWORD oapiGetBaseGeneration (OBJHANDLE hPlanet)
 DLLEXPORT bool oapiBaseHullsReady (OBJHANDLE hBase, int *parts, int *decomposed)
 {
 	return hBase && ((Base*)hBase)->HullsReady (parts, decomposed);
+}
+
+DLLEXPORT int oapiBaseKitCount ()
+{
+	return (int)g_pOrbiter->Kit ().Pieces ().size ();
+}
+
+DLLEXPORT bool oapiBaseKitPiece (int i, BASEKITPIECE *p)
+{
+	const auto &pc = g_pOrbiter->Kit ().Pieces ();
+	if (i < 0 || i >= (int)pc.size () || !p) return false;
+	const basekit::Piece &k = pc[i];
+	p->mesh = k.mesh.c_str (), p->name = k.name.c_str (), p->category = k.category.c_str ();
+	p->group = k.group.c_str (), p->variant = k.variant.c_str ();
+	p->hasBox = k.hasBox;
+	for (int j = 0; j < 3; j++) p->lo[j] = k.lo[j], p->hi[j] = k.hi[j];
+	p->nlights = (int)k.lights.size ();
+	return true;
+}
+
+DLLEXPORT const char *oapiBaseKitResolve (OBJHANDLE hPlanet, const char *group)
+{
+	Planet *pl = EditPlanet (hPlanet);
+	if (!pl || !group) return "";
+	static const char *cls[] = { "Rock", "Ocean", "Ice", "Desert", "Lava", "Gas" };
+	const ProcTerrain *pt = pl->ProcSurface ();
+	int c = pt ? pt->Prm ().cls : -1;
+	std::string m = g_pOrbiter->Kit ().Resolve (group, pl->Name (), c >= 0 && c < 6 ? cls[c] : "");
+	const basekit::Piece *p = m.empty () ? nullptr : g_pOrbiter->Kit ().Find (m);
+	return p ? p->mesh.c_str () : "";
 }
 
 DLLEXPORT DWORD oapiGetTerrainEditGeneration (OBJHANDLE hPlanet)

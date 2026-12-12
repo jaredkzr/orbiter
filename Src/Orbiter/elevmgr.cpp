@@ -448,13 +448,21 @@ bool ElevationManager::LoadElevationTile_mod (int lvl, int ilat, int ilng, doubl
 
 double ElevationManager::Elevation (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, int *reslvl) const
 {
+	// (the callers of old: a gas giant off its decks is at its mean radius;
+	// NO_GROUND only from ElevationUnder, for the physics)
+	double e = ElevationUnder (lat, lng, 1e30, reqlvl, tilecache, normal, reslvl);
+	return e <= NO_GROUND ? 0.0 : e;
+}
+
+double ElevationManager::ElevationUnder (double lat, double lng, double alt, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, int *reslvl) const
+{
 	double e = Terrain (lat, lng, reqlvl, tilecache, normal, reslvl);
 	const Areas *ar = areas.load (std::memory_order_acquire);
 	if (!ar->decks.empty() && !dataOnly) {
 		double R = cbody->Size();
 		double slat = sin (lat), clat = cos (lat);
 		for (const Deck &d : ar->decks) {
-			if (d.elev <= e) continue;
+			if (d.elev <= e || d.elev > alt + DECK_REACH) continue; // (lower than the ground, or over the thing asking)
 			// (great-circle distance to the deck's centre)
 			double c = slat * d.slat + clat * d.clat * cos (lng - d.lng);
 			if (c < d.cosr) continue;
@@ -542,6 +550,10 @@ double ElevationManager::Terrain (double lat, double lng, int reqlvl, std::vecto
 {
 	double e = 0.0, dh = 0.0;
 	if (reslvl) *reslvl = 0;
+	if (deckOnly) { // [basebuilder] M7 (a gas giant: ground only on its decks)
+		if (normal) *normal = Vector (0, 1, 0);
+		return NO_GROUND;
+	}
 	reqlvl = (reqlvl ? min (max(0,reqlvl-7), maxlvl) : maxlvl);
 	// (any longitude, wrapped; latitudes beyond the poles held there: the
 	// tile and its samples must contain the point; callers sampling about a

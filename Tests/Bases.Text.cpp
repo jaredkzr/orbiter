@@ -141,3 +141,133 @@ TEST_CASE ("Broken", "[basetext]")
 	CHECK_FALSE (err.empty ());
 	CHECK_FALSE (Parse ("Name = X\n", d, &err)); // (not a base file)
 }
+
+// [basebuilder] M5: a base's objects alone as text (oapiBaseSetObjects)
+TEST_CASE ("Objects as text round-trip", "[ObjectsText]")
+{
+	basetext::Doc d;
+	REQUIRE (basetext::Parse (basetext::NewBase ("Obj Base", 10, 20), d));
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\office", 60, 0, 30));
+	d.objects.push_back (basetext::MakePad (basetext::PadSize::Medium, 0, 0, 0));
+	std::string t = basetext::ObjectsText (d.objects);
+	CHECK (t.find ("BEGIN_OBJECTLIST") == std::string::npos);
+	std::vector<basetext::Object> o;
+	std::string err;
+	REQUIRE (basetext::ParseObjects (t, o, &err));
+	REQUIRE (o.size () == 2);
+	CHECK (basetext::ObjectsText (o) == t);
+	CHECK (o[0].keyword == "MESH");
+	CHECK (basetext::ParseObjects ("", o, &err));
+	CHECK (o.empty ());
+	CHECK_FALSE (basetext::ParseObjects ("MESH\n\tFILE x\n", o, &err)); // (no END)
+	CHECK_FALSE (err.empty ());
+}
+
+// [basebuilder] M7: floating bases
+static std::vector<std::string> DeckLines (const Doc &d)
+{
+	std::vector<std::string> v;
+	bool in = false;
+	for (const std::string &l : d.head) {
+		std::string t = l;
+		t.erase (0, t.find_first_not_of (" \t"));
+		t.erase (t.find_last_not_of (" \t\r") + 1);
+		if (t == "BEGIN_DECKS") { in = true; continue; }
+		if (t == "END_DECKS") { in = false; continue; }
+		if (in && !t.empty () && t[0] != ';') v.push_back (t);
+	}
+	return v;
+}
+
+TEST_CASE ("A floating base's text", "[FloatingText]")
+{
+	Doc d;
+	REQUIRE (Parse (NewFloatingBase ("Cloud Nine", 105.0, -5.0, 52000.0), d));
+	double alt = 0.0;
+	CHECK (Floating (d, &alt));
+	CHECK (alt == Approx (52000.0));
+	CHECK (Header (d, "Name") == "Cloud Nine");
+	REQUIRE (d.objects.size () == 1);
+	CHECK (IsAerostat (d.objects[0]));
+	CHECK_FALSE (IsAerostat (MakeMesh ("BaseKit\\space_aerostat_terminal", 0, 0, 0)));
+	CHECK_FALSE (IsAerostat (MakePad (PadSize::Small, 0, 0, 0)));
+	CHECK (DeckLines (d) == std::vector<std::string> { "0 0 75 0" });
+	REQUIRE (Decks (d).size () == 1);
+	CHECK (Decks (d)[0].r == Approx (DECK_RADIUS));
+	Doc g;
+	REQUIRE (Parse (NewBase ("Ground", 0, 0), g));
+	CHECK_FALSE (Floating (g));
+	CHECK (Decks (g).empty ());
+}
+
+TEST_CASE ("Decks follow the aerostats", "[SyncDecks]")
+{
+	Doc d;
+	REQUIRE (Parse (NewFloatingBase ("Cloud Nine", 105.0, -5.0, 52000.0), d));
+	d.head.insert (d.head.begin () + 1, "; a note of mine");
+	d.objects.push_back (MakeMesh ("BaseKit\\space_aerostat", 200, -12.5, 30));
+	d.objects.push_back (MakePad (PadSize::Small, 200, 0, 0));
+	SyncDecks (d);
+	CHECK (DeckLines (d) == std::vector<std::string> { "0 0 75 0", "200 -12.5 75 0" });
+	CHECK (Write (d).find ("; a note of mine") != std::string::npos);
+	d.objects.erase (d.objects.begin () + 1);
+	SyncDecks (d);
+	CHECK (DeckLines (d) == std::vector<std::string> { "0 0 75 0" });
+	Doc r;
+	REQUIRE (Parse (Write (d), r)); // (written and read back: the same decks)
+	CHECK (DeckLines (r) == DeckLines (d));
+	// an Altitude without a decks block: one is added
+	Doc a;
+	REQUIRE (Parse ("BASE-V2.0\nName = Bare\nLocation = 0 0\nAltitude = 1000\nBEGIN_OBJECTLIST\nEND_OBJECTLIST\n", a));
+	a.objects.push_back (MakeMesh ("BaseKit\\space_aerostat", 10, 20, 0));
+	SyncDecks (a);
+	CHECK (DeckLines (a) == std::vector<std::string> { "10 20 75 0" });
+	// a ground base: unchanged
+	Doc g;
+	REQUIRE (Parse (NewBase ("Ground", 0, 0), g));
+	g.objects.push_back (MakeMesh ("BaseKit\\space_aerostat", 0, 0, 0));
+	std::string before = Write (g);
+	SyncDecks (g);
+	CHECK (Write (g) == before);
+}
+
+// [basebuilder] M8: road pieces and the ground patch header
+
+TEST_CASE ("A road", "[RoadText]")
+{
+	basetext::Object o = basetext::MakeRoad (10, 20, 30, 100, 8);
+	CHECK (o.keyword == "ROAD");
+	double x, z, r;
+	REQUIRE (basetext::Place (o, x, z, r));
+	CHECK (x == Approx (10));
+	CHECK (z == Approx (20));
+	CHECK (r == Approx (30));
+	basetext::SetPlace (o, -5, 7, 120);
+	REQUIRE (basetext::Place (o, x, z, r));
+	CHECK (x == Approx (-5));
+	CHECK (z == Approx (7));
+	CHECK (r == Approx (120));
+	basetext::Doc d;
+	REQUIRE (basetext::Parse (basetext::NewBase ("Road Base", 10, 20), d));
+	d.objects.push_back (o);
+	basetext::Doc d2;
+	REQUIRE (basetext::Parse (basetext::Write (d), d2));
+	REQUIRE (d2.objects.size () == 1);
+	CHECK (d2.objects[0].keyword == "ROAD");
+	CHECK (basetext::Write (d2) == basetext::Write (d));
+	CHECK (basetext::Footprint (d2) == Approx (std::hypot (-5.0, 7.0) + 50.0)); // (its length kept: 100 m)
+}
+
+TEST_CASE ("New ground bases' patches", "[GroundPatch]")
+{
+	CHECK (basetext::PATCH_MARGIN == 5.0);
+	basetext::Doc d;
+	REQUIRE (basetext::Parse (basetext::NewBase ("Patch Base", 10, 20), d));
+	CHECK (basetext::GroundPatch (d) == Approx (basetext::PATCH_MARGIN));
+	basetext::Doc f;
+	REQUIRE (basetext::Parse (basetext::NewFloatingBase ("Float Base", 10, 20, 50000), f));
+	CHECK (basetext::GroundPatch (f) == 0.0);
+	basetext::Doc s;
+	REQUIRE (basetext::Parse ("BASE-V2.0\nName = Stock\nBEGIN_OBJECTLIST\nEND_OBJECTLIST\n", s));
+	CHECK (basetext::GroundPatch (s) == 0.0);
+}

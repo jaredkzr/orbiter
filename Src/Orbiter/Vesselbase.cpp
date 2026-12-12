@@ -36,13 +36,15 @@ void SurfParam::Set (const StateVectors &s, const StateVectors &s_ref, const Cel
 	slat = sin(lat), clat = cos(lat);
 	alt0 = alt = rad - ref->Size();
 	elev = 0.0;
+	noGround = false;
 	surfnml.Set(0,1,0);
 	if (etilecache && alt < alt_max) {
 		if (ref->Type() == OBJTP_PLANET) {
 			ElevationManager *emgr = ((Planet*)ref)->ElevMgr();
 			if (emgr) {
 				int reslvl = (int)(32.0-log(max(alt0,100.0))*LOG2);
-				elev = emgr->Elevation (lat, lng, reslvl, etilecache, &surfnml, &elev_lvl);
+				elev = emgr->ElevationUnder (lat, lng, alt0, reslvl, etilecache, &surfnml, &elev_lvl); // [basebuilder] M7 (not a deck over it)
+				if (elev <= NO_GROUND) elev = 0.0, noGround = true; // [basebuilder] M7 (a gas giant off its decks: over its mean radius, as before)
 				alt -= elev;
 			}
 		}
@@ -120,8 +122,8 @@ double SurfParam::ComputeAltitude(const StateVectors &s, const StateVectors &s_r
 		ElevationManager *emgr = ((Planet*)_ref)->ElevMgr();
 		if (emgr) {
 			int reslvl = (int)(32.0-log(max(_alt,100.0))*LOG2);
-			double elev = emgr->Elevation (_lat, _lng, reslvl, etilecache);
-			_alt -= elev;
+			double elev = emgr->ElevationUnder (_lat, _lng, _alt, reslvl, etilecache);
+			if (elev > NO_GROUND) _alt -= elev; // [basebuilder] M7 (a gas giant off its decks)
 		}
 	}
 	return _alt;
@@ -129,7 +131,7 @@ double SurfParam::ComputeAltitude(const StateVectors &s, const StateVectors &s_r
 
 // -----------------------------------------------------------------------
 
-void SurfParam::SetLanded (double _lng, double _lat, double _alt, double _dir, const Vector &nml, const CelestialBody *_ref)
+void SurfParam::SetLanded (double _lng, double _lat, double _alt, double _dir, const Vector &nml, const CelestialBody *_ref, double under)
 {
 	static const double eps = 1e-6;
 
@@ -139,7 +141,8 @@ void SurfParam::SetLanded (double _lng, double _lat, double _alt, double _dir, c
 	lng = _lng;
 	lat = _lat;
 	alt = _alt;
-	rad = ref->Size() + alt + (planet ? planet->Elevation (lng, lat) : 0.0);
+	rad = ref->Size() + alt + (planet ? planet->ElevationUnder (lng, lat, under) : 0.0);
+	alt0 = rad - ref->Size(); // [basebuilder] (set down at run time: the mean-radius altitude was the one from before, off by the planet's motion in the frame - 230 m on the Moon)
 	slng = sin(lng), clng = cos(lng), slat = sin(lat), clat = cos(lat);
 	ref->EquatorialToLocal (slng, clng, slat, clat, rad, ploc);
 
@@ -448,7 +451,7 @@ bool VesselBase::SurfaceImpact ()
 {
 	if (!proxybody || IsComponent() || proxybody->Type() != OBJTP_PLANET) return false;
 	const Planet *pl = (const Planet*)proxybody;
-	if (!pl->HasSurface()) return false;
+	if (!pl->HasGround()) return false; // [basebuilder] M7 (a gas giant's decks)
 	const StateVectors &P0 = *pl->s0, &P1 = *pl->s1;
 	if (td.SimDT <= 0.0) return false;
 	// the step's path over the ground (planet frame: the ground turns with it)
@@ -456,10 +459,14 @@ bool VesselBase::SurfaceImpact ()
 	Vector dp (p1 - p0);
 	double travel = dp.length();
 	if (travel <= OBSTACLE_REACH) return false; // (the contacts take it)
+	// (the level from the step's start: a long step ends far under a deck it
+	// fell onto; a gas giant off its decks: no ground, NO_GROUND, never met)
+	const double from = p0.length() - pl->Size();
 	auto elev = [&](const Vector &p) {
 		double lng, lat, rad;
 		pl->LocalToEquatorial (p, lng, lat, rad);
-		return pl->Elevation (lng, lat);
+		const ElevationManager *em = pl->ElevMgr();
+		return em ? em->ElevationUnder (lat, lng, std::max (from, rad - pl->Size ())) : 0.0;
 	};
 	double R = pl->Size();
 	// (the step's end far above the ground (an elevation 100 km and more is

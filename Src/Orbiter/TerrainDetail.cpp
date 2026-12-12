@@ -733,6 +733,7 @@ TerrainDetail::Flat TerrainDetail::MakeFlat (const Base *b, std::unique_ptr<Elev
 			g.gl = gr.plane && ss > 0.0 ? sse / ss : 0.0;
 			g.gw = gr.plane && !gr.level && tt > 0.0 ? tse / tt : 0.0;
 			if (gr.group > 0) groupSum[gr.group].first += se, groupSum[gr.group].second += NS * NT, g.gl = g.gw = 0.0;
+			g.layer = gr.layer;
 			groupOf.push_back (gr.group);
 			fl.grades.push_back (g);
 			fl.reach = std::max (fl.reach, (c - fl.dir).length () * radius + g.hl + g.hw + GRADE_BLEND); // (graded ground far out)
@@ -743,17 +744,34 @@ TerrainDetail::Flat TerrainDetail::MakeFlat (const Base *b, std::unique_ptr<Elev
 	{	// (pads side by side, an apron of them: one level, their mean - each its
 		// own, the step between them broke through the coarser terrain's
 		// triangles over the lower one)
+		// ([basebuilder] M8: and the ground patches of pieces within a pad's level
+		// circle - a hangar beside it: one level with the pad, their samples' mean)
+		const int PAD_SAMPLES = 17; // (a pad's level: the mean of 17 samples, above)
 		size_t n = fl.pads.size ();
-		std::vector<size_t> grp (n);
-		for (size_t i = 0; i < n; i++) grp[i] = i;
+		std::map<int, size_t> gnode; // (a patch cluster's node: after the pads')
+		for (size_t k = 0; k < fl.grades.size (); k++)
+			if (fl.grades[k].layer == 2 && !gnode.count (groupOf[k])) { size_t id = n + gnode.size (); gnode[groupOf[k]] = id; }
+		std::vector<size_t> grp (n + gnode.size ());
+		for (size_t i = 0; i < grp.size (); i++) grp[i] = i;
 		std::function<size_t (size_t)> root = [&](size_t i) { return grp[i] == i ? i : grp[i] = root (grp[i]); };
 		for (size_t i = 0; i < n; i++)
 			for (size_t j = i + 1; j < n; j++)
 				if ((fl.pads[i].dir - fl.pads[j].dir).length () * radius < fl.pads[i].r0 + fl.pads[j].r0)
 					grp[root (i)] = root (j);
+		for (size_t i = 0; i < n; i++)
+			for (size_t k = 0; k < fl.grades.size (); k++) {
+				const Grade &gr = fl.grades[k];
+				if (gr.layer != 2) continue;
+				Vector off = (fl.pads[i].dir - gr.dir) * radius;
+				double ds = std::max (0.0, fabs (dotp (off, gr.along)) - gr.hl), dt = std::max (0.0, fabs (dotp (off, gr.across)) - gr.hw);
+				if (ds * ds + dt * dt < fl.pads[i].r0 * fl.pads[i].r0) grp[root (i)] = root (gnode[groupOf[k]]);
+			}
 		std::map<size_t, std::pair<double, int>> sum;
-		for (size_t i = 0; i < n; i++) sum[root (i)].first += fl.pads[i].g, sum[root (i)].second++;
+		for (size_t i = 0; i < n; i++) sum[root (i)].first += PAD_SAMPLES * fl.pads[i].g, sum[root (i)].second += PAD_SAMPLES;
+		for (const auto &gn : gnode) sum[root (gn.second)].first += groupSum[gn.first].first, sum[root (gn.second)].second += groupSum[gn.first].second;
 		for (size_t i = 0; i < n; i++) fl.pads[i].g = sum[root (i)].first / sum[root (i)].second;
+		for (size_t k = 0; k < fl.grades.size (); k++)
+			if (fl.grades[k].layer == 2) { size_t r = root (gnode[groupOf[k]]); fl.grades[k].g0 = sum[r].first / sum[r].second; }
 	}
 	for (Pad &p : fl.pads) // (pads in a level area: its level)
 		for (const Grade &gr : fl.grades) {
@@ -813,6 +831,7 @@ const std::vector<int> &TerrainDetail::FlatsNear (const FlatSet &fs, const Vecto
 double TerrainDetail::PadLevel (const Vector &dir, double &g) const
 {
 	double w = 0.0;
+	double wm = 0.0, gm = 0.0; // ([basebuilder] M8: the roads' and patches' ground)
 	const FlatSet &fs = Flats ();
 	for (int i : FlatsNear (fs, dir)) {
 		const Flat &fl = fs.flats[i];
@@ -830,8 +849,16 @@ double TerrainDetail::PadLevel (const Vector &dir, double &g) const
 			double d = sqrt (ds * ds + dt * dt);
 			if (d >= GRADE_BLEND) continue;
 			double wg = SmoothStep (GRADE_BLEND, 0.0, d);
-			if (wg > w) w = wg, g = gr.g0 + gr.gl * std::clamp (s, -gr.hl, gr.hl) + gr.gw * std::clamp (tq, -gr.hw, gr.hw);
+			double gg = gr.g0 + gr.gl * std::clamp (s, -gr.hl, gr.hl) + gr.gw * std::clamp (tq, -gr.hw, gr.hw);
+			if (gr.layer) { // ([basebuilder] M8: roads, then patches, each laid over those before)
+				double wo = wg + wm * (1.0 - wg);
+				gm = (wg * gg + wm * (1.0 - wg) * gm) / wo, wm = wo;
+			} else if (wg > w) w = wg, g = gg;
 		}
+	}
+	if (wm > 0.0) { // (the pads and other grades over them: the roads and patches ramp to them over their blends, no step)
+		double wo = w + wm * (1.0 - w);
+		g = (w * g + wm * (1.0 - w) * gm) / wo, w = wo;
 	}
 	return w;
 }

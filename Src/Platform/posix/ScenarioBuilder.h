@@ -27,6 +27,7 @@
 
 #include <string>
 #include <vector>
+#include "VesselClasses.h"
 
 class Orbiter;
 
@@ -114,7 +115,7 @@ private:
 	int Docks (int cls) const;
 	void ReadBases (Body &b);
 	void ReadClasses ();
-	void ReadDefClasses (std::vector<ClassRec> &found);
+	bool ReadDefClass (const vesselclasses::Class &c, ClassRec &r); // (a data-defined class: its gear and docks)
 	const ClassRec *Class (int cls) const;
 	void DrawClassInfo (const Ship &s, float w);
 	void DrawGeneral (float w);

@@ -52,6 +52,8 @@ public:
 	static constexpr DWORD GRP_TRAIN    = MESHGRP_TRAIN;     // a base's trains (drawn and moved by the client)
 	static constexpr DWORD GRP_NOCOLLIDE = MESHGRP_NOCOLLIDE; // detail, no collision (drawn)
 	static constexpr DWORD GRP_COLLISION = MESHGRP_COLLISION; // a collision proxy (never drawn)
+	static constexpr DWORD GRP_ROAD     = MESHGRP_ROAD;     // [basebuilder] a base's road (mark.glsl)
+	static constexpr DWORD GRP_PATCH    = MESHGRP_PATCH;    // [basebuilder] the ground patch under a base's piece (mark.glsl)
 
 	VkMesh (vkc::Context *ctx, TextureManager *texmgr, MESHHANDLE hMesh);
 

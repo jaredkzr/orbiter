@@ -5281,6 +5281,16 @@ OAPIFUNC ELEVHANDLE oapiElevationManager (OBJHANDLE hPlanet);
 OAPIFUNC double oapiSurfaceElevation (OBJHANDLE hPlanet, double lng, double lat);
 
 /**
+ * \brief [basebuilder] M7: the ground's own elevation at a point: the terrain and
+ *   decks lying on it, without a floating base's decks over it (a gas giant: 0).
+ * \param hPlanet planet handle
+ * \param lng longitude [rad]
+ * \param lat latitude [rad]
+ * \return elevation over the mean radius [m]
+ */
+OAPIFUNC double oapiGroundElevation (OBJHANDLE hPlanet, double lng, double lat);
+
+/**
  * \brief Procedural terrain detail: elevation finer than the planet's
  *   elevation data (fractal noise and craters), which the surface elevation
  *   functions include. For graphics clients that build surface meshes from
@@ -5603,6 +5613,20 @@ OAPIFUNC void oapiScatterPrefetchCell (OBJHANDLE hPlanet, int layer, int row, in
 OAPIFUNC unsigned oapiScatterGeneration (OBJHANDLE hPlanet);
 
 /**
+ * \brief [basebuilder] The areas whose scatter cells changed after
+ *   generation \a since (oapiScatterGeneration), oldest first: their centres
+ *   (planet frame [m]) and radii [m]. A client drops only its cells within
+ *   them.
+ * \param pos, radius arrays of maxAreas entries (or NULL)
+ * \return the number of areas (only maxAreas written); -1: the history no
+ *   longer reaches back to \a since (read every cell again)
+ */
+OAPIFUNC int oapiScatterChanges (OBJHANDLE hPlanet, unsigned since, VECTOR3 *pos, double *radius, int maxAreas);
+
+/// \brief [basebuilder] (test hook) scatter cells made and kept by the core
+OAPIFUNC int oapiScatterCachedCells (OBJHANDLE hPlanet);
+
+/**
  * \brief A graphics client that draws the ground scatter calls this when
  *   it is initialised.
  */
@@ -5678,6 +5702,19 @@ OAPIFUNC int oapiCityStreets (OBJHANDLE hPlanet, int row, int col, CITYSTREET *s
  *   must then be read again.
  */
 OAPIFUNC unsigned oapiCityGeneration (OBJHANDLE hPlanet);
+
+/**
+ * \brief [basebuilder] The areas whose city buildings changed after
+ *   generation \a since (oapiCityGeneration), oldest first: their centres
+ *   (planet frame [m]) and radii [m] (a block's reach included). A client
+ *   drops only its cells within them.
+ * \return the number of areas (only maxAreas written); -1: the history no
+ *   longer reaches back to \a since (read every cell again)
+ */
+OAPIFUNC int oapiCityChanges (OBJHANDLE hPlanet, unsigned since, VECTOR3 *pos, double *radius, int maxAreas);
+
+/// \brief [basebuilder] (test hook) city cells made and kept by the core
+OAPIFUNC int oapiCityCachedCells (OBJHANDLE hPlanet);
 
 /**
  * \brief A graphics client that draws the cities calls this when it is
@@ -5805,6 +5842,9 @@ OAPIFUNC const char *oapiWorldSkippedName (int i);
  * \return true (an index >= 0) if the edit is queued
  */
 OAPIFUNC bool oapiBaseCreate (OBJHANDLE hPlanet, const char *name, double lng, double lat, char *err, int errlen);
+/// [basebuilder] M7: a floating base altitude [m] over the mean radius: one
+/// aerostat at its origin and that aerostat's deck (a gas giant takes only these)
+OAPIFUNC bool oapiBaseCreateFloating (OBJHANDLE hPlanet, const char *name, double lng, double lat, double altitude, char *err, int errlen);
 OAPIFUNC bool oapiBaseDelete (OBJHANDLE hPlanet, const char *name, char *err, int errlen);
 OAPIFUNC bool oapiBaseRename (OBJHANDLE hPlanet, const char *name, const char *newName, char *err, int errlen);
 /// \return the object's place in the base's list, or -1
@@ -5813,8 +5853,36 @@ OAPIFUNC int oapiBaseAddMesh (OBJHANDLE hPlanet, const char *base, const char *m
 OAPIFUNC int oapiBaseAddPad (OBJHANDLE hPlanet, const char *base, int size, double x, double z, double rot, char *err, int errlen);
 /// (lights: its lights as the next object; they move and go with it)
 OAPIFUNC int oapiBaseAddRunway (OBJHANDLE hPlanet, const char *base, double x, double z, double heading, double length, double width, bool lights, char *err, int errlen);
+/// [basebuilder] M8: a road (centre x, z, heading [rad] as a runway's, length and width [m]); its index, or -1
+OAPIFUNC int oapiBaseAddRoad (OBJHANDLE hPlanet, const char *base, double x, double z, double heading, double length, double width, char *err, int errlen);
 OAPIFUNC bool oapiBaseMoveObject (OBJHANDLE hPlanet, const char *base, int index, double x, double z, double rot, char *err, int errlen);
 OAPIFUNC bool oapiBaseRemoveObject (OBJHANDLE hPlanet, const char *base, int index, char *err, int errlen);
+/// [basebuilder] M5: a base's whole object list in one edit (BASE-V2.0 object
+/// blocks, each ending with END, as oapiBaseObjectsText gives them)
+OAPIFUNC bool oapiBaseSetObjects (OBJHANDLE hPlanet, const char *base, const char *objectsText, char *err, int errlen);
+/// [basebuilder] M5: a base's objects as they will be, as text; the length
+/// needed (with the terminating 0; buf may be NULL), -1: no such base
+OAPIFUNC int oapiBaseObjectsText (OBJHANDLE hPlanet, const char *base, char *buf, int buflen);
+/// [basebuilder] M5: an (edited) stock base back to its Config/ file
+OAPIFUNC bool oapiBaseReset (OBJHANDLE hPlanet, const char *name, char *err, int errlen);
+/// [basebuilder] M5: the builder mode's state; false: off (or no graphics).
+/// step 0 site, 1 place; selected: an object's index (-1 none); verdict:
+/// the ghost's rule verdict (0 ok, 1 warning, 2 refused) and its reason (why)
+OAPIFUNC bool oapiBuilderState (int *step, char *body, int bodylen, char *base, int baselen, int *selected, int *undo, int *redo, int *verdict, char *why, int whylen, bool *floating = nullptr);
+/// [basebuilder] M6: a ship of class cls put on pad (0-based) of a base, in focus (name null or
+/// empty: "<class>-N"); null and err: refused ("pad N is taken by X", "X is too big for pad N", ...)
+OAPIFUNC OBJHANDLE oapiLaunchOnPad (OBJHANDLE hPlanet, const char *base, int pad, const char *cls, const char *name, char *err, int errlen);
+/// [basebuilder] M6: a ship at the start of a runway (0-based) from its end (0: END1, 1: END2)
+OAPIFUNC OBJHANDLE oapiLaunchOnRunway (OBJHANDLE hPlanet, const char *base, int rwy, int end, const char *cls, const char *name, char *err, int errlen);
+/// [basebuilder] M6: a ship on an orbit about a body over its equator: apoapsis and periapsis
+/// altitudes [km] (equal: circular), inclination and ascending node [deg]
+OAPIFUNC OBJHANDLE oapiLaunchToOrbit (OBJHANDLE hPlanet, double apKm, double peKm, double incDeg, double lanDeg, const char *cls, const char *name, char *err, int errlen);
+/// [basebuilder] M6: the world's last ship lost (deleted or destroyed, no other to fly) and
+/// whether a new ship is asked for (none launched since); returns lost. The launch
+/// dialog (any null: not wanted): open, its mode (0 on a base, 1 into orbit), the
+/// mode's body, the base chosen and its last refusal
+OAPIFUNC bool oapiLaunchState (bool *requested, bool *open = 0, int *mode = 0, char *body = 0, int bodylen = 0,
+	char *base = 0, int baselen = 0, char *err = 0, int errlen = 0);
 /// a base's objects as they will be (with the queued edits): their number (-1 no such base), each one's keyword and place
 OAPIFUNC int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base);
 OAPIFUNC bool oapiBaseObject (OBJHANDLE hPlanet, const char *base, int index, char *keyword, int keywordlen, double *x, double *z, double *rot);
@@ -5827,6 +5895,21 @@ OAPIFUNC DWORD oapiGetBaseGeneration (OBJHANDLE hPlanet);
 /// a base's collision hulls made (asks for them); parts: its objects with
 /// hulls, decomposed: those not from the cache
 OAPIFUNC bool oapiBaseHullsReady (OBJHANDLE hBase, int *parts, int *decomposed);
+/// [basebuilder] The base-kit piece catalogue (Config/BaseKit/Catalogue.cfg):
+/// its pieces (mesh under Meshes/BaseKit, display name, category - launch,
+/// earth, offworld, floating or hidden -, group and variant for pieces made
+/// in body versions, footprint box in the piece's frame [m], light count).
+/// Strings stay valid for the session.
+typedef struct {
+	const char *mesh, *name, *category, *group, *variant;
+	bool hasBox;
+	double lo[3], hi[3];
+	int nlights;
+} BASEKITPIECE;
+OAPIFUNC int oapiBaseKitCount ();
+OAPIFUNC bool oapiBaseKitPiece (int i, BASEKITPIECE *p);
+/// a group's version (e.g. "hab") for a planet: its mesh; "" if no such group
+OAPIFUNC const char *oapiBaseKitResolve (OBJHANDLE hPlanet, const char *group);
 /// [basebuilder] Areas of a planet's ground changed by base edits: their
 /// count (it grows with each) and each one's centre [rad] and radius [m]
 /// (a client remeshes its terrain there)
@@ -5939,6 +6022,34 @@ typedef struct {
 /// Mesh group user flag (mesh files): a collision proxy - with the hidden flag
 /// (0x2): not drawn. A mesh with any: only those collide
 #define MESHGRP_COLLISION 0x200
+/// [basebuilder] Mesh group user flags: a base's roads (ROAD) and the ground
+/// patches under its pieces, described by oapiGetBaseGroundMarks (their look the
+/// client's to draw)
+#define MESHGRP_ROAD   0x800
+#define MESHGRP_PATCH  0x1000
+
+/// Ground mark types and surfaces (GROUNDMARKSPEC)
+#define GROUNDMARK_ROAD  0
+#define GROUNDMARK_PATCH 1
+#define GMSURF_CONCRETE  0
+#define GMSURF_ASPHALT   1
+#define GMSURF_REGOLITH  2   ///< compacted regolith, the local ground's colour
+
+	/**
+	* \brief [basebuilder] A road of a base, or the patch of ground under one of
+	*  its pieces (a base with GroundPatch in its file): a rectangle on the
+	*  levelled ground. Its mesh's texture coordinates run from its centre in
+	*  units of 4 slabs (30.48 m), u along it, v across; groups flagged
+	*  MESHGRP_ROAD or MESHGRP_PATCH.
+	*/
+typedef struct {
+	VECTOR3 pos;    ///< its centre, base frame [m]
+	double dir;     ///< the direction of its length [rad] (base frame: x = cos dir, z = sin dir)
+	double halfLen; ///< half its length [m]
+	double halfWid; ///< half its width [m]
+	int type;       ///< GROUNDMARK_xxx
+	int surface;    ///< GMSURF_xxx
+} GROUNDMARKSPEC;
 
 /// Landing pad shapes (PADSPEC::shape)
 #define PADSHAPE_OCTAGON 0   ///< LPAD1: 80 m across the flats, a raised rim about it
@@ -6039,6 +6150,15 @@ OAPIFUNC DWORD oapiGetBaseTrains (OBJHANDLE hBase, TRAINSPEC *spec, DWORD n);
 	* \return false: no such pad
 	*/
 OAPIFUNC bool oapiGetBasePadSpec (OBJHANDLE hBase, DWORD pad, PADSPEC *spec);
+
+/**
+ * \brief [basebuilder] A base's roads, then the ground patches under its pieces.
+ * \param hBase base handle
+ * \param spec list to fill (may be NULL: the count only)
+ * \param n its size
+ * \return the number of ground marks the base has
+ */
+OAPIFUNC DWORD oapiGetBaseGroundMarks (OBJHANDLE hBase, GROUNDMARKSPEC *spec, DWORD n);
 
 	/**
 	* \brief The runways of a base.
@@ -8986,7 +9106,8 @@ OAPIFUNC void oapiTriggerRedrawArea (int panel_id, int vc_id, int area_id);
 #define OAPI_LKEY_DlgOptions       104 ///< open options dialog
 #define OAPI_LKEY_MapView          105 ///< toggle the map view (trajectories and manoeuvre nodes)
 #define OAPI_LKEY_Replay           106 ///< toggle the instant replay
-#define LKEY_COUNT 107                 ///< number of logical key definitions
+#define OAPI_LKEY_Builder          107 ///< [basebuilder] toggle the builder mode
+#define LKEY_COUNT 108                 ///< number of logical key definitions
 //@}
 
 // ======================================================================

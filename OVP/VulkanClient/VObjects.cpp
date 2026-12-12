@@ -4024,6 +4024,7 @@ VBase::VBase (OBJHANDLE h, Scene *s) : hBase(h), revision (oapiGetBaseRevision (
 		if (as[i]) structures.push_back (std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), as[i]));
 	ReadLights ();
 	ReadPads ();
+	ReadMarks ();
 	ReadBuildings ();
 	ReadTrains ();
 	// runways with markings
@@ -4111,7 +4112,23 @@ void VBase::ReadPads ()
 	}
 }
 
-void VBase::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pd)
+void VBase::ReadMarks ()
+{
+	DWORD n = oapiGetBaseGroundMarks (hBase, nullptr, 0);
+	std::vector<GROUNDMARKSPEC> s (n);
+	if (n) oapiGetBaseGroundMarks (hBase, s.data (), n);
+	for (DWORD i = 0; i < n; i++) {
+		MarkGpu g{};
+		float *v = g.v;
+		v[0] = (float)s[i].pos.x, v[1] = (float)s[i].pos.z, v[2] = (float)cos (s[i].dir), v[3] = (float)sin (s[i].dir);
+		v[4] = (float)s[i].halfLen, v[5] = (float)s[i].halfWid, v[6] = (float)s[i].type, v[7] = (float)s[i].surface;
+		v[8] = v[9] = v[10] = 1.0f;
+		v[11] = (float)(i * 11 + 7);
+		marks.push_back (g);
+	}
+}
+
+void VBase::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pd, std::vector<MarkGpu> &mk)
 {
 	rwFirst = (int)rws.size ();
 	rwCount = std::max (0, std::min ((int)runways.size (), MAX_RUNWAYS - rwFirst));
@@ -4130,6 +4147,9 @@ void VBase::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu>
 	padFirst = (int)pd.size ();
 	padCount = std::max (0, std::min ((int)pads.size (), MAX_PADS - padFirst));
 	pd.insert (pd.end (), pads.begin (), pads.begin () + padCount);
+	markFirst = (int)mk.size ();
+	markCount = std::max (0, std::min ((int)marks.size (), MAX_MARKS - markFirst));
+	mk.insert (mk.end (), marks.begin (), marks.begin () + markCount);
 }
 
 VBase::~VBase ()
@@ -4538,7 +4558,7 @@ void VBase::Render (RenderPass pass)
 	scene->Sunlight (gpos);
 	Mat4 pulled = Mat4::Scale (1.0 - GROUND_DEPTH_PULL, 1.0 - GROUND_DEPTH_PULL, 1.0 - GROUND_DEPTH_PULL) * mv;
 	scene->SetObjectNight (NightFactor ()); // (night maps: windows lit as it gets dark)
-	scene->SetBaseGround (true, rwFirst, rwCount, padFirst, padCount); // (runways, pads: the pavement's grain below their texels; their markings)
+	scene->SetBaseGround (true, rwFirst, rwCount, padFirst, padCount, markFirst, markCount); // (runways, pads, roads, patches: the pavement's grain below their texels; their markings)
 	for (auto &m : ground) scene->DrawMesh (m.get(), pulled, pass);
 	scene->SetBaseGround (false);
 	for (auto &m : structures) scene->DrawMesh (m.get(), mv, pass);
@@ -4781,9 +4801,9 @@ void VPlanet::CollectLights (std::vector<LightSource> &lights)
 	for (auto &b : bases) b->CollectLights (lights);
 }
 
-void VPlanet::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads)
+void VPlanet::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads, std::vector<MarkGpu> &marks)
 {
-	for (auto &b : bases) b->CollectGroundMarks (rws, pads);
+	for (auto &b : bases) b->CollectGroundMarks (rws, pads, marks);
 }
 
 void VPlanet::PrepareFrame ()
@@ -4849,7 +4869,8 @@ void VPlanet::Render (RenderPass pass)
 	if (pass == RenderPass::Depth) {
 		SetMotion (); // terrain and bases move with the planet
 		// (a star: its disc, a sphere of its own, writes its depth; its tiles' would fight it)
-		if (surface && !isStar && !DecksHide () && scene->PixelSize (size, camDist) >= 0.5) surface->RenderDepth ();
+		surfaceDepth = surface && !isStar && !DecksHide () && scene->PixelSize (size, camDist) >= 0.5;
+		if (surfaceDepth) surface->RenderDepth ();
 		for (auto &b : bases) b->Render (pass);
 		UpdateGallery ();
 		if (gallery) gallery->Render (pass);
@@ -4889,7 +4910,11 @@ void VPlanet::Render (RenderPass pass)
 		return;
 	}
 	if (scene->PixelSize (size, camDist) < 0.5) return; // too small to see
-	if (DecksHide ()) return; // (inside a gas giant's clouds: they are all there is)
+	// [basebuilder] M7: a body drawn as a sphere (a gas giant) has its floating
+	// bases drawn after it (they were in the depth prepass: the decks' clouds
+	// stopped at them, and nothing was drawn there)
+	auto floating = [this, pass]() { for (auto &b : bases) b->Render (pass); };
+	if (DecksHide ()) { floating (); return; } // (inside a gas giant's clouds: they are all there is, and its bases)
 	if (surface) {
 		surface->Render (atmosphere.get());
 		scene->GpuMark ("terrain");
@@ -4917,12 +4942,13 @@ void VPlanet::Render (RenderPass pass)
 		scene->DrawSphere (mv, white, false, globalTex);
 		if (ringNIdx && ringTex) // (the rings' shadow over it)
 			scene->DrawRing (scene->SphereVtx(), scene->SphereIdx(), scene->SphereNIdx(), mv, ringTex, ringPrm, ringLegacy, true);
+		floating ();
 		return;
 	}
 	if (!isStar && camDist < 2.0 * size) {
 		double lng, lat, rad;
 		oapiGlobalToEqu (hObj, scene->CameraPos(), &lng, &lat, &rad);
-		radius = size + oapiSurfaceElevation (hObj, lng, lat);
+		radius = size + oapiGroundElevation (hObj, lng, lat); // [basebuilder] M7 (not a floating base's deck)
 		VECTOR3 up = tmul (grot, scene->CameraPos() - gpos);
 		up /= length (up);
 		// rotation taking the mesh y axis to 'up'
@@ -4944,6 +4970,7 @@ void VPlanet::Render (RenderPass pass)
 		scene->DrawStar (mv, c, 5772.0, radius, 1u);
 	} else {
 		scene->DrawSphere (mv, colour, false);
+		floating ();
 	}
 }
 
