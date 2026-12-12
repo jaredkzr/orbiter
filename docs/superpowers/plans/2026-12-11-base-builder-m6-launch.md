@@ -56,7 +56,7 @@
   - `const double PAD_HALF = 40.0;` and `bool Fits (double shipSize, double padScale)`: `shipSize <= PAD_HALF * padScale`.
   - `std::string UniqueName (const std::string &cls, const std::function<bool (const std::string&)> &taken)`: the last path part of the class plus `-1`, `-2`, … (the first one not taken).
 
-- [ ] **Step 1: Write the failing tests** in `Tests/Launch.Model.cpp`.
+- [x] **Step 1: Write the failing tests** in `Tests/Launch.Model.cpp`.
   - `[OrbitCircular]`: the Moon (`mu` 4.9048695e12, `R` 1737.4e3), altitude 100 km, inclination 0. Expect:
     - `|pos| = R + 100 km`;
     - `|vel| = sqrt(mu/|pos|)` (to 1e-6 relative);
@@ -70,11 +70,11 @@
   - `[RunwayStart]`: end 1 at (0, 0), end 2 at 0.001 rad east, R 1e6, inset 100 m. Expect `lat == 0`, `lng == 100/1e6`, `hdg == π/2` (east).
   - `[Fits]`: `Fits (17.5, 1.0)` is true; `Fits (17.5, 0.4)` is false.
   - `[UniqueName]`: "Vessels/DeltaGlider" with "DeltaGlider-1" taken gives "DeltaGlider-2".
-- [ ] **Step 2: Run** `cmake --build out/build/linux-x64-headless-release --target Launch.Model`. Expected: FAIL (no `Launch.h`).
-- [ ] **Step 3: Implement** `Launch.{h,cpp}`.
+- [x] **Step 2: Run** `cmake --build out/build/linux-x64-headless-release --target Launch.Model`. Expected: FAIL (no `Launch.h`).
+- [x] **Step 3: Implement** `Launch.{h,cpp}`.
   - For the orbit: the perifocal state at periapsis (`r = a(1−e)`, `v = sqrt(mu(1+e)/r)` along the track), rotated by the argument of periapsis 0, then the inclination about the node line, then the LAN about +y.
-- [ ] **Step 4: Run** `Launch.Model`. Expected: PASS.
-- [ ] **Step 5: Commit** "Launch: orbit state, runway starts, pad fit and ship names (base builder M6)".
+- [x] **Step 4: Run** `Launch.Model`. Expected: PASS.
+- [x] **Step 5: Commit** "Launch: orbit state, runway starts, pad fit and ship names (base builder M6)".
 
 ### Task 2: Creating ships (core, OAPI, Lua)
 
@@ -114,7 +114,7 @@
   - "<body> has no surface" (pad/runway on a body without one)
 - The runway start's inset: `60 m + ClassSize`.
 
-- [ ] **Step 1: Write the failing Lua tests.** Each is a `T.check` in `LaunchTest.lua` (the `BaseEditCommon.lua` pattern; passes on "LaunchTest: passed").
+- [x] **Step 1: Write the failing Lua tests.** Each is a `T.check` in `LaunchTest.lua` (the `BaseEditCommon.lua` pattern; passes on "LaunchTest: passed").
   - `pad`: `oapi.launch_pad (M, "Brighton Beach", 2, "DeltaGlider")` returns a handle. Then:
     - after `B.settle ()`, its `get_status (1)` has `status 1` and `base` Brighton Beach;
     - `oapi.get_basepadequpos` pad 2 is within 5 m of its position;
@@ -138,10 +138,10 @@
     - none has a negative altitude;
     - no extra vessels besides the ship and its members (`oapi.get_vesselcount ()` before/after).
   - `LaunchSaveTest.lua`: launch on pad 2, settle, save as `Tests/LaunchRoundtrip`. `LaunchLoadTest.lua`: the launched ship is landed on Brighton Beach pad 2 (`get_status (1)`), within 5 m of the pad centre, altitude within 1 m of the save's.
-- [ ] **Step 2: Run** `ctest -R '^Scenario\.Launch'`. Expected: FAIL (`oapi.launch_pad` is nil).
-- [ ] **Step 3: Implement** `LaunchSpawn.{h,cpp}`, then the OAPI and Lua bindings. Creator classes are created through the same `oapiCreateVesselEx` path as stock ones (the class override already set by `WorldSession` applies).
-- [ ] **Step 4: Run** `Scenario.LaunchTest`, `Scenario.LaunchSaveTest`, `Scenario.LaunchLoadTest`, `Launch.Model`, the stack tests (`ctest -R Stack`), `Scenario.BaseEditLoadTest`. Expected: PASS.
-- [ ] **Step 5: Commit** "Launch: ships on pads, runway ends and orbits at run time (base builder M6)".
+- [x] **Step 2: Run** `ctest -R '^Scenario\.Launch'`. Expected: FAIL (`oapi.launch_pad` is nil).
+- [x] **Step 3: Implement** `LaunchSpawn.{h,cpp}`, then the OAPI and Lua bindings. Creator classes are created through the same `oapiCreateVesselEx` path as stock ones (the class override already set by `WorldSession` applies).
+- [x] **Step 4: Run** `Scenario.LaunchTest`, `Scenario.LaunchSaveTest`, `Scenario.LaunchLoadTest`, `Launch.Model`, the stack tests (`ctest -R Stack`), `Scenario.BaseEditLoadTest`. Expected: PASS.
+- [x] **Step 5: Commit** "Launch: ships on pads, runway ends and orbits at run time (base builder M6)".
 
 ### Task 3: The last ship lost
 
@@ -158,7 +158,7 @@
 - `KillVessels`: when the focus is to be deleted and no other focusable vessel exists, that vessel is kept (still `KillPending`, skipped this frame), `OpenLaunch ()` is called once, and the function returns true. Once another vessel has the focus, the kill goes ahead.
 - A focus vessel that becomes `Destroyed ()` with no other intact, focusable vessel calls `OpenLaunch ()` once per loss.
 
-- [ ] **Step 1: Write the failing test.**
+- [x] **Step 1: Write the failing test.**
   - `deleted`: `oapi.del_vessel` on the only vessel, then 10 frames. Expect:
     - the session is running (the script goes on);
     - `launch_state ().lost` and `.requested` are true;
@@ -168,10 +168,10 @@
     - the old one is gone (`oapi.get_objhandle (old name)` is nil);
     - `lost` is false.
   - `destroyed`: the new ship destroyed by Lua (`v:destroy` if bound, else a crash by a high-speed `B.land_at`; record which in the ledger), then 10 frames. Expect `requested` true again, and the wreck kept as the focus.
-- [ ] **Step 2: Run** `ctest -R '^Scenario\.LaunchLastShipTest$'`. Expected: FAIL (the session ends at the delete, so the test times out or never writes "passed").
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** it, plus `Scenario.Damage*` and the vessel-deletion tests (`ctest -R 'Delete|Damage|Debris'`). Expected: PASS.
-- [ ] **Step 5: Commit** "Launch: a world's last ship lost keeps the session and asks for a new one (base builder M6)".
+- [x] **Step 2: Run** `ctest -R '^Scenario\.LaunchLastShipTest$'`. Expected: FAIL (the session ends at the delete, so the test times out or never writes "passed").
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** it, plus `Scenario.Damage*` and the vessel-deletion tests (`ctest -R 'Delete|Damage|Debris'`). Expected: PASS.
+- [x] **Step 5: Commit** "Launch: a world's last ship lost keeps the session and asks for a new one (base builder M6)".
 
 ### Task 4: The launch dialog
 
@@ -203,7 +203,7 @@
   - `DlgLaunch::Preset (const Base *b)` selects the base's body and the base itself.
   - Lua `oapi.launch_state ()` gains `open`.
 
-- [ ] **Step 1: Write the failing input tests.**
+- [x] **Step 1: Write the failing input tests.**
   - `LaunchDialog.input`:
     - The Esc menu's "Launch a ship" opens it (`open`).
     - Pick Brighton Beach, then pad 1. The row reads "taken by GL-01", and Launch is refused: `launch_state` error text in the log.
@@ -213,14 +213,14 @@
   - `LaunchLost.input`:
     - Lua deletes the only ship. The dialog opens by itself.
     - Launching on pad 2 gives the new focus, and the old ship is gone.
-- [ ] **Step 2: Run** `ctest -R '^Input\.Launch'`. Expected: FAIL (no anchors).
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `Input.Launch*`, `Input.BuilderOpen`, `Input.MapView`, `Scenario.Launch*`, and the launchpad scenario-builder tests (`ctest -R 'ScenarioBuilder|Worlds'`, if the class list was factored out). Look at one screenshot of the dialog over the Moon. Expected: PASS; the dialog is readable.
-- [ ] **Step 5: Commit** "Launch: the launch dialog from the menu, the map and a lost last ship (base builder M6)".
+- [x] **Step 2: Run** `ctest -R '^Input\.Launch'`. Expected: FAIL (no anchors).
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `Input.Launch*`, `Input.BuilderOpen`, `Input.MapView`, `Scenario.Launch*`, and the launchpad scenario-builder tests (`ctest -R 'ScenarioBuilder|Worlds'`, if the class list was factored out). Look at one screenshot of the dialog over the Moon. Expected: PASS; the dialog is readable.
+- [x] **Step 5: Commit** "Launch: the launch dialog from the menu, the map and a lost last ship (base builder M6)".
 
 ### Milestone end
 
-- [ ] Full serial `ctest`; the build-tree `Orbiter.cfg` matches `Orbiter.cfg.good`.
-- [ ] Playtest: from Brighton Beach, launch a DG on a free pad, then one at a new base's runway end (built with the builder), one into a 100 km orbit, and delete the last ship. Findings fixed or ledgered.
-- [ ] Whole-branch review (Opus), one fix pass; roadmap M6 row landed and "Notes for later milestones (from M6)".
-- [ ] Push `base-builder/m6`; no merge into `main`.
+- [x] Full serial `ctest`; the build-tree `Orbiter.cfg` matches `Orbiter.cfg.good`.
+- [x] Playtest: from Brighton Beach, launch a DG on a free pad, then one at a new base's runway end (built with the builder), one into a 100 km orbit, and delete the last ship. Findings fixed or ledgered.
+- [x] Whole-branch review (Opus), one fix pass; roadmap M6 row landed and "Notes for later milestones (from M6)".
+- [x] Push `base-builder/m6`; no merge into `main`.
