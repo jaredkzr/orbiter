@@ -2607,6 +2607,36 @@ DLLEXPORT bool oapiBaseHullsReady (OBJHANDLE hBase, int *parts, int *decomposed)
 	return hBase && ((Base*)hBase)->HullsReady (parts, decomposed);
 }
 
+DLLEXPORT int oapiBaseKitCount ()
+{
+	return (int)g_pOrbiter->Kit ().Pieces ().size ();
+}
+
+DLLEXPORT bool oapiBaseKitPiece (int i, BASEKITPIECE *p)
+{
+	const auto &pc = g_pOrbiter->Kit ().Pieces ();
+	if (i < 0 || i >= (int)pc.size () || !p) return false;
+	const basekit::Piece &k = pc[i];
+	p->mesh = k.mesh.c_str (), p->name = k.name.c_str (), p->category = k.category.c_str ();
+	p->group = k.group.c_str (), p->variant = k.variant.c_str ();
+	p->hasBox = k.hasBox;
+	for (int j = 0; j < 3; j++) p->lo[j] = k.lo[j], p->hi[j] = k.hi[j];
+	p->nlights = (int)k.lights.size ();
+	return true;
+}
+
+DLLEXPORT const char *oapiBaseKitResolve (OBJHANDLE hPlanet, const char *group)
+{
+	Planet *pl = EditPlanet (hPlanet);
+	if (!pl || !group) return "";
+	static const char *cls[] = { "Rock", "Ocean", "Ice", "Desert", "Lava", "Gas" };
+	const ProcTerrain *pt = pl->ProcSurface ();
+	int c = pt ? pt->Prm ().cls : -1;
+	std::string m = g_pOrbiter->Kit ().Resolve (group, pl->Name (), c >= 0 && c < 6 ? cls[c] : "");
+	const basekit::Piece *p = m.empty () ? nullptr : g_pOrbiter->Kit ().Find (m);
+	return p ? p->mesh.c_str () : "";
+}
+
 DLLEXPORT DWORD oapiGetTerrainEditGeneration (OBJHANDLE hPlanet)
 {
 	Planet *pl = EditPlanet (hPlanet);

@@ -1,0 +1,39 @@
+BEGIN_DESC
+[basebuilder] The base-kit piece catalogue (BaseKitTest: Script/Tests/BaseKitTest.lua):
+its pieces and the body versions of the variant pieces on the Moon and Mars.
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51983.25
+  Script Tests/BaseKitTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship K1
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET K1
+  MODE Extern
+  POS 4.0 -20.0 -30
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+K1:DeltaGlider
+  STATUS Landed Moon
+  POS -33.2500000 41.2000000
+  HEADING 0.00
+  GEAR 1 1.0000
+  PRPLEVEL 0:0.050 1:1.000
+END
+K2:DeltaGlider
+  STATUS Landed Mars
+  POS -50.0000000 10.0000000
+  HEADING 0.00
+  GEAR 1 1.0000
+  PRPLEVEL 0:0.050 1:1.000
+END
+END_SHIPS

@@ -426,6 +426,8 @@ protected:
 	static int oapi_base_revision (lua_State *L); // [basebuilder]
 	static int oapi_base_hulls_ready (lua_State *L); // [basebuilder]
 	static int oapi_save_frame (lua_State *L); // [basebuilder]
+	static int oapi_basekit_pieces (lua_State *L); // [basebuilder]
+	static int oapi_basekit_resolve (lua_State *L); // [basebuilder]
 	static int oapi_get_baseequpos (lua_State *L);
 	static int oapi_get_basepadcount (lua_State *L);
 	static int oapi_get_basepadequpos (lua_State *L);

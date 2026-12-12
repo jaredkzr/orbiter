@@ -80,6 +80,15 @@ set_target_properties(Bases.Text PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_
 add_test(NAME Bases.Text COMMAND $<TARGET_FILE:Bases.Text>)
 set_tests_properties(Bases.Text PROPERTIES TIMEOUT 30)
 
+# [basebuilder] the base-kit piece catalogue (Src/Orbiter/BaseKit.h)
+add_executable(Bases.Kit Bases.Kit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseKit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseText.cpp)
+target_include_directories(Bases.Kit PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_compile_definitions(Bases.Kit PRIVATE KIT_CFG="${CMAKE_SOURCE_DIR}/Config/BaseKit/Catalogue.cfg" SRC_ROOT="${CMAKE_SOURCE_DIR}")
+target_link_libraries(Bases.Kit Catch2::Catch2WithMain)
+set_target_properties(Bases.Kit PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Bases.Kit COMMAND $<TARGET_FILE:Bases.Kit>)
+set_tests_properties(Bases.Kit PROPERTIES TIMEOUT 60)
+
 # [basebuilder] Worlds on disk (Src/Orbiter/WorldStore.h)
 add_executable(Worlds.Store Worlds.Store.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/WorldStore.cpp)
 target_include_directories(Worlds.Store PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)

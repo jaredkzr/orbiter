@@ -19,6 +19,8 @@
 #include <map>
 #include "WorldBases.h"
 #include "BaseEdit.h"
+#include "BaseKit.h"
+#include <mutex>
 #include "WorldSession.h"
 
 class DInput;
@@ -404,6 +406,7 @@ public:
 	std::string SaveWorld (const char *kind);
 	WorldSession &World () { return world; }
 	baseedit::Editor &BaseEditor () { return baseEditor; } // [basebuilder]
+	const basekit::Catalogue &Kit () const; // [basebuilder] the base-kit piece catalogue (read on first use)
 	/// [basebuilder] Why the last launch started no session ("" it did); cleared by the call
 	std::string TakeLaunchError () { std::string e; e.swap (lastLaunchError); return e; }
 	const std::string &RootScenario () const { return rootScenario; }
@@ -486,6 +489,8 @@ private:
 	std::unique_ptr<trajectory::Predictor> predictor; // (exists during a session)
 	WorldBases worldBases; // [basebuilder] the bases the scenario carries (BEGIN_BASES)
 	baseedit::Editor baseEditor; // [basebuilder] live base edits
+	mutable basekit::Catalogue kit; // [basebuilder] Config/BaseKit/Catalogue.cfg
+	mutable std::once_flag kitOnce;
 	WorldSession world;    // [basebuilder] the world of the session (none: an ordinary scenario)
 	std::string lastLaunchError; // [basebuilder] why the last launch did not start a session ("" it did)
 	std::unique_ptr<audio::System> m_audio; // sound (Src/Orbiter/Audio)

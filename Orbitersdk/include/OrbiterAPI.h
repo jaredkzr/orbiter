@@ -5827,6 +5827,21 @@ OAPIFUNC DWORD oapiGetBaseGeneration (OBJHANDLE hPlanet);
 /// a base's collision hulls made (asks for them); parts: its objects with
 /// hulls, decomposed: those not from the cache
 OAPIFUNC bool oapiBaseHullsReady (OBJHANDLE hBase, int *parts, int *decomposed);
+/// [basebuilder] The base-kit piece catalogue (Config/BaseKit/Catalogue.cfg):
+/// its pieces (mesh under Meshes/BaseKit, display name, category - launch,
+/// earth, offworld, floating or hidden -, group and variant for pieces made
+/// in body versions, footprint box in the piece's frame [m], light count).
+/// Strings stay valid for the session.
+typedef struct {
+	const char *mesh, *name, *category, *group, *variant;
+	bool hasBox;
+	double lo[3], hi[3];
+	int nlights;
+} BASEKITPIECE;
+OAPIFUNC int oapiBaseKitCount ();
+OAPIFUNC bool oapiBaseKitPiece (int i, BASEKITPIECE *p);
+/// a group's version (e.g. "hab") for a planet: its mesh; "" if no such group
+OAPIFUNC const char *oapiBaseKitResolve (OBJHANDLE hPlanet, const char *group);
 /// [basebuilder] Areas of a planet's ground changed by base edits: their
 /// count (it grows with each) and each one's centre [rad] and radius [m]
 /// (a client remeshes its terrain there)

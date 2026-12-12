@@ -318,6 +318,17 @@ VOID DestroyWorld ()
 // Desc: Main application class
 //=============================================================================
 
+// [basebuilder] the base-kit piece catalogue, read on first use (the log is
+// open by then; none: the builder lists no pieces, edits work without kit lights)
+const basekit::Catalogue &Orbiter::Kit () const
+{
+	std::call_once (kitOnce, [this]() {
+		std::string err;
+		if (!kit.Load ("Config/BaseKit/Catalogue.cfg", &err)) LOGOUT ("BaseKit: %s", err.c_str ());
+	});
+	return kit;
+}
+
 //-----------------------------------------------------------------------------
 // Name: Orbiter()
 // Desc: Application constructor. Sets attributes for the app.

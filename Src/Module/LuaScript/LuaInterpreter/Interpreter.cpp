@@ -978,6 +978,8 @@ void Interpreter::LoadAPI ()
 		{"base_revision", oapi_base_revision}, // [basebuilder]
 		{"base_hulls_ready", oapi_base_hulls_ready}, // [basebuilder]
 		{"save_frame", oapi_save_frame}, // [basebuilder]
+		{"basekit_pieces", oapi_basekit_pieces}, // [basebuilder]
+		{"basekit_resolve", oapi_basekit_resolve}, // [basebuilder]
 		{"create_annotation", oapiCreateAnnotation},
 		{"del_annotation", oapiDelAnnotation},
 		{"get_annotations", oapiGetAnnotations},
@@ -3518,6 +3520,45 @@ int Interpreter::oapi_base_hulls_ready (lua_State *L)
 	lua_pushinteger (L, parts);
 	lua_pushinteger (L, made);
 	return 3;
+}
+/*** The base-kit piece catalogue (Config/BaseKit/Catalogue.cfg).
+@function basekit_pieces @treturn table pieces: {mesh, name, category, group, variant, box = {lo = {x,y,z}, hi = {x,y,z}} or nil, lights = n} */
+int Interpreter::oapi_basekit_pieces (lua_State *L)
+{
+	lua_newtable (L);
+	int n = ::oapiBaseKitCount ();
+	for (int i = 0; i < n; i++) {
+		BASEKITPIECE p;
+		if (!::oapiBaseKitPiece (i, &p)) continue;
+		lua_newtable (L);
+		lua_pushstring (L, p.mesh); lua_setfield (L, -2, "mesh");
+		lua_pushstring (L, p.name); lua_setfield (L, -2, "name");
+		lua_pushstring (L, p.category); lua_setfield (L, -2, "category");
+		lua_pushstring (L, p.group); lua_setfield (L, -2, "group");
+		lua_pushstring (L, p.variant); lua_setfield (L, -2, "variant");
+		lua_pushinteger (L, p.nlights); lua_setfield (L, -2, "lights");
+		if (p.hasBox) {
+			lua_newtable (L);
+			for (int k = 0; k < 2; k++) {
+				const double *v = k ? p.hi : p.lo;
+				lua_newtable (L);
+				lua_pushnumber (L, v[0]); lua_setfield (L, -2, "x");
+				lua_pushnumber (L, v[1]); lua_setfield (L, -2, "y");
+				lua_pushnumber (L, v[2]); lua_setfield (L, -2, "z");
+				lua_setfield (L, -2, k ? "hi" : "lo");
+			}
+			lua_setfield (L, -2, "box");
+		}
+		lua_rawseti (L, -2, i + 1);
+	}
+	return 1;
+}
+/*** @function basekit_resolve @tparam handle hplanet @tparam string group (e.g. "hab") @treturn string the mesh of the planet's version, or nil */
+int Interpreter::oapi_basekit_resolve (lua_State *L)
+{
+	const char *m = ::oapiBaseKitResolve (lua_toObject (L, 1), luaL_checkstring (L, 2));
+	if (m && *m) lua_pushstring (L, m); else lua_pushnil (L);
+	return 1;
 }
 /*** The next rendered frame saved as a JPEG (tests, pictures).
 @function save_frame @tparam string fname @tparam int w @tparam int h @treturn bool asked for (the client can) */

@@ -71,6 +71,7 @@ set(headless_src
 	ConvexGeometry.cpp
 	BaseDoc.cpp
 	BaseText.cpp
+	BaseKit.cpp
 	BaseEdit.cpp
 	WorldBases.cpp
 	WorldStore.cpp
