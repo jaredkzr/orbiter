@@ -2672,6 +2672,12 @@ DLLEXPORT OBJHANDLE oapiLaunchToOrbit (OBJHANDLE hPlanet, double apKm, double pe
 	return LaunchResult (launch::ToOrbit (EditPlanet (hPlanet), q, cls ? cls : "", name ? name : ""), err, errlen);
 }
 
+DLLEXPORT bool oapiLaunchState (bool *requested)
+{
+	if (requested) *requested = g_pOrbiter->LaunchRequested ();
+	return g_pOrbiter->LastShipLost ();
+}
+
 DLLEXPORT int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base)
 {
 	std::vector<basetext::Object> objs;

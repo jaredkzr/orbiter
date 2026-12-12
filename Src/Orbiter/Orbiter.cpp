@@ -1463,6 +1463,25 @@ Vessel *Orbiter::SetFocusObject (Vessel *vessel, bool setview)
 	return g_pfocusobj;
 }
 
+// [basebuilder] M6 the world's last ship lost
+
+bool Orbiter::LastShipLost () const
+{
+	const Vessel *f = g_focusobj;
+	if (!f || !g_psys || (!f->KillPending () && !f->Destroyed ())) return false;
+	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+		const Vessel *v = g_psys->GetVessel (i);
+		if (v != f && !v->KillPending () && !v->Destroyed () && v->GetEnableFocus ()) return false;
+	}
+	return true;
+}
+
+void Orbiter::OpenLaunch (const Base *preset)
+{
+	launchRequested = true;
+	LOGOUT ("Launch: a ship asked for%s", LastShipLost () ? " (the last one lost)" : "");
+}
+
 // =======================================================================
 // SetView()
 // Change camera target, or camera mode (cockpit/external)
@@ -1525,7 +1544,7 @@ bool Orbiter::KillVessels ()
 						}
 					}
 					if (tgt) SetFocusObject (tgt, false);
-					else return false; // no focus object available - give up
+					else continue; // [basebuilder] M6 (the world's last ship: kept, pending, until a new one has the focus - LastShipLost)
 				}
 			}
 			if (vessel == g_pfocusobj)
@@ -2527,6 +2546,12 @@ VOID Orbiter::UpdateWorld ()
 #endif
 	}
 	if (bSession) baseEditor.Apply (); // [basebuilder] live base edits (outside the state update)
+	// [basebuilder] M6 (the last ship lost - deleted, or destroyed: a new one asked for, once a loss)
+	if (bSession) {
+		bool lost = LastShipLost ();
+		if (lost && !lostAsked) OpenLaunch ();
+		lostAsked = lost;
+	}
 
 	// (the focus vessel lost: the simulation runs on - the wreck, its debris
 	// and fire, as they come; its banner (Vessel::Destroy) says so, and Esc

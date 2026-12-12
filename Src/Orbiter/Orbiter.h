@@ -246,6 +246,14 @@ public:
 	void SetPredictTarget (const Body *target) { predictTarget = target; }
 	class MapView *GetMapView () const { return mapView; }
 	class BuilderView *Builder () const { return builderView; } // [basebuilder]
+	/// [basebuilder] M6: the focus vessel deleted or destroyed with no other (intact,
+	/// focusable) vessel to fly: the world's last ship lost (the session goes on)
+	bool LastShipLost () const;
+	/// [basebuilder] M6: a new ship asked for (the launch dialog; preset: a base chosen in it)
+	void OpenLaunch (const class Base *preset = nullptr);
+	/// [basebuilder] M6: a ship asked for and none launched since
+	bool LaunchRequested () const { return launchRequested; }
+	void LaunchDone () { launchRequested = false; }
 	class MfdWindows *GetMfdWindows () const { return mfdWindows.get(); }
 	/// The transfer planner of a vessel (created on request)
 	transfer::Planner *TransferPlanner (Vessel *v, bool create = true);
@@ -498,6 +506,8 @@ private:
 	const Body     *predictTarget = nullptr;
 	class MapView  *mapView = nullptr;      // map view and burn cue overlay (with a graphics client)
 	class BuilderView *builderView = nullptr; // [basebuilder] the builder mode (with a graphics client)
+	bool launchRequested = false; // [basebuilder] M6 (OpenLaunch called, no ship launched since)
+	bool lostAsked = false;       // [basebuilder] M6 (this loss of the last ship asked for a new one)
 	std::unique_ptr<class MfdWindows> mfdWindows; // MFD windows (with a graphics client)
 	std::map<const Vessel*, std::unique_ptr<transfer::Planner>> planners; // transfer planners of vessels
 	class Replay   *replay = nullptr;       // instant replay (with a graphics client)

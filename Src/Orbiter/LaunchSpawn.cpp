@@ -68,6 +68,7 @@ Result Make (const std::string &cls, const std::string &name, VESSELSTATUS2 &vs)
 	g_pOrbiter->InsertVessel (r.v);
 	g_pOrbiter->SetFocusObject (r.v);
 	LOGOUT ("Launch: %s (%s)", n.c_str (), cls.c_str ());
+	g_pOrbiter->LaunchDone ();
 	return r;
 }
 

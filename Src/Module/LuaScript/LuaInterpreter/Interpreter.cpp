@@ -988,6 +988,7 @@ void Interpreter::LoadAPI ()
 		{"launch_pad", oapi_launch_pad}, // [basebuilder] M6
 		{"launch_runway", oapi_launch_runway},
 		{"launch_orbit", oapi_launch_orbit},
+		{"launch_state", oapi_launch_state},
 		{"create_annotation", oapiCreateAnnotation},
 		{"del_annotation", oapiDelAnnotation},
 		{"get_annotations", oapiGetAnnotations},
@@ -3555,6 +3556,17 @@ int Interpreter::oapi_launch_orbit (lua_State *L)
 	double alt = field ("alt", 0.0), ap = field ("ap", alt), pe = field ("pe", alt), inc = field ("inc", 0.0), lan = field ("lan", 0.0);
 	OBJHANDLE h = ::oapiLaunchToOrbit (lua_toObject (L, 1), ap, pe, inc, lan, luaL_checkstring (L, 3), luaL_optstring (L, 4, ""), err, sizeof (err));
 	return LaunchReturn (L, h, err);
+}
+/*** [basebuilder] M6: the launch state.
+@function launch_state @treturn table {lost= (the world's last ship deleted or destroyed), requested= (a new ship asked for, none launched since)} */
+int Interpreter::oapi_launch_state (lua_State *L)
+{
+	bool requested = false;
+	bool lost = ::oapiLaunchState (&requested);
+	lua_newtable (L);
+	lua_pushboolean (L, lost); lua_setfield (L, -2, "lost");
+	lua_pushboolean (L, requested); lua_setfield (L, -2, "requested");
+	return 1;
 }
 int Interpreter::oapi_base_reset (lua_State *L)
 {

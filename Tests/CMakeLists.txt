@@ -579,6 +579,8 @@ if (ORBITER_TEST_EXE)
 	# saving and loading damage: the save test writes the scenario the load
 	# test runs (in the build tree)
 	set_tests_properties(Scenario.DamageSaveTest PROPERTIES FIXTURES_SETUP DamageRoundtrip ENVIRONMENT "ORBITER_DAMAGE=1")
+	# ([basebuilder] M6: the last ship destroyed in a crash)
+	set_tests_properties(Scenario.LaunchLastShipTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=1")
 	add_test(
 		NAME "Scenario.DamageLoadTest"
 		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/DamageRoundtrip.scn" "--fixedstep=0.02"

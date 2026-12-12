@@ -5862,6 +5862,9 @@ OAPIFUNC OBJHANDLE oapiLaunchOnRunway (OBJHANDLE hPlanet, const char *base, int 
 /// [basebuilder] M6: a ship on an orbit about a body over its equator: apoapsis and periapsis
 /// altitudes [km] (equal: circular), inclination and ascending node [deg]
 OAPIFUNC OBJHANDLE oapiLaunchToOrbit (OBJHANDLE hPlanet, double apKm, double peKm, double incDeg, double lanDeg, const char *cls, const char *name, char *err, int errlen);
+/// [basebuilder] M6: the world's last ship lost (deleted or destroyed, no other to fly) and
+/// whether a new ship is asked for (none launched since); returns lost
+OAPIFUNC bool oapiLaunchState (bool *requested);
 /// a base's objects as they will be (with the queued edits): their number (-1 no such base), each one's keyword and place
 OAPIFUNC int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base);
 OAPIFUNC bool oapiBaseObject (OBJHANDLE hPlanet, const char *base, int index, char *keyword, int keywordlen, double *x, double *z, double *rot);
