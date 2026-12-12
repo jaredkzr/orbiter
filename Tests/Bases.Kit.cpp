@@ -421,3 +421,18 @@ TEST_CASE ("Launch mounts: Earth and off-world, small and medium, each a raised 
 	CHECK (p->lo[0] == Approx (-17.2)); CHECK (p->lo[2] == Approx (-21));
 	CHECK (p->hi[0] == Approx (17.2)); CHECK (p->hi[1] == Approx (88.3)); CHECK (p->hi[2] == Approx (23.5));
 }
+
+TEST_CASE ("Walkway pieces: a 24 m span and an end, placed by the walkway tool only", "[WalkwayPieces]")
+{
+	basekit::Catalogue c;
+	REQUIRE (c.Load (KIT_CFG));
+	const basekit::Piece *s = c.Find ("space_walkway_span"), *e = c.Find ("space_walkway_end");
+	REQUIRE (s);
+	REQUIRE (e);
+	CHECK (s->category == "hidden");
+	CHECK (e->category == "hidden");
+	CHECK (s->lo[2] == Approx (-12));
+	CHECK (s->hi[2] == Approx (12));
+	CHECK (s->hi[1] == Approx (0).margin (0.01));
+	CHECK (e->hi[2] == Approx (1));
+}

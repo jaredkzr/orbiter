@@ -2090,6 +2090,71 @@ def a_mount (size, earth):
 	A.raised_pad (7.0, 6.0, 1.0)
 	return A
 
+# ----------------------------------------------------------------------
+# base builder M9: aerostat walkways (docs/superpowers/specs/2026-12-12-
+# base-builder-m9-art-design.md section 3): an offshore-platform bridge, a
+# delta truss under an open 6 m deck, landing on each deck's rim through a
+# braced bearing frame. The builder lays ends and stretched spans in a row
+
+WALK_BLUE = (0.35, 0.55, 1.0)
+WALK_LAMP = KitMat ('walk_lamp', None, WALK_BLUE, emissive=WALK_BLUE)
+
+def a_walkway_span ():
+	"""24 m of walkway, its origin mid-span on the deck plane, along z; open ends (spans butt)"""
+	A = Asset ('space_walkway_span')
+	A.add (box (6.0, 0.12, 24, (0, -0.20, 0)), DECK_PANEL)
+	A.add (box (2.0, 0.01, 24, (0, -0.08, 0)), GRATING, role='detail')
+	for s in (-1, 1): A.add (box (0.4, 0.01, 24, (s * 2.8, -0.08, 0)), HAZARD, role='detail')
+	chords = [rod_between ((s * 3.0, -0.5, -12), (s * 3.0, -0.5, 12), 0.22, 8) for s in (-1, 1)]
+	chords.append (rod_between ((0, -8.0, -12), (0, -8.0, 12), 0.30, 8))
+	A.add (merge (*chords), STEEL)
+	diag = []
+	for s in (-1, 1):  # (a Warren truss on each inclined face)
+		nodes = [(s * 3.0, -0.5, -12), (0, -8.0, -6), (s * 3.0, -0.5, 0), (0, -8.0, 6), (s * 3.0, -0.5, 12)]
+		diag += [rod_between (a, b, 0.14, 6) for a, b in zip (nodes, nodes[1:])]
+	A.add (merge (*diag), STEEL)
+	A.add (merge (*[rod_between ((s * 3.0, -0.5, z), (0, -8.0, z), 0.10, 6) for s in (-1, 1) for z in (-6, 6)]), STEEL, role='detail')
+	A.add (merge (*[box (6.4, 0.3, 0.2, (0, -0.62, z)) for z in (-10.5, -7.5, -4.5, -1.5, 1.5, 4.5, 7.5, 10.5)]), STEEL)
+	A.add (merge (*[rod_between ((s * 1.4, -1.0, -12), (s * 1.4, -1.0, 12), 0.18, 8) for s in (-1, 1)]), STEEL, role='detail')
+	A.add (merge (*[cylinder (0.2, 0.5, 12, (s * 1.4, -1.0, z - 0.25), axis='z') for s in (-1, 1) for z in (-9, -3, 3, 9)]), MLI, role='detail')
+	A.add (box (0.5, 0.08, 24, (0, -0.75, 0)), HULL_DARK, role='detail')
+	rail = []
+	for s in (-1, 1):
+		for z in range (-12, 13, 3): rail.append (rod_between ((s * 2.95, -0.08, z), (s * 2.95, 1.1, z), 0.03, 6))
+		for y in (0.55, 1.1): rail.append (rod_between ((s * 2.95, y, -12), (s * 2.95, y, 12), 0.03, 6))
+	A.add (merge (*rail), STEEL, role='detail')
+	for s in (-1, 1): A.add (box (0.02, 1.0, 24, (s * 2.97, 0.05, 0)), GRATING, role='detail')
+	for (x, z) in ((3.0, -6), (-3.0, 6)):
+		A.add (box (0.15, 0.15, 0.15, (x, -0.08, z)), WALK_LAMP, role='detail')
+		A.light ((x, 0.15, z), WALK_BLUE, 0.5)
+	A.light ((0, -8.5, 0), RED, 0.8)
+	proxy_box (A, 6.0, 0.3, 24, (0, -0.38, 0))
+	proxy_box (A, 2.5, 7.6, 24, (0, -8.3, 0))
+	return A
+
+def a_walkway_end ():
+	"""the walkway's landing on a deck's rim: its origin on the rim (r 75), +z outward"""
+	A = Asset ('space_walkway_end')
+	A.add (box (7.0, 0.03, 6.0, (0, -0.05, -3.0)), DECK_PLATE)
+	A.add (box (7.0, 0.01, 0.6, (0, -0.02, -5.7)), HAZARD, role='detail')
+	A.add (box (6.0, 0.14, 1.0, (0, -0.20, 0.5)), DECK_PANEL)
+	A.add (box (6.0, 0.01, 0.5, (0, -0.06, 0.5)), HULL_DARK, role='detail')
+	for s in (-1, 1): A.add (box (1.0, 0.5, 1.2, (s * 3.0, -0.75, 0.2)), HULL_DARK)
+	frame = [rod_between ((-3.0, -0.5, 1.0), (3.0, -0.5, 1.0), 0.25, 8)] + [rod_between ((s * 3.0, -0.5, 1.0), (0, -8.0, 1.0), 0.25, 8) for s in (-1, 1)]
+	frame += [rod_between ((s * 3.0, -0.5, 0), (s * 3.0, -0.5, 1.0), 0.22, 8) for s in (-1, 1)] + [rod_between ((0, -8.0, 0), (0, -8.0, 1.0), 0.30, 8)]
+	frame += [rod_between ((0, -8.0, 1.0), (s * 2.5, -1.7, -7.0), 0.30, 8) for s in (-1, 1)]
+	A.add (merge (*frame), STEEL)
+	A.add (merge (*[rod_between ((s * 3.0, -0.5, 1.0), (s * 2.5, -1.7, -7.0), 0.18, 6) for s in (-1, 1)]), STEEL, role='detail')
+	for s in (-1, 1):
+		A.add (box (0.5, 1.4, 0.5, (s * 3.3, 0, -0.5)), HAZARD, role='detail')
+		A.add (sphere (0.2, (s * 3.3, 1.6, -0.5), 8, 6), WALK_LAMP, role='detail')
+		A.light ((s * 3.3, 1.75, -0.5), WALK_BLUE, 1.0)
+		handrail (A, (s * 2.95, 0, 1.0), (s * 3.4, 0, -6.0), h=1.1, posts=3)
+	A.light ((0, 0.15, -5.7), WHITE, 0.6)
+	proxy_box (A, 7.0, 0.3, 7.0, (0, -0.35, -2.5))
+	proxy_box (A, 2.5, 7.6, 1.5, (0, -8.3, 0.5))
+	return A
+
 KITS = {
 	'earth': {'tower_red': lambda: a_tower ('red'), 'tower_grey': lambda: a_tower ('grey'), 'mast': a_earth_mast,
 		'watertower': a_watertower, 'spheres': a_spheres, 'tanks': a_tanks,
@@ -2107,7 +2172,8 @@ KITS = {
 		   ('space_radioarray', a_radioarray), ('space_aerostat', a_aerostat), ('space_aerostat_terminal', a_aerostat_terminal)]
 		+ [(('space_corridor_%s_%s' % (k, b.lower ())), (lambda k=k, b=b: a_corridor (k, b)))
 			for k in ('s4', 's8', 's16', 'bend', 'tee', 'cross', 'airlock') for b in BODIES]
-		+ [('space_mount_small', lambda: a_mount ('small', False)), ('space_mount_medium', lambda: a_mount ('medium', False))]),
+		+ [('space_mount_small', lambda: a_mount ('small', False)), ('space_mount_medium', lambda: a_mount ('medium', False)),
+		   ('space_walkway_span', a_walkway_span), ('space_walkway_end', a_walkway_end)]),
 	'cape': {'KLC39B': a_klc39b, 'KLC39A': a_klc39a, 'KLC39Bground': a_pad_ground, 'MLP': a_mlp, 'vab': a_vab},
 }
 
