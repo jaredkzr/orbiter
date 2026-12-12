@@ -43,13 +43,15 @@ bool Surface (Planet *pl, std::string &err)
 /// a ship at the ground of the body within reach [m] of a place - landed, or not
 /// yet (touching down, standing with an engine on, hovering low: within its
 /// size and a margin of the ground); null: none
-const Vessel *LandedNear (const Planet *pl, double lng, double lat, double reach)
+const Vessel *LandedNear (const Planet *pl, const Base *b, double lng, double lat, double reach)
 {
+	const double ground = b->Floating () ? b->Elevation () : pl->Elevation (lng, lat); // (the pad's: its deck, or the ground)
 	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 		const Vessel *v = g_psys->GetVessel (i);
 		const SurfParam *sp = v->GetSurfParam ();
 		if (!sp || sp->ref != pl || v->KillPending () || v->Destroyed ()) continue;
 		if (v->GetStatus () != FLIGHTSTATUS_LANDED && sp->alt > v->Size () + 10.0) continue;
+		if (std::fabs (sp->alt0 - ground) > v->Size () + 50.0) continue; // [basebuilder] M7 (on another level: a deck over or under it)
 		double dn = (sp->lat - lat) * pl->Size (), de = remainder (sp->lng - lng, 2.0 * PI) * pl->Size () * cos (lat);
 		if (std::hypot (dn, de) < reach) return v;
 	}
@@ -111,7 +113,7 @@ std::string PadRefusal (Planet *pl, const std::string &base, int pad, const std:
 	const LpadSpec *ls = b->PadStatus (pad);
 	double lng, lat;
 	b->Pad_EquPos (pad, lng, lat);
-	const Vessel *on = LandedNear (pl, lng, lat, PAD_HALF * scale);
+	const Vessel *on = LandedNear (pl, b, lng, lat, PAD_HALF * scale);
 	if (ls->status) {
 		const Vessel *w = dynamic_cast<const Vessel*> (ls->vessel);
 		return Fmt ("pad %d is taken by %s", pad + 1, w ? w->Name () : on ? on->Name () : "a ship");
@@ -136,7 +138,7 @@ std::string RunwayRefusal (Planet *pl, const std::string &base, int rwy, int end
 	double lng, lat, hdg;
 	if (end == 0) RunwayStart (r->lng1, r->lat1, r->lng2, r->lat2, pl->Size (), RUNWAY_CLEAR, lng, lat, hdg);
 	else RunwayStart (r->lng2, r->lat2, r->lng1, r->lat1, pl->Size (), RUNWAY_CLEAR, lng, lat, hdg);
-	if (const Vessel *on = LandedNear (pl, lng, lat, RUNWAY_CLEAR)) return std::string ("the runway end is taken by ") + on->Name ();
+	if (const Vessel *on = LandedNear (pl, b, lng, lat, RUNWAY_CLEAR)) return std::string ("the runway end is taken by ") + on->Name ();
 	return "";
 }
 

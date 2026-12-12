@@ -1087,6 +1087,13 @@ bool Planet::HasGround () const
 	return !gasgiant || (emgr && emgr->DeckOnly ());
 }
 
+double Planet::ElevationUnder (double lng, double lat, double alt) const
+{
+	if (!emgr) return 0.0;
+	double e = emgr->ElevationUnder (lat, lng, alt);
+	return e <= NO_GROUND ? 0.0 : e;
+}
+
 ElevationManager *Planet::DeckGround ()
 {
 	// (a gas giant's own manager, if it has one - Jupiter's tiles - is made deck-only)
@@ -1374,7 +1381,7 @@ sea::Sea *Planet::GetSea () const
 	return sea_.get();
 }
 
-double Planet::SolidElevation (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal) const
+double Planet::SolidElevation (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, double under) const
 {
 	if (sea::Sea *s = GetSea()) {
 		sea::Point p = s->At (lat, lng);
@@ -1383,7 +1390,7 @@ double Planet::SolidElevation (double lat, double lng, int reqlvl, std::vector<E
 			return p.seabed;
 		}
 	}
-	return emgr ? emgr->Elevation (lat, lng, reqlvl, tilecache, normal) : 0.0;
+	return emgr ? emgr->ElevationUnder (lat, lng, under, reqlvl, tilecache, normal) : 0.0;
 }
 
 cities::CityMap *Planet::Cities () const

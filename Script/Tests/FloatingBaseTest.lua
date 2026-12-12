@@ -56,6 +56,26 @@ T.run(function()
 	local okl, lerr2 = oapi.base_remove_object(V, "Lone Cloud", 0)
 	T.check("last_aerostat", not okl and lerr2 ~= nil and lerr2:find("keeps one aerostat") ~= nil, tostring(lerr2))
 
+	-- a deck made 10 km over F1 (on Aphrodite's deck, 55 km up): F1 stays where
+	-- it is (a deck is ground for what is on or over it), the new pad is free
+	local f1 = vessel.get_interface("F1")
+	local h0 = F.meanalt(f1, V)
+	local pf = oapi.global_to_equ(V, f1:get_globalpos())
+	oapi.base_create(V, "Over Deck", pf.lng, pf.lat, 65000)
+	B.settle()
+	oapi.base_add_pad(V, "Over Deck", "small", 0, 0, 0)
+	B.settle()
+	F.wait_s(1)
+	local h1 = F.meanalt(f1, V)
+	T.check("under_deck_kept", math.abs(h1 - h0) < 1, string.format("F1 %.1f m, was %.1f m", h1, h0))
+	local hu, uerr = oapi.launch_pad(V, "Over Deck", 1, "DeltaGlider", "FU-1")
+	T.check("other_level", hu ~= nil, tostring(uerr))
+	if hu then
+		F.wait_s(1)
+		local hu1 = F.meanalt(vessel.get_interface(hu), V)
+		T.check("over_deck_launch", hu1 > 65000 and hu1 < 65010, string.format("FU-1 %.1f m", hu1))
+	end
+
 	-- Jupiter: no ground base; a floating one, a ship on its deck
 	local okg, gerr = oapi.base_create(J, "Jove Ground", 0.2, 0.1)
 	T.check("jupiter_ground_refused", not okg and gerr ~= nil and gerr:find("floating") ~= nil, tostring(gerr))

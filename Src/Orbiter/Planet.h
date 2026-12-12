@@ -217,6 +217,8 @@ public:
 	{ _cloudalt = cloudalt; return bHasCloudlayer; }
 
 	double Elevation (double lng, double lat) const;
+	/// [basebuilder] M7: the ground under something alt [m] over the mean radius (ElevationManager::ElevationUnder)
+	double ElevationUnder (double lng, double lat, double alt) const;
 	// returns surface elevation at lng/lat w.r.t. planet radius (size)
 
 	GROUNDOBSERVERSPEC const *GetGroundObserver (char *site, char *addr) const;
@@ -264,7 +266,7 @@ public:
 	sea::Sea *GetSea() const;
 	/// The ground under a point for contacts: as ElevationManager::Elevation
 	/// (terrain, decks), but under open water the seabed (normal: up)
-	double SolidElevation (double lat, double lng, int reqlvl = 0, std::vector<ElevationTile> *tilecache = 0, Vector *normal = 0) const;
+	double SolidElevation (double lat, double lng, int reqlvl = 0, std::vector<ElevationTile> *tilecache = 0, Vector *normal = 0, double under = 1e30) const;
 	TileManager2<CloudTile> *CloudMgr2() const { return cmgr2; }
 	void ForEach(int type, std::function<void(const fs::directory_entry&)> callback) {
 		extern Orbiter* g_pOrbiter;

@@ -156,6 +156,19 @@ Check DeckCheck (const basetext::Doc &after, const basekit::Catalogue &c)
 	return k;
 }
 
+double OneBarAltitude (const std::function<double (double alt)> &pressure, double maxAlt)
+{
+	const double P1 = 101325.0;
+	if (!(pressure (0.0) >= P1)) return -1.0;
+	if (pressure (maxAlt) >= P1) return maxAlt;
+	double lo = 0.0, hi = maxAlt;
+	for (int i = 0; i < 60; i++) {
+		double m = 0.5 * (lo + hi);
+		(pressure (m) >= P1 ? lo : hi) = m;
+	}
+	return 0.5 * (lo + hi);
+}
+
 Check ShipCheck (const basetext::Doc &before, const basetext::Doc &after, const basekit::Catalogue &c, const std::vector<Ship> &ships)
 {
 	Check k;

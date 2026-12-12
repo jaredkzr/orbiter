@@ -42,6 +42,7 @@ struct BuilderState {
 	int undo = 0, redo = 0;
 	int verdict = 0;       // the ghost's rule verdict (builder::Verdict)
 	std::string why;       // (its reason)
+	bool floating = false; // [basebuilder] M7: the base being edited floats
 };
 
 class BuilderView: public ImGuiDialog {
@@ -132,6 +133,12 @@ private:
 	int mapW = 0, mapH = 0;
 	bool mapDirty = true;
 	std::string message; // (the last refusal)
+	// [basebuilder] M7: a new floating base's altitude [km] (the body's default when it was chosen)
+	double floatKm = 0.0;
+	std::string floatBody;
+	double DefaultAltitude (const Planet *pl) const; ///< the 1-bar level, else 1 km over the ground [m]
+	double PivotHeight (const Planet *pl, double lng, double lat) const; ///< the ground, or a floating base's deck plane [m]
+	void Opened (const std::string &name); ///< a base just made: the place step on it
 };
 
 #endif // !__BUILDERVIEW_H

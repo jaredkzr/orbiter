@@ -42,7 +42,7 @@ void SurfParam::Set (const StateVectors &s, const StateVectors &s_ref, const Cel
 			ElevationManager *emgr = ((Planet*)ref)->ElevMgr();
 			if (emgr) {
 				int reslvl = (int)(32.0-log(max(alt0,100.0))*LOG2);
-				elev = emgr->Elevation (lat, lng, reslvl, etilecache, &surfnml, &elev_lvl);
+				elev = emgr->ElevationUnder (lat, lng, alt0, reslvl, etilecache, &surfnml, &elev_lvl); // [basebuilder] M7 (not a deck over it)
 				if (elev <= NO_GROUND) elev = 0.0; // [basebuilder] M7 (a gas giant off its decks: over its mean radius, as before)
 				alt -= elev;
 			}
@@ -121,7 +121,7 @@ double SurfParam::ComputeAltitude(const StateVectors &s, const StateVectors &s_r
 		ElevationManager *emgr = ((Planet*)_ref)->ElevMgr();
 		if (emgr) {
 			int reslvl = (int)(32.0-log(max(_alt,100.0))*LOG2);
-			double elev = emgr->Elevation (_lat, _lng, reslvl, etilecache);
+			double elev = emgr->ElevationUnder (_lat, _lng, _alt, reslvl, etilecache);
 			if (elev > NO_GROUND) _alt -= elev; // [basebuilder] M7 (a gas giant off its decks)
 		}
 	}
@@ -130,7 +130,7 @@ double SurfParam::ComputeAltitude(const StateVectors &s, const StateVectors &s_r
 
 // -----------------------------------------------------------------------
 
-void SurfParam::SetLanded (double _lng, double _lat, double _alt, double _dir, const Vector &nml, const CelestialBody *_ref)
+void SurfParam::SetLanded (double _lng, double _lat, double _alt, double _dir, const Vector &nml, const CelestialBody *_ref, double under)
 {
 	static const double eps = 1e-6;
 
@@ -140,7 +140,7 @@ void SurfParam::SetLanded (double _lng, double _lat, double _alt, double _dir, c
 	lng = _lng;
 	lat = _lat;
 	alt = _alt;
-	rad = ref->Size() + alt + (planet ? planet->Elevation (lng, lat) : 0.0);
+	rad = ref->Size() + alt + (planet ? planet->ElevationUnder (lng, lat, under) : 0.0);
 	alt0 = rad - ref->Size(); // [basebuilder] (set down at run time: the mean-radius altitude was the one from before, off by the planet's motion in the frame - 230 m on the Moon)
 	slng = sin(lng), clng = cos(lng), slat = sin(lat), clat = cos(lat);
 	ref->EquatorialToLocal (slng, clng, slat, clat, rad, ploc);
@@ -461,7 +461,7 @@ bool VesselBase::SurfaceImpact ()
 	auto elev = [&](const Vector &p) {
 		double lng, lat, rad;
 		pl->LocalToEquatorial (p, lng, lat, rad);
-		return pl->Elevation (lng, lat);
+		return pl->ElevationUnder (lng, lat, rad - pl->Size ());
 	};
 	double R = pl->Size();
 	// (the step's end far above the ground (an elevation 100 km and more is

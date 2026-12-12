@@ -448,13 +448,18 @@ bool ElevationManager::LoadElevationTile_mod (int lvl, int ilat, int ilng, doubl
 
 double ElevationManager::Elevation (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, int *reslvl) const
 {
+	return ElevationUnder (lat, lng, 1e30, reqlvl, tilecache, normal, reslvl);
+}
+
+double ElevationManager::ElevationUnder (double lat, double lng, double alt, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, int *reslvl) const
+{
 	double e = Terrain (lat, lng, reqlvl, tilecache, normal, reslvl);
 	const Areas *ar = areas.load (std::memory_order_acquire);
 	if (!ar->decks.empty() && !dataOnly) {
 		double R = cbody->Size();
 		double slat = sin (lat), clat = cos (lat);
 		for (const Deck &d : ar->decks) {
-			if (d.elev <= e) continue;
+			if (d.elev <= e || d.elev > alt + DECK_REACH) continue; // (lower than the ground, or over the thing asking)
 			// (great-circle distance to the deck's centre)
 			double c = slat * d.slat + clat * d.clat * cos (lng - d.lng);
 			if (c < d.cosr) continue;

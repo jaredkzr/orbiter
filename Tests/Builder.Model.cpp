@@ -302,3 +302,17 @@ TEST_CASE ("Stock Aphrodite is on its deck", "[FloatingStock]")
 	basetext::SyncDecks (d);
 	CHECK (basetext::Write (d) == before);
 }
+
+TEST_CASE ("A floating base's default altitude: the 1-bar level", "[OneBar]")
+{
+	// (Venus-like: 92 bar at the mean radius, 15.9 km scale height)
+	auto venus = [](double alt) { return 9.2e6 * std::exp (-alt / 15900.0); };
+	CHECK (builder::OneBarAltitude (venus, 200e3) == Approx (15900.0 * std::log (9.2e6 / 101325.0)).margin (10.0));
+	// (a gas giant: its mean radius at 1 bar)
+	auto jupiter = [](double alt) { return 101325.0 * std::exp (-alt / 27000.0); };
+	CHECK (builder::OneBarAltitude (jupiter, 1000e3) == Approx (0.0).margin (10.0));
+	// (thin air, none: no 1-bar level)
+	auto mars = [](double alt) { return 600.0 * std::exp (-alt / 11000.0); };
+	CHECK (builder::OneBarAltitude (mars, 200e3) < 0.0);
+	CHECK (builder::OneBarAltitude ([](double) { return 0.0; }, 200e3) < 0.0);
+}

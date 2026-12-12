@@ -1,0 +1,50 @@
+# Floating bases in the builder (Src/Orbiter/BuilderView.cpp, base builder M7):
+# over Venus (Tests/Input/BuilderFloating.scn: the delta-glider on the ground,
+# 30E 10N) "New floating base" at the default altitude (the 1-bar level, about
+# 50 km) makes a base with one aerostat and its deck; the catalogue lists the
+# aerostats first; a pad near the origin is on the deck (placed), one far out
+# is off it (red, "off the deck"); a ship launched on the pad stands on the deck.
+
+lua V = oapi.get_objhandle ("Venus")
+lua function st () return oapi.builder_state () end
+lua function objs () return oapi.base_objects (V, "Base 1") or {} end
+wait 10
+
+keydown Left Ctrl
+key B
+keyup Left Ctrl
+waitfor @builder.site.float
+lua check ("site", st ().on and st ().step == 0 and st ().body == "Venus", string.format ("step %d on %s", st ().step, st ().body))
+click @builder.site.float
+waitfor @builder.origin
+wait 20
+lua s = st (); o = objs (); check ("made", s.step == 1 and s.base == "Base 1" and s.floating and table.getn (o) == 1, string.format ("step %d, base %s, floating %s, %d objects", s.step, s.base, tostring (s.floating), table.getn (o)))
+lua hb = oapi.get_basebyname (V, "Base 1"); bl, bt = oapi.get_baseequpos (hb); e = oapi.surface_elevation (V, bl, bt); check ("altitude", e > 45000 and e < 60000, string.format ("deck %.0f m", e))
+
+# a small pad 30 m out: on the deck
+waitfor @builder.cat.space_aerostat
+click @builder.cat.pad.small
+move @builder.origin+80,0
+wait 5
+lua check ("ghost_on", st ().verdict == 0, string.format ("verdict %d %s", st ().verdict, st ().why))
+click @builder.origin+80,0
+wait 10
+lua check ("placed", table.getn (objs ()) == 2, table.getn (objs ()) .. " objects")
+
+# far out: off the deck, red, not placed
+move @builder.origin+420,0
+wait 5
+lua check ("ghost_off", st ().verdict == 2 and st ().why == "off the deck", string.format ("verdict %d %s", st ().verdict, st ().why))
+click @builder.origin+420,0
+wait 10
+lua check ("refused", table.getn (objs ()) == 2, table.getn (objs ()) .. " objects")
+key Escape
+wait 3
+click @builder.done
+wait 10
+
+# a ship launched on the pad stands on the deck
+lua h = oapi.launch_pad (V, "Base 1", 1, "DeltaGlider", "FB-1"); check ("launched", h ~= nil, "FB-1")
+wait 500
+lua v = vessel.get_interface ("FB-1"); a = v:get_altitude (ALTMODE.GROUND); check ("on_deck", a > 0 and a < 5 and v:get_altitude () > 45000, string.format ("%.2f m over the deck, %.0f m over the mean radius", a, v:get_altitude ()))
+exit

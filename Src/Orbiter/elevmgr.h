@@ -62,6 +62,11 @@ public:
 	bool DeckOnly () const { return deckOnly; }
 	~ElevationManager();
 	double Elevation (double lat, double lng, int reqlvl=0, std::vector<ElevationTile> *tilecache = 0, Vector *normal=0, int *lvl=0) const;
+	/// [basebuilder] M7: the ground under something alt [m] over the mean
+	/// radius: the terrain and the decks no more than DECK_REACH over it (a
+	/// deck is ground for what is on or over it, not for what is under it)
+	double ElevationUnder (double lat, double lng, double alt, int reqlvl=0, std::vector<ElevationTile> *tilecache = 0, Vector *normal=0, int *lvl=0) const;
+	static constexpr double DECK_REACH = 50.0;
 	/**
 	* \brief Synthesize an elevation tile by interpolating from the parent
 	* \param ilat latitude index of target tile

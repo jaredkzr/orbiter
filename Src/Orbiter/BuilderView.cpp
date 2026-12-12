@@ -45,7 +45,8 @@ Matrix Horizon (double lng, double lat)
 double Elevation (const Planet *pl, double lng, double lat)
 {
 	const ElevationManager *em = pl ? pl->ElevMgr () : nullptr;
-	return em ? em->Elevation (lat, lng) : 0.0;
+	double e = em ? em->Elevation (lat, lng) : 0.0;
+	return e <= NO_GROUND ? 0.0 : e; // (a gas giant off its decks: its mean radius)
 }
 double Wrap (double lng) { while (lng > Pi) lng -= Pi2; while (lng <= -Pi) lng += Pi2; return lng; }
 } // namespace
@@ -116,7 +117,7 @@ void BuilderView::SetOn (bool o)
 		// the focus's body (or the body it is nearest), the pivot under the focus
 		const SurfParam *sp = g_focusobj->GetSurfParam ();
 		const CelestialBody *ref = sp ? sp->ref : g_focusobj->ElRef ();
-		if (!ref || ref->Type () != OBJTP_PLANET || !((const Planet*)ref)->HasSurface ()) return;
+		if (!ref || ref->Type () != OBJTP_PLANET) return; // (gas giants too: floating bases)
 		body = ref->Name ();
 		if (sp) pivLng = sp->lng, pivLat = sp->lat;
 		else { double rad; ref->GlobalToEquatorial (g_focusobj->GPos (), pivLng, pivLat, rad); }
@@ -207,6 +208,9 @@ BuilderState BuilderView::State () const
 	s.redo = stack.Redos ();
 	s.verdict = (int)check.v;
 	s.why = check.why;
+	if (step == 1)
+		if (const Planet *pl = g_psys->GetPlanet (body.c_str ()))
+			if (const Base *b = pl->GetBase (base.c_str ())) s.floating = b->Floating ();
 	return s;
 }
 
@@ -215,14 +219,14 @@ void BuilderView::PlaceCamera ()
 	Planet *pl = Body ();
 	if (!pl) return;
 	double R = pl->Size ();
-	double rp = R + Elevation (pl, pivLng, pivLat);
+	double rp = R + PivotHeight (pl, pivLng, pivLat);
 	Vector P (PlanetPos (pivLng, pivLat, rp));
 	// the eye: distance from the pivot, at the azimuth (clockwise from north) and elevation (horizon frame: x south, y up, z east)
 	Vector off (-cos (elev) * cos (az), sin (elev), cos (elev) * sin (az));
 	Vector E (P + mul (Horizon (pivLng, pivLat), off * dist));
 	double r = E.length ();
 	double lng = atan2 (E.z, E.x), lat = asin (std::clamp (E.y / r, -1.0, 1.0));
-	double floor = R + Elevation (pl, lng, lat) + 5.0; // (never in a hill between)
+	double floor = R + PivotHeight (pl, lng, lat) + 5.0; // (never in a hill between; over a floating base, its decks)
 	if (r < floor) E *= floor / r, r = floor;
 	Vector d (tmul (Horizon (lng, lat), (P - E).unit ()));
 	double tht = asin (std::clamp (d.y, -1.0, 1.0)), phi = atan2 (-d.x, d.z);
@@ -345,8 +349,7 @@ void BuilderView::DrawSite ()
 	Planet *pl = Body ();
 	if (ImGui::BeginCombo ("Body", body.c_str ())) {
 		for (size_t i = 0; i < g_psys->nPlanet (); i++) {
-			Planet *p = g_psys->GetPlanet ((int)i);
-			if (!p->HasSurface ()) continue;
+			Planet *p = g_psys->GetPlanet ((int)i); // (gas giants too: floating bases)
 			if (ImGui::Selectable (p->Name (), p == pl)) ChooseBody (p);
 		}
 		ImGui::EndCombo ();
@@ -354,20 +357,30 @@ void BuilderView::DrawSite ()
 	pl = Body ();
 	if (!pl) return;
 
-	if (ImGui::Button (ICON_LC_PLUS " New base here")) {
-		int n = 1;
-		while (pl->GetBase (("Base " + std::to_string (n)).c_str ())) n++;
-		std::string name = "Base " + std::to_string (n);
-		baseedit::Result r = g_pOrbiter->BaseEditor ().CreateBase (pl, name, pivLng, pivLat);
-		if (r.ok) {
-			base = name, step = 1, message.clear (); dist = DIST0;
-			Disarm ();
-			selected = -1, dragPart = 0, wantReset = false;
-			stack.Clear ();
-			sent.clear ();
-		} else message = r.err;
+	int n = 1;
+	while (pl->GetBase (("Base " + std::to_string (n)).c_str ())) n++;
+	std::string name = "Base " + std::to_string (n);
+	if (pl->HasSurface ()) { // (a gas giant: floating bases only)
+		if (ImGui::Button (ICON_LC_PLUS " New base here")) {
+			baseedit::Result r = g_pOrbiter->BaseEditor ().CreateBase (pl, name, pivLng, pivLat);
+			if (r.ok) Opened (name);
+			else message = r.err;
+		}
+		uianchor::SetItem ("builder.site.new");
 	}
-	uianchor::SetItem ("builder.site.new");
+	// [basebuilder] M7: a floating base at an altitude (the body's 1-bar level at first)
+	if (floatBody != pl->Name ()) floatBody = pl->Name (), floatKm = std::round (DefaultAltitude (pl) * 1e-2) * 0.1;
+	if (ImGui::Button (ICON_LC_CLOUD " New floating base")) {
+		baseedit::Result r = g_pOrbiter->BaseEditor ().CreateBase (pl, name, pivLng, pivLat, floatKm * 1e3);
+		if (r.ok) Opened (name);
+		else message = r.err;
+	}
+	uianchor::SetItem ("builder.site.float");
+	ImGui::SameLine ();
+	ImGui::SetNextItemWidth (ui::Px (150));
+	if (ImGui::InputDouble ("##floatalt", &floatKm, 1.0, 10.0, "%.1f km")) floatKm = std::max (0.0, floatKm);
+	uianchor::SetItem ("builder.site.alt");
+	if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("The decks' altitude over the mean radius");
 	if (!message.empty ()) ImGui::TextColored (ImVec4 (1, 0.45f, 0.35f, 1), "%s", message.c_str ());
 
 	// its bases, nearest the camera's point first
@@ -403,6 +416,34 @@ void BuilderView::DrawSite ()
 	DrawMap (avail.x, std::max (ui::Px (160), std::min (avail.y, avail.x * 0.6f)));
 }
 
+void BuilderView::Opened (const std::string &name)
+{
+	base = name, step = 1, message.clear (); dist = DIST0;
+	Disarm ();
+	selected = -1, dragPart = 0, wantReset = false;
+	stack.Clear ();
+	sent.clear ();
+}
+
+double BuilderView::DefaultAltitude (const Planet *pl) const
+{
+	auto pressure = [&](double alt) {
+		ATMPARAM prm;
+		return pl->GetAtmParam (alt, pivLng, pivLat, &prm) ? prm.p : 0.0;
+	};
+	double a = builder::OneBarAltitude (pressure, 300e3);
+	double ground = pl->HasSurface () ? Elevation (pl, pivLng, pivLat) + 1000.0 : 0.0;
+	return std::max (a, ground); // (no 1-bar level, or one under the hills: 1 km over the ground)
+}
+
+double BuilderView::PivotHeight (const Planet *pl, double lng, double lat) const
+{
+	if (step == 1)
+		if (const Base *b = pl->GetBase (base.c_str ()))
+			if (b->Floating ()) return b->Elevation ();
+	return Elevation (pl, lng, lat);
+}
+
 // ---- the place step -------------------------------------------------------
 
 
@@ -415,6 +456,7 @@ bool BuilderView::MakeCtx (Ctx &c) const
 	if (!g_pOrbiter->BaseEditor ().Objects (c.pl, base, objs)) return false;
 	c.d = basetext::Doc ();
 	c.d.objects = objs;
+	if (c.b->Floating ()) basetext::SetHeader (c.d, "Altitude", std::to_string (c.b->Elevation ())); // (the rules: a floating base's)
 	c.v.cpos = g_camera->GPos ();
 	c.v.crot = g_camera->GRot ();
 	c.v.vpos = c.b->GPos ();
@@ -432,6 +474,7 @@ bool BuilderView::MakeCtx (Ctx &c) const
 		if (!sp || sp->ref != c.pl || v->Destroyed () || v->GetStatus () != FLIGHTSTATUS_LANDED) continue;
 		Vector p (tmul (c.b->GRot (), v->GPos () - c.b->GPos ()));
 		if (std::hypot (p.x, p.z) > range) continue;
+		if (c.b->Floating () && std::fabs (p.y) > v->Size () + 50.0) continue; // (not on its decks: the ground below, another deck)
 		Vector f (tmul (c.b->GRot (), mul (v->GRot (), Vector (0, 0, 1))));
 		c.ships.push_back ({ { p.x, p.z, v->Size (), v->Size (), atan2 (f.z, f.x) * DEG }, v->Name () });
 	}
@@ -443,7 +486,7 @@ double BuilderView::GroundY (const Ctx &c, double x, double z) const
 	Vector g (c.b->GPos () + mul (c.b->GRot (), Vector (x, 0, z)));
 	double lng, lat, rad;
 	c.pl->GlobalToEquatorial (g, lng, lat, rad);
-	return c.pl->Size () + Elevation (c.pl, lng, lat) - rad;
+	return c.pl->Size () + (c.b->Floating () ? c.b->Elevation () : Elevation (c.pl, lng, lat)) - rad; // (a floating base: its deck plane)
 }
 
 bool BuilderView::Pick (const Ctx &c, const ImVec2 &m, double &x, double &z) const
@@ -453,7 +496,7 @@ bool BuilderView::Pick (const Ctx &c, const ImVec2 &m, double &x, double &z) con
 		Vector g (c.b->GPos () + mul (c.b->GRot (), p));
 		double lng, lat, rad;
 		c.pl->GlobalToEquatorial (g, lng, lat, rad);
-		return rad - c.pl->Size () - Elevation (c.pl, lng, lat);
+		return rad - c.pl->Size () - (c.b->Floating () ? c.b->Elevation () : Elevation (c.pl, lng, lat));
 	};
 	Vector hit;
 	if (!builder::PickGround (eye, dir, height, 6.0 * DIST_MAX, hit)) return false;
@@ -551,9 +594,12 @@ void BuilderView::DrawCatalogue (const Ctx &c)
 		const basekit::Catalogue &kit = g_pOrbiter->Kit ();
 		struct Cat { const char *cat, *title; };
 		static const Cat OFF[] = { { "offworld", "Off-world" }, { "earth", "Earth" }, { "launch", "Launch" } },
-			EARTH[] = { { "earth", "Earth" }, { "launch", "Launch" }, { "offworld", "Off-world" } };
-		const Cat *cats = !strcmp (c.pl->Name (), "Earth") ? EARTH : OFF; // (the body's own pieces first)
-		for (int ci = 0; ci < 3; ci++) {
+			EARTH[] = { { "earth", "Earth" }, { "launch", "Launch" }, { "offworld", "Off-world" } },
+			FLOAT[] = { { "floating", "Floating" }, { "offworld", "Off-world" }, { "earth", "Earth" }, { "launch", "Launch" } };
+		// (the body's own pieces first; a floating base: its aerostats, and only there)
+		const bool fl = c.b->Floating ();
+		const Cat *cats = fl ? FLOAT : !strcmp (c.pl->Name (), "Earth") ? EARTH : OFF;
+		for (int ci = 0; ci < (fl ? 4 : 3); ci++) {
 			const Cat &ct = cats[ci];
 			if (!ImGui::CollapsingHeader (ct.title, ImGuiTreeNodeFlags_DefaultOpen)) continue;
 			std::vector<std::string> groups;

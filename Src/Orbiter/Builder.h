@@ -66,6 +66,11 @@ std::vector<basetext::Deck> AerostatDecks (const basetext::Doc &d);
 /// off a deck" when another piece is off every deck; OK for a ground base
 Check DeckCheck (const basetext::Doc &after, const basekit::Catalogue &c);
 
+/// a floating base's default altitude: where pressure (alt [m] -> [Pa])
+/// falls to 1 bar (101325 Pa), at most maxAlt; negative where the air is
+/// thinner than that even at the mean radius (none of that level)
+double OneBarAltitude (const std::function<double (double alt)> &pressure, double maxAlt);
+
 /// a whole-list change (a delete, an undo or redo) next to a ship: every
 /// object added, changed or removed between before and after, its footprint
 /// within SHIP_MARGIN of a ship (BAD "a ship is there: <name>")

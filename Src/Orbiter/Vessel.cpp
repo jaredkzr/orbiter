@@ -3746,7 +3746,17 @@ void Vessel::InitLanded (Planet *planet, double lng, double lat, double dir, con
 	}
 
 	proxybody = proxyplanet = planet;
-	sp.SetLanded (lng, lat, cgelev, dir, nml, planet);
+	// [basebuilder] M7: set down on the level it is at (a deck made over a
+	// landed ship is not its ground); no place yet (being made): the top one
+	// (its height from its surface parameters when it has them: the states'
+	// frames - planet->GPos () - can be a step apart, 90 m on Venus)
+	double under = 1e30;
+	if (sp.ref == planet) under = sp.alt0;
+	else if (s0) {
+		double r = s0->pos.dist (planet->s0->pos);
+		if (r > 0.5 * planet->Size () && r < 1.5 * planet->Size ()) under = r - planet->Size ();
+	}
+	sp.SetLanded (lng, lat, cgelev, dir, nml, planet, under);
 
 	if (hrot) {
 		land_rot.Set (*hrot);
@@ -3812,7 +3822,7 @@ void Vessel::InitLanded (Planet *planet, double lng, double lat, double dir, con
 	g_psys->ScanGFieldSources(&s0->pos, this, &gfielddata);
 
 	fstatus = FLIGHTSTATUS_LANDED;
-	sp.SetLanded (lng, lat, cgelev, dir, nml, planet);
+	sp.SetLanded (lng, lat, cgelev, dir, nml, planet, under);
 	bGroundProximity = true;
 	bSurfaceContact = true;
 	bForceActive = false;
@@ -3885,7 +3895,8 @@ void Vessel::InitOrbiting (const Vector &relr, const Vector &relv, const Vector 
 		cbody->LocalToEquatorial (tmul(cbody->GRot(), cpos), lng, lat, rad);
 		alt0 = rad-cbody->Size();
 		int reslvl = (int)(32.0-log(max(alt0,100.0))*LOG2);
-		elev = emgr->Elevation (lat, lng, reslvl, &etile);
+		elev = emgr->ElevationUnder (lat, lng, alt0, reslvl, &etile);
+		if (elev <= NO_GROUND) elev = 0.0;
 	} else {
 		rad = cpos.length();
 	}
@@ -4848,7 +4859,7 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 		double lng, lat, rad, elev = 0.0;
 		proxybody->LocalToEquatorial (pl, lng, lat, rad);
 		Vector nh (0,1,0);                         // terrain normal (local horizon frame)
-		if (emgr) elev = ((const Planet*)proxybody)->SolidElevation (lat, lng, reslvl, &etile, &nh); // (under water: the seabed)
+		if (emgr) elev = ((const Planet*)proxybody)->SolidElevation (lat, lng, reslvl, &etile, &nh, rad - proxybody->Size()); // (under water: the seabed; not a deck over the point)
 		double slng = sin(lng), clng = cos(lng), slat = sin(lat), clat = cos(lat);
 		Matrix L2H (-slng,0,clng, clat*clng,slat,clat*slng, -slat*clng,clat,-slat*slng);
 		Vector nl (tmul (L2H, nh));                // terrain normal (planet frame)
@@ -4903,7 +4914,7 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 				double lng, lat, rad, elev = 0.0;
 				proxybody->LocalToEquatorial (pl, lng, lat, rad);
 				Vector nh (0,1,0);
-				if (emgr) elev = ((const Planet*)proxybody)->SolidElevation (lat, lng, reslvl, &etile, &nh); // (under water: the seabed)
+				if (emgr) elev = ((const Planet*)proxybody)->SolidElevation (lat, lng, reslvl, &etile, &nh, rad - proxybody->Size()); // (under water: the seabed; not a deck over the point)
 				double slng = sin(lng), clng = cos(lng), slat = sin(lat), clat = cos(lat);
 				Matrix L2H (-slng,0,clng, clat*clng,slat,clat*slng, -slat*clng,clat,-slat*slng);
 				Vector nl (tmul (L2H, nh));

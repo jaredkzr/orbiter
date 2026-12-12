@@ -5856,7 +5856,7 @@ OAPIFUNC bool oapiBaseReset (OBJHANDLE hPlanet, const char *name, char *err, int
 /// [basebuilder] M5: the builder mode's state; false: off (or no graphics).
 /// step 0 site, 1 place; selected: an object's index (-1 none); verdict:
 /// the ghost's rule verdict (0 ok, 1 warning, 2 refused) and its reason (why)
-OAPIFUNC bool oapiBuilderState (int *step, char *body, int bodylen, char *base, int baselen, int *selected, int *undo, int *redo, int *verdict, char *why, int whylen);
+OAPIFUNC bool oapiBuilderState (int *step, char *body, int bodylen, char *base, int baselen, int *selected, int *undo, int *redo, int *verdict, char *why, int whylen, bool *floating = nullptr);
 /// [basebuilder] M6: a ship of class cls put on pad (0-based) of a base, in focus (name null or
 /// empty: "<class>-N"); null and err: refused ("pad N is taken by X", "X is too big for pad N", ...)
 OAPIFUNC OBJHANDLE oapiLaunchOnPad (OBJHANDLE hPlanet, const char *base, int pad, const char *cls, const char *name, char *err, int errlen);

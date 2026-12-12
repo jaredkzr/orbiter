@@ -446,7 +446,7 @@ void Debris::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 			double lng, lat, rad, elev = 0.0;
 			proxybody->LocalToEquatorial (pl, lng, lat, rad);
 			Vector nh (0,1,0);
-			if (emgr) elev = ((const Planet*)proxybody)->SolidElevation (lat, lng, reslvl, &etile, &nh); // (under water: the seabed)
+			if (emgr) elev = ((const Planet*)proxybody)->SolidElevation (lat, lng, reslvl, &etile, &nh, rad - proxybody->Size()); // (under water: the seabed; not a deck over the point)
 			double slng = sin(lng), clng = cos(lng), slat = sin(lat), clat = cos(lat);
 			Matrix L2H (-slng,0,clng, clat*clng,slat,clat*slng, -slat*clng,clat,-slat*slng);
 			Vector nl (tmul (L2H, nh));
