@@ -542,6 +542,10 @@ double ElevationManager::Terrain (double lat, double lng, int reqlvl, std::vecto
 {
 	double e = 0.0, dh = 0.0;
 	if (reslvl) *reslvl = 0;
+	if (deckOnly) { // [basebuilder] M7 (a gas giant: ground only on its decks)
+		if (normal) *normal = Vector (0, 1, 0);
+		return NO_GROUND;
+	}
 	reqlvl = (reqlvl ? min (max(0,reqlvl-7), maxlvl) : maxlvl);
 	// (any longitude, wrapped; latitudes beyond the poles held there: the
 	// tile and its samples must contain the point; callers sampling about a

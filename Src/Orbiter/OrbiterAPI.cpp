@@ -2017,7 +2017,8 @@ DLLEXPORT double oapiSurfaceElevation (OBJHANDLE hPlanet, double lng, double lat
 	if (body->Type() != OBJTP_PLANET) return 0.0;
 	Planet *planet = (Planet*)body;
 	ElevationManager *emgr = planet->ElevMgr();
-	return (emgr ? emgr->Elevation (lat, lng) : 0.0);
+	double e = emgr ? emgr->Elevation (lat, lng) : 0.0;
+	return e <= NO_GROUND ? 0.0 : e; // [basebuilder] M7 (a gas giant off its decks: its mean radius)
 }
 
 static const TerrainDetail *PlanetDetail (OBJHANDLE hPlanet)
@@ -2472,6 +2473,7 @@ DLLEXPORT double oapiSurfaceElevationEx(OBJHANDLE hPlanet, double lng, double la
 	if (nml)
 		normal = MakeVector(*nml);
 	double elev = (emgr ? emgr->Elevation(lat, lng, tgtlvl, tilecache, nml ? &normal : 0, lvl) : 0.0);
+	if (elev <= NO_GROUND) elev = 0.0; // [basebuilder] M7 (a gas giant off its decks: its mean radius)
 	if (nml)
 		*nml = MakeVECTOR3(normal);
 	return elev;
@@ -2562,6 +2564,15 @@ namespace { // [basebuilder] live base edits
 DLLEXPORT bool oapiBaseCreate (OBJHANDLE hPlanet, const char *name, double lng, double lat, char *err, int errlen)
 {
 	return EditResult (g_pOrbiter->BaseEditor ().CreateBase (EditPlanet (hPlanet), name ? name : "", lng, lat), err, errlen);
+}
+
+DLLEXPORT bool oapiBaseCreateFloating (OBJHANDLE hPlanet, const char *name, double lng, double lat, double altitude, char *err, int errlen)
+{
+	if (altitude < 0.0) {
+		if (err && errlen > 0) snprintf (err, errlen, "a floating base's altitude is not below the mean radius");
+		return false;
+	}
+	return EditResult (g_pOrbiter->BaseEditor ().CreateBase (EditPlanet (hPlanet), name ? name : "", lng, lat, altitude), err, errlen);
 }
 
 DLLEXPORT bool oapiBaseDelete (OBJHANDLE hPlanet, const char *name, char *err, int errlen)

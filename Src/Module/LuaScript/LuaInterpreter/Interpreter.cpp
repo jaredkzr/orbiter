@@ -3424,6 +3424,7 @@ east) [m].
 @tparam string name
 @tparam number lng
 @tparam number lat
+@tparam[opt] number alt a floating base this high over the mean radius [m] (one aerostat, its deck)
 @treturn bool queued
 @treturn string why not
 */
@@ -3443,7 +3444,9 @@ int Interpreter::oapi_base_create (lua_State *L)
 {
 	OBJHANDLE hP = lua_toObject (L, 1);
 	char err[256] = "";
-	bool ok = ::oapiBaseCreate (hP, luaL_checkstring (L, 2), luaL_checknumber (L, 3), luaL_checknumber (L, 4), err, sizeof (err));
+	bool ok = lua_isnoneornil (L, 5) // [basebuilder] M7: an altitude [m]: a floating base
+		? ::oapiBaseCreate (hP, luaL_checkstring (L, 2), luaL_checknumber (L, 3), luaL_checknumber (L, 4), err, sizeof (err))
+		: ::oapiBaseCreateFloating (hP, luaL_checkstring (L, 2), luaL_checknumber (L, 3), luaL_checknumber (L, 4), luaL_checknumber (L, 5), err, sizeof (err));
 	return BaseEditReturn (L, ok, err);
 }
 /*** @function base_delete @tparam handle hplanet @tparam string name @treturn bool @treturn string */

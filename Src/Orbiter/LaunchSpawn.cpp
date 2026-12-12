@@ -36,7 +36,7 @@ std::string Fmt (const char *f, ...)
 bool Surface (Planet *pl, std::string &err)
 {
 	if (!pl) { err = "no body"; return false; }
-	if (!pl->HasSurface ()) { err = std::string (pl->Name ()) + " has no surface"; return false; }
+	if (!pl->HasGround ()) { err = std::string (pl->Name ()) + " has no surface"; return false; } // (a gas giant: its floating bases' decks)
 	return true;
 }
 

@@ -167,6 +167,12 @@ public:
 	/// a gas giant (GasGiant.h): deep atmosphere, winds, no solid surface
 	inline const GasGiant *GetGasGiant () const { return gasgiant.get(); }
 	inline bool HasSurface () const { return !gasgiant; }
+	/// [basebuilder] M7: ground for vessels somewhere: a surface, or a gas
+	/// giant's floating bases' decks (its deck-only ElevationManager)
+	bool HasGround () const;
+	/// [basebuilder] M7: the manager a floating base's decks go to (made
+	/// deck-only for a gas giant on its first floating base)
+	ElevationManager *DeckGround ();
 	inline const ATMCONST *AtmParams () const { return (AtmInterface ? &atm : 0); }
 	// atmospheric parameters
 

@@ -43,6 +43,7 @@ void SurfParam::Set (const StateVectors &s, const StateVectors &s_ref, const Cel
 			if (emgr) {
 				int reslvl = (int)(32.0-log(max(alt0,100.0))*LOG2);
 				elev = emgr->Elevation (lat, lng, reslvl, etilecache, &surfnml, &elev_lvl);
+				if (elev <= NO_GROUND) elev = 0.0; // [basebuilder] M7 (a gas giant off its decks: over its mean radius, as before)
 				alt -= elev;
 			}
 		}
@@ -121,7 +122,7 @@ double SurfParam::ComputeAltitude(const StateVectors &s, const StateVectors &s_r
 		if (emgr) {
 			int reslvl = (int)(32.0-log(max(_alt,100.0))*LOG2);
 			double elev = emgr->Elevation (_lat, _lng, reslvl, etilecache);
-			_alt -= elev;
+			if (elev > NO_GROUND) _alt -= elev; // [basebuilder] M7 (a gas giant off its decks)
 		}
 	}
 	return _alt;
@@ -449,7 +450,7 @@ bool VesselBase::SurfaceImpact ()
 {
 	if (!proxybody || IsComponent() || proxybody->Type() != OBJTP_PLANET) return false;
 	const Planet *pl = (const Planet*)proxybody;
-	if (!pl->HasSurface()) return false;
+	if (!pl->HasGround()) return false; // [basebuilder] M7 (a gas giant's decks)
 	const StateVectors &P0 = *pl->s0, &P1 = *pl->s1;
 	if (td.SimDT <= 0.0) return false;
 	// the step's path over the ground (planet frame: the ground turns with it)

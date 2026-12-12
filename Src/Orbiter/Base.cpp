@@ -390,7 +390,7 @@ void Base::Setup ()
 		cbody->EquatorialToLocal (lng, lat, rad, rpos);
 	}
 
-	if (ElevationManager *emgr = ((Planet*)cbody)->ElevMgr()) {
+	if (ElevationManager *emgr = floating ? ((Planet*)cbody)->DeckGround () : ((Planet*)cbody)->ElevMgr()) {
 		for (const Deck &d : decks) {
 			double dlng, dlat;
 			Rel_EquPos (Vector (d.x, 0, d.z), dlng, dlat);

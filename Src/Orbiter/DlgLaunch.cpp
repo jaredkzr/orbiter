@@ -151,7 +151,7 @@ void DlgLaunch::DrawBase ()
 		}
 		for (size_t i = 0; !pl && i < g_psys->nPlanet (); i++) {
 			Planet *p = g_psys->GetPlanet ((int)i);
-			if (p->HasSurface () && p->nBase ()) pl = p;
+			if (p->HasGround () && p->nBase ()) pl = p;
 		}
 		body = pl ? pl->Name () : "";
 		base.clear (), site = -1;
@@ -160,7 +160,7 @@ void DlgLaunch::DrawBase ()
 	if (ImGui::BeginCombo ("##lbody", pl ? pl->Name () : "(no bases)")) {
 		for (size_t i = 0; i < g_psys->nPlanet (); i++) {
 			Planet *p = g_psys->GetPlanet ((int)i);
-			if (!p->HasSurface () || !p->nBase ()) continue;
+			if (!p->HasGround () || !p->nBase ()) continue;
 			if (ImGui::Selectable (p->Name (), p == pl) && p != pl) body = p->Name (), base.clear (), site = -1, err.clear ();
 		}
 		ImGui::EndCombo ();

@@ -46,7 +46,9 @@ struct Result {
 
 class Editor {
 public:
-	Result CreateBase (Planet *pl, const std::string &name, double lng, double lat);
+	/// altitude >= 0: a floating base that high over the mean radius [m]
+	/// (one aerostat, its deck); a body without a surface takes only those
+	Result CreateBase (Planet *pl, const std::string &name, double lng, double lat, double altitude = -1.0);
 	Result DeleteBase (Planet *pl, const std::string &name);
 	Result RenameBase (Planet *pl, const std::string &name, const std::string &newName);
 	/// add an object (index: its place)

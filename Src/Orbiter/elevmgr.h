@@ -50,9 +50,16 @@ struct ElevationTile {
 	const class ElevationManager* mgr;
 };
 
+/// [basebuilder] M7: no ground at all (a gas giant's deck-only manager, off its decks) [m]
+const double NO_GROUND = -1e9;
+
 class ElevationManager {
 public:
 	ElevationManager (const CelestialBody *_cbody);
+	/// [basebuilder] M7: only decks for ground (a gas giant with floating
+	/// bases): the terrain is NO_GROUND everywhere
+	void SetDeckOnly () { deckOnly = true; }
+	bool DeckOnly () const { return deckOnly; }
 	~ElevationManager();
 	double Elevation (double lat, double lng, int reqlvl=0, std::vector<ElevationTile> *tilecache = 0, Vector *normal=0, int *lvl=0) const;
 	/**
@@ -146,6 +153,7 @@ private:
 	mutable std::unique_ptr<class TerrainDetail> detail;
 	mutable bool detailInit = false;
 	bool dataOnly = false; // (SetNoDetail)
+	bool deckOnly = false; // (SetDeckOnly)
 	struct Deck { double lng, slat, clat, cosr, elev; const void *owner; };
 	struct Areas {
 		std::vector<Deck> decks; // (AddDeck)

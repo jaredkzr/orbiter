@@ -5832,6 +5832,9 @@ OAPIFUNC const char *oapiWorldSkippedName (int i);
  * \return true (an index >= 0) if the edit is queued
  */
 OAPIFUNC bool oapiBaseCreate (OBJHANDLE hPlanet, const char *name, double lng, double lat, char *err, int errlen);
+/// [basebuilder] M7: a floating base altitude [m] over the mean radius: one
+/// aerostat at its origin and that aerostat's deck (a gas giant takes only these)
+OAPIFUNC bool oapiBaseCreateFloating (OBJHANDLE hPlanet, const char *name, double lng, double lat, double altitude, char *err, int errlen);
 OAPIFUNC bool oapiBaseDelete (OBJHANDLE hPlanet, const char *name, char *err, int errlen);
 OAPIFUNC bool oapiBaseRename (OBJHANDLE hPlanet, const char *name, const char *newName, char *err, int errlen);
 /// \return the object's place in the base's list, or -1

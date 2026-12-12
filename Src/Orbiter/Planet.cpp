@@ -1077,7 +1077,25 @@ do_test=false;
 
 double Planet::Elevation (double lng, double lat) const
 {
-	return (emgr ? emgr->Elevation(lat,lng) : 0.0);
+	if (!emgr) return 0.0;
+	double e = emgr->Elevation (lat, lng);
+	return e <= NO_GROUND ? 0.0 : e; // (a gas giant off its decks: its mean radius, as without decks)
+}
+
+bool Planet::HasGround () const
+{
+	return !gasgiant || (emgr && emgr->DeckOnly ());
+}
+
+ElevationManager *Planet::DeckGround ()
+{
+	// (a gas giant's own manager, if it has one - Jupiter's tiles - is made deck-only)
+	if (gasgiant && !(emgr && emgr->DeckOnly ())) {
+		if (!emgr) emgr = new ElevationManager (this);
+		emgr->SetDeckOnly ();
+		LOGOUT ("%s: deck-only ground for its floating bases", Name ());
+	}
+	return emgr;
 }
 
 bool Planet::Paved (double lng, double lat) const

@@ -597,6 +597,14 @@ if (ORBITER_TEST_EXE)
 	)
 	set_tests_properties(Scenario.WorldBasesLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED WorldBasesRoundtrip)
 	# [basebuilder] live base edits carried by saves: the save test writes the scenario the load test runs
+	# [basebuilder] M7: a floating base carried by saves: FloatingSaveTest writes FloatingRoundtrip.scn, FloatingLoadTest loads it
+	set_tests_properties(Scenario.FloatingSaveTest PROPERTIES FIXTURES_SETUP FloatingRoundtrip)
+	add_test(
+		NAME "Scenario.FloatingLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/FloatingRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.FloatingLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED FloatingRoundtrip)
 	# [basebuilder] M6: a launched ship carried by saves: LaunchSaveTest writes LaunchRoundtrip.scn, LaunchLoadTest loads it
 	set_tests_properties(Scenario.LaunchSaveTest PROPERTIES FIXTURES_SETUP LaunchRoundtrip)
 	add_test(

@@ -5,6 +5,7 @@
 #include "BaseEdit.h"
 #include <fstream>
 #include "BaseKit.h"
+#include "Builder.h"
 #include "Base.h"
 #include "Planet.h"
 #include "Psys.h"
@@ -167,6 +168,10 @@ Result Editor::Commit (State &s, const basetext::Doc &d0)
 	basetext::Doc d (d0);
 	std::string err;
 	if (!PadsKept (s, d, err)) return Fail (err);
+	// [basebuilder] M7: a floating base keeps an aerostat, its pieces on the decks, which follow the aerostats
+	builder::Check dk = builder::DeckCheck (d, g_pOrbiter->Kit ());
+	if (dk.v == builder::BAD) return Fail (dk.why);
+	basetext::SyncDecks (d);
 	char size[32];
 	snprintf (size, sizeof (size), "%.0f", std::max (200.0, std::ceil (basetext::Footprint (d))));
 	basetext::SetHeader (d, "Size", size);
@@ -187,9 +192,10 @@ Result Editor::Commit (State &s, const basetext::Doc &d0)
 	return r;
 }
 
-Result Editor::CreateBase (Planet *pl, const std::string &name, double lng, double lat)
+Result Editor::CreateBase (Planet *pl, const std::string &name, double lng, double lat, double altitude)
 {
 	if (!pl) return Fail ("no planet");
+	if (altitude < 0.0 && !pl->HasSurface ()) return Fail (std::string (pl->Name ()) + " has no surface: only a floating base");
 	std::string n (name);
 	n.erase (0, n.find_first_not_of (" \t"));
 	n.erase (n.find_last_not_of (" \t") + 1);
@@ -202,7 +208,7 @@ Result Editor::CreateBase (Planet *pl, const std::string &name, double lng, doub
 	State s;
 	s.pl = pl;
 	s.name = n;
-	s.text = basetext::NewBase (n, lng * DEG, lat * DEG);
+	s.text = altitude >= 0.0 ? basetext::NewFloatingBase (n, lng * DEG, lat * DEG, altitude) : basetext::NewBase (n, lng * DEG, lat * DEG);
 	if (it != states.end ()) { // (deleted, then made again: one swap)
 		s.liveName = it->second.liveName;
 		s.stock = it->second.stock;

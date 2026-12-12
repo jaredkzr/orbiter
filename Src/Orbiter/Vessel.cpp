@@ -3889,7 +3889,7 @@ void Vessel::InitOrbiting (const Vector &relr, const Vector &relv, const Vector 
 	} else {
 		rad = cpos.length();
 	}
-	bool surface = cbody->Type() == OBJTP_PLANET ? ((Planet*)cbody)->HasSurface() : cbody->Type() != OBJTP_BLACKHOLE; // (gas giants, black holes: none)
+	bool surface = cbody->Type() == OBJTP_PLANET ? ((Planet*)cbody)->HasGround() : cbody->Type() != OBJTP_BLACKHOLE; // (gas giants without decks, black holes: none)
 	if (surface && rad < cbody->Size() + elev) {
 		double scale = (cbody->Size() + elev) / rad;
 		cpos *= scale;
@@ -4805,7 +4805,7 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 {
 	nforcevec = 0;
 	if (!proxybody || !ntouchdown_vtx) return;
-	if (proxybody->Type() == OBJTP_PLANET && !((const Planet*)proxybody)->HasSurface()) return; // (gas giants)
+	if (proxybody->Type() == OBJTP_PLANET && !((const Planet*)proxybody)->HasGround()) return; // (gas giants: their decks only)
 	if (proxybody->Type() == OBJTP_BLACKHOLE) return; // (no surface: its horizon is none)
 	if (contact_warm.size() != 3*ntouchdown_vtx) contact_warm.assign (3*ntouchdown_vtx, 0.0);
 
@@ -6603,7 +6603,7 @@ void Vessel::PostUpdate ()
 bool Vessel::CheckSurfaceContact () const
 {
 	if (!proxybody) return false; // sanity check
-	if (proxybody->Type() == OBJTP_PLANET && !((const Planet*)proxybody)->HasSurface()) return false;
+	if (proxybody->Type() == OBJTP_PLANET && !((const Planet*)proxybody)->HasGround()) return false;
 	if (proxybody->Type() == OBJTP_BLACKHOLE) return false; // (no surface)
 	double alt = Altitude();
 	if (alt > 2.0*size) return false;
