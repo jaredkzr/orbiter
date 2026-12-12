@@ -53,6 +53,13 @@ public:
 	Result AddObject (Planet *pl, const std::string &base, const basetext::Object &o);
 	Result MoveObject (Planet *pl, const std::string &base, int index, double x, double z, double rotDeg);
 	Result RemoveObject (Planet *pl, const std::string &base, int index);
+	/// [basebuilder] M5: a base's whole object list (one edit: the builder's
+	/// commits and undo); a ship's pad must stay (as the others)
+	Result SetObjects (Planet *pl, const std::string &base, const std::vector<basetext::Object> &objs);
+	/// [basebuilder] M5: a stock base back to its Config/ file (Planet::StockBaseFile):
+	/// a base made by the file constructor (stock, its own VK lights file, the wide
+	/// clearing circles); its save entry dropped (WorldBases::Record)
+	Result ResetBase (Planet *pl, const std::string &name);
 	/// a base's objects as they will be (the pending text); false: no such base
 	bool Objects (Planet *pl, const std::string &base, std::vector<basetext::Object> &out);
 
@@ -78,6 +85,9 @@ private:
 		bool deleted = false;
 		bool stock = false;       // (a stock base's: kept as an edit of it)
 		std::string text, vk;     // its text when applied
+		bool reset = false;       // (back to its stock file: made from it, not from text)
+		std::string file;         // (that file, as the Base file constructor takes it)
+		double flng = 0.0, flat = 0.0; // (its place as the planet's list gives it; 0: the file's)
 	};
 	typedef std::pair<Planet*, std::string> Key; // (planet, the name the calls use)
 	bool Find (Planet *pl, const std::string &name, State &out, std::string *err) const; // (the base's pending state, or one made from the live base; nothing queued)

@@ -2603,6 +2603,33 @@ DLLEXPORT bool oapiBaseRemoveObject (OBJHANDLE hPlanet, const char *base, int in
 	return EditResult (g_pOrbiter->BaseEditor ().RemoveObject (EditPlanet (hPlanet), base ? base : "", index), err, errlen);
 }
 
+DLLEXPORT bool oapiBaseSetObjects (OBJHANDLE hPlanet, const char *base, const char *objectsText, char *err, int errlen)
+{
+	std::vector<basetext::Object> objs;
+	std::string perr;
+	if (!basetext::ParseObjects (objectsText ? objectsText : "", objs, &perr))
+		return EditResult (baseedit::Result { false, perr, -1 }, err, errlen);
+	return EditResult (g_pOrbiter->BaseEditor ().SetObjects (EditPlanet (hPlanet), base ? base : "", objs), err, errlen);
+}
+
+DLLEXPORT int oapiBaseObjectsText (OBJHANDLE hPlanet, const char *base, char *buf, int buflen)
+{
+	std::vector<basetext::Object> objs;
+	if (!g_pOrbiter->BaseEditor ().Objects (EditPlanet (hPlanet), base ? base : "", objs)) return -1;
+	std::string t = basetext::ObjectsText (objs);
+	if (buf && buflen > 0) {
+		size_t n = std::min (t.size (), (size_t)buflen - 1);
+		memcpy (buf, t.data (), n);
+		buf[n] = '\0';
+	}
+	return (int)t.size () + 1;
+}
+
+DLLEXPORT bool oapiBaseReset (OBJHANDLE hPlanet, const char *name, char *err, int errlen)
+{
+	return EditResult (g_pOrbiter->BaseEditor ().ResetBase (EditPlanet (hPlanet), name ? name : ""), err, errlen);
+}
+
 DLLEXPORT int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base)
 {
 	std::vector<basetext::Object> objs;

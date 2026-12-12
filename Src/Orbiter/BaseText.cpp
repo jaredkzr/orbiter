@@ -175,6 +175,29 @@ std::string Write (const Doc &d)
 	return s;
 }
 
+std::string ObjectsText (const std::vector<Object> &objs)
+{
+	std::string s;
+	for (const Object &o : objs) {
+		for (const std::string &l : o.pre) s += l + '\n';
+		s += (o.keywordLine.empty () ? o.keyword : o.keywordLine) + '\n';
+		for (const std::string &l : o.lines) s += l + '\n';
+		s += (o.endLine.empty () ? std::string ("END") : o.endLine) + '\n';
+	}
+	return s;
+}
+
+bool ParseObjects (const std::string &text, std::vector<Object> &out, std::string *err)
+{
+	Doc d;
+	out.clear ();
+	std::string t = text;
+	if (!t.empty () && t.back () != '\n') t += '\n';
+	if (!Parse ("BASE-V2.0\nBEGIN_OBJECTLIST\n" + t + "END_OBJECTLIST\n", d, err)) return false;
+	out = d.objects;
+	return true;
+}
+
 std::string Header (const Doc &d, const std::string &key)
 {
 	for (const std::string &l : d.head) {

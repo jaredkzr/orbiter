@@ -420,6 +420,7 @@ Planet::Planet (char *fname)
 					Base *base = new Base (nm, this, Rad(lng), Rad(lat)); TRACENEW
 					if (!AddBase (base))
 						delete base;
+					else stockFiles[base->Name ()] = { nm, Rad(lng), Rad(lat) }; // [basebuilder]
 				} else {
 					LOGOUT_WARN("Parse error in configuration file for %s:\nSyntax error in SURFBASE list. Skipping line.", fname);
 				}
@@ -567,6 +568,7 @@ void Planet::ScanBases (char *path)
 			Base* base = new Base(spath, this); TRACENEW
 			if (!AddBase(base))
 				delete base;
+			else stockFiles[base->Name ()] = { spath, 0.0, 0.0 }; // [basebuilder]
 		}
 	}
 }
@@ -1316,6 +1318,14 @@ scatter::Cover *Planet::GroundCover () const
 		cover_ = std::make_unique<scatter::Cover> (this);
 	}
 	return cover_.get();
+}
+
+bool Planet::StockBaseFile (const std::string &name, StockFile &out) const
+{
+	auto it = stockFiles.find (name);
+	if (it == stockFiles.end ()) return false;
+	out = it->second;
+	return true;
 }
 
 GroundClearing &Planet::Clearing () const

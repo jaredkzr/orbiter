@@ -244,6 +244,11 @@ public:
 	void ClearScatter (const Vector &p, double radius);
 	/// [basebuilder] the ground text-made bases' pieces clear (any thread)
 	GroundClearing &Clearing () const;
+	/// [basebuilder] M5: the Config/ file a stock base was made from (as the
+	/// Base file constructor takes it, and the place the planet's list gave
+	/// it: 0 0 = the file's own); false: none (not a stock base's name)
+	struct StockFile { std::string path; double lng = 0.0, lat = 0.0; };
+	bool StockBaseFile (const std::string &name, StockFile &out) const;
 	/// [basebuilder] scatter and city cells about a point made again (no clearing added)
 	void InvalidateGround (const Vector &p, double radius);
 	const std::vector<std::pair<Vector,double>> &ScatterClearings () const { return scatterClear; }
@@ -389,6 +394,7 @@ private:
 	mutable std::once_flag seaOnce;
 	std::vector<std::pair<Vector,double>> scatterClear;
 	mutable std::unique_ptr<GroundClearing> clearing_; // [basebuilder]
+	std::map<std::string, StockFile> stockFiles;       // [basebuilder] (stock bases' files, by name)
 	mutable std::once_flag clearingOnce;
 };
 

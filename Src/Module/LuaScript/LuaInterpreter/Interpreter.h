@@ -429,6 +429,9 @@ protected:
 	static int oapi_basekit_pieces (lua_State *L); // [basebuilder]
 	static int oapi_basekit_resolve (lua_State *L); // [basebuilder]
 	static int oapi_base_vklights (lua_State *L); // [basebuilder]
+	static int oapi_base_set_objects (lua_State *L); // [basebuilder] M5
+	static int oapi_base_objects_text (lua_State *L);
+	static int oapi_base_reset (lua_State *L);
 	static int oapi_get_baseequpos (lua_State *L);
 	static int oapi_get_basepadcount (lua_State *L);
 	static int oapi_get_basepadequpos (lua_State *L);

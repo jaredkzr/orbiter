@@ -131,6 +131,10 @@ void WorldBases::Record (const Planet *pl, const std::string &oldName, const Bas
 		else entries.push_back (e), state.push_back (1);
 		return;
 	}
+	if (stock && nw->Stock () && !nw->FromText ()) { // [basebuilder] M5 (reset to its stock file: nothing to keep)
+		if (at >= 0) entries.erase (entries.begin () + at), state.erase (state.begin () + at);
+		return;
+	}
 	Entry e{ stock ? Kind::Edit : Kind::New, planet, nw->Name (), nw->SourceText (), nw->VkLightsText () };
 	if (at >= 0) entries[at] = e;
 	else entries.push_back (e), state.push_back (1);

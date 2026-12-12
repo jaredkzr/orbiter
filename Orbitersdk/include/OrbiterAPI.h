@@ -5842,6 +5842,14 @@ OAPIFUNC int oapiBaseAddPad (OBJHANDLE hPlanet, const char *base, int size, doub
 OAPIFUNC int oapiBaseAddRunway (OBJHANDLE hPlanet, const char *base, double x, double z, double heading, double length, double width, bool lights, char *err, int errlen);
 OAPIFUNC bool oapiBaseMoveObject (OBJHANDLE hPlanet, const char *base, int index, double x, double z, double rot, char *err, int errlen);
 OAPIFUNC bool oapiBaseRemoveObject (OBJHANDLE hPlanet, const char *base, int index, char *err, int errlen);
+/// [basebuilder] M5: a base's whole object list in one edit (BASE-V2.0 object
+/// blocks, each ending with END, as oapiBaseObjectsText gives them)
+OAPIFUNC bool oapiBaseSetObjects (OBJHANDLE hPlanet, const char *base, const char *objectsText, char *err, int errlen);
+/// [basebuilder] M5: a base's objects as they will be, as text; the length
+/// needed (with the terminating 0; buf may be NULL), -1: no such base
+OAPIFUNC int oapiBaseObjectsText (OBJHANDLE hPlanet, const char *base, char *buf, int buflen);
+/// [basebuilder] M5: an (edited) stock base back to its Config/ file
+OAPIFUNC bool oapiBaseReset (OBJHANDLE hPlanet, const char *name, char *err, int errlen);
 /// a base's objects as they will be (with the queued edits): their number (-1 no such base), each one's keyword and place
 OAPIFUNC int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base);
 OAPIFUNC bool oapiBaseObject (OBJHANDLE hPlanet, const char *base, int index, char *keyword, int keywordlen, double *x, double *z, double *rot);

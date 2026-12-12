@@ -40,6 +40,10 @@ struct Doc {
 /// False: not a base's text, or an object without END (err: why)
 bool Parse (const std::string &text, Doc &out, std::string *err = nullptr);
 std::string Write (const Doc &d);
+/// [basebuilder] objects alone as text (each its comment lines, keyword line,
+/// lines and END; newline-terminated), and back; false: an object with no END
+std::string ObjectsText (const std::vector<Object> &objs);
+bool ParseObjects (const std::string &text, std::vector<Object> &out, std::string *err = nullptr);
 
 /// A header line's value ("Name = Brighton Beach": "Brighton Beach"; "" none)
 std::string Header (const Doc &d, const std::string &key);

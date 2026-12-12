@@ -163,6 +163,7 @@ bool Editor::PadsKept (const State &s, const basetext::Doc &d, std::string &err)
 
 Result Editor::Commit (State &s, const basetext::Doc &d0)
 {
+	s.reset = false; // (an edit after a reset: made from text again)
 	basetext::Doc d (d0);
 	std::string err;
 	if (!PadsKept (s, d, err)) return Fail (err);
@@ -312,6 +313,45 @@ Result Editor::RemoveObject (Planet *pl, const std::string &base, int index)
 	return r;
 }
 
+Result Editor::SetObjects (Planet *pl, const std::string &base, const std::vector<basetext::Object> &objs)
+{
+	std::string err;
+	State s;
+	if (!Find (pl, base, s, &err)) return Fail (err);
+	for (const basetext::Object &o : objs) if (!MeshExists (o)) return Fail ("there is no such mesh");
+	basetext::Doc d;
+	basetext::Parse (s.text, d);
+	d.objects = objs;
+	s.reset = false;
+	Result r = Commit (s, d);
+	if (r.ok) Store (s);
+	return r;
+}
+
+Result Editor::ResetBase (Planet *pl, const std::string &name)
+{
+	std::string err;
+	State s;
+	if (!Find (pl, name, s, &err)) return Fail (err);
+	if (!s.stock) return Fail ("not a stock base");
+	Planet::StockFile sf;
+	if (!pl->StockBaseFile (name, sf)) return Fail ("no stock file for " + name);
+	std::ifstream f (g_pOrbiter->ConfigPath (sf.path.c_str ()), std::ios::binary);
+	std::stringstream ss;
+	ss << f.rdbuf ();
+	basetext::Doc d;
+	if (!f || !basetext::Parse (ss.str (), d)) return Fail ("its stock file cannot be read");
+	if (!PadsKept (s, d, err)) return Fail (err);
+	s.text = ss.str ();
+	s.vk.clear ();
+	s.reset = true;
+	s.file = sf.path, s.flng = sf.lng, s.flat = sf.lat;
+	Store (s);
+	Result r;
+	r.ok = true;
+	return r;
+}
+
 bool Editor::Objects (Planet *pl, const std::string &base, std::vector<basetext::Object> &out)
 {
 	State s;
@@ -380,7 +420,10 @@ void Editor::ApplyOne (State &s)
 		if (other && other != live) { Refused (shown, "there is already a base called " + s.name); return; }
 	}
 	std::istringstream text (s.text);
-	Base *nw = new Base (s.name.c_str (), pl, text, s.vk, s.stock);
+	std::vector<char> fn (s.file.begin (), s.file.end ());
+	fn.push_back ('\0');
+	Base *nw = s.reset ? new Base (fn.data (), pl, s.flng, s.flat) // (as the planet made it: stock, not from text)
+		: new Base (s.name.c_str (), pl, text, s.vk, s.stock);
 	if (live) nw->AdoptInterimHulls (*live); // (until its own are made)
 	// ships on the old base's pads: on the new base's pad at the same place and of the same reach
 	std::vector<std::pair<int, int>> moves; // (old pad, new pad)

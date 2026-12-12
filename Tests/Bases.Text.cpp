@@ -141,3 +141,24 @@ TEST_CASE ("Broken", "[basetext]")
 	CHECK_FALSE (err.empty ());
 	CHECK_FALSE (Parse ("Name = X\n", d, &err)); // (not a base file)
 }
+
+// [basebuilder] M5: a base's objects alone as text (oapiBaseSetObjects)
+TEST_CASE ("Objects as text round-trip", "[ObjectsText]")
+{
+	basetext::Doc d;
+	REQUIRE (basetext::Parse (basetext::NewBase ("Obj Base", 10, 20), d));
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\office", 60, 0, 30));
+	d.objects.push_back (basetext::MakePad (basetext::PadSize::Medium, 0, 0, 0));
+	std::string t = basetext::ObjectsText (d.objects);
+	CHECK (t.find ("BEGIN_OBJECTLIST") == std::string::npos);
+	std::vector<basetext::Object> o;
+	std::string err;
+	REQUIRE (basetext::ParseObjects (t, o, &err));
+	REQUIRE (o.size () == 2);
+	CHECK (basetext::ObjectsText (o) == t);
+	CHECK (o[0].keyword == "MESH");
+	CHECK (basetext::ParseObjects ("", o, &err));
+	CHECK (o.empty ());
+	CHECK_FALSE (basetext::ParseObjects ("MESH\n\tFILE x\n", o, &err)); // (no END)
+	CHECK_FALSE (err.empty ());
+}

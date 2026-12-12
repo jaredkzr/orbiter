@@ -981,6 +981,9 @@ void Interpreter::LoadAPI ()
 		{"basekit_pieces", oapi_basekit_pieces}, // [basebuilder]
 		{"basekit_resolve", oapi_basekit_resolve}, // [basebuilder]
 		{"base_vklights", oapi_base_vklights}, // [basebuilder]
+		{"base_set_objects", oapi_base_set_objects}, // [basebuilder] M5
+		{"base_objects_text", oapi_base_objects_text},
+		{"base_reset", oapi_base_reset},
 		{"create_annotation", oapiCreateAnnotation},
 		{"del_annotation", oapiDelAnnotation},
 		{"get_annotations", oapiGetAnnotations},
@@ -3488,6 +3491,33 @@ int Interpreter::oapi_base_remove_object (lua_State *L)
 {
 	char err[256] = "";
 	bool ok = ::oapiBaseRemoveObject (lua_toObject (L, 1), luaL_checkstring (L, 2), (int)luaL_checkinteger (L, 3), err, sizeof (err));
+	return BaseEditReturn (L, ok, err);
+}
+/*** [basebuilder] M5: a base's whole object list in one edit.
+@function base_set_objects @tparam handle hplanet @tparam string base @tparam string text the objects (as base_objects_text) @treturn bool ok @treturn string why not */
+int Interpreter::oapi_base_set_objects (lua_State *L)
+{
+	char err[256] = "";
+	bool ok = ::oapiBaseSetObjects (lua_toObject (L, 1), luaL_checkstring (L, 2), luaL_checkstring (L, 3), err, sizeof (err));
+	return BaseEditReturn (L, ok, err);
+}
+/*** @function base_objects_text @tparam handle hplanet @tparam string base @treturn string|nil its objects as text (queued edits included) */
+int Interpreter::oapi_base_objects_text (lua_State *L)
+{
+	OBJHANDLE hP = lua_toObject (L, 1);
+	const char *b = luaL_checkstring (L, 2);
+	int n = ::oapiBaseObjectsText (hP, b, nullptr, 0);
+	if (n < 0) { lua_pushnil (L); return 1; }
+	std::vector<char> buf (n);
+	::oapiBaseObjectsText (hP, b, buf.data (), n);
+	lua_pushstring (L, buf.data ());
+	return 1;
+}
+/*** @function base_reset @tparam handle hplanet @tparam string name a stock base @treturn bool ok @treturn string why not */
+int Interpreter::oapi_base_reset (lua_State *L)
+{
+	char err[256] = "";
+	bool ok = ::oapiBaseReset (lua_toObject (L, 1), luaL_checkstring (L, 2), err, sizeof (err));
 	return BaseEditReturn (L, ok, err);
 }
 /*** A base's objects as they will be (with the queued edits).
