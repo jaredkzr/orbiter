@@ -119,7 +119,9 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 		for (;;) {
 			if (!is.getline (cbuf, 256) || !_strnicmp (trim_string (cbuf), "END_DECKS", 9)) break;
 			Deck d;
+			Strip st;
 			if (sscanf (cbuf, "%lf%lf%lf%lf", &d.x, &d.z, &d.r, &d.h) == 4) decks.push_back (d);
+			else if (sscanf (trim_string (cbuf), "STRIP%lf%lf%lf%lf%lf%lf", &st.x0, &st.z0, &st.x1, &st.z1, &st.w, &st.h) == 6) strips.push_back (st); // [basebuilder] M9
 		}
 	}
 
@@ -288,7 +290,7 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 			if (Road *rd = dynamic_cast<Road*> (obj[i])) {
 				const GroundArea &a = rd->Areas ()[0];
 				roads.push_back (outline ({ a.x, a.z, a.hl, a.hw, a.dir * DEG }));
-			} else if (obj[i]->GetSpecs () & OBJSPEC_LPAD) {
+			} else if ((obj[i]->GetSpecs () & OBJSPEC_LPAD) && !((Lpad*)obj[i])->Raised ()) { // (a launch mount's: no hole, M9)
 				PADSPEC ps;
 				((Lpad*)obj[i])->GetSpec (&ps);
 				double sc = fabs (ps.scale), c = cos (ps.rot), s = sin (ps.rot);
@@ -478,7 +480,7 @@ namespace {
 
 void Base::Setup ()
 {
-	if (!floating) elev = RefPlanet()->GroundElevation (lng, lat); // [basebuilder] M7 (not a floating base's deck over it)
+	if (!floating) elev = RefPlanet()->TerrainElevation (lng, lat); // [basebuilder] M7 (not a floating base's deck over it), M9 (nor a launch mount's)
 	if (elev) {
 		rad += elev;
 		cbody->EquatorialToLocal (lng, lat, rad, rpos);
@@ -489,6 +491,12 @@ void Base::Setup ()
 			double dlng, dlat;
 			Rel_EquPos (Vector (d.x, 0, d.z), dlng, dlat);
 			emgr->AddDeck (dlat, dlng, d.r, elev + d.h, this);
+		}
+		for (const Strip &st : strips) { // [basebuilder] M9 (a walkway)
+			double lng0, lat0, lng1, lat1;
+			Rel_EquPos (Vector (st.x0, 0, st.z0), lng0, lat0);
+			Rel_EquPos (Vector (st.x1, 0, st.z1), lng1, lat1);
+			emgr->AddStrip (lat0, lng0, lat1, lng1, st.w, elev + st.h, this);
 		}
 		// (a land base's pads are ground, not sea: a coast's data at the datum and its water mask
 		// would have the swell over a pad)
@@ -505,6 +513,17 @@ void Base::Setup ()
 
 	for (DWORD i = 0; i < nobj; i++)
 		obj[i]->Setup();
+
+	// [basebuilder] M9: a launch mount's table: a deck over its pad's ground
+	if (!floating)
+		if (ElevationManager *emgr = ((Planet*)cbody)->ElevMgr ())
+			for (DWORD i = 0; i < nobj; i++)
+				if ((obj[i]->GetSpecs() & OBJSPEC_LPAD) && ((Lpad*)obj[i])->Raised ()) {
+					const Lpad *pad = (const Lpad*)obj[i];
+					double plng, plat;
+					Rel_EquPos (pad->GetPos (), plng, plat);
+					emgr->AddDeck (plat, plng, pad->RaisedR (), pad->GroundElev () + pad->RaisedH (), this);
+				}
 }
 
 bool Base::InitSurfaceTiles () const
@@ -807,7 +826,7 @@ void Base::ScanObjectMeshes () const
 		if (spec & OBJSPEC_EXPORTVERTEX) {
 			ng = bo->nGroup();
 			for (j = 0; j < ng; j++) {
-				bo->GetGroupSpec (j, nvtx, nidx, texid, undersh, groundsh);
+				if (!bo->GetGroupSpec (j, nvtx, nidx, texid, undersh, groundsh)) continue; // [basebuilder] M9 (as the count above: a raised pad has none)
 				DWORD &ngrp     = (undersh ? ngrp_us : ngrp_os);
 				GroupSpec *&grp = (undersh ? grp_us : grp_os);
 				DWORD texidx = GetGenericTextureIdx (texid);

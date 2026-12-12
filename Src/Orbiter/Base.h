@@ -288,6 +288,8 @@ private:
 	bool floating = false;         // a floating base (ALTITUDE)
 	struct Deck { double x, z, r, h; };
 	std::vector<Deck> decks;       // a floating base's decks (base frame)
+	struct Strip { double x0, z0, x1, z1, w, h; };
+	std::vector<Strip> strips;     // [basebuilder] M9: its walkways' strips of deck (base frame)
 	std::vector<Grade> grades;     // graded ground (base frame)
 	double patchMargin = 0.0;      // [basebuilder] M8 (GroundPatch)
 	double bareR = 0.0, bareBlend = 3000.0; // bare earth about the base (BareEarth) [m]

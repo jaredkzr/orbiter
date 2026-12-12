@@ -98,6 +98,10 @@ public:
 	* \param elev above the mean radius [m]
 	*/
 	void AddDeck (double lat, double lng, double radius, double elev, const void *owner = nullptr);
+	/// [basebuilder] M9: a strip of deck (an aerostat walkway): within width/2 of
+	/// the line from (lat0, lng0) to (lat1, lng1), between its ends, the ground
+	/// is at elev for what is on or over it (as a deck)
+	void AddStrip (double lat0, double lng0, double lat1, double lng1, double width, double elev, const void *owner = nullptr);
 	/// the highest deck covering (lat, lng) [m above the mean radius], or -1e10 if none
 	double DeckElevation (double lat, double lng) const;
 	/**
@@ -162,10 +166,14 @@ private:
 	bool dataOnly = false; // (SetNoDetail)
 	bool deckOnly = false; // (SetDeckOnly)
 	struct Deck { double lng, slat, clat, cosr, elev; const void *owner; };
+	struct Strip { Vector p0, p1; double halfw, elev; const void *owner; }; // (p0, p1: unit vectors, planet frame)
 	struct Areas {
 		std::vector<Deck> decks; // (AddDeck)
 		std::vector<Deck> dry;   // (AddDryLand: elev unused)
+		std::vector<Strip> strips; // (AddStrip)
 	};
+	/// a strip's ground at a point (unit vector u): elev, or false off it
+	bool OnStrip (const Strip &s, const Vector &u) const;
 	Areas *Editable (); // (the set changes go to)
 	std::atomic<const Areas*> areas;                   // the published set
 	std::vector<std::unique_ptr<Areas>> areaSets;      // (every set published: freed with the manager)

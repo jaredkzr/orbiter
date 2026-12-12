@@ -1583,6 +1583,12 @@ bool Orbiter::KillVessels ()
 				sprintf (cbuf, "Vessel %s deleted", vessel->Name());
 				m_pConsole->Echo(cbuf);
 			}
+			// [basebuilder] M9: its pad (landed, or a launch it has not left) freed: a
+			// pad's status does not keep a vessel that is gone (a base edit reads it)
+			for (size_t p = 0; p < g_psys->nPlanet (); p++) {
+				Planet *pl = g_psys->GetPlanet ((int)p);
+				for (DWORD b = 0; b < pl->nBase (); b++) pl->GetBase (b)->ClearPad (vessel);
+			}
 			// kill the vessel
 			g_psys->DelVessel (vessel);
 		}

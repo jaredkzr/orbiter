@@ -13,7 +13,9 @@ kits' tiling materials (kittex.py), in world units. Collision: proxy shapes
 where the drawn ones are detailed (kitlib).
 
 Writes Meshes/BaseKit/<asset>.msh, and the assets' lights into
-Utils/BaseKit/kit_lights.json (for the layouts' LIGHT lines).
+Utils/BaseKit/kit_lights.json (for the layouts' LIGHT lines), their snap
+points and raised pads into Utils/BaseKit/kit_snaps.json (catalogue.py's
+PORT and PAD lines; base builder M9).
 """
 
 import json, math, os, subprocess, sys
@@ -1701,11 +1703,464 @@ def lcc (A):
 	for t in (0.33, 0.67):
 		p = a + d * t; A.add (box (2.0, 10.0, 2.0, (p.x, 0, p.z)), CONCRETE)
 
+# ----------------------------------------------------------------------
+# base builder M9: the corridor kit (docs/superpowers/specs/
+# 2026-12-12-base-builder-m9-art-design.md section 1): pressurised tubes
+# between the habs, their ports on a 4 m grid, each port a dark collar and
+# a steel flange (a mated pair reads as a berthing ring)
+
+CORR_R = 1.6                         # the tube's radius [m]
+CORR_KINDS = {'s4': 4.0, 's8': 8.0, 's16': 16.0}  # (the straights' lengths)
+CORR_NODES = {'bend': ((0, -1), (1, 0)), 'tee': ((-1, 0), (1, 0), (0, 1)), 'cross': ((-1, 0), (1, 0), (0, -1), (0, 1))}
+
+def corr_ax (body):
+	"""the tube's axis height: the hab's door sill + 1.2 m"""
+	return 4.3 if BODIES[body]['legs'] else 1.9
+
+def corr_style (body):
+	p = BODIES[body]
+	return 'legs' if p['legs'] else ('insul' if p['insul'] else 'berm')
+
+def hcyl (r, a, b, n=24, caps=(True, True)):
+	"""a cylinder of radius r about the horizontal line from a to b"""
+	a, b = Vector (a), Vector (b)
+	d = b - a
+	return cylinder (r, d.length, n, tuple (a), axis='z', caps=caps, rot_y=math.degrees (math.atan2 (d.x, d.z)))
+
+def corridor_port (A, p, d):
+	"""a port at p facing out along d (dx, dz): its collar and flange (detail:
+	the footprint stops 0.75 m short of a port), its snap point"""
+	x, y, z = p
+	inner = (x - d[0] * 0.75, y, z - d[1] * 0.75)
+	A.add (hcyl (1.95, inner, p), HULL_DARK, role='detail')
+	A.add (hcyl (2.05, (x - d[0] * 0.12, y, z - d[1] * 0.12), p), STEEL, role='detail')
+	A.port (p, d)
+
+def corridor_tube (A, body, z0, z1, ax):
+	"""a straight tube along z from z0 to z1, its axis ax up"""
+	mat = INSUL if BODIES[body]['insul'] else HULL
+	A.add (hcyl (CORR_R, (0, ax, z0), (0, ax, z1), caps=(False, False)), mat, uv='cyl', axis=(0, 0, 1), centre=(0, ax, 0))
+
+def ridge (A, body, z0, z1, taper=(True, True), seed=1):
+	"""regolith heaped over a tube along z (z0..z1): a half-ellipse 6.2 m wide,
+	3.9 m high, lumpy, its ends tapered down so the tube's neck shows"""
+	import random
+	L = z1 - z0
+	zs = sorted (set ([z0, z1] + [z0 + L * k / max (1, int (math.ceil (L / 2.0))) for k in range (int (math.ceil (L / 2.0)) + 1)]
+		+ ([z0 + t for t in (0.3, 0.7, 1.2)] if taper[0] else []) + ([z1 - t for t in (0.3, 0.7, 1.2)] if taper[1] else [])))
+	zs = [z for z in zs if z0 - 1e-6 <= z <= z1 + 1e-6]
+	def scale (z):
+		s = 1.0
+		for end, on in ((z - z0, taper[0]), (z1 - z, taper[1])):
+			if not on: continue
+			t = max (0.0, end)
+			for (a, sa), (b, sb) in zip (((0, 0.5), (0.3, 0.75), (0.7, 0.93), (1.2, 1.0)), ((0.3, 0.75), (0.7, 0.93), (1.2, 1.0), (1e9, 1.0))):
+				if a <= t <= b: s = min (s, sa + (sb - sa) * (t - a) / (b - a) if b < 1e8 else 1.0); break
+		return s
+	bm = kl._bm ()
+	rows = []
+	for z in zs:
+		s = scale (z)
+		row = []
+		for i in range (9):
+			a = math.pi * i / 8
+			x, y = 3.1 * math.cos (a) * s, 3.9 * math.sin (a) * s
+			k = 1.0 + 0.06 * (math.sin (7.1 * x + 3.0 * z + seed) * 0.5 + math.sin (11.3 * z - 5.2 * x + seed) * 0.5) * (y / 3.9)
+			row.append (bm.verts.new ((x * k, y * k, z)))
+		rows.append (row)
+	for r0, r1 in zip (rows, rows[1:]):
+		for i in range (8):
+			bm.faces.new ((r0[i], r0[i + 1], r1[i + 1], r1[i]))
+	for row, on in ((rows[0], True), (rows[-1], True)):
+		c = bm.verts.new ((0, 0, row[0].co.z))
+		for i in range (8): bm.faces.new ((c, row[i + 1], row[i]))
+	bmesh.ops.recalc_face_normals (bm, faces=bm.faces[:])
+	A.add (bm, soil (body))
+
+def corr_support (A, body, z, ax):
+	"""what carries the tube at z: a saddle (Titan), legs (Europa); under a berm nothing"""
+	st = corr_style (body)
+	if st == 'insul':
+		A.add (box (3.0, 0.9, 0.5, (0, 0, z)), STEEL)
+	elif st == 'legs':
+		A.add (box (2.6, 0.25, 0.4, (0, ax - 1.75, z)), STEEL)
+		for sx in (-1, 1):
+			A.add (rod_between ((sx * 2.4, 0, z), (sx * 1.1, ax - 1.7, z), 0.16, 8), STEEL)
+			A.add (cylinder (0.45, 0.12, 10, (sx * 2.4, 0, z)), STEEL)
+
+def a_corridor_straight (body, kind):
+	L = CORR_KINDS[kind]
+	A = Asset ('space_corridor_%s_%s' % (kind, body.lower ()))
+	ax, st = corr_ax (body), corr_style (body)
+	h = L / 2 - 0.75
+	corridor_tube (A, body, -h, h, ax)
+	for s in (-1, 1): corridor_port (A, (0, ax, s * L / 2), (0, s))
+	bays = [-L / 2 + 2 + 4 * k for k in range (int (L / 4))]
+	for z in bays: corr_support (A, body, z, ax)
+	if st == 'legs':
+		for z in bays:
+			A.add (cylinder (1.63, 0.6, 24, (0, ax, z - 0.3), axis='z', caps=(False, False)), MLI, uv='cyl', axis=(0, 0, 1), centre=(0, ax, 0))
+	if st in ('legs', 'insul'):
+		for k in range (1, int (L / 4)):
+			for sx in (-1, 1): A.add (box (0.1, 0.5, 1.0, (sx * 1.58, ax + 0.05, -L / 2 + 4 * k)), GLASS)
+		A.add (rod_between ((0.9, ax + 1.4, -h), (0.9, ax + 1.4, h), 0.07, 6), STEEL, role='detail')
+		A.add (box (0.3, 0.06, 2 * h, (-0.8, ax + 1.36, 0)), HULL_DARK, role='detail')
+	if st == 'berm':
+		ridge (A, body, -h, h, seed=sum (map (ord, body + kind)))
+		for sx in (-1, 1): A.add (box (0.35, 0.4, 2 * h, (sx * 3.25, 0, 0)), soil (body))
+	if kind == 's16':
+		top = 3.9 if st == 'berm' else ax + 1.6
+		if st == 'berm': A.add (cylinder (0.05, 0.3, 6, (0, top - 0.1, 0)), STEEL, role='detail')
+		A.add (box (0.3, 0.1, 0.3, (0, top + (0.2 if st == 'berm' else 0.0), 0)), LAMP, role='detail')
+		A.light ((0, top + 0.5, 0), WHITE, 0.5)
+	# collision
+	if st == 'berm': proxy_box (A, 5.0, 3.7, L, (0, 0, 0))
+	elif st == 'legs': proxy_box (A, 3.2, 3.2, L, (0, ax - 1.6, 0))
+	else: proxy_box (A, 3.2, ax + 1.6, L, (0, 0, 0))
+	return A
+
+def a_corridor_node (body, kind):
+	"""a junction: a vertical drum (the hab's node in small) with a stub per port, 8 x 8 m"""
+	A = Asset ('space_corridor_%s_%s' % (kind, body.lower ()))
+	ax, st = corr_ax (body), corr_style (body)
+	y0 = ax - CORR_R
+	tube = INSUL if st == 'insul' else HULL
+	A.add (cylinder (2.6, 4.4, 32, (0, y0, 0)), INSUL if st == 'insul' else HULL_DARK, uv='cyl', axis=(0, 1, 0), centre=(0, 0, 0))
+	if st != 'insul':
+		A.add (cylinder (2.66, 0.5, 32, (0, y0 + 3.5, 0), caps=(False, False)), MLI, uv='cyl', axis=(0, 1, 0), centre=(0, 0, 0))
+	A.add (cylinder (2.8, 0.2, 32, (0, y0 + 4.4, 0)), STEEL)
+	A.add (cylinder (0.6, 0.15, 16, (0.9, y0 + 4.6, -0.6)), HULL_DARK, role='detail')  # (an EVA hatch on the roof)
+	A.add (box (0.4, 0.12, 0.25, (0, y0 + 4.6, 2.4)), LAMP, role='detail')
+	A.light ((0, y0 + 4.9, 0), WHITE, 0.8)
+	dirs = CORR_NODES[kind]
+	for d in dirs:
+		A.add (hcyl (CORR_R, (d[0] * 2.4, ax, d[1] * 2.4), (d[0] * 3.25, ax, d[1] * 3.25), caps=(False, False)), tube, uv='cyl', axis=(d[0], 0, d[1]), centre=(0, ax, 0))
+		corridor_port (A, (d[0] * 4.0, ax, d[1] * 4.0), d)
+		proxy_box (A, 3.2, 3.2 if st == 'legs' else ax + 1.6, 1.5, (d[0] * 3.25, ax - 1.6 if st == 'legs' else 0, d[1] * 3.25), math.degrees (math.atan2 (d[0], d[1])))
+	for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+		if d in dirs: continue
+		A.add (box (1.2, 0.7, 0.1, (d[0] * 2.62, ax + 0.9, d[1] * 2.62), math.degrees (math.atan2 (d[0], d[1]))), GLASS)
+	if st in ('insul', 'berm'):
+		A.add (cylinder (2.2, 0.3, 16, (0, 0, 0)), STEEL)
+	if st == 'berm':
+		sk = cylinder (3.25, 2.4, 32, (0, 0, 0), caps=(False, True), r2=2.7)
+		seed = sum (map (ord, body + kind))
+		for v in sk.verts:
+			if v.co.y > 0.1:
+				k = 1.0 + 0.05 * math.sin (5.0 * math.atan2 (v.co.x, v.co.z) + seed)
+				v.co.x *= k; v.co.z *= k
+		A.add (sk, soil (body))
+	if st == 'legs':
+		for sx in (-1, 1):
+			for sz in (-1, 1):
+				A.add (rod_between ((sx * 2.3, 0, sz * 2.3), (sx * 1.6, y0 + 0.05, sz * 1.6), 0.2, 8), STEEL)
+				A.add (cylinder (0.45, 0.12, 10, (sx * 2.3, 0, sz * 2.3)), STEEL)
+	proxy_box (A, 5.2, 4.6 if st == 'legs' else y0 + 4.6, 5.2, (0, y0 if st == 'legs' else 0, 0))
+	return A
+
+def a_corridor_airlock (body):
+	"""an end cap: a short tube to a bulkhead with a hatch, a porch and steps
+	(Europa: a stair down from the raised door)"""
+	A = Asset ('space_corridor_airlock_%s' % body.lower ())
+	ax, st = corr_ax (body), corr_style (body)
+	sill = ax - 1.2
+	corridor_tube (A, body, -1.25, 0.6, ax)
+	corridor_port (A, (0, ax, -2.0), (0, -1))
+	A.add (cylinder (1.75, 0.35, 24, (0, ax, 0.6), axis='z'), STEEL)
+	hatch (A, (0, sill, 1.0))
+	A.add (box (3.0, sill, 1.6, (0, 0, 1.9)), STEEL)
+	A.add (box (3.0, 0.02, 1.6, (0, sill, 1.9)), GRATING, role='detail')
+	for sx in (-1, 1): handrail (A, (sx * 1.45, sill, 1.1), (sx * 1.45, sill, 2.7), posts=2)
+	if st == 'legs':
+		run = math.hypot (sill, 4.4)
+		A.add (place (box (1.2, 0.08, run, (0, 0, 0)), (0, sill / 2 - 0.04, 2.7 + 2.2), rot_x=math.degrees (math.atan2 (sill, 4.4))), GRATING)
+		for sx in (-1, 1): handrail (A, (sx * 0.6, sill, 2.7), (sx * 0.6, 0, 7.1), posts=3)
+	else:
+		A.add (box (3.0, 0.35, 0.4, (0, 0, 2.9)), STEEL)
+	corr_support (A, body, -0.3, ax)
+	if st == 'berm':
+		ridge (A, body, -1.25, 0.5, taper=(True, False), seed=sum (map (ord, body + 'airlock')))
+		A.add (box (6.4, 4.0, 0.15, (0, 0, 0.5)), HULL_DARK)
+	proxy_box (A, 3.2, ax + 1.6, 3.0, (0, 0, -0.5))
+	proxy_box (A, 3.0, sill, 1.6, (0, 0, 1.9))
+	return A
+
+def a_corridor (kind, body):
+	if kind in CORR_KINDS: return a_corridor_straight (body, kind)
+	if kind in CORR_NODES: return a_corridor_node (body, kind)
+	return a_corridor_airlock (body)
+
+# ----------------------------------------------------------------------
+# base builder M9: launch mounts (docs/superpowers/specs/2026-12-12-base-
+# builder-m9-art-design.md section 2): a launch table over a one-sided flame
+# deflector, the rocket on hold-down beams across the flame hole, an
+# umbilical tower at -z with its arms reaching +z; the flame leaves to +z.
+# The table is a raised pad (its deck carries the ship)
+
+MOUNT = KitMat ('mount_steel', 'kit_steel', (0.50, 0.51, 0.53))
+DEFLECT = KitMat ('deflector', 'kit_steel', (0.26, 0.25, 0.24))
+
+def slope_plate (A, w, t, a, b, mat):
+	"""a plate w wide, t thick, its top from (z, y) a down to b (along z)"""
+	L = math.hypot (b[0] - a[0], b[1] - a[1])
+	ang = math.degrees (math.atan2 (a[1] - b[1], b[0] - a[0]))
+	A.add (place (box (w, t, L, (0, -t, 0)), (0, (a[1] + b[1]) / 2, (a[0] + b[0]) / 2), rot_x=ang), mat)
+
+def legs_to (A, c, r, y, n, rod, mat, ground=0.0):
+	"""n legs from a tank's equator (centre c, radius r, at height y) splayed to the ground"""
+	for i in range (n):
+		a = 2 * math.pi * (i + 0.5) / n
+		A.add (rod_between ((c[0] + r * math.cos (a), y, c[1] + r * math.sin (a)), (c[0] + 1.15 * r * math.cos (a), ground, c[1] + 1.15 * r * math.sin (a)), rod, 6), STEEL_GREY)
+
+def rails (A, pts, y):
+	for p, q in zip (pts, pts[1:]): handrail (A, (p[0], y, p[1]), (q[0], y, q[1]), posts=max (1, int (math.hypot (q[0] - p[0], q[1] - p[1]) / 2.5)))
+
+def a_mount (size, earth):
+	A = Asset (('launch_mount_' if earth else 'space_mount_') + size)
+	struct = TOWER_STEEL if earth else STEEL
+	table = MOUNT if earth else HULL_DARK
+	paint = STEEL_GREY if earth else STEEL
+	white = PAINT_WHITE if earth else HULL
+	posts = STEEL_RED if earth else HAZARD
+	base = CONCRETE if earth else HULL_DARK
+	beacon = KitMat ('beacon', None, RED, emissive=RED)
+	if size == 'small':
+		t = 0.3 if earth else 0.15
+		A.add (box (16, t, 21, (0, 0, -2.5)), CONCRETE if earth else DECK_PLATE)
+		for s in (-1, 1):
+			A.add (box (5.0, 0.6, 1.2, (0, 2.4, s * 1.9)), table)
+			A.add (box (1.2, 0.6, 2.6, (s * 1.9, 2.4, 0)), table)
+		for sx in (-1, 1):
+			for sz in (-1, 1): A.add (box (0.5, 2.1, 0.5, (sx * 2.2, 0.3, sz * 2.2)), paint)
+		br = [((sx * 2.2, 0.4, -2.2), (sx * 2.2, 2.3, 2.2)) for sx in (-1, 1)] + [((sx * 2.2, 2.3, -2.2), (sx * 2.2, 0.4, 2.2)) for sx in (-1, 1)] \
+			+ [((-2.2, 0.4, -2.2), (2.2, 2.3, -2.2)), ((2.2, 0.4, -2.2), (-2.2, 2.3, -2.2))]
+		A.add (merge (*[rod_between (a, b, 0.06, 6) for a, b in br]), paint, role='detail')
+		for s in (-1, 1):
+			A.add (box (0.2, 0.25, 2.6, (s * 0.45, 2.75, 0)), table, role='detail')
+			A.add (box (2.6, 0.25, 0.2, (0, 2.75, s * 0.45)), table, role='detail')
+			A.add (box (2.6, 0.02, 0.25, (0, 3.0, s * 1.425)), HAZARD, role='detail')
+			A.add (box (0.25, 0.02, 2.6, (s * 1.425, 3.0, 0)), HAZARD, role='detail')
+		for sx in (-1, 1):
+			for sz in (-1, 1): A.add (box (0.3, 0.45, 0.3, (sx * 1.55, 3.0, sz * 1.55)), posts, role='detail')
+		slope_plate (A, 2.8, 0.2, (-1.2, 2.0), (2.8, 0.4), DEFLECT)
+		for s in (-1, 1): A.add (box (0.2, 1.9, 4.0, (s * 1.5, 0.3, 0.8)), DEFLECT)
+		A.add (box (3.4, 0.05, 5.5, (0, t, 5.25)), DEFLECT)
+		A.add (box (0.6, 2.7, 0.08, (2.55, 0.3, 1.5)), GRATING, role='detail')
+		# the tower, its platforms and arms
+		lattice (A, -1, 1, -6, -4, t, 26, 2.57, struct, w=0.22, role='drawn')
+		for y in (2.85, 9, 15, 21):
+			A.add (box (3.0, 0.15, 3.0, (0, y, -5)), GRATING, role='detail')
+			rails (A, [(-1.5, -3.5), (-1.5, -6.5), (1.5, -6.5), (1.5, -3.5)], y + 0.15)
+		A.add (box (1.2, 0.1, 1.5, (0, 2.9, -3.25)), GRATING, role='detail')
+		A.add (box (0.6, 25, 0.1, (0, 0.3, -6.15)), GRATING, role='detail')
+		for y in (9, 17):
+			A.add (truss ((0, y + 0.4, -4), (0, y + 0.4, -1.9), 0.7, 0.7, 0.7, 0.04), struct, role='detail')
+			A.add (box (1.0, 1.0, 0.6, (0, y - 0.1, -1.6)), white)
+			for s in (-1, 1): pipe (A, [(s * 0.3, y - 0.1, -1.6), (s * 0.3, y - 2.0, -2.6), (s * 0.3, y - 4.0, -4.0)], 0.05, HULL_DARK)
+			proxy_box (A, 1.0, 1.4, 2.8, (0, y - 0.3, -2.7))
+		A.add (box (2.6, 0.15, 2.6, (0, 26, -5)), paint)
+		top = 26.15 + (7.0 if earth else 3.0)
+		A.add (cylinder (0.12 if earth else 0.06, top - 26.15, 8, (0, 26.15, -5), r2=0.04 if earth else None), FIBRE if earth else STEEL, role='detail')
+		A.add (sphere (0.15, (0, top + 0.05, -5), 8, 6), beacon, role='detail')
+		A.light ((0, top + 0.25, -5), RED, 1.2)
+		A.light ((0.9, 15.2, -3.9), WHITE, 0.8); A.light ((-0.9, 21.2, -3.9), WHITE, 0.8)
+		# propellant on -x, services on +x
+		if earth:
+			A.add (cylinder (1.2, 4.5, 20, (-5, 1.3, -7)), PAINT_WHITE, uv='cyl', axis=(0, 1, 0), centre=(-5, 0, -7))
+			A.add (sphere (1.2, (-5, 5.8, -7), 20, 10, cut=0.0), PAINT_WHITE)
+			legs_to (A, (-5, -7), 1.0, 1.4, 4, 0.1, STEEL_GREY, ground=t)
+			A.add (cylinder (0.9, 4.0, 16, (-5, 1.5, -4), axis='z'), STEEL_GREY, uv='cyl', axis=(0, 0, 1), centre=(-5, 1.5, -2))
+			for z in (-3.3, -0.7): A.add (box (1.4, 0.7, 0.3, (-5, t, z)), STEEL_GREY)
+			pipe (A, [(-5, 0.6, -5.8), (-3.5, 0.6, -2.2), (-2.2, 0.6, -2.2)], 0.08)
+			pipe (A, [(5.5, 0.6, -4.0), (3.0, 0.6, -4.0), (3.0, 0.6, 2.2), (3.0, 1.8, 2.2)], 0.12)
+			A.add (cylinder (0.3, 34, 12, (6.5, t, 4), r2=0.1), STEEL_GREY)
+			A.add (cylinder (0.1, 4, 6, (6.5, 34.3, 4), r2=0.03), FIBRE)
+			A.light ((6.5, 38.4, 4), RED, 1.0)
+			proxy_box (A, 0.7, 34, 0.7, (6.5, 0, 4))
+		else:
+			for z in (-7, -4):
+				A.add (sphere (1.2, (-5, 1.9, z), 20, 10), GOLD)
+				legs_to (A, (-5, z), 1.0, 1.9, 4, 0.1, STEEL, ground=t)
+			A.add (box (0.25, 3.2, 6.0, (-3.3, t, -5.5)), HULL_DARK)
+			A.add (box (0.27, 0.2, 6.0, (-3.3, t + 3.2, -5.5)), HAZARD, role='detail')
+			pipe (A, [(-5, 0.6, -5.8), (-3.5, 0.6, -2.2), (-2.2, 0.6, -2.2)], 0.12, MLI)
+			mast (A, (6, t, 4), 6)
+		A.add (box (2.4, 2.6, 6.0, (5.5, t, -7)), white)
+		A.add (box (0.9, 2.0, 0.05, (5.5, t, -3.98)), HULL_DARK)
+		if not earth:
+			A.add (box (2.46, 0.5, 6.06, (5.5, t + 1.6, -7)), MLI, role='detail')
+			A.add (box (2.2, 0.08, 5.6, (5.5, t + 2.6, -7)), RADIATOR)
+		A.light ((5.5, 2.7, -3.9), WHITE, 0.6)
+		proxy_box (A, 3.2, 1.9, 4.0, (0, 0.3, 0.8)); proxy_box (A, 2.4, 26, 2.4, (0, 0, -5))
+		proxy_box (A, 3.0, 6.0, 6.0, (-5, 0, -5.5)); proxy_box (A, 2.4, 2.6, 6.0, (5.5, 0, -7))
+		A.raised_pad (2.5, 3.0, 0.6)
+		return A
+	# medium
+	t = 0.4 if earth else 0.15
+	A.add (box (34, t, 30, (0, 0, -6)), CONCRETE if earth else DECK_PLATE)
+	A.add (box (11.2, t, 14.5, (0, 0, 16.25)), CONCRETE if earth else DECK_PLATE)
+	for s in (-1, 1):
+		A.add (box (16, 1.5, 4, (0, 4.5, s * 5)), table)
+		A.add (box (3, 1.5, 6, (s * 6.5, 4.5, 0)), table)
+	for sx in (-1, 1):
+		for sz in (-1, 1): A.add (box (2.4, 4.1, 2.4, (sx * 6.8, 0.4, sz * 5.8)), base)
+	for x in (-3.6, -1.25, 1.25, 3.6): A.add (box (0.5, 0.6, 6.0, (x, 5.4, 0)), table, role='detail')
+	for s in (-1, 1):
+		A.add (box (10, 0.6, 0.5, (0, 5.4, s * 1.25)), table, role='detail')
+		A.add (box (10, 0.02, 0.5, (0, 6.0, s * 3.25)), HAZARD, role='detail')
+		A.add (box (0.5, 0.02, 6.0, (s * 5.25, 6.0, 0)), HAZARD, role='detail')
+		A.add (box (1.6, 4.5, 1.2, (s * 6.6, 6.0, -4.6)), white)
+		A.add (box (1.8, 0.3, 1.4, (s * 6.6, 10.5, -4.6)), paint)
+	for sx in (-1, 1):
+		for sz in (-1, 1): A.add (box (0.9, 1.0, 0.9, (sx * 5.4, 6.0, sz * 3.4)), posts, role='detail')
+	rails (A, [(-1.5, -7), (-8, -7), (-8, 7), (8, 7), (8, -7), (1.5, -7)], 6.0)
+	if earth:
+		for sx in (-1, 1):
+			for sz in (-1, 1): pipe (A, [(sx * 7.2, 6, sz * 6.2), (sx * 7.2, 8.5, sz * 6.2), (sx * 6.2, 8.5, sz * 6.2)], 0.3)
+	slope_plate (A, 10, 0.4, (-3.0, 4.3), (4.5, 0.5), DEFLECT)
+	A.add (box (10, 2.2, 4.0, (0, 0.4, -1.0)), base)
+	for s in (-1, 1):
+		A.add (box (0.6, 4.1, 8.0, (s * 5.3, 0.4, 1.0)), base)
+		A.add (box (0.6, 2.6, 19, (s * 5.3, 0.4, 14.0)), base)
+	A.add (box (10, 0.1, 19, (0, 0.4, 14.0)), DEFLECT)
+	# the tower: platforms, lift shaft, swing arms, the access arm
+	lattice (A, -3, 3, -15, -9, t, 66, 6, struct, w=0.5, role='drawn')
+	for y in (5.75, 17, 28, 39, 50, 61):
+		A.add (box (6.6, 0.25, 6.6, (0, y, -12)), GRATING, role='detail')
+		rails (A, [(-3.3, -15.3), (-3.3, -8.7), (3.3, -8.7), (3.3, -15.3)], y + 0.25)
+	A.add (box (3.0, 0.2, 2.2, (0, 5.8, -8.0)), GRATING, role='detail')
+	A.add (box (2.6, 68, 2.6, (0, t, -16.5)), CLAD if earth else HULL)
+	A.add (box (2.8, 0.3, 2.8, (0, 68.4, -16.5)), paint)
+	for y in (28, 50):
+		A.add (truss ((0, y + 1, -9), (0, y + 1, -4.2), 1.8, 1.8, 1.5, 0.07), struct, role='detail')
+		A.add (box (2.0, 0.15, 4.8, (0, y, -6.6)), GRATING, role='detail')
+		A.add (box (2.6, 2.6, 1.4, (0, y - 0.2, -3.5)), white)
+		for s in (-1, 1): pipe (A, [(s * 0.6, y, -3.5), (s * 0.6, y - 4.0, -5.5), (s * 0.6, y - 8.0, -9.0)], 0.1, HULL_DARK)
+		proxy_box (A, 2.6, 3.2, 6, (0, y - 0.5, -6))
+	A.add (box (2.2, 2.6, 5.6, (0, 61, -6.0)), white)
+	A.add (box (2.26, 0.7, 4.0, (0, 62.2, -6.0)), GLASS)
+	proxy_box (A, 2.6, 3.2, 6, (0, 60.5, -6))
+	A.add (box (7, 0.3, 7, (0, 66, -12)), paint)
+	top = 66.3 + (12.0 if earth else 6.0)
+	A.add (cylinder (0.3 if earth else 0.06, top - 66.3, 10, (0, 66.3, -12), r2=0.08 if earth else None), FIBRE if earth else STEEL, role='detail' if not earth else 'drawn')
+	A.add (sphere (0.25, (0, top + 0.1, -12), 8, 6), KitMat ('beacon', None, RED, emissive=RED), role='detail')
+	A.light ((0, top + 0.2, -12), RED, 1.4)
+	for (x, y, z) in ((-3.2, 39, -15.2), (3.2, 39, -8.8), (-3.2, 66.4, -15.2), (3.2, 66.4, -8.8)): A.light ((x, y, z), RED, 1.0)
+	for s in (-1, 1):
+		A.light ((s * 2.5, 17.3, -8.7), WHITE, 1.0); A.light ((s * 2.5, 50.3, -8.7), WHITE, 1.0)
+		for sz in (-1, 1): A.light ((s * 8, 7.4, sz * 7), WHITE, 1.0)
+	if earth:
+		for s in (-1, 1):  # (catenary lightning protection)
+			tapered_lattice (A, s * 15, 0, t, 78, 1.8, 0.4, 13, TOWER_STEEL, col=0.3)
+			A.add (cylinder (0.25, 10, 8, (s * 15, 78, 0), r2=0.08), FIBRE)
+			A.add (box (4.4, 0.6, 4.4, (s * 15, 0, 0)), CONCRETE)
+			A.light ((s * 15, 40, 0), RED, 1.2); A.light ((s * 15, 88.2, 0), RED, 1.2)
+			proxy_box (A, 4, 78, 4, (s * 15, 0, 0))
+		wire (A, (-15, 88, 0), (15, 88, 0), 3.0, 0.05)
+		# the water tower (sound suppression), its main to the table
+		tapered_lattice (A, 13, -15, t, 18, 2.6, 1.8, 3, STEEL_GREY)
+		A.add (cylinder (3.2, 6.5, 24, (13, 18, -15)), PAINT_WHITE, uv='cyl', axis=(0, 1, 0), centre=(13, 0, -15))
+		A.add (cylinder (3.2, 1.2, 24, (13, 24.5, -15), r2=0.3), PAINT_WHITE)
+		pipe (A, [(13, 18, -15), (13, 0.9, -15), (13, 0.9, -5), (8, 0.9, -5), (8, 5, -5)], 0.35)
+		A.light ((13, 25.9, -15), RED, 1.0)
+		proxy_box (A, 6.6, 26, 6.6, (13, 0, -15))
+		A.add (sphere (3.2, (-12.5, 4.6, -14), 32, 16), PAINT_WHITE)
+		A.add (cylinder (3.25, 0.3, 32, (-12.5, 4.45, -14), caps=(False, False)), STEEL_GREY)
+		legs_to (A, (-12.5, -14), 3.1, 4.6, 6, 0.2, STEEL_GREY, ground=t)
+		for x in (-10.5, -14.2):
+			A.add (cylinder (1.5, 9, 20, (x, 2.6, -8), axis='z'), STEEL_GREY, uv='cyl', axis=(0, 0, 1), centre=(x, 2.6, -3.5))
+			for z in (-6.5, -0.5): A.add (box (2.6, 1.4, 0.6, (x, t, z)), CONCRETE)
+		for k, y in enumerate ((1.0, 1.2, 1.4)):
+			pipe (A, [(-10.5, y, -3 + k * 0.4), (-8.0, y, -3 + k * 0.4), (-8.0, y, -5.8), (-6.8, y + 3.0, -5.8)], 0.15)
+		proxy_box (A, 6, 7.8, 6, (-12.5, 0.8, -14)); proxy_box (A, 6.8, 4.2, 9, (-12.35, 0, -3.5))
+	else:
+		for (r, y, z) in ((3.2, 4.6, -14), (2.4, 3.4, -5)):
+			A.add (sphere (r, (-12.5, y, z), 32, 16), GOLD)
+			legs_to (A, (-12.5, z), r * 0.95, y, 6, 0.2, STEEL, ground=t)
+			proxy_box (A, 2 * r - 0.4, y + r, 2 * r - 0.4, (-12.5, 0, z))
+		A.add (box (0.4, 6.0, 12, (-8.6, t, -9)), HULL_DARK)
+		A.add (box (0.42, 0.3, 12, (-8.6, t + 6.0, -9)), HAZARD, role='detail')
+		for k, y in enumerate ((1.0, 1.4)):
+			pipe (A, [(-10.0, y, -5 + k * 0.5), (-8.0, y, -5 + k * 0.5), (-8.0, y, -5.8), (-6.8, y + 3.0, -5.8)], 0.12, MLI)
+		for s in (-1, 1):
+			A.add (box (6, 4, 0.15, (13, 1.6, -15 + s * 1.5)), RADIATOR)
+			for x in (10.5, 15.5): A.add (rod_between ((x, t, -15 + s * 1.5), (x, 1.7, -15 + s * 1.5), 0.1, 6), STEEL)
+			mast (A, (s * 15, t, 0), 10)
+	proxy_box (A, 10, 3.0, 7.5, (0, 0.4, 0.75)); proxy_box (A, 6.5, 66, 6.5, (0, 0, -12))
+	A.raised_pad (7.0, 6.0, 1.0)
+	return A
+
+# ----------------------------------------------------------------------
+# base builder M9: aerostat walkways (docs/superpowers/specs/2026-12-12-
+# base-builder-m9-art-design.md section 3): an offshore-platform bridge, a
+# delta truss under an open 6 m deck, landing on each deck's rim through a
+# braced bearing frame. The builder lays ends and stretched spans in a row
+
+WALK_BLUE = (0.35, 0.55, 1.0)
+WALK_LAMP = KitMat ('walk_lamp', None, WALK_BLUE, emissive=WALK_BLUE)
+
+def a_walkway_span ():
+	"""24 m of walkway, its origin mid-span on the deck plane, along z; open ends (spans butt)"""
+	A = Asset ('space_walkway_span')
+	A.add (box (6.0, 0.12, 24, (0, -0.20, 0)), DECK_PANEL)
+	A.add (box (2.0, 0.01, 24, (0, -0.08, 0)), GRATING, role='detail')
+	for s in (-1, 1): A.add (box (0.4, 0.01, 24, (s * 2.8, -0.08, 0)), HAZARD, role='detail')
+	chords = [rod_between ((s * 3.0, -0.5, -12), (s * 3.0, -0.5, 12), 0.22, 8) for s in (-1, 1)]
+	chords.append (rod_between ((0, -8.0, -12), (0, -8.0, 12), 0.30, 8))
+	A.add (merge (*chords), STEEL)
+	diag = []
+	for s in (-1, 1):  # (a Warren truss on each inclined face)
+		nodes = [(s * 3.0, -0.5, -12), (0, -8.0, -6), (s * 3.0, -0.5, 0), (0, -8.0, 6), (s * 3.0, -0.5, 12)]
+		diag += [rod_between (a, b, 0.14, 6) for a, b in zip (nodes, nodes[1:])]
+	A.add (merge (*diag), STEEL)
+	A.add (merge (*[rod_between ((s * 3.0, -0.5, z), (0, -8.0, z), 0.10, 6) for s in (-1, 1) for z in (-6, 6)]), STEEL, role='detail')
+	A.add (merge (*[box (6.4, 0.3, 0.2, (0, -0.62, z)) for z in (-10.5, -7.5, -4.5, -1.5, 1.5, 4.5, 7.5, 10.5)]), STEEL)
+	A.add (merge (*[rod_between ((s * 1.4, -1.0, -12), (s * 1.4, -1.0, 12), 0.18, 8) for s in (-1, 1)]), STEEL, role='detail')
+	A.add (merge (*[cylinder (0.2, 0.5, 12, (s * 1.4, -1.0, z - 0.25), axis='z') for s in (-1, 1) for z in (-9, -3, 3, 9)]), MLI, role='detail')
+	A.add (box (0.5, 0.08, 24, (0, -0.75, 0)), HULL_DARK, role='detail')
+	rail = []
+	for s in (-1, 1):
+		for z in range (-12, 13, 3): rail.append (rod_between ((s * 2.95, -0.08, z), (s * 2.95, 1.1, z), 0.03, 6))
+		for y in (0.55, 1.1): rail.append (rod_between ((s * 2.95, y, -12), (s * 2.95, y, 12), 0.03, 6))
+	A.add (merge (*rail), STEEL, role='detail')
+	for s in (-1, 1): A.add (box (0.02, 1.0, 24, (s * 2.97, 0.05, 0)), GRATING, role='detail')
+	for (x, z) in ((3.0, -6), (-3.0, 6)):
+		A.add (box (0.15, 0.15, 0.15, (x, -0.08, z)), WALK_LAMP, role='detail')
+		A.light ((x, 0.15, z), WALK_BLUE, 0.5)
+	A.light ((0, -8.5, 0), RED, 0.8)
+	proxy_box (A, 6.0, 0.3, 24, (0, -0.38, 0))
+	proxy_box (A, 2.5, 7.6, 24, (0, -8.3, 0))
+	return A
+
+def a_walkway_end ():
+	"""the walkway's landing on a deck's rim: its origin on the rim (r 75), +z outward"""
+	A = Asset ('space_walkway_end')
+	A.add (box (7.0, 0.03, 6.0, (0, -0.05, -3.0)), DECK_PLATE)
+	A.add (box (7.0, 0.01, 0.6, (0, -0.02, -5.7)), HAZARD, role='detail')
+	A.add (box (6.0, 0.14, 1.0, (0, -0.20, 0.5)), DECK_PANEL)
+	A.add (box (6.0, 0.01, 0.5, (0, -0.06, 0.5)), HULL_DARK, role='detail')
+	for s in (-1, 1): A.add (box (1.0, 0.5, 1.2, (s * 3.0, -0.75, 0.2)), HULL_DARK)
+	frame = [rod_between ((-3.0, -0.5, 1.0), (3.0, -0.5, 1.0), 0.25, 8)] + [rod_between ((s * 3.0, -0.5, 1.0), (0, -8.0, 1.0), 0.25, 8) for s in (-1, 1)]
+	frame += [rod_between ((s * 3.0, -0.5, 0), (s * 3.0, -0.5, 1.0), 0.22, 8) for s in (-1, 1)] + [rod_between ((0, -8.0, 0), (0, -8.0, 1.0), 0.30, 8)]
+	frame += [rod_between ((0, -8.0, 1.0), (s * 2.5, -1.7, -7.0), 0.30, 8) for s in (-1, 1)]
+	A.add (merge (*frame), STEEL)
+	A.add (merge (*[rod_between ((s * 3.0, -0.5, 1.0), (s * 2.5, -1.7, -7.0), 0.18, 6) for s in (-1, 1)]), STEEL, role='detail')
+	for s in (-1, 1):
+		A.add (box (0.5, 1.4, 0.5, (s * 3.3, 0, -0.5)), HAZARD, role='detail')
+		A.add (sphere (0.2, (s * 3.3, 1.6, -0.5), 8, 6), WALK_LAMP, role='detail')
+		A.light ((s * 3.3, 1.75, -0.5), WALK_BLUE, 1.0)
+		handrail (A, (s * 2.95, 0, 1.0), (s * 3.4, 0, -6.0), h=1.1, posts=3)
+	A.light ((0, 0.15, -5.7), WHITE, 0.6)
+	proxy_box (A, 7.0, 0.3, 7.0, (0, -0.35, -2.5))
+	proxy_box (A, 2.5, 7.6, 1.5, (0, -8.3, 0.5))
+	return A
+
 KITS = {
 	'earth': {'tower_red': lambda: a_tower ('red'), 'tower_grey': lambda: a_tower ('grey'), 'mast': a_earth_mast,
 		'watertower': a_watertower, 'spheres': a_spheres, 'tanks': a_tanks,
 		'assembly': lambda: a_assembly ('assembly', 90.0, 60.0, 80.0), 'assembly_small': lambda: a_assembly ('assembly_small', 60.0, 44.0, 56.0),
-		'hangar': a_earth_hangar, 'office': a_office, 'control': a_control, 'radome': a_radome},
+		'hangar': a_earth_hangar, 'office': a_office, 'control': a_control, 'radome': a_radome,
+		'launch_mount_small': lambda: a_mount ('small', True), 'launch_mount_medium': lambda: a_mount ('medium', True)},
 	'trains': {'train_hangrail_girder': a_hangrail_girder, 'train_hangrail_beam': a_hangrail_beam,
 		'train_hangrail_car': a_hangrail_car, 'train_monorail_beam': a_monorail_beam, 'train_monorail_car': a_monorail_car},
 	'offworld': dict ([(('space_hab_' + b.lower ()), (lambda b=b: a_hab (b))) for b in BODIES]
@@ -1714,7 +2169,11 @@ KITS = {
 		+ [('space_dome', a_dome), ('space_greenhouse', a_greenhouse), ('space_solar', a_solar),
 		   ('space_radiator', a_radiator), ('space_reactor', a_reactor), ('space_comms', a_comms),
 		   ('space_garage', a_garage), ('space_massdriver', a_massdriver), ('space_solar_tower', a_solar_tower),
-		   ('space_radioarray', a_radioarray), ('space_aerostat', a_aerostat), ('space_aerostat_terminal', a_aerostat_terminal)]),
+		   ('space_radioarray', a_radioarray), ('space_aerostat', a_aerostat), ('space_aerostat_terminal', a_aerostat_terminal)]
+		+ [(('space_corridor_%s_%s' % (k, b.lower ())), (lambda k=k, b=b: a_corridor (k, b)))
+			for k in ('s4', 's8', 's16', 'bend', 'tee', 'cross', 'airlock') for b in BODIES]
+		+ [('space_mount_small', lambda: a_mount ('small', False)), ('space_mount_medium', lambda: a_mount ('medium', False)),
+		   ('space_walkway_span', a_walkway_span), ('space_walkway_end', a_walkway_end)]),
 	'cape': {'KLC39B': a_klc39b, 'KLC39A': a_klc39a, 'KLC39Bground': a_pad_ground, 'MLP': a_mlp, 'vab': a_vab},
 }
 
@@ -1728,6 +2187,8 @@ def main ():
 	check = '--check' in args
 	lights_path = os.path.join (HERE, 'kit_lights.json')
 	lights = json.load (open (lights_path)) if os.path.exists (lights_path) else {}
+	snaps_path = os.path.join (HERE, 'kit_snaps.json')
+	snaps = json.load (open (snaps_path)) if os.path.exists (snaps_path) else {}
 	failed = []
 	for name, build in KITS[kit].items ():
 		if which != 'all' and which != name: continue
@@ -1735,6 +2196,8 @@ def main ():
 		path = os.path.join (root, 'Meshes', 'BaseKit', name + '.msh')
 		ntri = kl.write (A, path)
 		lights[name] = [[list (p), list (c), s] for p, c, s in A.lights]
+		if A.ports or A.pad:  # (pieces without: theirs kept, e.g. the habs' doors, written by hand)
+			snaps[name] = dict ([('ports', A.ports)] if A.ports else []) | (dict (pad=A.pad) if A.pad else {})
 		print ('%s: %d triangles, %d lights' % (name, ntri, len (A.lights)), flush=True)
 		if check:
 			r = subprocess.run ([sys.executable if not sys.executable.endswith ('blender') else 'python3',
@@ -1744,6 +2207,7 @@ def main ():
 			print (r.stdout.rstrip ())
 			if r.returncode: failed.append (name)
 	json.dump (lights, open (lights_path, 'w'), indent=1, sort_keys=True)
+	json.dump (snaps, open (snaps_path, 'w'), indent=1, sort_keys=True)
 	if failed: raise SystemExit ('footprint/mesh checks failed: ' + ', '.join (failed))
 
 if __name__ == '__main__':

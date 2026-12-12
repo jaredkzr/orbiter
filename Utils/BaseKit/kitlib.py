@@ -53,6 +53,7 @@ class Asset:
 	"""an asset under construction: parts, lights"""
 	def __init__ (self, name):
 		self.name, self.parts, self.lights = name, [], []
+		self.ports, self.pad = [], None  # (base builder M9: snap points, a launch mount's raised pad)
 
 	def add (self, bm, mat, role='drawn', uv='planar', axis=None, centre=None):
 		self.parts.append (Part (bm, mat, role, uv, axis, centre))
@@ -60,6 +61,14 @@ class Asset:
 
 	def light (self, pos, col, size=1.0):
 		self.lights.append ((tuple (pos), tuple (col), size))
+
+	def port (self, pos, d):
+		"""a snap point (pos) facing out along d = (dx, dz)"""
+		self.ports.append ([round (v, 4) + 0.0 for v in (pos[0], pos[1], pos[2], d[0], d[1])])
+
+	def raised_pad (self, r, h, scale):
+		"""a launch mount's pad: its table a deck of radius r, h up; a pad of scale"""
+		self.pad = [r, h, scale]
 
 	def triangles (self, role=None):
 		return sum (len (p.bm.faces) for p in self.parts if role is None or p.role == role)

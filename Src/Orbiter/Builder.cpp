@@ -31,6 +31,10 @@ void Corners (const basekit::Rect &r, double cx[4], double cz[4])
 // overlap them, either way); not pieces
 bool Joins (const basetext::Object &a, const basetext::Object &b)
 {
+	{ // [basebuilder] M9: a walkway's pieces butt and overlap each other
+		std::string ta = basetext::WalkwayTag (a);
+		if (!ta.empty () && ta == basetext::WalkwayTag (b)) return true;
+	}
 	auto kind = [](const basetext::Object &o) {
 		std::string k;
 		for (char ch : o.keyword) k += (char)std::toupper ((unsigned char)ch);
@@ -71,10 +75,23 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 	if (mine.empty ()) return k; // (nothing on the ground of its own: a runway's lights)
 	const bool floating = basetext::Floating (d);
 	const bool aero = floating && basetext::IsAerostat (d.objects[index]);
+	const bool walk = floating && !basetext::WalkwayTag (d.objects[index]).empty (); // [basebuilder] M9 (between the decks, over their rims)
+	if (aero && before && index < (int)before->objects.size ()) { // (M9: a walkway's aerostats stay where it lands on them)
+		double x0, z0, r0, x1, z1, r1;
+		if (basetext::Place (before->objects[index], x0, z0, r0) && basetext::Place (d.objects[index], x1, z1, r1)
+			&& (x0 != x1 || z0 != z1 || r0 != r1))
+			for (const basetext::Object &o : before->objects) {
+				double x, z, rot;
+				if (basetext::WalkwayTag (o).empty () || !basetext::Place (o, x, z, rot)) continue;
+				if (o.lines.end () == std::find_if (o.lines.begin (), o.lines.end (), [](const std::string &l) { return l.find ("space_walkway_end") != std::string::npos; })) continue;
+				if (std::fabs (std::hypot (x - x0, z - z0) - basetext::DECK_RADIUS) <= 1.0) { k.v = BAD, k.why = "a walkway is attached"; return k; }
+			}
+	}
 	std::vector<bool> aeroOf (d.objects.size (), false); // (on a floating base: which objects are aerostats)
 	if (floating) {
+		if (const basekit::Piece *pc = basekit::PieceOf (d.objects[index], c); pc && pc->hasPad) { k.v = BAD, k.why = "a launch mount needs the ground"; return k; } // [basebuilder] M9 (its table: a ground base's)
 		for (size_t i = 0; i < d.objects.size (); i++) aeroOf[i] = basetext::IsAerostat (d.objects[i]);
-		if (!aero) {
+		if (!aero && !walk) {
 			std::vector<basetext::Deck> decks = AerostatDecks (d);
 			for (const basekit::Rect &m : mine)
 				if (!OnDeck (m, decks)) { k.v = BAD, k.why = "off the deck"; return k; }
@@ -115,6 +132,17 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 	return k;
 }
 
+Check RulesFrom (const basetext::Doc &d, int first, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships)
+{
+	Check worst;
+	for (int i = std::max (0, first); i < (int)d.objects.size (); i++) {
+		Check k = Rules (d, i, c, g, ships);
+		if (k.v == BAD) return k;
+		if (k.v > worst.v) worst = k;
+	}
+	return worst;
+}
+
 bool OnDeck (const basekit::Rect &r, const std::vector<basetext::Deck> &decks)
 {
 	double cx[4], cz[4];
@@ -144,10 +172,13 @@ Check DeckCheck (const basetext::Doc &after, const basekit::Catalogue &c)
 	if (!basetext::Floating (after)) return k;
 	std::vector<basetext::Deck> decks = AerostatDecks (after);
 	if (decks.empty ()) { k.v = BAD, k.why = "a floating base keeps one aerostat"; return k; }
+	for (const basetext::Object &o : after.objects) // [basebuilder] M9
+		if (const basekit::Piece *pc = basekit::PieceOf (o, c); pc && pc->hasPad) { k.v = BAD, k.why = "a launch mount needs the ground"; return k; }
 	std::vector<int> owner;
 	std::vector<basekit::Rect> r = basekit::Footprints (after, c, &owner);
 	for (size_t i = 0; i < r.size (); i++)
-		if (!basetext::IsAerostat (after.objects[owner[i]]) && !OnDeck (r[i], decks)) { k.v = BAD, k.why = "pieces would be off a deck"; return k; }
+		if (!basetext::IsAerostat (after.objects[owner[i]]) && basetext::WalkwayTag (after.objects[owner[i]]).empty () // (a walkway: between the decks, M9)
+			&& !OnDeck (r[i], decks)) { k.v = BAD, k.why = "pieces would be off a deck"; return k; }
 	return k;
 }
 
@@ -267,6 +298,65 @@ bool PickGround (const Vector &eye, const Vector &dir, const std::function<doubl
 	}
 	(void)t0;
 	return false;
+}
+
+void Normalise (basetext::Doc &d, const basekit::Catalogue &c)
+{
+	basekit::SyncMounts (d, c);
+	basetext::DropOrphanWalkways (d);
+}
+
+namespace {
+struct WPort { double x, y, z, dx, dz; int owner; };
+// every port of every object but skip, in the base frame
+std::vector<WPort> WorldPorts (const basetext::Doc &d, const basekit::Catalogue &c, int skip)
+{
+	std::vector<WPort> v;
+	for (size_t i = 0; i < d.objects.size (); i++) {
+		if ((int)i == skip) continue;
+		const basekit::Piece *p = basekit::PieceOf (d.objects[i], c);
+		double x, z, rot;
+		if (!p || p->ports.empty () || !basetext::Place (d.objects[i], x, z, rot)) continue;
+		const double a = rot * 3.14159265358979323846 / 180.0, ca = std::cos (a), sa = std::sin (a);
+		for (const basekit::Port &q : p->ports)
+			v.push_back ({ x + ca * q.x - sa * q.z, q.y, z + sa * q.x + ca * q.z, ca * q.dx - sa * q.dz, sa * q.dx + ca * q.dz, (int)i });
+	}
+	return v;
+}
+} // namespace
+
+bool Snap (const basetext::Doc &d, int index, const basekit::Catalogue &c, double &x, double &z, double &rotDeg, double maxTurn)
+{
+	if (index < 0 || index >= (int)d.objects.size ()) return false;
+	const basekit::Piece *me = basekit::PieceOf (d.objects[index], c);
+	if (!me || me->ports.empty ()) return false;
+	const double PI = 3.14159265358979323846;
+	std::vector<WPort> others = WorldPorts (d, c, index);
+	// (a port another object's port already sits on is taken)
+	std::vector<bool> taken (others.size (), false);
+	for (size_t a = 0; a < others.size (); a++)
+		for (size_t b = 0; b < others.size (); b++)
+			if (others[a].owner != others[b].owner && std::hypot (others[a].x - others[b].x, others[a].z - others[b].z) < 0.01
+				&& std::fabs (others[a].y - others[b].y) <= 0.1) taken[a] = true;
+	double best = SNAP_DIST, bestTurn = 1e9, bx = 0, bz = 0, br = 0;
+	bool found = false;
+	for (const basekit::Port &p : me->ports)
+		for (size_t k = 0; k < others.size (); k++) {
+			const WPort &q = others[k];
+			if (taken[k] || std::fabs (p.y - q.y) > 0.1) continue;
+			// (the turn that points p along -q's direction)
+			double phi = (std::atan2 (-q.dz, -q.dx) - std::atan2 (p.dz, p.dx)) * 180.0 / PI;
+			double diff = std::remainder (phi - rotDeg, 360.0);
+			if (std::fabs (diff) > maxTurn) continue;
+			const double r = rotDeg + diff, a = r * PI / 180.0, ca = std::cos (a), sa = std::sin (a);
+			const double nx = q.x - (ca * p.x - sa * p.z), nz = q.z - (sa * p.x + ca * p.z);
+			const double move = std::hypot (nx - x, nz - z);
+			if (move < best - 1e-6 || (move <= best + 1e-6 && std::fabs (diff) < bestTurn))
+				best = move, bestTurn = std::fabs (diff), bx = nx, bz = nz, br = r, found = true;
+		}
+	if (!found) return false;
+	x = bx, z = bz, rotDeg = br;
+	return true;
 }
 
 } // namespace builder

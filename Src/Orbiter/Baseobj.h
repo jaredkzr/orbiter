@@ -359,7 +359,14 @@ public:
 	/// [basebuilder] its size against a stock pad's (1: stock size)
 	double Scale () const { return fabs (scale.x); }
 	/// markings described (not STYLE classic): drawn by the client, the pavement tiled
-	bool Marked () const { return !classic; }
+	bool Marked () const { return !classic && !Raised (); }
+	/// [basebuilder] M9: a launch mount's pad (RAISED h r): drawn by nothing
+	/// (its mount is), its top a deck of radius RaisedR, RaisedH over its ground
+	bool Raised () const { return raisedR > 0.0; }
+	double RaisedH () const { return raisedH; }
+	double RaisedR () const { return raisedR; }
+	/// the ground under it (after Setup) [m over the mean radius]
+	double GroundElev () const { return elev; }
 	void GetSpec (PADSPEC *spec) const;
 
 protected:
@@ -368,7 +375,8 @@ protected:
 	int shape;           // PADSHAPE_xxx
 	bool classic = false;
 	int surface = -1;    // PADSURF_xxx (-1: by the body: concrete on Earth, pavers elsewhere)
-	/// STYLE, SURFACE (the subclasses' ParseLine)
+	double raisedH = 0.0, raisedR = 0.0; // [basebuilder] M9 (RAISED)
+	/// STYLE, SURFACE, RAISED (the subclasses' ParseLine)
 	void ParseCommon (const char *label, const char *value);
 	int Surface () const;
 	// (Marked: the mesh in the pad's frame, its texture coordinates in metres)

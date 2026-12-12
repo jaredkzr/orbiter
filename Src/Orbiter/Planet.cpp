@@ -1102,6 +1102,13 @@ double Planet::GroundElevation (double lng, double lat) const
 	return e <= NO_GROUND ? 0.0 : e;
 }
 
+double Planet::TerrainElevation (double lng, double lat) const
+{
+	if (!emgr) return 0.0;
+	double t = emgr->ElevationUnder (lat, lng, -1e30); // (no deck reaches down to it)
+	return t <= NO_GROUND ? 0.0 : t;
+}
+
 ElevationManager *Planet::DeckGround ()
 {
 	// (a gas giant's own manager, if it has one - Jupiter's tiles - is made deck-only)

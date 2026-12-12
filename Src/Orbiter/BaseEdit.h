@@ -55,6 +55,9 @@ public:
 	Result AddObject (Planet *pl, const std::string &base, const basetext::Object &o);
 	Result MoveObject (Planet *pl, const std::string &base, int index, double x, double z, double rotDeg);
 	Result RemoveObject (Planet *pl, const std::string &base, int index);
+	/// [basebuilder] M9: a walkway between the aerostats at objects i and j
+	/// (basetext::MakeWalkway; index: its first object)
+	Result AddWalkway (Planet *pl, const std::string &base, int i, int j);
 	/// [basebuilder] M5: a base's whole object list (one edit: the builder's
 	/// commits and undo); a ship's pad must stay (as the others)
 	Result SetObjects (Planet *pl, const std::string &base, const std::vector<basetext::Object> &objs);

@@ -1450,6 +1450,19 @@ if (ORBITER_TEST_EXE)
 			set_tests_properties(Vulkan.GroundMarkView PROPERTIES TIMEOUT 430
 				PASS_REGULAR_EXPRESSION "GroundMarkView: passed"
 				FAIL_REGULAR_EXPRESSION "GroundMarkView: failed")
+			# [basebuilder] M9: the corridor, launch mount and walkway kits drawn
+			add_test(
+				NAME "Vulkan.KitArtView"
+				COMMAND ${CMAKE_COMMAND}
+					"-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+					"-DSCN=${CMAKE_SOURCE_DIR}/Scenarios/Tests/Vulkan/KitArtView.scn"
+					"-DPY=${Python3_EXECUTABLE}" "-DCHECK=${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/KitArtView.py"
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/KitArtView.cmake
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.KitArtView PROPERTIES TIMEOUT 430
+				PASS_REGULAR_EXPRESSION "KitArtView: passed"
+				FAIL_REGULAR_EXPRESSION "KitArtView: failed")
 		endif()
 		# [basebuilder] ground cleared by a base's pieces: only the client's cells near the change refreshed
 		add_test(

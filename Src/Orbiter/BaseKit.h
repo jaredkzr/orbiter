@@ -26,6 +26,10 @@ namespace basekit {
 /// A light of a piece (its frame), as kit_lights.json
 struct Light { double x, y, z, r, g, b, size; };
 
+/// [basebuilder] M9: a snap point of a piece (its frame): where a corridor
+/// end mates, (dx, dz) its outward direction (unit)
+struct Port { double x, y, z, dx, dz; };
+
 struct Piece {
 	std::string mesh;     ///< file name under Meshes/BaseKit, without .msh
 	std::string name;     ///< display name
@@ -35,6 +39,11 @@ struct Piece {
 	bool hasBox = false;
 	double lo[3] = { 0, 0, 0 }, hi[3] = { 0, 0, 0 }; ///< footprint box [m]
 	std::vector<Light> lights;
+	std::vector<Port> ports; ///< [basebuilder] M9 (PORT x y z dx dz)
+	/// [basebuilder] M9: a launch mount's raised pad (PAD r h scale): its
+	/// table a deck of radius padR, padH over the ground, a pad of padScale
+	bool hasPad = false;
+	double padR = 0.0, padH = 0.0, padScale = 1.0;
 };
 
 class Catalogue {
@@ -56,6 +65,17 @@ private:
 	std::map<std::string, std::string> byBody, byClass; // (lower-case name -> variant)
 	std::string defVariant;
 };
+
+/// [basebuilder] M9: the piece of a MESH object (FILE BaseKit\\<piece>); null: none
+const Piece *PieceOf (const basetext::Object &o, const Catalogue &c);
+
+/// [basebuilder] M9: every launch mount (a MESH whose piece has a PAD) gets
+/// exactly one raised pad at its POS and ROT (basetext::MakeMountPad, its
+/// piece's scale, h and r). A pad already there (within 0.01 m) is kept; a
+/// mount without one takes a raised pad at no mount (a moved mount's: its
+/// place in the list, so its number, kept), else a new one at the end; raised
+/// pads left at no mount are removed. Other objects are never touched
+void SyncMounts (basetext::Doc &d, const Catalogue &c);
 
 /// A base's Vulkan lights text (Config/VK/Bases format; "" none) with its
 /// kit lights made again from its objects: the "; BEGIN kitlights" ...

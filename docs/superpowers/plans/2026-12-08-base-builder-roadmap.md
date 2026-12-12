@@ -17,7 +17,7 @@ milestone leaves working, tested software.
 | M6 | Launch dialog + orbit spawn — **landed 2026-12-12** (c1120e5..HEAD, branch base-builder/m6 from m5; final review fixes included) | 5 | Spawn stock/Creator ships on pads and runway thresholds (size and occupancy checks), orbit spawn (body, altitude or Ap/Pe, inclination, LAN), last-ship-lost opens the dialog (in a world). Full serial ctest 404/404. | M2, M3 |
 | M7 | Floating bases — **landed 2026-12-12** (c15a0f0..HEAD, branch base-builder/m7 from m6; final review and playtest fixes included) | 4 (floating) | Aerostats as pieces adding 75 m decks (`BEGIN_DECKS` derived on every edit); deck-only placement; floating base creation at a chosen altitude (builder site step, any body, gas giants with deck-only ground); decks are ground only for what is on or over them; ships land on their own level; the Vulkan client draws floating bases within a gas giant's cloud decks. Full serial ctest 411/411. | M5 |
 | M8 | Ground patch + roads — **landed 2026-12-12** (e2971da..HEAD, branch base-builder/m8 from m7; final review and playtest fixes included) | 7 | `GroundPatch = 5` in new bases' text: each kit piece's box + 5 m levelled (a cluster one level, shared with a pad it touches) and drawn (Earth concrete, elsewhere compacted regolith as a decal darkening the ground); ROAD pieces (4–20 m wide, 20–500 m long) graded along, level across, asphalt with lines on Earth; meshes cut about pads and runways; roads and patches ramp to pads; builder Road item and patch outline. Full serial ctest 415/415. | M3, M5 |
-| M9 | Art: corridor kit, launch mount, aerostat walkways | 8 | **STOP: ask the user before starting any Blender work.** Then the three kits via `Utils/BaseKit/blender_kit.py`, catalogue entries, snap points, strip decks for walkways. | M5, M7 |
+| M9 | Art: corridor kit, launch mount, aerostat walkways — **landed 2026-12-12** (a8f8aeb..HEAD, branch base-builder/m9 from main; final review and playtest fixes included) | 8 | Blender-scripted CC0 kits: corridors in seven body styles (s4/s8/s16, bend, tee, cross, node, airlock) with PORTs that snap door to door (any turn while placing, 45° dragging); small and medium launch mounts, Earth and off-world, each carrying a RAISED pad whose table is a deck (6 m on the medium); aerostat walkways (6 m strip decks between two rims, 26–200 m, stretched 24 m spans) from the builder's Walkway tool or `oapi.base_add_walkway`. Vulkan.KitArtView frames. Full serial ctest 423/423. | M5, M7 |
 | — | Acceptance | 6 | Full serial ctest, offscreen screenshots (Moon, Mars, exoplanet, floating), frame-time check with the bench harness, playtest of the success story. | all |
 
 Order of work: M1 → M2 and M3 (either order) → M4 → M5 → M6 → M7 → M8 →
@@ -129,6 +129,38 @@ Project rules that apply to every milestone:
   deleted and re-made in one frame inherits the stock flag; lazy base-list
   readers can race the swap; stock VK runway lights can linger until the
   VBase rebuild.
+
+## Notes for later milestones (from M9)
+
+- Catalogue: `PORT x y z dx dz` (a door: its point, outward direction) and
+  `PAD r h scale` (a raised pad's table) rows, from `Utils/BaseKit/kit_snaps.json`
+  (written by `blender_kit.py`); `footprints.json` stays `indent=0, sort_keys`.
+  Corridors are grouped `corridor_<k>` and listed under "Corridors" after a
+  category's other pieces; walkway pieces are hidden rows.
+- Base text: a mount's pad is an `LPAD2` with `RAISED h r` (no marking, no
+  ground grade; its table an `ElevMgr` deck added after the objects' Setup);
+  `basekit::SyncMounts` keeps one per mount on every commit. Walkway objects
+  carry `WALKWAY <tag>`; `SyncDecks` writes `STRIP x0 z0 x1 z1 w h` rows;
+  `ElevationManager::AddStrip`/`OnStrip`. `builder::Normalise` (SyncMounts +
+  DropOrphanWalkways) is what `Editor::Commit` does first and what the
+  builder expects back (undo steps compare against it).
+- Rules: walkway pieces skip OnDeck and their own tag's overlaps; an aerostat
+  under a walkway cannot move ("a walkway is attached"); one removed drops
+  its walkway, unless a ship is on the strip (by height: a ship resting on a
+  strip is not LANDED by status); a launch mount needs the ground.
+- Core fixes: `Orbiter::KillVessels` frees a deleted vessel's pads (a base
+  edit dereferenced it); `Base::ScanObjectMeshes` skips groups an object
+  declines in both passes. Vulkan base-view drivers read `ORBITER_LOG`.
+- Lua `base_objects` gives `rot` in radians (input tests: no degree maths).
+- Deferred from the M9 review: Lua remove/move of a raised pad is put back
+  by SyncMounts (renumbered); SyncMounts rewrites the pad's lines; two mounts
+  moved at once may swap pads; an aerostat scripted ~12 m sideways keeps its
+  walkway; DrawPorts' taken test ignores height; `base_add_walkway` on a ground
+  base makes no strip; the Walkway tool's first aerostat is an index.
+- Deferred from the M9 playtest: the builder's hint text truncated and a
+  stale red message; mounts listed (then refused) on floating bases;
+  `base_hulls_ready` crashes on wrong argument types; Tests/Fsr4Test.cmake
+  reads a stale Orbiter.log under ctest.
 
 ## Notes for later milestones (from M8)
 

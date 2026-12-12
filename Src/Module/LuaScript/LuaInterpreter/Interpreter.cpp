@@ -972,6 +972,7 @@ void Interpreter::LoadAPI ()
 		{"base_add_pad", oapi_base_add_pad}, // [basebuilder]
 		{"base_add_runway", oapi_base_add_runway}, // [basebuilder]
 		{"base_add_road", oapi_base_add_road}, // [basebuilder] M8
+		{"base_add_walkway", oapi_base_add_walkway}, // [basebuilder] M9
 		{"base_groundmarks", oapi_base_groundmarks}, // [basebuilder] M8
 		{"base_move_object", oapi_base_move_object}, // [basebuilder]
 		{"base_remove_object", oapi_base_remove_object}, // [basebuilder]
@@ -3487,6 +3488,13 @@ int Interpreter::oapi_base_add_runway (lua_State *L)
 	char err[256] = "";
 	int i = ::oapiBaseAddRunway (lua_toObject (L, 1), luaL_checkstring (L, 2), luaL_checknumber (L, 3), luaL_checknumber (L, 4), luaL_checknumber (L, 5),
 		luaL_checknumber (L, 6), luaL_checknumber (L, 7), lua_toboolean (L, 8) != 0, err, sizeof (err));
+	return BaseEditIndex (L, i, err);
+}
+/*** @function base_add_walkway @tparam handle hplanet @tparam string base @tparam int aerostat1 object index @tparam int aerostat2 object index @treturn int index of its first object (nil: refused) @treturn string */
+int Interpreter::oapi_base_add_walkway (lua_State *L)
+{
+	char err[256] = "";
+	int i = ::oapiBaseAddWalkway (lua_toObject (L, 1), luaL_checkstring (L, 2), (int)luaL_checkinteger (L, 3), (int)luaL_checkinteger (L, 4), err, sizeof (err));
 	return BaseEditIndex (L, i, err);
 }
 /*** @function base_add_road @tparam handle hplanet @tparam string base @tparam number x @tparam number z @tparam number heading [rad] @tparam number length @tparam number width @treturn int index @treturn string */

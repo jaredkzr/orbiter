@@ -5855,6 +5855,12 @@ OAPIFUNC int oapiBaseAddPad (OBJHANDLE hPlanet, const char *base, int size, doub
 OAPIFUNC int oapiBaseAddRunway (OBJHANDLE hPlanet, const char *base, double x, double z, double heading, double length, double width, bool lights, char *err, int errlen);
 /// [basebuilder] M8: a road (centre x, z, heading [rad] as a runway's, length and width [m]); its index, or -1
 OAPIFUNC int oapiBaseAddRoad (OBJHANDLE hPlanet, const char *base, double x, double z, double heading, double length, double width, char *err, int errlen);
+/**
+ * \brief [basebuilder] M9: a walkway between two aerostats of a floating base
+ *   (their object indices), its length fitted (26 to 200 m edge to edge)
+ * \return the walkway's first object's index; -1: refused (err: why)
+ */
+OAPIFUNC int oapiBaseAddWalkway (OBJHANDLE hPlanet, const char *base, int aerostat1, int aerostat2, char *err, int errlen);
 OAPIFUNC bool oapiBaseMoveObject (OBJHANDLE hPlanet, const char *base, int index, double x, double z, double rot, char *err, int errlen);
 OAPIFUNC bool oapiBaseRemoveObject (OBJHANDLE hPlanet, const char *base, int index, char *err, int errlen);
 /// [basebuilder] M5: a base's whole object list in one edit (BASE-V2.0 object

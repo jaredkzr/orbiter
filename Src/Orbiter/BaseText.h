@@ -61,6 +61,11 @@ enum class PadSize { Small, Medium, Large };
 
 Object MakeMesh (const std::string &file, double x, double z, double rotDeg);
 Object MakePad (PadSize s, double x, double z, double rotDeg);
+/// [basebuilder] M9: a launch mount's pad: LPAD2 with "RAISED h r" (drawn by
+/// nothing - its mount is - its top a deck of radius r, h over the ground)
+Object MakeMountPad (double x, double z, double rotDeg, double scale, double h, double r);
+/// [basebuilder] M9: a raised pad (an LPAD with a RAISED line): its h, r
+bool RaisedPad (const Object &o, double *h = nullptr, double *r = nullptr);
 Object MakeRunway (double x, double z, double headingDeg, double length, double width);
 Object MakeRunwayLights (double x, double z, double headingDeg, double length, double width);
 /// [basebuilder] M8: a road (ROAD: END1, END2, WIDTH, as a runway): laid on
@@ -95,9 +100,33 @@ bool IsAerostat (const Object &o);
 /// The head's BEGIN_DECKS circles ("x z radius height" lines)
 std::vector<Deck> Decks (const Doc &d);
 /// A floating base: its BEGIN_DECKS block rewritten, one DECK_RADIUS circle
-/// per aerostat ("x z 75 0"; added before the object list when missing).
-/// A ground base: unchanged
+/// per aerostat ("x z 75 0"; added before the object list when missing),
+/// then one STRIP per walkway (M9). A ground base: unchanged
 void SyncDecks (Doc &d);
+
+// [basebuilder] M9: aerostat walkways. A walkway joins two decks along the
+// line of their centres: an end on each rim (BaseKit\space_walkway_end, its
+// +z away from its own deck), N spans between (space_walkway_span, 24 m,
+// SCALE 1 1 k to fit), every object with the line "WALKWAY <tag>". Its strip
+// of deck (BEGIN_DECKS "STRIP x0 z0 x1 z1 width height") runs from 1 m inside
+// one rim to 1 m inside the other: ships and the camera stand on it
+const double WALKWAY_WIDTH = 6.0;  ///< its strip [m]
+const double WALKWAY_MIN = 26.0;   ///< edge to edge [m]
+const double WALKWAY_MAX = 200.0;
+const double WALKWAY_SPAN = 24.0;  ///< a span's length unstretched [m]
+struct Strip { double x0, z0, x1, z1, w, h; }; ///< a strip of deck, base frame [m]
+/// The head's BEGIN_DECKS strips
+std::vector<Strip> Strips (const Doc &d);
+/// A walkway between decks a and b (its tag the first "w<n>" d has not used);
+/// false: the decks' edges closer than WALKWAY_MIN ("too short (N m)") or
+/// farther than WALKWAY_MAX ("too long (N m)") apart, or already joined
+/// ("those decks are already joined")
+bool MakeWalkway (const Doc &d, const Deck &a, const Deck &b, std::vector<Object> &out, std::string *err = nullptr);
+/// An object's walkway tag ("" none)
+std::string WalkwayTag (const Object &o);
+/// Walkways whose two ends are not both on an aerostat's rim (DECK_RADIUS
+/// +- 1 m from its centre: an aerostat moved or removed) removed whole
+void DropOrphanWalkways (Doc &d);
 
 } // namespace basetext
 
