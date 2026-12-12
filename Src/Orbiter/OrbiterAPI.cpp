@@ -46,6 +46,7 @@
 #include <algorithm>
 #include <zlib.h>
 #include "DrawAPI.h"
+#include "LaunchSpawn.h" // [basebuilder] M6
 
 #include "Orbitersdk.h"
 
@@ -2645,6 +2646,30 @@ DLLEXPORT bool oapiBuilderState (int *step, char *body, int bodylen, char *base,
 	if (verdict) *verdict = s.verdict;
 	if (why && whylen > 0) snprintf (why, whylen, "%s", s.why.c_str ());
 	return s.on;
+}
+
+static OBJHANDLE LaunchResult (const launch::Result &r, char *err, int errlen)
+{
+	if (err && errlen > 0) snprintf (err, errlen, "%s", r.err.c_str ());
+	return (OBJHANDLE)r.v;
+}
+
+DLLEXPORT OBJHANDLE oapiLaunchOnPad (OBJHANDLE hPlanet, const char *base, int pad, const char *cls, const char *name, char *err, int errlen)
+{
+	return LaunchResult (launch::OnPad (EditPlanet (hPlanet), base ? base : "", pad, cls ? cls : "", name ? name : ""), err, errlen);
+}
+
+DLLEXPORT OBJHANDLE oapiLaunchOnRunway (OBJHANDLE hPlanet, const char *base, int rwy, int end, const char *cls, const char *name, char *err, int errlen)
+{
+	return LaunchResult (launch::OnRunway (EditPlanet (hPlanet), base ? base : "", rwy, end, cls ? cls : "", name ? name : ""), err, errlen);
+}
+
+DLLEXPORT OBJHANDLE oapiLaunchToOrbit (OBJHANDLE hPlanet, double apKm, double peKm, double incDeg, double lanDeg, const char *cls, const char *name, char *err, int errlen)
+{
+	launch::OrbitRequest q;
+	q.apPe = true, q.apKm = apKm, q.peKm = peKm;
+	q.incDeg = incDeg, q.lanDeg = lanDeg;
+	return LaunchResult (launch::ToOrbit (EditPlanet (hPlanet), q, cls ? cls : "", name ? name : ""), err, errlen);
 }
 
 DLLEXPORT int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base)

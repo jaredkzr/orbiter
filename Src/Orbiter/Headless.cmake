@@ -75,6 +75,7 @@ set(headless_src
 	GroundClearing.cpp
 	Builder.cpp
 	Launch.cpp
+	LaunchSpawn.cpp
 	BaseEdit.cpp
 	WorldBases.cpp
 	WorldStore.cpp

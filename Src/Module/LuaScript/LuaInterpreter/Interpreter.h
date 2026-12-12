@@ -433,6 +433,9 @@ protected:
 	static int oapi_base_objects_text (lua_State *L);
 	static int oapi_base_reset (lua_State *L);
 	static int oapi_builder_state (lua_State *L); // [basebuilder] M5
+	static int oapi_launch_pad (lua_State *L); // [basebuilder] M6
+	static int oapi_launch_runway (lua_State *L);
+	static int oapi_launch_orbit (lua_State *L);
 	static int oapi_get_baseequpos (lua_State *L);
 	static int oapi_get_basepadcount (lua_State *L);
 	static int oapi_get_basepadequpos (lua_State *L);

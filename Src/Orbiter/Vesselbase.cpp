@@ -140,6 +140,7 @@ void SurfParam::SetLanded (double _lng, double _lat, double _alt, double _dir, c
 	lat = _lat;
 	alt = _alt;
 	rad = ref->Size() + alt + (planet ? planet->Elevation (lng, lat) : 0.0);
+	alt0 = rad - ref->Size(); // [basebuilder] (set down at run time: the mean-radius altitude was the one from before, off by the planet's motion in the frame - 230 m on the Moon)
 	slng = sin(lng), clng = cos(lng), slat = sin(lat), clat = cos(lat);
 	ref->EquatorialToLocal (slng, clng, slat, clat, rad, ploc);
 

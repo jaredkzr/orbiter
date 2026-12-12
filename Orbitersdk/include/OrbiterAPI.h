@@ -5854,6 +5854,14 @@ OAPIFUNC bool oapiBaseReset (OBJHANDLE hPlanet, const char *name, char *err, int
 /// step 0 site, 1 place; selected: an object's index (-1 none); verdict:
 /// the ghost's rule verdict (0 ok, 1 warning, 2 refused) and its reason (why)
 OAPIFUNC bool oapiBuilderState (int *step, char *body, int bodylen, char *base, int baselen, int *selected, int *undo, int *redo, int *verdict, char *why, int whylen);
+/// [basebuilder] M6: a ship of class cls put on pad (0-based) of a base, in focus (name null or
+/// empty: "<class>-N"); null and err: refused ("pad N is taken by X", "X is too big for pad N", ...)
+OAPIFUNC OBJHANDLE oapiLaunchOnPad (OBJHANDLE hPlanet, const char *base, int pad, const char *cls, const char *name, char *err, int errlen);
+/// [basebuilder] M6: a ship at the start of a runway (0-based) from its end (0: END1, 1: END2)
+OAPIFUNC OBJHANDLE oapiLaunchOnRunway (OBJHANDLE hPlanet, const char *base, int rwy, int end, const char *cls, const char *name, char *err, int errlen);
+/// [basebuilder] M6: a ship on an orbit about a body over its equator: apoapsis and periapsis
+/// altitudes [km] (equal: circular), inclination and ascending node [deg]
+OAPIFUNC OBJHANDLE oapiLaunchToOrbit (OBJHANDLE hPlanet, double apKm, double peKm, double incDeg, double lanDeg, const char *cls, const char *name, char *err, int errlen);
 /// a base's objects as they will be (with the queued edits): their number (-1 no such base), each one's keyword and place
 OAPIFUNC int oapiBaseObjectCount (OBJHANDLE hPlanet, const char *base);
 OAPIFUNC bool oapiBaseObject (OBJHANDLE hPlanet, const char *base, int index, char *keyword, int keywordlen, double *x, double *z, double *rot);

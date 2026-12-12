@@ -985,6 +985,9 @@ void Interpreter::LoadAPI ()
 		{"base_objects_text", oapi_base_objects_text},
 		{"base_reset", oapi_base_reset},
 		{"builder_state", oapi_builder_state},
+		{"launch_pad", oapi_launch_pad}, // [basebuilder] M6
+		{"launch_runway", oapi_launch_runway},
+		{"launch_orbit", oapi_launch_orbit},
 		{"create_annotation", oapiCreateAnnotation},
 		{"del_annotation", oapiDelAnnotation},
 		{"get_annotations", oapiGetAnnotations},
@@ -3515,6 +3518,44 @@ int Interpreter::oapi_base_objects_text (lua_State *L)
 	return 1;
 }
 /*** @function base_reset @tparam handle hplanet @tparam string name a stock base @treturn bool ok @treturn string why not */
+// [basebuilder] M6: a launch's result: the ship's handle, or nil and why not
+static int LaunchReturn (lua_State *L, OBJHANDLE h, const char *err)
+{
+	if (h) { lua_pushlightuserdata (L, h); return 1; }
+	lua_pushnil (L);
+	lua_pushstring (L, err);
+	return 2;
+}
+/*** [basebuilder] M6: a ship put on a base's free pad, in focus.
+@function launch_pad @tparam handle hplanet @tparam string base @tparam int pad (from 1) @tparam string class @tparam[opt] string name
+@treturn handle|nil the ship @treturn string why not */
+int Interpreter::oapi_launch_pad (lua_State *L)
+{
+	char err[256] = "";
+	OBJHANDLE h = ::oapiLaunchOnPad (lua_toObject (L, 1), luaL_checkstring (L, 2), (int)luaL_checkinteger (L, 3) - 1, luaL_checkstring (L, 4), luaL_optstring (L, 5, ""), err, sizeof (err));
+	return LaunchReturn (L, h, err);
+}
+/*** [basebuilder] M6: a ship at a runway's start, in focus.
+@function launch_runway @tparam handle hplanet @tparam string base @tparam int runway (from 1) @tparam int end (1 or 2) @tparam string class @tparam[opt] string name
+@treturn handle|nil the ship @treturn string why not */
+int Interpreter::oapi_launch_runway (lua_State *L)
+{
+	char err[256] = "";
+	OBJHANDLE h = ::oapiLaunchOnRunway (lua_toObject (L, 1), luaL_checkstring (L, 2), (int)luaL_checkinteger (L, 3) - 1, (int)luaL_checkinteger (L, 4) - 1, luaL_checkstring (L, 5), luaL_optstring (L, 6, ""), err, sizeof (err));
+	return LaunchReturn (L, h, err);
+}
+/*** [basebuilder] M6: a ship on an orbit over a body's equator, in focus.
+@function launch_orbit @tparam handle hplanet @tparam table orbit {alt=} or {ap=, pe=} [km], inc, lan [deg] @tparam string class @tparam[opt] string name
+@treturn handle|nil the ship @treturn string why not */
+int Interpreter::oapi_launch_orbit (lua_State *L)
+{
+	char err[256] = "";
+	luaL_checktype (L, 2, LUA_TTABLE);
+	auto field = [&](const char *k, double d) { lua_getfield (L, 2, k); double x = lua_isnumber (L, -1) ? lua_tonumber (L, -1) : d; lua_pop (L, 1); return x; };
+	double alt = field ("alt", 0.0), ap = field ("ap", alt), pe = field ("pe", alt), inc = field ("inc", 0.0), lan = field ("lan", 0.0);
+	OBJHANDLE h = ::oapiLaunchToOrbit (lua_toObject (L, 1), ap, pe, inc, lan, luaL_checkstring (L, 3), luaL_optstring (L, 4, ""), err, sizeof (err));
+	return LaunchReturn (L, h, err);
+}
 int Interpreter::oapi_base_reset (lua_State *L)
 {
 	char err[256] = "";
