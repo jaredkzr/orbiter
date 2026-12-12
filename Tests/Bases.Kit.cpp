@@ -317,3 +317,47 @@ TEST_CASE ("Ground cut around what lies on it", "[Subtract]")
 	for (const basekit::Pt &p : t) zmax = std::max (zmax, p.z);
 	CHECK (zmax == Approx (10));
 }
+
+// ---- [basebuilder] M9: snap ports and raised pads
+
+TEST_CASE ("A piece's snap ports and raised pad", "[Ports]")
+{
+	basekit::Catalogue c;
+	std::string err;
+	REQUIRE (c.Parse ("PIECE m\n  NAME M\n  CATEGORY launch\n  PORT 0 1.9 12.7 0 1\n  PAD 7 6 1\nEND\n", &err));
+	const basekit::Piece *p = c.Find ("m");
+	REQUIRE (p);
+	REQUIRE (p->ports.size () == 1);
+	CHECK (p->ports[0].y == Approx (1.9));
+	CHECK (p->ports[0].z == Approx (12.7));
+	CHECK (p->ports[0].dz == Approx (1.0));
+	CHECK (p->hasPad);
+	CHECK (p->padR == Approx (7.0));
+	CHECK (p->padH == Approx (6.0));
+	CHECK (p->padScale == Approx (1.0));
+	CHECK_FALSE (c.Parse ("PIECE m\n  PORT 0 1.9 12.7 0\nEND\n", &err));
+	CHECK (err.find ("line 2") != std::string::npos);
+	CHECK_FALSE (c.Parse ("PIECE m\n  PAD 7 6\nEND\n", &err));
+}
+
+TEST_CASE ("The kit's habs, dome and greenhouse have doors to snap to", "[Ports]")
+{
+	basekit::Catalogue c;
+	REQUIRE (c.Load (KIT_CFG));
+	auto port = [&](const char *mesh, double y, double z) {
+		const basekit::Piece *p = c.Find (mesh);
+		REQUIRE (p);
+		REQUIRE (p->ports.size () == 1);
+		CHECK (p->ports[0].x == Approx (0.0));
+		CHECK (p->ports[0].y == Approx (y));
+		CHECK (p->ports[0].z == Approx (z));
+		CHECK (p->ports[0].dx == Approx (0.0));
+		CHECK (p->ports[0].dz == Approx (1.0));
+	};
+	for (const char *b : { "moon", "mars", "mercury", "titan", "callisto", "ceres" })
+		port ((std::string ("space_hab_") + b).c_str (), 1.9, 12.70);
+	port ("space_hab_europa", 4.3, 12.70);
+	port ("space_dome", 1.9, 27.25);
+	port ("space_greenhouse", 1.9, 20.15);
+	CHECK_FALSE (c.Find ("space_hab_moon")->hasPad);
+}

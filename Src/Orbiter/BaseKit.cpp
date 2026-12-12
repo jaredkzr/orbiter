@@ -88,6 +88,14 @@ bool Catalogue::Parse (const std::string &text, std::string *err)
 			double v[7];
 			if (!Numbers (ss, v, 7)) return fail (n, "LIGHT takes seven numbers");
 			cur->lights.push_back ({ v[0], v[1], v[2], v[3], v[4], v[5], v[6] });
+		} else if (K == "PORT") {
+			double v[5];
+			if (!Numbers (ss, v, 5)) return fail (n, "PORT takes five numbers");
+			cur->ports.push_back ({ v[0], v[1], v[2], v[3], v[4] });
+		} else if (K == "PAD") {
+			double v[3];
+			if (!Numbers (ss, v, 3)) return fail (n, "PAD takes three numbers");
+			cur->hasPad = true, cur->padR = v[0], cur->padH = v[1], cur->padScale = v[2];
 		} else return fail (n, "unknown keyword " + key);
 	}
 	if (cur) return fail (n, "PIECE " + cur->mesh + " without END");

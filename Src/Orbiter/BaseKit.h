@@ -26,6 +26,10 @@ namespace basekit {
 /// A light of a piece (its frame), as kit_lights.json
 struct Light { double x, y, z, r, g, b, size; };
 
+/// [basebuilder] M9: a snap point of a piece (its frame): where a corridor
+/// end mates, (dx, dz) its outward direction (unit)
+struct Port { double x, y, z, dx, dz; };
+
 struct Piece {
 	std::string mesh;     ///< file name under Meshes/BaseKit, without .msh
 	std::string name;     ///< display name
@@ -35,6 +39,11 @@ struct Piece {
 	bool hasBox = false;
 	double lo[3] = { 0, 0, 0 }, hi[3] = { 0, 0, 0 }; ///< footprint box [m]
 	std::vector<Light> lights;
+	std::vector<Port> ports; ///< [basebuilder] M9 (PORT x y z dx dz)
+	/// [basebuilder] M9: a launch mount's raised pad (PAD r h scale): its
+	/// table a deck of radius padR, padH over the ground, a pad of padScale
+	bool hasPad = false;
+	double padR = 0.0, padH = 0.0, padScale = 1.0;
 };
 
 class Catalogue {

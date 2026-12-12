@@ -1,0 +1,101 @@
+{
+ "space_dome": {
+  "ports": [
+   [
+    0,
+    1.9,
+    27.25,
+    0,
+    1
+   ]
+  ]
+ },
+ "space_greenhouse": {
+  "ports": [
+   [
+    0,
+    1.9,
+    20.15,
+    0,
+    1
+   ]
+  ]
+ },
+ "space_hab_callisto": {
+  "ports": [
+   [
+    0,
+    1.9,
+    12.7,
+    0,
+    1
+   ]
+  ]
+ },
+ "space_hab_ceres": {
+  "ports": [
+   [
+    0,
+    1.9,
+    12.7,
+    0,
+    1
+   ]
+  ]
+ },
+ "space_hab_europa": {
+  "ports": [
+   [
+    0,
+    4.3,
+    12.7,
+    0,
+    1
+   ]
+  ]
+ },
+ "space_hab_mars": {
+  "ports": [
+   [
+    0,
+    1.9,
+    12.7,
+    0,
+    1
+   ]
+  ]
+ },
+ "space_hab_mercury": {
+  "ports": [
+   [
+    0,
+    1.9,
+    12.7,
+    0,
+    1
+   ]
+  ]
+ },
+ "space_hab_moon": {
+  "ports": [
+   [
+    0,
+    1.9,
+    12.7,
+    0,
+    1
+   ]
+  ]
+ },
+ "space_hab_titan": {
+  "ports": [
+   [
+    0,
+    1.9,
+    12.7,
+    0,
+    1
+   ]
+  ]
+ }
+}
