@@ -100,7 +100,7 @@ set_tests_properties(Launch.Model PROPERTIES TIMEOUT 60)
 
 add_executable(Builder.Model Builder.Model.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Builder.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseKit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseText.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
 target_include_directories(Builder.Model PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
-target_compile_definitions(Builder.Model PRIVATE KIT_CFG="${CMAKE_SOURCE_DIR}/Config/BaseKit/Catalogue.cfg")
+target_compile_definitions(Builder.Model PRIVATE KIT_CFG="${CMAKE_SOURCE_DIR}/Config/BaseKit/Catalogue.cfg" APHRODITE_CFG="${CMAKE_SOURCE_DIR}/Src/Celbody/Vsop87/Venus/Config/Venus/Base/Aphrodite.cfg")
 target_link_libraries(Builder.Model Catch2::Catch2WithMain)
 set_target_properties(Builder.Model PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME Builder.Model COMMAND $<TARGET_FILE:Builder.Model>)

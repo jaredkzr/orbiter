@@ -5,6 +5,8 @@
 #include <catch2/catch_approx.hpp>
 #include "Builder.h"
 #include <cmath>
+#include <fstream>
+#include <sstream>
 
 using Catch::Approx;
 
@@ -215,4 +217,88 @@ TEST_CASE ("A base's reach and middle", "[ShipRange][Middle]")
 	builder::Middle ({}, x, z);
 	CHECK (x == 0);
 	CHECK (z == 0);
+}
+
+// [basebuilder] M7: floating bases
+namespace {
+basetext::Doc Float0 ()
+{
+	basetext::Doc d;
+	basetext::Parse (basetext::NewFloatingBase ("Sky", 105.0, -5.0, 55000.0), d);
+	return d;
+}
+}
+
+TEST_CASE ("Rules: a floating base", "[FloatingRules]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Float0 ();
+	Flat g;
+	g.water = true, g.slope = 40.0; // (the ground far below: neither counts)
+	d.objects.push_back (basetext::MakePad (basetext::PadSize::Small, 40, 0, 0)); // (corners at 68 m)
+	builder::Check k = builder::Rules (d, 1, c, g, {});
+	CHECK (k.v == builder::OK);
+	CHECK (k.why == "");
+	basetext::SetPlace (d.objects[1], 60, 0, 0); // (centre on, corners at 87 m: over the rim)
+	k = builder::Rules (d, 1, c, g, {});
+	CHECK (k.v == builder::BAD);
+	CHECK (k.why == "off the deck");
+	basetext::SetPlace (d.objects[1], 100, 0, 0);
+	CHECK (builder::Rules (d, 1, c, g, {}).why == "off the deck");
+	basetext::SetPlace (d.objects[1], 40, 0, 0);
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_aerostat", 100, 0, 0));
+	k = builder::Rules (d, 2, c, g, {});
+	CHECK (k.v == builder::BAD);
+	CHECK (k.why == "overlaps space_aerostat");
+	basetext::SetPlace (d.objects[2], 400, 0, 0);
+	CHECK (builder::Rules (d, 2, c, g, {}).v == builder::OK);
+	// a pad on the second deck
+	d.objects.push_back (basetext::MakePad (basetext::PadSize::Small, 400, 30, 0));
+	CHECK (builder::Rules (d, 3, c, g, {}).v == builder::OK);
+	// an aerostat with a ship on its deck: not moved
+	builder::Ship s { { 0, 0, 10, 10, 0 }, "F1" };
+	CHECK (builder::Rules (d, 0, c, g, { s }).why == "a ship is there: F1");
+}
+
+TEST_CASE ("Whole-list changes keep the decks", "[DeckCheck]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Float0 ();
+	d.objects.push_back (basetext::MakePad (basetext::PadSize::Small, 30, 0, 0));
+	CHECK (builder::DeckCheck (d, c).v == builder::OK);
+	basetext::Doc none = d;
+	none.objects.erase (none.objects.begin ());
+	none.objects.clear ();
+	builder::Check k = builder::DeckCheck (none, c);
+	CHECK (k.v == builder::BAD);
+	CHECK (k.why == "a floating base keeps one aerostat");
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_aerostat", 400, 0, 0));
+	d.objects.push_back (basetext::MakePad (basetext::PadSize::Small, 400, 0, 0));
+	CHECK (builder::DeckCheck (d, c).v == builder::OK);
+	basetext::Doc gone = d;
+	gone.objects.erase (gone.objects.begin () + 2); // (the second aerostat, its pad left)
+	k = builder::DeckCheck (gone, c);
+	CHECK (k.v == builder::BAD);
+	CHECK (k.why == "pieces would be off a deck");
+	basetext::Doc ground = Base0 ();
+	CHECK (builder::DeckCheck (ground, c).v == builder::OK);
+}
+
+TEST_CASE ("Stock Aphrodite is on its deck", "[FloatingStock]")
+{
+	basekit::Catalogue c = Kit ();
+	std::ifstream f (APHRODITE_CFG);
+	REQUIRE (f.good ());
+	std::stringstream ss;
+	ss << f.rdbuf ();
+	basetext::Doc d;
+	REQUIRE (basetext::Parse (ss.str (), d));
+	CHECK (basetext::Floating (d));
+	CHECK (builder::DeckCheck (d, c).v == builder::OK);
+	Flat g;
+	for (int i = 0; i < (int)d.objects.size (); i++)
+		CHECK (builder::Rules (d, i, c, g, {}, &d).why != "off the deck");
+	std::string before = basetext::Write (d);
+	basetext::SyncDecks (d);
+	CHECK (basetext::Write (d) == before);
 }

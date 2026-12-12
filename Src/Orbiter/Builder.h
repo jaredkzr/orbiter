@@ -44,11 +44,27 @@ struct Ship { basekit::Rect rect; std::string name; };
 /// the rules for the object at index of d where d places it: another piece's
 /// footprint overlapped (BAD "overlaps <its mesh or keyword>"), a ship within
 /// SHIP_MARGIN (BAD "a ship is there: <name>"), open sea under its centre (BAD
-/// "open sea"), ground steeper than SLOPE_WARN (WARN "steep ground (N deg)")
+/// "open sea"), ground steeper than SLOPE_WARN (WARN "steep ground (N deg)");
+/// on a floating base, a piece off the decks (BAD "off the deck"), no water
+/// or slope rules
 /// With before (the list before a move or turn of that object), overlaps
 /// it already had there are not counted: stock bases stack their old objects.
 Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships,
 	const basetext::Doc *before = nullptr);
+
+// [basebuilder] M7: floating bases. Their pieces stand on the aerostats'
+// decks (basetext::Decks), not on the ground: no water or slope rules;
+// aerostats overlap only other aerostats, other pieces only other pieces
+const double DECK_OVERHANG = 10.0; ///< how far a piece may reach over a deck's rim [m]
+/// a footprint on one of decks: its centre within the circle, its corners
+/// within the radius + DECK_OVERHANG
+bool OnDeck (const basekit::Rect &r, const std::vector<basetext::Deck> &decks);
+/// the decks d's aerostats make (as basetext::SyncDecks writes them)
+std::vector<basetext::Deck> AerostatDecks (const basetext::Doc &d);
+/// a whole-list change to a floating base (a delete, an undo or redo): BAD
+/// "a floating base keeps one aerostat" with none left, BAD "pieces would be
+/// off a deck" when another piece is off every deck; OK for a ground base
+Check DeckCheck (const basetext::Doc &after, const basekit::Catalogue &c);
 
 /// a whole-list change (a delete, an undo or redo) next to a ship: every
 /// object added, changed or removed between before and after, its footprint

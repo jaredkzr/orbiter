@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <sstream>
 
 namespace basetext {
@@ -316,6 +317,85 @@ double Footprint (const Doc &d)
 		r = std::max (r, std::hypot (x, z) + reach);
 	}
 	return r;
+}
+
+// [basebuilder] M7: floating bases
+
+std::string NewFloatingBase (const std::string &name, double lngDeg, double latDeg, double altitude)
+{
+	char loc[96];
+	snprintf (loc, sizeof (loc), "%+.6f %+.6f", lngDeg, latDeg);
+	Doc d;
+	Parse ("BASE-V2.0\nName = " + name + "\nLocation = " + loc + "\nSize = 300\n"
+		"; a floating base: its decks " + Num (altitude) + " m up\nAltitude = " + Num (altitude) + "\n\n"
+		"BEGIN_OBJECTLIST\nEND_OBJECTLIST\n", d);
+	d.objects.push_back (MakeMesh ("BaseKit\\space_aerostat", 0, 0, 0));
+	SyncDecks (d);
+	return Write (d);
+}
+
+bool Floating (const Doc &d, double *altitude)
+{
+	std::string v = Header (d, "Altitude");
+	if (v.empty ()) return false;
+	if (altitude) *altitude = atof (v.c_str ());
+	return true;
+}
+
+bool IsAerostat (const Object &o)
+{
+	if (Upper (o.keyword) != "MESH") return false;
+	for (const std::string &l : o.lines) {
+		std::string t = Trim (l);
+		if (Upper (t.substr (0, 4)) != "FILE") continue;
+		std::string f = Trim (t.substr (4));
+		size_t sl = f.find_last_of ("\\/");
+		return Upper (sl == std::string::npos ? f : f.substr (sl + 1)) == "SPACE_AEROSTAT";
+	}
+	return false;
+}
+
+std::vector<Deck> Decks (const Doc &d)
+{
+	std::vector<Deck> v;
+	bool in = false;
+	for (const std::string &l : d.head) {
+		std::string t = Upper (Trim (l));
+		if (t == "BEGIN_DECKS") { in = true; continue; }
+		if (t == "END_DECKS") { in = false; continue; }
+		Deck k;
+		if (in && !t.empty () && t[0] != ';' && sscanf (t.c_str (), "%lf %lf %lf %lf", &k.x, &k.z, &k.r, &k.h) == 4) v.push_back (k);
+	}
+	return v;
+}
+
+void SyncDecks (Doc &d)
+{
+	if (!Floating (d)) return;
+	std::vector<std::string> lines;
+	for (const Object &o : d.objects) {
+		double x, z, rot;
+		if (IsAerostat (o) && Place (o, x, z, rot)) lines.push_back (Num (x) + " " + Num (z) + " " + Num (DECK_RADIUS) + " 0");
+	}
+	size_t b = d.head.size (), e = d.head.size ();
+	for (size_t i = 0; i < d.head.size (); i++) {
+		std::string t = Upper (Trim (d.head[i]));
+		if (t == "BEGIN_DECKS") b = i;
+		else if (t == "END_DECKS" && b < d.head.size ()) { e = i; break; }
+	}
+	if (b < d.head.size () && e < d.head.size ()) {
+		d.head.erase (d.head.begin () + b + 1, d.head.begin () + e);
+		d.head.insert (d.head.begin () + b + 1, lines.begin (), lines.end ());
+		return;
+	}
+	// (none yet: before the object list's BEGIN line, or at the head's end)
+	size_t at = d.head.size ();
+	if (d.hasList && at && Upper (Trim (d.head.back ())) == "BEGIN_OBJECTLIST") at--;
+	std::vector<std::string> block { "BEGIN_DECKS" };
+	block.insert (block.end (), lines.begin (), lines.end ());
+	block.push_back ("END_DECKS");
+	block.push_back ("");
+	d.head.insert (d.head.begin () + at, block.begin (), block.end ());
 }
 
 } // namespace basetext

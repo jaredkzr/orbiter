@@ -75,6 +75,17 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 	std::vector<basekit::Rect> mine;
 	for (size_t i = 0; i < r.size (); i++) if (owner[i] == index) mine.push_back (r[i]);
 	if (mine.empty ()) return k; // (nothing on the ground of its own: a runway's lights)
+	const bool floating = basetext::Floating (d);
+	const bool aero = floating && basetext::IsAerostat (d.objects[index]);
+	std::vector<bool> aeroOf (d.objects.size (), false); // (on a floating base: which objects are aerostats)
+	if (floating) {
+		for (size_t i = 0; i < d.objects.size (); i++) aeroOf[i] = basetext::IsAerostat (d.objects[i]);
+		if (!aero) {
+			std::vector<basetext::Deck> decks = AerostatDecks (d);
+			for (const basekit::Rect &m : mine)
+				if (!OnDeck (m, decks)) { k.v = BAD, k.why = "off the deck"; return k; }
+		}
+	}
 	std::set<int> had; // (the objects it overlapped before a move or turn)
 	if (before && index < (int)before->objects.size ()) {
 		std::vector<int> ob;
@@ -87,7 +98,7 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 	}
 	for (const basekit::Rect &m : mine) {
 		for (size_t i = 0; i < r.size (); i++)
-			if (owner[i] != index && !had.count (owner[i]) && Overlap (m, r[i])) {
+			if (owner[i] != index && !had.count (owner[i]) && (!floating || aeroOf[owner[i]] == aero) && Overlap (m, r[i])) {
 				k.v = BAD, k.why = "overlaps " + Label (d.objects[owner[i]]);
 				return k;
 			}
@@ -96,8 +107,9 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 			grown.hx += SHIP_MARGIN, grown.hz += SHIP_MARGIN;
 			if (Overlap (m, grown)) { k.v = BAD, k.why = "a ship is there: " + s.name; return k; }
 		}
-		if (g.Water (m.x, m.z)) { k.v = BAD, k.why = "open sea"; return k; }
+		if (!floating && g.Water (m.x, m.z)) { k.v = BAD, k.why = "open sea"; return k; }
 	}
+	if (floating) return k; // (the ground far below)
 	double slope = 0.0;
 	for (const basekit::Rect &m : mine) slope = std::max (slope, g.SlopeDeg (m));
 	if (slope > SLOPE_WARN) {
@@ -105,6 +117,42 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 		snprintf (buf, sizeof (buf), "steep ground (%.0f deg)", slope);
 		k.v = WARN, k.why = buf;
 	}
+	return k;
+}
+
+bool OnDeck (const basekit::Rect &r, const std::vector<basetext::Deck> &decks)
+{
+	double cx[4], cz[4];
+	Corners (r, cx, cz);
+	for (const basetext::Deck &k : decks) {
+		if (std::hypot (r.x - k.x, r.z - k.z) > k.r) continue;
+		bool in = true;
+		for (int i = 0; i < 4 && in; i++) in = std::hypot (cx[i] - k.x, cz[i] - k.z) <= k.r + DECK_OVERHANG;
+		if (in) return true;
+	}
+	return false;
+}
+
+std::vector<basetext::Deck> AerostatDecks (const basetext::Doc &d)
+{
+	std::vector<basetext::Deck> v;
+	for (const basetext::Object &o : d.objects) {
+		double x, z, rot;
+		if (basetext::IsAerostat (o) && basetext::Place (o, x, z, rot)) v.push_back ({ x, z, basetext::DECK_RADIUS, 0.0 });
+	}
+	return v;
+}
+
+Check DeckCheck (const basetext::Doc &after, const basekit::Catalogue &c)
+{
+	Check k;
+	if (!basetext::Floating (after)) return k;
+	std::vector<basetext::Deck> decks = AerostatDecks (after);
+	if (decks.empty ()) { k.v = BAD, k.why = "a floating base keeps one aerostat"; return k; }
+	std::vector<int> owner;
+	std::vector<basekit::Rect> r = basekit::Footprints (after, c, &owner);
+	for (size_t i = 0; i < r.size (); i++)
+		if (!basetext::IsAerostat (after.objects[owner[i]]) && !OnDeck (r[i], decks)) { k.v = BAD, k.why = "pieces would be off a deck"; return k; }
 	return k;
 }
 

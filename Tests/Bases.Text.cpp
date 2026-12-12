@@ -162,3 +162,71 @@ TEST_CASE ("Objects as text round-trip", "[ObjectsText]")
 	CHECK_FALSE (basetext::ParseObjects ("MESH\n\tFILE x\n", o, &err)); // (no END)
 	CHECK_FALSE (err.empty ());
 }
+
+// [basebuilder] M7: floating bases
+static std::vector<std::string> DeckLines (const Doc &d)
+{
+	std::vector<std::string> v;
+	bool in = false;
+	for (const std::string &l : d.head) {
+		std::string t = l;
+		t.erase (0, t.find_first_not_of (" \t"));
+		t.erase (t.find_last_not_of (" \t\r") + 1);
+		if (t == "BEGIN_DECKS") { in = true; continue; }
+		if (t == "END_DECKS") { in = false; continue; }
+		if (in && !t.empty () && t[0] != ';') v.push_back (t);
+	}
+	return v;
+}
+
+TEST_CASE ("A floating base's text", "[FloatingText]")
+{
+	Doc d;
+	REQUIRE (Parse (NewFloatingBase ("Cloud Nine", 105.0, -5.0, 52000.0), d));
+	double alt = 0.0;
+	CHECK (Floating (d, &alt));
+	CHECK (alt == Approx (52000.0));
+	CHECK (Header (d, "Name") == "Cloud Nine");
+	REQUIRE (d.objects.size () == 1);
+	CHECK (IsAerostat (d.objects[0]));
+	CHECK_FALSE (IsAerostat (MakeMesh ("BaseKit\\space_aerostat_terminal", 0, 0, 0)));
+	CHECK_FALSE (IsAerostat (MakePad (PadSize::Small, 0, 0, 0)));
+	CHECK (DeckLines (d) == std::vector<std::string> { "0 0 75 0" });
+	REQUIRE (Decks (d).size () == 1);
+	CHECK (Decks (d)[0].r == Approx (DECK_RADIUS));
+	Doc g;
+	REQUIRE (Parse (NewBase ("Ground", 0, 0), g));
+	CHECK_FALSE (Floating (g));
+	CHECK (Decks (g).empty ());
+}
+
+TEST_CASE ("Decks follow the aerostats", "[SyncDecks]")
+{
+	Doc d;
+	REQUIRE (Parse (NewFloatingBase ("Cloud Nine", 105.0, -5.0, 52000.0), d));
+	d.head.insert (d.head.begin () + 1, "; a note of mine");
+	d.objects.push_back (MakeMesh ("BaseKit\\space_aerostat", 200, -12.5, 30));
+	d.objects.push_back (MakePad (PadSize::Small, 200, 0, 0));
+	SyncDecks (d);
+	CHECK (DeckLines (d) == std::vector<std::string> { "0 0 75 0", "200 -12.5 75 0" });
+	CHECK (Write (d).find ("; a note of mine") != std::string::npos);
+	d.objects.erase (d.objects.begin () + 1);
+	SyncDecks (d);
+	CHECK (DeckLines (d) == std::vector<std::string> { "0 0 75 0" });
+	Doc r;
+	REQUIRE (Parse (Write (d), r)); // (written and read back: the same decks)
+	CHECK (DeckLines (r) == DeckLines (d));
+	// an Altitude without a decks block: one is added
+	Doc a;
+	REQUIRE (Parse ("BASE-V2.0\nName = Bare\nLocation = 0 0\nAltitude = 1000\nBEGIN_OBJECTLIST\nEND_OBJECTLIST\n", a));
+	a.objects.push_back (MakeMesh ("BaseKit\\space_aerostat", 10, 20, 0));
+	SyncDecks (a);
+	CHECK (DeckLines (a) == std::vector<std::string> { "10 20 75 0" });
+	// a ground base: unchanged
+	Doc g;
+	REQUIRE (Parse (NewBase ("Ground", 0, 0), g));
+	g.objects.push_back (MakeMesh ("BaseKit\\space_aerostat", 0, 0, 0));
+	std::string before = Write (g);
+	SyncDecks (g);
+	CHECK (Write (g) == before);
+}
