@@ -87,6 +87,7 @@ set(common_src
 	BaseDoc.cpp
 	BaseText.cpp
 	BaseKit.cpp
+	GroundClearing.cpp
 	BaseEdit.cpp
 	WorldBases.cpp
 	WorldStore.cpp

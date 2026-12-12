@@ -211,6 +211,10 @@ namespace scatter {
 		/// map's cells), etile the thread's elevation tiles
 		void MakeObjects (int layer, int row, int col, std::vector<Instance> &inst, std::vector<double> &occ, std::vector<ElevationTile> *etile);
 		void Finish (std::vector<Instance> &inst, const std::vector<double> &occ) const;
+	public:
+		/// [basebuilder] cells about a point made again (the clearings changed: GroundClearing)
+		void Invalidate (const Vector &p, double radius);
+	private:
 		/// what Make sets up on first use, before Prefetch's threads (main thread)
 		void PrepareThreads () const;
 		double CoverFactor (const Layer &L, const Vector &rgb, double water, bool haveCover) const;

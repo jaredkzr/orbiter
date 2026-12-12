@@ -66,6 +66,20 @@ private:
 /// empty text and lights: kitlights.py's header line first.
 std::string SetKitLights (const std::string &vk, const basetext::Doc &d, const Catalogue &c);
 
+/// The ground an object covers: a rectangle of the base frame (centre x,
+/// z, half extents hx along its turned x, hz along its turned z, turned by
+/// rotDeg as the base files turn a piece) [m]
+struct Rect { double x, z, hx, hz, rotDeg; };
+/// a kit mesh with a footprint: its box (turned and scaled about its POS);
+/// a pad (LPADn): its square, half side 40 x SCALE; a RUNWAY: END1-END2 by
+/// WIDTH (its RUNWAYLIGHTS: nothing of their own); any other placed
+/// object: a square of half side its largest SCALE x or z, else MESH_REACH
+std::vector<Rect> Footprints (const basetext::Doc &d, const Catalogue &c);
+/// distance [m] from a point of the base frame to the nearest rectangle (0
+/// inside; very large for none)
+double Distance (const std::vector<Rect> &r, double x, double z);
+const double MESH_REACH = 50.0; ///< [m] (as BaseText's)
+
 /// (lower case, for lookups)
 std::string Lower (std::string s);
 

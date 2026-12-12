@@ -468,6 +468,7 @@ double GroundScatter::Clearance (const Vector &dir) const
 		self->basesDone = true;
 		for (DWORD i = 0; i < planet->nBase(); i++) {
 			const Base *b = planet->GetBase (i);
+			if (!b->Stock ()) continue; // ([basebuilder] a player's base: its pieces' footprints, below)
 			double lng, lat;
 			b->EquPos (lng, lat);
 			double r = b->FootprintRadius () + 150.0;
@@ -482,7 +483,20 @@ double GroundScatter::Clearance (const Vector &dir) const
 		double d = (dir - c.dir).length() * R;
 		if (d < c.r1) f = std::min (f, SmoothStep (c.r0, c.r1, d));
 	}
-	return f;
+	// [basebuilder] the ground text-made bases' pieces clear
+	return f * SmoothStep (CLEAR_MARGIN, CLEAR_MARGIN + CLEAR_FADE, planet->Clearing ().Distance (dir));
+}
+
+void GroundScatter::Invalidate (const Vector &, double)
+{
+	if (!active) return;
+	std::unique_lock<std::shared_mutex> lk (makeMtx);
+	{
+		std::lock_guard<std::mutex> pk (prefMtx);
+		prefetched.clear();
+	}
+	cells.clear();
+	generation++;
 }
 
 void GroundScatter::Clear (const Vector &p, double radius)

@@ -223,6 +223,10 @@ namespace cities {
 		void Near (const Vector &dir, double radius, std::vector<int> &out) const; // centres within radius [m]
 		void NearScan (const Vector &dir, double radius, std::vector<int> &out) const; // (Near: the bins' search)
 		double Clearance (const Vector &dir) const; // 0 at bases and cleared ground, 1 away from them
+	public:
+		/// [basebuilder] cells about a point made again (the clearings changed: GroundClearing)
+		void Invalidate (const Vector &p, double radius);
+	private:
 		void Trim ();
 		int Rows () const;
 		int Cols (int row) const;

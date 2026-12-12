@@ -59,6 +59,9 @@ public:
 	/// [basebuilder] A stock base (from Config/, or a save's or a live edit
 	/// of one: it keeps its name), not one a player made
 	bool Stock () const { return stock; }
+	/// [basebuilder] Made by the text constructor (a player's base, an edited
+	/// stock base): its pieces clear the ground under them (GroundClearing)
+	bool FromText () const { return fromText; }
 	/// [basebuilder] Each Base made has its own (the client's visual of a base
 	/// follows it: an edited base is a new Base)
 	uint32_t Revision () const { return revision; }
@@ -304,6 +307,7 @@ private:
 	Nav **vor;                     // list of VOR transmitters
 	bool vorRegistered = false;    // [basebuilder] (in the planet's list: the planet's to delete)
 	bool stock = true;             // [basebuilder]
+	bool fromText = false;         // [basebuilder]
 	uint32_t revision;             // [basebuilder]
 
 	BaseObject **obj;              // list of base objects

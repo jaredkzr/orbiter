@@ -56,6 +56,7 @@ Base::Base (const char *_name, Planet *_planet, std::istream &text, const std::s
 : Body (), lng (0.0), lat (0.0), vkLightsText (vkLights)
 {
 	stock = _stock;
+	fromText = true;
 	std::ostringstream ss;
 	ss << text.rdbuf ();
 	srcText = ss.str ();

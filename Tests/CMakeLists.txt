@@ -585,6 +585,14 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.BaseEditLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED BaseEditRoundtrip)
+	# [basebuilder] cleared ground carried by saves: BaseClearSaveTest writes BaseClearRoundtrip.scn, BaseClearLoadTest loads it
+	set_tests_properties(Scenario.BaseClearSaveTest PROPERTIES FIXTURES_SETUP BaseClearRoundtrip)
+	add_test(
+		NAME "Scenario.BaseClearLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/BaseClearRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.BaseClearLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED BaseClearRoundtrip)
 	# [basebuilder] worlds (Src/Orbiter/WorldSession.h): template worlds (Tests/Worlds/Templates)
 	# copied to TestWorlds/ (ORBITER_WORLDS_DIR) before the tests that load their saves; a Creator
 	# ship class of their own (WorldShip) in TestVessels/

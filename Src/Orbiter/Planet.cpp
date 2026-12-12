@@ -577,6 +577,7 @@ bool Planet::AddBase (Base *base)
 		return false;  // a base of this name exists already
 
 	base->Attach (this);
+	if (base->FromText ()) Clearing ().Set (base); // [basebuilder] (its pieces clear the ground)
 
 	Base **tmp = new Base*[nbase+1];
 	if (nbase) {
@@ -642,11 +643,15 @@ void Planet::BaseGround (const Base *old, const Base *nw)
 		}
 		terrainEdits.push_back ({ lng, lat, r });
 	}
-	if (nw) { // (no rocks or trees on it: as a base loaded with the planet)
-		double lng, lat;
-		nw->EquPos (lng, lat);
-		ClearScatter (Vector (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)) * Size (), nw->FootprintRadius () + 150.0);
-	}
+	// the ground its pieces cleared, and the ground they clear now: made again
+	std::vector<std::pair<Vector, double>> redo;
+	Vector c;
+	double r;
+	if (old && Clearing ().Bounds (old, c, r)) redo.push_back ({ c, r });
+	if (old) Clearing ().Remove (old);
+	if (nw && nw->FromText ()) Clearing ().Set (nw);
+	if (nw && Clearing ().Bounds (nw, c, r)) redo.push_back ({ c, r });
+	for (auto &q : redo) InvalidateGround (q.first * Size (), q.second + CLEAR_MARGIN + CLEAR_FADE);
 	if (!emgr) return;
 	if (old) {
 		emgr->BeginAreaEdit ();
@@ -1276,6 +1281,18 @@ scatter::Cover *Planet::GroundCover () const
 		cover_ = std::make_unique<scatter::Cover> (this);
 	}
 	return cover_.get();
+}
+
+GroundClearing &Planet::Clearing () const
+{
+	std::call_once (clearingOnce, [this]() { clearing_ = std::make_unique<GroundClearing> (Size ()); });
+	return *clearing_;
+}
+
+void Planet::InvalidateGround (const Vector &p, double radius)
+{
+	if (scatter_) scatter_->Invalidate (p, radius);
+	if (cities_) cities_->Invalidate (p, radius);
 }
 
 void Planet::ClearScatter (const Vector &p, double radius)

@@ -23,6 +23,7 @@
 #include "Orbiter.h"
 #include "TerrainDetail.h"
 #include "GasGiant.h"
+#include "GroundClearing.h"
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -241,6 +242,10 @@ public:
 	/// clear the ground scatter around a point (planet frame) where a vessel
 	/// is placed on the ground (kept until the scatter is made)
 	void ClearScatter (const Vector &p, double radius);
+	/// [basebuilder] the ground text-made bases' pieces clear (any thread)
+	GroundClearing &Clearing () const;
+	/// [basebuilder] scatter and city cells about a point made again (no clearing added)
+	void InvalidateGround (const Vector &p, double radius);
 	const std::vector<std::pair<Vector,double>> &ScatterClearings () const { return scatterClear; }
 	/// procedural cities (Cities.h; null if the planet has none)
 	cities::CityMap *Cities() const;
@@ -383,6 +388,8 @@ private:
 	mutable std::unique_ptr<sea::Sea> sea_;
 	mutable std::once_flag seaOnce;
 	std::vector<std::pair<Vector,double>> scatterClear;
+	mutable std::unique_ptr<GroundClearing> clearing_; // [basebuilder]
+	mutable std::once_flag clearingOnce;
 };
 
 #endif // !__PLANET_H

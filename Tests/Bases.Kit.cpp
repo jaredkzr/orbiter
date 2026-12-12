@@ -149,3 +149,54 @@ TEST_CASE ("A floating base writes LIGHTABS; a removed piece's lights go", "[Flo
 	CHECK (CountLines (vk2, "LIGHTABS ") + CountLines (vk2, "LIGHT ") == 0);
 	CHECK (basekit::SetKitLights ("", d, c) == "");
 }
+
+// ---- footprints (the ground a piece clears)
+
+TEST_CASE ("A turned, scaled piece's footprint", "[RotatedFootprint]")
+{
+	basekit::Catalogue c;
+	REQUIRE (c.Load (KIT_CFG));
+	const basekit::Piece *o = c.Find ("office");
+	REQUIRE (o);
+	REQUIRE (o->hasBox);
+	basetext::Doc d;
+	REQUIRE (basetext::Parse (basetext::NewBase ("Foot Base", -95.7, 29.95), d));
+	basetext::Object m = basetext::MakeMesh ("BaseKit\\office", 100, 50, 30);
+	m.lines.push_back ("\tSCALE 2");
+	d.objects.push_back (m);
+	std::vector<basekit::Rect> r = basekit::Footprints (d, c);
+	REQUIRE (r.size () == 1);
+	double a = 30.0 * 3.14159265358979323846 / 180.0;
+	double cx = 2 * 0.5 * (o->lo[0] + o->hi[0]), cz = 2 * 0.5 * (o->lo[2] + o->hi[2]);
+	CHECK (r[0].x == Approx (100 + cos (a) * cx - sin (a) * cz));
+	CHECK (r[0].z == Approx (50 + sin (a) * cx + cos (a) * cz));
+	CHECK (r[0].hx == Approx (o->hi[0] - o->lo[0]));
+	CHECK (r[0].hz == Approx (o->hi[2] - o->lo[2]));
+	CHECK (r[0].rotDeg == Approx (30));
+	CHECK (basekit::Distance (r, r[0].x, r[0].z) == 0.0);
+	// 10 m beyond its long side's middle (its frame's z: the side at +hz)
+	double px = r[0].x - sin (a) * (r[0].hz + 10), pz = r[0].z + cos (a) * (r[0].hz + 10);
+	CHECK (basekit::Distance (r, px, pz) == Approx (10).margin (0.01));
+}
+
+TEST_CASE ("Pads and runways clear their own shape", "[PadAndRunway]")
+{
+	basekit::Catalogue c;
+	REQUIRE (c.Load (KIT_CFG));
+	basetext::Doc d;
+	REQUIRE (basetext::Parse (basetext::NewBase ("Pad Base", -95.7, 29.95), d));
+	d.objects.push_back (basetext::MakePad (basetext::PadSize::Large, 0, 0, 0));
+	d.objects.push_back (basetext::MakeRunway (500, 0, 90, 2000, 60));
+	d.objects.push_back (basetext::MakeRunwayLights (500, 0, 90, 2000, 60));
+	d.objects.push_back (basetext::MakeMesh ("Nowhere\\thing", -300, 0, 0));
+	std::vector<basekit::Rect> r = basekit::Footprints (d, c);
+	REQUIRE (r.size () == 3); // (the runway's lights clear nothing of their own)
+	CHECK (r[0].hx == Approx (64));
+	CHECK (r[0].hz == Approx (64));
+	CHECK (r[1].hx == Approx (1000));
+	CHECK (r[1].hz == Approx (30));
+	CHECK (r[1].x == Approx (500));
+	CHECK (r[2].hx == Approx (50)); // (an unknown mesh: MESH_REACH)
+	CHECK (basekit::Distance (r, 500, 1000) == Approx (0).margin (1e-9)); // (on the runway: heading 90 is along z)
+	CHECK (basekit::Distance ({}, 0, 0) > 1e9);
+}

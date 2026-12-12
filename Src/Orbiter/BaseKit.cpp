@@ -205,4 +205,78 @@ std::string SetKitLights (const std::string &vk, const basetext::Doc &d, const C
 	return text + "\n" + block;
 }
 
+// ---- footprints
+
+namespace {
+bool Numbers (const basetext::Object &o, const char *key, std::vector<double> &v)
+{
+	std::vector<std::string> w;
+	if (!Line (o, key, w)) return false;
+	v.clear ();
+	for (const std::string &s : w) {
+		char *end;
+		double x = std::strtod (s.c_str (), &end);
+		if (end == s.c_str ()) break;
+		v.push_back (x);
+	}
+	return true;
+}
+} // namespace
+
+std::vector<Rect> Footprints (const basetext::Doc &d, const Catalogue &c)
+{
+	const double PI = 3.14159265358979323846;
+	std::vector<Rect> out;
+	for (const basetext::Object &o : d.objects) {
+		std::string k = Lower (o.keyword);
+		std::vector<double> a, b, w;
+		if (k == "runwaylights") continue;
+		if (k == "runway") {
+			if (!Numbers (o, "END1", a) || !Numbers (o, "END2", b) || a.size () < 3 || b.size () < 3) continue;
+			double width = Numbers (o, "WIDTH", w) && !w.empty () ? w[0] : 50.0;
+			out.push_back ({ 0.5 * (a[0] + b[0]), 0.5 * (a[2] + b[2]), 0.5 * std::hypot (b[0] - a[0], b[2] - a[2]), 0.5 * width,
+				std::atan2 (b[2] - a[2], b[0] - a[0]) * 180.0 / PI });
+			continue;
+		}
+		double x, z, rot;
+		if (!basetext::Place (o, x, z, rot)) continue;
+		double sx = 1, sz = 1;
+		bool scaled = Numbers (o, "SCALE", w) && !w.empty ();
+		if (scaled) sx = std::fabs (w[0]), sz = std::fabs (w.size () >= 3 ? w[2] : w[0]);
+		if (k.compare (0, 4, "lpad") == 0) {
+			out.push_back ({ x, z, 40.0 * sx, 40.0 * sx, rot });
+			continue;
+		}
+		const Piece *p = nullptr;
+		std::vector<std::string> f;
+		if (k == "mesh" && Line (o, "FILE", f) && !f.empty ()) {
+			std::string fl = Lower (f[0]);
+			if (fl.compare (0, 8, "basekit\\") == 0 || fl.compare (0, 8, "basekit/") == 0) p = c.Find (fl.substr (8));
+		}
+		if (p && p->hasBox) {
+			double cx = 0.5 * (p->lo[0] + p->hi[0]) * sx, cz = 0.5 * (p->lo[2] + p->hi[2]) * sz;
+			double ar = rot * PI / 180.0;
+			out.push_back ({ x + std::cos (ar) * cx - std::sin (ar) * cz, z + std::sin (ar) * cx + std::cos (ar) * cz,
+				0.5 * (p->hi[0] - p->lo[0]) * sx, 0.5 * (p->hi[2] - p->lo[2]) * sz, rot });
+			continue;
+		}
+		double h = scaled ? std::max (sx, sz) : MESH_REACH;
+		out.push_back ({ x, z, h, h, rot });
+	}
+	return out;
+}
+
+double Distance (const std::vector<Rect> &r, double x, double z)
+{
+	const double PI = 3.14159265358979323846;
+	double best = 1e30;
+	for (const Rect &q : r) {
+		double a = q.rotDeg * PI / 180.0, dx = x - q.x, dz = z - q.z;
+		double lx = std::cos (a) * dx + std::sin (a) * dz, lz = -std::sin (a) * dx + std::cos (a) * dz; // (into its frame)
+		double ex = std::max (0.0, std::fabs (lx) - q.hx), ez = std::max (0.0, std::fabs (lz) - q.hz);
+		best = std::min (best, std::hypot (ex, ez));
+	}
+	return best;
+}
+
 } // namespace basekit

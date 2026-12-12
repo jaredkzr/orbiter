@@ -606,6 +606,7 @@ double CityMap::Clearance (const Vector &dir) const
 		self->basesDone = true;
 		for (DWORD i = 0; i < planet->nBase(); i++) {
 			const Base *b = planet->GetBase (i);
+			if (!b->Stock ()) continue; // ([basebuilder] a player's base: its pieces' footprints, in emit)
 			double lng, lat;
 			b->EquPos (lng, lat);
 			double r = b->FootprintRadius () + 300.0;
@@ -620,6 +621,14 @@ double CityMap::Clearance (const Vector &dir) const
 		if (d < c.r1) f = std::min (f, SmoothStep (c.r0, c.r1, d));
 	}
 	return f;
+}
+
+void CityMap::Invalidate (const Vector &, double)
+{
+	if (!active) return;
+	cells.clear();
+	streetCells.clear();
+	generation++;
 }
 
 void CityMap::Clear (const Vector &p, double radius)
@@ -814,6 +823,7 @@ void CityMap::Make (int row, int col, double minHeight, CellData &cd)
 					double la, lo;
 					LatLng (d0, la, lo);
 					if (Clearance (d0) < 0.5) return;
+					if (planet->Clearing ().Distance (d0) < CLEAR_MARGIN + 0.5 * std::hypot (w, d)) return; // [basebuilder] (a piece's footprint)
 					if (Water (la, lo)) return;
 					// its frame: x along the street, y up
 					Vector up (d0);
