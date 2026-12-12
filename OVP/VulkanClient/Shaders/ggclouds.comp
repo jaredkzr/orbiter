@@ -44,7 +44,7 @@ struct GGParams {
 	vec4 jets[16];           // eastward jet speed at the clouds, 64 latitudes from -90 to 90 degrees
 	vec4 storm[MAX_STORMS];  // centre direction (planet frame), radius [m]
 	vec4 stormP[MAX_STORMS]; // strength, seed, 0, 0
-	vec4 misc;               // storm count, sun irradiance scale, 1-bar radius [m], tower top radius [m]
+	vec4 misc;               // storm count, the planet's map in the prepass (1; 0: not drawn there), 1-bar radius [m], tower top radius [m]
 	vec4 misc2;              // zonal stretch, map tint, floor radius [m], tower count
 	vec4 tower[MAX_TOWERS];  // base centre direction (planet frame), radius [m]
 	vec4 towerP[MAX_TOWERS]; // top radius [m], strength, noise offset, anvil (1: the storm's tallest)
@@ -973,14 +973,15 @@ bool March (ivec2 px, out vec4 res, out float dist, out vec3 hx)
 	if (toFloor) t1 = min (t1, tf.x);
 	// (not the planet's own surface: its map, about the 1-bar level, drawn
 	// from afar; the decks within the march's range are drawn instead,
-	// those below it too)
+	// those below it too. Only when it is in the prepass (misc.y): else a
+	// floating base's flat decks there are what is seen)
 	float z = 1e30;
 	for (int k = 0; k < 4; k++) {
 		vec4 pk = texelFetch (prepass, px * 2 + ivec2 (k & 1, k >> 1), 0);
 		if (pk.w <= 0.0) continue;
 		vec3 xs = o + d * (pk.w / dv.z);
 		float rs = length (xs);
-		if (abs (rs - P.misc.z) < 30e3 && dot (mat3 (atm.viewToPlanet) * pk.xyz, xs / rs) > 0.95) continue;
+		if (P.misc.y > 0.5 && abs (rs - P.misc.z) < 30e3 && dot (mat3 (atm.viewToPlanet) * pk.xyz, xs / rs) > 0.95) continue;
 		z = min (z, pk.w);
 	}
 	bool scene = z < 1e30 && z / dv.z < t1;

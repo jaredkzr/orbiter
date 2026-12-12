@@ -456,6 +456,7 @@ public:
 	/// tiled cloud layer (or nullptr) and its altitude [m]
 	PlanetSurface *CloudLayer () const { return clouds.get(); }
 	/// cloud decks of a gas giant (Config/VK/GasGiant), or null
+	bool SurfaceInPrepass () const { return surfaceDepth; } // [basebuilder] M7: its terrain drawn into this frame's prepass
 	const VolumetricClouds::Decks *Decks () const { return hasDecks ? &decks : nullptr; }
 	/// its rings, when the camera is within its decks (drawn before their
 	/// composite: beyond them)
@@ -492,6 +493,7 @@ private:
 	class VkTexture *groundTex[2] = {};     // ... its western and eastern hemispheres (atmosphere, cloud decks)
 	VolumetricClouds::Decks decks;
 	bool hasDecks = false;
+	bool surfaceDepth = false; // (SurfaceInPrepass)
 	bool DecksHide () const;                // the decks are drawn and the camera is below their clouds' top
 	bool RingsBehindDecks () const;         // the camera in this planet's decks: its rings beyond them
 	class VkTexture *ringTex = nullptr;

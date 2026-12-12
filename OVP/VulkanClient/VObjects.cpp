@@ -4849,7 +4849,8 @@ void VPlanet::Render (RenderPass pass)
 	if (pass == RenderPass::Depth) {
 		SetMotion (); // terrain and bases move with the planet
 		// (a star: its disc, a sphere of its own, writes its depth; its tiles' would fight it)
-		if (surface && !isStar && !DecksHide () && scene->PixelSize (size, camDist) >= 0.5) surface->RenderDepth ();
+		surfaceDepth = surface && !isStar && !DecksHide () && scene->PixelSize (size, camDist) >= 0.5;
+		if (surfaceDepth) surface->RenderDepth ();
 		for (auto &b : bases) b->Render (pass);
 		UpdateGallery ();
 		if (gallery) gallery->Render (pass);
@@ -4889,7 +4890,11 @@ void VPlanet::Render (RenderPass pass)
 		return;
 	}
 	if (scene->PixelSize (size, camDist) < 0.5) return; // too small to see
-	if (DecksHide ()) return; // (inside a gas giant's clouds: they are all there is)
+	// [basebuilder] M7: a body drawn as a sphere (a gas giant) has its floating
+	// bases drawn after it (they were in the depth prepass: the decks' clouds
+	// stopped at them, and nothing was drawn there)
+	auto floating = [this, pass]() { for (auto &b : bases) b->Render (pass); };
+	if (DecksHide ()) { floating (); return; } // (inside a gas giant's clouds: they are all there is, and its bases)
 	if (surface) {
 		surface->Render (atmosphere.get());
 		scene->GpuMark ("terrain");
@@ -4917,12 +4922,13 @@ void VPlanet::Render (RenderPass pass)
 		scene->DrawSphere (mv, white, false, globalTex);
 		if (ringNIdx && ringTex) // (the rings' shadow over it)
 			scene->DrawRing (scene->SphereVtx(), scene->SphereIdx(), scene->SphereNIdx(), mv, ringTex, ringPrm, ringLegacy, true);
+		floating ();
 		return;
 	}
 	if (!isStar && camDist < 2.0 * size) {
 		double lng, lat, rad;
 		oapiGlobalToEqu (hObj, scene->CameraPos(), &lng, &lat, &rad);
-		radius = size + oapiSurfaceElevation (hObj, lng, lat);
+		radius = size + oapiGroundElevation (hObj, lng, lat); // [basebuilder] M7 (not a floating base's deck)
 		VECTOR3 up = tmul (grot, scene->CameraPos() - gpos);
 		up /= length (up);
 		// rotation taking the mesh y axis to 'up'
@@ -4944,6 +4950,7 @@ void VPlanet::Render (RenderPass pass)
 		scene->DrawStar (mv, c, 5772.0, radius, 1u);
 	} else {
 		scene->DrawSphere (mv, colour, false);
+		floating ();
 	}
 }
 

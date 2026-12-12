@@ -1421,6 +1421,23 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Vulkan.BuilderView PROPERTIES TIMEOUT 420
 			PASS_REGULAR_EXPRESSION "BuilderView: passed"
 			FAIL_REGULAR_EXPRESSION "BuilderView: failed")
+		# [basebuilder] M7: a floating base over Jupiter drawn from within its cloud decks (not marched through)
+		find_package(Python3 COMPONENTS Interpreter)
+		if (Python3_FOUND)
+			add_test(
+				NAME "Vulkan.FloatingDeckView"
+				COMMAND ${CMAKE_COMMAND}
+					"-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+					"-DSCN=${CMAKE_SOURCE_DIR}/Scenarios/Tests/Vulkan/FloatingDeckView.scn"
+					"-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/FloatingDeckView.input"
+					"-DPY=${Python3_EXECUTABLE}" "-DCHECK=${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/FloatingDeckView.py"
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/FloatingDeckView.cmake
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.FloatingDeckView PROPERTIES TIMEOUT 330
+				PASS_REGULAR_EXPRESSION "FloatingDeckView: passed"
+				FAIL_REGULAR_EXPRESSION "FloatingDeckView: failed")
+		endif()
 		# [basebuilder] ground cleared by a base's pieces: only the client's cells near the change refreshed
 		add_test(
 			NAME "Vulkan.BaseClearView"

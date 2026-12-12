@@ -5281,6 +5281,16 @@ OAPIFUNC ELEVHANDLE oapiElevationManager (OBJHANDLE hPlanet);
 OAPIFUNC double oapiSurfaceElevation (OBJHANDLE hPlanet, double lng, double lat);
 
 /**
+ * \brief [basebuilder] M7: the ground's own elevation at a point: the terrain and
+ *   decks lying on it, without a floating base's decks over it (a gas giant: 0).
+ * \param hPlanet planet handle
+ * \param lng longitude [rad]
+ * \param lat latitude [rad]
+ * \return elevation over the mean radius [m]
+ */
+OAPIFUNC double oapiGroundElevation (OBJHANDLE hPlanet, double lng, double lat);
+
+/**
  * \brief Procedural terrain detail: elevation finer than the planet's
  *   elevation data (fractal noise and craters), which the surface elevation
  *   functions include. For graphics clients that build surface meshes from

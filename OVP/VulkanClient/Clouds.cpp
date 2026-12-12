@@ -692,7 +692,7 @@ void VolumetricClouds::RenderGasGiant (const GasGiantFrame &f)
 		g.stormP[i][0] = (float)cells[i].strength;
 		g.stormP[i][1] = (float)(cells[i].id & 0xffffffu); // (exact in a float)
 	}
-	g.misc[0] = (float)ns, g.misc[1] = 1.0f, g.misc[2] = (float)R, g.misc[3] = (float)(R + dk.towerTop);
+	g.misc[0] = (float)ns, g.misc[1] = f.surfaceInPrepass ? 1.0f : 0.0f, g.misc[2] = (float)R, g.misc[3] = (float)(R + dk.towerTop);
 	// the storms' towers: six per cell about its centre (stable: hashed
 	// from the cell's identity), rising from the lowest deck's base
 	int nt = 0;

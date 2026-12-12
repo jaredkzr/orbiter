@@ -2021,6 +2021,13 @@ DLLEXPORT double oapiSurfaceElevation (OBJHANDLE hPlanet, double lng, double lat
 	return e <= NO_GROUND ? 0.0 : e; // [basebuilder] M7 (a gas giant off its decks: its mean radius)
 }
 
+DLLEXPORT double oapiGroundElevation (OBJHANDLE hPlanet, double lng, double lat)
+{
+	Body *body = (Body*)hPlanet;
+	if (!body || body->Type() != OBJTP_PLANET) return 0.0;
+	return ((Planet*)body)->GroundElevation (lng, lat);
+}
+
 static const TerrainDetail *PlanetDetail (OBJHANDLE hPlanet)
 {
 	Body *body = (Body*)hPlanet;
