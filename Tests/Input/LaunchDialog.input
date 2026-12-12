@@ -77,4 +77,10 @@ wait 3
 click @map.launch
 waitfor @launch.window
 lua s = st (); check ("map", s.open and s.body == "Earth" and s.base == "Baikonur" and s.mode == 0, string.format ("open %s, %s, %s, mode %s", tostring (s.open), tostring (s.body), tostring (s.base), tostring (s.mode)))
+# the chosen base's row is in sight (its anchor is published only when visible),
+# its first free pad chosen: Launch at once puts the ship there
+waitfor @launch.base.selected
+click @launch.go
+wait 30
+lua local v = vessel.get_focusinterface (); local e = oapi.get_objhandle ("Earth"); check ("map_go", v:get_surfaceref () == e and v:get_flightstatus () == 1 and not st ().open, string.format ("%s on Earth %s, landed %s", v:get_name (), tostring (v:get_surfaceref () == e), tostring (v:get_flightstatus ())))
 exit

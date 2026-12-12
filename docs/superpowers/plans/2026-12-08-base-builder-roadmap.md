@@ -14,7 +14,7 @@ milestone leaves working, tested software.
 | M3 | Live base edits — **landed 2026-12-10** (d3e2068..HEAD, branch base-builder/m3 from m2) | 3 | `BaseEdit` API: create / delete / add, move, remove object at runtime; per-base rebuild of levelling (TerrainDetail flats, tile invalidation), collision hulls (content-hash cache), pads and runways, nav; VK client rebuilds the changed base. Lua bindings for tests. Parked-ship refusal rules. | M1 |
 | M4 | Piece catalogue + Earth clearing — **landed 2026-12-11** (bf1dda9..HEAD, branch base-builder/m4 from main; final review fixes included) | 4 (catalogue), 9, 7 (body variants) | `Config/BaseKit/Catalogue.cfg` generated from `footprints.json` / `kit_lights.json`; closest-match body variants; kit lights follow edited pieces; city and scatter cleared under each piece's footprint (no `BEGIN_CLEARED`: the bases carry it); only the cells near an edit made again, in the core and the Vulkan client. Full serial ctest 385/385. | M3 |
 | M5 | Builder mode UI — **landed 2026-12-11** (ea8cbeba..HEAD, branch base-builder/m5 from m4; final review fixes included) | 4 | Ctrl+B / toolbar Build / Esc menu: site step (body, bases nearest first, map, New base here), orbit placement camera, catalogue panel, ghost preview with rule colours, Creator gizmo (GROUND mask) move/rotate, R turns, delete, undo/redo, stock base copy-on-edit + Reset to stock. Full serial ctest 394/394. | M3, M4 |
-| M6 | Launch dialog + orbit spawn | 5 | Spawn stock/Creator ships on pads and runway thresholds (size and occupancy checks), orbit spawn (body, altitude or Ap/Pe, inclination, LAN), last-ship-lost opens the dialog. | M2, M3 |
+| M6 | Launch dialog + orbit spawn — **landed 2026-12-12** (c1120e5..HEAD, branch base-builder/m6 from m5; final review fixes included) | 5 | Spawn stock/Creator ships on pads and runway thresholds (size and occupancy checks), orbit spawn (body, altitude or Ap/Pe, inclination, LAN), last-ship-lost opens the dialog (in a world). Full serial ctest 404/404. | M2, M3 |
 | M7 | Floating bases | 4 (floating) | Aerostats as pieces adding 75 m decks; deck-only placement; floating base creation at a chosen altitude. | M5 |
 | M8 | Ground patch + roads | 7 | Procedural ground patch per footprint (body material), road piece (graded, drawn). | M3, M5 |
 | M9 | Art: corridor kit, launch mount, aerostat walkways | 8 | **STOP: ask the user before starting any Blender work.** Then the three kits via `Utils/BaseKit/blender_kit.py`, catalogue entries, snap points, strip decks for walkways. | M5, M7 |
@@ -129,6 +129,47 @@ Project rules that apply to every milestone:
   deleted and re-made in one frame inherits the stock flag; lazy base-list
   readers can race the swap; stock VK runway lights can linger until the
   VBase rebuild.
+
+## Notes for later milestones (from M6)
+
+- Launching (`Src/Orbiter/Launch.{h,cpp}` pure: `OrbitState`, `RunwayStart`,
+  `Fits`, `UniqueName`; `Src/Orbiter/LaunchSpawn.{h,cpp}`: `OnPad`, `OnRunway`,
+  `ToOrbit`, `PadRefusal`, `RunwayRefusal`, `ClassSize` (a probe vessel, cached
+  per session; `Forget` at session end)). OAPI `oapiLaunchOnPad/OnRunway/
+  ToOrbit/State`; Lua `oapi.launch_pad (hP, base, pad1, cls[, name])`,
+  `launch_runway (hP, base, rwy1, end1, cls[, name])`, `launch_orbit (hP,
+  {alt=|ap=,pe=, inc=, lan=}, cls[, name])` (1-based pads/runways, unlike
+  `get_basepadequpos`), `launch_state ()` (`lost, requested, open, mode, body,
+  base, err`).
+- A pad is taken by its record or by any ship within PAD_HALF x scale that is
+  landed or near the ground (within its size + 10 m). Names may not hold
+  spaces or colons.
+- `Orbiter::LastShipLost ()`: the focus deleted (kept, pending, until another
+  ship has the focus) or destroyed with no intact focusable ship. The dialog
+  opens by itself only in a world and not in a hangar flight; the Esc menu's
+  "Launch a ship" and the map's rocket button open it anywhere.
+- `SurfParam::SetLanded` sets `alt0` (a ship set down at run time reported a
+  mean-radius altitude ~230 m off on the Moon).
+- `VesselClasses.{h,cpp}`: the class list shared by the launch dialog and the
+  launchpad's scenario builder.
+- Anchors: `launch.window`, `launch.mode.base|orbit`, `launch.body`,
+  `launch.obody`, `launch.base<N>`, `launch.site<N>` (pads, then two per
+  runway), `launch.class<N>`, `launch.filter`, `launch.name`, `launch.alt|ap|
+  pe|inc|lan`, `launch.go`; `map.search`, `map.launch`.
+- Test worlds `WLaunch` / `WLaunchUi` (Tests/Worlds/Templates) for world-only
+  behaviour.
+- M7: `launch::Surface` refuses gas giants; floating bases over them need it
+  to allow bodies with decks. Gas giants have no ElevationManager and the
+  contact code returns early for them (`!HasSurface ()`).
+- Deferred from the M6 review (ledger in git history: plan file): status-2
+  (booked) pads would name a possibly deleted vessel (no code books pads
+  today); the dialog's per-row refusal checks touch the filesystem
+  (ClassExists) each frame; `ClassSize` builds a probe vessel per class
+  clicked (meshes stay loaded); a deleted last ship holds its pad until the
+  new one has the focus; the runway occupancy check is not at the spawn
+  point for long ships; staged ships fit pads by their core's size; a
+  deleted-but-kept last ship is saved intact; class names take the cfg
+  file's spelling ("Deltaglider-1").
 
 ## Notes for later milestones (from M5)
 

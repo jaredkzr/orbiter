@@ -45,6 +45,7 @@ private:
 	int mode = 0;                // 0 on a base, 1 into orbit
 	std::string body, base;      // the base mode's body and base
 	int site = -1;               // pads (0..npad-1), then each runway's two ends
+	bool presetShow = false;     // (after Preset: scroll its base into sight, choose its first free site)
 	std::string orbitBody;
 	int orbitBy = 0;             // 0 an altitude, 1 apoapsis and periapsis
 	double alt = 300, ap = 400, pe = 200, inc = 0, lan = 0; // [km], [deg]

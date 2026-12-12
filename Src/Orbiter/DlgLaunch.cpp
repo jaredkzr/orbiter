@@ -53,7 +53,7 @@ namespace {
 
 }
 
-DlgLaunch::DlgLaunch (): ImGuiDialog (ICON_LC_ROCKET "  Launch a ship", {760, 560})
+DlgLaunch::DlgLaunch (): ImGuiDialog (ICON_LC_ROCKET "  Launch a ship", {820, 760})
 {
 }
 
@@ -69,13 +69,14 @@ void DlgLaunch::Preset (const Base *b)
 	body = b->RefPlanet ()->Name ();
 	base = b->Name ();
 	site = -1;
+	presetShow = true;
 	err.clear ();
 }
 
 void DlgLaunch::Display ()
 {
 	if (!active) return;
-	ImGui::SetNextWindowSizeConstraints (ImVec2 (ui::Px (640), ui::Px (480)), ImVec2 (FLT_MAX, FLT_MAX));
+	ImGui::SetNextWindowSizeConstraints (ImVec2 (ui::Px (640), ui::Px (640)), ImVec2 (FLT_MAX, FLT_MAX));
 	ImGuiDialog::Display ();
 }
 
@@ -182,15 +183,20 @@ void DlgLaunch::DrawBase ()
 	float hdr = ImGui::GetTextLineHeightWithSpacing () + ui::Px (14); // (a section header)
 	float lists = std::max (ui::Px (160), ImGui::GetContentRegionAvail ().y - 2 * hdr - ImGui::GetStyle ().ItemSpacing.y * 2);
 	ui::SectionHeader ("Base");
-	if (ui::BeginPanel ("##lbases", ImVec2 (0, lists * 0.4f), 0.6f, 0, true)) {
+	if (ui::BeginPanel ("##lbases", ImVec2 (0, std::max (lists * 0.5f, ui::Px (200))), 0.6f, 0, true)) {
 		for (size_t i = 0; i < near.size (); i++) {
 			const Base *b = near[i].second;
 			char id[32], detail[32] = "";
 			snprintf (id, sizeof (id), "##lbase%d", (int)i);
 			if (here) snprintf (detail, sizeof (detail), "%.0f km", near[i].first * 1e-3);
-			if (ui::ListRow (id, ICON_LC_MAP_PIN, b->Name (), detail, base == b->Name ()) && base != b->Name ())
-				base = b->Name (), site = -1, err.clear ();
-			if (ImGui::IsItemVisible ()) uianchor::SetItem (("launch.base" + std::to_string (i)).c_str ());
+			bool chosen = base == b->Name ();
+			if (ui::ListRow (id, ICON_LC_MAP_PIN, b->Name (), detail, chosen) && !chosen)
+				base = b->Name (), site = -1, presetShow = false, err.clear ();
+			if (chosen && presetShow) ImGui::SetScrollHereY (0.5f); // (a base chosen from the map: in sight)
+			if (ImGui::IsItemVisible ()) {
+				uianchor::SetItem (("launch.base" + std::to_string (i)).c_str ());
+				if (chosen) uianchor::SetItem ("launch.base.selected");
+			}
 		}
 	}
 	ui::EndPanel ();
@@ -219,9 +225,11 @@ void DlgLaunch::DrawBase ()
 				icon = ICON_LC_PLANE_TAKEOFF;
 			}
 			bool free = state == "free";
+			if (presetShow && site < 0 && free) site = i; // (the preset base's first free pad or runway end)
 			if (ui::ListRow (id, icon, label, state.c_str (), site == i, nullptr, free ? ui::ACCENT : ui::TEXT_FAINT)) site = i, err.clear ();
 			if (ImGui::IsItemVisible ()) uianchor::SetItem (("launch.site" + std::to_string (i)).c_str ());
 		}
+		presetShow = false;
 	}
 	ui::EndPanel ();
 }
