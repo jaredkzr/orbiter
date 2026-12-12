@@ -89,6 +89,7 @@ namespace vkscatter {
 		} fb;
 		void BuildFar (const VECTOR3 &P);
 		uint64_t farFrame = 0; // when the last far set was started
+		bool farStale = false; // [basebuilder] cells of the far set were dropped (a change): built again
 
 		void Fetch (int layer, int row, int col, Cell &c);
 		VECTOR3 CellCentre (int layer, int row, int col) const;

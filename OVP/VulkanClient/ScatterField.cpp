@@ -259,7 +259,38 @@ void Field::Prepare ()
 		return;
 	}
 	unsigned gen = oapiScatterGeneration (hPlanet);
-	if (gen != generation) clear (), generation = gen;
+	if (gen != generation) {
+		// [basebuilder] only the cells within the changed areas read again (all: the history lost)
+		int na = cells.empty () ? -1 : oapiScatterChanges (hPlanet, generation, nullptr, nullptr, 0);
+		if (na < 0) clear ();
+		else {
+			std::vector<VECTOR3> ap (na);
+			std::vector<double> ar (na);
+			if (na) oapiScatterChanges (hPlanet, generation, ap.data (), ar.data (), na);
+			std::unordered_set<uint64_t> drop;
+			std::vector<int> cl;
+			for (int a = 0; a < na; a++)
+				for (int l = 0; l < (int)layers.size (); l++) {
+					int n = oapiScatterCells (hPlanet, l, ap[a], ar[a], nullptr, 0);
+					cl.resize (2 * n);
+					oapiScatterCells (hPlanet, l, ap[a], ar[a], cl.data (), n);
+					for (int i = 0; i < n; i++) drop.insert (Key (l, cl[2*i], cl[2*i+1]));
+				}
+			size_t m = cells.size (), nd = 0;
+			for (uint64_t k : drop) {
+				auto it = cells.find (k);
+				if (it == cells.end ()) continue;
+				if (far.id && (it->second.farBuild == far.id || it->second.farPending == fb.id)) farStale = true; // (its objects in the far set)
+				cells.erase (it);
+				nd++;
+			}
+			for (Pending &p : inflight) // (made before the change: dropped when made, read again)
+				if (!p.stale && drop.count (p.key)) p.stale = true, inflightKeys.erase (p.key);
+			for (Listing &ls : listing) ls.valid = false; // (listed again: the cells to read, the live ones)
+			oapiWriteLogV ("VulkanClient: scatter refreshed %zu of %zu cells", nd, m);
+		}
+		generation = gen;
+	}
 
 	// The cells of a layer within its range, listed again when the camera
 	// has moved a cell from where they were listed (within the range and a
@@ -503,9 +534,10 @@ void Field::BuildFar (const VECTOR3 &P)
 		for (const Listing &ls : listing)
 			for (const auto &kv : ls.live)
 				if (kv.second->allImp && (!far.id || kv.second->farBuild != far.id)) fresh++;
-		bool moved = !far.id || length (P - far.anchor) > FAR_MOVE;
-		if (!fresh || (!moved && (fresh < FAR_NEWCELLS || frame - farFrame < FAR_MIN_FRAMES))) return;
+		bool moved = !far.id || farStale || length (P - far.anchor) > FAR_MOVE; // (farStale: cells of it changed)
+		if ((!fresh && !farStale) || (!moved && (fresh < FAR_NEWCELLS || frame - farFrame < FAR_MIN_FRAMES))) return;
 		farFrame = frame;
+		farStale = false;
 		fb.active = true;
 		fb.id = std::max (far.id, fb.id) + 1;
 		fb.anchor = P;

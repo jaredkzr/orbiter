@@ -1371,6 +1371,18 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Vulkan.BaseEditView PROPERTIES TIMEOUT 420
 			PASS_REGULAR_EXPRESSION "BaseEditView: passed"
 			FAIL_REGULAR_EXPRESSION "BaseEditView: failed")
+		# [basebuilder] ground cleared by a base's pieces: only the client's cells near the change refreshed
+		add_test(
+			NAME "Vulkan.BaseClearView"
+			COMMAND ${CMAKE_COMMAND}
+				"-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				"-DSCN=${CMAKE_SOURCE_DIR}/Scenarios/Tests/Vulkan/BaseClearView.scn"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/BaseClearView.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Vulkan.BaseClearView PROPERTIES TIMEOUT 420
+			PASS_REGULAR_EXPRESSION "BaseClearView: passed"
+			FAIL_REGULAR_EXPRESSION "BaseClearView: failed")
 		# (FSR 3 asked for: FSR 4 is the default)
 		add_test(
 			NAME "Vulkan.Fsr3"

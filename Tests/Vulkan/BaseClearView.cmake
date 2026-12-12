@@ -1,0 +1,43 @@
+# [basebuilder] Vulkan.BaseClearView: ground cleared by a base's pieces seen in the Vulkan
+# client, offscreen (Script/Tests/BaseClearView.lua). Passes if the script's checks pass,
+# the client refreshed only some of its scatter and city cells after the edits (its
+# "scatter refreshed N of M cells" and "city refreshed N of M cells" lines: N under half
+# of M), and the session ended normally.
+#   cmake -DEXE=<Orbiter> -DROOT=<binary root> -DSCN=<scenario> -P BaseClearView.cmake
+set(ENV{ORBITER_VK_OFFSCREEN} 1)
+set(ENV{ORBITER_VK_SKY} 0)
+set(ENV{ORBITER_VK_FRAMETIME} 0.016)
+execute_process(COMMAND ${EXE} -p VulkanClient --scenariox=${SCN} --fixedstep=0.02
+	WORKING_DIRECTORY ${ROOT} RESULT_VARIABLE res OUTPUT_QUIET ERROR_QUIET TIMEOUT 400)
+set(logfile ${ROOT}/Orbiter.log)
+if(DEFINED ENV{ORBITER_LOG})
+	set(logfile $ENV{ORBITER_LOG})
+endif()
+file(READ ${logfile} log)
+string(REGEX MATCH "BaseClearView: passed" ok "${log}")
+string(REGEX MATCHALL "BaseClearView: FAIL[^\n]*" fails "${log}")
+# each kind: at least one refresh, all of them local (N < M / 2)
+set(bad "")
+foreach(kind scatter city)
+	string(REGEX MATCHALL "VulkanClient: ${kind} refreshed [0-9]+ of [0-9]+ cells" lines "${log}")
+	list(LENGTH lines n)
+	if(n EQUAL 0)
+		string(APPEND bad " no ${kind} refresh;")
+	endif()
+	foreach(l ${lines})
+		string(REGEX MATCH "refreshed ([0-9]+) of ([0-9]+)" m "${l}")
+		math(EXPR twice "${CMAKE_MATCH_1} * 2")
+		if(NOT twice LESS CMAKE_MATCH_2)
+			string(APPEND bad " ${kind}: ${CMAKE_MATCH_1} of ${CMAKE_MATCH_2};")
+		endif()
+	endforeach()
+endforeach()
+if(NOT res EQUAL 0)
+	message("BaseClearView: failed (the session ended with ${res})")
+elseif(fails OR NOT ok)
+	message("BaseClearView: failed (${fails})")
+elseif(bad)
+	message("BaseClearView: failed (${bad})")
+else()
+	message("BaseClearView: passed")
+endif()
