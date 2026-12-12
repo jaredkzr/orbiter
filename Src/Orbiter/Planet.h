@@ -136,6 +136,10 @@ public:
 	/// (TerrainEditsSince). The new one's Setup within the elevation
 	/// manager's BeginAreaEdit, EndAreaEdit
 	void BaseGround (const Base *old, const Base *nw);
+	/// [basebuilder] an edit that keeps a base's flat: the areas (unit vector, radius [m])
+	/// about what changed (footprints, pads, graded ground; near ones merged); false: too many
+	bool LocalGroundChanges (const Base *old, const Base *nw, bool oldClears, bool newClears,
+		std::vector<std::pair<Vector, double>> &out) const;
 	struct TerrainEdit { double lng, lat, radius; }; // [rad], [m]
 	/// changes with every area of ground edited; the areas edited since gen
 	uint32_t TerrainEditGeneration () const { return (uint32_t)terrainEdits.size (); }

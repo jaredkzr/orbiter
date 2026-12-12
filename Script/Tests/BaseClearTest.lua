@@ -83,8 +83,16 @@ T.run(function()
 	local idx
 	for i, o in ipairs(oapi.base_objects(h, "Cape Canaveral")) do if not idx and o.kind == "MESH" then idx = i - 1 end end
 	local o = oapi.base_objects(h, "Cape Canaveral")[idx + 1]
+	local csg, ccg = oapi.scatter_generation(h), oapi.city_generation(h)
 	ok, err = oapi.base_move_object(h, "Cape Canaveral", idx, o.x + 20, o.z, o.rot)
 	B.settle()
+	-- (acceptance: one building moved makes only the ground about it again, not the base's
+	-- whole reach - kilometres at the Cape, seconds of scatter and cities made again)
+	local function widest(ch) local r = 0; for _, a in ipairs(ch or {}) do r = math.max(r, a.radius) end; return r end
+	local csch, ccch = oapi.scatter_changes(h, csg), oapi.city_changes(h, ccg)
+	T.check("StockMoveNear", csch and ccch and #csch >= 1 and widest(csch) <= 520 and widest(ccch) <= 720, -- (Planet::LocalGroundChanges: up to 500 m merged; cities: their own 200 m more)
+		string.format("%s scatter areas (widest %.0f m), %s city areas (widest %.0f m)", csch and #csch or "nil", widest(csch),
+			ccch and #ccch or "nil", widest(ccch)))
 	local cape1, nCape1 = C.ring(h, clng, clat, 0, 3000)
 	T.check("StockCircleKept", ok and C.same(cape0, cape1), string.format("%d buildings within 3 km of Cape Canaveral (%d before): %s", nCape1, nCape0, tostring(err)))
 end)

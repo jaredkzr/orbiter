@@ -24,6 +24,8 @@
 #include "Log.h"
 #include "Util.h"
 #include "TerrainDetail.h"
+#include "BaseKit.h"
+#include "BaseText.h"
 #include "GroundScatter.h"
 #include "Cities.h"
 #include "Sea.h"
@@ -676,18 +678,26 @@ void Planet::BaseGround (const Base *old, const Base *nw)
 		for (auto &q : redo) if ((q.first - c).length () < 1e-12) { q.second = std::max (q.second, r); return; } // (the same place: one area)
 		redo.push_back ({ c, r });
 	};
-	for (const Base *b : { old, nw }) {
-		if (!b) continue;
-		double lng, lat;
-		b->EquPos (lng, lat);
-		add (Vector (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)), sameFlat ? levelReach (b) : flatReach (b));
-	}
 	Vector c;
 	double r;
-	if (old && Clearing ().Bounds (old, c, r)) add (c, r + CLEAR_MARGIN + CLEAR_FADE);
+	// [basebuilder] acceptance: an edit that keeps the base's flat makes the ground
+	// again only about what changed (footprints, pads, graded ground), not the whole
+	// base's reach (kilometres at Cape Canaveral: seconds of scatter and cities)
+	std::vector<std::pair<Vector, double>> local;
+	bool isLocal = sameFlat && LocalGroundChanges (old, nw, Clearing ().Bounds (old, c, r), nw->FromText (), local);
+	if (isLocal) for (auto &q : local) add (q.first, q.second);
+	else {
+		for (const Base *b : { old, nw }) {
+			if (!b) continue;
+			double lng, lat;
+			b->EquPos (lng, lat);
+			add (Vector (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)), sameFlat ? levelReach (b) : flatReach (b));
+		}
+		if (old && Clearing ().Bounds (old, c, r)) add (c, r + CLEAR_MARGIN + CLEAR_FADE);
+	}
 	if (old) Clearing ().Remove (old);
 	if (nw && nw->FromText ()) Clearing ().Set (nw);
-	if (nw && Clearing ().Bounds (nw, c, r)) add (c, r + CLEAR_MARGIN + CLEAR_FADE);
+	if (!isLocal && nw && Clearing ().Bounds (nw, c, r)) add (c, r + CLEAR_MARGIN + CLEAR_FADE);
 	for (auto &q : redo) InvalidateGround (q.first * Size (), q.second);
 	if (!emgr) return;
 	if (old) {
@@ -696,6 +706,95 @@ void Planet::BaseGround (const Base *old, const Base *nw)
 		emgr->EndAreaEdit ();
 	}
 	emgr->RebuildBase (old, nw);
+}
+
+bool Planet::LocalGroundChanges (const Base *old, const Base *nw, bool oldClears, bool newClears,
+	std::vector<std::pair<Vector, double>> &out) const
+{
+	struct Circle { double x, z, r; };
+	std::vector<Circle> ch;
+	auto rects = [] (const Base *b, bool clears) {
+		std::vector<basekit::Rect> v;
+		basetext::Doc d;
+		if (clears && basetext::Parse (b->SourceText (), d)) v = basekit::Footprints (d, g_pOrbiter->Kit ());
+		return v;
+	};
+	auto sameRect = [] (const basekit::Rect &a, const basekit::Rect &b) {
+		return a.x == b.x && a.z == b.z && a.hx == b.hx && a.hz == b.hz && a.rotDeg == b.rotDeg;
+	};
+	std::vector<basekit::Rect> r0 = rects (old, oldClears), r1 = rects (nw, newClears);
+	for (int pass = 0; pass < 2; pass++) { // (those only in one of them)
+		const auto &a = pass ? r1 : r0, &b = pass ? r0 : r1;
+		for (const basekit::Rect &x : a) {
+			bool found = false;
+			for (const basekit::Rect &y : b) if (sameRect (x, y)) { found = true; break; }
+			if (found) continue;
+			// (a long one - a runway - in pieces along it, each about twice as long as wide)
+			basekit::Poly q = basekit::RectPoly (x);
+			double cx = 0.25 * (q[0].x + q[1].x + q[2].x + q[3].x), cz = 0.25 * (q[0].z + q[1].z + q[2].z + q[3].z);
+			double ax = q[1].x - q[0].x, az = q[1].z - q[0].z, bx = q[2].x - q[1].x, bz = q[2].z - q[1].z;
+			if (std::hypot (bx, bz) > std::hypot (ax, az)) std::swap (ax, bx), std::swap (az, bz);
+			double len = std::hypot (ax, az), wid = std::hypot (bx, bz);
+			int n = std::max (1, (int)std::ceil (len / std::max (2.0 * wid, 100.0)));
+			for (int i = 0; i < n; i++) {
+				double t = (i + 0.5) / n - 0.5;
+				ch.push_back ({ cx + ax * t, cz + az * t, std::hypot (0.5 * len / n, 0.5 * wid) + CLEAR_MARGIN + CLEAR_FADE });
+			}
+		}
+	}
+	for (int pass = 0; pass < 2; pass++) { // (pads: TerrainDetail PAD_R0, PAD_BLEND, as levelReach)
+		const Base *a = pass ? nw : old, *b = pass ? old : nw;
+		for (DWORD i = 0; i < a->nPad (); i++) {
+			const Vector &p = a->PadStatus ((int)i)->relpos;
+			bool found = false;
+			for (DWORD k = 0; k < b->nPad () && !found; k++) {
+				const Vector &q = b->PadStatus ((int)k)->relpos;
+				found = p.x == q.x && p.z == q.z && a->PadReach (i) == b->PadReach (k);
+			}
+			if (!found) ch.push_back ({ p.x, p.z, std::max (30.0, a->PadReach (i) + 2.0) + 50.0 });
+		}
+	}
+	for (int pass = 0; pass < 2; pass++) { // (graded ground: GRADE_BLEND)
+		const auto &a = pass ? nw->Grades () : old->Grades (), &b = pass ? old->Grades () : nw->Grades ();
+		for (const Base::Grade &g : a) {
+			bool found = false;
+			for (const Base::Grade &h : b)
+				if (g.x == h.x && g.z == h.z && g.len == h.len && g.wid == h.wid && g.bearing == h.bearing && g.plane == h.plane &&
+					g.level == h.level && g.paved == h.paved && g.layer == h.layer) { found = true; break; }
+			if (!found) ch.push_back ({ g.x, g.z, 0.5 * (g.len + g.wid) + 50.0 });
+		}
+	}
+	// (near ones as one area, up to CLUSTER_R: the changes' history keeps 64)
+	const double CLUSTER_R = 500.0;
+	std::vector<Circle> cl;
+	for (const Circle &x : ch) {
+		bool merged = false;
+		for (Circle &k : cl) {
+			double d = std::hypot (x.x - k.x, x.z - k.z);
+			if (d + x.r <= k.r) { merged = true; break; }
+			if (d + k.r <= x.r) { k = x; merged = true; break; }
+			double rr = 0.5 * (k.r + d + x.r);
+			if (rr > CLUSTER_R) continue;
+			double t = (rr - k.r) / d;
+			k.x += (x.x - k.x) * t, k.z += (x.z - k.z) * t, k.r = rr;
+			merged = true;
+			break;
+		}
+		if (!merged) cl.push_back (x);
+	}
+	if (cl.size () > 48) return false; // (too many: the whole base's reach)
+	double lng, lat;
+	nw->EquPos (lng, lat);
+	Vector dir (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng));
+	Vector east (-sin (lng), 0, cos (lng));
+	Vector north (-sin (lat) * cos (lng), cos (lat), -sin (lat) * sin (lng));
+	double R = Size ();
+	out.clear ();
+	for (const Circle &k : cl) { // (base frame: x south, z east)
+		Vector p = dir + (north * (-k.x) + east * k.z) / R;
+		out.push_back ({ p.unit (), k.r });
+	}
+	return true;
 }
 
 std::vector<Planet::TerrainEdit> Planet::TerrainEditsSince (uint32_t gen) const
