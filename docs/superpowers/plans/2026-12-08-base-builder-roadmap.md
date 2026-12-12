@@ -16,7 +16,7 @@ milestone leaves working, tested software.
 | M5 | Builder mode UI — **landed 2026-12-11** (ea8cbeba..HEAD, branch base-builder/m5 from m4; final review fixes included) | 4 | Ctrl+B / toolbar Build / Esc menu: site step (body, bases nearest first, map, New base here), orbit placement camera, catalogue panel, ghost preview with rule colours, Creator gizmo (GROUND mask) move/rotate, R turns, delete, undo/redo, stock base copy-on-edit + Reset to stock. Full serial ctest 394/394. | M3, M4 |
 | M6 | Launch dialog + orbit spawn — **landed 2026-12-12** (c1120e5..HEAD, branch base-builder/m6 from m5; final review fixes included) | 5 | Spawn stock/Creator ships on pads and runway thresholds (size and occupancy checks), orbit spawn (body, altitude or Ap/Pe, inclination, LAN), last-ship-lost opens the dialog (in a world). Full serial ctest 404/404. | M2, M3 |
 | M7 | Floating bases — **landed 2026-12-12** (c15a0f0..HEAD, branch base-builder/m7 from m6; final review and playtest fixes included) | 4 (floating) | Aerostats as pieces adding 75 m decks (`BEGIN_DECKS` derived on every edit); deck-only placement; floating base creation at a chosen altitude (builder site step, any body, gas giants with deck-only ground); decks are ground only for what is on or over them; ships land on their own level; the Vulkan client draws floating bases within a gas giant's cloud decks. Full serial ctest 411/411. | M5 |
-| M8 | Ground patch + roads | 7 | Procedural ground patch per footprint (body material), road piece (graded, drawn). | M3, M5 |
+| M8 | Ground patch + roads — **landed 2026-12-12** (e2971da..HEAD, branch base-builder/m8 from m7; final review and playtest fixes included) | 7 | `GroundPatch = 5` in new bases' text: each kit piece's box + 5 m levelled (a cluster one level, shared with a pad it touches) and drawn (Earth concrete, elsewhere compacted regolith as a decal darkening the ground); ROAD pieces (4–20 m wide, 20–500 m long) graded along, level across, asphalt with lines on Earth; meshes cut about pads and runways; roads and patches ramp to pads; builder Road item and patch outline. Full serial ctest 415/415. | M3, M5 |
 | M9 | Art: corridor kit, launch mount, aerostat walkways | 8 | **STOP: ask the user before starting any Blender work.** Then the three kits via `Utils/BaseKit/blender_kit.py`, catalogue entries, snap points, strip decks for walkways. | M5, M7 |
 | — | Acceptance | 6 | Full serial ctest, offscreen screenshots (Moon, Mars, exoplanet, floating), frame-time check with the bench harness, playtest of the success story. | all |
 
@@ -129,6 +129,38 @@ Project rules that apply to every milestone:
   deleted and re-made in one frame inherits the stock flag; lazy base-list
   readers can race the swap; stock VK runway lights can linger until the
   VBase rebuild.
+
+## Notes for later milestones (from M8)
+
+- Base text: `GroundPatch = <margin m>` in the header (new bases: 5; stock
+  and pre-M8 bases have none, so nothing changes for them); `ROAD` objects
+  (END1, END2, WIDTH, SURFACE) placed by their ends like runways.
+  `basekit::PatchAreas` (kit MESH pieces with a box, not aerostats, grown by
+  the margin, union-find clusters), `basekit::Subtract`/`RectPoly`.
+- Core: `Base::Grade::layer` 1 road, 2 patch; `TerrainDetail::PadLevel`
+  composites layer grades (roads, then patches over them) under the pads and
+  classic grades, and a pad whose level circle touches a patch cluster shares
+  its level. `GroundMark` objects (`Road`, `PatchSet`): cells <= 10 m cut about
+  pads, runways, earlier roads (a patch: also roads, earlier areas).
+  `MESHGRP_ROAD`/`MESHGRP_PATCH`; regolith ones also `MESHGRP_UNPAVED`.
+  OAPI `oapiGetBaseGroundMarks`, `oapiBaseAddRoad`; Lua `base_groundmarks`,
+  `base_add_road` (0-based like `base_add_runway`).
+- Vulkan: frame `marks[256]` (MarkGpu, 3 vec4); group range code
+  `-1 - (first + 512 count + 262144 kind)`, kinds 0 runways, 1 pads, 2 roads,
+  3 patches; `mark.glsl` (MarkFind: the mark a point is deepest in). Regolith
+  marks are decals (alpha over black) over the terrain: never give them an
+  albedo of their own (it cannot match mottled, differently lit terrain).
+- Collision hulls are cached by shape (each part shifted by its lowest point).
+- Deferred from the M8 review: no migration adds `GroundPatch` to pre-M8
+  player bases; `Base::FootprintRadius` ignores roads; `oapiBaseAddRoad`
+  does not validate sizes; a regolith road's ragged edge inside a patch;
+  GroundMarkView's "drawn" check weaker than ring/strip masks; no
+  rolls-along-a-road or clustered piece-on-level checks; WORD index wrap past
+  65 k merged road/patch vertices; road meshes are 10 m chords (terrain may
+  poke above them on steep ramps into pads: 2 m cells would fix it).
+- Deferred from the M8 playtest: base meshes black once at 1e5x warp; a
+  transient dark crack while terrain remeshes after an edit; a ship launched
+  on a built pad starts gear up.
 
 ## Notes for later milestones (from M7)
 
