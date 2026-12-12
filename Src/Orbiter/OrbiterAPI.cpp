@@ -46,6 +46,7 @@
 #include <algorithm>
 #include <zlib.h>
 #include "DrawAPI.h"
+#include "DlgLaunch.h"
 #include "LaunchSpawn.h" // [basebuilder] M6
 
 #include "Orbitersdk.h"
@@ -2672,9 +2673,16 @@ DLLEXPORT OBJHANDLE oapiLaunchToOrbit (OBJHANDLE hPlanet, double apKm, double pe
 	return LaunchResult (launch::ToOrbit (EditPlanet (hPlanet), q, cls ? cls : "", name ? name : ""), err, errlen);
 }
 
-DLLEXPORT bool oapiLaunchState (bool *requested)
+DLLEXPORT bool oapiLaunchState (bool *requested, bool *open, int *mode, char *body, int bodylen, char *base, int baselen, char *err, int errlen)
 {
 	if (requested) *requested = g_pOrbiter->LaunchRequested ();
+	DlgLaunch *d = g_pOrbiter->DlgMgr () ? g_pOrbiter->DlgMgr ()->EntryExists<DlgLaunch> () : nullptr;
+	if (open) *open = d && d->IsActive ();
+	if (mode) *mode = d ? d->Mode () : 0;
+	auto put = [](char *buf, int len, const std::string &s) { if (buf && len > 0) snprintf (buf, len, "%s", s.c_str ()); };
+	put (body, bodylen, d ? d->BodyName () : "");
+	put (base, baselen, d ? d->BaseName () : "");
+	put (err, errlen, d ? d->Error () : "");
 	return g_pOrbiter->LastShipLost ();
 }
 

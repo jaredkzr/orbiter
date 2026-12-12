@@ -31,6 +31,7 @@
 #include "Pane.h"
 #include "Select.h"
 #include "DlgFlightMenu.h"
+#include "DlgLaunch.h" // [basebuilder] M6
 #include "BuilderView.h" // [basebuilder]
 #include "DlgKeyHelp.h"
 #include "DlgMgr.h"
@@ -1480,6 +1481,8 @@ void Orbiter::OpenLaunch (const Base *preset)
 {
 	launchRequested = true;
 	LOGOUT ("Launch: a ship asked for%s", LastShipLost () ? " (the last one lost)" : "");
+	if (DlgLaunch *d = gclient && pDlgMgr ? pDlgMgr->EnsureEntry<DlgLaunch> () : nullptr) // (with a graphics client: headless, none)
+		if (preset) d->Preset (preset);
 }
 
 // =======================================================================

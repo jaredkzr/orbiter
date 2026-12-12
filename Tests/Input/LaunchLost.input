@@ -1,0 +1,25 @@
+# The last ship lost (base builder M6): the only ship deleted, the launch
+# dialog opens by itself; a delta-glider launched on Brighton Beach pad 2
+# takes the focus and the old ship goes. (Tests/Input/LaunchLost.scn: GL-01
+# alone on Brighton Beach pad 1.)
+
+lua M = oapi.get_objhandle ("Moon"); hb = oapi.get_basebyname (M, "Brighton Beach"); R = oapi.get_size (M)
+lua function st () return oapi.launch_state () end
+wait 10
+lua oapi.del_vessel (vessel.get_focushandle ())
+waitfor @launch.window
+lua s = st (); check ("opens", s.open and s.lost, string.format ("open %s, lost %s", tostring (s.open), tostring (s.lost)))
+
+click @launch.mode.base
+waitfor @launch.base0
+click @launch.base0
+click @launch.filter
+text DeltaGlider
+wait 2
+click @launch.class0
+click @launch.site1
+click @launch.go
+wait 10
+lua s = st (); v = vessel.get_focusinterface (); lng, lat = oapi.get_basepadequpos (hb, 1); ep = v:get_equpos (); d = math.sqrt (((ep.lng - lng) * math.cos (lat))^2 + (ep.lat - lat)^2) * R
+lua check ("launched", not s.open and not s.lost and v:get_name () ~= "GL-01" and oapi.get_objhandle ("GL-01") == nil and d < 5, string.format ("open %s, lost %s, focus %s, GL-01 %s, %.1f m from pad 2", tostring (s.open), tostring (s.lost), v:get_name (), oapi.get_objhandle ("GL-01") and "kept" or "gone", d))
+exit

@@ -13,6 +13,7 @@
 #include "imgui.h"
 #include "IconsFontAwesome6.h"
 #include "DlgInfo.h"
+#include "UiAnchor.h"
 #include "UiTheme.h"
 #include "IconsLucide.h"
 #include <algorithm>
@@ -419,9 +420,10 @@ void DlgMap::DrawMenu() {
 
 	// search: the selection follows the text (an exact name)
 	ImGui::SameLine(0, gap);
-	float sw = ImGui::GetContentRegionAvail().x - 2 * (bw + gap);
+	float sw = ImGui::GetContentRegionAvail().x - 3 * (bw + gap); // (the filter, info and launch buttons beside it)
 	if (ui::SearchField ("##search", "Find on the map", searchbuf, sizeof(searchbuf), sw, true))
 		SetSelection(searchbuf);
+	uianchor::SetItem ("map.search");
 
 	ImGui::SameLine(0, gap);
 	if(ImGui::Button(ICON_LC_FUNNEL "##filter", ImVec2(bw, bw))) {
@@ -454,6 +456,17 @@ void DlgMap::DrawMenu() {
 	}
 	ImGui::SetItemTooltip(enableInfo ? "Object information" : "Object information (select a base, vessel or moon)");
 	ImGui::EndDisabled();
+	// [basebuilder] M6 a ship launched from the selected base (DlgLaunch)
+	VectorMap::OBJTYPE lsel = {};
+	if (vectormap) lsel = vectormap->GetSelection (); // (none before the map is made)
+	bool isBase = vectormap && lsel.type == DISP_BASE && lsel.obj;
+	ImGui::BeginDisabled (!isBase);
+	ImGui::SameLine (0, gap);
+	if (ImGui::Button (ICON_LC_ROCKET "##launch", ImVec2(bw, bw)) && isBase)
+		g_pOrbiter->OpenLaunch ((const Base*)lsel.obj);
+	uianchor::SetItem ("map.launch");
+	ImGui::SetItemTooltip (isBase ? "Launch from this base" : "Launch from this base (select a base)");
+	ImGui::EndDisabled ();
 	ImGui::Dummy (ImVec2(0, ui::Px (2)));
 }
 

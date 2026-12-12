@@ -3558,14 +3558,22 @@ int Interpreter::oapi_launch_orbit (lua_State *L)
 	return LaunchReturn (L, h, err);
 }
 /*** [basebuilder] M6: the launch state.
-@function launch_state @treturn table {lost= (the world's last ship deleted or destroyed), requested= (a new ship asked for, none launched since)} */
+@function launch_state @treturn table {lost= (the world's last ship deleted or destroyed), requested= (a new ship asked for, none launched since),
+  open= (the launch dialog), mode= (0 on a base, 1 into orbit), body=, base= (chosen in it), err= (its last refusal)} */
 int Interpreter::oapi_launch_state (lua_State *L)
 {
-	bool requested = false;
-	bool lost = ::oapiLaunchState (&requested);
+	bool requested = false, open = false;
+	int mode = 0;
+	char body[128], base[256], err[256];
+	bool lost = ::oapiLaunchState (&requested, &open, &mode, body, sizeof (body), base, sizeof (base), err, sizeof (err));
 	lua_newtable (L);
 	lua_pushboolean (L, lost); lua_setfield (L, -2, "lost");
 	lua_pushboolean (L, requested); lua_setfield (L, -2, "requested");
+	lua_pushboolean (L, open); lua_setfield (L, -2, "open");
+	lua_pushinteger (L, mode); lua_setfield (L, -2, "mode");
+	lua_pushstring (L, body); lua_setfield (L, -2, "body");
+	lua_pushstring (L, base); lua_setfield (L, -2, "base");
+	lua_pushstring (L, err); lua_setfield (L, -2, "err");
 	return 1;
 }
 int Interpreter::oapi_base_reset (lua_State *L)

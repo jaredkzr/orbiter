@@ -174,6 +174,10 @@ void DlgFlightMenu::Display ()
 		}
 		if (Entry (ICON_LC_EYE, "Keep watching", "Esc")) close = true;
 	} else if (Entry (ICON_LC_PLAY, "Resume", "Esc")) close = true;
+	if (Entry (ICON_LC_ROCKET, "Launch a ship")) { // [basebuilder] M6 (DlgLaunch)
+		close = true;
+		g_pOrbiter->OpenLaunch ();
+	}
 	if (!saving) {
 		if (Entry (ICON_LC_SAVE, "Save scenario\xE2\x80\xA6")) {
 			saving = true;

@@ -9,6 +9,7 @@
 #include "IconsLucide.h"
 #include "VesselDef.h"
 #include "VesselDefExpr.h"
+#include "VesselClasses.h"
 #include "GraphicsAPI.h"
 #include "imgui.h"
 #include <algorithm>
@@ -326,112 +327,89 @@ void ScenarioBuilder::ReadClasses ()
 	classLabels.clear ();
 	classRecs.clear ();
 	std::vector<ClassRec> found;
-	std::error_code ec;
-	std::string root = cfgDir + "/Vessels";
-	for (auto it = fs::recursive_directory_iterator (root, ec); !ec && it != fs::recursive_directory_iterator (); it.increment (ec)) {
-		if (!it->is_regular_file (ec) || it->path().extension() != ".cfg") continue;
-		// (a class as scenarios name it: the path below Vessels, without the extension;
-		// not those a scenario editor may not create: parts of other vessels)
-		if (IEq (Item (it->path().string(), "EditorCreate"), "FALSE")) continue;
-		std::string rel = fs::relative (it->path(), root, ec).replace_extension ("").generic_string ();
-		if (rel.empty()) continue;
+	// ([basebuilder] M6 the classes as the launch dialog lists them too: VesselClasses.h)
+	for (const vesselclasses::Class &c : vesselclasses::List (cfgDir)) {
+		ClassRec r;
+		if (c.def) {
+			if (!ReadDefClass (c, r)) continue;
+			found.push_back (r);
+			continue;
+		}
 		// (its docking ports: those of its file (BEGIN_DOCKLIST), else what is known of its module; 1 if unknown)
 		int nd = -1;
 		{
-			std::ifstream ifs (it->path());
+			std::ifstream ifs (c.file);
 			std::string line;
 			bool in = false;
 			while (std::getline (ifs, line)) {
-				size_t c = line.find (';');
-				if (c != std::string::npos) line.erase (c);
+				size_t k = line.find (';');
+				if (k != std::string::npos) line.erase (k);
 				std::string t = Trim (line);
 				if (IEq (t, "BEGIN_DOCKLIST")) { in = true, nd = 0; continue; }
 				if (IEq (t, "END_DOCKLIST")) break;
 				if (in && !t.empty()) nd++;
 			}
 		}
-		const ClassLines *cl = LinesOf (rel);
+		const ClassLines *cl = LinesOf (c.name);
 		if (nd < 0) nd = cl ? cl->docks : 1;
-		ClassRec r;
-		r.name = r.label = rel;
+		r.name = r.label = c.name;
 		r.docks = nd;
 		if (cl && cl->gearUp) r.gearUp = cl->gearUp, r.gearDown = cl->gearDown;
 		r.docked.assign (std::max (nd, 0), cl && cl->docked ? cl->docked : "");
 		found.push_back (r);
 	}
-	// classes defined by data: a definition wins over a cfg of the same class
-	std::vector<ClassRec> defs;
-	ReadDefClasses (defs);
-	for (ClassRec &d : defs) {
-		auto it = std::find_if (found.begin(), found.end(), [&](const ClassRec &c) { return IEq (c.name, d.name.c_str()); });
-		if (it != found.end()) *it = d;
-		else found.push_back (d);
-	}
-	std::sort (found.begin(), found.end(), [](const ClassRec &a, const ClassRec &b) { return a.name < b.name; });
 	for (auto &f : found) classes.push_back (f.name), classLabels.push_back (f.label);
 	classRecs = std::move (found);
 }
 
-void ScenarioBuilder::ReadDefClasses (std::vector<ClassRec> &found)
+bool ScenarioBuilder::ReadDefClass (const vesselclasses::Class &c, ClassRec &r)
 {
-	// Vessels/<Class>/vessel.def (beside the Orbiter folder's Config)
-	std::error_code ec;
-	for (auto it = fs::directory_iterator ("Vessels", ec); !ec && it != fs::directory_iterator (); it.increment (ec)) {
-		if (!it->is_directory (ec)) continue;
-		fs::path file = it->path() / "vessel.def";
-		if (!fs::exists (file, ec)) continue;
-		vdef::VesselDef def;
-		std::vector<vdef::Finding> f;
-		if (!vdef::ParseFile (file.generic_string(), def, f)) continue; // (a broken definition: not offered)
-		ClassRec r;
-		r.def = true;
-		r.name = it->path().filename().generic_string();
-		r.label = def.meta.title.empty() ? r.name : def.meta.title + "  (" + r.name + ")";
-		r.description = def.meta.description;
-		// [stacks] a staged ship is one entry: its stack (the member classes in its sub-folders, not
-		// listed) is made with it (Doc/VesselDef.md "Stacks and staging")
-		auto st = def.extra.find ("stack");
-		if (st != def.extra.end () && st->is_object () && st->contains ("members") && (*st)["members"].is_array () && !(*st)["members"].empty ()) {
-			size_t n = (*st)["members"].size ();
-			r.description += std::string (r.description.empty () ? "" : "\n") + "A staged ship: its stack of " + std::to_string (n)
-				+ (n == 1 ? " more vessel" : " more vessels") + " is made with it, docked.";
-		}
-		if (!def.meta.thumbnail.empty()) {
-			fs::path t = it->path() / def.meta.thumbnail;
-			if (fs::exists (t, ec)) r.thumbnail = t.generic_string();
-		}
-		r.docks = (int)def.docks.size();
-		// the gear: the animation with the legacy key GEAR, else the one a touchdown set's
-		// condition reads; open (1) is down, as the delta-glider's
-		std::string gear;
-		for (const auto &a : def.animations) if (IEq (a.legacyKey, "GEAR")) { gear = a.id; break; }
-		for (size_t k = 0; gear.empty() && k < def.gear.sets.size(); k++) {
-			vdef::Expr e;
-			std::string err;
-			if (def.gear.sets[k].when.empty() || !e.Parse (def.gear.sets[k].when, err)) continue;
-			for (const auto &ch : e.Channels ())
-				if (ch.compare (0, 5, "anim:") == 0 && def.FindAnimation (ch.substr (5))) { gear = ch.substr (5); break; }
-		}
-		if (!gear.empty()) r.gearUp = "ANIM " + gear + " 0.0000 CLOSED", r.gearDown = "ANIM " + gear + " 1.0000 OPEN";
-		// docked at a port: what its capture needs (the animations and switches its
-		// condition reads, open / on)
-		for (const auto &d : def.docks) {
-			std::string lines;
-			vdef::Expr e;
-			std::string err;
-			if (!d.requires_.empty() && e.Parse (d.requires_, err)) {
-				for (const auto &ch : e.Channels ()) {
-					std::string l;
-					if (ch.compare (0, 5, "anim:") == 0) l = "ANIM " + ch.substr (5) + " 1.0000 OPEN";
-					else if (ch.compare (0, 7, "switch:") == 0) l = "SWITCH " + ch.substr (7) + " 1";
-					else if (ch.compare (0, 6, "state:") == 0) l = "STATE " + ch.substr (6) + " 1";
-					if (!l.empty() && lines.find (l) == std::string::npos) lines += (lines.empty() ? "" : "\n  ") + l;
-				}
-			}
-			r.docked.push_back (lines);
-		}
-		found.push_back (r);
+	vdef::VesselDef def;
+	std::vector<vdef::Finding> f;
+	if (!vdef::ParseFile (c.file, def, f)) return false;
+	r.def = true;
+	r.name = c.name;
+	r.label = c.label;
+	r.description = c.description;
+	// [stacks] a staged ship is one entry: its stack (the member classes in its sub-folders, not
+	// listed) is made with it (Doc/VesselDef.md "Stacks and staging")
+	if (c.staged) {
+		size_t n = def.extra["stack"]["members"].size ();
+		r.description += std::string (r.description.empty () ? "" : "\n") + "A staged ship: its stack of " + std::to_string (n)
+			+ (n == 1 ? " more vessel" : " more vessels") + " is made with it, docked.";
 	}
+	r.thumbnail = c.thumbnail;
+	r.docks = (int)def.docks.size();
+	// the gear: the animation with the legacy key GEAR, else the one a touchdown set's
+	// condition reads; open (1) is down, as the delta-glider's
+	std::string gear;
+	for (const auto &a : def.animations) if (IEq (a.legacyKey, "GEAR")) { gear = a.id; break; }
+	for (size_t k = 0; gear.empty() && k < def.gear.sets.size(); k++) {
+		vdef::Expr e;
+		std::string err;
+		if (def.gear.sets[k].when.empty() || !e.Parse (def.gear.sets[k].when, err)) continue;
+		for (const auto &ch : e.Channels ())
+			if (ch.compare (0, 5, "anim:") == 0 && def.FindAnimation (ch.substr (5))) { gear = ch.substr (5); break; }
+	}
+	if (!gear.empty()) r.gearUp = "ANIM " + gear + " 0.0000 CLOSED", r.gearDown = "ANIM " + gear + " 1.0000 OPEN";
+	// docked at a port: what its capture needs (the animations and switches its
+	// condition reads, open / on)
+	for (const auto &d : def.docks) {
+		std::string lines;
+		vdef::Expr e;
+		std::string err;
+		if (!d.requires_.empty() && e.Parse (d.requires_, err)) {
+			for (const auto &ch : e.Channels ()) {
+				std::string l;
+				if (ch.compare (0, 5, "anim:") == 0) l = "ANIM " + ch.substr (5) + " 1.0000 OPEN";
+				else if (ch.compare (0, 7, "switch:") == 0) l = "SWITCH " + ch.substr (7) + " 1";
+				else if (ch.compare (0, 6, "state:") == 0) l = "STATE " + ch.substr (6) + " 1";
+				if (!l.empty() && lines.find (l) == std::string::npos) lines += (lines.empty() ? "" : "\n  ") + l;
+			}
+		}
+		r.docked.push_back (lines);
+	}
+	return true;
 }
 
 const ScenarioBuilder::ClassRec *ScenarioBuilder::Class (int cls) const
