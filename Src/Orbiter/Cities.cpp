@@ -799,6 +799,7 @@ void CityMap::Make (int row, int col, double minHeight, CellData &cd)
 {
 	cd.b.clear();
 	ElevationManager *emgr = planet->ElevMgr();
+	uint32_t nCleared = 0; // [basebuilder] (buildings a base's piece clears: still counted, so the others keep their looks)
 	Blocks (row, col, [&](const Grid &g, int64_t bi, int64_t bj, const Vector &bdir) {
 				const Style &st = *g.st;
 				double s0 = g.Line (0, bi), s1 = g.Line (0, bi + 1), t0 = g.Line (1, bj), t1 = g.Line (1, bj + 1);
@@ -841,7 +842,7 @@ void CityMap::Make (int row, int col, double minHeight, CellData &cd)
 					double la, lo;
 					LatLng (d0, la, lo);
 					if (Clearance (d0) < 0.5) return;
-					if (planet->Clearing ().Distance (d0) < CLEAR_MARGIN + 0.5 * std::hypot (w, d)) return; // [basebuilder] (a piece's footprint)
+					const bool cleared = planet->Clearing ().Distance (d0) < CLEAR_MARGIN + 0.5 * std::hypot (w, d); // [basebuilder] (a piece's footprint)
 					if (Water (la, lo)) return;
 					// its frame: x along the street, y up
 					Vector up (d0);
@@ -855,13 +856,14 @@ void CityMap::Make (int row, int col, double minHeight, CellData &cd)
 					double slope = sqrt (std::max (0.0, 1.0 - nh.y * nh.y)) / std::max (nh.y, 0.1); // (tan)
 					if (slope > (k == HOUSE ? 0.35 : 0.2)) return;
 					double sink = 0.5 * sqrt (w * w + d * d) * slope + 0.3;
+					if (cleared) { nCleared++; return; }
 					Building b;
 					b.pos = up * (R + elev - sink);
 					b.rot = Matrix (fx.x, up.x, fz.x, fx.y, up.y, fz.y, fx.z, up.z, fz.z);
 					b.w = (float)w, b.d = (float)d, b.h = (float)(h + sink);
 					b.sunk = (float)sink, b.storey = (float)sh, b.storeys = (uint16_t)std::max (1, storeys);
 					b.kind = (uint8_t)k, b.style = (uint8_t)g.style;
-					b.seed = (uint32_t)Hash (rb.s, cd.b.size());
+					b.seed = (uint32_t)Hash (rb.s, cd.b.size() + nCleared);
 					cd.b.push_back (b);
 				};
 				double pLot = std::min (1.0, built * 1.3);

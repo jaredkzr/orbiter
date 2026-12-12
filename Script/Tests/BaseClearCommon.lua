@@ -5,10 +5,10 @@ M.MARGIN = 10.0 -- (GroundClearing CLEAR_MARGIN [m])
 function M.earth() return oapi.get_objhandle("Earth") end
 -- base frame (x south, z east [m]) of a point about a base at (blng, blat)
 function M.xz(R, blng, blat, lng, lat) return -(lat - blat) * R, (lng - blng) * R * math.cos(blat) end
--- a site: the building nearest a point 1.2 km north of (lng, lat) (away from the ship's own clearing)
-function M.site(h, lng, lat)
+-- a site: the building nearest a point dist [m] (default 1.2 km) north of (lng, lat) (away from the ship's own clearing)
+function M.site(h, lng, lat, dist)
 	local R = oapi.get_size(h)
-	local clat = lat + 1200 / R
+	local clat = lat + (dist or 1200) / R
 	local best, bd
 	for _, b in ipairs(oapi.city_buildings(h, lng, clat, 400)) do
 		if b.width <= 30 and b.depth <= 30 and (not bd or b.dist < bd) then best, bd = b, b.dist end
@@ -54,6 +54,14 @@ function M.ring(h, lng, lat, dmin, dmax, scatter)
 		if b.dist >= dmin then out[string.format("%.7f %.7f", b.lng, b.lat)] = true; n = n + 1 end
 	end
 	return out, n
+end
+-- the looks (seed) of the buildings within dmin..dmax [m] of a point, by "lng lat"
+function M.looks(h, lng, lat, dmin, dmax)
+	local out = {}
+	for _, b in ipairs(oapi.city_buildings(h, lng, lat, dmax)) do
+		if b.dist >= dmin then out[string.format("%.7f %.7f", b.lng, b.lat)] = b.seed end
+	end
+	return out
 end
 function M.same(a, b)
 	for k in pairs(a) do if not b[k] then return false end end

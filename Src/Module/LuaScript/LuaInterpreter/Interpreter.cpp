@@ -6913,7 +6913,7 @@ Buildings of a planet's procedural cities within a distance of a point.
 @tparam number lng longitude [rad]
 @tparam number lat latitude [rad]
 @tparam number radius distance [m] (of the centres of their footprints)
-@treturn table list of {lng, lat, elev, dist, width, depth, height, kind, style, hdg}
+@treturn table list of {lng, lat, elev, dist, width, depth, height, kind, style, seed, hdg}
   (hdg: direction of the building's x axis [rad, from north towards east])
 */
 // [basebuilder] changed areas of a planet's scatter or cities: nil (history lost) or {{x, y, z, radius}, ...}
@@ -6988,6 +6988,7 @@ int Interpreter::oapi_city_buildings (lua_State *L)
 			lua_pushnumber (L, x.height); lua_setfield (L, -2, "height");
 			lua_pushinteger (L, x.kind); lua_setfield (L, -2, "kind");
 			lua_pushinteger (L, x.style); lua_setfield (L, -2, "style");
+			lua_pushinteger (L, x.seed); lua_setfield (L, -2, "seed"); // [basebuilder] (its looks)
 			lua_pushnumber (L, atan2 (dotp (ax, E), dotp (ax, N))); lua_setfield (L, -2, "hdg");
 			lua_rawseti (L, -2, ++n);
 		}

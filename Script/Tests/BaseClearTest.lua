@@ -19,6 +19,7 @@ T.run(function()
 	local near0, nNear0 = C.ring(h, lng, lat, 0, 60)
 	local tree0, nTree0 = C.ring(h, lng, lat, 0, 60, true)
 	local far0, nFar0 = C.ring(h, lng, lat, 150, 400)
+	local looks0 = C.looks(h, lng, lat, 40, 150)
 	T.log(string.format("before: %d buildings and %d scatter objects within 60 m, %d buildings 150-400 m", nNear0, nTree0, nFar0))
 
 	-- a base made there: no piece, nothing cleared
@@ -42,6 +43,10 @@ T.run(function()
 		string.format("%s scatter areas (r %.0f m), %s city areas (r %.0f m); cells kept: scatter %d of %d, city %d of %d",
 			sch and #sch or "nil", sch and sch[1] and sch[1].radius or -1, cch and #cch or "nil", cch and cch[1] and cch[1].radius or -1, sc1, sc0, cc1, cc0))
 	local nb, ns = C.inside(h, lng, lat, C.office_rect(0, 0, 0))
+	local looks1 = C.looks(h, lng, lat, 40, 150)
+	local nl, nd = 0, 0
+	for k, sd in pairs(looks1) do nl = nl + 1; if looks0[k] ~= sd then nd = nd + 1 end end
+	T.check("NeighboursKept", nl > 0 and nd == 0, string.format("%d of the %d buildings 40-150 m away look different", nd, nl))
 	T.check("Cleared", nNear0 > 0 and nb == 0 and ns == 0, string.format("%d buildings, %d scatter objects within 10 m of the office", nb, ns))
 	far1 = C.ring(h, lng, lat, 150, 400)
 	T.check("FarKept", C.same(far0, far1), "the buildings 150-400 m away as they were")
