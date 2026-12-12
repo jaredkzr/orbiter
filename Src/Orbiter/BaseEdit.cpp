@@ -167,9 +167,8 @@ Result Editor::Commit (State &s, const basetext::Doc &d0)
 	s.reset = false; // (an edit after a reset: made from text again)
 	basetext::Doc d (d0);
 	std::string err;
-	basekit::SyncMounts (d, g_pOrbiter->Kit ()); // [basebuilder] M9 (a launch mount's pad goes with it: before the pads are checked)
+	builder::Normalise (d, g_pOrbiter->Kit ()); // [basebuilder] M9 (a launch mount's pad goes with it, a walkway with its aerostats: before the checks)
 	if (!PadsKept (s, d, err)) return Fail (err);
-	basetext::DropOrphanWalkways (d); // [basebuilder] M9 (an aerostat moved or removed from under a walkway: it goes)
 	// [basebuilder] M7: a floating base keeps an aerostat, its pieces on the decks, which follow the aerostats
 	builder::Check dk = builder::DeckCheck (d, g_pOrbiter->Kit ());
 	if (dk.v == builder::BAD) return Fail (dk.why);
@@ -179,17 +178,31 @@ Result Editor::Commit (State &s, const basetext::Doc &d0)
 			basetext::Doc od;
 			basetext::Parse (s.text, od);
 			const std::vector<basetext::Deck> was = basetext::Decks (od), now = builder::AerostatDecks (d);
+			basetext::Doc dn (d);
+			basetext::SyncDecks (dn);
+			const std::vector<basetext::Strip> wasS = basetext::Strips (od), nowS = basetext::Strips (dn); // [basebuilder] M9 (walkways)
 			for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 				const Vessel *v = g_psys->GetVessel (i);
 				const SurfParam *sp = v->GetSurfParam ();
-				if (!sp || sp->ref != s.pl || v->Destroyed () || v->GetStatus () != FLIGHTSTATUS_LANDED) continue;
+				if (!sp || sp->ref != s.pl || v->Destroyed ()) continue;
 				if (std::fabs (sp->alt0 - b->Elevation ()) > v->Size () + 50.0) continue; // (not at its decks' level)
 				Vector p (tmul (b->GRot (), v->GPos () - b->GPos ()));
 				auto on = [&](const std::vector<basetext::Deck> &ds) {
 					for (const basetext::Deck &k : ds) if (std::hypot (p.x - k.x, p.z - k.z) <= k.r) return true;
 					return false;
 				};
-				if (on (was) && !on (now)) return Fail (std::string ("a ship is on that deck: ") + v->Name ());
+				auto onS = [&](const std::vector<basetext::Strip> &ss) { // (within half its width of its line, between its ends)
+					for (const basetext::Strip &k : ss) {
+						double dx = k.x1 - k.x0, dz = k.z1 - k.z0, L2 = dx * dx + dz * dz;
+						if (L2 <= 0.0) continue;
+						double t = ((p.x - k.x0) * dx + (p.z - k.z0) * dz) / L2;
+						if (t >= 0.0 && t <= 1.0 && std::hypot (p.x - k.x0 - t * dx, p.z - k.z0 - t * dz) <= 0.5 * k.w) return true;
+					}
+					return false;
+				};
+				// (a ship resting on a walkway is not landed by its status: by its height, any)
+				if (onS (wasS) && !onS (nowS) && !on (now)) return Fail (std::string ("a ship is on that walkway: ") + v->Name ());
+				if (v->GetStatus () == FLIGHTSTATUS_LANDED && on (was) && !on (now)) return Fail (std::string ("a ship is on that deck: ") + v->Name ());
 			}
 		}
 	basetext::SyncDecks (d);

@@ -30,8 +30,10 @@ move @builder.origin+0,220
 wait 5
 waitfor @builder.mountpad
 lua check ("ghost", st ().verdict ~= 2, string.format ("verdict %d %s", st ().verdict, st ().why))
+lua u0 = st ().undo
 click @builder.origin+0,220
 wait 10
+lua check ("pushed", st ().undo == u0 + 1, string.format ("undo steps %d (were %d): the edit made, its pad added by the commit", st ().undo, u0))
 lua o = objs (); check ("mesh", table.getn (o) == 2 and o[1].kind == "MESH", table.getn (o) .. " objects")
 lua check ("pad", text ():find ("RAISED") ~= nil and o[2] ~= nil and o[2].kind:upper ():find ("LPAD") ~= nil and math.abs (o[2].x - o[1].x) < 0.01 and math.abs (o[2].z - o[1].z) < 0.01, text ())
 key Escape
@@ -42,6 +44,7 @@ waitfor @builder.gizmo.handle.z
 lua x0, z0 = objs ()[1].x, objs ()[1].z
 drag @builder.gizmo.handle.z @builder.gizmo->@builder.gizmo.handle.z*2.0 20
 wait 10
+lua check ("drag_pushed", st ().undo == u0 + 2, string.format ("undo steps %d", st ().undo))
 lua o = objs (); check ("pad_follows", math.abs (o[1].x - x0) + math.abs (o[1].z - z0) > 2 and math.abs (o[2].x - o[1].x) < 0.01 and math.abs (o[2].z - o[1].z) < 0.01, string.format ("mount %.1f %.1f (was %.1f %.1f), pad %.1f %.1f, %s", o[1].x, o[1].z, x0, z0, o[2].x, o[2].z, st ().why))
 
 keydown Left Ctrl

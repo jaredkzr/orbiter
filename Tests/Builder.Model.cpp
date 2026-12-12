@@ -458,3 +458,54 @@ TEST_CASE ("Corridors snap to doors and to each other", "[Snap]")
 		CHECK (std::hypot (bx2 - hx, bz2 - hz) > 0.01);
 	}
 }
+
+TEST_CASE ("A launch mount needs the ground", "[MountFloating]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Float0 ();
+	Flat g;
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_mount_small", 20, 0, 0));
+	builder::Check k = builder::Rules (d, 1, c, g, {});
+	CHECK (k.v == builder::BAD);
+	CHECK (k.why == "a launch mount needs the ground");
+	k = builder::DeckCheck (d, c);
+	CHECK (k.v == builder::BAD);
+	CHECK (k.why == "a launch mount needs the ground");
+	basetext::Doc e = Base0 ();
+	e.objects.push_back (basetext::MakeMesh ("BaseKit\\space_mount_small", 20, 0, 0));
+	CHECK (builder::Rules (e, 0, c, g, {}).v == builder::OK);
+}
+
+TEST_CASE ("A new walkway keeps the rules", "[WalkwayNew]")
+{
+	basekit::Catalogue c = Kit ();
+	basetext::Doc d = Float0 ();
+	Flat g;
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_aerostat", 0, 320, 0));
+	basetext::SyncDecks (d);
+	std::vector<basetext::Deck> k = basetext::Decks (d);
+	std::vector<basetext::Object> w;
+	REQUIRE (basetext::MakeWalkway (d, k[0], k[1], w));
+	basetext::Doc t (d);
+	const int first = (int)t.objects.size ();
+	t.objects.insert (t.objects.end (), w.begin (), w.end ());
+	CHECK (builder::RulesFrom (t, first, c, g, {}).v == builder::OK);
+	// a pad on the first deck's rim, where the walkway lands: refused
+	basetext::Doc p (d);
+	p.objects.push_back (basetext::MakePad (basetext::PadSize::Small, 0, 55, 0));
+	basetext::Doc tp (p);
+	const int fp = (int)tp.objects.size ();
+	tp.objects.insert (tp.objects.end (), w.begin (), w.end ());
+	builder::Check r = builder::RulesFrom (tp, fp, c, g, {});
+	CHECK (r.v == builder::BAD);
+	CHECK (r.why.find ("overlaps") == 0);
+	// a ship on its line: refused
+	builder::Ship s { { 0, 160, 8, 8, 0 }, "W1" };
+	CHECK (builder::RulesFrom (t, first, c, g, { s }).why == "a ship is there: W1");
+	// the same decks joined twice: refused
+	std::vector<basetext::Object> w2;
+	std::string err;
+	CHECK_FALSE (basetext::MakeWalkway (t, k[0], k[1], w2, &err));
+	CHECK (err == "those decks are already joined");
+	CHECK_FALSE (basetext::MakeWalkway (t, k[1], k[0], w2, &err));
+}

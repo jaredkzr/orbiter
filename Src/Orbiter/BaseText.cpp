@@ -470,6 +470,15 @@ bool MakeWalkway (const Doc &d, const Deck &a, const Deck &b, std::vector<Object
 	char buf[64];
 	if (D < WALKWAY_MIN) { snprintf (buf, sizeof (buf), "too short (%.0f m)", D); if (err) *err = buf; return false; }
 	if (D > WALKWAY_MAX) { snprintf (buf, sizeof (buf), "too long (%.0f m)", D); if (err) *err = buf; return false; }
+	for (const std::string &t : WalkwayTags (d)) { // (one walkway a pair of decks)
+		double p[2][2];
+		if (!WalkwayEnds (d, t, p)) continue;
+		auto at = [&](double x, double z) { return std::hypot (p[0][0] - x, p[0][1] - z) < 1.0 || std::hypot (p[1][0] - x, p[1][1] - z) < 1.0; };
+		if (at (a.x + dx / L * a.r, a.z + dz / L * a.r) && at (b.x - dx / L * b.r, b.z - dz / L * b.r)) {
+			if (err) *err = "those decks are already joined";
+			return false;
+		}
+	}
 	std::vector<std::string> used = WalkwayTags (d);
 	std::string tag;
 	for (int n = 1; tag.empty (); n++)

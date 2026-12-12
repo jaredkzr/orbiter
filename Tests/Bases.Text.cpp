@@ -333,9 +333,15 @@ TEST_CASE ("A walkway between two decks: ends on the rims, spans between, a stri
 	CHECK (Decks (d).size () == 2); // (the strip is not a round deck)
 	const std::string text = Write (d);
 	CHECK (text.find ("STRIP 0 74 0 246 6 0") != std::string::npos);
-	// a second walkway: the next tag
+	// a second walkway, to a third aerostat: the next tag (the same two decks again: refused)
 	std::vector<Object> w2;
-	REQUIRE (MakeWalkway (d, decks[0], decks[1], w2, &err));
+	CHECK_FALSE (MakeWalkway (d, decks[0], decks[1], w2, &err));
+	CHECK (err == "those decks are already joined");
+	d.objects.push_back (MakeMesh ("BaseKit\\space_aerostat", 0, -320, 0));
+	SyncDecks (d);
+	std::vector<Deck> k3 = Decks (d);
+	REQUIRE (k3.size () == 3);
+	REQUIRE (MakeWalkway (d, k3[0], k3[2], w2, &err));
 	CHECK (WalkwayTag (w2[0]) == "w2");
 }
 

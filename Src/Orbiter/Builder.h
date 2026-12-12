@@ -51,6 +51,9 @@ struct Ship { basekit::Rect rect; std::string name; };
 /// it already had there are not counted: stock bases stack their old objects.
 Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships,
 	const basetext::Doc *before = nullptr);
+/// [basebuilder] M9: Rules for every object from index first on (pieces added
+/// together: a walkway); the first refusal, else the worst warning
+Check RulesFrom (const basetext::Doc &d, int first, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships);
 
 // [basebuilder] M7: floating bases. Their pieces stand on the aerostats'
 // decks (basetext::Decks), not on the ground: no water or slope rules;
@@ -108,6 +111,10 @@ private:
 /// over the ground (< 0 below it); marched in steps growing with distance,
 /// then bisected to 0.05 m; false: no hit within maxDist
 bool PickGround (const Vector &eye, const Vector &dir, const std::function<double (const Vector &p)> &height, double maxDist, Vector &hit);
+
+// [basebuilder] M9: what a commit does to a list before it is checked (and
+// what it then holds): a launch mount's pad put on it, orphan walkways dropped
+void Normalise (basetext::Doc &d, const basekit::Catalogue &c);
 
 // [basebuilder] M9: corridor snapping. A piece's ports (basekit::Port) mate
 // with another object's free port at the same height (0.1 m): the piece turned

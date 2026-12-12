@@ -119,7 +119,8 @@ struct Strip { double x0, z0, x1, z1, w, h; }; ///< a strip of deck, base frame 
 std::vector<Strip> Strips (const Doc &d);
 /// A walkway between decks a and b (its tag the first "w<n>" d has not used);
 /// false: the decks' edges closer than WALKWAY_MIN ("too short (N m)") or
-/// farther than WALKWAY_MAX ("too long (N m)") apart
+/// farther than WALKWAY_MAX ("too long (N m)") apart, or already joined
+/// ("those decks are already joined")
 bool MakeWalkway (const Doc &d, const Deck &a, const Deck &b, std::vector<Object> &out, std::string *err = nullptr);
 /// An object's walkway tag ("" none)
 std::string WalkwayTag (const Object &o);

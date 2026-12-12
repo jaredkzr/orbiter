@@ -515,7 +515,10 @@ bool BuilderView::Send (const std::vector<basetext::Object> &objs)
 {
 	baseedit::Result r = g_pOrbiter->BaseEditor ().SetObjects (Body (), base, objs);
 	if (!r.ok) { message = r.err; return false; }
-	sent = basetext::ObjectsText (objs);
+	basetext::Doc made; // (the list as the commit makes it: what the base will hold - M9)
+	made.objects = objs;
+	builder::Normalise (made, g_pOrbiter->Kit ());
+	sent = basetext::ObjectsText (made.objects);
 	message.clear ();
 	return true;
 }
@@ -910,6 +913,13 @@ void BuilderView::DrawWalkway (const Ctx &c, ImDrawList *dl, const ImVec2 &m, bo
 		std::string err;
 		if (!basetext::MakeWalkway (c.d, { first->x, first->z, basetext::DECK_RADIUS, 0.0 }, { hover->x, hover->z, basetext::DECK_RADIUS, 0.0 }, w, &err))
 			check.v = builder::BAD, check.why = err;
+		else { // (its pieces as any other: nothing on its rims, no ship on its line)
+			basetext::Doc t (c.d);
+			t.objects.insert (t.objects.end (), w.begin (), w.end ());
+			PlanetGround ground;
+			ground.pl = c.pl, ground.bpos = c.b->GPos (), ground.brot = c.b->GRot ();
+			check = builder::RulesFrom (t, (int)c.d.objects.size (), g_pOrbiter->Kit (), ground, c.ships);
+		}
 		ImVec2 hs;
 		if (ScreenAt (*hover, hs)) {
 			dl->AddLine (fs, hs, VerdictCol (check.v), ui::Px (3));

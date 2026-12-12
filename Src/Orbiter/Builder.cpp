@@ -89,6 +89,7 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 	}
 	std::vector<bool> aeroOf (d.objects.size (), false); // (on a floating base: which objects are aerostats)
 	if (floating) {
+		if (const basekit::Piece *pc = basekit::PieceOf (d.objects[index], c); pc && pc->hasPad) { k.v = BAD, k.why = "a launch mount needs the ground"; return k; } // [basebuilder] M9 (its table: a ground base's)
 		for (size_t i = 0; i < d.objects.size (); i++) aeroOf[i] = basetext::IsAerostat (d.objects[i]);
 		if (!aero && !walk) {
 			std::vector<basetext::Deck> decks = AerostatDecks (d);
@@ -131,6 +132,17 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 	return k;
 }
 
+Check RulesFrom (const basetext::Doc &d, int first, const basekit::Catalogue &c, const Ground &g, const std::vector<Ship> &ships)
+{
+	Check worst;
+	for (int i = std::max (0, first); i < (int)d.objects.size (); i++) {
+		Check k = Rules (d, i, c, g, ships);
+		if (k.v == BAD) return k;
+		if (k.v > worst.v) worst = k;
+	}
+	return worst;
+}
+
 bool OnDeck (const basekit::Rect &r, const std::vector<basetext::Deck> &decks)
 {
 	double cx[4], cz[4];
@@ -160,6 +172,8 @@ Check DeckCheck (const basetext::Doc &after, const basekit::Catalogue &c)
 	if (!basetext::Floating (after)) return k;
 	std::vector<basetext::Deck> decks = AerostatDecks (after);
 	if (decks.empty ()) { k.v = BAD, k.why = "a floating base keeps one aerostat"; return k; }
+	for (const basetext::Object &o : after.objects) // [basebuilder] M9
+		if (const basekit::Piece *pc = basekit::PieceOf (o, c); pc && pc->hasPad) { k.v = BAD, k.why = "a launch mount needs the ground"; return k; }
 	std::vector<int> owner;
 	std::vector<basekit::Rect> r = basekit::Footprints (after, c, &owner);
 	for (size_t i = 0; i < r.size (); i++)
@@ -284,6 +298,12 @@ bool PickGround (const Vector &eye, const Vector &dir, const std::function<doubl
 	}
 	(void)t0;
 	return false;
+}
+
+void Normalise (basetext::Doc &d, const basekit::Catalogue &c)
+{
+	basekit::SyncMounts (d, c);
+	basetext::DropOrphanWalkways (d);
 }
 
 namespace {

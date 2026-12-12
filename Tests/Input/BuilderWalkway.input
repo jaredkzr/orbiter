@@ -48,4 +48,14 @@ key Z
 keyup Left Ctrl
 wait 10
 lua check ("undo", table.getn (objs ()) == 11 and walks () == 9, string.format ("%d objects, %d tagged", table.getn (objs ()), walks ()))
+
+# the second aerostat deleted: its walkway goes with it, one undo step
+lua u1 = st ().undo
+waitfor @builder.piece1
+click @builder.piece1
+wait 5
+lua check ("aerostat_selected", st ().selected == 1, string.format ("selected %d", st ().selected))
+key Delete
+wait 10
+lua check ("aerostat_deleted", table.getn (objs ()) == 1 and walks () == 0 and st ().undo == u1 + 1, string.format ("%d objects, %d tagged, undo steps %d (were %d)", table.getn (objs ()), walks (), st ().undo, u1))
 exit
