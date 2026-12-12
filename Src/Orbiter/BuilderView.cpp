@@ -634,8 +634,14 @@ void BuilderView::DrawCatalogue (const Ctx &c)
 			const Cat &ct = cats[ci];
 			if (!ImGui::CollapsingHeader (ct.title, ImGuiTreeNodeFlags_DefaultOpen)) continue;
 			std::vector<std::string> groups;
+			// [basebuilder] M9: the corridor kit after the category's other pieces, under its own title
+			bool corrTitle = false;
+			for (int pass = 0; pass < 2; pass++)
 			for (const basekit::Piece &p : kit.Pieces ()) {
 				if (p.category != ct.cat) continue;
+				const bool corridor = p.group.compare (0, 9, "corridor_") == 0;
+				if (corridor != (pass == 1)) continue;
+				if (corridor && !corrTitle) ImGui::SeparatorText ("Corridors"), corrTitle = true;
 				std::string mesh = p.mesh;
 				if (!p.group.empty ()) { // (a piece made in body versions: once, the body's)
 					if (std::find (groups.begin (), groups.end (), p.group) != groups.end ()) continue;

@@ -277,6 +277,25 @@ Object MakePad (PadSize s, double x, double z, double rotDeg)
 	return o;
 }
 
+Object MakeMountPad (double x, double z, double rotDeg, double scale, double h, double r)
+{
+	Object o;
+	o.keyword = "LPAD2";
+	o.lines = { "\tPOS " + Num (x) + " 0 " + Num (z), "\tROT " + Num (rotDeg), "\tSCALE " + Num (scale) + " " + Num (scale) + " " + Num (scale),
+		"\tRAISED " + Num (h) + " " + Num (r) };
+	return o;
+}
+
+bool RaisedPad (const Object &o, double *h, double *r)
+{
+	if (Upper (o.keyword).compare (0, 4, "LPAD") != 0) return false;
+	std::vector<double> v;
+	if (!Values (o, "RAISED", v) || v.size () < 2) return false;
+	if (h) *h = v[0];
+	if (r) *r = v[1];
+	return true;
+}
+
 Object MakeRunway (double x, double z, double headingDeg, double length, double width)
 {
 	return RunwayObject ("RUNWAY", x, z, headingDeg, length, width);

@@ -167,6 +167,7 @@ Result Editor::Commit (State &s, const basetext::Doc &d0)
 	s.reset = false; // (an edit after a reset: made from text again)
 	basetext::Doc d (d0);
 	std::string err;
+	basekit::SyncMounts (d, g_pOrbiter->Kit ()); // [basebuilder] M9 (a launch mount's pad goes with it: before the pads are checked)
 	if (!PadsKept (s, d, err)) return Fail (err);
 	// [basebuilder] M7: a floating base keeps an aerostat, its pieces on the decks, which follow the aerostats
 	builder::Check dk = builder::DeckCheck (d, g_pOrbiter->Kit ());

@@ -61,6 +61,11 @@ enum class PadSize { Small, Medium, Large };
 
 Object MakeMesh (const std::string &file, double x, double z, double rotDeg);
 Object MakePad (PadSize s, double x, double z, double rotDeg);
+/// [basebuilder] M9: a launch mount's pad: LPAD2 with "RAISED h r" (drawn by
+/// nothing - its mount is - its top a deck of radius r, h over the ground)
+Object MakeMountPad (double x, double z, double rotDeg, double scale, double h, double r);
+/// [basebuilder] M9: a raised pad (an LPAD with a RAISED line): its h, r
+bool RaisedPad (const Object &o, double *h = nullptr, double *r = nullptr);
 Object MakeRunway (double x, double z, double headingDeg, double length, double width);
 Object MakeRunwayLights (double x, double z, double headingDeg, double length, double width);
 /// [basebuilder] M8: a road (ROAD: END1, END2, WIDTH, as a runway): laid on

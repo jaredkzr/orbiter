@@ -66,6 +66,17 @@ private:
 	std::string defVariant;
 };
 
+/// [basebuilder] M9: the piece of a MESH object (FILE BaseKit\\<piece>); null: none
+const Piece *PieceOf (const basetext::Object &o, const Catalogue &c);
+
+/// [basebuilder] M9: every launch mount (a MESH whose piece has a PAD) gets
+/// exactly one raised pad at its POS and ROT (basetext::MakeMountPad, its
+/// piece's scale, h and r). A pad already there (within 0.01 m) is kept; a
+/// mount without one takes a raised pad at no mount (a moved mount's: its
+/// place in the list, so its number, kept), else a new one at the end; raised
+/// pads left at no mount are removed. Other objects are never touched
+void SyncMounts (basetext::Doc &d, const Catalogue &c);
+
 /// A base's Vulkan lights text (Config/VK/Bases format; "" none) with its
 /// kit lights made again from its objects: the "; BEGIN kitlights" ...
 /// "; END kitlights" block, each MESH with FILE BaseKit\<piece> giving

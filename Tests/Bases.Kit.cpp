@@ -436,3 +436,89 @@ TEST_CASE ("Walkway pieces: a 24 m span and an end, placed by the walkway tool o
 	CHECK (s->hi[1] == Approx (0).margin (0.01));
 	CHECK (e->hi[2] == Approx (1));
 }
+
+// ---- [basebuilder] M9: a launch mount's raised pad follows it
+
+static int RaisedPads (const basetext::Doc &d, std::vector<int> *at = nullptr)
+{
+	int n = 0;
+	for (size_t i = 0; i < d.objects.size (); i++) {
+		const basetext::Object &o = d.objects[i];
+		if (o.keyword.compare (0, 4, "LPAD") != 0) continue;
+		for (const std::string &l : o.lines)
+			if (l.find ("RAISED") != std::string::npos) { n++; if (at) at->push_back ((int)i); }
+	}
+	return n;
+}
+
+TEST_CASE ("A launch mount keeps one raised pad on it", "[SyncMounts]")
+{
+	basekit::Catalogue c;
+	REQUIRE (c.Load (KIT_CFG));
+	basetext::Doc d;
+	REQUIRE (basetext::Parse (basetext::NewBase ("Mount Test", 0, 0), d));
+	d.objects.push_back (basetext::MakePad (basetext::PadSize::Small, 200, 0, 0)); // (an ordinary pad: never touched)
+	const std::string plain = basetext::ObjectsText ({ d.objects[0] });
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\launch_mount_medium", 0, 100, 30));
+	basekit::SyncMounts (d, c);
+	std::vector<int> at;
+	REQUIRE (RaisedPads (d, &at) == 1);
+	double x, z, rot;
+	REQUIRE (basetext::Place (d.objects[at[0]], x, z, rot));
+	CHECK (x == Approx (0)); CHECK (z == Approx (100)); CHECK (rot == Approx (30));
+	const std::string text = basetext::ObjectsText (d.objects);
+	CHECK (text.find ("RAISED 6 7") != std::string::npos);
+	CHECK (text.find ("SCALE 1 1 1") != std::string::npos);
+	basekit::SyncMounts (d, c);
+	CHECK (basetext::ObjectsText (d.objects) == text); // (in step: unchanged)
+	CHECK (basetext::ObjectsText ({ d.objects[0] }) == plain);
+
+	// moved: the same pad (the same place in the list: its number) goes with it
+	const int padAt = at[0];
+	basetext::SetPlace (d.objects[1], 30, 130, 90);
+	basekit::SyncMounts (d, c);
+	at.clear ();
+	REQUIRE (RaisedPads (d, &at) == 1);
+	CHECK (at[0] == padAt);
+	REQUIRE (basetext::Place (d.objects[at[0]], x, z, rot));
+	CHECK (x == Approx (30)); CHECK (z == Approx (130)); CHECK (rot == Approx (90));
+
+	// two mounts, the first deleted: the second's pad stays where it was in the list
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_mount_small", -300, 0, 0));
+	basekit::SyncMounts (d, c);
+	at.clear ();
+	REQUIRE (RaisedPads (d, &at) == 2);
+	const int second = at[1];
+	std::string secondText = basetext::ObjectsText ({ d.objects[second] });
+	CHECK (secondText.find ("RAISED 3 2.5") != std::string::npos);
+	CHECK (secondText.find ("SCALE 0.6") != std::string::npos);
+	d.objects.erase (d.objects.begin () + 1); // (the medium mount)
+	basekit::SyncMounts (d, c);
+	at.clear ();
+	REQUIRE (RaisedPads (d, &at) == 1);
+	REQUIRE (basetext::Place (d.objects[at[0]], x, z, rot));
+	CHECK (x == Approx (-300));
+	CHECK (basetext::ObjectsText ({ d.objects[0] }) == plain);
+
+	// deleted: no raised pad left
+	for (size_t i = 0; i < d.objects.size (); i++)
+		if (d.objects[i].keyword == "MESH") { d.objects.erase (d.objects.begin () + i); break; }
+	basekit::SyncMounts (d, c);
+	CHECK (RaisedPads (d) == 0);
+	CHECK (d.objects.size () == 1);
+}
+
+TEST_CASE ("A raised pad has no footprint of its own (its mount's)", "[SyncMounts]")
+{
+	basekit::Catalogue c;
+	REQUIRE (c.Load (KIT_CFG));
+	basetext::Doc d;
+	REQUIRE (basetext::Parse (basetext::NewBase ("Mount Test", 0, 0), d));
+	d.objects.push_back (basetext::MakeMesh ("BaseKit\\launch_mount_small", 0, 0, 0));
+	basekit::SyncMounts (d, c);
+	REQUIRE (d.objects.size () == 2);
+	std::vector<int> owner;
+	auto r = basekit::Footprints (d, c, &owner);
+	CHECK (r.size () == 1);
+	CHECK (owner == std::vector<int> { 0 });
+}

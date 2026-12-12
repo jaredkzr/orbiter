@@ -139,7 +139,7 @@ void BaseObject::Setup ()
 {
 	base->Rel_EquPos (relpos, equpos.x, equpos.y);
 	// (a floating base's objects: about its origin, not on the ground)
-	elev = (base->Floating() ? base->Elevation() : base->RefPlanet()->GroundElevation (equpos.x, equpos.y));
+	elev = (base->Floating() ? base->Elevation() : base->RefPlanet()->TerrainElevation (equpos.x, equpos.y)); // [basebuilder] M9 (not on a mount's deck)
 	yofs = elev - base->Elevation();
 	if (base->MapObjectsToSphere())
 		yofs += ElevCorrection (relpos.x, relpos.z);
@@ -1609,6 +1609,10 @@ void Lpad::ParseCommon (const char *label, const char *value)
 	sscanf (value, "%31s", v);
 	if (!_stricmp (label, "STYLE")) classic = !_stricmp (v, "classic");
 	else if (!_stricmp (label, "SURFACE")) surface = !_stricmp (v, "concrete") ? PADSURF_CONCRETE : PADSURF_PAVERS;
+	else if (!_stricmp (label, "RAISED")) { // [basebuilder] M9
+		double h, r;
+		if (sscanf (value, "%lf%lf", &h, &r) == 2 && r > 0.0) raisedH = h, raisedR = r;
+	}
 }
 
 int Lpad::Surface () const
@@ -1803,6 +1807,7 @@ int Lpad01::ParseLine (const char *label, const char *value)
 bool Lpad01::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 	bool &undershadow, bool &groundshadow)
 {
+	if (Raised ()) return false; // [basebuilder] M9 (its mount draws it)
 	if (Marked ()) return MarkedGroupSpec (grp, nvtx, nidx, _texid, undershadow, groundshadow);
 	if (grp == 0) {
 		nvtx = 44;
@@ -1904,6 +1909,7 @@ int Lpad02::ParseLine (const char *label, const char *value)
 bool Lpad02::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 	bool &undershadow, bool &groundshadow)
 {
+	if (Raised ()) return false; // [basebuilder] M9 (its mount draws it)
 	if (Marked ()) return MarkedGroupSpec (grp, nvtx, nidx, _texid, undershadow, groundshadow);
 	if (grp == 0) {
 		nvtx = 28;
@@ -2024,6 +2030,7 @@ int Lpad02a::ParseLine (const char *label, const char *value)
 bool Lpad02a::GetGroupSpec (int grp, DWORD &nvtx, DWORD &nidx, LONGLONG &_texid,
 	bool &undershadow, bool &groundshadow)
 {
+	if (Raised ()) return false; // [basebuilder] M9 (its mount draws it)
 	if (Marked ()) return MarkedGroupSpec (grp, nvtx, nidx, _texid, undershadow, groundshadow);
 	if (grp == 0) {
 		nvtx = 37;

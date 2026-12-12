@@ -288,7 +288,7 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 			if (Road *rd = dynamic_cast<Road*> (obj[i])) {
 				const GroundArea &a = rd->Areas ()[0];
 				roads.push_back (outline ({ a.x, a.z, a.hl, a.hw, a.dir * DEG }));
-			} else if (obj[i]->GetSpecs () & OBJSPEC_LPAD) {
+			} else if ((obj[i]->GetSpecs () & OBJSPEC_LPAD) && !((Lpad*)obj[i])->Raised ()) { // (a launch mount's: no hole, M9)
 				PADSPEC ps;
 				((Lpad*)obj[i])->GetSpec (&ps);
 				double sc = fabs (ps.scale), c = cos (ps.rot), s = sin (ps.rot);
@@ -478,7 +478,7 @@ namespace {
 
 void Base::Setup ()
 {
-	if (!floating) elev = RefPlanet()->GroundElevation (lng, lat); // [basebuilder] M7 (not a floating base's deck over it)
+	if (!floating) elev = RefPlanet()->TerrainElevation (lng, lat); // [basebuilder] M7 (not a floating base's deck over it), M9 (nor a launch mount's)
 	if (elev) {
 		rad += elev;
 		cbody->EquatorialToLocal (lng, lat, rad, rpos);
@@ -505,6 +505,17 @@ void Base::Setup ()
 
 	for (DWORD i = 0; i < nobj; i++)
 		obj[i]->Setup();
+
+	// [basebuilder] M9: a launch mount's table: a deck over its pad's ground
+	if (!floating)
+		if (ElevationManager *emgr = ((Planet*)cbody)->ElevMgr ())
+			for (DWORD i = 0; i < nobj; i++)
+				if ((obj[i]->GetSpecs() & OBJSPEC_LPAD) && ((Lpad*)obj[i])->Raised ()) {
+					const Lpad *pad = (const Lpad*)obj[i];
+					double plng, plat;
+					Rel_EquPos (pad->GetPos (), plng, plat);
+					emgr->AddDeck (plat, plng, pad->RaisedR (), pad->GroundElev () + pad->RaisedH (), this);
+				}
 }
 
 bool Base::InitSurfaceTiles () const

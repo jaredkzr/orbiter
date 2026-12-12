@@ -222,6 +222,10 @@ public:
 	/// [basebuilder] M7: the ground's own height: the terrain and decks lying on it (not one
 	/// floating over it) - a ground base's, a stand's, a stack's [m]
 	double GroundElevation (double lng, double lat) const;
+	/// [basebuilder] M9: the terrain alone at a point, no deck (0: no ground); a
+	/// ground base and its objects stand on it (a launch mount's table, a deck,
+	/// must not lift them)
+	double TerrainElevation (double lng, double lat) const;
 	// returns surface elevation at lng/lat w.r.t. planet radius (size)
 
 	GROUNDOBSERVERSPEC const *GetGroundObserver (char *site, char *addr) const;

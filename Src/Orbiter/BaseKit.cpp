@@ -254,6 +254,7 @@ bool FootprintOf (const basetext::Object &o, const Catalogue &c, Rect &r)
 	bool scaled = Numbers (o, "SCALE", w) && !w.empty ();
 	if (scaled) sx = std::fabs (w[0]), sz = std::fabs (w.size () >= 3 ? w[2] : w[0]);
 	if (k.compare (0, 4, "lpad") == 0) {
+		if (basetext::RaisedPad (o)) return false; // [basebuilder] M9 (a launch mount's: inside its mount's)
 		r = { x, z, 40.0 * sx, 40.0 * sx, rot };
 		return true;
 	}
@@ -283,6 +284,48 @@ bool FootprintOf (const basetext::Object &o, const Catalogue &c, Rect &r)
 	return true;
 }
 } // namespace
+
+const Piece *PieceOf (const basetext::Object &o, const Catalogue &c)
+{
+	std::vector<std::string> f;
+	if (Lower (o.keyword) != "mesh" || !Line (o, "FILE", f) || f.empty ()) return nullptr;
+	std::string fl = Lower (f[0]);
+	if (fl.compare (0, 8, "basekit\\") != 0 && fl.compare (0, 8, "basekit/") != 0) return nullptr;
+	return c.Find (fl.substr (8));
+}
+
+void SyncMounts (basetext::Doc &d, const Catalogue &c)
+{
+	struct Mount { size_t obj; const Piece *p; double x, z, rot; int pad = -1; };
+	std::vector<Mount> mounts;
+	std::vector<size_t> raised;
+	for (size_t i = 0; i < d.objects.size (); i++) {
+		const basetext::Object &o = d.objects[i];
+		const Piece *p = PieceOf (o, c);
+		double x, z, rot;
+		if (p && p->hasPad && basetext::Place (o, x, z, rot)) mounts.push_back ({ i, p, x, z, rot });
+		else if (basetext::RaisedPad (o)) raised.push_back (i);
+	}
+	std::vector<bool> used (raised.size (), false);
+	for (Mount &m : mounts) // (a pad already on its mount)
+		for (size_t k = 0; k < raised.size () && m.pad < 0; k++) {
+			double x, z, rot;
+			if (!used[k] && basetext::Place (d.objects[raised[k]], x, z, rot) && std::hypot (x - m.x, z - m.z) <= 0.01) used[k] = true, m.pad = (int)k;
+		}
+	for (Mount &m : mounts) // (a moved mount: a pad left at no mount)
+		for (size_t k = 0; k < raised.size () && m.pad < 0; k++)
+			if (!used[k]) used[k] = true, m.pad = (int)k;
+	std::vector<basetext::Object> added;
+	for (const Mount &m : mounts) {
+		basetext::Object want = basetext::MakeMountPad (m.x, m.z, m.rot, m.p->padScale, m.p->padH, m.p->padR);
+		if (m.pad < 0) { added.push_back (want); continue; }
+		basetext::Object &o = d.objects[raised[m.pad]];
+		if (o.keyword != want.keyword || o.lines != want.lines) o.keyword = want.keyword, o.lines = want.lines;
+	}
+	for (size_t k = raised.size (); k-- > 0;)
+		if (!used[k]) d.objects.erase (d.objects.begin () + raised[k]);
+	for (basetext::Object &o : added) d.objects.push_back (o);
+}
 
 std::vector<Rect> Footprints (const basetext::Doc &d, const Catalogue &c, std::vector<int> *owner)
 {
