@@ -89,6 +89,7 @@ set(common_src
 	BaseKit.cpp
 	GroundClearing.cpp
 	Builder.cpp
+	Launch.cpp
 	BaseEdit.cpp
 	WorldBases.cpp
 	WorldStore.cpp
