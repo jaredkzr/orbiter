@@ -1,0 +1,264 @@
+[
+ {
+  "id": "moon_rock03_block",
+  "area": "scatter",
+  "coarse": {
+   "rock": [
+    "Moon",
+    3
+   ]
+  },
+  "image": "views",
+  "image_source": "own render (rocks.py high-poly)",
+  "target": {
+   "body": "Moon",
+   "replaces": "rock03_block",
+   "tris": [
+    800,
+    320,
+    80
+   ]
+  }
+ },
+ {
+  "id": "moon_rock05_block",
+  "area": "scatter",
+  "coarse": {
+   "rock": [
+    "Moon",
+    5
+   ]
+  },
+  "image": "views",
+  "image_source": "own render (rocks.py high-poly)",
+  "target": {
+   "body": "Moon",
+   "replaces": "rock05_block",
+   "tris": [
+    2500,
+    1000,
+    250
+   ]
+  }
+ },
+ {
+  "id": "moon_rock07_breccia",
+  "area": "scatter",
+  "coarse": {
+   "rock": [
+    "Moon",
+    7
+   ]
+  },
+  "image": "views",
+  "image_source": "own render (rocks.py high-poly)",
+  "target": {
+   "body": "Moon",
+   "replaces": "rock07_breccia",
+   "tris": [
+    1500,
+    600,
+    150
+   ]
+  }
+ },
+ {
+  "id": "mars_rock03_ventifact",
+  "area": "scatter",
+  "coarse": {
+   "rock": [
+    "Mars",
+    3
+   ]
+  },
+  "image": "views",
+  "image_source": "own render (rocks.py high-poly)",
+  "target": {
+   "body": "Mars",
+   "replaces": "rock03_ventifact",
+   "tris": [
+    700,
+    280,
+    70
+   ]
+  }
+ },
+ {
+  "id": "mars_rock06_slab",
+  "area": "scatter",
+  "coarse": {
+   "rock": [
+    "Mars",
+    6
+   ]
+  },
+  "image": "views",
+  "image_source": "own render (rocks.py high-poly)",
+  "target": {
+   "body": "Mars",
+   "replaces": "rock06_slab",
+   "tris": [
+    500,
+    200,
+    50
+   ]
+  }
+ },
+ {
+  "id": "mars_rock09_basalt",
+  "area": "scatter",
+  "coarse": {
+   "rock": [
+    "Mars",
+    9
+   ]
+  },
+  "image": "views",
+  "image_source": "own render (rocks.py high-poly)",
+  "target": {
+   "body": "Mars",
+   "replaces": "rock09_basalt",
+   "tris": [
+    1500,
+    600,
+    150
+   ]
+  }
+ },
+ {
+  "id": "asteroid_small_a",
+  "area": "scatter",
+  "coarse": {
+   "blockout": "asteroid_small_a"
+  },
+  "image": "views",
+  "image_source": "own render (blockouts.detail)",
+  "target": {
+   "body": "Moon",
+   "replaces": null,
+   "tris": [
+    600,
+    240,
+    60
+   ]
+  }
+ },
+ {
+  "id": "asteroid_small_b",
+  "area": "scatter",
+  "coarse": {
+   "blockout": "asteroid_small_b"
+  },
+  "image": "views",
+  "image_source": "own render (blockouts.detail)",
+  "target": {
+   "body": "Moon",
+   "replaces": null,
+   "tris": [
+    1500,
+    600,
+    150
+   ]
+  }
+ },
+ {
+  "id": "space_hab_moon",
+  "area": "kit",
+  "coarse": {
+   "kit": [
+    "offworld",
+    "space_hab_moon"
+   ]
+  },
+  "image": "views",
+  "image_source": "own render (kit piece)",
+  "target": {
+   "kit": "offworld",
+   "asset": "space_hab_moon"
+  }
+ },
+ {
+  "id": "space_corridor_cross_moon",
+  "area": "kit",
+  "coarse": {
+   "kit": [
+    "offworld",
+    "space_corridor_cross_moon"
+   ]
+  },
+  "image": "views",
+  "image_source": "own render (kit piece)",
+  "target": {
+   "kit": "offworld",
+   "asset": "space_corridor_cross_moon"
+  }
+ },
+ {
+  "id": "hangar",
+  "area": "kit",
+  "coarse": {
+   "kit": [
+    "earth",
+    "hangar"
+   ]
+  },
+  "image": "views",
+  "image_source": "own render (kit piece)",
+  "target": {
+   "kit": "earth",
+   "asset": "hangar"
+  }
+ },
+ {
+  "id": "tower_grey",
+  "area": "kit",
+  "coarse": {
+   "kit": [
+    "earth",
+    "tower_grey"
+   ]
+  },
+  "image": "views",
+  "image_source": "own render (kit piece)",
+  "target": {
+   "kit": "earth",
+   "asset": "tower_grey"
+  }
+ },
+ {
+  "id": "rcs_pod",
+  "area": "hero",
+  "coarse": {
+   "blockout": "rcs_pod"
+  },
+  "image": "views",
+  "image_source": "own render (blockouts.detail)",
+  "target": {
+   "tris": 5000
+  }
+ },
+ {
+  "id": "hull_small",
+  "area": "hero",
+  "coarse": {
+   "blockout": "hull_small"
+  },
+  "image": "views",
+  "image_source": "own render (blockouts.detail)",
+  "target": {
+   "tris": 20000
+  }
+ },
+ {
+  "id": "asteroid_large",
+  "area": "hero",
+  "coarse": {
+   "blockout": "asteroid_large"
+  },
+  "image": "views",
+  "image_source": "own render (blockouts.detail)",
+  "target": {
+   "tris": 20000
+  }
+ }
+]

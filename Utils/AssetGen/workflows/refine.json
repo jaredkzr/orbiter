@@ -43,7 +43,30 @@
     "2",
     1
    ],
-   "extra_views": "off"
+   "left_image": [
+    "5",
+    0
+   ],
+   "left_mask": [
+    "5",
+    1
+   ],
+   "back_image": [
+    "6",
+    0
+   ],
+   "back_mask": [
+    "6",
+    1
+   ],
+   "right_image": [
+    "7",
+    0
+   ],
+   "right_mask": [
+    "7",
+    1
+   ]
   }
  },
  "10": {
@@ -254,6 +277,33 @@
   },
   "_meta": {
    "title": "AG_SAVE"
+  }
+ },
+ "5": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": ""
+  },
+  "_meta": {
+   "title": "AG_IMAGE_left"
+  }
+ },
+ "6": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": ""
+  },
+  "_meta": {
+   "title": "AG_IMAGE_back"
+  }
+ },
+ "7": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": ""
+  },
+  "_meta": {
+   "title": "AG_IMAGE_right"
   }
  }
 }

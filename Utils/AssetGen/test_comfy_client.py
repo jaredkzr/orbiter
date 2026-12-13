@@ -37,6 +37,20 @@ class FillWorkflow (unittest.TestCase):
 			for v in n["inputs"].values ():
 				if isinstance (v, list) and len (v) == 2 and isinstance (v[0], str): self.assertIn (v[0], w)
 
+	def test_fill_extra_views (self):
+		w = cc.fill_workflow (TEMPLATE, "/x/rock.glb", {"front": "f.png", "back": "b.png"}, 1, 512, "p")
+		self.assertEqual (by_title (w, "AG_IMAGE")["inputs"]["image"], "f.png")
+		self.assertEqual (by_title (w, "AG_IMAGE_back")["inputs"]["image"], "b.png")
+		titles = {n.get ("_meta", {}).get ("title") for n in w.values ()}
+		self.assertNotIn ("AG_IMAGE_left", titles)
+		cond = next (n for n in w.values () if n["class_type"] == "Direct3DV3Conditioning")["inputs"]
+		self.assertIn ("back_image", cond); self.assertNotIn ("left_image", cond); self.assertNotIn ("left_mask", cond)
+
+	def test_fill_front_only_drops_views (self):
+		w = cc.fill_workflow (TEMPLATE, "/x/rock.glb", "f.png", 1, 512, "p")
+		cond = next (n for n in w.values () if n["class_type"] == "Direct3DV3Conditioning")["inputs"]
+		for side in ("left", "back", "right"): self.assertNotIn (side + "_image", cond)
+
 	def test_fill_missing_title (self):
 		t = json.loads (json.dumps (TEMPLATE))
 		del by_title (t, "AG_STAGE_512")["_meta"]

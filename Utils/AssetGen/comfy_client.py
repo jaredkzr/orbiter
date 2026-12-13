@@ -28,11 +28,23 @@ def _upstream (w, keep):
 	return seen
 
 
+VIEWS = ("left", "back", "right")
+
+
 def fill_workflow (template, mesh, image, seed, res, prefix):
 	"""a copy of template for one refine: mesh (absolute path), image (name in ComfyUI's
-	input folder), seed for every stage, the cascade cut after stage res, save prefix"""
+	input folder, or {view: name} with front and any of left, back, right), seed for every
+	stage, the cascade cut after stage res, save prefix"""
 	if res not in STAGES: raise ValueError ("resolution %r: one of %s" % (res, STAGES))
+	images = image if isinstance (image, dict) else {"front": image}
 	w = copy.deepcopy (template)
+	for side in VIEWS:
+		k = _node (w, "AG_IMAGE_" + side)
+		if side in images: w[k]["inputs"]["image"] = images[side]
+		else:
+			for n in w.values ():
+				for name in (side + "_image", side + "_mask"): n["inputs"].pop (name, None)
+	image = images["front"]
 	ids = {t: _node (w, t) for t in ["AG_MESH", "AG_IMAGE", "AG_DECODE", "AG_SAVE"] + ["AG_STAGE_%d" % s for s in STAGES]}
 	w[ids["AG_MESH"]]["inputs"]["path"] = mesh
 	w[ids["AG_IMAGE"]]["inputs"]["image"] = image

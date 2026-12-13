@@ -17,8 +17,8 @@ import numpy as np
 sys.path.insert (0, os.path.dirname (os.path.abspath (__file__)))
 import assetlib as al
 
-args = sys.argv[sys.argv.index ("--") + 1:]
-BODY, ROOT = args[0], args[1]
+# set by the command line (below), or by a script importing this one (Utils/AssetGen)
+BODY, ROOT = "Moon", None
 ATLAS = 2048
 
 # ----------------------------------------------------------------------
@@ -373,4 +373,7 @@ def main ():
 	with open (cfg, 'w') as f: f.write ("\n".join (lines) + "\n")
 	print ("SCATTER done: %s" % cfg)
 
-main ()
+if __name__ == "__main__":
+	args = sys.argv[sys.argv.index ("--") + 1:]
+	BODY, ROOT = args[0], args[1]
+	main ()

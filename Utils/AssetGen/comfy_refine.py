@@ -18,11 +18,12 @@ def run_batch (client, template, mesh, image, seeds, res, out_dir, vram_read=cc.
 	os.makedirs (out_dir, exist_ok=True)
 	stem = os.path.splitext (os.path.basename (mesh))[0]
 	sha = hashlib.sha1 (json.dumps (template, sort_keys=True).encode ()).hexdigest ()
-	image_name = client.upload (image)
+	images = image if isinstance (image, dict) else {"front": image}
+	image_name = {v: client.upload (p) for v, p in images.items ()}
 	any_ok = False
 	for seed in seeds:
 		base = os.path.join (out_dir, "%s_r%d_s%d" % (stem, res, seed))
-		side = {"mesh": os.path.abspath (mesh), "image": os.path.abspath (image), "seed": seed, "res": res,
+		side = {"mesh": os.path.abspath (mesh), "image": {v: os.path.abspath (p) for v, p in images.items ()}, "seed": seed, "res": res,
 		        "ok": False, "error": None, "time_s": None, "vram_peak_mb": None, "workflow_sha1": sha}
 		w = cc.fill_workflow (template, os.path.abspath (mesh), image_name, seed, res, "assetgen/%s_r%d_s%d" % (stem, res, seed))
 		t0 = time.time ()
@@ -47,7 +48,7 @@ def run_batch (client, template, mesh, image, seeds, res, out_dir, vram_read=cc.
 def main ():
 	ap = argparse.ArgumentParser ()
 	ap.add_argument ("--mesh", required=True)
-	ap.add_argument ("--image", required=True)
+	ap.add_argument ("--image", required=True, help="the front image; <stem>_{left,back,right}.png next to a <stem>_front.png are used as extra views")
 	ap.add_argument ("--seeds", type=int, nargs="+", default=[1, 2, 3])
 	ap.add_argument ("--res", type=int, default=1024)
 	ap.add_argument ("--out", required=True)
@@ -56,7 +57,13 @@ def main ():
 	ap.add_argument ("--workflow", default=os.path.join (HERE, "workflows", "refine.json"))
 	a = ap.parse_args ()
 	template = json.load (open (a.workflow))
-	sys.exit (run_batch (cc.ComfyClient (a.server, a.timeout), template, a.mesh, a.image, a.seeds, a.res, a.out))
+	image = a.image
+	if a.image.endswith ("_front.png"):
+		image = {"front": a.image}
+		for v in cc.VIEWS:
+			p = a.image[:-len ("_front.png")] + "_%s.png" % v
+			if os.path.exists (p): image[v] = p
+	sys.exit (run_batch (cc.ComfyClient (a.server, a.timeout), template, a.mesh, image, a.seeds, a.res, a.out))
 
 
 if __name__ == "__main__":
