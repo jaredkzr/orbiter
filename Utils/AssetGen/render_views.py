@@ -16,6 +16,35 @@ from mathutils import Vector
 VIEW_DIRS = {"front": (0, -1, 0), "left": (1, 0, 0), "back": (0, 1, 0), "right": (-1, 0, 0)}
 
 
+def normal_material (obs):
+	"""camera-space normals as colours (x right -> red, y up -> green, towards the camera -> blue),
+	the normal maps Direct3D-V3's examples use; Cycles, emission only, no view transform"""
+	sc = bpy.context.scene
+	sc.render.engine = 'CYCLES'
+	sc.cycles.samples = 16
+	sc.cycles.use_denoising = False
+	sc.view_settings.view_transform = 'Standard'
+	m = bpy.data.materials.new ("camnormal")
+	m.use_nodes = True
+	nt = m.node_tree
+	nt.nodes.clear ()
+	geo = nt.nodes.new ('ShaderNodeNewGeometry')
+	vt = nt.nodes.new ('ShaderNodeVectorTransform')
+	vt.vector_type, vt.convert_from, vt.convert_to = 'NORMAL', 'WORLD', 'CAMERA'
+	half = nt.nodes.new ('ShaderNodeVectorMath'); half.operation = 'MULTIPLY_ADD'
+	half.inputs[1].default_value = (0.5, 0.5, -0.5)  # (Cycles camera space: +z away from the camera, +y up)
+	half.inputs[2].default_value = (0.5, 0.5, 0.5)
+	em = nt.nodes.new ('ShaderNodeEmission')
+	out = nt.nodes.new ('ShaderNodeOutputMaterial')
+	nt.links.new (geo.outputs['Normal'], vt.inputs['Vector'])
+	nt.links.new (vt.outputs['Vector'], half.inputs[0])
+	nt.links.new (half.outputs['Vector'], em.inputs['Color'])
+	nt.links.new (em.outputs['Emission'], out.inputs['Surface'])
+	for o in obs:
+		o.data.materials.clear ()
+		o.data.materials.append (m)
+
+
 def main ():
 	a = sys.argv[sys.argv.index ("--") + 1:]
 	src, prefix = a[0], a[1]
@@ -30,12 +59,11 @@ def main ():
 	hi = Vector ([max (p[i] for p in pts) for i in range (3)])
 	centre, ext = (lo + hi) / 2, max (hi - lo)
 	sc = bpy.context.scene
-	sc.render.engine = 'BLENDER_WORKBENCH'
-	sh = sc.display.shading
 	if mode == "normal":
-		sh.light, sh.color_type = 'MATCAP', 'SINGLE'
-		sh.studio_light = 'check_normal+y.exr'
+		normal_material (obs)
 	else:
+		sc.render.engine = 'BLENDER_WORKBENCH'
+		sh = sc.display.shading
 		sh.light, sh.color_type = 'STUDIO', 'SINGLE'
 		sh.single_color = (0.8, 0.8, 0.8)
 		sh.show_cavity = True
