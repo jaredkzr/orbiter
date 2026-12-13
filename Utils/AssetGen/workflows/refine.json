@@ -1,0 +1,259 @@
+{
+ "1": {
+  "class_type": "AssetGenLoadMesh",
+  "inputs": {
+   "path": ""
+  },
+  "_meta": {
+   "title": "AG_MESH"
+  }
+ },
+ "2": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": ""
+  },
+  "_meta": {
+   "title": "AG_IMAGE"
+  }
+ },
+ "3": {
+  "class_type": "CLIPVisionLoader",
+  "inputs": {
+   "clip_name": "dino_v3_vit_h_bf16.safetensors"
+  }
+ },
+ "4": {
+  "class_type": "Direct3DV3Conditioning",
+  "inputs": {
+   "clip_vision": [
+    "3",
+    0
+   ],
+   "resolution": "512",
+   "mesh": [
+    "1",
+    0
+   ],
+   "front_image": [
+    "2",
+    0
+   ],
+   "front_mask": [
+    "2",
+    1
+   ],
+   "extra_views": "off"
+  }
+ },
+ "10": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "direct3d_v3_1.1_512_int8_convrot.safetensors",
+   "weight_dtype": "default"
+  }
+ },
+ "11": {
+  "class_type": "CFGOverride",
+  "inputs": {
+   "model": [
+    "10",
+    0
+   ],
+   "cfg": 4.0,
+   "start_percent": 0.1,
+   "end_percent": 0.9
+  }
+ },
+ "12": {
+  "class_type": "KSampler",
+  "inputs": {
+   "model": [
+    "11",
+    0
+   ],
+   "seed": 1,
+   "steps": 15,
+   "cfg": 1.0,
+   "sampler_name": "lcm",
+   "scheduler": "simple",
+   "denoise": 1.0,
+   "positive": [
+    "4",
+    0
+   ],
+   "negative": [
+    "4",
+    1
+   ],
+   "latent_image": [
+    "4",
+    2
+   ]
+  },
+  "_meta": {
+   "title": "AG_STAGE_512"
+  }
+ },
+ "13": {
+  "class_type": "Direct3DV3UpsampleStage",
+  "inputs": {
+   "positive": [
+    "4",
+    0
+   ],
+   "samples": [
+    "12",
+    0
+   ],
+   "resolution": "1024"
+  }
+ },
+ "20": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "direct3d_v3_1.1_1024_int8_convrot.safetensors",
+   "weight_dtype": "default"
+  }
+ },
+ "21": {
+  "class_type": "CFGOverride",
+  "inputs": {
+   "model": [
+    "20",
+    0
+   ],
+   "cfg": 4.0,
+   "start_percent": 0.1,
+   "end_percent": 0.9
+  }
+ },
+ "22": {
+  "class_type": "KSampler",
+  "inputs": {
+   "model": [
+    "21",
+    0
+   ],
+   "seed": 1,
+   "steps": 15,
+   "cfg": 1.0,
+   "sampler_name": "lcm",
+   "scheduler": "simple",
+   "denoise": 1.0,
+   "positive": [
+    "13",
+    0
+   ],
+   "negative": [
+    "13",
+    1
+   ],
+   "latent_image": [
+    "13",
+    2
+   ]
+  },
+  "_meta": {
+   "title": "AG_STAGE_1024"
+  }
+ },
+ "23": {
+  "class_type": "Direct3DV3UpsampleStage",
+  "inputs": {
+   "positive": [
+    "13",
+    0
+   ],
+   "samples": [
+    "22",
+    0
+   ],
+   "resolution": "1536"
+  }
+ },
+ "30": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "direct3d_v3_1.1_1536_int8_convrot.safetensors",
+   "weight_dtype": "default"
+  }
+ },
+ "31": {
+  "class_type": "ModelAttentionBackend",
+  "inputs": {
+   "model": [
+    "30",
+    0
+   ],
+   "attention": "comfy kitchen attention"
+  }
+ },
+ "32": {
+  "class_type": "CFGOverride",
+  "inputs": {
+   "model": [
+    "31",
+    0
+   ],
+   "cfg": 4.0,
+   "start_percent": 0.1,
+   "end_percent": 0.9
+  }
+ },
+ "33": {
+  "class_type": "KSampler",
+  "inputs": {
+   "model": [
+    "32",
+    0
+   ],
+   "seed": 1,
+   "steps": 15,
+   "cfg": 1.0,
+   "sampler_name": "lcm",
+   "scheduler": "simple",
+   "denoise": 1.0,
+   "positive": [
+    "23",
+    0
+   ],
+   "negative": [
+    "23",
+    1
+   ],
+   "latent_image": [
+    "23",
+    2
+   ]
+  },
+  "_meta": {
+   "title": "AG_STAGE_1536"
+  }
+ },
+ "40": {
+  "class_type": "Direct3DV3Decode",
+  "inputs": {
+   "samples": [
+    "33",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "AG_DECODE"
+  }
+ },
+ "41": {
+  "class_type": "SaveGLB",
+  "inputs": {
+   "mesh": [
+    "40",
+    0
+   ],
+   "filename_prefix": "assetgen/out"
+  },
+  "_meta": {
+   "title": "AG_SAVE"
+  }
+ }
+}
