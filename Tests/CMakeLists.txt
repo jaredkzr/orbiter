@@ -1408,6 +1408,19 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Vulkan.BaseEditView PROPERTIES TIMEOUT 420
 			PASS_REGULAR_EXPRESSION "BaseEditView: passed"
 			FAIL_REGULAR_EXPRESSION "BaseEditView: failed")
+		# the camera jumps to another star system as a ship is launched there, with the
+		# galaxy sky on: its new bake and the new planet's clouds (GPU deadlock once)
+		add_test(
+			NAME "Vulkan.SkyJumpView"
+			COMMAND ${CMAKE_COMMAND}
+				"-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				"-DSCN=${CMAKE_SOURCE_DIR}/Scenarios/Tests/Vulkan/SkyJumpView.scn"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/SkyJumpView.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Vulkan.SkyJumpView PROPERTIES TIMEOUT 150
+			PASS_REGULAR_EXPRESSION "SkyJumpView: passed"
+			FAIL_REGULAR_EXPRESSION "SkyJumpView: failed")
 		# [basebuilder] M5: the builder mode in the Vulkan client (ghosts, gizmo, edit frames under 50 ms)
 		add_test(
 			NAME "Vulkan.BuilderView"

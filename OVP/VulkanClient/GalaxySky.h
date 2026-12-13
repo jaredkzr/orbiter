@@ -192,7 +192,8 @@ private:
 	double bakeStats[3] = {}; // its measured GPU time: sum, largest [ms], blocks
 	std::chrono::steady_clock::time_point bakeStart;
 	// the bake on the async compute queue: a block at a time, after the
-	// graphics queue's frame bakeAfterFrame (which may have drawn the cube)
+	// graphics queue's frame bakeAfterFrame (the last submitted when the bake
+	// began, which may have drawn the cube)
 	int asyncRows = 16;  // per dispatch (more hold more of the GPU's units, which the frames then wait for)
 	int asyncChain = 8;  // dispatches per submission, one after the other
 	VkCommandPool asyncPool = VK_NULL_HANDLE;
