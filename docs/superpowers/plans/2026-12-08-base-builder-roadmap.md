@@ -18,7 +18,7 @@ milestone leaves working, tested software.
 | M7 | Floating bases — **landed 2026-12-12** (c15a0f0..HEAD, branch base-builder/m7 from m6; final review and playtest fixes included) | 4 (floating) | Aerostats as pieces adding 75 m decks (`BEGIN_DECKS` derived on every edit); deck-only placement; floating base creation at a chosen altitude (builder site step, any body, gas giants with deck-only ground); decks are ground only for what is on or over them; ships land on their own level; the Vulkan client draws floating bases within a gas giant's cloud decks. Full serial ctest 411/411. | M5 |
 | M8 | Ground patch + roads — **landed 2026-12-12** (e2971da..HEAD, branch base-builder/m8 from m7; final review and playtest fixes included) | 7 | `GroundPatch = 5` in new bases' text: each kit piece's box + 5 m levelled (a cluster one level, shared with a pad it touches) and drawn (Earth concrete, elsewhere compacted regolith as a decal darkening the ground); ROAD pieces (4–20 m wide, 20–500 m long) graded along, level across, asphalt with lines on Earth; meshes cut about pads and runways; roads and patches ramp to pads; builder Road item and patch outline. Full serial ctest 415/415. | M3, M5 |
 | M9 | Art: corridor kit, launch mount, aerostat walkways — **landed 2026-12-12** (a8f8aeb..HEAD, branch base-builder/m9 from main; final review and playtest fixes included) | 8 | Blender-scripted CC0 kits: corridors in seven body styles (s4/s8/s16, bend, tee, cross, node, airlock) with PORTs that snap door to door (any turn while placing, 45° dragging); small and medium launch mounts, Earth and off-world, each carrying a RAISED pad whose table is a deck (6 m on the medium); aerostat walkways (6 m strip decks between two rims, 26–200 m, stretched 24 m spans) from the builder's Walkway tool or `oapi.base_add_walkway`. Vulkan.KitArtView frames. Full serial ctest 423/423. | M5, M7 |
-| — | Acceptance | 6 | Full serial ctest, offscreen screenshots (Moon, Mars, exoplanet, floating), frame-time check with the bench harness, playtest of the success story. | all |
+| — | Acceptance — **done 2026-12-12** (branch base-builder/acceptance from main) | 6 | Full serial ctest, offscreen screenshots (Moon, Mars, exoplanet, floating), frame-time check with the bench harness (`Tests/Bench/run.sh baseedit`; fixes: local ground changes, base meshes read once), playtest of the success story (passed). Full serial ctest 423/423. | all |
 
 Order of work: M1 → M2 and M3 (either order) → M4 → M5 → M6 → M7 → M8 →
 (ask) M9 → acceptance.
@@ -368,3 +368,26 @@ Project rules that apply to every milestone:
   cells beyond the clearing's area keep a cleared building's "occupied"
   result (not reproduced); the old city set shows under a new piece for
   ~0.25 s while the new one builds.
+
+## Acceptance (2026-12-12)
+
+- Frame time (`Tests/Bench/run.sh baseedit`, Script/Bench/base_edit.lua: one edit a
+  second, worst frame of the edit and the 30 after it): Moon 20-piece base 64 -> 22 ms,
+  Cape Canaveral 3.2 s -> 56 ms (the stock base's first edit, its footprints cleared
+  once; under 28 ms after), Venus floating base 115 -> 12 ms. Causes: an edit made the
+  whole base's ground reach again (17 km at the Cape: `Planet::LocalGroundChanges`
+  now only about what changed) and every edit read the base's meshes from disk again
+  (`MeshObject::LoadMesh` LRU copy cache, 1.5 M vertices). `Vulkan.BaseEditView` now
+  times the 30 frames after an edit on a 20-piece base (the edit's own frame was fast;
+  the client remakes the visual in the next).
+- Screenshots: out/base-builder/acceptance/acceptance-shots.png (Moon, Mars, Proxima b,
+  Venus).
+- Playtest of the success story (out/playtest/pt-accept-story/report.md): passed.
+  Minors: night at Brighton Beach hides the ground in the builder; New world "From a
+  scenario" lists one raw path and not the scenarios; "New base here" starts at the
+  ship without saying so; Launch dialog only in the Esc menu and Map.
+- Found, pre-existing, not fixed: the Lua ground camera's `ref` cannot hold a body name
+  with a space ("Proxima b" is read as "Proxima"); a ship launched this frame made the
+  camera's target (`set_cameratarget`, track mode) hangs the GPU on Proxima b
+  (VolumetricClouds::CreateOutput waits forever; the Moon and Mars do not; a focus
+  switch does not) - repro out/base-builder/acceptance/probe (PROBE_LWAIT=0).

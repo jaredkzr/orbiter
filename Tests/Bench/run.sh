@@ -43,6 +43,8 @@
 # Nightly: Soak (30 minutes in low orbit: a camera cut every 30 s, a time
 # warp burst every 2 minutes; the heap and the process memory over time: no
 # growth after the first minutes).
+# Base edits (base builder; suite baseedit): BaseEditMoon, BaseEditCape, BaseEditVenus
+# (Script/Bench/base_edit.lua: a piece moved, turned, added, removed once a second).
 # Kit (design 5, M2a; suite kit60): KitSixty (the 60-part kit ship parked at the Cape, the
 # camera circling it near, then far), KitSixtyNone (the scene without it), each with ray tracing
 # on and off. (M2a measured a _lod1 twin too: 0.05-0.09 ms saved far off; the kit dropped them.)
@@ -100,6 +102,7 @@ FLIGHTS=${FLIGHTS/heavy/HighWarp ManyVessels Splashdown Reentry CloudDeck}
 FLIGHTS=${FLIGHTS/nightly/Soak}
 FLIGHTS=${FLIGHTS/matrix/Matrix}
 FLIGHTS=${FLIGHTS/kit60/KitSixty KitSixtyNone}
+FLIGHTS=${FLIGHTS/baseedit/BaseEditMoon BaseEditCape BaseEditVenus}
 FLIGHTS=${FLIGHTS/all/Atmos Ascent Moon Mars Jupiter Proxima Barnard Nyx Launch LaunchNight LaunchFar Crash DGHover Dock NightCity CamCuts CamToggle ColdStart HighWarp ManyVessels Splashdown Reentry CloudDeck}
 cat > "$OUT/run.json" <<JSON
 {"date": "$(date -Iseconds)", "git": "$GIT", "dirty": $DIRTY, "diff_hash": "$DIFF", "mode": "$MODE", "size": "$RES", "build": "$BUILD",
@@ -219,6 +222,11 @@ for n in $FLIGHTS; do case $n in
 	# no ship; ray tracing on and off; the near and far phases: analyze.py -p (kit_sixty.lua)
 	KitSixty|KitSixtyNone)
 	           run $n-rt1@$n 300 ORBITER_VK_RT=1 ORBITER_VESSEL_PATH=TestVessels; run $n-rt0@$n 300 ORBITER_VK_RT=0 ORBITER_VESSEL_PATH=TestVessels ;;
+	# [basebuilder] live base edits, one a second (base_edit.lua; budget ~50 ms a frame): the
+	# worst frame per run in the log's "bench: done" line, each edit in its "BASEEDIT:" lines
+	BaseEditMoon)  run $n@BaseEdit 400 BENCH_SITE=moon ;;
+	BaseEditCape)  run $n@BaseEdit 400 BENCH_SITE=cape ;;
+	BaseEditVenus) run $n@BaseEdit 400 BENCH_SITE=venus ;;
 	*) echo "unknown flight $n" ;;
 esac; done
 cd "$SRC"

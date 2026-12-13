@@ -1,3 +1,8 @@
+#include <cstdint>
+#include <string>
+#include <mutex>
+#include <memory>
+#include <map>
 // Copyright (c) Martin Schweiger
 // Licensed under the MIT License
 
@@ -344,11 +349,47 @@ bool MeshObject::LoadMesh (char *fname)
 {
 	int i;
 
-	if (!mesh) { mesh = new Mesh; TRACENEW }
-	if (!::LoadMesh (fname, *mesh)) {
-		delete mesh; mesh = 0;
-		ngrp = 0;
-		return false;
+	// [basebuilder] acceptance: a mesh read once and copied after (an edited base is made
+	// again from its text: reading its meshes again took 50 ms an edit on the Moon, and
+	// Cape Canaveral's ground meshes as long); the most recently used kept, up to
+	// CACHE_VTX vertices
+	struct CacheEntry { std::shared_ptr<const Mesh> mesh; size_t nvtx; uint64_t used; };
+	static std::mutex cacheMtx;
+	static std::map<std::string, CacheEntry> cache;
+	static size_t cacheVtx = 0;
+	static uint64_t cacheClock = 0;
+	const size_t CACHE_VTX = 1500000; // (~48 MB)
+	std::shared_ptr<const Mesh> cached;
+	{
+		std::lock_guard<std::mutex> lk (cacheMtx);
+		auto it = cache.find (fname);
+		if (it != cache.end ()) cached = it->second.mesh, it->second.used = ++cacheClock;
+	}
+	if (cached) {
+		delete mesh;
+		mesh = new Mesh (*cached); // (no textures: a base object draws with its base's, texid)
+	} else {
+		if (!mesh) { mesh = new Mesh; TRACENEW }
+		if (!::LoadMesh (fname, *mesh)) {
+			delete mesh; mesh = 0;
+			ngrp = 0;
+			return false;
+		}
+		size_t nv = 0;
+		for (DWORD g = 0; g < mesh->nGroup (); g++) nv += mesh->GetGroup (g)->nVtx;
+		if (nv <= CACHE_VTX / 4) {
+			auto m = std::make_shared<Mesh> (*mesh);
+			m->ForgetTextures (); // (its handles are the first mesh's: released with it)
+			std::lock_guard<std::mutex> lk (cacheMtx);
+			cache[fname] = { m, nv, ++cacheClock };
+			cacheVtx += nv;
+			while (cacheVtx > CACHE_VTX && cache.size () > 1) { // (the least recently used out)
+				auto lru = cache.begin ();
+				for (auto it = cache.begin (); it != cache.end (); ++it) if (it->second.used < lru->second.used) lru = it;
+				cacheVtx -= lru->second.nvtx;
+				cache.erase (lru);
+			}
+		}
 	}
 	ngrp = mesh->nGroup();
 	if (scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f)

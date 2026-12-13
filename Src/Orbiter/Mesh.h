@@ -96,6 +96,8 @@ public:
 	// Number of materials
 
 	inline DWORD nTexture() const { return nTex; }
+	// [basebuilder] the texture list emptied without releasing its textures (a copy that shares them)
+	void ForgetTextures () { if (nTex) delete []Tex; Tex = NULL; nTex = 0; }
 	// Number of textures
 
 	inline GroupSpec *GetGroup (DWORD grp) { return (grp < nGrp ? Grp+grp : 0); }
