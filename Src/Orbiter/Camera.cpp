@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <iomanip>
 #include <algorithm>
+#include <string>
 
 #include "resource.h"
 #include "D3dmath.h"
@@ -1910,7 +1911,7 @@ CameraMode *Camera::GetPreset (DWORD idx)
 
 bool Camera::Read (ifstream &ifs)
 {
-	char cbuf[256] = "", ctrackmode[64] = "", cdirref[64] = "", * pc = NULL;
+	char cbuf[256] = "", ctrackmode[64] = "", cdirref[256] = "", * pc = NULL;
 	Body *tg = 0;
 	double rd = 4.0, ph = 0.0, th = 0.0;
 	int n = 0;
@@ -1940,7 +1941,12 @@ bool Camera::Read (ifstream &ifs)
 			a *= RAD*0.5;
 			ap_int = ap_ext = a;
 		} else if (!_strnicmp (pc, "TRACKMODE", 9)) {
-			n = sscanf (pc+9, "%s%s", ctrackmode, cdirref);
+			int k = 0;
+			n = sscanf (pc+9, "%63s%n", ctrackmode, &k);
+			if (n == 1) { // the reference body: the rest of the line ("Proxima b")
+				strncpy (cdirref, trim_string (pc+9+k), sizeof(cdirref)-1);
+				cdirref[sizeof(cdirref)-1] = '\0';
+			}
 		} else if (!_strnicmp (pc, "GROUNDLOCATION", 14)) {
 			n = sscanf (pc+14, "%lf%lf%lf", &go.lng, &go.lat, &go.alt);
 			go.lng *= RAD, go.lat *= RAD;
@@ -2166,6 +2172,31 @@ void CameraMode_Cockpit::Store (char *str)
 
 // ============================================================
 
+// The body named at the start of str, which may have spaces in its name
+// ("Proxima b"): the longest run of leading words that names a body.
+// Advances str past the name; without a match, past the first word, and
+// returns 0.
+static Body *ParseBodyName (const char *&str)
+{
+	auto word = [](const char *&p) {
+		while (*p == ' ' || *p == '\t') p++;
+		const char *w = p;
+		while (*p && *p != ' ' && *p != '\t') p++;
+		return p > w;
+	};
+	while (*str == ' ' || *str == '\t') str++;
+	const char *p = str, *end = str;
+	word (end); // without a match: past the first word
+	Body *found = 0;
+	std::string name;
+	while (word (p)) {
+		name.assign (str, p - str);
+		if (Body *b = g_psys->GetObj (name.c_str(), true)) found = b, end = p;
+	}
+	str = end;
+	return found;
+}
+
 CameraMode_Track::CameraMode_Track (): CameraMode ()
 {
 	reldist = 0;     // use current distance and position
@@ -2174,8 +2205,10 @@ CameraMode_Track::CameraMode_Track (): CameraMode ()
 
 void CameraMode_Track::Init (char *str)
 {
-	char tm[64], rf[256];
-	sscanf (str, "%s%lf%lf%lf%s", tm, &reldist, &phi, &theta, rf);
+	char tm[64];
+	int n = 0;
+	sscanf (str, "%63s%lf%lf%lf%n", tm, &reldist, &phi, &theta, &n);
+	const char *rf = str + n; // the reference body: the rest, which may hold spaces
 	if (!_stricmp (tm, "RELATIVE"))
 		tmode = TM_RELATIVE;
 	else if (!_stricmp (tm, "ABSDIR"))
@@ -2196,12 +2229,12 @@ void CameraMode_Track::Init (char *str)
 		tmode = TM_FLYBY;
 	else if (!_stricmp (tm, "TARGETTOREF")) {
 		tmode = TM_TARGETTOREF;
-		Body *r = g_psys->GetObj (rf, true);
+		Body *r = (n ? ParseBodyName (rf) : 0);
 		if (r) ref = (OBJHANDLE)r;
 		else tmode = TM_CURRENT;
 	} else if (!_stricmp (tm, "TARGETFROMREF")) {
 		tmode = TM_TARGETFROMREF;
-		Body *r = g_psys->GetObj (rf, true);
+		Body *r = (n ? ParseBodyName (rf) : 0);
 		if (r) ref = (OBJHANDLE)r;
 		else tmode = TM_CURRENT;
 	}
@@ -2272,12 +2305,14 @@ CameraMode_Ground::CameraMode_Ground (): CameraMode ()
 
 void CameraMode_Ground::Init (char *str)
 {
-	char rf[256], alt_mode;
-	int i = sscanf (str, "%s%lf%lf%lf%c%lf%lf", rf, &lng, &lat, &alt, &alt_mode, &phi, &theta);
+	char alt_mode = ' ';
+	const char *p = str;
+	Body *rf = ParseBodyName (p); // the name may hold spaces ("Proxima b")
+	int i = 1 + sscanf (p, "%lf%lf%lf%c%lf%lf", &lng, &lat, &alt, &alt_mode, &phi, &theta);
 	lng *= RAD, lat *= RAD;
 	alt_above_ground = (toupper(alt_mode) != 'M');
 	tgtlock = (i < 7);
-	ref = (OBJHANDLE)g_psys->GetObj (rf, true);
+	ref = (OBJHANDLE)rf;
 }
 
 void CameraMode_Ground::Store (char *str)

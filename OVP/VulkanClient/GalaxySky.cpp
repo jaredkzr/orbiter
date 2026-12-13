@@ -909,8 +909,11 @@ void GalaxySky::Update (const galactic::Observer &obs, double dt)
 		baking = true, bakeAgain = false, bakeFace = 0, bakeRow = 0, bakeObs = obs, bakeLimit = starLimit;
 		if (nebulae.Bin (bakeObs, 1 - front)) BindNebulae (1 - front);
 		bakeStart = std::chrono::steady_clock::now ();
-		// (the frames that may have drawn the back cube done first)
-		bakeAfterFrame = ctx->FrameValue ();
+		// (the frames that may have drawn the back cube done first: the
+		// submitted ones. Not the frame being recorded, which draws the
+		// front cube alone: waiting for it, the bake would deadlock a
+		// device wait later in this frame, e.g. a new planet's clouds)
+		bakeAfterFrame = ctx->FrameValue () - 1;
 	}
 	if (asyncCmd) {
 		UpdateAsync ();

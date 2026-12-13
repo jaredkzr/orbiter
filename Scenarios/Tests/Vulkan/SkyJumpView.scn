@@ -1,0 +1,33 @@
+BEGIN_HYPERDESC
+<h1>Camera jump to another star system</h1>
+The camera jumps from the Moon to a ship just launched on Proxima b, in
+the frame it was launched: the galaxy sky starts a new bake while Proxima
+b's clouds are made. The session must go on (Script/Tests/SkyJumpView.lua).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51983.25
+  Script Tests/SkyJumpView
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship E1
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET E1
+  MODE Extern
+  POS 14.0 30.0 20.0
+  TRACKMODE TargetRelative
+  FOV 60.00
+END_CAMERA
+
+BEGIN_SHIPS
+E1:DeltaGlider
+  STATUS Landed Moon
+  POS -33.2500000 41.2000000
+  HEADING 90.00
+  GEAR 1 1.0000
+END
+END_SHIPS
