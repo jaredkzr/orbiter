@@ -42,3 +42,13 @@ then bakes the result to Orbiter meshes. Evaluation only (design:
   colour-only detail is mostly lost: clay or normal renders.
 - `pkill -f "main.py ..."` from a shell also matches the shell running it; keep the PID.
 - `rocks.py` output is not byte-deterministic between runs (bake/decimate); compare manifests.
+
+## Evaluation result (2026-12-12)
+
+Direct3D-V3 refines an already detailed mesh (the output of an image-to-3D
+generator); it does not add detail to a blockout. Refining a 300-tri rock gives the
+same facets at 7M tris (mean deviation 0.07% of size), and an unrelated guide image
+changes it by 0.03%. On a detailed hard-surface hull it loses greebles. Verdict:
+no go for scatter, kit and hero blockouts. The bake path (bake_game.py,
+bake_kit.py, meshcheck.py) is generator-agnostic and stays usable. Report with
+images: out/assetgen/report/index.html.
