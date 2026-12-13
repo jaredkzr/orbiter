@@ -44,7 +44,8 @@ def island_share (me):
 	return counts.max () / nf
 
 
-def check (obj, expect_size_m):
+def check (obj, expect_size_m, islands=True):
+	"""islands: reject a fragmented result (off for kit pieces, built of loose parts)"""
 	me = obj.data
 	if len (me.polygons) == 0: return ["no faces"]
 	co = np.zeros (len (me.vertices) * 3)
@@ -52,7 +53,7 @@ def check (obj, expect_size_m):
 	co = co.reshape (-1, 3)
 	if not np.isfinite (co).all (): return ["non-finite coordinates"]
 	why = []
-	share = island_share (me)
+	share = island_share (me) if islands else 1.0
 	if share < MIN_ISLAND_SHARE: why.append ("largest island %d%%" % round (100 * share))
 	size = float ((co.max (0) - co.min (0)).max ()) * max (obj.scale)
 	f = size / expect_size_m

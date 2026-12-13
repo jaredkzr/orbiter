@@ -137,7 +137,7 @@ def main ():
 	else:
 		src = decimated_copy (high, CHECK_TRIS)
 		if mode != "kit": result["dropped_faces"] = meshcheck.drop_small_islands (src, CRUMB_SHARE)
-		result["reasons"] = meshcheck.check (src, expect)
+		result["reasons"] = meshcheck.check (src, expect, islands=mode != "kit")
 		if mode != "kit" and not result["reasons"]:
 			result["holes"] = meshcheck.boundary_edges (src)
 			if result["holes"]: meshcheck.make_watertight (src, expect / WATERTIGHT_VOXELS)
