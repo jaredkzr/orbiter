@@ -258,6 +258,15 @@ local function main()
 	check("site-rocks-fine", rs.af > 0.02 and rs.of <= 0.6 * rs.af, string.format("rocks thin on the fine material at %s (%.3f vs %.3f of the area)", where, rs.of, rs.af))
 	log(string.format("site materials: %.2f s", os.clock() - t))
 
+	-- 8. a ground camera on a body whose name has a space: on that body,
+	-- not on the first word's ("Proxima" is the star)
+	local hp = oapi.get_objhandle("Proxima b")
+	oapi.set_cameramode({mode = "ground", ref = "Proxima b", lng = 10, lat = 20, alt = 100, alt_above_ground = 0})
+	proc.wait_frames(3)
+	local dp = len(sub(oapi.get_cameraglobalpos(), oapi.get_globalpos(hp)))
+	check("camera-ground-space", math.abs(dp - oapi.get_size(hp) - 100) < 50,
+		string.format("ground camera %.0f m from Proxima b's centre (radius %.0f m)", dp, oapi.get_size(hp)))
+
 	oapi.exit(failed and 1 or 0)
 end
 

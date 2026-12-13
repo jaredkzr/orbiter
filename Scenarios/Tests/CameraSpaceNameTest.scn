@@ -1,0 +1,33 @@
+BEGIN_HYPERDESC
+<h1>Camera on a body with a space in its name</h1>
+A scenario's ground camera on Proxima b: on the planet, not on the star
+Proxima (the first word of its name).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 61000.0
+  Script Tests/CameraSpaceNameTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship GL-P
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET GL-P
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE Ground Proxima b
+  GROUNDLOCATION 10.00100 20.00000 100.00
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+GL-P:DeltaGlider
+  STATUS Landed Proxima b
+  POS 10.0000000 20.0000000
+  HEADING 90.00
+  AROT 0 0 0
+END
+END_SHIPS
