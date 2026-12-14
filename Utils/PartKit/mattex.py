@@ -49,17 +49,16 @@ _src = None
 HEIGHTS = {}   # plain surface: its height map's amplitude [m]
 _cache = {}
 
-def cc0 (asset, kind, reps=1, palette=False):
+def cc0 (asset, kind, reps=1):
 	"""a map of an ambientCG asset (Color, NormalDX, Roughness, Displacement,
 	Metalness, AmbientOcclusion) as float N x N (x 3), the scan repeated
 	reps x reps times across the tile"""
-	key = (asset, kind, reps, palette)
+	key = (asset, kind, reps)
 	if key in _cache: return _cache[key]
 	with zipfile.ZipFile (os.path.join (_src, '%s_1K-PNG.zip' % asset)) as z:
 		im = Image.open (io.BytesIO (z.read ('%s_1K-PNG_%s.png' % (asset, kind))))
-		# (a palette scan: its indices are not its colours. Only the foil reads them as colours so far: the machined metal,
-		# composite and tube patterns were tuned on the indices, and reading them would change every part's look)
-		if im.mode == 'P' and palette: im = im.convert ('RGB')
+		# (a palette scan - Foil002's, Metal009's, Fabric004's, Metal032's colour maps: its indices are not its colours)
+		if im.mode == 'P': im = im.convert ('RGB')
 		a = np.asarray (im, dtype=np.float64)
 	a = a / (65535.0 if a.max () > 255 else 255.0)
 	if a.ndim == 3: a = a[..., :3]
@@ -202,7 +201,7 @@ def base_steel (seed=21):
 
 def base_foil ():
 	"""gold insulation foil, crinkled"""
-	c = cc0 ('Foil002', 'Color', 2, palette=True)
+	c = cc0 ('Foil002', 'Color', 2)
 	rgb = np.clip (c * 1.05, 0, 1)
 	nrm = cc0_normal ('Foil002', 2, 0.9)
 	sm = 1.0 - np.clip (cc0 ('Foil002', 'Roughness', 2) + 0.08, 0, 1)
