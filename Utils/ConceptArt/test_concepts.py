@@ -59,5 +59,19 @@ class Round (unittest.TestCase):
 		for s in ("01.png", "03.png", "no image", "429", "Test round"): self.assertIn (s, h)
 
 
+class Turnaround (unittest.TestCase):
+	def test_turnaround_prompt_has_views_and_notes (self):
+		p = concepts.turnaround_prompt ("inline mount on the stack axis", "flange 0.9 m")
+		for w in ("front", "side", "back", "orthographic", "inline mount on the stack axis", "flange 0.9 m"): self.assertIn (w, p)
+
+	def test_turnaround_writes_sheet (self):
+		d = tempfile.mkdtemp ()
+		pick = os.path.join (d, "pick.png"); open (pick, "wb").write (png ())
+		f = Fake ()
+		concepts.turnaround (d, pick, "n", "p", gen=f)
+		self.assertTrue (os.path.exists (os.path.join (d, "sheet.png")))
+		self.assertEqual (json.load (open (os.path.join (d, "turnaround.json")))["pick"], pick)
+
+
 if __name__ == "__main__":
 	unittest.main ()

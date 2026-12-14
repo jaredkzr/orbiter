@@ -81,6 +81,28 @@ figcaption{font-size:13px;opacity:.7;margin-top:8px}.fail{aspect-ratio:1;display
 	return p
 
 
+def turnaround_prompt (notes, proportions):
+	"""the picked concept (the first input image) redrawn as a three-view sheet"""
+	return ("Redraw the object in the first image as an engineering turnaround sheet: three orthographic views side by side "
+	        "at the same scale, left to right: front, side, back. Same design, details, materials and colours as the image. "
+	        "Changes from the image: %s. Proportions: %s. "
+	        "Plain light grey background, even shadowless lighting, the views aligned on one baseline with space between them, "
+	        "no perspective, no text, no labels, no dimension lines, no logos." % (notes or "none", proportions or "as in the image"))
+
+
+def turnaround (out_dir, pick, notes, proportions, style_images=(), gen=default_gen):
+	os.makedirs (out_dir, exist_ok=True)
+	prompt = turnaround_prompt (notes, proportions)
+	t = time.time ()
+	data, text = gen (prompt, images=[pick] + list (style_images), aspect="16:9")
+	path = os.path.join (out_dir, "sheet.png")
+	open (path, "wb").write (data)
+	json.dump ({"pick": pick, "notes": notes, "proportions": proportions, "prompt": prompt, "seconds": round (time.time () - t, 1)},
+	           open (os.path.join (out_dir, "turnaround.json"), "w"), indent=1)
+	print (path)
+	return path
+
+
 def main ():
 	ap = argparse.ArgumentParser ()
 	ap.add_argument ("cmd", choices=["round", "gallery", "turnaround"])
@@ -96,6 +118,8 @@ def main ():
 		run_round (a.dir, prompts_from_brief (json.load (open (a.brief))), a.style)
 	elif a.cmd == "gallery":
 		print (gallery (a.dir, a.title))
+	else:
+		turnaround (a.dir, a.pick, a.notes, a.proportions, a.style)
 
 
 if __name__ == "__main__":
