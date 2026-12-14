@@ -2785,6 +2785,47 @@ TEST_CASE ("Hall thruster: 1 N Real and 200 N Future through an ion plume on kry
 	CHECK (kit::UnfedEngines (d, c).empty ());
 }
 
+TEST_CASE ("Feed engines leaves the attitude bottles alone", "[r19][hall]")
+{
+	// [thruster] the final review: bottles can hold krypton now; a Hall thruster with only an attitude bottle
+	// beside it is unfed, and Feed engines must not turn the attitude jets' bottle into the thruster's krypton
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d;
+	REQUIRE (EngineShip (d, "Stock/engine_hall", tech::REAL));
+	kit::Attach a;
+	std::string err;
+	a.mode = kit::Attach::SURFACE;
+	a.parent = "engine";
+	a.pos = { 0.415, 0.0, -0.45 };
+	a.normal = { 1.0, 0.0, 0.0 };
+	INFO (err);
+	REQUIRE (kit::AddPart (d, c, { "Stock/bottle", "", "", "bottle" }, a, &err) == "bottle");
+	MPart (d, "bottle").extra["kit"]["propellant"] = "attitude";
+	kit::Rewire (d, c);
+	REQUIRE (kit::UnfedEngines (d, c).size () == 1);
+	CHECK (kit::FeedEngines (d, c) == 0);
+	CHECK (MPart (d, "bottle").extra["kit"]["propellant"] == "attitude");
+}
+
+TEST_CASE ("The thrust field shows a thruster of a few newtons in N", "[r19][hall]")
+{
+	// [thruster] the final review: the inspector's thrust field was kN at two decimals: 1 N read "0.00 kN"
+	// and one drag step moved it to 0 or 10 N
+	char b[64];
+	kit::ThrustField f = kit::ThrustFieldFor (1.0);
+	snprintf (b, sizeof (b), f.fmt, 1.0 / f.per);
+	CHECK (std::string (b) == "1.000 N");
+	CHECK (f.step * f.per <= 0.01);                                          // (a step is under 1 % of it)
+	f = kit::ThrustFieldFor (200.0);
+	snprintf (b, sizeof (b), f.fmt, 200.0 / f.per);
+	CHECK (std::string (b) == "200.000 N");
+	f = kit::ThrustFieldFor (2.17e6);                                        // (big engines as before: kN)
+	CHECK (f.per == 1000);
+	snprintf (b, sizeof (b), f.fmt, 2.17e6 / f.per);
+	CHECK (std::string (b) == "2170.00 kN");
+}
+
 TEST_CASE ("[r19] engine mass from thrust", "[r19]")
 {
 	REQUIRE (tech::Load (SOURCE_DIR));

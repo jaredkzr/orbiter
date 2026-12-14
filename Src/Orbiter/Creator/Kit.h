@@ -424,6 +424,11 @@ namespace kit {
 	/// "Fill the tanks for the engines": the tanks in each unfed engine's island that can hold its
 	/// propellant are set to it, the elements rebuilt. Returns how many tanks changed
 	int FeedEngines (vdef::VesselDef &def, const Catalogue &cat);
+
+	/// [thruster] The inspector's thrust field for a thrust [N]: N under 1 kN (a Hall thruster's 1 N), else kN.
+	/// The field shows thrust / per with fmt and drags by step (in the field's unit).
+	struct ThrustField { double per; const char *fmt; double step; };
+	ThrustField ThrustFieldFor (double thrust);
 	/// [r19] The same, then for an engine still with nothing it can burn on its own stage: a tank of its
 	/// propellant in a docked member (members: the stack's member definitions by member id; one joined to the
 	/// ship, the first that has one) - a crossfeed: its "tank" the member's ("<member>/<tank>"), then the ship's
