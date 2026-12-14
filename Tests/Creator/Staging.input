@@ -59,6 +59,14 @@ lua check ("decouplers x4", ship ():get_partcount () == 7, string.format ("%d pa
 # a booster held (Shift+click), on one decoupler's outer node: one on each
 click @build.cat.Engines
 wait 3
+# (found by name: where its tile lies in the bin moves as engines are added)
+click @build.search
+wait 3
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Solid
+wait 10
 keydown Left Shift
 click @build.tile.Stock/solid
 keyup Left Shift
