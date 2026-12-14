@@ -1,0 +1,20 @@
+// [thruster] The Hall thruster's test ship (Future tech), written by hand: the Hall-effect thruster on its own, two krypton
+// bottles and two solar panels on its drum, in pairs across it (the centre of mass on the thrust's line). Each part names only its kit type and size and where it hangs; vessel.def is
+// made from it by Save's copy of the kit's values (Creator.Kit). Scenario.KitHallTest fires it in orbit.
+{
+  "format": 1,
+  "class": "KitHallFuture",
+  "meta": {
+    "title": "Kit Hall thruster (Future)",
+    "description": "The Hall-effect thruster with two krypton bottles and two solar panels on its drum.",
+    "author": "Tests/Kit/KitHallFuture/hand.def"
+  },
+  "parts": [
+    { "id": "engine", "kit": { "type": "Stock/engine_hall", "size": "06" } },
+    { "id": "bottle1", "attach": { "to": "engine", "surface": { "pos": [0.415, 0, -0.45], "normal": [1, 0, 0] } }, "kit": { "type": "Stock/bottle", "size": "s", "propellant": "krypton", "sym": "bottles" } },
+    { "id": "bottle2", "attach": { "to": "engine", "surface": { "pos": [-0.415, 0, -0.45], "normal": [-1, 0, 0] } }, "kit": { "type": "Stock/bottle", "size": "s", "propellant": "krypton", "sym": "bottles" } },
+    { "id": "solar1", "attach": { "to": "engine", "surface": { "pos": [0, 0.415, -0.45], "normal": [0, 1, 0] } }, "kit": { "type": "Stock/solar", "size": "m", "sym": "panels" } },
+    { "id": "solar2", "attach": { "to": "engine", "surface": { "pos": [0, -0.415, -0.45], "normal": [0, -1, 0] } }, "kit": { "type": "Stock/solar", "size": "m", "sym": "panels" } }
+  ],
+  "creator": { "tech": "future" }
+}

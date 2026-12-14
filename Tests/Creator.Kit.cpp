@@ -1427,7 +1427,7 @@ TEST_CASE ("The hand-written kit ships are what Save makes of them", "[m2a]")
 	const kit::Catalogue &c = Cat ();
 	const char *mode = getenv ("CREATOR_KIT_SHIPS");
 	bool write = mode && std::string (mode) == "write";
-	for (const char *ship : { "KitRocket", "KitRocket/S1", "KitRocket/S2", "KitLander", "KitPlane", "KitSixty", "KitBoosters", "KitStand", "KitStandRel" }) {
+	for (const char *ship : { "KitRocket", "KitRocket/S1", "KitRocket/S2", "KitLander", "KitPlane", "KitSixty", "KitBoosters", "KitStand", "KitStandRel", "KitHall", "KitHallFuture" }) {
 		INFO (ship);
 		std::string dir = std::string (SOURCE_DIR) + "/Tests/Kit/" + ship;
 		vdef::VesselDef d;
@@ -2743,6 +2743,46 @@ namespace {
 		for (vdef::Thruster &t : d.thrusters) if (t.extra.value ("from", json ()) == part && t.dir[2] > 0.9) return &t;
 		return nullptr;
 	}
+}
+
+TEST_CASE ("Hall thruster: 1 N Real and 200 N Future through an ion plume on krypton from a bottle", "[r19][hall]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const double g0 = 9.80665;
+	const json &pr = (*tech::Profile (tech::REAL))["families"]["electric"], &pf = (*tech::Profile (tech::FUTURE))["families"]["electric"];
+	vdef::VesselDef d;
+	const vdef::Thruster *t = EngineShip (d, "Stock/engine_hall", tech::REAL);
+	REQUIRE (t);
+	CHECK_THAT (t->thrust, Catch::Matchers::WithinRel (1.0, 0.01));
+	CHECK_THAT (t->isp, Catch::Matchers::WithinRel (1800 * g0, 0.001));
+	CHECK (t->extra["plume"]["type"] == "ion");
+	CHECK_THAT (d.FindPart ("engine")->mass, Catch::Matchers::WithinAbs (t->thrust / (pr["twr"].get<double> () * g0), 1));
+	t = EngineShip (d, "Stock/engine_hall", tech::FUTURE);
+	REQUIRE (t);
+	CHECK_THAT (t->thrust, Catch::Matchers::WithinRel (200.0, 0.01));
+	CHECK_THAT (t->isp, Catch::Matchers::WithinRel (3000 * g0, 0.001));
+	CHECK (t->extra["plume"]["type"] == "ion");
+	CHECK_THAT (d.FindPart ("engine")->mass, Catch::Matchers::WithinAbs (t->thrust / (pf["twr"].get<double> () * g0), 1));
+	// a krypton bottle on the thruster feeds it
+	const kit::Catalogue &c = Installed19 ();
+	EngineShip (d, "Stock/engine_hall", tech::REAL);
+	kit::Attach a;
+	std::string err;
+	a.mode = kit::Attach::SURFACE;      // (on the drum, at its side)
+	a.parent = "engine";
+	a.pos = { 0.415, 0.0, -0.45 };
+	a.normal = { 1.0, 0.0, 0.0 };
+	INFO (err);
+	REQUIRE (kit::AddPart (d, c, { "Stock/bottle", "", "", "bottle" }, a, &err) == "bottle");
+	MPart (d, "bottle").extra["kit"]["propellant"] = "krypton";
+	kit::Rewire (d, c);                 // (not FeedEngines: it would set the bottle's propellant itself)
+	const vdef::Thruster *m = MainOf (d, "engine");
+	REQUIRE (m);
+	const vdef::Tank *tk = d.FindTank (m->tank);
+	REQUIRE (tk);
+	CHECK (tk->extra.value ("from", json::array ()) == json::array ({ "bottle" }));
+	CHECK_THAT (tk->capacity, Catch::Matchers::WithinAbs (0.104 * 0.96 * 675, 1));     // (the bottle's volume, fill, krypton)
+	CHECK (kit::UnfedEngines (d, c).empty ());
 }
 
 TEST_CASE ("[r19] engine mass from thrust", "[r19]")
