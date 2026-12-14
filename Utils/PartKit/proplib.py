@@ -25,6 +25,9 @@ ENGINES = {
 	'engine_h2_land': {'family': 'hydrogen', 'thrust': 60e3, 'length': 1.00, 'exit': 0.38, 'gimbal': 6.0, 'envelope': 0.62, 'mount': ('stack', 1.3),
 		'throttle': [0.1, 1.0]},
 	'engine_fusion':  {'family': 'fusion', 'thrust': 200e3, 'length': 2.40, 'exit': 0.50, 'gimbal': 2.0, 'envelope': 0.65, 'mount': ('mount', 0.9)},
+	# (fixed, no gimbal: an inline thruster steered by the ship's attitude jets; exit: the outer channel's rim)
+	'engine_hall':    {'family': 'electric', 'thrust': 1.0, 'length': 0.60, 'exit': 0.31, 'gimbal': 0.0, 'envelope': 0.435, 'mount': ('stack', 0.6),
+		'throttle': [0.02, 1.0]},
 }
 FRAME_KG_PER_KN = 0.12     # a thrust frame's mass (as the large engine's)
 
@@ -33,7 +36,7 @@ def engine_mass (key, frame=True):
 	e = ENGINES[key]; fam = kd.FAMILIES[e['family']]
 	eng = e['thrust'] / (fam['twr'] * kd.G0)
 	fr = FRAME_KG_PER_KN * e['thrust'] / 1000.0 if frame else 0.0
-	rule = 'engine: thrust / (%d x g0) = %.0f kg' % (fam['twr'], eng)
+	rule = 'engine: thrust / (%g x g0) = %.0f kg' % (fam['twr'], eng)
 	if frame: rule += '; thrust frame: %.2f kg per kN = %.0f kg' % (FRAME_KG_PER_KN, fr)
 	return round ((eng + fr) / 5.0) * 5.0, rule
 
@@ -44,6 +47,7 @@ SHEETS = {
 	'engine_h2_vac':  ('eng_small', 2048, (0.5 + _E, 0.5 + _E, 1.0 - _E, 1.0 - _E)),
 	'engine_h2_land': ('eng_small', 2048, (0.0 + _E, 0.0 + _E, 0.5 - _E, 0.5 - _E)),
 	'engine_fusion':  ('eng_small', 2048, (0.5 + _E, 0.0 + _E, 1.0 - _E, 0.5 - _E)),
+	'engine_hall':    ('electric', 1024, (0.0 + 2 * _E, 0.0 + 2 * _E, 1.0 - 2 * _E, 1.0 - 2 * _E)),
 	'rcs_block':      ('rcs', 1024, (0.0 + 2 * _E, 0.40 + 2 * _E, 1.0 - 2 * _E, 1.0 - 2 * _E)),
 	'rcs_jet':        ('rcs', 1024, (0.0 + 2 * _E, 0.0 + 2 * _E, 0.5 - 2 * _E, 0.40 - 2 * _E)),
 }
