@@ -2593,6 +2593,12 @@ TEST_CASE ("[r19] a ship with no tech key is Legacy", "[r19]")
 	CHECK ((*r)["families"]["hydrogen"]["ispSl"].get<double> () == 363);
 	CHECK ((*fu)["families"]["fusion"]["thrust"].get<double> () == 160000);
 	CHECK_THAT ((*fu)["families"]["fusion"]["ispVac"].get<double> () * 9.80665, WithinAbs (40000, 10));
+	// the electric (Hall) family: Real a 1 N flight thruster at 1800 s; Future a 200 N one at 3000 s
+	CHECK ((*r)["families"]["electric"]["thrust"].get<double> () == 1);
+	CHECK ((*r)["families"]["electric"]["ispVac"].get<double> () == 1800);
+	CHECK ((*fu)["families"]["electric"]["thrust"].get<double> () == 200);
+	CHECK ((*fu)["families"]["electric"]["ispVac"].get<double> () == 3000);
+	CHECK ((*fu)["families"]["electric"]["twr"].get<double> () == 0.2);
 	// areal masses: Legacy the generator's builds (today's); Real and Future the profile's
 	for (const shapegen::Build &b : shapegen::BUILDS) {
 		CHECK (tech::Areal (tech::LEGACY, b.name) == b.areal);
@@ -2631,6 +2637,18 @@ namespace {
 			if (t.extra.value ("from", json ()) == "engine" && t.dir[2] > 0.9) return &t;
 		return nullptr;
 	}
+}
+
+TEST_CASE ("[r19] the kit's electric family burns krypton through an ion plume", "[r19]")
+{
+	const json &kj = Installed19 ().FindKit ("Stock")->data;
+	const json &e = kj["families"]["electric"];
+	CHECK (e["plume"] == "ion");
+	CHECK (e["propellant"] == "krypton");
+	CHECK (e["ispVac"].get<double> () == 1800);
+	CHECK (e["throttle"] == json ({ 0.02, 1.0 }));
+	// supercritical krypton at 150 bar, 300 K (NIST WebBook: 674.70 kg/m3)
+	CHECK_THAT (kj["propellants"]["krypton"].get<double> (), Catch::Matchers::WithinAbs (675, 1));
 }
 
 TEST_CASE ("[r19] a Real or Future ship's engines take the profile's Isp", "[r19]")

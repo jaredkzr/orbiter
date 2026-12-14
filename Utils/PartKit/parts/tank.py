@@ -19,7 +19,7 @@ import kitdefs as kd
 TYPE = {
 	'type': 'tank', 'title': 'Tank', 'category': 'Tanks', 'class': 'medium',
 	'looks': {'painted': 'White paint', 'roll': 'White paint, roll pattern', 'insulated': 'Foam insulation'},
-	'propellant': {'choices': ['kerosene', 'hydrogen', 'fusion'], 'byLook': {'painted': 'kerosene', 'roll': 'kerosene', 'insulated': 'hydrogen'}},
+	'propellant': {'choices': ['kerosene', 'hydrogen', 'fusion', 'krypton'], 'byLook': {'painted': 'kerosene', 'roll': 'kerosene', 'insulated': 'hydrogen'}},
 	'surface': 'host',
 	'makes': {'tank': {'fill': 0.96}},
 }

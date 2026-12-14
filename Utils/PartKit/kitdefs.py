@@ -108,10 +108,14 @@ FAMILIES = {
 	'hydrogen': {'title': 'Hydrogen', 'ispSl': 380, 'ispVac': 450, 'throttle': [0.3, 1.0], 'plume': 'hydrolox', 'twr': 60, 'propellant': 'hydrogen'},
 	'solid': {'title': 'Solid', 'ispSl': 240, 'ispVac': 270, 'throttle': [1.0, 1.0], 'plume': 'solid', 'twr': None, 'propellant': 'solid'},
 	'fusion': {'title': 'Fusion (fictional)', 'fictional': True, 'ispSl': 4000, 'ispVac': 4000, 'throttle': [0.0, 1.0], 'plume': 'plasma', 'twr': 25, 'propellant': 'fusion'},
+	# a Hall thruster (a flight one today: about 1 N at 1800 s on 20 kW); the plume is given, the client's guess
+	# (Isp >= 15 km/s) misses it; electrical power is not simulated yet
+	'electric': {'title': 'Electric (Hall)', 'ispSl': 100, 'ispVac': 1800, 'throttle': [0.02, 1.0], 'plume': 'ion', 'twr': 0.001, 'propellant': 'krypton'},
 }
 # propellant kinds: mean bulk density of the loaded mix [kg/m3]
 PROPELLANTS = {'kerosene': 1030.0, 'hydrogen': 360.0, 'fusion': 75.0, 'attitude': 1000.0}
 PROPELLANTS['solid'] = 1750.0     # a cast grain (the solid booster's case is its own tank)
+PROPELLANTS['krypton'] = 675.0    # supercritical krypton at 150 bar, 300 K (NIST WebBook: 674.70 kg/m3)
 # attitude jets (RCS blocks, single jets, a pod's own): not an engine family; they burn the attitude propellant
 # of their own tanks (a pod's, the attitude-propellant bottle)
 ATTITUDE = {'title': 'Attitude jets', 'isp': 220, 'thrust': 400.0, 'plume': 'rcs', 'propellant': 'attitude'}

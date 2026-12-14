@@ -5,7 +5,7 @@
   "class": "medium",
   "looks": { "painted": "White paint", "roll": "White paint, roll pattern", "insulated": "Foam insulation" },
   "propellant": {
-    "choices": ["kerosene", "hydrogen", "fusion"],
+    "choices": ["kerosene", "hydrogen", "fusion", "krypton"],
     "byLook": { "painted": "kerosene", "roll": "kerosene", "insulated": "hydrogen" }
   },
   "surface": "host",
