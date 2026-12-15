@@ -39,7 +39,10 @@ void Thermal::Init(const Description& d)
 	desc = d;
 	ids.clear(); T.clear();
 	for (auto& n : d.nodes) { ids.push_back(n.id); T.push_back(std::clamp(n.initial, kMinT, kMaxT)); }
-	heaterOn.assign(d.heaters.size(), false);
+	heaterDuty.assign(d.heaters.size(), 0.0);
+	heaterPower.assign(d.heaters.size(), 0.0);
+	for (size_t h = 0; h < d.heaters.size(); h++)
+		for (auto& l : d.loads) if (l.id == d.heaters[h].load) heaterPower[h] = l.power;
 }
 
 int Thermal::Index(const std::string& id) const
@@ -52,17 +55,53 @@ double Thermal::Temp(const std::string& node) const { int i = Index(node); retur
 void Thermal::SetTemp(const std::string& node, double K) { int i = Index(node); if (i >= 0 && std::isfinite(K)) T[i] = std::clamp(K, kMinT, kMaxT); }
 double Thermal::MaxTemp(const std::string& node) const { int i = Index(node); return i >= 0 ? desc.nodes[i].maxTemp : 0; }
 
-bool Thermal::HeaterWants(const std::string& load) const
+double Thermal::HeaterDuty(const std::string& load) const
 {
-	for (size_t h = 0; h < desc.heaters.size(); h++) if (desc.heaters[h].load == load) return heaterOn[h];
+	for (size_t h = 0; h < desc.heaters.size(); h++) if (desc.heaters[h].load == load) return heaterDuty[h];
+	return 0;
+}
+
+bool Thermal::SetHeaterDuty(const std::string& load, double duty)
+{
+	for (size_t h = 0; h < desc.heaters.size(); h++)
+		if (desc.heaters[h].load == load && std::isfinite(duty)) { heaterDuty[h] = std::clamp(duty, 0.0, 1.0); return true; }
 	return false;
 }
 
-bool Thermal::SetHeaterWants(const std::string& load, bool on)
+void Thermal::PlanHeaters(double dt, const Environment& env, const NumFn& baseHeatIn, const NumFn& control,
+	const BoolFn& loadPowered, const BoolFn& available)
 {
-	for (size_t h = 0; h < desc.heaters.size(); h++) if (desc.heaters[h].load == load) { heaterOn[h] = on; return true; }
-	return false;
+	if (!(dt > 0)) return;
+	constexpr double kBangBang = 60;
+	for (size_t h = 0; h < desc.heaters.size(); h++) {
+		const auto& hd = desc.heaters[h];
+		if (!available(hd.load)) { heaterDuty[h] = 0; continue; }
+		double t = Temp(hd.node), set = control(hd.setControl);
+		if (dt <= kBangBang || heaterPower[h] <= 0) {
+			if (t < set - hd.band) heaterDuty[h] = 1;
+			else if (t > set + hd.band) heaterDuty[h] = 0;
+			else heaterDuty[h] = heaterDuty[h] > 0 ? 1 : 0;
+			continue;
+		}
+		// trial solves with this heater off and full on (the others at their current duty)
+		int node = Index(hd.node);
+		auto heat = [&](double self) {
+			return [&, self](const std::string& n) {
+				double w = baseHeatIn(n);
+				for (size_t k = 0; k < desc.heaters.size(); k++)
+					if (desc.heaters[k].node == n) w += (k == h ? self : heaterDuty[k]) * heaterPower[k];
+				return w;
+			};
+		};
+		std::vector<double> off = T, on = T;
+		Advance(off, dt, env, heat(0.0), control, loadPowered);
+		Advance(on, dt, env, heat(1.0), control, loadPowered);
+		double span = on[node] - off[node];
+		heaterDuty[h] = span > 1e-9 ? std::clamp((set - off[node]) / span, 0.0, 1.0) : (off[node] < set ? 1.0 : 0.0);
+	}
 }
+
+bool Thermal::SetHeaterWants(const std::string& load, bool on) { return SetHeaterDuty(load, on ? 1.0 : 0.0); }
 
 std::vector<std::string> Thermal::HeaterLoads() const
 {
@@ -80,21 +119,17 @@ double Thermal::AeroFlux(const Environment& env) const
 
 void Thermal::Step(double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered)
 {
-	if (!(dt > 0) || ids.empty()) return;
-
-	// thermostats decide from the temperatures at the start of the step
-	for (size_t h = 0; h < desc.heaters.size(); h++) {
-		const auto& hd = desc.heaters[h];
-		double t = Temp(hd.node), set = control(hd.setControl);
-		if (t < set - hd.band) heaterOn[h] = true;
-		else if (t > set + hd.band) heaterOn[h] = false;
-	}
-
-	int n = (int)std::ceil(dt / kMaxSub);
-	for (int i = 0; i < n; i++) SubStep(dt / n, env, nodeHeatIn, control, loadPowered);
+	if (!(dt > 0) || !std::isfinite(dt) || ids.empty()) return;
+	Advance(T, dt, env, nodeHeatIn, control, loadPowered);
 }
 
-void Thermal::SubStep(double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered)
+void Thermal::Advance(std::vector<double>& Tv, double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered) const
+{
+	int n = (int)std::ceil(dt / kMaxSub);
+	for (int i = 0; i < n; i++) SubStep(Tv, dt / n, env, nodeHeatIn, control, loadPowered);
+}
+
+void Thermal::SubStep(std::vector<double>& T, double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered) const
 {
 	const int n = (int)ids.size();
 	std::vector<double> fixed(n, 0.0), conv(n, 0.0), emit(n, 0.0); // W in; hA [W/K]; εσA [W/K⁴]

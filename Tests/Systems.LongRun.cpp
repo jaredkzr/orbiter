@@ -125,3 +125,28 @@ TEST_CASE("store mass falls by what was consumed", "[systems][longrun]")
 	const double fuelCell = fcJ * (7.9e-8 + 1.0e-8);
 	CHECK(m0 - s.TotalStoreMass() == Approx(regulated + fuelCell).epsilon(1e-6));
 }
+
+TEST_CASE("the cabin thermostat holds at warp", "[systems][longrun][review]")
+{
+	for (double dt : {10.0, 600.0, 3600.0}) {
+		for (double flux : {600.0, 700.0, 800.0}) {
+			INFO("dt " << dt << " flux " << flux);
+			ShipSystems s;
+			Load(s, FixtureText());
+			s.ApplyPreset("running", 0);
+			Environment e; e.sunFlux = flux; e.sunDir = {0, 1, 0};
+			double lo = 1e9, hi = -1e9;
+			bool cabinAlert = false;
+			for (double t = 0; t < 3 * 86400 - 1e-6; t += dt) {
+				s.Step(t, dt, e);
+				if (t < 86400) continue;
+				lo = std::min(lo, s.Therm().Temp("cabin"));
+				hi = std::max(hi, s.Therm().Temp("cabin"));
+				for (auto& a : s.Warn().Active()) if (a.code == "CABIN_COLD" || a.code == "CABIN_HOT") cabinAlert = true;
+			}
+			CHECK(lo > 291);
+			CHECK(hi < 297);
+			CHECK_FALSE(cabinAlert);
+		}
+	}
+}

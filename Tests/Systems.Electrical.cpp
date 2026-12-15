@@ -231,3 +231,75 @@ TEST_CASE("zero step changes nothing", "[systems][electrical]")
 	r.Step(0);
 	CHECK(r.el.BatterySoc("bat") == 1.0);
 }
+
+TEST_CASE("a low battery at a long step sheds by priority, not everything", "[systems][electrical][review]")
+{
+	// 4000 Wh at 30 % = 4.32 MJ; 1690 W of loads for 3600 s does not fit, 890 W does
+	Rig r(R"({"format":1,
+	 "electrical":{"buses":[{"id":"main"}],
+	  "sources":[{"id":"bat","type":"battery","bus":"main","capacity_Wh":4000,"maxRate":3000,"initial":0.3}],
+	  "loads":[{"id":"av","bus":"main","power":600,"priority":1},
+	           {"id":"scrub","bus":"main","power":290,"priority":2},
+	           {"id":"heat","bus":"main","power":800,"priority":3}]}})");
+	r.Step(3600);
+	CHECK(r.el.LoadPowered("av"));
+	CHECK(r.el.LoadPowered("scrub"));
+	CHECK_FALSE(r.el.LoadPowered("heat"));
+	CHECK(r.el.BusPowered("main"));
+	CHECK(r.el.BatterySoc("bat") == Approx((4.32e6 - 890 * 3600.0) / 14.4e6).margin(1e-9));
+}
+
+TEST_CASE("two fuel cells share their reactants", "[systems][electrical][review]")
+{
+	Rig r(R"({"format":1,
+	 "controls":[{"id":"tie","positions":2,"initial":1}],
+	 "stores":[{"id":"o2","kind":"o2","capacity":1,"initial":0.001},{"id":"h2","kind":"h2","capacity":20}],
+	 "electrical":{"buses":[{"id":"a"},{"id":"b"}],
+	  "ties":[{"a":"a","b":"b","control":"tie"}],
+	  "sources":[{"id":"fc1","type":"fuelcell","bus":"a","maxPower":3000,"o2PerJ":7.9e-8,"h2PerJ":1.0e-8},
+	             {"id":"fc2","type":"fuelcell","bus":"b","maxPower":3000,"o2PerJ":7.9e-8,"h2PerJ":1.0e-8},
+	             {"id":"bat","type":"battery","bus":"a","capacity_Wh":10000,"maxRate":5000,"initial":0.0}]}})");
+	r.el.StartSourcesNow();
+	r.Step(3600);
+	double joules = r.el.BatterySoc("bat") * 10000 * 3600;
+	CHECK(joules <= 0.001 / 7.9e-8 * (1 + 1e-9));
+	CHECK(joules == Approx(0.001 / 7.9e-8).epsilon(1e-6));
+}
+
+TEST_CASE("two fuel cells on separate networks share one store", "[systems][electrical][review]")
+{
+	Rig r(R"({"format":1,
+	 "stores":[{"id":"o2","kind":"o2","capacity":1,"initial":0.001},{"id":"h2","kind":"h2","capacity":20}],
+	 "electrical":{"buses":[{"id":"a"},{"id":"b"}],
+	  "sources":[{"id":"fc1","type":"fuelcell","bus":"a","maxPower":3000,"o2PerJ":7.9e-8,"h2PerJ":1.0e-8},
+	             {"id":"fc2","type":"fuelcell","bus":"b","maxPower":3000,"o2PerJ":7.9e-8,"h2PerJ":1.0e-8}],
+	  "loads":[{"id":"la","bus":"a","power":3000},{"id":"lb","bus":"b","power":3000}]}})");
+	r.el.StartSourcesNow();
+	r.Step(3600);
+	double joules = (r.el.SourceOutput("fc1") + r.el.SourceOutput("fc2")) * 3600;
+	CHECK(joules <= 0.001 / 7.9e-8 * (1 + 1e-9));
+}
+
+TEST_CASE("a load gate scales or stops a load", "[systems][electrical][review]")
+{
+	Rig r(WithCap(4000));
+	r.el.Step(3600, r.env, [&](const std::string& id) { return r.ctl[id]; },
+		[](const std::string& load) { return load == "av" ? 0.5 : 1.0; });
+	CHECK(r.el.LoadPowered("av"));
+	CHECK(r.el.BatterySoc("bat") == Approx(1.0 - 300.0 / 4000.0).margin(1e-9));
+	r.el.Step(10, r.env, [&](const std::string& id) { return r.ctl[id]; },
+		[](const std::string&) { return 0.0; });
+	CHECK_FALSE(r.el.LoadPowered("av"));
+	CHECK(r.el.ShedLoads().empty()); // gated off is not shed
+}
+
+TEST_CASE("a rate-limited battery keeps its charge when a load is too big", "[systems][electrical][review]")
+{
+	Rig r(R"({"format":1,
+	 "electrical":{"buses":[{"id":"main"}],
+	  "sources":[{"id":"bat","type":"battery","bus":"main","capacity_Wh":4000,"maxRate":100,"initial":1.0}],
+	  "loads":[{"id":"big","bus":"main","power":600}]}})");
+	r.Step(3600);
+	CHECK_FALSE(r.el.LoadPowered("big"));
+	CHECK(r.el.BatterySoc("bat") == 1.0);
+}

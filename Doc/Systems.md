@@ -64,10 +64,14 @@ Each step, buses joined by closed ties form networks. Per network: demand is
 the power of switched-on loads; supply is solar, then fuel cells/APUs that are
 running (limited by what their stores hold for the step); batteries cover a
 deficit up to their `maxRate` and stored energy, and are charged by a surplus.
-When supply cannot carry the loads, loads are **shed**: the highest
-`priority` number first, equal priorities the later-declared first. A shed
-load is unpowered for that step. If the batteries run dry inside a step, they
-give what they hold and their loads end the step shed.
+When supply cannot carry the loads for the whole step (batteries limited by
+both their rate and their stored energy), loads are **shed**: the highest
+`priority` number first, equal priorities the later-declared first, until the
+rest fit. A shed load is unpowered for that step and raises a `LOAD_SHED`
+caution. If nothing the batteries carry is left after shedding, an
+energy-limited battery gives what it still holds (the shed loads ran until it
+went dry) and ends the step empty. Fuel cells and APUs drawing on the same
+store share it: together they never burn more than it holds.
 
 Fuel cells and APUs: switch on → `Starting` for `startTime` → `On`; switch
 off → `Off` at once; a store running dry → `Off`. They throttle to what is
@@ -80,7 +84,7 @@ used. `StartSourcesNow` (used by quick start) puts them `On` at once.
 - `conductors`: `{a, b, G [W/K]}`.
 - `radiators`: `{id, node, area, emissivity (0.9), absorptivity (0.2), normal, control, stowedFactor (0.1)}` — radiates and absorbs at full area while its control is on, at `stowedFactor` while off.
 - `loops`: `{id, nodes [...], G, pumpLoad}` — a pumped coolant loop: conductance `G` between each consecutive pair while `pumpLoad` is powered.
-- `heaters`: `{node, load, setControl, band (1)}` — a thermostat: on below set − band, off above set + band. The heater's load draws power only while its switch is on and the thermostat wants heat.
+- `heaters`: `{node, load, setControl, band (1)}` — a thermostat on one load. Each step it plans a duty: for steps up to 60 s an on/off thermostat (on below set − band, off above set + band); for longer steps (time warp) the fraction of full power that ends the step at the set point. The heater's load draws power × duty, only while its own switch (if any) is on.
 - `noseRadius` [m] (1) for aerodynamic heating.
 
 Heat into a node: sunlight and planet albedo on each surface (absorptivity ×
@@ -128,6 +132,7 @@ Overrides of the default thresholds below, by code and level:
 | CABIN_HOT (K, above) | 303 | 308 | 313 | 320 | CABIN TEMP HIGH |
 | CABIN_COLD (K, below) | 287 | 283 | 278 | 270 | CABIN TEMP LOW |
 | BUS_DEAD:<bus> | — | a switched-on load, no power | — | — | BUS <ID> DEAD |
+| LOAD_SHED:<load> | shed for lack of power | — | — | — | <LOAD> NO POWER |
 | BAT_LOW:<battery> (charge) | 0.25 | 0.10 | — | — | BATTERY <ID> LOW |
 | O2_STORE_LOW / H2_STORE_LOW (fill) | 0.20 | 0.05 | — | — | O2 / H2 SUPPLY LOW |
 | NODE_HOT:<node> (node with `maxTemp`) | maxTemp − 10 | maxTemp | — | — | <NODE> HOT |
@@ -165,7 +170,7 @@ SYS STORE <id> <kg>
 SYS BAT <id> <J>
 SYS FC <id> <0 off|1 starting|2 on> <elapsed s>
 SYS NODE <id> <K>
-SYS HEATER <load> <0|1>
+SYS HEATER <load> <duty 0..1>
 SYS GAS <volume> <mol O2> <mol CO2> <mol inert> <K>
 SYS CREW <count> <0 nominal|1 impaired|2 incapacitated> <impair s> <incapacitate s> <clear s>
 ```
@@ -183,7 +188,8 @@ missing line keeps the description's initial value.
    warp, pass values averaged over the step** (for example the fraction of
    the step in sunlight × flux), not a sample: a sample aliases against the
    orbit's day/night cycle.
-3. `Step(simt, dt, env)`; then read state (`Elec().LoadPowered`, alerts...) to
+3. `Step(simt, dt, env)` (order inside: heaters plan their duty, electrical,
+   thermal, cabin, alerts); then read state (`Elec().LoadPowered`, alerts...) to
    gate thrusters, MFDs, animations; add `TotalStoreMass()` to the vessel's
    mass.
 4. Route every switch and dial through `SetControl`/`ApplyPreset`; record

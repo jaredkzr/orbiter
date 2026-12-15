@@ -10,6 +10,7 @@
 namespace osys {
 
 using ControlFn = std::function<double(const std::string&)>;
+using LoadGateFn = std::function<double(const std::string&)>; // per load id: 0 off .. 1 full (heater duty)
 
 class Electrical {
 public:
@@ -18,10 +19,13 @@ public:
 	void Init(const Description& d, Stores& stores);
 	// One step. Controls are read through `control` (an empty control id means "always on").
 	void Step(double dt, const Environment& env, const ControlFn& control);
+	// gate: scales each load's power by load id (0 = off; a gated-off load is not "shed")
+	void Step(double dt, const Environment& env, const ControlFn& control, const LoadGateFn& gate);
 
 	bool BusPowered(const std::string& bus) const;
 	bool LoadPowered(const std::string& load) const;
 	double LoadHeat(const std::string& node) const;      // W from powered loads + source waste heat on that node
+	double LoadHeat(const std::string& node, const std::function<bool(const std::string&)>& skipLoad) const;
 	double BatterySoc(const std::string& id) const;
 	double SourceOutput(const std::string& id) const;    // W this step; battery: + discharge, - charge
 	double BusDemand(const std::string& bus) const;      // W asked for by switched-on loads
@@ -38,7 +42,7 @@ public:
 
 private:
 	struct Source { SourceDesc d; int bus; double energyJ = 0; FcState state = FcState::Off; double elapsed = 0; double output = 0; double heat = 0; int store = -1, o2 = -1, h2 = -1; };
-	struct Load { LoadDesc d; int bus; bool on = false, powered = false; };
+	struct Load { LoadDesc d; int bus; bool on = false, powered = false; double power = 0; };
 	struct Tie { int a, b; std::string control; };
 
 	int BusIndex(const std::string& id) const;

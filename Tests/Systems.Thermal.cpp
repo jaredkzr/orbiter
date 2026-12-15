@@ -105,7 +105,13 @@ TEST_CASE("heater thermostat hysteresis", "[systems][thermal]")
 	 "electrical":{"buses":[{"id":"m"}],"loads":[{"id":"h","bus":"m","power":100}]},
 	 "thermal":{"nodes":[{"id":"c","capacity":1e9,"initial":292.9}],
 	  "heaters":[{"node":"c","load":"h","setControl":"set","band":1.0}]}})");
-	auto at = [&](double T) { r.th.SetTemp("c", T); r.Step(1); return r.th.HeaterWants("h"); };
+	auto at = [&](double T) {
+		r.th.SetTemp("c", T);
+		r.th.PlanHeaters(1, r.env, [](const std::string&) { return 0.0; },
+			[&](const std::string& c) { return r.ctl[c]; }, [](const std::string&) { return false; },
+			[](const std::string&) { return true; });
+		return r.th.HeaterWants("h");
+	};
 	CHECK(at(292.9));
 	CHECK(at(294.5));
 	CHECK_FALSE(at(295.1));
@@ -163,4 +169,29 @@ TEST_CASE("dt zero is a no-op", "[systems][thermal]")
 	r.heat["a"] = 1e6;
 	r.Step(0);
 	CHECK(r.th.Temp("a") == 300);
+}
+
+TEST_CASE("at a long step the heater runs the duty that ends at the set point", "[systems][thermal][review]")
+{
+	Rig r(R"({"format":1,"controls":[{"id":"set","min":285,"max":300,"initial":294}],
+	 "electrical":{"buses":[{"id":"m"}],"loads":[{"id":"h","bus":"m","power":800}]},
+	 "thermal":{"nodes":[{"id":"c","capacity":2e5,"initial":294},{"id":"cold","capacity":1e9,"initial":250}],
+	  "conductors":[{"a":"c","b":"cold","G":10}],
+	  "heaters":[{"node":"c","load":"h","setControl":"set","band":1.0}]}})");
+	auto none = [](const std::string&) { return 0.0; };
+	auto ctl = [&](const std::string& c) { return r.ctl[c]; };
+	auto nopump = [](const std::string&) { return false; };
+	for (int i = 0; i < 24; i++) {
+		r.th.PlanHeaters(3600, r.env, none, ctl, nopump, [](const std::string&) { return true; });
+		double duty = r.th.HeaterDuty("h");
+		CHECK(duty > 0);
+		CHECK(duty < 1);
+		r.heat["c"] = 800 * duty;
+		r.Step(3600);
+		CHECK(r.th.Temp("c") == Approx(294).margin(0.5));
+	}
+	// an unavailable heater (switched off) plans no duty
+	r.th.PlanHeaters(3600, r.env, none, ctl, nopump, [](const std::string&) { return false; });
+	CHECK(r.th.HeaterDuty("h") == 0);
+	CHECK_FALSE(r.th.HeaterWants("h"));
 }

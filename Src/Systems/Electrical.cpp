@@ -72,6 +72,11 @@ void Electrical::Consume(Source& s, double joules)
 
 void Electrical::Step(double dt, const Environment& env, const ControlFn& control)
 {
+	Step(dt, env, control, [](const std::string&) { return 1.0; });
+}
+
+void Electrical::Step(double dt, const Environment& env, const ControlFn& control, const LoadGateFn& gate)
+{
 	if (!(dt > 0)) return;
 
 	// 1. generator states (control off stops at once; on starts if there is something to burn)
@@ -89,7 +94,35 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 		if (t.a >= 0 && t.b >= 0 && On(control, t.control)) net[root(t.a)] = root(t.b);
 
 	for (auto& s : sources) { s.output = 0; s.heat = 0; }
-	for (auto& l : loads) { l.on = l.bus >= 0 && On(control, l.d.control); l.powered = false; }
+
+	// what each running generator can give this step; generators drawing on the same
+	// store share it, so together they never burn more than it holds
+	std::vector<double> genCapOf(sources.size(), 0.0);
+	for (size_t i = 0; i < sources.size(); i++) {
+		const Source& s = sources[i];
+		if ((s.d.type == SourceType::FuelCell || s.d.type == SourceType::Apu) && s.state == FcState::On)
+			genCapOf[i] = GeneratorCapacity(s, dt);
+	}
+	auto perJ = [](const Source& s, int store) {
+		double r = 0;
+		if (s.d.type == SourceType::FuelCell) { if (s.o2 == store) r += s.d.o2PerJ; if (s.h2 == store) r += s.d.h2PerJ; }
+		if (s.d.type == SourceType::Apu && s.store == store) r += s.d.fuelPerJ;
+		return r;
+	};
+	for (int st = 0; st < (int)stores->Count(); st++) {
+		double draw = 0;
+		for (size_t i = 0; i < sources.size(); i++) draw += genCapOf[i] * perJ(sources[i], st) * dt;
+		if (draw > stores->Mass(st) && draw > 0) {
+			double f = stores->Mass(st) / draw;
+			for (size_t i = 0; i < sources.size(); i++) if (perJ(sources[i], st) > 0) genCapOf[i] *= f;
+		}
+	}
+	for (auto& l : loads) {
+		double level = std::clamp(gate(l.d.id), 0.0, 1.0);
+		l.power = l.d.power * level;
+		l.on = l.bus >= 0 && level > 0 && On(control, l.d.control);
+		l.powered = false;
+	}
 	busPowered.assign(busIds.size(), false);
 
 	for (size_t n = 0; n < busIds.size(); n++) {
@@ -108,7 +141,7 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 					solar += s.d.area * s.d.efficiency * env.sunFlux * std::max(0.0, s.d.normal.dot(env.sunDir));
 				break;
 			case SourceType::FuelCell: case SourceType::Apu:
-				if (s.state == FcState::On) { gens.push_back(&s); caps.push_back(GeneratorCapacity(s, dt)); genCap += caps.back(); }
+				if (s.state == FcState::On) { gens.push_back(&s); caps.push_back(genCapOf[&s - &sources[0]]); genCap += caps.back(); }
 				break;
 			case SourceType::Battery:
 				if (On(control, s.d.control)) bats.push_back(&s);
@@ -116,26 +149,30 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 			}
 		}
 		double supply = solar + genCap;
-		double batRate = 0, batEnergy = 0;
-		for (auto* b : bats) if (b->energyJ > 0) { batRate += b->d.maxRate; batEnergy += b->energyJ; }
+		// what the batteries can carry for the whole step: rate-limited and energy-limited
+		double batAvail = 0, batEnergy = 0;
+		for (auto* b : bats) if (b->energyJ > 0) { batAvail += std::min(b->d.maxRate, b->energyJ / dt); batEnergy += b->energyJ; }
 
 		// loads, in shedding order: highest priority number first, later-declared first
 		std::vector<Load*> live;
 		for (auto& l : loads) if (l.on && inNet(l.bus)) live.push_back(&l);
 		std::stable_sort(live.begin(), live.end(), [](const Load* a, const Load* b) { return a->d.priority < b->d.priority; });
 		double demand = 0;
-		for (auto* l : live) demand += l->d.power;
+		for (auto* l : live) demand += l->power;
 		auto shedTo = [&](double limit) {
-			while (!live.empty() && demand > limit + 1e-9) { demand -= live.back()->d.power; live.pop_back(); }
+			while (!live.empty() && demand > limit + 1e-9) { demand -= live.back()->power; live.pop_back(); }
 		};
 
-		shedTo(supply + batRate);
+		const size_t liveBefore = live.size();
+		shedTo(supply + batAvail);
+		const bool shed = live.size() < liveBefore;
 		double deficit = std::max(0.0, demand - supply);
-		if (deficit * dt > batEnergy) {
-			// the batteries run dry inside this step: they give what they hold, then the loads they carried go dead
-			for (auto* b : bats) { b->output = b->energyJ / dt; b->energyJ = 0; }
-			shedTo(supply);
-			deficit = 0;
+		if (deficit <= 0 && shed && batEnergy > 0) {
+			// the batteries carry nothing that is left, but loads were shed: they ran on the
+			// batteries until those went dry inside the step, and end it dead
+			// (only batteries short of energy, not of rate, run dry)
+			for (auto* b : bats)
+				if (b->energyJ > 0 && b->energyJ / dt < b->d.maxRate) { b->output = b->energyJ / dt; b->energyJ = 0; }
 		} else if (deficit > 0) {
 			// share by rate, capped by each battery's energy; refill the remainder
 			double left = deficit;
@@ -212,7 +249,15 @@ bool Electrical::LoadPowered(const std::string& load) const
 double Electrical::LoadHeat(const std::string& node) const
 {
 	double w = 0;
-	for (auto& l : loads) if (l.powered && l.d.heatNode == node) w += l.d.power;
+	for (auto& l : loads) if (l.powered && l.d.heatNode == node) w += l.power;
+	for (auto& s : sources) if (s.d.heatNode == node) w += s.heat;
+	return w;
+}
+
+double Electrical::LoadHeat(const std::string& node, const std::function<bool(const std::string&)>& skipLoad) const
+{
+	double w = 0;
+	for (auto& l : loads) if (l.powered && l.d.heatNode == node && !skipLoad(l.d.id)) w += l.power;
 	for (auto& s : sources) if (s.d.heatNode == node) w += s.heat;
 	return w;
 }
@@ -233,7 +278,7 @@ double Electrical::SourceOutput(const std::string& id) const
 double Electrical::BusDemand(const std::string& bus) const
 {
 	double w = 0;
-	for (auto& l : loads) if (l.on && l.d.bus == bus) w += l.d.power;
+	for (auto& l : loads) if (l.on && l.d.bus == bus) w += l.power;
 	return w;
 }
 

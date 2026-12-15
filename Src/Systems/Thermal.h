@@ -19,8 +19,17 @@ public:
 	void Step(double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered);
 	double Temp(const std::string& node) const;
 	void SetTemp(const std::string& node, double K);
-	bool HeaterWants(const std::string& load) const;   // thermostat with hysteresis
+	// Decide each heater's duty (0..1) for the coming step. Short steps (<= 60 s): an on/off
+	// thermostat with hysteresis. Longer steps: the duty that ends the step at the set point
+	// (two trial solves), so time warp neither swings the cabin nor raises false alerts.
+	// baseHeatIn: W into each node from everything but the heaters; available: the heater's
+	// load is switched on.
+	void PlanHeaters(double dt, const Environment& env, const NumFn& baseHeatIn, const NumFn& control,
+		const BoolFn& loadPowered, const BoolFn& available);
+	double HeaterDuty(const std::string& load) const;
+	bool HeaterWants(const std::string& load) const { return HeaterDuty(load) > 0; }
 	bool SetHeaterWants(const std::string& load, bool on);
+	bool SetHeaterDuty(const std::string& load, double duty);
 	std::vector<std::string> HeaterLoads() const;
 	double AeroFlux(const Environment& env) const;    // stagnation heat flux [W/m²] (Sutton-Graves)
 	const std::vector<std::string>& NodeIds() const { return ids; }
@@ -28,12 +37,15 @@ public:
 
 private:
 	int Index(const std::string& id) const;
-	void SubStep(double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered);
+	// advance temperatures T by dt (sub-stepped), without touching the object's state
+	void Advance(std::vector<double>& T, double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered) const;
+	void SubStep(std::vector<double>& T, double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered) const;
 
 	Description desc;
 	std::vector<std::string> ids;
 	std::vector<double> T;
-	std::vector<bool> heaterOn;  // per desc.heaters
+	std::vector<double> heaterDuty;  // per desc.heaters
+	std::vector<double> heaterPower; // W, from the heater's load
 };
 
 } // namespace osys

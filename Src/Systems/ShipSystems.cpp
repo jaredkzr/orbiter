@@ -101,25 +101,29 @@ std::vector<ControlEvent> ShipSystems::TakeEvents()
 void ShipSystems::Step(double simt, double dt, const Environment& env)
 {
 	(void)simt;
-	if (!(dt > 0)) return;
+	if (!(dt > 0) || !std::isfinite(dt)) return;
 
 	auto control = [this](const std::string& id) -> double {
 		int i = ControlIndex(id);
 		return i >= 0 ? controls[i] : 0;
 	};
-	// a heater's load is on only when its switch is on and its thermostat wants heat
-	auto elecControl = [&](const std::string& id) -> double {
-		double v = control(id);
-		if (v == 0) return 0;
-		for (auto& l : desc.loads)
-			if (l.control == id)
-				for (auto& h : desc.heaters)
-					if (h.load == l.id && !therm.HeaterWants(l.id)) return 0;
-		return v;
-	};
-	elec.Step(dt, env, elecControl);
-
 	const std::string& crewNode = cabin.CrewNode();
+	auto isHeater = [this](const std::string& load) {
+		for (auto& h : desc.heaters) if (h.load == load) return true;
+		return false;
+	};
+	// 1. heaters plan their duty from everything else's heat (last step's loads, crew)
+	therm.PlanHeaters(dt, env,
+		[&](const std::string& node) { return elec.LoadHeat(node, isHeater) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
+		control,
+		[&](const std::string& load) { return elec.LoadPowered(load); },
+		[&](const std::string& load) {
+			for (auto& l : desc.loads) if (l.id == load) return l.control.empty() || control(l.control) != 0;
+			return false;
+		});
+	// 2. power: a heater's load draws its planned duty; every other load runs full
+	elec.Step(dt, env, control, [&](const std::string& load) { return isHeater(load) ? therm.HeaterDuty(load) : 1.0; });
+
 	therm.Step(dt, env,
 		[&](const std::string& node) { return elec.LoadHeat(node) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
 		control,
@@ -139,6 +143,7 @@ void ShipSystems::Step(double simt, double dt, const Environment& env)
 	}
 	for (auto& b : desc.buses) in.buses.push_back({b.id, elec.BusPowered(b.id), elec.BusDemand(b.id) > 0});
 	for (auto& id : elec.BatteryIds()) in.batteries.push_back({id, elec.BatterySoc(id)});
+	in.shedLoads = elec.ShedLoads();
 	int o2 = stores.FindKind("o2"), h2 = stores.FindKind("h2");
 	if (o2 >= 0 && stores.Capacity(o2) > 0) in.o2Fraction = stores.Mass(o2) / stores.Capacity(o2);
 	if (h2 >= 0 && stores.Capacity(h2) > 0) in.h2Fraction = stores.Mass(h2) / stores.Capacity(h2);
@@ -155,7 +160,7 @@ std::vector<std::string> ShipSystems::SaveLines() const
 	for (auto& id : elec.GeneratorIds())
 		out.push_back("SYS FC " + id + " " + std::to_string((int)elec.FuelCellState(id)) + " " + Num(elec.FuelCellElapsed(id)));
 	for (auto& id : therm.NodeIds()) out.push_back("SYS NODE " + id + " " + Num(therm.Temp(id)));
-	for (auto& l : therm.HeaterLoads()) out.push_back("SYS HEATER " + l + " " + (therm.HeaterWants(l) ? "1" : "0"));
+	for (auto& l : therm.HeaterLoads()) out.push_back("SYS HEATER " + l + " " + Num(therm.HeaterDuty(l)));
 	for (auto& v : cabin.VolumeIds()) {
 		double o2, co2, in, T;
 		cabin.GetMoles(v, o2, co2, in, T);
@@ -212,7 +217,8 @@ bool ShipSystems::ParseLine(const std::string& line)
 	}
 	if (kind == "HEATER") {
 		if (!ReadNum(in, v) || !AtEnd(in)) return false;
-		return therm.SetHeaterWants(id, v != 0);
+		if (v < 0 || v > 1) return false;
+		return therm.SetHeaterDuty(id, v);
 	}
 	if (kind == "GAS") {
 		double o2, co2, inert, T;

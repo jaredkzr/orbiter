@@ -180,3 +180,61 @@ TEST_CASE("total store mass reports the engine's stores", "[systems][ship]")
 	ShipSystems s; Load(s);
 	CHECK(s.TotalStoreMass() == Approx(120 + 15 + 50));
 }
+
+namespace {
+// two cabins, each with its heater; one master switch, or none at all
+std::string Heaters(const char* control)
+{
+	std::string c = control;
+	std::string ctl = c.empty() ? "" : R"(,"control":")" + c + R"(")";
+	return R"({"format":1,
+	 "controls":[{"id":"heat","positions":2,"initial":1},{"id":"set","min":285,"max":300,"initial":294}],
+	 "electrical":{"buses":[{"id":"m"}],
+	  "sources":[{"id":"bat","type":"battery","bus":"m","capacity_Wh":100000,"maxRate":10000}],
+	  "loads":[{"id":"h1","bus":"m","power":1000,"heatNode":"warm")" + ctl + R"(},
+	           {"id":"h2","bus":"m","power":1000,"heatNode":"cool")" + ctl + R"(}]},
+	 "thermal":{"nodes":[{"id":"warm","capacity":2e4,"initial":300},{"id":"cool","capacity":2e4,"initial":250}],
+	  "heaters":[{"node":"warm","load":"h1","setControl":"set","band":1},{"node":"cool","load":"h2","setControl":"set","band":1}]}})";
+}
+}
+
+TEST_CASE("a heater without a switch still obeys its thermostat", "[systems][ship][review]")
+{
+	ShipSystems s; Description d; std::string err;
+	REQUIRE(LoadDescription(Heaters(""), d, err)); REQUIRE(s.Load(d, err));
+	for (double t = 0; t < 3600; t += 10) { s.Step(t, 10, Environment{}); CHECK_FALSE(s.Elec().LoadPowered("h1")); }
+	CHECK(s.Therm().Temp("warm") <= 300 + 1e-9); // its heater never ran
+	CHECK(s.Therm().Temp("cool") > 292);
+	CHECK(s.Therm().Temp("cool") < 296);         // and this one stopped at the set point
+}
+
+TEST_CASE("heaters on one master switch each follow their own thermostat", "[systems][ship][review]")
+{
+	ShipSystems s; Description d; std::string err;
+	REQUIRE(LoadDescription(Heaters("heat"), d, err)); REQUIRE(s.Load(d, err));
+	for (double t = 0; t < 3600; t += 10) s.Step(t, 10, Environment{});
+	CHECK(s.Therm().Temp("cool") > 292);
+	CHECK(s.Therm().Temp("warm") <= 300 + 1e-9);
+	s.SetControl("heat", 0, 3600);
+	double cool = s.Therm().Temp("cool");
+	s.Step(3600, 10, Environment{});
+	CHECK_FALSE(s.Elec().LoadPowered("h2"));
+	CHECK(s.Therm().Temp("cool") <= cool);
+}
+
+TEST_CASE("a load shed for lack of power raises a caution", "[systems][ship][review]")
+{
+	ShipSystems s; Description d; std::string err;
+	REQUIRE(LoadDescription(R"({"format":1,
+	 "electrical":{"buses":[{"id":"m"}],
+	  "sources":[{"id":"sa","type":"solar","bus":"m","area":1,"efficiency":1,"normal":[0,1,0]}],
+	  "loads":[{"id":"av","bus":"m","power":600,"priority":1},{"id":"pump","bus":"m","power":500,"priority":2}]}})", d, err));
+	REQUIRE(s.Load(d, err));
+	Environment e; e.sunFlux = 1000; e.sunDir = {0, 1, 0};
+	s.Step(0, 1, e);
+	bool found = false;
+	for (auto& a : s.Warn().Active())
+		if (a.code == "LOAD_SHED:pump") { found = true; CHECK(a.level == AlertLevel::Caution); CHECK(a.text == "PUMP NO POWER"); }
+	CHECK(found);
+	CHECK(s.Warn().MasterCaution());
+}

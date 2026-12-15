@@ -90,3 +90,36 @@ TEST_CASE("outside is only valid as a link end", "[systems][description]")
 	CHECK(Fails(R"({"format":1,"cabin":{"crew":{"volume":"outside","count":1}}})", err));
 	CHECK(err.find("outside") != std::string::npos);
 }
+
+TEST_CASE("impossible numbers are rejected with the key named", "[systems][description][review]")
+{
+	struct Case { const char* json; const char* key; };
+	const Case cases[] = {
+		{R"({"format":1,"thermal":{"nodes":[{"id":"c","capacity":1}]},"cabin":{"volumes":[{"id":"v","node":"c","volume":0}]}})", "volume"},
+		{R"({"format":1,"thermal":{"nodes":[{"id":"c","capacity":-5}]}})", "capacity"},
+		{R"({"format":1,"thermal":{"nodes":[{"id":"c","capacity":1}]},"cabin":{"volumes":[{"id":"v","node":"c","volume":1}],"crew":{"volume":"v","count":-2}}})", "count"},
+		{R"({"format":1,"thermal":{"nodes":[{"id":"c","capacity":1}]},"cabin":{"volumes":[{"id":"v","node":"c","volume":1}],"crew":{"volume":"v","count":1.5}}})", "count"},
+		{R"({"format":1,"electrical":{"buses":[{"id":"m"}],"loads":[{"id":"l","bus":"m","power":-1}]}})", "power"},
+		{R"({"format":1,"electrical":{"buses":[{"id":"m"}],"sources":[{"id":"s","type":"solar","bus":"m","area":1,"efficiency":0}]}})", "efficiency"},
+		{R"({"format":1,"electrical":{"buses":[{"id":"m"}],"sources":[{"id":"s","type":"fuelcell","bus":"m","maxPower":1,"o2PerJ":-1,"h2PerJ":1}]}})", "o2PerJ"},
+		{R"({"format":1,"controls":[{"id":"x","positions":1e12}]})", "positions"},
+		{R"({"format":1,"stores":[{"id":"o2","capacity":-1}]})", "capacity"},
+	};
+	for (const auto& c : cases) {
+		INFO(c.json);
+		std::string err;
+		CHECK(Fails(c.json, err));
+		CHECK(err.find(c.key) != std::string::npos);
+	}
+}
+
+TEST_CASE("a section of the wrong type is an error", "[systems][description][review]")
+{
+	for (const char* j : {R"({"format":1,"thermal":5})", R"({"format":1,"electrical":[1,2]})",
+	                      R"({"format":1,"cabin":"x"})", R"({"format":1,"presets":[]})"}) {
+		INFO(j);
+		std::string err;
+		CHECK(Fails(j, err));
+		CHECK_FALSE(err.empty());
+	}
+}

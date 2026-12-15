@@ -69,6 +69,8 @@ void Alerts::Step(double dt, const AlertInputs& in, bool failuresEnabled)
 	}
 	for (const auto& b : in.buses)
 		if (!b.powered && b.demand) active.push_back({"BUS_DEAD:" + b.id, AlertLevel::Warning, "BUS " + Upper(b.id) + " DEAD"});
+	for (const auto& id : in.shedLoads)
+		active.push_back({"LOAD_SHED:" + id, AlertLevel::Caution, Upper(id) + " NO POWER"});
 	for (const auto& [id, soc] : in.batteries) {
 		double ca = Get("BAT_LOW", "caution", 0.25), wa = Get("BAT_LOW", "warning", 0.10);
 		if (soc < wa) active.push_back({"BAT_LOW:" + id, AlertLevel::Warning, "BATTERY " + Upper(id) + " LOW"});

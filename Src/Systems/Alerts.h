@@ -18,6 +18,7 @@ struct AlertInputs {
 	struct Bus { std::string id; bool powered; bool demand; };
 	std::vector<Bus> buses;
 	std::vector<std::pair<std::string, double>> batteries;   // id, state of charge
+	std::vector<std::string> shedLoads;                      // switched on, but no power for them
 	double o2Fraction = -1, h2Fraction = -1;                 // store fill; -1 = no such store
 	struct Node { std::string id; double temp, maxTemp; };
 	std::vector<Node> nodes;
