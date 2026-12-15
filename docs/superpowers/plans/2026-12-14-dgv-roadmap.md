@@ -7,6 +7,8 @@ The spec covers several subsystems. Each milestone gets its own detailed plan
 against the code as it is then. Each milestone leaves working, tested software.
 M1's plan is written: `2026-12-14-dgv-m1-systems-engine.md`.
 
+**M1 landed 2026-12-15** (2f9ff09a..HEAD, branch `dgv/m1-systems`): `Src/Systems` with 8 Catch2 test programs; review fixes in; full serial suite 434/434.
+
 | # | Milestone | Spec sections | Delivers | Depends on | User gate |
 |---|---|---|---|---|---|
 | M0 | Hull concepts | 8 (hull), concept-to-part stages 1–3 | Brief (DG silhouette, bay with doors, radiator, hatch, dock, gear, RCS, main/retro/hover, solar area, no scram), style render, round of 6 + gallery, turnaround of the pick. Outputs `out/concept/dgv_hull/`. Runs alongside M1. | — | **Pick a concept; approve the turnaround** |
