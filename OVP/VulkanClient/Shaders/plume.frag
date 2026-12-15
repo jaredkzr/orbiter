@@ -103,12 +103,21 @@ void main ()
 	// times a sunlit surface); its light rolled off below, city lights at
 	// full strength shone through the flared exhaust's glow in thin air
 	{
-		const float VEIL = 6.0;
+		// (only light displayed above white veils: a glow fainter than
+		// that - an ion engine's, a thin jet's edge - is seen through, as
+		// photographs show; the veil from the first light made a dim ion
+		// plume an opaque slab over the Earth)
+		const float VEIL = 6.0, VEIL_FROM = 1.0;
 		float L = dot (col, vec3 (0.2126, 0.7152, 0.0722)) * pc.exposure;
-		a = max (a, 1.0 - exp (-VEIL * L));
+		a = max (a, 1.0 - exp (-VEIL * max (L - VEIL_FROM, 0.0)));
 	}
 	{
-		const float KNEE = 0.35, SOFT = 0.15;
+		// (rolled off from white up to some four times white for a core ten
+		// times it: blown out, it blooms (the bloom's threshold is 1.2 times
+		// white) and reads as brilliant; rolled off from a third of white
+		// to at most white, as it was, a hot plume never bloomed and looked
+		// matte, a pale tube)
+		const float KNEE = 1.0, SOFT = 1.5;
 		float L = dot (col, vec3 (0.2126, 0.7152, 0.0722)) * pc.exposure;
 		if (L > KNEE) col *= (KNEE + SOFT * log (1.0 + (L - KNEE) / SOFT)) / L;
 	}

@@ -34,13 +34,18 @@ namespace {
 	const PlumeClass classes[(int)PlumeType::Count] = {
 		//  name          pe [Pa]  core                 bright  diamonds             bright  afterburning        bright smoke  vac   turb  flow
 		//                smoke colour              opacity life  air0   air1   trail contrail light radiance jet
-		{ "ion",          1.0,   { 0.35f, 0.55f, 1.0f }, 0.7f, { 0, 0, 0 },          0.0f, { 0, 0, 0 },          0.0f, 0.0f,  1.0f, 0.2f,  4.0f,
+		// (ion: a faint, see-through blue glow - xenon or krypton ions - a
+		// saturated blue, not the near-white that read as milky over the
+		// sunlit Earth)
+		{ "ion",          1.0,   { 0.22f, 0.38f, 1.0f }, 0.5f, { 0, 0, 0 },          0.0f, { 0, 0, 0 },          0.0f, 0.0f,  1.0f, 0.2f,  4.0f,
 		                  { 0, 0, 0 },              0.0f,  0.0f, 0.0f,  1.0f, 0.0f, 0.0f, 0.0f, 0.0f },
-		// (plasma: a light of 60 - with none, as drawn, its flame and its
+		// (plasma: a white-hot core, blown out and blooming like a solid
+		// motor's, with violet in the shock discs and the mixing layer; a
+		// light of 60 - with none, as drawn, its flame and its
 		// splash on the ground left the dust they raise dark at night - in
 		// the violet of its afterglow: the drawn flame's near-white lit the
 		// dust grey, the splash lost in it)
-		{ "plasma",       5e3,   { 0.55f, 0.62f, 1.0f }, 1.4f, { 0.85f, 0.8f, 1.0f }, 4.0f, { 0.8f, 0.55f, 1.0f }, 0.6f, 0.0f,  0.6f, 0.5f, 60.0f,
+		{ "plasma",       5e3,   { 0.72f, 0.76f, 1.0f }, 3.0f, { 0.85f, 0.8f, 1.0f }, 6.0f, { 0.8f, 0.55f, 1.0f }, 1.2f, 0.0f,  0.8f, 0.5f, 60.0f,
 		                  { 0, 0, 0 },              0.0f,  0.0f, 0.0f,  1.0f, 0.0f, 0.0f, 60.0f, 0.0f, { 0.75f, 0.5f, 1.0f } },
 		// (hydrolox: no long trail - its steam is unseen beside a launch's
 		// solid motors; VVessel::EmitSmoke thins its free jet's smoke too)
