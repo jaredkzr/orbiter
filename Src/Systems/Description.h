@@ -30,7 +30,7 @@ struct NodeDesc {
 	std::vector<SurfaceDesc> surfaces; double convectionArea = 0, aeroShare = 0;
 };
 struct ConductorDesc { std::string a, b; double G = 0; };
-struct RadiatorDesc { std::string id, node, control; double area = 0, emissivity = 0.9, stowedFactor = 0.1; Vec3 normal; };
+struct RadiatorDesc { std::string id, node, control; double area = 0, emissivity = 0.9, absorptivity = 0.2, stowedFactor = 0.1; Vec3 normal; };
 struct LoopDesc { std::string id; std::vector<std::string> nodes; double G = 0; std::string pumpLoad; };
 struct HeaterDesc { std::string node, load, setControl; double band = 1; };
 

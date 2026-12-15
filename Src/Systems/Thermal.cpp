@@ -1,0 +1,145 @@
+// Ship systems engine: thermal.
+#include "Thermal.h"
+#include <algorithm>
+#include <cmath>
+
+namespace osys {
+
+namespace {
+constexpr double kMinT = 3, kMaxT = 5000;
+constexpr double kMaxSub = 600;  // accuracy, not stability
+constexpr int kIterations = 4;   // re-linearise radiation about the new temperatures
+
+// Solve A x = b in place (dense, partial pivoting). n is small (<= a few dozen nodes).
+void Solve(std::vector<double>& A, std::vector<double>& b, int n)
+{
+	for (int c = 0; c < n; c++) {
+		int p = c;
+		for (int r = c + 1; r < n; r++) if (std::fabs(A[r * n + c]) > std::fabs(A[p * n + c])) p = r;
+		if (p != c) { for (int k = 0; k < n; k++) std::swap(A[c * n + k], A[p * n + k]); std::swap(b[c], b[p]); }
+		double piv = A[c * n + c];
+		if (piv == 0) continue;
+		for (int r = c + 1; r < n; r++) {
+			double f = A[r * n + c] / piv;
+			if (f == 0) continue;
+			for (int k = c; k < n; k++) A[r * n + k] -= f * A[c * n + k];
+			b[r] -= f * b[c];
+		}
+	}
+	for (int r = n - 1; r >= 0; r--) {
+		double s = b[r];
+		for (int k = r + 1; k < n; k++) s -= A[r * n + k] * b[k];
+		b[r] = A[r * n + r] != 0 ? s / A[r * n + r] : 0;
+	}
+}
+} // namespace
+
+void Thermal::Init(const Description& d)
+{
+	desc = d;
+	ids.clear(); T.clear();
+	for (auto& n : d.nodes) { ids.push_back(n.id); T.push_back(std::clamp(n.initial, kMinT, kMaxT)); }
+	heaterOn.assign(d.heaters.size(), false);
+}
+
+int Thermal::Index(const std::string& id) const
+{
+	for (size_t i = 0; i < ids.size(); i++) if (ids[i] == id) return (int)i;
+	return -1;
+}
+
+double Thermal::Temp(const std::string& node) const { int i = Index(node); return i >= 0 ? T[i] : 0; }
+void Thermal::SetTemp(const std::string& node, double K) { int i = Index(node); if (i >= 0 && std::isfinite(K)) T[i] = std::clamp(K, kMinT, kMaxT); }
+double Thermal::MaxTemp(const std::string& node) const { int i = Index(node); return i >= 0 ? desc.nodes[i].maxTemp : 0; }
+
+bool Thermal::HeaterWants(const std::string& load) const
+{
+	for (size_t h = 0; h < desc.heaters.size(); h++) if (desc.heaters[h].load == load) return heaterOn[h];
+	return false;
+}
+
+double Thermal::AeroFlux(const Environment& env) const
+{
+	if (env.atmDensity <= 0 || env.airspeed <= 0) return 0;
+	double rn = desc.noseRadius > 0 ? desc.noseRadius : 1;
+	return 1.7415e-4 * std::sqrt(env.atmDensity / rn) * env.airspeed * env.airspeed * env.airspeed;
+}
+
+void Thermal::Step(double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered)
+{
+	if (!(dt > 0) || ids.empty()) return;
+
+	// thermostats decide from the temperatures at the start of the step
+	for (size_t h = 0; h < desc.heaters.size(); h++) {
+		const auto& hd = desc.heaters[h];
+		double t = Temp(hd.node), set = control(hd.setControl);
+		if (t < set - hd.band) heaterOn[h] = true;
+		else if (t > set + hd.band) heaterOn[h] = false;
+	}
+
+	int n = (int)std::ceil(dt / kMaxSub);
+	for (int i = 0; i < n; i++) SubStep(dt / n, env, nodeHeatIn, control, loadPowered);
+}
+
+void Thermal::SubStep(double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered)
+{
+	const int n = (int)ids.size();
+	std::vector<double> fixed(n, 0.0), conv(n, 0.0), emit(n, 0.0); // W in; hA [W/K]; εσA [W/K⁴]
+
+	const double aero = AeroFlux(env);
+	const bool air = env.atmPressure > 1;
+	const double h = air ? 2 + 10 * std::sqrt(std::max(0.0, env.atmDensity) * std::max(env.airspeed, 1.0) / 1.225) : 0;
+	for (int i = 0; i < n; i++) {
+		const auto& nd = desc.nodes[i];
+		for (const auto& s : nd.surfaces) {
+			double sunCos = std::max(0.0, s.normal.dot(env.sunDir));
+			double planetCos = std::max(0.0, s.normal.dot(env.planetDir));
+			fixed[i] += s.area * s.absorptivity * (env.sunFlux * sunCos + env.albedoFlux * planetCos);
+			fixed[i] += s.area * s.emissivity * env.planetIR * planetCos;
+			emit[i] += s.emissivity * kSigma * s.area;
+		}
+		if (air && nd.convectionArea > 0) { conv[i] = h * nd.convectionArea; fixed[i] += conv[i] * env.atmTemp; }
+		fixed[i] += nd.aeroShare * aero;
+		fixed[i] += nodeHeatIn(ids[i]);
+		auto it = env.extraHeat.find(ids[i]);
+		if (it != env.extraHeat.end()) fixed[i] += it->second;
+	}
+	for (const auto& r : desc.radiators) {
+		int i = Index(r.node);
+		if (i < 0) continue;
+		double f = (r.control.empty() || control(r.control) != 0) ? 1.0 : r.stowedFactor;
+		emit[i] += f * r.emissivity * kSigma * r.area;
+		fixed[i] += f * r.area * r.absorptivity * env.sunFlux * std::max(0.0, r.normal.dot(env.sunDir));
+	}
+
+	// conductances: fixed conductors plus pumped loops
+	std::vector<double> G(n * n, 0.0);
+	auto link = [&](int a, int b, double g) { if (a >= 0 && b >= 0 && a != b) { G[a * n + b] += g; G[b * n + a] += g; } };
+	for (const auto& c : desc.conductors) link(Index(c.a), Index(c.b), c.G);
+	for (const auto& l : desc.loops)
+		if (l.pumpLoad.empty() || loadPowered(l.pumpLoad))
+			for (size_t k = 0; k + 1 < l.nodes.size(); k++) link(Index(l.nodes[k]), Index(l.nodes[k + 1]), l.G);
+
+	const std::vector<double> T0 = T;
+	std::vector<double> Tk = T;
+	std::vector<double> A(n * n), b(n);
+	for (int it = 0; it < kIterations; it++) {
+		for (int i = 0; i < n; i++) {
+			double C = desc.nodes[i].capacity / dt;
+			double t3 = Tk[i] * Tk[i] * Tk[i];
+			// radiation linearised about Tk: -e(Tk⁴ + 4Tk³(T - Tk)) = 3eTk⁴ - 4eTk³ T
+			double diag = C + conv[i] + 4 * emit[i] * t3;
+			b[i] = C * T0[i] + fixed[i] + 3 * emit[i] * t3 * Tk[i];
+			for (int j = 0; j < n; j++) {
+				A[i * n + j] = (i == j) ? 0 : -G[i * n + j];
+				diag += (i == j) ? 0 : G[i * n + j];
+			}
+			A[i * n + i] = diag;
+		}
+		Solve(A, b, n);
+		for (int i = 0; i < n; i++) Tk[i] = std::isfinite(b[i]) ? std::clamp(b[i], kMinT, kMaxT) : T0[i];
+	}
+	T = Tk;
+}
+
+} // namespace osys

@@ -171,6 +171,7 @@ void Parse(const json& j, Description& d)
 		r.node = Str(o, w, "node"); nodes.Need(w, "node", r.node);
 		r.control = Str(o, w, "control"); controls.Need(w, "control", r.control, true);
 		r.area = Num(o, w, "area", 0, true); r.emissivity = Num(o, w, "emissivity", 0.9);
+		r.absorptivity = Num(o, w, "absorptivity", 0.2);
 		r.stowedFactor = Num(o, w, "stowedFactor", 0.1); r.normal = Vec(o, w, "normal");
 		d.radiators.push_back(r);
 	}
