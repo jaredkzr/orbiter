@@ -440,7 +440,12 @@ level; its RCS 7 740 N at 316 s is the level's `attitude`; its OMS, 26 700 N at
 316 s, is the kerosene family's Isp, 311 s, with the thrust the author's: the
 kit has no ~25-30 kN orbital engine, so CalibShuttle pins it on its
 engine_kero_s pair),
-Future the stock Delta-glider's (fusion: 160 kN at 40 km/s, 4079 s). Design
+Future the stock Delta-glider's (fusion: 160 kN at 40 km/s, 4079 s). The
+electric family (the Hall thruster, `engine_hall`: krypton, an `ion` plume)
+is no calibration ship's: Real is a flight Hall thruster today (1 N at 1800 s,
+20 kW), Future a 200 N one at 3000 s with a thrust to weight of 0.2.
+Electrical power is not simulated yet: the part's `power` is for the ship's
+sheet. Design
 19's Task 5.3 tuned the areal masses, the cabin fittings and the Future fusion
 density so that the calibration ships (`Tests/Kit/CalibDG`, `CalibShuttle`,
 built by `Tests/Creator.Calib.cpp`; their lift in `Scenario.CalibLift`) land

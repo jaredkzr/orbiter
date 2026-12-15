@@ -169,7 +169,7 @@ namespace {
 		apply |= Field ("From station [m]", edit, "from", 0.02, -1e3, 1e3, "%.2f m");
 		apply |= Field ("To station [m]", edit, "to", 0.02, -1e3, 1e3, "%.2f m");
 		apply |= Field ("Fill (of the volume)", edit, "fill", 0.005, 0.05, 1.0, "%.2f");
-		apply |= Pick ("Propellant", edit, "propellant", { "kerosene", "hydrogen", "fusion" }, "kerosene");
+		apply |= Pick ("Propellant", edit, "propellant", { "kerosene", "hydrogen", "fusion", "krypton" }, "kerosene");
 		double vol = kit::ShapeVolumeBetween ("loft", P, Num (edit, "from"), Num (edit, "to"));
 		ui::TextDim ("Volume %.1f m3, propellant %.0f kg", vol, kit::ShapeTankMass (d, Cat (), s.part));
 		if (apply) {

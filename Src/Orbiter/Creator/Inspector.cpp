@@ -737,8 +737,9 @@ void HangarDlg::InspectThruster ()
 	VecField ("Position [m]", t->pos);
 	if (DirPick ("Thrust direction (it pushes this way)", t->dir)) Edited ();
 	ui::SectionHeader ("Performance");
-	double kn = t->thrust / 1000;
-	if (Num ("Thrust, vacuum", &kn, "%.2f kN", std::max (0.01, kn * 0.005), 0, 1e9, -FLT_MIN, "hangar.thrust")) t->thrust = kn * 1000;
+	const kit::ThrustField tf = kit::ThrustFieldFor (t->thrust);     // [thruster] (N for a few newtons, else kN)
+	double tv = t->thrust / tf.per;
+	if (Num ("Thrust, vacuum", &tv, tf.fmt, tf.step, 0, 1e12 / tf.per, -FLT_MIN, "hangar.thrust")) t->thrust = tv * tf.per;
 	float w = Half ();
 	Num ("Isp, vacuum", &t->isp, "%.0f m/s", 10, 0, 1e7, w);
 	NextColumn ();

@@ -206,13 +206,16 @@ round skin (`skin_plate`, `raceway`, `dome_profile`, `orient_out`).
   its skirt, dome, the scale of its fittings and its wall mass; at 3.0 m
   the scale is 1 and the meshes are the approved ones, byte for byte.
 - **Shared-material parts** (no sheet): `tank_sphere` (a sphere in a cage
-  between two 1.3 m rings), `bottle` (attitude propellant, surface
-  mounted), `solid` (the solid booster: its case is its own tank; its
+  between two 1.3 m rings), `bottle` (attitude propellant or krypton,
+  surface mounted), `solid` (the solid booster: its case is its own tank; its
   `volumes.tank` is the grain).
 - **One sheet for the small engines.** `engine_kero_s`, `engine_h2_vac`,
   `engine_h2_land` and `engine_fusion` each bake into a quarter of the
   2048 sheet `eng_small` (`proplib.bake (part, key)`: `pl.bake` with the
   part's `region`); `rcs_block` and `rcs_jet` share the 1024 sheet `rcs`.
+  `engine_hall` (the Hall-effect thruster, family `electric`: krypton,
+  an `ion` plume, 1 N today; built from concept art, see
+  `.claude/skills/concept-to-part`) has its own 1024 sheet `electric`.
   Big smooth skins (bells, extensions, shells) are shared tiling
   materials. A tube wall narrower than a tile's worth of texels is mapped
   with half a tile about it (`tiles=0.5`: 64 whole tubes, no seam).

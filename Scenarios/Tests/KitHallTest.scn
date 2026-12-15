@@ -1,0 +1,57 @@
+BEGIN_DESC
+The Hall thruster flies: its delta-v and krypton use in orbit as its thrust and Isp say (Real 1 N, Future 200 N), some thrust at 1 atm, none with its bottles empty
+END_DESC
+
+BEGIN_HYPERDESC
+<h1>The Hall-effect thruster in flight</h1>
+[thruster] Tests/Kit/KitHall (Real: 1 N at 1800 s) and KitHallFuture (Future: 200 N at 3000 s): each fired for 60 s
+in a 300 km orbit beside an unfired twin 20 m to its side. The difference of their velocities is its delta-v; it and
+the krypton used must match the rocket equation within 2 %. On the Cape's pad (1 atm) it gives some thrust, finite and
+less than in vacuum; with its bottles empty, none.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/KitHallTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship F
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET F
+  MODE Extern
+  POS 4 20 -60
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+F:KitHallFuture
+  STATUS Landed Earth
+  POS -80.6000 28.5000
+  HEADING 90.00
+END
+FG:KitHallFuture
+  STATUS Landed Earth
+  POS -80.6010 28.5000
+  HEADING 90.00
+END
+R:KitHall
+  STATUS Landed Earth
+  POS -80.6020 28.5000
+  HEADING 90.00
+END
+RG:KitHall
+  STATUS Landed Earth
+  POS -80.6030 28.5000
+  HEADING 90.00
+END
+L:KitHallFuture
+  STATUS Landed Earth
+  POS -80.6040 28.5000
+  HEADING 90.00
+END
+END_SHIPS

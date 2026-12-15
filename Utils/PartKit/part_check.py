@@ -236,6 +236,13 @@ def inside (P, A, Bq, C):
 		votes += cnt % 2
 	return votes >= 2
 
+def twr_range (family):
+	"""an engine's plausible thrust to weight: 20 to 200 (chemical, fusion); a family whose own is below 1 (electric)
+	within a factor of 3 of the family's"""
+	f = kd.FAMILIES.get (family, {}).get ('twr')
+	if f is not None and f < 1: return (f / 3.0, f * 3.0)
+	return (20, 200)
+
 def self_test (R):
 	"""[r19] (task 5.2) the fast paths checked against their references on every run: hull_planes (incremental)
 	against hull_planes_brute, point_tri_dist (pruned) against point_tri_dist_all, on a lattice (coplanar points
@@ -457,7 +464,8 @@ def check_mesh (R, where, root, t, e, cls):
 			R.check (where, 'empty fraction with %s between 1 %% and %d %%' % (kind, top * 100), 0.01 <= frac <= top, '%.1f %%' % (frac * 100))
 	if 'thrust' in e:
 		twr = e['thrust'] / (mass * kd.G0)
-		R.check (where, 'engine thrust to weight between 20 and 200', 20 <= twr <= 200, '%.0f' % twr)
+		lo, hi = twr_range (e.get ('family', t.get ('family')))
+		R.check (where, 'engine thrust to weight between %g and %g' % (lo, hi), lo <= twr <= hi, '%.3g' % twr)
 		R.check (where, 'the engine names its family', e.get ('family', t.get ('family')) in kd.FAMILIES)
 	if 'cg' in e:
 		c = np.array (e['cg'])

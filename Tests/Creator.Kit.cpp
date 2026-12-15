@@ -1427,7 +1427,7 @@ TEST_CASE ("The hand-written kit ships are what Save makes of them", "[m2a]")
 	const kit::Catalogue &c = Cat ();
 	const char *mode = getenv ("CREATOR_KIT_SHIPS");
 	bool write = mode && std::string (mode) == "write";
-	for (const char *ship : { "KitRocket", "KitRocket/S1", "KitRocket/S2", "KitLander", "KitPlane", "KitSixty", "KitBoosters", "KitStand", "KitStandRel" }) {
+	for (const char *ship : { "KitRocket", "KitRocket/S1", "KitRocket/S2", "KitLander", "KitPlane", "KitSixty", "KitBoosters", "KitStand", "KitStandRel", "KitHall", "KitHallFuture" }) {
 		INFO (ship);
 		std::string dir = std::string (SOURCE_DIR) + "/Tests/Kit/" + ship;
 		vdef::VesselDef d;
@@ -2593,6 +2593,12 @@ TEST_CASE ("[r19] a ship with no tech key is Legacy", "[r19]")
 	CHECK ((*r)["families"]["hydrogen"]["ispSl"].get<double> () == 363);
 	CHECK ((*fu)["families"]["fusion"]["thrust"].get<double> () == 160000);
 	CHECK_THAT ((*fu)["families"]["fusion"]["ispVac"].get<double> () * 9.80665, WithinAbs (40000, 10));
+	// the electric (Hall) family: Real a 1 N flight thruster at 1800 s; Future a 200 N one at 3000 s
+	CHECK ((*r)["families"]["electric"]["thrust"].get<double> () == 1);
+	CHECK ((*r)["families"]["electric"]["ispVac"].get<double> () == 1800);
+	CHECK ((*fu)["families"]["electric"]["thrust"].get<double> () == 200);
+	CHECK ((*fu)["families"]["electric"]["ispVac"].get<double> () == 3000);
+	CHECK ((*fu)["families"]["electric"]["twr"].get<double> () == 0.2);
 	// areal masses: Legacy the generator's builds (today's); Real and Future the profile's
 	for (const shapegen::Build &b : shapegen::BUILDS) {
 		CHECK (tech::Areal (tech::LEGACY, b.name) == b.areal);
@@ -2631,6 +2637,18 @@ namespace {
 			if (t.extra.value ("from", json ()) == "engine" && t.dir[2] > 0.9) return &t;
 		return nullptr;
 	}
+}
+
+TEST_CASE ("[r19] the kit's electric family burns krypton through an ion plume", "[r19]")
+{
+	const json &kj = Installed19 ().FindKit ("Stock")->data;
+	const json &e = kj["families"]["electric"];
+	CHECK (e["plume"] == "ion");
+	CHECK (e["propellant"] == "krypton");
+	CHECK (e["ispVac"].get<double> () == 1800);
+	CHECK (e["throttle"] == json ({ 0.02, 1.0 }));
+	// supercritical krypton at 150 bar, 300 K (NIST WebBook: 674.70 kg/m3)
+	CHECK_THAT (kj["propellants"]["krypton"].get<double> (), Catch::Matchers::WithinAbs (675, 1));
 }
 
 TEST_CASE ("[r19] a Real or Future ship's engines take the profile's Isp", "[r19]")
@@ -2725,6 +2743,87 @@ namespace {
 		for (vdef::Thruster &t : d.thrusters) if (t.extra.value ("from", json ()) == part && t.dir[2] > 0.9) return &t;
 		return nullptr;
 	}
+}
+
+TEST_CASE ("Hall thruster: 1 N Real and 200 N Future through an ion plume on krypton from a bottle", "[r19][hall]")
+{
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const double g0 = 9.80665;
+	const json &pr = (*tech::Profile (tech::REAL))["families"]["electric"], &pf = (*tech::Profile (tech::FUTURE))["families"]["electric"];
+	vdef::VesselDef d;
+	const vdef::Thruster *t = EngineShip (d, "Stock/engine_hall", tech::REAL);
+	REQUIRE (t);
+	CHECK_THAT (t->thrust, Catch::Matchers::WithinRel (1.0, 0.01));
+	CHECK_THAT (t->isp, Catch::Matchers::WithinRel (1800 * g0, 0.001));
+	CHECK (t->extra["plume"]["type"] == "ion");
+	CHECK_THAT (d.FindPart ("engine")->mass, Catch::Matchers::WithinAbs (t->thrust / (pr["twr"].get<double> () * g0), 1));
+	t = EngineShip (d, "Stock/engine_hall", tech::FUTURE);
+	REQUIRE (t);
+	CHECK_THAT (t->thrust, Catch::Matchers::WithinRel (200.0, 0.01));
+	CHECK_THAT (t->isp, Catch::Matchers::WithinRel (3000 * g0, 0.001));
+	CHECK (t->extra["plume"]["type"] == "ion");
+	CHECK_THAT (d.FindPart ("engine")->mass, Catch::Matchers::WithinAbs (t->thrust / (pf["twr"].get<double> () * g0), 1));
+	// a krypton bottle on the thruster feeds it
+	const kit::Catalogue &c = Installed19 ();
+	EngineShip (d, "Stock/engine_hall", tech::REAL);
+	kit::Attach a;
+	std::string err;
+	a.mode = kit::Attach::SURFACE;      // (on the drum, at its side)
+	a.parent = "engine";
+	a.pos = { 0.415, 0.0, -0.45 };
+	a.normal = { 1.0, 0.0, 0.0 };
+	INFO (err);
+	REQUIRE (kit::AddPart (d, c, { "Stock/bottle", "", "", "bottle" }, a, &err) == "bottle");
+	MPart (d, "bottle").extra["kit"]["propellant"] = "krypton";
+	kit::Rewire (d, c);                 // (not FeedEngines: it would set the bottle's propellant itself)
+	const vdef::Thruster *m = MainOf (d, "engine");
+	REQUIRE (m);
+	const vdef::Tank *tk = d.FindTank (m->tank);
+	REQUIRE (tk);
+	CHECK (tk->extra.value ("from", json::array ()) == json::array ({ "bottle" }));
+	CHECK_THAT (tk->capacity, Catch::Matchers::WithinAbs (0.104 * 0.96 * 675, 1));     // (the bottle's volume, fill, krypton)
+	CHECK (kit::UnfedEngines (d, c).empty ());
+}
+
+TEST_CASE ("Feed engines leaves the attitude bottles alone", "[r19][hall]")
+{
+	// [thruster] the final review: bottles can hold krypton now; a Hall thruster with only an attitude bottle
+	// beside it is unfed, and Feed engines must not turn the attitude jets' bottle into the thruster's krypton
+	REQUIRE (tech::Load (SOURCE_DIR));
+	const kit::Catalogue &c = Installed19 ();
+	vdef::VesselDef d;
+	REQUIRE (EngineShip (d, "Stock/engine_hall", tech::REAL));
+	kit::Attach a;
+	std::string err;
+	a.mode = kit::Attach::SURFACE;
+	a.parent = "engine";
+	a.pos = { 0.415, 0.0, -0.45 };
+	a.normal = { 1.0, 0.0, 0.0 };
+	INFO (err);
+	REQUIRE (kit::AddPart (d, c, { "Stock/bottle", "", "", "bottle" }, a, &err) == "bottle");
+	MPart (d, "bottle").extra["kit"]["propellant"] = "attitude";
+	kit::Rewire (d, c);
+	REQUIRE (kit::UnfedEngines (d, c).size () == 1);
+	CHECK (kit::FeedEngines (d, c) == 0);
+	CHECK (MPart (d, "bottle").extra["kit"]["propellant"] == "attitude");
+}
+
+TEST_CASE ("The thrust field shows a thruster of a few newtons in N", "[r19][hall]")
+{
+	// [thruster] the final review: the inspector's thrust field was kN at two decimals: 1 N read "0.00 kN"
+	// and one drag step moved it to 0 or 10 N
+	char b[64];
+	kit::ThrustField f = kit::ThrustFieldFor (1.0);
+	snprintf (b, sizeof (b), f.fmt, 1.0 / f.per);
+	CHECK (std::string (b) == "1.000 N");
+	CHECK (f.step * f.per <= 0.01);                                          // (a step is under 1 % of it)
+	f = kit::ThrustFieldFor (200.0);
+	snprintf (b, sizeof (b), f.fmt, 200.0 / f.per);
+	CHECK (std::string (b) == "200.000 N");
+	f = kit::ThrustFieldFor (2.17e6);                                        // (big engines as before: kN)
+	CHECK (f.per == 1000);
+	snprintf (b, sizeof (b), f.fmt, 2.17e6 / f.per);
+	CHECK (std::string (b) == "2170.00 kN");
 }
 
 TEST_CASE ("[r19] engine mass from thrust", "[r19]")

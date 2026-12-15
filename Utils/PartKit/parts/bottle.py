@@ -28,7 +28,7 @@ YC = 0.265          # its axis above the mount plane [m]
 
 TYPE = {
 	'type': 'bottle', 'title': 'Attitude-propellant bottle', 'category': 'Tanks', 'class': 'small',
-	'propellant': {'choices': ['attitude'], 'default': 'attitude'},
+	'propellant': {'choices': ['attitude', 'krypton'], 'default': 'attitude'},
 	'surface': 'attach',
 	'makes': {'tank': {'fill': 0.96}},
 }

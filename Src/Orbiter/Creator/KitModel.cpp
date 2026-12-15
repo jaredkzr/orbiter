@@ -3147,6 +3147,8 @@ int FeedEngines (VesselDef &def, const Catalogue &cat)
 			if (!KitPartOf (def, cat, *p, kp)) continue;
 			const json &mk = kp.t->data.value ("makes", json ());
 			if (!mk.is_object () || !mk.contains ("tank") || PropellantOf (kp) == u.needs) continue;
+			// (an attitude store feeds the jets: never taken for an engine, now a bottle can hold krypton)
+			if (PropellantOf (kp) == "attitude") continue;
 			const json &pr = kp.t->data.value ("propellant", json ());
 			bool can = false;
 			if (pr.is_object () && pr.contains ("choices") && pr["choices"].is_array ())
@@ -3158,6 +3160,12 @@ int FeedEngines (VesselDef &def, const Catalogue &cat)
 	}
 	if (n) Rewire (def, cat);
 	return n;
+}
+
+ThrustField ThrustFieldFor (double thrust)
+{
+	if (thrust < 1000) return { 1.0, "%.3f N", std::max (0.001, thrust * 0.005) };
+	return { 1000.0, "%.2f kN", std::max (0.01, thrust / 1000 * 0.005) };
 }
 
 // [impl16] Another part as the ship's first (root) part

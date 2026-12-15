@@ -52,6 +52,18 @@
    "plume": "plasma",
    "twr": 25,
    "propellant": "fusion"
+  },
+  "electric": {
+   "title": "Electric (Hall)",
+   "ispSl": 100,
+   "ispVac": 1800,
+   "throttle": [
+    0.02,
+    1.0
+   ],
+   "plume": "ion",
+   "twr": 0.001,
+   "propellant": "krypton"
   }
  },
  "propellants": {
@@ -59,7 +71,8 @@
   "hydrogen": 360.0,
   "fusion": 75.0,
   "attitude": 1000.0,
-  "solid": 1750.0
+  "solid": 1750.0,
+  "krypton": 675.0
  },
  "attitude": {
   "title": "Attitude jets",

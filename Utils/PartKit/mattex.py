@@ -57,6 +57,8 @@ def cc0 (asset, kind, reps=1):
 	if key in _cache: return _cache[key]
 	with zipfile.ZipFile (os.path.join (_src, '%s_1K-PNG.zip' % asset)) as z:
 		im = Image.open (io.BytesIO (z.read ('%s_1K-PNG_%s.png' % (asset, kind))))
+		# (a palette scan - Foil002's, Metal009's, Fabric004's, Metal032's colour maps: its indices are not its colours)
+		if im.mode == 'P': im = im.convert ('RGB')
 		a = np.asarray (im, dtype=np.float64)
 	a = a / (65535.0 if a.max () > 255 else 255.0)
 	if a.ndim == 3: a = a[..., :3]
