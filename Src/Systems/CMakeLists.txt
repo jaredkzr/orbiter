@@ -2,6 +2,7 @@
 # Pure C++ (no Orbiter API) so it is testable offline; see Doc/Systems.md.
 add_library(OrbiterSystems STATIC
 	Description.cpp
+	Stores.cpp
 )
 target_include_directories(OrbiterSystems
 	PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
