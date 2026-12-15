@@ -40,13 +40,14 @@ namespace {
 		{ "ion",          1.0,   { 0.22f, 0.38f, 1.0f }, 0.5f, { 0, 0, 0 },          0.0f, { 0, 0, 0 },          0.0f, 0.0f,  1.0f, 0.2f,  4.0f,
 		                  { 0, 0, 0 },              0.0f,  0.0f, 0.0f,  1.0f, 0.0f, 0.0f, 0.0f, 0.0f },
 		// (plasma: a white-hot core, blown out and blooming like a solid
-		// motor's, with violet in the shock discs and the mixing layer; a
-		// light of 60 - with none, as drawn, its flame and its
-		// splash on the ground left the dust they raise dark at night - in
-		// the violet of its afterglow: the drawn flame's near-white lit the
-		// dust grey, the splash lost in it)
+		// motor's, with violet in the shock discs and the mixing layer. Its
+		// light as drawn, in the violet of its afterglow (the drawn flame's
+		// near-white lit the dust grey, the splash lost in it): at 60, twenty
+		// times the drawn flame, the runway behind a ground run was lit
+		// brighter than the jet, a pink fog it was lost in; the brighter
+		// core lights the dust a hover raises at night as 60 did the dimmer one)
 		{ "plasma",       5e3,   { 0.72f, 0.76f, 1.0f }, 3.0f, { 0.85f, 0.8f, 1.0f }, 6.0f, { 0.8f, 0.55f, 1.0f }, 1.2f, 0.0f,  0.8f, 0.5f, 60.0f,
-		                  { 0, 0, 0 },              0.0f,  0.0f, 0.0f,  1.0f, 0.0f, 0.0f, 60.0f, 0.0f, { 0.75f, 0.5f, 1.0f } },
+		                  { 0, 0, 0 },              0.0f,  0.0f, 0.0f,  1.0f, 0.0f, 0.0f, 0.0f, 0.0f, { 0.75f, 0.5f, 1.0f } },
 		// (hydrolox: no long trail - its steam is unseen beside a launch's
 		// solid motors; VVessel::EmitSmoke thins its free jet's smoke too)
 		{ "hydrolox",     2e4,   { 0.45f, 0.55f, 1.0f }, 0.35f, { 1.0f, 0.82f, 0.7f }, 5.0f, { 1.0f, 0.55f, 0.3f }, 0.3f, 0.0f,  0.4f, 0.6f, 200.0f,
