@@ -5,6 +5,7 @@ add_library(OrbiterSystems STATIC
 	Stores.cpp
 	Electrical.cpp
 	Thermal.cpp
+	Cabin.cpp
 )
 target_include_directories(OrbiterSystems
 	PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}

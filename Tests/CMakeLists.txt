@@ -79,6 +79,7 @@ add_systems_test(Systems.Description)
 add_systems_test(Systems.Stores)
 add_systems_test(Systems.Electrical)
 add_systems_test(Systems.Thermal)
+add_systems_test(Systems.Cabin)
 
 add_executable(Bases.Doc Bases.Doc.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseDoc.cpp)
 target_include_directories(Bases.Doc PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
