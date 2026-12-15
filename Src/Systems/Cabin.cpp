@@ -40,6 +40,22 @@ double Cabin::Pressure(const std::string& v) const
 	int i = Index(v);
 	return i >= 0 ? P(vols[i], vols[i].nO2 + vols[i].nCO2 + vols[i].nInert) : 0;
 }
+bool Cabin::GetMoles(const std::string& v, double& o2, double& co2, double& in, double& T) const
+{
+	int i = Index(v);
+	if (i < 0) return false;
+	o2 = vols[i].nO2; co2 = vols[i].nCO2; in = vols[i].nInert; T = vols[i].T;
+	return true;
+}
+
+bool Cabin::SetMoles(const std::string& v, double o2, double co2, double in, double T)
+{
+	int i = Index(v);
+	if (i < 0 || o2 < 0 || co2 < 0 || in < 0 || !(T > 3)) return false;
+	vols[i].nO2 = o2; vols[i].nCO2 = co2; vols[i].nInert = in; vols[i].T = T;
+	return true;
+}
+
 double Cabin::CrewHeat() const { return crewVol >= 0 ? crew * kHeatPerPerson : 0; }
 
 void Cabin::SetGas(const std::string& v, double pO2, double pCO2, double pInert)

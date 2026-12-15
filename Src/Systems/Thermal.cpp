@@ -58,6 +58,19 @@ bool Thermal::HeaterWants(const std::string& load) const
 	return false;
 }
 
+bool Thermal::SetHeaterWants(const std::string& load, bool on)
+{
+	for (size_t h = 0; h < desc.heaters.size(); h++) if (desc.heaters[h].load == load) { heaterOn[h] = on; return true; }
+	return false;
+}
+
+std::vector<std::string> Thermal::HeaterLoads() const
+{
+	std::vector<std::string> out;
+	for (auto& h : desc.heaters) out.push_back(h.load);
+	return out;
+}
+
 double Thermal::AeroFlux(const Environment& env) const
 {
 	if (env.atmDensity <= 0 || env.airspeed <= 0) return 0;

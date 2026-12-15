@@ -7,6 +7,7 @@ add_library(OrbiterSystems STATIC
 	Thermal.cpp
 	Cabin.cpp
 	Alerts.cpp
+	ShipSystems.cpp
 )
 target_include_directories(OrbiterSystems
 	PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}

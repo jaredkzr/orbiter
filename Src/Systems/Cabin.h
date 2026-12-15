@@ -28,6 +28,9 @@ public:
 	void SetCrewCount(int n) { crew = n < 0 ? 0 : n; }
 	void SetGas(const std::string& vol, double pO2, double pCO2, double pInert); // at the volume's current temperature
 	const std::vector<std::string>& VolumeIds() const { return ids; }
+	// exact state for save lines
+	bool GetMoles(const std::string& vol, double& nO2, double& nCO2, double& nInert, double& T) const;
+	bool SetMoles(const std::string& vol, double nO2, double nCO2, double nInert, double T);
 
 	static constexpr double kO2PerPersonDay = 0.84;  // kg (NASA BVAD)
 	static constexpr double kCO2PerPersonDay = 1.0;  // kg

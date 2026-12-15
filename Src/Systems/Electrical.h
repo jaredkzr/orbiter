@@ -30,6 +30,8 @@ public:
 	void StartSourcesNow();                               // fuel cells and APUs skip their start time
 	std::vector<std::string> ShedLoads() const;           // loads switched on but shed last step
 	void SetBatterySoc(const std::string& id, double soc);
+	double BatteryEnergy(const std::string& id) const;          // J (exact save state)
+	bool SetBatteryEnergy(const std::string& id, double joules);
 	void SetFuelCellState(const std::string& id, FcState s, double startElapsed);
 	const std::vector<std::string>& BatteryIds() const { return batteryIds; }
 	const std::vector<std::string>& GeneratorIds() const { return generatorIds; }

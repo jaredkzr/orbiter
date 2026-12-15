@@ -268,6 +268,20 @@ void Electrical::SetBatterySoc(const std::string& id, double soc)
 	if (s && s->d.type == SourceType::Battery) s->energyJ = std::clamp(soc, 0.0, 1.0) * s->d.capacity_Wh * 3600;
 }
 
+double Electrical::BatteryEnergy(const std::string& id) const
+{
+	const Source* s = FindSource(id);
+	return s && s->d.type == SourceType::Battery ? s->energyJ : 0;
+}
+
+bool Electrical::SetBatteryEnergy(const std::string& id, double j)
+{
+	Source* s = FindSource(id);
+	if (!s || s->d.type != SourceType::Battery || j < 0 || j > s->d.capacity_Wh * 3600) return false;
+	s->energyJ = j;
+	return true;
+}
+
 void Electrical::SetFuelCellState(const std::string& id, FcState st, double startElapsed)
 {
 	Source* s = FindSource(id);

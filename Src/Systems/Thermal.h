@@ -20,6 +20,8 @@ public:
 	double Temp(const std::string& node) const;
 	void SetTemp(const std::string& node, double K);
 	bool HeaterWants(const std::string& load) const;   // thermostat with hysteresis
+	bool SetHeaterWants(const std::string& load, bool on);
+	std::vector<std::string> HeaterLoads() const;
 	double AeroFlux(const Environment& env) const;    // stagnation heat flux [W/m²] (Sutton-Graves)
 	const std::vector<std::string>& NodeIds() const { return ids; }
 	double MaxTemp(const std::string& node) const;    // 0 = no limit
