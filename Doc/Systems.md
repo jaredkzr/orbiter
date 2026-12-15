@@ -1,0 +1,192 @@
+# Ship systems engine (format 1)
+
+A ship's electrical power, heat, cabin air, stores and warnings, simulated by
+`Src/Systems` (static library `OrbiterSystems`, namespace `osys`). The engine
+has no Orbiter dependency: it is stepped with a time step and an
+`Environment`, driven by named controls, and queried for state. A host (a
+vessel module; see "Using it from a vessel") feeds it from Orbiter.
+
+Design: `docs/superpowers/specs/2026-12-14-deltaglider-v-design.md`.
+Tests: `Tests/Systems.*.cpp`, fixtures in `Tests/Systems/` (run
+`ctest -R '^Systems\.'`).
+
+| file | what |
+|---|---|
+| `Description.{h,cpp}` | the JSON file → plain structs, with validation |
+| `Stores.{h,cpp}` | O₂, H₂, APU fuel... |
+| `Electrical.{h,cpp}` | buses, ties, sources, loads, shedding |
+| `Thermal.{h,cpp}` | heat node network |
+| `Cabin.{h,cpp}` | gas volumes, crew, regulator, scrubber, leaks, valves |
+| `Alerts.{h,cpp}` | cautions, warnings, crew status |
+| `ShipSystems.{h,cpp}` | the owner: controls, presets, events, save lines, step order |
+
+Units are SI throughout (W, J, K, Pa, kg, m², m³, s). Temperatures in kelvin.
+
+## The description file
+
+One JSON object. `format` (= 1) is required; everything else is optional.
+Ids are unique per kind; every reference must name an existing item, or
+loading fails with a message naming the item and key (for example
+`loads[0].bus: unknown bus 'nope'`). An empty or missing `control` means
+"always on".
+
+### controls
+
+| key | default | meaning |
+|---|---|---|
+| `id` | required | |
+| `positions` | 0 | N > 0: a switch with integer values 0..N−1; 0: a dial |
+| `min`, `max` | 0, 1 | a dial's range |
+| `initial` | min | value when the ship is made |
+
+Values are clamped to the range; switch values are rounded.
+
+### stores
+
+`id`, `kind` (`o2`, `h2`, or anything else = generic), `capacity` [kg]
+(required), `initial` fill fraction (1). Fuel cells use the first store of
+kind `o2` and of kind `h2`. Propellant is **not** a store: it stays in
+Orbiter's tanks (a host may mirror main propellant into an APU's store).
+
+### electrical
+
+- `buses`: `{id}`.
+- `ties`: `{a, b, control}` joins two buses while its control is on.
+- `sources`: `{id, type, bus, control, heatNode}` plus, by type:
+  - `battery`: `capacity_Wh`, `maxRate` [W] (required), `initial` charge (1).
+  - `fuelcell`: `maxPower` [W], `o2PerJ`, `h2PerJ` [kg/J] (required),
+    `startTime` [s] (0), `efficiency` (0.6; waste heat P·(1/eff − 1) on its `heatNode`).
+  - `apu`: `maxPower`, `store`, `fuelPerJ` (required), `startTime`, `efficiency` (0.3).
+  - `solar`: `area` [m²] (required), `efficiency` (0.28), `normal` [x,y,z] (ship frame).
+- `loads`: `{id, bus, control, heatNode, power [W] (required), priority (1)}`.
+
+Each step, buses joined by closed ties form networks. Per network: demand is
+the power of switched-on loads; supply is solar, then fuel cells/APUs that are
+running (limited by what their stores hold for the step); batteries cover a
+deficit up to their `maxRate` and stored energy, and are charged by a surplus.
+When supply cannot carry the loads, loads are **shed**: the highest
+`priority` number first, equal priorities the later-declared first. A shed
+load is unpowered for that step. If the batteries run dry inside a step, they
+give what they hold and their loads end the step shed.
+
+Fuel cells and APUs: switch on → `Starting` for `startTime` → `On`; switch
+off → `Off` at once; a store running dry → `Off`. They throttle to what is
+used. `StartSourcesNow` (used by quick start) puts them `On` at once.
+
+### thermal
+
+- `nodes`: `{id, capacity [J/K] (required), initial [K] (293), maxTemp [K] (0 = no limit), surfaces, convectionArea [m²], aeroShare}`;
+  `surfaces`: `{area, absorptivity (0.5), emissivity (0.8), normal}`.
+- `conductors`: `{a, b, G [W/K]}`.
+- `radiators`: `{id, node, area, emissivity (0.9), absorptivity (0.2), normal, control, stowedFactor (0.1)}` — radiates and absorbs at full area while its control is on, at `stowedFactor` while off.
+- `loops`: `{id, nodes [...], G, pumpLoad}` — a pumped coolant loop: conductance `G` between each consecutive pair while `pumpLoad` is powered.
+- `heaters`: `{node, load, setControl, band (1)}` — a thermostat: on below set − band, off above set + band. The heater's load draws power only while its switch is on and the thermostat wants heat.
+- `noseRadius` [m] (1) for aerodynamic heating.
+
+Heat into a node: sunlight and planet albedo on each surface (absorptivity ×
+flux × cos), planet infrared (emissivity × flux × cos), convection
+`h·A·(T_air − T)` with `h = 2 + 10·√(ρ·max(v,1)/1.225)` W/m²K (only above
+1 Pa), aerodynamic heating `aeroShare × 1.7415e-4·√(ρ/r_n)·v³` (Sutton–Graves,
+W/m² on 1 m²), the heat of powered loads and sources on it, the crew's
+metabolic heat on the crew volume's node, and `Environment::extraHeat`. Out:
+εσA·T⁴ from surfaces and radiators. The network is solved by backward Euler
+with radiation re-linearised four times per sub-step (sub-steps ≤ 600 s):
+stable at any step; a 3600 s step stays within ~2 K of 10 s steps.
+
+### cabin
+
+- `volumes`: `{id, node, volume [m³] (required), pO2 (21000), pCO2 (40), pInert (80000)}` [Pa]. The id `outside` is reserved.
+- `crew`: `{volume, count}`. Per person: O₂ 0.84 kg/day, CO₂ 1.0 kg/day, 100 W (NASA BVAD).
+- `regulators`: `{volume, store, load, setpoint (21000 Pa), maxFlow (1e-4 kg/s)}` — adds O₂ from its store toward the set pO₂ while its load is powered.
+- `scrubbers`: `{volume, load, rate [kg/s] (required)}` — removes CO₂ while powered.
+- `leaks`: `{volume, area [m²]}` — always open to outside (4e-9 m² ≈ 0.1 kg/day, a real cabin).
+- `links`: `{a, b, area, control}` — a valve or hatch between two volumes or a volume and `outside`, open while its control is on.
+
+Each volume holds moles of O₂, CO₂ and an inert fill; its temperature is its
+thermal node's. Flow through an opening is an orifice
+(`ṁ = 0.6·A·√(2ρΔp)`) integrated as a first-order approach to equal
+pressure, so a long step equalises without overshoot. Outside is the
+environment's air (21 % O₂, 0.04 % CO₂) or vacuum.
+
+### presets
+
+`{"<name>": {"<control>": value, ...}}`. `running` is the quick start, `cold`
+the cold-and-dark state.
+
+### alerts
+
+Overrides of the default thresholds below, by code and level:
+`{"CO2_HIGH": {"caution": 500}}` (levels `caution`, `warning`, `impair`, `incapacitate`).
+
+## Alerts and crew status
+
+| code | caution | warning | impair | incapacitate | text |
+|---|---|---|---|---|---|
+| O2_LOW (pO₂, Pa, below) | 19000 | 16000 | 14000 | 10000 | CABIN O2 LOW |
+| CO2_HIGH (pCO₂, Pa, above) | 700 | 1000 | 2000 | 4000 | CABIN CO2 HIGH |
+| PRESS_LOW (total, Pa, below) | 70000 | 55000 | 40000 | 25000 | CABIN PRESS LOW |
+| CABIN_HOT (K, above) | 303 | 308 | 313 | 320 | CABIN TEMP HIGH |
+| CABIN_COLD (K, below) | 287 | 283 | 278 | 270 | CABIN TEMP LOW |
+| BUS_DEAD:<bus> | — | a switched-on load, no power | — | — | BUS <ID> DEAD |
+| BAT_LOW:<battery> (charge) | 0.25 | 0.10 | — | — | BATTERY <ID> LOW |
+| O2_STORE_LOW / H2_STORE_LOW (fill) | 0.20 | 0.05 | — | — | O2 / H2 SUPPLY LOW |
+| NODE_HOT:<node> (node with `maxTemp`) | maxTemp − 10 | maxTemp | — | — | <NODE> HOT |
+
+Cabin alerts use the crew volume; a ship without crew has none.
+
+**The failures gate.** Crew status escalates only when failures are enabled
+(`SetFailuresEnabled`; the game's "Systems failures" option). Off: alerts
+still raise and dead buses still kill their loads, but the crew is never
+harmed. On: any impair-level condition held 60 s → `Impaired`; any
+incapacitate-level condition held 120 s → `Incapacitated`, which is final for
+the flight (controls are refused; `CrewReason()` says why, e.g. "Cabin CO2
+reached 4.1 kPa"); `Impaired` → `Nominal` after 30 s with no impair-level
+condition. Timers accumulate across long steps.
+
+## Controls, presets and replay
+
+- `SetControl(id, value, simt)` clamps, and logs a `ControlEvent` when the
+  value changes; refused for an unknown id or while the crew is incapacitated.
+- `ApplyPreset(name, simt)` sets the preset's controls; `running` also starts
+  fuel cells and APUs at once. It never changes stores, temperatures, gas or
+  crew, and is refused while the crew is incapacitated. It is logged as ONE
+  event, id `@preset:<name>`.
+- `TakeEvents()` drains the log. A host records the events for playback and
+  replays each with `ApplyEvent` at its time; the engine then reproduces the
+  run exactly (same start state, same steps).
+
+## Save lines
+
+`SaveLines()` / `ParseLine(line)` carry the exact state (bit-for-bit round trip):
+
+```
+SYS CTRL <id> <value>
+SYS STORE <id> <kg>
+SYS BAT <id> <J>
+SYS FC <id> <0 off|1 starting|2 on> <elapsed s>
+SYS NODE <id> <K>
+SYS HEATER <load> <0|1>
+SYS GAS <volume> <mol O2> <mol CO2> <mol inert> <K>
+SYS CREW <count> <0 nominal|1 impaired|2 incapacitated> <impair s> <incapacitate s> <clear s>
+```
+
+`ParseLine` returns false and changes nothing for a line it does not
+recognise (another kind, an unknown id, a bad or non-finite number); a
+missing line keeps the description's initial value.
+
+## Using it from a vessel (for hosts)
+
+1. `LoadDescriptionFile` the ship's file, `ShipSystems::Load`, and set the
+   failures option.
+2. Each step: fill an `Environment` (sun and planet directions in the ship
+   frame, fluxes, air pressure/temperature/density, airspeed). **At time
+   warp, pass values averaged over the step** (for example the fraction of
+   the step in sunlight × flux), not a sample: a sample aliases against the
+   orbit's day/night cycle.
+3. `Step(simt, dt, env)`; then read state (`Elec().LoadPowered`, alerts...) to
+   gate thrusters, MFDs, animations; add `TotalStoreMass()` to the vessel's
+   mass.
+4. Route every switch and dial through `SetControl`/`ApplyPreset`; record
+   `TakeEvents()` for playback.
+5. Write `SaveLines()` in the vessel's scenario block and feed its lines to
+   `ParseLine`.
