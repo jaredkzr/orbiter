@@ -1,0 +1,72 @@
+// Ship systems engine: a ship's systems as described by its JSON file
+// (format in Doc/Systems.md). Plain data; the subsystems read it at Init.
+#pragma once
+#include "Types.h"
+#include <map>
+#include <string>
+#include <vector>
+
+namespace osys {
+
+struct ControlDesc { std::string id; int positions = 0; double min = 0, max = 1, initial = 0; }; // positions 0 = a dial
+struct StoreDesc { std::string id, kind; double capacity = 0, initial = 1; };
+struct BusDesc { std::string id; };
+struct TieDesc { std::string a, b, control; };
+
+enum class SourceType { Battery, FuelCell, Solar, Apu };
+struct SourceDesc {
+	std::string id; SourceType type = SourceType::Battery;
+	std::string bus, control, heatNode, store;
+	double capacity_Wh = 0, maxRate = 0, initial = 1;           // battery
+	double maxPower = 0, o2PerJ = 0, h2PerJ = 0, fuelPerJ = 0;   // fuel cell / APU
+	double startTime = 0, efficiency = 0.6;
+	double area = 0; Vec3 normal;                                // solar (efficiency shared)
+};
+struct LoadDesc { std::string id, bus, control, heatNode; double power = 0; int priority = 1; };
+
+struct SurfaceDesc { double area = 0, absorptivity = 0, emissivity = 0; Vec3 normal; };
+struct NodeDesc {
+	std::string id; double capacity = 0, initial = 293, maxTemp = 0; // maxTemp 0 = no limit
+	std::vector<SurfaceDesc> surfaces; double convectionArea = 0, aeroShare = 0;
+};
+struct ConductorDesc { std::string a, b; double G = 0; };
+struct RadiatorDesc { std::string id, node, control; double area = 0, emissivity = 0.9, stowedFactor = 0.1; Vec3 normal; };
+struct LoopDesc { std::string id; std::vector<std::string> nodes; double G = 0; std::string pumpLoad; };
+struct HeaterDesc { std::string node, load, setControl; double band = 1; };
+
+struct VolumeDesc { std::string id, node; double volume = 0, pO2 = 21000, pCO2 = 40, pInert = 80000; };
+struct CrewDesc { std::string volume; int count = 0; };
+struct RegulatorDesc { std::string volume, store, load; double setpoint = 21000, maxFlow = 1e-4; };
+struct ScrubberDesc { std::string volume, load; double rate = 0; };
+struct LeakDesc { std::string volume; double area = 0; };
+struct LinkDesc { std::string a, b, control; double area = 0; }; // b (or a) may be "outside"
+
+struct Description {
+	std::vector<ControlDesc> controls;
+	std::vector<StoreDesc> stores;
+	std::vector<BusDesc> buses;
+	std::vector<TieDesc> ties;
+	std::vector<SourceDesc> sources;
+	std::vector<LoadDesc> loads;
+	std::vector<NodeDesc> nodes;
+	std::vector<ConductorDesc> conductors;
+	std::vector<RadiatorDesc> radiators;
+	std::vector<LoopDesc> loops;
+	std::vector<HeaterDesc> heaters;
+	double noseRadius = 1;
+	std::vector<VolumeDesc> volumes;
+	CrewDesc crew;
+	std::vector<RegulatorDesc> regulators;
+	std::vector<ScrubberDesc> scrubbers;
+	std::vector<LeakDesc> leaks;
+	std::vector<LinkDesc> links;
+	std::map<std::string, std::map<std::string, double>> presets;           // name -> control -> value
+	std::map<std::string, std::map<std::string, double>> alertOverrides;    // code -> level -> threshold
+};
+
+// Parse and validate. On failure returns false and sets error to a message
+// naming the item and key (e.g. "loads[0].bus: unknown bus 'nope'"). Never throws.
+bool LoadDescription(const std::string& jsonText, Description& out, std::string& error);
+bool LoadDescriptionFile(const std::string& path, Description& out, std::string& error);
+
+} // namespace osys

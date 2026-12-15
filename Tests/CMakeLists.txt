@@ -65,6 +65,18 @@ add_test(NAME Collision.Geometry COMMAND $<TARGET_FILE:Collision.Geometry>)
 set_tests_properties(Collision.Geometry PROPERTIES TIMEOUT 60)
 
 # [basebuilder] A scenario's BEGIN_BASES section (Src/Orbiter/BaseDoc.h)
+# Ship systems engine (Src/Systems): pure library tests, fixtures in Tests/Systems
+function(add_systems_test name)
+	add_executable(${name} ${name}.cpp)
+	target_include_directories(${name} PRIVATE ${CMAKE_SOURCE_DIR}/Src/Systems)
+	target_compile_definitions(${name} PRIVATE SYSTEMS_FIXTURES="${CMAKE_SOURCE_DIR}/Tests/Systems")
+	target_link_libraries(${name} OrbiterSystems Catch2::Catch2WithMain)
+	set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+	add_test(NAME ${name} COMMAND $<TARGET_FILE:${name}>)
+	set_tests_properties(${name} PROPERTIES TIMEOUT 30)
+endfunction()
+add_systems_test(Systems.Description)
+
 add_executable(Bases.Doc Bases.Doc.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseDoc.cpp)
 target_include_directories(Bases.Doc PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
 target_link_libraries(Bases.Doc Catch2::Catch2WithMain)

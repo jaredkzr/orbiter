@@ -1,0 +1,56 @@
+{ "format": 1,
+  "controls": [
+    {"id":"bat_a","positions":2,"initial":0}, {"id":"fc1","positions":2,"initial":0},
+    {"id":"sa","positions":2,"initial":0}, {"id":"apu","positions":2,"initial":0},
+    {"id":"tie_a","positions":2,"initial":0}, {"id":"avionics","positions":2,"initial":0},
+    {"id":"rad_deploy","positions":2,"initial":0}, {"id":"coolant_pump","positions":2,"initial":0},
+    {"id":"cabin_heater","positions":2,"initial":0}, {"id":"o2_reg","positions":2,"initial":0},
+    {"id":"scrubber","positions":2,"initial":0}, {"id":"inner_valve","positions":2,"initial":0},
+    {"id":"outer_valve","positions":2,"initial":0},
+    {"id":"cabin_temp_set","min":285,"max":300,"initial":294} ],
+  "stores": [
+    {"id":"o2","kind":"o2","capacity":120,"initial":1.0},
+    {"id":"h2","kind":"h2","capacity":15,"initial":1.0},
+    {"id":"apu_fuel","kind":"generic","capacity":50,"initial":1.0} ],
+  "electrical": {
+    "buses": [ {"id":"main_a"}, {"id":"ess"} ],
+    "ties":  [ {"a":"main_a","b":"ess","control":"tie_a"} ],
+    "sources": [
+      {"id":"bat_a","type":"battery","bus":"main_a","control":"bat_a","capacity_Wh":4000,"maxRate":3000,"initial":1.0},
+      {"id":"fc1","type":"fuelcell","bus":"main_a","control":"fc1","maxPower":3000,"o2PerJ":7.9e-8,"h2PerJ":1.0e-8,"startTime":60,"efficiency":0.6,"heatNode":"avionics"},
+      {"id":"sa","type":"solar","bus":"main_a","control":"sa","area":4,"efficiency":0.28,"normal":[0,1,0]},
+      {"id":"apu","type":"apu","bus":"main_a","control":"apu","maxPower":5000,"store":"apu_fuel","fuelPerJ":2.5e-7,"startTime":20,"heatNode":"engine_bay"} ],
+    "loads": [
+      {"id":"avionics","bus":"ess","control":"avionics","power":600,"heatNode":"avionics","priority":1},
+      {"id":"coolant_pump","bus":"main_a","control":"coolant_pump","power":150,"heatNode":"avionics","priority":1},
+      {"id":"cabin_heater","bus":"main_a","control":"cabin_heater","power":800,"heatNode":"cabin","priority":3},
+      {"id":"o2_reg","bus":"ess","control":"o2_reg","power":20,"heatNode":"cabin","priority":1},
+      {"id":"scrubber","bus":"ess","control":"scrubber","power":120,"heatNode":"cabin","priority":2} ] },
+  "thermal": {
+    "nodes": [
+      {"id":"cabin","capacity":2.0e5,"initial":294},
+      {"id":"avionics","capacity":5e4,"initial":295,"maxTemp":330},
+      {"id":"engine_bay","capacity":3e5,"initial":280},
+      {"id":"radiator","capacity":4e4,"initial":280},
+      {"id":"hull_up","capacity":8e5,"initial":280,"surfaces":[{"area":40,"absorptivity":0.3,"emissivity":0.8,"normal":[0,1,0]}],"convectionArea":40,"aeroShare":0.2},
+      {"id":"hull_low","capacity":8e5,"initial":280,"surfaces":[{"area":40,"absorptivity":0.6,"emissivity":0.85,"normal":[0,-1,0]}],"convectionArea":40,"aeroShare":0.8} ],
+    "conductors": [ {"a":"cabin","b":"hull_up","G":15}, {"a":"cabin","b":"hull_low","G":15},
+                    {"a":"engine_bay","b":"hull_low","G":30}, {"a":"hull_up","b":"hull_low","G":50} ],
+    "radiators": [ {"id":"rad","node":"radiator","area":12,"emissivity":0.9,"normal":[0,1,0],"control":"rad_deploy","stowedFactor":0.1} ],
+    "loops": [ {"id":"coolant","nodes":["cabin","avionics","radiator"],"G":400,"pumpLoad":"coolant_pump"} ],
+    "heaters": [ {"node":"cabin","load":"cabin_heater","setControl":"cabin_temp_set","band":1.0} ],
+    "noseRadius": 1.0 },
+  "cabin": {
+    "volumes": [
+      {"id":"cabin","volume":24,"node":"cabin","pO2":21000,"pCO2":40,"pInert":80000},
+      {"id":"airlock","volume":3,"node":"cabin","pO2":21000,"pCO2":40,"pInert":80000} ],
+    "crew": {"volume":"cabin","count":2},
+    "regulators": [ {"volume":"cabin","store":"o2","setpoint":21000,"maxFlow":1e-4,"load":"o2_reg"} ],
+    "scrubbers": [ {"volume":"cabin","rate":3e-5,"load":"scrubber"} ],
+    "leaks": [ {"volume":"cabin","area":4e-9} ],
+    "links": [ {"a":"cabin","b":"airlock","area":5e-3,"control":"inner_valve"},
+               {"a":"airlock","b":"outside","area":5e-3,"control":"outer_valve"} ] },
+  "presets": {
+    "running": {"bat_a":1,"fc1":1,"sa":1,"tie_a":1,"avionics":1,"coolant_pump":1,"cabin_heater":1,"o2_reg":1,"scrubber":1},
+    "cold": {"bat_a":0,"fc1":0,"sa":0,"apu":0,"tie_a":0,"avionics":0,"coolant_pump":0,"cabin_heater":0,"o2_reg":0,"scrubber":0} },
+  "alerts": {} }

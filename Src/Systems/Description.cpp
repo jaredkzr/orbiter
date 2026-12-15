@@ -1,0 +1,303 @@
+// Ship systems engine: JSON description loader and validation.
+#include "Description.h"
+#include <nlohmann/json.hpp>
+#include <fstream>
+#include <set>
+#include <sstream>
+
+using json = nlohmann::json;
+
+namespace osys {
+namespace {
+
+struct DescError { std::string msg; };
+
+[[noreturn]] void Fail(const std::string& where, const std::string& what) { throw DescError{where + ": " + what}; }
+
+const json* Find(const json& o, const char* key) { auto it = o.find(key); return it == o.end() ? nullptr : &*it; }
+
+double Num(const json& o, const std::string& where, const char* key, double def, bool required = false)
+{
+	const json* v = Find(o, key);
+	if (!v) { if (required) Fail(where + "." + key, "missing"); return def; }
+	if (!v->is_number()) Fail(where + "." + key, "must be a number");
+	return v->get<double>();
+}
+
+std::string Str(const json& o, const std::string& where, const char* key, bool required = false)
+{
+	const json* v = Find(o, key);
+	if (!v) { if (required) Fail(where + "." + key, "missing"); return {}; }
+	if (!v->is_string()) Fail(where + "." + key, "must be a string");
+	return v->get<std::string>();
+}
+
+Vec3 Vec(const json& o, const std::string& where, const char* key)
+{
+	const json* v = Find(o, key);
+	if (!v) return {};
+	if (!v->is_array() || v->size() != 3 || !(*v)[0].is_number() || !(*v)[1].is_number() || !(*v)[2].is_number())
+		Fail(where + "." + key, "must be [x,y,z]");
+	return Vec3{(*v)[0].get<double>(), (*v)[1].get<double>(), (*v)[2].get<double>()}.normalized();
+}
+
+const json& Arr(const json& o, const char* key, const std::string& where)
+{
+	static const json empty = json::array();
+	const json* v = Find(o, key);
+	if (!v) return empty;
+	if (!v->is_array()) Fail(where.empty() ? key : where + "." + key, "must be an array");
+	return *v;
+}
+
+std::string At(const char* list, size_t i) { std::ostringstream s; s << list << "[" << i << "]"; return s.str(); }
+
+// a set of ids of one kind, rejecting duplicates
+struct Ids {
+	const char* kind; std::set<std::string> ids;
+	void Add(const std::string& where, const std::string& id) {
+		if (id.empty()) Fail(where + ".id", "missing");
+		if (!ids.insert(id).second) Fail(where + ".id", std::string("duplicate ") + kind + " '" + id + "'");
+	}
+	void Need(const std::string& where, const char* key, const std::string& id, bool optional = false) const {
+		if (id.empty()) { if (optional) return; Fail(where + "." + key, "missing"); }
+		if (!ids.count(id)) Fail(where + "." + key, std::string("unknown ") + kind + " '" + id + "'");
+	}
+};
+
+void Parse(const json& j, Description& d)
+{
+	if (!j.is_object()) Fail("description", "must be a JSON object");
+	if (Num(j, "description", "format", 0, true) != 1) Fail("description.format", "only format 1 is known");
+
+	Ids controls{"control"}, stores{"store"}, buses{"bus"}, sources{"source"}, loads{"load"},
+		nodes{"node"}, radiators{"radiator"}, loops{"loop"}, volumes{"volume"};
+
+	for (size_t i = 0; i < Arr(j, "controls", "").size(); i++) {
+		const json& o = j["controls"][i]; std::string w = At("controls", i);
+		ControlDesc c; c.id = Str(o, w, "id", true); controls.Add(w, c.id);
+		c.positions = (int)Num(o, w, "positions", 0);
+		if (c.positions > 0) { c.min = 0; c.max = c.positions - 1; }
+		else { c.min = Num(o, w, "min", 0); c.max = Num(o, w, "max", 1); }
+		c.initial = Num(o, w, "initial", c.min);
+		d.controls.push_back(c);
+	}
+	for (size_t i = 0; i < Arr(j, "stores", "").size(); i++) {
+		const json& o = j["stores"][i]; std::string w = At("stores", i);
+		StoreDesc s; s.id = Str(o, w, "id", true); stores.Add(w, s.id);
+		s.kind = Str(o, w, "kind"); if (s.kind.empty()) s.kind = "generic";
+		s.capacity = Num(o, w, "capacity", 0, true); s.initial = Num(o, w, "initial", 1);
+		d.stores.push_back(s);
+	}
+
+	// thermal nodes first: other sections refer to them
+	static const json emptyObj = json::object();
+	const json& th = Find(j, "thermal") ? j["thermal"] : emptyObj;
+	for (size_t i = 0; i < Arr(th, "nodes", "thermal").size(); i++) {
+		const json& o = th["nodes"][i]; std::string w = "thermal." + At("nodes", i);
+		NodeDesc n; n.id = Str(o, w, "id", true); nodes.Add(w, n.id);
+		n.capacity = Num(o, w, "capacity", 0, true); n.initial = Num(o, w, "initial", 293);
+		n.maxTemp = Num(o, w, "maxTemp", 0);
+		n.convectionArea = Num(o, w, "convectionArea", 0); n.aeroShare = Num(o, w, "aeroShare", 0);
+		for (size_t k = 0; k < Arr(o, "surfaces", w).size(); k++) {
+			const json& so = o["surfaces"][k]; std::string sw = w + "." + At("surfaces", k);
+			SurfaceDesc s; s.area = Num(so, sw, "area", 0, true);
+			s.absorptivity = Num(so, sw, "absorptivity", 0.5); s.emissivity = Num(so, sw, "emissivity", 0.8);
+			s.normal = Vec(so, sw, "normal");
+			n.surfaces.push_back(s);
+		}
+		d.nodes.push_back(n);
+	}
+
+	const json& el = Find(j, "electrical") ? j["electrical"] : emptyObj;
+	for (size_t i = 0; i < Arr(el, "buses", "electrical").size(); i++) {
+		const json& o = el["buses"][i]; std::string w = At("buses", i);
+		BusDesc b; b.id = Str(o, w, "id", true); buses.Add(w, b.id); d.buses.push_back(b);
+	}
+	for (size_t i = 0; i < Arr(el, "ties", "electrical").size(); i++) {
+		const json& o = el["ties"][i]; std::string w = At("ties", i);
+		TieDesc t; t.a = Str(o, w, "a"); t.b = Str(o, w, "b"); t.control = Str(o, w, "control");
+		buses.Need(w, "a", t.a); buses.Need(w, "b", t.b); controls.Need(w, "control", t.control, true);
+		d.ties.push_back(t);
+	}
+	for (size_t i = 0; i < Arr(el, "sources", "electrical").size(); i++) {
+		const json& o = el["sources"][i]; std::string w = At("sources", i);
+		SourceDesc s; s.id = Str(o, w, "id", true); sources.Add(w, s.id);
+		std::string type = Str(o, w, "type", true);
+		if (type == "battery") s.type = SourceType::Battery;
+		else if (type == "fuelcell") s.type = SourceType::FuelCell;
+		else if (type == "solar") s.type = SourceType::Solar;
+		else if (type == "apu") s.type = SourceType::Apu;
+		else Fail(w + ".type", "unknown source type '" + type + "'");
+		s.bus = Str(o, w, "bus"); buses.Need(w, "bus", s.bus);
+		s.control = Str(o, w, "control"); controls.Need(w, "control", s.control, true);
+		s.heatNode = Str(o, w, "heatNode"); nodes.Need(w, "heatNode", s.heatNode, true);
+		switch (s.type) {
+		case SourceType::Battery:
+			s.capacity_Wh = Num(o, w, "capacity_Wh", 0, true); s.maxRate = Num(o, w, "maxRate", 0, true);
+			s.initial = Num(o, w, "initial", 1); break;
+		case SourceType::FuelCell:
+			s.maxPower = Num(o, w, "maxPower", 0, true); s.o2PerJ = Num(o, w, "o2PerJ", 0, true);
+			s.h2PerJ = Num(o, w, "h2PerJ", 0, true); s.startTime = Num(o, w, "startTime", 0);
+			s.efficiency = Num(o, w, "efficiency", 0.6); break;
+		case SourceType::Solar:
+			s.area = Num(o, w, "area", 0, true); s.efficiency = Num(o, w, "efficiency", 0.28);
+			s.normal = Vec(o, w, "normal"); break;
+		case SourceType::Apu:
+			s.maxPower = Num(o, w, "maxPower", 0, true); s.fuelPerJ = Num(o, w, "fuelPerJ", 0, true);
+			s.store = Str(o, w, "store"); stores.Need(w, "store", s.store);
+			s.startTime = Num(o, w, "startTime", 0); s.efficiency = Num(o, w, "efficiency", 0.3); break;
+		}
+		d.sources.push_back(s);
+	}
+	for (size_t i = 0; i < Arr(el, "loads", "electrical").size(); i++) {
+		const json& o = el["loads"][i]; std::string w = At("loads", i);
+		LoadDesc l; l.id = Str(o, w, "id", true); loads.Add(w, l.id);
+		l.bus = Str(o, w, "bus"); buses.Need(w, "bus", l.bus);
+		l.control = Str(o, w, "control"); controls.Need(w, "control", l.control, true);
+		l.heatNode = Str(o, w, "heatNode"); nodes.Need(w, "heatNode", l.heatNode, true);
+		l.power = Num(o, w, "power", 0, true); l.priority = (int)Num(o, w, "priority", 1);
+		d.loads.push_back(l);
+	}
+
+	for (size_t i = 0; i < Arr(th, "conductors", "thermal").size(); i++) {
+		const json& o = th["conductors"][i]; std::string w = "thermal." + At("conductors", i);
+		ConductorDesc c; c.a = Str(o, w, "a"); c.b = Str(o, w, "b"); c.G = Num(o, w, "G", 0, true);
+		nodes.Need(w, "a", c.a); nodes.Need(w, "b", c.b); d.conductors.push_back(c);
+	}
+	for (size_t i = 0; i < Arr(th, "radiators", "thermal").size(); i++) {
+		const json& o = th["radiators"][i]; std::string w = "thermal." + At("radiators", i);
+		RadiatorDesc r; r.id = Str(o, w, "id", true); radiators.Add(w, r.id);
+		r.node = Str(o, w, "node"); nodes.Need(w, "node", r.node);
+		r.control = Str(o, w, "control"); controls.Need(w, "control", r.control, true);
+		r.area = Num(o, w, "area", 0, true); r.emissivity = Num(o, w, "emissivity", 0.9);
+		r.stowedFactor = Num(o, w, "stowedFactor", 0.1); r.normal = Vec(o, w, "normal");
+		d.radiators.push_back(r);
+	}
+	for (size_t i = 0; i < Arr(th, "loops", "thermal").size(); i++) {
+		const json& o = th["loops"][i]; std::string w = "thermal." + At("loops", i);
+		LoopDesc l; l.id = Str(o, w, "id", true); loops.Add(w, l.id);
+		const json& ns = Arr(o, "nodes", w);
+		for (size_t k = 0; k < ns.size(); k++) {
+			if (!ns[k].is_string()) Fail(w + ".nodes", "must be node ids");
+			l.nodes.push_back(ns[k].get<std::string>()); nodes.Need(w, "nodes", l.nodes.back());
+		}
+		l.G = Num(o, w, "G", 0, true);
+		l.pumpLoad = Str(o, w, "pumpLoad"); loads.Need(w, "pumpLoad", l.pumpLoad, true);
+		d.loops.push_back(l);
+	}
+	for (size_t i = 0; i < Arr(th, "heaters", "thermal").size(); i++) {
+		const json& o = th["heaters"][i]; std::string w = "thermal." + At("heaters", i);
+		HeaterDesc h; h.node = Str(o, w, "node"); nodes.Need(w, "node", h.node);
+		h.load = Str(o, w, "load"); loads.Need(w, "load", h.load);
+		h.setControl = Str(o, w, "setControl"); controls.Need(w, "setControl", h.setControl);
+		h.band = Num(o, w, "band", 1);
+		d.heaters.push_back(h);
+	}
+	d.noseRadius = Num(th, "thermal", "noseRadius", 1);
+
+	const json& cb = Find(j, "cabin") ? j["cabin"] : emptyObj;
+	for (size_t i = 0; i < Arr(cb, "volumes", "cabin").size(); i++) {
+		const json& o = cb["volumes"][i]; std::string w = "cabin." + At("volumes", i);
+		VolumeDesc v; v.id = Str(o, w, "id", true);
+		if (v.id == "outside") Fail(w + ".id", "'outside' is reserved");
+		volumes.Add(w, v.id);
+		v.node = Str(o, w, "node"); nodes.Need(w, "node", v.node);
+		v.volume = Num(o, w, "volume", 0, true);
+		v.pO2 = Num(o, w, "pO2", 21000); v.pCO2 = Num(o, w, "pCO2", 40); v.pInert = Num(o, w, "pInert", 80000);
+		d.volumes.push_back(v);
+	}
+	if (const json* c = Find(cb, "crew")) {
+		std::string w = "cabin.crew";
+		d.crew.volume = Str(*c, w, "volume"); volumes.Need(w, "volume", d.crew.volume);
+		d.crew.count = (int)Num(*c, w, "count", 0);
+	}
+	for (size_t i = 0; i < Arr(cb, "regulators", "cabin").size(); i++) {
+		const json& o = cb["regulators"][i]; std::string w = "cabin." + At("regulators", i);
+		RegulatorDesc r; r.volume = Str(o, w, "volume"); volumes.Need(w, "volume", r.volume);
+		r.store = Str(o, w, "store"); stores.Need(w, "store", r.store);
+		r.load = Str(o, w, "load"); loads.Need(w, "load", r.load, true);
+		r.setpoint = Num(o, w, "setpoint", 21000); r.maxFlow = Num(o, w, "maxFlow", 1e-4);
+		d.regulators.push_back(r);
+	}
+	for (size_t i = 0; i < Arr(cb, "scrubbers", "cabin").size(); i++) {
+		const json& o = cb["scrubbers"][i]; std::string w = "cabin." + At("scrubbers", i);
+		ScrubberDesc s; s.volume = Str(o, w, "volume"); volumes.Need(w, "volume", s.volume);
+		s.load = Str(o, w, "load"); loads.Need(w, "load", s.load, true);
+		s.rate = Num(o, w, "rate", 0, true);
+		d.scrubbers.push_back(s);
+	}
+	for (size_t i = 0; i < Arr(cb, "leaks", "cabin").size(); i++) {
+		const json& o = cb["leaks"][i]; std::string w = "cabin." + At("leaks", i);
+		LeakDesc l; l.volume = Str(o, w, "volume"); volumes.Need(w, "volume", l.volume);
+		l.area = Num(o, w, "area", 0, true);
+		d.leaks.push_back(l);
+	}
+	for (size_t i = 0; i < Arr(cb, "links", "cabin").size(); i++) {
+		const json& o = cb["links"][i]; std::string w = "cabin." + At("links", i);
+		LinkDesc l; l.a = Str(o, w, "a"); l.b = Str(o, w, "b");
+		if (l.a != "outside") volumes.Need(w, "a", l.a);
+		if (l.b != "outside") volumes.Need(w, "b", l.b);
+		if (l.a == l.b) Fail(w, "a link needs two different ends");
+		l.control = Str(o, w, "control"); controls.Need(w, "control", l.control, true);
+		l.area = Num(o, w, "area", 0, true);
+		d.links.push_back(l);
+	}
+
+	if (const json* p = Find(j, "presets")) {
+		if (!p->is_object()) Fail("presets", "must be an object");
+		for (auto it = p->begin(); it != p->end(); ++it) {
+			std::string w = "presets." + it.key();
+			if (!it->is_object()) Fail(w, "must be an object of control values");
+			auto& m = d.presets[it.key()];
+			for (auto c = it->begin(); c != it->end(); ++c) {
+				controls.Need(w, "control", c.key());
+				if (!c->is_number()) Fail(w + "." + c.key(), "must be a number");
+				m[c.key()] = c->get<double>();
+			}
+		}
+	}
+	if (const json* a = Find(j, "alerts")) {
+		if (!a->is_object()) Fail("alerts", "must be an object");
+		for (auto it = a->begin(); it != a->end(); ++it) {
+			std::string w = "alerts." + it.key();
+			if (!it->is_object()) Fail(w, "must be an object of thresholds");
+			for (auto c = it->begin(); c != it->end(); ++c) {
+				if (!c->is_number()) Fail(w + "." + c.key(), "must be a number");
+				d.alertOverrides[it.key()][c.key()] = c->get<double>();
+			}
+		}
+	}
+}
+
+} // namespace
+
+bool LoadDescription(const std::string& jsonText, Description& out, std::string& error)
+{
+	try {
+		json j = json::parse(jsonText);
+		Description d;
+		Parse(j, d);
+		out = std::move(d);
+		error.clear();
+		return true;
+	} catch (const DescError& e) {
+		error = e.msg;
+	} catch (const json::exception& e) {
+		error = std::string("JSON: ") + e.what();
+	} catch (const std::exception& e) {
+		error = e.what();
+	}
+	return false;
+}
+
+bool LoadDescriptionFile(const std::string& path, Description& out, std::string& error)
+{
+	std::ifstream f(path);
+	if (!f) { error = "cannot open " + path; return false; }
+	std::stringstream ss; ss << f.rdbuf();
+	if (!LoadDescription(ss.str(), out, error)) { error = path + ": " + error; return false; }
+	return true;
+}
+
+} // namespace osys
