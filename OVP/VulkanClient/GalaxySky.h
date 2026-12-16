@@ -27,6 +27,9 @@
 
 class GalaxySky {
 public:
+	/// S10 per stored unit of the baked sky cubes (sky_bake.comp BAKE_STORE;
+	/// read back by milkyway.frag, lenssky.frag, Probe)
+	static constexpr float BAKE_SCALE = 4096.0f;
 	static constexpr uint32_t SIZE = 1024; // of a cube face
 	static constexpr int NBAND = 4;
 

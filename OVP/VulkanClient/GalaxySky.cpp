@@ -1072,7 +1072,7 @@ bool GalaxySky::Probe (const std::vector<std::array<double, 2>> &lb, std::vector
 		int x = std::clamp ((int)((u * 0.5 + 0.5) * SIZE), 0, (int)SIZE - 1);
 		int y = std::clamp ((int)((w * 0.5 + 0.5) * SIZE), 0, (int)SIZE - 1);
 		const uint16_t *t = px + ((size_t)f * SIZE * SIZE + (size_t)y * SIZE + x) * 4;
-		for (int b = 0; b < NBAND; b++) v[b] = HalfToFloat (t[b]);
+		for (int b = 0; b < NBAND; b++) v[b] = HalfToFloat (t[b]) * BAKE_SCALE;
 	};
 	out.clear ();
 	for (auto &q : lb) {

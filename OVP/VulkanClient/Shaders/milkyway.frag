@@ -42,6 +42,7 @@ void main ()
 	vec3 d = vec3 (dot (pc.galFromView[0].xyz, v), dot (pc.galFromView[1].xyz, v), dot (pc.galFromView[2].xyz, v));
 	vec4 b = texture (skyA, d);
 	if (pc.proj.z > 0.0) b = mix (b, texture (skyB, d), pc.proj.z);
+	b *= 4096.0; // (the bake's S10 per stored unit: GalaxySky::BAKE_SCALE)
 	b += pc.proj.w * texture (zodiacal, d);
 	b = RelShiftBands (b, D);
 	vec3 c = max (vec3 (dot (pc.colour[0], b), dot (pc.colour[1], b), dot (pc.colour[2], b)), vec3 (0.0));

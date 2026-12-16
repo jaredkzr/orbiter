@@ -59,6 +59,7 @@ vec3 Shade (vec3 d, float g)
 {
 	vec4 b = texture (skyA, d);
 	if (pc.grid.y > 0.0) b = mix (b, texture (skyB, d), pc.grid.y);
+	b *= 4096.0; // (the bake's S10 per stored unit: GalaxySky::BAKE_SCALE)
 	b = RelShiftBands (b, g);
 	// (the background where it is shifted to be seen, as cosmicbg.frag's)
 	float Dbg = g * RelDopplerSeen (d, pc.bg.xyz);
