@@ -7,13 +7,16 @@ The spec covers several subsystems. Each milestone gets its own detailed plan
 against the code as it is then. Each milestone leaves working, tested software.
 M1's plan is written: `2026-12-14-dgv-m1-systems-engine.md`.
 
-**M1 landed 2026-12-15** (2f9ff09a..HEAD, branch `dgv/m1-systems`): `Src/Systems` with 8 Catch2 test programs; review fixes in; full serial suite 434/434.
+**M1 landed 2026-12-15** (2f9ff09a..55010ddb, branch `dgv/m1-systems`): `Src/Systems` with 8 Catch2 test programs; review fixes in; full serial suite 434/434.
+
+**2026-12-15 hull pick:** concept 5 + two-panel V radiator (`out/concept/dgv_hull/round2/a.png`, `turnaround_a/sheet.png`); the DG-V became **nuclear** (bimodal NTR mains also make power; nuclear hover/retro; chemical RCS; no fuel cells, no solar) with a **large** bay. Spec revised (§ "User decisions (2026-12-15)", §2.1). New milestone **M1b** (reactor source), plan `2026-12-15-dgv-m1b-reactor.md`.
 
 | # | Milestone | Spec sections | Delivers | Depends on | User gate |
 |---|---|---|---|---|---|
-| M0 | Hull concepts | 8 (hull), concept-to-part stages 1–3 | Brief (DG silhouette, bay with doors, radiator, hatch, dock, gear, RCS, main/retro/hover, solar area, no scram), style render, round of 6 + gallery, turnaround of the pick. Outputs `out/concept/dgv_hull/`. Runs alongside M1. | — | **Pick a concept; approve the turnaround** |
+| M0 | Hull concepts | 8 (hull), concept-to-part stages 1–3 | Brief (DG silhouette, bay with doors, radiator, hatch, dock, gear, RCS, main/retro/hover, solar area, no scram), style render, round of 6 + gallery, turnaround of the pick. Outputs `out/concept/dgv_hull/`. Runs alongside M1. **Picked 2026-12-15: 5, radiator A.** | — | **Pick a concept; approve the turnaround** |
 | M1 | Systems engine | 1, 2, 3, 4, 4.5, 6 (stores), 10, Stepping | `Src/Systems` (OrbiterSystems static lib, no OAPI): JSON description, electrical, thermal (implicit, warp-stable), cabin gas, stores, alerts + crew status with the failures gate, controls + presets (quick start) + event log, save lines. Catch2 tests only. | — | — |
-| M2 | DG-V on a placeholder mesh | 1 (host), 5, 8 (flight model, scenarios), 10 | `Src/Vessel/Common/SystemsHost` (environment from OAPI, mass from stores, thruster/animation gates, scenario lines, replay events), `Src/Vessel/DeltaGliderV` module on a copy of the stock DG mesh, `Vessels/DeltaGliderV/systems.json` sized for **weeks**, "Systems failures" option, keys for quick start, minimal systems MFD, scenarios (pad running, pad cold-and-dark, orbit). Scenario tests: quick start, bus loss kills RCS, save/reload, warp 10⁴× stable. | M1 | — |
+| M1b | Reactor source | 2.1, 3, 5, 6 | Bimodal reactor source in `Src/Systems`: start-up on battery, load following, heat derate, scram latch, decay heat, thrust demand/ramp, warp-stable derate planning, `SYS RX`, alerts, DG-V nuclear fixture + long run. | M1 | — |
+| M2 | DG-V on a placeholder mesh | 1 (host), 5, 8 (flight model, scenarios), 10 | `Src/Vessel/Common/SystemsHost` (environment from OAPI, mass from stores, thruster/animation gates, scenario lines, replay events), `Src/Vessel/DeltaGliderV` module on a copy of the stock DG mesh, `Vessels/DeltaGliderV/systems.json` sized for **weeks**, "Systems failures" option, keys for quick start, minimal systems MFD, scenarios (pad running, pad cold-and-dark, orbit). Scenario tests: quick start, bus loss kills RCS, save/reload, warp 10⁴× stable. | M1b | — |
 | M3 | Real hull | 8 (hull, damage) | Scripted Blender builder for the hull (concept-to-part stages 5–6 adapted to a vessel), textures, animations (gear, bay doors, radiator, hatch, nose cone/dock), thruster and light positions from the hull's hardpoints, damage parts, review sheet. | M0, M2 | **Look approval** |
 | M4 | 2D panel (full) + basic VC | 9 | 2D pages: main flight, overhead/systems (electrical, thermal, cabin), bay/payload; master caution/warning + caution list; relit photographic art (ART-SPEC v2). Basic VC: cabin, seat, MFDs, HUD, flight-critical clickables, master caution. Panel input tests. | M2 (M3 for the VC interior) | **Panel look review** |
 | M5 | Payload bay | 7, 6 (inventory/transfer) | Bay slots (attachments), arm/release with spring push, sample satellite (second engine user: battery, solar, loads, thermal; bay page status while attached), `CargoCrate` class (small/medium, contents label), unload to the ground beside the ship / load within reach, inventory page, store transfer between docked engine ships. Scenario tests: deploy separates cleanly, unload at a base then reload, save with crates on the ground. | M2, M4 | **One look review of satellite + crate meshes** |
@@ -21,7 +24,7 @@ M1's plan is written: `2026-12-14-dgv-m1-systems-engine.md`.
 | M7 | Detailed VC | 9 (VC detailed) | Modelled panels with every 2D control reachable in 3D; own concept and look gates. | M6 | **Concept pick; look approval** |
 | later | `vessel.def` `systems` block | (spec: follow-up) | Separate design. | M6 | — |
 
-Order of work: M0 ∥ M1 → M2 → M3 → M4 → M5 → M6 → M7.
+Order of work: M0 ∥ M1 → M1b → M2 → M3 → M4 → M5 → M6 → M7.
 
 Project rules that apply to every milestone:
 - The stock DeltaGlider (`Src/Vessel/DeltaGlider`, its meshes, configs and scenarios) is never modified. Its code is a reference only.

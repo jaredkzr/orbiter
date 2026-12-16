@@ -396,6 +396,7 @@ step. Quick start never restores a ship mid-flight.
 |---|---|---|
 | 0 | Hull concept round + pick + turnaround (runs alongside phase 1) | **User picks concept; approves turnaround** |
 | 1 | Systems engine: electrical, thermal, cabin air, stores, warnings; unit tests | — |
+| 1b | (2026-12-15) Reactor source in the engine (§2.1) | — |
 | 2 | DG-V module on a placeholder mesh (stock DG mesh copied, or a block-out): flight model, engine hookup, quick start/cold-dark, scenario tests | — |
 | 3 | Hull builder + review sheet → DG-V on its real mesh; damage parts | **User look approval** |
 | 4 | Full 2D panel (all pages) + basic 3D VC | **User look review of panels** |
