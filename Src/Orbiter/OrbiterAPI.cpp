@@ -3266,7 +3266,7 @@ DLLEXPORT bool oapiUnregisterMFDMode (int mode)
 
 DLLEXPORT int oapiGetMFDMode (int mfd)
 {
-	return (g_pane->MFD(mfd) ? g_pane->MFD(mfd)->Type() : MFD_NONE);
+	return (g_pane && g_pane->MFD(mfd) ? g_pane->MFD(mfd)->Type() : MFD_NONE); // (no pane: headless)
 }
 
 DLLEXPORT double oapiSetMFDRefreshIntervalMultiplier (int mfd, double multiplier)

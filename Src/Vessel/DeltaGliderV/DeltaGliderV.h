@@ -1,0 +1,70 @@
+// DeltaGlider V: a near-future nuclear Delta-glider and the first ship flown by
+// the ship systems engine (Src/Systems; design docs/superpowers/specs/
+// 2026-12-14-deltaglider-v-design.md). Two bimodal reactors heat the main,
+// hover and retro engines' hydrogen and make the ship's power; the RCS is
+// chemical. Until its own hull (M3) it flies on the stock Delta-glider's mesh
+// and flight numbers. The stock DeltaGlider module is not touched.
+#pragma once
+#include "Orbitersdk.h"
+#include "SystemsHost.h"
+#include <memory>
+#include <string>
+
+// A door, gear or panel moved by the hydraulics: pos 0 closed/up .. 1 open/down.
+struct DgvDoor {
+	const char *name = "";     // scenario tag and channel name (dgv:<name>)
+	UINT anim = 0;
+	double speed = 0.1;        // 1/s
+	double pos = 0, target = 0;
+	bool Moving () const { return pos != target; }
+};
+
+class DeltaGliderV : public VESSEL4 {
+public:
+	DeltaGliderV (OBJHANDLE hVessel, int flightmodel);
+	~DeltaGliderV ();
+
+	void clbkSetClassCaps (FILEHANDLE cfg) override;
+	void clbkLoadStateEx (FILEHANDLE scn, void *status) override;
+	void clbkSaveState (FILEHANDLE scn) override;
+	void clbkPostCreation () override;
+	void clbkPreStep (double simt, double simdt, double mjd) override;
+	int clbkConsumeBufferedKey (DWORD key, bool down, char *kstate) override;
+	int clbkGeneric (int msgid, int prm, void *context) override;
+	bool clbkPlaybackEvent (double simt, double event_t, const char *event_type, const char *event) override;
+
+	SystemsHost &Host () { return host; }
+	void Message (const std::string &text);
+
+	enum DoorId { GEAR, NOSE, HATCH, RCOVER, RADIATOR, BRAKE, NDOOR };
+	DgvDoor door[NDOOR];
+
+	// The pilot's commands (keys, MFD, Lua); refused while the crew is incapacitated.
+	bool Command (DoorId d, bool open);
+	bool ToggleRadiator ();
+
+private:
+	void DefineAnimations ();
+	void MoveDoors (double simdt, bool hydraulics);
+	void ApplySystems (double simdt, bool stepped);
+	void Instruments (bool hudPowered, bool mfdLPowered, bool mfdRPowered);
+	bool Powered (const char *load) const;
+
+	int modelidx;
+	SystemsHost host;
+	double dryMass;
+	double demand[2] = {0, 0};   // each reactor's thrust demand this step
+	PROPELLANT_HANDLE ph_main = nullptr, ph_rcs = nullptr;
+	THRUSTER_HANDLE th_main[2] = {}, th_retro[2] = {}, th_hover[3] = {};
+	THRUSTER_HANDLE th_rcs[14] = {};
+	int nrcs = 0;
+	double mainMax, retroMax, hoverMax[3], rcsMax[14];
+	UINT anim_elevator, anim_elevatortrim, anim_laileron, anim_raileron, anim_rudder;
+	bool gearDownPoints = true;
+	BEACONLIGHTSPEC beacon[5];
+	// instruments put away while their power is off
+	int hudSaved = -1, mfdSaved[2] = {-1, -1};
+	NOTEHANDLE note = nullptr;
+	double noteUntil = 0;
+	bool lockShown = false;
+};

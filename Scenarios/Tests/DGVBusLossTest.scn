@@ -1,0 +1,22 @@
+BEGIN_DESC
+DeltaGlider V: buses gate the valves, doors and instruments. The RCS fires; with the essential bus dead it gives nothing, and fires again when the bus returns; the gear stops mid-travel when the hydraulics lose power and finishes when it returns
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVBusLossTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship BV
+END_FOCUS
+
+BEGIN_SHIPS
+BV:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 100.0 51982.6685767396
+  AROT 0 0 0
+  PRPLEVEL 0:1.000 1:1.000
+END
+END_SHIPS
