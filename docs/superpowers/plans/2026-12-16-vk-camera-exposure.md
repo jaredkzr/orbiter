@@ -1,0 +1,189 @@
+# Camera Exposure Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Replace the Vulkan client's exposure (a 3-stop auto-exposure for lit things plus a separately dark-adapted sky) with one physically based camera. Everything in the frame is light on one absolute scale, and one exposure is metered from the whole frame over the range of a real camera. Glare is the lens spreading a fixed share of all light. Nothing is special-cased.
+
+**Why:** the user saw an over-bright zodiacal light and a grey veil behind a sunlit ship in LEO. The investigation (2026-12-16, `out/zodiacal/`) found:
+- The zodiacal model matches Leinert 1998.
+- The cause is the separate sky brightness: the sky is drawn at a dark-adapted gain of 2^20.5, and the sky's own dimming (`Scene::SkyAdapt`) doesn't trigger for a ship metering at 2^-4.97.
+- The earlier fixes A–D all tuned that separate gain, each with side effects (the showcase skies dimmed themselves).
+
+The user asked for a physically correct exposure model in place of treating some things separately from others.
+
+**Architecture:**
+- **Scale:** the scene unit stays "sunlit white Lambertian surface at 1 AU" (1 = 4.0e4 cd/m², the value `Scene.cpp` already uses). Everything is drawn at its physical value on that scale: the sky at 2.1e-11 per S10 (no 2^20.5), and the Sun's disc at about 4e4 (not `STAR_BRIGHTNESS` 20).
+- **Exposure:** one auto-exposure meters the frame's mean log luminance and fully compensates it (strength 1, now 0.6), within camera limits of about EV100 −9 (astrophotography) to +17.
+- **Range:** the frame's values span about 50 stops (faint sky to the Sun's disc). This needs range in the scene image. First it is proven with a 32-bit float scene target (M1). Then the 16-bit target is kept by pre-exposure, scaling each frame by the last frame's exposure, the standard approach of physically based engines (M3).
+- **Glare:** bloom and flare become an energy-conserving point-spread function with no threshold.
+- **What goes:** the old special cases (daylight max exposure, night flame metering, star-disc fill, deck transmittance, black hole disc floor, sky adapt) are removed, or kept only where they describe a real camera behaviour, with a reason written beside them.
+
+**Tech Stack:** C++17 Vulkan client (`OVP/VulkanClient`), GLSL shaders, Python for analysis sheets (`Tests/Bench/analyze.py` style), Catch2/ctest scenario tests, offscreen renders.
+
+**Based on:** branch `sky/zodiacal-bright` (7beba976: zodiacal light near the Sun no longer capped at 60 000 S10).
+
+## Decisions (asked of the user before M1)
+
+| # | Question | Recommended | Alternatives |
+|---|---|---|---|
+| D1 | Camera or eye? | **Camera** (the user judges renders against photographs) | Eye: adds the Purkinje shift, colourless night vision and minutes-long dark adaptation |
+| D2 | How far the camera can open up | **To astrophotography, about EV100 −9**: the Milky Way shows whenever nothing bright is in view | A video camera (about EV100 0): the sky is almost always black |
+| D3 | Adaptation speed | **A camera's, about 1–2 s** each way, both directions | Instant; or the eye's slow dark adaptation (minutes) |
+| D4 | Enhanced sky mode | **Kept, labelled non-physical** (a long-exposure astrophoto look, opt-in) | Removed |
+| D5 | User exposure control | **An exposure compensation setting (±3 EV)** | None |
+
+## Global Constraints
+
+- Branch `vk/camera-exposure` (from `sky/zodiacal-bright`); commit locally per task; push only when the user says so; never merge to main without asking.
+- The Vulkan client stays MIT: no code from the LGPL D3D9Client.
+- **Two switches while building:**
+  - `ORBITER_VK_CAMERA=1` turns the new model on.
+  - `ORBITER_VK_CAMERA=0` keeps the old one until M4 removes it. That makes A/B comparisons free and keeps the suite green throughout.
+- Renders offscreen only:
+  - `ORBITER_VK_OFFSCREEN=1`, an absolute `--scenariox`, `--fixedstep=0.02`, `ORBITER_VK_FRAMETIME=0.016`, and a screenshot at frame ~900.
+  - One Orbiter session at a time; check MemAvailable first.
+- Every look change goes to the user as a before/after sheet (gates G1, G2, G3). Don't tune past a gate without an answer.
+- Focused tests while working; the full serial ctest only at the end (never `-j`).
+- Performance: the M3 target is no more than +0.2 ms GPU at 1440p over today on the `Tests/Bench` flights.
+
+## Review Focus
+
+1. **Infinity and NaN.** The Sun's disc (about 4e4) times a large exposure overflows 16-bit floats. Every write of pre-exposed light must clamp below 65 504 before it can be blended, blurred or bloomed. A single infinite value turns the whole bloom chain into NaN.
+2. **History buffers when the exposure jumps.** TAA, SSR, RT denoiser histories and FSR are stored pre-exposed. They must be rescaled by `P_new / P_old` (FSR's `preExposure`), or a jump from night to day leaves a ghost.
+3. **Meter stability.** Stars are points: when stars and empty sky are most of the frame, a mean-log meter could pump. The percentile window and the black cut-off must keep frame-to-frame exposure change under 0.05 EV in still scenes (test).
+4. **Tests of the old look.**
+   - `Sky.Check` reference values, Launchpad/Input image tests and showcase thumbnails were tuned under the old exposure.
+   - Each one that changes must be updated with a reason, not silenced.
+5. **Things that read "exposure" today:**
+   - `Plumes::exposure`: highlight roll-off.
+   - `RTLighting::exposure`: shadow cut-off.
+   - The plasma shutter blur.
+   - The night meter's flame share.
+
+   Each one must read the new value with the same meaning.
+
+---
+
+### M0: Audit and reference scenes (no look change)
+
+**Files:**
+- Create: `docs/superpowers/specs/2026-12-16-camera-exposure-audit.md`, `Tests/Exposure/scenes/*.scn`, `Tests/Exposure/reference.md`
+- Modify: `OVP/VulkanClient/PostFX.cpp` (exposure log)
+
+- [ ] **Inventory every producer of scene light.** For each, record:
+  - pipeline and shader;
+  - its units today and what physical value it should have;
+  - which images it writes and their formats;
+  - any constant tuned by eye.
+
+  Known so far:
+  - the sky: `milkyway.frag`, star sprites, nebulae, galaxies, the cosmic background, zodiacal light (`skyDarkGain`, `SkyAdapt`);
+  - the Sun and star discs (`STAR_BRIGHTNESS` 20 in `Scene.h` and `VObjects.cpp`);
+  - planets, the atmosphere and its LUTs (16-bit), clouds, rings, ring shadow;
+  - city lights, airglow and aurora;
+  - vessel meshes with their emissive textures and beacons (`VObjects.cpp:804`, tuned so the night sky didn't black out);
+  - plumes (`FLAME_DISPLAY`), particles, fireballs (16-bit half-size buffers), plasma volume and trail, launch trails;
+  - water, the black hole lens and disc, the relativistic Doppler pass;
+  - RT lighting, SSR, AO;
+  - the HUD and 2D overlays (after the tone curve: unaffected, but confirm).
+- [ ] **Inventory the exposure special cases** in `VulkanClient.cpp`'s frame block:
+  - `DAYLIGHT_MAX_EXPOSURE`, `NIGHT_MIN_EXPOSURE`, the night meter window, the flame share and `FLAME_DISPLAY` cap;
+  - deck transmittance, the black hole disc's `minExposure` 1e-4, star-disc fill and `STAR_DISC_DISPLAY`;
+  - the meter's `strength` 0.6, its black cut-off and `minLitFrac`.
+
+  For each, write what physical situation it fakes and whether a camera with full compensation gives the same result unaided.
+- [ ] **Reference scenes** (`Tests/Exposure/scenes`, built from existing scenarios where possible):
+  1. sunlit DG in LEO against space (the reported shot);
+  2. DG in Earth's shadow, Milky Way behind;
+  3. Sun in view, 30° off axis;
+  4. pure sky toward the galactic centre;
+  5. lunar day surface;
+  6. lunar night lit by earthshine;
+  7. KSC at night with city lights;
+  8. night launch (`fx_pad_night`);
+  9. reentry plasma;
+  10. Saturn in shadow (`Scenarios/Sky/In Saturn's shadow`);
+  11. gas giant deck;
+  12. black hole disc;
+  13. a close star disc;
+  14. daytime ground at Brighton Beach.
+- [ ] **A real-world target per scene** (`Tests/Exposure/reference.md`): the scene luminance of its main subject in cd/m², and the EV100 a photographer would pick, with sources. Examples:
+  - sunlit white about 4e4 cd/m², EV100 15–16;
+  - full-earthshine lunar ground 0.05–0.1 cd/m²;
+  - a Milky Way astrophoto at EV100 −8 to −9;
+  - street-lit ground 1–20 cd/m².
+- [ ] **Exposure log:** `ORBITER_VK_EXPOSURE_LOG=1` writes per frame the metered mean log luminance in scene units and as cd/m², the exposure as EV100, and the meter window. The audit runs every reference scene under the old model and records where it lands.
+- [ ] Commit: "Exposure: audit of light producers and reference scenes".
+
+### M1: The camera, on a 32-bit float scene image (behind `ORBITER_VK_CAMERA=1`)
+
+**Files:** `VkContext.cpp` (scene format), `TAA.cpp`, `PostFX.{h,cpp}`, `Shaders/{adapt.comp,exposure.glsl,tonemap.frag,bloom*.frag}`, `Scene.cpp`, `VObjects.cpp`, `VulkanClient.cpp`, `GalaxySky.cpp`, `StarField.cpp`.
+
+- [ ] **Range.** With the switch on, the scene image, the TAA history and the bloom chain become `R32G32B32A32_SFLOAT`. Check that FSR 3 and 4 accept it as input; if not, FSR is off in camera mode until M3.
+- [ ] **Sky at physical brightness:**
+  - the gain is `2.1e-11` per S10 (no `exp2(20.5)`) and `SkyAdapt` is not run;
+  - the star sprites' scale is derived from the same constant;
+  - the Enhanced mode multiplies on top, opt-in (D4).
+- [ ] **Sun and star discs at physical luminance.** The Sun's mean disc luminance is 1.6e9 cd/m², about 4.0e4 scene units at 1 AU, with limb darkening. Other stars scale by their surface brightness. `STAR_BRIGHTNESS` goes.
+- [ ] **Metering and adaptation:**
+  - The histogram range covers log2 −40 to +16 in scene units: 256 bins of 0.22 stop, or a two-level histogram if the bins are too coarse.
+  - `strength` 1 and key 0.18.
+  - Limits EV100 −9 to +17 (D2), converted with the scene unit: EV100 = log2(L · 100 / 12.5), with L in cd/m² metered at key 0.18.
+  - Adaptation per D3.
+  - The black cut-off becomes "below the camera's floor"; the empty-space rule (`minLitFrac`) is kept: a camera's evaluative metering weights lit subjects over empty sky, and this is noted as such.
+- [ ] **Glare as a lens point-spread function.** Bloom has no threshold: each level adds a fixed fraction of all light, with weights fitted to a published camera or eye PSF, near-field core plus wide halo, normalised so the total energy is conserved. The flare ghosts' strength becomes a fraction of the Sun's light, not a display level. Clamp before blurring (Review Focus 1).
+- [ ] **Render the reference scenes** old against camera (`Tests/Exposure/sheets/`), with the exposure log beside each. List every producer that now looks wrong (expected: emissives tuned by eye).
+- [ ] **Gate G1:** publish the sheets to the user. The look of the camera model is approved, or adjusted within physics (limits, adaptation, PSF), before M2.
+- [ ] Commit: "VulkanClient: camera exposure prototype (32-bit scene, physical sky and Sun, full-compensation meter, PSF glare)".
+
+### M2: Emissives at their real luminance
+
+- [ ] For every self-lit source in the M0 inventory, set its luminance from a measured or published value, and record the source in a comment:
+  - city lights at their measured upward radiance (VIIRS night lights);
+  - beacons and strobes (LED/xenon candela);
+  - cabin windows and floodlights;
+  - flames by propellant: hydrolox is faint in daylight and RP-1 soot is bright;
+  - fireballs (blackbody at their temperature);
+  - reentry plasma (spectral radiance of the shock layer);
+  - lightning, aurora and airglow (about 1e-4–1e-3 cd/m² at the zenith seen from the ground; limb brightening seen from orbit);
+  - earthshine and moonlight on surfaces (falls out of the lighting, check it).
+- [ ] **Re-decide each special case left from M0:**
+  - The night launch's flame metering becomes a centre-weighted or highlight-protecting metering mode only if a real camera's evaluative metering would expose the same way. Otherwise it is removed, and the night launch looks as a camera would show it.
+  - The gas giant deck, black hole disc and star-disc rules should fall out of full compensation; any that don't are argued in the audit spec.
+- [ ] **Gate G2:** sheets of every reference scene, the emissive changes listed with their sources.
+- [ ] Commit per group of sources (sky, Sun and stars, planets and atmosphere, vessels, effects).
+
+### M3: Range without the 32-bit cost (pre-exposure)
+
+- [ ] **Measure** the 32-bit float cost on the `Tests/Bench` flights at 1440p and 4K. If it is within the +0.2 ms budget, stop here and keep 32-bit float; otherwise continue.
+- [ ] **Pre-exposure:**
+  - A frame constant `P` = the last frame's exposure (clamped), in a shared per-frame block. Every pipeline that writes scene light multiplies its output by `P` and clamps it to 6e4 (the M0 list is the checklist).
+  - The histogram subtracts `log2 P`.
+  - The tone curve applies `E / P`.
+  - The TAA, SSR and RT histories are rescaled by `P / P_last`, and FSR's `preExposure = P`.
+  - The existing exposure readers (plumes, RT shadow cut-off, plasma) take `P` with their current meaning.
+- [ ] **Check:** pre-exposed 16-bit images against the 32-bit images of M2 match within 0.5/255 mean, and 2/255 at the 99th percentile, on every reference scene. Also check a scripted night→day jump (Earth's terminator crossing) leaves no ghost after 0.5 s.
+- [ ] Commit: "VulkanClient: pre-exposed scene light; 16-bit scene image".
+
+### M4: Remove the old model, settings, docs
+
+- [ ] Delete `skyDarkGain`, `skyDim`, `Scene::SkyAdapt` and `ORBITER_VK_SKY_GAIN`, and the special cases that M2 removed. Make `ORBITER_VK_CAMERA` the only path; remove the switch.
+- [ ] **Settings:**
+  - "Exposure compensation ±3 EV" (D5);
+  - the Enhanced sky mode labelled "long-exposure look (not physical)";
+  - Orbiter's `CSphereBgIntensity` maps to the Enhanced gain only.
+- [ ] **Tests:**
+  - `Vulkan.ExposureCheck`: each reference scene's metered EV100 within ±0.5 EV of `reference.md`, and stable within 0.05 EV over 60 still frames;
+  - `Sky.Check` reference values recomputed with reasons;
+  - image tests that changed are updated with a before/after note.
+- [ ] **Docs:** the Vulkan client manual's exposure and sky sections; `Doc/` notes on the scene unit for add-on authors (emissive textures are now in scene units).
+- [ ] Full serial ctest; bench numbers against today.
+- [ ] **Gate G3:** the final showcase sheet (the sky showcases, the DG in LEO, the night launch, the lunar night) beside the photographs they are judged against.
+- [ ] Commit; ask the user about pushing and merging.
+
+## Risks
+
+- **Many emissives tuned by eye will look wrong at once.** M2 exists for this, and the switch keeps the old look available until it's done.
+- **Add-on meshes with emissive textures** assume today's display scale. M4 documents the scale; a per-mesh emissive scale may be needed for old add-ons (decide at G2).
+- **The two-level histogram** may be needed if 256 bins over 56 stops are too coarse for a stable meter.
+- **Performance of the PSF glare at wide radii:** reuse the existing downsampled bloom chain with new weights before adding levels.
