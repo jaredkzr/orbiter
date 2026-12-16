@@ -4,6 +4,7 @@
 #include "ShipSystems.h"
 #include <cmath>
 #include <fstream>
+#include <set>
 #include <sstream>
 
 using namespace osys;
@@ -149,4 +150,91 @@ TEST_CASE("the cabin thermostat holds at warp", "[systems][longrun][review]")
 			CHECK_FALSE(cabinAlert);
 		}
 	}
+}
+
+// ---- the DG-V's nuclear draft (Tests/Systems/dgv_nuclear.json) ----
+
+namespace {
+std::string DgvText()
+{
+	std::ifstream f(std::string(SYSTEMS_FIXTURES) + "/dgv_nuclear.json");
+	std::stringstream ss; ss << f.rdbuf();
+	return ss.str();
+}
+using Rx = Electrical::RxState;
+}
+
+TEST_CASE("DG-V two weeks in orbit on reactors", "[systems][longrun][reactor]")
+{
+	ShipSystems s;
+	Load(s, DgvText());
+	REQUIRE(s.ApplyPreset("running", 0));
+	s.SetControl("rad_deploy", 1, 0);
+	std::set<std::string> seen;
+	auto step = [&](double t, double dt) {
+		s.Step(t, dt, Orbit(t, dt));
+		for (auto& a : s.Warn().Active()) seen.insert(a.code);
+		CHECK(s.Elec().ReactorState("rx1") == Rx::On);
+		CHECK(s.Elec().ReactorState("rx2") == Rx::On);
+	};
+	double t = 0;
+	for (; t < 86400 - 1e-6; t += 60) step(t, 60);
+	for (; t < 14 * 86400 - 1e-6; t += 3600) step(t, 3600);
+	CheckSane(s);
+	CHECK(seen.empty());
+	if (!seen.empty()) for (auto& c : seen) WARN(c);
+	CHECK(s.Warn().Crew() == CrewStatus::Nominal);
+	int o2 = s.Store().Find("o2");
+	CHECK(s.Store().Mass(o2) > 0.2 * s.Store().Capacity(o2));
+	CHECK(s.Therm().Temp("rx1_core") < 620);
+	CHECK(s.Therm().Temp("cabin") == Approx(294).margin(3));
+}
+
+TEST_CASE("DG-V radiator forgotten in orbit: reactors run hot and derate, no scram", "[systems][longrun][reactor]")
+{
+	ShipSystems s;
+	Load(s, DgvText());
+	REQUIRE(s.ApplyPreset("running", 0));
+	s.SetControl("bay_power", 1, 0);
+	bool hot = false, scram = false, shed = false;
+	for (double t = 0; t < 3 * 86400 - 1e-6; t += 600) {
+		s.Step(t, 600, Orbit(t, 600));
+		for (auto& a : s.Warn().Active()) {
+			if (a.code.rfind("RX_HOT", 0) == 0) hot = true;
+			if (a.code.rfind("RX_SCRAM", 0) == 0) scram = true;
+			if (a.code.rfind("LOAD_SHED", 0) == 0) shed = true;
+		}
+	}
+	CheckSane(s);
+	CHECK(hot);
+	CHECK_FALSE(scram);
+	CHECK_FALSE(shed);
+	CHECK(s.Elec().ReactorCapacity("rx1") < 15000);
+	CHECK(s.Elec().ReactorState("rx1") == Rx::On);
+	CHECK(s.Elec().ReactorState("rx2") == Rx::On);
+	CHECK(s.Therm().Temp("rx1_core") < 700);
+	CHECK(s.Elec().BusPowered("ess"));
+}
+
+TEST_CASE("DG-V cold and dark to running by switches", "[systems][longrun][reactor]")
+{
+	ShipSystems s;
+	Load(s, DgvText());
+	REQUIRE(s.ApplyPreset("cold", 0));
+	Environment e; e.atmPressure = 101325; e.atmTemp = 290; e.atmDensity = 1.2; // on the pad
+	double t = 0;
+	auto run = [&](double secs) { for (double end = t + secs; t < end - 1e-9; t += 10) s.Step(t, 10, e); };
+	run(60);
+	CHECK_FALSE(s.Elec().BusPowered("ess"));
+	for (const char* c : {"bat", "tie_a_ess", "tie_b_ess", "avionics", "rx_pump", "cab_pump", "rx1", "rx2"}) { REQUIRE(s.SetControl(c, 1, t)); run(5); }
+	CHECK(s.Elec().ReactorState("rx1") == Rx::Starting);
+	CHECK(s.Elec().SourceOutput("bat") > 0); // the battery carries the start
+	run(240);
+	CHECK(s.Elec().ReactorState("rx1") == Rx::On);
+	CHECK(s.Elec().ReactorState("rx2") == Rx::On);
+	for (const char* c : {"tie_ab", "o2_reg", "scrubber", "cabin_heater", "lights"}) { REQUIRE(s.SetControl(c, 1, t)); run(5); }
+	run(600);
+	for (const char* b : {"main_a", "main_b", "ess"}) CHECK(s.Elec().BusPowered(b));
+	CHECK(s.Elec().SourceOutput("bat") <= 1e-9); // reactors carry the ship and recharge the battery
+	for (auto& a : s.Warn().Active()) { INFO(a.code); CHECK(a.code.rfind("RX_", 0) != 0); }
 }

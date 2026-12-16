@@ -58,6 +58,9 @@ Orbiter's tanks (a host may mirror main propellant into an APU's store).
     `startTime` [s] (0), `efficiency` (0.6; waste heat P·(1/eff − 1) on its `heatNode`).
   - `apu`: `maxPower`, `store`, `fuelPerJ` (required), `startTime`, `efficiency` (0.3).
   - `solar`: `area` [m²] (required), `efficiency` (0.28), `normal` [x,y,z] (ship frame).
+  - `reactor` (bimodal nuclear; see below): `heatNode`, `maxPower` [W electric],
+    `limitTemp`, `scramTemp` [K] (required; scram above limit), `efficiency` (0.25, below 1),
+    `startTime` [s] (240), `rampTime` [s] (5), `thrustLeak` (0), `decayFraction` (0.0622).
 - `loads`: `{id, bus, control, heatNode, power [W] (required), priority (1)}`.
 
 Each step, buses joined by closed ties form networks. Per network: demand is
@@ -76,6 +79,36 @@ store share it: together they never burn more than it holds.
 Fuel cells and APUs: switch on → `Starting` for `startTime` → `On`; switch
 off → `Off` at once; a store running dry → `Off`. They throttle to what is
 used. `StartSourcesNow` (used by quick start) puts them `On` at once.
+
+**Reactors.** A reactor makes electricity when idling and hot hydrogen for the
+engines when thrusting (the DG-V has one per main engine).
+
+- States: switch on → `Starting` → `On` after `startTime`. The start clock runs
+  only while the reactor's bus is powered (a battery: drum drives, converter
+  motoring). Switch off → `Off` at once. Core node at or above `scramTemp` →
+  `Scrammed`, which latches: it clears to `Off` only when switched off with
+  the core below `limitTemp`, then restarts from the beginning. Quick start
+  puts `Off`/`Starting` reactors `On`, never a scrammed one.
+- Power mode: load-follows like a fuel cell up to its capacity; thermal power
+  is output / `efficiency`, and the rest (output · (1/eff − 1)) is waste heat
+  on `heatNode`. Capacity derates linearly from `maxPower` at `limitTemp` to 0
+  at `scramTemp` (core temperature at the start of the step).
+- Thrust: the host sets `Environment::thrustDemand[id]` (0..1, the engines'
+  flow asked for: main + hover + retro). `ThrustAvailable(id)` is 0 unless
+  `On`, rises toward the demand at 1/`rampTime` per second and drops at once;
+  the host scales those engines' thrust by it. While thrusting (> 0.01) the
+  propellant carries the heat away: full `maxPower` regardless of
+  temperature, and only `thrustLeak` · thrust · maxPower/eff reaches the core.
+- Decay heat after shutdown or scram: `decayFraction` · P₀ · (t^−0.2 − (t+T)^−0.2),
+  t since shutdown, T time run, P₀ the power-mode thermal power averaged over
+  the last minute running. Integrated exactly over each step, so time warp
+  deposits the same energy. (A burn's own decay heat is taken as carried off
+  by the cooldown flow.) No fuel store: reactors last years.
+- At steps over 60 s, `ShipSystems` plans each idling reactor's output so the
+  step ends on the derate line: trial thermal solves at zero and full output,
+  refined twice on the bracketing segment (radiation is not linear). Warp
+  then settles to the same output as fine steps (within 1 %) and does not
+  oscillate.
 
 ### thermal
 
@@ -136,6 +169,10 @@ Overrides of the default thresholds below, by code and level:
 | BAT_LOW:<battery> (charge) | 0.25 | 0.10 | — | — | BATTERY <ID> LOW |
 | O2_STORE_LOW / H2_STORE_LOW (fill) | 0.20 | 0.05 | — | — | O2 / H2 SUPPLY LOW |
 | NODE_HOT:<node> (node with `maxTemp`) | maxTemp − 10 | maxTemp | — | — | <NODE> HOT |
+| RX_START:<reactor> | starting | — | — | — | REACTOR <ID> START |
+| RX_HOT:<reactor> | idling with the core above `limitTemp` (derating) | — | — | — | REACTOR <ID> HOT |
+| RX_SCRAM:<reactor> | — | scrammed | — | — | REACTOR <ID> SCRAM |
+| RX_OFF:<reactor> | off while a battery is discharging | — | — | — | REACTOR <ID> OFF |
 
 Cabin alerts use the crew volume; a ship without crew has none.
 
@@ -153,7 +190,7 @@ condition. Timers accumulate across long steps.
 - `SetControl(id, value, simt)` clamps, and logs a `ControlEvent` when the
   value changes; refused for an unknown id or while the crew is incapacitated.
 - `ApplyPreset(name, simt)` sets the preset's controls; `running` also starts
-  fuel cells and APUs at once. It never changes stores, temperatures, gas or
+  fuel cells, APUs and (unscrammed) reactors at once. It never changes stores, temperatures, gas or
   crew, and is refused while the crew is incapacitated. It is logged as ONE
   event, id `@preset:<name>`.
 - `TakeEvents()` drains the log. A host records the events for playback and
@@ -169,6 +206,7 @@ SYS CTRL <id> <value>
 SYS STORE <id> <kg>
 SYS BAT <id> <J>
 SYS FC <id> <0 off|1 starting|2 on> <elapsed s>
+SYS RX <id> <0 off|1 starting|2 on|3 scrammed> <elapsed s> <P0 W> <run s> <since shutdown s> <thrust 0..1>
 SYS NODE <id> <K>
 SYS HEATER <load> <duty 0..1>
 SYS GAS <volume> <mol O2> <mol CO2> <mol inert> <K>
@@ -184,14 +222,15 @@ missing line keeps the description's initial value.
 1. `LoadDescriptionFile` the ship's file, `ShipSystems::Load`, and set the
    failures option.
 2. Each step: fill an `Environment` (sun and planet directions in the ship
-   frame, fluxes, air pressure/temperature/density, airspeed). **At time
+   frame, fluxes, air pressure/temperature/density, airspeed, and each
+   reactor's `thrustDemand` from its engines' throttles). **At time
    warp, pass values averaged over the step** (for example the fraction of
    the step in sunlight × flux), not a sample: a sample aliases against the
    orbit's day/night cycle.
 3. `Step(simt, dt, env)` (order inside: heaters plan their duty, electrical,
    thermal, cabin, alerts); then read state (`Elec().LoadPowered`, alerts...) to
-   gate thrusters, MFDs, animations; add `TotalStoreMass()` to the vessel's
-   mass.
+   gate thrusters, MFDs, animations; scale reactor-fed engines by
+   `Elec().ThrustAvailable(id)`; add `TotalStoreMass()` to the vessel's mass.
 4. Route every switch and dial through `SetControl`/`ApplyPreset`; record
    `TakeEvents()` for playback.
 5. Write `SaveLines()` in the vessel's scenario block and feed its lines to

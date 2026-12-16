@@ -1,0 +1,68 @@
+{"format": 1,
+ "_notes": "First draft of the DeltaGlider V's systems (M1b). Two bimodal reactors, one per main engine, each on its own main bus; a battery on the essential bus starts them. The deployable two-panel radiator (2 x 4 m x 2 m, both faces: 32 m2) sheds the reactors' waste heat; folded in the spine it sheds 3 % (plus air cooling in an atmosphere), so in orbit the reactors heat up and derate until it is deployed. Cabin and avionics reject heat to a separate low-temperature body radiator. O2 for 2 crew for about 5 weeks. No fuel cells, no H2, no solar. M2 copies this into Vessels/DeltaGliderV/systems.json and tunes it.",
+ "controls": [
+  {"id":"bat","positions":2,"initial":1},
+  {"id":"rx1","positions":2,"initial":1}, {"id":"rx2","positions":2,"initial":1},
+  {"id":"tie_ab","positions":2,"initial":1}, {"id":"tie_a_ess","positions":2,"initial":1}, {"id":"tie_b_ess","positions":2,"initial":1},
+  {"id":"avionics","positions":2,"initial":1}, {"id":"lights","positions":2,"initial":1}, {"id":"bay_power","positions":2,"initial":0},
+  {"id":"rx_pump","positions":2,"initial":1}, {"id":"cab_pump","positions":2,"initial":1},
+  {"id":"cabin_heater","positions":2,"initial":1}, {"id":"o2_reg","positions":2,"initial":1}, {"id":"scrubber","positions":2,"initial":1},
+  {"id":"rad_deploy","positions":2,"initial":0},
+  {"id":"inner_valve","positions":2,"initial":0}, {"id":"outer_valve","positions":2,"initial":0},
+  {"id":"cabin_temp_set","min":285,"max":300,"initial":294}],
+ "stores": [{"id":"o2","kind":"o2","capacity":60,"initial":1.0}],
+ "electrical": {
+  "buses": [{"id":"main_a"}, {"id":"main_b"}, {"id":"ess"}],
+  "ties": [{"a":"main_a","b":"main_b","control":"tie_ab"}, {"a":"main_a","b":"ess","control":"tie_a_ess"}, {"a":"main_b","b":"ess","control":"tie_b_ess"}],
+  "sources": [
+   {"id":"bat","type":"battery","bus":"ess","control":"bat","capacity_Wh":10000,"maxRate":8000,"initial":1.0},
+   {"id":"rx1","type":"reactor","bus":"main_a","control":"rx1","heatNode":"rx1_core","maxPower":15000,"efficiency":0.25,
+    "startTime":240,"limitTemp":620,"scramTemp":700,"rampTime":5,"thrustLeak":0.0005},
+   {"id":"rx2","type":"reactor","bus":"main_b","control":"rx2","heatNode":"rx2_core","maxPower":15000,"efficiency":0.25,
+    "startTime":240,"limitTemp":620,"scramTemp":700,"rampTime":5,"thrustLeak":0.0005}],
+  "loads": [
+   {"id":"avionics","bus":"ess","control":"avionics","power":800,"heatNode":"avionics","priority":1},
+   {"id":"o2_reg","bus":"ess","control":"o2_reg","power":20,"heatNode":"cabin","priority":1},
+   {"id":"scrubber","bus":"ess","control":"scrubber","power":150,"heatNode":"cabin","priority":1},
+   {"id":"rx_pump","bus":"main_a","control":"rx_pump","power":400,"heatNode":"rx1_core","priority":1},
+   {"id":"cab_pump","bus":"main_b","control":"cab_pump","power":150,"heatNode":"avionics","priority":1},
+   {"id":"lights","bus":"main_b","control":"lights","power":200,"heatNode":"cabin","priority":2},
+   {"id":"cabin_heater","bus":"main_b","control":"cabin_heater","power":1500,"heatNode":"cabin","priority":3},
+   {"id":"bay_power","bus":"main_a","control":"bay_power","power":1500,"heatNode":"hull_up","priority":4}]},
+ "thermal": {
+  "nodes": [
+   {"id":"cabin","capacity":250000,"initial":294},
+   {"id":"avionics","capacity":60000,"initial":295,"maxTemp":330},
+   {"id":"rx1_core","capacity":300000,"initial":300},
+   {"id":"rx2_core","capacity":300000,"initial":300},
+   {"id":"radiator","capacity":60000,"initial":290,"convectionArea":6},
+   {"id":"cab_radiator","capacity":20000,"initial":285},
+   {"id":"hull_up","capacity":900000,"initial":285,"surfaces":[{"area":60,"absorptivity":0.3,"emissivity":0.8,"normal":[0,1,0]}],"convectionArea":60,"aeroShare":0.2},
+   {"id":"hull_low","capacity":900000,"initial":285,"surfaces":[{"area":60,"absorptivity":0.6,"emissivity":0.85,"normal":[0,-1,0]}],"convectionArea":60,"aeroShare":0.8}],
+  "conductors": [
+   {"a":"cabin","b":"hull_up","G":15}, {"a":"cabin","b":"hull_low","G":15}, {"a":"hull_up","b":"hull_low","G":50},
+   {"a":"rx1_core","b":"hull_low","G":3}, {"a":"rx2_core","b":"hull_low","G":3}],
+  "radiators": [
+   {"id":"rad","node":"radiator","area":32,"emissivity":0.9,"absorptivity":0.2,"normal":[0,1,0],"control":"rad_deploy","stowedFactor":0.03},
+   {"id":"cab_rad","node":"cab_radiator","area":5,"emissivity":0.9,"absorptivity":0.15,"normal":[0,1,0]}],
+  "loops": [
+   {"id":"rx1_loop","nodes":["rx1_core","radiator"],"G":1500,"pumpLoad":"rx_pump"},
+   {"id":"rx2_loop","nodes":["rx2_core","radiator"],"G":1500,"pumpLoad":"rx_pump"},
+   {"id":"cab_loop","nodes":["cabin","avionics","cab_radiator"],"G":400,"pumpLoad":"cab_pump"}],
+  "heaters": [{"node":"cabin","load":"cabin_heater","setControl":"cabin_temp_set","band":1.0}],
+  "noseRadius": 1.0},
+ "cabin": {
+  "volumes": [{"id":"cabin","volume":24,"node":"cabin","pO2":21000,"pCO2":40,"pInert":80000},
+              {"id":"airlock","volume":3,"node":"cabin","pO2":21000,"pCO2":40,"pInert":80000}],
+  "crew": {"volume":"cabin","count":2},
+  "regulators": [{"volume":"cabin","store":"o2","setpoint":21000,"maxFlow":1e-4,"load":"o2_reg"}],
+  "scrubbers": [{"volume":"cabin","rate":3e-5,"load":"scrubber"}],
+  "leaks": [{"volume":"cabin","area":4e-9}],
+  "links": [{"a":"cabin","b":"airlock","area":5e-3,"control":"inner_valve"},
+            {"a":"airlock","b":"outside","area":5e-3,"control":"outer_valve"}]},
+ "presets": {
+  "running": {"bat":1,"rx1":1,"rx2":1,"tie_ab":1,"tie_a_ess":1,"tie_b_ess":1,"avionics":1,"lights":1,"rx_pump":1,"cab_pump":1,
+              "cabin_heater":1,"o2_reg":1,"scrubber":1},
+  "cold": {"bat":0,"rx1":0,"rx2":0,"tie_ab":0,"tie_a_ess":0,"tie_b_ess":0,"avionics":0,"lights":0,"bay_power":0,"rx_pump":0,"cab_pump":0,
+           "cabin_heater":0,"o2_reg":0,"scrubber":0,"rad_deploy":0}}
+}

@@ -11,6 +11,8 @@ M1's plan is written: `2026-12-14-dgv-m1-systems-engine.md`.
 
 **2026-12-15 hull pick:** concept 5 + two-panel V radiator (`out/concept/dgv_hull/round2/a.png`, `turnaround_a/sheet.png`); the DG-V became **nuclear** (bimodal NTR mains also make power; nuclear hover/retro; chemical RCS; no fuel cells, no solar) with a **large** bay. Spec revised (§ "User decisions (2026-12-15)", §2.1). New milestone **M1b** (reactor source), plan `2026-12-15-dgv-m1b-reactor.md`.
 
+**M1b landed 2026-12-15** (branch `dgv/m1-systems`): `SourceType::Reactor` in `Src/Systems`, `Systems.Reactor` (21 tests) + 3 DG-V long runs on `Tests/Systems/dgv_nuclear.json` (the DG-V systems draft for M2); warp planning matches fine steps within 0.2 %. Systems tests 11/11.
+
 | # | Milestone | Spec sections | Delivers | Depends on | User gate |
 |---|---|---|---|---|---|
 | M0 | Hull concepts | 8 (hull), concept-to-part stages 1–3 | Brief (DG silhouette, bay with doors, radiator, hatch, dock, gear, RCS, main/retro/hover, solar area, no scram), style render, round of 6 + gallery, turnaround of the pick. Outputs `out/concept/dgv_hull/`. Runs alongside M1. **Picked 2026-12-15: 5, radiator A.** | — | **Pick a concept; approve the turnaround** |
