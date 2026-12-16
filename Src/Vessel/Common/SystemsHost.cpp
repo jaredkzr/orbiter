@@ -204,6 +204,7 @@ bool SystemsHost::Channel (const std::string &name, double &value) const
 	if (name == "sys:caution") { value = sys.Warn().MasterCaution() ? 1 : 0; return true; }
 	if (name == "sys:warning") { value = sys.Warn().MasterWarning() ? 1 : 0; return true; }
 	if (name == "sys:alerts") { value = (double)sys.Warn().Active().size(); return true; }
+	if (name == "sys:reasonlen") { value = (double)sys.Warn().CrewReason().size(); return true; } // (tests: a reason is given)
 	if (name == "sys:failures") { value = sys.FailuresEnabled() ? 1 : 0; return true; }
 	if (Starts(name, "sys:alert:", id)) {
 		value = 0;

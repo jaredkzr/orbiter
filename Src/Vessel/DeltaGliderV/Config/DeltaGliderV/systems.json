@@ -1,6 +1,6 @@
 {
  "format": 1,
- "_notes": "The DeltaGlider V's systems (M2; drafted and tuned in M1b as Tests/Systems/dgv_nuclear.json). Two bimodal reactors, one per main engine, each on its own main bus; a battery on the essential bus starts them. The two-panel radiator (32 m2 both faces) sheds the reactors' waste heat; stowed it sheds 3 %. rad_switch is the pilot's switch; rad_deployed is set by the ship from the radiator's real position (it takes 50 s and needs hydraulics). Valve loads gate the engines (main_valves: main engines; aux_valves: hover and retro; rcs_valves: the chemical RCS); hydraulics move the gear and doors; hud, mfd_l, mfd_r power the instruments.",
+ "_notes": "The DeltaGlider V's systems (M2; drafted and tuned in M1b as Tests/Systems/dgv_nuclear.json). Two bimodal reactors, one per main engine, each on its own main bus; a battery on the essential bus starts them. The two-panel radiator (32 m2 both faces) sheds the reactors' waste heat; stowed it sheds 3 %. rad_switch is the pilot's switch; rad_deployed is set by the ship from the radiator's real position (it takes 50 s and needs hydraulics). Valve loads gate the engines (main_valves: main engines; aux_valves: hover and retro; rcs_valves: the chemical RCS); hydraulics move the gear and doors; hud, mfd_l, mfd_r power the instruments. Cabin (M2 tuning in a host-like orbit, any attitude): the cabin is insulated from the hull (4 W/K each side, multilayer insulation); the cabin loop's bypass valve regulates it to the set point + 1 K over an 8 m2 silver-Teflon radiator; the 1.5 kW heater holds it from below.",
  "controls": [
   {
    "id": "bat",
@@ -410,12 +410,12 @@
    {
     "a": "cabin",
     "b": "hull_up",
-    "G": 15
+    "G": 4
    },
    {
     "a": "cabin",
     "b": "hull_low",
-    "G": 15
+    "G": 4
    },
    {
     "a": "hull_up",
@@ -451,9 +451,9 @@
    {
     "id": "cab_rad",
     "node": "cab_radiator",
-    "area": 5,
-    "emissivity": 0.9,
-    "absorptivity": 0.15,
+    "area": 8,
+    "emissivity": 0.85,
+    "absorptivity": 0.1,
     "normal": [
      0,
      1,
@@ -488,7 +488,12 @@
      "cab_radiator"
     ],
     "G": 400,
-    "pumpLoad": "cab_pump"
+    "pumpLoad": "cab_pump",
+    "regulate": {
+     "node": "cabin",
+     "setControl": "cabin_temp_set",
+     "band": 1
+    }
    }
   ],
   "heaters": [

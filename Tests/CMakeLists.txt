@@ -598,6 +598,14 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.InterstellarTest PROPERTIES TIMEOUT 400)
 	# black holes: orbit, hover and fall in a Kerr spacetime
 	set_tests_properties(Scenario.BlackHoleTest PROPERTIES TIMEOUT 300)
+	# DeltaGlider V: the Systems failures option, off (warnings only) and on (a second run of the same scenario)
+	set_tests_properties(Scenario.DGVFailuresTest PROPERTIES ENVIRONMENT "ORBITER_SYSTEMS_FAILURES=0")
+	add_test(
+		NAME Scenario.DGVFailuresOnTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${CMAKE_SOURCE_DIR}/Scenarios/Tests/DGVFailuresTest.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVFailuresOnTest PROPERTIES TIMEOUT 60 ENVIRONMENT "ORBITER_SYSTEMS_FAILURES=1")
 	set_tests_properties(Scenario.BlackHoleTidesTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 	# the Solar System's neighbours: stars of the catalogue, a binary's orbit, the origin in another system
 	set_tests_properties(Scenario.SystemsTest PROPERTIES TIMEOUT 200)

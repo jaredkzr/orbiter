@@ -1,0 +1,23 @@
+BEGIN_DESC
+DeltaGlider V: from cold and dark, the quick start brings every bus and both reactors up with no alerts; cold and dark again, the documented switch order does the same within the reactors' start time
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVQuickStartTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship QV
+END_FOCUS
+
+BEGIN_SHIPS
+QV:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+  PRPLEVEL 0:1.000 1:1.000
+  SYS PRESET cold
+END
+END_SHIPS

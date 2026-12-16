@@ -1,5 +1,5 @@
 {"format": 1,
- "_notes": "First draft of the DeltaGlider V's systems (M1b). Two bimodal reactors, one per main engine, each on its own main bus; a battery on the essential bus starts them. The deployable two-panel radiator (2 x 4 m x 2 m, both faces: 32 m2) sheds the reactors' waste heat; folded in the spine it sheds 3 % (plus air cooling in an atmosphere), so in orbit the reactors heat up and derate until it is deployed. Cabin and avionics reject heat to a separate low-temperature body radiator. O2 for 2 crew for about 5 weeks. No fuel cells, no H2, no solar. M2 copies this into Vessels/DeltaGliderV/systems.json and tunes it.",
+ "_notes": "First draft of the DeltaGlider V's systems (M1b). Two bimodal reactors, one per main engine, each on its own main bus; a battery on the essential bus starts them. The deployable two-panel radiator (2 x 4 m x 2 m, both faces: 32 m2) sheds the reactors' waste heat; folded in the spine it sheds 3 % (plus air cooling in an atmosphere), so in orbit the reactors heat up and derate until it is deployed. Cabin and avionics reject heat to a separate low-temperature body radiator. O2 for 2 crew for about 5 weeks. No fuel cells, no H2, no solar. M2 copies this into Vessels/DeltaGliderV/systems.json and tunes it. M2 retune for a real orbit in any attitude: the cabin is insulated from the hull (4 W/K each side, multilayer insulation); the cabin loop's bypass valve regulates it to the set point + 1 K over an 8 m2 silver-Teflon radiator; the heater holds it from below.",
  "controls": [
   {"id":"bat","positions":2,"initial":1},
   {"id":"rx1","positions":2,"initial":1}, {"id":"rx2","positions":2,"initial":1},
@@ -40,15 +40,16 @@
    {"id":"hull_up","capacity":900000,"initial":285,"surfaces":[{"area":60,"absorptivity":0.3,"emissivity":0.8,"normal":[0,1,0]}],"convectionArea":60,"aeroShare":0.2},
    {"id":"hull_low","capacity":900000,"initial":285,"surfaces":[{"area":60,"absorptivity":0.6,"emissivity":0.85,"normal":[0,-1,0]}],"convectionArea":60,"aeroShare":0.8}],
   "conductors": [
-   {"a":"cabin","b":"hull_up","G":15}, {"a":"cabin","b":"hull_low","G":15}, {"a":"hull_up","b":"hull_low","G":50},
+   {"a":"cabin","b":"hull_up","G":4}, {"a":"cabin","b":"hull_low","G":4}, {"a":"hull_up","b":"hull_low","G":50},
    {"a":"rx1_core","b":"hull_low","G":3}, {"a":"rx2_core","b":"hull_low","G":3}],
   "radiators": [
    {"id":"rad","node":"radiator","area":32,"emissivity":0.9,"absorptivity":0.2,"normal":[0,1,0],"control":"rad_deploy","stowedFactor":0.03},
-   {"id":"cab_rad","node":"cab_radiator","area":5,"emissivity":0.9,"absorptivity":0.15,"normal":[0,1,0]}],
+   {"id":"cab_rad","node":"cab_radiator","area":8,"emissivity":0.85,"absorptivity":0.1,"normal":[0,1,0]}],
   "loops": [
    {"id":"rx1_loop","nodes":["rx1_core","radiator"],"G":1500,"pumpLoad":"rx_pump"},
    {"id":"rx2_loop","nodes":["rx2_core","radiator"],"G":1500,"pumpLoad":"rx_pump"},
-   {"id":"cab_loop","nodes":["cabin","avionics","cab_radiator"],"G":400,"pumpLoad":"cab_pump"}],
+   {"id":"cab_loop","nodes":["cabin","avionics","cab_radiator"],"G":400,"pumpLoad":"cab_pump",
+    "regulate":{"node":"cabin","setControl":"cabin_temp_set","band":1}}],
   "heaters": [{"node":"cabin","load":"cabin_heater","setControl":"cabin_temp_set","band":1.0}],
   "noseRadius": 1.0},
  "cabin": {
