@@ -563,6 +563,26 @@ void VulkanClient::clbkRenderScene ()
 		scene->RelSelfView (postfx->rel.self);
 		postfx->rel.prepass = scene->PrepassView ();
 	}
+	// ORBITER_VK_EXPOSURE_LOG=<csv>: the exposure each frame, in physical terms
+	// (camera exposure plan M0): the scene's unit is a sunlit white surface at
+	// 1 AU, 4.0e4 cd/m^2; displayed white is then 4.0e4 / E cd/m^2, and a camera
+	// saturating there (ISO 100, L_max = 1.2 * 2^EV100) is at EV100 = log2 (Lw / 1.2)
+	if (static const char *expLog = getenv ("ORBITER_VK_EXPOSURE_LOG"); expLog && *expLog) {
+		static FILE *f = nullptr;
+		static long n = 0;
+		if (!f && (f = fopen (expLog, "w")))
+			fprintf (f, "frame,simt,metered_log2,metered_cdm2,log2_exposure,white_cdm2,ev100,min_exposure,max_exposure,meter_low,meter_high,meter_flames,adapt_strength,sky_boost_stops\n");
+		if (f) {
+			float le2 = 0.0f, ll2 = 0.0f;
+			postfx->ExposureState (le2, ll2);
+			double E = postfx->exposure * (postfx->autoExposure ? std::exp2 ((double)le2) : 1.0);
+			double white = 4.0e4 / std::max (E, 1e-30);
+			fprintf (f, "%ld,%.3f,%.3f,%.6g,%.3f,%.6g,%.2f,%.4g,%.4g,%.3f,%.3f,%.4f,%.2f,%.2f\n", n++, oapiGetSimTime (), ll2, 4.0e4 * std::exp2 ((double)ll2),
+				std::log2 (E), white, std::log2 (white / 1.2), postfx->minExposure, postfx->maxExposure, postfx->meterLow, postfx->meterHigh,
+				postfx->meterFlames, postfx->adaptStrength, scene->SkyBoostStops ());
+			fflush (f);
+		}
+	}
 	postfx->Apply (sceneImage, sceneSize);   // HDR scene -> backbuffer
 	ctx.GpuMark ("post");
 	if (!CleanShotFrame ()) Render2DOverlay (); // panels, MFDs and HUD

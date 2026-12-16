@@ -1,0 +1,57 @@
+# Camera exposure: reference scenes and their real-world targets
+
+Scenes: `Tests/Exposure/scenes` (`Tests/Exposure/run.py make` writes them from their sources). Plan: `docs/superpowers/plans/2026-12-16-vk-camera-exposure.md`.
+
+**Conventions:**
+- **Scene unit:** 1 = a sunlit white Lambertian surface at 1 AU = 4.0e4 cd/m² (solar illuminance about 1.27e5 lx; 1.27e5 / π).
+- **Exposure value:** EV100 = log2(N²/t) at ISO 100.
+- **Metering:** a reflected-light meter (K = 12.5) gives EV100 = log2(L̄ · 100 / 12.5) = log2(8 L̄), with L̄ the scene's mean luminance in cd/m².
+- **Saturation:** a camera saturates (display white) at L_max = 78 / (S · q) · 2^EV100 = 1.2 · 2^EV100 cd/m² (S = 100, q = 0.65).
+- **Exposure in scene units:** E = 4.0e4 / L_max.
+- **Camera limit (user decision D2):** the Milky Way visible but not bright. The brightest Milky Way, about 300 S10 = 2.5e-4 cd/m² (1 S10 = 8.4e-7 cd/m²), sits at about 5 % of display white, so EV100 ≈ −8.
+
+The "Status" column says how a number was obtained:
+- **measured:** a published measurement;
+- **photo:** the exposure photographers used for such a scene;
+- **computed:** derived here from physical values;
+- **estimate:** to be settled by the G1 sheets.
+
+| # | Scene | Main subject and its luminance | Target EV100 | Status and source |
+|---|---|---|---|---|
+| 01 | Sunlit DG in LEO against space (the reported shot) | Sunlit white hull about 4e4 cd/m²; the side facing Earth lit by earthshine (Earth fills about half the sky from 400 km, albedo 0.3): 2–3e4 lx, about 7e3–1e4 cd/m² | 15 sunlit, about 13 for the earthshine side. Sky black. | photo: the sunny-16 rule (f/16, 1/100 s, ISO 100 = EV100 14.6). ISS EVA photos are of that order. computed: the earthshine side. |
+| 02 | DG in Earth's shadow, Milky Way behind | No direct light; the ship faintly lit by airglow and city light; the Milky Way 60–300 S10 (5e-5–2.5e-4 cd/m²) | At the camera limit, about −8; the Milky Way at about 5 % of white | computed (D2) |
+| 03 | Sun in view, 30° off axis, nothing lit | The Sun's disc 1.6e9 cd/m²; zodiacal light at 30° about 2 000 S10 (1.7e-3 cd/m²). The lens's veiling glare from the Sun dominates the dark sky. | Set by the glare: the zodiacal light is not seen beside a sunlit lens. About 8 or more (estimate). | measured: the Sun (mean disc luminance); Leinert 1998 (zodiacal). estimate: the glare, which the PSF model settles (M1). |
+| 04 | Pure sky toward the galactic centre | Milky Way up to about 300 S10 | About −8 (limit); the Milky Way at about 5 % of white | computed (D2) |
+| 05 | Lunar day at Brighton Beach | Sunlit regolith, albedo about 0.12: about 4 800 · cos(i) cd/m² | About 14 | photo: Apollo surface photography, about f/11, 1/250 s at ISO 160 (EV100 ≈ 14.2) |
+| 06 | Lunar night lit by earthshine | Earth seen from the Moon: luminance about 1.2e4 cd/m² over 8.6e-4 sr gives about 10 lx at full Earth, scaled by the scene's Earth phase. Regolith at about 0.4 cd/m² at full Earth. | About 2 at full Earth (lower at a smaller phase) | computed |
+| 07 | KSC at night with city lights | Street-lit ground 1–20 cd/m²; mean over a frame with sky about 0.1–1 cd/m² | About 3 ± 2 | photo: night street photography, EV100 3–5 |
+| 08 | Night pad launch (Atlantis) | Solid rocket plume core about 1e6–1e7 cd/m²; the lit smoke and pad far less | About 10–12 | photo: night launch stills, e.g. f/8, 1/250 s at ISO 800 = EV100 11 |
+| 09 | DG reentry, 70 km, 7.2 km/s (daytime) | The sunlit hull dominates; the shock-layer glow is faint in daylight | About 15 | photo (sunny 16) |
+| 10 | In Saturn's shadow | Sunlit rings at 9.5 AU: about 1 400 lx, albedo about 0.5, about 220 cd/m² | About 10 if the rings fill much of the frame | computed |
+| 11 | Jupiter cloud deck | Sunlight at 5.2 AU is about 4 700 lx at the top of the clouds, less with depth (the scene's deck transmittance) | About 11 at the top of the clouds, falling with depth | computed (top); estimate (depth) |
+| 12 | Black hole disc (Nyx) | The disc's own luminance in the model (fictional) | Full compensation on the disc | no real reference: full compensation is the target |
+| 13 | TRAPPIST-1 e shore, star disc large | Star 2 550 K: disc about 1e7 cd/m² (mostly infrared). Visible illuminance on the planet about 1.7e4 lx; ground of albedo about 0.2 about 1 100 cd/m². | About 13 | computed (blackbody, luminous efficacy about 20 lm/W at 2 550 K) |
+| 14 | Earth daytime at pad 39A | Sunlit ground and structures | About 15 | photo: the sunny-16 rule |
+
+**Old model, for comparison:** `python3 Tests/Exposure/run.py table old` prints where today's exposure lands. The M0 audit records it in `docs/superpowers/specs/2026-12-16-camera-exposure-audit.md`.
+
+## Old model (2026-12-16, before M1): `run.py table old`
+
+Every scene lands between EV100 12.9 and 15.8, daylight exposure everywhere. Night and sky scenes show the sky only through the 20.5-stop sky boost. The metered luminance includes the boosted sky: the galactic-centre view meters 540 cd/m² where its real mean is about 2e-4 cd/m².
+
+| Scene | Metered [cd/m²] | Exposure (log2) | Display white [cd/m²] | EV100 | Exposure limits | Strength | Sky boost [stops] |
+|---|---|---|---|---|---|---|---|
+| 01_leo_sunlit | 625 | 0.379 | 3.08e+04 | 14.65 | 0.6–1.3 | 0.60 | 20.49 |
+| 02_shadow_milkyway | 560 | 2.000 | 1e+04 | 13.02 | 0.15–4 | 0.60 | 20.49 |
+| 03_sun30 | 2.23e+03 | 0.379 | 3.08e+04 | 14.65 | 0.6–1.3 | 0.60 | 18.84 |
+| 04_galactic_centre | 540 | 0.379 | 3.08e+04 | 14.65 | 0.6–1.3 | 0.60 | 20.50 |
+| 05_lunar_day | 8.62e+03 | 0.379 | 3.08e+04 | 14.65 | 0.6–1.3 | 0.60 | 14.93 |
+| 06_lunar_night | 449 | 2.000 | 1e+04 | 13.02 | 0.15–4 | 0.60 | 20.49 |
+| 07_ksc_night | 270 | 2.000 | 1e+04 | 13.02 | 0.15–4 | 0.60 | 20.50 |
+| 08_night_launch | 613 | -0.617 | 6.13e+04 | 15.64 | 0.15–0.6521 | 0.60 | 20.50 |
+| 09_reentry | 3.67e+04 | -0.589 | 6.01e+04 | 15.61 | 0.6–1.3 | 0.60 | 10.85 |
+| 10_saturn_shadow | 833 | 2.000 | 1e+04 | 13.02 | 0.15–4 | 0.60 | 20.50 |
+| 11_jupiter_deck | 1.52e+03 | 2.137 | 9.1e+03 | 12.89 | 0.1637–7.749 | 0.60 | 19.91 |
+| 12_blackhole_disc | 3.2e+04 | -0.751 | 6.73e+04 | 15.78 | 0.0001–1.3 | 0.90 | 11.11 |
+| 13_star_disc | 1.06e+04 | 0.379 | 3.08e+04 | 14.65 | 0.6–1.3 | 0.60 | 14.33 |
+| 14_earth_day | 1.43e+04 | 0.199 | 3.48e+04 | 14.83 | 0.6–1.3 | 0.60 | 13.47 |

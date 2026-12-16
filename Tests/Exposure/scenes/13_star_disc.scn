@@ -1,0 +1,30 @@
+BEGIN_DESC
+Camera exposure reference scene 13_star_disc (Tests/Exposure/run.py; from Scenarios/Exoplanets/TRAPPIST-1 e - On the shore.scn)
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 61000.30
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship GL-E
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET GL-E
+  MODE Extern
+  POS 4.0 -150.0 -10
+  TRACKMODE TargetRelative
+  FOV 60.00
+END_CAMERA
+
+BEGIN_SHIPS
+GL-E:DeltaGlider
+  STATUS Landed TRAPPIST-1 e
+  POS -28.6479000 -22.9183000
+  HEADING 250.00
+  GEAR 1 1.0000
+  PRPLEVEL 0:1.000 1:1.000
+END
+END_SHIPS

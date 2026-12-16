@@ -1,0 +1,35 @@
+BEGIN_DESC
+Camera exposure reference scene 01_leo_sunlit (Tests/Exposure/run.py; from out/zodiacal/extern.scn)
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship DGV-1
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET DGV-1
+  MODE Extern
+  POS 3.20 -25.00 22.00
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_HUD
+  TYPE Orbit
+  REF AUTO
+END_HUD
+
+BEGIN_SHIPS
+DGV-1:DeltaGlider
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 100.0 51982.6685767396
+  AROT 0 0 0
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0.0000 0
+END
+END_SHIPS

@@ -424,6 +424,8 @@ public:
 	/// The eye's adaptation for the sky: the scene's metered luminance
 	/// (log2, of the last frames) dims the Milky Way seen against it
 	void SkyAdapt (float avgLogLum, double dt);
+	/// the sky's gain over its physical brightness [stops]: the dark-adapted eye's less its light adaptation (exposure log)
+	double SkyBoostStops () const { return std::log2 (std::max (skyDarkGain, 1e-30) / 2.1e-11) - skyDim; }
 	/// Orbiter's celestial sphere options have changed
 	void SkyOptionsChanged ();
 	/// The graphics settings that apply at once (GfxSettings) changed
