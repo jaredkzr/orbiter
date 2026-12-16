@@ -1,6 +1,6 @@
 # DeltaGlider V and the ship systems engine — design
 
-Date: 2026-12-14. Status: draft for user approval.
+Date: 2026-12-14. Status: approved 2026-12-14; revised 2026-12-15 for the hull pick (nuclear power and propulsion, large bay, radiator) — revision awaiting user approval.
 
 ## Intent
 
@@ -20,9 +20,10 @@ systems engine** that the DG-V is the first user of, so that other ships
 payload handling too.
 
 Success looks like: a pilot boards a cold-and-dark DG-V on a pad, brings it
-up with switches on the 2D panel (batteries, buses, avionics, fuel cells,
-coolant), flies to orbit, opens the bay and deploys a satellite, watches
-cabin O₂/CO₂ and temperature while managing power through orbital night,
+up with switches on the 2D panel (battery, buses, avionics, coolant, then
+the reactor start-up), flies to orbit, deploys the radiator, opens the bay
+and deploys a satellite, watches cabin O₂/CO₂ and temperature while keeping
+the reactor's heat in balance with the radiator,
 deorbits, lands at a base, unloads a cargo crate onto the pad, and can come
 back later and load it again. Or presses "quick start" and just flies.
 
@@ -35,13 +36,26 @@ back later and load it again. Or presses "quick start" and just flies.
 | Hull | Built **from scratch** with the new asset workflow (concept art → user pick → scripted Blender builder → look review). Not the shelved Oct-2026 overhaul mesh. |
 | Life support | Simplified: **O₂, CO₂, pressure, temperature** only. No water, food, N₂. |
 | Resources / inventory | In scope (see §6). |
-| Payload bay | Small bay. Two jobs: **deploying satellites** and **delivering cargo and supplies to bases**. |
+| Payload bay | Small bay *(superseded 2026-12-15: large bay)*. Two jobs: **deploying satellites** and **delivering cargo and supplies to bases**. |
 | Cargo at a base | **Option B**: unloaded crates become objects on the ground at the base, visible and re-loadable. The base itself does not change (no base stores). |
 | Cockpits | Both 2D and 3D. Order: **basic 3D + full-featured 2D first**, then the detailed 3D cockpit afterwards. |
 | Consequences | A **"Systems failures" game option** (like the Damage option). Off: warnings only, nothing is harmed. On: escalation up to crew incapacitated: controls lock with a clear message saying why; the flight is over, the player reloads. Quick start is **not** a mid-flight fix. |
-| Endurance | A quick-started DG-V lasts **weeks** on its O₂, H₂ and power without resupply: Moon trips comfortably, a long Mars transfer at the edge. |
+| Endurance | A quick-started DG-V lasts **weeks** on its O₂ and power without resupply (2026-12-15: the reactors last years; O₂ and RCS propellant set the limit): Moon trips comfortably, a long Mars transfer at the edge. |
 | Unflown ships | Systems run **only on the ship being flown**. Other engine ships hold their systems state until the player switches to them (then resume; no catch-up). |
 | Architecture | **Approach C**: a shared systems engine; the DG-V is a C++ module using it and owns its cockpits; a `vessel.def` binding comes later. |
+
+## User decisions (2026-12-15, hull pick)
+
+| Topic | Decision |
+|---|---|
+| Hull | **Concept 5** (`out/concept/dgv_hull/round1/05.png`), redrawn as `round2/a.png` + `turnaround_a/sheet.png`: rugged working ship, side-hinged double bay doors, gold-foil bay. |
+| Era | A **near-future nuclear** spacecraft. **No solar panels** on the DG-V. |
+| Payload bay | The concept's **large** bay (about 5 m × 2 m) replaces the small 2.5 m bay. |
+| Radiator | **Deployable, two panels** hinged at the spine behind the bay, raised in a shallow V (option A), white ribbed, about 4 m × 2 m each. |
+| Power | The two main engines are **bimodal nuclear thermal rockets**: idling, their reactors make the ship's electricity (closed Brayton loop); thrusting, they heat hydrogen. No separate power reactor. |
+| Hover and retro | **Nuclear** too: hot hydrogen from the same two reactors, valved to the hover and retro nozzles. |
+| RCS | **Chemical**, its own tank. |
+| Fuel cells | **Dropped** on the DG-V (battery + reactors). The engine keeps fuel cells, APU and solar for other ships (the sample satellite uses solar). |
 
 ## Goals
 
@@ -63,6 +77,11 @@ back later and load it again. Or presses "quick start" and just flies.
 - Wire-level electrical (breakers per circuit, voltage drop, AC/DC
   conversion), fluid-loop thermal (pump curves, coolant flow per pipe).
 - Random failures in this project (state-driven warnings only; see §4.5).
+- Radiation: crew dose, shielding mass, activation, exhaust contamination
+  of the ground under hover. The reactors are heat and power sources only.
+- Reactor physics: neutronics, xenon, fuel burn-up, meltdown. Over-temperature
+  makes the reactor scram and refuse a restart until it cools; nothing more.
+- Hydrogen boil-off (may come later as a tank-heat effect).
 - Converting other stock ships to the engine.
 - The `vessel.def` binding for the engine (planned as a follow-up, see §9;
   the engine must not block it).
@@ -140,10 +159,11 @@ back later and load it again. Or presses "quick start" and just flies.
 ### 2. Electrical (§ engine)
 
 - **Sources**: battery (capacity Wh, charge/discharge rate, state of
-  charge), fuel cell (consumes O₂ + H₂ from stores, makes power and heat;
+  charge), **reactor** (2026-12-15, see §2.1), fuel cell (consumes O₂ + H₂ from stores, makes power and heat;
   start-up time), APU (burns main propellant; ground/low-alt use), solar
   panel (area, efficiency, sun angle; on the DG-V: the radiator panel's
-  back or a deployable array, the hull concept decides).
+  back or a deployable array, the hull concept decides; 2026-12-15: the DG-V
+  has no solar; its sources are two reactors and a battery).
 - **Buses**: a small number of named buses (DG-V: Main A, Main B, an
   Essential bus). Sources and buses connect through switches; a bus tie
   can join them.
@@ -156,16 +176,51 @@ back later and load it again. Or presses "quick start" and just flies.
   stop (→ life support), coolant pump stops (→ thermal).
 - **No** per-circuit breakers, no voltage drop modelling, no AC/DC.
 
+#### 2.1 Reactor (bimodal nuclear thermal) — added 2026-12-15
+
+A generic engine source, written for the DG-V's two main engines but not
+DG-V code.
+
+- **States**: shut down → starting (needs its bus powered for the drum
+  drives and the converter motoring; a few minutes) → online → shut down
+  again by its switch, or **scrammed** automatically by over-temperature.
+- **Power mode** (idling): makes up to `maxPower` W electric through a
+  converter of `efficiency` (≈ 0.2–0.3); the rest of the reactor's thermal
+  power is waste heat into its thermal node, which the coolant loop carries
+  to the radiator.
+- **Thrust mode**: the host passes each reactor's thrust demand (main +
+  hover + retro flow, 0..1). Hydrogen flow carries the reactor heat away,
+  so while thrusting the waste heat leaves with the propellant and full
+  electric power is available. The reactor reports the thrust it can give
+  (0 unless online; a ramp limit from idle to full), and the host scales
+  the main, hover and retro thrusters by it.
+- **Heat limit**: above a derate temperature the electric output falls
+  linearly to zero at the scram temperature, so a stowed radiator or a
+  dead coolant pump means **less power**, then a scram. The derate is
+  warp-stable (at long steps the output is chosen so the step ends at the
+  derate temperature, like the heater planning).
+- **Decay heat** after shutdown or scram (Way–Wigner, a few % of the
+  power before, falling over hours, integrated exactly over each step):
+  the coolant loop and radiator must keep running after a scram.
+- **No fuel store**: the reactors last years.
+- **Cautions/warnings**: REACTOR START (starting), REACTOR HOT (derating),
+  REACTOR SCRAM (warning), REACTOR OFF when its bus wants power.
+
 ### 3. Thermal (§ engine)
 
 - A **lumped node network**: a handful of nodes (DG-V: hull upper, hull
-  lower, wings, cabin, avionics bay, engine bay, propellant, radiator),
+  lower, wings, cabin, avionics bay, engine bay, propellant, radiator;
+  2026-12-15: plus a node per reactor),
   each with heat capacity, conductances between them.
 - **Inputs**: sun and planet IR/albedo on each surface node (area,
   absorptivity, facing), convection with the atmosphere, aerodynamic
   heating at speed (reentry), heat from every powered load and the engines.
 - **Outputs**: radiation to space (emissivity, area), the radiator (deploy
-  state, facing; dumps far more when open and in shade).
+  state, facing; dumps far more when open and in shade). On the DG-V the
+  radiator is sized for both reactors' waste heat at full electric power;
+  stowed (ascent, reentry, atmosphere), it sheds only a fraction, so the
+  reactors derate until it is deployed in orbit. The host refuses to
+  deploy it in dense atmosphere (dynamic pressure limit).
 - **Coolant loop** as one "active transfer" between nodes, pumped (needs
   power), not a fluid model. Heaters as electrical loads with a thermostat.
 - The stock DG's `ThermalSubsys.cpp` is read as a **reference** for the
@@ -182,7 +237,7 @@ Gas volumes: **cabin**, **airlock** (and the outside). Each holds O₂ and
 CO₂ partial pressures plus an inert fill so total pressure is meaningful;
 temperature comes from the thermal node of that volume.
 
-- **O₂**: from O₂ stores (also feeding the fuel cell) through a regulator
+- **O₂**: from O₂ stores (also feeding a fuel cell, on ships that have one) through a regulator
   that holds a set cabin O₂ partial pressure (powered).
 - **CO₂**: crew produce it; a scrubber (powered, with a fan) removes it;
   scrubber capacity can saturate (a consumable cartridge count is a
@@ -217,7 +272,10 @@ step. Quick start never restores a ship mid-flight.
 - **Cold and dark**: the DG-V can start fully powered down (scenario
   option). A short, logical power-up sequence (≈ 8–15 switch actions):
   battery → essential bus → avionics → fuel cells → main buses →
-  coolant/life support → engine valves.
+  coolant/life support → engine valves. DG-V (2026-12-15): battery →
+  essential bus → avionics → coolant pumps → reactor 1 and 2 start (minutes,
+  on battery) → main buses → life support → engine valves; radiator deploy
+  after orbit insertion.
 - **Quick start**: one action (a panel button + a key) runs the sequence
   instantly. New DG-V scenarios default to a *running* ship; cold and dark
   is a separate scenario.
@@ -228,7 +286,10 @@ step. Quick start never restores a ship mid-flight.
 
 - **Stores**: named quantities a ship carries: main/RCS propellant
   (Orbiter tanks remain the propellant truth; the engine mirrors them), O₂,
-  H₂ (fuel cell), battery energy, scrubber cartridges (if used). The
+  H₂ (fuel cell), battery energy, scrubber cartridges (if used). DG-V
+  (2026-12-15): main propellant is liquid hydrogen (Orbiter tank) feeding
+  main, hover and retro; RCS has its own chemical propellant tank; O₂ store
+  for the cabin; no H₂ store. The
   engine owns the non-propellant stores and their mass, which is pushed
   into the vessel's mass each step.
 - **Inventory** = stores + bay contents. A ship-status MFD page (or 2D
@@ -240,9 +301,9 @@ step. Quick start never restores a ship mid-flight.
 
 ### 7. Payload bay
 
-- A **small** bay on the DG-V's back (size set by the hull concept; target
-  roughly 2–3 m long, fits one small satellite or 2–4 crates), with
-  powered (hydraulic) doors.
+- A bay on the DG-V's back, with powered (hydraulic) doors. 2026-12-15: the
+  **large** bay of concept 5, about 5 m × 2 m, side-hinged double doors:
+  one medium satellite or 4–6 crates.
 - **Slots**: the bay has a few attachment slots (Orbiter attachments).
   What sits in a slot is a separate **vessel**; its mass and CG count
   toward the DG-V while attached (Orbiter does this for attachments; the
@@ -278,9 +339,14 @@ step. Quick start never restores a ship mid-flight.
   carry: DG silhouette, payload bay with doors, radiator, airlock/top
   hatch and dock, gear, RCS, main/retro/hover engines, scram optional
   (builder's call; default **no scramjets**, like DGDef), solar area if
-  chosen. Interior for the VC: a cabin consistent with the exterior.
+  chosen. 2026-12-15: concept 5 + two-panel V radiator, no solar, reactors
+  enclosed in the rear fairings (only the nozzles show). Interior for the VC: a cabin consistent with the exterior.
 - **Flight model**: DG-class performance (mass, thrust, aero) as a
-  starting point; adjusted for the bay and systems mass.
+  starting point; adjusted for the bay and systems mass. 2026-12-15: main,
+  hover and retro burn liquid hydrogen through the reactors and need them
+  online; the propellant numbers are an open question (below).
+- **Plumes**: hydrogen exhaust from a nuclear engine is nearly invisible
+  (faint, no smoke); the look is checked against references in M3.
 - **Damage**: parts declared for the existing destruction system (nose,
   cockpit, wings, engine pods, bay doors, radiator, gear…).
 - **Sound, lights, plumes**: through the existing audio/plume systems;
@@ -350,7 +416,14 @@ step. Quick start never restores a ship mid-flight.
 
 ## Open questions for the user
 
-None left after the builder check (2026-12-14). My calls the user may
+- **(2026-12-15) Performance realism.** A real nuclear thermal rocket
+  (Isp ≈ 900 s, liquid hydrogen at 71 kg/m³) cannot take an 18 m ship from
+  Earth's surface to orbit: the hydrogen alone would need about ten times
+  the hull's volume. Either DG-class numbers (an advanced engine, the stock
+  DG is fictional the same way; keeps the success story) or real numbers
+  (the DG-V is an orbit/Moon/Mars ship and cannot reach Earth orbit alone).
+
+Earlier: none left after the builder check (2026-12-14). My calls the user may
 override: replay via recorded control events; the sample satellite is the
 engine's second user; satellite + crate meshes are simple builder-made
 assets with one combined look review.
