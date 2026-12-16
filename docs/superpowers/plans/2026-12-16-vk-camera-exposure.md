@@ -13,7 +13,7 @@ The user asked for a physically correct exposure model in place of treating some
 
 **Architecture:**
 - **Scale:** the scene unit stays "sunlit white Lambertian surface at 1 AU" (1 = 4.0e4 cd/m², the value `Scene.cpp` already uses). Everything is drawn at its physical value on that scale: the sky at 2.1e-11 per S10 (no 2^20.5), and the Sun's disc at about 4e4 (not `STAR_BRIGHTNESS` 20).
-- **Exposure:** one auto-exposure meters the frame's mean log luminance and fully compensates it (strength 1, now 0.6), within camera limits of about EV100 −9 (astrophotography) to +17.
+- **Exposure:** one auto-exposure meters the frame's mean log luminance and fully compensates it (strength 1, now 0.6), within camera limits from about EV100 −8 (the Milky Way visible, not bright) to +17.
 - **Range:** the frame's values span about 50 stops (faint sky to the Sun's disc). This needs range in the scene image. First it is proven with a 32-bit float scene target (M1). Then the 16-bit target is kept by pre-exposure, scaling each frame by the last frame's exposure, the standard approach of physically based engines (M3).
 - **Glare:** bloom and flare become an energy-conserving point-spread function with no threshold.
 - **What goes:** the old special cases (daylight max exposure, night flame metering, star-disc fill, deck transmittance, black hole disc floor, sky adapt) are removed, or kept only where they describe a real camera behaviour, with a reason written beside them.
@@ -22,15 +22,15 @@ The user asked for a physically correct exposure model in place of treating some
 
 **Based on:** branch `sky/zodiacal-bright` (7beba976: zodiacal light near the Sun no longer capped at 60 000 S10).
 
-## Decisions (asked of the user before M1)
+## Decisions (user, 2026-12-16)
 
-| # | Question | Recommended | Alternatives |
-|---|---|---|---|
-| D1 | Camera or eye? | **Camera** (the user judges renders against photographs) | Eye: adds the Purkinje shift, colourless night vision and minutes-long dark adaptation |
-| D2 | How far the camera can open up | **To astrophotography, about EV100 −9**: the Milky Way shows whenever nothing bright is in view | A video camera (about EV100 0): the sky is almost always black |
-| D3 | Adaptation speed | **A camera's, about 1–2 s** each way, both directions | Instant; or the eye's slow dark adaptation (minutes) |
-| D4 | Enhanced sky mode | **Kept, labelled non-physical** (a long-exposure astrophoto look, opt-in) | Removed |
-| D5 | User exposure control | **An exposure compensation setting (±3 EV)** | None |
+| # | Question | Decision |
+|---|---|---|
+| D1 | Camera or eye | **Camera.** No Purkinje shift, colourless night vision or minutes-long dark adaptation. |
+| D2 | How far the camera opens up | **Far enough to show the sky: the Milky Way visible but not bright.** The brightest Milky Way (about 300 S10 = 2.5e-4 cd/m², the galactic centre region) with nothing else in view shows at about 5 % of linear display white (about 60/255 on screen). With a camera's saturation luminance L_max = 1.2 · 2^EV100 cd/m² (ISO 100, q 0.65), that puts the upper limit at about **EV100 −8**. (At −6 it would be 1.3 %, about 28/255: barely seen. At −9, 12 %: bright.) The limit is fixed in M1 from the G1 sheets. |
+| D3 | Adaptation speed | **About 1–2 s each way**, like a camera. |
+| D4 | Enhanced sky mode | **Removed.** No non-physical sky display. |
+| D5 | Player exposure control | **None.** No exposure compensation setting. |
 
 ## Global Constraints
 
@@ -123,12 +123,12 @@ The user asked for a physically correct exposure model in place of treating some
 - [ ] **Sky at physical brightness:**
   - the gain is `2.1e-11` per S10 (no `exp2(20.5)`) and `SkyAdapt` is not run;
   - the star sprites' scale is derived from the same constant;
-  - the Enhanced mode multiplies on top, opt-in (D4).
+  - the Enhanced mode is ignored with the switch on (D4: removed in M4).
 - [ ] **Sun and star discs at physical luminance.** The Sun's mean disc luminance is 1.6e9 cd/m², about 4.0e4 scene units at 1 AU, with limb darkening. Other stars scale by their surface brightness. `STAR_BRIGHTNESS` goes.
 - [ ] **Metering and adaptation:**
   - The histogram range covers log2 −40 to +16 in scene units: 256 bins of 0.22 stop, or a two-level histogram if the bins are too coarse.
   - `strength` 1 and key 0.18.
-  - Limits EV100 −9 to +17 (D2), converted with the scene unit: EV100 = log2(L · 100 / 12.5), with L in cd/m² metered at key 0.18.
+  - Limits from EV100 about −8 (D2: the brightest Milky Way at ~5 % of display white; fixed from the G1 sheets) to +17, converted with the scene unit: EV100 = log2(L · 100 / 12.5), with L in cd/m² metered at key 0.18.
   - Adaptation per D3.
   - The black cut-off becomes "below the camera's floor"; the empty-space rule (`minLitFrac`) is kept: a camera's evaluative metering weights lit subjects over empty sky, and this is noted as such.
 - [ ] **Glare as a lens point-spread function.** Bloom has no threshold: each level adds a fixed fraction of all light, with weights fitted to a published camera or eye PSF, near-field core plus wide halo, normalised so the total energy is conserved. The flare ghosts' strength becomes a fraction of the Sun's light, not a display level. Clamp before blurring (Review Focus 1).
@@ -169,9 +169,9 @@ The user asked for a physically correct exposure model in place of treating some
 
 - [ ] Delete `skyDarkGain`, `skyDim`, `Scene::SkyAdapt` and `ORBITER_VK_SKY_GAIN`, and the special cases that M2 removed. Make `ORBITER_VK_CAMERA` the only path; remove the switch.
 - [ ] **Settings:**
-  - "Exposure compensation ±3 EV" (D5);
-  - the Enhanced sky mode labelled "long-exposure look (not physical)";
-  - Orbiter's `CSphereBgIntensity` maps to the Enhanced gain only.
+  - the Enhanced sky mode is removed (D4): the `DisplayMode`, `EnhancedContrast`, `Saturation` and `Gain` keys in `Config/VK/Sky.cfg`, `SkySettings::enhanced`, the camera colour matrix path and `GfxSettings` `skyEnhanced`;
+  - no exposure compensation (D5);
+  - Orbiter's `CSphereBgIntensity` no longer scales the sky's brightness: it is physical.
 - [ ] **Tests:**
   - `Vulkan.ExposureCheck`: each reference scene's metered EV100 within ±0.5 EV of `reference.md`, and stable within 0.05 EV over 60 still frames;
   - `Sky.Check` reference values recomputed with reasons;
