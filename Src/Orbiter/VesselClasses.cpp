@@ -80,7 +80,16 @@ namespace vesselclasses {
 			if (same != found.end ()) *same = c;
 			else found.push_back (c);
 		}
-		std::sort (found.begin (), found.end (), [](const Class &a, const Class &b) { return a.name < b.name; });
+		// alphabetical as a player reads it: case-insensitive (byte order put "DeltaGliderV" before the stock
+		// "Deltaglider", and every lower-case class after all upper-case ones); bytes break ties
+		std::sort (found.begin (), found.end (), [](const Class &a, const Class &b) {
+			auto lo = [](unsigned char ch) { return std::tolower (ch); };
+			bool less = std::lexicographical_compare (a.name.begin (), a.name.end (), b.name.begin (), b.name.end (),
+				[&](char x, char y) { return lo ((unsigned char)x) < lo ((unsigned char)y); });
+			bool more = std::lexicographical_compare (b.name.begin (), b.name.end (), a.name.begin (), a.name.end (),
+				[&](char x, char y) { return lo ((unsigned char)x) < lo ((unsigned char)y); });
+			return less || (!more && a.name < b.name);
+		});
 		return found;
 	}
 
