@@ -13,7 +13,7 @@ The user asked for a physically correct exposure model in place of treating some
 
 **Architecture:**
 - **Scale:** the scene unit stays "sunlit white Lambertian surface at 1 AU" (1 = 4.0e4 cd/m², the value `Scene.cpp` already uses). Everything is drawn at its physical value on that scale: the sky at 2.1e-11 per S10 (no 2^20.5), and the Sun's disc at about 4e4 (not `STAR_BRIGHTNESS` 20).
-- **Exposure:** one auto-exposure meters the frame's mean log luminance and fully compensates it (strength 1, now 0.6), within camera limits from about EV100 −8 (the Milky Way visible, not bright) to +17.
+- **Exposure:** one auto-exposure meters the frame's mean log luminance and fully compensates it (strength 1, now 0.6), within camera limits from about EV100 −8 (the Milky Way visible, not bright) to +22, with an automatic neutral-density filter for star and accretion-disc surfaces (D7).
 - **Range:** the frame's values span about 50 stops (faint sky to the Sun's disc). This needs range in the scene image. First it is proven with a 32-bit float scene target (M1). Then the 16-bit target is kept by pre-exposure, scaling each frame by the last frame's exposure, the standard approach of physically based engines (M3).
 - **Glare:** bloom and flare become an energy-conserving point-spread function with no threshold.
 - **What goes:** the old special cases (daylight max exposure, night flame metering, star-disc fill, deck transmittance, black hole disc floor, sky adapt) are removed, or kept only where they describe a real camera behaviour, with a reason written beside them.
@@ -31,6 +31,16 @@ The user asked for a physically correct exposure model in place of treating some
 | D3 | Adaptation speed | **About 1–2 s each way**, like a camera. |
 | D4 | Enhanced sky mode | **Removed.** No non-physical sky display. |
 | D5 | Player exposure control | **None.** No exposure compensation setting. |
+| D6 | Sunlight with distance | **Physical everywhere.** Inverse-square at every distance: no 1 AU floor out to 100 AU (`NEAR_FLUX`, `Scene.cpp:2500`), no compression near stars or for the accretion disc (`Scene.cpp:2505-2509`). The camera compensates. |
+| D7 | A star's or the accretion disc's surface in view (needs EV100 30–41; cameras stop near 22) | **An automatic neutral-density (solar) filter**, as spacecraft cameras carry: when such a surface fills much of the view, the filter engages, so the surface detail (granulation, spots, disc structure) stays. This replaces today's star-disc and disc exposure rules. The camera's own range is EV100 −8 to +22. |
+| D8 | Orbiter's ambient light setting (a fill light of at least 0.01 of sunlight, `Scene.cpp:2538`) | **Removed in the Vulkan client.** Shadows are lit only by real light (earthshine, skylight, planetshine, starlight). |
+
+Audit: `docs/superpowers/specs/2026-12-16-camera-exposure-audit.md` (M0; 44 producers, 30 special cases). Corrections to this plan from it:
+- `VObjects.cpp:804` is the reentry plasma wake, not a beacon.
+- The plume and plasma "shutter blur" depends on frame time, not on the exposure.
+- `sky_bake.comp:160` has the same 60 000-per-band clamp as the zodiacal cube: fix it in M1.
+- The star field has its own glare halo (`StarField.cpp:30-33`): one of it and the lens PSF goes in M1.
+- The bloom threshold leaves out the manual `exposure` factor (harmless while it is 1).
 
 ## Global Constraints
 
@@ -128,7 +138,7 @@ The user asked for a physically correct exposure model in place of treating some
 - [ ] **Metering and adaptation:**
   - The histogram range covers log2 −40 to +16 in scene units: 256 bins of 0.22 stop, or a two-level histogram if the bins are too coarse.
   - `strength` 1 and key 0.18.
-  - Limits from EV100 about −8 (D2: the brightest Milky Way at ~5 % of display white; fixed from the G1 sheets) to +17, converted with the scene unit: EV100 = log2(L · 100 / 12.5), with L in cd/m² metered at key 0.18.
+  - Limits from EV100 about −8 (D2: the brightest Milky Way at ~5 % of display white; fixed from the G1 sheets) to +22; the ND filter (D7) beyond, converted with the scene unit: EV100 = log2(L · 100 / 12.5), with L in cd/m² metered at key 0.18.
   - Adaptation per D3.
   - The black cut-off becomes "below the camera's floor"; the empty-space rule (`minLitFrac`) is kept: a camera's evaluative metering weights lit subjects over empty sky, and this is noted as such.
 - [ ] **Glare as a lens point-spread function.** Bloom has no threshold: each level adds a fixed fraction of all light, with weights fitted to a published camera or eye PSF, near-field core plus wide halo, normalised so the total energy is conserved. The flare ghosts' strength becomes a fraction of the Sun's light, not a display level. Clamp before blurring (Review Focus 1).
