@@ -26,7 +26,7 @@ layout(set = 0, binding = 2) uniform samplerCube zodiacal;
 
 layout(push_constant) uniform Params {
 	vec4 galFromView[3]; // rows of the rotation view -> Galactic (xyz); w: the camera's velocity (view, units of c)
-	vec4 proj;           // 1/fx, 1/fy, fade to skyB, zodiacal light (0, 1)
+	vec4 proj;           // 1/fx, 1/fy, fade to skyB, zodiacal light: S10 per unit of its cube (0: none)
 	vec4 colour[3];      // bands (S10) -> scene RGB (incl. the eye's adaptation)
 	vec4 tone;           // pivot luminance, contrast, saturation, highlight shoulder (0: none)
 } pc;
