@@ -32,7 +32,9 @@ struct NodeDesc {
 };
 struct ConductorDesc { std::string a, b; double G = 0; };
 struct RadiatorDesc { std::string id, node, control; double area = 0, emissivity = 0.9, absorptivity = 0.2, stowedFactor = 0.1; Vec3 normal; };
-struct LoopDesc { std::string id; std::vector<std::string> nodes; double G = 0; std::string pumpLoad; };
+// regNode/regControl (optional "regulate"): a bypass valve on the loop's last link (its radiator) holds regNode at
+// the control's value + regBand: closed at the set point, open at set + 2 band (warp: the flow that ends the step there)
+struct LoopDesc { std::string id; std::vector<std::string> nodes; double G = 0; std::string pumpLoad, regNode, regControl; double regBand = 1; };
 struct HeaterDesc { std::string node, load, setControl; double band = 1; };
 
 struct VolumeDesc { std::string id, node; double volume = 0, pO2 = 21000, pCO2 = 40, pInert = 80000; };

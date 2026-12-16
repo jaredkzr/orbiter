@@ -41,6 +41,7 @@ void Thermal::Init(const Description& d)
 	for (auto& n : d.nodes) { ids.push_back(n.id); T.push_back(std::clamp(n.initial, kMinT, kMaxT)); }
 	heaterDuty.assign(d.heaters.size(), 0.0);
 	heaterPower.assign(d.heaters.size(), 0.0);
+	loopFlow.assign(d.loops.size(), 1.0);
 	for (size_t h = 0; h < d.heaters.size(); h++)
 		for (auto& l : d.loads) if (l.id == d.heaters[h].load) heaterPower[h] = l.power;
 }
@@ -98,6 +99,42 @@ void Thermal::PlanHeaters(double dt, const Environment& env, const NumFn& baseHe
 		Advance(on, dt, env, heat(1.0), control, loadPowered);
 		double span = on[node] - off[node];
 		heaterDuty[h] = span > 1e-9 ? std::clamp((set - off[node]) / span, 0.0, 1.0) : (off[node] < set ? 1.0 : 0.0);
+	}
+}
+
+double Thermal::LoopFlow(const std::string& loop) const
+{
+	for (size_t l = 0; l < desc.loops.size(); l++) if (desc.loops[l].id == loop) return loopFlow[l];
+	return 0;
+}
+
+void Thermal::PlanLoops(double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered)
+{
+	if (!(dt > 0) || !std::isfinite(dt)) return;
+	constexpr double kProportional = 60;
+	for (size_t l = 0; l < desc.loops.size(); l++) {
+		const auto& ld = desc.loops[l];
+		if (ld.regNode.empty()) continue;
+		int node = Index(ld.regNode);
+		double set = control(ld.regControl), band = ld.regBand;
+		if (dt <= kProportional) { loopFlow[l] = std::clamp((T[node] - set) / (2 * band), 0.0, 1.0); continue; }
+		// trial solves with the valve shut and wide open; then the secant on the bracket (the response is not linear)
+		double target = set + band;
+		auto end = [&](double f) { double keep = loopFlow[l]; loopFlow[l] = f; std::vector<double> t = T; Advance(t, dt, env, nodeHeatIn, control, loadPowered); loopFlow[l] = keep; return t[node]; };
+		double t0 = end(0), t1 = end(1);
+		if (t1 >= target) { loopFlow[l] = 1; continue; }   // (even wide open it ends above: all through the radiator)
+		if (t0 <= target) { loopFlow[l] = 0; continue; }
+		// (regula falsi, Illinois: the bracket always shrinks from both sides)
+		double a = 0, b = 1, ta = t0 - target, tb = t1 - target, f = 0.5;
+		int side = 0;
+		for (int k = 0; k < 16; k++) {
+			f = std::clamp(a + ta / (ta - tb) * (b - a), 0.0, 1.0);
+			double tf = end(f) - target;
+			if (std::fabs(tf) < 0.01) break;
+			if (tf > 0) { a = f; ta = tf; if (side == 1) tb *= 0.5; side = 1; }
+			else { b = f; tb = tf; if (side == -1) ta *= 0.5; side = -1; }
+		}
+		loopFlow[l] = f;
 	}
 }
 
@@ -171,9 +208,14 @@ void Thermal::SubStep(std::vector<double>& T, double dt, const Environment& env,
 	std::vector<double> G(n * n, 0.0);
 	auto link = [&](int a, int b, double g) { if (a >= 0 && b >= 0 && a != b) { G[a * n + b] += g; G[b * n + a] += g; } };
 	for (const auto& c : desc.conductors) link(Index(c.a), Index(c.b), c.G);
-	for (const auto& l : desc.loops)
+	for (size_t li = 0; li < desc.loops.size(); li++) {
+		const auto& l = desc.loops[li];
 		if (l.pumpLoad.empty() || loadPowered(l.pumpLoad))
-			for (size_t k = 0; k + 1 < l.nodes.size(); k++) link(Index(l.nodes[k]), Index(l.nodes[k + 1]), l.G);
+			for (size_t k = 0; k + 1 < l.nodes.size(); k++) {
+				bool valved = !l.regNode.empty() && k + 2 == l.nodes.size(); // (the bypass: the last link, to the radiator)
+				link(Index(l.nodes[k]), Index(l.nodes[k + 1]), valved ? l.G * loopFlow[li] : l.G);
+			}
+	}
 
 	const std::vector<double> T0 = T;
 	std::vector<double> Tk = T;

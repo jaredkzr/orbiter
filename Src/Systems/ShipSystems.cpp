@@ -112,6 +112,11 @@ void ShipSystems::Step(double simt, double dt, const Environment& env)
 		for (auto& h : desc.heaters) if (h.load == load) return true;
 		return false;
 	};
+	// 0. regulated loops set their bypass valves (heaters at their current duty, as last step)
+	therm.PlanLoops(dt, env,
+		[&](const std::string& node) { return elec.LoadHeat(node) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
+		control,
+		[&](const std::string& load) { return elec.LoadPowered(load); });
 	// 1. heaters plan their duty from everything else's heat (last step's loads, crew)
 	therm.PlanHeaters(dt, env,
 		[&](const std::string& node) { return elec.LoadHeat(node, isHeater) + (node == crewNode ? cabin.CrewHeat() : 0.0); },

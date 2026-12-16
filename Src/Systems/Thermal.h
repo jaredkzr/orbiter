@@ -26,6 +26,11 @@ public:
 	// load is switched on.
 	void PlanHeaters(double dt, const Environment& env, const NumFn& baseHeatIn, const NumFn& control,
 		const BoolFn& loadPowered, const BoolFn& available);
+	// Set each regulated loop's bypass valve (LoopDesc::regNode) for the coming step. Short steps (<= 60 s):
+	// proportional, closed at the set point and open at set + 2 band. Longer steps: the flow that ends the
+	// step at set + band (trial solves). nodeHeatIn: W into each node, heaters included.
+	void PlanLoops(double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered);
+	double LoopFlow(const std::string& loop) const;  // 0..1 of the loop's conductance to its radiator; 1 unregulated
 	// the node temperatures after dt with this heat input, without changing the state (trial solve)
 	std::vector<double> Trial(double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered) const;
 	int NodeIndex(const std::string& id) const { return Index(id); }
@@ -49,6 +54,7 @@ private:
 	std::vector<double> T;
 	std::vector<double> heaterDuty;  // per desc.heaters
 	std::vector<double> heaterPower; // W, from the heater's load
+	std::vector<double> loopFlow;    // per desc.loops: the bypass valve (1 = all through the radiator)
 };
 
 } // namespace osys

@@ -233,6 +233,14 @@ void Parse(const json& j, Description& d)
 		}
 		l.G = NumMin(o, w, "G", 0, 0, false, true);
 		l.pumpLoad = Str(o, w, "pumpLoad"); loads.Need(w, "pumpLoad", l.pumpLoad, true);
+		if (o.contains("regulate")) {
+			const json& r = o["regulate"]; std::string wr = w + ".regulate";
+			if (!r.is_object()) Fail(wr, "must be an object");
+			l.regNode = Str(r, wr, "node", true); nodes.Need(wr, "node", l.regNode);
+			l.regControl = Str(r, wr, "setControl", true); controls.Need(wr, "setControl", l.regControl);
+			l.regBand = NumMin(r, wr, "band", 1, 0, true);
+			if (l.nodes.size() < 2) Fail(w + ".nodes", "a regulated loop needs at least two nodes");
+		}
 		d.loops.push_back(l);
 	}
 	for (size_t i = 0; i < Arr(th, "heaters", "thermal").size(); i++) {

@@ -195,3 +195,50 @@ TEST_CASE("at a long step the heater runs the duty that ends at the set point", 
 	CHECK(r.th.HeaterDuty("h") == 0);
 	CHECK_FALSE(r.th.HeaterWants("h"));
 }
+
+TEST_CASE("a regulated loop's bypass holds its node above the set point", "[systems][thermal][regulate]")
+{
+	// a cabin node with a pumped loop to a radiator; the loop's bypass valve regulates the cabin. Without the valve
+	// the cabin's temperature follows its heat load; with it, any load the radiator can carry ends near set + band.
+	const char* json = R"({"format":1,
+		"controls":[{"id":"set","min":285,"max":300,"initial":294}],
+		"thermal":{"nodes":[{"id":"cab","capacity":250000,"initial":294},{"id":"rad","capacity":20000,"initial":290}],
+			"radiators":[{"id":"r","node":"rad","area":10,"emissivity":0.9,"absorptivity":0.15,"normal":[0,1,0]}],
+			"loops":[{"id":"l","nodes":["cab","rad"],"G":400%REG%}]}})";
+	auto make = [&](bool reg) {
+		std::string j = json;
+		j.replace(j.find("%REG%"), 5, reg ? R"(,"regulate":{"node":"cab","setControl":"set","band":1})" : "");
+		return j;
+	};
+	for (double dt : {1.0, 600.0}) for (double q : {300.0, 2500.0}) {
+		Rig free(make(false)), held(make(true));
+		for (Rig* r : {&free, &held}) {
+			r->heat["cab"] = q;
+			for (double t = 0; t < 4 * 86400; t += dt) {
+				r->th.PlanLoops(dt, r->env,
+					[r](const std::string& n) { auto it = r->heat.find(n); return it == r->heat.end() ? 0.0 : it->second; },
+					[r](const std::string& c) { auto it = r->ctl.find(c); return it == r->ctl.end() ? 0.0 : it->second; },
+					[](const std::string&) { return true; });
+				r->Step(dt);
+			}
+		}
+		INFO("dt " << dt << " s, " << q << " W: free " << free.th.Temp("cab") << " K, regulated " << held.th.Temp("cab") << " K, valve " << held.th.LoopFlow("l"));
+		if (q < 1000) CHECK(free.th.Temp("cab") < 280);               // the radiator alone over-cools a light load
+		CHECK(held.th.Temp("cab") >= 294 - 0.01);
+		CHECK(held.th.Temp("cab") <= 296 + 0.01);
+		if (dt > 60) CHECK(held.th.Temp("cab") == Approx(295).margin(0.5)); // (warp: the flow that ends the step at set + band)
+		CHECK(held.th.LoopFlow("l") > 0);
+		CHECK(held.th.LoopFlow("l") <= 1);
+	}
+}
+
+TEST_CASE("regulate names a node and a control", "[systems][thermal][regulate]")
+{
+	Description d; std::string err;
+	CHECK_FALSE(LoadDescription(R"({"format":1,"controls":[{"id":"set","min":0,"max":1}],
+		"thermal":{"nodes":[{"id":"a","capacity":1},{"id":"b","capacity":1}],"loops":[{"id":"l","nodes":["a","b"],"G":1,"regulate":{"node":"nope","setControl":"set"}}]}})", d, err));
+	INFO(err);
+	CHECK(err.find("regulate") != std::string::npos);
+	CHECK_FALSE(LoadDescription(R"({"format":1,"controls":[{"id":"set","min":0,"max":1}],
+		"thermal":{"nodes":[{"id":"a","capacity":1},{"id":"b","capacity":1}],"loops":[{"id":"l","nodes":["a","b"],"G":1,"regulate":{"node":"a","setControl":"nope"}}]}})", d, err));
+}

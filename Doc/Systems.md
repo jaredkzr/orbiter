@@ -117,6 +117,7 @@ engines when thrusting (the DG-V has one per main engine).
 - `conductors`: `{a, b, G [W/K]}`.
 - `radiators`: `{id, node, area, emissivity (0.9), absorptivity (0.2), normal, control, stowedFactor (0.1)}` — radiates and absorbs at full area while its control is on, at `stowedFactor` while off.
 - `loops`: `{id, nodes [...], G, pumpLoad}` — a pumped coolant loop: conductance `G` between each consecutive pair while `pumpLoad` is powered.
+  Optional `regulate: {node, setControl, band (1)}`: a bypass valve on the loop's **last** link (put the radiator last) that holds `node` just above the set point, as real cabin loops do: for steps up to 60 s it opens in proportion from the set point (shut) to set + 2·band (wide open); for longer steps (time warp) it takes the flow that ends the step at set + band (trial solves). A heater on the same node with the same set control holds it from below (on under set − band), so the two never fight. Without it, a fixed radiator over-cools a light load in shadow and under-cools a heavy one in sunlight.
 - `heaters`: `{node, load, setControl, band (1)}` — a thermostat on one load. Each step it plans a duty: for steps up to 60 s an on/off thermostat (on below set − band, off above set + band); for longer steps (time warp) the fraction of full power that ends the step at the set point. The heater's load draws power × duty, only while its own switch (if any) is on.
 - `noseRadius` [m] (1) for aerodynamic heating.
 
@@ -227,7 +228,7 @@ missing line keeps the description's initial value.
    warp, pass values averaged over the step** (for example the fraction of
    the step in sunlight × flux), not a sample: a sample aliases against the
    orbit's day/night cycle.
-3. `Step(simt, dt, env)` (order inside: heaters plan their duty, electrical,
+3. `Step(simt, dt, env)` (order inside: regulated loops set their valves, heaters plan their duty, electrical,
    thermal, cabin, alerts); then read state (`Elec().LoadPowered`, alerts...) to
    gate thrusters, MFDs, animations; scale reactor-fed engines by
    `Elec().ThrustAvailable(id)`; add `TotalStoreMass()` to the vessel's mass.
