@@ -60,11 +60,11 @@ void main ()
 		// part of this bin inside the window [lo, hi]
 		float w = max (min (acc + n, hi) - max (acc, lo), 0.0);
 		float logLum = i == 0 ? pc.logLumMin : pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
-		sum += w * logLum;
+		sum += w * (pc.arithmetic > 0.5 ? exp2 (logLum) : logLum);
 		wsum += w;
 		acc += n;
 	}
-	float avg = wsum > 0.0 ? sum / wsum : pc.logLumMin;
+	float avg = wsum > 0.0 ? (pc.arithmetic > 0.5 ? log2 (max (sum / wsum, 1e-37)) : sum / wsum) : pc.logLumMin;
 	float target = clamp ((log2 (pc.key) - avg) * pc.strength, pc.minLogExp, pc.maxLogExp);
 
 	float cur = state.s.logExposure;

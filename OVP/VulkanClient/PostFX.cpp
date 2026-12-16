@@ -30,7 +30,7 @@ namespace {
 		float dt, key, minLogExp, maxLogExp, lowPct, highPct, speedUp, speedDown;
 		float strength, darkLogLum, minLitFrac;
 		float flameFrac;   // fraction of the image left out as flames (the brightest)
-		float logLumMin, logLumRange, rangeStops, pad;
+		float logLumMin, logLumRange, rangeStops, arithmetic;
 	};
 
 	void MemoryBarrier (VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -485,12 +485,17 @@ void PostFX::Meter ()
 	ap.flameFrac = meterFlames;
 	ap.minLitFrac = 0.02f;
 	if (vkc::CameraMode ()) {
-		// the camera (plan M1): full compensation to the photographic key
-		// (18 %), adapting in 1-2 s each way (decision D3: 90 % in 1.5 s),
+		// the camera (plan M1): full compensation, as a reflected-light
+		// meter: the mean luminance L (the light averaged, not its log)
+		// read as EV100 = log2 (L 100 / K), K = 12.5, and a camera at that
+		// EV saturating at 1.2 2^EV100 (ISO 100, q 0.65) - the mean shown at
+		// 12.5 / (1.2 100) = 0.104 of white; adapting in 1-2 s each way
+		// (decision D3: 90 % in 1.5 s),
 		// the histogram over 68 stops (the sky's 2^-30 to an accretion disc's
 		// 2^+26), black below what any exposure shows (the darkest sky
 		// 2^-33) or a sensor's range below the image's brightest part
-		ap.key = 0.18f;
+		ap.key = 12.5f / 120.0f;
+		ap.arithmetic = 1.0f;
 		ap.speedUp = ap.speedDown = 1.5f;
 		ap.strength = 1.0f;
 		ap.darkLogLum = -33.0f;

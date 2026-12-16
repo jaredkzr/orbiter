@@ -22,7 +22,7 @@ layout(push_constant) uniform Params {
 	float logLumMin;   // log2 luminance of bin 1 (bin 0: darker); old model -12, the camera -40
 	float logLumRange; // of bins 1 .. HIST_BINS - 1; old model 20, the camera 68
 	float rangeStops;  // > 0 (the camera): samples this many stops below the brightest (the 98th percentile) count as black too: below what one exposure shows
-	float pad;
+	float arithmetic;  // 1 (the camera): the window's mean luminance, as a reflected-light meter integrates the light (K = 12.5); 0: the mean of its log
 } pc;
 
 struct ExposureState {
