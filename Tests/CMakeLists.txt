@@ -606,6 +606,23 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.DGVFailuresOnTest PROPERTIES TIMEOUT 60 ENVIRONMENT "ORBITER_SYSTEMS_FAILURES=1")
+	# ... its systems saved and loaded (the save test writes the scenario and the values the load test checks)
+	set_tests_properties(Scenario.DGVSaveTest PROPERTIES FIXTURES_SETUP DGVRoundtrip)
+	add_test(
+		NAME Scenario.DGVLoadTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/DGVRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVRoundtrip)
+	# ... recorded and played back
+	set_tests_properties(Scenario.DGVRecordTest PROPERTIES FIXTURES_SETUP DGVRecording)
+	add_test(
+		NAME Scenario.DGVPlaybackTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Playback/DGVRecord.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVPlaybackTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVRecording)
+	set_tests_properties(Scenario.DGVWarpTest PROPERTIES TIMEOUT 300)
 	set_tests_properties(Scenario.BlackHoleTidesTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 	# the Solar System's neighbours: stars of the catalogue, a binary's orbit, the origin in another system
 	set_tests_properties(Scenario.SystemsTest PROPERTIES TIMEOUT 200)

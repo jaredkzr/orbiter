@@ -455,7 +455,7 @@ void DeltaGliderV::clbkSaveState (FILEHANDLE scn)
 	VESSEL4::clbkSaveState (scn);
 	char buf[64];
 	for (int i = 0; i < NDOOR; i++) {
-		std::snprintf (buf, sizeof buf, "%0.4f %d", door[i].pos, (int)door[i].target);
+		std::snprintf (buf, sizeof buf, "%0.6f %d", door[i].pos, (int)door[i].target);
 		oapiWriteScenario_string (scn, (char*)DOOR_EVENT[i], buf);
 	}
 	host.SaveState (scn);

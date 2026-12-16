@@ -1,0 +1,35 @@
+BEGIN_HYPERDESC
+<h1>DeltaGlider V: Pad (cold and dark)</h1>
+<p>The DeltaGlider V on the Shuttle Landing Facility, cold and dark: every switch off. Bring it to life from the Systems MFD: battery, bus ties, avionics and instruments, life support, reactor pump, then the reactors (four minutes to start); valves and hydraulics once they are on. Or press Alt+Q (or QS on the MFD) for a quick start.</p>
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship DGV-1
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET DGV-1
+  MODE Extern
+  POS 4.00 -20.00 25.00
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_HUD
+  TYPE Surface
+END_HUD
+
+BEGIN_SHIPS
+DGV-1:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+  PRPLEVEL 0:1.000 1:1.000
+  SYS PRESET cold
+END
+END_SHIPS
