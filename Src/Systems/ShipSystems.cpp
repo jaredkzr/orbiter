@@ -121,8 +121,13 @@ void ShipSystems::Step(double simt, double dt, const Environment& env)
 			for (auto& l : desc.loads) if (l.id == load) return l.control.empty() || control(l.control) != 0;
 			return false;
 		});
-	// 2. power: a heater's load draws its planned duty; every other load runs full
-	elec.Step(dt, env, control, [&](const std::string& load) { return isHeater(load) ? therm.HeaterDuty(load) : 1.0; });
+	// 2. reactors: at long steps, the electric output whose waste heat ends the step on the derate line
+	PlanReactors(dt, env,
+		[&](const std::string& node) { return elec.LoadHeat(node) - elec.ReactorWaste(node) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
+		control);
+	// 3. power: a heater's load draws its planned duty; every other load runs full
+	elec.Step(dt, env, control, [&](const std::string& load) { return isHeater(load) ? therm.HeaterDuty(load) : 1.0; },
+		[&](const std::string& node) { return therm.Temp(node); });
 
 	therm.Step(dt, env,
 		[&](const std::string& node) { return elec.LoadHeat(node) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
@@ -148,7 +153,65 @@ void ShipSystems::Step(double simt, double dt, const Environment& env)
 	if (o2 >= 0 && stores.Capacity(o2) > 0) in.o2Fraction = stores.Mass(o2) / stores.Capacity(o2);
 	if (h2 >= 0 && stores.Capacity(h2) > 0) in.h2Fraction = stores.Mass(h2) / stores.Capacity(h2);
 	for (auto& n : desc.nodes) if (n.maxTemp > 0) in.nodes.push_back({n.id, therm.Temp(n.id), n.maxTemp});
+	bool onBattery = false;
+	for (auto& id : elec.BatteryIds()) if (elec.SourceOutput(id) > 1e-6) onBattery = true;
+	for (auto& s : desc.sources) {
+		if (s.type != SourceType::Reactor) continue;
+		auto st = elec.ReactorState(s.id);
+		bool hot = st == Electrical::RxState::On && !elec.ReactorThrusting(s.id) && therm.Temp(s.heatNode) > s.limitTemp;
+		in.reactors.push_back({s.id, (int)st, hot, onBattery});
+	}
 	alerts.Step(dt, in, failures);
+}
+
+void ShipSystems::PlanReactors(double dt, const Environment& env, const Thermal::NumFn& baseHeat, const Thermal::NumFn& control)
+{
+	constexpr double kPlanAbove = 60; // shorter steps derate from the node temperature directly
+	std::vector<const SourceDesc*> rx;
+	for (auto& s : desc.sources) {
+		if (s.type != SourceType::Reactor) continue;
+		elec.SetReactorPlan(s.id, -1);
+		auto it = env.thrustDemand.find(s.id);
+		bool thrust = it != env.thrustDemand.end() && it->second > 0.01;
+		if (dt > kPlanAbove && elec.ReactorState(s.id) == Electrical::RxState::On && !thrust) rx.push_back(&s);
+	}
+	if (rx.empty()) return;
+	auto powered = [&](const std::string& load) { return elec.LoadPowered(load); };
+	auto trial = [&](const std::vector<double>& P) {
+		return therm.Trial(dt, env, [&](const std::string& node) {
+			double w = baseHeat(node);
+			for (size_t k = 0; k < rx.size(); k++) if (rx[k]->heatNode == node) w += P[k] * (1 / rx[k]->efficiency - 1);
+			return w;
+		}, control, powered);
+	};
+	// The end-of-step core temperature T(P) against electric output P, and the derate line
+	// P = Pmax (scram - T) / (scram - limit). Trial solves at zero and full output bracket the
+	// crossing; T(P) is not linear (radiation), so refine on the segment that holds it.
+	const size_t n = rx.size();
+	std::vector<double> lo(n, 0.0), hi(n), P(n);
+	for (size_t k = 0; k < n; k++) hi[k] = rx[k]->maxPower;
+	auto Tlo = trial(lo), Thi = trial(hi);
+	std::vector<double> tLo(n), tHi(n);
+	for (size_t k = 0; k < n; k++) { int i = therm.NodeIndex(rx[k]->heatNode); tLo[k] = Tlo[i]; tHi[k] = Thi[i]; }
+	auto cross = [&](size_t k) {
+		const SourceDesc& s = *rx[k];
+		double band = s.scramTemp - s.limitTemp, dP = hi[k] - lo[k];
+		double slope = dP > 1e-9 ? std::max(0.0, tHi[k] - tLo[k]) / dP : 0;
+		double p = s.maxPower * (s.scramTemp - tLo[k] + slope * lo[k]) / (band + s.maxPower * slope);
+		return std::clamp(p, lo[k], hi[k]);
+	};
+	for (int it = 0; it < 3; it++) {
+		for (size_t k = 0; k < n; k++) P[k] = cross(k);
+		if (it == 2) break;
+		auto Tm = trial(P);
+		for (size_t k = 0; k < n; k++) {
+			const SourceDesc& s = *rx[k];
+			double t = Tm[therm.NodeIndex(s.heatNode)];
+			double derate = s.maxPower * std::clamp((s.scramTemp - t) / (s.scramTemp - s.limitTemp), 0.0, 1.0);
+			if (derate < P[k]) { hi[k] = P[k]; tHi[k] = t; } else { lo[k] = P[k]; tLo[k] = t; }
+		}
+	}
+	for (size_t k = 0; k < n; k++) elec.SetReactorPlan(rx[k]->id, P[k]);
 }
 
 std::vector<std::string> ShipSystems::SaveLines() const
@@ -159,6 +222,12 @@ std::vector<std::string> ShipSystems::SaveLines() const
 	for (auto& id : elec.BatteryIds()) out.push_back("SYS BAT " + id + " " + Num(elec.BatteryEnergy(id)));
 	for (auto& id : elec.GeneratorIds())
 		out.push_back("SYS FC " + id + " " + std::to_string((int)elec.FuelCellState(id)) + " " + Num(elec.FuelCellElapsed(id)));
+	for (auto& id : elec.ReactorIds()) {
+		Electrical::RxSave r;
+		elec.GetReactor(id, r);
+		out.push_back("SYS RX " + id + " " + std::to_string(r.state) + " " + Num(r.elapsed) + " " + Num(r.p0) + " " +
+			Num(r.opTime) + " " + Num(r.since) + " " + Num(r.thrust));
+	}
 	for (auto& id : therm.NodeIds()) out.push_back("SYS NODE " + id + " " + Num(therm.Temp(id)));
 	for (auto& l : therm.HeaterLoads()) out.push_back("SYS HEATER " + l + " " + Num(therm.HeaterDuty(l)));
 	for (auto& v : cabin.VolumeIds()) {
@@ -208,6 +277,14 @@ bool ShipSystems::ParseLine(const std::string& line)
 		if (std::find(g.begin(), g.end(), id) == g.end() || !ReadNum(in, st) || !ReadNum(in, el) || !AtEnd(in) || st < 0 || st > 2) return false;
 		elec.SetFuelCellState(id, (Electrical::FcState)(int)st, el);
 		return true;
+	}
+	if (kind == "RX") {
+		double st;
+		Electrical::RxSave r;
+		if (!ReadNum(in, st) || !ReadNum(in, r.elapsed) || !ReadNum(in, r.p0) || !ReadNum(in, r.opTime) || !ReadNum(in, r.since) ||
+			!ReadNum(in, r.thrust) || !AtEnd(in) || st != std::floor(st)) return false;
+		r.state = (int)st;
+		return elec.SetReactor(id, r);
 	}
 	if (kind == "NODE") {
 		auto& n = therm.NodeIds();

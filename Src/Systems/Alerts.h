@@ -22,6 +22,8 @@ struct AlertInputs {
 	double o2Fraction = -1, h2Fraction = -1;                 // store fill; -1 = no such store
 	struct Node { std::string id; double temp, maxTemp; };
 	std::vector<Node> nodes;
+	struct Reactor { std::string id; int state; bool hot; bool offOnBattery; }; // state: Electrical::RxState
+	std::vector<Reactor> reactors;
 };
 
 class Alerts {

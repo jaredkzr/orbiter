@@ -27,6 +27,7 @@ struct Environment {
 	double atmDensity = 0;
 	double airspeed = 0;
 	std::map<std::string, double> extraHeat; // W, keyed by thermal node id
+	std::map<std::string, double> thrustDemand; // 0..1, keyed by reactor source id: the engines' hot-hydrogen flow asked for
 };
 
 constexpr double kSigma = 5.670374e-8;    // Stefan-Boltzmann [W/m²K⁴]

@@ -36,6 +36,7 @@ public:
 	double TotalStoreMass() const { return stores.TotalMass(); }
 
 	// "SYS CTRL <id> <v>", "SYS STORE <id> <kg>", "SYS BAT <id> <J>", "SYS FC <id> <state> <elapsed>",
+	// "SYS RX <id> <state 0..3> <elapsed> <p0> <opTime> <since> <thrust>",
 	// "SYS NODE <id> <K>", "SYS HEATER <load> <duty 0..1>", "SYS GAS <vol> <nO2> <nCO2> <nInert> <T>",
 	// "SYS CREW <count> <status> <impairT> <incapT> <clearT>"
 	std::vector<std::string> SaveLines() const;
@@ -52,6 +53,7 @@ private:
 	int ControlIndex(const std::string& id) const;
 	double Clamp(int i, double v) const;
 	bool Set(int i, double v, double simt, bool log);
+	void PlanReactors(double dt, const Environment& env, const Thermal::NumFn& baseHeat, const Thermal::NumFn& control);
 
 	Description desc;
 	std::vector<double> controls;

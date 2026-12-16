@@ -162,6 +162,7 @@ void Parse(const json& j, Description& d)
 		else if (type == "fuelcell") s.type = SourceType::FuelCell;
 		else if (type == "solar") s.type = SourceType::Solar;
 		else if (type == "apu") s.type = SourceType::Apu;
+		else if (type == "reactor") s.type = SourceType::Reactor;
 		else Fail(w + ".type", "unknown source type '" + type + "'");
 		s.bus = Str(o, w, "bus"); buses.Need(w, "bus", s.bus);
 		s.control = Str(o, w, "control"); controls.Need(w, "control", s.control, true);
@@ -181,6 +182,19 @@ void Parse(const json& j, Description& d)
 			s.maxPower = NumMin(o, w, "maxPower", 0, 0, false, true); s.fuelPerJ = NumMin(o, w, "fuelPerJ", 0, 0, false, true);
 			s.store = Str(o, w, "store"); stores.Need(w, "store", s.store);
 			s.startTime = NumMin(o, w, "startTime", 0, 0, false); s.efficiency = Efficiency(o, w, 0.3); break;
+		case SourceType::Reactor:
+			if (s.heatNode.empty()) Fail(w + ".heatNode", "missing (a reactor needs its core node)");
+			s.maxPower = NumMin(o, w, "maxPower", 0, 0, false, true);
+			s.efficiency = Efficiency(o, w, 0.25);
+			if (s.efficiency >= 1) Fail(w + ".efficiency", "must be below 1 for a reactor");
+			s.startTime = NumMin(o, w, "startTime", 240, 0, false);
+			s.limitTemp = NumMin(o, w, "limitTemp", 0, 0, true, true);
+			s.scramTemp = NumMin(o, w, "scramTemp", 0, 0, true, true);
+			if (!(s.scramTemp > s.limitTemp)) Fail(w + ".scramTemp", "must be above limitTemp");
+			s.rampTime = NumMin(o, w, "rampTime", 5, 0, false);
+			s.thrustLeak = NumMin(o, w, "thrustLeak", 0, 0, false);
+			s.decayFraction = NumMin(o, w, "decayFraction", 0.0622, 0, false);
+			break;
 		}
 		d.sources.push_back(s);
 	}

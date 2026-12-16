@@ -1,6 +1,7 @@
 // Ship systems engine: electrical.
 #include "Electrical.h"
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 
 namespace osys {
@@ -12,7 +13,7 @@ bool On(const ControlFn& control, const std::string& id) { return id.empty() || 
 void Electrical::Init(const Description& d, Stores& st)
 {
 	stores = &st;
-	busIds.clear(); ties.clear(); sources.clear(); loads.clear(); batteryIds.clear(); generatorIds.clear();
+	busIds.clear(); ties.clear(); sources.clear(); loads.clear(); batteryIds.clear(); generatorIds.clear(); reactorIds.clear();
 	for (auto& b : d.buses) busIds.push_back(b.id);
 	for (auto& t : d.ties) ties.push_back({BusIndex(t.a), BusIndex(t.b), t.control});
 	for (auto& s : d.sources) {
@@ -20,6 +21,7 @@ void Electrical::Init(const Description& d, Stores& st)
 		if (s.type == SourceType::Battery) { src.energyJ = std::clamp(s.initial, 0.0, 1.0) * s.capacity_Wh * 3600; batteryIds.push_back(s.id); }
 		if (s.type == SourceType::FuelCell) { src.o2 = st.FindKind("o2"); src.h2 = st.FindKind("h2"); generatorIds.push_back(s.id); }
 		if (s.type == SourceType::Apu) { src.store = st.Find(s.store); generatorIds.push_back(s.id); }
+		if (s.type == SourceType::Reactor) reactorIds.push_back(s.id);
 		sources.push_back(src);
 	}
 	for (auto& l : d.loads) loads.push_back({l, BusIndex(l.bus)});
@@ -77,7 +79,45 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 
 void Electrical::Step(double dt, const Environment& env, const ControlFn& control, const LoadGateFn& gate)
 {
+	Step(dt, env, control, gate, [](const std::string&) { return 0.0; });
+}
+
+double Electrical::DecayEnergy(double f, double p0, double top, double t1, double t2)
+{
+	if (!(t2 > t1) || p0 <= 0 || f <= 0) return 0;
+	t1 = std::max(t1, 0.0); top = std::max(top, 0.0);
+	auto F = [&](double t) { return std::pow(t, 0.8) - std::pow(t + top, 0.8); }; // ∫ t^-0.2 - (t+T)^-0.2 dt, times 0.8
+	return std::max(0.0, f * p0 * (F(t2) - F(t1)) / 0.8);
+}
+
+void Electrical::Step(double dt, const Environment& env, const ControlFn& control, const LoadGateFn& gate, const NumFn& nodeTemp)
+{
 	if (!(dt > 0)) return;
+
+	// 0. reactors: scram, switch, thrust ramp, what each can give this step
+	for (auto& s : sources) {
+		if (s.d.type != SourceType::Reactor) continue;
+		const double T = nodeTemp(s.d.heatNode);
+		const bool on = On(control, s.d.control);
+		auto stop = [&](RxState to) { if (s.rx == RxState::On) s.since = 0; s.rx = to; s.elapsed = 0; };
+		if (s.rx == RxState::Scrammed) { if (!on && T < s.d.limitTemp) s.rx = RxState::Off; }   // latched until switched off cool
+		else if (T >= s.d.scramTemp && s.rx != RxState::Off) stop(RxState::Scrammed);
+		else if (!on) { if (s.rx != RxState::Off) stop(RxState::Off); }
+		else if (s.rx == RxState::Off) { s.rx = RxState::Starting; s.elapsed = 0; }
+
+		double want = 0;
+		if (s.rx == RxState::On) { auto it = env.thrustDemand.find(s.d.id); if (it != env.thrustDemand.end() && std::isfinite(it->second)) want = std::clamp(it->second, 0.0, 1.0); }
+		if (want > s.thrust) s.thrust = s.d.rampTime > 0 ? std::min(want, s.thrust + dt / s.d.rampTime) : want;
+		else s.thrust = want;
+		s.thrusting = s.thrust > 0.01;
+
+		s.cap = 0;
+		if (s.rx == RxState::On) {
+			if (s.thrusting) s.cap = s.d.maxPower; // the propellant is the heat sink
+			else if (s.plan >= 0) s.cap = std::min(s.d.maxPower, s.plan);
+			else s.cap = s.d.maxPower * std::clamp((s.d.scramTemp - T) / (s.d.scramTemp - s.d.limitTemp), 0.0, 1.0);
+		}
+	}
 
 	// 1. generator states (control off stops at once; on starts if there is something to burn)
 	for (auto& s : sources) {
@@ -145,6 +185,9 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 				break;
 			case SourceType::Battery:
 				if (On(control, s.d.control)) bats.push_back(&s);
+				break;
+			case SourceType::Reactor:
+				if (s.rx == RxState::On) { gens.push_back(&s); caps.push_back(s.cap); genCap += s.cap; }
 				break;
 			}
 		}
@@ -218,7 +261,9 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 			double p = genCap > 0 ? fromGens * caps[g] / genCap : 0;
 			gens[g]->output = p;
 			double eff = gens[g]->d.efficiency > 0 ? gens[g]->d.efficiency : 1;
-			gens[g]->heat = p * (1 / eff - 1);
+			if (gens[g]->d.type == SourceType::Reactor && gens[g]->thrusting)
+				gens[g]->heat = gens[g]->d.thrustLeak * gens[g]->thrust * gens[g]->d.maxPower / eff; // the rest leaves with the propellant
+			else gens[g]->heat = p * (1 / eff - 1);
 			Consume(*gens[g], p * dt);
 		}
 
@@ -228,9 +273,25 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 
 	// 3. starting generators count up
 	for (auto& s : sources) {
-		if (s.state != FcState::Starting) continue;
+		if (s.d.type == SourceType::Reactor || s.state != FcState::Starting) continue;
 		s.elapsed += dt;
 		if (s.elapsed >= s.d.startTime) s.state = FcState::On;
+	}
+	// reactors: start clock (needs its bus: drum drives, converter motoring), running time, decay heat
+	for (auto& s : sources) {
+		if (s.d.type != SourceType::Reactor) continue;
+		if (s.rx == RxState::On) {
+			s.opTime += dt;
+			double thermal = s.output / s.d.efficiency; // power-mode heat only: a burn's own decay heat leaves with the cooldown flow
+			s.p0 += (thermal - s.p0) * (1 - std::exp(-dt / 60.0));
+			continue;
+		}
+		s.heat += DecayEnergy(s.d.decayFraction, s.p0, s.opTime, s.since, s.since + dt) / dt;
+		s.since += dt;
+		if (s.rx == RxState::Starting && s.bus >= 0 && busPowered[s.bus]) {
+			s.elapsed += dt;
+			if (s.elapsed >= s.d.startTime) { s.rx = RxState::On; s.elapsed = s.d.startTime; }
+		}
 	}
 }
 
@@ -296,8 +357,74 @@ double Electrical::FuelCellElapsed(const std::string& id) const
 
 void Electrical::StartSourcesNow()
 {
-	for (auto& s : sources)
+	for (auto& s : sources) {
 		if (s.d.type == SourceType::FuelCell || s.d.type == SourceType::Apu) { s.state = FcState::On; s.elapsed = s.d.startTime; }
+		// a scram is a heat problem: quick start is not a fix for it
+		if (s.d.type == SourceType::Reactor && s.rx != RxState::Scrammed) { s.rx = RxState::On; s.elapsed = s.d.startTime; }
+	}
+}
+
+Electrical::RxState Electrical::ReactorState(const std::string& id) const
+{
+	const Source* s = FindSource(id);
+	return s && s->d.type == SourceType::Reactor ? s->rx : RxState::Off;
+}
+
+double Electrical::ReactorElapsed(const std::string& id) const
+{
+	const Source* s = FindSource(id);
+	return s && s->d.type == SourceType::Reactor ? s->elapsed : 0;
+}
+
+double Electrical::ReactorCapacity(const std::string& id) const
+{
+	const Source* s = FindSource(id);
+	return s && s->d.type == SourceType::Reactor ? s->cap : 0;
+}
+
+double Electrical::ThrustAvailable(const std::string& id) const
+{
+	const Source* s = FindSource(id);
+	return s && s->d.type == SourceType::Reactor ? s->thrust : 0;
+}
+
+bool Electrical::ReactorThrusting(const std::string& id) const
+{
+	const Source* s = FindSource(id);
+	return s && s->d.type == SourceType::Reactor && s->thrusting;
+}
+
+double Electrical::ReactorWaste(const std::string& node) const
+{
+	double w = 0;
+	for (auto& s : sources)
+		if (s.d.type == SourceType::Reactor && s.rx == RxState::On && !s.thrusting && s.d.heatNode == node) w += s.heat;
+	return w;
+}
+
+void Electrical::SetReactorPlan(const std::string& id, double watts)
+{
+	Source* s = FindSource(id);
+	if (s && s->d.type == SourceType::Reactor) s->plan = std::isfinite(watts) ? watts : -1;
+}
+
+bool Electrical::GetReactor(const std::string& id, RxSave& out) const
+{
+	const Source* s = FindSource(id);
+	if (!s || s->d.type != SourceType::Reactor) return false;
+	out = {(int)s->rx, s->elapsed, s->p0, s->opTime, s->since, s->thrust};
+	return true;
+}
+
+bool Electrical::SetReactor(const std::string& id, const RxSave& in)
+{
+	Source* s = FindSource(id);
+	if (!s || s->d.type != SourceType::Reactor) return false;
+	for (double v : {in.elapsed, in.p0, in.opTime, in.since, in.thrust}) if (!std::isfinite(v) || v < 0) return false;
+	if (in.state < 0 || in.state > 3 || in.thrust > 1) return false;
+	s->rx = (RxState)in.state; s->elapsed = in.elapsed; s->p0 = in.p0; s->opTime = in.opTime; s->since = in.since; s->thrust = in.thrust;
+	s->thrusting = s->thrust > 0.01;
+	return true;
 }
 
 std::vector<std::string> Electrical::ShedLoads() const

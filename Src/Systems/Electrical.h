@@ -15,12 +15,17 @@ using LoadGateFn = std::function<double(const std::string&)>; // per load id: 0 
 class Electrical {
 public:
 	enum class FcState { Off, Starting, On };
+	enum class RxState { Off, Starting, On, Scrammed };
+	using NumFn = std::function<double(const std::string&)>;
+	struct RxSave { int state = 0; double elapsed = 0, p0 = 0, opTime = 0, since = 0, thrust = 0; }; // a reactor's whole state
 
 	void Init(const Description& d, Stores& stores);
 	// One step. Controls are read through `control` (an empty control id means "always on").
 	void Step(double dt, const Environment& env, const ControlFn& control);
 	// gate: scales each load's power by load id (0 = off; a gated-off load is not "shed")
 	void Step(double dt, const Environment& env, const ControlFn& control, const LoadGateFn& gate);
+	// nodeTemp: thermal node temperatures at the start of the step (reactor derate and scram)
+	void Step(double dt, const Environment& env, const ControlFn& control, const LoadGateFn& gate, const NumFn& nodeTemp);
 
 	bool BusPowered(const std::string& bus) const;
 	bool LoadPowered(const std::string& load) const;
@@ -40,8 +45,26 @@ public:
 	const std::vector<std::string>& BatteryIds() const { return batteryIds; }
 	const std::vector<std::string>& GeneratorIds() const { return generatorIds; }
 
+	// reactors (bimodal: power when idling, hot hydrogen when thrusting)
+	RxState ReactorState(const std::string& id) const;
+	double ReactorElapsed(const std::string& id) const;   // s into its start-up
+	double ReactorCapacity(const std::string& id) const;  // W electric it could give this step
+	double ThrustAvailable(const std::string& id) const;  // 0..1 of full engine flow this step
+	bool ReactorThrusting(const std::string& id) const;
+	double ReactorWaste(const std::string& node) const;   // W of power-mode waste heat on a node last step (online reactors)
+	void SetReactorPlan(const std::string& id, double watts); // cap on electric output for the next step; < 0 = none
+	bool GetReactor(const std::string& id, RxSave& out) const;
+	bool SetReactor(const std::string& id, const RxSave& in);
+	const std::vector<std::string>& ReactorIds() const { return reactorIds; }
+	// energy [J] of decay heat between t1 and t2 seconds after shutdown (Way-Wigner, exact integral)
+	static double DecayEnergy(double fraction, double p0, double opTime, double t1, double t2);
+
 private:
-	struct Source { SourceDesc d; int bus; double energyJ = 0; FcState state = FcState::Off; double elapsed = 0; double output = 0; double heat = 0; int store = -1, o2 = -1, h2 = -1; };
+	struct Source {
+		SourceDesc d; int bus; double energyJ = 0; FcState state = FcState::Off; double elapsed = 0; double output = 0; double heat = 0; int store = -1, o2 = -1, h2 = -1;
+		// reactor: state, power before shutdown (thermal, a 60 s average), time run, time since shutdown, thrust, this step's cap, planned cap
+		RxState rx = RxState::Off; double p0 = 0, opTime = 0, since = 0, thrust = 0, cap = 0, plan = -1; bool thrusting = false;
+	};
 	struct Load { LoadDesc d; int bus; bool on = false, powered = false; double power = 0; };
 	struct Tie { int a, b; std::string control; };
 
@@ -57,7 +80,7 @@ private:
 	std::vector<Source> sources;
 	std::vector<Load> loads;
 	std::vector<bool> busPowered;
-	std::vector<std::string> batteryIds, generatorIds;
+	std::vector<std::string> batteryIds, generatorIds, reactorIds;
 	std::vector<std::pair<std::string, double>> extraHeat; // node -> W (source waste heat)
 };
 

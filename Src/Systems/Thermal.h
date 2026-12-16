@@ -26,6 +26,9 @@ public:
 	// load is switched on.
 	void PlanHeaters(double dt, const Environment& env, const NumFn& baseHeatIn, const NumFn& control,
 		const BoolFn& loadPowered, const BoolFn& available);
+	// the node temperatures after dt with this heat input, without changing the state (trial solve)
+	std::vector<double> Trial(double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered) const;
+	int NodeIndex(const std::string& id) const { return Index(id); }
 	double HeaterDuty(const std::string& load) const;
 	bool HeaterWants(const std::string& load) const { return HeaterDuty(load) > 0; }
 	bool SetHeaterWants(const std::string& load, bool on);

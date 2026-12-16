@@ -13,7 +13,7 @@ struct StoreDesc { std::string id, kind; double capacity = 0, initial = 1; };
 struct BusDesc { std::string id; };
 struct TieDesc { std::string a, b, control; };
 
-enum class SourceType { Battery, FuelCell, Solar, Apu };
+enum class SourceType { Battery, FuelCell, Solar, Apu, Reactor };
 struct SourceDesc {
 	std::string id; SourceType type = SourceType::Battery;
 	std::string bus, control, heatNode, store;
@@ -21,6 +21,7 @@ struct SourceDesc {
 	double maxPower = 0, o2PerJ = 0, h2PerJ = 0, fuelPerJ = 0;   // fuel cell / APU
 	double startTime = 0, efficiency = 0.6;
 	double area = 0; Vec3 normal;                                // solar (efficiency shared)
+	double limitTemp = 0, scramTemp = 0, rampTime = 5, thrustLeak = 0, decayFraction = 0.0622; // reactor (maxPower electric, efficiency, startTime shared)
 };
 struct LoadDesc { std::string id, bus, control, heatNode; double power = 0; int priority = 1; };
 

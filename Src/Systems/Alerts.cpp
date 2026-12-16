@@ -89,6 +89,14 @@ void Alerts::Step(double dt, const AlertInputs& in, bool failuresEnabled)
 		else if (n.temp > n.maxTemp - 10) active.push_back({"NODE_HOT:" + n.id, AlertLevel::Caution, Upper(n.id) + " HOT"});
 	}
 
+	for (const auto& r : in.reactors) {
+		const std::string name = "REACTOR " + Upper(r.id);
+		if (r.state == 3) active.push_back({"RX_SCRAM:" + r.id, AlertLevel::Warning, name + " SCRAM"});
+		else if (r.state == 1) active.push_back({"RX_START:" + r.id, AlertLevel::Caution, name + " START"});
+		else if (r.state == 2 && r.hot) active.push_back({"RX_HOT:" + r.id, AlertLevel::Caution, name + " HOT"});
+		else if (r.state == 0 && r.offOnBattery) active.push_back({"RX_OFF:" + r.id, AlertLevel::Caution, name + " OFF"});
+	}
+
 	// crew escalation, only with the failures option on
 	if (!failuresEnabled || crew == CrewStatus::Incapacitated) return;
 	if (impair || incap) {

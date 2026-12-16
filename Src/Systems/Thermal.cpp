@@ -101,6 +101,13 @@ void Thermal::PlanHeaters(double dt, const Environment& env, const NumFn& baseHe
 	}
 }
 
+std::vector<double> Thermal::Trial(double dt, const Environment& env, const NumFn& nodeHeatIn, const NumFn& control, const BoolFn& loadPowered) const
+{
+	std::vector<double> t = T;
+	if (dt > 0 && std::isfinite(dt) && !ids.empty()) Advance(t, dt, env, nodeHeatIn, control, loadPowered);
+	return t;
+}
+
 bool Thermal::SetHeaterWants(const std::string& load, bool on) { return SetHeaterDuty(load, on ? 1.0 : 0.0); }
 
 std::vector<std::string> Thermal::HeaterLoads() const

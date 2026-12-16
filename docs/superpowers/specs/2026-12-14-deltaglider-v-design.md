@@ -1,6 +1,6 @@
 # DeltaGlider V and the ship systems engine — design
 
-Date: 2026-12-14. Status: approved 2026-12-14; revised 2026-12-15 for the hull pick (nuclear power and propulsion, large bay, radiator) — revision awaiting user approval.
+Date: 2026-12-14. Status: approved 2026-12-14; revised 2026-12-15 for the hull pick (nuclear power and propulsion, large bay, radiator) — revision approved 2026-12-15.
 
 ## Intent
 
@@ -344,7 +344,7 @@ step. Quick start never restores a ship mid-flight.
 - **Flight model**: DG-class performance (mass, thrust, aero) as a
   starting point; adjusted for the bay and systems mass. 2026-12-15: main,
   hover and retro burn liquid hydrogen through the reactors and need them
-  online; the propellant numbers are an open question (below).
+  online; **DG-class numbers** (user decision 2026-12-15).
 - **Plumes**: hydrogen exhaust from a nuclear engine is nearly invisible
   (faint, no smoke); the look is checked against references in M3.
 - **Damage**: parts declared for the existing destruction system (nose,
@@ -417,12 +417,10 @@ step. Quick start never restores a ship mid-flight.
 
 ## Open questions for the user
 
-- **(2026-12-15) Performance realism.** A real nuclear thermal rocket
-  (Isp ≈ 900 s, liquid hydrogen at 71 kg/m³) cannot take an 18 m ship from
-  Earth's surface to orbit: the hydrogen alone would need about ten times
-  the hull's volume. Either DG-class numbers (an advanced engine, the stock
-  DG is fictional the same way; keeps the success story) or real numbers
-  (the DG-V is an orbit/Moon/Mars ship and cannot reach Earth orbit alone).
+- ~~(2026-12-15) Performance realism~~ — **decided 2026-12-15: DG-class
+  numbers** (an advanced nuclear engine, fictional like the stock DG's), so
+  the DG-V flies pad → orbit → base as in the success story. A real nuclear
+  thermal rocket could not reach Earth orbit at this size.
 
 Earlier: none left after the builder check (2026-12-14). My calls the user may
 override: replay via recorded control events; the sample satellite is the
