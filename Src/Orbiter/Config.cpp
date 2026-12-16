@@ -81,7 +81,8 @@ CFG_LOGICPRM CfgLogicPrm_default = {
 	0.5,		// InstrUpdDT (MFD update interval [s])
 	1.0,		// PanelScale (old-style 2D instrument panel scale)
 	300.0,		// PanelScrollSpeed (scrolling speed for 2D instrument panel [pixel/s])
-	5.0			// WorldAutosaveMin ([basebuilder] a world's autosave interval [min])
+	5.0,		// WorldAutosaveMin ([basebuilder] a world's autosave interval [min])
+	0			// SystemsFailures ([dgv] warnings only)
 };
 
 CFG_VISUALPRM CfgVisualPrm_default = {
@@ -597,6 +598,7 @@ bool Config::Load(const char *fname)
 	GetBool (ifs, "StartPaused", CfgLogicPrm.bStartPaused);
 	GetInt (ifs, "FlightModel", CfgLogicPrm.FlightModelLevel);
 	GetInt (ifs, "DamageModel", CfgLogicPrm.DamageSetting);
+	GetInt (ifs, "SystemsFailures", CfgLogicPrm.SystemsFailures);
 	if (GetBool (ifs, "UnlimitedFuel", b)) CfgLogicPrm.bLimitedFuel = !b;
 	GetBool (ifs, "RefuelOnPad", CfgLogicPrm.bPadRefuel);
 	GetBool (ifs, "MFDTransparent", CfgLogicPrm.bMfdTransparent);
@@ -1050,6 +1052,8 @@ BOOL Config::Write (const char *fname) const
 			ofs << "FlightModel = " << CfgLogicPrm.FlightModelLevel << '\n';
 		if (CfgLogicPrm.DamageSetting != CfgLogicPrm_default.DamageSetting || bEchoAll)
 			ofs << "DamageModel = " << CfgLogicPrm.DamageSetting << '\n';
+		if (CfgLogicPrm.SystemsFailures != CfgLogicPrm_default.SystemsFailures || bEchoAll)
+			ofs << "SystemsFailures = " << CfgLogicPrm.SystemsFailures << '\n';
 		if (CfgLogicPrm.bLimitedFuel != CfgLogicPrm_default.bLimitedFuel || bEchoAll)
 			ofs << "UnlimitedFuel = " << BoolStr(!CfgLogicPrm.bLimitedFuel) << '\n';
 		if (CfgLogicPrm.bPadRefuel != CfgLogicPrm_default.bPadRefuel || bEchoAll)

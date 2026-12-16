@@ -2318,8 +2318,17 @@ typedef union {
 #define VMSG_DOCKREFUSED       0x0003 ///< docking refused: prm is the vessel's docking port index, context a pointer to a DOCKREFUSEDINFO
 #define VMSG_PARTLOST          0x0004 ///< a structural part broke off: prm is the part's index, context a pointer to a PARTLOSTINFO
 #define VMSG_SPLASHDOWN        0x0005 ///< the vessel came down on the water: context a pointer to its WATERSTATE (entry speed, peak acceleration)
+#define VMSG_CHANNEL_GET       0x0006 ///< a channel's value asked for (oapiVesselChannel on a module vessel): context a pointer to a VESSELCHANNEL; return 1 if known
+#define VMSG_CHANNEL_SET       0x0007 ///< a channel set (oapiSetVesselChannel on a module vessel): context a pointer to a VESSELCHANNEL; return 1 if set
+#define VMSG_ACTION            0x0008 ///< an action run (oapiVesselAction on a module vessel): context the action's name (const char*); return 1 if run
 #define VMSG_USER              0x1000 ///< base index for user-defined messages
 //@}
+
+/// \brief A channel of a module vessel (VMSG_CHANNEL_GET/SET)
+typedef struct {
+	const char *name;  ///< channel name
+	double value;      ///< the value (GET: written by the vessel; SET: the value to set)
+} VESSELCHANNEL;
 
 /**
  * \brief Why two docking ports did not capture each other (VMSG_DOCKREFUSED)
@@ -3038,6 +3047,13 @@ OAPIFUNC bool oapiGetDebrisGroup (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp);
  * \sa oapiGetVesselHiddenTriangles
  */
 OAPIFUNC DWORD oapiGetVesselDamageVersion (OBJHANDLE hVessel);
+
+/**
+ * \brief Whether the "Systems failures" option is on (fork addition): ships with
+ *   systems (power, heat, cabin air) can then incapacitate their crew; off, they
+ *   only warn. ORBITER_SYSTEMS_FAILURES=1 or 0 overrides the configuration.
+ */
+OAPIFUNC bool oapiSystemsFailures ();
 
 /**
  * \brief The triangles of a group of a vessel's mesh not to be drawn (their

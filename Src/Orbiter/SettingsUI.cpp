@@ -558,6 +558,8 @@ void SettingsUI::PageSimulation ()
 	ComboRow ("Flight model", "Vessels that have two flight models use the one chosen.", &l.FlightModelLevel, fmodel, 2);
 	static const char *damage[] = { "No damage", "Damage and failures" };
 	ComboRow ("Damage", "Vessels can be damaged by overloads, heat and impacts.", &l.DamageSetting, damage, 2);
+	static const char *sysfail[] = { "Warnings only", "Failures can end the flight" };
+	ComboRow ("Systems failures", "Ships with systems (power, heat, cabin air): off, they only warn; on, neglect can incapacitate the crew and end the flight.", &l.SystemsFailures, sysfail, 2);
 	// [basebuilder] (read when a world's session starts)
 	SliderRow ("World autosave", "Minutes between a world's autosaves (0: only when the session ends).", &l.WorldAutosaveMin, 0.0, 30.0, "%.0f min");
 

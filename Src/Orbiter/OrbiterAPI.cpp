@@ -231,6 +231,14 @@ DLLEXPORT DWORD oapiGetVesselDamageVersion (OBJHANDLE hVessel)
 	return ((Vessel*)hVessel)->DamageVersion();
 }
 
+DLLEXPORT bool oapiSystemsFailures ()
+{
+	// (ORBITER_SYSTEMS_FAILURES=1 or 0: on or off whatever the configuration says)
+	const char *e = getenv ("ORBITER_SYSTEMS_FAILURES");
+	if (e && *e) return atoi (e) != 0;
+	return g_pOrbiter->Cfg()->CfgLogicPrm.SystemsFailures != 0;
+}
+
 DLLEXPORT DWORD oapiGetVesselHiddenTriangles (OBJHANDLE hVessel, UINT mesh, DWORD grp, BYTE *mask, DWORD ntri)
 {
 	return ((Vessel*)hVessel)->HiddenTriangles (mesh, grp, mask, ntri);

@@ -1162,21 +1162,43 @@ void Destroy (VESSEL *v)
 
 } // namespace generic_vessel
 
-// The API (OrbiterAPI.h): a definition vessel's channels and actions
+// The API (OrbiterAPI.h): a definition vessel's channels and actions; a module
+// vessel answers them through clbkGeneric (VMSG_CHANNEL_GET/SET, VMSG_ACTION)
+static VESSEL3 *ModuleVessel (OBJHANDLE hVessel)
+{
+	if (!hVessel || !g_psys || !g_psys->isVessel((Vessel*)hVessel)) return nullptr;
+	Vessel *vs = (Vessel*)hVessel;
+	if (vs->DefCreated()) return nullptr;
+	VESSEL *v = vs->GetModuleInterface();
+	return v && v->Version() >= 2 ? (VESSEL3*)v : nullptr;
+}
+
 DLLEXPORT bool oapiVesselChannel (OBJHANDLE hVessel, const char *name, double *value)
 {
 	double v = 0;
-	if (!generic_vessel::GetChannel(hVessel, name, v)) return false;
+	if (!generic_vessel::GetChannel(hVessel, name, v)) {
+		VESSEL3 *m = ModuleVessel(hVessel);
+		if (!m || !name) return false;
+		VESSELCHANNEL c = { name, 0.0 };
+		if (m->clbkGeneric(VMSG_CHANNEL_GET, 0, &c) != 1) return false;
+		v = c.value;
+	}
 	if (value) *value = v;
 	return true;
 }
 
 DLLEXPORT bool oapiSetVesselChannel (OBJHANDLE hVessel, const char *name, double value)
 {
-	return generic_vessel::SetChannel(hVessel, name, value);
+	if (generic_vessel::SetChannel(hVessel, name, value)) return true;
+	VESSEL3 *m = ModuleVessel(hVessel);
+	if (!m || !name) return false;
+	VESSELCHANNEL c = { name, value };
+	return m->clbkGeneric(VMSG_CHANNEL_SET, 0, &c) == 1;
 }
 
 DLLEXPORT bool oapiVesselAction (OBJHANDLE hVessel, const char *action)
 {
-	return generic_vessel::RunAction(hVessel, action);
+	if (generic_vessel::RunAction(hVessel, action)) return true;
+	VESSEL3 *m = ModuleVessel(hVessel);
+	return m && action && m->clbkGeneric(VMSG_ACTION, 0, (void*)action) == 1;
 }
