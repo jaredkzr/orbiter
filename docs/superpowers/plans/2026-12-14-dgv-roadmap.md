@@ -15,6 +15,8 @@ M1's plan is written: `2026-12-14-dgv-m1-systems-engine.md`.
 
 **M2 plan** written 2026-12-15: `2026-12-15-dgv-m2-module.md` (branch `dgv/m2-module`).
 
+**M2 landed 2026-12-15** (branch `dgv/m2-module`): `SystemsHost` (`Src/Vessel/Common`), the `DeltaGliderV` module on the stock DG mesh with DG-class numbers (reactors feed main/hover/retro thrust, buses gate valves, hydraulics and instruments, V radiator refused above 5 kPa), Systems MFD (POWER/HEAT/AIR/ALERTS), regulated loops in the engine (the cabin's radiator bypass: 294 ± 1 K in any attitude), Systems failures option, channels for Lua/tests, scenarios (pad running, pad cold and dark, orbit), 11 `Scenario.DGV*` tests (flight, thrust, bus loss, quick start, failures off/on, save/load, record/playback, 4 days at 10⁴×). User doc `Doc/DeltaGliderV.md`. Core fixes on the way: headless `oapiGetMFDMode`, module MFDs' font size, vessel classes sorted case-insensitively. Full serial suite 456/456 (two timing failures under a concurrent GPU load passed alone).
+
 | # | Milestone | Spec sections | Delivers | Depends on | User gate |
 |---|---|---|---|---|---|
 | M0 | Hull concepts | 8 (hull), concept-to-part stages 1–3 | Brief (DG silhouette, bay with doors, radiator, hatch, dock, gear, RCS, main/retro/hover, solar area, no scram), style render, round of 6 + gallery, turnaround of the pick. Outputs `out/concept/dgv_hull/`. Runs alongside M1. **Picked 2026-12-15: 5, radiator A.** | — | **Pick a concept; approve the turnaround** |
