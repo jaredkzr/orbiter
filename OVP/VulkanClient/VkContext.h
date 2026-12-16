@@ -26,6 +26,15 @@ namespace vkc {
 	/// (ORBITER_VK_FRAMETIME=<s>) a fixed one: exposure, sky adaptation and
 	/// the upscaler's history then do not depend on how fast a variant runs
 	double FrameDt (double measured);
+	/// the physical camera exposure model (camera exposure plan M1-M3,
+	/// ORBITER_VK_CAMERA=1): light in physical units throughout (the sky at
+	/// its real brightness, the Sun's disc at its real luminance), a 32-bit
+	/// scene image, one metered exposure within a camera's limits and lens
+	/// glare. Off: the old model, until the plan's M4 removes it
+	bool CameraMode ();
+	/// the scene image's and its histories' format: 32-bit float with the
+	/// camera (its range: about 60 stops in one frame)
+	VkFormat HdrFormat ();
 
 	constexpr uint32_t FRAMES_IN_FLIGHT = 2;
 

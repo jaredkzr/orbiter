@@ -1,0 +1,9 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// Temporal anti-aliasing (taa.glsl), its history in 32-bit floats (the camera exposure model)
+
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define TAA_FORMAT rgba32f
+#include "taa.glsl"

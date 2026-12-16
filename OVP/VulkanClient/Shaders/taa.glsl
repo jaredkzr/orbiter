@@ -7,7 +7,7 @@
 // pixel's neighbourhood (in a luminance-compressed YCoCg space) so that it
 // cannot keep colours that are no longer there.
 
-#version 450
+// (included by taa.comp and taa32.comp: the history's format, TAA_FORMAT)
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -15,7 +15,7 @@ layout(set = 0, binding = 0) uniform sampler2D sceneTex;    // this frame (HDR, 
 layout(set = 0, binding = 1) uniform sampler2D historyTex;  // the previous output
 layout(set = 0, binding = 2) uniform sampler2D velocityTex; // screen motion [uv]
 layout(set = 0, binding = 3) uniform sampler2D prepassTex;  // view normal, depth (w; 0: none)
-layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outImg;
+layout(set = 0, binding = 4, TAA_FORMAT) uniform writeonly image2D outImg;
 layout(set = 0, binding = 5) uniform sampler2D reactiveTex; // plumes, particles: rely more on this frame
 
 layout(push_constant) uniform Params {
@@ -24,12 +24,15 @@ layout(push_constant) uniform Params {
 	vec2 focal;      // projection factors fx, fy
 	float reset;     // 1: discard the history
 	float blend;     // weight of the current frame
+	float exposure;  // the display exposure (the filters work on what is seen; 1 in the old model)
 } pc;
 
 // reversible compression of HDR values, so that bright pixels don't
 // dominate the filters
-vec3 Compress (vec3 c) { return c / (1.0 + max (max (c.r, c.g), c.b)); }
-vec3 Expand (vec3 c) { return c / max (1.0 - max (max (c.r, c.g), c.b), 1e-4); }
+// (on the exposed values: with the camera, light in physical units, a night
+// scene's whole range is far below 1)
+vec3 Compress (vec3 c) { c *= pc.exposure; return c / (1.0 + max (max (c.r, c.g), c.b)); }
+vec3 Expand (vec3 c) { return c / max (1.0 - max (max (c.r, c.g), c.b), 1e-4) / pc.exposure; }
 
 vec3 ToYCoCg (vec3 c)
 {

@@ -29,6 +29,14 @@ public:
 	float bloomThreshold = 1.2f; // displayed brightness (after exposure) above which light blooms
 	float bloomFalloff = 0.6f;   // contribution of each wider level of the glow
 	float flareStrength = 0.05f;
+	/// the camera (vkc::CameraMode): the lens's point-spread function - the
+	/// share of all light scattered (veiling glare; ORBITER_VK_GLARE=share,falloff),
+	/// spread over the bloom chain's levels with weights falloff^level (the
+	/// wide halo's fall with angle), the rest left in place; each flare
+	/// ghost's share of the Sun's light on the screen (ORBITER_VK_FLARE);
+	/// the Sun's disc radius [screen heights], for the ghosts
+	float glareShare = 0.05f, glareFalloff = 0.7f, ghostShare = 1e-4f;
+	float sunDiscR = 0.0f;
 	/// Relativistic view: the scene Doppler shifted per pixel before the
 	/// exposure (doppler.frag); off unless set for the frame
 	struct Relativity {

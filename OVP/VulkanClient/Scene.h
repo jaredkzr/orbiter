@@ -370,6 +370,16 @@ public:
 	/// brighter than any lit surface; the scale of the stars and accretion
 	/// discs drawn as bodies)
 	static constexpr float STAR_BRIGHTNESS = 20.0f;
+	/// the same with the camera (vkc::CameraMode): the Sun's real radiance at
+	/// its disc's centre - its mean, the irradiance at 1 AU (a white surface's
+	/// 1, times pi) over its solid angle there, pi (R_sun / AU)^2, is
+	/// (AU / R_sun)^2 = 4.62e4 (1.85e9 cd/m^2), the centre's 1 / 0.805 of it
+	/// (star.frag's limb law); else STAR_BRIGHTNESS
+	static float StarBrightness ();
+	static constexpr double SUN_DISC_RADIANCE = 46238.0 / 0.805; // (star.frag: the centre's, the quadratic limb law's mean 0.805 of it in green)
+	/// the display exposure of this frame (the last frame's meter, PostFX):
+	/// the temporal filters work on the values as seen
+	float displayExposure = 1.0f;
 
 	/// Interstellar travel: the stars drawn as bodies (discs and glare) and
 	/// the light: a star is a body while its light at the camera is at least
@@ -388,7 +398,9 @@ public:
 	static constexpr double STAR_GLARE_REACH = 0.12;
 	/// a star's glare sprite's strength by its disc's radius in pixels: whole
 	/// for a small disc, gone for a large one (its own light blooms)
-	static double StarGlowFade (double pixelRadius) { return 1.0 - std::clamp ((pixelRadius - 20.0) / 60.0, 0.0, 1.0); }
+	/// (with the camera the lens's glare (PostFX) is the disc's own: the glow
+	/// stays only for a disc under a pixel, as its point)
+	static double StarGlowFade (double pixelRadius) { return vkc::CameraMode () ? 1.0 - std::clamp ((pixelRadius - 0.5) / 0.5, 0.0, 1.0) : 1.0 - std::clamp ((pixelRadius - 20.0) / 60.0, 0.0, 1.0); }
 	/// the angular radius [rad] of the largest star disc (the Sun's or a near
 	/// star's) in or about the view (0: none); the exposure adapts to a large one
 	double StarDiscAngle (double *teff = nullptr) const;
@@ -426,6 +438,9 @@ public:
 	void SkyAdapt (float avgLogLum, double dt);
 	/// the sky's gain over its physical brightness [stops]: the dark-adapted eye's less its light adaptation (exposure log)
 	double SkyBoostStops () const { return std::log2 (std::max (skyDarkGain, 1e-30) / 2.1e-11) - skyDim; }
+	/// 1 S10 in scene radiance (V = 27.78 mag/arcsec^2, 8.4e-7 cd/m^2 over a
+	/// sunlit white surface's 4.0e4 cd/m^2)
+	static constexpr double S10_RADIANCE = 2.1e-11;
 	/// Orbiter's celestial sphere options have changed
 	void SkyOptionsChanged ();
 	/// The graphics settings that apply at once (GfxSettings) changed

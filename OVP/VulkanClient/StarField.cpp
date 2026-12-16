@@ -546,7 +546,9 @@ void StarField::Render (VkCommandBuffer cmd, const float galViewProj[16], float 
 	// a pixel at the centre: (2 / (fx W)) (2 / (fy H)) rad^2
 	double pixDeg2 = 4.0 / (fx * ext.width * fy * ext.height) * std::pow (180.0 / 3.14159265358979323846, 2.0);
 	p.sprite[3] = (float)(gain / pixDeg2);
-	for (int k = 0; k < 2; k++) p.glare[k] = GLARE_SIGMA[k] * ext.height;
+	// (with the camera the lens's glare is PostFX's, for every light alike:
+	// the halos' shares fall into the core)
+	for (int k = 0; k < 2; k++) p.glare[k] = vkc::CameraMode () ? PSF_SIGMA : GLARE_SIGMA[k] * ext.height;
 	p.glare[2] = (float)Years (curObs); // (the stars' motion)
 	p.misc[0] = gain;
 	for (int k = 0; k < 3; k++) p.misc[1 + k] = relBetaGal ? relBetaGal[k] : 0.0f; // (relativistic view: aberrated directions)

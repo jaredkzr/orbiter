@@ -475,13 +475,15 @@ void VulkanClient::clbkRenderScene ()
 		scene->SkyAdapt (ll, vkc::FrameDt (oapiGetSysStep ()));
 	}
 	if (PlumeRenderer *pr = scene->Plumes ()) pr->exposure = postfx->exposure * (postfx->autoExposure ? std::exp2 (le) : 1.0f);
+	scene->displayExposure = postfx->exposure * (postfx->autoExposure ? std::exp2 (le) : 1.0f);
 	scene->Render ();
 	ctx.GpuMark ("effects");
 	VkExtent2D sceneSize;
 	VkImageView sceneImage = scene->ResolveTemporal (sceneSize);
 	ctx.GpuMark ("temporal");
 	postfx->sunOnScreen = scene->SunOnScreen (postfx->sunUV);
-	{
+	if (vkc::CameraMode ()) CameraExposure ();
+	else {
 		double sl = scene->CameraSunlight ();
 		postfx->maxExposure = (float)std::exp2 (std::log2 (4.0) + (std::log2 (DAYLIGHT_MAX_EXPOSURE) - std::log2 (4.0)) * sl);
 		// deep in a gas giant's clouds the eye adapts further, but not
@@ -587,6 +589,50 @@ void VulkanClient::clbkRenderScene ()
 	ctx.GpuMark ("post");
 	if (!CleanShotFrame ()) Render2DOverlay (); // panels, MFDs and HUD
 	ctx.CpuMark ("overlay");
+}
+
+void VulkanClient::CameraExposure ()
+{
+	// The camera (exposure plan M1, decisions D1-D8): one metered exposure
+	// for everything in view, fully compensated (PostFX::Meter), within the
+	// limits of a camera: from EV100 -8 (D2: wide open for the night sky,
+	// the brightest Milky Way at about 5 % of white) to EV100 +22. A camera's
+	// displayed white is L_max = 1.2 * 2^EV100 cd/m^2 (ISO 100, q 0.65), the
+	// scene's unit 4.0e4 cd/m^2: the exposure E = 4.0e4 / L_max.
+	// (ORBITER_VK_EV_LIMITS=lo,hi for the G1 sheets)
+	static double evLo = -8.0, evHi = 22.0;
+	static bool read = false;
+	if (!read) {
+		read = true;
+		if (const char *e = getenv ("ORBITER_VK_EV_LIMITS")) sscanf (e, "%lf,%lf", &evLo, &evHi);
+	}
+	auto exposureAt = [](double ev) { return 4.0e4 / (1.2 * std::exp2 (ev)); };
+	// D7: a star's photosphere or an accretion disc filling much of the
+	// view is far beyond any camera's range (EV100 30-41): an automatic
+	// neutral-density (solar) filter engages, up to ND_STOPS darker
+	constexpr double ND_STOPS = 20.0;
+	double teff = 5772.0;
+	double sa = scene->StarDiscAngle (&teff);
+	double fill = std::clamp ((sa - 0.02) / 0.08, 0.0, 1.0);
+	fill = fill * fill * (3.0 - 2.0 * fill);
+	double nd = scene->LensDisc () ? ND_STOPS : ND_STOPS * fill;
+	postfx->maxExposure = (float)exposureAt (evLo);
+	postfx->minExposure = (float)exposureAt (evHi + nd);
+	postfx->adaptStrength = 1.0f;
+	// an averaging meter over the lit samples (the darkest and the
+	// brightest few left out: glints, the Sun's disc), the photographic key
+	// on their mean; engine flames at night left out as before (exposure
+	// plan G2: metering modes)
+	postfx->meterLow = 0.1f, postfx->meterHigh = 0.95f;
+	double night = 1.0 - std::clamp (scene->CameraSunlight (), 0.0, 1.0);
+	double fl = 0.0;
+	if (PlumeRenderer *pr = scene->Plumes ())
+		fl = std::min (pr->SolidAngle () * scene->ProjX () * scene->ProjY () / 4.0, 0.9);
+	if (FireballRenderer *fb = scene->Fireballs ())
+		fl = std::min (fl + 0.6 * fb->ScreenShare (), 0.9);
+	postfx->meterFlames = (float)(fl * night);
+	// the Sun's disc on the screen [screen heights], for the flare's ghosts
+	postfx->sunDiscR = (float)(sa * scene->ProjY () * 0.5);
 }
 
 void VulkanClient::WarmUp ()

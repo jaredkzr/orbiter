@@ -4965,7 +4965,8 @@ void VPlanet::Render (RenderPass pass)
 	if (isStar) {
 		// the sun's disc is far brighter than any lit surface: its photosphere
 		// (star.frag: limb darkening, granulation, spots)
-		float c[4] = { colour[0] * STAR_BRIGHTNESS, colour[1] * STAR_BRIGHTNESS, colour[2] * STAR_BRIGHTNESS, 1.0f };
+		const float sb = Scene::StarBrightness ();
+		float c[4] = { colour[0] * sb, colour[1] * sb, colour[2] * sb, 1.0f };
 		scene->RelShiftColour (gpos, c); // (relativistic view: not in the prepass, shifted here)
 		scene->DrawStar (mv, c, 5772.0, radius, 1u);
 	} else {

@@ -1,0 +1,9 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// Prefiltered environment cube (envfilter.glsl), in 16-bit floats
+
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define ENV_FORMAT rgba16f
+#include "envfilter.glsl"

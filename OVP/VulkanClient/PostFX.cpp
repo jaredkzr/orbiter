@@ -4,6 +4,9 @@
 #include "PostFX.h"
 #include "GfxSettings.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 #include "post.vert.h"
 #include "bloom_down.frag.h"
@@ -18,7 +21,6 @@
 #include <cstring>
 
 namespace {
-	const VkFormat BLOOM_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
 	constexpr uint32_t MAX_SETS = 32;
 	constexpr uint32_t MAX_STORAGE = 2 * MAX_SETS; // (the meter sets' histogram and state, the state set)
 	constexpr uint32_t HIST_BINS = 256; // as in exposure.glsl
@@ -28,6 +30,7 @@ namespace {
 		float dt, key, minLogExp, maxLogExp, lowPct, highPct, speedUp, speedDown;
 		float strength, darkLogLum, minLitFrac;
 		float flameFrac;   // fraction of the image left out as flames (the brightest)
+		float logLumMin, logLumRange, rangeStops, pad;
 	};
 
 	void MemoryBarrier (VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -52,6 +55,8 @@ namespace {
 bool PostFX::Init (vkc::Context *c)
 {
 	ctx = c;
+	if (const char *e = getenv ("ORBITER_VK_GLARE")) sscanf (e, "%f,%f", &glareShare, &glareFalloff);
+	if (const char *e = getenv ("ORBITER_VK_FLARE")) ghostShare = (float)atof (e);
 	VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
 	sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
 	sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -97,6 +102,8 @@ bool PostFX::Init (vkc::Context *c)
 	plci.pPushConstantRanges = &pcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &layout));
 	VkDescriptorSetLayout three[3] = { setLayout, setLayout, stateSetLayout };
+	VkPushConstantRange tpcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 12 * sizeof(float) }; // (tonemap.frag)
+	plci.pPushConstantRanges = &tpcr;
 	plci.setLayoutCount = 3;
 	plci.pSetLayouts = three;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &toneLayout));
@@ -115,8 +122,8 @@ bool PostFX::Init (vkc::Context *c)
 	bloomStrength = vkc::Gfx ().bloom;
 
 	vs = ctx->CreateShaderModule (spv_post_vert, spv_post_vert_size);
-	downPipe = CreatePipeline (spv_bloom_down_frag, spv_bloom_down_frag_size, BLOOM_FORMAT, false, layout);
-	upPipe = CreatePipeline (spv_bloom_up_frag, spv_bloom_up_frag_size, BLOOM_FORMAT, true, layout);
+	downPipe = CreatePipeline (spv_bloom_down_frag, spv_bloom_down_frag_size, vkc::HdrFormat (), false, layout);
+	upPipe = CreatePipeline (spv_bloom_up_frag, spv_bloom_up_frag_size, vkc::HdrFormat (), true, layout);
 	tonePipe = CreatePipeline (spv_tonemap_frag, spv_tonemap_frag_size, ctx->colorFormat, false, toneLayout);
 	{
 		// relativistic view: scene + prepass, the camera's velocity and its vessel
@@ -126,7 +133,7 @@ bool PostFX::Init (vkc::Context *c)
 		dlci.setLayoutCount = 2, dlci.pSetLayouts = two;
 		dlci.pushConstantRangeCount = 1, dlci.pPushConstantRanges = &dpcr;
 		VK_CHECK(vkCreatePipelineLayout (ctx->device, &dlci, nullptr, &dopplerLayout));
-		dopplerPipe = CreatePipeline (spv_doppler_frag, spv_doppler_frag_size, VK_FORMAT_R16G16B16A16_SFLOAT, false, dopplerLayout);
+		dopplerPipe = CreatePipeline (spv_doppler_frag, spv_doppler_frag_size, vkc::HdrFormat (), false, dopplerLayout);
 	}
 	histPipe = CreateComputePipeline (spv_histogram_comp, spv_histogram_comp_size);
 	adaptPipe = CreateComputePipeline (spv_adapt_comp, spv_adapt_comp_size);
@@ -259,7 +266,7 @@ void PostFX::CreateTargets ()
 		l.extent = { std::max (1u, e.width >> (i + 1)), std::max (1u, e.height >> (i + 1)) };
 		VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
 		ici.imageType = VK_IMAGE_TYPE_2D;
-		ici.format = BLOOM_FORMAT;
+		ici.format = vkc::HdrFormat ();
 		ici.extent = { l.extent.width, l.extent.height, 1 };
 		ici.mipLevels = 1;
 		ici.arrayLayers = 1;
@@ -272,7 +279,7 @@ void PostFX::CreateTargets ()
 		VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
 		vci.image = l.img.image;
 		vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
-		vci.format = BLOOM_FORMAT;
+		vci.format = vkc::HdrFormat ();
 		vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
 		VK_CHECK(vkCreateImageView (ctx->device, &vci, nullptr, &l.img.view));
 		VkImage img = l.img.image;
@@ -377,18 +384,21 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize)
 	// (the threshold is relative to the exposure: what looks bright blooms)
 	float le, ll;
 	ExposureState (le, ll);
-	float threshold = bloomThreshold / std::max (autoExposure ? std::exp2 (le) : exposure, 1e-3f);
+	// (the camera: no threshold - the lens spreads a share of all light)
+	const bool camera = vkc::CameraMode ();
+	float threshold = camera ? 0.0f : bloomThreshold / std::max (autoExposure ? std::exp2 (le) : exposure, 1e-3f);
+	float falloff = camera ? glareFalloff : bloomFalloff;
 	for (int i = 0; i < LEVELS; i++) {
 		Level &l = levels[i];
-		ctx->BindTarget ({ l.img.image, l.img.view, BLOOM_FORMAT, l.extent });
+		ctx->BindTarget ({ l.img.image, l.img.view, vkc::HdrFormat (), l.extent });
 		VkExtent2D se = i ? levels[i-1].extent : inputSize;
 		float pc[4] = { 1.0f / se.width, 1.0f / se.height, i ? 0.0f : threshold, 0.5f * threshold };
 		Pass (downPipe, layout, i ? levels[i-1].set : sceneSet, pc, sizeof(pc));
 	}
 	// ... and added back up the chain with a widening blur
 	for (int i = LEVELS - 1; i > 0; i--) {
-		ctx->BindTarget ({ levels[i-1].img.image, levels[i-1].img.view, BLOOM_FORMAT, levels[i-1].extent });
-		float pc[4] = { 1.0f / levels[i].extent.width, 1.0f / levels[i].extent.height, bloomFalloff, 0.0f };
+		ctx->BindTarget ({ levels[i-1].img.image, levels[i-1].img.view, vkc::HdrFormat (), levels[i-1].extent });
+		float pc[4] = { 1.0f / levels[i].extent.width, 1.0f / levels[i].extent.height, falloff, 0.0f };
 		Pass (upPipe, layout, levels[i].set, pc, sizeof(pc));
 	}
 
@@ -398,8 +408,11 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize)
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tonePipe);
 	VkDescriptorSet sets[3] = { sceneSet, levels[0].set, stateSet };
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, toneLayout, 0, 3, sets, 0, nullptr);
-	float pc[8] = { exposure, bloomStrength, flareStrength, e.height ? (float)e.width / e.height : 1.0f,
-		autoExposure ? 1.0f : 0.0f, sunUV[0], sunUV[1], sunOnScreen ? 1.0f : 0.0f };
+	float norm = 0.0f;
+	for (int i = 0; i < LEVELS; i++) norm += std::pow (falloff, (float)i);
+	float pc[12] = { exposure, camera ? glareShare : bloomStrength, camera ? ghostShare : flareStrength, e.height ? (float)e.width / e.height : 1.0f,
+		autoExposure ? 1.0f : 0.0f, sunUV[0], sunUV[1], sunOnScreen ? 1.0f : 0.0f,
+		camera ? 1.0f : 0.0f, norm, sunDiscR, 0.0f };
 	vkCmdPushConstants (cmd, toneLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }
@@ -410,7 +423,7 @@ void PostFX::Doppler (VkImageView &input, VkExtent2D &inputSize)
 	if (!relImg.image) {
 		VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
 		ici.imageType = VK_IMAGE_TYPE_2D;
-		ici.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+		ici.format = vkc::HdrFormat ();
 		ici.extent = { e.width, e.height, 1 };
 		ici.mipLevels = 1, ici.arrayLayers = 1;
 		ici.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -435,7 +448,7 @@ void PostFX::Doppler (VkImageView &input, VkExtent2D &inputSize)
 	}
 	if (rel.prepass != prepassView) prepassSet = AllocSet (rel.prepass), prepassView = rel.prepass;
 	SelectInput (input);
-	ctx->BindTarget ({ relImg.image, relImg.view, VK_FORMAT_R16G16B16A16_SFLOAT, e });
+	ctx->BindTarget ({ relImg.image, relImg.view, vkc::HdrFormat (), e });
 	VkCommandBuffer cmd = ctx->Cmd();
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, dopplerPipe);
 	VkDescriptorSet sets[2] = { sceneSet, prepassSet };
@@ -465,21 +478,39 @@ void PostFX::Meter ()
 	MemoryBarrier (cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
 		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
 
+	AdaptParams ap{};
+	ap.dt = dt;
+	ap.minLogExp = std::log2 (minExposure), ap.maxLogExp = std::log2 (std::max (maxExposure, minExposure));
+	ap.lowPct = meterLow, ap.highPct = meterHigh;
+	ap.flameFrac = meterFlames;
+	ap.minLitFrac = 0.02f;
+	if (vkc::CameraMode ()) {
+		// the camera (plan M1): full compensation to the photographic key
+		// (18 %), adapting in 1-2 s each way (decision D3: 90 % in 1.5 s),
+		// the histogram over 68 stops (the sky's 2^-30 to an accretion disc's
+		// 2^+26), black below what any exposure shows (the darkest sky
+		// 2^-33) or a sensor's range below the image's brightest part
+		ap.key = 0.18f;
+		ap.speedUp = ap.speedDown = 1.5f;
+		ap.strength = 1.0f;
+		ap.darkLogLum = -33.0f;
+		ap.logLumMin = -40.0f, ap.logLumRange = 68.0f;
+		ap.rangeStops = 16.0f;
+	} else {
+		ap.key = 0.45f;
+		ap.speedUp = 3.0f, ap.speedDown = 1.2f;
+		ap.strength = adaptStrength;
+		ap.darkLogLum = -8.0f;
+		ap.logLumMin = -12.0f, ap.logLumRange = 20.0f;
+		ap.rangeStops = 0.0f;
+	}
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, meterLayout, 0, 1, &meterSet, 0, nullptr);
+	vkCmdPushConstants (cmd, meterLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, histPipe);
 	vkCmdDispatch (cmd, (e.width / 2 + 15) / 16, (e.height / 2 + 15) / 16, 1);
 	MemoryBarrier (cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
 		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
 
-	AdaptParams ap;
-	ap.dt = dt;
-	ap.key = 0.45f;
-	ap.minLogExp = std::log2 (minExposure), ap.maxLogExp = std::log2 (std::max (maxExposure, minExposure));
-	ap.lowPct = meterLow, ap.highPct = meterHigh;
-	ap.speedUp = 3.0f, ap.speedDown = 1.2f;
-	ap.strength = adaptStrength;
-	ap.darkLogLum = -8.0f, ap.minLitFrac = 0.02f;
-	ap.flameFrac = meterFlames;
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, adaptPipe);
 	vkCmdPushConstants (cmd, meterLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
 	vkCmdDispatch (cmd, 1, 1, 1);

@@ -31,7 +31,7 @@ layout(push_constant) uniform Draw {
 	vec4 light;      // flare 2
 	vec4 pbr;        // x: a flare's angular radius [rad]
 	vec4 heat;       // xyz: towards the companion whose tide draws it out (star's frame), w: 1 (0: none; 2: filling its Roche lobe, the mesh scaled by ROCHE_BOX)
-	vec4 maps;
+	vec4 maps;       // x: the output's cap (the scene image's range)
 } draw;
 
 layout(location = 0) in vec3 vPosView;
@@ -259,5 +259,5 @@ void main ()
 		float a = acos (clamp (dot (o, normalize (f.xyz)), -1.0, 1.0));
 		col += draw.diffuse.rgb * f.w * exp (-(a * a) / (fr * fr)) * vec3 (0.85, 0.95, 1.25);
 	}
-	outColor = vec4 (min (col, vec3 (65000.0)), 1.0);
+	outColor = vec4 (min (col, vec3 (draw.maps.x)), 1.0);
 }

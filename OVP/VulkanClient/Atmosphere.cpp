@@ -1394,7 +1394,12 @@ void Atmosphere::Update ()
 	static const float skyScale = getenv ("ORBITER_VK_SKY_INTENSITY") ? (float)atof (getenv ("ORBITER_VK_SKY_INTENSITY")) : 0.0f;
 	u.radii[3] = skyScale > 0.0f ? skyScale : sunIntensity;
 	u.misc[0] = present ? 1.0f : 0.0f;
-	u.misc[3] = airglow;
+	// (with the camera: at its real brightness - the shader's emission gives
+	// 4.7e-5 at the zenith (1.9 cd/m^2) for a 10 km path; the 557.7 nm line's
+	// typical 250 R there is 4.8e-5 cd/m^2 (1 R: 1e6 / 4 pi photons/cm^2/s/sr,
+	// at 682 lm/W): 2.55e-5 of it (exposure plan M2, pulled into M1: the
+	// night sky otherwise lit green with the camera open)
+	u.misc[3] = airglow * (vkc::CameraMode () ? 2.55e-5f : 1.0f);
 	memcpy (u.detail, detail, sizeof(detail));
 	memcpy (u.aurora, aurora, sizeof(aurora));
 	memcpy (u.ozone, ozone, sizeof(ozone));
@@ -1519,7 +1524,10 @@ void Atmosphere::Update ()
 		float c[3];
 		Scene::StarDiscRGB (scene->Light ().teff, c);
 		double lum = std::max (1e-6, 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]);
-		for (int k = 0; k < 3; k++) u.sunTint[k] = (float)(c[k] / lum);
+		// (with the camera, decision D6: at the light's real strength, its flux;
+		// luminance 1 at 1 AU)
+		double fl = vkc::CameraMode () ? scene->Light ().flux * scene->Light ().flare : 1.0;
+		for (int k = 0; k < 3; k++) u.sunTint[k] = (float)(c[k] / lum * fl);
 		u.sunTint[3] = 1.0f;
 	}
 	u.misc[1] = (float)(1.0 / scene->ProjX());

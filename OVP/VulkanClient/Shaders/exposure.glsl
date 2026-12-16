@@ -4,8 +4,26 @@
 // Auto-exposure: luminance histogram of the scene and adapted exposure
 
 const int HIST_BINS = 256;
-const float LOG_LUM_MIN = -12.0; // log2 luminance of bin 1 (bin 0: darker)
-const float LOG_LUM_RANGE = 20.0;
+
+// the metering's parameters (PostFX AdaptParams; the histogram reads its range)
+layout(push_constant) uniform Params {
+	float dt;          // time since the last frame [s]
+	float key;         // metered luminance mapped to this value
+	float minLogExp;   // exposure limits (log2)
+	float maxLogExp;
+	float lowPct;      // metering window (fractions of the weighted samples)
+	float highPct;
+	float speedUp;     // adaptation rates [1/s] towards brighter and darker scenes
+	float speedDown;
+	float strength;    // fraction of the luminance difference compensated
+	float darkLogLum;  // samples below this (log2) count as black
+	float minLitFrac;  // lit fraction of the image needed to ignore the black
+	float flameFrac;   // fraction of the image's samples left out as flames: the brightest (0: none)
+	float logLumMin;   // log2 luminance of bin 1 (bin 0: darker); old model -12, the camera -40
+	float logLumRange; // of bins 1 .. HIST_BINS - 1; old model 20, the camera 68
+	float rangeStops;  // > 0 (the camera): samples this many stops below the brightest (the 98th percentile) count as black too: below what one exposure shows
+	float pad;
+} pc;
 
 struct ExposureState {
 	float logExposure; // adapted exposure (log2)
