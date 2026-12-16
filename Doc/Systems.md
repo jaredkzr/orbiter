@@ -236,3 +236,57 @@ missing line keeps the description's initial value.
    `TakeEvents()` for playback.
 5. Write `SaveLines()` in the vessel's scenario block and feed its lines to
    `ParseLine`.
+
+### SystemsHost (Src/Vessel/Common)
+
+A C++ vessel module can use `SystemsHost` for all of the above (the DeltaGlider V
+does; `Doc/DeltaGliderV.md`):
+
+- `Load(path)` in `clbkSetClassCaps`. A description that does not load is logged
+  and the ship flies without systems (`sys:active` 0).
+- `SetThrustDemand(reactor, 0..1)` then `PreStep(simt, simdt, dryMass)` in
+  `clbkPreStep`. It steps the engine only while the vessel has the focus (the
+  environment comes from Orbiter: sun flux 1361 W/m² × (1 AU / r)², the step's
+  sunlit fraction and mean planet direction from `sysenv::StepSun`, planet IR
+  237 W/m² and albedo 0.3 scaled by (R / r)², the air) and sets the empty mass
+  to `dryMass + TotalStoreMass()`. It returns whether it stepped: a ship out of
+  focus keeps its last state (the DG-V then gives its engines full flow while
+  its reactors are on).
+- Scenario: `ParseLine` for `SYS …` lines, `SaveState`, `PostCreation`. A ship
+  whose scenario has **no** SYS lines starts **running** (the `running`
+  preset); `SYS PRESET <name>` starts from a preset, applied after any
+  `SYS CTRL` lines (so `SYS PRESET running` + `SYS CTRL rad_switch 1` is a
+  running ship with its radiator switched out).
+- Pilot input: `SetControl`, `Toggle`, `QuickStart` (`running`), `ColdDark`
+  (`cold`). Each is refused while the crew is incapacitated. `SetDerived` sets a
+  control the ship itself drives (the DG-V's `rad_deployed`) without making a
+  pilot event.
+- Playback: control changes are recorded as `SYS <id> <value>` events
+  (presets as `@preset:<name>`); pass `clbkPlaybackEvent` to `PlaybackEvent`.
+- Channels (`oapiVesselChannel`, Lua `v:get_channel`; the module answers
+  `VMSG_CHANNEL_GET/SET` and `VMSG_ACTION` in `clbkGeneric`):
+
+| Channel | Value |
+|---|---|
+| `sys:active` | 1 if the description loaded |
+| `sys:ctrl:<id>` | a control's value (settable) |
+| `sys:bus:<id>`, `sys:load:<id>` | 1 powered, 0 not |
+| `sys:rx:<id>` | reactor state: 0 off, 1 starting, 2 on, 3 scrammed |
+| `sys:rxcap:<id>`, `sys:rxout:<id>` | W electric it could give / gives |
+| `sys:thrust:<id>` | the share of full engine flow it gives (0..1) |
+| `sys:bat:<id>` | battery state of charge (0..1) |
+| `sys:node:<id>` | node temperature, K (settable, for tests) |
+| `sys:store:<id>` | store mass, kg |
+| `sys:pO2`, `sys:pCO2`, `sys:press` | crew volume, Pa |
+| `sys:crew` | 0 nominal, 1 impaired, 2 incapacitated |
+| `sys:caution`, `sys:warning`, `sys:alerts` | master lights; number of alerts |
+| `sys:alert:<code>` | 0 none, 1 caution, 2 warning (e.g. `sys:alert:RX_HOT:rx1`) |
+| `sys:failures` | the Systems failures option |
+| `sys:reasonlen` | length of the crew status's reason (tests) |
+
+  Actions (`oapiVesselAction`, Lua `v:do_action`): `quickstart`, `cold`,
+  `toggle:<control>`.
+- The **Systems failures** option (Settings, Simulation: "Warnings only" /
+  "Failures can end the flight"; `SystemsFailures` in Orbiter.cfg;
+  `ORBITER_SYSTEMS_FAILURES=0/1` overrides) is read each step through
+  `oapiSystemsFailures()`.

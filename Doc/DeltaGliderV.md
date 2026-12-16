@@ -1,0 +1,141 @@
+# DeltaGlider V
+
+A near-future, nuclear Delta-glider and the first ship flown by the ship
+systems engine (`Doc/Systems.md`). Two bimodal nuclear reactors heat the
+hydrogen of its main, hover and retro engines and make its electric power;
+its RCS is chemical, on its own tank. Design:
+`docs/superpowers/specs/2026-12-14-deltaglider-v-design.md`.
+
+**Status (M2):** it flies on the stock Delta-glider's mesh and its realistic
+flight numbers (mass, inertia, aerodynamics, thrust and Isp, the "option 1"
+choice: Delta-glider-class, not real nuclear-thermal numbers). Its own hull
+(concept 5 with the two-panel V radiator and the bay) comes in M3, its panel
+in M4. The stock DeltaGlider module is not touched.
+
+Module `Src/Vessel/DeltaGliderV`; class `DeltaGliderV`
+(`Config/Vessels/DeltaGliderV.cfg`); systems `Config/DeltaGliderV/systems.json`
+(`SystemsFile` in the class file). Scenarios: `Scenarios/DeltaGlider V`.
+
+## Engines
+
+| | Thrust (vacuum) | Fed by |
+|---|---|---|
+| Main | 2 × 160 kN | reactor 1 the left, reactor 2 the right; valves `main_valves` |
+| Hover | 182.5 kN (3 nozzles) | both reactors, half each; valves `aux_valves` |
+| Retro | 2 × 34 kN | both reactors, half each; valves `aux_valves`; retro covers open |
+| RCS | 2.5 kN jets (DG layout) | its own 600 kg tank; valves `rcs_valves` |
+
+Isp 40 km/s in vacuum (32 km/s at sea level). Main, hover and retro share one
+12.9 t hydrogen tank. The plumes are faint (hot hydrogen hardly glows).
+
+Each step every reactor is asked for a thrust flow (its own main engine's
+throttle plus half the hover and retro flow, in units of one main engine's full
+flow) and gives it after a 5 s ramp, only while it is **on**. An engine's
+thrust is its nominal × the share its reactor gives × its valves powered: no
+thrust from a reactor that is off, starting (4 minutes) or scrammed. While a
+reactor thrusts, its waste heat leaves with the hydrogen.
+
+A full DG-V (24.5 t) is heavier than its hover thrust on Earth, as the stock
+realistic DG is: hover from a pad needs light tanks (under 18.6 t).
+
+## Power and heat
+
+- Buses `main_a` (reactor 1), `main_b` (reactor 2) and the essential bus `ess`
+  (a 10 kWh battery), with ties `tie_ab`, `tie_a_ess`, `tie_b_ess`.
+- Each reactor gives up to 15 kW electric (25 % efficient: three times that
+  as heat), less as its core passes 620 K, and scrams at 700 K (it stays
+  scrammed until switched off with the core cool). It keeps making decay heat
+  after it stops.
+- The **radiator** (two panels, 32 m², both faces) carries the reactors' waste
+  heat. Stowed it sheds 3 %: enough for the ship's own loads, not for the bay's
+  1.5 kW (the reactors run hot, RX HOT, within hours). It takes 50 s to deploy
+  or stow, needs the hydraulics, and will not deploy above 5 kPa dynamic
+  pressure. Its switch is `rad_switch`; `rad_deployed` is its real state.
+- The cabin is insulated from the hull; its coolant loop runs through an 8 m²
+  radiator behind a bypass valve that holds the cabin just above its set point
+  (`cabin_temp_set`, 294 K), and a 1.5 kW heater holds it from below: 294 ±
+  1 K in any attitude in orbit and on the pad.
+
+| Load | Bus | W | What it does |
+|---|---|---|---|
+| `avionics` | ess | 800 | flight computers |
+| `hud`, `mfd_l`, `mfd_r` | ess | 60, 40, 40 | the HUD and the two MFDs go dark without power |
+| `o2_reg`, `scrubber` | ess | 20, 150 | cabin oxygen, CO2 removal |
+| `rcs_valves` | ess | 40 | the RCS |
+| `main_valves` | main_a | 60 | the main engines |
+| `rx_pump` | main_a | 400 | the reactors' coolant loop to the radiator |
+| `bay_power` | main_a | 1500 | the payload bay |
+| `aux_valves` | main_b | 60 | hover and retro |
+| `hydraulics` | main_b | 300 | gear, doors, radiator: they stop where they are without it |
+| `cab_pump` | main_b | 150 | the cabin's coolant loop |
+| `lights` | main_b | 200 | navigation lights |
+| `cabin_heater` | main_b | 1500 | the cabin heater (thermostat) |
+
+## Keys
+
+| Key | |
+|---|---|
+| G | landing gear |
+| K | nose cone |
+| U | top hatch |
+| D | radiator (deploy / stow) |
+| Ctrl+B | airbrake |
+| Alt+R | retro covers |
+| Alt+Q | quick start (every system on, reactors on at once) |
+
+The Systems MFD (mode key E): pages POWER (reactors, battery, buses and every
+switch, with a cursor), HEAT (node temperatures, radiator), AIR (cabin
+pressure, O2, CO2, temperature, O2 store, crew), ALERTS. Buttons: PG next
+page, UP/DN cursor, TGL toggle the switch under the cursor, QS quick start,
+CLD cold and dark. The master caution or warning shows on every page. (No
+alert sounds yet, so there is no master-caution reset key.)
+
+## Starting cold and dark
+
+`Pad (cold and dark)` starts with every switch off. In this order (the
+Systems MFD's POWER page, or Lua `v:set_channel("sys:ctrl:<id>", 1)`):
+
+1. `bat`; the ties `tie_a_ess`, `tie_b_ess`, `tie_ab` (the battery powers
+   every bus);
+2. `avionics`, `hud`, `mfd_l`, `mfd_r`;
+3. `o2_reg`, `scrubber`, `cab_pump`, `cabin_heater`, `lights`;
+4. `rx_pump`, then `rx1` and `rx2`: each takes 240 s to start (RX START);
+5. once both are on: `main_valves`, `aux_valves`, `rcs_valves`, `hydraulics`.
+
+Or press Alt+Q (QS on the MFD). Either way a scenario saved with no `SYS`
+lines starts running.
+
+## The Systems failures option
+
+Off (the default, "Warnings only"): the systems warn but the crew is never
+harmed. On ("Failures can end the flight"): bad air or temperature in the
+cabin impairs, then incapacitates the crew; an incapacitated crew ends the
+flight: thrust, keys, the MFD's buttons and every switch are refused and a
+banner says why ("Crew incapacitated: Cabin CO2 reached 4.0 kPa. The flight is
+over; reload to try again."). Example: with the scrubber off, CO2 reaches the
+incapacitating 4 kPa after about 20.6 hours; the crew is incapacitated two
+minutes later.
+
+## Scenario lines
+
+Besides the usual vessel lines: `GEAR`, `NOSECONE`, `HATCH`, `RCOVER`,
+`RADIATOR`, `AIRBRAKE` `<position 0..1> <target 0|1>` (doors mid-travel carry
+on moving), and the systems' `SYS …` lines (`Doc/Systems.md`, Save lines).
+Tanks not listed in `PRPLEVEL` start empty (Orbiter's rule).
+
+## Channels and actions (Lua, tests, the playtest skill)
+
+`dgv:gear`, `dgv:nose`, `dgv:hatch`, `dgv:rcover`, `dgv:radiator`, `dgv:brake`:
+positions 0..1 (set 0/1 to command them); `dgv:locked`: 1 when the crew is
+incapacitated; and every `sys:*` channel and action of the systems host
+(`Doc/Systems.md`, SystemsHost).
+
+## Tests
+
+`Scenario.DGVFlightTest` (take-off, gear, radiator refused at speed, hover,
+nose cone), `DGVThrustTest` (reactors drive the engines), `DGVBusLossTest`
+(valves and hydraulics on their buses), `DGVQuickStartTest`,
+`DGVFailuresTest` / `DGVFailuresOnTest`, `DGVSaveTest` → `DGVLoadTest`,
+`DGVRecordTest` → `DGVPlaybackTest`, `DGVWarpTest` (four days at 10 000×).
+Engine-level: `Systems.Reactor`, `Systems.LongRun "[reactor]"` (on
+`Tests/Systems/dgv_nuclear.json`, the same systems).

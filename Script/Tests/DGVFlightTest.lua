@@ -1,7 +1,7 @@
 -- DeltaGlider V M2 task 4 (Scenarios/Tests/DGVFlightTest.scn): the DG-V flies on the stock DG's numbers.
 -- GV1 on the Cape's SLF 33, quick-started by the scenario (no SYS lines): full main, the nose wheel on the
 -- runway heading, rotate at 90 m/s: off the ground within 2 500 m; G raises the gear (dgv:gear to 0).
--- GV2 (focus moved to it): full hover lifts it 5 m within 10 s; K opens the nose cone (dgv:nose to 1).
+-- GV2 (focus moved to it): full hover lifts it 5 m within 10 s; K opens the nose cone (dgv:nose to 1); Alt+R the retro covers.
 
 local failed = false
 local function log(s) oapi.write_log("DGVFlightTest: " .. s) end
@@ -91,6 +91,10 @@ local function main()
 	proc.wait_simdt(21)
 	check("nose", B:get_channel("dgv:nose") == 1, string.format("nose cone open (%.2f) after 21 s", B:get_channel("dgv:nose")))
 	B:set_thrustergrouplevel(THGROUP.HOVER, 0)
+	-- ---- retro covers (Alt+R; 3.3 s)
+	B:send_bufferedkey(OAPI_KEY.R, {alt = true})
+	proc.wait_simdt(4)
+	check("retro covers", B:get_channel("dgv:rcover") == 1, string.format("retro covers open (%.2f) 4 s after Alt+R", B:get_channel("dgv:rcover")))
 end
 
 local ok, err = xpcall(main, debug.traceback)

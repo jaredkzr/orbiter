@@ -246,6 +246,8 @@ public:
 
 	void AllocSurface (DWORD w, DWORD h);
 
+	void MeasureFont ();  // cw, ch from the MFD font (needs the surface: SetSize defers it when the surface is deferred)
+
 protected:
 	Pane *pane;                 // pointer to pane
 	oapi::GraphicsClient *gc;   // graphics client, if available
