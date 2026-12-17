@@ -70,6 +70,9 @@ vec3 FbPlanck (float T)
 	vec3 b = 1.0 / (lam * lam * lam * lam * lam * (exp (14388.0 / (lam * Tc)) - 1.0));
 	float y = dot (b, vec3 (0.2126, 0.7152, 0.0722));
 	float L = exp (-20000.0 * (1.0 / T - 1.0 / 2100.0));
+	// (the camera, exposure plan M2: at its real radiance - a 2100 K
+	// blackbody about 8e5 cd/m^2, 21 - steep above as below, no hold)
+	if (frame.camera.x > 0.5) return b / max (y, 1e-30) * (21.0 * L);
 	if (L > 1.0) L = 1.0 + 0.6 * (1.0 - exp (-(L - 1.0) / 0.6));
 	return b / max (y, 1e-30) * L;
 }

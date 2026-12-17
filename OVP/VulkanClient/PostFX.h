@@ -69,6 +69,11 @@ public:
 	float meterFlames = 0.0f;
 	/// the camera: the focused vessel's incident-light reading (log2) and its weight against the frame's mean (Scene::MeterSubject)
 	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
+	/// the camera: the lens's stray light from the Sun (veil.glsl) - its
+	/// direction (view space), strength (its irradiance at the lens times
+	/// the share scattered, veilShare) and the projection's 1 / x, y factors
+	float veilDir[3] = { 0.0f, 0.0f, 1.0f }, veilK = 0.0f, invProj[2] = { 1.0f, 1.0f };
+	float veilShare = 0.02f;
 
 	/// adapted exposure and metered scene luminance (log2), as of the last
 	/// completed frame

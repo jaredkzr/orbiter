@@ -102,7 +102,7 @@ void main ()
 	// for the flame records nothing behind it (an SRB flame is some 300
 	// times a sunlit surface); its light rolled off below, city lights at
 	// full strength shone through the flared exhaust's glow in thin air
-	{
+	if (frame.camera.x < 0.5) { // (the camera: the lens's glare veils, the tone curve rolls off: M2)
 		// (only light displayed above white veils: a glow fainter than
 		// that - an ion engine's, a thin jet's edge - is seen through, as
 		// photographs show; the veil from the first light made a dim ion
@@ -111,7 +111,7 @@ void main ()
 		float L = dot (col, vec3 (0.2126, 0.7152, 0.0722)) * pc.exposure;
 		a = max (a, 1.0 - exp (-VEIL * max (L - VEIL_FROM, 0.0)));
 	}
-	{
+	if (frame.camera.x < 0.5) {
 		// (rolled off from white up to some four times white for a core ten
 		// times it: blown out, it blooms (the bloom's threshold is 1.2 times
 		// white) and reads as brilliant; rolled off from a third of white

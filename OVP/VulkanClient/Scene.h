@@ -443,6 +443,15 @@ public:
 	/// the sun's position on the screen (texture coordinates); false if
 	/// behind the camera or far off the screen
 	bool SunOnScreen (float uv[2]) const;
+	/// the camera (exposure plan M2): the radiance [scene units] a glow
+	/// sprite (GlowTex) of half size h [m] needs to carry a point source of
+	/// I [cd]: its integral over the sprite I / (0.1374 h^2) cd/m^2 (the
+	/// texture's profile integrates to 0.1374 h^2)
+	static float PointGlow (double candela, double h) { return (float)(candela / (0.1374 * std::max (h * h, 1e-6) * 4.0e4)); }
+	/// the camera: the Sun's direction (view space) and its irradiance at
+	/// the lens (scene units sr: pi at 1 AU; eclipses and decks in), for the
+	/// lens's stray light (veil.glsl); false: none (no light, or a disc)
+	bool SunAtLens (float dir[3], double &irr) const;
 	/// fraction of the sun's disc visible from the camera
 	double CameraSunlight () { return Sunlight (camPos); }
 	/// The eye's adaptation for the sky: the scene's metered luminance
@@ -556,7 +565,7 @@ private:
 	/// below the proxy body's horizon: rgb, on a plate facing the mean
 	/// direction; vec, that direction weighted by luminance; tot, the
 	/// luminance from all directions (scene units, the light's flux in)
-	void BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &tot) const;
+	void BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &tot, bool othersOnly = false) const;
 	bool cameraCut = true; // this frame does not continue the previous one
 	struct {
 		bool valid = false, have2 = false, inside = false;

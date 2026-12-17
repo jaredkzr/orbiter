@@ -671,7 +671,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		roof *= 1.0 - 0.45 * gap * (1.0 - smoothstep(1000.0, 4000.0, length(posView))); // (far: they average out)
 		base = mix(base, roof, 0.85 * w);
 		float lit = Hash(ivec3(c, 9)) < 0.35 ? 1.0 : 0.0;
-		cityEmis = vec3(1.0, 0.78, 0.5) * (0.04 * lit * w);
+		cityEmis = vec3(1.0, 0.78, 0.5) * (0.04 * lit * w * CamScale(0.019)); // (the camera, M2: lit windows averaged about 30 cd/m^2)
 	}
 	if (fade <= 0.0) return vec3(0.0);
 	// (from afar the streets of the coarse road map, metres wider than they
@@ -682,7 +682,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	base = mix(base, mix(vec3(0.075, 0.075, 0.08), vec3(0.17, 0.165, 0.16), far), m.r * fade * (1.0 - 0.7 * far)); // asphalt
 	// (sodium lamps orange, LEDs white)
 	vec3 lamp = mix(vec3(1.0, 0.55, 0.18), vec3(0.85, 0.9, 1.0), m.a);
-	return lamp * (CITY_LAMP_IRR * m.b * fade);
+	return lamp * (CITY_LAMP_IRR * m.b * fade * CamScale(5.3e-4)); // (the camera, M2: street lighting about 20 lx)
 }
 
 // The night light texture's lights as points (tile main: magnified, its
@@ -940,6 +940,8 @@ void main()
 			ambT += OvercastAmbientDelta(frame.overcast.rgb, frame.overcast.rgb, base, clamp(dot(N, upV), -1.0, 1.0));
 	}
 	vec3 irr = ambT * ao * ambNight * detailSky + (frame.sunColor.rgb * sunT * sunRefl + (PartOn(2048) ? LocalLighting(vPosView, N, lv) : vec3(0.0))) * aoDirect;
+	// (the camera, M2: earthshine on the Moon, moonlight on the Earth)
+	irr += frame.skyBodyLight.rgb * max(dot(N, frame.skyBodyDir.xyz), 0.0) * aoDirect;
 	vec3 col = base * irr;
 	// street lamps, lit when the sun is down
 	col += base * cityLight * smoothstep(0.05, -0.03, dot(Ng, L));
@@ -1029,7 +1031,9 @@ void main()
 			vec3 p1 = f > 0.0 ? NightPoints(gm, jx, jy, muv, mx, my, c1, log2(max(max(LIGHT_AVG, 4.0 * c1) / max(texL, 1e-3), 1.0)), hm, 29 + 8 * int(l0)) : vec3(0.0);
 			lights = mix(lights, mix(p0, p1, f), pts);
 		}
-		col += lights * night * tile.params.y;
+		// (the camera, M2: VIIRS bright city cores about 100-300 nW/cm^2/sr,
+		// 0.25-0.75 cd/m^2, the texture's brightest about 1)
+		col += lights * night * tile.params.y * CamScale(1.5e-5);
 		// water (mask alpha 0): reflection of the sky and the sun's glitter,
 		// which spreads out when seen from afar
 		if (m.a < 0.5 && PartOn(1024)) {

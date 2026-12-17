@@ -154,7 +154,7 @@ void main ()
 		// ball, not see-through ones (the sky through them read as a pale
 		// lavender halo of puffs)
 		float age = vMisc.w;
-		float glow = mix (4.5, 3.0, smoothstep (0.0, 0.5, age));
+		float glow = mix (4.5, 3.0, smoothstep (0.0, 0.5, age)) * CamScale (4.0); // (the camera, M2: a hydrocarbon fire's soot at 1500-2000 K, about 5-20)
 		float cover = a * (1.6 - 0.6 * smoothstep (0.0, 0.3, age)) * (1.0 + 0.6 * smoothstep (0.3, 0.75, age)) * (1.0 - smoothstep (0.88, 1.0, age));
 		outColor = (ParticleClass (vFlags) == PC_FIRE ? vec4 (glow * c * a * fog.a, min (cover, 0.92)) : vec4 (c * a * fog.a, 0.0)) * hide;
 		float lum = dot (c * a, vec3 (0.2126, 0.7152, 0.0722));

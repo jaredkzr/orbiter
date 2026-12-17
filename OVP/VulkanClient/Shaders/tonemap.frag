@@ -9,6 +9,7 @@
 // saturates.
 
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 1, binding = 0) uniform sampler2D bloom;
@@ -26,7 +27,13 @@ layout(push_constant) uniform Params {
 	float bloomNorm;  // the camera: the bloom chain's total gain (its levels' weights summed)
 	float sunDiscR;   // the camera: the Sun's disc radius [screen heights]
 	float pad;
+	float veilX, veilY, veilZ; // the camera: the Sun's direction (view space) for the lens's stray light (veil.glsl)
+	float veilK;               // its strength (0: none)
+	float invProjX, invProjY;  // 1 / the projection's x and y factors
+	float pad2, pad3;
 } pc;
+
+#include "veil.glsl"
 
 layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 outColor;
@@ -97,6 +104,7 @@ void main ()
 		// (flareStrength) of the Sun's light on the screen
 		vec3 c = texture (scene, vUV).rgb * (1.0 - pc.bloomStrength) + texture (bloom, vUV).rgb * (pc.bloomStrength / pc.bloomNorm);
 		if (pc.flareStrength > 0.0 && pc.sunValid > 0.5) c += Flare (vUV, pc.flareStrength * SunPeak ());
+		c += vec3 (SunVeil (vUV, vec3 (pc.veilX, pc.veilY, pc.veilZ), vec2 (pc.invProjX, pc.invProjY), pc.veilK));
 		outColor = vec4 (Curve (max (c * exposure, vec3 (0.0))), 1.0);
 		return;
 	}

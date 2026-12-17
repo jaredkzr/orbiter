@@ -32,6 +32,7 @@ namespace {
 		float flameFrac;   // fraction of the image left out as flames (the brightest)
 		float logLumMin, logLumRange, rangeStops, arithmetic;
 		float subjectLogLum, subjectWeight, pad0, pad1;
+		float veilX, veilY, veilZ, veilK, invProjX, invProjY, pad2, pad3;
 	};
 
 	void MemoryBarrier (VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -103,7 +104,7 @@ bool PostFX::Init (vkc::Context *c)
 	plci.pPushConstantRanges = &pcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &layout));
 	VkDescriptorSetLayout three[3] = { setLayout, setLayout, stateSetLayout };
-	VkPushConstantRange tpcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 12 * sizeof(float) }; // (tonemap.frag)
+	VkPushConstantRange tpcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 20 * sizeof(float) }; // (tonemap.frag)
 	plci.pPushConstantRanges = &tpcr;
 	plci.setLayoutCount = 3;
 	plci.pSetLayouts = three;
@@ -411,9 +412,10 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize)
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, toneLayout, 0, 3, sets, 0, nullptr);
 	float norm = 0.0f;
 	for (int i = 0; i < LEVELS; i++) norm += std::pow (falloff, (float)i);
-	float pc[12] = { exposure, camera ? glareShare : bloomStrength, camera ? ghostShare : flareStrength, e.height ? (float)e.width / e.height : 1.0f,
+	float pc[20] = { exposure, camera ? glareShare : bloomStrength, camera ? ghostShare : flareStrength, e.height ? (float)e.width / e.height : 1.0f,
 		autoExposure ? 1.0f : 0.0f, sunUV[0], sunUV[1], sunOnScreen ? 1.0f : 0.0f,
-		camera ? 1.0f : 0.0f, norm, sunDiscR, 0.0f };
+		camera ? 1.0f : 0.0f, norm, sunDiscR, 0.0f,
+		veilDir[0], veilDir[1], veilDir[2], camera ? veilK : 0.0f, invProj[0], invProj[1], 0.0f, 0.0f };
 	vkCmdPushConstants (cmd, toneLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }
@@ -503,6 +505,8 @@ void PostFX::Meter ()
 		ap.logLumMin = -40.0f, ap.logLumRange = 68.0f;
 		ap.rangeStops = 16.0f;
 		ap.subjectLogLum = subjectLogLum, ap.subjectWeight = subjectWeight;
+		ap.veilX = veilDir[0], ap.veilY = veilDir[1], ap.veilZ = veilDir[2], ap.veilK = veilK;
+		ap.invProjX = invProj[0], ap.invProjY = invProj[1];
 	} else {
 		ap.key = 0.45f;
 		ap.speedUp = 3.0f, ap.speedDown = 1.2f;

@@ -187,6 +187,8 @@ private:
 	float overcastSun[4] = {}, overcastPrm[4] = {}; // the light from about the sun under an overcast (C3: the UBO's fields; zero: none)
 	float mieLobe[4] = {}; // aerosols' forward lobe per colour, its share (atmosphere.glsl's AtmMiePhase)
 	float mieG = 0.76f, sunIntensity = 6.0f; // (sky radiance scale: physically about pi for a sunlit white surface of 1)
+	/// the sky's radiance scale in use: pi with the camera (exposure plan M2: the sunlight's irradiance, white surface radiance 1), else sunIntensity
+	float SunIntensity () const;
 	float airglow = 0.0f; // strength of the airglow layer (Earth)
 	float detail[4] = { 0, 0, 0, 0 }; // procedural surface detail (atmosphere.glsl)
 	float surfSaturation = 1.0f;     // colour saturation of the surface textures

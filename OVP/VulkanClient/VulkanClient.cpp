@@ -530,7 +530,12 @@ void VulkanClient::clbkRenderScene ()
 			// blinding; its hot core blown out)
 			if (FireballRenderer *fb = scene->Fireballs ())
 				fl = std::min (fl + 0.6 * fb->ScreenShare (), 0.9);
-			postfx->meterFlames = (float)(fl * night);
+			// (M2: none left out. The flames at their real radiance light their
+	// smoke as daylight does (an SRB about 1.6e10 cd); the brightest 5 %
+	// left out of the window already covers the flame itself, which leaving
+	// its share out changed by nothing: EV100 17.87 either way, scene 08)
+	postfx->meterFlames = 0.0f;
+	(void)fl, (void)night;
 			// (and exposed for them, as a photograph of a night launch: the
 			// flame's core blown out at FLAME_DISPLAY times white, the smoke
 			// it lights bright beside it and falling off, the sky black - the
@@ -639,6 +644,12 @@ void VulkanClient::CameraExposure ()
 	static const bool subjectOff = getenv ("ORBITER_VK_SUBJECT_METER") && !atoi (getenv ("ORBITER_VK_SUBJECT_METER"));
 	postfx->subjectLogLum = scene->subjectLogLum;
 	postfx->subjectWeight = subjectOff ? 0.0f : scene->subjectWeight;
+	// the lens's stray light from the Sun (G1, M2: veil.glsl), a share of
+	// its light (ORBITER_VK_VEIL=share)
+	static float veilShare = getenv ("ORBITER_VK_VEIL") ? (float)atof (getenv ("ORBITER_VK_VEIL")) : postfx->veilShare;
+	double irr;
+	postfx->veilK = scene->SunAtLens (postfx->veilDir, irr) ? (float)(irr * veilShare) : 0.0f;
+	postfx->invProj[0] = (float)(1.0 / scene->ProjX ()), postfx->invProj[1] = (float)(-1.0 / scene->ProjY ());
 	// the Sun's disc on the screen [screen heights], for the flare's ghosts
 	postfx->sunDiscR = (float)(sa * scene->ProjY () * 0.5);
 }

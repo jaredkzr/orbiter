@@ -99,6 +99,9 @@ namespace {
 		float swellComp[SWELL_MAX][4];   // a [m], k [1/m], direction east, north
 		float swellPhase[SWELL_MAX / 4][4];
 		float flameOcc[4][4];  // the dust's transmittance towards a vessel's flames: the grid's centre (view), w: the vessel (-1: none); its axes over its size (view)
+		float camera[4];       // x: 1 = the camera's physical units (exposure plan M2)
+		float skyBodyDir[4];   // the camera: the light of the bodies in the sky other than the nearby one: direction (view)
+		float skyBodyLight[4]; //   irradiance (rgb) facing it
 		struct {
 			float pos[4];   // view space position, range
 			float dir[4];   // view space direction, type (1 point, 2 spot)
@@ -2146,7 +2149,7 @@ void Scene::PlanetShine (const VECTOR3 &pp, double R, const VECTOR3 &s, const VE
 	}
 }
 
-void Scene::BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &tot) const
+void Scene::BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &tot, bool othersOnly) const
 {
 	rgb[0] = rgb[1] = rgb[2] = 0.0, vec = _V(0, 0, 0), tot = 0.0;
 	OBJHANDLE hp = oapiCameraProxyGbody ();
@@ -2160,7 +2163,7 @@ void Scene::BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &to
 	oapiGetGlobalPos (hp, &hpp);
 	const double hR = oapiGetSize (hp);
 	for (OBJHANDLE b : bodies) {
-		if (b == light.body) continue;
+		if (b == light.body || (othersOnly && b == hp)) continue;
 		VECTOR3 pp;
 		oapiGetGlobalPos (b, &pp);
 		double R = oapiGetSize (b);
@@ -2721,6 +2724,17 @@ void Scene::FillFrameUniforms (void *pfu)
 	// skylight and planetshine below are relative to the light at 1 AU:
 	// scaled by its flux)
 	const double lightFlux = camera ? light.flux * light.flare : 1.0;
+	fu.camera[0] = camera ? 1.0f : 0.0f;
+	if (camera) {
+		double rgb[3], tot;
+		VECTOR3 vec;
+		BodyShine (camPos, rgb, vec, tot, true);
+		if (length (vec) > 0.0) {
+			VECTOR3 dv = view.TransformPoint (unit (vec));
+			fu.skyBodyDir[0] = (float)dv.x, fu.skyBodyDir[1] = (float)dv.y, fu.skyBodyDir[2] = (float)dv.z;
+			for (int k = 0; k < 3; k++) fu.skyBodyLight[k] = (float)rgb[k];
+		}
+	}
 	if (camera) a0 = 0.0f;
 	fu.ambient[0] = fu.ambient[1] = fu.ambient[2] = a0;
 	if (!inProbe) softSunRadius = 0.0; // (C3: only the main view sets it)
@@ -3254,6 +3268,16 @@ bool Scene::SunOnScreen (float uv[2]) const
 	uv[0] = (float)(0.5 + 0.5 * proj[0] * v.x / v.z);
 	uv[1] = (float)(0.5 + 0.5 * proj[5] * v.y / v.z);
 	return uv[0] > -0.2f && uv[0] < 1.2f && uv[1] > -0.2f && uv[1] < 1.2f;
+}
+
+bool Scene::SunAtLens (float dir[3], double &irr) const
+{
+	irr = 0.0;
+	if (light.flux <= 0.0 || light.disc) return false;
+	VECTOR3 v = ViewDir (unit (light.pos - camPos));
+	dir[0] = (float)v.x, dir[1] = (float)v.y, dir[2] = (float)v.z;
+	irr = PI * light.flux * light.flare * SunVisibility (camPos) * DeckTransmittance (camPos, true);
+	return irr > 0.0;
 }
 
 float Scene::CloudFadeRadius () const

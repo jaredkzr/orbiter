@@ -123,7 +123,8 @@ void main()
 	float alpha = texel.a * draw.diffuse.a;
 
 	if (draw.emissive.a > 0.5) { // unlit
-		outColor = vec4(base, alpha);
+		// (the camera, M2: self-lit, as a display or panel: about 300 cd/m^2)
+		outColor = vec4(base * CamScale(7.5e-3), alpha);
 		return;
 	}
 
@@ -169,7 +170,7 @@ void main()
 	vec3 N = mat.N;
 	vec3 V = normalize(-vPosView);
 	vec3 L = SunDirAt(vPosView);
-	col += draw.emissive.rgb * texel.rgb;
+	col += draw.emissive.rgb * texel.rgb * CamScale(7.5e-3); // (the camera, M2: emission 1 as a display, about 300 cd/m^2)
 	if ((maps & MAP_TRANSL) != 0u) // sunlight scattered through from behind
 		col += texture(translMap, vUV).rgb * sun * max(dot(-N, L), 0.0);
 	if ((maps & MAP_TRANSM) != 0u) { // sun seen through the surface
@@ -178,7 +179,7 @@ void main()
 		col += tm.rgb * sun * spot;
 	}
 	// (emission; a night map, MAP_NIGHT: windows and lamps, lit as it gets dark - draw.light.w)
-	if ((maps & MAP_EMIS) != 0u) col += texture(emisMap, vUV).rgb * ((maps & MAP_NIGHT) != 0u ? draw.light.w : 1.0);
+	if ((maps & MAP_EMIS) != 0u) col += texture(emisMap, vUV).rgb * ((maps & MAP_NIGHT) != 0u ? draw.light.w : 1.0) * CamScale(7.5e-3);
 
 	// aerodynamic heating: the hull's own heat, a dull red to orange where
 	// the flow meets it head-on (the nose, the leading edges); the far
@@ -187,7 +188,7 @@ void main()
 		float f = max(dot(normalize(vNormalView), draw.heat.xyz), 0.0);
 		float t = draw.heat.w;
 		f *= f; f *= f;
-		col += vec3(1.0, 0.18 + 0.30 * t, 0.04 + 0.10 * t) * (0.5 * t * t * f);
+		col += vec3(1.0, 0.18 + 0.30 * t, 0.04 + 0.10 * t) * (0.5 * t * t * f * CamScale(12.0)); // (the camera, M2: a 1900 K hull of emissivity 0.8 about 6 at its peak)
 	}
 
 	outColor = vec4(AerialPerspective(col), alpha);

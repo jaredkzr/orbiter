@@ -59,11 +59,24 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	// id (its lights' spot.y; -1: none); the box's axes over its size (view
 	// space: dot (p - centre, axis) + 0.5 in [0, 1] inside)
 	vec4 flameOcc[4];
+	// the camera exposure (plan M2): x 1 = the camera's physical scene
+	// units (self-lit sources at their real luminance), 0 = the old model
+	vec4 camera;
+	// (the camera) the light of the bodies in the sky other than the one
+	// nearby - earthshine on the Moon, moonlight on the Earth: direction
+	// (view space); irradiance (rgb) on a plate facing it (the terrain's:
+	// PlanetLight is the nearby planet's and theirs together, for vessels)
+	vec4 skyBodyDir;
+	vec4 skyBodyLight;
 	LocalLight lights[MAX_LIGHTS];
 	vec4 runways[MAX_RUNWAYS * 4]; // bases' runways with markings (Scene.h RunwayGpu; runway.glsl)
 	vec4 pads[MAX_PADS * 3];       // their landing pads with markings (Scene.h PadGpu; pad.glsl)
 	vec4 marks[MAX_MARKS * 3];     // [basebuilder] their roads and pieces' ground patches (Scene.h MarkGpu; mark.glsl)
 } frame;
+
+// the camera (exposure plan M2): a self-lit source's real luminance over
+// the old model's value, applied with the camera only
+float CamScale (float realOverOld) { return mix (1.0, realOverOld, frame.camera.x); }
 
 // Relativistic view (the camera faster than 0.001 c): what the camera sees
 // of a point at rest in the Solar System's frame at p (view space, relative

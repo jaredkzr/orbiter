@@ -485,7 +485,7 @@ void VolumetricClouds::Render (const Frame &f)
 	vkc::ImageBarrier (cmd, output.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
 		VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT);
 	MarchParams p{};
-	p.shell[0] = (float)base, p.shell[1] = (float)top, p.shell[2] = (float)RANGE, p.shell[3] = brightness * 3.14159265f;
+	p.shell[0] = (float)base, p.shell[1] = (float)top, p.shell[2] = (float)RANGE, p.shell[3] = (vkc::CameraMode () ? 1.0f : brightness) * 3.14159265f; // (the camera, M2: the sunlight as it is)
 	p.mapCentre[0] = (float)C.x, p.mapCentre[1] = (float)C.y, p.mapCentre[2] = (float)C.z, p.mapCentre[3] = (float)H;
 	p.mapEast[0] = (float)east.x, p.mapEast[1] = (float)east.y, p.mapEast[2] = (float)east.z, p.mapEast[3] = 1.0f;
 	p.mapNorth[0] = (float)north.x, p.mapNorth[1] = (float)north.y, p.mapNorth[2] = (float)north.z, p.mapNorth[3] = extinction;
