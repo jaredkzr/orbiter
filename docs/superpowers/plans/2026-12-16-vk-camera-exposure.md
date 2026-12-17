@@ -34,6 +34,7 @@ The user asked for a physically correct exposure model in place of treating some
 | D6 | Sunlight with distance | **Physical everywhere.** Inverse-square at every distance: no 1 AU floor out to 100 AU (`NEAR_FLUX`, `Scene.cpp:2500`), no compression near stars or for the accretion disc (`Scene.cpp:2505-2509`). The camera compensates. |
 | D7 | A star's or the accretion disc's surface in view (needs EV100 30–41; cameras stop near 22) | **An automatic neutral-density (solar) filter**, as spacecraft cameras carry: when such a surface fills much of the view, the filter engages, so the surface detail (granulation, spots, disc structure) stays. This replaces today's star-disc and disc exposure rules. The camera's own range is EV100 −8 to +22. |
 | D8 | Orbiter's ambient light setting (a fill light of at least 0.01 of sunlight, `Scene.cpp:2538`) | **Removed in the Vulkan client.** Shadows are lit only by real light (earthshine, skylight, planetshine, starlight). |
+| D9 | G1: metering (user: "use your best judgement; the focussed object properly exposed"; chose option A of A/B/C) | **An incident-light meter at the focused vessel**, weighted against the frame's mean by the vessel's size on the screen (`Scene::MeterSubject`, aeac396f). The background falls where physics puts it. Frame meter in the cockpit, with a speck or nothing focused, and for a silhouette (lit only from behind). G1's other points, my calls: the look approved as the base for M2; the night limit stays −8; the off-frame Sun's lens veil is added in M2; glare 5 %, revisited after M2. |
 
 Audit: `docs/superpowers/specs/2026-12-16-camera-exposure-audit.md` (M0; 44 producers, 30 special cases). Corrections to this plan from it:
 - `VObjects.cpp:804` is the reentry plasma wake, not a beacon.
@@ -143,7 +144,8 @@ Audit: `docs/superpowers/specs/2026-12-16-camera-exposure-audit.md` (M0; 44 prod
   - The black cut-off becomes "below the camera's floor"; the empty-space rule (`minLitFrac`) is kept: a camera's evaluative metering weights lit subjects over empty sky, and this is noted as such.
 - [ ] **Glare as a lens point-spread function.** Bloom has no threshold: each level adds a fixed fraction of all light, with weights fitted to a published camera or eye PSF, near-field core plus wide halo, normalised so the total energy is conserved. The flare ghosts' strength becomes a fraction of the Sun's light, not a display level. Clamp before blurring (Review Focus 1).
 - [ ] **Render the reference scenes** old against camera (`Tests/Exposure/sheets/`), with the exposure log beside each. List every producer that now looks wrong (expected: emissives tuned by eye).
-- [ ] **Gate G1:** publish the sheets to the user. The look of the camera model is approved, or adjusted within physics (limits, adaptation, PSF), before M2.
+- [x] **Gate G1:** answered 2026-12-16 (D9).
+- [ ] ~~Gate G1~~ (as first written): publish the sheets to the user. The look of the camera model is approved, or adjusted within physics (limits, adaptation, PSF), before M2.
 - [ ] Commit: "VulkanClient: camera exposure prototype (32-bit scene, physical sky and Sun, full-compensation meter, PSF glare)".
 
 ### M2: Emissives at their real luminance
@@ -157,6 +159,8 @@ Audit: `docs/superpowers/specs/2026-12-16-camera-exposure-audit.md` (M0; 44 prod
   - reentry plasma (spectral radiance of the shock layer);
   - lightning, aurora and airglow (about 1e-4–1e-3 cd/m² at the zenith seen from the ground; limb brightening seen from orbit);
   - earthshine and moonlight on surfaces (falls out of the lighting, check it).
+  - (from D9's renders) the terrain on a moon's night side takes no earthshine: the lunar night scene shows the ship lit by Earth (`Scene::BodyShine`) on black ground;
+  - (from G1) the lens veil from the Sun just off the frame (scene 03).
 - [ ] **Re-decide each special case left from M0:**
   - The night launch's flame metering becomes a centre-weighted or highlight-protecting metering mode only if a real camera's evaluative metering would expose the same way. Otherwise it is removed, and the night launch looks as a camera would show it.
   - The gas giant deck, black hole disc and star-disc rules should fall out of full compensation; any that don't are argued in the audit spec.
