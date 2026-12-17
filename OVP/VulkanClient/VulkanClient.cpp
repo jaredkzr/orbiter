@@ -573,15 +573,17 @@ void VulkanClient::clbkRenderScene ()
 		static FILE *f = nullptr;
 		static long n = 0;
 		if (!f && (f = fopen (expLog, "w")))
-			fprintf (f, "frame,simt,metered_log2,metered_cdm2,log2_exposure,white_cdm2,ev100,min_exposure,max_exposure,meter_low,meter_high,meter_flames,adapt_strength,sky_boost_stops\n");
+			fprintf (f, "frame,simt,metered_log2,metered_cdm2,log2_exposure,white_cdm2,ev100,min_exposure,max_exposure,meter_low,meter_high,meter_flames,adapt_strength,sky_boost_stops,subject_ev100,subject_weight\n");
 		if (f) {
 			float le2 = 0.0f, ll2 = 0.0f;
 			postfx->ExposureState (le2, ll2);
 			double E = postfx->exposure * (postfx->autoExposure ? std::exp2 ((double)le2) : 1.0);
 			double white = 4.0e4 / std::max (E, 1e-30);
-			fprintf (f, "%ld,%.3f,%.3f,%.6g,%.3f,%.6g,%.2f,%.4g,%.4g,%.3f,%.3f,%.4f,%.2f,%.2f\n", n++, oapiGetSimTime (), ll2, 4.0e4 * std::exp2 ((double)ll2),
+			fprintf (f, "%ld,%.3f,%.3f,%.6g,%.3f,%.6g,%.2f,%.4g,%.4g,%.3f,%.3f,%.4f,%.2f,%.2f,%.2f,%.3f\n", n++, oapiGetSimTime (), ll2, 4.0e4 * std::exp2 ((double)ll2),
 				std::log2 (E), white, std::log2 (white / 1.2), postfx->minExposure, postfx->maxExposure, postfx->meterLow, postfx->meterHigh,
-				postfx->meterFlames, postfx->adaptStrength, scene->SkyBoostStops ());
+				postfx->meterFlames, postfx->adaptStrength, scene->SkyBoostStops (),
+				// (the subject's reading as the EV100 it alone would give: log2 (8 L), L in cd/m^2)
+				std::log2 (4.0e4 * 8.0) + scene->subjectLogLum, scene->subjectWeight);
 			fflush (f);
 		}
 	}
@@ -631,6 +633,12 @@ void VulkanClient::CameraExposure ()
 	if (FireballRenderer *fb = scene->Fireballs ())
 		fl = std::min (fl + 0.6 * fb->ScreenShare (), 0.9);
 	postfx->meterFlames = (float)(fl * night);
+	// G1 (the user: the focused object properly exposed): the focused
+	// vessel metered by the light falling on it, in place of the frame's
+	// mean as far as it fills the screen (Scene::MeterSubject)
+	static const bool subjectOff = getenv ("ORBITER_VK_SUBJECT_METER") && !atoi (getenv ("ORBITER_VK_SUBJECT_METER"));
+	postfx->subjectLogLum = scene->subjectLogLum;
+	postfx->subjectWeight = subjectOff ? 0.0f : scene->subjectWeight;
 	// the Sun's disc on the screen [screen heights], for the flare's ghosts
 	postfx->sunDiscR = (float)(sa * scene->ProjY () * 0.5);
 }

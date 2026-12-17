@@ -274,6 +274,18 @@ public:
 	/// and gas (the planet near the camera; 1 elsewhere): the direct beam
 	/// and the diffuse light, or (direct) the beam only
 	double DeckTransmittance (const VECTOR3 &gpos, bool direct = false) const;
+	/// The camera's incident-light meter at the focused vessel (exposure
+	/// plan, G1 option A: the subject properly exposed): the light falling on
+	/// it towards the camera, as a hemispherical (dome) meter held at the
+	/// subject reads it - the star (eclipses, the cloud decks, the air in
+	/// front of it), planetshine and ring light, skylight, the local lights
+	/// (its own flames, the others' lamps and flames) - read as the
+	/// luminance of a surface of 12.5 pi / C (C = 330) reflectance,
+	/// subjectLogLum [log2 scene units]; subjectWeight: how far it decides the
+	/// exposure (0: the frame's meter alone - the subject a speck, off the
+	/// screen, the cockpit, no vessel focused; 1: its size on the screen)
+	void MeterSubject (const std::vector<LightSource> &ls);
+	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
 	/// light of a point source at a (global) reaching b through a gas
 	/// giant's decks and gas (green): the unscattered share (direct) and the
 	/// share diffused by the clouds on the way (diffuse); false if no decks
@@ -529,6 +541,22 @@ private:
 	std::vector<RTScene::Part> rtParts; // static groups of the mesh being drawn into the prepass
 	void WriteRTLightDescriptors ();
 	static void PlanetAlbedo (OBJHANDLE hp, float alb[3]);
+	/// Sunlight reflected by a planet (centre pp, radius R; s: the unit
+	/// direction from it to the light) onto the point p, the planet a
+	/// Lambertian sphere of albedo 1 seen from p - its sunlit part, near or
+	/// far (the distant-sphere phase law lit a ship in low orbit in the
+	/// planet's shadow from its whole night side): the irradiance equivalent
+	/// (a white surface's radiance; relative to the light's at the planet)
+	/// from all of it, tot, and the light's vector sum, vec (|vec| on a plate
+	/// facing the mean direction, unit (vec))
+	static void PlanetShine (const VECTOR3 &pp, double R, const VECTOR3 &s, const VECTOR3 &p, double &tot, VECTOR3 &vec);
+	/// The camera: the sunlight reflected onto p by the bodies about the
+	/// camera's - its proxy body, the one that body circles (not the star:
+	/// earthshine on the Moon) and its moons (moonlight) - each where not
+	/// below the proxy body's horizon: rgb, on a plate facing the mean
+	/// direction; vec, that direction weighted by luminance; tot, the
+	/// luminance from all directions (scene units, the light's flux in)
+	void BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &tot) const;
 	bool cameraCut = true; // this frame does not continue the previous one
 	struct {
 		bool valid = false, have2 = false, inside = false;

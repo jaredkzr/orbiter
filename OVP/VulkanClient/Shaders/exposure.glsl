@@ -23,6 +23,9 @@ layout(push_constant) uniform Params {
 	float logLumRange; // of bins 1 .. HIST_BINS - 1; old model 20, the camera 68
 	float rangeStops;  // > 0 (the camera): samples this many stops below the brightest (the 98th percentile) count as black too: below what one exposure shows
 	float arithmetic;  // 1 (the camera): the window's mean luminance, as a reflected-light meter integrates the light (K = 12.5); 0: the mean of its log
+	float subjectLogLum; // the camera: the focused vessel's incident-light reading (log2, as a luminance: Scene::MeterSubject)
+	float subjectWeight; // how far it, not the frame's mean, sets the exposure (0..1: its size on the screen)
+	float pad0, pad1;
 } pc;
 
 struct ExposureState {

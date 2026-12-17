@@ -2113,6 +2113,171 @@ double Scene::Sunlight (const VECTOR3 &gpos)
 	return f;
 }
 
+void Scene::PlanetShine (const VECTOR3 &pp, double R, const VECTOR3 &s, const VECTOR3 &p, double &tot, VECTOR3 &vec)
+{
+	// over the planet's cone seen from p, by solid angle (32 rings of equal
+	// solid angle about the nadir by 48 directions): what each ray meets, lit
+	// by cos (incidence), its share L dOmega / pi
+	tot = 0.0, vec = _V(0, 0, 0);
+	VECTOR3 r = p - pp;
+	double d = std::max (length (r), R * (1.0 + 1e-6));
+	VECTOR3 o = unit (r), nadir = -o;
+	VECTOR3 e1 = unit (crossp (nadir, std::fabs (nadir.x) < 0.9 ? _V(1, 0, 0) : _V(0, 1, 0)));
+	VECTOR3 e2 = crossp (nadir, e1);
+	const double cmin = sqrt (std::max (0.0, 1.0 - (R / d) * (R / d))); // cos of the cone's half angle
+	const int NB = 32, NP = 48;
+	const double dc = (1.0 - cmin) / NB, dp = 2.0 * PI / NP, dOmega = dc * dp;
+	VECTOR3 rp = o * d;
+	double c0 = d * d - R * R;
+	for (int i = 0; i < NB; i++) {
+		double cb = 1.0 - (i + 0.5) * dc, sb = sqrt (std::max (0.0, 1.0 - cb * cb));
+		for (int j = 0; j < NP; j++) {
+			double ph = (j + 0.5) * dp;
+			VECTOR3 u = nadir * cb + (e1 * cos (ph) + e2 * sin (ph)) * sb;
+			double b = dotp (u, rp);
+			double t = -b - sqrt (std::max (b * b - c0, 0.0));
+			VECTOR3 n = (rp + u * t) / R;
+			double cs = dotp (n, s);
+			if (cs <= 0.0) continue;
+			double dE = cs * dOmega / PI;
+			tot += dE;
+			vec += u * dE;
+		}
+	}
+}
+
+void Scene::BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &tot) const
+{
+	rgb[0] = rgb[1] = rgb[2] = 0.0, vec = _V(0, 0, 0), tot = 0.0;
+	OBJHANDLE hp = oapiCameraProxyGbody ();
+	const double flux = light.flux * light.flare;
+	if (!hp || flux <= 0.0) return;
+	std::vector<OBJHANDLE> bodies{ hp };
+	OBJHANDLE par = oapiGetGbodyParent (hp);
+	if (par && par != light.body) bodies.push_back (par);
+	for (DWORD i = 0; OBJHANDLE c = oapiGetGbodyChild (hp, i); i++) bodies.push_back (c);
+	VECTOR3 hpp;
+	oapiGetGlobalPos (hp, &hpp);
+	const double hR = oapiGetSize (hp);
+	for (OBJHANDLE b : bodies) {
+		if (b == light.body) continue;
+		VECTOR3 pp;
+		oapiGetGlobalPos (b, &pp);
+		double R = oapiGetSize (b);
+		// (another body: none if its centre is behind the proxy body)
+		if (b != hp) {
+			VECTOR3 w = hpp - p, u = unit (pp - p);
+			double tc = dotp (w, u);
+			if (tc > 0.0 && tc < length (pp - p) && dotp (w, w) - tc * tc < hR * hR) continue;
+		}
+		double t;
+		VECTOR3 v;
+		PlanetShine (pp, R, unit (light.pos - pp), p, t, v);
+		if (t <= 0.0) continue;
+		float alb[3];
+		PlanetAlbedo (b, alb);
+		double l = 0.2126 * alb[0] + 0.7152 * alb[1] + 0.0722 * alb[2];
+		double e = length (v);
+		for (int k = 0; k < 3; k++) rgb[k] += e * alb[k] * flux;
+		vec += v * (l * flux);
+		tot += t * l * flux;
+	}
+}
+
+void Scene::MeterSubject (const std::vector<LightSource> &ls)
+{
+	subjectWeight = 0.0f;
+	OBJHANDLE h = oapiCameraTarget ();
+	if (!h || oapiCameraInternal () || oapiGetObjectType (h) != OBJTP_VESSEL) return;
+	VECTOR3 p;
+	oapiGetGlobalPos (h, &p);
+	VECTOR3 toCam = camPos - p;
+	double dist = length (toCam), R = oapiGetSize (h);
+	if (dist <= R) return;
+	VECTOR3 v = toCam / dist;
+	// its size on the screen: its bounding sphere's diameter in screen
+	// heights, faded out off the screen (by the angle from the view's axis
+	// past the screen's corner)
+	double a = asin (std::min (1.0, R / dist));
+	double diam = tan (a) / tanAperture;
+	VECTOR3 fwd = { camRot.m13, camRot.m23, camRot.m33 };
+	double off = acos (std::clamp (dotp (fwd, -v), -1.0, 1.0)) - a;
+	double corner = atan (tanAperture * sqrt (1.0 + (double)viewW * viewW / ((double)viewH * viewH)));
+	auto smooth = [](double x, double e0, double e1) { double t = std::clamp ((x - e0) / (e1 - e0), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); };
+	double w = smooth (diam, 0.03, 0.15) * (1.0 - smooth (off, corner, corner + 0.1));
+	if (w <= 0.0) return;
+	// the dome: a hemisphere facing the camera takes light from direction d
+	// in proportion to its cross-section that way, (1 + cos) / 2
+	auto dome = [&](const VECTOR3 &d) { return 0.5 * (1.0 + dotp (d, v)); };
+	auto lum = [](const float c[3]) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+	double E = 0.0, Es = 0.0, Ep = 0.0, Ea = 0.0, Etot = 0.0;
+	const double lightFlux = light.flux * light.flare;
+	OBJHANDLE hp = oapiCameraProxyGbody ();
+	// the star: its flux, what blocks it, the air in front of it (Earth's
+	// clear air about 0.2 optical depths at the zenith, as the pressure
+	// over the surface's; the air mass of a low sun, Kasten & Young 1989)
+	if (lightFlux > 0.0) {
+		VECTOR3 s = unit (light.pos - p);
+		double f = lightFlux * SunVisibility (p) * DeckTransmittance (p, true);
+		if (hp && hp != light.body && oapiPlanetHasAtmosphere (hp)) {
+			VECTOR3 pp;
+			oapiGetGlobalPos (hp, &pp);
+			ATMPARAM prm;
+			oapiGetPlanetAtmParams (hp, length (p - pp), &prm);
+			double zen = acos (std::clamp (dotp (unit (p - pp), s), -1.0, 1.0)) * DEG;
+			double am = zen < 92.0 ? 1.0 / (cos (zen * RAD) + 0.50572 * pow (std::max (96.07995 - zen, 1e-3), -1.6364)) : 40.0;
+			f *= exp (-0.2 * prm.p / 101325.0 * am);
+		}
+		E += f * dome (s), Etot += f;
+	}
+	Es = E;
+	// planetshine, earthshine, moonlight and ring light (as FillFrameUniforms, at the subject)
+	if (hp && lightFlux > 0.0) {
+		VECTOR3 pp, sp = light.pos;
+		oapiGetGlobalPos (hp, &pp);
+		double rgb[3], tot;
+		VECTOR3 vec;
+		BodyShine (p, rgb, vec, tot);
+		E += 0.5 * (tot + dotp (vec, v)), Etot += tot;
+		auto it = visuals.find (hp);
+		VPlanet *vp = it != visuals.end () ? dynamic_cast<VPlanet*>(it->second.get ()) : nullptr;
+		float rl[3];
+		VECTOR3 rdir;
+		if (vp && vp->RingLight (p, sp, rl, rdir)) E += lum (rl) * lightFlux * dome (rdir), Etot += lum (rl) * lightFlux;
+	}
+	Ep = E - Es;
+	// the skylight (from all about: the ambient at the camera)
+	E += lum (ambientRGB), Etot += lum (ambientRGB);
+	Ea = lum (ambientRGB);
+	// the local lights: not its own lamps (they shine away from it), its
+	// flames and everything else's
+	static const bool dbgOn = getenv ("ORBITER_VK_SUBJECT_LOG") != nullptr;
+	const bool dbg = dbgOn && frameNo % 120 == 0;
+	uint32_t self = 0;
+	if (auto it = visuals.find (h); it != visuals.end ()) self = it->second->Id ();
+	for (const LightSource &l : ls) {
+		if (l.owner == self && self && !l.flame) continue;
+		VECTOR3 r = l.pos - p;
+		double d = length (r);
+		if (d > l.range || d < 1e-3) continue;
+		double at = std::min (1.0 / std::max (l.att[0] + l.att[1] * d + l.att[2] * d * d, 1e-4), 1.0);
+		double x = std::clamp (1.0 - pow (d / l.range, 4.0), 0.0, 1.0);
+		at *= x * x;
+		if (l.spot) at *= smooth (dotp (-r / d, l.dir), cos (0.5 * l.penumbra), cos (0.5 * l.umbra));
+		E += lum (l.col) * at * dome (r / d), Etot += lum (l.col) * at;
+		if (dbg && at > 0.0) oapiWriteLogV ("subject meter: light owner %u (self %u) flame %d spot %d d %.1f col %.3g at %.3g", l.owner, self, (int)l.flame, (int)l.spot, d, lum (l.col), at);
+	}
+	if (dbg) oapiWriteLogV ("subject meter: star %.3g planet %.3g sky %.3g lights %.3g weight %.2f", Es, Ep, Ea, E - Es - Ep - Ea, w);
+	// (lit from behind, nothing lighting the side in view - a silhouette
+	// against what lights it: the frame metered, as for any silhouette)
+	double q = Etot > 0.0 ? E / Etot : 0.0;
+	if (dbg) oapiWriteLogV ("subject meter: front share %.3f", q);
+	w *= smooth (q, 0.08, 0.25);
+	const double RHO = 12.5 * PI / 330.0;
+	subjectLogLum = (float)std::log2 (std::max (RHO * E, 1e-37));
+	subjectWeight = (float)w;
+}
+
 RTScene *Scene::RT () const
 {
 	return rt && rt->Enabled () ? rt.get() : nullptr;
@@ -2649,9 +2814,20 @@ void Scene::FillFrameUniforms (void *pfu)
 			float alb[3];
 			PlanetAlbedo (hp, alb);
 			VECTOR3 dv = view.TransformPoint (toP / length (toP));
+			// (with the camera: from its sunlit part as seen from here, near or far)
+			// and the bodies about it: earthshine on the Moon, moonlight)
+			double rgb[3] = { e * alb[0] * lightFlux, e * alb[1] * lightFlux, e * alb[2] * lightFlux };
+			VECTOR3 pdir = unit (toP);
+			if (camera) {
+				double tot;
+				VECTOR3 vec;
+				BodyShine (camPos, rgb, vec, tot);
+				e = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+				if (length (vec) > 0.0) pdir = unit (vec), dv = view.TransformPoint (pdir);
+			}
 			fu.planetDir[0] = (float)dv.x, fu.planetDir[1] = (float)dv.y, fu.planetDir[2] = (float)dv.z;
 			fu.planetDir[3] = (float)std::min (1.0, R / d);
-			for (int k = 0; k < 3; k++) fu.planetLight[k] = (float)(e * alb[k] * lightFlux);
+			for (int k = 0; k < 3; k++) fu.planetLight[k] = (float)rgb[k];
 			fu.planetLight[3] = e > 1e-5 ? 1.0f : 0.0f;
 			// and by its rings: one source with the planet's, from where the
 			// two shine on average (the rings a broad source)
@@ -2660,8 +2836,8 @@ void Scene::FillFrameUniforms (void *pfu)
 			float rl[3];
 			VECTOR3 rdir;
 			if (vp && vp->RingLight (camPos, sp, rl, rdir)) {
-				double ePl = e * (alb[0] + alb[1] + alb[2]), eRg = rl[0] + rl[1] + rl[2];
-				VECTOR3 dg = unit (unit (toP) * ePl + rdir * eRg);
+				double ePl = (rgb[0] + rgb[1] + rgb[2]) / std::max (lightFlux, 1e-30), eRg = rl[0] + rl[1] + rl[2];
+				VECTOR3 dg = unit (pdir * ePl + rdir * eRg);
 				VECTOR3 dv2 = view.TransformPoint (dg);
 				fu.planetDir[0] = (float)dv2.x, fu.planetDir[1] = (float)dv2.y, fu.planetDir[2] = (float)dv2.z;
 				fu.planetDir[3] = (float)std::max ((double)fu.planetDir[3], eRg > ePl ? 0.5 : 0.0);
@@ -2711,6 +2887,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		l.owner = 0, l.shadowOfs = 0.0;
 		ls.push_back (l);
 	}
+	if (camera && !inProbe) MeterSubject (ls);
 	std::sort (ls.begin(), ls.end(), [this](const LightSource &a, const LightSource &b) {
 		return length (a.pos - camPos) - std::max (a.range, a.sortRange) < length (b.pos - camPos) - std::max (b.range, b.sortRange);
 	});

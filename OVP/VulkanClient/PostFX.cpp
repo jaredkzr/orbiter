@@ -31,6 +31,7 @@ namespace {
 		float strength, darkLogLum, minLitFrac;
 		float flameFrac;   // fraction of the image left out as flames (the brightest)
 		float logLumMin, logLumRange, rangeStops, arithmetic;
+		float subjectLogLum, subjectWeight, pad0, pad1;
 	};
 
 	void MemoryBarrier (VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -501,6 +502,7 @@ void PostFX::Meter ()
 		ap.darkLogLum = -33.0f;
 		ap.logLumMin = -40.0f, ap.logLumRange = 68.0f;
 		ap.rangeStops = 16.0f;
+		ap.subjectLogLum = subjectLogLum, ap.subjectWeight = subjectWeight;
 	} else {
 		ap.key = 0.45f;
 		ap.speedUp = 3.0f, ap.speedDown = 1.2f;

@@ -67,6 +67,8 @@ public:
 	/// fraction of the image's samples (the brightest) left out of the
 	/// metering: engine flames at night (0: none)
 	float meterFlames = 0.0f;
+	/// the camera: the focused vessel's incident-light reading (log2) and its weight against the frame's mean (Scene::MeterSubject)
+	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
 
 	/// adapted exposure and metered scene luminance (log2), as of the last
 	/// completed frame

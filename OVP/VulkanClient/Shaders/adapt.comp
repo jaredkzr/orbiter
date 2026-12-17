@@ -65,6 +65,10 @@ void main ()
 		acc += n;
 	}
 	float avg = wsum > 0.0 ? (pc.arithmetic > 0.5 ? log2 (max (sum / wsum, 1e-37)) : sum / wsum) : pc.logLumMin;
+	// (the camera: the subject metered by the light falling on it, as an
+	// incident-light meter at it, in place of the frame's mean as far as
+	// it fills the screen - the subject properly exposed, whatever is behind)
+	avg = mix (avg, pc.subjectLogLum, pc.subjectWeight);
 	float target = clamp ((log2 (pc.key) - avg) * pc.strength, pc.minLogExp, pc.maxLogExp);
 
 	float cur = state.s.logExposure;
