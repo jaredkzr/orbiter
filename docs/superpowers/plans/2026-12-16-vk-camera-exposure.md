@@ -164,12 +164,13 @@ Audit: `docs/superpowers/specs/2026-12-16-camera-exposure-audit.md` (M0; 44 prod
 - [ ] **Re-decide each special case left from M0:**
   - The night launch's flame metering becomes a centre-weighted or highlight-protecting metering mode only if a real camera's evaluative metering would expose the same way. Otherwise it is removed, and the night launch looks as a camera would show it.
   - The gas giant deck, black hole disc and star-disc rules should fall out of full compensation; any that don't are argued in the audit spec.
-- [ ] **Gate G2:** sheets of every reference scene, the emissive changes listed with their sources.
+- [x] **Gate G2:** answered 2026-12-17 ("Proceed" on the suggestions): the look at real brightness approved; glare stays 5 %; the night launch keeps the camera's own exposure (EV100 17.9), no highlight-protecting rule. Left as they were: gas-giant lightning, reentry plasma radiance (too uncertain), add-on lights (no unit in Orbiter). Add-on emissive textures take the same scale as stock meshes (`CamScale(7.5e-3)` in `mesh.frag`), so no per-mesh scale (Risks).
+- [ ] ~~Gate G2~~ (as first written): sheets of every reference scene, the emissive changes listed with their sources.
 - [ ] Commit per group of sources (sky, Sun and stars, planets and atmosphere, vessels, effects).
 
 ### M3: Range without the 32-bit cost (pre-exposure)
 
-- [ ] **Measure** the 32-bit float cost on the `Tests/Bench` flights at 1440p and 4K. If it is within the +0.2 ms budget, stop here and keep 32-bit float; otherwise continue.
+- [ ] **Measure** (native TAA in both modes: camera mode turns FSR off until pre-exposure) the 32-bit float cost on the `Tests/Bench` flights at 1440p and 4K. If it is within the +0.2 ms budget, stop here and keep 32-bit float; otherwise continue.
 - [ ] **Pre-exposure:**
   - A frame constant `P` = the last frame's exposure (clamped), in a shared per-frame block. Every pipeline that writes scene light multiplies its output by `P` and clamps it to 6e4 (the M0 list is the checklist).
   - The histogram subtracts `log2 P`.
@@ -198,6 +199,6 @@ Audit: `docs/superpowers/specs/2026-12-16-camera-exposure-audit.md` (M0; 44 prod
 ## Risks
 
 - **Many emissives tuned by eye will look wrong at once.** M2 exists for this, and the switch keeps the old look available until it's done.
-- **Add-on meshes with emissive textures** assume today's display scale. M4 documents the scale; a per-mesh emissive scale may be needed for old add-ons (decide at G2).
+- **Add-on meshes with emissive textures** assume today's display scale. M4 documents the scale; a per-mesh emissive scale may be needed for old add-ons (decide at G2). G2: none; the camera's emissive scale applies to every mesh.
 - **The two-level histogram** may be needed if 256 bins over 56 stops are too coarse for a stable meter.
 - **Performance of the PSF glare at wide radii:** reuse the existing downsampled bloom chain with new weights before adding levels.
