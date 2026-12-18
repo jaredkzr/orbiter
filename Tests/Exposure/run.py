@@ -7,6 +7,10 @@
                                                 # <scene>.png (frame 900) + <scene>.csv (ORBITER_VK_EXPOSURE_LOG)
   python3 Tests/Exposure/run.py table RUN       # the last frame of each log as a markdown table
   python3 Tests/Exposure/run.py sheet RUN [RUN2] # contact sheet (two runs: side by side)
+  python3 Tests/Exposure/run.py check [--build DIR] [--out DIR]
+                                                # Vulkan.ExposureCheck: render every scene (TAA) and compare
+                                                # its metered EV100 at frame 900 with expected.csv (+-0.5 EV);
+                                                # the still scenes' EV steady over the last 60 frames (0.05 EV)
 
 One Orbiter session at a time; waits for 6 GB of free memory before each."""
 import os, re, shutil, subprocess, sys, time, csv, glob
@@ -35,6 +39,30 @@ SCENES = [
 	("13_star_disc",        "Scenarios/Exoplanets/TRAPPIST-1 e - On the shore.scn", None, {}, None),
 	("14_earth_day",        VK + "/base_Canaveral_39apad_day.scn", None, {}, None),
 ]
+
+EXPECTED = os.path.join(ROOT, "Tests/Exposure/expected.csv")
+EV_TOL, STILL_TOL, STILL_FRAMES = 0.5, 0.05, 60
+
+def check(run):
+	"""The metered EV100 of each scene against expected.csv (the camera as
+	approved at gate G2, 2026-12-17). Prints 'ExposureCheck: passed' or
+	'ExposureCheck: failed'."""
+	render(run, {"ORBITER_VK_UPSCALER": "taa"}, None)
+	fails = 0
+	for row in csv.DictReader(open(EXPECTED)):
+		name, want, still = row["scene"], float(row["ev100"]), row["still"] == "1"
+		f = os.path.join(OUT, run, name + ".csv")
+		rows = list(csv.DictReader(open(f))) if os.path.exists(f) else []
+		if len(rows) < STILL_FRAMES:
+			print("%-22s FAILED: no exposure log (%d frames)" % (name, len(rows))); fails += 1; continue
+		ev = [float(r["ev100"]) for r in rows[-STILL_FRAMES:]]
+		bad = []
+		if abs(ev[-1] - want) > EV_TOL: bad.append("EV100 %.2f, expected %.2f +- %.1f" % (ev[-1], want, EV_TOL))
+		if still and max(ev) - min(ev) > STILL_TOL: bad.append("not steady: %.3f EV over %d frames" % (max(ev) - min(ev), STILL_FRAMES))
+		print("%-22s EV100 %6.2f (expected %6.2f)%s" % (name, ev[-1], want, "  FAILED: " + "; ".join(bad) if bad else "  ok"))
+		fails += bool(bad)
+	print("ExposureCheck: %s" % ("passed" if not fails else "failed (%d scenes)" % fails))
+	return fails == 0
 
 def make():
 	os.makedirs(SCN, exist_ok=True)
@@ -114,3 +142,7 @@ if __name__ == "__main__":
 		render(a[1], dict(x.split("=", 1) for x in a[2:]), only)
 	elif a[0] == "table": table(a[1])
 	elif a[0] == "sheet": sheet(a[1:])
+	elif a[0] == "check":
+		if "--build" in a: BUILD = os.path.abspath(a[a.index("--build") + 1])
+		if "--out" in a: OUT = os.path.abspath(a[a.index("--out") + 1])
+		sys.exit(0 if check("check") else 1)

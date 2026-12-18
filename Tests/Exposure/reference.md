@@ -33,7 +33,19 @@ The "Status" column says how a number was obtained:
 | 13 | TRAPPIST-1 e shore, star disc large | Star 2 550 K: disc about 1e7 cd/m² (mostly infrared). Visible illuminance on the planet about 1.7e4 lx; ground of albedo about 0.2 about 1 100 cd/m². | About 13 | computed (blackbody, luminous efficacy about 20 lm/W at 2 550 K) |
 | 14 | Earth daytime at pad 39A | Sunlit ground and structures | About 15 | photo: the sunny-16 rule |
 
-**Old model, for comparison:** `python3 Tests/Exposure/run.py table old` prints where today's exposure lands. The M0 audit records it in `docs/superpowers/specs/2026-12-16-camera-exposure-audit.md`.
+## The camera as approved (gate G2, 2026-12-17): `expected.csv`
+
+`Vulkan.ExposureCheck` (`run.py check`) renders every scene with TAA and holds its metered EV100 at frame 900 within ±0.5 EV of `Tests/Exposure/expected.csv`. The still scenes must also stay within 0.05 EV over the last 60 frames; 08 (a launch) and 09 (a reentry) move.
+
+The values are what the camera gives, as approved at G1/G2. Where they differ from the targets above, the reasons are:
+- **04:** a sunlit DG is in view, so the D9 subject meter exposes for it (EV 4) and the sky goes black.
+- **07:** the frame is mostly dark ground and sky between the lights (EV −2, not 3).
+- **08:** the camera exposes for the flames' light on the smoke (EV 17.9; G2).
+- **13:** the meter averages the bright star disc's surroundings, giving EV 10.3 against the 13 computed for the ground alone.
+
+To update the values after an approved change of look: `python3 Tests/Exposure/run.py render NEW ORBITER_VK_UPSCALER=taa`, then copy each scene's last `ev100` into `expected.csv`.
+
+**Old model, for comparison** (removed in M4): the M0 audit records it in `docs/superpowers/specs/2026-12-16-camera-exposure-audit.md`.
 
 ## Old model (2026-12-16, before M1): `run.py table old`
 
