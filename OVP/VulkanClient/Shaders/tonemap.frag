@@ -102,14 +102,30 @@ void main ()
 	// Sun's light on the screen
 	vec3 c = (texture (scene, vUV).rgb * (1.0 - pc.bloomStrength) + texture (bloom, vUV).rgb * (pc.bloomStrength / pc.bloomNorm)) * pc.invPreExp;
 	if (pc.flareStrength > 0.0 && pc.sunValid > 0.5) c += Flare (vUV, pc.flareStrength * SunPeak () * pc.invPreExp);
-	c += vec3 (SunVeil (vUV, vec3 (pc.veilX, pc.veilY, pc.veilZ), vec2 (pc.invProjX, pc.invProjY), pc.veilK));
+	float veil = SunVeil (vUV, vec3 (pc.veilX, pc.veilY, pc.veilZ), vec2 (pc.invProjX, pc.invProjY), pc.veilK);
+	c += vec3 (veil);
 	// the eye, unlike a camera, adapts to the light about each place: where
 	// that would be shown brighter than the threshold, the place is shown
 	// dimmer by that excess to the power eyeStrength (at most EYE_MAX_STOPS):
 	// a floodlit wall at night keeps its detail, and a lamp's glare - its
 	// surround - shrinks to where it is bright against what it lights
 	if (pc.eyeStrength > 0.0) {
-		vec3 s = texture (surround, vUV).rgb * (pc.eyeNorm * pc.invPreExp * exposure);
+		// (the surround: the light as the lens spreads it - the glare chain,
+		// normalised - smoothed by a Gaussian of 5 x 5 taps a texel apart;
+		// with the Sun's veil, drawn here, as a share of it as the glare is.
+		// What is shown about a bright source, its glare, is then dimmed in
+		// step with it - never a dark ring and a bright one beyond, as with
+		// a surround wider than the glare)
+		vec2 ts = 1.0 / vec2 (textureSize (surround, 0));
+		vec3 s = vec3 (0.0);
+		float ws = 0.0;
+		for (int y = -2; y <= 2; y++)
+			for (int x = -2; x <= 2; x++) {
+				float w = exp (-0.5 * float (x * x + y * y));
+				s += texture (surround, vUV + vec2 (x, y) * ts).rgb * w;
+				ws += w;
+			}
+		s = (s * (pc.eyeNorm * pc.invPreExp / ws) + vec3 (veil / max (pc.bloomStrength, 1e-3))) * exposure;
 		float a = dot (s, vec3 (0.2126, 0.7152, 0.0722)) / pc.eyeThreshold;
 		if (a > 1.0) c *= max (pow (a, -pc.eyeStrength), exp2 (-EYE_MAX_STOPS));
 	}

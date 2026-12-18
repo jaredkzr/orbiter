@@ -34,15 +34,15 @@ public:
 	float glareShare = 0.05f, glareFalloff = 0.7f, ghostShare = 1e-4f;
 	float sunDiscR = 0.0f;
 	/// the eye's local adaptation (not a camera's): where the light about a
-	/// place - the scene averaged over a few degrees, the glare chain's
-	/// level eyeLevel and coarser - would be shown brighter than
+	/// place - the scene as the lens spreads it, the glare chain's level
+	/// eyeLevel and coarser (0: the glare itself), normalised - would be shown brighter than
 	/// eyeThreshold times white, the place is shown dimmer by that excess
 	/// to the power eyeStrength (0: a camera, none; 1: such regions all at
 	/// the threshold), at most EYE_MAX_STOPS stops: lit regions at night
 	/// keep their detail, the lamps' glare its true size. (The Eye
 	/// adaptation setting; ORBITER_VK_EYE=strength,threshold,level)
 	float eyeStrength = 0.6f, eyeThreshold = 1.0f;
-	int eyeLevel = 3;
+	int eyeLevel = 0;
 	/// Relativistic view: the scene Doppler shifted per pixel before the
 	/// exposure (doppler.frag); off unless set for the frame
 	struct Relativity {
