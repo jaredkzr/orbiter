@@ -117,21 +117,15 @@ void LogHeaps ()
 	memlog::Log ();
 }
 
-bool CameraMode ()
-{
-	static const bool on = [] { const char *e = getenv ("ORBITER_VK_CAMERA"); return e && atoi (e) != 0; } ();
-	return on;
-}
-
 bool PreExposed ()
 {
-	static const bool on = [] { const char *e = getenv ("ORBITER_VK_SCENE32"); return CameraMode () && !(e && atoi (e) != 0); } ();
+	static const bool on = [] { const char *e = getenv ("ORBITER_VK_SCENE32"); return !(e && atoi (e) != 0); } ();
 	return on;
 }
 
 VkFormat HdrFormat ()
 {
-	return CameraMode () && !PreExposed () ? VK_FORMAT_R32G32B32A32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT;
+	return !PreExposed () ? VK_FORMAT_R32G32B32A32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT;
 }
 
 double FrameDt (double measured)

@@ -252,10 +252,10 @@ namespace {
 		for (const auto &t : T) if (!strcmp (c.name, t.name)) return t.L;
 		return 0.0f;
 	}
-	// the drawn emission's scale to it (1 in the old model)
+	// the drawn emission's scale to it
 	float CameraScale (const PlumeClass &c)
 	{
-		float real = vkc::CameraMode () ? RealRadiance (c) : 0.0f;
+		float real = RealRadiance (c);
 		if (real <= 0.0f) return 1.0f;
 		float nominal = 0.0f;
 		for (int k = 0; k < 3; k++)

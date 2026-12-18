@@ -59,12 +59,10 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	// id (its lights' spot.y; -1: none); the box's axes over its size (view
 	// space: dot (p - centre, axis) + 0.5 in [0, 1] inside)
 	vec4 flameOcc[4];
-	// the camera exposure (plan M2): x 1 = the camera's physical scene
-	// units (self-lit sources at their real luminance), 0 = the old model;
-	// y: the pre-exposure P scene light is written with (M3: 1 in the old
-	// model, the probe and with ORBITER_VK_SCENE32), z: 1/P
+	// the camera exposure: x unused; y: the pre-exposure P scene light is
+	// written with (1 in the env probe and with ORBITER_VK_SCENE32), z: 1/P
 	vec4 camera;
-	// (the camera) the light of the bodies in the sky other than the one
+	// the light of the bodies in the sky other than the one
 	// nearby - earthshine on the Moon, moonlight on the Earth: direction
 	// (view space); irradiance (rgb) on a plate facing it (the terrain's:
 	// PlanetLight is the nearby planet's and theirs together, for vessels)
@@ -76,16 +74,12 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	vec4 marks[MAX_MARKS * 3];     // [basebuilder] their roads and pieces' ground patches (Scene.h MarkGpu; mark.glsl)
 } frame;
 
-// the camera (exposure plan M2): a self-lit source's real luminance over
-// the old model's value, applied with the camera only
-float CamScale (float realOverOld) { return mix (1.0, realOverOld, frame.camera.x); }
-
 // the camera's pre-exposure (M3): scene light as it is written, P times its
 // value, held below the half-float range (Scene::preExp). Every pass writing
 // light into the scene image or into an image composited into it applies it
 // once; multiplying passes (transmittance) don't
 #include "preexp.glsl"
-vec3 PreExp (vec3 c) { return frame.camera.y != 1.0 ? PreExpCap (c * frame.camera.y) : c; } // (P 1: the old model, the probe, ORBITER_VK_SCENE32 - as it is)
+vec3 PreExp (vec3 c) { return frame.camera.y != 1.0 ? PreExpCap (c * frame.camera.y) : c; } // (P 1: the probe, ORBITER_VK_SCENE32 - as it is)
 vec4 PreExp (vec4 c) { return vec4 (PreExp (c.rgb), c.a); }
 
 // Relativistic view (the camera faster than 0.001 c): what the camera sees

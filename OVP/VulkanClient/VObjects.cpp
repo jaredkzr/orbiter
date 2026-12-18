@@ -2727,16 +2727,13 @@ namespace {
 	constexpr double INTERIOR_SPILL = 0.5;
 	constexpr double INTERIOR_SPILL_REACH = 4.0;
 	constexpr float INTERIOR_GLASS_GLOW = 0.6f;
-	constexpr float BEACON_GLOW = 3.0f; // brightness of beacon sprites
-	// the camera (exposure plan M2): beacons at their real intensity -
-	// navigation lights about 40-100 cd, anti-collision strobes 400-2e4 cd
-	// at their peak - and their light (0.8 of sunlight near the lamp in the
-	// old model: about 1e6 cd)
+	// beacons at their real intensity (exposure plan M2) - navigation
+	// lights about 40-100 cd, anti-collision strobes 400-2e4 cd at their
+	// peak - and their light (BEACON_LIGHT_INTENSITY alone: about 1e6 cd)
 	constexpr double BEACON_CANDELA = 500.0;
-	constexpr double BEACON_LIGHT_CAMERA = 2.5e-3; // (of the old: 500 cd at about a metre)
+	constexpr double BEACON_LIGHT_SCALE = 2.5e-3; // (500 cd at about a metre)
 	// interior lights spilling through the windows: a lit cabin about 200 lx
-	constexpr double INTERIOR_SPILL_CAMERA = 3e-3;
-	constexpr float STAR_BRIGHTNESS = 20.0f;      // the sun's disc relative to lit white surfaces
+	constexpr double INTERIOR_SPILL_SCALE = 3e-3;
 	constexpr float STAR_GLOW = 2.0f;             // brightness of the glow around it
 	constexpr double STAR_GLOW_SIZE = 6.0;        // glow radius [star radii]
 	constexpr double STAR_GLOW_MIN_ANGLE = 0.02;  // minimum glow radius [rad]
@@ -2777,7 +2774,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		if (internal && !(vis & LightEmitter::VIS_COCKPIT)) continue;
 		double in = le->GetIntensity();
 		if (in <= 0.0) continue;
-		if (spill) in *= INTERIOR_SPILL * (vkc::CameraMode () ? INTERIOR_SPILL_CAMERA : 1.0);
+		if (spill) in *= INTERIOR_SPILL * INTERIOR_SPILL_SCALE;
 		LightSource l{};
 		l.owner = id;
 		l.pos = gpos + mul (grot, le->GetPosition());
@@ -2924,7 +2921,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		l.range = 4.0 * reach;
 		if (length (l.pos - cam) > l.range + 2e3) continue;
 		l.att[0] = 1.0, l.att[1] = 0.0, l.att[2] = 1.0 / (reach * reach);
-		for (int k = 0; k < 3; k++) l.col[k] = (float)((&bs->col->x)[k] * BEACON_LIGHT_INTENSITY * (vkc::CameraMode () ? BEACON_LIGHT_CAMERA : 1.0));
+		for (int k = 0; k < 3; k++) l.col[k] = (float)((&bs->col->x)[k] * BEACON_LIGHT_INTENSITY * BEACON_LIGHT_SCALE);
 		lights.push_back (l);
 	}
 }
@@ -3601,10 +3598,8 @@ void VVessel::RenderExhaust ()
 		// keep a minimum apparent size, so that beacons stay visible from afar
 		float h = (float)std::max (bs->size, vp.z * 0.002);
 		float x = (float)vp.x, y = (float)vp.y, z = (float)vp.z;
-		// beacons are much brighter than lit surfaces (they bloom in HDR)
-		// (the camera, M2: a lamp of BEACON_CANDELA, its glow the lens's
-		// spread of a point)
-		const float bg = vkc::CameraMode () ? Scene::PointGlow (BEACON_CANDELA, h) : BEACON_GLOW;
+		// (a lamp of BEACON_CANDELA, its glow the lens's spread of a point)
+		const float bg = Scene::PointGlow (BEACON_CANDELA, h);
 		float r = (float)bs->col->x * bg, g = (float)bs->col->y * bg, b = (float)bs->col->z * bg;
 		PVtx q[4] = {
 			{ x - h, y - h, z, 0.0f, 0.0f, r, g, b, 1 }, { x + h, y - h, z, 1.0f, 0.0f, r, g, b, 1 },
@@ -4603,29 +4598,28 @@ void VBase::Render (RenderPass pass)
 			double fy = std::max (std::fabs (scene->ProjY ()), 1e-3);
 			float h = (float)std::clamp (size, vp.z * LIGHT_GLOW_MIN_NDC / fy, vp.z * LIGHT_GLOW_MAX_NDC / fy);
 			float x = (float)vp.x, y = (float)vp.y, z = (float)vp.z;
-			// (the camera, M2: bright is the lamp's intensity [cd], the glow its point spread)
-			if (vkc::CameraMode ()) bright = Scene::PointGlow (bright, h);
+			// (bright is the lamp's intensity [cd], the glow its point spread)
+			bright = Scene::PointGlow (bright, h);
 			float r = c[0] * bright, g = c[1] * bright, b = c[2] * bright;
 			PVtx q[4] = {
 				{ x - h, y - h, z, 0.0f, 0.0f, r, g, b, 1 }, { x + h, y - h, z, 1.0f, 0.0f, r, g, b, 1 },
 				{ x + h, y + h, z, 1.0f, 1.0f, r, g, b, 1 }, { x - h, y + h, z, 0.0f, 1.0f, r, g, b, 1 } };
 			v.insert (v.end(), { q[0], q[1], q[2], q[0], q[2], q[3] });
 		};
-		const bool camMode = vkc::CameraMode ();
-		// (the camera: runway and approach lights about 2000 cd; headlamps
+		// (runway and approach lights about 2000 cd; headlamps
 		// towards the viewer about 1000 cd, tail lamps 10; floods 2000 cd
 		// side on, 2e5 cd in the beam)
-		for (const Light &l : lights) glow (l.pos, l.col, l.size, camMode ? 2000.0f : 4.0f);
+		for (const Light &l : lights) glow (l.pos, l.col, l.size, 2000.0f);
 		const float carWhite[3] = { 1.0f, 0.95f, 0.85f }, carRed[3] = { 1.0f, 0.1f, 0.06f };
 		for (auto &c : cars) { // (the cars' head and tail lamps)
-			glow (c.model.TransformPoint (_V(0, c.lampY, c.lampZ)), carWhite, 0.5, camMode ? 1000.0f : 4.0f);
-			glow (c.model.TransformPoint (_V(0, c.lampY, -c.lampZ)), carRed, 0.4, camMode ? 10.0f : 4.0f);
+			glow (c.model.TransformPoint (_V(0, c.lampY, c.lampZ)), carWhite, 0.5, 1000.0f);
+			glow (c.model.TransformPoint (_V(0, c.lampY, -c.lampZ)), carRed, 0.4, 10.0f);
 		}
 		VECTOR3 cam = scene->CameraPos ();
 		for (const Flood &fl : floods) {
 			VECTOR3 toCam = unit (cam - (gpos + mul (grot, fl.pos)));
 			double facing = std::max (0.0, dotp (toCam, mul (grot, fl.dir)));
-			glow (fl.pos, fl.col, 3.0 + 6.0 * facing, camMode ? (float)(2000.0 + 2e5 * facing * facing) : (float)(2.0 + 10.0 * facing));
+			glow (fl.pos, fl.col, 3.0 + 6.0 * facing, (float)(2000.0 + 2e5 * facing * facing));
 		}
 		scene->DrawBillboards (scene->GlowTex (), true, v.data (), v.size ());
 	}

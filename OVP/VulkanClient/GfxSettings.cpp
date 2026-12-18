@@ -50,7 +50,6 @@ namespace {
 	}
 
 	const char *AA_CHOICES[] = { "Off", "Multisampling (4\xC3\x97)", "Temporal (TAA)", "AMD FSR 3", "AMD FSR 4" };
-	const char *SKY_CHOICES[] = { "Realistic", "Enhanced" };
 	const char *SMOKE_CHOICES[] = { "Sprites", "Screen-space", "Volumetric" };
 	const char *FIREBALL_CHOICES[] = { "Sprites", "Volumetric", "Volumetric, full resolution" };
 }
@@ -126,9 +125,10 @@ const std::vector<GfxSettings::Item> &GfxSettings::Items ()
 	items.push_back (toggle ("EngineLight", "ORBITER_VK_ENGINE_LIGHT", G2, "Engine light",
 		"Engines light up their vessel and the ground.", T::LIVE, &GfxSettings::engineLight, {0, 1, 1, 1}));
 	items.push_back (toggle ("AutoExposure", "ORBITER_VK_AUTOEXPOSURE", G2, "Automatic exposure",
-		"The exposure adapts to the scene's brightness, as an eye or a camera does.", T::LIVE, &GfxSettings::autoExposure));
-	items.push_back (slider ("Bloom", "ORBITER_VK_BLOOM", G2, "Bloom",
-		"The glow around bright lights.", &GfxSettings::bloom, 0.0f, 1.0f, 0.01f, 100.0f, "%.0f %%"));
+		"The exposure adapts to the scene's brightness, as a camera's does. Off: fixed for daylight (EV 15).", T::LIVE, &GfxSettings::autoExposure));
+	items.push_back (slider ("LensGlare", "ORBITER_VK_LENS_GLARE", G2, "Lens glare",
+		"The share of all light the camera's lens scatters into a wide glow: bright lights and the Sun veil what is near them. 0: a perfect lens.",
+		&GfxSettings::lensGlare, 0.0f, 0.2f, 0.005f, 100.0f, "%.1f %%"));
 
 	items.push_back (toggle ("Clouds", "ORBITER_VK_CLOUDS", G3, "Volumetric clouds",
 		"Clouds with depth that can be flown through.", T::LIVE, &GfxSettings::clouds, {0, 1, 1, 1}));
@@ -161,11 +161,6 @@ const std::vector<GfxSettings::Item> &GfxSettings::Items ()
 	items.push_back (slider ("CameraShake", "ORBITER_VK_SHAKE", G3, "Camera shake",
 		"The cockpit view jolts in turbulence and buffeting; any view jolts with the thud of an explosion near it.", &GfxSettings::cameraShake, 0.0f, 2.0f, 0.05f, 100.0f, "%.0f %%"));
 
-	Item sky{ "DisplayMode", SKY_CFG, "ORBITER_VK_SKY_MODE", G4, "Sky display",
-		"Realistic: as the dark-adapted eye sees it. Enhanced: as a long-exposure photograph (deeper colours, more contrast).",
-		T::CHOICE, T::NEXT_SESSION };
-	sky.nchoice = 2, sky.choice = SKY_CHOICES;
-	items.push_back (sky);
 	Item it = toggle ("Nebulae", "ORBITER_VK_SKY_NEBULAE", G4, "Nebulae", "Glowing gas clouds of the Milky Way.",
 		T::NEXT_SESSION, &GfxSettings::nebulae, {0, 1, 1, 1});
 	it.file = SKY_CFG;
@@ -188,7 +183,6 @@ std::vector<float> GfxSettings::Values () const
 		if (it.b) v.push_back (this->*it.b ? 1.0f : 0.0f);
 		else if (it.f) v.push_back (this->*it.f);
 		else if (it.i) v.push_back ((float)(this->*it.i));
-		else v.push_back (skyEnhanced ? 1.0f : 0.0f); // (DisplayMode)
 	}
 	return v;
 }
@@ -206,7 +200,6 @@ void GfxSettings::Load ()
 		if (it.b) this->*it.b = v != 0.0f;
 		else if (it.f) this->*it.f = clamp ? std::clamp (v, it.vmin, it.vmax) : v; // (the environment's as given)
 		else if (it.i) this->*it.i = std::clamp ((int)std::lround (v), 0, it.nchoice - 1);
-		else skyEnhanced = v != 0.0f;
 	};
 	auto parse = [](const Item &it, const std::string &s) -> float {
 		if (it.type == GraphicsSetting::TOGGLE)
@@ -264,8 +257,7 @@ void GfxSettings::Load ()
 		const char *e = it.env ? getenv (it.env) : nullptr;
 		if (!e) continue;
 		locked[n] = it.env;
-		if (!strcmp (it.key, "DisplayMode")) skyEnhanced = Same (e, "enhanced");
-		else setValue (it, parse (it, e), false);
+		setValue (it, parse (it, e), false);
 	}
 	inEffect = Values ();
 	oapiWriteLogV ("VulkanClient: graphics settings: anti-aliasing %s, render scale %.2f, ray tracing %s",
@@ -387,7 +379,6 @@ void GfxSettings::Set (int index, float value)
 	if (it.b) this->*it.b = value != 0.0f;
 	else if (it.f) this->*it.f = std::clamp (value, it.vmin, it.vmax);
 	else if (it.i) this->*it.i = std::clamp ((int)std::lround (value), 0, it.nchoice - 1);
-	else skyEnhanced = value != 0.0f;
 	if (it.apply == GraphicsSetting::LIVE && index < (int)inEffect.size ()) inEffect[index] = Values ()[index];
 }
 

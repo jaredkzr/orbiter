@@ -19,10 +19,10 @@ layout(push_constant) uniform Params {
 	float darkLogLum;  // samples below this (log2) count as black
 	float minLitFrac;  // lit fraction of the image needed to ignore the black
 	float flameFrac;   // fraction of the image's samples left out as flames: the brightest (0: none)
-	float logLumMin;   // log2 luminance of bin 1 (bin 0: darker); old model -12, the camera -40
-	float logLumRange; // of bins 1 .. HIST_BINS - 1; old model 20, the camera 68
-	float rangeStops;  // > 0 (the camera): samples this many stops below the brightest (the 98th percentile) count as black too: below what one exposure shows
-	float arithmetic;  // 1 (the camera): the window's mean luminance, as a reflected-light meter integrates the light (K = 12.5); 0: the mean of its log
+	float logLumMin;   // log2 luminance of bin 1 (bin 0: darker): -40
+	float logLumRange; // of bins 1 .. HIST_BINS - 1: 68 stops
+	float rangeStops;  // > 0: samples this many stops below the brightest (the 98th percentile) count as black too: below what one exposure shows
+	float arithmetic;  // 1: the window's mean luminance, as a reflected-light meter integrates the light (K = 12.5); 0: the mean of its log
 	float subjectLogLum; // the camera: the focused vessel's incident-light reading (log2, as a luminance: Scene::MeterSubject)
 	float subjectWeight; // how far it, not the frame's mean, sets the exposure (0..1: its size on the screen)
 	float invPreExp;     // 1 / the camera's pre-exposure: the scene image holds P times the light (M3; 1: none)

@@ -46,19 +46,12 @@ public:
 	/// the settings' GPU time budget.
 	void Update (const galactic::Observer &obs, double dt);
 
-	/// Display of the diffuse light: realistic (contrast and saturation 1)
-	/// or as a long-exposure photograph's: x = L / PIVOT_S10 becomes
-	/// y = x^contrast / (1 + x^contrast / highlight), the contrast raised
-	/// and bright cores (a nebula's) kept from washing out
+	/// Display of the diffuse light: at its real brightness, in the eye's
+	/// colours (CIE 1931 -> sRGB, white balanced to the Sun)
 	struct Display {
-		float gain;              ///< scene radiance of 1 S10
-		float contrast = 1.0f;
-		float highlight = 0.0f;  ///< (0: none)
-		float saturation = 1.0f;
-		bool camera = false;     ///< a camera's colours rather than the eye's
+		float gain;              ///< scene radiance of 1 S10 (pre-exposed)
 		bool zodiacal = true;
 	};
-	static constexpr float PIVOT_S10 = 300.0f; // (the Milky Way's mean brightness, about)
 
 	/// Draw the sky (in the scene pass, before the stars).
 	/// galFromView: rotation view -> Galactic, row-major; fx, fy: the
@@ -76,11 +69,11 @@ public:
 
 	/// for the sky seen near a black hole (BlackHoleLens): the draw set's
 	/// layout, the set (the cube in front, with the other fading in), the
-	/// fade, the display's bands -> RGB and tone (as Render's)
+	/// fade, the display's bands -> RGB (as Render's)
 	VkDescriptorSetLayout DrawLayout () const { return drawLayout; }
 	VkDescriptorSet DrawSet () const { return drawSet[front][fade > 0.0f ? 1 : 0]; }
 	float Fade () const { return fade; }
-	void DisplayParams (const Display &dsp, float colour[3][NBAND], float tone[4]) const;
+	void DisplayParams (const Display &dsp, float colour[3][NBAND]) const;
 
 	/// limiting magnitude of the stars drawn as points (the rest is
 	/// diffuse); a change bakes the sky again
@@ -163,7 +156,6 @@ private:
 	SkySettings settings;
 	float starLimit = 8.0f;
 	float bandColour[3][NBAND] = {}; // S10 per band -> linear RGB (luminance of a solar spectrum: 1)
-	float cameraColour[3][NBAND] = {}; // (a camera's: the enhanced display)
 	double bands[NBAND][2] = {};     // [nm]
 	float extinction[NBAND] = {};
 	std::vector<LFRow> lfRows;

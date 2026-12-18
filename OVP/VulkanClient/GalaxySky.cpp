@@ -285,25 +285,6 @@ bool GalaxySky::LoadModel (const std::string &path, std::vector<float> &buf)
 	}
 	for (int k = 0; k < 3; k++)
 		for (int b = 0; b < NBAND; b++) bandColour[k][b] = (float)(rgb[b][k] / sum[k]);
-	// a camera's colours (the enhanced display): red, green and blue
-	// filters, all positive (the eye's, above, take light at 460-540 nm off
-	// the red: a nebula's [O III] and H-beta cancel much of its H-alpha,
-	// as it looks to the eye; a photograph shows it red), white balanced
-	// to the Sun
-	{
-		const double F[3][2] = { { 615, 40 }, { 535, 35 }, { 460, 30 } }; // [nm]: centre, sigma
-		for (int k = 0; k < 3; k++) {
-			double r[NBAND], s = 0.0;
-			for (int b = 0; b < NBAND; b++) {
-				r[b] = 0.0;
-				for (double l = bands[b][0] + 0.5; l < bands[b][1]; l += 1.0)
-					r[b] += std::exp (-0.5 * (l - F[k][0]) * (l - F[k][0]) / (F[k][1] * F[k][1])) * Planck (l, TSUN);
-				s += r[b];
-			}
-			for (int b = 0; b < NBAND; b++) cameraColour[k][b] = (float)(r[b] / s);
-		}
-	}
-
 	memcpy (this->bands, bands, sizeof(bands));
 	// (the relativistic view's spectral shift has them built in: relsky.glsl)
 	{
@@ -1012,26 +993,24 @@ void GalaxySky::UpdateAsync ()
 void GalaxySky::Render (VkCommandBuffer cmd, const double R[3][3], float fx, float fy, const Display &dsp, const float relBetaView[3])
 {
 	if (!ready) return;
-	struct { float rows[3][4]; float proj[4]; float colour[3][4]; float tone[4]; } p{};
+	struct { float rows[3][4]; float proj[4]; float colour[3][4]; float pad[4]; } p{};
 	for (int i = 0; i < 3; i++)
 		for (int j = 0; j < 3; j++) p.rows[i][j] = (float)R[i][j];
 	for (int i = 0; i < 3; i++) p.rows[i][3] = relBetaView ? relBetaView[i] : 0.0f; // (relativistic view: the camera's velocity)
 	p.proj[0] = 1.0f / fx, p.proj[1] = 1.0f / fy, p.proj[2] = fade, p.proj[3] = dsp.zodiacal && settings.zodiacal ? Zodiacal::STORE_SCALE : 0.0f;
 	for (int k = 0; k < 3; k++)
-		for (int b = 0; b < NBAND; b++) p.colour[k][b] = (dsp.camera ? cameraColour : bandColour)[k][b] * dsp.gain;
+		for (int b = 0; b < NBAND; b++) p.colour[k][b] = bandColour[k][b] * dsp.gain;
 	// (a solar spectrum's S10 has luminance 1)
-	p.tone[0] = PIVOT_S10 * dsp.gain, p.tone[1] = dsp.contrast, p.tone[2] = dsp.saturation, p.tone[3] = dsp.highlight;
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, drawPipe);
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, drawPL, 0, 1, &drawSet[front][fade > 0.0f ? 1 : 0], 0, nullptr);
 	vkCmdPushConstants (cmd, drawPL, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }
 
-void GalaxySky::DisplayParams (const Display &dsp, float colour[3][NBAND], float tone[4]) const
+void GalaxySky::DisplayParams (const Display &dsp, float colour[3][NBAND]) const
 {
 	for (int k = 0; k < 3; k++)
-		for (int b = 0; b < NBAND; b++) colour[k][b] = (dsp.camera ? cameraColour : bandColour)[k][b] * dsp.gain;
-	tone[0] = PIVOT_S10 * dsp.gain, tone[1] = dsp.contrast, tone[2] = dsp.saturation, tone[3] = dsp.highlight;
+		for (int b = 0; b < NBAND; b++) colour[k][b] = bandColour[k][b] * dsp.gain;
 }
 
 void GalaxySky::RenderBackground (VkCommandBuffer cmd, float fx, float fy, const Display &dsp, const float betaView[3])
@@ -1041,7 +1020,7 @@ void GalaxySky::RenderBackground (VkCommandBuffer cmd, float fx, float fy, const
 	for (int i = 0; i < 3; i++) p.beta[i] = betaView[i];
 	p.proj[0] = 1.0f / fx, p.proj[1] = 1.0f / fy;
 	for (int k = 0; k < 3; k++)
-		for (int b = 0; b < NBAND; b++) p.colour[k][b] = (dsp.camera ? cameraColour : bandColour)[k][b] * dsp.gain;
+		for (int b = 0; b < NBAND; b++) p.colour[k][b] = bandColour[k][b] * dsp.gain;
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bgPipe);
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, drawPL, 0, 1, &drawSet[front][0], 0, nullptr);
 	vkCmdPushConstants (cmd, drawPL, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);

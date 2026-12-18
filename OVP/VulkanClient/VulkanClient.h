@@ -156,7 +156,7 @@ private:
 	/// stream the view's tiles, cities and scatter (the simulation held)
 	/// until they are in, at most ORBITER_VK_WARMUP_S (default 3; 0: none)
 	void WarmUp ();
-	/// the camera exposure model's limits and metering for the frame (vkc::CameraMode)
+	/// the camera exposure's limits and metering for the frame (camera exposure plan)
 	void CameraExposure ();
 	void DrawHoldOverlay ();
 	bool warmedUp = false;

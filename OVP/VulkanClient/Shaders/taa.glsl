@@ -24,7 +24,7 @@ layout(push_constant) uniform Params {
 	vec2 focal;      // projection factors fx, fy
 	float reset;     // 1: discard the history
 	float blend;     // weight of the current frame
-	float exposure;  // the display exposure (the filters work on what is seen; 1 in the old model): of the
+	float exposure;  // the display exposure (the filters work on what is seen): of the
 	                 // input as it is, so with the camera's pre-exposure P the exposure over P
 	float histScale; // the history's values to this frame's pre-exposure: P / P of the last frame (1: none)
 } pc;

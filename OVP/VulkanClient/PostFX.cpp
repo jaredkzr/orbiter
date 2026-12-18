@@ -57,6 +57,7 @@ namespace {
 bool PostFX::Init (vkc::Context *c)
 {
 	ctx = c;
+	glareShare = vkc::Gfx ().lensGlare;
 	if (const char *e = getenv ("ORBITER_VK_GLARE")) sscanf (e, "%f,%f", &glareShare, &glareFalloff);
 	if (const char *e = getenv ("ORBITER_VK_FLARE")) ghostShare = (float)atof (e);
 	VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -121,7 +122,6 @@ bool PostFX::Init (vkc::Context *c)
 	stateBuf = ctx->CreateBuffer (4 * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
 	memset (stateBuf.mapped, 0, 4 * sizeof(float));
 	autoExposure = vkc::Gfx ().autoExposure;
-	bloomStrength = vkc::Gfx ().bloom;
 
 	vs = ctx->CreateShaderModule (spv_post_vert, spv_post_vert_size);
 	downPipe = CreatePipeline (spv_bloom_down_frag, spv_bloom_down_frag_size, vkc::HdrFormat (), false, layout);
@@ -382,14 +382,9 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize)
 	SelectInput (input);
 	if (autoExposure) Meter ();
 
-	// bloom: bright parts of the scene, downsampled into the level chain ...
-	// (the threshold is relative to the exposure: what looks bright blooms)
-	float le, ll;
-	ExposureState (le, ll);
-	// (the camera: no threshold - the lens spreads a share of all light)
-	const bool camera = vkc::CameraMode ();
-	float threshold = camera ? 0.0f : bloomThreshold / std::max (autoExposure ? std::exp2 (le) : exposure, 1e-3f);
-	float falloff = camera ? glareFalloff : bloomFalloff;
+	// the lens's glare: the scene downsampled into the level chain (no
+	// threshold - the lens spreads a share of all light) ...
+	const float threshold = 0.0f, falloff = glareFalloff;
 	for (int i = 0; i < LEVELS; i++) {
 		Level &l = levels[i];
 		ctx->BindTarget ({ l.img.image, l.img.view, vkc::HdrFormat (), l.extent });
@@ -412,10 +407,10 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize)
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, toneLayout, 0, 3, sets, 0, nullptr);
 	float norm = 0.0f;
 	for (int i = 0; i < LEVELS; i++) norm += std::pow (falloff, (float)i);
-	float pc[20] = { exposure, camera ? glareShare : bloomStrength, camera ? ghostShare : flareStrength, e.height ? (float)e.width / e.height : 1.0f,
+	float pc[20] = { exposure, glareShare, ghostShare, e.height ? (float)e.width / e.height : 1.0f,
 		autoExposure ? 1.0f : 0.0f, sunUV[0], sunUV[1], sunOnScreen ? 1.0f : 0.0f,
-		camera ? 1.0f : 0.0f, norm, sunDiscR, 0.0f,
-		veilDir[0], veilDir[1], veilDir[2], camera ? veilK : 0.0f, invProj[0], invProj[1], 1.0f / preExp, 0.0f };
+		0.0f, norm, sunDiscR, 0.0f,
+		veilDir[0], veilDir[1], veilDir[2], veilK, invProj[0], invProj[1], 1.0f / preExp, 0.0f };
 	vkCmdPushConstants (cmd, toneLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }
@@ -487,36 +482,26 @@ void PostFX::Meter ()
 	ap.lowPct = meterLow, ap.highPct = meterHigh;
 	ap.flameFrac = meterFlames;
 	ap.minLitFrac = 0.02f;
-	if (vkc::CameraMode ()) {
-		// the camera (plan M1): full compensation, as a reflected-light
-		// meter: the mean luminance L (the light averaged, not its log)
-		// read as EV100 = log2 (L 100 / K), K = 12.5, and a camera at that
-		// EV saturating at 1.2 2^EV100 (ISO 100, q 0.65) - the mean shown at
-		// 12.5 / (1.2 100) = 0.104 of white; adapting in 1-2 s each way
-		// (decision D3: 90 % in 1.5 s),
-		// the histogram over 68 stops (the sky's 2^-30 to an accretion disc's
-		// 2^+26), black below what any exposure shows (the darkest sky
-		// 2^-33) or a sensor's range below the image's brightest part
-		ap.key = 12.5f / 120.0f;
-		ap.arithmetic = 1.0f;
-		ap.speedUp = ap.speedDown = 1.5f;
-		ap.strength = 1.0f;
-		ap.darkLogLum = -33.0f;
-		ap.logLumMin = -40.0f, ap.logLumRange = 68.0f;
-		ap.rangeStops = 16.0f;
-		ap.subjectLogLum = subjectLogLum, ap.subjectWeight = subjectWeight;
-		ap.veilX = veilDir[0], ap.veilY = veilDir[1], ap.veilZ = veilDir[2], ap.veilK = veilK;
-		ap.invProjX = invProj[0], ap.invProjY = invProj[1];
-		ap.invPreExp = 1.0f / preExp;
-	} else {
-		ap.invPreExp = 1.0f;
-		ap.key = 0.45f;
-		ap.speedUp = 3.0f, ap.speedDown = 1.2f;
-		ap.strength = adaptStrength;
-		ap.darkLogLum = -8.0f;
-		ap.logLumMin = -12.0f, ap.logLumRange = 20.0f;
-		ap.rangeStops = 0.0f;
-	}
+	// the camera (exposure plan M1): full compensation, as a reflected-light
+	// meter: the mean luminance L (the light averaged, not its log)
+	// read as EV100 = log2 (L 100 / K), K = 12.5, and a camera at that
+	// EV saturating at 1.2 2^EV100 (ISO 100, q 0.65) - the mean shown at
+	// 12.5 / (1.2 100) = 0.104 of white; adapting in 1-2 s each way
+	// (decision D3: 90 % in 1.5 s),
+	// the histogram over 68 stops (the sky's 2^-30 to an accretion disc's
+	// 2^+26), black below what any exposure shows (the darkest sky
+	// 2^-33) or a sensor's range below the image's brightest part
+	ap.key = 12.5f / 120.0f;
+	ap.arithmetic = 1.0f;
+	ap.speedUp = ap.speedDown = 1.5f;
+	ap.strength = adaptStrength;
+	ap.darkLogLum = -33.0f;
+	ap.logLumMin = -40.0f, ap.logLumRange = 68.0f;
+	ap.rangeStops = 16.0f;
+	ap.subjectLogLum = subjectLogLum, ap.subjectWeight = subjectWeight;
+	ap.veilX = veilDir[0], ap.veilY = veilDir[1], ap.veilZ = veilDir[2], ap.veilK = veilK;
+	ap.invProjX = invProj[0], ap.invProjY = invProj[1];
+	ap.invPreExp = 1.0f / preExp;
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, meterLayout, 0, 1, &meterSet, 0, nullptr);
 	vkCmdPushConstants (cmd, meterLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, histPipe);
