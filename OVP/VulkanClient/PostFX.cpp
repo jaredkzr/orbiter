@@ -31,7 +31,7 @@ namespace {
 		float strength, darkLogLum, minLitFrac;
 		float flameFrac;   // fraction of the image left out as flames (the brightest)
 		float logLumMin, logLumRange, rangeStops, arithmetic;
-		float subjectLogLum, subjectWeight, pad0, pad1;
+		float subjectLogLum, subjectWeight, invPreExp, pad1;
 		float veilX, veilY, veilZ, veilK, invProjX, invProjY, pad2, pad3;
 	};
 
@@ -415,7 +415,7 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize)
 	float pc[20] = { exposure, camera ? glareShare : bloomStrength, camera ? ghostShare : flareStrength, e.height ? (float)e.width / e.height : 1.0f,
 		autoExposure ? 1.0f : 0.0f, sunUV[0], sunUV[1], sunOnScreen ? 1.0f : 0.0f,
 		camera ? 1.0f : 0.0f, norm, sunDiscR, 0.0f,
-		veilDir[0], veilDir[1], veilDir[2], camera ? veilK : 0.0f, invProj[0], invProj[1], 0.0f, 0.0f };
+		veilDir[0], veilDir[1], veilDir[2], camera ? veilK : 0.0f, invProj[0], invProj[1], 1.0f / preExp, 0.0f };
 	vkCmdPushConstants (cmd, toneLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }
@@ -507,7 +507,9 @@ void PostFX::Meter ()
 		ap.subjectLogLum = subjectLogLum, ap.subjectWeight = subjectWeight;
 		ap.veilX = veilDir[0], ap.veilY = veilDir[1], ap.veilZ = veilDir[2], ap.veilK = veilK;
 		ap.invProjX = invProj[0], ap.invProjY = invProj[1];
+		ap.invPreExp = 1.0f / preExp;
 	} else {
+		ap.invPreExp = 1.0f;
 		ap.key = 0.45f;
 		ap.speedUp = 3.0f, ap.speedDown = 1.2f;
 		ap.strength = adaptStrength;

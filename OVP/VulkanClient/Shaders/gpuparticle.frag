@@ -163,6 +163,7 @@ void main ()
 		outColor = vec4 (a * (c * fog.a + fog.rgb), a) * hide;
 		outReactive = clamp (a, 0.0, 0.9);
 	}
+	outColor = PreExp (outColor); // (the camera: pre-exposed, M3; the plumes' layer below is)
 	// behind a flame (the plumes are drawn first, over the scene): as under
 	// it - its light dimmed by the flame's transmittance and the flame's
 	// light in place of what it hides (with this blending, dst (1 - a) +

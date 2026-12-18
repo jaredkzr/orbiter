@@ -25,7 +25,8 @@ layout(push_constant) uniform Params {
 	float arithmetic;  // 1 (the camera): the window's mean luminance, as a reflected-light meter integrates the light (K = 12.5); 0: the mean of its log
 	float subjectLogLum; // the camera: the focused vessel's incident-light reading (log2, as a luminance: Scene::MeterSubject)
 	float subjectWeight; // how far it, not the frame's mean, sets the exposure (0..1: its size on the screen)
-	float pad0, pad1;
+	float invPreExp;     // 1 / the camera's pre-exposure: the scene image holds P times the light (M3; 1: none)
+	float pad1;
 	float veilX, veilY, veilZ; // the camera: the Sun's direction (view space) for the lens's stray light (veil.glsl)
 	float veilK;               // its strength (0: none)
 	float invProjX, invProjY;  // 1 / the projection's x and y factors

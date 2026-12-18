@@ -123,9 +123,15 @@ bool CameraMode ()
 	return on;
 }
 
+bool PreExposed ()
+{
+	static const bool on = [] { const char *e = getenv ("ORBITER_VK_SCENE32"); return CameraMode () && !(e && atoi (e) != 0); } ();
+	return on;
+}
+
 VkFormat HdrFormat ()
 {
-	return CameraMode () ? VK_FORMAT_R32G32B32A32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT;
+	return CameraMode () && !PreExposed () ? VK_FORMAT_R32G32B32A32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT;
 }
 
 double FrameDt (double measured)

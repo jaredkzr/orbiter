@@ -180,7 +180,7 @@ void main ()
 	// the exposure taken down to it, all else black)
 	float lumL = dot (L, vec3 (0.2126, 0.7152, 0.0722)), cap = 5.0 * max (pc.misc.w, 0.05);
 	L *= 1.0 / (1.0 + lumL / cap);
-	outColor = vec4 (L, 0.0);
+	outColor = vec4 (PreExp (L), 0.0); // (the camera: pre-exposed, M3)
 	float lum = dot (L, vec3 (0.2126, 0.7152, 0.0722));
 	outReactive = clamp (lum / (1.0 + lum), 0.0, 0.9);
 }

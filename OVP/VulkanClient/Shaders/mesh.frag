@@ -124,7 +124,7 @@ void main()
 
 	if (draw.emissive.a > 0.5) { // unlit
 		// (the camera, M2: self-lit, as a display or panel: about 300 cd/m^2)
-		outColor = vec4(base * CamScale(7.5e-3), alpha);
+		outColor = vec4(PreExp(base * CamScale(7.5e-3)), alpha);
 		return;
 	}
 
@@ -164,7 +164,7 @@ void main()
 	bool debug;
 	vec3 col = SurfaceLight(base, mat, sun, debug);
 	if (debug) {
-		outColor = vec4(col, 1.0);
+		outColor = vec4(PreExp(col), 1.0);
 		return;
 	}
 	vec3 N = mat.N;
@@ -191,5 +191,5 @@ void main()
 		col += vec3(1.0, 0.18 + 0.30 * t, 0.04 + 0.10 * t) * (0.5 * t * t * f * CamScale(12.0)); // (the camera, M2: a 1900 K hull of emissivity 0.8 about 6 at its peak)
 	}
 
-	outColor = vec4(AerialPerspective(col), alpha);
+	outColor = vec4(PreExp(AerialPerspective(col)), alpha); // (the camera: pre-exposed, M3)
 }

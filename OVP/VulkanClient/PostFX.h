@@ -74,6 +74,8 @@ public:
 	/// the share scattered, veilShare) and the projection's 1 / x, y factors
 	float veilDir[3] = { 0.0f, 0.0f, 1.0f }, veilK = 0.0f, invProj[2] = { 1.0f, 1.0f };
 	float veilShare = 0.02f;
+	/// the camera's pre-exposure: the scene image holds P times the light (Scene::preExp, M3)
+	float preExp = 1.0f;
 
 	/// adapted exposure and metered scene luminance (log2), as of the last
 	/// completed frame

@@ -13,6 +13,8 @@ layout(push_constant) uniform Params {
 	float maxRough;  // reflections fade out up to this roughness
 	float reset;     // 1: no valid history
 	float plumeSlot; // frame slot of the engine plumes (plume.glsl)
+	float colScale;  // the camera's pre-exposure (M3): the last frame's image and the history to this frame's, P / P of the last frame
+	float preExp;    //   light found here (ray traced surfaces, plumes) to this frame's: P (1: none)
 } pc;
 
 const float PI = 3.14159265;

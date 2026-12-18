@@ -99,7 +99,7 @@ namespace {
 		float swellComp[SWELL_MAX][4];   // a [m], k [1/m], direction east, north
 		float swellPhase[SWELL_MAX / 4][4];
 		float flameOcc[4][4];  // the dust's transmittance towards a vessel's flames: the grid's centre (view), w: the vessel (-1: none); its axes over its size (view)
-		float camera[4];       // x: 1 = the camera's physical units (exposure plan M2)
+		float camera[4];       // x: 1 = the camera's physical units (exposure plan M2); y: the pre-exposure P its light is written with, z: 1/P (M3)
 		float skyBodyDir[4];   // the camera: the light of the bodies in the sky other than the nearby one: direction (view)
 		float skyBodyLight[4]; //   irradiance (rgb) facing it
 		struct {
@@ -356,7 +356,7 @@ bool Scene::Init ()
 	fsr = std::make_unique<FsrUpscaler>();
 	// (the camera exposure model: FSR takes 16-bit scene values, not the
 	// camera's 32-bit physical ones, until pre-exposure (exposure plan M3))
-	useFsr = taaEnabled && FsrUpscaler::Available () && ctx->sceneSamples == VK_SAMPLE_COUNT_1_BIT && vkc::Gfx ().UseFsr () && !vkc::CameraMode ();
+	useFsr = taaEnabled && FsrUpscaler::Available () && ctx->sceneSamples == VK_SAMPLE_COUNT_1_BIT && vkc::Gfx ().UseFsr () && (!vkc::CameraMode () || vkc::PreExposed ()); // (FSR needs the camera's light pre-exposed, M3)
 	if (useFsr) fsr->Init (ctx);
 	oapiWriteLogV ("VulkanClient: temporal anti-aliasing: %s", !taaEnabled ? "off" : useFsr ? (fsr->IsFsr4 () ? "FSR 4" : "FSR 3") : "TAA");
 	WriteAODescriptors ();
@@ -915,7 +915,7 @@ void Scene::DrawBillboards (VkTexture *tex, bool additive, const PVtx *v, size_t
 	float ppc[20];
 	memcpy (ppc, proj, sizeof(proj));
 	VECTOR3 bv = seen ? _V(0, 0, 0) : RelBetaView ();
-	ppc[16] = (float)bv.x, ppc[17] = (float)bv.y, ppc[18] = (float)bv.z, ppc[19] = 0.0f;
+	ppc[16] = (float)bv.x, ppc[17] = (float)bv.y, ppc[18] = (float)bv.z, ppc[19] = OutP (); // (w: the pre-exposure, M3)
 	vkCmdPushConstants (cmd, particleLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(ppc), ppc);
 	vkCmdDraw (cmd, (uint32_t)n, 1, 0, 0);
 }
@@ -936,7 +936,7 @@ void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, co
 	VkExtent2D e = ctx->RenderExtent ();
 	pc[32] = (float)centre.x, pc[33] = (float)centre.y, pc[34] = (float)centre.z;
 	pc[35] = 1.5f / (std::max (proj[5] < 0.0f ? -proj[5] : proj[5], 1e-3f) * (float)e.height);
-	pc[36] = (float)sun.x, pc[37] = (float)sun.y, pc[38] = (float)sun.z, pc[39] = bright;
+	pc[36] = (float)sun.x, pc[37] = (float)sun.y, pc[38] = (float)sun.z, pc[39] = bright * OutP (); // (pre-exposed, M3)
 	pc[40] = fadeFrom, pc[41] = range, pc[42] = halfSize, pc[43] = 0.0f;
 	VECTOR3 bv = RelBetaView ();
 	pc[44] = (float)bv.x, pc[45] = (float)bv.y, pc[46] = (float)bv.z, pc[47] = 0.0f;
@@ -2460,6 +2460,8 @@ void Scene::SkyAdapt (float avgLogLum, double dt)
 
 void Scene::BeginFrame ()
 {
+	preExpLast = preExp;
+	preExp = vkc::PreExposed () ? std::clamp (displayExposure * PRE_EXP_WHITE, 1e-6f, 1e10f) : 1.0f;
 	if (waterFx) waterFx->Update (); // (before the producers: EmitDust, UpdateTracks)
 	uint32_t fi = ctx->FrameIndex();
 	WriteCityDescriptors ();
@@ -2725,6 +2727,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	// scaled by its flux)
 	const double lightFlux = camera ? light.flux * light.flare : 1.0;
 	fu.camera[0] = camera ? 1.0f : 0.0f;
+	fu.camera[1] = OutP (), fu.camera[2] = 1.0f / OutP (); // (the pre-exposure P and 1/P, M3)
 	if (camera) {
 		double rgb[3], tot;
 		VECTOR3 vec;
@@ -3114,6 +3117,7 @@ void Scene::RenderPrepass ()
 		}
 		ssr->SetRTSets (frameSet[ctx->FrameIndex()], rt->Set (), rt->TextureSet (), camAtmSet);
 	}
+	ssr->colScale = preExp / preExpLast, ssr->preExp = preExp;
 	if (!relOn) ssr->Compute (proj[0], -proj[5], jitter, cameraCut);
 	ctx->GpuMark ("ssr");
 	{
@@ -3364,7 +3368,7 @@ void Scene::Render ()
 		for (int i = 0; i < 3; i++)
 			for (int j = 0; j < 3; j++)
 				R[i][j] = G[i][0] * camRot.data[j] + G[i][1] * camRot.data[3 + j] + G[i][2] * camRot.data[6 + j];
-		float gain = (float)(skyDarkGain * std::exp2 (-skyDim));
+		float gain = (float)(skyDarkGain * std::exp2 (-skyDim)) * OutP (); // (the camera: pre-exposed, M3)
 		if (skySettings.milkyWay) {
 			GalaxySky::Display d;
 			d.gain = gain * (vkc::CameraMode () ? 1.0f : skySettings.intensity);
@@ -3375,7 +3379,7 @@ void Scene::Render ()
 			}
 			VECTOR3 bv = RelBetaView ();
 			float bvf[3] = { (float)bv.x, (float)bv.y, (float)bv.z };
-			if (lensOn) lens->Render (cmd, d, StarBrightness ()); // (near a black hole: the sky through its spacetime, the background with it, its disc)
+			if (lensOn) lens->Render (cmd, d, StarBrightness () * OutP ()); // (near a black hole: the sky through its spacetime, the background with it, its disc)
 			else if (!getenv ("ORBITER_VK_SKY_COSMIC_ONLY")) galaxy->Render (cmd, R, (float)ProjX (), (float)ProjY (), d, bvf);
 			// the extragalactic background, seen moving relative to the cosmic
 			// microwave background: the Solar System's barycentre at 369.82 km/s
@@ -3498,7 +3502,7 @@ void Scene::Render ()
 		for (auto *vo : list)
 			if (auto *vp = dynamic_cast<VPlanet*>(vo)) vp->RenderRingBehindDecks ();
 		ctx->BindScene (true);
-		vclouds->Composite ();
+		vclouds->Composite (OutP ());
 	}
 
 	std::sort (list.begin(), list.end(), [](VObject *a, VObject *b) { return a->CamDist() > b->CamDist(); });
@@ -3579,6 +3583,7 @@ VkImageView Scene::ResolveTemporal (VkExtent2D &size)
 			in.nearPlane = (float)nearPlane;
 			in.fovY = (float)(2.0 * oapiCameraAperture ());
 			in.reset = reset;
+			in.preExposure = preExp;
 			up = fsr->Dispatch (in);
 			if (up) {
 				out = up;
@@ -3586,7 +3591,8 @@ VkImageView Scene::ResolveTemporal (VkExtent2D &size)
 			}
 		}
 		if (!up) {
-			taa->exposure = vkc::CameraMode () ? displayExposure : 1.0f; // (the old model: as before)
+			taa->exposure = vkc::CameraMode () ? displayExposure / preExp : 1.0f; // (the old model: as before; the camera's light is P times its value)
+			taa->histScale = preExp / preExpLast;
 			out = taa->Resolve (ctx->SceneView (), ao->PrepassView (), ao->VelocityView (), reactive.view, skyMotion,
 				proj[0], -proj[5], reset);
 		}

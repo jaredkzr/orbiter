@@ -967,7 +967,7 @@ void main()
 			vec3 L = Inscatter(dPlanet, length(vPosView), T);
 			col = col * T + AtmTonemap(L);
 		}
-		outColor = vec4(col, a);
+		outColor = vec4(PreExp(col), a);
 		return;
 	}
 
@@ -1076,7 +1076,7 @@ void main()
 				s *= 1.0 - 0.8 * rgh; // (rgb is premultiplied: rough water breaks up the vessel's image)
 				sky = sky * (1.0 - s.a) + s.rgb;
 				if (frame.probe.w > 0.5) { // debug view
-					outColor = vec4(s.rgb + vec3(0.0, 0.0, 0.3) * (1.0 - s.a), 1.0);
+					outColor = vec4(PreExp(s.rgb + vec3(0.0, 0.0, 0.3) * (1.0 - s.a)), 1.0);
 					return;
 				}
 				col = mix(col, sky, fres * (1.0 - fxFoam));
@@ -1143,5 +1143,5 @@ void main()
 		vec3 L = Inscatter(dPlanet, length(vPosView), T);
 		col = col * T + AtmTonemap(L);
 	}
-	outColor = vec4(col, 1.0);
+	outColor = vec4(PreExp(col), 1.0); // (the camera: pre-exposed, M3)
 }

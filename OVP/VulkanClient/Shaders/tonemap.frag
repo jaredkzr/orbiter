@@ -30,7 +30,8 @@ layout(push_constant) uniform Params {
 	float veilX, veilY, veilZ; // the camera: the Sun's direction (view space) for the lens's stray light (veil.glsl)
 	float veilK;               // its strength (0: none)
 	float invProjX, invProjY;  // 1 / the projection's x and y factors
-	float pad2, pad3;
+	float invPreExp;           // 1 / the camera's pre-exposure: the scene image holds P times the light (M3)
+	float pad3;
 } pc;
 
 #include "veil.glsl"
@@ -102,8 +103,8 @@ void main ()
 		// over its point-spread function (the bloom chain, normalised), the
 		// rest stays in place: energy kept; each flare ghost a fraction
 		// (flareStrength) of the Sun's light on the screen
-		vec3 c = texture (scene, vUV).rgb * (1.0 - pc.bloomStrength) + texture (bloom, vUV).rgb * (pc.bloomStrength / pc.bloomNorm);
-		if (pc.flareStrength > 0.0 && pc.sunValid > 0.5) c += Flare (vUV, pc.flareStrength * SunPeak ());
+		vec3 c = (texture (scene, vUV).rgb * (1.0 - pc.bloomStrength) + texture (bloom, vUV).rgb * (pc.bloomStrength / pc.bloomNorm)) * pc.invPreExp;
+		if (pc.flareStrength > 0.0 && pc.sunValid > 0.5) c += Flare (vUV, pc.flareStrength * SunPeak () * pc.invPreExp);
 		c += vec3 (SunVeil (vUV, vec3 (pc.veilX, pc.veilY, pc.veilZ), vec2 (pc.invProjX, pc.invProjY), pc.veilK));
 		outColor = vec4 (Curve (max (c * exposure, vec3 (0.0))), 1.0);
 		return;

@@ -40,6 +40,7 @@ public:
 		float nearPlane;       // [m]
 		float fovY;            // vertical field of view [rad]
 		bool reset;
+		float preExposure = 1.0f; // the scene light's pre-exposure (the camera's P, M3; FSR rescales its history by its change)
 	};
 	/// Upscale (outside rendering scopes); returns the output image (display
 	/// size, shader-read layout), or VK_NULL_HANDLE on failure

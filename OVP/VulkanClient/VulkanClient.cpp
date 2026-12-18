@@ -643,6 +643,7 @@ void VulkanClient::CameraExposure ()
 	// mean as far as it fills the screen (Scene::MeterSubject)
 	static const bool subjectOff = getenv ("ORBITER_VK_SUBJECT_METER") && !atoi (getenv ("ORBITER_VK_SUBJECT_METER"));
 	postfx->subjectLogLum = scene->subjectLogLum;
+	postfx->preExp = scene->preExp; // (the scene image holds P times the light, M3)
 	postfx->subjectWeight = subjectOff ? 0.0f : scene->subjectWeight;
 	// the lens's stray light from the Sun (G1, M2: veil.glsl), a share of
 	// its light (ORBITER_VK_VEIL=share)

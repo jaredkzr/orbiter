@@ -392,6 +392,21 @@ public:
 	/// the display exposure of this frame (the last frame's meter, PostFX):
 	/// the temporal filters work on the values as seen
 	float displayExposure = 1.0f;
+	/// the camera's pre-exposure (exposure plan M3, vkc::PreExposed): scene
+	/// light is stored as P times its value, P a quarter of the display exposure when the
+	/// frame began, so that a 16-bit image holds a frame's range (the faint
+	/// sky near 1e-9, the Sun's disc 6e4 in scene units); held below 3.2e4 (PRE_EXP_WHITE).
+	/// Every producer of light writes P times it (PreExp in frame.glsl, or its
+	/// gain times P); the histogram, tone curve and temporal filters take it
+	/// out. 1 in the old model, with ORBITER_VK_SCENE32 and in the probe
+	float preExp = 1.0f, preExpLast = 1.0f;
+	/// P over the display exposure: display white is stored as 0.25, so the
+	/// half floats keep 12 stops below it at full precision and 17 above it
+	/// below the cap of 3.2e4 (a write's; two layers added stay finite) - the
+	/// Sun's disc at exposures to EV100 about 13.5
+	static constexpr float PRE_EXP_WHITE = 0.25f;
+	/// the P light is written with now (the probe's: 1, it stays in scene units)
+	float OutP () const { return inProbe ? 1.0f : preExp; }
 
 	/// Interstellar travel: the stars drawn as bodies (discs and glare) and
 	/// the light: a star is a body while its light at the camera is at least

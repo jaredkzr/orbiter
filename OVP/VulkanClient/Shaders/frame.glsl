@@ -60,7 +60,9 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	// space: dot (p - centre, axis) + 0.5 in [0, 1] inside)
 	vec4 flameOcc[4];
 	// the camera exposure (plan M2): x 1 = the camera's physical scene
-	// units (self-lit sources at their real luminance), 0 = the old model
+	// units (self-lit sources at their real luminance), 0 = the old model;
+	// y: the pre-exposure P scene light is written with (M3: 1 in the old
+	// model, the probe and with ORBITER_VK_SCENE32), z: 1/P
 	vec4 camera;
 	// (the camera) the light of the bodies in the sky other than the one
 	// nearby - earthshine on the Moon, moonlight on the Earth: direction
@@ -77,6 +79,14 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 // the camera (exposure plan M2): a self-lit source's real luminance over
 // the old model's value, applied with the camera only
 float CamScale (float realOverOld) { return mix (1.0, realOverOld, frame.camera.x); }
+
+// the camera's pre-exposure (M3): scene light as it is written, P times its
+// value, held below the half-float range (Scene::preExp). Every pass writing
+// light into the scene image or into an image composited into it applies it
+// once; multiplying passes (transmittance) don't
+#include "preexp.glsl"
+vec3 PreExp (vec3 c) { return frame.camera.y != 1.0 ? PreExpCap (c * frame.camera.y) : c; } // (P 1: the old model, the probe, ORBITER_VK_SCENE32 - as it is)
+vec4 PreExp (vec4 c) { return vec4 (PreExp (c.rgb), c.a); }
 
 // Relativistic view (the camera faster than 0.001 c): what the camera sees
 // of a point at rest in the Solar System's frame at p (view space, relative
@@ -144,7 +154,8 @@ float AmbientOcclusion ()
 layout(set = FRAME_SET, binding = 5) uniform sampler2D ssrMap;
 // the cities' road map: fine and coarse level (r: asphalt, g: pavement)
 layout(set = FRAME_SET, binding = 9) uniform sampler2D cityMap[3]; // fine, coarse road map; far built-up map
-vec4 ScreenReflection (vec2 ofs) { return frame.probe.z > 0.5 ? texture(ssrMap, gl_FragCoord.xy * frame.aoParams.xy + ofs) : vec4(0.0); }
+// (in scene units: the reflections are kept pre-exposed with this frame's P, SSR.cpp)
+vec4 ScreenReflection (vec2 ofs) { return frame.probe.z > 0.5 ? texture(ssrMap, gl_FragCoord.xy * frame.aoParams.xy + ofs) * vec4 (vec3 (frame.camera.z), 1.0) : vec4(0.0); }
 bool RTLighting () { return frame.rt.x > 0.5; }
 // the local lights that may reach this fragment (bits; light_tiles.comp):
 // its tile's, where it lies within the tile's depth range; else all

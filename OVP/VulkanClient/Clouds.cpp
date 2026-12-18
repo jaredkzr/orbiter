@@ -331,7 +331,8 @@ bool VolumetricClouds::Init (vkc::Context *c, TextureManager *tm, VkDescriptorSe
 	lci.bindingCount = 1, lci.pBindings = &cbnd;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &compSetLayout));
 	plci.setLayoutCount = 1, plci.pSetLayouts = &compSetLayout;
-	plci.pushConstantRangeCount = 0;
+	VkPushConstantRange ccpr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(float) }; // (the camera's pre-exposure, M3)
+	plci.pushConstantRangeCount = 1, plci.pPushConstantRanges = &ccpr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &compLayout));
 	compPipe = graphicsPipe (spv_post_vert, spv_post_vert_size, spv_cloudcomp_frag, spv_cloudcomp_frag_size,
 		compLayout, ctx->sceneFormat, false, true);
@@ -545,12 +546,13 @@ void VolumetricClouds::Render (const Frame &f)
 	active = true;
 }
 
-void VolumetricClouds::Composite ()
+void VolumetricClouds::Composite (float preExp)
 {
 	if (!active) return;
 	VkCommandBuffer cmd = ctx->Cmd ();
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, compPipe);
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, compLayout, 0, 1, &compSet, 0, nullptr);
+	vkCmdPushConstants (cmd, compLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(preExp), &preExp);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }
 

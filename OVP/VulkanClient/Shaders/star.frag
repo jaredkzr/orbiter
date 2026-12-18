@@ -259,5 +259,5 @@ void main ()
 		float a = acos (clamp (dot (o, normalize (f.xyz)), -1.0, 1.0));
 		col += draw.diffuse.rgb * f.w * exp (-(a * a) / (fr * fr)) * vec3 (0.85, 0.95, 1.25);
 	}
-	outColor = vec4 (min (col, vec3 (draw.maps.x)), 1.0);
+	outColor = vec4 (PreExp (min (col, vec3 (draw.maps.x))), 1.0); // (the camera: pre-exposed, M3)
 }

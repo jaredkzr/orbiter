@@ -121,7 +121,7 @@ void main ()
 		float L = dot (col, vec3 (0.2126, 0.7152, 0.0722)) * pc.exposure;
 		if (L > KNEE) col *= (KNEE + SOFT * log (1.0 + (L - KNEE) / SOFT)) / L;
 	}
-	outColor = vec4 (col, a);
+	outColor = vec4 (PreExp (col), a); // (the camera: pre-exposed, M3; the half-size layer too)
 	float lum = dot (col, vec3 (0.2126, 0.7152, 0.0722));
 	// (weighted by what it does to what is behind: its light as displayed
 	// and its opacity)

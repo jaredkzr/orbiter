@@ -431,7 +431,7 @@ bool AtmosphereRenderer::Init (vkc::Context *c, TextureManager *tm)
 		vkDestroyShaderModule (ctx->device, cs, nullptr);
 	}
 	VkDescriptorSetLayout skySets[2] = { setLayout, skyLutSetLayout };
-	VkPushConstantRange skyPc{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(int32_t) };
+	VkPushConstantRange skyPc{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 2 * sizeof(int32_t) }; // (the table on, the pre-exposure)
 	VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
 	plci.setLayoutCount = 2;
 	plci.pSetLayouts = skySets;
@@ -1558,8 +1558,8 @@ void Atmosphere::RenderSky (bool veil, float maxDepth)
 	bool lut = !veil && skyLutReady && !scene->InProbe ();
 	VkDescriptorSet s[2] = { Set (), lut ? skyLutSet : ar->SkyLutNone () };
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ar->SkyLayout(), 0, 2, s, 0, nullptr);
-	int32_t on = lut ? 1 : 0;
-	vkCmdPushConstants (cmd, ar->SkyLayout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(on), &on);
+	struct { int32_t on; float preExp; } pc{ lut ? 1 : 0, scene->OutP () };
+	vkCmdPushConstants (cmd, ar->SkyLayout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 	if (!veil && !scene->InProbe ()) skyLutReady = false;
 }

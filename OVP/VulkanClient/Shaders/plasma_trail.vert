@@ -37,7 +37,7 @@ void main ()
 	k /= max (sl, 0.4);
 	vec3 q = p + s * (inTan.w * hw);
 	vPos = q;
-	vCol = vec4 (inCol.rgb * k, inCol.a);
+	vCol = vec4 (PreExp (inCol.rgb * k), inCol.a); // (the camera: pre-exposed, M3)
 	vSide = vec2 (inTan.w, hw);
 	gl_Position = frame.proj * RelApparent (vec4 (q, 1.0));
 }

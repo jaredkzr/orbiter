@@ -280,7 +280,7 @@ void main ()
 	// and opacity scaled by it, linearly - VACUUM_PLAN V5)
 	float bw = P.asym.w;
 	L *= bw, alpha *= bw, T = 1.0 - alpha;
-	outColor = vec4 (L, alpha);
+	outColor = vec4 (PreExp (L), alpha); // (the camera: pre-exposed, M3; the half-size layer too)
 	float lum = dot (L, vec3 (0.2126, 0.7152, 0.0722));
 	outReactive = clamp (max (alpha, lum / (1.0 + lum)), 0.0, 0.9);
 	if (zIn <= 0.0) zIn = tLast * d.z;

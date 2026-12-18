@@ -32,8 +32,12 @@ namespace vkc {
 	/// scene image, one metered exposure within a camera's limits and lens
 	/// glare. Off: the old model, until the plan's M4 removes it
 	bool CameraMode ();
-	/// the scene image's and its histories' format: 32-bit float with the
-	/// camera (its range: about 60 stops in one frame)
+	/// the camera's scene light pre-exposed (exposure plan M3): stored as P times
+	/// its value in 16-bit floats (Scene::preExp); off with ORBITER_VK_SCENE32=1,
+	/// which keeps it as it is in 32-bit floats (the M2 reference)
+	bool PreExposed ();
+	/// the scene image's and its histories' format: 16-bit float, 32-bit with
+	/// the camera's light not pre-exposed (its range: about 60 stops in a frame)
 	VkFormat HdrFormat ();
 
 	constexpr uint32_t FRAMES_IN_FLIGHT = 2;

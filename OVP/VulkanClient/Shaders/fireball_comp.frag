@@ -84,7 +84,7 @@ void main ()
 	else col = c[best], rm = m[best]; // (no neighbour at this depth: the nearest in depth)
 	if (pc.fog != 0u && front > 0.0) {
 		vec4 fog = textureLod (volInteg, vec3 (gl_FragCoord.xy / frame.jitter.zw, VolSlice (1.0 / front)), 0.0);
-		col.rgb = col.rgb * fog.a + (1.0 - col.a) * fog.rgb;
+		col.rgb = col.rgb * fog.a + (1.0 - col.a) * PreExp (fog.rgb); // (the layer pre-exposed, the volume in scene units: M3)
 	}
 	outColor = col;
 	outReactive = rm;

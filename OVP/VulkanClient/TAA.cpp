@@ -12,7 +12,7 @@ namespace {
 	struct TAAParams {
 		float skyMotion[16];
 		float size[2], focal[2];
-		float reset, blend, exposure, pad;
+		float reset, blend, exposure, histScale;
 	};
 }
 
@@ -45,7 +45,7 @@ bool TemporalAA::Init (vkc::Context *c)
 	plci.pushConstantRangeCount = 1;
 	plci.pPushConstantRanges = &pcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &layout));
-	VkShaderModule cs = vkc::CameraMode () ? ctx->CreateShaderModule (spv_taa32_comp, spv_taa32_comp_size) : ctx->CreateShaderModule (spv_taa_comp, spv_taa_comp_size);
+	VkShaderModule cs = vkc::HdrFormat () == VK_FORMAT_R32G32B32A32_SFLOAT ? ctx->CreateShaderModule (spv_taa32_comp, spv_taa32_comp_size) : ctx->CreateShaderModule (spv_taa_comp, spv_taa_comp_size);
 	VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
 	cpi.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs, "main" };
 	cpi.layout = layout;
@@ -155,6 +155,7 @@ VkImageView TemporalAA::Resolve (VkImageView scene, VkImageView prepass, VkImage
 	p.reset = (reset || fresh) ? 1.0f : 0.0f;
 	p.blend = blend;
 	p.exposure = std::max (exposure, 1e-30f);
+	p.histScale = histScale;
 	fresh = false;
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &sets[cur], 0, nullptr);

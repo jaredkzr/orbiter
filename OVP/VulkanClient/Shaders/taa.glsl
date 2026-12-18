@@ -24,7 +24,9 @@ layout(push_constant) uniform Params {
 	vec2 focal;      // projection factors fx, fy
 	float reset;     // 1: discard the history
 	float blend;     // weight of the current frame
-	float exposure;  // the display exposure (the filters work on what is seen; 1 in the old model)
+	float exposure;  // the display exposure (the filters work on what is seen; 1 in the old model): of the
+	                 // input as it is, so with the camera's pre-exposure P the exposure over P
+	float histScale; // the history's values to this frame's pre-exposure: P / P of the last frame (1: none)
 } pc;
 
 // reversible compression of HDR values, so that bright pixels don't
@@ -66,6 +68,7 @@ vec3 SampleHistory (vec2 uv)
 	r += texture (historyTex, vec2 (t0.x,  t3.y)).rgb  * w0.x  * w3.y;
 	r += texture (historyTex, vec2 (t12.x, t3.y)).rgb  * w12.x * w3.y;
 	r += texture (historyTex, vec2 (t3.x,  t3.y)).rgb  * w3.x  * w3.y;
+	r *= pc.histScale;
 	return max (r, vec3 (0.0));
 }
 
