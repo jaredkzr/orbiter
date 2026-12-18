@@ -279,13 +279,22 @@ vec3 Inscatter (vec3 d, float tMax, out vec3 T)
 			const vec3 G = vec3 (0.45, 1.0, 0.3) / 0.8325; // luminance 1
 			const vec3 Y = vec3 (1.0, 0.7, 0.2) / 0.7276;
 			const vec3 R = vec3 (1.0, 0.12, 0.08) / 0.3042;
+			const vec3 C = vec3 (1.0, 0.85, 0.55) / 0.8602;
 			// (columns against the green's, by luminance: sodium and OH's
 			// visible part about 0.2; the red line 60 R at 630 nm's luminous
-			// efficiency 0.27, about 0.065)
-			vec3 col = (G * green + Y * yellow * 0.2 + R * red * 0.065) * 0.794;
+			// efficiency 0.27, about 0.065; the pseudo-continuum (NO2, O2
+			// bands, from about 90 km: the yellow layer's), broad and warm,
+			// 2.7: the whole zenith V = 22 mag per square arcsecond seen from
+			// the ground (1.7e-4 cd/m^2, Wikipedia "Airglow"), against the
+			// green line's 250 R alone 4.9e-5)
+			vec3 col = (G * green + Y * yellow * 0.2 + C * yellow * 2.7 + R * red * 0.065) * 0.794;
 			// (the old single 10 km shell: 6e-9 per metre of path, its
 			// density 0.1 per km)
 			glow = col * (6e-8 * atm.misc.w * night);
+			// seen from below the layers through the air (its transmittance
+			// along the path: from the ground the glow is brightest about 10
+			// degrees above the horizon, not on it); from above, in front of it
+			if (dot (o, o) < AtmSq (Rg + 85e3)) glow *= T;
 		}
 	}
 

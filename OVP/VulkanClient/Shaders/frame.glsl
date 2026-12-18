@@ -68,6 +68,9 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	// PlanetLight is the nearby planet's and theirs together, for vessels)
 	vec4 skyBodyDir;
 	vec4 skyBodyLight;
+	// the night sky's light - the stars and the Milky Way (SkyAmbient.h) - per
+	// colour: xyz (2/3) of its dipole (view space), w its mean radiance
+	vec4 skyAmb[3];
 	LocalLight lights[MAX_LIGHTS];
 	vec4 runways[MAX_RUNWAYS * 4]; // bases' runways with markings (Scene.h RunwayGpu; runway.glsl)
 	vec4 pads[MAX_PADS * 3];       // their landing pads with markings (Scene.h PadGpu; pad.glsl)
@@ -165,6 +168,17 @@ uvec2 LightMask (float zView)
 }
 vec4 RTVisibility () { return texture(rtVisMap, gl_FragCoord.xy * frame.aoParams.xy); }
 vec4 RTLightVisibility () { return texture(rtLightMap, gl_FragCoord.xy * frame.aoParams.xy); }
+// the night sky's light (the stars, the Milky Way) on a white surface with
+// normal N, less the part of the sky the planet nearby hides (its disc's
+// share of the hemisphere, as PlanetLight's reach)
+vec3 SkyAmbient (vec3 N)
+{
+	vec3 a = vec3(frame.skyAmb[0].w + dot(frame.skyAmb[0].xyz, N), frame.skyAmb[1].w + dot(frame.skyAmb[1].xyz, N),
+	              frame.skyAmb[2].w + dot(frame.skyAmb[2].xyz, N));
+	float s = frame.planetLight.w > 0.5 ? frame.planetDir.w : 0.0;
+	float c = clamp((dot(N, frame.planetDir.xyz) + s) / (1.0 + s), 0.0, 1.0);
+	return max(a, vec3(0.0)) * (1.0 - s * s * c * c);
+}
 // light of the planet nearby on a surface with normal N (a large source:
 // it reaches around the terminator of the surface)
 vec3 PlanetLight (vec3 N)

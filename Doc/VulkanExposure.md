@@ -30,13 +30,14 @@ There is one exposure for the whole view, metered each frame:
 - **Adaptation.** The exposure adapts in 1–2 s each way.
 - **Lens.** The lens scatters 5 % of all light into a wide glare. This is the *Lens glare* setting.
 - **Flare and veil.** The Sun adds flare ghosts and a veil when it is in or near the view.
+- **The eye.** Unlike a camera, the eye adapts to the light about each place. Where the surroundings would show brighter than white (lit areas at night, lamps), the picture is dimmed there by that excess to the power 0.6, at most 8 stops: a floodlit wall keeps its detail and a lamp's glare its true size. Scenes within the display's range are unchanged. This is the *Eye adaptation* setting (0: a camera's picture).
 
 As a result:
 - the night sky is black beside anything sunlit;
 - a night launch is exposed for its flames;
 - city lights are dim from orbit by day and bright at night.
 
-Orbiter's `AmbientLevel` and `CSphereBgIntensity` are not used. What is in shadow is lit only by real light: skylight, planetshine, earthshine, moonlight and lamps.
+Orbiter's `AmbientLevel` and `CSphereBgIntensity` are not used. What is in shadow is lit only by real light: skylight, planetshine, earthshine, moonlight, lamps, and the stars and the Milky Way (a white hull far from any sun shows about as bright as the dark sky between the stars).
 
 ## What add-ons provide, and how it is read
 

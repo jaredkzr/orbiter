@@ -34,6 +34,7 @@ struct GfxSettings {
 	bool ao = true;             ///< screen-space ambient occlusion (without ray traced lighting)
 	bool ssr = true;            ///< screen-space reflections
 	float lensGlare = 0.05f;  ///< the share of all light the lens scatters (PostFX::glareShare)
+	float eyeAdaptation = 0.6f; ///< the eye's local adaptation (PostFX::eyeStrength; 0: a camera's picture)
 	bool autoExposure = true;
 	bool clouds = true;         ///< volumetric clouds
 	bool plumes = true;         ///< volumetric exhaust plumes

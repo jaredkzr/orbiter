@@ -262,7 +262,7 @@ void VulkanClient::clbkSetSetting (int index, float value)
 	g.Set (index, value);
 	// (the settings that apply at once)
 	if (ready && scene) ctx.SetRenderScale (g.renderScale); // (else when the session starts)
-	if (postfx) postfx->glareShare = g.lensGlare, postfx->autoExposure = g.autoExposure;
+	if (postfx) postfx->glareShare = g.lensGlare, postfx->eyeStrength = getenv ("ORBITER_VK_EYE") ? postfx->eyeStrength : g.eyeAdaptation, postfx->autoExposure = g.autoExposure;
 	if (scene) scene->ApplySettings ();
 }
 

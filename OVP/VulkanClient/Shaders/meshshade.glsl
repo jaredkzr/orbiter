@@ -77,7 +77,7 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	float ao = draw.maps.y > 0.5 ? 1.0 : AmbientOcclusion();
 	float aoDirect = mix(1.0, ao, frame.aoParams.z); // contact darkening in direct light too
 	// under an overcast: the sky-shaped ambient (C3), dimmer towards the ground below
-	vec3 amb = frame.ambient.rgb;
+	vec3 amb = frame.ambient.rgb + SkyAmbient(N); // (the stars' and the Milky Way's light: deep space, night)
 	if (hasAtm && frame.overcast.w > 0.0 && AtmOvercast()) {
 		vec3 nP = normalize(pPlanet);
 		vec3 upV = normalize(transpose(mat3(atm.viewToPlanet)) * nP);

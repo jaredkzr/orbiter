@@ -129,6 +129,9 @@ const std::vector<GfxSettings::Item> &GfxSettings::Items ()
 	items.push_back (slider ("LensGlare", "ORBITER_VK_LENS_GLARE", G2, "Lens glare",
 		"The share of all light the camera's lens scatters into a wide glow: bright lights and the Sun veil what is near them. 0: a perfect lens.",
 		&GfxSettings::lensGlare, 0.0f, 0.2f, 0.005f, 100.0f, "%.1f %%"));
+	items.push_back (slider ("EyeAdaptation", "ORBITER_VK_EYE_ADAPT", G2, "Eye adaptation",
+		"Shows bright regions as the eye sees them rather than a camera: lit areas at night keep their detail and lights their true size. 0: a camera's picture.",
+		&GfxSettings::eyeAdaptation, 0.0f, 1.0f, 0.05f, 100.0f, "%.0f %%"));
 
 	items.push_back (toggle ("Clouds", "ORBITER_VK_CLOUDS", G3, "Volumetric clouds",
 		"Clouds with depth that can be flown through.", T::LIVE, &GfxSettings::clouds, {0, 1, 1, 1}));

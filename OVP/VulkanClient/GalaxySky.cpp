@@ -764,7 +764,7 @@ bool GalaxySky::Init (vkc::Context *c, const galactic::Observer &obs, const gala
 		double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ();
 		oapiWriteLogV ("VulkanClient: Milky Way from (%.1f, %.1f, %.1f) pc loaded from %s in %.0f ms", obs.pos[0], obs.pos[1], obs.pos[2], CACHE, ms);
 		msPerRow = 0.08; // (about, on a fast GPU)
-		ready = true;
+		ready = true, generation = 1;
 		return true;
 	}
 	for (int f = 0; f < 6; f++)
@@ -779,7 +779,7 @@ bool GalaxySky::Init (vkc::Context *c, const galactic::Observer &obs, const gala
 	oapiWriteLogV ("VulkanClient: Milky Way baked from (%.1f, %.1f, %.1f) pc in %.0f ms", obs.pos[0], obs.pos[1], obs.pos[2], ms);
 	msPerRow = ms / (6.0 * SIZE); // (the first estimate)
 	if (useCache) SaveCache ();
-	ready = true;
+	ready = true, generation = 1;
 	return true;
 }
 
@@ -879,7 +879,7 @@ void GalaxySky::Update (const galactic::Observer &obs, double dt)
 	zodiacal.Update (obs.pos);
 	if (fade > 0.0f) {
 		fade += (float)(dt / FADE_TIME);
-		if (fade >= 1.0f) front = 1 - front, fade = 0.0f;
+		if (fade >= 1.0f) front = 1 - front, fade = 0.0f, generation++;
 		return;
 	}
 	if (!baking) {

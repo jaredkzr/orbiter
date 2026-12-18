@@ -227,6 +227,7 @@ add_library(VulkanClient SHARED
 	GfxSettings.cpp
 	StarSphere.cpp
 	GalaxySky.cpp
+	SkyAmbient.cpp
 	BlackHoleLens.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Kerr.cpp
 	StarField.cpp

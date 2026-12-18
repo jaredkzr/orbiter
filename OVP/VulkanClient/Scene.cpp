@@ -102,6 +102,7 @@ namespace {
 		float camera[4];       // x: 1 = the camera's physical units (exposure plan M2); y: the pre-exposure P its light is written with, z: 1/P (M3)
 		float skyBodyDir[4];   // the camera: the light of the bodies in the sky other than the nearby one: direction (view)
 		float skyBodyLight[4]; //   irradiance (rgb) facing it
+		float skyAmb[3][4];    // the night sky's light (SkyAmbient.h), per colour: (2/3) b (view), a
 		struct {
 			float pos[4];   // view space position, range
 			float dir[4];   // view space direction, type (1 point, 2 spot)
@@ -465,6 +466,8 @@ bool Scene::Init ()
 			oapiWriteLogError ("VulkanClient: the stars could not be set up");
 			starField.reset ();
 		}
+		if (const char *e = getenv ("ORBITER_VK_SKY_AMBIENT")) skyAmbientScale = atof (e);
+		if (skyAmbientScale > 0.0) skyStars = skyambient::Stars (*cat, *galaxy, o, galaxy->ShownLimit (), S10_RADIANCE), skyStarsObs = o;
 		cat.reset ();
 		// ORBITER_VK_SKY_PROBE=file.png: the baked sky's brightness in some
 		// directions (log) and the whole sky as an image
@@ -2496,6 +2499,23 @@ void Scene::BeginFrame ()
 		}
 		galaxy->SetDustRing (ring);
 		galaxy->Update (SkyObserver (), vkc::FrameDt (oapiGetSysStep ()));
+		if (galaxy->Ready () && galaxy->Generation () != skyAmbientGen && skyAmbientScale > 0.0) {
+			skyAmbientGen = galaxy->Generation ();
+			if (skyambient::Diffuse (*galaxy, S10_RADIANCE, skyDiffuse)) {
+				galactic::Observer o = SkyObserver ();
+				double dx = o.pos[0] - skyStarsObs.pos[0], dy = o.pos[1] - skyStarsObs.pos[1], dz = o.pos[2] - skyStarsObs.pos[2];
+				if (dx * dx + dy * dy + dz * dz < 1.0) {
+					skyStarsShown = skyStars;
+					for (int k = 0; k < 3; k++)
+						if (skyStarRatio[k] < 0.0 && skyDiffuse.m[k][0] > 0.0) skyStarRatio[k] = skyStars.m[k][0] / skyDiffuse.m[k][0];
+				} else
+					for (int k = 0; k < 3; k++)
+						for (int j = 0; j < 4; j++) skyStarsShown.m[k][j] = skyDiffuse.m[k][j] * (skyStarRatio[k] >= 0.0 ? skyStarRatio[k] : 0.3);
+				const double *d = skyDiffuse.m[1], *t = skyStarsShown.m[1];
+				oapiWriteLogV ("VulkanClient: night sky light (G, scene units): diffuse %.3g + stars %.3g mean, dipole (%.2g %.2g %.2g) + (%.2g %.2g %.2g)",
+					d[0], t[0], d[1], d[2], d[3], t[1], t[2], t[3]);
+			}
+		}
 	}
 	ctx->GpuMark ("skybake");
 	UpdateNearStars ();
@@ -2713,6 +2733,20 @@ void Scene::FillFrameUniforms (void *pfu)
 			VECTOR3 dv = view.TransformPoint (unit (vec));
 			fu.skyBodyDir[0] = (float)dv.x, fu.skyBodyDir[1] = (float)dv.y, fu.skyBodyDir[2] = (float)dv.z;
 			for (int k = 0; k < 3; k++) fu.skyBodyLight[k] = (float)rgb[k];
+		}
+	}
+	// the night sky's light: its moments turned from the Galactic frame into view space
+	if (galaxy && skyAmbientScale > 0.0) {
+		double G[3][3];
+		galactic::EclipticToGalactic (G);
+		skyambient::Moments m = skyDiffuse;
+		m.Add (skyStarsShown);
+		for (int k = 0; k < 3; k++) {
+			VECTOR3 e = _V(0, 0, 0);
+			for (int i = 0; i < 3; i++) e += _V(G[i][0], G[i][1], G[i][2]) * m.m[k][1 + i];
+			VECTOR3 v = view.TransformPoint (e) * (2.0 / 3.0);
+			fu.skyAmb[k][0] = (float)(v.x * skyAmbientScale), fu.skyAmb[k][1] = (float)(v.y * skyAmbientScale), fu.skyAmb[k][2] = (float)(v.z * skyAmbientScale);
+			fu.skyAmb[k][3] = (float)(m.m[k][0] * skyAmbientScale);
 		}
 	}
 	fu.ambient[0] = fu.ambient[1] = fu.ambient[2] = 0.0f;

@@ -14,6 +14,7 @@
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 1, binding = 0) uniform sampler2D bloom;
 layout(set = 2, binding = 0) readonly buffer Exposure { float logExposure; float avgLogLum; } autoExp;
+layout(set = 3, binding = 0) uniform sampler2D surround; // the light about each place (PostFX::eyeLevel)
 
 layout(push_constant) uniform Params {
 	float exposure;
@@ -32,6 +33,9 @@ layout(push_constant) uniform Params {
 	float invProjX, invProjY;  // 1 / the projection's x and y factors
 	float invPreExp;           // 1 / the camera's pre-exposure: the scene image holds P times the light (M3)
 	float pad3;
+	float eyeStrength, eyeThreshold; // the eye's local adaptation (PostFX.h)
+	float eyeNorm;                   // 1 / the surround level's total weight
+	float pad4;
 } pc;
 
 #include "veil.glsl"
@@ -40,6 +44,7 @@ layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 outColor;
 
 const float SHOULDER = 0.6;
+const float EYE_MAX_STOPS = 8.0;
 
 vec3 Curve (vec3 c)
 {
@@ -98,5 +103,15 @@ void main ()
 	vec3 c = (texture (scene, vUV).rgb * (1.0 - pc.bloomStrength) + texture (bloom, vUV).rgb * (pc.bloomStrength / pc.bloomNorm)) * pc.invPreExp;
 	if (pc.flareStrength > 0.0 && pc.sunValid > 0.5) c += Flare (vUV, pc.flareStrength * SunPeak () * pc.invPreExp);
 	c += vec3 (SunVeil (vUV, vec3 (pc.veilX, pc.veilY, pc.veilZ), vec2 (pc.invProjX, pc.invProjY), pc.veilK));
+	// the eye, unlike a camera, adapts to the light about each place: where
+	// that would be shown brighter than the threshold, the place is shown
+	// dimmer by that excess to the power eyeStrength (at most EYE_MAX_STOPS):
+	// a floodlit wall at night keeps its detail, and a lamp's glare - its
+	// surround - shrinks to where it is bright against what it lights
+	if (pc.eyeStrength > 0.0) {
+		vec3 s = texture (surround, vUV).rgb * (pc.eyeNorm * pc.invPreExp * exposure);
+		float a = dot (s, vec3 (0.2126, 0.7152, 0.0722)) / pc.eyeThreshold;
+		if (a > 1.0) c *= max (pow (a, -pc.eyeStrength), exp2 (-EYE_MAX_STOPS));
+	}
 	outColor = vec4 (Curve (max (c * exposure, vec3 (0.0))), 1.0);
 }

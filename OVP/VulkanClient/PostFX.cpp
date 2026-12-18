@@ -60,6 +60,9 @@ bool PostFX::Init (vkc::Context *c)
 	glareShare = vkc::Gfx ().lensGlare;
 	if (const char *e = getenv ("ORBITER_VK_GLARE")) sscanf (e, "%f,%f", &glareShare, &glareFalloff);
 	if (const char *e = getenv ("ORBITER_VK_FLARE")) ghostShare = (float)atof (e);
+	eyeStrength = vkc::Gfx ().eyeAdaptation;
+	if (const char *e = getenv ("ORBITER_VK_EYE")) sscanf (e, "%f,%f,%d", &eyeStrength, &eyeThreshold, &eyeLevel);
+	eyeLevel = std::clamp (eyeLevel, 0, LEVELS - 1);
 	VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
 	sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
 	sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -104,11 +107,11 @@ bool PostFX::Init (vkc::Context *c)
 	plci.pushConstantRangeCount = 1;
 	plci.pPushConstantRanges = &pcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &layout));
-	VkDescriptorSetLayout three[3] = { setLayout, setLayout, stateSetLayout };
-	VkPushConstantRange tpcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 20 * sizeof(float) }; // (tonemap.frag)
+	VkDescriptorSetLayout four[4] = { setLayout, setLayout, stateSetLayout, setLayout }; // (scene, glare, exposure, the eye's local adaptation)
+	VkPushConstantRange tpcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 24 * sizeof(float) }; // (tonemap.frag)
 	plci.pPushConstantRanges = &tpcr;
-	plci.setLayoutCount = 3;
-	plci.pSetLayouts = three;
+	plci.setLayoutCount = 4;
+	plci.pSetLayouts = four;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &toneLayout));
 	VkPushConstantRange cpcr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(AdaptParams) };
 	plci.setLayoutCount = 1;
@@ -403,14 +406,18 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize)
 	ctx->BindBackbuffer (false);
 	VkCommandBuffer cmd = ctx->Cmd();
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tonePipe);
-	VkDescriptorSet sets[3] = { sceneSet, levels[0].set, stateSet };
-	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, toneLayout, 0, 3, sets, 0, nullptr);
-	float norm = 0.0f;
+	// (the eye's local adaptation: level eyeLevel of the glare chain holds
+	// the scene averaged over it and the coarser levels, weights falloff^j)
+	VkDescriptorSet sets[4] = { sceneSet, levels[0].set, stateSet, levels[eyeLevel].set };
+	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, toneLayout, 0, 4, sets, 0, nullptr);
+	float norm = 0.0f, eyeNorm = 0.0f;
 	for (int i = 0; i < LEVELS; i++) norm += std::pow (falloff, (float)i);
-	float pc[20] = { exposure, glareShare, ghostShare, e.height ? (float)e.width / e.height : 1.0f,
+	for (int i = eyeLevel; i < LEVELS; i++) eyeNorm += std::pow (falloff, (float)(i - eyeLevel));
+	float pc[24] = { exposure, glareShare, ghostShare, e.height ? (float)e.width / e.height : 1.0f,
 		autoExposure ? 1.0f : 0.0f, sunUV[0], sunUV[1], sunOnScreen ? 1.0f : 0.0f,
 		0.0f, norm, sunDiscR, 0.0f,
-		veilDir[0], veilDir[1], veilDir[2], veilK, invProj[0], invProj[1], 1.0f / preExp, 0.0f };
+		veilDir[0], veilDir[1], veilDir[2], veilK, invProj[0], invProj[1], 1.0f / preExp, 0.0f,
+		eyeStrength, eyeThreshold, 1.0f / eyeNorm, 0.0f };
 	vkCmdPushConstants (cmd, toneLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }
