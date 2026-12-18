@@ -209,6 +209,19 @@ Audit: `docs/superpowers/specs/2026-12-16-camera-exposure-audit.md` (M0; 44 prod
 - [ ] **Gate G3** (sheet sent 2026-12-17, artifact "Camera exposure G3"; questions: 01 earthshine side dark, 02 airglow too green, 04 Milky Way lost behind the sunlit DG, 06 rock glints, 08 night launch exposure against the photo): the final showcase sheet (the sky showcases, the DG in LEO, the night launch, the lunar night) beside the photographs they are judged against.
 - [ ] Commit; ask the user about pushing and merging.
 
+## G3 follow-ups (answered 2026-12-18: "Yes proceed with suggestions")
+
+Branch pushed to origin (vk/camera-exposure). Merge into main after these, with a full serial ctest.
+
+- [x] **G3.1 Earthshine on vessels** (01): the earthshine was right (0.23 of sunlight at a Sun 47° up); scene 01 sat past the terminator (Sun −4.6°, the Earth below in night: 0.001). Moved along its orbit (run.py EDITS): EV 14.4.
+- [x] **G3.2 Airglow colour** (02): the cause was precision: AtmTonemap's 1 - e^-L in fp32 steps by 6e-8 and the night air's light is ~1e-7 scene units (channels on/off: neon, hard-edged; the sky from the night ground black). Series for small L; the sky-view table stores L x 4096 (fp16). Airglow now Gaussian layers (green 95 km, Na/OH 88 km, 630 nm 250 km), camera-like colours. Side effect: 07's night sky shows airglow, its frame meter opens 1.3 stops (EV −3.3); asked the user.
+- [x] **G3.3 Galactic-centre showcase** (04): an off-frame Sun can't work (FOV 70°: corner 55° off axis; the subject meter still sees a lit side, the Sun's veil floods the frame), so the DG sits in Neptune's umbra 1e5 km out (Scenarios/Sky/Toward the galactic centre.scn): silhouette, frame metered, EV −8 (the reference target).
+- [x] **G3.4 Rock glints** (06): not glints: pebble facets tilted towards a Sun 43° below the horizon took sunlight (~1e4 x the earthshine) on airless bodies. tile_main: sunT x smoothstep(-0.02, 0.01, Ng.L). Also the pebble tone mean weighted by positive height (latent blow-up).
+- [x] **G3.5 Night launch** (08): kept at the camera's EV 17.9 (G2's decision; no suggestion to change it).
+- [x] **Pictures:** 155 scenario previews and 119 part bin pictures re-rendered (4cbc981c). The night previews came out black (frame 240, the exposure still fading in over 20 stops): the exposure now snaps to its target for the first 0.5 s / 30 frames (bfbf96ec). Two new questions from the previews: City lights at night (the DG's own exhaust is metered, the city black) and the Sun's 5 % wide glare swamping Sun-facing scenarios (eclipses, Solar system).
+- [x] Full serial ctest 428/428 (2026-12-18); merged into main (local); pushing main asked.
+- [ ] **G3b** (sheet: the G3 artifact updated): 07's airglow-lit night sky (EV −3.3), City lights at night, the Sun's glare.
+
 ## Risks
 
 - **Many emissives tuned by eye will look wrong at once.** M2 exists for this, and the switch keeps the old look available until it's done.
