@@ -37,9 +37,8 @@ The "Status" column says how a number was obtained:
 
 `Vulkan.ExposureCheck` (`run.py check`) renders every scene with TAA and holds its metered EV100 at frame 900 within ±0.5 EV of `Tests/Exposure/expected.csv`. The still scenes must also stay within 0.05 EV over the last 60 frames; 08 (a launch) and 09 (a reentry) move.
 
-The values are what the camera gives, as approved at G1/G2. Where they differ from the targets above, the reasons are:
-- **04:** a sunlit DG is in view, so the D9 subject meter exposes for it (EV 4) and the sky goes black.
-- **07:** the frame is mostly dark ground and sky between the lights (EV −2, not 3).
+The values are what the camera gives, as approved at G1/G2, with G3's changes (2026-12-18): 01's DG moved along its orbit from the terminator to a Sun 47° up (the Earth under it had been in night: no earthshine to see); 04's DG moved into Neptune's shadow (a silhouette against the Milky Way: the frame metered, EV −8, the target); the night sky's light no longer lost to rounding (AtmTonemap), so the airglow lights 07's sky. Where they differ from the targets above, the reasons are:
+- **07:** the frame is mostly dark ground and the night sky between the lights, which the averaging meter counts (EV −3.3, not 3; −2 before the sky's airglow was drawn).
 - **08:** the camera exposes for the flames' light on the smoke (EV 17.9; G2).
 - **13:** the meter averages the bright star disc's surroundings, giving EV 10.3 against the 13 computed for the ground alone.
 

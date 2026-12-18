@@ -45,7 +45,7 @@ EV_TOL, STILL_TOL, STILL_FRAMES = 0.5, 0.05, 60
 
 def check(run):
 	"""The metered EV100 of each scene against expected.csv (the camera as
-	approved at gate G2, 2026-12-17). Prints 'ExposureCheck: passed' or
+	approved at gates G2 and G3, 2026-12-17/18). Prints 'ExposureCheck: passed' or
 	'ExposureCheck: failed'."""
 	render(run, {"ORBITER_VK_UPSCALER": "taa"}, None)
 	fails = 0
@@ -64,6 +64,11 @@ def check(run):
 	print("ExposureCheck: %s" % ("passed" if not fails else "failed (%d scenes)" % fails))
 	return fails == 0
 
+# changes to a source scenario: 01's DG moved along its orbit from the
+# terminator (the Earth under it in night: no earthshine to see) to a Sun 47
+# degrees up (G3)
+EDITS = {"01_leo_sunlit": [(r"(ELEMENTS 6771000\.0 0\.00000 51\.6 30\.0 0\.0) 100\.0", r"\1 40.0")]}
+
 def make():
 	os.makedirs(SCN, exist_ok=True)
 	for name, src, script, env, cockpit in SCENES:
@@ -76,6 +81,7 @@ def make():
 			s = re.sub(r"BEGIN_CAMERA.*?END_CAMERA", COCKPIT.format(t=cockpit), s, flags=re.S)
 		head = "BEGIN_DESC\nCamera exposure reference scene %s (Tests/Exposure/run.py; from %s)\nEND_DESC\n" % (name, os.path.relpath(os.path.join(ROOT, src), ROOT) if not src.startswith(VK) else "build tree Scenarios/VkTest/" + os.path.basename(src))
 		s = re.sub(r"BEGIN_(HYPER)?DESC.*?END_(HYPER)?DESC\n", "", s, flags=re.S)
+		for a, b in EDITS.get(name, []): s = re.sub(a, b, s)
 		open(os.path.join(SCN, name + ".scn"), "w").write(head + s)
 	print("wrote", len(SCENES), "scenes to", SCN)
 
