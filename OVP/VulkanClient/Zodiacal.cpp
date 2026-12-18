@@ -265,7 +265,7 @@ void Zodiacal::Compute (VkCommandBuffer cmd)
 		p.ringAxis[3] = (float)rg.radius;
 		p.ringPrm[0] = (float)sigma, p.ringPrm[1] = (float)h;
 	}
-	p.obs[3] = (float)scale;
+	p.obs[3] = (float)(scale / STORE_SCALE); // (stored scaled: STORE_SCALE)
 	p.rows[0][3] = (float)SIZE;
 	for (int b = 0; b < 4; b++) p.colour[b] = colour[b];
 	CubeBarrier (cmd, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,

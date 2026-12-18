@@ -671,7 +671,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		roof *= 1.0 - 0.45 * gap * (1.0 - smoothstep(1000.0, 4000.0, length(posView))); // (far: they average out)
 		base = mix(base, roof, 0.85 * w);
 		float lit = Hash(ivec3(c, 9)) < 0.35 ? 1.0 : 0.0;
-		cityEmis = vec3(1.0, 0.78, 0.5) * (0.04 * lit * w);
+		cityEmis = vec3(1.0, 0.78, 0.5) * (0.04 * lit * w * 0.019); // (exposure plan M2: lit windows averaged about 30 cd/m^2)
 	}
 	if (fade <= 0.0) return vec3(0.0);
 	// (from afar the streets of the coarse road map, metres wider than they
@@ -682,7 +682,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	base = mix(base, mix(vec3(0.075, 0.075, 0.08), vec3(0.17, 0.165, 0.16), far), m.r * fade * (1.0 - 0.7 * far)); // asphalt
 	// (sodium lamps orange, LEDs white)
 	vec3 lamp = mix(vec3(1.0, 0.55, 0.18), vec3(0.85, 0.9, 1.0), m.a);
-	return lamp * (CITY_LAMP_IRR * m.b * fade);
+	return lamp * (CITY_LAMP_IRR * m.b * fade * 5.3e-4); // (exposure plan M2: street lighting about 20 lx)
 }
 
 // The night light texture's lights as points (tile main: magnified, its
@@ -923,6 +923,10 @@ void main()
 	bool rtVis = RTLighting() && tile.params.z < 0.5;
 	vec4 lv = rtVis ? RTLightVisibility() : vec4(1.0);
 	if (tile.params.z < 0.5) sunT *= (rtVis ? RTVisibility().x : SunShadow(vPosView, N)) * detailShadow;
+	// (no sunlight with the sun below the ground's own horizon, Ng: the
+	// detail's facets - stones tilted towards a sun 40 degrees down - were lit
+	// at night on airless bodies, specks some 10^4 times the earthshine)
+	if (tile.params.z < 0.5) sunT *= smoothstep(-0.02, 0.01, dot(Ng, L));
 	float ao = tile.params.z < 0.5 ? AmbientOcclusion() : 1.0; // clouds are not in the prepass
 	float aoDirect = mix(1.0, ao, frame.aoParams.z); // contact darkening in direct light too
 	// the night side gets no skylight: only a fraction of the ambient level
@@ -940,6 +944,8 @@ void main()
 			ambT += OvercastAmbientDelta(frame.overcast.rgb, frame.overcast.rgb, base, clamp(dot(N, upV), -1.0, 1.0));
 	}
 	vec3 irr = ambT * ao * ambNight * detailSky + (frame.sunColor.rgb * sunT * sunRefl + (PartOn(2048) ? LocalLighting(vPosView, N, lv) : vec3(0.0))) * aoDirect;
+	// (exposure plan M2: earthshine on the Moon, moonlight on the Earth)
+	irr += frame.skyBodyLight.rgb * max(dot(N, frame.skyBodyDir.xyz), 0.0) * aoDirect;
 	vec3 col = base * irr;
 	// street lamps, lit when the sun is down
 	col += base * cityLight * smoothstep(0.05, -0.03, dot(Ng, L));
@@ -965,7 +971,7 @@ void main()
 			vec3 L = Inscatter(dPlanet, length(vPosView), T);
 			col = col * T + AtmTonemap(L);
 		}
-		outColor = vec4(col, a);
+		outColor = vec4(PreExp(col), a);
 		return;
 	}
 
@@ -1029,7 +1035,9 @@ void main()
 			vec3 p1 = f > 0.0 ? NightPoints(gm, jx, jy, muv, mx, my, c1, log2(max(max(LIGHT_AVG, 4.0 * c1) / max(texL, 1e-3), 1.0)), hm, 29 + 8 * int(l0)) : vec3(0.0);
 			lights = mix(lights, mix(p0, p1, f), pts);
 		}
-		col += lights * night * tile.params.y;
+		// (exposure plan M2: VIIRS bright city cores about 100-300 nW/cm^2/sr,
+		// 0.25-0.75 cd/m^2, the texture's brightest about 1)
+		col += lights * night * tile.params.y * 1.5e-5;
 		// water (mask alpha 0): reflection of the sky and the sun's glitter,
 		// which spreads out when seen from afar
 		if (m.a < 0.5 && PartOn(1024)) {
@@ -1072,7 +1080,7 @@ void main()
 				s *= 1.0 - 0.8 * rgh; // (rgb is premultiplied: rough water breaks up the vessel's image)
 				sky = sky * (1.0 - s.a) + s.rgb;
 				if (frame.probe.w > 0.5) { // debug view
-					outColor = vec4(s.rgb + vec3(0.0, 0.0, 0.3) * (1.0 - s.a), 1.0);
+					outColor = vec4(PreExp(s.rgb + vec3(0.0, 0.0, 0.3) * (1.0 - s.a)), 1.0);
 					return;
 				}
 				col = mix(col, sky, fres * (1.0 - fxFoam));
@@ -1139,5 +1147,5 @@ void main()
 		vec3 L = Inscatter(dPlanet, length(vPosView), T);
 		col = col * T + AtmTonemap(L);
 	}
-	outColor = vec4(col, 1.0);
+	outColor = vec4(PreExp(col), 1.0); // (the camera: pre-exposed, M3)
 }

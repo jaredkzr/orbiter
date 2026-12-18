@@ -582,8 +582,14 @@ void TerrainDetailShading (vec3 posView, inout vec3 Nv, inout vec3 base, vec3 Af
 				ds.grad += gk;
 				gs += gk * wv;
 				occS = max (occS, occ * wv);
-				hs += w * hg.w;
-				ts += w * hg.w * tone;
+				// (weighted by the height above the ground only: the crags'
+				// noise takes some of it below, and with heights of both
+				// signs the mean tone - between -1 and 1 - could run to
+				// any value: single stones far past white, the bright
+				// specks on the lunar ground)
+				float hp = max (hg.w, 0.0);
+				hs += w * hp;
+				ts += w * hp * tone;
 			}
 		}
 		// (stones: the body's albedo factor, and the spread between them)

@@ -117,6 +117,17 @@ void LogHeaps ()
 	memlog::Log ();
 }
 
+bool PreExposed ()
+{
+	static const bool on = [] { const char *e = getenv ("ORBITER_VK_SCENE32"); return !(e && atoi (e) != 0); } ();
+	return on;
+}
+
+VkFormat HdrFormat ()
+{
+	return !PreExposed () ? VK_FORMAT_R32G32B32A32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT;
+}
+
 double FrameDt (double measured)
 {
 	static const double fixed = getenv ("ORBITER_VK_FRAMETIME") ? atof (getenv ("ORBITER_VK_FRAMETIME")) : 0.0;
@@ -151,6 +162,7 @@ bool Context::Init (SDL_Window *wnd, bool enableValidation, bool offscreenMode)
 {
 	window = wnd;
 	offscreen = offscreenMode;
+	sceneFormat = HdrFormat ();
 
 	// Instance
 	std::vector<const char*> extensions;

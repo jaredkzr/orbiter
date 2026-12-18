@@ -88,7 +88,7 @@ void main ()
 	float rim = pow (1.0 - nv, 2.0) * smoothstep (0.1, 0.5, level);
 	col = mix (col, vec3 (0.42, 0.32, 1.0), 0.55 * rim);
 	vec3 c = col * I;
-	outColor = vec4 (c, 0.0);
+	outColor = vec4 (PreExp (c), 0.0); // (the camera: pre-exposed, M3)
 	float lum = dot (c, vec3 (0.2126, 0.7152, 0.0722));
 	outReactive = clamp (lum / (1.0 + lum), 0.0, 0.9);
 }

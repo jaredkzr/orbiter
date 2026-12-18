@@ -620,7 +620,7 @@ void BlackHoleLens::Render (VkCommandBuffer cmd, const GalaxySky::Display &d, fl
 	DrawParams &p = drawParams;
 	p = DrawParams ();
 	p.disc[0] = d.gain > 0.0f ? sunSurface / d.gain : 0.0f;
-	sky->DisplayParams (d, p.colour, p.tone);
+	sky->DisplayParams (d, p.colour);
 	p.grid[0] = (float)grid, p.grid[1] = sky->Fade (), p.grid[2] = cosmic ? 1.0f : 0.0f, p.grid[3] = refine && grid > 1 ? 1.0f : 0.0f;
 	for (int i = 0; i < 3; i++) p.bg[i] = (float)betaBg[i];
 	p.bg[3] = stars ? 1.0f : 0.0f;

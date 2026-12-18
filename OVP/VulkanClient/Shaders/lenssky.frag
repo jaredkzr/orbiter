@@ -46,7 +46,7 @@ layout(std430, set = 1, binding = 2) readonly buffer Records { uvec4 records[]; 
 
 layout(push_constant) uniform Params {
 	vec4 colour[3]; // bands (S10) -> scene RGB (incl. the eye's adaptation)
-	vec4 tone;      // pivot luminance, contrast, saturation, highlight shoulder (0: none)
+	vec4 pad;            // (unused)
 	vec4 grid;      // the grid's spacing [px], fade to skyB, the extragalactic background (1: drawn), cells refined (1)
 	vec4 bg;        // xyz: the hole's velocity relative to the cosmic background (Galactic, units of c); w: the stars (1: drawn)
 	vec4 disc;      // x: the radiance of a surface of the Sun's (scene) per 1 S10 through colour (STAR_BRIGHTNESS / gain)
@@ -59,17 +59,12 @@ vec3 Shade (vec3 d, float g)
 {
 	vec4 b = texture (skyA, d);
 	if (pc.grid.y > 0.0) b = mix (b, texture (skyB, d), pc.grid.y);
+	b *= 4096.0; // (the bake's S10 per stored unit: GalaxySky::BAKE_SCALE)
 	b = RelShiftBands (b, g);
 	// (the background where it is shifted to be seen, as cosmicbg.frag's)
 	float Dbg = g * RelDopplerSeen (d, pc.bg.xyz);
 	if (pc.grid.z > 0.0 && Dbg > 1.5) b += CosmicBands (Dbg);
 	vec3 c = max (vec3 (dot (pc.colour[0], b), dot (pc.colour[1], b), dot (pc.colour[2], b)), vec3 (0.0));
-	if (pc.tone.w > 0.0 || pc.tone.y != 1.0 || pc.tone.z != 1.0) {
-		float Y = max (dot (c, vec3 (0.2126, 0.7152, 0.0722)), 1e-20);
-		float y = pow (Y / pc.tone.x, pc.tone.y);
-		if (pc.tone.w > 0.0) y /= 1.0 + y / pc.tone.w;
-		c = max (mix (vec3 (Y), c, pc.tone.z), vec3 (0.0)) * (pc.tone.x * y / Y);
-	}
 	return c;
 }
 

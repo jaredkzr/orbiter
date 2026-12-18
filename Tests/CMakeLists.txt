@@ -2122,6 +2122,20 @@ if (ORBITER_TEST_EXE)
 				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY_CACHE=0;ORBITER_VK_SKY_CHECK=${CMAKE_SOURCE_DIR}/Tests/Sky/reference.txt"
 				PASS_REGULAR_EXPRESSION "sky check: [0-9]+ of [0-9]+ passed"
 				FAIL_REGULAR_EXPRESSION "FAILED")
+			# The camera exposure (docs/superpowers/plans/2026-12-16-vk-camera-exposure.md):
+			# the 14 reference scenes' metered EV100 against the approved camera's
+			# (Tests/Exposure/expected.csv, +-0.5 EV), the still ones steady
+			if (Python3_FOUND)
+				add_test(
+					NAME "Vulkan.ExposureCheck"
+					COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Tests/Exposure/run.py check
+						--build ${ORBITER_BINARY_ROOT_DIR} --out ${CMAKE_CURRENT_BINARY_DIR}/Exposure
+					WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+				)
+				set_tests_properties(Vulkan.ExposureCheck PROPERTIES TIMEOUT 1500
+					PASS_REGULAR_EXPRESSION "ExposureCheck: passed"
+					FAIL_REGULAR_EXPRESSION "ExposureCheck: failed")
+			endif()
 		endif()
 		# the sky through a black hole: the client's ray tracer against the
 		# core's Kerr geodesics

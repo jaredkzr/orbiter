@@ -2,17 +2,18 @@
 // Licensed under the MIT License
 
 #include "TAA.h"
+#include <algorithm>
 #include <cstdlib>
 
 #include "taa.comp.h"
+#include "taa32.comp.h"
 
 namespace {
 	struct TAAParams {
 		float skyMotion[16];
 		float size[2], focal[2];
-		float reset, blend, pad[2];
+		float reset, blend, exposure, histScale;
 	};
-	const VkFormat HISTORY_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
 }
 
 bool TemporalAA::Init (vkc::Context *c)
@@ -44,7 +45,7 @@ bool TemporalAA::Init (vkc::Context *c)
 	plci.pushConstantRangeCount = 1;
 	plci.pPushConstantRanges = &pcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &layout));
-	VkShaderModule cs = ctx->CreateShaderModule (spv_taa_comp, spv_taa_comp_size);
+	VkShaderModule cs = vkc::HdrFormat () == VK_FORMAT_R32G32B32A32_SFLOAT ? ctx->CreateShaderModule (spv_taa32_comp, spv_taa32_comp_size) : ctx->CreateShaderModule (spv_taa_comp, spv_taa_comp_size);
 	VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
 	cpi.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs, "main" };
 	cpi.layout = layout;
@@ -72,7 +73,7 @@ void TemporalAA::CreateImages (VkImageView scene, VkImageView prepass, VkImageVi
 	for (auto &h : history) {
 		VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
 		ici.imageType = VK_IMAGE_TYPE_2D;
-		ici.format = HISTORY_FORMAT;
+		ici.format = vkc::HdrFormat ();
 		ici.extent = { extent.width, extent.height, 1 };
 		ici.mipLevels = 1;
 		ici.arrayLayers = 1;
@@ -85,7 +86,7 @@ void TemporalAA::CreateImages (VkImageView scene, VkImageView prepass, VkImageVi
 		VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
 		vci.image = h.image;
 		vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
-		vci.format = HISTORY_FORMAT;
+		vci.format = vkc::HdrFormat ();
 		vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
 		VK_CHECK(vkCreateImageView (ctx->device, &vci, nullptr, &h.view));
 		VkImage img = h.image;
@@ -153,6 +154,8 @@ VkImageView TemporalAA::Resolve (VkImageView scene, VkImageView prepass, VkImage
 	p.focal[0] = fx, p.focal[1] = fy;
 	p.reset = (reset || fresh) ? 1.0f : 0.0f;
 	p.blend = blend;
+	p.exposure = std::max (exposure, 1e-30f);
+	p.histScale = histScale;
 	fresh = false;
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &sets[cur], 0, nullptr);

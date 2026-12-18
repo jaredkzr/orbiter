@@ -104,10 +104,9 @@ public:
 	struct Flash { VECTOR3 gpos; double brightness; };
 	const std::vector<Flash> &Flashes () const { return flashes; }
 	/// Composite over the scene (in the scene's rendering scope)
-	void Composite ();
+	void Composite (float preExp = 1.0f); // (the camera's pre-exposure: the clouds' image is in scene units, M3)
 
 	bool enabled = true;
-	float brightness = 2.0f; // sun irradiance scale of the cloud lighting
 	float extinction = 0.03f; // [1/m] at full density
 
 	/// tileable noise volumes (shape: Perlin-Worley, detail: Worley fBm)

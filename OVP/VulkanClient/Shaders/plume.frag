@@ -92,36 +92,9 @@ void main ()
 		vec3 Lin = AtmTonemap (Inscatter (normalize (mat3 (atm.viewToPlanet) * d), l.tAvg, Ta));
 		col = col * Ta + a * Lin;
 	}
-	// the flame's highlights rolled off: displayed above half of white its
-	// light compressed logarithmically, the core about full white - its
-	// streaks, cells and colour seen. Exposed as a camera for the scene the
-	// flames light, they were three to ten times white, flat white (the tone
-	// curve's shoulder leaves a few percent between those); the light they
-	// cast, the exposure and all else as they were
-	// what is behind a bright flame hidden by its glare: a camera exposed
-	// for the flame records nothing behind it (an SRB flame is some 300
-	// times a sunlit surface); its light rolled off below, city lights at
-	// full strength shone through the flared exhaust's glow in thin air
-	{
-		// (only light displayed above white veils: a glow fainter than
-		// that - an ion engine's, a thin jet's edge - is seen through, as
-		// photographs show; the veil from the first light made a dim ion
-		// plume an opaque slab over the Earth)
-		const float VEIL = 6.0, VEIL_FROM = 1.0;
-		float L = dot (col, vec3 (0.2126, 0.7152, 0.0722)) * pc.exposure;
-		a = max (a, 1.0 - exp (-VEIL * max (L - VEIL_FROM, 0.0)));
-	}
-	{
-		// (rolled off from white up to some four times white for a core ten
-		// times it: blown out, it blooms (the bloom's threshold is 1.2 times
-		// white) and reads as brilliant; rolled off from a third of white
-		// to at most white, as it was, a hot plume never bloomed and looked
-		// matte, a pale tube)
-		const float KNEE = 1.0, SOFT = 1.5;
-		float L = dot (col, vec3 (0.2126, 0.7152, 0.0722)) * pc.exposure;
-		if (L > KNEE) col *= (KNEE + SOFT * log (1.0 + (L - KNEE) / SOFT)) / L;
-	}
-	outColor = vec4 (col, a);
+	// (the lens's glare veils what is behind a bright flame, the tone curve
+	// rolls its highlights off: no special case)
+	outColor = vec4 (PreExp (col), a); // (the camera: pre-exposed, M3; the half-size layer too)
 	float lum = dot (col, vec3 (0.2126, 0.7152, 0.0722));
 	// (weighted by what it does to what is behind: its light as displayed
 	// and its opacity)

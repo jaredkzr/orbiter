@@ -36,6 +36,6 @@ void main ()
 	float sun = clamp ((dot (N, frame.sunDir.xyz) + 0.4) / 1.4, 0.0, 1.0);
 	vec3 col = s.rgb / s.a * (0.65 + 0.5 * sun);
 	float a = 1.0 - exp (-2.5 * th);
-	outColor = vec4 (col * a, a);
+	outColor = vec4 (PreExp (col) * a, a); // (the camera: pre-exposed, M3)
 	outReactive = clamp (a, 0.0, 0.9);
 }

@@ -315,7 +315,7 @@ VkImageView Fsr4Backend::Dispatch (const FsrUpscaler::Inputs &in, float sharpnes
 	d.enableSharpening = sharpness > 0.0f;
 	d.sharpness = sharpness;
 	d.frameTimeDelta = in.frameTime * 1000.0f;
-	d.preExposure = 1.0f;
+	d.preExposure = in.preExposure;
 	d.reset = in.reset;
 	d.cameraNear = in.nearPlane;
 	d.cameraFar = FLT_MAX;

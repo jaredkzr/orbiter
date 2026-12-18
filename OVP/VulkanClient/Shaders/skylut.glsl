@@ -10,6 +10,10 @@
 // Requires atmosphere.glsl (atm)
 
 const float SKYLUT_PI = 3.14159265;
+// the table's light is stored times this (half floats: the night sky's
+// light, about 1e-7 scene units, is below their normal range unscaled;
+// the daylight sky's up to 16, past which AtmTonemap saturates)
+const float SKYLUT_SCALE = 4096.0;
 
 void SkyLutFrame (out vec3 up, out vec3 a1, out vec3 a2, out float zh)
 {

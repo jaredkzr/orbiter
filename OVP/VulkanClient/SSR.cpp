@@ -16,6 +16,7 @@ namespace {
 	struct SSRParams { // must match ssr.glsl
 		float focal[2], size[2], jitter[2];
 		float frame, levels, thickness, maxRough, reset, plumeSlot;
+		float colScale, preExp; // (the camera's pre-exposure, M3)
 	};
 	constexpr VkFormat HIZ_FORMAT = VK_FORMAT_R32_SFLOAT;
 	constexpr VkFormat HIT_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT;
@@ -348,7 +349,7 @@ void ScreenReflections::Compute (float fx, float fy, const float jitter[2], bool
 	if (!valid) return;
 	VkCommandBuffer cmd = ctx->Cmd();
 	SSRParams p{ { fx, fy }, { (float)extent.width, (float)extent.height }, { jitter[0], jitter[1] },
-		(float)(frameNo++ & 0xffff), (float)hizLevels, thickness, maxRough, (reset || !historyValid) ? 1.0f : 0.0f, (float)plumeSlot };
+		(float)(frameNo++ & 0xffff), (float)hizLevels, thickness, maxRough, (reset || !historyValid) ? 1.0f : 0.0f, (float)plumeSlot, colScale, preExp };
 	const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 	// the previous frame's passes and scene shaders are done with the images
 	MemoryBarrier (cmd, CS | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, RW, CS, RW);

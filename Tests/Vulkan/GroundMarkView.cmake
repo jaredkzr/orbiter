@@ -3,6 +3,10 @@
 #   cmake -DEXE=<Orbiter> -DROOT=<binary root> -DSCN=<scenario> -DPY=<python> -DCHECK=<py script> -P GroundMarkView.cmake
 set(ENV{ORBITER_VK_OFFSCREEN} 1)
 set(ENV{ORBITER_VK_SKY} 0)
+# (one fixed exposure for every frame, a daylight camera's (EV100 15): the
+# frames are compared pixel by pixel; the metered exposure moves as what is
+# in view changes)
+set(ENV{ORBITER_VK_AUTOEXPOSURE} 0)
 set(ENV{ORBITER_MFD_WINDOWS} 0)
 foreach(f m0 m1 m2 m3 m4 e0 e1)
 	file(REMOVE ${ROOT}/GroundMarkView-${f}.png)

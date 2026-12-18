@@ -90,7 +90,7 @@ Normally, only entries whose values differ from their default setting are writte
 	\hline\rule{0pt}{2ex}
 	MaxLights & Int & Max. simultaneously active lights (0 = query device). Default: 32\\
 	\hline\rule{0pt}{2ex}
-	AmbientLevel & Int & Ambient light level (brightness of not directly lit surfaces). (0-255). Default: 2\\
+	AmbientLevel & Int & Ambient light level (brightness of not directly lit surfaces). (0-255). Default: 2. Not used by the Vulkan client (real light only).\\
 	\hline\rule{0pt}{2ex}
 	PlanetMaxPatchLevel & Int & Max. texture resolution for planetary surfaces (1-21). Default: 21\\
 	\hline\rule{0pt}{2ex}
@@ -110,7 +110,7 @@ Normally, only entries whose values differ from their default setting are writte
 	\hline\rule{0pt}{2ex}
 	CSphereBgPath & String & File path to celestial sphere background image. Default: "csphere\textbackslash milkyway\_2020"\\
 	\hline\rule{0pt}{2ex}
-	CSphereBgIntensity & Float & Brightness of background image (0.0-1.0). Default: 0.3\\
+	CSphereBgIntensity & Float & Brightness of background image (0.0-1.0). Default: 0.3. Not used by the Vulkan client (the sky at its real brightness).\\
 	\hline\rule{0pt}{2ex}
 	ElevationMode & Int & Elevation mode (0 = none, 1 = linear, 2 = cubic spline). Default: 2\\
 	\hline

@@ -17,6 +17,11 @@ public:
 	bool Init (vkc::Context *ctx);
 	void Shutdown ();
 
+	/// the display exposure of the frame (the last frame's meter): the
+	/// history is filtered on the values as seen
+	float exposure = 1.0f;
+	/// the history to this frame's pre-exposure: P / P of the last frame (the camera, M3)
+	float histScale = 1.0f;
 	/// Resolve this frame (outside rendering scopes); returns the output
 	/// image (shader-read layout). skyMotion: view direction -> clip space
 	/// of the previous frame; fx, fy: projection factors; reactive: where

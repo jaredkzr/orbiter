@@ -2,7 +2,8 @@
 // Licensed under the MIT License
 
 // The zodiacal light seen from the observer, into a small cube map
-// (Galactic frame, S10 per spectral band, as the Milky Way's): sunlight
+// (Galactic frame, per spectral band: S10 / Zodiacal::STORE_SCALE, the
+// half floats' range kept for the light near the Sun): sunlight
 // scattered by the zodiacal cloud (zodiacal.glsl), scaled to the measured
 // brightness at 1 AU, a little redder than sunlight.
 
@@ -15,7 +16,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(set = 0, binding = 0, rgba16f) uniform writeonly image2DArray cube;
 
 layout(push_constant) uniform Params {
-	vec4 observer;      // xyz: heliocentric ecliptic [AU]; w: S10 per model unit
+	vec4 observer;      // xyz: heliocentric ecliptic [AU]; w: stored units per model unit
 	vec4 eclFromGal[3]; // rows of the rotation Galactic -> ecliptic; w of the first: face size
 	vec4 colour;        // per band, relative to sunlight's
 	vec4 ringObs;       // a debris ring: the observer relative to its star (ecliptic) [AU]; w: density scale (0: none)
@@ -44,5 +45,5 @@ void main ()
 	float I = ZodLight (pc.observer.xyz, d, 64) * pc.observer.w;
 	if (pc.ringObs.w > 0.0)
 		I += RingLight (pc.ringObs.xyz, d, pc.ringAxis.xyz, pc.ringAxis.w, pc.ringPrm.x, pc.ringPrm.y, 160) * pc.ringObs.w * pc.observer.w;
-	imageStore (cube, px, min (I * pc.colour, vec4 (60000.0)));
+	imageStore (cube, px, min (I * pc.colour, vec4 (65000.0))); // (binds only within 0.15 deg of the Sun, inside its disc)
 }

@@ -60,6 +60,8 @@ public:
 	bool debug = false;      // scene shaders show the reflections alone
 	float maxRough = 0.7f;   // reflections fade out up to this roughness
 	float thickness = 0.03f; // assumed thickness of surfaces (relative to their depth)
+	float colScale = 1.0f;   // the camera's pre-exposure (M3): P / P of the last frame
+	float preExp = 1.0f;     //   and P
 
 private:
 	void CreateImages (VkImageView prepass, VkImageView material, VkImageView velocity);

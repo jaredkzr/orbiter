@@ -9,6 +9,7 @@
 // saturates.
 
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 1, binding = 0) uniform sampler2D bloom;
@@ -22,7 +23,18 @@ layout(push_constant) uniform Params {
 	float autoExposure; // 1: scale by the adapted exposure
 	float sunU, sunV; // the sun on the screen (lens flare; floats: a vec2 would be aligned to 8 bytes)
 	float sunValid;   // 1: in front of the camera
+	float pad0;
+	float bloomNorm;  // the bloom chain's total gain (its levels' weights summed)
+	float sunDiscR;   // the Sun's disc radius [screen heights]
+	float pad;
+	float veilX, veilY, veilZ; // the Sun's direction (view space) for the lens's stray light (veil.glsl)
+	float veilK;               // its strength (0: none)
+	float invProjX, invProjY;  // 1 / the projection's x and y factors
+	float invPreExp;           // 1 / the camera's pre-exposure: the scene image holds P times the light (M3)
+	float pad3;
 } pc;
+
+#include "veil.glsl"
 
 layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 outColor;
@@ -44,9 +56,8 @@ vec3 Curve (vec3 c)
 // clouds make none)
 vec2 SunUV () { return vec2 (pc.sunU, pc.sunV); }
 
-float SunVisible (float exposure)
+float SunPeak ()
 {
-	if (pc.sunValid < 0.5) return 0.0;
 	// the brightest pixel around the sun's position (its disc is only a
 	// few pixels across)
 	vec2 px = 1.0 / vec2 (textureSize (scene, 0));
@@ -56,7 +67,7 @@ float SunVisible (float exposure)
 			vec3 c = textureLod (scene, SunUV () + vec2 (x, y) * px, 0.0).rgb;
 			m = max (m, max (c.r, max (c.g, c.b)));
 		}
-	return smoothstep (1.5, 3.0, m * exposure); // (displayed: far brighter than lit surfaces)
+	return m;
 }
 
 vec3 Flare (vec2 uv, float vis)
@@ -70,18 +81,22 @@ vec3 Flare (vec2 uv, float vis)
 		float r = 0.03 / abs (G[i].x);
 		float d = length ((uv - g) * a);
 		float w = pow (max (1.0 - length ((g - 0.5) * a) / 0.9, 0.0), 2.0); // (fading towards the edges)
-		f += G[i].yzw * (smoothstep (r, 0.6 * r, d) * w * 2.0);
+		// (each ghost a fraction (vis) of the Sun's light spread over its own disc)
+		float a = pc.sunDiscR * pc.sunDiscR / (r * r);
+		f += G[i].yzw * (smoothstep (r, 0.6 * r, d) * w * a);
 	}
 	return f * vis;
 }
 
 void main ()
 {
-	vec3 c = texture (scene, vUV).rgb + texture (bloom, vUV).rgb * pc.bloomStrength;
 	float exposure = pc.exposure * (pc.autoExposure > 0.5 ? exp2 (autoExp.logExposure) : 1.0);
-	if (pc.flareStrength > 0.0) {
-		float vis = SunVisible (exposure);
-		if (vis > 0.0) c += Flare (vUV, vis) * pc.flareStrength / max (exposure, 1e-3); // (displayed the same at any exposure)
-	}
+	// the lens spreads a share of all light (bloomStrength) over its
+	// point-spread function (the bloom chain, normalised), the rest stays in
+	// place: energy kept; each flare ghost a fraction (flareStrength) of the
+	// Sun's light on the screen
+	vec3 c = (texture (scene, vUV).rgb * (1.0 - pc.bloomStrength) + texture (bloom, vUV).rgb * (pc.bloomStrength / pc.bloomNorm)) * pc.invPreExp;
+	if (pc.flareStrength > 0.0 && pc.sunValid > 0.5) c += Flare (vUV, pc.flareStrength * SunPeak () * pc.invPreExp);
+	c += vec3 (SunVeil (vUV, vec3 (pc.veilX, pc.veilY, pc.veilZ), vec2 (pc.invProjX, pc.invProjY), pc.veilK));
 	outColor = vec4 (Curve (max (c * exposure, vec3 (0.0))), 1.0);
 }

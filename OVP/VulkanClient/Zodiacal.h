@@ -6,7 +6,7 @@
 // system (the smooth cloud of Kelsall et al. 1998, Shaders/zodiacal.glsl),
 // seen from the observer's place relative to the Sun, scaled to the
 // measured brightness at 1 AU (Leinert et al. 1998). Computed into a small
-// cube map (Galactic frame, S10 per band) again as the observer moves; the
+// cube map (Galactic frame, S10 per band / STORE_SCALE) again as the observer moves; the
 // Milky Way's pass draws it (GalaxySky).
 // =======================================================================
 
@@ -20,6 +20,10 @@ class GalaxySky;
 class Zodiacal {
 public:
 	static constexpr uint32_t SIZE = 128; // of a cube face
+	/// S10 per unit stored in the cube: half floats reach 65504, the light
+	/// near the Sun far more (1e5 S10 at 6 deg from it, 1e7 at 1 deg): so
+	/// stored, it is cut off only within 0.15 deg of the Sun (its disc)
+	static constexpr float STORE_SCALE = 4096.0f;
 
 	void Init (vkc::Context *ctx, const GalaxySky &sky);
 	void Shutdown ();

@@ -17,31 +17,30 @@ layout(local_size_x = 1) in;
 layout(set = 0, binding = 1) buffer Histogram { uint bins[HIST_BINS]; } hist;
 layout(set = 0, binding = 2) buffer State { ExposureState s; } state;
 
-layout(push_constant) uniform Params {
-	float dt;          // time since the last frame [s]
-	float key;         // metered luminance mapped to this value
-	float minLogExp;   // exposure limits (log2)
-	float maxLogExp;
-	float lowPct;      // metering window (fractions of the weighted samples)
-	float highPct;
-	float speedUp;     // adaptation rates [1/s] towards brighter and darker scenes
-	float speedDown;
-	float strength;    // fraction of the luminance difference compensated
-	float darkLogLum;  // samples below this (log2) count as black
-	float minLitFrac;  // lit fraction of the image needed to ignore the black
-	float flameFrac;   // fraction of the image's samples left out as flames: the brightest (0: none)
-} pc;
 
 void main ()
 {
 	float total = 0.0, dark = 0.0;
-	int firstLit = int (ceil ((pc.darkLogLum - LOG_LUM_MIN) / LOG_LUM_RANGE * float (HIST_BINS - 2) + 1.0));
-	for (int i = 0; i < HIST_BINS; i++) {
-		float n = float (hist.bins[i]);
-		total += n;
-		if (i < firstLit) dark += n;
-	}
+	for (int i = 0; i < HIST_BINS; i++) total += float (hist.bins[i]);
 	if (total <= 0.0) return;
+	float darkLog = pc.darkLogLum;
+	// (the camera: what lies more than a sensor's range below the brightest
+	// part of the image (its 98th percentile) is black too - as an
+	// evaluative meter weighs the lit subject over the night sky behind it;
+	// with only the sky in view, its brightest part sets the range and the
+	// sky is metered)
+	if (pc.rangeStops > 0.0) {
+		float acc = 0.0;
+		int top = HIST_BINS - 1;
+		for (int i = HIST_BINS - 1; i > 0; i--) {
+			acc += float (hist.bins[i]);
+			if (acc >= 0.02 * total) { top = i; break; }
+		}
+		float topLog = pc.logLumMin + (float (top) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
+		darkLog = max (darkLog, topLog - pc.rangeStops);
+	}
+	int firstLit = int (ceil ((darkLog - pc.logLumMin) / pc.logLumRange * float (HIST_BINS - 2) + 1.0));
+	for (int i = 0; i < min (firstLit, HIST_BINS); i++) dark += float (hist.bins[i]);
 	int first = 0;
 	if (total - dark >= pc.minLitFrac * total) {
 		first = firstLit;
@@ -60,12 +59,16 @@ void main ()
 		float n = float (hist.bins[i]);
 		// part of this bin inside the window [lo, hi]
 		float w = max (min (acc + n, hi) - max (acc, lo), 0.0);
-		float logLum = i == 0 ? LOG_LUM_MIN : LOG_LUM_MIN + (float (i) - 0.5) / float (HIST_BINS - 2) * LOG_LUM_RANGE;
-		sum += w * logLum;
+		float logLum = i == 0 ? pc.logLumMin : pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
+		sum += w * (pc.arithmetic > 0.5 ? exp2 (logLum) : logLum);
 		wsum += w;
 		acc += n;
 	}
-	float avg = wsum > 0.0 ? sum / wsum : LOG_LUM_MIN;
+	float avg = wsum > 0.0 ? (pc.arithmetic > 0.5 ? log2 (max (sum / wsum, 1e-37)) : sum / wsum) : pc.logLumMin;
+	// (the camera: the subject metered by the light falling on it, as an
+	// incident-light meter at it, in place of the frame's mean as far as
+	// it fills the screen - the subject properly exposed, whatever is behind)
+	avg = mix (avg, pc.subjectLogLum, pc.subjectWeight);
 	float target = clamp ((log2 (pc.key) - avg) * pc.strength, pc.minLogExp, pc.maxLogExp);
 
 	float cur = state.s.logExposure;

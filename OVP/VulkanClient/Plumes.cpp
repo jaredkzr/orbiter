@@ -236,6 +236,32 @@ struct PlumeRenderer::Params { // plume.glsl
 };                     // (lengths in exit radii)
 
 namespace {
+	// The camera (exposure plan M2): a class's visible radiance at full
+	// thrust in sea-level air [1 = a sunlit white surface, 4.0e4 cd/m^2],
+	// the flame drawn and its light one value: solid motors' alumina at
+	// 2400-3000 K 100-400, kerosene's soot at 2000-2300 K 12-50, hypergolics
+	// and attitude thrusters a faint orange, methane and hydrogen nearly
+	// invisible by day (1e-2-1e-1, 3e-3-3e-2), an ion engine about 1e-4; the
+	// fictional plasma drive as its light was. 0: as drawn (cold gas, a
+	// texture)
+	float RealRadiance (const PlumeClass &c)
+	{
+		static const struct { const char *name; float L; } T[] = {
+			{ "solid", 200.0f }, { "kerolox", 25.0f }, { "hypergolic", 1.0f }, { "rcs", 1.0f },
+			{ "methalox", 0.05f }, { "hydrolox", 0.01f }, { "ion", 1e-4f }, { "plasma", 60.0f } };
+		for (const auto &t : T) if (!strcmp (c.name, t.name)) return t.L;
+		return 0.0f;
+	}
+	// the drawn emission's scale to it
+	float CameraScale (const PlumeClass &c)
+	{
+		float real = RealRadiance (c);
+		if (real <= 0.0f) return 1.0f;
+		float nominal = 0.0f;
+		for (int k = 0; k < 3; k++)
+			nominal = std::max (nominal, 1.1f * (0.5f * c.core[k] * c.coreBrightness + 0.35f * c.outer[k] * c.outerBrightness));
+		return nominal > 0.0f ? real / nominal : 1.0f;
+	}
 	// (shimmer.frag HeatBuffer: the slots' counts, then the sources, slot * MAX_HEAT + i, four vec4 each)
 	constexpr VkDeviceSize HEAT_SRC = 4 * 16;
 	constexpr VkDeviceSize HEAT_BUF = 16 + HEAT_SRC * PlumeRenderer::MAX_HEAT * vkc::FRAMES_IN_FLIGHT;
@@ -977,10 +1003,11 @@ int PlumeRenderer::Add (const PlumeDraw &p, uint32_t owner, PlumeInfo *info)
 	pc.shape2[0] = (float)cell, pc.shape2[1] = (float)diamonds;
 	pc.shape2[2] = attitude ? 1.0f : 0.0f;
 	pc.shape2[3] = c.cellDecay > 0.0f ? c.cellDecay : 2.5f;
+	const double cs = CameraScale (c); // (the camera: at its real radiance)
 	for (int i = 0; i < 3; i++) {
-		pc.core[i] = (float)(c.core[i] * c.coreBrightness * bright);
-		pc.diamond[i] = (float)(c.diamond[i] * c.diamondBrightness * bright);
-		pc.outer[i] = (float)(c.outer[i] * c.outerBrightness * bright * pow (air, 0.7));
+		pc.core[i] = (float)(c.core[i] * c.coreBrightness * bright * cs);
+		pc.diamond[i] = (float)(c.diamond[i] * c.diamondBrightness * bright * cs);
+		pc.outer[i] = (float)(c.outer[i] * c.outerBrightness * bright * pow (air, 0.7) * cs);
 		pc.boxMin[i] = (float)bmin[i];
 		pc.boxMax[i] = (float)bmax[i];
 	}
@@ -1071,8 +1098,9 @@ int PlumeRenderer::Add (const PlumeDraw &p, uint32_t owner, PlumeInfo *info)
 		// (radiance through the jet: about 1.1 times the emission per exit
 		// radius; as a light, scaled to the class's radiance: the drawn one's
 		// at full thrust in sea-level air to it)
+		// (the camera: drawn at its real radiance, its light as drawn)
 		float ls = 1.0f;
-		if (c.lightRadiance > 0.0f) {
+		if (c.lightRadiance > 0.0f && cs == 1.0) {
 			float nominal = 0.0f;
 			for (int k = 0; k < 3; k++)
 				nominal = std::max (nominal, 1.1f * (0.5f * c.core[k] * c.coreBrightness + 0.35f * c.outer[k] * c.outerBrightness));

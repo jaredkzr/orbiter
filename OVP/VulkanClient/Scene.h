@@ -274,6 +274,18 @@ public:
 	/// and gas (the planet near the camera; 1 elsewhere): the direct beam
 	/// and the diffuse light, or (direct) the beam only
 	double DeckTransmittance (const VECTOR3 &gpos, bool direct = false) const;
+	/// The camera's incident-light meter at the focused vessel (exposure
+	/// plan, G1 option A: the subject properly exposed): the light falling on
+	/// it towards the camera, as a hemispherical (dome) meter held at the
+	/// subject reads it - the star (eclipses, the cloud decks, the air in
+	/// front of it), planetshine and ring light, skylight, the local lights
+	/// (its own flames, the others' lamps and flames) - read as the
+	/// luminance of a surface of 12.5 pi / C (C = 330) reflectance,
+	/// subjectLogLum [log2 scene units]; subjectWeight: how far it decides the
+	/// exposure (0: the frame's meter alone - the subject a speck, off the
+	/// screen, the cockpit, no vessel focused; 1: its size on the screen)
+	void MeterSubject (const std::vector<LightSource> &ls);
+	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
 	/// light of a point source at a (global) reaching b through a gas
 	/// giant's decks and gas (green): the unscattered share (direct) and the
 	/// share diffused by the clouds on the way (diffuse); false if no decks
@@ -366,10 +378,32 @@ public:
 	struct StarFlare { VECTOR3 dir{}; double bright = 0.0; };
 	static void StarFlares (uint32_t seed, double teff, double t, StarFlare out[2], double &boost);
 
-	/// scene radiance of a star's surface as bright as the Sun's (a disc far
-	/// brighter than any lit surface; the scale of the stars and accretion
-	/// discs drawn as bodies)
-	static constexpr float STAR_BRIGHTNESS = 20.0f;
+	/// scene radiance of a star's surface as bright as the Sun's (the scale
+	/// of the stars and accretion discs drawn as bodies): the Sun's real
+	/// radiance at its disc's centre - its mean, the irradiance at 1 AU (a
+	/// white surface's 1, times pi) over its solid angle there,
+	/// pi (R_sun / AU)^2, is (AU / R_sun)^2 = 4.62e4 (1.85e9 cd/m^2), the
+	/// centre's 1 / 0.805 of it (star.frag's limb law)
+	static float StarBrightness ();
+	static constexpr double SUN_DISC_RADIANCE = 46238.0 / 0.805; // (star.frag: the centre's, the quadratic limb law's mean 0.805 of it in green)
+	/// the display exposure of this frame (the last frame's meter, PostFX):
+	/// the temporal filters work on the values as seen
+	float displayExposure = 1.0f;
+	/// the camera's pre-exposure (exposure plan M3, vkc::PreExposed): scene
+	/// light is stored as P times its value, P a quarter of the display exposure when the
+	/// frame began, so that a 16-bit image holds a frame's range (the faint
+	/// sky near 1e-9, the Sun's disc 6e4 in scene units); held below 3.2e4 (PRE_EXP_WHITE).
+	/// Every producer of light writes P times it (PreExp in frame.glsl, or its
+	/// gain times P); the histogram, tone curve and temporal filters take it
+	/// out. 1 with ORBITER_VK_SCENE32 and in the probe
+	float preExp = 1.0f, preExpLast = 1.0f;
+	/// P over the display exposure: display white is stored as 0.25, so the
+	/// half floats keep 12 stops below it at full precision and 17 above it
+	/// below the cap of 3.2e4 (a write's; two layers added stay finite) - the
+	/// Sun's disc at exposures to EV100 about 13.5
+	static constexpr float PRE_EXP_WHITE = 0.25f;
+	/// the P light is written with now (the probe's: 1, it stays in scene units)
+	float OutP () const { return inProbe ? 1.0f : preExp; }
 
 	/// Interstellar travel: the stars drawn as bodies (discs and glare) and
 	/// the light: a star is a body while its light at the camera is at least
@@ -386,9 +420,10 @@ public:
 		return std::min (std::max (radius * glowSize, z * minAngle), radius + z * STAR_GLARE_REACH);
 	}
 	static constexpr double STAR_GLARE_REACH = 0.12;
-	/// a star's glare sprite's strength by its disc's radius in pixels: whole
-	/// for a small disc, gone for a large one (its own light blooms)
-	static double StarGlowFade (double pixelRadius) { return 1.0 - std::clamp ((pixelRadius - 20.0) / 60.0, 0.0, 1.0); }
+	/// a star's glare sprite's strength by its disc's radius in pixels: the
+	/// lens's glare (PostFX) is the disc's own, so the glow stays only for a
+	/// disc under a pixel, as its point
+	static double StarGlowFade (double pixelRadius) { return 1.0 - std::clamp ((pixelRadius - 0.5) / 0.5, 0.0, 1.0); }
 	/// the angular radius [rad] of the largest star disc (the Sun's or a near
 	/// star's) in or about the view (0: none); the exposure adapts to a large one
 	double StarDiscAngle (double *teff = nullptr) const;
@@ -407,23 +442,28 @@ public:
 	/// diffuse light, ray traced shadows (Shaders/lights.glsl, type 3)
 	const std::vector<StarLight> &ExtraLights () const { return extraLights; }
 	static constexpr size_t MAX_EXTRA_LIGHTS = 3;
-	/// (an extra light's least flux, of the light's: its light 1/1000 of the
-	/// light's after the compression, EXTRA_LIGHT_GAMMA)
+	/// (an extra light's least flux, of the light's)
 	static constexpr double EXTRA_LIGHT_MIN = 1e-4;
-	/// extra lights' brightness relative to the light: their flux ratio to
-	/// this power (the eye's compression, as the light's own)
-	static constexpr double EXTRA_LIGHT_GAMMA = 0.75;
 	bool SunAsBody () const { return sunAsBody; }
 	/// a black body's disc radiance (RGB) relative to the Sun's (5772 K)
 	static void StarDiscRGB (double teff, float rgb[3]);
 	/// the sun's position on the screen (texture coordinates); false if
 	/// behind the camera or far off the screen
 	bool SunOnScreen (float uv[2]) const;
+	/// the radiance [scene units] a glow
+	/// sprite (GlowTex) of half size h [m] needs to carry a point source of
+	/// I [cd]: its integral over the sprite I / (0.1374 h^2) cd/m^2 (the
+	/// texture's profile integrates to 0.1374 h^2)
+	static float PointGlow (double candela, double h) { return (float)(candela / (0.1374 * std::max (h * h, 1e-6) * 4.0e4)); }
+	/// the Sun's direction (view space) and its irradiance at
+	/// the lens (scene units sr: pi at 1 AU; eclipses and decks in), for the
+	/// lens's stray light (veil.glsl); false: none (no light, or a disc)
+	bool SunAtLens (float dir[3], double &irr) const;
 	/// fraction of the sun's disc visible from the camera
 	double CameraSunlight () { return Sunlight (camPos); }
-	/// The eye's adaptation for the sky: the scene's metered luminance
-	/// (log2, of the last frames) dims the Milky Way seen against it
-	void SkyAdapt (float avgLogLum, double dt);
+	/// 1 S10 in scene radiance (V = 27.78 mag/arcsec^2, 8.4e-7 cd/m^2 over a
+	/// sunlit white surface's 4.0e4 cd/m^2)
+	static constexpr double S10_RADIANCE = 2.1e-11;
 	/// Orbiter's celestial sphere options have changed
 	void SkyOptionsChanged ();
 	/// The graphics settings that apply at once (GfxSettings) changed
@@ -512,6 +552,22 @@ private:
 	std::vector<RTScene::Part> rtParts; // static groups of the mesh being drawn into the prepass
 	void WriteRTLightDescriptors ();
 	static void PlanetAlbedo (OBJHANDLE hp, float alb[3]);
+	/// Sunlight reflected by a planet (centre pp, radius R; s: the unit
+	/// direction from it to the light) onto the point p, the planet a
+	/// Lambertian sphere of albedo 1 seen from p - its sunlit part, near or
+	/// far (the distant-sphere phase law lit a ship in low orbit in the
+	/// planet's shadow from its whole night side): the irradiance equivalent
+	/// (a white surface's radiance; relative to the light's at the planet)
+	/// from all of it, tot, and the light's vector sum, vec (|vec| on a plate
+	/// facing the mean direction, unit (vec))
+	static void PlanetShine (const VECTOR3 &pp, double R, const VECTOR3 &s, const VECTOR3 &p, double &tot, VECTOR3 &vec);
+	/// The sunlight reflected onto p by the bodies about the
+	/// camera's - its proxy body, the one that body circles (not the star:
+	/// earthshine on the Moon) and its moons (moonlight) - each where not
+	/// below the proxy body's horizon: rgb, on a plate facing the mean
+	/// direction; vec, that direction weighted by luminance; tot, the
+	/// luminance from all directions (scene units, the light's flux in)
+	void BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &tot, bool othersOnly = false) const;
 	bool cameraCut = true; // this frame does not continue the previous one
 	struct {
 		bool valid = false, have2 = false, inside = false;
@@ -596,8 +652,6 @@ private:
 	OBJHANDLE lensDonor = nullptr; // (its disc's donor star: drawn in the lensed sky too)
 	void UpdateLens ();
 	SkySettings skySettings;
-	double skyDim = 0.0;      // the sky's dimming by light adaptation [stops]
-	double skyDarkGain = 0.0; // scene radiance of 1 S10 to the dark-adapted eye
 	galactic::Observer SkyObserver () const;
 
 	// interstellar travel: named stars drawn as bodies, the light

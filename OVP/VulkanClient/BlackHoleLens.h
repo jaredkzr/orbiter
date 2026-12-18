@@ -134,7 +134,7 @@ private:
 	VkDescriptorSet traceSet = VK_NULL_HANDLE, refineSet = VK_NULL_HANDLE, drawSet = VK_NULL_HANDLE;
 	VkPipelineLayout tracePL = VK_NULL_HANDLE, drawPL = VK_NULL_HANDLE;
 	VkPipeline tracePipe = VK_NULL_HANDLE, drawPipe = VK_NULL_HANDLE, gasPipe = VK_NULL_HANDLE;
-	struct DrawParams { float colour[3][4]; float tone[4]; float grid[4]; float bg[4]; float disc[4]; float gas[4]; } drawParams{};
+	struct DrawParams { float colour[3][4]; float pad[4]; float grid[4]; float bg[4]; float disc[4]; float gas[4]; } drawParams{};
 	bool drawn = false; // (the sky drawn this frame: its parameters for the gas)
 };
 

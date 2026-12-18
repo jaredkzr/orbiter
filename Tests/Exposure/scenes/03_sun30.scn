@@ -1,0 +1,31 @@
+BEGIN_DESC
+Camera exposure reference scene 03_sun30 (Tests/Exposure/run.py; from out/zodiacal/zsky.scn)
+END_DESC
+
+BEGIN_ENVIRONMENT
+  Script Tests/Exposure/aim_sun
+  System Sol
+  Date MJD 51982.6685767396
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship GL-01
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET GL-01
+  MODE Cockpit
+  FOV 60.00
+END_CAMERA
+
+BEGIN_HUD
+  TYPE Orbit
+END_HUD
+
+BEGIN_SHIPS
+GL-01:DeltaGlider
+  STATUS Orbiting Sun
+  ELEMENTS 1.496e11 0.0 0.0 0.0 0.0 130.0 51982.6685767396
+  AROT 0 0 0
+END
+END_SHIPS

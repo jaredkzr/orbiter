@@ -23,6 +23,7 @@ layout(set = 0, binding = 6, rgba16f) uniform writeonly image2D colOut;
 layout(set = 0, binding = 10, rgba16f) uniform writeonly image2D plumeOut; // light of engine plumes along the ray
 
 #include "ssr.glsl"
+#include "preexp.glsl"
 #define PLUME_SET 0
 #define PLUME_BINDING 11
 #include "plume.glsl"
@@ -159,7 +160,7 @@ void main ()
 		vec2 prev = uv - texelFetch (velocity, ivec2 (hitPix), 0).xy;
 		if (any (lessThan (prev, vec2 (0.0))) || any (greaterThan (prev, vec2 (1.0)))) conf = 0.0;
 		float lod = clamp (log2 (1.0 + length (hitPix - s0) * a * 0.3), 0.0, 6.0);
-		col = vec4 (textureLod (prevColor, prev, lod).rgb, conf);
+		col = vec4 (textureLod (prevColor, prev, lod).rgb * pc.colScale, conf);
 	}
 #ifdef RT
 	// the ray against the vessels and bases: the screen-space hit is kept
@@ -180,7 +181,7 @@ void main ()
 		float off = hit ? length (cross (q - o, L)) : 1e30; // the visible surface's distance from the ray
 		bool keep = hit && col.a > 0.5 && ds < rh.t * 1.03 + 0.01 * z && off < 0.01 * q.z + 0.05;
 		if (!keep) {
-			col = vec4 (rh.radiance, 1.0);
+			col = vec4 (PreExpCap (rh.radiance * pc.preExp), 1.0);
 			q = o + L * rh.t;
 			hit = true;
 		}
@@ -205,5 +206,5 @@ void main ()
 	}
 	imageStore (hitOut, p, hit ? vec4 (q, pdf) : vec4 (L, -pdf));
 	imageStore (colOut, p, col);
-	imageStore (plumeOut, p, vec4 (plume, 0.0));
+	imageStore (plumeOut, p, vec4 (PreExpCap (plume * pc.preExp), 0.0));
 }

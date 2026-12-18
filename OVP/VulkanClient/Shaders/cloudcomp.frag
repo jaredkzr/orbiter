@@ -5,10 +5,13 @@
 // clouds' transmittance (blend: src + dst * src.a)
 
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "preexp.glsl"
 
 layout(set = 0, binding = 0) uniform sampler2D cloudTex;
 layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 outColor;
+layout(push_constant) uniform Params { float preExp; } pc; // the camera's pre-exposure (M3; 1: none)
 
 // the clouds (rendered at a lower resolution) upsampled by a Catmull-Rom
 // filter: sharper than the bilinear one (which blurred their detail over
@@ -37,4 +40,5 @@ void main()
 	vec4 a = texelFetch(cloudTex, clamp(i, ivec2(0), m), 0), b = texelFetch(cloudTex, clamp(i + ivec2(1, 0), ivec2(0), m), 0);
 	vec4 d = texelFetch(cloudTex, clamp(i + ivec2(0, 1), ivec2(0), m), 0), e = texelFetch(cloudTex, clamp(i + ivec2(1, 1), ivec2(0), m), 0);
 	outColor = clamp(col, min(min(a, b), min(d, e)), max(max(a, b), max(d, e)));
+	if (pc.preExp != 1.0) outColor.rgb = PreExpCap(outColor.rgb * pc.preExp);
 }

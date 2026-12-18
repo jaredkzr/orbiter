@@ -431,7 +431,7 @@ bool AtmosphereRenderer::Init (vkc::Context *c, TextureManager *tm)
 		vkDestroyShaderModule (ctx->device, cs, nullptr);
 	}
 	VkDescriptorSetLayout skySets[2] = { setLayout, skyLutSetLayout };
-	VkPushConstantRange skyPc{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(int32_t) };
+	VkPushConstantRange skyPc{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 2 * sizeof(int32_t) }; // (the table on, the pre-exposure)
 	VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
 	plci.setLayoutCount = 2;
 	plci.pSetLayouts = skySets;
@@ -945,6 +945,11 @@ Atmosphere::Atmosphere (OBJHANDLE h, Scene *s)
 	}
 }
 
+float Atmosphere::SunIntensity () const
+{
+	return 3.14159265f; // (the sunlight as it is: exposure plan M1)
+}
+
 void Atmosphere::SetClouds (VkTexture *west, VkTexture *east, double alt)
 {
 	if (!west || !east) return;
@@ -1392,11 +1397,20 @@ void Atmosphere::Update ()
 	u.radii[1] = (float)atmRadius;
 	u.radii[2] = mieG;
 	static const float skyScale = getenv ("ORBITER_VK_SKY_INTENSITY") ? (float)atof (getenv ("ORBITER_VK_SKY_INTENSITY")) : 0.0f;
-	u.radii[3] = skyScale > 0.0f ? skyScale : sunIntensity;
+	u.radii[3] = skyScale > 0.0f ? skyScale : SunIntensity ();
 	u.misc[0] = present ? 1.0f : 0.0f;
-	u.misc[3] = airglow;
+	// (at its real brightness - the shader's emission gives
+	// 4.7e-5 at the zenith (1.9 cd/m^2) for a 10 km path; the 557.7 nm line's
+	// typical 250 R there is 4.8e-5 cd/m^2 (1 R: 1e6 / 4 pi photons/cm^2/s/sr,
+	// at 682 lm/W): 2.55e-5 of it (exposure plan M1: the night sky
+	// otherwise lit green with the exposure open)
+	u.misc[3] = airglow * 2.55e-5f;
 	memcpy (u.detail, detail, sizeof(detail));
 	memcpy (u.aurora, aurora, sizeof(aurora));
+	// (at their real brightness - a bright display, IBC III-IV, 10-100 kR
+	// in the green line: about 1e-2-1e-1 cd/m^2 for a curtain; the shader's
+	// emission at strength 1 about 1e4 times that: exposure plan M2)
+	u.aurora[3] *= 1e-4f;
 	memcpy (u.ozone, ozone, sizeof(ozone));
 	memcpy (u.overcastSun, overcastSun, sizeof(overcastSun));
 	memcpy (u.overcastPrm, overcastPrm, sizeof(overcastPrm));
@@ -1508,7 +1522,7 @@ void Atmosphere::Update ()
 		}
 	}
 	u.surfPrm[0] = surfSaturation;
-	for (int i = 0; i < 3; i++) u.surfPrm[1 + i] = overcastSky[i] / sunIntensity; // (deep in it: the skylight's radiance)
+	for (int i = 0; i < 3; i++) u.surfPrm[1 + i] = overcastSky[i] / SunIntensity (); // (deep in it: the skylight's radiance)
 	{
 		VECTOR3 bv = scene->RelBetaView (); // (relativistic view: the camera's velocity)
 		u.relBeta[0] = (float)bv.x, u.relBeta[1] = (float)bv.y, u.relBeta[2] = (float)bv.z;
@@ -1519,7 +1533,10 @@ void Atmosphere::Update ()
 		float c[3];
 		Scene::StarDiscRGB (scene->Light ().teff, c);
 		double lum = std::max (1e-6, 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]);
-		for (int k = 0; k < 3; k++) u.sunTint[k] = (float)(c[k] / lum);
+		// (decision D6: at the light's real strength, its flux; luminance 1
+		// at 1 AU)
+		double fl = scene->Light ().flux * scene->Light ().flare;
+		for (int k = 0; k < 3; k++) u.sunTint[k] = (float)(c[k] / lum * fl);
 		u.sunTint[3] = 1.0f;
 	}
 	u.misc[1] = (float)(1.0 / scene->ProjX());
@@ -1541,8 +1558,8 @@ void Atmosphere::RenderSky (bool veil, float maxDepth)
 	bool lut = !veil && skyLutReady && !scene->InProbe ();
 	VkDescriptorSet s[2] = { Set (), lut ? skyLutSet : ar->SkyLutNone () };
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ar->SkyLayout(), 0, 2, s, 0, nullptr);
-	int32_t on = lut ? 1 : 0;
-	vkCmdPushConstants (cmd, ar->SkyLayout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(on), &on);
+	struct { int32_t on; float preExp; } pc{ lut ? 1 : 0, scene->OutP () };
+	vkCmdPushConstants (cmd, ar->SkyLayout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 	if (!veil && !scene->InProbe ()) skyLutReady = false;
 }

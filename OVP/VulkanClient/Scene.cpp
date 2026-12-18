@@ -99,6 +99,9 @@ namespace {
 		float swellComp[SWELL_MAX][4];   // a [m], k [1/m], direction east, north
 		float swellPhase[SWELL_MAX / 4][4];
 		float flameOcc[4][4];  // the dust's transmittance towards a vessel's flames: the grid's centre (view), w: the vessel (-1: none); its axes over its size (view)
+		float camera[4];       // x: 1 = the camera's physical units (exposure plan M2); y: the pre-exposure P its light is written with, z: 1/P (M3)
+		float skyBodyDir[4];   // the camera: the light of the bodies in the sky other than the nearby one: direction (view)
+		float skyBodyLight[4]; //   irradiance (rgb) facing it
 		struct {
 			float pos[4];   // view space position, range
 			float dir[4];   // view space direction, type (1 point, 2 spot)
@@ -351,7 +354,9 @@ bool Scene::Init ()
 	// temporal upscaler: FSR 3 if built in and set (GfxSettings); it needs a
 	// single-sampled scene
 	fsr = std::make_unique<FsrUpscaler>();
-	useFsr = taaEnabled && FsrUpscaler::Available () && ctx->sceneSamples == VK_SAMPLE_COUNT_1_BIT && vkc::Gfx ().UseFsr ();
+	// (the camera exposure model: FSR takes 16-bit scene values, not the
+	// camera's 32-bit physical ones, until pre-exposure (exposure plan M3))
+	useFsr = taaEnabled && FsrUpscaler::Available () && ctx->sceneSamples == VK_SAMPLE_COUNT_1_BIT && vkc::Gfx ().UseFsr () && vkc::PreExposed (); // (FSR needs the light pre-exposed, M3)
 	if (useFsr) fsr->Init (ctx);
 	oapiWriteLogV ("VulkanClient: temporal anti-aliasing: %s", !taaEnabled ? "off" : useFsr ? (fsr->IsFsr4 () ? "FSR 4" : "FSR 3") : "TAA");
 	WriteAODescriptors ();
@@ -444,14 +449,8 @@ bool Scene::Init ()
 	stars->Init (ctx);
 
 	// the diffuse light of the Milky Way, seen from the camera's place in
-	// the Galaxy. Its radiance relative to a sunlit white surface at 1 AU
-	// (4.0e4 cd/m^2): 1 S10 (V = 27.78 mag/arcsec^2) is 8.4e-7 cd/m^2,
-	// raised by the dark-adapted eye's gain (2^20.5, ORBITER_VK_SKY_GAIN: log2)
-	{
-		double g = 20.5;
-		if (const char *e = getenv ("ORBITER_VK_SKY_GAIN")) g = atof (e);
-		skyDarkGain = 2.1e-11 * std::exp2 (g);
-	}
+	// the Galaxy, at its real brightness (S10_RADIANCE; the exposure opens
+	// up for it)
 	// (the 3D star catalogue draws the stars brighter than the limit; the
 	// Milky Way leaves them out. ORBITER_VK_SKY=0: no sky, for tests)
 	skySettings.Load (gc);
@@ -908,7 +907,7 @@ void Scene::DrawBillboards (VkTexture *tex, bool additive, const PVtx *v, size_t
 	float ppc[20];
 	memcpy (ppc, proj, sizeof(proj));
 	VECTOR3 bv = seen ? _V(0, 0, 0) : RelBetaView ();
-	ppc[16] = (float)bv.x, ppc[17] = (float)bv.y, ppc[18] = (float)bv.z, ppc[19] = 0.0f;
+	ppc[16] = (float)bv.x, ppc[17] = (float)bv.y, ppc[18] = (float)bv.z, ppc[19] = OutP (); // (w: the pre-exposure, M3)
 	vkCmdPushConstants (cmd, particleLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(ppc), ppc);
 	vkCmdDraw (cmd, (uint32_t)n, 1, 0, 0);
 }
@@ -929,7 +928,7 @@ void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, co
 	VkExtent2D e = ctx->RenderExtent ();
 	pc[32] = (float)centre.x, pc[33] = (float)centre.y, pc[34] = (float)centre.z;
 	pc[35] = 1.5f / (std::max (proj[5] < 0.0f ? -proj[5] : proj[5], 1e-3f) * (float)e.height);
-	pc[36] = (float)sun.x, pc[37] = (float)sun.y, pc[38] = (float)sun.z, pc[39] = bright;
+	pc[36] = (float)sun.x, pc[37] = (float)sun.y, pc[38] = (float)sun.z, pc[39] = bright * OutP (); // (pre-exposed, M3)
 	pc[40] = fadeFrom, pc[41] = range, pc[42] = halfSize, pc[43] = 0.0f;
 	VECTOR3 bv = RelBetaView ();
 	pc[44] = (float)bv.x, pc[45] = (float)bv.y, pc[46] = (float)bv.z, pc[47] = 0.0f;
@@ -1811,7 +1810,8 @@ void Scene::RenderNearStars (bool transparent)
 				double thE = ds > dl ? std::sqrt (4.0 * lensM * dls / (dl * ds)) : 0.0;
 				if (cosA > std::cos (3.0 * thE + std::asin (std::min (s.radius * 1.5 / ds, 1.0)))) continue;
 			}
-			float d[3] = { c[0] * STAR_BRIGHTNESS, c[1] * STAR_BRIGHTNESS, c[2] * STAR_BRIGHTNESS };
+			const float sb = StarBrightness ();
+			float d[3] = { c[0] * sb, c[1] * sb, c[2] * sb };
 			// (its photosphere, turning: a G star in ~25 days, cool dwarfs slower)
 			double P = (s.teff < 4000.0 ? 80.0 : s.teff < 5300.0 ? 40.0 : 25.0) * 86400.0;
 			double ang = std::fmod (oapiGetSimTime (), P) / P * 6.283185307179586;
@@ -2108,6 +2108,182 @@ double Scene::Sunlight (const VECTOR3 &gpos)
 	return f;
 }
 
+void Scene::PlanetShine (const VECTOR3 &pp, double R, const VECTOR3 &s, const VECTOR3 &p, double &tot, VECTOR3 &vec)
+{
+	// over the planet's cone seen from p, by solid angle (32 rings of equal
+	// solid angle about the nadir by 48 directions): what each ray meets, lit
+	// by cos (incidence), its share L dOmega / pi
+	tot = 0.0, vec = _V(0, 0, 0);
+	VECTOR3 r = p - pp;
+	double d = std::max (length (r), R * (1.0 + 1e-6));
+	VECTOR3 o = unit (r), nadir = -o;
+	VECTOR3 e1 = unit (crossp (nadir, std::fabs (nadir.x) < 0.9 ? _V(1, 0, 0) : _V(0, 1, 0)));
+	VECTOR3 e2 = crossp (nadir, e1);
+	const double cmin = sqrt (std::max (0.0, 1.0 - (R / d) * (R / d))); // cos of the cone's half angle
+	const int NB = 32, NP = 48;
+	const double dc = (1.0 - cmin) / NB, dp = 2.0 * PI / NP, dOmega = dc * dp;
+	VECTOR3 rp = o * d;
+	double c0 = d * d - R * R;
+	for (int i = 0; i < NB; i++) {
+		double cb = 1.0 - (i + 0.5) * dc, sb = sqrt (std::max (0.0, 1.0 - cb * cb));
+		for (int j = 0; j < NP; j++) {
+			double ph = (j + 0.5) * dp;
+			VECTOR3 u = nadir * cb + (e1 * cos (ph) + e2 * sin (ph)) * sb;
+			double b = dotp (u, rp);
+			double t = -b - sqrt (std::max (b * b - c0, 0.0));
+			VECTOR3 n = (rp + u * t) / R;
+			double cs = dotp (n, s);
+			if (cs <= 0.0) continue;
+			double dE = cs * dOmega / PI;
+			tot += dE;
+			vec += u * dE;
+		}
+	}
+}
+
+void Scene::BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &tot, bool othersOnly) const
+{
+	rgb[0] = rgb[1] = rgb[2] = 0.0, vec = _V(0, 0, 0), tot = 0.0;
+	OBJHANDLE hp = oapiCameraProxyGbody ();
+	const double flux = light.flux * light.flare;
+	if (!hp || flux <= 0.0) return;
+	std::vector<OBJHANDLE> bodies{ hp };
+	OBJHANDLE par = oapiGetGbodyParent (hp);
+	if (par && par != light.body) bodies.push_back (par);
+	for (DWORD i = 0; OBJHANDLE c = oapiGetGbodyChild (hp, i); i++) bodies.push_back (c);
+	VECTOR3 hpp;
+	oapiGetGlobalPos (hp, &hpp);
+	const double hR = oapiGetSize (hp);
+	for (OBJHANDLE b : bodies) {
+		if (b == light.body || (othersOnly && b == hp)) continue;
+		VECTOR3 pp;
+		oapiGetGlobalPos (b, &pp);
+		double R = oapiGetSize (b);
+		// (another body: none if its centre is behind the proxy body)
+		if (b != hp) {
+			VECTOR3 w = hpp - p, u = unit (pp - p);
+			double tc = dotp (w, u);
+			if (tc > 0.0 && tc < length (pp - p) && dotp (w, w) - tc * tc < hR * hR) continue;
+		}
+		double t;
+		VECTOR3 v;
+		PlanetShine (pp, R, unit (light.pos - pp), p, t, v);
+		if (t <= 0.0) continue;
+		float alb[3];
+		PlanetAlbedo (b, alb);
+		double l = 0.2126 * alb[0] + 0.7152 * alb[1] + 0.0722 * alb[2];
+		double e = length (v);
+		for (int k = 0; k < 3; k++) rgb[k] += e * alb[k] * flux;
+		vec += v * (l * flux);
+		tot += t * l * flux;
+	}
+}
+
+void Scene::MeterSubject (const std::vector<LightSource> &ls)
+{
+	subjectWeight = 0.0f;
+	OBJHANDLE h = oapiCameraTarget ();
+	if (!h || oapiCameraInternal () || oapiGetObjectType (h) != OBJTP_VESSEL) return;
+	VECTOR3 p;
+	oapiGetGlobalPos (h, &p);
+	VECTOR3 toCam = camPos - p;
+	double dist = length (toCam), R = oapiGetSize (h);
+	if (dist <= R) return;
+	VECTOR3 v = toCam / dist;
+	// its size on the screen: its bounding sphere's diameter in screen
+	// heights, faded out off the screen (by the angle from the view's axis
+	// past the screen's corner)
+	double a = asin (std::min (1.0, R / dist));
+	double diam = tan (a) / tanAperture;
+	VECTOR3 fwd = { camRot.m13, camRot.m23, camRot.m33 };
+	double off = acos (std::clamp (dotp (fwd, -v), -1.0, 1.0)) - a;
+	double corner = atan (tanAperture * sqrt (1.0 + (double)viewW * viewW / ((double)viewH * viewH)));
+	auto smooth = [](double x, double e0, double e1) { double t = std::clamp ((x - e0) / (e1 - e0), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); };
+	double w = smooth (diam, 0.03, 0.15) * (1.0 - smooth (off, corner, corner + 0.1));
+	if (w <= 0.0) return;
+	// the dome: a hemisphere facing the camera takes light from direction d
+	// in proportion to its cross-section that way, (1 + cos) / 2
+	auto dome = [&](const VECTOR3 &d) { return 0.5 * (1.0 + dotp (d, v)); };
+	auto lum = [](const float c[3]) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+	double E = 0.0, Es = 0.0, Ep = 0.0, Ea = 0.0, Etot = 0.0;
+	const double lightFlux = light.flux * light.flare;
+	OBJHANDLE hp = oapiCameraProxyGbody ();
+	// the star: its flux, what blocks it, the air in front of it (Earth's
+	// clear air about 0.2 optical depths at the zenith, as the pressure
+	// over the surface's; the air mass of a low sun, Kasten & Young 1989)
+	if (lightFlux > 0.0) {
+		VECTOR3 s = unit (light.pos - p);
+		double f = lightFlux * SunVisibility (p) * DeckTransmittance (p, true);
+		if (hp && hp != light.body && oapiPlanetHasAtmosphere (hp)) {
+			VECTOR3 pp;
+			oapiGetGlobalPos (hp, &pp);
+			ATMPARAM prm;
+			oapiGetPlanetAtmParams (hp, length (p - pp), &prm);
+			double zen = acos (std::clamp (dotp (unit (p - pp), s), -1.0, 1.0)) * DEG;
+			double am = zen < 92.0 ? 1.0 / (cos (zen * RAD) + 0.50572 * pow (std::max (96.07995 - zen, 1e-3), -1.6364)) : 40.0;
+			f *= exp (-0.2 * prm.p / 101325.0 * am);
+		}
+		E += f * dome (s), Etot += f;
+	}
+	Es = E;
+	// planetshine, earthshine, moonlight and ring light (as FillFrameUniforms, at the subject)
+	if (hp && lightFlux > 0.0) {
+		VECTOR3 pp, sp = light.pos;
+		oapiGetGlobalPos (hp, &pp);
+		double rgb[3], tot;
+		VECTOR3 vec;
+		BodyShine (p, rgb, vec, tot);
+		E += 0.5 * (tot + dotp (vec, v)), Etot += tot;
+		auto it = visuals.find (hp);
+		VPlanet *vp = it != visuals.end () ? dynamic_cast<VPlanet*>(it->second.get ()) : nullptr;
+		float rl[3];
+		VECTOR3 rdir;
+		if (vp && vp->RingLight (p, sp, rl, rdir)) E += lum (rl) * lightFlux * dome (rdir), Etot += lum (rl) * lightFlux;
+	}
+	Ep = E - Es;
+	// the skylight (from all about: the ambient at the camera)
+	E += lum (ambientRGB), Etot += lum (ambientRGB);
+	Ea = lum (ambientRGB);
+	// the local lights: not its own lamps (they shine away from it), its
+	// flames and everything else's
+	static const bool dbgOn = getenv ("ORBITER_VK_SUBJECT_LOG") != nullptr;
+	const bool dbg = dbgOn && frameNo % 120 == 0;
+	uint32_t self = 0;
+	if (auto it = visuals.find (h); it != visuals.end ()) self = it->second->Id ();
+	for (const LightSource &l : ls) {
+		if (l.owner == self && self && !l.flame) continue;
+		VECTOR3 r = l.pos - p;
+		double d = length (r);
+		if (d > l.range || d < 1e-3) continue;
+		double at = std::min (1.0 / std::max (l.att[0] + l.att[1] * d + l.att[2] * d * d, 1e-4), 1.0);
+		double x = std::clamp (1.0 - pow (d / l.range, 4.0), 0.0, 1.0);
+		at *= x * x;
+		if (l.spot) at *= smooth (dotp (-r / d, l.dir), cos (0.5 * l.penumbra), cos (0.5 * l.umbra));
+		E += lum (l.col) * at * dome (r / d), Etot += lum (l.col) * at;
+		if (dbg && at > 0.0) oapiWriteLogV ("subject meter: light owner %u (self %u) flame %d spot %d d %.1f col %.3g at %.3g", l.owner, self, (int)l.flame, (int)l.spot, d, lum (l.col), at);
+	}
+	if (dbg) oapiWriteLogV ("subject meter: star %.3g planet %.3g sky %.3g lights %.3g weight %.2f", Es, Ep, Ea, E - Es - Ep - Ea, w);
+	if (dbg && hp && hp != light.body) {
+		// (where the subject is: the star's elevation over its body's horizon)
+		VECTOR3 pp;
+		oapiGetGlobalPos (hp, &pp);
+		double el = asin (std::clamp (dotp (unit (p - pp), unit (light.pos - pp)), -1.0, 1.0)) * DEG;
+		oapiWriteLogV ("subject meter: star elevation %.1f deg at the subject, altitude %.0f km", el, (length (p - pp) - oapiGetSize (hp)) * 1e-3);
+	}
+	if (dbg) {
+		VECTOR3 fw = { camRot.m13, camRot.m23, camRot.m33 }, s = unit (light.pos - p);
+		oapiWriteLogV ("subject meter: view %.4f %.4f %.4f, star %.4f %.4f %.4f, %.1f deg apart", fw.x, fw.y, fw.z, s.x, s.y, s.z, acos (std::clamp (dotp (fw, s), -1.0, 1.0)) * DEG);
+	}
+	// (lit from behind, nothing lighting the side in view - a silhouette
+	// against what lights it: the frame metered, as for any silhouette)
+	double q = Etot > 0.0 ? E / Etot : 0.0;
+	if (dbg) oapiWriteLogV ("subject meter: front share %.3f", q);
+	w *= smooth (q, 0.08, 0.25);
+	const double RHO = 12.5 * PI / 330.0;
+	subjectLogLum = (float)std::log2 (std::max (RHO * E, 1e-37));
+	subjectWeight = (float)w;
+}
+
 RTScene *Scene::RT () const
 {
 	return rt && rt->Enabled () ? rt.get() : nullptr;
@@ -2267,20 +2443,15 @@ galactic::Observer Scene::SkyObserver () const
 	return o;
 }
 
-void Scene::SkyAdapt (float avgLogLum, double dt)
+float Scene::StarBrightness ()
 {
-	// an image metered brighter than 2^-5 (lit objects in view) dims the
-	// sky by 2 stops per stop; adapting to the light is fast, to the dark
-	// slow. (The sky raised by the settings does not dim itself: the
-	// threshold rises with it.)
-	double boost = std::log2 (std::max (skySettings.intensity, 1e-3f)) + (skySettings.enhanced ? skySettings.gain : 0.0);
-	double target = std::clamp ((avgLogLum + 5.0 - std::max (boost, 0.0)) * 2.0, 0.0, 16.0);
-	double rate = target > skyDim ? 2.0 : 0.3;
-	skyDim += (target - skyDim) * (1.0 - std::exp (-dt * rate));
+	return (float)SUN_DISC_RADIANCE;
 }
 
 void Scene::BeginFrame ()
 {
+	preExpLast = preExp;
+	preExp = vkc::PreExposed () ? std::clamp (displayExposure * PRE_EXP_WHITE, 1e-6f, 1e10f) : 1.0f;
 	if (waterFx) waterFx->Update (); // (before the producers: EmitDust, UpdateTracks)
 	uint32_t fi = ctx->FrameIndex();
 	WriteCityDescriptors ();
@@ -2497,17 +2668,11 @@ void Scene::FillFrameUniforms (void *pfu)
 	float lightRGB[3];
 	StarDiscRGB (light.teff, lightRGB);
 	double lightLum = 0.2126 * lightRGB[0] + 0.7152 * lightRGB[1] + 0.0722 * lightRGB[2];
-	double lightScale = std::min (1.0, light.flux / NEAR_FLUX) / std::max (lightLum, 1e-6);
-	// (an accretion disc: a large part of the sky at about a star's surface
-	// brightness, the exposure adapted to it: its light brighter than the
-	// Sun's at 1 AU, compressed; gently, as the exposure is the sky's when
-	// facing away from it, where more blew lit surfaces out to white)
-	if (light.disc && light.flux > 1.0) lightScale *= std::min (3.0, 1.0 + 0.5 * std::log10 (light.flux));
-	// (as near a star: within a few of its radii its disc fills much of the
-	// sky, the exposure adapted to it; inside Mercury's orbit as before)
-	else if (light.flux > 10.0) lightScale *= std::min (10.0, 1.0 + 2.0 * std::log10 (light.flux / 10.0));
+	// (decision D6: the light at its real strength, its flux at the camera,
+	// near a star or 40 AU out alike; the exposure follows)
+	double lightScale = light.flux / std::max (lightLum, 1e-6);
 	// (the extra lights: as bright as the light's white, times their flux
-	// ratio compressed, in their colours)
+	// ratio, in their colours)
 	double extraBase = lightScale * std::max (lightLum, 1e-6);
 	lightScale *= light.flare; // (a flaring red dwarf: its light rises)
 	for (int k = 0; k < 3; k++) fu.sunColor[k] = (float)(lightRGB[k] * lightScale);
@@ -2532,11 +2697,25 @@ void Scene::FillFrameUniforms (void *pfu)
 		StarDiscRGB (light.teff * D, c);
 		for (int k = 0; k < 3; k++) fu.relSunColor[k] = (float)(c[k] * lightScale / (D * D));
 	}
-	// ambient light: the user's ambient level, plus skylight in daylight
-	// inside an atmosphere (tinted with the sky colour)
-	const DWORD *amb = (const DWORD*)gc->GetConfigParam (CFGPRM_AMBIENTLEVEL);
-	float a0 = std::max (0.01f, amb ? (float)*amb / 255.0f * 0.5f : 0.03f);
-	fu.ambient[0] = fu.ambient[1] = fu.ambient[2] = a0;
+	// ambient light: skylight in daylight inside an atmosphere (tinted
+	// with the sky colour). (Decision D8: no fill light; what is in shadow is lit by real light
+	// only - skylight, planetshine, the local lights. The skylight and
+	// planetshine below are relative to the light at 1 AU: scaled by its
+	// flux)
+	const double lightFlux = light.flux * light.flare;
+	fu.camera[0] = 1.0f;
+	fu.camera[1] = OutP (), fu.camera[2] = 1.0f / OutP (); // (the pre-exposure P and 1/P, M3)
+	{
+		double rgb[3], tot;
+		VECTOR3 vec;
+		BodyShine (camPos, rgb, vec, tot, true);
+		if (length (vec) > 0.0) {
+			VECTOR3 dv = view.TransformPoint (unit (vec));
+			fu.skyBodyDir[0] = (float)dv.x, fu.skyBodyDir[1] = (float)dv.y, fu.skyBodyDir[2] = (float)dv.z;
+			for (int k = 0; k < 3; k++) fu.skyBodyLight[k] = (float)rgb[k];
+		}
+	}
+	fu.ambient[0] = fu.ambient[1] = fu.ambient[2] = 0.0f;
 	if (!inProbe) softSunRadius = 0.0; // (C3: only the main view sets it)
 	if (OBJHANDLE hp = oapiCameraProxyGbody ()) {
 		const ATMCONST *ac = oapiPlanetHasAtmosphere (hp) ? oapiGetPlanetAtmConstants (hp) : nullptr;
@@ -2545,7 +2724,7 @@ void Scene::FillFrameUniforms (void *pfu)
 			oapiGetGlobalPos (hp, &pp);
 			ATMPARAM prm;
 			oapiGetPlanetAtmParams (hp, length (camPos - pp), &prm);
-			double f = 0.35 * std::sqrt (std::clamp (prm.rho / ac->rho0, 0.0, 1.0)) * Sunlight (camPos);
+			double f = 0.35 * std::sqrt (std::clamp (prm.rho / ac->rho0, 0.0, 1.0)) * Sunlight (camPos) * lightFlux;
 			char pname[64];
 			oapiGetObjectName (hp, pname, 64);
 			float sky[3], tint[3];
@@ -2553,7 +2732,7 @@ void Scene::FillFrameUniforms (void *pfu)
 			StarDiscRGB (light.teff, tint);
 			double tl = std::max (1e-6, 0.2126 * tint[0] + 0.7152 * tint[1] + 0.0722 * tint[2]);
 			if (OvercastSkylight (pname, sky)) { // (under a cloud deck or haze: lit mostly by the sky)
-				double d = std::sqrt (std::clamp (prm.rho / ac->rho0, 0.0, 1.0)) * Sunlight (camPos);
+				double d = std::sqrt (std::clamp (prm.rho / ac->rho0, 0.0, 1.0)) * Sunlight (camPos) * lightFlux;
 				// The haze passes on part of the light from about the sun
 				// (Atmosphere.cpp OVERCAST), drawn as a soft directional light
 				// (atmosphere.glsl SurfaceSunlight). Its share on level ground
@@ -2606,13 +2785,6 @@ void Scene::FillFrameUniforms (void *pfu)
 		// (contrails: at night about a fifth, so that they darken or lighten
 		// the sky by no more than that)
 		if (particles) particles->contrailNight = 0.22f + 0.78f * std::clamp ((fu.ambient[3] - 0.15f) / 0.85f, 0.0f, 1.0f);
-		// (and no less than the night sky's own level: smoke and contrails
-		// that are unlit at night showed as black bands against it (the
-		// terrain keeps its 0.15); an absolute floor, 0.45 of the default
-		// ambient level 0.01 (Orbiter's AmbientLevel 2: about the sky as drawn there), so that a user's
-		// higher ambient level does not lift the smoke further)
-		const float NIGHT_SMOKE_LIGHT = 0.45f * 0.01f;
-		fu.ambient[3] = std::max (fu.ambient[3], std::min (NIGHT_SMOKE_LIGHT / a0, 1.0f));
 	}
 	// sunlight reflected by the planet nearby (a Lambertian sphere, by its phase)
 	if (OBJHANDLE hp = oapiCameraProxyGbody ())
@@ -2628,9 +2800,20 @@ void Scene::FillFrameUniforms (void *pfu)
 			float alb[3];
 			PlanetAlbedo (hp, alb);
 			VECTOR3 dv = view.TransformPoint (toP / length (toP));
+			// (from its sunlit part as seen from here, near or far, and the
+			// bodies about it: earthshine on the Moon, moonlight)
+			double rgb[3] = { e * alb[0] * lightFlux, e * alb[1] * lightFlux, e * alb[2] * lightFlux };
+			VECTOR3 pdir = unit (toP);
+			{
+				double tot;
+				VECTOR3 vec;
+				BodyShine (camPos, rgb, vec, tot);
+				e = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+				if (length (vec) > 0.0) pdir = unit (vec), dv = view.TransformPoint (pdir);
+			}
 			fu.planetDir[0] = (float)dv.x, fu.planetDir[1] = (float)dv.y, fu.planetDir[2] = (float)dv.z;
 			fu.planetDir[3] = (float)std::min (1.0, R / d);
-			for (int k = 0; k < 3; k++) fu.planetLight[k] = (float)(e * alb[k]);
+			for (int k = 0; k < 3; k++) fu.planetLight[k] = (float)rgb[k];
 			fu.planetLight[3] = e > 1e-5 ? 1.0f : 0.0f;
 			// and by its rings: one source with the planet's, from where the
 			// two shine on average (the rings a broad source)
@@ -2639,12 +2822,12 @@ void Scene::FillFrameUniforms (void *pfu)
 			float rl[3];
 			VECTOR3 rdir;
 			if (vp && vp->RingLight (camPos, sp, rl, rdir)) {
-				double ePl = e * (alb[0] + alb[1] + alb[2]), eRg = rl[0] + rl[1] + rl[2];
-				VECTOR3 dg = unit (unit (toP) * ePl + rdir * eRg);
+				double ePl = (rgb[0] + rgb[1] + rgb[2]) / std::max (lightFlux, 1e-30), eRg = rl[0] + rl[1] + rl[2];
+				VECTOR3 dg = unit (pdir * ePl + rdir * eRg);
 				VECTOR3 dv2 = view.TransformPoint (dg);
 				fu.planetDir[0] = (float)dv2.x, fu.planetDir[1] = (float)dv2.y, fu.planetDir[2] = (float)dv2.z;
 				fu.planetDir[3] = (float)std::max ((double)fu.planetDir[3], eRg > ePl ? 0.5 : 0.0);
-				for (int k = 0; k < 3; k++) fu.planetLight[k] += rl[k];
+				for (int k = 0; k < 3; k++) fu.planetLight[k] += (float)(rl[k] * lightFlux);
 				fu.planetLight[3] = 1.0f;
 				static double lastLog = -1e9;
 				if (oapiGetSysTime () - lastLog > 10.0) {
@@ -2690,6 +2873,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		l.owner = 0, l.shadowOfs = 0.0;
 		ls.push_back (l);
 	}
+	if (!inProbe) MeterSubject (ls);
 	std::sort (ls.begin(), ls.end(), [this](const LightSource &a, const LightSource &b) {
 		return length (a.pos - camPos) - std::max (a.range, a.sortRange) < length (b.pos - camPos) - std::max (b.range, b.sortRange);
 	});
@@ -2702,7 +2886,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		float rgb[3];
 		StarDiscRGB (x.teff, rgb);
 		double lum = std::max (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2], 1e-6);
-		double sc = extraBase / lum * std::pow (x.flux / std::max (light.flux, 1e-30), EXTRA_LIGHT_GAMMA) * x.flare;
+		double sc = extraBase / lum * x.flux / std::max (light.flux, 1e-30) * x.flare;
 		auto &u = fu.lights[ne++];
 		u = {};
 		u.pos[3] = 1e30f;
@@ -2902,6 +3086,7 @@ void Scene::RenderPrepass ()
 		}
 		ssr->SetRTSets (frameSet[ctx->FrameIndex()], rt->Set (), rt->TextureSet (), camAtmSet);
 	}
+	ssr->colScale = preExp / preExpLast, ssr->preExp = preExp;
 	if (!relOn) ssr->Compute (proj[0], -proj[5], jitter, cameraCut);
 	ctx->GpuMark ("ssr");
 	{
@@ -3058,6 +3243,16 @@ bool Scene::SunOnScreen (float uv[2]) const
 	return uv[0] > -0.2f && uv[0] < 1.2f && uv[1] > -0.2f && uv[1] < 1.2f;
 }
 
+bool Scene::SunAtLens (float dir[3], double &irr) const
+{
+	irr = 0.0;
+	if (light.flux <= 0.0 || light.disc) return false;
+	VECTOR3 v = ViewDir (unit (light.pos - camPos));
+	dir[0] = (float)v.x, dir[1] = (float)v.y, dir[2] = (float)v.z;
+	irr = PI * light.flux * light.flare * SunVisibility (camPos) * DeckTransmittance (camPos, true);
+	return irr > 0.0;
+}
+
 float Scene::CloudFadeRadius () const
 {
 	return cloudsActive ? (float)VolumetricClouds::RANGE : 0.0f;
@@ -3142,18 +3337,13 @@ void Scene::Render ()
 		for (int i = 0; i < 3; i++)
 			for (int j = 0; j < 3; j++)
 				R[i][j] = G[i][0] * camRot.data[j] + G[i][1] * camRot.data[3 + j] + G[i][2] * camRot.data[6 + j];
-		float gain = (float)(skyDarkGain * std::exp2 (-skyDim));
+		float gain = (float)S10_RADIANCE * OutP (); // (pre-exposed, M3)
 		if (skySettings.milkyWay) {
 			GalaxySky::Display d;
-			d.gain = gain * skySettings.intensity;
-			if (skySettings.enhanced) {
-				d.gain *= std::exp2 (skySettings.gain);
-				d.contrast = skySettings.contrast, d.highlight = skySettings.highlight, d.saturation = skySettings.saturation;
-				d.camera = true;
-			}
+			d.gain = gain;
 			VECTOR3 bv = RelBetaView ();
 			float bvf[3] = { (float)bv.x, (float)bv.y, (float)bv.z };
-			if (lensOn) lens->Render (cmd, d, (float)STAR_BRIGHTNESS); // (near a black hole: the sky through its spacetime, the background with it, its disc)
+			if (lensOn) lens->Render (cmd, d, StarBrightness () * OutP ()); // (near a black hole: the sky through its spacetime, the background with it, its disc)
 			else if (!getenv ("ORBITER_VK_SKY_COSMIC_ONLY")) galaxy->Render (cmd, R, (float)ProjX (), (float)ProjY (), d, bvf);
 			// the extragalactic background, seen moving relative to the cosmic
 			// microwave background: the Solar System's barycentre at 369.82 km/s
@@ -3276,7 +3466,7 @@ void Scene::Render ()
 		for (auto *vo : list)
 			if (auto *vp = dynamic_cast<VPlanet*>(vo)) vp->RenderRingBehindDecks ();
 		ctx->BindScene (true);
-		vclouds->Composite ();
+		vclouds->Composite (OutP ());
 	}
 
 	std::sort (list.begin(), list.end(), [](VObject *a, VObject *b) { return a->CamDist() > b->CamDist(); });
@@ -3357,15 +3547,19 @@ VkImageView Scene::ResolveTemporal (VkExtent2D &size)
 			in.nearPlane = (float)nearPlane;
 			in.fovY = (float)(2.0 * oapiCameraAperture ());
 			in.reset = reset;
+			in.preExposure = preExp;
 			up = fsr->Dispatch (in);
 			if (up) {
 				out = up;
 				size = ctx->Extent ();
 			}
 		}
-		if (!up)
+		if (!up) {
+			taa->exposure = displayExposure / preExp; // (the light is P times its value)
+			taa->histScale = preExp / preExpLast;
 			out = taa->Resolve (ctx->SceneView (), ao->PrepassView (), ao->VelocityView (), reactive.view, skyMotion,
 				proj[0], -proj[5], reset);
+		}
 	}
 	ctx->GpuMark ("upscale"); // (temporal anti-aliasing: ours, FSR 3 or FSR 4)
 	// this frame's camera and object poses, for the next frame's motion
@@ -3706,6 +3900,7 @@ void Scene::DrawStar (const Mat4 &modelView, const float rgb[3], double teff, do
 		slot[k][3] = (float)fl[k].bright;
 	}
 	pc.pbr[0] = 0.06f; // (a flare's angular radius on the star)
+	pc.maps[0] = 1e30f; // (the output's cap: none - PreExp holds the light in range)
 	if (tide) pc.heat[0] = (float)tide->x, pc.heat[1] = (float)tide->y, pc.heat[2] = (float)tide->z, pc.heat[3] = roche ? 2.0f : 1.0f;
 	vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 	vkCmdDrawIndexed (cmd, sphereNIdx, 1, 0, 0, 0);
