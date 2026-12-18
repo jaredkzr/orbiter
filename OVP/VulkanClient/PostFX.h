@@ -116,6 +116,8 @@ private:
 	vkc::Buffer histBuf, stateBuf;
 	VkDescriptorSet meterSet = VK_NULL_HANDLE, stateSet = VK_NULL_HANDLE;
 	double lastMeterTime = -1.0;
+	double firstMeterTime = -1.0; // (the first meter: the exposure snaps to its target for a moment after it)
+	int meterCount = 0;
 	uint32_t generation = ~0u; // swapchain generation the targets were made for
 	uint32_t setsMade = 0;     // sets allocated from the pool since its reset
 };

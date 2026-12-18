@@ -468,6 +468,13 @@ void PostFX::Meter ()
 	double t = Now ();
 	float dt = lastMeterTime < 0.0 ? 0.0f : (float)vkc::FrameDt (std::min (t - lastMeterTime, 0.5));
 	lastMeterTime = t;
+	// (for the first half second, and the first 30 frames, the exposure snaps to its target, as a
+	// camera set up before the shot: a night scenario no longer opens
+	// black and fades in over 20 stops; the scene's first frames - tiles
+	// arriving - each met as they are)
+	if (firstMeterTime < 0.0) firstMeterTime = t;
+	if (t - firstMeterTime < 0.5 || meterCount < 30) dt = 100.0f;
+	meterCount++;
 
 	// previous frame's use of the histogram and state is complete
 	MemoryBarrier (cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
