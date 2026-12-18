@@ -3,12 +3,11 @@
 Known gaps and limitations, to be addressed later.
 
 ## Atmosphere
-- Compared with photographs (2026-10-24): sky radiance scale 6 (was 16),
-  daylight exposure cap 1.3, Mars dust (butterscotch sky; blue about the
+- Compared with photographs (2026-10-24; the sky's radiance scale is pi
+  since the camera exposure, 2026-12-17): Mars dust (butterscotch sky; blue about the
   sun from a narrower forward lobe for blue light, AtmMiePhase), airglow, aurora
   (ORBITER_VK_AURORA scales it; fixed oval, no activity model), cloud-top
-  relief from the cloud density. The DG's HUD glass shows strongly green
-  at high night exposure.
+  relief from the cloud density.
 - Procedural surface detail (surfdetail.glsl, ORBITER_VK_SURFACE_DETAIL=0):
   craters/rocks/grain; rocks read as pits without cast shadows.
 - Ground tracks (GroundTracks.cpp, tile_main.glsl's TrackShading): the
@@ -57,9 +56,8 @@ Known gaps and limitations, to be addressed later.
 - Lens flare: only from the sun, while its disc is visible (was every
   very bright pixel, which gave ghosts of engine flames).
 - Smoke is lit by sun and ambient light without self-shadowing.
-- Bloom: threshold relative to the exposure (1.2 displayed), strength 0.2,
-  wider levels falling off by 0.6 (was 0.35 with all levels equal, which
-  hid bright flames in glare).
+- Glare: the lens's point-spread function (PostFX glareShare 5 %, the
+  levels falling off by 0.7), no threshold: see Exposure.
 
 ## Particle streams
 - GPU particles (Particles.cpp, particle_*.comp, gpuparticle.*): each
@@ -196,10 +194,17 @@ Known gaps and limitations, to be addressed later.
 - Lens flare ghosts are discs from the bloom image, not aperture-shaped.
 
 ## Exposure
-- Auto-exposure (ORBITER_VK_AUTOEXPOSURE=0 disables it). The bloom
-  threshold and the sun's lens flare (visibility test, ghost brightness)
-  are relative to the adapted exposure. With the camera in sunlight the
-  exposure is capped at 1.3 (daylight camera).
+- A camera (docs/superpowers/plans/2026-12-16-vk-camera-exposure.md,
+  Doc/VulkanExposure.md): light in physical units (1 = a sunlit white
+  surface at 1 AU, 4.0e4 cd/m^2), one metered exposure within EV100 -8 to
+  +22 (VulkanClient::CameraExposure), an automatic ND filter for star and
+  accretion discs, the focused vessel metered by its incident light,
+  lens glare and the Sun's veil as a share of the light. The scene image is
+  pre-exposed (16-bit floats; ORBITER_VK_SCENE32=1: 32-bit, for comparisons).
+  Vulkan.ExposureCheck holds the reference scenes' EVs.
+- Open: the sky showcases with a sunlit vessel in view meter the vessel
+  (Toward the galactic centre: EV100 4, the Milky Way not seen). Terrain
+  costs about 0.26 ms more than under the old exposure (cause not found).
 
 ## Ambient occlusion
 - Screen-space, horizon based, from a single-sample depth prepass of
