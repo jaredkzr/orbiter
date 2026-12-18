@@ -138,6 +138,36 @@ vec3 SunTransmittance (vec3 p)
 
 float AtmSq (float x) { return x * x; }
 
+// the length of the ray o + d t, t in [0, tMax], inside the sphere of
+// radius r (b2: the squared distance of the ray's line from the centre, tc:
+// the t of its closest point)
+float AtmChord (float b2, float tc, float tMax, float r)
+{
+	if (b2 >= r * r) return 0.0;
+	float h = sqrt (r * r - b2);
+	return max (0.0, min (tc + h, tMax) - max (tc - h, 0.0));
+}
+
+// an airglow layer, its emission Gaussian in height (centre h0, width sg,
+// km; a unit column): the path through it, in metres, by its density (per
+// km of the column), over slabs
+// of width dh from h0 - 3.5 sg to h0 + 3.5 sg (the chord through each slab,
+// the difference of the chords of its two spheres)
+float AtmGlowLayer (float b2, float tc, float tMax, float Rg, float h0, float sg, const int n)
+{
+	float lo = h0 - 3.5 * sg, dh = 7.0 * sg / float (n);
+	float c0 = AtmChord (b2, tc, tMax, Rg + lo * 1e3), sum = 0.0, norm = 0.0;
+	for (int i = 0; i < n; i++) {
+		float c1 = AtmChord (b2, tc, tMax, Rg + (lo + dh * float (i + 1)) * 1e3);
+		float x = (lo + dh * (float (i) + 0.5) - h0) / sg;
+		float w = exp (-0.5 * x * x);
+		sum += w * (c1 - c0);
+		norm += w * dh;
+		c0 = c1;
+	}
+	return sum / norm;
+}
+
 // The mean transmittance across a step of optical depth x (per colour),
 // (1 - e^-x) / x, given e = e^-x: a step's light reaching the start of
 // the step, exact for coefficients constant over the step (it tends to 1
@@ -225,25 +255,38 @@ vec3 Inscatter (vec3 d, float tMax, out vec3 T)
 	}
 	T = Tc;
 
-	// airglow: a thin emitting shell (oxygen, 557.7 nm) about 95 km up, seen
-	// as a green line along the limb on the night side; the path length
-	// through the shell (between the radii at 90 and 100 km) up to tMax
+	// airglow (night side only, lost in the sunlit sky): thin emitting
+	// layers seen along the limb (AtmGlowLayer, Gaussian in height):
+	//   oxygen's green line (557.7 nm), about 95 km, FWHM about 9 km;
+	//   below it sodium (589 nm) and OH (its visible red bands), about 88
+	//   km: the yellow under the green in photographs;
+	//   oxygen's red line (630 nm), about 250 km and over a hundred km
+	//   deep, faint (about 60 R against the green's 250 R): a red haze above.
+	// Colours as a camera records the lines (its red and blue filters pass
+	// some of the green line: photographs show it yellow-green, not the
+	// spectral green); the green line's luminance as before (the strength is
+	// its column)
 	vec3 glow = vec3 (0.0);
 	if (atm.misc.w > 0.0) {
-		float b2 = dot (o, o) - AtmSq (dot (o, d)); // squared distance of the ray's line from the centre
 		float tc = -dot (o, d);
-		float ro = Rg + 100e3, ri = Rg + 90e3;
-		float path = 0.0;
-		if (b2 < ro * ro) {
-			float ho = sqrt (ro * ro - b2), hi = b2 < ri * ri ? sqrt (ri * ri - b2) : 0.0;
-			// the two segments (before and after the closest point), clipped to [0, tMax]
-			path += max (0.0, min (tc - hi, tMax) - max (tc - ho, 0.0));
-			path += max (0.0, min (tc + ho, tMax) - max (tc + hi, 0.0));
-		}
-		// (lost in the sunlit sky: only where the shell is in the night)
 		vec3 pc = o + d * clamp (tc, 0.0, tMax);
 		float night = smoothstep (0.1, -0.15, dot (normalize (pc), atm.sunDir.xyz));
-		glow = vec3 (0.25, 1.0, 0.35) * (path * 6e-9 * atm.misc.w * night);
+		if (night > 0.0) {
+			float b2 = dot (o, o) - AtmSq (dot (o, d)); // squared distance of the ray's line from the centre
+			float green = AtmGlowLayer (b2, tc, tMax, Rg, 95.0, 4.0, 14);
+			float yellow = AtmGlowLayer (b2, tc, tMax, Rg, 88.0, 3.5, 12);
+			float red = AtmGlowLayer (b2, tc, tMax, Rg, 250.0, 45.0, 12);
+			const vec3 G = vec3 (0.45, 1.0, 0.3) / 0.8325; // luminance 1
+			const vec3 Y = vec3 (1.0, 0.7, 0.2) / 0.7276;
+			const vec3 R = vec3 (1.0, 0.12, 0.08) / 0.3042;
+			// (columns against the green's, by luminance: sodium and OH's
+			// visible part about 0.2; the red line 60 R at 630 nm's luminous
+			// efficiency 0.27, about 0.065)
+			vec3 col = (G * green + Y * yellow * 0.2 + R * red * 0.065) * 0.794;
+			// (the old single 10 km shell: 6e-9 per metre of path, its
+			// density 0.1 per km)
+			glow = col * (6e-8 * atm.misc.w * night);
+		}
 	}
 
 	// aurora: curtains along the auroral ovals (about 20 degrees from the
@@ -307,10 +350,13 @@ vec3 AtmGround (vec3 n)
 	return alb * sunT * max (dot (n, atm.sunDir.xyz), 0.0);
 }
 
-// Map scattered radiance into displayable range
+// Map scattered radiance into displayable range: 1 - e^-L, by its series
+// where L is small (in 32 bits 1 - e^-L moves in steps of 6e-8: the night
+// sky's light, about 1e-7 scene units under the camera's exposure, came out
+// in one or two steps per channel - the airglow a hard-edged neon line)
 vec3 AtmTonemap (vec3 L)
 {
-	return 1.0 - exp (-L);
+	return mix (1.0 - exp (-L), L * (1.0 - L * (0.5 - L / 6.0)), lessThan (L, vec3 (1e-2)));
 }
 
 // Fraction of sunlight passing the cloud layer above p (planet frame)

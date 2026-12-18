@@ -2263,6 +2263,17 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 		if (dbg && at > 0.0) oapiWriteLogV ("subject meter: light owner %u (self %u) flame %d spot %d d %.1f col %.3g at %.3g", l.owner, self, (int)l.flame, (int)l.spot, d, lum (l.col), at);
 	}
 	if (dbg) oapiWriteLogV ("subject meter: star %.3g planet %.3g sky %.3g lights %.3g weight %.2f", Es, Ep, Ea, E - Es - Ep - Ea, w);
+	if (dbg && hp && hp != light.body) {
+		// (where the subject is: the star's elevation over its body's horizon)
+		VECTOR3 pp;
+		oapiGetGlobalPos (hp, &pp);
+		double el = asin (std::clamp (dotp (unit (p - pp), unit (light.pos - pp)), -1.0, 1.0)) * DEG;
+		oapiWriteLogV ("subject meter: star elevation %.1f deg at the subject, altitude %.0f km", el, (length (p - pp) - oapiGetSize (hp)) * 1e-3);
+	}
+	if (dbg) {
+		VECTOR3 fw = { camRot.m13, camRot.m23, camRot.m33 }, s = unit (light.pos - p);
+		oapiWriteLogV ("subject meter: view %.4f %.4f %.4f, star %.4f %.4f %.4f, %.1f deg apart", fw.x, fw.y, fw.z, s.x, s.y, s.z, acos (std::clamp (dotp (fw, s), -1.0, 1.0)) * DEG);
+	}
 	// (lit from behind, nothing lighting the side in view - a silhouette
 	// against what lights it: the frame metered, as for any silhouette)
 	double q = Etot > 0.0 ? E / Etot : 0.0;

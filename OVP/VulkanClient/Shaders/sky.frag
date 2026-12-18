@@ -44,7 +44,7 @@ void main ()
 	vec3 L;
 	if (VEIL == 0 && sd.lut != 0) {
 		vec2 uv = SkyLutUv (d, float (textureSize (skyLutL, 0).y), ground);
-		L = AtmTonemap (textureLod (skyLutL, uv, 0.0).rgb);
+		L = AtmTonemap (textureLod (skyLutL, uv, 0.0).rgb / SKYLUT_SCALE);
 		T = textureLod (skyLutT, uv, 0.0).rgb;
 	} else
 		L = AtmTonemap (Inscatter (d, tMax, T));

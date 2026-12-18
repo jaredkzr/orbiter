@@ -923,6 +923,10 @@ void main()
 	bool rtVis = RTLighting() && tile.params.z < 0.5;
 	vec4 lv = rtVis ? RTLightVisibility() : vec4(1.0);
 	if (tile.params.z < 0.5) sunT *= (rtVis ? RTVisibility().x : SunShadow(vPosView, N)) * detailShadow;
+	// (no sunlight with the sun below the ground's own horizon, Ng: the
+	// detail's facets - stones tilted towards a sun 40 degrees down - were lit
+	// at night on airless bodies, specks some 10^4 times the earthshine)
+	if (tile.params.z < 0.5) sunT *= smoothstep(-0.02, 0.01, dot(Ng, L));
 	float ao = tile.params.z < 0.5 ? AmbientOcclusion() : 1.0; // clouds are not in the prepass
 	float aoDirect = mix(1.0, ao, frame.aoParams.z); // contact darkening in direct light too
 	// the night side gets no skylight: only a fraction of the ambient level

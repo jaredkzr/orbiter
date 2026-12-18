@@ -28,6 +28,6 @@ void main ()
 	float tMax = ground && tg.x > 0.0 && tg.x <= tg.y ? tg.x : ATM_NONE;
 	vec3 T;
 	vec3 L = Inscatter (d, tMax, T);
-	imageStore (lutL, p, vec4 (L, 0.0));
+	imageStore (lutL, p, vec4 (min (L * SKYLUT_SCALE, vec3 (65000.0)), 0.0));
 	imageStore (lutT, p, vec4 (T, 0.0));
 }
