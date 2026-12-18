@@ -178,7 +178,14 @@ Audit: `docs/superpowers/specs/2026-12-16-camera-exposure-audit.md` (M0; 44 prod
   - The TAA, SSR and RT histories are rescaled by `P / P_last`, and FSR's `preExposure = P`.
   - The existing exposure readers (plumes, RT shadow cut-off, plasma) take `P` with their current meaning.
 - [ ] **Check:** pre-exposed 16-bit images against the 32-bit images of M2 match within 0.5/255 mean, and 2/255 at the 99th percentile, on every reference scene. Also check a scripted night→day jump (Earth's terminator crossing) leaves no ghost after 0.5 s.
-- [ ] Commit: "VulkanClient: pre-exposed scene light; 16-bit scene image".
+- [x] Commit: "VulkanClient: pre-exposed scene light; 16-bit scene image" (0f8eccf6, 2026-12-17).
+- **M3 results (2026-12-17):**
+  - Measured first (native TAA, `-F`, 2 runs each): the 32-bit image cost +1.2 to +1.4 ms GPU at 1440p, +2.8 to +3.3 ms at 4K (post, upscale, effects, shimmer, sky about doubled): pre-exposure built.
+  - P = a quarter of the display exposure (`Scene::PRE_EXP_WHITE`: 12 stops below white at full half-float precision, 17 above it); a write held below 3.2e4 by scaling the colour, not each channel (`preexp.glsl`: the tone curve keeps the hue of light far above white; a per-channel cap greyed the sunlit Earth in scene 02). The env probe stays in scene units (P 1). FSR 3/4 work with the camera again (`preExposure` = P). `ORBITER_VK_SCENE32=1` keeps the M2 path for comparison.
+  - After: the format's cost is gone (those passes as in the old model). Against the old model at 1440p: AtmosQ +0.33 ms, DGHover +0.67, LaunchQ -0.69, NightCity -0.20 (4K: +0.71, +1.44, -0.89, -0.50; FSR 4 at 1440p alike). What is left is the camera's lighting, not the format: terrain +0.26 ms (also with ray tracing off; cause open, for M4) and DGHover's ray traced light shadows +0.43 ms (the shadow-ray cut is in displayed light: at the night exposure more of the real-brightness lights pass it).
+  - 16-bit against 32-bit (TAA, frame 2400: tiles stream in wall time, so a faster run had fewer detailed tiles at frame 900): every scene's mean within 0.5/255 (largest 0.26). p99 above 2/255 in three: 06 (5; TAA's half-float history at flickering glints - identical with TAA off), 07 (3; floodlight point sprites reach the cap, their glare a little weaker; more headroom underflowed the dark ground and moved the meter), 12 (6; the accretion disc no longer clipped at `lenssky.frag`'s 65000 per channel: the 16-bit image is the truer one).
+  - Night/day jump: an orbital sunrise and sunset at time warp 50 (exposure adapting in frame time): 0.5 s after each, 16-bit and 32-bit match (mean 0.01, p99 at most 1).
+  - The old model unchanged (mean at most 0.11); focused tests 8/8; validation shows only messages also in the old model (FSR 4's cooperative-matrix SPIR-V, the TRANSFER_SRC barrier).
 
 ### M4: Remove the old model, settings, docs
 
