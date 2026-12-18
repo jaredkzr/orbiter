@@ -189,18 +189,24 @@ Audit: `docs/superpowers/specs/2026-12-16-camera-exposure-audit.md` (M0; 44 prod
 
 ### M4: Remove the old model, settings, docs
 
-- [ ] Delete `skyDarkGain`, `skyDim`, `Scene::SkyAdapt` and `ORBITER_VK_SKY_GAIN`, and the special cases that M2 removed. Make `ORBITER_VK_CAMERA` the only path; remove the switch.
-- [ ] **Settings:**
+- [x] Delete `skyDarkGain`, `skyDim`, `Scene::SkyAdapt` and `ORBITER_VK_SKY_GAIN`, and the special cases that M2 removed. Make `ORBITER_VK_CAMERA` the only path; remove the switch.
+- [x] **Settings:**
   - the Enhanced sky mode is removed (D4): the `DisplayMode`, `EnhancedContrast`, `Saturation` and `Gain` keys in `Config/VK/Sky.cfg`, `SkySettings::enhanced`, the camera colour matrix path and `GfxSettings` `skyEnhanced`;
   - no exposure compensation (D5);
   - Orbiter's `CSphereBgIntensity` no longer scales the sky's brightness: it is physical.
-- [ ] **Tests:**
+- [x] **Tests:**
   - `Vulkan.ExposureCheck`: each reference scene's metered EV100 within ±0.5 EV of `reference.md`, and stable within 0.05 EV over 60 still frames;
   - `Sky.Check` reference values recomputed with reasons;
   - image tests that changed are updated with a before/after note.
-- [ ] **Docs:** the Vulkan client manual's exposure and sky sections; `Doc/` notes on the scene unit for add-on authors (emissive textures are now in scene units).
-- [ ] Full serial ctest; bench numbers against today.
-- [ ] **Gate G3:** the final showcase sheet (the sky showcases, the DG in LEO, the night launch, the lunar night) beside the photographs they are judged against.
+- [x] **Docs:** the Vulkan client manual's exposure and sky sections; `Doc/` notes on the scene unit for add-on authors (emissive textures are now in scene units).
+- [x] Full serial ctest; bench numbers against today.
+- **M4 results (2026-12-17):** 579ea101 (code), 6ba7fd81 (tests), 6d86db6f (docs).
+  - The camera is the only model; every CameraMode branch took the camera's side. The 14 reference scenes render as M3's camera did: mean diff at most 0.033/255, every EV the same. Bench: as M3's camera numbers (no code on the camera's path changed).
+  - Settings: the Bloom slider (ignored by the camera) became Lens glare (`LensGlare`, PostFX glareShare, default 5 %). Automatic exposure off fixes the exposure at EV100 15. `ORBITER_VK_SCENE32=1` kept for comparisons.
+  - Tests: `Vulkan.ExposureCheck` holds the approved EVs (`Tests/Exposure/expected.csv`, ±0.5 EV, still scenes within 0.05 EV over 60 frames). Several approved EVs are off `reference.md`'s rough targets (04, 07, 13); the reasons are in reference.md. `FloatingDeckView` uses a threshold relative to the clouds; `GroundMarkView` fixes its exposure, which weakens its night check. Sky.Check unchanged. Full serial ctest 428/428.
+  - Docs: LAUNCHPAD.tex (sky section, exposure), ADVANCED_CFG.tex, `Doc/VulkanExposure.md`, TODO.md.
+  - Not done: the scenario preview pictures (155) and the part bin pictures (about 119) are still the old exposure (audit T7, T8); left for the user's call.
+- [ ] **Gate G3** (sheet sent 2026-12-17, artifact "Camera exposure G3"; questions: 01 earthshine side dark, 02 airglow too green, 04 Milky Way lost behind the sunlit DG, 06 rock glints, 08 night launch exposure against the photo): the final showcase sheet (the sky showcases, the DG in LEO, the night launch, the lunar night) beside the photographs they are judged against.
 - [ ] Commit; ask the user about pushing and merging.
 
 ## Risks
