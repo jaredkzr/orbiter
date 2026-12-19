@@ -238,7 +238,7 @@ The user: "we want a video game-esque lighting display where shadows are clearly
 - [x] Reentry: the plasma volume at half its light (ORBITER_VK_PLASMA_GAIN) and its soft cap in front of the hull at 1 x the intensity, not 5 x: the DG reads inside the sheath.
 - [x] Airglow: the continuum yellow-green (0.62, 1, 0.42) as photographed, not cream.
 - [x] expected.csv from a TAA run of the Cinematic default (reference.md: G4).
-- [ ] Gate: the sheet to the user; then the 155 previews and 119 part pictures, full serial ctest, merge.
+- [x] Gate: the sheet approved 2026-12-19 ("Looks good, proceed and push"); 155 previews and 119 part pictures re-rendered (b28279e6; Lunar transfer 1 gives no picture, as before); full serial ctest 428/428; merged into main and pushed.
 
 ## Risks
 
