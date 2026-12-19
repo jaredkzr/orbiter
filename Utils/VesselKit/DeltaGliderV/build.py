@@ -883,7 +883,7 @@ def resolve_atlases (meshes):
 			if name in taken: continue
 			for pat, ppm in A['charts'].items ():
 				if fnmatch.fnmatchcase (name, pat): ch[name] = ppm; taken.add (name); break
-		out[key] = {'size': A['size'], 'texture': A['texture'], 'charts': ch}
+		out[key] = {'size': A['size'], 'normalSize': A.get ('normalSize', A['size']), 'texture': A['texture'], 'charts': ch}
 	return out
 
 

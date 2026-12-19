@@ -190,13 +190,14 @@ def tiles (C, mask, pitch=0.152, seed=5):
 	col = np.floor (xs)
 	r = hash01 (row, col, seed)
 	C.set (mask, 'tile')
-	C.set (mask & (r > 0.955), 'tilegrey')
 	C.tone[mask] *= (0.86 + 0.3 * hash01 (row, col, seed + 1))[mask]
 	gap = np.maximum (C.line (C.z / pitch, 0, 0.0)[...] * 0, 0)
 	fz = np.abs (C.z / pitch - np.round (C.z / pitch)) * pitch; fx = np.abs (xs - np.round (xs)) * pitch
 	d = np.minimum (fz, fx)   # metres to the nearest gap
 	cov = np.clip (0.6 + (0.002 - d) * C.B.ppm, 0, 1) * 0.8
 	C.h -= cov * mask * 0.0012; C.tone[mask] *= (1 + 0.55 * cov)[mask]   # (the gap filler shows lighter than the glaze)
+	# (weathered and replaced tiles: lighter, with soft edges so that rows askew to the texels do not stair-step)
+	C.mark (np.clip ((d - 0.004) * C.B.ppm * 0.7, 0, 1) * (r > 0.955) * mask * 0.85, MATERIALS['tilegrey'][1])
 
 def openings (C, cuts, mask):
 	for cut in cuts:

@@ -124,8 +124,8 @@
     ]
   },
   "atlases": {
-    "h": {"texture": "DeltaGliderV/dgv_hull", "size": 2048, "charts": {"fus*": 150, "nose": 150, "fair*": 130, "belly": 100, "aftcap": 100, "swh_*": 300}},
-    "w": {"texture": "DeltaGliderV/dgv_wing", "size": 2048, "charts": {"wingT": 150, "wingB": 100, "fin*": 150, "elevT": 150, "elevB": 100, "brk*": 130, "rud*": 150, "wend*": 60, "sww_*": 300}},
+    "h": {"texture": "DeltaGliderV/dgv_hull", "size": 2048, "normalSize": 1024, "charts": {"fus*": 150, "nose": 150, "fair*": 130, "belly": 125, "aftcap": 100, "swh_*": 300}},
+    "w": {"texture": "DeltaGliderV/dgv_wing", "size": 2048, "normalSize": 1024, "charts": {"wingT": 150, "wingB": 100, "fin*": 150, "elevT": 150, "elevB": 100, "brk*": 130, "rud*": 150, "wend*": 60, "sww_*": 300}},
     "d": {"texture": "DeltaGliderV/dgv_detail", "size": 2048, "charts": {"rad*": 150, "bay*": 110, "doorin": 96, "bell*": 150, "dock*": 300, "tyre*": 200, "noseIn": 100, "bulk": 150, "well*": 80, "duct*": 80, "hatchIn": 200, "swd_*": 300, "*": 120}}
   }
 }

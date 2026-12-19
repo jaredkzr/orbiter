@@ -117,7 +117,9 @@ def textures (parts, A, layout, info, texdir, bakes=None, png=None):
 			lv = ddsenc.mips (img.astype (np.float32), kind)
 			ddsenc.write (stem + sfx + '.dds', img.shape[1], img.shape[0], fmt, ddsenc.encode (lv, fmt))
 		put (np.concatenate ((rgb, one), -1), '', 'color', 'DXT1')
-		put (np.concatenate ((nrm[..., :2] * 0.5 + 0.5, one * 1.0, one), -1), '_norm', 'normal', 'ATI2')
+		nf = B.size // A[key].get ('normalSize', B.size)
+		n2 = down (nrm, nf); n2 = n2 / np.linalg.norm (n2, axis=-1, keepdims=True)
+		put (np.concatenate ((n2[..., :2] * 0.5 + 0.5, np.ones (n2.shape[:2] + (2,), np.float32)), -1), '_norm', 'normal', 'ATI2')
 		s2 = down (smooth[..., None], 2); put (np.concatenate ((s2, s2, s2, np.ones_like (s2)), -1), '_rghn', 'gray', 'DXT1')
 		m2 = down (metal[..., None], 4); put (np.concatenate ((m2, m2, m2, np.ones_like (m2)), -1), '_metal', 'gray', 'DXT1')
 		if png:
