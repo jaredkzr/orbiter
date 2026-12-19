@@ -279,7 +279,11 @@ vec3 Inscatter (vec3 d, float tMax, out vec3 T)
 			const vec3 G = vec3 (0.45, 1.0, 0.3) / 0.8325; // luminance 1
 			const vec3 Y = vec3 (1.0, 0.7, 0.2) / 0.7276;
 			const vec3 R = vec3 (1.0, 0.12, 0.08) / 0.3042;
-			const vec3 C = vec3 (1.0, 0.85, 0.55) / 0.8602;
+			// (the continuum drawn yellow-green, as photographs show the band -
+			// a camera's green channel takes the green line strongly - not
+			// its own warm cream, which had turned the band seen edge-on
+			// from orbit cream: exposure plan G4, a look chosen over physics)
+			const vec3 C = vec3 (0.62, 1.0, 0.42) / 0.8773;
 			// (columns against the green's, by luminance: sodium and OH's
 			// visible part about 0.2; the red line 60 R at 630 nm's luminous
 			// efficiency 0.27, about 0.065; the pseudo-continuum (NO2, O2

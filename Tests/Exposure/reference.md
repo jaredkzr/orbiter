@@ -33,14 +33,16 @@ The "Status" column says how a number was obtained:
 | 13 | TRAPPIST-1 e shore, star disc large | Star 2 550 K: disc about 1e7 cd/m² (mostly infrared). Visible illuminance on the planet about 1.7e4 lx; ground of albedo about 0.2 about 1 100 cd/m². | About 13 | computed (blackbody, luminous efficacy about 20 lm/W at 2 550 K) |
 | 14 | Earth daytime at pad 39A | Sunlit ground and structures | About 15 | photo: the sunny-16 rule |
 
-## The camera as approved (gate G2, 2026-12-17): `expected.csv`
+## The camera as approved (gate G2, 2026-12-17; G4, 2026-12-19): `expected.csv`
 
 `Vulkan.ExposureCheck` (`run.py check`) renders every scene with TAA and holds its metered EV100 at frame 900 within ±0.5 EV of `Tests/Exposure/expected.csv`. The still scenes must also stay within 0.05 EV over the last 60 frames; 08 (a launch) and 09 (a reentry) move.
 
 The values are what the camera gives, as approved at G1/G2, with G3's changes (2026-12-18): 01's DG moved along its orbit from the terminator to a Sun 47° up (the Earth under it had been in night: no earthshine to see); 04's DG moved 1,000 pc toward the galactic centre (G3b: no sunlight there; the hull lit by the stars and the Milky Way, about as bright as the dark sky between the stars; EV −8, the target); the night sky's light no longer lost to rounding (AtmTonemap), so the airglow lights 07's sky; at G3b the airglow brought to the zenith V = 22 mag/arcsec² seen from the ground (its continuum added, dimmed by the air below it), and the eye's local adaptation added (the tone map; the metered EVs unchanged). Where they differ from the targets above, the reasons are:
 - **07:** the frame is mostly dark ground and the night sky between the lights, which the averaging meter counts (EV −3.3, not 3; −2 before the sky's airglow was drawn).
-- **08:** the camera exposes for the flames' light on the smoke (EV 17.9; G2).
-- **13:** the meter averages the bright star disc's surroundings, giving EV 10.3 against the 13 computed for the ground alone.
+- **08:** the camera exposes for the flames' light on the smoke (EV 17.9 at G2; 14.4 since G4, the smoke lit by a twentieth of the flame's light share it had).
+- **13:** the meter averages the bright star disc's surroundings, giving EV 10.0 against the 13 computed for the ground alone.
+
+**G4 (2026-12-19): the Cinematic picture style, the default.** The values are now the Cinematic style's: the frame's key 0.18 (not 0.104), so frame-metered scenes sit about 0.7 EV lower, less where the focused vessel is metered (its reading 0.3 stop brighter); the night bias raises 02 and 06 about 0.4 EV; the Sun's cap holds 03 at 12.2 (it had exposed for its own glare, 10.5); 08 with the smoke dimmer, 14.4; 09 with the plasma at half its light. `ORBITER_VK_PICTURE_STYLE=camera` gives the camera's record (the metering fixes - the cockpit, the Sun's cap, the own flames - apply in both).
 
 To update the values after an approved change of look: `python3 Tests/Exposure/run.py render NEW ORBITER_VK_UPSCALER=taa`, then copy each scene's last `ev100` into `expected.csv`.
 

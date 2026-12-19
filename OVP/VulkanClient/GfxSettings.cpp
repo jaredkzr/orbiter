@@ -51,6 +51,7 @@ namespace {
 
 	const char *AA_CHOICES[] = { "Off", "Multisampling (4\xC3\x97)", "Temporal (TAA)", "AMD FSR 3", "AMD FSR 4" };
 	const char *SMOKE_CHOICES[] = { "Sprites", "Screen-space", "Volumetric" };
+	const char *STYLE_CHOICES[] = { "Camera", "Cinematic" };
 	const char *FIREBALL_CHOICES[] = { "Sprites", "Volumetric", "Volumetric, full resolution" };
 }
 
@@ -126,6 +127,11 @@ const std::vector<GfxSettings::Item> &GfxSettings::Items ()
 		"Engines light up their vessel and the ground.", T::LIVE, &GfxSettings::engineLight, {0, 1, 1, 1}));
 	items.push_back (toggle ("AutoExposure", "ORBITER_VK_AUTOEXPOSURE", G2, "Automatic exposure",
 		"The exposure adapts to the scene's brightness, as a camera's does. Off: fixed for daylight (EV 15).", T::LIVE, &GfxSettings::autoExposure));
+	Item ps{ "PictureStyle", GRAPHICS_CFG, "ORBITER_VK_PICTURE_STYLE", G2, "Picture style",
+		"Cinematic: a print's contrast and colour, a little fill light in the shadows of a sunlit ship, a cleaner lens, darker nights and a glow on the brightest highlights. Camera: what a camera's sensor records, for comparing with photographs.",
+		T::CHOICE, T::LIVE };
+	ps.i = &GfxSettings::pictureStyle, ps.nchoice = 2, ps.choice = STYLE_CHOICES;
+	items.push_back (ps);
 	items.push_back (slider ("LensGlare", "ORBITER_VK_LENS_GLARE", G2, "Lens glare",
 		"The share of all light the camera's lens scatters into a wide glow: bright lights and the Sun veil what is near them. 0: a perfect lens.",
 		&GfxSettings::lensGlare, 0.0f, 0.2f, 0.005f, 100.0f, "%.1f %%"));
@@ -217,6 +223,10 @@ void GfxSettings::Load ()
 			if (!strcmp (it.key, "SmokeRendering")) { // (ORBITER_VK_SMOKE's words)
 				static const char *names[] = { "sprites", "screen", "volume" };
 				for (int c = 0; c < 3; c++) if (Same (s, names[c])) return (float)c;
+			}
+			if (!strcmp (it.key, "PictureStyle")) {
+				static const char *names[] = { "camera", "cinematic" };
+				for (int c = 0; c < 2; c++) if (Same (s, names[c])) return (float)c;
 			}
 			if (!strcmp (it.key, "Fireballs")) { // (ORBITER_VK_FIREBALL's words)
 				static const char *names[] = { "sprites", "volume", "full" };

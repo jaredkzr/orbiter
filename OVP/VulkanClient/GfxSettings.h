@@ -33,6 +33,8 @@ struct GfxSettings {
 	bool rtLighting = true;     ///< ray traced shadows, ambient occlusion, planet light
 	bool ao = true;             ///< screen-space ambient occlusion (without ray traced lighting)
 	bool ssr = true;            ///< screen-space reflections
+	enum PictureStyle { STYLE_CAMERA, STYLE_CINEMATIC };
+	int pictureStyle = STYLE_CINEMATIC; ///< how the scene's light becomes the picture (PostFX::SetStyle)
 	float lensGlare = 0.05f;  ///< the share of all light the lens scatters (PostFX::glareShare)
 	float eyeAdaptation = 0.6f; ///< the eye's local adaptation (PostFX::eyeStrength; 0: a camera's picture)
 	bool autoExposure = true;

@@ -262,7 +262,11 @@ void VulkanClient::clbkSetSetting (int index, float value)
 	g.Set (index, value);
 	// (the settings that apply at once)
 	if (ready && scene) ctx.SetRenderScale (g.renderScale); // (else when the session starts)
-	if (postfx) postfx->glareShare = g.lensGlare, postfx->eyeStrength = getenv ("ORBITER_VK_EYE") ? postfx->eyeStrength : g.eyeAdaptation, postfx->autoExposure = g.autoExposure;
+	if (postfx) {
+		postfx->SetStyle (g.pictureStyle);
+		if (!postfx->glareEnv) postfx->glareShare = g.lensGlare;
+	}
+	if (postfx) postfx->eyeStrength = getenv ("ORBITER_VK_EYE") ? postfx->eyeStrength : g.eyeAdaptation, postfx->autoExposure = g.autoExposure;
 	if (scene) scene->ApplySettings ();
 }
 
@@ -536,7 +540,7 @@ void VulkanClient::CameraExposure ()
 	double fill = std::clamp ((sa - 0.02) / 0.08, 0.0, 1.0);
 	fill = fill * fill * (3.0 - 2.0 * fill);
 	double nd = scene->LensDisc () ? ND_STOPS : ND_STOPS * fill;
-	postfx->maxExposure = (float)exposureAt (evLo);
+	postfx->maxExposure = postfx->floorExposure = (float)exposureAt (evLo);
 	postfx->minExposure = (float)exposureAt (evHi + nd);
 	postfx->adaptStrength = 1.0f;
 	// an averaging meter over the lit samples (the darkest and the
@@ -560,12 +564,31 @@ void VulkanClient::CameraExposure ()
 	postfx->subjectWeight = subjectOff ? 0.0f : scene->subjectWeight;
 	// the lens's stray light from the Sun (G1, M2: veil.glsl), a share of
 	// its light (ORBITER_VK_VEIL=share)
-	static float veilShare = getenv ("ORBITER_VK_VEIL") ? (float)atof (getenv ("ORBITER_VK_VEIL")) : postfx->veilShare;
+	// (the picture style's lens: its veil a share of it)
+	static const char *veilEnv = getenv ("ORBITER_VK_VEIL");
+	const float veilShare = veilEnv ? (float)atof (veilEnv) : postfx->veilShare * postfx->look.veilScale;
 	double irr;
 	postfx->veilK = scene->SunAtLens (postfx->veilDir, irr) ? (float)(irr * veilShare) : 0.0f;
 	postfx->invProj[0] = (float)(1.0 / scene->ProjX ()), postfx->invProj[1] = (float)(-1.0 / scene->ProjY ());
+	// the Sun in the view (exposure plan G4): the camera opens no further
+	// than SUN_CAP stops past the exposure for a sunlit white (0.875 / the
+	// Sun's light at the lens) - it does not expose for its own glare
+	// (which had left a white blob in grey fog); fading out with the Sun
+	// 40 to 70 degrees off the axis (ORBITER_VK_SUN_CAP=stops, < 0: none)
+	static const double sunCap = getenv ("ORBITER_VK_SUN_CAP") ? atof (getenv ("ORBITER_VK_SUN_CAP")) : 3.0;
+	if (sunCap >= 0.0 && postfx->veilK > 0.0f && irr > 0.0) {
+		double len = std::sqrt ((double)postfx->veilDir[0] * postfx->veilDir[0] + (double)postfx->veilDir[1] * postfx->veilDir[1] + (double)postfx->veilDir[2] * postfx->veilDir[2]);
+		double ang = std::acos (std::clamp ((double)postfx->veilDir[2] / std::max (len, 1e-9), -1.0, 1.0)) * 57.29578;
+		double t = std::clamp ((70.0 - ang) / 30.0, 0.0, 1.0);
+		t = t * t * (3.0 - 2.0 * t);
+		double cap = 0.875 * PI / irr * std::exp2 (sunCap);
+		if (cap < postfx->maxExposure)
+			postfx->maxExposure = (float)std::exp2 (std::log2 ((double)postfx->maxExposure) * (1.0 - t) + std::log2 (cap) * t);
+	}
 	// the Sun's disc on the screen [screen heights], for the flare's ghosts
 	postfx->sunDiscR = (float)(sa * scene->ProjY () * 0.5);
+	// the picture style's fill light (meshshade.glsl, tile_main.glsl)
+	scene->fillLight = postfx->look.fill;
 }
 
 void VulkanClient::WarmUp ()

@@ -2186,13 +2186,16 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 {
 	subjectWeight = 0.0f;
 	OBJHANDLE h = oapiCameraTarget ();
-	if (!h || oapiCameraInternal () || oapiGetObjectType (h) != OBJTP_VESSEL) return;
+	// (the cockpit too, exposure plan G4: the same light shown the same in
+	// both views - the frame's mean had made the cockpit 1 to 2 stops darker)
+	const bool inside = oapiCameraInternal ();
+	if (!h || oapiGetObjectType (h) != OBJTP_VESSEL) return;
 	VECTOR3 p;
 	oapiGetGlobalPos (h, &p);
 	VECTOR3 toCam = camPos - p;
 	double dist = length (toCam), R = oapiGetSize (h);
-	if (dist <= R) return;
-	VECTOR3 v = toCam / dist;
+	if (dist <= R && !inside) return;
+	VECTOR3 v = dist > 0.0 ? toCam / dist : _V(0, 0, 1);
 	// its size on the screen: its bounding sphere's diameter in screen
 	// heights, faded out off the screen (by the angle from the view's axis
 	// past the screen's corner)
@@ -2203,6 +2206,7 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	double corner = atan (tanAperture * sqrt (1.0 + (double)viewW * viewW / ((double)viewH * viewH)));
 	auto smooth = [](double x, double e0, double e1) { double t = std::clamp ((x - e0) / (e1 - e0), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); };
 	double w = smooth (diam, 0.03, 0.15) * (1.0 - smooth (off, corner, corner + 0.1));
+	if (inside) v = -fwd, w = 1.0; // (the cockpit: a dome facing back along the view - what lies ahead, as lit from the camera's side)
 	if (w <= 0.0) return;
 	// the dome: a hemisphere facing the camera takes light from direction d
 	// in proportion to its cross-section that way, (1 + cos) / 2
@@ -2254,7 +2258,10 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	uint32_t self = 0;
 	if (auto it = visuals.find (h); it != visuals.end ()) self = it->second->Id ();
 	for (const LightSource &l : ls) {
-		if (l.owner == self && self && !l.flame) continue;
+		// (nor its own flames, exposure plan G4: they blow out, and what it
+		// flies over is shown - they had set the exposure at night, the city
+		// below black)
+		if (l.owner == self && self) continue;
 		VECTOR3 r = l.pos - p;
 		double d = length (r);
 		if (d > l.range || d < 1e-3) continue;
@@ -2724,6 +2731,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	// flux)
 	const double lightFlux = light.flux * light.flare;
 	fu.camera[0] = 1.0f;
+	fu.camera[3] = fillLight; // (the picture style's fill light, a share of the sunlight: PostFX::Look)
 	fu.camera[1] = OutP (), fu.camera[2] = 1.0f / OutP (); // (the pre-exposure P and 1/P, M3)
 	{
 		double rgb[3], tot;

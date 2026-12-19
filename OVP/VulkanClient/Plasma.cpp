@@ -634,7 +634,10 @@ void PlasmaRenderer::Draw ()
 		float Lc = 1.5f + 3.0f * g, Lw = 1.0f + 2.5f * g;
 		p.box[0] = -1.6f, p.box[1] = 4.0f, p.box[2] = std::min (4.0f + 3.0f * Lw, 20.0f), p.box[3] = sh.phase;
 		p.look[0] = g, p.look[1] = sh.stretch, p.look[2] = 0.035f + 0.035f * g, p.look[3] = (float)sh.size;
-		p.misc[0] = (float)(frameNo & 0xffff), p.misc[1] = Lc, p.misc[2] = Lw, p.misc[3] = VOL_INTENSITY * g * g;
+		// (exposure plan G4: the gas at half its light - a sheet over most of
+		// the view had hidden the ship; ORBITER_VK_PLASMA_GAIN for tests)
+		static const float volGain = getenv ("ORBITER_VK_PLASMA_GAIN") ? (float)atof (getenv ("ORBITER_VK_PLASMA_GAIN")) : 0.5f;
+		p.misc[0] = (float)(frameNo & 0xffff), p.misc[1] = Lc, p.misc[2] = Lw, p.misc[3] = VOL_INTENSITY * volGain * g * g;
 		vkCmdPushConstants (cmd, volLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof (p), &p);
 		vkCmdDraw (cmd, 36, 1, 0, 0);
 		count++;

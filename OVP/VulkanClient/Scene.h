@@ -656,6 +656,10 @@ private:
 	double skyStarRatio[3] = { -1.0, -1.0, -1.0 };
 	unsigned skyAmbientGen = 0;
 	double skyAmbientScale = 1.0; // (ORBITER_VK_SKY_AMBIENT: a scale for tests; 0: none)
+public:
+	/// the picture style's fill light: a share of the sunlight on a vessel, lighting its shadows (PostFX::Look; set each frame)
+	float fillLight = 0.0f;
+private:
 	std::unique_ptr<StarField> starField; // (the catalogue's stars)
 	std::unique_ptr<class BlackHoleLens> lens; // (the sky seen near a black hole)
 	bool lensOn = false;   // this frame's sky through a black hole's spacetime

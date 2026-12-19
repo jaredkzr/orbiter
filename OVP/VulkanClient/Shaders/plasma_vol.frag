@@ -148,6 +148,10 @@ void main ()
 	ivec2 f = min (ivec2 (gl_FragCoord.xy), textureSize (prepass, 0) - 1);
 	float z = texelFetch (prepass, f, 0).w;
 	if (z > 0.0) t1 = min (t1, z / dir.z);
+	// (the gas in front of the hull capped lower, at the intensity rather
+	// than five times it: seen through it, the hull still reads - the sheet
+	// had covered the ship completely; exposure plan G4)
+	const float HULL_CAP = z > 0.0 && z / dir.z < tOut ? 1.0 : 5.0;
 	if (t1 <= t0) discard;
 
 	// the near part (s below the split: the vessel, its shock layer and
@@ -178,7 +182,7 @@ void main ()
 	// (a soft cap: seen edge-on along its sheets, or along its wake, the
 	// optically thin gas would add up to tens of times its face-on light -
 	// the exposure taken down to it, all else black)
-	float lumL = dot (L, vec3 (0.2126, 0.7152, 0.0722)), cap = 5.0 * max (pc.misc.w, 0.05);
+	float lumL = dot (L, vec3 (0.2126, 0.7152, 0.0722)), cap = HULL_CAP * max (pc.misc.w, 0.05);
 	L *= 1.0 / (1.0 + lumL / cap);
 	outColor = vec4 (PreExp (L), 0.0); // (the camera: pre-exposed, M3)
 	float lum = dot (L, vec3 (0.2126, 0.7152, 0.0722));

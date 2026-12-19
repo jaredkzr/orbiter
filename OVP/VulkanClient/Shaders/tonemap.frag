@@ -6,7 +6,9 @@
 // and only highlights are compressed: slowly (highlights many times white
 // keep their gradients rather than a flat white), the brightest channel
 // with the others in proportion (the colour kept), whitening as it
-// saturates.
+// saturates. The Cinematic picture style (PostFX::Look) prints it first:
+// contrast and saturation about mid-grey, a glow on what is above white,
+// and a shoulder that reaches white (whiteX).
 
 #version 450
 #extension GL_GOOGLE_include_directive : require
@@ -24,18 +26,20 @@ layout(push_constant) uniform Params {
 	float autoExposure; // 1: scale by the adapted exposure
 	float sunU, sunV; // the sun on the screen (lens flare; floats: a vec2 would be aligned to 8 bytes)
 	float sunValid;   // 1: in front of the camera
-	float pad0;
+	float contrast;   // the picture style's print: contrast about mid-grey (1: none, the camera)
 	float bloomNorm;  // the bloom chain's total gain (its levels' weights summed)
 	float sunDiscR;   // the Sun's disc radius [screen heights]
-	float pad;
+	float saturation; // (the print's; 1: none)
 	float veilX, veilY, veilZ; // the Sun's direction (view space) for the lens's stray light (veil.glsl)
 	float veilK;               // its strength (0: none)
 	float invProjX, invProjY;  // 1 / the projection's x and y factors
 	float invPreExp;           // 1 / the camera's pre-exposure: the scene image holds P times the light (M3)
-	float pad3;
+	float glow;                // the highlights' glow: a share of the light above white, spread a few pixels (0: none)
 	float eyeStrength, eyeThreshold; // the eye's local adaptation (PostFX.h)
 	float eyeNorm;                   // 1 / the surround level's total weight
-	float pad4;
+	float whiteX;                    // the print's shoulder reaches white at this many times its span (0: never, the camera)
+	float floorLogExp;               // log2 of the exposure at the camera's EV floor (the print's contrast fades out near it)
+	float pad5, pad6, pad7;
 } pc;
 
 #include "veil.glsl"
@@ -51,6 +55,9 @@ vec3 Curve (vec3 c)
 	float m = max (c.r, max (c.g, c.b));
 	if (m <= SHOULDER) return c;
 	float x = (m - SHOULDER) / (1.0 - SHOULDER), s = x / (1.0 + x);
+	// (a print: the shoulder reaches white at whiteX times its span, as an
+	// extended Reinhard curve - what is brighter clips, with its glow)
+	if (pc.whiteX > 0.0) s = min (x * (1.0 + x / (pc.whiteX * pc.whiteX)) / (1.0 + x), 1.0);
 	float mo = SHOULDER + (1.0 - SHOULDER) * s;
 	return mix (c * (mo / m), vec3 (mo), 0.6 * s * s);
 }
@@ -93,6 +100,28 @@ vec3 Flare (vec2 uv, float vis)
 	return f * vis;
 }
 
+// The highlights' glow (the Cinematic picture style): what is shown
+// brighter than white spreads a few pixels about it - sunlit white and
+// lamps bloom, as in a film, where the lens's glare (energy kept, wide) does
+// not. Three rings of 8 taps, at about 3, 7 and 14 pixels of a 1080-line
+// picture; the excess over white compressed (at most 4 x white counted), so
+// that the Sun and lamps at night glow no wider than sunlit paint
+vec3 HighlightGlow (float exposure)
+{
+	vec2 ts = vec2 (textureSize (scene, 0));
+	vec2 px = (ts.y / 1080.0) / ts;
+	const float R[3] = float[] (3.0, 7.0, 14.0), W[3] = float[] (0.5, 0.3, 0.2);
+	vec3 g = vec3 (0.0);
+	for (int r = 0; r < 3; r++)
+		for (int k = 0; k < 8; k++) {
+			float a = (float (k) + 0.5 * float (r)) * 0.785398;
+			vec3 c = textureLod (scene, vUV + vec2 (cos (a), sin (a)) * R[r] * px, 0.0).rgb * (pc.invPreExp * exposure);
+			vec3 e = max (c - 1.0, vec3 (0.0));
+			g += e / (1.0 + e * 0.25) * W[r];
+		}
+	return g * (pc.glow / 8.0);
+}
+
 void main ()
 {
 	float exposure = pc.exposure * (pc.autoExposure > 0.5 ? exp2 (autoExp.logExposure) : 1.0);
@@ -126,8 +155,27 @@ void main ()
 				ws += w;
 			}
 		s = (s * (pc.eyeNorm * pc.invPreExp / ws) + vec3 (veil / max (pc.bloomStrength, 1e-3))) * exposure;
-		float a = dot (s, vec3 (0.2126, 0.7152, 0.0722)) / pc.eyeThreshold;
-		if (a > 1.0) c *= max (pow (a, -pc.eyeStrength), exp2 (-EYE_MAX_STOPS));
+		// (in stops over the threshold, with a soft knee half a stop either
+		// side: a kink there had drawn the coarse glare levels' rounded
+		// squares as an outline about a bright light)
+		float L = log2 (max (dot (s, vec3 (0.2126, 0.7152, 0.0722)) / pc.eyeThreshold, 1e-20));
+		const float KNEE = 0.5;
+		float d = L > KNEE ? L : L > -KNEE ? (L + KNEE) * (L + KNEE) / (4.0 * KNEE) : 0.0;
+		c *= exp2 (-min (pc.eyeStrength * d, EYE_MAX_STOPS));
 	}
-	outColor = vec4 (Curve (max (c * exposure, vec3 (0.0))), 1.0);
+	c = max (c * exposure, vec3 (0.0));
+	if (pc.glow > 0.0) c += HighlightGlow (exposure);
+	// the picture style's print (Cinematic): contrast about mid-grey - the
+	// gain held above 4 x grey, so that highlights keep their gradients for
+	// the shoulder - fading out within two stops of the camera's EV floor
+	// (the Milky Way, starlit hulls: no toe crushing what is barely shown),
+	// and saturation
+	if (pc.contrast != 1.0 || pc.saturation != 1.0) {
+		float floorFade = smoothstep (0.0, 2.0, pc.floorLogExp - (pc.autoExposure > 0.5 ? autoExp.logExposure : pc.floorLogExp - 2.0));
+		float k = mix (1.0, pc.contrast, floorFade);
+		float l = dot (c, vec3 (0.2126, 0.7152, 0.0722));
+		float g = pow (clamp (l / 0.18, 1e-4, 4.0), k - 1.0);
+		c = max (mix (vec3 (l), c, pc.saturation) * g, vec3 (0.0));
+	}
+	outColor = vec4 (Curve (c), 1.0);
 }
