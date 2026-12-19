@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "envfilter.comp.h"
+#include "envfilter32.comp.h"
 
 void EnvProbe::Barrier (VkCommandBuffer cmd, uint32_t mip, uint32_t nMip, uint32_t layer, uint32_t nLayer,
 	VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -113,7 +114,7 @@ bool EnvProbe::Init (vkc::Context *c)
 	plci.setLayoutCount = 1, plci.pSetLayouts = &setLayout;
 	plci.pushConstantRangeCount = 1, plci.pPushConstantRanges = &pcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &layout));
-	VkShaderModule cs = ctx->CreateShaderModule (spv_envfilter_comp, spv_envfilter_comp_size);
+	VkShaderModule cs = vkc::HdrFormat () == VK_FORMAT_R32G32B32A32_SFLOAT ? ctx->CreateShaderModule (spv_envfilter32_comp, spv_envfilter32_comp_size) : ctx->CreateShaderModule (spv_envfilter_comp, spv_envfilter_comp_size);
 	VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
 	cpi.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs, "main" };
 	cpi.layout = layout;

@@ -25,10 +25,45 @@ public:
 	void SessionEnd ();
 
 	float exposure = 1.0f;
-	float bloomStrength = 0.2f;
-	float bloomThreshold = 1.2f; // displayed brightness (after exposure) above which light blooms
-	float bloomFalloff = 0.6f;   // contribution of each wider level of the glow
-	float flareStrength = 0.05f;
+	/// the lens's point-spread function - the share of all light scattered
+	/// (veiling glare: the Lens glare setting; ORBITER_VK_GLARE=share,falloff),
+	/// spread over the bloom chain's levels with weights falloff^level (the
+	/// wide halo's fall with angle), the rest left in place; each flare
+	/// ghost's share of the Sun's light on the screen (ORBITER_VK_FLARE);
+	/// the Sun's disc radius [screen heights], for the ghosts
+	float glareShare = 0.05f, glareFalloff = 0.7f, ghostShare = 1e-4f;
+	bool glareEnv = false; // (ORBITER_VK_GLARE: share and falloff as given, the style's lens not applied)
+	float sunDiscR = 0.0f;
+	/// the eye's local adaptation (not a camera's): where the light about a
+	/// place - the scene as the lens spreads it, the glare chain's level
+	/// eyeLevel and coarser (0: the glare itself), normalised - would be shown brighter than
+	/// eyeThreshold times white, the place is shown dimmer by that excess
+	/// to the power eyeStrength (0: a camera, none; 1: such regions all at
+	/// the threshold), at most EYE_MAX_STOPS stops: lit regions at night
+	/// keep their detail, the lamps' glare its true size. (The Eye
+	/// adaptation setting; ORBITER_VK_EYE=strength,threshold,level)
+	float eyeStrength = 0.6f, eyeThreshold = 1.0f;
+	int eyeLevel = 0;
+	/// The picture style (GfxSettings::pictureStyle): how the scene's light
+	/// becomes the picture. Camera: a sensor's linear record - the frame's
+	/// mean at 0.104 of white, a shoulder that never reaches white, the full
+	/// lens glare. Cinematic: a print - the mean at mid-grey, contrast and
+	/// colour about it, white reached, a glow on what is brighter than
+	/// white, a fill light in the shadows of sunlit vessels (Scene), night
+	/// kept darker than day, a cleaner lens. (ORBITER_VK_LOOK=key,contrast,
+	/// saturation,fill,night,glow,subject,white overrides the style's values)
+	struct Look {
+		float key = 12.5f / 120.0f; ///< the frame's mean shown at this share of white
+		float subjectStops = 0.0f;  ///< the focused vessel's reading shown this many stops brighter (its own key 0.104)
+		float contrast = 1.0f;      ///< the print's contrast about mid-grey (1: none)
+		float saturation = 1.0f;
+		float white = 0.0f;         ///< the shoulder reaches white at this many times white (0: never)
+		float fill = 0.0f;          ///< the fill light: a share of the sunlight on a vessel (Scene)
+		float nightBias = 0.0f;     ///< the key lower by this many stops per stop the light is below EV100 10
+		float glow = 0.0f;          ///< the highlights' glow: a share of the light above white, spread a few pixels
+		float glareScale = 1.0f, glareFalloff = 0.7f, veilScale = 1.0f; ///< the lens: its glare (of the Lens glare setting), the glare's fall over the levels, the Sun's veil (of veilShare)
+	} look;
+	void SetStyle (int style);
 	/// Relativistic view: the scene Doppler shifted per pixel before the
 	/// exposure (doppler.frag); off unless set for the frame
 	struct Relativity {
@@ -42,23 +77,28 @@ public:
 	bool sunOnScreen = false;
 	float sunUV[2] = { 0.0f, 0.0f };
 	bool autoExposure = true;
-	/// highest exposure of the automatic exposure: with the camera in
-	/// sunlight, sunlit white stays just below full brightness (as a camera
-	/// exposed for daylight), so dark scenes (the ocean from orbit) stay dark
+	/// the automatic exposure's limits: the camera's EV range (set each
+	/// frame: VulkanClient::CameraExposure), and how far the exposure follows
+	/// the metered luminance (log2: 1 fully)
 	float maxExposure = 4.0f;
-	/// lowest exposure, and how far the exposure follows the metered
-	/// luminance (log2: 1 fully); by default 0.6 and 0.6, lit white kept
-	/// near full brightness and the Sun's disc saturating; near a black
-	/// hole's accretion disc, far brighter than the Sun's surface, the eye
-	/// adapts further down
-	float minExposure = 0.6f, adaptStrength = 0.6f;
-	/// metering window: the lit samples' log luminance averaged between these
-	/// fractions of them (by default the brighter half, the sun's disc and
-	/// glints left out)
-	float meterLow = 0.5f, meterHigh = 0.98f;
+	/// the exposure at the camera's EV floor (maxExposure without the Sun's cap): the print's contrast fades out near it
+	float floorExposure = 4.0f;
+	float minExposure = 0.6f, adaptStrength = 1.0f;
+	/// metering window: the lit samples' luminance averaged between these
+	/// fractions of them (the Sun's disc and glints left out)
+	float meterLow = 0.1f, meterHigh = 0.95f;
 	/// fraction of the image's samples (the brightest) left out of the
 	/// metering: engine flames at night (0: none)
 	float meterFlames = 0.0f;
+	/// the focused vessel's incident-light reading (log2) and its weight against the frame's mean (Scene::MeterSubject)
+	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
+	/// the lens's stray light from the Sun (veil.glsl) - its
+	/// direction (view space), strength (its irradiance at the lens times
+	/// the share scattered, veilShare) and the projection's 1 / x, y factors
+	float veilDir[3] = { 0.0f, 0.0f, 1.0f }, veilK = 0.0f, invProj[2] = { 1.0f, 1.0f };
+	float veilShare = 0.02f;
+	/// the camera's pre-exposure: the scene image holds P times the light (Scene::preExp, M3)
+	float preExp = 1.0f;
 
 	/// adapted exposure and metered scene luminance (log2), as of the last
 	/// completed frame
@@ -109,6 +149,8 @@ private:
 	vkc::Buffer histBuf, stateBuf;
 	VkDescriptorSet meterSet = VK_NULL_HANDLE, stateSet = VK_NULL_HANDLE;
 	double lastMeterTime = -1.0;
+	double firstMeterTime = -1.0; // (the first meter: the exposure snaps to its target for a moment after it)
+	int meterCount = 0;
 	uint32_t generation = ~0u; // swapchain generation the targets were made for
 	uint32_t setsMade = 0;     // sets allocated from the pool since its reset
 };

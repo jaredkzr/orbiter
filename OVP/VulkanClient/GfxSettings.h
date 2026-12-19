@@ -33,7 +33,10 @@ struct GfxSettings {
 	bool rtLighting = true;     ///< ray traced shadows, ambient occlusion, planet light
 	bool ao = true;             ///< screen-space ambient occlusion (without ray traced lighting)
 	bool ssr = true;            ///< screen-space reflections
-	float bloom = 0.2f;
+	enum PictureStyle { STYLE_CAMERA, STYLE_CINEMATIC };
+	int pictureStyle = STYLE_CINEMATIC; ///< how the scene's light becomes the picture (PostFX::SetStyle)
+	float lensGlare = 0.05f;  ///< the share of all light the lens scatters (PostFX::glareShare)
+	float eyeAdaptation = 0.6f; ///< the eye's local adaptation (PostFX::eyeStrength; 0: a camera's picture)
 	bool autoExposure = true;
 	bool clouds = true;         ///< volumetric clouds
 	bool plumes = true;         ///< volumetric exhaust plumes
@@ -47,7 +50,6 @@ struct GfxSettings {
 	int fireballs = FIREBALL_VOLUME; ///< crash fireballs: sprites, marched volumes (half resolution), or at the full resolution
 	bool engineLight = true;    ///< engines light their surroundings
 	float cameraShake = 1.0f;
-	bool skyEnhanced = false;   ///< sky display: enhanced (long exposure) or realistic
 	bool nebulae = true, galaxies = true, zodiacal = true;
 
 	/// Read the configuration and the environment (once, at start)

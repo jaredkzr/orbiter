@@ -2727,8 +2727,13 @@ namespace {
 	constexpr double INTERIOR_SPILL = 0.5;
 	constexpr double INTERIOR_SPILL_REACH = 4.0;
 	constexpr float INTERIOR_GLASS_GLOW = 0.6f;
-	constexpr float BEACON_GLOW = 3.0f; // brightness of beacon sprites
-	constexpr float STAR_BRIGHTNESS = 20.0f;      // the sun's disc relative to lit white surfaces
+	// beacons at their real intensity (exposure plan M2) - navigation
+	// lights about 40-100 cd, anti-collision strobes 400-2e4 cd at their
+	// peak - and their light (BEACON_LIGHT_INTENSITY alone: about 1e6 cd)
+	constexpr double BEACON_CANDELA = 500.0;
+	constexpr double BEACON_LIGHT_SCALE = 2.5e-3; // (500 cd at about a metre)
+	// interior lights spilling through the windows: a lit cabin about 200 lx
+	constexpr double INTERIOR_SPILL_SCALE = 3e-3;
 	constexpr float STAR_GLOW = 2.0f;             // brightness of the glow around it
 	constexpr double STAR_GLOW_SIZE = 6.0;        // glow radius [star radii]
 	constexpr double STAR_GLOW_MIN_ANGLE = 0.02;  // minimum glow radius [rad]
@@ -2769,7 +2774,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		if (internal && !(vis & LightEmitter::VIS_COCKPIT)) continue;
 		double in = le->GetIntensity();
 		if (in <= 0.0) continue;
-		if (spill) in *= INTERIOR_SPILL;
+		if (spill) in *= INTERIOR_SPILL * INTERIOR_SPILL_SCALE;
 		LightSource l{};
 		l.owner = id;
 		l.pos = gpos + mul (grot, le->GetPosition());
@@ -2916,7 +2921,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		l.range = 4.0 * reach;
 		if (length (l.pos - cam) > l.range + 2e3) continue;
 		l.att[0] = 1.0, l.att[1] = 0.0, l.att[2] = 1.0 / (reach * reach);
-		for (int k = 0; k < 3; k++) l.col[k] = (float)((&bs->col->x)[k] * BEACON_LIGHT_INTENSITY);
+		for (int k = 0; k < 3; k++) l.col[k] = (float)((&bs->col->x)[k] * BEACON_LIGHT_INTENSITY * BEACON_LIGHT_SCALE);
 		lights.push_back (l);
 	}
 }
@@ -2969,11 +2974,15 @@ bool VVessel::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double
 // flame (60 times) and, at night with the exposure set by the flame, the
 // column below it was white for 200 m, the flame lost in it; photographs
 // show the flame, the smoke by it dimmer, its far side dark. (Five times
-// the drawn share: the smoke at the flame's end still glows, as in photos
-// of night launches; the bare ratio left it a little dull)
+// the drawn share had been clamped to the whole light for a solid motor:
+// the night launch's smoke outshone its flame and set the exposure at
+// EV100 18, the pad and sky black, where photographs are taken at 10-12.
+// A twentieth of it (exposure plan G4): the flame dominant, the smoke by it
+// glowing and darker away from it, the towers seen, EV100 14.4.
+// ORBITER_VK_SMOKE_GAIN for tests)
 static float SmokeShare (const PlumeInfo &info)
 {
-	constexpr double GAIN = 5.0;
+	static const double GAIN = getenv ("ORBITER_VK_SMOKE_GAIN") ? atof (getenv ("ORBITER_VK_SMOKE_GAIN")) : 0.05;
 	auto lum = [](const float *v) { return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
 	double l = lum (info.lightCol);
 	return l > 0.0 ? (float)std::clamp (GAIN * lum (info.radiance) / l, 0.0, 1.0) : 1.0f;
@@ -3593,8 +3602,9 @@ void VVessel::RenderExhaust ()
 		// keep a minimum apparent size, so that beacons stay visible from afar
 		float h = (float)std::max (bs->size, vp.z * 0.002);
 		float x = (float)vp.x, y = (float)vp.y, z = (float)vp.z;
-		// beacons are much brighter than lit surfaces (they bloom in HDR)
-		float r = (float)bs->col->x * BEACON_GLOW, g = (float)bs->col->y * BEACON_GLOW, b = (float)bs->col->z * BEACON_GLOW;
+		// (a lamp of BEACON_CANDELA, its glow the lens's spread of a point)
+		const float bg = Scene::PointGlow (BEACON_CANDELA, h);
+		float r = (float)bs->col->x * bg, g = (float)bs->col->y * bg, b = (float)bs->col->z * bg;
 		PVtx q[4] = {
 			{ x - h, y - h, z, 0.0f, 0.0f, r, g, b, 1 }, { x + h, y - h, z, 1.0f, 0.0f, r, g, b, 1 },
 			{ x + h, y + h, z, 1.0f, 1.0f, r, g, b, 1 }, { x - h, y + h, z, 0.0f, 1.0f, r, g, b, 1 } };
@@ -4592,23 +4602,28 @@ void VBase::Render (RenderPass pass)
 			double fy = std::max (std::fabs (scene->ProjY ()), 1e-3);
 			float h = (float)std::clamp (size, vp.z * LIGHT_GLOW_MIN_NDC / fy, vp.z * LIGHT_GLOW_MAX_NDC / fy);
 			float x = (float)vp.x, y = (float)vp.y, z = (float)vp.z;
+			// (bright is the lamp's intensity [cd], the glow its point spread)
+			bright = Scene::PointGlow (bright, h);
 			float r = c[0] * bright, g = c[1] * bright, b = c[2] * bright;
 			PVtx q[4] = {
 				{ x - h, y - h, z, 0.0f, 0.0f, r, g, b, 1 }, { x + h, y - h, z, 1.0f, 0.0f, r, g, b, 1 },
 				{ x + h, y + h, z, 1.0f, 1.0f, r, g, b, 1 }, { x - h, y + h, z, 0.0f, 1.0f, r, g, b, 1 } };
 			v.insert (v.end(), { q[0], q[1], q[2], q[0], q[2], q[3] });
 		};
-		for (const Light &l : lights) glow (l.pos, l.col, l.size, 4.0f);
+		// (runway and approach lights about 2000 cd; headlamps
+		// towards the viewer about 1000 cd, tail lamps 10; floods 2000 cd
+		// side on, 2e5 cd in the beam)
+		for (const Light &l : lights) glow (l.pos, l.col, l.size, 2000.0f);
 		const float carWhite[3] = { 1.0f, 0.95f, 0.85f }, carRed[3] = { 1.0f, 0.1f, 0.06f };
 		for (auto &c : cars) { // (the cars' head and tail lamps)
-			glow (c.model.TransformPoint (_V(0, c.lampY, c.lampZ)), carWhite, 0.5, 4.0f);
-			glow (c.model.TransformPoint (_V(0, c.lampY, -c.lampZ)), carRed, 0.4, 4.0f);
+			glow (c.model.TransformPoint (_V(0, c.lampY, c.lampZ)), carWhite, 0.5, 1000.0f);
+			glow (c.model.TransformPoint (_V(0, c.lampY, -c.lampZ)), carRed, 0.4, 10.0f);
 		}
 		VECTOR3 cam = scene->CameraPos ();
 		for (const Flood &fl : floods) {
 			VECTOR3 toCam = unit (cam - (gpos + mul (grot, fl.pos)));
 			double facing = std::max (0.0, dotp (toCam, mul (grot, fl.dir)));
-			glow (fl.pos, fl.col, 3.0 + 6.0 * facing, (float)(2.0 + 10.0 * facing));
+			glow (fl.pos, fl.col, 3.0 + 6.0 * facing, (float)(2000.0 + 2e5 * facing * facing));
 		}
 		scene->DrawBillboards (scene->GlowTex (), true, v.data (), v.size ());
 	}
@@ -4965,7 +4980,8 @@ void VPlanet::Render (RenderPass pass)
 	if (isStar) {
 		// the sun's disc is far brighter than any lit surface: its photosphere
 		// (star.frag: limb darkening, granulation, spots)
-		float c[4] = { colour[0] * STAR_BRIGHTNESS, colour[1] * STAR_BRIGHTNESS, colour[2] * STAR_BRIGHTNESS, 1.0f };
+		const float sb = Scene::StarBrightness ();
+		float c[4] = { colour[0] * sb, colour[1] * sb, colour[2] * sb, 1.0f };
 		scene->RelShiftColour (gpos, c); // (relativistic view: not in the prepass, shifted here)
 		scene->DrawStar (mv, c, 5772.0, radius, 1u);
 	} else {

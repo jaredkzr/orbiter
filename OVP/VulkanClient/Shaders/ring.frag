@@ -75,5 +75,5 @@ void main()
 		vec3 Lin = Inscatter (normalize (mat3 (atm.viewToPlanet) * vPosView), length (vPosView), T);
 		col = col * T + AtmTonemap (Lin) * alpha;
 	}
-	outColor = vec4 (col, alpha);
+	outColor = vec4 (PreExp (col), alpha); // (the camera: pre-exposed, M3)
 }

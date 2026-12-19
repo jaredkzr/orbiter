@@ -1,6 +1,6 @@
 BEGIN_HYPERDESC
 <h1>Toward the galactic centre</h1>
-<p>A Delta-glider 30 AU from the Sun, as far out as Neptune, headed for the centre of the Milky Way (Vulkan client).</p>
+<p>A Delta-glider 1,000 parsecs (3,300 light-years) from the Sun, an eighth of the way to the centre of the Milky Way and headed for it. The Sun is too faint to see from here: the ship is lit only by the stars and the Milky Way (Vulkan client).</p>
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT
@@ -27,8 +27,8 @@ END_HUD
 BEGIN_SHIPS
 GL-04:DeltaGlider
   STATUS Orbiting Sun
-  RPOS -4487936121000.0 0.0 0.0
-  RVEL -0.000 0.000 -5437.916
+  RPOS -1.624948e+18 -3.016105e+18 -3.066600e+19
+  RVEL 0.0 0.0 0.0
   AROT 180.000 -1.940 180.000
   PRPLEVEL 0:0.8 1:0.9
 END

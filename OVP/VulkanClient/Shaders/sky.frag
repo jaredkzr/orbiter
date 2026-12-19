@@ -6,6 +6,7 @@
 
 #define ATM_SET 0
 #include "atmosphere.glsl"
+#include "preexp.glsl"
 #include "relativity.glsl"
 #include "doppler.glsl"
 
@@ -22,7 +23,10 @@ layout(location = 0) out vec4 outColor; // premultiplied: the sky adds to the st
 #include "skylut.glsl"
 layout(set = 1, binding = 0) uniform sampler2D skyLutL;
 layout(set = 1, binding = 1) uniform sampler2D skyLutT;
-layout(push_constant) uniform SkyDraw { int lut; } sd;
+layout(push_constant) uniform SkyDraw {
+	int lut;
+	float preExp; // the camera's pre-exposure (M3): the light written P times (1: none)
+} sd;
 
 void main ()
 {
@@ -40,7 +44,7 @@ void main ()
 	vec3 L;
 	if (VEIL == 0 && sd.lut != 0) {
 		vec2 uv = SkyLutUv (d, float (textureSize (skyLutL, 0).y), ground);
-		L = AtmTonemap (textureLod (skyLutL, uv, 0.0).rgb);
+		L = AtmTonemap (textureLod (skyLutL, uv, 0.0).rgb / SKYLUT_SCALE);
 		T = textureLod (skyLutT, uv, 0.0).rgb;
 	} else
 		L = AtmTonemap (Inscatter (d, tMax, T));
@@ -53,4 +57,5 @@ void main ()
 		const vec3 LUM = vec3 (0.2126, 0.7152, 0.0722);
 		outColor = vec4 (DopplerShiftRGB (L, D), 1.0 - dot (T, LUM) * (VEIL != 0 ? 1.0 : exp (-dot (L, LUM) / 0.02)));
 	}
+	if (sd.preExp != 1.0) outColor.rgb = PreExpCap (outColor.rgb * sd.preExp);
 }

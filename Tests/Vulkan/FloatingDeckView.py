@@ -12,10 +12,13 @@ a = Image.open(d + "/FloatingDeckView-0.png").convert("RGB")
 b = Image.open(d + "/FloatingDeckView-1.png").convert("RGB")
 w, h = a.size
 box = (int(0.1 * w), int(0.1 * h), int(0.9 * w), int(0.95 * h)) # (below the toolbar, inside the side panels)
-pa, pb = list(a.crop(box).getdata()), list(b.crop(box).getdata())
+pa, pb = list(a.crop(box).get_flattened_data()), list(b.crop(box).get_flattened_data())
+# (lit: brighter than 0.3 of the clouds' median - relative, as the camera's
+# exposure sets the levels; a black silhouette is far below it)
+clouds = sorted(sum(p) for p in pa)[len(pa) // 2]
 n = 0
 for p, q in zip(pa, pb):
-    if abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]) > 60 and sum(q) > 210 and max(q) - min(q) < 20:
+    if abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]) > 60 and sum(q) > 0.3 * clouds and max(q) - min(q) < 20:
         n += 1
 share = n / len(pa)
 if share > 0.03:

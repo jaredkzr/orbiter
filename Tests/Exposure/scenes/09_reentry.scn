@@ -1,0 +1,31 @@
+BEGIN_DESC
+Camera exposure reference scene 09_reentry (Tests/Exposure/run.py; from build tree Scenarios/VkTest/fx_reentry_dg.scn)
+END_DESC
+
+BEGIN_ENVIRONMENT
+  Script Tests/Exposure/fx_dg
+  System Sol
+  Date MJD 51982.6685767396
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship GL-01
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET GL-01
+  MODE Extern
+  POS 3 2.6 0.3
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+GL-01:DeltaGlider
+  STATUS Landed Earth
+  POS -80.6838740 28.5988713
+  HEADING 330.01
+  GEAR 0 0.0000
+  PRPLEVEL 0:1.000 1:1.000
+END
+END_SHIPS

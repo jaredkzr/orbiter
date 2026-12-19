@@ -48,6 +48,6 @@ void main ()
 	vec4 v = sum / wsum;
 	float a = 1.0 - v.a;
 	if (a < 0.002) discard;
-	outColor = vec4 (v.rgb, a);
+	outColor = vec4 (PreExp (v.rgb), a); // (the march in scene units; the camera: pre-exposed here, M3)
 	outReactive = clamp (a, 0.0, 0.9);
 }

@@ -33,6 +33,7 @@ layout(push_constant) uniform Params {
 } pc;
 
 const float SMAX = 60000.0;       // [pc]
+const float BAKE_STORE = 4096.0; // S10 per stored unit (GalaxySky::BAKE_SCALE)
 const float S10_PER_LSUN = 3.579; // S10 of 1 L_sun / pc^2 along a ray (V = 4.83 at 10 pc, per deg^2)
 
 vec3 FaceDir (int face, vec2 uv) // uv in [-1,1], Vulkan cube face layout
@@ -157,5 +158,9 @@ void main ()
 		L += NebChord (hitSrc[k], o, d, hitIn[k], hitOut[k], hitA[k], pix, Hash (uvec2 (px) + uvec2 (k * 977, pc.face * 131)));
 	for (int k = 0; k < nextObj; k++)
 		L += SkyObjectLight (objIdx[k], o, d, objIn[k], objOut[k], objA[k], pix, Hash (uvec2 (px) + uvec2 (k * 613 + 7, pc.face * 59)), mLim);
-	imageStore (cube, ivec3 (px, pc.face), min (L * S10_PER_LSUN, vec4 (60000.0))); // (half floats)
+	// (half floats: in S10 / BAKE_STORE (GalaxySky::BAKE_SCALE), as the zodiacal
+	// cube's - 60000 S10 capped per band had greyed bright nebula cores and
+	// clusters; now 2.5e8 S10, the darkest sky still 2^-7 of a unit, far from
+	// the half floats' subnormals)
+	imageStore (cube, ivec3 (px, pc.face), min (L * (S10_PER_LSUN / BAKE_STORE), vec4 (65000.0)));
 }

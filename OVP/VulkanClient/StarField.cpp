@@ -28,9 +28,6 @@ namespace {
 	constexpr float MARGIN = 0.5f;                   // [mag] selected beyond the limit (the observer moves on)
 	constexpr uint32_t STARS_PER_FRAME = 1u << 19;   // of a selection spread over frames
 	constexpr float PSF_SIGMA = 0.6f;                // [px]
-	// glare (light scattered in the eye or the optics, which makes bright
-	// stars look big): two wide halos, sigma [screen heights], fraction
-	constexpr float GLARE_SIGMA[2] = { 0.0035f, 0.018f }; // (their shares: starfield.glsl)
 	constexpr double RESELECT_YEARS = 200.0;         // time that starts a new selection (the stars' motion: 0.02 pc at 100 km/s)
 	constexpr double GEN_BRIGHTEST = 2.5;            // M_V: brighter stars are not generated (seen too far)
 	constexpr int GEN_CELLS = 6;                     // cells across the radius a row's stars are seen within, at least
@@ -546,7 +543,9 @@ void StarField::Render (VkCommandBuffer cmd, const float galViewProj[16], float 
 	// a pixel at the centre: (2 / (fx W)) (2 / (fy H)) rad^2
 	double pixDeg2 = 4.0 / (fx * ext.width * fy * ext.height) * std::pow (180.0 / 3.14159265358979323846, 2.0);
 	p.sprite[3] = (float)(gain / pixDeg2);
-	for (int k = 0; k < 2; k++) p.glare[k] = GLARE_SIGMA[k] * ext.height;
+	// (the lens's glare is PostFX's, for every light alike: the halos'
+	// shares fall into the core)
+	for (int k = 0; k < 2; k++) p.glare[k] = PSF_SIGMA;
 	p.glare[2] = (float)Years (curObs); // (the stars' motion)
 	p.misc[0] = gain;
 	for (int k = 0; k < 3; k++) p.misc[1 + k] = relBetaGal ? relBetaGal[k] : 0.0f; // (relativistic view: aberrated directions)

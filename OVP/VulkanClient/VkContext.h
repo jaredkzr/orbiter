@@ -26,6 +26,15 @@ namespace vkc {
 	/// (ORBITER_VK_FRAMETIME=<s>) a fixed one: exposure, sky adaptation and
 	/// the upscaler's history then do not depend on how fast a variant runs
 	double FrameDt (double measured);
+	/// the scene's light pre-exposed (camera exposure plan M3): light is in
+	/// physical units throughout (Doc/VulkanExposure.md), stored as P
+	/// times its value in 16-bit floats (Scene::preExp); off with
+	/// ORBITER_VK_SCENE32=1, which keeps it as it is in 32-bit floats (a
+	/// reference for comparisons)
+	bool PreExposed ();
+	/// the scene image's and its histories' format: 16-bit float, 32-bit with
+	/// the light not pre-exposed (its range: about 60 stops in a frame)
+	VkFormat HdrFormat ();
 
 	constexpr uint32_t FRAMES_IN_FLIGHT = 2;
 

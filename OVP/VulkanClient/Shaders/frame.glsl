@@ -59,11 +59,31 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	// id (its lights' spot.y; -1: none); the box's axes over its size (view
 	// space: dot (p - centre, axis) + 0.5 in [0, 1] inside)
 	vec4 flameOcc[4];
+	// the camera exposure: x unused; y: the pre-exposure P scene light is
+	// written with (1 in the env probe and with ORBITER_VK_SCENE32), z: 1/P
+	vec4 camera;
+	// the light of the bodies in the sky other than the one
+	// nearby - earthshine on the Moon, moonlight on the Earth: direction
+	// (view space); irradiance (rgb) on a plate facing it (the terrain's:
+	// PlanetLight is the nearby planet's and theirs together, for vessels)
+	vec4 skyBodyDir;
+	vec4 skyBodyLight;
+	// the night sky's light - the stars and the Milky Way (SkyAmbient.h) - per
+	// colour: xyz (2/3) of its dipole (view space), w its mean radiance
+	vec4 skyAmb[3];
 	LocalLight lights[MAX_LIGHTS];
 	vec4 runways[MAX_RUNWAYS * 4]; // bases' runways with markings (Scene.h RunwayGpu; runway.glsl)
 	vec4 pads[MAX_PADS * 3];       // their landing pads with markings (Scene.h PadGpu; pad.glsl)
 	vec4 marks[MAX_MARKS * 3];     // [basebuilder] their roads and pieces' ground patches (Scene.h MarkGpu; mark.glsl)
 } frame;
+
+// the camera's pre-exposure (M3): scene light as it is written, P times its
+// value, held below the half-float range (Scene::preExp). Every pass writing
+// light into the scene image or into an image composited into it applies it
+// once; multiplying passes (transmittance) don't
+#include "preexp.glsl"
+vec3 PreExp (vec3 c) { return frame.camera.y != 1.0 ? PreExpCap (c * frame.camera.y) : c; } // (P 1: the probe, ORBITER_VK_SCENE32 - as it is)
+vec4 PreExp (vec4 c) { return vec4 (PreExp (c.rgb), c.a); }
 
 // Relativistic view (the camera faster than 0.001 c): what the camera sees
 // of a point at rest in the Solar System's frame at p (view space, relative
@@ -131,7 +151,8 @@ float AmbientOcclusion ()
 layout(set = FRAME_SET, binding = 5) uniform sampler2D ssrMap;
 // the cities' road map: fine and coarse level (r: asphalt, g: pavement)
 layout(set = FRAME_SET, binding = 9) uniform sampler2D cityMap[3]; // fine, coarse road map; far built-up map
-vec4 ScreenReflection (vec2 ofs) { return frame.probe.z > 0.5 ? texture(ssrMap, gl_FragCoord.xy * frame.aoParams.xy + ofs) : vec4(0.0); }
+// (in scene units: the reflections are kept pre-exposed with this frame's P, SSR.cpp)
+vec4 ScreenReflection (vec2 ofs) { return frame.probe.z > 0.5 ? texture(ssrMap, gl_FragCoord.xy * frame.aoParams.xy + ofs) * vec4 (vec3 (frame.camera.z), 1.0) : vec4(0.0); }
 bool RTLighting () { return frame.rt.x > 0.5; }
 // the local lights that may reach this fragment (bits; light_tiles.comp):
 // its tile's, where it lies within the tile's depth range; else all
@@ -147,6 +168,17 @@ uvec2 LightMask (float zView)
 }
 vec4 RTVisibility () { return texture(rtVisMap, gl_FragCoord.xy * frame.aoParams.xy); }
 vec4 RTLightVisibility () { return texture(rtLightMap, gl_FragCoord.xy * frame.aoParams.xy); }
+// the night sky's light (the stars, the Milky Way) on a white surface with
+// normal N, less the part of the sky the planet nearby hides (its disc's
+// share of the hemisphere, as PlanetLight's reach)
+vec3 SkyAmbient (vec3 N)
+{
+	vec3 a = vec3(frame.skyAmb[0].w + dot(frame.skyAmb[0].xyz, N), frame.skyAmb[1].w + dot(frame.skyAmb[1].xyz, N),
+	              frame.skyAmb[2].w + dot(frame.skyAmb[2].xyz, N));
+	float s = frame.planetLight.w > 0.5 ? frame.planetDir.w : 0.0;
+	float c = clamp((dot(N, frame.planetDir.xyz) + s) / (1.0 + s), 0.0, 1.0);
+	return max(a, vec3(0.0)) * (1.0 - s * s * c * c);
+}
 // light of the planet nearby on a surface with normal N (a large source:
 // it reaches around the terminator of the surface)
 vec3 PlanetLight (vec3 N)

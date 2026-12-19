@@ -38,6 +38,7 @@ void main ()
 	vec4 res = cur;
 	if (pc.reset < 0.5 && all (greaterThanEqual (prev, vec2 (0.0))) && all (lessThanEqual (prev, vec2 (1.0)))) {
 		vec4 h = textureLod (history, prev, 0.0);
+		h.rgb *= pc.colScale;
 		h = clamp (h, m1 - 1.25 * sd, m1 + 1.25 * sd);
 		res = mix (h, cur, 0.12);
 	}

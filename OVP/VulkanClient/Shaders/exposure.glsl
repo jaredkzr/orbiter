@@ -4,8 +4,34 @@
 // Auto-exposure: luminance histogram of the scene and adapted exposure
 
 const int HIST_BINS = 256;
-const float LOG_LUM_MIN = -12.0; // log2 luminance of bin 1 (bin 0: darker)
-const float LOG_LUM_RANGE = 20.0;
+
+// the metering's parameters (PostFX AdaptParams; the histogram reads its range)
+layout(push_constant) uniform Params {
+	float dt;          // time since the last frame [s]
+	float key;         // metered luminance mapped to this value
+	float minLogExp;   // exposure limits (log2)
+	float maxLogExp;
+	float lowPct;      // metering window (fractions of the weighted samples)
+	float highPct;
+	float speedUp;     // adaptation rates [1/s] towards brighter and darker scenes
+	float speedDown;
+	float strength;    // fraction of the luminance difference compensated
+	float darkLogLum;  // samples below this (log2) count as black
+	float minLitFrac;  // lit fraction of the image needed to ignore the black
+	float flameFrac;   // fraction of the image's samples left out as flames: the brightest (0: none)
+	float logLumMin;   // log2 luminance of bin 1 (bin 0: darker): -40
+	float logLumRange; // of bins 1 .. HIST_BINS - 1: 68 stops
+	float rangeStops;  // > 0: samples this many stops below the brightest (the 98th percentile) count as black too: below what one exposure shows
+	float arithmetic;  // 1: the window's mean luminance, as a reflected-light meter integrates the light (K = 12.5); 0: the mean of its log
+	float subjectLogLum; // the camera: the focused vessel's incident-light reading (log2, as a luminance: Scene::MeterSubject)
+	float subjectWeight; // how far it, not the frame's mean, sets the exposure (0..1: its size on the screen)
+	float invPreExp;     // 1 / the camera's pre-exposure: the scene image holds P times the light (M3; 1: none)
+	float nightBias;     // the picture style: the key lower by this many stops per stop the metered light lies below EV100 10 (at most 12 stops counted)
+	float veilX, veilY, veilZ; // the camera: the Sun's direction (view space) for the lens's stray light (veil.glsl)
+	float veilK;               // its strength (0: none)
+	float invProjX, invProjY;  // 1 / the projection's x and y factors
+	float pad2, pad3;
+} pc;
 
 struct ExposureState {
 	float logExposure; // adapted exposure (log2)

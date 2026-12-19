@@ -262,7 +262,11 @@ void VulkanClient::clbkSetSetting (int index, float value)
 	g.Set (index, value);
 	// (the settings that apply at once)
 	if (ready && scene) ctx.SetRenderScale (g.renderScale); // (else when the session starts)
-	if (postfx) postfx->bloomStrength = g.bloom, postfx->autoExposure = g.autoExposure;
+	if (postfx) {
+		postfx->SetStyle (g.pictureStyle);
+		if (!postfx->glareEnv) postfx->glareShare = g.lensGlare;
+	}
+	if (postfx) postfx->eyeStrength = getenv ("ORBITER_VK_EYE") ? postfx->eyeStrength : g.eyeAdaptation, postfx->autoExposure = g.autoExposure;
 	if (scene) scene->ApplySettings ();
 }
 
@@ -429,14 +433,6 @@ void VulkanClient::clbkTimeJump (double simt, double simdt, double mjd)
 	if (scene) scene->OnTimeJump ();
 }
 
-namespace {
-	constexpr double DAYLIGHT_MAX_EXPOSURE = 1.3; // with the camera in sunlight
-	constexpr double NIGHT_MIN_EXPOSURE = 0.15;   // lowest exposure with the camera in darkness (flames lighting the view)
-	constexpr double NIGHT_METER_LOW = 0.4, NIGHT_METER_HIGH = 0.9; // metering window with the camera in darkness (PostFX meterLow/High)
-	constexpr double FLAME_DISPLAY = 3.0; // a flame's drawn core at night, exposed: this many times white (blown out)
-	constexpr double STAR_DISC_DISPLAY = 0.9; // a large star disc's centre, displayed
-}
-
 void VulkanClient::clbkRenderScene ()
 {
 	frameActive = false;
@@ -472,88 +468,16 @@ void VulkanClient::clbkRenderScene ()
 	if (postfx->autoExposure) {
 		float ll;
 		postfx->ExposureState (le, ll);
-		scene->SkyAdapt (ll, vkc::FrameDt (oapiGetSysStep ()));
 	}
 	if (PlumeRenderer *pr = scene->Plumes ()) pr->exposure = postfx->exposure * (postfx->autoExposure ? std::exp2 (le) : 1.0f);
+	scene->displayExposure = postfx->exposure * (postfx->autoExposure ? std::exp2 (le) : 1.0f);
 	scene->Render ();
 	ctx.GpuMark ("effects");
 	VkExtent2D sceneSize;
 	VkImageView sceneImage = scene->ResolveTemporal (sceneSize);
 	ctx.GpuMark ("temporal");
 	postfx->sunOnScreen = scene->SunOnScreen (postfx->sunUV);
-	{
-		double sl = scene->CameraSunlight ();
-		postfx->maxExposure = (float)std::exp2 (std::log2 (4.0) + (std::log2 (DAYLIGHT_MAX_EXPOSURE) - std::log2 (4.0)) * sl);
-		// deep in a gas giant's clouds the eye adapts further, but not
-		// fully: the light fading to darkness with depth stays seen
-		double dt = scene->DeckTransmittance (scene->CameraPos ());
-		if (dt < 1.0) postfx->maxExposure = std::max (postfx->maxExposure, (float)(4.0 + 4.0 * (1.0 - dt)));
-		// (a black hole's accretion disc in the lens: the eye adapts to it)
-		bool disc = scene->LensDisc ();
-		// (a star's disc large in view, many times brighter than lit
-		// surfaces: the eye adapts to it, its photosphere's detail seen)
-		// (the exposure then brings the disc's centre to about full
-		// brightness: the photosphere's granulation, spots and limb seen;
-		// lit surfaces near it, their light compressed, dimmer)
-		double teff = 5772.0;
-		double sa = scene->StarDiscAngle (&teff);
-		double fill = std::clamp ((sa - 0.02) / 0.08, 0.0, 1.0);
-		fill = fill * fill * (3.0 - 2.0 * fill);
-		// (at night the eye, a camera, adapts further down when a lit scene
-		// fills the view: a launch's flames lighting the smoke and the ground
-		// at many times daylight. The floor binds only then: a dark night
-		// scene meters far below it)
-		postfx->minExposure = disc ? 1e-4f : (float)std::exp2 (std::log2 (NIGHT_MIN_EXPOSURE) + (std::log2 (0.6) - std::log2 (NIGHT_MIN_EXPOSURE)) * std::clamp (sl, 0.0, 1.0));
-		postfx->adaptStrength = disc ? 0.9f : 0.6f;
-		// (at night the brightest lit samples are the flames themselves, drawn
-		// far brighter than anything they light: metered on them, a launch's
-		// vessel lit from behind by its flames stayed dark. In darkness the
-		// meter leaves out as many of the brightest samples as the flames
-		// cover (their solid angle, PlumeRenderer) and its window moves down
-		// somewhat: exposed for the scene the flames light, as a photograph of
-		// a night launch, the flames blown out. Tuned by the night launch
-		// shots (N2-night.md): the hull from below ~80/255, the pad cloud at
-		// 250 m within ~10 % of the plain meter. In sunlight: the plain meter)
-		{
-			double night = 1.0 - std::clamp (sl, 0.0, 1.0);
-			double lo = NIGHT_METER_LOW, hi = NIGHT_METER_HIGH;
-			postfx->meterLow = (float)(0.5 + (lo - 0.5) * night);
-			postfx->meterHigh = (float)(0.98 + (hi - 0.98) * night);
-			// the flames' share of the image (their solid angle over the view's)
-			double fl = 0.0;
-			if (PlumeRenderer *pr = scene->Plumes ())
-				fl = std::min (pr->SolidAngle () * scene->ProjX () * scene->ProjY () / 4.0, 0.9);
-			// (a crash fireball counts partly: the brightest 60 % of it left
-			// out, the rest metered - a mild darkening around it at night, not
-			// blinding; its hot core blown out)
-			if (FireballRenderer *fb = scene->Fireballs ())
-				fl = std::min (fl + 0.6 * fb->ScreenShare (), 0.9);
-			postfx->meterFlames = (float)(fl * night);
-			// (and exposed for them, as a photograph of a night launch: the
-			// flame's core blown out at FLAME_DISPLAY times white, the smoke
-			// it lights bright beside it and falling off, the sky black - the
-			// meter alone, leaving the flames out, exposed for the dark sky
-			// and the stars; smoke and pad then all evenly bright)
-			if (PlumeRenderer *pr = scene->Plumes ())
-				if (pr->FlameRadiance () > 0.0 && fl > 0.0) {
-					double w = night * std::clamp ((fl - 2e-4) / 2e-3, 0.0, 1.0);
-					double cap = FLAME_DISPLAY / pr->FlameRadiance ();
-					if (w > 0.0 && cap < postfx->maxExposure)
-						postfx->maxExposure = (float)std::exp2 (std::log2 (postfx->maxExposure) + (std::log2 (std::max (cap, (double)postfx->minExposure)) - std::log2 (postfx->maxExposure)) * w);
-				}
-		}
-		if (fill > 0.0 && !disc) {
-			float c[3];
-			Scene::StarDiscRGB (teff, c);
-			// (its brightest channel: a red dwarf's red unsaturated, its colour kept)
-			double lum = Scene::STAR_BRIGHTNESS * std::max ({ (double)c[0], (double)c[1], (double)c[2], 1e-3 });
-			double target = std::log2 (STAR_DISC_DISPLAY / lum);
-			// (a red dwarf's disc, dimmer than the Sun's, as bright: the eye adapts up)
-			auto blend = [&](float e) { return (float)std::exp2 (std::log2 (e) + (target - std::log2 (e)) * fill); };
-			postfx->maxExposure = blend (postfx->maxExposure);
-			postfx->minExposure = blend (postfx->minExposure);
-		}
-	}
+	CameraExposure ();
 	// relativistic view: the Doppler shift, before the exposure
 	postfx->rel.on = scene->RelView ();
 	if (postfx->rel.on) {
@@ -563,10 +487,108 @@ void VulkanClient::clbkRenderScene ()
 		scene->RelSelfView (postfx->rel.self);
 		postfx->rel.prepass = scene->PrepassView ();
 	}
+	// ORBITER_VK_EXPOSURE_LOG=<csv>: the exposure each frame, in physical terms
+	// (camera exposure plan M0): the scene's unit is a sunlit white surface at
+	// 1 AU, 4.0e4 cd/m^2; displayed white is then 4.0e4 / E cd/m^2, and a camera
+	// saturating there (ISO 100, L_max = 1.2 * 2^EV100) is at EV100 = log2 (Lw / 1.2)
+	if (static const char *expLog = getenv ("ORBITER_VK_EXPOSURE_LOG"); expLog && *expLog) {
+		static FILE *f = nullptr;
+		static long n = 0;
+		if (!f && (f = fopen (expLog, "w")))
+			fprintf (f, "frame,simt,metered_log2,metered_cdm2,log2_exposure,white_cdm2,ev100,min_exposure,max_exposure,meter_low,meter_high,meter_flames,adapt_strength,sky_boost_stops,subject_ev100,subject_weight\n");
+		if (f) {
+			float le2 = 0.0f, ll2 = 0.0f;
+			postfx->ExposureState (le2, ll2);
+			double E = postfx->exposure * (postfx->autoExposure ? std::exp2 ((double)le2) : 1.0);
+			double white = 4.0e4 / std::max (E, 1e-30);
+			fprintf (f, "%ld,%.3f,%.3f,%.6g,%.3f,%.6g,%.2f,%.4g,%.4g,%.3f,%.3f,%.4f,%.2f,%.2f,%.2f,%.3f\n", n++, oapiGetSimTime (), ll2, 4.0e4 * std::exp2 ((double)ll2),
+				std::log2 (E), white, std::log2 (white / 1.2), postfx->minExposure, postfx->maxExposure, postfx->meterLow, postfx->meterHigh,
+				postfx->meterFlames, postfx->adaptStrength, 0.0, // (sky_boost_stops: none since the old model went)
+				// (the subject's reading as the EV100 it alone would give: log2 (8 L), L in cd/m^2)
+				std::log2 (4.0e4 * 8.0) + scene->subjectLogLum, scene->subjectWeight);
+			fflush (f);
+		}
+	}
 	postfx->Apply (sceneImage, sceneSize);   // HDR scene -> backbuffer
 	ctx.GpuMark ("post");
 	if (!CleanShotFrame ()) Render2DOverlay (); // panels, MFDs and HUD
 	ctx.CpuMark ("overlay");
+}
+
+void VulkanClient::CameraExposure ()
+{
+	// The camera (exposure plan M1, decisions D1-D8): one metered exposure
+	// for everything in view, fully compensated (PostFX::Meter), within the
+	// limits of a camera: from EV100 -8 (D2: wide open for the night sky,
+	// the brightest Milky Way at about 5 % of white) to EV100 +22. A camera's
+	// displayed white is L_max = 1.2 * 2^EV100 cd/m^2 (ISO 100, q 0.65), the
+	// scene's unit 4.0e4 cd/m^2: the exposure E = 4.0e4 / L_max.
+	// (ORBITER_VK_EV_LIMITS=lo,hi for the G1 sheets)
+	static double evLo = -8.0, evHi = 22.0;
+	static bool read = false;
+	if (!read) {
+		read = true;
+		if (const char *e = getenv ("ORBITER_VK_EV_LIMITS")) sscanf (e, "%lf,%lf", &evLo, &evHi);
+	}
+	auto exposureAt = [](double ev) { return 4.0e4 / (1.2 * std::exp2 (ev)); };
+	// D7: a star's photosphere or an accretion disc filling much of the
+	// view is far beyond any camera's range (EV100 30-41): an automatic
+	// neutral-density (solar) filter engages, up to ND_STOPS darker
+	constexpr double ND_STOPS = 20.0;
+	double teff = 5772.0;
+	double sa = scene->StarDiscAngle (&teff);
+	double fill = std::clamp ((sa - 0.02) / 0.08, 0.0, 1.0);
+	fill = fill * fill * (3.0 - 2.0 * fill);
+	double nd = scene->LensDisc () ? ND_STOPS : ND_STOPS * fill;
+	postfx->maxExposure = postfx->floorExposure = (float)exposureAt (evLo);
+	postfx->minExposure = (float)exposureAt (evHi + nd);
+	postfx->adaptStrength = 1.0f;
+	// an averaging meter over the lit samples (the darkest and the
+	// brightest few left out: glints, the Sun's disc), the photographic key
+	// on their mean; engine flames at night left out as before (exposure
+	// plan G2: metering modes)
+	postfx->meterLow = 0.1f, postfx->meterHigh = 0.95f;
+	double night = 1.0 - std::clamp (scene->CameraSunlight (), 0.0, 1.0);
+	double fl = 0.0;
+	if (PlumeRenderer *pr = scene->Plumes ())
+		fl = std::min (pr->SolidAngle () * scene->ProjX () * scene->ProjY () / 4.0, 0.9);
+	if (FireballRenderer *fb = scene->Fireballs ())
+		fl = std::min (fl + 0.6 * fb->ScreenShare (), 0.9);
+	postfx->meterFlames = (float)(fl * night);
+	// G1 (the user: the focused object properly exposed): the focused
+	// vessel metered by the light falling on it, in place of the frame's
+	// mean as far as it fills the screen (Scene::MeterSubject)
+	static const bool subjectOff = getenv ("ORBITER_VK_SUBJECT_METER") && !atoi (getenv ("ORBITER_VK_SUBJECT_METER"));
+	postfx->subjectLogLum = scene->subjectLogLum;
+	postfx->preExp = scene->preExp; // (the scene image holds P times the light, M3)
+	postfx->subjectWeight = subjectOff ? 0.0f : scene->subjectWeight;
+	// the lens's stray light from the Sun (G1, M2: veil.glsl), a share of
+	// its light (ORBITER_VK_VEIL=share)
+	// (the picture style's lens: its veil a share of it)
+	static const char *veilEnv = getenv ("ORBITER_VK_VEIL");
+	const float veilShare = veilEnv ? (float)atof (veilEnv) : postfx->veilShare * postfx->look.veilScale;
+	double irr;
+	postfx->veilK = scene->SunAtLens (postfx->veilDir, irr) ? (float)(irr * veilShare) : 0.0f;
+	postfx->invProj[0] = (float)(1.0 / scene->ProjX ()), postfx->invProj[1] = (float)(-1.0 / scene->ProjY ());
+	// the Sun in the view (exposure plan G4): the camera opens no further
+	// than SUN_CAP stops past the exposure for a sunlit white (0.875 / the
+	// Sun's light at the lens) - it does not expose for its own glare
+	// (which had left a white blob in grey fog); fading out with the Sun
+	// 40 to 70 degrees off the axis (ORBITER_VK_SUN_CAP=stops, < 0: none)
+	static const double sunCap = getenv ("ORBITER_VK_SUN_CAP") ? atof (getenv ("ORBITER_VK_SUN_CAP")) : 3.0;
+	if (sunCap >= 0.0 && postfx->veilK > 0.0f && irr > 0.0) {
+		double len = std::sqrt ((double)postfx->veilDir[0] * postfx->veilDir[0] + (double)postfx->veilDir[1] * postfx->veilDir[1] + (double)postfx->veilDir[2] * postfx->veilDir[2]);
+		double ang = std::acos (std::clamp ((double)postfx->veilDir[2] / std::max (len, 1e-9), -1.0, 1.0)) * 57.29578;
+		double t = std::clamp ((70.0 - ang) / 30.0, 0.0, 1.0);
+		t = t * t * (3.0 - 2.0 * t);
+		double cap = 0.875 * PI / irr * std::exp2 (sunCap);
+		if (cap < postfx->maxExposure)
+			postfx->maxExposure = (float)std::exp2 (std::log2 ((double)postfx->maxExposure) * (1.0 - t) + std::log2 (cap) * t);
+	}
+	// the Sun's disc on the screen [screen heights], for the flare's ghosts
+	postfx->sunDiscR = (float)(sa * scene->ProjY () * 0.5);
+	// the picture style's fill light (meshshade.glsl, tile_main.glsl)
+	scene->fillLight = postfx->look.fill;
 }
 
 void VulkanClient::WarmUp ()

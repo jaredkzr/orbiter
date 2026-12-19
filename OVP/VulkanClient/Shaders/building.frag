@@ -139,7 +139,7 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 				sf.metal = mix(sf.metal, 0.6, inDoor);
 				// (at night: light under it, the gap at its foot)
 				float dark = smoothstep(0.06, -0.06, dot(vUpView, frame.sunDir.xyz));
-				sf.emis += vec3(1.0, 0.85, 0.6) * 0.6 * dark * inDoor * (1.0 - smoothstep(0.0, 0.25, y));
+				sf.emis += vec3(1.0, 0.85, 0.6) * 0.6 * 4e-3 * dark * inDoor * (1.0 - smoothstep(0.0, 0.25, y)); // (exposure plan M2: about 100 cd/m^2)
 				sf.N = normalize(mix(sf.N, Ng, frameD));
 			}
 			if (inDoor > 0.99) return;
@@ -247,7 +247,7 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 			: c < 0.68 ? vec3(1.0, 0.66, 0.36) : c < 0.95 ? vec3(0.88, 0.88, 0.92) : vec3(0.55, 0.65, 1.0);
 		float lum = WIN_LUM * (use == 2 ? 2.0 : 1.0) * (ws == WS_PORTHOLE ? 2.0 : 1.0) * (r < 0.18 ? 0.6 : 1.0) * (0.6 + 0.8 * Rnd(cell, fseed, 14u));
 		lc = mix(lc, vec3(0.95, 0.8, 0.62), far); // (the average)
-		sf.emis += lc * (lum * lit * glass * dark);
+		sf.emis += lc * (lum * lit * glass * dark * 4e-3); // (exposure plan M2: a lit window from outside about 10-100 cd/m^2)
 	}
 	sf.base = mix(sf.base, frameCol * frameCol, frm);
 	sf.base = mix(sf.base, glassBase, glass);
@@ -342,9 +342,9 @@ void main()
 	ambientShare = mix(0.15, 1.0, smoothstep(-0.25, 0.0, dot(vUpView, frame.sunDir.xyz)));
 	vec3 col = SurfaceLight(sf.base, mat, sun, debug);
 	if (debug) {
-		outColor = vec4(col, 1.0);
+		outColor = vec4(PreExp(col), 1.0);
 		return;
 	}
 	col += sf.emis;
-	outColor = vec4(AerialPerspective(col), 1.0);
+	outColor = vec4(PreExp(AerialPerspective(col)), 1.0); // (the camera: pre-exposed, M3)
 }
