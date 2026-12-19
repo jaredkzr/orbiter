@@ -946,6 +946,8 @@ void main()
 	vec3 irr = ambT * ao * ambNight * detailSky + (frame.sunColor.rgb * sunT * sunRefl + (PartOn(2048) ? LocalLighting(vPosView, N, lv) : vec3(0.0))) * aoDirect;
 	// (exposure plan M2: earthshine on the Moon, moonlight on the Earth)
 	irr += frame.skyBodyLight.rgb * max(dot(N, frame.skyBodyDir.xyz), 0.0) * aoDirect;
+	// (the picture style's fill light, on the day side's shadows)
+	if (frame.camera.w > 0.0 && tile.params.z < 0.5) irr += frame.sunColor.rgb * (frame.camera.w * 0.7 * ao * smoothstep(0.0, 0.15, dot(Ng, L)));
 	vec3 col = base * irr;
 	// street lamps, lit when the sun is down
 	col += base * cityLight * smoothstep(0.05, -0.03, dot(Ng, L));

@@ -77,7 +77,7 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	float ao = draw.maps.y > 0.5 ? 1.0 : AmbientOcclusion();
 	float aoDirect = mix(1.0, ao, frame.aoParams.z); // contact darkening in direct light too
 	// under an overcast: the sky-shaped ambient (C3), dimmer towards the ground below
-	vec3 amb = frame.ambient.rgb;
+	vec3 amb = frame.ambient.rgb + SkyAmbient(N); // (the stars' and the Milky Way's light: deep space, night)
 	if (hasAtm && frame.overcast.w > 0.0 && AtmOvercast()) {
 		vec3 nP = normalize(pPlanet);
 		vec3 upV = normalize(transpose(mat3(atm.viewToPlanet)) * nP);
@@ -93,6 +93,12 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	float roughS = frame.overcast.w > 0.0 ? sqrt(min(rough * rough + 0.5 * frame.overcast.w, 1.0)) : rough;
 	vec3 col = diffuse * (amb * ao * ambientShare + (sun * NoL + LocalLighting(vPosView, N, lv)) * aoDirect);
 	col += diffuse * PlanetLight(N) * rv.z; // sunlight reflected by the planet nearby
+	// the picture style's fill light (Cinematic): a share of the sunlight
+	// reaching the vessel (none in a planet's shadow), from the camera's
+	// side - standing in for the light its sunlit parts throw on the rest,
+	// which is not traced; what is in its own shadow keeps its shape
+	if (frame.camera.w > 0.0)
+		col += diffuse * SunColorAt(vPosView) * draw.light.rgb * sunAtm * (frame.camera.w * ao * mix(0.35, 1.0, NoV));
 	col += sun * SpecularBRDF(N, V, L, F0, roughS) * PI;
 	if (reflectivity > 0.0) {
 		vec3 R = reflect(-V, N);

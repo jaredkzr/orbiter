@@ -32,7 +32,38 @@ public:
 	/// ghost's share of the Sun's light on the screen (ORBITER_VK_FLARE);
 	/// the Sun's disc radius [screen heights], for the ghosts
 	float glareShare = 0.05f, glareFalloff = 0.7f, ghostShare = 1e-4f;
+	bool glareEnv = false; // (ORBITER_VK_GLARE: share and falloff as given, the style's lens not applied)
 	float sunDiscR = 0.0f;
+	/// the eye's local adaptation (not a camera's): where the light about a
+	/// place - the scene as the lens spreads it, the glare chain's level
+	/// eyeLevel and coarser (0: the glare itself), normalised - would be shown brighter than
+	/// eyeThreshold times white, the place is shown dimmer by that excess
+	/// to the power eyeStrength (0: a camera, none; 1: such regions all at
+	/// the threshold), at most EYE_MAX_STOPS stops: lit regions at night
+	/// keep their detail, the lamps' glare its true size. (The Eye
+	/// adaptation setting; ORBITER_VK_EYE=strength,threshold,level)
+	float eyeStrength = 0.6f, eyeThreshold = 1.0f;
+	int eyeLevel = 0;
+	/// The picture style (GfxSettings::pictureStyle): how the scene's light
+	/// becomes the picture. Camera: a sensor's linear record - the frame's
+	/// mean at 0.104 of white, a shoulder that never reaches white, the full
+	/// lens glare. Cinematic: a print - the mean at mid-grey, contrast and
+	/// colour about it, white reached, a glow on what is brighter than
+	/// white, a fill light in the shadows of sunlit vessels (Scene), night
+	/// kept darker than day, a cleaner lens. (ORBITER_VK_LOOK=key,contrast,
+	/// saturation,fill,night,glow,subject,white overrides the style's values)
+	struct Look {
+		float key = 12.5f / 120.0f; ///< the frame's mean shown at this share of white
+		float subjectStops = 0.0f;  ///< the focused vessel's reading shown this many stops brighter (its own key 0.104)
+		float contrast = 1.0f;      ///< the print's contrast about mid-grey (1: none)
+		float saturation = 1.0f;
+		float white = 0.0f;         ///< the shoulder reaches white at this many times white (0: never)
+		float fill = 0.0f;          ///< the fill light: a share of the sunlight on a vessel (Scene)
+		float nightBias = 0.0f;     ///< the key lower by this many stops per stop the light is below EV100 10
+		float glow = 0.0f;          ///< the highlights' glow: a share of the light above white, spread a few pixels
+		float glareScale = 1.0f, glareFalloff = 0.7f, veilScale = 1.0f; ///< the lens: its glare (of the Lens glare setting), the glare's fall over the levels, the Sun's veil (of veilShare)
+	} look;
+	void SetStyle (int style);
 	/// Relativistic view: the scene Doppler shifted per pixel before the
 	/// exposure (doppler.frag); off unless set for the frame
 	struct Relativity {
@@ -50,6 +81,8 @@ public:
 	/// frame: VulkanClient::CameraExposure), and how far the exposure follows
 	/// the metered luminance (log2: 1 fully)
 	float maxExposure = 4.0f;
+	/// the exposure at the camera's EV floor (maxExposure without the Sun's cap): the print's contrast fades out near it
+	float floorExposure = 4.0f;
 	float minExposure = 0.6f, adaptStrength = 1.0f;
 	/// metering window: the lit samples' luminance averaged between these
 	/// fractions of them (the Sun's disc and glints left out)

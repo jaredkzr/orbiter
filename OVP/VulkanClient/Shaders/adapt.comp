@@ -69,7 +69,10 @@ void main ()
 	// incident-light meter at it, in place of the frame's mean as far as
 	// it fills the screen - the subject properly exposed, whatever is behind)
 	avg = mix (avg, pc.subjectLogLum, pc.subjectWeight);
-	float target = clamp ((log2 (pc.key) - avg) * pc.strength, pc.minLogExp, pc.maxLogExp);
+	// (the picture style: night stays night - the key falls as the metered
+	// light falls below EV100 10, 2^-8.3 scene units; Cinematic only)
+	float bias = -pc.nightBias * clamp (-8.3 - avg, 0.0, 12.0);
+	float target = clamp ((log2 (pc.key) + bias - avg) * pc.strength, pc.minLogExp, pc.maxLogExp);
 
 	float cur = state.s.logExposure;
 	float rate = target < cur ? pc.speedUp : pc.speedDown; // scene brighter: exposure falls

@@ -2974,11 +2974,15 @@ bool VVessel::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double
 // flame (60 times) and, at night with the exposure set by the flame, the
 // column below it was white for 200 m, the flame lost in it; photographs
 // show the flame, the smoke by it dimmer, its far side dark. (Five times
-// the drawn share: the smoke at the flame's end still glows, as in photos
-// of night launches; the bare ratio left it a little dull)
+// the drawn share had been clamped to the whole light for a solid motor:
+// the night launch's smoke outshone its flame and set the exposure at
+// EV100 18, the pad and sky black, where photographs are taken at 10-12.
+// A twentieth of it (exposure plan G4): the flame dominant, the smoke by it
+// glowing and darker away from it, the towers seen, EV100 14.4.
+// ORBITER_VK_SMOKE_GAIN for tests)
 static float SmokeShare (const PlumeInfo &info)
 {
-	constexpr double GAIN = 5.0;
+	static const double GAIN = getenv ("ORBITER_VK_SMOKE_GAIN") ? atof (getenv ("ORBITER_VK_SMOKE_GAIN")) : 0.05;
 	auto lum = [](const float *v) { return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
 	double l = lum (info.lightCol);
 	return l > 0.0 ? (float)std::clamp (GAIN * lum (info.radiance) / l, 0.0, 1.0) : 1.0f;

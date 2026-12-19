@@ -17,6 +17,7 @@
 #include "PlasmaTrail.h"
 #include "SkySettings.h"
 #include "FrameState.h"
+#include "SkyAmbient.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -643,6 +644,22 @@ private:
 
 	std::unique_ptr<StarSphere> stars;
 	std::unique_ptr<GalaxySky> galaxy;
+	// the night sky's light on what it surrounds (SkyAmbient.h): the stars
+	// drawn as points (from the observer at the start) and the bake in front
+	// (read again for each new one: skyAmbientGen)
+	// (stars: summed from the catalogue at skyStarsObs; seen from more than
+	// a parsec away, the diffuse light times their share of it there,
+	// skyStarRatio - the catalogue is not kept, and far out the stars drawn
+	// are mostly generated)
+	skyambient::Moments skyStars, skyDiffuse, skyStarsShown;
+	galactic::Observer skyStarsObs;
+	double skyStarRatio[3] = { -1.0, -1.0, -1.0 };
+	unsigned skyAmbientGen = 0;
+	double skyAmbientScale = 1.0; // (ORBITER_VK_SKY_AMBIENT: a scale for tests; 0: none)
+public:
+	/// the picture style's fill light: a share of the sunlight on a vessel, lighting its shadows (PostFX::Look; set each frame)
+	float fillLight = 0.0f;
+private:
 	std::unique_ptr<StarField> starField; // (the catalogue's stars)
 	std::unique_ptr<class BlackHoleLens> lens; // (the sky seen near a black hole)
 	bool lensOn = false;   // this frame's sky through a black hole's spacetime

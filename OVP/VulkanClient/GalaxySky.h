@@ -73,6 +73,8 @@ public:
 	VkDescriptorSetLayout DrawLayout () const { return drawLayout; }
 	VkDescriptorSet DrawSet () const { return drawSet[front][fade > 0.0f ? 1 : 0]; }
 	float Fade () const { return fade; }
+	/// counts the bakes shown in front (each finished crossfade; 1: the first)
+	unsigned Generation () const { return generation; }
 	void DisplayParams (const Display &dsp, float colour[3][NBAND]) const;
 
 	/// limiting magnitude of the stars drawn as points (the rest is
@@ -174,6 +176,7 @@ private:
 		float limit = 0.0f; // of the stars left out (drawn as points)
 	} cubes[2];
 	int front = 0;            // cube drawn
+	unsigned generation = 0;  // bakes shown in front (Generation)
 	float fade = 0.0f;        // of the back cube over the front one, after a bake
 	bool baking = false;      // into the back cube
 	bool bakeAgain = false;   // (the star limit changed)
