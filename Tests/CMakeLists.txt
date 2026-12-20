@@ -885,6 +885,8 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.StackPlaybackTest PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED StackRecording ENVIRONMENT "ORBITER_NO_SCATTER=1;ORBITER_DAMAGE=0")
 	# (the destruction test needs the damage model on)
 	set_tests_properties(Scenario.DestructionTest Scenario.FocusLossTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=1")
+	# (only the overloaded joints break: a vessel breaks up when its core fails)
+	set_tests_properties(Scenario.JointBreakupTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=1")
 	# the Shuttle's boosters into the sea at time acceleration, damage model on
 	set_tests_properties(Scenario.SrbSplashTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 
@@ -1134,9 +1136,9 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Audio.DockingCabinCheck PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED AudioDockingCabin)
 		# a part breaking off, a crash (Audio/Contacts.h, logged): the structure
-		# test's DROP, dropped from 150 m, flat but its nose 3 deg up - its
-		# forward section breaks off on the ground at some 40 m/s, then it is
-		# destroyed in the impact (what is left of it slowed to 30-40 m/s)
+		# test's DROP, dropped from 250 m, flat but its nose 3 deg up - its
+		# forward section breaks off on the ground at some 50 m/s, then it is
+		# destroyed in the impact, its core overloaded (at some 65 m/s)
 		add_test(
 			NAME "Audio.Destruction"
 			COMMAND ${ORBITER_TEST_EXE} "--scenariox=${CMAKE_SOURCE_DIR}/Scenarios/Tests/DestructionTest.scn" "--fixedstep=0.02"
@@ -2206,6 +2208,12 @@ if (ORBITER_TEST_EXE)
 		endif()
 		set_property(TEST Damage.${test_name} APPEND PROPERTY ENVIRONMENT "ORBITER_DAMAGE=1")
 	endforeach()
+	# (its DG on the Moon loses its nose against the boulder and rests there,
+	# damaged: hull-vertex ground contacts and its piece settling against it
+	# make each step slow - some 130 s for its 45 s)
+	if (TEST Damage.ScatterCollisionTest)
+		set_tests_properties(Damage.ScatterCollisionTest PROPERTIES TIMEOUT 300)
+	endif()
 endif()
 
 # Every test runs with the damage model as it says, never as the build's

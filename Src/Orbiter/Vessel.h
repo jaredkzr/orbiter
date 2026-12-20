@@ -1942,6 +1942,7 @@ private:
 	std::vector<Vector> part_F, part_Fc;         // forces on the parts in the step (vessel frame): the vessel's own, contacts
 	Vector part_Frec;                            // (the vessel's own recorded on their parts)
 	Vector contact_tau;                          // moment of the contact forces about the centre of gravity
+	std::vector<Vector> part_tc;                 // ... of those on each part (the joints that give: what is left no longer turns by them)
 	std::vector<Vector> part_vx;                 // velocity of what each part touched in the step, before (global; weighted by the impulse)
 	std::vector<double> part_jx;                 // ... the impulses' sum (0: not touched)
 	std::vector<double> part_hit;                // closing speed of the hardest blow on each part in the step (fragments)

@@ -4275,6 +4275,7 @@ void Vessel::UpdateBodyForces ()
 		part_Fc.assign (np, Vector (0,0,0));
 		part_Frec.Set (0,0,0);
 		contact_tau.Set (0,0,0);
+		part_tc.assign (np, Vector (0,0,0));
 		contact_sr = 1.0;
 		part_vx.assign (np, Vector (0,0,0));
 		part_jx.assign (np, 0.0);
@@ -5664,6 +5665,7 @@ void Vessel::ContactsResolved (const std::vector<contact::Point> &pts, int index
 		while (!part_lost.empty () && PartLost (part) && sm.Parts()[part].parent >= 0) part = sm.Parts()[part].parent;
 		part_Fc[part] += F;
 		contact_tau += crossp (F, rv - dmg.cg);
+		if (part < (int)part_tc.size()) part_tc[part] += crossp (F, rv - dmg.cg);
 		// (what it touched: its velocity there before the step)
 		if (part < (int)part_vx.size()) {
 			int o = p.a == index ? p.b : p.a;
@@ -5749,6 +5751,19 @@ void Vessel::UpdateStructuralLoads ()
 				if (!PartLost ((int)j)) part_F[j] += tide (parts[j].cg - dmg.cg) * parts[j].mass;
 		}
 	}
+	// spun up: the core's halves pulled apart by its own turning, as by the
+	// tides above (its parts' joints, overloaded, give one by one below; the
+	// core itself then fails at this)
+	{
+		double lim = structure::LOADFACTOR * structure::SAFETY * structure::CORE_FACTOR * structure::G0;
+		double arm = 0.5 * (np < 2 ? size : parts[0].radius);
+		if (s0->omega.length2() * arm > lim) {
+			char cbuf[96];
+			snprintf (cbuf, sizeof (cbuf), "torn apart spinning at %0.1f rad/s", s0->omega.length());
+			Destroy (cbuf);
+			return;
+		}
+	}
 	// [impl13] the core alone - a vessel of one piece, or one whose other parts have all gone (a
 	// pod after its stages were dropped): no joint at the core to break, so nothing ever broke it
 	// (the acceptance playtest's pod hit the ground at 5.5 km/s and bounced on). It breaks up when
@@ -5799,19 +5814,152 @@ void Vessel::UpdateStructuralLoads ()
 	// the contacts, not the share of it taken as force in the step.
 	double hJ = td.SimDT / std::max (contact_sr, 1e-6);
 	part_load.assign (np, 0.0f);
-	double coreMax = 0.0;
-	int worst = -1;
-	for (size_t j = 1; j < np; j++) {
-		if (PartLost ((int)j) || parts[j].strength <= 0.0) continue;
-		double r = L[j].length() / parts[j].strength;
-		part_load[j] = (float)r;
-		// ([parts] a given weak link at the core breaks alone, up to what
-		// the core's side of it is designed for)
-		double rc = parts[j].coreRef > parts[j].strength ? L[j].length() / parts[j].coreRef : r;
-		if (parts[j].parent == 0 && rc > coreMax) coreMax = rc, worst = (int)j;
+	for (size_t j = 1; j < np; j++)
+		if (!PartLost ((int)j) && parts[j].strength > 0.0) part_load[j] = (float)(L[j].length() / parts[j].strength);
+
+	// Which joints give. Overloaded joints break, the core's own as any
+	// other, the most overloaded first (with those beyond it that are
+	// overloaded themselves, the outermost first: pieces of their own).
+	// What is left moves then by the forces that still reach it - its own
+	// parts' and, from each joint that gave, its strength - and the joints
+	// left are loaded anew by that motion: a blow that tears a gear leg off
+	// does not decelerate the rest of the vessel as if the leg had held
+	// (nor load its wings by that deceleration).
+	std::vector<char> cut (np, 0);   // (in a subtree breaking off in this step)
+	std::vector<int> brk;            // (the joints breaking, in order)
+	std::vector<Vector> brkL (np);   // (the load of each when it gave)
+	std::vector<Vector> brkJ (np);   // (the impulse its piece keeps, vessel frame)
+	Vector Jstay;                    // (what the joints that gave could not pass on, and their pieces could not take: the rest of the vessel took it)
+	double coreLoad = 0.0, coreDesign = 0.0;
+	{
+		std::vector<Vector> Fp (np), rp (np);
+		for (size_t j = 0; j < np; j++) Fp[j] = part_F[j] + part_Fc[j], rp[j] = parts[j].cg - dmg.cg;
+		Vector ar (a), alr (alpha);
+		std::vector<Vector> Lr (L);
+		for (size_t round = 0; round < np; round++) {
+			// (the overloaded joints, the outermost first: those further in
+			// no longer carry them; and the forces on the parts beyond each)
+			std::vector<Vector> Lo (Lr), Fs (np);
+			for (size_t j = np; j-- > 0; ) {
+				if (PartLost ((int)j) || cut[j]) continue;
+				Fs[j] += Fp[j];
+				if (parts[j].parent >= 0) Fs[parts[j].parent] += Fs[j];
+			}
+			std::vector<char> over (np, 0), take (np, 0);
+			int pick = -1;
+			double most = 1.0;
+			bool struck = false;
+			for (size_t j = np; j-- > 1; ) {
+				if (PartLost ((int)j) || cut[j] || parts[j].strength <= 0.0) continue;
+				double r = Lo[j].length() / parts[j].strength;
+				if (r <= 1.0) continue;
+				over[j] = 1;
+				for (int k = parts[j].parent; k >= 0; k = parts[k].parent) Lo[k] -= Lo[j], Fs[k] -= Fs[j];
+				if (r > most) most = r, pick = (int)j;
+				// (struck: the forces on its parts alone are more than the
+				// joint can pass on - it gives whatever the others do)
+				if (Fs[j].length() > parts[j].strength) take[j] = 1, struck = true;
+			}
+			if (pick < 0) break;
+			// (the joints struck give together; else the most overloaded
+			// alone - loaded by the motion of the whole, which changes as
+			// parts go; and with each, the overloaded ones beyond it)
+			if (!struck) take[pick] = 1;
+			for (size_t j = 1; j < np; j++)
+				if (!PartLost ((int)j) && !cut[j] && parts[j].parent >= 0 && take[parts[j].parent] > 0) take[j] = 2;
+			for (size_t j = np; j-- > 1; ) {
+				if (!take[j]) continue;
+				cut[j] = 1;
+				if (!over[j]) continue;
+				brk.push_back ((int)j);
+				brkL[j] = Lo[j];
+				part_load[j] = (float)(Lo[j].length() / parts[j].strength);
+				// (the impulse the joint did not pass on stays with its piece -
+				// bounded by what the parts beyond it touched: the piece is
+				// stopped by it at most; the rest of it stays with the vessel)
+				Vector Jx (-Lo[j] * ((1.0 - parts[j].strength / Lo[j].length()) * hJ));
+				std::vector<int> sub (1, (int)j);
+				for (size_t i = 0; i < sub.size(); i++)
+					for (int c : parts[sub[i]].children)
+						if (!PartLost (c) && std::find (brk.begin(), brk.end(), c) == brk.end()) sub.push_back (c);
+				double m = 0.0;
+				for (int k : sub) m += parts[k].mass;
+				const StateVectors &s = (g_bStateUpdate && s1 && s1 != s0) ? *s1 : *s0;
+				brkJ[j] = tmul (s.R, BoundKept (sub, mul (s.R, Jx) / m)) * m;
+				Jstay += Jx - brkJ[j];
+			}
+			// (what is left: the forces that reach it, its mass, its inertia;
+			// the parts' moments of inertia as point masses and spheres, the
+			// vessel's scaled by the share of it left)
+			Vector Fr, taur (Amom + contact_tau), Ia, Ik;
+			double Mr = mass;
+			for (size_t j = 0; j < np; j++) {
+				if (PartLost ((int)j)) continue;
+				const Vector &r = rp[j];
+				double m = parts[j].mass + (j == 0 ? mextra : 0.0), s2 = 0.4 * parts[j].radius * parts[j].radius;
+				Vector Ij (m * (r.y*r.y + r.z*r.z + s2), m * (r.x*r.x + r.z*r.z + s2), m * (r.x*r.x + r.y*r.y + s2));
+				Ia += Ij;
+				if (!cut[j]) { Fr += Fp[j], Ik += Ij; continue; }
+				Mr -= m;
+				taur -= crossp (part_F[j], r) + (j < part_tc.size() ? part_tc[j] : Vector (0,0,0));
+				int pj = parts[j].parent;
+				if (pj >= 0 && !cut[pj] && brkL[j].length() > 0.0) { // (a joint that gave: its strength, on the part it hung from, between the two)
+					Vector T (-brkL[j] * std::min (1.0, parts[j].strength / brkL[j].length()));
+					Fr += T, taur += crossp (T, (r + rp[pj]) * 0.5);
+				}
+			}
+			Mr = std::max (Mr, 1e-3 * mass);
+			Vector Ir (I.x * Ik.x / std::max (Ia.x, 1e-9), I.y * Ik.y / std::max (Ia.y, 1e-9), I.z * Ik.z / std::max (Ia.z, 1e-9));
+			Ir.x = std::max (Ir.x, 1e-3 * I.x), Ir.y = std::max (Ir.y, 1e-3 * I.y), Ir.z = std::max (Ir.z, 1e-3 * I.z);
+			ar = Fr / Mr;
+			alr = Vector (taur.x / Ir.x, taur.y / Ir.y, taur.z / Ir.z);
+			// (the joints left, loaded by that motion)
+			for (size_t j = 0; j < np; j++) Lr[j] = Vector (0,0,0);
+			for (size_t j = np; j-- > 0; ) {
+				if (PartLost ((int)j) || cut[j]) continue;
+				const structure::Part &p = parts[j];
+				double m = p.mass + (j == 0 ? mextra : 0.0);
+				Vector aj (ar + crossp (rp[j], alr) + crossp (crossp (rp[j], w), w));
+				Lr[j] += aj * m - Fp[j];
+				if (p.parent >= 0) Lr[p.parent] += Lr[j];
+			}
+			for (size_t j = 1; j < np; j++)
+				if (!PartLost ((int)j) && !cut[j] && parts[j].strength > 0.0) part_load[j] = (float)(Lr[j].length() / parts[j].strength);
+		}
+
+		// The core itself fails when the forces put into it - those on the
+		// core part (contacts where it touches, thrust, air), each joint's
+		// (one that gave, at its strength) and its own inertia (its
+		// structure, the propellant and payload it holds), in balance -
+		// exceed CORE_FACTOR times what it is built to carry: its share of
+		// the design load factor and the strengths of the joints it holds.
+		// (Half the sum of the forces' magnitudes: two equal forces pulling
+		// it apart load it with one of them. A joint passes on at most its
+		// strength: what reaches the core through its joints is bounded; a
+		// blow on the core itself - its belly on the ground, a ship
+		// striking it - is not, nor is one the pieces broken off could not
+		// carry off: a ship's nose crushed against another's at speed, the
+		// rest of it stopped all the same, over the time of the contacts.)
+		Vector F0 (Fp[0] + Jstay / hJ), T;
+		double Tabs = 0.0;
+		coreDesign = sm.LoadFactor() * sm.Safety() * structure::G0 * (parts[0].mass + mextra);
+		for (size_t j = 1; j < np; j++) {
+			if (PartLost ((int)j) || parts[j].parent != 0) continue;
+			Vector Tj (cut[j] ? brkL[j] : Lr[j]);
+			double l = Tj.length();
+			if (parts[j].strength > 0.0) {
+				if (l > parts[j].strength) Tj *= parts[j].strength / l;
+				// ([parts] a given weak link: the core's side of it is built for
+				// the load it was designed for)
+				coreDesign += std::max (parts[j].strength, parts[j].coreRef);
+			} else coreDesign += sm.LoadFactor() * sm.Safety() * structure::G0 * parts[j].subtreeMass;
+			T -= Tj, Tabs += Tj.length();
+		}
+		coreLoad = 0.5 * (F0.length() + Tabs + (F0 + T).length());
+		part_load[0] = (float)(coreLoad / (structure::CORE_FACTOR * coreDesign));
 	}
 	double g = a.length() / structure::G0;
-	if (coreMax > structure::CORE_FACTOR) {
+	if (part_load[0] > 1.0f) {
 		// (all apart: each part keeps the forces on itself alone)
 		break_J.assign (np, Vector (0,0,0));
 		for (size_t j = 0; j < np; j++) {
@@ -5867,17 +6015,14 @@ void Vessel::UpdateStructuralLoads ()
 		// gave: "broke up at 3165 g (parachute overloaded 3.6x)" was a pod hitting the ground)
 		Vector Fa, Fc;
 		for (size_t j = 0; j < np; j++) Fa += part_F[j] + part_Fc[j], Fc += part_Fc[j];
-		Destroy (ImpactWords (g, Fc.length() > 0.5 * Fa.length(), hit, parts[worst].name.c_str(), coreMax).c_str());
+		Destroy (ImpactWords (g, Fc.length() > 0.5 * Fa.length(), hit, parts[0].name.c_str(), coreLoad / coreDesign).c_str());
 		break_J.clear ();
 		return;
 	}
-	// overloaded joints break, the outermost first (pieces of their own; the
-	// joints further in no longer carry them)
-	for (size_t j = np; j-- > 1; ) {
-		if (PartLost ((int)j) || parts[j].strength <= 0.0) continue;
-		part_load[j] = (float)(L[j].length() / parts[j].strength);
-		if (part_load[j] <= 1.0f) continue;
-		for (int k = parts[j].parent; k >= 0; k = parts[k].parent) L[k] -= L[j];
+	// the joints that gave break: their parts fly off, pieces of their own
+	for (int jb : brk) {
+		size_t j = (size_t)jb;
+		if (PartLost (jb)) continue;
 		char cbuf[256], title[128];
 		double hit = j < part_hit.size() ? part_hit[j] : 0.0;
 		bool blow = hit > HIT_REPORT_SPEED && g < 10.0;
@@ -5891,16 +6036,7 @@ void Vessel::UpdateStructuralLoads ()
 			flightevent::Post (flightevent::WARNING, title, cbuf);
 			if (audio::System *as = g_pOrbiter->Audio ()) as->Event (this, audio::Callouts::EV_PART_LOST);
 		} else LOGOUT ("%s", cbuf);
-		Vector Jx (-L[j] * ((1.0 - parts[j].strength / L[j].length()) * hJ)); // (the impulse the joint did not pass on)
-		{   // (bounded by what the parts beyond it touched)
-			std::vector<int> sub (1, (int)j);
-			for (size_t i = 0; i < sub.size(); i++)
-				for (int c : parts[sub[i]].children) if (!PartLost (c)) sub.push_back (c);
-			double m = 0.0;
-			for (int k : sub) m += parts[k].mass;
-			const StateVectors &s = (g_bStateUpdate && s1 && s1 != s0) ? *s1 : *s0;
-			Jx = tmul (s.R, BoundKept (sub, mul (s.R, Jx) / m)) * m;
-		}
+		const Vector &Jx = brkJ[j]; // (the impulse the joint did not pass on, as its piece can take it)
 		last_debris = nullptr;
 		BreakPart ((int)j, 0.5);
 		if (last_debris) {
