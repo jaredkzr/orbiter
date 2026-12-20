@@ -184,6 +184,7 @@ void Parse(const json& j, Description& d)
 			s.startTime = NumMin(o, w, "startTime", 0, 0, false); s.efficiency = Efficiency(o, w, 0.3); break;
 		case SourceType::Reactor:
 			if (s.heatNode.empty()) Fail(w + ".heatNode", "missing (a reactor needs its core node)");
+			s.lost = Str(o, w, "lost"); controls.Need(w, "lost", s.lost, true);
 			s.maxPower = NumMin(o, w, "maxPower", 0, 0, false, true);
 			s.efficiency = Efficiency(o, w, 0.25);
 			if (s.efficiency >= 1) Fail(w + ".efficiency", "must be below 1 for a reactor");
@@ -218,6 +219,7 @@ void Parse(const json& j, Description& d)
 		RadiatorDesc r; r.id = Str(o, w, "id", true); radiators.Add(w, r.id);
 		r.node = Str(o, w, "node"); nodes.Need(w, "node", r.node);
 		r.control = Str(o, w, "control"); controls.Need(w, "control", r.control, true);
+		r.lost = Str(o, w, "lost"); controls.Need(w, "lost", r.lost, true);
 		r.area = NumMin(o, w, "area", 0, 0, false, true); r.emissivity = NumMin(o, w, "emissivity", 0.9, 0, false);
 		r.absorptivity = Num(o, w, "absorptivity", 0.2);
 		r.stowedFactor = NumMin(o, w, "stowedFactor", 0.1, 0, false); r.normal = Vec(o, w, "normal");

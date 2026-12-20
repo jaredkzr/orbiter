@@ -415,6 +415,7 @@ void DeltaGliderV::clbkSaveState (FILEHANDLE scn)
 void DeltaGliderV::clbkPostCreation ()
 {
 	host.PostCreation ();
+	PartsLost ();
 	for (int i = 0; i < NDOOR; i++) SetAnimation (door[i].anim, door[i].pos);
 	SetTouchdown (!(door[GEAR].pos < 1));
 	ApplySystems (0, false);
@@ -591,8 +592,26 @@ bool DeltaGliderV::clbkPlaybackEvent (double simt, double event_t, const char *e
 // ==============================================================
 // Channels and actions (Lua v:get_channel / v:set_channel / v:do_action)
 
+// the systems see the parts broken off (VMSG_PARTLOST; a scenario's lost parts at the start): the radiator's
+// halves (each half of its area) and the reactors' pods (the reactor scrams for good). Derived controls,
+// not pilot inputs: rad_lost, rx1_lost (the left pod), rx2_lost (the right)
+void DeltaGliderV::PartsLost ()
+{
+	if (!host.Active ()) return;
+	auto lost = [this](const char *name) {
+		PARTINFO pi;
+		for (DWORD i = 0, n = GetPartCount (); i < n; i++)
+			if (GetPartInfo (i, &pi) && !std::strcmp (pi.name, name)) return (pi.flags & PART_LOST) != 0;
+		return false;
+	};
+	host.SetDerived ("rad_lost", 0.5 * lost ("left radiator") + 0.5 * lost ("right radiator"));
+	host.SetDerived ("rx1_lost", lost ("left reactor pod") ? 1 : 0);
+	host.SetDerived ("rx2_lost", lost ("right reactor pod") ? 1 : 0);
+}
+
 int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 {
+	if (msgid == VMSG_PARTLOST) { PartsLost (); return 0; }
 	if (msgid == VMSG_CHANNEL_GET || msgid == VMSG_CHANNEL_SET) {
 		VESSELCHANNEL *c = (VESSELCHANNEL*)context;
 		std::string name = c->name;

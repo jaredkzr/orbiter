@@ -46,6 +46,13 @@ a short faint core in the dark, nothing in sunlight); in air the hydrogen burns
 as it mixes, so with the air's pressure it brightens up to the hydrogen-oxygen
 flame at sea level (invisible by day, a glow at night, a thin steam).
 
+Damage: the hull breaks at its joints (`Config/Damage/DeltaGliderV.cfg`, written
+by the Blender exporter): nose petals, gear, elevons, airbrakes, engine bells,
+fins, the reactor pods, the radiator halves, the bay doors, the nose, cockpit,
+wings. The systems see what is lost: a radiator half broken off halves the
+radiator (`rad_lost`); a reactor's pod broken off scrams that reactor for good
+(`rx1_lost` the left, `rx2_lost` the right; the other runs on).
+
 The hover doors open by themselves when the hover engines are asked for
 thrust (about 2 s; no hover thrust until they are open) and shut 5 s after.
 

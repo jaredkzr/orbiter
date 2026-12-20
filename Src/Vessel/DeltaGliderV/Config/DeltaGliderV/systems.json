@@ -1,6 +1,6 @@
 {
  "format": 1,
- "_notes": "The DeltaGlider V's systems (M2; drafted and tuned in M1b as Tests/Systems/dgv_nuclear.json). Two bimodal reactors, one per main engine, each on its own main bus; a battery on the essential bus starts them. The two-panel radiator (32 m2 both faces) sheds the reactors' waste heat; stowed it sheds 3 %. rad_switch is the pilot's switch; rad_deployed is set by the ship from the radiator's real position (it takes 50 s and needs hydraulics). Valve loads gate the engines (main_valves: main engines; aux_valves: hover and retro; rcs_valves: the chemical RCS); hydraulics move the gear and doors; hud, mfd_l, mfd_r power the instruments. Cabin (M2 tuning in a host-like orbit, any attitude): the cabin is insulated from the hull (4 W/K each side, multilayer insulation); the cabin loop's bypass valve regulates it to the set point + 1 K over an 8 m2 silver-Teflon radiator; the 1.5 kW heater holds it from below.",
+ "_notes": "The DeltaGlider V's systems (M2; drafted and tuned in M1b as Tests/Systems/dgv_nuclear.json). Two bimodal reactors, one per main engine, each on its own main bus; a battery on the essential bus starts them. The two-panel radiator (32 m2 both faces) sheds the reactors' waste heat; stowed it sheds 3 %. rad_switch is the pilot's switch; rad_deployed is set by the ship from the radiator's real position (it takes 50 s and needs hydraulics). Valve loads gate the engines (main_valves: main engines; aux_valves: hover and retro; rcs_valves: the chemical RCS); hydraulics move the gear and doors; rad_lost (the share of the radiator broken off), rx1_lost and rx2_lost (a reactor's pod broken off: it scrams for good) are set by the ship from its lost parts; hud, mfd_l, mfd_r power the instruments. Cabin (M2 tuning in a host-like orbit, any attitude): the cabin is insulated from the hull (4 W/K each side, multilayer insulation); the cabin loop's bypass valve regulates it to the set point + 1 K over an 8 m2 silver-Teflon radiator; the 1.5 kW heater holds it from below.",
  "controls": [
   {
    "id": "bat",
@@ -99,6 +99,24 @@
    "initial": 0
   },
   {
+   "id": "rad_lost",
+   "min": 0,
+   "max": 1,
+   "initial": 0
+  },
+  {
+   "id": "rx1_lost",
+   "min": 0,
+   "max": 1,
+   "initial": 0
+  },
+  {
+   "id": "rx2_lost",
+   "min": 0,
+   "max": 1,
+   "initial": 0
+  },
+  {
    "id": "main_valves",
    "positions": 2,
    "initial": 1
@@ -187,6 +205,7 @@
     "bus": "main_a",
     "control": "rx1",
     "heatNode": "rx1_core",
+    "lost": "rx1_lost",
     "maxPower": 15000,
     "efficiency": 0.25,
     "startTime": 240,
@@ -201,6 +220,7 @@
     "bus": "main_b",
     "control": "rx2",
     "heatNode": "rx2_core",
+    "lost": "rx2_lost",
     "maxPower": 15000,
     "efficiency": 0.25,
     "startTime": 240,
@@ -446,6 +466,7 @@
      0
     ],
     "control": "rad_deployed",
+    "lost": "rad_lost",
     "stowedFactor": 0.03
    },
    {

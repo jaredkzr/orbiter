@@ -200,6 +200,7 @@ void Thermal::SubStep(std::vector<double>& T, double dt, const Environment& env,
 		int i = Index(r.node);
 		if (i < 0) continue;
 		double f = (r.control.empty() || control(r.control) != 0) ? 1.0 : r.stowedFactor;
+		if (!r.lost.empty()) f *= 1.0 - std::clamp(control(r.lost), 0.0, 1.0); // (the share of its panels broken off)
 		emit[i] += f * r.emissivity * kSigma * r.area;
 		fixed[i] += f * r.area * r.absorptivity * env.sunFlux * std::max(0.0, r.normal.dot(env.sunDir));
 	}

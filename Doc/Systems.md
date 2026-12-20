@@ -60,7 +60,8 @@ Orbiter's tanks (a host may mirror main propellant into an APU's store).
   - `solar`: `area` [m²] (required), `efficiency` (0.28), `normal` [x,y,z] (ship frame).
   - `reactor` (bimodal nuclear; see below): `heatNode`, `maxPower` [W electric],
     `limitTemp`, `scramTemp` [K] (required; scram above limit), `efficiency` (0.25, below 1),
-    `startTime` [s] (240), `rampTime` [s] (5), `thrustLeak` (0), `decayFraction` (0.0622).
+    `startTime` [s] (240), `rampTime` [s] (5), `thrustLeak` (0), `decayFraction` (0.0622),
+    `lost` (optional: a control the vessel sets when the part holding the reactor breaks off).
 - `loads`: `{id, bus, control, heatNode, power [W] (required), priority (1)}`.
 
 Each step, buses joined by closed ties form networks. Per network: demand is
@@ -88,7 +89,8 @@ engines when thrusting (the DG-V has one per main engine).
   motoring). Switch off → `Off` at once. Core node at or above `scramTemp` →
   `Scrammed`, which latches: it clears to `Off` only when switched off with
   the core below `limitTemp`, then restarts from the beginning. Quick start
-  puts `Off`/`Starting` reactors `On`, never a scrammed one.
+  puts `Off`/`Starting` reactors `On`, never a scrammed one. Its `lost` control
+  non-zero → `Scrammed` for good (it never clears).
 - Power mode: load-follows like a fuel cell up to its capacity; thermal power
   is output / `efficiency`, and the rest (output · (1/eff − 1)) is waste heat
   on `heatNode`. Capacity derates linearly from `maxPower` at `limitTemp` to 0
@@ -115,7 +117,7 @@ engines when thrusting (the DG-V has one per main engine).
 - `nodes`: `{id, capacity [J/K] (required), initial [K] (293), maxTemp [K] (0 = no limit), surfaces, convectionArea [m²], aeroShare}`;
   `surfaces`: `{area, absorptivity (0.5), emissivity (0.8), normal}`.
 - `conductors`: `{a, b, G [W/K]}`.
-- `radiators`: `{id, node, area, emissivity (0.9), absorptivity (0.2), normal, control, stowedFactor (0.1)}` — radiates and absorbs at full area while its control is on, at `stowedFactor` while off.
+- `radiators`: `{id, node, area, emissivity (0.9), absorptivity (0.2), normal, control, stowedFactor (0.1), lost}` — radiates and absorbs at full area while its control is on, at `stowedFactor` while off. Optional `lost`: a control (a dial 0..1) giving the share of the radiator broken off; its area shrinks by it (the vessel sets it when a panel's part breaks off).
 - `loops`: `{id, nodes [...], G, pumpLoad}` — a pumped coolant loop: conductance `G` between each consecutive pair while `pumpLoad` is powered.
   Optional `regulate: {node, setControl, band (1)}`: a bypass valve on the loop's **last** link (put the radiator last) that holds `node` just above the set point, as real cabin loops do: for steps up to 60 s it opens in proportion from the set point (shut) to set + 2·band (wide open); for longer steps (time warp) it takes the flow that ends the step at set + band (trial solves). A heater on the same node with the same set control holds it from below (on under set − band), so the two never fight. Without it, a fixed radiator over-cools a light load in shadow and under-cools a heavy one in sunlight.
 - `heaters`: `{node, load, setControl, band (1)}` — a thermostat on one load. Each step it plans a duty: for steps up to 60 s an on/off thermostat (on below set − band, off above set + band); for longer steps (time warp) the fraction of full power that ends the step at the set point. The heater's load draws power × duty, only while its own switch (if any) is on.

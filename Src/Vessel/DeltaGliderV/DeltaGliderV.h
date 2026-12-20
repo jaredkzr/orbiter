@@ -48,6 +48,7 @@ public:
 private:
 	void DefineAnimations ();
 	void DefineThrusters ();
+	void PartsLost ();                                          // the systems see the parts broken off
 	void PlumeLook ();                                          // the engines' plume after the air around
 	void SetTouchdown (bool gearDown);
 	void MoveDoors (double simdt, bool hydraulics);

@@ -17,6 +17,7 @@ enum class SourceType { Battery, FuelCell, Solar, Apu, Reactor };
 struct SourceDesc {
 	std::string id; SourceType type = SourceType::Battery;
 	std::string bus, control, heatNode, store;
+	std::string lost;                                            // reactor: a control set when the part holding it broke off
 	double capacity_Wh = 0, maxRate = 0, initial = 1;           // battery
 	double maxPower = 0, o2PerJ = 0, h2PerJ = 0, fuelPerJ = 0;   // fuel cell / APU
 	double startTime = 0, efficiency = 0.6;
@@ -31,7 +32,7 @@ struct NodeDesc {
 	std::vector<SurfaceDesc> surfaces; double convectionArea = 0, aeroShare = 0;
 };
 struct ConductorDesc { std::string a, b; double G = 0; };
-struct RadiatorDesc { std::string id, node, control; double area = 0, emissivity = 0.9, absorptivity = 0.2, stowedFactor = 0.1; Vec3 normal; };
+struct RadiatorDesc { std::string id, node, control, lost; double area = 0, emissivity = 0.9, absorptivity = 0.2, stowedFactor = 0.1; Vec3 normal; };
 // regNode/regControl (optional "regulate"): a bypass valve on the loop's last link (its radiator) holds regNode at
 // the control's value + regBand: closed at the set point, open at set + 2 band (warp: the flow that ends the step there)
 struct LoopDesc { std::string id; std::vector<std::string> nodes; double G = 0; std::string pumpLoad, regNode, regControl; double regBand = 1; };

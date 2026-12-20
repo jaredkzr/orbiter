@@ -86,6 +86,21 @@ TEST_CASE("radiator deployed dumps more", "[systems][thermal]")
 	CHECK(deployed.th.Temp("r") == Approx(std::pow(2000 / (12 * 0.9 * kSigma), 0.25)).margin(0.5));
 }
 
+TEST_CASE("radiator panels lost take their share of its area", "[systems][thermal][lost]")
+{
+	// (its "lost" control: the fraction of the radiator broken off, set by the vessel)
+	const char* j = R"({"format":1,"controls":[{"id":"dep","positions":2,"initial":1},{"id":"gone","min":0,"max":1,"initial":0}],
+	 "thermal":{"nodes":[{"id":"r","capacity":1000,"initial":300}],
+	  "radiators":[{"id":"rad","node":"r","area":12,"emissivity":0.9,"normal":[0,1,0],"control":"dep","lost":"gone"}]}})";
+	Rig whole(j), half(j), none(j);
+	whole.heat["r"] = half.heat["r"] = none.heat["r"] = 2000;
+	half.ctl["gone"] = 0.5; none.ctl["gone"] = 1;
+	whole.Run(50000, 10); half.Run(50000, 10); none.Run(20000, 10);
+	CHECK(whole.th.Temp("r") == Approx(std::pow(2000 / (12 * 0.9 * kSigma), 0.25)).margin(0.5));
+	CHECK(half.th.Temp("r") == Approx(std::pow(2000 / (6 * 0.9 * kSigma), 0.25)).margin(0.5));
+	CHECK(none.th.Temp("r") > 1000); // (nothing left to radiate: it only heats)
+}
+
 TEST_CASE("coolant loop needs its pump", "[systems][thermal]")
 {
 	const char* j = R"({"format":1,

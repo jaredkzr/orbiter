@@ -100,7 +100,9 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 		const double T = nodeTemp(s.d.heatNode);
 		const bool on = On(control, s.d.control);
 		auto stop = [&](RxState to) { if (s.rx == RxState::On) s.since = 0; s.rx = to; s.elapsed = 0; };
-		if (s.rx == RxState::Scrammed) { if (!on && T < s.d.limitTemp) s.rx = RxState::Off; }   // latched until switched off cool
+		const bool lost = !s.d.lost.empty() && control(s.d.lost) != 0;                             // (broken off with its part: for good)
+		if (lost) { if (s.rx != RxState::Scrammed) stop(RxState::Scrammed); }
+		else if (s.rx == RxState::Scrammed) { if (!on && T < s.d.limitTemp) s.rx = RxState::Off; }   // latched until switched off cool
 		else if (T >= s.d.scramTemp && s.rx != RxState::Off) stop(RxState::Scrammed);
 		else if (!on) { if (s.rx != RxState::Off) stop(RxState::Off); }
 		else if (s.rx == RxState::Off) { s.rx = RxState::Starting; s.elapsed = 0; }

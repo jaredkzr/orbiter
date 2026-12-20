@@ -198,6 +198,31 @@ TEST_CASE("reactor scrams at scramTemp", "[systems][reactor]")
 	CHECK(r.el.LoadPowered("load"));
 }
 
+TEST_CASE("a lost reactor scrams and stays scrammed", "[systems][reactor][lost]")
+{
+	// (its "lost" control: the vessel set it when the part holding the reactor broke off)
+	std::string j = Replace(Fixture("reactor.json"), R"({"id":"rx","positions":2,"initial":0},)",
+		R"({"id":"rx","positions":2,"initial":0}, {"id":"rx_lost","min":0,"max":1,"initial":0},)");
+	j = Replace(j, R"("heatNode":"core",)", R"("heatNode":"core", "lost":"rx_lost",)");
+	Rig r(j);
+	r.Online();
+	r.Step(1);
+	REQUIRE(r.el.ReactorState("rx") == Rx::On);
+	r.ctl["rx_lost"] = 1;
+	r.Step(1);
+	CHECK(r.el.ReactorState("rx") == Rx::Scrammed);
+	CHECK(r.el.SourceOutput("rx") == 0);
+	// cool and switched off and on again, or a quick start: it stays scrammed
+	r.temp["core"] = 300;
+	r.ctl["rx"] = 0; r.Step(1);
+	r.ctl["rx"] = 1; r.Step(1);
+	CHECK(r.el.ReactorState("rx") == Rx::Scrammed);
+	r.el.StartSourcesNow(); r.Step(1);
+	CHECK(r.el.ReactorState("rx") == Rx::Scrammed);
+	r.env.thrustDemand["rx"] = 1; r.Step(10);
+	CHECK(!r.el.ReactorThrusting("rx"));
+}
+
 TEST_CASE("reactor scram latches until switched off cool", "[systems][reactor]")
 {
 	Rig r;
