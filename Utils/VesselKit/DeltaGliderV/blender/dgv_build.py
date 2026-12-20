@@ -1,0 +1,633 @@
+# Copyright (c) Martin Schweiger
+# Licensed under the MIT License
+
+"""The DeltaGlider V hull, modelled in Blender (run inside Blender; see README.md).
+
+    import dgv_build; dgv_build.build ()
+
+The body is one subdivision surface over a low-poly control cage (HullCage, kept in the Source
+collection). The functional parts are cut out of the applied surface or built to fit it. Every
+moving part carries its hinge as object properties (dgv_anim, dgv_ref, dgv_axis, dgv_angle, ...).
+
+Design numbers are in Orbiter's frame: x right, y up, z forward, metres, origin at the centre of mass."""
+
+import math, os, sys
+import bpy, bmesh
+import numpy as np
+from mathutils import Vector, Matrix
+
+HERE = os.path.dirname (os.path.abspath (__file__))
+if HERE not in sys.path: sys.path.insert (0, HERE)
+import dgv_lib as L
+from dgv_lib import B
+
+# ---------------------------------------------------------------- the body's control cage
+
+YLE = -0.5          # the chine and leading-edge plane
+NOSE = 10.5         # nose tip
+TE = -6.9           # the body's end between the engines
+HINGE = -6.15       # the wing ends here: elevons and air brakes behind
+TIPX = 8.0          # wing tip (the fin's root)
+TIPZ = -3.9         # the leading edge reaches the tip here
+
+# plan form: half width of the chine / leading edge
+W_KEYS = [(10.5, 0.0), (10.35, 0.24), (10.0, 0.46), (9.4, 0.68), (8.7, 0.90), (8.0, 1.08), (7.0, 1.33), (6.25, 1.52),
+          (5.4, 1.78), (4.5, 2.18), (3.6, 2.75), (TIPZ, TIPX), (-20, TIPX)]
+def W (z): return float (np.interp (-z, [-k[0] for k in W_KEYS], [k[1] for k in W_KEYS]))
+
+# cross sections: top points 0..5 from the crown to the wing root, bottom points 13..18 from the wing
+# root to the keel, at key stations (points between are interpolated along z)
+TOP_KEYS = {
+	8.7:  [(0, .33), (.24, .32), (.46, .22), (.62, .03), (.72, -.14), (.78, -.30)],
+	7.0:  [(0, .90), (.50, .90), (.82, .64), (1.00, .36), (1.12, .0), (1.19, -.30)],
+	6.25: [(0, 1.62), (.50, 1.62), (.90, 1.34), (1.16, .80), (1.30, .20), (1.38, -.30)],
+	5.4:  [(0, 1.75), (.55, 1.74), (1.02, 1.42), (1.34, .82), (1.52, .20), (1.62, -.30)],
+	3.6:  [(0, 1.70), (.60, 1.68), (1.18, 1.40), (1.58, .80), (1.88, .12), (2.15, -.33)],
+	3.0:  [(0, 1.50), (.65, 1.48), (1.28, 1.30), (1.72, .80), (2.02, .10), (2.38, -.30)],
+	-2.1: [(0, 1.50), (.65, 1.48), (1.28, 1.30), (1.72, .80), (2.02, .10), (2.38, -.30)],
+	-2.8: [(0, 1.33), (.60, 1.33), (1.14, 1.31), (1.60, .78), (1.95, .10), (2.38, -.30)],
+	-6.9: [(0, .35), (.60, .35), (1.12, .33), (1.30, -.10), (1.60, -.35), (2.35, -.43)],
+}
+BOT_KEYS = {
+	8.7:  [(.78, -.68), (.60, -.80), (.46, -.93), (.30, -1.0), (.15, -1.02), (0, -1.02)],
+	7.0:  [(1.19, -.70), (.96, -.90), (.80, -1.10), (.60, -1.23), (.30, -1.25), (0, -1.25)],
+	5.4:  [(1.62, -.72), (1.32, -.98), (1.15, -1.22), (.90, -1.35), (.45, -1.37), (0, -1.37)],
+	3.6:  [(2.10, -.74), (1.85, -1.0), (1.60, -1.24), (1.20, -1.37), (.60, -1.37), (0, -1.37)],
+	3.0:  [(2.40, -.74), (2.05, -1.0), (1.70, -1.24), (1.20, -1.37), (.60, -1.37), (0, -1.37)],
+	-2.8: [(2.40, -.74), (2.05, -1.0), (1.70, -1.24), (1.20, -1.37), (.60, -1.37), (0, -1.37)],
+	-6.9: [(2.35, -.57), (1.60, -.60), (1.30, -.62), (1.12, -.62), (.60, -.62), (0, -.62)],
+}
+# the nose ahead of 8.7: the 8.7 section scaled to the plan form and to these crown / keel heights
+NOSE_TOP = [(10.35, -0.33), (10.0, -0.13), (9.4, 0.12), (8.7, 0.33)]
+NOSE_BOT = [(10.35, -0.63), (10.0, -0.77), (9.4, -0.92), (8.7, -1.02)]
+
+STATIONS = [10.35, 10.0, 9.4, 8.7, 8.0, 7.4, 7.0, 6.25, 5.4, 4.5, 3.6, 3.0, 2.0, 1.0, 0.0, -1.0, -2.1, -2.8, TIPZ, -4.7, -5.5, HINGE, TE]
+# the edge's wedge: this far in from the edge (LE_IN) the skins are LE_H above and below the edge plane.
+# The nose chine is a blunt band, the wing's leading edge a thin wedge.
+LE_IN_KEYS = [(5.4, 0.13), (3.6, 0.25), (2.0, 0.42)]
+LE_H_KEYS = [(6.25, 0.17), (3.6, 0.12), (2.0, 0.07)]
+SHOULDER = 0.55     # crease of the shoulder line (0 soft .. 1 sharp)
+LE_H = 0.07         # (at the wing)
+def _key (keys, z): return float (np.interp (-z, [-k[0] for k in keys], [k[1] for k in keys]))
+
+def _keyed (keys, z):
+	zs = sorted (keys, reverse=True)
+	if z >= zs[0]: return [tuple (p) for p in keys[zs[0]]]
+	if z <= zs[-1]: return [tuple (p) for p in keys[zs[-1]]]
+	for a, b in zip (zs, zs[1:]):
+		if b <= z <= a:
+			t = (a - z) / (a - b)
+			return [(pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t) for pa, pb in zip (keys[a], keys[b])]
+
+def section (z):
+	"""the right half's section at station z: 19 points (x, y, z) from the crown (0) over the leading
+	edge (9) to the keel (18)"""
+	top = _keyed (TOP_KEYS, z); bot = _keyed (BOT_KEYS, z)
+	w = W (z)
+	if z > 8.7:
+		sx = w / W (8.7)
+		st = (float (np.interp (-z, [-k[0] for k in NOSE_TOP], [k[1] for k in NOSE_TOP])) - YLE) / (0.33 - YLE)
+		sb = (float (np.interp (-z, [-k[0] for k in NOSE_BOT], [k[1] for k in NOSE_BOT])) - YLE) / (-1.02 - YLE)
+		top = [(x * sx, YLE + (y - YLE) * st) for x, y in top]
+		bot = [(x * sx, YLE + (y - YLE) * sb) for x, y in bot]
+	x5, y5 = top[5]; x13, y13 = bot[0]
+	le_in = _key (LE_IN_KEYS, z)
+	e = min (le_in, 0.55 * (w - x5))
+	h = _key (LE_H_KEYS, z) * min (1.0, e / le_in) * min (1.0, w / 0.9)
+	pts = [(x, y, z) for x, y in top]
+	zw = z
+	if z <= TE + 1e-6: zw = HINGE          # (the wing stops at the hinge line; the body runs on to TE)
+	elif z <= HINGE + 1e-6: zw = HINGE + 0.45
+	wl = W (zw)
+	for s in (0.36, 0.70):
+		x = x5 + (wl - e - x5) * s
+		pts.append ((x, y5 + (YLE + h - y5) * s + 0.03 * math.sin (math.pi * s) * min (1.0, (wl - x5) / 2.0), zw))
+	pts.append ((wl - e, YLE + h, zw))
+	pts.append ((wl, YLE, zw))
+	pts.append ((wl - e, YLE - h, zw))
+	for s in (0.70, 0.36):
+		x = x13 + (wl - e - x13) * s
+		pts.append ((x, y13 + (YLE - h - y13) * s, zw))
+	pts += [(x, y, z) for x, y in bot]
+	if zw != z:
+		pts[5] = (pts[5][0], pts[5][1], zw); pts[13] = (pts[13][0], pts[13][1], zw)
+	return pts
+
+PANES = [(6, 0), (6, 1)]      # cage faces (station index, point index) that are windscreen panes
+
+def cage (col):
+	secs = [section (z) for z in STATIONS]
+	# the windscreen: the base of the quarter pane sweeps back, so the screen wraps round the cabin
+	j = STATIONS.index (7.0)
+	x, y, z = secs[j][2]; secs[j][2] = (x + 0.06, y, z - 0.33)
+	x, y, z = secs[j][3]; secs[j][3] = (x + 0.05, y, z - 0.38)
+	x, y, z = secs[j][4]; secs[j][4] = (x + 0.03, y, z - 0.2)
+	bm = bmesh.new ()
+	vs = [[bm.verts.new (B (p)) for p in s] for s in secs]
+	tip = bm.verts.new (B ((0, YLE, NOSE)))
+	skin, tps, glass = 0, 1, 2
+	def face (v, m):
+		f = bm.faces.new (v); f.material_index = m; f.smooth = True
+		return f
+	n = len (secs)
+	for j in range (n - 1):
+		for k in range (18):
+			m = skin
+			if k >= 8 or STATIONS[j] > 9.5: m = tps          # leading edge band, underside, nose cap
+			if k >= 5 and STATIONS[j + 1] >= 4.5: m = tps    # the nose chine's blunt band
+			if (j, k) in PANES: m = glass
+			face ((vs[j][k], vs[j + 1][k], vs[j + 1][k + 1], vs[j][k + 1]), m)
+	for k in range (18): face ((tip, vs[0][k], vs[0][k + 1]), tps)
+	cap = []
+	for k in range (9):
+		a, b, c, d = vs[n - 1][k], vs[n - 1][18 - k], vs[n - 1][17 - k], vs[n - 1][k + 1]
+		cap.append (face ((a, b, c, d) if k < 8 else (a, b, d), skin if k < 5 else tps))
+	bm.edges.ensure_lookup_table ()
+	cr = bm.edges.layers.float.new ('crease_edge')
+	for f in cap:
+		for e in f.edges: e[cr] = 1.0
+	for f in bm.faces:
+		if f.material_index == glass:
+			for e in f.edges: e[cr] = 1.0
+	# a firm shoulder line from the windscreen to the aft deck
+	for j in range (STATIONS.index (9.4), STATIONS.index (-2.8)):
+		e = bm.edges.get ((vs[j][2], vs[j + 1][2]))
+		if e and e[cr] < 1.0: e[cr] = SHOULDER
+	bm.normal_update ()
+	ob = L.new_object ('HullCage', bm, col, None)
+	for m in ('skin', 'tps', 'glass'): ob.data.materials.append (L.material (m))
+	mir = ob.modifiers.new ('mirror', 'MIRROR'); mir.use_axis[0] = True; mir.use_clip = True; mir.merge_threshold = 1e-4
+	sub = ob.modifiers.new ('subdiv', 'SUBSURF'); sub.levels = 2; sub.render_levels = 2
+	return ob
+
+# ---------------------------------------------------------------- build
+
+def refs (col):
+	"""the concept drawings as reference images, at the model's scale"""
+	def img (name, path, size_m, loc, rot):
+		im = bpy.data.images.load (os.path.join (HERE, 'refs', path), check_existing=True)
+		e = bpy.data.objects.new (name, None)
+		e.empty_display_type = 'IMAGE'; e.data = im
+		e.empty_display_size = size_m              # (the image's longer side)
+		e.location = loc; e.rotation_euler = rot
+		e.use_empty_image_alpha = True; e.color[3] = 0.5
+		e.empty_image_depth = 'BACK'
+		col.objects.link (e)
+		return e
+	# plan view: 44.06 px/m, column 512 is x = 0, row 75 is the nose tip
+	img ('RefTop', 'top.png', 1024 / 44.06, (0, NOSE - (512 - 75) / 44.06, -6.0), (0, 0, 0))
+	# side view: 24.3 px/m, crop 490 x 160, column 15 of the crop is the nose tip, row 145 the ground (y -3.05)
+	w, h, ppm = 490, 160, 24.3
+	yc = NOSE - (w / 2 - 15) / ppm; zc = -3.05 + (145 - h / 2) / ppm
+	img ('RefSide', 'side.png', w / ppm, (14.0, yc, zc), (math.radians (90), 0, math.radians (-90)))
+	# front view: 21.1 px/m, crop 415 x 160, column 206 is x = 0 (seen from ahead: the ship's right on the left)
+	w, ppm = 415, 21.1
+	img ('RefFront', 'front.png', w / ppm, ((w / 2 - 206) / ppm * -1, -12.0, -3.05 + (145 - 80) / ppm), (math.radians (90), 0, math.radians (180)))
+
+# ---------------------------------------------------------------- parts cut out of the skin
+
+SKIN, TPS, GLASS = 0, 1, 2
+PARTS = {}          # name: object
+
+def reg (ob): PARTS[ob.name] = ob; return ob
+
+def windscreen_frames (bm):
+	"""each pane's rim becomes a frame, the glass sits a little in"""
+	groups = {}
+	for f in bm.faces:
+		if f.material_index != GLASS: continue
+		c = f.calc_center_median ()
+		groups.setdefault ((c.x > 0, abs (f.normal.x) > 0.2), []).append (f)
+	for fs in groups.values ():
+		r = bmesh.ops.inset_region (bm, faces=fs, thickness=0.045, depth=0.015, use_boundary=True, use_even_offset=True)
+		for f in r['faces']: f.material_index = SKIN
+
+def cut_nose (bm, col):
+	"""the nose ahead of the docking ring: two petals that swing out sideways"""
+	z0 = 8.7
+	geom = list (bm.verts) + list (bm.edges) + list (bm.faces)
+	bmesh.ops.bisect_plane (bm, geom=geom, dist=1e-5, plane_co=B ((0, 0, z0)), plane_no=B ((0, 0, 1)))
+	nose = [f for f in bm.faces if f.calc_center_median ().y > z0]
+	tmp = L.take (bm, nose, 'NoseTmp', col, None, keep=True)
+	tb = L.bm_of (tmp)
+	loop = max (L.boundary_loops (tb), key=len)
+	pts = [B (v.co) for v in loop]
+	tb.free ()
+	bpy.data.objects.remove (tmp, do_unlink=True)
+	for s, side in ((1, 'R'), (-1, 'L')):
+		first = None
+		for mi, suffix, mat in ((SKIN, '', 'panel'), (TPS, '_tps', 'tps')):
+			fs = [f for f in nose if f.is_valid and f.material_index == mi and f.calc_center_median ().x * s > 0]
+			if not fs: continue
+			ob = reg (L.take (bm, fs, 'Nose' + side + suffix, col, mat))
+			L.thicken (ob, 0.04)
+			if first is None:
+				first = ob
+				L.hinge (ob, 'nose', (s * (W (z0) - 0.03), YLE, z0 + 0.01), (0, 1, 0), 112, toward=(s, 0, 0))
+			else: L.same_hinge (ob, first)
+	# the bulkhead and the docking ring behind the petals
+	c = sum (pts, Vector ()) / len (pts)
+	bm2 = bmesh.new ()
+	vs = [bm2.verts.new (B (p)) for p in pts]
+	f = bm2.faces.new (vs)
+	if f.normal.y < 0: f.normal_flip ()
+	L.new_object ('NoseBulkhead', bm2, col, 'inner', smooth=False)
+	dock = (0.0, -0.385, z0)
+	L.revolve ([(0.40, -0.02), (0.55, -0.02), (0.55, 0.22), (0.50, 0.25), (0.42, 0.25), (0.40, 0.22), (0.40, -0.02)], 'DockRing', col, 'metal', dock, n=40)
+	L.revolve ([(0.0, 0.03), (0.40, 0.03), (0.40, -0.01), (0.0, -0.01)], 'DockHatch', col, 'dark', dock, n=40)
+	return {'pos': [0, -0.385, z0 + 0.25], 'dir': [0, 0, 1], 'up': [0, 1, 0]}
+
+BAY = dict (z0=-2.1, z1=2.9, hinge=1.25, floor=-0.6, half=1.0)
+
+def cut_bay (bm, col):
+	b = BAY
+	fs = L.cut_patch (bm, [(-b['hinge'], 1.4, b['z1']), (b['hinge'], 1.4, b['z1']), (b['hinge'], 1.4, b['z0']), (-b['hinge'], 1.4, b['z0'])], (0, 1, 0), reach=0.6)
+	tmp = L.take (bm, fs, 'BayTmp', col, 'panel')
+	L.well (tmp, 'BayWell', col, (0, -1, 0), floor=b['floor'])
+	surf = L.Surf (L.bm_of (tmp))
+	yh = surf.top (b['hinge'] - 0.01, 0.0)
+	for ob, s in zip (L.split_side (tmp, ('BayDoorR', 'BayDoorL'), col), (1, -1)):
+		reg (ob); L.thicken (ob, 0.05)
+		L.hinge (ob, 'bay', (s * b['hinge'], yh, 0), (0, 0, 1), 150, toward=(0, 1, 0))
+	# frames inside the bay, so the open bay reads as structure
+	for k in range (6):
+		z = b['z0'] + (b['z1'] - b['z0']) * (k + 0.5) / 6
+		for s in (1, -1):
+			L.box ('BayFrame', col, 'inner', (min (s * b['half'], s * b['hinge']), b['floor'], z - 0.04), (max (s * b['half'], s * b['hinge']), yh - 0.08, z + 0.04))
+	L.join ([o for o in col.objects if o.name.startswith ('BayFrame')], 'BayFrames')
+
+RAD = dict (z0=-6.75, z1=-2.75, x0=0.03, x1=1.06, t=0.04, open=42)
+
+def cut_radiator (bm, col):
+	"""the V radiator on the aft deck: each side is a panel hinged at the centre line (the skin itself)
+	with a second panel folded under it that swings out from its outer edge"""
+	r = RAD
+	surf = L.Surf (bm)
+	ya, yb = surf.top (0.3, r['z1']), surf.top (0.3, r['z0'])
+	ax = Vector ((0, ya - yb, r['z1'] - r['z0'])).normalized ()      # (along the deck, forward)
+	up = Vector ((0, 1, 0)); n = (up - ax * up.dot (ax)).normalized ()
+	area = 0.0
+	for s, side in ((1, 'R'), (-1, 'L')):
+		xa, xb = s * r['x0'], s * r['x1']
+		fs = L.cut_patch (bm, [(xa, 1.0, r['z1']), (xb, 1.0, r['z1']), (xb, 1.0, r['z0']), (xa, 1.0, r['z0'])], (0, 1, 0), reach=1.2, mind=0.5)
+		p1 = reg (L.take (bm, fs, 'Radiator1' + side, col, 'rad'))
+		area += sum (p.area for p in p1.data.polygons)
+		L.well (p1, 'RadiatorWell' + side, col, -n * 0.13)
+		# the second panel: the same shape, lying under the first
+		me = p1.data.copy (); p2 = bpy.data.objects.new ('Radiator2' + side, me); col.objects.link (p2); reg (p2)
+		for v in me.vertices: v.co += B (-n * (r['t'] + 0.015))
+		area += sum (p.area for p in p2.data.polygons)
+		L.thicken (p1, r['t']); L.thicken (p2, r['t'])
+		zm = (r['z0'] + r['z1']) / 2; ym = (ya + yb) / 2
+		L.hinge (p1, 'radiator', (xa, ym, zm), ax, r['open'], toward=(0, 1, 0))
+		L.hinge (p2, 'radiator', Vector ((xb, ym, zm)) - n * (r['t'] + 0.008), ax, 180, toward=(0, -1, 0), parent=p1.name)
+	return area
+
+def cut_hatch (bm, col):
+	surf = L.Surf (bm)
+	z, w = 4.75, 0.84
+	y = surf.top (0, z)
+	fs = L.cut_patch (bm, L.rounded_rect ((0, y, z), (1, 0, 0), (0, 0, 1), w, w, 0.16), (0, 1, 0), reach=0.3)
+	ob = reg (L.take (bm, fs, 'Hatch', col, 'panel'))
+	L.well (ob, 'HatchWell', col, (0, -0.5, 0), taper=0.1)
+	L.thicken (ob, 0.05)
+	L.hinge (ob, 'hatch', (0, surf.top (0, z - w / 2), z - w / 2), (1, 0, 0), 110, toward=(0, 1, 0))
+
+def cut_side_windows (bm, col):
+	surf = L.Surf (bm)
+	obs = []
+	for s in (1, -1):
+		for z, y in ((5.55, 1.07), (4.75, 1.07)):
+			p, n = surf.ray ((s * 4.0, y, z), (-s, 0, 0))
+			u, v = L.frame (n, (0, 0, 1))
+			fs = L.cut_patch (bm, L.rounded_rect (p, u, v, 0.40, 0.30, 0.09), n, reach=0.25)
+			obs.append (L.take (bm, fs, 'SideWindow', col, 'glass'))
+	L.join (obs, 'SideWindows')
+
+GEAR = dict (nose=dict (pivot=(0, -0.95, 7.0), axle=(0, -2.74, 7.0), r=0.33, w=0.18, track=0.14, well=(-0.33, 0.33, 4.75, 7.35), top=-0.42),
+             main=dict (pivot=(3.0, -0.68, -0.6), axle=(3.0, -2.70, -0.6), r=0.37, w=0.20, track=0.13, well=(0.55, 3.15, -1.05, -0.15), split=1.75, top=-0.56))
+
+def cut_gear_doors (bm, col):
+	g = GEAR['nose']; x0, x1, z0, z1 = g['well']
+	fs = L.cut_patch (bm, [(x0, -1.3, z1), (x1, -1.3, z1), (x1, -1.3, z0), (x0, -1.3, z0)], (0, -1, 0), reach=0.5)
+	tmp = L.take (bm, fs, 'NoseGearTmp', col, 'tps2')
+	L.well (tmp, 'GearWellNose', col, (0, 1, 0), floor=g['top'])
+	surf = L.Surf (L.bm_of (tmp))
+	for ob, s in zip (L.split_side (tmp, ('GearDoorNoseR', 'GearDoorNoseL'), col), (1, -1)):
+		reg (ob); L.thicken (ob, 0.03)
+		L.hinge (ob, 'gear', (s * x1, surf.bottom (s * (x1 - 0.01), 6.0), 6.0), (0, 0, 1), 92, toward=(0, -1, 0), t=(0.0, 0.3))
+	g = GEAR['main']; x0, x1, z0, z1 = g['well']
+	for s, side in ((1, 'R'), (-1, 'L')):
+		fs = L.cut_patch (bm, [(s * x0, -1.0, z1), (s * x1, -1.0, z1), (s * x1, -1.0, z0), (s * x0, -1.0, z0)], (0, -1, 0), reach=0.8)
+		tmp = L.take (bm, fs, 'MainGearTmp', col, 'tps2')
+		L.well (tmp, 'GearWellMain' + side, col, (0, 1, 0), floor=g['top'])
+		surf = L.Surf (L.bm_of (tmp))
+		zm = (z0 + z1) / 2
+		b2 = L.bm_of (tmp)
+		bmesh.ops.bisect_plane (b2, geom=list (b2.verts) + list (b2.edges) + list (b2.faces), dist=1e-5, plane_co=B ((s * g['split'], 0, 0)), plane_no=(1, 0, 0))
+		inner = [f for f in b2.faces if abs (f.calc_center_median ().x) < g['split']]
+		a = reg (L.take (b2, inner, 'GearDoorMainIn' + side, col, 'tps2'))
+		L.put (b2, tmp); b2.free (); tmp.name = 'GearDoorMainOut' + side; reg (tmp); L.shade (tmp)
+		L.thicken (a, 0.03); L.thicken (tmp, 0.03)
+		L.hinge (a, 'gear', (s * x0, surf.bottom (s * (x0 + 0.01), zm), zm), (0, 0, 1), 95, toward=(0, -1, 0), t=(0.0, 0.3))
+		a["dgv_close"] = [0.8, 1.0]          # (the wheel door shuts again behind the lowered leg)
+		L.hinge (tmp, 'gear', (s * x1, surf.bottom (s * (x1 - 0.01), zm), zm), (0, 0, 1), 80, toward=(0, -1, 0), t=(0.0, 0.3))
+
+HOVER = [('Fwd', 0.0, 4.2), ('AftR', 0.75, -2.9), ('AftL', -0.75, -2.9)]
+
+def cut_hover (bm, col):
+	"""three hover engines in the belly, each behind two flush doors"""
+	w, l = 0.72, 0.9
+	out = []
+	for name, x, z in HOVER:
+		surf = L.Surf (bm)
+		y = surf.bottom (x, z)
+		fs = L.cut_patch (bm, [(x - w / 2, y, z + l / 2), (x + w / 2, y, z + l / 2), (x + w / 2, y, z - l / 2), (x - w / 2, y, z - l / 2)], (0, -1, 0), reach=0.3)
+		tmp = L.take (bm, fs, 'HoverTmp', col, 'tps2')
+		L.well (tmp, 'HoverWell' + name, col, (0, 0.45, 0), taper=0.15)
+		L.revolve ([(0.0, 0.0), (0.30, 0.0), (0.16, 0.38), (0.0, 0.38)], 'HoverNozzle' + name, col, 'dark', (x, y + 0.04, z), n=20, axis=(0, 1, 0))
+		b2 = L.bm_of (tmp)
+		bmesh.ops.bisect_plane (b2, geom=list (b2.verts) + list (b2.edges) + list (b2.faces), dist=1e-5, plane_co=B ((x, 0, 0)), plane_no=(1, 0, 0))
+		right = [f for f in b2.faces if f.calc_center_median ().x > x]
+		a = L.take (b2, right, 'HoverDoor%s_a' % name, col, 'tps2')
+		L.put (b2, tmp); b2.free (); tmp.name = 'HoverDoor%s_b' % name; L.shade (tmp)
+		for ob, sx in ((a, 1), (tmp, -1)):
+			reg (ob); L.thicken (ob, 0.03)
+			xe = x + sx * w / 2
+			L.hinge (ob, 'hover', (xe, surf.bottom (xe - sx * 0.01, z), z), (0, 0, 1), 95, toward=(0, -1, 0))
+		out.append ({'name': 'Hover' + name, 'pos': [x, round (y, 3), z], 'dir': [0, -1, 0]})
+	return out
+
+def cut_retro (bm, col):
+	"""retro thrusters under the nose chine, behind covers"""
+	out = []
+	for s, side in ((1, 'R'), (-1, 'L')):
+		surf = L.Surf (bm)
+		p, n = surf.nearest ((s * 0.84, -0.80, 7.9))
+		u, v = L.frame (n, (0, 0, 1))
+		fs = L.cut_patch (bm, L.rounded_rect (p, u, v, 0.56, 0.34, 0.07, k=2), n, reach=0.2)
+		ob = reg (L.take (bm, fs, 'RetroCover' + side, col, 'tps2'))
+		L.well (ob, 'RetroWell' + side, col, -n * 0.3, taper=0.2)
+		d = Vector ((s * 0.25, -0.2, 0.95)).normalized ()
+		L.revolve ([(0.0, 0.0), (0.06, 0.0), (0.12, 0.22), (0.10, 0.22), (0.0, 0.05)], 'RetroNozzle' + side, col, 'dark', p - n * 0.24 - d * 0.1, n=16, axis=d)
+		L.thicken (ob, 0.025)
+		vv = v if v.y > 0 else -v                 # (hinged along the upper edge)
+		L.hinge (ob, 'retro', p + vv * 0.17, u, 100, toward=n)
+		out.append ({'name': 'Retro' + side, 'pos': [round (c, 3) for c in p], 'dir': [round (c, 3) for c in d]})
+	return out
+
+RCS = [  # right-hand side: name, a point near the skin, the exhaust's direction
+	('NoseUp', (0.22, 0.6, 8.35), (0, 1, 0)), ('NoseDown', (0.22, -1.3, 8.35), (0, -1, 0)), ('NoseSide', (0.9, 0.0, 7.75), (1, 0.25, 0)),
+	('NoseFwd', (0.45, 0.5, 8.0), (0.3, 0.45, 0.84)),
+	('TipUpF', (7.2, 0.5, -4.6), (0, 1, 0)), ('TipUpA', (7.2, 0.5, -4.95), (0, 1, 0)), ('TipDownF', (7.2, -1.5, -4.6), (0, -1, 0)), ('TipDownA', (7.2, -1.5, -4.95), (0, -1, 0)),
+	('TailUp', (3.9, 0.5, -5.3), (0, 1, 0)), ('TailDown', (3.9, -1.5, -5.3), (0, -1, 0)),
+	('TailAft', (0.8, -0.05, -6.6), (0, 0, -1)),
+]
+
+def cut_rcs (bm, col):
+	"""recessed thruster ports"""
+	out, wells = [], []
+	for name, pos, d in RCS:
+		for s, side in ((1, 'R'), (-1, 'L')):
+			surf = L.Surf (bm)
+			dv = Vector ((s * d[0], d[1], d[2])).normalized ()
+			p, n = surf.ray (Vector ((s * pos[0], pos[1], pos[2])) + dv * 3.0, -dv)
+			if p is None: print ('RCS: no skin for', name); continue
+			u, v = L.frame (n, (0, 0, 1) if abs (n.z) < 0.9 else (1, 0, 0))
+			fs = L.cut_patch (bm, L.disc (p, u, v, 0.075, k=8), n, reach=0.1, mind=0.5)
+			if not fs: print ('RCS: nothing cut for', name); continue
+			tmp = L.take (bm, fs, 'RcsTmp', col, 'dark')
+			wells.append (L.well (tmp, 'RcsWell', col, -n * 0.12, mat='dark', taper=0.35))
+			bpy.data.objects.remove (tmp, do_unlink=True)
+			out.append ({'name': name + side, 'pos': [round (c, 3) for c in p], 'dir': [round (c, 3) for c in dv]})
+	L.join (wells, 'RcsPorts'); L.shade (bpy.data.objects['RcsPorts'], False)
+	return out
+
+# ---------------------------------------------------------------- parts built to fit
+
+ENG = dict (x=1.9, y=-0.05, tip=-2.35, r=0.80, throat=-7.2, exit=-8.45, exit_r=0.75)
+
+def engines (col):
+	"""the two engine fairings (ogive pods set into the wing root and the body's flank) and the bells"""
+	e = ENG
+	prof = [(0.0, e['tip'])]
+	zs = np.linspace (e['tip'], -4.9, 12)[1:]
+	for z in zs:
+		t = (z - e['tip']) / (-4.9 - e['tip'])
+		prof.append ((e['r'] * (1 - (1 - t) ** 2) ** 0.62, float (z)))
+	prof += [(e['r'], -5.6), (e['r'], -6.3), (0.77, -6.75), (0.66, -7.1), (0.50, -7.28), (0.30, -7.32), (0.0, -7.32)]
+	pod = L.revolve (prof, 'NacelleR', col, 'skin', (e['x'], e['y'], 0), n=40)
+	# the bell: outside, lip, inside, throat
+	bell = [(0.0, -7.25)]
+	out_p, in_p = [], []
+	for i in range (13):
+		t = i / 12
+		z = e['throat'] + (e['exit'] - e['throat']) * t
+		r = 0.22 + (e['exit_r'] - 0.22) * (1 - (1 - t) ** 2) ** 0.75
+		out_p.append ((r, z)); in_p.append ((r - 0.035, z))
+	bell = [(0.24, -7.0)] + out_p + in_p[::-1] + [(0.0, e['throat'] - 0.05)]
+	b = L.revolve (bell, 'BellR', col, 'dark', (e['x'], e['y'], 0), n=40)
+	L.mirrored (pod, 'NacelleL', col); L.mirrored (b, 'BellL', col)
+	return [{'name': 'Main' + side, 'pos': [s * e['x'], e['y'], e['exit']], 'dir': [0, 0, -1], 'exitR': e['exit_r']} for s, side in ((1, 'R'), (-1, 'L'))]
+
+SURF = dict (te=-6.95, brake=(2.62, 4.80), elevon=(4.85, 7.68), gap=0.02)
+
+def wedge (name, col, mat, xa, xb, ya, yb, z0=HINGE, z1=None):
+	"""a control surface behind the hinge line: its front face from ya to yb, tapering to the trailing edge"""
+	z1 = SURF['te'] if z1 is None else z1
+	g = SURF['gap']; ym = YLE; t = 0.012
+	zf = z0 - g
+	v = [(xa, ya, zf), (xb, ya, zf), (xb, yb, zf), (xa, yb, zf), (xa, ym - t if ya < ym else ym, z1), (xb, ym - t if ya < ym else ym, z1), (xb, ym + t if yb > ym else ym, z1), (xa, ym + t if yb > ym else ym, z1)]
+	bm = L.mesh_bm (v, [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)])
+	bmesh.ops.recalc_face_normals (bm, faces=bm.faces)
+	return L.new_object (name, bm, col, mat, smooth=False)
+
+def surfaces (col):
+	ya, yb = YLE - LE_H, YLE + LE_H
+	xa, xb = SURF['elevon']
+	e = reg (wedge ('ElevonR', col, 'panel', xa, xb, ya, yb))
+	L.hinge (e, 'elevonR', (xa, YLE, HINGE), (1, 0, 0), 30, toward=(0, -1, 0), rng=(-30, 30))
+	l = reg (L.mirrored (e, 'ElevonL', col)); l["dgv_anim"] = 'elevonL'
+	xa, xb = SURF['brake']
+	u = reg (wedge ('BrakeUpR', col, 'panel', xa, xb, YLE + 0.004, yb))
+	L.hinge (u, 'brake', (xa, yb, HINGE), (1, 0, 0), 40, toward=(0, 1, 0))
+	d = reg (wedge ('BrakeDownR', col, 'tps2', xa, xb, ya, YLE - 0.004))
+	L.hinge (d, 'brake', (xa, ya, HINGE), (1, 0, 0), 40, toward=(0, -1, 0))
+	reg (L.mirrored (u, 'BrakeUpL', col)); reg (L.mirrored (d, 'BrakeDownL', col))
+
+FIN = dict (  # stations from the wing tip up: (x, y, leading edge z, chord, thickness, how far the outer face has turned from 'down' to 'out')
+	st=[(7.80, -0.50, -3.75, 3.30, 0.13, 0.0), (8.03, -0.44, -3.98, 3.22, 0.14, 0.45), (8.20, -0.22, -4.28, 3.05, 0.15, 1.0), (8.42, 0.35, -4.80, 2.70, 0.13, 1.0), (9.05, 2.0, -6.30, 1.62, 0.08, 1.0)],
+	cant=21.8, rudder=0.70, rudder_from=2)
+
+def fins (col):
+	f = FIN
+	c = math.radians (f['cant'])
+	secs = []
+	fr = [0.0, 0.05, 0.30, f['rudder']]            # chord fractions of the fixed fin's section
+	th = [0.0, 0.55, 1.0, 0.62]
+	for x, y, zl, ch, t, turn in f['st']:
+		a = (math.pi / 2 - c) * turn                 # the outer face's normal: from straight down to canted out
+		n = Vector ((math.sin (a), -math.cos (a), 0))
+		pts = []
+		P = lambda k, sgn: Vector ((x, y, zl - ch * fr[k])) + n * (sgn * t / 2 * th[k])
+		pts = [P (0, 0), P (1, 1), P (2, 1), P (3, 1), P (3, -1), P (2, -1), P (1, -1)]
+		secs.append (pts)
+	verts = [p for s in secs for p in s]
+	faces, mats = [], []
+	for j in range (len (secs) - 1):
+		for k in range (7):
+			k2 = (k + 1) % 7
+			faces.append ((j * 7 + k, j * 7 + k2, (j + 1) * 7 + k2, (j + 1) * 7 + k))
+			mats.append (1 if k in (0, 6) else 0)
+	faces.append (tuple (range (7))); mats.append (0)
+	n = len (secs) - 1
+	faces.append (tuple (n * 7 + k for k in range (6, -1, -1))); mats.append (0)
+	bm = L.mesh_bm (verts, faces)
+	for fc, m in zip (bm.faces, mats): fc.material_index = m
+	bmesh.ops.recalc_face_normals (bm, faces=bm.faces)
+	ob = L.new_object ('FinTmp', bm, col, None, sharp=35.0)
+	ob.data.materials.append (L.material ('skin')); ob.data.materials.append (L.material ('tps'))
+	parts = L.split_materials (ob, {0: 'FinR', 1: 'FinR_le'}, col)
+	# the rudder, and the fixed piece below it
+	def tail (name, j0, j1, mat):
+		vs = []
+		for j in range (j0, j1 + 1):
+			x, y, zl, ch, t, turn = f['st'][j]
+			a = (math.pi / 2 - c) * turn; n = Vector ((math.sin (a), -math.cos (a), 0))
+			zh = zl - ch * f['rudder'] - 0.02
+			h = t / 2 * th[3]
+			vs += [Vector ((x, y, zh)) + n * h, Vector ((x, y, zh)) - n * h, Vector ((x, y, zl - ch)) - n * 0.01, Vector ((x, y, zl - ch)) + n * 0.01]
+		fs = []
+		m = j1 - j0
+		for j in range (m):
+			for k in range (4):
+				k2 = (k + 1) % 4
+				fs.append ((j * 4 + k, j * 4 + k2, (j + 1) * 4 + k2, (j + 1) * 4 + k))
+		fs.append ((0, 1, 2, 3)); fs.append ((m * 4 + 3, m * 4 + 2, m * 4 + 1, m * 4))
+		b2 = L.mesh_bm (vs, fs)
+		bmesh.ops.recalc_face_normals (b2, faces=b2.faces)
+		return L.new_object (name, b2, col, mat, sharp=35.0)
+	j = f['rudder_from']
+	stub = tail ('FinStubR', 0, j, 'skin')
+	fin = L.join ([parts[0], stub], 'FinR')
+	rud = reg (tail ('RudderR', j, len (f['st']) - 1, 'panel'))
+	a, b = f['st'][j], f['st'][-1]
+	pa = Vector ((a[0], a[1], a[2] - a[3] * f['rudder'])); pb = Vector ((b[0], b[1], b[2] - b[3] * f['rudder']))
+	L.hinge (rud, 'rudderR', pa, pb - pa, 25, toward=(1, 0, 0), rng=(-25, 25))
+	L.mirrored (fin, 'FinL', col); L.mirrored (parts[1], 'FinL_le', col)
+	l = reg (L.mirrored (rud, 'RudderL', col)); l["dgv_anim"] = 'rudderL'
+
+def wheel (name, col, c, r, w):
+	p = [(0.0, -w / 2), (r * 0.62, -w / 2), (r * 0.86, -w / 2), (r * 0.97, -w * 0.36), (r, -w * 0.15), (r, w * 0.15), (r * 0.97, w * 0.36), (r * 0.86, w / 2), (r * 0.62, w / 2), (0.0, w / 2)]
+	return L.revolve (p, name, col, 'tyre', c, n=24, axis=(1, 0, 0))
+
+def leg (name, col, g, drag):
+	"""a landing gear leg with twin wheels, modelled down"""
+	P = Vector (g['pivot']); A = Vector (g['axle'])
+	mid = P + (A - P) * 0.55
+	metal = [L.tube ('m', col, 'metal', P, mid, 0.075), L.tube ('m', col, 'metal', mid, A, 0.052),
+	         L.tube ('m', col, 'metal', A - Vector ((g['track'] + g['w'] / 2, 0, 0)), A + Vector ((g['track'] + g['w'] / 2, 0, 0)), 0.045),
+	         L.tube ('m', col, 'metal', P + Vector (drag), P + (A - P) * 0.5, 0.035),
+	         L.tube ('m', col, 'metal', mid + Vector ((0, 0.02, -0.06)), mid + Vector ((0, -0.3, -0.2)), 0.02), L.tube ('m', col, 'metal', mid + Vector ((0, -0.3, -0.2)), A + Vector ((0, 0.08, -0.05)), 0.02)]
+	tyres = []
+	for s in (1, -1):
+		c = A + Vector ((s * g['track'], 0, 0))
+		tyres.append (wheel ('t', col, c, g['r'], g['w']))
+		metal.append (L.tube ('m', col, 'metal', c - Vector ((g['w'] / 2 + 0.005, 0, 0)), c + Vector ((g['w'] / 2 + 0.005, 0, 0)), g['r'] * 0.55, n=20))
+	m = reg (L.join (metal, name)); t = reg (L.join (tyres, name + '_tyre'))
+	return m, t
+
+def gear (col):
+	g = GEAR['nose']
+	m, t = leg ('GearNose', col, g, (0, 0.0, -0.75))
+	P = Vector (g['pivot'])
+	a = math.degrees (math.atan2 (1, 0))
+	L.hinge (m, 'gear', P, (1, 0, 0), 95, toward=(0, 0, -1), rest=1.0, t=(0.2, 1.0))
+	m["dgv_angle"] = -m["dgv_angle"]; L.same_hinge (t, m)
+	g = GEAR['main']
+	m, t = leg ('GearMainR', col, g, (-0.75, 0.0, 0))
+	L.hinge (m, 'gear', g['pivot'], (0, 0, 1), 84, toward=(-1, 0, 0), rest=1.0, t=(0.2, 1.0))
+	m["dgv_angle"] = -m["dgv_angle"]; L.same_hinge (t, m)
+	reg (L.mirrored (m, 'GearMainL', col)); reg (L.mirrored (t, 'GearMainL_tyre', col))
+
+# ---------------------------------------------------------------- views
+
+def cameras ():
+	scn = bpy.context.scene
+	def cam (name, eye_dir, dist, fov, target=(0, 0.2, 0.6)):
+		c = bpy.data.cameras.new (name); c.angle = math.radians (fov); c.clip_end = 500
+		o = bpy.data.objects.new (name, c); scn.collection.objects.link (o)
+		t = B (target); d = Vector (eye_dir).normalized ()
+		o.location = t + d * dist
+		o.rotation_euler = (t - o.location).to_track_quat ('-Z', 'Y').to_euler ()
+		return o
+	# the concept picture's camera: ahead and to port, about 27 degrees up
+	scn.camera = cam ('ConceptCam', B ((-0.5376, 0.349, 0.768)), 25.56, 49.5, target=(-0.41, -1.07, -0.98))
+	scn.render.resolution_x = scn.render.resolution_y = 1024
+	sun = bpy.data.lights.new ('Sun', 'SUN'); sun.energy = 3.0
+	so = bpy.data.objects.new ('Sun', sun); scn.collection.objects.link (so)
+	so.rotation_euler = (math.radians (50), math.radians (10), math.radians (-150))
+
+STATIC = {'skin': 'Hull', 'tps': 'HullTps', 'glass': 'Glass', 'inner': 'Inner', 'dark': 'Dark', 'metal': 'Metal'}
+
+def merge_static (col):
+	"""the parts that never move become one mesh group per material"""
+	sets = {}
+	for o in col.objects:
+		if o.type != 'MESH' or "dgv_anim" in o: continue
+		sets.setdefault (o.data.materials[0].name, []).append (o)
+	for mat, obs in sets.items ():
+		name = STATIC.get (mat, mat.capitalize ())
+		obs.sort (key=lambda o: (o.name != name, o.name))
+		L.join (obs, name)
+
+# ---------------------------------------------------------------- build
+
+INFO = {}
+
+def build (stage=99, save=True, merge=True):
+	PARTS.clear (); INFO.clear ()
+	L.reset_scene ()
+	src = L.collection ('Source'); ref = L.collection ('Refs'); col = L.collection ('DGV')
+	refs (ref); ref.hide_viewport = True; ref.hide_render = True
+	c = cage (src)
+	hull = L.applied (c, 'HullAll', col)
+	src.hide_viewport = True; src.hide_render = True
+	bm = L.bm_of (hull)
+	if stage >= 1:
+		windscreen_frames (bm)
+		INFO['dock'] = cut_nose (bm, col)
+		cut_bay (bm, col)
+		INFO['radiatorArea'] = cut_radiator (bm, col)
+		cut_hatch (bm, col)
+		cut_side_windows (bm, col)
+	if stage >= 2:
+		cut_gear_doors (bm, col)
+		INFO['hover'] = cut_hover (bm, col)
+		INFO['retro'] = cut_retro (bm, col)
+		INFO['rcs'] = cut_rcs (bm, col)
+	L.put (bm, hull); bm.free ()
+	L.split_materials (hull, {SKIN: 'Hull', TPS: 'HullTps', GLASS: 'Windscreen'}, col)
+	if stage >= 1:
+		INFO['engines'] = engines (col)
+		surfaces (col)
+		fins (col)
+	if stage >= 2:
+		gear (col)
+	if merge: merge_static (col)
+	cameras ()
+	if save: bpy.ops.wm.save_as_mainfile (filepath=os.path.join (HERE, 'dgv.blend'))
+	return INFO
+
+def hardpoints ():
+	"""what the vessel code needs to know besides the hinges (after build ())"""
+	g = GEAR
+	ground = g['main']['axle'][1] - g['main']['r']
+	return {
+		'dock': INFO.get ('dock'), 'engines': INFO.get ('engines'), 'hover': INFO.get ('hover'), 'retro': INFO.get ('retro'), 'rcs': INFO.get ('rcs'),
+		'gear': {'nose': {'pivot': list (g['nose']['pivot']), 'axle': list (g['nose']['axle']), 'wheelRadius': g['nose']['r']},
+		         'main': {'pivot': list (g['main']['pivot']), 'axle': list (g['main']['axle']), 'wheelRadius': g['main']['r'], 'note': 'right-hand leg; the left is mirrored'},
+		         'touchdown': [[0, round (ground, 3), g['nose']['axle'][2]], [-g['main']['axle'][0], round (ground, 3), g['main']['axle'][2]], [g['main']['axle'][0], round (ground, 3), g['main']['axle'][2]]]},
+		'bay': {'z': [BAY['z0'], BAY['z1']], 'halfWidth': BAY['half'], 'hingeX': BAY['hinge'], 'floor': BAY['floor']},
+		'radiator': {'panels': 4, 'areaOneFace': round (INFO.get ('radiatorArea', 0.0), 2), 'note': 'two arms of two panels each; one face of all four panels'},
+	}
