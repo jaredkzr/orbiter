@@ -8,8 +8,9 @@ turnaround drawings `refs/front.png`, `side.png`, `back.png`, `top.png`.
 |---|---|
 | `dgv.blend` | the model: collection `DGV` (one object per mesh group), `Source` (the body's control cage `HullCage` with its Mirror and Subdivision modifiers), `Refs` (the drawings at the model's scale) |
 | `dgv_build.py` | builds the whole scene from the design numbers at its top |
-| `dgv_lib.py` | helpers: materials, cutting panels out of the skin, wells, hinges, posing |
-| `dgv_export.py` | writes `.msh` files (posed if wanted) and `hinges.json` |
+| `dgv_lib.py` | helpers: materials, cutting panels out of the skin, wells, hinges and slides, posing, fillets |
+| `dgv_struct.py` | the break parts (joints, masses) and the structure inside the skin: frames, keels, spars, ribs, tanks, cabin shell, reactors |
+| `dgv_export.py` | writes `.msh` files (posed if wanted), `hinges.json` and the damage configuration `Config/Damage/DeltaGliderV.cfg`; colours the parts map |
 | `dgv_views.py` | pictures from named cameras (`concept` is fitted to the concept picture) |
 | `hinges.json` | exported: every hinge (pivot, axis, angle, groups) and the hardpoints (dock, engines, hover, retro, RCS, gear, bay, radiator) |
 
@@ -45,10 +46,33 @@ In Blender's Python console (or through the Blender MCP):
     dgv_export.export_msh ('<out>/dgv.msh')                  # closed, gear down
     dgv_export.export_msh ('<out>/dgv_open.msh', dgv_export.POSES['open'])
     dgv_export.export_json ('<here>/hinges.json', dgv_build.hardpoints ())
+    dgv_export.export_damage ('<repo>/Config/Damage/DeltaGliderV.cfg')
 
-Without the GUI: `blender -b dgv.blend -P dgv_export.py -- <out dir>` writes the four posed meshes
-(`dgvg_closed`, `_flight`, `_open`, `_all`) from the saved scene.
+Without the GUI: `blender -b dgv.blend -P dgv_export.py -- <out dir>` writes the posed meshes
+(`dgvg_closed`, `_flight`, `_open`, `_all`, `_dock`) from the saved scene.
 
 Two builds write the same bytes. Check a mesh with `python3 Utils/BlenderMsh/msh_check.py <mesh>`.
 To change the shape, edit the numbers at the top of `dgv_build.py` (section keys, plan form, part sizes)
 and rebuild; edits made by hand in `dgv.blend` are lost on the next build.
+
+## Breaking up
+
+The game cuts a vessel into parts on a grid of cells (0.4 m for this ship) and gives each piece of debris one
+convex hull, so the airframe is designed for it (`dgv_struct.py`):
+
+- the joints lie on cell boundaries: z = 8.8 (nose petals), 7.2 (nose section), 3.6 (cockpit), -2.8 (aft body
+  and pods), -6.0 (control surfaces), -7.2 (engine bells); x = 1.2 (pods), 2.8 / 3.2 (wing root), 4.8 (outer
+  wing), 7.6 (fins). Every part is roughly convex and none lies inside another;
+- the skin runs across the joints and is torn there. Inside, a ring frame or rib stands 0.36 m each side of
+  every joint (beyond the tear's ragged edge), keels, sills and spars cross the joints, and the tanks, the
+  cabin's pressure shell and the reactors' containment vessels end short of them (never cut);
+- the structure's groups carry the mesh flag 0x100 (no collision hull of their own) and are checked to lie
+  under the skin and outside every well (`build ()` prints the least depth of each);
+- doors and radiator panels are made in segments shorter than 3 m, which the game moves whole with their part;
+- `export_damage` writes the parts (boxes on the joints, masses, the main gear's weak link) with the mesh's
+  group numbers: write it again whenever the groups change. `part_colours ()` paints the parts for
+  `dgv_views.sheet (..., colour='VERTEX')`.
+
+The nose: the petals swing 165 degrees back about upright hinges at the chine (animation state 0 to 0.55), then
+the docking ring slides 1.15 m forward on a two-stage collar (0.45 to 1): its face ends 0.82 m ahead of the
+nearest petal edge. `hinges.json` has the slide (`shift`) and both dock positions.

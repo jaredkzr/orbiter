@@ -57,7 +57,7 @@ def _camera (view):
 	o.rotation_euler = q.to_euler ()
 	return o
 
-def snap (path, view='concept', res=(1280, 960)):
+def snap (path, view='concept', res=(1280, 960), colour='MATERIAL'):
 	scn = bpy.context.scene
 	old = scn.camera, scn.render.resolution_x, scn.render.resolution_y, scn.render.filepath, scn.render.engine, scn.render.film_transparent
 	scn.camera = _camera (view)
@@ -66,7 +66,7 @@ def snap (path, view='concept', res=(1280, 960)):
 	scn.render.filepath = path
 	scn.render.image_settings.file_format = 'PNG'
 	sh = scn.display.shading
-	sh.light = 'STUDIO'; sh.color_type = 'MATERIAL'; sh.show_cavity = True; sh.cavity_type = 'BOTH'
+	sh.light = 'STUDIO'; sh.color_type = colour; sh.show_cavity = True; sh.cavity_type = 'BOTH'
 	sh.show_shadows = False; sh.show_object_outline = False
 	try: scn.render.engine = 'BLENDER_WORKBENCH'
 	except TypeError: pass
@@ -76,13 +76,13 @@ def snap (path, view='concept', res=(1280, 960)):
 	scn.camera, scn.render.resolution_x, scn.render.resolution_y, scn.render.filepath, scn.render.engine, scn.render.film_transparent = old
 	return path
 
-def sheet (path, views, res=(960, 720), cols=2):
+def sheet (path, views, res=(960, 720), cols=2, colour='MATERIAL'):
 	"""several views in one picture (numpy only: Blender's Python has no PIL)"""
 	import numpy as np
 	tiles = []
 	for v in views:
 		p = path + '.%s.png' % (v if isinstance (v, str) else 'v')
-		snap (p, v, res)
+		snap (p, v, res, colour)
 		im = bpy.data.images.load (p)
 		a = np.array (im.pixels[:], dtype=np.float32).reshape (im.size[1], im.size[0], im.channels)
 		bpy.data.images.remove (im); os.remove (p)

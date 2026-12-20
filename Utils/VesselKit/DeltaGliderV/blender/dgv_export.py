@@ -21,6 +21,7 @@ HERE = os.path.dirname (os.path.abspath (__file__))
 for p in (HERE, os.path.normpath (os.path.join (HERE, '..', '..', '..', 'BlenderMsh'))):
 	if p not in sys.path: sys.path.insert (0, p)
 import dgv_lib as L
+import dgv_struct as ST
 import orbiter_msh as om
 
 COLLECTION = 'DGV'
@@ -28,6 +29,7 @@ POSES = {
 	'closed': {'gear': 1},
 	'flight': {'gear': 0},
 	'open':   {'gear': 1, 'bay': 1, 'radiator': 1, 'nose': 1, 'hatch': 1},
+	'dock':   {'gear': 0, 'nose': 1},
 	'all':    {'gear': 1, 'bay': 1, 'radiator': 1, 'nose': 1, 'hatch': 1, 'brake': 1, 'retro': 1, 'hover': 1, 'elevonR': 1, 'elevonL': 0.4, 'rudderR': 1, 'rudderL': 1},
 }
 FIRST = ['Hull', 'HullTps', 'Windscreen']
@@ -83,6 +85,14 @@ def export_json (path, info=None):
 	anims = {}
 	for o in sorted (col.all_objects, key=lambda o: o.name):
 		if "dgv_anim" not in o: continue
+		if "dgv_shift" in o:
+			key = (tuple (o["dgv_shift"]), tuple (o.get ("dgv_t", ())))
+			c = comps.get (key)
+			if c is None:
+				c = comps[key] = {'groups': [], 'shift': list (o["dgv_shift"]), 'modelledAt': o["dgv_rest"]}
+				if "dgv_t" in o: c['t'] = list (o["dgv_t"])
+			c['groups'].append (o.name)
+			continue
 		key = (tuple (o["dgv_ref"]), tuple (o["dgv_axis"]), o["dgv_angle"], o.get ("dgv_parent", ''))
 		comps = anims.setdefault (o["dgv_anim"], {})
 		c = comps.get (key)
@@ -100,13 +110,74 @@ def export_json (path, info=None):
 		          "Hinges: the angle turns right-handed about the axis in these coordinates as written (as hulllib.rotate does), from state 0 to 1.",
 		          "modelledAt: the state the groups are modelled at (the gear is modelled down = 1; everything else closed = 0).",
 		          "closes: the groups turn back to 0 over this state range (the main wheel doors shut again behind the lowered legs).",
-		          "parent: this hinge rides on the named group's hinge (the radiator's second panel)."],
+		          "parent: this hinge rides on the named group's hinge (the radiator's second panel).",
+		          "shift: the groups slide by this vector from state 0 to 1 instead of turning (the docking collar).",
+		          "t: the part moves over this range of the animation's state (0..1) only."],
 		'bounds': {'min': lo, 'max': hi},
 		'anims': {k: list (v.values ()) for k, v in sorted (anims.items ())},
 	}
 	if info: out.update (info)
 	with open (path, 'w') as f: json.dump (out, f, indent=1, sort_keys=True); f.write ('\n')
 	return out
+
+DAMAGE_HEADER = """; Structure of the DeltaGlider V (see README.txt): written by Utils/VesselKit/DeltaGliderV/blender/dgv_export.py
+; for the hull modelled in Blender (dgv_struct.py has the design). Do not edit by hand.
+;
+; The parts follow the airframe's joints, on the structure's cell boundaries (0.4 m). Each is convex and none
+; lies inside another, as a piece of debris has one convex hull per part. The skin runs across the joints (it
+; is torn there); frames stand 0.36 m inside each joint; tanks, the cabin's pressure shell and the reactors'
+; containment vessels end short of the joints and are never cut.
+; The core part is the centre body (the bay section, at the centre of mass).
+LOADFACTOR 12
+"""
+
+def group_index ():
+	return {o.name: i for i, o in enumerate (_order (bpy.data.collections[COLLECTION]))}
+
+def export_damage (path):
+	"""Config/Damage/<class>.cfg for the mesh as export_msh writes it"""
+	os.makedirs (os.path.dirname (path), exist_ok=True)
+	with open (path, 'w') as f: f.write (ST.damage_cfg (group_index (), DAMAGE_HEADER.rstrip ('\n').split ('\n')))
+	return path
+
+def _palette (n):
+	import colorsys
+	out = []
+	for i in range (n):
+		h = (i * 0.6180339887) % 1.0
+		out.append (colorsys.hsv_to_rgb (h, 0.55 + 0.35 * ((i * 7) % 3) / 2, 0.95 - 0.3 * ((i * 5) % 4) / 3))
+	return out
+
+def part_colours (inside=False):
+	"""colour every face by the part it breaks off with (a colour attribute 'part' on each mesh): the cell of
+	its centre, small groups whole, as the game does. Returns the legend [(name, rgb)]."""
+	parts = ST.part_list ()
+	cols = _palette (len (parts))
+	byname = {}
+	for i, (name, box, kw) in enumerate (parts):
+		if isinstance (box, str):
+			for n in box.split (':')[1].split (): byname[n] = i
+	L.pose ({'gear': 1})          # (the structure is made from the mesh as modelled)
+	for o in bpy.data.collections[COLLECTION].all_objects:
+		if o.type != 'MESH': continue
+		me = o.data
+		a = me.color_attributes.get ('part') or me.color_attributes.new ('part', 'BYTE_COLOR', 'CORNER')
+		me.color_attributes.active_color = a
+		lo = Vector ((1e9,) * 3); hi = -lo
+		for v in me.vertices:
+			for k in range (3): lo[k] = min (lo[k], v.co[k]); hi[k] = max (hi[k], v.co[k])
+		small = (hi - lo).length < 3.0
+		fp, area = [], {}
+		for p in me.polygons:
+			i = byname.get (o.name, None)
+			if i is None: i = ST.cell_part (L.B (p.center), parts)
+			fp.append (i); area[i] = area.get (i, 0.0) + p.area
+		if small and area:
+			best = max (area, key=lambda k: area[k]); fp = [best] * len (fp)
+		for p, i in zip (me.polygons, fp):
+			c = cols[i] if i >= 0 else (0.5, 0.5, 0.5)
+			for li in p.loop_indices: a.data[li].color = (*c, 1.0)
+	return [(parts[i][0], cols[i]) for i in range (len (parts))]
 
 if __name__ == '__main__':
 	out = sys.argv[sys.argv.index ('--') + 1] if '--' in sys.argv else HERE

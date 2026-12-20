@@ -9,7 +9,8 @@
      1.0
     ],
     "groups": [
-     "BayDoorL"
+     "BayDoorL_a",
+     "BayDoorL_b"
     ],
     "modelledAt": 0.0,
     "ref": [
@@ -26,7 +27,8 @@
      1.0
     ],
     "groups": [
-     "BayDoorR"
+     "BayDoorR_a",
+     "BayDoorR_b"
     ],
     "modelledAt": 0.0,
     "ref": [
@@ -51,7 +53,7 @@
     "ref": [
      -2.62,
      -0.57,
-     -6.15
+     -6.0
     ]
    },
    {
@@ -68,7 +70,7 @@
     "ref": [
      2.62,
      -0.57,
-     -6.15
+     -6.0
     ]
    },
    {
@@ -85,7 +87,7 @@
     "ref": [
      -2.62,
      -0.43,
-     -6.15
+     -6.0
     ]
    },
    {
@@ -102,7 +104,39 @@
     "ref": [
      2.62,
      -0.43,
-     -6.15
+     -6.0
+    ]
+   },
+   {
+    "groups": [
+     "DockCollar1"
+    ],
+    "modelledAt": 0.0,
+    "shift": [
+     0.0,
+     0.0,
+     0.55
+    ],
+    "t": [
+     0.45,
+     1.0
+    ]
+   },
+   {
+    "groups": [
+     "DockCollar2",
+     "DockHatch",
+     "DockRing"
+    ],
+    "modelledAt": 0.0,
+    "shift": [
+     0.0,
+     0.0,
+     1.15
+    ],
+    "t": [
+     0.45,
+     1.0
     ]
    }
   ],
@@ -123,9 +157,9 @@
      30.0
     ],
     "ref": [
-     -4.85,
+     -4.82,
      -0.5,
-     -6.15
+     -6.0
     ]
    }
   ],
@@ -146,9 +180,9 @@
      30.0
     ],
     "ref": [
-     4.85,
+     4.82,
      -0.5,
-     -6.15
+     -6.0
     ]
    }
   ],
@@ -258,7 +292,7 @@
     "modelledAt": 0.0,
     "ref": [
      -0.33,
-     -1.3228,
+     -1.3218,
      6.0
     ],
     "t": [
@@ -279,7 +313,7 @@
     "modelledAt": 0.0,
     "ref": [
      0.33,
-     -1.3228,
+     -1.3218,
      6.0
     ],
     "t": [
@@ -368,7 +402,7 @@
     "modelledAt": 0.0,
     "ref": [
      0.0,
-     1.7146,
+     1.7092,
      4.33
     ]
    }
@@ -479,7 +513,7 @@
   ],
   "nose": [
    {
-    "angle": -112.0,
+    "angle": -165.0,
     "axis": [
      0.0,
      1.0,
@@ -491,13 +525,17 @@
     ],
     "modelledAt": 0.0,
     "ref": [
-     -0.87,
+     -0.8586,
      -0.5,
-     8.71
+     8.82
+    ],
+    "t": [
+     0.0,
+     0.55
     ]
    },
    {
-    "angle": 112.0,
+    "angle": 165.0,
     "axis": [
      0.0,
      1.0,
@@ -509,9 +547,13 @@
     ],
     "modelledAt": 0.0,
     "ref": [
-     0.87,
+     0.8586,
      -0.5,
-     8.71
+     8.82
+    ],
+    "t": [
+     0.0,
+     0.55
     ]
    }
   ],
@@ -521,10 +563,11 @@
     "axis": [
      0.0,
      0.23171,
-     0.97278
+     0.97279
     ],
     "groups": [
-     "Radiator1L"
+     "Radiator1L_a",
+     "Radiator1L_b"
     ],
     "modelledAt": 0.0,
     "ref": [
@@ -538,10 +581,11 @@
     "axis": [
      0.0,
      0.23171,
-     0.97278
+     0.97279
     ],
     "groups": [
-     "Radiator1R"
+     "Radiator1R_a",
+     "Radiator1R_b"
     ],
     "modelledAt": 0.0,
     "ref": [
@@ -555,13 +599,14 @@
     "axis": [
      0.0,
      0.23171,
-     0.97278
+     0.97279
     ],
     "groups": [
-     "Radiator2L"
+     "Radiator2L_a",
+     "Radiator2L_b"
     ],
     "modelledAt": 0.0,
-    "parent": "Radiator1L",
+    "parent": "Radiator1L_a",
     "ref": [
      -1.06,
      0.8154,
@@ -573,13 +618,14 @@
     "axis": [
      0.0,
      0.23171,
-     0.97278
+     0.97279
     ],
     "groups": [
-     "Radiator2R"
+     "Radiator2R_a",
+     "Radiator2R_b"
     ],
     "modelledAt": 0.0,
-    "parent": "Radiator1R",
+    "parent": "Radiator1R_a",
     "ref": [
      1.06,
      0.8154,
@@ -591,8 +637,8 @@
    {
     "angle": -100.0,
     "axis": [
-     0.10966,
-     0.13227,
+     0.10968,
+     0.13226,
      0.98513
     ],
     "groups": [
@@ -601,15 +647,15 @@
     "modelledAt": 0.0,
     "ref": [
      -0.9684,
-     -0.6886,
+     -0.6885,
      7.8993
     ]
    },
    {
     "angle": 100.0,
     "axis": [
-     -0.10966,
-     0.13227,
+     -0.10968,
+     0.13226,
      0.98513
     ],
     "groups": [
@@ -618,7 +664,7 @@
     "modelledAt": 0.0,
     "ref": [
      0.9684,
-     -0.6886,
+     -0.6885,
      7.8993
     ]
    }
@@ -697,11 +743,18 @@
    0,
    1
   ],
+  "note": "the ring rides a two-stage collar: the nose animation opens the petals (state 0 to 0.55) and then slides the ring out (0.45 to 1)",
   "pos": [
    0,
    -0.385,
-   8.95
+   9.89
   ],
+  "stowed": [
+   0,
+   -0.385,
+   8.74
+  ],
+  "travel": 1.15,
   "up": [
    0,
    1,
@@ -830,7 +883,9 @@
   "Hinges: the angle turns right-handed about the axis in these coordinates as written (as hulllib.rotate does), from state 0 to 1.",
   "modelledAt: the state the groups are modelled at (the gear is modelled down = 1; everything else closed = 0).",
   "closes: the groups turn back to 0 over this state range (the main wheel doors shut again behind the lowered legs).",
-  "parent: this hinge rides on the named group's hinge (the radiator's second panel)."
+  "parent: this hinge rides on the named group's hinge (the radiator's second panel).",
+  "shift: the groups slide by this vector from state 0 to 1 instead of turning (the docking collar).",
+  "t: the part moves over this range of the animation's state (0..1) only."
  ],
  "radiator": {
   "areaOneFace": 17.09,
@@ -847,7 +902,7 @@
    "name": "NoseUpR",
    "pos": [
     0.22,
-    0.433,
+    0.416,
     8.35
    ]
   },
@@ -860,7 +915,7 @@
    "name": "NoseUpL",
    "pos": [
     -0.22,
-    0.433,
+    0.416,
     8.35
    ]
   },
@@ -898,8 +953,8 @@
    ],
    "name": "NoseSideR",
    "pos": [
-    0.914,
-    0.004,
+    0.929,
+    0.007,
     7.75
    ]
   },
@@ -911,8 +966,8 @@
    ],
    "name": "NoseSideL",
    "pos": [
-    -0.914,
-    0.004,
+    -0.929,
+    0.007,
     7.75
    ]
   },
@@ -924,9 +979,9 @@
    ],
    "name": "NoseFwdR",
    "pos": [
-    0.445,
-    0.493,
-    7.986
+    0.439,
+    0.484,
+    7.97
    ]
   },
   {
@@ -937,9 +992,9 @@
    ],
    "name": "NoseFwdL",
    "pos": [
-    -0.445,
-    0.493,
-    7.986
+    -0.439,
+    0.484,
+    7.97
    ]
   },
   {
@@ -1029,7 +1084,7 @@
    "name": "TipDownAR",
    "pos": [
     7.2,
-    -0.57,
+    -0.569,
     -4.95
    ]
   },
@@ -1055,7 +1110,7 @@
    "name": "TailUpR",
    "pos": [
     3.9,
-    -0.375,
+    -0.377,
     -5.3
    ]
   },
@@ -1068,7 +1123,7 @@
    "name": "TailUpL",
    "pos": [
     -3.9,
-    -0.375,
+    -0.377,
     -5.3
    ]
   },
@@ -1081,7 +1136,7 @@
    "name": "TailDownR",
    "pos": [
     3.9,
-    -0.616,
+    -0.614,
     -5.3
    ]
   },
@@ -1094,7 +1149,7 @@
    "name": "TailDownL",
    "pos": [
     -3.9,
-    -0.616,
+    -0.614,
     -5.3
    ]
   },

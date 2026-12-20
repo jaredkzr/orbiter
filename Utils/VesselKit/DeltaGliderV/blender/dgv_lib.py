@@ -41,6 +41,11 @@ MATS = {  # name: (diffuse rgb, specular, power) - plain greys: this is the grey
 	'tyre':  ((0.05, 0.05, 0.05), 0.05, 10.0),
 	'rad':   ((0.52, 0.53, 0.54), 0.30, 30.0),
 	'tps2':  ((0.19, 0.195, 0.21), 0.15, 20.0),
+	# what a break shows: the structure inside the skin
+	'struct':  ((0.23, 0.24, 0.26), 0.20, 20.0),
+	'tank':    ((0.50, 0.48, 0.42), 0.30, 30.0),
+	'reactor': ((0.16, 0.17, 0.20), 0.50, 40.0),
+	'shell':   ((0.34, 0.36, 0.37), 0.20, 20.0),
 }
 
 def material (name):
@@ -334,6 +339,14 @@ def hinge (ob, anim, ref, axis, angle, toward=None, parent=None, rest=0.0, t=Non
 	if rng: ob["dgv_range"] = [float (rng[0]), float (rng[1])]
 	return ob
 
+def slide (ob, anim, shift, t=None, rest=0.0):
+	"""record a part that slides: by `shift` (an Orbiter vector) as the state goes from 0 to 1"""
+	ob["dgv_anim"] = anim
+	ob["dgv_shift"] = [round (x, 4) for x in shift]
+	ob["dgv_rest"] = float (rest)
+	if t: ob["dgv_t"] = [float (t[0]), float (t[1])]
+	return ob
+
 def same_hinge (ob, src):
 	for k in src.keys ():
 		if k.startswith ('dgv_'): ob[k] = src[k]
@@ -346,6 +359,8 @@ def _hinge_matrix (ob, states):
 	if "dgv_close" in ob:
 		c0, c1 = ob["dgv_close"]
 		s -= min (1.0, max (0.0, (float (states.get (ob["dgv_anim"], 0.0)) - c0) / (c1 - c0)))
+	if "dgv_shift" in ob:
+		return Matrix.Translation (B (ob["dgv_shift"]) * (s - ob["dgv_rest"]))
 	a = math.radians (ob["dgv_angle"]) * (s - ob["dgv_rest"])
 	O = B (ob["dgv_ref"])
 	# (Blender's frame is Orbiter's with y and z swapped: a mirror image, so the angle's sign flips)
@@ -410,6 +425,23 @@ def split_side (ob, names, col):
 	bpy.data.objects.remove (ob, do_unlink=True)
 	return out
 
+def split_plane (ob, co, no, names, col):
+	"""an object cut in two by a plane (Orbiter point and normal): (the part on the normal's side, the other);
+	the hinge is copied"""
+	out = []
+	for s, name in zip ((1, -1), names):
+		bm = bm_of (ob)
+		geom = list (bm.verts) + list (bm.edges) + list (bm.faces)
+		bmesh.ops.bisect_plane (bm, geom=geom, dist=1e-5, plane_co=B (co), plane_no=B (no))
+		bmesh.ops.delete (bm, geom=[f for f in bm.faces if (f.calc_center_median () - B (co)).dot (B (no)) * s < 0], context='FACES')
+		nb = new_object (name, bm, col, None)
+		for m in ob.data.materials: nb.data.materials.append (m)
+		for k in ob.keys ():
+			if k.startswith ('dgv_'): nb[k] = ob[k]
+		out.append (nb)
+	bpy.data.objects.remove (ob, do_unlink=True)
+	return out
+
 def split_materials (ob, names, col):
 	"""one object per material slot (names: slot index -> object name); ob is removed"""
 	out = {}
@@ -445,3 +477,112 @@ def frame (n, hint=(0, 0, 1)):
 	n = Vector (n).normalized (); h = Vector (hint)
 	u = (h - n * h.dot (n)).normalized ()
 	return u, n.cross (u)
+
+# ---------------------------------------------------------------- fillets
+
+class Solid:
+	"""a closed skin for distance queries (Blender frame): signed distance (< 0 inside) and the smooth normal"""
+	def __init__ (self, bm):
+		bm.normal_update ()
+		self.bm = bm
+		bm.faces.ensure_lookup_table ()
+		self.t = BVHTree.FromBMesh (bm)
+	def near (self, p):
+		q, n, i, d = self.t.find_nearest (p)
+		f = self.bm.faces[i]
+		# the smooth normal at q: the corners' normals weighted by closeness (flat across sharp creases is fine here)
+		ws = [1.0 / ((v.co - q).length + 1e-4) for v in f.verts]
+		sn = sum ((v.normal * w for v, w in zip (f.verts, ws)), Vector ())
+		sn = sn.normalized () if sn.length > 1e-9 and sn.dot (n) > 0.3 else n
+		s = d if (p - q).dot (n) >= 0 else -d
+		return q, sn, s
+
+def crossings (A, sol, step=0.1):
+	"""where the skin of bmesh A passes through the Solid: ordered polylines of points (closed: flag)"""
+	sd = {v: sol.near (v.co)[2] for v in A.verts}
+	pt = {}
+	for e in A.edges:
+		a, b = e.verts
+		if (sd[a] < 0) == (sd[b] < 0): continue
+		lo, hi = (a.co, b.co) if sd[a] < 0 else (b.co, a.co)
+		for _ in range (18):
+			m = (lo + hi) / 2
+			if sol.near (m)[2] < 0: lo = m
+			else: hi = m
+		pt[e] = (lo + hi) / 2
+	link = {}
+	for f in A.faces:
+		es = [e for e in f.edges if e in pt]
+		if len (es) == 2:
+			link.setdefault (es[0], []).append (es[1]); link.setdefault (es[1], []).append (es[0])
+	lines, seen = [], set ()
+	ends = [e for e in sorted (link, key=lambda e: e.index) if len (link[e]) == 1]
+	for e0 in ends + sorted (link, key=lambda e: e.index):
+		if e0 in seen: continue
+		line, e, prev = [], e0, None
+		while e is not None and e not in seen:
+			seen.add (e); line.append (pt[e])
+			nx = [x for x in link[e] if x is not prev and x not in seen]
+			prev, e = e, (nx[0] if nx else None)
+		closed = len (link[e0]) == 2 and len (line) > 2
+		if len (line) > 2: lines.append ((line, closed))
+	# resampled at even steps
+	out = []
+	for line, closed in lines:
+		p = line + ([line[0]] if closed else [])
+		s = [0.0]
+		for a, b in zip (p, p[1:]): s.append (s[-1] + (b - a).length)
+		n = max (4, int (round (s[-1] / step)))
+		res = []
+		j = 0
+		for i in range (n + (0 if closed else 1)):
+			t = s[-1] * i / n
+			while j < len (s) - 2 and s[j + 1] < t: j += 1
+			u = (t - s[j]) / max (1e-9, s[j + 1] - s[j])
+			res.append (p[j].lerp (p[j + 1], u))
+		out.append ((res, closed))
+	return out
+
+def fillet (name, col, A, sol, r, mat='skin', seg=5, step=0.1, taper=4, keep=None):
+	"""a rolling-ball fillet (radius r) in the corner between the skin of bmesh A and the Solid `sol`, both
+	seen from outside: a strip that touches both. keep (p): leave out where it is false. Returns the object."""
+	solA = Solid (A)
+	nb = bmesh.new ()
+	for line, closed in crossings (A, sol, step):
+		rows = []
+		n = len (line)
+		for i, p in enumerate (line):
+			rr = r
+			if not closed: rr = r * min (1.0, (min (i, n - 1 - i) + 0.35) / taper)
+			if keep is not None and not keep (p): rows.append (None); continue
+			q1, n1, _ = solA.near (p); q2, n2, _ = sol.near (p)
+			k = n1.dot (n2)
+			if k > 0.985 or k < -0.9: rows.append (None); continue        # (tangent, or a knife edge: nothing to fill)
+			c = p + (n1 + n2) * (rr / (1.0 + k))
+			ok = True
+			for _ in range (12):
+				q1, m1, d1 = solA.near (c); q2, m2, d2 = sol.near (c)
+				if d1 <= 1e-6 or d2 <= 1e-6: ok = False; break
+				c = c + (c - q1).normalized () * (rr - d1) * 0.7 + (c - q2).normalized () * (rr - d2) * 0.7
+			if not ok or (c - p).length > 6 * rr: rows.append (None); continue
+			q1, m1, d1 = solA.near (c); q2, m2, d2 = sol.near (c)
+			u1 = (q1 - c).normalized (); u2 = (q2 - c).normalized ()
+			ang = u1.angle (u2)
+			ax = u1.cross (u2)
+			if ax.length < 1e-6: rows.append (None); continue
+			ax.normalize ()
+			e = 0.12                                                     # (a little past the contact, into the skins)
+			row = [c + (Matrix.Rotation (-e + (ang + 2 * e) * j / seg, 3, ax) @ u1) * rr for j in range (seg + 1)]
+			rows.append ((row, c))
+		m = len (rows)
+		vr = [None if rw is None else [nb.verts.new (q) for q in rw[0]] for rw in rows]
+		for i in range (m if closed else m - 1):
+			a, b = vr[i], vr[(i + 1) % m]
+			if a is None or b is None: continue
+			c = (rows[i][1] + rows[(i + 1) % m][1]) / 2
+			for j in range (seg):
+				f = nb.faces.new ((a[j], a[j + 1], b[j + 1], b[j]))
+				f.normal_update ()
+				if f.normal.dot (c - f.calc_center_median ()) < 0: f.normal_flip ()
+	solA.bm = None
+	return new_object (name, nb, col, mat, sharp=None)
