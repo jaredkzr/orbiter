@@ -30,6 +30,7 @@ def collection (name, parent=None):
 		(parent or bpy.context.scene.collection).children.link (c)
 	return c
 
+GLASS_ALPHA = 0.55     # the panes: tinted, the cabin shows through
 MATS = {  # name: (diffuse rgb, specular, power) - plain greys: this is the grey model
 	'skin':  ((0.42, 0.43, 0.45), 0.25, 30.0),
 	'tps':   ((0.13, 0.135, 0.15), 0.15, 20.0),
@@ -46,6 +47,9 @@ MATS = {  # name: (diffuse rgb, specular, power) - plain greys: this is the grey
 	'tank':    ((0.50, 0.48, 0.42), 0.30, 30.0),
 	'reactor': ((0.16, 0.17, 0.20), 0.50, 40.0),
 	'shell':   ((0.34, 0.36, 0.37), 0.20, 20.0),
+	# the cabin seen through the windows
+	'cabin':   ((0.52, 0.53, 0.52), 0.10, 10.0),
+	'seat':    ((0.09, 0.10, 0.13), 0.10, 10.0),
 }
 
 def material (name):
@@ -61,7 +65,7 @@ def material (name):
 	m.diffuse_color = (*rgb, 1.0)
 	# (what the .msh exporter writes)
 	m["orb_mat_name"] = name
-	m["orb_mat_diffuse"] = [*rgb, 1.0]
+	m["orb_mat_diffuse"] = [*rgb, GLASS_ALPHA if name == 'glass' else 1.0]
 	m["orb_mat_ambient"] = [*rgb, 1.0]
 	m["orb_mat_specular"] = [spec, spec, spec, 1.0]
 	m["orb_mat_power"] = power

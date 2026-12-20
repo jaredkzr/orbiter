@@ -32,11 +32,12 @@ POSES = {
 	'dock':   {'gear': 0, 'nose': 1},
 	'all':    {'gear': 1, 'bay': 1, 'radiator': 1, 'nose': 1, 'hatch': 1, 'brake': 1, 'retro': 1, 'hover': 1, 'elevonR': 1, 'elevonL': 0.4, 'rudderR': 1, 'rudderL': 1},
 }
-FIRST = ['Hull', 'HullTps', 'Windscreen']
+FIRST = ['Hull', 'HullTps']
+LAST = ['Glass']          # (see-through: drawn after what is behind it)
 
 def _order (col):
 	obs = [o for o in col.all_objects if o.type == 'MESH']
-	obs.sort (key=lambda o: (FIRST.index (o.name) if o.name in FIRST else len (FIRST), o.name))
+	obs.sort (key=lambda o: (FIRST.index (o.name) if o.name in FIRST else len (FIRST) + (o.name in LAST), o.name))
 	for i, o in enumerate (obs):
 		o["orb_index"] = i; o["orb_label"] = o.name
 	return obs

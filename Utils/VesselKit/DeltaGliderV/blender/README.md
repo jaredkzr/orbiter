@@ -12,6 +12,8 @@ turnaround drawings `refs/front.png`, `side.png`, `back.png`, `top.png`.
 | `dgv_struct.py` | the break parts (joints, masses) and the structure inside the skin: frames, keels, spars, ribs, tanks, cabin shell, reactors |
 | `dgv_export.py` | writes `.msh` files (posed if wanted), `hinges.json` and the damage configuration `Config/Damage/DeltaGliderV.cfg`; colours the parts map |
 | `dgv_views.py` | pictures from named cameras (`concept` is fitted to the concept picture) |
+| `dgv_tex.py` | texture coordinates for the painted groups (two 4096² atlases), and the bake of each texel's place on the ship |
+| `dgv_paint.py` | outside Blender: paints the atlases by rules in ship coordinates and writes the DDS files (colour, `_rghn`, `_metal`) |
 | `hinges.json` | exported: every hinge (pivot, axis, angle, groups) and the hardpoints (dock, engines, hover, retro, RCS, gear, bay, radiator) |
 
 ## Frame
@@ -76,3 +78,34 @@ convex hull, so the airframe is designed for it (`dgv_struct.py`):
 The nose: the petals swing 165 degrees back about upright hinges at the chine (animation state 0 to 0.55), then
 the docking ring slides 1.15 m forward on a two-stage collar (0.45 to 1): its face ends 0.82 m ahead of the
 nearest petal edge. `hinges.json` has the slide (`shift`) and both dock positions.
+
+## Tanks, crew tunnel, cabin
+
+The hydrogen tanks (`Maker.fitted` in `dgv_struct.py`) fit themselves to the room there is: rings of
+rounded boxes whose points are drawn in until they lie 0.10 m under the skin, out of every well and
+inside their own clip box; the faces between the points are checked too. They stop 0.5 m short of the
+break joints, so each stays whole in its part: a belly tank under the bay, two side tanks beside it,
+two under the cabin floor, one aft, one in each pod ahead of the reactor, two in each wing root.
+`dgv_struct.VOLUMES` holds the volumes; `MAIN_TANK` in `Src/Vessel/DeltaGliderV/DeltaGliderV.cpp` is that
+volume at 71 kg/m³ with 5 % ullage.
+
+The crew tunnel runs from the cabin's front bulkhead over the nose gear well down to the docking
+collar: 1.0 m clear outside, in the pressure shell's group, so it is cut at the z = 7.2 joint with it.
+
+Behind the panes the pressure shell is opened and a plain cabin stands inside (`dgv_build.cabin`: a
+lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and exported last.
+`dgv_build.down_view ()` gives the pilot's view over the nose (17 degrees below the horizon).
+
+## Textures
+
+    dgv_build.build ()                       (unwraps: dgv_tex.unwrap)
+    dgv_tex.bake ('<work>')                  atlas_top.npz, atlas_low.npz
+    json.dump (dgv_build.paint_info (), open ('<work>/design.json', 'w'))
+    out/assetvenv/bin/python dgv_paint.py <work> <Orbiter dir>/Textures
+
+Two atlases of 4096²: `dgvb_top` (the white upper skin, group Hull, 198 texels a metre) and `dgvb_low`
+(the heat shield, doors, panels, radiators and wells, 150 texels a metre; the wells at 0.55 of that).
+Each painted group is cut into islands of faces that look along the same axis and laid flat along it,
+so a texel's size on the ship is the same everywhere and the painter can draw in metres: tile seams
+every 0.3 m, panel lines at the break joints, the registration, the stencils. The structure, tanks,
+reactors and cabin keep plain materials without a texture.

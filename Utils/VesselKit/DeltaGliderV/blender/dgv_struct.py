@@ -94,6 +94,8 @@ class Maker:
 		self.out = keepouts (lambda z: top (0.3, z) or 0.0)
 		self.bms = {}
 		self.report = []
+		self.volumes = []          # (name, m3) of the fitted tanks
+		self.fit = {}              # name: (least depth, least width across)
 
 	def bm (self, mat):
 		if mat not in self.bms: self.bms[mat] = bmesh.new ()
@@ -208,6 +210,77 @@ class Maker:
 			bm.from_mesh (me); bpy.data.meshes.remove (me)
 		bpy.data.objects.remove (ob, do_unlink=True)
 
+	def fitted (self, name, rings, mat='tank', n=24, inset=0.10, expo=4.0, mirror=True, clip=None, axis='z', dome=0.22, ends=(True, True), vol=True):
+		"""a body lofted through rings that fits itself to the room there is: each ring (s, a, b, ra, rb) is
+		a rounded box at station s along the axis ('z': centre (x a, y b), half width ra, half height rb;
+		'x': centre (z a, y b)); every point is drawn towards its ring's centre until it lies `inset` under
+		the skin, out of the wells and inside `clip`. The ends are domed. Returns its volume [m3]"""
+		def P (s, u, v): return Vector ((u, v, s)) if axis == 'z' else Vector ((s, v, u))
+		rr = list (rings)
+		# the domes: two smaller rings beyond each end
+		for end, k in ((0, 0), (-1, len (rr))):
+			if not ends[end]: continue
+			s, a, b, ra, rb = rr[0 if end == 0 else -1]
+			d = dome * min (ra, rb) * 2 * (1 if (end == 0) == (rr[0][0] > rr[-1][0]) else -1)
+			extra = [(s + d * 0.55, a, b, ra * 0.86, rb * 0.86), (s + d, a, b, ra * 0.5, rb * 0.5)]
+			rr = (extra[::-1] + rr) if end == 0 else (rr + extra)
+		tmp = bmesh.new ()
+		loops = []; cents = []
+		worst, span = 1e9, {}
+		for s, a, b, ra, rb in rr:
+			c = P (s, a, b)
+			loop = []
+			for i in range (n):
+				t = 2 * math.pi * (i + 0.5) / n
+				cu, cv = math.cos (t), math.sin (t)
+				r = 1.0 / ((abs (cu) / ra) ** expo + (abs (cv) / rb) ** expo) ** (1.0 / expo)
+				for _ in range (200):
+					p = c + (P (s, a + cu * r, b + cv * r) - c)
+					if (self.depth (p) >= inset and self.out (p) and (clip is None or clip (p))) or r < 0.04: break
+					r -= 0.015
+				loop.append (tmp.verts.new (B (p)))
+				span.setdefault (s, []).append (r)
+			loops.append (loop); cents.append (B (c))
+		# the faces between the points too: where the skin is hollow (a fillet) a flat face between two points
+		# that fit would stand out of it
+		def ok (q):
+			p = B (q)
+			return self.depth (p) >= inset * 0.6 and self.out (p)
+		for _ in range (12):
+			pull = set ()
+			for k in range (len (loops) - 1):
+				for i in range (n):
+					q = [(k, i), (k, (i + 1) % n), (k + 1, (i + 1) % n), (k + 1, i)]
+					co = [loops[a][b].co for a, b in q]
+					mids = [(co[0] + co[1] + co[2] + co[3]) / 4] + [(co[j] + co[(j + 1) % 4]) / 2 for j in range (4)] + [(co[0] + co[2]) / 2, (co[1] + co[3]) / 2]
+					if not all (ok (m) for m in mids): pull.update (q)
+			if not pull: break
+			for a, b in pull:
+				vt = loops[a][b]; d = cents[a] - vt.co
+				if d.length > 0.06: vt.co += d.normalized () * 0.02
+		for k, loop in enumerate (loops):
+			for vt in loop: worst = min (worst, self.depth (B (vt.co)))
+		# (least depth under the skin; the least clear width through the body's own rings: opposite points)
+		clear = min (min ((loops[k][i].co - cents[k]).length + (loops[k][i + n // 2].co - cents[k]).length for i in range (n // 2)) for k in range (len (rr)) if rr[k] in rings)
+		self.fit[name] = (round (worst, 3), round (clear, 2))
+		for la, lb in zip (loops, loops[1:]):
+			for i in range (n): tmp.faces.new ((la[i], la[(i + 1) % n], lb[(i + 1) % n], lb[i]))
+		tmp.faces.new (loops[0][::-1]); tmp.faces.new (loops[-1])
+		bmesh.ops.recalc_face_normals (tmp, faces=tmp.faces)
+		v = abs (tmp.calc_volume ())
+		bmesh.ops.triangulate (tmp, faces=[f for f in tmp.faces if len (f.verts) > 4])
+		me = bpy.data.meshes.new ('tmp'); tmp.to_mesh (me)
+		bm = self.bm (mat)
+		bm.from_mesh (me)
+		if mirror:
+			for vt in tmp.verts: vt.co.x = -vt.co.x
+			bmesh.ops.reverse_faces (tmp, faces=tmp.faces)
+			tmp.to_mesh (me); bm.from_mesh (me)
+		bpy.data.meshes.remove (me); tmp.free ()
+		tot = v * (2 if mirror else 1)
+		if vol: self.volumes.append ((name, round (tot, 2)))
+		return tot
+
 	def finish (self, names):
 		out = []
 		for mat, bm in self.bms.items ():
@@ -231,11 +304,13 @@ def capsule (r, z0, z1, dome0=0.5, dome1=0.5, k=6, r1=None):
 
 MATS = {'struct': 'Structure', 'tank': 'Tanks', 'reactor': 'Reactors', 'shell': 'CabinShell'}
 VOLUMES = {}
+CABIN_Z = [6.8, 3.98]  # the pressure shell's front and back bulkheads (set by cabin_shell)
+DOCK_Y = -0.385      # the docking collar's axis (dgv_build.NOSEP)
 
 def cabin_shell (mk, section):
 	"""the cabin's pressure shell: the cabin's own shape, 0.14 m inside the skin, with a flat floor and
 	flat pressure bulkheads fore and aft"""
-	zs = [6.86, 6.6, 6.2, 5.8, 5.4, 4.9, 4.5, Z_FWD + INSET + 0.02]
+	zs = [6.80, 6.5, 6.15, 5.8, 5.4, 4.9, 4.5, Z_FWD + INSET + 0.02]
 	floor = -0.28
 	rows = []
 	for z in zs:
@@ -263,12 +338,14 @@ def cabin_shell (mk, section):
 		for k in range (m - 1): bm.faces.new ((a[k], a[k + 1], b[k + 1], b[k]))
 		bm.faces.new ((a[m - 1], a[0], b[0], b[m - 1]))          # the floor
 	bm.faces.new (vr[0]); bm.faces.new (vr[-1][::-1])
+	CABIN_Z[:] = [zs[0], zs[-1]]
 	return zs[0], zs[-1]
 
 def build (col, sol, section, W, fin_dense=None, more=()):
 	"""the structure inside the skin. Returns the objects (one per material) and a report."""
 	mk = Maker (col, sol, more)
 	zle = lambda x: 3.6 - (x - 2.75) / 5.25 * 7.5          # the wing's leading edge
+	spars = [lambda x: zle (x) - 0.55 - 0.03 * (x - 3.0), lambda x: (zle (x) - 0.5 + Z_TE + 0.45) / 2, lambda x: Z_TE + 0.42]
 
 	# --- frames each side of the body's joints, and the keels and sills that run through them
 	mk.ring (Z_NOSE - 0.03 - INSET, w=0.16)                 # (the nose section: behind its front bulkhead)
@@ -293,15 +370,38 @@ def build (col, sol, section, W, fin_dense=None, more=()):
 	# --- the cabin's pressure shell
 	z_a, z_b = cabin_shell (mk, section)
 
-	# --- hydrogen tanks: none crosses a joint
-	mk.body ('belly tank', capsule (0.33, Z_FWD - INSET - 0.12, Z_AFT + INSET + 0.12), (0, -0.98, 0), mirror=False)
-	mk.body ('belly side tanks', capsule (0.31, Z_FWD - INSET - 0.12, 0.10), (0.86, -0.96, 0))
-	mk.body ('saddle tanks', capsule (0.40, Z_FWD - INSET - 0.15, 0.10), (1.74, -0.46, 0))
-	mk.body ('aft saddle tanks', capsule (0.36, -1.25, Z_AFT + INSET + 0.12), (1.76, -0.42, 0))
-	mk.body ('aft tank', capsule (0.98, Z_AFT - INSET - 0.2, -6.25, dome0=0.6, dome1=0.5, r1=0.40), (0, -0.13, 0), mirror=False, n=36)
-	mk.body ('pod tanks', capsule (0.52, Z_AFT - INSET - 0.1, -4.35, dome0=0.9, dome1=0.4), (1.9, -0.05, 0))
-	mk.body ('rcs tanks', capsule (0.19, 7.72, 7.34, dome0=1.0, dome1=1.0), (0.30, 0.16, 0), n=16)
-	VOLUMES['tanks m3'] = round (abs (mk.bm ('tank').calc_volume ()), 1)
+	# --- hydrogen tanks: they fill the room there is in each break part and none crosses a joint (each ends
+	# 0.5 m short of the body's joints, behind the frames there, and 0.1 m under the skin)
+	def run (z0, z1, step=0.3):
+		k = max (2, int (round ((z0 - z1) / step)) + 1)
+		return [z0 + (z1 - z0) * i / (k - 1) for i in range (k)]
+	G = 0.50
+	# the centre body: under the bay's floor, and along both sides of the bay (over the main wheel wells)
+	zc = run (Z_FWD - G, Z_AFT + G)
+	mk.fitted ('belly tank', [(z, 0, -1.00, 1.22, 0.40) for z in zc], mirror=False, n=32, clip=lambda p: abs (p.x) <= 1.22 and p.y <= -0.69)
+	mk.fitted ('side tanks', [(z, 1.86 - 0.45 * max (0.0, z - 2.4), 0.10, 0.80, 1.35) for z in zc], n=28, clip=lambda p: p.x >= 1.30 and p.y <= 1.02)
+	# the cockpit section: under the cabin's floor, each side of the nose wheel's well
+	mk.fitted ('floor tanks', [(z, 0.92, -0.82, 0.62, 0.46) for z in run (Z_CAB - G - 0.1, Z_FWD + G)], clip=lambda p: p.x >= 0.43 and p.y <= -0.38)
+	# the aft body, under the radiator's trays and between the pods
+	mk.fitted ('aft tank', [(z, 0, -0.30, 1.10, 1.10) for z in run (Z_AFT - G, -6.2)], mirror=False, n=32, clip=lambda p: abs (p.x) <= 1.12)
+	# the pods, ahead of the reactors' shields
+	mk.fitted ('pod tanks', [(z, 1.95, -0.08, 0.68, 0.80) for z in run (Z_AFT - G, -3.98, 0.25)], clip=lambda p: p.x >= 1.28 and p.x <= 2.72)
+	# the wing roots: two tanks in each inner wing, between the spars and the ribs
+	for za, zb in ((0, 1), (1, 2)):
+		rings = []
+		for x in (X_BODY + INSET + 0.08, 3.85, 4.15, X_WING - INSET - 0.08):
+			z0 = spars[za] (x) - 0.10; z1 = spars[zb] (x) + 0.10
+			rings.append ((x, (z0 + z1) / 2, -0.5, (z0 - z1) / 2, 0.30))
+		mk.fitted ('wing tanks %d' % (za + 1), rings, axis='x', n=28, inset=0.05, dome=0.05)
+	# (attitude-control propellant, in the nose: not hydrogen)
+	mk.fitted ('rcs tanks', [(z, 0.74, -0.04, 0.15, 0.15) for z in (7.62, 7.48, 7.36)], n=14, expo=2.0, inset=0.05, vol=False)
+	VOLUMES.clear ()
+	VOLUMES.update ({'tanks': mk.volumes, 'hydrogen m3': round (sum (v for _, v in mk.volumes), 2), 'fit': mk.fit})
+
+	# --- the crew tunnel from the cabin's front bulkhead to the docking collar: over the nose wheel's well, then
+	# down to the collar's axis. Part of the pressure shell's group: cut at the nose section's joint with it
+	ty = [(z_a, 0.20), (7.05, 0.20), (7.30, 0.16), (7.45, 0.04), (7.58, -0.16), (7.71, DOCK_Y)]
+	mk.fitted ('tunnel', [(z, 0, y, 0.54, 0.54) for z, y in ty], mat='shell', mirror=False, n=24, expo=2.0, inset=0.07, ends=(False, False), vol=False)
 
 	# --- the reactors: a thick containment vessel in each pod, between its thrust frames
 	rz = [(-4.62, 0.0), (-4.66, 0.30), (-4.74, 0.47), (-4.86, 0.53)]
@@ -322,7 +422,6 @@ def build (col, sol, section, W, fin_dense=None, more=()):
 				mk.slab ('struct', c + d0 * 0.73, c + d1 * 0.73, c + d1 * 0.56, c + d0 * 0.56, 0.05, check=False)
 
 	# --- the wing: three spars (torn at the joints), ribs each side of the joints and between
-	spars = [lambda x: zle (x) - 0.55 - 0.03 * (x - 3.0), lambda x: (zle (x) - 0.5 + Z_TE + 0.45) / 2, lambda x: Z_TE + 0.42]
 	for line in spars: mk.spar (line, X_BODY - 0.4, X_FIN + 0.2)
 	for x in (X_BODY - INSET, X_BODY + INSET, 4.0, X_WING - INSET, X_WING + INSET, 5.8, 6.5, X_FIN - INSET - 0.2):
 		for s in (1, -1):

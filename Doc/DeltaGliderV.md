@@ -25,8 +25,10 @@ Module `Src/Vessel/DeltaGliderV`; class `DeltaGliderV`
 | Retro | 2 × 34 kN | both reactors, half each; valves `aux_valves`; retro covers open |
 | RCS | 2.5 kN jets (DG layout) | its own 600 kg tank; valves `rcs_valves` |
 
-Isp 40 km/s in vacuum (32 km/s at sea level). Main, hover and retro share one
-12.9 t hydrogen tank. The plumes are faint (hot hydrogen hardly glows).
+Isp 40 km/s in vacuum (32 km/s at sea level). Main, hover and retro share the
+hull's liquid-hydrogen tanks: 2.775 t (41 m³ modelled in the hull - under the bay,
+beside it, under the cabin floor, aft, in the pods and the wing roots - at
+71 kg/m³ with 5 % ullage). That is 8.6 km/s of delta-v from full tanks. The plumes are faint (hot hydrogen hardly glows).
 
 Each step every reactor is asked for a thrust flow (its own main engine's
 throttle plus half the hover and retro flow, in units of one main engine's full
@@ -35,8 +37,8 @@ thrust is its nominal × the share its reactor gives × its valves powered: no
 thrust from a reactor that is off, starting (4 minutes) or scrammed. While a
 reactor thrusts, its waste heat leaves with the hydrogen.
 
-A full DG-V (24.5 t) is heavier than its hover thrust on Earth, as the stock
-realistic DG is: hover from a pad needs light tanks (under 18.6 t).
+A full DG-V weighs 14.4 t (11 t empty, 2.775 t hydrogen, 0.6 t RCS propellant):
+its hover engines lift it on Earth with full tanks (182.5 kN against 142 kN).
 
 ## Power and heat
 

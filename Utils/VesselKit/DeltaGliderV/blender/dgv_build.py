@@ -20,6 +20,7 @@ HERE = os.path.dirname (os.path.abspath (__file__))
 if HERE not in sys.path: sys.path.insert (0, HERE)
 import dgv_lib as L
 import dgv_struct as ST
+import dgv_tex as TX
 from dgv_lib import B
 
 # ---------------------------------------------------------------- the body's control cage
@@ -41,10 +42,11 @@ def W (z): return float (np.interp (-z, [-k[0] for k in W_KEYS], [k[1] for k in 
 TOP_KEYS = {
 	8.7:  [(0, .33), (.24, .32), (.46, .22), (.62, .03), (.72, -.14), (.78, -.30)],
 	8.0:  [(0, .52), (.34, .51), (.60, .38), (.78, .16), (.88, -.06), (.95, -.30)],
-	7.4:  [(0, .78), (.46, .74), (.76, .56), (.94, .30), (1.05, .0), (1.11, -.30)],
-	# the faceted cabin: flat roof (0-1), chamfer (1-2), flat side wall (2-3), shoulder (3-5)
-	7.0:  [(0, 1.00), (.80, .93), (1.00, .70), (1.10, .40), (1.21, .02), (1.24, -.30)],
-	6.6:  [(0, 1.60), (.70, 1.53), (.96, 1.30), (1.14, .68), (1.28, .12), (1.33, -.30)],
+	7.7:  [(0, .65), (.40, .62), (.68, .46), (.86, .22), (.97, -.03), (1.03, -.30)],
+	# the faceted cabin: flat roof (0-1), chamfer (1-2), flat side wall (2-3), shoulder (3-5). The windscreen
+	# lies back about 33 degrees from the nose line (between WS_BASE and WS_TOP)
+	7.3:  [(0, .86), (.74, .80), (.95, .60), (1.06, .34), (1.16, .0), (1.20, -.30)],
+	6.15: [(0, 1.60), (.66, 1.54), (.96, 1.30), (1.16, .68), (1.33, .12), (1.40, -.30)],
 	5.4:  [(0, 1.74), (.64, 1.72), (.98, 1.44), (1.26, .74), (1.52, .18), (1.62, -.30)],
 	3.6:  [(0, 1.70), (.64, 1.68), (1.18, 1.40), (1.58, .80), (1.88, .12), (2.15, -.33)],
 	3.0:  [(0, 1.50), (.65, 1.48), (1.28, 1.30), (1.72, .80), (2.02, .10), (2.38, -.30)],
@@ -54,14 +56,14 @@ TOP_KEYS = {
 }
 # the cabin's facets: the windscreen is two flat panes in a V (centre post foremost). Cage points moved
 # along z (station, point): dz, and creased cage edges
-WS_BASE, WS_TOP = 7.0, 6.6
-CABIN_DZ = {(WS_BASE, 1): -0.45, (WS_BASE, 2): -0.60, (WS_BASE, 3): -0.52, (WS_BASE, 4): -0.2,
-            (WS_TOP, 1): None, (WS_TOP, 2): -0.52, (WS_TOP, 3): -0.40, (WS_TOP, 4): -0.15}   # None: placed so the pane is flat
+WS_BASE, WS_TOP = 7.3, 6.15
+CABIN_DZ = {(WS_BASE, 1): -0.50, (WS_BASE, 2): -0.72, (WS_BASE, 3): -0.62, (WS_BASE, 4): -0.25,
+            (WS_TOP, 1): None, (WS_TOP, 2): -0.62, (WS_TOP, 3): -0.42, (WS_TOP, 4): -0.15}   # None: placed so the pane is flat
 # creases along the ship (point index: [(from station, to station, crease)]) and across it (station: [(from point, to point, crease)])
-CREASE_Z = {1: [(8.7, 8.0, 0.3), (8.0, 7.4, 0.8), (7.4, WS_BASE, 1.0), (WS_TOP, 4.5, 1.0), (4.5, 3.6, 0.6)],
-            2: [(7.4, WS_BASE, 0.7), (WS_BASE, 4.5, 1.0), (4.5, 3.6, 0.6)],
+CREASE_Z = {1: [(8.7, 8.0, 0.3), (8.0, 7.7, 0.8), (7.7, WS_BASE, 1.0), (WS_TOP, 4.5, 1.0), (4.5, 3.6, 0.6)],
+            2: [(7.7, WS_BASE, 0.7), (WS_BASE, 4.5, 1.0), (4.5, 3.6, 0.6)],
             3: [(WS_BASE, 4.5, 0.8), (4.5, 3.6, 0.4)]}
-CREASE_X = {7.4: [(0, 2, 0.4)], WS_BASE: [(0, 3, 1.0)], WS_TOP: [(0, 2, 1.0), (2, 3, 0.7)]}
+CREASE_X = {7.7: [(0, 2, 0.4)], WS_BASE: [(0, 3, 1.0)], WS_TOP: [(0, 2, 1.0), (2, 3, 0.7)]}
 BOT_KEYS = {
 	8.7:  [(.78, -.68), (.60, -.80), (.46, -.93), (.30, -1.0), (.15, -1.02), (0, -1.02)],
 	7.0:  [(1.19, -.70), (.96, -.90), (.80, -1.10), (.60, -1.23), (.30, -1.25), (0, -1.25)],
@@ -75,7 +77,7 @@ BOT_KEYS = {
 NOSE_TOP = [(10.35, -0.33), (10.0, -0.13), (9.4, 0.12), (8.7, 0.33)]
 NOSE_BOT = [(10.35, -0.63), (10.0, -0.77), (9.4, -0.92), (8.7, -1.02)]
 
-STATIONS = [10.35, 10.0, 9.4, 8.7, 8.0, 7.4, WS_BASE, WS_TOP, 5.4, 4.5, 3.6, 3.0, 2.0, 1.0, 0.0, -1.0, -2.1, -2.8, TIPZ, -4.7, -5.3, HINGE, TE]
+STATIONS = [10.35, 10.0, 9.4, 8.7, 8.0, 7.7, WS_BASE, WS_TOP, 5.4, 4.5, 3.6, 3.0, 2.0, 1.0, 0.0, -1.0, -2.1, -2.8, TIPZ, -4.7, -5.3, HINGE, TE]
 # the edge's wedge: this far in from the edge (LE_IN) the skins are LE_H above and below the edge plane.
 # The nose chine is a blunt band, the wing's leading edge a thin wedge.
 LE_IN_KEYS = [(5.4, 0.13), (3.6, 0.25), (2.0, 0.42)]
@@ -349,19 +351,26 @@ def cut_hatch (bm, col):
 	L.thicken (ob, 0.05)
 	L.hinge (ob, 'hatch', (0, surf.top (0, z - w / 2), z - w / 2), (1, 0, 0), 110, toward=(0, 1, 0))
 
+# the side panes: slim parallelograms on the cabin's flat walls, their ends leaning back with the windscreen
+SIDE_WIN = dict (at=((5.22, 1.02), (4.42, 1.04)), len=0.58, h=0.24, lean=1.3)
+
 def cut_side_windows (bm, col):
 	"""two framed panes on each of the cabin's flat side walls"""
 	surf = L.Surf (bm)
 	glass, frames = [], []
 	for s in (1, -1):
-		for z, y in ((5.72, 1.09), (4.98, 1.09)):
+		for z, y in SIDE_WIN['at']:
 			p, n = surf.ray ((s * 4.0, y, z), (-s, 0, 0))
 			u, v = L.frame (n, (0, 0, 1))
-			fs = L.cut_patch (bm, L.rounded_rect (p, u, v, 0.36, 0.33, 0.09), n, reach=0.25)
+			if v.y < 0: v = -v
+			def pane (a, b):          # a parallelogram leaning back with the windscreen
+				k = SIDE_WIN['lean']
+				return [p + u * (sx * a - k * sy * b) + v * (sy * b) for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+			fs = L.cut_patch (bm, pane (SIDE_WIN['len'] / 2, SIDE_WIN['h'] / 2), n, reach=0.25)
 			g = L.take (bm, fs, 'SideWindow', col, 'glass')
 			for vt in g.data.vertices: vt.co -= B (n) * 0.02
 			glass.append (g)
-			fs = L.cut_patch (bm, L.rounded_rect (p, u, v, 0.48, 0.45, 0.14), n, reach=0.25)
+			fs = L.cut_patch (bm, pane (SIDE_WIN['len'] / 2 + 0.06, SIDE_WIN['h'] / 2 + 0.05), n, reach=0.25)
 			f = L.take (bm, fs, 'SideFrame', col, 'tps2')
 			L.thicken (f, 0.03)
 			frames.append (f)
@@ -690,6 +699,67 @@ def merge_static (col):
 
 INFO = {}
 
+EYE = (0.45, 1.17, 6.00)      # the pilot's eye (right seat's mirror image on the left)
+
+def cabin (col):
+	"""what shows through the windows: the pressure shell is opened behind the panes, and inside it stands a
+	plain cabin (a lining, four seats, the glare shield). Not for the virtual cockpit: for the look from outside."""
+	shell = bpy.data.objects['CabinShell']; glass = bpy.data.objects['Glass']
+	gb = L.bm_of (glass)
+	gt = L.BVHTree.FromBMesh (gb)
+	bm = L.bm_of (shell)
+	zf = ST.CABIN_Z[0] + 1e-3
+	# the lining: the cabin's own shell (not the tunnel), a little inside it and facing inwards
+	nb = bmesh.new (); vm = {}
+	for f in bm.faces:
+		if any (B (v.co).z > zf for v in f.verts): continue
+		vs = []
+		for v in f.verts:
+			if v not in vm: vm[v] = nb.verts.new (v.co - v.normal * 0.03)
+			vs.append (vm[v])
+		nb.faces.new (vs[::-1])
+	lin = L.new_object ('CabinLining', nb, col, 'cabin', sharp=35.0)
+	# the shell opened behind the panes
+	near = [f for f in bm.faces if gt.find_nearest (f.calc_center_median ())[3] < 1.3]
+	edges = list ({e for f in near for e in f.edges})
+	bmesh.ops.subdivide_edges (bm, edges=edges, cuts=2, use_grid_fill=True)
+	gone = [f for f in bm.faces if gt.find_nearest (f.calc_center_median ())[3] < 0.36]
+	bmesh.ops.delete (bm, geom=gone, context='FACES')
+	bmesh.ops.triangulate (bm, faces=[f for f in bm.faces if len (f.verts) > 4])
+	L.put (bm, shell); bm.free (); gb.free ()
+	# seats and the glare shield
+	parts = []
+	for s in (1, -1):
+		for z in (EYE[2] - 0.12, EYE[2] - 1.22):
+			for lo, hi in (((0.22, 0.12, z - 0.02), (0.68, 0.24, z + 0.42)), ((0.22, 0.24, z - 0.12), (0.68, 0.92, z - 0.02)), ((0.33, 0.92, z - 0.13), (0.57, 1.16, z - 0.05))):
+				dy = EYE[1] - 1.10
+				lo2 = (min (s * lo[0], s * hi[0]), lo[1] + dy, lo[2]); hi2 = (max (s * lo[0], s * hi[0]), hi[1] + dy, hi[2])
+				parts.append (L.box ('seat', col, 'seat', lo2, hi2))
+	parts.append (L.box ('seat', col, 'seat', (-0.52, 0.66, 6.30), (0.52, 0.72, 6.62)))          # the glare shield
+	parts.append (L.box ('seat', col, 'seat', (-0.50, 0.20, 6.42), (0.50, 0.66, 6.48)))          # the panel under it
+	seats = L.join (parts, 'CabinSeats')
+	for o in (lin, seats):
+		o["orb_flag"] = 0x100; o["dgv_inside"] = 1
+
+def down_view ():
+	"""how far below the horizon the pilot sees over the nose: the steepest straight-ahead line from the eye
+	that leaves through the windscreen and meets nothing else of the ship [deg]"""
+	import bmesh as _b
+	dg = bpy.context.evaluated_depsgraph_get ()
+	solid = _b.new (); gl = _b.new ()
+	for o in bpy.data.collections['DGV'].all_objects:
+		if o.type != 'MESH' or o.get ('dgv_inside'): continue
+		me = o.evaluated_get (dg).to_mesh (); me.transform (o.matrix_world)
+		(gl if o.name == 'Glass' else solid).from_mesh (me); o.evaluated_get (dg).to_mesh_clear ()
+	ts, tg = L.BVHTree.FromBMesh (solid), L.BVHTree.FromBMesh (gl)
+	best = None
+	for i in range (0, 400):
+		a = math.radians (i * 0.1)
+		d = B ((0, -math.sin (a), math.cos (a)))
+		if tg.ray_cast (B (EYE), d, 30.0)[0] is not None and ts.ray_cast (B (EYE), d, 30.0)[0] is None: best = i * 0.1
+	solid.free (); gl.free ()
+	return best
+
 def build (stage=99, save=True, merge=True):
 	PARTS.clear (); INFO.clear ()
 	L.reset_scene ()
@@ -723,9 +793,18 @@ def build (stage=99, save=True, merge=True):
 	if stage >= 3:
 		obs, INFO['structure'] = ST.build (col, sol, section, W, FIN_DENSE, POD_SOL)
 	if merge: merge_static (col)
+	if stage >= 3 and merge:
+		cabin (col)
+		INFO['texelsPerMetre'] = TX.unwrap (col)
 	cameras ()
 	if save: bpy.ops.wm.save_as_mainfile (filepath=os.path.join (HERE, 'dgv.blend'))
 	return INFO
+
+def paint_info ():
+	"""the numbers the painter (dgv_paint.py) draws by (after build ())"""
+	return {'yle': YLE, 'plan': W_KEYS, 'bay': BAY, 'radiator': RAD, 'hatch': {'z': 4.75, 'w': 0.84}, 'surf': SURF, 'hinge': HINGE,
+	        'fin': [list (s) for s in FIN['st']], 'rcs': INFO.get ('rcs'), 'sideWindows': SIDE_WIN, 'registration': 'DGV-501', 'tipz': TIPZ,
+	        'joints': {'z': [8.8, ST.Z_CAB, ST.Z_FWD, ST.Z_AFT, -6.0], 'x': [1.2, 2.8, 4.8, 7.6]}}
 
 def hardpoints ():
 	"""what the vessel code needs to know besides the hinges (after build ())"""
