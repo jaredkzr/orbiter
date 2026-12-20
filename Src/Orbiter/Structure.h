@@ -44,7 +44,7 @@ namespace structure {
 	const double LANDING_LF = 3.0;       ///< [g] design landing on the gear, by default
 	const double STRENGTH_SPREAD = 0.1;  ///< joints' strengths vary by up to this fraction
 	const double CRUSH_STROKE = 0.3;     ///< [m] rigid impacts decelerate the structure over this distance
-	const double CORE_FACTOR = 3.0;      ///< a joint at the core part loaded beyond this times its strength: the vessel breaks up
+	const double CORE_FACTOR = 3.0;      ///< the core part loaded beyond this times what it is built to carry (its share of the design load, its joints' strengths): the vessel breaks up
 	const double MAXTEMP = 1800.0;       ///< [K] a part this hot fails (by default)
 	const double SMALL_GROUP = 0.3;      ///< mesh groups smaller than this times the vessel's size are not cut (all in one part)
 
@@ -70,7 +70,7 @@ namespace structure {
 		double spread = 1.0;     ///< (its variation)
 		bool fixed = false;      ///< (strength given in the class's configuration)
 		double maxTemp = MAXTEMP;///< [K] it fails this hot ([parts]: its own, or the class's)
-		double coreRef = 0.0;    ///< [N] [parts] a given (weak-link) joint: the load the core side of it takes before the vessel breaks up (0: its strength)
+		double coreRef = 0.0;    ///< [N] [parts] a given (weak-link) joint: the load the core's side of it is built for (in the core's design load; 0: its strength)
 		std::vector<int> children;
 	};
 

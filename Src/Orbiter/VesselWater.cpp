@@ -483,6 +483,7 @@ void Vessel::WaterLoads (const hydro::Result &r, double h)
 		double w = F.length();
 		if (w <= 0.0) continue;
 		part_Fc[j] += F;
+		if (j < part_tc.size()) part_tc[j] += crossp (F, Structure().Parts()[j].cg - dmg.cg); // (at its centre: the water's torque is not shared out)
 		// (what the part touched: the water, at rest on the turning planet)
 		if (j < part_vx.size()) part_vx[j] += water_vel * (w * h), part_jx[j] += w * h;
 		if (j < part_hit.size() && r.entrySpeed > part_hit[j]) {

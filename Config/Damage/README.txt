@@ -27,11 +27,45 @@ symmetric parts do not fail together):
 In flight (damage model on), each step the forces on each part (thrust on
 the engines' parts, aerodynamic forces by projected area, control
 surfaces, ground and vessel contacts where they touch) and the vessel's
-motion (acceleration, turning) give the load of every joint. A joint
-loaded beyond its strength breaks: the part and those beyond it fly off
-as a piece of debris. A joint at the core part loaded beyond 3 times its
-strength breaks the whole vessel up. Impacts are taken to decelerate the
-structure over a crush stroke of 0.3 m.
+motion (acceleration, turning) give the load of every joint. Impacts are
+taken to decelerate the structure over a crush stroke of 0.3 m.
+
+A joint loaded beyond its strength breaks - the core part's joints as
+any other: the part and those beyond it fly off as a piece of debris,
+and the core and whatever still holds to it stay the vessel. Several
+joints can break in one step:
+
+  - joints whose own parts are struck (the forces on the parts beyond
+    them alone are more than they can pass on) break together;
+  - otherwise the most overloaded joint breaks first;
+  - a joint passes on at most its strength: what is left of the vessel
+    then moves by the forces that still reach it (those on its own
+    parts, and the strength of each joint that broke), and the joints
+    left are loaded by that motion. A blow that tears a gear leg off
+    does not load the wings by decelerating the whole vessel, as if the
+    leg had held.
+
+A part torn off keeps the impulse its joint could not pass on (it is
+stopped at most by what it struck); the vessel loses as much (momentum
+is conserved).
+
+The vessel breaks up as a whole only when its core part fails: when the
+forces put into the core - those on the core part itself (contacts where
+it touches, thrust, air), each of its joints' (at most their strength),
+the blow the pieces broken off could not carry away (a nose crushed
+against another ship at speed: the rest of the ship is stopped all the
+same), and its own inertia (its structure and the propellant and
+payloads it holds) - exceed 3 times what it is built to carry: its mass
+at the design load factor times the safety factor, and the strengths of
+the joints it still holds. (A core with no joints left breaks up when
+its acceleration passes 3 times the default design load; a core spun so
+fast that its halves, half its radius out, are pulled apart beyond that
+- or torn so by a black hole's tides - breaks up too.) For the
+Delta-glider landing on its gear: up to 15 m/s of sink nothing breaks;
+at 16-25 m/s the sections the gear and the belly hang from break off
+and the rest stays whole; from 30 m/s it breaks up. Diving into the
+ground at 160 m/s, or meeting another ship head-on at 120 m/s, it breaks
+up.
 
 Each part also has a skin temperature: heated by the air's stagnation
 heat flux over its area facing the flow, cooled by radiation. A part
