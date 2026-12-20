@@ -6,11 +6,21 @@ hydrogen of its main, hover and retro engines and make its electric power;
 its RCS is chemical, on its own tank. Design:
 `docs/superpowers/specs/2026-12-14-deltaglider-v-design.md`.
 
-**Status (M2):** it flies on the stock Delta-glider's mesh and its realistic
-flight numbers (mass, inertia, aerodynamics, thrust and Isp, the "option 1"
-choice: Delta-glider-class, not real nuclear-thermal numbers). Its own hull
-(concept 5 with the two-panel V radiator and the bay) comes in M3, its panel
+**Status (M3):** it flies on its own hull (concept 5 with the two-panel V
+radiator and the bay, in the Chaser livery), modelled in Blender
+(`Utils/VesselKit/DeltaGliderV/blender`), with the stock Delta-glider's
+realistic flight numbers (mass, aerodynamics, thrust and Isp, the "option 1"
+choice: Delta-glider-class, not real nuclear-thermal numbers). Its panel comes
 in M4. The stock DeltaGlider module is not touched.
+
+The hull reaches the module as `Meshes/DeltaGliderV/dgvb.msh` (stored with
+every animation at 0: gear up, everything shut) and `DgvHull.h`, written by
+`Utils/VesselKit/DeltaGliderV/blender/dgv_hull_h.py` from the hull's export
+(`hinges.json`) and the mesh: every hinge, the nozzles and RCS jets, the docking
+port, the pilot's eye, the touchdown points (wheels or belly, then the hull's
+outermost points), the cross-sections and inertia measured from the mesh (the
+hull as a uniform solid), the navigation lights. ctest `VesselKit.DGVHull`
+checks the header is current.
 
 Module `Src/Vessel/DeltaGliderV`; class `DeltaGliderV`
 (`Config/Vessels/DeltaGliderV.cfg`); systems `Config/DeltaGliderV/systems.json`
@@ -21,9 +31,17 @@ Module `Src/Vessel/DeltaGliderV`; class `DeltaGliderV`
 | | Thrust (vacuum) | Fed by |
 |---|---|---|
 | Main | 2 × 160 kN | reactor 1 the left, reactor 2 the right; valves `main_valves` |
-| Hover | 182.5 kN (3 nozzles) | both reactors, half each; valves `aux_valves` |
+| Hover | 182.5 kN (3 nozzles, balanced about the centre of mass) | both reactors, half each; valves `aux_valves`; hover doors open |
 | Retro | 2 × 34 kN | both reactors, half each; valves `aux_valves`; retro covers open |
-| RCS | 2.5 kN jets (DG layout) | its own 600 kg tank; valves `rcs_valves` |
+| RCS | 22 jets: nose, wing tips, tail (couples as the DG's) | its own 600 kg tank; valves `rcs_valves` |
+
+The retro nozzles look forward and out of the nose; their thrust is taken
+through the centre of mass, as the stock DG's, so a retro burn does not pitch
+the ship. The hull has no side jets aft: yaw and sideways translation both
+use the nose's side jets (a sideways push also yaws a little).
+
+The hover doors open by themselves when the hover engines are asked for
+thrust (about 2 s; no hover thrust until they are open) and shut 5 s after.
 
 Isp 40 km/s in vacuum (32 km/s at sea level). Main, hover and retro share the
 hull's tanks: 12.9 t of metallic hydrogen. That is future technology: hydrogen
@@ -72,7 +90,7 @@ hover from a pad needs lighter tanks (under 18.6 t).
 | `rx_pump` | main_a | 400 | the reactors' coolant loop to the radiator |
 | `bay_power` | main_a | 1500 | the payload bay |
 | `aux_valves` | main_b | 60 | hover and retro |
-| `hydraulics` | main_b | 300 | gear, doors, radiator: they stop where they are without it |
+| `hydraulics` | main_b | 300 | gear, doors (bay, hover, nose, hatch, retro covers), radiator, airbrake: they stop where they are without it |
 | `cab_pump` | main_b | 150 | the cabin's coolant loop |
 | `lights` | main_b | 200 | navigation lights |
 | `cabin_heater` | main_b | 1500 | the cabin heater (thermostat) |
@@ -85,6 +103,7 @@ hover from a pad needs lighter tanks (under 18.6 t).
 | K | nose cone |
 | U | top hatch |
 | D | radiator (deploy / stow) |
+| Alt+B | bay doors (not above 5 kPa dynamic pressure) |
 | Ctrl+B | airbrake |
 | Alt+R | retro covers |
 | Alt+Q | quick start (every system on, reactors on at once) |

@@ -106,38 +106,6 @@
      -0.43,
      -6.0
     ]
-   },
-   {
-    "groups": [
-     "DockCollar1"
-    ],
-    "modelledAt": 0.0,
-    "shift": [
-     0.0,
-     0.0,
-     0.55
-    ],
-    "t": [
-     0.45,
-     1.0
-    ]
-   },
-   {
-    "groups": [
-     "DockCollar2",
-     "DockHatch",
-     "DockRing"
-    ],
-    "modelledAt": 0.0,
-    "shift": [
-     0.0,
-     0.0,
-     1.15
-    ],
-    "t": [
-     0.45,
-     1.0
-    ]
    }
   ],
   "elevonL": [
@@ -513,6 +481,38 @@
   ],
   "nose": [
    {
+    "groups": [
+     "DockCollar1"
+    ],
+    "modelledAt": 0.0,
+    "shift": [
+     0.0,
+     0.0,
+     0.55
+    ],
+    "t": [
+     0.45,
+     1.0
+    ]
+   },
+   {
+    "groups": [
+     "DockCollar2",
+     "DockHatch",
+     "DockRing"
+    ],
+    "modelledAt": 0.0,
+    "shift": [
+     0.0,
+     0.0,
+     1.15
+    ],
+    "t": [
+     0.45,
+     1.0
+    ]
+   },
+   {
     "angle": -165.0,
     "axis": [
      0.0,
@@ -791,6 +791,11 @@
    ]
   }
  ],
+ "eye": [
+  0.45,
+  1.17,
+  6.0
+ ],
  "gear": {
   "main": {
    "axle": [
@@ -878,6 +883,69 @@
    ]
   }
  ],
+ "meshGroups": [
+  "Hull",
+  "HullTps",
+  "BayDoorL_a",
+  "BayDoorL_b",
+  "BayDoorR_a",
+  "BayDoorR_b",
+  "BrakeDownL",
+  "BrakeDownR",
+  "BrakeUpL",
+  "BrakeUpR",
+  "CabinLining",
+  "CabinSeats",
+  "CabinShell",
+  "Dark",
+  "DockCollar1",
+  "DockCollar2",
+  "DockHatch",
+  "DockRing",
+  "ElevonL",
+  "ElevonR",
+  "GearDoorMainInL",
+  "GearDoorMainInR",
+  "GearDoorMainOutL",
+  "GearDoorMainOutR",
+  "GearDoorNoseL",
+  "GearDoorNoseR",
+  "GearMainL",
+  "GearMainL_tyre",
+  "GearMainR",
+  "GearMainR_tyre",
+  "GearNose",
+  "GearNose_tyre",
+  "Hatch",
+  "HoverDoorAftL_a",
+  "HoverDoorAftL_b",
+  "HoverDoorAftR_a",
+  "HoverDoorAftR_b",
+  "HoverDoorFwd_a",
+  "HoverDoorFwd_b",
+  "Inner",
+  "NoseL",
+  "NoseL_tps",
+  "NoseR",
+  "NoseR_tps",
+  "Radiator1L_a",
+  "Radiator1L_b",
+  "Radiator1R_a",
+  "Radiator1R_b",
+  "Radiator2L_a",
+  "Radiator2L_b",
+  "Radiator2R_a",
+  "Radiator2R_b",
+  "Reactors",
+  "RetroCoverL",
+  "RetroCoverR",
+  "RudderL",
+  "RudderR",
+  "Structure",
+  "Tanks",
+  "Tps2",
+  "Glass"
+ ],
  "notes": [
   "Orbiter frame: x right, y up, z forward; metres; origin at the centre of mass.",
   "Hinges: the angle turns right-handed about the axis in these coordinates as written (as hulllib.rotate does), from state 0 to 1.",
@@ -885,7 +953,8 @@
   "closes: the groups turn back to 0 over this state range (the main wheel doors shut again behind the lowered legs).",
   "parent: this hinge rides on the named group's hinge (the radiator's second panel).",
   "shift: the groups slide by this vector from state 0 to 1 instead of turning (the docking collar).",
-  "t: the part moves over this range of the animation's state (0..1) only."
+  "t: the part moves over this range of the animation's state (0..1) only.",
+  "meshGroups: the mesh's groups in order (their indices in the .msh files export_msh writes)."
  ],
  "radiator": {
   "areaOneFace": 17.09,

@@ -26,6 +26,7 @@ import orbiter_msh as om
 
 COLLECTION = 'DGV'
 POSES = {
+	'game':   {},             # (every animation at 0, gear up: the mesh the vessel loads, its animations' default state)
 	'closed': {'gear': 1},
 	'flight': {'gear': 0},
 	'open':   {'gear': 1, 'bay': 1, 'radiator': 1, 'nose': 1, 'hatch': 1},
@@ -86,6 +87,7 @@ def export_json (path, info=None):
 	anims = {}
 	for o in sorted (col.all_objects, key=lambda o: o.name):
 		if "dgv_anim" not in o: continue
+		comps = anims.setdefault (o["dgv_anim"], {})
 		if "dgv_shift" in o:
 			key = (tuple (o["dgv_shift"]), tuple (o.get ("dgv_t", ())))
 			c = comps.get (key)
@@ -95,7 +97,6 @@ def export_json (path, info=None):
 			c['groups'].append (o.name)
 			continue
 		key = (tuple (o["dgv_ref"]), tuple (o["dgv_axis"]), o["dgv_angle"], o.get ("dgv_parent", ''))
-		comps = anims.setdefault (o["dgv_anim"], {})
 		c = comps.get (key)
 		if c is None:
 			c = comps[key] = {'groups': [], 'ref': list (o["dgv_ref"]), 'axis': list (o["dgv_axis"]), 'angle': o["dgv_angle"], 'modelledAt': o["dgv_rest"]}
@@ -113,9 +114,11 @@ def export_json (path, info=None):
 		          "closes: the groups turn back to 0 over this state range (the main wheel doors shut again behind the lowered legs).",
 		          "parent: this hinge rides on the named group's hinge (the radiator's second panel).",
 		          "shift: the groups slide by this vector from state 0 to 1 instead of turning (the docking collar).",
-		          "t: the part moves over this range of the animation's state (0..1) only."],
+		          "t: the part moves over this range of the animation's state (0..1) only.",
+		          "meshGroups: the mesh's groups in order (their indices in the .msh files export_msh writes)."],
 		'bounds': {'min': lo, 'max': hi},
 		'anims': {k: list (v.values ()) for k, v in sorted (anims.items ())},
+		'meshGroups': [o.name for o in _order (col)],
 	}
 	if info: out.update (info)
 	with open (path, 'w') as f: json.dump (out, f, indent=1, sort_keys=True); f.write ('\n')

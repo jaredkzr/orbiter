@@ -861,5 +861,6 @@ def hardpoints ():
 		         'main': {'pivot': list (g['main']['pivot']), 'axle': list (g['main']['axle']), 'wheelRadius': g['main']['r'], 'note': 'right-hand leg; the left is mirrored'},
 		         'touchdown': [[0, round (ground, 3), g['nose']['axle'][2]], [-g['main']['axle'][0], round (ground, 3), g['main']['axle'][2]], [g['main']['axle'][0], round (ground, 3), g['main']['axle'][2]]]},
 		'bay': {'z': [BAY['z0'], BAY['z1']], 'halfWidth': BAY['half'], 'hingeX': BAY['hinge'], 'floor': BAY['floor']},
+		'eye': list (EYE),
 		'radiator': {'panels': 4, 'areaOneFace': round (INFO.get ('radiatorArea', 0.0), 2), 'note': 'two arms of two panels each; one face of all four panels'},
 	}

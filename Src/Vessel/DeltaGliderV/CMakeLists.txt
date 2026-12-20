@@ -1,8 +1,8 @@
 # DeltaGlider V: the nuclear Delta-glider and the first ship flown by the ship
-# systems engine (Src/Systems). Until its own hull it uses the stock DG's mesh.
+# systems engine (Src/Systems). Its hull: Meshes/DeltaGliderV/dgvb.msh and DgvHull.h
+# (written from the Blender model in Utils/VesselKit/DeltaGliderV/blender).
 
 set(CONFIG_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Config)
-set(DG_MESH ${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGlider/Meshes/deltaglider_ns.msh)
 
 add_library(DeltaGliderV SHARED
 	DeltaGliderV.cpp
@@ -16,7 +16,6 @@ set_target_properties(DeltaGliderV PROPERTIES FOLDER Vessels)
 target_include_directories(DeltaGliderV
 	PUBLIC ${ORBITER_SOURCE_SDK_INCLUDE_DIR}
 	PUBLIC ${VESSEL_COMMON_DIR}
-	PUBLIC ${CMAKE_CURRENT_BINARY_DIR}                 # meshres.h
 )
 
 target_link_libraries(DeltaGliderV
@@ -24,15 +23,6 @@ target_link_libraries(DeltaGliderV
 	${ORBITER_SDK_LIB}
 	OrbiterSystems
 )
-
-# the DG mesh's group labels, into this module's own build dir
-add_custom_command(OUTPUT meshres.h
-	COMMAND ${ORBITER_TOOL_MESHC} /I ${DG_MESH} /P - /O meshres.h
-	DEPENDS ${DG_MESH}
-)
-add_custom_target(DeltaGliderV_Prerequisites DEPENDS meshres.h)
-add_dependencies(DeltaGliderV_Prerequisites meshc)
-set_target_properties(DeltaGliderV_Prerequisites PROPERTIES FOLDER Vessels)
 
 add_custom_command(
 	TARGET DeltaGliderV PRE_BUILD
@@ -42,8 +32,6 @@ add_custom_command(
 add_dependencies(DeltaGliderV
 	${OrbiterTgt}
 	Orbitersdk
-	DeltaGlider                                       # its mesh and textures
-	DeltaGliderV_Prerequisites
 )
 
 install(TARGETS DeltaGliderV

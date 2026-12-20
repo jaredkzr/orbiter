@@ -1,15 +1,15 @@
 // DeltaGlider V (see DeltaGliderV.h).
 //
-// Flight numbers, touchdown points, aero functions and animation transforms are
-// the stock Delta-glider's (Src/Vessel/DeltaGlider: DeltaGlider.cpp clbkSetClassCaps,
-// VLiftCoeff, HLiftCoeff, DefineAnimations; GearSubsys, DockingSubsys,
-// PressureSubsys, MainRetroSubsys, ThermalSubsys, AerodynSubsys), copied so this
-// ship flies as the DG does on the DG's mesh until it has its own hull.
+// The hull (mesh, hinges, engines, lights, touchdown points, cross-sections and
+// inertia) is the ship's own: DgvHull.h, written from the Blender model. The
+// flight numbers (mass, thrust, aero functions, control-surface sizes) are the
+// stock Delta-glider's (Src/Vessel/DeltaGlider: DeltaGlider.cpp clbkSetClassCaps,
+// VLiftCoeff, HLiftCoeff), so it flies as the DG does.
 #define ORBITER_MODULE
 #include "DeltaGliderV.h"
+#include "DgvHull.h"
 #include "SystemsEnv.h"
 #include "SystemsMfd.h"
-#include "meshres.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -28,9 +28,10 @@ const double RCS_TANK = 600.0;                   // [kg] the chemical RCS's own 
 const double MAX_MAIN_THRUST[2] = {2.0e5, 1.6e5};
 const double MAX_RETRO_THRUST = 3.4e4;
 const double MAX_HOVER_THRUST[2] = {1.4e5, 1.1e5};
-const double MAX_RCS_THRUST = 2.5e3;
+const double MAX_RCS_THRUST = 2.5e3;              // [N] the stock DG's jet (its couples: 40 kNm in pitch, 30 in yaw and roll)
 const double ISP = 4e4;
-const double RAD_MAX_DYNP = 5e3;                 // [Pa] the radiator will not deploy above this
+const double RAD_MAX_DYNP = 5e3;                 // [Pa] the radiator and the bay doors will not open above this
+const double HOVER_DOOR_SHUT = 5.0;              // [s] the hover doors shut this long after the hover engines were last asked for thrust
 
 const char *SYSTEMS_FILE = "Config/DeltaGliderV/systems.json";
 
@@ -69,39 +70,35 @@ void HLiftCoeff (VESSEL *v, double beta, double M, double Re, void *context, dou
 	*cd = 0.015 + oapiGetInducedDrag (*cl, 1.5, 0.6) + oapiGetWaveDrag (M, 0.75, 1.0, 1.1, 0.04);
 }
 
-// ---- touchdown points (the stock DG's)
-TOUCHDOWNVTX tdvtx_geardown[13] = {
-	{_V( 0   ,-2.57,10   ), 1e6, 1e5, 1.6, 0.1},
-	{_V(-3.5 ,-2.57,-1   ), 1e6, 1e5, 3.0, 0.2},
-	{_V( 3.5 ,-2.57,-1   ), 1e6, 1e5, 3.0, 0.2},
-	{_V(-8.5 ,-0.3 ,-7.05), 1e7, 1e5, 3.0},
-	{_V( 8.5 ,-0.3 ,-7.05), 1e7, 1e5, 3.0},
-	{_V(-8.5 ,-0.4 ,-3   ), 1e7, 1e5, 3.0},
-	{_V( 8.5 ,-0.4 ,-3   ), 1e7, 1e5, 3.0},
-	{_V(-8.85, 2.3 ,-5.05), 1e7, 1e5, 3.0},
-	{_V( 8.85, 2.3 ,-5.05), 1e7, 1e5, 3.0},
-	{_V(-8.85, 2.3 ,-7.05), 1e7, 1e5, 3.0},
-	{_V( 8.85, 2.3 ,-7.05), 1e7, 1e5, 3.0},
-	{_V( 0   , 2   , 6.2 ), 1e7, 1e5, 3.0},
-	{_V( 0   ,-0.6 ,10.65), 1e7, 1e5, 3.0}
-};
-TOUCHDOWNVTX tdvtx_gearup[13] = {
-	{_V( 0   ,-1.5 ,9),     1e7, 1e5, 3.0, 3.0},
-	{_V(-6   ,-0.8 ,-5),    1e7, 1e5, 3.0, 3.0},
-	{_V( 3   ,-1.2 ,-5),    1e7, 1e5, 3.0, 3.0},
-	{_V(-8.5 ,-0.3 ,-7.05), 1e7, 1e5, 3.0},
-	{_V( 8.5 ,-0.3 ,-7.05), 1e7, 1e5, 3.0},
-	{_V(-8.5 ,-0.4 ,-3   ), 1e7, 1e5, 3.0},
-	{_V( 8.5 ,-0.4 ,-3   ), 1e7, 1e5, 3.0},
-	{_V(-8.85, 2.3 ,-5.05), 1e7, 1e5, 3.0},
-	{_V( 8.85, 2.3 ,-5.05), 1e7, 1e5, 3.0},
-	{_V(-8.85, 2.3 ,-7.05), 1e7, 1e5, 3.0},
-	{_V( 8.85, 2.3 ,-7.05), 1e7, 1e5, 3.0},
-	{_V( 0   , 2   , 6.2 ), 1e7, 1e5, 3.0},
-	{_V( 0   ,-0.6 ,10.65), 1e7, 1e5, 3.0}
-};
+// ---- touchdown points: the wheels or the belly first (DgvHull.h), then the hull's outermost points
+const int NTDVTX = 3 + dgvhull::NHULLPT;
+TOUCHDOWNVTX tdvtx_geardown[NTDVTX], tdvtx_gearup[NTDVTX];
 
-const char *DOOR_EVENT[DeltaGliderV::NDOOR] = {"GEAR", "NOSECONE", "HATCH", "RCOVER", "RADIATOR", "AIRBRAKE"};
+void MakeTouchdownPoints ()
+{
+	static bool done = false;
+	if (done) return;
+	done = true;
+	for (int i = 0; i < 3; i++) {
+		// wheels: the stock DG's springs and friction (the nose wheel rolls freer sideways)
+		tdvtx_geardown[i] = {dgvhull::WHEELS[i], 1e6, 1e5, i ? 3.0 : 1.6, i ? 0.2 : 0.1};
+		tdvtx_gearup[i] = {dgvhull::BELLY[i], 1e7, 1e5, 3.0, 3.0};
+	}
+	for (int i = 0; i < dgvhull::NHULLPT; i++)
+		tdvtx_geardown[3 + i] = tdvtx_gearup[3 + i] = {dgvhull::HULLPT[i], 1e7, 1e5, 3.0};
+}
+
+const char *DOOR_EVENT[DeltaGliderV::NDOOR] = {"GEAR", "NOSECONE", "HATCH", "RCOVER", "RADIATOR", "AIRBRAKE", "BAY", "HOVERDOOR"};
+
+// the hull's animation for each door (DgvHull.h ANIMS)
+const char *DOOR_ANIM[DeltaGliderV::NDOOR] = {"gear", "nose", "hatch", "retro", "radiator", "brake", "bay", "hover"};
+
+const dgvhull::Anim &HullAnim (const char *name)
+{
+	for (int i = 0; i < dgvhull::NANIM; i++) if (!std::strcmp (dgvhull::ANIMS[i].name, name)) return dgvhull::ANIMS[i];
+	oapiWriteLogV ("DeltaGliderV: no animation '%s' in the hull", name);
+	return dgvhull::ANIMS[0];
+}
 
 } // namespace
 
@@ -110,10 +107,11 @@ DeltaGliderV::DeltaGliderV (OBJHANDLE hVessel, int flightmodel)
 {
 	modelidx = flightmodel ? 1 : 0;
 	dryMass = EMPTY_MASS;
-	const char *names[NDOOR] = {"gear", "nose", "hatch", "rcover", "radiator", "brake"};
-	const double speeds[NDOOR] = {0.15, 0.05, 0.15, 0.3, 0.02, 0.3};
+	const char *names[NDOOR] = {"gear", "nose", "hatch", "rcover", "radiator", "brake", "bay", "hover"};
+	const double speeds[NDOOR] = {0.15, 0.05, 0.15, 0.3, 0.02, 0.3, 0.05, 0.5};
 	for (int i = 0; i < NDOOR; i++) { door[i].name = names[i]; door[i].speed = speeds[i]; }
 	door[GEAR].pos = door[GEAR].target = 1; // (down, on the ground; a scenario says otherwise)
+	MakeTouchdownPoints ();
 	DefineAnimations ();
 	SystemsMfd::Register (this);
 }
@@ -124,175 +122,67 @@ DeltaGliderV::~DeltaGliderV ()
 }
 
 // ==============================================================
-// Animations (transforms from the stock DG; its virtual-cockpit parts left out)
+// Animations: the hull's hinges (DgvHull.h). The mesh is stored with every
+// animation at 0 (gear up, everything shut, the control surfaces neutral).
+
+UINT *DeltaGliderV::Groups (const UINT *g, UINT n)
+{
+	groupLists.emplace_back (new UINT[n]);
+	std::copy (g, g + n, groupLists.back ().get ());
+	return groupLists.back ().get ();
+}
 
 void DeltaGliderV::DefineAnimations ()
 {
-	// control surfaces (DeltaGlider.cpp)
-	static UINT RRudderGrp[2] = {GRP_RRudder1,GRP_RRudder2};
-	static MGROUP_ROTATE RRudder (0, RRudderGrp, 2, _V( 8.668,0.958,-6.204), _V( 0.143,0.975,-0.172), (float)(-60*RAD));
-	static UINT LRudderGrp[2] = {GRP_LRudder1,GRP_LRudder2};
-	static MGROUP_ROTATE LRudder (0, LRudderGrp, 2, _V(-8.668,0.958,-6.204), _V(-0.143,0.975,-0.172), (float)(-60*RAD));
-	anim_rudder = CreateAnimation (0.5);
-	AddAnimationComponent (anim_rudder, 0, 1, &RRudder);
-	AddAnimationComponent (anim_rudder, 0, 1, &LRudder);
+	// doors, gear, nose and dock, radiator, airbrake: each hinge of the hull's animation as it is modelled
+	for (int d = 0; d < NDOOR; d++) {
+		const dgvhull::Anim &A = HullAnim (DOOR_ANIM[d]);
+		UINT a = door[d].anim = CreateAnimation (0);
+		oapiAudioAnimation (GetHandle (), a, d == GEAR ? AUDIO_ANIM_GEAR : d == RADIATOR || d == BRAKE ? AUDIO_ANIM_MOTOR : AUDIO_ANIM_DOOR, 1.0);
+		std::vector<ANIMATIONCOMPONENT_HANDLE> comp;
+		for (int i = 0; i < A.n; i++) {
+			const dgvhull::Hinge &h = A.hinge[i];
+			MGROUP_TRANSFORM *t;
+			if (h.slide) {
+				slides.emplace_back (new MGROUP_TRANSLATE (0, Groups (h.grp, h.ngrp), h.ngrp, h.vec));
+				t = slides.back ().get ();
+			} else {
+				rotations.emplace_back (new MGROUP_ROTATE (0, Groups (h.grp, h.ngrp), h.ngrp, h.ref, h.vec, (float)(h.angle * RAD)));
+				t = rotations.back ().get ();
+			}
+			ANIMATIONCOMPONENT_HANDLE parent = h.parent >= 0 && h.parent < (int)comp.size () ? comp[h.parent] : nullptr;
+			comp.push_back (AddAnimationComponent (a, h.t0, h.t1, t, parent));
+		}
+	}
 
-	static UINT ElevatorGrp[8] = {GRP_LUAileron1,GRP_LUAileron2,GRP_LLAileron1,GRP_LLAileron2,GRP_RUAileron1,GRP_RUAileron2,GRP_RLAileron1,GRP_RLAileron2};
-	static MGROUP_ROTATE Elevator (0, ElevatorGrp, 8, _V(0,-0.4,-6.0), _V(1,0,0), (float)(40*RAD));
+	// control surfaces: the elevons (elevator and ailerons together, as the stock DG's) and the rudders,
+	// neutral at 0.5; the stock DG's travel: elevator +-20 degrees, trim +-5, ailerons +-10, rudders +-30
+	// (the hull's +-25). State 1: trailing edge up (elevator, right aileron), to the right (rudder).
+	const dgvhull::Hinge &eL = HullAnim ("elevonL").hinge[0], &eR = HullAnim ("elevonR").hinge[0];
+	double up = eL.angle < 0 ? 1.0 : -1.0;          // (the hull's angle turns the trailing edge down)
+	UINT both[2] = {eL.grp[0], eR.grp[0]};
+	auto rot = [&](const dgvhull::Hinge &h, UINT *g, UINT n, double deg) {
+		rotations.emplace_back (new MGROUP_ROTATE (0, Groups (g, n), n, h.ref, h.vec, (float)(deg * RAD)));
+		return rotations.back ().get ();
+	};
 	anim_elevator = CreateAnimation (0.5);
-	AddAnimationComponent (anim_elevator, 0, 1, &Elevator);
-	static MGROUP_ROTATE ElevatorTrim (0, ElevatorGrp, 8, _V(0,-0.4,-6.0), _V(1,0,0), (float)(10*RAD));
+	AddAnimationComponent (anim_elevator, 0, 1, rot (eL, both, 2, up * 40));
 	anim_elevatortrim = CreateAnimation (0.5);
-	AddAnimationComponent (anim_elevatortrim, 0, 1, &ElevatorTrim);
-
-	static UINT LAileronGrp[4] = {GRP_LUAileron1,GRP_LUAileron2,GRP_LLAileron1,GRP_LLAileron2};
-	static MGROUP_ROTATE LAileron (0, LAileronGrp, 4, _V(0,-0.4,-6.0), _V(1,0,0), (float)(-20*RAD));
+	AddAnimationComponent (anim_elevatortrim, 0, 1, rot (eL, both, 2, up * 10));
 	anim_laileron = CreateAnimation (0.5);
-	AddAnimationComponent (anim_laileron, 0, 1, &LAileron);
-	static UINT RAileronGrp[4] = {GRP_RUAileron1,GRP_RUAileron2,GRP_RLAileron1,GRP_RLAileron2};
-	static MGROUP_ROTATE RAileron (0, RAileronGrp, 4, _V(0,-0.4,-6.0), _V(1,0,0), (float)(20*RAD));
+	AddAnimationComponent (anim_laileron, 0, 1, rot (eL, both, 1, -up * 20));
 	anim_raileron = CreateAnimation (0.5);
-	AddAnimationComponent (anim_raileron, 0, 1, &RAileron);
-
-	// landing gear (GearSubsys.cpp)
-	static UINT NWheelStrutGrp[2] = {GRP_NWheelStrut1,GRP_NWheelStrut2};
-	static MGROUP_ROTATE NWheelStrut (0, NWheelStrutGrp, 2, _V(0,-1.048,8.561), _V(1,0,0), (float)(-95*RAD));
-	static UINT NWheelFCoverGrp[2] = {GRP_NWheelFCover1,GRP_NWheelFCover2};
-	static MGROUP_ROTATE NWheelFCover (0, NWheelFCoverGrp, 2, _V(0,-1.145,8.65), _V(1,0,0), (float)(-90*RAD));
-	static UINT NWheelLCoverGrp[2] = {GRP_NWheelLCover1,GRP_NWheelLCover2};
-	static MGROUP_ROTATE NWheelLCover1 (0, NWheelLCoverGrp, 2, _V(-0.3,-1.222,7.029), _V(0,0.052,0.999), (float)(-90*RAD));
-	static MGROUP_ROTATE NWheelLCover2 (0, NWheelLCoverGrp, 2, _V(-0.3,-1.222,7.029), _V(0,0.052,0.999), (float)( 90*RAD));
-	static UINT NWheelRCoverGrp[2] = {GRP_NWheelRCover1,GRP_NWheelRCover2};
-	static MGROUP_ROTATE NWheelRCover1 (0, NWheelRCoverGrp, 2, _V( 0.3,-1.222,7.029), _V(0,0.052,0.999), (float)( 90*RAD));
-	static MGROUP_ROTATE NWheelRCover2 (0, NWheelRCoverGrp, 2, _V( 0.3,-1.222,7.029), _V(0,0.052,0.999), (float)(-90*RAD));
-	static UINT LWheelStrutGrp[2] = {GRP_LWheelStrut1,GRP_LWheelStrut2};
-	static MGROUP_ROTATE LWheelStrut (0, LWheelStrutGrp, 2, _V(-3.607,-1.137,-3.08), _V(0,0,1), (float)(-90*RAD));
-	static UINT RWheelStrutGrp[2] = {GRP_RWheelStrut1,GRP_RWheelStrut2};
-	static MGROUP_ROTATE RWheelStrut (0, RWheelStrutGrp, 2, _V( 3.607,-1.137,-3.08), _V(0,0,1), (float)(90*RAD));
-	static UINT LWheelOCoverGrp[4] = {GRP_LWheelOCover1,GRP_LWheelOCover2,GRP_LWheelOCover3,GRP_LWheelOCover4};
-	static MGROUP_ROTATE LWheelOCover (0, LWheelOCoverGrp, 4, _V(-3.658,-1.239,-3.038), _V(0,0,1), (float)(-110*RAD));
-	static UINT LWheelICoverGrp[2] = {GRP_LWheelICover1,GRP_LWheelICover2};
-	static MGROUP_ROTATE LWheelICover1 (0, LWheelICoverGrp, 2, _V(-2.175,-1.178,-3.438), _V(0,0,1), (float)(90*RAD));
-	static MGROUP_ROTATE LWheelICover2 (0, LWheelICoverGrp, 2, _V(-2.175,-1.178,-3.438), _V(0,0,1), (float)(-90*RAD));
-	static UINT RWheelOCoverGrp[4] = {GRP_RWheelOCover1,GRP_RWheelOCover2,GRP_RWheelOCover3,GRP_RWheelOCover4};
-	static MGROUP_ROTATE RWheelOCover (0, RWheelOCoverGrp, 4, _V( 3.658,-1.239,-3.038), _V(0,0,1), (float)( 110*RAD));
-	static UINT RWheelICoverGrp[2] = {GRP_RWheelICover1,GRP_RWheelICover2};
-	static MGROUP_ROTATE RWheelICover1 (0, RWheelICoverGrp, 2, _V( 2.175,-1.178,-3.438), _V(0,0,1), (float)(-90*RAD));
-	static MGROUP_ROTATE RWheelICover2 (0, RWheelICoverGrp, 2, _V( 2.175,-1.178,-3.438), _V(0,0,1), (float)( 90*RAD));
-	UINT a = door[GEAR].anim = CreateAnimation (1);
-	oapiAudioAnimation (GetHandle(), a, AUDIO_ANIM_GEAR, 1.0);
-	AddAnimationComponent (a, 0.3, 1, &NWheelStrut);
-	AddAnimationComponent (a, 0.3, 0.9, &NWheelFCover);
-	AddAnimationComponent (a, 0, 0.3, &NWheelLCover1);
-	AddAnimationComponent (a, 0.7, 1.0, &NWheelLCover2);
-	AddAnimationComponent (a, 0, 0.3, &NWheelRCover1);
-	AddAnimationComponent (a, 0.7, 1.0, &NWheelRCover2);
-	AddAnimationComponent (a, 0, 1, &LWheelStrut);
-	AddAnimationComponent (a, 0, 1, &RWheelStrut);
-	AddAnimationComponent (a, 0, 1, &LWheelOCover);
-	AddAnimationComponent (a, 0, 0.3, &LWheelICover1);
-	AddAnimationComponent (a, 0.7, 1, &LWheelICover2);
-	AddAnimationComponent (a, 0, 1, &RWheelOCover);
-	AddAnimationComponent (a, 0, 0.3, &RWheelICover1);
-	AddAnimationComponent (a, 0.7, 1, &RWheelICover2);
-
-	// nose cone (DockingSubsys.cpp)
-	static UINT NConeTLGrp[2] = {GRP_NConeTL1,GRP_NConeTL2};
-	static MGROUP_ROTATE NConeTL (0, NConeTLGrp, 2, _V(-0.424,-0.066,9.838), _V(-0.707,-0.707,0), (float)(150*RAD));
-	static UINT NConeTRGrp[2] = {GRP_NConeTR1,GRP_NConeTR2};
-	static MGROUP_ROTATE NConeTR (0, NConeTRGrp, 2, _V( 0.424,-0.066,9.838), _V(-0.707, 0.707,0), (float)(150*RAD));
-	static UINT NConeBLGrp[2] = {GRP_NConeBL1,GRP_NConeBL2};
-	static MGROUP_ROTATE NConeBL (0, NConeBLGrp, 2, _V(-0.424,-0.914,9.838), _V( 0.707,-0.707,0), (float)(150*RAD));
-	static UINT NConeBRGrp[2] = {GRP_NConeBR1,GRP_NConeBR2};
-	static MGROUP_ROTATE NConeBR (0, NConeBRGrp, 2, _V( 0.424,-0.914,9.838), _V( 0.707, 0.707,0), (float)(150*RAD));
-	static UINT NConeDockGrp[1] = {GRP_NConeDock};
-	static MGROUP_TRANSLATE NConeDock (0, NConeDockGrp, 1, _V(0,0,0.06));
-	a = door[NOSE].anim = CreateAnimation (0);
-	oapiAudioAnimation (GetHandle(), a, AUDIO_ANIM_DOOR, 1.0);
-	AddAnimationComponent (a, 0.01, 0.92, &NConeTL);
-	AddAnimationComponent (a, 0.02, 0.925, &NConeTR);
-	AddAnimationComponent (a, 0, 0.91, &NConeBL);
-	AddAnimationComponent (a, 0.015, 0.915, &NConeBR);
-	AddAnimationComponent (a, 0.8, 1, &NConeDock);
-
-	// top hatch (PressureSubsys.cpp)
-	static UINT HatchGrp[2] = {GRP_Hatch1,GRP_Hatch2};
-	static MGROUP_ROTATE Hatch (0, HatchGrp, 2, _V(0,2.069,5.038), _V(1,0,0), (float)(110*RAD));
-	static UINT RearLadderGrp[2] = {GRP_RearLadder1,GRP_RearLadder2};
-	static MGROUP_ROTATE RearLadder1 (0, RearLadderGrp, 2, _V(0,1.7621,4.0959), _V(1,0,0), (float)(-20*RAD));
-	static MGROUP_ROTATE RearLadder2 (0, RearLadderGrp+1, 1, _V(0,1.1173,4.1894), _V(1,0,0), (float)(180*RAD));
-	a = door[HATCH].anim = CreateAnimation (0);
-	oapiAudioAnimation (GetHandle(), a, AUDIO_ANIM_DOOR, 1.0);
-	AddAnimationComponent (a, 0, 1, &Hatch);
-	AddAnimationComponent (a, 0, 0.25, &RearLadder1);
-	AddAnimationComponent (a, 0.25, 0.8, &RearLadder2);
-
-	// retro covers (MainRetroSubsys.cpp)
-	static UINT RCoverTLGrp[2] = {GRP_RCoverTL1,GRP_RCoverTL2};
-	static MGROUP_ROTATE RCoverTL (0, RCoverTLGrp, 2, _V(-2.156,-0.49,6.886), _V(-0.423,0.23,-0.877), (float)( 70*RAD));
-	static UINT RCoverBLGrp[2] = {GRP_RCoverBL1,GRP_RCoverBL2};
-	static MGROUP_ROTATE RCoverBL (0, RCoverBLGrp, 2, _V(-2.156,-0.49,6.886), _V(-0.434,-0.037,-0.9), (float)(-70*RAD));
-	static UINT RCoverTRGrp[2] = {GRP_RCoverTR1,GRP_RCoverTR2};
-	static MGROUP_ROTATE RCoverTR (0, RCoverTRGrp, 2, _V( 2.156,-0.49,6.886), _V( 0.423,0.23,-0.877), (float)(-70*RAD));
-	static UINT RCoverBRGrp[2] = {GRP_RCoverBR1,GRP_RCoverBR2};
-	static MGROUP_ROTATE RCoverBR (0, RCoverBRGrp, 2, _V( 2.156,-0.49,6.886), _V( 0.434,-0.037,-0.9), (float)( 70*RAD));
-	a = door[RCOVER].anim = CreateAnimation (0);
-	oapiAudioAnimation (GetHandle(), a, AUDIO_ANIM_DOOR, 1.0);
-	AddAnimationComponent (a, 0, 1, &RCoverTL);
-	AddAnimationComponent (a, 0, 1, &RCoverBL);
-	AddAnimationComponent (a, 0, 1, &RCoverTR);
-	AddAnimationComponent (a, 0, 1, &RCoverBR);
-
-	// radiator (ThermalSubsys.cpp): the DG's spine radiator stands in for the V's two-panel one
-	static UINT RaddoorGrp[3] = {GRP_Raddoor1,GRP_Raddoor2,GRP_Radiator4};
-	static MGROUP_ROTATE Raddoor (0, RaddoorGrp, 3, _V(0,1.481,-3.986), _V(1,0,0), (float)(175*RAD));
-	static UINT FRadiatorGrp[1] = {GRP_Radiator4};
-	static MGROUP_ROTATE FRadiator (0, FRadiatorGrp, 1, _V(0,1.91,-2.965), _V(1,0,0), (float)(185*RAD));
-	static UINT RadiatorGrp[7] = {GRP_Radiator1,GRP_Radiator1a,GRP_Radiator1b, GRP_Radiator2,GRP_Radiator2a,GRP_Radiator2b,GRP_Radiator3};
-	static MGROUP_TRANSLATE Radiator (0, RadiatorGrp, 7, _V(0,0.584,-0.157));
-	static UINT LRadiatorGrp[3] = {GRP_Radiator1,GRP_Radiator1a,GRP_Radiator1b};
-	static MGROUP_ROTATE LRadiator (0, LRadiatorGrp, 3, _V(-0.88,1.94,-4.211), _V(0,0.260,0.966), (float)(145*RAD));
-	static UINT RRadiatorGrp[3] = {GRP_Radiator2,GRP_Radiator2a,GRP_Radiator2b};
-	static MGROUP_ROTATE RRadiator (0, RRadiatorGrp, 3, _V(0.93,1.91,-4.211), _V(0,0.260,0.966), (float)(-145*RAD));
-	static VECTOR3 axis1 = {cos(145*RAD),sin(145*RAD)*cos(0.26292),sin(145*RAD)*sin(-0.26292)};
-	static UINT LaRadiatorGrp[1] = {GRP_Radiator1a};
-	static MGROUP_ROTATE LaRadiator (0, LaRadiatorGrp, 1, _V(-0.91, 1.86, -5.055), axis1, (float)(180*RAD));
-	static UINT LbRadiatorGrp[1] = {GRP_Radiator1b};
-	static MGROUP_ROTATE LbRadiator (0, LbRadiatorGrp, 1, _V(-0.91, 2.075, -4.315), axis1, (float)(-180*RAD));
-	static VECTOR3 axis2 = {cos(-145*RAD),sin(-145*RAD)*cos(0.26292),sin(-145*RAD)*sin(-0.26292)};
-	static UINT RaRadiatorGrp[1] = {GRP_Radiator2a};
-	static MGROUP_ROTATE RaRadiator (0, RaRadiatorGrp, 1, _V(0.91, 1.675, -5.01), axis2, (float)(180*RAD));
-	static UINT RbRadiatorGrp[1] = {GRP_Radiator2b};
-	static MGROUP_ROTATE RbRadiator (0, RbRadiatorGrp, 1, _V(0.91, 1.89, -4.27), axis2, (float)(-180*RAD));
-	a = door[RADIATOR].anim = CreateAnimation (0);
-	oapiAudioAnimation (GetHandle(), a, AUDIO_ANIM_MOTOR, 1.0);
-	AddAnimationComponent (a, 0, 0.25, &Raddoor);
-	AddAnimationComponent (a, 0.28, 0.53, &FRadiator);
-	AddAnimationComponent (a, 0.20, 0.4, &Radiator);
-	AddAnimationComponent (a, 0.4, 0.6, &RRadiator);
-	AddAnimationComponent (a, 0.6, 0.8, &LRadiator);
-	AddAnimationComponent (a, 0.9, 1.0, &LaRadiator);
-	AddAnimationComponent (a, 0.8, 0.9, &LbRadiator);
-	AddAnimationComponent (a, 0.9, 1.0, &RaRadiator);
-	AddAnimationComponent (a, 0.8, 0.9, &RbRadiator);
-
-	// airbrake (AerodynSubsys.cpp)
-	static UINT UpperBrakeGrp[4] = {GRP_RUAileron1,GRP_LUAileron1,GRP_LUAileron2,GRP_RUAileron2};
-	static MGROUP_ROTATE UpperBrake (0, UpperBrakeGrp, 4, _V(0,-0.4,-6.0), _V(1,0,0), (float)(50*RAD));
-	static UINT LowerBrakeGrp[4] = {GRP_LLAileron1,GRP_RLAileron1,GRP_LLAileron2,GRP_RLAileron2};
-	static MGROUP_ROTATE LowerBrake (0, LowerBrakeGrp, 4, _V(0,-0.4,-6.0), _V(1,0,0), (float)(-50*RAD));
-	static MGROUP_ROTATE RRudderBrake (0, RRudderGrp, 2, _V( 8.668,0.958,-6.204), _V( 0.143,0.975,-0.172), (float)( 25*RAD));
-	static MGROUP_ROTATE LRudderBrake (0, LRudderGrp, 2, _V(-8.668,0.958,-6.204), _V(-0.143,0.975,-0.172), (float)(-25*RAD));
-	a = door[BRAKE].anim = CreateAnimation (0);
-	oapiAudioAnimation (GetHandle(), a, AUDIO_ANIM_MOTOR, 1.0);
-	AddAnimationComponent (a, 0, 1, &UpperBrake);
-	AddAnimationComponent (a, 0, 1, &LowerBrake);
-	AddAnimationComponent (a, 0, 1, &RRudderBrake);
-	AddAnimationComponent (a, 0, 1, &LRudderBrake);
+	AddAnimationComponent (anim_raileron, 0, 1, rot (eR, both + 1, 1, up * 20));
+	const dgvhull::Hinge &rL = HullAnim ("rudderL").hinge[0], &rR = HullAnim ("rudderR").hinge[0];
+	anim_rudder = CreateAnimation (0.5);
+	UINT gl = rL.grp[0], gr = rR.grp[0];
+	AddAnimationComponent (anim_rudder, 0, 1, rot (rL, &gl, 1, -50));
+	AddAnimationComponent (anim_rudder, 0, 1, rot (rR, &gr, 1, -50));
 }
 
 // ==============================================================
-// Class capabilities: the stock DG's (realistic model) with a separate RCS tank
+// Class capabilities: the stock DG's flight numbers (realistic model) with a
+// separate RCS tank, on the hull's geometry
 
 void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 {
@@ -302,16 +192,16 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 	SetEmptyMass (EMPTY_MASS);
 	SetSize (10.0);
 	SetVisibilityLimit (7.5e-4, 1.5e-3);
-	SetAlbedoRGB (_V(0.77,0.20,0.13));
+	SetAlbedoRGB (_V(0.6,0.6,0.6));                     // (white above, black below)
 	SetGravityGradientDamping (20.0);
 	SetCW (0.09, 0.09, 2, 1.4);
 	SetWingAspect (0.7);
 	SetWingEffectiveness (2.5);
-	SetCrossSections (_V(53.0,186.9,25.9));
+	SetCrossSections (dgvhull::CROSS_SECTIONS);
 	SetMaxWheelbrakeForce (2e5);
-	SetPMI (_V(15.5,22.1,7.7));
-	SetDockParams (_V(0,-0.49,10.076), _V(0,0,1), _V(0,1,0));
-	SetTouchdownPoints (tdvtx_geardown, 13);
+	SetPMI (dgvhull::PMI);
+	SetDockParams (dgvhull::DOCK_POS, dgvhull::DOCK_DIR, dgvhull::DOCK_UP);
+	SetTouchdownPoints (tdvtx_geardown, NTDVTX);
 	SetNosewheelSteering (true);
 	EnableTransponder (true);
 	InitNavRadios (4);
@@ -321,97 +211,28 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 	SetDefaultPropellantResource (ph_main);
 	double ispscale = (modelidx ? 0.8 : 1.0);
 
-	// nuclear engines: hot hydrogen, nearly invisible (a faint exhaust, no smoke)
-	mainMax = MAX_MAIN_THRUST[modelidx];
-	th_main[0] = CreateThruster (_V(-1,0.0,-7.7), _V(0,0,1), mainMax, ph_main, ISP, ISP*ispscale);
-	th_main[1] = CreateThruster (_V( 1,0.0,-7.7), _V(0,0,1), mainMax, ph_main, ISP, ISP*ispscale);
-	CreateThrusterGroup (th_main, 2, THGROUP_MAIN);
-	for (int i = 0; i < 2; i++) AddExhaust (th_main[i], 8, 0.7, 0.1);
-
-	retroMax = MAX_RETRO_THRUST;
-	th_retro[0] = CreateThruster (_V(-3,-0.236,5.6), _V(0,0.04210548,-0.99911317), retroMax, ph_main, ISP, ISP*ispscale);
-	th_retro[1] = CreateThruster (_V( 3,-0.236,5.6), _V(0,0.04210548,-0.99911317), retroMax, ph_main, ISP, ISP*ispscale);
-	CreateThrusterGroup (th_retro, 2, THGROUP_RETRO);
-	for (int i = 0; i < 2; i++) AddExhaust (th_retro[i], 2, 0.3, 0.1);
-
-	hoverMax[0] = MAX_HOVER_THRUST[modelidx];
-	hoverMax[1] = hoverMax[2] = 3.0/4.55*0.5*MAX_HOVER_THRUST[modelidx];
-	th_hover[0] = CreateThruster (_V(0,0,3), _V(0,1,0), hoverMax[0], ph_main, ISP, ISP*ispscale);
-	th_hover[1] = CreateThruster (_V(-3,0,-4.55), _V(0,1,0), hoverMax[1], ph_main, ISP, ISP*ispscale);
-	th_hover[2] = CreateThruster (_V( 3,0,-4.55), _V(0,1,0), hoverMax[2], ph_main, ISP, ISP*ispscale);
-	CreateThrusterGroup (th_hover, 3, THGROUP_HOVER);
-	static VECTOR3 hoverp[3] = {{0,-1.5,3}, {-3,-1.3,-4.55}, {3,-1.3,-4.55}}, hoverd = {0,1,0};
-	for (int i = 0; i < 3; i++) {
-		EXHAUSTSPEC es = {th_hover[i], NULL, hoverp+i, &hoverd, 4, 0.4, 0, 0.1, NULL, EXHAUST_CONSTANTPOS|EXHAUST_CONSTANTDIR};
-		AddExhaust (&es);
-	}
-
-	// chemical RCS on its own tank (the DG's layout)
-	THRUSTER_HANDLE r[4], l[4];
-	auto rcs = [&](VECTOR3 p, VECTOR3 d, double f) { THRUSTER_HANDLE t = CreateThruster (p, d, f, ph_rcs, ISP); rcsMax[nrcs] = f; th_rcs[nrcs++] = t; return t; };
-	r[0] = l[0] = rcs (_V(0,0, 8), _V(0, 1,0), MAX_RCS_THRUST);
-	r[1] = l[3] = rcs (_V(0,0,-8), _V(0,-1,0), MAX_RCS_THRUST);
-	r[2] = l[2] = rcs (_V(0,0, 8), _V(0,-1,0), MAX_RCS_THRUST);
-	r[3] = l[1] = rcs (_V(0,0,-8), _V(0, 1,0), MAX_RCS_THRUST);
-	CreateThrusterGroup (r,   2, THGROUP_ATT_PITCHUP);
-	CreateThrusterGroup (r+2, 2, THGROUP_ATT_PITCHDOWN);
-	CreateThrusterGroup (l,   2, THGROUP_ATT_UP);
-	CreateThrusterGroup (l+2, 2, THGROUP_ATT_DOWN);
-	AddExhaust (r[0], 0.6,  0.078, _V(-0.816081,-0.616431, 9.594813), _V(0,-1,0));
-	AddExhaust (r[0], 0.6,  0.078, _V( 0.816081,-0.616431, 9.594813), _V(0,-1,0));
-	AddExhaust (r[1], 0.79, 0.103, _V(-0.120063, 0.409999,-7.357354), _V(0, 1,0));
-	AddExhaust (r[1], 0.79, 0.103, _V( 0.120063, 0.409999,-7.357354), _V(0, 1,0));
-	AddExhaust (r[2], 0.6,  0.078, _V(-0.816081,-0.35857, 9.594813), _V(0, 1,0));
-	AddExhaust (r[2], 0.6,  0.078, _V( 0.816081,-0.35857, 9.594813), _V(0, 1,0));
-	AddExhaust (r[3], 0.79, 0.103, _V(-0.120063,-0.409999,-7.357354), _V(0,-1,0));
-	AddExhaust (r[3], 0.79, 0.103, _V( 0.120063,-0.409999,-7.357354), _V(0,-1,0));
-	r[0] = l[0] = rcs (_V(0,0, 6), _V(-1,0,0), MAX_RCS_THRUST);
-	r[1] = l[3] = rcs (_V(0,0,-6), _V( 1,0,0), MAX_RCS_THRUST);
-	r[2] = l[2] = rcs (_V(0,0, 6), _V( 1,0,0), MAX_RCS_THRUST);
-	r[3] = l[1] = rcs (_V(0,0,-6), _V(-1,0,0), MAX_RCS_THRUST);
-	CreateThrusterGroup (r,   2, THGROUP_ATT_YAWLEFT);
-	CreateThrusterGroup (r+2, 2, THGROUP_ATT_YAWRIGHT);
-	CreateThrusterGroup (l,   2, THGROUP_ATT_LEFT);
-	CreateThrusterGroup (l+2, 2, THGROUP_ATT_RIGHT);
-	AddExhaust (r[0], 0.6,  0.078, _V( 0.888971,-0.488177, 9.3408), _V( 1,0,0));
-	AddExhaust (r[1], 0.94, 0.122, _V(-2.029295, 0.182903,-6.043046), _V(-1,0,0));
-	AddExhaust (r[2], 0.6,  0.078, _V(-0.888971,-0.488177, 9.3408), _V(-1,0,0));
-	AddExhaust (r[3], 0.94, 0.122, _V( 2.029295, 0.182903,-6.043046), _V( 1,0,0));
-	r[0] = rcs (_V( 6,0,0), _V(0, 1,0), MAX_RCS_THRUST);
-	r[1] = rcs (_V(-6,0,0), _V(0,-1,0), MAX_RCS_THRUST);
-	r[2] = rcs (_V(-6,0,0), _V(0, 1,0), MAX_RCS_THRUST);
-	r[3] = rcs (_V( 6,0,0), _V(0,-1,0), MAX_RCS_THRUST);
-	CreateThrusterGroup (r,   2, THGROUP_ATT_BANKLEFT);
-	CreateThrusterGroup (r+2, 2, THGROUP_ATT_BANKRIGHT);
-	AddExhaust (r[0], 1.03, 0.134, _V(-5.121185,-0.073903, 0.375386), _V(0, 1,0));
-	AddExhaust (r[1], 1.03, 0.134, _V( 5.121185,-0.654322, 0.375386), _V(0,-1,0));
-	AddExhaust (r[2], 1.03, 0.134, _V( 5.121185,-0.073903, 0.375386), _V(0, 1,0));
-	AddExhaust (r[3], 1.03, 0.134, _V(-5.121185,-0.654322, 0.375386), _V(0,-1,0));
-	l[0] = rcs (_V(0,0,-7), _V(0,0, 1), 2*MAX_RCS_THRUST);
-	l[1] = rcs (_V(0,0, 7), _V(0,0,-1), 2*MAX_RCS_THRUST);
-	CreateThrusterGroup (l,   1, THGROUP_ATT_FORWARD);
-	CreateThrusterGroup (l+1, 1, THGROUP_ATT_BACK);
-	AddExhaust (l[0], 0.6, 0.078, _V( 0.0,-0.228914,-7.462329), _V(0,0,-1));
-	AddExhaust (l[0], 0.6, 0.078, _V( 0.0, 0.229,   -7.462329), _V(0,0,-1));
-	AddExhaust (l[1], 0.6, 0.078, _V(-0.817096,-0.488177, 9.729635), _V(0,0,1));
-	AddExhaust (l[1], 0.6, 0.078, _V( 0.817096,-0.488177, 9.729635), _V(0,0,1));
+	DefineThrusters ();
 
 	CreateAirfoil3 (LIFT_VERTICAL, _V(0,0,-0.3), VLiftCoeff, 0, 5, 90, 1.5);
 	CreateAirfoil3 (LIFT_HORIZONTAL, _V(0,0,-4), HLiftCoeff, 0, 5, 15, 1.5);
-	CreateControlSurface3 (AIRCTRL_ELEVATOR,     1.4, 1.7, _V(   0,0,-7.2), AIRCTRL_AXIS_XPOS, 1.0, anim_elevator);
+	// (the stock DG's surfaces and sizes, at the hull's elevons and fins)
+	CreateControlSurface3 (AIRCTRL_ELEVATOR,     1.4, 1.7, _V(   0,0,-6.4), AIRCTRL_AXIS_XPOS, 1.0, anim_elevator);
 	CreateControlSurface3 (AIRCTRL_RUDDER,       0.8, 1.7, _V(   0,0,-7.2), AIRCTRL_AXIS_YPOS, 1.0, anim_rudder);
-	CreateControlSurface3 (AIRCTRL_AILERON,      0.3, 1.7, _V( 7.5,0,-7.2), AIRCTRL_AXIS_XPOS, 1.0, anim_raileron);
-	CreateControlSurface3 (AIRCTRL_AILERON,      0.3, 1.7, _V(-7.5,0,-7.2), AIRCTRL_AXIS_XNEG, 1.0, anim_laileron);
-	CreateControlSurface3 (AIRCTRL_ELEVATORTRIM, 0.3, 1.7, _V(   0,0,-7.2), AIRCTRL_AXIS_XPOS, 1.0, anim_elevatortrim);
-	CreateVariableDragElement (&door[GEAR].pos, 0.8, _V(0,-1,0));
-	CreateVariableDragElement (&door[RCOVER].pos, 0.2, _V(0,-0.5,6.5));
-	CreateVariableDragElement (&door[NOSE].pos, 3, _V(0,0,8));
-	CreateVariableDragElement (&door[RADIATOR].pos, 1, _V(0,1.5,-4));
-	CreateVariableDragElement (&door[BRAKE].pos, 4, _V(0,0,-8));
+	CreateControlSurface3 (AIRCTRL_AILERON,      0.3, 1.7, _V( 6.2,0,-6.4), AIRCTRL_AXIS_XPOS, 1.0, anim_raileron);
+	CreateControlSurface3 (AIRCTRL_AILERON,      0.3, 1.7, _V(-6.2,0,-6.4), AIRCTRL_AXIS_XNEG, 1.0, anim_laileron);
+	CreateControlSurface3 (AIRCTRL_ELEVATORTRIM, 0.3, 1.7, _V(   0,0,-6.4), AIRCTRL_AXIS_XPOS, 1.0, anim_elevatortrim);
+	CreateVariableDragElement (&door[GEAR].pos, 0.8, _V(0,-2,3));
+	CreateVariableDragElement (&door[RCOVER].pos, 0.2, _V(0,-0.8,7.9));
+	CreateVariableDragElement (&door[NOSE].pos, 3, _V(0,-0.4,9.5));
+	CreateVariableDragElement (&door[RADIATOR].pos, 1, _V(0,1.5,-4.7));
+	CreateVariableDragElement (&door[BRAKE].pos, 4, _V(0,-0.5,-6.4));
+	CreateVariableDragElement (&door[BAY].pos, 2, _V(0,2,0.4));
+	CreateVariableDragElement (&door[HOVER].pos, 0.3, _V(0,-1.6,0));
 	SetRotDrag (_V(0.10,0.13,0.04));
 
-	// navigation lights (on while the "lights" load has power)
-	static VECTOR3 bpos[5] = {{-8.6,0,-3.3}, {8.6,0,-3.3}, {0,0.5,-7.5}, {-8.9,2.5,-5.4}, {8.9,2.5,-5.4}};
+	// navigation lights (on while the "lights" load has power): red on the left wing tip, green on the
+	// right, white on the tail; strobes atop the fins
+	static VECTOR3 bpos[5] = {dgvhull::LIGHT_LEFT, dgvhull::LIGHT_RIGHT, dgvhull::LIGHT_TAIL, dgvhull::STROBE_LEFT, dgvhull::STROBE_RIGHT};
 	static VECTOR3 bcol[5] = {{1.0,0.5,0.5}, {0.5,1.0,0.5}, {1,1,1}, {1,1,1}, {1,1,1}};
 	for (int i = 0; i < 5; i++) {
 		beacon[i].shape = (i < 3 ? BEACONSHAPE_DIFFUSE : BEACONSHAPE_STAR);
@@ -426,8 +247,106 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 		AddBeacon (beacon+i);
 	}
 
-	SetMeshVisibilityMode (AddMesh (oapiLoadMeshGlobal ("DG\\deltaglider_ns")), MESHVIS_EXTERNAL | MESHVIS_VC);
-	SetCameraOffset (_V(0,1.467,6.782));
+	SetMeshVisibilityMode (AddMesh (oapiLoadMeshGlobal ("DeltaGliderV\\dgvb")), MESHVIS_EXTERNAL | MESHVIS_VC);
+	SetCameraOffset (_V(-dgvhull::EYE.x, dgvhull::EYE.y, dgvhull::EYE.z));   // (the pilot: the left seat)
+}
+
+// ==============================================================
+// Engines at the hull's nozzles (DgvHull.h)
+
+void DeltaGliderV::DefineThrusters ()
+{
+	using namespace dgvhull;
+	auto find = [](const Jet *j, int n, const char *name) -> const Jet & {
+		for (int i = 0; i < n; i++) if (!std::strcmp (j[i].name, name)) return j[i];
+		oapiWriteLogV ("DeltaGliderV: no jet '%s' in the hull", name);
+		return j[0];
+	};
+	double ispscale = (modelidx ? 0.8 : 1.0);
+
+	// nuclear engines: hot hydrogen, nearly invisible (a faint exhaust, no smoke)
+	mainMax = MAX_MAIN_THRUST[modelidx];
+	const char *mains[2] = {"MainL", "MainR"};                      // (reactor 1 drives the left engine, 2 the right)
+	for (int i = 0; i < 2; i++) {
+		const Jet &j = find (MAIN, NMAIN, mains[i]);
+		th_main[i] = CreateThruster (j.pos, -j.jet, mainMax, ph_main, ISP, ISP*ispscale);
+		AddExhaust (th_main[i], 8, 1.2 * j.r);
+	}
+	CreateThrusterGroup (th_main, 2, THGROUP_MAIN);
+
+	// retro engines: their nozzles look forward and out; the thrust is taken through the centre of mass
+	// (as the stock DG's), so a retro burn does not pitch the ship
+	retroMax = MAX_RETRO_THRUST;
+	const char *retros[2] = {"RetroL", "RetroR"};
+	for (int i = 0; i < 2; i++) {
+		const Jet &j = find (RETRO, NRETRO, retros[i]);
+		th_retro[i] = CreateThruster (j.pos, -j.pos / length (j.pos), retroMax, ph_main, ISP, ISP*ispscale);
+		static VECTOR3 rp[2], rd[2];
+		rp[i] = j.pos; rd[i] = j.jet;
+		EXHAUSTSPEC es = {th_retro[i], NULL, rp+i, rd+i, 2, 0.3, 0, 0.1, NULL, EXHAUST_CONSTANTPOS|EXHAUST_CONSTANTDIR};
+		AddExhaust (&es);
+	}
+	CreateThrusterGroup (th_retro, 2, THGROUP_RETRO);
+
+	// hover engines: one ahead of the centre of mass, two behind it, sized so that they balance about it; their
+	// sum is the stock DG's
+	const Jet &hf = find (dgvhull::HOVER, NHOVER, "HoverFwd"), &hl = find (dgvhull::HOVER, NHOVER, "HoverAftL"), &hr = find (dgvhull::HOVER, NHOVER, "HoverAftR");
+	double total = MAX_HOVER_THRUST[modelidx] * (1.0 + 3.0/4.55);
+	double zf = hf.pos.z, za = -0.5 * (hl.pos.z + hr.pos.z);
+	hoverMax[0] = total * za / (zf + za);
+	hoverMax[1] = hoverMax[2] = 0.5 * total * zf / (zf + za);
+	const Jet *hj[3] = {&hf, &hl, &hr};
+	static VECTOR3 hp[3], hd[3];
+	for (int i = 0; i < 3; i++) {
+		th_hover[i] = CreateThruster (hj[i]->pos, -hj[i]->jet, hoverMax[i], ph_main, ISP, ISP*ispscale);
+		hp[i] = hj[i]->pos; hd[i] = hj[i]->jet;
+		EXHAUSTSPEC es = {th_hover[i], NULL, hp+i, hd+i, 4, 0.4, 0, 0.1, NULL, EXHAUST_CONSTANTPOS|EXHAUST_CONSTANTDIR};
+		AddExhaust (&es);
+	}
+	CreateThrusterGroup (th_hover, 3, THGROUP_HOVER);
+
+	// chemical RCS on its own tank: the hull's 22 jets (nose, wing tips, tail). Each jet's force is set so the
+	// couples are the stock DG's (pitch 40 kNm, roll and yaw 30 kNm) and its translations near them (5 kN).
+	// The hull has no side jets aft: yaw and sideways translation both use the nose's side jets.
+	struct Use { const char *name; double f; THGROUP_TYPE g1, g2; };
+	static const Use use[] = {
+		{"NoseUpR",   0.586, THGROUP_ATT_PITCHDOWN, THGROUP_ATT_DOWN},  {"NoseUpL",   0.586, THGROUP_ATT_PITCHDOWN, THGROUP_ATT_DOWN},
+		{"NoseDownR", 0.586, THGROUP_ATT_PITCHUP,   THGROUP_ATT_UP},    {"NoseDownL", 0.586, THGROUP_ATT_PITCHUP,   THGROUP_ATT_UP},
+		{"TailUpR",   0.586, THGROUP_ATT_PITCHUP,   THGROUP_ATT_DOWN},  {"TailUpL",   0.586, THGROUP_ATT_PITCHUP,   THGROUP_ATT_DOWN},
+		{"TailDownR", 0.586, THGROUP_ATT_PITCHDOWN, THGROUP_ATT_UP},    {"TailDownL", 0.586, THGROUP_ATT_PITCHDOWN, THGROUP_ATT_UP},
+		{"TipUpFR",   0.417, THGROUP_ATT_BANKRIGHT, THGROUP_USER},      {"TipUpAR",   0.417, THGROUP_ATT_BANKRIGHT, THGROUP_USER},
+		{"TipDownFL", 0.417, THGROUP_ATT_BANKRIGHT, THGROUP_USER},      {"TipDownAL", 0.417, THGROUP_ATT_BANKRIGHT, THGROUP_USER},
+		{"TipDownFR", 0.417, THGROUP_ATT_BANKLEFT,  THGROUP_USER},      {"TipDownAR", 0.417, THGROUP_ATT_BANKLEFT,  THGROUP_USER},
+		{"TipUpFL",   0.417, THGROUP_ATT_BANKLEFT,  THGROUP_USER},      {"TipUpAL",   0.417, THGROUP_ATT_BANKLEFT,  THGROUP_USER},
+		{"NoseSideR", 1.6,   THGROUP_ATT_YAWLEFT,   THGROUP_ATT_LEFT},  {"NoseSideL", 1.6,   THGROUP_ATT_YAWRIGHT,  THGROUP_ATT_RIGHT},
+		{"TailAftR",  1.0,   THGROUP_ATT_FORWARD,   THGROUP_USER},      {"TailAftL",  1.0,   THGROUP_ATT_FORWARD,   THGROUP_USER},
+		{"NoseFwdR",  1.19,  THGROUP_ATT_BACK,      THGROUP_USER},      {"NoseFwdL",  1.19,  THGROUP_ATT_BACK,      THGROUP_USER},
+	};
+	const THGROUP_TYPE groups[] = {THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN, THGROUP_ATT_YAWLEFT, THGROUP_ATT_YAWRIGHT,
+		THGROUP_ATT_BANKLEFT, THGROUP_ATT_BANKRIGHT, THGROUP_ATT_RIGHT, THGROUP_ATT_LEFT, THGROUP_ATT_UP, THGROUP_ATT_DOWN,
+		THGROUP_ATT_FORWARD, THGROUP_ATT_BACK};
+	static VECTOR3 rp[24], rd[24];
+	for (const Use &u : use) {
+		const Jet &j = find (RCS, NRCS, u.name);
+		double f = u.f * MAX_RCS_THRUST;
+		THRUSTER_HANDLE t = CreateThruster (j.pos, -j.jet, f, ph_rcs, ISP);
+		rp[nrcs] = j.pos; rd[nrcs] = j.jet;
+		EXHAUSTSPEC es = {t, NULL, rp+nrcs, rd+nrcs, 0.6, 0.078, 0, 0.1, NULL, EXHAUST_CONSTANTPOS|EXHAUST_CONSTANTDIR};
+		AddExhaust (&es);
+		rcsMax[nrcs] = f; th_rcs[nrcs++] = t;
+	}
+	for (THGROUP_TYPE g : groups) {
+		THRUSTER_HANDLE th[8]; int n = 0;
+		for (int i = 0; i < nrcs; i++) if (use[i].g1 == g || use[i].g2 == g) th[n++] = th_rcs[i];
+		CreateThrusterGroup (th, n, g);
+	}
+}
+
+void DeltaGliderV::SetTouchdown (bool down)
+{
+	gearDownPoints = down;
+	SetTouchdownPoints (down ? tdvtx_geardown : tdvtx_gearup, NTDVTX);
+	SetNosewheelSteering (down);
 }
 
 // ==============================================================
@@ -469,9 +388,7 @@ void DeltaGliderV::clbkPostCreation ()
 {
 	host.PostCreation ();
 	for (int i = 0; i < NDOOR; i++) SetAnimation (door[i].anim, door[i].pos);
-	gearDownPoints = !(door[GEAR].pos < 1);
-	SetTouchdownPoints (gearDownPoints ? tdvtx_geardown : tdvtx_gearup, 13);
-	SetNosewheelSteering (gearDownPoints);
+	SetTouchdown (!(door[GEAR].pos < 1));
 	ApplySystems (0, false);
 }
 
@@ -493,6 +410,10 @@ bool DeltaGliderV::Command (DoorId d, bool open)
 			return false;
 		}
 		if (host.Active ()) return host.SetControl ("rad_switch", open ? 1 : 0);
+	}
+	if (d == BAY && open && GetDynPressure () > RAD_MAX_DYNP && door[BAY].pos < 1) {
+		Message ("Bay doors: dynamic pressure too high to open (above 5 kPa)");
+		return false;
 	}
 	door[d].target = open ? 1 : 0;
 	if (Recording ()) RecordEvent (DOOR_EVENT[d], open ? "OPEN" : "CLOSE");
@@ -516,11 +437,7 @@ void DeltaGliderV::MoveDoors (double simdt, bool hydraulics)
 		SetAnimation (d.anim, d.pos);
 	}
 	bool down = !(door[GEAR].pos < 1);
-	if (down != gearDownPoints) {
-		gearDownPoints = down;
-		SetTouchdownPoints (down ? tdvtx_geardown : tdvtx_gearup, 13);
-		SetNosewheelSteering (down);
-	}
+	if (down != gearDownPoints) SetTouchdown (down);
 	if (host.Active ()) host.SetDerived ("rad_deployed", door[RADIATOR].pos >= 0.99 ? 1 : 0);
 }
 
@@ -545,7 +462,8 @@ void DeltaGliderV::ApplySystems (double simdt, bool stepped)
 	for (int i = 0; i < 2; i++) SetThrusterMax0 (th_main[i], mainMax * rx[i] * (mainV ? 1 : 0));
 	double share = 0.5 * (rx[0] + rx[1]) * (auxV ? 1 : 0);
 	for (int i = 0; i < 2; i++) SetThrusterMax0 (th_retro[i], retroMax * share * retroOpen);
-	for (int i = 0; i < 3; i++) SetThrusterMax0 (th_hover[i], hoverMax[i] * share);
+	double hoverOpen = door[HOVER].pos >= 1 ? 1 : 0;
+	for (int i = 0; i < 3; i++) SetThrusterMax0 (th_hover[i], hoverMax[i] * share * hoverOpen);
 	for (int i = 0; i < nrcs; i++) SetThrusterMax0 (th_rcs[i], rcsMax[i] * (rcsV ? 1 : 0));
 	if (locked) {
 		SetThrusterGroupLevel (THGROUP_MAIN, 0);
@@ -595,6 +513,9 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 		host.SetThrustDemand (ids[i], demand[i]);
 	}
 	bool stepped = host.PreStep (simt, simdt, dryMass);
+	// the hover doors open when the hover engines are asked for thrust and shut a while after
+	if (GetThrusterGroupLevel (THGROUP_HOVER) > 0) hoverIdle = 0; else hoverIdle += simdt;
+	if (!host.CrewLocked ()) door[HOVER].target = hoverIdle < HOVER_DOOR_SHUT ? 1 : 0;
 	MoveDoors (simdt, Powered ("hydraulics"));
 	ApplySystems (simdt, stepped);
 	Instruments (Powered ("hud"), Powered ("mfd_l"), Powered ("mfd_r"));
@@ -625,6 +546,7 @@ int DeltaGliderV::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
 	}
 	if (ctrl && !alt && key == OAPI_KEY_B) return toggle (BRAKE);
 	if (alt && !ctrl && key == OAPI_KEY_R) return toggle (RCOVER);
+	if (alt && !ctrl && key == OAPI_KEY_B) return toggle (BAY);
 	if (alt && !ctrl && key == OAPI_KEY_Q) { if (!host.QuickStart () && host.CrewLocked ()) Message (host.LockMessage ()); return 1; }
 	return 0;
 }

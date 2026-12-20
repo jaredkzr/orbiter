@@ -893,6 +893,9 @@ if (ORBITER_TEST_EXE)
 		# [relight] the live light model's reference (the lit-sprite shader's twin) and its fixed points
 		add_test(NAME Panels.LightModel COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/Utils/PanelKit/lightmodel.py)
 		set_tests_properties(Panels.LightModel PROPERTIES TIMEOUT 120)
+		# [dgv] the DG-V's DgvHull.h is what its hull (hinges.json, Meshes/DeltaGliderV/dgvb.msh) gives
+		add_test(NAME VesselKit.DGVHull COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/Utils/VesselKit/DeltaGliderV/blender/dgv_hull_h.py --check)
+		set_tests_properties(VesselKit.DGVHull PROPERTIES TIMEOUT 120)
 	endif()
 	# [panels] the panel test vessel (Tests/Panels/PanelTest; Input.PanelWidgets)
 	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Panels/PanelTest/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/PanelTest/vessel.def COPYONLY)

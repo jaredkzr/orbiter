@@ -2,13 +2,15 @@
 // the ship systems engine (Src/Systems; design docs/superpowers/specs/
 // 2026-12-14-deltaglider-v-design.md). Two bimodal reactors heat the main,
 // hover and retro engines' hydrogen and make the ship's power; the RCS is
-// chemical. Until its own hull (M3) it flies on the stock Delta-glider's mesh
-// and flight numbers. The stock DeltaGlider module is not touched.
+// chemical. It flies on its own hull (DgvHull.h, from the model in
+// Utils/VesselKit/DeltaGliderV/blender) with the stock Delta-glider's flight
+// numbers. The stock DeltaGlider module is not touched.
 #pragma once
 #include "Orbitersdk.h"
 #include "SystemsHost.h"
 #include <memory>
 #include <string>
+#include <vector>
 
 // A door, gear or panel moved by the hydraulics: pos 0 closed/up .. 1 open/down.
 struct DgvDoor {
@@ -36,7 +38,7 @@ public:
 	SystemsHost &Host () { return host; }
 	void Message (const std::string &text);
 
-	enum DoorId { GEAR, NOSE, HATCH, RCOVER, RADIATOR, BRAKE, NDOOR };
+	enum DoorId { GEAR, NOSE, HATCH, RCOVER, RADIATOR, BRAKE, BAY, HOVER, NDOOR };
 	DgvDoor door[NDOOR];
 
 	// The pilot's commands (keys, MFD, Lua); refused while the crew is incapacitated.
@@ -45,6 +47,8 @@ public:
 
 private:
 	void DefineAnimations ();
+	void DefineThrusters ();
+	void SetTouchdown (bool gearDown);
 	void MoveDoors (double simdt, bool hydraulics);
 	void ApplySystems (double simdt, bool stepped);
 	void Instruments (bool hudPowered, bool mfdLPowered, bool mfdRPowered);
@@ -56,10 +60,16 @@ private:
 	double demand[2] = {0, 0};   // each reactor's thrust demand this step
 	PROPELLANT_HANDLE ph_main = nullptr, ph_rcs = nullptr;
 	THRUSTER_HANDLE th_main[2] = {}, th_retro[2] = {}, th_hover[3] = {};
-	THRUSTER_HANDLE th_rcs[14] = {};
+	THRUSTER_HANDLE th_rcs[24] = {};
 	int nrcs = 0;
-	double mainMax, retroMax, hoverMax[3], rcsMax[14];
+	double mainMax, retroMax, hoverMax[3], rcsMax[24];
 	UINT anim_elevator, anim_elevatortrim, anim_laileron, anim_raileron, anim_rudder;
+	// (the animations' parts: MGROUP_TRANSFORM has no virtual destructor, so each kind is kept by its type)
+	std::vector<std::unique_ptr<MGROUP_ROTATE>> rotations;
+	std::vector<std::unique_ptr<MGROUP_TRANSLATE>> slides;
+	std::vector<std::unique_ptr<UINT[]>> groupLists;
+	UINT *Groups (const UINT *g, UINT n);
+	double hoverIdle = 0;                                       // [s] since the hover engines were last asked for thrust
 	bool gearDownPoints = true;
 	BEACONLIGHTSPEC beacon[5];
 	// instruments put away while their power is off
