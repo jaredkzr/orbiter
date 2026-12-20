@@ -5,7 +5,7 @@
 
     python3 Utils/VesselKit/overlay.py <mesh.msh> <sheet.png> <fit.json> <out.png>
 
-fit.json: per view (front, side, back): the sheet's crop box, the ground line's row, the column of a
+fit.json: per view (front, side, back, top): the sheet's crop box, the ground line's row, the column of a
 reference point and that point's model coordinate, pixels per metre."""
 
 import json, sys
@@ -28,6 +28,7 @@ def main ():
 		def P (p):
 			if view == 'side': u, v = -p[2], p[1]    # (nose to the left)
 			elif view == 'front': u, v = p[0] * -1, p[1]   # (seen from ahead: the ship's right on the picture's left)
+			elif view == 'top': u, v = p[0], p[2]          # (plan view, nose up: ground / groundY are a row and its z)
 			else: u, v = p[0], p[1]
 			return ((f['refCol'] - x0) * 2 + (u - f['refU']) * s, (f['ground'] - y0) * 2 - (v - f['groundY']) * s)
 		for t in T:

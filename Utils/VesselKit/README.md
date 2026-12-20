@@ -5,7 +5,7 @@ painted on the hull itself by rules in ship coordinates, optionally touched up b
 
 | File | What it is |
 |---|---|
-| `hulllib.py` | geometry: lofts of filleted sections, airfoil wings, lathes, sweeps, thickened skins, cookie-cut openings (`cut`), rims and walls, swatches, the `.msh` writer |
+| `hulllib.py` | geometry: lofts of filleted sections, airfoil wings, lathes, sweeps, height-field skins over a plan form (`field_skin`, with `smin`/`smax` soft joins), thickened skins, cookie-cut openings (`cut`), rims and walls, swatches, the `.msh` writer |
 | `atlas.py` | packs the charts of a ship into its atlases and bakes, per texel, the position, normal and chart that texel covers |
 | `preview.py`, `overlay.py` | pictures without the game: a software render of a mesh, and its outline over concept art |
 | `DeltaGliderV/` | the DeltaGlider V |
@@ -14,6 +14,23 @@ Frame: x right, y up, z forward, metres, origin at the centre of mass. A triangl
 points out of the part (the game culls back faces).
 
 ## DeltaGlider V
+
+**State (2026-12-19): grey-model checkpoint.** The hull was reshaped into one blended body (concept 6
+with concept 3's cockpit). Only the grey model builds until the shape is approved:
+
+```
+python3 Utils/VesselKit/DeltaGliderV/build.py --grey --out <build tree>   # Meshes/DeltaGliderV/dgv_grey.msh, hardpoints.json
+```
+
+The textured build stops with a message: charts, `paint.py`, `paint/`, `decals.py` and the committed
+`Meshes/DeltaGliderV/dgv.msh` and textures still belong to the previous hull and are redone after approval.
+What follows about textures describes that pipeline as it was and as it will be again.
+
+The body is two skins over one plan form, `y = top(x, z)` and `y = bottom(x, z)`, meeting on the edge
+`x = plan(z)`; `body.py` holds these functions (cabin panes and roof, flanks, keel, wing thickness,
+engine swellings, joined with soft radii) and reads their numbers from `hull.json` `body`. Doors, the
+radiator, the hatch, the wells and the control surfaces are cut out of the skins, so they follow the body.
+`fit.json` (front, side, back) and `fit_top.json` (plan) place the outline on the concept sheets for `overlay.py`.
 
 ```
 python3 Utils/VesselKit/DeltaGliderV/decals.py     # paint/decals.png, decals.json (the markings sheet)

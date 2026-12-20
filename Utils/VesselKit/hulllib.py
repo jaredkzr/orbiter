@@ -4,7 +4,7 @@
 """Whole-vessel geometry without Blender (DG-V M3, docs/superpowers/plans/2026-12-19-dgv-m3-hull.md).
 
 A hull is made of sweeps: closed rings of points with the same count, joined ring to
-ring by quads. The fuselage is a loft of cross-sections along z, a wing a loft of
+ring by quads, or of a blended body's skins: a height over a plan form (field_skin). The fuselage is a loft of cross-sections along z, a wing a loft of
 airfoils along its span, a nozzle a lathe. Every vertex carries a uv in metres
 (u: along the ring, v: along the sweep), so painted texture layers can be drawn in
 real units; the atlas packing scales them later.
@@ -347,7 +347,7 @@ def wing (sections, tag='wing', cap_root=True, cap_tip=True, base=True):
 		d = np.array (s.get ('dir', (0, 0, -1)), float); d /= np.linalg.norm (d)
 		up = np.array (s.get ('up', (0, 1, 0)), float); up -= d * np.dot (up, d); up /= np.linalg.norm (up)
 		le = np.array (s['pos'], float)
-		ring = airfoil (s['chord'], s['t'], s.get ('fh', 1.0), s.get ('nose', 0.10), s.get ('aft', 0.55), s.get ('te', 0.12))
+		ring = airfoil (s['chord'], s['t'], s.get ('fh', 1.0), s.get ('nose', 0.10), s.get ('aft', 0.55), s.get ('te', 0.12), s.get ('kn', 7))
 		rings.append ([(le + d * c + up * y, sg) for c, y, sg in ring])
 		prs.append ([(sg, s.get ('span', q)) for c, y, sg in ring])
 	def tagf (sa, sb, i, j):
@@ -578,6 +578,93 @@ def prism (poly, O, U, V, h, tag='prism'):
 	loop = [np.array (O, float) + np.array (U, float) * a + np.array (V, float) * b for a, b in poly]
 	side = wall ([loop], W * h, tag, inward=False)
 	return Mesh ().extend (top).extend (bot).extend (side)
+
+
+# ----------------------------------------------------------------------
+# blended bodies: a skin as a height y (x, z) over a plan form
+
+def smin (a, b, k):
+	"""the smaller of a and b, the corner between them rounded over the range k (a soft radius where two
+	panels meet); arrays broadcast"""
+	k = np.maximum (k, 1e-9)
+	h = np.maximum (k - np.abs (a - b), 0.0) / k
+	return np.minimum (a, b) - h * h * k * 0.25
+
+def smax (a, b, k):
+	"""the larger of a and b with a fillet of range k between them"""
+	return -smin (-np.asarray (a, float), -np.asarray (b, float), k)
+
+def sstep (t):
+	t = np.clip (t, 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
+
+def field_skin (zs, width, height, n, tag='skin', up=1.0, samples=500, curv=0.55, even=0.12):
+	"""one side's skin of a blended body (the right half; mirror it): rings at the stations zs, each from the
+	centreline x = 0 out to the edge x = width (z), the surface y = height (x, z) (arrays in, arrays out).
+	The n columns of a ring are spaced by the section's arc length and its turning (share curv) with a part
+	even in x, so they gather on creases and round the edge. up: +1 an upper skin (faces +y), -1 a lower.
+	uv (x, -z) [m]; the painter's parameters (x, z); quad tags (tag, z mid, x mid). Returns (mesh, rings [(n, 3)])"""
+	rings = []
+	t = np.linspace (0.0, 1.0, samples)
+	s = 1.0 - (1.0 - t) ** 2          # (fine toward the edge, where the section turns over)
+	for z in zs:
+		w = float (width (z))
+		xf = w * s
+		yf = np.asarray (height (xf, np.full (samples, float (z))), float)
+		dx, dy = np.diff (xf), np.diff (yf)
+		ds = np.hypot (dx, dy)
+		ang = np.arctan2 (dy, np.maximum (dx, 1e-12))
+		turn = np.abs (np.diff (ang)); turn = np.concatenate (([turn[0] if len (turn) else 0.0], turn))
+		turn = np.minimum (turn, 0.35)
+		def share (a):
+			tot = a.sum ()
+			return a / tot if tot > 1e-12 else np.full (len (a), 1.0 / len (a))
+		wgt = (1.0 - curv - even) * share (ds) + curv * share (turn * (ds > 1e-9)) + even * share (np.maximum (dx, 0) + 1e-12)
+		# (the turning's weight spread a little, so that the columns do not jump from ring to ring)
+		ker = np.array ((1, 2, 3, 2, 1), float); ker /= ker.sum ()
+		wgt = np.convolve (np.pad (wgt, 2, mode='edge'), ker, mode='valid')
+		cum = np.concatenate (([0.0], np.cumsum (wgt))); cum /= cum[-1]
+		xj = np.interp (np.linspace (0.0, 1.0, n), cum, xf)
+		xj[0] = 0.0; xj[-1] = w
+		yj = np.asarray (height (xj, np.full (n, float (z))), float)
+		rings.append (np.stack ((xj, yj, np.full (n, float (z))), 1))
+	m = Mesh ()
+	ids = [[m.add_v (p, (p[0], -p[2]), (p[0], p[2])) for p in r] for r in rings]
+	for i in range (len (rings) - 1):
+		for j in range (n - 1):
+			zm = 0.5 * (zs[i] + zs[i + 1]); xm = 0.25 * (rings[i][j][0] + rings[i][j + 1][0] + rings[i + 1][j][0] + rings[i + 1][j + 1][0])
+			m.add_f ((ids[i][j], ids[i][j + 1], ids[i + 1][j + 1], ids[i + 1][j]), (tag, zm, xm))
+	return face_dir (m, (0, up, 0)), rings
+
+
+def curtain (A, B, key, tag='wall', uv=None):
+	"""the wall between two polylines A, B (points (n, 3)) that both run the same way along the coordinate
+	key (0 x, 1 y, 2 z): a strip with a vertex pair at every point of either, so it closes on both without
+	a gap. uv: the two coordinates (indices) to take as uv [m] (default: key and the next)"""
+	A, B = np.asarray (A, float), np.asarray (B, float)
+	if A[0][key] > A[-1][key]: A = A[::-1]
+	if B[0][key] > B[-1][key]: B = B[::-1]
+	lo, hi = max (A[0][key], B[0][key]), min (A[-1][key], B[-1][key])
+	ts = np.unique (np.round (np.concatenate ((A[:, key], B[:, key], [lo, hi])), 7))
+	ts = ts[(ts >= lo - 1e-9) & (ts <= hi + 1e-9)]
+	def at (P, t): return np.array ([np.interp (t, P[:, key], P[:, c]) for c in range (3)])
+	ua, ub = uv if uv else (key, (key + 1) % 3)
+	m = Mesh (); ia, ib = [], []
+	for t in ts:
+		p, q = at (A, t), at (B, t)
+		ia.append (m.add_v (p, (p[ua], p[ub]))); ib.append (m.add_v (q, (q[ua], q[ub])))
+	for j in range (len (ts) - 1): m.add_f ((ia[j], ia[j + 1], ib[j + 1], ib[j]), tag)
+	return m
+
+
+def rim_points (m, pred, key):
+	"""the points on m's open edges that pass pred, in the order of their coordinate key: (n, 3)"""
+	pts = [p for L in rim_loops (m) for p in L if pred (p)]
+	if not pts: return np.zeros ((0, 3))
+	P = np.array (pts)
+	P = P[np.argsort (P[:, key], kind='stable')]
+	keep = np.concatenate (([True], np.abs (np.diff (P[:, key])) > 1e-6))
+	return P[keep]
 
 
 # ----------------------------------------------------------------------

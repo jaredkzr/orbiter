@@ -3,13 +3,15 @@
 
 """The DeltaGlider V's hull (DG-V M3): geometry from hull.json, every moving part its own groups.
 
-    python3 Utils/VesselKit/DeltaGliderV/build.py [--out DIR] [--pose anim=state,...] [--name dgv_open] [--no-tex]
+    python3 Utils/VesselKit/DeltaGliderV/build.py --grey [--out DIR] [--pose anim=state,...] [--name dgv_open]
 
-    -> DIR/Meshes/DeltaGliderV/dgv.msh, DIR/Textures/DeltaGliderV/dgv_*.dds (default DIR: the repository)
+    -> DIR/Meshes/DeltaGliderV/dgv_grey.msh (default DIR: the repository)
 
-Each part is built in its MODELLED state: doors, petals, hatch, covers and radiator closed, gear down
-with its doors open (the module's animations start from these states). The textures are composited
-from the painted layers in paint/ (paint.py draws them; see README.md).
+The body is one blended surface (body.py): an upper and a lower skin over one plan form; doors, panels
+and control surfaces are cut out of the skins, so they follow the body's curve. Each part is built in its
+MODELLED state: doors, petals, hatch, covers and radiator closed, gear down with its doors open (the
+module's animations start from these states). --grey writes the untextured model in a few plain greys
+(the shape's review); the textured build (paint.py, compose.py) waits for the shape's approval.
 """
 
 import argparse, fnmatch, json, math, os, sys
@@ -18,8 +20,10 @@ import numpy as np
 HERE = os.path.dirname (os.path.abspath (__file__))
 sys.path.insert (0, os.path.dirname (HERE))
 import hulllib as hl
+import body as bd
 
 H = json.load (open (os.path.join (HERE, 'hull.json')))
+TE, YLE = bd.TE, bd.YLE
 
 # plain materials (polygons without a chart): (diffuse, specular, power, emissive)
 MATS = {
@@ -27,6 +31,19 @@ MATS = {
 	'glass': ((0.03, 0.04, 0.055, 0.72), (0.9, 0.9, 0.9, 1), 90, (0, 0, 0, 1)),
 	'decal': ((1, 1, 1, 0.998), (0.2, 0.2, 0.2, 1), 20, (0, 0, 0, 1)),
 }
+# the grey model's materials, and which charts and swatches take which (the rest: the skin's grey)
+GREY = {
+	'skin':  ((0.30, 0.31, 0.32, 1), (0.12, 0.12, 0.12, 1), 12, (0, 0, 0, 1)),
+	'part':  ((0.37, 0.38, 0.39, 1), (0.12, 0.12, 0.12, 1), 12, (0, 0, 0, 1)),
+	'light': ((0.46, 0.46, 0.46, 1), (0.12, 0.12, 0.12, 1), 12, (0, 0, 0, 1)),
+	'mid':   ((0.19, 0.20, 0.21, 1), (0.25, 0.25, 0.25, 1), 30, (0, 0, 0, 1)),
+	'dark':  ((0.04, 0.04, 0.05, 1), (0.10, 0.10, 0.10, 1), 10, (0, 0, 0, 1)),
+	'glass': ((0.03, 0.04, 0.055, 0.72), (0.9, 0.9, 0.9, 1), 90, (0, 0, 0, 1)),
+}
+GREY_OF = (('light', ('sw_white', 'sw_primer', 'sw_radedge', 'sw_rccin', 'sw_foilrib', 'sw_rib', 'rad*', 'doorin', 'bay*', 'hatchIn', 'bulk', 'sw_yellow')),
+	('mid', ('sw_steel', 'sw_chrome', 'sw_alu', 'sw_nozmetal', 'sw_hub', 'sw_frame', 'sw_edge', 'bell*', 'dock*', 'sw_cabin', 'fairend')),
+	('dark', ('sw_soot', 'sw_rcs', 'sw_duct', 'sw_lens', 'sw_seat', 'sw_glare', 'sw_panel', 'tyre*', 'sw_lamp', 'sw_navgreen', 'sw_navred')))
+
 GRP_NOCOLLIDE = 0x100
 
 CUTS = []        # the openings cut into the skins, for the painter: {name, O, U, V, poly, kind}
@@ -65,6 +82,48 @@ def orient_parts (m, key):
 		out.extend (hl.orient (m.select (lambda t: key (t) == kk), c))
 	return out
 
+def bar (path, normals, w, h, d0):
+	"""a box-section stiffener along path (points on a skin), standing h high on the skin's inside from
+	the depth d0 (against the normals), w wide"""
+	P = np.array (path, float); N = np.array (normals, float)
+	T = np.gradient (P, axis=0); T /= np.linalg.norm (T, axis=1)[:, None]
+	rings = []
+	for p, n, t in zip (P, N, T):
+		s = np.cross (n, t); s /= np.linalg.norm (s)
+		a, b = p - n * (d0 - 0.004), p - n * (d0 + h)
+		rings.append ([(a - s * w / 2, 0), (a + s * w / 2, 0), (b + s * w * 0.3, 0), (b - s * w * 0.3, 0)])
+	m = hl.sweep (rings, closed=True, cap0=True, cap1=True, tagf=lambda a, b, i, j: 'rib')
+	V = np.array (m.v); f = m.f[0]
+	n0 = hl._face_normal (V[list (f)]); c = V[list (f)].mean (0)
+	return m if n0 @ (c - (P[0] - N[0] * (d0 + 0.5 * h))) >= 0 else m.flipped ()
+
+def door_panel (sheet, t, inset=0.045, sw='primer'):
+	"""a door (modelled closed, a piece of the lower skin): the skin with its thickness and, on the
+	inside, a pressed inner pan: a frame round the edge and cross ribs with lightening troughs between"""
+	out = slab (sheet, t, sw)
+	V = np.array (sheet.v); lo, hi = V.min (0), V.max (0)
+	x0, x1, z0, z1 = lo[0] + inset, hi[0] - inset, lo[2] + inset, hi[2] - inset
+	if x1 - x0 < 0.12 or z1 - z0 < 0.12: return out
+	ym = float (V[:, 1].mean ())
+	def line (a, b, n=7):
+		pts = [(a[0] + (b[0] - a[0]) * i / (n - 1), ym, a[1] + (b[1] - a[1]) * i / (n - 1)) for i in range (n)]
+		near = hl.nearest (sheet, pts)
+		return [q for q, _, _ in near], [nn if nn[1] < 0 else -nn for _, nn, _ in near]
+	ribs = hl.Mesh ()
+	for a, b in (((x0, z0), (x1, z0)), ((x1, z0), (x1, z1)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, z0))):
+		ribs.extend (bar (*line (a, b), 0.05, 0.045, t))
+	# (cross ribs across the short way, about 0.3 m apart; one spine the long way)
+	across_x = (x1 - x0) <= (z1 - z0)
+	L = (z1 - z0) if across_x else (x1 - x0)
+	n = max (1, int (round (L / 0.3)) - 1)
+	for i in range (n):
+		f = (i + 1) / (n + 1)
+		a, b = ((x0, z0 + L * f), (x1, z0 + L * f)) if across_x else ((x0 + L * f, z0), (x0 + L * f, z1))
+		ribs.extend (bar (*line (a, b), 0.035, 0.035, t))
+	a, b = ((0.5 * (x0 + x1), z0), (0.5 * (x0 + x1), z1)) if across_x else ((x0, 0.5 * (z0 + z1)), (x1, 0.5 * (z0 + z1)))
+	ribs.extend (bar (*line (a, b, 9), 0.03, 0.03, t))
+	return out.extend (SW (ribs, 'rib'))
+
 def cyl (a, b, r, n=12, sw='steel', caps=True):
 	return SW (hl.tube ([a, b], r, n, caps=caps), sw)
 
@@ -88,47 +147,38 @@ def cutter (meshes, name, O, U, V, poly, facing, kind, depth=0.3, record=True):
 
 
 # ----------------------------------------------------------------------
-# the fuselage
+# the blended body: its two skins, the wall across its trailing edge
 
-def station_ring (i):
-	return hl.fillet_polyline (H['fuselage']['stations'][i]['pts'], H['fuselage']['k'])
+def cut1 (skins, key, name, O, U, V, poly, facing, kind, depth=0.3, record=True):
+	"""cutter on one skin"""
+	sk = {key: skins[key]}
+	got = cutter (sk, name, O, U, V, poly, facing, kind, depth, record)
+	skins[key] = sk[key]
+	return got
 
-def fuselage ():
-	F = H['fuselage']
-	m, zr = hl.loft (F['stations'], F['k'])
-	m = hl.orient (m, (0, 0.2, 2.0))
-	m.chart ('fusF', lambda t: t[1] <= 3 and t[2] > -1.6); m.chart ('fusA', lambda t: t[1] <= 3 and t[2] < -1.6); m.chart ('belly', lambda t: t[1] >= 4)
-	bay, rad = H['bay']['z'], H['radiator']['z']
-	hull = m.select (lambda t: not (t[1] == 0 and (bay[0] < t[2] < bay[1] or rad[0] < t[2] < rad[1])))
-	door = m.select (lambda t: t[1] == 0 and bay[0] < t[2] < bay[1])
-	radp = m.select (lambda t: t[1] == 0 and rad[0] < t[2] < rad[1])
-	# the spine between the radiator panels stays with the hull
-	radp, spine = hl.clip (radp, (0.05, 0, 0), (1, 0, 0))
-	hull.extend (spine)
-	# the tail's end cap (half)
-	last = F['stations'][-1]
-	ring = hl.fillet_polyline (last['pts'], F['k'])
-	cap = hl.Mesh ()
-	cy = 0.15
-	ci = cap.add_v ((0, cy, last['z']), (0, cy))
-	ids = [cap.add_v ((x, y, last['z']), (x, y)) for x, y, _ in ring]
-	for j in range (len (ids) - 1): cap.add_f ((ci, ids[j], ids[j + 1]), 'cap', 'aftcap')
-	hull.extend (hl.face_dir (cap, (0, 0, -1)))
-	return hull, door, radp
+def edge_line (m, axis, val, key):
+	"""the points of m's open edges that lie on the plane (coordinate axis = val), in the order of the coordinate key"""
+	return hl.rim_points (m, lambda p: abs (p[axis] - val) < 2e-5, key)
 
+def rect_xz (x0, x1, z0, z1):
+	return [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
 
-def facet (ia, ib, seg):
-	"""the flat panel between the stations ia, ib on the section edge seg (right side): (O, U, V, W, the
-	four corners in (U, V)), W out of the hull"""
-	S = H['fuselage']['stations']
-	P = [v3 ((S[i]['pts'][seg + d][0], S[i]['pts'][seg + d][1], S[i]['z'])) for i in (ia, ib) for d in (0, 1)]   # a0 a1 b0 b1
-	O = np.mean (P, 0)
-	U = (P[1] - P[0]) + (P[3] - P[2]); U /= np.linalg.norm (U)
-	V = (P[2] + P[3]) - (P[0] + P[1]); V -= U * (V @ U); V /= np.linalg.norm (V)
-	W = np.cross (U, V)
-	if W @ (O - v3 ((0, 0.3, O[2]))) < 0: V = -V; W = -W
-	q = [((p - O) @ U, (p - O) @ V) for p in (P[0], P[1], P[3], P[2])]
-	return O, U, V, W, q
+def body ():
+	"""(skins {top, bot, base}, the right petal's skins (upper, lower), the rings' z, the rings of the upper and the lower skin)"""
+	zs = bd.stations ()
+	n = H['body']['columns']
+	top, rt = hl.field_skin (zs, bd.plan, bd.top, n[0], 'top', 1.0)
+	bot, rb = hl.field_skin (zs, bd.plan, bd.bottom, n[1], 'bot', -1.0)
+	top.chart ('hullT'); bot.chart ('hullB')
+	zb = H['nose']['dock']['base']
+	if round (zb, 6) not in zs or round (H['body']['hingeZ'], 6) not in zs: raise SystemExit ('the dock bulkhead and the hinge line must be rings (body.rings)')
+	pu = top.select (lambda t: t[1] > zb).chart ('noseT'); top = top.select (lambda t: t[1] < zb)
+	pl = bot.select (lambda t: t[1] > zb).chart ('noseB'); bot = bot.select (lambda t: t[1] < zb)
+	base = hl.face_dir (hl.curtain (rt[-1], rb[-1], 0, 'base', uv=(0, 1)), (0, 0, -1)).chart ('base')
+	return {'top': top, 'bot': bot, 'base': base}, (pu, pl), zs, rt, rb
+
+def ring_of (zs, rings, z):
+	return rings[zs.index (round (z, 6))]
 
 
 def inset_poly (q, d, r, k=3):
@@ -154,17 +204,25 @@ def windows (skins, parts):
 	Wd = H['windows']; rec = Wd['recess']
 	glass = hl.Mesh (); frames = hl.Mesh ()
 	def pane (name, O, U, V, W, poly):
-		ck = cutter (skins, name, O, U, V, poly, W, 'window', 0.25)
+		ck = cut1 (skins, 'top', name, O, U, V, poly, W, 'window', 0.25)
 		loops = hl.rim_loops (ck)
 		frames.extend (SW (hl.wall (loops, -W * (rec + 0.05), inward=True), 'frame'))
 		g = hl.translate (ck, -W * rec); g.ch = [None] * len (g.f)
 		glass.extend (g)
-	for key in ('front', 'side'):
-		w = Wd[key]
-		O, U, V, W, q = facet (w['stations'][0], w['stations'][1], w['seg'])
-		pane ('Window_' + key, O, U, V, W, inset_poly (q, w['inset'], w['radius']))
+	for key in ('front', 'quarter'):
+		# a flat pane of the cabin (body.cabin): the window's corners are given in plan (x, z)
+		p = H['body']['cabin'][key]
+		pts = [v3 ((x, float (bd.pane (p, x, z)), z)) for x, z in Wd[key]]
+		for q in pts:
+			off = bd.top1 (q[0], q[2]) - q[1]
+			if abs (off) > 0.012: print ('  window %s: the skin is %.0f mm off the pane at (%.2f, %.2f)' % (key, off * 1000, q[0], q[2]))
+		W = v3 ((p[4], 1.0, p[2])); W /= np.linalg.norm (W)
+		U = v3 ((1.0, -p[4], 0.0)); U /= np.linalg.norm (U)
+		V = np.cross (W, U)
+		O = np.mean (pts, 0)
+		pane ('Window_' + key, O, U, V, W, inset_poly ([((q - O) @ U, (q - O) @ V) for q in pts], [0.0] * len (pts), Wd['radius']))
 	for i, p in enumerate (Wd['portholes']):
-		pos, n, _ = hl.nearest (skins['hull'], [p['pos']])[0]
+		pos, n, _ = hl.nearest (skins['top'], [p['pos']])[0]
 		U, V, W = hl.frame (n, (0, 0, 1))
 		pane ('Porthole%d' % i, pos, U, V, W, hl.ngon (p['r'], 20))
 	parts.add ('Glass', both (glass), 'glass')
@@ -174,7 +232,7 @@ def windows (skins, parts):
 def hatch (skins, parts):
 	h = H['hatch']; p = v3 (h['pos'])
 	poly = hl.rrect (h['size'][0], h['size'][1], h['radius'], 4)
-	ck = cutter (skins, 'Hatch', p, (1, 0, 0), (0, 0, 1), poly, (0, 1, 0), 'hatch', 0.4)
+	ck = cut1 (skins, 'top', 'Hatch', p, (1, 0, 0), (0, 0, 1), poly, (0, 1, 0), 'hatch', 0.4)
 	lid = both (ck)
 	parts.add ('Hatch', slab (lid, 0.05, 'white'))
 	loops = hl.rim_loops (lid)
@@ -189,21 +247,24 @@ def hatch (skins, parts):
 		parts.add ('Hull', cyl ((x - 0.07, y - 0.035, h['hingeZ']), (x + 0.07, y - 0.035, h['hingeZ']), 0.03, 10))
 	# handholds beside the hatch and on the way to the bay
 	for s in (1, -1):
-		for z0, z1, x in ((3.75, 4.35, 0.62), (4.6, 5.2, 0.5)):
-			ys = [hl.nearest (skins['hull'], [(abs (x), 3.0, z)])[0][0][1] for z in (z0, z1)]
+		for z0, z1, x in ((p[2] - 0.3, p[2] + 0.3, 0.6), (3.5, 4.1, 0.5)):
+			ys = [bd.top1 (abs (x), z) for z in (z0, z1)]
 			parts.add ('Hull', SW (hl.tube ([(s * x, ys[0] - 0.01, z0), (s * x, ys[0] + 0.07, z0 + 0.03), (s * x, ys[1] + 0.07, z1 - 0.03), (s * x, ys[1] - 0.01, z1)], 0.013, 6), 'yellow'))
 
 
 # ----------------------------------------------------------------------
 # the bay and the radiator
 
-def bay (parts, door, radp):
+def bay (skins, parts):
 	B = H['bay']
-	z0, z1 = B['z']; w = B['halfWidth']; fl = B['floor']; sl = B['sill']; hx = 1.2
+	z0, z1 = B['z']; w = B['halfWidth']; fl = B['floor']; hx = B['hingeX']
+	# the doors: the crown's skin between the hinge lines (they follow the body's curve)
+	door = cut1 (skins, 'top', 'BayDoor', (0, 0, 0), (1, 0, 0), (0, 0, 1), rect_xz (-0.1, hx, z0, z1), (0, 1, 0), 'baydoor', 4.0)
+	sl = float (np.array (door.v)[:, 1].min ()) - 0.035      # (the sill: just under the door's edge)
 	m = hl.Mesh ()
 	def quad (a, b, c, d, ch, O, U, V):
 		q = hl.Mesh (); q.add_f ([q.add_v (p) for p in (a, b, c, d)], ch, ch)
-		q.uv_planar (O, U, V); m.extend (hl.orient (q, (0, 0.5, 0.9), inward=True))
+		q.uv_planar (O, U, V); m.extend (hl.orient (q, (0, 0.5, 0.4), inward=True))
 	# (the liner, seen from inside)
 	quad ((-w, fl, z0), (w, fl, z0), (w, fl, z1), (-w, fl, z1), 'bayfloor', (0, fl, z1), (1, 0, 0), (0, 0, -1))
 	quad ((w, fl, z0), (w, sl, z0), (w, sl, z1), (w, fl, z1), 'baywall', (w, sl, z1), (0, -1, 0), (0, 0, -1))
@@ -211,20 +272,18 @@ def bay (parts, door, radp):
 	quad ((-w, fl, z0), (w, fl, z0), (w, sl, z0), (-w, sl, z0), 'bayaft', (0, sl, z0), (1, 0, 0), (0, -1, 0))
 	lw = m.select (lambda t: t == 'baywall').mirrored_x ()
 	m.extend (lw)
-	# the sills from the walls out to the door hinges, and the bulkheads' tops up to the roof line
+	# the sills from the walls out to the door hinges, and the bulkheads' tops up to the doors' underside
 	for s in (1, -1):
 		q = hl.Mesh (); q.add_f ([q.add_v (p) for p in ((s * w, sl, z0), (s * hx, sl, z0), (s * hx, sl, z1), (s * w, sl, z1))], 'sill', 'baysill')
 		q.uv_planar ((w, sl, z1), (s, 0, 0), (0, 0, -1))
 		m.extend (hl.face_dir (q, (0, 1, 0)))
 	for z, fz in ((z1, -1), (z0, 1)):
-		# (the arch between the sill line and the doors' underside)
-		ring = [(x, y) for x, y, s in station_ring (6) if s <= 1.0]
-		q = hl.Mesh ()
-		ci = q.add_v ((0, sl, z))
-		ids = [q.add_v ((x, y, z)) for x, y in ring] + [q.add_v ((hx, sl, z))]
-		for j in range (len (ids) - 1): q.add_f ((ci, ids[j], ids[j + 1]), 'arch', 'bayfwd' if fz < 0 else 'bayaft')
+		A = edge_line (door, 2, z, 0)
+		q = hl.curtain (A, [(0, sl, z), (hx, sl, z)], 0, 'arch').chart ('bayfwd' if fz < 0 else 'bayaft')
 		q.uv_planar ((0, sl, z), (1, 0, 0), (0, -1, 0))
 		m.extend (both (hl.face_dir (q, (0, 0, fz))))
+	A = edge_line (door, 0, hx, 2)
+	m.extend (both (hl.face_dir (hl.curtain (A, [(hx, sl, z0), (hx, sl, z1)], 2, 'sillwall'), (-1, 0, 0)).chart ('baysill').uv_planar ((hx, sl, z1), (0, 1, 0), (0, 0, -1))))
 	parts.add ('Bay', m, crease=20)
 	# frames: ribs on the walls and the floor
 	n = B['frames']
@@ -246,24 +305,35 @@ def bay (parts, door, radp):
 	# the forward bulkhead: floodlights and a handrail (the airlock hatch is painted)
 	det = hl.Mesh ()
 	for s in (1, -1):
-		det.extend (SW (hl.box ((s * 0.78, 1.2, z1 - 0.05), (0.16, 0.1, 0.1)), 'white'))
-		det.extend (SW (hl.plate (hl.rrect (0.13, 0.07, 0.01, 1), (s * 0.78, 1.2, z1 - 0.101), (1, 0, 0), (0, 1, 0)).flipped (), 'lamp'))
+		det.extend (SW (hl.box ((s * 0.78, sl - 0.3, z1 - 0.05), (0.16, 0.1, 0.1)), 'white'))
+		det.extend (SW (hl.plate (hl.rrect (0.13, 0.07, 0.01, 1), (s * 0.78, sl - 0.3, z1 - 0.101), (1, 0, 0), (0, 1, 0)).flipped (), 'lamp'))
 		det.extend (SW (hl.tube ([(s * 0.55, 0.9, z1), (s * 0.55, 0.9, z1 - 0.08), (s * 0.55, 0.1, z1 - 0.08), (s * 0.55, 0.1, z1)], 0.014, 6), 'yellow'))
 	parts.add ('Bay', det)
 	# the doors: skin, a foil-lined inside, hinge knuckles on the sill
 	t = B['doorThickness']
-	dR = slab (door, t, 'white', keep_in='doorin')
+	dR = slab (door.copy ().chart ('hullT'), t, 'white', keep_in='doorin')
 	parts.add ('BayDoorR', dR); parts.add ('BayDoorL', dR.mirrored_x ())
+	hy = float (bd.top1 (hx, 0.5 * (z0 + z1)))
 	hinge = hl.Mesh ()
 	for i in range (n):
 		z = z1 + (z0 - z1) * (i + 0.5) / n
-		for s in (1, -1): hinge.extend (hl.tube ([(s * (hx + 0.012), sl - 0.012, z - 0.1), (s * (hx + 0.012), sl - 0.012, z + 0.1)], 0.026, 8))
+		for s in (1, -1): hinge.extend (hl.tube ([(s * (hx + 0.012), hy - 0.03, z - 0.1), (s * (hx + 0.012), hy - 0.03, z + 0.1)], 0.026, 8))
 	parts.add ('Bay', SW (hinge, 'steel'))
+	return hy
 
 
-def radiator (parts, radp):
+def radiator (skins, parts):
+	"""two flat panels stowed as the aft deck's skin between the engine swellings, hinged on the spine"""
 	R = H['radiator']; t = R['thickness']
-	r0, r1 = R['z']; y = R['hingeY']; w = R['width']
+	r0, r1 = R['z']; x0, x1 = R['x']
+	radp = cut1 (skins, 'top', 'Radiator', (0, 0, 0), (1, 0, 0), (0, 0, 1), rect_xz (x0, x1, r0, r1), (0, 1, 0), 'radiator', 4.0)
+	Vp = np.array (radp.v)
+	dev = float (np.abs (Vp[:, 1] - bd.aft_deck (Vp[:, 2])).max ())
+	if dev > 0.015: print ('  radiator: its skin leaves the deck\'s plane by %.0f mm (make it narrower or shorter)' % (dev * 1000))
+	sl = H['body']['cabin']['aftSlope']
+	ax = v3 ((0, sl, 1.0)); ax /= np.linalg.norm (ax)           # (along the deck, forward)
+	dn = v3 ((0, -1.0, sl)); dn /= np.linalg.norm (dn)          # (into the deck)
+	def deck (x, z, d=0.0): return v3 ((x, float (bd.aft_deck (z)), z)) + dn * d
 	top = radp.copy ().chart ('radT')
 	pan = hl.thicken (top, t, ch_in='radB')
 	nf = len (top.f)
@@ -272,111 +342,111 @@ def radiator (parts, radp):
 		for i in pan.f[k]: pan.uv[i] = (0.03, 0.03)
 	# the fluid headers: a manifold tube along the root, a return manifold along the outer edge
 	hd = hl.Mesh ()
-	hd.extend (hl.tube ([(0.1, y - t - 0.012, r0 + 0.08), (0.1, y - t - 0.012, r1 - 0.08)], 0.028, 8))
-	hd.extend (hl.tube ([(w - 0.09, y - t - 0.01, r0 + 0.08), (w - 0.09, y - t - 0.01, r1 - 0.08)], 0.022, 8))
+	hd.extend (hl.tube ([deck (x0 + 0.06, r0 + 0.08, t + 0.012), deck (x0 + 0.06, r1 - 0.08, t + 0.012)], 0.028, 8))
+	hd.extend (hl.tube ([deck (x1 - 0.09, r0 + 0.08, t + 0.01), deck (x1 - 0.09, r1 - 0.08, t + 0.01)], 0.022, 8))
 	pan.extend (SW (hd, 'alu'))
 	parts.add ('RadiatorR', pan); parts.add ('RadiatorL', pan.mirrored_x ())
 	# the bed under the stowed panels, its rim, the hinge line's knuckles and the flex lines to the headers
-	by = y - t - 0.05
-	bed = hl.Mesh (); bed.add_f ([bed.add_v (p) for p in ((-w, by, r0), (w, by, r0), (w, by, r1), (-w, by, r1))], 'bed', 'radbed')
-	bed.uv_planar ((0, by, r1), (1, 0, 0), (0, 0, -1))
+	bd_ = t + 0.05
+	bed = hl.Mesh (); bed.add_f ([bed.add_v (p) for p in (deck (-x1, r0, bd_), deck (x1, r0, bd_), deck (x1, r1, bd_), deck (-x1, r1, bd_))], 'bed', 'radbed')
+	bed.uv_planar (deck (0, r1, bd_), (1, 0, 0), -ax)
 	parts.add ('Hull', hl.face_dir (bed, (0, 1, 0)))
-	loops = hl.rim_loops (both (radp))
-	parts.add ('Hull', SW (hl.wall (loops, (0, -(t + 0.05), 0), inward=True), 'frame'))
+	loops = hl.rim_loops (radp)
+	parts.add ('Hull', SW (both (hl.wall (loops, dn * bd_, inward=True)), 'frame'))
 	kn = hl.Mesh ()
 	for i in range (4):
 		z = r1 + (r0 - r1) * (i + 0.5) / 4
 		for s in (1, -1):
-			kn.extend (hl.tube ([(s * 0.05, y - 0.03, z - 0.14), (s * 0.05, y - 0.03, z + 0.14)], 0.032, 8))
-			kn.extend (hl.tube ([(s * 0.1, y - t - 0.012, z + 0.3), (s * 0.16, by + 0.02, z + 0.36), (s * 0.3, by + 0.015, z + 0.36)], 0.014, 6))
+			kn.extend (hl.tube ([deck (s * x0, z - 0.14, 0.03), deck (s * x0, z + 0.14, 0.03)], 0.032, 8))
+			kn.extend (hl.tube ([deck (s * (x0 + 0.06), z + 0.3, t + 0.012), deck (s * (x0 + 0.12), z + 0.36, bd_ - 0.02), deck (s * (x0 + 0.26), z + 0.36, bd_ - 0.015)], 0.014, 6))
 	parts.add ('Hull', SW (kn, 'steel'))
+	zm = 0.5 * (r0 + r1)
+	return {'ref': [float (c) for c in deck (x0, zm, 0.03)], 'axis': [float (c) for c in ax], 'area': 2 * (x1 - x0) * (r1 - r0) / abs (ax[2])}
 
 
 # ----------------------------------------------------------------------
-# wings, fins and their surfaces
+# control surfaces (cut out of the body's skins) and the fins
 
-def wing_geom ():
-	W = H['wing']
-	r, t = W['root'], W['tip']
-	hz, te = W['hingeZ'], W['te']
-	def at (x):
-		f = (x - r['le'][0]) / (t['le'][0] - r['le'][0])
-		return v3 (r['le']) + f * (v3 (t['le']) - v3 (r['le'])), r['t'] + f * (t['t'] - r['t'])
-	return W, hz, te, at
+def control (skins, parts, name, chart, xa, xb, half=0):
+	"""the surface behind the hinge line between the spans xa, xb, cut out of the skins; the body gets the
+	cove's walls. half 0: the whole section, a list of (+1, name), (-1, name): its upper and lower halves
+	(a split brake). Returns the pieces as {part name: mesh} (the right side's)"""
+	hz = H['body']['hingeZ']; gap = H['surfaces']['gap']; sg = 0.012
+	pt = cut1 (skins, 'top', name, (0, 0, 0), (1, 0, 0), (0, 0, 1), rect_xz (xa, xb, TE - 1, hz), (0, 1, 0), 'surface', 4.0)
+	pb = cut1 (skins, 'bot', name, (0, 0, 0), (1, 0, 0), (0, 0, 1), rect_xz (xa, xb, TE - 1, hz), (0, -1, 0), 'surface', 4.0, record=False)
+	cut1 (skins, 'base', name, (0, 0, TE), (1, 0, 0), (0, 1, 0), [(xa, -5), (xb, -5), (xb, 5), (xa, 5)], (0, 0, -1), 'surface', 0.1, record=False)
+	# the cove: the wall on the hinge line and the two ribs at the surface's ends
+	cove = hl.Mesh ()
+	cove.extend (hl.face_dir (hl.curtain (edge_line (pt, 2, hz, 0), edge_line (pb, 2, hz, 0), 0), (0, 0, -1)))
+	for x, fx in ((xa, 1), (xb, -1)):
+		cove.extend (hl.face_dir (hl.curtain (edge_line (pt, 0, x, 2), edge_line (pb, 0, x, 2), 2), (fx, 0, 0)))
+	parts.add ('Hull', both (SW (cove, 'edge')))
+	# the surface itself: the skins trimmed by the gaps
+	def trim (m):
+		m, _ = hl.clip (m, (0, 0, hz - gap), (0, 0, -1))
+		m, _ = hl.clip (m, (xa + sg, 0, 0), (1, 0, 0))
+		m, _ = hl.clip (m, (xb - sg, 0, 0), (-1, 0, 0))
+		return m
+	pt, pb = trim (pt).chart (chart + 'T'), trim (pb).chart (chart + 'B')
+	zf = hz - gap
+	def shell (upper, lower, bull):
+		"""the closed surface between an upper and a lower sheet (meshes); bull: a rounded nose"""
+		m = hl.Mesh ().extend (upper).extend (lower)
+		w = hl.Mesh ()
+		A, Bq = edge_line (upper, 2, zf, 0), edge_line (lower, 2, zf, 0)
+		if bull:
+			xs = np.unique (np.round (np.concatenate ((A[:, 0], Bq[:, 0])), 7))
+			ya = np.interp (xs, A[:, 0], A[:, 1]); yb = np.interp (xs, Bq[:, 0], Bq[:, 1])
+			M = np.stack ((xs, 0.5 * (ya + yb), zf + 0.3 * (ya - yb)), 1)
+			w.extend (hl.face_dir (hl.curtain (A, M, 0), (0, 0.5, 1))).extend (hl.face_dir (hl.curtain (M, Bq, 0), (0, -0.5, 1)))
+			for i, fx in ((0, -1), (-1, 1)):
+				q = hl.Mesh (); q.add_f ([q.add_v (p) for p in ((xs[i], ya[i], zf), M[i], (xs[i], yb[i], zf))], 'wall')
+				w.extend (hl.face_dir (q, (fx, 0, 0)))
+		else: w.extend (hl.face_dir (hl.curtain (A, Bq, 0), (0, 0, 1)))
+		w.extend (hl.face_dir (hl.curtain (edge_line (upper, 2, TE, 0), edge_line (lower, 2, TE, 0), 0), (0, 0, -1)))
+		for x, fx in ((xa + sg, -1), (xb - sg, 1)):
+			w.extend (hl.face_dir (hl.curtain (edge_line (upper, 0, x, 2), edge_line (lower, 0, x, 2), 2), (fx, 0, 0)))
+		return m.extend (SW (w, 'edge'))
+	if not half:
+		parts.add (name + 'R', shell (pt, pb, True)); parts.add (name + 'L', shell (pt, pb, True).mirrored_x ())
+		return
+	def mid (y, up):
+		q = hl.Mesh (); q.add_f ([q.add_v (p) for p in ((xa + sg, y, TE), (xb - sg, y, TE), (xb - sg, y, zf), (xa + sg, y, zf))], 'in')
+		return SW (hl.face_dir (q, (0, up, 0)), 'edge')
+	for sgn, nm in half:
+		m = shell (pt, mid (YLE + 0.006, -1), False) if sgn > 0 else shell (mid (YLE - 0.006, 1), pb, False)
+		parts.add (nm + 'R', m); parts.add (nm + 'L', m.mirrored_x ())
 
-def half_t (f, nose=0.10, aft=0.55, tef=0.12):
-	if f < nose: return math.sqrt (max (0.0, 1 - (1 - f / nose) ** 2))
-	if f <= aft: return 1.0
-	return 1.0 + (tef - 1.0) * (f - aft) / (1.0 - aft)
+def surfaces (skins, parts):
+	S = H['surfaces']
+	control (skins, parts, 'Elevon', 'elev', S['elevon'][0], S['elevon'][1])
+	control (skins, parts, 'Brake', 'brk', S['brake'][0], S['brake'][1], half=((1, 'BrakeUp'), (-1, 'BrakeDown')))
 
-def wings (parts, skins):
-	W, hz, te, at = wing_geom ()
-	x0, x1 = W['root']['le'][0], W['tip']['le'][0]
-	secs = []
-	for i in range (9):
-		x = x0 + (x1 - x0) * i / 8
-		p, th = at (x)
-		chord = p[2] - te
-		secs.append ({'pos': p, 'chord': chord, 't': th, 'fh': (p[2] - hz) / chord, 'span': x})
-	m = hl.wing (secs, 'wing')
-	m = orient_parts (m, lambda tg: tg[1] in ('base', 'end') and tg[1])
-	m.chart ('wingT', lambda tg: tg[1] in ('top', 'le')); m.chart ('wingB', lambda tg: tg[1] == 'bot')
-	m.chart ('wendBase', lambda tg: tg[1] == 'base'); m.chart ('wendTip', lambda tg: tg[1] == 'end')
-	skins['wing'] = m
-
-def surface (xa, xb, name, half=0):
-	"""a control surface behind the hinge line between the spans xa, xb: half 0 the whole section,
-	+1 / -1 its upper / lower half (a split brake). Parameters as the wing's (chord fraction, span)"""
-	W, hz, te, at = wing_geom ()
-	gap = 0.025
-	rings, prs = [], []
-	for x in (xa, xb):
-		p, th = at (x)
-		chord = p[2] - te; fh = (p[2] - hz) / chord
-		h0 = 0.5 * th * half_t (fh) - 0.004; h1 = 0.5 * th * 0.12
-		zc = hz - gap
-		if half == 0: pts = [(te, h1, 1.0), (zc, h0, fh), (zc + 0.6 * h0, 0.0, fh), (zc, -h0, -fh), (te, -h1, -1.0)]
-		elif half > 0: pts = [(te, h1, 1.0), (zc, h0, fh), (zc, 0.006, fh), (te, 0.006, 1.0)]
-		else: pts = [(te, -0.006, -1.0), (zc, -0.006, -fh), (zc, -h0, -fh), (te, -h1, -1.0)]
-		rings.append ([((x, p[1] + y, z), s) for z, y, s in pts]); prs.append ([(s, x) for z, y, s in pts])
-	def tagf (sa, sb, i, j):
-		if half == 0: return (name, ('top', 'nose', 'nose', 'bot', 'base')[j])
-		return (name, ('top', 'nose', 'in', 'base')[j] if half > 0 else ('in', 'nose', 'bot', 'base')[j])
-	m = hl.sweep (rings, closed=True, cap0='end', cap1='end', tagf=tagf, prs=prs)
-	for k, tg in enumerate (m.tag):
-		if tg == 'end': m.tag[k] = (name, 'end')
-	m = hl.orient (m)
-	out = hl.Mesh ()
-	out.extend (m.select (lambda tg: tg[1] == 'top').chart (name + 'T'))
-	out.extend (m.select (lambda tg: tg[1] == 'bot').chart (name + 'B'))
-	out.extend (SW (m.select (lambda tg: tg[1] in ('nose', 'base', 'end', 'in')), 'edge'))
-	return out
-
-def surfaces (parts):
-	W = H['wing']
-	e = surface (W['elevon'][0], W['elevon'][1], 'elev')
-	parts.add ('ElevonR', e); parts.add ('ElevonL', e.mirrored_x ())
-	for half, nm in ((1, 'BrakeUp'), (-1, 'BrakeDown')):
-		b = surface (W['brake'][0], W['brake'][1], 'brk', half)
-		parts.add (nm + 'R', b); parts.add (nm + 'L', b.mirrored_x ())
+def fin_geom ():
+	"""(the fin's thickness direction, its hinge line's foot and direction)"""
+	F = H['fin']; fr, ft = F['root'], F['tip']
+	cant = v3 ((ft['le'][0] - fr['le'][0], ft['le'][1] - fr['le'][1], 0))
+	nrm = v3 ((cant[1], -cant[0], 0.0)); nrm /= np.linalg.norm (nrm)   # (outboard)
+	h0 = v3 (fr['le']) + (0, 0, -(fr['chord'] - F['rudderChord'])); h1 = v3 (ft['le']) + (0, 0, -(ft['chord'] - F['rudderChord']))
+	ax = (h1 - h0) / np.linalg.norm (h1 - h0)
+	return nrm, h0, ax
 
 def fins (parts):
 	F = H['fin']
 	fr, ft = F['root'], F['tip']
-	cant = v3 ((ft['le'][0] - fr['le'][0], ft['le'][1] - fr['le'][1], 0))
-	nrm = v3 ((cant[1], -cant[0], 0.0)); nrm /= np.linalg.norm (nrm)   # (the fin's thickness direction: outboard)
+	nrm, _, _ = fin_geom ()
 	rc = F['rudderChord']
 	secs = []
 	for i in range (5):
 		f = i / 4
 		le = v3 (fr['le']) + f * (v3 (ft['le']) - v3 (fr['le'])); ch = fr['chord'] + f * (ft['chord'] - fr['chord']); th = fr['t'] + f * (ft['t'] - fr['t'])
-		secs.append ({'pos': le, 'chord': ch, 't': th, 'up': tuple (nrm), 'fh': (ch - rc - 0.025) / ch, 'nose': 0.12, 'aft': 0.5, 'te': 0.2, 'span': f})
+		secs.append ({'pos': le, 'chord': ch, 't': th, 'up': tuple (nrm), 'fh': (ch - rc - 0.025) / ch, 'nose': 0.12, 'aft': 0.5, 'te': 0.2, 'span': f, 'kn': 12})
 	fin = hl.wing (secs, 'fin')
 	fin = orient_parts (fin, lambda tg: tg[1] in ('base', 'end') and tg[1])
 	# (the outboard face is the section's upper side)
 	fin.chart ('finO', lambda tg: tg[1] in ('top', 'le')); fin.chart ('finI', lambda tg: tg[1] == 'bot')
 	fin = hl.Mesh ().extend (fin.select (lambda tg: tg[1] not in ('base', 'end'))).extend (SW (fin.select (lambda tg: tg[1] in ('base', 'end')), 'edge'))
-	parts.add ('FinR', fin); parts.add ('FinL', fin.mirrored_x ())
+	parts.add ('FinR', fin, crease=60); parts.add ('FinL', fin.mirrored_x (), crease=60)
 	rings, prs = [], []
 	for f in (0.0, 1.0):
 		le = v3 (fr['le']) + f * (v3 (ft['le']) - v3 (fr['le'])); ch = fr['chord'] + f * (ft['chord'] - fr['chord']); th = fr['t'] + f * (ft['t'] - fr['t'])
@@ -401,7 +471,7 @@ def fins (parts):
 
 
 # ----------------------------------------------------------------------
-# engines
+# engines: the swellings are the body's; behind its trailing edge a short boat-tail, the close-out, the bell
 
 def bell_profile (E, n=18):
 	zt, rt, ze, re = E['throatZ'], E['throatR'], E['exitZ'], E['exitR']
@@ -412,19 +482,18 @@ def bell_profile (E, n=18):
 	return out
 
 def engines (parts):
-	E = H['engines']
-	c = v3 ((E['x'], E['y'], 0))
+	E = H['engines']; PD = H['body']['pod']
+	c = v3 ((PD['x'], PD['y'], 0)); R = float (bd.pod_r (TE)); rc = E['closeOut']
 	hull = hl.Mesh (); bell = hl.Mesh ()
-	# the nacelle's end behind the body, and its close-out around the nozzle
-	prof = [(0.95, -5.5), (0.95, -6.2), (0.9, -6.62)]
-	f = hl.orient (hl.lathe (prof, 40, c, 'z', 'fair'), c + (0, 0, -6.0)).chart ('fair')
-	prof2 = [(0.9, -6.62), (0.86, -6.68), (0.62, -6.7), (0.5, -6.6), (0.34, -6.56)]
-	co = hl.lathe (prof2, 40, c, 'z', 'close').flipped ()
+	prof = [(R, TE + 0.03), (R, TE - 0.04), (R * 0.985, TE - 0.12), (R * 0.94, TE - 0.2)]
+	f = hl.orient (hl.lathe (prof, 48, c, 'z', 'fair'), c + (0, 0, TE)).chart ('fair')
+	prof2 = [(R * 0.94, TE - 0.2), (R * 0.9, TE - 0.25), (0.62, TE - 0.27), (0.5, TE - 0.17), (rc, TE - 0.13)]
+	co = hl.lathe (prof2, 48, c, 'z', 'close').flipped ()
 	co = hl.face_dir (co, (0, 0, -1)).chart ('fairend')
 	hull.extend (f).extend (co)
 	# the nozzle: a tube-wall bell with stiffening bands, a coolant manifold at the lip and its feed lines
 	bp = bell_profile (E)
-	b = hl.orient (hl.lathe (bp, 40, c, 'z', 'bell'), c + (0, 0, -7.5)).chart ('bell')
+	b = hl.orient (hl.lathe (bp, 48, c, 'z', 'bell'), c + (0, 0, 0.5 * (E['throatZ'] + E['exitZ']))).chart ('bell')
 	bell.extend (hl.thicken (b, 0.022, ch_in='bellI', ch_edge=None))
 	for k in range (len (bell.f)):
 		if bell.ch[k] is None:
@@ -435,12 +504,13 @@ def engines (parts):
 	for z in E['bands']:
 		r = r_at (z); w = 0.022 if z != E['bands'][-1] else 0.035
 		h = 0.028 if z != E['bands'][-1] else 0.04
-		bands.extend (hl.orient (hl.lathe ([(r_at (z + w) + 0.004, z + w), (r_at (z + w) + h, z + w * 0.8), (r_at (z - w) + h, z - w * 0.8), (r_at (z - w) + 0.004, z - w)], 40, c, 'z'), c + (0, 0, z)))
+		bands.extend (hl.orient (hl.lathe ([(r_at (z + w) + 0.004, z + w), (r_at (z + w) + h, z + w * 0.8), (r_at (z - w) + h, z - w * 0.8), (r_at (z - w) + 0.004, z - w)], 48, c, 'z'), c + (0, 0, z)))
 	# (the chamber and the neck up into the close-out)
-	bands.extend (hl.orient (hl.lathe ([(0.34, -6.5), (0.34, -6.6), (E['throatR'] + 0.03, E['throatZ'])], 24, c, 'z'), c + (0, 0, -6.6)))
+	bands.extend (hl.orient (hl.lathe ([(rc, TE - 0.07), (rc, TE - 0.17), (E['throatR'] + 0.03, E['throatZ'])], 24, c, 'z'), c + (0, 0, TE - 0.17)))
 	for a in (35, 215):
 		ca, sa = math.cos (math.radians (a)), math.sin (math.radians (a))
-		path = [c + ((r_at (z) + 0.055) * ca, (r_at (z) + 0.055) * sa, z) for z in (-6.62, -6.9, -7.3, -7.8, -8.2)]
+		zs = np.linspace (TE - 0.2, E['exitZ'] + 0.12, 5)
+		path = [c + ((max (r_at (z), 0.3) + 0.055) * ca, (max (r_at (z), 0.3) + 0.055) * sa, z) for z in zs]
 		bands.extend (hl.tube (path, 0.022, 6))
 	bell.extend (SW (bands, 'nozmetal'))
 	# the throat, seen up the bell
@@ -448,42 +518,27 @@ def engines (parts):
 	bell.extend (SW (th, 'soot'))
 	parts.add ('Hull', both (hull))
 	parts.add ('EngineBells', both (bell), crease=50)
-	HARD['main'] = [{'name': 'Main' + n, 'pos': [s * E['x'], E['y'], E['exitZ']], 'dir': [0, 0, -1], 'exitRadius': E['exitR']} for s, n in ((1, 'R'), (-1, 'L'))]
+	HARD['main'] = [{'name': 'Main' + n, 'pos': [s * PD['x'], PD['y'], E['exitZ']], 'dir': [0, 0, -1], 'exitRadius': E['exitR']} for s, n in ((1, 'R'), (-1, 'L'))]
 
 
 # ----------------------------------------------------------------------
-# the nose: clamshell petals over the docking port
+# the nose: two clamshell petals (the nose cap's right and left half) over the docking port
 
-def nose (parts):
-	N = H['nose']; F = H['fuselage']
-	cy = N['centre'][1]
-	collar = F['stations'][0]
-	sts = []
-	for z, sc in N['cone']:
-		sts.append ({'z': z, 'smooth': True, 'div': 2, 'pts': [[x * sc, cy + (y - cy) * sc, r * sc] for x, y, r in collar['pts']]})
-	m, _ = hl.loft (sts, F['k'], tag='nose')
-	tip = sts[-1]
-	ring = hl.fillet_polyline (tip['pts'], F['k'])
-	ci = m.add_v ((0, cy, tip['z'] + 0.015), m.uv[len (m.v) - len (ring)], (3.0, tip['z']))
-	base = len (m.v) - 1 - len (ring)
-	for j in range (len (ring) - 1): m.add_f ((ci, base + j, base + j + 1), ('nose', 9, tip['z']))
-	m = hl.orient (m, (0, cy, 9.9)).chart ('nose')
-	up, lo = hl.clip (m, (0, cy, 0), (0, 1, 0))
+def nose (parts, petals, zs, rt, rb):
+	N = H['nose']
+	D = N['dock']; dp = v3 (D['pos']); zb = D['base']
 	t = N['petalThickness']
-	for nm, pc in (('NoseUpper', up), ('NoseLower', lo)):
-		parts.add (nm, slab (both (pc), t, 'rccin'))
+	# (the petals part on the centre plane and swing out sideways about the chine's ends: clear of the
+	# ground, of the view ahead and of the other ship)
+	pr = slab (hl.Mesh ().extend (petals[0]).extend (petals[1]), t, 'rccin')
+	parts.add ('NoseRight', pr); parts.add ('NoseLeft', pr.mirrored_x ())
 	# the bulkhead behind the petals and the docking port on it (an IDSS-style ring: soft-capture ring
 	# with three guide petals, the hatch down the tunnel)
-	D = N['dock']; dp = v3 (D['pos'])
-	ringc = hl.fillet_polyline (collar['pts'], F['k'])
-	bk = hl.Mesh ()
-	ci = bk.add_v ((0, cy, D['base']))
-	ids = [bk.add_v ((x, y, D['base'])) for x, y, _ in ringc]
-	for j in range (len (ids) - 1): bk.add_f ((ci, ids[j], ids[j + 1]), 'bulk', 'bulk')
-	bk.uv_planar ((0, cy, D['base']), (1, 0, 0), (0, -1, 0))
+	bk = hl.curtain (ring_of (zs, rt, zb), ring_of (zs, rb, zb), 0, 'bulk').chart ('bulk')
+	bk.uv_planar ((0, dp[1], zb), (1, 0, 0), (0, -1, 0))
 	parts.add ('Hull', both (hl.face_dir (bk, (0, 0, 1))))
 	ro, ri = D['ringOuter'], D['ringInner']
-	zb, zf = D['base'], dp[2]
+	zf = dp[2]
 	prof = [(ro + 0.07, zb), (ro + 0.07, zb + 0.16), (ro, zb + 0.22), (ro, zf), (ri, zf), (ri, zb + 0.06), (0.0, zb + 0.06)]
 	dk = hl.lathe (prof, 36, (dp[0], dp[1], 0), 'z', 'dock')
 	dk = hl.orient (dk.select (lambda tg: tg[1] < 3), (dp[0], dp[1], zb + 0.2)).extend (hl.face_dir (dk.select (lambda tg: tg[1] == 3), (0, 0, 1))) \
@@ -504,9 +559,11 @@ def nose (parts):
 		pet.extend (hl.prism (poly, O - np.cross (tan, lean) * 0.008, tan, lean, 0.016))
 	parts.add ('Dock', SW (pet, 'alu'))
 	HARD['dock'] = {'pos': [float (x) for x in dp], 'dir': D['dir'], 'up': D['up']}
-	HARD.setdefault ('lights', []).append ({'name': 'Docking', 'pos': [0.0, float (dp[1] + ro + 0.14), zb + 0.05], 'dir': [0, 0, 1], 'colour': 'white'})
-	parts.add ('Hull', SW (hl.orient (hl.lathe ([(0.05, zb), (0.05, zb + 0.05), (0.04, zb + 0.06)], 10, (0, dp[1] + ro + 0.14, 0), 'z')), 'white'))
-	parts.add ('Hull', SW (hl.fan ([(0.04 * math.cos (i * math.pi / 5), dp[1] + ro + 0.14 + 0.04 * math.sin (i * math.pi / 5), zb + 0.06) for i in range (10)], (0, 0, 1)), 'lamp'))
+	# the docking light beside the ring
+	lp = v3 ((0.5, dp[1] + 0.42, zb))
+	HARD.setdefault ('lights', []).append ({'name': 'Docking', 'pos': [float (lp[0]), float (lp[1]), zb + 0.05], 'dir': [0, 0, 1], 'colour': 'white'})
+	parts.add ('Hull', SW (hl.orient (hl.lathe ([(0.045, zb), (0.045, zb + 0.05), (0.036, zb + 0.06)], 10, (lp[0], lp[1], 0), 'z')), 'white'))
+	parts.add ('Hull', SW (hl.fan ([(lp[0] + 0.036 * math.cos (i * math.pi / 5), lp[1] + 0.036 * math.sin (i * math.pi / 5), zb + 0.06) for i in range (10)], (0, 0, 1)), 'lamp'))
 
 
 # ----------------------------------------------------------------------
@@ -517,9 +574,9 @@ def gear_wells (skins, parts):
 	# the nose well: two doors hinged along its sides (modelled open)
 	w = G['nose']['well']
 	poly = [(w['x'][0], w['z'][0]), (w['x'][1], w['z'][0]), (w['x'][1], w['z'][1]), (w['x'][0], w['z'][1])]
-	ck = cutter (skins, 'GearWellNose', (0, 0, 0), (1, 0, 0), (0, 0, 1), poly, (0, -1, 0), 'geardoor', 3.0)
+	ck = cut1 (skins, 'bot', 'GearWellNose', (0, 0, 0), (1, 0, 0), (0, 0, 1), poly, (0, -1, 0), 'geardoor', 3.0)
 	a = next (c for c in H['anims']['gear'] if c['parts'] == ['GearDoorNoseR'])
-	d = hl.rotate (slab (ck, 0.03, 'primer'), a['ref'], a['axis'], -a['angle'])
+	d = hl.rotate (door_panel (ck, 0.03), a['ref'], a['axis'], -a['angle'])
 	parts.add ('GearDoorNoseR', d); parts.add ('GearDoorNoseL', d.mirrored_x ())
 	loops = hl.rim_loops (both (ck))
 	parts.add ('Hull', SW (hl.wall (loops, (0, 0.5, 0), inward=True, level=(1, w['top'])), 'primer'))
@@ -530,17 +587,13 @@ def gear_wells (skins, parts):
 	sp = w['split']
 	polyB = [(w['x'][0], w['z'][0]), (sp, w['z'][0]), (sp, w['z'][1]), (w['x'][0], w['z'][1])]
 	polyW = [(sp, w['z'][0]), (w['x'][1], w['z'][0]), (w['x'][1], w['z'][1]), (sp, w['z'][1])]
-	sk = {'hull': skins['hull']}
-	ckb = cutter (sk, 'GearWellMainBody', (0, 0, 0), (1, 0, 0), (0, 0, 1), polyB, (0, -1, 0), 'geardoor', 3.0)
-	skins['hull'] = sk['hull']
-	sk = {'wing': skins['wing']}
-	ckw = cutter (sk, 'GearWellMainWing', (0, 0, 0), (1, 0, 0), (0, 0, 1), polyW, (0, -1, 0), 'geardoor', 3.0)
-	skins['wing'] = sk['wing']
+	ckb = cut1 (skins, 'bot', 'GearWellMainBody', (0, 0, 0), (1, 0, 0), (0, 0, 1), polyB, (0, -1, 0), 'geardoor', 3.0)
+	ckw = cut1 (skins, 'bot', 'GearWellMainWing', (0, 0, 0), (1, 0, 0), (0, 0, 1), polyW, (0, -1, 0), 'geardoor', 3.0)
 	half = 0.5 * (w['x'][0] + sp)
 	dout, din = hl.clip (ckb, (half, 0, 0), (1, 0, 0))
 	for nm, pc in (('GearDoorMainInR', din), ('GearDoorMainOutR', dout)):
 		a = next (c for c in H['anims']['gear'] if c['parts'] == [nm])
-		d = hl.rotate (slab (pc, 0.035, 'primer'), a['ref'], a['axis'], -a['angle'])
+		d = hl.rotate (door_panel (pc, 0.035), a['ref'], a['axis'], -a['angle'])
 		parts.add (nm, d); parts.add (mirror_name (nm), d.mirrored_x ())
 	for ck, top in ((ckb, w['topBody']), (ckw, w['topWing'])):
 		loops = hl.rim_loops (ck)
@@ -561,7 +614,7 @@ def hover (skins, parts):
 		if p[0] < 0: continue
 		sx, sz = d['size']
 		poly = [(p[0] - sx / 2, p[2] - sz / 2), (p[0] + sx / 2, p[2] - sz / 2), (p[0] + sx / 2, p[2] + sz / 2), (p[0] - sx / 2, p[2] + sz / 2)]
-		ck = cutter (skins, d['name'], (0, 0, 0), (1, 0, 0), (0, 0, 1), poly, (0, -1, 0), 'hoverdoor', 3.0)
+		ck = cut1 (skins, 'bot', d['name'], (0, 0, 0), (1, 0, 0), (0, 0, 1), poly, (0, -1, 0), 'hoverdoor', 3.0)
 		centre = p[0] == 0
 		if centre:
 			parts.add (d['name'] + 'DoorR', slab (ck, 0.03, 'primer')); parts.add (d['name'] + 'DoorL', slab (ck, 0.03, 'primer').mirrored_x ())
@@ -590,10 +643,10 @@ def hover (skins, parts):
 
 def retro (skins, parts):
 	R = H['retro']; p = v3 (R['pos'])
-	pos, n, _ = hl.nearest (skins['hull'], [p])[0]
+	pos, n, _ = hl.nearest (skins['bot'], [p])[0]
 	sz, sy = R['size']
 	poly = hl.rrect (sz, sy, 0.05, 3)
-	ck = cutter (skins, 'RetroPort', pos, (0, 0, 1), (0, 1, 0), poly, (1, 0, 0), 'retro', 0.3)
+	ck = cut1 (skins, 'bot', 'RetroPort', pos, (0, 0, 1), (0, 1, 0), poly, (1, 0, 0), 'retro', 0.3)
 	cov = slab (ck, 0.025, 'primer')
 	parts.add ('RetroCoverR', cov); parts.add ('RetroCoverL', cov.mirrored_x ())
 	loops = hl.rim_loops (ck)
@@ -620,7 +673,7 @@ def rcs (skins, parts):
 	for th in R['thrusters']:
 		d = v3 (th['dir']); d /= np.linalg.norm (d)
 		best = None
-		for k in ('hull', 'wing'):
+		for k in ('top', 'bot', 'base'):
 			q, n, _ = hl.nearest (skins[k], [th['pos']])[0]
 			dist = np.linalg.norm (q - v3 (th['pos']))
 			if n @ d > 0.2 and (best is None or dist < best[0]): best = (dist, q, k)
@@ -631,7 +684,7 @@ def rcs (skins, parts):
 		ck = cutter (sk, 'RCS_' + th['name'], pos, U, V, hl.ngon (r, 12), d, 'rcs', 0.15)
 		skins[k] = sk[k]
 		loops = hl.rim_loops (ck)
-		depth = R['depth'] if k == 'hull' else 0.07
+		depth = R['depth'] if k == 'base' else min (R['depth'], 0.4 * (bd.top1 (abs (pos[0]), pos[2]) - bd.bottom1 (abs (pos[0]), pos[2])))
 		for L in loops:
 			c = L.mean (0)
 			# (the bell's lip standing a little proud is left out: the cup runs in from the skin)
@@ -646,10 +699,10 @@ def trackers (skins, parts):
 	"""two star tracker apertures ahead of the windscreen, and blade antennas on the spine"""
 	cups = hl.Mesh ()
 	HARD['sensors'] = []
-	for nm, p in (('StarTrackerR', (0.62, 0.9, 8.72)),):
-		pos, n, _ = hl.nearest (skins['hull'], [p])[0]
+	for nm, p in (('StarTrackerR', (0.42, 0.9, 7.95)),):
+		pos, n, _ = hl.nearest (skins['top'], [p])[0]
 		U, V, W = hl.frame (n)
-		ck = cutter (skins, nm, pos, U, V, hl.ngon (0.055, 12), n, 'port', 0.15)
+		ck = cut1 (skins, 'top', nm, pos, U, V, hl.ngon (0.055, 12), n, 'port', 0.15)
 		for L in hl.rim_loops (ck):
 			c = L.mean (0)
 			cups.extend (SW (hl.wall ([L], -n * 0.06, inward=True, taper=0.8), 'frame'))
@@ -657,8 +710,8 @@ def trackers (skins, parts):
 		for s in (1, -1): HARD['sensors'].append ({'name': nm if s > 0 else mirror_name (nm), 'pos': [s * float (pos[0]), float (pos[1]), float (pos[2])], 'dir': [s * float (n[0]), float (n[1]), float (n[2])]})
 	parts.add ('Hull', both (cups))
 	ant = hl.Mesh ()
-	for z in (6.55, 5.6):
-		y = hl.nearest (skins['hull'], [(0.0, 3.0, z)])[0][0][1]
+	for z in (4.5, 3.6):
+		y = bd.top1 (0.0, z)
 		poly = [(-0.13, 0.0), (0.11, 0.0), (0.02, 0.17), (-0.07, 0.17)]
 		ant.extend (hl.prism (poly, (-0.009, y - 0.01, z), (0, 0, -1), (0, 1, 0), 0.018))
 	parts.add ('Hull', SW (ant, 'white'))
@@ -731,7 +784,7 @@ def gear (parts, legdoor):
 	gm = G['main']; P = gm['pivot']
 	m = leg (gm, (0, 0, 1))
 	a = next (c for c in H['anims']['gear'] if c['parts'] == ['GearMainR'])
-	m.extend (hl.rotate (slab (legdoor, 0.03, 'primer'), a['ref'], a['axis'], -a['angle']))
+	m.extend (hl.rotate (door_panel (legdoor, 0.03), a['ref'], a['axis'], -a['angle']))
 	parts.add ('GearMainR', m, crease=50); parts.add ('GearMainL', m.mirrored_x (), crease=50)
 	HARD['touchdown'] = [[gn['axle'][0], gn['axle'][1] - gn['wheel'], gn['axle'][2]], [-gm['axle'][0], gm['axle'][1] - gm['wheel'], gm['axle'][2]], [gm['axle'][0], gm['axle'][1] - gm['wheel'], gm['axle'][2]]]
 
@@ -739,34 +792,34 @@ def gear (parts, legdoor):
 # ----------------------------------------------------------------------
 # the cabin behind the windows (a shell with seats and a console: M4 replaces it), and the markings
 
-def cabin (parts, hull):
-	z0, z1 = 4.6, 8.9
-	sh = hull.select (lambda t: isinstance (t, tuple) and t[0] == 'fus' and z0 < t[2] < z1 and t[1] <= 3)
-	liner = hl.offset (sh, -0.07).flipped ()
-	m = hl.Mesh ().extend (SW (both (liner), 'cabin'))
-	def panel (pts, facing): 
-		q = hl.Mesh (); q.add_f ([q.add_v (p) for p in pts], 'cab')
-		return SW (hl.face_dir (q, facing), 'cabin')
-	m.extend (panel (((-1.0, 0.22, z0), (1.0, 0.22, z0), (1.0, 0.22, z1), (-1.0, 0.22, z1)), (0, 1, 0)))
-	for i, z, fz in ((5, z0 + 0.01, 1), (1, z1 - 0.01, -1)):
-		# (bulkheads: the station's section, drawn in a little)
-		ring = [(x, y) for x, y, _ in station_ring (i)]
-		cy = 0.5 * (ring[0][1] + ring[-1][1])
-		q = hl.Mesh (); ci = q.add_v ((0, cy, z))
-		ids = [q.add_v ((x * 0.95, cy + (y - cy) * 0.95, z)) for x, y in ring]
-		for j in range (len (ids) - 1): q.add_f ((ci, ids[j], ids[j + 1]), 'cab')
-		m.extend (SW (both (hl.face_dir (q, (0, 0, fz))), 'cabin'))
+def cabin (parts, top):
+	z0, z1, fy = 4.0, 7.8, 0.2
+	sh = top.select (lambda t: isinstance (t, tuple) and t[0] == 'top' and z0 < t[1] < z1)
+	sh, _ = hl.clip (sh, (0, fy - 0.05, 0), (0, 1, 0))
+	m = hl.Mesh ().extend (SW (both (hl.offset (sh, -0.07).flipped ()), 'cabin'))
+	# the floor out to the liner, and a bulkhead at each end
+	def half_width (z):
+		x = np.linspace (0.0, float (bd.plan (z)), 400)
+		ins = bd.top (x, np.full (400, z)) - 0.07 > fy
+		return float (x[ins][-1]) if ins.any () else 0.0
+	zz = np.linspace (z0, z1, 24)
+	edge = np.array ([(half_width (z), fy, z) for z in zz]); mid = np.array ([(0.0, fy, z) for z in zz])
+	m.extend (SW (both (hl.face_dir (hl.curtain (mid, edge, 2), (0, 1, 0))), 'cabin'))
+	for z, fz in ((z0 + 0.01, 1), (z1 - 0.01, -1)):
+		x = np.linspace (0.0, half_width (z), 24)
+		A = np.stack ((x, bd.top (x, np.full (24, z)) - 0.06, np.full (24, z)), 1); Bq = np.stack ((x, np.full (24, fy), np.full (24, z)), 1)
+		m.extend (SW (both (hl.face_dir (hl.curtain (A, Bq, 0), (0, 0, fz))), 'cabin'))
 	seats = hl.Mesh ()
 	for x in (-0.36, 0.36):
-		seats.extend (hl.box ((x, 0.62, 7.25), (0.5, 0.12, 0.5)))
-		seats.extend (hl.rotate (hl.box ((x, 1.05, 6.98), (0.48, 0.85, 0.1)), (x, 0.62, 7.0), (1, 0, 0), 12))
-		seats.extend (hl.box ((x, 1.52, 6.9), (0.26, 0.2, 0.1)))
-	for x in (-0.95, 0.95): seats.extend (hl.box ((x, 0.62, 6.0), (0.5, 0.12, 0.5))).extend (hl.box ((x, 1.05, 5.73), (0.48, 0.85, 0.1)))
+		seats.extend (hl.box ((x, 0.62, 5.85), (0.5, 0.12, 0.5)))
+		seats.extend (hl.rotate (hl.box ((x, 1.05, 5.58), (0.48, 0.85, 0.1)), (x, 0.62, 5.6), (1, 0, 0), 12))
+		seats.extend (hl.box ((x, 1.52, 5.5), (0.26, 0.2, 0.1)))
+	for x in (-0.6, 0.6): seats.extend (hl.box ((x, 0.62, 4.6), (0.5, 0.12, 0.5))).extend (hl.box ((x, 1.05, 4.33), (0.48, 0.85, 0.1)))
 	m.extend (SW (seats, 'seat'))
 	# the glareshield and the centre console
-	m.extend (SW (hl.rotate (hl.box ((0, 0.98, 8.05), (1.7, 0.06, 0.7)), (0, 0.98, 8.05), (1, 0, 0), 14), 'glare'))
-	m.extend (SW (hl.box ((0, 0.6, 7.75), (0.3, 0.6, 0.9)), 'seat'))
-	m.extend (SW (hl.rotate (hl.box ((0, 0.86, 7.76), (1.5, 0.4, 0.04)), (0, 0.86, 7.76), (1, 0, 0), -20), 'panel'))
+	m.extend (SW (hl.rotate (hl.box ((0, 1.1, 6.65), (1.0, 0.05, 0.6)), (0, 1.1, 6.65), (1, 0, 0), 14), 'glare'))
+	m.extend (SW (hl.box ((0, 0.6, 6.35), (0.3, 0.6, 0.9)), 'seat'))
+	m.extend (SW (hl.rotate (hl.box ((0, 0.92, 6.42), (0.95, 0.36, 0.04)), (0, 0.92, 6.42), (1, 0, 0), -20), 'panel'))
 	parts.add ('Cabin', m)
 
 
@@ -828,39 +881,39 @@ class Parts:
 		return [(l, self.m[l], self.meta[l][0], self.meta[l][1], self.meta[l][2]) for l in self.order]
 
 
-ORDER = ['Hull', 'Wing', 'Bay', 'BayDoorR', 'BayDoorL', 'RadiatorR', 'RadiatorL', 'ElevonR', 'ElevonL', 'BrakeUpR', 'BrakeUpL', 'BrakeDownR', 'BrakeDownL',
-	'FinR', 'FinL', 'RudderR', 'RudderL', 'EngineBells', 'NoseUpper', 'NoseLower', 'Dock', 'Hatch', 'RetroCoverR', 'RetroCoverL',
+ORDER = ['Hull', 'Bay', 'BayDoorR', 'BayDoorL', 'RadiatorR', 'RadiatorL', 'ElevonR', 'ElevonL', 'BrakeUpR', 'BrakeUpL', 'BrakeDownR', 'BrakeDownL',
+	'FinR', 'FinL', 'RudderR', 'RudderL', 'EngineBells', 'NoseRight', 'NoseLeft', 'Dock', 'Hatch', 'RetroCoverR', 'RetroCoverL',
 	'HoverFwdDoorR', 'HoverFwdDoorL', 'HoverAftRDoorR', 'HoverAftRDoorL', 'HoverAftLDoorR', 'HoverAftLDoorL',
 	'GearNose', 'GearMainR', 'GearMainL', 'GearDoorNoseR', 'GearDoorNoseL', 'GearDoorMainInR', 'GearDoorMainInL', 'GearDoorMainOutR', 'GearDoorMainOutL', 'Cabin', 'Glass', 'Decals']
 
+FACTS = {}      # numbers of the build for the report (bounds, bay, radiator, hinges as built)
 
-def geometry ():
-	"""(Parts, cuts, hardpoints)"""
-	CUTS.clear (); HARD.clear ()
+
+def geometry (grey=False):
+	"""Parts (and CUTS, HARD, FACTS filled)"""
+	CUTS.clear (); HARD.clear (); FACTS.clear ()
 	parts = Parts ()
-	hull, door, radp = fuselage ()
-	skins = {'hull': hull}
-	wings (parts, skins)
+	skins, petals, zs, rt, rb = body ()
 	windows (skins, parts)
 	hatch (skins, parts)
+	FACTS['bayHingeY'] = bay (skins, parts)
+	FACTS['radiator'] = radiator (skins, parts)
+	surfaces (skins, parts)
 	legdoor = gear_wells (skins, parts)
 	hover (skins, parts)
 	retro (skins, parts)
 	rcs (skins, parts)
 	trackers (skins, parts)
-	access_panels (skins)
-	cabin (parts, skins['hull'])
-	parts.add ('Hull', both (skins['hull']))
-	parts.add ('Wing', both (skins['wing']))
-	bay (parts, door, radp)
-	radiator (parts, radp)
-	surfaces (parts)
+	if not grey: access_panels (skins)
+	cabin (parts, skins['top'])
+	for k in ('top', 'bot', 'base'): parts.add ('Hull', both (skins[k]))
 	fins (parts)
 	engines (parts)
-	nose (parts)
+	nose (parts, petals, zs, rt, rb)
 	gear (parts, legdoor)
-	decals (parts)
+	if not grey: decals (parts)
 	HARD['camera'] = {'eye': H['windows']['eye'], 'dir': [0, 0, 1]}
+	check_hinges (parts)
 	# a part's plain materials live in the atlas of its charts (one mesh group per part where that can be)
 	for l in parts.order:
 		m = parts.m[l]
@@ -871,6 +924,18 @@ def geometry ():
 	if missing: raise SystemExit ('parts without a place in ORDER: %s' % missing)
 	parts.order = [l for l in ORDER if l in parts.m]
 	return parts
+
+
+def check_hinges (parts):
+	"""says where an animation's hinge line lies off its part (more than 6 cm from the part's nearest point)"""
+	for name, comps in H['anims'].items ():
+		for c in comps:
+			for p in c['parts']:
+				if p not in parts.m or p.startswith ('Gear') and 'Door' not in p: continue
+				V = np.array (parts.m[p].v); ax = v3 (c['axis']); ax /= np.linalg.norm (ax)
+				d = V - v3 (c['ref']); d -= np.outer (d @ ax, ax)
+				dist = float (np.linalg.norm (d, axis=1).min ())
+				if dist > 0.06: print ('  hinge %s/%s: %.2f m off its part' % (name, p, dist))
 
 
 def resolve_atlases (meshes):
@@ -913,39 +978,84 @@ def layout_of (parts):
 	return A, layout, info
 
 
-def build (out_dir, pose=None, name=None, tex=True, png=None):
-	parts = geometry ()
-	A, layout, info = layout_of (parts)
-	keys = list (A)
-	chart_tex = {c: keys.index (k) for k in keys for c in A[k]['charts']}
-	chart_tex['decal'] = len (keys); layout = dict (layout, decal=(np.eye (2), np.zeros (2)))
+def grey_groups (G):
+	"""the groups split by the grey model's materials, without charts"""
+	def cls (c):
+		if c is None: return None
+		n = 'sw_' + c.split ('_', 1)[1] if c.startswith ('sw') and '_' in c else c
+		for k, pats in GREY_OF:
+			if any (fnmatch.fnmatchcase (n, p) for p in pats): return k
+		return 'skin'
+	out = []
+	for label, m, mat, crease, flag in G:
+		kinds = [cls (c) or (mat or 'skin').lstrip ('!') for c in m.ch]
+		kinds = [k if k in GREY else 'skin' for k in kinds]
+		for k in ('skin', 'light', 'mid', 'dark', 'glass'):
+			if k not in kinds: continue
+			part = m._pick ([q == k for q in kinds]); part.ch = [None] * len (part.f)
+			# (the skins of the parts that move: a shade lighter, so that they can be told on the closed model)
+			out.append ((label if k == 'skin' else '%s_%s' % (label, k), part, 'part' if k == 'skin' and label not in ('Hull', 'FinR', 'FinL') else k, crease, flag))
+	return out
+
+
+def textured_labels (parts):
+	"""the mesh groups' labels of the textured build (<Part>_<atlas key>), without packing an atlas"""
+	A = resolve_atlases ([parts.m[l] for l in parts.order])
+	keys = list (A); chart_tex = {c: keys.index (k) for k in keys for c in A[k]['charts']}
+	out = []
+	for l in parts.order:
+		for ti in sorted (set (chart_tex.get (c, -1) for c in parts.m[l].ch)):
+			out.append (l if ti < 0 else '%s_%s' % (l, keys[ti]))
+	return out
+
+
+def write_hardpoints (parts, labels):
+	hp = os.path.join (HERE, 'hardpoints.json')
+	with open (hp, 'w', newline='\n') as f:
+		json.dump ({'notes': 'generated by build.py from hull.json: the hardpoints as built (thrusters snapped to the skin, both sides), the mesh groups of each animated part', 'hardpoints': HARD,
+			'groups': labels, 'anims': {n: [dict (c, groups=parts_of (c, labels)) for c in comps] for n, comps in H['anims'].items ()}}, f, indent=1, sort_keys=True)
+		f.write ('\n')
+
+
+def facts (parts, ntri, table):
+	V = np.concatenate ([np.array (parts.m[l].v) for l in parts.order if parts.m[l].v])
+	lo, hi = V.min (0), V.max (0)
+	B = H['bay']; R = FACTS['radiator']
+	td = HARD['touchdown']
+	print ('FACTS bounds x %.2f..%.2f  y %.2f..%.2f  z %.2f..%.2f  (length %.2f, span %.2f, height %.2f)' % (lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], hi[2] - lo[2], hi[0] - lo[0], hi[1] - lo[1]))
+	print ('FACTS triangles %d, groups %d, largest group %d vertices' % (ntri, len (table), max (t[1] for t in table)))
+	print ('FACTS bay %.2f long x %.2f wide (doors %.2f) x %.2f deep under the crown (sill %.2f above the floor)' % (B['z'][1] - B['z'][0], 2 * B['halfWidth'], 2 * B['hingeX'],
+		bd.top1 (0, 0.5 * (B['z'][0] + B['z'][1])) - B['floor'], FACTS['bayHingeY'] - 0.035 - B['floor']))
+	print ('FACTS radiator 2 panels %.2f x %.2f m: %.1f m2 one face; hinge ref %s axis %s' % (H['radiator']['x'][1] - H['radiator']['x'][0], (H['radiator']['z'][1] - H['radiator']['z'][0]) / abs (R['axis'][2]), R['area'],
+		[round (c, 3) for c in R['ref']], [round (c, 4) for c in R['axis']]))
+	print ('FACTS gear: nose wheel at z %.2f, mains at x +-%.2f z %.2f; ground at y %.2f; belly %.2f above it; roof %.2f above the belly' % (td[0][2], td[2][0], td[2][2], td[0][1],
+		bd.bottom1 (0, 0) - td[0][1], max (bd.top1 (0, z) for z in np.linspace (4.0, 7.0, 61)) - bd.bottom1 (0, 5.5)))
+
+
+def build (out_dir, pose=None, name=None, tex=True, png=None, grey=False):
+	if not grey:
+		raise SystemExit ('the hull was reshaped (the grey-model checkpoint): its painted layers, markings and atlases are not redone yet.\nBuild the grey model: build.py --grey [--out DIR]')
+	parts = geometry (grey)
 	G = parts.groups ()
 	if pose: G = posed (G, pose)
-	mesh = H['mesh'] if not name else H['mesh'].rsplit ('/', 1)[0] + '/' + name
+	mesh = H['mesh'].rsplit ('/', 1)[0] + '/' + (name or 'dgv_grey')
 	path = os.path.join (out_dir, 'Meshes', mesh.replace ('/', os.sep) + '.msh')
-	textures = [A[k]['texture'].replace ('/', '\\') + '.dds' for k in keys] + [H['decalTexture'].replace ('/', '\\') + '.dds']
-	ntri, table = hl.write (path, G, MATS, textures, layout, chart_tex, keys + [''])
-	for lab, nv, nt in table: print ('  %-22s %6d vertices %6d triangles' % (lab, nv, nt))
-	print ('VESSELKIT %s: %d triangles, %d groups; atlas fill %s' % (path, ntri, len (table), ', '.join ('%s %.0f%%' % (k, 100 * A[k].get ('fill', 0)) for k in keys)))
-	if not pose and not name:
-		hp = os.path.join (HERE, 'hardpoints.json')
-		with open (hp, 'w', newline='\n') as f:
-			json.dump ({'notes': 'generated by build.py from hull.json: the hardpoints as built (thrusters snapped to the skin, both sides), the mesh groups of each animated part', 'hardpoints': HARD,
-				'groups': [t[0] for t in table], 'anims': {n: [dict (c, groups=parts_of (c, [t[0] for t in table])) for c in comps] for n, comps in H['anims'].items ()}}, f, indent=1, sort_keys=True)
-			f.write ('\n')
-	if tex:
-		import compose
-		compose.textures (parts, A, layout, info, os.path.join (out_dir, 'Textures'), png=png)
-		compose.decal_sheet (os.path.join (out_dir, 'Textures', H['decalTexture'].replace ('/', os.sep) + '.dds'))
+	os.makedirs (os.path.dirname (path), exist_ok=True)
+	ntri, table = hl.write (path, grey_groups (G), GREY)
+	for lab, nv, nt in table: print ('  %-26s %6d vertices %6d triangles' % (lab, nv, nt))
+	print ('VESSELKIT %s: %d triangles, %d groups (grey model)' % (path, ntri, len (table)))
+	facts (parts, ntri, table)
+	if not pose and not name: write_hardpoints (parts, textured_labels (parts))
 	return path
 
 
 if __name__ == '__main__':
 	ap = argparse.ArgumentParser ()
 	ap.add_argument ('--out', default=hl.ROOT)
+	ap.add_argument ('--grey', action='store_true', help='the untextured model in plain greys (Meshes/DeltaGliderV/dgv_grey.msh)')
 	ap.add_argument ('--pose', help='anim=state,... (pictures only: the mesh is written posed)')
 	ap.add_argument ('--name', help='the mesh file\'s name (posed copies for pictures)')
 	ap.add_argument ('--no-tex', action='store_true')
 	ap.add_argument ('--png', help='a folder for the composited colour and normal maps as PNG (to look at)')
 	a = ap.parse_args ()
-	build (a.out, {k: float (v) for k, v in (x.split ('=') for x in a.pose.split (','))} if a.pose else None, a.name, not a.no_tex, a.png)
+	build (a.out, {k: float (v) for k, v in (x.split ('=') for x in a.pose.split (','))} if a.pose else None, a.name, not a.no_tex, a.png, a.grey)
