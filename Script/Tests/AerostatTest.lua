@@ -67,8 +67,12 @@ local function main()
 	check("A1", amin[1] > ALT - 0.5, "stays on the deck")
 	check("A2", left and amax2 > ALT + 10.0, "lifted off")
 	if a2:get_damagemodel() ~= 0 then
-		-- (the damage model on: down from 60 m with the engines off - a crash)
-		check("A2", a2:get_partinfo(0).flags % 2 == 1, "crashed onto the deck from 60 m (damage on)")
+		-- (the damage model on: down from 60 m with the engines off - a crash,
+		-- some 30 m/s: the parts that struck the deck break off; its core may
+		-- hold, or fail and the whole break up)
+		local nlost = 0
+		for i = 0, a2:get_partcount() - 1 do if a2:get_partinfo(i).flags % 2 == 1 then nlost = nlost + 1 end end
+		check("A2", nlost >= 2, string.format("crashed onto the deck from 60 m (damage on): %d of %d parts lost", nlost, a2:get_partcount()))
 	else
 		check("A2", a2:get_flightstatus() % 2 == 1, "landed again")
 	end

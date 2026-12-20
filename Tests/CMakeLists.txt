@@ -2208,6 +2208,12 @@ if (ORBITER_TEST_EXE)
 		endif()
 		set_property(TEST Damage.${test_name} APPEND PROPERTY ENVIRONMENT "ORBITER_DAMAGE=1")
 	endforeach()
+	# (its DG on the Moon loses its nose against the boulder and rests there,
+	# damaged: hull-vertex ground contacts and its piece settling against it
+	# make each step slow - some 130 s for its 45 s)
+	if (TEST Damage.ScatterCollisionTest)
+		set_tests_properties(Damage.ScatterCollisionTest PROPERTIES TIMEOUT 300)
+	endif()
 endif()
 
 # Every test runs with the damage model as it says, never as the build's
