@@ -19,8 +19,11 @@ namespace {
 
 // ---- the stock DG's numbers (DeltaGlider.h), realistic flight model at index 1
 const double EMPTY_MASS = 11000.0;               // [kg] with the systems' stores (O2) full
-const double MAIN_TANK = 2775.0;                 // [kg] liquid hydrogen: what the hull's tanks hold (41.15 m3 in the belly, beside the bay,
-                                                 // under the cabin floor, aft, in the pods and wing roots; 71 kg/m3, 5 % ullage)
+const double MAIN_TANK = 12900.0;                // [kg] metallic hydrogen (future tech: metastable at zero pressure, about
+                                                 // ten times liquid hydrogen's density, about 700 kg/m3; Silvera & Cole 2010):
+                                                 // about 18.4 m3 of the 41.15 m3 of tanks in the hull (the belly, beside the
+                                                 // bay, under the cabin floor, aft, in the pods and wing roots; liquid hydrogen
+                                                 // would fill them with only 2.8 t)
 const double RCS_TANK = 600.0;                   // [kg] the chemical RCS's own tank
 const double MAX_MAIN_THRUST[2] = {2.0e5, 1.6e5};
 const double MAX_RETRO_THRUST = 3.4e4;
