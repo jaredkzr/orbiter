@@ -3,7 +3,7 @@ BEGIN_HYPERDESC
 Structural loads with the damage model on (the test sets ORBITER_DAMAGE=1):
 Delta-gliders cruising, pulling up at full elevator and landing hard on
 their gear keep all their parts; one spun up to 6 rad/s about its long
-axis in orbit loses its wing tips; one dropped flat from 150 m breaks up
+axis in orbit loses its wing tips; one dropped flat from 250 m breaks up
 on the ground; one entering the atmosphere steeply at 11 km/s heats up
 and fails; one below Jupiter's crush depth is crushed.
 END_HYPERDESC

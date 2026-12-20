@@ -1,0 +1,75 @@
+BEGIN_HYPERDESC
+<h1>Joint breakup</h1>
+Structural loads with the damage model on (the test sets ORBITER_DAMAGE=1):
+a vessel breaks only at its overloaded joints. A Delta-glider landing on
+its gear at 16 m/s loses the sections its gear and belly hang from, and
+keeps the rest; one striking another's wing root at 10 m/s in orbit tears
+that section off and loses its own nose, both fly on, and momentum is
+conserved; one diving into the ground at 160 m/s and two meeting head-on
+at 120 m/s in orbit break up entirely.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/JointBreakupTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship PB
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET PB
+  MODE Extern
+  POS 4.0 -20.0 -30
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+PB:ShuttlePB
+  STATUS Landed Earth
+  POS -80.6200000 28.6400000
+  HEADING 330.01
+END
+GEAR:DeltaGlider
+  STATUS Landed Earth
+  POS -80.6800000 28.5800000
+  HEADING 330.01
+  GEAR 1 1.0000
+  PRPLEVEL 0:0.300 1:1.000
+END
+DIVE:DeltaGlider
+  STATUS Landed Earth
+  POS -80.5500000 28.5600000
+  HEADING 330.01
+  GEAR 0 0.0000
+  PRPLEVEL 0:0.300 1:1.000
+END
+HIT:DeltaGlider
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 0.0 51982.6685767396
+  PRPLEVEL 0:0.300 1:1.000
+END
+BUMP:DeltaGlider
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 1.0 51982.6685767396
+  PRPLEVEL 0:0.300 1:1.000
+END
+REF:DeltaGlider
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 2.0 51982.6685767396
+  PRPLEVEL 0:0.300 1:1.000
+END
+MEETA:DeltaGlider
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 60.0 51982.6685767396
+  PRPLEVEL 0:0.300 1:1.000
+END
+MEETB:DeltaGlider
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 61.0 51982.6685767396
+  PRPLEVEL 0:0.300 1:1.000
+END
+END_SHIPS

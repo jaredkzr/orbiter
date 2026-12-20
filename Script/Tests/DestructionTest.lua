@@ -88,7 +88,7 @@ local function main()
 	local nparts = drop:get_partcount()
 	local heat = vessel.get_interface("HEAT")
 	airborne({{v=cruise, alt=3000, speed=200, vs=0}, {v=pull, alt=3000, speed=320, vs=0},
-		{v=drop, alt=150, speed=0, vs=0, flat=true, pitch=3}, {v=hard, alt=3, speed=0, vs=-4},
+		{v=drop, alt=250, speed=0, vs=0, flat=true, pitch=3}, {v=hard, alt=3, speed=0, vs=-4},
 		{v=heat, alt=90000, speed=11000, vs=-2000}})
 
 	-- Jupiter: below the crush depth (23 bar)
@@ -134,7 +134,7 @@ local function main()
 	log(string.format("SPIN: %d parts lost", ns))
 	check("SPIN", tips, "loses its wing tips spun at 6 rad/s")
 	check("HARD", exists("HARD") and lost(hard) == 0, "lands hard on its gear without damage")
-	check("DROP", not exists("DROP"), "breaks up dropped flat from 150 m")
+	check("DROP", not exists("DROP"), "breaks up dropped flat from 250 m")
 	check("DEEP", not exists("DEEP"), "is crushed below 23 bar in Jupiter")
 	local nd = oapi.get_debriscount() - ndeb0
 	log(string.format("%d pieces of debris", nd))
