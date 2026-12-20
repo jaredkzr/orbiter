@@ -5141,8 +5141,9 @@ void Vessel::DesignEngineLoads (bool always) const
 const structure::Model &Vessel::Structure () const
 {
 	const std::vector<collision::Hull> &h = Hulls();
-	// (made again when the hulls or the empty mass change, unless damaged)
-	if (!part_lost.empty() || (structure_gen == hull_gen && structure_emass == emass)) return structure_;
+	// (made again when the hulls change or the empty mass changes by more than 1 %, unless damaged: a ship
+	// whose stores are used up changes its empty mass a little every step)
+	if (!part_lost.empty() || (structure_gen == hull_gen && fabs (structure_emass - emass) <= 0.01 * structure_emass)) return structure_;
 	structure_gen = hull_gen;
 	structure_emass = emass;
 
