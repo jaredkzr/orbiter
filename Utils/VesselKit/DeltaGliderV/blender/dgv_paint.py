@@ -9,10 +9,11 @@
 its surface class) and design.json (dgv_build.paint_info). Written: <work dir>/dgvb_<key>.png and, with a
 Textures directory, <Textures dir>/DeltaGliderV/dgvb_<key>.dds.
 
-Everything is drawn by rules in the ship's own coordinates (x right, y up, z forward, metres):
-white upper skin with panel lines, black tiles below with seams every 0.3 m, grey carbon on the nose cap,
-the chine and the leading edges, gold foil in the bay and behind the radiator panels, a few stencils and
-the registration. No insignia."""
+Everything is drawn by rules in the ship's own coordinates (x right, y up, z forward, metres), in the
+livery after Dream Chaser: glossy white upper skin with few panel lines, black tiles below with seams every
+0.3 m, swept up the sides toward the nose; black carbon on the nose cap, the chine, the leading edges and
+the fins; gold foil in the bay and behind the radiator panels, a few stencils and the registration. No
+insignia. Besides the colour: _rghn (smoothness), _metal and _norm (relief: tile gaps, panel lines, foil)."""
 
 import json, math, os, subprocess, sys
 import numpy as np
@@ -146,50 +147,11 @@ class Atlas:
 		return out[iy, ix]
 
 
-# ---- liveries: each after real craft (the user picks one; see README)
-SCHEMES = {
-	# the flown Shuttle orbiter: quilted off-white blankets on top, mottled black tiles below, grey carbon
-	'orbiter': dict (top='quilt', skin=(226, 223, 212), line=0.45, smooth=0.30, belly='tiles', tile=(31, 31, 33),
-		tilevar=0.6, faded=0.02, streaks=0.55, soot=0.5, carbon=(84, 86, 90), ink=INK, ink_low=INK_LIGHT, mark=RED),
-	# SR-71 / X-15: blue-black all over, satin; small red and white markings
-	'blackbird': dict (top='paint', skin=(36, 39, 48), line=0.5, linecol=(50, 53, 62), smooth=0.48, panelvar=0.07,
-		belly='tiles', tile=(17, 17, 20), tilevar=0.25, faded=0.0, streaks=0.15, soot=0.3, carbon=(38, 40, 45),
-		ink=(196, 198, 200), ink_low=(150, 152, 156), mark=(176, 40, 34)),
-	# Dream Chaser: glossy white composite, few lines; a black belly swept up the nose; black fins and leading edges
-	'chaser': dict (top='paint', skin=(238, 239, 237), line=0.25, smooth=0.78, belly='tiles', tile=(20, 20, 22),
-		tilevar=0.12, faded=0.0, streaks=0.0, soot=0.1, carbon=(22, 22, 24), swept=True, blackfins=True,
-		ink=INK, ink_low=INK_LIGHT, mark=RED),
-	# Starship: brushed stainless on top, black hexagonal tiles on the windward side
-	'stainless': dict (top='steel', skin=(204, 206, 209), line=0.0, smooth=0.62, belly='hex', tile=(20, 20, 22),
-		tilevar=0.18, faded=0.02, streaks=0.15, soot=0.3, carbon=None, ink=(40, 42, 46), ink_low=(150, 152, 156), mark=RED),
-	# industrial (after the Ranger of Interstellar): a patchwork of off-white and grey panels, a dark grey belly
-	'ranger': dict (top='panels', skin=(214, 214, 208), line=0.9, smooth=0.38, belly='tiles', tile=(78, 80, 83),
-		tilevar=0.2, faded=0.0, streaks=0.2, soot=0.35, carbon=(68, 70, 74), chineband=(72, 74, 78),
-		ink=(30, 31, 34), ink_low=(200, 200, 198), mark=(222, 170, 30)),
-}
-
-def hexgrid (u, v, s):
-	"""for points (u, v) [m] on a grid of hexagons s across the flats: (their cell ids, distance in from the edge)"""
-	r = s / 2.0
-	a1 = np.array ([s, 0.0]); a2 = np.array ([s / 2.0, s * math.sqrt (3) / 2.0])
-	inv = np.linalg.inv (np.stack ([a1, a2], 1))
-	f = inv @ np.stack ([u, v])
-	i0, j0 = np.floor (f[0]), np.floor (f[1])
-	best = np.full (len (u), 1e9, np.float32); bi = np.zeros (len (u)); bj = np.zeros (len (u))
-	for di in (0, 1):
-		for dj in (0, 1):
-			ci, cj = i0 + di, j0 + dj
-			cu, cv = ci * a1[0] + cj * a2[0], ci * a1[1] + cj * a2[1]
-			d2 = (u - cu) ** 2 + (v - cv) ** 2
-			m = d2 < best
-			best[m], bi[m], bj[m] = d2[m], ci[m], cj[m]
-	cu, cv = bi * a1[0] + bj * a2[0], bi * a1[1] + bj * a2[1]
-	du, dv = u - cu, v - cv
-	hd = np.zeros (len (u), np.float32)
-	for ang in (0.0, 60.0, 120.0):
-		t = math.radians (ang)          # (the flats face the neighbours)
-		hd = np.maximum (hd, np.abs (du * math.cos (t) + dv * math.sin (t)))
-	return bi, bj, r - hd
+# ---- the livery (the user's pick of five, after Dream Chaser: the others are in git history, 546cf0be):
+# glossy white composite with few panel lines; black tiles below, swept up the sides toward the nose;
+# black fins, leading edges and nose cap
+LIVERY = dict (skin=(238, 239, 237), line=0.25, smooth=0.78, tile=(20, 20, 22), tilevar=0.12, soot=0.1,
+	carbon=(22, 22, 24), ink=INK, ink_low=INK_LIGHT, mark=RED)
 
 def smoothstep (a, b, x):
 	t = np.clip ((x - a) / (b - a), 0.0, 1.0)
@@ -214,45 +176,15 @@ def paint (A, S):
 	A.mat (slice (None), S['smooth'])
 	cell12 = (np.floor (z / 1.2), np.floor (ax / 1.2), np.floor ((y + 5) / 1.2))
 	tone = 1.0 + 0.035 * (hash01 (*cell12, 3) - 0.5) + 0.03 * (vnoise (p, 0.9, 1) - 0.5)
-	if S['top'] == 'paint':
-		tone += S.get ('panelvar', 0.0) * (hash01 (*cell12, 21) - 0.5)
-	elif S['top'] == 'quilt':
-		# blankets 0.76 m square, each its own shade, stitched every 25 mm (pillowed between the stitches)
-		qi, qk = np.floor (x / 0.76 + 0.5), np.floor (z / 0.76)
-		tone += 0.06 * (hash01 (qi, qk, 22) - 0.5) - 0.05 * vnoise (p * np.array ([1, 1, 0.25], np.float32), 0.8, 23)
-		pil = (np.sin (math.pi * x / 0.025) * np.sin (math.pi * z / 0.025)) ** 2
-		A.dent (white & up, 0.0012, pil)
-		qs = near_line (x + 0.38, 0.76, 0.006) | near_line (z, 0.76, 0.006)
-		A.put (white & up & qs, (168, 164, 154), 0.6)
-		A.dent (white & up & qs, -0.003)
-		A.mat (white, 0.18)
-	elif S['top'] == 'steel':
-		# brushed along the ship, rings of welds; straw and blue heat tint along the tiles' edge
-		brush = vnoise (p * np.array ([30, 30, 0.6], np.float32), 1.0, 24)
-		tone = 0.96 + 0.06 * brush + 0.03 * (hash01 (*cell12, 25) - 0.5)
-		A.mat (slice (None), 0.50 + 0.06 * brush, 0.6)
-		weld = near_line (z, 1.8, 0.005)
-		A.put (white & weld, (150, 146, 140), 0.7); A.dent (white & weld, 0.0008)
-	elif S['top'] == 'panels':
-		# a patchwork: panels 1.4 m along, 0.9 m across, in four shades; fasteners along their edges
-		pi_ = np.floor (ax / 0.9)
-		zo = z + 0.42 * hash01 (pi_, 26)
-		hsh = hash01 (pi_, np.floor (zo / 1.4), 27)
-		shades = np.array ([(214, 214, 208), (192, 194, 192), (204, 199, 187), (226, 226, 222)], np.float32)
-		A.rgb[:] = shades[np.minimum ((hsh * 4).astype (int), 3)]
-		gap = near_line (ax, 0.9, 0.006) | near_line (zo, 1.4, 0.006)
-		A.put (white & gap, (70, 72, 76), 0.9); A.dent (white & gap, -0.002)
-		rivet = (near_line (ax, 0.9, 0.03) & ~near_line (ax, 0.9, 0.02)) & near_line (z, 0.06, 0.006)
-		A.put (white & up & rivet, (150, 152, 150), 0.6); A.dent (white & up & rivet, 0.0006)
 	A.rgb *= tone[:, None]
 	# (panel lines: faint ones, stronger where the frames and ribs stand that the ship breaks along)
 	minor = near_line (z, 1.2, 0.004) | (flat & (ax > 2.8) & near_line (ax - 0.4, 1.2, 0.004))
 	major = np.zeros (len (c), bool)
 	for zj in D['joints']['z']: major |= np.abs (z - zj) < 0.006
 	for xj in D['joints']['x']: major |= flat & (np.abs (ax - xj) < 0.006)
-	lc = S.get ('linecol', LINE)
+	lc = LINE
 	if S['line'] > 0:
-		if S['top'] != 'quilt': A.put (white & minor, lc, 0.35 * S['line']); A.dent (white & minor, -0.0008)
+		A.put (white & minor, lc, 0.35 * S['line']); A.dent (white & minor, -0.0008)
 		A.put (white & major, lc, 0.85 * S['line']); A.dent (white & major, -0.0015)
 		A.mat (white & (minor | major), 0.35 * S['smooth'] / 0.62)
 
@@ -289,57 +221,32 @@ def paint (A, S):
 
 	# ---- the heat shield
 	tile = (hot & down) | (white & (n[:, 1] < -0.6) & (y < yle + 0.06))
-	if S.get ('swept'):
-		# (black up the sides, higher toward the nose, in a smooth sweep)
-		rise = 0.05 + 0.85 * smoothstep (2.0, 8.6, z) + 0.15 * smoothstep (-6.0, -8.0, z)
-		tile |= (white | hot) & (n[:, 1] < 0.85) & (y < yle + rise)
-	carbon_c = S['carbon'] if S['carbon'] is not None else S['tile']
+	# (black up the sides, higher toward the nose, in a smooth sweep: by position only, so the line does
+	# not step from facet to facet; it falls away inboard of the plan form's edge, off the upper deck)
+	rise = 0.05 + 0.85 * smoothstep (2.0, 8.6, z) + 0.15 * smoothstep (-6.0, -8.0, z)
+	tile |= (white | hot) & (y + 0.6 * np.maximum (edge, 0.0) < yle + rise)
 	fin = D['fin']
 	zle = np.interp (y, [s[1] for s in fin[1:]], [s[2] for s in fin[1:]])
 	carbon = (hot & ~down) | (hot & (z > 9.4)) | (hot & (edge < np.where (z > 3.6, 0.30, 0.34)) & (np.abs (y - yle) < 0.3))
 	carbon |= white & (ax > 7.75) & (y > -0.2) & (zle - z < 0.20)                    # the fins' leading edges
 	carbon |= white & (edge < 0.10) & (z < 3.6) & (z > D['tipz'] - 0.1) & (np.abs (y - yle) < 0.2)
-	if S.get ('blackfins'): carbon |= white & (ax > 7.75) & (y > -0.2)
-	if S['belly'] == 'hex':
-		# (the steel's windward side: tiles also on the nose cap and the leading edges)
-		tile |= carbon
-		hu = np.where (np.abs (n[:, 1]) > 0.5, x, np.sign (x) * y)
-		hi_, hj, hd = hexgrid (hu, z, 0.30)
-		key = (hi_, hj)
-		gapm = hd < 0.0045
-	else:
-		ti, tk = np.floor (x / 0.3 + 0.5), np.floor (z / 0.3)
-		key = (ti, tk)
-		gapm = near_line (x + 0.15, 0.3, 0.0045) | near_line (z, 0.3, 0.0045)
+	carbon |= white & (ax > 7.75) & (y > -0.2)                                       # (the fins: black)
+	ti, tk = np.floor (x / 0.3 + 0.5), np.floor (z / 0.3)
+	key = (ti, tk)
+	gapm = near_line (x + 0.15, 0.3, 0.0045) | near_line (z, 0.3, 0.0045)
 	body = 1.0 + S['tilevar'] * (hash01 (*key, 11) - 0.5) + 0.2 * (vnoise (p, 0.6, 12) - 0.5)
 	A.put (tile, S['tile'])
 	A.mat (tile, 0.10 + 0.12 * hash01 (*key, 15)[tile], 0.0)
 	A.rgb[tile] *= body[tile][:, None]
-	if S['faded'] > 0:
-		A.put (tile & (hash01 (*key, 13) > 1 - S['faded']), (46, 45, 43), 0.8)                       # (tiles replaced since)
-	if S['streaks'] > 0:
-		# reentry: streaks back from the leading edges and the nose, lighter and browner
-		st = vnoise (p * np.array ([6, 6, 0.12], np.float32), 1.0, 16)
-		k = S['streaks'] * smoothstep (0.45, 0.85, st) * (0.5 + 0.5 * smoothstep (-6, 8, z))
-		A.put (tile, (92, 86, 78), k * 0.6)
 	A.put (tile & gapm, tuple (min (255, int (v * 2.0 + 14)) for v in S['tile']), 0.9)
 	A.dent (tile & gapm, -0.003)
-	if S['carbon'] is not None:
-		cc = carbon & ~tile
-		A.put (cc, carbon_c)
-		A.mat (cc, 0.42)
-		A.rgb[cc] *= (0.9 + 0.2 * vnoise (p[cc], 0.2, 14))[:, None]
-	if S['top'] == 'steel':
-		# heat tint on the steel along the tiles' edge (straw, then blue)
-		near = white & ~tile & (y < yle + 0.35) & ~up
-		k = smoothstep (yle + 0.35, yle + 0.02, y)
-		A.put (near, (182, 160, 110), 0.35 * k); A.put (near, (90, 100, 140), 0.25 * k * k)
+	cc = carbon & ~tile
+	A.put (cc, S['carbon'])
+	A.mat (cc, 0.42)
+	A.rgb[cc] *= (0.9 + 0.2 * vnoise (p[cc], 0.2, 14))[:, None]
 	frames = (c == TPS2) & ~down & (y > 0.4)                                         # the side panes' frames
 	A.put (frames, DARK)
 	A.mat (frames, 0.4)
-	if S.get ('chineband'):
-		band = white & ~tile & ~up & (y > yle - 0.05) & (y < yle + 0.32)
-		A.put (band, S['chineband']); A.mat (band, 0.3)
 	if S['soot'] > 0:
 		# soot: behind the engines and around the thrusters
 		aft = smoothstep (-6.4, -8.2, z) * (vnoise (p, 0.25, 17) * 0.6 + 0.4)
@@ -356,41 +263,34 @@ def paint (A, S):
 	reg = D['registration']
 	skin_up = white & up & ~tile
 	INKc, INKl = S['ink'], S['ink_low']
-	fin_ink = (236, 237, 235) if S.get ('blackfins') else INKc
+	fin_ink = (236, 237, 235)                                       # (white on the black fins)
 	for s in (1, -1):
 		# on the fins' outer faces, read from outside
 		u = (0, 0, s)
 		z0 = -7.42 if s > 0 else -5.95
 		A.decal (reg, (s * 8.6, 0.98, z0), u, (0, 1, 0), 0.32, fin_ink, (s, 0, 0), sel=white & (ax > 7.9), depth=0.6)
 		for o in ((s * 6.2 - 0.4, 0, -6.52), (s * 3.7 - 0.4, 0, -6.52), (s * 3.6 - 0.3, 0, -1.0)):
-			A.decal ('NO STEP', o, (1, 0, 0), (0, 0, 1), 0.09, S['mark'] if S['top'] == 'paint' and S['skin'][0] < 100 else INKc, (0, 1, 0), sel=white & flat)
+			A.decal ('NO STEP', o, (1, 0, 0), (0, 0, 1), 0.09, INKc, (0, 1, 0), sel=white & flat)
 	A.decal (reg, (-6.9, 0, -4.95), (1, 0, 0), (0, 0, 1), 0.62, INKc, (0, 1, 0), sel=skin_up)          # on the left wing
 	A.decal (reg, (6.9, 0, -4.95), (-1, 0, 0), (0, 0, 1), 0.62, INKl, (0, -1, 0), sel=tile)            # under the right wing (read from below)
 	h = D['hatch']; hw = h['w'] / 2 + 0.07
 	ring = skin_up & (np.abs (ax) < hw + 0.012) & (np.abs (z - h['z']) < hw + 0.012) & ((np.abs (ax - hw) < 0.012) | (np.abs (np.abs (z - h['z']) - hw) < 0.012))
-	if S['mark'] == (222, 170, 30):
-		# (a hazard band: yellow and black stripes)
-		stripe = near_line (x + z, 0.12, 0.03)
-		A.put (ring, S['mark'], 0.95); A.put (ring & stripe, (24, 24, 26), 0.95)
-	else:
-		A.put (ring, S['mark'], 0.9)
-	A.decal ('HATCH', (-0.27, 0, h['z'] - hw - 0.2), (1, 0, 0), (0, 0, 1), 0.11, S['mark'] if S['mark'] != (222, 170, 30) else INKc, (0, 1, 0), sel=skin_up)
+	A.put (ring, S['mark'], 0.9)
+	A.decal ('HATCH', (-0.27, 0, h['z'] - hw - 0.2), (1, 0, 0), (0, 0, 1), 0.11, S['mark'], (0, 1, 0), sel=skin_up)
 	for t in D.get ('rcs') or []:
 		q, d = t['pos'], t['dir']
 		if d[1] < 0.9 or q[2] < 0: continue
 		A.decal ('RCS', (q[0] - 0.12, 0, q[2] - 0.30), (1, 0, 0), (0, 0, 1), 0.085, INKc, (0, 1, 0), sel=skin_up)
 
 def main ():
-	args = [a for a in sys.argv[1:] if not a.startswith ('--')]
-	scheme = next ((a.split ('=', 1)[1] for a in sys.argv[1:] if a.startswith ('--scheme=')), 'orbiter')
-	work = args[0]
-	texdir = args[1] if len (args) > 1 else None
-	S = SCHEMES[scheme]
+	work = sys.argv[1]
+	texdir = sys.argv[2] if len (sys.argv) > 2 else None
+	S = LIVERY
 	D = json.load (open (os.path.join (work, 'design.json')))
 	for key in ('top', 'low'):
 		A = Atlas (work, key, D)
 		paint (A, S)
-		print (key, scheme, '%d texels painted of %d' % (len (A.idx), A.shape[0] * A.shape[1]))
+		print (key, '%d texels painted of %d' % (len (A.idx), A.shape[0] * A.shape[1]))
 		# the colour, and the maps the Vulkan client reads beside it: _rghn (smoothness), _metal, _norm
 		nimg, ts = A.normal_image ()
 		for what, sfx, div, kind in (('rgb', '', 1, 'color'), ('smooth', '_rghn', 2, 'gray'), ('metal', '_metal', 4, 'gray'), ('norm', '_norm', 2, 'normal')):

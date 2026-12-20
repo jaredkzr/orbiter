@@ -225,9 +225,10 @@ PARTS = {}          # name: object
 def reg (ob): PARTS[ob.name] = ob; return ob
 
 # the windscreen's panes, cut into the flat facets of the V: of the scale of the Shuttle's forward panes
-# (0.89 m on the diagonal inside), not the whole facet. Their lower edge stays near the facet's (the view
-# over the nose); margins [m] across the slope and below; length up the slope
-WS_PANE = dict (margin=0.06, below=0.06, up=0.70, frame=0.05, sink=0.02)
+# (0.89 m on the diagonal inside), not the whole facet. Each a rhombus beside the centre post; its lower
+# edge near the facet's (the view over the nose). margin: off the post [m]; below: above the facet's
+# lower edge; area: the glass [m2]; frame: its width; sink: the glass below the skin
+WS_PANE = dict (margin=0.06, below=0.06, area=0.31, frame=0.05, sink=0.02)
 
 def windscreen_frames (bm):
 	"""on each facet a pane: the facet turns skin, the pane is cut into it; its rim becomes a frame and
@@ -250,15 +251,25 @@ def windscreen_frames (bm):
 		def across (h):       # the facet's extent across the slope at height h
 			xs = [s0 + (s2 - s0) * (h - h0) / (h2 - h0) for s0, h0, s2, h2 in seg if (h0 - h) * (h2 - h) <= 0 and h0 != h2]
 			return min (xs), max (xs)
-		h0 = hmin + WS_PANE['below']; h1 = h0 + WS_PANE['up']
-		m = WS_PANE['margin']
-		def tight (*hs):      # (the narrowest of these heights: no corner past the facet's edge)
-			ex = [across (h) for h in hs]
-			return max (e[0] for e in ex), min (e[1] for e in ex)
-		(l0, r0), (l1, r1) = tight (h0 + 0.001, h0 + 0.05), tight (h1 - 0.05, h1)
+		# a rhombus: its inner side parallel to the centre post (the post between the panes keeps its
+		# width), its lower and upper sides level, all four sides alike
+		vin = sorted ({v for e in bound for v in e.verts if abs (v.co.x) < 0.01}, key=lambda v: (v.co - c).dot (t))
+		pin = Vector (((vin[0].co - c).dot (a), (vin[0].co - c).dot (t)))
+		d2 = Vector (((vin[-1].co - c).dot (a), (vin[-1].co - c).dot (t))) - pin; d2.normalize ()
+		u2 = Vector ((-1.0 if pin.x > 0 else 1.0, 0.0))                      # level, away from the post
+		n2 = Vector ((d2.y, -d2.x))
+		if n2.dot (u2) < 0: n2 = -n2                                            # off the post, into the facet
+		sn = abs (u2.x * d2.y - u2.y * d2.x)                                     # (sine of the rhombus' angle)
+		k = WS_PANE['frame']
+		side = math.sqrt (WS_PANE['area'] / sn) + 2 * k / sn
+		hb = pin.y + WS_PANE['below'] - n2.y * WS_PANE['margin']               # (the post's line at this height ...)
+		p0 = pin + d2 * ((hb - pin.y) / d2.y) + n2 * WS_PANE['margin']          # (... and off it by the margin)
 		def quad (k):         # the pane's outline, k [m] in from the frame's
-			return [B (c + a * (l0 + m + k) + t * (h0 + k)), B (c + a * (r0 - m - k) + t * (h0 + k)),
-			        B (c + a * (r1 - m - k) + t * (h1 - k)), B (c + a * (l1 + m + k) + t * (h1 - k))]
+			q0 = p0 + (u2 + d2) * (k / sn); L2 = side - 2 * k / sn
+			return [B (c + a * q.x + t * q.y) for q in (q0, q0 + u2 * L2, q0 + u2 * L2 + d2 * L2, q0 + d2 * L2)]
+		for q in (p0 + u2 * side, p0 + u2 * side + d2 * side, p0 + d2 * side):          # (inside the facet?)
+			lo, hi = across (q.y)
+			if not (lo + 0.03 < q.x < hi - 0.03): print ('windscreen: a pane corner is off its facet', q)
 		for f in fs: f.material_index = SKIN
 		panes.append ((quad (0.0), quad (WS_PANE['frame']), B (n), n))
 	# the frame's outline cut first, then the glass inside it, sunk a little: the frame between them
