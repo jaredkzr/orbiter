@@ -48,6 +48,7 @@ public:
 private:
 	void DefineAnimations ();
 	void DefineThrusters ();
+	void PlumeLook ();                                          // the engines' plume after the air around
 	void SetTouchdown (bool gearDown);
 	void MoveDoors (double simdt, bool hydraulics);
 	void ApplySystems (double simdt, bool stepped);
@@ -69,7 +70,8 @@ private:
 	std::vector<std::unique_ptr<MGROUP_TRANSLATE>> slides;
 	std::vector<std::unique_ptr<UINT[]>> groupLists;
 	UINT *Groups (const UINT *g, UINT n);
-	double hoverIdle = 0;                                       // [s] since the hover engines were last asked for thrust
+	double plumeAir = -1;                                       // the air (fraction of sea level) PlumeLook last set
+	double hoverIdle = 1e9;                                      // [s] since the hover engines were last asked for thrust
 	bool gearDownPoints = true;
 	BEACONLIGHTSPEC beacon[5];
 	// instruments put away while their power is off

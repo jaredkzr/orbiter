@@ -40,6 +40,12 @@ through the centre of mass, as the stock DG's, so a retro burn does not pitch
 the ship. The hull has no side jets aft: yaw and sideways translation both
 use the nose's side jets (a sideways push also yaws a little).
 
+Plumes: hot hydrogen, drawn as the graphics client's hydrogen-oxygen flame.
+In vacuum it is far fainter and shorter (no burning, almost nothing to glow:
+a short faint core in the dark, nothing in sunlight); in air the hydrogen burns
+as it mixes, so with the air's pressure it brightens up to the hydrogen-oxygen
+flame at sea level (invisible by day, a glow at night, a thin steam).
+
 The hover doors open by themselves when the hover engines are asked for
 thrust (about 2 s; no hover thrust until they are open) and shut 5 s after.
 
@@ -59,8 +65,10 @@ thrust from a reactor that is off, starting (4 minutes) or scrammed. While a
 reactor thrusts, its waste heat leaves with the hydrogen.
 
 A full DG-V weighs 24.5 t (11 t empty, 12.9 t hydrogen, 0.6 t RCS propellant),
-heavier than its hover thrust on Earth (182.5 kN), as the stock realistic DG is:
-hover from a pad needs lighter tanks (under 18.6 t).
+heavier than its hover thrust on Earth, as the stock realistic DG is: the hover
+engines give 182.5 kN in vacuum but 146 kN at sea level (Isp 32 km/s there), so
+hovering from a sea-level pad needs under 14.9 t: a quarter of the hydrogen
+(18.6 t, about half, high up where the air is thin).
 
 ## Power and heat
 

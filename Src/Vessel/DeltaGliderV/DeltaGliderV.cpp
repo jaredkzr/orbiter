@@ -254,6 +254,32 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 // ==============================================================
 // Engines at the hull's nozzles (DgvHull.h)
 
+// the nuclear engines' look, after the air around: hot hydrogen as a hydrogen-oxygen engine's flame (the
+// client's analogue: nearly invisible by day, a faint blue core, shock diamonds in air). In vacuum far
+// fainter and shorter: hydrogen heated by a reactor, at about 2,800 K, has no burning in it and almost no
+// bands to glow in (a hydrogen-oxygen flame's light is mostly its water's). In air the hot hydrogen burns
+// as it mixes with it: brighter with the air's pressure, up to the hydrogen-oxygen flame at sea level,
+// with steam. (The Isp alone would make the client draw its fictional plasma drive.)
+void DeltaGliderV::PlumeLook ()
+{
+	double air = std::min (1.0, GetAtmPressure () / 101325.0);
+	if (plumeAir >= 0 && fabs (air - plumeAir) < 0.01 + 0.05 * plumeAir) return;
+	plumeAir = air;
+	PLUMESPEC ps = {};
+	ps.flags = PLUMEF_TYPE | PLUMEF_BRIGHTNESS | PLUMEF_LENGTH | PLUMEF_SMOKE;
+	std::strcpy (ps.type, "hydrolox");
+	// (its steam thinner than a launch's: a 146 kN hover, not a booster's meganewtons; no long trail)
+	ps.smoke = PLUMESMOKE_SPEC;
+	ps.smokeColour[0] = ps.smokeColour[1] = ps.smokeColour[2] = -1.0;
+	ps.smokeOpacity = 0.08;
+	ps.smokeLife = 5.0;
+	ps.smokeTrail = 0.0;
+	ps.brightness = 0.005 + 0.995 * air;
+	ps.length = 0.5 + 0.5 * sqrt (air);
+	for (THRUSTER_HANDLE t : {th_main[0], th_main[1], th_retro[0], th_retro[1], th_hover[0], th_hover[1], th_hover[2]})
+		if (t) SetThrusterPlume (t, &ps);
+}
+
 void DeltaGliderV::DefineThrusters ()
 {
 	using namespace dgvhull;
@@ -282,7 +308,7 @@ void DeltaGliderV::DefineThrusters ()
 		const Jet &j = find (RETRO, NRETRO, retros[i]);
 		th_retro[i] = CreateThruster (j.pos, -j.pos / length (j.pos), retroMax, ph_main, ISP, ISP*ispscale);
 		static VECTOR3 rp[2], rd[2];
-		rp[i] = j.pos; rd[i] = j.jet;
+		rp[i] = j.pos; rd[i] = -j.jet;          // (an exhaust's ldir is the thrust's direction: the flame points the other way)
 		EXHAUSTSPEC es = {th_retro[i], NULL, rp+i, rd+i, 2, 0.3, 0, 0.1, NULL, EXHAUST_CONSTANTPOS|EXHAUST_CONSTANTDIR};
 		AddExhaust (&es);
 	}
@@ -299,11 +325,13 @@ void DeltaGliderV::DefineThrusters ()
 	static VECTOR3 hp[3], hd[3];
 	for (int i = 0; i < 3; i++) {
 		th_hover[i] = CreateThruster (hj[i]->pos, -hj[i]->jet, hoverMax[i], ph_main, ISP, ISP*ispscale);
-		hp[i] = hj[i]->pos; hd[i] = hj[i]->jet;
+		hp[i] = hj[i]->pos; hd[i] = -hj[i]->jet;
 		EXHAUSTSPEC es = {th_hover[i], NULL, hp+i, hd+i, 4, 0.4, 0, 0.1, NULL, EXHAUST_CONSTANTPOS|EXHAUST_CONSTANTDIR};
 		AddExhaust (&es);
 	}
 	CreateThrusterGroup (th_hover, 3, THGROUP_HOVER);
+
+	PlumeLook ();
 
 	// chemical RCS on its own tank: the hull's 22 jets (nose, wing tips, tail). Each jet's force is set so the
 	// couples are the stock DG's (pitch 40 kNm, roll and yaw 30 kNm) and its translations near them (5 kN).
@@ -330,7 +358,7 @@ void DeltaGliderV::DefineThrusters ()
 		const Jet &j = find (RCS, NRCS, u.name);
 		double f = u.f * MAX_RCS_THRUST;
 		THRUSTER_HANDLE t = CreateThruster (j.pos, -j.jet, f, ph_rcs, ISP);
-		rp[nrcs] = j.pos; rd[nrcs] = j.jet;
+		rp[nrcs] = j.pos; rd[nrcs] = -j.jet;
 		EXHAUSTSPEC es = {t, NULL, rp+nrcs, rd+nrcs, 0.6, 0.078, 0, 0.1, NULL, EXHAUST_CONSTANTPOS|EXHAUST_CONSTANTDIR};
 		AddExhaust (&es);
 		rcsMax[nrcs] = f; th_rcs[nrcs++] = t;
@@ -517,6 +545,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	if (GetThrusterGroupLevel (THGROUP_HOVER) > 0) hoverIdle = 0; else hoverIdle += simdt;
 	if (!host.CrewLocked ()) door[HOVER].target = hoverIdle < HOVER_DOOR_SHUT ? 1 : 0;
 	MoveDoors (simdt, Powered ("hydraulics"));
+	PlumeLook ();
 	ApplySystems (simdt, stepped);
 	Instruments (Powered ("hud"), Powered ("mfd_l"), Powered ("mfd_r"));
 
