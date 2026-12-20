@@ -219,9 +219,30 @@ void Debris::MakePanels ()
 		for (auto &it : acc) {
 			double a = it.second.second.length(), am = amass[it.first];
 			if (a < 1e-9 || am <= 0.0) continue;
-			panels.push_back ({ it.second.first / am, it.second.second / a, a });
+			panels.push_back ({ it.second.first / am, it.second.second / a, 0.5 * a }); // (each side half)
 		}
 		break;
+	}
+
+	// only the outside meets the air: a piece's panels (with its insides:
+	// a cabin, a tunnel, the far skin) shown to the axes no more than its
+	// hulls are (the outside)
+	if (!panels.empty() && !hulls.empty()) {
+		double ph = 0.0, pp = 0.0;
+		for (const collision::Hull &h : hulls)
+			for (const convex::Face &f : h.f) {
+				Vector s;
+				for (size_t i = 1; i + 1 < f.idx.size(); i++)
+					s += crossp (h.v[f.idx[i]] - h.v[f.idx[0]], h.v[f.idx[i+1]] - h.v[f.idx[0]]);
+				double fa = 0.5 * s.length();
+				ph += fa * (std::fabs (f.n.x) + std::fabs (f.n.y) + std::fabs (f.n.z));
+			}
+		for (const Panel &p : panels)
+			pp += 2.0 * p.a * (std::fabs (p.n.x) + std::fabs (p.n.y) + std::fabs (p.n.z));
+		if (pp > ph && pp > 0.0) {
+			double k = ph / pp;
+			for (Panel &p : panels) p.a *= k;
+		}
 	}
 }
 

@@ -109,7 +109,7 @@ local function main()
 		for j = 1, c.v:get_partcount() - 1 do if c.v:get_partinfo(j).flags % 2 == 1 then lost = lost + 1 end end
 		if lost > 0 then log(string.format("%s: %d parts lost in its first step: drag not compared", c.name, lost)) end
 		check(c.name, lost > 0 or math.abs(r - 1) < 0.015, string.format("drag is the legacy model's for its definition (within %.2f%%)", 100 * math.abs(r - 1)))
-		check(c.name, math.abs(rx - 1) > 0.08, string.format("and not for the other definition's numbers (off by %.1f%%)", 100 * math.abs(rx - 1)))
+		check(c.name, lost > 0 or math.abs(rx - 1) > 0.08, string.format("and not for the other definition's numbers (off by %.1f%%)", 100 * math.abs(rx - 1)))
 	end
 	oapi.del_vessel(fall); oapi.del_vessel(drag)
 
