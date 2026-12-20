@@ -26,32 +26,32 @@
       "tipX": 8.1,
       "tipK": 0.5,
       "edgeZ": [3.0, 7.2, 8.7],
-      "edgeR": [0.3, 0.2, 0.85],
-      "capZ": [7.6, 8.7],
-      "capFade": 0.45,
+      "edgeR": [0.3, 0.2, 0.25],
       "capPower": 0.6
     },
     "cabin": {
       "deck": [0.33, 8.7, 0.3],
       "deckDrop": [7.5, 2.0],
-      "front": [0.63, 7.6, 0.82, 0.0, 0.3],
-      "quarter": [1.3, 6.6, 0.82, 0.5, 1.17],
-      "paneK": 0.08,
+      "front": [0.66, 7.6, 0.8, 0.0, 0.15],
+      "quarter": [0.801, 7.3, 0.75, 0.66, 0.65],
+      "paneK": 0.06,
       "baseK": 0.1,
-      "roofY": 2.08,
-      "crownY": 1.63,
-      "stepZ": 3.0,
-      "stepSlope": 0.133,
-      "aftZ": -2.3,
-      "aftSlope": 0.24,
-      "flankZ": [3.0, 5.0],
-      "aftFlankZ": [-2.8, -2.2],
-      "flankTan": [2.2, 1.25, 2.2],
-      "shoulderK": [0.25, 0.5, 0.35],
-      "shelf": [0.05, 0.06],
-      "footMax": 2.7,
+      "roofY": 1.72,
+      "crownY": 1.5,
+      "stepZ": 3.3,
+      "stepSlope": 0.1375,
       "stepK": 0.15,
-      "aftK": 0.1
+      "aftZ": -2.65,
+      "aftY": 1.05,
+      "aftSlope": 0.1,
+      "aftRise": 0.7,
+      "aftK": 0.1,
+      "deckX": 1.45,
+      "flankZ": [3.1, 5.0],
+      "aftFlankZ": [-2.8, -2.15],
+      "footMax": [2.9, 2.7],
+      "lensP": [4.0, 3.0, 3.5],
+      "shelf": [0.03, 0.04]
     },
     "keel": {
       "depth": 0.92,
@@ -62,10 +62,12 @@
       "sideZ": [4.5, 7.2],
       "sideTan": [0.55, 1.5],
       "sideK": 0.3,
-      "blendK": [0.6, 0.15]
+      "blendK": [0.6, 0.15],
+      "lensZ": [7.2, 8.4],
+      "lensP": 2.5
     },
     "wing": {"rootX": 3.0, "rootT": 0.55, "tipT": 0.17, "aft": 0.6, "teT": 0.12, "chineZ": [3.0, 7.0], "chineT": 0.35},
-    "pod": {"x": 2.2, "y": -0.05, "R": 0.88, "z0": -2.2, "z1": -4.4, "power": 0.8, "blendK": 0.6, "tail": 0.88},
+    "pod": {"x": 2.2, "y": 0.05, "R": 0.88, "z0": -2.2, "z1": -4.4, "power": 0.8, "blendK": 0.6, "tail": 0.88},
     "blendZ": [3.0, 7.5],
     "blendK": [1.2, 0.15],
     "tipRings": [0, 0.015, 0.05, 0.1, 0.17, 0.26, 0.37, 0.5, 0.65, 0.8, 0.95, 1.12, 1.3, 1.46, 1.63, 1.8],
@@ -76,17 +78,18 @@
   "windows": {
     "recess": 0.03,
     "radius": 0.06,
-    "front": [[0.07, 6.25], [0.42, 6.2], [0.42, 6.95], [0.07, 6.95]],
-    "quarter": [[0.57, 6.3], [0.75, 6.3], [0.78, 6.9], [0.57, 6.9]],
-    "portholes": [{"pos": [1.4, 1.0, 5.1], "r": 0.17}, {"pos": [1.6, 1.0, 4.4], "r": 0.17}],
-    "eye": [-0.36, 1.5, 5.9]
+    "front": [[0.06, 6.5], [0.54, 6.5], [0.58, 7.0], [0.06, 7.0]],
+    "quarter": [[0.63, 6.5], [0.78, 6.5], [0.84, 7.0], [0.69, 7.0]],
+    "portholes": [{"pos": [1.1, 1.0, 5.6], "r": 0.07, "size": [0.34, 0.28]}, {"pos": [1.2, 1.0, 4.9], "r": 0.07, "size": [0.34, 0.28]}],
+    "eye": [-0.3, 1.3, 6.0],
+    "floor": 0.02
   },
-  "bay": {"z": [-2.1, 2.9], "halfWidth": 1.0, "hingeX": 1.2, "floor": -0.45, "doorThickness": 0.06, "frames": 6},
-  "radiator": {"z": [-6.7, -2.8], "x": [0.05, 1.4], "thickness": 0.06},
+  "bay": {"z": [-2.1, 2.9], "halfWidth": 1.0, "hingeX": 1.2, "floor": -0.6, "doorThickness": 0.06, "frames": 6},
+  "radiator": {"z": [-6.7, -2.78], "x": [0.05, 1.4], "thickness": 0.06},
   "fin": {"root": {"le": [8.0, -0.5, -3.9], "chord": 3.6, "t": 0.18}, "tip": {"le": [9.0, 2.0, -6.3], "chord": 1.7, "t": 0.1}, "rudderChord": 0.7},
   "engines": {"closeOut": 0.34, "throatZ": -7.22, "throatR": 0.2, "exitZ": -8.45, "exitR": 0.75, "bands": [-7.6, -7.95, -8.25, -8.42]},
-  "nose": {"petalThickness": 0.05, "dock": {"pos": [0, -0.45, 9.09], "dir": [0, 0, 1], "up": [0, 1, 0], "ringOuter": 0.55, "ringInner": 0.42, "base": 8.7}},
-  "hatch": {"pos": [0, 1.92, 5.2], "size": [0.84, 0.84], "radius": 0.16, "hingeZ": 4.78},
+  "nose": {"petalThickness": 0.05, "dock": {"pos": [0, -0.45, 8.92], "dir": [0, 0, 1], "up": [0, 1, 0], "ringOuter": 0.55, "ringInner": 0.42, "base": 8.7}},
+  "hatch": {"pos": [0, 1.7, 5.2], "size": [0.84, 0.84], "radius": 0.16, "hingeZ": 4.78},
   "gear": {
     "nose": {
       "axle": [0, -2.72, 7.0],
@@ -136,18 +139,18 @@
   },
   "anims": {
     "bay": [
-      {"parts": ["BayDoorR"], "ref": [1.2, 1.37, 0], "axis": [0, 0, 1], "angle": -150},
-      {"parts": ["BayDoorL"], "ref": [-1.2, 1.37, 0], "axis": [0, 0, 1], "angle": 150}
+      {"parts": ["BayDoorR"], "ref": [1.2, 1.175, 0], "axis": [0, 0, 1], "angle": -150},
+      {"parts": ["BayDoorL"], "ref": [-1.2, 1.175, 0], "axis": [0, 0, 1], "angle": 150}
     ],
     "radiator": [
-      {"parts": ["RadiatorR"], "ref": [0.05, 1.013, -4.743], "axis": [0, 0.2334, 0.9724], "angle": 55},
-      {"parts": ["RadiatorL"], "ref": [-0.05, 1.013, -4.743], "axis": [0, 0.2334, 0.9724], "angle": -55}
+      {"parts": ["RadiatorR"], "ref": [0.05, 0.811, -4.737], "axis": [0, 0.0995, 0.995], "angle": 55},
+      {"parts": ["RadiatorL"], "ref": [-0.05, 0.811, -4.737], "axis": [0, 0.0995, 0.995], "angle": -55}
     ],
     "nose": [
       {"parts": ["NoseRight"], "ref": [0.775, -0.45, 8.72], "axis": [0, 1, 0], "angle": 115},
       {"parts": ["NoseLeft"], "ref": [-0.775, -0.45, 8.72], "axis": [0, 1, 0], "angle": -115}
     ],
-    "hatch": [{"parts": ["Hatch"], "ref": [0, 1.867, 4.78], "axis": [1, 0, 0], "angle": 110}],
+    "hatch": [{"parts": ["Hatch"], "ref": [0, 1.66, 4.78], "axis": [1, 0, 0], "angle": 110}],
     "gear": [
       {"parts": ["GearNose"], "ref": [0, -0.95, 7.0], "axis": [1, 0, 0], "angle": 93, "t": [0.2, 1.0]},
       {"parts": ["GearMainR"], "ref": [3.4, -0.55, -0.6], "axis": [0, 0, 1], "angle": -84, "t": [0.2, 1.0]},

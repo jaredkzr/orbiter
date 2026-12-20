@@ -224,7 +224,7 @@ def windows (skins, parts):
 	for i, p in enumerate (Wd['portholes']):
 		pos, n, _ = hl.nearest (skins['top'], [p['pos']])[0]
 		U, V, W = hl.frame (n, (0, 0, 1))
-		pane ('Porthole%d' % i, pos, U, V, W, hl.ngon (p['r'], 20))
+		pane ('Porthole%d' % i, pos, U, V, W, hl.rrect (p['size'][0], p['size'][1], p['r'], 4) if 'size' in p else hl.ngon (p['r'], 20))
 	parts.add ('Glass', both (glass), 'glass')
 	parts.add ('Hull', both (frames))
 
@@ -793,7 +793,7 @@ def gear (parts, legdoor):
 # the cabin behind the windows (a shell with seats and a console: M4 replaces it), and the markings
 
 def cabin (parts, top):
-	z0, z1, fy = 4.0, 7.8, 0.2
+	z0, z1, fy = 4.0, 7.8, H['windows']['floor']
 	sh = top.select (lambda t: isinstance (t, tuple) and t[0] == 'top' and z0 < t[1] < z1)
 	sh, _ = hl.clip (sh, (0, fy - 0.05, 0), (0, 1, 0))
 	m = hl.Mesh ().extend (SW (both (hl.offset (sh, -0.07).flipped ()), 'cabin'))
@@ -809,17 +809,19 @@ def cabin (parts, top):
 		x = np.linspace (0.0, half_width (z), 24)
 		A = np.stack ((x, bd.top (x, np.full (24, z)) - 0.06, np.full (24, z)), 1); Bq = np.stack ((x, np.full (24, fy), np.full (24, z)), 1)
 		m.extend (SW (both (hl.face_dir (hl.curtain (A, Bq, 0), (0, 0, fz))), 'cabin'))
+	inner = hl.Mesh ()
 	seats = hl.Mesh ()
 	for x in (-0.36, 0.36):
 		seats.extend (hl.box ((x, 0.62, 5.85), (0.5, 0.12, 0.5)))
 		seats.extend (hl.rotate (hl.box ((x, 1.05, 5.58), (0.48, 0.85, 0.1)), (x, 0.62, 5.6), (1, 0, 0), 12))
 		seats.extend (hl.box ((x, 1.52, 5.5), (0.26, 0.2, 0.1)))
 	for x in (-0.6, 0.6): seats.extend (hl.box ((x, 0.62, 4.6), (0.5, 0.12, 0.5))).extend (hl.box ((x, 1.05, 4.33), (0.48, 0.85, 0.1)))
-	m.extend (SW (seats, 'seat'))
+	inner.extend (SW (seats, 'seat'))
 	# the glareshield and the centre console
-	m.extend (SW (hl.rotate (hl.box ((0, 1.1, 6.65), (1.0, 0.05, 0.6)), (0, 1.1, 6.65), (1, 0, 0), 14), 'glare'))
-	m.extend (SW (hl.box ((0, 0.6, 6.35), (0.3, 0.6, 0.9)), 'seat'))
-	m.extend (SW (hl.rotate (hl.box ((0, 0.92, 6.42), (0.95, 0.36, 0.04)), (0, 0.92, 6.42), (1, 0, 0), -20), 'panel'))
+	inner.extend (SW (hl.rotate (hl.box ((0, 1.1, 6.65), (1.0, 0.05, 0.6)), (0, 1.1, 6.65), (1, 0, 0), 14), 'glare'))
+	inner.extend (SW (hl.box ((0, 0.6, 6.35), (0.3, 0.6, 0.9)), 'seat'))
+	inner.extend (SW (hl.rotate (hl.box ((0, 0.92, 6.42), (0.95, 0.36, 0.04)), (0, 0.92, 6.42), (1, 0, 0), -20), 'panel'))
+	m.extend (hl.translate (inner, (0, fy - 0.2, 0)))
 	parts.add ('Cabin', m)
 
 

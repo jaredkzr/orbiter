@@ -27,7 +27,7 @@ The textured build stops with a message: charts, `paint.py`, `paint/`, `decals.p
 What follows about textures describes that pipeline as it was and as it will be again.
 
 The body is two skins over one plan form, `y = top(x, z)` and `y = bottom(x, z)`, meeting on the edge
-`x = plan(z)`; `body.py` holds these functions (cabin panes and roof, flanks, keel, wing thickness,
+`x = plan(z)`; `body.py` holds these functions (lens sections under the centreline's profile, windscreen panes, flat aft deck, keel, wing thickness,
 engine swellings, joined with soft radii) and reads their numbers from `hull.json` `body`. Doors, the
 radiator, the hatch, the wells and the control surfaces are cut out of the skins, so they follow the body.
 `fit.json` (front, side, back) and `fit_top.json` (plan) place the outline on the concept sheets for `overlay.py`.

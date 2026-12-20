@@ -7,7 +7,7 @@ The body is two skins over one plan form: an upper skin y = top (x, z) and a low
 which meet on the edge x = plan (z) (the nose's chine running into the wing's leading edge, then the wing
 tip) at the height chineY. Each skin is the edge height plus (minus) a thickness, built from flat panels
 joined by soft radii (hulllib.smin / smax): the wing's own thickness, the body's panels (nose deck,
-windscreen panes, roof, flanks, aft deck; below: the keel and its sides), and the engine swellings. All
+lens sections under the centreline's profile, the windscreen's panes, the flat aft deck; below: the keel), and the engine swellings. All
 numbers are hull.json's "body"; x >= 0 (the right half), arrays broadcast.
 """
 
@@ -77,44 +77,56 @@ def wing_t (x, z):
 	tw = WG['rootT'] + (WG['tipT'] - WG['rootT']) * np.clip ((x - WG['rootX']) / (P['tipX'] - WG['rootX']), 0.0, 1.0)
 	return 0.5 * tw * shape * ramp (z, WG['chineZ'][0], WG['chineZ'][1], 1.0, WG['chineT'])
 
-def nose_fade (z):
-	"""the body's side panels stand off the nose cap (its sections are ellipses)"""
-	return P['capFade'] * sstep ((np.asarray (z, float) - P['capZ'][0]) / (P['capZ'][1] - P['capZ'][0]))
+def lens (s, p):
+	"""a lens section's height (1 on the centreline, 0 at the foot s = 1, where it runs out flat into the wing):
+	the higher p, the flatter the crown"""
+	return (1.0 - np.clip (s, 0.0, 1.0) ** p) ** 2
 
-def flank_tan (z):
-	z = np.asarray (z, float)
-	return np.where (z > 0, ramp (z, C['flankZ'][0], C['flankZ'][1], C['flankTan'][1], C['flankTan'][2]), ramp (z, C['aftFlankZ'][0], C['aftFlankZ'][1], C['flankTan'][0], C['flankTan'][1]))
+def foot_max (z):
+	return np.where (np.asarray (z, float) < 0, ramp (z, C['aftFlankZ'][0], C['aftFlankZ'][1], C['footMax'][0], C['footMax'][1]), C['footMax'][1])
 
 def foot (z):
-	"""the half-width at which the body's flank would reach the edge's height"""
-	sh = C['shelf'][0] + C['shelf'][1] * (P['chineZ'] - np.asarray (z, float))
-	return smin (plan (z) - sh, C['footMax'], 0.3) + nose_fade (z)
+	"""the half-width at which the body's lens runs out into the edge's height"""
+	sh = np.maximum (C['shelf'][0] + C['shelf'][1] * (P['chineZ'] - np.asarray (z, float)), C['shelf'][0])
+	return np.maximum (smin (plan (z) - sh, foot_max (z), 0.3), 1e-6)
 
-def roofline (z):
-	"""the body's crown on the centreline (without the nose): cabin roof, the step down to the bay, the aft deck"""
+def lens_p (z):
 	z = np.asarray (z, float)
-	step = smax (C['crownY'] + C['stepSlope'] * (z - C['stepZ']), C['crownY'], C['stepK'])
-	return smin (smin (C['roofY'], step, C['stepK']), aft_deck (z), C['aftK'])
+	return np.where (z > 0, ramp (z, C['flankZ'][0], C['flankZ'][1], C['lensP'][1], C['lensP'][2]), ramp (z, C['aftFlankZ'][0], C['aftFlankZ'][1], C['lensP'][0], C['lensP'][1]))
 
 def aft_deck (z):
-	return C['crownY'] - C['aftSlope'] * (C['aftZ'] - np.asarray (z, float))
+	"""the radiator's flat deck between the engine swellings (a plane)"""
+	return C['aftY'] - C['aftSlope'] * (C['aftZ'] - np.asarray (z, float))
+
+def crown (z):
+	"""the body's crown on the centreline: cabin roof, the slope down to the bay's crown, and behind the bay
+	high enough for the lens to carry the flat deck out to its width"""
+	z = np.asarray (z, float)
+	step = smax (C['crownY'] + C['stepSlope'] * (z - C['stepZ']), C['crownY'], C['stepK'])
+	aft = YLE + (aft_deck (z) + C['aftK'] - YLE) / lens (C['deckX'] / foot_max (z), lens_p (z))
+	return smin (smin (C['roofY'], step, C['stepK']), aft, 0.3)
+
+def roofline (z):
+	"""the body's height on the centreline behind the windscreen"""
+	return smin (crown (z), aft_deck (z) + C['aftRise'] * np.maximum (np.asarray (z, float) - C['aftZ'], 0.0), C['aftK'])
 
 def pane (p, x, z):
 	"""a flat pane's height: [y0, z0, slope along -z, x0, slope along x]"""
 	return p[0] + p[2] * (p[1] - z) - p[4] * (x - p[3])
 
 def body_top (x, z):
-	"""the body's upper panels (absolute height)"""
+	"""the body's upper surface (absolute height): lens sections under the centreline's profile, the
+	windscreen's flat panes cut into the cabin's front, the flat deck cut into the back"""
 	z = np.asarray (z, float)
 	t = np.maximum (ZT - z, 0.0)
-	fl = YLE + (foot (z) - x) * flank_tan (z)
-	kf = np.where (z > 0, ramp (z, C['flankZ'][0], C['flankZ'][1], C['shoulderK'][1], C['shoulderK'][2]), ramp (z, C['aftFlankZ'][0], C['aftFlankZ'][1], C['shoulderK'][0], C['shoulderK'][1]))
+	g = lens (x / foot (z), lens_p (z))
 	deck = C['deck'][0] + C['deck'][2] * (C['deck'][1] - z) - C['deckDrop'][1] * np.maximum (C['deckDrop'][0] - z, 0.0)
-	nose = smin (smin (deck, YLE + tip_curve (C['deck'][0] - YLE, t), P['noseK']), fl, kf)
-	can = smin (pane (C['front'], x, z), pane (C['quarter'], x, z), C['paneK'])
-	# (the panes meet the flank on a crisp line, the roof on the shoulder's radius)
-	can = smin (smin (can, fl, C['paneK']), smin (roofline (z), fl, kf), C['paneK'])
-	return smax (nose, can, C['baseK'])
+	nose = YLE + (smin (deck, YLE + tip_curve (C['deck'][0] - YLE, t), P['noseK']) - YLE) * g
+	can = YLE + (crown (z) - YLE) * g
+	can = smin (can, smin (pane (C['front'], x, z), pane (C['quarter'], x, z), C['paneK']), C['paneK'])
+	can = smin (can, aft_deck (z) + C['aftRise'] * np.maximum (z - C['aftZ'], 0.0), C['aftK'])
+	# (beyond the foot the body falls away, so the wing's own thickness is left alone there)
+	return smax (nose, can, C['baseK']) - 2.0 * np.maximum (x - foot (z), 0.0)
 
 def pod_r (z):
 	z = np.asarray (z, float)
@@ -138,9 +150,12 @@ def keel_d (x, z):
 	t = np.maximum (ZT - z, 0.0)
 	kc = smin (smin (K['depth'], K['nose'][0] + K['nose'][2] * (K['nose'][1] - z), P['noseK']), tip_curve (K['nose'][0], t), P['noseK'])
 	kc = smin (kc, K['aft'][0] + K['aft'][1] * (z - TE), 0.3)
-	sh = K['shelf'][0] + K['shelf'][1] * (P['chineZ'] - z)
-	bk = smin (plan (z) - sh, K['footMax'], 0.3) + nose_fade (z)
-	return smin (kc, (bk - x) * ramp (z, K['sideZ'][0], K['sideZ'][1], K['sideTan'][0], K['sideTan'][1]), K['sideK'])
+	sh = np.maximum (K['shelf'][0] + K['shelf'][1] * (P['chineZ'] - z), K['shelf'][0])
+	bk = np.maximum (smin (plan (z) - sh, K['footMax'], 0.3), 1e-6)
+	flat = smin (kc, (bk - x) * ramp (z, K['sideZ'][0], K['sideZ'][1], K['sideTan'][0], K['sideTan'][1]), K['sideK'])
+	# (under the nose the keel is a lens like the top, so the chine runs to the tip)
+	w = sstep ((z - K['lensZ'][0]) / (K['lensZ'][1] - K['lensZ'][0]))
+	return flat * (1.0 - w) + kc * lens (x / bk, K['lensP']) * w
 
 def bottom (x, z):
 	x = np.asarray (x, float); z = np.asarray (z, float)
