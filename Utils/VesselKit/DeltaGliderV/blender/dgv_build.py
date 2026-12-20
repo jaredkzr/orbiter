@@ -224,16 +224,50 @@ PARTS = {}          # name: object
 
 def reg (ob): PARTS[ob.name] = ob; return ob
 
+# the windscreen's panes, cut into the flat facets of the V: of the scale of the Shuttle's forward panes
+# (0.89 m on the diagonal inside), not the whole facet. Their lower edge stays near the facet's (the view
+# over the nose); margins [m] across the slope and below; length up the slope
+WS_PANE = dict (margin=0.06, below=0.06, up=0.70, frame=0.05, sink=0.02)
+
 def windscreen_frames (bm):
-	"""each pane's rim becomes a frame, the glass sits a little in"""
+	"""on each facet a pane: the facet turns skin, the pane is cut into it; its rim becomes a frame and
+	the glass sits a little in"""
 	groups = {}
 	for f in bm.faces:
 		if f.material_index != GLASS: continue
 		c = f.calc_center_median ()
 		groups.setdefault ((c.x > 0, abs (f.normal.x) > 0.2), []).append (f)
+	panes = []
 	for fs in groups.values ():
-		r = bmesh.ops.inset_region (bm, faces=fs, thickness=0.06, depth=0.02, use_boundary=True, use_even_offset=True)
-		for f in r['faces']: f.material_index = SKIN
+		n = sum ((f.normal * f.calc_area () for f in fs), Vector ()).normalized ()
+		c = sum ((f.calc_center_median () * f.calc_area () for f in fs), Vector ()) / sum (f.calc_area () for f in fs)
+		t = (Vector ((0, 0, 1)) - n * n.z).normalized ()          # up the slope
+		a = t.cross (n).normalized ()                             # across it
+		fset = set (fs)
+		bound = [e for f in fs for e in f.edges if sum (1 for g in e.link_faces if g in fset) == 1]
+		seg = [((e.verts[0].co - c).dot (a), (e.verts[0].co - c).dot (t), (e.verts[1].co - c).dot (a), (e.verts[1].co - c).dot (t)) for e in bound]
+		hmin = min (min (s[1], s[3]) for s in seg)
+		def across (h):       # the facet's extent across the slope at height h
+			xs = [s0 + (s2 - s0) * (h - h0) / (h2 - h0) for s0, h0, s2, h2 in seg if (h0 - h) * (h2 - h) <= 0 and h0 != h2]
+			return min (xs), max (xs)
+		h0 = hmin + WS_PANE['below']; h1 = h0 + WS_PANE['up']
+		m = WS_PANE['margin']
+		def tight (*hs):      # (the narrowest of these heights: no corner past the facet's edge)
+			ex = [across (h) for h in hs]
+			return max (e[0] for e in ex), min (e[1] for e in ex)
+		(l0, r0), (l1, r1) = tight (h0 + 0.001, h0 + 0.05), tight (h1 - 0.05, h1)
+		def quad (k):         # the pane's outline, k [m] in from the frame's
+			return [B (c + a * (l0 + m + k) + t * (h0 + k)), B (c + a * (r0 - m - k) + t * (h0 + k)),
+			        B (c + a * (r1 - m - k) + t * (h1 - k)), B (c + a * (l1 + m + k) + t * (h1 - k))]
+		for f in fs: f.material_index = SKIN
+		panes.append ((quad (0.0), quad (WS_PANE['frame']), B (n), n))
+	# the frame's outline cut first, then the glass inside it, sunk a little: the frame between them
+	# slopes down to it
+	for outer, inner, out, nb in panes:
+		L.cut_patch (bm, outer, out, reach=0.2)
+		g = L.cut_patch (bm, inner, out, reach=0.2)
+		for f in g: f.material_index = GLASS
+		for v in {v for f in g for v in f.verts}: v.co -= nb * WS_PANE['sink']
 
 NOSEP = dict (z0=8.8, open=165, dock_y=-0.385, ring_r=0.55, bore=0.40, face=-0.06, travel=1.15, stage=0.55, well=1.02)
 
