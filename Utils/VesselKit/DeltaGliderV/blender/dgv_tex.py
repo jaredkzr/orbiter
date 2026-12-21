@@ -27,6 +27,7 @@ CLASS = {'skin': 1, 'tps': 2, 'panel': 3, 'tps2': 4, 'rad': 5, 'inner': 6, 'blan
 ATLAS = {'top': dict (size=4096, tex='DeltaGliderV/dgvb_top.dds'), 'low': dict (size=4096, tex='DeltaGliderV/dgvb_low.dds')}
 DENSITY = {'inner': 0.55}          # texel density relative to the atlas's (the wells need less)
 FIN_DENSITY = 1.5
+PATCH_DENSITY = 5.0                # the panel under the fins' registration (dgv_build.fin_plates)
 PAD = 3                            # texels around each island
 DIRS = [Vector (d) for d in ((0, 1, 0), (0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1))]   # Orbiter axes
 
@@ -49,6 +50,10 @@ def _islands (bm):
 	for f in bm.faces:
 		n = B (f.normal)
 		fd[f] = max (range (6), key=lambda k: n.dot (DIRS[k]))
+	fine = bm.faces.layers.int.get ('fine')          # (a patch with texels of its own: the registration)
+	if fine:
+		for f in bm.faces:
+			if f[fine]: fd[f] += 10
 	seen = set (); out = []
 	for f in bm.faces:
 		if f in seen: continue
@@ -140,13 +145,15 @@ def unwrap (col=None):
 		ft = {}
 		for lt in bm.calc_loop_triangles (): ft.setdefault (lt[0].face.index, []).append ([l.vert.co for l in lt])
 		for d, faces in _islands (bm):
+			patch = d >= 10; d %= 10
 			pts = [_flat (B (v.co), d) for f in faces for v in f.verts]
 			lo = (min (p[0] for p in pts), min (p[1] for p in pts)); hi = (max (p[0] for p in pts), max (p[1] for p in pts))
 			tris = np.array ([[_flat (B (c), d) for c in t] for f in faces for t in ft.get (f.index, [])], np.float64).reshape (-1, 3, 2) - np.array (lo)
 			m = _outline (tris, hi[0] - lo[0], hi[1] - lo[1])
 			sat = np.zeros ((m.shape[0] + 1, m.shape[1] + 1), np.int32); sat[1:, 1:] = m.cumsum (0).cumsum (1)
 			dens = DENSITY.get (o["dgv_mat"], 1.0)
-			if d in (2, 3) and min (abs (v.co.x) for f in faces for v in f.verts) > 8.0: dens = FIN_DENSITY          # (the fins' faces: the registration)
+			if d in (2, 3) and min (abs (v.co.x) for f in faces for v in f.verts) > 8.0: dens = FIN_DENSITY
+			if patch: dens = PATCH_DENSITY
 			items[atlas_of (o)].append ((o, d, [f.index for f in faces], lo, hi[0] - lo[0], hi[1] - lo[1], dens, sat))
 	ppm_of = {}
 	place = {}

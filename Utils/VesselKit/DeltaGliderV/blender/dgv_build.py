@@ -23,6 +23,7 @@ import dgv_struct as ST
 import dgv_tex as TX
 import dgv_kit as K
 import dgv_mech as M
+import dgv_mech_uv as MU
 from dgv_lib import B
 
 # ---------------------------------------------------------------- the body's control cage
@@ -676,6 +677,29 @@ def rounded (name, bm, col, mat, edges, r=0.004):
 ELEVON_ACT = (5.36, 6.96)     # the elevon's rotary actuators
 RUDDER_ACT = (0.17, 0.70)     # the rudder's, along the last straight piece of its hinge
 
+REG = dict (z0=-6.72, z1=-5.85, y0=0.43, y1=0.64)          # the registration's panel on the fins' outer faces
+
+def fin_plates (hull):
+	"""the panel under the registration cut out of its (flat) face on each fin, the surface unchanged: it gets finer texels"""
+	bm = L.bm_of (hull); fine = bm.faces.layers.int.new ('fine'); n = 0
+	for f in list (bm.faces):
+		if len (f.verts) != 4 or abs (B (f.calc_center_median ()).x) < 7.9: continue
+		nr = B (f.normal); c = B (f.calc_center_median ())
+		if nr.x * c.x < 0 or abs (nr.x) < .8: continue
+		P = [B (v.co) for v in f.verts]
+		def on (y, z): return Vector ((c.x + (nr.y * (c.y - y) + nr.z * (c.z - z)) / nr.x, y, z))
+		R = [on (y, z) for y, z in ((REG['y0'], REG['z0']), (REG['y0'], REG['z1']), (REG['y1'], REG['z1']), (REG['y1'], REG['z0']))]
+		if not all (L.inside_polygon (P, r, nr) for r in R): continue
+		vs = list (f.verts); rv = [bm.verts.new (B (r)) for r in R]
+		q = [B (v.co) for v in vs]          # (each corner of the face with the nearest of the panel's, in order round it)
+		best = min (((sum ((q[i] - R[(k + s * i) % 4]).length for i in range (4)), k, s) for k in range (4) for s in (1, -1)))
+		o = [rv[(best[1] + best[2] * i) % 4] for i in range (4)]; mi, sm = f.material_index, f.smooth
+		bm.faces.remove (f)
+		for i in range (4): g = bm.faces.new ((vs[i], vs[(i + 1) % 4], o[(i + 1) % 4], o[i])); g.material_index, g.smooth = mi, sm
+		g = bm.faces.new (o); g.material_index, g.smooth = mi, sm; g[fine] = 1; n += 1
+	if n != 2: print ('FIN: %d panels for the registration' % n)
+	L.put (bm, hull); bm.free ()
+
 def thin ():
 	"""fewer facets on parts inside the hull that only a break-up shows: the reactors' round ones, and the pressure
 	shell's flat stretches joined (its shape stays). Not the tanks: the header reckons their centre from the mesh"""
@@ -939,6 +963,24 @@ def cabin (col):
 			if v not in vm: vm[v] = nb.verts.new (v.co - v.normal * 0.03)
 			vs.append (vm[v])
 		nb.faces.new (vs[::-1])
+	# the window reveals: a wall from each pane's edge in to the lining (without them one looks past the lining
+	# and out through the back of the hull, which has no inner face)
+	nb.normal_update (); lt = L.BVHTree.FromBMesh (nb); rim = {}; todo = set (gb.faces); cuts = 0
+	def rv (v):
+		if v not in rim: rim[v] = (nb.verts.new (v.co), nb.verts.new (lt.find_nearest (v.co)[0]))
+		return rim[v]
+	while todo:
+		pane = {todo.pop ()}; grow = list (pane)
+		while grow:
+			for e in grow.pop ().edges:
+				for f in e.link_faces:
+					if f in todo: todo.discard (f); pane.add (f); grow.append (f)
+		mid = sum ((f.calc_center_median () for f in pane), Vector ()) / len (pane)
+		for e in {e for f in pane for e in f.edges if len (e.link_faces) == 1}:
+			(a, a2), (b, b2) = rv (e.verts[0]), rv (e.verts[1])
+			f = nb.faces.new ((a, b, b2, a2)); f.normal_update (); cuts += 1
+			if f.normal.dot (mid - f.calc_center_median ()) < 0: f.normal_flip ()
+	INFO['reveals'] = cuts
 	lin = L.new_object ('CabinLining', nb, col, 'cabin', sharp=35.0)
 	# the shell opened behind the panes
 	near = [f for f in bm.faces if gt.find_nearest (f.calc_center_median ())[3] < 1.3]
@@ -1028,6 +1070,7 @@ def build (stage=99, save=True, merge=True):
 	if stage >= 3:
 		obs, INFO['structure'] = ST.build (col, sol, section, W, FIN_DENSE, POD_SOL)
 	if merge: merge_static (col)
+	if stage >= 3 and merge: fin_plates (bpy.data.objects['Hull'])
 	if stage >= 3 and merge:
 		cabin (col); M.cabin (col, shop, EYE); shop.finish (col)
 		INFO['lamps'] = [dict (l) for l in M.LAMPS]; INFO['links'] = list (K.LINKS); INFO['tally'] = {k: v for k, v in shop.tally.items () if k != '_'}
@@ -1036,6 +1079,7 @@ def build (stage=99, save=True, merge=True):
 		INFO['seams'] = TX.seams (col, rs, src)
 		INFO['normalsSet'] = L.custom_normals (col, [rs] + [L.RefSkin (o, soft=30.0, hard=50.0) for o in POD_REF])
 		slot_normals (); throats (col)
+		INFO['mechAtlas'] = MU.unwrap (col)
 		thin ()
 	for o in [refob] + POD_REF:
 		me = o.data; bpy.data.objects.remove (o, do_unlink=True); bpy.data.meshes.remove (me)
@@ -1047,7 +1091,7 @@ def build (stage=99, save=True, merge=True):
 def paint_info ():
 	"""the numbers the painter (dgv_paint.py) draws by (after build ())"""
 	return {'yle': YLE, 'plan': W_KEYS, 'bay': BAY, 'radiator': RAD, 'hatch': {'z': 4.75, 'w': 0.84}, 'surf': SURF, 'hinge': HINGE,
-	        'fin': [list (s) for s in FIN['st']], 'rcs': INFO.get ('rcs'), 'sideWindows': SIDE_WIN, 'registration': 'DGV-501', 'tipz': TIPZ,
+	        'fin': [list (s) for s in FIN['st']], 'rcs': INFO.get ('rcs'), 'sideWindows': SIDE_WIN, 'registration': 'DGV-501', 'regAt': REG, 'tipz': TIPZ,
 	        'eng': ENG, 'hover': INFO.get ('hover'), 'retro': INFO.get ('retro'), 'gear': {k: list (v['well']) for k, v in GEAR.items ()},
 	        'joints': {'z': [8.8, ST.Z_CAB, ST.Z_FWD, ST.Z_AFT, -6.0], 'x': [1.2, 2.8, 4.8, 7.6]}}
 

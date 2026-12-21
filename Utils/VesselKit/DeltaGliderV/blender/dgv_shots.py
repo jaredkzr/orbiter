@@ -7,7 +7,7 @@ two states of the hull can be laid side by side.
 
     out/assetvenv/bin/python dgv_shots.py <out dir> [set,...] [--build <build tree>] [--only name,...]
 
-Sets (default: all): `pad` (on the Cape's pad, gear down: the whole ship from named sides), `close` (the
+Sets (default: all by day): `night` (the pad, lamps on), `dark` (in the Earth's shadow, just after a burn), `pad` (on the Cape's pad, gear down: the whole ship from named sides), `close` (the
 same scene, close-ups from a free camera: eye and target in the ship's own metres), `open` (every door
 open, whole ship and close-ups), `orbit` and `below` (in low orbit, gear up: the sun on the upper side, and on the heat shield). One Orbiter run per
 set, under the Orbiter lock (Utils/PartKit/partshow.py); never start two at once.
@@ -66,6 +66,14 @@ CLOSE = {
 	'd_rudder':     ((-10.0, 1.5, -7.6), (-8.75, 1.1, -6.9), 40),
 	'd_cabin':      ((-1.5, 2.5, 8.0), (-0.1, 1.0, 6.3), 32),
 	'd_flood':      ((-3.9, 1.2, 1.0), (-1.7, 0.75, 0.0), 30),
+	# the finish, close by
+	't_reg':        ((-10.5, 0.75, -6.55), (-8.55, 0.54, -6.28), 32),
+	't_panel':      ((-1.55, 2.15, 0.9), (-1.0, 1.2, 0.35), 40),
+	't_wing':       ((-4.6, 0.55, -2.2), (-4.3, -0.42, -2.6), 42),
+	't_tile':       ((-3.0, -1.9, 1.7), (-2.6, -0.75, 1.3), 48),
+	't_tile_side':  ((-2.7, 0.1, 7.6), (-1.35, -0.25, 7.0), 40),
+	't_console':    ((0.0, 1.05, 5.15), (0.0, 0.42, 6.35), 62),
+	't_cabin':      ((-0.75, 1.75, 7.9), (0.05, 0.95, 6.0), 30),
 }
 CLOSE_OPEN = {
 	'open_nose':   ((-3.4, 1.0, 13.4), (0.0, -0.4, 9.2), 32),
@@ -88,6 +96,11 @@ CLOSE_OPEN = {
 	'd_retro':      ((-1.35, -1.25, 9.0), (-0.75, -0.75, 7.95), 32),
 	'd_hatch':      ((-0.9, 2.9, 5.9), (0.0, 1.7, 4.7), 40),
 }
+# at night on the pad, the lamps on; and in the shadow in orbit, the engines just shut down (their throats still hot)
+NIGHT = {'n_front': (1.0, 215, 12, 40), 'n_rear': (1.0, 35, 22, 40), 'n_nose': (0.45, 205, 2, 40)}
+NIGHT_CLOSE = {'n_gear': ((-4.1, -1.75, 0.45), (-3.0, -2.0, -0.6), 44), 'n_cabin': ((-0.75, 1.75, 7.9), (0.05, 0.95, 6.0), 30), 'n_console': ((0.0, 1.05, 5.15), (0.0, 0.42, 6.35), 62), 'n_well': ((-1.6, -2.35, 0.2), (-2.5, -0.7, -0.62), 52)}
+LAMPS_ON = "local v=vessel.get_focusinterface(); for _,l in ipairs({'lt_land','lt_dock','lt_flood','lt_bay','lt_well','lt_cabin'}) do pcall(function() v:set_channel('sys:ctrl:'..l,1) end) end; "
+BURN = "local v=vessel.get_focusinterface(); oapi.set_tacc(%d); v:set_thrustergrouplevel(THGROUP.MAIN,%d); "
 # in orbit (camera locked to the ship): distance, phi, elevation, fov. Two attitudes: the sun on the upper
 # side (the Earth behind), and the sun on the heat shield
 CLOSED = ['NOSECONE 0 0', 'HATCH 0 0', 'RCOVER 0 0', 'RADIATOR 0 0', 'AIRBRAKE 0 0', 'BAY 0 0', 'HOVERDOOR 0 0']
@@ -193,6 +206,13 @@ def shoot (out, sets, build, only=None):
 		elif s in ('orbit', 'below'):
 			steps = [(k, track (v, 'Locked')) for k, v in pick (ORBIT if s == 'orbit' else ORBIT_BELOW)]
 			scn = orbit_scn (CLOSED, anom=ORBIT_AT[s][0], arot=ORBIT_AT[s][1])
+		elif s == 'night':
+			steps = [(k, LAMPS_ON + track (v)) for k, v in pick (NIGHT)] + [(k, LAMPS_ON + ground_cam (*v)) for k, v in pick (NIGHT_CLOSE)]
+			scn = pad_scn ().replace ('51981.6008401528', '51981.1008401528')
+		elif s == 'dark':
+			cam = lambda v: track (v, 'Locked'); up = (0.45, 5, 3, 34)
+			steps = [('_burn1', BURN % (10, 1) + cam (up)), ('_burn2', None), ('_off', BURN % (1, 0))] + [('_w%d' % i, 'local x=0') for i in range (1)]          # (the throat cools in seconds)
+			steps += [('h_up', cam (up)), ('h_side', cam ((0.9, 28, 10, 34)))]; scn = orbit_scn (CLOSED, anom='150.0')
 		else: raise SystemExit ('unknown set ' + s)
 		if steps: run (build, out, s, scn, steps)
 

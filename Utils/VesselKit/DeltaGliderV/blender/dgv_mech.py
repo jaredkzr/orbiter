@@ -880,7 +880,7 @@ def cabin (col, S, EYE):
 		q = [c.V (o + n * .003 + u * (a * w / 2) + v * (b * h / 2)) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
 		f = c.bm.faces.new (q)
 		cx, cy = cell % 4, cell // 4
-		for lp, (a, b) in zip (f.loops, ((0, 0), (1, 0), (1, 1), (0, 1))): lp[c.uv].uv = ((cx + .02 + a * .96) / 4, 1 - (cy + 1 - .02 - b * .96) / 4)
+		for lp, (a, b) in zip (f.loops, ((0, 0), (1, 0), (1, 1), (0, 1))): lp[c.uv].uv = ((cx + .98 - a * .96) / 4, 1 - (cy + 1 - .02 - b * .96) / 2)          # (4 x 2 cells; u runs to the reader's left: the ship's frame is left-handed)
 		f.normal_update ()
 		if f.normal.dot (B (n)) < 0: f.normal_flip ()
 	dy = EYE[1] - 1.10

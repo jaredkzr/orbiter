@@ -12,12 +12,15 @@ turnaround drawings `refs/front.png`, `side.png`, `back.png`, `top.png`.
 | `dgv_kit.py` | mesh builder for machinery (turned parts, pipes, strips, plates, hinge arms), its palette of finishes, and the linkages: `jack` and `brace` follow a moving part through its whole travel |
 | `dgv_mech.py` | the machinery itself: landing gear, wells, door hinges and jacks, bay, radiators, docking port, engines, lamps, instruments. All of it is flagged 0x100 except the legs, tyres, bells and throats |
 | `dgv_bells.py` | what is on the engine bells (hoops, coolant pipes, gimbal jacks) and in the thruster ports (lip, liner, injector face, bolts) |
-| `dgv_mech_tex.py` | outside Blender: the palette (`dgvb_mech`), the instruments (`dgvb_console`) and the bells' throats (`dgvb_throat`, which needs the painted low atlas: run it after `dgv_paint.py`) as DDS files |
+| `dgv_mech_uv.py` | texture coordinates for all the machinery (one 4096² atlas, `dgvb_mech`) and its bake: place, normal, distance to the nearest edge, finish and occlusion of each texel |
+| `dgv_mech_paint.py` | outside Blender: paints `dgvb_mech` by finish (enamel, primer, machined, chrome, hose, tyre ...; `LOOK`), with edge wear, grease at the pins and rounded-edge normals |
+| `dgv_detail_tex.py` | outside Blender: the close-up tiles of the three atlases (`_detail`, `_detnorm`): blanket weave, tile grain, paint tooth |
+| `dgv_mech_tex.py` | outside Blender: the instruments (`dgvb_console`) and the bells' throats (`dgvb_throat`, which needs the painted low atlas: run it after `dgv_paint.py`) as DDS files |
 | `dgv_clear.py` | steps every animation and lists the parts that cross: `blender -b dgv.blend -P dgv_clear.py [-- anim ...]` |
 | `dgv_export.py` | writes `.msh` files (posed if wanted), `hinges.json` and the damage configuration `Config/Damage/DeltaGliderV.cfg`; colours the parts map |
 | `dgv_views.py` | pictures from named cameras (`concept` is fitted to the concept picture) |
 | `dgv_tex.py` | texture coordinates for the painted groups (two 4096² atlases), and the bake of each texel's place on the ship |
-| `dgv_paint.py` | outside Blender: paints the atlases by rules in ship coordinates and writes the DDS files (colour, `_rghn`, `_metal`) |
+| `dgv_paint.py` | outside Blender: paints the atlases by rules in ship coordinates and writes the DDS files (colour, `_rghn`, `_metal`, `_norm`) |
 | `hinges.json` | exported: every hinge (pivot, axis, angle, groups) and the hardpoints (dock, engines, hover, retro, RCS, gear, bay, radiator) |
 
 The inside of each bell above t = 0.10 (`THROAT_T`) is a group and material of its own, `ThroatL/R` and
@@ -113,19 +116,33 @@ lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and
 
 ## Textures
 
-    dgv_build.build ()                       (unwraps: dgv_tex.unwrap)
+    dgv_build.build ()                       (unwraps: dgv_mech_uv.unwrap, dgv_tex.unwrap)
+    dgv_mech_uv.bake ('<work>')              atlas_mech.npz
     dgv_tex.bake ('<work>')                  atlas_top.npz, atlas_low.npz
     json.dump (dgv_build.paint_info (), open ('<work>/design.json', 'w'))
     out/assetvenv/bin/python dgv_paint.py <work> <Orbiter dir>/Textures
-    out/assetvenv/bin/python dgv_mech_tex.py <work> <Orbiter dir>/Textures
+    out/assetvenv/bin/python dgv_mech_tex.py <work> <Orbiter dir>/Textures      (after dgv_paint.py)
+    out/assetvenv/bin/python dgv_mech_paint.py <work> <Orbiter dir>/Textures
+    out/assetvenv/bin/python dgv_detail_tex.py <work> <Orbiter dir>/Textures
 
 Two atlases of 4096²: `dgvb_top` (the white upper skin, group Hull, 223 texels a metre) and `dgvb_low`
 (the heat shield, doors, panels, radiators, wells and engine bells, 195 texels a metre; the wells at 0.55
 of that). Each painted group is cut into islands of faces that look along the same axis and laid flat
 along it, so a texel's size on the ship is the same everywhere and the painter can draw in metres. The
 islands are nested by their outlines (not their boxes) at the densest scale that fits; the scale found is
-remembered in `__pycache__/dgv_pack.json` for the same set of islands. The structure, tanks, reactors
-and cabin keep plain materials without a texture.
+remembered in `__pycache__/dgv_pack.json` for the same set of islands. The structure, tanks and
+reactors keep plain materials without a texture.
+
+A third atlas, `dgvb_mech` (4096², 380 texels a metre), holds the machinery and the cabin. A part and its
+mirror image share their texels (not the tyres: lettering); parts under 28 mm use a swatch of their finish.
+Its normal map is 4096² too, for the rounded edges and the lettering (22 MB; `NORM_DIV = 2` in
+`dgv_mech_paint.py` makes it 5.6 MB). All `dgvb_*` files together: 84 MB, mipmaps included.
+
+`_detail` and `_detnorm` are found by the client next to the base texture and tile at 32 repeats an atlas
+(about 0.57 m on the hull). They must stay weak: a raking strobe shows a relief ten times stronger than noon.
+The registration on the fin has a panel of its own (`dgv_build.REG`, `fin_plates`) at five times the density
+(`dgv_tex.PATCH_DENSITY`). The throat's colour is exactly black below t = .24 of its map, so that the glow
+(emission times texture) ends well before the group's edge.
 
 What the painter draws (`dgv_paint.py`, all from the baked position, shading normal and class of each
 texel): panel tone and gloss by panel; seams, their grooves and fastener rows round every cut part, found
@@ -138,7 +155,7 @@ The livery's black/white line is one curve by position on the hull (`ld` in `pai
 group, chart and atlas, blended over two to three texels. The bake also writes ambient occlusion for the
 wells and the bells' insides (`dgv_tex._occlusion`: rays against the fixed parts only, so a well is lit as
 when open); the painter multiplies it into the colour. The docking tunnel has its own class (`blanket`).
-The fins' faces are unwrapped at 1.5 times the atlas's density (`FIN_DENSITY`) for the registration.
+The rest of the fins' faces is unwrapped at 1.5 times the atlas's density (`FIN_DENSITY`) for the registration.
 
 ## Shading normals
 
@@ -157,10 +174,10 @@ the Vulkan client draws them as dielectrics. Write it again whenever the mesh is
 
 ## Review pictures
 
-    out/assetvenv/bin/python dgv_shots.py <absolute out dir> [pad,close,open,orbit,below] [--only names]
+    out/assetvenv/bin/python dgv_shots.py <absolute out dir> [pad,close,open,orbit,below,night,dark] [--only names]
 
 renders the fixed camera set in the game (offscreen Vulkan client; one Orbiter at a time): whole-ship
-views on the pad and in orbit, close-ups, and every door open. The same names every time, so two
+views on the pad and in orbit, close-ups, every door open, the lamps at night (`night`) and the throats just after a burn (`dark`). The same names every time, so two
 states of the hull compare picture by picture.
 
 Round 3 notes: the wing's black leading-edge band is part of the livery line in `dgv_paint.py` (`band`, `edge2`,

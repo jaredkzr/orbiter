@@ -734,6 +734,11 @@ def custom_normals (col, refs, tol=0.004, agree=0.55):
 			done += hit
 	return done
 
+def inside_polygon (P, r, n):
+	"""does r lie inside the convex polygon P (seen along n)"""
+	s = [(b - a).cross (r - a).dot (n) for a, b in zip (P, P[1:] + P[:1])]
+	return all (x > 1e-6 for x in s) or all (x < -1e-6 for x in s)
+
 def port (patch, name, col, p, n, mat='dark', collar=0.024, proud=0.005, depth=0.13):
 	"""a thruster port behind a round patch cut out of a skin (centre p, facing n, Orbiter frame): a collar
 	standing a little proud of the skin round the hole, a chamfered lip, and the nozzle's cone down to its

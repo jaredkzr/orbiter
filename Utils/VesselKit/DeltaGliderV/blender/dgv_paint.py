@@ -25,7 +25,7 @@ SKIN, TPS, PANEL, TPS2, RAD, INNER, BLANKET = 1, 2, 3, 4, 5, 6, 7
 
 # colours, sRGB 0..255
 WHITE = (224, 225, 222); LINE = (150, 153, 156); TILE = (19, 19, 21); SEAM = (44, 45, 48); RCC = (70, 73, 79)
-DARK = (58, 60, 65); FOIL = (205, 152, 56); RADIATOR = (236, 237, 233); PRIMER = (118, 124, 116)
+DARK = (58, 60, 65); FOIL = (206, 170, 108); RADIATOR = (232, 233, 229); PRIMER = (122, 128, 117)
 INK = (44, 46, 52); INK_LIGHT = (176, 178, 180); RED = (168, 44, 38)
 
 def hash01 (*k):
@@ -54,10 +54,13 @@ def near_line (v, pitch, half):
 	"""within `half` of a multiple of the pitch"""
 	return np.abs ((v / pitch + 0.5) % 1.0 - 0.5) * pitch < half
 
-def text_bitmap (s, px=160):
+def font_at (px):
 	for path in ('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'):
-		if os.path.exists (path): font = ImageFont.truetype (path, px); break
-	else: font = ImageFont.load_default ()
+		if os.path.exists (path): return ImageFont.truetype (path, px)
+	return ImageFont.load_default ()
+
+def text_bitmap (s, px=320):
+	font = font_at (px)
 	l, t, r, b = font.getbbox (s)
 	im = Image.new ('L', (r - l + 8, b - t + 8), 0)
 	ImageDraw.Draw (im).text ((4 - l, 4 - t), s, fill=255, font=font)
@@ -125,11 +128,12 @@ class Atlas:
 	def mat (self, m, smooth, metal=0.0):
 		self.smooth[m] = smooth; self.metal[m] = metal
 
-	def decal (self, s, o, u, v, h, colour, facing, sel=None, depth=None):
+	def decal (self, s, o, u, v, h, colour, facing, sel=None, depth=None, ts=None, w=None):
 		"""text s, h high, from the 3D point o along u (v: the text's up), on faces looking along `facing`"""
 		bmp = text_bitmap (s)
 		H, W = bmp.shape
-		w = h * W / H
+		w = w or h * W / H
+		bmp = ndimage.gaussian_filter (bmp, (.45 * (ts or self.ts) / h * H, .45 * (ts or self.ts) / w * W))          # (averaged over a texel: clean edges)
 		d = self.p - np.asarray (o, np.float32)
 		a = d @ np.asarray (u, np.float32); b = d @ np.asarray (v, np.float32)
 		m = (a >= 0) & (a < w) & (b >= 0) & (b < h) & (self.n @ np.asarray (facing, np.float32) > 0.45)
@@ -162,7 +166,9 @@ class Atlas:
 		ok = filled[:, 1:] & filled[:, :-1] & (d < 0.05)
 		ts = float (np.median (d[ok])) if ok.any () else 0.005
 		gx = np.zeros_like (hm); gy = np.zeros_like (hm)
-		gx[:, 1:-1] = (hm[:, 2:] - hm[:, :-2]) / (2 * ts); gy[1:-1, :] = (hm[2:, :] - hm[:-2, :]) / (2 * ts)
+		# (over the true length on the ship: a chart that leans away, or a finer patch, has other texels)
+		lx = np.clip (np.linalg.norm (pos[:, 2:] - pos[:, :-2], axis=2), .3 * ts, 5 * ts); ly = np.clip (np.linalg.norm (pos[2:] - pos[:-2], axis=2), .3 * ts, 5 * ts)
+		gx[:, 1:-1] = (hm[:, 2:] - hm[:, :-2]) / lx; gy[1:-1, :] = (hm[2:, :] - hm[:-2, :]) / ly
 		# (no slopes across the charts' edges)
 		inner = ndimage.binary_erosion (filled, iterations=1)
 		gx[~inner] = 0; gy[~inner] = 0
@@ -185,8 +191,8 @@ class Atlas:
 # ---- the livery (the user's pick of five, after Dream Chaser: the others are in git history, 546cf0be):
 # glossy white composite with few panel lines; black tiles below, swept up the sides toward the nose;
 # black fins, leading edges and nose cap
-LIVERY = dict (skin=(238, 239, 237), line=0.34, smooth=0.78, tile=(20, 20, 22), tilevar=0.04, soot=0.1,
-	carbon=(22, 22, 24), ink=INK, ink_low=INK_LIGHT, mark=RED)
+LIVERY = dict (skin=(238, 239, 237), line=0.34, smooth=0.78, tile=(41, 42, 45), tilevar=0.13, soot=0.0,
+	carbon=(41, 42, 44), ink=INK, ink_low=INK_LIGHT, mark=RED)
 
 def smoothstep (a, b, x):
 	t = np.clip ((x - a) / (b - a), 0.0, 1.0)
@@ -277,6 +283,8 @@ def paint (A, S):
 	# ---- seams: the outline of everything cut out of the skin, from the mesh
 	sd, su = A.seam ()
 	gap = cov (sd, 0.003)
+	# (the windscreen's rubber seal: two texels wide, or the glass's edge cuts it into beads)
+	gap = np.where (white & (n[:, 2] > 0.2) & (z > 5.6) & (z < 7.15) & (y > 0.6), cov (sd, 0.010), gap)
 	halo = np.exp (-sd / 0.022)
 	seam_on = c != INNER
 	A.put (white & seam_on, (132, 132, 128), 0.16 * halo)
@@ -298,20 +306,26 @@ def paint (A, S):
 	A.put (r & up, (30, 31, 34), 0.9 * gap)
 	foil = (r & ~up) | ((c == INNER) & (ax < bay['hinge'] + 0.06) & (z > bay['z0'] - 0.1) & (z < bay['z1'] + 0.1) & (y > bay['floor'] - 0.1))
 	# (fine crinkles, soft: the foil catches the light in small glints, not big patches)
-	crk = vnoise (p, 0.035, 5)
-	crinkle = 0.90 + 0.16 * (crk - 0.5) + 0.10 * (vnoise (p, 0.012, 7) - 0.5)
+	# (multi-layer insulation: sheets half a metre wide, taped at the edges, each hanging in shallow folds of its own)
+	sh = hash01 (np.floor (z / 0.5), np.floor ((y + 0.13) / 0.5), np.floor ((ax + 0.2) / 0.5), 5)
+	ridge = lambda s, k: 1.0 - np.abs (2.0 * vnoise (p + (sh * 3.0)[:, None], s, k) - 1.0)          # (sharp crests, broad hollows: folds, not lumps)
+	crk = 0.65 * ridge (0.11, 5) ** 3 + 0.35 * ridge (0.045, 6) ** 3
 	A.put (foil, FOIL)
 	A.mat (r & up, 0.45)
-	A.mat (foil, 0.55 + 0.3 * vnoise (p, 0.02, 9)[foil], 0.9)
-	A.rgb[foil] *= crinkle[foil][:, None]
-	A.dent (foil, 0.002, crk)
-	qf = np.maximum (np.maximum (cov (line_d (z, 0.5), 0.005), cov (line_d (y + 0.13, 0.5), 0.005)), cov (line_d (ax + 0.2, 0.5), 0.005))
-	A.put (foil, (150, 108, 44), 0.5 * qf); A.dent (foil, -0.002, qf)
+	A.mat (foil, 0.72 + 0.14 * (vnoise (p, 0.09, 9)[foil] - 0.5) + 0.06 * (sh[foil] - 0.5), 0.86)
+	A.rgb[foil] *= (0.96 + 0.08 * (sh - 0.5) + 0.10 * (crk - 0.4))[foil][:, None]
+	A.dent (foil, 0.0075, crk)
+	dq = np.minimum (np.minimum (np.where (np.abs (n[:, 2]) < .7, line_d (z, 0.5), 1), np.where (np.abs (n[:, 1]) < .7, line_d (y + 0.13, 0.5), 1)), np.where (np.abs (n[:, 0]) < .7, line_d (ax + 0.2, 0.5), 1))
+	qf = cov (dq, 0.019)          # (the tape)
+	A.put (foil, (176, 142, 84), 0.75 * qf); A.smooth[foil] -= 0.16 * qf[foil]; A.h[foil] *= (1 - 0.85 * qf[foil]); A.put (foil, (112, 84, 44), 0.5 * cov (dq - 0.02, 0.001))
 	# ---- the other wells: primer
 	inner = (c == INNER) & ~foil
 	A.put (inner, PRIMER)
 	A.mat (inner, 0.25)
-	A.rgb[inner] *= (0.9 + 0.2 * vnoise (p[inner], 0.3, 8))[:, None]
+	A.rgb[inner] *= (0.9 + 0.12 * vnoise (p[inner], 0.3, 8) + 0.08 * vnoise (p[inner], 0.05, 10))[:, None]
+	rv = inner & (np.abs (n[:, 1]) < 2)          # (rivet rows along the frames' stations)
+	rd = np.hypot (line_d (z, 0.4, 0.02), np.where (np.abs (n[:, 1]) > 0.7, line_d (ax, 0.04), line_d (y, 0.04)))
+	A.put (rv, (96, 101, 92), 0.7 * cov (rd, 0.004)); A.dent (rv, 0.0008, cov (rd, 0.004))
 
 	# ---- the heat shield
 	# tiles on the black hull and under the doors; carbon on the fins and the built-on parts' other faces
@@ -330,17 +344,18 @@ def paint (A, S):
 	tg = cov (gd, 0.0022)
 	th = hash01 (*key, 11)
 	body = 1.0 + S['tilevar'] * (th - 0.5) + 0.10 * (vnoise (p, 0.6, 12) - 0.5)
-	body *= np.where (th < 0.04, 1.10, np.where (th > 0.975, 0.93, 1.0))          # (a few weathered, a few new)
+	body *= np.where (th < 0.05, 1.20, np.where (th > 0.955, 0.84, 1.0))          # (a few weathered, a few new)
+	body += 0.05 * np.exp (-gd / 0.012) * (gd > 0.0022)          # (their rims, rubbed)
 	A.put (tile, S['tile'])
 	A.mat (tile, 0.25 + 0.07 * hash01 (*key, 15)[tile] - 0.04 * (th[tile] < 0.04), 0.0)
 	A.rgb[tile] *= body[tile][:, None]
 	# (re-entry: pale streaks running aft)
 	rs = vnoise (p * np.array ([1.0, 1.0, 0.045], np.float32), 0.07, 37)
-	A.put (tile & down, (86, 80, 74), 0.16 * smoothstep (0.6, 0.92, rs))
-	A.put (tile, (50, 51, 54), 0.75 * tg)
+	A.put (tile & down, (98, 93, 86), 0.17 * smoothstep (0.6, 0.92, rs))
+	A.put (tile, (25, 25, 27), 0.80 * tg)
 	A.dent (tile, -0.0028, tg)
 	A.smooth[tile] -= 0.12 * tg[tile]
-	A.put (tile, (62, 63, 66), 0.8 * gap); A.put (tile, (10, 10, 11), 0.6 * cov (sd, 0.0012))
+	A.put (tile, (74, 75, 78), 0.7 * gap); A.put (tile, (10, 10, 11), 0.6 * cov (sd, 0.0012))
 	cc = carbon & ~tile
 	A.put (cc, S['carbon'])
 	A.mat (cc, 0.46)
@@ -348,8 +363,8 @@ def paint (A, S):
 	A.smooth[cc] += 0.10 * (vnoise (p[cc], 0.12, 41) - 0.5)
 	# (the carbon's segments: joints across the leading edge and chine, and across the fins)
 	cj = np.where (finm, cov (line_d (y, 0.62, 0.1), 0.003), cov (line_d (z, 0.6, 0.3), 0.003))
-	A.put (cc, (54, 55, 58), 0.7 * cj); A.dent (cc, -0.002, cj)
-	A.put (cc, (58, 59, 62), 0.8 * gap)
+	A.put (cc, (23, 23, 25), 0.75 * cj); A.dent (cc, -0.002, cj)
+	A.put (cc, (68, 69, 72), 0.7 * gap)
 	frames = (c == TPS2) & ~down & (y > 0.4) & ~bell                                 # the panes' frames
 	# fasteners: on the white skin and the frames
 	fw = white & ~tile & ~carbon & seam_on
@@ -371,51 +386,63 @@ def paint (A, S):
 	A.put (frames, (150, 152, 156), 0.85 * scr); A.dent (frames, -0.0006, scr)
 	A.metal[frames] = np.maximum (A.metal[frames], scr[frames]); A.smooth[frames] += 0.15 * scr[frames]
 
-	# ---- the engine bells: a heat-stained alloy, hoops outside, the coolant tubes showing, sooted inside
+	# ---- the engine bells: a nickel alloy tinted by heat, the coolant tubes showing on both sides; inside clean
+	# (hydrogen leaves no soot) and cooled: no scorch, only a paler, drier surface toward the exit
 	if eng and bell.any ():
 		b = bell
 		t = np.clip ((z - eng['throat']) / (eng['exit'] - eng['throat']), 0.0, 1.0)
 		rad_out = ((ax - eng['x']) * n[:, 0] * np.sign (x) + (y - eng['y']) * n[:, 1]) > 0.0
 		ang = np.arctan2 (y - eng['y'], ax - eng['x'])
-		stain = vnoise (np.stack ([np.cos (ang) * 0.3, np.sin (ang) * 0.3, t * 0.25], 1).astype (np.float32), 0.05, 43)
+		ring = lambda k, lt, seed, s=0.05: vnoise (np.stack ([np.cos (ang) * k, np.sin (ang) * k, t * lt], 1).astype (np.float32), s, seed)
+		stain = 0.6 * ring (0.3, 0.25, 43) + 0.4 * ring (0.9, 0.8, 44)
 		col = np.zeros ((len (c), 3), np.float32)
-		keys = [(0.0, (52, 54, 72)), (0.18, (78, 60, 70)), (0.38, (104, 82, 56)), (0.62, (74, 70, 66)), (1.0, (60, 60, 62))]
-		tt = np.clip (t + 0.12 * (stain - 0.5), 0, 1)
+		keys = [(0.0, (92, 92, 108)), (0.10, (104, 88, 96)), (0.22, (132, 104, 78)), (0.40, (134, 116, 90)), (0.66, (118, 112, 104)), (1.0, (112, 111, 110))]
+		tt = np.clip (t + 0.10 * (stain - 0.5), 0, 1)
 		for k in range (3): col[:, k] = np.interp (tt, [a for a, _ in keys], [v[k] for _, v in keys])
 		outm = b & rad_out; inm = b & ~rad_out
-		A.rgb[outm] = col[outm] * (0.9 + 0.2 * stain[outm])[:, None]
-		A.mat (outm, 0.50 + 0.22 * (stain[outm] - 0.5), 1.0)
-		tubes = 0.5 + 0.5 * np.cos (150 * ang)
-		fade = smoothstep (0.30, 0.5, er)
-		A.dent (outm, 0.0012, tubes * fade)
+		tubes = 0.5 + 0.5 * np.cos (180 * ang)          # (180 tubes: 35 mm apart at the lip)
+		fade = smoothstep (0.36, 0.62, er)
+		A.rgb[outm] = col[outm] * (0.88 + 0.16 * stain[outm] + 0.12 * (tubes * fade)[outm] - 0.06 * fade[outm])[:, None]
+		A.mat (outm, 0.52 + 0.14 * (stain[outm] - 0.5), 1.0)
+		A.dent (outm, 0.0016, tubes * fade)
 		hoop = np.zeros (len (c), np.float32)
 		for th0 in (0.24, 0.5, 0.76, 0.965): hoop = np.maximum (hoop, np.exp (-((t - th0) / 0.012) ** 2))
-		A.dent (outm, 0.005, hoop); A.put (outm, (96, 94, 92), 0.35 * hoop)
-		soot = vnoise (np.stack ([np.cos (ang) * 0.9, np.sin (ang) * 0.9, t * 0.08], 1).astype (np.float32), 0.05, 47)
-		A.rgb[inm] = (np.array ((118, 110, 102), np.float32) * (0.7 + 0.6 * soot[inm])[:, None] * (0.6 + 0.4 * smoothstep (0.0, 0.5, t[inm]))[:, None]
-		              + np.array ((46, 34, 24), np.float32) * smoothstep (0.55, 1.0, t[inm])[:, None])
-		# (dark towards the throat: there dgvb_throat goes on, and its glow has faded by then)
-		A.rgb[inm] *= (0.30 + 0.70 * smoothstep (0.10, 0.36, t[inm]))[:, None]
-		A.mat (inm, 0.32 + 0.22 * smoothstep (0.3, 1.0, t[inm]) * soot[inm], 0.25)
-		A.dent (inm, 0.0008, tubes * fade)
+		A.dent (outm, 0.005, hoop); A.put (outm, (96, 94, 92), 0.30 * hoop)
+		A.put (outm, (52, 47, 44), 0.35 * np.exp (-(np.min ([np.abs (t - h0) for h0 in (0.24, 0.5, 0.76)], 0) / 0.022) ** 2) * stain)          # (shade beside the hoops)
+		lin = 0.5 * ring (0.9, 0.06, 47) + 0.5 * ring (2.2, 0.10, 48)
+		A.rgb[inm] = np.array ((126, 122, 117), np.float32) * (0.90 + 0.14 * lin[inm] + 0.10 * (tubes * fade)[inm])[:, None]
+		A.put (inm, (150, 138, 122), 0.30 * smoothstep (0.55, 1.0, t))
+		A.mat (inm, 0.40 - 0.10 * smoothstep (0.3, 1.0, t[inm]) + 0.06 * (lin[inm] - 0.5), 0.55)
+		A.dent (inm, 0.0011, tubes * fade)
+		# (how little sky reaches the lining down the bell: by depth alone, the same all the way round. To black before
+		# the throat's own group begins at t 0.10, where dgvb_throat goes on: its glow has faded out by then)
+		A.rgb[inm] *= (smoothstep (0.125, 0.36, t[inm]) * (0.70 + 0.30 * smoothstep (0.2, 1.0, t[inm])))[:, None]
+		A.smooth[inm] *= smoothstep (0.08, 0.30, t[inm]); A.metal[inm] *= smoothstep (0.10, 0.4, t[inm])
 		A.rgb[b & (z > eng['throat'] - 0.01)] = (10, 10, 11)
 
-	if S['soot'] > 0:
-		# soot: behind the engines and around the thrusters
-		aft = smoothstep (-6.4, -8.2, z) * (vnoise (p, 0.25, 17) * 0.6 + 0.4)
-		A.put (~foil & ~r & ~bell, (24, 22, 21), S['soot'] * 0.55 * aft)
-		for t in D.get ('rcs') or []:
-			q = np.asarray (t['pos'], np.float32)
-			# (a scorched ring round the port and a short smudge out from it along the jet)
-			dd = np.asarray (t['dir'], np.float32)
-			rel = p - q
-			near = (np.abs (rel) < 0.6).all (1)
-			rel = rel[near]; al = rel @ dd; perp = np.linalg.norm (rel - al[:, None] * dd, axis=1)
-			k = np.exp (-perp ** 2 / 0.003) * np.exp (-np.abs (al) / 0.12) * 0.35 * S['soot']
-			k += 0.5 * np.exp (-((np.linalg.norm (rel, axis=1) - 0.10) / 0.035) ** 2) * (0.6 + 0.8 * vnoise (rel, 0.03, 51))
-			kk = np.zeros (len (c), np.float32); kk[near] = np.clip (k, 0, 0.6)
-			A.put (~foil & ~bell, (34, 31, 29), kk)
-			A.smooth[near] -= 0.3 * kk[near]
+	# ---- light use. Round the thrusters: a faint tan ring and a breath of it down the airflow
+	for t in D.get ('rcs') or []:
+		q = np.asarray (t['pos'], np.float32); dd = np.asarray (t['dir'], np.float32)
+		near = (np.abs (p - q) < 0.95).all (1); rel = p[near] - q; al = rel @ dd; perp = np.linalg.norm (rel - al[:, None] * dd, axis=1)
+		k = 0.34 * np.exp (-((np.linalg.norm (rel, axis=1) - 0.095) / 0.028) ** 2) * (0.5 + vnoise (rel, 0.03, 51))
+		w = np.hypot (rel[:, 0], rel[:, 1]); aft = -rel[:, 2]
+		k += 0.15 * np.exp (-(w / 0.055) ** 2) * smoothstep (0.05, 0.13, aft) * np.exp (-np.maximum (aft, 0) / 0.32) * (0.4 + 0.9 * vnoise (rel * np.array ((1, 1, .08), np.float32), 0.014, 53))
+		kk = np.zeros (len (c), np.float32); kk[near] = np.clip (k, 0, 0.5)
+		A.put (~foil & ~bell & hullc, (84, 78, 71), kk); A.smooth[near] -= 0.3 * kk[near]
+	# behind the gaps on the white skin: thin streaks a hand long
+	path = os.path.join (A.work, 'seams.npy')
+	if os.path.exists (path) and white.any ():
+		from scipy.spatial import cKDTree
+		w = np.nonzero (white & (n[:, 2] < 0.6) & (sd < 0.2))[0]; T = cKDTree (np.ascontiguousarray (np.load (path)[:, :3]))
+		sk = np.zeros (len (c), np.float32)
+		w = w[(sd[w] < 0.16)]; ln = vnoise (p[w] * np.array ((1, 1, .05), np.float32), 0.016, 55)
+		for dz in np.arange (0.012, 0.15, 0.012):          # (close steps: one run out of the gap, not copies of it)
+			d, _ = T.query (p[w] + np.array ((0, 0, dz), np.float32), k=1, distance_upper_bound=0.05, workers=-1); sk[w] = np.maximum (sk[w], 0.20 * (1 - dz / 0.15) * np.exp (-(np.minimum (d, 0.05) / 0.010) ** 2) * smoothstep (0.45, 0.85, ln))
+		A.put (white, (128, 122, 112), sk); A.smooth[white] -= 0.8 * sk[white]
+	# where hands and boots go: beside the hatch, and at the doors' edges
+	hz = D['hatch']; hd = np.hypot (np.maximum (np.abs (ax) - hz['w'] / 2, 0), np.maximum (np.abs (z - hz['z']) - hz['w'] / 2, 0))
+	sm = np.exp (-hd / 0.16) * up * smoothstep (0.52, 0.8, 0.5 * vnoise (p, 0.09, 57) + 0.5 * vnoise (p, 0.028, 58)) * 0.16
+	A.put (white, (120, 114, 106), sm); A.smooth[white] -= 1.2 * sm[white]
 
 	# ---- stencils and the registration
 	reg = D['registration']
@@ -424,9 +451,8 @@ def paint (A, S):
 	fin_ink = (236, 237, 235)                                       # (white on the black fins)
 	for s in (1, -1):
 		# on the fins' outer faces, read from outside
-		u = (0, 0, s)
-		z0 = -6.45 if s > 0 else -5.25          # (on the fixed fin, between its carbon edge and the rudder's hinge)
-		A.decal (reg, (s * 8.6, 0.44, z0), u, (0, 1, 0), 0.19, fin_ink, (s, 0, 0), sel=finm & (ax > 7.9), depth=0.6)
+		u = (0, 0, s); q = D['regAt']          # (its own panel on the fixed fin, five times as finely textured)
+		A.decal (reg, (s * 8.6, q['y0'] + 0.015, q['z0'] + 0.02 if s > 0 else q['z1'] - 0.02), u, (0, 1, 0), q['y1'] - q['y0'] - 0.03, fin_ink, (s, 0, 0), sel=finm & (ax > 7.9), depth=0.6, ts=ts / 5, w=q['z1'] - q['z0'] - 0.04)
 		for o in ((s * 6.2 - 0.4, 0, -6.52), (s * 3.7 - 0.4, 0, -6.52), (s * 3.6 - 0.3, 0, -1.0)):
 			A.decal ('NO STEP', o, (1, 0, 0), (0, 0, 1), 0.09, INKc, (0, 1, 0), sel=white & flat)
 	A.decal (reg, (-6.9, 0, -4.95), (1, 0, 0), (0, 0, 1), 0.62, INKc, (0, 1, 0), sel=skin_up)          # on the left wing
@@ -450,9 +476,9 @@ def paint (A, S):
 		A.dent (bl, 0.001, vnoise (p, 0.03, 63))
 	# ---- ambient occlusion (baked for the wells and the bells' insides): modestly into the colour
 	if A.ao is not None:
-		A.rgb *= (0.42 + 0.58 * A.ao)[:, None]
+		A.rgb *= np.where (bell, 1.0, 0.45 + 0.55 * A.ao)[:, None]
 	# ---- the livery's line, anti-aliased: a texel the line crosses is shared by its two sides
-	cvg = smoothstep (-1.3 * ts, 1.3 * ts, ld)          # (over two to three texels: a one-texel ramp still shows its steps close up)
+	cvg = smoothstep (-1.9 * ts, 1.9 * ts, ld)          # (over three to four texels: a one-texel ramp still shows its steps close up)
 	mix = hullc & (cvg > 0.0) & (cvg < 1.0) & ~bell
 	other = np.where (black[mix][:, None], np.asarray (S['skin'], np.float32)[None, :], np.asarray (S['tile'], np.float32)[None, :])
 	own = np.where (black[mix], cvg[mix], 1.0 - cvg[mix])
