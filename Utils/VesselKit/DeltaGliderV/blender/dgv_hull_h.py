@@ -238,9 +238,32 @@ def header (H, M):
 				gname = 'g_%s_%d' % (name, len (rows))
 				w ('static const UINT %s[] = {%s};' % (gname, ', '.join ('G_%s' % x for x in c['groups'])))
 				rows.append ((False, c['closes'][0], c['closes'][1], c['ref'], c['axis'], -c['angle'], -1, gname, len (c['groups'])))
+		# the jacks and braces: each step of a group's motion a row that rides on the row before it; steps two
+		# groups have in common (a rod's barrel) are the same rows. Only the last row of a chain has groups
+		tree = {}; gl = {}
+		for ln in H.get ('links', {}).get (name, []):
+			par = -1; pre = ()
+			for st in ln['steps']:
+				x = st['deg'] if 'deg' in st else st['m']
+				for k in range (len (x) - 1):
+					pre += (json.dumps ((k, st), sort_keys=True),)
+					if pre not in tree:
+						tree[pre] = len (rows)
+						d = x[k + 1] - x[k]
+						if 'deg' in st: rows.append ([False, st['t'][k], st['t'][k + 1], st['ref'], st['axis'], d, par, None, 0])
+						else: rows.append ([True, st['t'][k], st['t'][k + 1], (0, 0, 0), [c * d for c in st['dir']], 0.0, par, None, 0])
+					par = tree[pre]
+			gl.setdefault (par, []).append (ln['group'])
+		if tree: w ('static const UINT g_%s_none[] = {0};' % name)          # (a row without groups of its own: its count is 0)
+		for i, r in enumerate (rows):
+			if r[7] is not None: continue
+			r[7] = 'g_%s_none' % name
+			if i in gl:
+				r[7] = 'g_%s_%d' % (name, i); r[8] = len (gl[i])
+				w ('static const UINT %s[] = {%s};' % (r[7], ', '.join ('G_%s' % x for x in gl[i])))
 		w ('static const Hinge h_%s[] = {' % name)
 		for r in rows:
-			w ('\t{%s, %.3f, %.3f, %s, %s, %.2f, %d, %s, %d},' % ('true' if r[0] else 'false', r[1], r[2], v3 (r[3]), v3 (r[4]), r[5], r[6], r[7], r[8]))
+			w ('\t{%s, %.3f, %.3f, %s, %s, %.3f, %d, %s, %d},' % ('true' if r[0] else 'false', r[1], r[2], v3 (r[3]), v3 (r[4]), r[5], r[6], r[7], r[8]))
 		w ('};')
 		rng = comps[0].get ('range', (0, 0))
 		anims.append ('\t{"%s", h_%s, %d, %.1f, %.1f},' % (name, name, len (rows), rng[0], rng[1]))
@@ -256,6 +279,14 @@ def header (H, M):
 		for e in arr: w ('\t{"%s", %s, %s, %.3f},' % (e['name'], v3 (e['pos']), v3 (e['dir']), e.get ('exitR', 0.0)))
 		w ('};')
 		w ('const int N%s = %d;' % (key, len (arr)))
+	w ('')
+	w ('// ---- lamps (pos: the lens, on the ship with the gear down; dir: the way it points; circuit: land, dock, flood,')
+	w ('// cabin, bay or well). Lamps of a circuit light together: their lenses are the groups G_Lamp*')
+	w ('struct Lamp { const char *name, *circuit; VECTOR3 pos, dir; };')
+	w ('static const Lamp LAMP[] = {')
+	for l in H['lamps']: w ('\t{"%s", "%s", %s, %s},' % (l['name'], l['circuit'], v3 (l['pos']), v3 (l['dir'])))
+	w ('};')
+	w ('const int NLAMP = %d;' % len (H['lamps']))
 	d = H['dock']
 	w ('')
 	w ('// ---- docking port (the ring slid out, as the nose animation leaves it at 1) and the pilot\'s eye')

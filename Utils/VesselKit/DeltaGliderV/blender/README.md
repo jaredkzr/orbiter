@@ -9,6 +9,10 @@ turnaround drawings `refs/front.png`, `side.png`, `back.png`, `top.png`.
 | `dgv_build.py` | builds the whole scene from the design numbers at its top |
 | `dgv_lib.py` | helpers: materials, cutting panels out of the skin, wells, hinges and slides, posing, fillets |
 | `dgv_struct.py` | the break parts (joints, masses) and the structure inside the skin: frames, keels, spars, ribs, tanks, cabin shell, reactors |
+| `dgv_kit.py` | mesh builder for machinery (turned parts, pipes, strips, plates, hinge arms), its palette of finishes, and the linkages: `jack` and `brace` follow a moving part through its whole travel |
+| `dgv_mech.py` | the machinery itself: landing gear, wells, door hinges and jacks, bay, radiators, docking port, engines, lamps, instruments. All of it is flagged 0x100 except the legs, tyres and bells |
+| `dgv_mech_tex.py` | outside Blender: the palette (`dgvb_mech`) and the instruments (`dgvb_console`) as DDS files |
+| `dgv_clear.py` | steps every animation and lists the parts that cross: `blender -b dgv.blend -P dgv_clear.py [-- anim ...]` |
 | `dgv_export.py` | writes `.msh` files (posed if wanted), `hinges.json` and the damage configuration `Config/Damage/DeltaGliderV.cfg`; colours the parts map |
 | `dgv_views.py` | pictures from named cameras (`concept` is fitted to the concept picture) |
 | `dgv_tex.py` | texture coordinates for the painted groups (two 4096² atlases), and the bake of each texel's place on the ship |
@@ -109,6 +113,7 @@ lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and
     dgv_tex.bake ('<work>')                  atlas_top.npz, atlas_low.npz
     json.dump (dgv_build.paint_info (), open ('<work>/design.json', 'w'))
     out/assetvenv/bin/python dgv_paint.py <work> <Orbiter dir>/Textures
+    out/assetvenv/bin/python dgv_mech_tex.py <work> <Orbiter dir>/Textures
 
 Two atlases of 4096²: `dgvb_top` (the white upper skin, group Hull, 223 texels a metre) and `dgvb_low`
 (the heat shield, doors, panels, radiators, wells and engine bells, 195 texels a metre; the wells at 0.55

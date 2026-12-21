@@ -198,11 +198,13 @@ def unwrap (col=None):
 				lp[uv].uv = (px / size, 1.0 - py / size)
 	for o in painted (col):
 		bm = bms[o.name]; L.put (bm, o); bm.free ()
-		o.data.materials.clear (); o.data.materials.append (tex_material (atlas_of (o)))
+		o.data.materials.clear (); o.data.materials.append (tex_material (atlas_of (o), OWN.get (o.name)))
 	return ppm_of
 
-def tex_material (key):
-	name = 'tex_' + key
+OWN = {'BellL': 'bell_l', 'BellR': 'bell_r'}          # groups with a material of their own on the atlas (each engine's glow)
+
+def tex_material (key, name=None):
+	name = name or 'tex_' + key
 	m = bpy.data.materials.get (name)
 	if m: return m
 	m = bpy.data.materials.new (name)

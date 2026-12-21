@@ -11,65 +11,155 @@ namespace dgvhull {
 const UINT G_Hull = 0;
 const UINT G_HullTps = 1;
 const UINT G_BayDoorL_a = 2;
-const UINT G_BayDoorL_b = 3;
-const UINT G_BayDoorR_a = 4;
-const UINT G_BayDoorR_b = 5;
-const UINT G_BrakeDownL = 6;
-const UINT G_BrakeDownR = 7;
-const UINT G_BrakeUpL = 8;
-const UINT G_BrakeUpR = 9;
-const UINT G_CabinLining = 10;
-const UINT G_CabinSeats = 11;
-const UINT G_CabinShell = 12;
-const UINT G_Dark = 13;
-const UINT G_DockCollar1 = 14;
-const UINT G_DockCollar2 = 15;
-const UINT G_DockHatch = 16;
-const UINT G_DockRing = 17;
-const UINT G_ElevonL = 18;
-const UINT G_ElevonR = 19;
-const UINT G_GearDoorMainInL = 20;
-const UINT G_GearDoorMainInR = 21;
-const UINT G_GearDoorMainOutL = 22;
-const UINT G_GearDoorMainOutR = 23;
-const UINT G_GearDoorNoseL = 24;
-const UINT G_GearDoorNoseR = 25;
-const UINT G_GearMainL = 26;
-const UINT G_GearMainL_tyre = 27;
-const UINT G_GearMainR = 28;
-const UINT G_GearMainR_tyre = 29;
-const UINT G_GearNose = 30;
-const UINT G_GearNose_tyre = 31;
-const UINT G_Hatch = 32;
-const UINT G_HoverDoorAftL_a = 33;
-const UINT G_HoverDoorAftL_b = 34;
-const UINT G_HoverDoorAftR_a = 35;
-const UINT G_HoverDoorAftR_b = 36;
-const UINT G_HoverDoorFwd_a = 37;
-const UINT G_HoverDoorFwd_b = 38;
-const UINT G_Inner = 39;
-const UINT G_NoseL = 40;
-const UINT G_NoseL_tps = 41;
-const UINT G_NoseR = 42;
-const UINT G_NoseR_tps = 43;
-const UINT G_Radiator1L_a = 44;
-const UINT G_Radiator1L_b = 45;
-const UINT G_Radiator1R_a = 46;
-const UINT G_Radiator1R_b = 47;
-const UINT G_Radiator2L_a = 48;
-const UINT G_Radiator2L_b = 49;
-const UINT G_Radiator2R_a = 50;
-const UINT G_Radiator2R_b = 51;
-const UINT G_Reactors = 52;
-const UINT G_RetroCoverL = 53;
-const UINT G_RetroCoverR = 54;
-const UINT G_RudderL = 55;
-const UINT G_RudderR = 56;
-const UINT G_Structure = 57;
-const UINT G_Tanks = 58;
-const UINT G_Tps2 = 59;
-const UINT G_Glass = 60;
-const UINT NGROUP = 61;
+const UINT G_BayDoorL_a_mech = 3;
+const UINT G_BayDoorL_b = 4;
+const UINT G_BayDoorL_b_mech = 5;
+const UINT G_BayDoorR_a = 6;
+const UINT G_BayDoorR_a_mech = 7;
+const UINT G_BayDoorR_b = 8;
+const UINT G_BayDoorR_b_mech = 9;
+const UINT G_BellL = 10;
+const UINT G_BellR = 11;
+const UINT G_BrakeDownJack1L_cyl = 12;
+const UINT G_BrakeDownJack1L_rod = 13;
+const UINT G_BrakeDownJack1R_cyl = 14;
+const UINT G_BrakeDownJack1R_rod = 15;
+const UINT G_BrakeDownJack2L_cyl = 16;
+const UINT G_BrakeDownJack2L_rod = 17;
+const UINT G_BrakeDownJack2R_cyl = 18;
+const UINT G_BrakeDownJack2R_rod = 19;
+const UINT G_BrakeDownL = 20;
+const UINT G_BrakeDownL_mech = 21;
+const UINT G_BrakeDownR = 22;
+const UINT G_BrakeDownR_mech = 23;
+const UINT G_BrakeUpJack1L_cyl = 24;
+const UINT G_BrakeUpJack1L_rod = 25;
+const UINT G_BrakeUpJack1R_cyl = 26;
+const UINT G_BrakeUpJack1R_rod = 27;
+const UINT G_BrakeUpJack2L_cyl = 28;
+const UINT G_BrakeUpJack2L_rod = 29;
+const UINT G_BrakeUpJack2R_cyl = 30;
+const UINT G_BrakeUpJack2R_rod = 31;
+const UINT G_BrakeUpL = 32;
+const UINT G_BrakeUpL_mech = 33;
+const UINT G_BrakeUpR = 34;
+const UINT G_BrakeUpR_mech = 35;
+const UINT G_CabinLining = 36;
+const UINT G_CabinMech = 37;
+const UINT G_CabinSeats = 38;
+const UINT G_CabinShell = 39;
+const UINT G_Console = 40;
+const UINT G_Dark = 41;
+const UINT G_DockCollar1 = 42;
+const UINT G_DockCollar2 = 43;
+const UINT G_DockHatch = 44;
+const UINT G_DockMech = 45;
+const UINT G_DockRing = 46;
+const UINT G_ElevonL = 47;
+const UINT G_ElevonR = 48;
+const UINT G_GearDoorMainInL = 49;
+const UINT G_GearDoorMainInL_mech = 50;
+const UINT G_GearDoorMainInR = 51;
+const UINT G_GearDoorMainInR_mech = 52;
+const UINT G_GearDoorMainOutL = 53;
+const UINT G_GearDoorMainOutL_mech = 54;
+const UINT G_GearDoorMainOutR = 55;
+const UINT G_GearDoorMainOutR_mech = 56;
+const UINT G_GearDoorNoseL = 57;
+const UINT G_GearDoorNoseL_mech = 58;
+const UINT G_GearDoorNoseR = 59;
+const UINT G_GearDoorNoseR_mech = 60;
+const UINT G_GearMainL = 61;
+const UINT G_GearMainL_tyre = 62;
+const UINT G_GearMainR = 63;
+const UINT G_GearMainR_tyre = 64;
+const UINT G_GearNose = 65;
+const UINT G_GearNose_tyre = 66;
+const UINT G_Hatch = 67;
+const UINT G_Hatch_mech = 68;
+const UINT G_HoverDoorAftL_a = 69;
+const UINT G_HoverDoorAftL_a_mech = 70;
+const UINT G_HoverDoorAftL_b = 71;
+const UINT G_HoverDoorAftL_b_mech = 72;
+const UINT G_HoverDoorAftR_a = 73;
+const UINT G_HoverDoorAftR_a_mech = 74;
+const UINT G_HoverDoorAftR_b = 75;
+const UINT G_HoverDoorAftR_b_mech = 76;
+const UINT G_HoverDoorFwd_a = 77;
+const UINT G_HoverDoorFwd_a_mech = 78;
+const UINT G_HoverDoorFwd_b = 79;
+const UINT G_HoverDoorFwd_b_mech = 80;
+const UINT G_Inner = 81;
+const UINT G_LampBay = 82;
+const UINT G_LampCabin = 83;
+const UINT G_LampDock = 84;
+const UINT G_LampFlood = 85;
+const UINT G_LampLand = 86;
+const UINT G_LampWell = 87;
+const UINT G_MainBraceL_lo = 88;
+const UINT G_MainBraceL_up = 89;
+const UINT G_MainBraceR_lo = 90;
+const UINT G_MainBraceR_up = 91;
+const UINT G_MainDoorInJackL_cyl = 92;
+const UINT G_MainDoorInJackL_rod = 93;
+const UINT G_MainDoorInJackR_cyl = 94;
+const UINT G_MainDoorInJackR_rod = 95;
+const UINT G_MainDoorOutJackL_cyl = 96;
+const UINT G_MainDoorOutJackL_rod = 97;
+const UINT G_MainDoorOutJackR_cyl = 98;
+const UINT G_MainDoorOutJackR_rod = 99;
+const UINT G_MainGearJackL_cyl = 100;
+const UINT G_MainGearJackL_rod = 101;
+const UINT G_MainGearJackR_cyl = 102;
+const UINT G_MainGearJackR_rod = 103;
+const UINT G_MechAft = 104;
+const UINT G_MechBay = 105;
+const UINT G_MechFwd = 106;
+const UINT G_MechNose = 107;
+const UINT G_NoseBraceL_lo = 108;
+const UINT G_NoseBraceL_up = 109;
+const UINT G_NoseBraceR_lo = 110;
+const UINT G_NoseBraceR_up = 111;
+const UINT G_NoseDoorJackL_cyl = 112;
+const UINT G_NoseDoorJackL_rod = 113;
+const UINT G_NoseDoorJackR_cyl = 114;
+const UINT G_NoseDoorJackR_rod = 115;
+const UINT G_NoseGearJack_cyl = 116;
+const UINT G_NoseGearJack_rod = 117;
+const UINT G_NoseL = 118;
+const UINT G_NoseL_mech = 119;
+const UINT G_NoseL_tps = 120;
+const UINT G_NoseR = 121;
+const UINT G_NoseR_mech = 122;
+const UINT G_NoseR_tps = 123;
+const UINT G_Radiator1L_a = 124;
+const UINT G_Radiator1L_a_mech = 125;
+const UINT G_Radiator1L_b = 126;
+const UINT G_Radiator1L_b_mech = 127;
+const UINT G_Radiator1R_a = 128;
+const UINT G_Radiator1R_a_mech = 129;
+const UINT G_Radiator1R_b = 130;
+const UINT G_Radiator1R_b_mech = 131;
+const UINT G_Radiator2L_a = 132;
+const UINT G_Radiator2L_a_mech = 133;
+const UINT G_Radiator2L_b = 134;
+const UINT G_Radiator2L_b_mech = 135;
+const UINT G_Radiator2R_a = 136;
+const UINT G_Radiator2R_a_mech = 137;
+const UINT G_Radiator2R_b = 138;
+const UINT G_Radiator2R_b_mech = 139;
+const UINT G_Reactors = 140;
+const UINT G_RetroCoverL = 141;
+const UINT G_RetroCoverL_mech = 142;
+const UINT G_RetroCoverR = 143;
+const UINT G_RetroCoverR_mech = 144;
+const UINT G_RudderL = 145;
+const UINT G_RudderR = 146;
+const UINT G_Structure = 147;
+const UINT G_Tanks = 148;
+const UINT G_Tps2 = 149;
+const UINT G_Glass = 150;
+const UINT NGROUP = 151;
 
 // ---- hinges: every moving part as the hull models it. A hinge turns its groups by angle [deg] about the
 // axis through ref (right-handed in these coordinates) or slides them by shift, as the animation runs
@@ -77,112 +167,538 @@ const UINT NGROUP = 61;
 // stored with every animation at 0.
 struct Hinge { bool slide; double t0, t1; VECTOR3 ref, vec; double angle; int parent; const UINT *grp; UINT ngrp; };
 struct Anim { const char *name; const Hinge *hinge; int n; double lo, hi; };   // lo, hi: a control surface's range [deg] (0, 0: none)
-static const UINT g_bay_0[] = {G_BayDoorL_a, G_BayDoorL_b};
-static const UINT g_bay_1[] = {G_BayDoorR_a, G_BayDoorR_b};
+static const UINT g_bay_0[] = {G_BayDoorL_a, G_BayDoorL_a_mech, G_BayDoorL_b, G_BayDoorL_b_mech};
+static const UINT g_bay_1[] = {G_BayDoorR_a, G_BayDoorR_a_mech, G_BayDoorR_b, G_BayDoorR_b_mech};
 static const Hinge h_bay[] = {
-	{false, 0.000, 1.000, _V(-1.2500, 1.3054, 0.0000), _V(0.0000, 0.0000, 1.0000), 150.00, -1, g_bay_0, 2},
-	{false, 0.000, 1.000, _V(1.2500, 1.3054, 0.0000), _V(0.0000, 0.0000, 1.0000), -150.00, -1, g_bay_1, 2},
+	{false, 0.000, 1.000, _V(-1.2500, 1.3054, 0.0000), _V(0.0000, 0.0000, 1.0000), 150.000, -1, g_bay_0, 4},
+	{false, 0.000, 1.000, _V(1.2500, 1.3054, 0.0000), _V(0.0000, 0.0000, 1.0000), -150.000, -1, g_bay_1, 4},
 };
-static const UINT g_brake_0[] = {G_BrakeDownL};
-static const UINT g_brake_1[] = {G_BrakeDownR};
-static const UINT g_brake_2[] = {G_BrakeUpL};
-static const UINT g_brake_3[] = {G_BrakeUpR};
+static const UINT g_brake_0[] = {G_BrakeDownL, G_BrakeDownL_mech};
+static const UINT g_brake_1[] = {G_BrakeDownR, G_BrakeDownR_mech};
+static const UINT g_brake_2[] = {G_BrakeUpL, G_BrakeUpL_mech};
+static const UINT g_brake_3[] = {G_BrakeUpR, G_BrakeUpR_mech};
+static const UINT g_brake_none[] = {0};
+static const UINT g_brake_6[] = {G_BrakeDownJack1L_cyl};
+static const UINT g_brake_9[] = {G_BrakeDownJack1L_rod};
+static const UINT g_brake_12[] = {G_BrakeDownJack1R_cyl};
+static const UINT g_brake_15[] = {G_BrakeDownJack1R_rod};
+static const UINT g_brake_18[] = {G_BrakeDownJack2L_cyl};
+static const UINT g_brake_21[] = {G_BrakeDownJack2L_rod};
+static const UINT g_brake_24[] = {G_BrakeDownJack2R_cyl};
+static const UINT g_brake_27[] = {G_BrakeDownJack2R_rod};
+static const UINT g_brake_30[] = {G_BrakeUpJack1L_cyl};
+static const UINT g_brake_33[] = {G_BrakeUpJack1L_rod};
+static const UINT g_brake_36[] = {G_BrakeUpJack1R_cyl};
+static const UINT g_brake_39[] = {G_BrakeUpJack1R_rod};
+static const UINT g_brake_42[] = {G_BrakeUpJack2L_cyl};
+static const UINT g_brake_45[] = {G_BrakeUpJack2L_rod};
+static const UINT g_brake_48[] = {G_BrakeUpJack2R_cyl};
+static const UINT g_brake_51[] = {G_BrakeUpJack2R_rod};
 static const Hinge h_brake[] = {
-	{false, 0.000, 1.000, _V(-2.6200, -0.5700, -6.0000), _V(1.0000, -0.0000, -0.0000), -40.00, -1, g_brake_0, 1},
-	{false, 0.000, 1.000, _V(2.6200, -0.5700, -6.0000), _V(1.0000, 0.0000, 0.0000), -40.00, -1, g_brake_1, 1},
-	{false, 0.000, 1.000, _V(-2.6200, -0.4300, -6.0000), _V(1.0000, -0.0000, -0.0000), 40.00, -1, g_brake_2, 1},
-	{false, 0.000, 1.000, _V(2.6200, -0.4300, -6.0000), _V(1.0000, 0.0000, 0.0000), 40.00, -1, g_brake_3, 1},
+	{false, 0.000, 1.000, _V(-2.6200, -0.5700, -6.0000), _V(1.0000, -0.0000, -0.0000), -40.000, -1, g_brake_0, 2},
+	{false, 0.000, 1.000, _V(2.6200, -0.5700, -6.0000), _V(1.0000, 0.0000, 0.0000), -40.000, -1, g_brake_1, 2},
+	{false, 0.000, 1.000, _V(-2.6200, -0.4300, -6.0000), _V(1.0000, -0.0000, -0.0000), 40.000, -1, g_brake_2, 2},
+	{false, 0.000, 1.000, _V(2.6200, -0.4300, -6.0000), _V(1.0000, 0.0000, 0.0000), 40.000, -1, g_brake_3, 2},
+	{false, 0.000, 0.333, _V(-3.0500, -0.4550, -6.0020), _V(1.0000, -0.0000, -0.0000), -11.859, -1, g_brake_none, 0},
+	{false, 0.333, 0.667, _V(-3.0500, -0.4550, -6.0020), _V(1.0000, -0.0000, -0.0000), -11.000, 4, g_brake_none, 0},
+	{false, 0.667, 1.000, _V(-3.0500, -0.4550, -6.0020), _V(1.0000, -0.0000, -0.0000), -10.390, 5, g_brake_6, 1},
+	{true, 0.000, 0.333, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, -0.0044, -0.0255), 0.000, 6, g_brake_none, 0},
+	{true, 0.333, 0.667, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, -0.0041, -0.0236), 0.000, 7, g_brake_none, 0},
+	{true, 0.667, 1.000, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, -0.0037, -0.0211), 0.000, 8, g_brake_9, 1},
+	{false, 0.000, 0.333, _V(3.0500, -0.4550, -6.0020), _V(1.0000, 0.0000, 0.0000), -11.859, -1, g_brake_none, 0},
+	{false, 0.333, 0.667, _V(3.0500, -0.4550, -6.0020), _V(1.0000, 0.0000, 0.0000), -11.000, 10, g_brake_none, 0},
+	{false, 0.667, 1.000, _V(3.0500, -0.4550, -6.0020), _V(1.0000, 0.0000, 0.0000), -10.390, 11, g_brake_12, 1},
+	{true, 0.000, 0.333, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0044, -0.0255), 0.000, 12, g_brake_none, 0},
+	{true, 0.333, 0.667, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0041, -0.0236), 0.000, 13, g_brake_none, 0},
+	{true, 0.667, 1.000, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0037, -0.0211), 0.000, 14, g_brake_15, 1},
+	{false, 0.000, 0.333, _V(-4.2100, -0.4550, -6.0020), _V(1.0000, -0.0000, -0.0000), -11.859, -1, g_brake_none, 0},
+	{false, 0.333, 0.667, _V(-4.2100, -0.4550, -6.0020), _V(1.0000, -0.0000, -0.0000), -11.000, 16, g_brake_none, 0},
+	{false, 0.667, 1.000, _V(-4.2100, -0.4550, -6.0020), _V(1.0000, -0.0000, -0.0000), -10.390, 17, g_brake_18, 1},
+	{true, 0.000, 0.333, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, -0.0044, -0.0255), 0.000, 18, g_brake_none, 0},
+	{true, 0.333, 0.667, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, -0.0041, -0.0236), 0.000, 19, g_brake_none, 0},
+	{true, 0.667, 1.000, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, -0.0037, -0.0211), 0.000, 20, g_brake_21, 1},
+	{false, 0.000, 0.333, _V(4.2100, -0.4550, -6.0020), _V(1.0000, 0.0000, 0.0000), -11.859, -1, g_brake_none, 0},
+	{false, 0.333, 0.667, _V(4.2100, -0.4550, -6.0020), _V(1.0000, 0.0000, 0.0000), -11.000, 22, g_brake_none, 0},
+	{false, 0.667, 1.000, _V(4.2100, -0.4550, -6.0020), _V(1.0000, 0.0000, 0.0000), -10.390, 23, g_brake_24, 1},
+	{true, 0.000, 0.333, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0044, -0.0255), 0.000, 24, g_brake_none, 0},
+	{true, 0.333, 0.667, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0041, -0.0236), 0.000, 25, g_brake_none, 0},
+	{true, 0.667, 1.000, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0037, -0.0211), 0.000, 26, g_brake_27, 1},
+	{false, 0.000, 0.333, _V(-3.1900, -0.5450, -6.0020), _V(1.0000, -0.0000, -0.0000), 11.859, -1, g_brake_none, 0},
+	{false, 0.333, 0.667, _V(-3.1900, -0.5450, -6.0020), _V(1.0000, -0.0000, -0.0000), 11.000, 28, g_brake_none, 0},
+	{false, 0.667, 1.000, _V(-3.1900, -0.5450, -6.0020), _V(1.0000, -0.0000, -0.0000), 10.390, 29, g_brake_30, 1},
+	{true, 0.000, 0.333, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, 0.0044, -0.0255), 0.000, 30, g_brake_none, 0},
+	{true, 0.333, 0.667, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, 0.0041, -0.0236), 0.000, 31, g_brake_none, 0},
+	{true, 0.667, 1.000, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, 0.0037, -0.0211), 0.000, 32, g_brake_33, 1},
+	{false, 0.000, 0.333, _V(3.1900, -0.5450, -6.0020), _V(1.0000, 0.0000, 0.0000), 11.859, -1, g_brake_none, 0},
+	{false, 0.333, 0.667, _V(3.1900, -0.5450, -6.0020), _V(1.0000, 0.0000, 0.0000), 11.000, 34, g_brake_none, 0},
+	{false, 0.667, 1.000, _V(3.1900, -0.5450, -6.0020), _V(1.0000, 0.0000, 0.0000), 10.390, 35, g_brake_36, 1},
+	{true, 0.000, 0.333, _V(0.0000, 0.0000, 0.0000), _V(0.0000, 0.0044, -0.0255), 0.000, 36, g_brake_none, 0},
+	{true, 0.333, 0.667, _V(0.0000, 0.0000, 0.0000), _V(0.0000, 0.0041, -0.0236), 0.000, 37, g_brake_none, 0},
+	{true, 0.667, 1.000, _V(0.0000, 0.0000, 0.0000), _V(0.0000, 0.0037, -0.0211), 0.000, 38, g_brake_39, 1},
+	{false, 0.000, 0.333, _V(-4.3500, -0.5450, -6.0020), _V(1.0000, -0.0000, -0.0000), 11.859, -1, g_brake_none, 0},
+	{false, 0.333, 0.667, _V(-4.3500, -0.5450, -6.0020), _V(1.0000, -0.0000, -0.0000), 11.000, 40, g_brake_none, 0},
+	{false, 0.667, 1.000, _V(-4.3500, -0.5450, -6.0020), _V(1.0000, -0.0000, -0.0000), 10.390, 41, g_brake_42, 1},
+	{true, 0.000, 0.333, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, 0.0044, -0.0255), 0.000, 42, g_brake_none, 0},
+	{true, 0.333, 0.667, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, 0.0041, -0.0236), 0.000, 43, g_brake_none, 0},
+	{true, 0.667, 1.000, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, 0.0037, -0.0211), 0.000, 44, g_brake_45, 1},
+	{false, 0.000, 0.333, _V(4.3500, -0.5450, -6.0020), _V(1.0000, 0.0000, 0.0000), 11.859, -1, g_brake_none, 0},
+	{false, 0.333, 0.667, _V(4.3500, -0.5450, -6.0020), _V(1.0000, 0.0000, 0.0000), 11.000, 46, g_brake_none, 0},
+	{false, 0.667, 1.000, _V(4.3500, -0.5450, -6.0020), _V(1.0000, 0.0000, 0.0000), 10.390, 47, g_brake_48, 1},
+	{true, 0.000, 0.333, _V(0.0000, 0.0000, 0.0000), _V(0.0000, 0.0044, -0.0255), 0.000, 48, g_brake_none, 0},
+	{true, 0.333, 0.667, _V(0.0000, 0.0000, 0.0000), _V(0.0000, 0.0041, -0.0236), 0.000, 49, g_brake_none, 0},
+	{true, 0.667, 1.000, _V(0.0000, 0.0000, 0.0000), _V(0.0000, 0.0037, -0.0211), 0.000, 50, g_brake_51, 1},
 };
 static const UINT g_elevonL_0[] = {G_ElevonL};
 static const Hinge h_elevonL[] = {
-	{false, 0.000, 1.000, _V(-4.8200, -0.5000, -6.0000), _V(1.0000, -0.0000, -0.0000), -30.00, -1, g_elevonL_0, 1},
+	{false, 0.000, 1.000, _V(-4.8200, -0.5000, -6.0000), _V(1.0000, -0.0000, -0.0000), -30.000, -1, g_elevonL_0, 1},
 };
 static const UINT g_elevonR_0[] = {G_ElevonR};
 static const Hinge h_elevonR[] = {
-	{false, 0.000, 1.000, _V(4.8200, -0.5000, -6.0000), _V(1.0000, 0.0000, 0.0000), -30.00, -1, g_elevonR_0, 1},
+	{false, 0.000, 1.000, _V(4.8200, -0.5000, -6.0000), _V(1.0000, 0.0000, 0.0000), -30.000, -1, g_elevonR_0, 1},
 };
-static const UINT g_gear_0[] = {G_GearDoorMainInL};
-static const UINT g_gear_1[] = {G_GearDoorMainInR};
-static const UINT g_gear_2[] = {G_GearDoorMainOutL};
-static const UINT g_gear_3[] = {G_GearDoorMainOutR};
-static const UINT g_gear_4[] = {G_GearDoorNoseL};
-static const UINT g_gear_5[] = {G_GearDoorNoseR};
+static const UINT g_gear_0[] = {G_GearDoorMainInL, G_GearDoorMainInL_mech};
+static const UINT g_gear_1[] = {G_GearDoorMainInR, G_GearDoorMainInR_mech};
+static const UINT g_gear_2[] = {G_GearDoorMainOutL, G_GearDoorMainOutL_mech};
+static const UINT g_gear_3[] = {G_GearDoorMainOutR, G_GearDoorMainOutR_mech};
+static const UINT g_gear_4[] = {G_GearDoorNoseL, G_GearDoorNoseL_mech};
+static const UINT g_gear_5[] = {G_GearDoorNoseR, G_GearDoorNoseR_mech};
 static const UINT g_gear_6[] = {G_GearMainL, G_GearMainL_tyre};
 static const UINT g_gear_7[] = {G_GearMainR, G_GearMainR_tyre};
-static const UINT g_gear_8[] = {G_GearNose, G_GearNose_tyre};
-static const UINT g_gear_9[] = {G_GearDoorMainInL};
-static const UINT g_gear_10[] = {G_GearDoorMainInR};
+static const UINT g_gear_8[] = {G_GearNose, G_GearNose_tyre, G_LampLand};
+static const UINT g_gear_9[] = {G_GearDoorMainInL, G_GearDoorMainInL_mech};
+static const UINT g_gear_10[] = {G_GearDoorMainInR, G_GearDoorMainInR_mech};
+static const UINT g_gear_none[] = {0};
+static const UINT g_gear_28[] = {G_MainBraceL_up};
+static const UINT g_gear_46[] = {G_MainBraceL_lo};
+static const UINT g_gear_64[] = {G_MainBraceR_up};
+static const UINT g_gear_82[] = {G_MainBraceR_lo};
+static const UINT g_gear_103[] = {G_MainDoorInJackL_cyl};
+static const UINT g_gear_124[] = {G_MainDoorInJackL_rod};
+static const UINT g_gear_145[] = {G_MainDoorInJackR_cyl};
+static const UINT g_gear_166[] = {G_MainDoorInJackR_rod};
+static const UINT g_gear_177[] = {G_MainDoorOutJackL_cyl};
+static const UINT g_gear_188[] = {G_MainDoorOutJackL_rod};
+static const UINT g_gear_199[] = {G_MainDoorOutJackR_cyl};
+static const UINT g_gear_210[] = {G_MainDoorOutJackR_rod};
+static const UINT g_gear_218[] = {G_MainGearJackL_cyl};
+static const UINT g_gear_226[] = {G_MainGearJackL_rod};
+static const UINT g_gear_234[] = {G_MainGearJackR_cyl};
+static const UINT g_gear_242[] = {G_MainGearJackR_rod};
+static const UINT g_gear_257[] = {G_NoseBraceL_up};
+static const UINT g_gear_272[] = {G_NoseBraceL_lo};
+static const UINT g_gear_287[] = {G_NoseBraceR_up};
+static const UINT g_gear_302[] = {G_NoseBraceR_lo};
+static const UINT g_gear_308[] = {G_NoseDoorJackL_cyl};
+static const UINT g_gear_314[] = {G_NoseDoorJackL_rod};
+static const UINT g_gear_320[] = {G_NoseDoorJackR_cyl};
+static const UINT g_gear_326[] = {G_NoseDoorJackR_rod};
+static const UINT g_gear_335[] = {G_NoseGearJack_cyl};
+static const UINT g_gear_344[] = {G_NoseGearJack_rod};
 static const Hinge h_gear[] = {
-	{false, 0.000, 0.300, _V(-0.5500, -1.3700, -0.6000), _V(0.0000, 0.0000, 1.0000), 95.00, -1, g_gear_0, 1},
-	{false, 0.000, 0.300, _V(0.5500, -1.3700, -0.6000), _V(0.0000, 0.0000, 1.0000), -95.00, -1, g_gear_1, 1},
-	{false, 0.000, 0.300, _V(-3.1500, -0.6973, -0.6000), _V(0.0000, 0.0000, 1.0000), -80.00, -1, g_gear_2, 1},
-	{false, 0.000, 0.300, _V(3.1500, -0.6973, -0.6000), _V(0.0000, 0.0000, 1.0000), 80.00, -1, g_gear_3, 1},
-	{false, 0.000, 0.300, _V(-0.3300, -1.3216, 6.0000), _V(0.0000, 0.0000, 1.0000), -92.00, -1, g_gear_4, 1},
-	{false, 0.000, 0.300, _V(0.3300, -1.3216, 6.0000), _V(0.0000, 0.0000, 1.0000), 92.00, -1, g_gear_5, 1},
-	{false, 0.200, 1.000, _V(-3.0000, -0.6800, -0.6000), _V(-0.0000, 0.0000, 1.0000), -84.00, -1, g_gear_6, 2},
-	{false, 0.200, 1.000, _V(3.0000, -0.6800, -0.6000), _V(0.0000, 0.0000, 1.0000), 84.00, -1, g_gear_7, 2},
-	{false, 0.200, 1.000, _V(0.0000, -0.9500, 7.0000), _V(1.0000, 0.0000, 0.0000), -95.00, -1, g_gear_8, 2},
-	{false, 0.800, 1.000, _V(-0.5500, -1.3700, -0.6000), _V(0.0000, 0.0000, 1.0000), -95.00, -1, g_gear_9, 1},
-	{false, 0.800, 1.000, _V(0.5500, -1.3700, -0.6000), _V(0.0000, 0.0000, 1.0000), 95.00, -1, g_gear_10, 1},
+	{false, 0.000, 0.300, _V(-0.5500, -1.3700, -0.6000), _V(0.0000, 0.0000, 1.0000), 95.000, -1, g_gear_0, 2},
+	{false, 0.000, 0.300, _V(0.5500, -1.3700, -0.6000), _V(0.0000, 0.0000, 1.0000), -95.000, -1, g_gear_1, 2},
+	{false, 0.000, 0.300, _V(-3.1500, -0.6973, -0.6000), _V(0.0000, 0.0000, 1.0000), -80.000, -1, g_gear_2, 2},
+	{false, 0.000, 0.300, _V(3.1500, -0.6973, -0.6000), _V(0.0000, 0.0000, 1.0000), 80.000, -1, g_gear_3, 2},
+	{false, 0.000, 0.300, _V(-0.3300, -1.3216, 6.0000), _V(0.0000, 0.0000, 1.0000), -92.000, -1, g_gear_4, 2},
+	{false, 0.000, 0.300, _V(0.3300, -1.3216, 6.0000), _V(0.0000, 0.0000, 1.0000), 92.000, -1, g_gear_5, 2},
+	{false, 0.200, 1.000, _V(-3.0000, -0.6800, -0.6000), _V(-0.0000, 0.0000, 1.0000), -84.000, -1, g_gear_6, 2},
+	{false, 0.200, 1.000, _V(3.0000, -0.6800, -0.6000), _V(0.0000, 0.0000, 1.0000), 84.000, -1, g_gear_7, 2},
+	{false, 0.200, 1.000, _V(0.0000, -0.9500, 7.0000), _V(1.0000, 0.0000, 0.0000), -95.000, -1, g_gear_8, 3},
+	{false, 0.800, 1.000, _V(-0.5500, -1.3700, -0.6000), _V(0.0000, 0.0000, 1.0000), -95.000, -1, g_gear_9, 2},
+	{false, 0.800, 1.000, _V(0.5500, -1.3700, -0.6000), _V(0.0000, 0.0000, 1.0000), 95.000, -1, g_gear_10, 2},
+	{false, 0.200, 0.244, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 2.766, -1, g_gear_none, 0},
+	{false, 0.244, 0.289, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 4.398, 11, g_gear_none, 0},
+	{false, 0.289, 0.333, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 4.951, 12, g_gear_none, 0},
+	{false, 0.333, 0.378, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 5.217, 13, g_gear_none, 0},
+	{false, 0.378, 0.422, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 5.377, 14, g_gear_none, 0},
+	{false, 0.422, 0.467, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 5.495, 15, g_gear_none, 0},
+	{false, 0.467, 0.511, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 5.593, 16, g_gear_none, 0},
+	{false, 0.511, 0.556, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 5.689, 17, g_gear_none, 0},
+	{false, 0.556, 0.600, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 5.787, 18, g_gear_none, 0},
+	{false, 0.600, 0.644, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 5.899, 19, g_gear_none, 0},
+	{false, 0.644, 0.689, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 6.029, 20, g_gear_none, 0},
+	{false, 0.689, 0.733, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 6.189, 21, g_gear_none, 0},
+	{false, 0.733, 0.778, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 6.395, 22, g_gear_none, 0},
+	{false, 0.778, 0.822, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 6.672, 23, g_gear_none, 0},
+	{false, 0.822, 0.867, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 7.065, 24, g_gear_none, 0},
+	{false, 0.867, 0.911, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 7.684, 25, g_gear_none, 0},
+	{false, 0.911, 0.956, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 8.838, 26, g_gear_none, 0},
+	{false, 0.956, 1.000, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 12.378, 27, g_gear_28, 1},
+	{false, 0.200, 0.244, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -6.476, 28, g_gear_none, 0},
+	{false, 0.244, 0.289, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -6.518, 29, g_gear_none, 0},
+	{false, 0.289, 0.333, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -6.559, 30, g_gear_none, 0},
+	{false, 0.333, 0.378, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -6.611, 31, g_gear_none, 0},
+	{false, 0.378, 0.422, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -6.676, 32, g_gear_none, 0},
+	{false, 0.422, 0.467, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -6.755, 33, g_gear_none, 0},
+	{false, 0.467, 0.511, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -6.854, 34, g_gear_none, 0},
+	{false, 0.511, 0.556, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -6.975, 35, g_gear_none, 0},
+	{false, 0.556, 0.600, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -7.125, 36, g_gear_none, 0},
+	{false, 0.600, 0.644, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -7.311, 37, g_gear_none, 0},
+	{false, 0.644, 0.689, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -7.546, 38, g_gear_none, 0},
+	{false, 0.689, 0.733, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -7.846, 39, g_gear_none, 0},
+	{false, 0.733, 0.778, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -8.240, 40, g_gear_none, 0},
+	{false, 0.778, 0.822, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -8.778, 41, g_gear_none, 0},
+	{false, 0.822, 0.867, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -9.556, 42, g_gear_none, 0},
+	{false, 0.867, 0.911, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -10.784, 43, g_gear_none, 0},
+	{false, 0.911, 0.956, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -13.085, 44, g_gear_none, 0},
+	{false, 0.956, 1.000, _V(-1.9246, -0.6684, -0.7150), _V(0.0000, -0.0000, -1.0000), -20.159, 45, g_gear_46, 1},
+	{false, 0.200, 0.244, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 2.766, -1, g_gear_none, 0},
+	{false, 0.244, 0.289, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 4.398, 47, g_gear_none, 0},
+	{false, 0.289, 0.333, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 4.951, 48, g_gear_none, 0},
+	{false, 0.333, 0.378, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 5.217, 49, g_gear_none, 0},
+	{false, 0.378, 0.422, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 5.377, 50, g_gear_none, 0},
+	{false, 0.422, 0.467, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 5.495, 51, g_gear_none, 0},
+	{false, 0.467, 0.511, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 5.593, 52, g_gear_none, 0},
+	{false, 0.511, 0.556, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 5.689, 53, g_gear_none, 0},
+	{false, 0.556, 0.600, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 5.787, 54, g_gear_none, 0},
+	{false, 0.600, 0.644, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 5.899, 55, g_gear_none, 0},
+	{false, 0.644, 0.689, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 6.029, 56, g_gear_none, 0},
+	{false, 0.689, 0.733, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 6.189, 57, g_gear_none, 0},
+	{false, 0.733, 0.778, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 6.395, 58, g_gear_none, 0},
+	{false, 0.778, 0.822, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 6.672, 59, g_gear_none, 0},
+	{false, 0.822, 0.867, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 7.065, 60, g_gear_none, 0},
+	{false, 0.867, 0.911, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 7.684, 61, g_gear_none, 0},
+	{false, 0.911, 0.956, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 8.838, 62, g_gear_none, 0},
+	{false, 0.956, 1.000, _V(2.3720, -0.6040, -0.7150), _V(0.0000, 0.0000, 1.0000), 12.378, 63, g_gear_64, 1},
+	{false, 0.200, 0.244, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -6.476, 64, g_gear_none, 0},
+	{false, 0.244, 0.289, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -6.518, 65, g_gear_none, 0},
+	{false, 0.289, 0.333, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -6.559, 66, g_gear_none, 0},
+	{false, 0.333, 0.378, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -6.611, 67, g_gear_none, 0},
+	{false, 0.378, 0.422, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -6.676, 68, g_gear_none, 0},
+	{false, 0.422, 0.467, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -6.755, 69, g_gear_none, 0},
+	{false, 0.467, 0.511, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -6.854, 70, g_gear_none, 0},
+	{false, 0.511, 0.556, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -6.975, 71, g_gear_none, 0},
+	{false, 0.556, 0.600, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -7.125, 72, g_gear_none, 0},
+	{false, 0.600, 0.644, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -7.311, 73, g_gear_none, 0},
+	{false, 0.644, 0.689, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -7.546, 74, g_gear_none, 0},
+	{false, 0.689, 0.733, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -7.846, 75, g_gear_none, 0},
+	{false, 0.733, 0.778, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -8.240, 76, g_gear_none, 0},
+	{false, 0.778, 0.822, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -8.778, 77, g_gear_none, 0},
+	{false, 0.822, 0.867, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -9.556, 78, g_gear_none, 0},
+	{false, 0.867, 0.911, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -10.784, 79, g_gear_none, 0},
+	{false, 0.911, 0.956, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -13.085, 80, g_gear_none, 0},
+	{false, 0.956, 1.000, _V(1.9246, -0.6684, -0.7150), _V(0.0000, 0.0000, 1.0000), -20.159, 81, g_gear_82, 1},
+	{false, 0.000, 0.043, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), -1.238, -1, g_gear_none, 0},
+	{false, 0.043, 0.086, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), -2.251, 83, g_gear_none, 0},
+	{false, 0.086, 0.129, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), -2.956, 84, g_gear_none, 0},
+	{false, 0.129, 0.171, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), -3.450, 85, g_gear_none, 0},
+	{false, 0.171, 0.214, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), -3.795, 86, g_gear_none, 0},
+	{false, 0.214, 0.257, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), -4.031, 87, g_gear_none, 0},
+	{false, 0.257, 0.300, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), -4.180, 88, g_gear_none, 0},
+	{false, 0.300, 0.371, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 0.000, 89, g_gear_none, 0},
+	{false, 0.371, 0.443, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 0.000, 90, g_gear_none, 0},
+	{false, 0.443, 0.514, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 0.000, 91, g_gear_none, 0},
+	{false, 0.514, 0.586, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 0.000, 92, g_gear_none, 0},
+	{false, 0.586, 0.657, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 0.000, 93, g_gear_none, 0},
+	{false, 0.657, 0.729, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 0.000, 94, g_gear_none, 0},
+	{false, 0.729, 0.800, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 0.000, 95, g_gear_none, 0},
+	{false, 0.800, 0.829, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 4.180, 96, g_gear_none, 0},
+	{false, 0.829, 0.857, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 4.031, 97, g_gear_none, 0},
+	{false, 0.857, 0.886, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 3.795, 98, g_gear_none, 0},
+	{false, 0.886, 0.914, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 3.450, 99, g_gear_none, 0},
+	{false, 0.914, 0.943, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 2.956, 100, g_gear_none, 0},
+	{false, 0.943, 0.971, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 2.251, 101, g_gear_none, 0},
+	{false, 0.971, 1.000, _V(-0.6120, -0.6450, -0.2050), _V(0.0000, -0.0000, -1.0000), 1.238, 102, g_gear_103, 1},
+	{true, 0.000, 0.043, _V(0.0000, 0.0000, 0.0000), _V(-0.0297, -0.0718, 0.0000), 0.000, 103, g_gear_none, 0},
+	{true, 0.043, 0.086, _V(0.0000, 0.0000, 0.0000), _V(-0.0278, -0.0674, 0.0000), 0.000, 104, g_gear_none, 0},
+	{true, 0.086, 0.129, _V(0.0000, 0.0000, 0.0000), _V(-0.0251, -0.0607, 0.0000), 0.000, 105, g_gear_none, 0},
+	{true, 0.129, 0.171, _V(0.0000, 0.0000, 0.0000), _V(-0.0216, -0.0523, 0.0000), 0.000, 106, g_gear_none, 0},
+	{true, 0.171, 0.214, _V(0.0000, 0.0000, 0.0000), _V(-0.0176, -0.0427, 0.0000), 0.000, 107, g_gear_none, 0},
+	{true, 0.214, 0.257, _V(0.0000, 0.0000, 0.0000), _V(-0.0133, -0.0321, 0.0000), 0.000, 108, g_gear_none, 0},
+	{true, 0.257, 0.300, _V(0.0000, 0.0000, 0.0000), _V(-0.0086, -0.0208, 0.0000), 0.000, 109, g_gear_none, 0},
+	{true, 0.300, 0.371, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, -0.0000, 0.0000), 0.000, 110, g_gear_none, 0},
+	{true, 0.371, 0.443, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, -0.0000, 0.0000), 0.000, 111, g_gear_none, 0},
+	{true, 0.443, 0.514, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, -0.0000, 0.0000), 0.000, 112, g_gear_none, 0},
+	{true, 0.514, 0.586, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, -0.0000, 0.0000), 0.000, 113, g_gear_none, 0},
+	{true, 0.586, 0.657, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, -0.0000, 0.0000), 0.000, 114, g_gear_none, 0},
+	{true, 0.657, 0.729, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, -0.0000, 0.0000), 0.000, 115, g_gear_none, 0},
+	{true, 0.729, 0.800, _V(0.0000, 0.0000, 0.0000), _V(-0.0000, -0.0000, 0.0000), 0.000, 116, g_gear_none, 0},
+	{true, 0.800, 0.829, _V(0.0000, 0.0000, 0.0000), _V(0.0086, 0.0208, -0.0000), 0.000, 117, g_gear_none, 0},
+	{true, 0.829, 0.857, _V(0.0000, 0.0000, 0.0000), _V(0.0133, 0.0321, -0.0000), 0.000, 118, g_gear_none, 0},
+	{true, 0.857, 0.886, _V(0.0000, 0.0000, 0.0000), _V(0.0176, 0.0427, -0.0000), 0.000, 119, g_gear_none, 0},
+	{true, 0.886, 0.914, _V(0.0000, 0.0000, 0.0000), _V(0.0216, 0.0523, -0.0000), 0.000, 120, g_gear_none, 0},
+	{true, 0.914, 0.943, _V(0.0000, 0.0000, 0.0000), _V(0.0251, 0.0607, -0.0000), 0.000, 121, g_gear_none, 0},
+	{true, 0.943, 0.971, _V(0.0000, 0.0000, 0.0000), _V(0.0278, 0.0674, -0.0000), 0.000, 122, g_gear_none, 0},
+	{true, 0.971, 1.000, _V(0.0000, 0.0000, 0.0000), _V(0.0297, 0.0718, -0.0000), 0.000, 123, g_gear_124, 1},
+	{false, 0.000, 0.043, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), -1.238, -1, g_gear_none, 0},
+	{false, 0.043, 0.086, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), -2.251, 125, g_gear_none, 0},
+	{false, 0.086, 0.129, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), -2.956, 126, g_gear_none, 0},
+	{false, 0.129, 0.171, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), -3.450, 127, g_gear_none, 0},
+	{false, 0.171, 0.214, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), -3.795, 128, g_gear_none, 0},
+	{false, 0.214, 0.257, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), -4.031, 129, g_gear_none, 0},
+	{false, 0.257, 0.300, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), -4.180, 130, g_gear_none, 0},
+	{false, 0.300, 0.371, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 0.000, 131, g_gear_none, 0},
+	{false, 0.371, 0.443, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 0.000, 132, g_gear_none, 0},
+	{false, 0.443, 0.514, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 0.000, 133, g_gear_none, 0},
+	{false, 0.514, 0.586, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 0.000, 134, g_gear_none, 0},
+	{false, 0.586, 0.657, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 0.000, 135, g_gear_none, 0},
+	{false, 0.657, 0.729, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 0.000, 136, g_gear_none, 0},
+	{false, 0.729, 0.800, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 0.000, 137, g_gear_none, 0},
+	{false, 0.800, 0.829, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 4.180, 138, g_gear_none, 0},
+	{false, 0.829, 0.857, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 4.031, 139, g_gear_none, 0},
+	{false, 0.857, 0.886, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 3.795, 140, g_gear_none, 0},
+	{false, 0.886, 0.914, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 3.450, 141, g_gear_none, 0},
+	{false, 0.914, 0.943, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 2.956, 142, g_gear_none, 0},
+	{false, 0.943, 0.971, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 2.251, 143, g_gear_none, 0},
+	{false, 0.971, 1.000, _V(0.6120, -0.6450, -0.2050), _V(0.0000, 0.0000, 1.0000), 1.238, 144, g_gear_145, 1},
+	{true, 0.000, 0.043, _V(0.0000, 0.0000, 0.0000), _V(0.0297, -0.0718, 0.0000), 0.000, 145, g_gear_none, 0},
+	{true, 0.043, 0.086, _V(0.0000, 0.0000, 0.0000), _V(0.0278, -0.0674, 0.0000), 0.000, 146, g_gear_none, 0},
+	{true, 0.086, 0.129, _V(0.0000, 0.0000, 0.0000), _V(0.0251, -0.0607, 0.0000), 0.000, 147, g_gear_none, 0},
+	{true, 0.129, 0.171, _V(0.0000, 0.0000, 0.0000), _V(0.0216, -0.0523, 0.0000), 0.000, 148, g_gear_none, 0},
+	{true, 0.171, 0.214, _V(0.0000, 0.0000, 0.0000), _V(0.0176, -0.0427, 0.0000), 0.000, 149, g_gear_none, 0},
+	{true, 0.214, 0.257, _V(0.0000, 0.0000, 0.0000), _V(0.0133, -0.0321, 0.0000), 0.000, 150, g_gear_none, 0},
+	{true, 0.257, 0.300, _V(0.0000, 0.0000, 0.0000), _V(0.0086, -0.0208, 0.0000), 0.000, 151, g_gear_none, 0},
+	{true, 0.300, 0.371, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0000, 0.0000), 0.000, 152, g_gear_none, 0},
+	{true, 0.371, 0.443, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0000, 0.0000), 0.000, 153, g_gear_none, 0},
+	{true, 0.443, 0.514, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0000, 0.0000), 0.000, 154, g_gear_none, 0},
+	{true, 0.514, 0.586, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0000, 0.0000), 0.000, 155, g_gear_none, 0},
+	{true, 0.586, 0.657, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0000, 0.0000), 0.000, 156, g_gear_none, 0},
+	{true, 0.657, 0.729, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0000, 0.0000), 0.000, 157, g_gear_none, 0},
+	{true, 0.729, 0.800, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0000, 0.0000), 0.000, 158, g_gear_none, 0},
+	{true, 0.800, 0.829, _V(0.0000, 0.0000, 0.0000), _V(-0.0086, 0.0208, -0.0000), 0.000, 159, g_gear_none, 0},
+	{true, 0.829, 0.857, _V(0.0000, 0.0000, 0.0000), _V(-0.0133, 0.0321, -0.0000), 0.000, 160, g_gear_none, 0},
+	{true, 0.857, 0.886, _V(0.0000, 0.0000, 0.0000), _V(-0.0176, 0.0427, -0.0000), 0.000, 161, g_gear_none, 0},
+	{true, 0.886, 0.914, _V(0.0000, 0.0000, 0.0000), _V(-0.0216, 0.0523, -0.0000), 0.000, 162, g_gear_none, 0},
+	{true, 0.914, 0.943, _V(0.0000, 0.0000, 0.0000), _V(-0.0251, 0.0607, -0.0000), 0.000, 163, g_gear_none, 0},
+	{true, 0.943, 0.971, _V(0.0000, 0.0000, 0.0000), _V(-0.0278, 0.0674, -0.0000), 0.000, 164, g_gear_none, 0},
+	{true, 0.971, 1.000, _V(0.0000, 0.0000, 0.0000), _V(-0.0297, 0.0718, -0.0000), 0.000, 165, g_gear_166, 1},
+	{false, 0.000, 0.027, _V(-1.8600, -0.6120, -0.2620), _V(0.0000, -0.0000, -1.0000), -4.860, -1, g_gear_none, 0},
+	{false, 0.027, 0.054, _V(-1.8600, -0.6120, -0.2620), _V(0.0000, -0.0000, -1.0000), -4.401, 167, g_gear_none, 0},
+	{false, 0.054, 0.082, _V(-1.8600, -0.6120, -0.2620), _V(0.0000, -0.0000, -1.0000), -3.752, 168, g_gear_none, 0},
+	{false, 0.082, 0.109, _V(-1.8600, -0.6120, -0.2620), _V(0.0000, -0.0000, -1.0000), -3.018, 169, g_gear_none, 0},
+	{false, 0.109, 0.136, _V(-1.8600, -0.6120, -0.2620), _V(0.0000, -0.0000, -1.0000), -2.280, 170, g_gear_none, 0},
+	{false, 0.136, 0.164, _V(-1.8600, -0.6120, -0.2620), _V(0.0000, -0.0000, -1.0000), -1.591, 171, g_gear_none, 0},
+	{false, 0.164, 0.191, _V(-1.8600, -0.6120, -0.2620), _V(0.0000, -0.0000, -1.0000), -0.979, 172, g_gear_none, 0},
+	{false, 0.191, 0.218, _V(-1.8600, -0.6120, -0.2620), _V(0.0000, -0.0000, -1.0000), -0.449, 173, g_gear_none, 0},
+	{false, 0.218, 0.245, _V(-1.8600, -0.6120, -0.2620), _V(0.0000, -0.0000, -1.0000), 0.002, 174, g_gear_none, 0},
+	{false, 0.245, 0.273, _V(-1.8600, -0.6120, -0.2620), _V(0.0000, -0.0000, -1.0000), 0.383, 175, g_gear_none, 0},
+	{false, 0.273, 0.300, _V(-1.8600, -0.6120, -0.2620), _V(0.0000, -0.0000, -1.0000), 0.703, 176, g_gear_177, 1},
+	{true, 0.000, 0.027, _V(0.0000, 0.0000, 0.0000), _V(-0.0150, -0.0017, 0.0000), 0.000, 177, g_gear_none, 0},
+	{true, 0.027, 0.054, _V(0.0000, 0.0000, 0.0000), _V(-0.0281, -0.0033, 0.0000), 0.000, 178, g_gear_none, 0},
+	{true, 0.054, 0.082, _V(0.0000, 0.0000, 0.0000), _V(-0.0395, -0.0046, 0.0000), 0.000, 179, g_gear_none, 0},
+	{true, 0.082, 0.109, _V(0.0000, 0.0000, 0.0000), _V(-0.0488, -0.0056, 0.0000), 0.000, 180, g_gear_none, 0},
+	{true, 0.109, 0.136, _V(0.0000, 0.0000, 0.0000), _V(-0.0559, -0.0065, 0.0000), 0.000, 181, g_gear_none, 0},
+	{true, 0.136, 0.164, _V(0.0000, 0.0000, 0.0000), _V(-0.0610, -0.0071, 0.0000), 0.000, 182, g_gear_none, 0},
+	{true, 0.164, 0.191, _V(0.0000, 0.0000, 0.0000), _V(-0.0644, -0.0075, 0.0000), 0.000, 183, g_gear_none, 0},
+	{true, 0.191, 0.218, _V(0.0000, 0.0000, 0.0000), _V(-0.0662, -0.0077, 0.0000), 0.000, 184, g_gear_none, 0},
+	{true, 0.218, 0.245, _V(0.0000, 0.0000, 0.0000), _V(-0.0668, -0.0077, 0.0000), 0.000, 185, g_gear_none, 0},
+	{true, 0.245, 0.273, _V(0.0000, 0.0000, 0.0000), _V(-0.0663, -0.0077, 0.0000), 0.000, 186, g_gear_none, 0},
+	{true, 0.273, 0.300, _V(0.0000, 0.0000, 0.0000), _V(-0.0648, -0.0075, 0.0000), 0.000, 187, g_gear_188, 1},
+	{false, 0.000, 0.027, _V(1.8600, -0.6120, -0.2620), _V(0.0000, 0.0000, 1.0000), -4.860, -1, g_gear_none, 0},
+	{false, 0.027, 0.054, _V(1.8600, -0.6120, -0.2620), _V(0.0000, 0.0000, 1.0000), -4.401, 189, g_gear_none, 0},
+	{false, 0.054, 0.082, _V(1.8600, -0.6120, -0.2620), _V(0.0000, 0.0000, 1.0000), -3.752, 190, g_gear_none, 0},
+	{false, 0.082, 0.109, _V(1.8600, -0.6120, -0.2620), _V(0.0000, 0.0000, 1.0000), -3.018, 191, g_gear_none, 0},
+	{false, 0.109, 0.136, _V(1.8600, -0.6120, -0.2620), _V(0.0000, 0.0000, 1.0000), -2.280, 192, g_gear_none, 0},
+	{false, 0.136, 0.164, _V(1.8600, -0.6120, -0.2620), _V(0.0000, 0.0000, 1.0000), -1.591, 193, g_gear_none, 0},
+	{false, 0.164, 0.191, _V(1.8600, -0.6120, -0.2620), _V(0.0000, 0.0000, 1.0000), -0.979, 194, g_gear_none, 0},
+	{false, 0.191, 0.218, _V(1.8600, -0.6120, -0.2620), _V(0.0000, 0.0000, 1.0000), -0.449, 195, g_gear_none, 0},
+	{false, 0.218, 0.245, _V(1.8600, -0.6120, -0.2620), _V(0.0000, 0.0000, 1.0000), 0.002, 196, g_gear_none, 0},
+	{false, 0.245, 0.273, _V(1.8600, -0.6120, -0.2620), _V(0.0000, 0.0000, 1.0000), 0.383, 197, g_gear_none, 0},
+	{false, 0.273, 0.300, _V(1.8600, -0.6120, -0.2620), _V(0.0000, 0.0000, 1.0000), 0.703, 198, g_gear_199, 1},
+	{true, 0.000, 0.027, _V(0.0000, 0.0000, 0.0000), _V(0.0150, -0.0017, 0.0000), 0.000, 199, g_gear_none, 0},
+	{true, 0.027, 0.054, _V(0.0000, 0.0000, 0.0000), _V(0.0281, -0.0033, 0.0000), 0.000, 200, g_gear_none, 0},
+	{true, 0.054, 0.082, _V(0.0000, 0.0000, 0.0000), _V(0.0395, -0.0046, 0.0000), 0.000, 201, g_gear_none, 0},
+	{true, 0.082, 0.109, _V(0.0000, 0.0000, 0.0000), _V(0.0488, -0.0056, 0.0000), 0.000, 202, g_gear_none, 0},
+	{true, 0.109, 0.136, _V(0.0000, 0.0000, 0.0000), _V(0.0559, -0.0065, 0.0000), 0.000, 203, g_gear_none, 0},
+	{true, 0.136, 0.164, _V(0.0000, 0.0000, 0.0000), _V(0.0610, -0.0071, 0.0000), 0.000, 204, g_gear_none, 0},
+	{true, 0.164, 0.191, _V(0.0000, 0.0000, 0.0000), _V(0.0644, -0.0075, 0.0000), 0.000, 205, g_gear_none, 0},
+	{true, 0.191, 0.218, _V(0.0000, 0.0000, 0.0000), _V(0.0662, -0.0077, 0.0000), 0.000, 206, g_gear_none, 0},
+	{true, 0.218, 0.245, _V(0.0000, 0.0000, 0.0000), _V(0.0668, -0.0077, 0.0000), 0.000, 207, g_gear_none, 0},
+	{true, 0.245, 0.273, _V(0.0000, 0.0000, 0.0000), _V(0.0663, -0.0077, 0.0000), 0.000, 208, g_gear_none, 0},
+	{true, 0.273, 0.300, _V(0.0000, 0.0000, 0.0000), _V(0.0648, -0.0075, 0.0000), 0.000, 209, g_gear_210, 1},
+	{false, 0.200, 0.300, _V(-1.8400, -0.6060, -0.4850), _V(0.0000, -0.0000, -1.0000), -3.799, -1, g_gear_none, 0},
+	{false, 0.300, 0.400, _V(-1.8400, -0.6060, -0.4850), _V(0.0000, -0.0000, -1.0000), -3.636, 211, g_gear_none, 0},
+	{false, 0.400, 0.500, _V(-1.8400, -0.6060, -0.4850), _V(0.0000, -0.0000, -1.0000), -3.215, 212, g_gear_none, 0},
+	{false, 0.500, 0.600, _V(-1.8400, -0.6060, -0.4850), _V(0.0000, -0.0000, -1.0000), -2.616, 213, g_gear_none, 0},
+	{false, 0.600, 0.700, _V(-1.8400, -0.6060, -0.4850), _V(0.0000, -0.0000, -1.0000), -1.935, 214, g_gear_none, 0},
+	{false, 0.700, 0.800, _V(-1.8400, -0.6060, -0.4850), _V(0.0000, -0.0000, -1.0000), -1.245, 215, g_gear_none, 0},
+	{false, 0.800, 0.900, _V(-1.8400, -0.6060, -0.4850), _V(0.0000, -0.0000, -1.0000), -0.600, 216, g_gear_none, 0},
+	{false, 0.900, 1.000, _V(-1.8400, -0.6060, -0.4850), _V(0.0000, -0.0000, -1.0000), -0.026, 217, g_gear_218, 1},
+	{true, 0.200, 0.300, _V(0.0000, 0.0000, 0.0000), _V(-0.0008, -0.0000, 0.0000), 0.000, 218, g_gear_none, 0},
+	{true, 0.300, 0.400, _V(0.0000, 0.0000, 0.0000), _V(-0.0147, -0.0005, 0.0000), 0.000, 219, g_gear_none, 0},
+	{true, 0.400, 0.500, _V(0.0000, 0.0000, 0.0000), _V(-0.0274, -0.0009, 0.0000), 0.000, 220, g_gear_none, 0},
+	{true, 0.500, 0.600, _V(0.0000, 0.0000, 0.0000), _V(-0.0382, -0.0013, 0.0000), 0.000, 221, g_gear_none, 0},
+	{true, 0.600, 0.700, _V(0.0000, 0.0000, 0.0000), _V(-0.0465, -0.0016, 0.0000), 0.000, 222, g_gear_none, 0},
+	{true, 0.700, 0.800, _V(0.0000, 0.0000, 0.0000), _V(-0.0522, -0.0018, 0.0000), 0.000, 223, g_gear_none, 0},
+	{true, 0.800, 0.900, _V(0.0000, 0.0000, 0.0000), _V(-0.0555, -0.0019, 0.0000), 0.000, 224, g_gear_none, 0},
+	{true, 0.900, 1.000, _V(0.0000, 0.0000, 0.0000), _V(-0.0566, -0.0019, 0.0000), 0.000, 225, g_gear_226, 1},
+	{false, 0.200, 0.300, _V(1.8400, -0.6060, -0.4850), _V(0.0000, 0.0000, 1.0000), -3.799, -1, g_gear_none, 0},
+	{false, 0.300, 0.400, _V(1.8400, -0.6060, -0.4850), _V(0.0000, 0.0000, 1.0000), -3.636, 227, g_gear_none, 0},
+	{false, 0.400, 0.500, _V(1.8400, -0.6060, -0.4850), _V(0.0000, 0.0000, 1.0000), -3.215, 228, g_gear_none, 0},
+	{false, 0.500, 0.600, _V(1.8400, -0.6060, -0.4850), _V(0.0000, 0.0000, 1.0000), -2.616, 229, g_gear_none, 0},
+	{false, 0.600, 0.700, _V(1.8400, -0.6060, -0.4850), _V(0.0000, 0.0000, 1.0000), -1.935, 230, g_gear_none, 0},
+	{false, 0.700, 0.800, _V(1.8400, -0.6060, -0.4850), _V(0.0000, 0.0000, 1.0000), -1.245, 231, g_gear_none, 0},
+	{false, 0.800, 0.900, _V(1.8400, -0.6060, -0.4850), _V(0.0000, 0.0000, 1.0000), -0.600, 232, g_gear_none, 0},
+	{false, 0.900, 1.000, _V(1.8400, -0.6060, -0.4850), _V(0.0000, 0.0000, 1.0000), -0.026, 233, g_gear_234, 1},
+	{true, 0.200, 0.300, _V(0.0000, 0.0000, 0.0000), _V(0.0008, -0.0000, 0.0000), 0.000, 234, g_gear_none, 0},
+	{true, 0.300, 0.400, _V(0.0000, 0.0000, 0.0000), _V(0.0147, -0.0005, 0.0000), 0.000, 235, g_gear_none, 0},
+	{true, 0.400, 0.500, _V(0.0000, 0.0000, 0.0000), _V(0.0274, -0.0009, 0.0000), 0.000, 236, g_gear_none, 0},
+	{true, 0.500, 0.600, _V(0.0000, 0.0000, 0.0000), _V(0.0382, -0.0013, 0.0000), 0.000, 237, g_gear_none, 0},
+	{true, 0.600, 0.700, _V(0.0000, 0.0000, 0.0000), _V(0.0465, -0.0016, 0.0000), 0.000, 238, g_gear_none, 0},
+	{true, 0.700, 0.800, _V(0.0000, 0.0000, 0.0000), _V(0.0522, -0.0018, 0.0000), 0.000, 239, g_gear_none, 0},
+	{true, 0.800, 0.900, _V(0.0000, 0.0000, 0.0000), _V(0.0555, -0.0019, 0.0000), 0.000, 240, g_gear_none, 0},
+	{true, 0.900, 1.000, _V(0.0000, 0.0000, 0.0000), _V(0.0566, -0.0019, 0.0000), 0.000, 241, g_gear_242, 1},
+	{false, 0.200, 0.253, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 4.853, -1, g_gear_none, 0},
+	{false, 0.253, 0.307, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 3.577, 243, g_gear_none, 0},
+	{false, 0.307, 0.360, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 2.806, 244, g_gear_none, 0},
+	{false, 0.360, 0.413, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 2.317, 245, g_gear_none, 0},
+	{false, 0.413, 0.467, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.999, 246, g_gear_none, 0},
+	{false, 0.467, 0.520, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.794, 247, g_gear_none, 0},
+	{false, 0.520, 0.573, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.668, 248, g_gear_none, 0},
+	{false, 0.573, 0.627, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.604, 249, g_gear_none, 0},
+	{false, 0.627, 0.680, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.597, 250, g_gear_none, 0},
+	{false, 0.680, 0.733, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.647, 251, g_gear_none, 0},
+	{false, 0.733, 0.787, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.766, 252, g_gear_none, 0},
+	{false, 0.787, 0.840, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.987, 253, g_gear_none, 0},
+	{false, 0.840, 0.893, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 2.381, 254, g_gear_none, 0},
+	{false, 0.893, 0.947, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 3.168, 255, g_gear_none, 0},
+	{false, 0.947, 1.000, _V(-0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 5.427, 256, g_gear_257, 1},
+	{false, 0.200, 0.253, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -6.743, 257, g_gear_none, 0},
+	{false, 0.253, 0.307, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -6.946, 258, g_gear_none, 0},
+	{false, 0.307, 0.360, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.093, 259, g_gear_none, 0},
+	{false, 0.360, 0.413, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.218, 260, g_gear_none, 0},
+	{false, 0.413, 0.467, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.338, 261, g_gear_none, 0},
+	{false, 0.467, 0.520, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.464, 262, g_gear_none, 0},
+	{false, 0.520, 0.573, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.607, 263, g_gear_none, 0},
+	{false, 0.573, 0.627, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.778, 264, g_gear_none, 0},
+	{false, 0.627, 0.680, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.992, 265, g_gear_none, 0},
+	{false, 0.680, 0.733, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -8.272, 266, g_gear_none, 0},
+	{false, 0.733, 0.787, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -8.654, 267, g_gear_none, 0},
+	{false, 0.787, 0.840, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -9.211, 268, g_gear_none, 0},
+	{false, 0.840, 0.893, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -10.096, 269, g_gear_none, 0},
+	{false, 0.893, 0.947, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -11.745, 270, g_gear_none, 0},
+	{false, 0.947, 1.000, _V(-0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -16.327, 271, g_gear_272, 1},
+	{false, 0.200, 0.253, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 4.853, -1, g_gear_none, 0},
+	{false, 0.253, 0.307, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 3.577, 273, g_gear_none, 0},
+	{false, 0.307, 0.360, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 2.806, 274, g_gear_none, 0},
+	{false, 0.360, 0.413, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 2.317, 275, g_gear_none, 0},
+	{false, 0.413, 0.467, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.999, 276, g_gear_none, 0},
+	{false, 0.467, 0.520, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.794, 277, g_gear_none, 0},
+	{false, 0.520, 0.573, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.668, 278, g_gear_none, 0},
+	{false, 0.573, 0.627, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.604, 279, g_gear_none, 0},
+	{false, 0.627, 0.680, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.597, 280, g_gear_none, 0},
+	{false, 0.680, 0.733, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.647, 281, g_gear_none, 0},
+	{false, 0.733, 0.787, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.766, 282, g_gear_none, 0},
+	{false, 0.787, 0.840, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 1.987, 283, g_gear_none, 0},
+	{false, 0.840, 0.893, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 2.381, 284, g_gear_none, 0},
+	{false, 0.893, 0.947, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 3.168, 285, g_gear_none, 0},
+	{false, 0.947, 1.000, _V(0.1280, -0.5250, 6.2600), _V(1.0000, 0.0000, 0.0000), 5.427, 286, g_gear_287, 1},
+	{false, 0.200, 0.253, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -6.743, 287, g_gear_none, 0},
+	{false, 0.253, 0.307, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -6.946, 288, g_gear_none, 0},
+	{false, 0.307, 0.360, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.093, 289, g_gear_none, 0},
+	{false, 0.360, 0.413, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.218, 290, g_gear_none, 0},
+	{false, 0.413, 0.467, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.338, 291, g_gear_none, 0},
+	{false, 0.467, 0.520, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.464, 292, g_gear_none, 0},
+	{false, 0.520, 0.573, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.607, 293, g_gear_none, 0},
+	{false, 0.573, 0.627, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.778, 294, g_gear_none, 0},
+	{false, 0.627, 0.680, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -7.992, 295, g_gear_none, 0},
+	{false, 0.680, 0.733, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -8.272, 296, g_gear_none, 0},
+	{false, 0.733, 0.787, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -8.654, 297, g_gear_none, 0},
+	{false, 0.787, 0.840, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -9.211, 298, g_gear_none, 0},
+	{false, 0.840, 0.893, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -10.096, 299, g_gear_none, 0},
+	{false, 0.893, 0.947, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -11.745, 300, g_gear_none, 0},
+	{false, 0.947, 1.000, _V(0.1280, -0.6305, 6.9338), _V(1.0000, 0.0000, 0.0000), -16.327, 301, g_gear_302, 1},
+	{false, 0.000, 0.050, _V(-0.2750, -0.7350, 5.7000), _V(0.0000, 0.0000, 1.0000), 2.113, -1, g_gear_none, 0},
+	{false, 0.050, 0.100, _V(-0.2750, -0.7350, 5.7000), _V(0.0000, 0.0000, 1.0000), 0.747, 303, g_gear_none, 0},
+	{false, 0.100, 0.150, _V(-0.2750, -0.7350, 5.7000), _V(0.0000, 0.0000, 1.0000), -0.404, 304, g_gear_none, 0},
+	{false, 0.150, 0.200, _V(-0.2750, -0.7350, 5.7000), _V(0.0000, 0.0000, 1.0000), -1.315, 305, g_gear_none, 0},
+	{false, 0.200, 0.250, _V(-0.2750, -0.7350, 5.7000), _V(0.0000, 0.0000, 1.0000), -2.006, 306, g_gear_none, 0},
+	{false, 0.250, 0.300, _V(-0.2750, -0.7350, 5.7000), _V(0.0000, 0.0000, 1.0000), -2.511, 307, g_gear_308, 1},
+	{true, 0.000, 0.050, _V(0.0000, 0.0000, 0.0000), _V(0.0046, -0.0369, 0.0000), 0.000, 308, g_gear_none, 0},
+	{true, 0.050, 0.100, _V(0.0000, 0.0000, 0.0000), _V(0.0051, -0.0406, 0.0000), 0.000, 309, g_gear_none, 0},
+	{true, 0.100, 0.150, _V(0.0000, 0.0000, 0.0000), _V(0.0051, -0.0410, 0.0000), 0.000, 310, g_gear_none, 0},
+	{true, 0.150, 0.200, _V(0.0000, 0.0000, 0.0000), _V(0.0048, -0.0387, 0.0000), 0.000, 311, g_gear_none, 0},
+	{true, 0.200, 0.250, _V(0.0000, 0.0000, 0.0000), _V(0.0043, -0.0343, 0.0000), 0.000, 312, g_gear_none, 0},
+	{true, 0.250, 0.300, _V(0.0000, 0.0000, 0.0000), _V(0.0035, -0.0282, 0.0000), 0.000, 313, g_gear_314, 1},
+	{false, 0.000, 0.050, _V(0.2750, -0.7350, 5.7000), _V(0.0000, 0.0000, 1.0000), -2.113, -1, g_gear_none, 0},
+	{false, 0.050, 0.100, _V(0.2750, -0.7350, 5.7000), _V(0.0000, 0.0000, 1.0000), -0.747, 315, g_gear_none, 0},
+	{false, 0.100, 0.150, _V(0.2750, -0.7350, 5.7000), _V(0.0000, 0.0000, 1.0000), 0.404, 316, g_gear_none, 0},
+	{false, 0.150, 0.200, _V(0.2750, -0.7350, 5.7000), _V(0.0000, 0.0000, 1.0000), 1.315, 317, g_gear_none, 0},
+	{false, 0.200, 0.250, _V(0.2750, -0.7350, 5.7000), _V(0.0000, 0.0000, 1.0000), 2.006, 318, g_gear_none, 0},
+	{false, 0.250, 0.300, _V(0.2750, -0.7350, 5.7000), _V(0.0000, 0.0000, 1.0000), 2.511, 319, g_gear_320, 1},
+	{true, 0.000, 0.050, _V(0.0000, 0.0000, 0.0000), _V(-0.0046, -0.0369, 0.0000), 0.000, 320, g_gear_none, 0},
+	{true, 0.050, 0.100, _V(0.0000, 0.0000, 0.0000), _V(-0.0051, -0.0406, 0.0000), 0.000, 321, g_gear_none, 0},
+	{true, 0.100, 0.150, _V(0.0000, 0.0000, 0.0000), _V(-0.0051, -0.0410, 0.0000), 0.000, 322, g_gear_none, 0},
+	{true, 0.150, 0.200, _V(0.0000, 0.0000, 0.0000), _V(-0.0048, -0.0387, 0.0000), 0.000, 323, g_gear_none, 0},
+	{true, 0.200, 0.250, _V(0.0000, 0.0000, 0.0000), _V(-0.0043, -0.0343, 0.0000), 0.000, 324, g_gear_none, 0},
+	{true, 0.250, 0.300, _V(0.0000, 0.0000, 0.0000), _V(-0.0035, -0.0282, 0.0000), 0.000, 325, g_gear_326, 1},
+	{false, 0.200, 0.289, _V(0.0000, -0.5250, 5.8400), _V(1.0000, 0.0000, 0.0000), 3.545, -1, g_gear_none, 0},
+	{false, 0.289, 0.378, _V(0.0000, -0.5250, 5.8400), _V(1.0000, 0.0000, 0.0000), 3.315, 327, g_gear_none, 0},
+	{false, 0.378, 0.467, _V(0.0000, -0.5250, 5.8400), _V(1.0000, 0.0000, 0.0000), 2.869, 328, g_gear_none, 0},
+	{false, 0.467, 0.556, _V(0.0000, -0.5250, 5.8400), _V(1.0000, 0.0000, 0.0000), 2.283, 329, g_gear_none, 0},
+	{false, 0.556, 0.644, _V(0.0000, -0.5250, 5.8400), _V(1.0000, 0.0000, 0.0000), 1.639, 330, g_gear_none, 0},
+	{false, 0.644, 0.733, _V(0.0000, -0.5250, 5.8400), _V(1.0000, 0.0000, 0.0000), 1.000, 331, g_gear_none, 0},
+	{false, 0.733, 0.822, _V(0.0000, -0.5250, 5.8400), _V(1.0000, 0.0000, 0.0000), 0.407, 332, g_gear_none, 0},
+	{false, 0.822, 0.911, _V(0.0000, -0.5250, 5.8400), _V(1.0000, 0.0000, 0.0000), -0.120, 333, g_gear_none, 0},
+	{false, 0.911, 1.000, _V(0.0000, -0.5250, 5.8400), _V(1.0000, 0.0000, 0.0000), -0.574, 334, g_gear_335, 1},
+	{true, 0.200, 0.289, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0018, 0.0051), 0.000, 335, g_gear_none, 0},
+	{true, 0.289, 0.378, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0064, 0.0180), 0.000, 336, g_gear_none, 0},
+	{true, 0.378, 0.467, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0106, 0.0295), 0.000, 337, g_gear_none, 0},
+	{true, 0.467, 0.556, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0140, 0.0391), 0.000, 338, g_gear_none, 0},
+	{true, 0.556, 0.644, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0166, 0.0463), 0.000, 339, g_gear_none, 0},
+	{true, 0.644, 0.733, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0183, 0.0511), 0.000, 340, g_gear_none, 0},
+	{true, 0.733, 0.822, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0192, 0.0536), 0.000, 341, g_gear_none, 0},
+	{true, 0.822, 0.911, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0194, 0.0541), 0.000, 342, g_gear_none, 0},
+	{true, 0.911, 1.000, _V(0.0000, 0.0000, 0.0000), _V(0.0000, -0.0189, 0.0528), 0.000, 343, g_gear_344, 1},
 };
-static const UINT g_hatch_0[] = {G_Hatch};
+static const UINT g_hatch_0[] = {G_Hatch, G_Hatch_mech};
 static const Hinge h_hatch[] = {
-	{false, 0.000, 1.000, _V(0.0000, 1.7092, 4.3300), _V(1.0000, 0.0000, 0.0000), -110.00, -1, g_hatch_0, 1},
+	{false, 0.000, 1.000, _V(0.0000, 1.7092, 4.3300), _V(1.0000, 0.0000, 0.0000), -110.000, -1, g_hatch_0, 2},
 };
-static const UINT g_hover_0[] = {G_HoverDoorAftL_a};
-static const UINT g_hover_1[] = {G_HoverDoorAftL_b};
-static const UINT g_hover_2[] = {G_HoverDoorAftR_a};
-static const UINT g_hover_3[] = {G_HoverDoorAftR_b};
-static const UINT g_hover_4[] = {G_HoverDoorFwd_a};
-static const UINT g_hover_5[] = {G_HoverDoorFwd_b};
+static const UINT g_hover_0[] = {G_HoverDoorAftL_a, G_HoverDoorAftL_a_mech};
+static const UINT g_hover_1[] = {G_HoverDoorAftL_b, G_HoverDoorAftL_b_mech};
+static const UINT g_hover_2[] = {G_HoverDoorAftR_a, G_HoverDoorAftR_a_mech};
+static const UINT g_hover_3[] = {G_HoverDoorAftR_b, G_HoverDoorAftR_b_mech};
+static const UINT g_hover_4[] = {G_HoverDoorFwd_a, G_HoverDoorFwd_a_mech};
+static const UINT g_hover_5[] = {G_HoverDoorFwd_b, G_HoverDoorFwd_b_mech};
 static const Hinge h_hover[] = {
-	{false, 0.000, 1.000, _V(-0.3900, -1.3321, -2.9000), _V(0.0000, 0.0000, 1.0000), 95.00, -1, g_hover_0, 1},
-	{false, 0.000, 1.000, _V(-1.1100, -1.3182, -2.9000), _V(0.0000, 0.0000, 1.0000), -95.00, -1, g_hover_1, 1},
-	{false, 0.000, 1.000, _V(1.1100, -1.3182, -2.9000), _V(0.0000, 0.0000, 1.0000), 95.00, -1, g_hover_2, 1},
-	{false, 0.000, 1.000, _V(0.3900, -1.3321, -2.9000), _V(0.0000, 0.0000, 1.0000), -95.00, -1, g_hover_3, 1},
-	{false, 0.000, 1.000, _V(0.3600, -1.3697, 4.2000), _V(0.0000, 0.0000, 1.0000), 95.00, -1, g_hover_4, 1},
-	{false, 0.000, 1.000, _V(-0.3600, -1.3697, 4.2000), _V(0.0000, 0.0000, 1.0000), -95.00, -1, g_hover_5, 1},
+	{false, 0.000, 1.000, _V(-0.3900, -1.3321, -2.9000), _V(0.0000, 0.0000, 1.0000), 95.000, -1, g_hover_0, 2},
+	{false, 0.000, 1.000, _V(-1.1100, -1.3182, -2.9000), _V(0.0000, 0.0000, 1.0000), -95.000, -1, g_hover_1, 2},
+	{false, 0.000, 1.000, _V(1.1100, -1.3182, -2.9000), _V(0.0000, 0.0000, 1.0000), 95.000, -1, g_hover_2, 2},
+	{false, 0.000, 1.000, _V(0.3900, -1.3321, -2.9000), _V(0.0000, 0.0000, 1.0000), -95.000, -1, g_hover_3, 2},
+	{false, 0.000, 1.000, _V(0.3600, -1.3697, 4.2000), _V(0.0000, 0.0000, 1.0000), 95.000, -1, g_hover_4, 2},
+	{false, 0.000, 1.000, _V(-0.3600, -1.3697, 4.2000), _V(0.0000, 0.0000, 1.0000), -95.000, -1, g_hover_5, 2},
 };
 static const UINT g_nose_0[] = {G_DockCollar1};
-static const UINT g_nose_1[] = {G_DockCollar2, G_DockHatch, G_DockRing};
-static const UINT g_nose_2[] = {G_NoseL, G_NoseL_tps};
-static const UINT g_nose_3[] = {G_NoseR, G_NoseR_tps};
+static const UINT g_nose_1[] = {G_DockCollar2, G_DockHatch, G_DockMech, G_DockRing};
+static const UINT g_nose_2[] = {G_NoseL, G_NoseL_mech, G_NoseL_tps};
+static const UINT g_nose_3[] = {G_NoseR, G_NoseR_mech, G_NoseR_tps};
 static const Hinge h_nose[] = {
-	{true, 0.450, 1.000, _V(0.0000, 0.0000, 0.0000), _V(0.0000, 0.0000, 0.5500), 0.00, -1, g_nose_0, 1},
-	{true, 0.450, 1.000, _V(0.0000, 0.0000, 0.0000), _V(0.0000, 0.0000, 1.1500), 0.00, -1, g_nose_1, 3},
-	{false, 0.000, 0.550, _V(-0.8586, -0.5000, 8.8200), _V(0.0000, 1.0000, 0.0000), -165.00, -1, g_nose_2, 2},
-	{false, 0.000, 0.550, _V(0.8586, -0.5000, 8.8200), _V(0.0000, 1.0000, 0.0000), 165.00, -1, g_nose_3, 2},
+	{true, 0.450, 1.000, _V(0.0000, 0.0000, 0.0000), _V(0.0000, 0.0000, 0.5500), 0.000, -1, g_nose_0, 1},
+	{true, 0.450, 1.000, _V(0.0000, 0.0000, 0.0000), _V(0.0000, 0.0000, 1.1500), 0.000, -1, g_nose_1, 4},
+	{false, 0.000, 0.550, _V(-0.8586, -0.5000, 8.8200), _V(0.0000, 1.0000, 0.0000), -165.000, -1, g_nose_2, 3},
+	{false, 0.000, 0.550, _V(0.8586, -0.5000, 8.8200), _V(0.0000, 1.0000, 0.0000), 165.000, -1, g_nose_3, 3},
 };
-static const UINT g_radiator_0[] = {G_Radiator1L_a, G_Radiator1L_b};
-static const UINT g_radiator_1[] = {G_Radiator1R_a, G_Radiator1R_b};
-static const UINT g_radiator_2[] = {G_Radiator2L_a, G_Radiator2L_b};
-static const UINT g_radiator_3[] = {G_Radiator2R_a, G_Radiator2R_b};
+static const UINT g_radiator_0[] = {G_Radiator1L_a, G_Radiator1L_a_mech, G_Radiator1L_b, G_Radiator1L_b_mech};
+static const UINT g_radiator_1[] = {G_Radiator1R_a, G_Radiator1R_a_mech, G_Radiator1R_b, G_Radiator1R_b_mech};
+static const UINT g_radiator_2[] = {G_Radiator2L_a, G_Radiator2L_a_mech, G_Radiator2L_b, G_Radiator2L_b_mech};
+static const UINT g_radiator_3[] = {G_Radiator2R_a, G_Radiator2R_a_mech, G_Radiator2R_b, G_Radiator2R_b_mech};
 static const Hinge h_radiator[] = {
-	{false, 0.000, 1.000, _V(-0.0300, 0.8621, -4.7500), _V(0.0000, 0.2317, 0.9728), -42.00, -1, g_radiator_0, 2},
-	{false, 0.000, 1.000, _V(0.0300, 0.8621, -4.7500), _V(0.0000, 0.2317, 0.9728), 42.00, -1, g_radiator_1, 2},
-	{false, 0.000, 1.000, _V(-1.0600, 0.8154, -4.7389), _V(0.0000, 0.2317, 0.9728), -180.00, 0, g_radiator_2, 2},
-	{false, 0.000, 1.000, _V(1.0600, 0.8154, -4.7389), _V(0.0000, 0.2317, 0.9728), 180.00, 1, g_radiator_3, 2},
+	{false, 0.000, 1.000, _V(-0.0300, 0.8621, -4.7500), _V(0.0000, 0.2317, 0.9728), -42.000, -1, g_radiator_0, 4},
+	{false, 0.000, 1.000, _V(0.0300, 0.8621, -4.7500), _V(0.0000, 0.2317, 0.9728), 42.000, -1, g_radiator_1, 4},
+	{false, 0.000, 1.000, _V(-1.0600, 0.8154, -4.7389), _V(0.0000, 0.2317, 0.9728), -180.000, 0, g_radiator_2, 4},
+	{false, 0.000, 1.000, _V(1.0600, 0.8154, -4.7389), _V(0.0000, 0.2317, 0.9728), 180.000, 1, g_radiator_3, 4},
 };
-static const UINT g_retro_0[] = {G_RetroCoverL};
-static const UINT g_retro_1[] = {G_RetroCoverR};
+static const UINT g_retro_0[] = {G_RetroCoverL, G_RetroCoverL_mech};
+static const UINT g_retro_1[] = {G_RetroCoverR, G_RetroCoverR_mech};
 static const Hinge h_retro[] = {
-	{false, 0.000, 1.000, _V(-0.9681, -0.6882, 7.8993), _V(0.1102, 0.1322, 0.9851), -100.00, -1, g_retro_0, 1},
-	{false, 0.000, 1.000, _V(0.9681, -0.6882, 7.8993), _V(-0.1102, 0.1322, 0.9851), 100.00, -1, g_retro_1, 1},
+	{false, 0.000, 1.000, _V(-0.9681, -0.6882, 7.8993), _V(0.1102, 0.1322, 0.9851), -100.000, -1, g_retro_0, 2},
+	{false, 0.000, 1.000, _V(0.9681, -0.6882, 7.8993), _V(-0.1102, 0.1322, 0.9851), 100.000, -1, g_retro_1, 2},
 };
 static const UINT g_rudderL_0[] = {G_RudderL};
 static const Hinge h_rudderL[] = {
-	{false, 0.000, 1.000, _V(-8.2000, -0.2200, -6.4150), _V(-0.3286, 0.8583, -0.3940), 25.00, -1, g_rudderL_0, 1},
+	{false, 0.000, 1.000, _V(-8.2000, -0.2200, -6.4150), _V(-0.3286, 0.8583, -0.3940), 25.000, -1, g_rudderL_0, 1},
 };
 static const UINT g_rudderR_0[] = {G_RudderR};
 static const Hinge h_rudderR[] = {
-	{false, 0.000, 1.000, _V(8.2000, -0.2200, -6.4150), _V(0.3286, 0.8583, -0.3940), -25.00, -1, g_rudderR_0, 1},
+	{false, 0.000, 1.000, _V(8.2000, -0.2200, -6.4150), _V(0.3286, 0.8583, -0.3940), -25.000, -1, g_rudderR_0, 1},
 };
 static const Anim ANIMS[] = {
 	{"bay", h_bay, 2, 0.0, 0.0},
-	{"brake", h_brake, 4, 0.0, 0.0},
+	{"brake", h_brake, 52, 0.0, 0.0},
 	{"elevonL", h_elevonL, 1, -30.0, 30.0},
 	{"elevonR", h_elevonR, 1, -30.0, 30.0},
-	{"gear", h_gear, 11, 0.0, 0.0},
+	{"gear", h_gear, 345, 0.0, 0.0},
 	{"hatch", h_hatch, 1, 0.0, 0.0},
 	{"hover", h_hover, 6, 0.0, 0.0},
 	{"nose", h_nose, 4, 0.0, 0.0},
@@ -239,6 +755,42 @@ static const Jet RCS[] = {
 };
 const int NRCS = 24;
 
+// ---- lamps (pos: the lens, on the ship with the gear down; dir: the way it points; circuit: land, dock, flood,
+// cabin, bay or well). Lamps of a circuit light together: their lenses are the groups G_Lamp*
+struct Lamp { const char *name, *circuit; VECTOR3 pos, dir; };
+static const Lamp LAMP[] = {
+	{"LandingR", "land", _V(0.1500, -1.7950, 7.1500), _V(0.0497, -0.0994, 0.9938)},
+	{"LandingL", "land", _V(-0.1500, -1.7950, 7.1500), _V(-0.0497, -0.0994, 0.9938)},
+	{"Taxi", "land", _V(0.0000, -1.6800, 7.1400), _V(0.0000, -0.2149, 0.9766)},
+	{"NoseWellR", "well", _V(0.2770, -0.4700, 6.6200), _V(-0.4104, -0.9119, 0.0000)},
+	{"NoseWellL", "well", _V(-0.2770, -0.4700, 5.4500), _V(0.4104, -0.9119, 0.0000)},
+	{"MainWellOutR", "well", _V(1.5500, -0.5900, -0.1850), _V(0.0000, -0.8575, -0.5145)},
+	{"MainWellOutL", "well", _V(-1.5500, -0.5900, -0.1850), _V(-0.0000, -0.8575, -0.5145)},
+	{"MainWellInR", "well", _V(0.8000, -0.5900, -1.0150), _V(0.0000, -0.8575, 0.5145)},
+	{"MainWellInL", "well", _V(-0.8000, -0.5900, -1.0150), _V(-0.0000, -0.8575, 0.5145)},
+	{"Bay1R", "bay", _V(1.1900, 0.5980, -1.2670), _V(-0.8000, -0.6000, 0.0000)},
+	{"Bay1L", "bay", _V(-1.1900, 0.5980, -1.2670), _V(0.8000, -0.6000, 0.0000)},
+	{"Bay2R", "bay", _V(1.1900, 0.5980, 0.4000), _V(-0.8000, -0.6000, 0.0000)},
+	{"Bay2L", "bay", _V(-1.1900, 0.5980, 0.4000), _V(0.8000, -0.6000, 0.0000)},
+	{"Bay3R", "bay", _V(1.1900, 0.5980, 2.0670), _V(-0.8000, -0.6000, 0.0000)},
+	{"Bay3L", "bay", _V(-1.1900, 0.5980, 2.0670), _V(0.8000, -0.6000, 0.0000)},
+	{"Tunnel1", "well", _V(0.4580, -0.0820, 8.3700), _V(-0.3727, -0.2471, 0.8944)},
+	{"Tunnel2", "well", _V(0.3030, -0.8430, 8.3700), _V(-0.2471, 0.3727, 0.8944)},
+	{"Tunnel3", "well", _V(-0.4580, -0.6880, 8.3700), _V(0.3727, 0.2471, 0.8944)},
+	{"Tunnel4", "well", _V(-0.3030, 0.0730, 8.3700), _V(0.2471, -0.3727, 0.8944)},
+	{"DockR", "dock", _V(0.6900, -0.5600, 8.7860), _V(-0.1386, 0.0297, 0.9899)},
+	{"DockL", "dock", _V(-0.6900, -0.5600, 8.7860), _V(0.1386, 0.0297, 0.9899)},
+	{"FloodWingR", "flood", _V(1.7980, 0.6300, 0.3500), _V(0.7902, -0.1949, -0.5811)},
+	{"FloodWingL", "flood", _V(-1.7980, 0.6300, 0.3500), _V(-0.7902, -0.1949, -0.5811)},
+	{"FloodFinR", "flood", _V(2.6490, 0.2840, -5.3500), _V(0.9937, 0.0957, -0.0583)},
+	{"FloodFinL", "flood", _V(-2.6490, 0.2840, -5.3500), _V(-0.9937, 0.0957, -0.0583)},
+	{"CabinR1", "cabin", _V(0.4920, 1.3050, 5.5410), _V(-0.2534, -0.9231, -0.2893)},
+	{"CabinR2", "cabin", _V(0.4930, 1.4680, 4.3510), _V(-0.2427, -0.9693, 0.0384)},
+	{"CabinL1", "cabin", _V(-0.4920, 1.3050, 5.5410), _V(0.2536, -0.9225, -0.2910)},
+	{"CabinL2", "cabin", _V(-0.4930, 1.4680, 4.3510), _V(0.2427, -0.9693, 0.0383)},
+};
+const int NLAMP = 29;
+
 // ---- docking port (the ring slid out, as the nose animation leaves it at 1) and the pilot's eye
 const VECTOR3 DOCK_POS = _V(0.0000, -0.3850, 9.8900), DOCK_DIR = _V(0.0000, 0.0000, 1.0000), DOCK_UP = _V(0.0000, 1.0000, 0.0000);
 const VECTOR3 EYE = _V(0.4500, 1.1700, 6.0000);
@@ -267,10 +819,10 @@ static const VECTOR3 HULLPT[] = {
 const int NHULLPT = 16;
 
 // ---- measured from the mesh: the skin's cross-sections [m2] (seen along x, y, z), the principal moments
-// of inertia per unit mass [m2] of the hull as a uniform solid (its volume 130.2 m3, centroid [0.001, -0.131, -0.061]),
+// of inertia per unit mass [m2] of the hull as a uniform solid (its volume 130.2 m3, centroid [0.001, -0.128, -0.062]),
 // the bounding box
-const VECTOR3 CROSS_SECTIONS = _V(45.4000, 153.8000, 16.2000);
-const VECTOR3 PMI = _V(15.4200, 19.2600, 4.7300);
+const VECTOR3 CROSS_SECTIONS = _V(45.4000, 153.7000, 16.2000);
+const VECTOR3 PMI = _V(15.4000, 19.2400, 4.7300);
 const VECTOR3 BOX_MIN = _V(-9.0870, -3.0700, -8.4560), BOX_MAX = _V(9.0870, 2.0150, 10.4830);
 
 // ---- navigation lights: on the wing tips, the tail, atop the fins
@@ -280,22 +832,22 @@ const VECTOR3 STROBE_LEFT = _V(-9.0130, 2.0150, -6.7860), STROBE_RIGHT = _V(9.01
 // ---- where the masses are along z (the centre of mass the aerodynamics turn about): the break parts that have
 // a mass of their own (Config/Damage/DeltaGliderV.cfg: their sum and its centre), the core part (the rest of
 // the empty mass) and the hydrogen tanks (the Tanks group)
-const double MASS_PARTS = 8580.0, MASS_PARTS_Z = -1.745, MASS_CORE_Z = 0.544, MASS_TANKS_Z = -0.838;
+const double MASS_PARTS = 8580.0, MASS_PARTS_Z = -1.746, MASS_CORE_Z = 0.544, MASS_TANKS_Z = -0.838;
 
 // ---- aerodynamics, measured from the hull (dgv_aero.py). Reference: the planform (the skin's shadow from
 // above): area S, span B, mean aerodynamic chord C, its centroid at z = ZC. Moments are Orbiter's (F x r,
 // about the origin): pitch positive nose up, per S C; yaw and roll per S B.
-const double AERO_S = 153.755, AERO_B = 18.150, AERO_C = 11.023, AERO_ZC = -1.740;
+const double AERO_S = 153.695, AERO_B = 18.150, AERO_C = 11.023, AERO_ZC = -1.739;
 // subsonic, a vortex lattice on the flat planform (Goethert rule for Mach): per radian of angle of attack the
 // lift CLa, acting at z = zac; per radian of both elevons (trailing edge down) the lift CLe at z = zce; per
 // radian of one elevon the rolling moment Cre
 struct AeroSub { double M, CLa, zac, CLe, zce, Cre; };
 static const AeroSub AERO_SUB[] = {
-	{0.00, 2.3910, -0.4772, 0.3256, -4.2151, 0.0407},
-	{0.30, 2.4278, -0.5006, 0.3340, -4.2560, 0.0416},
-	{0.60, 2.5578, -0.5853, 0.3660, -4.4098, 0.0449},
-	{0.80, 2.7428, -0.7135, 0.4196, -4.6562, 0.0504},
-	{0.90, 2.9081, -0.8377, 0.4794, -4.9052, 0.0564},
+	{0.00, 2.3919, -0.4772, 0.3258, -4.2151, 0.0407},
+	{0.30, 2.4288, -0.5006, 0.3342, -4.2560, 0.0416},
+	{0.60, 2.5588, -0.5853, 0.3661, -4.4098, 0.0450},
+	{0.80, 2.7439, -0.7135, 0.4198, -4.6562, 0.0505},
+	{0.90, 2.9092, -0.8377, 0.4796, -4.9052, 0.0564},
 };
 const int NAERO_SUB = 5;
 // hypersonic, Newtonian impact on the skin the flow reaches (Cp = 1.84 sin^2): over the angle of attack [deg]
@@ -303,64 +855,64 @@ const int NAERO_SUB = 5;
 // [deg] (Orbiter's beta, at zero angle of attack) the side force (+x), the axial force, yaw and roll
 struct AeroPitch { double alpha, CN, CA, Cm; };
 static const AeroPitch AERO_NEWTON[] = {
-	{-180, -0.0014, -0.0601, 0.0003},
-	{-170, -0.0702, -0.0630, 0.0248},
-	{-160, -0.2055, -0.0720, 0.0621},
-	{-150, -0.4038, -0.0683, 0.1105},
-	{-140, -0.6440, -0.0649, 0.1635},
-	{-130, -0.8937, -0.0547, 0.2114},
-	{-120, -1.1301, -0.0399, 0.2529},
-	{-110, -1.3224, -0.0230, 0.2796},
-	{-100, -1.4467, -0.0045, 0.2898},
+	{-180, -0.0015, -0.0598, 0.0003},
+	{-170, -0.0704, -0.0625, 0.0248},
+	{-160, -0.2057, -0.0718, 0.0619},
+	{-150, -0.4040, -0.0678, 0.1104},
+	{-140, -0.6443, -0.0642, 0.1634},
+	{-130, -0.8934, -0.0549, 0.2111},
+	{-120, -1.1303, -0.0395, 0.2525},
+	{-110, -1.3227, -0.0232, 0.2796},
+	{-100, -1.4467, -0.0045, 0.2901},
 	{-90, -1.4887, 0.0115, 0.2810},
-	{-80, -1.4503, 0.0262, 0.2606},
-	{-70, -1.3224, 0.0395, 0.2230},
-	{-60, -1.1315, 0.0473, 0.1786},
-	{-50, -0.8983, 0.0503, 0.1296},
-	{-40, -0.6450, 0.0499, 0.0799},
-	{-30, -0.4075, 0.0459, 0.0379},
-	{-20, -0.2098, 0.0362, 0.0065},
-	{-10, -0.0776, 0.0250, -0.0082},
-	{0, -0.0114, 0.0177, -0.0057},
-	{10, 0.0577, 0.0144, -0.0005},
-	{20, 0.2074, 0.0183, -0.0121},
-	{30, 0.4264, 0.0213, -0.0390},
-	{40, 0.6942, 0.0269, -0.0799},
-	{50, 0.9794, 0.0235, -0.1263},
-	{60, 1.2480, 0.0207, -0.1738},
-	{70, 1.4668, 0.0137, -0.2166},
-	{80, 1.6112, 0.0067, -0.2498},
-	{90, 1.6588, -0.0029, -0.2690},
-	{100, 1.6163, -0.0140, -0.2790},
-	{110, 1.4788, -0.0262, -0.2694},
-	{120, 1.2632, -0.0390, -0.2424},
-	{130, 1.0001, -0.0518, -0.2049},
-	{140, 0.7164, -0.0604, -0.1586},
-	{150, 0.4486, -0.0692, -0.1098},
-	{160, 0.2248, -0.0654, -0.0633},
-	{170, 0.0739, -0.0605, -0.0258},
-	{180, -0.0014, -0.0601, 0.0003},
+	{-80, -1.4512, 0.0258, 0.2614},
+	{-70, -1.3228, 0.0393, 0.2239},
+	{-60, -1.1338, 0.0470, 0.1789},
+	{-50, -0.9003, 0.0502, 0.1298},
+	{-40, -0.6465, 0.0494, 0.0800},
+	{-30, -0.4085, 0.0458, 0.0380},
+	{-20, -0.2105, 0.0352, 0.0066},
+	{-10, -0.0779, 0.0242, -0.0081},
+	{0, -0.0119, 0.0165, -0.0057},
+	{10, 0.0572, 0.0140, -0.0006},
+	{20, 0.2076, 0.0177, -0.0123},
+	{30, 0.4266, 0.0202, -0.0391},
+	{40, 0.6950, 0.0262, -0.0796},
+	{50, 0.9804, 0.0228, -0.1260},
+	{60, 1.2486, 0.0196, -0.1740},
+	{70, 1.4672, 0.0136, -0.2165},
+	{80, 1.6116, 0.0067, -0.2496},
+	{90, 1.6604, -0.0024, -0.2693},
+	{100, 1.6177, -0.0136, -0.2788},
+	{110, 1.4811, -0.0260, -0.2696},
+	{120, 1.2650, -0.0382, -0.2430},
+	{130, 1.0012, -0.0510, -0.2050},
+	{140, 0.7173, -0.0601, -0.1588},
+	{150, 0.4488, -0.0683, -0.1100},
+	{160, 0.2249, -0.0660, -0.0635},
+	{170, 0.0735, -0.0615, -0.0256},
+	{180, -0.0015, -0.0598, 0.0003},
 };
 const int NAERO_NEWTON = 37;
 struct AeroSide { double beta, CY, CA, Cn, Cl; };
 static const AeroSide AERO_NEWTON_SIDE[] = {
-	{0, 0.0001, 0.0177, -0.0001, -0.0000},
-	{10, 0.0343, 0.0193, -0.0041, 0.0007},
-	{20, 0.0794, 0.0253, -0.0049, 0.0026},
-	{30, 0.1283, 0.0318, -0.0062, 0.0043},
-	{40, 0.1755, 0.0380, -0.0079, 0.0044},
-	{50, 0.2295, 0.0432, -0.0058, 0.0071},
-	{60, 0.2707, 0.0448, -0.0054, 0.0094},
-	{70, 0.2998, 0.0424, -0.0039, 0.0127},
-	{80, 0.3146, 0.0403, 0.0000, 0.0163},
-	{90, 0.2883, 0.0380, -0.0037, 0.0113},
+	{0, -0.0001, 0.0165, 0.0000, -0.0000},
+	{10, 0.0345, 0.0184, -0.0042, 0.0006},
+	{20, 0.0798, 0.0246, -0.0052, 0.0027},
+	{30, 0.1285, 0.0314, -0.0063, 0.0042},
+	{40, 0.1759, 0.0378, -0.0081, 0.0045},
+	{50, 0.2302, 0.0430, -0.0058, 0.0072},
+	{60, 0.2715, 0.0445, -0.0054, 0.0095},
+	{70, 0.3005, 0.0424, -0.0039, 0.0128},
+	{80, 0.3155, 0.0405, -0.0001, 0.0164},
+	{90, 0.2889, 0.0383, -0.0036, 0.0113},
 };
 const int NAERO_NEWTON_SIDE = 10;
 // a fin: its area [m2] (one face), span, cant from upright [deg], lift slope [/rad] (the wing an end plate at
 // its root) and its quarter chord's place; the body inboard of the fins: the apparent volume for a sideways
 // flow (sum of pi (h/2)^2 dz, h its height), its centre, its side area and that area's centre
 const double FIN_AREA = 7.255, FIN_SPAN = 2.784, FIN_CANT = 22.71, FIN_SLOPE = 2.2072, FIN_Z = -5.683, FIN_Y = 0.585;
-const double BODY_VLAT = 75.01, BODY_ZLAT = 1.509, BODY_SIDE = 40.47, BODY_SIDE_Z = 1.139;
+const double BODY_VLAT = 74.97, BODY_ZLAT = 1.507, BODY_SIDE = 40.46, BODY_SIDE_Z = 1.138;
 const double ELEVON_MAX = 30.0, ELEVON_AREA = 2.295;     // [deg] travel; [m2] one elevon, from above
 
 } // namespace dgvhull
