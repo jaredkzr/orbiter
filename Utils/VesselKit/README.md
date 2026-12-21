@@ -15,16 +15,13 @@ points out of the part (the game culls back faces).
 
 ## DeltaGlider V
 
-**State (2026-12-19): grey-model checkpoint.** The hull was reshaped into one blended body (concept 6
-with concept 3's cockpit). Only the grey model builds until the shape is approved:
+**The ship's hull is the Blender model in `DeltaGliderV/blender/`** (see its README): it writes
+`Meshes/DeltaGliderV/dgvb.msh`, `Textures/DeltaGliderV/dgvb_*.dds` and the module's `DgvHull.h`.
 
-```
-python3 Utils/VesselKit/DeltaGliderV/build.py --grey --out <build tree>   # Meshes/DeltaGliderV/dgv_grey.msh, hardpoints.json
-```
-
-The textured build stops with a message: charts, `paint.py`, `paint/`, `decals.py` and the committed
-`Meshes/DeltaGliderV/dgv.msh` and textures still belong to the previous hull and are redone after approval.
-What follows about textures describes that pipeline as it was and as it will be again.
+The rest of this file describes the earlier numpy-only builder (`build.py`, `body.py`, `paint.py`,
+`decals.py`, `hull.json`). The game no longer uses its output: `Meshes/DeltaGliderV/dgv.msh` and
+`Textures/DeltaGliderV/dgv_*.dds` are unused. Only its grey model still builds
+(`build.py --grey --out <dir>`); the textured build stops with a message.
 
 The body is two skins over one plan form, `y = top(x, z)` and `y = bottom(x, z)`, meeting on the edge
 `x = plan(z)`; `body.py` holds these functions (lens sections under the centreline's profile, windscreen panes, flat aft deck, keel, wing thickness,

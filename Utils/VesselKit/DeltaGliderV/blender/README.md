@@ -1,7 +1,6 @@
 # DeltaGlider V hull, modelled in Blender
 
-The DG-V's hull as a Blender model, built by Python scripts (grey model: plain grey materials, no
-textures yet). Design reference: `refs/concept.jpg` (concept 6 with the cockpit of concept 3) and the
+The DG-V's hull as a Blender model, built and painted by Python scripts. Design reference: `refs/concept.jpg` (concept 6 with the cockpit of concept 3) and the
 turnaround drawings `refs/front.png`, `side.png`, `back.png`, `top.png`.
 
 | File | What |

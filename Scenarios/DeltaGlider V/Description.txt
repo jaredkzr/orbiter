@@ -1,5 +1,5 @@
 BEGIN_HYPERDESC
 <h1>DeltaGlider V scenarios</h1>
 <p>The DeltaGlider V is a near-future, nuclear Delta-glider: two bimodal reactors heat the hydrogen of its main, hover and retro engines and make its power; its RCS is chemical. It is the first ship with live systems: buses, reactors, heat, cabin air. Open the Systems MFD (mode key E in an MFD's mode list) to see and switch them.</p>
-<p>Until its own hull is built it flies on the stock Delta-glider's shape and numbers. See Doc/DeltaGliderV.md.</p>
+<p>It flies on its own hull, by wire: hands off it holds its path, and a flight computer moves the elevons and rudders. Mass and thrust are the stock Delta-glider's. See Doc/DeltaGliderV.md.</p>
 END_HYPERDESC
