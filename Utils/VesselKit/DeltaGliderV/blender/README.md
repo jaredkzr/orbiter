@@ -111,8 +111,8 @@ lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and
     json.dump (dgv_build.paint_info (), open ('<work>/design.json', 'w'))
     out/assetvenv/bin/python dgv_paint.py <work> <Orbiter dir>/Textures
 
-Two atlases of 4096²: `dgvb_top` (the white upper skin, group Hull, 226 texels a metre) and `dgvb_low`
-(the heat shield, doors, panels, radiators, wells and engine bells, 197 texels a metre; the wells at 0.55
+Two atlases of 4096²: `dgvb_top` (the white upper skin, group Hull, 223 texels a metre) and `dgvb_low`
+(the heat shield, doors, panels, radiators, wells and engine bells, 195 texels a metre; the wells at 0.55
 of that). Each painted group is cut into islands of faces that look along the same axis and laid flat
 along it, so a texel's size on the ship is the same everywhere and the painter can draw in metres. The
 islands are nested by their outlines (not their boxes) at the densest scale that fits; the scale found is
@@ -126,12 +126,18 @@ a line in the painter; tiles in staggered courses (a plan grid below, level cour
 carbon segments; streaks, soot at the ports; the bells (heat tint, hoops, coolant tubes); the registration
 and the stencils.
 
+The livery's black/white line is one curve by position on the hull (`ld` in `paint`), the same for every
+group, chart and atlas, blended over two to three texels. The bake also writes ambient occlusion for the
+wells and the bells' insides (`dgv_tex._occlusion`: rays against the fixed parts only, so a well is lit as
+when open); the painter multiplies it into the colour. The docking tunnel has its own class (`blanket`).
+The fins' faces are unwrapped at 1.5 times the atlas's density (`FIN_DENSITY`) for the registration.
+
 ## Shading normals
 
 Every panel is cut out of the subdivided skin, which leaves long thin faces: their own normals shade in
 blotches. So `build` keeps a finer copy of the uncut body (level 4, the same limit surface) and of the
 uncut engine fairings, and `dgv_lib.custom_normals` gives every corner that lies on the skin the body's
-normal there (`RefSkin`: smooth across the skin, sharp where the body itself has a crease). A closed
+normal there (`RefSkin`: smooth across the skin, sharp only where the reference body itself is sharp at that point, a full crease; a rounded, semi-sharp crease shades smooth). A closed
 door then shades exactly like the skin round it. Fillets and the control surfaces' rounded edges carry
 normals known by construction (`give_normals`). The exporter writes these corner normals.
 
@@ -148,3 +154,8 @@ the Vulkan client draws them as dielectrics. Write it again whenever the mesh is
 renders the fixed camera set in the game (offscreen Vulkan client; one Orbiter at a time): whole-ship
 views on the pad and in orbit, close-ups, and every door open. The same names every time, so two
 states of the hull compare picture by picture.
+
+Round 3 notes: the wing's black leading-edge band is part of the livery line in `dgv_paint.py` (`band`, `edge2`,
+`inband`): its width by station is the cage's old edge row, and past the tip's corner it keeps its line straight
+across the tip into the fin, by position alone. `L.fillet (..., cut=(normal, offset, back))` stops a fillet at a
+plane with its full section and a flat end face; the nacelle fillet ends so at the hinge line.

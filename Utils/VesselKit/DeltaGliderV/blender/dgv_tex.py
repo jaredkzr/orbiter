@@ -23,9 +23,10 @@ from dgv_lib import B
 
 COLLECTION = 'DGV'
 # surface classes (the grey model's materials): what the painter starts from
-CLASS = {'skin': 1, 'tps': 2, 'panel': 3, 'tps2': 4, 'rad': 5, 'inner': 6}
+CLASS = {'skin': 1, 'tps': 2, 'panel': 3, 'tps2': 4, 'rad': 5, 'inner': 6, 'blanket': 7}
 ATLAS = {'top': dict (size=4096, tex='DeltaGliderV/dgvb_top.dds'), 'low': dict (size=4096, tex='DeltaGliderV/dgvb_low.dds')}
 DENSITY = {'inner': 0.55}          # texel density relative to the atlas's (the wells need less)
+FIN_DENSITY = 1.5
 PAD = 3                            # texels around each island
 DIRS = [Vector (d) for d in ((0, 1, 0), (0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1))]   # Orbiter axes
 
@@ -144,7 +145,9 @@ def unwrap (col=None):
 			tris = np.array ([[_flat (B (c), d) for c in t] for f in faces for t in ft.get (f.index, [])], np.float64).reshape (-1, 3, 2) - np.array (lo)
 			m = _outline (tris, hi[0] - lo[0], hi[1] - lo[1])
 			sat = np.zeros ((m.shape[0] + 1, m.shape[1] + 1), np.int32); sat[1:, 1:] = m.cumsum (0).cumsum (1)
-			items[atlas_of (o)].append ((o, d, [f.index for f in faces], lo, hi[0] - lo[0], hi[1] - lo[1], DENSITY.get (o["dgv_mat"], 1.0), sat))
+			dens = DENSITY.get (o["dgv_mat"], 1.0)
+			if d in (2, 3) and min (abs (v.co.x) for f in faces for v in f.verts) > 8.0: dens = FIN_DENSITY          # (the fins' faces: the registration)
+			items[atlas_of (o)].append ((o, d, [f.index for f in faces], lo, hi[0] - lo[0], hi[1] - lo[1], dens, sat))
 	ppm_of = {}
 	place = {}
 	cache_path = os.path.join (os.path.dirname (os.path.abspath (__file__)), '__pycache__', 'dgv_pack.json')
@@ -227,7 +230,12 @@ def bake (out, col=None):
 	so = bpy.data.objects.get (SEAMS)
 	if so is not None:
 		sp = np.zeros (len (so.data.vertices) * 3, np.float32); so.data.vertices.foreach_get ('co', sp)
-		np.save (os.path.join (out, 'seams.npy'), sp.reshape (-1, 3)[:, [0, 2, 1]])          # (Orbiter frame)
+		sp = sp.reshape (-1, 3)[:, [0, 2, 1]]          # (Orbiter frame)
+		at = so.data.attributes.get ('arc')
+		if at is not None:
+			ar = np.zeros (len (sp), np.float32); at.data.foreach_get ('value', ar)
+			sp = np.concatenate ([sp, ar[:, None]], 1)
+		np.save (os.path.join (out, 'seams.npy'), sp)
 	for key, A in ATLAS.items ():
 		size = A['size']
 		pos = np.zeros ((size, size, 3), np.float32); nrm = np.zeros ((size, size, 3), np.float32)
@@ -269,9 +277,45 @@ def bake (out, col=None):
 				nrm[y0:y1, x0:x1][put] = nn[put]
 				sub_c[put] = c
 				grp[y0:y1, x0:x1][put] = len (names)
-		np.savez_compressed (os.path.join (out, 'atlas_%s.npz' % key), pos=pos, nrm=nrm, cls=cls, grp=grp, names=np.array (names))
+		ao = _occlusion (col, pos, nrm, cls)
+		np.savez_compressed (os.path.join (out, 'atlas_%s.npz' % key), pos=pos, nrm=nrm, cls=cls, grp=grp, ao=ao, names=np.array (names))
 		res[key] = round (float ((cls > 0).mean ()), 3)
 	return res
+
+def _occlusion (col, pos, nrm, cls, step=4, rays=20, reach=2.0):
+	"""ambient occlusion (0 shut .. 255 open) of the wells' texels and of the bells' insides, on every
+	step-th texel (the painter smooths it): the share of rays over the texel's hemisphere that leave
+	without meeting the fixed parts within `reach`. The doors and the gear do not count: a well is lit
+	as it is when open."""
+	from mathutils.bvhtree import BVHTree
+	import random
+	vs, fs = [], []
+	for o in col.all_objects:
+		if o.type != 'MESH' or "dgv_anim" in o or o.name in ('Structure', 'Tanks', 'Reactors', 'CabinShell', 'CabinLining', 'CabinSeats'): continue
+		n0 = len (vs)
+		vs += [o.matrix_world @ v.co for v in o.data.vertices]
+		fs += [[n0 + i for i in p.vertices] for p in o.data.polygons]
+	tree = BVHTree.FromPolygons (vs, fs)
+	ao = np.full (cls.shape, 255, np.uint8)
+	sel = (cls == CLASS['inner']) | ((cls == CLASS['tps2']) & (pos[..., 2] < -6.9) & (np.abs (pos[..., 0]) > 0.9))
+	rnd = random.Random (7)
+	dirs = []
+	for i in range (rays):          # (cosine-weighted, about +z)
+		u, v = (i + 0.5) / rays, rnd.random ()
+		r = math.sqrt (u); a = 2 * math.pi * v
+		dirs.append ((r * math.cos (a), r * math.sin (a), math.sqrt (1 - u)))
+	ys, xs = np.nonzero (sel[::step, ::step])
+	for y, x in zip (ys * step, xs * step):
+		p = Vector (B (pos[y, x])); n = Vector (B (nrm[y, x]))
+		if n.length < 0.5: continue
+		t = n.orthogonal ().normalized (); b = n.cross (t)
+		o = p + n * 0.012
+		free = 0
+		for dx, dy, dz in dirs:
+			if tree.ray_cast (o, t * dx + b * dy + n * dz, reach)[0] is None: free += 1
+		blk = ao[y:y + step, x:x + step]
+		blk[sel[y:y + step, x:x + step]] = int (255 * free / rays)
+	return ao
 
 def preview (work):
 	"""the painted PNGs (dgv_paint.py) on the textured materials, for Blender's own views"""
@@ -325,13 +369,40 @@ def seams (col, ref, src, step=0.003):
 	for v in rims.values ():
 		if len (v) > 1 and len ({f for f, n, a, b in v}) == 1 and len ({n for f, n, a, b in v}) > 1: continue   # (one petal in two groups)
 		segs.append (v[0][2:])
-	pts = []
-	for a, b in segs:
-		n = max (1, int (math.ceil ((b - a).length / step)))
-		for i in range (n + 1): pts.append (a.lerp (b, i / n))
+	# the segments chained end to end, and the length along each chain kept with its points (scaled so a
+	# whole number of 9 cm pitches fits the chain): the painter spaces the fasteners evenly by it
+	ends = {}
+	for i, (a, b) in enumerate (segs):
+		for q in (a, b): ends.setdefault (key (q), []).append (i)
+	def far (i, k):
+		a, b = segs[i]
+		return b if key (a) == k else a
+	used = set (); pts = []; arcs = []
+	order = sorted (range (len (segs)), key=lambda i: (min (len (ends[key (segs[i][0])]), len (ends[key (segs[i][1])])) != 1, i))
+	for i0 in order:
+		if i0 in used: continue
+		used.add (i0)
+		chain = list (segs[i0])
+		for front in (False, True):
+			k = key (chain[0] if front else chain[-1])
+			while len (ends[k]) == 2:
+				nx = [i for i in ends[k] if i not in used]
+				if not nx: break
+				used.add (nx[0]); q = far (nx[0], k); k = key (q)
+				if front: chain.insert (0, q)
+				else: chain.append (q)
+		total = sum ((b - a).length for a, b in zip (chain, chain[1:]))
+		k9 = max (1, round (total / 0.09)) * 0.09 / max (total, 1e-6)
+		s = 0.0
+		for a, b in zip (chain, chain[1:]):
+			ln = (b - a).length
+			n = max (1, int (math.ceil (ln / step)))
+			for i in range (n + 1): pts.append (a.lerp (b, i / n)); arcs.append ((s + ln * i / n) * k9 + 0.045)
+			s += ln
 	old = bpy.data.objects.get (SEAMS)
 	if old: me = old.data; bpy.data.objects.remove (old, do_unlink=True); bpy.data.meshes.remove (me)
 	me = bpy.data.meshes.new (SEAMS)
 	me.from_pydata ([tuple (p) for p in pts], [], [])
+	me.attributes.new ('arc', 'FLOAT', 'POINT').data.foreach_set ('value', arcs)
 	src.objects.link (bpy.data.objects.new (SEAMS, me))
 	return len (segs), len (pts)

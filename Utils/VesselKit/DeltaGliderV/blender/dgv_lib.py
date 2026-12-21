@@ -43,6 +43,7 @@ MATS = {  # name: (diffuse rgb, specular, power) - plain greys: this is the grey
 	'dark':  ((0.15, 0.145, 0.14), 0.20, 20.0),
 	'tyre':  ((0.05, 0.05, 0.05), 0.05, 10.0),
 	'rad':   ((0.52, 0.53, 0.54), 0.30, 30.0),
+	'blanket': ((0.80, 0.80, 0.78), 0.10, 10.0),          # the docking tunnel's insulation (painted: its own class)
 	'tps2':  ((0.19, 0.195, 0.21), 0.15, 20.0),
 	# what a break shows: the structure inside the skin
 	'struct':  ((0.23, 0.24, 0.26), 0.20, 20.0),
@@ -552,18 +553,26 @@ def crossings (A, sol, step=0.1):
 		out.append ((res, closed))
 	return out
 
-def fillet (name, col, A, sol, r, mat='skin', seg=5, step=0.1, taper=4, keep=None):
+def fillet (name, col, A, sol, r, mat='skin', seg=5, step=0.1, taper=4, keep=None, square=None, cut=None):
 	"""a rolling-ball fillet (radius r) in the corner between the skin of bmesh A and the Solid `sol`, both
-	seen from outside: a strip that touches both. keep (p): leave out where it is false. Returns the object."""
+	seen from outside: a strip that touches both. keep (p): leave out where it is false. An open line's
+	ends run out to nothing, but an end for which square (its point, the point before it) is true keeps
+	its full section to the very end and is closed there by a flat face. cut = (normal, offset, back): the
+	fillet stops at that plane (kept where p . normal > offset); its section `back` metres before the plane
+	is carried straight to it and closed there by a flat face. Returns the object."""
 	solA = Solid (A)
 	nb = bmesh.new ()
 	nrm = []          # (per vertex, in the order they are made)
 	for line, closed in crossings (A, sol, step):
 		rows = []
 		n = len (line)
+		flat = [False, False]
+		if not closed and square is not None and n >= 3: flat = [bool (square (line[0], line[1])), bool (square (line[-1], line[-2]))]
 		for i, p in enumerate (line):
 			rr = r
-			if not closed: rr = r * min (1.0, (min (i, n - 1 - i) + 0.35) / taper)
+			if not closed:
+				dd = min (1e9 if flat[0] else i, 1e9 if flat[1] else n - 1 - i)
+				rr = r * math.sin (math.pi / 2 * min (1.0, (dd + 0.35) / taper)) ** 2          # (the ends run out gently)
 			if keep is not None and not keep (p): rows.append (None); continue
 			q1, n1, _ = solA.near (p); q2, n2, _ = sol.near (p)
 			k = n1.dot (n2)
@@ -585,6 +594,33 @@ def fillet (name, col, A, sol, r, mat='skin', seg=5, step=0.1, taper=4, keep=Non
 			row = [c + (Matrix.Rotation (-e + (ang + 2 * e) * j / seg, 3, ax) @ u1) * rr for j in range (seg + 1)]
 			rows.append ((row, c, [-(Matrix.Rotation (min (ang, max (0.0, -e + (ang + 2 * e) * j / seg)), 3, ax) @ u1) for j in range (seg + 1)]))
 		m = len (rows)
+		# (a square end: the section one station in, carried straight to the end)
+		ends = []
+		for e, (i0, i1) in enumerate (((0, 1), (m - 1, m - 2))):
+			if flat[e] and rows[i1] is not None:
+				d = line[i0] - line[i1]
+				rows[i0] = ([q + d for q in rows[i1][0]], rows[i1][1] + d, rows[i1][2])
+				ends.append ((i0, d.normalized (), line[i0]))
+		if cut is not None:
+			cn, cv0, back = cut
+			cn = Vector (cn).normalized ()
+			h = [p.dot (cn) - cv0 for p in line]
+			for i in range (m):
+				if h[i] <= 0: rows[i] = None
+			for i in range (m):
+				for sg in (1, -1):
+					j = i + sg
+					if closed: j %= m
+					if h[i] <= 0 or j < 0 or j >= m or h[j] > 0: continue
+					k = i; steps = 0          # (back to a sound section, clear of the end)
+					while steps < m and 0 <= k < m and (rows[k] is None or h[k] < back): k = (k - sg) % m if closed else k - sg; steps += 1
+					if steps >= m or not 0 <= k < m or rows[k] is None: continue
+					t = k
+					while t != i:
+						t = (t + sg) % m if closed else t + sg
+						d = -cn * (h[k] - (h[t] if t != i else 0.0))
+						rows[t] = ([q + d for q in rows[k][0]], rows[k][1] + d, rows[k][2])
+					ends.append ((i, -cn, line[k] - cn * h[k]))
 		vr = [None if rw is None else [nb.verts.new (q) for q in rw[0]] for rw in rows]
 		# (the ball's own normals; past the contact lines, the skins')
 		for rw in rows:
@@ -597,7 +633,14 @@ def fillet (name, col, A, sol, r, mat='skin', seg=5, step=0.1, taper=4, keep=Non
 				f = nb.faces.new ((a[j], a[j + 1], b[j + 1], b[j]))
 				f.normal_update ()
 				if f.normal.dot (c - f.calc_center_median ()) < 0: f.normal_flip ()
-	solA.bm = None
+		# (the flat faces that close the square ends: their own vertices, a hair off the strip's, facing along the line)
+		for i0, d, pc in ends:
+			cv = [nb.verts.new (q + d * 0.0004) for q in rows[i0][0]] + [nb.verts.new (pc + d * 0.0004)]
+			nrm += [d] * len (cv)
+			for j in range (seg):
+				f = nb.faces.new ((cv[-1], cv[j], cv[j + 1]))
+				f.normal_update ()
+				if f.normal.dot (d) < 0: f.normal_flip ()
 	ob = new_object (name, nb, col, mat, sharp=None)
 	give_normals (ob, nrm)
 	return ob
@@ -617,6 +660,13 @@ class RefSkin:
 		self.fn = [p.normal.copy () for p in me.polygons]
 		self.t = BVHTree.FromPolygons (self.co, self.polys)
 		self.soft, self.hard = math.radians (soft), math.radians (hard)
+		# how sharp the body is at each of its vertices: the most its faces there turn from its smooth normal.
+		# On a full crease that is half the angle between the facets, however fine the body; on a rounded
+		# (semi-sharp) crease it is next to nothing at this fineness
+		self.dev = [0.0] * len (self.co)
+		for pi, vs in enumerate (self.polys):
+			for vi in vs:
+				if self.vn[vi].length > 1e-9: self.dev[vi] = max (self.dev[vi], self.vn[vi].angle (self.fn[pi]))
 	def normal (self, p, q):
 		"""(distance to the body, its face's normal, the shading normal) for a face's corner at p; q: a point
 		a little into that face (which side of an edge it is on). The shading normal is the body's smooth one
@@ -626,12 +676,12 @@ class RefSkin:
 		from mathutils.interpolate import poly_3d_calc
 		loc, n, i, d = self.t.find_nearest (p)
 		w = poly_3d_calc ([self.co[k] for k in self.polys[i]], loc)
-		sn = Vector ()
-		for wk, vi in zip (w, self.polys[i]): sn += self.vn[vi] * wk
+		sn = Vector (); dev = 0.0
+		for wk, vi in zip (w, self.polys[i]): sn += self.vn[vi] * wk; dev += self.dev[vi] * wk
 		fn = self.fn[self.t.find_nearest (q)[2]]
 		if sn.length < 1e-9: return d, fn, fn
 		sn.normalize ()
-		k = min (1.0, max (0.0, (sn.angle (fn) - self.soft) / (self.hard - self.soft)))
+		k = min (1.0, max (0.0, (dev - self.soft) / (self.hard - self.soft)))
 		k = k * k * (3 - 2 * k)
 		return d, fn, (sn * (1 - k) + fn * k).normalized ()
 

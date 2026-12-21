@@ -21,7 +21,7 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 
 HERE = os.path.dirname (os.path.abspath (__file__))
-SKIN, TPS, PANEL, TPS2, RAD, INNER = 1, 2, 3, 4, 5, 6
+SKIN, TPS, PANEL, TPS2, RAD, INNER, BLANKET = 1, 2, 3, 4, 5, 6, 7
 
 # colours, sRGB 0..255
 WHITE = (224, 225, 222); LINE = (150, 153, 156); TILE = (19, 19, 21); SEAM = (44, 45, 48); RCC = (70, 73, 79)
@@ -54,7 +54,7 @@ def near_line (v, pitch, half):
 	"""within `half` of a multiple of the pitch"""
 	return np.abs ((v / pitch + 0.5) % 1.0 - 0.5) * pitch < half
 
-def text_bitmap (s, px=96):
+def text_bitmap (s, px=160):
 	for path in ('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'):
 		if os.path.exists (path): font = ImageFont.truetype (path, px); break
 	else: font = ImageFont.load_default ()
@@ -83,6 +83,13 @@ class Atlas:
 		ok = filled[:, 1:] & filled[:, :-1] & (d < 0.05)
 		self.ts = float (np.median (d[ok])) if ok.any () else 0.005
 		self.work = work
+		# ambient occlusion, where it was baked (1: open), smoothed over the bake's coarse grid
+		self.ao = None
+		if 'ao' in z:
+			ao = z['ao'].astype (np.float32) / 255.0
+			f = (cls > 0).astype (np.float32)
+			ao = ndimage.gaussian_filter (ao * f, 2.5) / np.maximum (ndimage.gaussian_filter (f, 2.5), 1e-3)
+			self.ao = ao.ravel ()[self.idx]
 
 	def seam (self):
 		"""per texel: the distance [m] to the nearest seam (0.2 where none is near) and a coordinate along it"""
@@ -91,6 +98,8 @@ class Atlas:
 		if not os.path.exists (path): return far, far * 0
 		from scipy.spatial import cKDTree
 		pts = np.load (path)
+		arc = pts[:, 3] if pts.shape[1] > 3 else None
+		pts = np.ascontiguousarray (pts[:, :3])
 		d, i = cKDTree (pts).query (self.p, k=1, distance_upper_bound=0.2, workers=-1)
 		ok = np.isfinite (d)
 		far[ok] = d[ok]
@@ -101,6 +110,7 @@ class Atlas:
 		u = np.zeros (len (self.idx), np.float32)
 		ii = i[ok]
 		u[ok] = self.p[ok][np.arange (ok.sum ()), axis[ii]]
+		if arc is not None: u[ok] = arc[ii]          # (the length along the seam, scaled so that 9 cm pitches close on themselves)
 		return far, u
 
 	def plan (self, z):
@@ -175,7 +185,7 @@ class Atlas:
 # ---- the livery (the user's pick of five, after Dream Chaser: the others are in git history, 546cf0be):
 # glossy white composite with few panel lines; black tiles below, swept up the sides toward the nose;
 # black fins, leading edges and nose cap
-LIVERY = dict (skin=(238, 239, 237), line=0.25, smooth=0.78, tile=(20, 20, 22), tilevar=0.12, soot=0.1,
+LIVERY = dict (skin=(238, 239, 237), line=0.34, smooth=0.78, tile=(20, 20, 22), tilevar=0.04, soot=0.1,
 	carbon=(22, 22, 24), ink=INK, ink_low=INK_LIGHT, mark=RED)
 
 def smoothstep (a, b, x):
@@ -198,9 +208,33 @@ def paint (A, S):
 	up = n[:, 1] > 0.3
 	flat = n[:, 1] > 0.8
 	bay = D['bay']; rad = D['radiator']
-	white = np.isin (c, (SKIN, PANEL))
-	hot = np.isin (c, (TPS, TPS2))
 	def cov (d, half): return np.clip ((half + 0.5 * ts - np.abs (d)) / ts, 0.0, 1.0)      # a line's share of a texel
+	# ---- the livery's line: black below, white above, one smooth curve on the hull by position alone (not
+	# by the mesh's groups, the tile rows or the charts). ld: how far a texel lies inside the black [m along
+	# the skin]: black up the sides, higher toward the nose; it falls away inboard of the plan form's edge,
+	# off the upper deck; everything below the chine's plane; the fins above their white foot
+	hullc = np.isin (c, (SKIN, TPS, PANEL))
+	sy = np.maximum (0.35, np.sqrt (np.clip (1.0 - n[:, 1] ** 2, 0.0, 1.0)))
+	rise = 0.05 + 0.85 * smoothstep (2.0, 8.6, z) + 0.15 * smoothstep (-6.0, -8.0, z)
+	gt = np.maximum (0.35, np.hypot (sy, 0.6 * np.abs (n[:, 1])))
+	ld = (yle + rise - y - 0.6 * np.maximum (edge, 0.0)) / gt
+	ld = np.maximum (ld, (yle - y) / sy)
+	# (the wing's leading edge: a black band on the upper skin, as wide as the cage's own edge row, from the
+	# chine, where the sweep up the sides takes over, out to the fin's foot)
+	band = np.interp (-z, [-5.4, -4.5, -3.6, -3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 3.9],
+	                  [-0.3, 0.25, 0.24, 0.306, 0.405, 0.451, 0.486, 0.521, 0.558, 0.594, 0.61])
+	# (past the tip's corner the band keeps its line, straight on across the tip and the fin's foot, into the
+	# fin's black: there by position alone, whichever way the skin faces)
+	tipz = D.get ('tipz', -3.9)
+	edge2 = edge + np.maximum (tipz - z, 0.0) * 0.7 + np.maximum (ax - 7.75, 0.0)          # (on the fin itself: one station, straight up its foot)
+	inband = ((n[:, 1] > 0.0) | ((ax > 7.3) & (z < tipz + 0.6))) & (edge2 < band)
+	ld = np.maximum (ld, np.where ((n[:, 1] > 0.0) | ((ax > 7.3) & (z < tipz + 0.6)), (band - edge2) * 0.8, -1.0))
+	finz = (ax > 7.75)
+	ld = np.where (finz, np.maximum (ld, (y + 0.2) / sy), ld)
+	black = hullc & (ld > 0)
+	finm = black & finz & (y > -0.2)
+	white = hullc & ~black
+	hot = black | (c == TPS2)
 
 	# the engine bells (in the heat shield's group): by their place
 	eng = D.get ('eng')
@@ -215,15 +249,21 @@ def paint (A, S):
 	A.mat (slice (None), S['smooth'])
 	wing = flat & (ax > 2.8)
 	cell = (np.floor (z / 1.2), np.where (wing, np.floor ((ax - 0.4) / 1.2), -1.0))
-	ph = hash01 (*cell, 3)
-	tone = 1.0 + 0.022 * (ph - 0.5) + 0.02 * (vnoise (p, 0.9, 1) - 0.5)
+	ph = hash01 (*cell, 3); pg = hash01 (*cell, 4)
+	if eng:          # (the engine fairings: one moulding each, one tone)
+		pod0 = (er < eng['r'] + 0.03) & (z < eng['tip'] + 0.1) & (z > eng['throat'] - 0.2)
+		ph = np.where (pod0, 0.5, ph); pg = np.where (pod0, 0.5, pg)
+	tone = 1.0 + 0.05 * (ph - 0.5) + 0.02 * (vnoise (p, 0.9, 1) - 0.5)
 	A.rgb *= tone[:, None]
-	A.smooth += 0.05 * (hash01 (*cell, 4) - 0.5) + 0.07 * (vnoise (p, 0.3, 31) - 0.5)
+	A.smooth += 0.14 * (pg - 0.5) + 0.07 * (vnoise (p, 0.3, 31) - 0.5)
 	# (panel lines: faint ones, stronger where the frames and ribs stand that the ship breaks along)
 	minor = np.maximum (cov (line_d (z, 1.2), 0.0035), np.where (wing, cov (line_d (ax - 0.4, 1.2), 0.0035), 0.0))
 	major = np.zeros (len (c), np.float32)
 	for zj in D['joints']['z']: major = np.maximum (major, cov (z - zj, 0.005))
 	for xj in D['joints']['x']: major = np.maximum (major, np.where (flat, cov (ax - xj, 0.005), 0.0))
+	if eng:          # (the engine fairings: one moulding each, no panel lines)
+		pod = (er < eng['r'] + 0.03) & (z < eng['tip'] + 0.1) & (z > eng['throat'] - 0.2)
+		minor[pod] = 0; major[pod] = 0
 	if S['line'] > 0:
 		A.put (white, LINE, 0.45 * S['line'] * minor); A.dent (white, -0.0008, minor)
 		A.put (white, LINE, 0.95 * S['line'] * major); A.dent (white, -0.0016, major)
@@ -241,13 +281,14 @@ def paint (A, S):
 	seam_on = c != INNER
 	A.put (white & seam_on, (132, 132, 128), 0.16 * halo)
 	A.smooth[white] -= 0.12 * halo[white]
-	hinge = up & (ax > 2.6) & (np.abs (y - yle) < 0.3)                         # the control surfaces' hinge line (the wing's end)
+	# the control surfaces' hinge line (the wing's end); inboard on the flat wing skin only, not up the fairing's fillet
+	hinge = up & (ax > 2.6) & (np.abs (y - yle) < 0.3) & ((ax > 3.0) | (n[:, 1] > 0.985))
 	gap = np.maximum (gap, np.where (hinge, cov (z - D['hinge'], 0.006), 0.0))
 	A.put (white & seam_on, (30, 31, 34), 0.92 * gap); A.dent (seam_on, -0.004, gap)
 	A.smooth[seam_on] = A.smooth[seam_on] * (1 - gap[seam_on]) + 0.2 * gap[seam_on]
 	# (fasteners beside the seams: flush heads every 9 cm, 32 mm in from the gap)
 	fd = np.sqrt ((sd - 0.032) ** 2 + line_d (su, 0.09) ** 2)
-	fast = np.where (sd < 0.06, cov (fd, 0.006), 0.0)
+	fast = np.where (sd < 0.06, cov (fd, 0.0045), 0.0)
 
 	# ---- radiator panels: a white coating with its tubes on the face, gold foil behind
 	r = c == RAD
@@ -273,19 +314,12 @@ def paint (A, S):
 	A.rgb[inner] *= (0.9 + 0.2 * vnoise (p[inner], 0.3, 8))[:, None]
 
 	# ---- the heat shield
-	tile = (hot & down) | (white & (n[:, 1] < -0.6) & (y < yle + 0.06))
-	# (black up the sides, higher toward the nose, in a smooth sweep: by position only, so the line does
-	# not step from facet to facet; it falls away inboard of the plan form's edge, off the upper deck)
-	rise = 0.05 + 0.85 * smoothstep (2.0, 8.6, z) + 0.15 * smoothstep (-6.0, -8.0, z)
-	tile |= (white | hot) & (y + 0.6 * np.maximum (edge, 0.0) < yle + rise)
-	tile &= ~bell
-	fin = D['fin']
-	zle = np.interp (y, [s[1] for s in fin[1:]], [s[2] for s in fin[1:]])
-	carbon = (hot & ~down) | (hot & (z > 9.4)) | (hot & (edge < np.where (z > 3.6, 0.30, 0.34)) & (np.abs (y - yle) < 0.3))
-	carbon |= white & (ax > 7.75) & (y > -0.2) & (zle - z < 0.20)                    # the fins' leading edges
-	carbon |= white & (edge < 0.10) & (z < 3.6) & (z > D['tipz'] - 0.1) & (np.abs (y - yle) < 0.2)
-	finm = white & (ax > 7.75) & (y > -0.2)                                          # (the fins: black)
-	carbon |= finm
+	# tiles on the black hull and under the doors; carbon on the fins and the built-on parts' other faces
+	tile = ((black & ~finm) | ((c == TPS2) & down)) & ~bell
+	# (carbon: the wing's leading edge, upper band and the edge itself, as far under as the edge's own radius)
+	lecarb = black & ~finm & (z < 5.4) & (inband | ((edge < np.where (z > 3.6, 0.30, 0.34)) & (np.abs (y - yle) < 0.3) & (z < 3.6)))
+	tile &= ~lecarb
+	carbon = finm | lecarb | ((c == TPS2) & ~down)
 	# tiles in courses, each course half a tile off the last: laid in plan on the underside, and in level
 	# courses on the steep sides (so the seams never run as contour lines over the nose)
 	steep = np.abs (n[:, 1]) < 0.62
@@ -295,10 +329,10 @@ def paint (A, S):
 	gd = np.where (steep, np.minimum (line_d (y, 0.3), line_d (zo, 0.3)), np.minimum (line_d (xo, 0.3), line_d (z, 0.3)))
 	tg = cov (gd, 0.0022)
 	th = hash01 (*key, 11)
-	body = 1.0 + S['tilevar'] * (th - 0.5) + 0.2 * (vnoise (p, 0.6, 12) - 0.5)
-	body *= np.where (th < 0.04, 1.55, np.where (th > 0.975, 0.72, 1.0))          # (a few weathered, a few new)
+	body = 1.0 + S['tilevar'] * (th - 0.5) + 0.10 * (vnoise (p, 0.6, 12) - 0.5)
+	body *= np.where (th < 0.04, 1.10, np.where (th > 0.975, 0.93, 1.0))          # (a few weathered, a few new)
 	A.put (tile, S['tile'])
-	A.mat (tile, 0.20 + 0.20 * hash01 (*key, 15)[tile] - 0.10 * (th[tile] < 0.04), 0.0)
+	A.mat (tile, 0.25 + 0.07 * hash01 (*key, 15)[tile] - 0.04 * (th[tile] < 0.04), 0.0)
 	A.rgb[tile] *= body[tile][:, None]
 	# (re-entry: pale streaks running aft)
 	rs = vnoise (p * np.array ([1.0, 1.0, 0.045], np.float32), 0.07, 37)
@@ -316,14 +350,26 @@ def paint (A, S):
 	cj = np.where (finm, cov (line_d (y, 0.62, 0.1), 0.003), cov (line_d (z, 0.6, 0.3), 0.003))
 	A.put (cc, (54, 55, 58), 0.7 * cj); A.dent (cc, -0.002, cj)
 	A.put (cc, (58, 59, 62), 0.8 * gap)
-	frames = (c == TPS2) & ~down & (y > 0.4) & ~bell                                 # the side panes' frames
-	A.put (frames, DARK)
-	A.mat (frames, 0.4)
-	A.put (frames, (16, 16, 18), 0.9 * gap)
+	frames = (c == TPS2) & ~down & (y > 0.4) & ~bell                                 # the panes' frames
 	# fasteners: on the white skin and the frames
 	fw = white & ~tile & ~carbon & seam_on
-	A.put (fw, (158, 160, 163), 0.6 * fast); A.dent (fw, -0.0007, fast); A.smooth[fw] -= 0.25 * fast[fw]
-	A.put (frames, (126, 128, 132), 0.7 * fast); A.metal[frames] = np.maximum (A.metal[frames], 0.8 * fast[frames])
+	# (none on the skin round a window: its fasteners are the retainer's own row)
+	if frames.any ():
+		from scipy.spatial import cKDTree
+		cand = np.nonzero (fw & (sd < 0.07))[0]          # (frames: the low atlas; the skin round them may be in the other)
+		if len (cand):
+			dfr, _ = cKDTree (p[frames][::2]).query (p[cand], k=1, distance_upper_bound=0.16, workers=-1)
+			fw[cand[np.isfinite (dfr)]] = False
+	A.put (fw, (168, 170, 172), 0.5 * fast); A.dent (fw, -0.0006, fast); A.smooth[fw] -= 0.2 * fast[fw]
+	# the windows: a rubber seal against the skin and against the glass, between them the retainer (a dark
+	# anodised strip standing a millimetre proud) with one even row of screws down its middle
+	ret = smoothstep (0.007, 0.011, sd) * (1.0 - smoothstep (0.041, 0.045, sd))
+	A.put (frames, (9, 9, 10)); A.mat (frames, 0.18)
+	A.put (frames, (44, 46, 50), ret); A.smooth[frames] += 0.34 * ret[frames]; A.metal[frames] = 0.7 * ret[frames]
+	A.dent (frames, 0.0012, ret)
+	scr = cov (np.sqrt ((sd - 0.026) ** 2 + line_d (su, 0.09) ** 2), 0.0042)
+	A.put (frames, (150, 152, 156), 0.85 * scr); A.dent (frames, -0.0006, scr)
+	A.metal[frames] = np.maximum (A.metal[frames], scr[frames]); A.smooth[frames] += 0.15 * scr[frames]
 
 	# ---- the engine bells: a heat-stained alloy, hoops outside, the coolant tubes showing, sooted inside
 	if eng and bell.any ():
@@ -346,9 +392,9 @@ def paint (A, S):
 		for th0 in (0.24, 0.5, 0.76, 0.965): hoop = np.maximum (hoop, np.exp (-((t - th0) / 0.012) ** 2))
 		A.dent (outm, 0.005, hoop); A.put (outm, (96, 94, 92), 0.35 * hoop)
 		soot = vnoise (np.stack ([np.cos (ang) * 0.9, np.sin (ang) * 0.9, t * 0.08], 1).astype (np.float32), 0.05, 47)
-		A.rgb[inm] = (np.array ((58, 53, 50), np.float32) * (0.7 + 0.6 * soot[inm])[:, None] * (0.45 + 0.55 * smoothstep (0.0, 0.5, t[inm]))[:, None]
+		A.rgb[inm] = (np.array ((118, 110, 102), np.float32) * (0.7 + 0.6 * soot[inm])[:, None] * (0.6 + 0.4 * smoothstep (0.0, 0.5, t[inm]))[:, None]
 		              + np.array ((46, 34, 24), np.float32) * smoothstep (0.55, 1.0, t[inm])[:, None])
-		A.mat (inm, 0.32 + 0.22 * smoothstep (0.3, 1.0, t[inm]) * soot[inm], 0.55)
+		A.mat (inm, 0.32 + 0.22 * smoothstep (0.3, 1.0, t[inm]) * soot[inm], 0.25)
 		A.dent (inm, 0.0008, tubes * fade)
 		A.rgb[b & (z > eng['throat'] - 0.01)] = (10, 10, 11)
 
@@ -377,8 +423,8 @@ def paint (A, S):
 	for s in (1, -1):
 		# on the fins' outer faces, read from outside
 		u = (0, 0, s)
-		z0 = -7.42 if s > 0 else -5.95
-		A.decal (reg, (s * 8.6, 0.98, z0), u, (0, 1, 0), 0.32, fin_ink, (s, 0, 0), sel=white & (ax > 7.9), depth=0.6)
+		z0 = -6.45 if s > 0 else -5.25          # (on the fixed fin, between its carbon edge and the rudder's hinge)
+		A.decal (reg, (s * 8.6, 0.44, z0), u, (0, 1, 0), 0.19, fin_ink, (s, 0, 0), sel=finm & (ax > 7.9), depth=0.6)
 		for o in ((s * 6.2 - 0.4, 0, -6.52), (s * 3.7 - 0.4, 0, -6.52), (s * 3.6 - 0.3, 0, -1.0)):
 			A.decal ('NO STEP', o, (1, 0, 0), (0, 0, 1), 0.09, INKc, (0, 1, 0), sel=white & flat)
 	A.decal (reg, (-6.9, 0, -4.95), (1, 0, 0), (0, 0, 1), 0.62, INKc, (0, 1, 0), sel=skin_up)          # on the left wing
@@ -391,6 +437,25 @@ def paint (A, S):
 		q, d = t['pos'], t['dir']
 		if d[1] < 0.9 or q[2] < 0: continue
 		A.decal ('RCS', (q[0] - 0.12, 0, q[2] - 0.34), (1, 0, 0), (0, 0, 1), 0.085, INKc, (0, 1, 0), sel=skin_up)
+	# ---- the docking tunnel: quilted white insulation
+	bl = c == BLANKET
+	if bl.any ():
+		aq = np.arctan2 (y - float (y[bl].mean ()), x)
+		q = np.maximum (cov (line_d (z, 0.11), 0.002), cov (line_d (aq * 0.42, 0.11), 0.002))
+		A.put (bl, (226, 224, 216)); A.mat (bl, 0.12)
+		A.rgb[bl] *= (0.96 + 0.08 * vnoise (p[bl], 0.05, 61))[:, None]
+		A.put (bl, (150, 148, 142), 0.55 * q); A.dent (bl, -0.0015, q)
+		A.dent (bl, 0.001, vnoise (p, 0.03, 63))
+	# ---- ambient occlusion (baked for the wells and the bells' insides): modestly into the colour
+	if A.ao is not None:
+		A.rgb *= (0.42 + 0.58 * A.ao)[:, None]
+	# ---- the livery's line, anti-aliased: a texel the line crosses is shared by its two sides
+	cvg = smoothstep (-1.3 * ts, 1.3 * ts, ld)          # (over two to three texels: a one-texel ramp still shows its steps close up)
+	mix = hullc & (cvg > 0.0) & (cvg < 1.0) & ~bell
+	other = np.where (black[mix][:, None], np.asarray (S['skin'], np.float32)[None, :], np.asarray (S['tile'], np.float32)[None, :])
+	own = np.where (black[mix], cvg[mix], 1.0 - cvg[mix])
+	A.rgb[mix] = A.rgb[mix] * own[:, None] + other * (1.0 - own[:, None])
+	A.smooth[mix] = A.smooth[mix] * own + np.where (black[mix], S['smooth'], 0.3) * (1.0 - own)
 	A.smooth[:] = np.clip (A.smooth, 0.0, 1.0)
 
 def main ():
