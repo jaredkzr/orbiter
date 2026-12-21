@@ -1,0 +1,23 @@
+BEGIN_DESC
+DeltaGlider V: the hull's own aerodynamics and the flight computer. Hands off it holds its angle of attack; full stick stays within the load limit; a kick in yaw dies out; it rolls and yaws the way of the stick and pedals; at Mach 2 it is steady; at Mach 7 the trim holds 21 degrees and on an entry 42; without hydraulics the airframe alone is unstable
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVAeroTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship AV
+END_FOCUS
+
+BEGIN_SHIPS
+AV:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 90
+  PRPLEVEL 0:0.300 1:1.000
+  GEAR 0 0
+END
+END_SHIPS

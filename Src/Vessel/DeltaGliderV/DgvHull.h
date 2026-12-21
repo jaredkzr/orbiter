@@ -248,8 +248,8 @@ static const VECTOR3 WHEELS[3] = {_V(0.0000, -3.0700, 7.0000), _V(-3.0000, -3.07
 static const VECTOR3 BELLY[3] = {_V(0.0000, -1.3700, 4.0560), _V(-1.0430, -1.3610, -2.0330), _V(1.0430, -1.3610, -2.0330)};
 static const VECTOR3 HULLPT[] = {
 	_V(0.0000, -0.5000, 10.4830),
-	_V(-2.6500, -0.0500, -8.4500),
-	_V(2.6500, -0.0500, -8.4500),
+	_V(-2.6600, -0.0500, -8.4560),
+	_V(2.6600, -0.0500, -8.4560),
 	_V(9.0870, 1.9850, -6.7860),
 	_V(-9.0870, 1.9850, -6.7860),
 	_V(9.0590, 1.9960, -7.9200),
@@ -259,22 +259,108 @@ static const VECTOR3 HULLPT[] = {
 	_V(8.1420, -0.3250, -4.1660),
 	_V(-8.1420, -0.3250, -4.1660),
 	_V(0.0000, 1.7200, 4.9440),
-	_V(-1.4590, 0.5570, -8.4500),
-	_V(1.4590, 0.5570, -8.4500),
-	_V(-1.4800, -0.6280, -8.4500),
-	_V(1.4800, -0.6280, -8.4500),
+	_V(-1.4370, 0.5530, -8.4560),
+	_V(1.4370, 0.5530, -8.4560),
+	_V(-1.4500, -0.6370, -8.4560),
+	_V(1.4500, -0.6370, -8.4560),
 };
 const int NHULLPT = 16;
 
 // ---- measured from the mesh: the skin's cross-sections [m2] (seen along x, y, z), the principal moments
-// of inertia per unit mass [m2] of the hull as a uniform solid (its volume 130.2 m3, centroid [0.002, -0.132, -0.061]),
+// of inertia per unit mass [m2] of the hull as a uniform solid (its volume 130.1 m3, centroid [0.001, -0.131, -0.053]),
 // the bounding box
-const VECTOR3 CROSS_SECTIONS = _V(45.4000, 154.0000, 16.3000);
-const VECTOR3 PMI = _V(15.4300, 19.3200, 4.7700);
-const VECTOR3 BOX_MIN = _V(-9.0870, -3.0700, -8.4500), BOX_MAX = _V(9.0870, 2.0150, 10.4830);
+const VECTOR3 CROSS_SECTIONS = _V(45.4000, 153.9000, 16.3000);
+const VECTOR3 PMI = _V(15.3800, 19.2200, 4.7300);
+const VECTOR3 BOX_MIN = _V(-9.0870, -3.0700, -8.4560), BOX_MAX = _V(9.0870, 2.0150, 10.4830);
 
 // ---- navigation lights: on the wing tips, the tail, atop the fins
 const VECTOR3 LIGHT_LEFT = _V(-8.2700, -0.2480, -5.1950), LIGHT_RIGHT = _V(8.2700, -0.2480, -5.1950), LIGHT_TAIL = _V(-0.1500, -0.3780, -6.9000);
 const VECTOR3 STROBE_LEFT = _V(-9.0130, 2.0150, -6.7860), STROBE_RIGHT = _V(9.0130, 2.0150, -6.7860);
+
+// ---- where the masses are along z (the centre of mass the aerodynamics turn about): the break parts that have
+// a mass of their own (Config/Damage/DeltaGliderV.cfg: their sum and its centre), the core part (the rest of
+// the empty mass) and the hydrogen tanks (the Tanks group)
+const double MASS_PARTS = 8580.0, MASS_PARTS_Z = -1.738, MASS_CORE_Z = 0.544, MASS_TANKS_Z = -0.838;
+
+// ---- aerodynamics, measured from the hull (dgv_aero.py). Reference: the planform (the skin's shadow from
+// above): area S, span B, mean aerodynamic chord C, its centroid at z = ZC. Moments are Orbiter's (F x r,
+// about the origin): pitch positive nose up, per S C; yaw and roll per S B.
+const double AERO_S = 153.923, AERO_B = 18.150, AERO_C = 11.019, AERO_ZC = -1.744;
+// subsonic, a vortex lattice on the flat planform (Goethert rule for Mach): per radian of angle of attack the
+// lift CLa, acting at z = zac; per radian of both elevons (trailing edge down) the lift CLe at z = zce; per
+// radian of one elevon the rolling moment Cre
+struct AeroSub { double M, CLa, zac, CLe, zce, Cre; };
+static const AeroSub AERO_SUB[] = {
+	{0.00, 2.3912, -0.4757, 0.3254, -4.2118, 0.0407},
+	{0.30, 2.4280, -0.4989, 0.3338, -4.2527, 0.0415},
+	{0.60, 2.5580, -0.5830, 0.3657, -4.4067, 0.0449},
+	{0.80, 2.7430, -0.7102, 0.4192, -4.6534, 0.0504},
+	{0.90, 2.9081, -0.8331, 0.4789, -4.9028, 0.0563},
+};
+const int NAERO_SUB = 5;
+// hypersonic, Newtonian impact on the skin the flow reaches (Cp = 1.84 sin^2): over the angle of attack [deg]
+// the normal force (+y), the axial force (-z) and the pitching moment about the origin; over the sideslip
+// [deg] (Orbiter's beta, at zero angle of attack) the side force (+x), the axial force, yaw and roll
+struct AeroPitch { double alpha, CN, CA, Cm; };
+static const AeroPitch AERO_NEWTON[] = {
+	{-180, -0.0017, -0.0600, 0.0005},
+	{-170, -0.0707, -0.0634, 0.0251},
+	{-160, -0.2063, -0.0708, 0.0625},
+	{-150, -0.4044, -0.0687, 0.1109},
+	{-140, -0.6434, -0.0656, 0.1636},
+	{-130, -0.8935, -0.0558, 0.2115},
+	{-120, -1.1308, -0.0403, 0.2535},
+	{-110, -1.3226, -0.0238, 0.2804},
+	{-100, -1.4460, -0.0054, 0.2901},
+	{-90, -1.4871, 0.0110, 0.2809},
+	{-80, -1.4496, 0.0257, 0.2611},
+	{-70, -1.3220, 0.0390, 0.2236},
+	{-60, -1.1318, 0.0465, 0.1788},
+	{-50, -0.8988, 0.0498, 0.1298},
+	{-40, -0.6446, 0.0497, 0.0802},
+	{-30, -0.4073, 0.0458, 0.0379},
+	{-20, -0.2092, 0.0357, 0.0066},
+	{-10, -0.0772, 0.0251, -0.0080},
+	{0, -0.0112, 0.0176, -0.0056},
+	{10, 0.0577, 0.0145, -0.0005},
+	{20, 0.2067, 0.0189, -0.0118},
+	{30, 0.4258, 0.0208, -0.0389},
+	{40, 0.6938, 0.0269, -0.0797},
+	{50, 0.9780, 0.0232, -0.1259},
+	{60, 1.2475, 0.0203, -0.1742},
+	{70, 1.4654, 0.0137, -0.2163},
+	{80, 1.6101, 0.0065, -0.2499},
+	{90, 1.6583, -0.0027, -0.2691},
+	{100, 1.6152, -0.0142, -0.2787},
+	{110, 1.4779, -0.0270, -0.2692},
+	{120, 1.2623, -0.0394, -0.2425},
+	{130, 1.0006, -0.0505, -0.2055},
+	{140, 0.7159, -0.0609, -0.1583},
+	{150, 0.4490, -0.0681, -0.1103},
+	{160, 0.2241, -0.0672, -0.0629},
+	{170, 0.0737, -0.0621, -0.0257},
+	{180, -0.0017, -0.0600, 0.0005},
+};
+const int NAERO_NEWTON = 37;
+struct AeroSide { double beta, CY, CA, Cn, Cl; };
+static const AeroSide AERO_NEWTON_SIDE[] = {
+	{0, 0.0001, 0.0176, -0.0001, 0.0000},
+	{10, 0.0345, 0.0191, -0.0041, 0.0007},
+	{20, 0.0801, 0.0247, -0.0050, 0.0028},
+	{30, 0.1288, 0.0320, -0.0061, 0.0043},
+	{40, 0.1765, 0.0382, -0.0079, 0.0044},
+	{50, 0.2312, 0.0432, -0.0057, 0.0071},
+	{60, 0.2716, 0.0442, -0.0054, 0.0094},
+	{70, 0.3006, 0.0424, -0.0040, 0.0127},
+	{80, 0.3157, 0.0404, -0.0002, 0.0164},
+	{90, 0.2896, 0.0384, -0.0036, 0.0114},
+};
+const int NAERO_NEWTON_SIDE = 10;
+// a fin: its area [m2] (one face), span, cant from upright [deg], lift slope [/rad] (the wing an end plate at
+// its root) and its quarter chord's place; the body inboard of the fins: the apparent volume for a sideways
+// flow (sum of pi (h/2)^2 dz, h its height), its centre, its side area and that area's centre
+const double FIN_AREA = 7.169, FIN_SPAN = 2.784, FIN_CANT = 22.71, FIN_SLOPE = 2.2277, FIN_Z = -5.635, FIN_Y = 0.562;
+const double BODY_VLAT = 75.01, BODY_ZLAT = 1.509, BODY_SIDE = 40.47, BODY_SIDE_Z = 1.139;
+const double ELEVON_MAX = 30.0, ELEVON_AREA = 2.295;     // [deg] travel; [m2] one elevon, from above
 
 } // namespace dgvhull

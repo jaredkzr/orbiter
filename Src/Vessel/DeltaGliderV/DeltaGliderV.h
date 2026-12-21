@@ -43,6 +43,16 @@ public:
 
 	// The pilot's commands (keys, MFD, Lua); refused while the crew is incapacitated.
 	bool Command (DoorId d, bool open);
+
+	// The point the aerodynamic moments are taken about (vessel frame): the centre of mass, where the hull's
+	// masses and the hydrogen put it (DgvHull.h MASS_*)
+	VECTOR3 AeroCentre () const { return aeroCentre; }
+
+	// The control surfaces as the flight computer sets them (FlightControl): each elevon (right, left; trailing
+	// edge down +) and the rudders (+: a force to the right), as fractions of their travel; live: right and left
+	// elevon, right and left fin (0: broken off)
+	struct Surfaces { double elevon[2] = {0, 0}, rudder = 0; double live[4] = {1, 1, 1, 1}; double alphaCmd = 0; bool fbw = false; };
+	const Surfaces &Controls () const { return surf; }
 	bool ToggleRadiator ();
 
 private:
@@ -65,12 +75,17 @@ private:
 	THRUSTER_HANDLE th_rcs[24] = {};
 	int nrcs = 0;
 	double mainMax, retroMax, hoverMax[3], rcsMax[24];
-	UINT anim_elevator, anim_elevatortrim, anim_laileron, anim_raileron, anim_rudder;
+	UINT anim_elevator, anim_laileron, anim_raileron, anim_rudder;
 	// (the animations' parts: MGROUP_TRANSFORM has no virtual destructor, so each kind is kept by its type)
 	std::vector<std::unique_ptr<MGROUP_ROTATE>> rotations;
 	std::vector<std::unique_ptr<MGROUP_TRANSLATE>> slides;
 	std::vector<std::unique_ptr<UINT[]>> groupLists;
 	UINT *Groups (const UINT *g, UINT n);
+	VECTOR3 aeroCentre = {0, 0, 0};
+	Surfaces surf;
+	double alphaErr = 0;                                        // [rad s] the angle of attack missing, summed (FlightControl)
+	double elevonMean = 0;                                      // the elevons' common setting, smoothed over 0.3 s
+	void FlightControl (double simdt, bool hydraulics);
 	double plumeAir = -1;                                       // the air (fraction of sea level) PlumeLook last set
 	double hoverIdle = 1e9;                                      // [s] since the hover engines were last asked for thrust
 	bool gearDownPoints = true;

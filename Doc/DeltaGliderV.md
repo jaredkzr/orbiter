@@ -9,9 +9,9 @@ its RCS is chemical, on its own tank. Design:
 **Status (M3):** it flies on its own hull (concept 5 with the two-panel V
 radiator and the bay, in the Chaser livery), modelled in Blender
 (`Utils/VesselKit/DeltaGliderV/blender`), with the stock Delta-glider's
-realistic flight numbers (mass, aerodynamics, thrust and Isp, the "option 1"
-choice: Delta-glider-class, not real nuclear-thermal numbers). Its panel comes
-in M4. The stock DeltaGlider module is not touched.
+realistic mass, thrust and Isp (the "option 1" choice: Delta-glider-class, not
+real nuclear-thermal numbers) and aerodynamics measured from the hull (see
+"Aerodynamics"). Its panel comes in M4. The stock DeltaGlider module is not touched.
 
 The hull reaches the module as `Meshes/DeltaGliderV/dgvb.msh` (stored with
 every animation at 0: gear up, everything shut) and `DgvHull.h`, written by
@@ -19,12 +19,60 @@ every animation at 0: gear up, everything shut) and `DgvHull.h`, written by
 (`hinges.json`) and the mesh: every hinge, the nozzles and RCS jets, the docking
 port, the pilot's eye, the touchdown points (wheels or belly, then the hull's
 outermost points), the cross-sections and inertia measured from the mesh (the
-hull as a uniform solid), the navigation lights. ctest `VesselKit.DGVHull`
+hull as a uniform solid), the navigation lights, the aerodynamic numbers and
+where the masses are. ctest `VesselKit.DGVHull`
 checks the header is current.
 
 Module `Src/Vessel/DeltaGliderV`; class `DeltaGliderV`
 (`Config/Vessels/DeltaGliderV.cfg`); systems `Config/DeltaGliderV/systems.json`
 (`SystemsFile` in the class file). Scenarios: `Scenarios/DeltaGlider V`.
+
+## Aerodynamics
+
+The forces come from the hull's shape. `dgv_aero.py` measures the mesh and
+`DgvHull.h` holds the result (`AERO_*`, `FIN_*`, `BODY_*`, `MASS_*`):
+
+- subsonic: a vortex lattice on the plan form (154 m², span 18.2 m): lift slope
+  2.4 to 2.9 per radian, its centre, and the elevons' lift;
+- hypersonic: Newtonian impact on the faces the flow sees, over all angles of
+  attack and sideslip;
+- the fins, the body from the side, the plan form's centroid.
+
+`AeroModel` (`DeltaGliderV.cpp`) puts these forces where they act and takes the
+moments about the centre of mass; between Mach 0.9 and 6 it blends them with
+linear supersonic theory. Skin friction, the transonic drag peak, vortex lift and
+the stall (28 to 42 degrees) are estimates, not measurements.
+
+**Centre of mass.** The hull's part masses and tanks put it 1.0 m (full) to 1.2 m
+(empty) behind the model's origin. This moves only the point the aerodynamic
+moments are taken about: engines, RCS, docking and ground contact still use the
+origin, as Orbiter does. Below Mach 1 the airframe alone is therefore unstable in
+pitch; on an entry it balances at a high angle of attack.
+
+**Flight computer** (`FlightControl`). The stick asks for an angle of attack and
+the computer moves the elevons and rudders to hold it:
+
+| Control | Effect |
+|---|---|
+| Hands off | the angle whose lift carries the weight, so the path stays straight; at most 5° |
+| Elevator trim | up to 40° more, or 10° less |
+| Stick | up to 15° either way, within +4 g and −1.5 g |
+| Roll stick | the elevons apart by up to ±10°, with a rate damper |
+| Pedals | up to 10° of sideslip, less at high dynamic pressure |
+
+It never asks for an angle the elevons cannot balance. For an entry use full
+trim: it holds 33° with full tanks, 38° at 30 % and 42° nearly empty. Above
+Mach 3 the RCS adds what the surfaces lack (under 1 kg in four minutes of steady
+entry). On the wheels, stick and pedals move the surfaces directly.
+
+The surfaces are hydraulic: without the `hydraulics` load they trail and nothing
+holds the ship in the air. A broken-off elevon or fin no longer gives any force,
+and the computer flies on what is left.
+
+Time acceleration: steady up to steps of 0.2 s (10× at 50 frames a second). In
+longer steps it gets loose, as the stock DG does.
+
+ctest `Scenario.DGVAeroTest` (and `Damage.`) flies these cases from Mach 0.45 to 25.
 
 ## Engines
 

@@ -1,10 +1,8 @@
 // DeltaGlider V (see DeltaGliderV.h).
 //
-// The hull (mesh, hinges, engines, lights, touchdown points, cross-sections and
-// inertia) is the ship's own: DgvHull.h, written from the Blender model. The
-// flight numbers (mass, thrust, aero functions, control-surface sizes) are the
-// stock Delta-glider's (Src/Vessel/DeltaGlider: DeltaGlider.cpp clbkSetClassCaps,
-// VLiftCoeff, HLiftCoeff), so it flies as the DG does.
+// The hull (mesh, hinges, engines, lights, touchdown points, cross-sections,
+// inertia and aerodynamics) is the ship's own: DgvHull.h, written from the Blender
+// model. Mass and thrust are the stock Delta-glider's (Src/Vessel/DeltaGlider).
 #define ORBITER_MODULE
 #include "DeltaGliderV.h"
 #include "DgvHull.h"
@@ -29,45 +27,157 @@ const double MAX_MAIN_THRUST[2] = {2.0e5, 1.6e5};
 const double MAX_RETRO_THRUST = 3.4e4;
 const double MAX_HOVER_THRUST[2] = {1.4e5, 1.1e5};
 const double MAX_RCS_THRUST = 2.5e3;              // [N] the stock DG's jet (its couples: 40 kNm in pitch, 30 in yaw and roll)
+const VECTOR3 ROT_DRAG = {0.30, 0.16, 0.11};       // resistance to turning (SetRotDrag)
+const double RCS_PITCH = 4.0e4, RCS_YAW = 3.0e4;   // [Nm] its couples in pitch and yaw
 const double ISP = 4e4;
 const double RAD_MAX_DYNP = 5e3;                 // [Pa] the radiator and the bay doors will not open above this
 const double HOVER_DOOR_SHUT = 5.0;              // [s] the hover doors shut this long after the hover engines were last asked for thrust
 
 const char *SYSTEMS_FILE = "Config/DeltaGliderV/systems.json";
 
-// ---- aero (copied from the stock DG: DeltaGlider.cpp VLiftCoeff/HLiftCoeff)
-void VLiftCoeff (VESSEL *v, double aoa, double M, double Re, void *context, double *cl, double *cm, double *cd)
+// ---- aerodynamics: the hull's own (DgvHull.h, measured by dgv_aero.py). One force-and-moment airfoil; the
+// forces are placed where they act on the hull and the moments taken about the centre of mass (where the hull's
+// masses put it: DeltaGliderV::AeroCentre), so they follow from the geometry:
+// - subsonic (to Mach 0.9): the vortex lattice's lift slope at its aerodynamic centre, the leading edges' vortex
+//   lift (rounded edges: about half a sharp delta's) at the planform's centroid; past 28-42 degrees the vortices
+//   burst and the normal force falls to a stalled plate's, where Newtonian flow would put it;
+// - supersonic (from Mach 1.2): linear theory's slope (4 / sqrt (M^2 - 1)) at the planform's centroid (an even
+//   load) plus the cross-flow (Newtonian) force from the hull's table; above Mach 5 the linear part fades and
+//   from Mach 6 the hull's Newtonian tables alone;
+// - sideslip: the canted fins (their lift slope, stalling past 20-35 degrees), the body's cross-flow and its
+//   Munk moment (a slender body in a sideways flow turns away from it), the swept wing's roll with slip;
+// - axial: skin friction, the transonic wave drag, the Newtonian impact force; backwards, the base;
+// - the elevons (the vortex lattice's lift and its centre; hypersonic, Newtonian impact on the face into the flow)
+//   and the rudders (the fins' lift slope), as the flight computer sets them (DeltaGliderV::FlightControl).
+// The centre of mass lies behind the subsonic aerodynamic centre: the airframe is unstable in pitch below
+// Mach 1 and the flight computer flies it (fly-by-wire); hypersonic it trims near 40 degrees by itself.
+const double KV = 1.6;                 // vortex lift factor (Polhamus: about 3.2 for a sharp 55-degree delta)
+const double CA_FRICTION = 0.0085;     // subsonic skin friction, gaps and base, per planform area
+const double CA_WAVE = 0.025;          // transonic peak wave drag (the hull's Newtonian axial force at 0: 0.017)
+const double MUNK = 0.6;               // the Munk moment's share left by the real (viscous) cross-flow
+const double ELEVON_EFF = 0.8;         // at full travel an elevon gives this much of the linear (small-angle) lift
+const double RUDDER_TAU = 0.5;         // a rudder of a quarter of the fin's chord turns the fin's lift this much
+const double RUDDER_MAX = 25.0;        // [deg] the rudders' travel (DgvHull.h rudder hinges)
+const double AILERON_SHARE = 1.0 / 3;  // the elevons' travel the roll command may take (10 of 30 degrees)
+
+double SmoothStep (double a, double b, double x)
 {
-	const int nabsc = 9;
-	static const double AOA[nabsc] = {-180*RAD,-60*RAD,-30*RAD, -2*RAD, 15*RAD,20*RAD,25*RAD,60*RAD,180*RAD};
-	static const double CL[nabsc]  = {       0,      0,   -0.4,      0,    0.7,     1,   0.8,     0,      0};
-	static const double CM[nabsc]  = {       0,      0,  0.014, 0.0039, -0.006,-0.008,-0.010,     0,      0};
-	int i;
-	for (i = 0; i < nabsc-1 && AOA[i+1] < aoa; i++);
-	if (i < nabsc - 1) {
-		double f = (aoa - AOA[i]) / (AOA[i + 1] - AOA[i]);
-		*cl = CL[i] + (CL[i + 1] - CL[i]) * f;
-		*cm = CM[i] + (CM[i + 1] - CM[i]) * f;
-	} else {
-		*cl = CL[nabsc - 1];
-		*cm = CM[nabsc - 1];
-	}
-	double saoa = sin(aoa);
-	double pd = 0.015 + 0.4*saoa*saoa;
-	*cd = pd + oapiGetInducedDrag (*cl, 1.5, 0.7) + oapiGetWaveDrag (M, 0.75, 1.0, 1.1, 0.04);
+	double t = std::clamp ((x - a) / (b - a), 0.0, 1.0);
+	return t * t * (3 - 2 * t);
 }
 
-void HLiftCoeff (VESSEL *v, double beta, double M, double Re, void *context, double *cl, double *cm, double *cd)
+template<class Row, class F> double Interp (const Row *t, int n, double x, F Row::*key, F Row::*val)
 {
-	int i;
-	const int nabsc = 8;
-	static const double BETA[nabsc] = {-180*RAD,-135*RAD,-90*RAD,-45*RAD,45*RAD,90*RAD,135*RAD,180*RAD};
-	static const double CL[nabsc]   = {       0,    +0.3,      0,   -0.3,  +0.3,     0,   -0.3,      0};
-	for (i = 0; i < nabsc-1 && BETA[i+1] < beta; i++);
-	if (i < nabsc - 1) *cl = CL[i] + (CL[i + 1] - CL[i]) * (beta - BETA[i]) / (BETA[i + 1] - BETA[i]);
-	else *cl = CL[nabsc - 1];
-	*cm = 0.0;
-	*cd = 0.015 + oapiGetInducedDrag (*cl, 1.5, 0.6) + oapiGetWaveDrag (M, 0.75, 1.0, 1.1, 0.04);
+	if (x <= t[0].*key) return t[0].*val;
+	for (int i = 1; i < n; i++)
+		if (x <= t[i].*key) {
+			double f = (x - t[i-1].*key) / (t[i].*key - t[i-1].*key);
+			return t[i-1].*val + f * (t[i].*val - t[i-1].*val);
+		}
+	return t[n-1].*val;
+}
+
+struct AeroIn {
+	double alpha, beta, M;          // [rad], Mach
+	VECTOR3 g;                      // the centre of mass (vessel frame)
+	double dR, dL, dr;              // elevons (trailing edge down +, a fraction of their travel), rudders (+: force to +x)
+	const double *live;             // right and left elevon, right and left fin: 1 there, 0 broken off
+};
+
+// force per (q S) and moment per (q S C) about the centre of mass, as Orbiter adds them (F x r)
+void AeroModel (const AeroIn &in, VECTOR3 &F, VECTOR3 &Mo)
+{
+	using namespace dgvhull;
+	const double S = AERO_S, C = AERO_C, B = AERO_B, M = in.M;
+	const double sa = sin (in.alpha), ca = cos (in.alpha), sb = sin (in.beta), cb = cos (in.beta);
+	const double ad = in.alpha * DEG, bd = in.beta * DEG;
+	F = _V(0, 0, 0); Mo = _V(0, 0, 0);
+	auto add = [&](VECTOR3 f, VECTOR3 r, double w) { F += f * w; Mo += crossp (f, r) * (w / C); };
+
+	// the hull's Newtonian numbers at this angle of attack
+	const double nCN = Interp (AERO_NEWTON, NAERO_NEWTON, ad, &AeroPitch::alpha, &AeroPitch::CN);
+	const double nCA = Interp (AERO_NEWTON, NAERO_NEWTON, ad, &AeroPitch::alpha, &AeroPitch::CA);
+	const double nCm = Interp (AERO_NEWTON, NAERO_NEWTON, ad, &AeroPitch::alpha, &AeroPitch::Cm);
+	const double nz = fabs (nCN) > 0.1 ? nCm * C / nCN : AERO_ZC;       // where the Newtonian force acts (stalled: large)
+	const double hyp = SmoothStep (3.0, 6.0, M);                         // the hypersonic share
+	const double sup = SmoothStep (0.9, 1.2, M);                         // the supersonic share of the rest
+	const double w_sub = (1 - sup) * (1 - hyp), w_sup = sup * (1 - hyp);
+
+	// ---- normal force: subsonic and supersonic, blended through the transonic
+	const double Ms = std::min (M, 0.9), Mp = std::max (M, 1.2);
+	const double cla = Interp (AERO_SUB, NAERO_SUB, Ms, &AeroSub::M, &AeroSub::CLa);
+	const double zac = Interp (AERO_SUB, NAERO_SUB, Ms, &AeroSub::M, &AeroSub::zac);
+	const double cla9 = AERO_SUB[NAERO_SUB - 1].CLa;
+	const double lin = std::min (cla9, 4.0 / sqrt (Mp * Mp - 1));       // supersonic slope (linear theory)
+	const double fold = std::min (fabs (ad), 180.0 - fabs (ad));         // (flying backwards: the same stall)
+	const double burst = SmoothStep (28.0, 42.0, fold);
+	const double stalled = 1.3 * (sa < 0 ? -1 : 1) * (1 - (1 - fabs (sa)) * (1 - fabs (sa)));
+	add (_V(0, cla * sa * ca, 0), _V(0, 0, zac), w_sub * (1 - burst));
+	add (_V(0, KV * sa * fabs (sa), 0), _V(0, 0, AERO_ZC), w_sub * (1 - burst));
+	add (_V(0, stalled, 0), _V(0, 0, nz), w_sub * burst);
+	add (_V(0, lin * (1 - SmoothStep (5.0, 8.0, Mp)) * sa * ca, 0), _V(0, 0, AERO_ZC), w_sup);
+	F.y += nCN * (w_sup + hyp); Mo.x += nCm * (w_sup + hyp);             // (its moment about the origin as measured)
+
+	// ---- the elevons: per radian of one elevon (trailing edge down) its lift, subsonic at the vortex lattice's
+	// centre for it, supersonic by linear theory's fall, hypersonic by impact on its face into the flow
+	const double cle = (1 - sup) * Interp (AERO_SUB, NAERO_SUB, Ms, &AeroSub::M, &AeroSub::CLe) + sup * AERO_SUB[NAERO_SUB - 1].CLe * lin / cla9;
+	const double zce = Interp (AERO_SUB, NAERO_SUB, Ms, &AeroSub::M, &AeroSub::zce);
+	const double cre = Interp (AERO_SUB, NAERO_SUB, Ms, &AeroSub::M, &AeroSub::Cre);
+	const double travel = ELEVON_MAX * RAD;
+	for (int s = 0; s < 2; s++) {
+		const double d = s ? in.dL : in.dR, side = s ? -1 : 1;
+		if (!d || !in.live[s]) continue;
+		const double xe = cre * B / (0.5 * cle);                        // where one elevon's lift acts
+		const double sub_sup = 0.5 * cle * d * travel * ELEVON_EFF;
+		// (impact: on whichever face the deflection turns into the flow; from ahead only)
+		auto impact = [](double x) { const double sx = sin (std::clamp (x, -PI05, PI05)); return 1.84 * sx * fabs (sx); };
+		const double hyp_f = ca > 0 ? (impact (in.alpha + d * travel) - impact (in.alpha)) * ELEVON_AREA / S : 0;
+		add (_V(0, (1 - hyp) * sub_sup + hyp * hyp_f, 0), _V(side * xe, -0.5, zce), in.live[s]);
+		F.z -= 0.6 * fabs (d) * ELEVON_AREA / S * in.live[s];                // (its drag deflected)
+	}
+
+	// ---- sideslip (subsonic and supersonic): fins, body, wing
+	const double side = 1 - hyp;
+	const double finSlope = std::min (FIN_SLOPE, M > 1.2 ? 4.0 / sqrt (M * M - 1) : FIN_SLOPE);
+	const double cc = cos (FIN_CANT * RAD), fins = 0.5 * (in.live[2] + in.live[3]);
+	const double finStall = SmoothStep (20.0, 35.0, std::min (fabs (bd), 180.0 - fabs (bd)));
+	const double finCY = 2 * FIN_AREA * cc * cc / S * (finSlope * sb * cb * (1 - finStall) + 1.1 * sb * fabs (sb) * finStall);
+	add (_V(finCY, 0, 0), _V(0, FIN_Y, FIN_Z), side * fins);
+	const double rud = 2 * finSlope * RUDDER_TAU * FIN_AREA * cc / S * in.dr * RUDDER_MAX * RAD * ELEVON_EFF;
+	add (_V(rud, 0, 0), _V(0, FIN_Y, FIN_Z - 0.6), side * fins);
+	add (_V(1.0 * BODY_SIDE / S * sb * fabs (sb), 0, 0), _V(0, 0, BODY_SIDE_Z), side);
+	const double munk = MUNK * 2 * BODY_VLAT / S * sb * cb;               // a couple over 1 m, turning the nose away
+	add (_V(munk, 0, 0), _V(0, 0, 1), side); add (_V(-munk, 0, 0), _V(0, 0, 0), side);
+	const double dih = -0.2 * F.y * sb;                                    // the windward wing lifts more
+	add (_V(0, dih, 0), _V(B / 4, 0, 0), side); add (_V(0, -dih, 0), _V(-B / 4, 0, 0), side);
+
+	// ---- hypersonic sideslip: the hull's Newtonian table (odd in beta; its moments are about the origin)
+	const double sgn = in.beta < 0 ? -1 : 1, ab = std::min (fabs (bd), 90.0);
+	F.x += hyp * sgn * Interp (AERO_NEWTON_SIDE, NAERO_NEWTON_SIDE, ab, &AeroSide::beta, &AeroSide::CY);
+	Mo.y += hyp * sgn * Interp (AERO_NEWTON_SIDE, NAERO_NEWTON_SIDE, ab, &AeroSide::beta, &AeroSide::Cn) * B / C;
+	Mo.z += hyp * sgn * Interp (AERO_NEWTON_SIDE, NAERO_NEWTON_SIDE, ab, &AeroSide::beta, &AeroSide::Cl) * B / C;
+
+	// ---- axial: friction (falling with Mach), wave drag, the Newtonian force; backwards, the base
+	const double fric = CA_FRICTION * pow (1 + 0.144 * M * M, -0.65);
+	const double wave = CA_WAVE * (M < 1.2 ? SmoothStep (0.85, 1.05, M) : sqrt ((1.2 * 1.2 - 1) / (M * M - 1)));
+	double axial = (fric + (1 - hyp) * wave) * ca + hyp * nCA;
+	if (ca < 0) axial += (1 - hyp) * nCA * -ca;
+	F.z -= axial;
+
+	// ---- the moments about the centre of mass (all forces above act at the airfoil's reference: the origin)
+	Mo -= crossp (F, in.g) / C;
+}
+
+void AeroCoeff (VESSEL *v, VECTOR3 wind, double alpha, double beta, double gamma, double M, double Re, void *context,
+                double *CA, double *CN, double *CY, double *Cl, double *Cm, double *Cn)
+{
+	const DeltaGliderV *dg = (const DeltaGliderV*)context;
+	const DeltaGliderV::Surfaces &c = dg->Controls ();
+	AeroIn in = {alpha, beta, M, dg->AeroCentre (), c.elevon[0], c.elevon[1], c.rudder, c.live};
+	VECTOR3 F, Mo;
+	AeroModel (in, F, Mo);
+	*CA = -F.z; *CN = F.y; *CY = F.x;
+	*Cm = Mo.x; *Cn = -Mo.y; *Cl = -Mo.z;         // (Orbiter adds Cm, takes away Cn and Cl)
 }
 
 // ---- touchdown points: the wheels or the belly first (DgvHull.h), then the hull's outermost points
@@ -155,9 +265,9 @@ void DeltaGliderV::DefineAnimations ()
 		}
 	}
 
-	// control surfaces: the elevons (elevator and ailerons together, as the stock DG's) and the rudders,
-	// neutral at 0.5; the stock DG's travel: elevator +-20 degrees, trim +-5, ailerons +-10, rudders +-30
-	// (the hull's +-25). State 1: trailing edge up (elevator, right aileron), to the right (rudder).
+	// control surfaces, as the flight computer sets them (FlightControl): the elevons' common part (+-30
+	// degrees) and each one's own (+-10: the roll), the rudders (+-25). Neutral at 0.5; state 1: trailing edge
+	// up (elevator, right aileron), to the right (rudder).
 	const dgvhull::Hinge &eL = HullAnim ("elevonL").hinge[0], &eR = HullAnim ("elevonR").hinge[0];
 	double up = eL.angle < 0 ? 1.0 : -1.0;          // (the hull's angle turns the trailing edge down)
 	UINT both[2] = {eL.grp[0], eR.grp[0]};
@@ -166,9 +276,7 @@ void DeltaGliderV::DefineAnimations ()
 		return rotations.back ().get ();
 	};
 	anim_elevator = CreateAnimation (0.5);
-	AddAnimationComponent (anim_elevator, 0, 1, rot (eL, both, 2, up * 40));
-	anim_elevatortrim = CreateAnimation (0.5);
-	AddAnimationComponent (anim_elevatortrim, 0, 1, rot (eL, both, 2, up * 10));
+	AddAnimationComponent (anim_elevator, 0, 1, rot (eL, both, 2, up * 60));
 	anim_laileron = CreateAnimation (0.5);
 	AddAnimationComponent (anim_laileron, 0, 1, rot (eL, both, 1, -up * 20));
 	anim_raileron = CreateAnimation (0.5);
@@ -194,9 +302,6 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 	SetVisibilityLimit (7.5e-4, 1.5e-3);
 	SetAlbedoRGB (_V(0.6,0.6,0.6));                     // (white above, black below)
 	SetGravityGradientDamping (20.0);
-	SetCW (0.09, 0.09, 2, 1.4);
-	SetWingAspect (0.7);
-	SetWingEffectiveness (2.5);
 	SetCrossSections (dgvhull::CROSS_SECTIONS);
 	SetMaxWheelbrakeForce (2e5);
 	SetPMI (dgvhull::PMI);
@@ -213,22 +318,25 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 
 	DefineThrusters ();
 
-	CreateAirfoil3 (LIFT_VERTICAL, _V(0,0,-0.3), VLiftCoeff, 0, 5, 90, 1.5);
-	CreateAirfoil3 (LIFT_HORIZONTAL, _V(0,0,-4), HLiftCoeff, 0, 5, 15, 1.5);
-	// (the stock DG's surfaces and sizes, at the hull's elevons and fins)
-	CreateControlSurface3 (AIRCTRL_ELEVATOR,     1.4, 1.7, _V(   0,0,-6.4), AIRCTRL_AXIS_XPOS, 1.0, anim_elevator);
-	CreateControlSurface3 (AIRCTRL_RUDDER,       0.8, 1.7, _V(   0,0,-7.2), AIRCTRL_AXIS_YPOS, 1.0, anim_rudder);
-	CreateControlSurface3 (AIRCTRL_AILERON,      0.3, 1.7, _V( 6.2,0,-6.4), AIRCTRL_AXIS_XPOS, 1.0, anim_raileron);
-	CreateControlSurface3 (AIRCTRL_AILERON,      0.3, 1.7, _V(-6.2,0,-6.4), AIRCTRL_AXIS_XNEG, 1.0, anim_laileron);
-	CreateControlSurface3 (AIRCTRL_ELEVATORTRIM, 0.3, 1.7, _V(   0,0,-6.4), AIRCTRL_AXIS_XPOS, 1.0, anim_elevatortrim);
+	// the hull's aerodynamics (AeroModel); the elevons and rudders act in it, as the flight computer sets them
+	// (FlightControl). Orbiter's control surfaces stay for the pilot's input (and the nose wheel's steering):
+	// without area of their own, and the module moves the surfaces' animations.
+	using namespace dgvhull;
+	CreateAirfoil4 (_V(0, 0, 0), AeroCoeff, this, AERO_C, AERO_S, AERO_B * AERO_B / AERO_S);
+	CreateControlSurface3 (AIRCTRL_ELEVATOR,     1e-6, 0, _V(0,0,0), AIRCTRL_AXIS_XPOS, 0.5, (UINT)-1);
+	CreateControlSurface3 (AIRCTRL_ELEVATORTRIM, 1e-6, 0, _V(0,0,0), AIRCTRL_AXIS_XPOS, 1.0, (UINT)-1);
+	CreateControlSurface3 (AIRCTRL_AILERON,      1e-6, 0, _V(0,0,0), AIRCTRL_AXIS_XPOS, 0.3, (UINT)-1);
+	CreateControlSurface3 (AIRCTRL_RUDDER,       1e-6, 0, _V(0,0,0), AIRCTRL_AXIS_YPOS, 0.3, (UINT)-1);
 	CreateVariableDragElement (&door[GEAR].pos, 0.8, _V(0,-2,3));
 	CreateVariableDragElement (&door[RCOVER].pos, 0.2, _V(0,-0.8,7.9));
 	CreateVariableDragElement (&door[NOSE].pos, 3, _V(0,-0.4,9.5));
 	CreateVariableDragElement (&door[RADIATOR].pos, 1, _V(0,1.5,-4.7));
-	CreateVariableDragElement (&door[BRAKE].pos, 4, _V(0,-0.5,-6.4));
+	CreateVariableDragElement (&door[BRAKE].pos, 6, _V(0,-0.5,-6.4));     // (four panels, 7.6 m2, at 40 degrees)
 	CreateVariableDragElement (&door[BAY].pos, 2, _V(0,2,0.4));
 	CreateVariableDragElement (&door[HOVER].pos, 0.3, _V(0,-1.6,0));
-	SetRotDrag (_V(0.10,0.13,0.04));
+	// rotation damping: Orbiter's q x cs.y x k x omega, k matched at 300 m/s to the hull's pitch damping
+	// (Cmq -1.5 on its chord), yaw (Cnr -0.3) and roll (Clp -0.2 on its span)
+	SetRotDrag (ROT_DRAG);
 
 	// navigation lights (on while the "lights" load has power): red on the left wing tip, green on the
 	// right, white on the tail; strobes atop the fins
@@ -549,6 +657,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	if (GetThrusterGroupLevel (THGROUP_HOVER) > 0) hoverIdle = 0; else hoverIdle += simdt;
 	if (!host.CrewLocked ()) door[HOVER].target = hoverIdle < HOVER_DOOR_SHUT ? 1 : 0;
 	MoveDoors (simdt, Powered ("hydraulics"));
+	FlightControl (simdt, Powered ("hydraulics"));
 	PlumeLook ();
 	ApplySystems (simdt, stepped);
 	Instruments (Powered ("hud"), Powered ("mfd_l"), Powered ("mfd_r"));
@@ -595,18 +704,143 @@ bool DeltaGliderV::clbkPlaybackEvent (double simt, double event_t, const char *e
 // ==============================================================
 // Channels and actions (Lua v:get_channel / v:set_channel / v:do_action)
 
-// the systems see the parts broken off (VMSG_PARTLOST; a scenario's lost parts at the start): the radiator's
-// halves (each half of its area) and the reactors' pods (the reactor scrams for good). Derived controls,
-// not pilot inputs: rad_lost, rx1_lost (the left pod), rx2_lost (the right)
+// ==============================================================
+// Flight control (fly-by-wire). The centre of mass lies behind the subsonic aerodynamic centre, so the airframe
+// alone is unstable in pitch below Mach 1; the flight computer holds an angle of attack instead. Hands off it is
+// the angle whose lift carries the weight (the path stays straight), at most 5 degrees; the trim adds up to 40
+// degrees or takes 10 off, the stick up to 15 either way; within +4 g and -1.5 g, and at an angle the elevons can
+// balance with a tenth of their travel to spare. In pitch it asks for the acceleration of a damped spring towards
+// that angle (following the path as it curves) and sets the elevons to give it on top of the airframe's own moment
+// (AeroModel); in yaw the same with the rudders, towards no slip or the pedals' (up to 10 degrees). The springs are
+// softer in long time steps (time acceleration), which would overshoot. The roll stick takes up to a third of the
+// elevons' travel. Above Mach 3 the RCS adds what the surfaces lack (the fins in the lee). On the wheels, or with
+// next to no air, stick and pedals move the surfaces directly. Without hydraulics they trail (neutral) and nothing
+// holds the ship. The surfaces move at most 2 travels a second.
+void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
+{
+	using namespace dgvhull;
+	// the centre of mass: the empty ship's (its parts and the core) and the hydrogen's (in the tanks)
+	const double m = GetMass (), prop = GetPropellantMass (ph_main) + GetPropellantMass (ph_rcs);
+	const double empty = std::max (m - prop, MASS_PARTS + 1.0);
+	aeroCentre = _V(0, 0, (MASS_PARTS * MASS_PARTS_Z + (empty - MASS_PARTS) * MASS_CORE_Z + prop * MASS_TANKS_Z) / m);
+
+	const double e = GetControlSurfaceLevel (AIRCTRL_ELEVATOR), t = GetControlSurfaceLevel (AIRCTRL_ELEVATORTRIM);
+	const double a = GetControlSurfaceLevel (AIRCTRL_AILERON), r = GetControlSurfaceLevel (AIRCTRL_RUDDER);
+	const double q = GetDynPressure (), M = GetMachNumber (), V = GetAirspeed ();
+	double sym, dif = -a * AILERON_SHARE, rud = -r;         // (bank right: the right elevon's trailing edge up;
+	                                                        //  yaw right: a force to the left at the fins)
+	surf.fbw = hydraulics && q > 50 && !GroundContact ();
+	if (!surf.fbw) {
+		sym = -std::clamp (e + 0.5 * t, -1.0, 1.0);         // direct: stick back, trailing edges up
+		alphaErr = elevonMean = 0;
+		surf.alphaCmd = GetAOA ();
+	} else {
+		const double aoa = GetAOA (), span = 1 - fabs (dif);     // (the pitch's share of the travel)
+		AeroIn in = {aoa, 0.0, M, aeroCentre, 0, 0, 0, surf.live};
+		VECTOR3 F, Mo;
+		auto moment = [&](double alpha, double d) {          // pitching moment, both elevons at d
+			in.alpha = alpha; in.dR = in.dL = d;
+			AeroModel (in, F, Mo);
+			return Mo.x;
+		};
+		VECTOR3 w, W, I; GetAngularVel (w); GetWeightVector (W); GetPMI (I);
+		auto angleFor = [&](double force) {                  // the angle of attack for a normal force [N] (with the elevons'), within 40 degrees
+			const double cn = force / (q * AERO_S), sgn = cn < 0 ? -1 : 1;
+			double lo = 0, hi = 40 * RAD;
+			moment (sgn * hi, elevonMean);
+			if (sgn * F.y < sgn * cn) return sgn * hi;
+			for (int k = 0; k < 12; k++) { const double mid = 0.5 * (lo + hi); moment (sgn * mid, elevonMean); (sgn * F.y < sgn * cn ? lo : hi) = mid; }
+			return sgn * 0.5 * (lo + hi);
+		};
+		const double least = angleFor (-1.5 * m * G), most = angleFor (4.0 * m * G);
+		const double level = std::clamp (angleFor (std::max (0.0, -(W.y * cos (aoa) + W.z * sin (aoa)))), 0.0, 5 * RAD);
+		double cmd = level + (t > 0 ? 40 * t : 10 * t) * RAD;
+		if (cmd > most && most < 40 * RAD) cmd = most;
+		if (cmd < least) cmd = least;
+		if (e > 0) cmd += e * std::max (0.0, std::min (15 * RAD, (most < 40 * RAD ? most : 60 * RAD) - cmd));
+		else cmd += e * std::max (0.0, std::min (15 * RAD, cmd - least));
+		auto balanced = [&](double alpha) { return moment (alpha, -0.9) >= 0 && moment (alpha, 0.9) <= 0; };
+		if (!balanced (cmd))
+			for (int k = 1; k <= 45; k++) {                  // the nearest angle that is (none: as asked)
+				if (balanced (cmd - k * RAD)) { cmd -= k * RAD; break; }
+				if (balanced (cmd + k * RAD)) { cmd += k * RAD; break; }
+			}
+		surf.alphaCmd = cmd;
+
+		// the pitch acceleration wanted: the turn of the path taken off the pitch rate
+		const double perA = q * AERO_S * AERO_C / (m * I.x);  // [rad/s2] per unit of moment
+		moment (aoa, 0.5 * (surf.elevon[0] + surf.elevon[1])); // (as the elevons stand)
+		const double path = ((F.y * q * AERO_S + W.y) * cos (aoa) + (F.z * q * AERO_S + W.z) * sin (aoa)) / (m * std::max (V, 50.0));
+		const double wn = std::min (3.0, 0.35 / std::max (simdt, 1e-3));
+		// (Orbiter's rotational drag, SetRotDrag, resists the turn along the path: given back)
+		const double rot = std::min (0.5 * GetAtmDensity () * (V + 30) * (V + 30) * CROSS_SECTIONS.y * ROT_DRAG.x / (m * I.x), 1 / std::max (simdt, 1e-3));
+		const double want = (wn * wn * (cmd - aoa) - 1.8 * wn * (w.x - path) + rot * path + 0.4 * wn * wn * wn * alphaErr) / perA;
+		double lo = -span, hi = span;                         // (trailing edges up: nose up)
+		if (moment (aoa, lo) <= want) sym = lo;
+		else if (moment (aoa, hi) >= want) sym = hi;
+		else {
+			for (int k = 0; k < 12; k++) (moment (aoa, 0.5 * (lo + hi)) > want ? lo : hi) = 0.5 * (lo + hi);
+			sym = 0.5 * (lo + hi);
+			// (takes out what the model lacks; only near the angle, so a pull does not wind it up)
+			if (fabs (cmd - aoa) < 0.7 * RAD) alphaErr = std::clamp (alphaErr + (cmd - aoa) * simdt, -0.1, 0.1);
+			else alphaErr -= alphaErr * std::min (1.0, simdt);
+		}
+		const double lackPitch = (want - moment (aoa, sym)) * perA * m * I.x / RCS_PITCH;
+
+		// yaw, the same way: a damped spring towards the pedals' slip (up to 10 degrees, less at high dynamic
+		// pressure), the rudders giving it on top of the airframe's own moment
+		const double slip = GetSlipAngle (), slipCmd = r * 10 * RAD * std::min (1.0, 1e4 / q);
+		const double perB = q * AERO_S * AERO_C / (m * I.y), wy = std::min (2.0, 0.35 / std::max (simdt, 1e-3));
+		in.alpha = aoa; in.beta = slip; in.dR = in.dL = sym;
+		AeroModel (in, F, Mo);
+		const double yaw0 = Mo.y, drift = (F.x * q * AERO_S + W.x) / (m * std::max (V, 50.0));
+		in.dr = 1; AeroModel (in, F, Mo);
+		const double yaw1 = Mo.y - yaw0;
+		const double wantYaw = (wy * wy * (slip - slipCmd) - 1.8 * wy * (w.y + drift)) / perB;
+		rud = fabs (yaw1) > 1e-6 ? std::clamp ((wantYaw - yaw0) / yaw1, -1.0, 1.0) : 0;
+		const double lackYaw = (wantYaw - yaw0 - rud * yaw1) * perB * m * I.y / RCS_YAW;
+
+		// roll: the stick moves the elevons, a rate damper steadies the ship
+		dif = std::clamp (dif + 0.15 * std::min (1.0, 1e4 / q) * std::min (1.0, 0.1 / std::max (simdt, 1e-3)) * w.z, -AILERON_SHARE, AILERON_SHARE);
+
+		// the RCS above Mach 3: what the surfaces lack, added to the pilot's own commands
+		const double assist = SmoothStep (2.5, 4.0, M);
+		if (assist > 0) {
+			const double pu = assist * std::clamp (lackPitch, -1.0, 1.0), yl = assist * std::clamp (lackYaw, -1.0, 1.0);
+			if (fabs (pu) > 0.02) IncThrusterGroupLevel_SingleStep (pu > 0 ? THGROUP_ATT_PITCHUP : THGROUP_ATT_PITCHDOWN, fabs (pu));
+			if (fabs (yl) > 0.02) IncThrusterGroupLevel_SingleStep (yl > 0 ? THGROUP_ATT_YAWLEFT : THGROUP_ATT_YAWRIGHT, fabs (yl));
+		}
+	}
+	if (!hydraulics) sym = dif = rud = 0;
+	sym = std::clamp (sym, -1 + fabs (dif), 1 - fabs (dif));
+	auto slew = [&](double &x, double to) { double d = 2.0 * simdt; x += std::clamp (to - x, -d, d); };
+	double cur = 0.5 * (surf.elevon[0] + surf.elevon[1]), cd = 0.5 * (surf.elevon[0] - surf.elevon[1]);
+	slew (cur, sym); slew (cd, dif); slew (surf.rudder, rud);
+	surf.elevon[0] = cur + cd; surf.elevon[1] = cur - cd;
+	elevonMean += (cur - elevonMean) * std::min (1.0, simdt / 0.3);
+	SetAnimation (anim_elevator, 0.5 - 0.5 * cur);
+	SetAnimation (anim_raileron, 0.5 - 1.5 * cd);
+	SetAnimation (anim_laileron, 0.5 - 1.5 * cd);            // (its rotation is the mirror of the right one)
+	SetAnimation (anim_rudder, 0.5 - 0.5 * surf.rudder);
+}
+
+// ==============================================================
+// the parts broken off (VMSG_PARTLOST; a scenario's lost parts at the start). The aerodynamics see the elevons and
+// fins gone; the systems the radiator's halves (each half of its area) and the reactors' pods (the reactor scrams
+// for good). Derived controls, not pilot inputs: rad_lost, rx1_lost (the left pod), rx2_lost (the right)
 void DeltaGliderV::PartsLost ()
 {
-	if (!host.Active ()) return;
 	auto lost = [this](const char *name) {
 		PARTINFO pi;
 		for (DWORD i = 0, n = GetPartCount (); i < n; i++)
 			if (GetPartInfo (i, &pi) && !std::strcmp (pi.name, name)) return (pi.flags & PART_LOST) != 0;
 		return false;
 	};
+	surf.live[0] = lost ("right elevon") || lost ("right outer wing") ? 0 : 1;
+	surf.live[1] = lost ("left elevon") || lost ("left outer wing") ? 0 : 1;
+	surf.live[2] = lost ("right fin") ? 0 : 1;
+	surf.live[3] = lost ("left fin") ? 0 : 1;
+	if (!host.Active ()) return;
 	host.SetDerived ("rad_lost", 0.5 * lost ("left radiator") + 0.5 * lost ("right radiator"));
 	host.SetDerived ("rx1_lost", lost ("left reactor pod") ? 1 : 0);
 	host.SetDerived ("rx2_lost", lost ("right reactor pod") ? 1 : 0);
