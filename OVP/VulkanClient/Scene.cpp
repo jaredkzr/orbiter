@@ -2251,8 +2251,12 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	// the skylight (from all about: the ambient at the camera)
 	E += lum (ambientRGB), Etot += lum (ambientRGB);
 	Ea = lum (ambientRGB);
-	// the local lights: not its own lamps (they shine away from it), its
-	// flames and everything else's
+	// the local lights: everything else's, and of its own only the
+	// floodlights, spots that shine along or on to its own hull (not its
+	// landing and docking lights, which shine away from it, nor the lamps
+	// inside it): as they light it a third of its size away, over about an
+	// eighth of what is in view. Without them a ship lit by its own lamps
+	// in the dark blows out
 	static const bool dbgOn = getenv ("ORBITER_VK_SUBJECT_LOG") != nullptr;
 	const bool dbg = dbgOn && frameNo % 120 == 0;
 	uint32_t self = 0;
@@ -2261,7 +2265,12 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 		// (nor its own flames, exposure plan G4: they blow out, and what it
 		// flies over is shown - they had set the exposure at night, the city
 		// below black)
-		if (l.owner == self && self) continue;
+		if (l.owner == self && self) {
+			if (l.flame || !l.spot || length (l.pos + l.dir * (0.25 * R) - p) > 0.85 * R) continue;
+			double d2 = 0.09 * R * R, e = 0.12 * lum (l.col) * std::min (1.0 / std::max (l.att[0] + l.att[1] * sqrt (d2) + l.att[2] * d2, 1e-4), 1.0);
+			E += e, Etot += e;
+			continue;
+		}
 		VECTOR3 r = l.pos - p;
 		double d = length (r);
 		if (d > l.range || d < 1e-3) continue;
