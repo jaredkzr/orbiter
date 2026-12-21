@@ -31,14 +31,16 @@ def collection (name, parent=None):
 	return c
 
 GLASS_ALPHA = 0.55     # the panes: tinted, the cabin shows through
+# what the Vulkan client is told about the plain materials (Config/GC, dgv_export.export_materials): smoothness, metalness
+PBR = {'metal': (0.66, 1.0), 'dark': (0.48, 0.85), 'glass': (0.93, 0.0), 'tyre': (0.22, 0.0), 'seat': (0.3, 0.0), 'cabin': (0.25, 0.0)}
 MATS = {  # name: (diffuse rgb, specular, power) - plain greys: this is the grey model
 	'skin':  ((0.42, 0.43, 0.45), 0.25, 30.0),
 	'tps':   ((0.13, 0.135, 0.15), 0.15, 20.0),
 	'panel': ((0.36, 0.37, 0.39), 0.25, 30.0),
 	'inner': ((0.27, 0.28, 0.30), 0.10, 10.0),
 	'glass': ((0.04, 0.05, 0.07), 0.90, 80.0),
-	'metal': ((0.36, 0.37, 0.39), 0.60, 50.0),
-	'dark':  ((0.09, 0.09, 0.10), 0.20, 20.0),
+	'metal': ((0.60, 0.61, 0.63), 0.60, 50.0),
+	'dark':  ((0.15, 0.145, 0.14), 0.20, 20.0),
 	'tyre':  ((0.05, 0.05, 0.05), 0.05, 10.0),
 	'rad':   ((0.52, 0.53, 0.54), 0.30, 30.0),
 	'tps2':  ((0.19, 0.195, 0.21), 0.15, 20.0),
@@ -387,6 +389,9 @@ def mirrored (ob, name, col):
 	bmesh.ops.reverse_faces (bm, faces=bm.faces)
 	me = bpy.data.meshes.new (name); bm.normal_update (); bm.to_mesh (me); bm.free ()
 	nb = bpy.data.objects.new (name, me); col.objects.link (nb)
+	for g in list (GIVEN):
+		if all (_key (v.co) in g for v in ob.data.vertices):
+			GIVEN.append ({(-k[0] if k[0] else 0.0, k[1], k[2]): Vector ((-n.x, n.y, n.z)) for k, n in g.items ()}); break
 	for m in ob.data.materials: me.materials.append (m)
 	for i, p in enumerate (ob.data.polygons): me.polygons[i].use_smooth = p.use_smooth
 	shade (nb, any (p.use_smooth for p in ob.data.polygons))
@@ -552,6 +557,7 @@ def fillet (name, col, A, sol, r, mat='skin', seg=5, step=0.1, taper=4, keep=Non
 	seen from outside: a strip that touches both. keep (p): leave out where it is false. Returns the object."""
 	solA = Solid (A)
 	nb = bmesh.new ()
+	nrm = []          # (per vertex, in the order they are made)
 	for line, closed in crossings (A, sol, step):
 		rows = []
 		n = len (line)
@@ -577,9 +583,12 @@ def fillet (name, col, A, sol, r, mat='skin', seg=5, step=0.1, taper=4, keep=Non
 			ax.normalize ()
 			e = 0.12                                                     # (a little past the contact, into the skins)
 			row = [c + (Matrix.Rotation (-e + (ang + 2 * e) * j / seg, 3, ax) @ u1) * rr for j in range (seg + 1)]
-			rows.append ((row, c))
+			rows.append ((row, c, [-(Matrix.Rotation (min (ang, max (0.0, -e + (ang + 2 * e) * j / seg)), 3, ax) @ u1) for j in range (seg + 1)]))
 		m = len (rows)
 		vr = [None if rw is None else [nb.verts.new (q) for q in rw[0]] for rw in rows]
+		# (the ball's own normals; past the contact lines, the skins')
+		for rw in rows:
+			if rw is not None: nrm += rw[2]
 		for i in range (m if closed else m - 1):
 			a, b = vr[i], vr[(i + 1) % m]
 			if a is None or b is None: continue
@@ -589,4 +598,115 @@ def fillet (name, col, A, sol, r, mat='skin', seg=5, step=0.1, taper=4, keep=Non
 				f.normal_update ()
 				if f.normal.dot (c - f.calc_center_median ()) < 0: f.normal_flip ()
 	solA.bm = None
-	return new_object (name, nb, col, mat, sharp=None)
+	ob = new_object (name, nb, col, mat, sharp=None)
+	give_normals (ob, nrm)
+	return ob
+
+# ---------------------------------------------------------------- normals from the uncut body
+
+class RefSkin:
+	"""the body before anything was cut out of it, finely subdivided (the same limit surface as the model's
+	skin): where the shading normals of every skin-derived face come from. Cutting panels out of the skin
+	leaves n-gons and slivers whose own averaged normals shade blotchily, and a door's rim would shade unlike
+	the skin beside it; with the body's normals a closed door shows by its seam alone."""
+	def __init__ (self, ob, soft=5.0, hard=12.0):
+		me = ob.data
+		self.co = [v.co.copy () for v in me.vertices]
+		self.vn = [v.normal.copy () for v in me.vertices]
+		self.polys = [tuple (p.vertices) for p in me.polygons]
+		self.fn = [p.normal.copy () for p in me.polygons]
+		self.t = BVHTree.FromPolygons (self.co, self.polys)
+		self.soft, self.hard = math.radians (soft), math.radians (hard)
+	def normal (self, p, q):
+		"""(distance to the body, its face's normal, the shading normal) for a face's corner at p; q: a point
+		a little into that face (which side of an edge it is on). The shading normal is the body's smooth one
+		at p, but on a crease (where that leaves the normal of the body's face at q by more than `soft` ..
+		`hard` degrees) it turns into that face's own: a creased edge stays an edge, a crease that fades out
+		fades out, and every corner at one point on one side of it gets the same normal."""
+		from mathutils.interpolate import poly_3d_calc
+		loc, n, i, d = self.t.find_nearest (p)
+		w = poly_3d_calc ([self.co[k] for k in self.polys[i]], loc)
+		sn = Vector ()
+		for wk, vi in zip (w, self.polys[i]): sn += self.vn[vi] * wk
+		fn = self.fn[self.t.find_nearest (q)[2]]
+		if sn.length < 1e-9: return d, fn, fn
+		sn.normalize ()
+		k = min (1.0, max (0.0, (sn.angle (fn) - self.soft) / (self.hard - self.soft)))
+		k = k * k * (3 - 2 * k)
+		return d, fn, (sn * (1 - k) + fn * k).normalized ()
+
+GIVEN = []          # (object name, {rounded vertex position: normal}): normals known by construction (fillets)
+
+def _key (p): return (round (p[0], 4), round (p[1], 4), round (p[2], 4))
+
+def give_normals (ob, normals):
+	"""remember the normals of an object's vertices (in order), for custom_normals after it has been joined"""
+	GIVEN.append ({_key (v.co): Vector (n) for v, n in zip (ob.data.vertices, normals)})
+
+def custom_normals (col, refs, tol=0.004, agree=0.55):
+	"""custom normals for every mesh of the collection: a corner on the body's skin (within tol, its face
+	looking the way the body does) takes the body's normal; a corner of a face made with known normals
+	(give_normals) takes those; every other corner keeps its own. Returns the corners set."""
+	done = 0
+	for ob in col.all_objects:
+		if ob.type != 'MESH' or ob.get ('dgv_inside') or ob.get ('orb_flag'): continue
+		me = ob.data
+		cos = [v.co for v in me.vertices]
+		out = [(0.0, 0.0, 0.0)] * len (me.loops)
+		hit = 0
+		for p in me.polygons:
+			c = p.center
+			given = None
+			for g in GIVEN:
+				ns = [g.get (_key (cos[vi])) for vi in p.vertices]
+				if all (n is not None for n in ns): given = ns; break
+			if given is not None:
+				if sum (given, Vector ()).dot (p.normal) < 0: given = [-n for n in given]
+				for li, n in zip (p.loop_indices, given): out[li] = tuple (n)
+				hit += len (given)
+				continue
+			if not p.use_smooth: continue
+			for li, vi in zip (p.loop_indices, p.vertices):
+				e = (c - cos[vi]).length          # (5 mm into the face: the right side of a sharp edge)
+				q = cos[vi].lerp (c, min (0.9, max (0.03, 0.005 / max (e, 1e-6))))
+				for ref in refs:
+					d, fn, sn = ref.normal (cos[vi], q)
+					if d > tol or fn.dot (p.normal) < agree: continue
+					out[li] = tuple (sn); hit += 1
+					break
+		if hit:
+			me.normals_split_custom_set (out)
+			me.update ()
+			done += hit
+	return done
+
+def port (patch, name, col, p, n, mat='dark', collar=0.024, proud=0.005, depth=0.13):
+	"""a thruster port behind a round patch cut out of a skin (centre p, facing n, Orbiter frame): a collar
+	standing a little proud of the skin round the hole, a chamfered lip, and the nozzle's cone down to its
+	throat. Returns the object (the patch is left alone)."""
+	src = bm_of (patch)
+	P = B (p); N = B (n).normalized ()
+	nb = bmesh.new ()
+	for loop in boundary_loops (src):
+		def ring (f, dn, grow=0.0):
+			"""the loop's points drawn to the axis by factor f, moved dn along the normal (inward: negative), and
+			grow [m] outward"""
+			out = []
+			for v in loop:
+				d = v.co - P; h = d.dot (N); r = d - N * h
+				out.append (nb.verts.new (P + N * (h + dn) + r * f + r.normalized () * grow))
+			return out
+		rows = [ring (1.0, -0.012, collar + 0.006), ring (1.0, proud, collar), ring (1.0, proud, 0.004), ring (0.93, -0.004),
+		        ring (0.84, -0.03), ring (0.30, -depth), ring (0.12, -depth)]
+		m = len (loop)
+		for a, b in zip (rows, rows[1:]):
+			for i in range (m):
+				j = (i + 1) % m
+				nb.faces.new ((a[i], a[j], b[j], b[i]))
+		nb.faces.new (rows[-1][::-1])
+	src.free ()
+	nb.normal_update ()
+	# (the collar's top looks along n; if not, the loop ran the other way round)
+	top = max (nb.faces, key=lambda f: abs (f.normal.dot (N)) * (1 if len (f.verts) == 4 else 0))
+	if top.normal.dot (N) < 0: bmesh.ops.reverse_faces (nb, faces=nb.faces)
+	return new_object (name, nb, col, mat, smooth=True, sharp=35.0)

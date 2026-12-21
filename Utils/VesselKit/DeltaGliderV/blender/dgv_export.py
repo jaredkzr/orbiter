@@ -144,6 +144,22 @@ def export_damage (path):
 	with open (path, 'w') as f: f.write (ST.damage_cfg (group_index (), DAMAGE_HEADER.rstrip ('\n').split ('\n')))
 	return path
 
+def export_materials (path, mesh):
+	"""Config/GC/<name>.cfg: the plain (untextured) materials' smoothness and metalness for the Vulkan client,
+	by their numbers in the written mesh (a .msh material has only a specular colour and power, which the
+	client reads as a dielectric)"""
+	m = om.read_msh (mesh)
+	rel = os.path.splitext (mesh.replace ('\\', '/').split ('/Meshes/')[-1])[0].replace ('/', '\\')
+	out = ['; Materials of the DeltaGlider V hull for the Vulkan client: written by Utils/VesselKit/DeltaGliderV/blender/dgv_export.py',
+	       '; (dgv_lib.PBR). Do not edit by hand.', 'CONFIG_VERSION 3', 'MESH ' + rel, 'SHADER Metalness']
+	for i, mat in enumerate (m.materials):
+		if mat.name not in L.PBR: continue
+		s, mt = L.PBR[mat.name]
+		out += ['; ' + mat.name, 'MATERIAL %d' % i, 'SMOOTHNESS %.3f 1.0' % s, 'METALNESS %.3f' % mt]
+	os.makedirs (os.path.dirname (path), exist_ok=True)
+	with open (path, 'w') as f: f.write ('\n'.join (out) + '\n')
+	return path
+
 def _palette (n):
 	import colorsys
 	out = []

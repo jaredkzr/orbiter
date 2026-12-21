@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+# Copyright (c) Martin Schweiger
+# Licensed under the MIT License
+
+"""Review pictures of the DG-V in the game (the Vulkan client, offscreen): the same cameras every time, so
+two states of the hull can be laid side by side.
+
+    out/assetvenv/bin/python dgv_shots.py <out dir> [set,...] [--build <build tree>] [--only name,...]
+
+Sets (default: all): `pad` (on the Cape's pad, gear down: the whole ship from named sides), `close` (the
+same scene, close-ups from a free camera: eye and target in the ship's own metres), `open` (every door
+open, whole ship and close-ups), `orbit` and `below` (in low orbit, gear up: the sun on the upper side, and on the heat shield). One Orbiter run per
+set, under the Orbiter lock (Utils/PartKit/partshow.py); never start two at once.
+
+`sheet (out, pairs)` lays before/after pictures side by side."""
+
+import math, os, subprocess, sys
+
+HERE = os.path.dirname (os.path.abspath (__file__))
+ROOT = os.path.normpath (os.path.join (HERE, '..', '..', '..', '..'))
+sys.path.insert (0, os.path.join (ROOT, 'Utils', 'PartKit'))
+import partshow as ps
+
+CLS = 'DeltaGliderV'
+LNG, LAT, HEADING = -80.6756450, 28.5225700, 153.89          # where partshow stands the ship
+GROUND = -3.07                                               # the ground in the ship's frame, gear down [m]
+R_EARTH = 6371010.0
+OPEN = ['GEAR 1 1', 'NOSECONE 1 1', 'HATCH 1 1', 'RCOVER 1 1', 'RADIATOR 1 1', 'AIRBRAKE 1 1', 'BAY 1 1', 'HOVERDOOR 1 1']
+
+# the whole ship: name: (distance in ship sizes, phi (0: from behind, 180: from ahead), elevation, field of view)
+WHOLE = {
+	'front34': (0.92, 215, 14, 40), 'side': (0.92, 270, 4, 40), 'rear34': (0.95, 35, 18, 40), 'above': (1.05, 200, 62, 40),
+	'front': (0.85, 180, 6, 40), 'rear': (0.85, 0, 10, 40), 'front34s': (0.92, 150, 9, 40), 'rear34s': (0.95, 325, 24, 40),
+}
+# close-ups: name: (eye, target, field of view), ship frame (x right, y up, z forward), metres
+CLOSE = {
+	'nose':        ((-3.2, 0.9, 12.6), (0.0, -0.3, 8.6), 32),
+	'windscreen':  ((-2.6, 2.6, 9.6), (0.0, 1.0, 6.4), 30),
+	'cabin_side':  ((-5.0, 1.6, 6.2), (-1.0, 0.9, 5.0), 26),
+	'wing_root':   ((-6.5, 2.2, 4.5), (-3.0, -0.2, 0.5), 34),
+	'leading_edge': ((-8.5, 0.2, 2.5), (-5.0, -0.5, -1.5), 30),
+	'nacelle':     ((-5.2, 2.4, -2.0), (-1.9, 0.3, -5.6), 34),
+	'bells':       ((-3.4, 1.3, -11.6), (0.0, -0.1, -7.6), 34),
+	'tail_rcs':    ((-5.6, 0.9, -7.3), (-2.7, 0.05, -6.0), 22),
+	'fin':         ((-12.5, 1.5, -8.5), (-8.6, 0.6, -5.5), 30),
+	'trailing':    ((-6.2, 0.9, -9.6), (-4.6, -0.5, -6.4), 30),
+	'gear_main':   ((-6.4, -2.1, 2.6), (-3.0, -1.8, -0.6), 30),
+	'gear_nose':   ((-3.0, -2.1, 9.8), (0.0, -1.8, 7.0), 30),
+	'belly':       ((-5.5, -2.1, 6.5), (0.0, -1.2, 2.0), 40),
+	'deck':        ((-3.6, 4.2, 1.5), (0.0, 1.3, -1.5), 36),
+}
+CLOSE_OPEN = {
+	'open_nose':   ((-3.4, 1.0, 13.4), (0.0, -0.4, 9.2), 32),
+	'open_bay':    ((-4.2, 4.4, 2.6), (0.0, 0.6, 0.2), 36),
+	'open_rad':    ((-3.6, 3.4, -9.4), (0.0, 1.0, -4.8), 34),
+	'open_brakes': ((-6.6, 1.3, -9.6), (-3.8, -0.5, -6.4), 30),
+	'open_hover':  ((-4.6, -2.3, 6.6), (0.0, -1.3, 4.2), 30),
+	'open_retro':  ((-2.6, -1.6, 10.4), (-0.84, -0.8, 7.9), 24),
+}
+# in orbit (camera locked to the ship): distance, phi, elevation, fov. Two attitudes: the sun on the upper
+# side (the Earth behind), and the sun on the heat shield
+CLOSED = ['NOSECONE 0 0', 'HATCH 0 0', 'RCOVER 0 0', 'RADIATOR 0 0', 'AIRBRAKE 0 0', 'BAY 0 0', 'HOVERDOOR 0 0']
+ORBIT = {
+	'orbit_front34': (0.92, 215, 18, 40), 'orbit_rear34': (0.95, 35, 20, 40), 'orbit_above': (1.05, 200, 62, 40), 'orbit_side': (0.92, 262, 6, 40),
+	'orbit_nose': (0.42, 200, 12, 40),
+}
+ORBIT_BELOW = {'orbit_below': (0.95, 205, -40, 40), 'orbit_below_aft': (0.95, 30, -35, 40), 'orbit_below_side': (0.8, 250, -18, 40)}
+ORBIT_AT = {'orbit': ('280', '180 0 0'), 'below': ('280', '0 90 0')}
+
+SCN_ORBIT = '''BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD %(mjd)s
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship Kit
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET Kit
+  MODE Extern
+  POS %(dist).4f %(phi).2f %(tht).2f
+  TRACKMODE Locked
+  FOV %(fov).2f
+END_CAMERA
+
+BEGIN_SHIPS
+Kit:%(cls)s
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 %(anom)s 51982.6685767396
+  AROT %(arot)s
+  PRPLEVEL 0:1.000 1:1.000
+  GEAR 0.0000 0
+%(lines)sEND
+END_SHIPS
+'''
+
+def ground_cam (eye, target, fov):
+	"""the Lua statement that puts the free ground camera at `eye` looking at `target` (ship frame, on the pad)"""
+	h = math.radians (HEADING)
+	def enu (p): return (p[2] * math.sin (h) + p[0] * math.cos (h), p[2] * math.cos (h) - p[0] * math.sin (h), p[1] - GROUND)
+	e, n, u = enu (eye)
+	lat = round (LAT + math.degrees (n / R_EARTH), 6)                     # (the call passes six decimals: about 0.1 m)
+	lng = round (LNG + math.degrees (e / (R_EARTH * math.cos (math.radians (LAT)))), 6)
+	alt = max (0.3, round (u, 3))
+	# (aim from where the camera really stands)
+	e = math.radians (lng - LNG) * R_EARTH * math.cos (math.radians (LAT)); n = math.radians (lat - LAT) * R_EARTH
+	te, tn, tu = enu (target)
+	d = (te - e, tn - n, tu - alt); L = math.sqrt (sum (c * c for c in d))
+	phi = math.atan2 (d[1], d[0]); tht = math.asin (d[2] / L)
+	return ("oapi.set_cameramode({mode='ground', ref='Earth', lng=%.6f, lat=%.6f, alt=%.3f, phi=%.6f, tht=%.6f}); oapi.set_cameraaperture(%.5f)"
+	        % (lng, lat, alt, phi, tht, math.radians (fov / 2)))
+
+def run (build, out, tag, scn, steps, frame=200):
+	"""one Orbiter run: steps = [(picture name, Lua statement or None)]"""
+	os.makedirs (out, exist_ok=True)
+	sp = os.path.join (out, '_%s.scn' % tag)
+	open (sp, 'w').write (scn)
+	inp = os.path.join (out, '_%s.input' % tag)
+	pngs = []
+	with open (inp, 'w') as f:
+		f.write ('wait %d\n' % frame)
+		for name, lua in steps:
+			png = os.path.join (out, name + '.png')
+			if os.path.exists (png): os.remove (png)
+			pngs.append (png)
+			if lua: f.write ('lua %s\nwait 50\n' % lua)
+			f.write ('screenshot %s\nwait 3\n' % png)
+		f.write ('exit\n')
+	env = dict (os.environ, ORBITER_NO_SAVE='1', ORBITER_VK_OFFSCREEN='1', ORBITER_MFD_WINDOWS='0', ORBITER_VK_HIDE_UI='1',
+		ORBITER_VK_TEST_INPUT=inp, ORBITER_LOG=os.path.join (out, '_%s.orbiter.log' % tag))
+	with open (os.path.join (out, '_%s.log' % tag), 'w') as log:
+		# (one Orbiter at a time on this machine: wait for any other, tests' included)
+		import time
+		while subprocess.call (['pgrep', '-f', '/Orbiter |partshow.py'], stdout=subprocess.DEVNULL) == 0: time.sleep (3)
+		rc = subprocess.call (['flock', ps.LOCK, 'timeout', '600', './Orbiter', '-p', 'VulkanClient', '--fixedstep=0.02', '--scenariox=' + sp],
+			cwd=build, env=env, stdout=log, stderr=subprocess.STDOUT)
+	for p in pngs:
+		if not os.path.exists (p): print ('%s: NO PICTURE (exit %d)' % (p, rc))
+	return rc
+
+def track (v, mode='Free'):
+	d, phi, tht, fov = v
+	return ("oapi.set_cameramode({mode='track', trackmode='%s', reldist=%.4f, phi=%.5f, tht=%.5f}); oapi.set_cameraaperture(%.5f)"
+	        % (mode, d * 2.0, math.radians (phi), -math.radians (tht), math.radians (fov / 2)))
+
+def pad_scn (lines=()):
+	return ps.SCN % dict (mjd='51981.6008401528', dist=2.0, phi=215, tht=14, fov=40, cls=CLS, heading=HEADING, lines=''.join ('  %s\n' % l for l in lines))
+
+def orbit_scn (lines=(), mjd='51982.6685767396', anom='100.0', arot='0 0 0'):
+	return SCN_ORBIT % dict (mjd=mjd, dist=2.0, phi=215, tht=14, fov=40, cls=CLS, anom=anom, arot=arot, lines=''.join ('  %s\n' % l for l in lines))
+
+def shoot (out, sets, build, only=None):
+	if not ps.mem_ok (): raise SystemExit ('less than 6 GB of memory available: not starting Orbiter')
+	pick = lambda d: [(k, v) for k, v in d.items () if not only or k in only]
+	for s in sets:
+		if s == 'pad': steps = [(k, track (v)) for k, v in pick (WHOLE)]; scn = pad_scn ()
+		elif s == 'close': steps = [(k, ground_cam (*v)) for k, v in pick (CLOSE)]; scn = pad_scn ()
+		elif s == 'open':
+			steps = [('open_' + k, track (v)) for k, v in pick ({k: WHOLE[k] for k in ('front34', 'rear34', 'above')})]
+			steps += [(k, ground_cam (*v)) for k, v in pick (CLOSE_OPEN)]; scn = pad_scn (OPEN)
+		elif s in ('orbit', 'below'):
+			steps = [(k, track (v, 'Locked')) for k, v in pick (ORBIT if s == 'orbit' else ORBIT_BELOW)]
+			scn = orbit_scn (CLOSED, anom=ORBIT_AT[s][0], arot=ORBIT_AT[s][1])
+		else: raise SystemExit ('unknown set ' + s)
+		if steps: run (build, out, s, scn, steps)
+
+def sheet (path, pictures, width=1280, cols=2, crop=None, quality=88):
+	"""pictures side by side (cols a row), each scaled to `width`; crop: (x0, y0, x1, y1) as fractions"""
+	from PIL import Image
+	tiles = []
+	for p in pictures:
+		im = Image.open (p).convert ('RGB')
+		if crop: im = im.crop ((int (crop[0] * im.width), int (crop[1] * im.height), int (crop[2] * im.width), int (crop[3] * im.height)))
+		tiles.append (im.resize ((width, int (im.height * width / im.width)), Image.LANCZOS))
+	h = max (t.height for t in tiles); rows = (len (tiles) + cols - 1) // cols
+	sh = Image.new ('RGB', (width * cols + 4 * (cols - 1), h * rows + 4 * (rows - 1)), (24, 24, 24))
+	for i, t in enumerate (tiles): sh.paste (t, ((i % cols) * (width + 4), (i // cols) * (h + 4)))
+	sh.save (path, quality=quality)
+	return path
+
+if __name__ == '__main__':
+	a = sys.argv[1:]
+	build = os.path.join (ROOT, 'out', 'build', 'linux-x64-headless-release')
+	only = None
+	if '--build' in a: i = a.index ('--build'); build = a[i + 1]; del a[i:i + 2]
+	if '--only' in a: i = a.index ('--only'); only = a[i + 1].split (','); del a[i:i + 2]
+	shoot (os.path.abspath (a[0]), a[1].split (',') if len (a) > 1 else ['pad', 'close', 'open', 'orbit', 'below'], build, only)

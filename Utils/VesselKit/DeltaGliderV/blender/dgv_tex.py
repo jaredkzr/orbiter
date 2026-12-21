@@ -60,56 +60,128 @@ def _islands (bm):
 		out.append ((d, isl))
 	return out
 
-class _Packer:
-	"""rectangles into a square, each at the free place that leaves the least room over on its short side"""
-	def __init__ (self, size): self.free = [(0, 0, size, size)]
-	def place (self, w, h):
-		best = None
-		for i, (x, y, fw, fh) in enumerate (self.free):
-			if w <= fw and h <= fh:
-				s = (min (fw - w, fh - h), y, x)
-				if best is None or s < best[0]: best = (s, i)
-		if best is None: return None
-		x, y, fw, fh = self.free.pop (best[1])
-		# (split what is left along the shorter cut)
-		if fw - w > fh - h:
-			self.free += [(x + w, y, fw - w, fh), (x, y + h, w, fh - h)]
+CELL = 8            # texels: the packing grid
+SRC = 0.02          # metres: the islands' outlines are kept at this grain
+
+def _outline (tris, w, h):
+	"""an island's shape on a grid of SRC metres: [rows (v), columns (u)], true where a triangle lies
+	(tris: (n, 3, 2) flat coordinates from the island's low corner)"""
+	W = int (math.ceil (w / SRC)) + 1; H = int (math.ceil (h / SRC)) + 1
+	m = np.zeros ((H, W), bool)
+	T = tris / SRC
+	lo = np.floor (T.min (axis=1)).astype (int); hi = np.floor (T.max (axis=1)).astype (int)
+	small = ((hi - lo).max (axis=1) <= 1)
+	for (x0, y0), (x1, y1) in zip (lo[small], hi[small]): m[y0:y1 + 1, x0:x1 + 1] = True
+	for t, (x0, y0), (x1, y1) in zip (T[~small], lo[~small], hi[~small]):
+		xs = np.arange (x0, x1 + 1) + 0.5; ys = np.arange (y0, y1 + 1) + 0.5
+		X, Y = np.meshgrid (xs, ys)
+		ins = np.ones (X.shape, bool)
+		a2 = (t[1, 0] - t[0, 0]) * (t[2, 1] - t[0, 1]) - (t[1, 1] - t[0, 1]) * (t[2, 0] - t[0, 0])
+		sg = 1.0 if a2 >= 0 else -1.0
+		for i in range (3):
+			p, q = t[i], t[(i + 1) % 3]
+			e = q - p; ln = max (1e-9, math.hypot (e[0], e[1]))
+			ins &= ((e[0] * (Y - p[1]) - e[1] * (X - p[0])) * sg / ln) > -0.75          # (and the cells its edges touch)
+		m[y0:y1 + 1, x0:x1 + 1] |= ins
+	return m
+
+def _cells (sat, s):
+	"""the outline at s texels a metre on the packing grid: a cell is taken if the island, with PAD texels
+	round it, reaches into it (the island's low corner PAD texels into the first cell)"""
+	H, W = sat.shape[0] - 1, sat.shape[1] - 1
+	def rng (n_src):
+		n = int (math.ceil (((n_src - 1) * SRC * s + 2 * PAD) / CELL)) or 1
+		j = np.arange (n)
+		a = np.clip (np.floor ((j * CELL - 2 * PAD) / s / SRC).astype (int), 0, n_src)
+		b = np.clip (np.ceil ((j + 1) * CELL / s / SRC).astype (int) + 1, 0, n_src)
+		return a, np.maximum (b, a + 1).clip (0, n_src)
+	r0, r1 = rng (H); c0, c1 = rng (W)
+	cnt = sat[np.ix_ (r1, c1)] - sat[np.ix_ (r0, c1)] - sat[np.ix_ (r1, c0)] + sat[np.ix_ (r0, c0)]
+	return cnt > 0
+
+def _nest (sats, dens, ppm, size):
+	"""place every island (in order) at the lowest, then leftmost free place of the packing grid, its
+	outline nested among the others'. Returns the places [(x, y) texels], or None if one does not fit."""
+	N = size // CELL
+	occ = np.zeros ((N, N), np.float32)
+	out = []
+	for sat, k in zip (sats, dens):
+		M = _cells (sat, ppm * k)
+		h, w = M.shape
+		if h > N or w > N: return None
+		if M.all () or h * w <= 16:          # (a box: by sums)
+			S = np.zeros ((N + 1, N + 1), np.float32); S[1:, 1:] = occ.cumsum (0).cumsum (1)
+			corr = S[h:, w:] - S[:-h, w:] - S[h:, :-w] + S[:-h, :-w]
+			M = np.ones ((h, w), bool)
 		else:
-			self.free += [(x, y + h, fw, fh - h), (x + w, y, fw - w, h)]
-		return x, y
+			K = np.zeros ((N, N), np.float32); K[:h, :w] = M
+			corr = np.fft.irfft2 (np.fft.rfft2 (occ) * np.conj (np.fft.rfft2 (K)), s=(N, N))[:N - h + 1, :N - w + 1]
+		free = corr < 0.5
+		if not free.any (): return None
+		i = int (np.argmax (free)); y, x = divmod (i, free.shape[1])
+		occ[y:y + h, x:x + w] = np.maximum (occ[y:y + h, x:x + w], M)
+		out.append ((x * CELL, y * CELL))
+	return out
 
 def unwrap (col=None):
 	"""texture coordinates for the painted groups, and their textured materials. Returns {atlas: texels per metre}"""
+	import hashlib, json
 	col = col or bpy.data.collections[COLLECTION]
 	for o in col.all_objects:
 		if o.type != 'MESH': continue
 		name = o.data.materials[0].name if o.data.materials else ''
 		if name in CLASS and not o.get ('dgv_inside'): o["dgv_class"] = CLASS[name]; o["dgv_mat"] = name
-	items = {k: [] for k in ATLAS}          # atlas: [(ob, direction, faces, lo, w, h, density)]
+	items = {k: [] for k in ATLAS}          # atlas: [(ob, direction, faces, lo, w, h, density, outline)]
 	bms = {}
 	for o in painted (col):
 		bm = bms[o.name] = L.bm_of (o)
 		bm.faces.ensure_lookup_table ()
+		ft = {}
+		for lt in bm.calc_loop_triangles (): ft.setdefault (lt[0].face.index, []).append ([l.vert.co for l in lt])
 		for d, faces in _islands (bm):
 			pts = [_flat (B (v.co), d) for f in faces for v in f.verts]
 			lo = (min (p[0] for p in pts), min (p[1] for p in pts)); hi = (max (p[0] for p in pts), max (p[1] for p in pts))
-			items[atlas_of (o)].append ((o, d, [f.index for f in faces], lo, hi[0] - lo[0], hi[1] - lo[1], DENSITY.get (o["dgv_mat"], 1.0)))
+			tris = np.array ([[_flat (B (c), d) for c in t] for f in faces for t in ft.get (f.index, [])], np.float64).reshape (-1, 3, 2) - np.array (lo)
+			m = _outline (tris, hi[0] - lo[0], hi[1] - lo[1])
+			sat = np.zeros ((m.shape[0] + 1, m.shape[1] + 1), np.int32); sat[1:, 1:] = m.cumsum (0).cumsum (1)
+			items[atlas_of (o)].append ((o, d, [f.index for f in faces], lo, hi[0] - lo[0], hi[1] - lo[1], DENSITY.get (o["dgv_mat"], 1.0), sat))
 	ppm_of = {}
 	place = {}
+	cache_path = os.path.join (os.path.dirname (os.path.abspath (__file__)), '__pycache__', 'dgv_pack.json')
+	try: cache = json.load (open (cache_path))
+	except Exception: cache = {}
 	for key, its in items.items ():
 		size = ATLAS[key]['size']
 		its.sort (key=lambda it: (-max (it[4], it[5]) * it[6], it[0].name, it[1], it[2][0]))
-		ppm = 260.0
-		while True:
-			pk = _Packer (size); ok = True; got = []
-			for it in its:
-				s = ppm * it[6]
-				w = int (math.ceil (it[4] * s)) + 2 * PAD; h = int (math.ceil (it[5] * s)) + 2 * PAD
-				xy = pk.place (w, h)
-				if xy is None: ok = False; break
-				got.append (xy)
-			if ok: break
-			ppm *= 0.97
+		sats = [it[7] for it in its]; dens = [it[6] for it in its]
+		# the densest scale at which all islands nest: by halving between one that fits and one that does not
+		# (remembered for the same set of islands: a rebuild that changes no outline packs once)
+		sig = hashlib.sha1 (repr ([(it[0].name, it[1], round (it[4], 3), round (it[5], 3), int (it[7][-1, -1])) for it in its]).encode ()).hexdigest ()
+		ppm = cache.get (key, {}).get (sig)
+		got = _nest (sats, dens, ppm, size) if ppm else None
+		if got is None:
+			hi = (size - 2 * PAD - CELL) / max (max (it[4], it[5]) * it[6] for it in its)
+			lo_p, got = 60.0, None
+			while got is None:
+				lo_p *= 0.9; got = _nest (sats, dens, lo_p, size)
+				if got is None and lo_p < 5: raise ValueError ('atlas %s: the islands do not fit' % key)
+				if got is None: continue
+			t = hi
+			g2 = _nest (sats, dens, t, size)
+			if g2 is not None: lo_p, got = t, g2
+			else:
+				a, b = lo_p, hi
+				for _ in range (7):
+					t = (a + b) / 2
+					g2 = _nest (sats, dens, t, size)
+					if g2 is not None: a, got = t, g2
+					else: b = t
+				lo_p = a
+			ppm = lo_p
+			cache.setdefault (key, {}); cache[key] = {sig: ppm}
+			try:
+				os.makedirs (os.path.dirname (cache_path), exist_ok=True); json.dump (cache, open (cache_path, 'w'))
+			except Exception: pass
 		ppm_of[key] = round (ppm, 1)
 		for it, xy in zip (its, got): place[(it[0].name, it[1], it[2][0])] = (xy, ppm * it[6], it)
 	for (name, d, _), ((x0, y0), s, it) in place.items ():
@@ -152,6 +224,10 @@ def bake (out, col=None):
 	os.makedirs (out, exist_ok=True)
 	obs = painted (col)
 	res = {}
+	so = bpy.data.objects.get (SEAMS)
+	if so is not None:
+		sp = np.zeros (len (so.data.vertices) * 3, np.float32); so.data.vertices.foreach_get ('co', sp)
+		np.save (os.path.join (out, 'seams.npy'), sp.reshape (-1, 3)[:, [0, 2, 1]])          # (Orbiter frame)
 	for key, A in ATLAS.items ():
 		size = A['size']
 		pos = np.zeros ((size, size, 3), np.float32); nrm = np.zeros ((size, size, 3), np.float32)
@@ -164,6 +240,7 @@ def bake (out, col=None):
 			uvl = me.uv_layers.active.data
 			c = int (o["dgv_class"])
 			for t in me.loop_triangles:
+				SN = np.array ([B (s) for s in t.split_normals], np.float64)          # (the shading normals: smooth across the facets)
 				P = np.array ([B (me.vertices[v].co) for v in t.vertices], np.float64)
 				T = np.array ([(uvl[l].uv[0] * size, (1.0 - uvl[l].uv[1]) * size) for l in t.loops], np.float64)
 				n = B (t.normal)
@@ -187,7 +264,9 @@ def bake (out, col=None):
 				if not put.any (): continue
 				pp = w0[..., None] * P[0] + w1[..., None] * P[1] + w2[..., None] * P[2]
 				pos[y0:y1, x0:x1][put] = pp[put]
-				nrm[y0:y1, x0:x1][put] = (n.x, n.y, n.z)
+				nn = np.clip (w0, 0, 1)[..., None] * SN[0] + np.clip (w1, 0, 1)[..., None] * SN[1] + np.clip (w2, 0, 1)[..., None] * SN[2]
+				nn /= np.maximum (np.linalg.norm (nn, axis=2, keepdims=True), 1e-9)
+				nrm[y0:y1, x0:x1][put] = nn[put]
 				sub_c[put] = c
 				grp[y0:y1, x0:x1][put] = len (names)
 		np.savez_compressed (os.path.join (out, 'atlas_%s.npz' % key), pos=pos, nrm=nrm, cls=cls, grp=grp, names=np.array (names))
@@ -207,3 +286,52 @@ def preview (work):
 		node.image = bpy.data.images.load (path)
 		bsdf = next (n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
 		nt.links.new (node.outputs['Color'], bsdf.inputs['Base Color'])
+
+# ---------------------------------------------------------------- seams: where two parts of the skin meet
+
+SEAMS = 'Seams'
+
+def seams (col, ref, src, step=0.003):
+	"""the outlines of everything cut out of the skin, found on the mesh itself: the open edges of the fixed
+	skin (but not where the white skin and the heat shield meet, one surface in two groups, nor the fillets'
+	rims) and the rims of the moving panels that lie in the skin. Kept as the vertices of the object `Seams`
+	(collection src), a point every `step` metres; bake () writes them for the painter, which draws the gaps
+	(and the fasteners beside them) by each texel's distance to the nearest."""
+	def key (p): return (round (p[0], 4), round (p[1], 4), round (p[2], 4))
+	fixed = {}
+	for name in ('Hull', 'HullTps'):
+		ob = col.objects.get (name)
+		if ob is None: continue
+		bm = L.bm_of (ob)
+		for e in bm.edges:
+			if not e.is_boundary: continue
+			a, b = e.verts[0].co.copy (), e.verts[1].co.copy ()
+			if any (L._key (a) in g and L._key (b) in g for g in L.GIVEN): continue
+			fixed.setdefault (key ((a + b) / 2), []).append ((name, a, b))
+		bm.free ()
+	segs = [v[0][1:] for v in fixed.values () if len ({n for n, a, b in v}) == 1]
+	rims = {}
+	for ob in col.all_objects:
+		if ob.type != 'MESH' or "dgv_anim" not in ob or not ob.get ('dgv_class'): continue
+		bm = L.bm_of (ob)
+		fam = ob.name.replace ('_tps', '')
+		for e in bm.edges:
+			if len (e.link_faces) != 2 or e.calc_face_angle (0.0) < math.radians (50): continue
+			a, b = e.verts[0].co.copy (), e.verts[1].co.copy ()
+			m = (a + b) / 2
+			if ref.t.find_nearest (m)[3] > 0.004: continue
+			rims.setdefault (key (m), []).append ((fam, ob.name, a, b))
+		bm.free ()
+	for v in rims.values ():
+		if len (v) > 1 and len ({f for f, n, a, b in v}) == 1 and len ({n for f, n, a, b in v}) > 1: continue   # (one petal in two groups)
+		segs.append (v[0][2:])
+	pts = []
+	for a, b in segs:
+		n = max (1, int (math.ceil ((b - a).length / step)))
+		for i in range (n + 1): pts.append (a.lerp (b, i / n))
+	old = bpy.data.objects.get (SEAMS)
+	if old: me = old.data; bpy.data.objects.remove (old, do_unlink=True); bpy.data.meshes.remove (me)
+	me = bpy.data.meshes.new (SEAMS)
+	me.from_pydata ([tuple (p) for p in pts], [], [])
+	src.objects.link (bpy.data.objects.new (SEAMS, me))
+	return len (segs), len (pts)

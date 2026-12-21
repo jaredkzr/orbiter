@@ -49,6 +49,7 @@ In Blender's Python console (or through the Blender MCP):
     dgv_export.export_msh ('<out>/dgv_open.msh', dgv_export.POSES['open'])
     dgv_export.export_json ('<here>/hinges.json', dgv_build.hardpoints ())
     dgv_export.export_damage ('<repo>/Config/Damage/DeltaGliderV.cfg')
+    dgv_export.export_materials ('<repo>/Config/GC/dgvb.cfg', '<repo>/Meshes/DeltaGliderV/dgvb.msh')
 
 Without the GUI: `blender -b dgv.blend -P dgv_export.py -- <out dir>` writes the posed meshes
 (`dgvg_closed`, `_flight`, `_open`, `_all`, `_dock`) from the saved scene.
@@ -56,6 +57,13 @@ Without the GUI: `blender -b dgv.blend -P dgv_export.py -- <out dir>` writes the
 Two builds write the same bytes. Check a mesh with `python3 Utils/BlenderMsh/msh_check.py <mesh>`.
 To change the shape, edit the numbers at the top of `dgv_build.py` (section keys, plan form, part sizes)
 and rebuild; edits made by hand in `dgv.blend` are lost on the next build.
+
+## Aerodynamics
+
+`dgv_hull_h.py` measures the flight numbers from the exported mesh each time it writes `DgvHull.h` (about 26 s):
+`dgv_aero.py` runs a vortex lattice on the plan form and a Newtonian sweep over the outer skin; the masses come from
+the damage parts and the Tanks group. A change of the plan form, fins, elevon hinge line, tanks or part masses
+changes how the ship flies: run ctest `DGVAeroTest` and `DGVFlightTest` after it.
 
 ## Breaking up
 
@@ -103,9 +111,40 @@ lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and
     json.dump (dgv_build.paint_info (), open ('<work>/design.json', 'w'))
     out/assetvenv/bin/python dgv_paint.py <work> <Orbiter dir>/Textures
 
-Two atlases of 4096²: `dgvb_top` (the white upper skin, group Hull, 198 texels a metre) and `dgvb_low`
-(the heat shield, doors, panels, radiators and wells, 150 texels a metre; the wells at 0.55 of that).
-Each painted group is cut into islands of faces that look along the same axis and laid flat along it,
-so a texel's size on the ship is the same everywhere and the painter can draw in metres: tile seams
-every 0.3 m, panel lines at the break joints, the registration, the stencils. The structure, tanks,
-reactors and cabin keep plain materials without a texture.
+Two atlases of 4096²: `dgvb_top` (the white upper skin, group Hull, 226 texels a metre) and `dgvb_low`
+(the heat shield, doors, panels, radiators, wells and engine bells, 197 texels a metre; the wells at 0.55
+of that). Each painted group is cut into islands of faces that look along the same axis and laid flat
+along it, so a texel's size on the ship is the same everywhere and the painter can draw in metres. The
+islands are nested by their outlines (not their boxes) at the densest scale that fits; the scale found is
+remembered in `__pycache__/dgv_pack.json` for the same set of islands. The structure, tanks, reactors
+and cabin keep plain materials without a texture.
+
+What the painter draws (`dgv_paint.py`, all from the baked position, shading normal and class of each
+texel): panel tone and gloss by panel; seams, their grooves and fastener rows round every cut part, found
+from the mesh itself (`dgv_tex.seams` -> object `Seams` -> `seams.npy`), so a new door gets its seam without
+a line in the painter; tiles in staggered courses (a plan grid below, level courses on the steep sides);
+carbon segments; streaks, soot at the ports; the bells (heat tint, hoops, coolant tubes); the registration
+and the stencils.
+
+## Shading normals
+
+Every panel is cut out of the subdivided skin, which leaves long thin faces: their own normals shade in
+blotches. So `build` keeps a finer copy of the uncut body (level 4, the same limit surface) and of the
+uncut engine fairings, and `dgv_lib.custom_normals` gives every corner that lies on the skin the body's
+normal there (`RefSkin`: smooth across the skin, sharp where the body itself has a crease). A closed
+door then shades exactly like the skin round it. Fillets and the control surfaces' rounded edges carry
+normals known by construction (`give_normals`). The exporter writes these corner normals.
+
+## Plain materials
+
+`dgv_export.export_materials` writes `Config/GC/dgvb.cfg` from `dgv_lib.PBR`: the smoothness and metalness
+of the untextured materials (metal, dark, glass, tyre) by their numbers in the written mesh. Without it
+the Vulkan client draws them as dielectrics. Write it again whenever the mesh is exported.
+
+## Review pictures
+
+    out/assetvenv/bin/python dgv_shots.py <absolute out dir> [pad,close,open,orbit,below] [--only names]
+
+renders the fixed camera set in the game (offscreen Vulkan client; one Orbiter at a time): whole-ship
+views on the pad and in orbit, close-ups, and every door open. The same names every time, so two
+states of the hull compare picture by picture.
