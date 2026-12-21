@@ -14,8 +14,8 @@ from mathutils.geometry import tessellate_polygon
 import dgv_lib as L
 from dgv_lib import B
 
-# the finishes: name: (sRGB colour, smoothness, metalness). dgv_mech_tex.py paints one square of the palette
-# texture for each, in this order (PALETTE squares a side)
+# the finishes: name: (sRGB colour, smoothness, metalness). A face remembers its finish as a square of a palette
+# (PALETTE a side, in this order) until dgv_mech_uv gives it its place in the atlas; dgv_mech_paint.py paints it
 PALETTE = 8
 FINISH = {
 	'white':  ((214, 216, 214), 0.48, 0.0), 'grey':   ((118, 122, 127), 0.42, 0.0), 'dark':   ((44, 45, 48), 0.40, 0.3),  'rubber': ((22, 22, 23), 0.28, 0.0),
@@ -25,6 +25,7 @@ FINISH = {
 	'seal':   ((30, 31, 33), 0.22, 0.0),    'carbon': ((38, 37, 38), 0.35, 0.1),    'hot':    ((112, 96, 92), 0.50, 0.9),   'blued': ((84, 86, 112), 0.58, 0.95),
 	'black':  ((9, 9, 10), 0.30, 0.0),      'panel':  ((70, 74, 80), 0.36, 0.0),    'orange': ((176, 92, 34), 0.30, 0.0),   'mirror': ((226, 228, 230), 0.95, 1.0),
 	'whitemark': ((238, 239, 238), 0.40, 0.0), 'silicone': ((120, 52, 40), 0.35, 0.0), 'pale': ((188, 190, 193), 0.50, 0.85),
+	'machined': ((168, 170, 173), 0.62, 1.0), 'nozzle': ((74, 70, 68), 0.45, 0.85), 'lining': ((150, 152, 148), 0.25, 0.0), 'seat': ((46, 50, 60), 0.25, 0.0),          # (for the plain materials of dgv_mech_uv.PLAIN)
 }
 CELL_OF = {n: i for i, n in enumerate (FINISH)}
 
