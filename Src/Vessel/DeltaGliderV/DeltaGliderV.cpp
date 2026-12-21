@@ -6,6 +6,7 @@
 #define ORBITER_MODULE
 #include "DeltaGliderV.h"
 #include "DgvHull.h"
+#include "DgvGlow.h"
 #include "SystemsEnv.h"
 #include "SystemsMfd.h"
 #include <algorithm>
@@ -32,6 +33,8 @@ const double RCS_PITCH = 4.0e4, RCS_YAW = 3.0e4;   // [Nm] its couples in pitch 
 const double ISP = 4e4;
 const double RAD_MAX_DYNP = 5e3;                 // [Pa] the radiator and the bay doors will not open above this
 const double HOVER_DOOR_SHUT = 5.0;              // [s] the hover doors shut this long after the hover engines were last asked for thrust
+
+const float BELL_TEXEL = 6.0f;                     // emission is multiplied by the texture: the bells' paint gives back about a sixth
 
 const char *SYSTEMS_FILE = "Config/DeltaGliderV/systems.json";
 
@@ -220,6 +223,7 @@ DeltaGliderV::DeltaGliderV (OBJHANDLE hVessel, int flightmodel)
 	const char *names[NDOOR] = {"gear", "nose", "hatch", "rcover", "radiator", "brake", "bay", "hover"};
 	const double speeds[NDOOR] = {0.15, 0.05, 0.15, 0.3, 0.02, 0.3, 0.05, 0.5};
 	for (int i = 0; i < NDOOR; i++) { door[i].name = names[i]; door[i].speed = speeds[i]; }
+	bellT[0] = bellT[1] = dgvglow::COLD;
 	door[GEAR].pos = door[GEAR].target = 1; // (down, on the ground; a scenario says otherwise)
 	MakeTouchdownPoints ();
 	DefineAnimations ();
@@ -355,8 +359,119 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 		AddBeacon (beacon+i);
 	}
 
+	MakeLights ();
 	SetMeshVisibilityMode (AddMesh (oapiLoadMeshGlobal ("DeltaGliderV\\dgvb")), MESHVIS_EXTERNAL | MESHVIS_VC);
 	SetCameraOffset (_V(-dgvhull::EYE.x, dgvhull::EYE.y, dgvhull::EYE.z));   // (the pilot: the left seat)
+}
+
+// ==============================================================
+// Lights: the hull's lamps (DgvHull.h LAMP[]), each circuit with its switch and load in systems.json. The bay's
+// lamps come on as its doors open, the wells' and the docking tunnel's with the gear and the nose, on the
+// navigation lights' load; the landing lamps are on the nose leg and go out as it folds.
+
+namespace {
+struct CircuitSpec {
+	const char *name, *load;
+	double range, reach, umbra, penumbra;    // [m] how far it is reckoned; [m] where it has fallen to a quarter; [deg] 0: all round
+	COLOUR4 col;
+	double lens;                             // the lens's own light (mesh emission: 1 is about 300 cd/m2)
+	int vis;
+};
+const CircuitSpec CIRCUIT[DeltaGliderV::NCIRCUIT] = {
+	{"land",  "lt_land",  1500, 45, 18, 34, {1.00f, 0.96f, 0.90f, 0}, 60, LightEmitter::VIS_ALWAYS},
+	{"dock",  "lt_dock",   200, 12, 30, 60, {1.00f, 0.97f, 0.93f, 0}, 40, LightEmitter::VIS_ALWAYS},
+	{"flood", "lt_flood",   40,  4, 40, 90, {1.00f, 0.95f, 0.88f, 0}, 20, LightEmitter::VIS_ALWAYS},
+	{"cabin", "lt_cabin",    6,  1,  0,  0, {1.00f, 0.86f, 0.68f, 0},  4, LightEmitter::VIS_COCKPIT},
+	{"bay",   "lights",     12,  2, 70, 140, {1.00f, 0.95f, 0.88f, 0}, 15, LightEmitter::VIS_ALWAYS},
+	{"well",  "lights",      5,  1,  0,  0, {1.00f, 0.93f, 0.84f, 0},  8, LightEmitter::VIS_EXTERNAL},
+};
+}
+
+void DeltaGliderV::MakeLights ()
+{
+	const COLOUR4 none = {0, 0, 0, 0};
+	for (int i = 0; i < dgvhull::NLAMP; i++) {
+		const dgvhull::Lamp &l = dgvhull::LAMP[i];
+		int c = 0;
+		while (c < NCIRCUIT && std::strcmp (CIRCUIT[c].name, l.circuit)) c++;
+		if (c == NCIRCUIT) { oapiWriteLogV ("DeltaGliderV: lamp '%s' on no known circuit '%s'", l.name, l.circuit); continue; }
+		const CircuitSpec &s = CIRCUIT[c];
+		double q = 3.0 / (s.reach * s.reach);     // (1 / (1 + q d2): a quarter at the reach)
+		LightEmitter *e = s.umbra > 0
+			? (LightEmitter*)AddSpotLight (l.pos, l.dir, s.range, 1, 0, q, s.umbra * RAD, s.penumbra * RAD, s.col, s.col, none)
+			: (LightEmitter*)AddPointLight (l.pos, s.range, 1, 0, q, s.col, s.col, none);
+		e->SetVisibility ((LightEmitter::VISIBILITY)s.vis);
+		e->Activate (false);
+		lamps.push_back ({e, c});
+	}
+}
+
+void DeltaGliderV::Lights (double simdt)
+{
+	const double open[NCIRCUIT] = {door[GEAR].pos > 0.95 ? 1.0 : 0.0, 1, 1, 1, door[BAY].pos > 0.02 ? 1.0 : 0.0,
+		door[GEAR].pos > 0.02 || door[NOSE].pos > 0.02 ? 1.0 : 0.0};
+	for (int c = 0; c < NCIRCUIT; c++) {
+		double to = host.Active () && Powered (CIRCUIT[c].load) ? open[c] : 0;
+		lampLevel[c] = to + (lampLevel[c] - to) * exp (-simdt / 0.08);
+		if (fabs (lampLevel[c] - to) < 0.01) lampLevel[c] = to;
+	}
+	for (auto &l : lamps) {
+		l.first->Activate (lampLevel[l.second] > 0);
+		l.first->SetIntensity (lampLevel[l.second]);
+	}
+	for (int i = 0; i < 2; i++)
+		bellT[i] = dgvglow::Step (bellT[i], GetThrusterLevel (th_main[i]) * GetThrusterMax0 (th_main[i]) / mainMax, simdt);
+	Glow (false);
+}
+
+void DeltaGliderV::Glow (bool force)
+{
+	DEVMESHHANDLE mesh = visual ? GetDevMesh (visual, 0) : nullptr;
+	MESHHANDLE tpl = GetMeshTemplate (0);
+	if (!mesh || !tpl) return;
+	auto set = [&](UINT group, const float rgb[3]) {
+		MESHGROUP *g = group < oapiMeshGroupCount (tpl) ? oapiMeshGroup (tpl, group) : nullptr;
+		MATERIAL *t = g && g->MtrlIdx < oapiMeshMaterialCount (tpl) ? oapiMeshMaterial (tpl, g->MtrlIdx) : nullptr;
+		if (!t) return;
+		MATERIAL m = *t;
+		m.emissive.r = rgb[0], m.emissive.g = rgb[1], m.emissive.b = rgb[2];
+		oapiSetMaterial (mesh, g->MtrlIdx, &m);
+	};
+	const UINT lens[NCIRCUIT] = {dgvhull::G_LampLand, dgvhull::G_LampDock, dgvhull::G_LampFlood, dgvhull::G_LampCabin,
+		dgvhull::G_LampBay, dgvhull::G_LampWell};
+	for (int c = 0; c < NCIRCUIT; c++) {
+		if (!force && lampLevel[c] == lampShown[c]) continue;
+		lampShown[c] = lampLevel[c];
+		const CircuitSpec &s = CIRCUIT[c];
+		float f = (float)(s.lens * lampLevel[c]), rgb[3] = {f * s.col.r, f * s.col.g, f * s.col.b};
+		set (lens[c], rgb);
+	}
+	bool avionics = host.Active () && Powered ("avionics");
+	if (force || avionics != screensShown) {
+		screensShown = avionics;
+		float f = avionics ? 1.0f : 0.0f, rgb[3] = {f, f, f};
+		set (dgvhull::G_Console, rgb);
+	}
+	const UINT bell[2] = {dgvhull::G_BellL, dgvhull::G_BellR};
+	for (int i = 0; i < 2; i++) {
+		if (!force && fabs (bellT[i] - bellShown[i]) < 2) continue;
+		bellShown[i] = bellT[i];
+		float rgb[3];
+		dgvglow::Light (bellT[i], rgb);
+		for (float &x : rgb) x *= BELL_TEXEL;
+		set (bell[i], rgb);
+	}
+}
+
+void DeltaGliderV::clbkVisualCreated (VISHANDLE vis, int refcount)
+{
+	visual = vis;
+	Glow (true);
+}
+
+void DeltaGliderV::clbkVisualDestroyed (VISHANDLE vis, int refcount)
+{
+	if (visual == vis) visual = nullptr;
 }
 
 // ==============================================================
@@ -660,6 +775,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	FlightControl (simdt, Powered ("hydraulics"));
 	PlumeLook ();
 	ApplySystems (simdt, stepped);
+	Lights (simdt);
 	Instruments (Powered ("hud"), Powered ("mfd_l"), Powered ("mfd_r"));
 
 	if (host.CrewLocked ()) {
@@ -688,6 +804,9 @@ int DeltaGliderV::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
 	}
 	if (ctrl && !alt && key == OAPI_KEY_B) return toggle (BRAKE);
 	if (alt && !ctrl && key == OAPI_KEY_R) return toggle (RCOVER);
+	const char *lamp = key == OAPI_KEY_L ? (ctrl && alt ? "lt_flood" : ctrl ? "lt_land" : alt ? "lt_dock" : nullptr)
+		: key == OAPI_KEY_K && alt && !ctrl ? "lt_cabin" : nullptr;
+	if (lamp) { if (!host.Toggle (lamp) && host.CrewLocked ()) Message (host.LockMessage ()); return 1; }
 	if (alt && !ctrl && key == OAPI_KEY_B) return toggle (BAY);
 	if (alt && !ctrl && key == OAPI_KEY_Q) { if (!host.QuickStart () && host.CrewLocked ()) Message (host.LockMessage ()); return 1; }
 	return 0;
@@ -860,6 +979,8 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 		}
 		if (msgid == VMSG_CHANNEL_SET && name == "sys:ctrl:rad_switch") return Command (RADIATOR, c->value > 0.5) ? 1 : 0; // (the dynamic-pressure check)
 		if (msgid == VMSG_CHANNEL_GET) {
+			for (int i = 0; i < NCIRCUIT; i++) if (name == std::string ("dgv:lamp:") + CIRCUIT[i].name) { c->value = lampLevel[i]; return 1; }
+			if (name == "dgv:bell_l" || name == "dgv:bell_r") { c->value = bellT[name == "dgv:bell_r"]; return 1; }
 			if (name == "dgv:locked") { c->value = host.CrewLocked () ? 1 : 0; return 1; }
 			return host.Channel (name, c->value) ? 1 : 0;
 		}

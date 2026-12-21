@@ -30,6 +30,8 @@ public:
 	void clbkLoadStateEx (FILEHANDLE scn, void *status) override;
 	void clbkSaveState (FILEHANDLE scn) override;
 	void clbkPostCreation () override;
+	void clbkVisualCreated (VISHANDLE vis, int refcount) override;
+	void clbkVisualDestroyed (VISHANDLE vis, int refcount) override;
 	void clbkPreStep (double simt, double simdt, double mjd) override;
 	int clbkConsumeBufferedKey (DWORD key, bool down, char *kstate) override;
 	int clbkGeneric (int msgid, int prm, void *context) override;
@@ -54,6 +56,9 @@ public:
 	struct Surfaces { double elevon[2] = {0, 0}, rudder = 0; double live[4] = {1, 1, 1, 1}; double alphaCmd = 0; bool fbw = false; };
 	const Surfaces &Controls () const { return surf; }
 	bool ToggleRadiator ();
+
+	// The ship's lights by circuit (DgvHull.h LAMP[]); each has its switch and load in systems.json
+	enum Circuit { LAND, DOCKING, FLOOD, CABIN, BAYLAMP, WELL, NCIRCUIT };
 
 private:
 	void DefineAnimations ();
@@ -90,6 +95,15 @@ private:
 	double hoverIdle = 1e9;                                      // [s] since the hover engines were last asked for thrust
 	bool gearDownPoints = true;
 	BEACONLIGHTSPEC beacon[5];
+	void MakeLights ();
+	void Lights (double simdt);                                 // lamps on or off, the bells' heat
+	void Glow (bool force);                                     // the lenses', screens' and bells' light on the mesh
+	double lampLevel[NCIRCUIT] = {}, lampShown[NCIRCUIT] = {};  // 0 off .. 1 on (a lamp takes a moment)
+	std::vector<std::pair<LightEmitter*, int>> lamps;           // the light each lamp throws, its circuit
+	double bellT[2];                                            // [K] each main engine's bell (left, right)
+	double bellShown[2] = {0, 0};
+	bool screensShown = false;
+	VISHANDLE visual = nullptr;
 	// instruments put away while their power is off
 	int hudSaved = -1, mfdSaved[2] = {-1, -1};
 	NOTEHANDLE note = nullptr;

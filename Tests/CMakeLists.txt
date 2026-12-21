@@ -92,6 +92,14 @@ set_target_properties(Systems.HostEnv PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORB
 add_test(NAME Systems.HostEnv COMMAND $<TARGET_FILE:Systems.HostEnv>)
 set_tests_properties(Systems.HostEnv PROPERTIES TIMEOUT 30)
 
+# [dgv] the DG-V's engine bells: heat and light (no Orbiter)
+add_executable(DGV.Glow DGV.Glow.cpp)
+target_include_directories(DGV.Glow PRIVATE ${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV)
+target_link_libraries(DGV.Glow Catch2::Catch2WithMain)
+set_target_properties(DGV.Glow PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME VesselKit.DGVGlow COMMAND $<TARGET_FILE:DGV.Glow>)
+set_tests_properties(VesselKit.DGVGlow PROPERTIES TIMEOUT 30)
+
 add_executable(Bases.Doc Bases.Doc.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseDoc.cpp)
 target_include_directories(Bases.Doc PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
 target_link_libraries(Bases.Doc Catch2::Catch2WithMain)

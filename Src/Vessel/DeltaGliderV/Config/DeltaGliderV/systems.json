@@ -43,6 +43,26 @@
    "initial": 1
   },
   {
+   "id": "lt_land",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "lt_dock",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "lt_flood",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "lt_cabin",
+   "positions": 2,
+   "initial": 1
+  },
+  {
    "id": "bay_power",
    "positions": 2,
    "initial": 0
@@ -278,6 +298,38 @@
     "power": 200,
     "heatNode": "cabin",
     "priority": 2
+   },
+   {
+    "id": "lt_land",
+    "bus": "main_b",
+    "control": "lt_land",
+    "power": 400,
+    "heatNode": "hull_up",
+    "priority": 3
+   },
+   {
+    "id": "lt_dock",
+    "bus": "main_b",
+    "control": "lt_dock",
+    "power": 150,
+    "heatNode": "hull_up",
+    "priority": 3
+   },
+   {
+    "id": "lt_flood",
+    "bus": "main_b",
+    "control": "lt_flood",
+    "power": 120,
+    "heatNode": "hull_up",
+    "priority": 3
+   },
+   {
+    "id": "lt_cabin",
+    "bus": "main_b",
+    "control": "lt_cabin",
+    "power": 60,
+    "heatNode": "cabin",
+    "priority": 3
    },
    {
     "id": "cabin_heater",
@@ -597,6 +649,7 @@
    "tie_b_ess": 1,
    "avionics": 1,
    "lights": 1,
+   "lt_cabin": 1,
    "rx_pump": 1,
    "cab_pump": 1,
    "cabin_heater": 1,
@@ -619,6 +672,10 @@
    "tie_b_ess": 0,
    "avionics": 0,
    "lights": 0,
+   "lt_land": 0,
+   "lt_dock": 0,
+   "lt_flood": 0,
+   "lt_cabin": 0,
    "bay_power": 0,
    "rx_pump": 0,
    "cab_pump": 0,

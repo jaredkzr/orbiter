@@ -157,7 +157,11 @@ hovering from a sea-level pad needs under 14.9 t: a quarter of the hydrogen
 | `aux_valves` | main_b | 60 | hover and retro |
 | `hydraulics` | main_b | 300 | gear, doors (bay, hover, nose, hatch, retro covers), radiator, airbrake: they stop where they are without it |
 | `cab_pump` | main_b | 150 | the cabin's coolant loop |
-| `lights` | main_b | 200 | navigation lights |
+| `lights` | main_b | 200 | navigation lights; the lamps in the bay, gear wells and docking tunnel (on while open) |
+| `lt_land` | main_b | 400 | landing lamps on the nose leg (lit only with the gear down) |
+| `lt_dock` | main_b | 150 | docking floodlight |
+| `lt_flood` | main_b | 120 | floodlights on the wings and fins |
+| `lt_cabin` | main_b | 60 | cabin light |
 | `cabin_heater` | main_b | 1500 | the cabin heater (thermostat) |
 
 ## Keys
@@ -171,6 +175,10 @@ hovering from a sea-level pad needs under 14.9 t: a quarter of the hydrogen
 | Alt+B | bay doors (not above 5 kPa dynamic pressure) |
 | Ctrl+B | airbrake |
 | Alt+R | retro covers |
+| Ctrl+L | landing lights |
+| Alt+L | docking light |
+| Ctrl+Alt+L | wing and fin floodlights |
+| Alt+K | cabin light |
 | Alt+Q | quick start (every system on, reactors on at once) |
 
 The Systems MFD (mode key E): pages POWER (reactors, battery, buses and every
@@ -179,6 +187,16 @@ pressure, O2, CO2, temperature, O2 store, crew), ALERTS. Buttons: PG next
 page, UP/DN cursor, TGL toggle the switch under the cursor, QS quick start,
 CLD cold and dark. The master caution or warning shows on every page. (No
 alert sounds yet, so there is no master-caution reset key.)
+
+## Lights and hot engines
+
+The lamps are the hull's (`LAMP[]` in `DgvHull.h`), one circuit each, and light the ground, the ship and other
+vessels. Channels `dgv:lamp:<land, dock, flood, cabin, bay, well>` give how bright each circuit is (0 to 1).
+The cabin's screens are lit while `avionics` has power.
+
+Each main engine's bell warms towards 1400 K while hydrogen flows and cools in about a minute
+(`DgvGlow.h`; channels `dgv:bell_l`, `dgv:bell_r` in K). It glows as a black body does: a dull red to orange seen at
+night and in shadow, lost in sunlight.
 
 ## Starting cold and dark
 
