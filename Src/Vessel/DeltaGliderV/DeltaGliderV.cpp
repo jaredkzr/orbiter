@@ -372,18 +372,18 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 namespace {
 struct CircuitSpec {
 	const char *name, *load;
-	double range, reach, umbra, penumbra;    // [m] how far it is reckoned; [m] where it has fallen to a quarter; [deg] 0: all round
+	double range, cd, umbra, penumbra;       // [m] how far it is reckoned; [cd] each lamp's intensity; [deg] 0: all round
 	COLOUR4 col;
 	double lens;                             // the lens's own light (mesh emission: 1 is about 300 cd/m2)
 	int vis;
 };
 const CircuitSpec CIRCUIT[DeltaGliderV::NCIRCUIT] = {
-	{"land",  "lt_land",  1500, 45, 18, 34, {1.00f, 0.96f, 0.90f, 0}, 60, LightEmitter::VIS_ALWAYS},
-	{"dock",  "lt_dock",   200, 12, 30, 60, {1.00f, 0.97f, 0.93f, 0}, 40, LightEmitter::VIS_ALWAYS},
-	{"flood", "lt_flood",   40,  4, 40, 90, {1.00f, 0.95f, 0.88f, 0}, 20, LightEmitter::VIS_ALWAYS},
-	{"cabin", "lt_cabin",    6,  1,  0,  0, {1.00f, 0.86f, 0.68f, 0},  4, LightEmitter::VIS_COCKPIT},
-	{"bay",   "lights",     12,  2, 70, 140, {1.00f, 0.95f, 0.88f, 0}, 15, LightEmitter::VIS_ALWAYS},
-	{"well",  "lights",      5,  1,  0,  0, {1.00f, 0.93f, 0.84f, 0},  8, LightEmitter::VIS_EXTERNAL},
+	{"land",  "lt_land",  1500, 1.5e5, 18, 34, {1.00f, 0.96f, 0.90f, 0}, 60, LightEmitter::VIS_ALWAYS},
+	{"dock",  "lt_dock",   300, 8000,  30, 60, {1.00f, 0.97f, 0.93f, 0}, 40, LightEmitter::VIS_ALWAYS},
+	{"flood", "lt_flood",   60, 500,   40, 90, {1.00f, 0.95f, 0.88f, 0}, 20, LightEmitter::VIS_ALWAYS},
+	{"cabin", "lt_cabin",    6, 40,     0,  0, {1.00f, 0.86f, 0.68f, 0},  1, LightEmitter::VIS_COCKPIT},
+	{"bay",   "lights",     15, 80,    70, 140, {1.00f, 0.95f, 0.88f, 0}, 15, LightEmitter::VIS_ALWAYS},
+	{"well",  "lights",      8, 25,     0,  0, {1.00f, 0.93f, 0.84f, 0},  8, LightEmitter::VIS_EXTERNAL},
 };
 }
 
@@ -396,10 +396,12 @@ void DeltaGliderV::MakeLights ()
 		while (c < NCIRCUIT && std::strcmp (CIRCUIT[c].name, l.circuit)) c++;
 		if (c == NCIRCUIT) { oapiWriteLogV ("DeltaGliderV: lamp '%s' on no known circuit '%s'", l.name, l.circuit); continue; }
 		const CircuitSpec &s = CIRCUIT[c];
-		double q = 3.0 / (s.reach * s.reach);     // (1 / (1 + q d2): a quarter at the reach)
+		// (the client's unit is sunlight, about 1.26e5 lux; inverse square, softened within 0.3 m)
+		const float k = (float)(s.cd / 1.26e5);
+		const COLOUR4 col = {k * s.col.r, k * s.col.g, k * s.col.b, 0};
 		LightEmitter *e = s.umbra > 0
-			? (LightEmitter*)AddSpotLight (l.pos, l.dir, s.range, 1, 0, q, s.umbra * RAD, s.penumbra * RAD, s.col, s.col, none)
-			: (LightEmitter*)AddPointLight (l.pos, s.range, 1, 0, q, s.col, s.col, none);
+			? (LightEmitter*)AddSpotLight (l.pos, l.dir, s.range, 0.09, 0, 1, s.umbra * RAD, s.penumbra * RAD, col, col, none)
+			: (LightEmitter*)AddPointLight (l.pos, s.range, 0.09, 0, 1, col, col, none);
 		e->SetVisibility ((LightEmitter::VISIBILITY)s.vis);
 		e->Activate (false);
 		lamps.push_back ({e, c});
