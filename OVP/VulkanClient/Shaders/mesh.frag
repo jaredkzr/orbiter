@@ -133,7 +133,17 @@ void main()
 	if ((maps & MAP_DETAIL) != 0u && rw == 0) base *= 0.5 + texture(detailMap, DETAIL_UV(tex, vUV)).rgb;
 	Material mat;
 	if (rw > 0) mat = SurfaceMaterialS(vNormalView, vPosView, vUV, maps, draw.pbr, true, suv, sdx, sdy, srot);
-	else mat = SurfaceMaterial(vNormalView, vPosView, vUV, maps, draw.pbr);
+	else {
+		mat = SurfaceMaterial(vNormalView, vPosView, vUV, maps, draw.pbr);
+		if ((maps & MAP_DETNORM) != 0u) { // (its mips tend to flat: it fades out by itself with distance)
+			vec3 n;
+			n.xy = texture (detNormMap, DETAIL_UV_OF (detNormMap, tex, vUV)).xy * 2.0 - 1.0;
+			n.z = sqrt (max (0.0, 1.0 - dot (n.xy, n.xy)));
+			vec3 Nd = normalize (CotangentFrame (mat.N, vPosView, vUV) * n);
+			if (all (equal (Nd, Nd))) mat.N = Nd;
+		}
+		mat.rough = RoughnessAA (mat.N, mat.rough);
+	}
 	if (draw.maps.w < 0.0) { // a base's ground: its fine detail (uniform: derivatives are defined)
 		float fp = max (length (dpx), length (dpy));
 		// a runway: its markings, the pavement's variation and grooves

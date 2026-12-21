@@ -14,15 +14,17 @@ layout(set = 3, binding = 5) uniform sampler2D reflMap;   // reflection colour a
 layout(set = 3, binding = 6) uniform sampler2D translMap; // translucence (lit from behind)
 layout(set = 3, binding = 7) uniform sampler2D transmMap; // transmittance (sun shining through)
 layout(set = 3, binding = 8) uniform sampler2D detailMap; // tiling detail over the base texture (albedo x (0.5 + rgb))
+layout(set = 3, binding = 9) uniform sampler2D detNormMap; // its relief: tangent-space normals, tiled the same way
 const uint MAP_NORM = 1u, MAP_RGHN = 2u, MAP_METAL = 4u, MAP_EMIS = 8u,
            MAP_SPEC = 16u, MAP_REFL = 32u, MAP_TRANSL = 64u, MAP_TRANSM = 128u,
-           MAP_DETAIL = 256u,
+           MAP_DETAIL = 256u, MAP_DETNORM = 512u,
            MAP_NIGHT = 65536u; // (a flag: the emission map lit at night only, VkTexture.h MAP_NIGHT_BIT)
 
 // The detail map's texture coordinates for the base texture's uv: DETAIL_RATIO of its
 // texels to one of the base's (VkTexture.h MAP_DETAIL), by the two textures' sizes
 const float DETAIL_RATIO = 8.0;
-#define DETAIL_UV(baseTex, uv) ((uv) * (vec2 (textureSize (baseTex, 0)) / vec2 (textureSize (detailMap, 0)) * DETAIL_RATIO))
+#define DETAIL_UV_OF(det, baseTex, uv) ((uv) * (vec2 (textureSize (baseTex, 0)) / vec2 (textureSize (det, 0)) * DETAIL_RATIO))
+#define DETAIL_UV(baseTex, uv) DETAIL_UV_OF (detailMap, baseTex, uv)
 
 // Tangent frame from screen-space derivatives of position and texture
 // coordinates (no per-vertex tangents needed): T along +u, B along +v
@@ -94,6 +96,17 @@ Material SurfaceMaterialS (vec3 normalView, vec3 posView, vec2 uv, uint maps, ve
 Material SurfaceMaterial (vec3 normalView, vec3 posView, vec2 uv, uint maps, vec4 pbr)
 {
 	return SurfaceMaterialS (normalView, posView, uv, maps, pbr, false, uv, vec2 (0.0), vec2 (0.0), mat2 (1.0));
+}
+
+// Specular antialiasing: normals that turn within a pixel (small parts, sharp edges, relief far away) make
+// highlights that flicker as the view moves. The pixel's highlight is as wide as its normals' spread, so the
+// spread is added to the roughness (the roughness squared is the GGX slope; Tokuyoshi and Kaplanyan 2019)
+float RoughnessAA (vec3 N, float rough)
+{
+	vec3 dx = dFdx (N), dy = dFdy (N);
+	float spread = min (0.318 * (dot (dx, dx) + dot (dy, dy)), 0.18);
+	float a = rough * rough;
+	return sqrt (sqrt (min (a * a + spread, 1.0)));
 }
 
 // Octahedral encoding of unit vectors
