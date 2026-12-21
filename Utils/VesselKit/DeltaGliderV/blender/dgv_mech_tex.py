@@ -10,7 +10,7 @@ dgvb_mech: the palette of finishes (dgv_kit.FINISH): one square each, with its s
 (_metal). dgvb_console: the instrument screens as they look when lit, 4 x 4 cells (dgv_mech.cabin has their order:
 primary flight, systems, clock, navigation, keypad, engine, status, switches). Plain drawings of our own."""
 
-import ast, math, os, subprocess, sys
+import ast, json, math, os, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -94,12 +94,46 @@ def console (size=1024):
 	put (7, t)
 	return im
 
+def throat (work, size=512, t0=0.10):
+	"""the bells' throats (dgv_build.throats has the layout): from the lining's own painted tone at the seam, sampled round
+	the bell from the finished atlas, to a pale chamber; the core's face with its coolant channels in the corner.
+	The vessel lights this texture by the material's emission: where it is dark nothing glows."""
+	D = json.load (open (os.path.join (work, 'design.json')))['eng']; Q = np.load (os.path.join (work, 'atlas_low.npz'))
+	pos = Q['pos']; ok = (Q['cls'] > 0) & (np.abs (pos[..., 0]) > .8)
+	t = (pos[..., 2] - D['throat']) / (D['exit'] - D['throat']); dx = np.abs (pos[..., 0]) - D['x']; dy = pos[..., 1] - D['y']; r = np.hypot (dx, dy)
+	rb = .22 + (D['exit_r'] - .22) * (1 - (1 - np.clip (t, 0, 1)) ** 2) ** .75
+	y, x = np.nonzero (ok & (t > t0) & (t < t0 + .025) & (np.abs (r - rb + .022) < .008))
+	k = ((np.arctan2 (dy[y, x], dx[y, x]) / (2 * math.pi)) % 1 * size).astype (int) % size
+	def ring (name, div):
+		im = np.asarray (Image.open (os.path.join (work, name)), np.float32); im = im.reshape (im.shape[0], im.shape[1], -1)[y // div, x // div]
+		w = np.bincount (k, minlength=size); a = np.stack ([np.bincount (k, im[:, c], size) for c in range (im.shape[1])], 1)
+		g = np.exp (-.5 * (np.arange (-12, 13) / 5.) ** 2); pad = lambda v: np.convolve (np.concatenate ([v[-12:], v, v[:12]]), g, 'valid')
+		return np.stack ([pad (a[:, c]) / np.maximum (pad (w), 1e-6) for c in range (a.shape[1])], 1)
+	print ('throat: %d texels of the lining at the seam' % len (y))
+	base, sm0, mt0 = ring ('dgvb_low.png', 1), ring ('dgvb_low_rghn.png', 2), ring ('dgvb_low_metal.png', 4)
+	h = int (size * .7); s = np.clip ((np.arange (size) + .5) / h, 0, 1)[:, None]          # 0 at the seam, 1 at the chamber's end
+	S = lambda a, b: (lambda q: q * q * (3 - 2 * q)) (np.clip ((s - a) / (b - a), 0, 1))
+	w = S (.06, .92) ** 1.4; an = np.arange (size) / size * 2 * math.pi          # (0 up to the seam's row, v 0.97)
+	tubes = 1 - .10 * (.5 + .5 * np.cos (72 * an))[None, :]          # (the chamber wall's channels)
+	rgb = base[None] * (1 - w[..., None]) + np.array ((206, 192, 170), np.float32) * (w * tubes)[..., None]
+	sm = sm0[None, :, 0] * (1 - w) + 70 * w; mt = mt0[None, :, 0] * (1 - w)
+	# the core's face: pale, with rings of channels
+	n = int (size * .28); yy, xx = np.mgrid[0:n, 0:n]; px = (xx + .5) / n * 2 - 1; py = 1 - (yy + .5) / n * 2; rr = np.hypot (px, py)
+	f = np.ones ((n, n), np.float32)
+	for i in range (0, 6):
+		m = max (1, 6 * i); q = i * .155
+		for j in range (m): a = 2 * math.pi * (j + .5 * (i % 2)) / m; f = np.minimum (f, .22 + .78 * np.clip ((np.hypot (px - q * math.cos (a), py - q * math.sin (a)) - .036) / .02, 0, 1))
+	rgb[size - n:, :n] = np.array ((214, 200, 178), np.float32) * (f * (1 - .25 * np.clip ((rr - .75) / .25, 0, 1)))[..., None]; sm[size - n:, :n] = 70; mt[size - n:, :n] = 0
+	im = lambda a: Image.fromarray (np.clip (a, 0, 255).astype (np.uint8))
+	return im (rgb), im (sm), im (mt)
+
 def main ():
 	work = sys.argv[1]; tex = sys.argv[2] if len (sys.argv) > 2 else None
 	os.makedirs (work, exist_ok=True)
 	a, b, c = palette (); con = console ()
 	g = Image.new ('L', (64, 64), round (.82 * 255)); z = Image.new ('L', (64, 64), 0)
-	for name, img, kind in (('mech', a, 'color'), ('mech_rghn', b, 'gray'), ('mech_metal', c, 'gray'), ('console', con, 'color'), ('console_rghn', g, 'gray'), ('console_metal', z, 'gray')):
+	ta, tb, tc = throat (work)
+	for name, img, kind in (('throat', ta, 'color'), ('throat_rghn', tb, 'gray'), ('throat_metal', tc, 'gray'), ('mech', a, 'color'), ('mech_rghn', b, 'gray'), ('mech_metal', c, 'gray'), ('console', con, 'color'), ('console_rghn', g, 'gray'), ('console_metal', z, 'gray')):
 		p = os.path.join (work, 'dgvb_%s.png' % name); img.save (p)
 		if tex: subprocess.check_call ([sys.executable, ENC, p, os.path.join (tex, 'DeltaGliderV', 'dgvb_%s.dds' % name), kind])
 

@@ -24,7 +24,7 @@ FINISH = {
 	'yellow': ((206, 162, 40), 0.40, 0.0),  'primer': ((112, 122, 86), 0.30, 0.0),  'gold':   ((196, 158, 88), 0.74, 1.0), 'cloth': ((206, 204, 196), 0.15, 0.0),
 	'seal':   ((30, 31, 33), 0.22, 0.0),    'carbon': ((38, 37, 38), 0.35, 0.1),    'hot':    ((112, 96, 92), 0.50, 0.9),   'blued': ((84, 86, 112), 0.58, 0.95),
 	'black':  ((9, 9, 10), 0.30, 0.0),      'panel':  ((70, 74, 80), 0.36, 0.0),    'orange': ((176, 92, 34), 0.30, 0.0),   'mirror': ((226, 228, 230), 0.95, 1.0),
-	'whitemark': ((238, 239, 238), 0.40, 0.0), 'silicone': ((120, 52, 40), 0.35, 0.0),
+	'whitemark': ((238, 239, 238), 0.40, 0.0), 'silicone': ((120, 52, 40), 0.35, 0.0), 'pale': ((188, 190, 193), 0.50, 0.85),
 }
 CELL_OF = {n: i for i, n in enumerate (FINISH)}
 
@@ -103,6 +103,12 @@ class Kit:
 		if f is None: return
 		f.normal_update ()
 		if f.normal.dot (f.calc_center_median () - B (p)) < 0: f.normal_flip ()
+
+	def absorb (self, b, fin):
+		"""take over a dgv_bells.Bld in one finish"""
+		vs = [self.V (p) for p in b.v]
+		self._outward ([f for f in (self.face ([vs[i] for i in q], fin) for q in b.f) if f is not None])
+		return self
 
 	def _outward (self, faces):
 		if faces: bmesh.ops.recalc_face_normals (self.bm, faces=faces)

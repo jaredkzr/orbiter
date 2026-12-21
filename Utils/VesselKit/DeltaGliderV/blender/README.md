@@ -10,14 +10,18 @@ turnaround drawings `refs/front.png`, `side.png`, `back.png`, `top.png`.
 | `dgv_lib.py` | helpers: materials, cutting panels out of the skin, wells, hinges and slides, posing, fillets |
 | `dgv_struct.py` | the break parts (joints, masses) and the structure inside the skin: frames, keels, spars, ribs, tanks, cabin shell, reactors |
 | `dgv_kit.py` | mesh builder for machinery (turned parts, pipes, strips, plates, hinge arms), its palette of finishes, and the linkages: `jack` and `brace` follow a moving part through its whole travel |
-| `dgv_mech.py` | the machinery itself: landing gear, wells, door hinges and jacks, bay, radiators, docking port, engines, lamps, instruments. All of it is flagged 0x100 except the legs, tyres and bells |
-| `dgv_mech_tex.py` | outside Blender: the palette (`dgvb_mech`) and the instruments (`dgvb_console`) as DDS files |
+| `dgv_mech.py` | the machinery itself: landing gear, wells, door hinges and jacks, bay, radiators, docking port, engines, lamps, instruments. All of it is flagged 0x100 except the legs, tyres, bells and throats |
+| `dgv_bells.py` | what is on the engine bells (hoops, coolant pipes, gimbal jacks) and in the thruster ports (lip, liner, injector face, bolts) |
+| `dgv_mech_tex.py` | outside Blender: the palette (`dgvb_mech`), the instruments (`dgvb_console`) and the bells' throats (`dgvb_throat`, which needs the painted low atlas: run it after `dgv_paint.py`) as DDS files |
 | `dgv_clear.py` | steps every animation and lists the parts that cross: `blender -b dgv.blend -P dgv_clear.py [-- anim ...]` |
 | `dgv_export.py` | writes `.msh` files (posed if wanted), `hinges.json` and the damage configuration `Config/Damage/DeltaGliderV.cfg`; colours the parts map |
 | `dgv_views.py` | pictures from named cameras (`concept` is fitted to the concept picture) |
 | `dgv_tex.py` | texture coordinates for the painted groups (two 4096² atlases), and the bake of each texel's place on the ship |
 | `dgv_paint.py` | outside Blender: paints the atlases by rules in ship coordinates and writes the DDS files (colour, `_rghn`, `_metal`) |
 | `hinges.json` | exported: every hinge (pivot, axis, angle, groups) and the hardpoints (dock, engines, hover, retro, RCS, gear, bay, radiator) |
+
+The inside of each bell above t = 0.10 (`THROAT_T`) is a group and material of its own, `ThroatL/R` and
+`throat_l/_r`: emission is material times texture, and the texture is dark at the seam, so a throat can glow without a line.
 
 ## Frame
 

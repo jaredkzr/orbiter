@@ -15,6 +15,7 @@ from mathutils import Vector, Matrix
 import dgv_lib as L
 from dgv_lib import B
 import dgv_kit as K
+import dgv_bells as DB
 from dgv_kit import Kit
 
 LAMPS = []          # {name, circuit, pos, dir, group}
@@ -87,9 +88,10 @@ class Inner:
 def wheel (k, t, c, r, w, out, brake):
 	"""a wheel: the tyre in kit t; rim, spokes, brake stack in kit k. out: +1 if its outer face looks to +x"""
 	c = Vector (c); X = Vector ((out, 0, 0))
-	g = 0.007; h = w / 2
-	half = [(0.62, .86), (0.80, 1.0), (0.90, .95), (0.965, .75), (1.0, .42)]
-	prof = [(r * a, h * b) for a, b in half] + [(r - g, h * .36), (r - g, h * .27), (r, h * .23)]
+	g = 0.009; h = w / 2
+	half = [(0.62, .86), (0.80, 1.0), (0.90, .95), (0.965, .78), (0.992, .60)]
+	prof = [(r * a, h * b) for a, b in half]          # (then the tread's three grooves)
+	prof += [(r - g, h * .54), (r - g, h * .38), (r, h * .35), (r, h * .11), (r - g, h * .08)]
 	t.turn (c, (1, 0, 0), prof + [(a, -b) for a, b in prof[::-1]], 36, 'rubber', exact=True)
 	# the rim: outer flange, the well of the barrel, inner flange (a hoop, open inside)
 	a = [(0.655, .90), (0.60, .92), (0.565, .55), (0.55, -.55), (0.60, -.90), (0.655, -.90)]
@@ -267,9 +269,9 @@ def landing_gear (col, S, lens, GEAR):
 	k, t, C, q = leg (col, 'GearMainR', g, True)
 	P = Vector (g['pivot'])
 	# lugs: the side brace's (aft of the strut), the jack's (ahead of it)
-	zb, zj = -.115, .115
+	zb, zj = -.115, .262
 	k.cyl (C (.62, -.012, zb - .030), C (.62, -.012, -.02), .017, 14, 'white'); k.cyl (C (.62, -.012, zb - .036), C (.62, -.012, zb + .034), .013, 12, 'steel')
-	k.cyl (C (.30, -.010, zj + .030), C (.30, -.010, .01), .016, 14, 'white'); k.cyl (C (.30, -.010, zj + .036), C (.30, -.010, zj - .030), .012, 12, 'steel')
+	k.cyl (C (.20, 0, .19), C (.20, 0, zj - .020), .019, 14, 'white'); k.cyl (C (.20, 0, zj - .024), C (.20, 0, zj + .022), .012, 12, 'steel')          # (outside the trunnion's arm: the barrel lies beside the leg)
 	m = k.object ('GearMainR', col, flag=False); S.reg (m)
 	L.hinge (m, 'gear', P, (0, 0, 1), 84, toward=(-1, 0, 0), rest=1.0, t=(0.2, 1.0)); m["dgv_angle"] = -m["dgv_angle"]
 	ty = t.object ('GearMainR_tyre', col, flag=False); L.same_hinge (ty, m); ty["dgv_mech"] = 1; S.reg (ty)
@@ -277,7 +279,7 @@ def landing_gear (col, S, lens, GEAR):
 		c = L.mirrored (o, K.left (o.name), col); L.shade (c, True, 38.0); c["dgv_mech"] = 1; S.reg (c)
 	z0 = P.z
 	b = K.brace (col, 'MainBraceR', m, (2.372, -.604, z0 + zb), C (.62, -.012, zb), (0, 0, 1), .452, .452, S.side, link_maker (.018, .038, spring=True), link_maker (.018, .038))
-	j = K.jack (col, 'MainGearJackR', m, (1.84, -.606, z0 + zj), C (.30, -.010, zj), (0, 0, 1), r=.024, body='white')
+	j = K.jack (col, 'MainGearJackR', m, (1.84, -.606, z0 + zj), C (.20, 0, zj), (0, 0, 1), r=.024, body='white')
 	S.twin += list (b) + list (j)
 	r = S.r
 	r.clevis ((2.372, -.604, z0 + zb), Z, (0, .042, 0), r=.022, gap=.034, t=.010)
@@ -689,24 +691,34 @@ def dock (col, S, NOSEP, W, YLE):
 	# the docking floodlights, on the bulkhead each side of the port
 	ld = S.lens.kit ('LampDock')
 	for s, nm in ((1, 'R'), (-1, 'L')):
-		p = Vector ((s * .690, -.560, bh + .016)); d = Vector ((-s * .14, .03, 1.0))
-		round_lamp (st, ld, p, d, .036, .036, 'dark', 'chrome', 20); st.box (Vector ((s * .690, -.560, bh + .006)), (.078, .078, .012), 'alu', ch=.003)
+		p = Vector ((s * .678, -.562, bh + .016)); d = Vector ((-s * .14, .03, 1.0))
+		round_lamp (st, ld, p, d, .036, .036, 'dark', 'chrome', 20); st.box (Vector ((s * .678, -.562, bh + .006)), (.078, .078, .012), 'alu', ch=.003)
 		lamp ('Dock' + nm, 'dock', p, d, 'LampDock')
 	# --- the petals: hinge arms, frames, the latches on the joint
 	for s, side in ((1, 'R'), (-1, 'L')):
 		pt = bpy.data.objects['Nose%s_tps' % side]; Hg = Vector (pt["dgv_ref"]); I = Inner ('Nose' + side, pt.name); g = Kit ()
-		hx = Hg.x - s * .054          # (the hinge line lies 2 cm outside the skin here: the fittings stay under it)
-		for y in (Hg.y + .036, Hg.y - .036):
-			q, n = I.at ((s * .05, y, Hg.z + .16), X * s); q2, n2 = I.at ((s * .05, y, Hg.z + .42), X * s)
-			if q is None or q2 is None: continue
-			g.eye ((hx, y, Hg.z), Y, .009, .020, 'alu')
-			g.strip ([(hx - s * .010, y, Hg.z + .006), (Hg.x - s * .085, y, Hg.z + .022), q + n * .014, q2 + n2 * .002], [(-s, 0, .2), (-s, 0, .2), n, n2], .018, .030, 'alu')
-			for q_, n_ in ((q2, n2),): g.box (q_ + n_ * .006, (.050, .050, .010), 'alu', u=Y, v=n_.cross (Y), ch=.003)
-			q0, n0 = I.at ((s * .05, y, Hg.z + .075), X * s)          # (the root fitting where the arm comes through the petal)
-			if q0 is not None: g.box (q0 + n0 * .006, (.040, .060, .014), 'alu', u=Y, v=n0.cross (Y), ch=0)
-			st.box ((hx - s * .034, y, bh + .010), (.060, .044, .018), 'alu', ch=.003)
-			for q_ in (1, -1): st.plate ([(-.004, -.004), (-.032, -.012), (-.032, -.045), (-.010, -.045), (-.004, -.020)], (hx, y + q_ * .0165, Hg.z + .010), X * s, Z, .007, 'alu')
-		st.cyl ((hx, Hg.y - .052, Hg.z), (hx, Hg.y + .052, Hg.z), .0050, 10, 'steel')
+		# the hinge line lies 2 cm outside the skin and the panel's root turns about it, so each arm is held by a
+		# swinging link from the bulkhead: fold, reach out round the root, and nothing crosses the skin
+		E = Vector ((Hg.x - s * .0946, Hg.y, Hg.z)); A = Vector ((Hg.x - s * .1206, Hg.y, Hg.z - .015)); ys = (.034, -.032)
+		for dy in ys:
+			y = Hg.y + dy
+			q, n = I.at ((s * .05, y, Hg.z + .12), X * s); q2, n2 = I.at ((s * .05, y, Hg.z + .42), X * s)
+			g.eye ((E.x, y, E.z), Y, .010, .012, 'alu')
+			g.strip ([(E.x + s * .003, y, E.z + .010), q + n * .012, q2 + n2 * .002], [(-s, 0, .2), n, n2], .012, .022, 'alu')
+			g.box (q2 + n2 * .006, (.050, .050, .010), 'alu', u=Y, v=n2.cross (Y), ch=.003)
+			for q_ in (1, -1): st.plate ([(-.012, -.034), (-.007, .008), (.007, .008), (.012, -.034)], (A.x, y + q_ * .011, A.z), X * s, Z, .006, 'alu')
+			st.box ((A.x, y, bh + .004), (.030, .036, .008), 'alu', ch=0)
+		g.cyl ((E.x, Hg.y - .044, E.z), (E.x, Hg.y + .046, E.z), .0055, 8, 'steel'); st.cyl ((A.x, Hg.y - .046, A.z), (A.x, Hg.y + .050, A.z), .0055, 8, 'steel')
+		if s > 0:
+			def link (w, off):
+				def make (k, a, b, ax):
+					d = (b - a).normalized ()
+					for dy in ys:
+						o = ax * (dy + off * (1 if dy > 0 else -1)); k.eye (a + o, ax, .010, w, 'steel'); k.eye (b + o, ax, .010, w, 'steel')
+						k.box ((a + b) / 2 + o, ((b - a).length - .012, w, .013), 'alu', u=d, v=ax, ch=0)
+					k.cyl (b - ax * .044, b + ax * .046, .0050, 8, 'steel')
+				return make
+			S.twin += K.brace (col, 'NoseLinkR', pt, A, E, (0, 1, 0), .168, .168, -1, link (.010, 0), link (.008, -.012))
 		for z in (9.02, 9.42, 9.86, 10.18):
 			P2, N2 = [], []
 			for i in range (11):
@@ -728,43 +740,10 @@ def engines (col, S, ENG, HINGE, SURF, YLE, RCS_INFO, RETRO, FIN_DENSE, FIN):
 	X, Y, Z = Vector ((1, 0, 0)), Vector ((0, 1, 0)), Vector ((0, 0, 1))
 	r = S.r; e = ENG
 	c = Vector ((e['x'], e['y'], 0))
-	def rb (z):          # the bell's outer radius at z
-		t = (z - e['throat']) / (e['exit'] - e['throat']); return .22 + (e['exit_r'] - .22) * (1 - (1 - t) ** 2) ** .75
-	pol = lambda a, rr, z: c + (X * math.cos (a) + Y * math.sin (a)) * rr + Z * z
-	at = lambda z: c + Z * z
-	# hoops: hat-section stiffeners round the bell, closer towards the throat
-	for z, w in ((-7.46, .016), (-7.62, .016), (-7.80, .018), (-8.00, .018)):
-		R0, R1 = rb (z + w), rb (z - w)
-		r.turn (c, Z, [(R0 - .002, z + w + .004), ((R0 + R1) / 2 + .024, z), (R1 - .002, z - w - .004)], 48, 'hot')
-	# the coolant's inlet manifold round the skirt and its feed pipes from the fairing
-	zm = -8.20; Rm = rb (zm) + .032
-	r.hoop (at (zm), Z, Rm, .030, 48, 6, 'steel')
-	for i in range (12): a = 2 * math.pi * (i + .5) / 12; r.box (pol (a, Rm + .001, zm), (.018, .066, .058), 'titan', u=X * -math.sin (a) + Y * math.cos (a), v=X * math.cos (a) + Y * math.sin (a), ch=.004)
-	for a in (math.radians (62), math.radians (182), math.radians (302)):
-		P = [pol (a, .56, -7.04), pol (a, .60, -7.33)] + [pol (a, rb (z) + .052, z) for z in (-7.54, -7.80, -8.06)] + [pol (a, Rm, zm)]
-		r.pipe (P, .0245, 12, 'steel', bend=.12)
-		for z in (-7.62, -8.00): r.band (pol (a, rb (z) + .052, z), Z, .0245, .031, -.010, .010, 14, 'titan'); r.box (pol (a, rb (z) + .018, z), (.022, .05, .022), 'titan', u=X * -math.sin (a) + Y * math.cos (a), v=X * math.cos (a) + Y * math.sin (a), ch=.003)
-		r.band (pol (a, .585, -7.27), Z, .0245, .040, -.012, .012, 16, 'steel')
-	# sensor lines
-	for a, fin in ((math.radians (100), 'copper'), (math.radians (106), 'steel')):
-		r.pipe ([pol (a, .50, -7.20)] + [pol (a, rb (z) + .030, z) for z in (-7.45, -7.62, -7.80, -8.00, -8.14)], .0055, 6, fin, bend=.05)
-	# four gimbal struts in two pairs, from the fairing's tail ring to the second hoop
-	for a in (math.radians (22), math.radians (142), math.radians (222), math.radians (342)):
-		for da in (-.11, .11):
-			p = pol (a + da * 2.0, .545, -7.17); q = pol (a + da * .4, rb (-7.80) + .042, -7.80); d = (q - p).normalized (); p = p - d * .11; ln = (q - p).length          # (its foot is under the fairing's skin)
-			r.cyl (p, q, .0095, 10, 'chrome'); r.cyl (p + d * .03, p + d * ln * .60, .019, 14, 'white')
-			f = p + d * ((-7.2175 - p.z) / d.z); n = Vector ((f.x - c.x, f.y - c.y, 0)).normalized () * .75 - Z * .66; n.normalize ()          # (the foot plate where the strut enters the fairing's tail)
-			r.box (f, (.062, .062, .016), 'titan', u=n.cross (d), v=n.cross (n.cross (d)), ch=0)
-		r.box (pol (a, rb (-7.80) + .032, -7.80), (.075, .044, .036), 'titan', u=X * -math.sin (a) + Y * math.cos (a), v=X * math.cos (a) + Y * math.sin (a), ch=.005)
-	# the ring the struts and pipes stand on, inside the fairing's open tail, and a heat blanket behind it
-	r.turn (at (-7.17), Z, [(.585, .02), (.585, 0), (.28, 0)], 48, 'titan'); r.bolts (at (-7.17), -Z, .48, 9, .009, .008)
-	# deep in the throat: the core's face plate
-	r.turn (at (e['throat'] + .15), -Z, [(0, 0), (.150, 0)], 24, 'black')
-	# --- thruster nozzles in their ports: a turned nozzle, its throat, the flange's bolts
-	for t in RCS_INFO:
-		p = Vector (t['pos']); n = S.port_n[t['name']]
-		k = S.k
-		k.turn (p, n, [(.0645, .0005), (.0605, .0025), (.042, -.055), (.012, -.112), (0, -.110, 'black')], 12, 'hot')
+	# --- the bells' manifolds, feeds, hoops and gimbal jacks; the thruster ports' liners, injectors and bolts (dgv_bells.py)
+	r.absorb (DB.bells (e), 'pale')
+	skin = Inner (*[o.name for o in col.objects if o.type == 'MESH' and not o.get ('dgv_mech') and "dgv_anim" not in o and o.data.materials and o.data.materials[0].name in ('skin', 'tps', 'tps2', 'panel')])
+	S.k.absorb (DB.rcs ([(Vector (t['pos']), S.port_n[t['name']]) for t in RCS_INFO], skin.at), 'pale')
 	# --- the retro engines, behind their covers
 	for t in RETRO:
 		s = 1 if t['pos'][0] > 0 else -1; k = S.k
@@ -782,15 +761,15 @@ def engines (col, S, ENG, HINGE, SURF, YLE, RCS_INFO, RETRO, FIN_DENSE, FIN):
 		S.reg (g.object (o.name + '_mech', col, like=o))
 		for q in (-.16, .16): k.box (H + u * q - n * .045 - vv * .022, (.030, .050, .014), 'alu', u=u, v=n, ch=.003)
 	# --- the elevon's rotary actuators and hinges, round its nose, coaxial with the hinge: they may stand still
-	def rotary (k, a, d, ln, R, fin='white'):
+	def rotary (k, a, d, ln, R, fin='carbon', ends='dark'):
 		"""a geared rotary actuator, ln long about a along d"""
 		h = ln / 2 - .006
-		k.turn (a, d, [(R * .45, -h), (R * .92, -h, 'steel'), (R * .92, -h + .018, 'steel'), (R, -h + .018), (R, -h * .14), (R * .9, -h * .10, 'steel'), (R * .9, h * .10, 'steel'), (R, h * .14), (R, h - .018),
-		                (R * .92, h - .018), (R * .92, h, 'steel'), (R * .45, h, 'steel')], 28, fin)
+		k.turn (a, d, [(R * .45, -h), (R * .94, -h, ends), (R, -h + .010, ends), (R, -h * .14), (R * .9, -h * .10, ends), (R * .9, h * .10, ends), (R, h * .14), (R, h - .010),
+		                (R * .94, h, ends), (R * .45, h, ends)], 28, fin)
 	for x in S.elevon_at: rotary (r, Vector ((x, YLE, HINGE)), X, .19, .078)
 	xa, xb = SURF['elevon']
 	for x in [xa + .10, (S.elevon_at[0] + S.elevon_at[1]) / 2, xb - .10]:
-		r.cyl ((x - .035, YLE, HINGE - .004), (x + .035, YLE, HINGE - .004), .016, 12, 'steel')
+		r.cyl ((x - .035, YLE, HINGE - .004), (x + .035, YLE, HINGE - .004), .016, 12, 'dark')
 	# the rudder's: two along its hinge
 	a = Vector (S.rud_ref); d = Vector (S.rud_axis).normalized ()
 	for h in S.rudder_at: rotary (r, a + d * h, d, .16, S.rudder_R (h) + .006, 'dark')
@@ -799,13 +778,15 @@ def engines (col, S, ENG, HINGE, SURF, YLE, RCS_INFO, RETRO, FIN_DENSE, FIN):
 		o = bpy.data.objects['Brake%sR' % nm]
 		for i, xx in enumerate ((SURF['brake'][0] + .50, SURF['brake'][1] - .50)):
 			x = xx + sg * .070
-			M = Vector ((x, YLE - sg * .002, HINGE - .250)); Fp = Vector ((x, YLE - sg * .045, HINGE - .002))
-			S.twin += K.jack (col, 'Brake%sJack%dR' % (nm, i + 1), o, Fp, M, (1, 0, 0), r=.0150, body='white')
+			M = Vector ((x, YLE - sg * BRAKE_RAM['m'], HINGE - .250)); Fp = Vector ((x, YLE - sg * BRAKE_RAM['f'], HINGE - .002))          # (in its slot in the other half: dgv_build.brake_slots)
+			S.twin += K.jack (col, 'Brake%sJack%dR' % (nm, i + 1), o, Fp, M, (1, 0, 0), r=BRAKE_RAM['r'], body='white')
 			r.clevis (Fp, X, (0, 0, .018), r=.012, gap=.018, t=.006)
 	# (the hinge's knuckles)
 	for i in range (7):
 		x = SURF['brake'][0] + .12 + i * (SURF['brake'][1] - SURF['brake'][0] - .24) / 6
 		for s in (1, -1): r.cyl ((x - .045, YLE + s * .0585, HINGE - .010), (x + .045, YLE + s * .0585, HINGE - .010), .0085, 10, 'steel')
+
+BRAKE_RAM = dict (r=.012, f=.035, m=.011, w=.026)          # the air brakes' rams: radius, their pins' distance from the parting plane (foot, eye), half the slot's width
 
 def brake_faces (col, S, SURF, HINGE, YLE):
 	X, Y, Z = Vector ((1, 0, 0)), Vector ((0, 1, 0)), Vector ((0, 0, 1))
@@ -813,16 +794,21 @@ def brake_faces (col, S, SURF, HINGE, YLE):
 	for nm, sg in (('Up', 1), ('Down', -1)):
 		o = bpy.data.objects['Brake%sR' % nm]; I = Inner (o.name); k = Kit ()
 		# (stiffeners 3 mm high: the halves shut on each other)
+		rams = [xa + .50 + d for d in (-.07, .07)] + [xb - .50 + d for d in (-.07, .07)]; slots = [xa + .50 - sg * .07, xb - .50 - sg * .07]
 		for i in range (9):
 			x = xa + .05 + i * (xb - xa - .10) / 8
+			for q in ((rams[0] + rams[1]) / 2, (rams[2] + rams[3]) / 2):
+				if abs (x - q) < .11: x = q          # (between the two rams)
 			P, N = I.run ((x, YLE - sg * .2, HINGE - .05), (x, YLE - sg * .2, SURF['te'] + .05), Y * sg, 3)
 			if len (P) > 2: k.strip (P, N, .012, .0032, 'alu', ch=.001)
 		for z in (HINGE - .06, HINGE - .42, SURF['te'] + .06):
-			P, N = I.run ((xa + .04, YLE - sg * .2, z), (xb - .04, YLE - sg * .2, z), Y * sg, 2)
-			if len (P) > 1: k.strip (P, N, .016, .0030, 'alu', ch=.001)
+			cut = slots if z > HINGE - .30 else []; h = BRAKE_RAM['w'] + .006
+			for a, b in zip ([xa + .04] + [c + h for c in cut], [c - h for c in cut] + [xb - .04]):
+				P, N = I.run ((a, YLE - sg * .2, z), (b, YLE - sg * .2, z), Y * sg, 1)
+				if len (P) > 1: k.strip (P, N, .016, .0030, 'alu', ch=.001)
 		for xx in (xa + .50, xb - .50):
 			x = xx + sg * .070; q, n = I.at ((x, YLE - sg * .2, HINGE - .250), Y * sg)
-			for s in (1, -1): k.box (Vector ((x + s * .017, q.y + n.y * .0015, HINGE - .250)), (.008, .003, .060), 'steel', ch=.001)
+			for s in (1, -1): k.box (Vector ((x + s * .0165, q.y + n.y * .010, HINGE - .250)), (.007, .024, .034), 'steel', ch=.001)
 		S.reg (k.object (o.name + '_mech', col, like=o)); S.twin.append (bpy.data.objects[o.name + '_mech'])
 
 def hatch (col, S, z=4.75, w=.84):

@@ -750,13 +750,14 @@ def port (patch, name, col, p, n, mat='dark', collar=0.024, proud=0.005, depth=0
 				d = v.co - P; h = d.dot (N); r = d - N * h
 				out.append (nb.verts.new (P + N * (h + dn) + r * f + r.normalized () * grow))
 			return out
-		# (the nozzle itself is turned in dgv_mech.engines: only the collar and its lip here)
-		rows = [ring (1.0, -0.012, collar + 0.006), ring (1.0, proud, collar), ring (1.0, proud, 0.004), ring (0.93, -0.004), ring (0.82, -0.010)]
+		rows = [ring (1.0, -0.012, collar + 0.006), ring (1.0, proud, collar), ring (1.0, proud, 0.004), ring (0.93, -0.004),
+		        ring (0.84, -0.03), ring (0.30, -depth), ring (0.12, -depth)]
 		m = len (loop)
 		for a, b in zip (rows, rows[1:]):
 			for i in range (m):
 				j = (i + 1) % m
 				nb.faces.new ((a[i], a[j], b[j], b[i]))
+		nb.faces.new (rows[-1][::-1])
 	src.free ()
 	nb.normal_update ()
 	# (the collar's top looks along n; if not, the loop ran the other way round)
