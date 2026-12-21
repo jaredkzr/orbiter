@@ -19,7 +19,7 @@ M1's plan is written: `2026-12-14-dgv-m1-systems-engine.md`.
 
 **M3 plan** written 2026-12-19: `2026-12-19-dgv-m3-hull.md` (branch `dgv/m3-hull`, main merged in).
 
-**M3 look approved 2026-12-21** (branch `dgv/m3-hull-blender`): the hull was modelled in Blender by script instead of numpy (`Utils/VesselKit/DeltaGliderV/blender`), after concept 6 with concept 3's cockpit, in the Chaser livery; break parts with structure inside; side RCS jets on the tail; aerodynamics measured from the hull with a fly-by-wire flight computer (`Scenario.DGVAeroTest`). Still short of the hero standard: dark bell interiors, no cabin or bay lights, fin registration soft closer than 3 m. Deferred: broken pieces thrown too high.
+**M3 look approved 2026-12-21** (branch `dgv/m3-hull-blender`): the hull was modelled in Blender by script instead of numpy (`Utils/VesselKit/DeltaGliderV/blender`), after concept 6 with concept 3's cockpit, in the Chaser livery; break parts with structure inside; side RCS jets on the tail; aerodynamics measured from the hull with a fly-by-wire flight computer (`Scenario.DGVAeroTest`). Still short of the hero standard: dark bell interiors, no cabin or bay lights, fin registration soft closer than 3 m. Deferred: broken pieces thrown too high. Full serial suite 465/465 with main merged in.
 
 | # | Milestone | Spec sections | Delivers | Depends on | User gate |
 |---|---|---|---|---|---|
