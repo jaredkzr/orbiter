@@ -1,4 +1,4 @@
-// DeltaGlider V: the engine bells' heat and light (Src/Vessel/DeltaGliderV/DgvGlow.h)
+// DeltaGlider V: the engine throats' heat and light (Src/Vessel/DeltaGliderV/DgvGlow.h)
 #include <catch2/catch_all.hpp>
 #include "DgvGlow.h"
 using namespace dgvglow;
@@ -23,11 +23,11 @@ TEST_CASE ("it warms faster than it cools, and part throttle is cooler")
 TEST_CASE ("dark when cold, red first, brighter and yellower with heat")
 {
 	float c[3], r[3], h[3];
-	Light (COLD, c); Light (1000, r); Light (HOT, h);
+	Light (COLD, c); Light (900, r); Light (HOT, h);
 	CHECK (c[0] == 0);
 	CHECK (r[0] > 4 * r[1]);
 	CHECK (r[1] > r[2]);
-	CHECK (h[0] > 50 * r[0]);
+	CHECK (h[0] > 20 * r[0]);
 	CHECK (h[1] / h[0] > r[1] / r[0]);
-	CHECK (h[0] > 1); CHECK (h[0] < 50);
+	CHECK (h[0] > 0.1); CHECK (h[0] < 2);  // (a touch of heat: a lit panel's brightness at most)
 }

@@ -100,8 +100,8 @@ private:
 	void Glow (bool force);                                     // the lenses', screens' and bells' light on the mesh
 	double lampLevel[NCIRCUIT] = {}, lampShown[NCIRCUIT] = {};  // 0 off .. 1 on (a lamp takes a moment)
 	std::vector<std::pair<LightEmitter*, int>> lamps;           // the light each lamp throws, its circuit
-	double bellT[2];                                            // [K] each main engine's bell (left, right)
-	double bellShown[2] = {0, 0};
+	double throatT[2];                                            // [K] each main engine's throat (left, right)
+	double throatShown[2] = {0, 0};
 	bool screensShown = false;
 	VISHANDLE visual = nullptr;
 	// instruments put away while their power is off

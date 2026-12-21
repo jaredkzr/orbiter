@@ -34,8 +34,6 @@ const double ISP = 4e4;
 const double RAD_MAX_DYNP = 5e3;                 // [Pa] the radiator and the bay doors will not open above this
 const double HOVER_DOOR_SHUT = 5.0;              // [s] the hover doors shut this long after the hover engines were last asked for thrust
 
-const float BELL_TEXEL = 6.0f;                     // emission is multiplied by the texture: the bells' paint gives back about a sixth
-
 const char *SYSTEMS_FILE = "Config/DeltaGliderV/systems.json";
 
 // ---- aerodynamics: the hull's own (DgvHull.h, measured by dgv_aero.py). One force-and-moment airfoil; the
@@ -223,7 +221,7 @@ DeltaGliderV::DeltaGliderV (OBJHANDLE hVessel, int flightmodel)
 	const char *names[NDOOR] = {"gear", "nose", "hatch", "rcover", "radiator", "brake", "bay", "hover"};
 	const double speeds[NDOOR] = {0.15, 0.05, 0.15, 0.3, 0.02, 0.3, 0.05, 0.5};
 	for (int i = 0; i < NDOOR; i++) { door[i].name = names[i]; door[i].speed = speeds[i]; }
-	bellT[0] = bellT[1] = dgvglow::COLD;
+	throatT[0] = throatT[1] = dgvglow::COLD;
 	door[GEAR].pos = door[GEAR].target = 1; // (down, on the ground; a scenario says otherwise)
 	MakeTouchdownPoints ();
 	DefineAnimations ();
@@ -422,7 +420,7 @@ void DeltaGliderV::Lights (double simdt)
 		l.first->SetIntensity (lampLevel[l.second]);
 	}
 	for (int i = 0; i < 2; i++)
-		bellT[i] = dgvglow::Step (bellT[i], GetThrusterLevel (th_main[i]) * GetThrusterMax0 (th_main[i]) / mainMax, simdt);
+		throatT[i] = dgvglow::Step (throatT[i], GetThrusterLevel (th_main[i]) * GetThrusterMax0 (th_main[i]) / mainMax, simdt);
 	Glow (false);
 }
 
@@ -454,14 +452,14 @@ void DeltaGliderV::Glow (bool force)
 		float f = avionics ? 1.0f : 0.0f, rgb[3] = {f, f, f};
 		set (dgvhull::G_Console, rgb);
 	}
-	const UINT bell[2] = {dgvhull::G_BellL, dgvhull::G_BellR};
+	// (the throats and chambers only: the nozzles are cooled. Their texture fades the glow out towards the bell)
+	const UINT throat[2] = {dgvhull::G_ThroatL, dgvhull::G_ThroatR};
 	for (int i = 0; i < 2; i++) {
-		if (!force && fabs (bellT[i] - bellShown[i]) < 2) continue;
-		bellShown[i] = bellT[i];
+		if (!force && fabs (throatT[i] - throatShown[i]) < 2) continue;
+		throatShown[i] = throatT[i];
 		float rgb[3];
-		dgvglow::Light (bellT[i], rgb);
-		for (float &x : rgb) x *= BELL_TEXEL;
-		set (bell[i], rgb);
+		dgvglow::Light (throatT[i], rgb);
+		set (throat[i], rgb);
 	}
 }
 
@@ -982,7 +980,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 		if (msgid == VMSG_CHANNEL_SET && name == "sys:ctrl:rad_switch") return Command (RADIATOR, c->value > 0.5) ? 1 : 0; // (the dynamic-pressure check)
 		if (msgid == VMSG_CHANNEL_GET) {
 			for (int i = 0; i < NCIRCUIT; i++) if (name == std::string ("dgv:lamp:") + CIRCUIT[i].name) { c->value = lampLevel[i]; return 1; }
-			if (name == "dgv:bell_l" || name == "dgv:bell_r") { c->value = bellT[name == "dgv:bell_r"]; return 1; }
+			if (name == "dgv:throat_l" || name == "dgv:throat_r") { c->value = throatT[name == "dgv:throat_r"]; return 1; }
 			if (name == "dgv:locked") { c->value = host.CrewLocked () ? 1 : 0; return 1; }
 			return host.Channel (name, c->value) ? 1 : 0;
 		}

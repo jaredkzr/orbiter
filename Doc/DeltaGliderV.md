@@ -194,9 +194,9 @@ The lamps are the hull's (`LAMP[]` in `DgvHull.h`), one circuit each, and light 
 vessels. Channels `dgv:lamp:<land, dock, flood, cabin, bay, well>` give how bright each circuit is (0 to 1).
 The cabin's screens are lit while `avionics` has power.
 
-Each main engine's bell warms towards 1400 K while hydrogen flows and cools in about a minute
-(`DgvGlow.h`; channels `dgv:bell_l`, `dgv:bell_r` in K). It glows as a black body does: a dull red to orange seen at
-night and in shadow, lost in sunlight.
+The main engines are actively cooled by their hydrogen, so the nozzles never glow, inside or out. Only the throat and the
+chamber above it do: they warm towards 1150 K under thrust and cool within a minute (`DgvGlow.h`; channels
+`dgv:throat_l`, `dgv:throat_r` in K). That is a faint dull red deep in the bell, seen at night and in shadow.
 
 ## Starting cold and dark
 
