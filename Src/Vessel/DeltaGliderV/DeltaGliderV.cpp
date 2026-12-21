@@ -381,9 +381,9 @@ const CircuitSpec CIRCUIT[DeltaGliderV::NCIRCUIT] = {
 	{"land",  "lt_land",  1500, 1.5e5, 18, 34, {1.00f, 0.96f, 0.90f, 0}, 60, LightEmitter::VIS_ALWAYS},
 	{"dock",  "lt_dock",   300, 8000,  30, 60, {1.00f, 0.97f, 0.93f, 0}, 40, LightEmitter::VIS_ALWAYS},
 	{"flood", "lt_flood",   60, 500,   40, 90, {1.00f, 0.95f, 0.88f, 0}, 20, LightEmitter::VIS_ALWAYS},
-	{"cabin", "lt_cabin",    6, 40,     0,  0, {1.00f, 0.86f, 0.68f, 0},  1, LightEmitter::VIS_COCKPIT},
-	{"bay",   "lights",     15, 80,    70, 140, {1.00f, 0.95f, 0.88f, 0}, 15, LightEmitter::VIS_ALWAYS},
-	{"well",  "lights",      8, 25,     0,  0, {1.00f, 0.93f, 0.84f, 0},  8, LightEmitter::VIS_EXTERNAL},
+	{"cabin", "lt_cabin",    6, 200,    0,  0, {1.00f, 0.86f, 0.68f, 0},  4, LightEmitter::VIS_ALWAYS},   // (a real light: not the client's spill of a cockpit-only one)
+	{"bay",   "lights",     15, 1000,  70, 140, {1.00f, 0.95f, 0.88f, 0}, 15, LightEmitter::VIS_ALWAYS},
+	{"well",  "lights",      8, 60,     0,  0, {1.00f, 0.93f, 0.84f, 0},  8, LightEmitter::VIS_EXTERNAL},
 };
 }
 
