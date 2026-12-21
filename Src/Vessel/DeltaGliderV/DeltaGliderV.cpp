@@ -333,9 +333,11 @@ void DeltaGliderV::DefineThrusters ()
 
 	PlumeLook ();
 
-	// chemical RCS on its own tank: the hull's 22 jets (nose, wing tips, tail). Each jet's force is set so the
+	// chemical RCS on its own tank: the hull's 24 jets (nose, wing tips, tail). Each jet's force is set so the
 	// couples are the stock DG's (pitch 40 kNm, roll and yaw 30 kNm) and its translations near them (5 kN).
-	// The hull has no side jets aft: yaw and sideways translation both use the nose's side jets.
+	// Yaw and sideways translation share the side jets: the nose's (z 7.75) and the tail's on the engine
+	// fairings (z -6.0). The tail's push 1.27 times the nose's, so their couples cancel in a translation;
+	// a yaw fires one of each on opposite sides (2.0 and 2.5 kN: 30 kNm), a translation both on one side (4.4 kN).
 	struct Use { const char *name; double f; THGROUP_TYPE g1, g2; };
 	static const Use use[] = {
 		{"NoseUpR",   0.586, THGROUP_ATT_PITCHDOWN, THGROUP_ATT_DOWN},  {"NoseUpL",   0.586, THGROUP_ATT_PITCHDOWN, THGROUP_ATT_DOWN},
@@ -346,7 +348,8 @@ void DeltaGliderV::DefineThrusters ()
 		{"TipDownFL", 0.417, THGROUP_ATT_BANKRIGHT, THGROUP_USER},      {"TipDownAL", 0.417, THGROUP_ATT_BANKRIGHT, THGROUP_USER},
 		{"TipDownFR", 0.417, THGROUP_ATT_BANKLEFT,  THGROUP_USER},      {"TipDownAR", 0.417, THGROUP_ATT_BANKLEFT,  THGROUP_USER},
 		{"TipUpFL",   0.417, THGROUP_ATT_BANKLEFT,  THGROUP_USER},      {"TipUpAL",   0.417, THGROUP_ATT_BANKLEFT,  THGROUP_USER},
-		{"NoseSideR", 1.6,   THGROUP_ATT_YAWLEFT,   THGROUP_ATT_LEFT},  {"NoseSideL", 1.6,   THGROUP_ATT_YAWRIGHT,  THGROUP_ATT_RIGHT},
+		{"NoseSideR", 0.80,  THGROUP_ATT_YAWLEFT,   THGROUP_ATT_LEFT},  {"NoseSideL", 0.80,  THGROUP_ATT_YAWRIGHT,  THGROUP_ATT_RIGHT},
+		{"TailSideR", 1.01,  THGROUP_ATT_YAWRIGHT,  THGROUP_ATT_LEFT},  {"TailSideL", 1.01,  THGROUP_ATT_YAWLEFT,   THGROUP_ATT_RIGHT},
 		{"TailAftR",  1.0,   THGROUP_ATT_FORWARD,   THGROUP_USER},      {"TailAftL",  1.0,   THGROUP_ATT_FORWARD,   THGROUP_USER},
 		{"NoseFwdR",  1.19,  THGROUP_ATT_BACK,      THGROUP_USER},      {"NoseFwdL",  1.19,  THGROUP_ATT_BACK,      THGROUP_USER},
 	};

@@ -553,8 +553,33 @@ def engines (col, sol=None):
 		fl = L.fillet ('NacelleFilletR', col, pb, sol, e['fillet'], step=0.09)
 		pb.free ()
 		L.mirrored (fl, 'NacelleFilletL', col)
+	nacelle_rcs (pod, col)
 	L.mirrored (pod, 'NacelleL', col); L.mirrored (b, 'BellL', col)
 	return [{'name': 'Main' + side, 'pos': [s * e['x'], e['y'], e['exit']], 'dir': [0, 0, -1], 'exitR': e['exit_r']} for s, side in ((1, 'R'), (-1, 'L'))]
+
+TAIL_SIDE = dict (z=-6.0, up=8.0)   # the tail's side jets: on each fairing's flank, this far up from level [deg]
+
+def nacelle_rcs (pod, col):
+	"""the tail's side jets, cut into each fairing's outboard flank (the aft body under the fairing has no
+	room for them): exhaust nearly level and outward, over the wing root. After the fairing's fillet and
+	solid are made, so the port changes neither."""
+	e = ENG; a = math.radians (TAIL_SIDE['up'])
+	n = Vector ((math.cos (a), math.sin (a), 0.0))
+	p = Vector ((e['x'], e['y'], TAIL_SIDE['z'])) + n * e['r']
+	bm = L.bm_of (pod)
+	u, v = L.frame (n, (0, 0, 1))
+	fs = L.cut_patch (bm, L.disc (p, u, v, 0.075, k=8), n, reach=0.1, mind=0.5)
+	if not fs: print ('RCS: nothing cut for TailSide'); bm.free (); return
+	tmp = L.take (bm, fs, 'RcsTmp', col, 'dark')
+	L.put (bm, pod); bm.free ()
+	w = L.well (tmp, 'RcsWellTailR', col, -n * 0.12, mat='dark', taper=0.35)
+	bpy.data.objects.remove (tmp, do_unlink=True)
+	L.shade (w, False)
+	L.mirrored (w, 'RcsWellTailL', col)
+	INFO.setdefault ('rcs', [])
+	for s, side in ((1, 'R'), (-1, 'L')):
+		INFO['rcs'].append ({'name': 'TailSide' + side, 'pos': [round (s * p.x, 3), round (p.y, 3), round (p.z, 3)],
+		                     'dir': [round (s * n.x, 3), round (n.y, 3), 0.0]})
 
 SURF = dict (te=-6.85, brake=(2.62, 4.78), elevon=(4.82, 7.50), gap=0.02)
 

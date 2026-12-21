@@ -33,12 +33,14 @@ Module `Src/Vessel/DeltaGliderV`; class `DeltaGliderV`
 | Main | 2 × 160 kN | reactor 1 the left, reactor 2 the right; valves `main_valves` |
 | Hover | 182.5 kN (3 nozzles, balanced about the centre of mass) | both reactors, half each; valves `aux_valves`; hover doors open |
 | Retro | 2 × 34 kN | both reactors, half each; valves `aux_valves`; retro covers open |
-| RCS | 22 jets: nose, wing tips, tail (couples as the DG's) | its own 600 kg tank; valves `rcs_valves` |
+| RCS | 24 jets: nose, wing tips, tail (couples as the DG's) | its own 600 kg tank; valves `rcs_valves` |
 
 The retro nozzles look forward and out of the nose; their thrust is taken
 through the centre of mass, as the stock DG's, so a retro burn does not pitch
-the ship. The hull has no side jets aft: yaw and sideways translation both
-use the nose's side jets (a sideways push also yaws a little).
+the ship. Yaw and sideways translation share the side jets: a pair at the
+nose and a pair on the engine fairings' outboard flanks, over the wing root.
+A yaw fires one of each on opposite sides; a sideways push fires both on one
+side, the tail's 1.27 times harder, so it does not yaw.
 
 Plumes: hot hydrogen, drawn as the graphics client's hydrogen-oxygen flame.
 In vacuum it is far fainter and shorter (no burning, almost nothing to glow:

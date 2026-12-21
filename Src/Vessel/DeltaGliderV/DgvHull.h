@@ -234,8 +234,10 @@ static const Jet RCS[] = {
 	{"TailDownL", _V(-3.9000, -0.6140, -5.3000), _V(0.0000, -1.0000, 0.0000), 0.000},
 	{"TailAftR", _V(0.8000, -0.0500, -6.9000), _V(0.0000, 0.0000, -1.0000), 0.000},
 	{"TailAftL", _V(-0.8000, -0.0500, -6.9000), _V(0.0000, 0.0000, -1.0000), 0.000},
+	{"TailSideR", _V(2.6920, 0.0610, -6.0000), _V(0.9900, 0.1390, 0.0000), 0.000},
+	{"TailSideL", _V(-2.6920, 0.0610, -6.0000), _V(-0.9900, 0.1390, 0.0000), 0.000},
 };
-const int NRCS = 22;
+const int NRCS = 24;
 
 // ---- docking port (the ring slid out, as the nose animation leaves it at 1) and the pilot's eye
 const VECTOR3 DOCK_POS = _V(0.0000, -0.3850, 9.8900), DOCK_DIR = _V(0.0000, 0.0000, 1.0000), DOCK_UP = _V(0.0000, 1.0000, 0.0000);

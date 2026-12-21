@@ -3,7 +3,9 @@
 -- - main and hover at full: no thrust (reactors off);
 -- - quickstart: both reactors on at once; the main thrust ramps up over the reactors' 5 s ramp: under half at 1 s, full at 5.5 s;
 -- - rx1's core forced past its scram temperature mid-burn: rx1 scrams, the thrust halves (the right engine only);
--- - rx2 switched off and on again: it is starting (240 s), so no main thrust at all.
+-- - rx2 switched off and on again: it is starting (240 s), so no main thrust at all;
+-- - RCS side jets (nose and tail pairs): a sideways push of 4.4 kN that does not yaw; a yaw of 30 kNm (with a
+--   0.56 kN sideways push: the tail's jets sit nearer the centre of mass than the nose's).
 
 local failed = false
 local function log(s) oapi.write_log("DGVThrustTest: " .. s) end
@@ -49,6 +51,30 @@ local function main()
 	check("starting", v:get_channel("sys:rx:rx2") == 1 and math.abs(fz()) < 1,
 		string.format("rx2 state %d (1: starting), thrust %.0f N", v:get_channel("sys:rx:rx2"), fz()))
 	v:set_thrustergrouplevel(THGROUP.MAIN, 0)
+
+	-- the side jets: couples from the angular acceleration (I = m PMI; the ship at rest), thrust as a difference
+	proc.wait_simdt(0.5)
+	local function fire(g)
+		v:set_angvel({x = 0, y = 0, z = 0})
+		proc.wait_simdt(0.1)
+		local f0 = v:get_thrustvector()
+		v:set_thrustergrouplevel(g, 1)
+		proc.wait_simdt(0.2)
+		local a, f1, m, pmi = v:get_angularacc(), v:get_thrustvector(), v:get_mass(), v:get_pmi()
+		v:set_thrustergrouplevel(g, 0)
+		proc.wait_simdt(0.3)
+		return {x = a.x * m * pmi.x, y = a.y * m * pmi.y, z = a.z * m * pmi.z}, {x = f1.x - f0.x, y = f1.y - f0.y, z = f1.z - f0.z}
+	end
+	local tl, fl = fire(THGROUP.ATT_LEFT)
+	check("rcs left", fl.x < -4.2e3 and fl.x > -4.7e3 and math.abs(tl.y) < 1.5e3,
+		string.format("thrust x %.0f N (4.4 kN to the left), yaw couple %.0f Nm (pitch %.0f, roll %.0f)", fl.x, tl.y, tl.x, tl.z))
+	local tr, fr = fire(THGROUP.ATT_RIGHT)
+	check("rcs right", fr.x > 4.2e3 and fr.x < 4.7e3 and math.abs(tr.y) < 1.5e3,
+		string.format("thrust x %.0f N, yaw couple %.0f Nm", fr.x, tr.y))
+	local ty, fy_ = fire(THGROUP.ATT_YAWLEFT)
+	local ty2 = fire(THGROUP.ATT_YAWRIGHT)
+	check("rcs yaw", math.abs(math.abs(ty.y) - 3.0e4) < 1.5e3 and math.abs(ty.y + ty2.y) < 5e2 and math.abs(fy_.x) < 1e3,
+		string.format("yaw left %.0f Nm, right %.0f Nm (30 kNm), side thrust %.0f N (pitch %.0f, roll %.0f)", ty.y, ty2.y, fy_.x, ty.x, ty.z))
 end
 
 local ok, err = xpcall(main, debug.traceback)
