@@ -46,8 +46,8 @@ def part_list ():
 	p += _lr ('engine_bell', (0.8, -BIG, -BIG), (X_POD1 + 0.4, BIG, Z_BELL), mass=110, leaf=True)
 	p += _lr ('fin', (X_FIN, -BIG, -BIG), (BIG, BIG, BIG), mass=150, leaf=True)
 	p += _lr ('reactor_pod', (X_POD0, -BIG, Z_BELL), (X_POD1, BIG, Z_AFT), mass=1400)
-	p += [('right_radiator', 'groups:Radiator1R_a Radiator1R_b Radiator2R_a Radiator2R_b', dict (mass=90, leaf=True)),
-	      ('left_radiator', 'groups:Radiator1L_a Radiator1L_b Radiator2L_a Radiator2L_b', dict (mass=90, leaf=True))]
+	p += [('right_radiator', 'groups:Radiator1R_a Radiator1R_b Radiator2R_a Radiator2R_b Radiator1R_a_mech Radiator1R_b_mech Radiator2R_a_mech Radiator2R_b_mech', dict (mass=90, leaf=True)),
+	      ('left_radiator', 'groups:Radiator1L_a Radiator1L_b Radiator2L_a Radiator2L_b Radiator1L_a_mech Radiator1L_b_mech Radiator2L_a_mech Radiator2L_b_mech', dict (mass=90, leaf=True))]
 	p += _lr ('bay_door', (0, 1.2, Z_AFT + CELL), (1.2, BIG, Z_FWD - CELL), mass=110, leaf=True)
 	p += [('nose_section', ((-BIG, -BIG, Z_CAB), (BIG, BIG, Z_NOSE)), dict (mass=450)),
 	      ('cockpit', ((-X_BODY, -BIG, Z_FWD), (X_BODY, BIG, Z_CAB)), dict (mass=1300)),

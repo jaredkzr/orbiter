@@ -394,6 +394,8 @@ def paint (A, S):
 		soot = vnoise (np.stack ([np.cos (ang) * 0.9, np.sin (ang) * 0.9, t * 0.08], 1).astype (np.float32), 0.05, 47)
 		A.rgb[inm] = (np.array ((118, 110, 102), np.float32) * (0.7 + 0.6 * soot[inm])[:, None] * (0.6 + 0.4 * smoothstep (0.0, 0.5, t[inm]))[:, None]
 		              + np.array ((46, 34, 24), np.float32) * smoothstep (0.55, 1.0, t[inm])[:, None])
+		# (dark towards the throat: there dgvb_throat goes on, and its glow has faded by then)
+		A.rgb[inm] *= (0.30 + 0.70 * smoothstep (0.10, 0.36, t[inm]))[:, None]
 		A.mat (inm, 0.32 + 0.22 * smoothstep (0.3, 1.0, t[inm]) * soot[inm], 0.25)
 		A.dent (inm, 0.0008, tubes * fade)
 		A.rgb[b & (z > eng['throat'] - 0.01)] = (10, 10, 11)

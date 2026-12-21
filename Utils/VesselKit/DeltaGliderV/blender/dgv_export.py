@@ -86,7 +86,7 @@ def export_json (path, info=None):
 	col = bpy.data.collections[COLLECTION]
 	anims = {}
 	for o in sorted (col.all_objects, key=lambda o: o.name):
-		if "dgv_anim" not in o: continue
+		if "dgv_anim" not in o or "dgv_chain" in o: continue
 		comps = anims.setdefault (o["dgv_anim"], {})
 		if "dgv_shift" in o:
 			key = (tuple (o["dgv_shift"]), tuple (o.get ("dgv_t", ())))
@@ -105,6 +105,9 @@ def export_json (path, info=None):
 			if "dgv_range" in o: c['range'] = list (o["dgv_range"])
 			if "dgv_close" in o: c['closes'] = list (o["dgv_close"])
 		c['groups'].append (o.name)
+	links = {}          # the jacks and braces: every group with the steps of its motion
+	for o in sorted (col.all_objects, key=lambda o: o.name):
+		if "dgv_chain" in o: links.setdefault (o["dgv_anim"], []).append ({'group': o.name, 'steps': json.loads (o["dgv_chain"])})
 	L.pose (POSES['closed'])
 	lo, hi = bounds ()
 	out = {
@@ -115,9 +118,12 @@ def export_json (path, info=None):
 		          "parent: this hinge rides on the named group's hinge (the radiator's second panel).",
 		          "shift: the groups slide by this vector from state 0 to 1 instead of turning (the docking collar).",
 		          "t: the part moves over this range of the animation's state (0..1) only.",
+		          "links: the jacks and folding braces: each group's motion as steps, every one riding on the step before: a turn about ref and axis to deg at the states t, or a slide along dir to m [m] at the states t (linear between; as the groups stand at state 0).",
+		          "lamps: the lamps' places and the way they point (gear down for the lamps on the nose leg), the circuit that switches them and the lens group.",
 		          "meshGroups: the mesh's groups in order (their indices in the .msh files export_msh writes)."],
 		'bounds': {'min': lo, 'max': hi},
 		'anims': {k: list (v.values ()) for k, v in sorted (anims.items ())},
+		'links': links,
 		'meshGroups': [o.name for o in _order (col)],
 	}
 	if info: out.update (info)

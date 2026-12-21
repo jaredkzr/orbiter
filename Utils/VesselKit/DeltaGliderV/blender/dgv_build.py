@@ -21,6 +21,8 @@ if HERE not in sys.path: sys.path.insert (0, HERE)
 import dgv_lib as L
 import dgv_struct as ST
 import dgv_tex as TX
+import dgv_kit as K
+import dgv_mech as M
 from dgv_lib import B
 
 # ---------------------------------------------------------------- the body's control cage
@@ -424,8 +426,8 @@ def cut_side_windows (bm, col):
 	L.join (glass, 'SideWindows')
 	L.join (frames, 'SideWindowFrames')
 
-GEAR = dict (nose=dict (pivot=(0, -0.95, 7.0), axle=(0, -2.74, 7.0), r=0.33, w=0.18, track=0.14, well=(-0.33, 0.33, 4.75, 7.35), top=-0.42),
-             main=dict (pivot=(3.0, -0.68, -0.6), axle=(3.0, -2.70, -0.6), r=0.37, w=0.20, track=0.13, well=(0.55, 3.15, -1.05, -0.15), split=1.75, top=-0.56))
+GEAR = dict (nose=dict (pivot=(0, -0.95, 7.0), axle=(0, -2.74, 7.0), r=0.33, w=0.14, track=0.135, well=(-0.33, 0.33, 4.75, 7.35), top=-0.42),
+             main=dict (pivot=(3.0, -0.68, -0.6), axle=(3.0, -2.70, -0.6), r=0.37, w=0.155, track=0.145, well=(0.55, 3.15, -1.05, -0.15), split=1.75, top=-0.56))
 
 def cut_gear_doors (bm, col):
 	g = GEAR['nose']; x0, x1, z0, z1 = g['well']
@@ -465,7 +467,7 @@ def cut_hover (bm, col):
 		fs = L.cut_patch (bm, [(x - w / 2, y, z + l / 2), (x + w / 2, y, z + l / 2), (x + w / 2, y, z - l / 2), (x - w / 2, y, z - l / 2)], (0, -1, 0), reach=0.3)
 		tmp = L.take (bm, fs, 'HoverTmp', col, 'tps2')
 		L.well (tmp, 'HoverWell' + name, col, (0, 0.45, 0), taper=0.15)
-		L.revolve ([(0.0, 0.0), (0.30, 0.0), (0.16, 0.38), (0.0, 0.38)], 'HoverNozzle' + name, col, 'dark', (x, y + 0.04, z), n=20, axis=(0, 1, 0))
+		L.revolve ([(0.0, 0.33), (0.09, 0.33), (0.13, 0.27), (0.285, 0.002), (0.30, 0.0), (0.16, 0.38), (0.0, 0.38)], 'HoverNozzle' + name, col, 'dark', (x, y + 0.10, z), n=20, axis=(0, 1, 0))
 		b2 = L.bm_of (tmp)
 		bmesh.ops.bisect_plane (b2, geom=list (b2.verts) + list (b2.edges) + list (b2.faces), dist=1e-5, plane_co=B ((x, 0, 0)), plane_no=(1, 0, 0))
 		right = [f for f in b2.faces if f.calc_center_median ().x > x]
@@ -493,6 +495,7 @@ def cut_retro (bm, col):
 		L.thicken (ob, 0.025)
 		vv = v if v.y > 0 else -v                 # (hinged along the upper edge)
 		L.hinge (ob, 'retro', p + vv * 0.17, u, 100, toward=n)
+		INFO.setdefault ('retro_n', {})['Retro' + side] = n.copy ()
 		out.append ({'name': 'Retro' + side, 'pos': [round (c, 3) for c in p], 'dir': [round (c, 3) for c in d]})
 	return out
 
@@ -520,6 +523,7 @@ def cut_rcs (bm, col):
 			if not fs: print ('RCS: nothing cut for', name); continue
 			tmp = L.take (bm, fs, 'RcsTmp', col, 'dark')
 			wells.append (L.port (tmp, 'RcsWell', col, p, n))
+			INFO.setdefault ('port_n', {})[name + side] = n.copy ()
 			bpy.data.objects.remove (tmp, do_unlink=True)
 			out.append ({'name': name + side, 'pos': [round (c, 3) for c in p], 'dir': [round (c, 3) for c in dv]})
 	L.join (wells, 'RcsPorts'); L.shade (bpy.data.objects['RcsPorts'], True, 35.0)
@@ -552,8 +556,15 @@ def engines (col, sol=None):
 		out_p.append ((r, z)); in_p.append ((r - 0.022, z))
 	rx, zx = out_p[-1]
 	lip = [(rx + 0.012, zx + 0.035), (rx + 0.016, zx + 0.012), (rx + 0.010, zx - 0.006), (rx - 0.010, zx - 0.006)]
-	bell = [(0.20, -7.02)] + out_p[:-1] + lip + in_p[::-1] + [(0.150, e['throat'] + 0.09), (0.19, e['throat'] + 0.22), (0.0, e['throat'] + 0.25)]
+	# (the lining from THROAT_T up through the throat and the chamber to the core's face is a group of its own, ThroatR:
+	# only it glows, the bell is cooled)
+	split = (0.22 + (e['exit_r'] - 0.22) * (1 - (1 - THROAT_T) ** 2) ** 0.75 - 0.022, e['throat'] + (e['exit'] - e['throat']) * THROAT_T)
+	bell = [(0.20, -7.02)] + out_p[:-1] + lip + in_p[:1:-1] + [split]
 	b = L.revolve (bell, 'BellR', col, 'tps2', (e['x'], e['y'], 0), n=48)
+	th = L.revolve ([split, in_p[1], in_p[0], (0.150, e['throat'] + 0.09), (0.168, e['throat'] + 0.15), (0.0, e['throat'] + 0.15)], 'ThroatR', col, 'dark', (e['x'], e['y'], 0), n=48)
+	bm = L.bm_of (th); up = Vector ((e['x'], e['y'], e['exit']))          # (it is seen from the exit)
+	if sum ((B (f.normal).dot (up - B (f.calc_center_median ())) for f in bm.faces)) < 0: bmesh.ops.reverse_faces (bm, faces=bm.faces)
+	L.put (bm, th); bm.free ()
 	# (for the structure inside and the fillet: the fairing closed behind, as it was before its tail was opened)
 	shut = L.revolve (prof[:-2] + [(0.30, -7.32), (0.0, -7.32)], 'PodShut', col, 'skin', (e['x'], e['y'], 0), n=48)
 	POD_SOL.clear (); POD_SOL.append (L.Solid (L.bm_of (shut)))
@@ -570,8 +581,46 @@ def engines (col, sol=None):
 	POD_REF.append (L.mirrored (pod, 'PodRefL', src))
 	POD_REF.append (L.mirrored (POD_REF[0], 'PodRefR', src))
 	nacelle_rcs (pod, col)
-	L.mirrored (pod, 'NacelleL', col); L.mirrored (b, 'BellL', col)
+	b["dgv_keep"] = 1; L.mirrored (pod, 'NacelleL', col); bl = L.mirrored (b, 'BellL', col); bl["dgv_keep"] = 1
+	th["dgv_keep"] = 1; tl = L.mirrored (th, 'ThroatL', col); tl["dgv_keep"] = 1          # (groups of their own: each engine glows by itself)
 	return [{'name': 'Main' + side, 'pos': [s * e['x'], e['y'], e['exit']], 'dir': [0, 0, -1], 'exitR': e['exit_r']} for s, side in ((1, 'R'), (-1, 'L'))]
+
+THROAT_T = 0.10     # where the throat's group begins, a little below the throat (0: the throat, 1: the exit)
+
+def throats (col):
+	"""the throats' texture coordinates and materials (dgvb_throat: dgv_mech_tex.py), and one normal for both sides of
+	the seam between bell and throat. u: round the axis (outboard first, the same on both sides of the ship); v: along
+	the depth, from the seam (0.97: at 1 the texture's pale other end shows as a fine ring) to the chamber's end (0.3); the core's face lies in the lower left corner"""
+	e = ENG; ln = e['exit'] - e['throat']
+	rb = lambda t: 0.22 + (e['exit_r'] - 0.22) * (1 - (1 - t) ** 2) ** 0.75
+	z0 = e['throat'] + ln * THROAT_T; z1 = e['throat'] + 0.15
+	sl = (rb (THROAT_T + 0.02) - rb (THROAT_T - 0.02)) / (ln * 0.04)          # dr/dz at the seam
+	for side, s in (('R', 1), ('L', -1)):
+		o = bpy.data.objects['Throat' + side]; bm = L.bm_of (o); uv = bm.loops.layers.uv.verify ()
+		for f in bm.faces:
+			P = [B (l.vert.co) for l in f.loops]; face = all (abs (p.z - z1) < 1e-4 for p in P)
+			am = math.atan2 (sum (p.y for p in P) / len (P) - e['y'], sum (p.x * s for p in P) / len (P) - e['x'])
+			for l, p in zip (f.loops, P):
+				dx, dy = p.x * s - e['x'], p.y - e['y']
+				if face: l[uv].uv = (0.14 + 0.14 * dx / 0.17, 0.14 + 0.14 * dy / 0.17); continue
+				a = math.atan2 (dy, dx); a += 2 * math.pi * round ((am - a) / (2 * math.pi))
+				l[uv].uv = (a / (2 * math.pi), 0.97 - 0.67 * (p.z - z0) / (z1 - z0))
+		L.put (bm, o); bm.free ()
+		for f in o.data.polygons: f.use_smooth = True
+		o.data.set_sharp_from_angle (angle=math.radians (50))
+		m = TX.tex_material ('low', 'throat_' + side.lower ()); m["orb_tex"] = 'DeltaGliderV/dgvb_throat.dds'
+		o.data.materials.clear (); o.data.materials.append (m)
+		for q in (o, bpy.data.objects['Bell' + side]):
+			me = q.data; out = [Vector (n.vector) for n in me.corner_normals]
+			for p in me.polygons:
+				c = B (p.center); d = Vector ((c.x * s - e['x'], c.y - e['y'], 0))
+				if B (p.normal).dot (Vector ((d.x * s, d.y, 0))) > 0: continue          # (the lining only)
+				for li in p.loop_indices:
+					v = B (me.vertices[me.loops[li].vertex_index].co)
+					if abs (v.z - z0) > 1e-4: continue
+					r = Vector ((v.x - s * e['x'], v.y - e['y'], 0)).normalized ()
+					out[li] = B ((-r + Vector ((0, 0, sl))).normalized ())
+			me.normals_split_custom_set ([tuple (n) for n in out]); me.update ()
 
 TAIL_SIDE = dict (z=-6.0, up=8.0)   # the tail's side jets: on each fairing's flank, this far up from level [deg]
 
@@ -593,6 +642,7 @@ def nacelle_rcs (pod, col):
 	L.mirrored (w, 'RcsWellTailL', col)
 	INFO.setdefault ('rcs', [])
 	for s, side in ((1, 'R'), (-1, 'L')):
+		INFO.setdefault ('port_n', {})['TailSide' + side] = Vector ((s * n.x, n.y, n.z))
 		INFO['rcs'].append ({'name': 'TailSide' + side, 'pos': [round (s * p.x, 3), round (p.y, 3), round (p.z, 3)],
 		                     'dir': [round (s * n.x, 3), round (n.y, 3), 0.0]})
 
@@ -623,6 +673,68 @@ def rounded (name, bm, col, mat, edges, r=0.004):
 	L.give_normals (ob, nrm)
 	return ob
 
+ELEVON_ACT = (5.36, 6.96)     # the elevon's rotary actuators
+RUDDER_ACT = (0.17, 0.70)     # the rudder's, along the last straight piece of its hinge
+
+def thin ():
+	"""fewer facets on parts inside the hull that only a break-up shows: the reactors' round ones, and the pressure
+	shell's flat stretches joined (its shape stays). Not the tanks: the header reckons their centre from the mesh"""
+	o = bpy.data.objects['CabinShell']; bm = L.bm_of (o)
+	area = lambda: sum (abs ((t[1].vert.co - t[0].vert.co).cross (t[2].vert.co - t[0].vert.co).length) / 2 for t in bm.calc_loop_triangles ())
+	a = area (); bmesh.ops.dissolve_limit (bm, angle_limit=math.radians (0.3), verts=bm.verts, edges=bm.edges, delimit={'MATERIAL'}); b = area ()
+	if abs (a - b) < 1e-3 * a: L.put (bm, o); L.shade (o, True, 40.0)
+	else: print ('THIN: the pressure shell is left as it is: %.3f m2 would become %.3f' % (a, b))
+	bm.free ()
+	for name, ratio in (('Reactors', 0.6),):
+		o = bpy.data.objects[name]; md = o.modifiers.new ('thin', 'DECIMATE'); md.ratio = ratio
+		me = bpy.data.meshes.new_from_object (o.evaluated_get (bpy.context.evaluated_depsgraph_get ()))
+		o.modifiers.clear (); old = o.data; o.data = me; bpy.data.meshes.remove (old); L.shade (o, True, 40.0)
+
+def _slot (sg):
+	"""the slots' x and section [(y from the parting plane, z from the hinge line)] in the upper (1) or lower (-1) half"""
+	xa, xb = SURF['brake']; m = M.BRAKE_RAM
+	return [xa + 0.50 - sg * 0.07, xb - 0.50 - sg * 0.07], [(-0.02, 0.02), (-0.02, -0.290), (m['m'] + 0.018, -0.290), (m['f'] + 0.020, 0.02)]
+
+def brake_slots (ob, sg):
+	"""slots in an air brake half's inner face, for the other half's two rams when the halves lie shut"""
+	xs, sec = _slot (sg); w = M.BRAKE_RAM['w']
+	for x in xs:
+		n = len (sec)
+		bm = L.mesh_bm ([(x + q * w, YLE + sg * y, HINGE + z) for q in (-1, 1) for y, z in sec], [tuple (range (n)), tuple (range (2 * n - 1, n - 1, -1))] + [(i, n + i, n + (i + 1) % n, (i + 1) % n) for i in range (n)])
+		bmesh.ops.recalc_face_normals (bm, faces=bm.faces)
+		c = L.new_object ('SlotTmp', bm, ob.users_collection[0], 'dark')
+		md = ob.modifiers.new ('slot', 'BOOLEAN'); md.operation = 'DIFFERENCE'; md.object = c; md.solver = 'EXACT'
+		me = bpy.data.meshes.new_from_object (ob.evaluated_get (bpy.context.evaluated_depsgraph_get ()))
+		ob.modifiers.clear (); old = ob.data; mats = list (old.materials); ob.data = me; me.materials.clear ()
+		for m in mats: me.materials.append (m)
+		for p in me.polygons: p.material_index = 0; p.use_smooth = True
+		cm = c.data; bpy.data.objects.remove (c, do_unlink=True); bpy.data.meshes.remove (cm); bpy.data.meshes.remove (old)
+	# (the flat faces' normals at the slots' corners: with the slots' own faces left out)
+	nrm = [Vector () for _ in ob.data.vertices]
+	for p in ob.data.polygons:
+		if _in_slot (p, sg): continue
+		for v in p.vertices: nrm[v] += p.normal * p.area
+	for v, n in zip (ob.data.vertices, nrm): n[:] = n.normalized () if n.length > 1e-9 else v.normal
+	L.give_normals (ob, nrm)
+
+def _in_slot (p, sg):
+	xs, sec = _slot (sg); c = B (p.center); w = M.BRAKE_RAM['w']; y = (c.y - YLE) * sg; z = c.z - HINGE
+	if min (abs (abs (c.x) - x) for x in xs) > w + 1e-4 or z < -0.2905: return False
+	(y1, z1), (y0, z0) = sec[2], sec[3]
+	return -1e-4 < y < y1 + (y0 - y1) * (z - z1) / (z0 - z1) + 2e-4 and (z < -0.0205 - 1e-4)
+
+def slot_normals ():
+	"""the slots' faces flat (after custom_normals)"""
+	for nm, sg in (('Up', 1), ('Down', -1)):
+		for side in 'RL':
+			me = bpy.data.objects['Brake%s%s' % (nm, side)].data; out = [Vector (n.vector) for n in me.corner_normals]; k = 0
+			for p in me.polygons:
+				if _in_slot (p, sg):
+					k += 1
+					for li in p.loop_indices: out[li] = p.normal.copy ()
+			me.normals_split_custom_set ([tuple (n) for n in out]); me.update ()
+			if k < 8: print ('SLOT: only %d faces in' % k, nm, side)
+
 def surfaces (col):
 	ya, yb = YLE - LE_H, YLE + LE_H
 	xa, xb = SURF['elevon']
@@ -632,8 +744,10 @@ def surfaces (col):
 	xa, xb = SURF['brake']
 	u = reg (wedge ('BrakeUpR', col, 'panel', xa, xb, YLE + 0.004, yb))
 	L.hinge (u, 'brake', (xa, yb, HINGE), (1, 0, 0), 40, toward=(0, 1, 0))
+	brake_slots (u, 1)
 	d = reg (wedge ('BrakeDownR', col, 'tps2', xa, xb, ya, YLE - 0.004))
 	L.hinge (d, 'brake', (xa, ya, HINGE), (1, 0, 0), 40, toward=(0, -1, 0))
+	brake_slots (d, -1)
 	reg (L.mirrored (u, 'BrakeUpL', col)); reg (L.mirrored (d, 'BrakeDownL', col))
 
 FIN = dict (  # stations from the wing tip up: (x, y, leading edge z, chord, thickness, how far the outer face has turned from 'down' to 'out')
@@ -743,9 +857,16 @@ def fins (col, sol=None):
 	stub = tail ('FinStubR', 0, j, 'skin')          # (from the root: behind the wing's end it is the tip's trailing piece)
 	fin = L.join ([parts[0], stub], 'FinR')
 	L.shade (fin, True, 35.0)
-	rud = reg (tail ('RudderR', j, len (dense) - 1, 'panel', round_it=True))
 	a, b = dense[j], dense[-1]
 	pa = Vector ((a[0], a[1], a[2] - a[3] * f['rudder'])); pb = Vector ((b[0], b[1], b[2] - b[3] * f['rudder']))
+	rud = reg (tail ('RudderR', j, len (dense) - 1, 'panel', round_it=True))
+	# (where its two actuators sit, and the radius of its nose there)
+	s0, s1 = dense[-2], dense[-1]
+	hl = lambda s: Vector ((s[0], s[1], s[2] - s[3] * f['rudder']))
+	dr = (pb - pa).normalized (); INFO['rudder'] = dict (ref=pa, axis=dr, at=[], R=[])
+	for u in RUDDER_ACT:
+		q = tuple (p + (r - p) * u for p, r in zip (s0, s1))
+		INFO['rudder']['at'].append ((hl (q) - pa).dot (dr)); INFO['rudder']['R'].append (q[4] / 2 * th (q[5])[3])
 	# the hinge cove: a dark web in the gap between the fin and the rudder (from inside the fin's end to inside
 	# the rudder's nose), so no daylight shows through the hinge line
 	cv = []
@@ -762,68 +883,6 @@ def fins (col, sol=None):
 	L.hinge (rud, 'rudderR', pa, pb - pa, 25, toward=(1, 0, 0), rng=(-25, 25))
 	L.mirrored (fin, 'FinL', col); L.mirrored (parts[1], 'FinL_le', col)
 	l = reg (L.mirrored (rud, 'RudderL', col)); l["dgv_anim"] = 'rudderL'
-
-def wheel (name, col, c, r, w):
-	"""a tyre: bead, bulged side wall, shoulder, and a tread with three grooves"""
-	g = 0.007
-	half = [(r * 0.60, 0.40), (r * 0.70, 0.47), (r * 0.82, 0.50), (r * 0.92, 0.46), (r * 0.975, 0.36), (r, 0.26),
-	        (r, 0.19), (r - g, 0.175), (r - g, 0.135), (r, 0.12), (r, 0.03), (r - g, 0.02)]
-	p = [(rr, -w * t) for rr, t in half] + [(rr, w * t) for rr, t in half[::-1]]
-	return L.revolve (p, name, col, 'tyre', c, n=32, axis=(1, 0, 0))
-
-def hub (col, c, r, w):
-	"""a wheel: rim flanges, a dished disc each side, the hub cap"""
-	half = [(0.0, 0.5 + 0.03 / w), (r * 0.15, 0.5 + 0.03 / w), (r * 0.19, 0.5 + 0.012 / w), (r * 0.20, 0.30), (r * 0.48, 0.22), (r * 0.54, 0.40), (r * 0.56, 0.5 + 0.006 / w),
-	        (r * 0.62, 0.5 + 0.006 / w), (r * 0.62, 0.38)]
-	p = [(rr, -w * t) for rr, t in half] + [(rr, w * t) for rr, t in half[::-1]]
-	return L.revolve (p, 'm', col, 'metal', c, n=24, axis=(1, 0, 0))
-
-def strut (col, a, b, prof, n=16):
-	"""a turned part between two Orbiter points: prof = [(radius, fraction of the way)]"""
-	a = Vector (a); b = Vector (b); ax = b - a; ln = ax.length
-	return L.revolve ([(0.0, prof[0][1] * ln)] + [(r, t * ln) for r, t in prof] + [(0.0, prof[-1][1] * ln)], 'm', col, 'metal', a, n=n, axis=ax)
-
-def leg (name, col, g, drag):
-	"""a landing gear leg with twin wheels, modelled down"""
-	P = Vector (g['pivot']); A = Vector (g['axle'])
-	mid = P + (A - P) * 0.55
-	R = 0.075
-	# the shock strut: trunnion collar, the cylinder with its gland, the piston, the axle's fork
-	metal = [strut (col, P, mid, [(R + 0.022, 0.0), (R + 0.022, 0.07), (R + 0.004, 0.09), (R, 0.10), (R, 0.86), (R + 0.012, 0.88), (R + 0.012, 0.955), (R + 0.004, 0.97), (R - 0.012, 1.0)]),
-	         strut (col, mid, A, [(0.050, 0.0), (0.050, 0.72), (0.066, 0.76), (0.072, 0.90), (0.072, 1.06)]),
-	         strut (col, A - Vector ((g['track'] + g['w'] / 2, 0, 0)), A + Vector ((g['track'] + g['w'] / 2, 0, 0)), [(0.036, 0.0), (0.045, 0.02), (0.045, 0.98), (0.036, 1.0)], n=12),
-	         # the drag brace, with its end lugs
-	         strut (col, P + Vector (drag), P + (A - P) * 0.5, [(0.045, 0.0), (0.045, 0.06), (0.030, 0.09), (0.030, 0.91), (0.045, 0.94), (0.045, 1.0)], n=12)]
-	# the torque links: two flat arms from the cylinder's gland and the fork to their knee
-	knee = mid + (A - mid) * 0.42 + Vector ((0, 0.0, -0.27))
-	for a0, a1 in ((mid + (P - mid) * 0.06 + Vector ((0, 0, -R)), knee), (A + (mid - A) * 0.16 + Vector ((0, 0, -0.07)), knee)):
-		for sx in (0.045, -0.045):
-			metal.append (L.tube ('m', col, 'metal', a0 + Vector ((sx, 0, 0)), a1 + Vector ((sx, 0, 0)), 0.016, n=8))
-	metal.append (L.tube ('m', col, 'metal', knee - Vector ((0.07, 0, 0)), knee + Vector ((0.07, 0, 0)), 0.022, n=10))
-	# the brake line down the piston's back and a steering/retract actuator beside the cylinder
-	metal.append (L.tube ('m', col, 'metal', mid + (P - mid) * 0.5 + Vector ((0.0, 0, 0.085)), A + (mid - A) * 0.15 + Vector ((0, 0, 0.078)), 0.008, n=6))
-	side = Vector ((0, 1, 0)).cross (Vector (drag).normalized ()) * 0.11          # (beside the leg, along the hinge: it folds into the well with it)
-	metal.append (strut (col, P + side + Vector ((0, -0.05, 0)), mid + (P - mid) * 0.25 + side * 0.95, [(0.030, 0.0), (0.030, 0.55), (0.018, 0.57), (0.018, 1.0)], n=10))
-	tyres = []
-	for s in (1, -1):
-		c = A + Vector ((s * g['track'], 0, 0))
-		tyres.append (wheel ('t', col, c, g['r'], g['w']))
-		metal.append (hub (col, c, g['r'], g['w']))
-	m = reg (L.join (metal, name)); t = reg (L.join (tyres, name + '_tyre'))
-	return m, t
-
-def gear (col):
-	g = GEAR['nose']
-	m, t = leg ('GearNose', col, g, (0, 0.0, -0.75))
-	P = Vector (g['pivot'])
-	a = math.degrees (math.atan2 (1, 0))
-	L.hinge (m, 'gear', P, (1, 0, 0), 95, toward=(0, 0, -1), rest=1.0, t=(0.2, 1.0))
-	m["dgv_angle"] = -m["dgv_angle"]; L.same_hinge (t, m)
-	g = GEAR['main']
-	m, t = leg ('GearMainR', col, g, (-0.75, 0.0, 0))
-	L.hinge (m, 'gear', g['pivot'], (0, 0, 1), 84, toward=(-1, 0, 0), rest=1.0, t=(0.2, 1.0))
-	m["dgv_angle"] = -m["dgv_angle"]; L.same_hinge (t, m)
-	reg (L.mirrored (m, 'GearMainL', col)); reg (L.mirrored (t, 'GearMainL_tyre', col))
 
 # ---------------------------------------------------------------- views
 
@@ -850,7 +909,7 @@ def merge_static (col):
 	"""the parts that never move become one mesh group per material"""
 	sets = {}
 	for o in col.objects:
-		if o.type != 'MESH' or "dgv_anim" in o: continue
+		if o.type != 'MESH' or "dgv_anim" in o or o.get ('dgv_keep') or o.get ('dgv_mech'): continue
 		sets.setdefault (o.data.materials[0].name, []).append (o)
 	for mat, obs in sets.items ():
 		name = STATIC.get (mat, mat.capitalize ())
@@ -898,10 +957,19 @@ def cabin (col):
 				lo2 = (min (s * lo[0], s * hi[0]), lo[1] + dy, lo[2]); hi2 = (max (s * lo[0], s * hi[0]), hi[1] + dy, hi[2])
 				parts.append (L.box ('seat', col, 'seat', lo2, hi2))
 	parts.append (L.box ('seat', col, 'seat', (-0.52, 0.66, 6.30), (0.52, 0.72, 6.62)))          # the glare shield
-	parts.append (L.box ('seat', col, 'seat', (-0.50, 0.20, 6.42), (0.50, 0.66, 6.48)))          # the panel under it
 	seats = L.join (parts, 'CabinSeats')
 	for o in (lin, seats):
 		o["orb_flag"] = 0x100; o["dgv_inside"] = 1
+	return lin
+
+def machinery (col, sol):
+	"""the workshop for dgv_mech, with what the builders need to know of the hull"""
+	S = M.Shop (col, reg, sol, L.Surf (sol.bm), W)
+	S.port_n, S.retro_n = INFO['port_n'], INFO['retro_n']
+	S.eng = ENG; S.elevon_at = ELEVON_ACT
+	r = INFO['rudder']; S.rud_ref, S.rud_axis, S.rudder_at = r['ref'], r['axis'], r['at']
+	S.rudder_R = lambda h: r['R'][r['at'].index (h)]
+	return S
 
 def down_view ():
 	"""how far below the horizon the pilot sees over the nose: the steepest straight-ahead line from the eye
@@ -923,7 +991,7 @@ def down_view ():
 	return best
 
 def build (stage=99, save=True, merge=True):
-	PARTS.clear (); INFO.clear (); L.GIVEN.clear ()
+	PARTS.clear (); INFO.clear (); L.GIVEN.clear (); M.LAMPS.clear (); K.LINKS.clear ()
 	L.reset_scene ()
 	src = L.collection ('Source'); ref = L.collection ('Refs'); col = L.collection ('DGV')
 	refs (ref); ref.hide_viewport = True; ref.hide_render = True
@@ -954,17 +1022,21 @@ def build (stage=99, save=True, merge=True):
 		INFO['engines'] = engines (col, sol)
 		surfaces (col)
 		fins (col, sol)
+	shop = None
 	if stage >= 2:
-		gear (col)
+		shop = machinery (col, sol); M.build (shop, sys.modules[__name__])
 	if stage >= 3:
 		obs, INFO['structure'] = ST.build (col, sol, section, W, FIN_DENSE, POD_SOL)
 	if merge: merge_static (col)
 	if stage >= 3 and merge:
-		cabin (col)
+		cabin (col); M.cabin (col, shop, EYE); shop.finish (col)
+		INFO['lamps'] = [dict (l) for l in M.LAMPS]; INFO['links'] = list (K.LINKS); INFO['tally'] = {k: v for k, v in shop.tally.items () if k != '_'}
 		INFO['texelsPerMetre'] = TX.unwrap (col)
 		rs = L.RefSkin (refob)
 		INFO['seams'] = TX.seams (col, rs, src)
 		INFO['normalsSet'] = L.custom_normals (col, [rs] + [L.RefSkin (o, soft=30.0, hard=50.0) for o in POD_REF])
+		slot_normals (); throats (col)
+		thin ()
 	for o in [refob] + POD_REF:
 		me = o.data; bpy.data.objects.remove (o, do_unlink=True); bpy.data.meshes.remove (me)
 	POD_REF.clear ()
@@ -989,6 +1061,6 @@ def hardpoints ():
 		         'main': {'pivot': list (g['main']['pivot']), 'axle': list (g['main']['axle']), 'wheelRadius': g['main']['r'], 'note': 'right-hand leg; the left is mirrored'},
 		         'touchdown': [[0, round (ground, 3), g['nose']['axle'][2]], [-g['main']['axle'][0], round (ground, 3), g['main']['axle'][2]], [g['main']['axle'][0], round (ground, 3), g['main']['axle'][2]]]},
 		'bay': {'z': [BAY['z0'], BAY['z1']], 'halfWidth': BAY['half'], 'hingeX': BAY['hinge'], 'floor': BAY['floor']},
-		'eye': list (EYE),
+		'eye': list (EYE), 'lamps': INFO.get ('lamps'),
 		'radiator': {'panels': 4, 'areaOneFace': round (INFO.get ('radiatorArea', 0.0), 2), 'note': 'two arms of two panels each; one face of all four panels'},
 	}
