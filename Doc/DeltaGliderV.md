@@ -195,7 +195,7 @@ vessels. Channels `dgv:lamp:<land, dock, flood, cabin, bay, well>` give how brig
 The cabin's screens are lit while `avionics` has power.
 
 The main engines are actively cooled by their hydrogen, so the nozzles never glow, inside or out. Only the throat and the
-chamber above it do: they warm towards 1150 K under thrust and cool within a minute (`DgvGlow.h`; channels
+chamber above it do: they warm towards 950 K under thrust and cool over a few minutes (`DgvGlow.h`; channels
 `dgv:throat_l`, `dgv:throat_r` in K). That is a faint dull red deep in the bell, seen at night and in shadow.
 
 ## Starting cold and dark

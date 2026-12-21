@@ -69,7 +69,7 @@ local function main()
 	local l3 = ch("throat_l")
 	warp(200)
 	local l4 = ch("throat_l")
-	check("throats", l2 > 1000 and l2 <= 1150 and r2 > 1000 and l3 < l2 - 300 and l3 > 350 and l4 < 300,
+	check("throats", l2 > 850 and l2 <= 950 and r2 > 850 and l3 < l2 - 200 and l3 > 600 and l4 < 300,
 		string.format("K: 20 s of thrust %.0f, %.0f; 20 s after %.0f; 220 s after %.0f", l2, r2, l3, l4))
 
 	log(failed and "FAILED" or "ALL PASSED")

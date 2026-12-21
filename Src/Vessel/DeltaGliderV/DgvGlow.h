@@ -6,9 +6,9 @@
 namespace dgvglow {
 
 const double COLD = 290.0;                 // [K] an engine at rest
-const double HOT = 1150.0;                 // [K] the throat's and the chamber's wall at full flow. The hydrogen cools the
+const double HOT = 950.0;                  // [K] the throat's and the chamber's wall at full flow. The hydrogen cools the
                                            // whole engine: the nozzle stays far too cool to glow, inside and out
-const double TAU_UP = 3.0, TAU_DOWN = 10.0;  // [s] warming under the flow, cooling after it
+const double TAU_UP = 3.0, TAU_DOWN = 40.0;  // [s] warming under the flow, cooling after it (the reactor behind holds its heat)
 
 // The throat's temperature dt later under the given flow (0..1): exact for any step (time acceleration)
 inline double Step (double T, double flow, double dt)
@@ -18,7 +18,7 @@ inline double Step (double T, double flow, double dt)
 }
 
 // Its light: a black body's radiance at the three primaries' wavelengths, in mesh emission units (1: about
-// 300 cd/m2), scaled to platinum's 6e5 cd/m2 at 2045 K. Dull red from about 900 K, orange-red at 1150 K.
+// 300 cd/m2), scaled to platinum's 6e5 cd/m2 at 2045 K. Dull red from about 900 K, still dull at 950 K.
 inline void Light (double T, float rgb[3])
 {
 	const double um[3] = {0.610, 0.550, 0.465}, ref = 14388.0 / (0.555 * 2045.0);
