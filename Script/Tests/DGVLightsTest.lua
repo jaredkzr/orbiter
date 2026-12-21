@@ -3,8 +3,7 @@
 -- - the cabin light is on, the others off; each key switches its circuit, and its load draws power;
 -- - the landing lamps light only with the gear down, the bay's lamps only with its doors open;
 -- - without main bus B every lamp is dark, and lights again when power returns;
--- - a main engine's bell warms under thrust, the other's does not, and it cools afterwards; one long time step
---   gives a bounded temperature.
+-- - a main engine's bell warms under thrust, the other's does not, and it cools afterwards.
 
 local failed = false
 local function log(s) oapi.write_log("DGVLightsTest: " .. s) end
@@ -51,18 +50,27 @@ local function main()
 	t, s = lamps()
 	check("power back", t.land == 1 and t.cabin == 1 and t.dock == 1, s)
 
-	-- ---- the bells (reactor 2 is off: only the left engine burns)
+	-- ---- the bells: a short burn on the left engine alone (reactor 2 is off; longer would spin the ship apart),
+	-- then both engines
 	local l0, r0 = ch("bell_l"), ch("bell_r")
 	v:set_thrustergrouplevel(THGROUP.MAIN, 1)
-	proc.wait_simdt(20)
+	proc.wait_simdt(1)
+	v:set_thrustergrouplevel(THGROUP.MAIN, 0)
 	local l1, r1 = ch("bell_l"), ch("bell_r")
+	check("one engine", l0 < 300 and r0 < 300 and l1 > 350 and r1 < 300,
+		string.format("K: left %.0f, right %.0f; after 1 s %.0f, %.0f", l0, r0, l1, r1))
+	v:do_action("quickstart")
+	proc.wait_simdt(1)
+	v:set_thrustergrouplevel(THGROUP.MAIN, 1)
+	proc.wait_simdt(20)
+	local l2, r2 = ch("bell_l"), ch("bell_r")
 	v:set_thrustergrouplevel(THGROUP.MAIN, 0)
 	proc.wait_simdt(20)
-	local l2 = ch("bell_l")
-	warp(200)
 	local l3 = ch("bell_l")
-	check("bells", l0 < 300 and r0 < 300 and l1 > 1200 and l1 <= 1400 and r1 < 300 and l2 < l1 - 300 and l2 > 400 and l3 < 300,
-		string.format("K: left %.0f, right %.0f; 20 s of thrust %.0f, %.0f; 20 s after %.0f; 220 s after %.0f", l0, r0, l1, r1, l2, l3))
+	warp(200)
+	local l4 = ch("bell_l")
+	check("bells", l2 > 1200 and l2 <= 1400 and r2 > 1200 and l3 < l2 - 300 and l3 > 400 and l4 < 300,
+		string.format("K: 20 s of thrust %.0f, %.0f; 20 s after %.0f; 220 s after %.0f", l2, r2, l3, l4))
 
 	log(failed and "FAILED" or "ALL PASSED")
 	oapi.exit(failed and 1 or 0)
