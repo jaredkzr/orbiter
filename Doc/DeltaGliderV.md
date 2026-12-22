@@ -202,7 +202,13 @@ The guarded controls are not on the Systems MFD's list; they are on the panel's 
 
 ## The panel (F8: virtual cockpit view)
 
-The Main page: throttles, hover stabilisation, two displays, attitude programs, flight instruments, RCS mode, gear,
+Four pages, changed with Ctrl and the arrow keys: from **Main**, up is **Systems**, down is **Docking and bay**, right is
+**Reactors**. The menu bar and the info boxes hide over the pages' top rows; the pointer at the screen's upper edge brings
+them back.
+
+### Main
+
+Throttles, hover stabilisation, two displays, attitude programs, flight instruments, RCS mode, gear,
 airbrake, trim, brakes, head-up display, lights, clocks and the master warning and caution lights. Everything is worked
 with the mouse. Levers go where they are clicked or dragged; a knob, wheel or rotary turns down on its left half and up on
 its right (the trim: upper half nose down, lower half nose up). The right button on a main throttle moves only that one,
@@ -213,6 +219,38 @@ on a wheel brake both. Left, a wheel brake springs back.
 - The **gear** cannot be raised while the ship stands on its wheels.
 - A **master light** goes out when pressed and comes on again with the next alert.
 - CALLOUTS and EXT VIEWER have no function yet.
+
+### Systems
+
+Buses, battery, valves, pumps, thermal control, life support, the active alerts and the start-up steps as they stand.
+
+- Red **guards** (also on the Reactors page): the first click lifts the guard, the next works the switch; the right button
+  shuts the guard and switches back.
+- Sixteen **circuit breakers** (controls `cb_...`): one that is open cuts its loads whatever their switches say, and shows
+  as a caution. LIGHTS is one breaker for all lights. AUTO START closes them all.
+- AUTO START is the quick start (Alt+Q); MASTER SHUTDOWN switches everything off. LAMP TEST lights every lamp while held.
+- PROPELLANT DUMP vents hydrogen while the auxiliary valves have power.
+- WINDSHIELD HEAT draws 1.2 kW; frost is not simulated yet.
+- Hover lift is that of all three hover engines at full thrust in the air outside.
+
+### Reactors
+
+For each reactor: state, core temperature, neutron flux, where the heat goes, decay heat, core integrity.
+
+- MODE turns down on its left half and up on its right: OFF, COLD STBY, AUTO, POWER, HOT STBY.
+- **SCRAM** stops the reactor. It stays stopped until it is switched OFF and has cooled below the restart interlock.
+- **EMERGENCY CORE COOLING** runs hydrogen through the core while held.
+- T-START counts down a start; T-LIMIT is the time until the core reaches its derating temperature.
+- COUNT RATE AUDIO has no function yet.
+
+### Docking and bay
+
+- The **proximity sensors** show the nearest free docking port within 10 km: distance, closing speed, sideways offset and
+  the angle between the ports. The cross is at the outer ring's rim from 4 m of offset on; amber: the port is behind.
+- **PULL TO UNDOCK** releases the nose port.
+- The external viewer has no picture yet, and the cargo slots are not fitted.
+
+Tests: `Input.DGVPanel` (a control's click target is `vc.<100 + its place in the page's CONTROL table>`).
 
 ## Hover stabilisation
 

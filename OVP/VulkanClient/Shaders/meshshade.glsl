@@ -62,7 +62,9 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	// ray traced visibility for prepass geometry, else the shadow maps
 	bool cabin = (uint(draw.maps.x + 0.5) & MAP_CABIN) != 0u; // (a cabin's inside)
 	const float outside = cabin ? CABIN_OPEN : 1.0; // (the share of the surroundings seen)
-	bool rtVis = RTLighting() && draw.maps.y < 0.5;
+	// (a cabin's glass, not in the prepass: that of the display close behind it;
+	// the shadow maps have no cabin, and the sun shone through its walls)
+	bool rtVis = RTLighting() && (draw.maps.y < 0.5 || cabin);
 	vec4 rv = rtVis ? RTVisibility() : vec4(1.0);
 	vec4 lv = rtVis ? RTLightVisibility() : vec4(1.0);
 	sun = SunColorAt(vPosView) * draw.light.rgb * (rtVis ? rv.x : SunShadow(vPosView, N));

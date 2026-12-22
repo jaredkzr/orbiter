@@ -198,7 +198,7 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 	for (auto& l : loads) {
 		double level = std::clamp(gate(l.d.id), 0.0, 1.0);
 		l.power = l.d.power * level;
-		l.on = l.bus >= 0 && level > 0 && On(control, l.d.control);
+		l.on = l.bus >= 0 && level > 0 && On(control, l.d.control) && On(control, l.d.breaker);
 		l.powered = false;
 	}
 	busPowered.assign(busIds.size(), false);

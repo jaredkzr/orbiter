@@ -71,6 +71,10 @@ public:
 	bool MFDAt (int x, int y, int &mfd, float &u, float &v, bool unbounded);
 	bool MFDToScreen (int mfd, float u, float v, float &x, float &y);
 	void GetMouseState (int &idx, int &state, Vector &xs) const;
+
+	/// Does a click area (a quadrilateral) stand in the top 'height' pixels of
+	/// the view (its centre; the areas' centres are the anchors "vc.<id>")?
+	bool ControlAtTop (double height) const;
 	inline void SetMouseState (int state) { mstate = state; }
 
 	static bool Read (std::ifstream &ifs);

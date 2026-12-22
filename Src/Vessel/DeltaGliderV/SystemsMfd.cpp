@@ -37,7 +37,7 @@ std::vector<std::string> SystemsMfd::Switches (const DeltaGliderV *dg)
 	DeltaGliderV *d = const_cast<DeltaGliderV*>(dg);
 	if (!d->Host().Active ()) return out;
 	for (auto &c : d->Host().Sys().Desc().controls)
-		if (c.positions == 2 && c.id != "rad_deployed" && c.id != "h2_dump" && c.id.compare (0, 4, "rx1_") && c.id.compare (0, 4, "rx2_")) // (the guarded ones: on the panel)
+		if (c.positions == 2 && c.id != "rad_deployed" && c.id != "h2_dump" && c.id != "rx_count" && c.id.compare (0, 3, "cb_") && c.id.compare (0, 4, "rx1_") && c.id.compare (0, 4, "rx2_")) // (the guarded ones and the breakers: on the panel)
 			out.push_back (c.id);
 	return out;
 }

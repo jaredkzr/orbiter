@@ -212,6 +212,7 @@ void Parse(const json& j, Description& d)
 		LoadDesc l; l.id = Str(o, w, "id", true); loads.Add(w, l.id);
 		l.bus = Str(o, w, "bus"); buses.Need(w, "bus", l.bus);
 		l.control = Str(o, w, "control"); controls.Need(w, "control", l.control, true);
+		l.breaker = Str(o, w, "breaker"); controls.Need(w, "breaker", l.breaker, true);
 		l.heatNode = Str(o, w, "heatNode"); nodes.Need(w, "heatNode", l.heatNode, true);
 		l.power = NumMin(o, w, "power", 0, 0, false, true); l.priority = Int(o, w, "priority", 1, 0, 1000);
 		d.loads.push_back(l);

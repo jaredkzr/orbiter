@@ -27,7 +27,7 @@ struct SourceDesc {
 	std::string mode, scram, manual, drums, manualStart, scramInhibit, cool;
 	double readyRamp = 1, readyHeat = 0, damageTemp = 0, coolFlow = 0; // [s], [W], [K] (0: never damaged), [kg/s]
 };
-struct LoadDesc { std::string id, bus, control, heatNode; double power = 0; int priority = 1; };
+struct LoadDesc { std::string id, bus, control, breaker, heatNode; double power = 0; int priority = 1; };
 
 struct SurfaceDesc { double area = 0, absorptivity = 0, emissivity = 0; Vec3 normal; };
 struct NodeDesc {

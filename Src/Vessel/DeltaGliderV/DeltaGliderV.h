@@ -70,6 +70,8 @@ public:
 	void StopwatchStart (bool run) { swSum = Stopwatch (); swFrom = run ? oapiGetSimMJD () : -1; }
 	void StopwatchReset () { swSum = 0; if (swFrom >= 0) swFrom = oapiGetSimMJD (); }
 	double MainHydrogen () const { return ph_main ? GetPropellantMass (ph_main) / std::max (1.0, GetPropellantMaxMass (ph_main)) : 0; }
+	PROPELLANT_HANDLE Tank (bool rcs) const { return rcs ? ph_rcs : ph_main; }
+	double HoverLift () const { double f = 0; for (int i = 0; i < 3; i++) if (th_hover[i]) f += hoverMax[i] * GetThrusterIsp (th_hover[i]) / GetThrusterIsp0 (th_hover[i]); return f; } // [N] in this air, all three at full thrust
 	double RcsPropellant () const { return ph_rcs ? GetPropellantMass (ph_rcs) / std::max (1.0, GetPropellantMaxMass (ph_rcs)) : 0; }
 	bool ToggleRadiator ();
 

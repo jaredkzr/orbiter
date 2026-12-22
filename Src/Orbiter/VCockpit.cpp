@@ -9,6 +9,7 @@
 #include "Log.h"
 #include "Util.h"
 #include "Mesh.h"
+#include "UiAnchor.h"
 #include <algorithm>
 #include <cmath>
 #ifndef _WIN32
@@ -524,6 +525,23 @@ bool VirtualCockpit::ProcessMouse (UINT event, DWORD state, int x, int y)
 		if (idx_mfocus < 0 || !(mstate = state & area[idx_mfocus]->mouse)) return false;
 		return true;
 	}
+}
+
+bool VirtualCockpit::ControlAtTop (double height) const
+{
+	if (!g_focusobj || !g_camera) return false;
+	const bool names = uianchor::Enabled ();
+	bool found = false;
+	for (int i = 0; i < narea && (names || !found); i++) {
+		if (area[i]->cmode != Area::CMODE_QUAD) continue;
+		const Vector *p = area[i]->p;
+		const Vector g (g_focusobj->GPos() + mul (g_focusobj->GRot(), (p[0]+p[1]+p[2]+p[3]) * 0.25));
+		double x, y;
+		if (!g_camera->GlobalToViewport (g, x, y)) continue;
+		if (names) uianchor::Set (("vc." + std::to_string (area[i]->id)).c_str(), (float)x, (float)y);
+		if (y >= 0 && y < height && x >= 0 && x < g_pOrbiter->ViewW()) found = true;
+	}
+	return found;
 }
 
 void VirtualCockpit::GetMouseState (int &idx, int &state, Vector &xs) const

@@ -2,8 +2,9 @@
 // mode by a camera squarely in front of it: its switches, keys, levers and screens, and the clicks on them.
 #pragma once
 #include "Orbitersdk.h"
-#include "DgvPanel.h"
 #include "DgvDraw.h"
+#include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -13,7 +14,9 @@ class DgvCockpit {
 public:
 	explicit DgvCockpit (DeltaGliderV &ship);
 	~DgvCockpit ();
-	void Init (UINT mesh);                              // the panel's mesh index: its animations (clbkSetClassCaps)
+	// The pages, and the virtual cockpit positions they are: Systems above Main, Docking below, Reactors to the right
+	enum PageId { MAIN, SYSTEMS, DOCKING, REACTORS, NPAGE };
+	void Init (int page, UINT mesh);                    // a page's mesh index: its animations (clbkSetClassCaps)
 	bool Load (int id);                                 // clbkLoadVC
 	void Leave ();                                      // another view: the hull's own console again
 	bool Mouse (int id, int event, const VECTOR3 &p);
@@ -26,11 +29,28 @@ public:
 	void Step (double dt);                              // the parts follow the ship's state
 
 private:
-	struct Part { int c = -1; UINT anim = 0; double pos = 0, want = 0, rate = 12; bool rot = false; };
-	int Find (const char *name) const;                  // index into parts and dgvpanel::CONTROL
-	bool Is (int i, const char *name) const;
+	// a control as its page's header has it
+	struct Part { const char *name; const VECTOR3 *quad; double travel; int stops; UINT anim = 0; double pos = 0, want = 0, rate = 12; };
+	struct Glass { std::string name; int x0, y0, x1, y1; double scale; };   // a display: its rectangle, texels a page pixel
+	struct Page {
+		UINT mesh = 0, parts0 = 0, ink = 0, tex = 0;    // groups: any one of its own, the lettering; the displays' texture
+		int W = 0, H = 0;
+		std::vector<Part> parts;
+		std::vector<Glass> glass;
+		std::vector<std::pair<std::string, UINT>> lit;  // Lit.. and Lamp.. groups
+		std::vector<int> shown;                         // each: -1 not set yet, 0 hidden, 1 shown
+		SURFHANDLE dyn = nullptr;
+	};
+	Page page[NPAGE];
+	int at = MAIN;
+	template <class C, class D, class L> void Setup (Page &p, const C *c, int nc, const D *d, int nd, const L *l, int nl);
+	int Find (const char *name) const;                  // index into the page's parts, -1: not on it
+	bool Has (const std::string &name) const { return Find (name.c_str ()) >= 0; }
 	void Want (const char *name, double pos);
-	void Lit (UINT group, bool on);                     // a lit part, shown or hidden
+	void Lit (const std::string &name, bool on);        // the lit part of a key (its bar) or a button (its lamp)
+	void LetGo ();                                      // the hand off everything held
+	int RxMode (int rx) const;                          // the rotary's position: off, cold standby, automatic, power, hot standby
+	bool SetRxMode (int rx, int pos);
 	void Group (UINT mesh, UINT group, bool show);
 	void Hull (bool show);
 	void Press (const std::string &name);
@@ -45,16 +65,28 @@ private:
 	void DrawCompass (DgvDraw &d);
 	void DrawEngines (DgvDraw &d);
 	void DrawSurfaces (DgvDraw &d);
+	// (DgvCockpitPages.cpp)
+	void Window (DgvDraw &d, const char *text, bool on, DWORD col);
+	void DrawReactors (const std::string &name, DgvDraw &d);
+	void DrawRxGauges (int rx, DgvDraw &d);
+	void DrawMasterSystems (DgvDraw &d);
+	void DrawSystems (const std::string &name, DgvDraw &d);
+	void DrawPropellant (DgvDraw &d);
+	void DrawCaution (DgvDraw &d);
+	void DrawStartUp (DgvDraw &d);
+	void DrawDocking (const std::string &name, DgvDraw &d);
+	void DrawProximity (DgvDraw &d);
 
 	DeltaGliderV &ship;
-	UINT mesh = 0;
 	bool shown = false, fresh = true;
-	std::vector<Part> parts;
-	std::vector<int> lit;                               // by mesh group: -1 not set yet, 0 hidden, 1 shown
 	std::string held;                                   // the key held down
+	std::set<std::string> lifted;                       // the open guards
+	bool scram[2] = {false, false};                     // the button pressed: held in until the reactor has scrammed
+	int camera = 0;                                     // the external viewer: 0 off, nose, belly, bay, tail
+	double zoom = 1, zoomAt = 0;
 	std::vector<MGROUP_TRANSFORM*> moves;
+	std::vector<std::unique_ptr<UINT[]>> groups;        // the moves' group lists
 	VISHANDLE visual = nullptr;
-	SURFHANDLE dyn = nullptr;
 	DgvFonts fonts;
 	double drawnAt = -1;                                // [s] system time
 	bool dark = false;                                  // drawn without power

@@ -1,0 +1,90 @@
+# The DeltaGlider V's four cockpit pages (DgvCockpit.h) with the mouse, in orbit:
+# a switch, a key, a guarded switch, a breaker, a momentary button, the scram,
+# a rotary, the page changes, and the menu bar out of the way of the top row.
+# A control's anchor is vc.<100 + its place in the page's CONTROL table
+# (Src/Vessel/DeltaGliderV/DgvPanel*.h)>: a panel exported anew may shift them.
+
+lua v = vessel.get_focusinterface ()
+lua ctl = function (c) return v:get_channel ("sys:ctrl:" .. c) end
+lua is = function (name, a, b) check (name, a == b, string.format ("%s, expected %s", tostring (a), tostring (b))) end
+wait 10
+key F8
+wait 20
+lua is ("vc", oapi.cockpit_mode (), COCKPIT.VIRTUAL)
+
+# Main: LEVEL (the key's lamp follows its control)
+waitfor @vc.120
+lua is ("level_off", ctl ("hov_level"), 0)
+click @vc.120
+wait 3
+lua is ("level_on", ctl ("hov_level"), 1)
+click @vc.120
+wait 3
+lua is ("level_off_again", ctl ("hov_level"), 0)
+
+# Systems, above: a switch, a breaker, the cabin temperature
+keydown Left Ctrl
+key Up
+keyup Left Ctrl
+wait 10
+waitfor @vc.143
+click @vc.127
+wait 3
+lua is ("main_valves_shut", ctl ("main_valves"), 0)
+click @vc.127
+wait 3
+lua is ("main_valves_open", ctl ("main_valves"), 1)
+click @vc.122
+wait 3
+lua is ("breaker_open", ctl ("cb_hydraulics"), 0)
+lua is ("breaker_cuts_pump", v:get_channel ("sys:load:hydraulics"), 0)
+click @vc.122
+wait 3
+lua is ("breaker_closed", v:get_channel ("sys:load:hydraulics"), 1)
+click @vc.138+14,0
+wait 3
+lua is ("cabin_temp_up", ctl ("cabin_temp_set"), 297)
+
+# the dump is guarded: the first click only lifts the guard; the right button shuts it and the valve
+click @vc.132
+wait 15
+lua is ("dump_guarded", ctl ("h2_dump"), 0)
+click @vc.131
+wait 3
+lua is ("dump_open", ctl ("h2_dump"), 1)
+click @vc.132 right
+wait 15
+lua is ("dump_shut", ctl ("h2_dump"), 0)
+
+# Reactors, to the right: core cooling while it is held, the scram
+keydown Left Ctrl
+key Right
+keyup Left Ctrl
+wait 10
+waitfor @vc.124
+move @vc.102
+down left
+wait 3
+lua is ("cooling_held", ctl ("rx1_cool"), 1)
+up left
+wait 3
+lua is ("cooling_let_go", ctl ("rx1_cool"), 0)
+lua is ("rx1_runs", v:get_channel ("sys:rx:rx1"), 2)
+click @vc.101
+wait 10
+lua is ("rx1_scram", v:get_channel ("sys:rx:rx1"), 3)
+lua is ("rx2_runs", v:get_channel ("sys:rx:rx2"), 2)
+
+# Docking, below: the bay's power, the hatch
+keydown Left Ctrl
+key Down
+keyup Left Ctrl
+wait 10
+waitfor @vc.120
+click @vc.112
+wait 3
+lua is ("bay_power", ctl ("bay_power"), 1)
+click @vc.110
+wait 60
+lua check ("hatch_opens", v:get_channel ("dgv:hatch") > 0, "the top hatch stays shut")
+exit

@@ -18,7 +18,7 @@ local function main()
 	local function at(t) proc.wait_simdt(t - (oapi.get_simtime() - t0)) end
 	at(1); v:send_bufferedkey(OAPI_KEY.Q, {alt = true})
 	at(2); v:set_channel("sys:ctrl:lights", 0)
-	at(3); v:set_channel("sys:ctrl:bay_power", 1); v:set_channel("sys:ctrl:rx1_mode", 2); v:set_channel("sys:ctrl:lt_strobe", 0); v:send_bufferedkey(OAPI_KEY.D)
+	at(3); v:set_channel("sys:ctrl:bay_power", 1); v:set_channel("sys:ctrl:rx1_mode", 2); v:set_channel("sys:ctrl:lt_strobe", 0); v:set_channel("sys:ctrl:cb_bay", 0); v:send_bufferedkey(OAPI_KEY.D)
 	at(4); v:send_bufferedkey(OAPI_KEY.G)
 	at(10)
 	local t = C.snapshot(v)

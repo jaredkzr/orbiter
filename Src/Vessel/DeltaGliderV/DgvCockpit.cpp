@@ -1,6 +1,10 @@
 #include "DgvCockpit.h"
 #include "DeltaGliderV.h"
 #include "DgvHull.h"
+#include "DgvPanel.h"
+#include "DgvPanelDock.h"
+#include "DgvPanelRx.h"
+#include "DgvPanelSys.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -13,26 +17,37 @@ namespace {
 const double DISTANCE = 0.92;
 VECTOR3 Eye () { return dgvpanel::ORIGIN + dgvpanel::W_AXIS * DISTANCE; }
 VECTOR3 OnPanel (double x, double v, double w) { return dgvpanel::ORIGIN + _V(x, 0, 0) + dgvpanel::V_AXIS * v + dgvpanel::W_AXIS * w; }
-const int AID_CONTROL = 100;
-// a control's lit bar: it moves with it
-const struct { const char *key; UINT lit; } LITBAR[] = {
-#define L(k) {#k, dgvpanel::G_Lit##k}
-	L (KeyLevel), L (KeyHoldVS), L (KeyHoldAlt), L (KeyKillR), L (KeyHrlvl), L (KeyProG), L (KeyRetG), L (KeyNmlP), L (KeyNmlM), L (KeyLanding),
-	L (KeyNav), L (KeyStrobe), L (KeyCabin), L (KeyHudOff), L (KeyHudOrbit), L (KeyHudSurf), L (KeyHudDock), L (KeyHudColour), L (KeyStartStop),
-	L (KeyReset), L (KeyCallouts), L (KeyExtViewer),
-#undef L
-	{"BtnMasterWarning", dgvpanel::G_LampMasterWarning}, {"BtnMasterCaution", dgvpanel::G_LampMasterCaution},
+const int AID_TOP = 99, AID_CONTROL = 100;
+// keys and switches on systems controls, all pages; a key is lit while `load` has power (none: while it is on)
+const struct { const char *key, *control, *load; } SWITCH[] = {
+	{"KeyLevel", "hov_level", nullptr}, {"KeyHoldVS", "hov_vs", nullptr}, {"KeyLanding", "lt_land", "lt_land"}, {"KeyNav", "lights", "lights"},
+	{"KeyStrobe", "lt_strobe", "lt_strobe"}, {"KeyCabin", "lt_cabin", "lt_cabin"}, {"TogParkBrk", "park_brk", nullptr},
+	{"TogRx1Manual", "rx1_manual", nullptr}, {"TogRx1Start", "rx1_mstart", nullptr}, {"TogRx1Inhibit", "rx1_inhibit", nullptr},
+	{"TogRx2Manual", "rx2_manual", nullptr}, {"TogRx2Start", "rx2_mstart", nullptr}, {"TogRx2Inhibit", "rx2_inhibit", nullptr},
+	{"TogXfeed", "x_feed", nullptr}, {"TogRxPump", "rx_pump", nullptr}, {"KeyCountAudio", "rx_count", nullptr},
+	{"TogBattery", "bat", nullptr}, {"TogTieAB", "tie_ab", nullptr}, {"TogTieBE", "tie_b_ess", nullptr}, {"TogTieAE", "tie_a_ess", nullptr},
+	{"TogAvionics", "avionics", nullptr}, {"TogHud", "hud", nullptr}, {"TogDispL", "mfd_l", nullptr}, {"TogDispR", "mfd_r", nullptr},
+	{"TogMainV", "main_valves", nullptr}, {"TogHoverV", "aux_valves", nullptr}, {"TogRcsV", "rcs_valves", nullptr},
+	{"TogHydraulic", "hydraulics", nullptr}, {"TogDump", "h2_dump", nullptr}, {"TogCabinPump", "cab_pump", nullptr},
+	{"TogHeater", "cabin_heater", nullptr}, {"TogWindshield", "windshield", nullptr}, {"TogO2", "o2_reg", nullptr},
+	{"TogScrubber", "scrubber", nullptr}, {"TogLockInner", "inner_valve", nullptr}, {"TogLockOuter", "outer_valve", nullptr},
+	{"BrkAvionics", "cb_avionics", nullptr}, {"BrkHud", "cb_hud", nullptr}, {"BrkDispL", "cb_mfd_l", nullptr}, {"BrkDispR", "cb_mfd_r", nullptr},
+	{"BrkO2", "cb_o2", nullptr}, {"BrkScrubber", "cb_scrubber", nullptr}, {"BrkRcsV", "cb_rcs", nullptr}, {"BrkMainV", "cb_main", nullptr},
+	{"BrkRxPump", "cb_rx_pump", nullptr}, {"BrkBay", "cb_bay", nullptr}, {"BrkAuxV", "cb_aux", nullptr}, {"BrkHydraulic", "cb_hydraulics", nullptr},
+	{"BrkCabinPump", "cb_cab_pump", nullptr}, {"BrkLights", "cb_lights", nullptr}, {"BrkHeater", "cb_heater", nullptr},
+	{"BrkWindshield", "cb_windshield", nullptr},
+	{"KeyDockLight", "lt_dock", "lt_dock"}, {"KeyFlood", "lt_flood", "lt_flood"}, {"TogBayPower", "bay_power", nullptr},
 };
-// keys that switch a systems control, lit while `load` has power (none: while it is on)
-const struct { const char *key, *control, *load; UINT lit; } SWITCH[] = {
-	{"KeyLevel", "hov_level", nullptr, dgvpanel::G_LitKeyLevel}, {"KeyHoldVS", "hov_vs", nullptr, dgvpanel::G_LitKeyHoldVS},
-	{"KeyLanding", "lt_land", "lt_land", dgvpanel::G_LitKeyLanding}, {"KeyNav", "lights", "lights", dgvpanel::G_LitKeyNav},
-	{"KeyStrobe", "lt_strobe", "lt_strobe", dgvpanel::G_LitKeyStrobe}, {"KeyCabin", "lt_cabin", "lt_cabin", dgvpanel::G_LitKeyCabin},
-	{"TogParkBrk", "park_brk", nullptr, 0},
+const struct { const char *key; int door; bool inverse; } DOOR[] = { // (inverse: the lever's lower end is open)
+	{"TogRetro", DeltaGliderV::RCOVER, false}, {"LeverGear", DeltaGliderV::GEAR, true}, {"LeverAirbrake", DeltaGliderV::BRAKE, false},
+	{"LeverNosecone", DeltaGliderV::NOSE, true}, {"TogHatch", DeltaGliderV::HATCH, false}, {"TogBay", DeltaGliderV::BAY, false},
 };
-const struct { const char *key; int mode; UINT lit; } HUDKEY[] = {
-	{"KeyHudOff", HUD_NONE, dgvpanel::G_LitKeyHudOff}, {"KeyHudOrbit", HUD_ORBIT, dgvpanel::G_LitKeyHudOrbit},
-	{"KeyHudSurf", HUD_SURFACE, dgvpanel::G_LitKeyHudSurf}, {"KeyHudDock", HUD_DOCKING, dgvpanel::G_LitKeyHudDock},
+const char *CAMKEY[5] = {"KeyCamOff", "KeyCamNose", "KeyCamBelly", "KeyCamBay", "KeyCamTail"};
+const double CABIN_TEMP[5] = {285, 289, 293, 297, 300};  // [K] the CABIN TEMP rotary: 12, 16, 20, 24, 27 C
+int CabinTempAt (double K) { int b = 0; for (int i = 1; i < 5; i++) if (std::fabs (K - CABIN_TEMP[i]) < std::fabs (K - CABIN_TEMP[b])) b = i; return b; }
+const struct { const char *key; int mode; } HUDKEY[] = {
+	{"KeyHudOff", HUD_NONE}, {"KeyHudOrbit", HUD_ORBIT},
+	{"KeyHudSurf", HUD_SURFACE}, {"KeyHudDock", HUD_DOCKING},
 };
 bool Starts (const char *s, const char *with) { return !std::strncmp (s, with, std::strlen (with)); }
 std::string Fmt (const char *f, double v) { char b[40]; std::snprintf (b, sizeof b, f, v); return b; }
@@ -50,11 +65,11 @@ std::string Clock (double t)
 	else std::snprintf (b, sizeof b, "%02ld:%02ld:%02ld", s / 3600, s / 60 % 60, s % 60);
 	return b;
 }
-const struct { const char *key; int mode; UINT lit; } NAV[] = {
-	{"KeyKillR", NAVMODE_KILLROT, dgvpanel::G_LitKeyKillR}, {"KeyHrlvl", NAVMODE_HLEVEL, dgvpanel::G_LitKeyHrlvl},
-	{"KeyProG", NAVMODE_PROGRADE, dgvpanel::G_LitKeyProG}, {"KeyRetG", NAVMODE_RETROGRADE, dgvpanel::G_LitKeyRetG},
-	{"KeyNmlP", NAVMODE_NORMAL, dgvpanel::G_LitKeyNmlP}, {"KeyNmlM", NAVMODE_ANTINORMAL, dgvpanel::G_LitKeyNmlM},
-	{"KeyHoldAlt", NAVMODE_HOLDALT, dgvpanel::G_LitKeyHoldAlt},
+const struct { const char *key; int mode; } NAV[] = {
+	{"KeyKillR", NAVMODE_KILLROT}, {"KeyHrlvl", NAVMODE_HLEVEL},
+	{"KeyProG", NAVMODE_PROGRADE}, {"KeyRetG", NAVMODE_RETROGRADE},
+	{"KeyNmlP", NAVMODE_NORMAL}, {"KeyNmlM", NAVMODE_ANTINORMAL},
+	{"KeyHoldAlt", NAVMODE_HOLDALT},
 };
 }
 
@@ -66,45 +81,72 @@ DgvCockpit::~DgvCockpit ()
 		if (m->Type () == MGROUP_TRANSFORM::ROTATE) delete (MGROUP_ROTATE*)m;
 		else delete (MGROUP_TRANSLATE*)m;
 	}
-	if (dyn) oapiDestroySurface (dyn);
+	for (Page &p : page) if (p.dyn) oapiDestroySurface (p.dyn);
 }
-
-bool DgvCockpit::Is (int i, const char *name) const { return !std::strcmp (dgvpanel::CONTROL[parts[i].c].name, name); }
 
 int DgvCockpit::Find (const char *name) const
 {
-	for (size_t i = 0; i < parts.size (); i++) if (Is ((int)i, name)) return (int)i;
+	const auto &parts = page[at].parts;
+	for (size_t i = 0; i < parts.size (); i++) if (!std::strcmp (parts[i].name, name)) return (int)i;
 	return -1;
 }
 
-void DgvCockpit::Init (UINT meshidx)
+template <class C, class D, class L> void DgvCockpit::Setup (Page &p, const C *c, int nc, const D *d, int nd, const L *l, int nl)
 {
-	mesh = meshidx;
-	static UINT grp[dgvpanel::NCONTROL][2];
-	for (int i = 0; i < dgvpanel::NCONTROL; i++) {
-		const dgvpanel::Control &c = dgvpanel::CONTROL[i];
-		Part p;
-		p.c = i;
-		grp[i][0] = c.group;
-		UINT ngrp = 1;                                    // (a key's lit bar moves with it)
-		for (auto &l : LITBAR) if (!std::strcmp (l.key, c.name)) grp[i][ngrp++] = l.lit;
-		p.rot = Starts (c.name, "Tog") || Starts (c.name, "Guard") || Starts (c.name, "Knob") || Starts (c.name, "Wheel") || Starts (c.name, "Rot");
-		// levers and wheel both ways from where they are modelled: the state 0.5
-		const bool main = !std::strncmp (c.name, "LeverMain", 9), turns = !std::strncmp (c.name, "Wheel", 5) || !std::strncmp (c.name, "Knob", 4);
-		const bool both = main || turns;
-		const double rest = both ? 0.5 : 0;
-		if (Starts (c.name, "LeverGear") || Starts (c.name, "LeverAirbrake")) p.rate = 4;
-		else if (Starts (c.name, "Lever") || turns) p.rate = 1e9;   // (a lever is where the hand is)
-		else if (!std::strncmp (c.name, "Guard", 5)) p.rate = 5;
-		const double full = main ? 2 * c.travel : c.travel;
-		MGROUP_TRANSFORM *m = p.rot ? (MGROUP_TRANSFORM*)new MGROUP_ROTATE (mesh, grp[i], ngrp, c.pivot, c.axis, (float)full)
-			: (MGROUP_TRANSFORM*)new MGROUP_TRANSLATE (mesh, grp[i], ngrp, c.axis * full);
+	for (int i = 0; i < nl; i++) p.lit.push_back ({l[i].name, l[i].group});
+	p.shown.assign (nl, -1);
+	for (int i = 0; i < nc; i++) {
+		Part q = {c[i].name, c[i].quad, c[i].travel, c[i].stops};
+		auto is = [&](const char *with) { return Starts (q.name, with); };
+		std::unique_ptr<UINT[]> grp (new UINT[2]);
+		grp[0] = c[i].group;
+		UINT ngrp = 1;                                    // (a key's lit bar, a button's lamp move with it)
+		for (int k = 0; k < nl && ngrp < 2; k++)
+			if (std::string (l[k].name) == std::string ("Lit") + q.name || (is ("Btn") && std::string (l[k].name) == std::string ("Lamp") + (q.name + 3))) grp[ngrp++] = l[k].group;
+		// throttles, knobs and wheels go both ways from where they are modelled: the state 0.5
+		const bool main = is ("LeverMain"), turns = is ("Wheel") || is ("Knob"), rot = turns || is ("Tog") || is ("Guard") || is ("Rot");
+		const double rest = main || turns ? 0.5 : 0, full = main ? 2 * q.travel : q.travel;
+		if (is ("LeverGear") || is ("LeverAirbrake") || is ("LeverNosecone")) q.rate = 4;
+		else if (is ("LeverDock")) q.rate = 8;
+		else if (is ("Lever") || turns) q.rate = 1e9;    // (a lever is where the hand is)
+		else if (is ("Guard")) q.rate = 5;
+		MGROUP_TRANSFORM *m = rot ? (MGROUP_TRANSFORM*)new MGROUP_ROTATE (p.mesh, grp.get (), ngrp, c[i].pivot, c[i].axis, (float)full)
+			: (MGROUP_TRANSFORM*)new MGROUP_TRANSLATE (p.mesh, grp.get (), ngrp, c[i].axis * full);
+		groups.push_back (std::move (grp));
 		moves.push_back (m);
-		p.anim = ship.CreateAnimation (rest);
-		ship.AddAnimationComponent (p.anim, 0, 1, m);
-		p.pos = p.want = rest;
-		parts.push_back (p);
+		q.anim = ship.CreateAnimation (rest);
+		ship.AddAnimationComponent (q.anim, 0, 1, m);
+		q.pos = q.want = rest;
+		p.parts.push_back (q);
 	}
+	// the displays: texels a page pixel (0.62 mm), from the size of their quads
+	const MESHGROUP *g = nd ? oapiMeshGroup (ship.GetMeshTemplate (p.mesh), d[0].group) : nullptr;
+	for (int i = 0; i < nd; i++) {
+		double scale = 2, x[2] = {0, 0};
+		int found = 0;
+		for (DWORD k = 0; g && k < g->nVtx; k++) {
+			const NTVERTEX &v = g->Vtx[k];
+			if (std::fabs (v.tv * p.H - d[i].y0) > 0.3) continue;
+			if (std::fabs (v.tu * p.W - d[i].x0) < 0.3) x[0] = v.x, found |= 1;
+			if (std::fabs (v.tu * p.W - d[i].x1) < 0.3) x[1] = v.x, found |= 2;
+		}
+		if (found == 3 && x[1] > x[0]) scale = (d[i].x1 - d[i].x0) / ((x[1] - x[0]) / 0.00062);
+		p.glass.push_back ({d[i].name, d[i].x0, d[i].y0, d[i].x1, d[i].y1, scale});
+	}
+}
+
+void DgvCockpit::Init (int id, UINT meshidx)
+{
+	Page &p = page[id];
+	p.mesh = meshidx;
+#define SETUP(n) p.parts0 = n::G_Parts, p.ink = n::G_Ink, p.tex = n::T_Dyn, p.W = n::DYN_W, p.H = n::DYN_H, Setup (p, n::CONTROL, n::NCONTROL, n::DISPLAY, n::NDISPLAY, n::LIT, n::NLIT)
+	if (id == SYSTEMS) SETUP (dgvsys);
+	else if (id == DOCKING) SETUP (dgvdock);
+	else if (id == REACTORS) SETUP (dgvrx);
+	else SETUP (dgvpanel);
+#undef SETUP
+	if (id != MAIN) return;
+	const UINT mesh = meshidx;
 	// The head-up display's glass, stood upright where it is: only so its marks lie over the world outside
 	if (MESHGROUP *g = oapiMeshGroup (ship.GetMeshTemplate (mesh), dgvpanel::G_Hud)) {
 		double lo = 1e9, hi = -1e9, top = 0, z = 0;
@@ -139,18 +181,32 @@ void DgvCockpit::Init (UINT meshidx)
 
 bool DgvCockpit::Load (int id)
 {
-	if (id != 0) return false;
+	if (id < 0 || id >= NPAGE) return false;
+	LetGo ();
+	at = id;
+	for (int i = 0; i < NPAGE; i++) ship.SetMeshVisibilityMode (page[i].mesh, i == at ? MESHVIS_VC : MESHVIS_NEVER);
 	ship.SetCameraOffset (Eye ());
 	ship.SetCameraDefaultDirection (dgvpanel::W_AXIS * -1.0);
 	ship.SetCameraRotationRange (0.8 * PI, 0.8 * PI, 0.4 * PI, 0.4 * PI);
-	oapiVCSetNeighbours (-1, -1, -1, -1);
+	// (left, right, above, below)
+	const int next[NPAGE][4] = {{-1, REACTORS, SYSTEMS, DOCKING}, {-1, REACTORS, -1, MAIN}, {-1, REACTORS, MAIN, -1}, {MAIN, -1, SYSTEMS, DOCKING}};
+	oapiVCSetNeighbours (next[at][0], next[at][1], next[at][2], next[at][3]);
 	static VCMFDSPEC mfd[2] = {};
+	const UINT mesh = page[MAIN].mesh;
 	mfd[0].nmesh = mfd[1].nmesh = mesh, mfd[0].ngroup = dgvpanel::G_MfdLDisplay, mfd[1].ngroup = dgvpanel::G_MfdRDisplay;
 	oapiVCRegisterMFD (MFD_LEFT, &mfd[0]);
 	oapiVCRegisterMFD (MFD_RIGHT, &mfd[1]);
 	if (hud.size > 0) oapiVCRegisterHUD (&hud);
+	// the page's top strip works nothing: it keeps the menu bar out of the way (core: VirtualCockpit::ControlAtTop). First, so
+	// that a control on it is found over it
+	if (at != MAIN) {
+		auto px = [](double x, double y) { return dgvpanel::ORIGIN + dgvpanel::V_AXIS * ((540 - y) * 0.00062) + _V ((x - 960) * 0.00062, 0, 0); };
+		oapiVCRegisterArea (AID_TOP, PANEL_REDRAW_NEVER, PANEL_MOUSE_IGNORE);
+		oapiVCSetAreaClickmode_Quadrilateral (AID_TOP, px (0, 20), px (1920, 20), px (0, 100), px (1920, 100));
+	}
+	const auto &parts = page[at].parts;
 	for (size_t i = 0; i < parts.size (); i++) {
-		const dgvpanel::Control &c = dgvpanel::CONTROL[parts[i].c];
+		const Part &c = parts[i];
 		const int aid = AID_CONTROL + (int)i;
 		oapiVCRegisterArea (aid, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBPRESSED | PANEL_MOUSE_LBUP | PANEL_MOUSE_RBDOWN | PANEL_MOUSE_RBPRESSED | PANEL_MOUSE_RBUP);
 		oapiVCSetAreaClickmode_Quadrilateral (aid, c.quad[0], c.quad[1], c.quad[2], c.quad[3]);
@@ -164,7 +220,7 @@ void DgvCockpit::Leave ()
 {
 	if (!shown) return;
 	shown = false;
-	held.clear ();
+	LetGo ();
 	for (LightEmitter *l : flood) l->Activate (false);
 	fill->Activate (false);
 	Hull (true);
@@ -198,18 +254,40 @@ void DgvCockpit::Group (UINT m, UINT group, bool show)
 	oapiEditMeshGroup (dev, group, &ge);
 }
 
-void DgvCockpit::Lit (UINT group, bool on)
+void DgvCockpit::Lit (const std::string &name, bool on)
 {
-	if (lit.size () <= group) lit.resize (group + 1, -1);
-	if (lit[group] == (int)on) return;
-	lit[group] = on;
-	Group (mesh, group, on);
+	Page &p = page[at];
+	const std::string bar = "Lit" + name, lamp = "Lamp" + (name.compare (0, 3, "Btn") ? name : name.substr (3));
+	for (size_t i = 0; i < p.lit.size (); i++) {
+		if (p.lit[i].first != bar && p.lit[i].first != lamp) continue;
+		if (held == "KeyLampTest") on = true;
+		if (p.shown[i] == (int)on) return;
+		p.shown[i] = on;
+		Group (p.mesh, p.lit[i].second, on);
+		return;
+	}
 }
 
 void DgvCockpit::Want (const char *name, double pos)
 {
 	const int i = Find (name);
-	if (i >= 0) parts[i].want = pos;
+	if (i >= 0) page[at].parts[i].want = pos;
+}
+
+void DgvCockpit::LetGo ()
+{
+	for (int i = 0; i < 2; i++) if (held == (i ? "BtnRx2Hold" : "BtnRx1Hold")) ship.Host ().SetControl (i ? "rx2_cool" : "rx1_cool", 0);
+	if (held == "LeverBrakeL" || held == "LeverBrakeR") ship.SetWheelbrakeLevel (0);
+	held.clear ();
+}
+
+int DgvCockpit::RxMode (int rx) const { return Sw (rx ? "rx2" : "rx1") != 0 ? 1 + (int)std::lround (Sw (rx ? "rx2_mode" : "rx1_mode")) : 0; }
+
+bool DgvCockpit::SetRxMode (int rx, int pos)
+{
+	auto &h = ship.Host ();
+	if (pos > 0) h.SetControl (rx ? "rx2_mode" : "rx1_mode", pos - 1);
+	return h.SetControl (rx ? "rx2" : "rx1", pos > 0 ? 1 : 0);
 }
 
 // ==============================================================
@@ -220,7 +298,7 @@ void DgvCockpit::Lever (const std::string &name, double y, bool both)
 	const double up = std::clamp (1 - y, 0.0, 1.0);        // 0 at the slot's lower end
 	if (name == "LeverHover" && ship.Host ().Active () && ship.Host ().Sys ().Control ("hov_vs") != 0) ship.Host ().SetControl ("hov_vs", 0); // (the hand takes it back)
 	if (name == "LeverHover") { ship.SetThrusterGroupLevel (THGROUP_HOVER, up < 0.04 ? 0 : (up - 0.04) / 0.96); return; }
-	const double zero = dgvpanel::MAIN_RETRO / (dgvpanel::MAIN_RETRO + dgvpanel::CONTROL[parts[Find (name.c_str ())].c].travel);
+	const double zero = dgvpanel::MAIN_RETRO / (dgvpanel::MAIN_RETRO + page[at].parts[Find (name.c_str ())].travel);
 	double l = up >= zero ? (up - zero) / (1 - zero) : (up - zero) / zero;
 	if (std::fabs (l) < 0.06) l = 0;                       // (a notch at nought)
 	else l = (l - (l > 0 ? 0.06 : -0.06)) / 0.94;
@@ -244,9 +322,14 @@ void DgvCockpit::Press (const std::string &name)
 	}
 	if (name == "KeyStartStop") { ship.StopwatchStart (!ship.StopwatchRuns ()); return; }
 	if (name == "KeyReset") { ship.StopwatchReset (); return; }
-	if (name == "LeverGear") { ship.Command (DeltaGliderV::GEAR, ship.door[DeltaGliderV::GEAR].target < 0.5); return; }
-	if (name == "LeverAirbrake") { ship.Command (DeltaGliderV::BRAKE, ship.door[DeltaGliderV::BRAKE].target < 0.5); return; }
-	if (name == "TogRetro") { ship.Command (DeltaGliderV::RCOVER, ship.door[DeltaGliderV::RCOVER].target < 0.5); return; }
+	for (auto &k : DOOR) if (name == k.key) { ship.Command ((DeltaGliderV::DoorId)k.door, ship.door[k.door].target < 0.5); return; }
+	if (name == "TogRadiator") { ship.ToggleRadiator (); return; }
+	if (name == "BtnAutoStart") { ship.Host ().QuickStart (); return; }
+	if (name == "BtnMasterShutdown") { ship.Host ().ColdDark (); return; }
+	if (name == "BtnRx1Scram" || name == "BtnRx2Scram") { const int i = name[5] - '1'; scram[i] = ship.Host ().SetControl (i ? "rx2_scram" : "rx1_scram", 1); return; }
+	if (name == "BtnRx1Hold" || name == "BtnRx2Hold") { ship.Host ().SetControl (name[5] == '2' ? "rx2_cool" : "rx1_cool", 1); return; }
+	if (name == "LeverDockRelease") { if (ship.DockCount () && ship.DockingStatus (0)) ship.Undock (0); return; }
+	for (int i = 0; i < 5; i++) if (name == CAMKEY[i]) { camera = i; return; }
 	if (Starts (name.c_str (), "Mfd")) {
 		const int mfd = name[3] == 'R' ? MFD_RIGHT : MFD_LEFT;
 		const std::string k = name.substr (4);
@@ -260,8 +343,9 @@ void DgvCockpit::Press (const std::string &name)
 bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &p)
 {
 	int i = id - AID_CONTROL;
-	if (i < 0 || i >= (int)parts.size ()) return false;
-	std::string name = dgvpanel::CONTROL[parts[i].c].name;
+	if (i < 0 || i >= (int)page[at].parts.size ()) return false;
+	const Part &part = page[at].parts[i];
+	std::string name = part.name;
 	const bool down = event & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_RBDOWN), up = event & (PANEL_MOUSE_LBUP | PANEL_MOUSE_RBUP);
 	if (ship.Host ().CrewLocked ()) return false;
 	const bool right = event & (PANEL_MOUSE_RBDOWN | PANEL_MOUSE_RBPRESSED | PANEL_MOUSE_RBUP);
@@ -269,11 +353,31 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &p)
 		ship.SetWheelbrakeLevel (up ? 0 : std::clamp ((p.y - 0.1) / 0.7, 0.0, 1.0), right ? 0 : name == "LeverBrakeL" ? 1 : 2);
 		return true;
 	}
-	if (name != "LeverGear" && name != "LeverAirbrake" && !name.compare (0, 5, "Lever")) { if (!up) Lever (name, p.y, !right); return true; }
-	if (name == "RotRcsMode" || name == "RotAfCtrl") {     // the left half a step back, the right half a step on
+	if (name == "LeverRx1Drums" || name == "LeverRx2Drums") {
+		if (!up) ship.Host ().SetControl (name[7] == '2' ? "rx2_drums" : "rx1_drums", std::clamp ((0.94 - p.y) / 0.88, 0.0, 1.0));
+		return true;
+	}
+	// a guarded switch: the first click lifts the guard, the next work the switch; the right button shuts the guard, which
+	// puts the switch back
+	const bool isGuard = !name.compare (0, 5, "Guard");
+	if (isGuard || (!name.compare (0, 3, "Tog") && Has ("Guard" + name.substr (3)))) {
+		if (!down) return true;
+		const std::string item = name.substr (isGuard ? 5 : 3);
+		const char *control = nullptr;
+		for (auto &k : SWITCH) if ("Tog" + item == k.key) control = k.control;
+		const bool on = control && Sw (control) != 0;
+		if (event & PANEL_MOUSE_RBDOWN) { lifted.erase (item); if (on) Press ("Tog" + item); }
+		else if (!on && !lifted.count (item)) lifted.insert (item);
+		else lifted.insert (item), Press ("Tog" + item);
+		return true;
+	}
+	if (!name.compare (0, 9, "LeverMain") || name == "LeverHover") { if (!up) Lever (name, p.y, !right); return true; }
+	if (!name.compare (0, 3, "Rot")) {                     // the left half a step back, the right half a step on
 		if (!down) return true;
 		const int dir = p.x < 0.5 ? -1 : 1;
-		if (name == "RotRcsMode") ship.SetAttitudeMode (std::clamp (ship.GetAttitudeMode () + dir, 0, 2));
+		if (name == "RotRx1Mode" || name == "RotRx2Mode") { const int r = name[5] - '1'; SetRxMode (r, std::clamp (RxMode (r) + dir, 0, 4)); }
+		else if (name == "RotCabinTemp") ship.Host ().SetControl ("cabin_temp_set", CABIN_TEMP[std::clamp (CabinTempAt (Sw ("cabin_temp_set")) + dir, 0, 4)]);
+		else if (name == "RotRcsMode") ship.SetAttitudeMode (std::clamp (ship.GetAttitudeMode () + dir, 0, 2));
 		else ship.SetADCtrlMode (dir > 0 ? 7 : 0);
 		return true;
 	}
@@ -285,6 +389,9 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &p)
 		else if (name == "WheelTrim") {
 			ship.SetControlSurfaceLevel (AIRCTRL_ELEVATORTRIM, std::clamp (ship.GetControlSurfaceLevel (AIRCTRL_ELEVATORTRIM) + dir * dt * 0.25, -1.0, 1.0));
 			trimAt += dir * dt * 0.15;
+		} else if (name == "WheelZoom") {
+			zoom = std::clamp (zoom * std::exp (dir * dt * 1.2), 1.0, 10.0);
+			zoomAt -= dir * dt * 0.15;
 		} else if (ship.Host ().Active ()) {
 			const double vs = Sw ("hov_set");
 			ship.Host ().SetControl ("hov_set", down ? std::round (vs * 10 + dir) / 10 : vs + dir * dt * 4);
@@ -296,7 +403,8 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &p)
 	if (name.size () == 6 && !name.compare (0, 3, "Mfd") && (name[4] == 'L' || name[4] == 'R') && std::isdigit ((unsigned char)name[5]))
 		oapiProcessMFDButton (name[3] == 'R' ? MFD_RIGHT : MFD_LEFT, (name[4] == 'R' ? 6 : 0) + name[5] - '1', event);
 	else if (down) Press (name);
-	held = up ? "" : name;
+	if (up) LetGo ();
+	else held = name;
 	return true;
 }
 
@@ -322,53 +430,75 @@ void DgvCockpit::Alarms ()
 void DgvCockpit::Step (double dt)
 {
 	if (!shown || oapiGetFocusObject () != ship.GetHandle ()) return;
-	if (fresh) { lit.assign (lit.size (), -1); lightShown = -1; drawnAt = -1; }
-	const double z = dgvpanel::MAIN_RETRO;
-	const char *mains[2] = {"LeverMainL", "LeverMainR"};
-	for (int i = 0; i < 2; i++) {
-		const int k = Find (mains[i]);
-		if (k < 0) continue;
-		const double l = ship.GetThrusterLevel (ship.GetGroupThruster (THGROUP_MAIN, i)), r = ship.GetThrusterLevel (ship.GetGroupThruster (THGROUP_RETRO, i));
-		const double T = dgvpanel::CONTROL[parts[k].c].travel;
-		parts[k].want = 0.5 + 0.5 * (l > 0 ? l : -r * z / T);
+	Page &pg = page[at];
+	if (fresh) { pg.shown.assign (pg.lit.size (), -1); lightShown = -1; drawnAt = -1; }
+	const bool power = Power ("avionics");
+	// the parts
+	if (at == MAIN) {
+		const char *mains[2] = {"LeverMainL", "LeverMainR"};
+		for (int i = 0; i < 2; i++) {
+			const double l = ship.GetThrusterLevel (ship.GetGroupThruster (THGROUP_MAIN, i)), r = ship.GetThrusterLevel (ship.GetGroupThruster (THGROUP_RETRO, i));
+			Want (mains[i], 0.5 + 0.5 * (l > 0 ? l : -r * dgvpanel::MAIN_RETRO / pg.parts[Find (mains[i])].travel));
+		}
+		Want ("LeverHover", ship.GetThrusterGroupLevel (THGROUP_HOVER));
+		Want ("LeverBrakeL", ship.GetWheelbrakeLevel (1));
+		Want ("LeverBrakeR", ship.GetWheelbrakeLevel (2));
+		Want ("RotRcsMode", ship.GetAttitudeMode () / 2.0);
+		Want ("RotAfCtrl", ship.GetADCtrlMode () ? 1 : 0);
+		Want ("KnobHudBrt", oapiGetHUDIntensity ());
+		Want ("WheelTrim", trimAt - std::floor (trimAt));
+		Want ("KnobPanel", light);
+		Want ("WheelVS", wheelAt - std::floor (wheelAt));
 	}
-	Want ("LeverHover", ship.GetThrusterGroupLevel (THGROUP_HOVER));
-	Want ("TogRetro", ship.door[DeltaGliderV::RCOVER].target);
-	Want ("LeverGear", 1 - ship.door[DeltaGliderV::GEAR].target);
-	Want ("LeverAirbrake", ship.door[DeltaGliderV::BRAKE].target);
-	Want ("LeverBrakeL", ship.GetWheelbrakeLevel (1));
-	Want ("LeverBrakeR", ship.GetWheelbrakeLevel (2));
-	Want ("TogParkBrk", Sw ("park_brk"));
-	Want ("RotRcsMode", ship.GetAttitudeMode () / 2.0);
-	Want ("RotAfCtrl", ship.GetADCtrlMode () ? 1 : 0);
-	Want ("KnobHudBrt", oapiGetHUDIntensity ());
-	Want ("WheelTrim", trimAt - std::floor (trimAt));
-	Want ("KnobPanel", light);
-	Want ("WheelVS", wheelAt - std::floor (wheelAt));
-	for (Part &p : parts) {
-		const char *n = dgvpanel::CONTROL[p.c].name;
+	for (int i = 0; i < 2; i++) {
+		Want (i ? "RotRx2Mode" : "RotRx1Mode", RxMode (i) / 4.0);
+		Want (i ? "LeverRx2Drums" : "LeverRx1Drums", Sw (i ? "rx2_drums" : "rx1_drums"));
+		// the button's contact stays closed until the reactor has scrammed
+		const char *c = i ? "rx2_scram" : "rx1_scram";
+		if (scram[i] && ship.Host ().Active () && ship.Host ().Sys ().Elec ().ReactorState (i ? "rx2" : "rx1") != osys::Electrical::RxState::On
+			&& ship.Host ().Sys ().Elec ().ReactorState (i ? "rx2" : "rx1") != osys::Electrical::RxState::Starting) { ship.Host ().SetControl (c, 0); scram[i] = false; }
+	}
+	Want ("RotCabinTemp", CabinTempAt (Sw ("cabin_temp_set")) / 4.0);
+	Want ("WheelZoom", zoomAt - std::floor (zoomAt));
+	Want ("TogRadiator", ship.door[DeltaGliderV::RADIATOR].target);
+	Want ("LeverDockRelease", held == "LeverDockRelease" ? 1 : 0);
+	for (auto &k : DOOR) { const double t = ship.door[k.door].target; Want (k.key, k.inverse ? 1 - t : t); }
+	for (auto &k : SWITCH) {
+		const bool on = Sw (k.control) != 0;
+		if (Starts (k.key, "Brk")) Want (k.key, on ? 0 : 1);        // (in: closed)
+		else if (Starts (k.key, "Tog")) {
+			Want (k.key, on);
+			Want ((std::string ("Guard") + (k.key + 3)).c_str (), on || lifted.count (k.key + 3));
+		} else Lit (k.key, k.load ? Power (k.load) : power && on);
+	}
+	for (Part &p : pg.parts) {
+		const char *n = p.name;
 		if (Starts (n, "Key") || Starts (n, "Mfd") || Starts (n, "Btn")) p.want = held == n ? 1 : 0;
 		if (p.pos == p.want && !fresh) continue;
 		const double d = p.want - p.pos, m = p.rate * dt;
-		p.pos = std::fabs (d) <= m ? p.want : p.pos + (d > 0 ? m : -m);
+		p.pos = fresh || std::fabs (d) <= m ? p.want : p.pos + (d > 0 ? m : -m);
 		ship.SetAnimation (p.anim, p.pos);
 	}
-	const bool power = Power ("avionics");
-	for (auto &n : NAV) Lit (n.lit, power && ship.GetNavmodeState (n.mode));
-	for (auto &k : SWITCH) if (k.lit) Lit (k.lit, k.load ? Power (k.load) : power && Sw (k.control) != 0);
+	// what is lit
+	for (auto &n : NAV) Lit (n.key, power && ship.GetNavmodeState (n.mode));
 	const int mode = oapiGetHUDMode ();
-	for (auto &k : HUDKEY) Lit (k.lit, power && mode == k.mode);
-	Lit (dgvpanel::G_LitKeyHudColour, false);
-	Lit (dgvpanel::G_LitKeyStartStop, power && ship.StopwatchRuns ());
-	Lit (dgvpanel::G_LitKeyReset, false);
-	Lit (dgvpanel::G_LitKeyCallouts, false);
-	Lit (dgvpanel::G_LitKeyExtViewer, false);
+	for (auto &k : HUDKEY) Lit (k.key, power && mode == k.mode);
+	Lit ("KeyStartStop", power && ship.StopwatchRuns ());
+	for (int i = 0; i < 5; i++) Lit (CAMKEY[i], power && camera == i);
+	for (int i = 0; i < 2; i++) {
+		const char *rx = i ? "rx2" : "rx1";
+		const bool on = ship.Host ().Active ();
+		Lit (i ? "BtnRx2Scram" : "BtnRx1Scram", on && ship.Host ().Sys ().Elec ().ReactorState (rx) == osys::Electrical::RxState::Scrammed);
+		Lit (i ? "BtnRx2Hold" : "BtnRx1Hold", on && ship.Host ().Sys ().Elec ().CoolFlow (rx) > 0);
+	}
 	const DgvDoor &gear = ship.door[DeltaGliderV::GEAR];   // green: down and locked; dark: up; blinking: moving
 	const bool blink = std::fmod (oapiGetSysTime (), 0.5) < 0.3, gearLamp = power && (gear.Moving () ? blink : gear.pos >= 1);
-	for (UINT g : {dgvpanel::G_LampGearNose, dgvpanel::G_LampGearLeft, dgvpanel::G_LampGearRight}) Lit (g, gearLamp);
+	for (const char *g : {"GearNose", "GearLeft", "GearRight"}) Lit (g, gearLamp);
 	Alarms ();
-	Lit (dgvpanel::G_LampMasterWarning, lampWarn);         // (on their own cells: they light without power too)
-	Lit (dgvpanel::G_LampMasterCaution, lampCaution);
+	Lit ("BtnMasterWarning", lampWarn);                    // (on their own cells: they light without power too)
+	Lit ("BtnMasterCaution", lampCaution);
+	for (const char *k : {"KeyHudColour", "KeyReset", "KeyCallouts", "KeyExtViewer", "KeyArm1", "KeyArm2", "KeyArm3", "KeyArm4"}) Lit (k, false);
+	Lit ("KeyLampTest", false);
 
 	fill->Activate (cabin > 0);
 	fill->SetIntensity (cabin);
@@ -377,16 +507,16 @@ void DgvCockpit::Step (double dt)
 	if (lamp != lightShown) {
 		lightShown = lamp;
 		for (LightEmitter *l : flood) l->Activate (lamp > 0.01), l->SetIntensity (4 * lamp * lamp);
-		DEVMESHHANDLE dev = visual ? ship.GetDevMesh (visual, mesh) : nullptr;
-		MESHHANDLE tpl = ship.GetMeshTemplate (mesh);
+		DEVMESHHANDLE dev = visual ? ship.GetDevMesh (visual, page[at].mesh) : nullptr;
+		MESHHANDLE tpl = ship.GetMeshTemplate (pg.mesh);
 		if (dev && tpl) {
-			const DWORD mi = oapiMeshGroup (tpl, dgvpanel::G_Ink)->MtrlIdx;
+			const DWORD mi = oapiMeshGroup (tpl, pg.ink)->MtrlIdx;
 			MATERIAL m = *oapiMeshMaterial (tpl, mi);
 			m.emissive.r = (float)(0.8 * lamp), m.emissive.g = (float)(0.78 * lamp), m.emissive.b = (float)(0.7 * lamp);
 			GROUPEDITSPEC ge = {};
 			ge.flags = GRPEDIT_ADDUSERFLAG;
 			ge.UsrFlag = 0x08000000;                     // (the mark of a cabin's mesh: VkMesh::GRP_CABIN)
-			oapiEditMeshGroup (dev, dgvpanel::G_Parts, &ge);
+			oapiEditMeshGroup (dev, pg.parts0, &ge);
 			oapiSetMaterial (dev, mi, &m);
 		}
 	}
@@ -405,18 +535,20 @@ void DgvCockpit::Step (double dt)
 
 void DgvCockpit::Draw ()
 {
-	DEVMESHHANDLE dev = visual ? ship.GetDevMesh (visual, mesh) : nullptr;
+	DEVMESHHANDLE dev = visual ? ship.GetDevMesh (visual, page[at].mesh) : nullptr;
 	if (!dev) { drawnAt = -1; return; }
-	if (!dyn) dyn = oapiCreateSurfaceEx (dgvpanel::DYN_W, dgvpanel::DYN_H, OAPISURFACE_TEXTURE | OAPISURFACE_RENDERTARGET | OAPISURFACE_SKETCHPAD);
-	oapi::Sketchpad *skp = dyn ? oapiGetSketchpad (dyn) : nullptr;
+	Page &p = page[at];
+	if (!p.dyn) p.dyn = oapiCreateSurfaceEx (p.W, p.H, OAPISURFACE_TEXTURE | OAPISURFACE_RENDERTARGET | OAPISURFACE_SKETCHPAD);
+	oapi::Sketchpad *skp = p.dyn ? oapiGetSketchpad (p.dyn) : nullptr;
 	if (!skp) return;
-	if (fresh) oapiSetTexture (dev, dgvpanel::T_Dyn, dyn);
-	{ DgvDraw all (skp, fonts, 0, 0, dgvpanel::DYN_W, dgvpanel::DYN_H, 1); all.Box (-1, -1, all.W + 2, all.H + 2, DgvDraw::BLACK); }
-	if (Power ("avionics")) for (int i = 0; i < dgvpanel::NDISPLAY; i++) {
-		const dgvpanel::Display &q = dgvpanel::DISPLAY[i];
-		const std::string name = q.name;
-		DgvDraw d (skp, fonts, q.x0, q.y0, q.x1, q.y1, Starts (q.name, "Label") ? 4 : 2);
-		DrawDisplay (name, d);
+	if (fresh) oapiSetTexture (dev, p.tex, p.dyn);
+	{ DgvDraw all (skp, fonts, 0, 0, p.W, p.H, 1); all.Box (-1, -1, all.W + 2, all.H + 2, DgvDraw::BLACK); }
+	if (Power ("avionics")) for (const Glass &q : p.glass) {
+		DgvDraw d (skp, fonts, q.x0, q.y0, q.x1, q.y1, q.scale);
+		if (at == MAIN) DrawDisplay (q.name, d);
+		else if (at == SYSTEMS) DrawSystems (q.name, d);
+		else if (at == DOCKING) DrawDocking (q.name, d);
+		else DrawReactors (q.name, d);
 	}
 	oapiReleaseSketchpad (skp);
 }

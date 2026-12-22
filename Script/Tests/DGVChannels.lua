@@ -6,7 +6,7 @@ local function add(name, tol) M.list[#M.list + 1] = {name = name, tol = tol} end
 for _, c in ipairs({"bat", "rx1", "rx2", "tie_ab", "tie_a_ess", "tie_b_ess", "avionics", "lights", "bay_power", "rx_pump", "cab_pump",
 	"cabin_heater", "o2_reg", "scrubber", "rad_switch", "rad_deployed", "inner_valve", "outer_valve", "cabin_temp_set", "main_valves",
 	"aux_valves", "rcs_valves", "hydraulics", "hud", "mfd_l", "mfd_r"}) do add("sys:ctrl:" .. c, 0) end
-for _, c in ipairs({"x_feed", "h2_dump", "lt_strobe"}) do add("sys:ctrl:" .. c, 0) end
+for _, c in ipairs({"x_feed", "h2_dump", "lt_strobe", "hov_level", "hov_vs", "hov_set", "park_brk", "windshield", "rx_count", "cb_lights", "cb_bay", "cb_hydraulics"}) do add("sys:ctrl:" .. c, 0) end
 for _, r in ipairs({"rx1", "rx2"}) do
 	for _, c in ipairs({"mode", "scram", "manual", "drums", "mstart", "inhibit", "cool"}) do add("sys:ctrl:" .. r .. "_" .. c, 0) end
 	add("sys:rxcore:" .. r, 1e-6)

@@ -303,3 +303,30 @@ TEST_CASE("a rate-limited battery keeps its charge when a load is too big", "[sy
 	CHECK_FALSE(r.el.LoadPowered("big"));
 	CHECK(r.el.BatterySoc("bat") == 1.0);
 }
+
+TEST_CASE("a breaker cuts a load like its switch, and it is not shed", "[systems][electrical][breaker]")
+{
+	Rig r(R"({"format":1,
+ "controls":[{"id":"bat","positions":2,"initial":1},{"id":"a","positions":2,"initial":1},{"id":"b","positions":2,"initial":1},{"id":"cb","positions":2,"initial":1}],
+ "electrical":{"buses":[{"id":"main"}],
+  "sources":[{"id":"bat","type":"battery","bus":"main","control":"bat","capacity_Wh":1000,"maxRate":3000,"initial":1.0}],
+  "loads":[{"id":"a","bus":"main","control":"a","breaker":"cb","power":100},{"id":"b","bus":"main","control":"b","breaker":"cb","power":200},{"id":"c","bus":"main","power":50}]}})");
+	r.Step(1);
+	CHECK(r.el.BusDemand("main") == Approx(350));
+	r.ctl["cb"] = 0;                                      // both loads behind it go, the third stays
+	r.Step(1);
+	CHECK_FALSE(r.el.LoadPowered("a")); CHECK_FALSE(r.el.LoadPowered("b")); CHECK(r.el.LoadPowered("c"));
+	CHECK(r.el.BusDemand("main") == Approx(50));
+	CHECK(r.el.ShedLoads().empty());
+	r.ctl["cb"] = 1, r.ctl["a"] = 0;                      // closed again: the switches decide
+	r.Step(1);
+	CHECK_FALSE(r.el.LoadPowered("a")); CHECK(r.el.LoadPowered("b"));
+}
+
+TEST_CASE("an unknown breaker is an error", "[systems][description][breaker]")
+{
+	Description d;
+	std::string err;
+	CHECK_FALSE(LoadDescription(R"({"format":1,"electrical":{"buses":[{"id":"m"}],"loads":[{"id":"a","bus":"m","breaker":"nope","power":1}]}})", d, err));
+	CHECK(err.find("breaker") != std::string::npos);
+}

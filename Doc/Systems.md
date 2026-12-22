@@ -62,7 +62,9 @@ Orbiter's tanks (a host may mirror main propellant into an APU's store).
     `limitTemp`, `scramTemp` [K] (required; scram above limit), `efficiency` (0.25, below 1),
     `startTime` [s] (240), `rampTime` [s] (5), `thrustLeak` (0), `decayFraction` (0.0622),
     `lost` (optional: a control the vessel sets when the part holding the reactor breaks off).
-- `loads`: `{id, bus, control, heatNode, power [W] (required), priority (1)}`.
+- `loads`: `{id, bus, control, breaker, heatNode, power [W] (required), priority (1)}`. `breaker`
+  (optional): a second control in series with the switch, usually shared by several loads and
+  `initial` 1; open (0), the load is off, not shed.
 
 Each step, buses joined by closed ties form networks. Per network: demand is
 the power of switched-on loads; supply is solar, then fuel cells/APUs that are

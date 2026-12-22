@@ -124,7 +124,7 @@ void ShipSystems::Step(double simt, double dt, const Environment& env)
 		control,
 		[&](const std::string& load) { return elec.LoadPowered(load); },
 		[&](const std::string& load) {
-			for (auto& l : desc.loads) if (l.id == load) return l.control.empty() || control(l.control) != 0;
+			for (auto& l : desc.loads) if (l.id == load) return (l.control.empty() || control(l.control) != 0) && (l.breaker.empty() || control(l.breaker) != 0);
 			return false;
 		});
 	// 2. reactors: at long steps, the electric output whose waste heat ends the step on the derate line
