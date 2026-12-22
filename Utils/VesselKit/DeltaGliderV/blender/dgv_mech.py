@@ -342,8 +342,31 @@ def wells (col, S, GEAR, HOVER, EYE):
 	r.line ([(.60, -.76, z1), (1.60, -.76, z1)], .006, -Z, 'orange', off=.028, every=.2)
 	r.line ([(.60, -.66, z0), (1.60, -.66, z0), (1.70, -.62, z0), (2.60, -.62, z0)], .012, Z, 'alu', off=.032)
 	r.line ([(.60, -.69, z0), (1.60, -.69, z0), (1.75, -.65, z0), (2.60, -.65, z0)], .006, Z, 'orange', off=.030, every=.2)
-	r.box ((1.52, -.69, z0 + .040), (.18, .11, .066), 'alu', ch=.006)
-	for i in range (4): r.cyl ((1.46 + .04 * i, -.745, z0 + .045), (1.46 + .04 * i, -.785, z0 + .045), .012, 10, 'dark' if i % 2 else 'brass')
+	# fairings over the propellant tank, whose shoulders come through the well's upper corners: behind, a folded
+	# cover with a flange screwed to roof and wall; in front, where it is 5 cm at most, a sloping strip
+	def cover (inside, *faces):
+		q = B (inside); vs = {}
+		for f in faces:
+			g = r.face ([vs.setdefault (p, None) or vs.__setitem__ (p, r.V (p)) or vs[p] for p in f], 'primer'); g.normal_update ()
+			if g.normal.dot (g.calc_center_median () - q) < 0: g.normal_flip ()
+	a, b, c, d, e = (1.45, top, z0 + .155), (1.73, top, z0 + .155), (2.07, top, z0), (1.73, -.885, z0), (1.45, -.885, z0)
+	cover ((1.55, top + .02, z0 + .02), (a, b, d, e), (b, c, d), (a, e, (1.45, top, z0)))
+	t = .003
+	def flange (inn, out, n):          # (its face, and its edge down to the plate it lies on)
+		n = Vector (n); up = lambda p: tuple (Vector (p) + n * t)
+		mid = sum ((Vector (p) for p in inn), Vector ()) / len (inn) - n * .02
+		cover (mid, *[(up (i), up (j), up (l), up (k_)) for i, j, k_, l in zip (inn, inn[1:], out, out[1:])], *[(up (k_), up (l), l, k_) for k_, l in zip (out, out[1:])])
+	flange (((1.45, top, z0), a, b, c), ((1.434, top, z0), (1.434, top, z0 + .173), (1.735, top, z0 + .173), (2.11, top, z0)), -Y)
+	flange (((1.45, top, z0), e, d, c), ((1.434, top, z0), (1.434, -.903, z0), (1.736, -.903, z0), (2.095, top, z0)), Z)
+	for p, n in (((1.50, top - t, z0 + .164), -Y), ((1.60, top - t, z0 + .164), -Y), ((1.70, top - t, z0 + .164), -Y)): r.bolt (p, n, .0055, .004)
+	a, b, c, d = (1.645, top, z1 - .058), (2.24, top, z1 - .058), (2.24, -.658, z1), (1.645, -.658, z1); e, f = (1.50, top, z1 - .030), (1.50, -.602, z1)
+	cover ((1.9, top + .02, z1 - .01), (a, b, c, d), (e, a, d, f), (e, f, (1.50, top, z1)), (b, c, (2.24, top, z1)))
+	# (and its inboard end, through the corners between the side wall and the two ends)
+	for z, dz, xe, ya, yb in ((z0, .155, .90, -.755, -1.210), (z1, -.045, .635, -.705, -1.270)):
+		a, b, c, d = (x0, ya, z + dz), (x0, yb, z + dz), (xe, yb, z), (xe, ya, z)
+		cover ((x0 + .01, (ya + yb) / 2, z + dz * .1), (a, b, c, d), (a, d, (x0, ya, z)), (b, c, (x0, yb, z)))
+	r.box ((1.52, -.985, z0 + .040), (.18, .11, .066), 'alu', ch=.006)
+	for i in range (4): r.cyl ((1.46 + .04 * i, -1.040, z0 + .045), (1.46 + .04 * i, -1.080, z0 + .045), .012, 10, 'dark' if i % 2 else 'brass')
 	r.box ((1.56, -.90, z1 - .030), (.16, .12, .050), 'grey', ch=.005); r.bolts ((1.56, -.90, z1 - .055), -Z, .055, 4, .004, .003)
 	r.box ((x0 + .028, -.92, -.60), (.046, .13, .20), 'grey', u=X, ch=.006)
 	r.box ((1.62, -.578, -.60), (.10, .030, .10), 'yellow', ch=.004)

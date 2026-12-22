@@ -700,6 +700,24 @@ def fin_plates (hull):
 	if n != 2: print ('FIN: %d panels for the registration' % n)
 	L.put (bm, hull); bm.free ()
 
+def pane_ring (hull):
+	"""the windscreen's frames (the strip five centimetres wide that slopes down to each pane) get finer texels as
+	well, for a clean line round the glass; the panes' edges go to the painter"""
+	gb = L.bm_of (bpy.data.objects['Glass']); E = [(e.verts[0].co.copy (), e.verts[1].co.copy ()) for e in gb.edges if len (e.link_faces) == 1 and min (v.co.y for v in e.verts) > 5.7]; gb.free ()
+	def d (p): return min ((p - a - (b - a) * max (0.0, min (1.0, (p - a).dot (b - a) / (b - a).length_squared))).length for a, b in E)
+	bm = L.bm_of (hull); fine = bm.faces.layers.int.get ('fine') or bm.faces.layers.int.new ('fine'); n = 0; ar = 0.0
+	for f in bm.faces:
+		c = f.calc_center_median ()
+		if c.y > 5.3 and d (c) < 0.056 and max (d (v.co) for v in f.verts) < 0.108: f[fine] = 1; n += 1; ar += f.calc_area ()
+	# (the cut may leave a point standing at the skin's level in the middle of the frame: laid into the frame's plane)
+	for v in {v for f in bm.faces if f[fine] for v in f.verts}:
+		if not 0.005 < d (v.co) < 0.045: continue
+		g = max ((f for f in v.link_faces if f[fine]), key=lambda f: f.calc_area ()); q = [w.co for w in g.verts if w is not v]
+		nr = (q[1] - q[0]).cross (q[2] - q[0]).normalized (); h = (v.co - q[0]).dot (nr); v.co -= nr * h; print ('RING: a point laid flat, %.1f mm' % (1000 * h))
+	print ('RING: %d faces, %.3f m2' % (n, ar))
+	INFO['panes'] = [[list (B (a)), list (B (b))] for a, b in E]
+	L.put (bm, hull); bm.free ()
+
 def thin ():
 	"""fewer facets on parts inside the hull that only a break-up shows: the reactors' round ones, and the pressure
 	shell's flat stretches joined (its shape stays). Not the tanks: the header reckons their centre from the mesh"""
@@ -1070,7 +1088,7 @@ def build (stage=99, save=True, merge=True):
 	if stage >= 3:
 		obs, INFO['structure'] = ST.build (col, sol, section, W, FIN_DENSE, POD_SOL)
 	if merge: merge_static (col)
-	if stage >= 3 and merge: fin_plates (bpy.data.objects['Hull'])
+	if stage >= 3 and merge: fin_plates (bpy.data.objects['Hull']); pane_ring (bpy.data.objects['Hull'])
 	if stage >= 3 and merge:
 		cabin (col); M.cabin (col, shop, EYE); shop.finish (col)
 		INFO['lamps'] = [dict (l) for l in M.LAMPS]; INFO['links'] = list (K.LINKS); INFO['tally'] = {k: v for k, v in shop.tally.items () if k != '_'}
@@ -1091,7 +1109,7 @@ def build (stage=99, save=True, merge=True):
 def paint_info ():
 	"""the numbers the painter (dgv_paint.py) draws by (after build ())"""
 	return {'yle': YLE, 'plan': W_KEYS, 'bay': BAY, 'radiator': RAD, 'hatch': {'z': 4.75, 'w': 0.84}, 'surf': SURF, 'hinge': HINGE,
-	        'fin': [list (s) for s in FIN['st']], 'rcs': INFO.get ('rcs'), 'sideWindows': SIDE_WIN, 'registration': 'DGV-501', 'regAt': REG, 'tipz': TIPZ,
+	        'fin': [list (s) for s in FIN['st']], 'rcs': INFO.get ('rcs'), 'sideWindows': SIDE_WIN, 'registration': 'DGV-501', 'regAt': REG, 'panes': INFO.get ('panes'), 'tipz': TIPZ,
 	        'eng': ENG, 'hover': INFO.get ('hover'), 'retro': INFO.get ('retro'), 'gear': {k: list (v['well']) for k, v in GEAR.items ()},
 	        'joints': {'z': [8.8, ST.Z_CAB, ST.Z_FWD, ST.Z_AFT, -6.0], 'x': [1.2, 2.8, 4.8, 7.6]}}
 
