@@ -122,8 +122,8 @@ class Maker:
 			bm.faces.new (vs)
 		return True
 
-	def ring (self, z, xmax=BIG, w=0.20, t=0.05, inset=0.04, n=96, mat='struct', ymin=-BIG):
-		"""a ring frame of the body's section at station z (within |x| < xmax, above ymin)"""
+	def ring (self, z, xmax=BIG, w=0.20, t=0.05, inset=0.04, n=96, mat='struct', ymin=-BIG, ymax=BIG):
+		"""a ring frame of the body's section at station z (within |x| < xmax, between ymin and ymax)"""
 		yc = ((self.top (0, z) or 0) + (self.bottom (0, z) or 0)) / 2
 		c = Vector ((0, yc, z))
 		pts = []
@@ -138,6 +138,7 @@ class Maker:
 			r -= inset / cosa
 			if abs (d.x) * r > xmax: r = xmax / abs (d.x)
 			if d.y * r + yc < ymin: r = (ymin - yc) / d.y
+			if d.y * r + yc > ymax: r = (ymax - yc) / d.y
 			for _ in range (30):          # (where the section is not seen whole from its middle: back under the skin)
 				if min (self.depth (c + d * r + Vector ((0, 0, k * (t / 2 + 0.01)))) for k in (-1, 0, 1)) >= inset * 0.8 or r < 0.3: break   # (both faces of the plate: the body tapers)
 				r -= 0.02
@@ -349,7 +350,7 @@ def build (col, sol, section, W, fin_dense=None, more=()):
 
 	# --- frames each side of the body's joints, and the keels and sills that run through them
 	mk.ring (Z_NOSE - 0.03 - INSET, w=0.16)                 # (the nose section: behind its front bulkhead)
-	mk.ring (Z_CAB + INSET, w=0.16); mk.ring (Z_CAB - INSET, xmax=1.6)
+	mk.ring (Z_CAB + INSET, w=0.16); mk.ring (Z_CAB - INSET, xmax=1.6, ymax=0.84)          # (the second under the windscreen's lower edge)
 	mk.ring (Z_FWD + INSET, xmax=1.9); mk.ring (Z_FWD - INSET, xmax=2.0)
 	mk.ring (Z_AFT + INSET, xmax=2.5); mk.ring (Z_AFT - INSET, xmax=X_POD0 - 0.06)
 	mk.ring (-6.55, xmax=X_POD0 - 0.06, w=0.14)

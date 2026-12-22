@@ -202,13 +202,16 @@ The guarded controls are not on the Systems MFD's list; they are on the panel's 
 
 ## The cockpit (F8: virtual cockpit view)
 
-Two ways to see the same panels:
+The cabin seats a pilot, in the middle under the three-pane windscreen, and four passengers in two rows behind. Two ways
+to see the panels:
 
 - **A page at a time**, filling the screen: **Main**, **Systems**, **Docking and bay**, **Reactors**. The PAGE SELECT keys under
   every page change them, or Ctrl and the arrow keys: from Main, up is Systems, down is Docking, right is Reactors.
 - **From the pilot's seat** (the SEAT key, or Ctrl+Left): Main ahead, Docking on the left, Reactors on the right, Systems
-  overhead, and free look (drag with the right mouse button, or Alt and the arrow keys). Everything works there as on its page. The page keys under
-  Main lead back.
+  below Main, and free look (drag with the right mouse button, or Alt and the arrow keys; looking back, the head leans round
+  the headrest). Everything works there as on its page. The page keys under Main lead back.
+
+Ctrl+Left once more is a **passenger's seat**: a view only, nothing is in reach (Ctrl+Right leads back).
 
 The menu bar keeps out of both; the pointer at the screen's upper edge brings it back. Over Systems, Docking and Reactors
 the info boxes in the corners hide too.
@@ -305,8 +308,8 @@ with the tanks well down. Test: `DGVHoverTest`.
 
 The Systems MFD (mode key E): pages POWER (reactors, battery, buses and every
 switch, with a cursor), HEAT (node temperatures, radiator), AIR (cabin
-pressure, O2, CO2, temperature, O2 store, crew), ALERTS. Buttons: PG next
-page, UP/DN cursor, TGL toggle the switch under the cursor, QS quick start,
+pressure, O2, CO2, temperature, O2 store, crew, passengers), ALERTS. Buttons: PG next
+page, UP/DN cursor (on AIR: passengers aboard, 0 to 4, on the ground or docked only), TGL toggle the switch under the cursor, QS quick start,
 CLD cold and dark. The master caution or warning shows on every page. (No
 alert sounds yet, so there is no master-caution reset key.)
 
@@ -343,7 +346,7 @@ cabin impairs, then incapacitates the crew; an incapacitated crew ends the
 flight: thrust, keys, the MFD's buttons and every switch are refused and a
 banner says why ("Crew incapacitated: Cabin CO2 reached 4.0 kPa. The flight is
 over; reload to try again."). Example: with the scrubber off, CO2 reaches the
-incapacitating 4 kPa after about 20.6 hours; the crew is incapacitated two
+incapacitating 4 kPa after about 41 hours with the pilot alone, about 8 with four passengers; the crew is incapacitated two
 minutes later.
 
 ## Scenario lines
@@ -351,12 +354,13 @@ minutes later.
 Besides the usual vessel lines: `GEAR`, `NOSECONE`, `HATCH`, `RCOVER`,
 `RADIATOR`, `AIRBRAKE` `<position 0..1> <target 0|1>` (doors mid-travel carry
 on moving), and the systems' `SYS …` lines (`Doc/Systems.md`, Save lines).
+`SYS CREW <people> 0 0 0 0` sets how many breathe: the pilot and the passengers (1 to 5; without it the pilot alone).
 Tanks not listed in `PRPLEVEL` start empty (Orbiter's rule).
 
 ## Channels and actions (Lua, tests, the playtest skill)
 
 `dgv:gear`, `dgv:nose`, `dgv:hatch`, `dgv:rcover`, `dgv:radiator`, `dgv:brake`:
-positions 0..1 (set 0/1 to command them); `dgv:locked`: 1 when the crew is
+positions 0..1 (set 0/1 to command them); `dgv:passengers`: 0 to 4 (set on the ground or docked); `dgv:locked`: 1 when the crew is
 incapacitated; and every `sys:*` channel and action of the systems host
 (`Doc/Systems.md`, SystemsHost).
 

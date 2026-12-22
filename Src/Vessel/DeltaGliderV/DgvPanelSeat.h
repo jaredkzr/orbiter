@@ -25,21 +25,28 @@
 
 namespace dgvseat {
 
-const UINT NGRP = 7;
+const UINT NGRP = 13;
 const UINT G_SeatBody = 0;
 const UINT G_SeatTrim = 1;
 const UINT G_SeatPads = 2;
 const UINT G_SeatPadsDark = 3;
 const UINT G_SeatBelts = 4;
 const UINT G_SeatParts = 5;
-const UINT G_LampCabin = 6;
+const UINT G_PaxBody = 6;
+const UINT G_PaxTrim = 7;
+const UINT G_PaxPads = 8;
+const UINT G_PaxPadsDark = 9;
+const UINT G_PaxBelts = 10;
+const UINT G_PaxParts = 11;
+const UINT G_LampCabin = 12;
 
 // textures (1-based, as in the mesh file)
 const UINT T_Dyn = 0;     // (no displays)
 const int DYN_W = 1, DYN_H = 1;
 
 // the panel's place: the middle of its page, the way up along the face, the way out of it to the pilot (x runs right)
-const VECTOR3 ORIGIN = {0.00000, 0.93102, 6.17980}, V_AXIS = {0.00000, 0.95630, 0.29237}, W_AXIS = {0.00000, 0.29237, -0.95630};
+const VECTOR3 ORIGIN = {0.00000, 0.95640, 6.48840}, V_AXIS = {0.00000, 0.95630, 0.29237}, W_AXIS = {0.00000, 0.29237, -0.95630};
+const double SCALE = 0.800;     // of the page: its drawing's pixel is 0.62 mm times this
 
 struct Control { const char *name; UINT group; VECTOR3 pivot, axis; double travel; VECTOR3 quad[4]; int stops; };
 const Control CONTROL[] = {
@@ -58,13 +65,13 @@ const LitGroup LIT[] = {
 };
 const int NLIT = 1;
 
-// where the pages stand (whole meshes, about the page's middle on its face): middle [m], yaw, pitch [degrees], scale; Main's is its own place
+// where the pages stand (whole meshes, about the page's middle on its face): middle [m], yaw, pitch [degrees], scale (to the mesh as it is); Main's is its own place
 struct Place { const char *page; VECTOR3 middle; double yaw, pitch, scale; };
 const Place PLACE[] = {
-	{"main", {0.00000, 0.93102, 6.17980}, 0.0, 17.0, 1.000},
-	{"sys", {0.00000, 1.54500, 5.50000}, 0.0, -65.0, 0.600},
-	{"dock", {-0.77700, 0.72000, 5.71300}, -62.0, 28.0, 0.620},
-	{"rx", {0.77700, 0.72000, 5.71300}, 62.0, 28.0, 0.620},
+	{"main", {0.00000, 0.95640, 6.48840}, 0.0, 17.0, 1.000},
+	{"sys", {0.00000, 0.62500, 6.21500}, 0.0, 75.0, 0.688},
+	{"dock", {-0.80000, 0.50000, 5.98000}, -73.0, 48.0, 0.688},
+	{"rx", {0.80000, 0.50000, 5.98000}, 73.0, 48.0, 0.688},
 };
 const int NPLACE = 4;
 

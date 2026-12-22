@@ -228,7 +228,7 @@ def crystals (mask, seed, vm):
 	return T, L, F
 
 FROST_N = 10          # as in dgv_panel.py: the sheets that show it one over the other
-def frost (panes, W=2048, H=1024, ppm=1700):
+def frost (panes, W=4096, H=1024, ppm=1700):
 	"""colour, and in alpha how early a place freezes. The sheets close up as 1 - (1 - alpha * opacity) ^ FROST_N"""
 	out = np.zeros ((H, W, 4), np.float32); w0 = W // len (panes)
 	for k, p in enumerate (panes):

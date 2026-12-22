@@ -23,11 +23,13 @@ S = 0.62                                 # mm a pixel
 FACE = 6.42                              # the panel's face [m]
 def O (x, y, h): return ((x - 960) * S * 1e-3, 1.17 - (y - 540) * S * 1e-3, FACE - h * 1e-3)          # Orbiter
 # the placement in the vessel (Orbiter's frame): the page's middle, the way up along the face, the way out of it to the pilot
-ORIGIN = (0.0, 0.93102, 6.17980); V_AXIS = (0.0, 0.95630, 0.29237); W_AXIS = (0.0, 0.29237, -0.95630)
+PS = 0.80                                # the pages are this much smaller in the vessel than drawn: near the windscreen, and as large as ever to the eye
+ORIGIN = (0.0, 0.95640, 6.48840); V_AXIS = (0.0, 0.95630, 0.29237); W_AXIS = (0.0, 0.29237, -0.95630)
 def turn (d): d = np.asarray (d, float); return d[..., :1] * np.array ((1., 0., 0.)) + d[..., 1:2] * np.array (V_AXIS) - d[..., 2:3] * np.array (W_AXIS)
-def place (p): return turn (np.asarray (p, float) - (0, 1.17, FACE)) + ORIGIN
+def place (p): return turn (np.asarray (p, float) - (0, 1.17, FACE)) * PS + ORIGIN
+EYE = (0.0, 1.17, 5.75)                  # the pilot's, squarely in front of a page and its strip of keys (dgv_build.EYE)
 # the pages in the 3D cockpit, in the order the code reads them: (key, middle [m], yaw, pitch [degrees], scale)
-PLACE = [('main', ORIGIN, 0.0, 17.0, 1.0), ('sys', (0.0, 1.545, 5.500), 0.0, -65.0, .60), ('dock', (-.777, .720, 5.713), -62.0, 28.0, .62), ('rx', (.777, .720, 5.713), 62.0, 28.0, .62)]
+PLACE = [('main', ORIGIN, 0.0, 17.0, PS), ('sys', (0.0, .625, 6.215), 0.0, 75.0, .55), ('dock', (-.80, .50, 5.98), -73.0, 48.0, .55), ('rx', (.80, .50, 5.98), 73.0, 48.0, .55)]
 def axes (yaw, pitch): t, p = math.radians (yaw), math.radians (pitch); return np.array ((math.cos (t), 0, -math.sin (t))), np.array ((math.sin (t) * math.sin (p), math.cos (p), math.cos (t) * math.sin (p))), np.array ((-math.sin (t) * math.cos (p), math.sin (p), -math.cos (t) * math.cos (p)))
 CLS = {n: i + 1 for i, n in enumerate ('plate placard red key keysm collar steel chrome dark rubber grip knob wheel guard bezel lip black alu lens frame seal stud plateb slateb stripb steelb lampr lampa jewel hazard gkey redh white brass'.split ())}
 ATLAS = 4096; TPX = 4                    # texels a pixel on the faces
@@ -89,7 +91,7 @@ def rotz (cx, cy, deg):
 
 def unplace (q):
 	"""a point of the vessel's frame in the page's terms (x, y [px], h [mm])"""
-	d = np.asarray (q, float) - ORIGIN; return (d[0] * 1e3 / S + 960, 540 - float (d @ np.array (V_AXIS)) * 1e3 / S, float (d @ np.array (W_AXIS)) * 1e3)
+	d = (np.asarray (q, float) - ORIGIN) / PS; return (d[0] * 1e3 / S + 960, 540 - float (d @ np.array (V_AXIS)) * 1e3 / S, float (d @ np.array (W_AXIS)) * 1e3)
 
 class Grp:
 	"""a group of the mesh; its faces: (corners, class, does its edge wear, what is lettered on it: the number of an Art or 0)"""

@@ -288,7 +288,7 @@ def paint (A, S):
 	for a, b in D.get ('panes') or []:
 		a, b = np.asarray (a, np.float32), np.asarray (b, np.float32); q = p[near] - a; e = b - a
 		dp[near] = np.minimum (dp[near], np.linalg.norm (q - np.clip (q @ e / (e @ e), 0, 1)[:, None] * e, axis=1))
-	gap = np.where (dp < 0.045, 1.0 - smoothstep (0.0112, 0.0128, dp), gap)
+	gap = np.where (dp < 0.025, 1.0 - smoothstep (0.0112, 0.0128, dp), gap)
 	# (the side windows' frames are black and end in a clean edge of the mesh: no line on the white beside them)
 	gap[white & (ax > 0.5) & (np.abs (n[:, 0]) > 0.6) & (z > 3.78) & (z < 5.95) & (y > 0.72) & (y < 1.36)] = 0.0
 	halo = np.exp (-sd / 0.022)
@@ -497,7 +497,7 @@ def main ():
 	texdir = sys.argv[2] if len (sys.argv) > 2 else None
 	S = LIVERY
 	D = json.load (open (os.path.join (work, 'design.json')))
-	for key in ('top', 'low'):
+	for key in sys.argv[3:] or ('top', 'low'):          # (one atlas each: two runs can go side by side)
 		A = Atlas (work, key, D)
 		paint (A, S)
 		print (key, '%d texels painted of %d' % (len (A.idx), A.shape[0] * A.shape[1]))

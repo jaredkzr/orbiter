@@ -17,8 +17,9 @@ public:
 	explicit DgvCockpit (DeltaGliderV &ship);
 	~DgvCockpit ();
 	// The pages, and the virtual cockpit positions they are: Systems above Main, Docking below, Reactors to the right;
-	// BAR: the strip of page keys under every one of them (no position). SEAT: the position in the pilot's seat, to its left
-	enum PageId { MAIN, SYSTEMS, DOCKING, REACTORS, BAR, NPAGE, SEAT = NPAGE };
+	// BAR: the strip of page keys under every one of them (no position). SEAT: the position in the pilot's seat, to its left;
+	// PASSENGER: in a passenger's, further to the left: to look, nothing there is in reach
+	enum PageId { MAIN, SYSTEMS, DOCKING, REACTORS, BAR, NPAGE, SEAT = NPAGE, PASSENGER };
 	void Init (int page, UINT mesh);                    // a page's mesh index: its animations (clbkSetClassCaps)
 	void InitSeat (UINT mesh) { seat = mesh; }          // the 3D cockpit's shell: seat, housings
 	bool Load (int id);                                 // clbkLoadVC
@@ -50,9 +51,12 @@ private:
 	int view = MAIN;                                    // the cockpit position: a page, or SEAT
 	int at = MAIN;                                      // the page being worked on: one of those in view
 	UINT seat = 0;
-	bool InView (int p) const { return p == BAR || view == SEAT || p == view; }
+	bool Seated () const { return view >= SEAT; }       // in the 3D cockpit, all pages in their places
+	bool InView (int p) const { return p == BAR || Seated () || p == view; }
 	VECTOR3 InPlace (int p, const VECTOR3 &q) const;    // a point of a page's mesh, where the mesh stands in this view
 	void Place (int p) const;                           // the page's mesh to its place
+	void Lean ();                                       // seated, looking back: the head goes round its own headrest
+	double leant = 0;                                   // [m] to the right
 	void Top () const;                                  // the area that keeps the menu bar out of the view
 	void StepPage (double dt, bool power);
 	void DrawPage ();

@@ -17,6 +17,11 @@ local function takeoff(name, vback)
 	proc.wait_simdt(2)
 	check(name .. " stick", v:get_adcmode() == 7, "the control surfaces answer the stick from the start: mode " .. v:get_adcmode())
 	v:set_rcsmode(0)
+	local function aboard(n) return v:set_channel("dgv:passengers", n), v:get_channel("dgv:passengers") end
+	local a, na = aboard(4)
+	local b, nb = aboard(5)
+	local c, nc = aboard(0)
+	check(name .. " passengers", a and na == 4 and not b and nb == 4 and c and nc == 0, string.format("on the ground four board (%d), not five (%d), and leave (%d)", na, nb, nc))
 	local rcs = v:get_propellanthandle(1)
 	local r = {v = v, rcs0 = v:get_propellantmass(rcs), pmax = 0, wmax = 0, bank = 0, amax = 0, ground = 0, fell = 0}
 	local h0, t0 = v:get_altitude(ALTMODE.GROUND), oapi.get_simtime()

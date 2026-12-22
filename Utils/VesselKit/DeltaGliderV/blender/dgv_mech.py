@@ -883,7 +883,7 @@ def floods (col, S, sol):
 SCREENS = []
 
 def cabin (col, S, EYE):
-	"""the cabin's lamps and the instruments: the main panel under the glare shield, the pedestal, side consoles"""
+	"""the cabin's lamps and the instruments: the four panels, plain, for the look from outside"""
 	X, Y, Z = Vector ((1, 0, 0)), Vector ((0, 1, 0)), Vector ((0, 0, 1))
 	k = Kit (); c = S.lens.kit ('Console'); lc = S.lens.kit ('LampCabin')
 	lin = bpy.data.objects['CabinLining']; bm = L.bm_of (lin); T = L.BVHTree.FromBMesh (bm); bm.free ()
@@ -891,7 +891,7 @@ def cabin (col, S, EYE):
 		h = T.ray_cast (B ((x, .6, z)), B ((0, 1, 0))); return h[0].z if h[0] is not None else None
 	# two strips along the roof each side of the hatch, in two lengths
 	for s, nm in ((1, 'R'), (-1, 'L')):
-		for i, (za, zb) in enumerate (((5.30, 5.80), (4.10, 4.60))):
+		for i, (za, zb) in enumerate (((4.75, 5.25), (4.10, 4.60))):
 			y = min (y for y in (ceil (s * .50, za), ceil (s * .50, zb), ceil (s * .50, (za + zb) / 2)) if y is not None) - .016
 			p = Vector ((s * .50, y, (za + zb) / 2)); tilt = Vector ((0, (ceil (s * .5, zb) or y) - (ceil (s * .5, za) or y), zb - za)).normalized ()
 			d = Vector ((-s * .25, -1, 0)); d = (d - tilt * d.dot (tilt)).normalized ()
@@ -906,30 +906,20 @@ def cabin (col, S, EYE):
 		for lp, (a, b) in zip (f.loops, ((0, 0), (1, 0), (1, 1), (0, 1))): lp[c.uv].uv = ((cx + .98 - a * .96) / 4, 1 - (cy + 1 - .02 - b * .96) / 2)          # (4 x 2 cells; u runs to the reader's left: the ship's frame is left-handed)
 		f.normal_update ()
 		if f.normal.dot (B (n)) < 0: f.normal_flip ()
-	dy = EYE[1] - 1.10
-	# the main panel, facing aft and a little up
-	th = math.radians (16); v = Vector ((0, math.cos (th), math.sin (th))); n = Vector ((0, math.sin (th), -math.cos (th)))
-	pc = Vector ((0, .47 + dy * .3, 6.40))
-	k.box (pc - n * -.0 + n * -.012, (1.08, .36, .024), 'panel', u=-X, v=v, ch=.006)
-	for x, w, cell in ((.43, .22, 0), (.17, .22, 1), (-.17, .22, 1), (-.43, .22, 0)): screen (pc + X * x + v * .045 + n * .010, -X, v, w, .20, cell)
-	screen (pc + n * .010 + v * .045, -X, v, .085, .20, 2)
-	for i in range (12): k.box (pc + X * (-.49 + i * .089) - v * .115 + n * .006, (.040, .024, .014), ('grey', 'dark', 'grey', 'yellow')[i % 4], u=-X, v=v, ch=.003)
-	# the pedestal between the seats, its screens looking up and aft
-	pd = Vector ((0, .30, 6.02))
-	k.box (pd + Vector ((0, -.17, -.02)), (.26, .40, .62), 'grey', ch=.012); pv = Vector ((0, .22, .97)).normalized (); 
-	k.box (pd + Vector ((0, .045, 0)), (.28, .030, .60), 'panel', u=X, v=pv.cross (X) * -1, ch=.006)
-	pn = Vector ((0, pv.z, -pv.y)); base = pd + pn * .066
-	screen (base + pv * .15, -X, pv, .20, .20, 3); screen (base - pv * .10, -X, pv, .20, .12, 4)
-	for s in (1, -1): k.box (base + X * s * .05 - pv * .225 + pn * .030, (.022, .070, .050), 'dark', ch=.006); k.box (base + X * s * .05 - pv * .225 + pn * .072, (.040, .022, .036), 'yellow' if s < 0 else 'steel', ch=.005)
-	# side consoles with their screens and sticks
-	for s in (1, -1):
-		k.box ((s * .84, .16, 5.62), (.20, .26, .74), 'grey', ch=.012)
-		screen (Vector ((s * .84, .302, 5.80)), -X, Vector ((0, .05, 1)), .15, .22, 5); screen (Vector ((s * .84, .302, 5.52)), -X, Vector ((0, .05, 1)), .15, .16, 6)
-		k.cyl ((s * .80, .29, 5.36), (s * .795, .40, 5.375), .014, 10, 'dark'); k.turn ((s * .80, .288, 5.36), Y, [(.032, 0), (.028, .012), (.016, .022)], 14, 'rubber')
-	# overhead panel, looking down and aft
-	oy = min (ceil (0, 5.45) or 1.5, ceil (0, 5.75) or 1.5) - .03; ov = Vector ((0, .10, 1)).normalized (); on = -Vector ((0, ov.z, -ov.y))
-	k.box ((0, oy - .008, 5.62), (.44, .030, .34), 'panel', ch=.006); screen ((0, oy - .030, 5.66), X, ov, .16, .14, 7)
-	for i in range (12): k.box ((-.18 + (i % 6) * .072, oy - .028, 5.50 + .040 * (i // 6)), (.018, .018, .014), 'grey', ch=.002)
+	def axes (yaw, pitch): t, p = math.radians (yaw), math.radians (pitch); return Vector ((math.cos (t), 0, -math.sin (t))), Vector ((math.sin (t) * math.sin (p), math.cos (p), math.cos (t) * math.sin (p))), Vector ((-math.sin (t) * math.cos (p), math.sin (p), -math.cos (t) * math.cos (p)))
+	# the panels where the cockpit has them (dgv_panel_kit.PLACE): the main one, facing aft and a little up
+	x, v, n = axes (0, 17); pc = Vector ((0, .83, 6.53))
+	k.box (pc - n * .012, (.98, .38, .024), 'panel', u=-X, v=v, ch=.006)
+	for px, w, cell in ((.37, .18, 0), (.16, .18, 1), (-.16, .18, 1), (-.37, .18, 0)): screen (pc + X * px + v * .045 + n * .010, -X, v, w, .18, cell)
+	screen (pc + n * .010 + v * .045, -X, v, .085, .18, 2)
+	for i in range (12): k.box (pc + X * (-.44 + i * .08) - v * .125 + n * .006, (.036, .022, .014), ('grey', 'dark', 'grey', 'yellow')[i % 4], u=-X, v=v, ch=.003)
+	# the one under it, over the pilot's knees, and one at each wall
+	for c0, yaw, pitch, w, h, cells in (((0, .625, 6.215), 0, 75, .66, .36, (3, 4)), ((.80, .50, 5.98), 73, 48, .62, .34, (5, 6)), ((-.80, .50, 5.98), -73, 48, .62, .34, (5, 6))):
+		x, v, n = axes (yaw, pitch); c0 = Vector (c0); k.box (c0 - n * .022, (w, h, .044), 'panel', u=-x, v=v, ch=.006)
+		for px, cell in zip ((-.15, .15), cells): screen (c0 + x * px + v * .05 + n * .010, -x, v, .22, .17, cell)
+		for i in range (8): k.box (c0 + x * (-.24 + i * .068) - v * .11 + n * .006, (.030, .022, .014), 'grey', u=-x, v=v, ch=.003)
+	# the pilot's side stick
+	k.cyl ((.35, .50, 5.90), (.345, .61, 5.915), .014, 10, 'dark'); k.turn ((.35, .498, 5.90), Y, [(.032, 0), (.028, .012), (.016, .022)], 14, 'rubber')
 	k.cyl ((0, .2, 6.0), (0, .2, 6.001), .001, 3)
 	o = k.object ('CabinMech', col); o["dgv_inside"] = 1
 

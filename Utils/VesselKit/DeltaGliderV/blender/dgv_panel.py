@@ -83,17 +83,17 @@ def gear (p, x, y, h, l, a, b, name):
 
 HUD = (420, 24, 1500, 404)          # the head-up display's place in the pilot's picture (1920 x 1080, 40 degrees high)
 def hud ():
-	e, a, b, D = np.array ((0, 1.20, 5.30)), math.sin (math.radians (17)), math.cos (math.radians (17)), .90; f, u = np.array ((0, -a, b)), np.array ((0, b, a)); k = D * math.tan (math.radians (20)) / 540
+	e, a, b, D = np.array (EYE), math.sin (math.radians (17)), math.cos (math.radians (17)), .72; f, u = np.array ((0, -a, b)), np.array ((0, b, a)); k = D * math.tan (math.radians (20)) / 540
 	g = Grp ('Hud', 'hud'); g.flag = 8; g.quad (0, 0, 1, 1, 0); g.v = [unplace (e + f * D + np.array ((1., 0, 0)) * (x - 960) * k + u * (540 - y) * k) for x, y in ((HUD[0], HUD[1]), (HUD[2], HUD[1]), (HUD[2], HUD[3]), (HUD[0], HUD[3]))]
 
 # ---------------------------------------------------------------- frost on the windscreen
 
-FROST = (2048, 1024)          # its texture: the left pane's half beside the right one's
+FROST = (4096, 1024)          # its texture: the three panes' parts side by side
 FROST_N, FROST_D = 10, (.0050, .0068)          # sheets one over the other, and between which distances inside the glass [m]
 def frost (page, R, n):
 	"""thin sheets just inside a windscreen pane, their edge hidden in its seal. All show the same texture: together they close up
 	far sooner where it is dense, so the material's opacity alone takes the frost from the rim to the middle"""
-	g = Grp.all.get ('Frost') or Grp ('Frost', 'frost'); page.frost = getattr (page, 'frost', []); k = len (page.frost); W, H = FROST[0] // 2, FROST[1]
+	g = Grp.all.get ('Frost') or Grp ('Frost', 'frost'); page.frost = getattr (page, 'frost', []); k = len (page.frost); W, H = FROST[0] // 3, FROST[1]
 	u = np.array ((1., 0, 0)) - n * n[0]; u /= np.linalg.norm (u); v = np.cross (n, u); v = v if v[1] < 0 else -v; c = R.mean (0); N = len (R); M = []
 	for i in range (N): t = R[(i + 1) % N] - R[i - 1]; m = np.cross (t, n); m /= np.linalg.norm (m); M.append (m if m @ (R[i] - c) > 0 else -m)
 	E = R - np.array (M) * .009; E = E - ((E - c) @ n)[:, None] * n; p = np.stack ([(E - c) @ u, (E - c) @ v], -1); lo, sz = p.min (0), np.ptp (p, 0); q = (p - lo) / sz * (W - 8, H - 8) + (4, 4); page.frost.append (dict (poly=q.tolist (), size=sz.tolist ()))
@@ -186,7 +186,7 @@ def surround (page):
 		if not vs: break
 		q = [(v, sum ((e.other_vert (v).co for e in v.link_edges), Vector ()) / len (v.link_edges)) for v in vs]
 		for v, c in q: v.co = v.co.lerp (c, .5)
-	aside = [v for v in bm.verts if v[ly] < 0 and Z0 + .01 < v.co.z < 5.95 and v.co.y > .8 and not v.is_boundary]          # (the cloth over the side panes without creases)
+	aside = [v for v in bm.verts if v[ly] < 0 and Z0 + .01 < v.co.z < 6.25 and v.co.y > .5 and not v.is_boundary]          # (the cloth over the side panes without creases)
 	for k in range (12):
 		q = [sum ((e.other_vert (v).co for e in v.link_edges), Vector ()) / len (v.link_edges) for v in aside]
 		for v, c in zip (aside, q): v.co = v.co.lerp (c, .5)
@@ -201,33 +201,46 @@ def surround (page):
 	for f in bm.faces: face (g, m, [v.co[:] for v in f.verts], 'lip', (f.normal * sg)[:])
 	bm.normal_update (); bvh = BVHTree.FromBMesh (bm)
 	def wall (p, s):          # where a line from p to the side meets the lining
-		r = bvh.ray_cast (Vector ((s * abs (p[0]), p[1], p[2])), Vector ((s, 0, 0))); return (r[0].x if r[0] is not None else s * 1.2) + s * .03
-	at = lambda x, y, hh: np.array (ORIGIN) + np.array ((1., 0, 0)) * (x - 960) * S * 1e-3 + np.array (V_AXIS) * (540 - y) * S * 1e-3 + np.array (W_AXIS) * hh * 1e-3
+		r = bvh.ray_cast (Vector ((s * min (abs (p[0]), .3), max (p[1], Y0 + .012), p[2])), Vector ((s, 0, 0))); return (r[0].x if r[0] is not None else s * 1.2) + s * .03
+	at = lambda x, y, hh: np.array (ORIGIN) + (np.array ((1., 0, 0)) * (x - 960) * S * 1e-3 + np.array (V_AXIS) * (540 - y) * S * 1e-3 + np.array (W_AXIS) * hh * 1e-3) * PS
 	def sheet (rows, to):          # rows: points on the right half (the inner end); mirrored, run out to the wall
 		for s in (1, -1):
 			for a, b in zip (rows, rows[1:]):
 				q = [np.array ((s * a[0], a[1], a[2])), np.array ((s * b[0], b[1], b[2]))]; w = [np.array ((wall (p, s), p[1], p[2])) for p in q]; face (g, {}, [q[0], w[0], w[1], q[1]], 'lip', to)
-	sheet ([at (1905, y, -7) for y in np.linspace (436, 1083, 8)], W_AXIS)          # beside the panel
-	low = at (960, 1083, -1.5); sheet ([low, (0, Y0, low[2] - .03)], W_AXIS)          # under it, to the floor
-	sheet ([at (960, 434, 4)] + [(0, y, z) for y, z in ((.955, 6.34), (.915, 6.62), (.865, 6.92), (.80, 7.2), (.70, 7.41))], (0, 1, 0))          # the deck
-	sheet ([(0, Y0 + .002, z) for z in np.linspace (Z0, 6.6, 6)], (0, 1, 0))          # the floor
+	# the deck from the glare shield to the windscreen, and the slope beside the panel: both fall away outwards, under the side panes
+	low = min ((p for L, c, n in panes if c[2] > 6 and c[0] > .3 for p in L), key=lambda p: p[1] - .3 * p[0])[1] - .065; xs = np.linspace (0, 1, 9); fall = lambda t: (lambda q: q * q * (3 - 2 * q)) (min (1.0, t / .55))
+	def out (p, t, s): return np.array ((s * p[0] + (wall ((0, min (p[1], low), p[2]), s) - s * p[0]) * t, p[1], p[2]))
+	def field (rows, s, to):
+		mk = {}
+		for a, b in zip (rows, rows[1:]):
+			for i in range (len (a) - 1): face (g, mk, [a[i], b[i], b[i + 1], a[i + 1]], 'lip', to)
+	top, x0 = at (960, 434, 4), at (1914, 540, 0)[0]; ZY = [(top[2], top[1])] + [(6.60, .972), (6.75, .912), (6.90, .855), (7.05, .795), (7.25, .70), (7.41, .62)]
+	for s in (1, -1):
+		field ([[np.array ((s * x0 * q, y, z)) for q in (0, .5, 1)] + [out ((x0, y + (min (y, low - max (0, z - 6.9) * .35) - y) * fall (t), z), t, s) for t in xs[1:]] for z, y in ZY], s, (0, 1, 0))
+		base = at (960, 1083, 0); slope = V_AXIS[2] / V_AXIS[1]
+		field ([[out ((x0 - .004, y, base[2] + .006 + (y - base[1]) * slope), t, s) for t in xs for y in [base[1] + (top[1] + (min (top[1], low) - top[1]) * fall (t) - base[1]) * k]] for k in (-.9, -.45, 0, .17, .33, .5, .67, .83, 1)], s, W_AXIS)
+	FL = dgv_seat.FLOOR; under = at (960, 1083, -1.5); sheet ([under, (0, under[1] - .004, 6.70)], (0, -1, 0)); sheet ([(0, under[1], 6.70), (0, FL, 6.70)], (0, 0, -1))          # the footwell, under the panel
+	for s in (1, -1):          # below the lining the walls go straight down to the floor
+		zs = np.linspace (Z0, 6.72, 15); field ([[np.array ((wall ((0, 0, z), s) - s * .034, y, z)) for z in zs] for y in (Y0 + .03, Y0 - .16, FL)], s, (-s, 0, 0))
+	sheet ([(0, FL, z) for z in np.linspace (Z0, 6.72, 7)], (0, 1, 0))          # the floor
 	mid = np.array ((0, 1.0, Z0 + .002)); ring = []          # the bulkhead behind: out to the lining all round
 	for a in np.radians (np.arange (0, 360, 5)):
 		d = np.array ((math.cos (a), math.sin (a), 0)); h = bvh.ray_cast (Vector (mid + (0, 0, .012)), Vector (d)); q = (h[3] if h[0] is not None else .9 if d[1] > 0 else 9) + .02
-		ring.append (mid + d * min (q, (1.0 - Y0) / -d[1] if d[1] < -1e-6 else 9))
-	ring += [np.array ((wall ((s, Y0 + .01, Z0 + .014), s), Y0, Z0 + .002)) for s in (1, -1)]; ring.sort (key=lambda p: math.atan2 (p[1] - 1.0, p[0]))
+		ring.append (mid + d * min (q, (1.0 - FL) / -d[1] if d[1] < -1e-6 else 9))
+	ring += [np.array ((wall ((s, Y0 + .01, Z0 + .014), s), FL, Z0 + .002)) for s in (1, -1)]; ring.sort (key=lambda p: math.atan2 (p[1] - 1.0, p[0]))
 	mk = {}
 	for i in range (len (ring)): face (g, mk, [mid, ring[i], ring[(i + 1) % len (ring)]], 'lip', (0, 0, 1))
-	for A, cA, nA in panes:          # the posts between two side panes: cloth from the one frame to the other
+	for A, cA, nA in panes:          # the posts between two side panes, and beside the windscreen's middle one: cloth from the one frame to the other
 		for B, cB, nB in panes:
-			if cA[2] < 6 and cB[2] < cA[2] and cA[0] * cB[0] > 0:
+			if cA[2] < 6 and cB[2] < cA[2] and cA[0] * cB[0] > 0 or cA[2] > 6 and cB[2] > 6 and abs (cA[0]) < .1 < abs (cB[0]):
 				P2, Q2 = rounded (A), rounded (B); fine = [P2[i] + (P2[(i + 1) % len (P2)] - P2[i]) * t for i in range (len (P2)) for t in np.linspace (0, 1, 6, False)]; near = [(p, foot (Q2, p)) for p in fine]; ds = [np.linalg.norm (p - q) for p, q in near]; i0 = [i for i in range (len (ds)) if ds[i] < min (ds) * 1.12]; mids = np.array ([(near[i][0] + near[i][1]) / 2 for i in i0]); c0 = mids.mean (0)
 				e = np.linalg.svd (mids - c0)[2][0]; e = e if e[1] > 0 else -e; no = nA + nB; no /= np.linalg.norm (no); w = np.cross (e, no); w /= np.linalg.norm (w); hw = min (ds) / 2 - .042; k = (mids - c0) @ e
 				w = w if w @ (cB - cA) > 0 else -w; row = lambda t, zA, fA, zB, fB: (c0 + e * t + no * zA - w * hw * fA, c0 + e * t + no * zB + w * hw * fB)
 				L2 = [row (k.min () - .07, .034, 1, .034, 1), row (k.min () - .02, .042, 1, .042, 1), row (k.max () + .02, .042, 1, .042, 1), row (k.max () + .08, .034, 1.7, .045, 1.3), row (k.max () + .13, .022, 2.2, .034, 1.6)]          # (its ends sink into the lining)
+				if cA[2] > 6: L2 = [row (k.min () - .03, .036, 1, .036, 1), row (k.min () + .02, .044, 1, .044, 1), row (k.max () - .02, .044, 1, .044, 1), row (k.max () + .03, .036, 1, .036, 1)]
 				for a, b in zip (L2, L2[1:]): face (g, {}, [a[0], b[0], b[1], a[1]], 'lip', nA)
 	# frames
-	F = Grp ('SurroundFrame', 'parts')
+	F = Grp ('SurroundFrame', 'parts'); F.dens = PS          # (drawn in the vessel's size: as many texels a metre there as before)
 	PR = [(-.010, .002, 'seal'), (-.0105, .007, 'seal'), (-.006, .012, 'seal'), (.002, .013, 'seal'), (.034, .040, 'frame'), (.036, .046, 'frame'), (.039, .049, 'frame'), (.066, .049, 'frame'), (.070, .047, 'frame'), (.071, .030, 'frame')]
 	for L, c, n in panes:
 		if c[2] > 6: frost (page, rounded (L), n)
@@ -246,8 +259,6 @@ def surround (page):
 			for a, b in zip (rg, rg[1:]):
 				for i in range (10): face (F, mk, [a[i], b[i], b[(i + 1) % 10], a[(i + 1) % 10]], 'stud', (a[i] - p) + n * .003)
 			face (F, mk, rg[2], 'stud', n)
-	for s in (-1, 1):          # the glare shield's lip carried on to the walls
-		e = wall (at (1920, 480, 10), s) * 1e3 / S + 960; F.bar (LIP (), *((1921, e) if s > 0 else (e, -1)), 'lip', .5, 1, False)
 	page.lining = bvh; bm.free ()
 
 # ---------------------------------------------------------------- the pages that fill the screen
@@ -458,7 +469,7 @@ def unwrap (DS, places):
 					q = (p.mean (1) - lo) / sz - .5; k = np.where (np.abs (q[:, 0]) * sz[0] - sz[0] / 2 > np.abs (q[:, 1]) * sz[1] - sz[1] / 2, q[:, 0] > 0, 2 + (q[:, 1] > 0)); parts += [f[k == i] for i in range (4) if (k == i).any ()]
 				else: parts.append (f)
 			for f in parts:
-				s = ppm * dens[f[0]]; u, v = flat (g['P'][f], d[f[0]]); s = min (s, 150 / max (np.ptp (u), np.ptp (v), 1e-6)) if g['k'] != 1 else s; u0, v0 = u.min (), v.min (); r = REFS[g['ink'][f[0]]]; n_isl += 1
+				s = ppm * dens[f[0]]; u, v = flat (g['P'][f], d[f[0]]); s = min (s, 150 / max (np.ptp (u), np.ptp (v), 1e-6)) if g['k'] < .5 else s; u0, v0 = u.min (), v.min (); r = REFS[g['ink'][f[0]]]; n_isl += 1
 				if r and d[f[0]] == 0:          # (a lettered face's texels lie the same way round its middle)
 					ox, oy, _ = O (r[1], r[2], 0); oy = -oy; u0 = math.floor ((u0 - ox) * s + 1e-3) / s + ox; v0 = math.floor ((v0 - oy) * s + 1e-3) / s + oy
 				U, V_ = (u - u0) * s, (v - v0) * s
@@ -494,7 +505,7 @@ def unwrap (DS, places):
 
 def scene (page, D, G_):
 	Q = {n: (place (g['P']), turn (g['N'])) for n, g in D.items ()}; col = bpy.data.collections.new (page.id); bpy.context.scene.collection.children.link (col); m = om.MeshFile (); mats, texs = {}, {}
-	M = Matrix (((1, 0, 0, ORIGIN[0]), (0, -W_AXIS[2], V_AXIS[2], ORIGIN[2] + W_AXIS[2] * FACE * 1 - V_AXIS[2] * 1.17), (0, -W_AXIS[1], V_AXIS[1], ORIGIN[1] + W_AXIS[1] * FACE - V_AXIS[1] * 1.17), (0, 0, 0, 1)))          # (place () in Blender's axes)
+	M = Matrix (((PS, 0, 0, ORIGIN[0]), (0, -W_AXIS[2] * PS, V_AXIS[2] * PS, ORIGIN[2] + (W_AXIS[2] * FACE - V_AXIS[2] * 1.17) * PS), (0, -W_AXIS[1] * PS, V_AXIS[1] * PS, ORIGIN[1] + (W_AXIS[1] * FACE - V_AXIS[1] * 1.17) * PS), (0, 0, 0, 1)))          # (place () in Blender's axes)
 	for name, g in D.items ():
 		T, uv = g['T'], g['uv']; mt = material (G_[name].mat, page.id)
 		# the Orbiter group: vertices split where normals or texture places differ
@@ -537,16 +548,16 @@ def header (path, ns, mesh, page, D, texs):
 	if page.places: o += ['const UINT T_Dyn = %d;' % tex ('dgvp_%s_dyn' % page.id), 'const int DYN_W = %d, DYN_H = %d;' % page.dyn]
 	else: o += ['const UINT T_Dyn = 0;     // (no displays)', 'const int DYN_W = 1, DYN_H = 1;']
 	if 'Hud' in D: o += ['const UINT T_Hud = %d;' % tex ('dgvp_hud'), 'const double ASPECT_HUD = %.4f;     // width / height' % ((HUD[2] - HUD[0]) / (HUD[3] - HUD[1])), '// the quad\'s place in the pilot\'s picture of 1920 x 1080, 40 degrees high: left, top, right, bottom', 'const int HUD_X0 = %d, HUD_Y0 = %d, HUD_X1 = %d, HUD_Y1 = %d;' % HUD]
-	o += ['', '// the panel\'s place: the middle of its page, the way up along the face, the way out of it to the pilot (x runs right)', 'const VECTOR3 ORIGIN = %s, V_AXIS = %s, W_AXIS = %s;' % (f3 (ORIGIN), f3 (V_AXIS), f3 (W_AXIS)), '', 'struct Control { const char *name; UINT group; VECTOR3 pivot, axis; double travel; VECTOR3 quad[4]; int stops; };', 'const Control CONTROL[] = {']
-	for n, g, p, a, t, q, st in page.controls: o.append ('\t{"%s", G_%s, %s, %s, %.5f, {%s}, %d},' % (n, g, f3 (place (p)), f3 (turn (a)), t, ', '.join (f3 (place (c)) for c in q), st))
+	o += ['', '// the panel\'s place: the middle of its page, the way up along the face, the way out of it to the pilot (x runs right)', 'const VECTOR3 ORIGIN = %s, V_AXIS = %s, W_AXIS = %s;' % (f3 (ORIGIN), f3 (V_AXIS), f3 (W_AXIS)), 'const double SCALE = %.3f;     // of the page: its drawing\'s pixel is 0.62 mm times this' % PS, '', 'struct Control { const char *name; UINT group; VECTOR3 pivot, axis; double travel; VECTOR3 quad[4]; int stops; };', 'const Control CONTROL[] = {']
+	for n, g, p, a, t, q, st in page.controls: o.append ('\t{"%s", G_%s, %s, %s, %.5f, {%s}, %d},' % (n, g, f3 (place (p)), f3 (turn (a)), t * (1 if n.startswith (('Wheel', 'Knob', 'Tog', 'Guard', 'Rot')) else PS), ', '.join (f3 (place (c)) for c in q), st))
 	if not page.controls: o.append ('\t{0},     // (none)')
 	o += ['};', 'const int NCONTROL = %d;' % len (page.controls)]
-	if any (c[0] == 'LeverMainL' for c in page.controls): o += ['const double MAIN_RETRO = %.5f;     // the main levers\' way down from 0 to full retro [m]' % (54 * S * 1e-3)]
+	if any (c[0] == 'LeverMainL' for c in page.controls): o += ['const double MAIN_RETRO = %.5f;     // the main levers\' way down from 0 to full retro [m]' % (54 * S * PS * 1e-3)]
 	o += ['const double STEP_%s = %.6f;     // one tooth of the wheel [rad]' % s for s in getattr (page, 'steps', {}).items ()]
 	if page.places: o += ['', 'struct Display { const char *name; UINT group; int x0, y0, x1, y1; };', 'const Display DISPLAY[] = {'] + ['\t{"%s", G_Displays, %d, %d, %d, %d},' % q for q in page.places] + ['};', 'const int NDISPLAY = %d;' % len (page.places)]
 	else: o += ['', 'struct Display { const char *name; UINT group; int x0, y0, x1, y1; };', 'const Display DISPLAY[] = {{0, 0, 0, 0, 0, 0}};     // (none)', 'const int NDISPLAY = 0;']
 	lit = [n for n in names if n.startswith (('Lit', 'Lamp'))]; o += ['', '// the lit parts: shown only while lit', 'struct LitGroup { const char *name; UINT group; };', 'const LitGroup LIT[] = {'] + ['\t{"%s", G_%s},' % (n, n) for n in lit] + ['};', 'const int NLIT = %d;' % len (lit)]
-	if page.id == 'seat': o += ['', '// where the pages stand (whole meshes, about the page\'s middle on its face): middle [m], yaw, pitch [degrees], scale; Main\'s is its own place', 'struct Place { const char *page; VECTOR3 middle; double yaw, pitch, scale; };', 'const Place PLACE[] = {'] + ['\t{"%s", %s, %.1f, %.1f, %.3f},' % (k, f3 (c), a, b, z) for k, c, a, b, z in PLACE] + ['};', 'const int NPLACE = %d;' % len (PLACE)]
+	if page.id == 'seat': o += ['', '// where the pages stand (whole meshes, about the page\'s middle on its face): middle [m], yaw, pitch [degrees], scale (to the mesh as it is); Main\'s is its own place', 'struct Place { const char *page; VECTOR3 middle; double yaw, pitch, scale; };', 'const Place PLACE[] = {'] + ['\t{"%s", %s, %.1f, %.1f, %.3f},' % (k, f3 (c), a, b, z / PS) for k, c, a, b, z in PLACE] + ['};', 'const int NPLACE = %d;' % len (PLACE)]
 	side = [n for n in names if n.startswith ('Side')]
 	if side: o += ['', '// what lies beyond the page, for the flat view: hidden in the 3D cockpit', 'const UINT SIDE_GRP[] = {%s};' % ', '.join ('G_' + n for n in side), 'const int NSIDE_GRP = %d;' % len (side)]
 	o += ['', '} // namespace ' + ns, '', '#endif // !' + g_]; open (path, 'w').write ('\n'.join (o) + '\n')

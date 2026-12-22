@@ -367,7 +367,7 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 
 	MakeLights ();
 	SetMeshVisibilityMode (AddMesh (oapiLoadMeshGlobal ("DeltaGliderV\\dgvb")), MESHVIS_EXTERNAL | MESHVIS_VC);
-	SetCameraOffset (_V(-dgvhull::EYE.x, dgvhull::EYE.y, dgvhull::EYE.z));   // (the pilot: the left seat)
+	SetCameraOffset (dgvhull::EYE);
 	// the panel, in the virtual cockpit mode only
 	cockpit = std::make_unique<DgvCockpit> (*this);
 	const char *page[DgvCockpit::NPAGE] = {"dgvp", "dgvp_sys", "dgvp_dock", "dgvp_rx", "dgvp_bar"};
@@ -494,7 +494,7 @@ void DeltaGliderV::clbkVisualCreated (VISHANDLE vis, int refcount)
 bool DeltaGliderV::clbkLoadGenericCockpit ()
 {
 	cockpit->Leave ();
-	SetCameraOffset (_V(-dgvhull::EYE.x, dgvhull::EYE.y, dgvhull::EYE.z));
+	SetCameraOffset (dgvhull::EYE);
 	return true;
 }
 
@@ -661,6 +661,21 @@ void DeltaGliderV::clbkLoadStateEx (FILEHANDLE scn, void *status)
 		}
 		if (!used) ParseScenarioLineEx (line, status);
 	}
+}
+
+// The passengers breathe with the pilot (the systems' crew count, saved as SYS CREW). They come and go only where
+// there is somewhere to go: on the ground or docked
+int DeltaGliderV::Passengers () const
+{
+	return host.Active () ? std::clamp (host.Sys ().Air ().CrewCount () - 1, 0, MAX_PASSENGERS) : 0;
+}
+
+bool DeltaGliderV::Board (int n)
+{
+	if (!host.Active () || host.CrewLocked () || n < 0 || n > MAX_PASSENGERS) return false;
+	if (!GroundContact () && !DockingStatus (0)) { Message ("Passengers board and leave on the ground or docked"); return false; }
+	host.Sys ().Air ().SetCrewCount (1 + n);
+	return true;
 }
 
 void DeltaGliderV::clbkSaveState (FILEHANDLE scn)
@@ -1255,6 +1270,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 				return Command ((DoorId)i, c->value > 0.5) ? 1 : 0;
 			}
 		}
+		if (msgid == VMSG_CHANNEL_SET && name == "dgv:passengers") return Board ((int)std::lround (c->value)) ? 1 : 0;
 		if (msgid == VMSG_CHANNEL_SET && name == "sys:ctrl:rad_switch") return Command (RADIATOR, c->value > 0.5) ? 1 : 0; // (the dynamic-pressure check)
 		if (msgid == VMSG_CHANNEL_GET) {
 			for (int i = 0; i < NCIRCUIT; i++) if (name == std::string ("dgv:lamp:") + CIRCUIT[i].name) { c->value = lampLevel[i]; return 1; }
@@ -1263,6 +1279,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			if (name == "dgv:frost" || name == "dgv:pane") { c->value = name == "dgv:frost" ? frost : pane; return 1; }
 			if (name == "dgv:camera") { c->value = cameras.at; return 1; }
 			if (name == "dgv:pictures") { c->value = cameras.asked; return 1; }
+			if (name == "dgv:passengers") { c->value = Passengers (); return 1; }
 			if (name == "dgv:locked") { c->value = host.CrewLocked () ? 1 : 0; return 1; }
 			return host.Channel (name, c->value) ? 1 : 0;
 		}

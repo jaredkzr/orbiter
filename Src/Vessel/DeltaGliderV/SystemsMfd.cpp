@@ -113,6 +113,9 @@ bool SystemsMfd::Update (oapi::Sketchpad *skp)
 		int c = (int)s.Warn().Crew ();
 		std::snprintf (buf, sizeof buf, "Crew: %s", CREW[c]);
 		Line (skp, row++, buf, c ? AMBER : GREEN);
+		std::snprintf (buf, sizeof buf, "Aboard: pilot, %d of %d passengers", dg->Passengers (), DeltaGliderV::MAX_PASSENGERS);
+		Line (skp, row++, buf);
+		if (dg->GroundContact () || dg->DockingStatus (0)) Line (skp, row++, "UP / DN: passengers aboard", GREY);
 		break; }
 	case 3: { // ALERTS
 		auto &a = s.Warn().Active ();
@@ -149,8 +152,8 @@ bool SystemsMfd::ConsumeKeyBuffered (DWORD key)
 	auto sw = Switches (dg);
 	switch (key) {
 	case OAPI_KEY_P: page = (page + 1) % 4; InvalidateDisplay (); return true;
-	case OAPI_KEY_U: if (cursor > 0) cursor--; InvalidateDisplay (); return true;
-	case OAPI_KEY_N: if (cursor + 1 < (int)sw.size ()) cursor++; InvalidateDisplay (); return true;
+	case OAPI_KEY_U: if (page == 2) dg->Board (dg->Passengers () + 1); else if (cursor > 0) cursor--; InvalidateDisplay (); return true;
+	case OAPI_KEY_N: if (page == 2) dg->Board (dg->Passengers () - 1); else if (cursor + 1 < (int)sw.size ()) cursor++; InvalidateDisplay (); return true;
 	case OAPI_KEY_T:
 		if (page == 0 && cursor < (int)sw.size ()) {
 			if (sw[cursor] == "rad_switch") dg->ToggleRadiator (); else h.Toggle (sw[cursor]);

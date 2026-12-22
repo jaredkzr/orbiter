@@ -141,7 +141,7 @@ waitfor @vc.120
 click @vc.120
 wait 3
 lua is ("seat_main", ctl ("hov_level"), 1)
-lua look (0, 55)
+lua look (0, -45)
 wait 5
 click @vc.327
 wait 3
@@ -161,11 +161,21 @@ click @vc.503
 wait 3
 lua is ("seat_docking", ctl ("lt_flood"), 1)
 
+# the passenger's seat, left of the pilot's: nothing is in reach there; nobody boards in flight
+lua oapi.set_panel (6)
+wait 10
+lua check ("passenger_view", vessel.get_focusinterface():get_cameraoffset ().z < 5, "the eye is not in the passenger's seat")
+lua is ("nobody_aboard", v:get_channel ("dgv:passengers"), 0)
+lua check ("no_boarding", not v:set_channel ("dgv:passengers", 3) and v:get_channel ("dgv:passengers") == 0, "passengers boarded in orbit")
+lua oapi.set_panel (5)
+wait 10
+
 # and back to a page by its key
 lua look (0, -30)
-wait 5
+wait 25
 click @vc.900
 wait 10
+lua check ("page_key_view", math.abs (vessel.get_focusinterface():get_cameradefaultdirection ().y) > 0.1, "still in the seat")
 waitfor @vc.115
 click @vc.115
 wait 3

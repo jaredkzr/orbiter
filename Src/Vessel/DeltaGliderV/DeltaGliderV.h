@@ -47,6 +47,9 @@ public:
 
 	SystemsHost &Host () { return host; }
 	void Message (const std::string &text);
+	static const int MAX_PASSENGERS = 4;
+	int Passengers () const;                            // aboard, besides the pilot: they breathe
+	bool Board (int n);                                 // so many aboard from now on (on the ground or docked only)
 
 	enum DoorId { GEAR, NOSE, HATCH, RCOVER, RADIATOR, BRAKE, BAY, HOVER, NDOOR };
 	DgvDoor door[NDOOR];

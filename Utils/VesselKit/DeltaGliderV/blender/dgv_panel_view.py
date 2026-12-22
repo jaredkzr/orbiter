@@ -57,8 +57,8 @@ for o in bpy.data.objects:
 	if n == 'Frost' and not FROST: o.hide_render = True
 	elif n == 'Frost':
 		import bmesh
-		b_ = bmesh.new (); b_.from_mesh (o.data); b_.normal_update (); side = lambda f: f.calc_center_median ().x > 0; ref = [max ((f for f in b_.faces if side (f) == k), key=lambda f: f.calc_area ()).normal.copy () for k in (False, True)]
-		dep = {f: f.calc_center_median ().dot (ref[side (f)]) for f in b_.faces}; lo = [min (v for f, v in dep.items () if side (f) == k) for k in (False, True)]; bmesh.ops.delete (b_, geom=[f for f, v in dep.items () if v > lo[side (f)] + 1e-4], context='FACES'); print ('frost: %d faces kept' % len (b_.faces)); b_.to_mesh (o.data)
+		b_ = bmesh.new (); b_.from_mesh (o.data); b_.normal_update (); side = lambda f: (lambda x: 0 if x < -.45 / .8 else 2 if x > .45 / .8 else 1) (f.calc_center_median ().x); ref = [max ((f for f in b_.faces if side (f) == k), key=lambda f: f.calc_area ()).normal.copy () for k in range (3)]
+		dep = {f: f.calc_center_median ().dot (ref[side (f)]) for f in b_.faces}; lo = [min (v for f, v in dep.items () if side (f) == k) for k in range (3)]; bmesh.ops.delete (b_, geom=[f for f, v in dep.items () if v > lo[side (f)] + 1e-4], context='FACES'); print ('frost: %d faces kept' % len (b_.faces)); b_.to_mesh (o.data)
 	if n.startswith (('Lit', 'Lamp')) and n not in ON + ('LampCabin',) and 'all' not in a: o.hide_render = True
 cam = bpy.data.objects.new ('cam', bpy.data.cameras.new ('cam')); sc.collection.objects.link (cam); sc.camera = cam; cam.data.sensor_fit = 'VERTICAL'; cam.data.clip_start = .01
 def aim (pos, at, fov): cam.location = pos; cam.rotation_euler = (Vector (at) - Vector (pos)).to_track_quat ('-Z', 'Y').to_euler (); cam.data.angle = math.radians (fov)
@@ -66,9 +66,9 @@ P = lambda x, y, h=0: Vector (((x - 960) * S, 6.42 - h, 1.17 - (y - 540) * S))
 if view == 'front': aim ((0, 5.50, 1.17), (0, 6.42, 1.17), 2 * math.degrees (math.atan (540 * S / .92)))
 elif view == 'strip': aim ((0, 5.50, 1.17 - 22 * S), (0, 6.42, 1.17 - 22 * S), 2 * math.degrees (math.atan (562 * S / .92)))
 elif view == 'cabin':
-	y = math.radians (float (next ((v[4:] for v in a if v.startswith ('yaw=')), 0))); e = Vector ((0, 5.30, 1.20)); aim (e, e + Vector ((math.sin (y), math.cos (y), -math.tan (math.radians (17)))), 40)
+	y = math.radians (float (next ((v[4:] for v in a if v.startswith ('yaw=')), 0))); e = Vector ((0, 5.75, 1.17)); aim (e, e + Vector ((math.sin (y), math.cos (y), -math.tan (math.radians (17)))), 40)
 elif view == 'seat':          # (from the pilot's eye, or eye=x,y,z [vessel]: yaw to the right, pitch up)
-	y, p = math.radians (word ('yaw', 0)), math.radians (word ('pitch', 0)); q = next ((v[4:] for v in a if v.startswith ('eye=')), '0,1.2,5.3').split (','); e = Vector ((float (q[0]), float (q[2]), float (q[1]))); aim (e, e + Vector ((math.sin (y) * math.cos (p), math.cos (y) * math.cos (p), math.sin (p))), word ('fov', 60))
+	y, p = math.radians (word ('yaw', 0)), math.radians (word ('pitch', 0)); q = next ((v[4:] for v in a if v.startswith ('eye=')), '0,1.17,5.75').split (','); e = Vector ((float (q[0]), float (q[2]), float (q[1]))); aim (e, e + Vector ((math.sin (y) * math.cos (p), math.cos (y) * math.cos (p), math.sin (p))), word ('fov', 60))
 elif view == 'angle': c = P (440, 790); aim (c + Vector ((.33, -.52, .20)), c, 33)
 else:
 	x, y, sp, yaw, pit = (float (v) for v in view.split (',')); c = P (x, y); d = Vector ((math.sin (math.radians (yaw)) * math.cos (math.radians (pit)), -math.cos (math.radians (yaw)) * math.cos (math.radians (pit)), math.sin (math.radians (pit)))); D = .6

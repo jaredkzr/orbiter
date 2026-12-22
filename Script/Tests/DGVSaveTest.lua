@@ -14,6 +14,8 @@ local C = dofile("Script/Tests/DGVChannels.lua")
 local function main()
 	proc.wait_frames(2)
 	local v = vessel.get_interface("SV")
+	check("passengers", v:get_channel("dgv:passengers") == 3 and not v:set_channel("dgv:passengers", 1) and v:get_channel("dgv:passengers") == 3,
+		"three aboard from the scenario; nobody leaves in flight")
 	v:set_channel("sys:ctrl:lights", 0)
 	v:set_channel("sys:ctrl:bay_power", 1)
 	v:set_channel("sys:ctrl:rx1_mode", 3)

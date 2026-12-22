@@ -57,15 +57,16 @@ TOP_KEYS = {
 	-2.8: [(0, 1.33), (.60, 1.33), (1.14, 1.31), (1.60, .78), (1.95, .10), (2.38, -.30)],
 	-6.9: [(0, .35), (.60, .35), (1.12, .33), (1.30, -.10), (1.60, -.35), (2.35, -.43)],
 }
-# the cabin's facets: the windscreen is two flat panes in a V (centre post foremost). Cage points moved
-# along z (station, point): dz, and creased cage edges
-WS_BASE, WS_TOP = 7.3, 6.15
-CABIN_DZ = {(WS_BASE, 1): -0.50, (WS_BASE, 2): -0.72, (WS_BASE, 3): -0.62, (WS_BASE, 4): -0.25,
-            (WS_TOP, 1): None, (WS_TOP, 2): -0.62, (WS_TOP, 3): -0.42, (WS_TOP, 4): -0.15}   # None: placed so the pane is flat
+# the cabin's facets: the windscreen is three flat panes, one looking ahead and one each side of it. Cage points moved
+# to their places (station, point): (x, y, z), z None: placed so that the side pane's facet is flat; others moved along z: dz.
 # creases along the ship (point index: [(from station, to station, crease)]) and across it (station: [(from point, to point, crease)])
 # (sharp round the windscreen's facets; behind it the cabin's edges are firm but rounded, and fade into the body:
 # a full crease that stops at a corner leaves a hard ridge with a kink in the skin above the side panes)
-CREASE_Z = {1: [(8.7, 8.0, 0.3), (8.0, 7.7, 0.8), (7.7, WS_BASE, 1.0), (WS_TOP, 5.4, 0.7), (5.4, 4.5, 0.6), (4.5, 3.6, 0.45)],
+WS_BASE, WS_TOP = 7.3, 6.15
+WS_AT = {(WS_BASE, 0): (0, .87, 7.07), (WS_BASE, 1): (.48, .87, 7.07), (WS_BASE, 2): (.95, .62, None),
+         (WS_TOP, 0): (0, 1.555, 6.04), (WS_TOP, 1): (.43, 1.555, 6.04), (WS_TOP, 2): (.93, 1.32, 5.60)}
+CABIN_DZ = {(WS_BASE, 3): -0.62, (WS_BASE, 4): -0.25, (WS_TOP, 3): -0.42, (WS_TOP, 4): -0.15, (5.4, 1): -0.10, (5.4, 2): -0.30}
+CREASE_Z = {1: [(8.0, 7.7, 0.3), (7.7, WS_BASE, 0.7), (WS_TOP, 5.4, 0.6), (5.4, 4.5, 0.5), (4.5, 3.6, 0.45)],
             2: [(7.7, WS_BASE, 0.7), (WS_BASE, WS_TOP, 1.0), (WS_TOP, 5.4, 0.5), (5.4, 4.5, 0.5), (4.5, 3.6, 0.5)],
             3: [(WS_BASE, WS_TOP, 0.8), (WS_TOP, 4.5, 0.4), (4.5, 3.6, 0.3)]}
 CREASE_X = {7.7: [(0, 2, 0.4)], WS_BASE: [(0, 3, 1.0)], WS_TOP: [(0, 2, 1.0), (2, 3, 0.2)]}
@@ -134,20 +135,18 @@ def section (z):
 		pts[5] = (pts[5][0], pts[5][1], zw); pts[13] = (pts[13][0], pts[13][1], zw)
 	return pts
 
-PANES = [(STATIONS.index (WS_BASE), 0)]      # cage faces (station index, point index) that are windscreen panes
+PANES = [(STATIONS.index (WS_BASE), 0), (STATIONS.index (WS_BASE), 1)]      # cage faces (station index, point index) that are windscreen panes
 
 def cage (col):
 	secs = [section (z) for z in STATIONS]
 	# the cabin's facets
 	for (zs, k), dz in CABIN_DZ.items ():
-		j = STATIONS.index (zs)
-		x, y, z = secs[j][k]
-		if dz is None:          # in the plane of the pane's other three corners
-			a, b, d = Vector (secs[j - 1][k - 1]), Vector (secs[j][k - 1]), Vector (secs[j - 1][k])
-			n = (b - a).cross (d - a)
-			z = a.z - (n.x * (x - a.x) + n.y * (y - a.y)) / n.z
-		else: z += dz
-		secs[j][k] = (x, y, z)
+		x, y, z = secs[STATIONS.index (zs)][k]; secs[STATIONS.index (zs)][k] = (x, y, z + dz)
+	at = {q: Vector (p) for q, p in WS_AT.items () if p[2] is not None}
+	a, b, d = at[WS_BASE, 1], at[WS_TOP, 1], at[WS_TOP, 2]; n = (b - a).cross (d - a)
+	for (zs, k), (x, y, z) in WS_AT.items ():
+		if z is None: z = a.z - (n.x * (x - a.x) + n.y * (y - a.y)) / n.z
+		secs[STATIONS.index (zs)][k] = (x, y, z)
 	bm = bmesh.new ()
 	vs = [[bm.verts.new (B (p)) for p in s] for s in secs]
 	tip = bm.verts.new (B ((0, YLE, NOSE)))
@@ -229,61 +228,40 @@ PARTS = {}          # name: object
 
 def reg (ob): PARTS[ob.name] = ob; return ob
 
-# the windscreen's panes, cut into the flat facets of the V: of the scale of the Shuttle's forward panes
-# (0.89 m on the diagonal inside), not the whole facet. Each a rhombus beside the centre post; its lower
-# edge near the facet's (the view over the nose). margin: off the post [m]; below: above the facet's
-# lower edge; area: the glass [m2]; frame: its width; sink: the glass below the skin
-WS_PANE = dict (margin=0.06, below=0.06, area=0.31, frame=0.05, sink=0.02)
+# the windscreen's panes, cut into its flat facets as one band: level edges ahead, and beside them tapering towards the
+# side windows' height. A pane's corners in its facet: (across from the corner post, up the slope), 0..1; post: from
+# the facet's edge to the frame [m]; frame: its width; sink: the glass below the skin
+WS_PANE = dict (centre=(.08, .62), side=((.90, .34), (.90, .76)), post=0.026, frame=0.028, sink=0.02)
 
 def windscreen_frames (bm):
 	"""on each facet a pane: the facet turns skin, the pane is cut into it; its rim becomes a frame and
 	the glass sits a little in"""
-	groups = {}
+	w = WS_PANE; panes = []
 	for f in bm.faces:
-		if f.material_index != GLASS: continue
-		c = f.calc_center_median ()
-		groups.setdefault ((c.x > 0, abs (f.normal.x) > 0.2), []).append (f)
-	panes = []
-	for fs in groups.values ():
-		n = sum ((f.normal * f.calc_area () for f in fs), Vector ()).normalized ()
-		c = sum ((f.calc_center_median () * f.calc_area () for f in fs), Vector ()) / sum (f.calc_area () for f in fs)
-		t = (Vector ((0, 0, 1)) - n * n.z).normalized ()          # up the slope
-		a = t.cross (n).normalized ()                             # across it
-		fset = set (fs)
-		bound = [e for f in fs for e in f.edges if sum (1 for g in e.link_faces if g in fset) == 1]
-		seg = [((e.verts[0].co - c).dot (a), (e.verts[0].co - c).dot (t), (e.verts[1].co - c).dot (a), (e.verts[1].co - c).dot (t)) for e in bound]
-		hmin = min (min (s[1], s[3]) for s in seg)
-		def across (h):       # the facet's extent across the slope at height h
-			xs = [s0 + (s2 - s0) * (h - h0) / (h2 - h0) for s0, h0, s2, h2 in seg if (h0 - h) * (h2 - h) <= 0 and h0 != h2]
-			return min (xs), max (xs)
-		# a rhombus: its inner side parallel to the centre post (the post between the panes keeps its
-		# width), its lower and upper sides level, all four sides alike
-		vin = sorted ({v for e in bound for v in e.verts if abs (v.co.x) < 0.01}, key=lambda v: (v.co - c).dot (t))
-		pin = Vector (((vin[0].co - c).dot (a), (vin[0].co - c).dot (t)))
-		d2 = Vector (((vin[-1].co - c).dot (a), (vin[-1].co - c).dot (t))) - pin; d2.normalize ()
-		u2 = Vector ((-1.0 if pin.x > 0 else 1.0, 0.0))                      # level, away from the post
-		n2 = Vector ((d2.y, -d2.x))
-		if n2.dot (u2) < 0: n2 = -n2                                            # off the post, into the facet
-		sn = abs (u2.x * d2.y - u2.y * d2.x)                                     # (sine of the rhombus' angle)
-		k = WS_PANE['frame']
-		side = math.sqrt (WS_PANE['area'] / sn) + 2 * k / sn
-		hb = pin.y + WS_PANE['below'] - n2.y * WS_PANE['margin']               # (the post's line at this height ...)
-		p0 = pin + d2 * ((hb - pin.y) / d2.y) + n2 * WS_PANE['margin']          # (... and off it by the margin)
-		def quad (k):         # the pane's outline, k [m] in from the frame's
-			q0 = p0 + (u2 + d2) * (k / sn); L2 = side - 2 * k / sn
-			return [B (c + a * q.x + t * q.y) for q in (q0, q0 + u2 * L2, q0 + u2 * L2 + d2 * L2, q0 + d2 * L2)]
-		for q in (p0 + u2 * side, p0 + u2 * side + d2 * side, p0 + d2 * side):          # (inside the facet?)
-			lo, hi = across (q.y)
-			if not (lo + 0.03 < q.x < hi - 0.03): print ('windscreen: a pane corner is off its facet', q)
-		for f in fs: f.material_index = SKIN
-		panes.append ((quad (0.0), quad (WS_PANE['frame']), B (n), n))
+		if f.material_index == GLASS: f.material_index = SKIN
+	b0, t0, t1 = (Vector (WS_AT[q]) for q in ((WS_BASE, 1), (WS_TOP, 1), (WS_TOP, 2))); b1 = Vector (WS_AT[WS_BASE, 2][:2] + (0,)); n = (t0 - b0).cross (t1 - b0)
+	b1.z = b0.z - (n.x * (b1.x - b0.x) + n.y * (b1.y - b0.y)) / n.z
+	mir = lambda p: Vector ((-p.x, p.y, p.z))
+	on = lambda q, s, v: (q[0] * (1 - s) + q[1] * s) * (1 - v) + (q[3] * (1 - s) + q[2] * s) * v
+	lo, hi = w['centre']; wb, wt = (b1 - b0).length, (t1 - t0).length; cb, ct = w['post'] / (2 * b0.x), w['post'] / (2 * t0.x)
+	centre = (mir (b0), b0, t0, mir (t0)); side = (b0, b1, t1, t0)
+	mid = lambda a, b, v: a + (b - a) * v
+	outer = [[on (centre, s, v) for s, v in ((mid (cb, ct, lo), lo), (1 - mid (cb, ct, lo), lo), (1 - mid (cb, ct, hi), hi), (mid (cb, ct, hi), hi))]]
+	p = [on (side, s, v) for s, v in ((mid (w['post'] / wb, w['post'] / wt, lo), lo), w['side'][0], w['side'][1], (mid (w['post'] / wb, w['post'] / wt, hi), hi))]
+	outer += [p, [mir (q) for q in p]]
+	for o in outer:
+		n = (o[1] - o[0]).cross (o[3] - o[0]).normalized (); n = n if n.y > 0 else -n; inner = []
+		for i in range (4):          # (the frame: as wide on all sides)
+			u1, u0 = (o[(i + 1) % 4] - o[i]).normalized (), (o[i - 1] - o[i]).normalized (); inner.append (o[i] + (u0 + u1) * w['frame'] / u0.cross (u1).length)
+		panes.append ((o, inner, n, B (n)))
 	# the frame's outline cut first, then the glass inside it, sunk a little: the frame between them
 	# slopes down to it
-	for outer, inner, out, nb in panes:
-		L.cut_patch (bm, outer, out, reach=0.2)
-		g = L.cut_patch (bm, inner, out, reach=0.2)
+	for o, inner, out, nb in panes:
+		L.cut_patch (bm, o, out, reach=0.1)
+		g = L.cut_patch (bm, inner, out, reach=0.1)
 		for f in g: f.material_index = GLASS
-		for v in {v for f in g for v in f.verts}: v.co -= nb * WS_PANE['sink']
+		for v in {v for f in g for v in f.verts}: v.co -= nb * w['sink']
+		print ('PANE: %.3f m2' % sum (f.calc_area () for f in g))
 
 NOSEP = dict (z0=8.8, open=165, dock_y=-0.385, ring_r=0.55, bore=0.40, face=-0.06, travel=1.15, stage=0.55, well=1.02)
 
@@ -701,17 +679,17 @@ def fin_plates (hull):
 	L.put (bm, hull); bm.free ()
 
 def pane_ring (hull):
-	"""the windscreen's frames (the strip five centimetres wide that slopes down to each pane) get finer texels as
+	"""the windscreen's frames (the strip three centimetres wide that slopes down to each pane) get finer texels as
 	well, for a clean line round the glass; the panes' edges go to the painter"""
 	gb = L.bm_of (bpy.data.objects['Glass']); E = [(e.verts[0].co.copy (), e.verts[1].co.copy ()) for e in gb.edges if len (e.link_faces) == 1 and min (v.co.y for v in e.verts) > 5.7]; gb.free ()
 	def d (p): return min ((p - a - (b - a) * max (0.0, min (1.0, (p - a).dot (b - a) / (b - a).length_squared))).length for a, b in E)
 	bm = L.bm_of (hull); fine = bm.faces.layers.int.get ('fine') or bm.faces.layers.int.new ('fine'); n = 0; ar = 0.0
 	for f in bm.faces:
 		c = f.calc_center_median ()
-		if c.y > 5.3 and d (c) < 0.056 and max (d (v.co) for v in f.verts) < 0.108: f[fine] = 1; n += 1; ar += f.calc_area ()
+		if c.y > 5.3 and d (c) < 0.034 and max (d (v.co) for v in f.verts) < 0.062: f[fine] = 1; n += 1; ar += f.calc_area ()
 	# (the cut may leave a point standing at the skin's level in the middle of the frame: laid into the frame's plane)
 	for v in {v for f in bm.faces if f[fine] for v in f.verts}:
-		if not 0.005 < d (v.co) < 0.045: continue
+		if not 0.004 < d (v.co) < 0.024: continue
 		g = max ((f for f in v.link_faces if f[fine]), key=lambda f: f.calc_area ()); q = [w.co for w in g.verts if w is not v]
 		nr = (q[1] - q[0]).cross (q[2] - q[0]).normalized (); h = (v.co - q[0]).dot (nr); v.co -= nr * h; print ('RING: a point laid flat, %.1f mm' % (1000 * h))
 	print ('RING: %d faces, %.3f m2' % (n, ar))
@@ -962,11 +940,13 @@ def merge_static (col):
 
 INFO = {}
 
-EYE = (0.45, 1.17, 6.00)      # the pilot's eye (right seat's mirror image on the left)
+EYE = (0.0, 1.17, 5.75)       # the pilot's eye
+# the seats, where the back meets the cushion: the pilot's in the middle, four for passengers behind
+PILOT_SEAT = (0.0, 0.33, 5.58); PASSENGER_SEATS = [(s * 0.62, 0.28, z) for z in (4.95, 4.22) for s in (-1, 1)]
 
 def cabin (col):
 	"""what shows through the windows: the pressure shell is opened behind the panes, and inside it stands a
-	plain cabin (a lining, four seats, the glare shield). Not for the virtual cockpit: for the look from outside."""
+	plain cabin (a lining, the pilot's seat and four for passengers, the glare shield). Not for the virtual cockpit: for the look from outside."""
 	shell = bpy.data.objects['CabinShell']; glass = bpy.data.objects['Glass']
 	gb = L.bm_of (glass)
 	gt = L.BVHTree.FromBMesh (gb)
@@ -1010,13 +990,10 @@ def cabin (col):
 	L.put (bm, shell); bm.free (); gb.free ()
 	# seats and the glare shield
 	parts = []
-	for s in (1, -1):
-		for z in (EYE[2] - 0.12, EYE[2] - 1.22):
-			for lo, hi in (((0.22, 0.12, z - 0.02), (0.68, 0.24, z + 0.42)), ((0.22, 0.24, z - 0.12), (0.68, 0.92, z - 0.02)), ((0.33, 0.92, z - 0.13), (0.57, 1.16, z - 0.05))):
-				dy = EYE[1] - 1.10
-				lo2 = (min (s * lo[0], s * hi[0]), lo[1] + dy, lo[2]); hi2 = (max (s * lo[0], s * hi[0]), hi[1] + dy, hi[2])
-				parts.append (L.box ('seat', col, 'seat', lo2, hi2))
-	parts.append (L.box ('seat', col, 'seat', (-0.52, 0.66, 6.30), (0.52, 0.72, 6.62)))          # the glare shield
+	for x, y, z in [PILOT_SEAT] + PASSENGER_SEATS:
+		for w, y0, y1, z0, z1 in ((.25, -.12, 0, -.02, .46), (.25, 0, .62, -.12, -.01), (.13, .62, .84, -.13, -.05)):
+			parts.append (L.box ('seat', col, 'seat', (x - w, y + y0, z + z0), (x + w, y + y1, z + z1)))
+	parts.append (L.box ('seat', col, 'seat', (-0.52, 1.00, 6.56), (0.52, 1.03, 6.78)))          # the glare shield
 	seats = L.join (parts, 'CabinSeats')
 	for o in (lin, seats):
 		o["orb_flag"] = 0x100; o["dgv_inside"] = 1

@@ -55,7 +55,7 @@ In Blender's Python console (or through the Blender MCP):
     import sys; sys.path.insert (0, '<repo>/Utils/VesselKit/DeltaGliderV/blender')
     import dgv_build, dgv_export
     dgv_build.build ()                                       # rebuilds the scene and saves dgv.blend
-    dgv_export.export_msh ('<out>/dgv.msh')                  # closed, gear down
+    dgv_export.export_msh ('<repo>/Meshes/DeltaGliderV/dgvb.msh', dgv_export.POSES['game'])     # the mesh the vessel loads: all shut, gear up
     dgv_export.export_msh ('<out>/dgv_open.msh', dgv_export.POSES['open'])
     dgv_export.export_json ('<here>/hinges.json', dgv_build.hardpoints ())
     dgv_export.export_damage ('<repo>/Config/Damage/DeltaGliderV.cfg')
@@ -117,10 +117,10 @@ lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and
 ## Textures
 
     dgv_build.build ()                       (unwraps: dgv_mech_uv.unwrap, dgv_tex.unwrap)
-    dgv_mech_uv.bake ('<work>')              atlas_mech.npz
+    dgv_mech_uv.bake ('<work>')              atlas_mech.npz (in the session that built: it needs the islands of the unwrap)
     dgv_tex.bake ('<work>')                  atlas_top.npz, atlas_low.npz
     json.dump (dgv_build.paint_info (), open ('<work>/design.json', 'w'))
-    out/assetvenv/bin/python dgv_paint.py <work> <Orbiter dir>/Textures
+    out/assetvenv/bin/python dgv_paint.py <work> <Orbiter dir>/Textures [top|low]
     out/assetvenv/bin/python dgv_mech_tex.py <work> <Orbiter dir>/Textures      (after dgv_paint.py)
     out/assetvenv/bin/python dgv_mech_paint.py <work> <Orbiter dir>/Textures
     out/assetvenv/bin/python dgv_detail_tex.py <work> <Orbiter dir>/Textures
