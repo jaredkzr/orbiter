@@ -101,6 +101,13 @@ private:
 	bool wasFbw = false;                                        // (in the air a step ago)
 	double elevonMean = 0;                                      // the elevons' common setting, smoothed over 0.3 s
 	void FlightControl (double simdt, bool hydraulics);
+	// hover stabilisation: LEVEL (RCS) and HOLD V/S (hover engines); the switches are systems controls (hov_*)
+	void HoverControl (double simdt);
+	double hovSum = 0, hovLast = 0, hovAir = 1;                 // V/S: the acceleration missing, summed; the level last set; thrust in this air over a vacuum's
+	int hovMoved = 0;                                           // (steps in a row someone else moved the hover throttle)
+	double levW[3] = {}, levCmd[3] = {}, levOut[3] = {};        // LEVEL: the last turn rates and jets' shares, and the outside moments (air, engines) as shares of the jets'
+	bool levRan = false;
+	bool hovOn = false, hovFlown = false, levelOn = false, altOn = false;
 	double plumeAir = -1;                                       // the air (fraction of sea level) PlumeLook last set
 	double hoverIdle = 1e9;                                      // [s] since the hover engines were last asked for thrust
 	bool gearDownPoints = true;

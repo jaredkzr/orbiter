@@ -50,8 +50,7 @@ private:
 	LightEmitter *fill = nullptr;                       // the cabin lamps' light, from behind the pilot
 	double cabin = 0;
 	double light = 0.4, lightShown = -1;                // the PANEL knob
-	double vs = 0;                                      // [m/s] the vertical speed set
-	bool holdVS = false, guard = false;
+	bool guard = false;
 	double wheelAt = 0;
 	std::string text[2];                                // the readouts as drawn
 };

@@ -30,7 +30,7 @@ const double MAX_RETRO_THRUST = 3.4e4;
 const double MAX_HOVER_THRUST[2] = {1.4e5, 1.1e5};
 const double MAX_RCS_THRUST = 2.5e3;              // [N] the stock DG's jet (its couples: 40 kNm in pitch, 30 in yaw and roll)
 const VECTOR3 ROT_DRAG = {0.30, 0.16, 0.11};       // resistance to turning (SetRotDrag)
-const double RCS_PITCH = 4.0e4, RCS_YAW = 3.0e4;   // [Nm] its couples in pitch and yaw
+const double RCS_PITCH = 4.0e4, RCS_YAW = 3.0e4, RCS_ROLL = 3.0e4;   // [Nm] its couples in pitch and yaw
 const double ISP = 4e4;
 const double RAD_MAX_DYNP = 5e3;                 // [Pa] the radiator and the bay doors will not open above this
 const double HOVER_DOOR_SHUT = 5.0;              // [s] the hover doors shut this long after the hover engines were last asked for thrust
@@ -828,6 +828,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	if (!host.CrewLocked ()) door[HOVER].target = hoverIdle < HOVER_DOOR_SHUT ? 1 : 0;
 	MoveDoors (simdt, Powered ("hydraulics"));
 	FlightControl (simdt, Powered ("hydraulics"));
+	HoverControl (simdt);
 	PlumeLook ();
 	ApplySystems (simdt, stepped);
 	Lights (simdt);
@@ -907,7 +908,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 	double sym, dif = -a * AILERON_SHARE, rud = -r;         // (bank right: the right elevon's trailing edge up;
 	                                                        //  yaw right: a force to the left at the fins)
 	const bool wheels = GroundContact () && gearDownPoints;
-	surf.fbw = hydraulics && q > 50 && !GroundContact ();
+	surf.fbw = hydraulics && q > 50 && !GroundContact () && !levRan; // (LEVEL holds the ship by the jets: the surfaces neutral)
 	// the jets rest where the surfaces fly the ship: the stick's share only (a script's levels and the autopilots stay)
 	bool navmode = false;
 	for (int i = NAVMODE_KILLROT; i <= NAVMODE_ANTINORMAL; i++) navmode |= GetNavmodeState (i);
@@ -1043,7 +1044,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		}
 	}
 	wasFbw = surf.fbw;
-	if (!hydraulics) sym = dif = rud = 0;
+	if (!hydraulics || levRan) sym = dif = rud = 0;
 	sym = std::clamp (sym, -1 + fabs (dif), 1 - fabs (dif));
 	auto slew = [&](double &x, double to) { double d = 2.0 * simdt; x += std::clamp (to - x, -d, d); };
 	double cur = 0.5 * (surf.elevon[0] + surf.elevon[1]), cd = 0.5 * (surf.elevon[0] - surf.elevon[1]);
@@ -1054,6 +1055,98 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 	SetAnimation (anim_raileron, 0.5 - 1.5 * cd);
 	SetAnimation (anim_laileron, 0.5 - 1.5 * cd);            // (its rotation is the mirror of the right one)
 	SetAnimation (anim_rudder, 0.5 - 0.5 * surf.rudder);
+}
+
+// ==============================================================
+// Hover stabilisation. LEVEL: the stick sets the tilt (up to 20 degrees) and the pedals the turn (15 degrees a second);
+// let go, the ship comes level and stops turning, by the RCS (rotational or linear mode; off, nothing). In fast air
+// (above 1.5 kPa) the surfaces fly the ship and LEVEL waits. HOLD V/S: the hover engines hold the vertical speed set,
+// whatever the tilt; touching down at none or a descent, they stop and it goes off. Moving the hover throttle takes it
+// back, and HOLD ALT (the core's) and V/S, or LEVEL and an attitude program, put each other off.
+void DeltaGliderV::HoverControl (double simdt)
+{
+	if (!host.Active () || simdt <= 0 || Playback ()) return;
+	const auto &s = host.Sys ();
+	const bool power = Powered ("avionics") && !host.CrewLocked ();
+	bool level = s.Control ("hov_level") != 0, vs = s.Control ("hov_vs") != 0;
+	int program = 0;
+	for (int i = NAVMODE_KILLROT; i <= NAVMODE_ANTINORMAL; i++) if (GetNavmodeState (i)) program = i;
+	if (level && program) {
+		if (!levelOn) for (int i = NAVMODE_KILLROT; i <= NAVMODE_ANTINORMAL; i++) DeactivateNavmode (i);
+		else { host.SetControl ("hov_level", 0); level = false; }
+	}
+	const bool alt = GetNavmodeState (NAVMODE_HOLDALT);
+	if (vs && alt) {
+		if (altOn) DeactivateNavmode (NAVMODE_HOLDALT);
+		else { host.SetControl ("hov_vs", 0); vs = false; }
+	}
+	levelOn = level; altOn = alt;
+
+	VECTOR3 up;                                               // straight up, in the ship's frame
+	HorizonInvRot (_V(0, 1, 0), up);
+	const double m = GetMass ();
+	const bool ground = GroundContact ();
+	if (level && power && !ground && simdt < 1 && GetAttitudeMode () != RCS_NONE && GetDynPressure () < 1500) {
+		auto stick = [&](AIRCTRL_TYPE c, THGROUP_TYPE plus, THGROUP_TYPE minus) {
+			const double a = GetControlSurfaceLevel (c), b = GetManualControlLevel (plus, MANCTRL_ROTMODE) - GetManualControlLevel (minus, MANCTRL_ROTMODE);
+			return std::clamp (fabs (a) > fabs (b) ? a : b, -1.0, 1.0);
+		};
+		const double pitch = stick (AIRCTRL_ELEVATOR, THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN) * 20 * RAD;
+		const double bank = stick (AIRCTRL_AILERON, THGROUP_ATT_BANKRIGHT, THGROUP_ATT_BANKLEFT) * 20 * RAD;
+		const double turn = stick (AIRCTRL_RUDDER, THGROUP_ATT_YAWRIGHT, THGROUP_ATT_YAWLEFT) * 15 * RAD;
+		VECTOR3 want = _V(-sin (bank), 0, sin (pitch)), w, I;
+		want.y = sqrt (1 - want.x * want.x - want.z * want.z);
+		GetAngularVel (w); GetPMI (I);
+		VECTOR3 e = crossp (up, want);                         // the turn that brings it there [rad]
+		if (up.y < 0 && length (e) < 0.2) e = _V(0, 0, 0.2);   // (on its back: over the side)
+		const double top[3] = {RCS_PITCH / (m * I.x), RCS_YAW / (m * I.y), RCS_ROLL / (m * I.z)};
+		const double k = std::min (2.0, 0.35 / simdt);
+		auto rate = [&](double err, double acc) {              // no faster than half the RCS can stop
+			const double r = std::min ({0.7 * fabs (err), sqrt (acc * fabs (err)), 15 * RAD});
+			return err < 0 ? -r : r;
+		};
+		// what else turns the ship (rising flat through air, a drift): the turn it made less what the jets gave it,
+		// smoothed over half a second, and taken off
+		const double ww[3] = {w.x, w.y, w.z}, to[3] = {rate (e.x, top[0]), -turn * up.y, rate (e.z, top[2])};
+		double cmd[3];
+		for (int i = 0; i < 3; i++) {
+			if (!levRan) levOut[i] = 0;
+			else levOut[i] += std::min (1.0, simdt / 0.5) * (std::clamp ((ww[i] - levW[i]) / simdt / top[i] - levCmd[i], -3.0, 3.0) - levOut[i]);
+			cmd[i] = std::clamp (k * (to[i] - ww[i]) / top[i] - levOut[i], -1.0, 1.0);
+			if (fabs (cmd[i]) <= 0.01) cmd[i] = 0;
+			levW[i] = ww[i], levCmd[i] = cmd[i];
+		}
+		levRan = true;
+		static const THGROUP_TYPE grp[3][2] = {{THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN}, {THGROUP_ATT_YAWLEFT, THGROUP_ATT_YAWRIGHT}, {THGROUP_ATT_BANKRIGHT, THGROUP_ATT_BANKLEFT}};
+		if (GetAttitudeMode () == RCS_ROT) for (int i = 0; i < nrcs; i++) SetThrusterLevel_SingleStep (th_rcs[i], 0); // (the stick's own jets)
+		for (int i = 0; i < 3; i++)
+			if (cmd[i] != 0) IncThrusterGroupLevel_SingleStep (grp[i][cmd[i] < 0], fabs (cmd[i]));
+	} else levRan = false;
+
+	if (!vs || !power) { hovOn = hovFlown = false; hovSum = 0; hovMoved = 0; return; }
+	const double now = GetThrusterGroupLevel (THGROUP_HOVER), set = s.Control ("hov_set");
+	if (hovOn) {
+		hovMoved = fabs (now - hovLast) > 1e-3 ? hovMoved + 1 : 0;
+		if (hovMoved >= 5) { host.SetControl ("hov_vs", 0); hovOn = false; return; }
+	}
+	hovOn = true;
+	if (ground && set <= 0) {
+		SetThrusterGroupLevel (THGROUP_HOVER, hovLast = 0);
+		hovSum = 0;
+		if (hovFlown) { host.SetControl ("hov_vs", 0); hovFlown = false; }
+		return;
+	}
+	if (!ground) hovFlown = true;
+	VECTOR3 W, v;
+	GetWeightVector (W);
+	GetGroundspeedVector (FRAME_HORIZON, v);
+	OBJHANDLE ref = GetSurfaceRef ();
+	const double r = ref ? oapiGetSize (ref) + GetAltitude () : 1e12, k = std::min (1.0, 0.35 / simdt), err = set - v.y;
+	if (GetThrusterMax0 (th_hover[0]) > 0) hovAir = GetThrusterMax (th_hover[0]) / GetThrusterMax0 (th_hover[0]);
+	const double force = (hoverMax[0] + hoverMax[1] + hoverMax[2]) * hovAir * std::max (0.3, up.y);
+	const double lvl = m * (length (W) / m - (v.x * v.x + v.z * v.z) / r + std::clamp (k * err, -3.0, 3.0) + hovSum) / force;
+	if (!ground && fabs (err) < 2 && lvl > 0 && lvl < 1) hovSum = std::clamp (hovSum + 0.2 * k * err * simdt, -3.0, 3.0);
+	SetThrusterGroupLevel (THGROUP_HOVER, hovLast = std::clamp (lvl, 0.0, 1.0));
 }
 
 // ==============================================================

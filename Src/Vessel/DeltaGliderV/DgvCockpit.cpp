@@ -168,6 +168,7 @@ void DgvCockpit::Want (const char *name, double pos)
 void DgvCockpit::Lever (const std::string &name, double y, bool both)
 {
 	const double up = std::clamp (1 - y, 0.0, 1.0);        // 0 at the slot's lower end
+	if (name == "LeverHover" && ship.Host ().Active () && ship.Host ().Sys ().Control ("hov_vs") != 0) ship.Host ().SetControl ("hov_vs", 0); // (the hand takes it back)
 	if (name == "LeverHover") { ship.SetThrusterGroupLevel (THGROUP_HOVER, up < 0.04 ? 0 : (up - 0.04) / 0.96); return; }
 	const double zero = dgvpanel::MAIN_RETRO / (dgvpanel::MAIN_RETRO + dgvpanel::CONTROL[parts[Find (name.c_str ())].c].travel);
 	double l = up >= zero ? (up - zero) / (1 - zero) : (up - zero) / zero;
@@ -183,8 +184,8 @@ void DgvCockpit::Lever (const std::string &name, double y, bool both)
 void DgvCockpit::Press (const std::string &name)
 {
 	for (auto &n : NAV) if (name == n.key) { ship.ToggleNavmode (n.mode); return; }
-	if (name == "KeyLevel") return;                        // (hover stabilisation: with the flight computer's part)
-	if (name == "KeyHoldVS") { holdVS = !holdVS; return; }
+	if (name == "KeyLevel") { ship.Host ().Toggle ("hov_level"); return; }
+	if (name == "KeyHoldVS") { ship.Host ().Toggle ("hov_vs"); return; }
 	if (name == "KeyLanding") { ship.Host ().Toggle ("lt_land"); return; }
 	if (name == "KeyCabin") { ship.Host ().Toggle ("lt_cabin"); return; }
 	if (name == "TogRetro") { ship.Command (DeltaGliderV::RCOVER, ship.door[DeltaGliderV::RCOVER].target < 0.5); return; }
@@ -206,7 +207,11 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &p)
 		if (up) return true;
 		const double dt = down ? 0.02 : std::min (0.1, oapiGetSysStep ()), dir = p.x < 0.5 ? -1 : 1;
 		if (name == "KnobPanel") light = std::clamp (light + dir * dt * 0.6, 0.0, 1.0);
-		else { vs = down ? std::round (vs * 10 + dir) / 10 : std::clamp (vs + dir * dt * 4, -50.0, 50.0); wheelAt -= dir * dt * 0.15; }
+		else if (ship.Host ().Active ()) {
+			const double vs = ship.Host ().Sys ().Control ("hov_set");
+			ship.Host ().SetControl ("hov_set", down ? std::round (vs * 10 + dir) / 10 : vs + dir * dt * 4);
+			wheelAt -= dir * dt * 0.15;
+		}
 		return true;
 	}
 	// a guarded switch: the first click lifts the guard, the next works the switch; the right button shuts the guard
@@ -260,8 +265,9 @@ void DgvCockpit::Step (double dt)
 	auto on = [&](const char *load) { return host.Active () && host.Sys ().Elec ().LoadPowered (load); };
 	const bool power = on ("avionics");
 	for (auto &n : NAV) Lit (n.lit, power && ship.GetNavmodeState (n.mode));
-	Lit (dgvpanel::G_LitKeyLevel, false);
-	Lit (dgvpanel::G_LitKeyHoldVS, power && holdVS);
+	auto sw = [&](const char *c) { return host.Active () && host.Sys ().Control (c) != 0; };
+	Lit (dgvpanel::G_LitKeyLevel, power && sw ("hov_level"));
+	Lit (dgvpanel::G_LitKeyHoldVS, power && sw ("hov_vs"));
 	Lit (dgvpanel::G_LitKeyLanding, on ("lt_land"));
 	Lit (dgvpanel::G_LitKeyCabin, on ("lt_cabin"));
 	const double cover = ship.door[DeltaGliderV::RCOVER].pos;
@@ -289,7 +295,7 @@ void DgvCockpit::Step (double dt)
 		}
 	}
 	char a[24], b[24];
-	std::snprintf (a, sizeof a, "%+.1f", vs);
+	std::snprintf (a, sizeof a, "%+.1f", host.Active () ? host.Sys ().Control ("hov_set") : 0.0);
 	if (ship.GetNavmodeState (NAVMODE_HOLDALT)) std::snprintf (b, sizeof b, "%.0f", ship.GetAltitude (ALTMODE_GROUND));
 	else std::strcpy (b, "- - -");
 	if (!power) a[0] = b[0] = 0;

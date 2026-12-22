@@ -200,6 +200,20 @@ tank at 20 kg/s (the auxiliary valves need power). Above 100x time acceleration 
 The guarded controls are not on the Systems MFD's list; they are on the panel's Reactors page and in the channels
 (`sys:ctrl:rx1_mode`; readings `sys:rxflux:`, `sys:rxcore:`, `sys:rxcool:`, `sys:rxlimit:<reactor>`). Test: `DGVReactorTest`.
 
+## Hover stabilisation
+
+Three keys on the panel; the first two are also systems controls (`hov_level`, `hov_vs`, `hov_set` in m/s):
+
+- **LEVEL**: the stick sets the tilt (up to 20 degrees) and the pedals the turn (15 degrees a second); let go, the ship
+  levels itself and stops turning, by the RCS. It cancels the moments the air and the engines put on the ship. Above
+  1.5 kPa of dynamic pressure the wings fly the ship and LEVEL waits. An attitude program puts it off.
+- **HOLD V/S**: the hover engines hold the vertical speed set, whatever the tilt. Touching down in a descent stops them.
+  Moving the hover throttle takes it back.
+- **HOLD ALT**: Orbiter's own altitude hold. It and HOLD V/S put each other off.
+
+They need the avionics' power. The ship still drifts: nothing holds its place. On Earth the hover engines lift it only
+with the tanks well down. Test: `DGVHoverTest`.
+
 ## Keys
 
 | Key | |
