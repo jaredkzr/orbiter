@@ -15,9 +15,12 @@ layout(set = 3, binding = 6) uniform sampler2D translMap; // translucence (lit f
 layout(set = 3, binding = 7) uniform sampler2D transmMap; // transmittance (sun shining through)
 layout(set = 3, binding = 8) uniform sampler2D detailMap; // tiling detail over the base texture (albedo x (0.5 + rgb))
 layout(set = 3, binding = 9) uniform sampler2D detNormMap; // its relief: tangent-space normals, tiled the same way
+const float CABIN_OPEN = 0.12, CABIN_MIRROR = 0.03, CABIN_WALL = 0.35; // a cabin (MAP_CABIN): the windows' share of the light about it, of
+                                   // what its parts mirror (they face away from the windscreen), its walls' reflectance
 const uint MAP_NORM = 1u, MAP_RGHN = 2u, MAP_METAL = 4u, MAP_EMIS = 8u,
            MAP_SPEC = 16u, MAP_REFL = 32u, MAP_TRANSL = 64u, MAP_TRANSM = 128u,
            MAP_DETAIL = 256u, MAP_DETNORM = 512u,
+           MAP_CABIN = 131072u, // (a draw's flag: a cabin's inside, lit by cabin lamps only)
            MAP_NIGHT = 65536u; // (a flag: the emission map lit at night only, VkTexture.h MAP_NIGHT_BIT)
 
 // The detail map's texture coordinates for the base texture's uv: DETAIL_RATIO of its

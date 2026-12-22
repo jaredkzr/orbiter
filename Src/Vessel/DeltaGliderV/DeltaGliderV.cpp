@@ -5,6 +5,7 @@
 // model. Mass and thrust are the stock Delta-glider's (Src/Vessel/DeltaGlider).
 #define ORBITER_MODULE
 #include "DeltaGliderV.h"
+#include "DgvCockpit.h"
 #include "DgvHull.h"
 #include "DgvGlow.h"
 #include "SystemsEnv.h"
@@ -364,6 +365,11 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 	MakeLights ();
 	SetMeshVisibilityMode (AddMesh (oapiLoadMeshGlobal ("DeltaGliderV\\dgvb")), MESHVIS_EXTERNAL | MESHVIS_VC);
 	SetCameraOffset (_V(-dgvhull::EYE.x, dgvhull::EYE.y, dgvhull::EYE.z));   // (the pilot: the left seat)
+	// the panel, in the virtual cockpit mode only
+	cockpit = std::make_unique<DgvCockpit> (*this);
+	const UINT panel = AddMesh (oapiLoadMeshGlobal ("DeltaGliderV\\dgvp"));
+	SetMeshVisibilityMode (panel, MESHVIS_VC);
+	cockpit->Init (panel);
 }
 
 // ==============================================================
@@ -420,9 +426,11 @@ void DeltaGliderV::Lights (double simdt)
 		if (fabs (lampLevel[c] - to) < 0.01) lampLevel[c] = to;
 	}
 	for (auto &l : lamps) {
-		l.first->Activate (lampLevel[l.second] > 0);
+		// (in the panel's view its own lamp stands for the cabin's)
+		l.first->Activate (lampLevel[l.second] > 0 && !(l.second == CABIN && cockpit->Shown () && oapiCameraInternal () && oapiCameraTarget () == GetHandle ()));
 		l.first->SetIntensity (lampLevel[l.second]);
 	}
+	cockpit->CabinLight (lampLevel[CABIN]);
 	for (int i = 0; i < 2; i++)
 		throatT[i] = dgvglow::Step (throatT[i], GetThrusterLevel (th_main[i]) * GetThrusterMax0 (th_main[i]) / mainMax, simdt);
 	Glow (false);
@@ -471,11 +479,23 @@ void DeltaGliderV::clbkVisualCreated (VISHANDLE vis, int refcount)
 {
 	visual = vis;
 	Glow (true);
+	cockpit->VisualCreated (vis);
 }
+
+bool DeltaGliderV::clbkLoadGenericCockpit ()
+{
+	cockpit->Leave ();
+	SetCameraOffset (_V(-dgvhull::EYE.x, dgvhull::EYE.y, dgvhull::EYE.z));
+	return true;
+}
+
+bool DeltaGliderV::clbkLoadVC (int id) { return cockpit->Load (id); }
+bool DeltaGliderV::clbkVCMouseEvent (int id, int event, VECTOR3 &p) { return cockpit->Mouse (id, event, p); }
+void DeltaGliderV::clbkMFDMode (int mfd, int mode) { cockpit->MfdMode (mfd); }
 
 void DeltaGliderV::clbkVisualDestroyed (VISHANDLE vis, int refcount)
 {
-	if (visual == vis) visual = nullptr;
+	if (visual == vis) { visual = nullptr; cockpit->VisualDestroyed (); }
 }
 
 // ==============================================================
@@ -781,6 +801,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	PlumeLook ();
 	ApplySystems (simdt, stepped);
 	Lights (simdt);
+	cockpit->Step (oapiGetSysStep ());
 	Instruments (Powered ("hud"), Powered ("mfd_l"), Powered ("mfd_r"));
 
 	if (host.CrewLocked ()) {

@@ -6,6 +6,7 @@ set(CONFIG_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Config)
 
 add_library(DeltaGliderV SHARED
 	DeltaGliderV.cpp
+	DgvCockpit.cpp
 	SystemsMfd.cpp
 	${VESSEL_COMMON_DIR}/SystemsHost.cpp
 	${VESSEL_COMMON_DIR}/SystemsEnv.cpp

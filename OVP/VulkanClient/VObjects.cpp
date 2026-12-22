@@ -657,6 +657,7 @@ void VVessel::Render (RenderPass pass)
 			visible = (rec.visMode & MESHVIS_COCKPIT) || (vc && (rec.visMode & MESHVIS_VC)) || (rec.visMode & MESHVIS_EXTPASS);
 		if (!visible) continue;
 		Mat4 meshMv = mv * rec.xf;
+		scene->SetCabin (internal && rec.mesh->IsCabin ());
 		scene->DrawMesh (rec.mesh.get(), meshMv, pass, &rec.grpTransform, &rec.grpVisible,
 			(m < ovr.size() && !ovr[m].empty()) ? &ovr[m] : nullptr,
 			rec.prevGrpTransform.size() == rec.grpTransform.size() ? &rec.prevGrpTransform : nullptr);
@@ -666,6 +667,7 @@ void VVessel::Render (RenderPass pass)
 		}
 	}
 	static const float noGlow[3] = { 0, 0, 0 };
+	scene->SetCabin (false);
 	scene->SetObjectGlassGlow (noGlow);
 	scene->SetObjectHeat (_V(0, 0, 0), 0.0f);
 	if (pass == RenderPass::Transparent) RenderExhaust ();
@@ -2764,6 +2766,9 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 	glassGlow[0] = glassGlow[1] = glassGlow[2] = 0.0f;
 	bool internal = oapiCameraInternal() && oapiCameraTarget() == hObj;
 	VECTOR3 cam = scene->CameraPos();
+	bool cabin = false;
+	if (internal)
+		for (const MeshRec &rec : meshes) cabin = cabin || (rec.mesh && rec.mesh->IsCabin ());
 	for (DWORD i = 0; i < vessel->LightEmitterCount(); i++) {
 		const LightEmitter *le = vessel->GetLightEmitter (i);
 		if (!le || !le->IsActive()) continue;
@@ -2775,8 +2780,11 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		double in = le->GetIntensity();
 		if (in <= 0.0) continue;
 		if (spill) in *= INTERIOR_SPILL * INTERIOR_SPILL_SCALE;
+		const bool inCabin = cabin && vis == LightEmitter::VIS_COCKPIT; // (a lamp of a cabin seen from inside)
+		if (inCabin) in *= scene->CockpitGain ();
 		LightSource l{};
 		l.owner = id;
+		l.cabin = inCabin;
 		l.pos = gpos + mul (grot, le->GetPosition());
 		if (le->GetType() == LightEmitter::LT_POINT) {
 			const PointLight *pl = (const PointLight*)le;

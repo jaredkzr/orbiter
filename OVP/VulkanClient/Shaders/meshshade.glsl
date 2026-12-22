@@ -60,6 +60,8 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	// planet near the camera
 	bool hasAtm = atm.misc.x > 0.5;
 	// ray traced visibility for prepass geometry, else the shadow maps
+	bool cabin = (uint(draw.maps.x + 0.5) & MAP_CABIN) != 0u; // (a cabin's inside)
+	const float outside = cabin ? CABIN_OPEN : 1.0; // (the share of the surroundings seen)
 	bool rtVis = RTLighting() && draw.maps.y < 0.5;
 	vec4 rv = rtVis ? RTVisibility() : vec4(1.0);
 	vec4 lv = rtVis ? RTLightVisibility() : vec4(1.0);
@@ -91,14 +93,15 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	}
 	// the sun's specular: a large source, GGX alpha widened by about half its tangent
 	float roughS = frame.overcast.w > 0.0 ? sqrt(min(rough * rough + 0.5 * frame.overcast.w, 1.0)) : rough;
-	vec3 col = diffuse * (amb * ao * ambientShare + (sun * NoL + LocalLighting(vPosView, N, lv)) * aoDirect);
-	col += diffuse * PlanetLight(N) * rv.z; // sunlight reflected by the planet nearby
+	amb *= outside;
+	vec3 col = diffuse * (amb * ao * ambientShare + (sun * NoL + LocalLighting(vPosView, N, lv, cabin)) * aoDirect);
+	col += diffuse * PlanetLight(N) * (rv.z * outside); // sunlight reflected by the planet nearby
 	// the picture style's fill light (Cinematic): a share of the sunlight
 	// reaching the vessel (none in a planet's shadow), from the camera's
 	// side - standing in for the light its sunlit parts throw on the rest,
 	// which is not traced; what is in its own shadow keeps its shape
 	if (frame.camera.w > 0.0)
-		col += diffuse * SunColorAt(vPosView) * draw.light.rgb * sunAtm * (frame.camera.w * ao * mix(0.35, 1.0, NoV));
+		col += diffuse * SunColorAt(vPosView) * draw.light.rgb * sunAtm * (outside * frame.camera.w * ao * mix(0.35, 1.0, NoV));
 	col += sun * SpecularBRDF(N, V, L, F0, roughS) * PI;
 	if (reflectivity > 0.0) {
 		vec3 R = reflect(-V, N);
@@ -107,9 +110,12 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 			? textureLod(envProbe, mat3(frame.viewToGlobal) * R, rough * frame.probe.y).rgb
 			: Environment(normalize(mat3(atm.viewToPlanet) * R));
 		env *= ao;
+		// a cabin mirrors little of the outside, but its own walls: grey, lit
+		// by its lamps as a surface facing the reflection's way
+		if (cabin) env = env * CABIN_MIRROR + CABIN_WALL * LocalLighting(vPosView, R, vec4(1.0), true);
 		// screen-space reflections where they found the reflected surface
 		// (prepass geometry only)
-		if (draw.maps.y < 0.5) {
+		if (draw.maps.y < 0.5 && !cabin) {
 			vec4 s = ScreenReflection(vec2(0.0));
 			env = env * (1.0 - s.a) + s.rgb;
 			if (frame.probe.w > 0.5) { // debug view: reflections, blue where none

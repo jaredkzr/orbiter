@@ -45,6 +45,10 @@ public:
 	static constexpr DWORD GRP_HIDDEN   = 0x2;
 	static constexpr DWORD GRP_NOLIGHT  = 0x4;
 	static constexpr DWORD GRP_ADDITIVE = 0x8;
+	static constexpr DWORD GRP_CABIN    = 0x08000000; // on any group: the mesh is a cabin's inside. Its displays and lamps follow the camera's
+	                                                  // exposure, only cockpit lamps light it, and its vessel's cockpit lamps light nothing else
+	/// a cabin's inside (GRP_CABIN on any of its groups)
+	bool IsCabin () const { for (uint32_t g = 0; g < groups.size (); g++) if (groups[g].usrFlag & GRP_CABIN) return true; return false; }
 	static constexpr DWORD GRP_RUNWAY   = MESHGRP_RUNWAY; // a base's runway with markings (runway.glsl)
 	static constexpr DWORD GRP_PAD      = MESHGRP_PAD;    // a base's landing pad with markings (pad.glsl)
 	static constexpr DWORD GRP_UNPAVED  = MESHGRP_UNPAVED; // a runway marked out on bare ground: its lines blended over the terrain

@@ -21,6 +21,8 @@ struct DgvDoor {
 	bool Moving () const { return pos != target; }
 };
 
+class DgvCockpit;
+
 class DeltaGliderV : public VESSEL4 {
 public:
 	DeltaGliderV (OBJHANDLE hVessel, int flightmodel);
@@ -34,6 +36,10 @@ public:
 	void clbkVisualDestroyed (VISHANDLE vis, int refcount) override;
 	void clbkPreStep (double simt, double simdt, double mjd) override;
 	int clbkConsumeBufferedKey (DWORD key, bool down, char *kstate) override;
+	bool clbkLoadGenericCockpit () override;
+	bool clbkLoadVC (int id) override;
+	bool clbkVCMouseEvent (int id, int event, VECTOR3 &p) override;
+	void clbkMFDMode (int mfd, int mode) override;
 	int clbkGeneric (int msgid, int prm, void *context) override;
 	bool clbkPlaybackEvent (double simt, double event_t, const char *event_type, const char *event) override;
 
@@ -106,6 +112,7 @@ private:
 	double throatShown[2] = {0, 0};
 	bool screensShown = false;
 	VISHANDLE visual = nullptr;
+	std::unique_ptr<DgvCockpit> cockpit;
 	// instruments put away while their power is off
 	int hudSaved = -1, mfdSaved[2] = {-1, -1};
 	NOTEHANDLE note = nullptr;

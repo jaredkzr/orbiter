@@ -32,6 +32,7 @@ enum MapSlot { MAP_NORM, MAP_RGHN, MAP_METAL, MAP_EMIS, MAP_SPEC, MAP_REFL, MAP_
 /// "_night" map; a mesh group's night texture, TexIdxEx): scaled by the
 /// object's night factor (Scene::SetObjectNight; material.glsl MAP_NIGHT)
 constexpr uint32_t MAP_NIGHT_BIT = 1u << 16; // (above the slots' bits)
+constexpr uint32_t MAP_CABIN_BIT = 1u << 17; // (a draw's flag: a cabin's inside, material.glsl MAP_CABIN)
 
 struct TexMaps {
 	VkTexture *tex[MAP_COUNT] = {};

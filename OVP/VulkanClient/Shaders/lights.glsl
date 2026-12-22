@@ -29,7 +29,7 @@ float FlameOcc (vec3 p, float owner)
 float LightReach (LocalLight l, vec3 p, float ext2)
 {
 	float d = length (l.pos.xyz - p);
-	if (d > l.pos.w) return 0.0;
+	if (d > l.pos.w || l.spot.w < -0.5) return 0.0; // (a cabin lamp: none outside)
 	float a = min (1.0 / max (l.att.x + l.att.y * d + l.att.z * (d * d + ext2), 1e-4), 1.0);
 	float x = clamp (1.0 - pow (d / l.pos.w, 4.0), 0.0, 1.0);
 	a *= x * x;
@@ -55,7 +55,9 @@ float SphereLightCos (float c, float s)
 }
 
 // vis: visibility of the first four lights (ray traced shadows)
-vec3 LocalLighting (vec3 posView, vec3 N, vec4 vis)
+// cabin: the surface is a cabin's inside: lit by cabin lamps (spot.w < 0) only,
+// and these light nothing else (no ray from a lamp can tell: many have none)
+vec3 LocalLighting (vec3 posView, vec3 N, vec4 vis, bool cabin)
 {
 	vec3 sum = vec3(0.0);
 	int n = int(frame.lightCount.x);
@@ -67,6 +69,7 @@ vec3 LocalLighting (vec3 posView, vec3 N, vec4 vis)
 	for (int i = 0; i < n; i++) {
 		if ((mask[i >> 5] & (1u << (i & 31))) == 0u) continue; // (beyond its range)
 		LocalLight l = frame.lights[i];
+		if (l.dir.w < 2.5 && (l.spot.w < -0.5) != cabin) continue;
 		if (l.dir.w > 2.5) { // a star: from its direction, unattenuated
 			sum += l.col.rgb * (i < 4 ? vis[i] : 1.0) * max (dot (N, l.dir.xyz), 0.0);
 			continue;
@@ -92,4 +95,5 @@ vec3 LocalLighting (vec3 posView, vec3 N, vec4 vis)
 	return sum;
 }
 
+vec3 LocalLighting (vec3 posView, vec3 N, vec4 vis) { return LocalLighting(posView, N, vis, false); }
 vec3 LocalLighting (vec3 posView, vec3 N) { return LocalLighting(posView, N, vec4(1.0)); }

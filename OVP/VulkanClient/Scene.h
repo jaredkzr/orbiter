@@ -65,6 +65,7 @@ struct LightSource {
 	double radius = 0.0;    // a point light's source radius [m] (an extended source: a flame; lights.glsl)
 	double sortRange = 0.0; // its reach for the order of the lights (if above range: the range capped)
 	float smoke = 1.0f;     // the share of its light the smoke takes (a flame: its drawn radiance over its light's; VObjects.cpp)
+	bool cabin = false;     // lights cabins only (VkMesh::GRP_CABIN; lights.glsl)
 	bool flame = false;     // an engine's flame: shadowed by the dust and smoke around it (lights.glsl FlameOcc)
 };
 constexpr int MAX_LIGHTS = 64; // must match frame.glsl (the nearest; each costs every lit pixel a test: 64 in use ~0.6 ms more than 26 at 1080p, RX 9070 XT)
@@ -254,6 +255,11 @@ public:
 	void SetBaseGround (bool on, int rwFirst = 0, int rwCount = 0, int padFirst = 0, int padCount = 0, int markFirst = 0, int markCount = 0)
 	{ groundOn = on, groundRw[0] = rwFirst, groundRw[1] = rwCount, groundPad[0] = padFirst, groundPad[1] = padCount, groundMark[0] = markFirst, groundMark[1] = markCount; }
 	float ObjectLight () const { return objLight; }
+	/// Of a cabin (VkMesh::GRP_CABIN): displays, lit legends and lamps that only the cockpit sees follow the camera's exposure, as avionics follow the
+	/// light around them: a display's white (emission 1) shows at about 0.8 of the picture's white by day and by night.
+	float CockpitGain () const { return 0.8f / (7.5e-3f * std::max (displayExposure, 1e-6f)); }
+	/// The next meshes are a cabin's inside: the gain on their emission, and lit by cabin lamps only
+	void SetCabin (bool on) { objCabin = on, displayGain = on ? CockpitGain () : 1.0f; }
 	/// emission added to transparent (glass) groups of subsequent DrawMesh calls
 	void SetObjectGlassGlow (const float g[3]) { for (int i = 0; i < 3; i++) objGlassGlow[i] = g[i]; }
 	/// aerodynamic heating glow of subsequent DrawMesh calls: windward
@@ -732,6 +738,8 @@ private:
 	float objNight = 1.0f; // (SetObjectNight)
 	bool groundOn = false; int groundRw[2] = { 0, 0 }, groundPad[2] = { 0, 0 }, groundMark[2] = { 0, 0 }; // (SetBaseGround)
 	float objGlassGlow[3] = { 0, 0, 0 };
+	float displayGain = 1.0f; // (SetCabin)
+	bool objCabin = false;
 	float objHeat[4] = { 0, 0, 0, 0 };
 	uint32_t objOwner = 0;  // VObject::Id of the object being drawn into the prepass
 	float objVel[3] = { 0, 0, 0 }; // and its velocity (global frame)

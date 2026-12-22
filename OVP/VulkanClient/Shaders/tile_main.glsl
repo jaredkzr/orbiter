@@ -1107,7 +1107,7 @@ void main()
 				for (int i = 0; i < nl; i++) {
 					if ((lmask[i >> 5] & (1u << (i & 31))) == 0u) continue; // (beyond its range)
 					LocalLight l = frame.lights[i];
-					if (l.dir.w > 2.5) continue;
+					if (l.dir.w > 2.5 || l.spot.w < -0.5) continue; // (a star, a cabin lamp)
 					vec3 Ll = l.pos.xyz - vPosView;
 					float d = length(Ll);
 					if (d > l.pos.w || d < 1e-3) continue;
