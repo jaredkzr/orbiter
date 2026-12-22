@@ -3,6 +3,7 @@
 #pragma once
 #include "Orbitersdk.h"
 #include "DgvDraw.h"
+#include "DgvCameras.h"
 #include <memory>
 #include <set>
 #include <string>
@@ -76,14 +77,18 @@ private:
 	void DrawStartUp (DgvDraw &d);
 	void DrawDocking (const std::string &name, DgvDraw &d);
 	void DrawProximity (DgvDraw &d);
+	void DrawViewer ();                                 // the external viewer's screen
+	void ViewerKey ();                                  // EXT VIEWER: its page on the right display, or what was there
 
 	DeltaGliderV &ship;
 	bool shown = false, fresh = true;
 	std::string held;                                   // the key held down
 	std::set<std::string> lifted;                       // the open guards
 	bool scram[2] = {false, false};                     // the button pressed: held in until the reactor has scrammed
-	int camera = 0;                                     // the external viewer: 0 off, nose, belly, bay, tail
-	double zoom = 1, zoomAt = 0;
+	double zoomAt = 0;
+	SURFHANDLE viewer = nullptr;                        // the picture on its screen, with what is written over it
+	bool viewerDark = true;
+	int mfdBefore = -1;                                 // the right display's mode before EXT VIEWER
 	std::vector<MGROUP_TRANSFORM*> moves;
 	std::vector<std::unique_ptr<UINT[]>> groups;        // the moves' group lists
 	VISHANDLE visual = nullptr;

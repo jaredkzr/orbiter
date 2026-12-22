@@ -286,7 +286,7 @@ def docking_page ():
 	p.cap (344, 560, 78, 'LIGHTS', 14); p.key ('KeyDockLight', 452, 98, 150, 50, 'DOCKING'); p.key ('KeyFlood', 452, 166, 150, 50, 'WING / FIN|FLOODLIGHTS'); p.line (377, 240, 366, 240, 366, 356, 377, 356)
 	for i, (n, l) in enumerate ((('WinLtTunnel', 'TUNNEL'), ('WinLtBay', 'BAY'), ('WinLtWell', 'WHEEL WELL'))): p.t (396, 262 + i * 36, l, 12, an='l'); p.window (n, 490, 246 + i * 36, 550, 270 + i * 36)
 	p.cap (40, 552, 440, 'PROXIMITY SENSORS'); p.window ('Proximity', 40, 462, 546, 628)
-	p.cap (650, 1630, 34, 'EXTERNAL VIEWER', 16); [p.screw (*q) for q in ((612, 32, 9, 60), (1888, 32, 9, 20), (612, 638, 9, 100), (1888, 638, 9, 40))]; p.bezel (632, 62, 1648, 632); Grp ('ViewerDisplay', 'mfd').quad (632, 62, 1648, 632, -1.6)
+	p.cap (650, 1630, 34, 'EXTERNAL VIEWER', 16); [p.screw (*q) for q in ((612, 32, 9, 60), (1888, 32, 9, 20), (612, 638, 9, 100), (1888, 638, 9, 40))]; p.bezel (632, 62, 1648, 632); Grp ('ViewerDisplay', 'view').quad (632, 62, 1648, 632, -1.6)
 	for i, l in enumerate (('OFF', 'NOSE', 'BELLY', 'BAY', 'TAIL')): y = 110 + i * 72; p.line (1661, y, 1682, y, w=2.5); p.key ('KeyCam' + l.capitalize (), 1768, y - 25, 160, 50, l, 14)
 	p.cap (1690, 1848, 470, 'ZOOM', 14); p.wheel ('WheelZoom', 1768, 510, 120, 34, 54.0, 90); p.t (1692, 517, '−', 20); p.t (1845, 517, '+', 20)
 	p.cap (40, 552, 692, 'HATCH AND BAY', 16)
@@ -312,7 +312,7 @@ W1 = (1, 1, 1); K0 = (0, 0, 0)
 MATS = {
 	'face_plate': ((.43, .44, .51), 1, .18, 25, 0, 'dgvp_plate'), 'face_slate': ((.265, .33, .40), 1, .18, 25, 0, 'dgvp_plate'), 'face_strip': ((.085, .088, .096), 1, .18, 25, 0, 'dgvp_plate'),
 	'parts': (W1, 1, .18, 25, 0, 'dgvp'), 'lining': (W1, 1, .05, 10, 0, 'dgvp_lining'), 'lit': ((.02, .02, .02), 1, .1, 20, 1, 'dgvp_lit'),
-	'dyn': (K0, 1, 0, 0, 1, 'dgvp_%s_dyn'), 'mfd': (K0, 1, 0, 0, 0, None), 'wear': (W1, .998, .05, 10, 0, 'dgvp_%s_wear'), 'ink': (W1, .998, .10, 20, 0, 'dgvp_%s_ink'),
+	'dyn': (K0, 1, 0, 0, 1, 'dgvp_%s_dyn'), 'view': (K0, 1, 0, 0, 1, 'dgvp_%s_view'), 'mfd': (K0, 1, 0, 0, 0, None), 'wear': (W1, .998, .05, 10, 0, 'dgvp_%s_wear'), 'ink': (W1, .998, .10, 20, 0, 'dgvp_%s_ink'),
 	'frost': (W1, .5, .04, 10, 0, 'dgvp_frost'), 'hud': (K0, 1, 0, 0, 1, 'dgvp_hud'), 'glass': ((.03, .035, .04), .10, .9, 80, 0, 'dgvp_glass'),
 }
 def material (name, page):
@@ -445,7 +445,7 @@ def scene (page, D, G_):
 		if k not in mats:
 			a = om.Material (k); a.diffuse, a.ambient, a.specular, a.power, a.emissive = list (mt['orb_mat_diffuse']), list (mt['orb_mat_ambient']), list (mt['orb_mat_specular']), mt['orb_mat_power'], list (mt['orb_mat_emissive']); mats[k] = len (m.materials); m.materials.append (a)
 		G.mat = mats[k]; tx = mt.get ('orb_tex')
-		if tx and tx not in texs: texs[tx] = len (m.textures); m.textures.append ((tx, 'D' if tx.endswith (('_dyn.dds', '_hud.dds')) else ''))
+		if tx and tx not in texs: texs[tx] = len (m.textures); m.textures.append ((tx, 'D' if tx.endswith (('_dyn.dds', '_hud.dds', '_view.dds')) else ''))
 		G.tex = texs[tx] if tx else -1; m.groups.append (G)
 		# the Blender object
 		me = bpy.data.meshes.new (name); me.from_pydata ([(p[0], p[2], p[1]) for p in g['V']], [], [tuple (int (i) for i in t) for t in T]); ul = me.uv_layers.new (name='UVMap'); w = uv.reshape (-1, 2).copy (); w[:, 1] = 1 - w[:, 1]
@@ -473,6 +473,7 @@ def header (path, ns, mesh, page, D, texs):
 		*(['// Frost: over the windscreen; its material\'s opacity (diffuse a, 0 .. 0.99) is how far it has grown.'] if 'Frost' in D else []), '// DISPLAY: flat pieces of black glass, all on texture T_Dyn (DYN_W x DYN_H), each at its rectangle there [texels; x1, y1 exclusive],', '// v down, equally scaled in both directions. The Mfd..Display groups have uv 0..1. Lit.. and Lamp.. groups are shown only while lit.', '// Ink: the plates\' lettering; its material\'s emission is the light behind it (not additive).', '',
 		'#ifndef ' + g_, '#define ' + g_, '', '#include "Orbitersdk.h"', '', 'namespace %s {' % ns, '', 'const UINT NGRP = %d;' % len (names)] + ['const UINT G_%s = %d;' % (n, i) for i, n in enumerate (names)]
 	o += ['', '// textures (1-based, as in the mesh file)']
+	if 'ViewerDisplay' in D: o += ['const UINT T_View = %d;' % tex ('dgvp_%s_view' % page.id)]
 	if page.places: o += ['const UINT T_Dyn = %d;' % tex ('dgvp_%s_dyn' % page.id), 'const int DYN_W = %d, DYN_H = %d;' % page.dyn]
 	if 'Hud' in D: o += ['const UINT T_Hud = %d;' % tex ('dgvp_hud'), 'const double ASPECT_HUD = %.4f;     // width / height' % ((HUD[2] - HUD[0]) / (HUD[3] - HUD[1])), '// the quad\'s place in the pilot\'s picture of 1920 x 1080, 40 degrees high: left, top, right, bottom', 'const int HUD_X0 = %d, HUD_Y0 = %d, HUD_X1 = %d, HUD_Y1 = %d;' % HUD]
 	o += ['', '// the panel\'s place: the middle of its page, the way up along the face, the way out of it to the pilot (x runs right)', 'const VECTOR3 ORIGIN = %s, V_AXIS = %s, W_AXIS = %s;' % (f3 (ORIGIN), f3 (V_AXIS), f3 (W_AXIS)), '', 'struct Control { const char *name; UINT group; VECTOR3 pivot, axis; double travel; VECTOR3 quad[4]; int stops; };', 'const Control CONTROL[] = {']

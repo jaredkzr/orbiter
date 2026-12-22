@@ -3351,6 +3351,13 @@ DLLEXPORT void oapiVCRegisterMFD (int mfd, const VCMFDSPEC *spec)
 	g_pane->RegisterVCMFD (mfd, spec);
 }
 
+DLLEXPORT bool oapiRenderView (const RENDERVIEWSPEC *spec)
+{
+	oapi::GraphicsClient *gc = g_pOrbiter->GetGraphicsClient();
+	if (!gc || !spec || !spec->hVessel || !spec->surf || spec->fov <= 0.0 || spec->fov >= PI) return false;
+	return gc->clbkRenderView (spec);
+}
+
 DLLEXPORT void oapiVCRegisterHUD (const VCHUDSPEC *spec)
 {
 	if (g_pane)

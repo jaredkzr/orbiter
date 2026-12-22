@@ -259,6 +259,8 @@ public:
 	/// light around them: a display's white (emission 1) shows at about 0.8 of the picture's white by day and by night.
 	float CockpitGain () const { return 0.8f / (7.5e-3f * std::max (displayExposure, 1e-6f)); }
 	/// The next meshes are a cabin's inside: the gain on their emission, and lit by cabin lamps only
+	/// The vessel being drawn is seen from its own cockpit (without its GRP_OUTSIDE groups)
+	void SetInside (bool on);
 	void SetCabin (bool on) { objCabin = on, displayGain = on ? CockpitGain () : 1.0f; }
 	/// emission added to transparent (glass) groups of subsequent DrawMesh calls
 	void SetObjectGlassGlow (const float g[3]) { for (int i = 0; i < 3; i++) objGlassGlow[i] = g[i]; }
@@ -478,6 +480,19 @@ public:
 	VkDescriptorSet FrameSet () const { return inProbe ? probeFrameSet[ctx->FrameIndex()] : frameSet[ctx->FrameIndex()]; }
 	/// rendering the environment probe (not the main view)
 	bool InProbe () const { return inProbe; }
+	/// rendering a vessel's camera picture (RenderView; InProbe is true as well)
+	bool InView () const { return inView; }
+	/// the camera sits in this vessel's cockpit, in the view being drawn
+	bool CockpitOf (OBJHANDLE hVessel) const;
+	/// A picture from a vessel's outside camera, to be drawn with one of the
+	/// next frames (oapiRenderView); false: not possible
+	bool RequestView (const RENDERVIEWSPEC &spec);
+	/// the surface is released: no picture for it
+	void DropView (const VkTexture *surf);
+	/// Draw the picture asked for longest, if any; never in two frames
+	/// running (the environment probe's turn between: they share their
+	/// uniforms). Outside rendering scopes
+	bool RenderView ();
 	void GpuMark (const char *name) { if (!inProbe) ctx->GpuMark (name); }
 	/// the CPU time of the planets' frame preparation by part [ms] this frame
 	/// (VPlanet::PrepareFrame; the frame-time log's "prep ..." sections)
@@ -525,6 +540,12 @@ private:
 	void BuildLightTiles ();
 	std::unique_ptr<class EnvProbe> probe;
 	bool inProbe = false, probeEnabled = true;
+	// the vessels' cameras
+	std::unique_ptr<class ViewCamera> viewCam;
+	std::vector<RENDERVIEWSPEC> viewAsked;
+	bool inView = false, viewDrawn = false; // (viewDrawn: in the last frame)
+	RENDERVIEWSPEC viewLast = {};           // the last picture's camera,
+	double viewTime = 0.0;                  // and when it was drawn [s, system time]
 	// the prepass's draws of the cities' buildings, kept until the scene's
 	// depth has been copied from it (RenderPrepass: the buildings fading
 	// out are dithered in the colour pass, whole in the prepass)
@@ -740,6 +761,7 @@ private:
 	float objGlassGlow[3] = { 0, 0, 0 };
 	float displayGain = 1.0f; // (SetCabin)
 	bool objCabin = false;
+	DWORD hiddenGroups = 0x2; // (SetInside)
 	float objHeat[4] = { 0, 0, 0, 0 };
 	uint32_t objOwner = 0;  // VObject::Id of the object being drawn into the prepass
 	float objVel[3] = { 0, 0, 0 }; // and its velocity (global frame)

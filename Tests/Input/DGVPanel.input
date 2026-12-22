@@ -28,6 +28,23 @@ click @vc.115
 wait 3
 lua is ("callouts_off", ctl ("callouts"), 0)
 
+# the outside cameras on the right display: EXT VIEWER opens the page, its keys choose the camera, pictures are taken
+# only while the page is open
+lua cam = function (c) return v:get_channel ("dgv:" .. c) end
+lua is ("camera_off", cam ("camera"), 0)
+click @vc.162
+wait 20
+lua is ("belly_camera", cam ("camera"), 2)
+lua check ("pictures_taken", cam ("pictures") > 2, "no pictures")
+click @vc.142
+wait 3
+lua is ("tail_camera", cam ("camera"), 4)
+click @vc.162
+wait 10
+lua n = cam ("pictures")
+wait 20
+lua is ("pictures_end", cam ("pictures"), n)
+
 # Systems, above: a switch, a breaker, the cabin temperature
 keydown Left Ctrl
 key Up
@@ -90,6 +107,16 @@ waitfor @vc.120
 click @vc.112
 wait 3
 lua is ("bay_power", ctl ("bay_power"), 1)
+lua n = cam ("pictures")
+click @vc.105
+wait 20
+lua is ("nose_camera", cam ("camera"), 1)
+lua check ("viewer_pictures", cam ("pictures") > n + 2, "no pictures on the external viewer")
+click @vc.104
+wait 5
+lua n = cam ("pictures")
+wait 20
+lua is ("viewer_off", cam ("pictures"), n)
 click @vc.110
 wait 60
 lua check ("hatch_opens", v:get_channel ("dgv:hatch") > 0, "the top hatch stays shut")

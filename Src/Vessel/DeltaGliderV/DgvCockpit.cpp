@@ -82,6 +82,7 @@ DgvCockpit::~DgvCockpit ()
 		else delete (MGROUP_TRANSLATE*)m;
 	}
 	for (Page &p : page) if (p.dyn) oapiDestroySurface (p.dyn);
+	if (viewer) oapiDestroySurface (viewer);
 }
 
 int DgvCockpit::Find (const char *name) const
@@ -250,7 +251,7 @@ void DgvCockpit::Group (UINT m, UINT group, bool show)
 	if (!dev) return;
 	GROUPEDITSPEC ge = {};
 	ge.flags = show ? GRPEDIT_DELUSERFLAG : GRPEDIT_ADDUSERFLAG;
-	ge.UsrFlag = 2;
+	ge.UsrFlag = m ? 0x2 : 0x10000000;                   // (hidden; the hull's: hidden from the cockpit only, VkMesh::GRP_OUTSIDE - the outside cameras see them)
 	oapiEditMeshGroup (dev, group, &ge);
 }
 
@@ -329,7 +330,8 @@ void DgvCockpit::Press (const std::string &name)
 	if (name == "BtnRx1Scram" || name == "BtnRx2Scram") { const int i = name[5] - '1'; scram[i] = ship.Host ().SetControl (i ? "rx2_scram" : "rx1_scram", 1); return; }
 	if (name == "BtnRx1Hold" || name == "BtnRx2Hold") { ship.Host ().SetControl (name[5] == '2' ? "rx2_cool" : "rx1_cool", 1); return; }
 	if (name == "LeverDockRelease") { if (ship.DockCount () && ship.DockingStatus (0)) ship.Undock (0); return; }
-	for (int i = 0; i < 5; i++) if (name == CAMKEY[i]) { camera = i; return; }
+	for (int i = 0; i < 5; i++) if (name == CAMKEY[i]) { ship.cameras.at = i; return; }
+	if (name == "KeyExtViewer") { ViewerKey (); return; }
 	if (Starts (name.c_str (), "Mfd")) {
 		const int mfd = name[3] == 'R' ? MFD_RIGHT : MFD_LEFT;
 		const std::string k = name.substr (4);
@@ -390,7 +392,7 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &p)
 			ship.SetControlSurfaceLevel (AIRCTRL_ELEVATORTRIM, std::clamp (ship.GetControlSurfaceLevel (AIRCTRL_ELEVATORTRIM) + dir * dt * 0.25, -1.0, 1.0));
 			trimAt += dir * dt * 0.15;
 		} else if (name == "WheelZoom") {
-			zoom = std::clamp (zoom * std::exp (dir * dt * 1.2), 1.0, 10.0);
+			ship.cameras.Zoom (std::exp (dir * dt * 1.2));
 			zoomAt -= dir * dt * 0.15;
 		} else if (ship.Host ().Active ()) {
 			const double vs = Sw ("hov_set");
@@ -484,7 +486,7 @@ void DgvCockpit::Step (double dt)
 	const int mode = oapiGetHUDMode ();
 	for (auto &k : HUDKEY) Lit (k.key, power && mode == k.mode);
 	Lit ("KeyStartStop", power && ship.StopwatchRuns ());
-	for (int i = 0; i < 5; i++) Lit (CAMKEY[i], power && camera == i);
+	for (int i = 0; i < 5; i++) Lit (CAMKEY[i], power && ship.cameras.at == i);
 	for (int i = 0; i < 2; i++) {
 		const char *rx = i ? "rx2" : "rx1";
 		const bool on = ship.Host ().Active ();
@@ -497,8 +499,9 @@ void DgvCockpit::Step (double dt)
 	Alarms ();
 	Lit ("BtnMasterWarning", lampWarn);                    // (on their own cells: they light without power too)
 	Lit ("BtnMasterCaution", lampCaution);
-	for (const char *k : {"KeyHudColour", "KeyReset", "KeyExtViewer", "KeyArm1", "KeyArm2", "KeyArm3", "KeyArm4"}) Lit (k, false);
+	for (const char *k : {"KeyHudColour", "KeyReset", "KeyArm1", "KeyArm2", "KeyArm3", "KeyArm4"}) Lit (k, false);
 	Lit ("KeyLampTest", false);
+	Lit ("KeyExtViewer", power && CameraMfd::Open (&ship));
 
 	fill->Activate (cabin > 0);
 	fill->SetIntensity (cabin);
@@ -564,6 +567,32 @@ void DgvCockpit::Draw ()
 		else DrawReactors (q.name, d);
 	}
 	oapiReleaseSketchpad (skp);
+	if (at == DOCKING) DrawViewer ();
+}
+
+void DgvCockpit::DrawViewer ()
+{
+	DEVMESHHANDLE dev = ship.GetDevMesh (visual, page[DOCKING].mesh);
+	const int W = 2 * DgvCameras::H * 8 / 9, H = DgvCameras::H;   // (the screen: 16 : 9)
+	if (!viewer) viewer = oapiCreateSurfaceEx (W, H, OAPISURFACE_TEXTURE | OAPISURFACE_RENDERTARGET | OAPISURFACE_SKETCHPAD);
+	if (!viewer) return;
+	if (fresh) oapiSetTexture (dev, dgvdock::T_View, viewer), viewerDark = false;
+	const bool on = Power ("avionics") && ship.cameras.at;
+	if (!on && viewerDark) return;
+	viewerDark = !on;
+	if (oapi::Sketchpad *skp = oapiGetSketchpad (viewer)) {
+		{ DgvDraw d (skp, fonts, 0, 0, W, H, 1); if (!on) d.Box (-1, -1, d.W + 2, d.H + 2, DgvDraw::BLACK); }
+		if (on) ship.cameras.Draw (skp, fonts, W, H);
+		oapiReleaseSketchpad (skp);
+	}
+}
+
+void DgvCockpit::ViewerKey ()
+{
+	const int cam = ship.CameraMode (), now = oapiGetMFDMode (MFD_RIGHT);
+	if (!Power ("mfd_r")) return;
+	if (now != cam) { mfdBefore = now; oapiOpenMFD (cam, MFD_RIGHT); }
+	else oapiOpenMFD (mfdBefore >= 0 ? mfdBefore : MFD_MAP, MFD_RIGHT);
 }
 
 void DgvCockpit::DrawDisplay (const std::string &name, DgvDraw &d)

@@ -622,7 +622,7 @@ void VVessel::UpdateAnimations ()
 
 void VVessel::Render (RenderPass pass)
 {
-	bool internal = oapiCameraInternal() && oapiCameraTarget() == hObj;
+	bool internal = scene->CockpitOf (hObj);
 	bool vc = internal && oapiCockpitMode() == COCKPIT_VIRTUAL;
 	Mat4 mv = scene->ModelView (gpos, grot);
 	scene->Sunlight (gpos);
@@ -658,6 +658,7 @@ void VVessel::Render (RenderPass pass)
 		if (!visible) continue;
 		Mat4 meshMv = mv * rec.xf;
 		scene->SetCabin (internal && rec.mesh->IsCabin ());
+		scene->SetInside (internal);
 		scene->DrawMesh (rec.mesh.get(), meshMv, pass, &rec.grpTransform, &rec.grpVisible,
 			(m < ovr.size() && !ovr[m].empty()) ? &ovr[m] : nullptr,
 			rec.prevGrpTransform.size() == rec.grpTransform.size() ? &rec.prevGrpTransform : nullptr);
@@ -668,6 +669,7 @@ void VVessel::Render (RenderPass pass)
 	}
 	static const float noGlow[3] = { 0, 0, 0 };
 	scene->SetCabin (false);
+	scene->SetInside (false);
 	scene->SetObjectGlassGlow (noGlow);
 	scene->SetObjectHeat (_V(0, 0, 0), 0.0f);
 	if (pass == RenderPass::Transparent) RenderExhaust ();
@@ -2764,7 +2766,7 @@ double VVessel::LightExit (const LightEmitter *le)
 void VVessel::CollectLights (std::vector<LightSource> &lights)
 {
 	glassGlow[0] = glassGlow[1] = glassGlow[2] = 0.0f;
-	bool internal = oapiCameraInternal() && oapiCameraTarget() == hObj;
+	bool internal = scene->CockpitOf (hObj);
 	VECTOR3 cam = scene->CameraPos();
 	bool cabin = false;
 	if (internal)
@@ -3570,7 +3572,7 @@ void VVessel::RenderExhaust ()
 	std::uniform_real_distribution<double> uni (0.0, 1.0);
 	std::map<VkTexture*, std::vector<PVtx>> batches;
 	for (DWORD i = 0; i < n; i++) {
-		if (i < plumeExhaust.size() && plumeExhaust[i]) continue;
+		if (i < plumeExhaust.size() && plumeExhaust[i] && !scene->InView ()) continue; // (a vessel's camera: no volumes, the plain flames)
 		double lvl = vessel->GetExhaustLevel (i);
 		if (lvl <= 0.0) continue;
 		EXHAUSTSPEC es;

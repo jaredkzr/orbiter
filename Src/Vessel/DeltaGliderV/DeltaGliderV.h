@@ -7,6 +7,7 @@
 // numbers. The stock DeltaGlider module is not touched.
 #pragma once
 #include "Orbitersdk.h"
+#include "DgvCameras.h"
 #include "SystemsHost.h"
 #include <algorithm>
 #include <memory>
@@ -79,7 +80,10 @@ public:
 	// The ship's lights by circuit (DgvHull.h LAMP[]); each has its switch and load in systems.json
 	enum Circuit { LAND, DOCKING, FLOOD, CABIN, BAYLAMP, WELL, NCIRCUIT };
 
+	DgvCameras cameras {*this};                                 // the outside cameras
+	int CameraMode () const { return cameraMode; }              // the displays' External Viewer page
 private:
+	int cameraMode = -1;
 	void DefineAnimations ();
 	void DefineThrusters ();
 	void PartsLost ();                                          // the systems see the parts broken off

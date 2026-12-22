@@ -68,7 +68,8 @@ const UINT G_Ink = 38;
 const UINT G_Glass = 39;
 
 // textures (1-based, as in the mesh file)
-const UINT T_Dyn = 4;
+const UINT T_View = 4;
+const UINT T_Dyn = 5;
 const int DYN_W = 1024, DYN_H = 512;
 
 // the panel's place: the middle of its page, the way up along the face, the way out of it to the pilot (x runs right)

@@ -19,6 +19,7 @@
 #include "CrashFire.h"
 #include "Fireball.h"
 #include "EnvProbe.h"
+#include "ViewCamera.h"
 #include "VObjects.h"
 #include "PlanetSurface.h"
 #include <chrono>
@@ -233,6 +234,8 @@ bool Scene::Init ()
 	VK_CHECK(vkCreateDescriptorPool (ctx->device, &pci, nullptr, &framePool));
 	probe = std::make_unique<EnvProbe>();
 	probe->Init (ctx);
+	viewCam = std::make_unique<ViewCamera>();
+	viewCam->Init (ctx);
 	if (const char *e = getenv ("ORBITER_VK_PROBE")) probeEnabled = atoi (e) != 0;
 	if (ctx->sceneSamples != VK_SAMPLE_COUNT_1_BIT) probeEnabled = false; // (pipelines are multisampled)
 
@@ -606,6 +609,7 @@ void Scene::Shutdown ()
 	for (auto &u : frameUbo) ctx->DestroyBuffer (u);
 	for (auto &u : probeFrameUbo) ctx->DestroyBuffer (u);
 	if (probe) probe->Shutdown ();
+	if (viewCam) viewCam->Shutdown ();
 	probe.reset();
 	VkPipeline pipes[] = { starPipe, meshOpaque, meshBlend, meshAdditive, ringPipe, ringShadowPipe, meshPrepass, meshOpaqueInst, meshPrepassInst, meshOpaqueImp, meshPrepassImp, buildOpaque, buildPrepass, lampPipe, particleAdditive, particleBlend };
 	for (auto p : pipes) if (p) vkDestroyPipeline (ctx->device, p, nullptr);
@@ -3232,6 +3236,121 @@ void Scene::RenderProbe ()
 	if (probeFacesDone < 6) probeFacesDone++;
 }
 
+bool Scene::CockpitOf (OBJHANDLE hVessel) const
+{
+	return !inView && oapiCameraInternal () && oapiCameraTarget () == hVessel;
+}
+
+void Scene::SetInside (bool on)
+{
+	hiddenGroups = on ? VkMesh::GRP_HIDDEN | VkMesh::GRP_OUTSIDE : VkMesh::GRP_HIDDEN;
+}
+
+bool Scene::RequestView (const RENDERVIEWSPEC &spec)
+{
+	const VkTexture *t = (const VkTexture*)spec.surf;
+	if (ctx->sceneSamples != VK_SAMPLE_COUNT_1_BIT || !t->renderTarget || oapiGetObjectType (spec.hVessel) != OBJTP_VESSEL) return false;
+	for (auto &v : viewAsked) if (v.surf == spec.surf) { v = spec; return true; }
+	viewAsked.push_back (spec);
+	return true;
+}
+
+void Scene::DropView (const VkTexture *surf)
+{
+	viewAsked.erase (std::remove_if (viewAsked.begin (), viewAsked.end (), [surf](const RENDERVIEWSPEC &v) { return v.surf == (SURFHANDLE)surf; }), viewAsked.end ());
+}
+
+bool Scene::RenderView ()
+{
+	const bool rest = viewDrawn;
+	viewDrawn = false;
+	if (viewAsked.empty () || rest || relOn) return false;
+	const RENDERVIEWSPEC spec = viewAsked.front ();
+	viewAsked.erase (viewAsked.begin ());
+	if (!oapiIsVessel (spec.hVessel) || !GetVisual (spec.hVessel)) return false;
+	VkTexture *surf = (VkTexture*)spec.surf;
+	viewDrawn = true;
+
+	// save the main view
+	const VECTOR3 sCamPos = camPos;
+	const MATRIX3 sCamRot = camRot;
+	const Mat4 sView = view;
+	float sProj[16], sJit[2] = { jitter[0], jitter[1] };
+	memcpy (sProj, proj, sizeof(proj));
+	const uint32_t sW = viewW, sH = viewH;
+	const double sTan = tanAperture;
+	const VkDescriptorSet sAtm = camAtmSet;
+	const bool sClouds = cloudsActive;
+	bool sShadow[SHADOW_CASCADES];
+	memcpy (sShadow, shadowValid, sizeof(sShadow));
+
+	// the camera (global frame): right, up, forward
+	MATRIX3 R;
+	VECTOR3 vpos;
+	oapiGetRotationMatrix (spec.hVessel, &R);
+	oapiGetGlobalPos (spec.hVessel, &vpos);
+	const VECTOR3 fw = unit (mul (R, spec.dir)), r = unit (crossp (mul (R, spec.up), fw)), u = crossp (fw, r);
+	camPos = vpos + mul (R, spec.pos);
+	camRot = { r.x, u.x, fw.x,  r.y, u.y, fw.y,  r.z, u.z, fw.z };
+	const MATRIX3 vt = { r.x, r.y, r.z,  u.x, u.y, u.z,  fw.x, fw.y, fw.z };
+	view = Mat4::FromRotTrans (vt, _V(0, 0, 0));
+	viewW = surf->width, viewH = surf->height;
+	tanAperture = std::tan (0.5 * spec.fov);
+	memset (proj, 0, sizeof(proj));
+	proj[0] = (float)(viewH / (tanAperture * viewW)), proj[5] = (float)(-1.0 / tanAperture), proj[11] = 1.0f, proj[14] = (float)nearPlane;
+	jitter[0] = jitter[1] = 0.0f;
+	cloudsActive = false;
+	inProbe = inView = true;
+
+	// its shadows: a map about the vessel (the traced ones belong to the main view's pixels)
+	if (rtl && rtl->Enabled ()) {
+		for (bool &v : shadowValid) v = false;
+		if (hSun && Sunlight (vpos) > 0.0) {
+			shadows[0]->Begin (vpos, std::clamp (2.0 * oapiGetSize (spec.hVessel), SHADOW_RADIUS_MIN, SHADOW_RADIUS_MAX), unit (light.pos - vpos));
+			for (auto &it : Visuals ()) it.second->RenderShadow (*shadows[0]);
+			shadows[0]->End ();
+			shadowValid[0] = true;
+		}
+	}
+
+	FrameUniforms fu{};
+	FillFrameUniforms (&fu);
+	fu.aoParams[3] = 1.0f; // no ambient occlusion
+	fu.probe[0] = probeFacesDone >= 6 ? 1.0f : 0.0f;
+	fu.probe[1] = (float)(EnvProbe::LEVELS - 1);
+	memcpy (probeFrameUbo[ctx->FrameIndex()].mapped, &fu, sizeof(fu));
+	UpdateCamAtmSet ();
+
+	viewCam->Size (viewW, viewH);
+	const vkc::Target ct = viewCam->Color (), dt = viewCam->Depth ();
+	ctx->SetSceneRedirect (&ct, &dt);
+	ctx->BindScene (true);
+	for (auto &it : Visuals ()) it.second->RenderSky ();
+	for (auto &it : Visuals ()) it.second->Render (RenderPass::Opaque);
+	ctx->BindScene (true);
+	for (int k = 0; k < 2; k++) // (the cloud layers, then glass and flames before them)
+		for (auto &it : Visuals ())
+			if ((dynamic_cast<VPlanet*>(it.second.get()) != nullptr) == (k == 0)) it.second->Render (RenderPass::Transparent);
+	ctx->SetSceneRedirect (nullptr, nullptr);
+
+	// (another camera, or none for a while: its exposure is there at once)
+	const double now = oapiGetSysTime ();
+	const bool cut = viewLast.surf != spec.surf || now - viewTime > 1.0 || length (viewLast.pos - spec.pos) > 0.5 || dotp (unit (viewLast.dir), unit (spec.dir)) < 0.9;
+	viewCam->Develop (surf->AsTarget (), cut ? -1.0f : (float)(now - viewTime));
+	viewLast = spec, viewTime = now;
+
+	// restore the main view
+	inProbe = inView = false;
+	camPos = sCamPos, camRot = sCamRot, view = sView;
+	memcpy (proj, sProj, sizeof(proj));
+	jitter[0] = sJit[0], jitter[1] = sJit[1];
+	viewW = sW, viewH = sH, tanAperture = sTan;
+	camAtmSet = sAtm, cloudsActive = sClouds;
+	memcpy (shadowValid, sShadow, sizeof(sShadow));
+	ctx->GpuMark ("vessel camera");
+	return true;
+}
+
 bool Scene::LightTilesWanted () const
 {
 	// (ORBITER_VK_LIGHT_TILES=0: every surface pixel loops over all lights)
@@ -3643,7 +3762,7 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 	rtParts.clear ();
 	for (uint32_t g = 0; g < mesh->nGroup(); g++) {
 		const VkMesh::Group &grp = mesh->GetGroup (g);
-		if (!grp.nIndex || (grp.usrFlag & VkMesh::GRP_HIDDEN)) continue;
+		if (!grp.nIndex || (grp.usrFlag & hiddenGroups)) continue;
 		if (groupVisible && g < groupVisible->size() && !(*groupVisible)[g]) continue;
 		const GroupTexOverride *ovr = nullptr;
 		if (texOverride)

@@ -2356,8 +2356,11 @@ void PlanetSurface::Render (Atmosphere *atm)
 void PlanetSurface::ProbeCut (Node *n, const VECTOR3 &pc, std::vector<Node*> &out)
 {
 	if (!n || n->lastUsed != frame || n->hidden) return; // (not in this frame's tree; beyond the horizon)
+	if (scene->InView () && !InView (n)) return;
 	if (!n->drawn) {
-		constexpr double PROBE_PPR = 64.0; // [pixels/rad] (EnvProbe::SIZE / 2: a face's 90 degrees)
+		// [pixels/rad] (the probe: EnvProbe::SIZE / 2, a face's 90 degrees; a
+		// vessel's camera: its own, up to that of 50 degrees on 1080 lines)
+		const double PROBE_PPR = std::min (scene->PixPerRad (), 1200.0);
 		double emin = 0.0, emax = 0.0; // (a sphere about the tile, as InView)
 		if (!clouds) {
 			if (const Node *src = ElevSource (n)) emin = src->elev->emin, emax = src->elev->emax;
@@ -2486,7 +2489,7 @@ void PlanetSurface::DrawNode (Node *n, bool prepass)
 	vkCmdPushConstants (cmd, tr->Layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 	BindVertices (n);
 	// skirts would show as bright seams in the blended cloud layer
-	if (scene->InProbe () && !clouds) vkCmdDrawIndexed (cmd, tr->CoarseIndexCount(), 1, tr->CoarseFirstIndex(), 0, 0);
+	if (scene->InProbe () && !scene->InView () && !clouds) vkCmdDrawIndexed (cmd, tr->CoarseIndexCount(), 1, tr->CoarseFirstIndex(), 0, 0);
 	else {
 		const TileRenderer::Grid &g = tr->Thinned (n->cols, n->decR, n->decQ);
 		vkCmdDrawIndexed (cmd, clouds ? g.gridCount : g.count, 1, g.first, 0, 0);

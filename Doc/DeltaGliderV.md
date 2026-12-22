@@ -219,7 +219,8 @@ on a wheel brake both. Left, a wheel brake springs back.
 - The **gear** cannot be raised while the ship stands on its wheels.
 - A **master light** goes out when pressed and comes on again with the next alert.
 - CALLOUTS switches the crew's voice off for this ship (`callouts`; the voice's general switch is in Orbiter's settings).
-- EXT VIEWER has no function yet.
+- EXT VIEWER shows the outside cameras on the right display; pressed again, what was there before. (Any display has the page:
+  SEL, External Viewer.)
 
 ### Systems
 
@@ -250,7 +251,12 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
 - The **proximity sensors** show the nearest free docking port within 10 km: distance, closing speed, sideways offset and
   the angle between the ports. The cross is at the outer ring's rim from 4 m of offset on; amber: the port is behind.
 - **PULL TO UNDOCK** releases the nose port.
-- The external viewer has no picture yet, and the cargo slots are not fitted.
+- The **external viewer** has four cameras: NOSE looks out through the docking tunnel, BELLY straight down (the ship's nose
+  is up, with the height above ground), BAY aft through the cargo bay, TAIL between the engines. ZOOM goes to ten times. It
+  is one picture, the same on every screen, about 20 times a second, and taken only while a screen shows it (channels
+  `dgv:camera`: 0 off, 1 to 4, and `dgv:pictures`: how many were taken). The cameras set their own exposure. They do not show
+  volumetric clouds, city buildings, ground plants, stars, smoke or volumetric engine plumes (flames are plain).
+- The cargo slots are not fitted yet.
 
 The cabin sounds as its systems run: the cabin pump's and the scrubber's fans run up and down with their power, and fade
 with the cabin's air (`Audio.DGVCabin`).

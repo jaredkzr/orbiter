@@ -232,6 +232,7 @@ DeltaGliderV::DeltaGliderV (OBJHANDLE hVessel, int flightmodel)
 	MakeTouchdownPoints ();
 	DefineAnimations ();
 	SystemsMfd::Register (this);
+	cameraMode = CameraMfd::Register (this);
 }
 
 DeltaGliderV::~DeltaGliderV ()
@@ -900,6 +901,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	CabinSound (simdt);
 	Frost (simdt);
 	cockpit->Step (oapiGetSysStep ());
+	CameraMfd::Step (this);
 	Instruments (Powered ("hud"), Powered ("mfd_l"), Powered ("mfd_r"));
 
 	if (host.CrewLocked ()) {
@@ -1256,6 +1258,8 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			if (name == "dgv:throat_l" || name == "dgv:throat_r") { c->value = throatT[name == "dgv:throat_r"]; return 1; }
 			if (name == "dgv:met" || name == "dgv:stopwatch") { c->value = name == "dgv:met" ? MissionTime () : Stopwatch (); return 1; }
 			if (name == "dgv:frost" || name == "dgv:pane") { c->value = name == "dgv:frost" ? frost : pane; return 1; }
+			if (name == "dgv:camera") { c->value = cameras.at; return 1; }
+			if (name == "dgv:pictures") { c->value = cameras.asked; return 1; }
 			if (name == "dgv:locked") { c->value = host.CrewLocked () ? 1 : 0; return 1; }
 			return host.Channel (name, c->value) ? 1 : 0;
 		}

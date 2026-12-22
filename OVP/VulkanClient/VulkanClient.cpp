@@ -461,7 +461,7 @@ void VulkanClient::clbkRenderScene ()
 	ctx.GpuMark ("shadows");
 	scene->BeginFrame ();
 	scene->RenderPrepass ();
-	scene->RenderProbe ();
+	if (!scene->RenderView ()) scene->RenderProbe (); // (a vessel's camera picture, in the probe's turn)
 	ctx.GpuMark ("probe");
 	ctx.BindScene (true);
 	float le = 0.0f;
@@ -995,8 +995,14 @@ void VulkanClient::clbkReleaseTexture (SURFHANDLE hTex)
 bool VulkanClient::clbkReleaseSurface (SURFHANDLE surf)
 {
 	if (!surf) return false;
+	if (scene) scene->DropView ((VkTexture*)surf);
 	texmgr.Release ((VkTexture*)surf);
 	return true;
+}
+
+bool VulkanClient::clbkRenderView (const RENDERVIEWSPEC *spec)
+{
+	return scene && scene->RequestView (*spec);
 }
 
 void VulkanClient::clbkIncrSurfaceRef (SURFHANDLE surf)

@@ -1626,6 +1626,16 @@ typedef struct {
 	DWORD nmesh, ngroup;
 } VCMFDSPEC;
 
+/// A vessel's outside camera (oapiRenderView)
+typedef struct {
+	OBJHANDLE hVessel; ///< the vessel it is mounted on
+	VECTOR3 pos;       ///< its place [m], vessel frame
+	VECTOR3 dir;       ///< where it looks, vessel frame
+	VECTOR3 up;        ///< the picture's upper side, vessel frame
+	double fov;        ///< angle from the picture's lower to its upper edge [rad]
+	SURFHANDLE surf;   ///< the picture's surface; its size is the picture's
+} RENDERVIEWSPEC;
+
 #define MFD_SHOWMODELABELS       0x0001
 #define MFD_TRANSPARENT_WHEN_OFF 0x0002
 
@@ -7870,6 +7880,21 @@ OAPIFUNC int oapiGetMFDModeSpecEx (char *name, MFDMODESPECEX **spec = 0);
 	* \sa \ref mfdidentifier "MFD Identifiers"
 	*/
 OAPIFUNC void       oapiVCRegisterMFD (int mfd, const VCMFDSPEC *spec);
+
+	/**
+	* \brief A picture of the surroundings from an outside camera of a vessel, for a display.
+	* \param spec the camera (see RENDERVIEWSPEC)
+	* \return \e false if the graphics client cannot draw such pictures.
+	* \note The picture is drawn once, with one of the next frames, and is on the surface from
+	*  then on: call this again for each new picture, and only while it is seen. A picture asked
+	*  for again before it was drawn replaces the first. A client may draw them in every other
+	*  frame only.
+	* \note The camera sets its exposure by itself. The vessel is seen from outside, also while
+	*  the user sits in its cockpit.
+	* \note The surface must be a render target (OAPISURFACE_RENDERTARGET). To write over the
+	*  picture, copy it to another surface first: a picture replaces all that was on its own.
+	*/
+OAPIFUNC bool       oapiRenderView (const RENDERVIEWSPEC *spec);
 
 	/**
 	* \brief Define an active area in a virtual cockpit. Active areas can be repainted. This function is
