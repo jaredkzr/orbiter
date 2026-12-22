@@ -27,6 +27,10 @@ target_link_libraries(DeltaGliderV
 	OrbiterSystems
 )
 
+# a changed config file links the module again, which copies them all (below)
+file(GLOB_RECURSE DGV_CONFIG_FILES CONFIGURE_DEPENDS ${CONFIG_SOURCE_DIR}/*)
+set_property(TARGET DeltaGliderV APPEND PROPERTY LINK_DEPENDS ${DGV_CONFIG_FILES})
+
 add_custom_command(
 	TARGET DeltaGliderV PRE_BUILD
 	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CONFIG_SOURCE_DIR}/ ${CMAKE_BINARY_DIR}/Config

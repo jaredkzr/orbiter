@@ -165,7 +165,7 @@ hovering from a sea-level pad needs under 14.9 t: a quarter of the hydrogen
 |---|---|---|---|
 | `avionics` | ess | 800 | flight computers |
 | `hud`, `mfd_l`, `mfd_r` | ess | 60, 40, 40 | the HUD and the two MFDs go dark without power |
-| `o2_reg`, `scrubber` | ess | 20, 150 | cabin oxygen, CO2 removal |
+| `o2_reg`, `scrubber` | ess | 20, 150 | cabin oxygen, CO2 removal (6 kg a day: enough for five) |
 | `rcs_valves` | ess | 40 | the RCS |
 | `main_valves` | main_a | 60 | the main engines |
 | `rx_pump` | main_a | 400 | the reactors' coolant loop to the radiator |
@@ -346,7 +346,7 @@ cabin impairs, then incapacitates the crew; an incapacitated crew ends the
 flight: thrust, keys, the MFD's buttons and every switch are refused and a
 banner says why ("Crew incapacitated: Cabin CO2 reached 4.0 kPa. The flight is
 over; reload to try again."). Example: with the scrubber off, CO2 reaches the
-incapacitating 4 kPa after about 41 hours with the pilot alone, about 8 with four passengers; the crew is incapacitated two
+incapacitating 4 kPa after about 15 hours with the pilot alone, about 3 with four passengers; the crew is incapacitated two
 minutes later.
 
 ## Scenario lines

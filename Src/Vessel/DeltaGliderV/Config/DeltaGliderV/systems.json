@@ -862,7 +862,7 @@
   "volumes": [
    {
     "id": "cabin",
-    "volume": 24,
+    "volume": 8.7,
     "node": "cabin",
     "pO2": 21000,
     "pCO2": 40,
@@ -893,7 +893,7 @@
   "scrubbers": [
    {
     "volume": "cabin",
-    "rate": 3e-05,
+    "rate": 7e-05,
     "load": "scrubber"
    }
   ],

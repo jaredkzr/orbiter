@@ -330,6 +330,21 @@ step. Quick start never restores a ship mid-flight.
 - Works anywhere, not only at bases (a crate set down in a field stays
   there).
 
+#### 7.1 Living module (user, 2026-12-22)
+
+For the pilot and three passengers on a trip of a week. The cabin alone has about 8.7 m³ (2.2 m³ each); the module adds
+about 9 m³. Sizes are estimates until the grey mock-up.
+
+- A payload like any other: about 3 m long, the bay's full width, in the front two of the four slots. The rear 2 m
+  (about 7.5 m³) stay free for cargo. Left out, the whole bay is free.
+- Reached from the cabin's aft door by a passage through the 1 m between the cabin's bulkhead (z 3.9) and the bay (z 2.9).
+  The passage is not modelled yet; it must not take room from the bay, and the airlock's place there must be settled with it.
+- Front: a closed toilet and wash cubicle on one side, the galley on the other. Rear: two bunks a side, a fold-down
+  table and exercise straps between them.
+- Its air joins the cabin's (a gas volume and a valve link in the systems), and it draws power and cooling from the ship.
+- Supplies for 28 person-days (estimates): oxygen 24 kg (the ship holds 60), water 100 kg, food 50 kg, 1 to 1.5 m³ stowed.
+- It moves the centre of mass forward: check takeoff rotation and landing flare with it aboard and the rear slots empty.
+
 ### 8. The DG-V vessel
 
 - **Hull**: new, from scratch, via concept-to-part stages adapted to a

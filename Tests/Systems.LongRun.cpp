@@ -238,3 +238,62 @@ TEST_CASE("DG-V cold and dark to running by switches", "[systems][longrun][react
 	CHECK(s.Elec().SourceOutput("bat") <= 1e-9); // reactors carry the ship and recharge the battery
 	for (auto& a : s.Warn().Active()) { INFO(a.code); CHECK(a.code.rfind("RX_", 0) != 0); }
 }
+
+// ---- the DG-V's cabin as shipped (Src/Vessel/DeltaGliderV/Config/DeltaGliderV/systems.json) ----
+
+namespace {
+std::string ShippedText()
+{
+	std::ifstream f(DGV_SYSTEMS);
+	std::stringstream ss; ss << f.rdbuf();
+	return ss.str();
+}
+}
+
+TEST_CASE("DG-V as shipped: the pilot and four passengers breathe well for a week", "[systems][longrun][cabin]")
+{
+	ShipSystems s;
+	Load(s, ShippedText());
+	REQUIRE(s.ApplyPreset("running", 0));
+	s.SetControl("rad_deploy", 1, 0);
+	s.Air().SetCrewCount(5);
+	double co2 = 0, o2lo = 1e9, tlo = 1e9, thi = 0;
+	std::set<std::string> seen;
+	auto step = [&](double t, double dt) {
+		s.Step(t, dt, Orbit(t, dt));
+		co2 = std::max(co2, s.Air().PCO2("cabin"));
+		o2lo = std::min(o2lo, s.Air().PO2("cabin"));
+		tlo = std::min(tlo, s.Therm().Temp("cabin")); thi = std::max(thi, s.Therm().Temp("cabin"));
+		for (auto& a : s.Warn().Active()) seen.insert(a.code);
+	};
+	double t = 0;
+	for (; t < 86400 - 1e-6; t += 60) step(t, 60);
+	for (; t < 7 * 86400 - 1e-6; t += 600) step(t, 600);
+	INFO("CO2 max " << co2 << " Pa, O2 min " << o2lo << " Pa, cabin " << tlo << ".." << thi << " K");
+	for (auto& c : seen) UNSCOPED_INFO(c);
+	CHECK(co2 < 500);      // the first alert comes at 700
+	CHECK(o2lo > 20000);
+	CHECK(tlo > 291);
+	CHECK(thi < 300);     // five people warm it 4 K over its set point in the sun; the alert comes at 303
+	CHECK(seen.empty());
+	CHECK(s.Warn().Crew() == CrewStatus::Nominal);
+	int o2 = s.Store().Find("o2");
+	CHECK(s.Store().Mass(o2) > 0.4 * s.Store().Capacity(o2));
+}
+
+TEST_CASE("DG-V as shipped: hours of air with the scrubber off", "[systems][longrun][cabin]")
+{
+	// the modelled cabin holds 8.7 m3: 4 kPa of CO2 is 0.63 kg, 15 h of one person's breath
+	for (auto [people, hours] : {std::pair{1, 15.0}, std::pair{5, 3.0}}) {
+		ShipSystems s;
+		Load(s, ShippedText());
+		REQUIRE(s.ApplyPreset("running", 0));
+		s.SetControl("rad_deploy", 1, 0);
+		s.SetControl("scrubber", 0, 0);
+		s.Air().SetCrewCount(people);
+		double t = 0;
+		for (; t < 4 * 86400 && s.Air().PCO2("cabin") < 4000; t += 60) s.Step(t, 60, Orbit(t, 60));
+		INFO(people << " aboard");
+		CHECK(t / 3600 == Approx(hours).epsilon(0.05));
+	}
+}
