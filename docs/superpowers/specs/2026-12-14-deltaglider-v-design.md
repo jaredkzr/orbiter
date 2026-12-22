@@ -335,7 +335,7 @@ step. Quick start never restores a ship mid-flight.
 For the pilot and three passengers on a trip of a week. The cabin alone has about 8.7 m³ (2.2 m³ each); the module adds
 about 9 m³. Sizes are estimates until the grey mock-up.
 
-- A payload like any other: about 3 m long, the bay's full width, in the front two of the four slots. The rear 2 m
+- A payload like any other: about 3 m long, the bay's full width, at the front of the bay (sections 1 to 3 of 7.2). The rear 2 m
   (about 7.5 m³) stay free for cargo. Left out, the whole bay is free.
 - Reached from the cabin's aft door by a passage through the 1 m between the cabin's bulkhead (z 3.9) and the bay (z 2.9).
   The passage is not modelled yet; it must not take room from the bay, and the airlock's place there must be settled with it.
@@ -343,7 +343,25 @@ about 9 m³. Sizes are estimates until the grey mock-up.
   table and exercise straps between them.
 - Its air joins the cabin's (a gas volume and a valve link in the systems), and it draws power and cooling from the ship.
 - Supplies for 28 person-days (estimates): oxygen 24 kg (the ship holds 60), water 100 kg, food 50 kg, 1 to 1.5 m³ stowed.
-- It moves the centre of mass forward: check takeoff rotation and landing flare with it aboard and the rear slots empty.
+- It moves the centre of mass forward: check takeoff rotation and landing flare with it aboard and the rear sections empty.
+
+#### 7.2 Payload options and the bay's window (user, 2026-12-22)
+
+**Decided by the user:** the living module is optional; the bay takes various payloads; a configuration window changes
+what is in it. **Proposed, not yet approved:** everything below.
+
+- The bay counts as five sections of 1 m. A payload takes one or more in a row; at most four payloads, one for each
+  release key on the Docking page. (Four equal slots of 1.25 m do not fit a 3 m module and 2 m of cargo.)
+- Payloads are data: a file each (name, mesh, length, mass, centre of mass, what it adds: gas volume, stores, loads,
+  bunks; whether it can be released). A new payload needs a file and a mesh, no code in the DG-V.
+- First set: living module (3), satellite (2), cargo crate small (1) and medium (2), supply pack with oxygen and water
+  (1), extra hydrogen tank (2). The bay is empty by default.
+- The window (ImGui, like the stock DG's controls): the bay from above with its sections, the list of payloads that fit,
+  mass and centre of mass against the limits, days of supplies for the people aboard. Changes apply together.
+  Opened by a button on the Docking page and from the vessel's function list (hotkey secondary).
+- Changes only when landed and stopped, with the bay doors open; in flight the window only shows. Fixed payloads
+  (living module, tank) are never released in flight. The living module cannot be removed while the passage is open.
+- Saved in the scenario; an old scenario without the lines has an empty bay.
 
 ### 8. The DG-V vessel
 
