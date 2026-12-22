@@ -34,6 +34,8 @@ const double RCS_PITCH = 4.0e4, RCS_YAW = 3.0e4;   // [Nm] its couples in pitch 
 const double ISP = 4e4;
 const double RAD_MAX_DYNP = 5e3;                 // [Pa] the radiator and the bay doors will not open above this
 const double HOVER_DOOR_SHUT = 5.0;              // [s] the hover doors shut this long after the hover engines were last asked for thrust
+const double DUMP_FLOW = 20.0;                  // [kg/s] hydrogen through the dump valve: a full tank in 11 minutes
+const double WARP_MANUAL = 100.0;                // manual reactor control goes back to automatic above this time acceleration
 
 const char *SYSTEMS_FILE = "Config/DeltaGliderV/systems.json";
 
@@ -731,10 +733,11 @@ void DeltaGliderV::ApplySystems (double simdt, bool stepped)
 		for (int i = 0; i < 2; i++) {
 			// the share of the flow asked for that this reactor gives (its ramp; nothing when it is not on)
 			double want = demand[i];
-			if (!stepped) { rx[i] = host.Sys().Elec().ReactorState (ids[i]) == osys::Electrical::RxState::On ? 1.0 : 0.0; continue; } // (not in focus: not stepped)
+			const int mode = (int)host.Sys().Control (std::string (ids[i]) + "_mode");
+			if (!stepped) { rx[i] = host.Sys().Elec().ReactorState (ids[i]) == osys::Electrical::RxState::On && (mode & 1) ? 1.0 : 0.0; continue; } // (not in focus: not stepped)
 			double got = host.Sys().Elec().ThrustAvailable (ids[i]);
 			bool on = host.Sys().Elec().ReactorState (ids[i]) == osys::Electrical::RxState::On;
-			rx[i] = want > 1e-6 ? std::min (1.0, got / want) : (on ? 1.0 : 0.0);
+			rx[i] = want > 1e-6 ? std::min (1.0, got / want) : (on && (mode & 1) ? 1.0 : 0.0); // (cold standby and power: no thrust)
 		}
 	}
 	if (locked) rx[0] = rx[1] = 0, rcsV = false;
@@ -750,8 +753,33 @@ void DeltaGliderV::ApplySystems (double simdt, bool stepped)
 		SetThrusterGroupLevel (THGROUP_HOVER, 0);
 		SetThrusterGroupLevel (THGROUP_RETRO, 0);
 	}
-	bool lights = Powered ("lights");
-	for (int i = 0; i < 5; i++) beacon[i].active = lights;
+	const bool nav = Powered ("lights"), strobe = Powered ("lt_strobe");
+	for (int i = 0; i < 5; i++) beacon[i].active = i < 3 ? nav : strobe;
+}
+
+// Hydrogen leaves the main tank for the emergency core cooling (the engine says how much; the tank dry, the valve
+// shuts) and through the dump valve (DUMP_FLOW).
+void DeltaGliderV::Hydrogen (double simdt, bool stepped)
+{
+	if (!host.Active () || !stepped) return;
+	const auto &el = host.Sys().Elec ();
+	double use = (el.CoolFlow ("rx1") + el.CoolFlow ("rx2")) * simdt;
+	const bool dump = host.Sys().Control ("h2_dump") != 0 && Powered ("aux_valves");
+	if (dump) use += DUMP_FLOW * simdt;
+	if (use <= 0) return;
+	const double have = GetPropellantMass (ph_main);
+	SetPropellantMass (ph_main, std::max (0.0, have - use));
+	if (have <= use) for (const char *c : {"rx1_cool", "rx2_cool", "h2_dump"}) if (host.Sys().Control (c) != 0) host.SetControl (c, 0);
+}
+
+// Manual reactor control needs a pilot's eye: above WARP_MANUAL times it goes back to automatic.
+void DeltaGliderV::WarpGuard ()
+{
+	if (!host.Active () || oapiGetTimeAcceleration () <= WARP_MANUAL || Playback ()) return;
+	bool any = false;
+	for (const char *c : {"rx1_manual", "rx2_manual", "rx1_mstart", "rx2_mstart"})
+		if (host.Sys().Control (c) != 0) any |= host.SetControl (c, 0);
+	if (any) Message ("Reactor control: automatic (time acceleration above 100)");
 }
 
 void DeltaGliderV::Instruments (bool hudOn, bool mfdL, bool mfdR)
@@ -792,7 +820,9 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 			GetThrusterGroupLevel (THGROUP_RETRO), 2 * retroMax, 0.5);
 		host.SetThrustDemand (ids[i], demand[i]);
 	}
+	WarpGuard ();
 	bool stepped = host.PreStep (simt, simdt, dryMass);
+	Hydrogen (simdt, stepped);
 	// the hover doors open when the hover engines are asked for thrust and shut a while after
 	if (GetThrusterGroupLevel (THGROUP_HOVER) > 0) hoverIdle = 0; else hoverIdle += simdt;
 	if (!host.CrewLocked ()) door[HOVER].target = hoverIdle < HOVER_DOOR_SHUT ? 1 : 0;

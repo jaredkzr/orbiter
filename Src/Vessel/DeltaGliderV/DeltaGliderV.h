@@ -80,6 +80,8 @@ private:
 	int modelidx;
 	SystemsHost host;
 	double dryMass;
+	void Hydrogen (double simdt, bool stepped);                 // what the emergency cooling and the dump take from the tank
+	void WarpGuard ();                                          // manual reactor control goes back to automatic in fast time
 	double demand[2] = {0, 0};   // each reactor's thrust demand this step
 	PROPELLANT_HANDLE ph_main = nullptr, ph_rcs = nullptr;
 	THRUSTER_HANDLE th_main[2] = {}, th_retro[2] = {}, th_hover[3] = {};

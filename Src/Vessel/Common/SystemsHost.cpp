@@ -191,6 +191,10 @@ bool SystemsHost::Channel (const std::string &name, double &value) const
 	if (Starts(name, "sys:load:", id)) { value = el.LoadPowered(id) ? 1 : 0; return true; }
 	if (Starts(name, "sys:rxcap:", id)) { value = el.ReactorCapacity(id); return true; }
 	if (Starts(name, "sys:rxout:", id)) { value = el.SourceOutput(id); return true; }
+	if (Starts(name, "sys:rxflux:", id)) { value = el.NeutronPower(id); return true; }
+	if (Starts(name, "sys:rxcore:", id)) { value = el.CoreCondition(id); return true; }
+	if (Starts(name, "sys:rxcool:", id)) { value = el.CoolFlow(id); return true; }
+	if (Starts(name, "sys:rxlimit:", id)) { value = sys.TimeToLimit(id); return true; }
 	if (Starts(name, "sys:rx:", id)) { value = (double)(int)el.ReactorState(id); return true; }
 	if (Starts(name, "sys:thrust:", id)) { value = el.ThrustAvailable(id); return true; }
 	if (Starts(name, "sys:bat:", id)) { value = el.BatterySoc(id); return true; }

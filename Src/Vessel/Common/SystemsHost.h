@@ -46,6 +46,7 @@ public:
 	bool PlaybackEvent (double simt, const char *type, const char *event);
 
 	// Channels: sys:ctrl:<id> (settable), sys:bus:<id>, sys:load:<id>, sys:rx:<id>, sys:rxcap:<id>,
+	// sys:rxflux:<id> (neutron power), sys:rxcore:<id> (integrity), sys:rxcool:<id> (kg/s), sys:rxlimit:<id> (s),
 	// sys:rxout:<id>, sys:thrust:<id>, sys:node:<id>, sys:store:<id>, sys:bat:<id>, sys:pO2, sys:pCO2,
 	// sys:press, sys:crew, sys:caution, sys:warning, sys:alerts, sys:alert:<code> (0 none, 1 caution,
 	// 2 warning), sys:failures, sys:active. Actions: quickstart, cold, toggle:<control>.

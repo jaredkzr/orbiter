@@ -173,12 +173,32 @@ hovering from a sea-level pad needs under 14.9 t: a quarter of the hydrogen
 | `aux_valves` | main_b | 60 | hover and retro |
 | `hydraulics` | main_b | 300 | gear, doors (bay, hover, nose, hatch, retro covers), radiator, airbrake: they stop where they are without it |
 | `cab_pump` | main_b | 150 | the cabin's coolant loop |
+| `lt_strobe` | main_b | 40 | strobes |
+| `x_feed` | main_a | 200 | the pump that joins the two reactors' coolant |
 | `lights` | main_b | 200 | navigation lights; the lamps in the bay, gear wells and docking tunnel (on while open) |
 | `lt_land` | main_b | 400 | landing lamps on the nose leg (lit only with the gear down) |
 | `lt_dock` | main_b | 150 | docking floodlight |
 | `lt_flood` | main_b | 120 | floodlights on the wings and fins |
 | `lt_cabin` | main_b | 60 | cabin light |
 | `cabin_heater` | main_b | 1500 | the cabin heater (thermostat) |
+
+## Reactor controls
+
+At rest they change nothing: the reactors run themselves. For each reactor (`rx1_`, `rx2_`):
+
+| Control | Does |
+|---|---|
+| `mode` | 0 cold standby (a tenth of the electricity, no thrust), 1 automatic, 2 power (no thrust), 3 hot standby (thrust in 1 s, not 5; 30 kW more heat) |
+| `scram` | the button: shuts it down at once |
+| `cool` | held: emergency core cooling, 1 kg/s of the ship's hydrogen, down to 400 K |
+| `manual`, `drums` | manual drum control: the power follows the drums (4 s lag); thrust at most theirs |
+| `mstart` | manual start with the drums: about 75 s, not 240; opened too fast for 3 s, it scrams |
+| `inhibit` | scram inhibit: no automatic scram or derating; above 750 K the core wears for good, and at no integrity it is lost |
+
+`x_feed` joins the two reactors' coolant, so one core's heat warms or leaves through the other. `h2_dump` vents the main
+tank at 20 kg/s (the auxiliary valves need power). Above 100x time acceleration manual control goes back to automatic.
+The guarded controls are not on the Systems MFD's list; they are on the panel's Reactors page and in the channels
+(`sys:ctrl:rx1_mode`; readings `sys:rxflux:`, `sys:rxcore:`, `sys:rxcool:`, `sys:rxlimit:<reactor>`). Test: `DGVReactorTest`.
 
 ## Keys
 

@@ -6,6 +6,11 @@ local function add(name, tol) M.list[#M.list + 1] = {name = name, tol = tol} end
 for _, c in ipairs({"bat", "rx1", "rx2", "tie_ab", "tie_a_ess", "tie_b_ess", "avionics", "lights", "bay_power", "rx_pump", "cab_pump",
 	"cabin_heater", "o2_reg", "scrubber", "rad_switch", "rad_deployed", "inner_valve", "outer_valve", "cabin_temp_set", "main_valves",
 	"aux_valves", "rcs_valves", "hydraulics", "hud", "mfd_l", "mfd_r"}) do add("sys:ctrl:" .. c, 0) end
+for _, c in ipairs({"x_feed", "h2_dump", "lt_strobe"}) do add("sys:ctrl:" .. c, 0) end
+for _, r in ipairs({"rx1", "rx2"}) do
+	for _, c in ipairs({"mode", "scram", "manual", "drums", "mstart", "inhibit", "cool"}) do add("sys:ctrl:" .. r .. "_" .. c, 0) end
+	add("sys:rxcore:" .. r, 1e-6)
+end
 for _, b in ipairs({"main_a", "main_b", "ess"}) do add("sys:bus:" .. b, 0) end
 for _, r in ipairs({"rx1", "rx2"}) do add("sys:rx:" .. r, 0); add("sys:rxcap:" .. r, 0.01); add("sys:thrust:" .. r, 0.01) end
 for _, n in ipairs({"cabin", "avionics", "rx1_core", "rx2_core", "radiator", "cab_radiator", "hull_up", "hull_low"}) do add("sys:node:" .. n, 0.05) end
