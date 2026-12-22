@@ -46,7 +46,7 @@ using Rx = osys::Electrical::RxState;
 // a legend window: lit, or its letters just to be seen
 void DgvCockpit::Window (DgvDraw &d, const char *text, bool on, DWORD col)
 {
-	if (held == "KeyLampTest") on = true;
+	if (AllLamps ()) on = true;
 	d.Text (d.W / 2, d.H / 2 + 4.3, text, 12, on ? col : DIM);
 }
 

@@ -95,6 +95,10 @@ private:
 	DgvFonts fonts;
 	double drawnAt = -1;                                // [s] system time
 	bool dark = false;                                  // drawn without power
+	bool powered = true;                                // the avionics' power a step ago
+	double upAt = -1e9;                                 // [s] system time it came on: all lamps lit, the screens' self-test
+	double Awake () const { return oapiGetSysTime () - upAt; }
+	bool AllLamps () const { return held == "KeyLampTest" || Awake () < 1.5; }
 	LightEmitter *flood[4] = {};                        // under the glare shield
 	LightEmitter *fill = nullptr;                       // the cabin lamps' light, from behind the pilot
 	double cabin = 0;

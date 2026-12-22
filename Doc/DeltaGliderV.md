@@ -217,6 +217,7 @@ on a wheel brake both. Left, a wheel brake springs back.
 - **MET** runs from the first lift-off, **ELAPSED** is a stopwatch; both are saved with the scenario (`CLOCK`).
 - **PARKING BRAKE** is a systems control (`park_brk`) and holds without power.
 - The **gear** cannot be raised while the ship stands on its wheels.
+- When the **avionics** come on, all lamps light for a second and a half, and the screens test themselves one after another.
 - A **master light** goes out when pressed and comes on again with the next alert.
 - CALLOUTS switches the crew's voice off for this ship (`callouts`; the voice's general switch is in Orbiter's settings).
 - EXT VIEWER shows the outside cameras on the right display; pressed again, what was there before. (Any display has the page:

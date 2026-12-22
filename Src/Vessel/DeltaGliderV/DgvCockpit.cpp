@@ -261,7 +261,7 @@ void DgvCockpit::Lit (const std::string &name, bool on)
 	const std::string bar = "Lit" + name, lamp = "Lamp" + (name.compare (0, 3, "Btn") ? name : name.substr (3));
 	for (size_t i = 0; i < p.lit.size (); i++) {
 		if (p.lit[i].first != bar && p.lit[i].first != lamp) continue;
-		if (held == "KeyLampTest") on = true;
+		if (AllLamps ()) on = true;
 		if (p.shown[i] == (int)on) return;
 		p.shown[i] = on;
 		Group (p.mesh, p.lit[i].second, on);
@@ -435,6 +435,8 @@ void DgvCockpit::Step (double dt)
 	Page &pg = page[at];
 	if (fresh) { pg.shown.assign (pg.lit.size (), -1); lightShown = -1; frostShown = -1; drawnAt = -1; }
 	const bool power = Power ("avionics");
+	if (power && !powered && !fresh) upAt = oapiGetSysTime ();   // (not a page opened on a running ship)
+	powered = power;
 	// the parts
 	if (at == MAIN) {
 		const char *mains[2] = {"LeverMainL", "LeverMainR"};
@@ -559,8 +561,18 @@ void DgvCockpit::Draw ()
 	if (!skp) return;
 	if (fresh) oapiSetTexture (dev, p.tex, p.dyn);
 	{ DgvDraw all (skp, fonts, 0, 0, p.W, p.H, 1); all.Box (-1, -1, all.W + 2, all.H + 2, DgvDraw::BLACK); }
-	if (Power ("avionics")) for (const Glass &q : p.glass) {
+	if (Power ("avionics")) for (size_t i = 0; i < p.glass.size (); i++) {
+		const Glass &q = p.glass[i];
 		DgvDraw d (skp, fonts, q.x0, q.y0, q.x1, q.y1, q.scale);
+		// just switched on: one after another they wake, test themselves, and work
+		const double t = Awake () - 0.3 - 0.13 * (i * 5 % 9);
+		if (t < 0) continue;
+		if (t < 0.9) {
+			const double h = std::min (18.0, 0.6 * d.H);
+			if (d.H > 60) d.Frame (4, 4, d.W - 8, d.H - 8, DgvDraw::GREEN);
+			d.Text (d.W / 2, d.H / 2 + 0.36 * h, d.H <= 60 ? std::string ((size_t)std::clamp (d.W / h, 2.0, 8.0), '8') : d.W > 120 ? "SELF TEST" : "TEST", h, DgvDraw::GREEN);
+			continue;
+		}
 		if (at == MAIN) DrawDisplay (q.name, d);
 		else if (at == SYSTEMS) DrawSystems (q.name, d);
 		else if (at == DOCKING) DrawDocking (q.name, d);
