@@ -348,7 +348,7 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 		beacon[i].shape = (i < 3 ? BEACONSHAPE_DIFFUSE : BEACONSHAPE_STAR);
 		beacon[i].pos = bpos+i;
 		beacon[i].col = bcol+i;
-		beacon[i].size = (i < 3 ? 0.3 : 0.55);
+		beacon[i].size = (i < 3 ? 0.12 : 0.25);          // (its light reaches 8 times this: larger, it floods the wing)
 		beacon[i].falloff = (i < 3 ? 0.4 : 0.6);
 		beacon[i].period = (i < 3 ? 0 : 1.13);
 		beacon[i].duration = 0.05;
