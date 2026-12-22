@@ -456,14 +456,14 @@ void Elements::Calculate (const Vector &R, const Vector &V, double simt)
 
 	// true anomaly
 	if (e > E_CIRCLE_LIMIT) {
-		priv_tra = acos (dotp (priv_E, R)/(e*priv_r));
+		priv_tra = acos (max (-1.0, min (1.0, dotp (priv_E, R)/(e*priv_r)))); // (at an apsis rounding takes it past 1)
 		if (rv < 0.0) priv_tra = Pi2-priv_tra;
 	} else {
 		if (i > I_NOINC_LIMIT) {
-			priv_tra = acos (dotp (priv_N, R)/priv_r);
+			priv_tra = acos (max (-1.0, min (1.0, dotp (priv_N, R)/priv_r)));
 			if (dotp (priv_N, V) > 0.0) priv_tra = Pi2-priv_tra;
 		} else {
-			priv_tra = acos (R.x/priv_r);
+			priv_tra = acos (max (-1.0, min (1.0, R.x/priv_r)));
 			if (V.x > 0.0) priv_tra = Pi2-priv_tra;
 		}
 	}

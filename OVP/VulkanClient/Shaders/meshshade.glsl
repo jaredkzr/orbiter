@@ -109,7 +109,7 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 		vec3 R = reflect(-V, N);
 		R = normalize(mix(R, N, rough * rough)); // rough surfaces: towards the normal
 		vec3 env = frame.probe.x > 0.5
-			? textureLod(envProbe, mat3(frame.viewToGlobal) * R, rough * frame.probe.y).rgb
+			? textureLod(envProbe, mat3(frame.viewToGlobal) * R, (cabin ? max (rough, 0.6) : rough) * frame.probe.y).rgb // (a cabin: blurred, or lamps outside showed in its glass through the walls)
 			: Environment(normalize(mat3(atm.viewToPlanet) * R));
 		env *= ao;
 		// a cabin mirrors little of the outside, but its own walls: grey, lit
