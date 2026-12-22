@@ -74,7 +74,8 @@ public:
 
 	/// Does a click area (a quadrilateral) stand in the top 'height' pixels of
 	/// the view (its centre; the areas' centres are the anchors "vc.<id>")?
-	bool ControlAtTop (double height) const;
+	/// corners: only if it reaches into the outer fifth of the view, left or right.
+	bool ControlAtTop (double height, bool corners = false) const;
 	inline void SetMouseState (int state) { mstate = state; }
 
 	static bool Read (std::ifstream &ifs);

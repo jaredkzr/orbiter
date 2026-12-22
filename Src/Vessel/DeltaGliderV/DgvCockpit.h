@@ -1,5 +1,6 @@
 // The DG-V's cockpit panel as real parts (Meshes/DeltaGliderV/dgvp.msh, DgvPanel.h), shown in the virtual cockpit
-// mode by a camera squarely in front of it: its switches, keys, levers and screens, and the clicks on them.
+// mode: its switches, keys, levers and screens, and the clicks on them. Two ways to see it: a page at a time by a camera
+// squarely in front of it, or all of them in their places round the pilot's seat (the same meshes, moved there).
 #pragma once
 #include "Orbitersdk.h"
 #include "DgvDraw.h"
@@ -15,9 +16,11 @@ class DgvCockpit {
 public:
 	explicit DgvCockpit (DeltaGliderV &ship);
 	~DgvCockpit ();
-	// The pages, and the virtual cockpit positions they are: Systems above Main, Docking below, Reactors to the right
-	enum PageId { MAIN, SYSTEMS, DOCKING, REACTORS, NPAGE };
+	// The pages, and the virtual cockpit positions they are: Systems above Main, Docking below, Reactors to the right;
+	// BAR: the strip of page keys under every one of them (no position). SEAT: the position in the pilot's seat, to its left
+	enum PageId { MAIN, SYSTEMS, DOCKING, REACTORS, BAR, NPAGE, SEAT = NPAGE };
 	void Init (int page, UINT mesh);                    // a page's mesh index: its animations (clbkSetClassCaps)
+	void InitSeat (UINT mesh) { seat = mesh; }          // the 3D cockpit's shell: seat, housings
 	bool Load (int id);                                 // clbkLoadVC
 	void Leave ();                                      // another view: the hull's own console again
 	bool Mouse (int id, int event, const VECTOR3 &p);
@@ -40,10 +43,22 @@ private:
 		std::vector<Glass> glass;
 		std::vector<std::pair<std::string, UINT>> lit;  // Lit.. and Lamp.. groups
 		std::vector<int> shown;                         // each: -1 not set yet, 0 hidden, 1 shown
+		std::vector<UINT> side;                         // the plain plate beyond its edges, for the page view on wide screens
 		SURFHANDLE dyn = nullptr;
 	};
 	Page page[NPAGE];
-	int at = MAIN;
+	int view = MAIN;                                    // the cockpit position: a page, or SEAT
+	int at = MAIN;                                      // the page being worked on: one of those in view
+	UINT seat = 0;
+	bool InView (int p) const { return p == BAR || view == SEAT || p == view; }
+	VECTOR3 InPlace (int p, const VECTOR3 &q) const;    // a point of a page's mesh, where the mesh stands in this view
+	void Place (int p) const;                           // the page's mesh to its place
+	void Top () const;                                  // the area that keeps the menu bar out of the view
+	void StepPage (double dt, bool power);
+	void DrawPage ();
+	void Letters (double lamp);
+	void Ice ();
+	bool lensShown = false;                             // the cabin lamps' lenses (seen from the seat)
 	template <class C, class D, class L> void Setup (Page &p, const C *c, int nc, const D *d, int nd, const L *l, int nl);
 	int Find (const char *name) const;                  // index into the page's parts, -1: not on it
 	bool Has (const std::string &name) const { return Find (name.c_str ()) >= 0; }
@@ -81,7 +96,7 @@ private:
 	void ViewerKey ();                                  // EXT VIEWER: its page on the right display, or what was there
 
 	DeltaGliderV &ship;
-	bool shown = false, fresh = true;
+	bool shown = false, fresh = true, seated = false;   // seated: a position just taken
 	std::string held;                                   // the key held down
 	std::set<std::string> lifted;                       // the open guards
 	bool scram[2] = {false, false};                     // the button pressed: held in until the reactor has scrammed
@@ -101,6 +116,7 @@ private:
 	bool AllLamps () const { return held == "KeyLampTest" || Awake () < 1.5; }
 	LightEmitter *flood[4] = {};                        // under the glare shield
 	LightEmitter *fill = nullptr;                       // the cabin lamps' light, from behind the pilot
+	LightEmitter *lens[2] = {};                         // the two in the ceiling, seen from the seat
 	double cabin = 0;
 	double light = 0.4, lightShown = -1, frostShown = -1;                // the PANEL knob
 	double wheelAt = 0, trimAt = 0;

@@ -25,7 +25,7 @@
 
 namespace dgvrx {
 
-const UINT NGRP = 37;
+const UINT NGRP = 39;
 const UINT G_Parts = 0;
 const UINT G_Face_slate = 1;
 const UINT G_Face_plate = 2;
@@ -63,6 +63,8 @@ const UINT G_Displays = 33;
 const UINT G_Wear = 34;
 const UINT G_Ink = 35;
 const UINT G_Glass = 36;
+const UINT G_SideParts = 37;
+const UINT G_SideFace_slate = 38;
 
 // textures (1-based, as in the mesh file)
 const UINT T_Dyn = 4;
@@ -140,6 +142,10 @@ const LitGroup LIT[] = {
 	{"LitKeyCountAudio", G_LitKeyCountAudio},
 };
 const int NLIT = 5;
+
+// what lies beyond the page, for the flat view: hidden in the 3D cockpit
+const UINT SIDE_GRP[] = {G_SideParts, G_SideFace_slate};
+const int NSIDE_GRP = 2;
 
 } // namespace dgvrx
 

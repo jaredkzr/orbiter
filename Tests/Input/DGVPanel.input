@@ -120,4 +120,54 @@ lua is ("viewer_off", cam ("pictures"), n)
 click @vc.110
 wait 60
 lua check ("hatch_opens", v:get_channel ("dgv:hatch") > 0, "the top hatch stays shut")
+
+# the page keys under every page (vc.900 on): Reactors, whose pump switch is there then
+waitfor @vc.903
+click @vc.903
+wait 10
+click @vc.122
+wait 3
+lua is ("page_key_reactors", ctl ("rx_pump"), 0)
+click @vc.122
+wait 3
+lua is ("rx_pump_on", ctl ("rx_pump"), 1)
+
+# the pilot's seat: every page in its place, its controls' anchors 200 apart (Main 100, Systems 300, Docking 500,
+# Reactors 700), worked while the pilot looks at them
+lua look = function (yaw, pitch) oapi.set_cameracockpitdir (math.rad (-yaw), math.rad (pitch)) end
+click @vc.904
+wait 10
+waitfor @vc.120
+click @vc.120
+wait 3
+lua is ("seat_main", ctl ("hov_level"), 1)
+lua look (0, 55)
+wait 5
+click @vc.327
+wait 3
+lua is ("seat_systems", ctl ("main_valves"), 0)
+click @vc.327
+wait 3
+lua is ("seat_systems_back", ctl ("main_valves"), 1)
+lua look (62, -28)
+wait 5
+click @vc.722
+wait 3
+lua is ("seat_reactors", ctl ("rx_pump"), 0)
+click @vc.722
+lua look (-62, -28)
+wait 5
+click @vc.503
+wait 3
+lua is ("seat_docking", ctl ("lt_flood"), 1)
+
+# and back to a page by its key
+lua look (0, -30)
+wait 5
+click @vc.900
+wait 10
+waitfor @vc.115
+click @vc.115
+wait 3
+lua is ("page_key_main", ctl ("callouts"), 1)
 exit

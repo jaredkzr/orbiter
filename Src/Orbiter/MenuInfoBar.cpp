@@ -41,11 +41,11 @@ static bool OverTopPanel ()
 
 // The same for a virtual cockpit whose controls stand at the top of the view.
 // The pointer has to reach the very edge there: it works those controls
-static bool OverTopControls ()
+static bool OverTopControls (bool corners = false)
 {
 	if (!g_camera || g_camera->IsExternal() || oapiCockpitMode() != COCKPIT_VIRTUAL || !g_pane) return false;
 	const VirtualCockpit *vc = g_pane->GetVC();
-	return vc && vc->ControlAtTop (ui::Px(150));
+	return vc && vc->ControlAtTop (ui::Px(150), corners);
 }
 
 namespace {
@@ -694,7 +694,7 @@ const float OPACITY_NONE = 0.001f;
 void AnimateOpacity(float &animStateOpacity)
 {
 	CFG_UIPRM &prm = g_pOrbiter->Cfg()->CfgUIPrm;
-	const bool controls = OverTopControls();
+	const bool controls = OverTopControls(true); // (the info boxes stand in the corners)
 	if(prm.InfoMode == 0 && !OverTopPanel() && !controls) { // show ([panels] auto-hide over an overhead panel)
 		animStateOpacity = 1.0f;
 		return;

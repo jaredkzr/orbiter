@@ -113,8 +113,9 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 			: Environment(normalize(mat3(atm.viewToPlanet) * R));
 		env *= ao;
 		// a cabin mirrors little of the outside, but its own walls: grey, lit
-		// by its lamps as a surface facing the reflection's way
-		if (cabin) env = env * CABIN_MIRROR + CABIN_WALL * LocalLighting(vPosView, R, vec4(1.0), true);
+		// by its lamps as a surface facing the reflection's way; the rougher the
+		// surface, the more of its wide reflection is walls, not windows
+		if (cabin) env = env * (CABIN_MIRROR * (1.0 - rough) * (1.0 - rough)) + CABIN_WALL * LocalLighting(vPosView, R, vec4(1.0), true);
 		// screen-space reflections where they found the reflected surface
 		// (prepass geometry only)
 		if (draw.maps.y < 0.5 && !cabin) {

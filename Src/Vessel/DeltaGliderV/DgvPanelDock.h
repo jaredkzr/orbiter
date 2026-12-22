@@ -25,7 +25,7 @@
 
 namespace dgvdock {
 
-const UINT NGRP = 40;
+const UINT NGRP = 42;
 const UINT G_Parts = 0;
 const UINT G_Face_slate = 1;
 const UINT G_Face_plate = 2;
@@ -66,6 +66,8 @@ const UINT G_Displays = 36;
 const UINT G_Wear = 37;
 const UINT G_Ink = 38;
 const UINT G_Glass = 39;
+const UINT G_SideParts = 40;
+const UINT G_SideFace_slate = 41;
 
 // textures (1-based, as in the mesh file)
 const UINT T_View = 4;
@@ -133,6 +135,10 @@ const LitGroup LIT[] = {
 	{"LitKeyArm4", G_LitKeyArm4},
 };
 const int NLIT = 11;
+
+// what lies beyond the page, for the flat view: hidden in the 3D cockpit
+const UINT SIDE_GRP[] = {G_SideParts, G_SideFace_slate};
+const int NSIDE_GRP = 2;
 
 } // namespace dgvdock
 

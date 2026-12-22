@@ -3433,7 +3433,7 @@ DLLEXPORT int oapiSwitchPanel (int direction)
 
 DLLEXPORT int oapiSetPanel (int panel_id)
 {
-	return g_pane->SelectPanel (panel_id);
+	return g_pane->GetPanelMode () == 3 ? g_pane->RequestVC (panel_id) : g_pane->SelectPanel (panel_id);
 }
 
 DLLEXPORT void oapiSetPanelBlink (VECTOR3 v[4])

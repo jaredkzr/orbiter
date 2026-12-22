@@ -134,6 +134,9 @@ public:
 	int SelectVC (int id);
 	// select VC position by id.
 
+	int RequestVC (int id);
+	// the same at the end of the next Update: safe while a VC area handles a mouse event
+
 	int SwitchPanel (int dir);
 	// switch to different 2D panel or VC position.
 	// dir: 0=left, 1=right, 2=up, 3=down from current
@@ -301,6 +304,7 @@ private:
 	VirtualCockpit *vcockpit;  // virtual cockpit
 	double panel_dx, panel_dy; // panel shift
 	int vcid;                  // currently selected VC position
+	int vcnext = -1;       // VC position asked for (RequestVC), -1: none
 
 	MFDspec mfd[MAXMFD];       // panel MFD displays
 	ExternMFD **emfd;          // external MFD displays

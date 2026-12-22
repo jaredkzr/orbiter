@@ -4,7 +4,7 @@
 
 """Paints the modelled panel's textures (outside Blender, after dgv_panel.py):
 
-    out/assetvenv/bin/python dgv_panel_paint.py <work dir> [<Textures dir>] [<what: atlas,plate,pages,small,frost>]
+    out/assetvenv/bin/python dgv_panel_paint.py <work dir> [<Textures dir>] [<what: atlas,plate,pages,small,seat,frost>]
 
 dgvp: the parts' atlas, for all pages (colour, _norm, _rghn: smoothness, _metal). dgvp_plate: the plates' finish, tiling.
 For each page: dgvp_<page>_ink, the plates' lettering; dgvp_<page>_wear, their dust, scratches and hand marks; dgvp_<page>_dyn: black, the
@@ -148,7 +148,7 @@ def ink (P):
 
 def wear (P, tri):
 	"""dust beside what stands proud and what a wipe leaves, fine scratches, hand marks: colour and cover over 1920 x the page's height"""
-	W, H = 2048, 1024; y0 = P['top']; hh = 1083 - y0; H = 512 if hh < 700 else 1024; sx, sy = W / 1920, H / hh; hm = np.full ((H, W), -6, np.float32)
+	W, H = 2048, 1024; y0 = P['top']; hh = P['foot'] - y0; H = 64 if hh < 100 else 512 if hh < 700 else 1024; sx, sy = W / 1920, H / hh; hm = np.full ((H, W), -6, np.float32)
 	for t in tri:
 		p = t[:, :2] * (sx, sy) - (0, y0 * sy); a0, b0 = np.maximum (np.floor (p.min (0)).astype (int), 0); a1, b1 = np.minimum (np.ceil (p.max (0)).astype (int) + 1, (W, H))
 		if a1 <= a0 or b1 <= b0: continue
@@ -162,7 +162,7 @@ def wear (P, tri):
 	over ('#1a1a1b', .16 * d2 * np.clip (.8 + .5 * bg, 0, 1.3)); over ('#8d8878', .24 * d1 * np.clip (.5 + .6 * ch, 0, 1) + .14 * low * np.clip (.4 + .7 * ch, 0, 1))
 	im = Image.new ('L', (W * 3, H * 3), 0); d = ImageDraw.Draw (im); r = rng (11)
 	def scr (px, py, an, L, c): k = r.uniform (-.15, .15); d.line ([((px + L * t * math.cos (an + k * t)) * sx * 3, (py - y0 + L * t * math.sin (an + k * t)) * sy * 3) for t in np.linspace (0, 1, 7)], fill=int (c), width=1)
-	for i in range (170): scr (r.uniform (0, 1920), r.uniform (y0, 1083), r.normal (.5, .9), r.gamma (2., 11), r.uniform (60, 200))
+	for i in range (170 if hh > 100 else 14): scr (r.uniform (0, 1920), r.uniform (y0, P['foot']), r.normal (.5, .9), r.gamma (2., 11), r.uniform (60, 200))
 	for n, cx, cy in P['hands']:          # (more where hands work)
 		for i in range (18 if n.startswith (('Tog', 'Lever', 'Wheel', 'Knob', 'Rot')) else 2): scr (r.normal (cx, 26), r.normal (cy, 30), r.uniform (0, 3.1), r.gamma (2., 6), r.uniform (60, 200))
 	over ('#c9cbcf', .55 * np.asarray (im, np.float32).reshape (H, 3, W, 3).mean ((1, 3)) / 255)
@@ -185,6 +185,13 @@ def lit (n=1024, k=3):
 		t = np.asarray (t.resize ((w, h), Image.BOX), np.float32)[..., None] / 255; a[v:v + h, u:u + w] = b + (hexc (tc) - b) * t
 	u, v, w, h = LAMPS['dot']; X, Y = (x[v:v + h, u:u + w] - u + .5) / w * 2 - 1, (y[v:v + h, u:u + w] - v + .5) / h * 2 - 1; r = np.hypot (X, Y); a[v:v + h, u:u + w] = (hexc ('#28e05a') * (.55 + .45 * np.exp (-r * r * 2))[..., None] + .35 * np.exp (-((X + .2) ** 2 + (Y + .25) ** 2) * 14)[..., None]) * (1 - S01 (.88, .99, r))[..., None]
 	return np.clip (a, 0, 1)
+
+def pads (n=1024):
+	"""the seat's cover: a pale fine-grained hide, 22 cm a repeat (the materials tint it)"""
+	r = rng (51); k = 26000; P = r.uniform (0, n, (k, 2)); from_ = np.concatenate ([P + (a * n, b * n) for a in (-1, 0, 1) for b in (-1, 0, 1)])
+	from scipy.spatial import cKDTree
+	y, x = np.mgrid[0:n, 0:n]; d, _ = cKDTree (from_).query (np.stack ([x.ravel () + 2.5 * fbm (n, 12, 2, 52).ravel (), y.ravel () + 2.5 * fbm (n, 12, 2, 53).ravel ()], -1), k=2); e = np.clip ((d[:, 1] - d[:, 0]).reshape (n, n) / 2.6, 0, 1) ** .7          # (cells of the grain, creased between)
+	h = 1.5 * e + .15 * fbm (n, 3, 2, 54); mt = fbm (n, 180, 4, 55); c = hexc ('#d2d2d0') * (.92 + .05 * e + .035 * mt + .015 * fbm (n, 2, 1, 56))[..., None]; return np.clip (c, 0, 1), pack (*normals (h, .22)), .36 + .10 * e + .03 * mt
 
 def lining (n=1024):
 	"""the cabin's lining: a dark woven cloth, 24 cm a repeat"""
@@ -237,17 +244,20 @@ def frost (panes, W=2048, H=1024, ppm=1700):
 	return out
 
 def main ():
-	work = sys.argv[1]; tex = sys.argv[2] if len (sys.argv) > 2 else None; what = sys.argv[3].split (',') if len (sys.argv) > 3 else ['atlas', 'plate', 'pages', 'small', 'frost']; jobs = []; J = json.load (open (os.path.join (work, 'panel.json')))
+	work = sys.argv[1]; tex = sys.argv[2] if len (sys.argv) > 2 else None; what = sys.argv[3].split (',') if len (sys.argv) > 3 else ['atlas', 'plate', 'pages', 'small', 'seat', 'frost']; jobs = []; J = json.load (open (os.path.join (work, 'panel.json')))
 	def save (name, im, kind): p = os.path.join (work, name + '.png'); im.save (p, compress_level=1); jobs.append ((p, name, kind))
 	u8 = lambda a: Image.fromarray ((np.clip (a, 0, 1) * 255 + .5).astype (np.uint8)); half = lambda a, k=2: u8 (a.reshape (a.shape[0] // k, k, a.shape[1] // k, k).mean ((1, 3)))
 	if 'atlas' in what: c, s, m, n = atlas (np.load (os.path.join (work, 'panel.npz')), J['arts']); save ('dgvp', u8 (c), 'color'); save ('dgvp_norm', u8 (n), 'normal'); save ('dgvp_rghn', half (s), 'gray'); save ('dgvp_metal', half (m), 'gray')
 	if 'plate' in what: c, n, s = plate (); save ('dgvp_plate', u8 (c), 'color'); save ('dgvp_plate_norm', u8 (n), 'normal'); save ('dgvp_plate_rghn', half (s), 'gray'); save ('dgvp_plate_metal', Image.new ('L', (64, 64), 0), 'gray')
 	if 'pages' in what:
-		for k, P in J['pages'].items (): save ('dgvp_%s_ink' % k, u8 (ink (P)), 'color'); save ('dgvp_%s_wear' % k, u8 (wear (P, np.load (os.path.join (work, 'relief_%s.npy' % k)))), 'color'); save ('dgvp_%s_dyn' % k, Image.new ('RGB', tuple (P['dyn'])), 'color')
+		for k, P in J['pages'].items (): save ('dgvp_%s_ink' % k, u8 (ink (P)), 'color'); save ('dgvp_%s_wear' % k, u8 (wear (P, np.load (os.path.join (work, 'relief_%s.npy' % k)))), 'color'); P['dyn'] and save ('dgvp_%s_dyn' % k, Image.new ('RGB', tuple (P['dyn'])), 'color')
 		save ('dgvp_dock_view', Image.new ('RGB', (8, 8)), 'color')          # (the external viewer's, before its first picture)
 	if 'small' in what:
 		c, n, s = lining (); save ('dgvp_lining', u8 (c), 'color'); save ('dgvp_lining_norm', u8 (n), 'normal'); save ('dgvp_lining_rghn', u8 (s), 'gray'); save ('dgvp_lining_metal', Image.new ('L', (64, 64), 0), 'gray'); save ('dgvp_lit', u8 (lit ()), 'color'); save ('dgvp_hud', Image.new ('RGB', (64, 64)), 'color')
 		r = fbm (512, 200, 4, 31); q = fbm (512, 30, 4, 32); save ('dgvp_glass', Image.new ('RGB', (64, 64), (255, 255, 255)), 'color'); save ('dgvp_glass_rghn', u8 (.90 - .05 * np.clip (r, 0, 1) - .03 * np.clip (q, 0, 1)), 'gray'); save ('dgvp_glass_metal', Image.new ('L', (64, 64), 0), 'gray')
+	if 'seat' in what:
+		c, n, s = pads (); save ('dgvp_seat', u8 (c), 'color'); save ('dgvp_seat_norm', u8 (n), 'normal'); save ('dgvp_seat_rghn', u8 (s), 'gray'); save ('dgvp_seat_metal', Image.new ('L', (64, 64), 0), 'gray')
+		y, x = np.mgrid[0:256, 0:128]; g = .80 + .20 * np.exp (-((x / 127 - .5) ** 2 * 6 + (y / 255 - .5) ** 2 * 5)) - .05 * ((x % 8 < 1) | (y % 8 < 1)); save ('dgvp_seat_lamp', u8 (g[..., None] * hexc ('#fff3de')), 'color')
 	if 'frost' in what: save ('dgvp_frost', u8 (frost (J['pages']['main']['frost'])), 'color'); save ('dgvp_frost_transl', Image.new ('RGB', (64, 64), (150, 154, 158)), 'color')
 	if tex:
 		ps = [subprocess.Popen ([sys.executable, ENC, p, os.path.join (tex, 'DeltaGliderV' if os.path.isdir (os.path.join (tex, 'DeltaGliderV')) else '', name + '.dds'), kind], stdout=subprocess.DEVNULL) for p, name, kind in jobs]

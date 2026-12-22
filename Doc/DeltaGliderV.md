@@ -200,11 +200,18 @@ tank at 20 kg/s (the auxiliary valves need power). Above 100x time acceleration 
 The guarded controls are not on the Systems MFD's list; they are on the panel's Reactors page and in the channels
 (`sys:ctrl:rx1_mode`; readings `sys:rxflux:`, `sys:rxcore:`, `sys:rxcool:`, `sys:rxlimit:<reactor>`). Test: `DGVReactorTest`.
 
-## The panel (F8: virtual cockpit view)
+## The cockpit (F8: virtual cockpit view)
 
-Four pages, changed with Ctrl and the arrow keys: from **Main**, up is **Systems**, down is **Docking and bay**, right is
-**Reactors**. The menu bar and the info boxes hide over the pages' top rows; the pointer at the screen's upper edge brings
-them back.
+Two ways to see the same panels:
+
+- **A page at a time**, filling the screen: **Main**, **Systems**, **Docking and bay**, **Reactors**. The PAGE SELECT keys under
+  every page change them, or Ctrl and the arrow keys: from Main, up is Systems, down is Docking, right is Reactors.
+- **From the pilot's seat** (the SEAT key, or Ctrl+Left): Main ahead, Docking on the left, Reactors on the right, Systems
+  overhead, and free look (drag with the right mouse button, or Alt and the arrow keys). Everything works there as on its page. The page keys under
+  Main lead back.
+
+The menu bar keeps out of both; the pointer at the screen's upper edge brings it back. Over Systems, Docking and Reactors
+the info boxes in the corners hide too.
 
 ### Main
 
@@ -262,7 +269,8 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
 The cabin sounds as its systems run: the cabin pump's and the scrubber's fans run up and down with their power, and fade
 with the cabin's air (`Audio.DGVCabin`).
 
-Tests: `Input.DGVPanel` (a control's click target is `vc.<100 + its place in the page's CONTROL table>`).
+Tests: `Input.DGVPanel` (a control's click target is `vc.<100 + its place in the page's CONTROL table>`,
+the page keys' from `vc.900` on; from the seat Systems counts from 300, Docking from 500, Reactors from 700).
 
 ## Hover stabilisation
 

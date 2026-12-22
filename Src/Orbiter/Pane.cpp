@@ -326,6 +326,7 @@ bool Pane::SetPanelMode (int pmode, bool force)
 
 	if (pmode == panelmode && !force) return true; // nothing to do
 	panelmode = pmode;
+	vcnext = -1;
 	
 	g_camera->ResetCockpitView();
 	Vessel::UnsetCameraMovement();
@@ -473,6 +474,12 @@ int Pane::SelectVC (int id)
 		vcockpit = 0;
 		return -1;
 	}
+}
+
+int Pane::RequestVC (int id)
+{
+	if (panelmode != 3 || g_camera->IsExternal() || id < 0) return -1;
+	return vcnext = id;
 }
 
 int Pane::SwitchPanel (int dir)
@@ -726,6 +733,7 @@ void Pane::Update (double simt, double syst)
 				vcockpit->SetMouseState (nmstate);
 			}
 			vcockpit->RedrawAllAreas (PANEL_REDRAW_ALWAYS);
+			if (vcnext >= 0) { const int id = vcnext; vcnext = -1; SelectVC (id); } // (RequestVC)
 		} else if (defpanel) {
 			int mstate, mf, bt;
 			defpanel->GetButtonState (mstate, mf, bt);

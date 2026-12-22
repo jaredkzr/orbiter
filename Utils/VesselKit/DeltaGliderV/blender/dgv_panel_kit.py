@@ -26,9 +26,13 @@ def O (x, y, h): return ((x - 960) * S * 1e-3, 1.17 - (y - 540) * S * 1e-3, FACE
 ORIGIN = (0.0, 0.93102, 6.17980); V_AXIS = (0.0, 0.95630, 0.29237); W_AXIS = (0.0, 0.29237, -0.95630)
 def turn (d): d = np.asarray (d, float); return d[..., :1] * np.array ((1., 0., 0.)) + d[..., 1:2] * np.array (V_AXIS) - d[..., 2:3] * np.array (W_AXIS)
 def place (p): return turn (np.asarray (p, float) - (0, 1.17, FACE)) + ORIGIN
+# the pages in the 3D cockpit, in the order the code reads them: (key, middle [m], yaw, pitch [degrees], scale)
+PLACE = [('main', ORIGIN, 0.0, 17.0, 1.0), ('sys', (0.0, 1.545, 5.500), 0.0, -65.0, .60), ('dock', (-.777, .720, 5.713), -62.0, 28.0, .62), ('rx', (.777, .720, 5.713), 62.0, 28.0, .62)]
+def axes (yaw, pitch): t, p = math.radians (yaw), math.radians (pitch); return np.array ((math.cos (t), 0, -math.sin (t))), np.array ((math.sin (t) * math.sin (p), math.cos (p), math.cos (t) * math.sin (p))), np.array ((-math.sin (t) * math.cos (p), math.sin (p), -math.cos (t) * math.cos (p)))
 CLS = {n: i + 1 for i, n in enumerate ('plate placard red key keysm collar steel chrome dark rubber grip knob wheel guard bezel lip black alu lens frame seal stud plateb slateb stripb steelb lampr lampa jewel hazard gkey redh white brass'.split ())}
 ATLAS = 4096; TPX = 4                    # texels a pixel on the faces
-DENS = {'black': .06, 'dark': .25, 'rubber': .5, 'frame': .05, 'seal': .05, 'stud': .06, 'bezel': .5, 'lip': .25, 'steelb': .5, 'collar': .5}
+# (seal: not quite as the frame, so that the two have charts of their own and a clean edge between them)
+DENS = {'black': .06, 'dark': .25, 'rubber': .5, 'frame': .05, 'seal': .051, 'stud': .06, 'bezel': .5, 'lip': .25, 'steelb': .5, 'collar': .5}
 WEAK = {'plateb': .5, 'slateb': .5, 'stripb': .5}          # (the long outer edges of plates)
 
 # ---------------------------------------------------------------- shapes: a loop as a function of its inset d [mm]
@@ -195,19 +199,19 @@ def width (s, z, b):
 def rect (x0, y0, x1, y1, h): return [O (x0, y0, h), O (x1, y0, h), O (x0, y1, h), O (x1, y1, h)]
 class Plate:
 	"""a plate with chamfered edges: holes are collected, then the face is made round them (the face in the plates' own finish, the rest in the atlas)"""
-	def __init__ (self, page, shape, kind='plate', h=0.0, depth=5.0, r=.55): self.p, self.sh, self.kind, self.h, self.depth, self.r, self.holes = page, shape, kind, h, depth, r, []
+	def __init__ (self, page, shape, kind='plate', h=0.0, depth=5.0, r=.55): self.p, self.sh, self.kind, self.h, self.depth, self.r, self.holes = page, shape, kind, h, depth, r, []; self.pre = ''          # (pre: before its groups' names)
 	def hole (self, shape, floor=-5.0, r=.35): self.holes.append ((shape, floor, r))
 	def make (self):
-		tops = []; e = self.kind + 'b'; g = self.p.C
+		tops = []; e = self.kind + 'b'; g = Grp.all[self.pre + 'Parts'] if self.pre else self.p.C
 		for sh, fl, r in self.holes:
 			pr = bevin (0, self.h, r, 2); tops.append ([(x, y, self.h) for x, y in sh (pr[0][0])]); g.loft (sh, pr + [(0, fl)], [e] * (len (pr) - 1) + ['dark'], 'black', edge=(0, 1))
 		pr = [(0, self.h - self.depth)] + bev (0, self.h, self.r, 2); g.loft (self.sh, pr, e, None, edge=(1, 2))
-		G = Grp.all.get ('Face_' + self.kind) or Grp ('Face_' + self.kind, 'face_' + self.kind); G.tile = PTILE; G.flat = True
+		f = self.pre + 'Face_' + self.kind; G = Grp.all.get (f) or Grp (f, 'face_' + self.kind); G.tile = PTILE; G.flat = True
 		G.loft (self.sh, pr[-1:], 'plate', 'plate', holes=tops)
 PTILE = 2048 / (TPX / (S * 1e-3))          # the plates' finish, one repeat [m]
 
 class Page:
-	def __init__ (self, key, tall=0): Grp.all = self.groups = {}; self.id, self.tall = key, tall; self.controls, self.ink, self.disp, self.plates, self.cells, self.nc = [], [], [], [], [], 0
+	def __init__ (self, key, tall=0): Grp.all = self.groups = {}; self.id, self.tall, self.foot = key, tall, 1083; self.controls, self.ink, self.disp, self.plates, self.cells, self.nc = [], [], [], [], [], 0
 	@property
 	def C (self):
 		"""the still parts' group (a new one before the last has too many corners)"""
@@ -414,7 +418,7 @@ class Page:
 		if out: g = Grp ('Displays', 'dyn')
 		for d in self.disp:
 			d, a, b, c, e = next (o for o in out if o[0] is d); self.places.append ((d[0], a, b, c, e)); g.quad (*d[1:5], d[5], (a / W, b / H, c / W, e / H))
-		y0 = self.tall; Grp ('Wear', 'wear').quad (0, y0, 1920, 1083, .03)
+		y0 = self.tall; Grp ('Wear', 'wear').quad (0, y0, 1920, self.foot, .03)
 		# the lettering: a quad a word (equal words painted once) and one a stroke
 		g = Grp ('Ink', 'ink'); cell = {}; todo = []
 		for o in self.ink:

@@ -527,7 +527,7 @@ bool VirtualCockpit::ProcessMouse (UINT event, DWORD state, int x, int y)
 	}
 }
 
-bool VirtualCockpit::ControlAtTop (double height) const
+bool VirtualCockpit::ControlAtTop (double height, bool corners) const
 {
 	if (!g_focusobj || !g_camera) return false;
 	const bool names = uianchor::Enabled ();
@@ -539,7 +539,17 @@ bool VirtualCockpit::ControlAtTop (double height) const
 		double x, y;
 		if (!g_camera->GlobalToViewport (g, x, y)) continue;
 		if (names) uianchor::Set (("vc." + std::to_string (area[i]->id)).c_str(), (float)x, (float)y);
-		if (y >= 0 && y < height && x >= 0 && x < g_pOrbiter->ViewW()) found = true;
+		const double w = g_pOrbiter->ViewW();
+		if (y < 0 || y >= height || x < 0 || x >= w) continue;
+		if (corners) {
+			bool reaches = false;
+			for (int k = 0; k < 4 && !reaches; k++) {
+				double cx, cy;
+				reaches = g_camera->GlobalToViewport (g_focusobj->GPos() + mul (g_focusobj->GRot(), p[k]), cx, cy) && (cx < 0.2 * w || cx > 0.8 * w);
+			}
+			if (!reaches) continue;
+		}
+		found = true;
 	}
 	return found;
 }

@@ -7342,11 +7342,14 @@ OAPIFUNC void oapiSetDefRCSDisplay (int mode);
 OAPIFUNC int oapiSwitchPanel (int direction);
 
 	/**
-	* \brief Switch to a different instrument panel in 2-D panel cockpit mode.
-	* \param panel_id panel identifier (>=0)
+	* \brief Switch to a different instrument panel in 2-D panel cockpit mode, or to a different
+	*  position in virtual cockpit mode.
+	* \param panel_id panel identifier, or virtual cockpit position (as passed to clbkLoadVC) (>=0)
 	* \return panel_id if the panel was set successfully, or -1 if failed (camera not in 2-D panel
 	*  cockpit mode, or requested panel does not exist for the current vessel)
-	* \note This function has no effect if the current view is not in 2-D panel cockpit mode.
+	* \note In virtual cockpit mode the position changes at the end of the frame's cockpit update, so that
+	*  clbkVCMouseEvent may call this function; the return value then does not tell if the position exists.
+	* \note This function has no effect in the generic cockpit and in external views.
 	* \sa oapiSwitchPanel
 	*/
 OAPIFUNC int oapiSetPanel (int panel_id);

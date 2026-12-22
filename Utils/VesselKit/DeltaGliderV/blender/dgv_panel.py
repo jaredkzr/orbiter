@@ -9,7 +9,7 @@ builds the pages from code (dgv_panel_kit.py has the parts), gives them their pl
 Meshes/DeltaGliderV/dgvp*.msh and Src/Vessel/DeltaGliderV/DgvPanel*.h, then dgv_panel.blend and <work dir>/panel.npz, from which
 dgv_panel_paint.py (outside Blender) paints the textures. With an export dir meshes, headers and the .blend all go there instead."""
 
-import json, math, os, sys
+import hashlib, json, math, os, sys
 import bpy, bmesh
 import numpy as np
 from mathutils import Vector, Matrix
@@ -17,6 +17,7 @@ sys.path.insert (0, os.path.dirname (os.path.abspath (__file__)))
 import dgv_panel_kit as kit
 from dgv_panel_kit import *
 import orbiter_msh as om
+import dgv_seat
 
 # ---------------------------------------------------------------- the Main page
 
@@ -168,16 +169,30 @@ def surround (page):
 			if tuple (v.co) not in old: v[ly] = -1
 	bm.normal_update ()
 	mid = Vector ((0, .8, 5.5)); sg = 1 if sum (f.normal.dot (mid - f.calc_center_median ()) * f.calc_area () for f in bm.faces) > 0 else -1
-	new = {}
+	was = {f: f.normal.copy () for f in bm.faces}; new = {}
 	for v in bm.verts:
 		q = v.co + v.normal * sg * LINER; k = v[ly]
 		if k >= 0: L, c, pn = panes[k]; p = np.array (v.co); f = foot (soft[k], p); d = p - f; d -= pn * (d @ pn); r = p - c; r -= pn * (r @ pn); d = d if np.linalg.norm (d) > .02 else r; o = min (np.linalg.norm (foot (P2, f) - f) for j, (P2, _, _) in enumerate (panes) if j != k); q = Vector (f + pn * LINER + d / np.linalg.norm (d) * min (.05, max (.012, o * .45)))
 		new[v] = q
+	aft = [v for v in bm.verts if v.co.z < Z0 + 1e-3]
 	for v, q in new.items (): v.co = q
+	for v in aft: v.co.z = Z0 - .01
 	free = [v for v in bm.verts if v[ly] < 0 and pd (v) < .30 and not cut (v) and not v.is_boundary]
 	for _ in range (12):          # (and what lies next to them evened out)
 		q = [sum ((e.other_vert (v).co for e in v.link_edges), Vector ()) / len (v.link_edges) for v in free]
 		for v, c in zip (free, q): v.co = v.co.lerp (c, .5)
+	for k in range (200):          # (what still folds over beside the panes: drawn even)
+		bm.normal_update (); bad = [f for f in bm.faces if f.calc_area () > 1e-9 and f.normal.dot (was[f]) < .55]; vs = {v for f in bad for v in f.verts if v[ly] < 0 and not cut (v)}; vs |= {w for v in vs for e in v.link_edges for w in e.verts if w[ly] < 0 and not cut (w)} if k % 4 == 3 else set ()
+		if not vs: break
+		q = [(v, sum ((e.other_vert (v).co for e in v.link_edges), Vector ()) / len (v.link_edges)) for v in vs]
+		for v, c in q: v.co = v.co.lerp (c, .5)
+	aside = [v for v in bm.verts if v[ly] < 0 and Z0 + .01 < v.co.z < 5.95 and v.co.y > .8 and not v.is_boundary]          # (the cloth over the side panes without creases)
+	for k in range (12):
+		q = [sum ((e.other_vert (v).co for e in v.link_edges), Vector ()) / len (v.link_edges) for v in aside]
+		for v, c in zip (aside, q): v.co = v.co.lerp (c, .5)
+	bm.normal_update (); bad = [f for f in bm.faces if f.calc_area () > 1e-9 and f.normal.dot (was[f]) < .3]
+	bmesh.ops.delete (bm, geom=[f for f in bad if abs (f.calc_center_median ().y - 1.14) < .03 and 4.5 < f.calc_center_median ().z < 4.75], context='FACES_ONLY'); bad = [f for f in bad if f.is_valid]
+	print ('lining: %d faces still turned' % len (bad), [tuple (round (c, 2) for c in f.calc_center_median ()) for f in bad][:12])
 	g = Grp ('Surround', 'lining'); g.tile = TILE; m = {}
 	def face (g, m, ps, cls, to):          # (seen from `to`: in the vessel's left-handed frame the cross product then points away)
 		ps = [np.array (p, float) for p in ps]; n = np.cross (ps[1] - ps[0], ps[2] - ps[0]); ps = ps if n @ np.array (to) < 0 else ps[::-1]
@@ -195,7 +210,22 @@ def surround (page):
 	sheet ([at (1905, y, -7) for y in np.linspace (436, 1083, 8)], W_AXIS)          # beside the panel
 	low = at (960, 1083, -1.5); sheet ([low, (0, Y0, low[2] - .03)], W_AXIS)          # under it, to the floor
 	sheet ([at (960, 434, 4)] + [(0, y, z) for y, z in ((.955, 6.34), (.915, 6.62), (.865, 6.92), (.80, 7.2), (.70, 7.41))], (0, 1, 0))          # the deck
-	sheet ([(0, Y0 + .002, z) for z in np.linspace (Z0, 6.6, 6)], (0, 1, 0)); sheet ([(0, y, Z0 + .002) for y in (Y0, .7, 1.0, 1.25, 1.45, 1.6)], (0, 0, 1))          # the floor, the bulkhead behind
+	sheet ([(0, Y0 + .002, z) for z in np.linspace (Z0, 6.6, 6)], (0, 1, 0))          # the floor
+	mid = np.array ((0, 1.0, Z0 + .002)); ring = []          # the bulkhead behind: out to the lining all round
+	for a in np.radians (np.arange (0, 360, 5)):
+		d = np.array ((math.cos (a), math.sin (a), 0)); h = bvh.ray_cast (Vector (mid + (0, 0, .012)), Vector (d)); q = (h[3] if h[0] is not None else .9 if d[1] > 0 else 9) + .02
+		ring.append (mid + d * min (q, (1.0 - Y0) / -d[1] if d[1] < -1e-6 else 9))
+	ring += [np.array ((wall ((s, Y0 + .01, Z0 + .014), s), Y0, Z0 + .002)) for s in (1, -1)]; ring.sort (key=lambda p: math.atan2 (p[1] - 1.0, p[0]))
+	mk = {}
+	for i in range (len (ring)): face (g, mk, [mid, ring[i], ring[(i + 1) % len (ring)]], 'lip', (0, 0, 1))
+	for A, cA, nA in panes:          # the posts between two side panes: cloth from the one frame to the other
+		for B, cB, nB in panes:
+			if cA[2] < 6 and cB[2] < cA[2] and cA[0] * cB[0] > 0:
+				P2, Q2 = rounded (A), rounded (B); fine = [P2[i] + (P2[(i + 1) % len (P2)] - P2[i]) * t for i in range (len (P2)) for t in np.linspace (0, 1, 6, False)]; near = [(p, foot (Q2, p)) for p in fine]; ds = [np.linalg.norm (p - q) for p, q in near]; i0 = [i for i in range (len (ds)) if ds[i] < min (ds) * 1.12]; mids = np.array ([(near[i][0] + near[i][1]) / 2 for i in i0]); c0 = mids.mean (0)
+				e = np.linalg.svd (mids - c0)[2][0]; e = e if e[1] > 0 else -e; no = nA + nB; no /= np.linalg.norm (no); w = np.cross (e, no); w /= np.linalg.norm (w); hw = min (ds) / 2 - .042; k = (mids - c0) @ e
+				w = w if w @ (cB - cA) > 0 else -w; row = lambda t, zA, fA, zB, fB: (c0 + e * t + no * zA - w * hw * fA, c0 + e * t + no * zB + w * hw * fB)
+				L2 = [row (k.min () - .07, .034, 1, .034, 1), row (k.min () - .02, .042, 1, .042, 1), row (k.max () + .02, .042, 1, .042, 1), row (k.max () + .08, .034, 1.7, .045, 1.3), row (k.max () + .13, .022, 2.2, .034, 1.6)]          # (its ends sink into the lining)
+				for a, b in zip (L2, L2[1:]): face (g, {}, [a[0], b[0], b[1], a[1]], 'lip', nA)
 	# frames
 	F = Grp ('SurroundFrame', 'parts')
 	PR = [(-.010, .002, 'seal'), (-.0105, .007, 'seal'), (-.006, .012, 'seal'), (.002, .013, 'seal'), (.034, .040, 'frame'), (.036, .046, 'frame'), (.039, .049, 'frame'), (.066, .049, 'frame'), (.070, .047, 'frame'), (.071, .030, 'frame')]
@@ -218,14 +248,16 @@ def surround (page):
 			face (F, mk, rg[2], 'stud', n)
 	for s in (-1, 1):          # the glare shield's lip carried on to the walls
 		e = wall (at (1920, 480, 10), s) * 1e3 / S + 960; F.bar (LIP (), *((1921, e) if s > 0 else (e, -1)), 'lip', .5, 1, False)
-	bm.free ()
+	page.lining = bvh; bm.free ()
 
 # ---------------------------------------------------------------- the pages that fill the screen
 
 SIDE = 1000          # plain plate beyond the page's edges [px], for wide screens
 def full (key, *plates):
-	p = Page (key); p.C.loft (rr (-SIDE, -80, 1920 + SIDE, 1160), [(0, -14), (0, -13.9)], 'black', 'black')
-	for x0, x1 in ((-SIDE, 4), (1916, 1920 + SIDE)): p.plate (x0, -80, x1, 1160, 'slate')
+	p = Page (key); page = rr (4, 0, 1916, 1080); p.C.loft (page, [(0, -14), (0, -13.9)], 'black', 'black')
+	# what lies beyond the page: groups of its own, which the 3D cockpit hides
+	Grp ('SideParts').loft (rr (-SIDE, -80, 1920 + SIDE, 1160), [(0, -14), (0, -13.9)], 'black', 'black', holes=[[(x, y, -13.9) for x, y in page (0)]])
+	for x0, x1 in ((-SIDE, 4), (1916, 1920 + SIDE)): p.plate (x0, -80, x1, 1160, 'slate').pre = 'Side'
 	for b in plates: p.plate (*b)
 	return p
 
@@ -297,11 +329,22 @@ def docking_page ():
 		p.key ('KeyArm%d' % (i + 1), x + 74, 970, 110, 52, 'ARM'); p.gkey ('BtnRelease%d' % (i + 1), x + 222, 970, 'RELEASE', 110)
 	p.finish (); return p
 
+def bar_page ():
+	"""the strip under every page: the keys that change the page"""
+	p = Page ('bar', 1084); p.foot = 1126; p.plate (-SIDE, 1084, 1920 + SIDE, 1126, 'strip')
+	for x in (-460, 14, 1906, 2380): p.screw (x, 1105, 5.0, (25, 60, 110, 155)[x // 7 % 4])
+	for i, (n, l) in enumerate ((('Main', 'MAIN'), ('Sys', 'SYSTEMS'), ('Dock', 'DOCKING'), ('Rx', 'REACTORS'), ('Seat', 'SEAT'))): p.key ('KeyPage' + n, 960 + (i - 2) * 172, 1091, 150, 28, l, 12, KEYW)
+	p.t (508, 1109.2, 'PAGE SELECT', 12, an='r'); p.finish ()
+	for g in p.groups.values (): g.v = [(x, y, h + BAR_H) for x, y, h in g.v]
+	up = lambda q: (q[0], q[1], q[2] - BAR_H * 1e-3); p.controls = [(n, g, up (v), a, t, [up (c) for c in q], st) for n, g, v, a, t, q, st in p.controls]; return p
+BAR_H = 1.2          # it stands out of the pages' face [mm]
+
 # ---------------------------------------------------------------- the pages, their groups' order, materials
 
-PAGES = [(main_page, 'main', 'dgvp', 'DgvPanel', 'dgvpanel'), (reactors_page, 'rx', 'dgvp_rx', 'DgvPanelRx', 'dgvrx'), (systems_page, 'sys', 'dgvp_sys', 'DgvPanelSys', 'dgvsys'), (docking_page, 'dock', 'dgvp_dock', 'DgvPanelDock', 'dgvdock')]          # (maker, key, mesh, header, namespace)
+PAGES = [(main_page, 'main', 'dgvp', 'DgvPanel', 'dgvpanel'), (reactors_page, 'rx', 'dgvp_rx', 'DgvPanelRx', 'dgvrx'), (systems_page, 'sys', 'dgvp_sys', 'DgvPanelSys', 'dgvsys'), (docking_page, 'dock', 'dgvp_dock', 'DgvPanelDock', 'dgvdock'),
+	(bar_page, 'bar', 'dgvp_bar', 'DgvPanelBar', 'dgvbar'), (dgv_seat.seat_page, 'seat', 'dgvp_seat', 'DgvPanelSeat', 'dgvseat')]          # (maker, key, mesh, header, namespace)
 def order ():
-	k = {'Face': 0, 'Parts': 0, 'Surround': 1, 'Lit': 3, 'Lamp': 3, 'Mfd': 4, 'Displays': 5, 'Wear': 6, 'Ink': 7, 'Glass': 8, 'Hud': 9, 'Frost': 10}          # (new ones at the end: the code and its tests count on the order)
+	k = {'Face': 0, 'Parts': 0, 'Surround': 1, 'Lit': 3, 'Lamp': 3, 'Mfd': 4, 'Displays': 5, 'Wear': 6, 'Ink': 7, 'Glass': 8, 'Hud': 9, 'Frost': 10, 'Side': 11}          # (new ones at the end: the code and its tests count on the order)
 	def rank (n):
 		if n.startswith ('Mfd') and not n.endswith ('Display'): return 2
 		return next ((v for q, v in k.items () if n.startswith (q)), 2)
@@ -313,6 +356,7 @@ MATS = {
 	'face_plate': ((.43, .44, .51), 1, .18, 25, 0, 'dgvp_plate'), 'face_slate': ((.265, .33, .40), 1, .18, 25, 0, 'dgvp_plate'), 'face_strip': ((.085, .088, .096), 1, .18, 25, 0, 'dgvp_plate'),
 	'parts': (W1, 1, .18, 25, 0, 'dgvp'), 'lining': (W1, 1, .05, 10, 0, 'dgvp_lining'), 'lit': ((.02, .02, .02), 1, .1, 20, 1, 'dgvp_lit'),
 	'dyn': (K0, 1, 0, 0, 1, 'dgvp_%s_dyn'), 'view': (K0, 1, 0, 0, 1, 'dgvp_%s_view'), 'mfd': (K0, 1, 0, 0, 0, None), 'wear': (W1, .998, .05, 10, 0, 'dgvp_%s_wear'), 'ink': (W1, .998, .10, 20, 0, 'dgvp_%s_ink'),
+	'pads': ((.40, .42, .46), 1, .12, 12, 0, 'dgvp_seat'), 'padsdark': ((.13, .135, .15), 1, .14, 14, 0, 'dgvp_seat'), 'belt': ((.62, .57, .42), 1, .06, 10, 0, 'dgvp_lining'), 'cabinlamp': ((.02, .02, .02), 1, 0, 0, 1, 'dgvp_seat_lamp'),
 	'frost': (W1, .5, .04, 10, 0, 'dgvp_frost'), 'hud': (K0, 1, 0, 0, 1, 'dgvp_hud'), 'glass': ((.03, .035, .04), .10, .9, 80, 0, 'dgvp_glass'),
 }
 def material (name, page):
@@ -346,7 +390,7 @@ def arrays (names):
 		if hasattr (g, 'flat'): tl = np.stack ([P[..., 0], -P[..., 1]], -1) / g.tile          # (the plates' finish)
 		elif hasattr (g, 'tile'):          # (cloth: laid flat along the nearest axis of the ship, repeating)
 			Q = place (P); a = np.abs (turn (n)).argmax (1); u = np.where (a[:, None] == 0, Q[..., 2], Q[..., 0]); v = np.where (a[:, None] == 1, -Q[..., 2], -Q[..., 1]); tl = np.stack ([u, v], -1) / g.tile
-		out[name] = dict (V=V, T=T, P=P, n=n, N=N, cls=cl, edge=ed, ink=ink, pl=pl, uv=tl if g.uvq is None else np.array ([[g.uvq[i] for i in t] for t in T]))
+		out[name] = dict (V=V, T=T, k=getattr (g, 'dens', 1.0), P=P, n=n, N=N, cls=cl, edge=ed, ink=ink, pl=pl, uv=tl if g.uvq is None else np.array ([[g.uvq[i] for i in t] for t in T]))
 	return out
 
 def flat (P, d):
@@ -354,14 +398,45 @@ def flat (P, d):
 	x, y, z = P[..., 0], P[..., 1], P[..., 2]
 	return {0: (x, -y), 1: (z, -y), 2: (-z, -y), 3: (x, z), 4: (x, -z), 5: (-x, -y)}[d]          # (z grows away from the pilot)
 
-def unwrap (DS):
+def put_sky (isl, put):
+	"""a new layout"""
+	sky = [(0, 0, ATLAS)]; waste = []          # a skyline: (x, y, width); the room shut in under it
+	for w, h, ps, _ in isl:
+		fit = min ((q for q in waste if q[2] >= w and q[3] >= h), key=lambda q: q[2] * q[3], default=None)
+		if fit:
+			waste.remove (fit); x, y, a, b = fit; waste += [q for q in (((x + w, y, a - w, h), (x, y + h, a, b - h)) if a * (b - h) > (a - w) * b else ((x + w, y, a - w, b), (x, y + h, w, b - h))) if q[2] > 7 and q[3] > 7]
+			put (ps, x, y); continue
+		best = None
+		for i in range (len (sky)):
+			x = sky[i][0]
+			if x + w > ATLAS: break
+			y, k, left = 0, i, w
+			while left > 0: y = max (y, sky[k][1]); left -= sky[k][2]; k += 1
+			if best is None or y < best[0]: best = (y, x, i)
+		y, x, i = best
+		if y + h > ATLAS: raise ValueError ('the atlas is full')
+		waste += [(max (s[0], x), s[1], min (s[0] + s[2], x + w) - max (s[0], x), y - s[1]) for s in sky if s[0] < x + w and s[0] + s[2] > x and y - s[1] > 7]
+		new = [s for s in sky if s[0] + s[2] <= x]
+		for s in sky:
+			if s[0] < x < s[0] + s[2]: new.append ((s[0], s[1], x - s[0]))
+		new.append ((x, y + h, w))
+		for s in sky:
+			e = s[0] + s[2]
+			if e > x + w: a = max (s[0], x + w); new.append ((a, s[1], e - a))
+		sky = sorted (new); mg = [sky[0]]
+		for s in sky[1:]:
+			if s[1] == mg[-1][1]: mg[-1] = (mg[-1][0], s[1], mg[-1][2] + s[2])
+			else: mg.append (s)
+		sky = mg; put (ps, x, y)
+PLACES = os.path.join (HERE, 'dgv_panel_atlas.npz')          # every kind of island's place on the atlas: what has one keeps it, new ones go into the free room
+def unwrap (DS, places):
 	"""the atlas all pages share: islands of joined faces that look one way; equal ones (keys, nuts, screws ...) share a place"""
 	names = {v: k for k, v in CLS.items ()}; ppm = TPX / (S * 1e-3); seen = {}; n_isl = 0
 	for D in DS:
 		for name, g in D.items ():
 			if g['uv'] is not None: continue
 			n = g['n']; cand = np.stack ([-n[:, 2] * 1.9, n[:, 0], -n[:, 0], n[:, 1], -n[:, 1], n[:, 2] * .9], 1); d = cand.argmax (1)
-			dens = np.array ([DENS.get (names[c], 1.0) for c in g['cls']]) * np.where (d == 0, 1.0, .5)
+			dens = np.array ([DENS.get (names[c], 1.0) for c in g['cls']]) * np.where (d == 0, 1.0, .5) * g['k']
 			if name.startswith ('Wheel'): dens = dens * .75
 			for k, q in WEAK.items (): m = g['cls'] == CLS[k]; dens[m] = q * .5
 			art_ = np.array ([REFS[i][0] if i else 0 for i in g['ink']]); E = {}; par = list (range (len (n)))
@@ -383,7 +458,7 @@ def unwrap (DS):
 					q = (p.mean (1) - lo) / sz - .5; k = np.where (np.abs (q[:, 0]) * sz[0] - sz[0] / 2 > np.abs (q[:, 1]) * sz[1] - sz[1] / 2, q[:, 0] > 0, 2 + (q[:, 1] > 0)); parts += [f[k == i] for i in range (4) if (k == i).any ()]
 				else: parts.append (f)
 			for f in parts:
-				s = ppm * dens[f[0]]; u, v = flat (g['P'][f], d[f[0]]); u0, v0 = u.min (), v.min (); r = REFS[g['ink'][f[0]]]; n_isl += 1
+				s = ppm * dens[f[0]]; u, v = flat (g['P'][f], d[f[0]]); s = min (s, 150 / max (np.ptp (u), np.ptp (v), 1e-6)) if g['k'] != 1 else s; u0, v0 = u.min (), v.min (); r = REFS[g['ink'][f[0]]]; n_isl += 1
 				if r and d[f[0]] == 0:          # (a lettered face's texels lie the same way round its middle)
 					ox, oy, _ = O (r[1], r[2], 0); oy = -oy; u0 = math.floor ((u0 - ox) * s + 1e-3) / s + ox; v0 = math.floor ((v0 - oy) * s + 1e-3) / s + oy
 				U, V_ = (u - u0) * s, (v - v0) * s
@@ -391,45 +466,29 @@ def unwrap (DS):
 				if V_.max () > ATLAS - 8: V_ = V_ * ((ATLAS - 8) / V_.max ())
 				key = (int (d[f[0]]), float (dens[f[0]]), int (art_[f[0]]), np.round (np.stack ([U, V_], -1) * 4 + .013).astype (np.int32).tobytes (), g['cls'][f].tobytes (), g['edge'][f].tobytes ())
 				seen.setdefault (key, []).append ((g, f, U, V_))
-	isl = [(math.ceil (max (p[2].max () for p in ps)) + 6, math.ceil (max (p[3].max () for p in ps)) + 6, ps) for ps in seen.values ()]
+	strokes = {i: q for q, i in ARTS.items ()}; mark = lambda k: np.frombuffer (hashlib.md5 (repr ((k[0], k[1], strokes.get (k[2], 0))).encode () + b''.join (k[3:])).digest (), np.uint64)
+	isl = [(math.ceil (max (p[2].max () for p in ps)) + 6, math.ceil (max (p[3].max () for p in ps)) + 6, ps, tuple (map (int, mark (k)))) for k, ps in seen.items ()]
 	def put (ps, x, y):
 		boxes.append ((x, y))
 		for i, (g, f, U, V_) in enumerate (ps):
 			g['uv'][f] = np.stack ([(U + x + 3) / ATLAS, (V_ + y + 3) / ATLAS], -1)
 			if not i: first.append ((g, f, len (boxes) - 1))
-	boxes, first = [], []
-	isl.sort (key=lambda i: (-i[1], -i[0])); sky = [(0, 0, ATLAS)]; top = 0; waste = []          # a skyline: (x, y, width); the room shut in under it
-	for w, h, ps in isl:
-		fit = min ((q for q in waste if q[2] >= w and q[3] >= h), key=lambda q: q[2] * q[3], default=None)
-		if fit:
-			waste.remove (fit); x, y, a, b = fit; waste += [q for q in (((x + w, y, a - w, h), (x, y + h, a, b - h)) if a * (b - h) > (a - w) * b else ((x + w, y, a - w, b), (x, y + h, w, b - h))) if q[2] > 7 and q[3] > 7]
-			put (ps, x, y); continue
-		best = None
-		for i in range (len (sky)):
-			x = sky[i][0]
-			if x + w > ATLAS: break
-			y, k, left = 0, i, w
-			while left > 0: y = max (y, sky[k][1]); left -= sky[k][2]; k += 1
-			if best is None or y < best[0]: best = (y, x, i)
-		y, x, i = best; top = max (top, y + h)
-		if y + h > ATLAS: raise ValueError ('the atlas is full')
-		waste += [(max (s[0], x), s[1], min (s[0] + s[2], x + w) - max (s[0], x), y - s[1]) for s in sky if s[0] < x + w and s[0] + s[2] > x and y - s[1] > 7]
-		new = [s for s in sky if s[0] + s[2] <= x]
-		for s in sky:
-			if s[0] < x < s[0] + s[2]: new.append ((s[0], s[1], x - s[0]))
-		new.append ((x, y + h, w))
-		for s in sky:
-			e = s[0] + s[2]
-			if e > x + w: a = max (s[0], x + w); new.append ((a, s[1], e - a))
-		sky = sorted (new); mg = [sky[0]]
-		for s in sky[1:]:
-			if s[1] == mg[-1][1]: mg[-1] = (mg[-1][0], s[1], mg[-1][2] + s[2])
-			else: mg.append (s)
-		sky = mg; put (ps, x, y)
+	boxes, first = [], []; isl.sort (key=lambda i: (-i[1], -i[0])); old = np.load (PLACES) if os.path.exists (PLACES) else None; top = 0
+	if old is None: put_sky (isl, put); done = isl
+	else:
+		have = {i[3]: i for i in isl}; at = {tuple (map (int, k)): b for k, b in zip (old['key'], old['box'])}; done = [have[k] for k in at if k in have]; full_ = np.zeros ((ATLAS // 4, ATLAS // 4), np.int32)
+		for w, h, ps, k in done: x, y = (int (v) for v in at[k][:2]); put (ps, x, y); full_[y // 4:-(-(y + h) // 4), x // 4:-(-(x + w) // 4)] = 1
+		new = [i for i in isl if i[3] not in at]; n = ATLAS // 4
+		for i in new:
+			w, h, ps, k = i; a, b = -(-w // 4), -(-h // 4); I = np.zeros ((n + 1, n + 1), np.int32); I[1:, 1:] = full_.cumsum (0).cumsum (1); q = I[b:, a:] - I[:-b, a:] - I[b:, :-a] + I[:-b, :-a]; f = int ((q == 0).argmax ())
+			if q.flat[f]: raise ValueError ('the atlas is full: %d x %d finds no room' % (w, h))
+			y, x = divmod (f, q.shape[1]); full_[y:y + b, x:x + a] = 1; put (ps, x * 4, y * 4); done.append (i)
+		print ('atlas: %d kinds kept their places, %d are new, %d are gone' % (len (done) - len (new), len (new), len (at) - len (done) + len (new)))
+	np.savez_compressed (places, key=np.array ([i[3] for i in done], np.uint64), box=np.array ([(*b, i[0], i[1]) for i, b in zip (done, boxes)], np.int32)); top = max (b[1] + i[1] for i, b in zip (done, boxes))
 	use = {}
-	for w, h, ps in isl: k = names[ps[0][0]['cls'][ps[0][1][0]]]; use[k] = use.get (k, 0) + w * h
+	for w, h, ps, _ in isl: k = names[ps[0][0]['cls'][ps[0][1][0]]]; use[k] = use.get (k, 0) + w * h
 	print ('texels [%]:', {k: round (100 * v / ATLAS ** 2, 1) for k, v in sorted (use.items (), key=lambda q: -q[1])})
-	area = sum (w * h for w, h, ps in isl); print ('atlas: %d islands, %d kinds, %.0f %% of the height, %.0f %% of the area used' % (n_isl, len (isl), 100 * top / ATLAS, 100 * area / ATLAS ** 2))
+	area = sum (i[0] * i[1] for i in isl); print ('atlas: %d islands, %d kinds, %.0f %% of the height, %.0f %% of the area used' % (n_isl, len (isl), 100 * top / ATLAS, 100 * area / ATLAS ** 2))
 	cat = lambda k: np.concatenate ([g[k][f] for g, f, i in first]); ink = cat ('ink'); refs = np.array ([(0, 0, 0)] + [(float (a), x, y) for a, x, y in REFS[1:]])
 	return dict (uv=cat ('uv'), pl=cat ('pl'), cls=cat ('cls'), edge=cat ('edge'), dir=cat ('dir'), art=refs[ink, 0].astype (np.int32), ref=refs[ink, 1:], isl=np.concatenate ([np.full (len (f), i) for g, f, i in first]))
 
@@ -445,6 +504,7 @@ def scene (page, D, G_):
 		if k not in mats:
 			a = om.Material (k); a.diffuse, a.ambient, a.specular, a.power, a.emissive = list (mt['orb_mat_diffuse']), list (mt['orb_mat_ambient']), list (mt['orb_mat_specular']), mt['orb_mat_power'], list (mt['orb_mat_emissive']); mats[k] = len (m.materials); m.materials.append (a)
 		G.mat = mats[k]; tx = mt.get ('orb_tex')
+		if tx and tx.endswith ('_view.dds') and 'DeltaGliderV/dgvp_lit.dds' not in texs: texs['DeltaGliderV/dgvp_lit.dds'] = len (m.textures); m.textures.append (('DeltaGliderV/dgvp_lit.dds', ''))          # (T_View stays the 4th)
 		if tx and tx not in texs: texs[tx] = len (m.textures); m.textures.append ((tx, 'D' if tx.endswith (('_dyn.dds', '_hud.dds', '_view.dds')) else ''))
 		G.tex = texs[tx] if tx else -1; m.groups.append (G)
 		# the Blender object
@@ -475,28 +535,36 @@ def header (path, ns, mesh, page, D, texs):
 	o += ['', '// textures (1-based, as in the mesh file)']
 	if 'ViewerDisplay' in D: o += ['const UINT T_View = %d;' % tex ('dgvp_%s_view' % page.id)]
 	if page.places: o += ['const UINT T_Dyn = %d;' % tex ('dgvp_%s_dyn' % page.id), 'const int DYN_W = %d, DYN_H = %d;' % page.dyn]
+	else: o += ['const UINT T_Dyn = 0;     // (no displays)', 'const int DYN_W = 1, DYN_H = 1;']
 	if 'Hud' in D: o += ['const UINT T_Hud = %d;' % tex ('dgvp_hud'), 'const double ASPECT_HUD = %.4f;     // width / height' % ((HUD[2] - HUD[0]) / (HUD[3] - HUD[1])), '// the quad\'s place in the pilot\'s picture of 1920 x 1080, 40 degrees high: left, top, right, bottom', 'const int HUD_X0 = %d, HUD_Y0 = %d, HUD_X1 = %d, HUD_Y1 = %d;' % HUD]
 	o += ['', '// the panel\'s place: the middle of its page, the way up along the face, the way out of it to the pilot (x runs right)', 'const VECTOR3 ORIGIN = %s, V_AXIS = %s, W_AXIS = %s;' % (f3 (ORIGIN), f3 (V_AXIS), f3 (W_AXIS)), '', 'struct Control { const char *name; UINT group; VECTOR3 pivot, axis; double travel; VECTOR3 quad[4]; int stops; };', 'const Control CONTROL[] = {']
 	for n, g, p, a, t, q, st in page.controls: o.append ('\t{"%s", G_%s, %s, %s, %.5f, {%s}, %d},' % (n, g, f3 (place (p)), f3 (turn (a)), t, ', '.join (f3 (place (c)) for c in q), st))
+	if not page.controls: o.append ('\t{0},     // (none)')
 	o += ['};', 'const int NCONTROL = %d;' % len (page.controls)]
 	if any (c[0] == 'LeverMainL' for c in page.controls): o += ['const double MAIN_RETRO = %.5f;     // the main levers\' way down from 0 to full retro [m]' % (54 * S * 1e-3)]
 	o += ['const double STEP_%s = %.6f;     // one tooth of the wheel [rad]' % s for s in getattr (page, 'steps', {}).items ()]
 	if page.places: o += ['', 'struct Display { const char *name; UINT group; int x0, y0, x1, y1; };', 'const Display DISPLAY[] = {'] + ['\t{"%s", G_Displays, %d, %d, %d, %d},' % q for q in page.places] + ['};', 'const int NDISPLAY = %d;' % len (page.places)]
+	else: o += ['', 'struct Display { const char *name; UINT group; int x0, y0, x1, y1; };', 'const Display DISPLAY[] = {{0, 0, 0, 0, 0, 0}};     // (none)', 'const int NDISPLAY = 0;']
 	lit = [n for n in names if n.startswith (('Lit', 'Lamp'))]; o += ['', '// the lit parts: shown only while lit', 'struct LitGroup { const char *name; UINT group; };', 'const LitGroup LIT[] = {'] + ['\t{"%s", G_%s},' % (n, n) for n in lit] + ['};', 'const int NLIT = %d;' % len (lit)]
+	if page.id == 'seat': o += ['', '// where the pages stand (whole meshes, about the page\'s middle on its face): middle [m], yaw, pitch [degrees], scale; Main\'s is its own place', 'struct Place { const char *page; VECTOR3 middle; double yaw, pitch, scale; };', 'const Place PLACE[] = {'] + ['\t{"%s", %s, %.1f, %.1f, %.3f},' % (k, f3 (c), a, b, z) for k, c, a, b, z in PLACE] + ['};', 'const int NPLACE = %d;' % len (PLACE)]
+	side = [n for n in names if n.startswith ('Side')]
+	if side: o += ['', '// what lies beyond the page, for the flat view: hidden in the 3D cockpit', 'const UINT SIDE_GRP[] = {%s};' % ', '.join ('G_' + n for n in side), 'const int NSIDE_GRP = %d;' % len (side)]
 	o += ['', '} // namespace ' + ns, '', '#endif // !' + g_]; open (path, 'w').write ('\n'.join (o) + '\n')
 
+def tell (p, m): print ('%s: %d groups, %d triangles, most vertices %d, displays %s, ink %s' % (p.id, len (m.groups), sum (len (g.tri) for g in m.groups), max (len (g.vtx) for g in m.groups), p.dyn, p.inkn)); print (sorted (((len (g.tri), g.label) for g in m.groups), reverse=True)[:8])
 def main (work, out=None):
 	to = lambda *d: out or os.path.join (ROOT, *d)
 	built = []
-	for fn, key, mesh, hd, ns in PAGES: p = fn (); built.append ((p, arrays (order ()), p.groups, mesh, hd, ns))
-	atlas = unwrap ([b[1] for b in built]); bpy.ops.wm.read_factory_settings (use_empty=True); os.makedirs (work, exist_ok=True); pages = {}
+	for fn, key, mesh, hd, ns in PAGES: p = fn (built[0][0].lining) if key == 'seat' else fn (); built.append ((p, arrays (order ()), p.groups, mesh, hd, ns))
+	atlas = unwrap ([b[1] for b in built], os.path.join (out, os.path.basename (PLACES)) if out else PLACES); bpy.ops.wm.read_factory_settings (use_empty=True); os.makedirs (work, exist_ok=True); pages = {}
 	for p, D, G_, mesh, hd, ns in built:
 		m, texs = scene (p, D, G_); om.write_msh (os.path.join (to ('Meshes', 'DeltaGliderV'), mesh + '.msh'), m); header (os.path.join (to ('Src', 'Vessel', 'DeltaGliderV'), hd + '.h'), ns, mesh, p, D, texs)
 		if p.id == 'main': check (m)
 		# what the wear is painted from: the faces the pilot sees, in the page's places
+		if p.id == 'seat': tell (p, m); continue
 		w = [g['pl'][g['n'][:, 2] < -.3] for n, g in D.items () if n not in ('Wear', 'Ink', 'Glass', 'Hud', 'Frost') and not n.startswith (('Surround', 'Lit', 'Lamp'))]; np.save (os.path.join (work, 'relief_%s.npy' % p.id), np.concatenate (w).astype (np.float32))
-		pages[p.id] = dict (dyn=p.dyn, ink=p.inkn, cells=p.cells, top=p.tall, frost=getattr (p, 'frost', []), hands=[[c[0], (c[5][0][0] + c[5][1][0]) / 2, (c[5][0][1] + c[5][2][1]) / 2] for c in p.controls])
-		print ('%s: %d groups, %d triangles, most vertices %d, displays %s, ink %s' % (p.id, len (m.groups), sum (len (g.tri) for g in m.groups), max (len (g.vtx) for g in m.groups), p.dyn, p.inkn)); print (sorted (((len (g.tri), g.label) for g in m.groups), reverse=True)[:8])
+		pages[p.id] = dict (dyn=p.dyn if p.places else None, ink=p.inkn, cells=p.cells, top=p.tall, foot=p.foot, frost=getattr (p, 'frost', []), hands=[[c[0], (c[5][0][0] + c[5][1][0]) / 2, (c[5][0][1] + c[5][2][1]) / 2] for c in p.controls])
+		tell (p, m)
 	np.savez (os.path.join (work, 'panel.npz'), **atlas); json.dump (dict (arts=[a for a, i in sorted (ARTS.items (), key=lambda q: q[1])], pages=pages), open (os.path.join (work, 'panel.json'), 'w')); bpy.ops.wm.save_as_mainfile (filepath=os.path.join (out or HERE, 'dgv_panel.blend'), compress=True)
 
 if __name__ == '__main__': main (*sys.argv[sys.argv.index ('--') + 1:][:2])

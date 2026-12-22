@@ -25,7 +25,7 @@
 
 namespace dgvsys {
 
-const UINT NGRP = 52;
+const UINT NGRP = 54;
 const UINT G_Parts = 0;
 const UINT G_Parts1 = 1;
 const UINT G_Face_slate = 2;
@@ -78,6 +78,8 @@ const UINT G_Displays = 48;
 const UINT G_Wear = 49;
 const UINT G_Ink = 50;
 const UINT G_Glass = 51;
+const UINT G_SideParts = 52;
+const UINT G_SideFace_slate = 53;
 
 // textures (1-based, as in the mesh file)
 const UINT T_Dyn = 4;
@@ -160,6 +162,10 @@ const LitGroup LIT[] = {
 	{"LitKeyLampTest", G_LitKeyLampTest},
 };
 const int NLIT = 1;
+
+// what lies beyond the page, for the flat view: hidden in the 3D cockpit
+const UINT SIDE_GRP[] = {G_SideParts, G_SideFace_slate};
+const int NSIDE_GRP = 2;
 
 } // namespace dgvsys
 

@@ -370,12 +370,15 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 	SetCameraOffset (_V(-dgvhull::EYE.x, dgvhull::EYE.y, dgvhull::EYE.z));   // (the pilot: the left seat)
 	// the panel, in the virtual cockpit mode only
 	cockpit = std::make_unique<DgvCockpit> (*this);
-	const char *page[DgvCockpit::NPAGE] = {"dgvp", "dgvp_sys", "dgvp_dock", "dgvp_rx"};
+	const char *page[DgvCockpit::NPAGE] = {"dgvp", "dgvp_sys", "dgvp_dock", "dgvp_rx", "dgvp_bar"};
 	for (int i = 0; i < DgvCockpit::NPAGE; i++) {
 		const UINT panel = AddMesh (oapiLoadMeshGlobal ((std::string ("DeltaGliderV\\") + page[i]).c_str ()));
 		SetMeshVisibilityMode (panel, i ? MESHVIS_NEVER : MESHVIS_VC);
 		cockpit->Init (i, panel);
 	}
+	const UINT seat = AddMesh (oapiLoadMeshGlobal ("DeltaGliderV\\dgvp_seat"));
+	SetMeshVisibilityMode (seat, MESHVIS_NEVER);
+	cockpit->InitSeat (seat);
 }
 
 // ==============================================================
