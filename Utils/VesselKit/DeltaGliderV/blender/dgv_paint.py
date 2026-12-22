@@ -283,8 +283,14 @@ def paint (A, S):
 	# ---- seams: the outline of everything cut out of the skin, from the mesh
 	sd, su = A.seam ()
 	gap = cov (sd, 0.003)
-	# (the windscreen's rubber seal: two texels wide, or the glass's edge cuts it into beads)
-	gap = np.where (white & (n[:, 2] > 0.2) & (z > 5.6) & (z < 7.15) & (y > 0.6), cov (sd, 0.010), gap)
+	# the windscreen's rubber seal: 12 mm round the glass, on the frame's own fine texels (dgv_build.pane_ring)
+	near = np.nonzero (hullc & (z > 5.5) & (z < 7.6) & (y > 0.3))[0]; dp = np.full (len (z), 9.0, np.float32)
+	for a, b in D.get ('panes') or []:
+		a, b = np.asarray (a, np.float32), np.asarray (b, np.float32); q = p[near] - a; e = b - a
+		dp[near] = np.minimum (dp[near], np.linalg.norm (q - np.clip (q @ e / (e @ e), 0, 1)[:, None] * e, axis=1))
+	gap = np.where (dp < 0.045, 1.0 - smoothstep (0.0112, 0.0128, dp), gap)
+	# (the side windows' frames are black and end in a clean edge of the mesh: no line on the white beside them)
+	gap[white & (ax > 0.5) & (np.abs (n[:, 0]) > 0.6) & (z > 3.78) & (z < 5.95) & (y > 0.72) & (y < 1.36)] = 0.0
 	halo = np.exp (-sd / 0.022)
 	seam_on = c != INNER
 	A.put (white & seam_on, (132, 132, 128), 0.16 * halo)

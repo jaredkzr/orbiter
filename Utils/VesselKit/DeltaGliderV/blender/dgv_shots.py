@@ -109,6 +109,7 @@ ORBIT = {
 	'orbit_nose': (0.42, 200, 12, 40),
 }
 ORBIT_BELOW = {'orbit_below': (0.95, 205, -40, 40), 'orbit_below_aft': (0.95, 30, -35, 40), 'orbit_below_side': (0.8, 250, -18, 40)}
+GEAR_HALF = {'gear_half': (0.42, 215, -28, 34), 'gear_half_well': (0.34, 200, -62, 30), 'gear_half_aft': (0.42, 330, -30, 34)}          # (in orbit, the legs on their way: they go on moving while the scene loads)
 ORBIT_AT = {'orbit': ('280', '180 0 0'), 'below': ('280', '0 90 0')}
 
 SCN_ORBIT = '''BEGIN_ENVIRONMENT
@@ -206,6 +207,9 @@ def shoot (out, sets, build, only=None):
 		elif s in ('orbit', 'below'):
 			steps = [(k, track (v, 'Locked')) for k, v in pick (ORBIT if s == 'orbit' else ORBIT_BELOW)]
 			scn = orbit_scn (CLOSED, anom=ORBIT_AT[s][0], arot=ORBIT_AT[s][1])
+		elif s == 'half':
+			steps = [('_slow', 'oapi.set_tacc(0.1)')] + [(k, track (v, 'Locked')) for k, v in pick (GEAR_HALF)]
+			scn = orbit_scn (CLOSED, anom=ORBIT_AT['below'][0], arot=ORBIT_AT['below'][1]).replace ('GEAR 0.0000 0', 'GEAR 0.0000 1')
 		elif s == 'night':
 			steps = [(k, LAMPS_ON + track (v)) for k, v in pick (NIGHT)] + [(k, LAMPS_ON + ground_cam (*v)) for k, v in pick (NIGHT_CLOSE)]
 			scn = pad_scn ().replace ('51981.6008401528', '51981.1008401528')

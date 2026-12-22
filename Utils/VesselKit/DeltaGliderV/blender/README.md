@@ -141,7 +141,7 @@ Its normal map is 4096² too, for the rounded edges and the lettering (22 MB; `N
 `_detail` and `_detnorm` are found by the client next to the base texture and tile at 32 repeats an atlas
 (about 0.57 m on the hull). They must stay weak: a raking strobe shows a relief ten times stronger than noon.
 The registration on the fin has a panel of its own (`dgv_build.REG`, `fin_plates`) at five times the density
-(`dgv_tex.PATCH_DENSITY`). The throat's colour is exactly black below t = .24 of its map, so that the glow
+(`dgv_tex.PATCH_DENSITY`), and so have the windscreen's frames (`pane_ring`), whose rubber seal is drawn on them. The throat's colour is exactly black below t = .24 of its map, so that the glow
 (emission times texture) ends well before the group's edge.
 
 What the painter draws (`dgv_paint.py`, all from the baked position, shading normal and class of each
@@ -174,10 +174,10 @@ the Vulkan client draws them as dielectrics. Write it again whenever the mesh is
 
 ## Review pictures
 
-    out/assetvenv/bin/python dgv_shots.py <absolute out dir> [pad,close,open,orbit,below,night,dark] [--only names]
+    out/assetvenv/bin/python dgv_shots.py <absolute out dir> [pad,close,open,orbit,below,night,dark,half] [--only names]
 
 renders the fixed camera set in the game (offscreen Vulkan client; one Orbiter at a time): whole-ship
-views on the pad and in orbit, close-ups, every door open, the lamps at night (`night`) and the throats just after a burn (`dark`). The same names every time, so two
+views on the pad and in orbit, close-ups, every door open, the lamps at night (`night`) the throats just after a burn (`dark`) and the gear on its way (`half`). The same names every time, so two
 states of the hull compare picture by picture.
 
 Round 3 notes: the wing's black leading-edge band is part of the livery line in `dgv_paint.py` (`band`, `edge2`,
