@@ -89,6 +89,8 @@ private:
 	VECTOR3 aeroCentre = {0, 0, 0};
 	Surfaces surf;
 	double alphaErr = 0;                                        // [rad s] the angle of attack missing, summed (FlightControl)
+	double alphaRef = 0;                                        // [rad] the angle asked for, as it moves (gear down)
+	bool wasFbw = false;                                        // (in the air a step ago)
 	double elevonMean = 0;                                      // the elevons' common setting, smoothed over 0.3 s
 	void FlightControl (double simdt, bool hydraulics);
 	double plumeAir = -1;                                       // the air (fraction of sea level) PlumeLook last set

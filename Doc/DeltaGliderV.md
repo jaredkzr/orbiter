@@ -54,7 +54,7 @@ the computer moves the elevons and rudders to hold it:
 
 | Control | Effect |
 |---|---|
-| Hands off | the angle whose lift carries the weight, so the path stays straight; at most 5° |
+| Hands off | the angle whose lift carries the weight, so the path stays straight; at most 5° (12° below Mach 0.6) |
 | Elevator trim | up to 40° more, or 10° less |
 | Stick | up to 15° either way, within +4 g and −1.5 g |
 | Roll stick | the elevons apart by up to ±10°, with a rate damper |
@@ -63,7 +63,23 @@ the computer moves the elevons and rudders to hold it:
 It never asks for an angle the elevons cannot balance. For an entry use full
 trim: it holds 33° with full tanks, 38° at 30 % and 42° nearly empty. Above
 Mach 3 the RCS adds what the surfaces lack (under 1 kg in four minutes of steady
-entry). On the wheels, stick and pedals move the surfaces directly.
+entry).
+
+**Take-off and landing.** The control surfaces answer the stick from the start
+(a scenario's `AFCMODE 0` or the surfaces' switch turns them off). On the wheels
+and in thick air below Mach 2.5 the stick leaves the RCS alone, unless the hover
+engines run; the autopilots still use it.
+
+- On the wheels the stick asks for a rate of the nose, 5°/s at most and up to 12°
+  (the tail touches at 17°). The weight lies ahead of the main wheels: with full
+  tanks the elevons lift the nose from about 93 m/s, and the ship leaves the
+  ground at about 107 m/s. Pull early and hold: it rotates when it can.
+- With the gear down the stick has 8° instead of 15°, up to 16° in all, rising at
+  5°/s and between 0.3 and 1.6 g, and half the roll. Let go, it holds its climb.
+- The pedals turn the nose wheel and the rudders together. Steered hard at speed
+  the nose tyre skids (0.35 g) long before the ship would tip over (0.9 g).
+
+`Scenario.DGVTakeoffTest` flies this with the RCS off.
 
 The surfaces are hydraulic: without the `hydraulics` load they trail and nothing
 holds the ship in the air. A broken-off elevon or fin no longer gives any force,

@@ -1,0 +1,48 @@
+BEGIN_DESC
+Take-off of the DeltaGlider V with the pilot's stick alone (full back, neutral), RCS off: full tanks, a fifth full, the stick held from brake release
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVTakeoffTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship TA
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET TA
+  MODE Extern
+  POS 2.60 -20.00 30.00
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+TA:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+  PRPLEVEL 0:1.000 1:1.000
+END
+TB:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6818483 28.5958040
+  HEADING 330.01
+  PRPLEVEL 0:0.200 1:1.000
+END
+TC:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6811926 28.5948040
+  HEADING 330.01
+  PRPLEVEL 0:1.000 1:1.000
+END
+TD:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6838156 28.5988040
+  HEADING 330.01
+  PRPLEVEL 0:1.000 1:1.000
+END
+END_SHIPS
