@@ -333,12 +333,12 @@ step. Quick start never restores a ship mid-flight.
 #### 7.1 Living module (user, 2026-12-22)
 
 For the pilot and three passengers on a trip of a week. The cabin alone has about 8.7 m³ (2.2 m³ each); the module adds
-about 9 m³. Sizes are estimates until the grey mock-up.
+about 8.4 m³: 2.85 x 1.84 x 1.62 m inside, measured in the grey mock-up between the bay's frames and door mechanism.
 
 - A payload like any other: about 3 m long, the bay's full width, at the front of the bay (sections 1 to 3 of 7.2). The rear 2 m
   (about 7.5 m³) stay free for cargo. Left out, the whole bay is free.
 - Reached from the cabin's aft door by a passage through the 1 m between the cabin's bulkhead (z 3.9) and the bay (z 2.9).
-  The passage is not modelled yet; it must not take room from the bay, and the airlock's place there must be settled with it.
+  The cabin's rear wall is solid today: the door and the passage are part of this work; it must not take room from the bay, and the airlock's place there must be settled with it.
 - Front: a closed toilet and wash cubicle on one side, the galley on the other. Rear: two bunks a side, a fold-down
   table and exercise straps between them.
 - Its air joins the cabin's (a gas volume and a valve link in the systems), and it draws power and cooling from the ship.
@@ -348,7 +348,7 @@ about 9 m³. Sizes are estimates until the grey mock-up.
 #### 7.2 Payload options and the bay's window (user, 2026-12-22)
 
 **Decided by the user:** the living module is optional; the bay takes various payloads; a configuration window changes
-what is in it. **Proposed, not yet approved:** everything below.
+what is in it. The design below was approved the same day; payloads can be loaded anywhere the ship stands landed.
 
 - The bay counts as five sections of 1 m. A payload takes one or more in a row; at most four payloads, one for each
   release key on the Docking page. (Four equal slots of 1.25 m do not fit a 3 m module and 2 m of cargo.)
