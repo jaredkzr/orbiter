@@ -823,6 +823,31 @@ void DeltaGliderV::Message (const std::string &text)
 	noteUntil = oapiGetSysTime () + 6;
 }
 
+// What the cabin sounds like follows the systems: the air handling is the cabin pump's and the scrubber's fans, running up and
+// down with their power, thinner as the air is; the crew's call-outs have a switch; the count rate of the reactors, if wanted
+void DeltaGliderV::CabinSound (double dt)
+{
+	if (!host.Active ()) return;
+	const double run = 0.6 * Powered ("cab_pump") + 0.4 * Powered ("scrubber");
+	fans = dt > 0 ? run + (fans - run) * std::exp (-dt / (run > fans ? 1.2 : 2.5)) : fans;
+	if (std::fabs (fans - run) < 1e-3) fans = run;
+	const double air = std::clamp (host.Sys ().Air ().Pressure ("cabin") / 101325.0, 0.0, 1.2);
+	const double tune[3] = {std::pow (fans, 1.5) * air, 0.5 + 0.5 * fans, host.Sys ().Control ("callouts") != 0 ? 1.0 : 0.0};
+	const char *key[3] = {"cabin_level", "cabin_pitch", "callouts"};
+	for (int i = 0; i < 3; i++) if (std::fabs (tune[i] - tuned[i]) > 1e-3) { oapiAudioTune (GetHandle (), key[i], tune[i]); tuned[i] = tune[i]; }
+
+	// the counts, by the logarithm of the stronger neutron flux: one now and then with both reactors off, 20 a second at full power
+	if (host.Sys ().Control ("rx_count") == 0 || !Powered ("avionics") || oapiGetFocusObject () != GetHandle () || !oapiCameraInternal () || dt <= 0 || dt > 0.2) { countIn = -1; return; }
+	const auto &el = host.Sys ().Elec ();
+	const double flux = std::max (el.NeutronPower ("rx1"), el.NeutronPower ("rx2"));
+	const double rate = 0.4 * std::pow (50.0, std::clamp (1 + std::log10 (std::max (flux, 1e-9)) / 9, 0.0, 1.0));
+	auto wait = [&]() { countRng = countRng * 1664525u + 1013904223u; return -std::log ((countRng / 4294967296.0) * 0.999 + 0.001) / rate; };
+	if (countIn < 0) countIn = wait ();
+	if ((countIn -= dt) > 0) return;
+	oapiAudioPlayOn (AUDIO_BUS_COCKPIT, "Sound/Generated/count_click.flac", 0.02 * AUDIO_LEVEL_PA / 0.1, false); // (0.02 Pa; the file's level -20 dBFS)
+	countIn = wait ();
+}
+
 void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 {
 	// thrust demand per reactor from what the throttles ask (in units of one main engine's full flow)
@@ -849,6 +874,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	if (park || parked) SetWheelbrakeLevel (park ? 1 : 0);
 	parked = park;
 	Lights (simdt);
+	CabinSound (simdt);
 	cockpit->Step (oapiGetSysStep ());
 	Instruments (Powered ("hud"), Powered ("mfd_l"), Powered ("mfd_r"));
 

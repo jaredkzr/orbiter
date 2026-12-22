@@ -404,6 +404,7 @@ bool VesselSounds::Tune::Set (const std::string &key, double v)
 		{"engine_level", &Tune::engineLevel}, {"engine_pitch", &Tune::enginePitch}, {"rumble", &Tune::rumble},
 		{"whine", &Tune::whine}, {"crackle", &Tune::crackle}, {"rcs_level", &Tune::rcsLevel},
 		{"rcs_pitch", &Tune::rcsPitch}, {"air_level", &Tune::airLevel}, {"contact_level", &Tune::contactLevel},
+		{"cabin_level", &Tune::cabinLevel}, {"cabin_pitch", &Tune::cabinPitch}, {"callouts", &Tune::callouts},
 	};
 	for (auto &k : keys) {
 		if (key != k.k) continue;

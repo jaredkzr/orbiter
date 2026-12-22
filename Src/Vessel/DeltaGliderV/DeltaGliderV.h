@@ -128,6 +128,9 @@ private:
 	BEACONLIGHTSPEC beacon[5];
 	void MakeLights ();
 	void Lights (double simdt);                                 // lamps on or off, the bells' heat
+	void CabinSound (double dt);
+	double fans = 1, tuned[3] = {-1, -1, -1}, countIn = -1; // the cabin fans' speed [0..1]; as last given to the sound; time to the next count [s]
+	unsigned countRng = 1;
 	void Glow (bool force);                                     // the lenses', screens' and bells' light on the mesh
 	double lampLevel[NCIRCUIT] = {}, lampShown[NCIRCUIT] = {};  // 0 off .. 1 on (a lamp takes a moment)
 	std::vector<std::pair<LightEmitter*, int>> lamps;           // the light each lamp throws, its circuit

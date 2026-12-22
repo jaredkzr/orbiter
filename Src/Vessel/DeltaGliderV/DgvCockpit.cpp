@@ -24,7 +24,7 @@ const struct { const char *key, *control, *load; } SWITCH[] = {
 	{"KeyStrobe", "lt_strobe", "lt_strobe"}, {"KeyCabin", "lt_cabin", "lt_cabin"}, {"TogParkBrk", "park_brk", nullptr},
 	{"TogRx1Manual", "rx1_manual", nullptr}, {"TogRx1Start", "rx1_mstart", nullptr}, {"TogRx1Inhibit", "rx1_inhibit", nullptr},
 	{"TogRx2Manual", "rx2_manual", nullptr}, {"TogRx2Start", "rx2_mstart", nullptr}, {"TogRx2Inhibit", "rx2_inhibit", nullptr},
-	{"TogXfeed", "x_feed", nullptr}, {"TogRxPump", "rx_pump", nullptr}, {"KeyCountAudio", "rx_count", nullptr},
+	{"TogXfeed", "x_feed", nullptr}, {"TogRxPump", "rx_pump", nullptr}, {"KeyCountAudio", "rx_count", nullptr}, {"KeyCallouts", "callouts", nullptr},
 	{"TogBattery", "bat", nullptr}, {"TogTieAB", "tie_ab", nullptr}, {"TogTieBE", "tie_b_ess", nullptr}, {"TogTieAE", "tie_a_ess", nullptr},
 	{"TogAvionics", "avionics", nullptr}, {"TogHud", "hud", nullptr}, {"TogDispL", "mfd_l", nullptr}, {"TogDispR", "mfd_r", nullptr},
 	{"TogMainV", "main_valves", nullptr}, {"TogHoverV", "aux_valves", nullptr}, {"TogRcsV", "rcs_valves", nullptr},

@@ -1007,6 +1007,23 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Audio.FlybySuperCheck PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED AudioFlybySuper)
 
+		# The DeltaGlider V's cabin (Tests/Audio/DGVCabin.scn): its fans follow the cabin pump
+		# and the scrubber, the reactors' counts click, CALLOUTS switches the crew's voice
+		add_test(
+			NAME "Audio.DGVCabin"
+			COMMAND ${ORBITER_TEST_EXE} "--scenariox=${CMAKE_SOURCE_DIR}/Tests/Audio/DGVCabin.scn" "--fixedstep=0.02"
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Audio.DGVCabin PROPERTIES TIMEOUT 120 FIXTURES_SETUP AudioDGVCabin
+			ENVIRONMENT "ORBITER_AUDIO_RENDER=${ORBITER_BINARY_ROOT_DIR}/Audio.DGVCabin.wav;ORBITER_AUDIO_VESSELS=0;ORBITER_AUDIO_CALLOUTS=1;ORBITER_AUDIO_RADIO=0;ORBITER_DAMAGE=0")
+		add_test(
+			NAME "Audio.DGVCabinCheck"
+			COMMAND ${AUDIO_ANALYZE} "${ORBITER_BINARY_ROOT_DIR}/Audio.DGVCabin.wav" --no-clip
+				--level 1:4.8:all:-80:-66 --level 11:14.8:all:-inf:-100 --level 15.2:19.8:all:-90:-70 --level 23.5:24.8:all:-80:-66
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Audio.DGVCabinCheck PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED AudioDGVCabin)
+
 		# The cockpit and the vacuum (Tests/Audio/Cockpit.scn, Script/Tests/AudioCockpit.lua):
 		# a tone on a delta-glider in orbit, 3 s each: from the cockpit (through
 		# the hull), outside (silent when physical, heard when cinematic), the

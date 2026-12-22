@@ -155,6 +155,7 @@ public:
 	/// Orbiter's voice: xr::Voice, where a line is played)
 	static std::string FindSound (const std::string &file);
 	bool Tune (const Vessel *v, const std::string &key, double value) { return vessels.TuneVessel (v, key, value); }
+	const VesselSounds::Tune &TuneOf (const Vessel *v) { return vessels.TuneOf (v); }
 	/// One of a vessel's own sounds (VesselSounds::Sound) on or off
 	bool DefaultSound (const Vessel *v, int sound, bool on) { return vessels.Enable (v, sound, on); }
 	void Animation (const Vessel *v, unsigned anim, int kind, double level) { vessels.Animation (v, anim, kind, level); }

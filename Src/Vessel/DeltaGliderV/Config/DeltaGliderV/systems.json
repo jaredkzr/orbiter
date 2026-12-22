@@ -285,6 +285,11 @@
    "initial": 0
   },
   {
+   "id": "callouts",
+   "positions": 2,
+   "initial": 1
+  },
+  {
    "id": "rx_count",
    "positions": 2,
    "initial": 0

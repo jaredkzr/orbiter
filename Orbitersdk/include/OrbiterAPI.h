@@ -5048,7 +5048,9 @@ OAPIFUNC void oapiAudioAnimation (OBJHANDLE hVessel, UINT anim, int kind, double
 /**
  * \brief Tunes a vessel's own sounds: factors (1: as usual) on
  *   "engine_level", "engine_pitch", "rumble", "whine", "crackle",
- *   "rcs_level", "rcs_pitch", "air_level", "contact_level". (Also in
+ *   "rcs_level", "rcs_pitch", "air_level", "contact_level", "cabin_level"
+ *   and "cabin_pitch" (its cabin's air handling, heard in the cockpit: 0 is
+ *   silence); "callouts" 0 switches its crew's callouts off. (Also in
  *   Config/Sound/<class>.cfg, as "key = value" lines.)
  * \return false: no such key
  */

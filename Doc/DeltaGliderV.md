@@ -218,7 +218,8 @@ on a wheel brake both. Left, a wheel brake springs back.
 - **PARKING BRAKE** is a systems control (`park_brk`) and holds without power.
 - The **gear** cannot be raised while the ship stands on its wheels.
 - A **master light** goes out when pressed and comes on again with the next alert.
-- CALLOUTS and EXT VIEWER have no function yet.
+- CALLOUTS switches the crew's voice off for this ship (`callouts`; the voice's general switch is in Orbiter's settings).
+- EXT VIEWER has no function yet.
 
 ### Systems
 
@@ -241,7 +242,7 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
 - **SCRAM** stops the reactor. It stays stopped until it is switched OFF and has cooled below the restart interlock.
 - **EMERGENCY CORE COOLING** runs hydrogen through the core while held.
 - T-START counts down a start; T-LIMIT is the time until the core reaches its derating temperature.
-- COUNT RATE AUDIO has no function yet.
+- COUNT RATE AUDIO (`rx_count`): clicks in the cabin, faster with the stronger reactor's neutron flux.
 
 ### Docking and bay
 
@@ -249,6 +250,9 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
   the angle between the ports. The cross is at the outer ring's rim from 4 m of offset on; amber: the port is behind.
 - **PULL TO UNDOCK** releases the nose port.
 - The external viewer has no picture yet, and the cargo slots are not fitted.
+
+The cabin sounds as its systems run: the cabin pump's and the scrubber's fans run up and down with their power, and fade
+with the cabin's air (`Audio.DGVCabin`).
 
 Tests: `Input.DGVPanel` (a control's click target is `vc.<100 + its place in the page's CONTROL table>`).
 

@@ -1,0 +1,38 @@
+BEGIN_HYPERDESC
+<h1>Audio test: the DeltaGlider V's cabin</h1>
+The sound of the cabin as its systems run (Script/Tests/AudioDGVCabin).
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/AudioDGVCabin
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship DGV-1
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET DGV-1
+  MODE Cockpit
+  FOV 40.00
+END_CAMERA
+
+BEGIN_HUD
+  TYPE Orbit
+  REF AUTO
+END_HUD
+
+BEGIN_SHIPS
+DGV-1:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 280.0 51982.6685767396
+  AROT 180 0 0
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0.0000 0
+  RADIATOR 1.0000 1
+  SYS PRESET running
+  SYS CTRL rad_switch 1
+END
+END_SHIPS
