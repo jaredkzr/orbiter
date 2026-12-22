@@ -101,6 +101,15 @@ engines when thrusting (the DG-V has one per main engine).
   the host scales those engines' thrust by it. While thrusting (> 0.01) the
   propellant carries the heat away: full `maxPower` regardless of
   temperature, and only `thrustLeak` · thrust · maxPower/eff reaches the core.
+- The pilot's controls, all optional (ids of `controls`; without them the reactor runs by itself):
+  - `modeControl`: 0 cold standby (a tenth of the electricity, no thrust), 1 automatic, 2 power (no thrust),
+    3 hot standby (thrust in `readyRamp` s (1), `readyHeat` W (0) more into the core while idle).
+  - `scramControl`: not 0 scrams it. `scramInhibitControl`: no automatic scram and no derating. Above `damageTemp` K
+    (0: never) the core's integrity falls for good, by ((T − damageTemp)/100)² / 600 a second; at 0 the reactor is lost.
+  - `manualControl` with `drumControl` (0..1): its thermal power follows the drums (4 s lag), used or not; thrust at
+    most the drums'; no derating, but it scrams. `manualStartControl`: the drums also bring it critical; faster than
+    0.08 decades a second for 3 s scrams it. Steps over 60 s run automatically.
+  - `coolControl`: `coolFlow` kg/s of hydrogen through the core, down to 400 K (the ship takes it from its tanks).
 - Decay heat after shutdown or scram: `decayFraction` · P₀ · (t^−0.2 − (t+T)^−0.2),
   t since shutdown, T time run, P₀ the power-mode thermal power averaged over
   the last minute running. Integrated exactly over each step, so time warp
@@ -209,7 +218,7 @@ SYS CTRL <id> <value>
 SYS STORE <id> <kg>
 SYS BAT <id> <J>
 SYS FC <id> <0 off|1 starting|2 on> <elapsed s>
-SYS RX <id> <0 off|1 starting|2 on|3 scrammed> <elapsed s> <P0 W> <run s> <since shutdown s> <thrust 0..1>
+SYS RX <id> <0 off|1 starting|2 on|3 scrammed> <elapsed s> <P0 W> <run s> <since shutdown s> <thrust 0..1> [<neutron power 0..1> <core integrity 0..1>]
 SYS NODE <id> <K>
 SYS HEATER <load> <duty 0..1>
 SYS GAS <volume> <mol O2> <mol CO2> <mol inert> <K>

@@ -195,6 +195,14 @@ void Parse(const json& j, Description& d)
 			s.rampTime = NumMin(o, w, "rampTime", 5, 0, false);
 			s.thrustLeak = NumMin(o, w, "thrustLeak", 0, 0, false);
 			s.decayFraction = NumMin(o, w, "decayFraction", 0.0622, 0, false);
+			for (auto& [key, id] : {std::pair<const char*, std::string*>{"modeControl", &s.mode}, {"scramControl", &s.scram}, {"manualControl", &s.manual},
+				{"drumControl", &s.drums}, {"manualStartControl", &s.manualStart}, {"scramInhibitControl", &s.scramInhibit}, {"coolControl", &s.cool}}) {
+				*id = Str(o, w, key); controls.Need(w, key, *id, true);
+			}
+			s.readyRamp = NumMin(o, w, "readyRamp", 1, 0, false);
+			s.readyHeat = NumMin(o, w, "readyHeat", 0, 0, false);
+			s.damageTemp = NumMin(o, w, "damageTemp", 0, 0, false);
+			s.coolFlow = NumMin(o, w, "coolFlow", 0, 0, false);
 			break;
 		}
 		d.sources.push_back(s);

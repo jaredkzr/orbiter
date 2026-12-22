@@ -8,6 +8,14 @@ namespace osys {
 
 namespace {
 bool On(const ControlFn& control, const std::string& id) { return id.empty() || control(id) != 0; }
+bool Pressed(const ControlFn& control, const std::string& id) { return !id.empty() && control(id) != 0; } // (an optional control: none is off)
+
+constexpr double kIdlePower = 0.03;                    // neutron power of a reactor just started
+constexpr double kStartDecades = 4.5, kFloor = -6;     // a start climbs from 1e-6 of full power to that
+constexpr double kDrumLag = 4;                         // [s] the core's power behind the drums
+constexpr double kManualBelow = 60;                    // [s] longer steps run by themselves
+constexpr double kCoolTo = 400, kCpHydrogen = 14500;   // [K], [J/kg K]
+constexpr double kPropellantTemp = 100, kCoolUse = 0.5; // [K] into the core; the share of the core's excess it takes up
 }
 
 void Electrical::Init(const Description& d, Stores& st)
@@ -21,7 +29,10 @@ void Electrical::Init(const Description& d, Stores& st)
 		if (s.type == SourceType::Battery) { src.energyJ = std::clamp(s.initial, 0.0, 1.0) * s.capacity_Wh * 3600; batteryIds.push_back(s.id); }
 		if (s.type == SourceType::FuelCell) { src.o2 = st.FindKind("o2"); src.h2 = st.FindKind("h2"); generatorIds.push_back(s.id); }
 		if (s.type == SourceType::Apu) { src.store = st.Find(s.store); generatorIds.push_back(s.id); }
-		if (s.type == SourceType::Reactor) reactorIds.push_back(s.id);
+		if (s.type == SourceType::Reactor) {
+			reactorIds.push_back(s.id);
+			for (auto& n : d.nodes) if (n.id == s.heatNode) src.nodeC = n.capacity;
+		}
 		sources.push_back(src);
 	}
 	for (auto& l : d.loads) loads.push_back({l, BusIndex(l.bus)});
@@ -101,23 +112,48 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 		const bool on = On(control, s.d.control);
 		auto stop = [&](RxState to) { if (s.rx == RxState::On) s.since = 0; s.rx = to; s.elapsed = 0; };
 		const bool lost = !s.d.lost.empty() && control(s.d.lost) != 0;                             // (broken off with its part: for good)
-		if (lost) { if (s.rx != RxState::Scrammed) stop(RxState::Scrammed); }
+		const int mode = s.d.mode.empty() ? 1 : (int)std::lround(control(s.d.mode));                // 0 standby, 1 automatic, 2 power, 3 thrust-ready
+		const bool inhibited = Pressed(control, s.d.scramInhibit);
+		if (s.d.damageTemp > 0 && T > s.d.damageTemp) {                                              // the core wears for good
+			const double x = (T - s.d.damageTemp) / 100;
+			s.core = std::max(0.0, s.core - dt * x * x / 600);
+		}
+		if (lost || s.core <= 0) { if (s.rx != RxState::Scrammed) stop(RxState::Scrammed); }
 		else if (s.rx == RxState::Scrammed) { if (!on && T < s.d.limitTemp) s.rx = RxState::Off; }   // latched until switched off cool
-		else if (T >= s.d.scramTemp && s.rx != RxState::Off) stop(RxState::Scrammed);
+		else if (s.rx != RxState::Off && (Pressed(control, s.d.scram) || (T >= s.d.scramTemp && !inhibited))) stop(RxState::Scrammed);
 		else if (!on) { if (s.rx != RxState::Off) stop(RxState::Off); }
-		else if (s.rx == RxState::Off) { s.rx = RxState::Starting; s.elapsed = 0; }
+		else if (s.rx == RxState::Off) { s.rx = RxState::Starting; s.elapsed = 0; s.fast = 0; }
+		if (s.rx != RxState::On) s.power = kIdlePower;
+
+		// manual drums: the core's power follows them, wanted or not
+		s.manual = s.rx == RxState::On && dt <= kManualBelow && Pressed(control, s.d.manual) && !s.d.drums.empty();
+		if (s.manual) s.power += (std::clamp(control(s.d.drums), 0.0, 1.0) - s.power) * (1 - std::exp(-dt / kDrumLag));
 
 		double want = 0;
 		if (s.rx == RxState::On) { auto it = env.thrustDemand.find(s.d.id); if (it != env.thrustDemand.end() && std::isfinite(it->second)) want = std::clamp(it->second, 0.0, 1.0); }
-		if (want > s.thrust) s.thrust = s.d.rampTime > 0 ? std::min(want, s.thrust + dt / s.d.rampTime) : want;
+		if (mode == 0 || mode == 2) want = 0;
+		if (s.manual) want = std::min(want, s.power);
+		const double ramp = mode == 3 ? s.d.readyRamp : s.d.rampTime;
+		if (want > s.thrust) s.thrust = ramp > 0 ? std::min(want, s.thrust + dt / ramp) : want;
 		else s.thrust = want;
 		s.thrusting = s.thrust > 0.01;
 
 		s.cap = 0;
 		if (s.rx == RxState::On) {
 			if (s.thrusting) s.cap = s.d.maxPower; // the propellant is the heat sink
+			else if (s.manual || inhibited) s.cap = s.d.maxPower; // (no derating: the pilot watches it)
 			else if (s.plan >= 0) s.cap = std::min(s.d.maxPower, s.plan);
 			else s.cap = s.d.maxPower * std::clamp((s.d.scramTemp - T) / (s.d.scramTemp - s.d.limitTemp), 0.0, 1.0);
+			if (s.manual) s.cap = std::min(s.cap, s.power * s.d.maxPower);
+			if (mode == 0) s.cap = std::min(s.cap, 0.1 * s.d.maxPower);
+		}
+		s.extra = s.rx == RxState::On && mode == 3 && !s.thrusting ? s.d.readyHeat : 0;
+		// emergency cooling: propellant through the core, until it is cool
+		s.coolFlow = 0;
+		if (Pressed(control, s.d.cool) && !lost && s.d.coolFlow > 0 && s.nodeC > 0 && T > kCoolTo) {
+			const double full = s.d.coolFlow * kCpHydrogen * kCoolUse * (T - kPropellantTemp), room = s.nodeC * (T - kCoolTo) / dt;
+			s.coolFlow = s.d.coolFlow * std::min(1.0, room / full);
+			s.extra -= std::min(full, room);
 		}
 	}
 
@@ -273,6 +309,10 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 		for (size_t b = 0; b < busIds.size(); b++) if (inNet((int)b)) busPowered[b] = powered;
 	}
 
+	// manual drums: the heat made beyond what the converter took
+	for (auto& s : sources)
+		if (s.manual && !s.thrusting && s.d.efficiency > 0) s.extra += std::max(0.0, (s.power * s.d.maxPower - s.output) / s.d.efficiency);
+
 	// 3. starting generators count up
 	for (auto& s : sources) {
 		if (s.d.type == SourceType::Reactor || s.state != FcState::Starting) continue;
@@ -284,14 +324,21 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 		if (s.d.type != SourceType::Reactor) continue;
 		if (s.rx == RxState::On) {
 			s.opTime += dt;
-			double thermal = s.output / s.d.efficiency; // power-mode heat only: a burn's own decay heat leaves with the cooldown flow
+			double thermal = s.output / s.d.efficiency + (s.manual ? std::max(0.0, s.power * s.d.maxPower - s.output) / s.d.efficiency : 0); // power-mode heat only: a burn's own decay heat leaves with the cooldown flow
 			s.p0 += (thermal - s.p0) * (1 - std::exp(-dt / 60.0));
 			continue;
 		}
 		s.heat += DecayEnergy(s.d.decayFraction, s.p0, s.opTime, s.since, s.since + dt) / dt;
 		s.since += dt;
 		if (s.rx == RxState::Starting && s.bus >= 0 && busPowered[s.bus]) {
-			s.elapsed += dt;
+			if (Pressed(control, s.d.manualStart) && !s.d.drums.empty() && dt <= kManualBelow) {
+				// by hand: the drums that hold the power steady open further as it climbs; faster than the limit for 3 s scrams it
+				const double done = s.d.startTime > 0 ? s.elapsed / s.d.startTime : 1;
+				const double rate = 0.17 * (std::clamp(control(s.d.drums), 0.0, 1.0) - (0.35 + 0.3 * done)); // [decades/s]
+				s.fast = rate > 0.08 ? s.fast + dt : 0;
+				s.elapsed = std::max(0.0, s.elapsed + rate * dt / kStartDecades * s.d.startTime);
+				if (s.fast > 3) { s.rx = RxState::Scrammed; s.elapsed = 0; continue; }
+			} else s.elapsed += dt;
 			if (s.elapsed >= s.d.startTime) { s.rx = RxState::On; s.elapsed = s.d.startTime; }
 		}
 	}
@@ -313,7 +360,7 @@ double Electrical::LoadHeat(const std::string& node) const
 {
 	double w = 0;
 	for (auto& l : loads) if (l.powered && l.d.heatNode == node) w += l.power;
-	for (auto& s : sources) if (s.d.heatNode == node) w += s.heat;
+	for (auto& s : sources) if (s.d.heatNode == node) w += s.heat + s.extra;
 	return w;
 }
 
@@ -321,7 +368,7 @@ double Electrical::LoadHeat(const std::string& node, const std::function<bool(co
 {
 	double w = 0;
 	for (auto& l : loads) if (l.powered && l.d.heatNode == node && !skipLoad(l.d.id)) w += l.power;
-	for (auto& s : sources) if (s.d.heatNode == node) w += s.heat;
+	for (auto& s : sources) if (s.d.heatNode == node) w += s.heat + s.extra;
 	return w;
 }
 
@@ -396,6 +443,28 @@ bool Electrical::ReactorThrusting(const std::string& id) const
 	return s && s->d.type == SourceType::Reactor && s->thrusting;
 }
 
+double Electrical::NeutronPower(const std::string& id) const
+{
+	const Source* s = FindSource(id);
+	const double floor = std::pow(10.0, kFloor);
+	if (!s || s->d.type != SourceType::Reactor) return floor;
+	if (s->rx == RxState::Starting) return std::pow(10.0, kFloor + kStartDecades * (s->d.startTime > 0 ? std::clamp(s->elapsed / s->d.startTime, 0.0, 1.0) : 1));
+	if (s->rx == RxState::On) return s->manual ? std::clamp(s->power, floor, 1.0) : std::clamp(std::max({kIdlePower, s->output / std::max(s->d.maxPower, 1.0), s->thrust}), floor, 1.0);
+	return s->opTime > 0 ? std::max(floor, kIdlePower * std::exp(-s->since / 80)) : floor; // (the delayed neutrons' 80 s)
+}
+
+double Electrical::CoreCondition(const std::string& id) const
+{
+	const Source* s = FindSource(id);
+	return s && s->d.type == SourceType::Reactor ? s->core : 1;
+}
+
+double Electrical::CoolFlow(const std::string& id) const
+{
+	const Source* s = FindSource(id);
+	return s && s->d.type == SourceType::Reactor ? s->coolFlow : 0;
+}
+
 double Electrical::ReactorWaste(const std::string& node) const
 {
 	double w = 0;
@@ -414,7 +483,7 @@ bool Electrical::GetReactor(const std::string& id, RxSave& out) const
 {
 	const Source* s = FindSource(id);
 	if (!s || s->d.type != SourceType::Reactor) return false;
-	out = {(int)s->rx, s->elapsed, s->p0, s->opTime, s->since, s->thrust};
+	out = {(int)s->rx, s->elapsed, s->p0, s->opTime, s->since, s->thrust, s->power, s->core};
 	return true;
 }
 
@@ -422,9 +491,9 @@ bool Electrical::SetReactor(const std::string& id, const RxSave& in)
 {
 	Source* s = FindSource(id);
 	if (!s || s->d.type != SourceType::Reactor) return false;
-	for (double v : {in.elapsed, in.p0, in.opTime, in.since, in.thrust}) if (!std::isfinite(v) || v < 0) return false;
-	if (in.state < 0 || in.state > 3 || in.thrust > 1) return false;
-	s->rx = (RxState)in.state; s->elapsed = in.elapsed; s->p0 = in.p0; s->opTime = in.opTime; s->since = in.since; s->thrust = in.thrust;
+	for (double v : {in.elapsed, in.p0, in.opTime, in.since, in.thrust, in.power, in.core}) if (!std::isfinite(v) || v < 0) return false;
+	if (in.state < 0 || in.state > 3 || in.thrust > 1 || in.power > 1 || in.core > 1) return false;
+	s->rx = (RxState)in.state; s->elapsed = in.elapsed; s->p0 = in.p0; s->opTime = in.opTime; s->since = in.since; s->thrust = in.thrust; s->power = in.power; s->core = in.core;
 	s->thrusting = s->thrust > 0.01;
 	return true;
 }

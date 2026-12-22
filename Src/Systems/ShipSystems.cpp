@@ -33,6 +33,7 @@ bool ShipSystems::Load(const Description& d, std::string& error)
 	cabin.Init(d, stores);
 	alerts.Init(d);
 	events.clear();
+	coreRate.clear();
 	error.clear();
 	return true;
 }
@@ -134,10 +135,17 @@ void ShipSystems::Step(double simt, double dt, const Environment& env)
 	elec.Step(dt, env, control, [&](const std::string& load) { return isHeater(load) ? therm.HeaterDuty(load) : 1.0; },
 		[&](const std::string& node) { return therm.Temp(node); });
 
+	std::map<std::string, double> before;
+	for (auto& s : desc.sources) if (s.type == SourceType::Reactor) before[s.id] = therm.Temp(s.heatNode);
 	therm.Step(dt, env,
 		[&](const std::string& node) { return elec.LoadHeat(node) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
 		control,
 		[&](const std::string& load) { return elec.LoadPowered(load); });
+
+	for (auto& s : desc.sources) if (s.type == SourceType::Reactor) {
+		double& r = coreRate[s.id];
+		r += ((therm.Temp(s.heatNode) - before[s.id]) / dt - r) * (1 - std::exp(-dt / 20));
+	}
 
 	cabin.Step(dt, env,
 		[&](const std::string& node) { return therm.Temp(node); },
@@ -164,9 +172,18 @@ void ShipSystems::Step(double simt, double dt, const Environment& env)
 		if (s.type != SourceType::Reactor) continue;
 		auto st = elec.ReactorState(s.id);
 		bool hot = st == Electrical::RxState::On && !elec.ReactorThrusting(s.id) && therm.Temp(s.heatNode) > s.limitTemp;
-		in.reactors.push_back({s.id, (int)st, hot, onBattery});
+		const bool inhibited = !s.scramInhibit.empty() && control(s.scramInhibit) != 0;
+		in.reactors.push_back({s.id, (int)st, hot, onBattery, inhibited, s.damageTemp > 0 && therm.Temp(s.heatNode) > s.damageTemp, elec.CoreCondition(s.id) <= 0});
 	}
 	alerts.Step(dt, in, failures);
+}
+
+double ShipSystems::TimeToLimit(const std::string& reactor) const
+{
+	auto r = coreRate.find(reactor);
+	if (r == coreRate.end() || elec.ReactorState(reactor) != Electrical::RxState::On || r->second < 1e-4) return -1;
+	for (auto& s : desc.sources) if (s.id == reactor) return std::max(0.0, (s.limitTemp - therm.Temp(s.heatNode)) / r->second);
+	return -1;
 }
 
 void ShipSystems::PlanReactors(double dt, const Environment& env, const Thermal::NumFn& baseHeat, const Thermal::NumFn& control)
@@ -231,7 +248,7 @@ std::vector<std::string> ShipSystems::SaveLines() const
 		Electrical::RxSave r;
 		elec.GetReactor(id, r);
 		out.push_back("SYS RX " + id + " " + std::to_string(r.state) + " " + Num(r.elapsed) + " " + Num(r.p0) + " " +
-			Num(r.opTime) + " " + Num(r.since) + " " + Num(r.thrust));
+			Num(r.opTime) + " " + Num(r.since) + " " + Num(r.thrust) + " " + Num(r.power) + " " + Num(r.core));
 	}
 	for (auto& id : therm.NodeIds()) out.push_back("SYS NODE " + id + " " + Num(therm.Temp(id)));
 	for (auto& l : therm.HeaterLoads()) out.push_back("SYS HEATER " + l + " " + Num(therm.HeaterDuty(l)));
@@ -287,7 +304,9 @@ bool ShipSystems::ParseLine(const std::string& line)
 		double st;
 		Electrical::RxSave r;
 		if (!ReadNum(in, st) || !ReadNum(in, r.elapsed) || !ReadNum(in, r.p0) || !ReadNum(in, r.opTime) || !ReadNum(in, r.since) ||
-			!ReadNum(in, r.thrust) || !AtEnd(in) || st != std::floor(st)) return false;
+			!ReadNum(in, r.thrust) || st != std::floor(st)) return false;
+		in >> std::ws;
+		if (!in.eof() && (!ReadNum(in, r.power) || !ReadNum(in, r.core) || !AtEnd(in))) return false; // (older saves end here)
 		r.state = (int)st;
 		return elec.SetReactor(id, r);
 	}

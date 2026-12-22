@@ -91,6 +91,9 @@ void Alerts::Step(double dt, const AlertInputs& in, bool failuresEnabled)
 
 	for (const auto& r : in.reactors) {
 		const std::string name = "REACTOR " + Upper(r.id);
+		if (r.ruined) { active.push_back({"RX_FAILED:" + r.id, AlertLevel::Warning, name + " CORE FAILURE"}); continue; }
+		if (r.damage) active.push_back({"RX_DAMAGE:" + r.id, AlertLevel::Warning, name + " CORE INTEGRITY"});
+		if (r.inhibited) active.push_back({"RX_INHIBIT:" + r.id, AlertLevel::Caution, name + " SCRAM INHIBITED"});
 		if (r.state == 3) active.push_back({"RX_SCRAM:" + r.id, AlertLevel::Warning, name + " SCRAM"});
 		else if (r.state == 1) active.push_back({"RX_START:" + r.id, AlertLevel::Caution, name + " START"});
 		else if (r.state == 2 && r.hot) active.push_back({"RX_HOT:" + r.id, AlertLevel::Caution, name + " HOT"});

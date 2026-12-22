@@ -17,7 +17,7 @@ public:
 	enum class FcState { Off, Starting, On };
 	enum class RxState { Off, Starting, On, Scrammed };
 	using NumFn = std::function<double(const std::string&)>;
-	struct RxSave { int state = 0; double elapsed = 0, p0 = 0, opTime = 0, since = 0, thrust = 0; }; // a reactor's whole state
+	struct RxSave { int state = 0; double elapsed = 0, p0 = 0, opTime = 0, since = 0, thrust = 0, power = 0.03, core = 1; }; // a reactor's whole state
 
 	void Init(const Description& d, Stores& stores);
 	// One step. Controls are read through `control` (an empty control id means "always on").
@@ -57,6 +57,9 @@ public:
 	bool SetReactor(const std::string& id, const RxSave& in);
 	const std::vector<std::string>& ReactorIds() const { return reactorIds; }
 	// energy [J] of decay heat between t1 and t2 seconds after shutdown (Way-Wigner, exact integral)
+	double NeutronPower(const std::string& id) const;     // fraction of full power, 1e-6 .. 1 (a logarithmic needle's)
+	double CoreCondition(const std::string& id) const;    // 1 sound .. 0 ruined
+	double CoolFlow(const std::string& id) const;         // kg/s of propellant the emergency cooling used last step
 	static double DecayEnergy(double fraction, double p0, double opTime, double t1, double t2);
 
 private:
@@ -64,6 +67,9 @@ private:
 		SourceDesc d; int bus; double energyJ = 0; FcState state = FcState::Off; double elapsed = 0; double output = 0; double heat = 0; int store = -1, o2 = -1, h2 = -1;
 		// reactor: state, power before shutdown (thermal, a 60 s average), time run, time since shutdown, thrust, this step's cap, planned cap
 		RxState rx = RxState::Off; double p0 = 0, opTime = 0, since = 0, thrust = 0, cap = 0, plan = -1; bool thrusting = false;
+		// neutron power under manual drums (fraction), core condition, extra heat (idle surplus +, emergency cooling -), its flow,
+		// how long a manual start has been too fast, the node's heat capacity
+		double power = 0.03, core = 1, extra = 0, coolFlow = 0, fast = 0, nodeC = 0; bool manual = false;
 	};
 	struct Load { LoadDesc d; int bus; bool on = false, powered = false; double power = 0; };
 	struct Tie { int a, b; std::string control; };

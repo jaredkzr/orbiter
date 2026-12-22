@@ -482,3 +482,156 @@ TEST_CASE("reactor alerts", "[systems][reactor]")
 	CHECK(s.Warn().MasterWarning());
 	CHECK_FALSE(Has(s, "RX_HOT:rx", AlertLevel::Caution));
 }
+
+// ---- the pilot's reactor controls (all optional) ----
+
+namespace {
+std::string Controls()
+{
+	std::string j = Replace(Fixture("reactor.json"), "\"thrustLeak\":0.001}", "\"thrustLeak\":0.001,\"modeControl\":\"mode\",\"scramControl\":\"scram\","
+		"\"manualControl\":\"man\",\"drumControl\":\"drums\",\"manualStartControl\":\"mstart\",\"scramInhibitControl\":\"inhibit\",\"coolControl\":\"cool\","
+		"\"readyRamp\":1,\"readyHeat\":30000,\"damageTemp\":750,\"coolFlow\":1}");
+	return Replace(j, "{\"id\":\"rad\",\"positions\":2,\"initial\":1}", "{\"id\":\"rad\",\"positions\":2,\"initial\":1},"
+		"{\"id\":\"mode\",\"positions\":4,\"initial\":1},{\"id\":\"scram\",\"positions\":2,\"initial\":0},{\"id\":\"man\",\"positions\":2,\"initial\":0},"
+		"{\"id\":\"drums\",\"min\":0,\"max\":1,\"initial\":0},{\"id\":\"mstart\",\"positions\":2,\"initial\":0},"
+		"{\"id\":\"inhibit\",\"positions\":2,\"initial\":0},{\"id\":\"cool\",\"positions\":2,\"initial\":0}");
+}
+double Ramp(Rig& r) { double t = 0; r.env.thrustDemand["rx"] = 1; while (r.el.ThrustAvailable("rx") < 0.999 && t < 20) { r.Step(0.1); t += 0.1; } return t; }
+}
+
+TEST_CASE("reactor controls at rest change nothing", "[systems][reactor][controls]")
+{
+	Rig a, b(Controls());
+	for (Rig* r : {&a, &b}) { r->Online(); r->ctl["big"] = 1; }
+	for (int i = 0; i < 400; i++) {
+		a.temp["core"] = b.temp["core"] = 500 + i * 0.6;
+		const double want = i % 100 < 30 ? 1 : 0;
+		a.env.thrustDemand["rx"] = b.env.thrustDemand["rx"] = want;
+		a.Step(0.5); b.Step(0.5);
+		REQUIRE(a.el.SourceOutput("rx") == b.el.SourceOutput("rx"));
+		REQUIRE(a.el.LoadHeat("core") == b.el.LoadHeat("core"));
+		REQUIRE(a.el.ThrustAvailable("rx") == b.el.ThrustAvailable("rx"));
+		REQUIRE(a.el.ReactorState("rx") == b.el.ReactorState("rx"));
+	}
+}
+
+TEST_CASE("reactor modes", "[systems][reactor][controls]")
+{
+	Rig r(Controls()); r.Online();
+	CHECK(Ramp(r) == Approx(5).margin(0.2));
+	r.env.thrustDemand["rx"] = 0; r.Step(0.1);
+	r.ctl["mode"] = 3; r.Step(0.1);
+	const double hot = r.el.LoadHeat("core");
+	r.ctl["mode"] = 1; r.Step(0.1);
+	CHECK(hot - r.el.LoadHeat("core") == Approx(30000));
+	r.ctl["mode"] = 3;
+	CHECK(Ramp(r) == Approx(1).margin(0.2));
+	for (int mode : {0, 2}) { r.ctl["mode"] = mode; r.Step(0.1); CHECK(r.el.ThrustAvailable("rx") == 0); }
+	CHECK(r.el.ReactorCapacity("rx") == Approx(15000));
+	r.ctl["mode"] = 0; r.Step(0.1);
+	CHECK(r.el.ReactorCapacity("rx") == Approx(1500));
+}
+
+TEST_CASE("scram button", "[systems][reactor][controls]")
+{
+	Rig r(Controls()); r.Online(); r.Step(1);
+	r.ctl["inhibit"] = 1; r.ctl["scram"] = 1; r.Step(0.1); // (works under scram inhibit too)
+	CHECK(r.el.ReactorState("rx") == Rx::Scrammed);
+	r.ctl["scram"] = 0; r.Step(1);
+	CHECK(r.el.ReactorState("rx") == Rx::Scrammed);
+	r.ctl["rx"] = 0; r.Step(1); CHECK(r.el.ReactorState("rx") == Rx::Off);
+	r.ctl["rx"] = 1; r.Step(1); CHECK(r.el.ReactorState("rx") == Rx::Starting);
+}
+
+TEST_CASE("manual drums heat the core, wanted or not", "[systems][reactor][controls]")
+{
+	Rig r(Controls()); r.Online(); r.ctl["man"] = 1; r.ctl["drums"] = 1;
+	for (int i = 0; i < 400; i++) r.Step(0.1);
+	CHECK(r.el.SourceOutput("rx") == Approx(6000).epsilon(0.5));
+	CHECK(r.el.LoadHeat("core") + r.el.SourceOutput("rx") == Approx(60000).epsilon(0.01));
+	r.env.thrustDemand["rx"] = 1; r.ctl["drums"] = 0.4;
+	for (int i = 0; i < 400; i++) r.Step(0.1);
+	CHECK(r.el.ThrustAvailable("rx") == Approx(0.4).epsilon(0.01));
+	r.temp["core"] = 660; r.env.thrustDemand["rx"] = 0; r.ctl["drums"] = 1;
+	for (int i = 0; i < 400; i++) r.Step(0.1);
+	CHECK(r.el.ReactorCapacity("rx") == Approx(15000).epsilon(0.01)); // no derating
+	r.temp["core"] = 701; r.Step(0.1);
+	CHECK(r.el.ReactorState("rx") == Rx::Scrammed);                    // but it still scrams
+}
+
+TEST_CASE("manual start", "[systems][reactor][controls]")
+{
+	auto fly = [](double lead, double& t) {
+		Rig r(Controls()); r.ctl["rx"] = 1; r.ctl["mstart"] = 1;
+		for (t = 0; t < 400; t += 0.1) {
+			const double done = r.el.ReactorElapsed("rx") / 240;
+			r.ctl["drums"] = lead < 0 ? 0.5 : std::min(1.0, 0.35 + 0.3 * done + lead);
+			r.Step(0.1);
+			if (r.el.ReactorState("rx") == Rx::On || r.el.ReactorState("rx") == Rx::Scrammed) break;
+		}
+		return r.el.ReactorState("rx");
+	};
+	double t;
+	CHECK(fly(0.35, t) == Rx::On); CHECK(t > 60); CHECK(t < 90);
+	CHECK(fly(0.6, t) == Rx::Scrammed); CHECK(t < 5);
+	CHECK(fly(-1, t) == Rx::Starting); // the drums left where they are: it stops climbing
+	Rig r(Controls()); r.ctl["rx"] = 1; r.Step(1);
+	const double n0 = r.el.NeutronPower("rx");
+	for (int i = 0; i < 238; i++) r.Step(1);
+	CHECK(n0 < 2e-6); CHECK(r.el.NeutronPower("rx") > 0.02);
+}
+
+TEST_CASE("scram inhibit wears the core out", "[systems][reactor][controls]")
+{
+	Rig r(Controls()); r.Online(); r.ctl["inhibit"] = 1; r.temp["core"] = 740;
+	for (int i = 0; i < 1000; i++) r.Step(1);
+	CHECK(r.el.ReactorState("rx") == Rx::On);
+	CHECK(r.el.CoreCondition("rx") == 1);
+	CHECK(r.el.ReactorCapacity("rx") == Approx(15000));
+	r.temp["core"] = 850;
+	for (int i = 0; i < 300; i++) r.Step(1);
+	CHECK(r.el.CoreCondition("rx") == Approx(0.5).margin(0.01));
+	Electrical::RxSave s; REQUIRE(r.el.GetReactor("rx", s)); CHECK(s.core == r.el.CoreCondition("rx"));
+	for (int i = 0; i < 310; i++) r.Step(1);
+	CHECK(r.el.ReactorState("rx") == Rx::Scrammed);
+	r.temp["core"] = 300; r.ctl["rx"] = 0; r.Step(1); r.ctl["rx"] = 1; r.Step(1); r.el.StartSourcesNow(); r.Step(1);
+	CHECK(r.el.ReactorState("rx") == Rx::Scrammed);                    // for good
+}
+
+TEST_CASE("emergency cooling, time to limit and saves", "[systems][reactor][controls]")
+{
+	Description d; std::string err;
+	REQUIRE(LoadDescription(Controls(), d, err));
+	ShipSystems s; REQUIRE(s.Load(d, err));
+	Environment env;
+	s.ApplyPreset("running", 0); s.SetControl("pump", 0, 0); s.SetControl("man", 1, 0); s.SetControl("drums", 1, 0);
+	for (int i = 0; i < 200; i++) s.Step(i, 1, env);
+	const double left = s.TimeToLimit("rx"); REQUIRE(left > 0);
+	double t = 0; while (s.Therm().Temp("core") < 620 && t < 5000) { s.Step(t, 1, env); t++; }
+	CHECK(t == Approx(left).epsilon(0.1));
+	ShipSystems b; REQUIRE(b.Load(d, err));
+	for (auto& l : s.SaveLines()) REQUIRE(b.ParseLine(l));
+	CHECK(b.SaveLines() == s.SaveLines());
+	CHECK(b.ParseLine("SYS RX rx 2 240 1000 50 0 0"));                  // an older save
+	CHECK_FALSE(b.ParseLine("SYS RX rx 2 240 1000 50 0 0 0.5"));
+	CHECK_FALSE(b.ParseLine("SYS RX rx 2 240 1000 50 0 0 0.5 1.5"));
+	s.SetControl("scram", 1, 0); s.SetControl("cool", 1, 0);
+	double kg = 0; t = 0;
+	while (s.Therm().Temp("core") > 402 && t < 300) { s.Step(t, 0.5, env); kg += 0.5 * s.Elec().CoolFlow("rx"); t += 0.5; }
+	CHECK(t < 60); CHECK(kg > 3); CHECK(kg < 60);
+	for (double dt : {60.0, 3600.0}) { s.Step(t, dt, env); CHECK(s.Therm().Temp("core") > 250); CHECK(std::isfinite(s.Therm().Temp("core"))); }
+}
+
+TEST_CASE("reactor controls stay finite at any time step", "[systems][reactor][controls]")
+{
+	Description d; std::string err;
+	REQUIRE(LoadDescription(Controls(), d, err));
+	ShipSystems s; REQUIRE(s.Load(d, err));
+	Environment env; s.ApplyPreset("running", 0);
+	for (const char* c : {"man", "inhibit", "cool"}) s.SetControl(c, 1, 0);
+	s.SetControl("drums", 1, 0); s.SetControl("mode", 3, 0);
+	for (int i = 0; i < 300; i++) {
+		s.Step(i, i % 3 == 0 ? 3600 : i % 3 == 1 ? 60 : 0.02, env);
+		REQUIRE(std::isfinite(s.Therm().Temp("core"))); REQUIRE(s.Therm().Temp("core") > 50); REQUIRE(s.Therm().Temp("core") < 2000);
+	}
+}

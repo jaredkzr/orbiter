@@ -36,11 +36,14 @@ public:
 	double TotalStoreMass() const { return stores.TotalMass(); }
 
 	// "SYS CTRL <id> <v>", "SYS STORE <id> <kg>", "SYS BAT <id> <J>", "SYS FC <id> <state> <elapsed>",
-	// "SYS RX <id> <state 0..3> <elapsed> <p0> <opTime> <since> <thrust>",
+	// "SYS RX <id> <state 0..3> <elapsed> <p0> <opTime> <since> <thrust> [<power> <core>]",
 	// "SYS NODE <id> <K>", "SYS HEATER <load> <duty 0..1>", "SYS GAS <vol> <nO2> <nCO2> <nInert> <T>",
 	// "SYS CREW <count> <status> <impairT> <incapT> <clearT>"
 	std::vector<std::string> SaveLines() const;
 	bool ParseLine(const std::string& line); // false, and no change, for anything it does not recognise
+
+	// Seconds until the reactor's core reaches its derate temperature at the rate it warms now; < 0: not warming.
+	double TimeToLimit(const std::string& reactor) const;
 
 	Electrical& Elec() { return elec; }             const Electrical& Elec() const { return elec; }
 	Thermal& Therm() { return therm; }              const Thermal& Therm() const { return therm; }
@@ -63,6 +66,7 @@ private:
 	Cabin cabin;
 	Alerts alerts;
 	std::vector<ControlEvent> events;
+	std::map<std::string, double> coreRate;   // K/s, smoothed over 20 s, by reactor
 	bool failures = false;
 };
 

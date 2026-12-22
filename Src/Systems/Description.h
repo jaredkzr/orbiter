@@ -23,6 +23,9 @@ struct SourceDesc {
 	double startTime = 0, efficiency = 0.6;
 	double area = 0; Vec3 normal;                                // solar (efficiency shared)
 	double limitTemp = 0, scramTemp = 0, rampTime = 5, thrustLeak = 0, decayFraction = 0.0622; // reactor (maxPower electric, efficiency, startTime shared)
+	// reactor, all optional: the pilot's controls (ids; none: it runs by itself), and what they do
+	std::string mode, scram, manual, drums, manualStart, scramInhibit, cool;
+	double readyRamp = 1, readyHeat = 0, damageTemp = 0, coolFlow = 0; // [s], [W], [K] (0: never damaged), [kg/s]
 };
 struct LoadDesc { std::string id, bus, control, heatNode; double power = 0; int priority = 1; };
 
