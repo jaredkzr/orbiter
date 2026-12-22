@@ -14,6 +14,7 @@
 // clockwise more. Rotaries: `stops` positions evenly over `travel`, clockwise. Wheels: `travel` is one turn (WheelTrim:
 // a positive turn moves its front up; WheelVS, WheelZoom: to the left); they look the same every STEP_. quad: top left, top right, bottom left, bottom right as
 // the pilot sees them.
+// Frost: over the windscreen; its material's opacity (diffuse a, 0 .. 0.99) is how far it has grown.
 // DISPLAY: flat pieces of black glass, all on texture T_Dyn (DYN_W x DYN_H), each at its rectangle there [texels; x1, y1 exclusive],
 // v down, equally scaled in both directions. The Mfd..Display groups have uv 0..1. Lit.. and Lamp.. groups are shown only while lit.
 // Ink: the plates' lettering; its material's emission is the light behind it (not additive).
@@ -25,7 +26,7 @@
 
 namespace dgvpanel {
 
-const UINT NGRP = 108;
+const UINT NGRP = 109;
 const UINT G_Parts = 0;
 const UINT G_Face_strip = 1;
 const UINT G_Face_plate = 2;
@@ -134,6 +135,7 @@ const UINT G_Wear = 104;
 const UINT G_Ink = 105;
 const UINT G_Glass = 106;
 const UINT G_Hud = 107;
+const UINT G_Frost = 108;
 
 // textures (1-based, as in the mesh file)
 const UINT T_Dyn = 5;

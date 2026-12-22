@@ -644,6 +644,7 @@ void DeltaGliderV::clbkLoadStateEx (FILEHANDLE scn, void *status)
 		while (*s == ' ' || *s == '\t') s++;
 		if (!std::strncmp (s, "SYS ", 4)) { host.ParseLine (s); continue; }
 		if (!std::strncmp (s, "CLOCK ", 6)) { std::sscanf (s + 6, "%lf %lf %lf", &metFrom, &swSum, &swFrom); continue; }
+		if (!std::strncmp (s, "FROST ", 6)) { std::sscanf (s + 6, "%lf %lf", &frost, &pane); frost = std::clamp (frost, 0.0, 1.0); continue; }
 		bool used = false;
 		for (int i = 0; i < NDOOR && !used; i++) {
 			size_t n = std::strlen (DOOR_EVENT[i]);
@@ -670,6 +671,10 @@ void DeltaGliderV::clbkSaveState (FILEHANDLE scn)
 	if (metFrom >= 0 || swFrom >= 0 || swSum > 0) {
 		std::snprintf (buf, sizeof buf, "%.8f %.2f %.8f", metFrom, swSum, swFrom);
 		oapiWriteScenario_string (scn, (char*)"CLOCK", buf);
+	}
+	if (frost > 0) {
+		std::snprintf (buf, sizeof buf, "%.4f %.2f", frost, pane);
+		oapiWriteScenario_string (scn, (char*)"FROST", buf);
 	}
 	host.SaveState (scn);
 }
@@ -823,6 +828,24 @@ void DeltaGliderV::Message (const std::string &text)
 	noteUntil = oapiGetSysTime () + 6;
 }
 
+// Ice on the inside of the windscreen: the cabin's moisture freezes on it when its inner pane is below freezing. It is the
+// innermost of several panes: near the cabin's temperature, so a heated cabin keeps it clear (measured: six hours in low orbit) and a
+// cold one ices it. WINDSHIELD HEAT warms it by 45 K
+void DeltaGliderV::Frost (double dt)
+{
+	if (!host.Active () || dt <= 0) return;
+	const auto &sys = host.Sys ();
+	const double cab = sys.Therm ().Temp ("cabin"), hull = sys.Therm ().Temp ("hull_up");
+	const double to = hull + 0.75 * (cab - hull) + (Powered ("windshield") ? 45 : 0);
+	pane = pane < 0 ? to : to + (pane - to) * std::exp (-dt / 60);
+	const double moist = std::clamp (sys.Air ().Pressure ("cabin") / 101325.0, 0.0, 1.0);
+	double rate = 0;                                          // [1/s]
+	if (pane < 271) rate = moist * std::min (1.0, (271 - pane) / 25) / 240;
+	else if (pane > 273.15) rate = -std::min (1.0, (pane - 273.15) / 10) / 60;
+	if (moist < 0.05) rate -= 1.0 / 300;                      // (no air: it sublimes)
+	frost = std::clamp (frost + rate * dt, 0.0, 1.0);
+}
+
 // What the cabin sounds like follows the systems: the air handling is the cabin pump's and the scrubber's fans, running up and
 // down with their power, thinner as the air is; the crew's call-outs have a switch; the count rate of the reactors, if wanted
 void DeltaGliderV::CabinSound (double dt)
@@ -875,6 +898,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	parked = park;
 	Lights (simdt);
 	CabinSound (simdt);
+	Frost (simdt);
 	cockpit->Step (oapiGetSysStep ());
 	Instruments (Powered ("hud"), Powered ("mfd_l"), Powered ("mfd_r"));
 
@@ -1231,6 +1255,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			for (int i = 0; i < NCIRCUIT; i++) if (name == std::string ("dgv:lamp:") + CIRCUIT[i].name) { c->value = lampLevel[i]; return 1; }
 			if (name == "dgv:throat_l" || name == "dgv:throat_r") { c->value = throatT[name == "dgv:throat_r"]; return 1; }
 			if (name == "dgv:met" || name == "dgv:stopwatch") { c->value = name == "dgv:met" ? MissionTime () : Stopwatch (); return 1; }
+			if (name == "dgv:frost" || name == "dgv:pane") { c->value = name == "dgv:frost" ? frost : pane; return 1; }
 			if (name == "dgv:locked") { c->value = host.CrewLocked () ? 1 : 0; return 1; }
 			return host.Channel (name, c->value) ? 1 : 0;
 		}

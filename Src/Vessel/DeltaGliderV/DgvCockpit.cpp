@@ -431,7 +431,7 @@ void DgvCockpit::Step (double dt)
 {
 	if (!shown || oapiGetFocusObject () != ship.GetHandle ()) return;
 	Page &pg = page[at];
-	if (fresh) { pg.shown.assign (pg.lit.size (), -1); lightShown = -1; drawnAt = -1; }
+	if (fresh) { pg.shown.assign (pg.lit.size (), -1); lightShown = -1; frostShown = -1; drawnAt = -1; }
 	const bool power = Power ("avionics");
 	// the parts
 	if (at == MAIN) {
@@ -497,7 +497,7 @@ void DgvCockpit::Step (double dt)
 	Alarms ();
 	Lit ("BtnMasterWarning", lampWarn);                    // (on their own cells: they light without power too)
 	Lit ("BtnMasterCaution", lampCaution);
-	for (const char *k : {"KeyHudColour", "KeyReset", "KeyCallouts", "KeyExtViewer", "KeyArm1", "KeyArm2", "KeyArm3", "KeyArm4"}) Lit (k, false);
+	for (const char *k : {"KeyHudColour", "KeyReset", "KeyExtViewer", "KeyArm1", "KeyArm2", "KeyArm3", "KeyArm4"}) Lit (k, false);
 	Lit ("KeyLampTest", false);
 
 	fill->Activate (cabin > 0);
@@ -518,6 +518,19 @@ void DgvCockpit::Step (double dt)
 			ge.UsrFlag = 0x08000000;                     // (the mark of a cabin's mesh: VkMesh::GRP_CABIN)
 			oapiEditMeshGroup (dev, pg.parts0, &ge);
 			oapiSetMaterial (dev, mi, &m);
+		}
+	}
+	// the ice on the windscreen: ten thin sheets, their opacity growing with the square of the ice (rim, half, closed: 0.04, 0.25, 0.95)
+	if (at == MAIN && std::fabs (ship.frost - frostShown) > (ship.frost > 0 && ship.frost < 1 ? 0.004 : 0)) {
+		DEVMESHHANDLE dev = visual ? ship.GetDevMesh (visual, pg.mesh) : nullptr;
+		MESHHANDLE tpl = ship.GetMeshTemplate (pg.mesh);
+		if (dev && tpl) {
+			const DWORD mi = oapiMeshGroup (tpl, dgvpanel::G_Frost)->MtrlIdx;
+			MATERIAL m = *oapiMeshMaterial (tpl, mi);
+			m.diffuse.a = (float)(0.95 * ship.frost * ship.frost);
+			oapiSetMaterial (dev, mi, &m);
+			Group (pg.mesh, dgvpanel::G_Frost, ship.frost > 0.02);
+			frostShown = ship.frost;
 		}
 	}
 	VECTOR3 F, G;

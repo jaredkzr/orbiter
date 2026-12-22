@@ -231,7 +231,8 @@ Buses, battery, valves, pumps, thermal control, life support, the active alerts 
   as a caution. LIGHTS is one breaker for all lights. AUTO START closes them all.
 - AUTO START is the quick start (Alt+Q); MASTER SHUTDOWN switches everything off. LAMP TEST lights every lamp while held.
 - PROPELLANT DUMP vents hydrogen while the auxiliary valves have power.
-- WINDSHIELD HEAT draws 1.2 kW; frost is not simulated yet.
+- WINDSHIELD HEAT draws 1.2 kW and warms the windscreen by 45 K. A heated cabin keeps it clear; in a cold one the
+  cabin's moisture ices it over in some four minutes and more; warm, it clears in one (`FROST` in the scenario, channels `dgv:frost` 0..1 and `dgv:pane` in K).
 - Hover lift is that of all three hover engines at full thrust in the air outside.
 
 ### Reactors

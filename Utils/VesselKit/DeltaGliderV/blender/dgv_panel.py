@@ -3,11 +3,11 @@
 
 """The DG-V's panel in real parts: its pages.
 
-    blender -b --factory-startup -P dgv_panel.py -- <work dir>
+    blender -b --factory-startup -P dgv_panel.py -- <work dir> [<export dir>]
 
 builds the pages from code (dgv_panel_kit.py has the parts), gives them their places on the shared atlas, and writes for each page
 Meshes/DeltaGliderV/dgvp*.msh and Src/Vessel/DeltaGliderV/DgvPanel*.h, then dgv_panel.blend and <work dir>/panel.npz, from which
-dgv_panel_paint.py (outside Blender) paints the textures."""
+dgv_panel_paint.py (outside Blender) paints the textures. With an export dir meshes, headers and the .blend all go there instead."""
 
 import json, math, os, sys
 import bpy, bmesh
@@ -70,7 +70,7 @@ def main_page ():
 	p.frame (1586, 830, 176, 232); p.placard (1594, 838, 1626, 1054, stack (1610, 946, 'WHEEL BRK', 15, 22))
 	for n, x, l in (('LeverBrakeL', 1642, 'LEFT'), ('LeverBrakeR', 1702, 'RIGHT')): p.slot (x + 13, 838, x + 35, 1054); p.lever (n, x, x + 48, 888, 116, (x, 838, x + 48, 1054), w2=42, H=16, ops=stack (x + 24, 888, l, 11, 14, c=KEYW), way=-1, ribs=0)
 	p.toggle ('TogParkBrk', 1846, 940, 'PARKING|BRAKE', 'SET', 'RELEASE'); p.window ('WinParkBrk', 1804, 1008, 1888, 1032)
-	p.finish (2.0); surround (); hud (); return p
+	p.finish (2.0); surround (p); hud (); return p
 
 def updn (x, y0, y1, a, b, c='#17181a'):
 	"""two ends and an arrow between them"""
@@ -85,11 +85,29 @@ def hud ():
 	e, a, b, D = np.array ((0, 1.20, 5.30)), math.sin (math.radians (17)), math.cos (math.radians (17)), .90; f, u = np.array ((0, -a, b)), np.array ((0, b, a)); k = D * math.tan (math.radians (20)) / 540
 	g = Grp ('Hud', 'hud'); g.flag = 8; g.quad (0, 0, 1, 1, 0); g.v = [unplace (e + f * D + np.array ((1., 0, 0)) * (x - 960) * k + u * (540 - y) * k) for x, y in ((HUD[0], HUD[1]), (HUD[2], HUD[1]), (HUD[2], HUD[3]), (HUD[0], HUD[3]))]
 
+# ---------------------------------------------------------------- frost on the windscreen
+
+FROST = (2048, 1024)          # its texture: the left pane's half beside the right one's
+FROST_N, FROST_D = 10, (.0050, .0068)          # sheets one over the other, and between which distances inside the glass [m]
+def frost (page, R, n):
+	"""thin sheets just inside a windscreen pane, their edge hidden in its seal. All show the same texture: together they close up
+	far sooner where it is dense, so the material's opacity alone takes the frost from the rim to the middle"""
+	g = Grp.all.get ('Frost') or Grp ('Frost', 'frost'); page.frost = getattr (page, 'frost', []); k = len (page.frost); W, H = FROST[0] // 2, FROST[1]
+	u = np.array ((1., 0, 0)) - n * n[0]; u /= np.linalg.norm (u); v = np.cross (n, u); v = v if v[1] < 0 else -v; c = R.mean (0); N = len (R); M = []
+	for i in range (N): t = R[(i + 1) % N] - R[i - 1]; m = np.cross (t, n); m /= np.linalg.norm (m); M.append (m if m @ (R[i] - c) > 0 else -m)
+	E = R - np.array (M) * .009; E = E - ((E - c) @ n)[:, None] * n; p = np.stack ([(E - c) @ u, (E - c) @ v], -1); lo, sz = p.min (0), np.ptp (p, 0); q = (p - lo) / sz * (W - 8, H - 8) + (4, 4); page.frost.append (dict (poly=q.tolist (), size=sz.tolist ()))
+	tri = tessellate_polygon ([[Vector ((*a, 0)) for a in p]])
+	for d in np.linspace (*FROST_D, FROST_N):          # (the farthest from the pilot first)
+		i0 = len (g.v); g.v += [unplace (a + n * d) for a in E]; g.uvq = g.uvq or {}
+		for i in range (N): g.uvq[i0 + i] = ((q[i, 0] + k * W) / FROST[0], q[i, 1] / FROST[1])
+		for t in tri:
+			a = [E[i] for i in t]; t = t if np.cross (a[1] - a[0], a[2] - a[0]) @ n < 0 else t[::-1]; g.f.append (([i0 + i for i in t], CLS['lens'], 0, 0))
+
 # ---------------------------------------------------------------- the cabin round the panel
 
 LINER = .036                             # the lining's distance inside the skin [m]
 TILE = .24                               # the lining cloth's texture, one repeat [m]
-def surround ():
+def surround (page):
 	"""the cabin's inside as the pilot sees it: the hull's own skin (dgvb.msh) moved inwards, open where its panes are, with a
 	framed and sealed reveal at each; the deck between the glare shield and the windscreen, and what closes the sides"""
 	from mathutils.bvhtree import BVHTree
@@ -182,6 +200,7 @@ def surround ():
 	F = Grp ('SurroundFrame', 'parts')
 	PR = [(-.010, .002, 'seal'), (-.0105, .007, 'seal'), (-.006, .012, 'seal'), (.002, .013, 'seal'), (.034, .040, 'frame'), (.036, .046, 'frame'), (.039, .049, 'frame'), (.066, .049, 'frame'), (.070, .047, 'frame'), (.071, .030, 'frame')]
 	for L, c, n in panes:
+		if c[2] > 6: frost (page, rounded (L), n)
 		R = rounded (L); N = len (R); M = []
 		for i in range (N):
 			a, b = R[i] - R[i - 1], R[(i + 1) % N] - R[i]; t = a / np.linalg.norm (a) + b / np.linalg.norm (b); mm = np.cross (t, n); mm /= np.linalg.norm (mm); M.append (mm if mm @ (R[i] - c) > 0 else -mm)
@@ -282,7 +301,7 @@ def docking_page ():
 
 PAGES = [(main_page, 'main', 'dgvp', 'DgvPanel', 'dgvpanel'), (reactors_page, 'rx', 'dgvp_rx', 'DgvPanelRx', 'dgvrx'), (systems_page, 'sys', 'dgvp_sys', 'DgvPanelSys', 'dgvsys'), (docking_page, 'dock', 'dgvp_dock', 'DgvPanelDock', 'dgvdock')]          # (maker, key, mesh, header, namespace)
 def order ():
-	k = {'Face': 0, 'Parts': 0, 'Surround': 1, 'Lit': 3, 'Lamp': 3, 'Mfd': 4, 'Displays': 5, 'Wear': 6, 'Ink': 7, 'Glass': 8, 'Hud': 9}
+	k = {'Face': 0, 'Parts': 0, 'Surround': 1, 'Lit': 3, 'Lamp': 3, 'Mfd': 4, 'Displays': 5, 'Wear': 6, 'Ink': 7, 'Glass': 8, 'Hud': 9, 'Frost': 10}          # (new ones at the end: the code and its tests count on the order)
 	def rank (n):
 		if n.startswith ('Mfd') and not n.endswith ('Display'): return 2
 		return next ((v for q, v in k.items () if n.startswith (q)), 2)
@@ -294,7 +313,7 @@ MATS = {
 	'face_plate': ((.43, .44, .51), 1, .18, 25, 0, 'dgvp_plate'), 'face_slate': ((.265, .33, .40), 1, .18, 25, 0, 'dgvp_plate'), 'face_strip': ((.085, .088, .096), 1, .18, 25, 0, 'dgvp_plate'),
 	'parts': (W1, 1, .18, 25, 0, 'dgvp'), 'lining': (W1, 1, .05, 10, 0, 'dgvp_lining'), 'lit': ((.02, .02, .02), 1, .1, 20, 1, 'dgvp_lit'),
 	'dyn': (K0, 1, 0, 0, 1, 'dgvp_%s_dyn'), 'mfd': (K0, 1, 0, 0, 0, None), 'wear': (W1, .998, .05, 10, 0, 'dgvp_%s_wear'), 'ink': (W1, .998, .10, 20, 0, 'dgvp_%s_ink'),
-	'hud': (K0, 1, 0, 0, 1, 'dgvp_hud'), 'glass': ((.03, .035, .04), .10, .9, 80, 0, 'dgvp_glass'),
+	'frost': (W1, .5, .04, 10, 0, 'dgvp_frost'), 'hud': (K0, 1, 0, 0, 1, 'dgvp_hud'), 'glass': ((.03, .035, .04), .10, .9, 80, 0, 'dgvp_glass'),
 }
 def material (name, page):
 	d, a, sp, pw, em, tex = MATS[name]; key = name + '_' + page if tex and '%' in tex else name; m = bpy.data.materials.get (key)
@@ -438,7 +457,7 @@ def check (m):
 	"""does the panel, in its place, cut the hull model's other parts in the cabin? (meshes: groups that cross it)"""
 	from mathutils.bvhtree import BVHTree
 	h = om.read_msh (os.path.join (ROOT, 'Meshes', 'DeltaGliderV', 'dgvb.msh')); tree = lambda gs: BVHTree.FromPolygons ([v[:3] for g in gs for v in g.vtx], [tuple (i + o for i in t) for g, o in zip (gs, np.cumsum ([0] + [len (g.vtx) for g in gs])) for t in g.tri])
-	own = tree ([g for g in m.groups if not g.label.startswith (('Surround', 'Hud'))]); lo = min (v[2] for g in m.groups for v in g.vtx); hi = max (v[2] for g in m.groups for v in g.vtx); hit = {}
+	own = tree ([g for g in m.groups if not g.label.startswith (('Surround', 'Hud', 'Frost'))]); lo = min (v[2] for g in m.groups for v in g.vtx); hi = max (v[2] for g in m.groups for v in g.vtx); hit = {}
 	for g in h.groups:
 		if any (lo - .05 < v[2] < hi + .05 for v in g.vtx):
 			n = own.overlap (tree ([g])) if g.tri else []
@@ -451,7 +470,7 @@ def header (path, ns, mesh, page, D, texs):
 		'// Vessel frame, metres. A control moves from the pose it is modelled in: toggles down, guards shut, keys out, knobs at their', '// middle (12 o\'clock: 0.5), rotaries at their first position (0), circuit breakers in, levers at 0 (LeverAirbrake and the wheel', '// brakes at their upper end, axis down).',
 		'// Levers, keys, buttons and breakers slide `travel` metres along `axis`; toggles, guards, knobs, rotaries and wheels turn `travel`', '// radians about `axis` through `pivot`, by v\' = v cos a + (axis x v) sin a + axis (axis . v)(1 - cos a) with the cross product', '// written out in these components (as DgvHull.h\'s hinges).',
 		'// Main levers: `travel` up to MAX, MAIN_RETRO down to full retro. Knobs: `travel` is the whole range, half of it to each side,', '// clockwise more. Rotaries: `stops` positions evenly over `travel`, clockwise. Wheels: `travel` is one turn (WheelTrim:', '// a positive turn moves its front up; WheelVS, WheelZoom: to the left); they look the same every STEP_. quad: top left, top right, bottom left, bottom right as', '// the pilot sees them.',
-		'// DISPLAY: flat pieces of black glass, all on texture T_Dyn (DYN_W x DYN_H), each at its rectangle there [texels; x1, y1 exclusive],', '// v down, equally scaled in both directions. The Mfd..Display groups have uv 0..1. Lit.. and Lamp.. groups are shown only while lit.', '// Ink: the plates\' lettering; its material\'s emission is the light behind it (not additive).', '',
+		*(['// Frost: over the windscreen; its material\'s opacity (diffuse a, 0 .. 0.99) is how far it has grown.'] if 'Frost' in D else []), '// DISPLAY: flat pieces of black glass, all on texture T_Dyn (DYN_W x DYN_H), each at its rectangle there [texels; x1, y1 exclusive],', '// v down, equally scaled in both directions. The Mfd..Display groups have uv 0..1. Lit.. and Lamp.. groups are shown only while lit.', '// Ink: the plates\' lettering; its material\'s emission is the light behind it (not additive).', '',
 		'#ifndef ' + g_, '#define ' + g_, '', '#include "Orbitersdk.h"', '', 'namespace %s {' % ns, '', 'const UINT NGRP = %d;' % len (names)] + ['const UINT G_%s = %d;' % (n, i) for i, n in enumerate (names)]
 	o += ['', '// textures (1-based, as in the mesh file)']
 	if page.places: o += ['const UINT T_Dyn = %d;' % tex ('dgvp_%s_dyn' % page.id), 'const int DYN_W = %d, DYN_H = %d;' % page.dyn]
@@ -465,17 +484,18 @@ def header (path, ns, mesh, page, D, texs):
 	lit = [n for n in names if n.startswith (('Lit', 'Lamp'))]; o += ['', '// the lit parts: shown only while lit', 'struct LitGroup { const char *name; UINT group; };', 'const LitGroup LIT[] = {'] + ['\t{"%s", G_%s},' % (n, n) for n in lit] + ['};', 'const int NLIT = %d;' % len (lit)]
 	o += ['', '} // namespace ' + ns, '', '#endif // !' + g_]; open (path, 'w').write ('\n'.join (o) + '\n')
 
-def main (work):
+def main (work, out=None):
+	to = lambda *d: out or os.path.join (ROOT, *d)
 	built = []
 	for fn, key, mesh, hd, ns in PAGES: p = fn (); built.append ((p, arrays (order ()), p.groups, mesh, hd, ns))
 	atlas = unwrap ([b[1] for b in built]); bpy.ops.wm.read_factory_settings (use_empty=True); os.makedirs (work, exist_ok=True); pages = {}
 	for p, D, G_, mesh, hd, ns in built:
-		m, texs = scene (p, D, G_); om.write_msh (os.path.join (ROOT, 'Meshes', 'DeltaGliderV', mesh + '.msh'), m); header (os.path.join (ROOT, 'Src', 'Vessel', 'DeltaGliderV', hd + '.h'), ns, mesh, p, D, texs)
+		m, texs = scene (p, D, G_); om.write_msh (os.path.join (to ('Meshes', 'DeltaGliderV'), mesh + '.msh'), m); header (os.path.join (to ('Src', 'Vessel', 'DeltaGliderV'), hd + '.h'), ns, mesh, p, D, texs)
 		if p.id == 'main': check (m)
 		# what the wear is painted from: the faces the pilot sees, in the page's places
-		w = [g['pl'][g['n'][:, 2] < -.3] for n, g in D.items () if n not in ('Wear', 'Ink', 'Glass', 'Hud') and not n.startswith (('Surround', 'Lit', 'Lamp'))]; np.save (os.path.join (work, 'relief_%s.npy' % p.id), np.concatenate (w).astype (np.float32))
-		pages[p.id] = dict (dyn=p.dyn, ink=p.inkn, cells=p.cells, top=p.tall, hands=[[c[0], (c[5][0][0] + c[5][1][0]) / 2, (c[5][0][1] + c[5][2][1]) / 2] for c in p.controls])
+		w = [g['pl'][g['n'][:, 2] < -.3] for n, g in D.items () if n not in ('Wear', 'Ink', 'Glass', 'Hud', 'Frost') and not n.startswith (('Surround', 'Lit', 'Lamp'))]; np.save (os.path.join (work, 'relief_%s.npy' % p.id), np.concatenate (w).astype (np.float32))
+		pages[p.id] = dict (dyn=p.dyn, ink=p.inkn, cells=p.cells, top=p.tall, frost=getattr (p, 'frost', []), hands=[[c[0], (c[5][0][0] + c[5][1][0]) / 2, (c[5][0][1] + c[5][2][1]) / 2] for c in p.controls])
 		print ('%s: %d groups, %d triangles, most vertices %d, displays %s, ink %s' % (p.id, len (m.groups), sum (len (g.tri) for g in m.groups), max (len (g.vtx) for g in m.groups), p.dyn, p.inkn)); print (sorted (((len (g.tri), g.label) for g in m.groups), reverse=True)[:8])
-	np.savez (os.path.join (work, 'panel.npz'), **atlas); json.dump (dict (arts=[a for a, i in sorted (ARTS.items (), key=lambda q: q[1])], pages=pages), open (os.path.join (work, 'panel.json'), 'w')); bpy.ops.wm.save_as_mainfile (filepath=os.path.join (HERE, 'dgv_panel.blend'), compress=True)
+	np.savez (os.path.join (work, 'panel.npz'), **atlas); json.dump (dict (arts=[a for a, i in sorted (ARTS.items (), key=lambda q: q[1])], pages=pages), open (os.path.join (work, 'panel.json'), 'w')); bpy.ops.wm.save_as_mainfile (filepath=os.path.join (out or HERE, 'dgv_panel.blend'), compress=True)
 
-if __name__ == '__main__': main (sys.argv[sys.argv.index ('--') + 1])
+if __name__ == '__main__': main (*sys.argv[sys.argv.index ('--') + 1:][:2])

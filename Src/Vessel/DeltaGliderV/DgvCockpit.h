@@ -93,7 +93,7 @@ private:
 	LightEmitter *flood[4] = {};                        // under the glare shield
 	LightEmitter *fill = nullptr;                       // the cabin lamps' light, from behind the pilot
 	double cabin = 0;
-	double light = 0.4, lightShown = -1;                // the PANEL knob
+	double light = 0.4, lightShown = -1, frostShown = -1;                // the PANEL knob
 	double wheelAt = 0, trimAt = 0;
 	std::vector<std::string> seen;                      // the alerts acknowledged
 	bool lampWarn = false, lampCaution = false;

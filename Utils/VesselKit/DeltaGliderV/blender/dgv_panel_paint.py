@@ -4,14 +4,15 @@
 
 """Paints the modelled panel's textures (outside Blender, after dgv_panel.py):
 
-    out/assetvenv/bin/python dgv_panel_paint.py <work dir> [<Textures dir>] [<what: atlas,plate,pages,small>]
+    out/assetvenv/bin/python dgv_panel_paint.py <work dir> [<Textures dir>] [<what: atlas,plate,pages,small,frost>]
 
 dgvp: the parts' atlas, for all pages (colour, _norm, _rghn: smoothness, _metal). dgvp_plate: the plates' finish, tiling.
 For each page: dgvp_<page>_ink, the plates' lettering; dgvp_<page>_wear, their dust, scratches and hand marks; dgvp_<page>_dyn: black, the
-vessel draws on it. dgvp_lit: the keys' light bars and the lamps. dgvp_hud: black. dgvp_glass: the panes. dgvp_lining: the cabin's cloth.
+vessel draws on it. dgvp_lit: the keys' light bars and the lamps. dgvp_hud: black. dgvp_frost: ice on the
+windscreen, _transl: the sunlight it lets through. dgvp_glass: the panes. dgvp_lining: the cabin's cloth.
 Everything is drawn anew. No light or shadow is painted: only what the surfaces are, their wear, dust and finger marks."""
 
-import json, math, os, subprocess, sys
+import heapq, json, math, os, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage as nd
@@ -193,8 +194,50 @@ def lining (n=1024):
 	dx = (np.roll (h, -1, 1) - np.roll (h, 1, 1)) * .35; dy = (np.roll (h, -1, 0) - np.roll (h, 1, 0)) * .35; q = 1 / np.sqrt (1 + dx * dx + dy * dy)
 	return c, np.stack ([-dx * q, -dy * q, q], -1) * .5 + .5, .16 + .05 * weave
 
+# ---------------------------------------------------------------- frost on the windscreen
+
+def crystals (mask, seed, vm):
+	"""ice growing inwards from a pane's edge: tips that run on, bend a little and throw side branches at some 60 degrees, each stopped by what
+	is there already. Gives when each place was reached (inf: not), by which order of branch and of which stem's feather"""
+	r = rng (seed); h, w = mask.shape; T = np.full ((h, w), np.inf, np.float32); L = np.full ((h, w), 9, np.uint8); own = np.zeros ((h, w), np.int32); F = np.zeros ((h, w), np.int32); fa = [0]; D = nd.distance_transform_edt (mask); gy, gx = np.gradient (nd.gaussian_filter (D, 12)); q = []; n = 0
+	def tip (t, x, y, a, lv, v, left, par):
+		nonlocal n; n += 1; fa.append (n if lv == 0 else fa[par]); heapq.heappush (q, (t, n, x, y, a, lv, v, left, par, r.normal (0, (.0013, .0030, .004, .004)[lv]), 0.0, 1 if r.random () < .5 else -1))
+	ed = np.argwhere ((D > 0) & (D <= 1.5)); some = fbm (max (h, w), 260, 3, seed + 1)[:h, :w]          # (it does not start everywhere at once)
+	for y, x in ed[r.permutation (len (ed))[:len (ed) // 14]]:
+		a = math.atan2 (gy[y, x], gx[y, x]); tip (max (0, 45 - 55 * some[y, x] + r.exponential (40)), x + .5, y + .5, a + r.normal (0, .42), 0, r.uniform (.55, 1.0), 9e9, 0)
+	step = 1.0; gap = (9.0, 6.0, 4.5, 9e9)
+	while q:
+		t, i, x, y, a, lv, v, left, par, bend, run, side = heapq.heappop (q); run_on = 0
+		while run_on < 6:          # (six steps at a time: near enough to the order of growth)
+			run_on += 1; x += step * math.cos (a); y += step * math.sin (a); a += bend + r.normal (0, .007 + .010 * lv); t += step / (v * vm); left -= step; run += step; xi, yi = int (x), int (y)
+			if left < 0 or not (0 <= xi < w and 0 <= yi < h) or not mask[yi, xi]: break
+			o = own[yi, xi]
+			if o and o != i and not (o == par and run < 4): break
+			own[yi, xi] = i; F[yi, xi] = fa[i]; T[yi, xi] = min (T[yi, xi], t); L[yi, xi] = min (L[yi, xi], lv)
+			if lv < 3 and run - math.floor (run / gap[lv]) * gap[lv] < step and run > 4:
+				side = -side; tip (t + r.exponential (3), x, y, a + side * (math.pi / 3 + r.normal (0, .07)), lv + 1, v * (.62 if lv == 0 else .5) * r.uniform (.8, 1.15), (260, 60, 14)[lv] * r.uniform (.5, 1.3), i)
+				if lv == 0 and r.random () < .012: tip (t, x, y, a - side * r.uniform (.3, .7), 0, v * r.uniform (.8, 1.05), 9e9, i)          # (a stem that forks)
+		else: heapq.heappush (q, (t, i, x, y, a, lv, v, left, par, bend, run, side))
+	return T, L, F
+
+FROST_N = 10          # as in dgv_panel.py: the sheets that show it one over the other
+def frost (panes, W=2048, H=1024, ppm=1700):
+	"""colour, and in alpha how early a place freezes. The sheets close up as 1 - (1 - alpha * opacity) ^ FROST_N"""
+	out = np.zeros ((H, W, 4), np.float32); w0 = W // len (panes)
+	for k, p in enumerate (panes):
+		w, h = (round (v * ppm) for v in p['size']); m = Image.new ('L', (w0, H)); ImageDraw.Draw (m).polygon ([tuple (q) for q in p['poly']], fill=255); mask = np.asarray (m.resize ((w, h), Image.BOX)) > 100
+		T, L, F = crystals (mask, 71 + 13 * k, 1.0); D = nd.distance_transform_edt (mask); far = D.max (); got = np.isfinite (T); d, ij = nd.distance_transform_edt (~got, return_indices=True); t = T[ij[0], ij[1]] + d * 2.0; lv = L[ij[0], ij[1]]
+		f = F[ij[0], ij[1]]; tone = rng (61 + k).uniform (0, 1, F.max () + 1)[f]          # (every feather has its own density)
+		t = nd.gaussian_filter (np.where (mask, t, 0), 2) / np.maximum (nd.gaussian_filter (mask.astype (np.float32), 2), .05); patch = fbm (max (w, h), 150, 4, 91 + k)[:h, :w]; t = t * (1 + .12 * patch) + 45 * (tone - .5)
+		R = np.interp (t, np.quantile (t[mask], np.linspace (0, 1, 400)), np.linspace (0, 1, 400))          # (0..1: the share of the pane frozen before)
+		wid = np.array ([1.7, 1.15, .85, .7] + [.7] * 6)[lv]; s = np.array ([1.0, .72, .50, .36] + [.3] * 6)[lv]; ridge = nd.gaussian_filter (s * np.exp (-(d / wid) ** 2), .55); soft = nd.gaussian_filter (ridge, 5); soft /= np.percentile (soft[mask], 98)
+		hoar = np.clip (.5 + .5 * fbm (max (w, h), 3, 2, 81 + k)[:h, :w], 0, 1); D = D * (1 + .5 * fbm (max (w, h), 40, 3, 95 + k)[:h, :w]); rim = np.exp (-np.maximum (D, 0) / (.012 * ppm))
+		body = np.interp (R, (0, .08, .22, .45, .75, 1), (.95, .62, .34, .20, .13, .10)); film = .42 + .30 * tone + .28 * np.clip (soft, 0, 1); a = body * (film * (.80 + .4 * hoar) + 1.15 * ridge) + .45 * rim * (.7 + .6 * hoar); a = np.clip (a, 0, 1)
+		g = np.clip (.66 + .10 * tone + .20 * ridge + .10 * hoar, 0, 1); c = np.stack ([g * .955, g * .985, g], -1); im = np.concatenate ([c, a[..., None]], -1); c = np.stack ([np.asarray (Image.fromarray (im[..., i].astype (np.float32)).resize ((w0, H), Image.LANCZOS)) for i in range (4)], -1); out[:, k * w0:(k + 1) * w0] = np.clip (c, 0, 1)
+	return out
+
 def main ():
-	work = sys.argv[1]; tex = sys.argv[2] if len (sys.argv) > 2 else None; what = sys.argv[3].split (',') if len (sys.argv) > 3 else ['atlas', 'plate', 'pages', 'small']; jobs = []; J = json.load (open (os.path.join (work, 'panel.json')))
+	work = sys.argv[1]; tex = sys.argv[2] if len (sys.argv) > 2 else None; what = sys.argv[3].split (',') if len (sys.argv) > 3 else ['atlas', 'plate', 'pages', 'small', 'frost']; jobs = []; J = json.load (open (os.path.join (work, 'panel.json')))
 	def save (name, im, kind): p = os.path.join (work, name + '.png'); im.save (p, compress_level=1); jobs.append ((p, name, kind))
 	u8 = lambda a: Image.fromarray ((np.clip (a, 0, 1) * 255 + .5).astype (np.uint8)); half = lambda a, k=2: u8 (a.reshape (a.shape[0] // k, k, a.shape[1] // k, k).mean ((1, 3)))
 	if 'atlas' in what: c, s, m, n = atlas (np.load (os.path.join (work, 'panel.npz')), J['arts']); save ('dgvp', u8 (c), 'color'); save ('dgvp_norm', u8 (n), 'normal'); save ('dgvp_rghn', half (s), 'gray'); save ('dgvp_metal', half (m), 'gray')
@@ -204,8 +247,9 @@ def main ():
 	if 'small' in what:
 		c, n, s = lining (); save ('dgvp_lining', u8 (c), 'color'); save ('dgvp_lining_norm', u8 (n), 'normal'); save ('dgvp_lining_rghn', u8 (s), 'gray'); save ('dgvp_lining_metal', Image.new ('L', (64, 64), 0), 'gray'); save ('dgvp_lit', u8 (lit ()), 'color'); save ('dgvp_hud', Image.new ('RGB', (64, 64)), 'color')
 		r = fbm (512, 200, 4, 31); q = fbm (512, 30, 4, 32); save ('dgvp_glass', Image.new ('RGB', (64, 64), (255, 255, 255)), 'color'); save ('dgvp_glass_rghn', u8 (.90 - .05 * np.clip (r, 0, 1) - .03 * np.clip (q, 0, 1)), 'gray'); save ('dgvp_glass_metal', Image.new ('L', (64, 64), 0), 'gray')
+	if 'frost' in what: save ('dgvp_frost', u8 (frost (J['pages']['main']['frost'])), 'color'); save ('dgvp_frost_transl', Image.new ('RGB', (64, 64), (150, 154, 158)), 'color')
 	if tex:
-		ps = [subprocess.Popen ([sys.executable, ENC, p, os.path.join (tex, 'DeltaGliderV', name + '.dds'), kind], stdout=subprocess.DEVNULL) for p, name, kind in jobs]
+		ps = [subprocess.Popen ([sys.executable, ENC, p, os.path.join (tex, 'DeltaGliderV' if os.path.isdir (os.path.join (tex, 'DeltaGliderV')) else '', name + '.dds'), kind], stdout=subprocess.DEVNULL) for p, name, kind in jobs]
 		if any ([p.wait () for p in ps]): sys.exit ('ddsenc failed')
 
 if __name__ == '__main__': main ()

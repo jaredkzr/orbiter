@@ -22,6 +22,12 @@ click @vc.120
 wait 3
 lua is ("level_off_again", ctl ("hov_level"), 0)
 
+# the crew's call-outs, on until switched off
+lua is ("callouts_on", ctl ("callouts"), 1)
+click @vc.115
+wait 3
+lua is ("callouts_off", ctl ("callouts"), 0)
+
 # Systems, above: a switch, a breaker, the cabin temperature
 keydown Left Ctrl
 key Up

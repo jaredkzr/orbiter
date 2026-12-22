@@ -71,6 +71,7 @@ public:
 	void StopwatchReset () { swSum = 0; if (swFrom >= 0) swFrom = oapiGetSimMJD (); }
 	double MainHydrogen () const { return ph_main ? GetPropellantMass (ph_main) / std::max (1.0, GetPropellantMaxMass (ph_main)) : 0; }
 	PROPELLANT_HANDLE Tank (bool rcs) const { return rcs ? ph_rcs : ph_main; }
+	double frost = 0, pane = -1;                               // the windscreen: how far iced over [0..1], its inner pane's temperature [K] (-1: not yet known)
 	double HoverLift () const { double f = 0; for (int i = 0; i < 3; i++) if (th_hover[i]) f += hoverMax[i] * GetThrusterIsp (th_hover[i]) / GetThrusterIsp0 (th_hover[i]); return f; } // [N] in this air, all three at full thrust
 	double RcsPropellant () const { return ph_rcs ? GetPropellantMass (ph_rcs) / std::max (1.0, GetPropellantMaxMass (ph_rcs)) : 0; }
 	bool ToggleRadiator ();
@@ -129,6 +130,7 @@ private:
 	void MakeLights ();
 	void Lights (double simdt);                                 // lamps on or off, the bells' heat
 	void CabinSound (double dt);
+	void Frost (double dt);
 	double fans = 1, tuned[3] = {-1, -1, -1}, countIn = -1; // the cabin fans' speed [0..1]; as last given to the sound; time to the next count [s]
 	unsigned countRng = 1;
 	void Glow (bool force);                                     // the lenses', screens' and bells' light on the mesh
