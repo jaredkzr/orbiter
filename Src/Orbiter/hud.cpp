@@ -179,16 +179,17 @@ void HUD::Resize (bool isVC)
 	fH = pane->f1H;
 
 	if (bVC) {
-		spec.W = spec.H = g_pOrbiter->Cfg()->CfgInstrumentPrm.PanelMFDHUDSize;
-		HRES05 = VRES05 = (spec.W/2);
-		ladder_width = (HRES05*60)/128;
+		spec.H = g_pOrbiter->Cfg()->CfgInstrumentPrm.PanelMFDHUDSize;
+		spec.W = (int)(spec.H * pane->GetVC()->GetHUDAspect() + 0.5);
+		HRES05 = spec.W/2, VRES05 = spec.H/2;
+		ladder_width = (VRES05*60)/128;
 		ladder_range = 250;
 		const VECTOR3 &cnt = pane->GetVC()->GetHUDParams()->hudcnt;
 		VCcnt.Set (cnt.x, cnt.y, cnt.z);
 		VCscale = spec.H / pane->GetVC()->GetHUDParams()->size;
-		spec.Markersize = 6+(10*HRES05)/128;
+		spec.Markersize = 6+(10*VRES05)/128;
 		boxx = fW*3;
-		h = 4+(8*HRES05)/128;
+		h = 4+(8*VRES05)/128;
 	} else {
 		HRES05 = (spec.W = pane->W)/2;
 		VRES05 = (spec.H = pane->H)/2;

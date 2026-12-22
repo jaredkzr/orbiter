@@ -2,7 +2,7 @@
 # Licensed under the MIT License
 
 """Pictures of the modelled panel with its painted textures (Cycles):
-    blender -b dgv_panel.blend -P dgv_panel_view.py -- <work dir> <out.png> <view> [<width> <height> <samples>]
+    blender -b dgv_panel.blend -P dgv_panel_view.py -- <work dir> <out.png> <view> [<width> <height> <samples>] [page=<main, rx, sys, dock>]
 views: front (the pilot's), cabin (as it is placed, from the game's camera; `yaw=<degrees>` looks aside), angle, or px,py,span,yaw,pitch (a close-up round a place of the drawing); `sides` as the last
 word paints faces seen from behind red."""
 
@@ -10,7 +10,7 @@ import math, os, sys
 import bpy
 from mathutils import Vector
 
-a = sys.argv[sys.argv.index ('--') + 1:]; work, out, view = a[:3]; W, H, N = (int (v) for v in (a[3:6] or (1920, 1080, 48))); sides = 'sides' in a; lit = 'lit' in a
+a = sys.argv[sys.argv.index ('--') + 1:]; work, out, view = a[:3]; W, H, N = (int (v) for v in (a[3:6] or (1920, 1080, 48))); sides = 'sides' in a; PAGE = next ((v[5:] for v in a if v.startswith ('page=')), 'main')
 S = 0.62e-3; sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = N; sc.cycles.use_denoising = True; sc.cycles.max_bounces = 5
 sc.render.resolution_x, sc.render.resolution_y = W, H; sc.render.filepath = out; sc.view_settings.view_transform = 'AgX'; sc.view_settings.exposure = 0.0
 node = lambda m, t: next (n for n in m.node_tree.nodes if n.type == t)
@@ -22,25 +22,25 @@ for m in bpy.data.materials:
 		t = nt.nodes.new ('ShaderNodeTexImage'); t.image = bpy.data.images.load (p, check_existing=True); t.interpolation = 'Cubic'; t.extension = 'REPEAT'
 		if data: t.image.colorspace_settings.name = 'Non-Color'
 		return t.outputs['Color']
-	if name == 'back': b.inputs['Alpha'].default_value = 0
+	if name == 'hud': b.inputs['Alpha'].default_value = 0
+	elif name in ('ink', 'wear'): c = img ('', False); L (c, b.inputs['Base Color']); L (c.node.outputs['Alpha'], b.inputs['Alpha']); b.inputs['Roughness'].default_value = .6
 	elif name == 'glass': b.inputs['Alpha'].default_value = .10; b.inputs['Base Color'].default_value = (.02, .02, .025, 1); b.inputs['Roughness'].default_value = .06
-	elif tex in ('dgvp', 'dgvp_lining') and img ('', False):
-		L (img ('', False), b.inputs['Base Color'])
+	elif tex in ('dgvp', 'dgvp_lining', 'dgvp_plate') and img ('', False):
+		t = nt.nodes.new ('ShaderNodeVectorMath'); t.operation = 'MULTIPLY'; t.inputs[1].default_value = m['orb_mat_diffuse'][:3]; L (img ('', False), t.inputs[0]); L (t.outputs[0], b.inputs['Base Color'])
 		r = nt.nodes.new ('ShaderNodeInvert'); L (img ('_rghn'), r.inputs['Color']); L (r.outputs[0], b.inputs['Roughness']); L (img ('_metal'), b.inputs['Metallic'])
 		s = nt.nodes.new ('ShaderNodeSeparateColor'); c = nt.nodes.new ('ShaderNodeCombineColor'); i = nt.nodes.new ('ShaderNodeInvert'); n = nt.nodes.new ('ShaderNodeNormalMap')          # (green down -> up)
 		L (img ('_norm'), s.inputs[0]); L (s.outputs[0], c.inputs[0]); L (s.outputs[1], i.inputs['Color']); L (i.outputs[0], c.inputs[1]); L (s.outputs[2], c.inputs[2]); L (c.outputs[0], n.inputs['Color']); L (n.outputs[0], b.inputs['Normal'])
-	elif name in ('lit', 'legend') and img ('', False): b.inputs['Base Color'].default_value = (0, 0, 0, 1); L (img ('', False), b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value = 1.8; mm = nt.nodes.new ('ShaderNodeVectorMath'); mm.operation = 'MULTIPLY'; mm.inputs[1].default_value = m['orb_mat_emissive'][:3]; L (img ('', False), mm.inputs[0]); L (mm.outputs[0], b.inputs['Emission Color'])
+	elif name == 'lit' and img ('', False): b.inputs['Base Color'].default_value = (0, 0, 0, 1); L (img ('', False), b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value = 1.8; mm = nt.nodes.new ('ShaderNodeVectorMath'); mm.operation = 'MULTIPLY'; mm.inputs[1].default_value = m['orb_mat_emissive'][:3]; L (img ('', False), mm.inputs[0]); L (mm.outputs[0], b.inputs['Emission Color'])
 	else: b.inputs['Base Color'].default_value = (.003, .003, .004, 1); b.inputs['Roughness'].default_value = .4
 	if sides:
 		g = nt.nodes.new ('ShaderNodeNewGeometry'); e = nt.nodes.new ('ShaderNodeEmission'); e.inputs[0].default_value = (1, 0, 0, 1); mx = nt.nodes.new ('ShaderNodeMixShader')
 		L (g.outputs['Backfacing'], mx.inputs[0]); L (b.outputs[0], mx.inputs[1]); L (e.outputs[0], mx.inputs[2]); L (mx.outputs[0], node (m, 'OUTPUT_MATERIAL').inputs[0])
-ON = ('LitKeyLevel', 'LitKeyHrlvl', 'LitKeyLanding', 'WinRetroClosed')
+ON = ('LitKeyLevel', 'LitKeyHrlvl', 'LitKeyHudSurf', 'LitKeyLanding', 'LitKeyNav', 'LitKeyStrobe', 'LitKeyCallouts', 'LampMasterCaution', 'LampGearNose', 'LampGearLeft', 'LampGearRight') + (('LampMasterWarning',) if 'all' in a else ())
 for o in bpy.data.objects:
-	if o.type == 'MESH' and view != 'cabin': o.matrix_world.identity (); o.hide_render = o.name.startswith ('Surround')          # (seen in the upright frame it is built in)
-	if (o.name.startswith ('Lit') or o.name.startswith ('WinRetro')) and o.name not in ON: o.hide_render = True
-	if o.name == 'GuardBay' and 'open' in a:
-		p = Vector (((835.5 - 960) * S, 6.42 - 4.2e-3, 1.17 - (613 - 540) * S)); import mathutils
-		o.matrix_world = mathutils.Matrix.Translation (p) @ mathutils.Matrix.Rotation (-1.85, 4, 'X') @ mathutils.Matrix.Translation (-p)
+	pg, _, n = o.name.partition (':')
+	if pg != PAGE: o.hide_render = True; continue
+	if view != 'cabin': o.matrix_world.identity (); o.hide_render = n.startswith ('Surround')          # (seen in the upright frame it is built in)
+	if n.startswith (('Lit', 'Lamp')) and n not in ON and 'all' not in a: o.hide_render = True
 cam = bpy.data.objects.new ('cam', bpy.data.cameras.new ('cam')); sc.collection.objects.link (cam); sc.camera = cam; cam.data.sensor_fit = 'VERTICAL'; cam.data.clip_start = .01
 def aim (pos, at, fov): cam.location = pos; cam.rotation_euler = (Vector (at) - Vector (pos)).to_track_quat ('-Z', 'Y').to_euler (); cam.data.angle = math.radians (fov)
 P = lambda x, y, h=0: Vector (((x - 960) * S, 6.42 - h, 1.17 - (y - 540) * S))

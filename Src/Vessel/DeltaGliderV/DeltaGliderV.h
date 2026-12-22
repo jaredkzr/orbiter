@@ -8,6 +8,7 @@
 #pragma once
 #include "Orbitersdk.h"
 #include "SystemsHost.h"
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -61,6 +62,15 @@ public:
 	// elevon, right and left fin (0: broken off)
 	struct Surfaces { double elevon[2] = {0, 0}, rudder = 0; double live[4] = {1, 1, 1, 1}; double alphaCmd = 0; bool fbw = false; };
 	const Surfaces &Controls () const { return surf; }
+
+	// The clocks: time since the first lift-off [s] (< 0: not yet) and a stopwatch; saved in the scenario (CLOCK)
+	double MissionTime () const { return metFrom < 0 ? -1 : (oapiGetSimMJD () - metFrom) * 86400; }
+	double Stopwatch () const { return swSum + (swFrom < 0 ? 0 : (oapiGetSimMJD () - swFrom) * 86400); }
+	bool StopwatchRuns () const { return swFrom >= 0; }
+	void StopwatchStart (bool run) { swSum = Stopwatch (); swFrom = run ? oapiGetSimMJD () : -1; }
+	void StopwatchReset () { swSum = 0; if (swFrom >= 0) swFrom = oapiGetSimMJD (); }
+	double MainHydrogen () const { return ph_main ? GetPropellantMass (ph_main) / std::max (1.0, GetPropellantMaxMass (ph_main)) : 0; }
+	double RcsPropellant () const { return ph_rcs ? GetPropellantMass (ph_rcs) / std::max (1.0, GetPropellantMaxMass (ph_rcs)) : 0; }
 	bool ToggleRadiator ();
 
 	// The ship's lights by circuit (DgvHull.h LAMP[]); each has its switch and load in systems.json
@@ -82,6 +92,8 @@ private:
 	double dryMass;
 	void Hydrogen (double simdt, bool stepped);                 // what the emergency cooling and the dump take from the tank
 	void WarpGuard ();                                          // manual reactor control goes back to automatic in fast time
+	double metFrom = -1, swFrom = -1, swSum = 0;                // [MJD], [s]
+	bool parked = false;                                        // the parking brake as last set
 	double demand[2] = {0, 0};   // each reactor's thrust demand this step
 	PROPELLANT_HANDLE ph_main = nullptr, ph_rcs = nullptr;
 	THRUSTER_HANDLE th_main[2] = {}, th_retro[2] = {}, th_hover[3] = {};

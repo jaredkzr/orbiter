@@ -9,6 +9,8 @@
 #include "Log.h"
 #include "Util.h"
 #include "Mesh.h"
+#include <algorithm>
+#include <cmath>
 #ifndef _WIN32
 #include "Platform.h"
 #endif
@@ -239,7 +241,20 @@ SURFHANDLE VirtualCockpit::CreateHUDSurface (const VCHUDSPEC *spec, COLORREF col
 {
 	const int HUDSIZE = g_pOrbiter->Cfg()->CfgInstrumentPrm.PanelMFDHUDSize;
 	if (!hud.surf) {
-		hud.surf = gc->clbkCreateSurfaceEx (HUDSIZE, HUDSIZE, OAPISURFACE_SKETCHPAD | OAPISURFACE_TEXTURE);
+		// a square, as documented; a group clearly wider than high gets a surface of its own shape (spec->size: its height)
+		hud.aspect = 1;
+		Mesh *mesh = g_focusobj ? (Mesh*)g_focusobj->GetMeshTemplate (spec->nmesh) : nullptr;
+		if (mesh && spec->ngroup < mesh->nGroup ()) {
+			const GroupSpec *gs = mesh->GetGroup (spec->ngroup);
+			double lo[3] = {1e10, 1e10, 1e10}, hi[3] = {-1e10, -1e10, -1e10};
+			for (DWORD i = 0; i < gs->nVtx; i++) {
+				const double p[3] = {gs->Vtx[i].x, gs->Vtx[i].y, gs->Vtx[i].z};
+				for (int k = 0; k < 3; k++) lo[k] = std::min (lo[k], p[k]), hi[k] = std::max (hi[k], p[k]);
+			}
+			const double h = std::hypot (hi[1] - lo[1], hi[2] - lo[2]);
+			if (gs->nVtx && h > 0 && (hi[0] - lo[0]) / h > 1.5) hud.aspect = std::min (4.0, (hi[0] - lo[0]) / h);
+		}
+		hud.surf = gc->clbkCreateSurfaceEx ((int)(HUDSIZE * hud.aspect + 0.5), HUDSIZE, OAPISURFACE_SKETCHPAD | OAPISURFACE_TEXTURE);
 	}
 	memcpy (&hud.spec, spec, sizeof (VCHUDSPEC));
 	return hud.surf;

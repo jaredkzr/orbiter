@@ -200,6 +200,20 @@ tank at 20 kg/s (the auxiliary valves need power). Above 100x time acceleration 
 The guarded controls are not on the Systems MFD's list; they are on the panel's Reactors page and in the channels
 (`sys:ctrl:rx1_mode`; readings `sys:rxflux:`, `sys:rxcore:`, `sys:rxcool:`, `sys:rxlimit:<reactor>`). Test: `DGVReactorTest`.
 
+## The panel (F8: virtual cockpit view)
+
+The Main page: throttles, hover stabilisation, two displays, attitude programs, flight instruments, RCS mode, gear,
+airbrake, trim, brakes, head-up display, lights, clocks and the master warning and caution lights. Everything is worked
+with the mouse. Levers go where they are clicked or dragged; a knob, wheel or rotary turns down on its left half and up on
+its right (the trim: upper half nose down, lower half nose up). The right button on a main throttle moves only that one,
+on a wheel brake both. Left, a wheel brake springs back.
+
+- **MET** runs from the first lift-off, **ELAPSED** is a stopwatch; both are saved with the scenario (`CLOCK`).
+- **PARKING BRAKE** is a systems control (`park_brk`) and holds without power.
+- The **gear** cannot be raised while the ship stands on its wheels.
+- A **master light** goes out when pressed and comes on again with the next alert.
+- CALLOUTS and EXT VIEWER have no function yet.
+
 ## Hover stabilisation
 
 Three keys on the panel; the first two are also systems controls (`hov_level`, `hov_vs`, `hov_set` in m/s):

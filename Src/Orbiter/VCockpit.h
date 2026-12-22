@@ -56,6 +56,7 @@ public:
 	void ShiftHUDPos (const Vector &shift);
 
 	inline const SURFHANDLE GetHUDSurf () const { return hud.surf; }
+	inline double GetHUDAspect () const { return hud.aspect; } // width / height of the surface
 	inline const VCHUDSPEC *GetHUDParams () const { return &hud.spec; /*return (hud.surf ? &hud.spec : NULL);*/ }
 
 	void RedrawHUD ();
@@ -101,6 +102,7 @@ private:
 
 	struct {          // HUD parameters
 		VCHUDSPEC spec;             // VC HUD specs
+		double aspect = 1;          // width / height
 		SURFHANDLE surf;            // surface for VC HUD
 		COLORREF col;               // HUD colour
 		BYTE intens;                // HUD intensity

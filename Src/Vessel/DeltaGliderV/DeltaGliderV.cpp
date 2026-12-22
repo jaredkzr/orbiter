@@ -493,7 +493,8 @@ bool DeltaGliderV::clbkLoadGenericCockpit ()
 
 bool DeltaGliderV::clbkLoadVC (int id) { return cockpit->Load (id); }
 bool DeltaGliderV::clbkVCMouseEvent (int id, int event, VECTOR3 &p) { return cockpit->Mouse (id, event, p); }
-void DeltaGliderV::clbkMFDMode (int mfd, int mode) { cockpit->MfdMode (mfd); }
+
+void DeltaGliderV::clbkMFDMode (int, int) { cockpit->KeysChanged (); }
 
 void DeltaGliderV::clbkVisualDestroyed (VISHANDLE vis, int refcount)
 {
@@ -639,6 +640,7 @@ void DeltaGliderV::clbkLoadStateEx (FILEHANDLE scn, void *status)
 		const char *s = line;
 		while (*s == ' ' || *s == '\t') s++;
 		if (!std::strncmp (s, "SYS ", 4)) { host.ParseLine (s); continue; }
+		if (!std::strncmp (s, "CLOCK ", 6)) { std::sscanf (s + 6, "%lf %lf %lf", &metFrom, &swSum, &swFrom); continue; }
 		bool used = false;
 		for (int i = 0; i < NDOOR && !used; i++) {
 			size_t n = std::strlen (DOOR_EVENT[i]);
@@ -661,6 +663,10 @@ void DeltaGliderV::clbkSaveState (FILEHANDLE scn)
 	for (int i = 0; i < NDOOR; i++) {
 		std::snprintf (buf, sizeof buf, "%0.6f %d", door[i].pos, (int)door[i].target);
 		oapiWriteScenario_string (scn, (char*)DOOR_EVENT[i], buf);
+	}
+	if (metFrom >= 0 || swFrom >= 0 || swSum > 0) {
+		std::snprintf (buf, sizeof buf, "%.8f %.2f %.8f", metFrom, swSum, swFrom);
+		oapiWriteScenario_string (scn, (char*)"CLOCK", buf);
 	}
 	host.SaveState (scn);
 }
@@ -692,6 +698,10 @@ bool DeltaGliderV::Command (DoorId d, bool open)
 			return false;
 		}
 		if (host.Active ()) return host.SetControl ("rad_switch", open ? 1 : 0);
+	}
+	if (d == GEAR && !open && GroundContact ()) {
+		Message ("Gear: locked down by the weight on the wheels");
+		return false;
 	}
 	if (d == BAY && open && GetDynPressure () > RAD_MAX_DYNP && door[BAY].pos < 1) {
 		Message ("Bay doors: dynamic pressure too high to open (above 5 kPa)");
@@ -831,6 +841,10 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	HoverControl (simdt);
 	PlumeLook ();
 	ApplySystems (simdt, stepped);
+	if (metFrom < 0 && !GroundContact () && GetAltitude (ALTMODE_GROUND) > 10) metFrom = mjd;
+	const bool park = host.Active () && host.Sys ().Control ("park_brk") != 0; // (mechanical: it holds without power)
+	if (park || parked) SetWheelbrakeLevel (park ? 1 : 0);
+	parked = park;
 	Lights (simdt);
 	cockpit->Step (oapiGetSysStep ());
 	Instruments (Powered ("hud"), Powered ("mfd_l"), Powered ("mfd_r"));
@@ -1187,6 +1201,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 		if (msgid == VMSG_CHANNEL_GET) {
 			for (int i = 0; i < NCIRCUIT; i++) if (name == std::string ("dgv:lamp:") + CIRCUIT[i].name) { c->value = lampLevel[i]; return 1; }
 			if (name == "dgv:throat_l" || name == "dgv:throat_r") { c->value = throatT[name == "dgv:throat_r"]; return 1; }
+			if (name == "dgv:met" || name == "dgv:stopwatch") { c->value = name == "dgv:met" ? MissionTime () : Stopwatch (); return 1; }
 			if (name == "dgv:locked") { c->value = host.CrewLocked () ? 1 : 0; return 1; }
 			return host.Channel (name, c->value) ? 1 : 0;
 		}
