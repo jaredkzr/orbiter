@@ -213,7 +213,7 @@ void DgvCockpit::Init (int id, UINT meshidx)
 		read[i]->SetVisibility (LightEmitter::VIS_COCKPIT), read[i]->Activate (false);
 	}
 	wash = lamp (_V(-0.64, 0.95, 2.40), 1.5);
-	for (int i = 0; i < 2; i++) suit[i] = lamp (_V(i ? -0.60 : 0.60, 0.27, 7.085), 1.0);
+	for (int i = 0; i < 2; i++) suit[i] = lamp (_V(i ? -0.60 : 0.60, 0.28, 7.135), 1.0);
 }
 
 // Where the pages stand round the seat (DgvPanelSeat.h PLACE): turned to the pilot by yaw (right) and pitch (up), smaller

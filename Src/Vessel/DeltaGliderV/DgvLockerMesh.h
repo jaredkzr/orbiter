@@ -17,8 +17,8 @@ static UINT SuitR[] = {18, 19, 20, 21, 22, 23, 25};
 const UINT NSuitR = 7;
 
 const dgvmove::Move MOVE[] = {
-	{"SuitR", "Open the suit locker", "Close the suit locker", SuitR, NSuitR, 1, {0.5460, 0.0000, 7.2200}, {0.0000, 1.0000, 0.0000}, 1.74533, 0.9, -1},
-	{"SuitL", "Open the suit locker", "Close the suit locker", SuitL, NSuitL, 1, {-0.5460, 0.0000, 7.2200}, {0.0000, 1.0000, 0.0000}, -1.74533, 0.9, -1},
+	{"SuitR", "Open the suit locker", "Close the suit locker", SuitR, NSuitR, 1, {0.5460, 0.0000, 7.2600}, {0.0000, 1.0000, 0.0000}, 1.74533, 0.9, -1},
+	{"SuitL", "Open the suit locker", "Close the suit locker", SuitL, NSuitL, 1, {-0.5460, 0.0000, 7.2600}, {0.0000, 1.0000, 0.0000}, -1.74533, 0.9, -1},
 };
 const int NMOVE = 2;
 

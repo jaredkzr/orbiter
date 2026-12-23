@@ -15,7 +15,7 @@ WALLZ, HY, HR = 6.700, NV.HATCH_Y, NV.HATCH_R          # the cabin's footwell wa
 HZ, HT = 6.905, .036          # the hatch: its near face, how thick
 HINGE = (0, HY + HR + .022, HZ + .010); TURN = 76          # [deg] about x: up, under the roof
 DECK, DZ, DX = -.262, 5.93, .335          # the lowered deck before it: its height, where it begins, half its width
-LK = dict (y=-.045, z=7.085, h=.72, w=.27)          # a locker's door: its middle, height, width
+LK = dict (y=.015, z=7.135, h=.62, w=.25)          # a locker's door: its middle, height, width
 
 def circle (r, n=48, y=HY): return [(r * math.cos (2 * math.pi * i / n), y + r * math.sin (2 * math.pi * i / n)) for i in range (n)]
 
