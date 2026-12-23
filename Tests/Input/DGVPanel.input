@@ -200,28 +200,32 @@ lua is ("seat_docking", ctl ("lt_flood"), 1)
 
 # the passenger's seat, left of the pilot's: nothing is in reach there; nobody boards in flight
 lua oapi.set_panel (6)
-wait 10
+wait 60
 lua check ("passenger_view", vessel.get_focusinterface():get_cameraoffset ().z < 5, "the eye is not in the passenger's seat")
 lua is ("nobody_aboard", v:get_channel ("dgv:passengers"), 0)
 lua check ("no_boarding", not v:set_channel ("dgv:passengers", 3) and v:get_channel ("dgv:passengers") == 0, "passengers boarded in orbit")
 lua oapi.set_panel (5)
 wait 10
 
-# standing in the living module: day or night, lamps, emergency lamps on its wall
+# standing in the living module: day or night, lamps, emergency lamps on its wall. A click lands in the
+# middle of the view (@vc.98), turned to a key's place in the ship
+lua at = function (x, y, z) local e = function (a) return v:get_channel ("dgv:eye_" .. a) end; x, y, z = x - e ("x"), y - e ("y"), z - e ("z"); look (math.deg (math.atan2 (x, z)), math.deg (math.atan2 (y, math.sqrt (x*x + z*z)))) end
 lua oapi.set_panel (7)
 wait 120
 lua check ("module_view", vessel.get_focusinterface():get_cameraoffset ().z < 2, "the eye is not in the living module")
-lua look (128, -4)
+lua at (-0.600, 0.640, 1.905)
 wait 25
-click @vc.96
+click @vc.98
 wait 3
 lua is ("module_lights", ctl ("mod_light"), 0)
-click @vc.97
+lua at (-0.465, 0.640, 1.905)
+wait 25
+click @vc.98
 wait 3
 lua is ("module_emergency", ctl ("mod_emer"), 1)
-lua oapi.set_cameracockpitdir (math.rad (-140), 0)
+lua at (-0.735, 0.640, 1.905)
 wait 25
-click @vc.95
+click @vc.98
 wait 3
 lua is ("module_night", ctl ("mod_night"), 1)
 lua oapi.set_panel (5)

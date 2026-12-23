@@ -2,7 +2,7 @@
 # Licensed under the MIT License
 
 """The inside of the airlock in the nose (dgv_panel.py exports it as page 'nose'): the chamber (its shape: dgv_nosevessel.py), the
-passage from the cabin's footwell, the inner hatch that swings up under the chamber's roof, the two suit lockers in its sides. The outer
+passage from the cabin's footwell, the inner hatch that swings up under the chamber's roof, the openings of the two suit lockers in its sides (the lockers: dgv_lockers.py). The outer
 hatch and the collar are the hull's (dgv_mech.dock). Vessel frame, metres (x right, y up, z ahead)."""
 
 import math
@@ -29,13 +29,19 @@ class Nose:
 		s.walls, s.trim, s.parts = g ('NoseWalls', 'face_plate', PTILE), g ('NoseTrim', 'face_strip', PTILE), g ('NoseParts', 'parts', None, .045 * PS)
 		s.hb, s.hp = g ('NoseHatchBody', 'face_slate', PTILE), g ('NoseHatchParts', 'parts', None, .045 * PS)
 		s.lamp = g ('LampNose', 'cabinlamp'); s.lamp.uvq = {}
-	def skin (s, g, rings, inward=True, cls='plate'):
+	def skin (s, g, rings, inward=True, cls='plate', hole=False):
 		"""rings of points joined, seen from their axis (or from outside)"""
 		m = {}
 		for a, b in zip (rings, rings[1:]):
 			ca, cb = np.mean (a, 0), np.mean (b, 0)
 			for i in range (len (a)):
-				j = (i + 1) % len (a); q = [a[i], b[i], b[j], a[j]]; n = np.cross (q[1] - q[0], q[3] - q[0]) + np.cross (q[2] - q[1], q[3] - q[1]); to = (ca + cb) / 2 - sum (q) / 4; to = to if inward else -to; emit (g, m, q if n @ to < 0 else q[::-1], cls)
+				j = (i + 1) % len (a); q = [a[i], b[i], b[j], a[j]]
+				if hole and abs (abs (q[0][0]) - .55) < .002 and abs (abs (q[3][0]) - .55) < .002 and min (p[2] for p in q) > LK['z'] - LK['w'] / 2 - 1e-4 and max (p[2] for p in q) < LK['z'] + LK['w'] / 2 + 1e-4 and abs (q[0][1] - q[3][1]) > LK['h']:
+					# (the lockers' openings)
+					y0, y1 = LK['y'] - LK['h'] / 2, LK['y'] + LK['h'] / 2; at = lambda p, y: A3 (p[0], y, p[2]); lo, hi = (0, 3) if q[0][1] < q[3][1] else (3, 0); L, H = [q[lo], q[1 if lo == 0 else 2]], [q[hi], q[2 if hi == 3 else 1]]
+					for k in ([L[0], L[1], at (L[1], y0), at (L[0], y0)], [at (H[0], y1), at (H[1], y1), H[1], H[0]]): n = np.cross (k[1] - k[0], k[2] - k[0]); emit (g, {}, k if n @ ((ca + cb) / 2 - sum (k) / 4) < 0 else k[::-1], cls)
+					continue
+				n = np.cross (q[1] - q[0], q[3] - q[0]) + np.cross (q[2] - q[1], q[3] - q[1]); to = (ca + cb) / 2 - sum (q) / 4; to = to if inward else -to; emit (g, m, q if n @ to < 0 else q[::-1], cls)
 	def ring (s, z, cy, cr, side):
 		"""an end wall between the outline and a round opening, seen from `side` (z)"""
 		m = {}; W = [(A3 (*o, z), A3 (*i, z)) for o, i in NV.wall (z, cy, cr)]
@@ -44,7 +50,7 @@ class Nose:
 		"""a rib round the inside"""
 		R = [[A3 (x, y, z + dz) for x, y in NV.section (z, -d)] for dz, d in ((-w / 2, -.001), (-w / 2 + .003, h), (w / 2 - .003, h), (w / 2, -.001))]; s.skin (s.trim, R)
 	def chamber (s):
-		W, T, P = s.walls, s.trim, s.parts; zs = sorted ({p[0] for p in NV.PROF} | {7.03, 7.15, 7.48, 8.0}); s.skin (W, [[A3 (x, y, z) for x, y in NV.section (z)] for z in zs])
+		W, T, P = s.walls, s.trim, s.parts; zs = sorted ({p[0] for p in NV.PROF} | {7.03, 7.15, 7.48, 8.0, LK['z'] - LK['w'] / 2, LK['z'] + LK['w'] / 2}); s.skin (W, [[A3 (x, y, z) for x, y in NV.section (z)] for z in zs], hole=True)
 		s.ring (NV.Z0, HY, HR + .02, 1); s.ring (NV.Z1, NV.DOCK_Y, NV.MOUTH, -1)
 		for z in (7.29, 7.60, 7.95): s.hoop (z)
 		# the passage from the footwell: its lining, the rim on the cabin's side, the hatch's seat
@@ -59,12 +65,8 @@ class Nose:
 			for k in range (int (L / .055)): slab (P, Fr (f (0, -L / 2 + .035 + k * .055, .005), f.x, f.y, f.z), .34, .020, -.001, .003, 'rubber', .004, .0012, 1, 2)
 		for sx in (1, -1):
 			f = Fr ((sx * .55, LK['y'], LK['z']), (0, 0, sx), (0, 1, 0), (-sx, 0, 0)); w, h = LK['w'], LK['h']
-			# a suit locker: its door in a frame, two hinges, a latch, vents, a label
-			slab (T, f, w + .044, h + .044, -.004, .008, 'plate', .035, .003); slab (s.hb, Fr (f (0, 0, .007), f.x, f.y, f.z), w, h, 0, .014, 'plate', .025, .005, 3, 6)
-			for y in (-h / 2 + .10, h / 2 - .10): slab (P, Fr (f (-sx * (w / 2 + .004), y, .012), f.x, f.y, f.z), .020, .060, 0, .012, 'steel', .004, .002)
-			slab (P, Fr (f (sx * (w / 2 - .045), .02, .021), f.x, f.y, f.z), .050, .120, 0, .006, 'frame', .012, .002); slab (P, Fr (f (sx * (w / 2 - .045), .02, .027), f.x, f.y, f.z), .020, .085, -.002, .010, 'steel', .006, .003)
-			for k in range (6): slab (s.trim, Fr (f (0, -h / 2 + .07 + k * .020, .021), f.x, f.y, f.z), w - .11, .009, -.001, .002, 'plate', .004, .0008, 1, 2)
-			slab (P, Fr (f (-sx * .02, h / 2 - .10, .021), f.x, f.y, f.z), .130, .050, -.001, .0015, 'white', .004, .0005)
+			# a suit locker: the frame round its opening (inside and door: dgv_lockers.py)
+			for x, y, a, b in ((-(w / 2 + .011), 0, .022, h + .044), (w / 2 + .011, 0, .022, h + .044), (0, -(h / 2 + .011), w, .022), (0, h / 2 + .011, w, .022)): slab (T, Fr (f (x, y, 0), f.x, f.y, f.z), a, b, -.004, .008, 'plate', .004, .003)
 			# grab rails ahead of it, and a gauge with its valve
 			e = lambda z, y, d: A3 (sx * (.55 - d), y, z); tube (P, smooth ([e (7.42, -.36, 0), e (7.42, -.36, .045), e (7.42, -.33, .055), e (7.42, .12, .055), e (7.42, .15, .045), e (7.42, .15, 0)], 4), .011, 'steel', 12)
 			tube (P, smooth ([e (7.68, -.30, 0), e (7.68, -.30, .045), e (7.71, -.30, .055), e (7.98, -.32, .052), e (8.01, -.32, .042), e (8.01, -.32, -.006)], 4), .011, 'steel', 12)

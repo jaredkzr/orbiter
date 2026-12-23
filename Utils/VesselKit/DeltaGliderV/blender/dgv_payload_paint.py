@@ -15,7 +15,7 @@ DW, DH = 2048, 2048          # the labels' sheet; name: x, y, w, h [texels]
 DECAL = {'module': (0, 0, 1024, 128), 'keepout': (0, 140, 640, 110), 'hatch': (660, 140, 360, 110), 'stripes': (0, 260, 1024, 64), 'no1': (1040, 0, 300, 300), 'cargo': (0, 340, 512, 256), 'cargo2': (530, 340, 512, 256),
 	'lh2': (0, 610, 1024, 200), 'cold': (1060, 340, 300, 300), 'o2': (1380, 340, 220, 100), 'h2o': (1380, 450, 220, 100), 'food': (1380, 560, 220, 100), 'arrow': (1360, 0, 160, 300), 'sat': (0, 820, 760, 130), 'lift': (780, 820, 260, 130),
 	'galley': (0, 970, 300, 60), 'wc': (320, 970, 200, 60), 'water': (540, 970, 200, 60), 'warm': (760, 970, 200, 60), 'stow1': (0, 1050, 120, 60), 'stow2': (140, 1050, 120, 60), 'stow3': (280, 1050, 120, 60), 'bunk': (420, 1050, 300, 60),
-	'light': (740, 1050, 260, 60), 'ext': (1060, 970, 160, 200), 'plate': (1240, 970, 400, 240), 'pack': (0, 1130, 1024, 130), 'day': (1060, 1190, 120, 50), 'night': (1190, 1190, 40, 40)}
+	'light': (740, 1050, 260, 60), 'ext': (1060, 970, 160, 200), 'plate': (1240, 970, 400, 240), 'pack': (0, 1130, 1024, 130), 'day': (1060, 1190, 120, 50), 'night': (1190, 1190, 40, 40), 'suit1': (0, 1280, 260, 90), 'suit2': (280, 1280, 260, 90)}
 SCREEN = {'panel': (0, 0, 512, 320), 'mode': (0, 330, 160, 80), 'lights': (170, 330, 160, 80), 'emer': (340, 330, 160, 80), 'warmer': (0, 420, 140, 70), 'vacant': (160, 420, 120, 60)}
 
 def main ():
@@ -63,6 +63,7 @@ def main ():
 		text ('module', 'LIVING MODULE', 104); text ('keepout', 'KEEP CLEAR OF SEAL', 50, red); text ('hatch', 'AIRLOCK', 72); text ('no1', '1', 280); text ('cargo', 'CARGO', 110, dy=-60); text ('cargo', 'MAX 800 kg', 66, b=False, dy=50); text ('cargo2', 'CARGO', 110, dy=-60); text ('cargo2', 'MAX 350 kg', 66, b=False, dy=50)
 		text ('lh2', 'LIQUID HYDROGEN', 108, red); text ('o2', 'O₂', 80); text ('h2o', 'H₂O', 80); text ('food', 'FOOD', 66); text ('sat', 'REMOVE BEFORE FLIGHT', 56, red); text ('lift', 'LIFT HERE', 44); text ('galley', 'GALLEY', 40); text ('wc', 'WC', 44); text ('water', 'WATER', 36); text ('warm', 'WARMER', 36)
 		for i in (1, 2, 3): text ('stow%d' % i, 'S%d' % i, 44)
+		for i in (1, 2): text ('suit%d' % i, 'EVA %d' % i, 64)
 		text ('bunk', 'PULL TO LOWER', 32); text ('light', 'DAY   NIGHT', 36); text ('pack', 'SUPPLY PACK', 104); text ('ext', 'FIRE', 60, white); text ('day', 'DAY', 34)
 		u, v, w, h = box ('stripes'); col[v:v + h, u:u + w] = hexc ('#d9a514'); [q.polygon ([((u + a) * K, v * K), ((u + a + 32) * K, v * K), ((u + a + 32 - 64) * K, (v + h) * K), ((u + a - 64) * K, (v + h) * K)], fill=255) for a in range (0, w + 64, 64)]
 		u, v, w, h = box ('cold'); col[v:v + h, u:u + w] = red; q.polygon ([((u + w / 2) * K, (v + 12) * K), ((u + w - 10) * K, (v + h - 24) * K), ((u + 10) * K, (v + h - 24) * K)], outline=255, width=16 * K); q.text (((u + w / 2) * K, (v + h * .64) * K), '−253°', font=font (62, True, K), fill=255, anchor='mm')

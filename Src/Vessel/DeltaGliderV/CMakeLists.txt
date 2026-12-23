@@ -12,6 +12,8 @@ add_library(DeltaGliderV SHARED
 	DgvCameras.cpp
 	DgvPayloadWindow.cpp
 	DgvGimbalPanel.cpp
+	DgvRoam.cpp
+	DgvHint.cpp
 	${VESSEL_COMMON_DIR}/SystemsHost.cpp
 	${VESSEL_COMMON_DIR}/SystemsEnv.cpp
 )
@@ -27,6 +29,7 @@ target_link_libraries(DeltaGliderV
 	${ORBITER_LIB}
 	${ORBITER_SDK_LIB}
 	OrbiterSystems
+	OrbiterPerson
 )
 
 # a changed config file links the module again, which copies them all (below)

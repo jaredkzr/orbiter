@@ -8,7 +8,9 @@
 #include "DgvCockpit.h"
 #include "DgvPayloadWindow.h"
 #include "DgvGimbalPanel.h"
+#include "DgvHint.h"
 #include "DgvHull.h"
+#include "DgvLockerMesh.h"
 #include "DgvPanelLock.h"
 #include "DgvPanelNose.h"
 #include "DgvGlow.h"
@@ -523,6 +525,9 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 	rotations.emplace_back (new MGROUP_ROTATE (noseMesh, inner, 2, dgvnose::HATCH_HINGE, _V(1,0,0), (float)dgvnose::HATCH_TURN));
 	AddAnimationComponent (anim_noseIn, 0, 1, rotations.back ().get ());
 	oapiAudioAnimation (GetHandle (), anim_noseIn, AUDIO_ANIM_DOOR, 0.5);
+	lockerMesh = AddMesh (oapiLoadMeshGlobal ("DeltaGliderV\\dgvp_lockers"));
+	SetMeshVisibilityMode (lockerMesh, MESHVIS_VC);
+	suits.Create (*this, lockerMesh, dgvlockers::MOVE, dgvlockers::NMOVE);
 }
 
 // ==============================================================
@@ -587,6 +592,7 @@ void DeltaGliderV::Lights (double simdt)
 	for (int i = 0; i < 2; i++)
 		throatT[i] = dgvglow::Step (throatT[i], GetThrusterLevel (th_main[i]) * GetThrusterMax0 (th_main[i]) / mainMax, simdt);
 	Glow (false);
+	suits.Step (*this, oapiGetSimStep (), false);
 	LockLook (false);
 }
 
@@ -596,10 +602,11 @@ void DeltaGliderV::LockLook (bool force)
 	const bool seen = door[BAY].pos > 0, lit = lampLevel[CABIN] > 0;
 	if (force || seen != lockSeen) SetMeshVisibilityMode (lockMesh, (lockSeen = seen) ? MESHVIS_EXTERNAL | MESHVIS_VC : MESHVIS_VC);
 	const bool port = nose.Pos (osys::Airlock::OUTER) > 0;       // (and the nose's, through its outer hatch)
-	if (force || port != noseShown) SetMeshVisibilityMode (noseMesh, (noseShown = port) ? MESHVIS_EXTERNAL | MESHVIS_VC : MESHVIS_VC);
+	if (force || port != noseShown) SetMeshVisibilityMode (noseMesh, (noseShown = port) ? MESHVIS_EXTERNAL | MESHVIS_VC : MESHVIS_VC), SetMeshVisibilityMode (lockerMesh, port ? MESHVIS_EXTERNAL | MESHVIS_VC : MESHVIS_VC);
 	const bool cabin = oapiCameraInternal () && oapiCameraTarget () == GetHandle ();
-	if (!force && lit == lockLit && cabin == lockCabin) return;
-	lockLit = lit, lockCabin = cabin;
+	const bool open = suits.At (0) > 0 || suits.At (1) > 0;
+	if (!force && lit == lockLit && cabin == lockCabin && open == suitsShown) return;
+	lockLit = lit, lockCabin = cabin, suitsShown = open;
 	auto flag = [this](UINT mesh, UINT group, DWORD f, bool on) {
 		DEVMESHHANDLE dev = visual ? GetDevMesh (visual, mesh) : nullptr;
 		if (!dev) return;
@@ -610,6 +617,7 @@ void DeltaGliderV::LockLook (bool force)
 	flag (lockMesh, dgvlock::G_LampLock, 0x2, !lit);
 	flag (noseMesh, dgvnose::G_LampNose, 0x2, !lit);
 	flag (noseMesh, 0, 0x08000000, cabin);
+	flag (0, dgvhull::G_CabinShell, 0x2, cabin && open);                // (the pressure hull's shell runs through the lockers' insides: out of sight from in here)
 	flag (lockMesh, 0, 0x08000000, cabin);                              // (VkMesh::GRP_CABIN: from the seats the cabin's lamps light it)
 }
 
@@ -1487,6 +1495,8 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	if (visual) {                                             // the gimbal panel: always there, it shows itself on the HUD
 		if (!gimbalPanel) gimbalPanel.reset (new DgvGimbalPanel (*this));
 		if (!gimbalPanel->IsActive ()) oapiOpenDialog (gimbalPanel.get ());
+		if (!hint) hint.reset (new DgvHint (*this, *cockpit));
+		if (!hint->IsActive ()) oapiOpenDialog (hint.get ());
 	}
 	if (metFrom < 0 && !GroundContact () && GetAltitude (ALTMODE_GROUND) > 10) metFrom = mjd;
 	const bool park = host.Active () && host.Sys ().Control ("park_brk") != 0; // (mechanical: it holds without power)
@@ -1510,8 +1520,16 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 // ==============================================================
 // Keys (the stock DG's for the same items; see Doc/DeltaGliderV.md)
 
+int DeltaGliderV::clbkConsumeDirectKey (char *kstate)
+{
+	cockpit->Keys (kstate);
+	return 0;
+}
+
 int DeltaGliderV::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
 {
+	if (cockpit->Free () && oapiCameraInternal () && !KEYMOD_CONTROL (kstate) && !KEYMOD_ALT (kstate))
+		for (DWORD k : {OAPI_KEY_W, OAPI_KEY_A, OAPI_KEY_S, OAPI_KEY_D, OAPI_KEY_Q, OAPI_KEY_E}) if (key == k) return 1;   // (they move the pilot)
 	if (!down || KEYMOD_SHIFT (kstate)) return 0;
 	bool ctrl = KEYMOD_CONTROL (kstate), alt = KEYMOD_ALT (kstate);
 	auto toggle = [&](DoorId d) { if (!Command (d, door[d].target < 0.5) && host.CrewLocked ()) Message (host.LockMessage ()); return 1; };
@@ -1530,6 +1548,7 @@ int DeltaGliderV::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
 	if (lamp) { if (!host.Toggle (lamp) && host.CrewLocked ()) Message (host.LockMessage ()); return 1; }
 	if (alt && !ctrl && key == OAPI_KEY_B) return toggle (BAY);
 	if (alt && !ctrl && key == OAPI_KEY_G) { if (gimbalPanel) gimbalPanel->Toggle (); return 1; }
+	if (alt && !ctrl && key == OAPI_KEY_W && oapiCameraInternal () && cockpit->Shown ()) { cockpit->GetUp (); return 1; }
 	if (alt && !ctrl && key == OAPI_KEY_P) { PayloadWindow (); return 1; }
 	if (alt && !ctrl && key == OAPI_KEY_Q) { if (!host.QuickStart () && host.CrewLocked ()) Message (host.LockMessage ()); return 1; }
 	return 0;
@@ -1885,6 +1904,15 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 				return 1;
 			}
 			for (int i = 0; i < 2; i++) for (int k = 0; k < 2; k++) if (name == std::string ("dgv:gimbal_") + (i ? "r" : "l") + (k ? "_yaw" : "_pitch")) { c->value = k ? gimbal[i].yaw : gimbal[i].pitch; return 1; }
+			if (!name.compare (0, 3, "at:") || !name.compare (0, 3, "on:")) {   // (a suit locker, or something in the living module: DgvPayload)
+				const int i = suits.Find (name.c_str () + 3);
+				if (i >= 0) { c->value = name[0] == 'a' ? suits.At (i) : suits.Goal (i); return 1; }
+				const OBJHANDLE m = cockpit->LivingModule ();
+				return m && oapiVesselChannel (m, name.c_str (), &c->value) ? 1 : 0;
+			}
+			if (name == "dgv:view") { c->value = CockpitView (); return 1; }
+			if (name.size () == 9 && !name.compare (0, 8, "dgv:eye_")) { const VECTOR3 e = cockpit->Head (); c->value = name[8] == 'x' ? e.x : name[8] == 'y' ? e.y : e.z; return 1; }
+			if (name == "dgv:on_foot") { c->value = cockpit->Free () && cockpit->Walks () ? 1 : 0; return 1; }
 			if (name == "dgv:gimbal_panel") { c->value = gimbalPanel && gimbalPanel->Open () ? 1 : 0; return 1; }
 			if (name == "dgv:lock_inner") { c->value = airlock.Pos (osys::Airlock::INNER); return 1; }
 			if (name == "dgv:nose_inner") { c->value = nose.Pos (osys::Airlock::INNER); return 1; }
@@ -1903,6 +1931,10 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 		if (!std::strcmp ((const char*)context, "toggle:outer_valve")) return ToggleAirlock (osys::Airlock::OUTER) ? 1 : 0;
 		if (!std::strcmp ((const char*)context, "toggle:nose_in")) return ToggleNose (osys::Airlock::INNER) ? 1 : 0;
 		if (!std::strcmp ((const char*)context, "toggle:nose_out")) return ToggleNose (osys::Airlock::OUTER) ? 1 : 0;
+		if (!std::strncmp ((const char*)context, "use:", 4)) {   // (as a click on it: DgvRoam)
+			const OBJHANDLE m = cockpit->LivingModule ();
+			return suits.Toggle ((const char*)context + 4) || (m && oapiVesselAction (m, (const char*)context)) ? 1 : 0;
+		}
 		if (!std::strcmp ((const char*)context, "toggle:cab_vent")) return ToggleCabinVent () ? 1 : 0;
 		if (!std::strcmp ((const char*)context, "toggle:rad_switch")) return ToggleRadiator () ? 1 : 0;
 		if (!std::strncmp ((const char*)context, "payload:", 8)) {      // (as a scenario's PAYLOAD line; for scripts and tests)

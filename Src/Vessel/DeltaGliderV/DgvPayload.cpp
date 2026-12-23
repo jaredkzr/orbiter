@@ -23,8 +23,16 @@ private:
 	// the living module's inside: beds and table for day and night, its lamps and display. It follows the ship it is
 	// aboard: controls mod_night, mod_light and mod_emer, the module's power, the cabin's air
 	struct Living {
-		UINT mesh = 0, table = 0, beds = 0;
-		double state = 0, drawnAt = -1;                     // 0: day, 1: night
+		UINT mesh = 0, table = 0, beds[2] = {0, 0};
+		// the table and the two beds (right, left): 0 day .. 1 night, and where each is to go; night and day set all three
+		double tableAt = 0, bedAt[2] = {0, 0}, drawnAt = -1;
+		bool tableAway = false, bedDown[2] = {false, false}, night = false;
+		DgvMoves moves;                                     // drawers, lockers, the washroom's door
+		bool read[4] = {false, false, false, false};       // the reading lamps
+		struct Loose { double lift = 0, spin = 0; bool out = false; UINT up = 0, turn = 0; } loose[3];   // two cups and a book: they float while there is no weight
+		double water = 0, load = 0;                         // [s] the tap runs on for; [g]
+		bool weight = true;
+		UINT stream = 0;
 		bool known = false, fresh = true;                  // the first step: at once as the ship has it
 		int look = -1, keys = -1;
 		VISHANDLE visual = nullptr;
@@ -37,9 +45,11 @@ private:
 	ATTACHMENTHANDLE hook = nullptr;
 	void MakeLiving ();
 	void Lamps (bool on, bool emergency);
+	bool Use (const char *id);                              // a hand on something in it
 	void Screen (OBJHANDLE ship);
 };
-const double CHANGE_TIME = 12;                          // [s] from day to night: the table away, then the beds down
+const double CHANGE_TIME = 6;                           // [s] the table away; a bed down
+const char *const LOOSE[3] = {"CupA", "CupB", "Book"};
 
 void DgvPayload::clbkSetClassCaps (FILEHANDLE cfg)
 {
@@ -96,15 +106,28 @@ void DgvPayload::MakeLiving ()
 	ANIMATIONCOMPONENT_HANDLE c = AddAnimationComponent (l.table, 0.15, 0.3, turn (Leg, NLeg, LEG, X, 90), b);
 	AddAnimationComponent (l.table, 0, 0.15, keep (new MGROUP_SCALE (l.mesh, Leg, NLeg, LEG, _V(1, 0.42, 1))), c);
 	// the beds (modelled down): a bench's second half comes out and up, the upper bed down from the wall
-	l.beds = CreateAnimation (1);
 	for (int i = 0; i < 2; i++) {
+		l.beds[i] = CreateAnimation (1);
 		const double s = i ? -1 : 1;
 		UINT *ext = i ? ExtL : ExtR, *bunk = i ? BunkL : BunkR;
 		const UINT next = i ? NExtL : NExtR, nbunk = i ? NBunkL : NBunkR;
-		AddAnimationComponent (l.beds, 0, 0.3, keep (new MGROUP_TRANSLATE (l.mesh, ext, next, EXT_IN * -s)));
-		AddAnimationComponent (l.beds, 0.3, 0.5, keep (new MGROUP_TRANSLATE (l.mesh, ext, next, EXT_DOWN * -1.0)));
-		AddAnimationComponent (l.beds, 0.4, 1, turn (bunk, nbunk, i ? BUNK_L : BUNK_R, Z, s * 90));
+		AddAnimationComponent (l.beds[i], 0, 0.3, keep (new MGROUP_TRANSLATE (l.mesh, ext, next, EXT_IN * -s)));
+		AddAnimationComponent (l.beds[i], 0.3, 0.5, keep (new MGROUP_TRANSLATE (l.mesh, ext, next, EXT_DOWN * -1.0)));
+		AddAnimationComponent (l.beds[i], 0.4, 1, turn (bunk, nbunk, i ? BUNK_L : BUNK_R, Z, s * 90));
 	}
+	l.moves.Create (*this, l.mesh, MOVE, NMOVE);
+	// loose things turn about themselves on their way up; the water comes out of the tap (modelled running)
+	UINT *thing[3] = {CupA, CupB, Book};
+	const UINT count[3] = {NCupA, NCupB, NBook};
+	const VECTOR3 about[3] = {_V(0.48, 0.60, 0.64), _V(-0.36, 0.48, 0.80), _V(0.60, 0.64, 0.48)};
+	for (int i = 0; i < 3; i++) {
+		l.loose[i].up = CreateAnimation (0), l.loose[i].turn = CreateAnimation (0);
+		ANIMATIONCOMPONENT_HANDLE up = AddAnimationComponent (l.loose[i].up, 0, 1, keep (new MGROUP_TRANSLATE (l.mesh, thing[i], count[i], LOOSE_UP[i])));
+		AddAnimationComponent (l.loose[i].turn, 0, 1, turn (thing[i], count[i], LOOSE_AT[i], about[i], 360), up);
+	}
+	static UINT wet[] = {Stream[0], Blob[0]};
+	l.stream = CreateAnimation (0);
+	AddAnimationComponent (l.stream, 0, 1, keep (new MGROUP_SCALE (l.mesh, wet, 2, TAP, _V(0.02, 0.02, 0.02))));
 }
 
 void DgvPayload::clbkPostStep (double simt, double simdt, double mjd)
@@ -114,17 +137,35 @@ void DgvPayload::clbkPostStep (double simt, double simdt, double mjd)
 	const OBJHANDLE ship = GetAttachmentStatus (hook);
 	double night = 0, lamp = 0, power = 0, emer = 0;      // (the emergency lamps have a battery of their own)
 	if (ship) oapiVesselChannel (ship, "sys:ctrl:mod_night", &night), oapiVesselChannel (ship, "sys:ctrl:mod_light", &lamp), oapiVesselChannel (ship, "sys:load:module_env", &power), oapiVesselChannel (ship, "sys:ctrl:mod_emer", &emer);
-	const double to = night > 0.5 ? 1 : 0, was = l.state;
-	if (l.known) l.state += std::clamp (to - l.state, -simdt / CHANGE_TIME, simdt / CHANGE_TIME);
-	else l.state = to, l.known = ship != nullptr;
-	if (l.state != was || l.fresh) {
-		SetAnimation (l.table, std::min (1.0, 2 * l.state));
-		SetAnimation (l.beds, std::max (0.0, 2 * l.state - 1));
+	const bool set = !l.known && ship, dark = night > 0.5;
+	if (set || dark != l.night) {                          // (everything for the night, or for the day)
+		l.night = l.tableAway = l.bedDown[0] = l.bedDown[1] = dark;
+		for (bool &r : l.read) r = dark;
+		if (set) l.known = true, l.tableAt = l.bedAt[0] = l.bedAt[1] = dark;
 	}
+	auto go = [&](double &at, bool to, UINT anim) {        // (no table between beds that are down)
+		const double was = at, step = simdt / CHANGE_TIME;
+		at += std::clamp ((to ? 1.0 : 0.0) - at, -step, step);
+		if (at != was || l.fresh || set) SetAnimation (anim, at);
+	};
+	go (l.tableAt, l.tableAway || l.bedDown[0] || l.bedDown[1] || l.bedAt[0] > 0 || l.bedAt[1] > 0, l.table);
+	for (int i = 0; i < 2; i++) go (l.bedAt[i], l.bedDown[i] && (l.tableAt >= 1 || l.bedAt[i] >= 1), l.beds[i]);
+	l.moves.Step (*this, simdt, l.fresh);
+	if (VESSEL *v = ship ? oapiGetVesselInterface (ship) : nullptr) l.weight = dgvmove::Weight (*v, simdt, l.load, l.weight);
+	for (auto &q : l.loose) {
+		if (l.weight || l.tableAt > 0) q.out = false;
+		const double was = q.lift, spun = q.spin;
+		q.lift += std::clamp ((q.out ? 1.0 : 0.0) - q.lift, -simdt / 1.5, simdt / 5);
+		if (q.out) q.spin = std::fmod (q.spin + simdt / 17, 1);
+		else if (q.spin > 0) q.spin = q.spin > 0.5 ? (q.spin + simdt / 1.5 >= 1 ? 0 : q.spin + simdt / 1.5) : std::max (0.0, q.spin - simdt / 1.5);
+		if (q.lift != was || l.fresh) SetAnimation (q.up, dgvmove::Ease (q.lift));
+		if (q.spin != spun || l.fresh) SetAnimation (q.turn, q.spin);
+	}
+	if (l.water > 0 || l.fresh) l.water = std::max (0.0, l.water - simdt), SetAnimation (l.stream, 1 - std::clamp (std::min (l.water, 8 - l.water) / 1.5, 0.0, 1.0));
 	if (!l.visual) return;
 	Lamps (lamp > 0.5 && power > 0.5, emer > 0.5);
 	const double now = oapiGetSysTime ();
-	const int keys = (lamp > 0.5) | (emer > 0.5) << 1 | (l.state > 0.5) << 2;
+	const int keys = (lamp > 0.5) | (emer > 0.5) << 1 | l.night << 2;
 	if (l.fresh || keys != l.keys || now - l.drawnAt > 0.5) l.drawnAt = now, l.keys = keys, Screen (ship);
 	l.fresh = false;
 }
@@ -133,8 +174,9 @@ void DgvPayload::Lamps (bool on, bool emergency)
 {
 	using namespace dgvliving;
 	Living &l = *living;
-	const bool night = l.state > 0.5, made = l.state >= 1, set = l.state <= 0;
-	const int look = on | night << 1 | made << 2 | set << 3 | emergency << 4;
+	const bool night = l.night, set = l.tableAt <= 0, made[2] = {l.bedAt[0] >= 1, l.bedAt[1] >= 1}, wet = l.water > 0;
+	int look = on | night << 1 | made[0] << 2 | made[1] << 3 | set << 4 | emergency << 5 | (wet && l.weight) << 6 | (wet && !l.weight) << 7;
+	for (int i = 0; i < 4; i++) look |= (on && l.read[i]) << (8 + i);
 	DEVMESHHANDLE dev = look != l.look || l.fresh ? GetDevMesh (l.visual, l.mesh) : nullptr;
 	if (!dev) return;
 	l.look = look;
@@ -145,8 +187,10 @@ void DgvPayload::Lamps (bool on, bool emergency)
 	};
 	show (Day, NDay, on && !night), show (Night, NNight, on && night);
 	show (Emer, NEmer, emergency);
-	show (StrapsL, NStrapsL, made), show (StrapsR, NStrapsR, made), show (Bedding, NBedding, made);
-	show (Things, NThings, set);                          // (cups and book are put away first)
+	show (StrapsR, NStrapsR, made[0]), show (BeddingR, NBeddingR, made[0]), show (StrapsL, NStrapsL, made[1]), show (BeddingL, NBeddingL, made[1]);
+	show (CupA, NCupA, set), show (CupB, NCupB, set), show (Book, NBook, set);   // (cups and book are put away first)
+	show (Stream, NStream, wet && l.weight), show (Blob, NBlob, wet && !l.weight);
+	show (ReadR1, NReadR1, on && l.read[0]), show (ReadR2, NReadR2, on && l.read[1]), show (ReadL1, NReadL1, on && l.read[2]), show (ReadL2, NReadL2, on && l.read[3]);
 }
 
 // the display on the washroom's rear wall, the panel's three keys and the two small displays of the galley: places
@@ -193,7 +237,7 @@ void DgvPayload::Screen (OBJHANDLE ship)
 				d.Text (492, y + 8, s, 24, col, 1);
 			}
 			const DWORD white = C::RGB_ (255, 240, 204), blue = C::RGB_ (143, 180, 255);
-			if (l.state > 0.5) key (0, "NIGHT", true, blue, blue); else key (0, "DAY", true, white, white);
+			if (l.night) key (0, "NIGHT", true, blue, blue); else key (0, "DAY", true, white, white);
 			key (170, "LIGHTS", light > 0.5, white, C::RGB_ (150, 142, 122));
 			d.Text (70, 468, "65 \u00B0C", 36, hot);
 			d.Box (160, 420, 120, 60, C::RGB_ (31, 122, 60)), d.Text (220, 459, "VACANT", 24, text);
@@ -202,9 +246,39 @@ void DgvPayload::Screen (OBJHANDLE ship)
 	oapiReleaseSketchpad (skp);
 }
 
+bool DgvPayload::Use (const char *id)
+{
+	Living &l = *living;
+	for (int i = 0; i < 2; i++) if (!std::strcmp (id, i ? "BedL" : "BedR")) { l.bedDown[i] = !l.bedDown[i], l.tableAway = true; return true; }
+	if (!std::strcmp (id, "Table")) { l.tableAway = !(l.tableAway || l.tableAt > 0); return true; }
+	if (!std::strcmp (id, "Tap")) { l.water = l.water > 0 ? std::min (l.water, 1.5) : 8; return true; }
+	if (!std::strncmp (id, "Read", 4) && id[4] >= '0' && id[4] < '4') { l.read[id[4] - '0'] = !l.read[id[4] - '0']; return true; }
+	for (int i = 0; i < 3; i++) if (!std::strcmp (id, LOOSE[i])) { l.loose[i].out = !l.loose[i].out && !l.weight; return true; }
+	return l.moves.Toggle (id);
+}
+
+// "dgv:night"; "at:<id>" how far open, down or away a part is, "on:<id>" what its last use asked for; the action "use:<id>"
 int DgvPayload::clbkGeneric (int msgid, int prm, void *context)
 {
-	if (msgid == VMSG_CHANNEL_GET && living && !std::strcmp (((VESSELCHANNEL*)context)->name, "dgv:night")) { ((VESSELCHANNEL*)context)->value = living->state; return 1; }
+	if (living && msgid == VMSG_ACTION && !std::strncmp ((const char*)context, "use:", 4)) return Use ((const char*)context + 4) ? 1 : 0;
+	if (living && msgid == VMSG_CHANNEL_GET) {
+		VESSELCHANNEL *c = (VESSELCHANNEL*)context;
+		const std::string name = c->name;
+		const Living &l = *living;
+		auto is = [&](double v) { c->value = v; return 1; };
+		if (name == "dgv:night") return is (0.5 * l.tableAt + 0.25 * (l.bedAt[0] + l.bedAt[1]));   // (0: day .. 1: the table away, both beds down)
+		const bool on = !name.compare (0, 3, "on:");
+		if (on || !name.compare (0, 3, "at:")) {
+			const std::string id = name.substr (3);
+			if (id == "Table") return is (on ? l.tableAway || l.tableAt > 0 : l.tableAt);
+			if (id == "BedR" || id == "BedL") return is (on ? l.bedDown[id == "BedL"] : l.bedAt[id == "BedL"]);
+			if (id == "Tap") return is (l.water > 0);
+			if (id.size () == 5 && !id.compare (0, 4, "Read") && id[4] >= '0' && id[4] < '4') return is (l.read[id[4] - '0']);
+			for (int i = 0; i < 3; i++) if (id == LOOSE[i]) return is (on ? l.loose[i].out : dgvmove::Ease (l.loose[i].lift));
+			const int i = l.moves.Find (id.c_str ());
+			if (i >= 0) return is (on ? l.moves.Goal (i) : l.moves.At (i));
+		}
+	}
 	return VESSEL4::clbkGeneric (msgid, prm, context);
 }
 

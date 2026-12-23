@@ -5,6 +5,7 @@
 #include "Orbitersdk.h"
 #include "DgvDraw.h"
 #include "DgvCameras.h"
+#include "DgvRoam.h"
 #include <memory>
 #include <set>
 #include <string>
@@ -19,8 +20,8 @@ public:
 	// The pages, and the virtual cockpit positions they are: Systems above Main, Docking below, Reactors to the right;
 	// BAR: the strip of page keys under every one of them (no position). SEAT: the position in the pilot's seat, to its left;
 	// PASSENGER: in a passenger's, further to the left: to look, nothing there is in reach; MODULE: standing in the living
-	// module, if it is aboard, further on: its DAY/NIGHT switch is in reach
-	enum PageId { MAIN, SYSTEMS, DOCKING, REACTORS, BAR, NPAGE, SEAT = NPAGE, PASSENGER, MODULE };
+	// module, if it is aboard, further on; FREE: out of the seat, in the cabin. From both the pilot moves about (DgvRoam)
+	enum PageId { MAIN, SYSTEMS, DOCKING, REACTORS, BAR, NPAGE, SEAT = NPAGE, PASSENGER, MODULE, FREE };
 	void Init (int page, UINT mesh);                    // a page's mesh index: its animations (clbkSetClassCaps)
 	void InitSeat (UINT mesh) { seat = mesh; }          // the 3D cockpit's shell: seat, housings
 	bool Load (int id);                                 // clbkLoadVC
@@ -34,6 +35,15 @@ public:
 	int View () const { return view; }
 	void CabinLight (double level) { cabin = level; }   // the cabin lamps, 0..1: here a lamp of the panel's own
 	void Step (double dt);                              // the parts follow the ship's state
+	bool Free () const { return shown && view >= MODULE; }   // out of the seats
+	bool Keys (char *state);                            // held keys: the way to go
+	void GetUp ();                                      // out of the seat, or back into it
+	// what the pointer is over [the view: -1..1, up +]: what a click does there (empty: nothing); help: how long ago it got up [s]
+	std::string Under (double x, double y);
+	double FreeFor () const { return oapiGetSysTime () - freeAt; }
+	bool Walks () const { return roam.Walks (); }
+	OBJHANDLE LivingModule () const { return roam.Module (); }
+	VECTOR3 Head () const { return EyeAt (); }          // the eye of this view (the ship's frame)
 
 private:
 	// a control as its page's header has it
@@ -61,6 +71,22 @@ private:
 	const VECTOR3 &EyeAt () const;                      // the eye of this view, before it leans
 	bool HasModule () const;
 	double leant = 0;                                   // [m] to the right
+	DgvRoam roam;
+	int pax = 0;                                        // the passenger's seat: front left, front right, the two behind
+	double freeAt = -1e9;
+	VECTOR3 camera = {0, 0, 0}, put = {0, 0, 0}, from = {0, 0, 0};       // the eye now; where it came from, on the way to a new place
+	double glide = 1;
+	struct Sight { VECTOR3 eye, right, up, dir; double tx, ty; };
+	Sight Camera () const;                              // the camera in the ship's frame
+	Sight sight = {};                                   // as the pointer's area was last laid out
+	int gripPage = -1, grip = -1;                       // the control under the hand
+	void PutCamera (double dt);
+	void Pointer ();                                    // out of the seat: an area over the whole view, for the pointer's ray
+	struct Pick { DgvRoam::Seen seen; int page = -1, part = -1; double u = 0, v = 0; };
+	Pick At (double x, double y);
+	bool OnQuad (int p, int i, const VECTOR3 &eye, const VECTOR3 &dir, double &u, double &v, double &dist) const;
+	bool Use (const std::string &thing);
+	bool Work (int p, int i, int event, const VECTOR3 &m);   // a control of a page
 	void Top () const;                                  // the area that keeps the menu bar out of the view
 	void StepPage (double dt, bool power);
 	void DrawPage ();
@@ -125,7 +151,8 @@ private:
 	LightEmitter *flood[4] = {};                        // under the glare shield
 	LightEmitter *fill = nullptr;                       // the cabin lamps' light, from behind the pilot
 	LightEmitter *emer[2] = {};                         // its emergency lamps
-	LightEmitter *room[3] = {};                         // the living module's lamps
+	LightEmitter *room[2] = {};                         // the living module's lamps
+	LightEmitter *read[4] = {}, *wash = nullptr, *suit[2] = {};   // the module's reading lamps; the washroom's; the suit lockers'
 	LightEmitter *lens[4] = {};                         // the two in the ceiling, the airlock's and the nose airlock's, seen from the seat
 	double cabin = 0;
 	double light = 0.4, lightShown = -1, frostShown = -1;                // the PANEL knob

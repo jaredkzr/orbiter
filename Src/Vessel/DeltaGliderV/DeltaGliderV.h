@@ -27,7 +27,9 @@ struct DgvDoor {
 
 class DgvCockpit;
 class DgvPayloadWindow;
+#include "DgvMove.h"
 class DgvGimbalPanel;
+class DgvHint;
 
 class DeltaGliderV : public VESSEL4 {
 public:
@@ -42,6 +44,7 @@ public:
 	void clbkVisualDestroyed (VISHANDLE vis, int refcount) override;
 	void clbkPreStep (double simt, double simdt, double mjd) override;
 	int clbkConsumeBufferedKey (DWORD key, bool down, char *kstate) override;
+	int clbkConsumeDirectKey (char *kstate) override;
 	bool clbkLoadGenericCockpit () override;
 	bool clbkLoadVC (int id) override;
 	bool clbkVCMouseEvent (int id, int event, VECTOR3 &p) override;
@@ -93,6 +96,8 @@ public:
 	void SetGimbalAuto (bool on);                       // (to manual: they stay where they are)
 	void SetGimbal (int engine, Gimbal to);
 	bool GimbalPower () const { return Powered ("hydraulics"); }
+	DgvMoves &Suits () { return suits; }
+	void Notice (const std::string &text) { Message (text); }
 	int CockpitView () const;                           // the page or seat looked from (-1: none of them)
 
 	enum DoorId { GEAR, NOSE, HATCH, RCOVER, RADIATOR, BRAKE, BAY, HOVER, NDOOR };
@@ -157,8 +162,12 @@ private:
 	UINT anim_gimbalYaw[2], anim_gimbalPitch[2];
 	void Gimbals (double simdt, bool hydraulics);
 	std::unique_ptr<DgvGimbalPanel> gimbalPanel;
+	std::unique_ptr<DgvHint> hint;
 	osys::Airlock airlock;
 	UINT lockMesh = 0, anim_lockIn = 0, anim_lockOut = 0;
+	UINT lockerMesh = 0;                                        // the suit lockers in it (DgvLockerMesh.h)
+	DgvMoves suits;
+	bool suitsShown = false;
 	UINT noseMesh = 0, anim_noseIn = 0, anim_noseOut = 0;       // the same of the airlock in the nose
 	bool noseShown = false;                                     // its inside seen from outside, through the open hatch
 	bool lockLit = false, lockSeen = false, lockCabin = false;                     // its lamp's lens; is the chamber's mesh shown outside, drawn as a cabin's inside

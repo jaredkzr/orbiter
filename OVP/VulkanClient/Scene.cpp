@@ -1291,6 +1291,7 @@ bool Scene::DetectCameraCut ()
 	OBJHANDLE tgt = oapiCameraTarget ();
 	int mode = oapiCameraMode ();
 	bool inside = oapiCameraInternal ();
+	nearPlane = inside ? 0.05 : 0.1;                         // (a head that moves about a cabin comes close to its walls)
 	VECTOR3 tp{};
 	if (tgt) oapiGetGlobalPos (tgt, &tp);
 	VECTOR3 rel = camPos - tp;

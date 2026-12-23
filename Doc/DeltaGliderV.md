@@ -235,6 +235,24 @@ to see the panels:
 Ctrl+Left once more is a **passenger's seat**: a view only, nothing is in reach (Ctrl+Right leads back). With the living
 module aboard, Ctrl+Left leads on into it.
 
+**Out of the seat** (Alt+W, SEAT once more while seated, or Ctrl+Up from a passenger's seat): the pilot moves about the cabin, the
+airlocks and the living module. In free fall they float; with weight (on the ground, in the air, under thrust) they walk, step
+over sills, stoop under door frames and climb down into the footwell. Walls, furniture and shut doors stop them.
+
+| | |
+|---|---|
+| W A S D | ahead, left, back, right, the way the head is turned |
+| E, Q | floating: up, down. On foot: climb up, get down |
+| right mouse button | look round, all the way |
+| click | use what is under the pointer; words beside it say what a click does |
+| Alt+W | back to the pilot's seat |
+
+Within reach (about 1.2 m) every switch of the panel works as from the seat. Besides: both airlocks' doors and hatches, by the leaf or
+the hand wheel beside it, under the same rules as their switches (none shuts on the one in it); the seats, to sit down in; the two
+suit lockers in the nose. In the living module: table, each bed by itself (the table goes first), drawers, lockers, the food warmer,
+the washroom's door, reading lamps, the water tap, the keys on its panel; without weight the cups and the book float when let go.
+While out of the seat these letters are the pilot's: A and D do not reach the ship.
+
 The menu bar keeps out of both; the pointer at the screen's upper edge brings it back. Over Systems, Docking and Reactors
 the info boxes in the corners hide too.
 
@@ -331,6 +349,7 @@ with the tanks well down. Test: `DGVHoverTest`.
 | Alt+K | cabin light |
 | Alt+P | payload window |
 | Alt+G | gimbal panel |
+| Alt+W | out of the seat, and back (virtual cockpit) |
 | Alt+Q | quick start (every system on, reactors on at once) |
 
 The Systems MFD (mode key E): pages POWER (reactors, battery, buses and every
@@ -389,7 +408,7 @@ its air, temperature and the days the supplies last. Its keys, also in the paylo
 
 | Key | Control | |
 |---|---|---|
-| DAY / NIGHT | `mod_night` | table up or beds down (12 s); by night the reading lamps burn in place of the ceiling lamps |
+| DAY / NIGHT | `mod_night` | table up or both beds down (12 s; each by itself: click it); by night the reading lamps burn in place of the ceiling lamps |
 | LIGHTS | `mod_light` | the module's lamps; they need its supply (`module_env`: main bus A, bay breaker) |
 | EMER | `mod_emer` | red emergency lamps on a battery of their own: they burn with the ship dark (the battery does not run down) |
 
@@ -446,7 +465,7 @@ way out is the docking port's own hatch: eight petals that open outwards, 0.7 m 
 - The outer hatch is refused while a vessel is docked, the nosecone is not open, or the inner hatch is open to space or thin air. The
   nosecone stays open as long as the outer hatch does.
 - A trip costs the chamber's air, about 3 kg. The O2 / N2 REGULATOR fills the cabin up again from the oxygen store and from 32 kg of
-  nitrogen, enough for about four fillings of the whole cabin or thirteen trips.
+  nitrogen, enough for about three fillings of the whole cabin or thirteen trips.
 - **CABIN VENT** (Systems page, under a guard) is the way out if the airlock cannot be used: it lets out all the cabin's air. The crew
   put their suits on first and take them off when the cabin can be breathed in again, about ten minutes after the vent is shut. There
   are two suits: with more people aboard it is refused, unless the living module is there for the others to wait in. The airlock's inner
@@ -477,7 +496,10 @@ Tanks not listed in `PRPLEVEL` start empty (Orbiter's rule).
 
 `dgv:gear`, `dgv:nose`, `dgv:hatch`, `dgv:rcover`, `dgv:radiator`, `dgv:brake`:
 positions 0..1 (set 0/1 to command them); `dgv:passengers`: 0 to 4 (set on the ground or docked); `dgv:locked`: 1 when the crew is
-incapacitated; and every `sys:*` channel and action of the systems host
+incapacitated; `dgv:view`: the cockpit view (5 the seat, 6 a passenger's, 7 the module, 8 out of the seat), `dgv:eye_x`, `_y`, `_z`:
+the eye in the ship's frame, `dgv:on_foot`; `on:<id>` and `at:<id>` (0..1): what a thing in the cabin was last told and how far it
+is (`BedR`, `BedL`, `Table`, `Tap`, `Read0` to `Read3`, `CupA`, `CupB`, `Book`, and the names in `DgvPayloadMesh.h` and `DgvLockerMesh.h`
+MOVE), action `use:<id>` as a click on it; and every `sys:*` channel and action of the systems host
 (`Doc/Systems.md`, SystemsHost).
 
 ## Tests
@@ -489,3 +511,5 @@ nose cone), `DGVThrustTest` (reactors drive the engines), `DGVBusLossTest`
 `DGVRecordTest` → `DGVPlaybackTest`, `DGVWarpTest` (four days at 10 000×).
 Engine-level: `Systems.Reactor`, `Systems.LongRun "[reactor]"` (on
 `Tests/Systems/dgv_nuclear.json`, the same systems).
+Moving about: `Person.Mover`, `Person.Cabin` (the shipped meshes: every room can be reached, floating and on foot, and nothing leaks
+out), `Input.DGVCabin` (keys and clicks in the game).
