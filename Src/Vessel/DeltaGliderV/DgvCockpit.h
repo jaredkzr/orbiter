@@ -6,6 +6,7 @@
 #include "DgvDraw.h"
 #include "DgvCameras.h"
 #include "DgvRoam.h"
+#include "DgvLoose.h"
 #include <memory>
 #include <set>
 #include <string>
@@ -42,6 +43,8 @@ public:
 	void GetUp ();                                      // out of the seat, or back into it
 	// what the pointer is over [the view: -1..1, up +]: what a click does there (empty: nothing); help: how long ago it got up [s]
 	std::string Under (double x, double y);
+	void PointerAt (double x, double y) { pointX = x, pointY = y; }   // where it is [as above], each frame
+	DgvLoose &Loose () { return loose; }
 	double FreeFor () const { return oapiGetSysTime () - freeAt; }
 	bool Walks () const { return roam.Walks (); }
 	OBJHANDLE LivingModule () const { return roam.Module (); }
@@ -74,6 +77,7 @@ private:
 	bool HasModule () const;
 	double leant = 0;                                   // [m] to the right
 	DgvRoam roam;
+	DgvLoose loose;
 	int pax = 0;                                        // the passenger's seat: front left, front right, the two behind
 	double freeAt = -1e9;
 	VECTOR3 camera = {0, 0, 0}, put = {0, 0, 0}, from = {0, 0, 0};       // the eye now; where it came from, on the way to a new place
@@ -86,10 +90,19 @@ private:
 	static bool TwoButtons (const char *name);          // a control on which the right button does something of its own
 	bool InReach (int p, int i, double u, double v);    // out of the seat: near enough, and nothing before it
 	void Pointer ();                                    // out of the seat: an area over the whole view, for the pointer's ray
-	struct Pick { DgvRoam::Seen seen; int page = -1, part = -1; double u = 0, v = 0; };
+	struct Pick { DgvRoam::Seen seen; int page = -1, part = -1, loose = -1; double u = 0, v = 0; };   // (loose: one of the small things)
 	Pick At (double x, double y);
 	bool OnQuad (int p, int i, const VECTOR3 &eye, const VECTOR3 &dir, double &u, double &v, double &dist) const;
 	bool Use (const std::string &thing);
+	void Small (double own);                            // the loose things and the overhead pod, a step on
+	void PodAreas ();                                   // in the pilot's seat: areas over the pod's lamps and outlets, and the mascot
+	int grab = -1;                                      // the pod's lamp under the hand (0, 1): it follows the pointer
+	double grabbed = 0;                                 // [s] for so long
+	bool throws = false;                                // the button is down with something in the hand
+	double pointX = 0, pointY = 0;
+	LightEmitter *podLight[2] = {};
+	int podShown = -1, hiss = 0;
+	double hissNow = 0;
 	bool Work (int p, int i, int event, const VECTOR3 &m);   // a control of a page
 	void Top () const;                                  // the area that keeps the menu bar out of the view
 	void StepPage (double dt, bool power);

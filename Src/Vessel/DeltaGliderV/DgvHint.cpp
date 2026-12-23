@@ -10,8 +10,9 @@ DgvHint::DgvHint (DeltaGliderV &s, DgvCockpit &c) : ImGuiDialog ((std::string ("
 
 void DgvHint::Display ()
 {
-	if (oapiGetFocusObject () != ship.GetHandle () || !cockpit.Free () || !oapiCameraInternal ()) return;
 	const ImGuiIO &io = ImGui::GetIO ();
+	if (io.DisplaySize.x > 1 && io.DisplaySize.y > 1) cockpit.PointerAt (2 * io.MousePos.x / io.DisplaySize.x - 1, 1 - 2 * io.MousePos.y / io.DisplaySize.y);
+	if (oapiGetFocusObject () != ship.GetHandle () || !cockpit.Free () || !oapiCameraInternal ()) return;
 	const ImVec2 size = io.DisplaySize;
 	if (size.x < 1 || size.y < 1) return;
 	ImDrawList *dl = ImGui::GetBackgroundDrawList ();

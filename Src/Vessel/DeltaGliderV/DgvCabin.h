@@ -12,17 +12,18 @@
 #include "DgvPanelSeat.h"
 #include "DgvPanelSys.h"
 #include "DgvLockerMesh.h"
+#include "DgvLooseMesh.h"
 #include "DgvPayloadMesh.h"
 #include "Solids.h"
 #include <vector>
 
 namespace dgvcabin {
 
-enum MeshId { MAIN, SYS, DOCK, RX, BAR, SEAT, LOCK, NOSE, HULL, MODULE, LOCKERS, NMESH };
-const char *const FILES[NMESH] = {"dgvp", "dgvp_sys", "dgvp_dock", "dgvp_rx", "dgvp_bar", "dgvp_seat", "dgvp_lock", "dgvp_nose", "dgvb", "Payloads/living_module_in", "dgvp_lockers"};
+enum MeshId { MAIN, SYS, DOCK, RX, BAR, SEAT, LOCK, NOSE, HULL, MODULE, LOCKERS, THINGS, NMESH };
+const char *const FILES[NMESH] = {"dgvp", "dgvp_sys", "dgvp_dock", "dgvp_rx", "dgvp_bar", "dgvp_seat", "dgvp_lock", "dgvp_nose", "dgvb", "Payloads/living_module_in", "dgvp_lockers", "dgvp_rack"};
 
 // the parts; those from LOCK_IN on have a place of their own
-enum Part { PANEL, PAGE_SYS, PAGE_DOCK, PAGE_RX, STRIP, PILOT, PAX, LOCK_WALLS, NOSE_WALLS, WINDOWS, SUITS, ROOM,
+enum Part { PANEL, PAGE_SYS, PAGE_DOCK, PAGE_RX, STRIP, PILOT, PAX, LOCK_WALLS, NOSE_WALLS, WINDOWS, SUITS, RACK, ROOM,
 	LOCK_IN, LOCK_OUT, NOSE_IN, COLLAR, PORT, PETAL, PETAL_END = PETAL + 8,
 	TABLE_A = PETAL_END, TABLE_B, TABLE_LEG, BUNK_L, BUNK_R, EXT_L, EXT_R,
 	LOOSE, LOOSE_END = LOOSE + 3, MOVE = LOOSE_END, MOVE_END = MOVE + dgvliving::NMOVE,   // the module's cups and book; its drawers, lockers, the washroom's door
@@ -68,6 +69,9 @@ inline std::vector<Piece> Pieces ()
 	add (LOOSE, MODULE, list (dgvliving::CupA, dgvliving::NCupA)), add (Part (LOOSE + 1), MODULE, list (dgvliving::CupB, dgvliving::NCupB)), add (Part (LOOSE + 2), MODULE, list (dgvliving::Book, dgvliving::NBook));
 	for (int i = 0; i < dgvliving::NMOVE; i++) add (Part (MOVE + i), MODULE, list (dgvliving::MOVE[i].grp, dgvliving::MOVE[i].ngrp));
 	add (SUITS, LOCKERS, list (dgvlockers::Body, dgvlockers::NBody));
+	std::vector<unsigned> still;                           // (the rack without what comes and goes on the overhead pod)
+	for (unsigned i = 0; i < dgvloose::RACK_GROUPS; i++) if (i != dgvloose::LAMP[0] && i != dgvloose::LAMP[1] && i != dgvloose::SHUT[0] && i != dgvloose::SHUT[1]) still.push_back (i);
+	add (RACK, THINGS, still);
 	for (int i = 0; i < dgvlockers::NMOVE; i++) add (Part (SUIT + i), LOCKERS, list (dgvlockers::MOVE[i].grp, dgvlockers::MOVE[i].ngrp));
 	return out;
 }

@@ -126,6 +126,8 @@ public:
 	void StopwatchReset () { swSum = 0; if (swFrom >= 0) swFrom = oapiGetSimMJD (); }
 	double MainHydrogen () const { return ph_main ? GetPropellantMass (ph_main) / std::max (1.0, GetPropellantMaxMass (ph_main)) : 0; }
 	PROPELLANT_HANDLE Tank (bool rcs) const { return rcs ? ph_rcs : ph_main; }
+	struct Pod { bool lamp[2] = {false, false}, vent[2] = {false, false}; VECTOR3 aim[2] = {{-0.22, 0.62, 6.10}, {0.22, 0.62, 6.10}}; } pod;   // over the pilot: reading lamps and where they shine, air outlets (left, right)
+	bool Blows () const { return Powered ("scrubber"); }       // the cabin's fan
 	double frost = 0, pane = -1;                               // the windscreen: how far iced over [0..1], its inner pane's temperature [K] (-1: not yet known)
 	double HoverLift () const { double f = 0; for (int i = 0; i < 3; i++) if (th_hover[i]) f += hoverMax[i] * GetThrusterIsp (th_hover[i]) / GetThrusterIsp0 (th_hover[i]); return f; } // [N] in this air, all three at full thrust
 	double RcsPropellant () const { return ph_rcs ? GetPropellantMass (ph_rcs) / std::max (1.0, GetPropellantMaxMass (ph_rcs)) : 0; }

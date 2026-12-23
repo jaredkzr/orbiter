@@ -534,6 +534,7 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 	lockerMesh = AddMesh (oapiLoadMeshGlobal ("DeltaGliderV\\dgvp_lockers"));
 	SetMeshVisibilityMode (lockerMesh, MESHVIS_VC);
 	suits.Create (*this, lockerMesh, dgvlockers::MOVE, dgvlockers::NMOVE);
+	cockpit->Loose ().Create ();
 }
 
 // ==============================================================
@@ -836,7 +837,14 @@ void DeltaGliderV::clbkLoadStateEx (FILEHANDLE scn, void *status)
 		if (!std::strncmp (s, "SYS ", 4)) { host.ParseLine (s); continue; }
 		if (!std::strncmp (s, "CLOCK ", 6)) { std::sscanf (s + 6, "%lf %lf %lf", &metFrom, &swSum, &swFrom); continue; }
 		if (!std::strncmp (s, "FROST ", 6)) { std::sscanf (s + 6, "%lf %lf", &frost, &pane); frost = std::clamp (frost, 0.0, 1.0); continue; }
-		if (suits.ParseLine (s)) continue;
+		if (suits.ParseLine (s) || cockpit->Loose ().ParseLine (s)) continue;
+		if (!std::strncmp (s, "POD ", 4)) {
+			int l[2], v[2];
+			VECTOR3 a[2];
+			if (std::sscanf (s + 4, "%d %d %d %d %lf %lf %lf %lf %lf %lf", l, l + 1, v, v + 1, &a[0].x, &a[0].y, &a[0].z, &a[1].x, &a[1].y, &a[1].z) == 10)
+				for (int i = 0; i < 2; i++) pod.lamp[i] = l[i] != 0, pod.vent[i] = v[i] != 0, pod.aim[i] = a[i];
+			continue;
+		}
 		if (!std::strncmp (s, "PAYLOAD ", 8)) {
 			std::string err;
 			if (!bay->Load (s + 8, err)) oapiWriteLogV ("DeltaGliderV: %s: PAYLOAD %s", GetName (), err.c_str ());
@@ -898,6 +906,11 @@ void DeltaGliderV::clbkSaveState (FILEHANDLE scn)
 	if (!bay->Items ().empty ()) oapiWriteScenario_string (scn, (char*)"PAYLOAD", (char*)bay->Save ().c_str ());
 	for (auto &l : bay->SaveContents ()) oapiWriteScenario_string (scn, (char*)"PAYLOAD_LEFT", (char*)l.c_str ());
 	suits.Save (scn);
+	cockpit->Loose ().Save (scn);
+	if (pod.lamp[0] || pod.lamp[1] || pod.vent[0] || pod.vent[1]) {
+		std::snprintf (buf, sizeof buf, "%d %d %d %d  %.3f %.3f %.3f  %.3f %.3f %.3f", pod.lamp[0], pod.lamp[1], pod.vent[0], pod.vent[1], pod.aim[0].x, pod.aim[0].y, pod.aim[0].z, pod.aim[1].x, pod.aim[1].y, pod.aim[1].z);
+		oapiWriteScenario_string (scn, (char*)"POD", buf);
+	}
 	host.SaveState (scn);
 }
 
@@ -1484,12 +1497,13 @@ void DeltaGliderV::Frost (double dt)
 	if (!host.Active () || dt <= 0) return;
 	const auto &sys = host.Sys ();
 	const double cab = sys.Therm ().Temp ("cabin"), hull = sys.Therm ().Temp ("hull_up");
-	const double to = hull + 0.75 * (cab - hull) + (Powered ("windshield") ? 45 : 0);
+	const double blown = Blows () ? 0.5 * (pod.vent[0] + pod.vent[1]) : 0;   // (the overhead outlets' air sweeps the panes)
+	const double to = hull + (0.75 + 0.10 * blown) * (cab - hull) + (Powered ("windshield") ? 45 : 0);
 	pane = pane < 0 ? to : to + (pane - to) * std::exp (-dt / 60);
 	const double moist = std::clamp (sys.Air ().Pressure ("cabin") / 101325.0, 0.0, 1.0);
 	double rate = 0;                                          // [1/s]
 	if (pane < 271) rate = moist * std::min (1.0, (271 - pane) / 25) / 240;
-	else if (pane > 273.15) rate = -std::min (1.0, (pane - 273.15) / 10) / 60;
+	else if (pane > 273.15) rate = -std::min (1.0, (pane - 273.15) / 10) / 60 * (1 + 0.8 * blown);
 	if (moist < 0.05) rate -= 1.0 / 300;                      // (no air: it sublimes)
 	frost = std::clamp (frost + rate * dt, 0.0, 1.0);
 }
@@ -1966,6 +1980,17 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 				const OBJHANDLE m = cockpit->LivingModule ();
 				return m && oapiVesselChannel (m, name.c_str (), &c->value) ? 1 : 0;
 			}
+			if (!name.compare (0, 10, "dgv:loose:")) {              // dgv:loose:pen:x, :y, :z, :out, :held
+				const DgvLoose &l = cockpit->Loose ();
+				const size_t k = name.find (':', 10);
+				const int i = k == std::string::npos ? -1 : l.Find (name.substr (10, k - 10).c_str ());
+				if (i < 0) return 0;
+				const std::string q = name.substr (k + 1);
+				const VECTOR3 p = l.At (i);
+				c->value = q == "x" ? p.x : q == "y" ? p.y : q == "z" ? p.z : q == "out" ? l.Out (i) : l.Held () == i;
+				return 1;
+			}
+			for (int i = 0; i < 2; i++) if (name == (i ? "dgv:pod_lamp_r" : "dgv:pod_lamp_l") || name == (i ? "dgv:pod_vent_r" : "dgv:pod_vent_l")) { c->value = name[8] == 'l' ? pod.lamp[i] : pod.vent[i]; return 1; }
 			if (name == "dgv:touched") { c->value = cockpit->Touched (); return 1; }
 			if (name == "dgv:view") { c->value = CockpitView (); return 1; }
 			if (name.size () == 9 && !name.compare (0, 8, "dgv:eye_")) { const VECTOR3 e = cockpit->Head (); c->value = name[8] == 'x' ? e.x : name[8] == 'y' ? e.y : e.z; return 1; }
