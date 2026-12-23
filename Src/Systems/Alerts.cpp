@@ -48,7 +48,7 @@ void Alerts::Step(double dt, const AlertInputs& in, bool failuresEnabled)
 	bool impair = false, incap = false;
 	std::string why;
 
-	if (in.hasCrewVolume) {
+	if (in.hasCrewVolume && !in.suited) {
 		struct Check { const char* code; double value; Limits lim; std::string reasonText; };
 		const Check checks[] = {
 			{"O2_LOW", in.pO2, {19000, 16000, 14000, 10000, true, "CABIN O2 LOW"}, Fmt("Cabin O2 fell to %.1f kPa", in.pO2 / 1000)},
@@ -83,6 +83,7 @@ void Alerts::Step(double dt, const AlertInputs& in, bool failuresEnabled)
 	};
 	supply("O2_STORE_LOW", in.o2Fraction, "O2 SUPPLY LOW");
 	supply("H2_STORE_LOW", in.h2Fraction, "H2 SUPPLY LOW");
+	supply("N2_STORE_LOW", in.n2Fraction, "N2 SUPPLY LOW");
 	for (const auto& n : in.nodes) {
 		if (n.maxTemp <= 0) continue;
 		if (n.temp > n.maxTemp) active.push_back({"NODE_HOT:" + n.id, AlertLevel::Warning, Upper(n.id) + " HOT"});

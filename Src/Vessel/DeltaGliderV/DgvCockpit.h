@@ -126,7 +126,7 @@ private:
 	LightEmitter *fill = nullptr;                       // the cabin lamps' light, from behind the pilot
 	LightEmitter *emer[2] = {};                         // its emergency lamps
 	LightEmitter *room[3] = {};                         // the living module's lamps
-	LightEmitter *lens[3] = {};                         // the two in the ceiling and the airlock's, seen from the seat
+	LightEmitter *lens[4] = {};                         // the two in the ceiling, the airlock's and the nose airlock's, seen from the seat
 	double cabin = 0;
 	double light = 0.4, lightShown = -1, frostShown = -1;                // the PANEL knob
 	double wheelAt = 0, trimAt = 0;

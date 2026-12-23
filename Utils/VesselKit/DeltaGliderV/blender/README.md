@@ -12,6 +12,8 @@ turnaround drawings `refs/front.png`, `side.png`, `back.png`, `top.png`.
 | `dgv_kit.py` | mesh builder for machinery (turned parts, pipes, strips, plates, hinge arms), its palette of finishes, and the linkages: `jack` and `brace` follow a moving part through its whole travel |
 | `dgv_mech.py` | the machinery itself: landing gear, wells, door hinges and jacks, bay, radiators, docking port, engines, lamps, instruments. All of it is flagged 0x100 except the legs, tyres, bells and throats |
 | `dgv_lock.py` | the airlock's chamber and its two sliding doors (`dgvp_lock.msh`, exported by `dgv_panel.py` with the cockpit's pages) |
+| `dgv_nosevessel.py` | the shape of the airlock in the nose, shared by the hull (shell, wheel well, docking well) and its inside |
+| `dgv_nose.py` | that inside: chamber, inner hatch, suit lockers, the lowered deck before it (`dgvp_nose.msh`, exported by `dgv_panel.py`) |
 | `dgv_bells.py` | what is on the engine bells (hoops, coolant pipes, gimbal jacks) and in the thruster ports (lip, liner, injector face, bolts) |
 | `dgv_mech_uv.py` | texture coordinates for all the machinery (one 4096² atlas, `dgvb_mech`) and its bake: place, normal, distance to the nearest edge, finish and occlusion of each texel |
 | `dgv_mech_paint.py` | outside Blender: paints `dgvb_mech` by finish (enamel, primer, machined, chrome, hose, tyre ...; `LOOK`), with edge wear, grease at the pins and rounded-edge normals |

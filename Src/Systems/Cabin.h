@@ -1,5 +1,5 @@
 // Ship systems engine: cabin atmosphere. Gas volumes hold moles of O2, CO2 and an
-// inert fill; the crew breathe; a regulator adds O2, a scrubber removes CO2;
+// inert fill; the crew breathe; regulators add O2 and inert gas, a scrubber removes CO2;
 // leaks and valve links move gas between volumes and the outside.
 #pragma once
 #include "Description.h"

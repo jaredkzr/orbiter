@@ -68,8 +68,70 @@ TEST_CASE ("out into space and back: only the airlock's air is lost", "[airlock]
 	CHECK (s.Air ().Pressure ("airlock") < 100);
 	CHECK (s.Air ().Pressure ("cabin") == Approx (p0).epsilon (0.03));
 	run (false, false, 5);
-	run (true, false, 60);
-	CHECK (a.Pos (Airlock::INNER) == 1);
+	run (true, false, 10);
 	const double share = 8.7 / (8.7 + 3);                          // the cabin's air fills both
-	CHECK (s.Air ().Pressure ("cabin") == Approx (p0 * share).epsilon (0.05));
+	CHECK (s.Air ().Pressure ("cabin") < p0 * (share + 0.1));
+	run (true, false, 400);                                        // and the stores make it good
+	CHECK (a.Pos (Airlock::INNER) == 1);
+	CHECK (s.Air ().Pressure ("cabin") == Approx (p0).epsilon (0.03));
+}
+
+// the nose airlock and the cabin's vent, their controls set as the ship sets them (DeltaGliderV::NoseHatches, CabinVent)
+struct Shipped {
+	ShipSystems s; Environment env; double t = 0;
+	Shipped () { Description d; std::string e; REQUIRE (LoadDescriptionFile (DGV_SYSTEMS, d, e)); REQUIRE (s.Load (d, e)); REQUIRE (s.ApplyPreset ("running", 0)); env.atmPressure = 0; }
+	void Run (double secs) { for (double k = 0; k < secs; k += 0.1, t += 0.1) s.Step (t, 0.1, env); }
+	double P (const char *v) const { return s.Air ().Pressure (v); }
+	double Has (const char *id) { return s.Store ().Mass (s.Store ().Find (id)); }
+};
+
+TEST_CASE ("out through the nose: the chamber's air is lost and the cabin filled up again", "[airlock][shipped]")
+{
+	Shipped x; Airlock a;
+	auto run = [&](bool in, bool out, double secs) {
+		const bool on[2] = {in, out};
+		x.s.SetControl ("nose_in", in, x.t); x.s.SetControl ("nose_vent", out, x.t);
+		for (double k = 0; k < secs; k += 0.1) {
+			a.Step (0.1, on, {x.P ("cabin"), x.P ("nose"), 0});
+			x.s.SetControl ("nose_in_open", a.Open (Airlock::INNER), x.t); x.s.SetControl ("nose_out_open", a.Open (Airlock::OUTER), x.t);
+			x.Run (0.1);
+		}
+	};
+	const double p0 = x.P ("cabin"), n0 = x.Has ("n2");
+	run (false, true, 60);
+	CHECK (a.Pos (Airlock::OUTER) == 1);
+	CHECK (x.P ("nose") < 100);
+	CHECK (x.P ("cabin") == Approx (p0).epsilon (0.03));
+	run (false, false, 5); run (true, false, 400);
+	CHECK (a.Pos (Airlock::INNER) == 1);
+	CHECK (x.P ("cabin") == Approx (p0).epsilon (0.03));
+	CHECK (n0 - x.Has ("n2") == Approx (2.4).margin (0.4));          // [kg] the chamber's nitrogen
+}
+
+TEST_CASE ("the cabin vented for an EVA: suits on, nobody harmed; filled again from the stores", "[airlock][shipped]")
+{
+	Shipped x;
+	x.s.SetFailuresEnabled (true);
+	const double p0 = x.P ("cabin");
+	x.s.SetControl ("suited", 1, x.t); x.s.SetControl ("cab_vent", 1, x.t);
+	x.Run (400);
+	CHECK (x.P ("cabin") < 1000);
+	CHECK (x.Has ("n2") == Approx (32).margin (0.01));                // the regulators stay shut
+	CHECK (x.s.Warn ().Crew () == CrewStatus::Nominal);
+	for (auto &q : x.s.Warn ().Active ()) CHECK (q.code != "PRESS_LOW");
+	x.s.SetControl ("cab_vent", 0, x.t);
+	x.Run (900);
+	CHECK (x.P ("cabin") == Approx (p0).epsilon (0.04));
+	CHECK (x.s.Air ().PO2 ("cabin") > 19000);
+	CHECK (x.Has ("n2") > 3 * 8.0 - 1);                               // enough for three more
+	x.s.SetControl ("suited", 0, x.t); x.Run (90);
+	CHECK (x.s.Warn ().Crew () == CrewStatus::Nominal);
+}
+
+TEST_CASE ("without suits an empty cabin harms the crew", "[airlock][shipped]")
+{
+	Shipped x;
+	x.s.SetFailuresEnabled (true); x.s.SetControl ("cab_vent", 1, x.t);
+	x.Run (400);
+	CHECK (x.s.Warn ().Crew () == CrewStatus::Incapacitated);
 }

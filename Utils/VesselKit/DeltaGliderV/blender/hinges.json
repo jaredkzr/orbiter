@@ -520,7 +520,6 @@
    {
     "groups": [
      "DockCollar2",
-     "DockHatch",
      "DockMech",
      "DockRing"
     ],
@@ -579,6 +578,144 @@
     "t": [
      0.0,
      0.55
+    ]
+   }
+  ],
+  "nosehatch": [
+   {
+    "angle": -86.0,
+    "axis": [
+     0.92388,
+     -0.38268,
+     0.0
+    ],
+    "groups": [
+     "DockPetal1"
+    ],
+    "modelledAt": 0.0,
+    "ref": [
+     0.1408,
+     -0.045,
+     8.52
+    ]
+   },
+   {
+    "angle": -86.0,
+    "axis": [
+     0.38268,
+     -0.92388,
+     0.0
+    ],
+    "groups": [
+     "DockPetal2"
+    ],
+    "modelledAt": 0.0,
+    "ref": [
+     0.34,
+     -0.2442,
+     8.52
+    ]
+   },
+   {
+    "angle": -86.0,
+    "axis": [
+     -0.38268,
+     -0.92388,
+     -0.0
+    ],
+    "groups": [
+     "DockPetal3"
+    ],
+    "modelledAt": 0.0,
+    "ref": [
+     0.34,
+     -0.5258,
+     8.52
+    ]
+   },
+   {
+    "angle": -86.0,
+    "axis": [
+     -0.92388,
+     -0.38268,
+     -0.0
+    ],
+    "groups": [
+     "DockPetal4"
+    ],
+    "modelledAt": 0.0,
+    "ref": [
+     0.1408,
+     -0.725,
+     8.52
+    ]
+   },
+   {
+    "angle": -86.0,
+    "axis": [
+     -0.92388,
+     0.38268,
+     0.0
+    ],
+    "groups": [
+     "DockPetal5"
+    ],
+    "modelledAt": 0.0,
+    "ref": [
+     -0.1408,
+     -0.725,
+     8.52
+    ]
+   },
+   {
+    "angle": -86.0,
+    "axis": [
+     -0.38268,
+     0.92388,
+     0.0
+    ],
+    "groups": [
+     "DockPetal6"
+    ],
+    "modelledAt": 0.0,
+    "ref": [
+     -0.34,
+     -0.5258,
+     8.52
+    ]
+   },
+   {
+    "angle": -86.0,
+    "axis": [
+     0.38268,
+     0.92388,
+     0.0
+    ],
+    "groups": [
+     "DockPetal7"
+    ],
+    "modelledAt": 0.0,
+    "ref": [
+     -0.34,
+     -0.2442,
+     8.52
+    ]
+   },
+   {
+    "angle": -86.0,
+    "axis": [
+     0.92388,
+     0.38268,
+     0.0
+    ],
+    "groups": [
+     "DockPetal8"
+    ],
+    "modelledAt": 0.0,
+    "ref": [
+     -0.1408,
+     -0.045,
+     8.52
     ]
    }
   ],
@@ -4050,8 +4187,15 @@
   "Dark",
   "DockCollar1",
   "DockCollar2",
-  "DockHatch",
   "DockMech",
+  "DockPetal1",
+  "DockPetal2",
+  "DockPetal3",
+  "DockPetal4",
+  "DockPetal5",
+  "DockPetal6",
+  "DockPetal7",
+  "DockPetal8",
   "DockRing",
   "ElevonL",
   "ElevonR",

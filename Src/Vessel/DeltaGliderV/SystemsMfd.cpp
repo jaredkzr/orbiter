@@ -37,7 +37,7 @@ std::vector<std::string> SystemsMfd::Switches (const DeltaGliderV *dg)
 	DeltaGliderV *d = const_cast<DeltaGliderV*>(dg);
 	if (!d->Host().Active ()) return out;
 	for (auto &c : d->Host().Sys().Desc().controls)
-		if (c.positions == 2 && c.id != "rad_deployed" && c.id != "module" && c.id.compare (0, 4, "mod_") && c.id.compare (0, 5, "open_") && c.id.compare (0, 5, "lock_") && c.id.compare (0, 9, "cargo_arm") && c.id != "h2_dump" && c.id != "rx_count" && c.id.compare (0, 3, "cb_") && c.id.compare (0, 4, "rx1_") && c.id.compare (0, 4, "rx2_")) // (the guarded ones and the breakers: on the panel)
+		if (c.positions == 2 && c.id != "rad_deployed" && c.id != "module" && c.id.compare (0, 4, "mod_") && c.id.compare (0, 5, "open_") && c.id.compare (0, 5, "lock_") && c.id != "nose_vent" && c.id != "nose_in_open" && c.id != "nose_out_open" && c.id != "suited" && c.id.compare (0, 9, "cargo_arm") && c.id != "h2_dump" && c.id != "rx_count" && c.id.compare (0, 3, "cb_") && c.id.compare (0, 4, "rx1_") && c.id.compare (0, 4, "rx2_")) // (the guarded ones and the breakers: on the panel)
 			out.push_back (c.id);
 	return out;
 }
@@ -110,6 +110,9 @@ bool SystemsMfd::Update (oapi::Sketchpad *skp)
 		std::snprintf (buf, sizeof buf, "Temp  %6.1f K (set %.0f)", s.Therm().Temp ("cabin"), s.Control ("cabin_temp_set")); Line (skp, row++, buf);
 		int o2 = s.Store().Find ("o2");
 		if (o2 >= 0) { std::snprintf (buf, sizeof buf, "O2 store %5.1f kg", s.Store().Mass (o2)); Line (skp, row++, buf); }
+		const int n2 = s.Store().Find ("n2");
+		if (n2 >= 0) { std::snprintf (buf, sizeof buf, "N2 store %5.1f kg", s.Store().Mass (n2)); Line (skp, row++, buf); }
+		std::snprintf (buf, sizeof buf, "Nose airlock %5.1f kPa", s.Air().Pressure ("nose") / 1e3); Line (skp, row++, buf);
 		int c = (int)s.Warn().Crew ();
 		std::snprintf (buf, sizeof buf, "Crew: %s", CREW[c]);
 		Line (skp, row++, buf, c ? AMBER : GREEN);
@@ -159,6 +162,9 @@ bool SystemsMfd::ConsumeKeyBuffered (DWORD key)
 			if (sw[cursor] == "rad_switch") dg->ToggleRadiator ();
 			else if (sw[cursor] == "inner_valve") dg->ToggleAirlock (osys::Airlock::INNER);
 			else if (sw[cursor] == "outer_valve") dg->ToggleAirlock (osys::Airlock::OUTER);
+			else if (sw[cursor] == "nose_in") dg->ToggleNose (osys::Airlock::INNER);
+			else if (sw[cursor] == "nose_out") dg->ToggleNose (osys::Airlock::OUTER);
+			else if (sw[cursor] == "cab_vent") dg->ToggleCabinVent ();
 			else h.Toggle (sw[cursor]);
 		}
 		InvalidateDisplay (); return true;

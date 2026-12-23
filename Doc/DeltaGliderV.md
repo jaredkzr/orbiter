@@ -419,7 +419,7 @@ its air, temperature and the days the supplies last. Its keys, also in the paylo
 - A new payload: `Config/DeltaGliderV/Payloads/<id>.json` (sizes, mass, contents, its drawing), a class file
   `Config/Vessels/DGV_<id>.cfg` like the others and a mesh. `Systems.PayloadBay` checks the file and every combination.
 
-## The airlock
+## The airlock to the bay
 
 Behind the cabin's rear door lies the airlock's chamber (3 m³), behind that the bay. Both doors draw back into the chamber
 and slide aside; look round from a passenger's seat, or down into the open bay, to see them. The switches AIRLOCK INNER and
@@ -429,9 +429,30 @@ AIRLOCK OUTER work them: OPEN first evens out the pressure on both sides, then t
   door first"). In air of the cabin's pressure, or with the living module behind the outer door, both may stand open.
 - With the living module aboard both doors open by themselves, so that its air joins the cabin's; taken off, the outer shuts.
 - The advisories AIRLOCK INNER OPEN and AIRLOCK OUTER OPEN say what stands open. In space a cycle costs the chamber's air:
-  the cabin falls to about 75 kPa as it fills the chamber again, and only its oxygen comes back.
+  the cabin falls to about 75 kPa as it fills the chamber again, until the O2 / N2 regulator has made it good.
 - Channels `dgv:lock_inner`, `dgv:lock_outer` (0 shut .. 1 open), `sys:press:airlock` (Pa); actions `toggle:inner_valve`,
   `toggle:outer_valve`. The rules: `Src/Systems/Airlock.h`.
+
+## The airlock in the nose
+
+For work outside. Between the cabin's front wall and the docking ring lies a chamber of 2.6 m³ (with the ring out). The way in is
+the round hatch behind the instrument panel, over the lowered deck at the pilot's feet; it swings up under the chamber's roof. The
+way out is the docking port's own hatch: eight petals that open outwards, 0.7 m wide. Two lockers in its sides hold a soft suit each.
+
+1. Open the nosecone (K, or its lever on the Docking page) and wait until it is fully open.
+2. NOSE LOCK INNER (Docking page) opens the inner hatch: in; shut it again.
+3. NOSE LOCK OUTER, under its guard: the valve lets the chamber's air out, then the hatch opens.
+
+- The outer hatch is refused while a vessel is docked, the nosecone is not open, or the inner hatch is open to space or thin air. The
+  nosecone stays open as long as the outer hatch does.
+- A trip costs the chamber's air, about 3 kg. The O2 / N2 REGULATOR fills the cabin up again from the oxygen store and from 32 kg of
+  nitrogen, enough for about four fillings of the whole cabin or thirteen trips.
+- **CABIN VENT** (Systems page, under a guard) is the way out if the airlock cannot be used: it lets out all the cabin's air. The crew
+  put their suits on first and take them off when the cabin can be breathed in again, about ten minutes after the vent is shut. There
+  are two suits: with more people aboard it is refused, unless the living module is there for the others to wait in. The airlock's inner
+  door has to be shut.
+- Channels `dgv:nose_inner`, `dgv:nose_outer` (0 shut .. 1 open), `sys:press:nose`, `sys:store:n2`; actions `toggle:nose_in`,
+  `toggle:nose_out`, `toggle:cab_vent`.
 
 ## The Systems failures option
 

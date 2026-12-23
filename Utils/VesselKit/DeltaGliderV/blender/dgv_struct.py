@@ -17,6 +17,7 @@ Moving panels are mesh groups under 3 m (0.3 x the vessel's size): the game neve
 All numbers in Orbiter's frame (x right, y up, z forward)."""
 
 import math
+import dgv_nosevessel as NV
 import bpy, bmesh
 from mathutils import Vector, Matrix
 import dgv_lib as L
@@ -399,10 +400,16 @@ def build (col, sol, section, W, fin_dense=None, more=()):
 	VOLUMES.clear ()
 	VOLUMES.update ({'tanks': mk.volumes, 'hydrogen m3': round (sum (v for _, v in mk.volumes), 2), 'fit': mk.fit})
 
-	# --- the crew tunnel from the cabin's front bulkhead to the docking collar: over the nose wheel's well, then
-	# down to the collar's axis. Part of the pressure shell's group: cut at the nose section's joint with it
-	ty = [(z_a, 0.20), (7.05, 0.20), (7.30, 0.16), (7.45, 0.04), (7.58, -0.16), (7.71, DOCK_Y)]
-	mk.fitted ('tunnel', [(z, 0, y, 0.54, 0.54) for z, y in ty], mat='shell', mirror=False, n=24, expo=2.0, inset=0.07, ends=(False, False), vol=False)
+	# --- the airlock in the nose (dgv_nosevessel): over and ahead of the nose wheel's well, to the docking collar. Part of the
+	# pressure shell's group: cut at the nose section's joint with it
+	bm = mk.bm ('shell'); rows = []
+	for z in [NV.Z0 - NV.WALL] + sorted ({p[0] for p in NV.PROF} | {7.03, 7.15, 7.48, 8.0}): rows.append ([bm.verts.new (B ((x, y, z))) for x, y in NV.section (z, NV.WALL)])
+	m = len (rows[0])
+	for a, b in zip (rows, rows[1:]):
+		for k in range (m): bm.faces.new ((a[k], b[k], b[(k + 1) % m], a[(k + 1) % m]))
+	for z, cy, cr, row, f in ((NV.Z0 - NV.WALL, NV.HATCH_Y, NV.HATCH_R, rows[0], 1), (NV.Z1, NV.DOCK_Y, NV.MOUTH, rows[-1], -1)):
+		inn = [bm.verts.new (B ((q[0], q[1], z))) for _, q in NV.wall (z, cy, cr, NV.WALL)]
+		for k in range (m): bm.faces.new ((row[k], row[(k + 1) % m], inn[(k + 1) % m], inn[k])[::f])
 
 	# --- the reactors: a thick containment vessel in each pod, between its thrust frames
 	rz = [(-4.62, 0.0), (-4.66, 0.30), (-4.74, 0.47), (-4.86, 0.53)]

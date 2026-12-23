@@ -52,6 +52,7 @@ public:
 	SystemsHost &Host () { return host; }
 	void Message (const std::string &text);
 	static const int MAX_PASSENGERS = 4;
+	static const int SUITS = 2;                         // in the nose airlock's lockers
 	int Passengers () const;                            // aboard, besides the pilot: they breathe
 	bool Board (int n);                                 // so many aboard from now on (on the ground or docked only)
 
@@ -65,6 +66,9 @@ public:
 	// the airlock between cabin and bay: its doors by the switches inner_valve and outer_valve
 	const osys::Airlock &Lock () const { return airlock; }
 	bool ToggleAirlock (osys::Airlock::Door d);
+	double NoseHatch (osys::Airlock::Door d) const { return nose.Pos (d); }
+	bool ToggleNose (osys::Airlock::Door d);            // the nose airlock's hatches
+	bool ToggleCabinVent ();                            // the cabin's air let out, everybody in it in a suit
 	bool SetDown (int item);                            // the bay's item
 	struct OnGround { OBJHANDLE h; std::string type; double dist; };
 	std::vector<OnGround> Nearby () const;              // those it can take up, the nearest first
@@ -155,11 +159,19 @@ private:
 	std::unique_ptr<DgvGimbalPanel> gimbalPanel;
 	osys::Airlock airlock;
 	UINT lockMesh = 0, anim_lockIn = 0, anim_lockOut = 0;
+	UINT noseMesh = 0, anim_noseIn = 0, anim_noseOut = 0;       // the same of the airlock in the nose
+	bool noseShown = false;                                     // its inside seen from outside, through the open hatch
 	bool lockLit = false, lockSeen = false, lockCabin = false;                     // its lamp's lens; is the chamber's mesh shown outside, drawn as a cabin's inside
 	void LockLook (bool force);
 	bool airlockSeen = false;                                   // (loaded: its doors at once as they stand)
 	osys::Airlock::Air AirlockAir () const;
 	void AirlockDoors (double simdt);
+	osys::Airlock::Air NoseAir () const;
+	bool Docked () const { return DockCount () && DockingStatus (0); }
+	void NoseHatches (double simdt);
+	void CabinSuits ();
+	osys::Airlock nose;                                 // the airlock in the nose: its hatches
+	bool noseSeen = false;
 	bool PutDown (int section, const VECTOR3 &at);              // (also played back)
 	bool PutAboard (OBJHANDLE h, const std::string &type);
 	void FeedFromBay (double simdt);                            // the payloads' oxygen, food and hydrogen into the ship's own

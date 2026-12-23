@@ -10,6 +10,7 @@ of what they are bolted to, or have their own linkage (dgv_kit.jack, brace). Wha
 `Mech`. right-hand parts are built and mirrored."""
 
 import math
+import dgv_nosevessel as NV
 import bpy, bmesh
 from mathutils import Vector, Matrix
 import dgv_lib as L
@@ -296,26 +297,23 @@ def wells (col, S, GEAR, HOVER, EYE):
 	# ---------------- the nose wheel's well: frames on roof and walls, lines, boxes
 	x0, x1, z0, z1 = GEAR['nose']['well']; top = GEAR['nose']['top']
 	bot = lambda z: float (S.hull.bottom (0.345, z) or -1.25)
-	for z in (4.95, 5.30, 5.65, 6.02, 6.50, 6.72, 7.20):
-		k.strip ([(-.33, top, z), (.33, top, z)], -Y, .018, .032 if z > 5.7 else .020, 'primer', lip=.012)
-		for s in (1, -1): k.strip ([(s * .33, top, z), (s * .33, bot (z) + .09, z)], -X * s, .016, .024, 'primer', lip=.011)
+	up = lambda z: min (top, NV.floor (z, NV.WALL)) if z > NV.Z0 else top          # (ahead the airlock's floor is its roof)
+	for z in (4.95, 5.30, 5.65, 6.02, 6.50, 6.72, 7.24):
+		k.strip ([(-.33, up (z), z), (.33, up (z), z)], -Y, .018, .032 if z > 5.7 else .020, 'primer', lip=.012)
+		for s in (1, -1): k.strip ([(s * .33, up (z), z), (s * .33, bot (z) + .09, z)], -X * s, .016, .024, 'primer', lip=.011)
 	for s in (1, -1):
 		k.strip ([(s * .33, -.78, 4.76), (s * .33, -.78, 6.90)], -X * s, .014, .017, 'primer', lip=.010)
 		k.strip ([(s * .33, bot (6.0) + .100, 4.76), (s * .33, bot (7.0) + .100, 7.34)], -X * s, .020, .014, 'alu')          # (the door's landing, with its seal)
 		for z in (4.85, 5.48, 6.2, 6.85): k.bolt ((s * .316, -.78, z), -X * s, .006, .005)
 	R = .33
-	k.line ([(R, -.58, 4.80), (R, -.58, 5.75), (R, -.68, 5.85), (R, -.68, 6.80), (R, -.86, 6.88)], .0085, -X, 'steel', off=.032)
-	k.line ([(R, -.61, 4.80), (R, -.61, 5.74), (R, -.71, 5.84), (R, -.71, 6.78), (R, -.89, 6.86)], .0085, -X, 'steel', off=.032)
-	k.line ([(-R, -.55, 4.80), (-R, -.55, 6.30), (-R, -.66, 6.45), (-R, -.66, 7.30)], .011, X, 'alu', off=.034)
-	k.line ([(-R, -.60, 4.80), (-R, -.60, 7.05), (-R, -.75, 7.12), (-R, -.75, 7.32)], .006, X, 'orange', off=.032, every=.2)
+	k.line ([(R, -.58, 4.80), (R, -.58, 5.75), (R, -.68, 5.85), (R, -.68, 6.74), (R, -1.0, 6.82)], .0085, -X, 'steel', off=.032)
+	k.line ([(R, -.61, 4.80), (R, -.61, 5.74), (R, -.71, 5.84), (R, -.71, 6.72), (R, -1.03, 6.80)], .0085, -X, 'steel', off=.032)
+	k.line ([(-R, -.55, 4.80), (-R, -.55, 6.30), (-R, -.66, 6.45), (-R, -.66, 6.86), (-R, -.97, 7.06), (-R, -1.0, 7.32)], .011, X, 'alu', off=.034)
+	k.line ([(-R, -.60, 4.80), (-R, -.60, 6.80), (-R, -.72, 6.92), (-R, -1.03, 7.06), (-R, -1.06, 7.32)], .006, X, 'orange', off=.032, every=.2)
 	k.line ([(-R, -.625, 4.80), (-R, -.625, 6.4)], .006, X, 'black', off=.032, every=.25)
-	# an accumulator on the front wall, the valve block and the junction box
-	k.turn ((-.20, -.50, 7.27), -Y, [(0, 0), (.03, .004), (.046, .03), (.046, .24), (.03, .266), (.012, .270), (.012, .29), (0, .29)], 20, 'blue')
-	for y in (-.57, -.70): k.band ((-.20, y, 7.27), Y, .046, .050, -.009, .009, 20, 'steel')
-	k.box ((-.20, -.63, 7.325), (.09, .20, .04), 'alu'); k.pipe ([(-.20, -.79, 7.27), (-.20, -.86, 7.27), (-.05, -.86, 7.31), (.10, -.80, 7.31)], .007, 8, 'steel')
-	k.box ((.15, -.74, 7.315), (.16, .13, .066), 'alu', ch=.006)
-	for i in range (4): k.cyl ((.09 + .04 * i, -.675, 7.315), (.09 + .04 * i, -.635, 7.315), .013, 10, 'dark' if i % 2 else 'brass'); k.pipe ([(.09 + .04 * i, -.80, 7.315), (.09 + .04 * i, -.88 - .02 * i, 7.315), (.31, -.90 - .02 * i, 7.31)], .005, 6, 'steel')
-	k.box ((.20, -.52, 7.325), (.17, .10, .046), 'grey', ch=.005); k.bolts ((.20, -.52, 7.302), -Z, .042, 4, .004, .003)
+	# on the front wall, under the airlock's floor: the valve block
+	k.box ((.10, -1.04, 7.322), (.30, .09, .050), 'alu', ch=.006)
+	for i in range (4): k.cyl ((.01 + .06 * i, -.992, 7.322), (.01 + .06 * i, -.965, 7.322), .012, 10, 'dark' if i % 2 else 'brass')
 	k.box ((0, -.60, 4.775), (.30, .18, .044), 'grey', ch=.006); k.box ((0, -.60, 4.802), (.25, .13, .010), 'dark', ch=.003)
 	for i in range (3): k.pipe ([(-.09 + .09 * i, -.69, 4.785), (-.09 + .09 * i, -.86, 4.785), (-.20 + .09 * i, -1.0, 4.775)], .009, 8, 'black')
 	k.box ((.24, -.445, 5.05), (.10, .034, .16), 'yellow', ch=.004)          # (the uplock)
@@ -676,21 +674,28 @@ def dock (col, S, NOSEP, W, YLE):
 		k.pipe (edge, .0068, 8, 'steel', bend=.0)
 		k.plate ([(-.10, 0), (-.06, .062), (.06, .062), (.10, 0)], P (a, .3965, .006), tan (a), Z, .004, 'dark', holes=[[(-.05, .012), (-.03, .046), (.03, .046), (.05, .012)]])
 		k.box (P (a, .398, .030), (.040, .012, .034), 'yellow', u=tan (a), v=rad (a), ch=.003)
-	# the hatch, set back in the bore: rim, ribs, handle, window, equalising valve; the alignment target
-	h0 = zf - .22; H = c + Z * h0
-	k.band (H, Z, .335, .378, 0, .016, 64, 'alu', back=True)
-	k.turn (H, Z, [(.335, .002), (.30, .016), (.20, .026), (.115, .028)], 48, 'white')
-	for i in range (12):
-		a = 2 * math.pi * (i + .5) / 12; k.strip ([H + rad (a) * .125 + Z * .027, H + rad (a) * .21 + Z * .024, H + rad (a) * .325 + Z * .005], Z, .014, .012, 'white')
-		k.box (H + rad (a) * .355 + Z * .020, (.030, .040, .014), 'steel', u=tan (a), v=rad (a), ch=.003)
-	k.turn (H, Z, [(.116, .02), (.116, .042, 'alu'), (.108, .046, 'alu'), (.092, .046, 'alu'), (.090, .032, 'dark'), (0, .032, 'black')], 36, 'alu')
-	# (the target: a white cross on the window's cover, a second one standing out on its post before it)
-	for u, v in ((X, Y), (Y, X)): k.box (H + Z * .0335, (.150, .010, .003), 'whitemark', u=u, v=v, ch=.0005)
-	k.hoop (H + Z * .034, Z, .070, .0022, 40, 5, 'whitemark')
-	k.cyl (H + Z * .03, H + Z * .135, .0045, 10, 'dark'); k.turn (H + Z * .135, Z, [(0, -.002), (.020, -.002), (.020, .002), (0, .002)], 20, 'black')
-	for u, v in ((X, Y), (Y, X)): k.box (H + Z * .139, (.066, .006, .003), 'whitemark', u=u, v=v, ch=.0005)
-	k.pipe ([H + X * .16 - Y * .07 + Z * .02, H + X * .16 - Y * .07 + Z * .065, H + X * .16 + Y * .07 + Z * .065, H + X * .16 + Y * .07 + Z * .02], .008, 8, 'yellow', bend=.025)
-	k.turn (H - X * .20 - Y * .10 + Z * .02, Z, [(.022, 0), (.022, .018), (.017, .022), (0, .022)], 16, 'red')
+	# the hatch, set back in the bore: eight petals, each hinged at the rim, that open outwards past the ring's face (they stand
+	# between the guide petals); closed, their seams at the top, bottom and sides are the alignment target's cross
+	zh = zf - .22; H = c + Z * zh; ai, th = .368, .020; hw = ai * math.tan (math.pi / 8)
+	oct_ = [(ai / math.cos (math.pi / 8) * math.sin (math.pi / 4 * i), ai / math.cos (math.pi / 8) * math.cos (math.pi / 4 * i)) for i in range (8)]
+	k.plate ([(.401 * math.cos (2 * math.pi * i / 64), .401 * math.sin (2 * math.pi * i / 64)) for i in range (64)], H - Z * .024, X, Y, .040, 'alu', holes=[oct_], ch=0)
+	# (seals on the inner side, which the petals lift off as they open: round the frame, and on each petal over its seam with the next)
+	for i in range (8):
+		q0, q1 = [H + X * x * .994 + Y * y * .994 - Z * (th + .0035) for x, y in (oct_[i], oct_[(i + 1) % 8])]; k.strip ([q0, q1], -Z, .022, .004, 'dark')
+	for i in range (8):
+		a = math.pi / 8 + math.pi / 4 * i; u, v = rad (a), tan (a); g = Kit (); M_ = H - Z * th / 2; e = .0015
+		w_ = rad (math.pi / 4 * (i + 1)); g.strip ([M_ + w_ * .010 - Z * (th / 2 + .001), M_ + w_ * (ai / math.cos (math.pi / 8) - .014) - Z * (th / 2 + .001)], -Z, .014, .003, 'dark')
+		g.plate ([(.012, -.004), (ai - .002, -hw + 2 * e), (ai - .002, hw - 2 * e), (.012, .004)], M_, u, v, th, 'white', ch=.002)
+		for sg in (1, -1):          # (each face: a stiffened pan, a latch at the rim)
+			F_ = M_ + Z * sg * th / 2; g.plate ([(.13, -.034), (.30, -.100), (.325, -.100), (.325, .100), (.30, .100), (.13, .034)], F_ + Z * sg * .002, u, v, .005, 'alu')
+			g.strip ([F_ + u * .10 + Z * sg * .004, F_ + u * .315 + Z * sg * .004], Z * sg, .012, .005, 'white')
+			g.box (F_ + u * .345 + Z * sg * .004, (.050, .016, .007), 'steel', u=v, v=u, ch=.002)
+			for q in (-.075, .075): g.bolt (F_ + u * .313 + v * q + Z * sg * .0045, Z * sg, .005, .003)
+		# its half of a white line along the seam at 0, 90, 180 or 270 degrees
+		w = Vector ((math.sin (math.radians (90 * ((i + 1) // 2))), math.cos (math.radians (90 * ((i + 1) // 2))), 0)); t_ = (u - w * u.dot (w)).normalized ()
+		g.box (M_ + w * .085 + t_ * .0068 + Z * (th / 2 + .001), (.130, .008, .002), 'whitemark', u=w, v=t_, ch=0)
+		g.cyl (H + u * ai - v * .11, H + u * ai + v * .11, .0045, 8, 'steel')
+		o = g.object ('DockPetal%d' % (i + 1), col); L.hinge (o, 'nosehatch', H + u * ai, v, 86, toward=(0, 0, 1)); S.reg (o)
 	# (the bore's wall: rails and cable runs)
 	for i in range (6):
 		a = 2 * math.pi * (i + .25) / 6; k.strip ([P (a, .3985, -.20), P (a, .3985, -.06)], -rad (a), .022, .008, 'alu')
@@ -704,9 +709,9 @@ def dock (col, S, NOSEP, W, YLE):
 		if S.nose_room (q, .012): st.bolt (q, Z, .007, .006)
 	for i in range (8):          # (tracks along the tunnel's wall behind the stowed ring, with a guide block at the end)
 		a = 2 * math.pi * (i + .5) / 8
-		st.strip ([C + rad (a) * rw + Z * -.36, C + rad (a) * rw + Z * -.97], -rad (a), .030, .012, 'alu', lip=.010)
+		st.strip ([C + rad (a) * rw + Z * -.36, C + rad (a) * rw + Z * -.46], -rad (a), .030, .012, 'alu', lip=.010)
 		st.box (C + rad (a) * (rw - .016) + Z * -.40, (.044, .030, .060), 'steel', u=tan (a), v=rad (a), ch=.004)
-	for i in range (1): st.hoop (C + Z * (-.60 - .24 * i), Z, rw - .006, .008, 48, 4, 'primer')
+	st.band (C + Z * -.468, Z, NV.MOUTH - .004, NV.MOUTH + .030, 0, .012, 72, 'dark')          # (the seal round the collar)
 	for i in range (4):
 		a = math.pi / 4 + i * math.pi / 2; d = -rad (a) + Z * .9; p = C + rad (a) * (rw - .014) + Z * -.385
 		a2 = a + .20; p = C + rad (a2) * (rw - .016) + Z * -.42; d = -rad (a2) * .5 + Z
@@ -1074,5 +1079,27 @@ def airlock_opening (w=.80, y0=-.46, y1=1.07, z=2.82):
 		for f in near ():
 			c = L.B (M @ f.calc_center_median ())
 			if abs (c.x) < w / 2 and y0 < c.y < y1: dead.append (f)
+		n[name] = len (dead); bmesh.ops.delete (bm, geom=dead, context='FACES'); bm.to_mesh (o.data); bm.free ()
+	return n
+
+def nose_chamber ():
+	"""the fixed parts make way for the airlock in the nose (dgv_nosevessel): the well's roof, frames and what else stood there"""
+	n = {}
+	for name in ('Inner', 'MechFwd', 'MechNose', 'Structure'):
+		o = bpy.data.objects[name]; M = o.matrix_world; inv = M.inverted (); bm = bmesh.new (); bm.from_mesh (o.data); g = NV.WALL - .004
+		lo, hi = NV.Z0 - g, NV.Z1
+		def near ():
+			out = []
+			for f in bm.faces:
+				p = [L.B (M @ v.co) for v in f.verts]
+				if max (q.z for q in p) > lo and min (q.z for q in p) < hi and min (abs (q.x) for q in p) < .60 and min (q.y for q in p) < .70 and max (q.y for q in p) > -1.0: out.append (f)
+			return out
+		if name in ('Inner', 'Structure'):          # (small pieces go whole)
+			cut = [((0, 0, z), (0, 0, 1)) for z in [lo] + [p[0] for p in NV.PROF[1:]]] + [((sx * (.55 + g), 0, 0), (1, 0, 0)) for sx in (1, -1)]
+			for a, b in zip (NV.PROF, NV.PROF[1:]):
+				for k, q in ((1, -1), (2, 1)): cut.append (((0, a[k] + q * g, a[0]), (0, b[0] - a[0], a[k] - b[k])))
+			for co, no in cut:
+				geom = list ({e for f in near () for e in [f, *f.edges, *f.verts]}); bmesh.ops.bisect_plane (bm, geom=geom, dist=1e-5, plane_co=inv @ L.B (Vector (co)), plane_no=(inv.to_3x3 () @ L.B (Vector (no))).normalized ())
+		dead = [f for f in near () if NV.inside (L.B (M @ f.calc_center_median ()), g - .002)]
 		n[name] = len (dead); bmesh.ops.delete (bm, geom=dead, context='FACES'); bm.to_mesh (o.data); bm.free ()
 	return n

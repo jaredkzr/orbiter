@@ -227,6 +227,24 @@ lua is ("module_night", ctl ("mod_night"), 1)
 lua oapi.set_panel (5)
 wait 10
 
+# the nose airlock on the Docking page: the inner hatch opens; the outer one, out of its guard, is refused with the nosecone shut
+lua oapi.set_panel (2)
+wait 30
+waitfor @vc.122
+click @vc.122
+wait 3
+lua is ("nose_inner_on", ctl ("nose_in"), 1)
+click @vc.122
+wait 3
+lua is ("nose_inner_off", ctl ("nose_in"), 0)
+click @vc.124
+wait 30
+click @vc.123
+wait 3
+lua is ("nose_outer_refused", ctl ("nose_out"), 0)
+lua oapi.set_panel (5)
+wait 10
+
 # and back to a page by its key
 lua look (0, -30)
 wait 25

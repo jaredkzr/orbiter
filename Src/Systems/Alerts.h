@@ -14,12 +14,13 @@ enum class CrewStatus { Nominal, Impaired, Incapacitated };
 
 struct AlertInputs {
 	bool hasCrewVolume = false;                 // no crew volume: no cabin alerts, crew never harmed
+	bool suited = false;                        // the crew in their suits: the cabin's air is no matter to them
 	double pO2 = 0, pCO2 = 0, pressure = 0, cabinTemp = 0;
 	struct Bus { std::string id; bool powered; bool demand; };
 	std::vector<Bus> buses;
 	std::vector<std::pair<std::string, double>> batteries;   // id, state of charge
 	std::vector<std::string> shedLoads;                      // switched on, but no power for them
-	double o2Fraction = -1, h2Fraction = -1;                 // store fill; -1 = no such store
+	double o2Fraction = -1, h2Fraction = -1, n2Fraction = -1;                 // store fill; -1 = no such store
 	struct Node { std::string id; double temp, maxTemp; };
 	std::vector<Node> nodes;
 	struct Reactor { std::string id; int state; bool hot; bool offOnBattery; bool inhibited = false, damage = false, ruined = false; }; // state: Electrical::RxState

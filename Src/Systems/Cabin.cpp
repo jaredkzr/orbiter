@@ -124,19 +124,25 @@ void Cabin::Step(double dt, const Environment& env, const NumFn& temp, const Num
 
 	if (crewVol >= 0 && crew > 0) {
 		Vol& v = vols[crewVol];
-		v.nO2 = std::max(0.0, v.nO2 - crew * kO2PerPersonDay / kDay * dt / kMolarO2);
-		v.nCO2 += crew * kCO2PerPersonDay / kDay * dt / kMolarCO2;
+		if (!desc.crew.suits.empty() && control(desc.crew.suits) != 0)          // (in their suits: on the ship's oxygen, what they breathe out stays in them)
+			stores->Draw(stores->FindKind("o2"), crew * kO2PerPersonDay / kDay * dt);
+		else {
+			v.nO2 = std::max(0.0, v.nO2 - crew * kO2PerPersonDay / kDay * dt / kMolarO2);
+			v.nCO2 += crew * kCO2PerPersonDay / kDay * dt / kMolarCO2;
+		}
 		stores->Draw(stores->FindKind("food"), crew * dt / kDay);
 	}
 	for (auto& r : desc.regulators) {
 		int i = Index(r.volume);
-		if (i < 0 || !(r.load.empty() || loadPowered(r.load))) continue;
+		if (i < 0 || !(r.load.empty() || loadPowered(r.load)) || (!r.inhibit.empty() && control(r.inhibit) != 0)) continue;
 		Vol& v = vols[i];
-		double needMol = (r.setpoint - P(v, v.nO2)) * v.d.volume / (kR * v.T);
+		double& gas = r.inert ? v.nInert : v.nO2;
+		const double molar = r.inert ? kMolarInert : kMolarO2;
+		double needMol = (r.setpoint - P(v, gas)) * v.d.volume / (kR * v.T);
 		if (needMol <= 0) continue;
-		double kg = std::min(needMol * kMolarO2, r.maxFlow * dt);
+		double kg = std::min(needMol * molar, r.maxFlow * dt);
 		kg = stores->Draw(stores->Find(r.store), kg);
-		v.nO2 += kg / kMolarO2;
+		gas += kg / molar;
 	}
 	for (auto& s : desc.scrubbers) {
 		int i = Index(s.volume);

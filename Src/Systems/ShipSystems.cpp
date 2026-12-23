@@ -155,6 +155,7 @@ void ShipSystems::Step(double simt, double dt, const Environment& env)
 	AlertInputs in;
 	if (!desc.crew.volume.empty()) {
 		in.hasCrewVolume = true;
+		in.suited = !desc.crew.suits.empty() && control(desc.crew.suits) != 0;
 		in.pO2 = cabin.PO2(desc.crew.volume); in.pCO2 = cabin.PCO2(desc.crew.volume);
 		in.pressure = cabin.Pressure(desc.crew.volume);
 		for (auto& v : desc.volumes) if (v.id == desc.crew.volume) in.cabinTemp = therm.Temp(v.node);
@@ -162,7 +163,8 @@ void ShipSystems::Step(double simt, double dt, const Environment& env)
 	for (auto& b : desc.buses) in.buses.push_back({b.id, elec.BusPowered(b.id), elec.BusDemand(b.id) > 0});
 	for (auto& id : elec.BatteryIds()) in.batteries.push_back({id, elec.BatterySoc(id)});
 	in.shedLoads = elec.ShedLoads();
-	int o2 = stores.FindKind("o2"), h2 = stores.FindKind("h2");
+	int o2 = stores.FindKind("o2"), h2 = stores.FindKind("h2"), n2 = stores.FindKind("n2");
+	if (n2 >= 0 && stores.Capacity(n2) > 0) in.n2Fraction = stores.Mass(n2) / stores.Capacity(n2);
 	if (o2 >= 0 && stores.Capacity(o2) > 0) in.o2Fraction = stores.Mass(o2) / stores.Capacity(o2);
 	if (h2 >= 0 && stores.Capacity(h2) > 0) in.h2Fraction = stores.Mass(h2) / stores.Capacity(h2);
 	for (auto& n : desc.nodes) if (n.maxTemp > 0) in.nodes.push_back({n.id, therm.Temp(n.id), n.maxTemp});

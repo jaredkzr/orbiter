@@ -260,9 +260,12 @@ void DgvCockpit::DrawSystems (const std::string &name, DgvDraw &d)
 		const DWORD G = D::GREEN;
 		d.Text (80, 131, Fmt ("%.0f kPa", p), 11.5, p < 70 ? D::AMBER : G); d.Text (234, 131, Fmt ("%.1f kPa", o), 11.5, o < 19 ? D::AMBER : G); d.Text (388, 131, Fmt ("%.2f kPa", c), 11.5, c > 0.7 ? D::AMBER : G);
 		d.Text (80, 168, "PRESSURE", 12.5, LINE); d.Text (234, 168, "O2 PARTIAL", 12.5, LINE); d.Text (388, 168, "CO2 PARTIAL", 12.5, LINE);
-		const int k = sys.Store ().Find ("o2");
-		d.Text (22, 215, "O2 STORE", 12, D::WHITE, -1);
-		if (k >= 0) { d.Text (292, 215, Fmt ("%.1f kg", sys.Store ().Mass (k)), 12, G, 1); Bar (d, 22, 220, 270, 13, sys.Store ().Mass (k) / std::max (1e-6, sys.Store ().Capacity (k)), G); }
+		for (int i = 0; i < 2; i++) {
+			const int k = sys.Store ().Find (i ? "n2" : "o2");
+			const double y = i ? 222 : 192;
+			d.Text (22, y, i ? "N2 STORE" : "O2 STORE", 12, D::WHITE, -1);
+			if (k >= 0) { d.Text (292, y, Fmt ("%.1f kg", sys.Store ().Mass (k)), 12, G, 1); Bar (d, 22, y + 4, 270, 10, sys.Store ().Mass (k) / std::max (1e-6, sys.Store ().Capacity (k)), G); }
+		}
 		const osys::CrewStatus crew = sys.Warn ().Crew ();
 		d.Text (d.W - 16, 231, crew == osys::CrewStatus::Nominal ? "CREW NOMINAL" : crew == osys::CrewStatus::Impaired ? "CREW IMPAIRED" : "CREW LOST", 13.5, crew == osys::CrewStatus::Nominal ? G : D::RED, 1);
 	}
@@ -310,6 +313,10 @@ void DgvCockpit::DrawCaution (DgvDraw &d)
 	if (ship.door[DeltaGliderV::BAY].pos > 0) adv.push_back ("BAY DOORS OPEN");
 	if (ship.Lock ().Open (osys::Airlock::INNER)) adv.push_back ("AIRLOCK INNER OPEN");
 	if (ship.Lock ().Open (osys::Airlock::OUTER)) adv.push_back ("AIRLOCK OUTER OPEN");
+	if (ship.NoseHatch (osys::Airlock::INNER) > 0) adv.push_back ("NOSE LOCK INNER OPEN");
+	if (ship.NoseHatch (osys::Airlock::OUTER) > 0) adv.push_back ("NOSE LOCK OUTER OPEN");
+	if (Sw ("cab_vent") != 0) adv.push_back ("CABIN VENT OPEN");
+	if (Sw ("suited") != 0) adv.push_back ("CREW IN SUITS");
 	if (ship.door[DeltaGliderV::HATCH].pos > 0) adv.push_back ("TOP HATCH OPEN");
 	if (ship.door[DeltaGliderV::NOSE].pos > 0) adv.push_back ("NOSECONE OPEN");
 	if (Sw ("rx1_manual") != 0) adv.push_back ("REACTOR 1 MANUAL");
@@ -339,7 +346,7 @@ void DgvCockpit::DrawStartUp (DgvDraw &d)
 	const struct { const char *t; bool done; } step[6] = {
 		{"BATTERY ON, BUS TIES CLOSED", all ({"bat", "tie_ab", "tie_a_ess", "tie_b_ess"})},
 		{"AVIONICS, HUD, DISPLAYS ON", all ({"avionics", "hud", "mfd_l", "mfd_r"})},
-		{"O2 REGULATOR, SCRUBBER, CABIN PUMP, HEATER ON", all ({"o2_reg", "scrubber", "cab_pump", "cabin_heater"})},
+		{"O2 / N2 REGULATOR, SCRUBBER, CABIN PUMP, HEATER ON", all ({"o2_reg", "scrubber", "cab_pump", "cabin_heater"})},
 		{"REACTOR PUMP ON", all ({"rx_pump"})},
 		{starting ? "REACTORS 1 AND 2 TO AUTO: STARTING" : "REACTORS 1 AND 2 TO AUTO", rx},
 		{"ENGINE VALVES OPEN, HYDRAULIC PUMP ON", all ({"main_valves", "aux_valves", "rcs_valves", "hydraulics"})},
@@ -365,6 +372,12 @@ void DgvCockpit::DrawDocking (const std::string &name, DgvDraw &d)
 	if (name == "WinNosecone") door (DeltaGliderV::NOSE);
 	else if (name == "WinHatch") door (DeltaGliderV::HATCH);
 	else if (name == "WinBay") door (DeltaGliderV::BAY);
+	else if (name == "WinNoseInner" || name == "WinNoseOuter") {
+		const double p = ship.NoseHatch (name == "WinNoseInner" ? osys::Airlock::INNER : osys::Airlock::OUTER);
+		const bool wait = p <= 0 && Sw (name == "WinNoseInner" ? "nose_in" : "nose_out") != 0;      // (its valve evening out the pressure)
+		Window (d, p >= 1 ? "OPEN" : wait ? "EQUALISE" : p <= 0 ? "CLOSED" : "MOVING", true, p >= 1 ? D::GREEN : p <= 0 && !wait ? D::WHITE : D::AMBER);
+	}
+	else if (name == "ReadNose") { const double p = ship.Host ().Active () ? ship.Host ().Sys ().Air ().Pressure ("nose") / 1e3 : 0; d.Text (d.W - 8, d.H / 2 + 6, Fmt (p < 9.95 ? "%.1f" : "%.0f", p), 16, p > 70 ? D::GREEN : D::AMBER, 1); }
 	else if (name == "WinSeal") { const bool s = ship.DockCount () && ship.DockingStatus (0); Window (d, s ? "SEALED" : "NO SEAL", true, s ? D::GREEN : D::WHITE); }
 	else if (name == "WinLtTunnel") lamp (DeltaGliderV::NOSE);
 	else if (name == "WinLtBay") lamp (DeltaGliderV::BAY);

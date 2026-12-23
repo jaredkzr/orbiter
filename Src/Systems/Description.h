@@ -42,8 +42,8 @@ struct LoopDesc { std::string id; std::vector<std::string> nodes; double G = 0; 
 struct HeaterDesc { std::string node, load, setControl; double band = 1; };
 
 struct VolumeDesc { std::string id, node; double volume = 0, pO2 = 21000, pCO2 = 40, pInert = 80000; };
-struct CrewDesc { std::string volume; int count = 0; };
-struct RegulatorDesc { std::string volume, store, load; double setpoint = 21000, maxFlow = 1e-4; };
+struct CrewDesc { std::string volume, suits; int count = 0; };   // suits: the control that says they wear theirs
+struct RegulatorDesc { std::string volume, store, load, inhibit; bool inert = false; double setpoint = 21000, maxFlow = 1e-4; };   // inert: tops up that gas, not O2; shut while the control `inhibit` is on
 struct ScrubberDesc { std::string volume, load; double rate = 0; };
 struct LeakDesc { std::string volume; double area = 0; };
 struct LinkDesc { std::string a, b, control; double area = 0; }; // b (or a) may be "outside"

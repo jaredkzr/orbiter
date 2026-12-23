@@ -10,6 +10,7 @@
 #include "DgvGimbalPanel.h"
 #include "DgvHull.h"
 #include "DgvPanelLock.h"
+#include "DgvPanelNose.h"
 #include "DgvGlow.h"
 #include "SystemsEnv.h"
 #include "SystemsMfd.h"
@@ -283,6 +284,16 @@ void DeltaGliderV::DefineAnimations ()
 			}
 			ANIMATIONCOMPONENT_HANDLE parent = h.parent >= 0 && h.parent < (int)comp.size () ? comp[h.parent] : nullptr;
 			comp.push_back (AddAnimationComponent (a, h.t0, h.t1, t, parent));
+			if (d == NOSE && std::find (h.grp, h.grp + h.ngrp, dgvhull::G_DockRing) != h.grp + h.ngrp) {      // the port's hatch rides on the ring: its petals
+				const dgvhull::Anim &P = HullAnim ("nosehatch");
+				anim_noseOut = CreateAnimation (0);
+				oapiAudioAnimation (GetHandle (), anim_noseOut, AUDIO_ANIM_DOOR, 0.5);
+				for (int k = 0; k < P.n; k++) {
+					const dgvhull::Hinge &q = P.hinge[k];
+					rotations.emplace_back (new MGROUP_ROTATE (0, Groups (q.grp, q.ngrp), q.ngrp, q.ref, q.vec, (float)(q.angle * RAD)));
+					AddAnimationComponent (anim_noseOut, 0, 1, rotations.back ().get (), comp.back ());
+				}
+			}
 		}
 	}
 
@@ -504,6 +515,14 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 		}
 		oapiAudioAnimation (GetHandle (), a, AUDIO_ANIM_DOOR, 0.5);
 	}
+	// the inside of the airlock in the nose, and its inner hatch, which swings up under the roof
+	noseMesh = AddMesh (oapiLoadMeshGlobal ("DeltaGliderV\\dgvp_nose"));
+	SetMeshVisibilityMode (noseMesh, MESHVIS_VC);
+	static UINT inner[2] = {dgvnose::G_NoseHatchBody, dgvnose::G_NoseHatchParts};
+	anim_noseIn = CreateAnimation (0);
+	rotations.emplace_back (new MGROUP_ROTATE (noseMesh, inner, 2, dgvnose::HATCH_HINGE, _V(1,0,0), (float)dgvnose::HATCH_TURN));
+	AddAnimationComponent (anim_noseIn, 0, 1, rotations.back ().get ());
+	oapiAudioAnimation (GetHandle (), anim_noseIn, AUDIO_ANIM_DOOR, 0.5);
 }
 
 // ==============================================================
@@ -523,7 +542,7 @@ const CircuitSpec CIRCUIT[DeltaGliderV::NCIRCUIT] = {
 	{"land",  "lt_land",  1500, 1.5e5, 18, 34, {1.00f, 0.96f, 0.90f, 0}, 60, LightEmitter::VIS_ALWAYS},
 	{"dock",  "lt_dock",   300, 8000,  30, 60, {1.00f, 0.97f, 0.93f, 0}, 40, LightEmitter::VIS_ALWAYS},
 	{"flood", "lt_flood",   60, 500,   40, 90, {1.00f, 0.95f, 0.88f, 0}, 20, LightEmitter::VIS_ALWAYS},
-	{"cabin", "lt_cabin",    6, 200,    0,  0, {1.00f, 0.86f, 0.68f, 0},  4, LightEmitter::VIS_ALWAYS},   // (a real light: not the client's spill of a cockpit-only one)
+	{"cabin", "lt_cabin",    6, 200,    0,  0, {1.00f, 0.86f, 0.68f, 0}, 3.4, LightEmitter::VIS_ALWAYS},   // (a real light: not the client's spill of a cockpit-only one)
 	{"bay",   "lights",     15, 1000,  70, 140, {1.00f, 0.95f, 0.88f, 0}, 15, LightEmitter::VIS_ALWAYS},
 	{"well",  "lights",      8, 60,     0,  0, {1.00f, 0.93f, 0.84f, 0},  8, LightEmitter::VIS_EXTERNAL},
 };
@@ -576,18 +595,22 @@ void DeltaGliderV::LockLook (bool force)
 {
 	const bool seen = door[BAY].pos > 0, lit = lampLevel[CABIN] > 0;
 	if (force || seen != lockSeen) SetMeshVisibilityMode (lockMesh, (lockSeen = seen) ? MESHVIS_EXTERNAL | MESHVIS_VC : MESHVIS_VC);
+	const bool port = nose.Pos (osys::Airlock::OUTER) > 0;       // (and the nose's, through its outer hatch)
+	if (force || port != noseShown) SetMeshVisibilityMode (noseMesh, (noseShown = port) ? MESHVIS_EXTERNAL | MESHVIS_VC : MESHVIS_VC);
 	const bool cabin = oapiCameraInternal () && oapiCameraTarget () == GetHandle ();
 	if (!force && lit == lockLit && cabin == lockCabin) return;
 	lockLit = lit, lockCabin = cabin;
-	DEVMESHHANDLE dev = visual ? GetDevMesh (visual, lockMesh) : nullptr;
-	if (!dev) return;
-	auto flag = [dev](UINT group, DWORD f, bool on) {
+	auto flag = [this](UINT mesh, UINT group, DWORD f, bool on) {
+		DEVMESHHANDLE dev = visual ? GetDevMesh (visual, mesh) : nullptr;
+		if (!dev) return;
 		GROUPEDITSPEC ge = {};
 		ge.flags = on ? GRPEDIT_ADDUSERFLAG : GRPEDIT_DELUSERFLAG, ge.UsrFlag = f;
 		oapiEditMeshGroup (dev, group, &ge);
 	};
-	flag (dgvlock::G_LampLock, 0x2, !lit);
-	flag (0, 0x08000000, cabin);                              // (VkMesh::GRP_CABIN: from the seats the cabin's lamps light it)
+	flag (lockMesh, dgvlock::G_LampLock, 0x2, !lit);
+	flag (noseMesh, dgvnose::G_LampNose, 0x2, !lit);
+	flag (noseMesh, 0, 0x08000000, cabin);
+	flag (lockMesh, 0, 0x08000000, cabin);                              // (VkMesh::GRP_CABIN: from the seats the cabin's lamps light it)
 }
 
 void DeltaGliderV::Glow (bool force)
@@ -1186,6 +1209,68 @@ void DeltaGliderV::AirlockDoors (double simdt)
 }
 
 // ==============================================================
+// The airlock in the nose: the chamber behind the docking ring, the inner hatch behind the panel, the outer one the docking
+// port's own. Its outer hatch opens only with the nosecone open and nothing docked
+
+osys::Airlock::Air DeltaGliderV::NoseAir () const
+{
+	const osys::Cabin &air = host.Sys ().Air ();
+	return {air.Pressure ("cabin"), air.Pressure ("nose"), GetAtmPressure ()};
+}
+
+bool DeltaGliderV::ToggleNose (osys::Airlock::Door d)
+{
+	if (!host.Active ()) return false;
+	const char *id[2] = {"nose_in", "nose_out"};
+	const bool on[2] = {host.Sys ().Control (id[0]) != 0, host.Sys ().Control (id[1]) != 0};
+	if (!on[d] && !host.CrewLocked ()) {
+		std::string why = nose.Refusal (d, on, NoseAir ());
+		if (d == osys::Airlock::OUTER && Docked ()) why = "a vessel is docked";
+		else if (d == osys::Airlock::OUTER && door[NOSE].pos < 1) why = "open the nosecone first";
+		if (!why.empty ()) { Message ("Nose airlock: " + why); return false; }
+	}
+	return host.Toggle (id[d]);
+}
+
+void DeltaGliderV::NoseHatches (double simdt)
+{
+	if (!host.Active ()) return;
+	if (host.Sys ().Control ("nose_out") != 0 && (Docked () || door[NOSE].pos < 1)) host.SetDerived ("nose_out", 0);
+	const bool on[2] = {host.Sys ().Control ("nose_in") != 0, host.Sys ().Control ("nose_out") != 0};
+	nose.Step (noseSeen ? simdt : 1e3, on, NoseAir ());
+	noseSeen = true;
+	SetAnimation (anim_noseIn, nose.Pos (osys::Airlock::INNER));
+	SetAnimation (anim_noseOut, nose.Pos (osys::Airlock::OUTER));
+	const struct { const char *id; bool on; } set[] = {{"nose_vent", on[1]}, {"nose_in_open", nose.Open (osys::Airlock::INNER)}, {"nose_out_open", nose.Open (osys::Airlock::OUTER)}};
+	for (auto &s : set) if ((host.Sys ().Control (s.id) != 0) != s.on) host.SetDerived (s.id, s.on ? 1 : 0);
+}
+
+// Two suits are aboard: with more people than that the others wait in the living module, behind the airlock's inner door
+bool DeltaGliderV::ToggleCabinVent ()
+{
+	if (!host.Active ()) return false;
+	if (host.Sys ().Control ("cab_vent") == 0 && !host.CrewLocked ()) {
+		std::string why;
+		if (airlock.Open (osys::Airlock::INNER) || host.Sys ().Control ("inner_valve") != 0) why = "shut the airlock's inner door first";
+		else if (1 + Passengers () > SUITS && host.Sys ().Control ("module") == 0) why = "two suits for " + std::to_string (1 + Passengers ()) + " people";
+		if (!why.empty ()) { Message ("Cabin vent: " + why); return false; }
+	}
+	return host.Toggle ("cab_vent");
+}
+
+// suits on as the vent is opened, off when the cabin can be breathed in again
+void DeltaGliderV::CabinSuits ()
+{
+	if (!host.Active ()) return;
+	const osys::Cabin &air = host.Sys ().Air ();
+	const bool vent = host.Sys ().Control ("cab_vent") != 0, on = host.Sys ().Control ("suited") != 0;
+	const bool want = vent || (on && !(air.Pressure ("cabin") > 70e3 && air.PO2 ("cabin") > 19e3));
+	if (want == on) return;
+	host.SetDerived ("suited", want ? 1 : 0);
+	Message (want ? "Cabin vent: suits on" : "Cabin pressure restored: suits off");
+}
+
+// ==============================================================
 // Doors and systems
 
 bool DeltaGliderV::Powered (const char *load) const
@@ -1206,6 +1291,10 @@ bool DeltaGliderV::Command (DoorId d, bool open)
 	}
 	if (d == GEAR && !open && GroundContact ()) {
 		Message ("Gear: locked down by the weight on the wheels");
+		return false;
+	}
+	if (d == NOSE && !open && (nose.Open (osys::Airlock::OUTER) || (host.Active () && host.Sys ().Control ("nose_out") != 0))) {
+		Message ("Nosecone: shut the airlock's outer hatch first");
 		return false;
 	}
 	if (d == BAY && open && GetDynPressure () > RAD_MAX_DYNP && door[BAY].pos < 1) {
@@ -1388,6 +1477,8 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	if (!host.CrewLocked ()) door[HOVER].target = hoverIdle < HOVER_DOOR_SHUT ? 1 : 0;
 	MoveDoors (simdt, Powered ("hydraulics"));
 	AirlockDoors (simdt);
+	NoseHatches (simdt);
+	CabinSuits ();
 	FlightControl (simdt, Powered ("hydraulics"));
 	HoverControl (simdt);
 	PlumeLook ();
@@ -1796,6 +1887,8 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			for (int i = 0; i < 2; i++) for (int k = 0; k < 2; k++) if (name == std::string ("dgv:gimbal_") + (i ? "r" : "l") + (k ? "_yaw" : "_pitch")) { c->value = k ? gimbal[i].yaw : gimbal[i].pitch; return 1; }
 			if (name == "dgv:gimbal_panel") { c->value = gimbalPanel && gimbalPanel->Open () ? 1 : 0; return 1; }
 			if (name == "dgv:lock_inner") { c->value = airlock.Pos (osys::Airlock::INNER); return 1; }
+			if (name == "dgv:nose_inner") { c->value = nose.Pos (osys::Airlock::INNER); return 1; }
+			if (name == "dgv:nose_outer") { c->value = nose.Pos (osys::Airlock::OUTER); return 1; }
 			if (name == "dgv:lock_outer") { c->value = airlock.Pos (osys::Airlock::OUTER); return 1; }
 			if (name == "dgv:payload_window") { c->value = PayloadWindowOpen () ? 1 : 0; return 1; }
 			if (name == "dgv:nearby") { c->value = (double)Nearby ().size (); return 1; }
@@ -1808,6 +1901,9 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 	if (msgid == VMSG_ACTION) {
 		if (!std::strcmp ((const char*)context, "toggle:inner_valve")) return ToggleAirlock (osys::Airlock::INNER) ? 1 : 0;
 		if (!std::strcmp ((const char*)context, "toggle:outer_valve")) return ToggleAirlock (osys::Airlock::OUTER) ? 1 : 0;
+		if (!std::strcmp ((const char*)context, "toggle:nose_in")) return ToggleNose (osys::Airlock::INNER) ? 1 : 0;
+		if (!std::strcmp ((const char*)context, "toggle:nose_out")) return ToggleNose (osys::Airlock::OUTER) ? 1 : 0;
+		if (!std::strcmp ((const char*)context, "toggle:cab_vent")) return ToggleCabinVent () ? 1 : 0;
 		if (!std::strcmp ((const char*)context, "toggle:rad_switch")) return ToggleRadiator () ? 1 : 0;
 		if (!std::strncmp ((const char*)context, "payload:", 8)) {      // (as a scenario's PAYLOAD line; for scripts and tests)
 			osys::PayloadBay next = *bay;

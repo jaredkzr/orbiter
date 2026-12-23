@@ -159,7 +159,7 @@ class Shell:
 		for sd in (-1, 1):
 			q = [fr (sd * e, b + .0085, -.016), lo (sd * m, -9), lo (sd * m, -40), fr (sd * e, b + .0085, -.055)]; solid (s.body, [q, [p + A3 (-sd * .004, -.002, .002) for p in q]], 'plate')
 			P = [fr (sd * (a - .05), v, -.050) for v in (-.10, .10)]          # an arm forward and down to the footwell's wall
-			solid (s.trim, [[p + A3 (d, 0, 0) for p in (P[0], P[1], A3 (P[1][0], .50, 6.70), A3 (P[1][0], .36, 6.70))] for d in (-.011, .011)], 'plate')
+			solid (s.trim, [[p + A3 (d, 0, 0) for p in (P[0], P[1], A3 (P[1][0], .60, 6.70), A3 (P[1][0], .485, 6.70))] for d in (-.011, .011)], 'plate')
 			for i in range (3): screw (s.parts, (P[1][0] - sd * .011, .55 - .03 * i, 6.36 + .10 * i), (-sd, 0, 0), .0055)
 	def skin2 (s, g, rings, c, outward_down=False):
 		"""an open skirt round c: faces turned away from it (or down)"""
@@ -255,7 +255,7 @@ class Shell:
 			for i in range (7): slab (T, Fr (r (0, -.075 + i * .024, 0), f.x, f.y, f.z), .34, .011, -.001, .002, 'plate', .005, .0012, 1, 3)          # (an air grille)
 	def floor (s):
 		for x0, x1 in ((-.335, .335), (.341, 1.36), (-1.36, -.341)):
-			for z0, z1 in ((3.93, 4.62), (4.626, 5.30), (5.306, 6.00), (6.006, 6.68)):
+			for z0, z1 in ((3.93, 4.62), (4.626, 5.30), (5.306, 5.915 if abs (x0 + x1) < .1 else 6.00)) + (((6.006, 6.68),) if abs (x0 + x1) > .1 else ()):          # (ahead of the pilot's seat the deck is lowered: dgv_nose)
 				if abs (x0 + x1) > .1 and z0 > 5.3: x0, x1 = (.341, 1.12 if z0 < 6 else .86) if x0 > 0 else (-1.12 if z0 < 6 else -.86, -.341)
 				r = Fr (((x0 + x1) / 2, FLOOR, (z0 + z1) / 2), (1, 0, 0), (0, 0, 1), (0, 1, 0)); slab (s.trim, r, x1 - x0, z1 - z0, -.002, .005, 'plate', .012, .002)
 				for a in (-1, 1):

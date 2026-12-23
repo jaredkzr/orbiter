@@ -43,6 +43,7 @@ const struct { const char *key, *control, *load; } SWITCH[] = {
 	{"TogHydraulic", "hydraulics", nullptr}, {"TogDump", "h2_dump", nullptr}, {"TogCabinPump", "cab_pump", nullptr},
 	{"TogHeater", "cabin_heater", nullptr}, {"TogWindshield", "windshield", nullptr}, {"TogO2", "o2_reg", nullptr},
 	{"TogScrubber", "scrubber", nullptr}, {"TogLockInner", "inner_valve", nullptr}, {"TogLockOuter", "outer_valve", nullptr},
+	{"TogNoseInner", "nose_in", nullptr}, {"TogNoseOuter", "nose_out", nullptr}, {"TogCabVent", "cab_vent", nullptr},
 	{"BrkAvionics", "cb_avionics", nullptr}, {"BrkHud", "cb_hud", nullptr}, {"BrkDispL", "cb_mfd_l", nullptr}, {"BrkDispR", "cb_mfd_r", nullptr},
 	{"BrkO2", "cb_o2", nullptr}, {"BrkScrubber", "cb_scrubber", nullptr}, {"BrkRcsV", "cb_rcs", nullptr}, {"BrkMainV", "cb_main", nullptr},
 	{"BrkRxPump", "cb_rx_pump", nullptr}, {"BrkBay", "cb_bay", nullptr}, {"BrkAuxV", "cb_aux", nullptr}, {"BrkHydraulic", "cb_hydraulics", nullptr},
@@ -200,6 +201,7 @@ void DgvCockpit::Init (int id, UINT meshidx)
 	fill = lamp (OnPanel (0, 0.35, 0.95), 3);
 	for (int i = 0; i < 2; i++) lens[i] = lamp (_V(i ? 0.34 : -0.34, 1.60, 4.86), 2.6);
 	lens[2] = lamp (_V(0, 1.05, 3.40), 2.0);
+	lens[3] = lamp (_V(0, -0.15, 7.90), 3.0);
 	for (int i = 0; i < 2; i++) room[i] = lamp (_V(0, 0.90, i ? 2.0 : 0.65), 2.4);
 	const COLOUR4 red = {5e-3f, 4e-4f, 2.5e-4f, 0};
 	for (int i = 0; i < 2; i++) {
@@ -438,6 +440,8 @@ void DgvCockpit::Press (const std::string &name)
 {
 	for (auto &n : NAV) if (name == n.key) { ship.ToggleNavmode (n.mode); return; }
 	if (name == "TogLockInner" || name == "TogLockOuter") { ship.ToggleAirlock (name == "TogLockInner" ? osys::Airlock::INNER : osys::Airlock::OUTER); return; }
+	if (name == "TogNoseInner" || name == "TogNoseOuter") { ship.ToggleNose (name == "TogNoseInner" ? osys::Airlock::INNER : osys::Airlock::OUTER); return; }
+	if (name == "TogCabVent") { ship.ToggleCabinVent (); return; }
 	for (auto &k : SWITCH) if (name == k.key) { ship.Host ().Toggle (k.control); return; }
 	for (auto &k : HUDKEY) if (name == k.key) { if (Power ("hud")) oapiSetHUDMode (k.mode); return; }
 	if (name == "KeyHudColour") { oapiToggleHUDColour (); return; }
@@ -596,7 +600,7 @@ void DgvCockpit::Step (double dt)
 	const bool lit = HasModule () && Seated () && ship.Host ().Sys ().Control ("mod_light") != 0 && ship.Host ().Channel ("sys:load:module_env", supply) && supply > 0;
 	for (LightEmitter *l : emer) l->Activate (HasModule () && Seated () && ship.Host ().Sys ().Control ("mod_emer") != 0);
 	for (LightEmitter *l : room) l->Activate (lit && (night || l != room[2])), l->SetIntensity (night ? 0.7 : 1.6);
-	for (LightEmitter *l : lens) l->Activate (cabin > 0 && Seated ()), l->SetIntensity ((l == lens[2] ? 1.8 : 0.7) * cabin);
+	for (LightEmitter *l : lens) l->Activate (cabin > 0 && Seated ()), l->SetIntensity ((l == lens[2] ? 1.8 : l == lens[3] ? 5 : 0.7) * cabin);
 	// the panel light: a flood lamp under the glare shield, and the lettering lit from behind
 	const double lamp = power ? light : 0;
 	const bool relight = lamp != lightShown;

@@ -25,7 +25,7 @@
 
 namespace dgvdock {
 
-const UINT NGRP = 44;
+const UINT NGRP = 47;
 const UINT G_Parts = 0;
 const UINT G_Face_slate = 1;
 const UINT G_Face_plate = 2;
@@ -52,24 +52,27 @@ const UINT G_BtnRelease3 = 22;
 const UINT G_KeyArm4 = 23;
 const UINT G_BtnRelease4 = 24;
 const UINT G_KeyPayload = 25;
-const UINT G_LitKeyDockLight = 26;
-const UINT G_LitKeyFlood = 27;
-const UINT G_LitKeyCamOff = 28;
-const UINT G_LitKeyCamNose = 29;
-const UINT G_LitKeyCamBelly = 30;
-const UINT G_LitKeyCamBay = 31;
-const UINT G_LitKeyCamTail = 32;
-const UINT G_LitKeyArm1 = 33;
-const UINT G_LitKeyArm2 = 34;
-const UINT G_LitKeyArm3 = 35;
-const UINT G_LitKeyArm4 = 36;
-const UINT G_LitKeyPayload = 37;
-const UINT G_Displays = 38;
-const UINT G_Wear = 39;
-const UINT G_Ink = 40;
-const UINT G_Glass = 41;
-const UINT G_SideParts = 42;
-const UINT G_SideFace_slate = 43;
+const UINT G_TogNoseInner = 26;
+const UINT G_TogNoseOuter = 27;
+const UINT G_GuardNoseOuter = 28;
+const UINT G_LitKeyDockLight = 29;
+const UINT G_LitKeyFlood = 30;
+const UINT G_LitKeyCamOff = 31;
+const UINT G_LitKeyCamNose = 32;
+const UINT G_LitKeyCamBelly = 33;
+const UINT G_LitKeyCamBay = 34;
+const UINT G_LitKeyCamTail = 35;
+const UINT G_LitKeyArm1 = 36;
+const UINT G_LitKeyArm2 = 37;
+const UINT G_LitKeyArm3 = 38;
+const UINT G_LitKeyArm4 = 39;
+const UINT G_LitKeyPayload = 40;
+const UINT G_Displays = 41;
+const UINT G_Wear = 42;
+const UINT G_Ink = 43;
+const UINT G_Glass = 44;
+const UINT G_SideParts = 45;
+const UINT G_SideFace_slate = 46;
 
 // textures (1-based, as in the mesh file)
 const UINT T_View = 4;
@@ -92,9 +95,9 @@ const Control CONTROL[] = {
 	{"KeyCamBay", G_KeyCamBay, {0.40077, 1.05884, 6.51637}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.36059, 1.07117, 6.52014}, {0.44094, 1.07117, 6.52014}, {0.36059, 1.04651, 6.51260}, {0.44094, 1.04651, 6.51260}}, 0},
 	{"KeyCamTail", G_KeyCamTail, {0.40077, 1.02469, 6.50593}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.36059, 1.03702, 6.50970}, {0.44094, 1.03702, 6.50970}, {0.36059, 1.01236, 6.50216}, {0.44094, 1.01236, 6.50216}}, 0},
 	{"WheelZoom", G_WheelZoom, {0.40077, 0.95975, 6.52832}, {0.00000, 0.95630, 0.29237}, 6.28319, {{0.37002, 0.98058, 6.49245}, {0.43152, 0.98058, 6.49245}, {0.37002, 0.96255, 6.48694}, {0.43152, 0.96255, 6.48694}}, 0},
-	{"TogHatch", G_TogHatch, {-0.42160, 0.83084, 6.44784}, {1.00000, 0.00000, 0.00000}, 1.57080, {{-0.43350, 0.84585, 6.44624}, {-0.40970, 0.84585, 6.44624}, {-0.43350, 0.81834, 6.43783}, {-0.40970, 0.81834, 6.43783}}, 0},
-	{"TogBay", G_TogBay, {-0.33133, 0.83084, 6.44784}, {1.00000, 0.00000, 0.00000}, 1.57080, {{-0.34323, 0.84585, 6.44624}, {-0.31942, 0.84585, 6.44624}, {-0.34323, 0.81834, 6.43783}, {-0.31942, 0.81834, 6.43783}}, 0},
-	{"TogBayPower", G_TogBayPower, {-0.24106, 0.83084, 6.44784}, {1.00000, 0.00000, 0.00000}, 1.57080, {{-0.25296, 0.84585, 6.44624}, {-0.22915, 0.84585, 6.44624}, {-0.25296, 0.81834, 6.43783}, {-0.22915, 0.81834, 6.43783}}, 0},
+	{"TogHatch", G_TogHatch, {-0.43648, 0.83084, 6.44784}, {1.00000, 0.00000, 0.00000}, 1.57080, {{-0.44838, 0.84585, 6.44624}, {-0.42458, 0.84585, 6.44624}, {-0.44838, 0.81834, 6.43783}, {-0.42458, 0.81834, 6.43783}}, 0},
+	{"TogBay", G_TogBay, {-0.27578, 0.83084, 6.44784}, {1.00000, 0.00000, 0.00000}, 1.57080, {{-0.28768, 0.84585, 6.44624}, {-0.26387, 0.84585, 6.44624}, {-0.28768, 0.81834, 6.43783}, {-0.26387, 0.81834, 6.43783}}, 0},
+	{"TogBayPower", G_TogBayPower, {-0.22221, 0.83084, 6.44784}, {1.00000, 0.00000, 0.00000}, 1.57080, {{-0.23411, 0.84585, 6.44624}, {-0.21030, 0.84585, 6.44624}, {-0.23411, 0.81834, 6.43783}, {-0.21030, 0.81834, 6.43783}}, 0},
 	{"KeyArm1", G_KeyArm1, {-0.13392, 0.74104, 6.41921}, {0.00000, -0.29237, 0.95630}, 0.00144, {{-0.16170, 0.75385, 6.42313}, {-0.10614, 0.75385, 6.42313}, {-0.16170, 0.72824, 6.41530}, {-0.10614, 0.72824, 6.41530}}, 0},
 	{"BtnRelease1", G_BtnRelease1, {-0.06051, 0.74081, 6.41998}, {0.00000, -0.29237, 0.95630}, 0.00144, {{-0.08829, 0.75362, 6.42389}, {-0.03274, 0.75362, 6.42389}, {-0.08829, 0.72800, 6.41606}, {-0.03274, 0.72800, 6.41606}}, 0},
 	{"KeyArm2", G_KeyArm2, {0.02579, 0.74104, 6.41921}, {0.00000, -0.29237, 0.95630}, 0.00144, {{-0.00198, 0.75385, 6.42313}, {0.05357, 0.75385, 6.42313}, {-0.00198, 0.72824, 6.41530}, {0.05357, 0.72824, 6.41530}}, 0},
@@ -104,28 +107,34 @@ const Control CONTROL[] = {
 	{"KeyArm4", G_KeyArm4, {0.34522, 0.74104, 6.41921}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.31744, 0.75385, 6.42313}, {0.37299, 0.75385, 6.42313}, {0.31744, 0.72824, 6.41530}, {0.37299, 0.72824, 6.41530}}, 0},
 	{"BtnRelease4", G_BtnRelease4, {0.41862, 0.74081, 6.41998}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.39085, 0.75362, 6.42389}, {0.44640, 0.75362, 6.42389}, {0.39085, 0.72800, 6.41606}, {0.44640, 0.72800, 6.41606}}, 0},
 	{"KeyPayload", G_KeyPayload, {0.17757, 0.86437, 6.45692}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.13739, 0.87670, 6.46069}, {0.21774, 0.87670, 6.46069}, {0.13739, 0.85204, 6.45315}, {0.21774, 0.85204, 6.45315}}, 0},
+	{"TogNoseInner", G_TogNoseInner, {-0.38291, 0.83084, 6.44784}, {1.00000, 0.00000, 0.00000}, 1.57080, {{-0.39482, 0.84585, 6.44624}, {-0.37101, 0.84585, 6.44624}, {-0.39482, 0.81834, 6.43783}, {-0.37101, 0.81834, 6.43783}}, 0},
+	{"TogNoseOuter", G_TogNoseOuter, {-0.32934, 0.83084, 6.44784}, {1.00000, 0.00000, 0.00000}, 1.57080, {{-0.34125, 0.84585, 6.44624}, {-0.31744, 0.84585, 6.44624}, {-0.34125, 0.81834, 6.43783}, {-0.31744, 0.81834, 6.43783}}, 0},
+	{"GuardNoseOuter", G_GuardNoseOuter, {-0.32934, 0.84402, 6.45053}, {1.00000, 0.00000, 0.00000}, 1.85000, {{-0.33976, 0.84738, 6.44294}, {-0.31893, 0.84738, 6.44294}, {-0.33976, 0.81939, 6.43438}, {-0.31893, 0.81939, 6.43438}}, 0},
 };
-const int NCONTROL = 22;
+const int NCONTROL = 25;
 const double STEP_WheelZoom = 0.069813;     // one tooth of the wheel [rad]
 
 struct Display { const char *name; UINT group; int x0, y0, x1, y1; };
 const Display DISPLAY[] = {
 	{"WinNosecone", G_Displays, 876, 374, 984, 450},
-	{"WinSeal", G_Displays, 178, 500, 342, 544},
-	{"WinLtTunnel", G_Displays, 344, 500, 460, 544},
-	{"WinLtBay", G_Displays, 462, 500, 578, 544},
-	{"WinLtWell", G_Displays, 580, 500, 696, 544},
+	{"WinSeal", G_Displays, 356, 500, 520, 544},
+	{"WinLtTunnel", G_Displays, 522, 500, 638, 544},
+	{"WinLtBay", G_Displays, 640, 500, 756, 544},
+	{"WinLtWell", G_Displays, 758, 500, 874, 544},
 	{"Proximity", G_Displays, 0, 0, 756, 246},
-	{"WinHatch", G_Displays, 698, 500, 878, 544},
-	{"WinBay", G_Displays, 0, 558, 180, 602},
-	{"WinBayPower", G_Displays, 182, 558, 362, 602},
+	{"WinHatch", G_Displays, 0, 558, 180, 602},
+	{"WinBay", G_Displays, 182, 558, 362, 602},
+	{"WinBayPower", G_Displays, 364, 558, 544, 602},
 	{"ReadInterlock", G_Displays, 0, 500, 176, 556},
 	{"WinCargo1", G_Displays, 0, 248, 436, 372},
 	{"WinCargo2", G_Displays, 438, 248, 874, 372},
 	{"WinCargo3", G_Displays, 0, 374, 436, 498},
 	{"WinCargo4", G_Displays, 438, 374, 874, 498},
+	{"WinNoseInner", G_Displays, 546, 558, 726, 602},
+	{"WinNoseOuter", G_Displays, 728, 558, 908, 602},
+	{"ReadNose", G_Displays, 178, 500, 354, 556},
 };
-const int NDISPLAY = 14;
+const int NDISPLAY = 17;
 
 // the lit parts: shown only while lit
 struct LitGroup { const char *name; UINT group; };

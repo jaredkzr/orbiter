@@ -279,6 +279,7 @@ void Parse(const json& j, Description& d)
 		std::string w = "cabin.crew";
 		d.crew.volume = Str(*c, w, "volume"); volumes.Need(w, "volume", d.crew.volume);
 		d.crew.count = Int(*c, w, "count", 0, 0, 1000);
+		d.crew.suits = Str(*c, w, "suits"); controls.Need(w, "suits", d.crew.suits, true);
 	}
 	for (size_t i = 0; i < Arr(cb, "regulators", "cabin").size(); i++) {
 		const json& o = cb["regulators"][i]; std::string w = "cabin." + At("regulators", i);
@@ -286,6 +287,9 @@ void Parse(const json& j, Description& d)
 		r.store = Str(o, w, "store"); stores.Need(w, "store", r.store);
 		r.load = Str(o, w, "load"); loads.Need(w, "load", r.load, true);
 		r.setpoint = NumMin(o, w, "setpoint", 21000, 0, false); r.maxFlow = NumMin(o, w, "maxFlow", 1e-4, 0, false);
+		r.inhibit = Str(o, w, "inhibit"); controls.Need(w, "inhibit", r.inhibit, true);
+		const std::string gas = Str(o, w, "gas");
+		if (gas == "inert") r.inert = true; else if (!gas.empty() && gas != "o2") Fail(w + ".gas", "'" + gas + "' is not o2 or inert");
 		d.regulators.push_back(r);
 	}
 	for (size_t i = 0; i < Arr(cb, "scrubbers", "cabin").size(); i++) {

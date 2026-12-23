@@ -12,6 +12,7 @@ moving part carries its hinge as object properties (dgv_anim, dgv_ref, dgv_axis,
 Design numbers are in Orbiter's frame: x right, y up, z forward, metres, origin at the centre of mass."""
 
 import math, os, sys
+import dgv_nosevessel as NV
 import bpy, bmesh
 import numpy as np
 from mathutils import Vector, Matrix
@@ -303,15 +304,14 @@ def cut_nose (bm, col):
 	for f in bm2.faces:
 		if f.normal.y < 0: f.normal_flip ()
 	L.new_object ('NoseBulkhead', bm2, col, 'inner', smooth=False)
-	# the well the collar is stowed in (seen from ahead: its wall and floor)
-	L.revolve ([(rw, -0.03), (rw, -nz['well']), (0.0, -nz['well'])], 'DockWell', col, 'inner', dock, n=n)
+	# the mouth of the airlock's chamber (dgv_nosevessel): its wall round the stowed ring, and the seal the collar slides in
+	L.revolve ([(rw, -0.03), (rw, NV.Z1 - z0), (NV.MOUTH, NV.Z1 - z0)], 'DockWell', col, 'inner', dock, n=n)
 	# the collar's two stages and the ring (modelled stowed: the ring's face just behind the joint)
 	zf = nz['face']; r = nz['ring_r']; bo = nz['bore']
 	ring = reg (L.revolve ([(bo, zf - 0.27), (r, zf - 0.27), (r, zf - 0.03), (r - 0.05, zf), (bo + 0.02, zf), (bo, zf - 0.03), (bo, zf - 0.27)], 'DockRing', col, 'metal', dock, n=n))
-	hatch = reg (L.revolve ([(0.0, zf - 0.22), (bo, zf - 0.22), (bo, zf - 0.26), (0.0, zf - 0.26)], 'DockHatch', col, 'dark', dock, n=n))
 	c2 = reg (L.revolve ([(bo + 0.01, zf - 0.27), (bo + 0.045, zf - 0.27), (bo + 0.045, zf - 0.95), (bo + 0.01, zf - 0.95), (bo + 0.01, zf - 0.27)], 'DockCollar2', col, 'blanket', dock, n=n))
-	c1 = reg (L.revolve ([(bo + 0.055, zf - 0.30), (bo + 0.09, zf - 0.30), (bo + 0.09, zf - 0.98), (bo + 0.055, zf - 0.98), (bo + 0.055, zf - 0.30)], 'DockCollar1', col, 'metal', dock, n=n))
-	for ob in (ring, hatch, c2): L.slide (ob, 'nose', (0, 0, nz['travel']), t=(0.45, 1.0))
+	c1 = reg (L.revolve ([(bo + 0.055, zf - 0.30), (bo + 0.09, zf - 0.30), (bo + 0.09, zf - 0.98), (bo + 0.055, zf - 0.98), (bo + 0.055, zf - 0.30)], 'DockCollar1', col, 'blanket', dock, n=n))
+	for ob in (ring, c2): L.slide (ob, 'nose', (0, 0, nz['travel']), t=(0.45, 1.0))
 	L.slide (c1, 'nose', (0, 0, nz['stage']), t=(0.45, 1.0))
 	face = z0 + zf
 	return {'pos': [0, nz['dock_y'], round (face + nz['travel'], 3)], 'dir': [0, 0, 1], 'up': [0, 1, 0], 'stowed': [0, nz['dock_y'], round (face, 3)],
@@ -1075,7 +1075,7 @@ def build (stage=99, save=True, merge=True):
 		INFO['normalsSet'] = L.custom_normals (col, [rs] + [L.RefSkin (o, soft=30.0, hard=50.0) for o in POD_REF])
 		slot_normals (); throats (col)
 		INFO['mechAtlas'] = MU.unwrap (col)
-		thin (); M.split_bells (col); print ('bay tub, rest:', M.split_bay (col)); print ('airlock opening:', M.airlock_opening ())
+		thin (); M.split_bells (col); print ('bay tub, rest:', M.split_bay (col)); print ('airlock opening:', M.airlock_opening ()); print ('nose chamber:', M.nose_chamber ())
 	for o in [refob] + POD_REF:
 		me = o.data; bpy.data.objects.remove (o, do_unlink=True); bpy.data.meshes.remove (me)
 	POD_REF.clear ()

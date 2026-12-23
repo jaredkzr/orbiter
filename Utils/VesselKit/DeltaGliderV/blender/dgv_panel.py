@@ -17,7 +17,7 @@ sys.path.insert (0, os.path.dirname (os.path.abspath (__file__)))
 import dgv_panel_kit as kit
 from dgv_panel_kit import *
 import orbiter_msh as om
-import dgv_seat, dgv_lock
+import dgv_seat, dgv_lock, dgv_nose
 
 # ---------------------------------------------------------------- the Main page
 
@@ -219,10 +219,15 @@ def surround (page):
 		field ([[np.array ((s * x0 * q, y, z)) for q in (0, .5, 1)] + [out ((x0, y + (min (y, low - max (0, z - 6.9) * .35) - y) * fall (t), z), t, s) for t in xs[1:]] for z, y in ZY], s, (0, 1, 0))
 		base = at (960, 1083, 0); slope = V_AXIS[2] / V_AXIS[1]
 		field ([[out ((x0 - .004, y, base[2] + .006 + (y - base[1]) * slope), t, s) for t in xs for y in [base[1] + (top[1] + (min (top[1], low) - top[1]) * fall (t) - base[1]) * k]] for k in (-.9, -.45, 0, .17, .33, .5, .67, .83, 1)], s, W_AXIS)
-	FL = dgv_seat.FLOOR; under = at (960, 1083, -1.5); sheet ([under, (0, under[1] - .004, 6.70)], (0, -1, 0)); sheet ([(0, under[1], 6.70), (0, FL, 6.70)], (0, 0, -1))          # the footwell, under the panel
+	FL = dgv_seat.FLOOR; under = at (960, 1083, -1.5); sheet ([under, (0, under[1] - .004, 6.70)], (0, -1, 0)); # the footwell, under the panel: its front wall with the way into the nose, down to the lowered deck
+	NX, ND = dgv_nose.DX, dgv_nose.DECK; hole = dgv_nose.circle (dgv_nose.HR + .02, 32); hx = .60; box = [(hx, FL), (hx, under[1]), (-hx, under[1]), (-hx, FL), (-NX, FL), (-NX, ND), (NX, ND), (NX, FL)]
+	for s in (1, -1): face (g, {}, [np.array ((s * hx, y, 6.70)) if k else np.array ((wall ((s * hx, y, 6.70), s), y, 6.70)) for y, k in ((under[1], 0), (under[1], 1), (FL, 1), (FL, 0))], 'lip', (0, 0, -1))
+	from mathutils.geometry import tessellate_polygon
+	mk = {}; pts = [np.array ((x, y, 6.70)) for x, y in box + hole[::-1]]
+	for t in tessellate_polygon ([[Vector ((x, y, 0)) for x, y in q] for q in (box, hole[::-1])]): face (g, mk, [pts[k] for k in t], 'lip', (0, 0, -1))
 	for s in (1, -1):          # below the lining the walls go straight down to the floor
 		zs = np.linspace (Z0, 6.72, 15); field ([[np.array ((wall ((0, 0, z), s) - s * .034, y, z)) for z in zs] for y in (Y0 + .03, Y0 - .16, FL)], s, (-s, 0, 0))
-	sheet ([(0, FL, z) for z in np.linspace (Z0, 6.72, 7)], (0, 1, 0))          # the floor
+	sheet ([(0, FL, z) for z in np.linspace (Z0, dgv_nose.DZ, 6)], (0, 1, 0)); sheet ([(NX, FL, z) for z in np.linspace (dgv_nose.DZ, 6.72, 4)], (0, 1, 0))          # the floor, beside the lowered deck too
 	mid = np.array ((0, 1.0, Z0 + .002)); ring = []          # the bulkhead behind: out to the lining all round
 	for a in np.radians (np.arange (0, 360, 5)):
 		d = np.array ((math.cos (a), math.sin (a), 0)); h = bvh.ray_cast (Vector (mid + (0, 0, .012)), Vector (d)); q = (h[3] if h[0] is not None else .9 if d[1] > 0 else 9) + .02
@@ -314,12 +319,12 @@ def systems_page ():
 	for a, b in ((128, 176), (192, 244), (356, 408), (424, 464), (536, 574)): p.line (a, y, b, y)
 	for x in (184, 416): p.valve (x, y); p.t (x, y - 14, 'PUMP', 10.5, DIM)
 	p.window ('WinRadiator', 254, 724, 346, 748); p.window ('Temperatures', 672, 496, 924, 746); p.cap (988, 1880, 466, 'LIFE SUPPORT', 16)
-	p.toggle ('TogO2', 1026, 568, 'O2|REGULATOR', 'OPEN', 'CLOSE'); p.toggle ('TogScrubber', 1122, 568, 'CO2|SCRUBBER'); p.toggle ('TogLockInner', 1230, 568, 'AIRLOCK|INNER', 'OPEN', 'CLOSE'); p.toggle ('TogLockOuter', 1338, 568, 'AIRLOCK|OUTER', 'OPEN', 'CLOSE', True)
+	p.toggle ('TogO2', 1016, 568, 'O2 / N2|REGULATOR', 'OPEN', 'CLOSE'); p.toggle ('TogScrubber', 1108, 568, 'CO2|SCRUBBER'); p.toggle ('TogLockInner', 1196, 568, 'AIRLOCK|INNER', 'OPEN', 'CLOSE'); p.toggle ('TogLockOuter', 1284, 568, 'AIRLOCK|OUTER', 'OPEN', 'CLOSE', True)
 	for x, l, w in ((1004, 'O2', 40), (1130, 'CABIN', 84), (1262, 'AIRLOCK', 80)): p.box (x, y, l, w)
 	for a, b in ((1024, 1046), (1062, 1088), (1172, 1190), (1206, 1222), (1302, 1322), (1338, 1366)): p.line (a, y, b, y)
 	for x in (1054, 1198, 1330): p.valve (x, y)
 	p.line (1360, y - 5, 1366, y, 1360, y + 5); p.t (1386, y + 4, 'EXT', 11.5); p.window ('ReadCabin', 1095, 722, 1165, 750); p.window ('ReadLock', 1227, 722, 1297, 750); p.t (1310, 741, 'kPa', 11.5, an='l'); p.window ('Atmosphere', 1424, 496, 1880, 746)
-	p.cap (40, 920, 806, 'CAUTION AND WARNING', 16); p.window ('Caution', 40, 830, 918, 1046); p.cap (988, 1880, 806, 'START-UP SEQUENCE', 16); p.window ('StartUp', 988, 830, 1878, 1046); p.finish (); return p
+	p.cap (40, 920, 806, 'CAUTION AND WARNING', 16); p.window ('Caution', 40, 830, 918, 1046); p.cap (988, 1880, 806, 'START-UP SEQUENCE', 16); p.window ('StartUp', 988, 830, 1878, 1046); p.toggle ('TogCabVent', 1392, 568, 'CABIN|VENT', 'OPEN', 'CLOSE', True); p.finish (); return p
 
 def docking_page ():
 	p = full ('dock', (9, 9, 583, 661, 'slate', 6), (589, 9, 1911, 661), (9, 667, 583, 1071, 'slate', 6), (589, 667, 1911, 1071, 'slate', 6)); p.cap (40, 552, 34, 'DOCKING', 16)
@@ -336,12 +341,15 @@ def docking_page ():
 	for i, l in enumerate (('OFF', 'NOSE', 'BELLY', 'BAY', 'TAIL')): y = 110 + i * 72; p.line (1661, y, 1682, y, w=2.5); p.key ('KeyCam' + l.capitalize (), 1768, y - 25, 160, 50, l, 14)
 	p.cap (1690, 1848, 470, 'ZOOM', 14); p.wheel ('WheelZoom', 1768, 510, 120, 34, 54.0, 90); p.t (1692, 517, '−', 20); p.t (1845, 517, '+', 20)
 	p.cap (40, 552, 692, 'HATCH AND BAY', 16)
-	for x, n, l, u, d in ((110, 'Hatch', 'TOP|HATCH', 'OPEN', 'CLOSE'), (292, 'Bay', 'BAY|DOORS', 'OPEN', 'CLOSE'), (474, 'BayPower', 'BAY|POWER', 'ON', 'OFF')): p.toggle ('Tog' + n, x, 806, l, u, d); p.window ('Win' + n, x - 46, 872, x + 46, 896)
-	p.line (292, 900, 292, 930); p.line (180, 930, 404, 930); p.t (292, 956, 'DOOR AND RADIATOR INTERLOCK', 12); p.window ('ReadInterlock', 203, 972, 293, 1002); p.t (304, 992, 'kPa    MAX 5', 12, an='l'); p.cap (640, 1860, 692, 'CARGO', 16)
+	for x, n, l, u, d in ((80, 'Hatch', 'TOP|HATCH', 'OPEN', 'CLOSE'), (404, 'Bay', 'BAY|DOORS', 'OPEN', 'CLOSE'), (512, 'BayPower', 'BAY|POWER', 'ON', 'OFF')): p.toggle ('Tog' + n, x, 806, l, u, d); p.window ('Win' + n, x - 46, 872, x + 46, 896)
+	p.line (404, 900, 404, 930); p.line (292, 930, 516, 930); p.t (404, 956, 'DOOR AND RADIATOR INTERLOCK', 12); p.window ('ReadInterlock', 330, 972, 420, 1002); p.t (431, 992, 'kPa    MAX 5', 12, an='l'); p.cap (640, 1860, 692, 'CARGO', 16)
 	for i in range (4):
 		x = 616 + i * 322; p.t (x + 150, 790, 'SLOT %d' % (i + 1), 15); p.window ('WinCargo%d' % (i + 1), x + 40, 806, x + 260, 870)          # (a taller window finds no room on the atlas)
 		p.key ('KeyArm%d' % (i + 1), x + 74, 970, 110, 52, 'ARM'); p.gkey ('BtnRelease%d' % (i + 1), x + 222, 970, 'RELEASE', 110)
 	p.t (1222, 742, 'PAYLOAD', 15, an='r'); p.key ('KeyPayload', 1318, 711, 160, 50, 'BAY', 14)          # (the viewer's key again: the atlas is full; last: the clicks in the tests count the controls)
+	# the airlock in the nose: its two hatches, and the chamber's pressure
+	for x, n, l, q in ((188, 'NoseInner', 'NOSE LOCK|INNER', False), (296, 'NoseOuter', 'NOSE LOCK|OUTER', True)): p.toggle ('Tog' + n, x, 806, l, 'OPEN', 'CLOSE', q); p.window ('Win' + n, x - 46, 872, x + 46, 896)
+	p.t (150, 956, 'NOSE AIRLOCK', 12); p.window ('ReadNose', 80, 972, 170, 1002); p.t (181, 992, 'kPa', 12, an='l')
 	p.finish (); return p
 
 def bar_page ():
@@ -357,7 +365,8 @@ BAR_H = 1.2          # it stands out of the pages' face [mm]
 # ---------------------------------------------------------------- the pages, their groups' order, materials
 
 PAGES = [(main_page, 'main', 'dgvp', 'DgvPanel', 'dgvpanel'), (reactors_page, 'rx', 'dgvp_rx', 'DgvPanelRx', 'dgvrx'), (systems_page, 'sys', 'dgvp_sys', 'DgvPanelSys', 'dgvsys'), (docking_page, 'dock', 'dgvp_dock', 'DgvPanelDock', 'dgvdock'),
-	(bar_page, 'bar', 'dgvp_bar', 'DgvPanelBar', 'dgvbar'), (dgv_seat.seat_page, 'seat', 'dgvp_seat', 'DgvPanelSeat', 'dgvseat'), (dgv_lock.lock_page, 'lock', 'dgvp_lock', 'DgvPanelLock', 'dgvlock')]          # (maker, key, mesh, header, namespace)
+	(bar_page, 'bar', 'dgvp_bar', 'DgvPanelBar', 'dgvbar'), (dgv_seat.seat_page, 'seat', 'dgvp_seat', 'DgvPanelSeat', 'dgvseat'), (dgv_lock.lock_page, 'lock', 'dgvp_lock', 'DgvPanelLock', 'dgvlock'),
+	(dgv_nose.nose_page, 'nose', 'dgvp_nose', 'DgvPanelNose', 'dgvnose')]          # (maker, key, mesh, header, namespace)
 def order ():
 	k = {'Face': 0, 'Parts': 0, 'Surround': 1, 'Lit': 3, 'Lamp': 3, 'Mfd': 4, 'Displays': 5, 'Wear': 6, 'Ink': 7, 'Glass': 8, 'Hud': 9, 'Frost': 10, 'Side': 11}          # (new ones at the end: the code and its tests count on the order)
 	def rank (n):
@@ -492,13 +501,21 @@ def unwrap (DS, places):
 	if old is None: put_sky (isl, put); done = isl
 	else:
 		have = {i[3]: i for i in isl}; at = {tuple (map (int, k)): b for k, b in zip (old['key'], old['box'])}; done = [have[k] for k in at if k in have]; full_ = np.zeros ((ATLAS // 4, ATLAS // 4), np.int32)
+		def fit (i, w, h):          # an island in a place smaller than itself: coarser
+			z = min ((w - 6) / (i[0] - 6), (h - 6) / (i[1] - 6)); return i if z >= 1 else (w, h, [(g, t, U * z, V_ * z) for g, t, U, V_ in i[2]], i[3])
+		done = [fit (i, *(int (v) for v in at[i[3]][2:])) for i in done]
 		for w, h, ps, k in done: x, y = (int (v) for v in at[k][:2]); put (ps, x, y); full_[y // 4:-(-(y + h) // 4), x // 4:-(-(x + w) // 4)] = 1
-		new = [i for i in isl if i[3] not in at]; n = ATLAS // 4
+		new = [i for i in isl if i[3] not in at]; n = ATLAS // 4; new.sort (key=lambda i: i[2][0][0]['k'] < .5); small = 0          # (plain metal seen from further off comes last: it takes what room is left, coarser)
 		for i in new:
-			w, h, ps, k = i; a, b = -(-w // 4), -(-h // 4); I = np.zeros ((n + 1, n + 1), np.int32); I[1:, 1:] = full_.cumsum (0).cumsum (1); q = I[b:, a:] - I[:-b, a:] - I[b:, :-a] + I[:-b, :-a]; f = int ((q == 0).argmax ())
-			if q.flat[f]: raise ValueError ('the atlas is full: %d x %d finds no room' % (w, h))
+			w, h, ps, k = i; I = np.zeros ((n + 1, n + 1), np.int32); I[1:, 1:] = full_.cumsum (0).cumsum (1); z = 1.0
+			while True:
+				a, b = -(-w // 4), -(-h // 4); q = I[b:, a:] - I[:-b, a:] - I[b:, :-a] + I[:-b, :-a]; f = int ((q == 0).argmax ())
+				if not q.flat[f]: break
+				if z < (.5 if ps[0][0]['k'] >= .5 else .1): raise ValueError ('the atlas is full: %d x %d finds no room' % (w, h))
+				z *= .75; w, h = [math.ceil ((m - 6) * .75) + 6 for m in (w, h)]
+			if z < 1: small += 1; i = fit (i, w, h); ps = i[2]
 			y, x = divmod (f, q.shape[1]); full_[y:y + b, x:x + a] = 1; put (ps, x * 4, y * 4); done.append (i)
-		print ('atlas: %d kinds kept their places, %d are new, %d are gone' % (len (done) - len (new), len (new), len (at) - len (done) + len (new)))
+		print ('atlas: %d kinds kept their places, %d are new (%d of them coarser), %d are gone' % (len (done) - len (new), len (new), small, len (at) - len (done) + len (new)))
 	np.savez_compressed (places, key=np.array ([i[3] for i in done], np.uint64), box=np.array ([(*b, i[0], i[1]) for i, b in zip (done, boxes)], np.int32)); top = max (b[1] + i[1] for i, b in zip (done, boxes))
 	use = {}
 	for w, h, ps, _ in isl: k = names[ps[0][0]['cls'][ps[0][1][0]]]; use[k] = use.get (k, 0) + w * h
@@ -563,6 +580,7 @@ def header (path, ns, mesh, page, D, texs):
 	lit = [n for n in names if n.startswith (('Lit', 'Lamp'))]; o += ['', '// the lit parts: shown only while lit', 'struct LitGroup { const char *name; UINT group; };', 'const LitGroup LIT[] = {'] + ['\t{"%s", G_%s},' % (n, n) for n in lit] + ['};', 'const int NLIT = %d;' % len (lit)]
 	if page.id == 'seat': o += ['', '// where the pages stand (whole meshes, about the page\'s middle on its face): middle [m], yaw, pitch [degrees], scale (to the mesh as it is); Main\'s is its own place', 'struct Place { const char *page; VECTOR3 middle; double yaw, pitch, scale; };', 'const Place PLACE[] = {'] + ['\t{"%s", %s, %.1f, %.1f, %.3f},' % (k, f3 (c), a, b, z / PS) for k, c, a, b, z in PLACE] + ['};', 'const int NPLACE = %d;' % len (PLACE)]
 	if page.id == 'lock': o += ['', '// how the doors open: back into the chamber, then aside [m]'] + ['const VECTOR3 %s = %s;' % (n, f3 (v)) for n, v in dgv_lock.MOVES.items ()]
+	if page.id == 'nose': o += ['', '// the inner hatch turns about the x axis through HATCH_HINGE, up under the roof [rad]', 'const VECTOR3 HATCH_HINGE = %s;' % f3 (dgv_nose.HINGE), 'const double HATCH_TURN = %.5f;' % math.radians (-dgv_nose.TURN)]
 	side = [n for n in names if n.startswith ('Side')]
 	if side: o += ['', '// what lies beyond the page, for the flat view: hidden in the 3D cockpit', 'const UINT SIDE_GRP[] = {%s};' % ', '.join ('G_' + n for n in side), 'const int NSIDE_GRP = %d;' % len (side)]
 	o += ['', '} // namespace ' + ns, '', '#endif // !' + g_]; open (path, 'w').write ('\n'.join (o) + '\n')
@@ -577,7 +595,7 @@ def main (work, out=None):
 		m, texs = scene (p, D, G_); om.write_msh (os.path.join (to ('Meshes', 'DeltaGliderV'), mesh + '.msh'), m); header (os.path.join (to ('Src', 'Vessel', 'DeltaGliderV'), hd + '.h'), ns, mesh, p, D, texs)
 		if p.id == 'main': check (m)
 		# what the wear is painted from: the faces the pilot sees, in the page's places
-		if p.id in ('seat', 'lock'): tell (p, m); continue
+		if p.id in ('seat', 'lock', 'nose'): tell (p, m); continue
 		w = [g['pl'][g['n'][:, 2] < -.3] for n, g in D.items () if n not in ('Wear', 'Ink', 'Glass', 'Hud', 'Frost') and not n.startswith (('Surround', 'Lit', 'Lamp'))]; np.save (os.path.join (work, 'relief_%s.npy' % p.id), np.concatenate (w).astype (np.float32))
 		pages[p.id] = dict (dyn=p.dyn if p.places else None, ink=p.inkn, cells=p.cells, top=p.tall, foot=p.foot, frost=getattr (p, 'frost', []), hands=[[c[0], (c[5][0][0] + c[5][1][0]) / 2, (c[5][0][1] + c[5][2][1]) / 2] for c in p.controls])
 		tell (p, m)
