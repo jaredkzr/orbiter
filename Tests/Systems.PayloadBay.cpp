@@ -194,6 +194,15 @@ TEST_CASE ("payloads give what they hold to the ship", "[bay][contents]")
 	for (auto &l : b.SaveContents ()) CHECK (c.LoadContents (l));
 	CHECK (c.Mass () == b.Mass ()); CHECK (c.O2 () == b.O2 ()); CHECK (c.Food () == b.Food ()); CHECK (c.Hydrogen () == 0);
 	for (const char *bad : {"", "0", "1 0 0 0", "0 x 0 0", "0 0 nan 0"}) { INFO (bad); CHECK_FALSE (c.LoadContents (bad)); }
+	// the release keys keep their numbers when one has gone, also when saved
+	PayloadBay k = Shipped (); REQUIRE (k.Load ("crate_small 0 satellite 1 crate_medium 3", e));
+	CHECK (k.SaveContents ().empty ()); CHECK (k.ByKey (3) == 2); CHECK (k.ByKey (4) == -1); CHECK (k.ByKey (0) == -1);
+	REQUIRE (k.Remove (k.ByKey (2)));
+	CHECK (k.ByKey (2) == -1); CHECK (k.ByKey (3) == 1);
+	PayloadBay l = Shipped (); REQUIRE (l.Load (k.Save (), e)); CHECK (l.ByKey (3) == -1);
+	for (auto &line : k.SaveContents ()) CHECK (l.LoadContents (line));
+	CHECK (l.ByKey (1) == 0); CHECK (l.ByKey (3) == 1); CHECK (l.Items ()[l.ByKey (3)].type == "crate_medium");
+	REQUIRE (l.Add ("supply_pack", 1)); CHECK (l.ByKey (3) == 2);            // loaded again: numbered again
 	CHECK (c.LoadContents ("2 1e9 -5 7")); CHECK (c.Items ()[1].food == 14); CHECK (c.Items ()[1].o2 == 0); CHECK (c.Items ()[1].hydrogen == 0);
 }
 

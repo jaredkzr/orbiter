@@ -425,6 +425,8 @@ void DgvCockpit::Press (const std::string &name)
 	if (name == "BtnMasterShutdown") { ship.Host ().ColdDark (); return; }
 	if (name == "BtnRx1Scram" || name == "BtnRx2Scram") { const int i = name[5] - '1'; scram[i] = ship.Host ().SetControl (i ? "rx2_scram" : "rx1_scram", 1); return; }
 	if (name == "BtnRx1Hold" || name == "BtnRx2Hold") { ship.Host ().SetControl (name[5] == '2' ? "rx2_cool" : "rx1_cool", 1); return; }
+	if (Starts (name.c_str (), "KeyArm")) { const int k = name[6] - '0'; ship.ArmCargo (k, !ship.CargoArmed (k)); return; }
+	if (Starts (name.c_str (), "BtnRelease")) { ship.ReleaseCargo (name[10] - '0'); return; }
 	if (name == "LeverDockRelease") { if (ship.DockCount () && ship.DockingStatus (0)) ship.Undock (0); return; }
 	for (int i = 0; i < 5; i++) if (name == CAMKEY[i]) { ship.cameras.at = i; return; }
 	for (auto &k : PAGEKEY) if (name == k.key) { if (k.view != view) oapiSetPanel (k.view); return; }
@@ -643,7 +645,8 @@ void DgvCockpit::StepPage (double dt, bool power)
 	for (const char *g : {"GearNose", "GearLeft", "GearRight"}) Lit (g, gearLamp);
 	Lit ("BtnMasterWarning", lampWarn);                    // (on their own cells: they light without power too)
 	Lit ("BtnMasterCaution", lampCaution);
-	for (const char *k : {"KeyHudColour", "KeyReset", "KeyArm1", "KeyArm2", "KeyArm3", "KeyArm4"}) Lit (k, false);
+	for (const char *k : {"KeyHudColour", "KeyReset"}) Lit (k, false);
+	for (int k = 1; k <= 4; k++) Lit ("KeyArm" + std::to_string (k), power && ship.CargoArmed (k));
 	Lit ("KeyLampTest", false);
 	Lit ("KeyExtViewer", power && CameraMfd::Open (&ship));
 	for (auto &k : PAGEKEY) Lit (k.key, power && k.view == view);

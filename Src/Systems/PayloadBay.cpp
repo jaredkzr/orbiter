@@ -188,7 +188,17 @@ PayloadBay::Why PayloadBay::Refusal (const std::string &type) const
 	return t->atAirlock ? Why::FrontTaken : Why::NoRoom;
 }
 
-void PayloadBay::Sort () { std::sort (items.begin (), items.end (), [](const BayItem &a, const BayItem &b) { return a.at < b.at; }); }
+void PayloadBay::Sort ()
+{
+	std::sort (items.begin (), items.end (), [](const BayItem &a, const BayItem &b) { return a.at < b.at; });
+	for (int i = 0; i < (int)items.size (); i++) items[i].key = i + 1;
+}
+
+int PayloadBay::ByKey (int key) const
+{
+	for (int i = 0; i < (int)items.size (); i++) if (items[i].key == key) return i;
+	return -1;
+}
 
 bool PayloadBay::Add (const std::string &type, int at)
 {
@@ -265,11 +275,12 @@ void PayloadBay::SetContents (int at, const BayItem &from)
 std::vector<std::string> PayloadBay::SaveContents () const
 {
 	std::vector<std::string> lines;
+	int n = 0;
 	for (auto &i : items) {
 		const PayloadType *t = Type (i.type);
-		if (i.food == t->food && i.o2 == t->o2 && i.hydrogen == t->hydrogen) continue;
+		if (i.key == ++n && i.food == t->food && i.o2 == t->o2 && i.hydrogen == t->hydrogen) continue;
 		char b[128];
-		std::snprintf (b, sizeof b, "%d %.17g %.17g %.17g", i.at, i.food, i.o2, i.hydrogen);
+		std::snprintf (b, sizeof b, "%d %.17g %.17g %.17g %d", i.at, i.food, i.o2, i.hydrogen, i.key);
 		lines.push_back (b);
 	}
 	return lines;
@@ -280,7 +291,7 @@ bool PayloadBay::LoadContents (const std::string &line)
 	std::istringstream in (line);
 	BayItem c;
 	if (!(in >> c.at >> c.food >> c.o2 >> c.hydrogen) || !std::isfinite (c.food + c.o2 + c.hydrogen)) return false;
-	for (auto &i : items) if (i.at == c.at) { c.type = i.type; SetContents (c.at, c); return true; }
+	for (auto &i : items) if (i.at == c.at) { c.type = i.type; SetContents (c.at, c); if (in >> c.key && c.key >= 1 && c.key <= maxItems) i.key = c.key; return true; }
 	return false;
 }
 

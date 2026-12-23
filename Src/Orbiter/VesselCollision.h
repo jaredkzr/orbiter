@@ -36,7 +36,9 @@ public:
 
 	/// A payload was released from a vessel (the bodies they are part of):
 	/// they do not collide with each other until they are apart (a payload
-	/// nested in its mounting, whose convex parts may enclose it). A piece
+	/// nested in its mounting, whose convex parts may enclose it): nothing
+	/// touched for a second, as an opened bay door's hull, which stays where
+	/// the door shuts, may lie a gap further on its way out. A piece
 	/// broken off (piece true) that has not come apart from its vessel once
 	/// they have settled (a vessel resting on a piece under it) is pushed
 	/// out of it, slowly.
@@ -65,6 +67,7 @@ private:
 		bool clear = false; // apart: collide from now on
 		bool piece = false; // (a piece broken off its vessel)
 		double t = 0.0;     // (simulation time released)
+		double touched = 0.0; // (a payload: when parts of the two last overlapped)
 		bool settled = false; // (a piece: settled against its vessel, pushed out of it)
 		bool closing = false; // [stacks] (a stage: they collide once they close in along dir)
 		Vector dir;

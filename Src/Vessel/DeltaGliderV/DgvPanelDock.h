@@ -72,7 +72,7 @@ const UINT G_SideFace_slate = 41;
 // textures (1-based, as in the mesh file)
 const UINT T_View = 4;
 const UINT T_Dyn = 5;
-const int DYN_W = 1024, DYN_H = 512;
+const int DYN_W = 1024, DYN_H = 1024;
 
 // the panel's place: the middle of its page, the way up along the face, the way out of it to the pilot (x runs right)
 const VECTOR3 ORIGIN = {0.00000, 0.95640, 6.48840}, V_AXIS = {0.00000, 0.95630, 0.29237}, W_AXIS = {0.00000, 0.29237, -0.95630};
@@ -107,18 +107,22 @@ const double STEP_WheelZoom = 0.069813;     // one tooth of the wheel [rad]
 
 struct Display { const char *name; UINT group; int x0, y0, x1, y1; };
 const Display DISPLAY[] = {
-	{"WinNosecone", G_Displays, 758, 0, 866, 76},
-	{"WinSeal", G_Displays, 178, 248, 342, 292},
-	{"WinLtTunnel", G_Displays, 344, 248, 460, 292},
-	{"WinLtBay", G_Displays, 462, 248, 578, 292},
-	{"WinLtWell", G_Displays, 580, 248, 696, 292},
+	{"WinNosecone", G_Displays, 876, 374, 984, 450},
+	{"WinSeal", G_Displays, 178, 500, 342, 544},
+	{"WinLtTunnel", G_Displays, 344, 500, 460, 544},
+	{"WinLtBay", G_Displays, 462, 500, 578, 544},
+	{"WinLtWell", G_Displays, 580, 500, 696, 544},
 	{"Proximity", G_Displays, 0, 0, 756, 246},
-	{"WinHatch", G_Displays, 698, 248, 878, 292},
-	{"WinBay", G_Displays, 0, 306, 180, 350},
-	{"WinBayPower", G_Displays, 182, 306, 362, 350},
-	{"ReadInterlock", G_Displays, 0, 248, 176, 304},
+	{"WinHatch", G_Displays, 698, 500, 878, 544},
+	{"WinBay", G_Displays, 0, 558, 180, 602},
+	{"WinBayPower", G_Displays, 182, 558, 362, 602},
+	{"ReadInterlock", G_Displays, 0, 500, 176, 556},
+	{"WinCargo1", G_Displays, 0, 248, 436, 372},
+	{"WinCargo2", G_Displays, 438, 248, 874, 372},
+	{"WinCargo3", G_Displays, 0, 374, 436, 498},
+	{"WinCargo4", G_Displays, 438, 374, 874, 498},
 };
-const int NDISPLAY = 10;
+const int NDISPLAY = 14;
 
 // the lit parts: shown only while lit
 struct LitGroup { const char *name; UINT group; };

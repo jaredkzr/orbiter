@@ -37,7 +37,7 @@ bool LoadPayload (const std::string &jsonText, PayloadType &out, std::string &er
 // every *.json of a folder, by name; a bad file is left out and named in errors
 std::vector<PayloadType> LoadPayloadFolder (const std::string &path, std::vector<std::string> &errors);
 
-struct BayItem { std::string type; int at = 0; double food = 0, o2 = 0, hydrogen = 0; };   // (with what is left in it)
+struct BayItem { std::string type; int at = 0; double food = 0, o2 = 0, hydrogen = 0; int key = 0; };   // with what is left in it; key: 1 to 4 from the front, as loaded
 
 class PayloadBay {
 public:
@@ -47,6 +47,7 @@ public:
 	const std::vector<PayloadType> &Types () const { return types; }
 	const PayloadType *Type (const std::string &id) const;
 	const std::vector<BayItem> &Items () const { return items; }   // from the front
+	int ByKey (int key) const;                                         // the item with this release key, -1: none (any more)
 	int Sections () const { return sections; }
 
 	bool Fits (const std::string &type, int at, int skip = -1) const;  // skip: an item that does not count (the one being moved)
@@ -73,7 +74,7 @@ public:
 	double TakeHydrogen (double kg);                                   // returns what was there
 	void SetContents (int at, const BayItem &from);                    // the payload at this section holds what that one does
 
-	std::vector<std::string> SaveContents () const;                    // "<section> <food> <o2> <hydrogen>" of each that is not full
+	std::vector<std::string> SaveContents () const;                    // "<section> <food> <o2> <hydrogen> <key>" of each not as loaded
 	bool LoadContents (const std::string &line);                       // after Load
 
 	std::string Save () const;                                         // "living_module 0 supply_pack 3", empty: "EMPTY"

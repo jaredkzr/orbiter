@@ -33,6 +33,7 @@ const VECTOR3 ROT_DRAG = {0.30, 0.16, 0.11};       // resistance to turning (Set
 const double RCS_PITCH = 4.0e4, RCS_YAW = 3.0e4, RCS_ROLL = 3.0e4;   // [Nm] its couples in pitch and yaw
 const double ISP = 4e4;
 const char *PAYLOAD_DIR = "Config/DeltaGliderV/Payloads";
+const double RELEASE_SPEED = 0.3;                 // [m/s] the springs under a payload
 const double BAY_FEED = 10;                       // [kg/s] hydrogen from a tank in the bay into the ship's (full thrust burns 8)
 const double BAY_FRONT = 2.9;                     // [m] z of the bay's front wall
 const double RAD_MAX_DYNP = 5e3;                 // [Pa] the radiator and the bay doors will not open above this
@@ -775,6 +776,10 @@ void DeltaGliderV::CheckBay ()
 		if (std::fabs (p->GetEmptyMass () - m) > 1e-6) p->SetEmptyMass (m);
 		if (bay->Type (item.type)->atAirlock) module = true;
 	}
+	for (int k = 1; k <= 4; k++) if (CargoArmed (k)) {      // (nothing there to let go, or no power for its latches: not armed)
+		const int i = bay->ByKey (k);
+		if (i < 0 || !bay->Type (bay->Items ()[i].type)->releasable || !Powered ("bay_power")) host.SetDerived ("cargo_arm" + std::to_string (k), 0);
+	}
 	if (host.Active () && (host.Sys().Control ("module") != 0) != module) host.SetDerived ("module", module ? 1 : 0);
 }
 
@@ -786,6 +791,40 @@ void DeltaGliderV::FeedFromBay (double simdt)
 	if (room <= 0) return;
 	const double got = bay->TakeHydrogen (room);
 	if (got > 0) SetPropellantMass (ph_main, have + got);
+}
+
+bool DeltaGliderV::CargoArmed (int key) const { return host.Active () && host.Sys().Control ("cargo_arm" + std::to_string (key)) != 0; }
+
+bool DeltaGliderV::ArmCargo (int key, bool on)
+{
+	const std::string slot_ = "Slot " + std::to_string (key) + ": ";
+	if (on) {
+		const int i = bay->ByKey (key);
+		if (i < 0) { Message (slot_ + "no payload"); return false; }
+		const osys::PayloadType *t = bay->Type (bay->Items ()[i].type);
+		if (!t->releasable) { Message (slot_ + t->name + " is fixed to the ship"); return false; }
+		if (!Powered ("bay_power")) { Message (slot_ + "the latches need bay power"); return false; }
+	}
+	return host.SetControl ("cargo_arm" + std::to_string (key), on ? 1 : 0);
+}
+
+bool DeltaGliderV::ReleaseCargo (int key)
+{
+	const std::string slot_ = "Slot " + std::to_string (key) + ": ";
+	const int i = bay->ByKey (key);
+	std::string why;
+	if (host.CrewLocked ()) return false;
+	if (i < 0) why = "no payload";
+	else if (!CargoArmed (key)) why = "arm it first";
+	else if (GroundContact ()) why = "released in flight only";
+	else if (door[BAY].pos < 1) why = "open the bay doors first";
+	if (!why.empty ()) { Message (slot_ + why); return false; }
+	const osys::BayItem item = bay->Items ()[i];
+	if (!DetachChild (slot[item.at], RELEASE_SPEED)) return false;
+	bay->Remove (i);
+	host.SetControl ("cargo_arm" + std::to_string (key), 0);
+	Message (slot_ + bay->Type (item.type)->name + " released");
+	return true;
 }
 
 std::string DeltaGliderV::BayLocked () const
@@ -1431,6 +1470,9 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			oapiWriteLogV ("DeltaGliderV: payload: %s", err.c_str ());
 			return 0;
 		}
+		int key = 0;
+		if (std::sscanf ((const char*)context, "arm:%d", &key) == 1) return ArmCargo (key, true) ? 1 : 0;
+		if (std::sscanf ((const char*)context, "release:%d", &key) == 1) return ReleaseCargo (key) ? 1 : 0;
 		return host.Action ((const char*)context) ? 1 : 0;
 	}
 	return 0;

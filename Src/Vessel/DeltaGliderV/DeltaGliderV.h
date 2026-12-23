@@ -57,6 +57,9 @@ public:
 	const osys::PayloadBay &Bay () const { return *bay; }
 	std::string BayLocked () const;                     // why the load cannot be changed now (empty: it can)
 	bool LoadBay (const osys::PayloadBay &next);        // the bay loaded like this; payloads that stay or move are the same vessels
+	bool ArmCargo (int key, bool on);                   // key 1..4: the payloads from the front, as they were loaded
+	bool ReleaseCargo (int key);                        // springs it out of the bay
+	bool CargoArmed (int key) const;
 	OBJHANDLE Payload (int section) const { return slot[section] ? GetAttachmentStatus (slot[section]) : nullptr; }
 
 	enum DoorId { GEAR, NOSE, HATCH, RCOVER, RADIATOR, BRAKE, BAY, HOVER, NDOOR };

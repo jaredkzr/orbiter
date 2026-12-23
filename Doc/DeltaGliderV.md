@@ -267,7 +267,10 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
   is one picture, the same on every screen, about 20 times a second, and taken only while a screen shows it (channels
   `dgv:camera`: 0 off, 1 to 4, and `dgv:pictures`: how many were taken). The cameras set their own exposure. They do not show
   volumetric clouds, city buildings, ground plants, stars, smoke or volumetric engine plumes (flames are plain).
-- The cargo slots are not fitted yet.
+- CARGO: a window for each of the bay's payloads, numbered from the front as they were loaded (a number stays with its
+  payload when another has gone): its name and FIXED, LATCHED, ARMED: DOORS SHUT or READY TO RELEASE. ARM needs bay power;
+  RELEASE springs the armed payload out at 0.3 m/s, in flight with the bay doors open. Living module, supply pack and
+  hydrogen tank are fixed to the ship.
 
 The cabin sounds as its systems run: the cabin pump's and the scrubber's fans run up and down with their power, and fade
 with the cabin's air (`Audio.DGVCabin`).
@@ -342,7 +345,7 @@ lines starts running.
 
 The bay counts in five sections of 1 m, 0 the foremost, and takes up to four payloads: living module (3 m, only at the
 front, open to the airlock), satellite (2), medium and small crate (2, 1), supply pack (1), hydrogen tank (2). It is empty
-by default. For now the payloads are plain boxes, and there is no window or release key.
+by default. For now the payloads are plain boxes, and there is no window to choose them in.
 
 - Each payload is a vessel of its own, attached in the bay (class `DGV_<id>`, name `<ship>-<id>`). Its mass and inertia
   count in the ship's flight, and it moves the centre of mass the aerodynamics turn about.
@@ -355,7 +358,7 @@ by default. For now the payloads are plain boxes, and there is no window or rele
 - The ship itself carries food and water for 4 person days. Nothing happens to the crew when it runs out;
   `dgv:supplies` gives the days left (food or oxygen, whichever ends first).
 - The load changes only while the ship stands landed with the bay doors open (from Lua, `v:do_action("payload:<as the
-  line>")`, `payload:EMPTY` to clear it).
+  line>")`, `payload:EMPTY` to clear it). `arm:<key>` and `release:<key>` work the cargo keys.
 - Channels: `dgv:payload` (kg), `dgv:payloads` (how many), `dgv:cg` (the centre of mass, z in m).
 - Every load the bay can hold takes off and lands on the control surfaces alone: the heaviest is 4950 kg, the centre of mass
   stays between z -1.26 and -0.60 (`Scenario.DGVPayloadFlightTest`; -0.62 was flown before the bay's tank fed the ship,

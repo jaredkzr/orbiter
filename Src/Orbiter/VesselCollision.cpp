@@ -23,6 +23,9 @@ namespace {
 	const double PORT_CLEARANCE = 1.5;  // [m]
 	const double PORT_FACE_R = 1.0;     // [m] radius of a docking port's face (refused: the faces meet)
 	const double RESTITUTION = 0.3;     // vessels bumping into each other part again (not at rest on each other)
+	// a payload let go is apart from its vessel once nothing of the two has
+	// overlapped for this long [s]
+	const double APART_T = 1.0;
 	// a piece broken off a vessel, not apart from it after SETTLE_T [s],
 	// moving slower than SETTLE_V [m/s] against it: pushed out of it at
 	// PUSH_OUT [m/s] at most
@@ -260,7 +263,9 @@ void VesselCollider::Resolve (double h)
 				if (ca[i].dist (cb[j]) > ha[i].hull->radius + hb[j].hull->radius + 2.0*collision::SKIN + margin) continue;
 				Test (A, ha[i], dynA, cgA, ca[i], B, hb[j], dynB, cgB, cb[j]);
 			}
-		if (rel && !touching) rel->clear = true; // (apart: they collide from now on)
+		if (rel && touching) rel->touched = td.SimT0;
+		if (rel && !touching && (rel->piece || rel->closing || td.SimT0 - rel->touched > APART_T))
+			rel->clear = true; // (apart: they collide from now on)
 
 		// (two ports facing each other, docking refused - too fast, askew: their
 		// faces meet. The hulls of a docking ring and an adapter leave room for
@@ -406,7 +411,7 @@ void VesselCollider::Released (VesselBase *parent, VesselBase *payload, bool pie
 {
 	if (!parent || !payload || parent == payload) return;
 	Release r;
-	r.a = parent, r.b = payload, r.piece = piece, r.t = td.SimT0;
+	r.a = parent, r.b = payload, r.piece = piece, r.t = r.touched = td.SimT0;
 	if (apart && apart->length() > 0.0) r.closing = true, r.dir = apart->unit(); // [stacks]
 	releases.push_back (r);
 }

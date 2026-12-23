@@ -29,11 +29,11 @@ wait 3
 lua is ("callouts_off", ctl ("callouts"), 0)
 
 # the outside cameras on the right display: EXT VIEWER opens the page, its keys choose the camera, pictures are taken
-# only while the page is open
+# only while the page is open (by the clock: enough frames for a fast computer)
 lua cam = function (c) return v:get_channel ("dgv:" .. c) end
 lua is ("camera_off", cam ("camera"), 0)
 click @vc.162
-wait 20
+wait 60
 lua is ("belly_camera", cam ("camera"), 2)
 lua check ("pictures_taken", cam ("pictures") > 2, "no pictures")
 click @vc.142
@@ -98,7 +98,7 @@ wait 10
 lua is ("rx1_scram", v:get_channel ("sys:rx:rx1"), 3)
 lua is ("rx2_runs", v:get_channel ("sys:rx:rx2"), 2)
 
-# Docking, below: the bay's power, the hatch
+# Docking, below: the bay's power, a payload armed and released (the living module in slot 1 is fixed), the hatch
 keydown Left Ctrl
 key Down
 keyup Left Ctrl
@@ -107,9 +107,22 @@ waitfor @vc.120
 click @vc.112
 wait 3
 lua is ("bay_power", ctl ("bay_power"), 1)
+click @vc.113
+wait 3
+lua is ("module_not_armed", ctl ("cargo_arm1"), 0)
+click @vc.116
+wait 3
+lua is ("release_needs_arming", cam ("payloads"), 2)
+click @vc.115
+wait 3
+lua is ("satellite_armed", ctl ("cargo_arm2"), 1)
+click @vc.116
+wait 3
+lua is ("satellite_released", cam ("payloads"), 1)
+lua is ("disarmed_after", ctl ("cargo_arm2"), 0)
 lua n = cam ("pictures")
 click @vc.105
-wait 20
+wait 60
 lua is ("nose_camera", cam ("camera"), 1)
 lua check ("viewer_pictures", cam ("pictures") > n + 2, "no pictures on the external viewer")
 click @vc.104

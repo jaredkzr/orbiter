@@ -336,7 +336,7 @@ def docking_page ():
 	for x, n, l, u, d in ((110, 'Hatch', 'TOP|HATCH', 'OPEN', 'CLOSE'), (292, 'Bay', 'BAY|DOORS', 'OPEN', 'CLOSE'), (474, 'BayPower', 'BAY|POWER', 'ON', 'OFF')): p.toggle ('Tog' + n, x, 806, l, u, d); p.window ('Win' + n, x - 46, 872, x + 46, 896)
 	p.line (292, 900, 292, 930); p.line (180, 930, 404, 930); p.t (292, 956, 'DOOR AND RADIATOR INTERLOCK', 12); p.window ('ReadInterlock', 203, 972, 293, 1002); p.t (304, 992, 'kPa    MAX 5', 12, an='l'); p.cap (640, 1860, 692, 'CARGO', 16)
 	for i in range (4):
-		x = 616 + i * 322; q = p.plate (x, 722, x + 300, 932, 'plate', 6, h=1.3, depth=1.4); p.t (x + 150, 822, 'SLOT %d' % (i + 1), 20, h=1.3); p.t (x + 150, 846, 'NOT FITTED', 12, DIM, h=1.3)
+		x = 616 + i * 322; p.t (x + 150, 790, 'SLOT %d' % (i + 1), 15); p.window ('WinCargo%d' % (i + 1), x + 40, 806, x + 260, 870)          # (a taller window finds no room on the atlas)
 		p.key ('KeyArm%d' % (i + 1), x + 74, 970, 110, 52, 'ARM'); p.gkey ('BtnRelease%d' % (i + 1), x + 222, 970, 'RELEASE', 110)
 	p.finish (); return p
 
