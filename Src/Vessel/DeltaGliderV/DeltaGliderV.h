@@ -26,6 +26,7 @@ struct DgvDoor {
 
 class DgvCockpit;
 class DgvPayloadWindow;
+class DgvGimbalPanel;
 
 class DeltaGliderV : public VESSEL4 {
 public:
@@ -67,6 +68,19 @@ public:
 	bool ReleaseCargo (int key);                        // springs it out of the bay
 	bool CargoArmed (int key) const;
 	OBJHANDLE Payload (int section) const { return slot[section] ? GetAttachmentStatus (slot[section]) : nullptr; }
+
+	// The main engines' gimbals [deg], left and right: pitch (+: pushes the nose up) and yaw (+: to the right), within
+	// GIMBAL_MAX of straight aft. Auto: their thrust together goes through the centre of mass; else as set (controls gimbal_*)
+	static constexpr double GIMBAL_MAX = 15;
+	struct Gimbal { double pitch = 0, yaw = 0; };
+	const Gimbal &GimbalAt (int engine) const { return gimbal[engine]; }
+	Gimbal GimbalSet (int engine) const;                // as set by hand
+	Gimbal GimbalTrue () const;                         // through the centre of mass, with the thrust as it is
+	bool GimbalAuto () const;
+	void SetGimbalAuto (bool on);                       // (to manual: they stay where they are)
+	void SetGimbal (int engine, Gimbal to);
+	bool GimbalPower () const { return Powered ("hydraulics"); }
+	int CockpitView () const;                           // the page or seat looked from (-1: none of them)
 
 	enum DoorId { GEAR, NOSE, HATCH, RCOVER, RADIATOR, BRAKE, BAY, HOVER, NDOOR };
 	DgvDoor door[NDOOR];
@@ -124,6 +138,12 @@ private:
 	double EmptyMass () const;                                  // [kg] without propellant and payloads
 	double TanksMax () const;                                   // [kg]
 	std::unique_ptr<DgvPayloadWindow> window;
+	Gimbal gimbal[2];
+	bool gimbalSeen = false;                                    // (loaded: at once where they belong)
+	VECTOR3 flameAt[2], flameDir[2];                            // the main engines' exhausts: at the bells' mouths, along the thrust
+	UINT anim_gimbalYaw[2], anim_gimbalPitch[2];
+	void Gimbals (double simdt, bool hydraulics);
+	std::unique_ptr<DgvGimbalPanel> gimbalPanel;
 	void FeedFromBay (double simdt);                            // the payloads' oxygen, food and hydrogen into the ship's own
 	void CheckBay ();                                           // what is no longer attached is no longer aboard
 

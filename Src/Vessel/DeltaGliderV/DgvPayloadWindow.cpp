@@ -2,6 +2,7 @@
 #include "DgvPayloadWindow.h"
 #include "DeltaGliderV.h"
 #include "DgvBayLines.h"
+#include "DgvUi.h"
 #include "imgui.h"
 #include <algorithm>
 #include <cmath>
@@ -9,6 +10,8 @@
 
 using osys::PayloadShape;
 using osys::PayloadType;
+
+using namespace dgvui;
 
 namespace {
 
@@ -21,18 +24,6 @@ const struct { const char *name, *load; } PLAN[] = {
 	{"Week trip", "living_module 0 supply_pack 3 crate_small 4"}, {"Satellite launch", "satellite 0 satellite 2"},
 	{"Cargo run", "crate_medium 0 crate_medium 2 crate_small 4"}, {"Long range", "hydrogen_tank 0"}, {"Empty", "EMPTY"},
 };
-
-// an sRGB colour (the user interface is drawn into an sRGB target, which takes linear values)
-ImVec4 Colour (unsigned rgb, float alpha = 1)
-{
-	auto lin = [](unsigned c) { const float v = (c & 255) / 255.0f; return v <= 0.04045f ? v / 12.92f : std::pow ((v + 0.055f) / 1.055f, 2.4f); };
-	return ImVec4 (lin (rgb >> 16), lin (rgb >> 8), lin (rgb), alpha);
-}
-ImU32 Ink (unsigned rgb, float alpha = 1) { return ImGui::ColorConvertFloat4ToU32 (Colour (rgb, alpha)); }
-
-const unsigned PAPER = 0x0C1322, TEXT = 0xE6ECF5, DIM = 0x8F9DB8, FAINT = 0x56637D, ACCENT = 0x4CC3FF, CAUTION = 0xFFB020, WARNING = 0xFF5A5A, GOOD = 0x3DDC97;
-
-float Unit () { return ImGui::GetFontSize () / 15; }           // a pixel of the design
 
 // a view's metres on the screen: z ahead to the left; v: across (from above, to the right of the nose: up) or height
 struct View {

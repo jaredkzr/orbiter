@@ -62,6 +62,7 @@ public:
 	double ItemMass (const BayItem &i) const;                          // [kg] with what is left in it
 	double Mass () const;                                              // [kg]
 	double MomentZ () const;                                           // [kg m] about the ship's origin
+	double MomentY () const;                                           // [kg m] above the ship's axis (the middle of each one's body)
 	int Beds () const;
 	double Food () const;
 	double O2 () const;

@@ -302,6 +302,11 @@ double PayloadBay::MomentZ () const
 	return s;
 }
 
+double PayloadBay::MomentY () const
+{
+	return Sum ([&](const BayItem &i) { const PayloadBox b = BodyBox (*Type (i.type)); return ItemMass (i) * 0.5 * (b.y0 + b.y1); });
+}
+
 double PayloadBay::SupplyDays (int people, double shipFood, double shipO2) const
 {
 	if (people <= 0) return 0;

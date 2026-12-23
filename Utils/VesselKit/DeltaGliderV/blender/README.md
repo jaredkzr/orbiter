@@ -117,6 +117,7 @@ lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and
 ## Textures
 
     dgv_build.build ()                       (unwraps: dgv_mech_uv.unwrap, dgv_tex.unwrap)
+      (last: dgv_mech.split_bells, what is fixed to the bells into MechBellL/R, which turn on the gimbals; the texture places stay)
     dgv_mech_uv.bake ('<work>')              atlas_mech.npz (in the session that built: it needs the islands of the unwrap)
     dgv_tex.bake ('<work>')                  atlas_top.npz, atlas_low.npz
     json.dump (dgv_build.paint_info (), open ('<work>/design.json', 'w'))

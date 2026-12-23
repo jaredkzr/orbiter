@@ -99,6 +99,27 @@ ctest `Scenario.DGVAeroTest` (and `Damage.`) flies these cases from Mach 0.45 to
 | Retro | 2 × 34 kN | both reactors, half each; valves `aux_valves`; retro covers open |
 | RCS | 24 jets: nose, wing tips, tail (couples as the DG's) | its own 600 kg tank; valves `rcs_valves` |
 
+The main engines are on gimbals: up to 15 degrees from straight aft in any
+direction, at 10 degrees a second. The hydraulics move them; without, they stay
+where they are. In **Auto** (the default) their thrust together goes through the
+centre of mass: with equal thrust they stay parallel, with one engine out the other
+points straight through it (14.9 degrees), and they allow for payloads, which raise
+the centre of mass by some centimetres. Auto does not steer. In **Manual** they stay
+as set: the nose is pushed towards where they are set. Full thrust hard over turns the
+ship fast enough within about three seconds to tear the wings off; the panel shows the
+turn rate from 30 degrees a second.
+
+The gimbal panel is on the head-up display: the tag GIMBAL AUTO (or MAN) at the
+upper left, on the Main page and from the seat. A click, or Alt+G in any view, opens
+it: Auto and Manual, and a dial for each engine (left, right). The ring is the
+travel, the dot where the engine points, the green circle where the thrust would
+pass through the centre of mass. In Manual drag the dots, both together or each
+alone; Centre sets them straight. Manual starts from where Auto had them. The tag
+is amber without hydraulics. Controls: `gimbal_auto`, `gimbal_l_pitch`,
+`gimbal_l_yaw`, `gimbal_r_pitch`, `gimbal_r_yaw` (degrees; + is nose up, nose
+right), saved and recorded with the others; the angles they are at:
+`dgv:gimbal_l_pitch` and so on.
+
 The retro nozzles look forward and out of the nose; their thrust is taken
 through the centre of mass, as the stock DG's, so a retro burn does not pitch
 the ship. Yaw and sideways translation share the side jets: a pair at the
@@ -308,6 +329,7 @@ with the tanks well down. Test: `DGVHoverTest`.
 | Ctrl+Alt+L | wing and fin floodlights |
 | Alt+K | cabin light |
 | Alt+P | payload window |
+| Alt+G | gimbal panel |
 | Alt+Q | quick start (every system on, reactors on at once) |
 
 The Systems MFD (mode key E): pages POWER (reactors, battery, buses and every

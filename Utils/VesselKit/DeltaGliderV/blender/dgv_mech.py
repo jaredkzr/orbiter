@@ -1010,3 +1010,34 @@ def build (S, D):
 		n0 = {o.name for o in col.objects}
 		f (col, S, *a)
 		S.count (f.__name__, n0)
+
+def split_bells (col, axis=(1.9, -.05), front=-7.33, r=.9):
+	"""what is fixed to the engines' bells (bands, pipes, the gimbal rods) out of MechAft into MechBellL and MechBellR: it turns
+	with the bells. After the unwraps and the shading, which stay as they are"""
+	src = bpy.data.objects['MechAft']
+	def side (isl):
+		p = [L.B (src.matrix_world @ v.co) for v in {v for f in isl for v in f.verts}]
+		if min (q.z for q in p) > front or max (math.hypot (abs (q.x) - axis[0], q.y - axis[1]) for q in p) > r: return ''
+		return 'R' if p[0].x > 0 else 'L'
+	bm = bmesh.new (); bm.from_mesh (src.data); at = {}; seat = {}
+	for v in bm.verts: at.setdefault (tuple (round (c, 4) for c in v.co), []).append (v)          # (pieces cut at a seam are one)
+	for f0 in bm.faces:
+		if f0 in seat: continue
+		isl = [f0]; seat[f0] = None
+		for f in isl:
+			for v in f.verts:
+				for u in at[tuple (round (c, 4) for c in v.co)]:
+					for g in u.link_faces:
+						if g not in seat: seat[g] = None; isl.append (g)
+		s = side (isl)
+		for f in isl: seat[f] = s
+	which = [seat[f] for f in bm.faces]; bm.free (); out = {}
+	for s in ('L', 'R', ''):
+		o = src if not s else src.copy ()
+		if s:
+			o.data = src.data.copy (); o.name = o.data.name = 'MechBell' + s; col.objects.link (o)
+		out[s] = o
+	for s, o in out.items ():
+		b = bmesh.new (); b.from_mesh (o.data); fs = list (b.faces)
+		bmesh.ops.delete (b, geom=[f for f, q in zip (fs, which) if q != s], context='FACES'); b.to_mesh (o.data); b.free ()
+	return {s or 'rest': which.count (s) for s in out}

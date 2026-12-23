@@ -7,6 +7,7 @@
 #include "DeltaGliderV.h"
 #include "DgvCockpit.h"
 #include "DgvPayloadWindow.h"
+#include "DgvGimbalPanel.h"
 #include "DgvHull.h"
 #include "DgvGlow.h"
 #include "SystemsEnv.h"
@@ -37,6 +38,8 @@ const char *PAYLOAD_DIR = "Config/DeltaGliderV/Payloads";
 const double RELEASE_SPEED = 0.3;                 // [m/s] the springs under a payload
 const double BAY_FEED = 10;                       // [kg/s] hydrogen from a tank in the bay into the ship's (full thrust burns 8)
 const double BAY_FRONT = 2.9;                     // [m] z of the bay's front wall
+const double GIMBAL_Z = -7.15;                    // [m] the main engines' gimbals: at the bells' throats
+const double GIMBAL_SPEED = 10.0;                // [deg/s] (as the Shuttle's main engines)
 const double RAD_MAX_DYNP = 5e3;                 // [Pa] the radiator and the bay doors will not open above this
 const double HOVER_DOOR_SHUT = 5.0;              // [s] the hover doors shut this long after the hover engines were last asked for thrust
 const double DUMP_FLOW = 20.0;                  // [kg/s] hydrogen through the dump valve: a full tank in 11 minutes
@@ -300,7 +303,102 @@ void DeltaGliderV::DefineAnimations ()
 	UINT gl = rL.grp[0], gr = rR.grp[0];
 	AddAnimationComponent (anim_rudder, 0, 1, rot (rL, &gl, 1, -50));
 	AddAnimationComponent (anim_rudder, 0, 1, rot (rR, &gr, 1, -50));
+
+	// the main engines' bells on their gimbals, with the throat's lining and what is fixed to them: yaw, riding on it
+	// pitch; 0.5: straight aft, a full travel GIMBAL_MAX to either side
+	const UINT bell[2][3] = {{dgvhull::G_BellL, dgvhull::G_ThroatL, dgvhull::G_MechBellL}, {dgvhull::G_BellR, dgvhull::G_ThroatR, dgvhull::G_MechBellR}};
+	for (int i = 0; i < 2; i++) {
+		const VECTOR3 at = _V(i ? 1.9 : -1.9, dgvhull::MAIN[0].pos.y, GIMBAL_Z);
+		auto turn = [&](VECTOR3 axis) {
+			rotations.emplace_back (new MGROUP_ROTATE (0, Groups (bell[i], 3), 3, at, axis, (float)(2 * GIMBAL_MAX * RAD)));
+			return rotations.back ().get ();
+		};
+		anim_gimbalYaw[i] = CreateAnimation (0.5);
+		anim_gimbalPitch[i] = CreateAnimation (0.5);
+		MGROUP_ROTATE *yaw = turn (_V(0,-1,0)), *pitch = turn (_V(1,0,0));
+		yaw->ngrp = 0;                                         // (its groups are the pitch's, which rides on it)
+		AddAnimationComponent (anim_gimbalPitch[i], 0, 1, pitch, AddAnimationComponent (anim_gimbalYaw[i], 0, 1, yaw));
+	}
 }
+
+// ==============================================================
+// The main engines' gimbals
+
+DeltaGliderV::Gimbal DeltaGliderV::GimbalSet (int engine) const
+{
+	const std::string c = engine ? "gimbal_r" : "gimbal_l";
+	return host.Active () ? Gimbal {host.Sys ().Control (c + "_pitch"), host.Sys ().Control (c + "_yaw")} : Gimbal {};
+}
+
+bool DeltaGliderV::GimbalAuto () const { return !host.Active () || host.Sys ().Control ("gimbal_auto") != 0; }
+
+void DeltaGliderV::SetGimbal (int engine, Gimbal to)
+{
+	const double r = sqrt (to.pitch * to.pitch + to.yaw * to.yaw), k = r > GIMBAL_MAX ? GIMBAL_MAX / r : 1;
+	const std::string c = engine ? "gimbal_r" : "gimbal_l";
+	const Gimbal was = GimbalSet (engine);
+	const double p = std::round (to.pitch * k * 10) / 10, y = std::round (to.yaw * k * 10) / 10;
+	if (p != was.pitch) host.SetControl (c + "_pitch", p);
+	if (y != was.yaw) host.SetControl (c + "_yaw", y);
+}
+
+void DeltaGliderV::SetGimbalAuto (bool on)
+{
+	if (!on && GimbalAuto ()) for (int i = 0; i < 2; i++) SetGimbal (i, gimbal[i]);
+	host.SetControl ("gimbal_auto", on ? 1 : 0);
+}
+
+// The angles, the same for both engines, at which their thrust together passes through the centre of mass: equal
+// thrust leaves them parallel, one engine alone points straight through it. The centre of mass is the vessel's origin,
+// raised by the payloads.
+DeltaGliderV::Gimbal DeltaGliderV::GimbalTrue () const
+{
+	double f = 0, fx = 0, fy = 0, fz = 0;
+	for (int i = 0; i < 2; i++) {
+		VECTOR3 at;
+		GetThrusterRef (th_main[i], at);
+		const double t = GetThrusterLevel (th_main[i]) * GetThrusterMax (th_main[i]) + 1e-3;   // (no thrust: as with equal thrust)
+		f += t; fx += t * at.x; fy += t * at.y; fz += t * at.z;
+	}
+	const double arm = -fz / f, up = bay->MomentY () / GetMass ();
+	Gimbal g {atan ((fy / f - up) / arm) * DEG, atan (fx / f / arm) * DEG};
+	const double r = sqrt (g.pitch * g.pitch + g.yaw * g.yaw);
+	if (r > GIMBAL_MAX) g.pitch *= GIMBAL_MAX / r, g.yaw *= GIMBAL_MAX / r;
+	return g;
+}
+
+void DeltaGliderV::Gimbals (double simdt, bool hydraulics)
+{
+	const bool aut = GimbalAuto ();
+	const Gimbal cg = aut ? GimbalTrue () : Gimbal {};
+	for (int i = 0; i < 2; i++) {
+		const Gimbal to = aut ? cg : GimbalSet (i);
+		Gimbal &g = gimbal[i];
+		const double dp = to.pitch - g.pitch, dy = to.yaw - g.yaw, d = sqrt (dp * dp + dy * dy), step = GIMBAL_SPEED * simdt;
+		if (!gimbalSeen || (hydraulics && d <= step)) g = to;
+		else if (hydraulics) g.pitch += dp / d * step, g.yaw += dy / d * step;
+		VECTOR3 dir = _V(-tan (g.yaw * RAD), -tan (g.pitch * RAD), 1);
+		dir /= length (dir);
+		SetThrusterDir (th_main[i], dir);
+		const VECTOR3 pivot = _V(i ? 1.9 : -1.9, dgvhull::MAIN[0].pos.y, GIMBAL_Z);
+		flameDir[i] = dir;
+		flameAt[i] = pivot - dir * (GIMBAL_Z - dgvhull::MAIN[0].pos.z);
+		SetAnimation (anim_gimbalYaw[i], 0.5 + 0.5 * atan2 (-dir.x, dir.z) * DEG / GIMBAL_MAX);
+		SetAnimation (anim_gimbalPitch[i], 0.5 + 0.5 * asin (-dir.y) * DEG / GIMBAL_MAX);
+	}
+	gimbalSeen = true;
+	// payloads above (or below) the ship's axis raise the centre of mass, which the core leaves at the origin: the main
+	// thrust's moment about where it is
+	const double up = bay->MomentY () / GetMass ();
+	if (up) {
+		VECTOR3 F = _V(0,0,0);
+		for (int i = 0; i < 2; i++) F += flameDir[i] * (GetThrusterLevel (th_main[i]) * GetThrusterMax (th_main[i]));
+		AddForce (F, _V(0, -up, 0));
+		AddForce (-F, _V(0, 0, 0));
+	}
+}
+
+int DeltaGliderV::CockpitView () const { return cockpit && cockpit->Shown () ? cockpit->View () : -1; }
 
 // ==============================================================
 // Class capabilities: the stock DG's flight numbers (realistic model) with a
@@ -562,11 +660,11 @@ void DeltaGliderV::DefineThrusters ()
 	const char *mains[2] = {"MainL", "MainR"};                      // (reactor 1 drives the left engine, 2 the right)
 	for (int i = 0; i < 2; i++) {
 		const Jet &j = find (MAIN, NMAIN, mains[i]);
-		// (the nozzles are 5 cm below the centre of mass: trimmed to push through it, or a burn pitches the ship)
-		th_main[i] = CreateThruster (_V(j.pos.x, 0, j.pos.z), -j.jet, mainMax, ph_main, ISP, ISP*ispscale);
-		static VECTOR3 mp[2], md[2];
-		mp[i] = j.pos; md[i] = -j.jet;
-		EXHAUSTSPEC es = {th_main[i], NULL, mp+i, md+i, 8, 1.2 * j.r, 0, 0, NULL, EXHAUST_CONSTANTPOS|EXHAUST_CONSTANTDIR};
+		// (the nozzles are 5 cm below the centre of mass: trimmed to push through it, or a burn pitches the ship; the
+		// thrust acts at the gimbal)
+		th_main[i] = CreateThruster (_V(j.pos.x, 0, GIMBAL_Z), -j.jet, mainMax, ph_main, ISP, ISP*ispscale);
+		flameAt[i] = j.pos; flameDir[i] = -j.jet;             // (they turn with the bell: Gimbals)
+		EXHAUSTSPEC es = {th_main[i], NULL, flameAt+i, flameDir+i, 8, 1.2 * j.r, 0, 0, NULL, 0};
 		AddExhaust (&es);
 	}
 	CreateThrusterGroup (th_main, 2, THGROUP_MAIN);
@@ -1101,6 +1199,11 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	HoverControl (simdt);
 	PlumeLook ();
 	ApplySystems (simdt, stepped);
+	Gimbals (simdt, Powered ("hydraulics"));
+	if (visual) {                                             // the gimbal panel: always there, it shows itself on the HUD
+		if (!gimbalPanel) gimbalPanel.reset (new DgvGimbalPanel (*this));
+		if (!gimbalPanel->IsActive ()) oapiOpenDialog (gimbalPanel.get ());
+	}
 	if (metFrom < 0 && !GroundContact () && GetAltitude (ALTMODE_GROUND) > 10) metFrom = mjd;
 	const bool park = host.Active () && host.Sys ().Control ("park_brk") != 0; // (mechanical: it holds without power)
 	if (park || parked) SetWheelbrakeLevel (park ? 1 : 0);
@@ -1142,6 +1245,7 @@ int DeltaGliderV::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
 		: key == OAPI_KEY_K && alt && !ctrl ? "lt_cabin" : nullptr;
 	if (lamp) { if (!host.Toggle (lamp) && host.CrewLocked ()) Message (host.LockMessage ()); return 1; }
 	if (alt && !ctrl && key == OAPI_KEY_B) return toggle (BAY);
+	if (alt && !ctrl && key == OAPI_KEY_G) { if (gimbalPanel) gimbalPanel->Toggle (); return 1; }
 	if (alt && !ctrl && key == OAPI_KEY_P) { PayloadWindow (); return 1; }
 	if (alt && !ctrl && key == OAPI_KEY_Q) { if (!host.QuickStart () && host.CrewLocked ()) Message (host.LockMessage ()); return 1; }
 	return 0;
@@ -1484,6 +1588,8 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 				c->value = bay->SupplyDays (1 + Passengers (), kg ("food"), kg ("o2"));
 				return 1;
 			}
+			for (int i = 0; i < 2; i++) for (int k = 0; k < 2; k++) if (name == std::string ("dgv:gimbal_") + (i ? "r" : "l") + (k ? "_yaw" : "_pitch")) { c->value = k ? gimbal[i].yaw : gimbal[i].pitch; return 1; }
+			if (name == "dgv:gimbal_panel") { c->value = gimbalPanel && gimbalPanel->Open () ? 1 : 0; return 1; }
 			if (name == "dgv:payload_window") { c->value = PayloadWindowOpen () ? 1 : 0; return 1; }
 			if (name == "dgv:payloads") { c->value = (double)bay->Items ().size (); return 1; }
 			if (name == "dgv:locked") { c->value = host.CrewLocked () ? 1 : 0; return 1; }

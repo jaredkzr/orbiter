@@ -30,6 +30,7 @@ public:
 	void VisualDestroyed () { visual = nullptr; }
 	void KeysChanged () { if (shown && oapiGetPause ()) Draw (); }   // new legends on the displays' keys (Step sees them, but not in a pause)
 	bool Shown () const { return shown; }
+	int View () const { return view; }
 	void CabinLight (double level) { cabin = level; }   // the cabin lamps, 0..1: here a lamp of the panel's own
 	void Step (double dt);                              // the parts follow the ship's state
 

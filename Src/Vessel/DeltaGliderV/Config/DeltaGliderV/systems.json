@@ -280,6 +280,35 @@
    "initial": 0
   },
   {
+   "id": "gimbal_auto",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "gimbal_l_pitch",
+   "min": -15,
+   "max": 15,
+   "initial": 0
+  },
+  {
+   "id": "gimbal_l_yaw",
+   "min": -15,
+   "max": 15,
+   "initial": 0
+  },
+  {
+   "id": "gimbal_r_pitch",
+   "min": -15,
+   "max": 15,
+   "initial": 0
+  },
+  {
+   "id": "gimbal_r_yaw",
+   "min": -15,
+   "max": 15,
+   "initial": 0
+  },
+  {
    "id": "windshield",
    "positions": 2,
    "initial": 0
