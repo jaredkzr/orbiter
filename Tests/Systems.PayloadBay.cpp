@@ -267,3 +267,50 @@ TEST_CASE ("the living module's fan mixes its air with the cabin's", "[bay][ship
 	CHECK (fan > 3800); CHECK (none == Approx (40).margin (2));
 	CHECK (hStill < 1.2 * hNone); CHECK (still < 1000);
 }
+
+TEST_CASE ("changing a load: which payload is which", "[bay][change]")
+{
+	std::string e;
+	PayloadBay bay = Shipped ();
+	REQUIRE (bay.Load ("supply_pack 0 supply_pack 1 crate_small 4", e));
+	bay.SetContents (1, {"supply_pack", 1, 3, 2, 0});
+	PayloadBay next = bay;
+	next.Begin ();
+	CHECK_FALSE (next.Changed (bay));
+
+	SECTION ("moved and back again is no change; a moved one keeps its contents") {
+		REQUIRE (next.Move (1, 3));
+		CHECK (next.Changed (bay));
+		CHECK (next.SaveChange () == "supply_pack 0 0 supply_pack 3 1 crate_small 4 4");
+		CHECK (next.Items ()[1].food == 3);
+		REQUIRE (next.Move (1, 1));
+		CHECK_FALSE (next.Changed (bay));
+	}
+	SECTION ("a used one taken off and a new one put there is a change, and full") {
+		REQUIRE (next.Remove (1)); REQUIRE (next.Add ("supply_pack", 1));
+		CHECK (next.Changed (bay));
+		CHECK (next.Items ()[1].food == bay.Type ("supply_pack")->food);
+		CHECK (next.Follow (bay));
+		CHECK (next.Items ()[1].food == bay.Type ("supply_pack")->food);
+	}
+	SECTION ("a line keeps what is aboard: in its place first, then of its kind") {
+		REQUIRE (next.Load ("supply_pack 1 supply_pack 2 supply_pack 3", e));
+		next.Keep (bay);
+		CHECK (next.SaveChange () == "supply_pack 1 1 supply_pack 2 0 supply_pack 3 -1");
+		CHECK (next.Items ()[0].food == 3);
+	}
+	SECTION ("a payload gone from the bay is noticed; contents follow") {
+		bay.SetContents (0, {"supply_pack", 0, 1, 1, 0});
+		CHECK (next.Follow (bay)); CHECK (next.Items ()[0].food == 1);
+		REQUIRE (bay.Remove (0));
+		CHECK_FALSE (next.Follow (bay));
+	}
+	SECTION ("the recorded line comes back; a bad one changes nothing") {
+		REQUIRE (next.Move (1, 3)); REQUIRE (next.Remove (0));
+		PayloadBay b = bay;
+		REQUIRE (b.LoadChange (next.SaveChange (), e));
+		CHECK (b.SaveChange () == next.SaveChange ());
+		CHECK_FALSE (b.LoadChange ("satellite 0", e)); CHECK (b.SaveChange () == next.SaveChange ());
+		REQUIRE (b.LoadChange ("EMPTY", e)); CHECK (b.Items ().empty ());
+	}
+}

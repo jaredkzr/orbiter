@@ -1,0 +1,93 @@
+# The DeltaGlider V's payload window (Src/Vessel/DeltaGliderV/DgvPayloadWindow.cpp) on the ground, the bay doors open:
+# opened by the Docking page's key, a plan applied, payloads added, dragged, moved, removed, undone; Alt+P shuts and
+# opens it; with the doors shut it only shows. (Tests/Input/DGVPayload.scn; offsets in pixels are for the offscreen picture,
+# 2560 x 1440.)
+lua v = vessel.get_focusinterface ()
+lua is = function (name, a, b) check (name, a == b, string.format ("%s, expected %s", tostring (a), tostring (b))) end
+lua ch = function (c) return v:get_channel ("dgv:" .. c) end
+lua has = function (id) return oapi.get_objhandle ("DGV-1-" .. id) ~= nil end
+lua at = function (id) local p = vessel.get_interface ("DGV-1-" .. id); if not p then return -9 end; return v:global2local (oapi.get_globalpos (p:get_handle ())).z end
+wait 10
+key F8
+wait 20
+keydown Left Ctrl
+key Down
+keyup Left Ctrl
+wait 10
+waitfor @vc.121
+click @vc.121
+waitfor "@ui:Bay from above"
+
+# a plan: nothing happens before Apply
+click "@ui:Week trip"
+wait 2
+lua is ("not_before_apply", ch ("payloads"), 0)
+click "@ui:Apply"
+wait 5
+lua is ("week_trip", ch ("payloads"), 3)
+lua is ("week_trip_mass", math.floor (ch ("payload") + 0.5), 2050)
+
+# undo: the bay stays, and so does the plan shown
+click "@ui:Empty"
+wait 2
+click "@ui:Undo changes"
+wait 2
+click "@ui:Apply"
+wait 5
+lua is ("undone", ch ("payloads"), 3)
+
+# from the list; the last one added is selected: moved, removed
+click "@ui:Empty"
+wait 2
+click "@ui:Add Satellite"
+wait 2
+click "@ui:Move back"
+wait 2
+click "@ui:Add Small crate"
+wait 2
+click "@ui:Remove"
+wait 2
+click "@ui:Add Supply pack"
+wait 2
+click "@ui:Apply"
+wait 5
+lua is ("two_aboard", ch ("payloads"), 2)
+lua check ("satellite_moved_back", math.abs (at ("satellite") - (2.9 - 1 - 1)) < 0.05, "at " .. at ("satellite"))
+lua is ("module_gone", has ("living_module"), false)
+
+# dragged: the middle of the bay (z 0.4; the drawing's is 2.3) is the satellite's rear half; 100 pixels are more than a
+# section at any size of the window, and it cannot leave the bay
+click "@ui:Bay from above+80,0"
+wait 2
+drag "@ui:Bay from above+80,0" "@ui:Bay from above+500,0" 20
+wait 2
+click "@ui:Apply"
+wait 5
+lua check ("dragged", math.abs (at ("satellite") - (2.9 - 1 - 1)) > 0.9, "at " .. at ("satellite"))
+
+# people: aboard at once
+click "@ui:-+69,0"
+wait 3
+lua is ("one_boarded", ch ("passengers"), 1)
+
+# Alt+P shuts it (the window has the focus) and opens it
+keydown Left Alt
+key P
+keyup Left Alt
+wait 5
+lua is ("alt_p_shuts", ch ("payload_window"), 0)
+keydown Left Alt
+key P
+keyup Left Alt
+waitfor "@ui:Bay from above"
+lua is ("alt_p_opens", ch ("payload_window"), 1)
+
+# the doors shut: view only, a change not applied is dropped
+click "@ui:Empty"
+wait 2
+lua v:set_channel ("dgv:bay", 0)
+wait 20
+click "@ui:Apply"
+wait 3
+lua is ("doors_shut", ch ("payloads"), 2)
+exit

@@ -25,6 +25,7 @@ struct DgvDoor {
 };
 
 class DgvCockpit;
+class DgvPayloadWindow;
 
 class DeltaGliderV : public VESSEL4 {
 public:
@@ -56,7 +57,12 @@ public:
 	// section; what is aboard is saved as PAYLOAD <id> <section> ..., and a scenario's line alone makes the vessels.
 	const osys::PayloadBay &Bay () const { return *bay; }
 	std::string BayLocked () const;                     // why the load cannot be changed now (empty: it can)
-	bool LoadBay (const osys::PayloadBay &next);        // the bay loaded like this; payloads that stay or move are the same vessels
+	// the bay loaded like this (a copy of Bay () changed after Begin): payloads that stay or move are the same vessels
+	bool LoadBay (const osys::PayloadBay &next);
+	double CentreZ (const osys::PayloadBay &load, double hydrogen) const;   // the centre of mass with this load and so much in the tanks (0..1)
+	double MassWith (const osys::PayloadBay &load, double hydrogen) const;  // [kg]
+	void PayloadWindow ();                              // opens it, or shuts it
+	bool PayloadWindowOpen () const;
 	bool ArmCargo (int key, bool on);                   // key 1..4: the payloads from the front, as they were loaded
 	bool ReleaseCargo (int key);                        // springs it out of the bay
 	bool CargoArmed (int key) const;
@@ -114,6 +120,10 @@ private:
 	bool bayPending = false;                                    // a scenario's PAYLOAD line: its missing vessels are made in the first step
 	void PlaceSlot (const osys::BayItem &item);                 // its attachment where this payload's centre of mass goes
 	bool MakePayload (const osys::BayItem &item);
+	void ApplyLoad (const osys::PayloadBay &next);
+	double EmptyMass () const;                                  // [kg] without propellant and payloads
+	double TanksMax () const;                                   // [kg]
+	std::unique_ptr<DgvPayloadWindow> window;
 	void FeedFromBay (double simdt);                            // the payloads' oxygen, food and hydrogen into the ship's own
 	void CheckBay ();                                           // what is no longer attached is no longer aboard
 

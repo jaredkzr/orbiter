@@ -35,7 +35,7 @@ becomes that chamber, with a door to the cabin (new, in the rear wall) and one t
 | 4 | Balance limits **done** | takeoff, flight and landing at both ends of the range, tanks full and empty; limits measured, not guessed | `DGVTakeoffTest`, `DGVAeroTest` loaded |
 | 5 | Systems parts **done** | module's air volume, link and loads; supply pack's oxygen; tank's hydrogen; food and water as stores | Catch2 on the shipped file: four people for a week; save and load |
 | 6 | Release **done** | cargo keys: arm, release by spring; doors open; fixed payloads refused | scenario: separates cleanly, recoil right; `Input.DGVPanel` |
-| 7 | Payload window | **a schematic of the real bay, not abstract slots** (user, 2026-12-22): line drawing from above and from the side with hull, bay frames, doors, airlock and cabin seats, the payloads drawn to scale, dragged or clicked; as in the mock-up; button on the Docking page, hotkey second; only shows in flight | input test: load, apply, undo, refused in flight |
+| 7 | Payload window **done** | **a schematic of the real bay, not abstract slots** (user, 2026-12-22): line drawing from above and from the side with hull, bay frames, doors, airlock and cabin seats, the payloads drawn to scale, dragged or clicked; as in the mock-up; button on the Docking page, hotkey second; only shows in flight | input test: load, apply, undo, refused in flight |
 | 8 | Unload on the ground | crate set down beside the ship and taken up again; saved | scenario: unload, save, reload, load |
 | 9 | Rear wall, airlock chamber | cabin door, chamber, bay door, their switches | door logic by Catch2; clicks |
 | 10 | Living module art | layout B, day and night, view from inside | **user gate: look** (with satellite, crates, tank, pack) |
@@ -61,6 +61,11 @@ clicks in `Input.DGVPanel`, a window per slot on the Docking page (220 x 64: the
 room). Core change: collision hulls stay in the mesh's rest pose, so an open bay door still collides where it shuts; a payload
 just released now counts as apart only after a second without overlap. A payload that comes back later (or any other vessel)
 still meets the shut doors: matters for putting a satellite back.
+
+Task 7: `DgvPayloadWindow`, drawn from `DgvBayLines.h` (the hull's outline) and the payload files' drawings. A changed load is a
+copy of the bay whose items know where they came from (`BayItem.from`), so stores and vessels are kept; recorded as `PAYLOAD`
+events. The key is the viewer's BAY key again beside a printed PAYLOAD (atlas full). Core: a playback now ends with the last
+vessel's track, not the first (a payload taken off in a recording ended it); a DETACH event's speed is read (it was always 0).
 
 End: full serial ctest with M6. Out of scope: catching a satellite again, a manipulator arm, store transfer between docked
 ships (moved to after M6 unless the user wants it sooner).

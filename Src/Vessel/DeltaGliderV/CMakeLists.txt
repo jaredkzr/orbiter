@@ -10,6 +10,7 @@ add_library(DeltaGliderV SHARED
 	DgvCockpitPages.cpp
 	SystemsMfd.cpp
 	DgvCameras.cpp
+	DgvPayloadWindow.cpp
 	${VESSEL_COMMON_DIR}/SystemsHost.cpp
 	${VESSEL_COMMON_DIR}/SystemsEnv.cpp
 )

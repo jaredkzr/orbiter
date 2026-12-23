@@ -316,7 +316,46 @@ std::string PayloadBay::Save () const
 	return s;
 }
 
-bool PayloadBay::Load (const std::string &line, std::string &error)
+void PayloadBay::Keep (const PayloadBay &bay)
+{
+	auto used = [&](int at) { return std::any_of (items.begin (), items.end (), [&](const BayItem &i) { return i.from == at; }); };
+	for (bool same : {true, false})                                   // (those that stay where they are first)
+		for (auto &i : items) {
+			if (i.from >= 0) continue;
+			for (auto &o : bay.items) if (o.type == i.type && (!same || o.at == i.at) && !used (o.at)) { i.from = o.at; break; }
+		}
+	Follow (bay);
+}
+
+bool PayloadBay::Follow (const PayloadBay &bay)
+{
+	bool all = true;
+	for (auto &i : items) {
+		if (i.from < 0) continue;
+		auto o = std::find_if (bay.items.begin (), bay.items.end (), [&](const BayItem &b) { return b.at == i.from && b.type == i.type; });
+		if (o == bay.items.end ()) { all = false; continue; }
+		i.food = o->food; i.o2 = o->o2; i.hydrogen = o->hydrogen;
+	}
+	return all;
+}
+
+bool PayloadBay::Changed (const PayloadBay &bay) const
+{
+	return items.size () != bay.items.size () || std::any_of (items.begin (), items.end (), [](const BayItem &i) { return i.from != i.at; });
+}
+
+std::string PayloadBay::SaveChange () const
+{
+	if (items.empty ()) return "EMPTY";
+	std::string s;
+	for (auto &i : items) s += (s.empty () ? "" : " ") + i.type + " " + std::to_string (i.at) + " " + std::to_string (i.from);
+	return s;
+}
+
+bool PayloadBay::Load (const std::string &line, std::string &error) { return Read (line, false, error); }
+bool PayloadBay::LoadChange (const std::string &line, std::string &error) { return Read (line, true, error); }
+
+bool PayloadBay::Read (const std::string &line, bool withFrom, std::string &error)
 {
 	PayloadBay b (types, frontZ, sections, maxItems);
 	std::istringstream in (line);
@@ -325,10 +364,11 @@ bool PayloadBay::Load (const std::string &line, std::string &error)
 	while (in >> id) {
 		if (id == "EMPTY" && !any) { if (in >> id) { error = "EMPTY with payloads"; return false; } any = true; break; }
 		any = true;
-		int at;
-		if (!(in >> at)) { error = id + ": its place is missing"; return false; }
+		int at, from = -1;
+		if (!(in >> at) || (withFrom && !(in >> from))) { error = id + ": its place is missing"; return false; }
 		if (!b.Type (id)) { error = id + ": unknown payload"; return false; }
 		if (!b.Add (id, at)) { error = id + " " + std::to_string (at) + ": does not fit"; return false; }
+		for (auto &i : b.items) if (i.at == at) i.from = from;
 	}
 	if (!any) { error = "empty line"; return false; }
 	items = b.items;

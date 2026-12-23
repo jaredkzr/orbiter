@@ -37,7 +37,7 @@ bool LoadPayload (const std::string &jsonText, PayloadType &out, std::string &er
 // every *.json of a folder, by name; a bad file is left out and named in errors
 std::vector<PayloadType> LoadPayloadFolder (const std::string &path, std::vector<std::string> &errors);
 
-struct BayItem { std::string type; int at = 0; double food = 0, o2 = 0, hydrogen = 0; int key = 0; };   // with what is left in it; key: 1 to 4 from the front, as loaded
+struct BayItem { std::string type; int at = 0; double food = 0, o2 = 0, hydrogen = 0; int key = 0; int from = -1; };   // with what is left in it; key: 1 to 4 from the front, as loaded; from: in a changed load, the section of the bay it stood at (-1: new)
 
 class PayloadBay {
 public:
@@ -77,11 +77,20 @@ public:
 	std::vector<std::string> SaveContents () const;                    // "<section> <food> <o2> <hydrogen> <key>" of each not as loaded
 	bool LoadContents (const std::string &line);                       // after Load
 
+	// changing a load: a copy of the bay after Begin; then its payloads know which of the bay's they are
+	void Begin () { for (auto &i : items) i.from = i.at; }
+	void Keep (const PayloadBay &bay);                                 // new payloads become the bay's own of their type, as far as there are any left
+	bool Follow (const PayloadBay &bay);                               // what is left in them as in the bay now; false: the bay no longer has one of them
+	bool Changed (const PayloadBay &bay) const;
+	std::string SaveChange () const;                                   // "<id> <section> <from> ...", empty: "EMPTY"
+	bool LoadChange (const std::string &line, std::string &error);     // all or nothing, as Load
+
 	std::string Save () const;                                         // "living_module 0 supply_pack 3", empty: "EMPTY"
 	bool Load (const std::string &line, std::string &error);           // all or nothing: a bad line leaves the bay as it is
 
 private:
 	void Sort ();
+	bool Read (const std::string &line, bool from, std::string &error);
 	double Take (double BayItem::*what, double amount);
 	template<class F> double Sum (F f) const { double s = 0; for (auto &i : items) s += f (i); return s; }
 	std::vector<PayloadType> types;

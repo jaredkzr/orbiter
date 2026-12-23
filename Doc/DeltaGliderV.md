@@ -307,6 +307,7 @@ with the tanks well down. Test: `DGVHoverTest`.
 | Alt+L | docking light |
 | Ctrl+Alt+L | wing and fin floodlights |
 | Alt+K | cabin light |
+| Alt+P | payload window |
 | Alt+Q | quick start (every system on, reactors on at once) |
 
 The Systems MFD (mode key E): pages POWER (reactors, battery, buses and every
@@ -345,7 +346,15 @@ lines starts running.
 
 The bay counts in five sections of 1 m, 0 the foremost, and takes up to four payloads: living module (3 m, only at the
 front, open to the airlock), satellite (2), medium and small crate (2, 1), supply pack (1), hydrogen tank (2). It is empty
-by default. For now the payloads are plain boxes, and there is no window to choose them in.
+by default. For now the payloads are plain boxes.
+
+The **payload window** (PAYLOAD BAY on the Docking page, or Alt+P) draws the bay to scale from above and from the side. Landed,
+stopped and with the bay doors open, choose a plan or add payloads from the list (pointed at, one shows where it would go),
+drag them along the bay or move them with the buttons, then APPLY; until then nothing changes. The balance bar shows the
+centre of mass with empty (white) and full tanks (blue) in the range the ship flies well in. A payload that stays aboard or
+moves keeps what is left in it; taken off and added anew it is full. Passengers board at once with + and -. Otherwise the
+window only shows.
+
 
 - Each payload is a vessel of its own, attached in the bay (class `DGV_<id>`, name `<ship>-<id>`). Its mass and inertia
   count in the ship's flight, and it moves the centre of mass the aerodynamics turn about.
@@ -359,6 +368,9 @@ by default. For now the payloads are plain boxes, and there is no window to choo
   `dgv:supplies` gives the days left (food or oxygen, whichever ends first).
 - The load changes only while the ship stands landed with the bay doors open (from Lua, `v:do_action("payload:<as the
   line>")`, `payload:EMPTY` to clear it). `arm:<key>` and `release:<key>` work the cargo keys.
+- Loading and boarding are recorded by the flight recorder (events `PAYLOAD <id> <section> <section before, -1: new> ...` and
+  `CREW <people>`) and played back.
+- Action `window:payload` opens or shuts the window (channel `dgv:payload_window`).
 - Channels: `dgv:payload` (kg), `dgv:payloads` (how many), `dgv:cg` (the centre of mass, z in m).
 - Every load the bay can hold takes off and lands on the control surfaces alone: the heaviest is 4950 kg, the centre of mass
   stays between z -1.26 and -0.60 (`Scenario.DGVPayloadFlightTest`; -0.62 was flown before the bay's tank fed the ship,

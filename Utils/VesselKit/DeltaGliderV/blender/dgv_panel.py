@@ -338,6 +338,7 @@ def docking_page ():
 	for i in range (4):
 		x = 616 + i * 322; p.t (x + 150, 790, 'SLOT %d' % (i + 1), 15); p.window ('WinCargo%d' % (i + 1), x + 40, 806, x + 260, 870)          # (a taller window finds no room on the atlas)
 		p.key ('KeyArm%d' % (i + 1), x + 74, 970, 110, 52, 'ARM'); p.gkey ('BtnRelease%d' % (i + 1), x + 222, 970, 'RELEASE', 110)
+	p.t (1222, 742, 'PAYLOAD', 15, an='r'); p.key ('KeyPayload', 1318, 711, 160, 50, 'BAY', 14)          # (the viewer's key again: the atlas is full; last: the clicks in the tests count the controls)
 	p.finish (); return p
 
 def bar_page ():

@@ -641,6 +641,13 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.DGVPlaybackTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVRecording)
+	set_tests_properties(Scenario.DGVLoadRecordTest PROPERTIES FIXTURES_SETUP DGVLoadRecording)
+	add_test(
+		NAME Scenario.DGVLoadPlaybackTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Playback/DGVLoad.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVLoadPlaybackTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVLoadRecording)
 	set_tests_properties(Scenario.DGVWarpTest PROPERTIES TIMEOUT 300)
 	set_tests_properties(Scenario.BlackHoleTidesTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 	# the Solar System's neighbours: stars of the catalogue, a binary's orbit, the origin in another system

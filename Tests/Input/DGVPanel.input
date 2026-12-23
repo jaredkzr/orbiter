@@ -120,6 +120,17 @@ click @vc.116
 wait 3
 lua is ("satellite_released", cam ("payloads"), 1)
 lua is ("disarmed_after", ctl ("cargo_arm2"), 0)
+# PAYLOAD BAY: the window shows the load in flight and changes nothing
+click @vc.121
+waitfor "@ui:Bay from above"
+click "@ui:Cargo run"
+wait 2
+click "@ui:Apply"
+wait 3
+lua is ("no_loading_in_flight", cam ("payloads"), 1)
+key Escape
+wait 3
+lua is ("window_shut", cam ("payload_window"), 0)
 lua n = cam ("pictures")
 click @vc.105
 wait 60

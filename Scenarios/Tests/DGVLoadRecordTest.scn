@@ -1,0 +1,26 @@
+BEGIN_DESC
+The DeltaGlider V's load changed and passengers boarded with the flight recorder on; Scenario.DGVLoadPlaybackTest plays it back and ends with the same payloads in the same places
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVLoadRecordTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship RL
+END_FOCUS
+
+BEGIN_SHIPS
+RL:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+  PRPLEVEL 0:0.500 1:1.000
+  BAY 1 1
+  PAYLOAD supply_pack 0 satellite 1 crate_small 4
+  PAYLOAD_LEFT 0 3 2 0
+  SYS PRESET running
+END
+END_SHIPS

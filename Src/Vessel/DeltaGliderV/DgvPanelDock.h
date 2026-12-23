@@ -25,7 +25,7 @@
 
 namespace dgvdock {
 
-const UINT NGRP = 42;
+const UINT NGRP = 44;
 const UINT G_Parts = 0;
 const UINT G_Face_slate = 1;
 const UINT G_Face_plate = 2;
@@ -51,23 +51,25 @@ const UINT G_KeyArm3 = 21;
 const UINT G_BtnRelease3 = 22;
 const UINT G_KeyArm4 = 23;
 const UINT G_BtnRelease4 = 24;
-const UINT G_LitKeyDockLight = 25;
-const UINT G_LitKeyFlood = 26;
-const UINT G_LitKeyCamOff = 27;
-const UINT G_LitKeyCamNose = 28;
-const UINT G_LitKeyCamBelly = 29;
-const UINT G_LitKeyCamBay = 30;
-const UINT G_LitKeyCamTail = 31;
-const UINT G_LitKeyArm1 = 32;
-const UINT G_LitKeyArm2 = 33;
-const UINT G_LitKeyArm3 = 34;
-const UINT G_LitKeyArm4 = 35;
-const UINT G_Displays = 36;
-const UINT G_Wear = 37;
-const UINT G_Ink = 38;
-const UINT G_Glass = 39;
-const UINT G_SideParts = 40;
-const UINT G_SideFace_slate = 41;
+const UINT G_KeyPayload = 25;
+const UINT G_LitKeyDockLight = 26;
+const UINT G_LitKeyFlood = 27;
+const UINT G_LitKeyCamOff = 28;
+const UINT G_LitKeyCamNose = 29;
+const UINT G_LitKeyCamBelly = 30;
+const UINT G_LitKeyCamBay = 31;
+const UINT G_LitKeyCamTail = 32;
+const UINT G_LitKeyArm1 = 33;
+const UINT G_LitKeyArm2 = 34;
+const UINT G_LitKeyArm3 = 35;
+const UINT G_LitKeyArm4 = 36;
+const UINT G_LitKeyPayload = 37;
+const UINT G_Displays = 38;
+const UINT G_Wear = 39;
+const UINT G_Ink = 40;
+const UINT G_Glass = 41;
+const UINT G_SideParts = 42;
+const UINT G_SideFace_slate = 43;
 
 // textures (1-based, as in the mesh file)
 const UINT T_View = 4;
@@ -101,8 +103,9 @@ const Control CONTROL[] = {
 	{"BtnRelease3", G_BtnRelease3, {0.25891, 0.74081, 6.41998}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.23114, 0.75362, 6.42389}, {0.28669, 0.75362, 6.42389}, {0.23114, 0.72800, 6.41606}, {0.28669, 0.72800, 6.41606}}, 0},
 	{"KeyArm4", G_KeyArm4, {0.34522, 0.74104, 6.41921}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.31744, 0.75385, 6.42313}, {0.37299, 0.75385, 6.42313}, {0.31744, 0.72824, 6.41530}, {0.37299, 0.72824, 6.41530}}, 0},
 	{"BtnRelease4", G_BtnRelease4, {0.41862, 0.74081, 6.41998}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.39085, 0.75362, 6.42389}, {0.44640, 0.75362, 6.42389}, {0.39085, 0.72800, 6.41606}, {0.44640, 0.72800, 6.41606}}, 0},
+	{"KeyPayload", G_KeyPayload, {0.17757, 0.86437, 6.45692}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.13739, 0.87670, 6.46069}, {0.21774, 0.87670, 6.46069}, {0.13739, 0.85204, 6.45315}, {0.21774, 0.85204, 6.45315}}, 0},
 };
-const int NCONTROL = 21;
+const int NCONTROL = 22;
 const double STEP_WheelZoom = 0.069813;     // one tooth of the wheel [rad]
 
 struct Display { const char *name; UINT group; int x0, y0, x1, y1; };
@@ -138,8 +141,9 @@ const LitGroup LIT[] = {
 	{"LitKeyArm2", G_LitKeyArm2},
 	{"LitKeyArm3", G_LitKeyArm3},
 	{"LitKeyArm4", G_LitKeyArm4},
+	{"LitKeyPayload", G_LitKeyPayload},
 };
-const int NLIT = 11;
+const int NLIT = 12;
 
 // what lies beyond the page, for the flat view: hidden in the 3D cockpit
 const UINT SIDE_GRP[] = {G_SideParts, G_SideFace_slate};
