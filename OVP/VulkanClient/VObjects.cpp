@@ -2965,6 +2965,27 @@ namespace {
 	}
 }
 
+bool VVessel::HidesFromCockpit (const VECTOR3 &o, const VECTOR3 &d) const
+{
+	const VECTOR3 lo = tmul (grot, o - gpos), lf = lo + tmul (grot, d);
+	const VCHUDSPEC *hs = nullptr;
+	const bool hud = scene->Client ()->GetVCHUDSurface (&hs) && hs;
+	for (size_t m = 0; m < meshes.size(); m++) {
+		const MeshRec &rec = meshes[m];
+		if (!rec.mesh || !(rec.visMode & (MESHVIS_VC | MESHVIS_COCKPIT | MESHVIS_EXTPASS))) continue;
+		for (uint32_t g = 0; g < rec.mesh->nGroup (); g++) {
+			const VkMesh::Group &grp = rec.mesh->GetGroup (g);
+			if (!grp.nIndex || grp.transparent || grp.alphaTest > 0.0f || (grp.usrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_ADDITIVE | VkMesh::GRP_OUTSIDE))) continue;
+			if (g < rec.grpVisible.size() && !rec.grpVisible[g]) continue;
+			if (hud && hs->nmesh == m && hs->ngroup == g) continue;
+			const Mat4 mi = (g < rec.grpTransform.size() ? rec.xf * rec.grpTransform[g] : rec.xf).AffineInverse ();
+			const VECTOR3 a = mi.TransformPoint (lo);
+			if (rec.mesh->GroupBlocks (g, a, mi.TransformPoint (lf) - a)) return true;
+		}
+	}
+	return false;
+}
+
 bool VVessel::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n)
 {
 	// (bounding sphere first; animations are not followed)

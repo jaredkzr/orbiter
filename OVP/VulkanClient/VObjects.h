@@ -101,6 +101,8 @@ public:
 	void DrawParticles () override;
 	void DrawPlasma (PlasmaRenderer &pr) override;
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) override;
+	/// whether the vessel, as drawn for the camera in its virtual cockpit, hides what lies far off along a ray (global frame)
+	bool HidesFromCockpit (const VECTOR3 &o, const VECTOR3 &d) const;
 	int VisEvent (DWORD msg, DWORD_PTR context) override;
 	MESHHANDLE GetMesh (UINT idx) override;
 

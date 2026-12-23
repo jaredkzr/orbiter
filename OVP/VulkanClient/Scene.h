@@ -467,7 +467,7 @@ public:
 	/// the Sun's direction (view space) and its irradiance at
 	/// the lens (scene units sr: pi at 1 AU; eclipses and decks in), for the
 	/// lens's stray light (veil.glsl); false: none (no light, or a disc)
-	bool SunAtLens (float dir[3], double &irr) const;
+	bool SunAtLens (float dir[3], double &irr);
 	/// fraction of the sun's disc visible from the camera
 	double CameraSunlight () { return Sunlight (camPos); }
 	/// 1 S10 in scene radiance (V = 27.78 mag/arcsec^2, 8.4e-7 cd/m^2 over a
@@ -735,6 +735,8 @@ private:
 
 	// visuals
 	std::map<OBJHANDLE, std::unique_ptr<VObject>> visuals;
+	double lensSun = 1.0;    // how much of the Sun the camera in a cockpit sees past its vessel's walls (eased over a few frames)
+	OBJHANDLE lensShip = nullptr;
 	// ... iterated in the order of Orbiter's object list (vessels by creation,
 	// then debris), not of their handles: the handles are addresses, whose
 	// order changes from run to run (ASLR, a thread's heap) and with unrelated

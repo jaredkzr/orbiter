@@ -3423,13 +3423,21 @@ bool Scene::SunOnScreen (float uv[2]) const
 	return uv[0] > -0.2f && uv[0] < 1.2f && uv[1] > -0.2f && uv[1] < 1.2f;
 }
 
-bool Scene::SunAtLens (float dir[3], double &irr) const
+bool Scene::SunAtLens (float dir[3], double &irr)
 {
 	irr = 0.0;
 	if (light.flux <= 0.0 || light.disc) return false;
 	VECTOR3 v = ViewDir (unit (light.pos - camPos));
 	dir[0] = (float)v.x, dir[1] = (float)v.y, dir[2] = (float)v.z;
 	irr = PI * light.flux * light.flare * SunVisibility (camPos) * DeckTransmittance (camPos, true);
+	// in a virtual cockpit no sunlight reaches the lens through the walls
+	const OBJHANDLE ship = irr > 0.0 && oapiCameraInternal () && oapiCockpitMode () == COCKPIT_VIRTUAL ? oapiCameraTarget () : nullptr;
+	auto it = ship ? visuals.find (ship) : visuals.end ();
+	VVessel *vv = it != visuals.end () ? dynamic_cast<VVessel*>(it->second.get ()) : nullptr;
+	const double seen = vv && vv->HidesFromCockpit (camPos, unit (light.pos - camPos)) ? 0.0 : 1.0;
+	lensSun = !vv || ship != lensShip ? seen : lensSun + (seen - lensSun) * std::min (1.0, vkc::FrameDt (oapiGetSysStep ()) / 0.08);
+	lensShip = vv ? ship : nullptr;
+	irr *= lensSun < 0.01 ? 0.0 : lensSun;
 	return irr > 0.0;
 }
 

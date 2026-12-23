@@ -96,6 +96,8 @@ public:
 	/// Nearest intersection of a ray (mesh frame, |d| = 1) with the mesh
 	/// within maxDist: distance t and the triangle's unit normal n
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) const;
+	/// whether a ray (the group's frame, any length of d) meets one group's triangles ahead of o
+	bool GroupBlocks (uint32_t g, const VECTOR3 &o, const VECTOR3 &d) const;
 	/// add user flags (add) to the groups with any of those in has (e.g. hide a base's flagged groups)
 	void AddUserFlagWhere (DWORD has, DWORD add)
 	{
@@ -150,6 +152,9 @@ private:
 	mutable std::vector<BvhNode> bvh;
 	mutable std::vector<BvhTri> bvhTris;
 	mutable bool haveBvh = false;
+	struct GroupBox { float lo[3], hi[3]; };
+	mutable std::vector<GroupBox> boxes;           // the groups' bounds for GroupBlocks, as of boxVersion
+	mutable uint32_t boxVersion = 0;
 	void BuildBvh () const;
 	std::vector<uint16_t> idx;
 	std::vector<uint16_t> idx0;                    // (the indices before triangles were hidden)
