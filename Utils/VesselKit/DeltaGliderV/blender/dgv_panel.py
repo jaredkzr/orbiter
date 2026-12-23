@@ -208,7 +208,8 @@ def surround (page):
 			for a, b in zip (rows, rows[1:]):
 				q = [np.array ((s * a[0], a[1], a[2])), np.array ((s * b[0], b[1], b[2]))]; w = [np.array ((wall (p, s), p[1], p[2])) for p in q]; face (g, {}, [q[0], w[0], w[1], q[1]], 'lip', to)
 	# the deck from the glare shield to the windscreen, and the slope beside the panel: both fall away outwards, under the side panes
-	low = min ((p for L, c, n in panes if c[2] > 6 and c[0] > .3 for p in L), key=lambda p: p[1] - .3 * p[0])[1] - .065; xs = np.linspace (0, 1, 9); fall = lambda t: (lambda q: q * q * (3 - 2 * q)) (min (1.0, t / .55))
+	low = min ((p for L, c, n in panes if c[2] > 6 and c[0] > .3 for p in L), key=lambda p: p[1] - .3 * p[0])[1] - .065; xs = np.linspace (0, 1, 9); fall = lambda t: (lambda q: q * q * (3 - 2 * q)) (min (1.0, t / .8))          # (the slope hides the deck's far edge, in the frame's shadow, from the seat)
+	sill = lambda z: low + .13 * max (0, min (z, 6.9) - 6.55) - max (0, z - 6.9) * .35          # (the deck's outer edge: along under the side window's frame)
 	def out (p, t, s): return np.array ((s * p[0] + (wall ((0, min (p[1], low), p[2]), s) - s * p[0]) * t, p[1], p[2]))
 	def field (rows, s, to):
 		mk = {}
@@ -216,7 +217,7 @@ def surround (page):
 			for i in range (len (a) - 1): face (g, mk, [a[i], b[i], b[i + 1], a[i + 1]], 'lip', to)
 	top, x0 = at (960, 434, 4), at (1914, 540, 0)[0]; ZY = [(top[2], top[1])] + [(6.60, .972), (6.75, .912), (6.90, .855), (7.05, .795), (7.25, .70), (7.41, .62)]
 	for s in (1, -1):
-		field ([[np.array ((s * x0 * q, y, z)) for q in (0, .5, 1)] + [out ((x0, y + (min (y, low - max (0, z - 6.9) * .35) - y) * fall (t), z), t, s) for t in xs[1:]] for z, y in ZY], s, (0, 1, 0))
+		field ([[np.array ((s * x0 * q, y, z)) for q in (0, .5, 1)] + [out ((x0, y + (min (y, sill (z)) - y) * fall (t), z), t, s) for t in xs[1:]] for z, y in ZY], s, (0, 1, 0))
 		base = at (960, 1083, 0); slope = V_AXIS[2] / V_AXIS[1]
 		field ([[out ((x0 - .004, y, base[2] + .006 + (y - base[1]) * slope), t, s) for t in xs for y in [base[1] + (top[1] + (min (top[1], low) - top[1]) * fall (t) - base[1]) * k]] for k in (-.9, -.45, 0, .17, .33, .5, .67, .83, 1)], s, W_AXIS)
 	FL = dgv_seat.FLOOR; under = at (960, 1083, -1.5); sheet ([under, (0, under[1] - .004, 6.70)], (0, -1, 0)); # the footwell, under the panel: its front wall with the way into the nose, down to the lowered deck

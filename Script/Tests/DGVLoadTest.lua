@@ -17,7 +17,9 @@ local function main()
 	proc.wait_frames(1)
 	local bad = C.compare(v, want, log)
 	check("channels", bad == 0, string.format("%d of %d channels as saved", #C.list - bad, #C.list))
+	C.cabin(check, "loaded")
 	proc.wait_simdt(8)
+	check("bed", vessel.get_interface("SM-living_module"):get_channel("at:BedL") == 1, "SM's left bed went on down")
 	check("moving", v:get_channel("dgv:gear") == 0 and v:get_channel("dgv:radiator") > want["dgv:radiator"] + 0.1,
 		string.format("gear up (%.2f), radiator still deploying (%.3f)", v:get_channel("dgv:gear"), v:get_channel("dgv:radiator")))
 end

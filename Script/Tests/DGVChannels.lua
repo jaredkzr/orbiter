@@ -49,4 +49,21 @@ function M.compare(v, want, log)
 	end
 	return bad
 end
+
+-- the cabin of a second ship, SM, with the living module: what stands open and lit, as the save test leaves it
+-- ("at:" how far open or down, "on:" what the last use asked for)
+function M.cabin(check, stage)
+	local ship, room = vessel.get_interface("SM"), vessel.get_interface("SM-living_module")
+	if not room then check("cabin " .. stage, false, "no living module aboard SM"); return end
+	local bad = {}
+	local function want(v, c, x, tol)
+		local got = v:get_channel(c)
+		if got == nil or math.abs(got - x) > (tol or 0) then bad[#bad + 1] = c .. " " .. tostring(got) end
+	end
+	for c, x in pairs({["at:Drawer1"] = 1, ["at:Drawer2"] = 0, ["at:WcA"] = 1, ["at:WcB"] = 1, ["at:Over2"] = 0, ["at:Table"] = 1, ["at:BedR"] = 1,
+		["on:Drawer1"] = 1, ["on:WcA"] = 1, ["on:BedR"] = 1, ["on:BedL"] = 1, ["on:Read0"] = 1, ["on:Read1"] = 0, ["on:Read2"] = 0, ["on:Read3"] = 1}) do want(room, c, x) end
+	want(room, "at:BedL", 0.5, 0.02)          -- (on its way down)
+	want(ship, "at:SuitR", 1); want(ship, "on:SuitR", 1); want(ship, "at:SuitL", 0)
+	check("cabin " .. stage, #bad == 0, #bad == 0 and "drawer, washroom, beds, table, lamps and suit locker as left" or table.concat(bad, ", "))
+end
 return M

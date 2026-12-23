@@ -830,6 +830,7 @@ void DeltaGliderV::clbkLoadStateEx (FILEHANDLE scn, void *status)
 		if (!std::strncmp (s, "SYS ", 4)) { host.ParseLine (s); continue; }
 		if (!std::strncmp (s, "CLOCK ", 6)) { std::sscanf (s + 6, "%lf %lf %lf", &metFrom, &swSum, &swFrom); continue; }
 		if (!std::strncmp (s, "FROST ", 6)) { std::sscanf (s + 6, "%lf %lf", &frost, &pane); frost = std::clamp (frost, 0.0, 1.0); continue; }
+		if (suits.ParseLine (s)) continue;
 		if (!std::strncmp (s, "PAYLOAD ", 8)) {
 			std::string err;
 			if (!bay->Load (s + 8, err)) oapiWriteLogV ("DeltaGliderV: %s: PAYLOAD %s", GetName (), err.c_str ());
@@ -890,6 +891,7 @@ void DeltaGliderV::clbkSaveState (FILEHANDLE scn)
 	}
 	if (!bay->Items ().empty ()) oapiWriteScenario_string (scn, (char*)"PAYLOAD", (char*)bay->Save ().c_str ());
 	for (auto &l : bay->SaveContents ()) oapiWriteScenario_string (scn, (char*)"PAYLOAD_LEFT", (char*)l.c_str ());
+	suits.Save (scn);
 	host.SaveState (scn);
 }
 
@@ -898,6 +900,7 @@ void DeltaGliderV::clbkPostCreation ()
 	host.PostCreation ();
 	PartsLost ();
 	for (int i = 0; i < NDOOR; i++) SetAnimation (door[i].anim, door[i].pos);
+	suits.Step (*this, 0, true);
 	SetTouchdown (!(door[GEAR].pos < 1));
 	ApplySystems (0, false);
 }

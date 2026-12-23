@@ -4,6 +4,7 @@
 #include "Orbitersdk.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -59,6 +60,26 @@ public:
 	bool Toggle (const char *id) { const int i = Find (id); if (i < 0) return false; goal[Lead (i)] = goal[Lead (i)] > 0.5 ? 0 : 1; return true; }
 	double At (int i) const { return dgvmove::Ease (state[i]); }   // how far it is open, as drawn
 	double Goal (int i) const { return goal[Lead (i)]; }
+
+	// the scenario: a line for each that is not shut, "OPEN <name> <how far> <1: on its way open>"
+	void Save (FILEHANDLE scn) const
+	{
+		for (int i = 0; i < count; i++) if (state[i] > 0 || Goal (i) > 0) {
+			char buf[64];
+			std::snprintf (buf, sizeof buf, "%s %.4f %d", move[i].id, state[i], Goal (i) > 0.5);
+			oapiWriteScenario_string (scn, (char*)"OPEN", buf);
+		}
+	}
+	bool ParseLine (const char *line)
+	{
+		char id[32];
+		double p;
+		int to;
+		if (std::sscanf (line, " OPEN %31s %lf %d", id, &p, &to) != 3) return false;
+		const int i = Find (id);
+		if (i >= 0) state[i] = std::clamp (p, 0.0, 1.0), goal[i] = to ? 1 : 0;
+		return i >= 0;
+	}
 private:
 	int Lead (int i) const { return move[i].on >= 0 ? move[i].on : i; }
 	const dgvmove::Move *move = nullptr;

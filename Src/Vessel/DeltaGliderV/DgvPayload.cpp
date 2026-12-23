@@ -7,6 +7,7 @@
 #include "DgvPayloadMesh.h"
 #include "DgvSatellite.h"
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -18,7 +19,7 @@ public:
 	void clbkPreStep (double simt, double simdt, double mjd) override { if (sat) sat->Step (simt, simdt, GetAttachmentStatus (hook)); }
 	void clbkPostCreation () override { if (sat) sat->Created (); }
 	void clbkLoadStateEx (FILEHANDLE scn, void *vs) override;
-	void clbkSaveState (FILEHANDLE scn) override { VESSEL4::clbkSaveState (scn); if (sat) sat->Save (scn); }
+	void clbkSaveState (FILEHANDLE scn) override { VESSEL4::clbkSaveState (scn); if (sat) sat->Save (scn); if (living) SaveLiving (scn); }
 	bool clbkPlaybackEvent (double simt, double event_t, const char *type, const char *event) override { return sat && sat->Playback (simt, type, event); }
 	void clbkPostStep (double simt, double simdt, double mjd) override;
 	void clbkVisualCreated (VISHANDLE vis, int refcount) override { if (living) living->visual = vis, living->fresh = true; }
@@ -51,6 +52,8 @@ private:
 	std::unique_ptr<DgvSatellite> sat;
 	ATTACHMENTHANDLE hook = nullptr;
 	void MakeLiving ();
+	void SaveLiving (FILEHANDLE scn);
+	bool ParseLiving (const char *line);
 	void Lamps (bool on, bool emergency);
 	bool Use (const char *id);                              // a hand on something in it
 	void Screen (OBJHANDLE ship);
@@ -100,7 +103,32 @@ void DgvPayload::clbkSetClassCaps (FILEHANDLE cfg)
 void DgvPayload::clbkLoadStateEx (FILEHANDLE scn, void *vs)
 {
 	char *line;
-	while (oapiReadScenario_nextline (scn, line)) if (!sat || !sat->ParseLine (line)) ParseScenarioLineEx (line, vs);
+	while (oapiReadScenario_nextline (scn, line)) if (!(sat && sat->ParseLine (line)) && !(living && ParseLiving (line))) ParseScenarioLineEx (line, vs);
+}
+
+// "ROOM <night> <table: away, how far> <right bed: down, how far> <left bed> <the four reading lamps>", and what stands
+// open (DgvMoves). Cups, book and water are not kept: they are back in their places
+void DgvPayload::SaveLiving (FILEHANDLE scn)
+{
+	const Living &l = *living;
+	if (!l.known) return;                                  // (never aboard a ship: as new)
+	char buf[128];
+	std::snprintf (buf, sizeof buf, "%d %d %.4f %d %.4f %d %.4f %d %d %d %d", l.night, l.tableAway, l.tableAt, l.bedDown[0], l.bedAt[0], l.bedDown[1], l.bedAt[1],
+		l.read[0], l.read[1], l.read[2], l.read[3]);
+	oapiWriteScenario_string (scn, (char*)"ROOM", buf);
+	l.moves.Save (scn);
+}
+
+bool DgvPayload::ParseLiving (const char *line)
+{
+	Living &l = *living;
+	int night, away, down[2], r[4];
+	double t, b[2];
+	if (std::sscanf (line, " ROOM %d %d %lf %d %lf %d %lf %d %d %d %d", &night, &away, &t, &down[0], &b[0], &down[1], &b[1], &r[0], &r[1], &r[2], &r[3]) != 11) return l.moves.ParseLine (line);
+	l.known = true, l.night = night != 0, l.tableAway = away != 0, l.tableAt = std::clamp (t, 0.0, 1.0);
+	for (int i = 0; i < 2; i++) l.bedDown[i] = down[i] != 0, l.bedAt[i] = std::clamp (b[i], 0.0, 1.0);
+	for (int i = 0; i < 4; i++) l.read[i] = r[i] != 0;
+	return true;
 }
 
 void DgvPayload::MakeLiving ()
