@@ -339,8 +339,9 @@ about 8.4 m³: 2.85 x 1.84 x 1.62 m inside, measured in the grey mock-up between
   (about 7.5 m³) stay free for cargo. Left out, the whole bay is free.
 - Reached from the cabin's aft door by a passage through the 1 m between the cabin's bulkhead (z 3.9) and the bay (z 2.9).
   The cabin's rear wall is solid today: the door and the passage are part of this work; it must not take room from the bay, and the airlock's place there must be settled with it.
-- Front: a closed toilet and wash cubicle on one side, the galley on the other. Rear: two bunks a side, a fold-down
-  table and exercise straps between them.
+- **Layout B, day and night (picked by the user 2026-12-22).** Front: a closed toilet and wash cubicle on one side, the
+  galley on the other. Rear: by day two benches and a table for four; by night the table stows, the benches widen and an
+  upper bunk folds down on each side.
 - Its air joins the cabin's (a gas volume and a valve link in the systems), and it draws power and cooling from the ship.
 - Supplies for 28 person-days (estimates): oxygen 24 kg (the ship holds 60), water 100 kg, food 50 kg, 1 to 1.5 m³ stowed.
 - It moves the centre of mass forward: check takeoff rotation and landing flare with it aboard and the rear sections empty.
