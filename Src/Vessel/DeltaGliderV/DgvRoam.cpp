@@ -48,7 +48,7 @@ void DgvRoam::Build ()
 	all ("m:BedL", BUNK_L, 1.2), all ("m:BedR", BUNK_R, 1.2), all ("m:BedL", EXT_L, 1.2), all ("m:BedR", EXT_R, 1.2);
 	for (int i = 0; i < 3; i++) all (i == 0 ? "m:CupA" : i == 1 ? "m:CupB" : "m:Book", Part (LOOSE + i), 1.2);
 	for (int i = 0; i < 4; i++) box (("m:Read" + std::to_string (i)).c_str (), ROOM, dgvliving::READ[i].at, 0.06, 0.07, 0.06, 1.3);
-	box ("m:Tap", ROOM, dgvliving::TAP + _V(0.05, -0.05, 0), 0.10, 0.12, 0.08, 1.2);
+	box ("m:Tap", ROOM, dgvliving::TAP + _V(0.05, 0.03, 0.05), 0.13, 0.18, 0.20, 1.3);
 	oapiWriteLogV ("%s: the cabin as solids: %d triangles, %.0f ms", ship.GetName (), (int)solids->Triangles (), (oapiGetSysTime () - t0) * 1e3);
 }
 
@@ -97,8 +97,8 @@ void DgvRoam::Offer ()
 		const bool bed = is ("BedL") || is ("BedR") || rooms.bedL > 0 || rooms.bedR > 0;
 		say ("m:Table", !is ("Table") ? "Fold the table away" : bed ? "" : "Set the table up");
 		for (const char *b : {"BedL", "BedR"}) say ((std::string ("m:") + b).c_str (), is (b) ? "Fold the bed away" : "Pull the bed down");
-		for (const char *c : {"CupA", "CupB"}) say ((std::string ("m:") + c).c_str (), is (c) ? "Put the cup back" : walks ? "" : "Let the cup float");
-		say ("m:Book", is ("Book") ? "Put the book back" : walks ? "" : "Let the book float");
+		for (const char *c : {"CupA", "CupB"}) say ((std::string ("m:") + c).c_str (), is (c) ? "Put the pouch back" : walks ? "" : "Let the pouch float");
+		say ("m:Book", is ("Book") ? "Put the checklist back" : walks ? "" : "Let the checklist float");
 		for (int i = 0; i < 4; i++) { const std::string id = "Read" + std::to_string (i); say (("m:" + id).c_str (), is (id) ? "Reading lamp off" : "Reading lamp on"); }
 		say ("m:Tap", is ("Tap") ? "Shut the water" : "Run the water");
 	}

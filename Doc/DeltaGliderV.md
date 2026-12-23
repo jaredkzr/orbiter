@@ -250,7 +250,7 @@ over sills, stoop under door frames and climb down into the footwell. Walls, fur
 Within reach (about 1.2 m) every switch of the panel works as from the seat. Besides: both airlocks' doors and hatches, by the leaf or
 the hand wheel beside it, under the same rules as their switches (none shuts on the one in it); the seats, to sit down in; the two
 suit lockers in the nose. In the living module: table, each bed by itself (the table goes first), drawers, lockers, the food warmer,
-the washroom's door, reading lamps, the water tap, the keys on its panel; without weight the cups and the book float when let go.
+the washroom's door, reading lamps, the water dispenser, the keys on its panel; without weight the drink pouches and the checklist float when let go.
 While out of the seat these letters are the pilot's: A and D do not reach the ship.
 
 The menu bar keeps out of both; the pointer at the screen's upper edge brings it back. Over Systems, Docking and Reactors

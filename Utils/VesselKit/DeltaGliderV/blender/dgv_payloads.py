@@ -27,9 +27,9 @@ MATS = {
 	'blanket': ((1, 1, 1), .10, 10, 0, 'dgvl_blanket', .50), 'foil': ((1, 1, 1), .8, 40, 0, 'dgvl_foil', .60), 'solar': ((1, 1, 1), .6, 60, 0, 'dgvl_solar', .48), 'alu': ((1, 1, 1), .5, 30, 0, 'dgvl_alu', .40),
 	'white': ((1.32, 1.31, 1.28), .15, 20, 0, 'dgvp_plate', .42), 'grey': ((.62, .63, .65), .15, 20, 0, 'dgvp_plate', .42), 'dark': ((.10, .105, .115), .2, 25, 0, 'dgvp_plate', .42), 'yellow': ((1.15, .80, .10), .2, 25, 0, 'dgvp_plate', .42), 'red': ((.85, .10, .07), .2, 25, 0, 'dgvp_plate', .42),
 	'orange': ((1.15, .52, .10), .2, 25, 0, 'dgvp_plate', .42), 'blue': ((.30, .47, .60), .2, 25, 0, 'dgvp_plate', .42), 'olive': ((.42, .46, .36), .15, 20, 0, 'dgvp_plate', .42), 'wall': ((1.18, 1.18, 1.15), .12, 15, 0, 'dgvp_plate', .42), 'wet': ((.62, .80, .90), .15, 25, 0, 'dgvp_plate', .42),
-	'wood': ((1, 1, 1), .15, 20, 0, 'dgvl_wood', .60), 'top': ((1.28, 1.25, 1.18), .2, 30, 0, 'dgvp_plate', .42), 'grip': ((.42, .43, .45), .1, 10, 0, 'dgvl_grip', .16), 'case': ((.62, .60, .50), .1, 12, 0, 'dgvl_grip', .16), 'casedark': ((.24, .27, .31), .1, 12, 0, 'dgvl_grip', .16),
-	'sage': ((.52, .62, .54), .12, 12, 0, 'dgvp_seat', .22), 'sagedark': ((.27, .34, .30), .12, 12, 0, 'dgvp_seat', .22), 'linen': ((.95, .93, .88), .05, 8, 0, 'dgvp_lining', .12), 'bag': ((.62, .76, .88), .05, 8, 0, 'dgvp_lining', .10), 'strap': ((1.3, .85, .35), .05, 8, 0, 'dgvp_lining', .05), 'felt': ((1.05, 1.06, 1.06), .05, 8, 0, 'dgvp_lining', .24),
-	'glass': ((.02, .022, .026), .9, 80, 0, None, 1), 'suit': ((1.9, 1.86, 1.78), .08, 10, 0, 'dgvp_lining', .10), 'slate': ((.36, .41, .47), .15, 20, 0, 'dgvp_plate', .42), 'gold': ((.80, .52, .14), 1, 110, 0, None, 1), 'mirror': ((.16, .17, .18), 1, 120, 0, None, 1), 'water': ((.42, .58, .66), .95, 90, 0, None, 1), 'foodpack': ((1.75, 1.5, 1.0), .25, 25, 0, 'dgvp_lining', .20), 'redglass': ((.16, .012, .010), .8, 60, 0, None, 1), 'emer': ((.16, .012, .010), 0, 0, (1, .07, .04), None, 1), 'lamp': ((.02, .02, .02), 0, 0, 1, 'dgvp_seat_lamp', None), 'night': ((.02, .02, .02), 0, 0, .35, 'dgvp_seat_lamp', None), 'decal': ((1, 1, 1), .1, 12, 0, 'dgvl_decal', None), 'screen': ((.02, .02, .02), .3, 40, 1, 'dgvl_screen', None),
+	'locker': ((1.42, 1.42, 1.38), .16, 22, 0, 'dgvp_plate', .42), 'top': ((1.02, 1.04, 1.05), .2, 30, 0, 'dgvp_plate', .42), 'grip': ((.42, .43, .45), .1, 10, 0, 'dgvl_grip', .16), 'case': ((.62, .60, .50), .1, 12, 0, 'dgvl_grip', .16), 'casedark': ((.24, .27, .31), .1, 12, 0, 'dgvl_grip', .16),
+	'seat': ((.40, .47, .56), .12, 12, 0, 'dgvp_seat', .22), 'webbing': ((.13, .15, .18), .12, 12, 0, 'dgvp_seat', .22), 'linen': ((.95, .93, .88), .05, 8, 0, 'dgvp_lining', .12), 'bag': ((.62, .76, .88), .05, 8, 0, 'dgvp_lining', .10), 'strap': ((1.3, .85, .35), .05, 8, 0, 'dgvp_lining', .05), 'felt': ((1.05, 1.06, 1.06), .05, 8, 0, 'dgvp_lining', .24),
+	'glass': ((.02, .022, .026), .9, 80, 0, None, 1), 'suit': ((1.9, 1.86, 1.78), .08, 10, 0, 'dgvp_lining', .10), 'slate': ((.36, .41, .47), .15, 20, 0, 'dgvp_plate', .42), 'velcro': ((.10, .24, .62), .03, 6, 0, 'dgvp_lining', .05), 'rail': ((.16, .36, .78), .5, 40, 0, 'dgvp_plate', .42), 'pouch': ((.86, .88, .90), .7, 50, 0, None, 1), 'clear': ((.75, .82, .86), .9, 90, 0, None, 1), 'gold': ((.80, .52, .14), 1, 110, 0, None, 1), 'mirror': ((.16, .17, .18), 1, 120, 0, None, 1), 'water': ((.42, .58, .66), .95, 90, 0, None, 1), 'foodpack': ((1.75, 1.5, 1.0), .25, 25, 0, 'dgvp_lining', .20), 'redglass': ((.16, .012, .010), .8, 60, 0, None, 1), 'emer': ((.16, .012, .010), 0, 0, (1, .07, .04), None, 1), 'lamp': ((.02, .02, .02), 0, 0, 1, 'dgvp_seat_lamp', None), 'night': ((.02, .02, .02), 0, 0, .35, 'dgvp_seat_lamp', None), 'decal': ((1, 1, 1), .1, 12, 0, 'dgvl_decal', None), 'screen': ((.02, .02, .02), .3, 40, 1, 'dgvl_screen', None),
 }
 X, Y, Z = A3 (1, 0, 0), A3 (0, 1, 0), A3 (0, 0, 1)
 
@@ -130,11 +130,42 @@ def hollow (g, lo, hi, t, open_, shelf=None):
 		for sg_, e in (('-', 0), ('+', 1)):
 			if sg_ + c == open_: continue
 			a, b = lo.copy (), hi.copy (); (b if e == 0 else a)[i] = lo[i] + t if e == 0 else hi[i] - t; box (g, a, b, .003, .0012, 2)
+def latch (M, part, f, r=.013):
+	"""a quarter-turn latch: a dark cup, a slotted stud in it, the mark that it is shut"""
+	turned (M ('dark', part), f, [(r * 1.5, 0), (r * 1.5, .0022), (r * 1.25, .003), (r * 1.1, .0008)], 'plate', 24, (0, 0)); turned (M ('alu', part), f, [(r, 0), (r, .0040), (r * .85, .0050), (0, .0050)], 'plate', 22); slab (M ('dark', part), Fr (f (0, 0, .0049), f.x, f.y, f.z), r * 1.35, r * .30, 0, .0005, 'plate', .001, .0002)
+def loops (M, part, f, w, h): slab (M ('velcro', part), f, w, h, 0, .0022, 'plate', .004, .0008)          # a patch of hook and loop
+def front (M, part, f, w, h, pull=(0, .1), patches=(), latches=None):
+	"""a stowage locker's front: a painted panel with a raised rim, quarter-turn latches at its corners, a finger pull, hook-and-loop patches"""
+	slab (M ('locker', part), f, w, h, 0, .012, 'plate', .010, .003, caps=(1, 1)); t = .010
+	for x, y, a, b in ((0, h / 2 - t / 2 - .002, w - .006, t), (0, -h / 2 + t / 2 + .002, w - .006, t), (w / 2 - t / 2 - .002, 0, t, h - .024), (-w / 2 + t / 2 + .002, 0, t, h - .024)): slab (M ('locker', part), Fr (f (x, y, .0118), f.x, f.y, f.z), a, b, 0, .0042, 'plate', .002, .0012)
+	for x, y in latches or [(sx_ * (w / 2 - .036), h / 2 - .034) for sx_ in (1, -1)]: latch (M, part, Fr (f (x, y, .012), f.x, f.y, f.z))
+	x, y = pull; slab (M ('dark', part), Fr (f (x, y, .0119), f.x, f.y, f.z), .108, .030, 0, .0014, 'plate', .012, .0006); slab (M ('dark', part), Fr (f (x, y + .004, .013), f.x, f.y, f.z), .092, .011, 0, .007, 'plate', .005, .002)
+	for x, y, a, b in patches: loops (M, part, Fr (f (x, y, .012), f.x, f.y, f.z), a, b)
+def pouch (M, part, o, x, y, z, w, h, c):
+	"""a drink pouch lying at o (x across, y towards its straw, z up): foil, a label, a clamp and its straw"""
+	Pad (Fr (o, x, y, z), w, h, .026, m=4.5, e=2.2).make (M ('pouch', part), None, 13, 13); slab (M (c, part), Fr (o + z * .0255, x, y, z), w * .55, h * .34, 0, .0012, 'plate', .004, .0004); box_ = Fr (o + y * (h / 2) + z * .004, x, y, z); slab (M ('dark', part), box_, w * .72, .014, -.003, .005, 'plate', .003, .001)
+	tube (M ('clear' if False else 'white', part), smooth ([o + y * (h / 2) + z * .005, o + y * (h / 2 + .030) + z * .007, o + y * (h / 2 + .055) + z * .022], 5), .0032, 'plate', 10); slab (M ('orange', part), Fr (o + y * (h / 2 + .026) + z * .007, x, y, z), .014, .010, -.005, .006, 'plate', .002, .001)
+def rail (M, a, b, n, part='Body'):
+	"""a grab rail as in a space station: a flat blue bar on two posts"""
+	a, b, n = np.array (a, float), np.array (b, float), np.array (n, float); d = unit (b - a); L = np.linalg.norm (b - a); f = Fr ((a + b) / 2 + n * .040, d, np.cross (n, d), n); slab (M ('rail', part), f, L, .032, -.007, .007, 'plate', .014, .005, caps=(1, 1))
+	for p in (a + d * .035, b - d * .035): g = Fr (p, d, np.cross (n, d), n); slab (M ('alu', part), g, .050, .040, 0, .006, 'plate', .008, .002); slab (M ('alu', part), g, .022, .018, .004, .036, 'plate', .006, .002); screw (M ('dark', part), p + d * .017 + n * .006, n, .004); screw (M ('dark', part), p - d * .017 + n * .006, n, .004)
+def belt (M, o, x, n, y, w):
+	"""a lap belt lying over a seat: two webs from its rear edge, the buckle in the middle"""
+	for s in (1, -1): a, b = o + x * (s * w / 2), o + x * (s * .028) + y * .10; d = unit (b - a); q = np.cross (n, d); solid (M ('webbing'), [[p + q * e * .022 + n * t for e, t in ((-1, .002), (1, .002), (1, .005), (-1, .005))] for p in (a, b)], 'plate')
+	f = Fr (o + y * .10 + n * .004, x, y, n); slab (M ('alu'), f, .066, .048, 0, .011, 'plate', .008, .003); slab (M ('dark'), Fr (f (0, -.004, .0105), f.x, f.y, f.z), .044, .024, 0, .002, 'plate', .004, .001)
+def sleeper (M, part, o, w, l, s, straps=False):
+	"""a sleeping bag lying at o, its head ahead: a quilted sack, a zip down its open side, a collar, arm slits; straps that hold the sleeper"""
+	Pad (Fr (o, X, Z, Y), w, l, .052, sew=(-.38, -.19, 0, .19, .38), depth=.006, m=4.5, e=3).make (M ('bag', part), None, 17, 41); z = o + Y * .0535
+	slab (M ('dark', part), Fr (z + (-s * w * .30, -.004, .04), Z, X, Y), l * .80, .014, 0, .004, 'plate', .003, .001); slab (M ('alu', part), Fr (z + (-s * w * .30, 0, .04 + l * .36), Z, X, Y), .030, .012, 0, .004, 'plate', .003, .001)
+	Pad (Fr (o + (0, .010, l / 2 - .045), X, Z, Y), w - .06, .085, .058, m=3.4, e=2.6).make (M ('webbing', part), None, 13, 9)
+	for e in (1, -1): slab (M ('webbing', part), Fr (z + (e * w * .17, -.003, l * .27), X, Z, Y), .10, .014, 0, .003, 'plate', .004, .001)
+	if straps:
+		for a in (-.22, .14): box (M ('strap', part), o + (-w / 2 - .004, .044, a * l - .022), o + (w / 2 + .004, .0585, a * l + .022), .005, .0015); slab (M ('alu', part), Fr (o + (s * -.06, .0585, a * l), X, Z, Y), .052, .056, 0, .006, 'plate', .006, .002)
 def pack (g, o, w, h, d, m=5): Pad (Fr (o, X, Z, Y), w, d, h, m=m, e=2.4).make (g, None, 9, 9)          # a soft bag standing at o
 def cushion (g, piping, o, x, y, z, w, l, h, sew=(), hollow=0.0): Pad (Fr (o, x, y, z), w, l, h, sew=sew, depth=.010, hollow=hollow).make (g, piping, 15, 21)
 def module_in (M):
 	MOVES.clear (); LAMPS.clear ()
-	wa, fl, al, dk, st, wo, tp, wet = M ('wall'), M ('grip'), M ('alu'), M ('dark'), M ('grey'), M ('wood'), M ('top'), M ('wet'); sg, sd, li = M ('sage'), M ('sagedark'), M ('linen'); zb = 1.930          # (zb: where the living end begins)
+	wa, fl, al, dk, st, wo, tp, wet = M ('wall'), M ('grip'), M ('alu'), M ('dark'), M ('grey'), M ('locker'), M ('top'), M ('wet'); sg, sd, li = M ('seat'), M ('webbing'), M ('linen'); zb = 1.930          # (zb: where the living end begins)
 	# ---- the shell: walls, ceiling, floor; panels with open joints before a dark backing
 	W = [(IX, IB), (IX, IT - IC), (IX - IC, IT), (-IX + IC, IT), (-IX, IT - IC), (-IX, IB)]; m = {}
 	for g, i in ((dk, 0), (dk, 1), (dk, 2), (dk, 3), (dk, 4)):
@@ -148,9 +179,13 @@ def module_in (M):
 		slab (wa, Fr (A3 (0, IT, zc), X, Z, -Y), 2 * (IX - IC) - .02, L, 0, .010, 'plate', .012, .004, 3, 4)
 	slab (wa, Fr (A3 (0, IT, (zb + ZF) / 2), X, Z, -Y), 2 * (IX - IC) - .02, ZF - zb - .01, 0, .010, 'plate', .012, .004, 3, 4)
 	for z0, z1 in ((ZA + .004, .66), (.666, 1.31), (1.316, zb), (zb + .006, ZF - .004)): slab (fl, Fr (A3 (0, IB, (z0 + z1) / 2), X, Z, Y), .90 if z1 <= zb else .72, z1 - z0, 0, .010, 'plate', .01, .003, 2, 3); bolts (al, [A3 (s * (.41 if z1 <= zb else .33), IB + .010, z) for s in (1, -1) for z in (z0 + .04, z1 - .04)], Y, .006)
+	for s in (1, -1):          # tracks for anything that is bolted down, and loops for the feet
+		x = s * .245; slab (al, Fr (A3 (x, IB + .010, (ZA + ZF) / 2), Z, X, Y), ZF - ZA - .10, .034, 0, .003, 'plate', .002, .001); slab (dk, Fr (A3 (x, IB + .0131, (ZA + ZF) / 2), Z, X, Y), ZF - ZA - .12, .010, 0, .0004, 'plate', .001, .0002); [turned (dk, Fr (A3 (x, IB + .0131, .05 + k * .05), X, Z, Y), [(.0095, 0), (0, .0006)], 'plate', 12) for k in range (54)]
+	for z in (.42, .98, 1.72, 2.42):
+		for s in (1, -1): a = A3 (s * .110, IB + .012, z); tube (M ('velcro'), smooth ([a + (-.070, 0, 0), a + (-.062, .040, 0), a + (0, .058, 0), a + (.062, .040, 0), a + (.070, 0, 0)], 6), .011, 'plate', 10); [slab (al, Fr (a + (e * .070, -.001, 0), X, Z, Y), .034, .044, 0, .004, 'plate', .006, .001) for e in (1, -1)]
 	rim (dk, DOOR, [(.012, ZF + .062), (.012, ZF - .014)]); rim (dk, DOOR, [(.012, ZF - .014), (.045, ZF - .014), (.050, ZF - .010), (.052, ZF)], False)
 	# the ceiling's lamps between two rails, vents in the bevels
-	for s in (1, -1): box (al, (s * .285, IT - .030, ZA + .05), (s * .315, IT - .009, zb - .02), .004, .002); [bar (al, A3 (s * .30, IT - .030, z), A3 (s * .30, IT - .030, z + .34), .034, .010, -Y) for z in (.18, .95, 1.50)]
+	for s in (1, -1): box (al, (s * .285, IT - .030, ZA + .05), (s * .315, IT - .009, zb - .02), .004, .002); [rail (M, A3 (s * .30, IT - .030, z), A3 (s * .30, IT - .030, z + .38), -Y) for z in (.14, .80, 1.46)]
 	for z in EMER:          # the emergency lamps, red
 		f = Fr (A3 (0, IT - .010, z), X, Z, -Y); slab (dk, f, .20, .075, 0, .014, 'plate', .015, .004); lamp (M, f (0, 0, .0146), -Y, .165, .045, 'Emer', mat='emer'); lamp (M, f (0, 0, .0143), -Y, .165, .045, 'Off', mat='redglass')
 	for z in (.27, .92, 1.57, 2.36):
@@ -159,7 +194,7 @@ def module_in (M):
 		for z in (.30, .95, 1.60):
 			f = Fr (A3 (s * (IX - IC / 2 - .007), IT - IC / 2 - .007, z), Z, unit (A3 (-s, 1, 0)), unit (A3 (-s, -1, 0))); slab (dk, f, .30, .062, 0, .004, 'plate', .01, .002); [slab (al, Fr (f (-.12 + .03 * i, 0, .003), unit (f.x + .7 * f.z), f.y, unit (f.z - .7 * f.x)), .012, .050, 0, .002, 'plate', .002, .001, 1, 1) for i in range (9)]
 	# ---- the rear wall: table's hinge, handrail, vent, intercom
-	slab (wa, Fr (A3 (0, .32, ZA), X, Y, Z), 2 * IX - .02, 1.40, 0, .010, 'plate', .02, .004, 3, 4); zr = ZA + .010; bar (al, A3 (-.34, .985, zr), A3 (.34, .985, zr), .040, .011, Z)
+	slab (wa, Fr (A3 (0, .32, ZA), X, Y, Z), 2 * IX - .02, 1.40, 0, .010, 'plate', .02, .004, 3, 4); zr = ZA + .010; rail (M, A3 (-.34, .985, zr), A3 (.34, .985, zr), Z)
 	for s in (1, -1): f = Fr (A3 (s * .60, .86, zr), X, Y, Z); slab (st, f, .26, .22, 0, .014, 'plate', .02, .005); slab (dk, Fr (f (0, .025, .0135), X, Y, Z), .20, .12, 0, .002, 'plate', .01, .001); [slab (st, Fr (f (0, -.015 + .02 * i, .014), X, unit (Y + .6 * Z), unit (Z - .6 * Y)), .19, .011, 0, .003, 'plate', .002, .001, 1, 1) for i in range (5)]; bolts (al, [f (a, b, .014) for a in (-.115, .115) for b in (-.095, .095)], Z, .0055)
 	# ---- the living end, both sides: benches with lockers, back cushions, reading lamps, nets
 	zc, L = (ZA + zb) / 2 + .005, zb - ZA - .02; x1 = IX - .012
@@ -169,10 +204,10 @@ def module_in (M):
 		for i in range (4): z = ZA + .02 + i * (L / 3); box (wa, (xf, y0, z - .008), (s * x1, yc, z + .012), .004, .002)
 		for i in range (3):          # the lockers: a flap that folds down, bags in them
 			z0 = ZA + .03 + i * (L / 3); zm = z0 + L / 6 - .01; w = L / 3 - .022; q = move ('Bench%s%d' % (n, i + 1), 'Open the locker', 'Close the locker', 1, (xi + s * .028, -.4225, zm), (0, 0, s), 84, .7)
-			f = Fr (A3 (xi + s * .030, -.285, zm), Z, Y, -X * s); slab (M ('wood', q), f, w, .275, -.012, .014, 'plate', .02, .005, caps=(1, 1)); slab (M ('dark', q), Fr (f (0, .095, .0135), f.x, f.y, f.z), .13, .030, 0, .002, 'plate', .012, .001); slab (M ('alu', q), Fr (f (0, .100, .015), f.x, f.y, f.z), .11, .012, 0, .006, 'plate', .005, .002); label (M, 'stow%d' % (i + 1), f (.20 * (1 if s > 0 else -1), .095, .014), f.z, .026, part=q)
-			c = (('bag', 'olive', 'orange'), ('blue', 'bag', 'case'), ('sagedark', 'white', 'casedark'))[(i + (s < 0)) % 3]
+			f = Fr (A3 (xi + s * .030, -.285, zm), Z, Y, -X * s); front (M, q, f, w, .275, (0, .098), ((-.10, -.045, .055, .055), (.10, -.045, .055, .055), (0, -.045, .080, .030))); label (M, 'stow%d' % (i + 1), f (.13 * (1 if s > 0 else -1), .098, .0128), f.z, .026, part=q)
+			c = (('bag', 'olive', 'orange'), ('blue', 'bag', 'case'), ('webbing', 'white', 'casedark'))[(i + (s < 0)) % 3]
 			for k in range (3): pack (M (c[k]), A3 (xf + s * .17, y0 + .012, zm + (k - 1) * w * .31), .26, .150 - .02 * ((k + i) % 2), w * .29); box (M ('strap'), (xf + s * .028, y0 + .075, zm + (k - 1) * w * .31 - .012), (xf + s * .034, y0 + .110, zm + (k - 1) * w * .31 + .012), .003, .001)
-			cushion (sg, sd, A3 (s * (IX - .235), SEAT - .088, z0 + L / 6 - .012), X, Z, Y, .432, L / 3 - .008, .092, sew=(-.10, .10), hollow=.008); cushion (sg, sd, A3 (s * (IX - .012), .235, z0 + L / 6 - .012), Z, Y, -X * s, L / 3 - .008, .36, .062, sew=(-.06, .06))
+			cushion (sg, sd, A3 (s * (IX - .235), SEAT - .088, z0 + L / 6 - .012), X, Z, Y, .432, L / 3 - .008, .092, sew=(-.10, .10), hollow=.008); cushion (sg, sd, A3 (s * (IX - .012), .235, z0 + L / 6 - .012), Z, Y, -X * s, L / 3 - .008, .36, .062, sew=(-.06, .06)); belt (M, A3 (s * (IX - .070), SEAT + .004, z0 + L / 6 - .012), Z, Y, -X * s, .40)
 		for z in (.62, 1.28):          # a reading lamp on a short neck
 			o = A3 (s * (IX - IC / 2 - .007), IT - IC / 2 - .007, z); f = Fr (o, Z, unit (A3 (-s, 1, 0)), unit (A3 (-s, -1, 0))); turned (dk, f, [(.026, 0), (.026, .008), (.018, .012)], 'plate', 20); p = smooth ([f (0, 0, .010), f (0, .004, .022), f (0, .010, .034)], 6); tube (dk, p, .0055, 'plate', 10); q = unit (A3 (-s * .55, -1, 0)); h = Fr (p[-1] - q * .004, Z, np.cross (q, Z), q); turned (al, h, [(.012, -.012), (.024, .006), (.027, .034), (.024, .036), (.022, .028)], 'plate', 24); lamp (M, h (0, 0, .029), q, .030, .030, 'Read%s%d' % ('R' if s > 0 else 'L', 1 if z < 1 else 2), up=Z, mat='lamp'); LAMPS.append (tuple (h (0, 0, .03)) + tuple (q))
 	# ---- night and day: the upper beds, folded against the wall by day (as modelled: night); the benches' second half; the table
@@ -180,27 +215,30 @@ def module_in (M):
 	for s, n in ((1, 'R'), (-1, 'L')):
 		p = 'Bunk' + n; xh, xo = s * (IX - .014), s * (IX - .014 - BEDW); al_, ba = M ('alu', p), M ('wall', p); z0, z1 = ZA + .045, zb - .020
 		box (al_, (xh, hy - .002, z0), (xo, hy + .036, z0 + .034), .008, .004); box (al_, (xh, hy - .002, z1 - .034), (xo, hy + .036, z1), .008, .004); box (al_, (xo, hy - .002, z0), (xo + s * .036, hy + .036, z1), .008, .004); box (al_, (xh, hy - .002, z0), (xh - s * .036, hy + .036, z1), .008, .004); box (ba, (xh - s * .03, hy + .006, z0 + .03), (xo + s * .03, hy + .030, z1 - .03), .004, .002)
-		for i in range (3): l = (z1 - z0 - .08) / 3; cushion (M ('sage', p), M ('sagedark', p), A3 ((xh + xo) / 2, hy + .006, z0 + .04 + l * (i + .5)), X, Z, -Y, BEDW - .08, l - .010, .040, sew=(-.09, .09))          # (its underside: the bench's upper back by day)
+		for i in range (3): l = (z1 - z0 - .08) / 3; cushion (M ('seat', p), M ('webbing', p), A3 ((xh + xo) / 2, hy + .006, z0 + .04 + l * (i + .5)), X, Z, -Y, BEDW - .08, l - .010, .040, sew=(-.09, .09))          # (its underside: the bench's upper back by day)
 		cushion (M ('linen', p), None, A3 ((xh + xo) / 2, hy + .030, (z0 + z1) / 2), X, Z, Y, BEDW - .06, z1 - z0 - .06, .060); Pad (Fr (A3 ((xh + xo) / 2, hy + .078, z1 - .22), X, Z, Y), BEDW - .16, .30, .034, m=2.6, e=2.2).make (M ('linen', p), None, 13, 13)
-		Pad (Fr (A3 ((xh + xo) / 2, hy + .080, (z0 + z1) / 2 - .19), X, Z, Y), BEDW - .10, z1 - z0 - .50, .020, sew=(-.45, -.15, .15, .45), m=7, e=3).make (M ('bag', p), None, 13, 29)
-		for z in (z0 + .30, z1 - .75): box (M ('strap', p), (xh - s * .04, hy + .097, z), (xo + s * .02, hy + .1005, z + .045), .003, .0012)          # (what holds it all while the bed stands up)
+		sleeper (M, p, A3 ((xh + xo) / 2, hy + .086, (z0 + z1) / 2 - .16), BEDW - .10, z1 - z0 - .44, s)
+		for z in (z0 + .30, z1 - .75): box (M ('strap', p), (xh - s * .04, hy + .138, z), (xo + s * .02, hy + .1425, z + .045), .003, .0012)          # (what holds it all while the bed stands up)
 		label (M, 'bunk', (s * (IX - .014 - BEDW - .0006), hy + .017, .95), (-s, 0, 0), .024, part=p); box (M ('dark', p), (xo - s * .0005, hy + .006, 1.22), (xo - s * .004, hy + .028, 1.36), .008, .001)
 		for z in (z0 + .017, z1 - .017): turned (dk, Fr (A3 (xh, hy + .017, z - .024 * (1 if z < 1 else -1) - .02), X, Y, Z), [(.016, 0), (.016, .040)], 'plate', 16, (1, 1))
 		q = 'Straps' + n          # (up by day)
 		for z in (z0 + .12, z1 - .12): a, b = A3 (xo + s * .018, hy + .036, z), A3 (s * (IX - .055), IT - .055, z); d = unit (b - a); solid (M ('strap', q), [[r + Z * e * .019 + np.cross (d, Z) * t for e, t in ((-1, -.001), (1, -.001), (1, .001), (-1, .001))] for r in (a, b)], 'plate'); box (M ('alu', q), a - (.012, .006, .026), a + (.012, .014, .026), .004, .002)
 		q = 'Ext' + n; xe = s * (IX - .46 - .004); w = BEDW - .46 + .06          # a bench's second half: night, level with it
-		box (M ('alu', q), (xe, SEAT - .100, z0), (xe - s * w, SEAT - .078, z1), .008, .004); [cushion (M ('sage', q), M ('sagedark', q), A3 (xe - s * w / 2, SEAT - .078, z0 + (z1 - z0) / 3 * (i + .5)), X, Z, Y, w - .012, (z1 - z0) / 3 - .010, .080) for i in range (3)]
-		Pad (Fr (A3 (s * (IX - .27), SEAT + .002, zb - .22), X, Z, Y), .42, .30, .055, m=2.6, e=2.2).make (M ('linen', 'Bedding' + n), None, 13, 13); Pad (Fr (A3 (s * (IX - .275), SEAT, .74), X, Z, Y), .50, 1.42, .030, sew=(-.5, -.2, .1, .4), m=7, e=3).make (M ('bag', 'Bedding' + n), None, 13, 29)
+		box (M ('alu', q), (xe, SEAT - .100, z0), (xe - s * w, SEAT - .078, z1), .008, .004); [cushion (M ('seat', q), M ('webbing', q), A3 (xe - s * w / 2, SEAT - .078, z0 + (z1 - z0) / 3 * (i + .5)), X, Z, Y, w - .012, (z1 - z0) / 3 - .010, .080) for i in range (3)]
+		Pad (Fr (A3 (s * (IX - .27), SEAT + .002, zb - .22), X, Z, Y), .42, .30, .055, m=2.6, e=2.2).make (M ('linen', 'Bedding' + n), None, 13, 13); sleeper (M, 'Bedding' + n, A3 (s * (IX - .275), SEAT + .008, .74), .50, 1.42, s, True)
 	ty, za, zm, ze, tw = .205, zr + .030, .690, 1.340, .258          # the table, modelled up: two leaves, the front one folds under the rear, both then hang down the wall
 	for p, a, b in (('TableA', za, zm - .002), ('TableB', zm + .002, ze)):
 		slab (M ('top', p), Fr (A3 (0, ty, (a + b) / 2), X, Z, Y), 2 * tw, b - a, -.012, .010, 'plate', .035 if p == 'TableB' else .012, .004, 3, 6, low=True, caps=(1, 1)); box (M ('dark', p), (-tw + .02, ty - .022, a + .02), (tw - .02, ty - .011, b - .02), .01, .003)
 		for s in (1, -1): box (M ('alu', p), (s * (tw - .004), ty - .010, a + .02), (s * (tw + .008), ty + .013, b - .05), .004, .002)
+	for s in (1, -1):
+		loops (M, 'TableA', Fr (A3 (s * .13, ty + .010, (za + zm) / 2), X, Z, Y), .05, .50); loops (M, 'TableB', Fr (A3 (s * .13, ty + .010, (zm + ze) / 2), X, Z, Y), .05, .48)
+	for q, z in (('TableA', za + .11), ('TableA', zm - .11), ('TableB', zm + .11), ('TableB', ze - .11)): tube (M ('webbing', q), [A3 (-tw + .004, ty + .013, z), A3 (tw - .004, ty + .013, z)], .0035, 'plate', 8); [turned (M ('alu', q), Fr (A3 (e * (tw - .012), ty + .010, z), X, Z, Y), [(.010, 0), (.010, .005), (.006, .007)], 'plate', 16) for e in (1, -1)]
 	p = 'Leg'; tube (M ('alu', p), [A3 (0, IB + .026, 1.02), A3 (0, ty - .022, 1.02)], .023, 'plate', 20); tube (M ('dark', p), [A3 (0, IB + .20, 1.02), A3 (0, IB + .235, 1.02)], .030, 'plate', 20); turned (M ('dark', p), Fr (A3 (0, IB + .010, 1.02), X, Z, Y), [(.085, 0), (.085, .008), (.060, .016), (.026, .020)], 'plate', 32); slab (M ('alu', p), Fr (A3 (0, ty - .022, 1.02), X, Z, -Y), .16, .10, 0, .012, 'plate', .02, .004)
 	box (al, (-tw, ty - .040, zr), (tw, ty - .012, za - .006), .006, .003); turned (al, Fr (A3 (-tw + .02, ty - .004, za - .014), Z, Y, X), [(.009, 0), (.009, 2 * tw - .04)], 'plate', 14, (1, 1))
 	# cups and a book, on the table by day
-	for x, z, c, q in ((.17, .52, 'blue', 'CupA'), (-.16, .98, 'orange', 'CupB')): turned (M (c, q), Fr (A3 (x, ty + .010, z), X, Z, Y), [(.030, 0), (.036, .010), (.038, .075), (.036, .078), (.034, .074), (.031, .012), (.0, .011)], 'plate', 28, (1, 0)); tube (M (c, q), smooth ([A3 (x + .037, ty + .070, z), A3 (x + .062, ty + .064, z), A3 (x + .062, ty + .038, z), A3 (x + .036, ty + .030, z)], 5), .0045, 'plate', 8)
-	box (M ('sagedark', 'Book'), (-.19, ty + .010, .30), (-.06, ty + .028, .48), .004, .002)
-	box (M ('linen', 'Book'), (-.186, ty + .0125, .303), (-.057, ty + .0255, .477), .002, .001)
+	for x, z, c, q in ((.17, .52, 'blue', 'CupA'), (-.16, .98, 'orange', 'CupB')): pouch (M, q, A3 (x, ty + .012, z), Z, X * (1 if x > 0 else -1) * -1, Y, .105, .150, c)
+	box (M ('velcro', 'Book'), (-.19, ty + .010, .30), (-.06, ty + .028, .48), .004, .002)
+	box (M ('linen', 'Book'), (-.186, ty + .0125, .303), (-.057, ty + .0255, .477), .002, .001); [tube (M ('alu', 'Book'), [A3 (-.186 + .012 * math.cos (a) , ty + .019 + .014 * math.sin (a), z) for a in np.arange (20) * math.pi / 10], .0018, 'plate', 6, closed=True) for z in (.335, .39, .445)]
 	# ---- the front end, to port: the closed washroom
 	xw = -.372; za_, zf_, yb, yt = 2.0775, 2.7125, -.4600, 1.0100; xi_ = xw - .034          # (the doorway)
 	box (wet, (-IX + .004, IB + .004, zb), (xw, IT - .004, zb + .034), .006, .003)
@@ -222,11 +260,17 @@ def module_in (M):
 	slab (M ('white'), Fr (c + (0, .56, -.200), X, Y, Z), .36, .38, 0, .024, 'plate', .16, .008, 6, 8); turned (al, Fr (c + (-.09, .398, -.170), Z, Y, X), [(.010, 0), (.010, .18)], 'plate', 14, (1, 1))          # (the lid up against the wall)
 	tube (st, smooth ([c + (-.215, .12, .10), c + (-.225, .30, .13), c + (-.215, .46, .16), c + (-.205, .52, .10), c + (-.200, .60, .02)], 7), .016, 'plate', 12); turned (M ('yellow'), Fr (c + (-.200, .60, .02), X, Z, Y), [(.016, 0), (.020, .010), (.036, .060), (.033, .060), (.016, .012)], 'plate', 24)
 	w = A3 (xo_ + .012, .62, zi + .16); box (st, w + (0, -.07, -.07), w + (.012, .07, .07), .015, .003); turned (al, Fr (w + (.012, 0, 0), Z, Y, X), [(.010, 0), (.010, .11)], 'plate', 12); turned (M ('top'), Fr (w + (.014, 0, 0), Z, Y, X), [(.018, 0), (.052, 0), (.054, .004), (.054, .090), (.052, .094), (.018, .094)], 'plate', 32)
-	b_ = A3 (xm - .01, .235, zo - .012); box (M ('top'), b_ + (-.215, -.020, -.255), b_ + (.215, .012, 0), .03, .006, 4); box (wo, b_ + (-.205, -.24, -.225), b_ + (.205, -.022, 0), .012, .004); turned (al, Fr (b_ + (0, .012, -.135), X, Z, Y), [(.120, 0), (.120, .004), (.106, .005), (.095, -.0005), (.0, -.0008)], 'plate', 40); turned (dk, Fr (b_ + (0, .0125, -.135), X, Z, Y), [(.016, 0), (.0, .001)], 'plate', 20)
-	tube (al, smooth ([b_ + (0, .012, -.018), b_ + (0, .11, -.018), b_ + (0, .135, -.045), b_ + (0, .125, -.085)], 6), .010, 'plate', 14); [turned (M (k), Fr (b_ + (x, .012, -.028), X, Z, Y), [(.016, 0), (.016, .020), (.012, .024)], 'plate', 18) for x, k in ((-.06, 'blue'), (.06, 'red'))]
-	turned (M ('sage'), Fr (b_ + (.165, .012, -.05), X, Z, Y), [(.026, 0), (.028, .006), (.028, .085), (.010, .100), (.010, .120), (.014, .122), (.014, .134)], 'plate', 24)
+	b_ = A3 (xm - .01, .235, zo - .012); box (wo, b_ + (-.200, -.20, -.235), b_ + (.200, -.010, 0), .014, .005); box (st, b_ + (-.205, -.012, -.240), b_ + (.205, .004, 0), .02, .005)
+	e = b_ + (0, .004, -.125); ring_ = [(.150, 0), (.150, .010), (.140, .014), (.130, .014)]; turned (al, Fr (e, X, Z, Y), ring_, 'plate', 44); turned (dk, Fr (e, X, Z, Y), [(.132, .001), (.030, -.0), (0, 0)], 'plate', 40); [turned (al, Fr (e + (.07 * math.cos (a), .001, .07 * math.sin (a)), X, Z, Y), [(.006, 0), (0, .001)], 'plate', 10) for a in np.arange (8) * math.pi / 4]
+	turned (M ('clear'), Fr (e + Y * .012, X, Z, Y), [(.134 * math.cos (a), .150 * math.sin (a)) for a in np.arange (13) * math.pi / 24][:12] + [(.012, .1495)], 'plate', 44)          # (hands go in through two cuffs: the water stays inside)
+	for s_ in (1, -1): d_ = unit (A3 (s_ * .45, .42, -1)); g_ = Fr (e + (s_ * .058, .072, -.108), unit (np.cross (Y, d_)), np.cross (d_, unit (np.cross (Y, d_))), d_); turned (M ('webbing'), g_, [(.050, -.006), (.050, .010), (.044, .012), (.030, .006), (.018, .002)], 'plate', 28)
+	turned (al, Fr (e + Y * .158, X, Z, Y), [(.020, 0), (.020, .010), (.010, .014), (.010, .030)], 'plate', 18); tube (st, smooth ([e + (0, .186, 0), e + (0, .205, .02), e + (.02, .20, .09), e + (.03, .19, .120)], 6), .009, 'plate', 12)
+	box (M ('bag'), b_ + (-.20, .05, -.035), b_ + (-.175, .20, 0), .006, .003); [loops (M, 'Body', Fr (A3 (xo_ + .010, y, zi + .67), Z, Y, X), .10, .030) for y in (.42, .50)]
+	rail (M, A3 (xo_ + .010, .52, zi + .22), A3 (xo_ + .010, .52, zi + .54), X)
+	for s_ in (1, -1): tube (M ('rail'), smooth ([c + (s_ * .175, .400, -.17), c + (s_ * .175, .470, -.12), c + (s_ * .165, .475, .02), c + (s_ * .150, .465, .06)], 5), .011, 'plate', 12)          # (over the thighs: they hold one down)
+	tube (M ('rail'), [c + (-.17, .045, .265), c + (.17, .045, .265)], .012, 'plate', 12); [box (al, c + (e_ * .17 - .012, -.004, .250), c + (e_ * .17 + .012, .058, .280), .004, .002) for e_ in (1, -1)]
 	slab (al, Fr (b_ + (0, .43, .001), X, Y, -Z), .36, .46, 0, .010, 'plate', .03, .003); slab (M ('mirror'), Fr (b_ + (0, .43, -.0085), X, Y, -Z), .335, .435, 0, .002, 'plate', .022, .001)
-	bar (al, A3 (xo_ + .010, .30, zi + .30), A3 (xo_ + .010, .30, zi + .56), .045, .012, X); box (M ('bag'), (xo_ + .022, -.08, zi + .60), (xo_ + .036, .30, zi + .74), .01, .005); turned (al, Fr (A3 (xo_ + .010, .30, zi + .67), Z, Y, X), [(.012, 0), (.006, .010), (.006, .030), (.012, .034)], 'plate', 16)          # (a towel on its hook)
+	box (M ('bag'), (xo_ + .022, -.08, zi + .60), (xo_ + .036, .30, zi + .74), .01, .005); turned (al, Fr (A3 (xo_ + .010, .30, zi + .67), Z, Y, X), [(.012, 0), (.006, .010), (.006, .030), (.012, .034)], 'plate', 16)          # (a towel on its hook)
 	f = Fr (A3 (xm, IT - .004, (zi + zo) / 2), X, Z, -Y); slab (al, f, .26, .16, 0, .012, 'plate', .03, .004); lamp (M, f (0, 0, .0125), -Y, .21, .11, 'Day', mat='lamp'); lamp (M, f (0, 0, .0122), -Y, .21, .11, 'Off', mat='glass')
 	# its rear side, over the bench's end: the module's panel with the DAY/NIGHT switch, extinguisher
 	f = Fr (A3 (PX, .760, zb), X, Y, -Z); slab (st, f, .44, .43, 0, .016, 'plate', .02, .006); bolts (al, [f (a, b, .016) for a in (-.20, .20) for b in (-.195, .195)], -Z, .006); slab (dk, Fr (f (0, .075, .015), X, Y, -Z), .34, .225, 0, .006, 'plate', .012, .003); screen (M, 'panel', f (0, .075, .021), -Z, .310, .194, 'Panel')
@@ -235,42 +279,53 @@ def module_in (M):
 	xg = .372; zw = 2.395          # (aft of zw: the warmer over a drawer's height, a niche in the carcass)
 	box (wo, (xg + .026, IB + .07, zw), (IX - .004, .205, ZF - .003), .006, .003); box (wo, (xg + .026, IB + .07, zb + .004), (IX - .004, -.405, zw + .006), .006, .003); box (wo, (xg + .026, .030, zb + .004), (IX - .004, .205, zw + .006), .006, .003); box (wo, (xg + .026, IB + .08, zb + .004), (IX - .004, .20, zb + .018), .003, .001); hollow (M ('dark'), (xg + .027, -.408, zb + .017), (xg + .40, .032, zw + .001), .008, '-x')
 	for y in (-.30, -.16): box (al, (xg + .06, y, zb + .026), (xg + .38, y + .006, zw - .008), .002, .001)          # (its racks, a meal on the upper one)
-	c = A3 (xg + .19, -.154, (zb + zw) / 2); box (st, c + (-.11, 0, -.15), c + (.11, .012, .15), .02, .004); [box (M (k), c + (x0_, .010, z0_), c + (x1_, .034, z1_), .015, .006) for k, x0_, z0_, x1_, z1_ in (('foodpack', -.10, -.14, .0, .02), ('orange', .01, -.14, .10, -.02), ('sage', .01, -.01, .10, .14), ('red', -.10, .03, .0, .14))]; box (st, c + (-.11, -.140, -.14), c + (.11, -.100, .14), .02, .006)
+	c = A3 (xg + .19, -.154, (zb + zw) / 2); box (st, c + (-.11, 0, -.15), c + (.11, .012, .15), .02, .004); [box (M (k), c + (x0_, .010, z0_), c + (x1_, .034, z1_), .015, .006) for k, x0_, z0_, x1_, z1_ in (('foodpack', -.10, -.14, .0, .02), ('orange', .01, -.14, .10, -.02), ('seat', .01, -.01, .10, .14), ('red', -.10, .03, .0, .14))]; box (st, c + (-.11, -.140, -.14), c + (.11, -.100, .14), .02, .006)
 	box (dk, (xg + .060, IB + .004, zb + .01), (IX - .01, IB + .075, ZF - .006), .004, .002); box (tp, (xg, .205, zb), (IX - .004, .237, ZF - .003), .012, .008)
 	z0, z1, z2 = zb + .012, 2.395, ZF - .012; g = lambda y, z: Fr (A3 (xg + .026, y, z), Z, Y, -X)
 	for i, (a, b, y0, y1) in enumerate (((z1 + .004, z2, -.42, -.12), (z1 + .004, z2, -.11, .035), (z1 + .004, z2, .045, .190), (z0, z1 - .004, .045, .190))):
 		q = move ('Drawer%d' % (i + 1), 'Open the drawer', 'Close the drawer', 0, (0, 0, 0), (-1, 0, 0), .32, .6); w, h = b - a - .008, y1 - y0 - .006
-		f = g ((y0 + y1) / 2, (a + b) / 2); slab (M ('wood', q), f, w, h, 0, .015, 'plate', .012, .004, caps=(1, 1)); slab (M ('dark', q), Fr (f (0, (y1 - y0) / 2 - .035, .0145), f.x, f.y, f.z), .15, .026, 0, .0018, 'plate', .010, .001); slab (M ('alu', q), Fr (f (0, (y1 - y0) / 2 - .031, .016), f.x, f.y, f.z), .13, .010, 0, .006, 'plate', .005, .002)
+		f = g ((y0 + y1) / 2, (a + b) / 2); front (M, q, f, w, h, (0, h / 2 - .034), ((-.075, -h / 2 + .045, .050, .040), (.075, -h / 2 + .045, .050, .040)))
 		xa, xb, ya, yb_, zc_, wd = xg + .030, xg + .355, y0 + .012, y1 - .030, (a + b) / 2, w / 2 - .018; hollow (M ('grey', q), (xa, ya, zc_ - wd), (xb, yb_, zc_ + wd), .006, '+y'); n = 5 if h > .2 else 4
 		for k in range (n):          # packs in the deep one, tins, cloths, knives and forks in the others
 			z = zc_ + (k - (n - 1) / 2) * (2 * wd - .02) / n; t = (2 * wd - .02) / n * .90; o = A3 ((xa + xb) / 2, ya + .008, z)
 			if i == 0: pack (M (('foodpack', 'orange', 'olive')[k % 3], q), o, .29, .20, t)
 			elif i == 1: [turned (M (('red', 'white', 'yellow')[(k + j) % 3], q), Fr (o + ((j - 1) * .095, 0, 0), X, Z, Y), [(.034, 0), (.036, .003), (.036, .070), (.034, .073), (.031, .070)], 'plate', 24) for j in range (3)]
-			elif i == 2: box (M (('linen', 'bag', 'sage', 'linen')[k], q), o + (-.13, 0, -t / 2), o + (.13, .075, t / 2), .02, .010)
+			elif i == 2: box (M (('linen', 'bag', 'seat', 'linen')[k], q), o + (-.13, 0, -t / 2), o + (.13, .075, t / 2), .02, .010)
 			else: [slab (M ('alu', q), Fr (o + (0, .012, (j - 1.5) * .017), X, Z, Y), .20, .011, 0, .003, 'plate', .005, .001) for j in range (4)]; [slab (M ('alu', q), Fr (o + (-.085, .012, (j - 1.5) * .017), X, Z, Y), .045, .015, 0, .004, 'plate', .007, .0012) for j in range (4)]; box (M ('dark', q), o + (-.12, .004, t / 2 + .001), o + (.12, .040, t / 2 + .004), .001, .0005)
 	f = g (-.190, (z0 + z1) / 2); q = move ('Warmer', 'Open the food warmer', 'Close the food warmer', 1, (xg + .026, -.408, 0), (0, 0, 1), 86, .8); w = z1 - z0 - .010
 	slab (st, Fr (f (0, .165, 0), f.x, f.y, f.z), w, .108, 0, .018, 'plate', .012, .004); d = Fr (f (0, -.058, 0), f.x, f.y, f.z); slab (M ('grey', q), d, w, .324, 0, .018, 'plate', .012, .004, caps=(1, 1)); slab (M ('glass', q), Fr (d (0, .010, .0175), d.x, d.y, d.z), .32, .205, 0, .003, 'plate', .02, .0015); slab (M ('dark', q), Fr (d (0, 0, -.004), d.x, d.y, d.z), w - .05, .28, 0, .005, 'plate', .02, .001, caps=(1, 1))
 	screen (M, 'warmer', f (.10, .165, .018), -X, .10, .05, 'Panel'); bar (M ('alu', q), d (-.15, .138, .018), d (.15, .138, .018), .030, .009, -X); [turned (dk, Fr (f (-.15 + .05 * i, .167, .018), f.x, f.y, f.z), [(.016, 0), (.015, .014), (.012, .016)], 'plate', 20) for i in range (3)]; label (M, 'warm', d (0, -.125, .018), -X, .022, part=q)
-	# the sink with its cover glass and tap, the water's outlet, cups in a rack
-	c = A3 (.640, .237, 2.590); slab (al, Fr (c, X, Z, Y), .36, .30, 0, .005, 'plate', .05, .003); slab (dk, Fr (c + Y * .004, X, Z, Y), .30, .24, 0, .0022, 'plate', .04, .001); slab (al, Fr (c + Y * .0055, X, Z, Y), .27, .21, 0, .0012, 'plate', .035, .0006); turned (dk, Fr (c + Y * .0064, X, Z, Y), [(.022, 0), (.022, .0015), (.0, .0015)], 'plate', 20)
-	tube (al, smooth ([c + (.185, 0, 0), c + (.185, .16, 0), c + (.170, .205, 0), c + (.120, .215, 0), c + (.085, .190, 0), c + (.082, .165, 0)], 7), .0095, 'plate', 14); turned (al, Fr (c + (.185, 0, 0), X, Z, Y), [(.022, 0), (.022, .010), (.013, .016)], 'plate', 20); tube (al, [c + (.185, .055, .010), c + (.185, .075, .065)], .006, 'plate', 10)
-	tube (M ('water', 'Stream'), [c + (.082, .164, 0), c + (.081, .10, 0), c + (.080, .007, 0)], .0045, 'plate', 12); turned (M ('water', 'Stream'), Fr (c + (.080, .0068, 0), X, Z, Y), [(.045, 0), (.038, .0015), (.0, .0018)], 'plate', 28); o = c + (.081, .137, 0); turned (M ('water', 'Blob'), Fr (o, X, Z, Y), [(.027 * math.sin (k * math.pi / 14) + 1e-5, -.027 * math.cos (k * math.pi / 14)) for k in range (15)], 'plate', 28)          # (running; or the ball it makes without weight)
-	WATER[:] = [tuple (c + (.082, .165, 0))]
-	b = Fr (A3 (IX - .012, .435, (zb + ZF) / 2), Z, Y, -X); slab (M ('top'), b, ZF - zb - .012, .39, 0, .010, 'plate', .01, .003)          # (the splash wall)
-	for i, k in enumerate (('blue', 'orange', 'sagedark', 'red')): h = Fr (A3 (.805, .238, 2.02 + .085 * i), X, Z, Y); turned (M (k), h, [(.030, 0), (.036, .010), (.038, .080), (.036, .083), (.034, .078), (.031, .012), (0, .011)], 'plate', 24, (1, 0))
-	bar (al, A3 (.762, .270, 1.965), A3 (.762, .270, 2.335), .0, .005, Y); screen (M, 'warmer', b (.30, .10, .011), -X, .09, .045, 'Panel'); f = Fr (b (.12, .06, .010), b.x, b.y, b.z); slab (st, f, .26, .17, 0, .040, 'plate', .02, .008); turned (al, Fr (f (-.05, -.075, .022), X, Z, -Y), [(.010, 0), (.010, .030), (.007, .032)], 'plate', 14); turned (M ('blue'), Fr (f (-.05, .015, .040), f.x, f.y, f.z), [(.018, 0), (.017, .006), (.014, .008)], 'plate', 20); turned (M ('red'), Fr (f (.04, .015, .040), f.x, f.y, f.z), [(.018, 0), (.017, .006), (.014, .008)], 'plate', 20); label (M, 'water', f (0, .062, .040), -X, .022)
+	# over the work top: water, hot or cold, into a pouch pushed on the needle; without weight nothing is poured
+	b = Fr (A3 (IX - .012, .435, (zb + ZF) / 2), Z, Y, -X); slab (wa, b, ZF - zb - .012, .39, 0, .010, 'plate', .01, .003)
+	c = A3 (IX - .022, .425, 2.565); f = Fr (c, Z, Y, -X); slab (st, f, .36, .33, 0, .120, 'plate', .018, .008, 3, 6); slab (dk, Fr (f (.055, -.045, .1195), f.x, f.y, f.z), .20, .190, 0, .0016, 'plate', .012, .0006); hollow (dk, f (-.043, -.138, .118), f (.153, .048, .175), .006, '-x'); latch_ = [latch (M, 'Body', Fr (f (a, d_, .120), f.x, f.y, f.z), .009) for a in (-.160, .160) for d_ in (-.145, .145)]
+	n = f (.055, .042, .148); turned (al, Fr (n, X, Z, -Y), [(.022, 0), (.022, .012), (.013, .018), (.013, .030), (.0045, .034), (.0032, .062)], 'plate', 20); slab (M ('red'), Fr (f (.055, .100, .120), f.x, f.y, f.z), .070, .010, 0, .001, 'plate', .002, .0004)
+	for k, y in (('red', .050), ('blue', -.005)): g_ = Fr (f (-.110, y, .120), f.x, f.y, f.z); slab (dk, g_, .058, .042, 0, .004, 'plate', .008, .0015); slab (M (k), Fr (g_ (0, 0, .0035), f.x, f.y, f.z), .046, .030, 0, .005, 'plate', .006, .0018)
+	turned (dk, Fr (f (-.110, -.075, .120), f.x, f.y, f.z), [(.026, 0), (.026, .004), (.018, .006), (.016, .022), (.013, .024)], 'plate', 28); slab (M ('white'), Fr (f (-.110, -.066, .1438), f.x, f.y, f.z), .0035, .016, 0, .0006, 'plate', .001, .0002); screen (M, 'warmer', f (-.105, .110, .1206), -X, .078, .039, 'Panel'); label (M, 'water', f (.055, .125, .1206), -X, .024)
+	tube (st, smooth ([f (-.180, -.120, .05), f (-.215, -.122, .05), f (-.235, -.100, .045), f (-.236, .02, .035), f (-.236, .17, .030)], 6), .010, 'plate', 12); [slab (al, Fr (f (-.236, y, 0), f.x, f.y, f.z), .040, .014, 0, .046, 'plate', .003, .001) for y in (-.05, .10)]
+	WATER[:] = [tuple (n - Y * .062)]; tube (M ('water', 'Stream'), [n - Y * .061, n - Y * .172], .0035, 'plate', 12); turned (M ('water', 'Blob'), Fr (n - Y * .084, X, Z, Y), [(.024 * math.sin (k * math.pi / 14) + 1e-5, -.024 * math.cos (k * math.pi / 14)) for k in range (15)], 'plate', 28)
+	# pouches ready in a holder, hook-and-loop strips and cords over the work top, a waste flap at its end
+	h = A3 (.800, .238, 2.115); box (al, h + (-.075, 0, -.155), h + (.080, .010, .155), .006, .002); box (al, h + (-.080, 0, -.155), h + (-.074, .055, .155), .004, .0015); [pouch (M, 'Body', h + (.0, .082, -.115 + .076 * i), X, Y, Z * -1, .115, .145, k) for i, k in enumerate (('blue', 'orange', 'olive', 'red'))]; tube (M ('webbing'), [h + (-.077, .050, -.150), h + (-.077, .050, .150)], .004, 'plate', 8)
+	loops (M, 'Body', Fr (A3 (.520, .237, 2.25), Z, X, Y), .46, .050); loops (M, 'Body', Fr (A3 (.640, .237, 2.25), Z, X, Y), .46, .050)
+	for z in (2.06, 2.44): tube (M ('webbing'), [A3 (.395, .2405, z), A3 (.700, .2405, z)], .0035, 'plate', 8); [turned (al, Fr (A3 (x, .237, z), X, Z, Y), [(.010, 0), (.010, .005), (.006, .007)], 'plate', 16) for x in (.398, .698)]
+	w = Fr (A3 (.560, .237, 2.680), X, Z, Y); slab (al, w, .250, .150, 0, .005, 'plate', .02, .002); slab (dk, Fr (w (0, 0, .0045), w.x, w.y, w.z), .205, .108, 0, .001, 'plate', .012, .0004); slab (st, Fr (w (0, 0, .005), w.x, w.y, w.z), .195, .098, 0, .004, 'plate', .010, .002); bar (al, w (-.05, -.020, .008), w (.05, -.020, .008), .018, .005, Y)
+	rail (M, A3 (xg - .001, .178, 1.99), A3 (xg - .001, .178, 2.02), -X) if False else None
 	# the lockers over it
 	x0 = .575; hollow (wo, (x0 + .016, .655, zb + .004), (IX - .004, IT - IC - .012, ZF - .003), .012, '-x'); box (wo, (x0 + .018, .66, 2.357), (IX - .01, .99, 2.373), .003, .001); box (wo, (x0 + .05, .822, zb + .01), (IX - .01, .832, ZF - .01), .003, .001); box (al, (x0 + .010, .640, zb + .002), (IX - .006, .656, ZF - .003), .005, .003); lamp (M, A3 (.72, .640, 2.37), -Y, .60, .05, 'Day', up=X)
 	for i, (a, b_) in enumerate (((zb + .010, 2.362), (2.368, ZF - .010))):
 		q = move ('Over%d' % (i + 1), 'Open the locker', 'Close the locker', 1, (x0 + .014, 0, a + .004), (0, 1, 0), -96, .8)
-		f = Fr (A3 (x0 + .016, .827, (a + b_) / 2), Z, Y, -X); slab (M ('wood', q), f, b_ - a, .325, 0, .015, 'plate', .02, .005, caps=(1, 1)); slab (M ('dark', q), Fr (f (.10, -.115, .0145), f.x, f.y, f.z), .14, .030, 0, .0018, 'plate', .012, .001); slab (M ('alu', q), Fr (f (.10, -.110, .016), f.x, f.y, f.z), .12, .011, 0, .006, 'plate', .005, .002)
+		f = Fr (A3 (x0 + .016, .827, (a + b_) / 2), Z, Y, -X); front (M, q, f, b_ - a, .325, (.08, -.120), ((-.10, .02, .060, .060), (.10, .02, .060, .060), (0, .02, .090, .034)), [(e * ((b_ - a) / 2 - .036), y_) for e in (1, -1) for y_ in (.126, -.126)])
 		label (M, ('galley', 'food')[i], A3 (x0 + .0005, .955, (2.19, 2.58)[i]), -X, .034, part=q)
 		for y in (.668, .833):          # food in packs, plates and bowls
 			for k in range (4):
 				o = A3 (.735, y, a + (b_ - a) * (k + .5) / 4 + .003)
 				if i or y > .8: pack (M (('foodpack', 'olive', 'orange', 'foodpack', 'red')[(k + 2 * i + (y > .8)) % 5]), o, .23, .115, (b_ - a) / 4 * .90)
-				elif k % 2: [turned (M ('white'), Fr (o + Y * .012 * j, X, Z, Y), [(.030, 0), (.044, .006), (.046, .011), (.040, .009), (.0, .005)], 'plate', 28) for j in range (6)]
-				else: [turned (M ('blue'), Fr (o + Y * .020 * j, X, Z, Y), [(.020, 0), (.040, .020), (.042, .034), (.039, .033), (.0, .006)], 'plate', 28) for j in range (4)]
+				else: [pouch (M, 'Body', o + (-.055, .012 + .052 * j, 0), Z, X, Y, .085, .125, ('blue', 'orange', 'red', 'olive')[(k + j) % 4]) for j in range (2)]
+		for y in (.70, .865): tube (M ('webbing'), [A3 (x0 + .040, y, a + .012), A3 (x0 + .040, y, b_ - .012)], .004, 'plate', 8)          # (elastic cords hold it all in)
+	# between the reading lamps over the bench backs: outlets, a tablet on its arm, a stowage bag on the rear wall, oxygen masks' boxes
+	for s in (1, -1): f = Fr (A3 (s * .60, .560, zr), X, Y, Z); slab (st, f, .22, .17, 0, .010, 'plate', .012, .003); [latch (M, 'Body', Fr (f (a, b, .010), X, Y, Z), .008) for a in (-.092, .092) for b in (-.066, .066)]; [turned (dk, Fr (f (-.045 + .045 * i, .018, .010), X, Y, Z), [(.016, 0), (.016, .006), (.012, .008), (.012, .002)], 'plate', 20) for i in range (3)]; slab (M ('blue' if s > 0 else 'orange'), Fr (f (0, -.032, .010), X, Y, Z), .11, .018, 0, .0012, 'plate', .003, .0004)
+	o = A3 (0, .700, zr); [box (M ('white'), o + (-.24 + .245 * i, -.135, .004), o + (-.005 + .245 * i, .135, .120), .03, .016, 5) for i in range (2)]
+	for i in range (2):
+		x = -.1225 + .245 * i; box (M ('webbing'), o + (x - .070, -.139, .003), o + (x - .042, .139, .1235), .004, .0015); box (M ('webbing'), o + (x + .042, -.139, .003), o + (x + .070, .139, .1235), .004, .0015); slab (M ('pouch'), Fr (o + (x, .030, .1205), X, Y, Z), .060, .080, 0, .0012, 'plate', .003, .0004); loops (M, 'Body', Fr (o + (x, -.085, .1205), X, Y, Z), .060, .035)
 	# an extinguisher by the way in, night lights along the floor
 	c = A3 (xw + .058, -.20, zb + .072); tube (M ('red'), [c - Y * .15, c + Y * .11], .046, 'plate', 24); turned (M ('red'), Fr (c + Y * .11, X, Z, Y), [(.046, 0), (.040, .018), (.020, .030)], 'plate', 24); turned (dk, Fr (c + Y * .138, X, Z, Y), [(.018, 0), (.018, .025), (.028, .030), (.028, .040), (.01, .044)], 'plate', 16); [box (al, c + (-.058, y, -.050), c + (.050, y + .018, .050), .004, .002) for y in (-.10, .05)]
 	for s in (1, -1): lamp (M, A3 (s * .4695, IB + .035, .95), (-s, 0, 0), 1.7, .012, 'Night', up=Y, mat='night', out=0)
@@ -403,14 +458,14 @@ EMER = .60, 1.96          # [z] the emergency lamps
 PX, KEYS = -.600, (-.135, 0, .135)          # the panel's three keys: day or night, the lamps, the emergency lamps
 FIRST = {'Body': 0}
 def export (M, name, shift, cabin=False):
-	m = om.MeshFile (); mats, texs = {}, {}; order = sorted (M.g.values (), key=lambda g: (g.mat == 'decal', g.part, g.mat)); ids = {}
+	m = om.MeshFile (); mats, texs = {}, {}; order = sorted (M.g.values (), key=lambda g: (g.mat in ('decal', 'clear'), g.mat == 'clear', g.part, g.mat)); ids = {}
 	for g in order:
 		if not g.f: continue
 		P, N, uv, _ = arrays (g); P = P + shift; F = np.concatenate ([P.round (5), N.round (4), uv.round (5)], -1).reshape (-1, 8) + 0.0; q, ix = np.unique (F, axis=0, return_inverse=True); ix = ix.reshape (-1, 3); G = om.Group (); G.label = g.name; G.flag = 0x08000000 if cabin else 0
 		G.vtx = [tuple (map (float, v)) for v in q]; G.tri = [(int (a), int (c), int (b)) for a, b, c in ix if a != b and b != c and a != c]; assert len (G.vtx) < 65536, g.name
 		d, sp, pw, em, tex, _ = MATS[g.mat]
 		if g.mat not in mats:
-			a = om.Material (g.mat); a.diffuse = a.ambient = [*map (float, d), .998 if g.mat == 'decal' else 1.0]; a.specular = [float (sp)] * 3 + [1.0]; a.power = float (pw); a.emissive = [*map (float, em)] if isinstance (em, tuple) else [float (em)] * 3 + [1.0]; mats[g.mat] = len (m.materials); m.materials.append (a)
+			a = om.Material (g.mat); a.diffuse = a.ambient = [*map (float, d), {'decal': .998, 'clear': .16}.get (g.mat, 1.0)]; a.specular = [float (sp)] * 3 + [1.0]; a.power = float (pw); a.emissive = [*map (float, em)] if isinstance (em, tuple) else [float (em)] * 3 + [1.0]; mats[g.mat] = len (m.materials); m.materials.append (a)
 		G.mat = mats[g.mat]
 		if tex:
 			tx = 'DeltaGliderV/%s.dds' % tex
