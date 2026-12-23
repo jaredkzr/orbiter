@@ -1,0 +1,22 @@
+# DG-V: life in the cabin (branch dgv/cabin-life)
+
+User, 2026-12-23: all thirteen suggestions; the mascot is a small stuffed capybara wearing a space helmet.
+Rules that hold: nothing intrusive by default; every control also in the cockpit; `Src/Person` stays a generic base
+(no Orbiter, no DG-V in it); aviation and microgravity style, no boat; stock DG untouched.
+
+| Round | Things | Built on |
+|---|---|---|
+| 1 | loose things to grab and throw; the capybara on its cord; the overhead pod (lamps, air outlets); torch | new `Src/Person/Loose` (small bodies against Solids), DgvRoam, dgv_seat.py |
+| 2 | kneeboard with live checklists; sun visors and window shades; seat adjustment | Start-up steps of the Systems page, `EyeAt`, DgvMove |
+| 3 | meals; water blobs; window camera and photo board; music, intercom, muffled next door | stores `food`, module galley, core audio engine |
+| 4 | cabin faults (off by default), extinguisher, oxygen masks, access panels with fuses | Src/Systems, new wall plates |
+
+Decisions taken here:
+- **Faults are opt-in** (a switch, off by default): a flight that does not ask for them never has one.
+- Meals: food is used by the crew as before; a meal by hand only changes who takes it and when. Hunger never harms.
+- What is loose rides in the ship's frame: it feels weight less thrust and drag, and the turning of the ship. The solver
+  sleeps when everything is at rest and is not run when the ship is not the one being flown or under time warp > 10
+  (things are then put back to rest).
+- Saved with the flight: where every loose thing is, seat, visors, pod, meals, photos' names.
+- Tests: `Person.Loose` unit test, an input test for each round, replays unaffected.
+- Gate: the user sees the capybara, and each round, before the next is called done.
