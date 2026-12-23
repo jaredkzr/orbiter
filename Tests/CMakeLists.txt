@@ -91,7 +91,7 @@ add_systems_test(Systems.Airlock)
 add_systems_test(Systems.PayloadBay)
 target_compile_definitions(Systems.PayloadBay PRIVATE DGV_PAYLOADS="${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV/Config/DeltaGliderV/Payloads")
 # moving about in first person (Src/Person): alone, and in the DeltaGlider V's rooms as they are drawn
-foreach(name Person.Mover Person.Cabin)
+foreach(name Person.Mover Person.Cabin Person.Loose)
 	add_executable(${name} ${name}.cpp)
 	target_include_directories(${name} PRIVATE ${ORBITER_SOURCE_SDK_INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV)
 	target_compile_definitions(${name} PRIVATE DGV_MESHES="${CMAKE_SOURCE_DIR}/Meshes/DeltaGliderV")
