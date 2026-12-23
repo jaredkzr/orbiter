@@ -359,6 +359,12 @@ void DeltaGliderV::SetGimbal (int engine, Gimbal to)
 	if (y != was.yaw) host.SetControl (c + "_yaw", y);
 }
 
+void DeltaGliderV::HandGimbal (int engine, Gimbal to)
+{
+	SetGimbal (engine, to);
+	if (gimbalLink) SetGimbal (1 - engine, to);
+}
+
 void DeltaGliderV::SetGimbalAuto (bool on)
 {
 	if (!on && GimbalAuto ()) for (int i = 0; i < 2; i++) SetGimbal (i, gimbal[i]);
@@ -1935,6 +1941,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 				return Command ((DoorId)i, c->value > 0.5) ? 1 : 0;
 			}
 		}
+		if (msgid == VMSG_CHANNEL_SET && name == "dgv:touch_only") { cockpit->TouchOnly (c->value != 0); return 1; }
 		if (msgid == VMSG_CHANNEL_SET && name == "dgv:passengers") return Board ((int)std::lround (c->value)) ? 1 : 0;
 		if (msgid == VMSG_CHANNEL_SET && name == "sys:ctrl:rad_switch") return Command (RADIATOR, c->value > 0.5) ? 1 : 0; // (the dynamic-pressure check)
 		if (msgid == VMSG_CHANNEL_GET) {
@@ -1959,6 +1966,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 				const OBJHANDLE m = cockpit->LivingModule ();
 				return m && oapiVesselChannel (m, name.c_str (), &c->value) ? 1 : 0;
 			}
+			if (name == "dgv:touched") { c->value = cockpit->Touched (); return 1; }
 			if (name == "dgv:view") { c->value = CockpitView (); return 1; }
 			if (name.size () == 9 && !name.compare (0, 8, "dgv:eye_")) { const VECTOR3 e = cockpit->Head (); c->value = name[8] == 'x' ? e.x : name[8] == 'y' ? e.y : e.z; return 1; }
 			if (name == "dgv:on_foot") { c->value = cockpit->Free () && cockpit->Walks () ? 1 : 0; return 1; }

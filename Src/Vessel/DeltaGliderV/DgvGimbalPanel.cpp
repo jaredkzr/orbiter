@@ -53,8 +53,7 @@ void DgvGimbalPanel::Dial (int engine, float size, bool manual)
 	if (manual && ImGui::IsItemActive ()) {
 		const ImVec2 m = ImGui::GetMousePos ();
 		const DeltaGliderV::Gimbal to {(c.y - m.y) / k, (m.x - c.x) / k};
-		ship.SetGimbal (engine, to);
-		if (link) ship.SetGimbal (1 - engine, to);
+		ship.HandGimbal (engine, to);
 	}
 	const bool hot = manual && (ImGui::IsItemHovered () || ImGui::IsItemActive ());
 	dl->AddCircleFilled (c, r, Ink (0x0A0E16, 0.8f));
@@ -114,7 +113,7 @@ void DgvGimbalPanel::Panel ()
 	}
 	ImGui::Dummy (ImVec2 (width, px + 2 * u));
 	ImGui::BeginDisabled (aut);
-	ImGui::Checkbox ("Both together", &link);
+	ImGui::Checkbox ("Both together", &ship.gimbalLink);
 	ImGui::SameLine (x + width - 70 * u);
 	if (ImGui::Button ("Centre", ImVec2 (70 * u, 0))) for (int i = 0; i < 2; i++) ship.SetGimbal (i, {});
 	ImGui::EndDisabled ();

@@ -56,6 +56,13 @@ void DgvCockpit::Window (DgvDraw &d, const char *text, bool on, DWORD col)
 void DgvCockpit::DrawReactors (const std::string &name, DgvDraw &d)
 {
 	if (name == "MasterSystems") { DrawMasterSystems (d); return; }
+	if (name == "Gimbals") { DrawGimbals (d); return; }
+	if (name == "WinGimbal") {
+		const bool aut = ship.GimbalAuto ();
+		if (!ship.GimbalPower ()) Window (d, "NO HYDR", true, D::RED);
+		else Window (d, aut ? "AUTO" : "MANUAL", true, aut ? D::GREEN : D::AMBER);
+		return;
+	}
 	auto &sys = ship.Host ().Sys ();
 	const auto &el = sys.Elec ();
 	if (name == "WinXfeed") { const bool on = Power ("x_feed"); Window (d, on ? "CROSS-FEED" : "ISOLATED", true, on ? D::AMBER : D::WHITE); return; }
@@ -168,31 +175,57 @@ void DgvCockpit::DrawMasterSystems (DgvDraw &d)
 		d.Box (x - 11, 57, 22, 20, D::BLACK);
 		d.Path ({P (x - 9, 58), P (x + 9, 75), P (x + 9, 58), P (x - 9, 75)}, pipe, 2, true);
 		// the vessel, the core glowing with its heat, the drums turned by the power
-		d.Path ({P (x - 80, 102), P (x + 80, 102), P (x + 92, 114), P (x + 92, 326), P (x + 80, 338), P (x - 80, 338), P (x - 92, 326), P (x - 92, 114)}, D::WHITE, 2.2, true);
+		d.Path ({P (x - 80, 102), P (x + 80, 102), P (x + 92, 114), P (x + 92, 282), P (x + 80, 294), P (x - 80, 294), P (x - 92, 282), P (x - 92, 114)}, D::WHITE, 2.2, true);
 		const double g = Frac (T, 300, 750);
-		d.Box (x - 46, 124, 92, 192, D::RGB_ ((int)(40 + 215 * g), (int)(18 + 105 * g), (int)(14 + 28 * g)));
-		for (int k = -1; k <= 1; k++) d.Line (x + 23 * k, 124, x + 23 * k, 316, D::BLACK, 2.2);
-		d.Frame (x - 46, 124, 92, 192, D::WHITE, 1.3);
+		d.Box (x - 46, 122, 92, 152, D::RGB_ ((int)(40 + 215 * g), (int)(18 + 105 * g), (int)(14 + 28 * g)));
+		for (int k = -1; k <= 1; k++) d.Line (x + 23 * k, 122, x + 23 * k, 274, D::BLACK, 2.2);
+		d.Frame (x - 46, 122, 92, 152, D::WHITE, 1.3);
 		// (absorber, red: towards the core when shut)
 		const double turn = (st == Rx::On ? 0.25 + 0.75 * n : st == Rx::Starting ? 0.15 : 0) * PI;
 		for (int k = 0; k < 4; k++) for (int side : {-1, 1}) {
-			const double cx = x + side * 69, cy = 146 + 49 * k, a0 = (side < 0 ? PI05 : -PI05) + turn * side;
+			const double cx = x + side * 69, cy = 138 + 40 * k, a0 = (side < 0 ? PI05 : -PI05) + turn * side;
 			std::vector<oapi::FVECTOR2> half;
 			for (int m = 0; m <= 12; m++) { const double a = a0 - PI05 + PI * m / 12; half.push_back (P (cx + 16 * std::sin (a), cy - 16 * std::cos (a))); }
 			d.Fill (half, D::RED);
 			d.Arc (cx, cy, 16, 0, PI2, D::WHITE, 1.5);
 		}
-		// the nozzle and its jet
+		// the nozzle and its jet, turned with the gimbal's yaw (from above: the nose pushed right swings them right)
+		const double yaw = ship.GimbalAt (i).yaw * RAD, c = std::cos (yaw), s1 = std::sin (yaw);
+		auto N = [&](double u, double v) { return P (x + u * c + (v - 312) * s1, 312 + (v - 312) * c - u * s1); };
 		if (lvl > 0.005) {
 			const double w = 0.35 + 0.65 * lvl;
-			d.Fill ({P (x - 13, 386), P (x + 13, 386), P (x + 56, 386 + 138 * w), P (x - 56, 386 + 138 * w)}, D::RGB_ (24 + (int)(20 * lvl), 70 + (int)(40 * lvl), 88 + (int)(50 * lvl)));
+			d.Fill ({N (-13, 338), N (13, 338), N (52, 338 + 116 * w), N (-52, 338 + 116 * w)}, D::RGB_ (24 + (int)(20 * lvl), 70 + (int)(40 * lvl), 88 + (int)(50 * lvl)));
 		}
-		d.Path ({P (x - 46, 338), P (x - 14, 384), P (x - 62, 484), P (x + 62, 484), P (x + 14, 384), P (x + 46, 338)}, D::WHITE, 2.2);
+		d.Path ({P (x - 46, 294), N (-14, 336), N (-58, 424), N (58, 424), N (14, 336), P (x + 46, 294)}, D::WHITE, 2.2);
 		const int mode = RxMode (i);
 		const char *s = st == Rx::Off ? "OFF" : st == Rx::Starting ? "STARTING" : st == Rx::Scrammed ? "SCRAM" : lvl > 0.005 ? "THRUST"
 			: Sw (i ? "rx2_manual" : "rx1_manual") != 0 ? "MANUAL" : mode == 1 ? "COLD STANDBY" : mode == 4 ? "HOT STANDBY" : "POWER";
-		d.Text (x, 556, std::string (i ? "RX 2  " : "RX 1  ") + s, 15, st == Rx::On ? D::GREEN : st == Rx::Off ? FAINT : st == Rx::Scrammed ? D::RED : D::AMBER);
-		d.Text (x, 580, Fmt ("%.2f kg/s", flow + cool), 15, D::BLUE);
+		d.Text (x, 477, std::string (i ? "RX 2  " : "RX 1  ") + s, 15, st == Rx::On ? D::GREEN : st == Rx::Off ? FAINT : st == Rx::Scrammed ? D::RED : D::AMBER);
+		d.Text (x, 501, Fmt ("%.2f kg/s", flow + cool), 15, D::BLUE);
+	}
+}
+
+// the main engines' gimbals: a dial an engine, 15 degrees to its ring; the dot where the thrust pushes the nose, the green
+// circle where it passes through the centre of mass, the white one what is set by hand
+void DgvCockpit::DrawGimbals (DgvDraw &d)
+{
+	const bool aut = ship.GimbalAuto (), hyd = ship.GimbalPower ();
+	const DeltaGliderV::Gimbal cg = ship.GimbalTrue ();
+	const double r = 58, k = r / DeltaGliderV::GIMBAL_MAX, cy = 66;
+	for (int i = 0; i < 2; i++) {
+		const double cx = d.W * (i ? 0.75 : 0.25);
+		const DeltaGliderV::Gimbal &g = ship.GimbalAt (i), set = ship.GimbalSet (i);
+		d.Line (cx - r, cy, cx + r, cy, FAINT, 1);
+		d.Line (cx, cy - r, cx, cy + r, FAINT, 1);
+		for (int m = 1; m <= 3; m++) d.Arc (cx, cy, r * m / 3, 0, PI2, m == 3 ? LINE : FAINT, m == 3 ? 1.8 : 1);
+		d.Arc (cx + cg.yaw * k, cy - cg.pitch * k, 7.5, 0, PI2, D::GREEN, 1.8);
+		if (!aut) d.Arc (cx + set.yaw * k, cy - set.pitch * k, 5, 0, PI2, D::WHITE, 1.5);
+		std::vector<oapi::FVECTOR2> dot;
+		for (int m = 0; m < 14; m++) dot.push_back (D::P (cx + g.yaw * k + 3.4 * std::cos (PI2 * m / 14), cy - g.pitch * k + 3.4 * std::sin (PI2 * m / 14)));
+		d.Fill (dot, !hyd ? D::RED : aut ? D::GREEN : D::AMBER);
+		auto part = [](double v, const char *plus, const char *minus) { return Fmt ("%.1f", std::fabs (v)) + (std::fabs (v) < 0.05 ? "" : v > 0 ? plus : minus); };
+		d.Text (cx - 8, 145, part (g.pitch, " UP", " DN"), 12, D::GREEN, 1);
+		d.Text (cx + 8, 145, part (g.yaw, " R", " L"), 12, D::GREEN, -1);
 	}
 }
 

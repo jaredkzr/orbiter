@@ -247,7 +247,8 @@ over sills, stoop under door frames and climb down into the footwell. Walls, fur
 | click | use what is under the pointer; words beside it say what a click does |
 | Alt+W | back to the pilot's seat |
 
-Within reach (about 1.2 m) every switch of the panel works as from the seat. Besides: both airlocks' doors and hatches, by the leaf or
+Within reach (about 1.2 m) every switch of the panel works as from the seat, the right button on guards, main throttles and wheel
+brakes too. Besides: both airlocks' doors and hatches, by the leaf or
 the hand wheel beside it, under the same rules as their switches (none shuts on the one in it); the seats, to sit down in; the two
 suit lockers in the nose. In the living module: table, each bed by itself (the table goes first), drawers, lockers, the food warmer,
 the washroom's door, reading lamps, the water dispenser, the keys on its panel; without weight the drink pouches and the checklist float when let go.
@@ -295,6 +296,12 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
 - **SCRAM** stops the reactor. It stays stopped until it is switched OFF and has cooled below the restart interlock.
 - **EMERGENCY CORE COOLING** runs hydrogen through the core while held.
 - T-START counts down a start; T-LIMIT is the time until the core reaches its derating temperature.
+- **ENGINE GIMBAL** works the main engines' gimbals (see Engines; the panel on the head-up display does the same). GIMBAL CONTROL:
+  AUTO through the centre of mass, MANUAL as set. A pitch and a yaw wheel for each engine: a click turns it a tenth of a
+  degree, held it runs on at 5 degrees a second; the pitch wheels up on their upper half, the yaw wheels right on their right half.
+  ENGINES LINKED: a wheel moves both. CENTRE sets both straight. On the dials the dot is where the engine points (green in
+  AUTO, amber in MANUAL, red without hydraulics), the green circle the way through the centre of mass, the white one what is set.
+  The nozzles on the master systems display turn with the yaw, seen from above.
 - COUNT RATE AUDIO (`rx_count`): clicks in the cabin, faster with the stronger reactor's neutron flux.
 
 ### Docking and bay

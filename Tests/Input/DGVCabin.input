@@ -60,6 +60,31 @@ click @vc.98
 wait 5
 lua is ("switch_back", ch ("sys:ctrl:nose_in"), 0)
 
+# nearer to the panel: the right button works a control as from the seat (it shuts a guard and switches back); beside one
+# it only turns the head
+lua look (-0.1, 1.2, 6.2)
+wait 3
+keydown W
+wait 22
+keyup W
+wait 50
+lua look (0.2832, 0.6687, 6.3473)
+wait 5
+click @vc.98
+wait 5
+lua is ("guard_lifts", ch ("sys:ctrl:h2_dump"), 0)
+click @vc.98
+wait 5
+lua is ("guarded_switch", ch ("sys:ctrl:h2_dump"), 1)
+click @vc.98 right
+wait 5
+lua is ("right_button_shuts", ch ("sys:ctrl:h2_dump"), 0)
+click @vc.98
+wait 5
+lua is ("the_guard_was_shut", ch ("sys:ctrl:h2_dump"), 0)
+click @vc.98 right
+wait 5
+
 # the living module: a cup, the bed and the table, a drawer
 lua oapi.set_panel (7)
 wait 60

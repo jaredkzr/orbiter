@@ -169,6 +169,34 @@ click @vc.122
 wait 3
 lua is ("rx_pump_on", ctl ("rx_pump"), 1)
 
+# the engine gimbals beside it: AUTO holds the wheels; in manual a click is a tenth of a degree, linked engines go together
+lua near = function (name, a, b, d) check (name, math.abs (a - b) <= d, string.format ("%.3f, expected %.3f", a, b)) end
+click @vc.127
+wait 3
+lua is ("gimbal_auto_holds", ctl ("gimbal_l_yaw"), 0)
+click @vc.125
+wait 3
+lua is ("gimbal_manual", ctl ("gimbal_auto"), 0)
+lua yaw, pitch = ctl ("gimbal_l_yaw"), ctl ("gimbal_l_pitch")
+click @vc.127+10,0
+wait 3
+lua near ("gimbal_yaw_click", ctl ("gimbal_l_yaw"), yaw + 0.1, 0.001)
+lua near ("gimbal_linked", ctl ("gimbal_r_yaw"), yaw + 0.1, 0.001)
+click @vc.130
+wait 3
+click @vc.128+0,-10
+wait 3
+lua near ("gimbal_pitch_click", ctl ("gimbal_r_pitch"), pitch + 0.1, 0.001)
+lua near ("gimbal_separate", ctl ("gimbal_l_pitch"), pitch, 0.001)
+click @vc.131
+wait 3
+lua near ("gimbal_centred", math.abs (ctl ("gimbal_l_yaw")) + math.abs (ctl ("gimbal_r_yaw")) + math.abs (ctl ("gimbal_r_pitch")) + math.abs (ctl ("gimbal_l_pitch")), 0, 0.001)
+click @vc.130
+wait 3
+click @vc.125
+wait 3
+lua is ("gimbal_auto_again", ctl ("gimbal_auto"), 1)
+
 # the pilot's seat: every page in its place, its controls' anchors 200 apart (Main 100, Systems 300, Docking 500,
 # Reactors 700), worked while the pilot looks at them
 lua look = function (yaw, pitch) oapi.set_cameracockpitdir (math.rad (-yaw), math.rad (pitch)) end

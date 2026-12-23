@@ -32,6 +32,8 @@ public:
 	void VisualDestroyed () { visual = nullptr; }
 	void KeysChanged () { if (shown && oapiGetPause ()) Draw (); }   // new legends on the displays' keys (Step sees them, but not in a pause)
 	bool Shown () const { return shown; }
+	int Touched () const { return touched; }            // tests: which control a click reached ...
+	void TouchOnly (bool on) { touchOnly = on; }        // ... without working it
 	int View () const { return view; }
 	void CabinLight (double level) { cabin = level; }   // the cabin lamps, 0..1: here a lamp of the panel's own
 	void Step (double dt);                              // the parts follow the ship's state
@@ -81,6 +83,8 @@ private:
 	Sight sight = {};                                   // as the pointer's area was last laid out
 	int gripPage = -1, grip = -1;                       // the control under the hand
 	void PutCamera (double dt);
+	static bool TwoButtons (const char *name);          // a control on which the right button does something of its own
+	bool InReach (int p, int i, double u, double v);    // out of the seat: near enough, and nothing before it
 	void Pointer ();                                    // out of the seat: an area over the whole view, for the pointer's ray
 	struct Pick { DgvRoam::Seen seen; int page = -1, part = -1; double u = 0, v = 0; };
 	Pick At (double x, double y);
@@ -120,6 +124,7 @@ private:
 	void DrawReactors (const std::string &name, DgvDraw &d);
 	void DrawRxGauges (int rx, DgvDraw &d);
 	void DrawMasterSystems (DgvDraw &d);
+	void DrawGimbals (DgvDraw &d);
 	void DrawSystems (const std::string &name, DgvDraw &d);
 	void DrawPropellant (DgvDraw &d);
 	void DrawCaution (DgvDraw &d);
@@ -135,6 +140,9 @@ private:
 	std::set<std::string> lifted;                       // the open guards
 	bool scram[2] = {false, false};                     // the button pressed: held in until the reactor has scrammed
 	double zoomAt = 0;
+	bool touchOnly = false;
+	int touched = -1;                                      // the control last taken hold of: page x 1000 + its place on it
+	double gimbalTurn = 0;                                 // (what a held gimbal wheel has yet to turn: whole tenths only)
 	SURFHANDLE viewer = nullptr;                        // the picture on its screen, with what is written over it
 	bool viewerDark = true;
 	int mfdBefore = -1;                                 // the right display's mode before EXT VIEWER

@@ -197,8 +197,8 @@ def lining (n=1024):
 	"""the cabin's lining: a dark woven cloth, 24 cm a repeat"""
 	y, x = np.mgrid[0:n, 0:n] * (2 * math.pi / n); k = 128
 	over = (np.sin (k * x / 2) * np.sin (k * y / 2) > 0).astype (np.float32); weave = over * np.abs (np.cos (k * x / 2)) + (1 - over) * np.abs (np.cos (k * y / 2))
-	h = weave + .25 * fbm (n, 3, 2, 41); c = hexc ('#75777c') * (.80 + .20 * weave + .015 * fbm (n, 40, 4, 42) + .04 * fbm (n, 2, 1, 43))[..., None]
-	dx = (np.roll (h, -1, 1) - np.roll (h, 1, 1)) * .35; dy = (np.roll (h, -1, 0) - np.roll (h, 1, 0)) * .35; q = 1 / np.sqrt (1 + dx * dx + dy * dy)
+	h = weave + .25 * fbm (n, 3, 2, 41); c = hexc ('#75777c') * (.89 + .10 * weave + .015 * fbm (n, 40, 4, 42) + .04 * fbm (n, 2, 1, 43))[..., None]
+	dx = (np.roll (h, -1, 1) - np.roll (h, 1, 1)) * .20; dy = (np.roll (h, -1, 0) - np.roll (h, 1, 0)) * .20; q = 1 / np.sqrt (1 + dx * dx + dy * dy)
 	return c, np.stack ([-dx * q, -dy * q, q], -1) * .5 + .5, .16 + .05 * weave
 
 # ---------------------------------------------------------------- frost on the windscreen

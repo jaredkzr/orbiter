@@ -163,6 +163,7 @@ void DgvCockpit::Init (int id, UINT meshidx)
 	if (id == SYSTEMS) p.side.assign (dgvsys::SIDE_GRP, dgvsys::SIDE_GRP + dgvsys::NSIDE_GRP);
 	if (id == DOCKING) p.side.assign (dgvdock::SIDE_GRP, dgvdock::SIDE_GRP + dgvdock::NSIDE_GRP);
 	if (id == REACTORS) p.side.assign (dgvrx::SIDE_GRP, dgvrx::SIDE_GRP + dgvrx::NSIDE_GRP);
+	if (id == BAR) p.side.assign (dgvbar::SIDE_GRP, dgvbar::SIDE_GRP + dgvbar::NSIDE_GRP);
 	if (id != MAIN) return;
 	const UINT mesh = meshidx;
 	// The head-up display's glass, stood upright where it is: only so its marks lie over the world outside
@@ -337,7 +338,12 @@ bool DgvCockpit::Load (int id)
 			oapiVCSetAreaClickmode_Quadrilateral (aid, q[0], q[1], q[2], q[3]);
 		}
 	}
-	if (view >= MODULE) oapiVCRegisterArea (AID_VIEW, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBPRESSED | PANEL_MOUSE_LBUP), Pointer ();
+	if (view >= MODULE) {
+		oapiVCRegisterArea (AID_VIEW, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBPRESSED | PANEL_MOUSE_LBUP);
+		for (int p = 0; p < NPAGE; p++) for (size_t i = 0; i < page[p].parts.size (); i++) if (TwoButtons (page[p].parts[i].name))   // (over the view's: elsewhere the right button turns the head)
+			oapiVCRegisterArea (AID_CONTROL + p * AID_PAGE + (int)i, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBPRESSED | PANEL_MOUSE_LBUP | PANEL_MOUSE_RBDOWN | PANEL_MOUSE_RBPRESSED | PANEL_MOUSE_RBUP);
+		Pointer ();
+	}
 	leant = 0;
 	shown = fresh = seated = true;
 	Hull (false);
@@ -459,6 +465,13 @@ void DgvCockpit::Press (const std::string &name)
 	if (name == "KeyReset") { ship.StopwatchReset (); return; }
 	for (auto &k : DOOR) if (name == k.key) { ship.Command ((DeltaGliderV::DoorId)k.door, ship.door[k.door].target < 0.5); return; }
 	if (name == "TogRadiator") { ship.ToggleRadiator (); return; }
+	if (name == "TogGimbalAuto") { ship.SetGimbalAuto (!ship.GimbalAuto ()); return; }
+	if (name == "TogGimbalLink") { ship.gimbalLink = !ship.gimbalLink; return; }
+	if (name == "KeyGimbalCentre") {
+		if (ship.GimbalAuto ()) ship.Notice ("Gimbal control is in AUTO");
+		else for (int i = 0; i < 2; i++) ship.SetGimbal (i, {});
+		return;
+	}
 	if (name == "BtnAutoStart") { ship.Host ().QuickStart (); return; }
 	if (name == "BtnMasterShutdown") { ship.Host ().ColdDark (); return; }
 	if (name == "BtnRx1Scram" || name == "BtnRx2Scram") { const int i = name[5] - '1'; scram[i] = ship.Host ().SetControl (i ? "rx2_scram" : "rx1_scram", 1); return; }
@@ -500,6 +513,14 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &m)
 	}
 	int i = id - AID_CONTROL, p = i < 0 ? 0 : i / AID_PAGE;
 	i -= p * AID_PAGE;
+	if (view >= MODULE) {
+		if (i < 0 || p >= NPAGE || i >= (int)page[p].parts.size ()) return false;
+		if (event & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_RBDOWN)) grip = InReach (p, i, m.x, m.y) ? i : -1, gripPage = p;
+		if (grip != i || gripPage != p) return false;
+		const bool ok = Work (p, i, event, m);
+		if (event & (PANEL_MOUSE_LBUP | PANEL_MOUSE_RBUP)) grip = -1;
+		return ok;
+	}
 	if (view >= PASSENGER) return false;
 	if (view != SEAT && !p) p = view;                      // (the page alone in view: from 100 on)
 	if (i < 0 || p >= NPAGE || !InView (p) || i >= (int)page[p].parts.size ()) return false;
@@ -509,6 +530,8 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &m)
 bool DgvCockpit::Work (int p, int i, int event, const VECTOR3 &m)
 {
 	at = p;
+	if (event & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_RBDOWN)) touched = p * 1000 + i;
+	if (touchOnly) return true;
 	const Part &part = page[at].parts[i];
 	std::string name = part.name;
 	const bool down = event & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_RBDOWN), up = event & (PANEL_MOUSE_LBUP | PANEL_MOUSE_RBUP);
@@ -549,6 +572,20 @@ bool DgvCockpit::Work (int p, int i, int event, const VECTOR3 &m)
 	if (!name.compare (0, 4, "Knob") || !name.compare (0, 5, "Wheel")) { // left half (the trim: upper): less, right half: more, while held
 		if (up) return true;
 		const double dt = down ? 0.02 : std::min (0.1, oapiGetSysStep ()), dir = (name == "WheelTrim" ? m.y : m.x) < 0.5 ? -1 : 1;
+		if (Starts (part.name, "WheelGimbal")) {           // WheelGimbalLPitch: a click a tenth of a degree, held 5 degrees a second
+			if (ship.GimbalAuto ()) { if (down) ship.Notice ("Gimbal control is in AUTO"); return true; }
+			const int engine = name[11] == 'R';
+			const bool pitch = name[12] == 'P';
+			gimbalTurn = down ? 0.1 : gimbalTurn + dt * 5;
+			const double step = std::floor (gimbalTurn * 10 + 1e-6) / 10;
+			gimbalTurn -= step;
+			if (step <= 0) return true;
+			DeltaGliderV::Gimbal to = ship.GimbalSet (engine);
+			if (pitch) to.pitch += (m.y < 0.5 ? step : -step);
+			else to.yaw += dir * step;
+			ship.HandGimbal (engine, to);
+			return true;
+		}
 		if (name == "KnobPanel") light = std::clamp (light + dir * dt * 0.6, 0.0, 1.0);
 		else if (name == "KnobHudBrt") oapiSetHUDIntensity (std::clamp (oapiGetHUDIntensity () + dir * dt * 0.6, 0.0, 1.0));
 		else if (name == "WheelTrim") {
@@ -615,6 +652,30 @@ void DgvCockpit::Pointer ()
 	const Sight &s = sight;
 	auto at = [&](double x, double y) { return s.eye + s.dir + s.right * (x * s.tx) + s.up * (y * s.ty); };
 	oapiVCSetAreaClickmode_Quadrilateral (AID_VIEW, at (-1, 1), at (1, 1), at (-1, -1), at (1, -1));
+	for (int p = 0; p < NPAGE; p++) for (size_t i = 0; i < page[p].parts.size (); i++) if (TwoButtons (page[p].parts[i].name)) {
+		VECTOR3 q[4];
+		for (int k = 0; k < 4; k++) q[k] = InPlace (p, page[p].parts[i].quad[k]);
+		if (!InReach (p, (int)i, 0.5, 0.5)) {                // (out of the way: behind the head)
+			const VECTOR3 o = s.eye - s.dir;
+			q[0] = o, q[1] = o + s.right * 0.001, q[2] = o - s.up * 0.001, q[3] = q[1] - s.up * 0.001;
+		}
+		oapiVCSetAreaClickmode_Quadrilateral (AID_CONTROL + p * AID_PAGE + (int)i, q[0], q[1], q[2], q[3]);
+	}
+}
+
+bool DgvCockpit::TwoButtons (const char *name) { return Starts (name, "Guard") || Starts (name, "LeverMain") || Starts (name, "LeverBrake"); }
+
+bool DgvCockpit::InReach (int p, int i, double u, double v)
+{
+	using namespace dgvcabin;
+	VECTOR3 q[3];
+	for (int k = 0; k < 3; k++) q[k] = InPlace (p, page[p].parts[i].quad[k]);
+	const VECTOR3 to = q[0] + (q[1] - q[0]) * u + (q[2] - q[0]) * v - sight.eye;
+	const double d = length (to);
+	if (d > 1.2 || d < 1e-3) return false;
+	const DgvRoam::Seen seen = roam.Look (to / d);
+	const int on = seen.part == PANEL ? MAIN : seen.part == PAGE_SYS ? SYSTEMS : seen.part == PAGE_DOCK ? DOCKING : seen.part == PAGE_RX ? REACTORS : seen.part == STRIP ? BAR : -1;
+	return on == p && std::fabs (seen.dist - d) < 0.06;
 }
 
 bool DgvCockpit::OnQuad (int p, int i, const VECTOR3 &eye, const VECTOR3 &dir, double &u, double &v, double &dist) const
@@ -824,6 +885,14 @@ void DgvCockpit::StepPage (double dt, bool power)
 	Want ("RotCabinTemp", CabinTempAt (Sw ("cabin_temp_set")) / 4.0);
 	Want ("WheelZoom", zoomAt - std::floor (zoomAt));
 	Want ("TogRadiator", ship.door[DeltaGliderV::RADIATOR].target);
+	Want ("TogGimbalAuto", ship.GimbalAuto ());
+	Want ("TogGimbalLink", ship.gimbalLink);
+	for (int i = 0; i < 2; i++) {                          // (a turn of a wheel: 12 degrees)
+		const DeltaGliderV::Gimbal g = ship.GimbalSet (i);
+		const double p = 0.5 - g.pitch / 12, y = 0.5 + g.yaw / 12;
+		Want (i ? "WheelGimbalRPitch" : "WheelGimbalLPitch", p - std::floor (p));
+		Want (i ? "WheelGimbalRYaw" : "WheelGimbalLYaw", y - std::floor (y));
+	}
 	Want ("LeverDockRelease", held == "LeverDockRelease" ? 1 : 0);
 	for (auto &k : DOOR) { const double t = ship.door[k.door].target; Want (k.key, k.inverse ? 1 - t : t); }
 	for (auto &k : SWITCH) {
@@ -859,7 +928,7 @@ void DgvCockpit::StepPage (double dt, bool power)
 	for (const char *g : {"GearNose", "GearLeft", "GearRight"}) Lit (g, gearLamp);
 	Lit ("BtnMasterWarning", lampWarn);                    // (on their own cells: they light without power too)
 	Lit ("BtnMasterCaution", lampCaution);
-	for (const char *k : {"KeyHudColour", "KeyReset"}) Lit (k, false);
+	for (const char *k : {"KeyHudColour", "KeyReset", "KeyGimbalCentre"}) Lit (k, false);
 	for (int k = 1; k <= 4; k++) Lit ("KeyArm" + std::to_string (k), power && ship.CargoArmed (k));
 	Lit ("KeyPayload", power && ship.PayloadWindowOpen ());
 	Lit ("KeyLampTest", false);

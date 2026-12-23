@@ -149,12 +149,17 @@ class Shell:
 	def fillet (s, fr, a, b, sd):
 		"""the plain piece between Main's side and the wing's inner edge, below the slope that falls away beside Main"""
 		O_, V, W = A3 (*ORIGIN), A3 (*V_AXIS), A3 (*W_AXIS); k = S * 1e-3 * PS; rows = []; main = lambda y, h: O_ + A3 (sd * 966.0 * k, 0, 0) + V * (540 - y) * k + W * h * PS * 1e-3
-		for t in np.linspace (0, 1, 9): p = main (800 + 284 * t, 1.0); q = fr (-sd * (a + .0095 - .055 * t * t), b + .006 - (2 * b + .012) * t, -.016); c = (p + q) / 2; rows.append ([p, (p + c) / 2 + (c - (p + q) / 2) * .25, c, (q + c) / 2 + (c - (p + q) / 2) * .25, q])
-		grid (s.body, rows, 'plate', EYE - rows[4][2])
+		for t in np.linspace (0, 1, 9): p = main (800 + 284 * t, 1.0); q = fr (-sd * (a + .0125), b + .006 - (2 * b + .012) * t, -.016); c = (p + q) / 2; rows.append ([p, (p + c) / 2 + (c - (p + q) / 2) * .25, c, (q + c) / 2 + (c - (p + q) / 2) * .25, q])
+		grid (s.body, rows, 'plate', EYE - rows[4][2]); G2 = np.array (rows); n = np.cross (np.gradient (G2, axis=0), np.gradient (G2, axis=1)); n /= np.linalg.norm (n, axis=2)[..., None]; n = n if (n * (EYE - G2)).sum () > 0 else -n; at = s.sheet (G2, n)
+		wd = lambda a, b, y: float (np.linalg.norm (at (a, y)[0] - at (b, y)[0])); ln = lambda x: float (np.linalg.norm (at (x, -.5)[0] - at (x, .5)[0]))
+		for u0, u1 in ((-.47, -.02), (.02, .44)):          # (two plates on it, screwed down)
+			s.plate_on (s.body, lambda x, y: at (u0 + (u1 - u0) * (x + .5), y * .86), max (.05, wd (u0, u1, 0)), max (.05, ln ((u0 + u1) / 2) * .86), .005, r=.014)
 		D = unit (A3 (-fr.z[0], 0, -fr.z[2])); q = rows[0][-1]; top = rows[0] + [q + D * d for d in (.08, .18, .32)]; back = [A3 (p[0], p[1] - .004, O_[2] + (p[1] - O_[1]) * V[2] / V[1] + .012) for p in top]; grid (s.body, [top, back], 'plate', (0, 1, 0))          # (its cover, forward to the slope and out to the wall)
 		lo = rows[-1]; grid (s.body, [lo, [A3 (p[0], FLOOR, p[2] + .01) for p in lo]], 'plate', A3 (-sd * .5, 0, -1))          # (and down to the floor)
 		sy, a2, b2 = s.page ('sys'); F = sy (sd * (a2 + .0085), b2 + .0085, -.016); M = A3 (*ORIGIN) + A3 (sd * 966 * k, 0, 0) - V * 543 * k - W * .009; G = rows[-1][-1]
 		grid (s.body, [[M + (F - M) * t, M + (G - M) * t] for t in np.linspace (.001, 1, 5)], 'plate', EYE - F)          # (the corner left beside the Systems page)
+		A, B = sy (sd * (a2 + .0085), b2 * -.1, -.016), G - A3 (0, .10, 0); n = unit (np.cross (A - F, G - F)); D = B - n * ((B - F) @ n); D = D if np.linalg.norm (D - G) < .2 else B
+		for q in ((F, A, G), (A, D, G)): emit (s.body, {}, q if np.cross (q[1] - q[0], q[2] - q[0]) @ (EYE - F) < 0 else q[::-1], 'plate')          # (and what one would see the footwell through: one flat piece)
 
 	def under (s):
 		"""the Systems page over the pilot's knees: its bezel, a flat box behind it, closed up to Main, and the two arms that carry it"""
@@ -276,17 +281,72 @@ class Shell:
 			for i, d in ((0, -.024), (4, 0), (7, 0), (11, .024)):
 				w = W[i][0] + A3 (0, 0, d); u = unit (np.cross (n[i], (0, 1, 0))); f = Fr (w, u, np.cross (n[i], u), n[i]); turned (s.parts, f, [(.026, -.002), (.026, .003), (.023, .006), (.012, .006)] + ([(.0085, .008), (.0085, float ((P[i] - w) @ n[i]))] if d == 0 else []), 'frame', 20)
 				for a in (.6, .6 + 2 * math.pi / 3, .6 + 4 * math.pi / 3): screw (s.parts, f (.0185 * math.cos (a), .0185 * math.sin (a), .006), n[i], .0032)
+	def band (s, P, N, hw, h, screws=(), step=2):
+		"""a flat strip of trim along the points P on a surface, N its way out: hw half as wide, h high, screws across it at these places"""
+		R = []; n = len (P)
+		for i in range (n):
+			d = unit (P[min (n - 1, i + 1)] - P[max (0, i - 1)]); u = unit (np.cross (d, N[i])); R.append ([P[i] + u * x + N[i] * y for x, y in ((-hw, -.02), (-hw + .002, h * .72), (-hw + .009, h), (hw - .009, h), (hw - .002, h * .72), (hw, -.02))])
+		solid (s.trim, R, 'plate')
+		for i in range (step, n - 1, step):
+			for q in screws: d = unit (P[i + 1] - P[i - 1]); screw (s.parts, P[i] + unit (np.cross (d, N[i])) * q + N[i] * h, N[i], .0045)
+	def roof (s, x, z):          # the ceiling over a place, and its way down (None: a window's opening)
+		p, n = s.ray ((x, 1.0, z), (0, 1, 0)); return (p, n if n[1] < 0 else -n) if p[1] < 1.95 else None
 	def ribs (s):
-		"""the windscreen's posts carried on along the ceiling, to the bulkhead"""
+		"""the windscreen's posts carried on along the ceiling, to the bulkhead; strips across between them, where the lining's panels meet"""
+		X = lambda z: float (np.interp (-z, (-6.40, -6.22, -5.3, -4.6, -BACK), (.440, .447, .50, .545, .55)))
 		for sx in (-1, 1):
-			zs = np.linspace (6.22, BACK + .004, 30); xs = np.interp (-zs, (-6.22, -5.3, -4.6, -BACK), (.447, .50, .545, .55)); H = [s.ray ((sx * x, 1.0, z), (0, 1, 0)) for x, z in zip (xs, zs)]; P = np.array ([h[0] for h in H]); N = np.array ([h[1] if h[1][1] < 0 else -h[1] for h in H])
+			zs = np.linspace (6.355, BACK + .004, 32); H = [s.roof (sx * X (z), z) for z in zs]; k = next (i for i, h in enumerate (H) if h and all (H[i:i + 3])); n0 = len (zs)
+			for i in range (k - 1, -1, -1): a, c = H[i + 1], H[i + 2]; H[i] = (2 * a[0] - c[0], a[1])          # (on to the windscreen's frame, past the lining's edge)
+			P = np.array ([h[0] for h in H]); N = np.array ([h[1] for h in H])
 			for _ in range (2): P[1:-1, 1] = np.minimum (P[1:-1, 1], (P[:-2, 1] + 2 * P[1:-1, 1] + P[2:, 1]) / 4)
-			N = np.array ([unit (N[max (0, i - 2):i + 3].sum (0)) for i in range (30)]); R = []
-			for i in range (30):
-				d = unit (P[min (29, i + 1)] - P[max (0, i - 1)]); u = unit (np.cross (d, N[i])); h = .030; R.append ([P[i] + u * x + N[i] * y for x, y in ((-.036, -.02), (-.034, h * .72), (-.027, h), (.027, h), (.034, h * .72), (.036, -.02))])
-			solid (s.trim, R, 'plate')
-			for i in range (2, 29, 2):
-				for q in (-.016, .016): d = unit (P[i + 1] - P[i - 1]); screw (s.parts, P[i] + unit (np.cross (d, N[i])) * q + N[i] * .030, N[i], .0045)
+			N = np.array ([unit (N[max (0, i - 2):i + 3].sum (0)) for i in range (n0)]); P[0] -= N[0] * .014; P[1] -= N[1] * .004; s.band (P, N, .036, .030, (-.016, .016))
+		for z in (6.16, 5.50, 5.02, 4.46):
+			H = [s.roof (x, z) for x in np.linspace (-X (z) + .02, X (z) - .02, 21)]; P = np.array ([h[0] for h in H]); N = np.array ([unit (sum (h[1] for h in H[max (0, i - 2):i + 3])) for i in range (21)]); s.band (P, N, .020, .010, (0,), 4)
+	def plate_on (s, g, surf, w, l, h, cls='plate', r=.02, b=.003, screws=.017, puff=0.0):
+		"""a panel that follows a surface: surf (x, y) gives its place and way out, x and y from -.5 to .5; w x l its size [m]; puff: stuffed, so much higher at its middle"""
+		f = loop (w, l, r, 4); q = f (0); pts = []
+		for i in range (len (q)):          # (its straight edges in short pieces, to follow the bend)
+			a, c = np.array (q[i]), np.array (q[(i + 1) % len (q)]); k = max (1, int (np.linalg.norm (c - a) / .045)); pts += [(a + (c - a) * t / k, i, t / k) for t in range (k)]
+		def ring (d, z): p = f (d); n = len (p); return [(lambda c: c[0] + c[1] * z) (surf (*((np.array (p[i]) * (1 - t) + np.array (p[(i + 1) % n]) * t) / (w, l)))) for _, i, t in pts]
+		R = [ring (0, -.006), ring (0, h - b), ring (b * .3, h - b * .3), ring (b, h)]
+		for k in (.88, .72, .5, .25, .02): R.append ([(lambda c: c[0] + c[1] * (h + puff * (1 - k ** 4))) (surf (*(np.array (p) * k / (w, l)))) for p in ((np.array (f (b)[i]) * (1 - t) + np.array (f (b)[(i + 1) % len (q)]) * t) for _, i, t in pts)])
+		solid (g, R, cls, (0, 1))
+		if screws:
+			for x in (-1, 1):
+				for y in (-1, 1): p, n = surf (x * (.5 - screws / w), y * (.5 - screws / l)); screw (s.parts, p + n * h, n, .0045)
+	def sides (s):
+		"""the side walls below the windows: stuffed panels on the lining, plates on the straight wall under them; a pocket by the pilot"""
+		for sx in (-1, 1):
+			def wall (z0, z1, y0, y1):
+				def at (x, y):
+					p, n = s.ray ((sx * .3, y0 + (y1 - y0) * (y + .5), z0 + (z1 - z0) * (x + .5)), (sx, 0, 0)); return p, n if n[0] * sx < 0 else -n
+				zs = np.linspace (-.5, .5, 9); q = [[at (a, b) for b in zs] for a in zs]; P = np.array ([[c[0] for c in r] for r in q]); N = np.array ([[c[1] for c in r] for r in q])
+				return s.sheet (P, N)
+			for z0, z1 in ((3.99, 4.61), (4.64, 5.26), (5.29, 5.60)):
+				s.plate_on (s.dark, wall (z0, z1, .42, .755), z1 - z0, .335, .008, 'lip', .03, .006, 0, .016)
+				x = [s.ray ((sx * .3, .372, z), (sx, 0, 0))[0][0] - sx * .004 for z in (z0, z1)]; P = np.array ([[(x[0] + (x[1] - x[0]) * a, y, z0 + (z1 - z0) * a) for y in np.linspace (.035, .335, 5)] for a in np.linspace (0, 1, 5)])
+				n = unit (A3 (-sx, 0, (x[1] - x[0]) * sx / (z1 - z0))); s.plate_on (s.body, s.sheet (P, np.broadcast_to (n, P.shape)), z1 - z0, .30, .006)
+	def sheet (s, P, N):
+		"""between points on a grid: the place and way out at (x, y), -.5 to .5"""
+		P, N = np.asarray (P, float), np.asarray (N, float); a, b = P.shape[0] - 1, P.shape[1] - 1
+		def at (x, y):
+			u, v = min (max (x + .5, 0), 1) * a, min (max (y + .5, 0), 1) * b; i, j = min (int (u), a - 1), min (int (v), b - 1); u -= i; v -= j
+			mix = lambda Q: (Q[i, j] * (1 - v) + Q[i, j + 1] * v) * (1 - u) + (Q[i + 1, j] * (1 - v) + Q[i + 1, j + 1] * v) * u; return mix (P), unit (mix (N))
+		return at
+	def overhead (s):
+		"""the pod over the pilot: two air outlets, two reading lamps, the loudspeaker; a grab handle on either side of it"""
+		p, n = s.roof (0, 5.86); z = unit (A3 (0, 0, 1) - n * n[2]); f = Fr (p, np.cross (n, z), z, n); slab (s.body, f, .46, .27, -.05, .030, 'plate', .05, .010, 4, 6); slab (s.trim, Fr (f (0, 0, .030), f.x, f.y, f.z), .150, .150, -.002, .003, 'plate', .02, .002)
+		for i in range (8): slab (s.trim, Fr (f (0, -.056 + i * .016, .033), f.x, f.y, f.z), .118, .007, -.001, .0022, 'plate', .003, .001, 1, 2)
+		for sx in (-1, 1):
+			c = f (sx * .150, .058, .030); g = Fr (c, f.x, f.y, f.z); turned (s.parts, g, [(.034, -.002), (.034, .004), (.031, .007), (.026, .007), (.024, .003)], 'frame', 28); d = unit (f.z + f.y * -.35 - f.x * sx * .25); e = Fr (c + f.z * .004, unit (np.cross (f.y, d)), unit (np.cross (d, np.cross (f.y, d))), d)
+			turned (s.parts, e, [(.021, -.012), (.0215, .008), (.019, .013), (.012, .013), (.0175, .006), (.002, .006)], 'black', 24)          # (an air outlet, turned to the pilot)
+			turned (s.parts, e, [(.0065, .004), (.0065, .0115), (.0050, .0130), (.001, .0132)], 'frame', 16)
+			for a in np.arange (6) * math.pi / 3 + .3: r = unit (e.x * math.cos (a) + e.y * math.sin (a)); slab (s.parts, Fr (e.o + r * .0120, r, np.cross (e.z, r), e.z), .0125, .0022, .004, .0105, 'frame', .0006, .0004, 1, 1)
+			c = f (sx * .150, -.062, .030); g = Fr (c, f.x, f.y, f.z); turned (s.parts, g, [(.028, -.002), (.028, .008), (.025, .012), (.020, .012), (.018, .004)], 'frame', 28); turned (s.parts, g, [(.0185, 0), (.017, .0055), (.010, .0075), (.002, .0080)], 'white', 24)          # (a reading lamp)
+			for x, y in ((.200, .105), (.200, -.105)): screw (s.parts, f (sx * x, y, .030), f.z, .0045)
+			q = [s.roof (sx * .345, z) for z in (5.98, 5.70)]; m = unit (q[0][1] + q[1][1]); a, b = q[0][0], q[1][0]; k = unit (b - a)          # (the handle)
+			tube (s.parts, smooth ([a - m * .004, a + m * .026, a + m * .036 + k * .004, a + m * .044 + k * .016, a + m * .046 + k * .034, b + m * .046 - k * .034, b + m * .044 - k * .016, b + m * .036 - k * .004, b + m * .026, b - m * .004], 5), .0085, 'steel', 12)
+			for c in (a, b): u = unit (np.cross (m, k)); turned (s.parts, Fr (c, u, np.cross (m, u), m), [(.022, -.004), (.022, .003), (.019, .006), (.009, .006)], 'frame', 20)
 	def lamps (s):
 		g = Grp ('LampCabin', 'cabinlamp'); g.uvq = {}
 		for sx in (-1, 1):
@@ -300,4 +360,4 @@ def seat_page (bvh):
 	p = Page ('seat'); s = Shell (bvh); p.places, p.dyn, p.inkn, p.cells = [], None, None, []
 	s.wing ('rx'); s.wing ('dock'); s.under (); s.seat (PILOT)
 	for q in PASSENGERS: s.seat (q, False)
-	s.door (); s.floor (); s.rails (); s.ribs (); s.lamps (); return p
+	s.door (); s.floor (); s.rails (); s.ribs (); s.overhead (); s.sides (); s.lamps (); return p

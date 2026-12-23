@@ -282,7 +282,7 @@ def full (key, *plates):
 	return p
 
 def reactors_page ():
-	p = full ('rx', (9, 9, 615, 1071, 'slate', 6), (1305, 9, 1911, 1071, 'slate', 6), (621, 9, 1299, 719), (621, 725, 1299, 1071, 'slate', 6))
+	p = full ('rx', (9, 9, 615, 1071, 'slate', 6), (1305, 9, 1911, 1071, 'slate', 6), (621, 9, 1299, 623), (621, 629, 1299, 845, 'slate', 6), (621, 851, 1299, 1071, 'slate', 6))
 	for x, r, side in ((8, 'Rx1', 'LEFT'), (1304, 'Rx2', 'RIGHT')):
 		p.cap (x + 40, x + 568, 34, 'REACTOR %s   %s ENGINE' % (r[2], side), 16)
 		for i, n in enumerate (('Off', 'Starting', 'On', 'Scram')): p.window ('Win%s%s' % (r, n), x + 28 + i * 104, 60, x + 120 + i * 104, 86)
@@ -295,10 +295,16 @@ def reactors_page ():
 		k = '#17181a'; p.placard (x + 176, 736, x + 212, 1032, stack (x + 194, 884, 'DRUMS', 16, 32)); p.placard (x + 244, 736, x + 280, 1032, [o for i in range (5) for o in (('l', x + 244.5, 750 + i * 67, x + 254, 750 + i * 67, 2, k), *lines (x + 276, 754 + i * 67, str (100 - i * 25), 11.5, c=k, an='r'))])
 		p.slot (x + 217, 737, x + 239, 1031); p.lever ('Lever%sDrums' % r, x + 206, x + 250, 1018, 268, (x + 206, 736, x + 250, 1036), w2=20)
 		p.window ('Win%sManual' % r, x + 306, 884, x + 398, 908); p.window ('Win%sInhibited' % r, x + 306, 924, x + 398, 948); p.window ('Integrity' + r, x + 424, 736, x + 552, 1032)
-	p.cap (680, 1240, 34, 'MASTER SYSTEMS DISPLAY', 16); [p.screw (x, y, 9, a) for x, y, a in ((642, 30, 60), (1278, 30, 20), (642, 698, 100), (1278, 698, 40))]; p.bezel (656, 62, 1264, 676); p.display ('MasterSystems', 656, 62, 1264, 676, -1.6)
-	p.cap (656, 1264, 750, 'REACTOR PLANT', 16); p.box (676, 850, 'RX 1', 54); p.box (884, 850, 'RX 2', 54); p.line (703, 850, 756, 850); p.line (804, 850, 857, 850); p.toggle ('TogXfeed', 780, 850, 'THERMAL|CROSS-FEED', 'X-FEED', 'ISOLATE', True); p.window ('WinXfeed', 734, 912, 826, 936)
-	p.line (944, 780, 944, 1044); p.toggle ('TogRxPump', 1030, 850, 'REACTOR|PUMP'); p.toggle ('TogRadiator', 1180, 850, '|RADIATOR', 'EXTEND', 'RETRACT'); p.window ('WinRadiator', 1134, 912, 1226, 936); p.line (1048, 962, 1048, 976, 1162, 976, 1162, 962)
-	p.key ('KeyCountAudio', 780, 978, 124, 54, 'COUNT RATE|AUDIO'); p.window ('WinRadRequired', 1017, 992, 1193, 1020); p.finish (); return p
+	p.cap (680, 1240, 34, 'MASTER SYSTEMS DISPLAY', 16); [p.screw (x, y, 9, a) for x, y, a in ((642, 30, 60), (1278, 30, 20), (642, 602, 100), (1278, 602, 40))]; p.bezel (656, 62, 1264, 580); p.display ('MasterSystems', 656, 62, 1264, 580, -1.6)
+	p.cap (656, 1264, 654, 'REACTOR PLANT', 16); y = 752; p.box (676, y, 'RX 1', 54); p.box (884, y, 'RX 2', 54); p.line (703, y, 756, y); p.line (804, y, 857, y); p.toggle ('TogXfeed', 780, y, 'THERMAL|CROSS-FEED', 'X-FEED', 'ISOLATE', True); p.window ('WinXfeed', 734, 811, 826, 833)
+	p.line (930, 678, 930, 830); p.toggle ('TogRxPump', 984, y, 'REACTOR|PUMP'); p.toggle ('TogRadiator', 1078, y, '|RADIATOR', 'EXTEND', 'RETRACT'); p.window ('WinRadiator', 1032, 811, 1124, 833); p.window ('WinRadRequired', 1134, 811, 1268, 833)
+	p.key ('KeyCountAudio', 1211, 706, 120, 54, 'COUNT RATE|AUDIO')
+	# the main engines' gimbals: a pitch and a yaw wheel an engine, their dials between them
+	p.cap (656, 1264, 876, 'ENGINE GIMBAL', 16); p.toggle ('TogGimbalAuto', 672, 964, 'GIMBAL|CONTROL', 'AUTO', 'MANUAL'); p.window ('WinGimbal', 636, 1018, 708, 1040); p.window ('Gimbals', 822, 897, 1098, 1051)
+	for x, n, l in ((768, 'L', 'LEFT'), (1152, 'R', 'RIGHT')):
+		p.t (x, 904, l + ' PITCH', 11); p.wheel ('WheelGimbal%sPitch' % n, x, 954, 24, 84, 40.0, 68); p.t (x - 20, 926, 'UP', 10.5, DIM, 'r'); p.t (x - 20, 994, 'DN', 10.5, DIM, 'r')
+		p.t (x, 1017, 'YAW', 11); p.wheel ('WheelGimbal%sYaw' % n, x, 1037, 66, 22, 40.0, 68); p.t (x - 39, 1041, 'L', 10.5, DIM, 'r'); p.t (x + 39, 1041, 'R', 10.5, DIM, 'l')
+	p.toggle ('TogGimbalLink', 1246, 950, 'ENGINES', 'LINKED', 'SEPARATE'); p.key ('KeyGimbalCentre', 1246, 1006, 66, 34, 'CENTRE', 11); p.finish (); return p
 
 def systems_page ():
 	p = full ('sys', *((*b, 'slate', 6) for b in ((9, 9, 1149, 435), (1155, 9, 1911, 435), (9, 441, 951, 777), (957, 441, 1911, 777), (9, 783, 951, 1071), (957, 783, 1911, 1071))))
@@ -355,8 +361,9 @@ def docking_page ():
 
 def bar_page ():
 	"""the strip under every page: the keys that change the page"""
-	p = Page ('bar', 1084); p.foot = 1126; p.plate (-SIDE, 1084, 1920 + SIDE, 1126, 'strip')
-	for x in (-460, 14, 1906, 2380): p.screw (x, 1105, 5.0, (25, 60, 110, 155)[x // 7 % 4])
+	p = Page ('bar', 1084); p.foot = 1126; p.plate (-6, 1084, 1926, 1126, 'strip'); Grp ('SideParts')
+	for x0, x1 in ((-SIDE, -6), (1926, 1920 + SIDE)): p.plate (x0, 1084, x1, 1126, 'strip').pre = 'Side'          # (beyond the page: not in the 3D cockpit)
+	for x in (14, 1906): p.screw (x, 1105, 5.0, (25, 60, 110, 155)[x // 7 % 4])
 	for i, (n, l) in enumerate ((('Main', 'MAIN'), ('Sys', 'SYSTEMS'), ('Dock', 'DOCKING'), ('Rx', 'REACTORS'), ('Seat', 'SEAT'))): p.key ('KeyPage' + n, 960 + (i - 2) * 172, 1091, 150, 28, l, 12, KEYW)
 	p.t (508, 1109.2, 'PAGE SELECT', 12, an='r'); p.finish ()
 	for g in p.groups.values (): g.v = [(x, y, h + BAR_H) for x, y, h in g.v]
@@ -499,7 +506,15 @@ def unwrap (DS, places):
 			g['uv'][f] = np.stack ([(U + x + 3) / ATLAS, (V_ + y + 3) / ATLAS], -1)
 			if not i: first.append ((g, f, len (boxes) - 1))
 	boxes, first = [], []; isl.sort (key=lambda i: (-i[1], -i[0])); old = np.load (PLACES) if os.path.exists (PLACES) else None; top = 0
-	if old is None: put_sky (isl, put); done = isl
+	if old is None:          # (too full: the plain metal seen from further off coarser, until it fits)
+		z = 1.0
+		while True:
+			done = sorted ((i if z == 1 or i[2][0][0]['k'] >= .5 else (math.ceil ((i[0] - 6) * z) + 6, math.ceil ((i[1] - 6) * z) + 6, [(g, t, U * z, V_ * z) for g, t, U, V_ in i[2]], i[3]) for i in isl), key=lambda i: (-i[1], -i[0]))
+			try: put_sky (done, put); break
+			except ValueError:
+				boxes.clear (); first.clear (); z *= .92
+				if z < .4: raise
+		print ('atlas: laid out anew, the metal seen from further off at %.2f' % z)
 	else:
 		have = {i[3]: i for i in isl}; at = {tuple (map (int, k)): b for k, b in zip (old['key'], old['box'])}; done = [have[k] for k in at if k in have]; full_ = np.zeros ((ATLAS // 4, ATLAS // 4), np.int32)
 		def fit (i, w, h):          # an island in a place smaller than itself: coarser

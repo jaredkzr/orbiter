@@ -17,5 +17,5 @@ private:
 	void Dial (int engine, float size, bool manual);
 	void Panel ();
 	DeltaGliderV &ship;
-	bool open = false, link = true;
+	bool open = false;
 };

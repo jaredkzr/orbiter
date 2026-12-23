@@ -1,0 +1,1481 @@
+# Every control of the DeltaGlider V's cockpit, on its flat page and from the seat in the 3D cockpit: a click reaches the same
+# one both times. Written by Utils/VesselKit/DeltaGliderV/parity_input.py; run that after exporting the panel anew.
+
+lua v = vessel.get_focusinterface ()
+lua v:set_channel ("dgv:touch_only", 1)
+lua missed = {}
+# (a guard lies over its switch: the click on the switch is the guard's, which works both)
+lua got = function (page, id, name, guard) local t = v:get_channel ("dgv:touched"); if t ~= id and t ~= guard then missed[page] = (missed[page] or "") .. " " .. name end end
+lua all = function (page, n) check (page, not missed[page], string.format ("not reached, of %d:%s", n, missed[page] or "")) end
+lua eye = function (a) return v:get_channel ("dgv:eye_" .. a) end
+lua at = function (x, y, z) x, y, z = x - eye ("x"), y - eye ("y"), z - eye ("z"); oapi.set_cameracockpitdir (-math.atan2 (x, z), math.atan2 (y, math.sqrt (x*x + z*z))) end
+wait 10
+key F8
+wait 20
+
+# main, the page: 69 controls
+lua oapi.set_panel (0)
+wait 70
+click @vc.100
+wait 1
+lua got ("main_page", 0, "BtnMasterWarning", 0)
+click @vc.101
+wait 1
+lua got ("main_page", 1, "BtnMasterCaution", 1)
+click @vc.102
+wait 1
+lua got ("main_page", 2, "KeyHudOff", 2)
+click @vc.103
+wait 1
+lua got ("main_page", 3, "KeyHudOrbit", 3)
+click @vc.104
+wait 1
+lua got ("main_page", 4, "KeyHudSurf", 4)
+click @vc.105
+wait 1
+lua got ("main_page", 5, "KeyHudDock", 5)
+click @vc.106
+wait 1
+lua got ("main_page", 6, "KeyHudColour", 6)
+click @vc.107
+wait 1
+lua got ("main_page", 7, "KeyLanding", 7)
+click @vc.108
+wait 1
+lua got ("main_page", 8, "KeyNav", 8)
+click @vc.109
+wait 1
+lua got ("main_page", 9, "KeyStrobe", 9)
+click @vc.110
+wait 1
+lua got ("main_page", 10, "KeyCabin", 10)
+click @vc.111
+wait 1
+lua got ("main_page", 11, "KnobHudBrt", 11)
+click @vc.112
+wait 1
+lua got ("main_page", 12, "KnobPanel", 12)
+click @vc.113
+wait 1
+lua got ("main_page", 13, "KeyStartStop", 13)
+click @vc.114
+wait 1
+lua got ("main_page", 14, "KeyReset", 14)
+click @vc.115
+wait 1
+lua got ("main_page", 15, "KeyCallouts", 15)
+click @vc.116
+wait 1
+lua got ("main_page", 16, "LeverMainL", 16)
+click @vc.117
+wait 1
+lua got ("main_page", 17, "LeverMainR", 17)
+click @vc.118
+wait 1
+lua got ("main_page", 18, "LeverHover", 18)
+click @vc.119
+wait 1
+lua got ("main_page", 19, "TogRetro", 19)
+click @vc.120
+wait 1
+lua got ("main_page", 20, "KeyLevel", 20)
+click @vc.121
+wait 1
+lua got ("main_page", 21, "KeyHoldVS", 21)
+click @vc.122
+wait 1
+lua got ("main_page", 22, "KeyHoldAlt", 22)
+click @vc.123
+wait 1
+lua got ("main_page", 23, "WheelVS", 23)
+click @vc.124
+wait 1
+lua got ("main_page", 24, "MfdLL1", 24)
+click @vc.125
+wait 1
+lua got ("main_page", 25, "MfdLL2", 25)
+click @vc.126
+wait 1
+lua got ("main_page", 26, "MfdLL3", 26)
+click @vc.127
+wait 1
+lua got ("main_page", 27, "MfdLL4", 27)
+click @vc.128
+wait 1
+lua got ("main_page", 28, "MfdLL5", 28)
+click @vc.129
+wait 1
+lua got ("main_page", 29, "MfdLL6", 29)
+click @vc.130
+wait 1
+lua got ("main_page", 30, "MfdLR1", 30)
+click @vc.131
+wait 1
+lua got ("main_page", 31, "MfdLR2", 31)
+click @vc.132
+wait 1
+lua got ("main_page", 32, "MfdLR3", 32)
+click @vc.133
+wait 1
+lua got ("main_page", 33, "MfdLR4", 33)
+click @vc.134
+wait 1
+lua got ("main_page", 34, "MfdLR5", 34)
+click @vc.135
+wait 1
+lua got ("main_page", 35, "MfdLR6", 35)
+click @vc.136
+wait 1
+lua got ("main_page", 36, "MfdLPwr", 36)
+click @vc.137
+wait 1
+lua got ("main_page", 37, "MfdLSel", 37)
+click @vc.138
+wait 1
+lua got ("main_page", 38, "MfdLMnu", 38)
+click @vc.139
+wait 1
+lua got ("main_page", 39, "MfdRL1", 39)
+click @vc.140
+wait 1
+lua got ("main_page", 40, "MfdRL2", 40)
+click @vc.141
+wait 1
+lua got ("main_page", 41, "MfdRL3", 41)
+click @vc.142
+wait 1
+lua got ("main_page", 42, "MfdRL4", 42)
+click @vc.143
+wait 1
+lua got ("main_page", 43, "MfdRL5", 43)
+click @vc.144
+wait 1
+lua got ("main_page", 44, "MfdRL6", 44)
+click @vc.145
+wait 1
+lua got ("main_page", 45, "MfdRR1", 45)
+click @vc.146
+wait 1
+lua got ("main_page", 46, "MfdRR2", 46)
+click @vc.147
+wait 1
+lua got ("main_page", 47, "MfdRR3", 47)
+click @vc.148
+wait 1
+lua got ("main_page", 48, "MfdRR4", 48)
+click @vc.149
+wait 1
+lua got ("main_page", 49, "MfdRR5", 49)
+click @vc.150
+wait 1
+lua got ("main_page", 50, "MfdRR6", 50)
+click @vc.151
+wait 1
+lua got ("main_page", 51, "MfdRPwr", 51)
+click @vc.152
+wait 1
+lua got ("main_page", 52, "MfdRSel", 52)
+click @vc.153
+wait 1
+lua got ("main_page", 53, "MfdRMnu", 53)
+click @vc.154
+wait 1
+lua got ("main_page", 54, "KeyKillR", 54)
+click @vc.155
+wait 1
+lua got ("main_page", 55, "KeyHrlvl", 55)
+click @vc.156
+wait 1
+lua got ("main_page", 56, "KeyProG", 56)
+click @vc.157
+wait 1
+lua got ("main_page", 57, "KeyRetG", 57)
+click @vc.158
+wait 1
+lua got ("main_page", 58, "KeyNmlP", 58)
+click @vc.159
+wait 1
+lua got ("main_page", 59, "KeyNmlM", 59)
+click @vc.160
+wait 1
+lua got ("main_page", 60, "RotRcsMode", 60)
+click @vc.161
+wait 1
+lua got ("main_page", 61, "RotAfCtrl", 61)
+click @vc.162
+wait 1
+lua got ("main_page", 62, "KeyExtViewer", 62)
+click @vc.163
+wait 1
+lua got ("main_page", 63, "LeverGear", 63)
+click @vc.164
+wait 1
+lua got ("main_page", 64, "LeverAirbrake", 64)
+click @vc.165
+wait 1
+lua got ("main_page", 65, "WheelTrim", 65)
+click @vc.166
+wait 1
+lua got ("main_page", 66, "LeverBrakeL", 66)
+click @vc.167
+wait 1
+lua got ("main_page", 67, "LeverBrakeR", 67)
+click @vc.168
+wait 1
+lua got ("main_page", 68, "TogParkBrk", 68)
+lua all ("main_page", 69)
+
+# sys, the page: 46 controls
+lua oapi.set_panel (1)
+wait 70
+click @vc.100
+wait 1
+lua got ("sys_page", 1000, "TogBattery", 1000)
+click @vc.101
+wait 1
+lua got ("sys_page", 1001, "TogTieAB", 1001)
+click @vc.102
+wait 1
+lua got ("sys_page", 1002, "TogTieBE", 1002)
+click @vc.103
+wait 1
+lua got ("sys_page", 1003, "TogTieAE", 1003)
+click @vc.104
+wait 1
+lua got ("sys_page", 1004, "TogAvionics", 1004)
+click @vc.105
+wait 1
+lua got ("sys_page", 1005, "TogHud", 1005)
+click @vc.106
+wait 1
+lua got ("sys_page", 1006, "TogDispL", 1006)
+click @vc.107
+wait 1
+lua got ("sys_page", 1007, "TogDispR", 1007)
+click @vc.108
+wait 1
+lua got ("sys_page", 1008, "BtnAutoStart", 1008)
+click @vc.109
+wait 1
+lua got ("sys_page", 1009, "BtnMasterShutdown", 1009)
+click @vc.110
+wait 1
+lua got ("sys_page", 1010, "KeyLampTest", 1010)
+click @vc.111
+wait 1
+lua got ("sys_page", 1011, "BrkAvionics", 1011)
+click @vc.112
+wait 1
+lua got ("sys_page", 1012, "BrkHud", 1012)
+click @vc.113
+wait 1
+lua got ("sys_page", 1013, "BrkDispL", 1013)
+click @vc.114
+wait 1
+lua got ("sys_page", 1014, "BrkDispR", 1014)
+click @vc.115
+wait 1
+lua got ("sys_page", 1015, "BrkO2", 1015)
+click @vc.116
+wait 1
+lua got ("sys_page", 1016, "BrkScrubber", 1016)
+click @vc.117
+wait 1
+lua got ("sys_page", 1017, "BrkRcsV", 1017)
+click @vc.118
+wait 1
+lua got ("sys_page", 1018, "BrkMainV", 1018)
+click @vc.119
+wait 1
+lua got ("sys_page", 1019, "BrkRxPump", 1019)
+click @vc.120
+wait 1
+lua got ("sys_page", 1020, "BrkBay", 1020)
+click @vc.121
+wait 1
+lua got ("sys_page", 1021, "BrkAuxV", 1021)
+click @vc.122
+wait 1
+lua got ("sys_page", 1022, "BrkHydraulic", 1022)
+click @vc.123
+wait 1
+lua got ("sys_page", 1023, "BrkCabinPump", 1023)
+click @vc.124
+wait 1
+lua got ("sys_page", 1024, "BrkLights", 1024)
+click @vc.125
+wait 1
+lua got ("sys_page", 1025, "BrkHeater", 1025)
+click @vc.126
+wait 1
+lua got ("sys_page", 1026, "BrkWindshield", 1026)
+click @vc.127
+wait 1
+lua got ("sys_page", 1027, "TogMainV", 1027)
+click @vc.128
+wait 1
+lua got ("sys_page", 1028, "TogHoverV", 1028)
+click @vc.129
+wait 1
+lua got ("sys_page", 1029, "TogRcsV", 1029)
+click @vc.130
+wait 1
+lua got ("sys_page", 1030, "TogHydraulic", 1030)
+click @vc.131
+wait 1
+lua got ("sys_page", 1031, "TogDump", 1032)
+click @vc.132
+wait 1
+lua got ("sys_page", 1032, "GuardDump", 1032)
+click @vc.133
+wait 1
+lua got ("sys_page", 1033, "TogRadiator", 1033)
+click @vc.134
+wait 1
+lua got ("sys_page", 1034, "TogRxPump", 1034)
+click @vc.135
+wait 1
+lua got ("sys_page", 1035, "TogCabinPump", 1035)
+click @vc.136
+wait 1
+lua got ("sys_page", 1036, "TogHeater", 1036)
+click @vc.137
+wait 1
+lua got ("sys_page", 1037, "TogWindshield", 1037)
+click @vc.138
+wait 1
+lua got ("sys_page", 1038, "RotCabinTemp", 1038)
+click @vc.139
+wait 1
+lua got ("sys_page", 1039, "TogO2", 1039)
+click @vc.140
+wait 1
+lua got ("sys_page", 1040, "TogScrubber", 1040)
+click @vc.141
+wait 1
+lua got ("sys_page", 1041, "TogLockInner", 1041)
+click @vc.142
+wait 1
+lua got ("sys_page", 1042, "TogLockOuter", 1043)
+click @vc.143
+wait 1
+lua got ("sys_page", 1043, "GuardLockOuter", 1043)
+click @vc.144
+wait 1
+lua got ("sys_page", 1044, "TogCabVent", 1045)
+click @vc.145
+wait 1
+lua got ("sys_page", 1045, "GuardCabVent", 1045)
+lua all ("sys_page", 46)
+
+# dock, the page: 25 controls
+lua oapi.set_panel (2)
+wait 70
+click @vc.100
+wait 1
+lua got ("dock_page", 2000, "LeverNosecone", 2000)
+click @vc.101
+wait 1
+lua got ("dock_page", 2001, "LeverDockRelease", 2001)
+click @vc.102
+wait 1
+lua got ("dock_page", 2002, "KeyDockLight", 2002)
+click @vc.103
+wait 1
+lua got ("dock_page", 2003, "KeyFlood", 2003)
+click @vc.104
+wait 1
+lua got ("dock_page", 2004, "KeyCamOff", 2004)
+click @vc.105
+wait 1
+lua got ("dock_page", 2005, "KeyCamNose", 2005)
+click @vc.106
+wait 1
+lua got ("dock_page", 2006, "KeyCamBelly", 2006)
+click @vc.107
+wait 1
+lua got ("dock_page", 2007, "KeyCamBay", 2007)
+click @vc.108
+wait 1
+lua got ("dock_page", 2008, "KeyCamTail", 2008)
+click @vc.109
+wait 1
+lua got ("dock_page", 2009, "WheelZoom", 2009)
+click @vc.110
+wait 1
+lua got ("dock_page", 2010, "TogHatch", 2010)
+click @vc.111
+wait 1
+lua got ("dock_page", 2011, "TogBay", 2011)
+click @vc.112
+wait 1
+lua got ("dock_page", 2012, "TogBayPower", 2012)
+click @vc.113
+wait 1
+lua got ("dock_page", 2013, "KeyArm1", 2013)
+click @vc.114
+wait 1
+lua got ("dock_page", 2014, "BtnRelease1", 2014)
+click @vc.115
+wait 1
+lua got ("dock_page", 2015, "KeyArm2", 2015)
+click @vc.116
+wait 1
+lua got ("dock_page", 2016, "BtnRelease2", 2016)
+click @vc.117
+wait 1
+lua got ("dock_page", 2017, "KeyArm3", 2017)
+click @vc.118
+wait 1
+lua got ("dock_page", 2018, "BtnRelease3", 2018)
+click @vc.119
+wait 1
+lua got ("dock_page", 2019, "KeyArm4", 2019)
+click @vc.120
+wait 1
+lua got ("dock_page", 2020, "BtnRelease4", 2020)
+click @vc.121
+wait 1
+lua got ("dock_page", 2021, "KeyPayload", 2021)
+click @vc.122
+wait 1
+lua got ("dock_page", 2022, "TogNoseInner", 2022)
+click @vc.123
+wait 1
+lua got ("dock_page", 2023, "TogNoseOuter", 2024)
+click @vc.124
+wait 1
+lua got ("dock_page", 2024, "GuardNoseOuter", 2024)
+lua all ("dock_page", 25)
+
+# rx, the page: 32 controls
+lua oapi.set_panel (3)
+wait 70
+click @vc.100
+wait 1
+lua got ("rx_page", 3000, "RotRx1Mode", 3000)
+click @vc.101
+wait 1
+lua got ("rx_page", 3001, "BtnRx1Scram", 3001)
+click @vc.102
+wait 1
+lua got ("rx_page", 3002, "BtnRx1Hold", 3002)
+click @vc.103
+wait 1
+lua got ("rx_page", 3003, "TogRx1Manual", 3004)
+click @vc.104
+wait 1
+lua got ("rx_page", 3004, "GuardRx1Manual", 3004)
+click @vc.105
+wait 1
+lua got ("rx_page", 3005, "TogRx1Start", 3006)
+click @vc.106
+wait 1
+lua got ("rx_page", 3006, "GuardRx1Start", 3006)
+click @vc.107
+wait 1
+lua got ("rx_page", 3007, "TogRx1Inhibit", 3008)
+click @vc.108
+wait 1
+lua got ("rx_page", 3008, "GuardRx1Inhibit", 3008)
+click @vc.109
+wait 1
+lua got ("rx_page", 3009, "LeverRx1Drums", 3009)
+click @vc.110
+wait 1
+lua got ("rx_page", 3010, "RotRx2Mode", 3010)
+click @vc.111
+wait 1
+lua got ("rx_page", 3011, "BtnRx2Scram", 3011)
+click @vc.112
+wait 1
+lua got ("rx_page", 3012, "BtnRx2Hold", 3012)
+click @vc.113
+wait 1
+lua got ("rx_page", 3013, "TogRx2Manual", 3014)
+click @vc.114
+wait 1
+lua got ("rx_page", 3014, "GuardRx2Manual", 3014)
+click @vc.115
+wait 1
+lua got ("rx_page", 3015, "TogRx2Start", 3016)
+click @vc.116
+wait 1
+lua got ("rx_page", 3016, "GuardRx2Start", 3016)
+click @vc.117
+wait 1
+lua got ("rx_page", 3017, "TogRx2Inhibit", 3018)
+click @vc.118
+wait 1
+lua got ("rx_page", 3018, "GuardRx2Inhibit", 3018)
+click @vc.119
+wait 1
+lua got ("rx_page", 3019, "LeverRx2Drums", 3019)
+click @vc.120
+wait 1
+lua got ("rx_page", 3020, "TogXfeed", 3021)
+click @vc.121
+wait 1
+lua got ("rx_page", 3021, "GuardXfeed", 3021)
+click @vc.122
+wait 1
+lua got ("rx_page", 3022, "TogRxPump", 3022)
+click @vc.123
+wait 1
+lua got ("rx_page", 3023, "TogRadiator", 3023)
+click @vc.124
+wait 1
+lua got ("rx_page", 3024, "KeyCountAudio", 3024)
+click @vc.125
+wait 1
+lua got ("rx_page", 3025, "TogGimbalAuto", 3025)
+click @vc.126
+wait 1
+lua got ("rx_page", 3026, "WheelGimbalLPitch", 3026)
+click @vc.127
+wait 1
+lua got ("rx_page", 3027, "WheelGimbalLYaw", 3027)
+click @vc.128
+wait 1
+lua got ("rx_page", 3028, "WheelGimbalRPitch", 3028)
+click @vc.129
+wait 1
+lua got ("rx_page", 3029, "WheelGimbalRYaw", 3029)
+click @vc.130
+wait 1
+lua got ("rx_page", 3030, "TogGimbalLink", 3030)
+click @vc.131
+wait 1
+lua got ("rx_page", 3031, "KeyGimbalCentre", 3031)
+lua all ("rx_page", 32)
+
+# bar, the page: 5 controls
+lua oapi.set_panel (0)
+wait 70
+click @vc.900
+wait 1
+lua got ("bar_page", 4000, "KeyPageMain", 4000)
+click @vc.901
+wait 1
+lua got ("bar_page", 4001, "KeyPageSys", 4001)
+click @vc.902
+wait 1
+lua got ("bar_page", 4002, "KeyPageDock", 4002)
+click @vc.903
+wait 1
+lua got ("bar_page", 4003, "KeyPageRx", 4003)
+click @vc.904
+wait 1
+lua got ("bar_page", 4004, "KeyPageSeat", 4004)
+lua all ("bar_page", 5)
+
+# main, from the seat: 69 controls
+lua oapi.set_panel (5)
+wait 70
+lua at (-0.4434, 0.9866, 6.4948)
+wait 2
+click @vc.100
+wait 1
+lua got ("main_seat", 0, "BtnMasterWarning", 0)
+lua at (-0.3908, 0.9866, 6.4948)
+wait 2
+click @vc.101
+wait 1
+lua got ("main_seat", 1, "BtnMasterCaution", 1)
+lua at (-0.3432, 0.9844, 6.4936)
+wait 2
+click @vc.102
+wait 1
+lua got ("main_seat", 2, "KeyHudOff", 2)
+lua at (-0.3095, 0.9844, 6.4936)
+wait 2
+click @vc.103
+wait 1
+lua got ("main_seat", 3, "KeyHudOrbit", 3)
+lua at (-0.2758, 0.9844, 6.4936)
+wait 2
+click @vc.104
+wait 1
+lua got ("main_seat", 4, "KeyHudSurf", 4)
+lua at (-0.2421, 0.9844, 6.4936)
+wait 2
+click @vc.105
+wait 1
+lua got ("main_seat", 5, "KeyHudDock", 5)
+lua at (-0.2083, 0.9844, 6.4936)
+wait 2
+click @vc.106
+wait 1
+lua got ("main_seat", 6, "KeyHudColour", 6)
+lua at (-0.1101, 0.9844, 6.4936)
+wait 2
+click @vc.107
+wait 1
+lua got ("main_seat", 7, "KeyLanding", 7)
+lua at (-0.0665, 0.9844, 6.4936)
+wait 2
+click @vc.108
+wait 1
+lua got ("main_seat", 8, "KeyNav", 8)
+lua at (-0.0228, 0.9844, 6.4936)
+wait 2
+click @vc.109
+wait 1
+lua got ("main_seat", 9, "KeyStrobe", 9)
+lua at (0.0208, 0.9844, 6.4936)
+wait 2
+click @vc.110
+wait 1
+lua got ("main_seat", 10, "KeyCabin", 10)
+lua at (-0.1676, 0.9872, 6.4911)
+wait 2
+click @vc.111
+wait 1
+lua got ("main_seat", 11, "KnobHudBrt", 11)
+lua at (0.0754, 0.9872, 6.4911)
+wait 2
+click @vc.112
+wait 1
+lua got ("main_seat", 12, "KnobPanel", 12)
+lua at (0.3184, 0.9844, 6.4936)
+wait 2
+click @vc.113
+wait 1
+lua got ("main_seat", 13, "KeyStartStop", 13)
+lua at (0.3581, 0.9844, 6.4936)
+wait 2
+click @vc.114
+wait 1
+lua got ("main_seat", 14, "KeyReset", 14)
+lua at (0.4295, 0.9844, 6.4936)
+wait 2
+click @vc.115
+wait 1
+lua got ("main_seat", 15, "KeyCallouts", 15)
+lua at (-0.4484, 0.8957, 6.4615)
+wait 2
+click @vc.116
+wait 1
+lua got ("main_seat", 16, "LeverMainL", 16)
+lua at (-0.4355, 0.8957, 6.4615)
+wait 2
+click @vc.117
+wait 1
+lua got ("main_seat", 17, "LeverMainR", 17)
+lua at (-0.3918, 0.8957, 6.4615)
+wait 2
+click @vc.118
+wait 1
+lua got ("main_seat", 18, "LeverHover", 18)
+lua at (-0.3343, 0.9137, 6.4670)
+wait 2
+click @vc.119
+wait 1
+lua got ("main_seat", 19, "TogRetro", 19)
+lua at (-0.4434, 0.7956, 6.4359)
+wait 2
+click @vc.120
+wait 1
+lua got ("main_seat", 20, "KeyLevel", 20)
+lua at (-0.3889, 0.7956, 6.4359)
+wait 2
+click @vc.121
+wait 1
+lua got ("main_seat", 21, "KeyHoldVS", 21)
+lua at (-0.3343, 0.7956, 6.4359)
+wait 2
+click @vc.122
+wait 1
+lua got ("main_seat", 22, "KeyHoldAlt", 22)
+lua at (-0.3432, 0.7562, 6.4239)
+wait 2
+click @vc.123
+wait 1
+lua got ("main_seat", 23, "WheelVS", 23)
+lua at (-0.2907, 0.9393, 6.4798)
+wait 2
+click @vc.124
+wait 1
+lua got ("main_seat", 24, "MfdLL1", 24)
+lua at (-0.2907, 0.9162, 6.4728)
+wait 2
+click @vc.125
+wait 1
+lua got ("main_seat", 25, "MfdLL2", 25)
+lua at (-0.2907, 0.8930, 6.4657)
+wait 2
+click @vc.126
+wait 1
+lua got ("main_seat", 26, "MfdLL3", 26)
+lua at (-0.2907, 0.8699, 6.4586)
+wait 2
+click @vc.127
+wait 1
+lua got ("main_seat", 27, "MfdLL4", 27)
+lua at (-0.2907, 0.8467, 6.4515)
+wait 2
+click @vc.128
+wait 1
+lua got ("main_seat", 28, "MfdLL5", 28)
+lua at (-0.2907, 0.8236, 6.4444)
+wait 2
+click @vc.129
+wait 1
+lua got ("main_seat", 29, "MfdLL6", 29)
+lua at (-0.0982, 0.9393, 6.4798)
+wait 2
+click @vc.130
+wait 1
+lua got ("main_seat", 30, "MfdLR1", 30)
+lua at (-0.0982, 0.9162, 6.4728)
+wait 2
+click @vc.131
+wait 1
+lua got ("main_seat", 31, "MfdLR2", 31)
+lua at (-0.0982, 0.8930, 6.4657)
+wait 2
+click @vc.132
+wait 1
+lua got ("main_seat", 32, "MfdLR3", 32)
+lua at (-0.0982, 0.8699, 6.4586)
+wait 2
+click @vc.133
+wait 1
+lua got ("main_seat", 33, "MfdLR4", 33)
+lua at (-0.0982, 0.8467, 6.4515)
+wait 2
+click @vc.134
+wait 1
+lua got ("main_seat", 34, "MfdLR5", 34)
+lua at (-0.0982, 0.8236, 6.4444)
+wait 2
+click @vc.135
+wait 1
+lua got ("main_seat", 35, "MfdLR6", 35)
+lua at (-0.2639, 0.7909, 6.4344)
+wait 2
+click @vc.136
+wait 1
+lua got ("main_seat", 36, "MfdLPwr", 36)
+lua at (-0.1448, 0.7909, 6.4344)
+wait 2
+click @vc.137
+wait 1
+lua got ("main_seat", 37, "MfdLSel", 37)
+lua at (-0.1240, 0.7909, 6.4344)
+wait 2
+click @vc.138
+wait 1
+lua got ("main_seat", 38, "MfdLMnu", 38)
+lua at (0.0992, 0.9393, 6.4798)
+wait 2
+click @vc.139
+wait 1
+lua got ("main_seat", 39, "MfdRL1", 39)
+lua at (0.0992, 0.9162, 6.4728)
+wait 2
+click @vc.140
+wait 1
+lua got ("main_seat", 40, "MfdRL2", 40)
+lua at (0.0992, 0.8930, 6.4657)
+wait 2
+click @vc.141
+wait 1
+lua got ("main_seat", 41, "MfdRL3", 41)
+lua at (0.0992, 0.8699, 6.4586)
+wait 2
+click @vc.142
+wait 1
+lua got ("main_seat", 42, "MfdRL4", 42)
+lua at (0.0992, 0.8467, 6.4515)
+wait 2
+click @vc.143
+wait 1
+lua got ("main_seat", 43, "MfdRL5", 43)
+lua at (0.0992, 0.8236, 6.4444)
+wait 2
+click @vc.144
+wait 1
+lua got ("main_seat", 44, "MfdRL6", 44)
+lua at (0.2916, 0.9393, 6.4798)
+wait 2
+click @vc.145
+wait 1
+lua got ("main_seat", 45, "MfdRR1", 45)
+lua at (0.2916, 0.9162, 6.4728)
+wait 2
+click @vc.146
+wait 1
+lua got ("main_seat", 46, "MfdRR2", 46)
+lua at (0.2916, 0.8930, 6.4657)
+wait 2
+click @vc.147
+wait 1
+lua got ("main_seat", 47, "MfdRR3", 47)
+lua at (0.2916, 0.8699, 6.4586)
+wait 2
+click @vc.148
+wait 1
+lua got ("main_seat", 48, "MfdRR4", 48)
+lua at (0.2916, 0.8467, 6.4515)
+wait 2
+click @vc.149
+wait 1
+lua got ("main_seat", 49, "MfdRR5", 49)
+lua at (0.2916, 0.8236, 6.4444)
+wait 2
+click @vc.150
+wait 1
+lua got ("main_seat", 50, "MfdRR6", 50)
+lua at (0.1260, 0.7909, 6.4344)
+wait 2
+click @vc.151
+wait 1
+lua got ("main_seat", 51, "MfdRPwr", 51)
+lua at (0.2450, 0.7909, 6.4344)
+wait 2
+click @vc.152
+wait 1
+lua got ("main_seat", 52, "MfdRSel", 52)
+lua at (0.2659, 0.7909, 6.4344)
+wait 2
+click @vc.153
+wait 1
+lua got ("main_seat", 53, "MfdRMnu", 53)
+lua at (-0.2797, 0.7396, 6.4188)
+wait 2
+click @vc.154
+wait 1
+lua got ("main_seat", 54, "KeyKillR", 54)
+lua at (-0.2458, 0.7396, 6.4188)
+wait 2
+click @vc.155
+wait 1
+lua got ("main_seat", 55, "KeyHrlvl", 55)
+lua at (-0.2118, 0.7396, 6.4188)
+wait 2
+click @vc.156
+wait 1
+lua got ("main_seat", 56, "KeyProG", 56)
+lua at (-0.1778, 0.7396, 6.4188)
+wait 2
+click @vc.157
+wait 1
+lua got ("main_seat", 57, "KeyRetG", 57)
+lua at (-0.1438, 0.7396, 6.4188)
+wait 2
+click @vc.158
+wait 1
+lua got ("main_seat", 58, "KeyNmlP", 58)
+lua at (-0.1099, 0.7396, 6.4188)
+wait 2
+click @vc.159
+wait 1
+lua got ("main_seat", 59, "KeyNmlM", 59)
+lua at (0.1250, 0.7304, 6.4109)
+wait 2
+click @vc.160
+wait 1
+lua got ("main_seat", 60, "RotRcsMode", 60)
+lua at (0.1905, 0.7304, 6.4109)
+wait 2
+click @vc.161
+wait 1
+lua got ("main_seat", 61, "RotAfCtrl", 61)
+lua at (0.2361, 0.7301, 6.4159)
+wait 2
+click @vc.162
+wait 1
+lua got ("main_seat", 62, "KeyExtViewer", 62)
+lua at (0.3333, 0.8838, 6.4578)
+wait 2
+click @vc.163
+wait 1
+lua got ("main_seat", 63, "LeverGear", 63)
+lua at (0.3983, 0.9085, 6.4654)
+wait 2
+click @vc.164
+wait 1
+lua got ("main_seat", 64, "LeverAirbrake", 64)
+lua at (0.4533, 0.9071, 6.4700)
+wait 2
+click @vc.165
+wait 1
+lua got ("main_seat", 65, "WheelTrim", 65)
+lua at (0.3502, 0.7662, 6.4219)
+wait 2
+click @vc.166
+wait 1
+lua got ("main_seat", 66, "LeverBrakeL", 66)
+lua at (0.3799, 0.7662, 6.4219)
+wait 2
+click @vc.167
+wait 1
+lua got ("main_seat", 67, "LeverBrakeR", 67)
+lua at (0.4395, 0.7685, 6.4226)
+wait 2
+click @vc.168
+wait 1
+lua got ("main_seat", 68, "TogParkBrk", 68)
+lua all ("main_seat", 69)
+
+# sys, from the seat: 46 controls
+lua oapi.set_panel (5)
+wait 70
+lua at (-0.2815, 0.6627, 6.3345)
+wait 2
+click @vc.300
+wait 1
+lua got ("sys_seat", 1000, "TogBattery", 1000)
+lua at (-0.1757, 0.6627, 6.3345)
+wait 2
+click @vc.301
+wait 1
+lua got ("sys_seat", 1001, "TogTieAB", 1001)
+lua at (-0.0973, 0.6627, 6.3345)
+wait 2
+click @vc.302
+wait 1
+lua got ("sys_seat", 1002, "TogTieBE", 1002)
+lua at (-0.0188, 0.6627, 6.3345)
+wait 2
+click @vc.303
+wait 1
+lua got ("sys_seat", 1003, "TogTieAE", 1003)
+lua at (-0.3051, 0.6513, 6.2917)
+wait 2
+click @vc.304
+wait 1
+lua got ("sys_seat", 1004, "TogAvionics", 1004)
+lua at (-0.2737, 0.6513, 6.2917)
+wait 2
+click @vc.305
+wait 1
+lua got ("sys_seat", 1005, "TogHud", 1005)
+lua at (-0.2423, 0.6513, 6.2917)
+wait 2
+click @vc.306
+wait 1
+lua got ("sys_seat", 1006, "TogDispL", 1006)
+lua at (-0.2109, 0.6513, 6.2917)
+wait 2
+click @vc.307
+wait 1
+lua got ("sys_seat", 1007, "TogDispR", 1007)
+lua at (-0.1570, 0.6481, 6.2950)
+wait 2
+click @vc.308
+wait 1
+lua got ("sys_seat", 1008, "BtnAutoStart", 1008)
+lua at (-0.1024, 0.6481, 6.2950)
+wait 2
+click @vc.309
+wait 1
+lua got ("sys_seat", 1009, "BtnMasterShutdown", 1009)
+lua at (-0.0512, 0.6487, 6.2949)
+wait 2
+click @vc.310
+wait 1
+lua got ("sys_seat", 1010, "KeyLampTest", 1010)
+lua at (-0.3071, 0.6413, 6.2633)
+wait 2
+click @vc.311
+wait 1
+lua got ("sys_seat", 1011, "BrkAvionics", 1011)
+lua at (-0.2836, 0.6413, 6.2633)
+wait 2
+click @vc.312
+wait 1
+lua got ("sys_seat", 1012, "BrkHud", 1012)
+lua at (-0.2600, 0.6413, 6.2633)
+wait 2
+click @vc.313
+wait 1
+lua got ("sys_seat", 1013, "BrkDispL", 1013)
+lua at (-0.2365, 0.6413, 6.2633)
+wait 2
+click @vc.314
+wait 1
+lua got ("sys_seat", 1014, "BrkDispR", 1014)
+lua at (-0.2129, 0.6413, 6.2633)
+wait 2
+click @vc.315
+wait 1
+lua got ("sys_seat", 1015, "BrkO2", 1015)
+lua at (-0.1894, 0.6413, 6.2633)
+wait 2
+click @vc.316
+wait 1
+lua got ("sys_seat", 1016, "BrkScrubber", 1016)
+lua at (-0.1658, 0.6413, 6.2633)
+wait 2
+click @vc.317
+wait 1
+lua got ("sys_seat", 1017, "BrkRcsV", 1017)
+lua at (-0.1423, 0.6413, 6.2633)
+wait 2
+click @vc.318
+wait 1
+lua got ("sys_seat", 1018, "BrkMainV", 1018)
+lua at (-0.1188, 0.6413, 6.2633)
+wait 2
+click @vc.319
+wait 1
+lua got ("sys_seat", 1019, "BrkRxPump", 1019)
+lua at (-0.0952, 0.6413, 6.2633)
+wait 2
+click @vc.320
+wait 1
+lua got ("sys_seat", 1020, "BrkBay", 1020)
+lua at (-0.0717, 0.6413, 6.2633)
+wait 2
+click @vc.321
+wait 1
+lua got ("sys_seat", 1021, "BrkAuxV", 1021)
+lua at (-0.0481, 0.6413, 6.2633)
+wait 2
+click @vc.322
+wait 1
+lua got ("sys_seat", 1022, "BrkHydraulic", 1022)
+lua at (-0.0246, 0.6413, 6.2633)
+wait 2
+click @vc.323
+wait 1
+lua got ("sys_seat", 1023, "BrkCabinPump", 1023)
+lua at (-0.0010, 0.6413, 6.2633)
+wait 2
+click @vc.324
+wait 1
+lua got ("sys_seat", 1024, "BrkLights", 1024)
+lua at (0.0225, 0.6413, 6.2633)
+wait 2
+click @vc.325
+wait 1
+lua got ("sys_seat", 1025, "BrkHeater", 1025)
+lua at (0.0461, 0.6413, 6.2633)
+wait 2
+click @vc.326
+wait 1
+lua got ("sys_seat", 1026, "BrkWindshield", 1026)
+lua at (0.0887, 0.6663, 6.3477)
+wait 2
+click @vc.327
+wait 1
+lua got ("sys_seat", 1027, "TogMainV", 1027)
+lua at (0.1256, 0.6663, 6.3477)
+wait 2
+click @vc.328
+wait 1
+lua got ("sys_seat", 1028, "TogHoverV", 1028)
+lua at (0.1624, 0.6663, 6.3477)
+wait 2
+click @vc.329
+wait 1
+lua got ("sys_seat", 1029, "TogRcsV", 1029)
+lua at (0.1993, 0.6663, 6.3477)
+wait 2
+click @vc.330
+wait 1
+lua got ("sys_seat", 1030, "TogHydraulic", 1030)
+lua at (0.2832, 0.6663, 6.3477)
+wait 2
+click @vc.331
+wait 1
+lua got ("sys_seat", 1031, "TogDump", 1032)
+lua at (0.2832, 0.6687, 6.3473)
+wait 2
+click @vc.332
+wait 1
+lua got ("sys_seat", 1032, "GuardDump", 1032)
+lua at (-0.3030, 0.6278, 6.2040)
+wait 2
+click @vc.333
+wait 1
+lua got ("sys_seat", 1033, "TogRadiator", 1033)
+lua at (-0.2716, 0.6278, 6.2040)
+wait 2
+click @vc.334
+wait 1
+lua got ("sys_seat", 1034, "TogRxPump", 1034)
+lua at (-0.2402, 0.6278, 6.2040)
+wait 2
+click @vc.335
+wait 1
+lua got ("sys_seat", 1035, "TogCabinPump", 1035)
+lua at (-0.2088, 0.6278, 6.2040)
+wait 2
+click @vc.336
+wait 1
+lua got ("sys_seat", 1036, "TogHeater", 1036)
+lua at (-0.1774, 0.6278, 6.2040)
+wait 2
+click @vc.337
+wait 1
+lua got ("sys_seat", 1037, "TogWindshield", 1037)
+lua at (-0.1365, 0.6275, 6.2032)
+wait 2
+click @vc.338
+wait 1
+lua got ("sys_seat", 1038, "RotCabinTemp", 1038)
+lua at (0.0191, 0.6278, 6.2040)
+wait 2
+click @vc.339
+wait 1
+lua got ("sys_seat", 1039, "TogO2", 1039)
+lua at (0.0505, 0.6278, 6.2040)
+wait 2
+click @vc.340
+wait 1
+lua got ("sys_seat", 1040, "TogScrubber", 1040)
+lua at (0.0805, 0.6278, 6.2040)
+wait 2
+click @vc.341
+wait 1
+lua got ("sys_seat", 1041, "TogLockInner", 1041)
+lua at (0.1106, 0.6278, 6.2040)
+wait 2
+click @vc.342
+wait 1
+lua got ("sys_seat", 1042, "TogLockOuter", 1043)
+lua at (0.1106, 0.6302, 6.2035)
+wait 2
+click @vc.343
+wait 1
+lua got ("sys_seat", 1043, "GuardLockOuter", 1043)
+lua at (0.1474, 0.6278, 6.2040)
+wait 2
+click @vc.344
+wait 1
+lua got ("sys_seat", 1044, "TogCabVent", 1045)
+lua at (0.1474, 0.6302, 6.2035)
+wait 2
+click @vc.345
+wait 1
+lua got ("sys_seat", 1045, "GuardCabVent", 1045)
+lua all ("sys_seat", 46)
+
+# dock, from the seat: 25 controls
+lua oapi.set_panel (5)
+wait 70
+lua at (-0.9524, 0.5692, 5.7161)
+wait 2
+click @vc.500
+wait 1
+lua got ("dock_seat", 2000, "LeverNosecone", 2000)
+lua at (-0.9358, 0.5660, 5.7724)
+wait 2
+click @vc.501
+wait 1
+lua got ("dock_seat", 2001, "LeverDockRelease", 2001)
+lua at (-0.9504, 0.5969, 5.8447)
+wait 2
+click @vc.502
+wait 1
+lua got ("dock_seat", 2002, "KeyDockLight", 2002)
+lua at (-0.9339, 0.5813, 5.8397)
+wait 2
+click @vc.503
+wait 1
+lua got ("dock_seat", 2003, "KeyFlood", 2003)
+lua at (-0.8223, 0.5998, 6.2751)
+wait 2
+click @vc.504
+wait 1
+lua got ("dock_seat", 2004, "KeyCamOff", 2004)
+lua at (-0.8048, 0.5834, 6.2698)
+wait 2
+click @vc.505
+wait 1
+lua got ("dock_seat", 2005, "KeyCamNose", 2005)
+lua at (-0.7873, 0.5669, 6.2645)
+wait 2
+click @vc.506
+wait 1
+lua got ("dock_seat", 2006, "KeyCamBelly", 2006)
+lua at (-0.7699, 0.5505, 6.2591)
+wait 2
+click @vc.507
+wait 1
+lua got ("dock_seat", 2007, "KeyCamBay", 2007)
+lua at (-0.7524, 0.5341, 6.2538)
+wait 2
+click @vc.508
+wait 1
+lua got ("dock_seat", 2008, "KeyCamTail", 2008)
+lua at (-0.7253, 0.5085, 6.2455)
+wait 2
+click @vc.509
+wait 1
+lua got ("dock_seat", 2009, "WheelZoom", 2009)
+lua at (-0.8195, 0.4431, 5.6720)
+wait 2
+click @vc.510
+wait 1
+lua got ("dock_seat", 2010, "TogHatch", 2010)
+lua at (-0.7872, 0.4431, 5.7777)
+wait 2
+click @vc.511
+wait 1
+lua got ("dock_seat", 2011, "TogBay", 2011)
+lua at (-0.7764, 0.4431, 5.8129)
+wait 2
+click @vc.512
+wait 1
+lua got ("dock_seat", 2012, "TogBayPower", 2012)
+lua at (-0.7149, 0.3975, 5.8576)
+wait 2
+click @vc.513
+wait 1
+lua got ("dock_seat", 2013, "KeyArm1", 2013)
+lua at (-0.7005, 0.3971, 5.9061)
+wait 2
+click @vc.514
+wait 1
+lua got ("dock_seat", 2014, "BtnRelease1", 2014)
+lua at (-0.6828, 0.3975, 5.9627)
+wait 2
+click @vc.515
+wait 1
+lua got ("dock_seat", 2015, "KeyArm2", 2015)
+lua at (-0.6684, 0.3971, 6.0111)
+wait 2
+click @vc.516
+wait 1
+lua got ("dock_seat", 2016, "BtnRelease2", 2016)
+lua at (-0.6507, 0.3975, 6.0678)
+wait 2
+click @vc.517
+wait 1
+lua got ("dock_seat", 2017, "KeyArm3", 2017)
+lua at (-0.6363, 0.3971, 6.1162)
+wait 2
+click @vc.518
+wait 1
+lua got ("dock_seat", 2018, "BtnRelease3", 2018)
+lua at (-0.6186, 0.3975, 6.1729)
+wait 2
+click @vc.519
+wait 1
+lua got ("dock_seat", 2019, "KeyArm4", 2019)
+lua at (-0.6041, 0.3971, 6.2213)
+wait 2
+click @vc.520
+wait 1
+lua got ("dock_seat", 2020, "BtnRelease4", 2020)
+lua at (-0.7153, 0.4569, 6.0819)
+wait 2
+click @vc.521
+wait 1
+lua got ("dock_seat", 2021, "KeyPayload", 2021)
+lua at (-0.8088, 0.4431, 5.7072)
+wait 2
+click @vc.522
+wait 1
+lua got ("dock_seat", 2022, "TogNoseInner", 2022)
+lua at (-0.7980, 0.4431, 5.7424)
+wait 2
+click @vc.523
+wait 1
+lua got ("dock_seat", 2023, "TogNoseOuter", 2024)
+lua at (-0.7965, 0.4451, 5.7420)
+wait 2
+click @vc.524
+wait 1
+lua got ("dock_seat", 2024, "GuardNoseOuter", 2024)
+lua all ("dock_seat", 25)
+
+# rx, from the seat: 32 controls
+lua oapi.set_panel (5)
+wait 70
+lua at (0.7022, 0.4914, 6.2391)
+wait 2
+click @vc.700
+wait 1
+lua got ("rx_seat", 3000, "RotRx1Mode", 3000)
+lua at (0.7267, 0.4895, 6.1703)
+wait 2
+click @vc.701
+wait 1
+lua got ("rx_seat", 3001, "BtnRx1Scram", 3001)
+lua at (0.7437, 0.4907, 6.1205)
+wait 2
+click @vc.702
+wait 1
+lua got ("rx_seat", 3002, "BtnRx1Hold", 3002)
+lua at (0.6461, 0.4431, 6.2391)
+wait 2
+click @vc.703
+wait 1
+lua got ("rx_seat", 3003, "TogRx1Manual", 3004)
+lua at (0.6447, 0.4451, 6.2387)
+wait 2
+click @vc.704
+wait 1
+lua got ("rx_seat", 3004, "GuardRx1Manual", 3004)
+lua at (0.6093, 0.4084, 6.2279)
+wait 2
+click @vc.705
+wait 1
+lua got ("rx_seat", 3005, "TogRx1Start", 3006)
+lua at (0.6078, 0.4104, 6.2274)
+wait 2
+click @vc.706
+wait 1
+lua got ("rx_seat", 3006, "GuardRx1Start", 3006)
+lua at (0.6719, 0.4431, 6.1549)
+wait 2
+click @vc.707
+wait 1
+lua got ("rx_seat", 3007, "TogRx1Inhibit", 3008)
+lua at (0.6704, 0.4451, 6.1545)
+wait 2
+click @vc.708
+wait 1
+lua got ("rx_seat", 3008, "GuardRx1Inhibit", 3008)
+lua at (0.6403, 0.4251, 6.1895)
+wait 2
+click @vc.709
+wait 1
+lua got ("rx_seat", 3009, "LeverRx1Drums", 3009)
+lua at (0.8315, 0.4914, 5.8162)
+wait 2
+click @vc.710
+wait 1
+lua got ("rx_seat", 3010, "RotRx2Mode", 3010)
+lua at (0.8560, 0.4895, 5.7473)
+wait 2
+click @vc.711
+wait 1
+lua got ("rx_seat", 3011, "BtnRx2Scram", 3011)
+lua at (0.8730, 0.4907, 5.6976)
+wait 2
+click @vc.712
+wait 1
+lua got ("rx_seat", 3012, "BtnRx2Hold", 3012)
+lua at (0.7754, 0.4431, 5.8162)
+wait 2
+click @vc.713
+wait 1
+lua got ("rx_seat", 3013, "TogRx2Manual", 3014)
+lua at (0.7740, 0.4451, 5.8157)
+wait 2
+click @vc.714
+wait 1
+lua got ("rx_seat", 3014, "GuardRx2Manual", 3014)
+lua at (0.7386, 0.4084, 5.8049)
+wait 2
+click @vc.715
+wait 1
+lua got ("rx_seat", 3015, "TogRx2Start", 3016)
+lua at (0.7371, 0.4104, 5.8045)
+wait 2
+click @vc.716
+wait 1
+lua got ("rx_seat", 3016, "GuardRx2Start", 3016)
+lua at (0.8012, 0.4431, 5.7320)
+wait 2
+click @vc.717
+wait 1
+lua got ("rx_seat", 3017, "TogRx2Inhibit", 3018)
+lua at (0.7997, 0.4451, 5.7315)
+wait 2
+click @vc.718
+wait 1
+lua got ("rx_seat", 3018, "GuardRx2Inhibit", 3018)
+lua at (0.7696, 0.4251, 5.7666)
+wait 2
+click @vc.719
+wait 1
+lua got ("rx_seat", 3019, "LeverRx2Drums", 3019)
+lua at (0.7269, 0.4555, 6.0219)
+wait 2
+click @vc.720
+wait 1
+lua got ("rx_seat", 3020, "TogXfeed", 3021)
+lua at (0.7254, 0.4574, 6.0214)
+wait 2
+click @vc.721
+wait 1
+lua got ("rx_seat", 3021, "GuardXfeed", 3021)
+lua at (0.7472, 0.4555, 5.9553)
+wait 2
+click @vc.722
+wait 1
+lua got ("rx_seat", 3022, "TogRxPump", 3022)
+lua at (0.7566, 0.4555, 5.9246)
+wait 2
+click @vc.723
+wait 1
+lua got ("rx_seat", 3023, "TogRadiator", 3023)
+lua at (0.7768, 0.4576, 5.8833)
+wait 2
+click @vc.724
+wait 1
+lua got ("rx_seat", 3024, "KeyCountAudio", 3024)
+lua at (0.6647, 0.4071, 6.0414)
+wait 2
+click @vc.725
+wait 1
+lua got ("rx_seat", 3025, "TogGimbalAuto", 3025)
+lua at (0.6790, 0.4071, 6.0115)
+wait 2
+click @vc.726
+wait 1
+lua got ("rx_seat", 3026, "WheelGimbalLPitch", 3026)
+lua at (0.6589, 0.3882, 6.0054)
+wait 2
+click @vc.727
+wait 1
+lua got ("rx_seat", 3027, "WheelGimbalLYaw", 3027)
+lua at (0.7173, 0.4071, 5.8862)
+wait 2
+click @vc.728
+wait 1
+lua got ("rx_seat", 3028, "WheelGimbalRPitch", 3028)
+lua at (0.6972, 0.3882, 5.8801)
+wait 2
+click @vc.729
+wait 1
+lua got ("rx_seat", 3029, "WheelGimbalRYaw", 3029)
+lua at (0.7253, 0.4102, 5.8551)
+wait 2
+click @vc.730
+wait 1
+lua got ("rx_seat", 3030, "TogGimbalLink", 3030)
+lua at (0.7100, 0.3913, 5.8504)
+wait 2
+click @vc.731
+wait 1
+lua got ("rx_seat", 3031, "KeyGimbalCentre", 3031)
+lua all ("rx_seat", 32)
+
+# bar, from the seat: 5 controls
+lua oapi.set_panel (5)
+wait 70
+lua at (-0.1706, 0.6896, 6.4025)
+wait 2
+click @vc.900
+wait 1
+lua got ("bar_seat", 4000, "KeyPageMain", 4000)
+lua at (-0.0853, 0.6896, 6.4025)
+wait 2
+click @vc.901
+wait 1
+lua got ("bar_seat", 4001, "KeyPageSys", 4001)
+lua at (0.0000, 0.6896, 6.4025)
+wait 2
+click @vc.902
+wait 1
+lua got ("bar_seat", 4002, "KeyPageDock", 4002)
+lua at (0.0853, 0.6896, 6.4025)
+wait 2
+click @vc.903
+wait 1
+lua got ("bar_seat", 4003, "KeyPageRx", 4003)
+lua at (0.1706, 0.6896, 6.4025)
+wait 2
+click @vc.904
+wait 1
+lua got ("bar_seat", 4004, "KeyPageSeat", 4004)
+lua all ("bar_seat", 5)
+exit

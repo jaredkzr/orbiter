@@ -95,6 +95,8 @@ public:
 	bool GimbalAuto () const;
 	void SetGimbalAuto (bool on);                       // (to manual: they stay where they are)
 	void SetGimbal (int engine, Gimbal to);
+	void HandGimbal (int engine, Gimbal to);            // by hand: with the engines linked, both
+	bool gimbalLink = true;                             // (a control moves both engines)
 	bool GimbalPower () const { return Powered ("hydraulics"); }
 	DgvMoves &Suits () { return suits; }
 	void Notice (const std::string &text) { Message (text); }
