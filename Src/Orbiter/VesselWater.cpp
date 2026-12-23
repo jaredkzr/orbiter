@@ -63,7 +63,7 @@ void VesselBase::HydroStep (double h)
 	const hydro::Model *m = nullptr;
 	// (reach: the body's size, the swell's crests, its motion over the step)
 	const sea::Swell &sw = sea->GetSwell();
-	double travel = (s1->pos - S0.pos).length() + 1.0;
+	double travel = (p1 - p0).length() + 1.0; // (over the planet: not with it round the Sun)
 	// (a long step, at high time acceleration or a fall at kilometres a
 	// second: its impact on the water is found along its path, SurfaceImpact)
 	if ((p1 - p0).length() > OBSTACLE_REACH) { water.wet = false; return; }
@@ -71,7 +71,12 @@ void VesselBase::HydroStep (double h)
 	if (std::min (r0, r1) - R > size0 + sw.CrestMax() + travel + 500.0) { water.wet = false; return; } // (well above the sea's surface; no lookups)
 	sea::Point sp = sea->At (lat, lng, false);
 	if (!sp.water) { water.wet = false; return; }
+	// (made on the way down, a while before it is needed; then left alone until
+	// the water is near: a ship flying low moves its surfaces all the time, and
+	// each new pose would make it anew, some 80 ms)
+	if (water.ready && std::min (r0, r1) - R - sp.datum > size0 + 5.0 + sw.CrestMax() + travel) { water.wet = false; return; }
 	m = WaterModel();
+	water.ready = true;
 	if (!m || m->Empty()) return;
 	double reach = m->radius + sw.CrestMax() + travel;
 	if (std::min (r0, r1) - R - sp.datum > reach) { water.wet = false; return; }
@@ -361,8 +366,8 @@ uint64_t Vessel::WaterPose (std::vector<std::pair<Matrix,Vector>> *hullXf) const
 			return M;
 		};
 		for (UINT a = 0; a < nanim; a++) {
-			// (the pose: the states, coarsely; a change of a hundredth makes no new model)
-			int64_t q = llround (anim[a].state * 100.0);
+			// (the pose: the states, coarsely; a change of a few hundredths makes no new model)
+			int64_t q = llround (anim[a].state * 20.0);
 			pose = (pose ^ (uint64_t)q) * 1099511628211ull;
 			for (UINT ci = 0; ci < anim[a].ncomp; ci++) {
 				const ANIMATIONCOMP *c = anim[a].comp[ci];
@@ -404,12 +409,11 @@ const hydro::Model *Vessel::WaterModel () const
 	const std::vector<collision::Hull> &hl = Hulls();
 	DWORD dv = DamageVersion();
 	uint64_t pose = WaterPose (nullptr);
-	// (made again for new hulls, damage, or another pose: at most every
-	// WATER_POSE_DT [s] while the pose changes, e.g. the gear going up)
-	// (another pose: made again at once when it holds, at most every
-	// WATER_POSE_DT while it is changing, as the gear goes up)
-	bool steady = pose == water_pose_seen;
-	water_pose_seen = pose;
+	// (made again for new hulls, damage, or another pose: once it has held for
+	// WATER_POSE_HOLD [s], or every WATER_POSE_DT while it is changing, as the
+	// gear goes up or the control surfaces work)
+	if (pose != water_pose_seen) water_pose_seen = pose, water_pose_t = td.SimT1;
+	bool steady = td.SimT1 - water_pose_t >= WATER_POSE_HOLD;
 	if (water_model && water_model_gen == hull_gen && water_model_dmg == dv &&
 		(water_model_pose == pose || (!steady && td.SimT1 - water_model_t < WATER_POSE_DT))) return water_model.get();
 	// (resting afloat: its equilibrium again, after the step)

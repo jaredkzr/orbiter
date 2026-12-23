@@ -25,6 +25,16 @@ BEGIN_HUD
   REF AUTO
 END_HUD
 
+BEGIN_MFD Left
+  TYPE Orbit
+  REF Earth
+END_MFD
+
+BEGIN_MFD Right
+  TYPE Map
+  REF Earth
+END_MFD
+
 BEGIN_SHIPS
 DGV-1:DeltaGliderV
   STATUS Orbiting Earth

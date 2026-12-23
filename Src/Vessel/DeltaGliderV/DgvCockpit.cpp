@@ -746,8 +746,18 @@ void DgvCockpit::Step (double dt)
 		const bool rest = (ship.GetFlightStatus () & 1) || !ship.GetForceVector (F);
 		gLoad += std::min (1.0, dt / 0.2) * (length (rest ? G : F - G) / ship.GetMass () / 9.80665 - gLoad);
 	}
-	fill->Activate (cabin > 0);
-	fill->SetIntensity (cabin);
+	// (with the lamps out, what daylight comes in at the windows and is thrown about: enough to find the switches by.
+	// None where the Sun is behind the planet)
+	double day = 0;
+	if (const OBJHANDLE sun = oapiGetGbodyByIndex (0), body = ship.GetSurfaceRef (); sun && body && body != sun) {
+		VECTOR3 up, s;
+		ship.GetRelativePos (body, up), ship.GetRelativePos (sun, s);
+		const double r = length (up), dip = std::sqrt (std::max (0.0, 1 - std::pow (std::min (1.0, oapiGetSize (body) / r), 2)));
+		day = std::clamp ((-dotp (up, s) / (r * length (s)) + dip) / 0.2, 0.0, 1.0);
+	}
+	const double inside = std::max ((double)cabin, 0.35 * day);
+	fill->Activate (inside > 0);
+	fill->SetIntensity (inside);
 	const bool night = HasModule () && ship.Host ().Sys ().Control ("mod_night") != 0;
 	double supply = 0;                                     // the module's lamps hang on its own supply, the emergency lamps on a battery
 	const bool lit = HasModule () && Seated () && ship.Host ().Sys ().Control ("mod_light") != 0 && ship.Host ().Channel ("sys:load:module_env", supply) && supply > 0;

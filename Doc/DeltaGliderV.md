@@ -377,9 +377,11 @@ Systems MFD's POWER page, or Lua `v:set_channel("sys:ctrl:<id>", 1)`):
 1. `bat`; the ties `tie_a_ess`, `tie_b_ess`, `tie_ab` (the battery powers
    every bus);
 2. `avionics`, `hud`, `mfd_l`, `mfd_r`;
-3. `o2_reg`, `scrubber`, `cab_pump`, `cabin_heater`, `lights`;
+3. `o2_reg`, `scrubber`, `cab_pump`, `cabin_heater` (and `lights`, as you like);
 4. `rx_pump`, then `rx1` and `rx2`: each takes 240 s to start (RX START);
 5. once both are on: `main_valves`, `aux_valves`, `rcs_valves`, `hydraulics`.
+
+The doors, the bay's too, move by the hydraulics: load the ship after step 5.
 
 Or press Alt+Q (QS on the MFD). Either way a scenario saved with no `SYS`
 lines starts running.

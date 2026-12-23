@@ -168,6 +168,10 @@ private:
 	UINT lockerMesh = 0;                                        // the suit lockers in it (DgvLockerMesh.h)
 	DgvMoves suits;
 	bool suitsShown = false;
+	OBJHANDLE held[5] = {};                                     // the payloads in the bay at the last step, by section
+	bool idleThrottle = false;                                  // the pilot has been told why the engines give nothing
+	void WhyNoThrust ();
+	void BurstBay ();
 	UINT noseMesh = 0, anim_noseIn = 0, anim_noseOut = 0;       // the same of the airlock in the nose
 	bool noseShown = false;                                     // its inside seen from outside, through the open hatch
 	bool lockLit = false, lockSeen = false, lockCabin = false;                     // its lamp's lens; is the chamber's mesh shown outside, drawn as a cabin's inside

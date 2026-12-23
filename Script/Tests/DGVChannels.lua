@@ -28,6 +28,16 @@ function M.write(fn, t)
 	for _, c in ipairs(M.list) do f:write(string.format("%s %.17g\n", c.name, t[c.name] or 0 / 0)) end
 	f:close()
 end
+-- SM's way round the Earth, as it is saved with a payload aboard and found again
+function M.track()
+	local p, v = vessel.get_interface("SM"):get_relativepos(oapi.get_objhandle("Earth")), vessel.get_interface("SM"):get_relativevel(oapi.get_objhandle("Earth"))
+	return {px = p.x, py = p.y, pz = p.z, vx = v.x, vy = v.y, vz = v.z}
+end
+function M.write_track(fn)
+	local f = io.open(fn, "a")
+	for k, x in pairs(M.track()) do f:write(string.format("track:%s %.17g\n", k, x)) end
+	f:close()
+end
 function M.read(fn)
 	local f = io.open(fn)
 	if not f then return nil end

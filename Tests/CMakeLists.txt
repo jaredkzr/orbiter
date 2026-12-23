@@ -995,6 +995,7 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.DestructionTest Scenario.FocusLossTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=1")
 	# (only the overloaded joints break: a vessel breaks up when its core fails)
 	set_tests_properties(Scenario.JointBreakupTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=1")
+	set_tests_properties(Scenario.DGVBurstTest PROPERTIES TIMEOUT 60 ENVIRONMENT "ORBITER_DAMAGE=1")
 	# the Shuttle's boosters into the sea at time acceleration, damage model on
 	set_tests_properties(Scenario.SrbSplashTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 

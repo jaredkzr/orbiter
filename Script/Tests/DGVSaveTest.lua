@@ -45,6 +45,7 @@ local function main()
 			t["dgv:radiator"], t["sys:store:o2"], t["sys:bat:bat"], t["sys:node:rx1_core"]))
 	check("save", oapi.savescenario("Tests/DGVRoundtrip", "Saved by DGVSaveTest"), "scenario saved")
 	C.write("DGVRoundtrip.values", t)
+	C.write_track("DGVRoundtrip.values")
 
 	local fn = "Scenarios/Tests/DGVRoundtrip.scn"
 	local f = io.open(fn)

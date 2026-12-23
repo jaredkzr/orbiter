@@ -1078,7 +1078,7 @@ public:
 	void SetAttachmentParams (AttachmentSpec *as, const Vector &pos, const Vector &dir, const Vector &rot);
 	// reset parameters of an existing attachment point
 
-	bool AttachChild (Vessel *child, AttachmentSpec *as, AttachmentSpec *asc, bool allow_loose = true);
+	bool AttachChild (Vessel *child, AttachmentSpec *as, AttachmentSpec *asc, bool allow_loose = true, bool joined = false); // (joined: they were already, as a scenario saved them - no velocities to even out)
 	// attach "child" as a child object at the attachment specified by "as"
 	// return value indicates success
 
@@ -1928,7 +1928,8 @@ private:
 	mutable uint64_t water_model_pose = 0;
 	mutable double water_model_t = -1e10;
 	mutable uint64_t water_pose_seen = 0;
-	static constexpr double WATER_POSE_DT = 0.5;
+	static constexpr double WATER_POSE_DT = 2.0, WATER_POSE_HOLD = 0.3; // [s]
+	mutable double water_pose_t = -1e10; // when the pose last changed
 	void TakeFloat () override;
 	bool FloatEquilibrium (double &cgelev, double &pitch, double &roll) const;
 	bool InitAfloat (Planet *planet, double lng, double lat, double dir);

@@ -274,6 +274,7 @@ protected:
 		Vector contact;           ///< centre of the wetted surface (global frame)
 		double speed = 0.0;       ///< [m/s] the body's speed through the water there
 		bool afloat = false;      ///< resting afloat, held on the swell (W7)
+		bool ready = false;       ///< its water model has been made once
 		bool flooded = false;     ///< a wreck: displaces only its structure (W6)
 	};
 	const WaterState &Water () const { return water; }

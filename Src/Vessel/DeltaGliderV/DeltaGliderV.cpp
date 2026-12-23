@@ -932,6 +932,15 @@ bool DeltaGliderV::MakePayload (const osys::BayItem &item)
 	return AttachChild (h, slot[item.at], oapiGetVesselInterface (h)->GetAttachmentHandle (true, 0));
 }
 
+void DeltaGliderV::BurstBay ()
+{
+	PARTINFO pi;
+	bool broke = false;
+	for (DWORD i = 0, n = GetPartCount (); i < n; i++)
+		if (GetPartInfo (i, &pi) && !(pi.flags & PART_LOST) && std::strstr (pi.name, "bay door")) broke = BreakPart (i, 3) || broke;
+	if (broke) Message ("Payload torn loose: it broke through the bay doors");
+}
+
 void DeltaGliderV::CheckBay ()
 {
 	if (bayPending) {
@@ -943,7 +952,14 @@ void DeltaGliderV::CheckBay ()
 	for (int i = (int)bay->Items ().size () - 1; i >= 0; i--) {
 		const osys::BayItem &item = bay->Items ()[i];
 		OBJHANDLE h = Payload (item.at);
-		if (!h) { bay->Remove (i); continue; }
+		if (!h) {
+			// (gone though nobody let it go, and still about: torn loose. Through shut doors it takes them along)
+			if (held[item.at] && oapiIsVessel (held[item.at]) && door[BAY].pos < 0.5) BurstBay ();
+			held[item.at] = nullptr;
+			bay->Remove (i);
+			continue;
+		}
+		held[item.at] = h;
 		VESSEL *p = oapiGetVesselInterface (h);
 		const double m = bay->ItemMass (item);
 		if (std::fabs (p->GetEmptyMass () - m) > 1e-6) p->SetEmptyMass (m);
@@ -1015,7 +1031,7 @@ std::string DeltaGliderV::BayLocked () const
 {
 	if (host.CrewLocked ()) return "the crew is incapacitated";
 	if (!GroundContact () || GetGroundspeed () > 0.1) return "land and stop to change the load";
-	if (door[BAY].pos < 1) return "open the bay doors to change the load";
+	if (door[BAY].pos < 1) return Powered ("hydraulics") ? "open the bay doors to change the load" : "open the bay doors to change the load (they need the hydraulic pump)";
 	return {};
 }
 
@@ -1296,6 +1312,10 @@ bool DeltaGliderV::Powered (const char *load) const
 bool DeltaGliderV::Command (DoorId d, bool open)
 {
 	if (host.CrewLocked ()) return false;
+	if ((door[d].target > 0.5) != open && d != HOVER && !Powered ("hydraulics")) {
+		static const char *const NAME[NDOOR] = {"Gear", "Nosecone", "Top hatch", "Retro doors", "Radiator", "Airbrake", "Bay doors", "Hover doors"};
+		Message (std::string (NAME[d]) + (open ? " set to open" : " set to close") + ": moves once the hydraulic pump is on");
+	}
 	if (d == RADIATOR) { // the radiator is a systems switch: the animation follows it
 		if (open && GetDynPressure () > RAD_MAX_DYNP && door[RADIATOR].pos < 1) {
 			Message ("Radiator: dynamic pressure too high to deploy (above 5 kPa)");
@@ -1339,6 +1359,28 @@ void DeltaGliderV::MoveDoors (double simdt, bool hydraulics)
 	bool down = !(door[GEAR].pos < 1);
 	if (down != gearDownPoints) SetTouchdown (down);
 	if (host.Active ()) host.SetDerived ("rad_deployed", door[RADIATOR].pos >= 0.99 ? 1 : 0);
+}
+
+// a throttle opened with nothing behind it: said once, until it is closed again
+void DeltaGliderV::WhyNoThrust ()
+{
+	const bool mains = std::max (GetThrusterLevel (th_main[0]), GetThrusterLevel (th_main[1])) > 0.05, hover = GetThrusterGroupLevel (THGROUP_HOVER) > 0.05;
+	if (!mains && !hover) { idleThrottle = false; return; }
+	if (idleThrottle || !host.Active () || host.CrewLocked ()) return;
+	bool on = false, starting = false, thrust = false;
+	for (const char *id : {"rx1", "rx2"}) {
+		const auto s = host.Sys ().Elec ().ReactorState (id);
+		starting = starting || s == osys::Electrical::RxState::Starting;
+		if (s == osys::Electrical::RxState::On) on = true, thrust = thrust || ((int)host.Sys ().Control (std::string (id) + "_mode") & 1);
+	}
+	std::string why;
+	if (!on) why = starting ? "the reactors are still starting" : "the reactors are off";
+	else if (!thrust) why = "the reactors' mode gives no thrust";
+	else if (mains && !Powered ("main_valves")) why = "the main engine valves are shut";
+	else if (hover && !Powered ("aux_valves")) why = "the hover engine valves are shut";
+	if (why.empty ()) return;
+	idleThrottle = true;
+	Message ("No thrust: " + why);
 }
 
 void DeltaGliderV::ApplySystems (double simdt, bool stepped)
@@ -1497,6 +1539,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	HoverControl (simdt);
 	PlumeLook ();
 	ApplySystems (simdt, stepped);
+	WhyNoThrust ();
 	Gimbals (simdt, Powered ("hydraulics"));
 	if (visual) {                                             // the gimbal panel: always there, it shows itself on the HUD
 		if (!gimbalPanel) gimbalPanel.reset (new DgvGimbalPanel (*this));

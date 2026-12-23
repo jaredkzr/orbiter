@@ -15,6 +15,9 @@ local function main()
 	check("values", want ~= nil, "DGVRoundtrip.values read")
 	if not want then return end
 	proc.wait_frames(1)
+	local t, d, dv = C.track(), 0, 0
+	for _, a in ipairs({"x", "y", "z"}) do d = d + (t["p" .. a] - want["track:p" .. a])^2; dv = dv + (t["v" .. a] - want["track:v" .. a])^2 end
+	check("track", math.sqrt(d) < 1000 and math.sqrt(dv) < 1, string.format("SM with its payload: %.1f m, %.3f m/s from where it was saved (a frame's flight)", math.sqrt(d), math.sqrt(dv)))
 	local bad = C.compare(v, want, log)
 	check("channels", bad == 0, string.format("%d of %d channels as saved", #C.list - bad, #C.list))
 	C.cabin(check, "loaded")
