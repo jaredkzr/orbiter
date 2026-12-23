@@ -1,0 +1,76 @@
+// A ship's payload bay: the payloads it can take (a JSON file each), what lies
+// where, and what that adds up to. No Orbiter: the vessel attaches the payloads,
+// the window draws them. The bay counts in sections of 1 m, 0 the foremost.
+#pragma once
+#include <string>
+#include <vector>
+
+namespace osys {
+
+// a line of a payload's drawing [m]: u from its front end, q across (from above) or height (from the side)
+struct PayloadShape {
+	enum class Kind { Rect, Circle } kind = Kind::Rect;
+	enum class Style { Body, Fill, Line } style = Style::Body;
+	double u0 = 0, q0 = 0, u1 = 0, q1 = 0, r = 0;  // rect: two corners and the corner radius; circle: centre (u0, q0) and radius
+};
+
+struct PayloadType {
+	std::string id, name, note, mesh;
+	int length = 1;                   // sections
+	double mass = 0;                  // [kg] with all it holds
+	double cg = 0;                    // [m] its centre of mass from its front end
+	bool releasable = false;          // by its cargo key in flight
+	bool atAirlock = false;           // stands at the front, open to the airlock
+	int beds = 0;
+	double food = 0;                  // [person days] of food and water
+	double o2 = 0, hydrogen = 0;      // [kg], part of the mass
+	std::vector<PayloadShape> top, side;
+};
+
+bool LoadPayload (const std::string &jsonText, PayloadType &out, std::string &error);
+// every *.json of a folder, by name; a bad file is left out and named in errors
+std::vector<PayloadType> LoadPayloadFolder (const std::string &path, std::vector<std::string> &errors);
+
+struct BayItem { std::string type; int at = 0; };
+
+class PayloadBay {
+public:
+	enum class Why { Fits, Unknown, Full, FrontTaken, Aboard, NoRoom };
+
+	PayloadBay (std::vector<PayloadType> types, double frontZ, int sections = 5, int maxItems = 4);
+	const std::vector<PayloadType> &Types () const { return types; }
+	const PayloadType *Type (const std::string &id) const;
+	const std::vector<BayItem> &Items () const { return items; }   // from the front
+	int Sections () const { return sections; }
+
+	bool Fits (const std::string &type, int at, int skip = -1) const;  // skip: an item that does not count (the one being moved)
+	int Place (const std::string &type) const;                         // the foremost place it fits, -1: none
+	Why Refusal (const std::string &type) const;
+	bool Add (const std::string &type, int at);
+	bool Move (int item, int at);                                      // (the item's number may change: from the front)
+	int Step (int item, int dir) const;                                // the next place it fits towards dir, -1: none
+	bool Remove (int item);
+	void Clear () { items.clear (); }
+
+	double Mass () const;                                              // [kg]
+	double MomentZ () const;                                           // [kg m] about the ship's origin
+	int Beds () const;
+	double Food () const;
+	double O2 () const;
+	double Hydrogen () const;
+	// how long food, water and oxygen last [days]; shipFood [person days], shipO2 [kg]: the ship's own. No people: 0
+	double SupplyDays (int people, double shipFood, double shipO2) const;
+
+	std::string Save () const;                                         // "living_module 0 supply_pack 3", empty: "EMPTY"
+	bool Load (const std::string &line, std::string &error);           // all or nothing: a bad line leaves the bay as it is
+
+private:
+	void Sort ();
+	template<class F> double Sum (F f) const { double s = 0; for (auto &i : items) s += f (*Type (i.type)); return s; }
+	std::vector<PayloadType> types;
+	std::vector<BayItem> items;
+	double frontZ;
+	int sections, maxItems;
+};
+
+} // namespace osys
