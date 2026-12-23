@@ -6,6 +6,7 @@
 #include "DgvPanelDock.h"
 #include "DgvPanelRx.h"
 #include "DgvPanelSeat.h"
+#include "DgvPayloadMesh.h"
 #include "DgvPanelSys.h"
 #include <algorithm>
 #include <cmath>
@@ -22,7 +23,9 @@ VECTOR3 Eye () { return dgvpanel::ORIGIN + dgvpanel::W_AXIS * DISTANCE - dgvpane
 const VECTOR3 PASSENGER_EYE = _V(-0.62, 1.12, 4.78);         // in the front left one of the four seats (dgv_seat.py PASSENGERS)
 VECTOR3 OnPanel (double x, double v, double w) { return dgvpanel::ORIGIN + (_V(x, 0, 0) + dgvpanel::V_AXIS * v + dgvpanel::W_AXIS * w) * SCALE; }
 // click areas: a page's controls from AID_CONTROL on; seen from the seat each page has its own hundreds
-const int AID_TOP = 99, AID_CONTROL = 100, AID_PAGE = 200;
+const VECTOR3 MODULE_EYE = _V(0, 0.80, 1.35);               // in the living module, between table and galley (its floor: -0.49)
+const char *const MODULE_KEY[3] = {"mod_night", "mod_light", "mod_emer"};   // the keys on the module's wall (dgvliving::KEY)
+const int AID_MODULE = 95, AID_TOP = 99, AID_CONTROL = 100, AID_PAGE = 200;
 const struct { const char *key; int view; } PAGEKEY[] = {
 	{"KeyPageMain", DgvCockpit::MAIN}, {"KeyPageSys", DgvCockpit::SYSTEMS}, {"KeyPageDock", DgvCockpit::DOCKING},
 	{"KeyPageRx", DgvCockpit::REACTORS}, {"KeyPageSeat", DgvCockpit::SEAT},
@@ -197,6 +200,13 @@ void DgvCockpit::Init (int id, UINT meshidx)
 	fill = lamp (OnPanel (0, 0.35, 0.95), 3);
 	for (int i = 0; i < 2; i++) lens[i] = lamp (_V(i ? 0.34 : -0.34, 1.60, 4.86), 2.6);
 	lens[2] = lamp (_V(0, 1.05, 3.40), 2.0);
+	for (int i = 0; i < 2; i++) room[i] = lamp (_V(0, 0.90, i ? 2.0 : 0.65), 2.4);
+	const COLOUR4 red = {5e-3f, 4e-4f, 2.5e-4f, 0};
+	for (int i = 0; i < 2; i++) {
+		emer[i] = (LightEmitter*)ship.AddPointLight (dgvliving::ORIGIN + dgvliving::EMER[i], 2.4, 0.09, 0, 1, red, red, none);
+		emer[i]->SetVisibility (LightEmitter::VIS_COCKPIT), emer[i]->Activate (false);
+	}
+	room[2] = lamp (_V(0, 0.45, 0.7), 2.4);                // (between the beds: the lower ones' reading lamps, by night)
 }
 
 // Where the pages stand round the seat (DgvPanelSeat.h PLACE): turned to the pilot by yaw (right) and pitch (up), smaller
@@ -233,7 +243,7 @@ void DgvCockpit::Place (int p) const
 // until the pointer touches the screen's top edge. Over a windscreen it leaves the corners to the info boxes
 void DgvCockpit::Top () const
 {
-	VECTOR3 dir = dgvpanel::W_AXIS * -1.0, eye = view == PASSENGER ? PASSENGER_EYE : Eye ();
+	VECTOR3 dir = dgvpanel::W_AXIS * -1.0, eye = EyeAt ();
 	if (Seated () && oapiCameraInternal ()) {           // (the head turns, and the eye moves with it)
 		VECTOR3 g, p;
 		MATRIX3 R;
@@ -252,7 +262,7 @@ void DgvCockpit::Top () const
 
 void DgvCockpit::Lean ()
 {
-	if (!Seated () || !oapiCameraInternal ()) return;
+	if (!Seated () || view == MODULE || !oapiCameraInternal ()) return;
 	VECTOR3 g;
 	MATRIX3 R;
 	oapiCameraGlobalDir (&g);
@@ -262,12 +272,20 @@ void DgvCockpit::Lean ()
 	const double x = (yaw < 0 ? -0.32 : 0.32) * t * t * (3 - 2 * t);
 	if (std::fabs (x - leant) < 1e-4) return;
 	leant = x;
-	ship.SetCameraOffset ((view == PASSENGER ? PASSENGER_EYE : Eye ()) + _V(leant, 0, 0));
+	ship.SetCameraOffset (EyeAt () + _V(leant, 0, 0));
+}
+
+bool DgvCockpit::HasModule () const { return ship.Host ().Active () && ship.Host ().Sys ().Control ("module") != 0; }
+
+const VECTOR3 &DgvCockpit::EyeAt () const
+{
+	static VECTOR3 eye;
+	return eye = view == PASSENGER ? PASSENGER_EYE : view == MODULE ? MODULE_EYE : Eye ();
 }
 
 bool DgvCockpit::Load (int id)
 {
-	if (id < 0 || id > PASSENGER || id == BAR) return false;
+	if (id < 0 || id > MODULE || id == BAR || (id == MODULE && !HasModule ())) return false;
 	LetGo ();
 	view = id;
 	at = id >= SEAT ? MAIN : id;
@@ -276,27 +294,28 @@ bool DgvCockpit::Load (int id)
 		Place (i);
 	}
 	ship.SetMeshVisibilityMode (seat, Seated () ? MESHVIS_VC : MESHVIS_NEVER);
-	ship.SetCameraOffset (view == PASSENGER ? PASSENGER_EYE : Eye ());
+	ship.SetCameraOffset (EyeAt ());
 	fill->SetPosition (Seated () ? _V(0, 1.36, 5.55) : OnPanel (0, 0.35, 0.95));
 	if (Seated ()) {                                       // (level: the head turns about the upright)
-		ship.SetCameraDefaultDirection (_V(0,0,1));
-		ship.SetCameraRotationRange ((view == PASSENGER ? 0.55 : 0.9) * PI, 0.9 * PI, 0.5 * PI, 0.4 * PI);   // (a passenger: round by the aisle)
+		ship.SetCameraDefaultDirection (_V(0, 0, view == MODULE ? -1 : 1));
+		if (view == MODULE) ship.SetCameraRotationRange (PI, PI, 0.5 * PI, 0.45 * PI);
+		else ship.SetCameraRotationRange ((view == PASSENGER ? 0.55 : 0.9) * PI, 0.9 * PI, 0.5 * PI, 0.4 * PI);   // (a passenger: round by the aisle)
 	} else {
 		ship.SetCameraDefaultDirection (dgvpanel::W_AXIS * -1.0);
 		ship.SetCameraRotationRange (0.8 * PI, 0.8 * PI, 0.4 * PI, 0.4 * PI);
 	}
 	// (left, right, above, below)
-	const int next[PASSENGER + 1][4] = {{SEAT, REACTORS, SYSTEMS, DOCKING}, {SEAT, REACTORS, -1, MAIN}, {SEAT, REACTORS, MAIN, -1}, {MAIN, -1, SYSTEMS, DOCKING}, {}, {PASSENGER, MAIN, SYSTEMS, DOCKING}, {-1, SEAT, -1, -1}};
+	const int next[MODULE + 1][4] = {{SEAT, REACTORS, SYSTEMS, DOCKING}, {SEAT, REACTORS, -1, MAIN}, {SEAT, REACTORS, MAIN, -1}, {MAIN, -1, SYSTEMS, DOCKING}, {}, {PASSENGER, MAIN, SYSTEMS, DOCKING}, {HasModule () ? MODULE : -1, SEAT, -1, -1}, {-1, PASSENGER, -1, -1}};
 	oapiVCSetNeighbours (next[view][0], next[view][1], next[view][2], next[view][3]);
 	static VCMFDSPEC mfd[2] = {};
 	const UINT mesh = page[MAIN].mesh;
 	mfd[0].nmesh = mfd[1].nmesh = mesh, mfd[0].ngroup = dgvpanel::G_MfdLDisplay, mfd[1].ngroup = dgvpanel::G_MfdRDisplay;
 	oapiVCRegisterMFD (MFD_LEFT, &mfd[0]);
 	oapiVCRegisterMFD (MFD_RIGHT, &mfd[1]);
-	if (hud.size > 0 && view != PASSENGER) oapiVCRegisterHUD (&hud);
+	if (hud.size > 0 && view < PASSENGER) oapiVCRegisterHUD (&hud);
 	oapiVCRegisterArea (AID_TOP, PANEL_REDRAW_NEVER, PANEL_MOUSE_IGNORE);   // (first, so that a control on it is found over it)
 	Top ();
-	for (int p = 0; p < NPAGE; p++) if (InView (p) && view != PASSENGER) {   // (out of a passenger's reach)
+	for (int p = 0; p < NPAGE; p++) if (InView (p) && view < PASSENGER) {   // (out of a passenger's reach)
 		const auto &parts = page[p].parts;
 		for (size_t i = 0; i < parts.size (); i++) {
 			const int aid = AID_CONTROL + (p == view ? 0 : p * AID_PAGE) + (int)i;
@@ -305,6 +324,12 @@ bool DgvCockpit::Load (int id)
 			oapiVCRegisterArea (aid, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBPRESSED | PANEL_MOUSE_LBUP | PANEL_MOUSE_RBDOWN | PANEL_MOUSE_RBPRESSED | PANEL_MOUSE_RBUP);
 			oapiVCSetAreaClickmode_Quadrilateral (aid, q[0], q[1], q[2], q[3]);
 		}
+	}
+	if (view == MODULE) for (int i = 0; i < 3; i++) {
+		oapiVCRegisterArea (AID_MODULE + i, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN);
+		const VECTOR3 k = dgvliving::ORIGIN + dgvliving::KEY[i];
+		const double w = 0.064, h = 0.036;                 // (half a key; the wall faces aft)
+		oapiVCSetAreaClickmode_Quadrilateral (AID_MODULE + i, k + _V(-w, h, 0), k + _V(w, h, 0), k + _V(-w, -h, 0), k + _V(w, -h, 0));
 	}
 	leant = 0;
 	shown = fresh = seated = true;
@@ -320,6 +345,8 @@ void DgvCockpit::Leave ()
 	for (LightEmitter *l : flood) l->Activate (false);
 	fill->Activate (false);
 	for (LightEmitter *l : lens) l->Activate (false);
+	for (LightEmitter *l : room) l->Activate (false);
+	for (LightEmitter *l : emer) l->Activate (false);
 	Hull (true);
 }
 
@@ -448,7 +475,11 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &m)
 {
 	int i = id - AID_CONTROL, p = i < 0 ? 0 : i / AID_PAGE;
 	i -= p * AID_PAGE;
-	if (view == PASSENGER) return false;
+	if (view == MODULE && id >= AID_MODULE && id < AID_MODULE + 3) {
+		const char *key = MODULE_KEY[id - AID_MODULE];
+		return ship.Host ().SetControl (key, ship.Host ().Sys ().Control (key) ? 0 : 1);
+	}
+	if (view >= PASSENGER) return false;
 	if (view != SEAT && !p) p = view;                      // (the page alone in view: from 100 on)
 	if (i < 0 || p >= NPAGE || !InView (p) || i >= (int)page[p].parts.size ()) return false;
 	at = p;
@@ -542,7 +573,7 @@ void DgvCockpit::Step (double dt)
 	if (power && !powered && !fresh) upAt = oapiGetSysTime ();   // (not a page opened on a running ship)
 	powered = power;
 	if (fresh) lightShown = -1, frostShown = -1, drawnAt = -1;
-	if (seated && Seated ()) oapiCameraSetCockpitDir (0, (view == SEAT ? -10 : -4) * RAD);   // (the first look: the panel's upper half and the windscreen)
+	if (seated && Seated ()) oapiCameraSetCockpitDir (0, (view == SEAT || view == MODULE ? -10 : -4) * RAD);   // (the first look: the panel's upper half and the windscreen)
 	seated = false;
 	Lean ();
 	Top ();
@@ -559,6 +590,12 @@ void DgvCockpit::Step (double dt)
 	}
 	fill->Activate (cabin > 0);
 	fill->SetIntensity (cabin);
+	if (view == MODULE && !HasModule ()) { oapiSetPanel (PASSENGER); return; }   // (taken off meanwhile)
+	const bool night = HasModule () && ship.Host ().Sys ().Control ("mod_night") != 0;
+	double supply = 0;                                     // the module's lamps hang on its own supply, the emergency lamps on a battery
+	const bool lit = HasModule () && Seated () && ship.Host ().Sys ().Control ("mod_light") != 0 && ship.Host ().Channel ("sys:load:module_env", supply) && supply > 0;
+	for (LightEmitter *l : emer) l->Activate (HasModule () && Seated () && ship.Host ().Sys ().Control ("mod_emer") != 0);
+	for (LightEmitter *l : room) l->Activate (lit && (night || l != room[2])), l->SetIntensity (night ? 0.7 : 1.6);
 	for (LightEmitter *l : lens) l->Activate (cabin > 0 && Seated ()), l->SetIntensity ((l == lens[2] ? 1.8 : 0.7) * cabin);
 	// the panel light: a flood lamp under the glare shield, and the lettering lit from behind
 	const double lamp = power ? light : 0;

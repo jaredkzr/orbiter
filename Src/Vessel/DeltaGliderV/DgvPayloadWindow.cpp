@@ -2,11 +2,13 @@
 #include "DgvPayloadWindow.h"
 #include "DeltaGliderV.h"
 #include "DgvBayLines.h"
+#include "DgvCockpit.h"
 #include "DgvUi.h"
 #include "imgui.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 using osys::PayloadShape;
 using osys::PayloadType;
@@ -289,6 +291,18 @@ void DgvPayloadWindow::Sums ()
 	if (ImGui::Button ("+##people", ImVec2 (b, 0))) ship.Board (people);
 	ImGui::EndDisabled ();
 	Value ("Beds", draft.Beds () ? std::to_string (draft.Beds ()) : "none");
+	if (ship.Host ().Active () && ship.Host ().Sys ().Control ("module") != 0) {   // the living module: day or night, a look inside
+		const bool night = ship.Host ().Sys ().Control ("mod_night") != 0;
+		const float w = (ImGui::GetContentRegionAvail ().x - 8 * u) / 2;
+		if (ImGui::Button (night ? "Table up, beds away##night" : "Beds down##night", ImVec2 (w, 0))) ship.Host ().SetControl ("mod_night", night ? 0 : 1);
+		ImGui::SameLine (0, 8 * u);
+		if (ImGui::Button ("Look inside##module", ImVec2 (w, 0))) oapiSetPanel (DgvCockpit::MODULE);
+		for (const auto &[name, control] : {std::pair {"Lights", "mod_light"}, std::pair {"Emergency lights", "mod_emer"}}) {
+			bool on = ship.Host ().Sys ().Control (control) != 0;
+			if (ImGui::Checkbox (name, &on)) ship.Host ().SetControl (control, on ? 1 : 0);
+			if (!std::strcmp (control, "mod_light")) ImGui::SameLine (w + 8 * u + ImGui::GetStyle ().WindowPadding.x);
+		}
+	}
 	char s[32] = "no data";
 	if (ship.Host ().Active ()) {
 		const double d = draft.SupplyDays (people, kg ("food"), kg ("o2"));

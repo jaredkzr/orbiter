@@ -3241,6 +3241,16 @@ bool Scene::CockpitOf (OBJHANDLE hVessel) const
 	return !inView && oapiCameraInternal () && oapiCameraTarget () == hVessel;
 }
 
+bool Scene::CabinOf (const VESSEL *vessel) const
+{
+	if (CockpitOf (vessel->GetHandle ())) return true;
+	if (inView || !oapiCameraInternal ()) return false;
+	const OBJHANDLE ship = oapiCameraTarget ();
+	for (DWORD i = 0, n = vessel->AttachmentCount (true); i < n; i++)
+		if (ship && vessel->GetAttachmentStatus (vessel->GetAttachmentHandle (true, i)) == ship) return true;
+	return false;
+}
+
 void Scene::SetInside (bool on)
 {
 	hiddenGroups = on ? VkMesh::GRP_HIDDEN | VkMesh::GRP_OUTSIDE : VkMesh::GRP_HIDDEN;

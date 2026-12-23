@@ -187,3 +187,15 @@ Round 3 notes: the wing's black leading-edge band is part of the livery line in 
 `inband`): its width by station is the cage's old edge row, and past the tip's corner it keeps its line straight
 across the tip into the fin, by position alone. `L.fillet (..., cut=(normal, offset, back))` stops a fillet at a
 plane with its full section and a flat end face; the nacelle fillet ends so at the hinge line.
+
+## The payloads
+
+`dgv_payload_paint.py <work> <Textures dir> [names]` paints the materials (`dgvl_*`), labels and displays; `dgv_payloads.py`
+builds all six payloads and the living module's inside:
+
+    python dgv_payload_paint.py out/payload/tex Textures
+    blender -b --factory-startup -P dgv_payloads.py -- out/payload [ids]
+
+It writes `Meshes/DeltaGliderV/Payloads/*.msh` and `Src/Vessel/DeltaGliderV/DgvPayloadMesh.h` (groups, hinges, keys and lamps of
+the inside). Sizes come from the payloads' json files; what sticks out of its place is reported. The displays' places are in
+SCREEN and again in `DgvPayload.cpp` (Screen), which draws them live.

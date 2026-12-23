@@ -207,6 +207,26 @@ lua check ("no_boarding", not v:set_channel ("dgv:passengers", 3) and v:get_chan
 lua oapi.set_panel (5)
 wait 10
 
+# standing in the living module: day or night, lamps, emergency lamps on its wall
+lua oapi.set_panel (7)
+wait 120
+lua check ("module_view", vessel.get_focusinterface():get_cameraoffset ().z < 2, "the eye is not in the living module")
+lua look (128, -4)
+wait 25
+click @vc.96
+wait 3
+lua is ("module_lights", ctl ("mod_light"), 0)
+click @vc.97
+wait 3
+lua is ("module_emergency", ctl ("mod_emer"), 1)
+lua oapi.set_cameracockpitdir (math.rad (-140), 0)
+wait 25
+click @vc.95
+wait 3
+lua is ("module_night", ctl ("mod_night"), 1)
+lua oapi.set_panel (5)
+wait 10
+
 # and back to a page by its key
 lua look (0, -30)
 wait 25

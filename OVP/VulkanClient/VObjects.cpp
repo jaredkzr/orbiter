@@ -624,6 +624,7 @@ void VVessel::Render (RenderPass pass)
 {
 	bool internal = scene->CockpitOf (hObj);
 	bool vc = internal && oapiCockpitMode() == COCKPIT_VIRTUAL;
+	const bool inCabin = scene->CabinOf (vessel);
 	Mat4 mv = scene->ModelView (gpos, grot);
 	scene->Sunlight (gpos);
 	scene->SetObjectGlassGlow (glassGlow);
@@ -657,7 +658,7 @@ void VVessel::Render (RenderPass pass)
 			visible = (rec.visMode & MESHVIS_COCKPIT) || (vc && (rec.visMode & MESHVIS_VC)) || (rec.visMode & MESHVIS_EXTPASS);
 		if (!visible) continue;
 		Mat4 meshMv = mv * rec.xf;
-		scene->SetCabin (internal && rec.mesh->IsCabin ());
+		scene->SetCabin (inCabin && rec.mesh->IsCabin ());
 		scene->SetInside (internal);
 		scene->DrawMesh (rec.mesh.get(), meshMv, pass, &rec.grpTransform, &rec.grpVisible,
 			(m < ovr.size() && !ovr[m].empty()) ? &ovr[m] : nullptr,

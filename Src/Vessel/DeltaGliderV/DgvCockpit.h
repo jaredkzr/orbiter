@@ -18,8 +18,9 @@ public:
 	~DgvCockpit ();
 	// The pages, and the virtual cockpit positions they are: Systems above Main, Docking below, Reactors to the right;
 	// BAR: the strip of page keys under every one of them (no position). SEAT: the position in the pilot's seat, to its left;
-	// PASSENGER: in a passenger's, further to the left: to look, nothing there is in reach
-	enum PageId { MAIN, SYSTEMS, DOCKING, REACTORS, BAR, NPAGE, SEAT = NPAGE, PASSENGER };
+	// PASSENGER: in a passenger's, further to the left: to look, nothing there is in reach; MODULE: standing in the living
+	// module, if it is aboard, further on: its DAY/NIGHT switch is in reach
+	enum PageId { MAIN, SYSTEMS, DOCKING, REACTORS, BAR, NPAGE, SEAT = NPAGE, PASSENGER, MODULE };
 	void Init (int page, UINT mesh);                    // a page's mesh index: its animations (clbkSetClassCaps)
 	void InitSeat (UINT mesh) { seat = mesh; }          // the 3D cockpit's shell: seat, housings
 	bool Load (int id);                                 // clbkLoadVC
@@ -57,6 +58,8 @@ private:
 	VECTOR3 InPlace (int p, const VECTOR3 &q) const;    // a point of a page's mesh, where the mesh stands in this view
 	void Place (int p) const;                           // the page's mesh to its place
 	void Lean ();                                       // seated, looking back: the head goes round its own headrest
+	const VECTOR3 &EyeAt () const;                      // the eye of this view, before it leans
+	bool HasModule () const;
 	double leant = 0;                                   // [m] to the right
 	void Top () const;                                  // the area that keeps the menu bar out of the view
 	void StepPage (double dt, bool power);
@@ -121,6 +124,8 @@ private:
 	bool AllLamps () const { return held == "KeyLampTest" || Awake () < 1.5; }
 	LightEmitter *flood[4] = {};                        // under the glare shield
 	LightEmitter *fill = nullptr;                       // the cabin lamps' light, from behind the pilot
+	LightEmitter *emer[2] = {};                         // its emergency lamps
+	LightEmitter *room[3] = {};                         // the living module's lamps
 	LightEmitter *lens[3] = {};                         // the two in the ceiling and the airlock's, seen from the seat
 	double cabin = 0;
 	double light = 0.4, lightShown = -1, frostShown = -1;                // the PANEL knob

@@ -232,7 +232,8 @@ to see the panels:
   below Main, and free look (drag with the right mouse button, or Alt and the arrow keys; looking back, the head leans round
   the headrest). Everything works there as on its page. The page keys under Main lead back.
 
-Ctrl+Left once more is a **passenger's seat**: a view only, nothing is in reach (Ctrl+Right leads back).
+Ctrl+Left once more is a **passenger's seat**: a view only, nothing is in reach (Ctrl+Right leads back). With the living
+module aboard, Ctrl+Left leads on into it.
 
 The menu bar keeps out of both; the pointer at the screen's upper edge brings it back. Over Systems, Docking and Reactors
 the info boxes in the corners hide too.
@@ -368,7 +369,7 @@ lines starts running.
 
 The bay counts in five sections of 1 m, 0 the foremost, and takes up to four payloads: living module (3 m, only at the
 front, open to the airlock), satellite (2), medium and small crate (2, 1), supply pack (1), hydrogen tank (2). It is empty
-by default. For now the payloads are plain boxes.
+by default.
 
 The **payload window** (PAYLOAD BAY on the Docking page, or Alt+P) draws the bay to scale from above and from the side. Landed,
 stopped and with the bay doors open, choose a plan or add payloads from the list (pointed at, one shows where it would go),
@@ -381,6 +382,16 @@ window only shows.
 (up to eight, first on the left). It stays there, also in a saved scenario, on any ground. What stands within 20 m of a
 landed ship with its bay doors open is listed under the drawings and loads into the foremost place it fits. Living module,
 tank and supply pack are fixed to the ship.
+
+**In the living module** (Ctrl+Left from the passenger's seat, or Look inside in the payload window): by day two benches and a
+table for four, by night the table folds down against the rear wall and four beds come out. The wall panel beside the washroom shows
+its air, temperature and the days the supplies last. Its keys, also in the payload window:
+
+| Key | Control | |
+|---|---|---|
+| DAY / NIGHT | `mod_night` | table up or beds down (12 s); by night the reading lamps burn in place of the ceiling lamps |
+| LIGHTS | `mod_light` | the module's lamps; they need its supply (`module_env`: main bus A, bay breaker) |
+| EMER | `mod_emer` | red emergency lamps on a battery of their own: they burn with the ship dark (the battery does not run down) |
 
 
 - Each payload is a vessel of its own, attached in the bay (class `DGV_<id>`, name `<ship>-<id>`). Its mass and inertia
@@ -400,6 +411,7 @@ tank and supply pack are fixed to the ship.
 - On the ground: `set_down:<key>` and `take_up:<vessel name>`, `dgv:nearby` (how many can be taken up); recorded as
   `PAYLOAD_DOWN <section> <x> <z>` and `PAYLOAD_UP <vessel name>`.
 - Action `window:payload` opens or shuts the window (channel `dgv:payload_window`).
+- The module's own channel `dgv:night` (on the vessel `<ship>-living_module`): 0 day, 1 night, between while it changes.
 - Channels: `dgv:payload` (kg), `dgv:payloads` (how many), `dgv:cg` (the centre of mass, z in m).
 - Every load the bay can hold takes off and lands on the control surfaces alone: the heaviest is 4950 kg, the centre of mass
   stays between z -1.26 and -0.60 (`Scenario.DGVPayloadFlightTest`; -0.62 was flown before the bay's tank fed the ship,

@@ -63,6 +63,21 @@
    "initial": 1
   },
   {
+   "id": "mod_night",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "mod_light",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "mod_emer",
+   "positions": 2,
+   "initial": 0
+  },
+  {
    "id": "bay_power",
    "positions": 2,
    "initial": 0
