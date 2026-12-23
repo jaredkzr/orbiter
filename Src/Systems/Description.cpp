@@ -311,6 +311,15 @@ void Parse(const json& j, Description& d)
 		l.area = NumMin(o, w, "area", 0, 0, false, true);
 		d.links.push_back(l);
 	}
+	for (size_t i = 0; i < Arr(cb, "fans", "cabin").size(); i++) {
+		const json& o = cb["fans"][i]; std::string w = "cabin." + At("fans", i);
+		FanDesc f; f.a = Str(o, w, "a"); f.b = Str(o, w, "b");
+		volumes.Need(w, "a", f.a); volumes.Need(w, "b", f.b);
+		if (f.a == f.b) Fail(w, "a fan needs two different volumes");
+		f.load = Str(o, w, "load"); loads.Need(w, "load", f.load, true);
+		f.rate = NumMin(o, w, "rate", 0, 0, false, true);
+		d.fans.push_back(f);
+	}
 
 	if (const json* p = Find(j, "presets")) {
 		if (!p->is_object()) Fail("presets", "must be an object");

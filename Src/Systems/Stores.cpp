@@ -51,7 +51,7 @@ void Stores::SetMass(int i, double kg)
 double Stores::TotalMass() const
 {
 	double m = 0;
-	for (const auto& it : items) m += it.mass;
+	for (const auto& it : items) if (it.kind != "food") m += it.mass;
 	return m;
 }
 

@@ -33,7 +33,7 @@ becomes that chamber, with a door to the cabin (new, in the rear wall) and one t
 | 2 | Payload files **done** | one JSON each, with its line drawing from above and from the side, read from a folder; the six of the first set; bad files refused with a reason | Catch2; every shipped file loads and fits |
 | 3 | Payload vessels **done** | crates, satellite, module, tank, supply pack as attached vessels; mass counted; `aeroCentre` with the payload | scenario: thrust and mass right, empty bay flies exactly as today |
 | 4 | Balance limits **done** | takeoff, flight and landing at both ends of the range, tanks full and empty; limits measured, not guessed | `DGVTakeoffTest`, `DGVAeroTest` loaded |
-| 5 | Systems parts | module's air volume, link and loads; supply pack's oxygen; tank's hydrogen; food and water as stores | Catch2 on the shipped file: four people for a week; save and load |
+| 5 | Systems parts **done** | module's air volume, link and loads; supply pack's oxygen; tank's hydrogen; food and water as stores | Catch2 on the shipped file: four people for a week; save and load |
 | 6 | Release | cargo keys: arm, release by spring; doors open; fixed payloads refused | scenario: separates cleanly, recoil right; `Input.DGVPanel` |
 | 7 | Payload window | **a schematic of the real bay, not abstract slots** (user, 2026-12-22): line drawing from above and from the side with hull, bay frames, doors, airlock and cabin seats, the payloads drawn to scale, dragged or clicked; as in the mock-up; button on the Docking page, hotkey second; only shows in flight | input test: load, apply, undo, refused in flight |
 | 8 | Unload on the ground | crate set down beside the ship and taken up again; saved | scenario: unload, save, reload, load |
@@ -49,6 +49,12 @@ Tasks 3 and 4: module `DgvPayload`, classes `DGV_<id>`, stand-in meshes (`payloa
 balance bar is z -1.26 to -0.60, and no load of the first set is refused for balance. Not done: a load changed during a
 recording is not played back (task 7). Found on the way: the main engines pushed 5 cm below the centre of mass and pitched the
 ship up in a burn; now through it. A payload needs a class file besides its own file and mesh.
+
+Task 5: the module's air, fan and load are in the shipped `systems.json`, switched by the control `module`, which the ship
+sets while a payload `atAirlock` is aboard (no engine parts that come and go). New in the engine: `fans` (a link only levels
+the pressure, so CO2 never mixed) and stores of kind `food` (person days, no mass). Payloads keep their own contents
+(`BayItem`) and top up the ship's o2, food and main tank. For task 9: the link cabin-module has no door yet. For task 10: the
+module has no thermal node of its own (its heat goes to the cabin's). Running out of food has no effect on the crew.
 
 End: full serial ctest with M6. Out of scope: catching a satellite again, a manipulator arm, store transfer between docked
 ships (moved to after M6 unless the user wants it sooner).

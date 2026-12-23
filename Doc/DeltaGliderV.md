@@ -342,18 +342,24 @@ lines starts running.
 
 The bay counts in five sections of 1 m, 0 the foremost, and takes up to four payloads: living module (3 m, only at the
 front, open to the airlock), satellite (2), medium and small crate (2, 1), supply pack (1), hydrogen tank (2). It is empty
-by default. For now the payloads are plain boxes with their mass; what they hold (air, oxygen, hydrogen, beds) does not
-work yet, and there is no window or release key.
+by default. For now the payloads are plain boxes, and there is no window or release key.
 
 - Each payload is a vessel of its own, attached in the bay (class `DGV_<id>`, name `<ship>-<id>`). Its mass and inertia
   count in the ship's flight, and it moves the centre of mass the aerodynamics turn about.
 - Scenario: `PAYLOAD <id> <section> ...`, for example `PAYLOAD living_module 0 supply_pack 3`. The vessels are made if the
   scenario does not have them. A line that does not fit is refused as a whole (see Orbiter.log).
+- What they hold goes into the ship's own tanks as those empty: oxygen and food from the supply pack, food from the living
+  module, hydrogen at 10 kg/s from the tank (full thrust burns 8). Their mass falls with it. A payload that stays aboard
+  when the load is changed keeps what is left in it. Saved as `PAYLOAD_LEFT <section> <food> <oxygen> <hydrogen>`.
+- The living module's air (8.4 m³) joins the cabin's; its fan mixes the two while the bay breaker is closed (250 W).
+- The ship itself carries food and water for 4 person days. Nothing happens to the crew when it runs out;
+  `dgv:supplies` gives the days left (food or oxygen, whichever ends first).
 - The load changes only while the ship stands landed with the bay doors open (from Lua, `v:do_action("payload:<as the
   line>")`, `payload:EMPTY` to clear it).
 - Channels: `dgv:payload` (kg), `dgv:payloads` (how many), `dgv:cg` (the centre of mass, z in m).
 - Every load the bay can hold takes off and lands on the control surfaces alone: the heaviest is 4950 kg, the centre of mass
-  stays between z -1.26 and -0.60 (`Scenario.DGVPayloadFlightTest`).
+  stays between z -1.26 and -0.60 (`Scenario.DGVPayloadFlightTest`; -0.62 was flown before the bay's tank fed the ship,
+  since then hydrogen moves aft during the take-off run and it leaves the ground at -0.75).
 - A new payload: `Config/DeltaGliderV/Payloads/<id>.json` (sizes, mass, contents, its drawing), a class file
   `Config/Vessels/DGV_<id>.cfg` like the others and a mesh. `Systems.PayloadBay` checks the file and every combination.
 

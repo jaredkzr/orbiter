@@ -47,6 +47,7 @@ struct RegulatorDesc { std::string volume, store, load; double setpoint = 21000,
 struct ScrubberDesc { std::string volume, load; double rate = 0; };
 struct LeakDesc { std::string volume; double area = 0; };
 struct LinkDesc { std::string a, b, control; double area = 0; }; // b (or a) may be "outside"
+struct FanDesc { std::string a, b, load; double rate = 0; };       // ventilation: rate [m³/s] each way, while its load is powered
 
 struct Description {
 	std::vector<ControlDesc> controls;
@@ -67,6 +68,7 @@ struct Description {
 	std::vector<ScrubberDesc> scrubbers;
 	std::vector<LeakDesc> leaks;
 	std::vector<LinkDesc> links;
+	std::vector<FanDesc> fans;
 	std::map<std::string, std::map<std::string, double>> presets;           // name -> control -> value
 	std::map<std::string, std::map<std::string, double>> alertOverrides;    // code -> level -> threshold
 };

@@ -43,7 +43,7 @@ Values are clamped to the range; switch values are rounded.
 
 ### stores
 
-`id`, `kind` (`o2`, `h2`, or anything else = generic), `capacity` [kg]
+`id`, `kind` (`o2`, `h2`, `food` = person days of food and water, eaten by the crew and without mass; or anything else = generic), `capacity` [kg]
 (required), `initial` fill fraction (1). Fuel cells use the first store of
 kind `o2` and of kind `h2`. Propellant is **not** a store: it stays in
 Orbiter's tanks (a host may mirror main propellant into an APU's store).
@@ -151,6 +151,7 @@ stable at any step; a 3600 s step stays within ~2 K of 10 s steps.
 - `regulators`: `{volume, store, load, setpoint (21000 Pa), maxFlow (1e-4 kg/s)}` — adds O₂ from its store toward the set pO₂ while its load is powered.
 - `scrubbers`: `{volume, load, rate [kg/s] (required)}` — removes CO₂ while powered.
 - `leaks`: `{volume, area [m²]}` — always open to outside (4e-9 m² ≈ 0.1 kg/day, a real cabin).
+- `fans`: `{a, b, rate [m³/s] (required), load}` — ventilation: as much air each way between two volumes while powered (links only level the pressure).
 - `links`: `{a, b, area, control}` — a valve or hatch between two volumes or a volume and `outside`, open while its control is on.
 
 Each volume holds moles of O₂, CO₂ and an inert fill; its temperature is its

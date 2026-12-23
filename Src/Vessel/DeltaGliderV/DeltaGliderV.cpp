@@ -33,6 +33,7 @@ const VECTOR3 ROT_DRAG = {0.30, 0.16, 0.11};       // resistance to turning (Set
 const double RCS_PITCH = 4.0e4, RCS_YAW = 3.0e4, RCS_ROLL = 3.0e4;   // [Nm] its couples in pitch and yaw
 const double ISP = 4e4;
 const char *PAYLOAD_DIR = "Config/DeltaGliderV/Payloads";
+const double BAY_FEED = 10;                       // [kg/s] hydrogen from a tank in the bay into the ship's (full thrust burns 8)
 const double BAY_FRONT = 2.9;                     // [m] z of the bay's front wall
 const double RAD_MAX_DYNP = 5e3;                 // [Pa] the radiator and the bay doors will not open above this
 const double HOVER_DOOR_SHUT = 5.0;              // [s] the hover doors shut this long after the hover engines were last asked for thrust
@@ -667,6 +668,10 @@ void DeltaGliderV::clbkLoadStateEx (FILEHANDLE scn, void *status)
 			bayPending = true;
 			continue;
 		}
+		if (!std::strncmp (s, "PAYLOAD_LEFT ", 13)) {
+			if (!bay->LoadContents (s + 13)) oapiWriteLogV ("DeltaGliderV: %s: line not used: %s", GetName (), s);
+			continue;
+		}
 		bool used = false;
 		for (int i = 0; i < NDOOR && !used; i++) {
 			size_t n = std::strlen (DOOR_EVENT[i]);
@@ -714,6 +719,7 @@ void DeltaGliderV::clbkSaveState (FILEHANDLE scn)
 		oapiWriteScenario_string (scn, (char*)"FROST", buf);
 	}
 	if (!bay->Items ().empty ()) oapiWriteScenario_string (scn, (char*)"PAYLOAD", (char*)bay->Save ().c_str ());
+	for (auto &l : bay->SaveContents ()) oapiWriteScenario_string (scn, (char*)"PAYLOAD_LEFT", (char*)l.c_str ());
 	host.SaveState (scn);
 }
 
@@ -759,7 +765,27 @@ void DeltaGliderV::CheckBay ()
 		bayPending = false;
 		for (auto &i : bay->Items ()) if (!Payload (i.at)) MakePayload (i);
 	}
-	for (int i = (int)bay->Items ().size () - 1; i >= 0; i--) if (!Payload (bay->Items ()[i].at)) bay->Remove (i);
+	bool module = false;
+	for (int i = (int)bay->Items ().size () - 1; i >= 0; i--) {
+		const osys::BayItem &item = bay->Items ()[i];
+		OBJHANDLE h = Payload (item.at);
+		if (!h) { bay->Remove (i); continue; }
+		VESSEL *p = oapiGetVesselInterface (h);
+		const double m = bay->ItemMass (item);
+		if (std::fabs (p->GetEmptyMass () - m) > 1e-6) p->SetEmptyMass (m);
+		if (bay->Type (item.type)->atAirlock) module = true;
+	}
+	if (host.Active () && (host.Sys().Control ("module") != 0) != module) host.SetDerived ("module", module ? 1 : 0);
+}
+
+void DeltaGliderV::FeedFromBay (double simdt)
+{
+	if (bay->Items ().empty () || !(simdt > 0)) return;
+	if (host.Active ()) bay->Feed (host.Sys().Store ());
+	const double have = GetPropellantMass (ph_main), room = std::min (GetPropellantMaxMass (ph_main) - have, BAY_FEED * simdt);
+	if (room <= 0) return;
+	const double got = bay->TakeHydrogen (room);
+	if (got > 0) SetPropellantMass (ph_main, have + got);
 }
 
 std::string DeltaGliderV::BayLocked () const
@@ -777,11 +803,15 @@ bool DeltaGliderV::LoadBay (const osys::PayloadBay &next)
 	CheckBay ();
 	struct Old { osys::BayItem item; OBJHANDLE h; };
 	std::vector<Old> old;
+	std::vector<std::pair<int, osys::BayItem>> left;           // (a payload that stays aboard keeps what is left in it)
+	bool hadModule = false, hasModule = false;
+	for (auto &i : bay->Items ()) hadModule |= bay->Type (i.type)->atAirlock;
+	for (auto &i : next.Items ()) hasModule |= next.Type (i.type)->atAirlock;
 	for (auto &i : bay->Items ()) old.push_back ({i, Payload (i.at)});
 	std::vector<osys::BayItem> want = next.Items ();
 	auto take = [&](const osys::BayItem &w, bool same) {
 		for (auto o = old.begin (); o != old.end (); ++o)
-			if (o->item.type == w.type && (!same || o->item.at == w.at)) { OBJHANDLE h = o->h; old.erase (o); return h; }
+			if (o->item.type == w.type && (!same || o->item.at == w.at)) { OBJHANDLE h = o->h; left.push_back ({w.at, o->item}); old.erase (o); return h; }
 		return (OBJHANDLE)nullptr;
 	};
 	// those that stay where they are; then those that move; the rest is taken off or made
@@ -793,6 +823,8 @@ bool DeltaGliderV::LoadBay (const osys::PayloadBay &next)
 	for (auto &o : old) { off (o.h); oapiDeleteVessel (o.h); }
 	std::string err;
 	bay->Load (next.Save (), err);
+	for (auto &l : left) bay->SetContents (l.first, l.second);
+	if (hasModule && !hadModule && host.Active ()) host.Sys().Air ().SetGas ("module", 21000, 40, 80000);      // (it comes with fresh air)
 	for (auto &q : put) {
 		if (!q.second) { MakePayload (q.first); continue; }
 		PlaceSlot (q.first);
@@ -995,6 +1027,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 			GetThrusterGroupLevel (THGROUP_RETRO), 2 * retroMax, 0.5);
 		host.SetThrustDemand (ids[i], demand[i]);
 	}
+	FeedFromBay (simdt);
 	CheckBay ();
 	WarpGuard ();
 	bool stepped = host.PreStep (simt, simdt, dryMass);
@@ -1378,6 +1411,11 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			if (name == "dgv:passengers") { c->value = Passengers (); return 1; }
 			if (name == "dgv:cg") { c->value = aeroCentre.z; return 1; }
 			if (name == "dgv:payload") { c->value = bay->Mass (); return 1; }
+			if (name == "dgv:supplies") {                          // [days] food, water and oxygen last for those aboard
+				auto kg = [&](const char *id) { double x = 0; host.Channel (std::string ("sys:store:") + id, x); return x; };
+				c->value = bay->SupplyDays (1 + Passengers (), kg ("food"), kg ("o2"));
+				return 1;
+			}
 			if (name == "dgv:payloads") { c->value = (double)bay->Items ().size (); return 1; }
 			if (name == "dgv:locked") { c->value = host.CrewLocked () ? 1 : 0; return 1; }
 			return host.Channel (name, c->value) ? 1 : 0;

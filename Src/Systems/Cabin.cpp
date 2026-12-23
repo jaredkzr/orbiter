@@ -126,6 +126,7 @@ void Cabin::Step(double dt, const Environment& env, const NumFn& temp, const Num
 		Vol& v = vols[crewVol];
 		v.nO2 = std::max(0.0, v.nO2 - crew * kO2PerPersonDay / kDay * dt / kMolarO2);
 		v.nCO2 += crew * kCO2PerPersonDay / kDay * dt / kMolarCO2;
+		stores->Draw(stores->FindKind("food"), crew * dt / kDay);
 	}
 	for (auto& r : desc.regulators) {
 		int i = Index(r.volume);
@@ -153,6 +154,17 @@ void Cabin::Step(double dt, const Environment& env, const NumFn& temp, const Num
 		if (a < 0 && b < 0) continue;
 		if (a < 0) Flow(&vols[b], nullptr, l.area, dt, env);
 		else Flow(&vols[a], b >= 0 ? &vols[b] : nullptr, l.area, dt, env);
+	}
+	// ventilation: as much air each way, so each gas nears an equal concentration (exact, for long steps)
+	for (auto& f : desc.fans) {
+		int a = Index(f.a), b = Index(f.b);
+		if (a < 0 || b < 0 || !(f.load.empty() || loadPowered(f.load))) continue;
+		const double va = vols[a].d.volume, vb = vols[b].d.volume;
+		const double part = (1 - std::exp(-f.rate * (1 / va + 1 / vb) * dt)) * va * vb / (va + vb);
+		for (auto n : {&Vol::nO2, &Vol::nCO2, &Vol::nInert}) {
+			const double moved = (vols[a].*n / va - vols[b].*n / vb) * part;
+			vols[a].*n -= moved; vols[b].*n += moved;
+		}
 	}
 }
 

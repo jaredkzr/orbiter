@@ -1,9 +1,11 @@
 // A ship's payload bay: payload files, placing, sums.
 #include "PayloadBay.h"
 #include "Cabin.h"
+#include "Stores.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -191,7 +193,8 @@ void PayloadBay::Sort () { std::sort (items.begin (), items.end (), [](const Bay
 bool PayloadBay::Add (const std::string &type, int at)
 {
 	if (!Fits (type, at)) return false;
-	items.push_back ({type, at});
+	const PayloadType *t = Type (type);
+	items.push_back ({type, at, t->food, t->o2, t->hydrogen});
 	Sort ();
 	return true;
 }
@@ -219,16 +222,72 @@ bool PayloadBay::Remove (int item)
 	return true;
 }
 
-double PayloadBay::Mass () const { return Sum ([](const PayloadType &t) { return t.mass; }); }
-int PayloadBay::Beds () const { return (int)Sum ([](const PayloadType &t) { return (double)t.beds; }); }
-double PayloadBay::Food () const { return Sum ([](const PayloadType &t) { return t.food; }); }
-double PayloadBay::O2 () const { return Sum ([](const PayloadType &t) { return t.o2; }); }
-double PayloadBay::Hydrogen () const { return Sum ([](const PayloadType &t) { return t.hydrogen; }); }
+double PayloadBay::ItemMass (const BayItem &i) const
+{
+	const PayloadType *t = Type (i.type);
+	return t->mass - (t->o2 - i.o2) - (t->hydrogen - i.hydrogen);     // (eaten food stays aboard as waste)
+}
+
+double PayloadBay::Mass () const { return Sum ([&](const BayItem &i) { return ItemMass (i); }); }
+int PayloadBay::Beds () const { return (int)Sum ([&](const BayItem &i) { return (double)Type (i.type)->beds; }); }
+double PayloadBay::Food () const { return Sum ([](const BayItem &i) { return i.food; }); }
+double PayloadBay::O2 () const { return Sum ([](const BayItem &i) { return i.o2; }); }
+double PayloadBay::Hydrogen () const { return Sum ([](const BayItem &i) { return i.hydrogen; }); }
+
+double PayloadBay::Take (double BayItem::*what, double amount)
+{
+	double got = 0;
+	for (auto &i : items) {
+		const double d = std::min (i.*what, amount - got);
+		if (d > 0) { i.*what -= d; got += d; }
+	}
+	return got;
+}
+
+double PayloadBay::TakeHydrogen (double kg) { return Take (&BayItem::hydrogen, kg); }
+
+void PayloadBay::Feed (Stores &ship)
+{
+	for (auto [kind, what] : {std::pair{"o2", &BayItem::o2}, std::pair{"food", &BayItem::food}}) {
+		const int s = ship.FindKind (kind);
+		if (s >= 0) ship.Add (s, Take (what, ship.Capacity (s) - ship.Mass (s)));
+	}
+}
+
+void PayloadBay::SetContents (int at, const BayItem &from)
+{
+	for (auto &i : items) if (i.at == at && i.type == from.type) {
+		const PayloadType *t = Type (i.type);
+		i.food = std::clamp (from.food, 0.0, t->food); i.o2 = std::clamp (from.o2, 0.0, t->o2); i.hydrogen = std::clamp (from.hydrogen, 0.0, t->hydrogen);
+	}
+}
+
+std::vector<std::string> PayloadBay::SaveContents () const
+{
+	std::vector<std::string> lines;
+	for (auto &i : items) {
+		const PayloadType *t = Type (i.type);
+		if (i.food == t->food && i.o2 == t->o2 && i.hydrogen == t->hydrogen) continue;
+		char b[128];
+		std::snprintf (b, sizeof b, "%d %.17g %.17g %.17g", i.at, i.food, i.o2, i.hydrogen);
+		lines.push_back (b);
+	}
+	return lines;
+}
+
+bool PayloadBay::LoadContents (const std::string &line)
+{
+	std::istringstream in (line);
+	BayItem c;
+	if (!(in >> c.at >> c.food >> c.o2 >> c.hydrogen) || !std::isfinite (c.food + c.o2 + c.hydrogen)) return false;
+	for (auto &i : items) if (i.at == c.at) { c.type = i.type; SetContents (c.at, c); return true; }
+	return false;
+}
 
 double PayloadBay::MomentZ () const
 {
 	double s = 0;
-	for (auto &i : items) { const PayloadType *t = Type (i.type); s += t->mass * (frontZ - i.at - t->cg); }
+	for (auto &i : items) { const PayloadType *t = Type (i.type); s += ItemMass (i) * (frontZ - i.at - t->cg); }
 	return s;
 }
 

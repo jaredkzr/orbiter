@@ -2,6 +2,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include "PayloadBay.h"
+#include <fstream>
+#include <cmath>
+#include <set>
+#include "ShipSystems.h"
 #include <algorithm>
 
 using namespace osys;
@@ -152,6 +156,11 @@ TEST_CASE ("every possible load is within what was flown", "[bay][shipped]")
 		const double z = cg (b, 0), f = cg (b, 13500);
 		if (std::min (z, f) < lo) { lo = std::min (z, f); slo = b.Save (); }
 		if (std::max (z, f) > hi) { hi = std::max (z, f); shi = b.Save (); }
+		for (int k = 0; k < 1 << b.Items ().size (); k++) {             // each payload full or used up, in every combination
+			PayloadBay u = b;
+			for (size_t i = 0; i < b.Items ().size (); i++) if (k >> i & 1) u.SetContents (b.Items ()[i].at, {b.Items ()[i].type});
+			for (double c : {cg (u, 0), cg (u, 13500)}) { CHECK (c > -1.26); CHECK (c < -0.60); }
+		}
 		if (b.Mass () > most) { most = b.Mass (); sm = b.Save (); }
 		for (int s = from; s < b.Sections (); s++) for (auto &t : b.Types ()) { PayloadBay n = b; if (n.Add (t.id, s)) self (self, n, s + t.length); }
 	};
@@ -159,4 +168,93 @@ TEST_CASE ("every possible load is within what was flown", "[bay][shipped]")
 	INFO (count << " loads; aft " << lo << " " << slo << "; forward " << hi << " " << shi << "; heaviest " << most << " " << sm);
 	CHECK (count > 100);
 	CHECK (lo > -1.26); CHECK (hi < -0.60); CHECK (most <= 4950);
+}
+
+TEST_CASE ("payloads give what they hold to the ship", "[bay][contents]")
+{
+	PayloadBay b = Shipped (); std::string e;
+	REQUIRE (b.Load ("hydrogen_tank 0 supply_pack 2 supply_pack 3", e));
+	const double m0 = b.Mass (), z0 = b.MomentZ ();
+	CHECK (b.SaveContents ().empty ());
+
+	Stores ship; ship.Init ({{"o2", "o2", 60, 0.5}, {"food", "food", 4, 0.25}});
+	b.Feed (ship);
+	CHECK (ship.Mass (0) == Approx (60)); CHECK (ship.Mass (1) == Approx (4));
+	CHECK (b.O2 () == Approx (10)); CHECK (b.Food () == Approx (25));
+	CHECK (b.Mass () == Approx (m0 - 30));                          // the oxygen went; food eaten stays aboard as waste
+	CHECK (ship.TotalMass () == Approx (60));
+	CHECK (b.TakeHydrogen (100) == Approx (100));
+	CHECK (b.TakeHydrogen (5000) == Approx (2000)); CHECK (b.TakeHydrogen (1) == 0);
+	CHECK (b.Mass () == Approx (m0 - 30 - 2100));
+	// 2100 kg from the tank, 20 kg from the first pack and 10 from the second, each at its place
+	CHECK (b.MomentZ () == Approx (z0 - 2100 * (2.9 - 1) - 20 * (2.9 - 2.5) - 10 * (2.9 - 3.5)));
+
+	PayloadBay c = Shipped (); REQUIRE (c.Load (b.Save (), e));
+	CHECK (c.Mass () == Approx (m0));
+	for (auto &l : b.SaveContents ()) CHECK (c.LoadContents (l));
+	CHECK (c.Mass () == b.Mass ()); CHECK (c.O2 () == b.O2 ()); CHECK (c.Food () == b.Food ()); CHECK (c.Hydrogen () == 0);
+	for (const char *bad : {"", "0", "1 0 0 0", "0 x 0 0", "0 0 nan 0"}) { INFO (bad); CHECK_FALSE (c.LoadContents (bad)); }
+	CHECK (c.LoadContents ("2 1e9 -5 7")); CHECK (c.Items ()[1].food == 14); CHECK (c.Items ()[1].o2 == 0); CHECK (c.Items ()[1].hydrogen == 0);
+}
+
+TEST_CASE ("four people live a week on the module and a supply pack", "[bay][longrun][shipped]")
+{
+	struct Run { double co2 = 0, moduleCo2 = 0, o2lo = 1e9, hot = 0, food = 0, o2 = 0; std::set<std::string> alerts; };
+	auto week = [](bool module) {
+		Description d; std::string e;
+		REQUIRE (LoadDescriptionFile (DGV_SYSTEMS, d, e));
+		ShipSystems s; REQUIRE (s.Load (d, e));
+		s.SetFailuresEnabled (true);
+		REQUIRE (s.ApplyPreset ("running", 0));
+		s.SetControl ("rad_deployed", 1, 0); s.SetControl ("module", module, 0);
+		s.Air ().SetCrewCount (4);
+		PayloadBay b = Shipped ();
+		REQUIRE (b.Load (module ? "living_module 0 supply_pack 3" : "EMPTY", e));
+		Run r;
+		for (double t = 0; t < 7 * 86400 - 1e-6; t += 60) {
+			Environment env;                                        // low orbit: 55 of 90 minutes in the sun
+			const bool sun = std::fmod (t, 5400) < 3300;
+			env.sunDir = {0, 1, 0}; env.sunFlux = sun ? 1361 : 0; env.planetDir = {0, -1, 0}; env.planetIR = 230; env.albedoFlux = sun ? 300 : 0;
+			s.Step (t, 60, env);
+			b.Feed (s.Store ());
+			r.co2 = std::max (r.co2, s.Air ().PCO2 ("cabin")); r.moduleCo2 = std::max (r.moduleCo2, s.Air ().PCO2 ("module"));
+			r.o2lo = std::min (r.o2lo, s.Air ().PO2 ("cabin")); r.hot = std::max (r.hot, s.Therm ().Temp ("cabin"));
+			for (auto &a : s.Warn ().Active ()) r.alerts.insert (a.code);
+		}
+		r.food = b.Food () + s.Store ().Mass (s.Store ().Find ("food")); r.o2 = b.O2 () + s.Store ().Mass (s.Store ().Find ("o2"));
+		return r;
+	};
+	const Run with = week (true), bare = week (false);
+	INFO ("CO2 " << with.co2 << " Pa, in the module " << with.moduleCo2 << "; O2 min " << with.o2lo << "; hottest " << with.hot << " K; left: food " << with.food << ", O2 " << with.o2);
+	for (auto &a : with.alerts) UNSCOPED_INFO (a);
+	CHECK (with.food == Approx (4 + 28 + 14 - 28).margin (0.01));
+	CHECK (with.o2 == Approx (80 - 28 * 0.84).margin (2));
+	CHECK (with.co2 < 500); CHECK (with.moduleCo2 < 500); CHECK (with.o2lo > 20000); CHECK (with.hot < 300);
+	CHECK (with.alerts.empty ());
+	CHECK (bare.food == 0);                                         // the ship's own lasts four people a day
+	CHECK (bare.moduleCo2 < 45);                                    // no module aboard: its air is out of it
+}
+
+TEST_CASE ("the living module's fan mixes its air with the cabin's", "[bay][shipped]")
+{
+	// scrubber off, four aboard: hours until the cabin's CO2 reaches 4 kPa
+	auto run = [](bool module, bool breaker, double &moduleCo2) {
+		Description d; std::string e;
+		REQUIRE (LoadDescriptionFile (DGV_SYSTEMS, d, e));
+		ShipSystems s; REQUIRE (s.Load (d, e));
+		REQUIRE (s.ApplyPreset ("running", 0));
+		s.SetControl ("scrubber", 0, 0); s.SetControl ("module", module, 0); s.SetControl ("cb_bay", breaker, 0);
+		s.Air ().SetCrewCount (4);
+		Environment env; env.atmPressure = 101325; env.atmTemp = 290; env.atmDensity = 1.2;
+		double t = 0;
+		for (; t < 86400 && s.Air ().PCO2 ("cabin") < 4000; t += 10) s.Step (t, 10, env);
+		moduleCo2 = s.Air ().PCO2 ("module");
+		return t / 3600;
+	};
+	double none, fan, still;
+	const double hNone = run (false, true, none), hFan = run (true, true, fan), hStill = run (true, false, still);
+	INFO ("hours: no module " << hNone << ", with " << hFan << ", fan without power " << hStill << "; the module's CO2 " << none << ", " << fan << ", " << still);
+	CHECK (hFan == Approx (hNone * (8.7 + 8.4) / 8.7).epsilon (0.05));      // twice the air, twice the time
+	CHECK (fan > 3800); CHECK (none == Approx (40).margin (2));
+	CHECK (hStill < 1.2 * hNone); CHECK (still < 1000);
 }

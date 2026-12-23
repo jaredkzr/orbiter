@@ -1,6 +1,6 @@
 {
  "format": 1,
- "_notes": "The DeltaGlider V's systems (M2; drafted and tuned in M1b as Tests/Systems/dgv_nuclear.json). Two bimodal reactors, one per main engine, each on its own main bus; a battery on the essential bus starts them. The two-panel radiator (32 m2 both faces) sheds the reactors' waste heat; stowed it sheds 3 %. rad_switch is the pilot's switch; rad_deployed is set by the ship from the radiator's real position (it takes 50 s and needs hydraulics). Valve loads gate the engines (main_valves: main engines; aux_valves: hover and retro; rcs_valves: the chemical RCS); hydraulics move the gear and doors; rad_lost (the share of the radiator broken off), rx1_lost and rx2_lost (a reactor's pod broken off: it scrams for good) are set by the ship from its lost parts; hud, mfd_l, mfd_r power the instruments. Cabin (M2 tuning in a host-like orbit, any attitude): the cabin is insulated from the hull (4 W/K each side, multilayer insulation); the cabin loop's bypass valve regulates it to the set point + 1 K over an 8 m2 silver-Teflon radiator; the 1.5 kW heater holds it from below. Pilot's reactor controls (M4, all at rest by default): rx?_mode (0 cold standby, 1 automatic, 2 power, 3 hot standby), rx?_scram and rx?_cool (held buttons), rx?_manual with rx?_drums, rx?_mstart, rx?_inhibit; x_feed joins the two cores' coolant, so either one can shed or lend heat through the other; h2_dump (the ship vents its hydrogen); lights: navigation lights, lt_strobe: strobes. Hover stabilisation (the flight computer, on the avionics' power): hov_level (the stick sets the tilt), hov_vs holds the vertical speed hov_set [m/s]. Circuit breakers (cb_...): a load needs its breaker closed as well as its switch; cb_lights serves every light.",
+ "_notes": "The DeltaGlider V's systems (M2; drafted and tuned in M1b as Tests/Systems/dgv_nuclear.json). Two bimodal reactors, one per main engine, each on its own main bus; a battery on the essential bus starts them. The two-panel radiator (32 m2 both faces) sheds the reactors' waste heat; stowed it sheds 3 %. rad_switch is the pilot's switch; rad_deployed is set by the ship from the radiator's real position (it takes 50 s and needs hydraulics). Valve loads gate the engines (main_valves: main engines; aux_valves: hover and retro; rcs_valves: the chemical RCS); hydraulics move the gear and doors; rad_lost (the share of the radiator broken off), rx1_lost and rx2_lost (a reactor's pod broken off: it scrams for good) are set by the ship from its lost parts; hud, mfd_l, mfd_r power the instruments. Cabin (M2 tuning in a host-like orbit, any attitude): the cabin is insulated from the hull (4 W/K each side, multilayer insulation); the cabin loop's bypass valve regulates it to the set point + 1 K over an 8 m2 silver-Teflon radiator; the 1.5 kW heater holds it from below. Pilot's reactor controls (M4, all at rest by default): rx?_mode (0 cold standby, 1 automatic, 2 power, 3 hot standby), rx?_scram and rx?_cool (held buttons), rx?_manual with rx?_drums, rx?_mstart, rx?_inhibit; x_feed joins the two cores' coolant, so either one can shed or lend heat through the other; h2_dump (the ship vents its hydrogen); lights: navigation lights, lt_strobe: strobes. Hover stabilisation (the flight computer, on the avionics' power): hov_level (the stick sets the tilt), hov_vs holds the vertical speed hov_set [m/s]. Circuit breakers (cb_...): a load needs its breaker closed as well as its switch; cb_lights serves every light. Payload bay (M5): module is set by the ship while the living module is aboard: it opens the module's air (8.4 m3) to the cabin and powers its ventilation, lights and galley; the store food counts person days of food and water, topped up like o2 from the bay's payloads.",
  "controls": [
   {
    "id": "bat",
@@ -373,6 +373,11 @@
    "id": "cb_lights",
    "positions": 2,
    "initial": 1
+  },
+  {
+   "id": "module",
+   "positions": 2,
+   "initial": 0
   }
  ],
  "stores": [
@@ -380,6 +385,12 @@
    "id": "o2",
    "kind": "o2",
    "capacity": 60,
+   "initial": 1.0
+  },
+  {
+   "id": "food",
+   "kind": "food",
+   "capacity": 4,
    "initial": 1.0
   }
  ],
@@ -672,6 +683,15 @@
     "power": 200,
     "heatNode": "rx1_core",
     "priority": 2
+   },
+   {
+    "id": "module_env",
+    "bus": "main_a",
+    "control": "module",
+    "power": 250,
+    "heatNode": "cabin",
+    "priority": 2,
+    "breaker": "cb_bay"
    }
   ]
  },
@@ -875,6 +895,14 @@
     "pO2": 21000,
     "pCO2": 40,
     "pInert": 80000
+   },
+   {
+    "id": "module",
+    "volume": 8.4,
+    "node": "cabin",
+    "pO2": 21000,
+    "pCO2": 40,
+    "pInert": 80000
    }
   ],
   "crew": {
@@ -915,6 +943,20 @@
     "b": "outside",
     "area": 0.005,
     "control": "outer_valve"
+   },
+   {
+    "a": "cabin",
+    "b": "module",
+    "area": 0.05,
+    "control": "module"
+   }
+  ],
+  "fans": [
+   {
+    "a": "cabin",
+    "b": "module",
+    "rate": 0.06,
+    "load": "module_env"
    }
   ]
  },

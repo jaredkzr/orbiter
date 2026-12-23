@@ -20,12 +20,13 @@ local function takeoff(n, vback, vmax)
 	proc.wait_simdt(2)
 	v:set_rcsmode(0)
 	local h0, t0 = v:get_altitude(ALTMODE.GROUND), oapi.get_simtime()
+	local cg
 	local off, voff, ground, pmax, amax, fell, top, h = nil, 0, 0, 0, 0, 0, 0, 0
 	local function step(e)
 		stick(v, e)
 		local p = deg(v:get_pitch()); h = v:get_altitude(ALTMODE.GROUND) - h0
 		if v:get_groundcontact() and h < 1 then ground = math.max(ground, p) end
-		if not off and h > 1 then off, voff = oapi.get_simtime() - t0, v:get_airspeed() end
+		if not off and h > 1 then off, voff, cg = oapi.get_simtime() - t0, v:get_airspeed(), v:get_channel("dgv:cg") end
 		pmax, top = math.max(pmax, p), math.max(top, h)
 		if v:get_airspeed() > 40 then amax = math.max(amax, deg(v:get_aoa())) end
 		fell = math.max(fell, top - h)
@@ -37,8 +38,8 @@ local function takeoff(n, vback, vmax)
 	while oapi.get_simtime() - t0 < 12 do step(0) end
 	v:set_thrustergrouplevel(THGROUP.MAIN, 0)
 	check(n .. " take-off", off ~= nil and voff < vmax and ground < 14 and pmax < 30 and amax < 17 and fell < 1 and h > climb + 50,
-		string.format("%.0f kg, centre of mass %.2f: off at %.0f m/s, nose at most %.1f up on the wheels, %.1f in the air, angle of attack to %.1f, sank %.1f m, %.0f m up",
-		v:get_mass(), v:get_channel("dgv:cg"), voff, ground, pmax, amax, fell, h))
+		string.format("%.0f kg, centre of mass %.2f as it left the ground: off at %.0f m/s, nose at most %.1f up on the wheels, %.1f in the air, angle of attack to %.1f, sank %.1f m, %.0f m up",
+		v:get_mass(), cg or 0, voff, ground, pmax, amax, fell, h))
 end
 
 -- on the glide: height [m] of the ship's origin over the ground, speed [m/s], along the runway from pos (radians)

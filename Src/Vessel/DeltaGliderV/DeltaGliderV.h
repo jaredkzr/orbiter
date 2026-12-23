@@ -111,6 +111,7 @@ private:
 	bool bayPending = false;                                    // a scenario's PAYLOAD line: its missing vessels are made in the first step
 	void PlaceSlot (const osys::BayItem &item);                 // its attachment where this payload's centre of mass goes
 	bool MakePayload (const osys::BayItem &item);
+	void FeedFromBay (double simdt);                            // the payloads' oxygen, food and hydrogen into the ship's own
 	void CheckBay ();                                           // what is no longer attached is no longer aboard
 
 	int modelidx;

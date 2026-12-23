@@ -42,6 +42,9 @@ local function main()
 	proc.wait_simdt(5)
 	check("stands", A:get_groundcontact() and A:get_groundspeed() < 0.05, string.format("the ship stands (%.3f m/s)", A:get_groundspeed()))
 
+	check("module", ch(A, "sys:ctrl:module") == 1 and ch(A, "sys:load:module_env") == 1 and near(ch(A, "dgv:supplies"), 46, 0.1),
+		string.format("its air joined and its fan powered; supplies for %.1f days", ch(A, "dgv:supplies")))
+
 	-- moved and changed: the pack goes back a metre, the module off, a crate on
 	check("change", A:do_action("payload:crate_small 0 supply_pack 4"), "another load")
 	proc.wait_frames(3)
@@ -50,13 +53,16 @@ local function main()
 		and near(q.z, 2.9 - 4.5, 0.01), string.format("the same supply pack, now at z %.2f; the module is gone", q.z))
 	check("empty again", A:do_action("payload:EMPTY"), "all off")
 	proc.wait_frames(3)
-	check("as before", vessel.get_count() == n0 and near(A:get_mass(), m0, 0.5) and near(ch(A, "dgv:cg"), cg0, 0.001),
+	check("as before", vessel.get_count() == n0 and near(A:get_mass(), m0, 0.5) and near(ch(A, "dgv:cg"), cg0, 0.001) and ch(A, "sys:ctrl:module") == 0,
 		string.format("%.1f kg, centre of mass at %.4f", A:get_mass(), ch(A, "dgv:cg")))
 
 	-- in orbit: from the scenario's line, and its mass is pushed
 	local tank, crate = vessel.get_interface("PB-hydrogen_tank"), vessel.get_interface("PB-crate_small")
-	check("from the line", tank ~= nil and crate ~= nil and ch(B, "dgv:payload") == 2650 and near(B:get_mass(), 11000 + own + 2650, 5),
+	check("from the line", tank ~= nil and crate ~= nil and near(B:get_mass(), 11000 + own + 2650, 5),
 		string.format("tank and crate made; %.0f kg", B:get_mass()))
+	local left = 2100 - (2650 - ch(B, "dgv:payload"))
+	check("feeds", left < 2100 and near(tank:get_mass(), 200 + left, 0.2) and near(B:get_propellantmass(B:get_propellanthandle(0)), 6450 + 2100 - left, 0.5),
+		string.format("the tank's hydrogen runs into the ship's: %.0f kg left in it", left))
 	check("bad line", ch(C, "dgv:payloads") == 0 and vessel.get_interface("PC-living_module") == nil, "a living module at section 1: the bay stays empty")
 	check("in flight", not B:do_action("payload:EMPTY") and ch(B, "dgv:payloads") == 2, "the load does not change in flight")
 	local earth = oapi.get_objhandle("Earth")

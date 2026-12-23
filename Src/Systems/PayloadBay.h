@@ -7,6 +7,8 @@
 
 namespace osys {
 
+class Stores;
+
 // a line of a payload's drawing [m]: u from its front end, q across (from above) or height (from the side)
 struct PayloadShape {
 	enum class Kind { Rect, Circle } kind = Kind::Rect;
@@ -35,7 +37,7 @@ bool LoadPayload (const std::string &jsonText, PayloadType &out, std::string &er
 // every *.json of a folder, by name; a bad file is left out and named in errors
 std::vector<PayloadType> LoadPayloadFolder (const std::string &path, std::vector<std::string> &errors);
 
-struct BayItem { std::string type; int at = 0; };
+struct BayItem { std::string type; int at = 0; double food = 0, o2 = 0, hydrogen = 0; };   // (with what is left in it)
 
 class PayloadBay {
 public:
@@ -56,6 +58,7 @@ public:
 	bool Remove (int item);
 	void Clear () { items.clear (); }
 
+	double ItemMass (const BayItem &i) const;                          // [kg] with what is left in it
 	double Mass () const;                                              // [kg]
 	double MomentZ () const;                                           // [kg m] about the ship's origin
 	int Beds () const;
@@ -65,12 +68,21 @@ public:
 	// how long food, water and oxygen last [days]; shipFood [person days], shipO2 [kg]: the ship's own. No people: 0
 	double SupplyDays (int people, double shipFood, double shipO2) const;
 
+	// what is left in the payloads goes into the ship: the engine's o2 and food stores are kept full
+	void Feed (Stores &ship);
+	double TakeHydrogen (double kg);                                   // returns what was there
+	void SetContents (int at, const BayItem &from);                    // the payload at this section holds what that one does
+
+	std::vector<std::string> SaveContents () const;                    // "<section> <food> <o2> <hydrogen>" of each that is not full
+	bool LoadContents (const std::string &line);                       // after Load
+
 	std::string Save () const;                                         // "living_module 0 supply_pack 3", empty: "EMPTY"
 	bool Load (const std::string &line, std::string &error);           // all or nothing: a bad line leaves the bay as it is
 
 private:
 	void Sort ();
-	template<class F> double Sum (F f) const { double s = 0; for (auto &i : items) s += f (*Type (i.type)); return s; }
+	double Take (double BayItem::*what, double amount);
+	template<class F> double Sum (F f) const { double s = 0; for (auto &i : items) s += f (i); return s; }
 	std::vector<PayloadType> types;
 	std::vector<BayItem> items;
 	double frontZ;

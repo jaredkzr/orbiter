@@ -17,7 +17,7 @@ public:
 	double Draw(int i, double kg);                     // returns what was taken (<= request, <= mass)
 	double Add(int i, double kg);                      // returns what fitted
 	void SetMass(int i, double kg);                    // clamped to [0, capacity]
-	double TotalMass() const;
+	double TotalMass() const;                          // [kg]; without food: [person days], and its mass stays aboard as waste
 	size_t Count() const { return items.size(); }
 	const std::string& Id(int i) const { return items[i].id; }
 
