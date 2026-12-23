@@ -4,6 +4,7 @@
  "note": "cargo",
  "length": 1,
  "mass": 350,
+ "mesh": "DeltaGliderV\\Payloads\\crate_small",
  "releasable": true,
  "top": [
   ["rect", "body", 0.06, -0.62, 0.94, 0.62, 0.04],

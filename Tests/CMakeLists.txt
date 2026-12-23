@@ -625,6 +625,14 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.DGVLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVRoundtrip)
+	# ... its payloads, loaded and saved
+	set_tests_properties(Scenario.DGVPayloadTest PROPERTIES FIXTURES_SETUP DGVPayloads)
+	add_test(
+		NAME Scenario.DGVPayloadLoadTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/DGVPayloadRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVPayloadLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVPayloads)
 	# ... recorded and played back
 	set_tests_properties(Scenario.DGVRecordTest PROPERTIES FIXTURES_SETUP DGVRecording)
 	add_test(

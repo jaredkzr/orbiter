@@ -76,6 +76,24 @@ std::vector<PayloadShape> Drawing (const json &j, const char *key)
 
 } // namespace
 
+PayloadBox BodyBox (const PayloadType &t)
+{
+	PayloadBox b;
+	b.u0 = b.y0 = 1e9; b.u1 = b.y1 = -1e9;
+	auto along = [&](double u) { b.u0 = std::min (b.u0, u); b.u1 = std::max (b.u1, u); };
+	for (auto &s : t.top) if (s.style == PayloadShape::Style::Body) {
+		const double r = s.kind == PayloadShape::Kind::Circle ? s.r : 0;
+		if (r > 0) { along (s.u0 - r); along (s.u0 + r); b.half = std::max (b.half, std::fabs (s.q0) + r); }
+		else { along (s.u0); along (s.u1); b.half = std::max ({b.half, std::fabs (s.q0), std::fabs (s.q1)}); }
+	}
+	for (auto &s : t.side) if (s.style == PayloadShape::Style::Body) {
+		const bool c = s.kind == PayloadShape::Kind::Circle;
+		b.y0 = std::min ({b.y0, c ? s.q0 - s.r : s.q0, c ? s.q0 + s.r : s.q1});
+		b.y1 = std::max ({b.y1, c ? s.q0 - s.r : s.q0, c ? s.q0 + s.r : s.q1});
+	}
+	return b;
+}
+
 bool LoadPayload (const std::string &text, PayloadType &out, std::string &error)
 {
 	try {
@@ -101,6 +119,8 @@ bool LoadPayload (const std::string &text, PayloadType &out, std::string &error)
 		if (p.o2 + p.hydrogen > p.mass) throw Bad{"mass: less than what it holds"};
 		p.top = Drawing (j, "top");
 		p.side = Drawing (j, "side");
+		const PayloadBox b = BodyBox (p);
+		if (!(b.half > 0 && b.u1 > b.u0 && b.y1 > b.y0)) throw Bad{"top, side: each needs a body"};
 		out = std::move (p);
 		error.clear ();
 		return true;

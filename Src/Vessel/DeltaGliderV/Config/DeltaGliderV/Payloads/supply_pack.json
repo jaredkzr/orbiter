@@ -4,6 +4,7 @@
  "note": "oxygen, water, food",
  "length": 1,
  "mass": 300,
+ "mesh": "DeltaGliderV\\Payloads\\supply_pack",
  "food": 14,
  "o2": 20,
  "top": [

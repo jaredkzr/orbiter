@@ -41,7 +41,15 @@ add_dependencies(DeltaGliderV
 	Orbitersdk
 )
 
-install(TARGETS DeltaGliderV
+# the bay's payloads: a class each (Config/Vessels/DGV_*.cfg), one module
+add_library(DgvPayload SHARED DgvPayload.cpp)
+set_target_properties(DgvPayload PROPERTIES FOLDER Vessels)
+target_include_directories(DgvPayload PUBLIC ${ORBITER_SOURCE_SDK_INCLUDE_DIR})
+target_link_libraries(DgvPayload ${ORBITER_LIB} ${ORBITER_SDK_LIB} OrbiterSystems)
+add_dependencies(DgvPayload ${OrbiterTgt} Orbitersdk)
+add_dependencies(DeltaGliderV DgvPayload)
+
+install(TARGETS DeltaGliderV DgvPayload
 	RUNTIME DESTINATION ${ORBITER_INSTALL_MODULE_DIR}
 	LIBRARY DESTINATION ${ORBITER_INSTALL_MODULE_DIR}
 )

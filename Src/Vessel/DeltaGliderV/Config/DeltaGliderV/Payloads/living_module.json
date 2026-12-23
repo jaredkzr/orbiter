@@ -4,6 +4,7 @@
  "note": "beds for four",
  "length": 3,
  "mass": 1400,
+ "mesh": "DeltaGliderV\\Payloads\\living_module",
  "atAirlock": true,
  "beds": 4,
  "food": 28,

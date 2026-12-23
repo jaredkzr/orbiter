@@ -1,0 +1,40 @@
+BEGIN_DESC
+Payloads in the DeltaGlider V's bay: loaded on the ground with the doors open, moved, taken off; their mass in the ship's flight and centre of mass; made from a scenario's PAYLOAD line; saved
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVPayloadTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship PA
+END_FOCUS
+
+BEGIN_SHIPS
+PA:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+  PRPLEVEL 0:0.500 1:1.000
+END
+PB:DeltaGliderV
+  STATUS Orbiting Earth
+  RPOS 6771000.0 0.0 0.0
+  RVEL 0.0 0.0 7672.0
+  AROT 0.0 0.0 0.0
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0 0
+  PAYLOAD hydrogen_tank 0 crate_small 4
+END
+PC:DeltaGliderV
+  STATUS Orbiting Earth
+  RPOS 6771000.0 5000.0 0.0
+  RVEL 0.0 0.0 7672.0
+  AROT 0.0 0.0 0.0
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0 0
+  PAYLOAD living_module 1
+END
+END_SHIPS

@@ -27,6 +27,10 @@ struct PayloadType {
 	std::vector<PayloadShape> top, side;
 };
 
+// the payload's body in the bay [m]: across +-half, height y0..y1, u0..u1 from its front end (from its drawings' bodies)
+struct PayloadBox { double half = 0, y0 = 0, y1 = 0, u0 = 0, u1 = 0; };
+PayloadBox BodyBox (const PayloadType &t);
+
 bool LoadPayload (const std::string &jsonText, PayloadType &out, std::string &error);
 // every *.json of a folder, by name; a bad file is left out and named in errors
 std::vector<PayloadType> LoadPayloadFolder (const std::string &path, std::vector<std::string> &errors);

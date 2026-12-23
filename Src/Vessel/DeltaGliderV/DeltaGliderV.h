@@ -8,6 +8,7 @@
 #pragma once
 #include "Orbitersdk.h"
 #include "DgvCameras.h"
+#include "PayloadBay.h"
 #include "SystemsHost.h"
 #include <algorithm>
 #include <memory>
@@ -50,6 +51,13 @@ public:
 	static const int MAX_PASSENGERS = 4;
 	int Passengers () const;                            // aboard, besides the pilot: they breathe
 	bool Board (int n);                                 // so many aboard from now on (on the ground or docked only)
+
+	// The payload bay (spec 7.2). A payload is a vessel of its own (class DGV_<id>) at the attachment of its first
+	// section; what is aboard is saved as PAYLOAD <id> <section> ..., and a scenario's line alone makes the vessels.
+	const osys::PayloadBay &Bay () const { return *bay; }
+	std::string BayLocked () const;                     // why the load cannot be changed now (empty: it can)
+	bool LoadBay (const osys::PayloadBay &next);        // the bay loaded like this; payloads that stay or move are the same vessels
+	OBJHANDLE Payload (int section) const { return slot[section] ? GetAttachmentStatus (slot[section]) : nullptr; }
 
 	enum DoorId { GEAR, NOSE, HATCH, RCOVER, RADIATOR, BRAKE, BAY, HOVER, NDOOR };
 	DgvDoor door[NDOOR];
@@ -96,6 +104,14 @@ private:
 	void ApplySystems (double simdt, bool stepped);
 	void Instruments (bool hudPowered, bool mfdLPowered, bool mfdRPowered);
 	bool Powered (const char *load) const;
+
+	static const int SECTIONS = 5;
+	std::unique_ptr<osys::PayloadBay> bay;
+	ATTACHMENTHANDLE slot[SECTIONS] = {};
+	bool bayPending = false;                                    // a scenario's PAYLOAD line: its missing vessels are made in the first step
+	void PlaceSlot (const osys::BayItem &item);                 // its attachment where this payload's centre of mass goes
+	bool MakePayload (const osys::BayItem &item);
+	void CheckBay ();                                           // what is no longer attached is no longer aboard
 
 	int modelidx;
 	SystemsHost host;

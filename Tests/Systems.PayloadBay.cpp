@@ -16,7 +16,7 @@ PayloadBay Shipped ()
 	for (auto &e : errors) FAIL_CHECK (e);
 	return PayloadBay (t, 2.9);
 }
-const char *DRAW = R"("top":[["rect","body",0,-1,1,1]],"side":[["circle","line",0.5,0,0.3]])";
+const char *DRAW = R"("top":[["rect","body",0,-1,1,1]],"side":[["circle","body",0.5,0,0.3]])";
 std::string File (const std::string &rest) { return "{" + rest + (rest.empty () ? "" : ",") + DRAW + "}"; }
 std::string Refused (const std::string &text) { PayloadType p; std::string e; CHECK_FALSE (LoadPayload (text, p, e)); return e; }
 }
@@ -28,6 +28,8 @@ TEST_CASE ("payload file: values and defaults", "[bay]")
 	CHECK (p.cg == 1.0); CHECK_FALSE (p.releasable); CHECK_FALSE (p.atAirlock); CHECK (p.beds == 0);
 	REQUIRE (p.top.size () == 1); CHECK (p.top[0].u1 == 1); CHECK (p.top[0].r == 0);
 	REQUIRE (p.side.size () == 1); CHECK (p.side[0].kind == PayloadShape::Kind::Circle); CHECK (p.side[0].r == 0.3);
+	const PayloadBox b = BodyBox (p);
+	CHECK (b.half == 1); CHECK (b.u0 == 0); CHECK (b.u1 == 1); CHECK (b.y0 == -0.3); CHECK (b.y1 == 0.3);
 }
 
 TEST_CASE ("payload file: a bad one is refused with its reason", "[bay]")
@@ -44,6 +46,7 @@ TEST_CASE ("payload file: a bad one is refused with its reason", "[bay]")
 	CHECK (Refused (File (R"("id":"b","name":"B","length":1,"mass":5,"o2":3,"hydrogen":3)")).rfind ("mass:", 0) == 0);
 	CHECK (Refused (R"({"id":"b","name":"B","length":1,"mass":5})").rfind ("top:", 0) == 0);
 	CHECK (Refused (R"({"id":"b","name":"B","length":1,"mass":5,"top":[["blob","body",0,0,1,1]]})").rfind ("top[0]:", 0) == 0);
+	CHECK (Refused (R"({"id":"b","name":"B","length":1,"mass":5,"top":[["rect","line",0,0,1,1]],"side":[["rect","body",0,0,1,1]]})").rfind ("top, side:", 0) == 0);
 }
 
 TEST_CASE ("the shipped payloads load, fit an empty bay and stay within it", "[bay][shipped]")
@@ -131,4 +134,29 @@ TEST_CASE ("the scenario line", "[bay]")
 		CHECK (b.Save () == "living_module 0 crate_small 4");      // as it was
 	}
 	REQUIRE (b.Load ("EMPTY", e)); CHECK (b.Items ().empty ());
+}
+
+// Every load the window allows: the ship's centre of mass (DgvHull.h MASS_*) stays between the two that
+// Scenario.DGVPayloadFlightTest flies, and none is heavier than its heaviest. A new payload that goes past them
+// needs a new flight test.
+TEST_CASE ("every possible load is within what was flown", "[bay][shipped]")
+{
+	const PayloadBay empty = Shipped ();
+	auto cg = [](const PayloadBay &b, double prop) {
+		const double ship = 8580 * -1.745 + (11000 - 8580) * 0.544;
+		return (ship + prop * -0.838 + b.MomentZ ()) / (11000 + prop + b.Mass ());
+	};
+	double lo = 1e9, hi = -1e9, most = 0; std::string slo, shi, sm; int count = 0;
+	auto go = [&](auto &self, const PayloadBay &b, int from) -> void {
+		count++;
+		const double z = cg (b, 0), f = cg (b, 13500);
+		if (std::min (z, f) < lo) { lo = std::min (z, f); slo = b.Save (); }
+		if (std::max (z, f) > hi) { hi = std::max (z, f); shi = b.Save (); }
+		if (b.Mass () > most) { most = b.Mass (); sm = b.Save (); }
+		for (int s = from; s < b.Sections (); s++) for (auto &t : b.Types ()) { PayloadBay n = b; if (n.Add (t.id, s)) self (self, n, s + t.length); }
+	};
+	go (go, empty, 0);
+	INFO (count << " loads; aft " << lo << " " << slo << "; forward " << hi << " " << shi << "; heaviest " << most << " " << sm);
+	CHECK (count > 100);
+	CHECK (lo > -1.26); CHECK (hi < -0.60); CHECK (most <= 4950);
 }
