@@ -54,6 +54,7 @@
 #include "ring.frag.h"
 #include "star.frag.h"
 #include "ringshadow.frag.h"
+#include "displaymask.frag.h"
 #include "prepass.vert.h"
 #include "prepass_inst.vert.h"
 #include "mesh_inst.vert.h"
@@ -611,10 +612,11 @@ void Scene::Shutdown ()
 	if (probe) probe->Shutdown ();
 	if (viewCam) viewCam->Shutdown ();
 	probe.reset();
-	VkPipeline pipes[] = { starPipe, meshOpaque, meshBlend, meshAdditive, ringPipe, ringShadowPipe, meshPrepass, meshOpaqueInst, meshPrepassInst, meshOpaqueImp, meshPrepassImp, buildOpaque, buildPrepass, lampPipe, particleAdditive, particleBlend };
+	VkPipeline pipes[] = { starPipe, meshOpaque, meshBlend, meshAdditive, displayMask, ringPipe, ringShadowPipe, meshPrepass, meshOpaqueInst, meshPrepassInst, meshOpaqueImp, meshPrepassImp, buildOpaque, buildPrepass, lampPipe, particleAdditive, particleBlend };
 	for (auto p : pipes) if (p) vkDestroyPipeline (ctx->device, p, nullptr);
 	vkDestroyPipelineLayout (ctx->device, meshLayout, nullptr);
 	vkDestroyPipelineLayout (ctx->device, particleLayout, nullptr);
+	vkDestroyPipelineLayout (ctx->device, displayLayout, nullptr);
 	vkDestroyPipelineLayout (ctx->device, lampLayout, nullptr);
 	gc->TexMgr()->Release (exhaustTex);
 	gc->TexMgr()->Release (glowTex);
@@ -636,11 +638,11 @@ void Scene::Shutdown ()
 
 VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite, bool prepass, bool instanced, bool impostor, MeshShader shader)
 {
-	bool building = shader == MeshShader::Building;
+	const bool building = shader == MeshShader::Building, display = shader == MeshShader::DisplayMask;
 	VkShaderModule vs = building ?
 		(prepass ? ctx->CreateShaderModule (spv_prepass_building_vert, spv_prepass_building_vert_size)
 		         : ctx->CreateShaderModule (spv_building_vert, spv_building_vert_size)) :
-		shader != MeshShader::Mesh && shader != MeshShader::Star ? ctx->CreateShaderModule (spv_ring_vert, spv_ring_vert_size) :
+		shader != MeshShader::Mesh && shader != MeshShader::Star && !display ? ctx->CreateShaderModule (spv_ring_vert, spv_ring_vert_size) :
 		impostor ?
 		(prepass ? ctx->CreateShaderModule (spv_prepass_impostor_inst_vert, spv_prepass_impostor_inst_vert_size)
 		         : ctx->CreateShaderModule (spv_impostor_inst_vert, spv_impostor_inst_vert_size)) :
@@ -649,7 +651,8 @@ VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite
 		         : ctx->CreateShaderModule (spv_mesh_inst_vert, spv_mesh_inst_vert_size)) :
 		(prepass ? ctx->CreateShaderModule (spv_prepass_vert, spv_prepass_vert_size)
 		         : ctx->CreateShaderModule (spv_mesh_vert, spv_mesh_vert_size));
-	VkShaderModule fs = shader == MeshShader::Star ? ctx->CreateShaderModule (spv_star_frag, spv_star_frag_size) :
+	VkShaderModule fs = display ? ctx->CreateShaderModule (spv_displaymask_frag, spv_displaymask_frag_size) :
+		shader == MeshShader::Star ? ctx->CreateShaderModule (spv_star_frag, spv_star_frag_size) :
 		shader == MeshShader::Ring ? ctx->CreateShaderModule (spv_ring_frag, spv_ring_frag_size) :
 		shader == MeshShader::RingShadow ? ctx->CreateShaderModule (spv_ringshadow_frag, spv_ringshadow_frag_size) :
 		prepass ? ctx->CreateShaderModule (spv_prepass_frag, spv_prepass_frag_size) :
@@ -743,7 +746,8 @@ VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite
 	}
 	VkPipelineColorBlendAttachmentState cbas[AmbientOcclusion::PREPASS_TARGETS] = { cba, cba, cba };
 	VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-	cb.attachmentCount = prepass ? AmbientOcclusion::PREPASS_TARGETS : 1;
+	if (display) cbas[0].colorWriteMask = 0; // (the mask only)
+	cb.attachmentCount = prepass ? AmbientOcclusion::PREPASS_TARGETS : display ? 2 : 1;
 	cb.pAttachments = cbas;
 
 	VkDynamicState dyn[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
@@ -752,8 +756,9 @@ VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite
 	dy.pDynamicStates = dyn;
 
 	VkPipelineRenderingCreateInfo rci{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-	rci.colorAttachmentCount = prepass ? AmbientOcclusion::PREPASS_TARGETS : 1;
-	rci.pColorAttachmentFormats = prepass ? AmbientOcclusion::PrepassFormats () : &ctx->sceneFormat;
+	const VkFormat masked[2] = { ctx->sceneFormat, REACTIVE_FORMAT };
+	rci.colorAttachmentCount = prepass ? AmbientOcclusion::PREPASS_TARGETS : display ? 2 : 1;
+	rci.pColorAttachmentFormats = prepass ? AmbientOcclusion::PrepassFormats () : display ? masked : &ctx->sceneFormat;
 	rci.depthAttachmentFormat = ctx->depthFormat;
 
 	VkGraphicsPipelineCreateInfo gpi{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
@@ -768,7 +773,7 @@ VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite
 	gpi.pDepthStencilState = &ds;
 	gpi.pColorBlendState = &cb;
 	gpi.pDynamicState = &dy;
-	gpi.layout = meshLayout;
+	gpi.layout = display ? displayLayout : meshLayout;
 	VkPipeline pipe = VK_NULL_HANDLE;
 	VK_CHECK(vkCreateGraphicsPipelines (ctx->device, VK_NULL_HANDLE, 1, &gpi, nullptr, &pipe));
 	vkDestroyShaderModule (ctx->device, vs, nullptr);
@@ -790,6 +795,7 @@ void Scene::CreatePipelines ()
 	meshOpaque = CreateMeshPipeline (false, false, true);
 	starPipe = CreateMeshPipeline (false, false, true, false, false, false, MeshShader::Star);
 	meshBlend = CreateMeshPipeline (true, false, false);
+	CreateDisplayMask ();
 	meshAdditive = CreateMeshPipeline (true, true, false);
 	ringPipe = CreateMeshPipeline (true, false, false, false, false, false, MeshShader::Ring);
 	ringShadowPipe = CreateMeshPipeline (true, false, false, false, false, false, MeshShader::RingShadow);
@@ -2485,6 +2491,7 @@ void Scene::BeginFrame ()
 	ssr->BeginFrame ();
 	WriteSSRDescriptors ();
 	EnsureReactiveMask ();
+	displayDraws.clear ();
 	// (before any of their sets are bound in this frame's commands)
 	plumes->SetPrepass (ao->PrepassView ());
 	particles->SetPrepass (ao->PrepassView ());
@@ -3137,6 +3144,7 @@ void Scene::RenderPrepass ()
 				sunRadius = asin (std::min (1.0, light.radius / std::max (length (light.pos - camPos), 1.0)));
 			if (softSunRadius > sunRadius) sunRadius = softSunRadius; // (under an overcast: the light's apparent source, soft shadows)
 			rtl->exposure = plumes->exposure; // (the last frame's display exposure: VulkanClient)
+			rtl->inCabin = cabinDrawn && oapiCameraInternal (), cabinDrawn = false;
 			rtl->Compute (frameSet[ctx->FrameIndex()], rt->Set (), rt->TextureSet (), proj[0], -proj[5], jitter, (float)sunRadius, cameraCut);
 			ctx->GpuMark ("rt lighting");
 		}
@@ -3688,6 +3696,7 @@ void Scene::Render ()
 	particles->fireballOcc = fireballs->Drawn ();
 	particles->plumeLayer = plumes->LayerReady ();
 	ctx->BindSceneWithMask (rt, reactiveMS.image ? &rtMS : nullptr);
+	DrawDisplayMask ();
 	plumes->Draw (FrameSet (), camAtmSet, gc->TexMgr()->White());
 	ctx->GpuMark ("plumes");
 	// reentry plasma: the glowing gas around heated hulls and streaming off them
@@ -3712,6 +3721,7 @@ void Scene::Render ()
 
 VkImageView Scene::ResolveTemporal (VkExtent2D &size)
 {
+	KeepDisplays ();
 	ssr->StoreColor (ctx->SceneImage ()); // reflected in the next frame
 	VkImageView out = ctx->SceneView ();
 	size = ctx->RenderExtent ();
@@ -3759,6 +3769,70 @@ VkImageView Scene::ResolveTemporal (VkExtent2D &size)
 	havePrev = true;
 	for (auto &it : Visuals ()) it.second->StorePrev ();
 	return out;
+}
+
+void Scene::CreateDisplayMask ()
+{
+	VkDescriptorSetLayout sets[3] = { frameLayout, gc->TexMgr()->Layout(), gc->TexMgr()->Layout() };
+	VkPushConstantRange pcr{ VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(MeshPushConstants) };
+	VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+	plci.setLayoutCount = 3;
+	plci.pSetLayouts = sets;
+	plci.pushConstantRangeCount = 1;
+	plci.pPushConstantRanges = &pcr;
+	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &displayLayout));
+	displayMask = CreateMeshPipeline (false, false, false, false, false, false, MeshShader::DisplayMask);
+}
+
+void Scene::DrawDisplayMask ()
+{
+	// (ORBITER_VK_DISPLAY_MASK=0: without, for comparisons)
+	static const bool on = [] { const char *e = getenv ("ORBITER_VK_DISPLAY_MASK"); return !e || atoi (e) != 0; } ();
+	if (displayDraws.empty () || !on) return;
+	VkCommandBuffer cmd = ctx->Cmd ();
+	VkDescriptorSet fset = FrameSet ();
+	bool bound = false;
+	for (const DisplayDraw &d : displayDraws) {
+		if (!d.tex->before) continue; // (its first frame)
+		if (!bound) {
+			vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, displayMask);
+			vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, displayLayout, 0, 1, &fset, 0, nullptr);
+			bound = true;
+		}
+		VkDescriptorSet ts[2] = { d.tex->set, d.tex->before->set };
+		vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, displayLayout, 1, 2, ts, 0, nullptr);
+		MeshPushConstants pc{};
+		memcpy (pc.modelView, d.modelView, sizeof(d.modelView));
+		vkCmdPushConstants (cmd, displayLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+		VkDeviceSize ofs = 0;
+		vkCmdBindVertexBuffers (cmd, 0, 1, &d.vb, &ofs);
+		vkCmdBindIndexBuffer (cmd, d.ib, 0, VK_INDEX_TYPE_UINT16);
+		vkCmdDrawIndexed (cmd, d.count, 1, d.first, d.vertexOffset, 0);
+	}
+}
+
+void Scene::KeepDisplays ()
+{
+	std::vector<VkTexture*> done;
+	for (const DisplayDraw &d : displayDraws) {
+		if (std::find (done.begin (), done.end (), d.tex) != done.end ()) continue;
+		done.push_back (d.tex);
+		if (!d.tex->before && !(d.tex->before = gc->TexMgr ()->CreateSurface (d.tex->width, d.tex->height))) continue;
+		if (done.size () == 1) ctx->EndTarget ();
+		VkCommandBuffer cmd = ctx->Cmd ();
+		VkImage src = d.tex->img.image, dst = d.tex->before->img.image;
+		const VkImageLayout RO = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, SRC = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, DST = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		const VkPipelineStageFlags2 ALL = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, TR = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+		vkc::ImageBarrier (cmd, src, VK_IMAGE_ASPECT_COLOR_BIT, RO, SRC, ALL, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, TR, VK_ACCESS_2_TRANSFER_READ_BIT);
+		vkc::ImageBarrier (cmd, dst, VK_IMAGE_ASPECT_COLOR_BIT, RO, DST, ALL, VK_ACCESS_2_SHADER_READ_BIT, TR, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+		VkImageCopy region{};
+		region.srcSubresource = region.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+		region.extent = { d.tex->width, d.tex->height, 1 };
+		vkCmdCopyImage (cmd, src, SRC, dst, DST, 1, &region);
+		vkc::ImageBarrier (cmd, src, VK_IMAGE_ASPECT_COLOR_BIT, SRC, RO, TR, 0, ALL, VK_ACCESS_2_SHADER_READ_BIT);
+		vkc::ImageBarrier (cmd, dst, VK_IMAGE_ASPECT_COLOR_BIT, DST, RO, TR, VK_ACCESS_2_TRANSFER_WRITE_BIT, ALL, VK_ACCESS_2_SHADER_READ_BIT);
+	}
+	displayDraws.clear ();
 }
 
 void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass,
@@ -3877,6 +3951,11 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 				vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 			}
 			vkCmdDrawIndexed (cmd, count, 1, first, grp.vertexOffset, 0);
+			if (objCabin && pass != RenderPass::Depth && tex->renderTarget && !inProbe && !inView) {
+				DisplayDraw dd{ vb, mesh->IndexBuffer (), first, count, (int32_t)grp.vertexOffset, {}, tex };
+				memcpy (dd.modelView, pc.modelView, sizeof(dd.modelView));
+				displayDraws.push_back (dd);
+			}
 			if (pass == RenderPass::Depth && rt && rt->Enabled ()) { // into the ray tracing scene
 				RTScene::Part part;
 				part.geo = { mesh->Id(), mesh->GeomVersion(), mesh->VertexBuffer(),

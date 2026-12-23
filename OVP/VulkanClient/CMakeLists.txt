@@ -171,6 +171,7 @@ set(SHADER_SRC
 	Shaders/ring.vert
 	Shaders/ring.frag
 	Shaders/ringshadow.frag
+	Shaders/displaymask.frag
 	Shaders/ggclouds.comp
 	Shaders/sky_bake.comp
 	Shaders/milkyway.vert

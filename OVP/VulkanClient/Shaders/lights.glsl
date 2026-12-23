@@ -95,5 +95,21 @@ vec3 LocalLighting (vec3 posView, vec3 N, vec4 vis, bool cabin)
 	return sum;
 }
 
+// the light of a cabin's lamps that its walls throw about: from all sides, into the shadows too (no cosine, no rays,
+// no cone; as at CLOSE from a lamp that is nearer)
+vec3 CabinBounce (vec3 posView)
+{
+	const float CLOSE = 0.8, SHARE = 0.22;
+	vec3 sum = vec3 (0.0);
+	int n = int (frame.lightCount.x);
+	for (int i = 0; i < n; i++) {
+		LocalLight l = frame.lights[i];
+		if (l.dir.w > 2.5 || l.spot.w > -0.5) continue;
+		float d = max (length (l.pos.xyz - posView), CLOSE), x = clamp (1.0 - pow (d / l.pos.w, 4.0), 0.0, 1.0);
+		sum += l.col.rgb * (min (1.0 / max (l.att.x + l.att.y * d + l.att.z * d * d, 1e-4), 1.0) * x * x);
+	}
+	return sum * SHARE;
+}
+
 vec3 LocalLighting (vec3 posView, vec3 N, vec4 vis) { return LocalLighting(posView, N, vis, false); }
 vec3 LocalLighting (vec3 posView, vec3 N) { return LocalLighting(posView, N, vec4(1.0)); }

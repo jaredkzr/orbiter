@@ -188,10 +188,10 @@ def lit (n=1024, k=3):
 
 def pads (n=1024):
 	"""the seat's cover: a pale fine-grained hide, 22 cm a repeat (the materials tint it)"""
-	r = rng (51); k = 26000; P = r.uniform (0, n, (k, 2)); from_ = np.concatenate ([P + (a * n, b * n) for a in (-1, 0, 1) for b in (-1, 0, 1)])
+	r = rng (51); k = 46000; P = r.uniform (0, n, (k, 2)); from_ = np.concatenate ([P + (a * n, b * n) for a in (-1, 0, 1) for b in (-1, 0, 1)])
 	from scipy.spatial import cKDTree
-	y, x = np.mgrid[0:n, 0:n]; d, _ = cKDTree (from_).query (np.stack ([x.ravel () + 2.5 * fbm (n, 12, 2, 52).ravel (), y.ravel () + 2.5 * fbm (n, 12, 2, 53).ravel ()], -1), k=2); e = np.clip ((d[:, 1] - d[:, 0]).reshape (n, n) / 2.6, 0, 1) ** .7          # (cells of the grain, creased between)
-	h = 1.5 * e + .15 * fbm (n, 3, 2, 54); mt = fbm (n, 180, 4, 55); c = hexc ('#d2d2d0') * (.92 + .05 * e + .035 * mt + .015 * fbm (n, 2, 1, 56))[..., None]; return np.clip (c, 0, 1), pack (*normals (h, .22)), .36 + .10 * e + .03 * mt
+	y, x = np.mgrid[0:n, 0:n]; d, _ = cKDTree (from_).query (np.stack ([x.ravel () + 2.5 * fbm (n, 12, 2, 52).ravel (), y.ravel () + 2.5 * fbm (n, 12, 2, 53).ravel ()], -1), k=2); e = np.clip ((d[:, 1] - d[:, 0]).reshape (n, n) / 2.0, 0, 1) ** .7          # (cells of the grain, creased between)
+	h = 1.2 * e + .12 * fbm (n, 3, 2, 54); mt = fbm (n, 180, 4, 55); c = hexc ('#d2d2d0') * (.93 + .05 * e + .012 * mt + .012 * fbm (n, 2, 1, 56))[..., None]; return np.clip (c, 0, 1), pack (*normals (h, .22)), .36 + .10 * e + .012 * mt
 
 def lining (n=1024):
 	"""the cabin's lining: a dark woven cloth, 24 cm a repeat"""

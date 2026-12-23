@@ -261,7 +261,7 @@ public:
 	/// The next meshes are a cabin's inside: the gain on their emission, and lit by cabin lamps only
 	/// The vessel being drawn is seen from its own cockpit (without its GRP_OUTSIDE groups)
 	void SetInside (bool on);
-	void SetCabin (bool on) { objCabin = on, displayGain = on ? CockpitGain () : 1.0f; }
+	void SetCabin (bool on) { objCabin = on, cabinDrawn |= on, displayGain = on ? CockpitGain () : 1.0f; }
 	/// emission added to transparent (glass) groups of subsequent DrawMesh calls
 	void SetObjectGlassGlow (const float g[3]) { for (int i = 0; i < 3; i++) objGlassGlow[i] = g[i]; }
 	/// aerodynamic heating glow of subsequent DrawMesh calls: windward
@@ -509,7 +509,16 @@ public:
 
 private:
 	void CreatePipelines ();
-	enum class MeshShader { Mesh, Ring, RingShadow, Building, Star };
+	enum class MeshShader { Mesh, Ring, RingShadow, Building, Star, DisplayMask };
+	// the displays of the cabin the camera is in, drawn in this frame: what
+	// changed on them goes into the reactive mask
+	struct DisplayDraw { VkBuffer vb, ib; uint32_t first, count; int32_t vertexOffset; float modelView[16]; VkTexture *tex; };
+	std::vector<DisplayDraw> displayDraws;
+	VkPipelineLayout displayLayout = VK_NULL_HANDLE;
+	VkPipeline displayMask = VK_NULL_HANDLE;
+	void CreateDisplayMask ();
+	void DrawDisplayMask (); ///< (in the scene's scope with its mask)
+	void KeepDisplays ();    ///< what they show, for the next frame (outside rendering scopes)
 	VkPipeline CreateMeshPipeline (bool blend, bool additive, bool depthWrite, bool prepass = false, bool instanced = false, bool impostor = false,
 		MeshShader shader = MeshShader::Mesh);
 	VkPipeline CreateParticlePipeline (bool additive, bool lamps = false);
@@ -765,6 +774,7 @@ private:
 	float objGlassGlow[3] = { 0, 0, 0 };
 	float displayGain = 1.0f; // (SetCabin)
 	bool objCabin = false;
+	bool cabinDrawn = false; // (one was, since the last frame's ray traced visibility)
 	DWORD hiddenGroups = 0x2; // (SetInside)
 	float objHeat[4] = { 0, 0, 0, 0 };
 	uint32_t objOwner = 0;  // VObject::Id of the object being drawn into the prepass

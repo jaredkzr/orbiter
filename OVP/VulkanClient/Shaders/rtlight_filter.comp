@@ -70,6 +70,26 @@ void main ()
 						ws2 += w;
 					}
 				}
+		// a young history (just uncovered: the camera or something moved): wider
+		// still, handed over to the narrow one as it grows
+		float n = imageLoad (accN, p).r * 255.0, young = clamp ((10.0 - n) / 8.0, 0.0, 1.0);
+		if (young > 0.0) {
+			vec4 ya = vec4 (sa.x / ws1, sa.yz / ws2, 0.0), yl = sl / ws1;
+			float wy = 1.0;
+			for (int y = -2; y <= 2; y++)
+				for (int x = -2; x <= 2; x++) {
+					if (x == 0 && y == 0) continue;
+					ivec2 q = clamp (p + ivec2 (x, y) * 4 + ivec2 (y & 1, x & 1), ivec2 (0), sz - 1);
+					vec4 dq = texelFetch (prepass, q, 0);
+					float w = exp (-0.15 * float (x * x + y * y));
+					w *= step (abs (dq.w - d.w), 0.03 * d.w + 0.02) * pow (max (dot (dq.xyz, d.xyz), 0.0), 16.0);
+					ya.xyz += imageLoad (accA, q).xyz * w, yl += imageLoad (accL, q) * w;
+					wy += w;
+				}
+			sa.x = mix (sa.x, ya.x / wy * ws1, young);
+			sa.yz = mix (sa.yz, ya.yz / wy * ws2, young);
+			sl = mix (sl, yl / wy * ws1, young);
+		}
 		imageStore (outA, p, vec4 (sa.x / ws1, sa.yz / ws2, 1.0));
 		imageStore (outL, p, sl / ws1);
 	}

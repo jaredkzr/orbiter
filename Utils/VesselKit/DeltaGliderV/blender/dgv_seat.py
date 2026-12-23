@@ -67,16 +67,21 @@ def grid (g, P, cls, to):
 ease = lambda n: [(-1 if s < 0 else 1) * (1 - (1 - abs (s)) ** 1.9) for s in np.linspace (-1, 1, n)]
 class Pad:
 	"""a stuffed cushion on a frame (z: outwards): w x l, h high at its middle, sewn across at the places `sew` along y; `hollow`: sunk along the middle"""
-	def __init__ (s, fr, w, l, h, sew=(), depth=.012, hollow=0.0, m=5.0, e=2.6): s.fr, s.w, s.l, s.h, s.sew, s.depth, s.hollow, s.m, s.e = fr, w, l, h, sew, depth, hollow, m, e
+	def __init__ (s, fr, w, l, h, sew=(), depth=.012, hollow=0.0, m=5.0, e=2.6, round=.16): s.round = round; s.fr, s.w, s.l, s.h, s.sew, s.depth, s.hollow, s.m, s.e = fr, w, l, h, sew, depth, hollow, m, e
 	def hgt (s, x, y):
 		u, v = min (1, abs (2 * x / s.w)), min (1, abs (2 * y / s.l)); k = ((1 - u ** s.m) * (1 - v ** s.m)) ** (1 / s.e); return k * (s.h - s.hollow * (1 - u * u) - s.depth * sum (math.exp (-abs ((y - q) / .0075) ** 1.3) for q in s.sew))
 	def at (s, x, y, up=0.0): return s.fr (x, y, s.hgt (x, y) + up)
 	thin = 1.0          # (fewer rows on seats seen from further off)
+	def out (s, x, y):
+		"""the place on the cushion for (x, y) of its rectangle: the corners drawn in to the round ones of its piping"""
+		r = min (s.w, s.l) * s.round; a, b = (abs (x) - s.w / 2 + r) / r, (abs (y) - s.l / 2 + r) / r
+		if a <= 0 or b <= 0: return x, y
+		return math.copysign (s.w / 2 - r + r * a * math.sqrt (1 - b * b / 2), x), math.copysign (s.l / 2 - r + r * b * math.sqrt (1 - a * a / 2), y)
 	def make (s, g, piping=None, nu=17, nv=23):
 		nu, nv = (int (n * Pad.thin) // 2 * 2 + 1 for n in (nu, nv))
 		ys = sorted ({round (q * s.l / 2, 5) for q in ease (nv)} | {round (q + d, 5) for q in s.sew for d in (-.022, -.013, -.007, -.003, 0, .003, .007, .013, .022) if abs (q + d) < s.l / 2}); xs = [q * s.w / 2 for q in ease (nu)]
-		grid (g, [[s.at (x, y) for x in xs] for y in ys], 'lip', s.fr.z)
-		if piping: f = loop (s.w, s.l, min (s.w, s.l) * .16, 5); tube (piping, [s.fr (x, y, .003) for x, y in f (0)], .0042, 'rubber', 7, closed=True)
+		grid (g, [[s.fr (*s.out (x, y), s.hgt (x, y)) for x in xs] for y in ys], 'lip', s.fr.z)
+		if piping: f = loop (s.w, s.l, min (s.w, s.l) * s.round, 6); tube (piping, [s.fr (x, y, .003) for x, y in f (0)], .0042, 'rubber', 7, closed=True)
 def screw (g, p, n, r=.0045, cls='stud'):
 	n = unit (np.array (n, float)); u = unit (np.cross (n, (.3, .5, .8))); turned (g, Fr (p, u, np.cross (n, u), n), [(r, 0), (r * .88, r * .35), (r * .5, r * .55)], cls, 10)
 def belt (g, P, N, w, t=.0024):
@@ -190,13 +195,13 @@ class Shell:
 		# cushions
 		s.pan = Pad (Fr (pan (0, .0, .002), pan.x, pan.y, pan.z), .385, .47, .060, (-.075, .035, .135), .010, .010); s.pan.make (C, P); s.bk = Pad (Fr (bk (0, .328, .002), bk.x, bk.y, bk.z), .385, .585, .056, (-.17, -.08, .01, .10, .19), .010, .010); s.bk.make (C, P, nv=27)
 		for sx in (-1, 1):
-			q = Pad (Fr (pan (sx * .228, 0, 0), pan.x, pan.y, pan.z), .088, .47, .098, (), m=4, e=2.1); q.make (Dk, P, 11, 17)
+			q = Pad (Fr (pan (sx * .228, 0, 0), pan.x, pan.y, pan.z), .088, .47, .098, (), m=3.6, e=2.1, round=.30); q.make (Dk, P, 11, 17)
 			if sx > 0: s.bol = q
-			Pad (Fr (bk (sx * .226, .275, 0), unit (bk.x + bk.z * -.18 * sx), bk.y, unit (bk.z + bk.x * .18 * sx)), .092, .47, .112, (), m=4, e=2.1).make (Dk, P, 11, 17)
-			Pad (Fr (bk (sx * .215, .568, 0), bk.x, bk.y, bk.z), .082, .108, .070, (), m=4, e=2.1).make (Dk, P, 11, 11)
+			Pad (Fr (bk (sx * .226, .275, 0), unit (bk.x + bk.z * -.18 * sx), bk.y, unit (bk.z + bk.x * .18 * sx)), .092, .47, .112, (), m=3.6, e=2.1, round=.30).make (Dk, P, 11, 17)
+			Pad (Fr (bk (sx * .215, .568, 0), bk.x, bk.y, bk.z), .082, .108, .070, (), m=3.6, e=2.1, round=.30).make (Dk, P, 11, 11)
 		# headrest on its two posts
-		h = Fr (bk (0, .755, -.012), bk.x, bk.y, bk.z); slab (B, Fr (h.o, h.x, h.y, -h.z), .27, .175, -.004, .036, 'plate', .05, .014, 4, 6); Pad (h, .205, .165, .080, (), hollow=.012, m=4).make (C, P, 15, 15)
-		for sx in (-1, 1): Pad (Fr (h (sx * .121, 0, -.002), unit (h.x - h.z * .35 * sx), h.y, unit (h.z + h.x * .35 * -sx)), .062, .165, .088, (), m=4, e=2.1).make (Dk, P, 9, 13); tube (P, [bk (sx * .065, .55, -.026), bk (sx * .065, .70, -.026)], .0075, 'chrome', 12); turned (P, Fr (bk (sx * .065, .640, -.026), bk.x, bk.z, bk.y), [(.016, -.004), (.016, .006), (.013, .009), (.008, .009)], 'black', 16)
+		h = Fr (bk (0, .755, -.012), bk.x, bk.y, bk.z); slab (B, Fr (h.o, h.x, h.y, -h.z), .27, .175, -.004, .036, 'plate', .06, .018, 6, 10); Pad (h, .205, .165, .080, (), hollow=.012, m=3.4, round=.26).make (C, P, 23, 21)
+		for sx in (-1, 1): Pad (Fr (h (sx * .121, 0, -.002), unit (h.x - h.z * .35 * sx), h.y, unit (h.z + h.x * .35 * -sx)), .062, .165, .088, (), m=3.2, e=2.1, round=.40).make (Dk, P, 15, 21); tube (P, [bk (sx * .065, .55, -.026), bk (sx * .065, .70, -.026)], .0075, 'chrome', 12); turned (P, Fr (bk (sx * .065, .640, -.026), bk.x, bk.z, bk.y), [(.016, -.004), (.016, .006), (.013, .009), (.008, .009)], 'black', 16)
 		s.harness (bk)
 		for sx in (-1, 1): s.arm (sx, pilot)
 		AT[:] = 0; Pad.thin = 1.0; s.body, s.trim, s.cloth, s.dark, s.web, s.parts = s.own

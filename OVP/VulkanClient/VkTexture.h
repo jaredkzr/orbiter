@@ -53,6 +53,7 @@ public:
 	std::string name;                     // cache key (empty if not cached)
 	int refs = 1;
 	TexMaps *maps = nullptr;              // additional maps, if any
+	VkTexture *before = nullptr;          // a cockpit display: what it showed in the last frame (Scene::KeepDisplays)
 
 	vkc::Target AsTarget () const { return { img.image, img.view, format, { width, height } }; }
 };

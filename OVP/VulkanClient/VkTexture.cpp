@@ -223,6 +223,7 @@ void TextureManager::Release (VkTexture *tex)
 	if (!tex || tex == white || !ctx) return;
 	if (--tex->refs > 0) return;
 	if (!tex->name.empty()) cache.erase (tex->name);
+	if (tex->before) Release (tex->before), tex->before = nullptr;
 	vkc::Context *c = ctx;
 	VkDescriptorPool p = pool;
 	c->DeferDestroy ([this, c, p, tex]() {

@@ -752,7 +752,7 @@ void DgvCockpit::Step (double dt)
 	double supply = 0;                                     // the module's lamps hang on its own supply, the emergency lamps on a battery
 	const bool lit = HasModule () && Seated () && ship.Host ().Sys ().Control ("mod_light") != 0 && ship.Host ().Channel ("sys:load:module_env", supply) && supply > 0;
 	for (LightEmitter *l : emer) l->Activate (HasModule () && Seated () && ship.Host ().Sys ().Control ("mod_emer") != 0);
-	for (LightEmitter *l : room) l->Activate (lit), l->SetIntensity (night ? 0.7 : 1.6);
+	for (LightEmitter *l : room) l->Activate (lit), l->SetIntensity (night ? 0.5 : 1.25);
 	const OBJHANDLE living = lit ? roam.Module () : nullptr;
 	auto module = [&](const std::string &c) { double v = 0; return living && oapiVesselChannel (living, c.c_str (), &v) ? v : 0.0; };
 	for (int i = 0; i < 4; i++) read[i]->Activate (module ("on:Read" + std::to_string (i)) > 0), read[i]->SetIntensity (1.2);

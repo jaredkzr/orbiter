@@ -155,9 +155,9 @@ def belt (M, o, x, n, y, w):
 	f = Fr (o + y * .10 + n * .004, x, y, n); slab (M ('alu'), f, .066, .048, 0, .011, 'plate', .008, .003); slab (M ('dark'), Fr (f (0, -.004, .0105), f.x, f.y, f.z), .044, .024, 0, .002, 'plate', .004, .001)
 def sleeper (M, part, o, w, l, s, straps=False):
 	"""a sleeping bag lying at o, its head ahead: a quilted sack, a zip down its open side, a collar, arm slits; straps that hold the sleeper"""
-	Pad (Fr (o, X, Z, Y), w, l, .052, sew=(-.38, -.19, 0, .19, .38), depth=.006, m=4.5, e=3).make (M ('bag', part), None, 17, 41); z = o + Y * .0535
+	Pad (Fr (o, X, Z, Y), w, l, .052, sew=(-.38, -.19, 0, .19, .38), depth=.006, m=4.5, e=3, round=.30).make (M ('bag', part), None, 25, 49); z = o + Y * .0535
 	slab (M ('dark', part), Fr (z + (-s * w * .30, -.004, .04), Z, X, Y), l * .80, .014, 0, .004, 'plate', .003, .001); slab (M ('alu', part), Fr (z + (-s * w * .30, 0, .04 + l * .36), Z, X, Y), .030, .012, 0, .004, 'plate', .003, .001)
-	Pad (Fr (o + (0, .010, l / 2 - .045), X, Z, Y), w - .06, .085, .058, m=3.4, e=2.6).make (M ('webbing', part), None, 13, 9)
+	Pad (Fr (o + (0, .010, l / 2 - .045), X, Z, Y), w - .09, .085, .058, m=3.0, e=2.4, round=.48).make (M ('webbing', part), None, 13, 9)
 	for e in (1, -1): slab (M ('webbing', part), Fr (z + (e * w * .17, -.003, l * .27), X, Z, Y), .10, .014, 0, .003, 'plate', .004, .001)
 	if straps:
 		for a in (-.22, .14): box (M ('strap', part), o + (-w / 2 - .004, .044, a * l - .022), o + (w / 2 + .004, .0585, a * l + .022), .005, .0015); slab (M ('alu', part), Fr (o + (s * -.06, .0585, a * l), X, Z, Y), .052, .056, 0, .006, 'plate', .006, .002)
@@ -213,12 +213,15 @@ def module_in (M):
 	# ---- night and day: the upper beds, folded against the wall by day (as modelled: night); the benches' second half; the table
 	hy = .485
 	for s, n in ((1, 'R'), (-1, 'L')):
-		p = 'Bunk' + n; xh, xo = s * (IX - .014), s * (IX - .014 - BEDW); al_, ba = M ('alu', p), M ('wall', p); z0, z1 = ZA + .045, zb - .020
+		p = 'Bunk' + n; xh, xo = s * (IX - .014), s * (IX - .014 - BEDW); al_, ba = M ('alu', p), M ('dark', p); z0, z1 = ZA + .045, zb - .020
 		box (al_, (xh, hy - .002, z0), (xo, hy + .036, z0 + .034), .008, .004); box (al_, (xh, hy - .002, z1 - .034), (xo, hy + .036, z1), .008, .004); box (al_, (xo, hy - .002, z0), (xo + s * .036, hy + .036, z1), .008, .004); box (al_, (xh, hy - .002, z0), (xh - s * .036, hy + .036, z1), .008, .004); box (ba, (xh - s * .03, hy + .006, z0 + .03), (xo + s * .03, hy + .030, z1 - .03), .004, .002)
 		for i in range (3): l = (z1 - z0 - .08) / 3; cushion (M ('seat', p), M ('webbing', p), A3 ((xh + xo) / 2, hy + .006, z0 + .04 + l * (i + .5)), X, Z, -Y, BEDW - .08, l - .010, .040, sew=(-.09, .09))          # (its underside: the bench's upper back by day)
 		cushion (M ('linen', p), None, A3 ((xh + xo) / 2, hy + .030, (z0 + z1) / 2), X, Z, Y, BEDW - .06, z1 - z0 - .06, .060); Pad (Fr (A3 ((xh + xo) / 2, hy + .078, z1 - .22), X, Z, Y), BEDW - .16, .30, .034, m=2.6, e=2.2).make (M ('linen', p), None, 13, 13)
 		sleeper (M, p, A3 ((xh + xo) / 2, hy + .086, (z0 + z1) / 2 - .16), BEDW - .10, z1 - z0 - .44, s)
-		for z in (z0 + .30, z1 - .75): box (M ('strap', p), (xh - s * .04, hy + .138, z), (xo + s * .02, hy + .1425, z + .045), .003, .0012)          # (what holds it all while the bed stands up)
+		for z in (z0 + .30, z1 - .75):
+			c, hw = (xh + xo) / 2, BEDW / 2 - .012; P = smooth ([A3 (c + e * hw, hy + h, z) for e, h in ((-1, .034), (-.97, .080), (-.88, .116), (-.70, .137), (-.35, .1415), (0, .1425), (.35, .1415), (.70, .137), (.88, .116), (.97, .080), (1, .034))], 4); R = []
+			for i in range (len (P)): d = unit (P[min (len (P) - 1, i + 1)] - P[max (0, i - 1)]); up = np.cross (Z, d); R.append ([P[i] + Z * q + up * t for q, t in ((-.022, 0), (.022, 0), (.022, .0022), (-.022, .0022))])
+			solid (M ('strap', p), R, 'plate')          # (what holds it all while the bed stands up)
 		label (M, 'bunk', (s * (IX - .014 - BEDW - .0006), hy + .017, .95), (-s, 0, 0), .024, part=p); box (M ('dark', p), (xo - s * .0005, hy + .006, 1.22), (xo - s * .004, hy + .028, 1.36), .008, .001)
 		for z in (z0 + .017, z1 - .017): turned (dk, Fr (A3 (xh, hy + .017, z - .024 * (1 if z < 1 else -1) - .02), X, Y, Z), [(.016, 0), (.016, .040)], 'plate', 16, (1, 1))
 		q = 'Straps' + n          # (up by day)
