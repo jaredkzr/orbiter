@@ -30,12 +30,12 @@ becomes that chamber, with a door to the cabin (new, in the rear wall) and one t
 | # | Task | Delivers | Test |
 |---|---|---|---|
 | 1 | Bay model (no Orbiter) | sections 1 to 5, at most four payloads, what fits where, mass, centre of mass, days of supplies | Catch2, from the rules of spec §7.2 |
-| 2 | Payload files | one JSON each, read from a folder; the six of the first set; bad files refused with a reason | Catch2; every shipped file loads and fits |
+| 2 | Payload files | one JSON each, with its line drawing from above and from the side, read from a folder; the six of the first set; bad files refused with a reason | Catch2; every shipped file loads and fits |
 | 3 | Payload vessels | crates, satellite, module, tank, supply pack as attached vessels; mass counted; `aeroCentre` with the payload | scenario: thrust and mass right, empty bay flies exactly as today |
 | 4 | Balance limits | takeoff, flight and landing at both ends of the range, tanks full and empty; limits measured, not guessed | `DGVTakeoffTest`, `DGVAeroTest` loaded |
 | 5 | Systems parts | module's air volume, link and loads; supply pack's oxygen; tank's hydrogen; food and water as stores | Catch2 on the shipped file: four people for a week; save and load |
 | 6 | Release | cargo keys: arm, release by spring; doors open; fixed payloads refused | scenario: separates cleanly, recoil right; `Input.DGVPanel` |
-| 7 | Payload window | as in the mock-up; button on the Docking page, hotkey second; only shows in flight | input test: load, apply, undo, refused in flight |
+| 7 | Payload window | **a schematic of the real bay, not abstract slots** (user, 2026-12-22): line drawing from above and from the side with hull, bay frames, doors, airlock and cabin seats, the payloads drawn to scale, dragged or clicked; as in the mock-up; button on the Docking page, hotkey second; only shows in flight | input test: load, apply, undo, refused in flight |
 | 8 | Unload on the ground | crate set down beside the ship and taken up again; saved | scenario: unload, save, reload, load |
 | 9 | Rear wall, airlock chamber | cabin door, chamber, bay door, their switches | door logic by Catch2; clicks |
 | 10 | Living module art | layout B, day and night, view from inside | **user gate: look** (with satellite, crates, tank, pack) |

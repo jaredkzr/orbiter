@@ -357,7 +357,7 @@ what is in it. The design below was approved the same day; payloads can be loade
   bunks; whether it can be released). A new payload needs a file and a mesh, no code in the DG-V.
 - First set: living module (3), satellite (2), cargo crate small (1) and medium (2), supply pack with oxygen and water
   (1), extra hydrogen tank (2). The bay is empty by default.
-- The window (ImGui, like the stock DG's controls): the bay from above with its sections, the list of payloads that fit,
+- The window (ImGui, like the stock DG's controls): a schematic of the bay from above and from the side with the payloads to scale (user, 2026-12-22), the list of payloads that fit,
   mass and centre of mass against the limits, days of supplies for the people aboard. Changes apply together.
   Opened by a button on the Docking page and from the vessel's function list (hotkey secondary).
 - Changes only when landed and stopped, with the bay doors open; in flight the window only shows. Fixed payloads
