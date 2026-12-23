@@ -377,6 +377,11 @@ centre of mass with empty (white) and full tanks (blue) in the range the ship fl
 moves keeps what is left in it; taken off and added anew it is full. Passengers board at once with + and -. Otherwise the
 window only shows.
 
+**Set down** puts the selected satellite or crate on the ground beside the ship, 12 m out so that the ship can roll away
+(up to eight, first on the left). It stays there, also in a saved scenario, on any ground. What stands within 20 m of a
+landed ship with its bay doors open is listed under the drawings and loads into the foremost place it fits. Living module,
+tank and supply pack are fixed to the ship.
+
 
 - Each payload is a vessel of its own, attached in the bay (class `DGV_<id>`, name `<ship>-<id>`). Its mass and inertia
   count in the ship's flight, and it moves the centre of mass the aerodynamics turn about.
@@ -392,6 +397,8 @@ window only shows.
   line>")`, `payload:EMPTY` to clear it). `arm:<key>` and `release:<key>` work the cargo keys.
 - Loading and boarding are recorded by the flight recorder (events `PAYLOAD <id> <section> <section before, -1: new> ...` and
   `CREW <people>`) and played back.
+- On the ground: `set_down:<key>` and `take_up:<vessel name>`, `dgv:nearby` (how many can be taken up); recorded as
+  `PAYLOAD_DOWN <section> <x> <z>` and `PAYLOAD_UP <vessel name>`.
 - Action `window:payload` opens or shuts the window (channel `dgv:payload_window`).
 - Channels: `dgv:payload` (kg), `dgv:payloads` (how many), `dgv:cg` (the centre of mass, z in m).
 - Every load the bay can hold takes off and lands on the control surfaces alone: the heaviest is 4950 kg, the centre of mass

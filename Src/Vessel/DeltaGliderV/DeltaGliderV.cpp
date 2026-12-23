@@ -38,6 +38,9 @@ const char *PAYLOAD_DIR = "Config/DeltaGliderV/Payloads";
 const double RELEASE_SPEED = 0.3;                 // [m/s] the springs under a payload
 const double BAY_FEED = 10;                       // [kg/s] hydrogen from a tank in the bay into the ship's (full thrust burns 8)
 const double BAY_FRONT = 2.9;                     // [m] z of the bay's front wall
+const double SET_DOWN_X = 12;                    // [m] payloads are set down this far to the side (the wing tips: 9.1)
+const double SET_DOWN_Z[] = {1.5, -1.5, -4.5, -7.5};   // one behind the other, first on the left
+const double REACH = 20;                         // [m] and taken up from this far away
 const double GIMBAL_Z = -7.15;                    // [m] the main engines' gimbals: at the bells' throats
 const double GIMBAL_SPEED = 10.0;                // [deg/s] (as the Shuttle's main engines)
 const double RAD_MAX_DYNP = 5e3;                 // [Pa] the radiator and the bay doors will not open above this
@@ -970,6 +973,116 @@ void DeltaGliderV::ApplyLoad (const osys::PayloadBay &wanted)
 	CheckBay ();
 }
 
+bool DeltaGliderV::SetDown (int i)
+{
+	if (i < 0 || i >= (int)bay->Items ().size ()) return false;
+	const osys::BayItem item = bay->Items ()[i];
+	const osys::PayloadType t = *bay->Type (item.type);
+	std::string why = BayLocked ();
+	OBJHANDLE h = Payload (item.at), planet = GetSurfaceRef ();
+	if (why.empty () && !t.releasable) why = t.name + " is fixed to the ship";
+	if (!why.empty () || !h || !planet) { Message ("Payload bay: " + why); return false; }
+
+	const osys::PayloadBox b = osys::BodyBox (t);
+	const double r = 0.5 * std::hypot (2 * b.half, b.u1 - b.u0);
+	auto aboard = [&](OBJHANDLE o) { for (int k = 0; k < SECTIONS; k++) if (Payload (k) == o) return true; return false; };
+	auto taken = [&](const VECTOR3 &at) {
+		VECTOR3 g, p;
+		for (DWORD k = 0; k < oapiGetVesselCount (); k++) {
+			OBJHANDLE o = oapiGetVesselByIndex (k);
+			if (o == GetHandle () || aboard (o)) continue;
+			oapiGetGlobalPos (o, &g);
+			Global2Local (g, p);
+			if (std::hypot (p.x - at.x, p.z - at.z) < oapiGetSize (o) + r) return true;      // (seen from above)
+		}
+		return false;
+	};
+	VECTOR3 at = _V(0,0,0);
+	for (double side : {-1.0, 1.0}) for (double z : SET_DOWN_Z) if (!at.x && !taken (_V(side * SET_DOWN_X, 0, z))) at = _V(side * SET_DOWN_X, 0, z);
+	if (!at.x) { Message ("Payload bay: no free ground beside the ship"); return false; }
+
+	if (Recording ()) {
+		char event[64];
+		std::snprintf (event, sizeof event, "%d %.3f %.3f", item.at, at.x, at.z);
+		RecordEvent ("PAYLOAD_DOWN", event);
+	}
+	if (!PutDown (item.at, at)) return false;
+	Message (t.name + " set down on the " + (at.x < 0 ? "left" : "right"));
+	return true;
+}
+
+bool DeltaGliderV::PutDown (int section, const VECTOR3 &at)
+{
+	OBJHANDLE h = Payload (section), planet = GetSurfaceRef ();
+	if (!h || !planet) return false;
+	VESSELSTATUS2 mine, vs;
+	std::memset (&mine, 0, sizeof mine);
+	std::memset (&vs, 0, sizeof vs);
+	mine.version = vs.version = 2;
+	GetStatusEx (&mine);
+	double lng, lat, rad, hdg;
+	GetEquPos (lng, lat, rad);
+	oapiGetHeading (GetHandle (), &hdg);
+	vs.rbody = planet;
+	vs.base = mine.status == 1 ? mine.base : nullptr;
+	vs.status = 1;
+	vs.arot.x = 10;                                             // (upright on the ground, along its slope)
+	vs.surf_hdg = hdg;
+	vs.surf_lat = lat + (at.z * std::cos (hdg) - at.x * std::sin (hdg)) / rad;
+	vs.surf_lng = lng + (at.z * std::sin (hdg) + at.x * std::cos (hdg)) / (rad * std::max (std::cos (lat), 1e-6));
+	if (!DetachChild (slot[section])) return false;
+	oapiGetVesselInterface (h)->DefSetStateEx (&vs);
+	CheckBay ();                                                // (out of the bay's items)
+	return true;
+}
+
+std::vector<DeltaGliderV::OnGround> DeltaGliderV::Nearby () const
+{
+	std::vector<OnGround> out;
+	VECTOR3 me, p;
+	GetGlobalPos (me);
+	for (DWORD k = 0; k < oapiGetVesselCount (); k++) {
+		OBJHANDLE h = oapiGetVesselByIndex (k);
+		oapiGetGlobalPos (h, &p);
+		const double d = length (p - me);
+		if (d > REACH) continue;
+		VESSEL *v = oapiGetVesselInterface (h);
+		const char *cls = v->GetClassName ();
+		if (!cls || std::strncmp (cls, "DGV_", 4)) continue;
+		const osys::PayloadType *t = bay->Type (cls + 4);
+		if (!t || !t->releasable || v->GetAttachmentStatus (v->GetAttachmentHandle (true, 0))) continue;
+		if (!v->GroundContact () || v->GetGroundspeed () > 0.1) continue;
+		out.push_back ({h, t->id, d});
+	}
+	std::sort (out.begin (), out.end (), [](const OnGround &a, const OnGround &b) { return a.dist < b.dist; });
+	return out;
+}
+
+bool DeltaGliderV::TakeUp (OBJHANDLE h)
+{
+	const std::string why = BayLocked ();
+	if (!why.empty ()) { Message ("Payload bay: " + why); return false; }
+	for (auto &o : Nearby ()) if (o.h == h) {
+		if (Recording ()) RecordEvent ("PAYLOAD_UP", oapiGetVesselInterface (h)->GetName ());
+		return PutAboard (h, o.type);
+	}
+	return false;
+}
+
+bool DeltaGliderV::PutAboard (OBJHANDLE h, const std::string &type)
+{
+	CheckBay ();
+	const int at = bay->Place (type);
+	const std::string name = bay->Type (type) ? bay->Type (type)->name : type;
+	if (at < 0) { Message ("Payload bay: no room for " + name); return false; }
+	bay->Add (type, at);
+	for (auto &i : bay->Items ()) if (i.at == at) PlaceSlot (i);
+	const bool ok = AttachChild (h, slot[at], oapiGetVesselInterface (h)->GetAttachmentHandle (true, 0));
+	CheckBay ();                                                // (not attached: out of the bay again)
+	if (ok) Message (name + " aboard");
+	return ok;
+}
+
 double DeltaGliderV::EmptyMass () const
 {
 	return std::max (GetMass () - GetPropellantMass (ph_main) - GetPropellantMass (ph_rcs) - bay->Mass (), dgvhull::MASS_PARTS + 1.0);
@@ -1261,6 +1374,18 @@ bool DeltaGliderV::clbkPlaybackEvent (double simt, double event_t, const char *e
 		std::string err;
 		if (next.LoadChange (event, err)) ApplyLoad (next);
 		else oapiWriteLogV ("DeltaGliderV: recorded payload: %s", err.c_str ());
+		return true;
+	}
+	if (!std::strcmp (event_type, "PAYLOAD_DOWN")) {
+		int section;
+		VECTOR3 at = _V(0,0,0);
+		if (std::sscanf (event, "%d%lf%lf", &section, &at.x, &at.z) == 3 && section >= 0 && section < SECTIONS) PutDown (section, at);
+		return true;
+	}
+	if (!std::strcmp (event_type, "PAYLOAD_UP")) {
+		OBJHANDLE h = oapiGetVesselByName ((char*)event);
+		const char *cls = h ? oapiGetVesselInterface (h)->GetClassName () : nullptr;
+		if (cls && !std::strncmp (cls, "DGV_", 4)) PutAboard (h, cls + 4);
 		return true;
 	}
 	if (!std::strcmp (event_type, "CREW")) { if (host.Active ()) host.Sys ().Air ().SetCrewCount (std::clamp (std::atoi (event), 1, 1 + MAX_PASSENGERS)); return true; }
@@ -1591,6 +1716,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			for (int i = 0; i < 2; i++) for (int k = 0; k < 2; k++) if (name == std::string ("dgv:gimbal_") + (i ? "r" : "l") + (k ? "_yaw" : "_pitch")) { c->value = k ? gimbal[i].yaw : gimbal[i].pitch; return 1; }
 			if (name == "dgv:gimbal_panel") { c->value = gimbalPanel && gimbalPanel->Open () ? 1 : 0; return 1; }
 			if (name == "dgv:payload_window") { c->value = PayloadWindowOpen () ? 1 : 0; return 1; }
+			if (name == "dgv:nearby") { c->value = (double)Nearby ().size (); return 1; }
 			if (name == "dgv:payloads") { c->value = (double)bay->Items ().size (); return 1; }
 			if (name == "dgv:locked") { c->value = host.CrewLocked () ? 1 : 0; return 1; }
 			return host.Channel (name, c->value) ? 1 : 0;
@@ -1606,9 +1732,11 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			oapiWriteLogV ("DeltaGliderV: payload: %s", err.c_str ());
 			return 0;
 		}
+		if (!std::strncmp ((const char*)context, "take_up:", 8)) return TakeUp (oapiGetVesselByName ((char*)context + 8)) ? 1 : 0;
 		if (!std::strcmp ((const char*)context, "window:payload")) { PayloadWindow (); return 1; }
 		int key = 0;
 		if (std::sscanf ((const char*)context, "arm:%d", &key) == 1) return ArmCargo (key, true) ? 1 : 0;
+		if (std::sscanf ((const char*)context, "set_down:%d", &key) == 1) return SetDown (bay->ByKey (key)) ? 1 : 0;
 		if (std::sscanf ((const char*)context, "release:%d", &key) == 1) return ReleaseCargo (key) ? 1 : 0;
 		return host.Action ((const char*)context) ? 1 : 0;
 	}

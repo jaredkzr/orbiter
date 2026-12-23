@@ -60,6 +60,11 @@ public:
 	std::string BayLocked () const;                     // why the load cannot be changed now (empty: it can)
 	// the bay loaded like this (a copy of Bay () changed after Begin): payloads that stay or move are the same vessels
 	bool LoadBay (const osys::PayloadBay &next);
+	// crates and satellites on the ground: set down beside the ship, clear of its wings' way, and taken up again
+	bool SetDown (int item);                            // the bay's item
+	struct OnGround { OBJHANDLE h; std::string type; double dist; };
+	std::vector<OnGround> Nearby () const;              // those it can take up, the nearest first
+	bool TakeUp (OBJHANDLE payload);                    // to the foremost place it fits
 	double CentreZ (const osys::PayloadBay &load, double hydrogen) const;   // the centre of mass with this load and so much in the tanks (0..1)
 	double MassWith (const osys::PayloadBay &load, double hydrogen) const;  // [kg]
 	void PayloadWindow ();                              // opens it, or shuts it
@@ -144,6 +149,8 @@ private:
 	UINT anim_gimbalYaw[2], anim_gimbalPitch[2];
 	void Gimbals (double simdt, bool hydraulics);
 	std::unique_ptr<DgvGimbalPanel> gimbalPanel;
+	bool PutDown (int section, const VECTOR3 &at);              // (also played back)
+	bool PutAboard (OBJHANDLE h, const std::string &type);
 	void FeedFromBay (double simdt);                            // the payloads' oxygen, food and hydrogen into the ship's own
 	void CheckBay ();                                           // what is no longer attached is no longer aboard
 

@@ -1,0 +1,25 @@
+BEGIN_DESC
+DeltaGlider V: a satellite and crates set down beside the ship and taken up again, saved and recorded
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVSetDownTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship SD
+END_FOCUS
+
+BEGIN_SHIPS
+SD:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+  PRPLEVEL 0:0.500 1:1.000
+  BAY 1 1
+  PAYLOAD supply_pack 0 satellite 1 crate_small 3 crate_small 4
+  SYS PRESET running
+END
+END_SHIPS

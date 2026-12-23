@@ -347,7 +347,8 @@ void DgvPayloadWindow::OnDraw ()
 	}
 	ImGui::NewLine ();
 	ImGui::Dummy (ImVec2 (0, 2 * u));
-	const float rows = 2 * ImGui::GetTextLineHeightWithSpacing () + ImGui::GetFrameHeight () + 26 * u;
+	const auto ground = ship.Nearby ();                       // (payloads set down here: a line under the drawings)
+	const float rows = 2 * ImGui::GetTextLineHeightWithSpacing () + ImGui::GetFrameHeight () + 26 * u + (ground.empty () ? 0 : ImGui::GetFrameHeightWithSpacing ());
 	const float s = std::max (30 * u, std::min (left / VIEW_LONG, (ImGui::GetContentRegionAvail ().y - rows) / (TOP_HIGH + SIDE_HIGH)));
 	Heading ("From above, nose to the left");
 	Drawing (true, s, open);
@@ -365,7 +366,7 @@ void DgvPayloadWindow::OnDraw ()
 		const osys::BayItem item = draft.Items ()[sel];
 		ImGui::TextUnformatted ((draft.Type (item.type)->name + ", " + Thousands (draft.ItemMass (item)) + " kg").c_str ());
 		const int fore = draft.Step (sel, -1), aft = draft.Step (sel, 1);
-		const float bw = 118 * u, x = left - 3 * bw - 16 * u;
+		const float bw = 108 * u, x = left - 4 * bw - 24 * u;
 		ImGui::SameLine (std::max (x, 0.0f));
 		ImGui::BeginDisabled (fore < 0);
 		const bool f = ImGui::Button ("Move forward", ImVec2 (bw, 0));
@@ -375,10 +376,37 @@ void DgvPayloadWindow::OnDraw ()
 		const bool a = ImGui::Button ("Move back", ImVec2 (bw, 0));
 		ImGui::EndDisabled ();
 		ImGui::SameLine (0, 8 * u);
+		const bool changed = draft.Changed (ship.Bay ()), loose = draft.Type (item.type)->releasable;
+		ImGui::BeginDisabled (changed || !loose);
+		const bool down = ImGui::Button ("Set down", ImVec2 (bw, 0));
+		ImGui::EndDisabled ();
+		if (ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip (!loose ? "Fixed to the ship" : changed ? "Apply or undo the changes first" : "On the ground beside the ship, to load again later");
+		ImGui::SameLine (0, 8 * u);
 		const bool r = ImGui::Button ("Remove", ImVec2 (bw, 0));
 		if (f || a) { if (draft.Move (sel, f ? fore : aft)) selected = f ? fore : aft; }
 		else if (r) { draft.Remove (sel); selected = -1; }
+		else if (down && ship.SetDown (sel)) Reset ();
 	} else Heading (draft.Items ().empty () ? "The bay is empty. Add a payload from the list." : "Drag a payload along the bay, or click it to select it.");
+	if (!ground.empty ()) {
+		ImGui::AlignTextToFramePadding ();
+		ImGui::TextColored (Colour (DIM), "On the ground");
+		const bool changed = draft.Changed (ship.Bay ());
+		int n = 0;
+		for (auto &g : ground) {
+			char label[96];
+			std::snprintf (label, sizeof label, "Load %s, %.0f m##%s", draft.Type (g.type)->name.c_str (), g.dist, oapiGetVesselInterface (g.h)->GetName ());
+			ImGui::SameLine (0, 8 * u);
+			if (ImGui::GetCursorPosX () + ImGui::CalcTextSize (label, nullptr, true).x + 2 * ImGui::GetStyle ().FramePadding.x > left) { ImGui::TextColored (Colour (DIM), "and %d more", (int)ground.size () - n); break; }
+			n++;
+			const bool room = draft.Place (g.type) >= 0;
+			ImGui::BeginDisabled (!open || changed || !room);
+			const bool up = ImGui::Button (label);
+			ImGui::EndDisabled ();
+			if (open && (changed || !room) && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip (changed ? "Apply or undo the changes first" : "No room in the bay");
+			if (up) { if (ship.TakeUp (g.h)) Reset (); break; }
+		}
+	}
 	ImGui::EndGroup ();
 
 	ImGui::SameLine (left + gap);

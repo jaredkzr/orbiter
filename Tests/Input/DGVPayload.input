@@ -82,6 +82,23 @@ keyup Left Alt
 waitfor "@ui:Bay from above"
 lua is ("alt_p_opens", ch ("payload_window"), 1)
 
+# a crate (at the front: the middle of the drawing) set down beside the ship and loaded again
+click "@ui:Empty"
+wait 2
+click "@ui:Add Small crate"
+wait 2
+click "@ui:Apply"
+wait 5
+click "@ui:Bay from above"
+wait 2
+click "@ui:Set down"
+wait 5
+lua is ("set_down", ch ("payloads"), 0)
+lua is ("nearby", ch ("nearby"), 1)
+click "@ui:Load Small crate, 12 m"
+wait 5
+lua is ("loaded_again", ch ("payloads"), 1)
+
 # the doors shut: view only, a change not applied is dropped
 click "@ui:Empty"
 wait 2
@@ -89,5 +106,5 @@ lua v:set_channel ("dgv:bay", 0)
 wait 20
 click "@ui:Apply"
 wait 3
-lua is ("doors_shut", ch ("payloads"), 2)
+lua is ("doors_shut", ch ("payloads"), 1)
 exit
