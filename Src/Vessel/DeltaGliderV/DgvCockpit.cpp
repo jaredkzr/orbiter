@@ -196,6 +196,7 @@ void DgvCockpit::Init (int id, UINT meshidx)
 	};
 	fill = lamp (OnPanel (0, 0.35, 0.95), 3);
 	for (int i = 0; i < 2; i++) lens[i] = lamp (_V(i ? 0.34 : -0.34, 1.60, 4.86), 2.6);
+	lens[2] = lamp (_V(0, 1.05, 3.40), 2.0);
 }
 
 // Where the pages stand round the seat (DgvPanelSeat.h PLACE): turned to the pilot by yaw (right) and pitch (up), smaller
@@ -409,6 +410,7 @@ void DgvCockpit::Lever (const std::string &name, double y, bool both)
 void DgvCockpit::Press (const std::string &name)
 {
 	for (auto &n : NAV) if (name == n.key) { ship.ToggleNavmode (n.mode); return; }
+	if (name == "TogLockInner" || name == "TogLockOuter") { ship.ToggleAirlock (name == "TogLockInner" ? osys::Airlock::INNER : osys::Airlock::OUTER); return; }
 	for (auto &k : SWITCH) if (name == k.key) { ship.Host ().Toggle (k.control); return; }
 	for (auto &k : HUDKEY) if (name == k.key) { if (Power ("hud")) oapiSetHUDMode (k.mode); return; }
 	if (name == "KeyHudColour") { oapiToggleHUDColour (); return; }
@@ -557,7 +559,7 @@ void DgvCockpit::Step (double dt)
 	}
 	fill->Activate (cabin > 0);
 	fill->SetIntensity (cabin);
-	for (LightEmitter *l : lens) l->Activate (cabin > 0 && Seated ()), l->SetIntensity (0.7 * cabin);
+	for (LightEmitter *l : lens) l->Activate (cabin > 0 && Seated ()), l->SetIntensity ((l == lens[2] ? 1.8 : 0.7) * cabin);
 	// the panel light: a flood lamp under the glare shield, and the lettering lit from behind
 	const double lamp = power ? light : 0;
 	const bool relight = lamp != lightShown;

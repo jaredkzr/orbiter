@@ -29,7 +29,7 @@ HEADER = os.path.join (REPO, 'Src', 'Vessel', 'DeltaGliderV', 'DgvHull.h')
 DAMAGE = os.path.join (REPO, 'Config', 'Damage', 'DeltaGliderV.cfg')
 
 # groups that are not the outer skin (inside it, or seen through the glass)
-INSIDE = {'Structure', 'Tanks', 'Reactors', 'CabinShell', 'CabinLining', 'CabinSeats', 'Inner'}
+INSIDE = {'Structure', 'Tanks', 'Reactors', 'CabinShell', 'CabinLining', 'CabinSeats', 'Inner', 'BayTub'}
 CELL = 0.05             # [m] the raster for the cross-sections and the solid
 
 def outer_triangles (m):

@@ -407,6 +407,20 @@ tank and supply pack are fixed to the ship.
 - A new payload: `Config/DeltaGliderV/Payloads/<id>.json` (sizes, mass, contents, its drawing), a class file
   `Config/Vessels/DGV_<id>.cfg` like the others and a mesh. `Systems.PayloadBay` checks the file and every combination.
 
+## The airlock
+
+Behind the cabin's rear door lies the airlock's chamber (3 m³), behind that the bay. Both doors draw back into the chamber
+and slide aside; look round from a passenger's seat, or down into the open bay, to see them. The switches AIRLOCK INNER and
+AIRLOCK OUTER work them: OPEN first evens out the pressure on both sides, then the door opens (3 s).
+
+- The second door is refused while the first is open and the outer one leads to space or thin air ("Airlock: shut the inner
+  door first"). In air of the cabin's pressure, or with the living module behind the outer door, both may stand open.
+- With the living module aboard both doors open by themselves, so that its air joins the cabin's; taken off, the outer shuts.
+- The advisories AIRLOCK INNER OPEN and AIRLOCK OUTER OPEN say what stands open. In space a cycle costs the chamber's air:
+  the cabin falls to about 75 kPa as it fills the chamber again, and only its oxygen comes back.
+- Channels `dgv:lock_inner`, `dgv:lock_outer` (0 shut .. 1 open), `sys:press:airlock` (Pa); actions `toggle:inner_valve`,
+  `toggle:outer_valve`. The rules: `Src/Systems/Airlock.h`.
+
 ## The Systems failures option
 
 Off (the default, "Warnings only"): the systems warn but the crew is never

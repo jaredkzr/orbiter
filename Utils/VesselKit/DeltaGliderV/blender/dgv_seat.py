@@ -244,18 +244,7 @@ class Shell:
 		ring = lambda o, z: [f (x, y, z) for x, y in loop (w + 2 * o, h + 2 * o, .11 + o, 8) (0)]; s.skin (T, [ring (*q) for q in ((-.004, -.002), (-.004, .020), (.001, .026), (.040, .026), (.046, .021), (.050, .012), (.050, -.002))], f.o)
 		m = np.array (ring (.022, .026)); N = len (m); ln = np.cumsum ([0] + [np.linalg.norm (m[(i + 1) % N] - m[i]) for i in range (N)])
 		for t in np.arange (.04, ln[-1], .12): i = int (np.searchsorted (ln, t, 'right')) - 1; k = (t - ln[i]) / (ln[i + 1] - ln[i]); screw (P, m[i] * (1 - k) + m[(i + 1) % N] * k, f.z, .0055)
-		tube (P, ring (-.0075, .008), .0055, 'rubber', 8, closed=True); slab (B, f, w - .030, h - .030, -.002, .014, 'plate', .095, .005, 3, 8)          # (its seal, its leaf)
-		for y, hh in ((-.285, .44), (.330, .30)): slab (B, Fr (f (0, y, .013), f.x, f.y, f.z), w - .16, hh, 0, .0065, 'plate', .035, .004, 3, 6)
-		# the window in its upper part: dark
-		v = Fr (f (0, .330, .019), f.x, f.y, f.z); turned (P, v, [(.105, 0), (.105, .008), (.101, .012), (.088, .012), (.082, .009), (.080, .002)], 'frame', 48, (0, 0)); turned (P, v, [(.0805, .0025), (.02, .0030)], 'lens', 48)
-		for i in range (12): a = math.pi / 6 * (i + .5); screw (P, v (.0945 * math.cos (a), .0945 * math.sin (a), .012), f.z, .0042)
-		# handle, on the side it opens; hinges on the other
-		q = Fr (f (.225, .030, .014), f.x, f.y, f.z); slab (P, q, .062, .150, 0, .007, 'frame', .014, .003); turned (P, Fr (q (0, .030, .007), f.x, f.y, f.z), [(.019, 0), (.0185, .012), (.013, .014), (.013, .034), (.010, .036)], 'steel', 24)
-		tube (P, smooth ([q (0, .030, .033), q (-.020, .030, .037), q (-.060, .029, .038), q (-.120, .026, .038), q (-.142, .025, .036)], 5), [.0105] * 6 + [.0098] * 14 + [.0085], 'steel', 14); turned (P, Fr (q (0, -.040, .007), f.x, f.y, f.z), [(.010, 0), (.0095, .003), (.004, .003)], 'steel', 18)
-		for x, y in ((-.021, -.063), (.021, -.063), (-.021, .063), (.021, .063)): screw (P, q (x, y, .007), f.z, .0035)
-		for y in (-.36, 0, .36):
-			e = f (-w / 2 + .006, y, .030); tube (P, [e + A3 (0, -.045, 0), e + A3 (0, .045, 0)], .0095, 'steel', 14)
-			for dx, ww in ((.036, .05), (-.026, .034)): slab (P, Fr (e + A3 (dx, 0, -.013), f.x, f.y, f.z), ww, .075, 0 if dx < 0 else -.004, .010 if dx < 0 else .006, 'frame', .006, .002)
+
 		# the bulkhead's own panels beside it
 		for sx in (-1, 1):
 			for x0, x1, y0, y1 in ((.43, 1.10, .10, .70), (.43, 1.10, .725, 1.02), (.43, 1.02, 1.045, 1.36)):

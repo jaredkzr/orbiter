@@ -17,7 +17,7 @@ sys.path.insert (0, os.path.dirname (os.path.abspath (__file__)))
 import dgv_panel_kit as kit
 from dgv_panel_kit import *
 import orbiter_msh as om
-import dgv_seat
+import dgv_seat, dgv_lock
 
 # ---------------------------------------------------------------- the Main page
 
@@ -229,7 +229,10 @@ def surround (page):
 		ring.append (mid + d * min (q, (1.0 - FL) / -d[1] if d[1] < -1e-6 else 9))
 	ring += [np.array ((wall ((s, Y0 + .01, Z0 + .014), s), FL, Z0 + .002)) for s in (1, -1)]; ring.sort (key=lambda p: math.atan2 (p[1] - 1.0, p[0]))
 	mk = {}
-	for i in range (len (ring)): face (g, mk, [mid, ring[i], ring[(i + 1) % len (ring)]], 'lip', (0, 0, 1))
+	door = [np.array ((x, y, mid[2])) for x, y in dgv_lock.ring (dgv_lock.IN, .020)]          # (the airlock's inner door)
+	from mathutils.geometry import tessellate_polygon
+	pts = ring + door
+	for t in tessellate_polygon ([[Vector ((p[0], p[1], 0)) for p in q] for q in (ring, door[::-1])]): face (g, mk, [pts[t[0]], pts[t[1]], pts[t[2]]] if max (t) < len (ring) else [(ring + door[::-1])[k] for k in t], 'lip', (0, 0, 1))
 	for A, cA, nA in panes:          # the posts between two side panes, and beside the windscreen's middle one: cloth from the one frame to the other
 		for B, cB, nB in panes:
 			if cA[2] < 6 and cB[2] < cA[2] and cA[0] * cB[0] > 0 or cA[2] > 6 and cB[2] > 6 and abs (cA[0]) < .1 < abs (cB[0]):
@@ -354,7 +357,7 @@ BAR_H = 1.2          # it stands out of the pages' face [mm]
 # ---------------------------------------------------------------- the pages, their groups' order, materials
 
 PAGES = [(main_page, 'main', 'dgvp', 'DgvPanel', 'dgvpanel'), (reactors_page, 'rx', 'dgvp_rx', 'DgvPanelRx', 'dgvrx'), (systems_page, 'sys', 'dgvp_sys', 'DgvPanelSys', 'dgvsys'), (docking_page, 'dock', 'dgvp_dock', 'DgvPanelDock', 'dgvdock'),
-	(bar_page, 'bar', 'dgvp_bar', 'DgvPanelBar', 'dgvbar'), (dgv_seat.seat_page, 'seat', 'dgvp_seat', 'DgvPanelSeat', 'dgvseat')]          # (maker, key, mesh, header, namespace)
+	(bar_page, 'bar', 'dgvp_bar', 'DgvPanelBar', 'dgvbar'), (dgv_seat.seat_page, 'seat', 'dgvp_seat', 'DgvPanelSeat', 'dgvseat'), (dgv_lock.lock_page, 'lock', 'dgvp_lock', 'DgvPanelLock', 'dgvlock')]          # (maker, key, mesh, header, namespace)
 def order ():
 	k = {'Face': 0, 'Parts': 0, 'Surround': 1, 'Lit': 3, 'Lamp': 3, 'Mfd': 4, 'Displays': 5, 'Wear': 6, 'Ink': 7, 'Glass': 8, 'Hud': 9, 'Frost': 10, 'Side': 11}          # (new ones at the end: the code and its tests count on the order)
 	def rank (n):
@@ -402,7 +405,7 @@ def arrays (names):
 		if hasattr (g, 'flat'): tl = np.stack ([P[..., 0], -P[..., 1]], -1) / g.tile          # (the plates' finish)
 		elif hasattr (g, 'tile'):          # (cloth: laid flat along the nearest axis of the ship, repeating)
 			Q = place (P); a = np.abs (turn (n)).argmax (1); u = np.where (a[:, None] == 0, Q[..., 2], Q[..., 0]); v = np.where (a[:, None] == 1, -Q[..., 2], -Q[..., 1]); tl = np.stack ([u, v], -1) / g.tile
-		out[name] = dict (V=V, T=T, k=getattr (g, 'dens', 1.0), P=P, n=n, N=N, cls=cl, edge=ed, ink=ink, pl=pl, uv=tl if g.uvq is None else np.array ([[g.uvq[i] for i in t] for t in T]))
+		out[name] = dict (V=V, T=T, k=getattr (g, 'dens', 1.0), cap=getattr (g, 'cap', 150), P=P, n=n, N=N, cls=cl, edge=ed, ink=ink, pl=pl, uv=tl if g.uvq is None else np.array ([[g.uvq[i] for i in t] for t in T]))
 	return out
 
 def flat (P, d):
@@ -470,7 +473,7 @@ def unwrap (DS, places):
 					q = (p.mean (1) - lo) / sz - .5; k = np.where (np.abs (q[:, 0]) * sz[0] - sz[0] / 2 > np.abs (q[:, 1]) * sz[1] - sz[1] / 2, q[:, 0] > 0, 2 + (q[:, 1] > 0)); parts += [f[k == i] for i in range (4) if (k == i).any ()]
 				else: parts.append (f)
 			for f in parts:
-				s = ppm * dens[f[0]]; u, v = flat (g['P'][f], d[f[0]]); s = min (s, 150 / max (np.ptp (u), np.ptp (v), 1e-6)) if g['k'] < .5 else s; u0, v0 = u.min (), v.min (); r = REFS[g['ink'][f[0]]]; n_isl += 1
+				s = ppm * dens[f[0]]; u, v = flat (g['P'][f], d[f[0]]); s = min (s, g['cap'] / max (np.ptp (u), np.ptp (v), 1e-6)) if g['k'] < .5 else s; u0, v0 = u.min (), v.min (); r = REFS[g['ink'][f[0]]]; n_isl += 1
 				if r and d[f[0]] == 0:          # (a lettered face's texels lie the same way round its middle)
 					ox, oy, _ = O (r[1], r[2], 0); oy = -oy; u0 = math.floor ((u0 - ox) * s + 1e-3) / s + ox; v0 = math.floor ((v0 - oy) * s + 1e-3) / s + oy
 				U, V_ = (u - u0) * s, (v - v0) * s
@@ -559,6 +562,7 @@ def header (path, ns, mesh, page, D, texs):
 	else: o += ['', 'struct Display { const char *name; UINT group; int x0, y0, x1, y1; };', 'const Display DISPLAY[] = {{0, 0, 0, 0, 0, 0}};     // (none)', 'const int NDISPLAY = 0;']
 	lit = [n for n in names if n.startswith (('Lit', 'Lamp'))]; o += ['', '// the lit parts: shown only while lit', 'struct LitGroup { const char *name; UINT group; };', 'const LitGroup LIT[] = {'] + ['\t{"%s", G_%s},' % (n, n) for n in lit] + ['};', 'const int NLIT = %d;' % len (lit)]
 	if page.id == 'seat': o += ['', '// where the pages stand (whole meshes, about the page\'s middle on its face): middle [m], yaw, pitch [degrees], scale (to the mesh as it is); Main\'s is its own place', 'struct Place { const char *page; VECTOR3 middle; double yaw, pitch, scale; };', 'const Place PLACE[] = {'] + ['\t{"%s", %s, %.1f, %.1f, %.3f},' % (k, f3 (c), a, b, z / PS) for k, c, a, b, z in PLACE] + ['};', 'const int NPLACE = %d;' % len (PLACE)]
+	if page.id == 'lock': o += ['', '// how the doors open: back into the chamber, then aside [m]'] + ['const VECTOR3 %s = %s;' % (n, f3 (v)) for n, v in dgv_lock.MOVES.items ()]
 	side = [n for n in names if n.startswith ('Side')]
 	if side: o += ['', '// what lies beyond the page, for the flat view: hidden in the 3D cockpit', 'const UINT SIDE_GRP[] = {%s};' % ', '.join ('G_' + n for n in side), 'const int NSIDE_GRP = %d;' % len (side)]
 	o += ['', '} // namespace ' + ns, '', '#endif // !' + g_]; open (path, 'w').write ('\n'.join (o) + '\n')
@@ -573,7 +577,7 @@ def main (work, out=None):
 		m, texs = scene (p, D, G_); om.write_msh (os.path.join (to ('Meshes', 'DeltaGliderV'), mesh + '.msh'), m); header (os.path.join (to ('Src', 'Vessel', 'DeltaGliderV'), hd + '.h'), ns, mesh, p, D, texs)
 		if p.id == 'main': check (m)
 		# what the wear is painted from: the faces the pilot sees, in the page's places
-		if p.id == 'seat': tell (p, m); continue
+		if p.id in ('seat', 'lock'): tell (p, m); continue
 		w = [g['pl'][g['n'][:, 2] < -.3] for n, g in D.items () if n not in ('Wear', 'Ink', 'Glass', 'Hud', 'Frost') and not n.startswith (('Surround', 'Lit', 'Lamp'))]; np.save (os.path.join (work, 'relief_%s.npy' % p.id), np.concatenate (w).astype (np.float32))
 		pages[p.id] = dict (dyn=p.dyn if p.places else None, ink=p.inkn, cells=p.cells, top=p.tall, foot=p.foot, frost=getattr (p, 'frost', []), hands=[[c[0], (c[5][0][0] + c[5][1][0]) / 2, (c[5][0][1] + c[5][2][1]) / 2] for c in p.controls])
 		tell (p, m)

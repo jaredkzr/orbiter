@@ -158,7 +158,7 @@ void Cabin::Step(double dt, const Environment& env, const NumFn& temp, const Num
 	// ventilation: as much air each way, so each gas nears an equal concentration (exact, for long steps)
 	for (auto& f : desc.fans) {
 		int a = Index(f.a), b = Index(f.b);
-		if (a < 0 || b < 0 || !(f.load.empty() || loadPowered(f.load))) continue;
+		if (a < 0 || b < 0 || !(f.load.empty() || loadPowered(f.load)) || !(f.control.empty() || control(f.control) != 0)) continue;
 		const double va = vols[a].d.volume, vb = vols[b].d.volume;
 		const double part = (1 - std::exp(-f.rate * (1 / va + 1 / vb) * dt)) * va * vb / (va + vb);
 		for (auto n : {&Vol::nO2, &Vol::nCO2, &Vol::nInert}) {

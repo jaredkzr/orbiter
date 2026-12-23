@@ -1075,7 +1075,7 @@ def build (stage=99, save=True, merge=True):
 		INFO['normalsSet'] = L.custom_normals (col, [rs] + [L.RefSkin (o, soft=30.0, hard=50.0) for o in POD_REF])
 		slot_normals (); throats (col)
 		INFO['mechAtlas'] = MU.unwrap (col)
-		thin (); M.split_bells (col)
+		thin (); M.split_bells (col); print ('bay tub, rest:', M.split_bay (col)); print ('airlock opening:', M.airlock_opening ())
 	for o in [refob] + POD_REF:
 		me = o.data; bpy.data.objects.remove (o, do_unlink=True); bpy.data.meshes.remove (me)
 	POD_REF.clear ()

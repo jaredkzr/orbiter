@@ -215,7 +215,7 @@ TEST_CASE ("four people live a week on the module and a supply pack", "[bay][lon
 		ShipSystems s; REQUIRE (s.Load (d, e));
 		s.SetFailuresEnabled (true);
 		REQUIRE (s.ApplyPreset ("running", 0));
-		s.SetControl ("rad_deployed", 1, 0); s.SetControl ("module", module, 0);
+		s.SetControl ("rad_deployed", 1, 0); for (const char *c : {"module", "open_in", "open_mod", "open_through"}) s.SetControl (c, module, 0);
 		s.Air ().SetCrewCount (4);
 		PayloadBay b = Shipped ();
 		REQUIRE (b.Load (module ? "living_module 0 supply_pack 3" : "EMPTY", e));
@@ -252,7 +252,7 @@ TEST_CASE ("the living module's fan mixes its air with the cabin's", "[bay][ship
 		REQUIRE (LoadDescriptionFile (DGV_SYSTEMS, d, e));
 		ShipSystems s; REQUIRE (s.Load (d, e));
 		REQUIRE (s.ApplyPreset ("running", 0));
-		s.SetControl ("scrubber", 0, 0); s.SetControl ("module", module, 0); s.SetControl ("cb_bay", breaker, 0);
+		s.SetControl ("scrubber", 0, 0); for (const char *c : {"module", "open_in", "open_mod", "open_through"}) s.SetControl (c, module, 0); s.SetControl ("cb_bay", breaker, 0);
 		s.Air ().SetCrewCount (4);
 		Environment env; env.atmPressure = 101325; env.atmTemp = 290; env.atmDensity = 1.2;
 		double t = 0;

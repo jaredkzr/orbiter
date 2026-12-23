@@ -8,6 +8,7 @@
 #pragma once
 #include "Orbitersdk.h"
 #include "DgvCameras.h"
+#include "Airlock.h"
 #include "PayloadBay.h"
 #include "SystemsHost.h"
 #include <algorithm>
@@ -61,6 +62,9 @@ public:
 	// the bay loaded like this (a copy of Bay () changed after Begin): payloads that stay or move are the same vessels
 	bool LoadBay (const osys::PayloadBay &next);
 	// crates and satellites on the ground: set down beside the ship, clear of its wings' way, and taken up again
+	// the airlock between cabin and bay: its doors by the switches inner_valve and outer_valve
+	const osys::Airlock &Lock () const { return airlock; }
+	bool ToggleAirlock (osys::Airlock::Door d);
 	bool SetDown (int item);                            // the bay's item
 	struct OnGround { OBJHANDLE h; std::string type; double dist; };
 	std::vector<OnGround> Nearby () const;              // those it can take up, the nearest first
@@ -149,6 +153,13 @@ private:
 	UINT anim_gimbalYaw[2], anim_gimbalPitch[2];
 	void Gimbals (double simdt, bool hydraulics);
 	std::unique_ptr<DgvGimbalPanel> gimbalPanel;
+	osys::Airlock airlock;
+	UINT lockMesh = 0, anim_lockIn = 0, anim_lockOut = 0;
+	bool lockLit = false, lockSeen = false, lockCabin = false;                     // its lamp's lens; is the chamber's mesh shown outside, drawn as a cabin's inside
+	void LockLook (bool force);
+	bool airlockSeen = false;                                   // (loaded: its doors at once as they stand)
+	osys::Airlock::Air AirlockAir () const;
+	void AirlockDoors (double simdt);
 	bool PutDown (int section, const VECTOR3 &at);              // (also played back)
 	bool PutAboard (OBJHANDLE h, const std::string &type);
 	void FeedFromBay (double simdt);                            // the payloads' oxygen, food and hydrogen into the ship's own

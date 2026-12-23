@@ -9,6 +9,7 @@ add_library(OrbiterSystems STATIC
 	Alerts.cpp
 	ShipSystems.cpp
 	PayloadBay.cpp
+	Airlock.cpp
 )
 target_include_directories(OrbiterSystems
 	PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}

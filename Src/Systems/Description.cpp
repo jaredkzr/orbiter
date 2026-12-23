@@ -317,6 +317,7 @@ void Parse(const json& j, Description& d)
 		volumes.Need(w, "a", f.a); volumes.Need(w, "b", f.b);
 		if (f.a == f.b) Fail(w, "a fan needs two different volumes");
 		f.load = Str(o, w, "load"); loads.Need(w, "load", f.load, true);
+		f.control = Str(o, w, "control"); controls.Need(w, "control", f.control, true);
 		f.rate = NumMin(o, w, "rate", 0, 0, false, true);
 		d.fans.push_back(f);
 	}

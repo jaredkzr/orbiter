@@ -203,6 +203,11 @@ bool SystemsHost::Channel (const std::string &name, double &value) const
 	const std::string vol = sys.Desc().crew.volume;
 	if (name == "sys:pO2") { value = sys.Air().PO2(vol); return true; }
 	if (name == "sys:pCO2") { value = sys.Air().PCO2(vol); return true; }
+	if (Starts(name, "sys:press:", id)) {
+		const auto &v = sys.Air().VolumeIds();
+		if (std::find(v.begin(), v.end(), id) == v.end()) return false;
+		value = sys.Air().Pressure(id); return true;
+	}
 	if (name == "sys:press") { value = sys.Air().Pressure(vol); return true; }
 	if (name == "sys:crew") { value = (double)(int)sys.Warn().Crew(); return true; }
 	if (name == "sys:caution") { value = sys.Warn().MasterCaution() ? 1 : 0; return true; }

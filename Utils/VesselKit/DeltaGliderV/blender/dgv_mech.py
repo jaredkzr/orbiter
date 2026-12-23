@@ -1041,3 +1041,38 @@ def split_bells (col, axis=(1.9, -.05), front=-7.33, r=.9):
 		b = bmesh.new (); b.from_mesh (o.data); fs = list (b.faces)
 		bmesh.ops.delete (b, geom=[f for f, q in zip (fs, which) if q != s], context='FACES'); b.to_mesh (o.data); b.free ()
 	return {s or 'rest': which.count (s) for s in out}
+
+def split_bay (col, z0=-2.15, z1=2.95):
+	"""the payload bay's walls and floor out of Inner into BayTub: the cockpit, which hides the rest of Inner, sees them through the airlock"""
+	src = bpy.data.objects['Inner']; o = src.copy (); o.data = src.data.copy (); o.name = o.data.name = 'BayTub'; col.objects.link (o); n = []
+	for q, keep in ((o, True), (src, False)):
+		b = bmesh.new (); b.from_mesh (q.data); M = q.matrix_world
+		def bay (f):
+			p = [L.B (M @ v.co) for v in f.verts]; return min (c.z for c in p) > z0 and max (c.z for c in p) < z1 and max (abs (c.x) for c in p) < 1.27 and min (c.y for c in p) > -.61
+		fs = [f for f in b.faces if bay (f) != keep]; n.append (len (b.faces) - len (fs)); bmesh.ops.delete (b, geom=fs, context='FACES'); b.to_mesh (q.data); b.free ()
+	return n
+
+def airlock_opening (w=.80, y0=-.46, y1=1.07, z=2.82):
+	"""the outer airlock door's opening in the bay's front wall (its frame, dgv_lock.py, covers the cut's edges); the junction box
+	that hung there moves aside"""
+	n = {}
+	for name in ('BayTub', 'MechBay'):
+		o = bpy.data.objects[name]; M = o.matrix_world; inv = M.inverted (); bm = bmesh.new (); bm.from_mesh (o.data); P = lambda v: L.B (M @ v.co)
+		if name == 'MechBay':
+			for v in bm.verts:
+				p = P (v)
+				if p.z > z and .279 < p.x < .701 and .28 < p.y < .76 and not .22 < p.x < .2735: v.co = inv @ L.B (Vector ((p.x + .50, p.y, p.z)))
+		def near ():
+			out = []
+			for f in bm.faces:
+				p = [P (v) for v in f.verts]
+				if min (q.z for q in p) > z and min (q.x for q in p) < w / 2 and max (q.x for q in p) > -w / 2 and min (q.y for q in p) < y1 and max (q.y for q in p) > y0: out.append (f)
+			return out
+		for co, no in (((w / 2, 0, 0), (1, 0, 0)), ((-w / 2, 0, 0), (1, 0, 0)), ((0, y0, 0), (0, 1, 0)), ((0, y1, 0), (0, 1, 0))):
+			fs = near (); geom = list ({e for f in fs for e in [f, *f.edges, *f.verts]}); bmesh.ops.bisect_plane (bm, geom=geom, dist=1e-5, plane_co=inv @ L.B (Vector (co)), plane_no=(inv.to_3x3 () @ L.B (Vector (no))).normalized ())
+		dead = []
+		for f in near ():
+			c = L.B (M @ f.calc_center_median ())
+			if abs (c.x) < w / 2 and y0 < c.y < y1: dead.append (f)
+		n[name] = len (dead); bmesh.ops.delete (bm, geom=dead, context='FACES'); bm.to_mesh (o.data); bm.free ()
+	return n

@@ -57,6 +57,19 @@ lua is ("main_valves_shut", ctl ("main_valves"), 0)
 click @vc.127
 wait 3
 lua is ("main_valves_open", ctl ("main_valves"), 1)
+# the airlock's doors, open to the living module: each shuts and opens by its switch (the refusals: DGVAirlockTest)
+click @vc.141
+wait 3
+lua is ("inner_shut", ctl ("inner_valve"), 0)
+click @vc.142
+wait 3
+lua is ("outer_shut", ctl ("outer_valve"), 0)
+click @vc.141
+wait 3
+lua is ("inner_open", ctl ("inner_valve"), 1)
+click @vc.142
+wait 3
+lua is ("outer_open", ctl ("outer_valve"), 1)
 click @vc.122
 wait 3
 lua is ("breaker_open", ctl ("cb_hydraulics"), 0)

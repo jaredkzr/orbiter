@@ -11,6 +11,7 @@ turnaround drawings `refs/front.png`, `side.png`, `back.png`, `top.png`.
 | `dgv_struct.py` | the break parts (joints, masses) and the structure inside the skin: frames, keels, spars, ribs, tanks, cabin shell, reactors |
 | `dgv_kit.py` | mesh builder for machinery (turned parts, pipes, strips, plates, hinge arms), its palette of finishes, and the linkages: `jack` and `brace` follow a moving part through its whole travel |
 | `dgv_mech.py` | the machinery itself: landing gear, wells, door hinges and jacks, bay, radiators, docking port, engines, lamps, instruments. All of it is flagged 0x100 except the legs, tyres, bells and throats |
+| `dgv_lock.py` | the airlock's chamber and its two sliding doors (`dgvp_lock.msh`, exported by `dgv_panel.py` with the cockpit's pages) |
 | `dgv_bells.py` | what is on the engine bells (hoops, coolant pipes, gimbal jacks) and in the thruster ports (lip, liner, injector face, bolts) |
 | `dgv_mech_uv.py` | texture coordinates for all the machinery (one 4096² atlas, `dgvb_mech`) and its bake: place, normal, distance to the nearest edge, finish and occlusion of each texel |
 | `dgv_mech_paint.py` | outside Blender: paints `dgvb_mech` by finish (enamel, primer, machined, chrome, hose, tyre ...; `LOOK`), with edge wear, grease at the pins and rounded-edge normals |
@@ -117,7 +118,8 @@ lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and
 ## Textures
 
     dgv_build.build ()                       (unwraps: dgv_mech_uv.unwrap, dgv_tex.unwrap)
-      (last: dgv_mech.split_bells, what is fixed to the bells into MechBellL/R, which turn on the gimbals; the texture places stay)
+      (last: dgv_mech.split_bells, what is fixed to the bells into MechBellL/R, which turn on the gimbals; the texture places stay;
+      dgv_mech.split_bay, the bay's walls into BayTub; dgv_mech.airlock_opening, the outer airlock door's opening in them)
     dgv_mech_uv.bake ('<work>')              atlas_mech.npz (in the session that built: it needs the islands of the unwrap)
     dgv_tex.bake ('<work>')                  atlas_top.npz, atlas_low.npz
     json.dump (dgv_build.paint_info (), open ('<work>/design.json', 'w'))

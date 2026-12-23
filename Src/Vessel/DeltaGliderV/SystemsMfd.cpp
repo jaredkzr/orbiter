@@ -37,7 +37,7 @@ std::vector<std::string> SystemsMfd::Switches (const DeltaGliderV *dg)
 	DeltaGliderV *d = const_cast<DeltaGliderV*>(dg);
 	if (!d->Host().Active ()) return out;
 	for (auto &c : d->Host().Sys().Desc().controls)
-		if (c.positions == 2 && c.id != "rad_deployed" && c.id != "module" && c.id.compare (0, 9, "cargo_arm") && c.id != "h2_dump" && c.id != "rx_count" && c.id.compare (0, 3, "cb_") && c.id.compare (0, 4, "rx1_") && c.id.compare (0, 4, "rx2_")) // (the guarded ones and the breakers: on the panel)
+		if (c.positions == 2 && c.id != "rad_deployed" && c.id != "module" && c.id.compare (0, 5, "open_") && c.id.compare (0, 5, "lock_") && c.id.compare (0, 9, "cargo_arm") && c.id != "h2_dump" && c.id != "rx_count" && c.id.compare (0, 3, "cb_") && c.id.compare (0, 4, "rx1_") && c.id.compare (0, 4, "rx2_")) // (the guarded ones and the breakers: on the panel)
 			out.push_back (c.id);
 	return out;
 }
@@ -156,7 +156,10 @@ bool SystemsMfd::ConsumeKeyBuffered (DWORD key)
 	case OAPI_KEY_N: if (page == 2) dg->Board (dg->Passengers () - 1); else if (cursor + 1 < (int)sw.size ()) cursor++; InvalidateDisplay (); return true;
 	case OAPI_KEY_T:
 		if (page == 0 && cursor < (int)sw.size ()) {
-			if (sw[cursor] == "rad_switch") dg->ToggleRadiator (); else h.Toggle (sw[cursor]);
+			if (sw[cursor] == "rad_switch") dg->ToggleRadiator ();
+			else if (sw[cursor] == "inner_valve") dg->ToggleAirlock (osys::Airlock::INNER);
+			else if (sw[cursor] == "outer_valve") dg->ToggleAirlock (osys::Airlock::OUTER);
+			else h.Toggle (sw[cursor]);
 		}
 		InvalidateDisplay (); return true;
 	case OAPI_KEY_Q: h.QuickStart (); InvalidateDisplay (); return true;

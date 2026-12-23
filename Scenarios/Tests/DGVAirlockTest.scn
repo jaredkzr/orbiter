@@ -1,0 +1,32 @@
+BEGIN_DESC
+The DeltaGlider V's airlock: in orbit out and back, never both doors; with the living module on the ground both open
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVAirlockTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship AO
+END_FOCUS
+
+BEGIN_SHIPS
+AO:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 100.0 51982.6685767396
+  AROT 0 0 0
+  PRPLEVEL 0:0.200 1:1.000
+  GEAR 0.0000 0
+  SYS PRESET running
+END
+AG:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+  PRPLEVEL 0:0.500 1:1.000
+  BAY 1 1
+  SYS PRESET running
+END
+END_SHIPS

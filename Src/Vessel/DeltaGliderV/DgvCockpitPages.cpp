@@ -308,6 +308,8 @@ void DgvCockpit::DrawCaution (DgvDraw &d)
 	auto &adv = list[2];
 	if (ship.door[DeltaGliderV::RADIATOR].pos > 0) adv.push_back (ship.door[DeltaGliderV::RADIATOR].pos < 1 ? "RADIATOR MOVING" : "RADIATOR EXTENDED");
 	if (ship.door[DeltaGliderV::BAY].pos > 0) adv.push_back ("BAY DOORS OPEN");
+	if (ship.Lock ().Open (osys::Airlock::INNER)) adv.push_back ("AIRLOCK INNER OPEN");
+	if (ship.Lock ().Open (osys::Airlock::OUTER)) adv.push_back ("AIRLOCK OUTER OPEN");
 	if (ship.door[DeltaGliderV::HATCH].pos > 0) adv.push_back ("TOP HATCH OPEN");
 	if (ship.door[DeltaGliderV::NOSE].pos > 0) adv.push_back ("NOSECONE OPEN");
 	if (Sw ("rx1_manual") != 0) adv.push_back ("REACTOR 1 MANUAL");

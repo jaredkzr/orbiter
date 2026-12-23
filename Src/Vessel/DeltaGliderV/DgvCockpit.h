@@ -121,7 +121,7 @@ private:
 	bool AllLamps () const { return held == "KeyLampTest" || Awake () < 1.5; }
 	LightEmitter *flood[4] = {};                        // under the glare shield
 	LightEmitter *fill = nullptr;                       // the cabin lamps' light, from behind the pilot
-	LightEmitter *lens[2] = {};                         // the two in the ceiling, seen from the seat
+	LightEmitter *lens[3] = {};                         // the two in the ceiling and the airlock's, seen from the seat
 	double cabin = 0;
 	double light = 0.4, lightShown = -1, frostShown = -1;                // the PANEL knob
 	double wheelAt = 0, trimAt = 0;

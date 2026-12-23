@@ -292,6 +292,7 @@ does; `Doc/DeltaGliderV.md`):
 | `sys:node:<id>` | node temperature, K (settable, for tests) |
 | `sys:store:<id>` | store mass, kg |
 | `sys:pO2`, `sys:pCO2`, `sys:press` | crew volume, Pa |
+| `sys:press:<volume>` | that volume's pressure, Pa |
 | `sys:crew` | 0 nominal, 1 impaired, 2 incapacitated |
 | `sys:caution`, `sys:warning`, `sys:alerts` | master lights; number of alerts |
 | `sys:alert:<code>` | 0 none, 1 caution, 2 warning (e.g. `sys:alert:RX_HOT:rx1`) |

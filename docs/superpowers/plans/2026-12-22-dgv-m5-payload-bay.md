@@ -37,7 +37,7 @@ becomes that chamber, with a door to the cabin (new, in the rear wall) and one t
 | 6 | Release **done** | cargo keys: arm, release by spring; doors open; fixed payloads refused | scenario: separates cleanly, recoil right; `Input.DGVPanel` |
 | 7 | Payload window **done** | **a schematic of the real bay, not abstract slots** (user, 2026-12-22): line drawing from above and from the side with hull, bay frames, doors, airlock and cabin seats, the payloads drawn to scale, dragged or clicked; as in the mock-up; button on the Docking page, hotkey second; only shows in flight | input test: load, apply, undo, refused in flight |
 | 8 | Unload on the ground **done** | crate set down beside the ship and taken up again; saved | scenario: unload, save, reload, load |
-| 9 | Rear wall, airlock chamber | cabin door, chamber, bay door, their switches | door logic by Catch2; clicks |
+| 9 | Rear wall, airlock chamber **done** | cabin door, chamber, bay door, their switches | door logic by Catch2; clicks |
 | 10 | Living module art | layout B, day and night, view from inside | **user gate: look** (with satellite, crates, tank, pack) |
 | 11 | Satellite systems | the engine's second user: battery, solar, loads | long run, attached and free |
 
