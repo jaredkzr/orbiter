@@ -1,0 +1,51 @@
+{
+ "format": 1,
+ "_notes": "The satellite of the DeltaGlider V's bay (Doc/DeltaGliderV.md): nobody aboard. Set by the vessel: ext_power (the ship feeds it, in the bay), wings_out (both wings out, their drives follow the sun about the x axis). The computer and the receiver have no switch. Wings switch: 1 out, 0 folded.",
+ "controls": [
+  {"id": "bat", "positions": 2, "initial": 1},
+  {"id": "wings", "positions": 2},
+  {"id": "wheels", "positions": 2},
+  {"id": "heater", "positions": 2, "initial": 1},
+  {"id": "radio", "positions": 2},
+  {"id": "camera", "positions": 2},
+  {"id": "ext_power", "positions": 2},
+  {"id": "wings_out", "positions": 2},
+  {"id": "temp_set", "min": 268, "max": 298, "initial": 278}
+ ],
+ "electrical": {
+  "buses": [{"id": "main"}],
+  "sources": [
+   {"id": "bat", "type": "battery", "bus": "main", "control": "bat", "capacity_Wh": 1600, "maxRate": 1200},
+   {"id": "wing_r", "type": "solar", "bus": "main", "control": "wings_out", "area": 2.85, "efficiency": 0.28, "axis": [1, 0, 0]},
+   {"id": "wing_l", "type": "solar", "bus": "main", "control": "wings_out", "area": 2.85, "efficiency": 0.28, "axis": [1, 0, 0]},
+   {"id": "ship", "type": "external", "bus": "main", "control": "ext_power", "maxPower": 200}
+  ],
+  "loads": [
+   {"id": "computer", "bus": "main", "power": 45, "heatNode": "body", "priority": 0},
+   {"id": "receiver", "bus": "main", "power": 15, "heatNode": "body", "priority": 0},
+   {"id": "wheels", "bus": "main", "control": "wheels", "power": 30, "heatNode": "body", "priority": 1},
+   {"id": "heater", "bus": "main", "control": "heater", "power": 200, "heatNode": "battery", "priority": 2},
+   {"id": "radio", "bus": "main", "control": "radio", "power": 130, "heatNode": "body", "priority": 3},
+   {"id": "camera", "bus": "main", "control": "camera", "power": 50, "heatNode": "body", "priority": 4}
+  ]
+ },
+ "thermal": {
+  "nodes": [
+   {"id": "body", "capacity": 180000, "initial": 288, "maxTemp": 323, "convectionArea": 4, "surfaces": [
+    {"area": 0.31, "absorptivity": 0.1, "emissivity": 0.8, "normal": [0, 0, 1]},
+    {"area": 0.31, "absorptivity": 0.1, "emissivity": 0.8, "normal": [0, 0, -1]},
+    {"area": 0.95, "absorptivity": 0.02, "emissivity": 0.04, "normal": [1, 0, 0]},
+    {"area": 0.95, "absorptivity": 0.02, "emissivity": 0.04, "normal": [-1, 0, 0]},
+    {"area": 1.05, "absorptivity": 0.02, "emissivity": 0.04, "normal": [0, 1, 0]},
+    {"area": 1.05, "absorptivity": 0.02, "emissivity": 0.04, "normal": [0, -1, 0]}]},
+   {"id": "battery", "capacity": 20000, "initial": 288, "maxTemp": 318}
+  ],
+  "conductors": [{"a": "body", "b": "battery", "G": 12}],
+  "heaters": [{"node": "battery", "load": "heater", "setControl": "temp_set", "band": 2}]
+ },
+ "presets": {
+  "stowed": {"bat": 1, "wheels": 0, "heater": 1, "radio": 0, "camera": 0},
+  "running": {"bat": 1, "wheels": 1, "heater": 1, "radio": 1, "camera": 1},
+  "cold": {"bat": 0, "wheels": 0, "heater": 0, "radio": 0, "camera": 0}
+ }
+}

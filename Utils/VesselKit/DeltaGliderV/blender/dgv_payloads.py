@@ -334,6 +334,8 @@ def module_in (M):
 
 def cradle (M, x, z0, z1, b=-.55, t=-.50):
 	for s in (1, -1): box (M ('alu'), (s * (x - .045), b, z0), (s * (x + .045), t, z1), .006, .004)
+WY = -.20, .533          # the satellite's wings: heights of the hinges below (drive, panels 1-2) and above (yoke, panels 2-3)
+WING_X = .528, .560          # the yoke; the first panel's back
 def satellite (M):
 	fo, al, dk, wh = M ('foil'), M ('alu'), M ('dark'), M ('white'); u = lambda v: FRONT - v; za, zb = u (.45), u (1.55); zc = (za + zb) / 2; x, y0, y1 = .485, -.285, .605
 	box (fo, (-x, y0, zb + .015), (x, y1, za - .015), .03, .02, 5)
@@ -348,13 +350,21 @@ def satellite (M):
 			for sy, yy in ((1, y1 - .06), (-1, y0 + .06)):
 				h = Fr (A3 (sx * .405, yy, z - s * .012), X, Y, Z * s); slab (al, h, .080, .070, 0, .030, 'plate', .01, .004)
 				turned (dk, Fr (h (0, 0, .030), X, Y, Z * s), [(.010, 0), (.012, .012), (.020, .045), (.0215, .045), (.014, .012)], 'plate', 24, (0, 0))
-	for sx in (1, -1):          # the wings, folded: each three panels, cells outside; hinge line at the body's front edge of the top
-		p = 'Wing' + 'RL'[sx < 0]
+	# the wings, folded (WING below): a drive in the body's side, a yoke that stands up along it, three panels to and fro
+	for sx in (1, -1):
+		n = 'RL'[sx < 0]; y0_, y1_ = WY; xy, p0 = WING_X[0], 'Drive' + n; turned (al, Fr (A3 (sx * .484, y0_, zc), Z, Y, X * sx), [(.085, 0), (.085, .010), (.070, .014), (.0, .014)], 'plate', 40)
+		turned (M ('dark', p0), Fr (A3 (sx * .498, y0_, zc), Z, Y, X * sx), [(.052, 0), (.052, .014), (.030, .018), (0, .018)], 'plate', 32); [box (M ('alu', p0), (sx * .508, y0_ - .020, zc + e * .062 - .006), (sx * .546, y0_ + .020, zc + e * .062 + .006), .005, .002) for e in (1, -1)]
+		tube (M ('alu', p0), [A3 (sx * xy, y0_, zc - .075), A3 (sx * xy, y0_, zc + .075)], .011, 'plate', 16)
+		q = 'Yoke' + n; a = M ('alu', q); f = lambda y, z: A3 (sx * xy, y, zc + z)          # an A of tubes with two cross bars
+		for e in (1, -1): tube (a, smooth ([f (y0_ + .004, e * .045), f (y0_ + .10, e * .070), f (y1_ - .10, e * .40), f (y1_, e * .50)], 6), .0105, 'plate', 14)
+		tube (a, [f (y1_, -.56), f (y1_, .56)], .0105, 'plate', 14); tube (a, [f (.20, -.235), f (.20, .235)], .007, 'plate', 10); tube (a, [f (y0_ + .01, -.046), f (y0_ + .01, .046)], .013, 'plate', 14)
+		tube (M ('dark', q), smooth ([f (y0_ + .02, .02), f (.0, .06), f (.20, .02), f (.38, .10), f (y1_, .06)], 6), .004, 'plate', 8)          # (its cable)
 		for i in range (3):
-			xa = sx * (.560 + .034 * i); g = Fr (A3 (xa, .16, zc), Z, Y, X * sx); q = 'WingR%d' % i if sx > 0 else 'WingL%d' % i
+			q = 'Wing%s%d' % (n, i); back = WING_X[1] + i * .034 + (.016 if i % 2 else 0); o = X * sx * (-1 if i % 2 else 1); g = Fr (A3 (sx * back, .16, zc), Z, Y, o)          # the middle one faces in: out, all three face up
 			slab (M ('alu', q), g, 1.36, .74, 0, .014, 'plate', .01, .003, 2, 3, low=True, caps=(1, 1)); slab (M ('solar', q), Fr (g (0, 0, .013), g.x, g.y, g.z), 1.33, .715, 0, .0025, 'plate', .004, .001, 1, 2)
-			for z in (-.50, .50): box (M ('dark', q), g (z - .03, -.385, -.006), g (z + .03, -.355, .020), .004, .002)
-		for z in (-.42, .42): tube (al, [A3 (sx * .485, -.20, zc + z), A3 (sx * .565, -.20, zc + z)], .020, 'plate', 16); box (M ('red'), (sx * .628, .52, zc + z - .02), (sx * .655, .545, zc + z + .02), .004, .002)
+			for e in ((1, -1) if i < 2 else (1,)):
+				for z in (-.50, .50): box (M ('dark', q), g (z - .03, e * .370 - .013, -.004), g (z + .03, e * .370 + .013, .0165), .004, .002)
+		for z in (-.58, .58): turned (al, Fr (A3 (sx * .484, .16, zc + z * .80), Z, Y, X * sx), [(.030, 0), (.030, .008), (.016, .012), (.016, .066), (.0, .066)], 'plate', 24)          # what it lies against
 	# on top: the dish on its yoke, a camera, an omni antenna
 	c = A3 (0, .705, zc); tube (al, [A3 (0, .60, zc), A3 (0, .69, zc)], .035, 'plate', 24); R = .335; pr = [(r, .115 * (r / R) ** 2) for r in np.linspace (.03, R, 14)]
 	turned (wh, Fr (c, X, Z, Y), pr + [(R + .006, .118), (R + .004, .108)] + [(r, .115 * (r / R) ** 2 - .010) for r in np.linspace (R, .03, 10)], 'plate', 56, (1, 1)); [tube (dk, [c + (R * .82 * math.cos (a), .078, R * .82 * math.sin (a)), c + (.022 * math.cos (a), .232, .022 * math.sin (a))], .005, 'plate', 8) for a in (math.pi / 6, 5 * math.pi / 6, 3 * math.pi / 2)]
@@ -478,11 +488,21 @@ MAKE = {'living_module': module_out, 'satellite': satellite, 'crate_medium': lam
 def main (work, ids):
 	for id in ids or MAKE:
 		j = json.load (open (os.path.join (ROOT, 'Src/Vessel/DeltaGliderV/Config/DeltaGliderV/Payloads', id + '.json'))); R = [s[2:6] for s in j['side'] if s[1] == 'body']; T = [s[2:6] for s in j['top'] if s[1] == 'body']; y0, y1 = min (r[1] for r in R), max (r[3] for r in R); cg = j.get ('cg', j['length'] / 2); shift = A3 (0, -(y0 + y1) / 2, -(FRONT - cg))
-		M = Mesh (id); MAKE[id] (M); _, _, v = export (M, id, shift)
+		M = Mesh (id); MAKE[id] (M); g, _, v = export (M, id, shift)
+		if id == 'satellite': sat_header (g, shift)
 		v = v - shift; lim = A3 (.98, 1.18, FRONT + .002), A3 (-.98, -.551, FRONT - j['length'] - .002); bad = [(a, round (float (w), 3)) for a, w, l in zip ('xyz', v.max (0), lim[0]) if w > l] + [(a, round (float (w), 3)) for a, w, l in zip ('xyz', v.min (0), lim[1]) if w < l]
 		if bad: print ('   OUT OF ITS PLACE:', bad)
 		if id == 'living_module':
 			M = Mesh (id); module_in (M); g, tex, _ = export (M, 'living_module_in', shift, True); header (g, tex, shift)
+def sat_header (g, shift):
+	"""DgvSatelliteMesh.h: the satellite's wings, by what turns"""
+	parts = {}; zc = FRONT - 1.0; v = lambda *p: '{%.4f, %.4f, %.4f}' % tuple (A3 (*p) + shift)
+	for n, i in g.items (): parts.setdefault (n.split ('_')[0], []).append (i)
+	o = ['// Copyright (c) Martin Schweiger', '// Licensed under the MIT License', '', "// The satellite's wings (Meshes/DeltaGliderV/Payloads/satellite.msh): groups and hinges in its frame, as modelled: folded.", '// Out: the drive turns all of it about x, the yoke 90 degrees out about HINGE[side][0], the panels 180 to and fro about [1] to [3].', '// Written by Utils/VesselKit/DeltaGliderV/blender/dgv_payloads.py. Do not edit by hand.', '', '#pragma once', '#include "Orbitersdk.h"', '', 'namespace dgvsat {', 'struct Part { UINT grp[8]; UINT n; };']
+	o += ['// right, left: drive, yoke, panels 1 to 3', 'static Part PART[2][5] = {'] + ['	{%s},' % ', '.join ('{{%s}, %d}' % (', '.join (map (str, parts[k])), len (parts[k])) for k in ('Drive' + n, 'Yoke' + n, 'Wing%s0' % n, 'Wing%s1' % n, 'Wing%s2' % n)) for n in 'RL'] + ['};']
+	xh = WING_X[0], (WING_X[0] + WING_X[1] + .012) / 2 - .003, WING_X[1] + .025, WING_X[1] + .059
+	o += ['const VECTOR3 HINGE[2][4] = {'] + ['	{%s},' % ', '.join (v (s * x, y, zc) for x, y in zip (xh, (WY[0], WY[1], WY[0] - .013, WY[1]))) for s in (1, -1)] + ['};', 'const VECTOR3 AXIS = %s;     // a point of the drives\' axis' % v (0, WY[0], zc), 'const double SPAN = %.2f;     // [m] from the middle to a wing\'s tip' % (WING_X[0] + 4 * (WY[1] - WY[0]) + .03), '}', '']
+	open (os.path.join (ROOT, 'Src/Vessel/DeltaGliderV/DgvSatelliteMesh.h'), 'w').write ('\n'.join (o))
 def header (g, tex, shift):
 	"""DgvPayloadMesh.h: the living module's inside, by the parts that day and night move"""
 	parts = {}

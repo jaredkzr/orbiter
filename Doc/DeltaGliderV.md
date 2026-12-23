@@ -402,6 +402,16 @@ window only shows.
 landed ship with its bay doors open is listed under the drawings and loads into the foremost place it fits. Living module,
 tank and supply pack are fixed to the ship.
 
+**The satellite** has ship systems of its own (`Config/DeltaGliderV/Systems/satellite.json`): a 1.6 kWh battery, two wings,
+computer, receiver, reaction wheels, heater, radio, camera. In the bay the ship feeds it (200 W from main bus A, bay breaker);
+its slot on the Docking page shows its charge. A minute after its release its computer folds the wings out (40 s) and
+switches wheels, radio and camera on. The wings turn after the sun about their long axis; with the sun along that axis they give nothing,
+so turn the satellite. Take it over with F3: the wheels turn it (no thrusters; KILLROT works), its Systems MFD (LShift+E)
+shows power, heat and alerts and works its switches. Folded, its battery lasts about 14 hours. Like every ship's, its
+systems run only while it, or the ship it is aboard, is the one flown. Channels: `sys:...`, `sat:wings` (0 to 1),
+`sat:turn`; scenario: `WINGS <out> <turn> <seconds since its release, -1: done>` and `SYS` lines. Another payload gets
+systems with the key `systems` in its file; the wings are the satellite mesh's.
+
 **In the living module** (Ctrl+Left from the passenger's seat, or Look inside in the payload window): by day two benches and a
 table for four, by night the table folds down against the rear wall and four beds come out. The wall panel beside the washroom shows
 its air, temperature and the days the supplies last. Its keys, also in the payload window:

@@ -13,7 +13,7 @@ struct StoreDesc { std::string id, kind; double capacity = 0, initial = 1; };
 struct BusDesc { std::string id; };
 struct TieDesc { std::string a, b, control; };
 
-enum class SourceType { Battery, FuelCell, Solar, Apu, Reactor };
+enum class SourceType { Battery, FuelCell, Solar, Apu, Reactor, External };   // External: a plug, maxPower while its control is on
 struct SourceDesc {
 	std::string id; SourceType type = SourceType::Battery;
 	std::string bus, control, heatNode, store;
@@ -21,7 +21,7 @@ struct SourceDesc {
 	double capacity_Wh = 0, maxRate = 0, initial = 1;           // battery
 	double maxPower = 0, o2PerJ = 0, h2PerJ = 0, fuelPerJ = 0;   // fuel cell / APU
 	double startTime = 0, efficiency = 0.6;
-	double area = 0; Vec3 normal;                                // solar (efficiency shared)
+	double area = 0; Vec3 normal, axis;                          // solar (efficiency shared); axis: turns about it after the sun, `normal` unused
 	double limitTemp = 0, scramTemp = 0, rampTime = 5, thrustLeak = 0, decayFraction = 0.0622; // reactor (maxPower electric, efficiency, startTime shared)
 	// reactor, all optional: the pilot's controls (ids; none: it runs by itself), and what they do
 	std::string mode, scram, manual, drums, manualStart, scramInhibit, cool;

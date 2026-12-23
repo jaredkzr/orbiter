@@ -163,6 +163,7 @@ void Parse(const json& j, Description& d)
 		else if (type == "solar") s.type = SourceType::Solar;
 		else if (type == "apu") s.type = SourceType::Apu;
 		else if (type == "reactor") s.type = SourceType::Reactor;
+		else if (type == "external") s.type = SourceType::External;
 		else Fail(w + ".type", "unknown source type '" + type + "'");
 		s.bus = Str(o, w, "bus"); buses.Need(w, "bus", s.bus);
 		s.control = Str(o, w, "control"); controls.Need(w, "control", s.control, true);
@@ -177,7 +178,10 @@ void Parse(const json& j, Description& d)
 			s.efficiency = Efficiency(o, w, 0.6); break;
 		case SourceType::Solar:
 			s.area = NumMin(o, w, "area", 0, 0, false, true); s.efficiency = Efficiency(o, w, 0.28);
-			s.normal = Vec(o, w, "normal"); break;
+			if (Find(o, "axis")) s.axis = Vec(o, w, "axis"); else s.normal = Vec(o, w, "normal");
+			break;
+		case SourceType::External:
+			s.maxPower = NumMin(o, w, "maxPower", 0, 0, false, true); break;
 		case SourceType::Apu:
 			s.maxPower = NumMin(o, w, "maxPower", 0, 0, false, true); s.fuelPerJ = NumMin(o, w, "fuelPerJ", 0, 0, false, true);
 			s.store = Str(o, w, "store"); stores.Need(w, "store", s.store);

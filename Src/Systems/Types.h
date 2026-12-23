@@ -22,6 +22,7 @@ struct Environment {
 	Vec3 planetDir;
 	double planetIR = 0;
 	double albedoFlux = 0;
+	double wallTemp = 0;                     // K, > 0: shut in (a payload bay), walls of this temperature all round
 	double atmPressure = 0;
 	double atmTemp = 0;
 	double atmDensity = 0;

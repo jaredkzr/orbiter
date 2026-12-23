@@ -391,7 +391,10 @@ void DgvCockpit::DrawDocking (const std::string &name, DgvDraw &d)
 		for (char &c : what) c = (char)std::toupper ((unsigned char)c);
 		const bool armed = t && ship.CargoArmed (key), ready = armed && ship.door[DeltaGliderV::BAY].pos >= 1;
 		d.Text (d.W / 2, t ? 26 : d.H / 2 + 5, what, 15, t ? D::GREEN : DIM);
-		if (t) d.Text (d.W / 2, 49, !t->releasable ? "FIXED" : ready ? "READY TO RELEASE" : armed ? "ARMED: DOORS SHUT" : "LATCHED", 12, ready ? D::GREEN : armed ? D::AMBER : D::WHITE);
+		std::string held = !t || !t->releasable ? "FIXED" : ready ? "READY TO RELEASE" : armed ? "ARMED: DOORS SHUT" : "LATCHED";
+		double charge = 0;                                    // (one with a battery of its own: the satellite)
+		if (t && !armed && !t->systems.empty () && ship.Payload (ship.Bay ().Items ()[i].at) && oapiVesselChannel (ship.Payload (ship.Bay ().Items ()[i].at), "sys:bat:bat", &charge)) held += Fmt ("  BAT %.0f%%", 100 * charge);
+		if (t) d.Text (d.W / 2, 49, held, 12, ready ? D::GREEN : armed ? D::AMBER : D::WHITE);
 	}
 	else if (name == "Proximity") DrawProximity (d);
 }

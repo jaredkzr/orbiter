@@ -24,9 +24,12 @@ public:
 
 	// Before PreStep: a reactor's thrust demand 0..1 (sysenv::ThrustDemand).
 	void SetThrustDemand (const std::string &reactor, double demand) { demand_[reactor] = demand; }
-	// Steps the engine if the vessel has the focus; then sets its empty mass to
+	// The vessel lies in a closed bay with walls of this temperature [K]: no sun, no planet. 0: in the open.
+	void Enclose (double wallTemp) { wall = wallTemp; }
+	// Steps the engine if `run` (else: if the vessel has the focus); then sets its empty mass to
 	// dryMass + the stores' mass. Returns true if it stepped.
 	bool PreStep (double simt, double simdt, double dryMass);
+	bool PreStep (double simt, double simdt, double dryMass, bool run);
 
 	// Scenario. ParseLine takes "SYS ..." lines ("SYS PRESET <name>" starts the
 	// ship from a preset); PostCreation then quick-starts a ship whose scenario had
@@ -68,4 +71,5 @@ private:
 	std::string preset;     // from "SYS PRESET"
 	std::string loadError;
 	std::map<std::string, double> demand_;
+	double wall = 0;
 };

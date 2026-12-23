@@ -57,7 +57,9 @@ Orbiter's tanks (a host may mirror main propellant into an APU's store).
   - `fuelcell`: `maxPower` [W], `o2PerJ`, `h2PerJ` [kg/J] (required),
     `startTime` [s] (0), `efficiency` (0.6; waste heat P·(1/eff − 1) on its `heatNode`).
   - `apu`: `maxPower`, `store`, `fuelPerJ` (required), `startTime`, `efficiency` (0.3).
-  - `solar`: `area` [m²] (required), `efficiency` (0.28), `normal` [x,y,z] (ship frame).
+  - `solar`: `area` [m²] (required), `efficiency` (0.28), `normal` [x,y,z] (ship frame); or `axis` [x,y,z]: the panel turns
+    about it after the sun.
+  - `external`: `maxPower` [W] (required): a plug, it gives that much while its control is on.
   - `reactor` (bimodal nuclear; see below): `heatNode`, `maxPower` [W electric],
     `limitTemp`, `scramTemp` [K] (required; scram above limit), `efficiency` (0.25, below 1),
     `startTime` [s] (240), `rampTime` [s] (5), `thrustLeak` (0), `decayFraction` (0.0622),

@@ -178,7 +178,7 @@ void Thermal::SubStep(std::vector<double>& T, double dt, const Environment& env,
 	const int n = (int)ids.size();
 	std::vector<double> fixed(n, 0.0), conv(n, 0.0), emit(n, 0.0); // W in; hA [W/K]; εσA [W/K⁴]
 
-	const double aero = AeroFlux(env);
+	const double aero = AeroFlux(env), wall = kSigma * std::pow(std::max(0.0, env.wallTemp), 4);
 	const bool air = env.atmPressure > 1;
 	const double h = air ? 2 + 10 * std::sqrt(std::max(0.0, env.atmDensity) * std::max(env.airspeed, 1.0) / 1.225) : 0;
 	for (int i = 0; i < n; i++) {
@@ -187,7 +187,7 @@ void Thermal::SubStep(std::vector<double>& T, double dt, const Environment& env,
 			double sunCos = std::max(0.0, s.normal.dot(env.sunDir));
 			double planetCos = std::max(0.0, s.normal.dot(env.planetDir));
 			fixed[i] += s.area * s.absorptivity * (env.sunFlux * sunCos + env.albedoFlux * planetCos);
-			fixed[i] += s.area * s.emissivity * env.planetIR * planetCos;
+			fixed[i] += s.area * s.emissivity * (env.planetIR * planetCos + wall);
 			emit[i] += s.emissivity * kSigma * s.area;
 		}
 		if (air && nd.convectionArea > 0) { conv[i] = h * nd.convectionArea; fixed[i] += conv[i] * env.atmTemp; }
@@ -202,6 +202,7 @@ void Thermal::SubStep(std::vector<double>& T, double dt, const Environment& env,
 		double f = (r.control.empty() || control(r.control) != 0) ? 1.0 : r.stowedFactor;
 		if (!r.lost.empty()) f *= 1.0 - std::clamp(control(r.lost), 0.0, 1.0); // (the share of its panels broken off)
 		emit[i] += f * r.emissivity * kSigma * r.area;
+		fixed[i] += f * r.emissivity * wall * r.area;
 		fixed[i] += f * r.area * r.absorptivity * env.sunFlux * std::max(0.0, r.normal.dot(env.sunDir));
 	}
 

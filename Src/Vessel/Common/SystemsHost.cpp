@@ -77,14 +77,17 @@ void SystemsHost::FillEnvironment (osys::Environment &env, double simdt) const
 	env.atmTemp = v->GetAtmTemperature();
 	env.atmDensity = v->GetAtmDensity();
 	env.airspeed = v->GetAirspeed();
+	if (wall > 0) env.sunFlux = env.planetIR = env.albedoFlux = 0, env.wallTemp = wall;
 	for (auto &[id, d] : demand_) env.thrustDemand[id] = d;
 }
 
-bool SystemsHost::PreStep (double simt, double simdt, double dryMass)
+bool SystemsHost::PreStep (double simt, double simdt, double dryMass) { return PreStep (simt, simdt, dryMass, oapiGetFocusObject() == v->GetHandle()); }
+
+bool SystemsHost::PreStep (double simt, double simdt, double dryMass, bool run)
 {
 	if (!active) return false;
 	bool stepped = false;
-	if (oapiGetFocusObject() == v->GetHandle() && simdt > 0) {
+	if (run && simdt > 0) {
 		sys.SetFailuresEnabled(oapiSystemsFailures());
 		osys::Environment env;
 		FillEnvironment(env, simdt);

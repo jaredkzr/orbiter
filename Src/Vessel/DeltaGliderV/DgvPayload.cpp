@@ -5,6 +5,7 @@
 #include "PayloadBay.h"
 #include "DgvDraw.h"
 #include "DgvPayloadMesh.h"
+#include "DgvSatellite.h"
 #include <cmath>
 #include <fstream>
 #include <memory>
@@ -14,6 +15,11 @@ class DgvPayload : public VESSEL4 {
 public:
 	DgvPayload (OBJHANDLE h, int fm) : VESSEL4 (h, fm) {}
 	void clbkSetClassCaps (FILEHANDLE cfg) override;
+	void clbkPreStep (double simt, double simdt, double mjd) override { if (sat) sat->Step (simt, simdt, GetAttachmentStatus (hook)); }
+	void clbkPostCreation () override { if (sat) sat->Created (); }
+	void clbkLoadStateEx (FILEHANDLE scn, void *vs) override;
+	void clbkSaveState (FILEHANDLE scn) override { VESSEL4::clbkSaveState (scn); if (sat) sat->Save (scn); }
+	bool clbkPlaybackEvent (double simt, double event_t, const char *type, const char *event) override { return sat && sat->Playback (simt, type, event); }
 	void clbkPostStep (double simt, double simdt, double mjd) override;
 	void clbkVisualCreated (VISHANDLE vis, int refcount) override { if (living) living->visual = vis, living->fresh = true; }
 	void clbkVisualDestroyed (VISHANDLE vis, int refcount) override { if (living && living->visual == vis) living->visual = nullptr; }
@@ -42,6 +48,7 @@ private:
 		~Living () { if (screen) oapiDestroySurface (screen); }
 	};
 	std::unique_ptr<Living> living;
+	std::unique_ptr<DgvSatellite> sat;
 	ATTACHMENTHANDLE hook = nullptr;
 	void MakeLiving ();
 	void Lamps (bool on, bool emergency);
@@ -83,10 +90,17 @@ void DgvPayload::clbkSetClassCaps (FILEHANDLE cfg)
 		{_V(0, h, ahead), k, d, 0.6, 0.6}, {_V(-b.half, h, behind), k, d, 0.6, 0.6}, {_V(b.half, h, behind), k, d, 0.6, 0.6}
 	};
 	SetTouchdownPoints (td, 8);
-	if (!p.mesh.empty ()) AddMesh (oapiLoadMeshGlobal (p.mesh.c_str ()));
+	const UINT mesh = p.mesh.empty () ? 0 : AddMesh (oapiLoadMeshGlobal (p.mesh.c_str ()));
 	if (p.beds) MakeLiving ();
+	if (!p.systems.empty () && !p.mesh.empty ()) sat = std::make_unique<DgvSatellite> (*this, mesh, p.systems.c_str (), p.mass, GetSize ());
 	hook = CreateAttachment (true, _V(0,0,0), _V(0,-1,0), _V(0,0,1), "DGVBAY");
 	SetEnableFocus (false);                                 // (nothing to fly; F3 would list it)
+}
+
+void DgvPayload::clbkLoadStateEx (FILEHANDLE scn, void *vs)
+{
+	char *line;
+	while (oapiReadScenario_nextline (scn, line)) if (!sat || !sat->ParseLine (line)) ParseScenarioLineEx (line, vs);
 }
 
 void DgvPayload::MakeLiving ()
@@ -279,6 +293,7 @@ int DgvPayload::clbkGeneric (int msgid, int prm, void *context)
 			if (i >= 0) return is (on ? l.moves.Goal (i) : l.moves.At (i));
 		}
 	}
+	if (sat && (msgid == VMSG_CHANNEL_GET || msgid == VMSG_CHANNEL_SET || msgid == VMSG_ACTION)) if (const int r = sat->Generic (msgid, context)) return r;
 	return VESSEL4::clbkGeneric (msgid, prm, context);
 }
 

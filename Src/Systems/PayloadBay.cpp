@@ -109,6 +109,7 @@ bool LoadPayload (const std::string &text, PayloadType &out, std::string &error)
 		if (p.name.empty ()) throw Bad{"name: missing"};
 		p.note = Str (j, "note", false);
 		p.mesh = Str (j, "mesh", false);
+		p.systems = Str (j, "systems", false);
 		p.length = Whole (j, "length", 1, 1, 20, true);
 		p.mass = Num (j, "mass", 0, 1, 1e5, true);
 		p.cg = Num (j, "cg", 0.5 * p.length, 0, p.length);

@@ -83,6 +83,21 @@ void Electrical::Consume(Source& s, double joules)
 	}
 }
 
+// what a panel in the sun, or a plug, gives
+static double Given(const SourceDesc& d, const Environment& env)
+{
+	if (d.type == SourceType::External) return d.maxPower;
+	double c = d.normal.dot(env.sunDir);
+	if (d.axis.norm() > 0) { const double along = d.axis.dot(env.sunDir); c = env.sunDir.norm() > 0 ? std::sqrt(std::max(0.0, 1 - along * along)) : 0; }
+	return d.area * d.efficiency * env.sunFlux * std::max(0.0, c);
+}
+
+double Electrical::SourceCapacity(const std::string& id, const Environment& env) const
+{
+	const Source* s = FindSource(id);
+	return s && (s->d.type == SourceType::Solar || s->d.type == SourceType::External) ? Given(s->d, env) : 0;
+}
+
 void Electrical::Step(double dt, const Environment& env, const ControlFn& control)
 {
 	Step(dt, env, control, [](const std::string&) { return 1.0; });
@@ -214,9 +229,9 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 		for (auto& s : sources) {
 			if (!inNet(s.bus)) continue;
 			switch (s.d.type) {
-			case SourceType::Solar:
+			case SourceType::Solar: case SourceType::External:
 				if (On(control, s.d.control))
-					solar += s.d.area * s.d.efficiency * env.sunFlux * std::max(0.0, s.d.normal.dot(env.sunDir));
+					solar += Given(s.d, env);
 				break;
 			case SourceType::FuelCell: case SourceType::Apu:
 				if (s.state == FcState::On) { gens.push_back(&s); caps.push_back(genCapOf[&s - &sources[0]]); genCap += caps.back(); }
@@ -292,8 +307,8 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 		}
 		double needGen = toLoads + charge;
 		double fromSolar = std::min(solar, needGen);
-		for (auto& s : sources) if (inNet(s.bus) && s.d.type == SourceType::Solar && On(control, s.d.control) && solar > 0)
-			s.output = fromSolar * (s.d.area * s.d.efficiency * env.sunFlux * std::max(0.0, s.d.normal.dot(env.sunDir))) / solar;
+		for (auto& s : sources) if (inNet(s.bus) && (s.d.type == SourceType::Solar || s.d.type == SourceType::External) && On(control, s.d.control) && solar > 0)
+			s.output = fromSolar * Given(s.d, env) / solar;
 		double fromGens = needGen - fromSolar;
 		for (size_t g = 0; g < gens.size(); g++) {
 			double p = genCap > 0 ? fromGens * caps[g] / genCap : 0;

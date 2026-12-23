@@ -33,6 +33,7 @@ public:
 	double LoadHeat(const std::string& node, const std::function<bool(const std::string&)>& skipLoad) const;
 	double BatterySoc(const std::string& id) const;
 	double SourceOutput(const std::string& id) const;    // W this step; battery: + discharge, - charge
+	double SourceCapacity(const std::string& id, const Environment& env) const; // W a solar panel or a plug could give, switched on
 	double BusDemand(const std::string& bus) const;      // W asked for by switched-on loads
 	FcState FuelCellState(const std::string& id) const;  // also for APUs
 	double FuelCellElapsed(const std::string& id) const;

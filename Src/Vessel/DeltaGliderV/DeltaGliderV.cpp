@@ -936,6 +936,7 @@ void DeltaGliderV::CheckBay ()
 		for (auto &i : bay->Items ()) if (!Payload (i.at)) MakePayload (i);
 	}
 	bool module = false;
+	int plugs = 0;
 	for (int i = (int)bay->Items ().size () - 1; i >= 0; i--) {
 		const osys::BayItem &item = bay->Items ()[i];
 		OBJHANDLE h = Payload (item.at);
@@ -944,11 +945,13 @@ void DeltaGliderV::CheckBay ()
 		const double m = bay->ItemMass (item);
 		if (std::fabs (p->GetEmptyMass () - m) > 1e-6) p->SetEmptyMass (m);
 		if (bay->Type (item.type)->atAirlock) module = true;
+		if (!bay->Type (item.type)->systems.empty ()) plugs++;
 	}
 	for (int k = 1; k <= 4; k++) if (CargoArmed (k)) {      // (nothing there to let go, or no power for its latches: not armed)
 		const int i = bay->ByKey (k);
 		if (i < 0 || !bay->Type (bay->Items ()[i].type)->releasable || !Powered ("bay_power")) host.SetDerived ("cargo_arm" + std::to_string (k), 0);
 	}
+	host.SetDerived ("sat_feed1", plugs > 0), host.SetDerived ("sat_feed2", plugs > 1);
 	if (host.Active () && (host.Sys().Control ("module") != 0) != module) {
 		// come aboard, both airlock doors stand open to it (its air is the cabin's); gone, the outer one is shut
 		host.SetDerived ("module", module ? 1 : 0);

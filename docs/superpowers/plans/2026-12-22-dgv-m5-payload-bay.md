@@ -42,7 +42,7 @@ becomes that chamber, with a door to the cabin (new, in the rear wall) and one t
 | 10a | Living module lights (user, 2026-12-22) | normal and emergency lamps, each with its key | done with task 10 |  |
 | 10b | EVA: airlock in the nose (user, 2026-12-22: in place of an airlock payload) | the chamber behind the docking ring, from the cabin's front wall to the collar (shape: `dgv_nosevessel.py`; 2.6 m3 with the collar out), the wheel well's roof slimmed for it; inner hatch behind the panel, up under the roof; outer hatch: the port's, eight petals that ride on the ring; two suit lockers in its sides; the deck under the panel lowered. Cabin vent as a backup, for at most the two people with suits; nitrogen store (32 kg, about three fillings) with the O2 regulator's switch. No outer hatch while docked or with the nosecone shut | Catch2 on the shipped file; `DGVNoseLockTest`; look (user) |
 | 10c | Move about the cabin (user, 2026-12-22) | the camera floats (in space) or walks (with weight; user) through cabin, chambers and module and does not pass through walls or furniture; things to click: doors, lockers, drawers, lamps, table, beds, tap, cups, washroom, suit lockers. Built on `Src/Person`, which knows no ship, so that a larger first-person mode (EVA; user: later) can use it | Catch2 on the collision (no leak out of the hull, no way through a shut door); clicks; playtest |
-| 11 | Satellite systems | the engine's second user: battery, solar, loads | long run, attached and free |
+| 11 | Satellite systems **done** | the engine's second user: battery, solar, loads | long run, attached and free |
 
 Tasks 1 and 2: `Src/Systems/PayloadBay.{h,cpp}`, `Config/DeltaGliderV/Payloads/*.json`, `Systems.PayloadBay`. The mock-up of the window was
 polished and its design approved by the user 2026-12-22.
@@ -69,6 +69,10 @@ Task 7: `DgvPayloadWindow`, drawn from `DgvBayLines.h` (the hull's outline) and 
 copy of the bay whose items know where they came from (`BayItem.from`), so stores and vessels are kept; recorded as `PAYLOAD`
 events. The key is the viewer's BAY key again beside a printed PAYLOAD (atlas full). Core: a playback now ends with the last
 vessel's track, not the first (a payload taken off in a recording ended it); a DETACH event's speed is read (it was always 0).
+
+Task 11: `DgvSatellite`, `Systems/satellite.json`, `Systems.Satellite`, `Scenario.DGVSatelliteTest`. New in the engine: solar panels
+that turn about an axis, a plug (`external`), walls round a ship (`wallTemp`, the closed bay); `SystemsHostMfd` serves any
+vessel with a `SystemsHost`. Its systems stand still while neither it nor its ship is flown (the user's rule for all ships).
 
 End: full serial ctest with M6. Out of scope: catching a satellite again, a manipulator arm, store transfer between docked
 ships (moved to after M6 unless the user wants it sooner).
