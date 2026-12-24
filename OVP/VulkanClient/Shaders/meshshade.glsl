@@ -121,7 +121,8 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	float roughS = frame.overcast.w > 0.0 ? sqrt(min(rough * rough + 0.5 * frame.overcast.w, 1.0)) : rough;
 	amb *= outside;
 	vec3 col = diffuse * (amb * ao * ambientShare + (sun * NoL + LocalLighting(vPosView, N, lv, cabin)) * aoDirect);
-	if (cabin) col += diffuse * CabinBounce(vPosView) * ao + CabinHighlights(vPosView, N, V, F0, rough, lv) * reflTint * aoDirect;
+	const vec3 bounce = cabin ? CabinBounce(vPosView) : vec3(0.0);
+	if (cabin) col += diffuse * bounce * ao + CabinHighlights(vPosView, N, V, F0, rough, lv) * reflTint * aoDirect;
 	col += diffuse * PlanetLight(N) * (rv.z * outside); // sunlight reflected by the planet nearby
 	// the picture style's fill light (Cinematic): a share of the sunlight
 	// reaching the vessel (none in a planet's shadow), from the camera's
@@ -140,7 +141,7 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 		// a cabin mirrors little of the outside, but its own walls: grey, lit
 		// by its lamps as a surface facing the reflection's way; the rougher the
 		// surface, the more of its wide reflection is walls, not windows
-		if (cabin) env = env * (CABIN_MIRROR * (1.0 - rough) * (1.0 - rough)) + CABIN_WALL * LocalLighting(vPosView, R, vec4(1.0), true);
+		if (cabin) env = env * (CABIN_MIRROR * (1.0 - rough) * (1.0 - rough)) + CABIN_WALL * (LocalLighting(vPosView, R, vec4(1.0), true) + bounce); // (away from the lamps: walls lit by walls)
 		// screen-space reflections where they found the reflected surface
 		// (prepass geometry only)
 		if (draw.maps.y < 0.5 && !cabin) {

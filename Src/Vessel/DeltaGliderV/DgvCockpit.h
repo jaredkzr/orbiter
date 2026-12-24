@@ -190,7 +190,7 @@ private:
 	LightEmitter *emer[2] = {};                         // its emergency lamps
 	LightEmitter *room[2] = {};                         // the living module's lamps
 	LightEmitter *read[4] = {}, *wash = nullptr, *suit[2] = {};   // the module's reading lamps; the washroom's; the suit lockers'
-	LightEmitter *lens[4] = {};                         // the two in the ceiling, the airlock's and the nose airlock's, seen from the seat
+	LightEmitter *lens[6] = {};                         // the two in the ceiling, the airlock's and the nose airlock's, the footwell's, the airlock's floor's
 	double cabin = 0;
 	double light = 0.4, lightShown = -1, frostShown = -1;                // the PANEL knob
 	double wheelAt = 0, trimAt = 0;

@@ -206,6 +206,7 @@ void DgvCockpit::Init (int id, UINT meshidx)
 	for (int i = 0; i < 2; i++) lens[i] = lamp (_V(i ? 0.34 : -0.34, 1.60, 4.86), 2.6);
 	lens[2] = lamp (_V(0, 1.05, 3.40), 2.0);
 	lens[3] = lamp (_V(0, -0.15, 7.90), 3.0);
+	lens[4] = lamp (_V(0, 0.42, 6.15), 1.5), lens[5] = lamp (_V(0, 0.30, 3.40), 1.2);
 	for (int i = 0; i < 2; i++) room[i] = lamp (_V(0, 0.90, i ? 2.0 : 0.65), 2.4);
 	const COLOUR4 red = {5e-3f, 4e-4f, 2.5e-4f, 0};
 	for (int i = 0; i < 2; i++) {
@@ -295,7 +296,7 @@ bool DgvCockpit::HasModule () const { return ship.Host ().Active () && ship.Host
 
 VECTOR3 DgvCockpit::EyeAt () const
 {
-	return view == PASSENGER ? PASSENGER_EYE + _V(pax & 1 ? 1.24 : 0, 0, pax & 2 ? -0.68 : 0) : view >= MODULE ? (roam.Ready () ? roam.Eye () : AISLE) : view == SEAT ? Eye () + fit.EyeShift () : Eye ();
+	return view == PASSENGER ? PASSENGER_EYE + _V(pax & 1 ? 1.24 : 0, 0, pax & 2 ? -0.62 : 0) : view >= MODULE ? (roam.Ready () ? roam.Eye () : AISLE) : view == SEAT ? Eye () + fit.EyeShift () : Eye ();
 }
 
 bool DgvCockpit::Load (int id)
@@ -1028,7 +1029,7 @@ void DgvCockpit::Step (double dt)
 	const VECTOR3 e = EyeAt ();
 	wash->Activate (living && (module ("at:WcA") > 0.05 || (e.x < -0.40 && e.z > 1.95 && e.z < 2.80))), wash->SetIntensity (night ? 0.5 : 1.0);   // (behind its shut door it is out of sight)
 
-	for (LightEmitter *l : lens) l->Activate (cabin > 0 && Seated ()), l->SetIntensity ((l == lens[2] ? 1.8 : l == lens[3] ? 5 : 0.7) * cabin);
+	for (LightEmitter *l : lens) l->Activate (cabin > 0 && Seated ()), l->SetIntensity ((l == lens[2] ? 1.8 : l == lens[3] ? 5 : l == lens[4] ? 0.4 : l == lens[5] ? 0.5 : 0.7) * cabin);
 	// the panel light: a flood lamp under the glare shield, and the lettering lit from behind
 	const double lamp = power ? light : 0;
 	const bool relight = lamp != lightShown;

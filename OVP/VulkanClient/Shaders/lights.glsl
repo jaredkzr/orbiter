@@ -99,7 +99,7 @@ vec3 LocalLighting (vec3 posView, vec3 N, vec4 vis, bool cabin)
 // no cone; as at CLOSE from a lamp that is nearer)
 vec3 CabinBounce (vec3 posView)
 {
-	const float CLOSE = 0.8, SHARE = 0.22;
+	const float CLOSE = 0.8, SHARE = 0.27;
 	vec3 sum = vec3 (0.0);
 	int n = int (frame.lightCount.x);
 	for (int i = 0; i < n; i++) {
