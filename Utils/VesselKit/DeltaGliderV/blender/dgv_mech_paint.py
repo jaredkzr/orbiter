@@ -33,8 +33,8 @@ LOOK = {
 	'titan': ((150, 142, 133), .48, .7, 'metal'), 'brass': ((184, 152, 98), .52, .7, 'metal'), 'copper': ((168, 114, 86), .50, .7, 'metal'), 'gold': ((192, 152, 84), .72, 1, 'metal'),
 	'blue': ((58, 78, 118), .54, .75, 'metal'), 'blued': ((84, 86, 108), .56, .95, 'metal'), 'hot': ((108, 97, 92), .46, .9, 'metal'), 'carbon': ((47, 46, 47), .34, .1, 'dull'),
 	'rubber': ((38, 37, 36), .24, 0, 'dull'), 'seal': ((42, 43, 45), .22, 0, 'dull'), 'silicone': ((104, 55, 45), .32, 0, 'dull'), 'orange': ((74, 75, 77), .30, 0, 'sleeve'),
-	'cloth': ((200, 198, 190), .15, 0, 'dull'), 'mirror': ((226, 228, 230), .95, 1, 'chrome'), 'pale': ((182, 178, 170), .54, .8, 'hoop'), 'machined': ((158, 161, 165), .62, 1, 'turned'),
-	'quilt': ((214, 211, 201), .16, 0, 'own'), 'web': ((150, 157, 132), .36, 0, 'own'), 'sheet': ((116, 125, 95), .28, 0, 'own'), 'honey': ((216, 217, 213), .44, 0, 'own'), 'mli': ((200, 160, 96), .68, .8, 'own'),
+	'cloth': ((200, 198, 190), .15, 0, 'dull'), 'mirror': ((226, 228, 230), .95, 1, 'chrome'), 'pale': ((150, 143, 132), .52, .85, 'hoop'), 'machined': ((158, 161, 165), .62, 1, 'turned'),
+	'quilt': ((214, 211, 201), .16, 0, 'own'), 'web': ((150, 157, 132), .36, 0, 'own'), 'sheet': ((116, 125, 95), .28, 0, 'own'), 'honey': ((216, 217, 213), .44, 0, 'own'), 'mli': ((214, 176, 110), .72, .80, 'own'),
 	'jacket': ((118, 108, 96), .52, .8, 'own'), 'placard': ((178, 180, 181), .46, .5, 'own'), 'braid': ((128, 130, 133), .46, .5, 'braid'), 'cast': ((200, 201, 195), .46, 0, 'cast'), 'reflect': ((226, 228, 230), .96, 1, 'chrome'),
 	'nozzle': ((76, 73, 73), .42, .85, 'nozzle'), 'lining': ((148, 150, 146), .22, 0, 'lining'), 'seat': ((86, 90, 98), .20, 0, 'seat'),
 }
@@ -227,7 +227,8 @@ def own_surfaces (q):
 		# (puckers run out from each seam)
 		al = np.where (fa < fb, v, u); h[m] += inn * .0010 * np.sin (al * 2 * math.pi / .017 + 5 * w) * np.exp (-e / .010)
 		st = share (e, .0010, t) * inn * (((al / .0085) % 1) < .62); hem = np.where (big, np.abs (d - .021), .2); hs = share (hem, .0012, t) * (((np.where (np.minimum (u, W - u) < np.minimum (v, H - v), v, u) / .0085) % 1) < .62)
-		mix (m, (150, 146, 134), .55 * np.maximum (st, hs)); mix (m, (176, 171, 157), .26 * inn * np.exp (-(e / .0065) ** 2)); h[m] -= .0016 * np.exp (-(hem / .0022) ** 2)
+		mix (m, (150, 146, 134), .55 * np.maximum (st, hs)); mix (m, (176, 171, 157), .26 * inn * np.exp (-(e / .0065) ** 2)); rgb[m] *= (1 - inn * (.13 * (1 - np.clip (pil, 0, 1)) + .07 * np.exp (-(e / .016) ** 2) + .05 * fold))[:, None];          # (the pillows' own shade: in the bay's shadow no light draws them)
+		h[m] -= .0016 * np.exp (-(hem / .0022) ** 2)
 		# grommets in the hem: at the corners and every 25 cm between
 		def grom (x, L): k = np.maximum (np.round ((L - .022) / .25), 1); c = (L - .022) / k; return np.abs (((x - .011) / c + .5) % 1 - .5) * c
 		side = np.minimum (u, W - u) < np.minimum (v, H - v); g = np.where (side, np.hypot (np.minimum (u, W - u) - .011, grom (v, H)), np.hypot (np.minimum (v, H - v) - .011, grom (u, W))); g = np.where (big, g, .2)
@@ -240,10 +241,10 @@ def own_surfaces (q):
 		u, v, W, H, i = local (m); t = ts[m]; P = p[m]; d = np.minimum (np.minimum (u, W - u), np.minimum (v, H - v)); big = np.minimum (W, H) > .06
 		def crease (s, sd): return 1 - np.abs (2 * vnoise (P + .5 * s * (vnoise (P, s * 1.7, sd + 5)[:, None] - .5), s, sd) - 1)
 		c1, c2, c3 = crease (.13, 81) ** 5, crease (.052, 83) ** 6, crease (.024, 85) ** 6; c = c1 + .55 * c2 + .22 * c3
-		a, ca = cells (u, W, .50); b, cb = cells (v, H, .50); e = np.minimum (np.abs ((a + .5) % 1 - .5) * ca, np.abs ((b + .5) % 1 - .5) * cb); e = np.where (big, np.minimum (e, d), .2); tape = share (e, .013, t)
+		a, ca = cells (u, W, .50); b, cb = cells (v, H, .50); e = np.minimum (np.abs ((a + .5) % 1 - .5) * ca, np.abs ((b + .5) % 1 - .5) * cb); e = np.where (big, np.minimum (e, d), .2); tape = share (e, .017, t)
 		fa_ = lambda s, sd: np.abs (((P @ np.array (AX_[sd % 5], np.float32)) / s + 1.7 * vnoise (P, s * 2.3, sd)) % 1 - .5)          # (folds: straight runs that break off where the next begins)
-		h[m] += (.0062 * np.maximum (fa_ (.21, 82), fa_ (.17, 86)) + .0022 * np.maximum (fa_ (.085, 88), fa_ (.070, 84)) + .0005 * fa_ (.030, 80) + .0010 * c1 + .0004 * c2) * (1 - .8 * tape) + .0006 * tape
-		rgb[m] *= (.93 + .10 * vnoise (P, .3, 89) + .09 * np.clip (c, 0, 1))[:, None]; mix (m, (176, 146, 92), .8 * tape); mix (m, (84, 62, 34), .55 * share (np.abs (e - .0135), .0008, t)); sm[m] += -.20 * tape + .10 * (fine[m] - .5)
+		h[m] += (.0046 * np.maximum (fa_ (.26, 82), fa_ (.21, 86)) + .0010 * np.maximum (fa_ (.105, 88), fa_ (.085, 84)) + .0008 * c1 + .0003 * c2) * (1 - .8 * tape) + .0006 * tape
+		rgb[m] *= (.93 + .10 * vnoise (P, .3, 89) + .09 * np.clip (c, 0, 1))[:, None]; mix (m, (176, 146, 92), .8 * tape); mix (m, (84, 62, 34), .55 * share (np.abs (e - .0175), .0009, t)); sm[m] += -.20 * tape + .10 * (fine[m] - .5)
 		b2 = np.hypot (((u / .25) % 1 - .5) * .25, ((v / .25) % 1 - .5) * .25); bt = share (b2, .007, t) * (1 - tape) * big; mix (m, (152, 126, 80), bt); h[m] -= .0035 * np.exp (-(b2 / .016) ** 2) * (1 - tape)
 		mix (m, (74, 58, 38), np.clip (.6 * dirt[m], 0, .6))
 	# ---- a machined frame: end-milled faces, fasteners along its edges
@@ -258,16 +259,16 @@ def own_surfaces (q):
 			mix (m, (24, 25, 22), .93 * hole); mix (m, (74, 77, 64), .45 * np.exp (-np.clip (r_ - R_ - .012, 0, 1) / .010) * (r_ > R_ + .010) * deep_); mix (m, (190, 196, 174), .5 * lip * (1 - hole)); sm[m] -= .25 * hole
 			k = share (rb, .004, t) * deep_; h[m] += .0045 * k; mix (m, (84, 87, 72), .40 * np.exp (-(np.clip (rb - .004, 0, 1) / .006)) * (1 - k) * deep_)
 		wide = np.minimum (W, H) > .034; k = row (m, np.where (wide, d, .2), al, .011, .046, .0042, t, col=(150, 152, 150), metal=.7)
-		mix (m, (186, 192, 170), .55 * np.exp (-(ed[m] / .0026) ** 2)); mix (m, (66, 66, 54), np.clip (.75 * dirt[m], 0, .8)); sm[m] += .10 * (mid[m] - .5) + .12 * k
+		mix (m, (186, 192, 170), .55 * np.exp (-(ed[m] / .0026) ** 2)); mix (m, (66, 66, 54), np.clip (.50 * dirt[m], 0, .6)); sm[m] += .10 * (mid[m] - .5) + .12 * k
 	# ---- a well's sheet: beads pressed into it between rows of rivets
 	m = is_ ('sheet')
 	if m.any ():
 		u, v, W, H, i = local (m); t = ts[m]; d = np.minimum (np.minimum (u, W - u), np.minimum (v, H - v)); side = np.minimum (u, W - u) < np.minimum (v, H - v); al = np.where (side, v, u)
 		rgb[m] *= (.95 + .10 * hash01 (i, i * 0 + 5, i * 0 + 2) + .12 * (mid[m] - .5))[:, None]
 		room = (np.minimum (W, H) > .13); b, cb = cells (v - .035, np.maximum (H - .07, .02), .075); f = np.abs (b % 1 - .5) * cb; end = np.maximum (0, np.maximum (.050 - u, u - (W - .050))); r = np.hypot (f, end)
-		ins = room & (v > .035) & (v < H - .035); bd = np.where (ins, np.clip (1 - (r / .0135) ** 2, 0, 1), 0); h[m] += .0040 * np.sqrt (bd); mix (m, (150, 158, 126), .22 * bd); mix (m, (72, 74, 60), .30 * np.where (ins, np.exp (-((r - .0155) / .004) ** 2), 0))
+		ins = room & (v > .035) & (v < H - .035); bd = np.where (ins, np.clip (1 - (r / .0135) ** 2, 0, 1), 0); h[m] += .0027 * np.sqrt (bd); mix (m, (150, 158, 126), .22 * bd); mix (m, (72, 74, 60), .30 * np.where (ins, np.exp (-((r - .0155) / .004) ** 2), 0))
 		row (m, np.where (np.minimum (W, H) > .05, d, .2), al, .013, .030, .0045, t, H=.0010, col=(128, 136, 108))
-		mix (m, (62, 63, 52), np.clip (.80 * dirt[m], 0, .85)); so = smoothstep (.60, .85, vnoise (p[m], .16, 91)); mix (m, (84, 80, 64), .25 * so); sm[m] += .10 * so + .08 * (mid[m] - .5)
+		mix (m, (70, 73, 58), np.clip (.50 * dirt[m], 0, .60)); so = smoothstep (.60, .85, vnoise (p[m], .16, 91)); mix (m, (84, 80, 64), .25 * so); sm[m] += .10 * so + .08 * (mid[m] - .5)
 	# ---- a radiator's face: white coat on a honeycomb panel, its flow tubes under it, screwed down along the edges
 	m = is_ ('honey')
 	if m.any ():
@@ -283,20 +284,19 @@ def own_surfaces (q):
 		h[m] += .0021 * np.sqrt (tb); rgb[m] *= (1 - .30 * np.where (run, np.exp (-((f - .0088) / .0036) ** 2), 0))[:, None]; mix (m, (196, 199, 200), .45 * tb); rgb[m] *= (1 - .22 * np.exp (-(np.clip (d, 0, 1) / .006) ** 2))[:, None]
 		k = row (m, np.where (big, d, .2), al, .010, .083, .0042, t, H=.0006, col=(140, 142, 144), metal=.8); sm[m] += .12 * k + .10 * (mid[m] - .5)
 		so = smoothstep (.58, .85, vnoise (p[m] * np.array ((1, 1, .35), np.float32), .12, 93)); mix (m, (190, 184, 170), .22 * so); mix (m, (110, 106, 98), np.clip (.55 * dirt[m], 0, .6))
-	# ---- the bell's tube wall: 180 tubes at the throat, each parting in two on the way down; the heat's tint
+	# ---- the bell's tube wall: 480 fine tubes; dark bronze, its heat tint drifting from the throat down
 	m = is_ ('jacket')
 	if m.any ():
 		E = ENG_; P = p[m]; x = np.abs (P[:, 0]) - E['x']; y = P[:, 1] - E['y']; an = np.arctan2 (y, x); r = np.hypot (x, y); tt = np.clip ((P[:, 2] - E['throat']) / (E['exit'] - E['throat']), 0, 1); t = ts[m]
 		ring = lambda k, lt, seed, s=.05: vnoise (np.stack ([np.cos (an) * k, np.sin (an) * k, tt * lt], 1).astype (np.float32), s, seed)
-		stain = .6 * ring (.3, .25, 43) + .4 * ring (.9, .8, 44); keys = [(0.0, (92, 92, 108)), (0.10, (104, 88, 96)), (0.22, (138, 108, 80)), (0.40, (140, 121, 94)), (0.66, (124, 118, 109)), (1.0, (116, 115, 114))]
+		stain = .6 * ring (.3, .25, 43) + .4 * ring (.9, .8, 44); keys = [(0.0, (76, 70, 74)), (0.10, (86, 70, 62)), (0.24, (104, 80, 56)), (0.48, (101, 79, 57)), (0.74, (91, 74, 57)), (1.0, (80, 68, 56))]
 		q_ = np.clip (tt + .10 * (stain - .5), 0, 1); col = np.stack ([np.interp (q_, [a for a, _ in keys], [c[k] for _, c in keys]) for k in range (3)], 1)
-		two = tt > .46; nt = np.where (two, 360, 180); ph = an / (2 * math.pi) * nt; f = np.abs ((ph + .5) % 1 - .5) * 2; hw = math.pi * r / nt; one = hash01 (np.floor (ph + .5).astype (int), nt, nt * 0 + 3)          # (f: 0 on a tube's crown, 1 between two)
-		tube = np.sqrt (np.clip (1 - (f * .985) ** 2, 0, 1)); h[m] += .62 * hw * tube
-		rgb[m] = col * (.80 + .16 * stain + .20 * tube + .08 * (one - .5))[:, None]; mix (m, (38, 34, 32), .55 * smoothstep (.80, 1.0, f)); mt[m] = .8; sm[m] = .54 + .12 * (stain - .5) + .10 * (one - .5) - .16 * smoothstep (.7, 1, f)
-		# (the row of joints where the tubes part, and the braze along each hoop's edges)
-		j = np.exp (-((tt - .46) / .006) ** 2); h[m] += .0012 * j; mix (m, (150, 138, 118), .45 * j)
+		nt = 480; ph = an / (2 * math.pi) * nt; f = np.abs ((ph + .5) % 1 - .5) * 2; hw = math.pi * r / nt; one = hash01 (np.floor (ph + .5).astype (int), I[m] * 0 + 7, I[m] * 0 + 3)          # (f: 0 on a tube's crown, 1 between two)
+		tube = np.sqrt (np.clip (1 - (f * .985) ** 2, 0, 1)); h[m] += .24 * hw * tube
+		rgb[m] = col * (.86 + .22 * (stain - .5) + .11 * tube + .05 * (one - .5))[:, None]; mix (m, (34, 28, 24), .34 * smoothstep (.72, 1.0, f)); mt[m] = .82; sm[m] = .50 + .12 * (stain - .5) + .10 * (one - .5) - .16 * smoothstep (.7, 1, f)
+		# (the braze along each hoop's edges)
 		for a in (.336, .58, .82, .945, .13):
-			b_ = np.exp (-((np.abs (tt - a) - .0175) / .0040) ** 2); h[m] += .0011 * b_ * (.7 + .6 * vnoise (P, .006, 95)); mix (m, (160, 150, 134), .40 * b_); mix (m, (52, 46, 42), .35 * np.exp (-((np.abs (tt - a) - .027) / .008) ** 2) * stain)
+			b_ = np.exp (-((np.abs (tt - a) - .0175) / .0040) ** 2); h[m] += .0011 * b_ * (.7 + .6 * vnoise (P, .006, 95)); mix (m, (122, 104, 82), .34 * b_); mix (m, (52, 46, 42), .35 * np.exp (-((np.abs (tt - a) - .027) / .008) ** 2) * stain)
 		mix (m, (40, 36, 34), np.clip (.5 * dirt[m], 0, .6))
 	# ---- the placards
 	m = np.nonzero (is_ ('placard'))[0]

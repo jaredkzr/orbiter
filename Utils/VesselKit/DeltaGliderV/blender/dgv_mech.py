@@ -89,6 +89,15 @@ class Inner:
 			if q is not None: P.append (q + m * -0.0005); N.append (m)
 		return P, N
 
+class Both:
+	"""the inner faces of a right-hand part and of its twin on the left, looked at as one on the right: the face that stands
+	higher counts (the two are cut into triangles differently, and what lies on the right one goes on the left one too)"""
+	def __init__ (self, name): self.a, self.b = Inner (name), Inner (K.left (name))
+	def at (self, p, d):
+		p, d = Vector (p), Vector (d); m = lambda v: Vector ((-v.x, v.y, v.z)); q, n = self.a.at (p, d); r, s = self.b.at (m (p), m (d))
+		if q is None or r is None: return None, None
+		return (q, n) if (q - p).length <= (r - Vector ((-p.x, p.y, p.z))).length else (m (r), m (s))
+
 def lined (k, I, at, us, ws, d, t, fin, lift=0.0):
 	"""a panel of the finish fin, t high, on a part's curved inner face: at (u, w) = a point before it, d = which way to look. Nothing
 	where the face ends"""
@@ -130,15 +139,15 @@ def wheel (k, t, c, r, w, out, brake):
 	# the hub: bearing housing, dust cover with its screws, the axle's end nut
 	z = h * .40 + dish (r * .15)
 	k.turn (c, X, [(r * .285, z + .008, 'cast'), (r * .215, z + .016, 'cast'), (r * .200, z + .020, 'cast'), (r * .172, z + .024, 'alu'), (r * .120, z + .030, 'alu'), (r * .110, z + .045, 'alu'), (0, z + .047, 'alu')], 20, 'cast', exact=True)
-	k.bolts (c + X * (z + .0275), X, r * .146, 6, .0050, .0040, 'steel', a0=.2)
+	k.bolts (c + X * (z + .0275), X, r * .146, 5, .0050, .0040, 'steel', a0=.2)
 	k.turn (c + X * (z + .046), X, [(r * .046, 0), (r * .042, .010), (0, .012)], 6, 'steel', exact=True)
 	k.cyl (c + X * (h * .40) + at (.39, r * .500), c + X * (h * .40 + .034) + at (.39, r * .515), .0045, 8, 'brass'); k.cyl (c + X * (h * .40 + .030) + at (.39, r * .514), c + X * (h * .40 + .042) + at (.39, r * .518), .0062, 8, 'yellow')          # (the valve and its cap)
 	for a in (1.96, 3.53, 5.10): k.turn (c + at (a, r * .500) + X * (h * .40 + .009 + dish (r * .5)), X, [(.0090, -.002), (.0085, .003), (.0050, .003), (0, .0022, 'brass')], 10, 'steel')          # (fuse plugs: they let the tyre down before it bursts)
 	if brake:
 		# the stack: carbon rotors and stators, their edges seen through the windows; drive keys along the barrel; the housing with its pistons inboard
 		pr = []
-		for i in range (4): x = h * (.20 - .20 * i); pr += [(r * .478, x, 'carbon'), (r * .478, x - h * .100, 'hot'), (r * .430, x - h * .102, 'carbon'), (r * .430, x - h * .160, 'carbon')]
-		k.turn (c, X, [(r * .20, h * .20, 'carbon')] + pr, 16, 'carbon', exact=True)
+		for i in range (3): x = h * (.20 - .26 * i); pr += [(r * .478, x, 'carbon'), (r * .478, x - h * .100, 'hot'), (r * .430, x - h * .102, 'carbon'), (r * .430, x - h * .160, 'carbon')]
+		k.turn (c, X, [(r * .20, h * .20, 'carbon')] + pr, 14, 'carbon', exact=True)
 		for i in range (8): a = 2 * math.pi * (i + .5) / 8; k.box (c + at (a, r * .520) - X * h * .22, (h * .92, .016, .026), 'steel', u=X, v=at (a, 1.0), ch=.002)
 		k.turn (c, X, [(r * .515, -h * .64, 'steel'), (r * .515, -h * .78, 'steel'), (r * .47, -h * .92, 'cast'), (r * .24, -h * .98, 'cast'), (r * .20, -h * .98, 'cast')], 24, 'cast', exact=True)
 		for i in range (7):
@@ -198,11 +207,11 @@ def leg (col, name, g, main):
 		R0, R1, Rp = 0.060, 0.062, 0.042
 	# --- the main fitting: a cast cylinder with its forged lands, the gland nut with its spanner slots, the bright piston
 	k.turn (C (0), ax, [(0, d0), (R0 * .55, d0), (R0 * .62, d0 + .004), (R0 * .62, d0 + .010), (R0 * .95, d0 + .014), (R0, d0 + .03), (R0, dj - .12), (R0 * 1.05, dj - .10), (R1 * 1.17, dj - .05), (R1 * 1.20, dj - .03), (R1 * 1.20, dj + .03), (R1 * 1.17, dj + .05), (R1 * 1.03, dj + .10), (R1, dj + .12),
-	                    (R1, dg - .235), (R1 * 1.05, dg - .228), (R1 * 1.14, dg - .205), (R1 * 1.14, dg - .130), (R1 * 1.05, dg - .107), (R1, dg - .100), (R1, dg - .062), (R1 * 1.06, dg - .060, 'alu'), (R1 * 1.20, dg - .052, 'alu'), (R1 * 1.20, dg - .010, 'alu'), (R1 * 1.12, dg, 'alu'), (R1 * .90, dg + .002, 'alu'), (R1 * .86, dg + .014, 'seal'), (Rp, dg + .016, 'seal')], 32, 'cast', exact=True)
+	                    (R1, dg - .235), (R1 * 1.05, dg - .228), (R1 * 1.14, dg - .205), (R1 * 1.14, dg - .130), (R1 * 1.05, dg - .107), (R1, dg - .100), (R1, dg - .062), (R1 * 1.06, dg - .060, 'alu'), (R1 * 1.20, dg - .052, 'alu'), (R1 * 1.20, dg - .010, 'alu'), (R1 * 1.12, dg, 'alu'), (R1 * .90, dg + .002, 'alu'), (R1 * .86, dg + .014, 'seal'), (Rp, dg + .016, 'seal')], 28, 'cast', exact=True)
 	for i in range (10):          # (the nut's slots, and its locking tab)
 		a = 2 * math.pi * i / 10; u_ = X * math.cos (a) + Z * math.sin (a); k.box (C (dg - .031) + u_ * R1 * 1.195, (.012, .040, .0035), 'dark', u=u_.cross (ax), v=ax, ch=0)
 	k.turn (C (0), ax, [(Rp, dg - .01), (Rp, dc - .040, 'chrome'), (Rp * 1.10, dc - .036, 'steel'), (Rp * 1.10, dc - .028, 'steel'), (R1 * .92, dc - .020), (R1 * 1.0, dc - .008), (R1 * 1.0, dc + .046), (R1 * .92, dc + .060), (Rp * 1.20, dc + .085), (Rp * 1.18, LN - .075), (Rp * 1.34, LN - .050),
-	                    (Rp * 1.40, LN - .030), (Rp * 1.40, LN + .030), (Rp * 1.2, LN + .050), (Rp * .60, LN + .058), (Rp * .55, LN + .066, 'steel'), (0, LN + .066, 'steel')], 28, 'cast', exact=True)
+	                    (Rp * 1.40, LN - .030), (Rp * 1.40, LN + .030), (Rp * 1.2, LN + .050), (Rp * .60, LN + .058), (Rp * .55, LN + .066, 'steel'), (0, LN + .066, 'steel')], 24, 'cast', exact=True)
 	# the axle, through its lug
 	k.cyl (A - X * (g['track'] + w * .3), A + X * (g['track'] + w * .3), 0.030, 16, 'steel')
 	k.turn (A - X * .070, X, [(.030, 0), (.050, .002), (.054, .008), (.054, .040), (.050, .050), (.050, .090), (.054, .100), (.054, .132), (.050, .138), (.030, .140)], 30, 'cast')
@@ -239,6 +248,16 @@ def leg (col, name, g, main):
 			P_ = [C (dg - .252, x, z), C (dg - .15, x * 1.15, z + F * .018), C (dg + .02, x * 1.9, F * .150), C ((dg + dc) / 2 + .08, x * 2.1, F * .150), C (dc - .02, x * 1.6, F * (R1 + .040)), C (dc + .02, x, F * (R1 + .010))]
 			if i < 2: k.hose (P_, .0070, 'braid', bend=.12, seg=3, end='steel', nut='blue')
 			else: k.pipe (P_, .0062 if i == 2 else .0045, 8, 'rubber', bend=.12, seg=5)
+	if main:          # (the strut's upper half: forged lands, ribs down both flanks, the lines and the harness from the trunnion on its inboard side, the side brace's lug)
+		for d in (.185, .345): k.turn (C (d), ax, [(R0 * .98, 0), (R0 * 1.13, .007), (R0 * 1.13, .025), (R0 * .98, .032)], 22, 'cast', exact=True)
+		for s in (1, -1): k.strip ([C (.217, 0, s * (R0 - .003)), C (.345, 0, s * (R0 - .003))], Z * s, .016, .013, 'cast', ch=.003); k.strip ([C (.377, 0, s * (R0 - .002)), C (dj - .085, 0, s * R0)], Z * s, .016, .013, 'cast', ch=.003)
+		q_ = lambda d, a, h: C (d, -(R0 + h) * math.cos (a), (R0 + h) * math.sin (a))
+		for a, rr, fin in ((-.42, .0060, 'steel'), (-.08, .0060, 'steel'), (.30, .0080, 'orange')):
+			k.pipe ([q_ (.100, a, .004), q_ (.150, a, .014), q_ (dj - .130, a, .014), q_ (dj - .060, a, .030), q_ (dj + .045, a, .034), q_ (dj + .100, a, .021)], rr, 8, fin, bend=.03, seg=1)
+		for d in (.268, .425):
+			k.box (q_ (d, -.06, .013), (.070, .020, .022), 'alu', u=Z, v=-X, ch=.003); [k.bolt (q_ (d, a, .0225), -X, .0045, .004) for a in (-.245, .105)]
+		for s in (1, -1): k.plate ([(.520, -.020), (.560, -.058), (.602, -.034), (.640, -.034), (.690, -.058), (.735, -.020)], Vector ((P.x, P.y, P.z)) + Z * s * .016 - X * off (.62), Y * -1, X, .008, 'cast', ch=0)
+		c_ = C (dg - .165, 0, zl * (R1 + .018)) + X * .046; k.box (c_, (.022, .040, .026), 'grey', ch=.003); k.pipe ([c_ + Y * .020, c_ + Y * .060 - Z * zl * .010, C (dg - .30, .050, zl * .046), C (dj + .13, .046, zl * .050)], .0042, 6, 'black', bend=.02, seg=1)          # (the switch that knows the weight is on the wheels)
 	if main:          # (they come down the rear arm to a junction block)
 		k.box (C (dj + .085, 0, F * (R1 + .012)), (.080, .034, .036), 'alu', ch=.004); [k.bolt (C (dj + .085, x, F * (R1 + .030)), Z * F, .0045, .004) for x in (-.030, .033)]
 	for d in (dj + .175, dj + .29, dg - .315):          # (clamp blocks: two halves and their screws)
@@ -780,18 +799,18 @@ def radiator (col, S, RAD):
 	# in the well, under the folded panels: feed and return headers, cross ribs, the pump unit, the swivels at the hinge
 	fy = -.13
 	W = lambda x, z, h=0.0: at (Vector ((x, R1.y, R1.z)), z) + up * (fy + h)
-	IW = Inner ('RadiatorWellR')
+	IW = Both ('RadiatorWellR')
 	def F (x, z, h=0.0):          # (on the well's own floor, which falls outboard: the folded panels and their blanket pass close above)
 		q, n = IW.at (W (x, z, .055), -up); w = W (x, z)
-		return (q if q is not None and abs ((q - w).dot (up)) < .09 else w) + up * (.0015 + h)
-	XW = steps (.05, xe - .05, 5)
+		return (q if q is not None and abs ((q - w).dot (up)) < .09 else w) + up * (.0040 + h)
+	XW = steps (.05, xe - .05, 8)
 	for i in range (7):
 		z = z0 + .30 + i * (z1 - z0 - .6) / 6
 		r.strip ([F (x, z) for x in XW], up, .005, .012, 'web'); r.strip ([F (x, z + .007, .0115) for x in XW], up, .020, .0028, 'web')
 		if i < 6:          # (the well's floor between the ribs, sheeted)
-			zn = z + (z1 - z0 - .6) / 6; r.shell ([[F (x, w) for x in XW] for w in (z + .007, (z + zn) / 2, zn - .007)], [[up] * len (XW)] * 3, .0018, 'sheet')
+			zn = z + (z1 - z0 - .6) / 6; r.shell ([[F (x, w) for x in XW] for w in (z + .007, zn - .007)], [[up] * len (XW)] * 2, .0018, 'sheet')
 	for x, fin, rr in ((.19, 'copper', .0125), (.24, 'blue', .0125), (.62, 'alu', .009)):
-		r.pipe ([F (x, w, rr + .001) for w in steps (z0 + .06, z1 - .06, 6)], rr, 10, fin)
+		r.pipe ([F (x, w, rr + .001) for w in steps (z0 + .06, z1 - .06, 4)], rr, 8, fin)
 		for i in range (4): r.clamp (F (x, z0 + .40 + i * 1.05, rr), ax, up, rr, 'dark')
 	sw = [z0 + .20, (z0 + z1) / 2 - .16, (z0 + z1) / 2 + .16, z1 - .20]
 	for i, z in enumerate (sw):
@@ -799,14 +818,14 @@ def radiator (col, S, RAD):
 		H = at (R1, z) - up * .012
 		r.turn (H, ax, [(0, -.026), (.0115, -.026), (.0115, -.012), (.0145, -.012), (.0145, .012, 'brass'), (.0115, .012), (.0115, .026), (0, .026)], 14, 'steel')
 		e = H - ax * (sg * .038)
-		r.hose ([H - ax * (sg * .024), e, e - up * .104 + X * .004, F (x, z - sg * .038, .009)], .0070, 'braid', bend=.03, nut=fin, seg=2)
+		r.hose ([H - ax * (sg * .024), e, e - up * .104 + X * .004, F (x, z - sg * .038, .0065)], .0070, 'braid', bend=.03, nut=fin, seg=2)
 	for z in (z0 + .55, z0 + 1.15, z0 + 1.55, z1 - 1.55, z1 - 1.15, z1 - .55):          # (hinge knuckles on the spine)
-		H = at (R1, z) - up * .010; r.cyl (H - ax * .045, H + ax * .045, .0105, 12, 'alu'); r.box (H - up * .045 + X * -.010, (.018, .070, .070), 'alu', u=X, v=up, ch=.003)
+		H = at (R1, z) - up * .010; r.cyl (H - ax * .045, H + ax * .045, .0105, 8, 'alu'); r.box (H - up * .045 + X * -.010, (.018, .070, .070), 'alu', u=X, v=up, ch=.003)
 	# --- on the panels: panel 1 swivel arms and manifolds on its under side, panel 2's on its upper (inner) side
 	for seg in ('_a', '_b'):
 		p1 = bpy.data.objects['Radiator1R' + seg]; p2 = bpy.data.objects['Radiator2R' + seg]
 		za, zb = ((z0 + z1) / 2, z1) if seg == '_a' else (z0, (z0 + z1) / 2)
-		I1 = Inner (p1.name); I2 = Inner (p2.name)
+		I1 = Inner (p1.name); I2 = Inner (p2.name); B1, B2 = Both (p1.name), Both (p2.name)
 		a = Kit (); b = Kit ()
 		for i, z in enumerate (sw):
 			if not za < z < zb: continue
@@ -832,17 +851,18 @@ def radiator (col, S, RAD):
 		# (honeycomb panels on the two faces that look at each other when folded; a foil blanket on the back of the outer panel)
 		def grid (I, d, lift, x0, x1, za_, zb_, t, fin, kk, nx=5, off=.0022):
 			P, N = [], []
-			for z in steps (za_, zb_, 3):
-				for cut in range (12):          # (the panel's corners are drawn in)
-					q = [I.at (at (Vector ((x, R1.y, R1.z)), z) + up * lift, up * d) for x in steps (x0, x1 - .03 * cut, nx)]
+			for z in steps (za_, zb_, 2):
+				for cut in range (32):          # (the panels end square to the ship, not to their slope: rows at the ends move in a little; their corners are drawn in)
+					w = z + ((za_ + zb_) / 2 - z) * .04 * (cut % 8)
+					q = [I.at (at (Vector ((x, R1.y, R1.z)), w) + up * lift, up * d) for x in steps (x0, x1 - .03 * (cut // 8), nx)]
 					if all (p is not None for p, _ in q): break
 				else: return
 				P.append ([p + m * off for p, m in q]); N.append ([m for _, m in q])          # (clear of the skin, which bows between these points)
 			kk.shell (P, N, t, fin)
 		zz = steps (za + .014, zb - .014, 2)
 		for z_, y_ in zip (zz, zz[1:]):
-			grid (I1, 1, -.20, .075, xe - .045, z_ + .006, y_ - .006, .0020, 'honey', a, 5, off=.0012); grid (I2, -1, .02, .075, xe - .045, z_ + .006, y_ - .006, .0020, 'honey', b, 5, off=.0012)
-			grid (I2, 1, -.30, .045, xe - .040, z_ + .003, y_ - .003, .0012, 'mli', b, off=.0014)
+			grid (B1, 1, -.20, .075, xe - .045, z_ + .006, y_ - .006, .0020, 'honey', a, 5, off=.0012); grid (B2, -1, .02, .075, xe - .045, z_ + .006, y_ - .006, .0020, 'honey', b, 5, off=.0012)
+			grid (B2, 1, -.30, .045, xe - .040, z_ + .003, y_ - .003, .0012, 'mli', b, 9, off=.0024)
 		for fn, kk, xo, ho in ((under1, a, xe - .032, .0032), (over2, b, xe - .046, .0014)):          # (edge members: the manifolds along both sides, the closing strips)
 			for x in (.060, xo):
 				P, N = fn (x, za + .02, x, zb - .02)
@@ -1041,7 +1061,7 @@ def engines (col, S, ENG, HINGE, SURF, YLE, RCS_INFO, RETRO, FIN_DENSE, FIN):
 		"""a geared rotary actuator, ln long about a along d"""
 		h = ln / 2 - .006
 		k.turn (a, d, [(R * .45, -h), (R * .94, -h, ends), (R, -h + .010, ends), (R, -h * .14), (R, h - .010),
-		                (R * .94, h, ends), (R * .45, h, ends)], 16, fin)
+		                (R * .94, h, ends), (R * .45, h, ends)], 14, fin)
 	for x in S.elevon_at: rotary (r, Vector ((x, YLE, HINGE)), X, .19, .078)
 	xa, xb = SURF['elevon']
 	for x in [xa + .10, (S.elevon_at[0] + S.elevon_at[1]) / 2, xb - .10]:

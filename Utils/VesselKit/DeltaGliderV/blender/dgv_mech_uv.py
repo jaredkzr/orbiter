@@ -27,7 +27,7 @@ REACH = 0.42           # an island's faces lie within this of its first [m]
 WHOLE = ('quilt', 'sheet', 'honey', 'mli', 'web')          # finishes drawn over a whole panel: it stays in one piece
 PLAIN = {'metal': 'machined', 'dark': 'nozzle', 'cabin': 'lining', 'seat': 'seat'}          # plain materials that move into the atlas
 DENSITY = {'primer': 0.6, 'copper': 0.7, 'blue': 0.7, 'orange': 0.8, 'lining': 0.3, 'seat': 0.4, 'nozzle': 0.6, 'pale': 0.8, 'panel': 0.8,
-           'quilt': 0.85, 'web': 0.8, 'sheet': 0.9, 'honey': 0.7, 'mli': 0.55, 'jacket': 3.0, 'alu': 0.85, 'placard': 2.8, 'reflect': 0.5}
+           'quilt': 0.85, 'web': 0.8, 'sheet': 0.9, 'honey': 0.7, 'mli': 0.75, 'jacket': 3.0, 'alu': 0.85, 'placard': 2.8, 'reflect': 0.5}
 
 def _finishes (o):
 	"""each polygon's finish (index into dgv_kit.FINISH), kept on the mesh as the attribute `fin`"""

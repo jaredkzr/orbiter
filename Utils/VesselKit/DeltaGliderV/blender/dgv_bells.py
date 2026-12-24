@@ -200,4 +200,4 @@ def rcs (k, ports, ray):
 			if hn.dot (n) < 0: hn = -hn
 			k.turn (h, hn, [(.0074, .0), (.0064, .0024), (0, .0024)], 6, 'steel', exact=True)
 		# (the nozzle proper stands inside the port's cone: its lip, wall, throat and the injector behind it)
-		k.turn (p, n, [(.0606, -.0070), (.0565, -.0058), (.0480, -.040), (.0170, -.106), (.0190, -.116, 'dark'), (0, -.116, 'black')], 16, 'nozzle', exact=True)
+		k.turn (p, n, [(.0606, -.0070), (.0565, -.0058), (.0480, -.040), (.0170, -.106), (.0190, -.116, 'dark'), (0, -.116, 'black')], 15, 'nozzle', exact=True)
