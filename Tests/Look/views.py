@@ -153,8 +153,9 @@ def scene (settle=8, shots=None):
 
 
 def body (name, r, phase, fov=40, settle=8):
-	"""a planet or moon from r radii, phase degrees from its day side"""
+	"""a planet or moon from r radii, phase degrees from its day side, always at the same date (which side of it is lit)"""
 	def f (g, shoot):
+		g.lua ('oapi.set_simmjd (51985.85, 1)'); g.wait (3)
 		g.lua ('LOOK.space ("%s", %g, %g, %g)' % (name, r, phase, fov)); g.settle (settle, 150); shoot ()
 		print ('   phase', g.ev ('LOOK.phase ("%s")' % name))
 	return f
@@ -249,33 +250,34 @@ GROUPS = {
 		('worlds_jupiter', body ('Jupiter', 3.0, 40), 'Jupiter from 3 radii'),
 		('worlds_saturn', body ('Saturn', 5.0, 50), 'Saturn from 5 radii'),
 	]},
+	# (20 s: the streets and houses of a city come 7 to 13 s after the camera arrives)
 	'cities': {'about': 'cities by day', 'scn': BASE, 'views': [
-		('city_paris_street', ground ('Earth', *PARIS, 1.8, 90, 3), 'Paris, eye height'),
-		('city_paris_low', ground ('Earth', 2.33, 48.845, 250, 10, -12), 'Paris, 250 m up'),
-		('city_paris_3km', ground ('Earth', 2.30, 48.83, 3000, 30, -25), 'Paris, 3 km up'),
-		('city_nyc_street', ground ('Earth', *NYC, 1.8, 29, 10), 'Midtown, eye height'),
-		('city_nyc_low', ground ('Earth', -74.020, 40.700, 250, 35, -4), 'Manhattan from the harbour'),
-		('city_nyc_10km', ground ('Earth', -74.05, 40.65, 10000, 30, -30), 'New York, 10 km up'),
-		('city_houston_1km', ground ('Earth', -95.40, 29.73, 1000, 60, -15), 'Houston, 1 km up'),
-		('city_suburb_low', ground ('Earth', -95.55, 29.78, 60, 90, -10), 'a Houston suburb from 60 m'),
-		('city_tokyo_low', ground ('Earth', *TOK, 300, 90, -12), 'Tokyo, 300 m up'),
-		('city_edge', ground ('Earth', 2.10, 48.70, 800, 45, -10), "Paris' edge, 800 m up: city to fields"),
+		('city_paris_street', ground ('Earth', *PARIS, 1.8, 90, 3, settle=20), 'Paris, eye height'),
+		('city_paris_low', ground ('Earth', 2.33, 48.845, 250, 10, -12, settle=20), 'Paris, 250 m up'),
+		('city_paris_3km', ground ('Earth', 2.30, 48.83, 3000, 30, -25, settle=20), 'Paris, 3 km up'),
+		('city_nyc_street', ground ('Earth', *NYC, 1.8, 29, 10, settle=20), 'Midtown, eye height'),
+		('city_nyc_low', ground ('Earth', -74.020, 40.700, 250, 35, -4, settle=20), 'Manhattan from the harbour'),
+		('city_nyc_10km', ground ('Earth', -74.05, 40.65, 10000, 30, -30, settle=20), 'New York, 10 km up'),
+		('city_houston_1km', ground ('Earth', -95.40, 29.73, 1000, 60, -15, settle=20), 'Houston, 1 km up'),
+		('city_suburb_low', ground ('Earth', -95.55, 29.78, 60, 90, -10, settle=20), 'a Houston suburb from 60 m'),
+		('city_tokyo_low', ground ('Earth', *TOK, 300, 90, -12, settle=20), 'Tokyo, 300 m up'),
+		('city_edge', ground ('Earth', 2.10, 48.70, 800, 45, -10, settle=20), "Paris' edge, 800 m up: city to fields"),
 	]},
 	'citynight': {'about': 'cities at dusk and by night', 'scn': BASE, 'views': [
-		('night_paris_street', ground ('Earth', *PARIS, 1.8, 90, 3, sun=-20), 'Paris, eye height, night'),
-		('night_paris_low', ground ('Earth', 2.33, 48.845, 250, 10, -12, sun=-20), 'Paris, 250 m up, night'),
-		('night_nyc_dusk', ground ('Earth', -74.020, 40.700, 250, 35, -4, sun=-3), 'Manhattan, dusk'),
-		('night_nyc_low', ground ('Earth', -74.020, 40.700, 250, 35, -4, sun=-20), 'Manhattan, night'),
-		('night_nyc_10km', ground ('Earth', -74.05, 40.65, 10000, 30, -30, sun=-20), 'New York, 10 km up, night'),
-		('night_houston_2km', ground ('Earth', -95.40, 29.73, 2000, 60, -20, sun=-20), 'Houston, 2 km up, night'),
-		('night_tokyo_dusk', ground ('Earth', *TOK, 300, 260, -6, sun=-1), 'Tokyo at sundown'),
+		('night_paris_street', ground ('Earth', *PARIS, 1.8, 90, 3, sun=-20, settle=20), 'Paris, eye height, night'),
+		('night_paris_low', ground ('Earth', 2.33, 48.845, 250, 10, -12, sun=-20, settle=20), 'Paris, 250 m up, night'),
+		('night_nyc_dusk', ground ('Earth', -74.020, 40.700, 250, 35, -4, sun=-3, settle=20), 'Manhattan, dusk'),
+		('night_nyc_low', ground ('Earth', -74.020, 40.700, 250, 35, -4, sun=-20, settle=20), 'Manhattan, night'),
+		('night_nyc_10km', ground ('Earth', -74.05, 40.65, 10000, 30, -30, sun=-20, settle=20), 'New York, 10 km up, night'),
+		('night_houston_2km', ground ('Earth', -95.40, 29.73, 2000, 60, -20, sun=-20, settle=20), 'Houston, 2 km up, night'),
+		('night_tokyo_dusk', ground ('Earth', *TOK, 300, 260, -6, sun=-1, settle=20), 'Tokyo at sundown'),
 	]},
 	'bases': {'about': "Earth's bases", 'scn': BASE, 'views': [
 		('base_cape_over', base ('Canaveral', (900, -900, 300), (0, 0, 40), 55), 'the Cape from the south-east'),
 		('base_cape_vab', base ('Canaveral', (380, -330, 25), (0, 0, 70)), 'the VAB'),
 		('base_cape_39a', base ('Canaveral', (4635 + 330, 2659 - 300, 45), (4635, 2659, 45)), 'pad 39A'),
 		('base_cape_pad', base ('Canaveral', (4635 + 95, 2659 - 40, 30), (4615, 2659, 40)), 'pad 39A, close'),
-		('base_cape_runway', ground ('Earth', -80.6930, 28.5975, 2, 330, -1), 'the SLF, on the runway'),
+		('base_cape_runway', ground ('Earth', -80.6829961, 28.5974944, 2, 330, -1), 'the SLF, on the runway'),
 		('base_cape_runway_air', ground ('Earth', -80.6860, 28.5850, 250, 330, -10), 'the SLF on approach'),
 		('base_cape_night', base ('Canaveral', (900, -900, 300), (0, 0, 40), 55, sun=-25), 'the Cape by night'),
 		('base_cape_39a_night', base ('Canaveral', (4635 + 330, 2659 - 300, 45), (4635, 2659, 45), sun=-25), 'pad 39A by night'),
