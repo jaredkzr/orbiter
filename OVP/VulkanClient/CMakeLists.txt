@@ -210,6 +210,8 @@ endforeach()
 
 add_library(VulkanClient SHARED
 	VulkanClient.cpp
+	PerfLog.cpp
+	PerfSensors.cpp
 	VkContext.cpp
 	VkTexture.cpp
 	VkMesh.cpp

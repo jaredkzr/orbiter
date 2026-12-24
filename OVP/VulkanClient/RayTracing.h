@@ -107,6 +107,9 @@ public:
 	/// a texture is destroyed
 	void ForgetTexture (VkTexture *tex);
 
+	/// bottom-level structures kept, instances and geometries of this frame, texture slots taken
+	void Counts (size_t &nBlas, size_t &inst, size_t &rec, size_t &tex) const { nBlas = blas.size (), inst = nInst, rec = nRec, tex = texSlots.size (); }
+
 	bool enabled = true;
 
 private:

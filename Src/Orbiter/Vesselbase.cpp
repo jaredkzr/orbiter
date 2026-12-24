@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include "Vesselbase.h"
+#include "CoreStats.h"
 #include "Sea.h"
 #include "Psys.h"
 #include "Planet.h"
@@ -431,12 +432,16 @@ void VesselBase::ResolveContacts (double h)
 	if (!proxybody || IsComponent() || h <= 0.0 || contact_deferred) return;
 
 	contact_pts.clear();
+	corestats::Clock clk;
 	CollectGroundContacts (StartState(), StartState(), 0, h, contact_pts);
+	clk.End (corestats::GROUND);
+	corestats::count[corestats::GROUND_POINTS] += contact_pts.size();
 	if (contact_pts.empty()) return;
 
 	std::vector<contact::Body> b (1, ContactBody());
 	std::vector<Vector> P, L;
 	contact::Solve (contact_pts, b, h, &P, &L);
+	clk.End (corestats::GROUND);
 	ContactsResolved (contact_pts, 0, h);
 	if (StackBreaking ()) return; // (its docks failed: the pieces meet the ground on their own)
 	if (!P[0].length() && !L[0].length() && !b[0].vp.length() && !b[0].wp.length()) return; // (no contact within the step)

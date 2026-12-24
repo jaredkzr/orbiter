@@ -512,7 +512,8 @@ bool Context::Init (SDL_Window *wnd, bool enableValidation, bool offscreenMode)
 		fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
 		VK_CHECK(vkCreateFence (device, &fci, nullptr, &f.inFlight));
 	}
-	if (const char *e = getenv ("ORBITER_VK_PROFILE")) profiling = atoi (e) != 0;
+	profiling = gpuTiming;
+	if (const char *e = getenv ("ORBITER_VK_PROFILE")) profiling = profileLog = atoi (e) != 0;
 	if (profiling) {
 		timestampPeriod = deviceProps.limits.timestampPeriod;
 		for (auto &f : frames) {
@@ -836,7 +837,8 @@ bool Context::BeginFrame ()
 	}
 	auto ta = std::chrono::steady_clock::now ();
 	VkResult res = vkAcquireNextImageKHR (device, swapchain, UINT64_MAX, f.imageAvailable, VK_NULL_HANDLE, &imageIndex);
-	AddWait (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - ta).count ());
+	const double wa = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - ta).count ();
+	AddWait (wa), acquireWait += wa;
 	if (res == VK_ERROR_OUT_OF_DATE_KHR) {
 		swapchainDirty = true;
 		return false;
@@ -906,11 +908,12 @@ void Context::ReadTimestamps (Frame &f)
 			for (uint32_t i = 1; i < n; i++) {
 				double ms = (double)(t[i] - t[i-1]) * timestampPeriod * 1e-6;
 				lastMarks.push_back ({ f.marks[i], ms });
+				if (!profileLog) continue;
 				auto it = std::find_if (profSum.begin(), profSum.end(), [&](auto &p) { return !strcmp (p.first, f.marks[i]); });
 				if (it == profSum.end()) profSum.push_back ({ f.marks[i], ms });
 				else it->second += ms;
 			}
-			if (++profFrames == 120) {
+			if (profileLog && ++profFrames == 120) {
 				char line[1024];
 				int len = snprintf (line, sizeof(line), "VulkanClient: GPU time [ms]:");
 				double total = 0.0;
@@ -1455,7 +1458,8 @@ void Context::EndFrame ()
 	pi.pImageIndices = &imageIndex;
 	auto tp = std::chrono::steady_clock::now ();
 	VkResult res = vkQueuePresentKHR (queue, &pi);
-	AddWait (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - tp).count ()); // (FIFO: blocks on a full queue)
+	const double wp = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - tp).count (); // (FIFO: blocks on a full queue)
+	AddWait (wp), presentWait += wp;
 	if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR)
 		swapchainDirty = true;
 
@@ -1657,6 +1661,18 @@ bool Context::HeapBudget (uint64_t &usage, uint64_t &budget, int heap) const
 	if (heap >= (int)mp->memoryHeapCount) return false;
 	usage = b[heap].usage, budget = b[heap].budget;
 	return true;
+}
+
+void Context::HeapCounts (uint32_t &allocations, uint32_t &blocks, uint64_t &blockBytes) const
+{
+	allocations = blocks = 0, blockBytes = 0;
+	if (!allocator) return;
+	VmaBudget b[VK_MAX_MEMORY_HEAPS];
+	vmaGetHeapBudgets (allocator, b);
+	const VkPhysicalDeviceMemoryProperties *mp;
+	vmaGetMemoryProperties (allocator, &mp);
+	for (uint32_t i = 0; i < mp->memoryHeapCount; i++)
+		allocations += b[i].statistics.allocationCount, blocks += b[i].statistics.blockCount, blockBytes += b[i].statistics.blockBytes;
 }
 
 double Context::CpuClock () const

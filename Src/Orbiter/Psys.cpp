@@ -27,6 +27,7 @@
 #include "StackBreak.h"
 #include "Log.h"
 #include "Audio/AudioSystem.h"
+#include "CoreStats.h"
 
 using namespace std;
 
@@ -994,29 +995,38 @@ Star *PlanetarySystem::BrightestStar (const Vector &gpos) const
 void PlanetarySystem::Update (bool force)
 {
 	DWORD i;
+	corestats::Clock clk;
 	for (i = 0; i < bodies      .size(); i++) bodies      [i]->BeginStateUpdate ();
 	for (Debris *d : debris) d->BeginStateUpdate ();
 	for (i = 0; i < stars       .size(); i++) stars       [i]->RelTrueAndBaryState();
 	for (i = 0; i < stars       .size(); i++) stars       [i]->AbsTrueState();
 	for (i = 0; i < celestials  .size(); i++) celestials  [i]->Update (force);
+	clk.End (corestats::CELESTIALS);
 	for (i = 0; i < vessels     .size(); i++) vessels     [i]->UpdateBodyForces ();
+	clk.End (corestats::VESSELS);
 	for (Debris *d : debris) d->UpdateBodyForces ();
+	clk.End (corestats::DEBRIS);
 
 	// vessels (and debris) that may touch each other in this step
 	std::vector<VesselBase*> all (supervessels.begin(), supervessels.end());
 	all.insert (all.end(), vessels.begin(), vessels.end());
 	all.insert (all.end(), debris.begin(), debris.end());
 	collider.Begin (all, td.SimDT);
+	clk.End (corestats::CONTACTS);
 
 	for (i = 0; i < supervessels.size(); i++) supervessels[i]->Update (force);
 	for (i = 0; i < vessels     .size(); i++) vessels     [i]->Update (force);
+	clk.End (corestats::VESSELS);
 	for (Debris *d : debris) d->Update (force);
+	clk.End (corestats::DEBRIS);
 	collider.Resolve (td.SimDT);
+	clk.End (corestats::CONTACTS);
 }
 
 void PlanetarySystem::FinaliseUpdate ()
 {
 	DWORD i;
+	corestats::Clock clk;
 	for (i = 0; i < bodies.size(); i++) bodies[i]->EndStateUpdate ();
 	for (Debris *d : debris) d->EndStateUpdate ();
 	for (i = 0; i < supervessels.size(); i++) supervessels[i]->PostUpdate ();
@@ -1025,6 +1035,7 @@ void PlanetarySystem::FinaliseUpdate ()
 	for (Debris *d : debris) d->PostUpdate ();
 	for (size_t j = debris.size(); j-- > 0; )
 		if (debris[j]->Diverged ()) DelDebris (debris[j]);
+	clk.End (corestats::FINALISE);
 }
 
 void PlanetarySystem::ShiftOrigin (const Vector &delta)
