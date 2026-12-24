@@ -1,0 +1,160 @@
+// Copyright (c) the Orbiter fork contributors
+// Licensed under the MIT License
+// =======================================================================
+// [start] The player's world seen from outside: where the program opens,
+// and where a player goes between flights (Esc menu, Ctrl+Q). The session
+// of the world runs under it, held; the map is the scene itself with a
+// camera of its own:
+// - the globe of a body, its bases and ships as pins; a click chooses one,
+//   or a place on the ground;
+// - a base (or a place) from nearby: its pads and runways, clicked in the
+//   scene or in the list, and the prebuilt ships to put there.
+// Ships are put, boarded and left without loading anything; only another
+// world, another save or a mission is a new session.
+//
+// The camera the player had is kept as text (Camera::Write) and goes into
+// the saves made meanwhile, and back to the player with "Step back in".
+// =======================================================================
+
+#ifndef __WORLDSHELL_H
+#define __WORLDSHELL_H
+
+#include "OrbiterAPI.h"
+#include "ShipList.h"
+#include "WorldsWindow.h"
+#include "Vecmat.h"
+#include <memory>
+#include <string>
+#include <vector>
+
+class Orbiter;
+class Planet;
+class Base;
+class Vessel;
+class SettingsUI;
+class MissionsWindow;
+
+class WorldShell: public ImGuiDialog {
+public:
+	explicit WorldShell (Orbiter *orbiter);
+	~WorldShell ();
+
+	/// The map asked for (opened between frames). atStart: the session has
+	/// just been made (covered until the scene is there)
+	void Open (bool atStart = false);
+	/// The same, asking where to put a ship
+	void OpenPut () { Open (); openPut = true; }
+	/// Between frames (the session loop): opening, holding the time, leaving
+	void Step ();
+	void Display () override;
+	void OnDraw () override {}
+
+	/// It has the view (also while a base is built from it)
+	bool IsOn () const { return on; }
+	/// It takes the keys and the mouse
+	bool TakesInput () const { return on && !building; }
+	/// The camera to save: the player's, not the map's
+	std::string PlayerCamera () const;
+	/// A save was made while it is on: the picture beside it
+	void KeepPicture (const std::string &save) const;
+	/// the gamepad's A (the main button) and B (back)
+	void PadPrimary () { padPrimary = true; }
+	void PadBack () { padBack = true; }
+	/// Release graphics resources (before the session ends)
+	void ReleaseResources ();
+	/// The world has another folder now (renamed, saved as another)
+	void WorldMoved ();
+	/// Something to tell when the map opens (a save that could not be opened, ...)
+	void Tell (const std::string &text, bool bad = false);
+
+private:
+	enum Page { MAP, WORLDS, SETTINGS, MISSIONS };
+	enum Card { CONTINUE, BASE, PLACE, SHIP, ORBIT, WHERE };
+
+	void TurnOn ();
+	void TurnOff (); ///< the camera given back is the caller's
+	void StepIn (Vessel *v, bool asLeft);
+	void Leave (const std::string &save); ///< cover, then the other session
+
+	// the camera
+	void PlaceCamera ();
+	void MouseCamera ();
+	void ShowBody (const Planet *pl, bool jump);
+	void ShowBase (const Base *b);
+	void ShowPlace (double lng, double lat);
+	void ToGlobe ();
+	bool Project (const Vector &gp, ImVec2 &s) const;
+	bool PickGround (const ImVec2 &m, double &lng, double &lat) const;
+	Planet *Body () const;
+	const Base *TheBase () const;
+	double Height (const Planet *pl, double lng, double lat) const;
+
+	// the picture
+	void DrawHeader ();
+	void DrawLeft ();
+	void DrawBaseList (const Base *b);
+	void DrawRight ();
+	void DrawDock ();
+	void DrawPins ();
+	void DrawSites ();
+	void DrawContinue ();
+	void DrawShipCard ();
+	void DrawPut (); ///< the ships to put at the chosen place, and the buttons
+	void DrawOrbitForm ();
+	void DrawWhere ();
+	void DrawToast ();
+	void Back ();
+
+	// what is chosen
+	struct Site { enum Kind { NONE, PAD, RUNWAY, GROUND, ORBIT } kind = NONE; int index = 0, end = 0; double lng = 0, lat = 0; } site;
+	std::string SiteRefusal (const Site &s, const std::string &cls) const;
+	std::string SiteName (const Site &s) const;
+	void ChooseFirstFree (const Base *b);
+	void Put (bool getIn);
+	void BuildBase ();
+	std::string Where (const Vessel *v) const; ///< "Cape Canaveral", "Moon", "Earth orbit"
+	const Base *BaseOf (const Vessel *v) const;
+	std::vector<Vessel*> Ships () const;
+
+	Orbiter *orbiter;
+	bool on = false, wantOn = false, openPut = false, atStart = false, building = false;
+	int cover = 0, settle = 0, frames = 0;
+	std::string leaving;       // the save (or mission) to open next, once the cover has been shown
+	std::string coverTitle;
+	const char *coverKicker = "OPENING";
+
+	Page page = MAP;
+	Card card = CONTINUE;
+	std::string body, base;    // by name (an edited base is a new object)
+	bool ground = false;       // from nearby, not the globe
+	std::string ship;          // the ship chosen
+	int shipSel = 0;           // the class to put
+	double altKm = 300.0, incDeg = 28.5;
+	std::string error, toast;
+	bool toastBad = false;
+	double toastUntil = 0.0;
+	bool primary = false, padPrimary = false, padBack = false; // (the main button's key pressed)
+
+	// the camera rigs: the globe's direction and distance [body radii]; the
+	// ground's pivot, distance [m], azimuth and elevation. t: where it goes
+	double phi = 0, theta = 0, dist = 2.7, tphi = 0, ttheta = 0, tdist = 2.7;
+	double pivLng = 0, pivLat = 0, gdist = 400, az = 0, elev = 0.6, tgdist = 400;
+	ImVec2 press;
+	bool dragged = false, pressed = false;
+	float W = 0, H = 0;
+	std::string camText, camShip; // the player's camera, the ship it was at
+	double camAperture = 0;
+	std::vector<ImVec4> panels, panelsNext; // where the panels are (the marks keep off them)
+	bool Covered (const ImVec2 &p) const;
+	void KeepPanel ();
+	bool first = false;        // a new world, nothing done in it yet
+
+	std::vector<shiplist::Ship> ships;
+	std::string picture;       // of the last flight ("" none)
+	PictureCache pics;
+	std::unique_ptr<WorldsWindow> worldsWin;
+	std::unique_ptr<SettingsUI> settings;
+	std::unique_ptr<MissionsWindow> missions;
+};
+
+#endif // !__WORLDSHELL_H

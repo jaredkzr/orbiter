@@ -27,6 +27,7 @@
 #include "Platform.h"
 #include "posix/OrbiterInput.h"
 #include "LaunchpadPosix.h"
+#include "WorldShell.h" // [start]
 #include "Creator/Creator.h" // [creator]
 #include "DlgMgr.h"
 #include "Keymap.h"
@@ -121,6 +122,14 @@ INT Orbiter::Run ()
 	memset (platformKstate, 0, sizeof(platformKstate));
 	bPlatformClose = false;
 
+	// [start] a player's program: their worlds, no launcher
+	if (launchpad && !Developer ()) {
+		RunPlayer ();
+		const char *ns = getenv ("ORBITER_NO_SAVE");
+		if (!(ns && *ns == '1')) pConfig->Write ();
+		return 0;
+	}
+
 	// (the launchpad over a live scene, unless switched off; ORBITER_LAUNCHPAD_BACKDROP=0 for tests)
 	auto backdrop = [this]() {
 		const char *e = getenv ("ORBITER_LAUNCHPAD_BACKDROP");
@@ -156,8 +165,14 @@ INT Orbiter::Run ()
 void Orbiter::RunSession (const std::string &scenario)
 {
 	Launch (scenario.c_str());
+	if (playerMode && bSession && world.Active ()) MakeWorldShell (); // [start]
 
 	while (bSession) {
+		if (worldShell) { // [start]
+			worldShell->Step ();
+			if (bRunning && !worldShell->IsOn ()) world.SetChanged ();
+			if (worldShell->IsOn () && builderView && builderView->IsOn ()) world.SetChanged ();
+		}
 		if (bAllowInput) bActive = true, bAllowInput = false;
 		if (BeginTimeStep (bRunning)) {
 			UpdateWorld();
@@ -378,6 +393,21 @@ HRESULT Orbiter::UserInput ()
 	DWORD i;
 	bool skipkbd = false;
 
+	if (worldShell && worldShell->TakesInput ()) { // [start] (the map reads the keys itself; the ship under it holds still)
+		platformKbuf.clear ();
+		memset (simkPending, 0, 256);
+		for (i = 0; i < 15; i++) ctrlKeyboard[i] = ctrlJoystick[i] = ctrlTotal[i] = 0;
+		DIJOYSTATE2 js;
+		pDI->PollJoystick (&js);
+		const OAPI_CONTROLLERSTATE *pad = pDI->Gamepad ();
+		const unsigned int now = pad ? pad->buttons[0] : 0, hit = now & ~padButtons;
+		padButtons = now;
+		if (hit & ((1u << OAPI_PAD_A) | (1u << OAPI_PAD_START))) worldShell->PadPrimary ();
+		if (hit & (1u << OAPI_PAD_B)) worldShell->PadBack ();
+		g_focusobj->ApplyUserAttitudeControls (ctrlTotal);
+		return S_OK;
+	}
+
 	memset(simkstate, 0, 256);
 	for (i = 0; i < 15; i++) ctrlKeyboard[i] = ctrlJoystick[i] = 0; // reset keyboard and joystick attitude requests
 
@@ -529,6 +559,7 @@ void Orbiter::PlatformMouse (UINT event, DWORD state, int x, int y)
 		orbiter::platform::SetMousePos (x, y);
 	ImGuiIO& io = ImGui::GetIO();
 	if (io.WantCaptureMouse && !bKeepFocus) return;
+	if (worldShell && worldShell->TakesInput ()) return; // [start]
 	if (bBackdrop) return; // (the scene behind the launchpad takes no input)
 	MouseEvent (event, state, x, y);
 }

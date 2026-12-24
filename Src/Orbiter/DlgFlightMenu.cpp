@@ -13,6 +13,9 @@
 #include "Vessel.h"
 #include "UiTheme.h"
 #include "IconsLucide.h"
+#ifndef _WIN32
+#include "../Platform/posix/WorldShell.h" // [start]
+#endif
 #include "imgui.h"
 #include <cstring>
 #include <string>
@@ -137,6 +140,15 @@ void DlgFlightMenu::Display ()
 	ui::PopFont ();
 	const char *scn = ScenarioName;
 	for (const char *c = ScenarioName; *c; c++) if (*c == '\\' || *c == '/') scn = c + 1;
+	// [start] a player's world: its name, its map, and its own saves instead of scenario files
+#ifndef _WIN32
+	WorldShell *map = g_pOrbiter->Shell ();
+	const bool player = g_pOrbiter->PlayerMode ();
+#else
+	const bool map = false, player = false;
+#endif
+	const std::string worldName = g_pOrbiter->World ().Name ();
+	if (map) scn = worldName.c_str ();
 	ImGui::SetCursorPosX (ImGui::GetCursorPosX () + ui::Px (12));
 	ui::PushFont (f.strong, ui::SIZE_LARGE + 2.0f);
 	ImGui::TextUnformatted (over ? overTitle.c_str() : *scn ? scn : "Orbiter");
@@ -164,7 +176,7 @@ void DlgFlightMenu::Display ()
 			close = true;
 			g_pOrbiter->RequestRelaunch (g_pOrbiter->RootScenario ()); // (the one chosen, not a quicksave loaded since)
 		}
-		if (!quick.empty () && Entry (ICON_LC_HISTORY, "Load latest quicksave", QuickLabel (quick).c_str())) {
+		if (!quick.empty () && Entry (ICON_LC_HISTORY, map ? "Load the latest save of yours" : "Load latest quicksave", QuickLabel (quick).c_str())) {
 			close = true;
 			g_pOrbiter->RequestRelaunch (quick, true);
 		}
@@ -174,11 +186,22 @@ void DlgFlightMenu::Display ()
 		}
 		if (Entry (ICON_LC_EYE, "Keep watching", "Esc")) close = true;
 	} else if (Entry (ICON_LC_PLAY, "Resume", "Esc")) close = true;
-	if (Entry (ICON_LC_ROCKET, "Launch a ship")) { // [basebuilder] M6 (DlgLaunch)
+#ifndef _WIN32
+	if (map && Entry (ICON_LC_GLOBE, "World map", "Ctrl+Q")) {
+		close = true;
+		map->Open ();
+	}
+	if (map && Entry (ICON_LC_ROCKET, "Put a ship")) {
+		close = true;
+		map->OpenPut ();
+	}
+#endif
+	if (!map && Entry (ICON_LC_ROCKET, "Launch a ship")) { // [basebuilder] M6 (DlgLaunch)
 		close = true;
 		g_pOrbiter->OpenLaunch ();
 	}
-	if (!saving) {
+	if (map) saving = false;
+	else if (!saving) {
 		if (Entry (ICON_LC_SAVE, "Save scenario\xE2\x80\xA6")) {
 			saving = true;
 			snprintf (saveName, sizeof(saveName), "%s", scn);
@@ -206,7 +229,7 @@ void DlgFlightMenu::Display ()
 		close = true;
 		g_pOrbiter->Builder ()->SetOn (true);
 	}
-	if (Entry (ICON_LC_DOWNLOAD, "Quick save", "Ctrl+S")) {
+	if (Entry (map ? ICON_LC_SAVE : ICON_LC_DOWNLOAD, map ? "Save" : "Quick save", "Ctrl+S")) {
 		g_pOrbiter->Quicksave ();
 		close = true;
 	}
@@ -230,7 +253,7 @@ void DlgFlightMenu::Display ()
 			close = true;
 			g_pOrbiter->RequestRelaunch (g_pOrbiter->RootScenario ()); // (the one chosen, not a quicksave loaded since)
 		}
-		if (!quick.empty () && Entry (ICON_LC_HISTORY, "Load latest quicksave", QuickLabel (quick).c_str())) {
+		if (!quick.empty () && Entry (ICON_LC_HISTORY, map ? "Load the latest save of yours" : "Load latest quicksave", QuickLabel (quick).c_str())) {
 			close = true;
 			g_pOrbiter->RequestRelaunch (quick, true);
 		}
@@ -246,11 +269,15 @@ void DlgFlightMenu::Display ()
 		PostMessage (g_pOrbiter->GetRenderWnd (), WM_CLOSE, 0, 0);
 	}
 #else
-	if (Entry (ICON_LC_LOG_OUT, creator::FlightFromHangar () ? "Back to the hangar" : "Quit to launchpad")) { // [creator]
+	if (player && !map && Entry (ICON_LC_LOG_OUT, "Back to your world", "Ctrl+Q")) { // [start]
+		close = true;
+		g_pOrbiter->RequestWorld ();
+	}
+	if (!player && Entry (ICON_LC_LOG_OUT, creator::FlightFromHangar () ? "Back to the hangar" : "Quit to launchpad")) { // [creator]
 		close = true;
 		g_pOrbiter->PlatformCloseRequest ();
 	}
-	if (Entry (ICON_LC_POWER, "Exit Orbiter", nullptr, true)) {
+	if (Entry (ICON_LC_POWER, map ? "Save and quit" : "Exit Orbiter", nullptr, true)) {
 		close = true;
 		g_pOrbiter->RequestExit ();
 	}

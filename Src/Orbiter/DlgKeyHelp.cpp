@@ -51,7 +51,7 @@ namespace {
 				{"Keyboard shortcuts", K1(OAPI_LKEY_DlgHelp)},
 				{"Menu bar", K1(OAPI_LKEY_MainMenu)},
 				{"Screen capture", K1(OAPI_LKEY_DlgCapture)},
-				{"Quit to the launchpad", K1(OAPI_LKEY_Quit)},
+				{g_pOrbiter->PlayerMode () ? "World map (from a mission: back)" : "Quit to the launchpad", K1(OAPI_LKEY_Quit)},
 			}},
 			{"Time", ICON_LC_CLOCK, {
 				{"Faster / slower", K2(OAPI_LKEY_IncSimSpeed, OAPI_LKEY_DecSimSpeed)},

@@ -72,6 +72,10 @@
 #endif
 #include <filesystem>
 #include "WorldStore.h"
+#ifndef _WIN32
+#include "../Platform/posix/WorldShell.h" // [start]
+extern char **environ;
+#endif
 #include <limits>
 #include "CoreStats.h"
 
@@ -1043,7 +1047,7 @@ void Orbiter::PreCloseSession()
 		Render3DEnvironment(true);
 		gclient->clbkSaveSurfaceToImage (0, "Images\\CurrentState", oapi::IMAGE_JPG);
 	}
-	if (gclient && world.Active () && !bBackdrop) { // [basebuilder] the exit save's thumbnail (CloseSession writes the save)
+	if (gclient && world.Active () && !bBackdrop && ExitSave ()) { // [basebuilder] the exit save's thumbnail (CloseSession writes the save)
 		std::string next = worlds::NextSavePath (world.Dir (), "autosave");
 		// (taken at the end of the next frame: one rendered now, without the dialogs)
 		if (gclient->clbkSaveFrameScaled ((next.substr (0, next.size () - 4) + ".jpg").c_str (), 480, 270, 0.85f))
@@ -1066,6 +1070,9 @@ void Orbiter::CloseSession ()
 	launch::Forget (); // [basebuilder] M6 (class sizes: a design may change before the next session)
 	launchRequested = lostAsked = false;
 	LOGOUT ("Launch: the session's class sizes forgotten");
+#ifndef _WIN32
+	if (worldShell) worldShell->ReleaseResources (); // [start]
+#endif
 	bSession = false;
 	if (m_audio) m_audio->EndSession ();
 	predictor.reset(); // (stops its thread before the world goes)
@@ -1079,7 +1086,8 @@ void Orbiter::CloseSession ()
 	// each other's)
 	const char *noSaveEnv = getenv ("ORBITER_NO_SAVE");
 	const bool noSave = noSaveEnv && *noSaveEnv == '1';
-	if (world.Active () && !bBackdrop) {
+	if (world.Active () && !bBackdrop && !ExitSave ()) LOGOUT ("World %s: nothing to save", world.Name ().c_str ()); // [start]
+	else if (world.Active () && !bBackdrop) {
 		// [basebuilder] a world's session ends with a save into the world (also
 		// in tests: ORBITER_NO_SAVE keeps the user's own state, which this is not),
 		// and not into Scenarios/(Current state): that would carry the world's
@@ -1130,6 +1138,9 @@ void Orbiter::CloseSession ()
 
 		if (mapView)  { pDlgMgr->DelEntry (mapView); delete mapView; mapView = 0; }
 		if (builderView) { pDlgMgr->DelEntry (builderView); delete builderView; builderView = 0; }
+#ifndef _WIN32
+		if (worldShell) { pDlgMgr->SetExclusive (nullptr); pDlgMgr->DelEntry (worldShell); delete worldShell; worldShell = nullptr; } // [start]
+#endif
 		mfdWindows.reset ();
 		if (replay)   { pDlgMgr->DelEntry (replay); delete replay; replay = 0; }
 		if (g_input)  { delete g_input; g_input = 0; }
@@ -1157,6 +1168,9 @@ void Orbiter::CloseSession ()
 	} else {
 		if (mapView)  { if (pDlgMgr) pDlgMgr->DelEntry (mapView); delete mapView; mapView = 0; }
 		if (builderView) { if (pDlgMgr) pDlgMgr->DelEntry (builderView); delete builderView; builderView = 0; }
+#ifndef _WIN32
+		if (worldShell) { if (pDlgMgr) pDlgMgr->SetExclusive (nullptr), pDlgMgr->DelEntry (worldShell); delete worldShell; worldShell = nullptr; } // [start]
+#endif
 		if (replay)   { if (pDlgMgr) pDlgMgr->DelEntry (replay); delete replay; replay = 0; }
 		if (pDlgMgr)  { delete pDlgMgr; pDlgMgr = 0; }
 		if (gclient) {
@@ -1924,7 +1938,9 @@ bool Orbiter::SaveScenario (const char *fname, const char *desc, int desc_type)
 	if (builderView) builderView->SetOn (false); // [basebuilder] (the camera saved is the player's, not the builder's ground view)
 	pState->Update ();
 
-	ofstream ofs (ScnPath (fname));
+	// (beside its place, then over it: a write cut short leaves the save that was there)
+	const std::string path (ScnPath (fname)), tmp (path + ".tmp");
+	ofstream ofs (tmp);
 	if (ofs) {
 		// save scenario state
 		pState->Write(ofs, desc, desc_type, 0);
@@ -1937,6 +1953,10 @@ bool Orbiter::SaveScenario (const char *fname, const char *desc, int desc_type)
 			world.WriteSections (ofs, classes);
 		}
 		//pState->Write(ofs, 0, pConfig->CfgDebugPrm.bSaveExitScreen ? "CurrentState_img" : "CurrentState");
+#ifndef _WIN32
+		if (worldShell && worldShell->IsOn ()) ofs << worldShell->PlayerCamera (); // [start] (the player's, not the map's)
+		else
+#endif
 		g_camera->Write (ofs);
 		if (g_pane) g_pane->Write (ofs);
 		worldBases.Write (ofs); // [basebuilder] (the bases before the vessels on them)
@@ -1951,10 +1971,39 @@ bool Orbiter::SaveScenario (const char *fname, const char *desc, int desc_type)
 				ofs << "END" << std::endl;
 			}
 		}
-		return true;
-	} else
-		return false;
+		ofs.close ();
+		std::string err;
+		if (ofs && worlds::Commit (tmp, path, err)) return true;
+		LOGOUT_ERR ("Save: %s", err.empty () ? ("cannot write " + path).c_str () : err.c_str ());
+		std::error_code ec;
+		std::filesystem::remove (tmp, ec);
+	}
+	return false;
 }
+
+//-----------------------------------------------------------------------------
+// [start] When a player's world is saved by itself: only if something
+// happened in it since its last save (the map opened and closed again
+// would push the good autosaves out). Elsewhere always, as ever.
+//-----------------------------------------------------------------------------
+#ifndef _WIN32
+bool Orbiter::ExitSave () const { return !playerMode || (!dropWorld && world.Changed ()); }
+bool Orbiter::MayAutosave () const { return !playerMode || world.Changed (); }
+
+bool Orbiter::Developer () const
+{
+	static const bool env = []() {
+		for (char **e = environ; e && *e; e++)
+			if (!strncmp (*e, "ORBITER_LAUNCHPAD_", 18) || !strncmp (*e, "ORBITER_CREATOR_", 16)) return true;
+		return false;
+	} ();
+	return env || pConfig->CfgCmdlinePrm.bDeveloper || pConfig->CfgUIPrm.bDeveloper;
+}
+#else
+bool Orbiter::ExitSave () const { return true; }
+bool Orbiter::MayAutosave () const { return true; }
+bool Orbiter::Developer () const { return true; } // (its launcher is the old one)
+#endif
 
 //-----------------------------------------------------------------------------
 // [basebuilder] A save into the session's world
@@ -1976,12 +2025,15 @@ std::string Orbiter::SaveWorld (const char *kind)
 	world.EndSave ();
 	world.Saved ();
 	if (!ok) {
-		std::filesystem::remove (path, ec);
 		world.SetSaveError ("cannot write " + path);
 		LOGOUT_ERR ("World %s: %s", world.Name ().c_str (), world.SaveError ().c_str ());
 		return "";
 	}
 	world.SetSaveError ("");
+	world.ClearChanged ();
+#ifndef _WIN32
+	if (worldShell && worldShell->IsOn ()) worldShell->KeepPicture (path); // [start] (no flight to see: the last picture of one)
+#endif
 	// (the save the session was loaded from stays: Restart goes back to it)
 	if (!strcmp (kind, "autosave")) worlds::RotateAutosaves (world.Dir (), 5, rootScenario.empty () ? std::string () : std::string (ScnPath (rootScenario.c_str ())));
 	worlds::Touch (world.Dir ());
@@ -2359,7 +2411,7 @@ void Orbiter::EndTimeStep (bool running)
 	clk.End (corestats::SOUND);
 
 	// [basebuilder] a world's autosave (real time; between steps)
-	if (bSession && world.AutosaveDue ()) { // [basebuilder] (a failing autosave: told once, until one is made)
+	if (bSession && world.AutosaveDue () && MayAutosave ()) { // [basebuilder] (a failing autosave: told once, until one is made)
 		if (world.AutosaveResult (!SaveWorld ("autosave").empty ()))
 			oapiAddNotification (OAPINOTIF_ERROR, "Autosave failed", (world.Name () + ": " + world.SaveError ()).c_str ());
 	}
@@ -2959,6 +3011,10 @@ void Orbiter::KbdInputBuffered_System (char *kstate, DIDEVICEOBJECTDATA *dod, DW
 		} else if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_Quit)) {
 #ifdef _WIN32
 			if (hRenderWnd) PostMessage (hRenderWnd, WM_CLOSE, 0, 0);
+#else
+			if (worldShell) worldShell->Open (); // [start] (a world: its map; a mission: back to the world; else the launcher)
+			else if (playerMode) RequestWorld ();
+			else PlatformCloseRequest ();
 #endif
 		} else if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_SelectPrevVessel)) {
 			if (g_pfocusobj) SetFocusObject (g_pfocusobj);

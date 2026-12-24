@@ -3,6 +3,7 @@
 
 #include "DlgLaunch.h"
 #include "LaunchSpawn.h"
+#include "ShipList.h"
 #include "Orbiter.h"
 #include "Config.h"
 #include "Psys.h"
@@ -89,6 +90,15 @@ void DlgLaunch::OnDraw ()
 		std::replace (cfg.begin (), cfg.end (), '\\', '/');
 		if (!cfg.empty () && cfg.back () == '/') cfg.pop_back ();
 		classes = vesselclasses::List (cfg);
+		if (!g_pOrbiter->Developer ()) { // [start] (players: the prebuilt ships and add-ons', by their names)
+			std::vector<vesselclasses::Class> l;
+			for (const shiplist::Ship &s : shiplist::Load (cfg)) {
+				vesselclasses::Class c;
+				c.name = s.cls, c.label = s.title, c.description = s.line;
+				l.push_back (c);
+			}
+			classes.swap (l);
+		}
 		classesRead = true;
 		// (the focus vessel's class first chosen, else the delta-glider's)
 		std::string want = g_focusobj && g_focusobj->ClassName () ? g_focusobj->ClassName () : "DeltaGlider";
