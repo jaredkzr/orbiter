@@ -89,6 +89,7 @@ def paint (on, put, save, u8, P):
 	if on ('pouch'):          # 25 cm: laminated foil, crumpled softly
 		n, mm = 1024, .244; m = S01 (-.4, .9, fbm (n, 200, 2, 485)); h = crumple (n, mm, 70, .16, 483, 5) + crumple (n, mm, 500, .13, 484, 1.8) * (.2 + .8 * m); dx, dy = slopes (h, mm); f = blur (np.abs (nd.laplace (crumple (n, mm, 500, .13, 484, 1.2), mode='wrap')), .8); f = np.clip (f / np.percentile (f, 99), 0, 1)
 		put ('dgvl_pouch', grey ('#c4c6c9', .97 + .02 * fbm (n, 150, 3, 486) + .05 * f * m), dx, dy, .62 + .05 * fbm (n, 120, 3, 487) - .06 * f * m, .42 * one (n))
+		half = lambda v: (v[::2, ::2] + v[1::2, ::2] + v[::2, 1::2] + v[1::2, 1::2]) / 4; put ('dgvl_film', *(half (v) for v in (grey ('#c4c6c9', .97 + .02 * fbm (n, 150, 3, 486) + .05 * f * m), dx, dy, .62 - .06 * f * m, .06 * one (n))))          # (the same for the cabin: its lamps give metal no gloss, only a dark face)
 	if on ('case'):          # 25 cm: rotomoulded polyethylene: a pebbled skin, scuffed
 		n, mm = 1024, .244; g = fbm (n, 7, 2, 491); peb = blur (np.maximum (0, .55 - np.abs (g)), .8); d = fbm (n, 170, 3, 492); sc = blur (lines (n, 150, 493, 46), .6)
 		put ('dgvl_case', grey ('#c8c8c5', .95 - .07 * peb + .02 * d + .16 * sc), *slopes (-.045 * peb - .010 * sc + .02 * d * .1, mm), .34 + .04 * d + .05 * (1 - peb) - .06 * sc, 0 * one (n))

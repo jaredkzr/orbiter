@@ -146,6 +146,7 @@ def smoke (M):
 			g.f.append (([k, k + 2, k + 3, k + 1], 1, 0, 0))
 
 def main ():
+	indoors ()
 	TOL[0] = .00018
 	v = lambda q: '{%s}' % ', '.join ('%.4f' % float (a) for a in q); up = lambda n: os.path.join ('..', n)
 	M = D.Mesh ('safety'); at, vent1 = fuses (M); f2 = Fr (A3 (-.970, 1.020, 3.909), -X, Y, Z); vent2 = tray (M, f2, .170, .260, .034, 'Access2', 'access2', True); loom (M, f2, .150, .240, 3); bracket (M); hooks = boxes (M); n1 = len (MOVES); ids, _, _ = D.export (M, up ('dgvp_safety'), A3 (0, 0, 0), True)

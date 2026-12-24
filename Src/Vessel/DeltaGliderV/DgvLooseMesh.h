@@ -27,10 +27,10 @@ inline const std::vector<Kind> KIND = {
 	{"ext", "extinguisher", {{{0.0000, 0.0000, -0.1050}, 0.0445}, {{0.0000, 0.0000, -0.0600}, 0.0445}, {{0.0000, 0.0000, -0.0150}, 0.0445}, {{0.0000, 0.0000, 0.0300}, 0.0445}, {{0.0000, 0.0000, 0.0500}, 0.0445}, {{0.0000, 0.0000, 0.1100}, 0.0220}, {{0.0000, 0.0520, 0.1280}, 0.0130}, {{0.0000, -0.0500, 0.1400}, 0.0120}}, 0.085, 0.15, {0.9700, 0.9850, 3.9610}},
 };
 
-const unsigned CAMERA_TEX = 7;           // (of loose_camera.msh, 1-based: its screen)
+const unsigned CAMERA_TEX = 6;           // (of loose_camera.msh, 1-based: its screen)
 inline const std::vector<unsigned> MEAL_GROUP[3][3] = {{{11, 12}, {7, 8, 9, 10}, {3, 4, 5, 6}}, {{12, 13}, {8, 9, 10, 11}, {3, 4, 5, 6, 7}}, {{10, 11}, {6, 7, 8, 9}, {3, 4, 5}}};      // of loose_meal1..3.msh: its top as sealed, torn open, the food
 // the audio panels, in the cabin (dgvp_comfort.msh) and in the living module (dgvp_board.msh, with the photo board): their keys, speakers, textures
-const unsigned COMFORT_GROUPS = 12, BOARD_GROUPS = 22, AUDIO_TEX[2] = {1, 1}, PHOTO_TEX = 7;
+const unsigned COMFORT_GROUPS = 12, BOARD_GROUPS = 22, AUDIO_TEX[2] = {1, 1}, PHOTO_TEX = 6;
 const person::Vec AUDIO_KEY[2][6] = {{{-0.6950, 1.1130, 3.9230}, {-0.7242, 1.1130, 3.9230}, {-0.7534, 1.1130, 3.9230}, {-0.7826, 1.1130, 3.9230}, {-0.8118, 1.1130, 3.9230}, {-0.8410, 1.1130, 3.9230}}, {{-0.5600, 0.1400, 1.9160}, {-0.5308, 0.1400, 1.9160}, {-0.5016, 0.1400, 1.9160}, {-0.4724, 0.1400, 1.9160}, {-0.4432, 0.1400, 1.9160}, {-0.4140, 0.1400, 1.9160}}}, SPEAKER[2] = {{-0.5000, 1.1130, 3.9290}, {-0.7550, 0.1400, 1.9100}}, BOARD = {-0.6000, 0.3450, 1.9300};
 inline const std::vector<unsigned> CARD[6] = {{8, 9}, {10, 11}, {12, 13}, {14, 15}, {16, 17}, {18, 19}};     // the photographs on the board
 

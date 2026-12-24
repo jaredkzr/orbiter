@@ -46,7 +46,7 @@ const VECTOR3 PANEL = {0.5666, 0.5901, 6.3482}, PANEL_X = {0.8299, -0.4937, -0.2
 const double ROCKER_X[3] = {-0.0340, 0.0000, 0.0340}, ROCKER_W = 0.0190, ROCKER_H = 0.0340, REST_Y = -0.0355;
 
 // the kneeboard: its page (a texture of its own), size and middle; the board; where its arm holds it; the length of the arm's two links
-const UINT KNEE_PAGE = 7, KNEE_TEX = 7;
+const UINT KNEE_PAGE = 7, KNEE_TEX = 6;
 const double KNEE_W = 0.1600, KNEE_H = 0.2220, KNEE_Y = -0.0080, KNEE_BW = 0.1820, KNEE_BH = 0.2580, KNEE_BACK = 0.0245, KNEE_LINK = 0.2550;
 
 } // namespace dgvfit

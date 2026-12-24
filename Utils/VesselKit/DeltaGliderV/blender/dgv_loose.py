@@ -22,10 +22,15 @@ def band (M, name, f, r, w, part='Body', at=0.0, n=14):
 	"""a printed label bent along a circle on a flat side, f.z out of it"""
 	a, b, c, d, _ = LABELS[name]; h = w * d / c; t = w / r; T_ = np.linspace (-t / 2, t / 2, n); P = [[f (q * math.cos (at + s), q * math.sin (at + s), .0003) for s in T_] for q in (r + h / 2, r - h / 2)]
 	sheet (M ('print', part), P, [[((a + c * i / (n - 1)) / LSW, (b + d * k) / LSH) for i in range (n)] for k in (0, 1)], f.z)
-def elastic (M, f, x, v, w, h, wide=.013, z=.0096, part='Body'):
-	"""an elastic band over a thing w wide and h high on a rack's face, sewn down at both ends"""
-	k = w / 2; q = smooth ([(-k - .010, z), (-k - .004, z), (-k * .96, z + .004 + h * .25), (-k * .62, z + h * .90), (0, z + h), (k * .62, z + h * .90), (k * .96, z + .004 + h * .25), (k + .004, z), (k + .010, z)], 5)
-	ribbon (M ('strap', part), [f (x + a, v, c) for a, c in q], f.y, wide, .0013)
+def elastic (M, f, x, v, w, sec, wide=.013, z=.0096, part='Body'):
+	"""an elastic band on a rack's face, drawn over a thing and sewn down at both ends w apart; sec: the thing's section there: half its
+	width, half its depth, its middle's height, how square it is (2: round). The band runs straight to it and lies on it"""
+	k = w / 2; a, b, c, e = sec; P = [(-k - .010, z), (-k - .004, z), (k + .004, z), (k + .010, z)] + [((a + .0008) * math.copysign (abs (math.cos (t)) ** (2 / e), math.cos (t)), c + (b + .0008) * math.sin (t) ** (2 / e)) for t in np.linspace (0, math.pi, 33)]; q = []
+	for p in sorted (P):          # (their upper hull)
+		while len (q) > 1 and (q[-1][0] - q[-2][0]) * (p[1] - q[-2][1]) - (q[-1][1] - q[-2][1]) * (p[0] - q[-2][0]) >= -1e-9: q.pop ()
+		q.append (p)
+	q = [q[0], (-k - .004, z)] + q[1:-1] + [(k + .004, z), q[-1]]; q = [p for i, p in enumerate (q) if i == 0 or p[0] - q[i - 1][0] > 4e-4]
+	ribbon (M ('strap', part), [f (x + a_, v, c_) for a_, c_ in q], f.y, wide, .0013)
 	for s in (1, -1): slab (M ('webbing', part), Fr (f (x + s * (k + .009), v, z - .0004), f.x, f.y, f.z), .009, wide + .002, 0, .0020, 'plate', .001, .0005, 1, 2); strip (M, 'zigzag', f (x + s * (k + .009), v + wide * .42, z + .0016), f (x + s * (k + .009), v - wide * .42, z + .0016), f.x, f.z, .005, part, out=.0002)
 def backplate (M, f, w, h):
 	"""a rack's plate on the bulkhead: anodised, with a loop-lined field and quarter-turn fasteners"""
@@ -95,7 +100,7 @@ def rack (M):
 	for _, n, _, x, o in THINGS:
 		w = {'pen': .022, 'torch': .034, 'multitool': .044, 'tape': .070, 'drink': .080}[n]; slab (M ('velcro'), on (f, x, -.006, .0080), w * .9, .104, 0, .0022, 'plate', .004, .0009, 1, 4)
 		if n == 'tape': continue
-		for v in ((-.050, .024) if n != 'drink' else (-.036,)): elastic (M, f, x, v, w * (.72 if n == 'pen' else 1), {'pen': .0145, 'torch': .0390, 'multitool': .0225, 'drink': .0310}[n], .010 if n == 'pen' else .013)
+		for v in ((-.050, .024) if n != 'drink' else (-.036,)): elastic (M, f, x, v, w * (.72 if n == 'pen' else 1), {'pen': (.0056, .0092, .027, 2), 'torch': (.0170 if v < 0 else .0192, .0172 if v < 0 else .0192, .040, 2), 'multitool': (.0166, .0100, .0315, 5), 'drink': (.0385, .0158, .036, 2.8)}[n], .010 if n == 'pen' else .013)
 	q = f (.046, .034, .0085); turned (M ('anod'), Fr (q, X, Y, Z), [(.0095, 0), (.0095, .0012), (.0085, .0022), (.0045, .0026)], 'plate', 28); tube (M ('milled'), smooth ([q + Z * .001, q + Z * .022, q + Z * .028 + Y * .003, q + Z * .030 + Y * .010], 6), .0032, 'plate', 14)          # (the tape hangs on a hook)
 	print_ (M, 'tools', wallf (f (-.062, .0745, .0085), Z), w=.050); piece (M, 'smudge1', on (f, .05, .0, .0086), .20, .13)
 
@@ -111,6 +116,7 @@ def ceiling (M):
 def cord (M): tube (M ('strap'), [Y * -CORD * t for t in (0, .25, .5, .75, 1)], .0009, 'plate', 8)
 
 def main ():
+	indoors ()
 	TOL[0] = .00006
 	v = lambda q: '{%s}' % ', '.join ('%.4f' % float (a) for a in q)
 	o = ['// Copyright (c) Martin Schweiger', '// Licensed under the MIT License', '', '// The small things in the cabin and the rack on its bulkhead (Meshes/DeltaGliderV/loose_*.msh, dgvp_rack.msh). Written by', '// Utils/VesselKit/DeltaGliderV/blender/dgv_loose.py. Do not edit by hand.', '', '#pragma once', '#include "Loose.h"', '', 'namespace dgvloose {', '']

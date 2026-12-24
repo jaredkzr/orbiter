@@ -101,6 +101,7 @@ def arm (M):
 	turned (M ('orange'), f, [(.0085, .0174), (.0090, .0178), (.0090, .0202), (.0085, .0206)], 'plate', 28, (0, 0)); [slab (M ('rubber'), Fr (A3 (.0091 * math.cos (a), .0091 * math.sin (a), LINK - .019), Z, unit (A3 (-math.sin (a), math.cos (a), 0)), A3 (math.cos (a), math.sin (a), 0)), .0085, .0018, -.0004, .0008, 'plate', .0008, .0003, 1, 2) for a in np.arange (10) * math.pi / 5]
 
 def main ():
+	indoors ()
 	TOL[0] = .00005
 	v = lambda q: '{%.4f, %.4f, %.4f}' % tuple (float (a) for a in q); grp = lambda ids, *n: [i for k, i in sorted (ids.items ()) if k.split ('_')[0] in n]; lst = lambda q: '{%s}' % ', '.join (map (str, q)); out = lambda M, n: D.export (M, os.path.join ('..', n), A3 (0, 0, 0), True)[0]
 	o = ['// Copyright (c) Martin Schweiger', '// Licensed under the MIT License', '', "// The cabin's fittings (Meshes/DeltaGliderV/dgvp_shades.msh, dgvp_fit.msh, dgvp_knee.msh): shades, visors, the seat's panel, the", '// kneeboard. Written by Utils/VesselKit/DeltaGliderV/blender/dgv_fittings.py. Do not edit by hand.', '', '#pragma once', '#include "Orbitersdk.h"', '', 'namespace dgvfit {', '']
