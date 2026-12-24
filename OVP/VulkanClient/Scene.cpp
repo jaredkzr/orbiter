@@ -2965,6 +2965,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	}
 	int nl = (int)std::min (ls.size(), (size_t)(MAX_LIGHTS - ne));
 	fu.lightCount[0] = (float)(nl + ne);
+	if (rtl && !inProbe && !inView) rtl->outside = false;
 	for (int i = 0; i < nl; i++) {
 		const LightSource &l = ls[i];
 		VECTOR3 p = view.TransformPoint (l.pos - camPos), d = view.TransformPoint (l.dir);
@@ -2978,6 +2979,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		u.spot[1] = (float)l.owner;
 		u.spot[2] = (float)l.shadowOfs;
 		u.spot[3] = l.flame ? 1.0f : l.cabin ? -1.0f : 0.0f;
+		if (rtl && !inProbe && !inView && !l.cabin && ne + i < RTLighting::SHADOWED_LIGHTS) rtl->outside = true;
 	}
 	// the flames the smoke volume's light is occluded towards
 	// (smoke_resolve.comp): the brightest vessel's (its flames' points by
@@ -3867,6 +3869,9 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 		mesh->rtFrames++, mesh->rtSteady++;
 		if (mesh->rtVersion != mesh->GeomVersion()) mesh->rtVersion = mesh->GeomVersion(), mesh->rtSteady = 0;
 	}
+	// (the boxes of a mesh whose vertices change would be made anew each time)
+	static const bool culling = !getenv ("ORBITER_VK_CULL_GROUPS") || atoi (getenv ("ORBITER_VK_CULL_GROUPS"));
+	const bool cull = culling && mesh->rtSteady > RT_SETTLE && mesh->rtVersion == mesh->GeomVersion();
 	for (uint32_t g = 0; g < mesh->nGroup(); g++) {
 		const VkMesh::Group &grp = mesh->GetGroup (g);
 		const bool shown = grp.nIndex && !(grp.usrFlag & hiddenGroups) && !(groupVisible && g < groupVisible->size() && !(*groupVisible)[g]);
@@ -3894,6 +3899,11 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
 			bound = pipe;
 		}
+		// (behind the camera or beside its view, as most of a cabin is from its
+		// seat: not drawn, but in the prepass its rays still need it)
+		const bool unseen = cull && mesh->GroupOutOfView (g, (groupTransforms && g < groupTransforms->size()) ? modelView * (*groupTransforms)[g] : modelView, proj[0], proj[5]);
+		if (unseen && (pass != RenderPass::Depth || !rt || !rt->Enabled ())) continue;
+
 		// the group, and the triangles with another texture and material
 		// (material configuration SIDE_TEXTURE)
 		bool split = grp.sideTex && grp.nSide && !ovr;
@@ -3968,8 +3978,8 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			} else {
 				vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 			}
-			vkCmdDrawIndexed (cmd, count, 1, first, grp.vertexOffset, 0);
-			if (objCabin && pass != RenderPass::Depth && tex->renderTarget && !inProbe && !inView) {
+			if (!unseen) vkCmdDrawIndexed (cmd, count, 1, first, grp.vertexOffset, 0);
+			if (objCabin && !unseen && pass != RenderPass::Depth && tex->renderTarget && !inProbe && !inView) {
 				DisplayDraw dd{ vb, mesh->IndexBuffer (), first, count, (int32_t)grp.vertexOffset, {}, tex };
 				memcpy (dd.modelView, pc.modelView, sizeof(dd.modelView));
 				displayDraws.push_back (dd);
@@ -3988,6 +3998,7 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 				rm.unlit = pc.emissive[3] > 0.5f;
 				rm.alphaTest = grp.alphaTest > 0.0f;
 				rm.owner = objOwner;
+				rm.cabin = objCabin;
 				memcpy (rm.vel, objVel, sizeof(rm.vel));
 				rm.ground = objGround;
 				// static groups: one instance for the mesh (below); animated
@@ -4002,24 +4013,27 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 	}
 	if (rtParts.empty()) return;
 	// (a mesh whose vertices change: on its own until they have rested)
+	// (a cabin's apart from the hull around it: its lamps' rays leave that out)
 	if (rtJoin && mesh->rtSteady > RT_SETTLE && !memcmp (modelView.m, rtJoinMv.m, sizeof(modelView.m)))
-		rtJoined.insert (rtJoined.end(), rtParts.begin(), rtParts.end());
+		rtJoined[objCabin].insert (rtJoined[objCabin].end(), rtParts.begin(), rtParts.end());
 	else rt->AddInstance (rtParts.data(), (uint32_t)rtParts.size(), modelView);
 }
 
 void Scene::JoinRT (const Mat4 &mv)
 {
 	static const bool on = !getenv ("ORBITER_VK_RT_JOIN") || atoi (getenv ("ORBITER_VK_RT_JOIN"));
-	rtJoin = on && rt && rt->Enabled ();
+	rtJoin = on;
 	rtJoinMv = mv;
-	rtJoined.clear ();
+	for (auto &j : rtJoined) j.clear ();
 }
 
 void Scene::FlushRT ()
 {
 	rtJoin = false;
-	if (!rtJoined.empty()) rt->AddInstance (rtJoined.data(), (uint32_t)rtJoined.size(), rtJoinMv);
-	rtJoined.clear ();
+	for (auto &j : rtJoined) {
+		if (!j.empty()) rt->AddInstance (j.data(), (uint32_t)j.size(), rtJoinMv);
+		j.clear ();
+	}
 }
 
 void Scene::DrawMeshInstanced (const VkMesh *mesh, VkBuffer inst, VkDeviceSize instOfs, uint32_t count, RenderPass pass,

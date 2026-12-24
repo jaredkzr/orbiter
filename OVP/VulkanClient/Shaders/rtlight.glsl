@@ -17,9 +17,9 @@ layout(set = 0, binding = 7, rgba8) uniform image2D accL;
 layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D outA; // filtered (scene shaders)
 layout(set = 0, binding = 9, rgba8) uniform writeonly image2D outL;
 
-// the samples in each signal's accumulation (at most 15), 4 bits each: sun, ambient occlusion, planet light, local lights 0..3
+// x: the samples in each signal's accumulation (at most 15), 4 bits each: sun, ambient occlusion, planet light, local lights 0..3; y: the normal, packed (for the filter: one small fetch per neighbour)
 layout(set = 0, binding = 11) uniform usampler2D histN;   // the previous accumulation's
-layout(set = 0, binding = 12, r32ui) uniform uimage2D accN;   // this frame's
+layout(set = 0, binding = 12, rg32ui) uniform uimage2D accN;   // this frame's
 
 layout(push_constant) uniform Params {
 	vec2 focal;    // projection factors fx, fy
@@ -32,8 +32,24 @@ layout(push_constant) uniform Params {
 	float sunRadius;  // angular radius of the sun [rad]
 	float nLights;    // local lights with shadows
 	float shadowCut;  // a local light bringing less light than this (scene units): no shadow ray (0: always one)
-	float share;      // 1: inside a cabin: the signals but the sun's share one ray per pixel and frame (rtlight_trace.comp)
+	float share;      // 1: inside a cabin: a pixel has one ray per frame at most (rays shared: rtlight_trace.comp)
 } pc;
+
+uint PackNormal (vec3 n)
+{
+	n /= abs (n.x) + abs (n.y) + abs (n.z);
+	vec2 e = n.z >= 0.0 ? n.xy : (1.0 - abs (n.yx)) * vec2 (n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+	return packSnorm2x16 (e);
+}
+
+vec3 UnpackNormal (uint u)
+{
+	vec2 e = unpackSnorm2x16 (u);
+	vec3 n = vec3 (e, 1.0 - abs (e.x) - abs (e.y));
+	float t = max (-n.z, 0.0);
+	n.xy += vec2 (n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
+	return normalize (n);
+}
 
 // a signal without a sample in this frame (rawA; rawL: visibility is 0 or 1, never between)
 const float NO_SAMPLE = -1.0, NO_SAMPLE_L = 0.5;

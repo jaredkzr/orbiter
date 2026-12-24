@@ -76,24 +76,24 @@ bool RTLighting::Init (vkc::Context *c, VkDescriptorSetLayout frame, VkDescripto
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &layout));
 	// (tests: another seed of the rays' noise, for the floor of image comparisons)
 	if (const char *e = getenv ("ORBITER_VK_RTL_SEED")) frameNo = (uint32_t)atoi (e);
-	auto compute = [this](const unsigned char *code, size_t size, VkPipelineLayout l, bool shared) {
+	auto compute = [this](const unsigned char *code, size_t size, VkPipelineLayout l, int shared) {
 		VkShaderModule cs = ctx->CreateShaderModule (code, size);
 		VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
 		cpi.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs, "main" };
 		cpi.layout = l;
-		const VkBool32 spec = shared; // (rtlight_trace.comp SHARE)
-		VkSpecializationMapEntry sme{ 0, 0, sizeof(spec) };
-		VkSpecializationInfo si{ 1, &sme, sizeof(spec), &spec };
+		const VkBool32 spec[2] = { shared > 0, shared > 1 }; // (rtlight_trace.comp SHARE, OUTSIDE)
+		VkSpecializationMapEntry sme[2] = { { 0, 0, sizeof(VkBool32) }, { 1, sizeof(VkBool32), sizeof(VkBool32) } };
+		VkSpecializationInfo si{ 2, sme, sizeof(spec), spec };
 		if (shared) cpi.stage.pSpecializationInfo = &si;
 		VkPipeline pipe = VK_NULL_HANDLE;
 		VK_CHECK(vkCreateComputePipelines (ctx->device, VK_NULL_HANDLE, 1, &cpi, nullptr, &pipe));
 		vkDestroyShaderModule (ctx->device, cs, nullptr);
 		return pipe;
 	};
-	tracePipe = compute (spv_rtlight_trace_comp, spv_rtlight_trace_comp_size, traceLayout, false);
-	sharedPipe = compute (spv_rtlight_trace_comp, spv_rtlight_trace_comp_size, traceLayout, true);
-	temporalPipe = compute (spv_rtlight_temporal_comp, spv_rtlight_temporal_comp_size, layout, false);
-	filterPipe = compute (spv_rtlight_filter_comp, spv_rtlight_filter_comp_size, layout, false);
+	tracePipe = compute (spv_rtlight_trace_comp, spv_rtlight_trace_comp_size, traceLayout, 0);
+	for (int i = 0; i < 2; i++) sharedPipe[i] = compute (spv_rtlight_trace_comp, spv_rtlight_trace_comp_size, traceLayout, 1 + i);
+	temporalPipe = compute (spv_rtlight_temporal_comp, spv_rtlight_temporal_comp_size, layout, 0);
+	filterPipe = compute (spv_rtlight_filter_comp, spv_rtlight_filter_comp_size, layout, 0);
 	oapiWriteLog ("VulkanClient: ray traced shadows, ambient occlusion and planet light");
 	return true;
 }
@@ -102,7 +102,7 @@ void RTLighting::Shutdown ()
 {
 	if (!ctx) return;
 	DestroyImages ();
-	for (VkPipeline p : { tracePipe, sharedPipe, temporalPipe, filterPipe }) vkDestroyPipeline (ctx->device, p, nullptr);
+	for (VkPipeline p : { tracePipe, sharedPipe[0], sharedPipe[1], temporalPipe, filterPipe }) vkDestroyPipeline (ctx->device, p, nullptr);
 	vkDestroyPipelineLayout (ctx->device, traceLayout, nullptr);
 	vkDestroyPipelineLayout (ctx->device, layout, nullptr);
 	vkDestroyDescriptorPool (ctx->device, pool, nullptr);
@@ -140,7 +140,7 @@ void RTLighting::CreateImages (VkImageView prepass, VkImageView velocity, VkImag
 	extent = ctx->RenderExtent();
 	rawA = CreateImage (VIS_FORMAT);
 	rawL = CreateImage (LIGHT_FORMAT);
-	for (int i = 0; i < 2; i++) accA[i] = CreateImage (VIS_FORMAT), accL[i] = CreateImage (LIGHT_FORMAT), accN[i] = CreateImage (VK_FORMAT_R32_UINT);
+	for (int i = 0; i < 2; i++) accA[i] = CreateImage (VIS_FORMAT), accL[i] = CreateImage (LIGHT_FORMAT), accN[i] = CreateImage (VK_FORMAT_R32G32_UINT);
 	outA = CreateImage (VIS_FORMAT);
 	outL = CreateImage (LIGHT_FORMAT);
 	// all in general layout; the results start fully visible
@@ -233,7 +233,7 @@ void RTLighting::Compute (VkDescriptorSet frameSet, VkDescriptorSet rtSet, VkDes
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, traceLayout, 0, 1, &sets[cur], 0, nullptr);
 	VkDescriptorSet s123[3] = { frameSet, rtSet, texSet };
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, traceLayout, 1, 3, s123, 0, nullptr);
-	const VkPipeline trace = inCabin && share ? sharedPipe : tracePipe;
+	const VkPipeline trace = inCabin && share ? sharedPipe[outside] : tracePipe;
 	for (VkPipeline pipe : { trace, temporalPipe, filterPipe }) {
 		VkPipelineLayout l = pipe == trace ? traceLayout : layout;
 		vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);

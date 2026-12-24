@@ -361,6 +361,27 @@ double VkMesh::GroupReach (uint32_t g, const Mat4 &xf) const
 	return r;
 }
 
+bool VkMesh::GroupOutOfView (uint32_t g, const Mat4 &mv, double fx, double fy) const
+{
+	UpdateBoxes ();
+	const GroupBox &b = boxes[g];
+	if (b.lo[0] > b.hi[0]) return true; // (no triangles)
+	double c[3], e[3], v[3], ax[3][3]; // the box's centre and half axes in view space
+	for (int a = 0; a < 3; a++) c[a] = 0.5 * ((double)b.lo[a] + b.hi[a]), e[a] = 0.5 * ((double)b.hi[a] - b.lo[a]) + 1e-3;
+	for (int r = 0; r < 3; r++) {
+		v[r] = mv.m[12 + r];
+		for (int a = 0; a < 3; a++) v[r] += mv.m[4 * a + r] * c[a], ax[a][r] = mv.m[4 * a + r] * e[a];
+	}
+	// beyond a side of the view (a little wider: the projection's jitter), or behind it
+	const double SLACK = 1.01, side[5][3] = { { fx, 0, -SLACK }, { -fx, 0, -SLACK }, { 0, fy, -SLACK }, { 0, -fy, -SLACK }, { 0, 0, -1 } };
+	for (auto &n : side) {
+		double d = n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
+		for (auto &x : ax) d -= fabs (n[0] * x[0] + n[1] * x[1] + n[2] * x[2]);
+		if (d > 0.0) return true;
+	}
+	return false;
+}
+
 bool VkMesh::GroupBlocks (uint32_t g, const VECTOR3 &o, const VECTOR3 &d) const
 {
 	UpdateBoxes ();

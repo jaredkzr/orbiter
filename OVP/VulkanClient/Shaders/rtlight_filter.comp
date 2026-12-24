@@ -11,12 +11,13 @@
 #include "rtlight.glsl"
 
 // the samples behind a pixel's signals
-void Counts (ivec2 q, out vec3 na, out vec4 nl)
+void Counts (uint c, out vec3 na, out vec4 nl)
 {
-	uint c = imageLoad (accN, q).r;
 	na = vec3 (c & 15u, (c >> 4) & 15u, (c >> 8) & 15u);
 	nl = vec4 ((c >> 12) & 15u, (c >> 16) & 15u, (c >> 20) & 15u, (c >> 24) & 15u);
 }
+
+const vec2 SPIRAL[12] = vec2[12] (vec2 (0.242, 0.000), vec2 (-0.278, 0.254), vec2 (0.041, -0.473), vec2 (0.338, 0.441), vec2 (-0.616, -0.109), vec2 (0.582, -0.370), vec2 (-0.194, 0.722), vec2 (-0.369, -0.711), vec2 (0.800, 0.292), vec2 (-0.831, 0.343), vec2 (0.400, -0.855), vec2 (0.296, 0.942));
 
 // inside a cabin (rtlight_trace.comp Shared): each signal has its own number
 // of samples, by which its neighbours' weigh; a signal with few of them is
@@ -25,30 +26,33 @@ void Shared (ivec2 p, ivec2 sz, vec4 d)
 {
 	vec3 na, sa = vec3 (0.0), wa = vec3 (1e-6), nq;
 	vec4 nl, sl = vec4 (0.0), wl = vec4 (1e-6), mq;
-	Counts (p, na, nl);
-	vec3 ya = clamp ((10.0 - na) / 8.0, 0.0, 1.0);
-	vec4 yl = clamp ((10.0 - nl) / 8.0, 0.0, 1.0);
+	Counts (imageLoad (accN, p).x, na, nl);
+	vec3 ya = clamp ((6.0 - na) / 5.0, 0.0, 1.0);
+	vec4 yl = clamp ((6.0 - nl) / 5.0, 0.0, 1.0);
 	float young = max (max (ya.x, max (ya.y, ya.z)), max (max (yl.x, yl.y), max (yl.z, yl.w)));
 	for (int pass = 0; pass < (young > 0.0 ? 3 : 2); pass++) {
-		// (shadows' edges: the close neighbours; ambient occlusion and planet light: wider)
-		vec3 ka = pass == 0 ? vec3 (1.0, 0.0, 0.0) : pass == 1 ? vec3 (0.0, 1.0, 1.0) : ya;
+		// (shadows' edges: the close neighbours; ambient occlusion and planet
+		// light: wider. The wide ones in a spiral: in steps of two pixels they
+		// met only those traced in the same frame)
+		vec3 ka = pass == 0 ? vec3 (1.0, 0.5, 0.5) : pass == 1 ? vec3 (0.0, 1.0, 1.0) : ya;
 		vec4 kl = pass == 0 ? vec4 (1.0) : pass == 1 ? vec4 (0.0) : yl;
-		float fall = pass == 2 ? -0.15 : -0.3;
-		for (int y = -2; y <= 2; y++)
-			for (int x = -2; x <= 2; x++) {
-				ivec2 q = clamp (p + (pass == 2 ? ivec2 (x, y) * 4 + ivec2 (y & 1, x & 1) : ivec2 (x, y) * (pass + 1)), ivec2 (0), sz - 1);
-				vec4 dq = texelFetch (prepass, q, 0);
-				float w = exp (fall * float (x * x + y * y));
-				w *= step (abs (dq.w - d.w), 0.03 * d.w + 0.02) * pow (max (dot (dq.xyz, d.xyz), 0.0), 16.0);
-				if (w < 1e-4) continue;
-				Counts (q, nq, mq);
-				vec3 va = w * ka * nq;
-				sa += imageLoad (accA, q).xyz * va, wa += va;
-				if (pass != 1) {
-					vec4 vl = w * kl * mq;
-					sl += imageLoad (accL, q) * vl, wl += vl;
-				}
+		for (int i = 0; i < (pass == 0 ? 25 : 12); i++) {
+			ivec2 e = pass == 0 ? ivec2 (i % 5, i / 5) - 2 : ivec2 (round (SPIRAL[i] * (pass == 1 ? 5.0 : 10.0)));
+			ivec2 q = clamp (p + e, ivec2 (0), sz - 1);
+			vec4 aq = imageLoad (accA, q); // (w: the depth)
+			if (abs (aq.w - d.w) > 0.03 * d.w + 0.02 || aq.w <= 0.0) continue;
+			uvec2 cq = imageLoad (accN, q).xy;
+			float w = exp ((pass == 0 ? -0.3 : pass == 1 ? -0.06 : -0.012) * float (e.x * e.x + e.y * e.y));
+			w *= pow (max (dot (UnpackNormal (cq.y), d.xyz), 0.0), 16.0);
+			if (w < 1e-4) continue;
+			Counts (cq.x, nq, mq);
+			vec3 va = w * ka * nq;
+			sa += aq.xyz * va, wa += va;
+			if (pass != 1) {
+				vec4 vl = w * kl * mq;
+				sl += imageLoad (accL, q) * vl, wl += vl;
 			}
+		}
 	}
 	// (no sample anywhere near: lit)
 	imageStore (outA, p, vec4 (mix (vec3 (1.0), sa / wa, step (vec3 (1e-3), wa)), 1.0));

@@ -594,7 +594,7 @@ private:
 	std::unique_ptr<class RTScene> rt;
 	std::unique_ptr<class RTLighting> rtl;
 	std::vector<RTScene::Part> rtParts; // static groups of the mesh being drawn into the prepass
-	std::vector<RTScene::Part> rtJoined; // ... of all meshes since JoinRT
+	std::vector<RTScene::Part> rtJoined[2]; // ... of all meshes since JoinRT (1: a cabin's)
 	Mat4 rtJoinMv;
 	bool rtJoin = false;
 	void WriteRTLightDescriptors ();

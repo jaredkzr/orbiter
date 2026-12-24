@@ -99,6 +99,8 @@ public:
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) const;
 	/// the farthest a group's box, placed by xf, reaches from xf's frame's origin (at least its triangles' reach)
 	double GroupReach (uint32_t g, const Mat4 &xf) const;
+	/// whether none of a group is in a view (mv: group -> view space, z ahead; fx, fy: the projection's factors)
+	bool GroupOutOfView (uint32_t g, const Mat4 &mv, double fx, double fy) const;
 	/// whether a ray (the group's frame, any length of d) meets one group's triangles ahead of o
 	bool GroupBlocks (uint32_t g, const VECTOR3 &o, const VECTOR3 &d) const;
 	/// add user flags (add) to the groups with any of those in has (e.g. hide a base's flagged groups)

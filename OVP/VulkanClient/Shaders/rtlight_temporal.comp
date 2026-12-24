@@ -15,7 +15,8 @@ void main ()
 	ivec2 p = ivec2 (gl_GlobalInvocationID.xy);
 	ivec2 sz = ivec2 (pc.size);
 	if (p.x >= sz.x || p.y >= sz.y) return;
-	float z = texelFetch (prepass, p, 0).w;
+	vec4 d = texelFetch (prepass, p, 0);
+	float z = d.w;
 	vec4 a = imageLoad (rawA, p);
 	vec4 l = imageLoad (rawL, p);
 	// (a trace gone wrong: lit, unoccluded; NaN would stay in the history)
@@ -41,16 +42,19 @@ void main ()
 	}
 	// (a young history is the mean of its samples: the first, all noise, had
 	// kept a share of it for some twenty)
+	// (the sun and the lamps have theirs seldom then: fewer of them kept, or the
+	// shadow of what moves would trail behind it)
+	float least = pc.share > 0.5 ? 0.2 : 0.1;
 	for (int c = 0; c < 7; c++) {
 		uint n = (had >> (4 * c)) & 15u;
 		bool s = c < 3 ? sa[c] : sl[c - 3];
 		if (s) n = min (n + 1u, 15u);
-		float w = s ? max (1.0 / float (n), 0.1) : 0.0;
+		float w = s ? max (1.0 / float (n), c == 0 || c > 2 ? least : 0.1) : 0.0;
 		if (c < 3) a[c] = n > 0u ? mix (ha[c], a[c], w) : 1.0;
 		else l[c - 3] = n > 0u ? mix (hl[c - 3], l[c - 3], w) : 1.0;
 		counts |= n << (4 * c);
 	}
 	imageStore (accA, p, vec4 (a.xyz, z));
 	imageStore (accL, p, l);
-	imageStore (accN, p, uvec4 (counts, 0u, 0u, 0u));
+	imageStore (accN, p, uvec4 (counts, z > 0.0 ? PackNormal (d.xyz) : 0u, 0u, 0u));
 }

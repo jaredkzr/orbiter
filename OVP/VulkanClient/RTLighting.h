@@ -51,7 +51,8 @@ public:
 	float aoMaxDist = 2000.0f; // [m]
 	static constexpr float CABIN_AO = 0.9f; // [m] the camera in a cabin (VkMesh::GRP_CABIN): its walls are nearer than aoRadius all round
 	bool inCabin = false;
-	bool share = true;         // in a cabin: the signals but the sun's share a ray (ORBITER_VK_CABIN_RAYS=0: a ray each)
+	bool outside = false;      // ... with lights but its lamps among the shadowed ones
+	bool share = true;         // in a cabin: one ray a pixel at most, the signals taking turns (ORBITER_VK_CABIN_RAYS=0: a ray each)
 
 private:
 	void CreateImages (VkImageView prepass, VkImageView velocity, VkImageView material);
@@ -70,7 +71,7 @@ private:
 	VkDescriptorPool pool = VK_NULL_HANDLE;
 	VkDescriptorSet sets[2] = {};
 	VkPipelineLayout traceLayout = VK_NULL_HANDLE, layout = VK_NULL_HANDLE;
-	VkPipeline tracePipe = VK_NULL_HANDLE, sharedPipe = VK_NULL_HANDLE, temporalPipe = VK_NULL_HANDLE, filterPipe = VK_NULL_HANDLE;
+	VkPipeline tracePipe = VK_NULL_HANDLE, sharedPipe[2] = {}, temporalPipe = VK_NULL_HANDLE, filterPipe = VK_NULL_HANDLE;
 };
 
 #endif // !__RTLIGHTING_H

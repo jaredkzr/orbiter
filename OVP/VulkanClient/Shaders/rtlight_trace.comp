@@ -47,7 +47,7 @@ bool CandidateSolid (rayQueryEXT q)
 	return textureLod (rtTex[nonuniformEXT (r.tex)], uv * r.uv.zw + r.uv.xy, 0.0).a >= 0.5;
 }
 
-const uint MASK_ALL = 0xFFu, MASK_OBJECTS = 0x01u; // (terrain: 0x02)
+const uint MASK_ALL = 0xFFu, MASK_OBJECTS = 0x01u, MASK_CABIN = 0x08u; // (terrain: 0x02; a cabin's meshes: 0x08 besides)
 const float LIGHT_SHADOW_REACH = 1500.0; // local lights' shadows within this distance of the light [m]
 const float LIGHT_JITTER_PIXEL = 3.0;    // an extended source's shadow rays jittered per pixel within this of its point [m] (the rest per frame)
 const float LAMP_HOUSING = 0.06;         // what is this near a cabin's lamp casts no shadow of it [m]
@@ -154,6 +154,7 @@ vec3 InCone (vec3 a, float s, vec2 u)
 }
 
 layout(constant_id = 0) const bool SHARE = false;
+layout(constant_id = 1) const bool OUTSIDE = false; // (SHARE: there are lights but the cabin's lamps among the shadowed ones)
 
 // whether a local light reaches a surface point, so that its shadow matters (as main's tests below)
 bool Reaches (LocalLight l, vec3 o, vec3 N)
@@ -171,54 +172,78 @@ bool Reaches (LocalLight l, vec3 o, vec3 N)
 
 // Inside a cabin every signal matters at nearly every pixel (ambient
 // occlusion, the planet through the windows, four lamps): a ray each was most
-// of the frame's time. The sun, whose patches wander over the walls as the
-// ship turns, keeps its ray; the others share one, taking turns over the
-// frames and over neighbouring pixels. What has no sample in this frame keeps
-// its history (rtlight_temporal.comp), and the filter weighs its neighbours by
-// the samples they hold
+// of the frame's time. Here a pixel has one ray at most: the sun's at every
+// other pixel (its patches wander over the walls as the ship turns), at those
+// between them one of the others', by turns, the two halves changing places
+// each frame. What has no sample in this frame keeps its history
+// (rtlight_temporal.comp), and the filter weighs its neighbours by the samples
+// they hold
 void Shared (ivec2 p, float z, vec3 N, vec3 o)
 {
 	vec4 u = Rand (p, 0u);
 	vec4 u2 = Rand (p, 7919u);
 	vec4 a = vec4 (1.0), lv = vec4 (1.0);
-	int turn[6], nt = 0; // 0: ambient occlusion, 1: planet, 2..: local lights
-	if (z < pc.aoMaxDist) a.y = NO_SAMPLE, turn[nt++] = 0;
-	if (frame.planetLight.w > 0.0 && dot (N, frame.planetDir.xyz) > -frame.planetDir.w) a.z = NO_SAMPLE, turn[nt++] = 1;
+	// 0: ambient occlusion, 1: planet, 2..: local lights. The first two are
+	// partly hidden nearly everywhere, a lamp seldom (at its shadows' edges):
+	// two turns to their one
+	int turn[8], nt = 0;
+	if (z < pc.aoMaxDist) a.y = NO_SAMPLE, turn[nt++] = 0, turn[nt++] = 0;
+	if (frame.planetLight.w > 0.0 && dot (N, frame.planetDir.xyz) > -frame.planetDir.w) a.z = NO_SAMPLE, turn[nt++] = 1, turn[nt++] = 1;
 	int nl = min (int (pc.nLights), int (frame.lightCount.x));
 	for (int i = 0; i < nl; i++)
 		if (Reaches (frame.lights[i], o, N)) lv[i] = NO_SAMPLE_L, turn[nt++] = 2 + i;
-	if (dot (N, frame.sunDir.xyz) > -0.05)
-		a.x = Occluded (o, InCone (frame.sunDir.xyz, sin (pc.sunRadius), u.xy), 1e6, MASK_ALL) ? 0.0 : 1.0;
-	if (nt > 0) {
-		float g = fract (52.9829189 * fract (dot (vec2 (p), vec2 (0.06711056, 0.00583715)))); // (neighbours far apart: each has another turn)
-		int s = turn[min (int (fract (g + pc.frame * 0.61803399) * float (nt)), nt - 1)];
+	bool sunUp = dot (N, frame.sunDir.xyz) > -0.05, sunTurn = ((p.x + p.y + int (pc.frame)) & 1) != 0;
+	if (sunUp) a.x = NO_SAMPLE;
+	if (sunTurn ? sunUp : nt > 0) {
+		int s = -1; // the sun
 		vec3 dir;
 		float far = 1e6;
-		if (s == 0) {
-			vec3 t = normalize (abs (N.z) < 0.999 ? cross (vec3 (0, 0, 1), N) : cross (vec3 (1, 0, 0), N));
-			vec3 b = cross (N, t);
-			float sr = sqrt (u.z), ph = 2.0 * PI * u.w;
-			dir = normalize (t * sr * cos (ph) + b * sr * sin (ph) + N * sqrt (max (0.0, 1.0 - u.z)));
-			float h = HitDist (o, dir, pc.aoRadius, MASK_OBJECTS) / pc.aoRadius;
-			a.y = mix (h * h, 1.0, smoothstep (0.5 * pc.aoMaxDist, pc.aoMaxDist, z));
-		} else {
-			bool lamp = false;
-			LocalLight l;
-			if (s == 1) dir = InCone (frame.planetDir.xyz, frame.planetDir.w, u2.zw);
+		uint mask = sunTurn ? MASK_ALL : MASK_OBJECTS;
+		if (sunTurn) dir = InCone (frame.sunDir.xyz, sin (pc.sunRadius), u.xy);
+		else {
+			float g = fract (dot (vec2 (p), vec2 (0.75487767, 0.56984029))); // (neighbours far apart: each has another turn)
+			s = turn[min (int (fract (g + pc.frame * 0.61803399) * float (nt)), nt - 1)];
+			if (s == 0) {
+				vec3 t = normalize (abs (N.z) < 0.999 ? cross (vec3 (0, 0, 1), N) : cross (vec3 (1, 0, 0), N));
+				vec3 b = cross (N, t);
+				float sr = sqrt (u.z), ph = 2.0 * PI * u.w;
+				dir = normalize (t * sr * cos (ph) + b * sr * sin (ph) + N * sqrt (max (0.0, 1.0 - u.z)));
+				far = pc.aoRadius;
+			} else if (s == 1) dir = InCone (frame.planetDir.xyz, frame.planetDir.w, u2.zw);
 			else {
-				l = frame.lights[s - 2];
+				LocalLight l = frame.lights[s - 2];
 				vec4 r = Rand (p, uint (s - 2) + 101u);
 				if (l.dir.w > 2.5) dir = InCone (l.dir.xyz, sin (l.att.w), r.xy);
 				else {
 					vec3 lp = l.pos.xyz + (l.dir.w > 1.5 ? l.dir.xyz * l.spot.z : vec3 (0.0)) + (r.xyz * 2.0 - 1.0) * 0.15;
-					lamp = l.spot.w >= -0.5; // (not a cabin's: traced from the light)
-					dir = lamp ? lp : normalize (lp - o);
-					far = length (lp - o) - LAMP_HOUSING;
+					if (OUTSIDE && l.spot.w >= -0.5) { // (not a cabin's lamp: from inside its hull, traced from the light)
+						lv[s - 2] = LightOccluded (lp, o, uint (l.spot.y + 0.5), 0.0) ? 0.0 : 1.0;
+						imageStore (rawA, p, a);
+						imageStore (rawL, p, lv);
+						return;
+					}
+					if (l.spot.w < -0.5) mask = MASK_CABIN;
+					dir = lp - o;
+					far = length (dir);
+					dir /= far;
+					far -= LAMP_HOUSING;
 				}
 			}
-			float vis = (lamp ? LightOccluded (dir, o, uint (l.spot.y + 0.5), 0.0) : far > 0.0 && Occluded (o, dir, far, MASK_OBJECTS)) ? 0.0 : 1.0;
-			if (s == 1) a.z = vis; else lv[s - 2] = vis;
 		}
+		float hit = far;
+		if (far > 0.0 && RayFinite (o, dir, far)) {
+			rayQueryEXT q;
+			rayQueryInitializeEXT (q, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsCullBackFacingTrianglesEXT, mask, o, 0.0, dir, far);
+			while (rayQueryProceedEXT (q))
+				if (rayQueryGetIntersectionTypeEXT (q, false) == gl_RayQueryCandidateIntersectionTriangleEXT && CandidateSolid (q))
+					rayQueryConfirmIntersectionEXT (q);
+			if (rayQueryGetIntersectionTypeEXT (q, true) != gl_RayQueryCommittedIntersectionNoneEXT) hit = rayQueryGetIntersectionTEXT (q, true);
+		}
+		float vis = hit < far ? 0.0 : 1.0;
+		if (s < 0) a.x = vis;
+		else if (s == 0) hit /= pc.aoRadius, a.y = mix (hit * hit, 1.0, smoothstep (0.5 * pc.aoMaxDist, pc.aoMaxDist, z));
+		else if (s == 1) a.z = vis;
+		else lv[s - 2] = vis;
 	}
 	imageStore (rawA, p, a);
 	imageStore (rawL, p, lv);
