@@ -32,7 +32,10 @@ private:
 	Orbiter *orbiter;
 	bool scanned = false;
 	std::string dir, sel, described;
-	std::vector<std::string> list;
+	struct Mission { std::string rel; bool recording; };
+	std::vector<Mission> list;
+	std::string missing; // (the chosen one's ships that are not installed)
+	bool recording = false; // (the chosen one flies itself)
 	std::vector<PosixLaunchpad::TextBlock> desc;
 	PosixLaunchpad::ScenarioInfo info;
 	char filter[64] = "";

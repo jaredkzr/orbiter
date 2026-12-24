@@ -318,6 +318,7 @@ PosixLaunchpad::ScenarioInfo PosixLaunchpad::ReadInfo (const std::string &path)
 		switch (sec) {
 		case ENV:
 			if (key == "System") ls >> inf.system;
+			else if (key == "Playback") { std::getline (ls, inf.playback); inf.playback = Trim (inf.playback); }
 			else if (key == "Date") {
 				std::string kind;
 				double v;
@@ -352,6 +353,8 @@ PosixLaunchpad::ScenarioInfo PosixLaunchpad::ReadInfo (const std::string &path)
 		}
 	}
 	flush ();
+	for (auto &s : ships)
+		if (std::find (inf.classes.begin (), inf.classes.end (), s.cls) == inf.classes.end ()) inf.classes.push_back (s.cls);
 	for (auto &s : ships) {
 		if (!focus.empty() && s.name != focus) continue;
 		inf.vessel = s.name;
