@@ -4,6 +4,13 @@
 #include "Fracture.h"
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
+#ifdef __linux__
+#include <sys/resource.h>
+#endif
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -228,11 +235,21 @@ bool CutTriangles ()
 namespace {
 	bool TimingOn () { static const bool on = [] { const char *e = getenv ("ORBITER_VK_FRACTURE_LOG"); return e && atoi (e) != 0; } (); return on; }
 	double Ms () { return std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now ().time_since_epoch ()).count (); }
+	/// this thread's page faults and time in the system so far
+	void Kernel (long &faults, double &ms)
+	{
+#ifdef __linux__
+		rusage u;
+		if (!getrusage (RUSAGE_THREAD, &u)) faults = u.ru_minflt, ms = u.ru_stime.tv_sec * 1e3 + u.ru_stime.tv_usec * 1e-3;
+#endif
+	}
 }
 
 Timing::Timing (const char *what)
 {
-	if (TimingOn ()) line = what, t0 = last = Ms ();
+	if (!TimingOn ()) return;
+	line = what, t0 = last = Ms ();
+	Kernel (faults, sys);
 }
 
 void Timing::Mark (const char *step)
@@ -246,7 +263,11 @@ void Timing::Mark (const char *step)
 
 Timing::~Timing ()
 {
-	if (!line.empty ()) oapiWriteLogV ("Fracture: %s total=%.1f ms", line.c_str (), Ms () - t0);
+	if (line.empty ()) return;
+	double t = Ms () - t0, s = 0.0;
+	long f = 0;
+	Kernel (f, s);
+	oapiWriteLogV ("Fracture: %s total=%.1f ms, %ld page faults, %.1f ms in the system", line.c_str (), t, f - faults, s - sys);
 }
 
 Field::Field (OBJHANDLE hVessel, double size, uint32_t seed): map(oapiGetVesselPartMap (hVessel)), seed(seed)
@@ -296,8 +317,26 @@ void Samples (const NTVERTEX *v, double h, const std::function<void (const VECTO
 		for (int j = 0; i + j <= n; j++) at (Pos (GridPoint (v, n, i, j)));
 }
 
-int Cut (const NTVERTEX *v, const VECTOR3 &ofs, const std::function<bool (const VECTOR3 &)> &side, double h,
-	std::vector<NTVERTEX> &keep, std::vector<NTVERTEX> &lose)
+namespace {
+	/// The two ends of a grid's edge in order (the same whichever triangle it is in: by position)
+	bool Swapped (const NTVERTEX &a, const NTVERTEX &b) { return std::tie (b.x, b.y, b.z) < std::tie (a.x, a.y, a.z); }
+	/// Where between p0 and p1 the side changes from s0
+	template <class F> double Crossing (const NTVERTEX &p0, const NTVERTEX &p1, F same)
+	{
+		double lo = 0.0, hi = 1.0;
+		for (int it = 0; it < 16; it++) {
+			double mid = 0.5 * (lo + hi);
+			if (same (Pos (p0) + (Pos (p1) - Pos (p0)) * mid)) lo = mid;
+			else hi = mid;
+		}
+		return 0.5 * (lo + hi);
+	}
+	uint32_t EdgeKey (int a, int b) { return a < b ? (uint32_t)a << 16 | (uint32_t)b : (uint32_t)b << 16 | (uint32_t)a; }
+
+/// (gridSide (index, point): the side of a corner of the grid; cross (a, b,
+/// p0, p1, s0): where the side changes between two, a and b their numbers)
+template <class G, class X>
+int CutWith (const NTVERTEX *v, double h, G gridSide, X cross, std::vector<NTVERTEX> &keep, std::vector<NTVERTEX> &lose)
 {
 	const int n = Divisions (v, h);
 	// the corners of a grid over it, and their sides
@@ -309,24 +348,17 @@ int Cut (const NTVERTEX *v, const VECTOR3 &ofs, const std::function<bool (const 
 		for (int j = 0; i + j <= n; j++) {
 			NTVERTEX &x = gv[at (i, j)];
 			x = GridPoint (v, n, i, j);
-			gs[at (i, j)] = side (Pos (x) + ofs) ? 1 : 0;
+			gs[at (i, j)] = gridSide (at (i, j), Pos (x)) ? 1 : 0;
 			any[gs[at (i, j)]] = true;
 		}
 	if (!any[0]) return 0;
 	if (!any[1]) return 1;
 	// where the side changes between two corners (the same whichever
 	// triangle the edge is in: from the first of them by position)
-	auto crossing = [&] (const NTVERTEX &a, bool sa, const NTVERTEX &b) {
-		bool swap = std::tie (b.x, b.y, b.z) < std::tie (a.x, a.y, a.z);
-		const NTVERTEX &p0 = swap ? b : a, &p1 = swap ? a : b;
-		bool s0 = swap ? !sa : sa;
-		double lo = 0.0, hi = 1.0;
-		for (int it = 0; it < 16; it++) {
-			double mid = 0.5 * (lo + hi);
-			if (side (Pos (p0) + (Pos (p1) - Pos (p0)) * mid + ofs) == s0) lo = mid;
-			else hi = mid;
-		}
-		return Lerp (p0, p1, 0.5 * (lo + hi));
+	auto crossing = [&] (int a, int b) {
+		const bool swap = Swapped (gv[a], gv[b]);
+		const NTVERTEX &p0 = gv[swap ? b : a], &p1 = gv[swap ? a : b];
+		return Lerp (p0, p1, cross (a, b, p0, p1, gs[swap ? b : a] != 0));
 	};
 	auto emit = [&] (const NTVERTEX &a, const NTVERTEX &b, const NTVERTEX &c, bool s) {
 		std::vector<NTVERTEX> &o = s ? keep : lose;
@@ -338,7 +370,7 @@ int Cut (const NTVERTEX *v, const VECTOR3 &ofs, const std::function<bool (const 
 		int q[3] = { a, b, c };
 		int k = gs[a] != gs[b] && gs[a] != gs[c] ? 0 : gs[b] != gs[a] && gs[b] != gs[c] ? 1 : 2;
 		int A = q[k], B = q[(k + 1) % 3], C = q[(k + 2) % 3];
-		NTVERTEX ab = crossing (gv[A], gs[A], gv[B]), ac = crossing (gv[A], gs[A], gv[C]);
+		NTVERTEX ab = crossing (A, B), ac = crossing (A, C);
 		emit (gv[A], ab, ac, gs[A]);
 		emit (ab, gv[B], gv[C], gs[B]);
 		emit (ab, gv[C], ac, gs[B]);
@@ -363,6 +395,109 @@ int Cut (const NTVERTEX *v, const VECTOR3 &ofs, const std::function<bool (const 
 	};
 	part (0, 0, n, true);
 	return 2;
+}
+}
+
+int Cut (const NTVERTEX *v, const VECTOR3 &ofs, const std::function<bool (const VECTOR3 &)> &side, double h,
+	std::vector<NTVERTEX> &keep, std::vector<NTVERTEX> &lose)
+{
+	return CutWith (v, h, [&] (int, const VECTOR3 &p) { return side (p + ofs); },
+		[&] (int, int, const NTVERTEX &p0, const NTVERTEX &p1, bool s0) {
+			return Crossing (p0, p1, [&] (const VECTOR3 &p) { return side (p + ofs) == s0; });
+		}, keep, lose);
+}
+
+void Remember (const NTVERTEX *v, const std::function<int (const VECTOR3 &)> &partAt, double h, Memo &memo)
+{
+	const int n = Divisions (v, h);
+	auto at = [n] (int i, int j) { return i * (n + 1) + j; };
+	std::vector<NTVERTEX> gv ((n + 1) * (n + 1));
+	memo.part.assign (gv.size (), -1);
+	memo.cross.clear ();
+	for (int i = 0; i <= n; i++)
+		for (int j = 0; i + j <= n; j++) {
+			gv[at (i, j)] = GridPoint (v, n, i, j);
+			memo.part[at (i, j)] = (int16_t)partAt (Pos (gv[at (i, j)]));
+		}
+	auto edge = [&] (int a, int b) {
+		if (memo.part[a] == memo.part[b]) return;
+		const bool swap = Swapped (gv[a], gv[b]);
+		const int i0 = swap ? b : a, i1 = swap ? a : b, k0 = memo.part[i0], k1 = memo.part[i1];
+		bool two = true;
+		double t = Crossing (gv[i0], gv[i1], [&] (const VECTOR3 &p) {
+			const int k = partAt (p);
+			two &= k == k0 || k == k1;
+			return k == k0;
+		});
+		memo.cross.push_back ({ EdgeKey (a, b), two ? (float)t : -1.0f }); // (17 bits: exact)
+	};
+	for (int i = 0; i <= n; i++)
+		for (int j = 0; i + j <= n; j++) {
+			if (i + j < n) edge (at (i, j), at (i, j + 1)), edge (at (i, j), at (i + 1, j));
+			if (i + j < n) edge (at (i + 1, j), at (i, j + 1));
+		}
+	std::sort (memo.cross.begin (), memo.cross.end ());
+}
+
+int Cut (const NTVERTEX *v, const Memo &memo, const std::function<bool (int)> &sideOf, const std::function<int (const VECTOR3 &)> &partAt, double h,
+	std::vector<NTVERTEX> &keep, std::vector<NTVERTEX> &lose)
+{
+	return CutWith (v, h, [&] (int i, const VECTOR3 &) { return sideOf (memo.part[i]); },
+		[&] (int a, int b, const NTVERTEX &p0, const NTVERTEX &p1, bool s0) {
+			const uint32_t key = EdgeKey (a, b);
+			auto it = std::lower_bound (memo.cross.begin (), memo.cross.end (), key, [] (const std::pair<uint32_t, float> &e, uint32_t k) { return e.first < k; });
+			if (it != memo.cross.end () && it->first == key && it->second >= 0.0f) return (double)it->second;
+			return Crossing (p0, p1, [&] (const VECTOR3 &p) { return sideOf (partAt (p)) == s0; });
+		}, keep, lose);
+}
+
+namespace {
+	class Background {
+	public:
+		Background ()
+		{
+			const unsigned n = std::clamp (std::thread::hardware_concurrency () / 3, 1u, 5u);
+			for (unsigned i = 0; i < n; i++) threads.emplace_back ([this] { Run (); });
+		}
+		~Background ()
+		{
+			{ std::lock_guard<std::mutex> lk (m); stop = true; jobs.clear (); }
+			cv.notify_all ();
+			for (auto &t : threads) t.join ();
+		}
+		void Add (std::function<void ()> &&job)
+		{
+			{ std::lock_guard<std::mutex> lk (m); jobs.push_back (std::move (job)); }
+			cv.notify_one ();
+		}
+	private:
+		void Run ()
+		{
+			std::unique_lock<std::mutex> lk (m);
+			for (;;) {
+				cv.wait (lk, [this] { return stop || !jobs.empty (); });
+				if (stop) return;
+				{
+					std::function<void ()> job = std::move (jobs.front ());
+					jobs.pop_front ();
+					lk.unlock ();
+					job ();
+				} // (what it held is let go here, unlocked)
+				lk.lock ();
+			}
+		}
+		std::vector<std::thread> threads;
+		std::deque<std::function<void ()>> jobs;
+		std::mutex m;
+		std::condition_variable cv;
+		bool stop = false;
+	};
+}
+
+void Later (std::function<void ()> job)
+{
+	static Background bg;
+	bg.Add (std::move (job));
 }
 
 double WallDepth (double vesselSize)

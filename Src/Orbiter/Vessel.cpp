@@ -5249,7 +5249,9 @@ void Vessel::PreparePieces () const
 	for (size_t j = 1; j < structure_.Parts().size(); j++)
 		if (!PartLost ((int)j)) ps.push_back (PiecePrep::Beyond (structure_, (int)j, part_lost));
 	ps.insert (ps.end(), w.begin(), w.end());
-	piece_prep->Want (std::move (ps), false);
+	// (low over a sea: what they show the water too)
+	const bool sea = proxyplanet && proxyplanet->GetSea () && sp.alt < 2e4;
+	piece_prep->Want (std::move (ps), sea);
 }
 
 int Vessel::BreakPart (int part, double vsep)

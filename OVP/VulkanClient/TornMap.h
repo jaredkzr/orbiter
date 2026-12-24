@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 class TornMap {
@@ -43,6 +44,8 @@ public:
 	/// The parts each triangle of a group lies in (bit i: part i), null if
 	/// the group's triangles are not cut
 	const std::vector<uint64_t> *Parts (size_t mesh, uint32_t grp) const;
+	/// What is known of a triangle across the parts (fracture::Cut), null if nothing
+	const fracture::Memo *Memo (size_t mesh, uint32_t grp, uint32_t tri) const;
 	const fracture::Field &Field () const { return field; }
 
 	/// Distance along a ray (|d| = 1, vessel frame, the meshes unposed) to
@@ -59,7 +62,7 @@ public:
 	size_t TriangleCount () const { return ntri; }
 
 private:
-	struct Grp { size_t first = 0; uint32_t ntri = 0; bool cut = false; std::vector<uint64_t> parts; };
+	struct Grp { size_t first = 0; uint32_t ntri = 0; bool cut = false; std::vector<uint64_t> parts; std::unordered_map<uint32_t, fracture::Memo> memo; };
 	struct Rec { Mesh m; std::vector<Grp> grp; };
 	void Run ();
 	void MakeGrid ();

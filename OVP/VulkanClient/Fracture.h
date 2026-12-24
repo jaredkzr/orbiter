@@ -40,6 +40,8 @@ namespace fracture {
 	private:
 		std::string line;
 		double t0 = 0.0, last = 0.0;
+		long faults = 0;
+		double sys = 0.0;
 	};
 
 	/// The torn surface between the parts of a vessel: the part at a point
@@ -68,6 +70,23 @@ namespace fracture {
 	/// added), 1 if none of it (none added), 2 if it was cut.
 	int Cut (const NTVERTEX *v, const VECTOR3 &ofs, const std::function<bool (const VECTOR3 &)> &side, double h,
 		std::vector<NTVERTEX> &keep, std::vector<NTVERTEX> &lose);
+
+	/// What Cut asks about a triangle, looked up once for every cut of it:
+	/// the part at each corner of its grid, and where along each edge of the
+	/// grid between two parts it changes (< 0: a third lies between them)
+	struct Memo {
+		std::vector<int16_t> part;
+		std::vector<std::pair<uint32_t, float>> cross; ///< (by the corners' numbers, ascending)
+	};
+	void Remember (const NTVERTEX *v, const std::function<int (const VECTOR3 &)> &partAt, double h, Memo &memo);
+	/// Cut with what was looked up (its side: sideOf the part there); the
+	/// same pieces to the bit
+	int Cut (const NTVERTEX *v, const Memo &memo, const std::function<bool (int)> &sideOf, const std::function<int (const VECTOR3 &)> &partAt, double h,
+		std::vector<NTVERTEX> &keep, std::vector<NTVERTEX> &lose);
+
+	/// Work for later (walls), on a few threads kept for it: in order of
+	/// asking, beside the frames
+	void Later (std::function<void ()> job);
 
 	/// The points at which Cut asks for the side of a triangle: where one
 	/// side has them all, it is not cut

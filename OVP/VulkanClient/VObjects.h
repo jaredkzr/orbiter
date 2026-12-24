@@ -144,8 +144,8 @@ private:
 	void ReadMeshTransform (UINT idx); // [parts]
 	void CutGroups ();
 	void BuildWalls (bool skin);
-	/// The walls, made from the triangles at the tear: at a break at once, for
-	/// a new pose on a thread (the old ones stay until they are done)
+	/// The walls, made from the triangles at the tear, on a thread: there a few
+	/// frames later (for a new pose the old ones stay until then)
 	struct WallJob {
 		std::vector<fracture::Tri> tris;
 		std::vector<std::pair<size_t, uint32_t>> srcs;   // (mesh and group of each source)
@@ -157,7 +157,6 @@ private:
 		void Run ();
 	};
 	std::shared_ptr<WallJob> wallJob;
-	std::vector<std::future<void>> wallThreads;       // (wallJob's, and those of jobs dropped meanwhile)
 	void FinishWalls (WallJob &job);
 	std::shared_ptr<TornMap> torn; // its skin's parts, found ahead (TornMap.h)
 	void PrepareTorn ();
@@ -261,6 +260,19 @@ private:
 	bool hidden = false;
 	std::unique_ptr<VkMesh> mesh;
 	std::vector<VkMesh::Part> built; // (Build's, for Finish)
+	/// the walls along its cut edges, made on a thread (a few frames later)
+	struct WallJob {
+		std::vector<fracture::Tri> tris;
+		std::shared_ptr<TornMap> torn; // (for the rays; null: among tris)
+		VECTOR3 ofs{};
+		uint64_t parts = 0;
+		double depth = 0.0; DWORD seed = 0;
+		std::vector<VkMesh::Part> made;
+		std::atomic<bool> done{ false };
+		void Run ();
+	};
+	std::shared_ptr<WallJob> wallJob;
+	std::unique_ptr<VkMesh> walls;
 	struct SrcMesh { MESHHANDLE hm; VECTOR3 ofs; Mat4 xf; bool mirrored; };
 	std::vector<SrcMesh> srcMeshes;  // (WarmSource's: the source vessel's meshes, for CutPiece)
 	bool warm = false;

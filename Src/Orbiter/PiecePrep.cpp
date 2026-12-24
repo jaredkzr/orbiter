@@ -151,7 +151,8 @@ void PiecePrep::Want (std::vector<Piece> &&ps, bool water)
 	{
 		std::lock_guard<std::mutex> lk (mtx);
 		queue.clear (); // (those not made yet of an earlier list: no longer the likely ones)
-		for (Piece &p : ps) queue.emplace_back (std::move (p), water);
+		for (const Piece &p : ps) queue.emplace_back (p, false);
+		if (water) for (const Piece &p : ps) queue.emplace_back (p, true); // (after the geometry of all)
 	}
 	if (!worker.joinable()) worker = std::thread ([this] { Run (); });
 	cv.notify_all ();

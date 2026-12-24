@@ -48,6 +48,13 @@ const std::vector<uint64_t> *TornMap::Parts (size_t mesh, uint32_t grp) const
 	return &recs[mesh].grp[grp].parts;
 }
 
+const fracture::Memo *TornMap::Memo (size_t mesh, uint32_t grp, uint32_t tri) const
+{
+	const Grp &g = recs[mesh].grp[grp];
+	auto it = g.memo.find (tri);
+	return it == g.memo.end () ? nullptr : &it->second;
+}
+
 void TornMap::Run ()
 {
 	fracture::Timing tim ("map of the skin");
@@ -86,6 +93,8 @@ void TornMap::Run ()
 					if (set != ACROSS) add (field.PartAt (r.m.xf.TransformPoint (p)));
 				});
 				gr.parts[k] = set;
+				if (set & (set - 1)) // (more than one part)
+					fracture::Remember (v, [&] (const VECTOR3 &p) { return field.PartAt (r.m.xf.TransformPoint (p)); }, field.Resolution (), gr.memo[k]);
 			} else add (field.PartAt (c));
 			triParts[gr.first + k] = set;
 		}
