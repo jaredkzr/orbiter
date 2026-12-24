@@ -4,9 +4,8 @@
 
 """Paints the payloads' textures (outside Blender): out/assetvenv/bin/python dgv_payload_paint.py <work dir> [<Textures dir>] [<names>]
 
-dgvl_blanket: quilted white insulation; dgvl_foil: gold film; dgvl_solar: solar cells; dgvl_alu: worn aluminium; dgvl_wood: the galley's
-laminate; dgvl_grip: floor and case covering; dgvl_decal: stencils and labels (alpha); dgvl_screen: small displays. All but the last two
-tile. No light or shadow is painted. DECAL: each label's place on its sheet, read by dgv_payloads.py."""
+dgvl_decal: stencils (alpha); dgvl_screen: small displays; dgvl_labels: printed labels (dgv_payload_labels.py); the tiling materials and the
+sheet of fasteners, stitching and wear: dgv_payload_mats.py. No light or shadow is painted. DECAL: each label's place on its sheet, read by dgv_payloads.py."""
 
 import math, os, subprocess, sys
 import numpy as np
@@ -20,41 +19,16 @@ SCREEN = {'panel': (0, 0, 512, 320), 'mode': (0, 330, 160, 80), 'lights': (170, 
 
 def main ():
 	from PIL import Image, ImageDraw
-	from scipy import ndimage as nd
 	import dgv_panel_paint as P
-	fbm, normals, pack, hexc, S01, font = P.fbm, P.normals, P.pack, P.hexc, P.S01, P.font
+	fbm, pack, hexc, font = P.fbm, P.pack, P.hexc, P.font
 	work = sys.argv[1]; tex = sys.argv[2] if len (sys.argv) > 2 and sys.argv[2] != '-' else None; want = sys.argv[3].split (',') if len (sys.argv) > 3 else None; os.makedirs (work, exist_ok=True); jobs = []
 	u8 = lambda a: Image.fromarray ((np.clip (a, 0, 1) * 255 + .5).astype (np.uint8))
 	def save (name, im, kind): p = os.path.join (work, name + '.png'); im.save (p, compress_level=1); jobs.append ((p, name, kind))
-	def put (name, c, h, gain, s, m): save (name, u8 (c), 'color'); save (name + '_norm', u8 (pack (*normals (h, gain))), 'normal'); save (name + '_rghn', u8 (s), 'gray'); save (name + '_metal', u8 (m), 'gray')
-	n = 1024; y, x = np.mgrid[0:n, 0:n].astype (np.float32); one = np.ones ((n, n), np.float32); on = lambda q: not want or q in want
-	ridge = lambda a: 1 - np.abs (a)
-	if on ('blanket'):          # 50 cm: four quilted fields, sewn, with buttons at the crossings and fine creases
-		k = n // 4; X, Y = (x % k) / k * 2 - 1, (y % k) / k * 2 - 1; e = np.minimum (1 - np.abs (X), 1 - np.abs (Y)); puff = np.clip (e * 3.2, 0, 1) ** .55
-		cr = nd.gaussian_filter (np.maximum (ridge (fbm (n, 90, 3, 301) * 2.2), 0) ** 6 + .7 * np.maximum (ridge (fbm (n, 60, 3, 302) * 2.4), 0) ** 6, 1.2, mode='wrap'); weave = (np.sin (x * math.pi / 2) * np.sin (y * math.pi / 2))
-		st = (np.minimum (1 - np.abs (X), 1 - np.abs (Y)) * k / 2 < 1.6) & (((x + y) % 10) < 6); h = 15 * puff + 2.6 * cr * np.clip (e * 6, 0, 1) + 1.6 * fbm (n, 120, 3, 303) + .12 * weave - 1.0 * st
-		d = fbm (n, 220, 4, 304); c = hexc ('#dcdad4') * (.96 + .025 * d - .035 * np.exp (-e * 14) - .05 * st + .012 * fbm (n, 3, 2, 305))[..., None]; put ('dgvl_blanket', c, h, .32, .34 + .04 * d + .06 * cr, .0 * one)
-	if on ('foil'):          # 60 cm: film with sharp creases between flat facets
-		r = np.random.default_rng (7); from scipy.spatial import cKDTree
-		def facets (k, amp, seed):
-			q = np.random.default_rng (seed); p = q.uniform (0, n, (k, 2)); g = q.normal (0, amp, (k, 2)); a = np.concatenate ([p + (i * n, j * n) for i in (-1, 0, 1) for j in (-1, 0, 1)]); _, i = cKDTree (a).query (np.stack ([x.ravel (), y.ravel ()], -1)); i = i.reshape (n, n); return g[i % k, 0], g[i % k, 1]
-		dx, dy = 0, 0
-		for k, a, s in ((60, .10, 1), (420, .16, 2), (2600, .13, 3)): u, v = facets (k, a, s); dx, dy = dx + nd.gaussian_filter (u, 1.3, mode='wrap'), dy + nd.gaussian_filter (v, 1.3, mode='wrap')
-		sew = np.minimum (np.minimum (x % 512, 512 - x % 512), np.minimum (y % 512, 512 - y % 512)); w = np.exp (-(sew / 9) ** 2); d = fbm (n, 260, 4, 306)
-		c = hexc ('#cf9c3c') * (.97 + .03 * d + .02 * fbm (n, 30, 3, 307))[..., None]; save ('dgvl_foil', u8 (c), 'color'); save ('dgvl_foil_norm', u8 (pack (dx * (1 - .5 * w), dy * (1 - .5 * w))), 'normal'); save ('dgvl_foil_rghn', u8 (.74 + .04 * d - .18 * w), 'gray'); save ('dgvl_foil_metal', u8 (.92 * one), 'gray')
-	if on ('solar'):          # 48 cm: six by six cells, dark blue, with their silver fingers
-		k = n / 6; X, Y = x % k, y % k; e = np.minimum (np.minimum (X, k - X), np.minimum (Y, k - Y)); cut = np.minimum (X, k - X) + np.minimum (Y, k - Y); cell = S01 (2.2, 3.4, e) * S01 (16, 18, cut); tone = np.random.default_rng (5).normal (0, 1, (6, 6))[(y // k).astype (int) % 6, (x // k).astype (int) % 6]
-		fin = (np.abs ((Y % 14.2) - 7.1) < .55) * .55; bus = np.maximum (np.abs (X - k * .3) < 1.7, np.abs (X - k * .7) < 1.7); s_ = np.clip (np.maximum (fin, bus), 0, 1) * cell
-		c = hexc ('#17171a') * (1 - cell)[..., None] + (hexc ('#0c1a40') * (1 + .10 * tone + .06 * fbm (n, 24, 3, 308))[..., None]) * cell[..., None]; c = c + (hexc ('#a9abb0') - c) * s_[..., None]; put ('dgvl_solar', c, 1.2 * nd.gaussian_filter (cell, .8, mode='wrap'), .3, .80 * cell + .35 * (1 - cell), .55 * s_)
-	if on ('alu'):          # 40 cm: anodised plate, brushed one way, rubbed and scratched
-		b = fbm (n, 60, 3, 311, ax=(.04, 8)); d = fbm (n, 200, 4, 312); im = Image.new ('L', (n, n)); q = ImageDraw.Draw (im); r = np.random.default_rng (3)
-		for _ in range (150): a, l, u, v = r.normal (0, .5), r.exponential (34) + 6, r.uniform (0, n), r.uniform (0, n); q.line ((u, v, u + l * math.cos (a), v + l * math.sin (a)), fill=int (r.uniform (50, 200)))
-		sc = nd.gaussian_filter (np.asarray (im, np.float32) / 255, .5); c = hexc ('#b4b6ba') * (.95 + .03 * b + .03 * d + .10 * sc)[..., None]; put ('dgvl_alu', c, .35 * b - .9 * sc, .3, .50 + .05 * b + .06 * d - .10 * sc, (.80 - .06 * d))
-	if on ('wood'):          # 60 cm: a pale laminate, its grain along v
-		g = fbm (n, 300, 5, 321, ax=(9, .10)); f = fbm (n, 40, 3, 322, ax=(9, .06)); po = np.maximum (0, fbm (n, 8, 2, 323, ax=(8, .5)) - .85); t = np.sin (x / n * 2 * math.pi * 7 + 3.2 * fbm (n, 500, 2, 324, ax=(3, .8)))
-		c = hexc ('#c39a68') * (.93 + .055 * g + .035 * f + .03 * t - .16 * po)[..., None]; put ('dgvl_wood', c, .5 * f - 1.5 * po, .12, .46 + .03 * f - .08 * po, .0 * one)
-	if on ('grip'):          # 16 cm: a hard-wearing cover with a small raised pattern
-		k = 32; X, Y = (x + (y // k % 2) * k / 2) % k - k / 2, y % k - k / 2; bump = S01 (9.5, 6.5, np.hypot (X, Y * 1.0)); d = fbm (n, 260, 4, 331); c = hexc ('#8e9094') * (.93 + .05 * bump + .012 * d + .02 * fbm (n, 2, 1, 332))[..., None]; put ('dgvl_grip', c, 2.2 * bump + .3 * fbm (n, 3, 2, 333), .28, .30 + .10 * bump + .015 * d, .0 * one)
+	on = lambda q: not want or q in want
+	def tiled (name, c, dx, dy, s, m): save (name, u8 (c), 'color'); save (name + '_norm', u8 (pack (dx, dy)), 'normal'); save (name + '_rghn', u8 (s), 'gray'); save (name + '_metal', u8 (m) if np.ptp (m) > .004 else u8 (m[:16, :16]), 'gray')
+	import dgv_payload_mats, dgv_payload_labels
+	dgv_payload_mats.paint (on, tiled, save, u8, P)
+	if on ('labels'): dgv_payload_labels.paint (save, P)
 	if on ('decal'):
 		K = 2; im = Image.new ('L', (DW * K, DH * K)); q = ImageDraw.Draw (im); col = np.zeros ((DH, DW, 3), np.float32); dark, red, white = hexc ('#23262b'), hexc ('#b3231b'), hexc ('#e9e9e6')
 		def box (k): return DECAL[k]
@@ -65,7 +39,7 @@ def main ():
 		for i in (1, 2, 3): text ('stow%d' % i, 'S%d' % i, 44)
 		for i in (1, 2): text ('suit%d' % i, 'EVA %d' % i, 64)
 		text ('bunk', 'PULL TO LOWER', 32); text ('light', 'DAY   NIGHT', 36); text ('pack', 'SUPPLY PACK', 104); text ('ext', 'FIRE', 60, white); text ('day', 'DAY', 34)
-		u, v, w, h = box ('stripes'); col[v:v + h, u:u + w] = hexc ('#d9a514'); [q.polygon ([((u + a) * K, v * K), ((u + a + 32) * K, v * K), ((u + a + 32 - 64) * K, (v + h) * K), ((u + a - 64) * K, (v + h) * K)], fill=255) for a in range (0, w + 64, 64)]
+		u, v, w, h = box ('stripes'); col[v:v + h, u:u + w] = hexc ('#d9a514'); [q.polygon ([((u + a) * K, v * K), ((u + a + 32) * K, v * K), ((u + a + 32 - 64) * K, (v + h) * K), ((u + a - 64) * K, (v + h) * K)], fill=255) for a in range (0, w + 64, 64)]; q.rectangle ([(u + w) * K, v * K, (u + w + 80) * K, (v + h) * K], fill=0)
 		u, v, w, h = box ('cold'); col[v:v + h, u:u + w] = red; q.polygon ([((u + w / 2) * K, (v + 12) * K), ((u + w - 10) * K, (v + h - 24) * K), ((u + 10) * K, (v + h - 24) * K)], outline=255, width=16 * K); q.text (((u + w / 2) * K, (v + h * .64) * K), '−253°', font=font (62, True, K), fill=255, anchor='mm')
 		u, v, w, h = box ('arrow'); col[v:v + h, u:u + w] = dark; q.polygon ([((u + a) * K, (v + b) * K) for a, b in ((80, 10), (150, 110), (105, 110), (105, 290), (55, 290), (55, 110), (10, 110))], fill=255)
 		u, v, w, h = box ('plate'); col[v:v + h, u:u + w] = dark; [q.text (((u + 10) * K, (v + 24 + 40 * i) * K), s, font=font (28, i == 0, K), fill=255, anchor='lm') for i, s in enumerate (('DGV PAYLOAD', 'MASS  SEE MANIFEST', 'LIMIT  3 g / 5 g', 'TRUNNIONS  4', 'INSPECTED  2001'))]

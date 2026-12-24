@@ -10,14 +10,14 @@
 
 namespace dgvsafety {
 
-static UINT Body[] = {14, 15, 16, 17, 18, 19, 20, 21, 22, 66}, BodyMod[] = {4, 5, 6, 7, 8, 9, 10, 11, 12};
+static UINT Body[] = {22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 96, 104, 105, 114}, BodyMod[] = {8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 25, 27};
 const UINT NBody = sizeof Body / sizeof *Body, NBodyMod = sizeof BodyMod / sizeof *BodyMod;
-static UINT Access1[] = {0, 1, 2, 3, 64};
-static UINT Access2[] = {4, 5, 6, 7, 65};
-static UINT MasksL[] = {50, 51, 52, 68};
-static UINT MasksR[] = {53, 54, 55, 69};
-static UINT MaskP[] = {47, 48, 49, 67};
-static UINT Access3[] = {0, 1, 2, 3, 13};
+static UINT Access1[] = {0, 1, 2, 3, 4, 5, 6, 7, 94, 100, 101, 112};
+static UINT Access2[] = {8, 9, 10, 11, 12, 13, 14, 15, 95, 102, 103, 113};
+static UINT MasksL[] = {70, 71, 72, 73, 74, 75, 76, 77, 98, 108, 109, 122};
+static UINT MasksR[] = {78, 79, 80, 81, 82, 83, 84, 85, 99, 110, 111, 123};
+static UINT MaskP[] = {62, 63, 64, 65, 66, 67, 68, 69, 97, 106, 107, 121};
+static UINT Access3[] = {0, 1, 2, 3, 4, 5, 6, 7, 21, 23, 24, 26};
 
 // what opens (DgvMove.h); the last: in the living module
 const dgvmove::Move MOVE[] = {
@@ -32,11 +32,11 @@ enum { ACCESS1, ACCESS2, MASKSL, MASKSR, MASKP, ACCESS3, NMOVE };
 
 // the fuse panel: each fuse, its lamp green, red, dark; the spares
 const int NFUSE = 6, NSPARE = 4;
-inline const std::vector<unsigned> FUSE[6] = {{29, 30}, {31, 32}, {33, 34}, {35, 36}, {37, 38}, {39, 40}};
-inline const std::vector<unsigned> GOOD[6] = {{41}, {42}, {43}, {44}, {45}, {46}};
-inline const std::vector<unsigned> BAD[6] = {{8}, {9}, {10}, {11}, {12}, {13}};
-inline const std::vector<unsigned> DARK[6] = {{23}, {24}, {25}, {26}, {27}, {28}};
-inline const std::vector<unsigned> SPARE[4] = {{56, 57}, {58, 59}, {60, 61}, {62, 63}};
+inline const std::vector<unsigned> FUSE[6] = {{44, 45, 115}, {46, 47, 116}, {48, 49, 117}, {50, 51, 118}, {52, 53, 119}, {54, 55, 120}};
+inline const std::vector<unsigned> GOOD[6] = {{56}, {57}, {58}, {59}, {60}, {61}};
+inline const std::vector<unsigned> BAD[6] = {{16}, {17}, {18}, {19}, {20}, {21}};
+inline const std::vector<unsigned> DARK[6] = {{38}, {39}, {40}, {41}, {42}, {43}};
+inline const std::vector<unsigned> SPARE[4] = {{86, 87, 124}, {88, 89, 125}, {90, 91, 126}, {92, 93, 127}};
 const person::Vec FUSE_AT[NFUSE] = {{0.1700, 1.4430, 3.9255}, {0.1230, 1.4430, 3.9255}, {0.0760, 1.4430, 3.9255}, {0.0290, 1.4430, 3.9255}, {-0.0180, 1.4430, 3.9255}, {-0.0650, 1.4430, 3.9255}};
 
 // the louvres of the three access panels: where smoke comes out
@@ -50,7 +50,7 @@ const double MASK_GYR = 0.050, MASK_BOUNCE = 0.18, HOSE_R = 0.0032;
 const int HOSE_RINGS = 17;
 
 // dgvp_smoke.msh: groups and how many quads; a vertex x = -1.75 + 0.125 i, y > 0: right, z > 0: down
-const unsigned G_SMOKE = 2, G_MIST = 1, G_FLAME = 0;
+const unsigned G_SMOKE = 0, G_MIST = 1, G_FLAME = 2;
 const int NQ[3] = {28, 24, 4};
 
 } // namespace dgvsafety

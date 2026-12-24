@@ -18,49 +18,72 @@ from dgv_payloads import *
 F0 = Fr ((0, 0, 0), X, Y, Z)
 WALL = 3.909          # the bulkhead's face, its way out ahead
 RACK = A3 (.655, 1.200, WALL)
-def ring (g, z, r, t=.0006, w=.002): turned (g, Fr ((0, 0, z), X, Y, Z), [(r, 0), (r + t, .0003), (r + t, w - .0003), (r, w)], 'plate', 24, (0, 0))
+def band (M, name, f, r, w, part='Body', at=0.0, n=14):
+	"""a printed label bent along a circle on a flat side, f.z out of it"""
+	a, b, c, d, _ = LABELS[name]; h = w * d / c; t = w / r; T_ = np.linspace (-t / 2, t / 2, n); P = [[f (q * math.cos (at + s), q * math.sin (at + s), .0003) for s in T_] for q in (r + h / 2, r - h / 2)]
+	sheet (M ('print', part), P, [[((a + c * i / (n - 1)) / LSW, (b + d * k) / LSH) for i in range (n)] for k in (0, 1)], f.z)
+def elastic (M, f, x, v, w, h, wide=.013, z=.0096, part='Body'):
+	"""an elastic band over a thing w wide and h high on a rack's face, sewn down at both ends"""
+	k = w / 2; q = smooth ([(-k - .010, z), (-k - .004, z), (-k * .96, z + .004 + h * .25), (-k * .62, z + h * .90), (0, z + h), (k * .62, z + h * .90), (k * .96, z + .004 + h * .25), (k + .004, z), (k + .010, z)], 5)
+	ribbon (M ('strap', part), [f (x + a, v, c) for a, c in q], f.y, wide, .0013)
+	for s in (1, -1): slab (M ('webbing', part), Fr (f (x + s * (k + .009), v, z - .0004), f.x, f.y, f.z), .009, wide + .002, 0, .0020, 'plate', .001, .0005, 1, 2); strip (M, 'zigzag', f (x + s * (k + .009), v + wide * .42, z + .0016), f (x + s * (k + .009), v - wide * .42, z + .0016), f.x, f.z, .005, part, out=.0002)
+def backplate (M, f, w, h):
+	"""a rack's plate on the bulkhead: anodised, with a loop-lined field and quarter-turn fasteners"""
+	slab (M ('anod'), f, w, h, 0, .0080, 'plate', .014, .0022, 3, 6); slab (M ('slate'), f, w - .006, h - .006, .004, .0085, 'plate', .012, .0012, 2, 6); fast (M, [f (a, b, .0085) for a in (-w / 2 + .011, 0, w / 2 - .011) for b in (-h / 2 + .0095, h / 2 - .0095)], f.z, 'dzus', .0115, up=f.y)
 
 def pen (M):
-	"""a pressurised pen: a knurled barrel, a steel tip and button, its clip"""
-	turned (M ('dark'), F0, [(.0030, -.052), (.0048, -.047), (.0052, -.030), (.0052, .048), (.0046, .052)], 'plate', 24, (1, 1)); turned (M ('alu'), F0, [(.0006, -.0665), (.0011, -.0640), (.0030, -.0560), (.0041, -.0505)], 'plate', 20, (1, 1)); turned (M ('alu'), F0, [(.0030, .051), (.0030, .0625), (.0024, .0635)], 'plate', 18, (0, 1))
-	for z in np.arange (-.044, -.022, .0028): ring (M ('alu'), z, .0050, .0005, .0012)
-	ring (M ('orange'), .040, .0052, .0005, .005); slab (M ('alu'), Fr ((0, .0072, .030), X, Z, Y), .0038, .040, 0, .0011, 'plate', .0018, .0004); slab (M ('alu'), Fr ((0, .0048, .0485), X, Z, Y), .0038, .0045, 0, .0030, 'plate', .001, .0004)
+	"""a pressurised pen: a steel tip, a grooved grip, a satin barrel with its clip, the button"""
+	turned (M ('milled'), F0, [(.00035, -.0668), (.0006, -.0664), (.0007, -.0652), (.0012, -.0648), (.0014, -.0636), (.0030, -.0572), (.0041, -.0520), (.0046, -.0500), (.0046, -.0490)], 'plate', 24, (1, 0))
+	turned (M ('knurl'), F0, [(.0046, -.0492), (.0050, -.0486)] + ribs (-.0470, -.0240, 12, .00485, .00035) + [(.0050, -.0232), (.0050, -.0228)], 'plate', 28, (0, 0)); turned (M ('anodark'), F0, [(.0050, -.0229), (.0053, -.0225), (.0053, .0360), (.0050, .0364)], 'plate', 32, (0, 0)); turned (M ('orange'), F0, [(.0049, .0362), (.0052, .0366), (.0052, .0392), (.0049, .0396)], 'plate', 28, (0, 0))
+	turned (M ('anodark'), F0, [(.0050, .0394), (.0053, .0398), (.0053, .0470), (.0049, .0500), (.0042, .0520), (.0034, .0524)], 'plate', 32, (0, 0)); turned (M ('milled'), F0, [(.0030, .0515), (.0030, .0610), (.0027, .0628), (.0019, .0636), (0, .0637)], 'plate', 22, (0, 0))
+	c = M ('milled'); solid (c, [[A3 (x, y + t, z) for x, t in ((-.0021, 0), (.0021, 0), (.0021, .0007), (.0017, .0009), (-.0017, .0009), (-.0021, .0007))] for z, y in ((.0510, .0036), (.0505, .0064), (.0490, .0075), (.0460, .0078), (.0200, .0066), (.0145, .0058), (.0125, .0056), (.0105, .0064))], 'plate')
+	print_ (M, 'pen', Fr ((-.0052, 0, .006), Z, -Y, -X), w=.030, out=.0001); piece (M, 'scratch1', Fr ((.0049, .002, .010), Z, Y, X), .018, .004, out=.0005)
 	return [((0, 0, z), .0056) for z in np.linspace (-.059, .057, 7)], .036, .30
 
 def torch (M):
-	"""a small torch: a ribbed barrel, the head with its lens ahead, a tail switch, a cord loop"""
-	g = M ('dark'); turned (g, F0, [(.0112, -.062), (.0125, -.060), (.0125, .026), (.0172, .038), (.0180, .042), (.0180, .058), (.0168, .0605)], 'plate', 36, (1, 0)); turned (M ('alu'), F0, [(.0168, .0600), (.0160, .0610), (.0150, .0600), (.0150, .0560)], 'plate', 36, (0, 0))
-	turned (M ('glass'), F0, [(.0150, .0565), (.0149, .0566)], 'plate', 28, (0, 1)); lamp (M, (0, 0, .0569), Z, .0205, .0205, 'Lens', up=Y, mat='night')
-	for z in np.arange (-.044, .014, .0052): ring (M ('grip'), z, .0123, .0011, .0032)
-	for a in np.arange (12) * math.pi / 6: r = X * math.cos (a) + Y * math.sin (a); slab (g, Fr (r * .0178 + Z * .050, np.cross (Z, r), Z, r), .0042, .013, 0, .0014, 'plate', .001, .0005)
-	turned (M ('orange'), Fr ((0, 0, -.062), X, Y, -Z), [(.0075, 0), (.0072, .0022), (.0050, .0032)], 'plate', 24); slab (M ('orange'), Fr ((0, .0120, .020), X, Z, Y), .009, .012, 0, .0022, 'plate', .002, .0008)
+	"""a small torch: a knurled barrel, cooling fins, the head with its reflector and lens ahead, a side switch, a tail cap with a cord"""
+	g = M ('anodark'); turned (g, F0, [(.0106, -.0620), (.0118, -.0616), (.0124, -.0605), (.0124, -.0530), (.0118, -.0526), (.0118, -.0516), (.0123, -.0512), (.0123, -.0490)], 'plate', 44, (0, 0)); turned (M ('knurl'), F0, [(.0123, -.0490), (.0128, -.0484), (.0128, -.0010), (.0123, -.0004)], 'plate', 44, (0, 0))
+	turned (g, F0, [(.0123, -.0006), (.0123, .0100)] + ribs (.0100, .0220, 4, .0123, .0022, .30) + [(.0123, .0225), (.0126, .0240), (.0168, .0360), (.0177, .0390), (.0180, .0415), (.0180, .0580), (.0176, .0602), (.0168, .0610), (.0160, .0606), (.0156, .0590), (.0155, .0575)], 'plate', 48, (0, 0))
+	turned (M ('mirror'), F0, [(.0155, .0586), (.0135, .0545), (.0095, .0505), (.0040, .0482), (.0030, .0482)], 'plate', 36, (0, 0)); slab (M ('yellow'), Fr ((0, 0, .0478), X, Y, Z), .0042, .0042, 0, .0008, 'plate', .0004, .0002, 1, 1); turned (M ('clear'), F0, [(.0156, .0585), (.0080, .0588), (0, .0589)], 'plate', 32, (0, 0)); lamp (M, (0, 0, .0569), Z, .0205, .0205, 'Lens', up=Y, mat='night')
+	for a in np.arange (10) * math.pi / 5: r = X * math.cos (a) + Y * math.sin (a); slab (M ('rubber'), Fr (r * .01795 + Z * .0498, np.cross (Z, r), Z, r), .0044, .0125, 0, .0008, 'plate', .0018, .0004, 1, 4)
+	b = Fr ((0, .0121, .0045), X, Z, Y); slab (M ('rubber'), b, .0135, .0135, -.002, .0016, 'plate', .0055, .0006, 1, 6); turned (M ('orange'), Fr (b (0, 0, .0010), X, Z, Y), [(.0048, 0), (.0046, .0014), (.0036, .0019), (.0030, .0017), (0, .0016)], 'plate', 24)
+	turned (M ('rubber'), Fr ((0, 0, -.0615), X, Y, -Z), [(.0108, 0), (.0104, .0010), (.0080, .0016), (.0074, .0010), (.0070, .0010), (.0062, .0018), (0, .0021)], 'plate', 30); turned (M ('milled'), F0, [(.0123, -.0570), (.0133, -.0566), (.0133, -.0544), (.0123, -.0540)], 'plate', 36, (0, 0)); slab (M ('milled'), Fr ((0, -.0125, -.0555), X, Z, -Y), .0060, .0034, 0, .0040, 'plate', .0012, .0008, 1, 3)
+	tube (M ('strap'), smooth ([A3 (.0022, -.0148, -.0555), A3 (.0050, -.0140, -.0610), A3 (.0035, -.0110, -.0665), A3 (-.0035, -.0110, -.0665), A3 (-.0050, -.0140, -.0610), A3 (-.0022, -.0148, -.0555)], 5), .0008, 'plate', 6); print_ (M, 'torch', Fr ((-.0179, 0, .0498), -Y, Z, -X) if 0 else Fr ((-.0128, 0, -.025), Z, -Y, -X), w=.040, out=.0002)
+	piece (M, 'scratch0', Fr ((.0181, 0, .049), Y, Z, X), .010, .012, out=.0002)
 	return [((0, 0, z), r) for z, r in ((-.050, .0125), (-.026, .0125), (-.002, .0125), (.022, .0130), (.044, .0180))], .036, .30
 
 def tape (M):
-	"""a roll of grey tape, its end turned up"""
-	f = Fr ((0, 0, 0), Z, X, Y); turned (M ('grey'), f, [(.0390, -.012), (.0480, -.012), (.0482, -.0115), (.0482, .0115), (.0480, .012), (.0390, .012)], 'plate', 56, (0, 0)); turned (M ('case'), f, [(.0390, .012), (.0372, .012), (.0372, -.012), (.0390, -.012)], 'plate', 56, (0, 0))
-	for r in (.0415, .0440, .0462): [turned (M ('dark'), Fr (Y * s * .01205, Z, X * s, Y * s), [(r, -.0002), (r + .0003, .0001), (r + .0006, -.0002)], 'plate', 56, (0, 0)) for s in (1, -1)]
-	slab (M ('grey'), Fr ((0, 0, .0492), Y, unit (X + .35 * Z), unit (Z - .35 * X)), .023, .020, -.0003, .0003, 'plate', .001, .0001, low=True, caps=(1, 1))
-	return [((.040 * math.cos (a), 0, .040 * math.sin (a)), .0120) for a in np.arange (8) * math.pi / 4], .038, .25
+	"""a roll of grey cloth tape on its cardboard core, part of it used, its end turned up"""
+	f = Fr ((0, 0, 0), Z, X, Y); d = M ('duct'); turned (d, f, [(.0398, -.0117), (.0425, -.0120), (.0455, -.0118), (.0474, -.0119), (.0481, -.0115), (.0483, -.0105), (.0483, .0105), (.0481, .0115), (.0474, .0119), (.0455, .0118), (.0425, .0120), (.0398, .0117)], 'plate', 72, (0, 0))
+	turned (M ('kraft'), f, [(.0398, .0116), (.0396, .0124), (.0374, .0124), (.0371, .0118), (.0371, -.0118), (.0374, -.0124), (.0396, -.0124), (.0398, -.0116)], 'plate', 64, (0, 0)); [turned (M ('rubber'), Fr (Y * s * .01185, Z, X * s, Y * s), [(r, -.0002), (r + .00015, .0002), (r + .0003, -.0002)], 'plate', 64, (0, 0)) for s in (1, -1) for r in (.0412, .0436, .0451, .0467)]
+	[band (M, 'tape', Fr (Y * s * .0121, Z, X * s, Y * s), .0385 if 0 else .0440, .056, at=a) for s, a in ((1, 1.2), (-1, 2.4))]
+	T_ = [(-.30, .0000), (-.18, .0002), (-.08, .0010), (0, .0030), (.06, .0062), (.10, .0098)]; ribbon (d, [f ((.0484 + h) * math.cos (a), (.0484 + h) * math.sin (a), 0) for a, h in T_], Y, .0228, .0004); return [((.040 * math.cos (a), 0, .040 * math.sin (a)), .0120) for a in np.arange (8) * math.pi / 4], .038, .25
 
 def tool (M):
-	"""a multitool, folded: two handles, the pliers' jaws ahead, pivots, a lanyard ring"""
-	for s in (1, -1): slab (M ('alu'), Fr ((s * .0088, 0, -.012), X, Z, Y), .0150, .092, -.0085, .0085, 'plate', .006, .002, low=True, caps=(1, 1)); slab (M ('dark'), Fr ((s * .0088, .0083, -.014), X, Z, Y), .0085, .062, 0, .0012, 'plate', .004, .0005); slab (M ('dark'), Fr ((s * .0088, -.0083, -.014), X, Z, -Y), .0085, .062, 0, .0012, 'plate', .004, .0005); solid (M ('grey'), [[A3 (s * x, y, z) for x, y in ((.0006, -h), (w, -h), (w, h), (.0006, h))] for z, w, h in ((.030, .0110, .0050), (.045, .0105, .0050), (.060, .0070, .0040), (.072, .0030, .0026))], 'plate')
-	turned (M ('alu'), Fr ((0, -.0068, .038), X, Z, Y), [(.0052, 0), (.0055, .0004), (.0055, .0132), (.0050, .0136)], 'plate', 24, (1, 1)); [turned (M ('alu'), Fr ((s * .0088, .0083, z), X, Z, Y), [(.0032, 0), (.0030, .0014)], 'plate', 16) for s in (1, -1) for z in (-.052, .028)]
-	tube (M ('alu'), [A3 (.0088 + .0062 * math.cos (a), 0, -.0630 + .0062 * math.sin (a)) for a in np.arange (18) * math.pi / 9], .0010, 'plate', 8, closed=True)
+	"""a multitool, folded: two steel handles with their blades in them, the pliers' jaws ahead, pivots, a lanyard ring"""
+	mi, ad, st = M ('milled'), M ('anodark'), M ('alu')
+	for s in (1, -1):
+		x = s * .0089
+		for e in (1, -1):          # the handle's two cheeks, a dark inlay with grooves, the pivots' screws
+			f = Fr ((x, e * .0068, -.0115), X, Z * e, Y * e) if 0 else Fr ((x, e * .0066, -.0115), X, Z, Y * e); slab (mi, f, .0150, .0930, 0, .0020, 'plate', .0055, .0009, 2, 6, caps=(1, 1)); slab (ad, on (f, 0, -.002), .0088, .0600, .0018, .0024, 'plate', .0035, .0003, 1, 5)
+			for k in range (7): slab (M ('rubber'), on (f, 0, -.026 + .0070 * k + (.0 if e * s > 0 else .0)), .0062, .0014, .0020, .0026, 'plate', .0006, .0002, 1, 2) if not (e > 0 and s > 0) else None
+			for z in (-.0405, .0400): turned (st, on (f, 0, z, .0018), [(.0036, 0), (.0036, .0005), (.0031, .0010), (.0016, .0010), (.0014, .0003), (0, .0003)], 'plate', 22, (0, 0)); fast (M, [f (0, z, .0026)], f.z, 'torx', .0038, up=Z, out=.0004)
+		for k, (y, a, b) in enumerate (((-.0047, -.052, .026), (-.0016, -.049, .020), (.0016, -.054, .028), (.0047, -.047, .024))):          # its blades, folded in: their backs, a nail's nick in each
+			slab (st, Fr ((x, y, (a + b) / 2), X, Z, Y), .0126 - .0012 * (k % 2), b - a, -.0010, .0010, 'plate', .003, .0004, 1, 4, low=True, caps=(1, 1))
+		slab (M ('rubber'), Fr ((x - s * .0020, 0, -.0115), X, Z, Y), .0090, .084, -.0066, .0066, 'plate', .002, .0002, 1, 1, low=True, caps=(1, 1))
+		jaw = ((.0290, .0112, .0052), (.0400, .0113, .0053), (.0480, .0104, .0050), (.0560, .0082, .0044), (.0640, .0056, .0036), (.0705, .0038, .0029), (.0725, .0030, .0024))          # half the pliers, its inner side towards the other
+		solid (st, [[A3 (s * x_, y_, z) for x_, y_ in ((.0004, -h * .8), (.0010, -h), (w * .62, -h), (w * .92, -h * .72), (w, -h * .3), (w, h * .3), (w * .92, h * .72), (w * .62, h), (.0010, h), (.0004, h * .8))] for z, w, h in jaw], 'plate')
+	print_ (M, 'tool', Fr ((.0089, .0090, -.0125), Z, X * -1, Y) if 0 else Fr ((.0089, .0090, -.0135), -Z, X, Y), w=.044, out=.0002); turned (mi, Fr ((0, -.0064, .0385), X, Z, Y), [(0, -.0002), (.0050, 0), (.0056, .0008), (.0056, .0120), (.0050, .0128), (.0026, .0128), (.0022, .0120), (0, .0120)], 'plate', 28, (0, 0)); fast (M, [A3 (0, .0066, .0385)], Y, 'torx', .0044, up=Z, out=.0002)
+	tube (st, [A3 (.0089 + .0058 * math.cos (a), 0, -.0615 + .0058 * math.sin (a)) for a in np.arange (24) * math.pi / 12], .0009, 'plate', 8, closed=True); piece (M, 'scratch2', Fr ((-.0089, .0091, -.012), Z, X, Y), .060, .010, out=.0002)
 	return [((x, 0, z), .0095) for x in (.0075, -.0075) for z in (-.048, -.012, .024)] + [((0, 0, .058), .0065)], .037, .30
 
 def drink (M):
 	"""a drink pouch with its straw"""
-	pouch (M, 'Body', A3 (0, -.013, -.012), X, Z, Y, .078, .120, 'blue'); Pad (Fr (A3 (0, -.013, -.012), -X, Z, -Y), .078, .120, .0035, m=4.5, e=2.2).make (M ('pouch'), None, 13, 13); return [((x, 0, z), .0125) for x in (.024, -.024) for z in (-.056, -.012, .032)] + [((0, .004, .074), .006)], .040, .18
+	drinkpouch (M, 'Body', A3 (0, -.0115, -.012), X, Z, Y, .078, .120, 'blue', 'coffee', True); return [((x, 0, z), .0125) for x in (.024, -.024) for z in (-.056, -.012, .032)] + [((0, .004, .074), .006)], .040, .18
 
 def ext (M):
 	"""the extinguisher: water mist, a red bottle with its handle, a gauge, the nozzle ahead (y)"""
-	g = M ('red'); turned (g, F0, [(.030, -.150), (.040, -.146), (.0445, -.134), (.0445, .066), (.040, .084), (.026, .098), (.017, .102)], 'plate', 40, (1, 1)); turned (M ('dark'), F0, [(.0452, -.128), (.0452, -.112)], 'plate', 40, (0, 0)); turned (M ('white'), F0, [(.0449, -.060), (.0452, -.058), (.0452, .012), (.0449, .014)], 'plate', 40, (0, 0))
-	h = M ('dark'); turned (h, F0, [(.017, .100), (.017, .118), (.013, .124)], 'plate', 24, (1, 1)); slab (h, Fr ((0, -.020, .134), X, Y, Z), .018, .094, -.004, .004, 'plate', .006, .002, low=True, caps=(1, 1)); slab (M ('alu'), Fr ((0, -.026, .152), X, unit (A3 (0, 1, .16)), unit (A3 (0, -.16, 1))), .016, .090, -.0025, .0025, 'plate', .006, .0015, low=True, caps=(1, 1)); turned (h, Fr ((-.012, .012, .142), Y, Z, X), [(.006, 0), (.006, .024)], 'plate', 14, (1, 1))
-	turned (h, Fr ((0, .012, .128), X, Z, Y), [(.009, 0), (.009, .030), (.0075, .034), (.0075, .046), (.013, .062), (.0115, .062), (.004, .050)], 'plate', 24, (1, 1)); q = Fr ((.016, .002, .112), Y, Z, X); turned (M ('alu'), q, [(.0115, 0), (.0115, .006), (.0100, .008)], 'plate', 24); turned (M ('white'), q, [(.0092, .0080), (.0090, .0083)], 'plate', 24); slab (M ('red'), Fr (q (.002, .002, .0084), q.x, q.y, q.z), .0012, .010, 0, .0004, 'plate', .0004, .0001)
-	turned (M ('orange'), Fr ((-.010, -.012, .143), Y, Z, X), [(.0022, 0), (.0022, .024)], 'plate', 10, (1, 1)); tube (M ('orange'), [A3 (-.012, -.012 + .009 * math.cos (a), .134 + .009 * math.sin (a)) for a in np.arange (16) * math.pi / 8], .0013, 'plate', 6, closed=True)
-	return [((0, 0, z), .0445) for z in (-.105, -.060, -.015, .030, .050)] + [((0, 0, .110), .022), ((0, .052, .128), .013), ((0, -.050, .140), .012)], .085, .15
+	extinguisher (M, F0); return [((0, 0, z), .0445) for z in (-.105, -.060, -.015, .030, .050)] + [((0, 0, .110), .022), ((0, .052, .128), .013), ((0, -.050, .140), .012)], .085, .15
 
 # where each is kept: x along the rack from its middle, how it turns there (its z up the wall, y out of it) and what holds it
 THINGS = [('pen', 'pen', pen, -.150, .0075), ('torch', 'torch', torch, -.095, .0205), ('tool', 'multitool', tool, -.030, .0120), ('tape', 'tape', tape, .046, .0145), ('drink', 'drink', drink, .130, .0165)]
@@ -68,28 +91,27 @@ FACE = .0105          # the rack's plate stands this far off the wall
 
 def rack (M):
 	"""a plate on the bulkhead: hook-and-loop patches, elastic straps over what it keeps, a title"""
-	f = Fr (RACK, X, Y, Z); slab (M ('slate'), f, .400, .176, 0, .0085, 'plate', .014, .003, 3, 5); slab (M ('dark'), Fr (f (0, -.006, .0083), X, Y, Z), .380, .142, 0, .0012, 'plate', .009, .0006)
-	bolts (M ('alu'), [f (a, b, .0085) for a in (-.191, .191) for b in (-.079, .079)], Z, .0042)
+	f = Fr (RACK, X, Y, Z); backplate (M, f, .400, .176)
 	for _, n, _, x, o in THINGS:
-		w = {'pen': .022, 'torch': .034, 'multitool': .044, 'tape': .070, 'drink': .080}[n]; loops (M, 'Body', Fr (f (x, -.006, .0092), X, Y, Z), w * .9, .100)
+		w = {'pen': .022, 'torch': .034, 'multitool': .044, 'tape': .070, 'drink': .080}[n]; slab (M ('velcro'), on (f, x, -.006, .0080), w * .9, .104, 0, .0022, 'plate', .004, .0009, 1, 4)
 		if n == 'tape': continue
-		for v in ((-.044, .030) if n != 'drink' else (-.030,)):          # elastic: up from the plate, over the thing, down again
-			h = {'pen': .0175, 'torch': .0400, 'multitool': .0235, 'drink': .0325}[n]; k = w / 2; q = smooth ([(-k - .004, .0095), (-k * .92, .013 + h * .25), (-k * .55, .0085 + h * .92), (0, .0105 + h), (k * .55, .0085 + h * .92), (k * .92, .013 + h * .25), (k + .004, .0095)], 5)
-			solid (M ('strap'), [[f (x + a, v + e - .006, c + t) for e, t in ((-.006, 0), (.006, 0), (.006, .0012), (-.006, .0012))] for a, c in q], 'plate')
-	q = f (.046, .034, .0092); bar (M ('alu'), q - Z * .001, q + Z * .032, .0001, .0001, Y) if 0 else tube (M ('alu'), smooth ([q, q + Z * .022, q + Z * .028 + Y * .003, q + Z * .030 + Y * .010], 5), .0032, 'plate', 12)          # (the tape hangs on a hook)
+		for v in ((-.050, .024) if n != 'drink' else (-.036,)): elastic (M, f, x, v, w * (.72 if n == 'pen' else 1), {'pen': .0145, 'torch': .0390, 'multitool': .0225, 'drink': .0310}[n], .010 if n == 'pen' else .013)
+	q = f (.046, .034, .0085); turned (M ('anod'), Fr (q, X, Y, Z), [(.0095, 0), (.0095, .0012), (.0085, .0022), (.0045, .0026)], 'plate', 28); tube (M ('milled'), smooth ([q + Z * .001, q + Z * .022, q + Z * .028 + Y * .003, q + Z * .030 + Y * .010], 6), .0032, 'plate', 14)          # (the tape hangs on a hook)
+	print_ (M, 'tools', wallf (f (-.062, .0745, .0085), Z), w=.050); piece (M, 'smudge1', on (f, .05, .0, .0086), .20, .13)
 
 # on the ceiling: the hook the mascot hangs from, and what moves on the overhead pod (dgv_seat.py overhead): its lamps' glow, its outlets' shutters
 HOOK, DOWN = A3 (.30, 1.372, 6.25), unit (A3 (0, -.84, -.55)); PZ = unit (A3 (0, -.95, -.30)); POD = Fr (A3 (0, 1.5018, 5.8501), X, unit (np.cross (PZ, X)), PZ); CORD = .035
 def pod_lamp (s): return POD (s * .150, -.062, 0)
 def pod_vent (s): return POD (s * .150, .058, 0)
 def ceiling (M):
-	u = X; g = Fr (HOOK, u, np.cross (DOWN, u), DOWN); turned (M ('alu'), g, [(.0085, -.002), (.0085, .0012), (.0075, .0022), (.0030, .0024), (.0024, .0060)], 'plate', 24); c = g (0, 0, .0092); tube (M ('alu'), [c + (X * math.cos (a) + DOWN * math.sin (a)) * .0036 for a in np.arange (18) * math.pi / 9], .0011, 'plate', 8, closed=True)
+	u = X; g = Fr (HOOK, u, np.cross (DOWN, u), DOWN); turned (M ('milled'), g, [(.0085, -.002), (.0085, .0012), (.0075, .0022), (.0030, .0024), (.0024, .0060)], 'plate', 28); c = g (0, 0, .0092); tube (M ('milled'), [c + (X * math.cos (a) + DOWN * math.sin (a)) * .0036 for a in np.arange (22) * math.pi / 11], .0011, 'plate', 8, closed=True)
 	for s, n in ((-1, 'L'), (1, 'R')):
 		q = Fr (pod_lamp (s), POD.x, POD.y, POD.z); turned (M ('night', 'Lamp' + n), q, [(.0190, .0004), (.0176, .0062), (.0106, .0082), (.002, .0087)], 'plate', 28, (0, 1)); turned (M ('casedark', 'Dead' + n), q, [(.0190, .0004), (.0176, .0062), (.0106, .0082), (.002, .0087)], 'plate', 28, (0, 1))
 		d = unit (POD.z - POD.y * .35 - POD.x * s * .25); e = Fr (pod_vent (s) + POD.z * .004, unit (np.cross (POD.y, d)), unit (np.cross (d, np.cross (POD.y, d))), d); turned (M ('dark', 'Shut' + n), e, [(.0178, .0070), (.0176, .0128), (.0150, .0137), (.0060, .0139), (.0052, .0130), (.001, .0130)], 'plate', 28, (0, 1))
 def cord (M): tube (M ('strap'), [Y * -CORD * t for t in (0, .25, .5, .75, 1)], .0009, 'plate', 8)
 
 def main ():
+	TOL[0] = .00006
 	v = lambda q: '{%s}' % ', '.join ('%.4f' % float (a) for a in q)
 	o = ['// Copyright (c) Martin Schweiger', '// Licensed under the MIT License', '', '// The small things in the cabin and the rack on its bulkhead (Meshes/DeltaGliderV/loose_*.msh, dgvp_rack.msh). Written by', '// Utils/VesselKit/DeltaGliderV/blender/dgv_loose.py. Do not edit by hand.', '', '#pragma once', '#include "Loose.h"', '', 'namespace dgvloose {', '']
 	rows = []; tris = lambda M: sum (len (g.f) for g in M.g.values ())
