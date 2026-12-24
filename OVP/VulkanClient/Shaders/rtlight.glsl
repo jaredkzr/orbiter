@@ -33,7 +33,20 @@ layout(push_constant) uniform Params {
 	float nLights;    // local lights with shadows
 	float shadowCut;  // a local light bringing less light than this (scene units): no shadow ray (0: always one)
 	float share;      // 1: inside a cabin: a pixel has one ray per frame at most (rays shared: rtlight_trace.comp)
+	float nMoving;    // (share) things moving in the cabin in this frame, below
+	float pad_;
+	vec4 moving[4];   // their centre (view space) and reach [m]
 } pc;
+
+// whether a point (view space) of a cabin is near a thing that moves: its
+// shadow and the ambient light about it change
+bool NearMoving (vec3 P)
+{
+	const float SHADOW = 0.3; // [m] how far beyond it its shadow is looked for
+	for (int i = 0; i < int (pc.nMoving); i++)
+		if (distance (P, pc.moving[i].xyz) < pc.moving[i].w + SHADOW) return true;
+	return false;
+}
 
 uint PackNormal (vec3 n)
 {

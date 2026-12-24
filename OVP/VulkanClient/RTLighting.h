@@ -52,6 +52,10 @@ public:
 	static constexpr float CABIN_AO = 0.9f; // [m] the camera in a cabin (VkMesh::GRP_CABIN): its walls are nearer than aoRadius all round
 	bool inCabin = false;
 	bool outside = false;      // ... with lights but its lamps among the shadowed ones
+	float moving[4][4] = {};   // ... things moving in it in this frame: centre (view space), reach [m]
+	int nMoving = 0;
+	/// a thing moving in the cabin (centre in view space, reach): beyond four, the two nearest go together
+	void AddMoving (const double c[3], double r);
 	bool share = true;         // in a cabin: one ray a pixel at most, the signals taking turns (ORBITER_VK_CABIN_RAYS=0: a ray each)
 
 private:

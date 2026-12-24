@@ -6,6 +6,8 @@
 #include "OrbiterAPI.h"
 #include <cstdlib>
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <vector>
 
 #include "rtlight_trace.comp.h"
@@ -18,6 +20,8 @@ namespace {
 		float frame, reset, aoRadius, aoMaxDist, sunRadius, nLights;
 		float shadowCut; // (a light's displayed light below which its shadow ray is left out; 0: none)
 		float share;     // (1: the signals share a ray)
+		float nMoving, pad;
+		float moving[4][4];
 	};
 	constexpr VkAccessFlags2 RW = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
 
@@ -206,6 +210,35 @@ void RTLighting::DestroyImages ()
 	generation = ~0u;
 }
 
+void RTLighting::AddMoving (const double c[3], double r)
+{
+	float s[5][4];
+	int n = nMoving;
+	memcpy (s, moving, sizeof(moving));
+	for (int k = 0; k < 3; k++) s[n][k] = (float)c[k];
+	s[n++][3] = (float)r;
+	if (n > 4) { // the two whose common sphere is the smallest
+		int bi = 0, bj = 1;
+		float best = 1e30f, m[4]{};
+		for (int i = 0; i < n; i++)
+			for (int j = i + 1; j < n; j++) {
+				const float *a = s[i], *b = s[j];
+				float d = std::sqrt ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+				float R = std::max ({ a[3], b[3], 0.5f * (d + a[3] + b[3]) });
+				if (R >= best) continue;
+				best = R, bi = i, bj = j;
+				float t = d > 1e-6f ? std::clamp ((R - a[3]) / d, 0.0f, 1.0f) : 0.0f;
+				for (int k = 0; k < 3; k++) m[k] = a[k] + (b[k] - a[k]) * t;
+				m[3] = R;
+			}
+		memcpy (s[bi], m, sizeof(m));
+		memmove (s[bj], s[bj + 1], (n - 1 - bj) * sizeof(s[0]));
+		n--;
+	}
+	memcpy (moving, s, sizeof(moving));
+	nMoving = n;
+}
+
 bool RTLighting::EnsureSize (VkImageView prepass, VkImageView velocity, VkImageView material)
 {
 	if (!ctx || generation == ctx->SwapchainGeneration()) return false;
@@ -223,7 +256,9 @@ void RTLighting::Compute (VkDescriptorSet frameSet, VkDescriptorSet rtSet, VkDes
 	cur = 1 - cur;
 	Params p{ { fx, fy }, { (float)extent.width, (float)extent.height }, { jitter[0], jitter[1] },
 		(float)(frameNo++ & 0xffff), (reset || !historyValid) ? 1.0f : 0.0f, inCabin ? std::min (aoRadius, CABIN_AO) : aoRadius, aoMaxDist, sunRadius, (float)SHADOWED_LIGHTS,
-		shadowCut > 0.0f ? shadowCut / std::max (exposure, 1e-12f) : 0.0f, inCabin && share ? 1.0f : 0.0f };
+		shadowCut > 0.0f ? shadowCut / std::max (exposure, 1e-12f) : 0.0f, inCabin && share ? 1.0f : 0.0f, inCabin ? (float)nMoving : 0.0f, 0.0f, {} };
+	memcpy (p.moving, moving, sizeof(p.moving));
+	nMoving = 0;
 	historyValid = true;
 	const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 	// the previous frame's passes and scene shaders are done with the images

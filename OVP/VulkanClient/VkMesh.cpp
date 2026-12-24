@@ -361,6 +361,16 @@ double VkMesh::GroupReach (uint32_t g, const Mat4 &xf) const
 	return r;
 }
 
+bool VkMesh::GroupSphere (uint32_t g, VECTOR3 &c, double &r) const
+{
+	UpdateBoxes ();
+	const GroupBox &b = boxes[g];
+	if (b.lo[0] > b.hi[0]) return false;
+	c = _V(0.5 * ((double)b.lo[0] + b.hi[0]), 0.5 * ((double)b.lo[1] + b.hi[1]), 0.5 * ((double)b.lo[2] + b.hi[2]));
+	r = length (_V(b.hi[0] - c.x, b.hi[1] - c.y, b.hi[2] - c.z));
+	return true;
+}
+
 bool VkMesh::GroupOutOfView (uint32_t g, const Mat4 &mv, double fx, double fy) const
 {
 	UpdateBoxes ();

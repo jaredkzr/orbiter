@@ -661,7 +661,7 @@ void VVessel::Render (RenderPass pass)
 		if (!visible) continue;
 		Mat4 meshMv = mv * rec.xf;
 		const bool moved = pass == RenderPass::Depth && rec.haveXf && std::memcmp (rec.prevXf.m, rec.xf.m, sizeof(rec.xf.m)) != 0;
-		if (moved) { const Mat4 back = rec.prevXf * rec.xfInv; SetMotion (&back); } // (VESSEL::SetMeshTransform each frame)
+		if (moved) { const Mat4 back = rec.prevXf * rec.xfInv; SetMotion (&back); scene->SetMoved (&rec.prevXf, &rec.xf); } // (VESSEL::SetMeshTransform each frame)
 		scene->SetCabin (inCabin && rec.mesh->IsCabin ());
 		scene->SetInside (internal);
 		scene->DrawMesh (rec.mesh.get(), meshMv, pass, &rec.grpTransform, &rec.grpVisible,
@@ -671,7 +671,7 @@ void VVessel::Render (RenderPass pass)
 			WallTransforms (rec);
 			scene->DrawMesh (rec.walls.get(), meshMv, pass, &wallTf, &wallVis, nullptr, &wallPrevTf);
 		}
-		if (moved) SetMotion ();
+		if (moved) SetMotion (), scene->SetMoved (nullptr, nullptr);
 	}
 	if (pass == RenderPass::Depth) scene->FlushRT ();
 	static const float noGlow[3] = { 0, 0, 0 };

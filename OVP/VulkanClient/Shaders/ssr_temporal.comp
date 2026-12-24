@@ -10,6 +10,7 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
+layout(set = 0, binding = 1) uniform sampler2D material;  // (w: reflectivity)
 layout(set = 0, binding = 3) uniform sampler2D velocity;
 layout(set = 0, binding = 7, rgba16f) uniform readonly image2D resolved;
 layout(set = 0, binding = 8) uniform sampler2D history;
@@ -22,6 +23,7 @@ void main ()
 	ivec2 p = ivec2 (gl_GlobalInvocationID.xy);
 	ivec2 isz = ivec2 (pc.size);
 	if (p.x >= isz.x || p.y >= isz.y) return;
+	if (texelFetch (material, p, 0).w <= 0.0) { imageStore (histOut, p, vec4 (0.0)); return; } // (nothing asks for it)
 	vec4 cur = imageLoad (resolved, p);
 	// neighbourhood statistics (mean and deviation)
 	vec4 m1 = vec4 (0.0), m2 = vec4 (0.0);

@@ -170,39 +170,62 @@ bool Reaches (LocalLight l, vec3 o, vec3 N)
 	return a * x * x * dot (l.col.rgb, vec3 (0.2126, 0.7152, 0.0722)) >= pc.shadowCut;
 }
 
+// the fewest samples a signal of this pixel has in the history it will be
+// given (rtlight_temporal.comp), of those in use
+uint LeastSamples (ivec2 p, float z, uint use)
+{
+	if (pc.reset > 0.5) return 0u;
+	ivec2 q = ivec2 (floor ((vec2 (p) + 0.5) - texelFetch (velocity, p, 0).xy * pc.size));
+	if (any (lessThan (q, ivec2 (0))) || any (greaterThanEqual (q, ivec2 (pc.size)))) return 0u;
+	if (abs (texelFetch (histA, q, 0).w - z) >= 0.04 * z + 0.05) return 0u;
+	uint c = texelFetch (histN, q, 0).x, n = 15u;
+	for (int i = 0; i < 7; i++)
+		if ((use & (1u << i)) != 0u) n = min (n, (c >> (4 * i)) & 15u);
+	return n;
+}
+
 // Inside a cabin every signal matters at nearly every pixel (ambient
 // occlusion, the planet through the windows, four lamps): a ray each was most
-// of the frame's time. Here a pixel has one ray at most: the sun's at every
-// other pixel (its patches wander over the walls as the ship turns), at those
-// between them one of the others', by turns, the two halves changing places
-// each frame. What has no sample in this frame keeps its history
-// (rtlight_temporal.comp), and the filter weighs its neighbours by the samples
-// they hold
-void Shared (ivec2 p, float z, vec3 N, vec3 o)
+// of the frame's time. Most of it is at rest, though, its history good: there
+// a pixel has one ray at most, the sun's at every other pixel (its patches
+// wander over the walls as the ship turns), at those between them one of the
+// others', by turns, the two halves changing places each frame. Where the
+// history is short (just uncovered, as the head turns), and near a thing that
+// moves, it has the sun's and two of the others'. What has no sample in this frame
+// keeps its history (rtlight_temporal.comp), and the filter weighs its
+// neighbours by the samples they hold
+const uint SETTLED = 5u; // samples
+void Shared (ivec2 p, float z, vec3 N, vec3 P, vec3 o)
 {
 	vec4 u = Rand (p, 0u);
 	vec4 u2 = Rand (p, 7919u);
 	vec4 a = vec4 (1.0), lv = vec4 (1.0);
-	// 0: ambient occlusion, 1: planet, 2..: local lights. The first two are
-	// partly hidden nearly everywhere, a lamp seldom (at its shadows' edges):
-	// two turns to their one
-	int turn[8], nt = 0;
-	if (z < pc.aoMaxDist) a.y = NO_SAMPLE, turn[nt++] = 0, turn[nt++] = 0;
-	if (frame.planetLight.w > 0.0 && dot (N, frame.planetDir.xyz) > -frame.planetDir.w) a.z = NO_SAMPLE, turn[nt++] = 1, turn[nt++] = 1;
+	// -1: the sun, 0: ambient occlusion, 1: planet, 2..: local lights
+	int sig[6], ns = 0;
+	uint use = 0u;
+	bool sunUp = dot (N, frame.sunDir.xyz) > -0.05;
+	if (sunUp) a.x = NO_SAMPLE, use |= 1u;
+	if (z < pc.aoMaxDist) a.y = NO_SAMPLE, use |= 2u, sig[ns++] = 0;
+	if (frame.planetLight.w > 0.0 && dot (N, frame.planetDir.xyz) > -frame.planetDir.w) a.z = NO_SAMPLE, use |= 4u, sig[ns++] = 1;
+	int noisy = ns; // (these two are partly hidden nearly everywhere, a lamp seldom, at its shadows' edges: two turns to its one)
 	int nl = min (int (pc.nLights), int (frame.lightCount.x));
 	for (int i = 0; i < nl; i++)
-		if (Reaches (frame.lights[i], o, N)) lv[i] = NO_SAMPLE_L, turn[nt++] = 2 + i;
-	bool sunUp = dot (N, frame.sunDir.xyz) > -0.05, sunTurn = ((p.x + p.y + int (pc.frame)) & 1) != 0;
-	if (sunUp) a.x = NO_SAMPLE;
-	if (sunTurn ? sunUp : nt > 0) {
-		int s = -1; // the sun
+		if (Reaches (frame.lights[i], o, N)) lv[i] = NO_SAMPLE_L, use |= 8u << i, sig[ns++] = 2 + i;
+	int turns = ns + noisy;
+	int start = min (int (fract (dot (vec2 (p), vec2 (0.75487767, 0.56984029)) + pc.frame * 0.61803399) * float (turns)), turns - 1);
+	bool sunTurn = ((p.x + p.y + int (pc.frame)) & 1) != 0;
+	int first = sunUp && sunTurn ? 0 : 1, last = sunTurn || ns == 0 ? 0 : 1; // rays: 0: the sun's, 1..: the others'
+	if (NearMoving (P)) first = sunUp ? 0 : 1, last = min (ns, 2);
+	else if (LeastSamples (p, z, use) < SETTLED) first = sunUp ? 0 : 1, last = min (ns, 2);
+
+	for (int k = first; k <= last; k++) {
+		int s = -1;
 		vec3 dir;
 		float far = 1e6;
-		uint mask = sunTurn ? MASK_ALL : MASK_OBJECTS;
-		if (sunTurn) dir = InCone (frame.sunDir.xyz, sin (pc.sunRadius), u.xy);
+		uint mask = MASK_OBJECTS;
+		if (k == 0) dir = InCone (frame.sunDir.xyz, sin (pc.sunRadius), u.xy), mask = MASK_ALL;
 		else {
-			float g = fract (dot (vec2 (p), vec2 (0.75487767, 0.56984029))); // (neighbours far apart: each has another turn)
-			s = turn[min (int (fract (g + pc.frame * 0.61803399) * float (nt)), nt - 1)];
+			s = sig[(start + k - 1) % turns % ns];
 			if (s == 0) {
 				vec3 t = normalize (abs (N.z) < 0.999 ? cross (vec3 (0, 0, 1), N) : cross (vec3 (1, 0, 0), N));
 				vec3 b = cross (N, t);
@@ -218,9 +241,7 @@ void Shared (ivec2 p, float z, vec3 N, vec3 o)
 					vec3 lp = l.pos.xyz + (l.dir.w > 1.5 ? l.dir.xyz * l.spot.z : vec3 (0.0)) + (r.xyz * 2.0 - 1.0) * 0.15;
 					if (OUTSIDE && l.spot.w >= -0.5) { // (not a cabin's lamp: from inside its hull, traced from the light)
 						lv[s - 2] = LightOccluded (lp, o, uint (l.spot.y + 0.5), 0.0) ? 0.0 : 1.0;
-						imageStore (rawA, p, a);
-						imageStore (rawL, p, lv);
-						return;
+						continue;
 					}
 					if (l.spot.w < -0.5) mask = MASK_CABIN;
 					dir = lp - o;
@@ -230,6 +251,8 @@ void Shared (ivec2 p, float z, vec3 N, vec3 o)
 				}
 			}
 		}
+		// (one search in the shader for all rays: each has its own state, a
+		// stack among it, whether taken or not)
 		float hit = far;
 		if (far > 0.0 && RayFinite (o, dir, far)) {
 			rayQueryEXT q;
@@ -263,7 +286,7 @@ void main ()
 	vec3 N = d.xyz;
 	vec3 P = ViewPos (vec2 (p) + 0.5, z);
 	vec3 o = P + N * (0.001 * z + 0.01); // off the surface
-	if (SHARE) { Shared (p, z, N, o); return; }
+	if (SHARE) { Shared (p, z, N, P, o); return; }
 	// (a point of the sea the swell moved, near the camera: the scene's sea
 	// is its mean surface; rays start above that, or troughs are in its shade)
 	vec3 oSw;

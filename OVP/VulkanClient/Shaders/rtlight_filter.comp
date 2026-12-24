@@ -17,6 +17,8 @@ void Counts (uint c, out vec3 na, out vec4 nl)
 	nl = vec4 ((c >> 12) & 15u, (c >> 16) & 15u, (c >> 20) & 15u, (c >> 24) & 15u);
 }
 
+const ivec2 NEAR[13] = ivec2[13] (ivec2 (0, 0), ivec2 (1, 0), ivec2 (-1, 0), ivec2 (0, 1), ivec2 (0, -1), ivec2 (1, 1), ivec2 (-1, 1), ivec2 (1, -1), ivec2 (-1, -1),
+	ivec2 (2, 0), ivec2 (-2, 0), ivec2 (0, 2), ivec2 (0, -2));
 const vec2 SPIRAL[12] = vec2[12] (vec2 (0.242, 0.000), vec2 (-0.278, 0.254), vec2 (0.041, -0.473), vec2 (0.338, 0.441), vec2 (-0.616, -0.109), vec2 (0.582, -0.370), vec2 (-0.194, 0.722), vec2 (-0.369, -0.711), vec2 (0.800, 0.292), vec2 (-0.831, 0.343), vec2 (0.400, -0.855), vec2 (0.296, 0.942));
 
 // inside a cabin (rtlight_trace.comp Shared): each signal has its own number
@@ -36,8 +38,8 @@ void Shared (ivec2 p, ivec2 sz, vec4 d)
 		// met only those traced in the same frame)
 		vec3 ka = pass == 0 ? vec3 (1.0, 0.5, 0.5) : pass == 1 ? vec3 (0.0, 1.0, 1.0) : ya;
 		vec4 kl = pass == 0 ? vec4 (1.0) : pass == 1 ? vec4 (0.0) : yl;
-		for (int i = 0; i < (pass == 0 ? 25 : 12); i++) {
-			ivec2 e = pass == 0 ? ivec2 (i % 5, i / 5) - 2 : ivec2 (round (SPIRAL[i] * (pass == 1 ? 5.0 : 10.0)));
+		for (int i = 0; i < (pass == 0 ? 13 : 12); i++) {
+			ivec2 e = pass == 0 ? NEAR[i] : ivec2 (round (SPIRAL[i] * (pass == 1 ? 5.0 : 10.0)));
 			ivec2 q = clamp (p + e, ivec2 (0), sz - 1);
 			vec4 aq = imageLoad (accA, q); // (w: the depth)
 			if (abs (aq.w - d.w) > 0.03 * d.w + 0.02 || aq.w <= 0.0) continue;

@@ -266,6 +266,8 @@ public:
 	/// The next meshes are a cabin's inside: the gain on their emission, and lit by cabin lamps only
 	/// The vessel being drawn is seen from its own cockpit (without its GRP_OUTSIDE groups)
 	void SetInside (bool on);
+	/// the next meshes were moved in this frame, as a whole, from was to now (VESSEL::SetMeshTransform; null: not)
+	void SetMoved (const Mat4 *was, const Mat4 *now) { objWas = was, objNow = now; }
 	void SetCabin (bool on) { objCabin = on, cabinDrawn |= on, displayGain = on ? CockpitGain () : 1.0f; }
 	/// emission added to transparent (glass) groups of subsequent DrawMesh calls
 	void SetObjectGlassGlow (const float g[3]) { for (int i = 0; i < 3; i++) objGlassGlow[i] = g[i]; }
@@ -782,6 +784,9 @@ private:
 	float objGlassGlow[3] = { 0, 0, 0 };
 	float displayGain = 1.0f; // (SetCabin)
 	bool objCabin = false;
+	const Mat4 *objWas = nullptr, *objNow = nullptr;
+	/// a cabin's things that move, for its lighting (RTLighting::AddMoving)
+	void AddMovingGroups (const VkMesh *mesh, const Mat4 &modelView, const std::vector<Mat4> *now, const std::vector<Mat4> *was, const std::vector<uint8_t> *visible);
 	bool cabinDrawn = false; // (one was, since the last frame's ray traced visibility)
 	DWORD hiddenGroups = 0x2; // (SetInside)
 	float objHeat[4] = { 0, 0, 0, 0 };

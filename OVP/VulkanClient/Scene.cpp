@@ -3872,6 +3872,8 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 	// (the boxes of a mesh whose vertices change would be made anew each time)
 	static const bool culling = !getenv ("ORBITER_VK_CULL_GROUPS") || atoi (getenv ("ORBITER_VK_CULL_GROUPS"));
 	const bool cull = culling && mesh->rtSteady > RT_SETTLE && mesh->rtVersion == mesh->GeomVersion();
+	if (pass == RenderPass::Depth && objCabin && rtl->Enabled () && mesh->rtSteady > RT_SETTLE)
+		AddMovingGroups (mesh, modelView, groupTransforms, prevGroupTransforms, groupVisible);
 	for (uint32_t g = 0; g < mesh->nGroup(); g++) {
 		const VkMesh::Group &grp = mesh->GetGroup (g);
 		const bool shown = grp.nIndex && !(grp.usrFlag & hiddenGroups) && !(groupVisible && g < groupVisible->size() && !(*groupVisible)[g]);
@@ -4017,6 +4019,36 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 	if (rtJoin && mesh->rtSteady > RT_SETTLE && !memcmp (modelView.m, rtJoinMv.m, sizeof(modelView.m)))
 		rtJoined[objCabin].insert (rtJoined[objCabin].end(), rtParts.begin(), rtParts.end());
 	else rt->AddInstance (rtParts.data(), (uint32_t)rtParts.size(), modelView);
+}
+
+void Scene::AddMovingGroups (const VkMesh *mesh, const Mat4 &modelView, const std::vector<Mat4> *now, const std::vector<Mat4> *was, const std::vector<uint8_t> *visible)
+{
+	// (slower than this a shadow keeps up by itself; what is smaller than this, a needle or a knob, has hardly any)
+	const double SLOW = 2e-4, SMALL = 0.03; // [m/frame], [m]
+	const bool tf = now && was && now->size () == was->size ();
+	double lo[3] = { 1e30, 1e30, 1e30 }, hi[3] = { -1e30, -1e30, -1e30 }; // the mesh moved as a whole
+	for (uint32_t g = 0; g < mesh->nGroup (); g++) {
+		const bool turned = tf && g < now->size () && memcmp ((*now)[g].m, (*was)[g].m, sizeof(Mat4::m));
+		if (!objWas && !turned) continue;
+		if (visible && g < visible->size () && !(*visible)[g]) continue;
+		VECTOR3 c;
+		double r, step = 0.0;
+		if (!mesh->GroupSphere (g, c, r)) continue;
+		for (int k = 0; k < 4; k++) { // (its centre, and three points about it: turning too)
+			const VECTOR3 p = c + _V(k == 1 ? r : 0.0, k == 2 ? r : 0.0, k == 3 ? r : 0.0);
+			VECTOR3 a = now && g < now->size () ? (*now)[g].TransformPoint (p) : p, b = turned ? (*was)[g].TransformPoint (p) : a;
+			if (objWas) a = objNow->TransformPoint (a), b = objWas->TransformPoint (b);
+			step = std::max (step, length (a - b));
+		}
+		if (step < SLOW) continue;
+		const VECTOR3 v = modelView.TransformPoint (now && g < now->size () ? (*now)[g].TransformPoint (c) : c);
+		if (objWas)
+			for (int k = 0; k < 3; k++) lo[k] = std::min (lo[k], (&v.x)[k] - r), hi[k] = std::max (hi[k], (&v.x)[k] + r);
+		else if (r > SMALL) rtl->AddMoving (&v.x, r);
+	}
+	if (lo[0] > hi[0]) return;
+	const double c[3] = { 0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1]), 0.5 * (lo[2] + hi[2]) }, r = 0.5 * std::max ({ hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2] });
+	if (r > SMALL) rtl->AddMoving (c, r);
 }
 
 void Scene::JoinRT (const Mat4 &mv)
