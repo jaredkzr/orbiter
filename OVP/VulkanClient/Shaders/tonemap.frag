@@ -130,7 +130,10 @@ void main ()
 	// place: energy kept; each flare ghost a fraction (flareStrength) of the
 	// Sun's light on the screen
 	vec3 c = (texture (scene, vUV).rgb * (1.0 - pc.bloomStrength) + texture (bloom, vUV).rgb * (pc.bloomStrength / pc.bloomNorm)) * pc.invPreExp;
-	if (pc.flareStrength > 0.0 && pc.sunValid > 0.5) c += Flare (vUV, pc.flareStrength * SunPeak () * pc.invPreExp);
+	if (pc.flareStrength > 0.0 && pc.sunValid > 0.5) {
+		vec3 f = Flare (vUV, pc.flareStrength * pc.invPreExp);
+		if (f.r + f.g + f.b > 0.0) c += f * SunPeak (); // (81 samples: only where there is a ghost)
+	}
 	float veil = SunVeil (vUV, vec3 (pc.veilX, pc.veilY, pc.veilZ), vec2 (pc.invProjX, pc.invProjY), pc.veilK);
 	c += vec3 (veil);
 	// the eye, unlike a camera, adapts to the light about each place: where

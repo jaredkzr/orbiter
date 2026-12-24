@@ -1048,7 +1048,12 @@ void DgvCockpit::Step (double dt)
 		if (DEVMESHHANDLE dev = visual ? ship.GetDevMesh (visual, seat) : nullptr) oapiEditMeshGroup (dev, 0, &ge);
 	}
 	const double now = oapiGetSysTime ();                  // (20 pictures a second are enough for the instruments)
-	if (fresh || drawnAt < 0 || (power ? now - drawnAt > 0.05 : !dark)) { drawnAt = now, dark = !power; Draw (); }
+	if (fresh || drawnAt < 0 || (!power && !dark)) { drawnAt = now, dark = !power, nextPage = NPAGE; Draw (); }
+	else if (power) {                                      // (one page a frame: all in one made that frame a millisecond longer)
+		if (nextPage >= NPAGE && (now - drawnAt > 0.05 || now < drawnAt)) drawnAt = now, dark = false, nextPage = 0;
+		while (nextPage < NPAGE && !(InView (nextPage) && page[nextPage].W)) nextPage++;
+		if (nextPage < NPAGE) { at = nextPage++; DrawPage (); at = MAIN; }
+	}
 	fresh = false;
 }
 

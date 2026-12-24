@@ -729,7 +729,8 @@ bool VulkanClient::clbkDisplayFrame ()
 		// per GPU pass the CPU time up to its mark, less any wait; "submit":
 		// the previous frame's); "@bound=" G when the CPU waited on the GPU,
 		// else C
-		// Then (version 3): "@glag=" how many frames before this one the GPU
+		// Then (version 3): "@pace=" the time between the ends of the GPU's
+		// last two frames [ms], "@glag=" how many frames before this one the GPU
 		// times are from (frames in flight: the GPU's frame N-2 on line N);
 		// "@n" the frame's workload counters (vkc::FrameStats, those not 0);
 		// "@mem" the device-local heap's use and budget [MB] (the driver's,
@@ -746,6 +747,7 @@ bool VulkanClient::clbkDisplayFrame ()
 		for (const auto &m : ctx.CpuTimes ()) fprintf (frameTimes, " %s=%.3f", m.first, m.second);
 		fprintf (frameTimes, " @bound=%c", wait > std::max (0.5, 0.05 * wall) ? 'G' : 'C');
 		// (this frame is submitted as FrameSerial + 1)
+		if (!gpu.empty ()) fprintf (frameTimes, " @pace=%.3f", ctx.LastGpuPace ());
 		if (!gpu.empty ()) fprintf (frameTimes, " @glag=%llu", (unsigned long long)(ctx.FrameSerial () + 1 - ctx.LastGpuSerial ()));
 		{
 			vkc::FrameStats &st = vkc::Stats ();

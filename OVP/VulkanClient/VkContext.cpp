@@ -812,6 +812,8 @@ VkCommandBuffer Context::Rec ()
 		if (profiling) {
 			ReadTimestamps (f);
 			vkCmdResetQueryPool (f.cmd, f.queries, 0, MAX_MARKS);
+			vkCmdWriteTimestamp2 (f.cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, f.queries, 0); // (from here to the frame's first mark: surfaces drawn before it)
+			f.marks.push_back ("recording");
 		}
 		bbState = BB_NONE;
 	}
@@ -898,6 +900,8 @@ void Context::ReadTimestamps (Frame &f)
 		uint64_t t[MAX_MARKS];
 		if (vkGetQueryPoolResults (device, f.queries, 0, n, sizeof(t), t, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
 			lastMarks.clear ();
+			lastPace = lastEnd && t[n-1] > lastEnd ? (double)(t[n-1] - lastEnd) * timestampPeriod * 1e-6 : 0.0;
+			lastEnd = t[n-1];
 			lastMarksSerial = f.serial;
 			for (uint32_t i = 1; i < n; i++) {
 				double ms = (double)(t[i] - t[i-1]) * timestampPeriod * 1e-6;

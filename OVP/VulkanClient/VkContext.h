@@ -222,6 +222,9 @@ namespace vkc {
 		/// whose GPU times LastGpuTimes holds
 		uint64_t FrameSerial () const { return frameSerial; }
 		uint64_t LastGpuSerial () const { return lastMarksSerial; }
+		/// ... and the time from the end of the frame before it to its end [ms]:
+		/// what a display would show (the CPU's frames are longer and shorter by turns)
+		double LastGpuPace () const { return lastPace; }
 
 		/// Destroy a resource once the GPU no longer uses it
 		void DeferDestroy (std::function<void()> fn);
@@ -319,6 +322,8 @@ namespace vkc {
 			std::vector<const char*> marks;
 			uint64_t serial = 0;  // FrameSerial of the frame submitted in it
 		} frames[FRAMES_IN_FLIGHT];
+		uint64_t lastEnd = 0;  // (its last timestamp)
+		double lastPace = 0.0;
 		uint64_t frameSerial = 0, lastMarksSerial = 0;
 		bool memoryBudget = false; // VK_EXT_memory_budget enabled
 		static constexpr uint32_t MAX_MARKS = 64;

@@ -190,10 +190,10 @@ uint LeastSamples (ivec2 p, float z, uint use)
 // a pixel has one ray at most, the sun's at every other pixel (its patches
 // wander over the walls as the ship turns), at those between them one of the
 // others', by turns, the two halves changing places each frame. Where the
-// history is short (just uncovered, as the head turns), and near a thing that
-// moves, it has the sun's and two of the others'. What has no sample in this frame
-// keeps its history (rtlight_temporal.comp), and the filter weighs its
-// neighbours by the samples they hold
+// history is short (just uncovered, as the head turns) it has the sun's and two
+// of the others', near a thing that moves two in all. What has no sample in
+// this frame keeps its history (rtlight_temporal.comp), and the filter weighs
+// its neighbours by the samples they hold
 const uint SETTLED = 5u; // samples
 void Shared (ivec2 p, float z, vec3 N, vec3 P, vec3 o)
 {
@@ -215,7 +215,7 @@ void Shared (ivec2 p, float z, vec3 N, vec3 P, vec3 o)
 	int start = min (int (fract (dot (vec2 (p), vec2 (0.75487767, 0.56984029)) + pc.frame * 0.61803399) * float (turns)), turns - 1);
 	bool sunTurn = ((p.x + p.y + int (pc.frame)) & 1) != 0;
 	int first = sunUp && sunTurn ? 0 : 1, last = sunTurn || ns == 0 ? 0 : 1; // rays: 0: the sun's, 1..: the others'
-	if (NearMoving (P)) first = sunUp ? 0 : 1, last = min (ns, 2);
+	if (NearMoving (P)) last = min (ns, first == 0 ? 1 : 2);
 	else if (LeastSamples (p, z, use) < SETTLED) first = sunUp ? 0 : 1, last = min (ns, 2);
 
 	for (int k = first; k <= last; k++) {

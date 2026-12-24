@@ -180,6 +180,7 @@ private:
 	VISHANDLE visual = nullptr;
 	DgvFonts fonts;
 	double drawnAt = -1;                                // [s] system time
+	int nextPage = NPAGE;                               // the pages' pictures: drawn one a frame, from here on (NPAGE: all drawn)
 	bool dark = false;                                  // drawn without power
 	bool powered = true;                                // the avionics' power a step ago
 	double upAt = -1e9;                                 // [s] system time it came on: all lamps lit, the screens' self-test
