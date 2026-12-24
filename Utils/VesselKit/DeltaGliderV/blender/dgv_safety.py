@@ -69,7 +69,7 @@ def fuse (M, part, f, l=.052):
 	for s in (1, -1): c = Fr (f (0, 0, s * (l / 2 - .012)), f.x, f.y * s, f.z * s); turned (M ('milled', part), c, [(.0075, -.0002), (.0086, .0006), (.0083, .0018), (.0083, .0098), (.0072, .0114), (.0028, .0118), (0, .0125)], 'plate', 20, (0, 0))
 def fuses (M):
 	f = PANEL; vent = tray (M, f, FW, FH, FD, 'Access1', 'fuses'); q = Fr (f (0, 0, .004), f.x, f.y, f.z); at = []; dome = [(.0050, 0), (.0049, .0008), (.0041, .0024), (.0024, .0034), (0, .0037)]
-	slab (M ('grey'), q, FW - .018, FH - .018, 0, .003, 'plate', .003, .0008, 2, 2); fast (M, [q (x, y, .003) for x, y in frame_line (FW - .018, FH - .018, .007, .13)], f.z, 'dzus', .0088, up=f.y); tag (M, 'fuse_title', q, -.052, .080, .0032, .012); tag (M, 'spares', q, .158, .080, .0032, .010)
+	slab (M ('grey'), q, FW - .018, FH - .018, 0, .003, 'plate', .003, .0008, 2, 2); fast (M, [q (x, y, .003) for x, y in frame_line (FW - .018, FH - .018, .007, .20)], f.z, 'dzus', .0088, up=f.y); tag (M, 'fuse_title', q, -.0525, .0765, .0032, .0105); tag (M, 'spares', q, .158, .080, .0032, .010)
 	for x in (-.1935, .0885): slab (M ('dark'), on (q, x, .008, .0029), .0012, .110, 0, .0006, 'plate', .0004, .0002, 1, 1)
 	for i, x in enumerate (FX):
 		tag (M, FUSES[i], q, x, .057, .0032, .0125); slab (M ('dark'), on (q, x, .008, .003), .026, .068, 0, .0042, 'plate', .003, .0010, 1, 3)
