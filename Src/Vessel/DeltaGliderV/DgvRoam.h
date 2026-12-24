@@ -18,6 +18,7 @@ public:
 	VECTOR3 Eye () const;
 	void Ask (const person::Vec &way) { wish = way; }   // until the next step (ship's frame, by its length 0..1)
 	void Step (double dt);
+	void Push (const VECTOR3 &by) { if (mover) mover->Push ({by.x, by.y, by.z}); }
 	bool Walks () const { return walks; }              // held to the floor by weight; else it floats
 
 	// what a ray from the eye meets: a thing in reach, or a part of the ship (its point)

@@ -90,12 +90,15 @@ void DgvLoose::Step (const person::Space &rooms, const VECTOR3 &eye, const VECTO
 	const int toy = Count () - 1;
 	if (held >= 0) {
 		person::Loose &q = thing[held];
+		const bool ext = !std::strcmp (Name (held), "ext");   // (upright, its nozzle ahead)
 		q.passes = person::Len (q.pose.t - KIND[held].home) < 0.16;   // (out from under its straps)
 		const bool cam = !std::strcmp (Name (held), "camera"), face = !std::strcmp (Name (held), "drink") || !std::strncmp (Name (held), "meal", 4);   // (its screen, its label to the eye)
 		q.hand = V (eye + dir * ((cam ? 0.31 : 0.42) - 0.10 * std::min (1.0, drawn)) + right * (cam ? 0.075 : 0.17) - up * (cam ? 0.085 : 0.13));
+		if (ext) q.hand = V (eye + dir * (0.50 - 0.10 * std::min (1.0, drawn)) + right * 0.20 - up * 0.25);
 		// in the hand it points where the eye looks: a pen up, the torch ahead
 		VECTOR3 z = !std::strcmp (Name (held), "torch") ? dir : unit (up * 0.9 + dir * 0.4 - right * 0.15), x = unit (crossp (up * -1.0 + dir * 0.3, z)), y = crossp (z, x);
 		if (cam) x = right, y = up, z = dir;
+		if (ext) z = up, y = dir, x = crossp (y, z);
 		if (face) x = right, y = unit (dir * -1.0 + up * 0.25), z = crossp (x, y);
 		const person::Pose to = Axes (x, y, z, W (q.pose.t));
 		Vec turn;
@@ -147,7 +150,7 @@ int DgvLoose::Look (const VECTOR3 &eye, const VECTOR3 &dir, double nearer) const
 
 int DgvLoose::Slot (const VECTOR3 &at) const
 {
-	for (size_t i = 0; i < KIND.size (); i++) if (std::fabs (at.x - KIND[i].home.x) < (std::strcmp (KIND[i].id, "camera") ? 0.035 : 0.062) && std::fabs (at.y - KIND[i].home.y) < 0.09 && std::fabs (at.z - KIND[i].home.z) < 0.05) return (int)i;
+	for (size_t i = 0; i < KIND.size (); i++) if (!std::strcmp (KIND[i].id, "ext") ? std::fabs (at.x - KIND[i].home.x) < 0.07 && std::fabs (at.y - KIND[i].home.y) < 0.20 && at.z < 4.05 : std::fabs (at.x - KIND[i].home.x) < (std::strcmp (KIND[i].id, "camera") ? 0.035 : 0.062) && std::fabs (at.y - KIND[i].home.y) < 0.09 && std::fabs (at.z - KIND[i].home.z) < 0.05) return (int)i;
 	return -1;
 }
 

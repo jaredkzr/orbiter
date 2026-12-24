@@ -37,7 +37,7 @@ std::vector<std::string> SystemsMfd::Switches (const DeltaGliderV *dg)
 	DeltaGliderV *d = const_cast<DeltaGliderV*>(dg);
 	if (!d->Host().Active ()) return out;
 	for (auto &c : d->Host().Sys().Desc().controls)
-		if (c.positions == 2 && c.id != "rad_deployed" && c.id != "module" && c.id.compare (0, 4, "mod_") && c.id.compare (0, 5, "open_") && c.id.compare (0, 5, "lock_") && c.id != "nose_vent" && c.id != "nose_in_open" && c.id != "nose_out_open" && c.id != "suited" && c.id.compare (0, 9, "cargo_arm") && c.id.compare (0, 8, "sat_feed") && c.id != "h2_dump" && c.id != "rx_count" && c.id.compare (0, 3, "cb_") && c.id.compare (0, 4, "rx1_") && c.id.compare (0, 4, "rx2_")) // (the guarded ones and the breakers: on the panel)
+		if (c.positions == 2 && c.id != "rad_deployed" && c.id != "module" && c.id.compare (0, 4, "mod_") && c.id.compare (0, 5, "open_") && c.id.compare (0, 5, "lock_") && c.id != "nose_vent" && c.id != "nose_in_open" && c.id != "nose_out_open" && c.id != "suited" && c.id != "faults" && c.id != "mask_drop" && c.id.compare (0, 9, "cargo_arm") && c.id.compare (0, 8, "sat_feed") && c.id != "h2_dump" && c.id != "rx_count" && c.id.compare (0, 3, "cb_") && c.id.compare (0, 4, "rx1_") && c.id.compare (0, 4, "rx2_")) // (the guarded ones and the breakers: on the panel)
 			out.push_back (c.id);
 	return out;
 }

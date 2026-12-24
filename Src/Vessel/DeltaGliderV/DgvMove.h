@@ -58,6 +58,7 @@ public:
 	}
 	int Find (const char *id) const { for (int i = 0; i < count; i++) if (!std::strcmp (move[i].id, id)) return i; return -1; }
 	bool Toggle (const char *id) { const int i = Find (id); if (i < 0) return false; goal[Lead (i)] = goal[Lead (i)] > 0.5 ? 0 : 1; return true; }
+	void Want (int i, bool open) { goal[Lead (i)] = open; }
 	double At (int i) const { return dgvmove::Ease (state[i]); }   // how far it is open, as drawn
 	double Goal (int i) const { return goal[Lead (i)]; }
 

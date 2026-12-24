@@ -1,6 +1,7 @@
 #include "DgvRoam.h"
 #include "DeltaGliderV.h"
 #include "DgvFit.h"
+#include "DgvSafety.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -18,7 +19,7 @@ void DgvRoam::Build ()
 	solids = std::make_unique<person::Solids> ();
 	for (auto &q : Pieces ()) {
 		static const char *const PATH[NMESH] = {"DeltaGliderV\\dgvp", "DeltaGliderV\\dgvp_sys", "DeltaGliderV\\dgvp_dock", "DeltaGliderV\\dgvp_rx", "DeltaGliderV\\dgvp_bar",
-			"DeltaGliderV\\dgvp_seat", "DeltaGliderV\\dgvp_lock", "DeltaGliderV\\dgvp_nose", "DeltaGliderV\\dgvb", "DeltaGliderV\\Payloads\\living_module_in", "DeltaGliderV\\dgvp_lockers", "DeltaGliderV\\dgvp_rack", "DeltaGliderV\\dgvp_comfort", "DeltaGliderV\\dgvp_board"};
+			"DeltaGliderV\\dgvp_seat", "DeltaGliderV\\dgvp_lock", "DeltaGliderV\\dgvp_nose", "DeltaGliderV\\dgvb", "DeltaGliderV\\Payloads\\living_module_in", "DeltaGliderV\\dgvp_lockers", "DeltaGliderV\\dgvp_rack", "DeltaGliderV\\dgvp_comfort", "DeltaGliderV\\dgvp_board", "DeltaGliderV\\dgvp_safety", "DeltaGliderV\\dgvp_safety_mod"};
 		const MESHHANDLE m = oapiLoadMeshGlobal (PATH[q.mesh]);
 		std::vector<float> t;
 		for (unsigned g : q.groups) {
@@ -81,9 +82,11 @@ void DgvRoam::Doors ()
 	for (int i = 0; i < dgvlockers::NMOVE; i++) rooms.suit[i] = ship.Suits ().At (i);
 	rooms.seat[0] = ship.Fittings ().Seat (DgvFit::SLIDE), rooms.seat[1] = ship.Fittings ().Seat (DgvFit::HEIGHT);
 	solids->Place (body[PILOT], PoseOf (PILOT, doors, rooms));
-	solids->Solid (body[BOARD], module);
+	solids->Solid (body[BOARD], module), solids->Solid (body[SAFE_MOD], module);
+	for (int i = 0; i < dgvsafety::NMOVE; i++) rooms.safe[i] = ship.Safety ().Open (i);
 	for (int p = ROOM; p < NPART; p++) {
 		solids->Place (body[p], PoseOf ((Part)p, doors, rooms));
+		if (p == SAFE_DOOR + dgvsafety::ACCESS3) solids->Solid (body[p], module);
 		if (InModule (p)) solids->Solid (body[p], module && (p < LOOSE || p >= LOOSE_END || rooms.table <= 0));
 	}
 	solids->Place (noseEnd, PoseOf (PORT, doors, rooms));

@@ -54,6 +54,14 @@ def drink (M):
 	"""a drink pouch with its straw"""
 	pouch (M, 'Body', A3 (0, -.013, -.012), X, Z, Y, .078, .120, 'blue'); Pad (Fr (A3 (0, -.013, -.012), -X, Z, -Y), .078, .120, .0035, m=4.5, e=2.2).make (M ('pouch'), None, 13, 13); return [((x, 0, z), .0125) for x in (.024, -.024) for z in (-.056, -.012, .032)] + [((0, .004, .074), .006)], .040, .18
 
+def ext (M):
+	"""the extinguisher: water mist, a red bottle with its handle, a gauge, the nozzle ahead (y)"""
+	g = M ('red'); turned (g, F0, [(.030, -.150), (.040, -.146), (.0445, -.134), (.0445, .066), (.040, .084), (.026, .098), (.017, .102)], 'plate', 40, (1, 1)); turned (M ('dark'), F0, [(.0452, -.128), (.0452, -.112)], 'plate', 40, (0, 0)); turned (M ('white'), F0, [(.0449, -.060), (.0452, -.058), (.0452, .012), (.0449, .014)], 'plate', 40, (0, 0))
+	h = M ('dark'); turned (h, F0, [(.017, .100), (.017, .118), (.013, .124)], 'plate', 24, (1, 1)); slab (h, Fr ((0, -.020, .134), X, Y, Z), .018, .094, -.004, .004, 'plate', .006, .002, low=True, caps=(1, 1)); slab (M ('alu'), Fr ((0, -.026, .152), X, unit (A3 (0, 1, .16)), unit (A3 (0, -.16, 1))), .016, .090, -.0025, .0025, 'plate', .006, .0015, low=True, caps=(1, 1)); turned (h, Fr ((-.012, .012, .142), Y, Z, X), [(.006, 0), (.006, .024)], 'plate', 14, (1, 1))
+	turned (h, Fr ((0, .012, .128), X, Z, Y), [(.009, 0), (.009, .030), (.0075, .034), (.0075, .046), (.013, .062), (.0115, .062), (.004, .050)], 'plate', 24, (1, 1)); q = Fr ((.016, .002, .112), Y, Z, X); turned (M ('alu'), q, [(.0115, 0), (.0115, .006), (.0100, .008)], 'plate', 24); turned (M ('white'), q, [(.0092, .0080), (.0090, .0083)], 'plate', 24); slab (M ('red'), Fr (q (.002, .002, .0084), q.x, q.y, q.z), .0012, .010, 0, .0004, 'plate', .0004, .0001)
+	turned (M ('orange'), Fr ((-.010, -.012, .143), Y, Z, X), [(.0022, 0), (.0022, .024)], 'plate', 10, (1, 1)); tube (M ('orange'), [A3 (-.012, -.012 + .009 * math.cos (a), .134 + .009 * math.sin (a)) for a in np.arange (16) * math.pi / 8], .0013, 'plate', 6, closed=True)
+	return [((0, 0, z), .0445) for z in (-.105, -.060, -.015, .030, .050)] + [((0, 0, .110), .022), ((0, .052, .128), .013), ((0, -.050, .140), .012)], .085, .15
+
 # where each is kept: x along the rack from its middle, how it turns there (its z up the wall, y out of it) and what holds it
 THINGS = [('pen', 'pen', pen, -.150, .0075), ('torch', 'torch', torch, -.095, .0205), ('tool', 'multitool', tool, -.030, .0120), ('tape', 'tape', tape, .046, .0145), ('drink', 'drink', drink, .130, .0165)]
 FACE = .0105          # the rack's plate stands this far off the wall
@@ -92,8 +100,10 @@ def main ():
 		row (id, name, balls, gyr, bounce, RACK + A3 (x, -.006 + (-.012 if id == 'tape' else 0), FACE + off))
 	part = lambda ids, n: '{%s}' % ', '.join (str (i) for k, i in sorted (ids.items (), key=lambda e: e[1]) if k.startswith (n + '_')); tex = lambda texs, n: texs['DeltaGliderV/%s.dds' % n] + 1
 	M = D.Mesh ('camera'); q = K.camera (M); _, texs, _ = D.export (M, os.path.join ('..', 'loose_camera'), A3 (0, 0, 0), True); row ('camera', 'camera', *q, K.home ('camera')); extra = ['const unsigned CAMERA_TEX = %d;           // (of loose_camera.msh, 1-based: its screen)' % tex (texs, 'dgvl_camera')]
+	M = D.Mesh ('ext'); q = ext (M); D.export (M, os.path.join ('..', 'loose_ext'), A3 (0, 0, 0), True); keep = [q, A3 (.970, .985, 3.909 + .052)]          # (its bracket: dgv_safety.py)
 	gs = []
 	for id, name, colour, k in K.MEALS: M = D.Mesh (id); q = K.meal (M, colour, k); ids, _, _ = D.export (M, os.path.join ('..', 'loose_' + id), A3 (0, 0, 0), True); row (id, name, *q, K.home (id)); gs.append ('{%s, %s, %s}' % tuple (part (ids, n) for n in ('Shut', 'Open', 'Food')))
+	row ('ext', 'extinguisher', *keep[0], keep[1])
 	extra += ['inline const std::vector<unsigned> MEAL_GROUP[3][3] = {%s};      // of loose_meal1..3.msh: its top as sealed, torn open, the food' % ', '.join (gs)]
 	M = D.Mesh ('comfort'); a1 = K.rack (M); ids, t1, _ = D.export (M, os.path.join ('..', 'dgvp_comfort'), A3 (0, 0, 0), True); n1 = len (ids); M = D.Mesh ('board'); a2 = K.board (M); ids, t2, _ = D.export (M, os.path.join ('..', 'dgvp_board'), A3 (0, 0, 0), True)
 	extra += ['// the audio panels, in the cabin (dgvp_comfort.msh) and in the living module (dgvp_board.msh, with the photo board): their keys, speakers, textures', 'const unsigned COMFORT_GROUPS = %d, BOARD_GROUPS = %d, AUDIO_TEX[2] = {%d, %d}, PHOTO_TEX = %d;' % (n1, len (ids), tex (t1, 'dgvl_audio'), tex (t2, 'dgvl_audio'), tex (t2, 'dgvl_photo')),

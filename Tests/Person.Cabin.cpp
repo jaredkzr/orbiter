@@ -55,7 +55,7 @@ struct Cabin {
 	{
 		for (auto &b : body) {
 			s.Place (b.second, cab::PoseOf ((cab::Part)b.first, d, f));
-			if (b.first == cab::ROOM || b.first >= cab::TABLE_A) s.Solid (b.second, module);
+			if (b.first == cab::ROOM || b.first == cab::SAFE_MOD || (b.first >= cab::TABLE_A && b.first < cab::SAFE_DOOR) || b.first == cab::SAFE_DOOR + dgvsafety::ACCESS3) s.Solid (b.second, module);
 		}
 		s.Place (nose, cab::PoseOf (cab::PORT, d, f));
 		s.Solid (bay, !module);

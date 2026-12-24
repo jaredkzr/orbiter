@@ -15,6 +15,10 @@ enum class CrewStatus { Nominal, Impaired, Incapacitated };
 struct AlertInputs {
 	bool hasCrewVolume = false;                 // no crew volume: no cabin alerts, crew never harmed
 	bool suited = false;                        // the crew in their suits: the cabin's air is no matter to them
+	bool masked = false;                        // on oxygen masks: what is in the cabin's air is no matter, its pressure and heat are
+	double smoke = 0;                           // 0 clear .. 1 dense
+	std::vector<std::string> blownLoads;        // switched on, but their fuse has blown
+	std::vector<Alert> alarms;                  // the ship's own
 	double pO2 = 0, pCO2 = 0, pressure = 0, cabinTemp = 0;
 	struct Bus { std::string id; bool powered; bool demand; };
 	std::vector<Bus> buses;

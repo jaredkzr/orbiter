@@ -25,6 +25,7 @@ VECTOR3 OnPanel (double x, double v, double w) { return dgvpanel::ORIGIN + (_V(x
 // click areas: a page's controls from AID_CONTROL on; seen from the seat each page has its own hundreds
 const VECTOR3 MODULE_EYE = _V(0, 0.80, 1.35);               // in the living module, between table and galley (its floor: -0.49)
 const VECTOR3 AISLE = _V(0, 1.25, 4.85);                    // out of the seat, between the passengers'
+const VECTOR3 MASK_BOX = {-0.300, 1.340, 6.231};              // the pilot's oxygen mask is in it (dgv_safety.py PBOX)
 const int AID_FIT = 1200, AID_KNEE = 1290;                  // (over the panel's: registered after them)
 const int AID_CABIN = 90, AID_VIEW = 98, AID_TOP = 99, AID_CONTROL = 100, AID_PAGE = 200;
 const struct { const char *key; int view; } PAGEKEY[] = {
@@ -88,7 +89,7 @@ const struct { const char *key; int mode; } NAV[] = {
 };
 }
 
-DgvCockpit::DgvCockpit (DeltaGliderV &s) : ship (s), roam (s), loose (s), fit (s), knee (s, fit, loose), comfort (s, loose) {}
+DgvCockpit::DgvCockpit (DeltaGliderV &s) : ship (s), roam (s), loose (s), fit (s), knee (s, fit, loose), comfort (s, loose), safety (s, loose) {}
 
 DgvCockpit::~DgvCockpit ()
 {
@@ -313,7 +314,7 @@ bool DgvCockpit::Load (int id)
 	ship.SetMeshVisibilityMode (seat, Seated () ? MESHVIS_VC : MESHVIS_NEVER);
 	if (id < MODULE) loose.PutBack ();                    // (sitting down: hands free)
 	if (!was) loose.Calm ();
-	loose.Show (Seated ()), fit.Show (Seated ()), comfort.Show (Seated ());
+	loose.Show (Seated ()), fit.Show (Seated ()), comfort.Show (Seated ()), safety.Show (Seated ());
 	if (!was || !Seated () || length (EyeAt () - camera) > 2) glide = 1, camera = EyeAt ();
 	else glide = 0, from = camera;                       // (from one place to the next: the head moves there)
 	ship.SetCameraOffset (put = camera);
@@ -337,7 +338,7 @@ bool DgvCockpit::Load (int id)
 	oapiVCRegisterMFD (MFD_RIGHT, &mfd[1]);
 	if (hud.size > 0 && view < PASSENGER) oapiVCRegisterHUD (&hud);
 	oapiVCRegisterArea (AID_TOP, PANEL_REDRAW_NEVER, PANEL_MOUSE_IGNORE);   // (first, so that a control on it is found over it)
-	if (view == SEAT) for (int i = 0; i < 5; i++) oapiVCRegisterArea (AID_CABIN + i, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBUP);
+	if (view == SEAT) for (int i = 0; i < 7; i++) oapiVCRegisterArea (AID_CABIN + i, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBUP);
 	Top ();
 	for (int p = 0; p < NPAGE; p++) if (InView (p) && view < PASSENGER) {   // (out of a passenger's reach)
 		const auto &parts = page[p].parts;
@@ -374,7 +375,7 @@ void DgvCockpit::Leave ()
 	for (LightEmitter *l : room) l->Activate (false);
 	for (LightEmitter *l : emer) l->Activate (false);
 	for (LightEmitter *l : podLight) l->Activate (false);
-	loose.PutBack (), loose.Show (false), fit.Show (false), comfort.Show (false);
+	loose.PutBack (), loose.Show (false), fit.Show (false), comfort.Show (false), safety.Show (false);
 	knee.Show (DgvKnee::HIDDEN, {}, {}, {}, {}), knee.Step (0);
 	if (hiss) oapiAudioStop (hiss), hiss = 0, hissNow = 0;
 	Hull (true);
@@ -396,7 +397,7 @@ void DgvCockpit::VisualCreated (VISHANDLE vis)
 {
 	visual = vis;
 	fresh = true;
-	fit.VisualCreated (vis), knee.VisualCreated (vis), comfort.VisualCreated (vis);
+	fit.VisualCreated (vis), knee.VisualCreated (vis), comfort.VisualCreated (vis), safety.VisualCreated (vis);
 	if (shown) Hull (false);
 }
 
@@ -527,6 +528,8 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &m)
 	if (id >= AID_CABIN && id < AID_VIEW) {                // from the pilot's seat: the mascot, the pod
 		if (ship.Host ().CrewLocked () || !(event & PANEL_MOUSE_LBDOWN)) return false;
 		if (id == AID_CABIN) return loose.Click (loose.Count () - 1, Camera ().dir);
+		if (id == AID_CABIN + 5) return safety.Click (DgvSafety::BOXES);   // (the pilot's mask box, his mask)
+		if (id == AID_CABIN + 6) return safety.Click (safety.Worn () ? DgvSafety::WORN : DgvSafety::MASK + 4);
 		return Use ((id < AID_CABIN + 3 ? "pod_lamp" : "pod_vent") + std::to_string ((id - AID_CABIN - 1) % 2));
 	}
 	if (id == AID_VIEW) {                                  // out of the seat: a ray from the eye
@@ -541,6 +544,9 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &m)
 			if (q.held) { if (!comfort.UseHeld ()) loose.Draw (throws = true); return true; }
 			if (q.drop >= 0) { comfort.TouchDrop (q.drop, sight.dir); return true; }
 			if (q.loose >= 0) return loose.Click (q.loose, sight.dir);
+			const bool way = q.seen.thing && (Starts (q.seen.thing->id.c_str (), "lock_") || Starts (q.seen.thing->id.c_str (), "nose_"));   // (a hatch: also with the extinguisher in hand)
+			if (safety.Fights (q.safe) && !way && !(Rack (q) && loose.Slot (q.seen.at) >= 0)) { safety.Spray (true); return true; }
+			if (q.safe >= 0) return safety.Click (q.safe);
 			if (q.key >= 0) { comfort.Press (q.key % DgvComfort::NKEY, q.key / DgvComfort::NKEY); return true; }
 			if (Rack (q)) if (const int i = loose.Slot (q.seen.at); i >= 0) return loose.Out (i) ? loose.Return (i) : loose.Click (i, sight.dir);
 			if (comfort.CameraHeld ()) { comfort.Shoot (); return true; }
@@ -549,6 +555,7 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &m)
 			if (loose.Held () >= 0) loose.Draw (throws = true);
 			return throws;
 		}
+		if (safety.Spraying () && (event & PANEL_MOUSE_LBUP)) { safety.Spray (false); return true; }
 		if (throws && (event & PANEL_MOUSE_LBUP)) {
 			loose.LetGo (unit (sight.dir + sight.right * (x * sight.tx) + sight.up * (y * sight.ty)));
 			throws = false;
@@ -750,9 +757,12 @@ DgvCockpit::Pick DgvCockpit::At (double x, double y)
 	if ((k.held = loose.OverHeld (sight.eye, dir))) return k;
 	k.drop = comfort.DropAt (sight.eye, dir, std::min (1.3, k.seen.dist > 0 ? k.seen.dist : 1.3));
 	if (k.drop >= 0) return k;
+	if (safety.Worn () && y < -0.62 && std::fabs (x) * sight.tx < 0.5 * sight.ty) { k.safe = DgvSafety::WORN; return k; }
+	if ((k.safe = safety.MaskAt (sight.eye, dir, std::min (1.3, k.seen.dist > 0 ? k.seen.dist : 1.3))) >= 0) return k;
 	k.loose = loose.Look (sight.eye, dir, std::min (1.3, k.seen.dist > 0 ? k.seen.dist + 0.01 : 1.3));
 	if (k.loose >= 0) return k;
 	if ((k.seen.part == COMFORT || k.seen.part == BOARD) && k.seen.dist < 1.3 && (k.key = comfort.KeyAt (k.seen.at)) >= 0) return k;
+	if (k.seen.dist > 0 && k.seen.dist < 1.4 && !(k.seen.part == SAFE && loose.Slot (k.seen.at) >= 0) && (k.safe = safety.At (k.seen.part, k.seen.at)) >= 0) return k;
 	const double before = k.seen.dist > 0 ? k.seen.dist + 0.03 : 9;
 	double fd = before;
 	k.fit = fit.Look (sight.eye, dir, fd);
@@ -790,6 +800,8 @@ std::string DgvCockpit::Under (double x, double y)
 				if (over (_V(l.x, l.y, l.z), 0.030)) return ship.pod.lamp[i] ? "Reading lamp off (hold: aim it)" : "Reading lamp on (hold: aim it)";
 				if (over (_V(v.x, v.y, v.z), 0.035)) return ship.pod.vent[i] ? "Shut the air outlet" : "Open the air outlet";
 			}
+			if (safety.Worn () ? y < -0.62 && std::fabs (x) * s.tx < 0.5 * s.ty : safety.MaskOut (4) && over (safety.MaskPlace (4), 0.06)) return safety.Words (safety.Worn () ? DgvSafety::WORN : DgvSafety::MASK + 4);
+			if (over (MASK_BOX, 0.07)) return safety.Words (DgvSafety::BOXES);
 			if (VECTOR3 q[4]; knee.Usable ()) {
 				knee.Quad (q);
 				if (over ((q[1] + q[2]) * 0.5, 0.12)) return "";
@@ -803,6 +815,9 @@ std::string DgvCockpit::Under (double x, double y)
 	if (q.held) { const std::string s = comfort.HeldWords (); return s.empty () ? "Let go of the " + comfort.Name (loose.Held ()) + " (hold: throw it)" : s; }
 	if (q.drop >= 0) return comfort.DropWords (q.drop);
 	if (q.loose >= 0) return loose.Words (q.loose);
+	const bool way = q.seen.thing && (Starts (q.seen.thing->id.c_str (), "lock_") || Starts (q.seen.thing->id.c_str (), "nose_"));
+	if (safety.Fights (q.safe) && !way && !(Rack (q) && loose.Slot (q.seen.at) >= 0)) return safety.Charge () > 0 ? "Hold: spray (" + std::to_string ((int)std::lround (safety.Charge () * 100)) + " %)" : "The extinguisher is empty";
+	if (q.safe >= 0) return safety.Words (q.safe);
 	if (q.key >= 0) return comfort.KeyWords (q.key);
 	if (q.part >= 0) return "";
 	if (Rack (q)) if (const int i = loose.Slot (q.seen.at); i >= 0) return loose.SlotWords (i);
@@ -866,6 +881,8 @@ void DgvCockpit::Small (double own)
 	loose.Step (rooms, s.eye, s.right, s.up, s.dir, own, true);
 	loose.Keep (HasModule () ? -0.1 : 2.75);
 	if (view == SEAT) PodAreas ();
+	safety.Step (rooms, {s.eye, s.right, s.up, s.dir, s.tx, s.ty}, unit (s.dir + s.right * (pointX * s.tx) + s.up * (pointY * s.ty)), roam.Module (), Free () && !roam.Walks (), own);
+	if (Free ()) roam.Push (safety.Push ());
 }
 
 void DgvCockpit::Fittings (double own)
@@ -890,6 +907,9 @@ void DgvCockpit::PodAreas ()
 	const Sight s = Camera ();
 	auto over = [&](int id, const VECTOR3 &c, double r) { oapiVCSetAreaClickmode_Quadrilateral (id, c - s.right * r + s.up * r, c + s.right * r + s.up * r, c - s.right * r - s.up * r, c + s.right * r - s.up * r); };
 	over (AID_CABIN, loose.At (loose.Count () - 1), 0.05);
+	over (AID_CABIN + 5, MASK_BOX, 0.07);
+	if (safety.Worn ()) over (AID_CABIN + 6, s.eye + s.dir * 0.5 - s.up * (s.ty * 0.5 * 0.86), s.ty * 0.5 * 0.24);   // (its rim, at the bottom of the view)
+	else over (AID_CABIN + 6, safety.MaskOut (4) ? safety.MaskPlace (4) : s.eye - s.dir, safety.MaskOut (4) ? 0.06 : 0.001);
 	for (int i = 0; i < 2; i++) {
 		const person::Vec l = dgvloose::LAMP_AT[i], v = dgvloose::VENT_AT[i];
 		over (AID_CABIN + 1 + i, _V(l.x, l.y, l.z), 0.030), over (AID_CABIN + 3 + i, _V(v.x, v.y, v.z), 0.035);
@@ -947,6 +967,7 @@ void DgvCockpit::Step (double dt)
 {
 	if (!shown || oapiGetFocusObject () != ship.GetHandle ()) {   // (the glass cockpit, from outside: the music goes on, meals cool)
 		comfort.Step (nullptr, {Eye (), _V(1, 0, 0), _V(0, 1, 0), _V(0, 0, 1), 0.5}, roam.Module (), dt);
+		safety.Quiet ();
 		return;
 	}
 	const bool power = Power ("avionics");

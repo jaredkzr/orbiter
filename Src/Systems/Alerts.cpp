@@ -49,11 +49,12 @@ void Alerts::Step(double dt, const AlertInputs& in, bool failuresEnabled)
 	std::string why;
 
 	if (in.hasCrewVolume && !in.suited) {
-		struct Check { const char* code; double value; Limits lim; std::string reasonText; };
+		struct Check { const char* code; double value; Limits lim; std::string reasonText; bool breathed = false; };
 		const Check checks[] = {
-			{"O2_LOW", in.pO2, {19000, 16000, 14000, 10000, true, "CABIN O2 LOW"}, Fmt("Cabin O2 fell to %.1f kPa", in.pO2 / 1000)},
-			{"CO2_HIGH", in.pCO2, {700, 1000, 2000, 4000, false, "CABIN CO2 HIGH"}, Fmt("Cabin CO2 reached %.1f kPa", in.pCO2 / 1000)},
+			{"O2_LOW", in.pO2, {19000, 16000, 14000, 10000, true, "CABIN O2 LOW"}, Fmt("Cabin O2 fell to %.1f kPa", in.pO2 / 1000), true},
+			{"CO2_HIGH", in.pCO2, {700, 1000, 2000, 4000, false, "CABIN CO2 HIGH"}, Fmt("Cabin CO2 reached %.1f kPa", in.pCO2 / 1000), true},
 			{"PRESS_LOW", in.pressure, {70000, 55000, 40000, 25000, true, "CABIN PRESS LOW"}, Fmt("Cabin pressure fell to %.0f kPa", in.pressure / 1000)},
+			{"SMOKE", in.smoke, {0.03, 0.12, 0.6, 1.5, false, "SMOKE IN CABIN"}, "Smoke filled the cabin", true},
 			{"CABIN_HOT", in.cabinTemp, {303, 308, 313, 320, false, "CABIN TEMP HIGH"}, Fmt("Cabin temperature reached %.0f C", in.cabinTemp - 273.15)},
 			{"CABIN_COLD", in.cabinTemp, {287, 283, 278, 270, true, "CABIN TEMP LOW"}, Fmt("Cabin temperature fell to %.0f C", in.cabinTemp - 273.15)},
 		};
@@ -63,10 +64,13 @@ void Alerts::Step(double dt, const AlertInputs& in, bool failuresEnabled)
 			auto past = [&](double t) { return c.lim.below ? c.value < t : c.value > t; };
 			if (past(wa)) active.push_back({c.code, AlertLevel::Warning, c.lim.text});
 			else if (past(ca)) active.push_back({c.code, AlertLevel::Caution, c.lim.text});
+			if (in.masked && c.breathed) continue;
 			if (past(ic)) { if (!incap) why = c.reasonText; incap = true; }
 			if (past(im)) { if (!impair && !incap) why = c.reasonText; impair = true; }
 		}
 	}
+	active.insert(active.end(), in.alarms.begin(), in.alarms.end());
+	for (const auto& id : in.blownLoads) active.push_back({"FUSE:" + id, AlertLevel::Caution, Upper(id) + " FUSE"});
 	for (const auto& b : in.buses)
 		if (!b.powered && b.demand) active.push_back({"BUS_DEAD:" + b.id, AlertLevel::Warning, "BUS " + Upper(b.id) + " DEAD"});
 	for (const auto& id : in.shedLoads)

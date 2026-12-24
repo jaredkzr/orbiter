@@ -274,8 +274,8 @@ cabin gets darker as they close. From outside they hardly show behind the dark g
 **The pilot's seat** slides 10 cm back and 5 cm ahead, rises 4 cm and sinks 5, and leans back to 24 degrees: three rockers on the SEAT panel, on the
 slanted plate to the right of Main; hold them. The eye goes with it. The round button puts it back.
 
-**The kneeboard**: CHECKLIST, on the strip under every page, brings out an electronic page with ten checklists, from the start of the
-reactors to a spacewalk, and opens it at the one that fits the moment. An item with a ring ticks itself when the ship is so; one with
+**The kneeboard**: CHECKLIST, on the strip under every page, brings out an electronic page with thirteen checklists, from the start of the
+reactors to a spacewalk, a fire and a leak, and opens it at the one that fits the moment. An item with a ring ticks itself when the ship is so; one with
 a box is the pilot's, with a click. The next one due is marked. PREV, NEXT: other lists; RESET: this list's ticks off; STOW, or
 CHECKLIST again: away. In the 3D cockpit it is on an arm beside the seat, on the flat pages at the lower left.
 
@@ -302,13 +302,42 @@ on the Cabin MFD.
 next, softer, louder. The sound comes from the panel it was started on, and through a shut hatch only its low notes do. It needs
 the avionics' power and air to carry it; Orbiter's own music waits meanwhile. CALL speaks to the cabin: what the pilot says
 fits the flight (seat belts, engines running, weightless, dinner, entry, landing, landed).
-The **Cabin MFD** (mode key K) has the same keys, PHO for the photographs, and shows the food aboard and the meals.
+The **Cabin MFD** (mode key K) has the same keys, PHO for the photographs, SAF for what is below, and shows the food aboard and the meals.
 
 They are saved with the flight (`AUDIO`, `MEAL`, `SIPS`, `FED`, `PHOTO` lines; drops are not). Channels: `dgv:cabin:<playing, track, volume, call, photos, drops,
 drop_size, sips, food>`, `dgv:cabin:meal<1..3>:<bites, open, temp, warmer>`; to set: `dgv:cabin:press` 0 to 5 (the panel's keys in
 their order), `dgv:cabin:shoot`. Tests: `Input.DGVComfort`, `Input.DGVComfortLoad`, `Systems.Cabin`.
 
-Channels: `dgv:loose:<pen, torch, tool, tape, drink, camera, meal1, meal2, meal3, capybara>:<x, y, z, out, held>`, `dgv:pod_lamp_l`, `_r`, `dgv:pod_vent_l`, `_r`.
+**Fuses and access panels.** A panel over the airlock's door has the fuses of six circuits (cabin lamps, fan, heater, oxygen supply, living
+module, right display), a lamp for each, and four spares. A click pulls a sound fuse, puts a pulled one back, or changes a blown one
+for a spare; the spares are made up where the ship lands or docks. ACCESS 2, left of the airlock, and ACCESS 3, on the living module's
+rear wall, show the wiring behind them.
+
+**The extinguisher** hangs right of the airlock. In the hand, hold the button to spray; a click on it lets go, one on its bracket
+puts it back. It holds 14 seconds of water mist and fills up in its bracket in three minutes. Without weight it pushes back a little.
+
+**Oxygen masks** are over the passengers and, for the pilot, left of the pod. A click on a box lets them all down, or stows them; a
+click on a mask puts it on, one on its rim at the bottom of the view takes it off. Its hose is 1.6 m long. On masks the crew breathes the
+ship's oxygen, and smoke or bad air does not harm them; low pressure still does.
+
+**Cabin faults** are simulated only when asked for: SAF, then SIM on the Cabin MFD (the control `faults`; off as delivered, saved with the flight).
+Then, every 8 to 20 minutes and one at a time, never in a burn, a climb or an entry, and only up to 10x time (which it sets to 1x):
+
+| Fault | What is seen | What helps |
+|---|---|---|
+| A blown fuse | its load is dead, a red lamp in the fuse panel | a spare |
+| Something burns behind an access panel | smoke from its louvres, then all over the cabin | pull its circuit's fuse (fuse panel: heater, ACCESS 2: fan, ACCESS 3: living module), or open the panel and spray for 2.5 s; then change the blown fuse and let the scrubber clear the air |
+| A hole in the wall, in space | the hiss, louder when near, and specks drawn to it | the tape from the rack, with a click on the hole |
+
+FLT makes a fault now, MSK works the masks; the page says what is wrong and what to do. None of it damages the ship: a fire left alone burns
+its fuse through after four minutes, a hole empties the cabin in hours. Smoke and thin air harm the crew only with Orbiter's
+"Systems failures" option. The masks come down by themselves only while faults are simulated.
+
+Saved with the flight: `SAFETY`, `OPEN`, `SYS CTRL` and `SYS SMOKE` lines. Channels: `dgv:safety:<fire, fire_level, leak, charge, spares, wait, smoke, smoke_mod,
+mask, masks_out, hole_x, .., Access1..3>`; to set: `dgv:safety:fault` (0 any, 1 fuse, 2 fire, 3 leak), `dgv:safety:Access1`; controls `faults`, `fuse_<lamps, fan, heater,
+gas, module, display>` (0 blown, 1 sound, 2 pulled), `fire_at`, `leak`, `patched`, `mask_drop`, `masks`. Tests: `Input.DGVSafety`, `Input.DGVSafetyLoad`, `Systems.*`.
+
+Channels: `dgv:loose:<pen, torch, tool, tape, drink, camera, meal1, meal2, meal3, ext, capybara>:<x, y, z, out, held>`, `dgv:pod_lamp_l`, `_r`, `dgv:pod_vent_l`, `_r`.
 
 The menu bar keeps out of both; the pointer at the screen's upper edge brings it back. Over Systems, Docking and Reactors
 the info boxes in the corners hide too.

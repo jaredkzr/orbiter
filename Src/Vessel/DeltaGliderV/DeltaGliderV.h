@@ -103,6 +103,7 @@ public:
 	const DgvFit &Fittings () const;                    // shades, visors, the pilot's seat
 	void Notice (const std::string &text) { Message (text); }
 	class DgvComfort &Comfort ();                       // life in the cabin (the Cabin page of the displays)
+	class DgvSafety &Safety ();                         // fuses, access panels, masks, cabin faults
 	int CockpitView () const;                           // the page or seat looked from (-1: none of them)
 
 	enum DoorId { GEAR, NOSE, HATCH, RCOVER, RADIATOR, BRAKE, BAY, HOVER, NDOOR };

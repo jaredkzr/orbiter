@@ -123,6 +123,6 @@ private:
 	static OAPI_MSGTYPE MsgProc (UINT msg, UINT mfd, WPARAM wparam, LPARAM lparam);
 	DeltaGliderV *dg;
 	DgvFonts fonts;
-	bool photos = false;
+	enum { MAIN, PHOTOS, SAFETY } page = MAIN;
 	int back = 0;
 };

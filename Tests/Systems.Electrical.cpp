@@ -330,3 +330,19 @@ TEST_CASE("an unknown breaker is an error", "[systems][description][breaker]")
 	CHECK_FALSE(LoadDescription(R"({"format":1,"electrical":{"buses":[{"id":"m"}],"loads":[{"id":"a","bus":"m","breaker":"nope","power":1}]}})", d, err));
 	CHECK(err.find("breaker") != std::string::npos);
 }
+
+TEST_CASE("A load runs on a sound fuse only", "[electrical]")
+{
+	Description d; std::string err;
+	REQUIRE(LoadDescription(R"({"format":1,"controls":[{"id":"fuse","positions":3,"initial":1},{"id":"sw","positions":2,"initial":1}],
+	 "electrical":{"buses":[{"id":"m"}],"sources":[{"id":"plug","type":"external","bus":"m","control":"","maxPower":500}],
+	 "loads":[{"id":"fan","bus":"m","control":"sw","fuse":"fuse","power":100}]}})", d, err));
+	Stores st; st.Init(d.stores);
+	Electrical e; e.Init(d, st);
+	double fuse = 1, sw = 1;
+	auto step = [&] { e.Step(1, Environment(), [&](const std::string& c) { return c == "fuse" ? fuse : c == "sw" ? sw : 0.0; }); };
+	step(); CHECK((e.LoadPowered("fan") && e.BlownLoads().empty()));
+	fuse = 0; step(); CHECK((!e.LoadPowered("fan") && e.BlownLoads().size() == 1 && e.ShedLoads().empty()));
+	fuse = 2; step(); CHECK((!e.LoadPowered("fan") && e.BlownLoads().empty()));      // (pulled: as the crew wants it)
+	fuse = 0, sw = 0; step(); CHECK(e.BlownLoads().empty());
+}

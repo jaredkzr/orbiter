@@ -5,6 +5,7 @@
 #include "Description.h"
 #include "Stores.h"
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,9 @@ public:
 	double PCO2(const std::string& vol) const;
 	double PInert(const std::string& vol) const;
 	double Pressure(const std::string& vol) const;
+	double Smoke(const std::string& vol) const;                    // 0 clear .. 1 dense
+	bool SetSmoke(const std::string& vol, double density);
+	double FireHeat(const std::string& node) const;                // W from what burns, by the last step
 	double CrewHeat() const;                 // W, into the crew volume's thermal node
 	const std::string& CrewNode() const { return crewNode; }
 	int CrewCount() const { return crew; }
@@ -41,7 +45,7 @@ public:
 	static constexpr double kHeatPerPerson = 100;    // W
 
 private:
-	struct Vol { VolumeDesc d; double nO2 = 0, nCO2 = 0, nInert = 0, T = 294; };
+	struct Vol { VolumeDesc d; double nO2 = 0, nCO2 = 0, nInert = 0, T = 294, smoke = 0; };   // smoke: density x volume [m³]
 	int Index(const std::string& id) const;
 	double P(const Vol& v, double n) const { return n * kR * v.T / v.d.volume; }
 	void Flow(Vol* a, Vol* b, double area, double dt, const Environment& env); // b == nullptr: outside
@@ -52,6 +56,7 @@ private:
 	std::vector<Vol> vols;
 	int crew = 0, crewVol = -1;
 	double fed = 0;
+	std::map<std::string, double> fireHeat;
 	std::string crewNode;
 };
 

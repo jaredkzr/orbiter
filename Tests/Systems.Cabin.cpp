@@ -179,3 +179,32 @@ TEST_CASE("a meal by hand is food eaten ahead", "[systems][cabin]")
 	b.cab.SetFed(-1);
 	CHECK(b.cab.Fed() == 0);
 }
+
+TEST_CASE("Smoke fills a cabin, its filter clears it, and masks keep the crew from it", "[cabin]")
+{
+	std::string j = Ship(R"(,"fires":[{"volume":"cabin","control":"hatch","smoke":0.03,"o2":3e-5}])");
+	j.replace(j.find("\"rate\":3e-5"), 11, "\"rate\":3e-5,\"filter\":0.12");
+	j.replace(j.find(R"("control":"hatch"}],"fires")"), 17, R"("control":"outer")");
+	Rig r(j);
+	r.powered["reg"] = r.powered["scrub"] = false;
+	r.ctl["hatch"] = 1;
+	auto run = [&](double s) { for (double t = 0; t < s; t += 0.5) r.cab.Step(0.5, r.env, [](const std::string&) { return 294.0; }, [&](const std::string& c) { return r.ctl[c]; }, [&](const std::string& l) { return r.powered[l]; }); };
+	run(240);
+	CHECK(r.cab.Smoke("cabin") == Approx(0.03 * 240 / 24).epsilon(0.05));
+	CHECK(r.cab.Smoke("airlock") == 0);
+	r.ctl["hatch"] = 0, r.ctl["inner"] = 0;
+	r.powered["scrub"] = true;
+	const double was = r.cab.Smoke("cabin");
+	run(200);                                              // (one time constant: 24 / 0.12)
+	CHECK(r.cab.Smoke("cabin") == Approx(was * std::exp(-1)).epsilon(0.02));
+	r.ctl["hatch"] = 1, r.cab.SetGas("cabin", 9000, 40, 80000);   // too little oxygen: it goes out
+	const double thin = r.cab.Smoke("cabin");
+	run(50);
+	CHECK(r.cab.Smoke("cabin") < thin);
+	r.cab.SetGas("cabin", 21000, 40, 80000), r.cab.SetSmoke("cabin", 0), r.powered["scrub"] = false;
+	r.ctl["hatch"] = 0.01;                                 // (hardly begun, in short steps: it adds up all the same)
+	for (int i = 0; i < 1000; i++) r.cab.Step(0.001, r.env, [](const std::string&) { return 294.0; }, [&](const std::string& c) { return r.ctl[c]; }, [&](const std::string& l) { return r.powered[l]; });
+	CHECK(r.cab.Smoke("cabin") == Approx(0.01 * 0.03 / 24).epsilon(0.05));
+	CHECK_FALSE(r.cab.SetSmoke("nowhere", 1));
+	CHECK_FALSE(r.cab.SetSmoke("cabin", -1));
+}

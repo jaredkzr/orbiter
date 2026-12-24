@@ -40,6 +40,16 @@ double Cabin::Pressure(const std::string& v) const
 	int i = Index(v);
 	return i >= 0 ? P(vols[i], vols[i].nO2 + vols[i].nCO2 + vols[i].nInert) : 0;
 }
+double Cabin::Smoke(const std::string& v) const { int i = Index(v); return i >= 0 ? vols[i].smoke / vols[i].d.volume : 0; }
+bool Cabin::SetSmoke(const std::string& v, double density)
+{
+	int i = Index(v);
+	if (i < 0 || !(density >= 0) || !std::isfinite(density)) return false;
+	vols[i].smoke = density * vols[i].d.volume;
+	return true;
+}
+double Cabin::FireHeat(const std::string& node) const { auto i = fireHeat.find(node); return i == fireHeat.end() ? 0 : i->second; }
+
 bool Cabin::GetMoles(const std::string& v, double& o2, double& co2, double& in, double& T) const
 {
 	int i = Index(v);
@@ -103,6 +113,13 @@ void Cabin::Flow(Vol* a, Vol* b, double area, double dt, const Environment& env)
 	double moved = neq * (1 - std::exp(-dt / tau)); // signed, a -> b
 
 	double m = std::fabs(moved);
+	Vol* from = fromA ? a : b;
+	Vol* into = fromA ? b : a;
+	if (from && from->smoke > 0) {                         // (smoke goes with the air)
+		const double s = from->smoke * std::min(1.0, m / (from->nO2 + from->nCO2 + from->nInert));
+		from->smoke -= s;
+		if (into) into->smoke += s;
+	}
 	double dO2 = m * fracO2, dCO2 = m * fracCO2, dIn = m - dO2 - dCO2;
 	auto take = [](Vol* v, double o2, double co2, double in) {
 		v->nO2 = std::max(0.0, v->nO2 - o2); v->nCO2 = std::max(0.0, v->nCO2 - co2); v->nInert = std::max(0.0, v->nInert - in);
@@ -134,12 +151,23 @@ void Cabin::Step(double dt, const Environment& env, const NumFn& temp, const Num
 		if (!desc.crew.suits.empty() && control(desc.crew.suits) != 0)          // (in their suits: on the ship's oxygen, what they breathe out stays in them)
 			stores->Draw(stores->FindKind("o2"), crew * kO2PerPersonDay / kDay * dt);
 		else {
-			v.nO2 = std::max(0.0, v.nO2 - crew * kO2PerPersonDay / kDay * dt / kMolarO2);
+			if (!desc.crew.masks.empty() && control(desc.crew.masks) != 0) stores->Draw(stores->FindKind("o2"), crew * kO2PerPersonDay / kDay * dt);   // (from the ship's oxygen, out into the cabin)
+			else v.nO2 = std::max(0.0, v.nO2 - crew * kO2PerPersonDay / kDay * dt / kMolarO2);
 			v.nCO2 += crew * kCO2PerPersonDay / kDay * dt / kMolarCO2;
 		}
 		const double eaten = crew * dt / kDay, ahead = std::min(fed, eaten);
 		fed -= ahead;
 		if (eaten > ahead) stores->Draw(stores->FindKind("food"), eaten - ahead);
+	}
+	fireHeat.clear();
+	for (auto& f : desc.fires) {                           // (it burns as the oxygen lets it: at a normal share fully, below half of that not at all)
+		int i = Index(f.volume);
+		const double level = i < 0 ? 0 : std::clamp(control(f.control), 0.0, 1.0) * std::clamp(P(vols[i], vols[i].nO2) / 10500 - 1, 0.0, 1.0);
+		if (level <= 0) continue;
+		Vol& v = vols[i];
+		const double burnt = std::min(v.nO2, level * f.o2 * dt / kMolarO2);
+		v.nO2 -= burnt, v.nCO2 += burnt, v.smoke += level * f.smoke * dt;
+		if (!f.heatNode.empty()) fireHeat[f.heatNode] += level * f.heat;
 	}
 	for (auto& r : desc.regulators) {
 		int i = Index(r.volume);
@@ -158,6 +186,7 @@ void Cabin::Step(double dt, const Environment& env, const NumFn& temp, const Num
 		if (i < 0 || !(s.load.empty() || loadPowered(s.load))) continue;
 		Vol& v = vols[i];
 		v.nCO2 = std::max(0.0, v.nCO2 - s.rate * dt / kMolarCO2);
+		v.smoke *= std::exp(-s.filter * dt / v.d.volume);
 	}
 	for (auto& l : desc.leaks) {
 		int i = Index(l.volume);
@@ -170,13 +199,14 @@ void Cabin::Step(double dt, const Environment& env, const NumFn& temp, const Num
 		if (a < 0) Flow(&vols[b], nullptr, l.area, dt, env);
 		else Flow(&vols[a], b >= 0 ? &vols[b] : nullptr, l.area, dt, env);
 	}
+	for (auto& v : vols) if (v.smoke < 1e-9 * v.d.volume) v.smoke = 0;   // (far below what a small fire adds in one short step)
 	// ventilation: as much air each way, so each gas nears an equal concentration (exact, for long steps)
 	for (auto& f : desc.fans) {
 		int a = Index(f.a), b = Index(f.b);
 		if (a < 0 || b < 0 || !(f.load.empty() || loadPowered(f.load)) || !(f.control.empty() || control(f.control) != 0)) continue;
 		const double va = vols[a].d.volume, vb = vols[b].d.volume;
 		const double part = (1 - std::exp(-f.rate * (1 / va + 1 / vb) * dt)) * va * vb / (va + vb);
-		for (auto n : {&Vol::nO2, &Vol::nCO2, &Vol::nInert}) {
+		for (auto n : {&Vol::nO2, &Vol::nCO2, &Vol::nInert, &Vol::smoke}) {
 			const double moved = (vols[a].*n / va - vols[b].*n / vb) * part;
 			vols[a].*n -= moved; vols[b].*n += moved;
 		}

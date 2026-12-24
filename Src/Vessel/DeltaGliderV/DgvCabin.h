@@ -14,21 +14,23 @@
 #include "DgvLockerMesh.h"
 #include "DgvLooseMesh.h"
 #include "DgvPayloadMesh.h"
+#include "DgvSafetyMesh.h"
 #include "Solids.h"
 #include <vector>
 
 namespace dgvcabin {
 
-enum MeshId { MAIN, SYS, DOCK, RX, BAR, SEAT, LOCK, NOSE, HULL, MODULE, LOCKERS, THINGS, COMFORTS, BOARDS, NMESH };
-const char *const FILES[NMESH] = {"dgvp", "dgvp_sys", "dgvp_dock", "dgvp_rx", "dgvp_bar", "dgvp_seat", "dgvp_lock", "dgvp_nose", "dgvb", "Payloads/living_module_in", "dgvp_lockers", "dgvp_rack", "dgvp_comfort", "dgvp_board"};
+enum MeshId { MAIN, SYS, DOCK, RX, BAR, SEAT, LOCK, NOSE, HULL, MODULE, LOCKERS, THINGS, COMFORTS, BOARDS, SAFES, SAFES_MOD, NMESH };
+const char *const FILES[NMESH] = {"dgvp", "dgvp_sys", "dgvp_dock", "dgvp_rx", "dgvp_bar", "dgvp_seat", "dgvp_lock", "dgvp_nose", "dgvb", "Payloads/living_module_in", "dgvp_lockers", "dgvp_rack", "dgvp_comfort", "dgvp_board", "dgvp_safety", "dgvp_safety_mod"};
 
 // the parts; those from LOCK_IN on have a place of their own
-enum Part { PANEL, PAGE_SYS, PAGE_DOCK, PAGE_RX, STRIP, SHELL, PILOT, PAX, LOCK_WALLS, NOSE_WALLS, WINDOWS, SUITS, RACK, COMFORT, BOARD, ROOM,
+enum Part { PANEL, PAGE_SYS, PAGE_DOCK, PAGE_RX, STRIP, SHELL, PILOT, PAX, LOCK_WALLS, NOSE_WALLS, WINDOWS, SUITS, RACK, COMFORT, BOARD, SAFE, SAFE_MOD, ROOM,   // (SAFE: the fuse and access panels, mask boxes)
 	LOCK_IN, LOCK_OUT, NOSE_IN, COLLAR, PORT, PETAL, PETAL_END = PETAL + 8,
 	TABLE_A = PETAL_END, TABLE_B, TABLE_LEG, BUNK_L, BUNK_R, EXT_L, EXT_R,
 	LOOSE, LOOSE_END = LOOSE + 3, MOVE = LOOSE_END, MOVE_END = MOVE + dgvliving::NMOVE,   // the module's cups and book; its drawers, lockers, the washroom's door
-	SUIT = MOVE_END, SUIT_END = SUIT + dgvlockers::NMOVE, NPART = SUIT_END };             // the suit lockers' doors in the nose
-inline bool InModule (int p) { return p == BOARD || p == ROOM || (p >= TABLE_A && p < MOVE_END); }
+	SUIT = MOVE_END, SUIT_END = SUIT + dgvlockers::NMOVE,   // the suit lockers' doors in the nose
+	SAFE_DOOR = SUIT_END, SAFE_END = SAFE_DOOR + dgvsafety::NMOVE, NPART = SAFE_END };   // the access panels', the mask boxes'
+inline bool InModule (int p) { return p == BOARD || p == SAFE_MOD || p == ROOM || (p >= TABLE_A && p < MOVE_END); }
 
 struct Piece { Part part; MeshId mesh; std::vector<unsigned> groups; };
 
@@ -78,6 +80,8 @@ inline std::vector<Piece> Pieces ()
 	std::vector<unsigned> cards;                           // (the board without its photographs)
 	for (auto &c : dgvloose::CARD) cards.insert (cards.end (), c.begin (), c.end ());
 	all (BOARD, BOARDS, dgvloose::BOARD_GROUPS, cards);
+	add (SAFE, SAFES, list (dgvsafety::Body, dgvsafety::NBody)), add (SAFE_MOD, SAFES_MOD, list (dgvsafety::BodyMod, dgvsafety::NBodyMod));
+	for (int i = 0; i < dgvsafety::NMOVE; i++) add (Part (SAFE_DOOR + i), i == dgvsafety::ACCESS3 ? SAFES_MOD : SAFES, list (dgvsafety::MOVE[i].grp, dgvsafety::MOVE[i].ngrp));
 	for (int i = 0; i < dgvlockers::NMOVE; i++) add (Part (SUIT + i), LOCKERS, list (dgvlockers::MOVE[i].grp, dgvlockers::MOVE[i].ngrp));
 	return out;
 }
@@ -88,7 +92,7 @@ inline person::Pose Shift (const VECTOR3 &v, double k = 1) { person::Pose p; p.t
 // where the doors are: 0 shut .. 1 open; port: how far the docking ring is out
 struct Doors { double lockIn = 0, lockOut = 0, noseIn = 0, noseOut = 0, port = 0; };
 // the module's furniture, 0 day .. 1 night, each
-struct Furniture { double table = 0, bedL = 0, bedR = 0, loose[3] = {}, open[dgvliving::NMOVE] = {}, suit[dgvlockers::NMOVE] = {}, seat[2] = {}; };   // (open: 0 shut .. 1)
+struct Furniture { double table = 0, bedL = 0, bedR = 0, loose[3] = {}, open[dgvliving::NMOVE] = {}, suit[dgvlockers::NMOVE] = {}, seat[2] = {}, safe[dgvsafety::NMOVE] = {}; };   // (open: 0 shut .. 1)
 
 inline person::Pose Moved (const dgvmove::Move *list, int i, const double *open)
 {
@@ -115,6 +119,7 @@ inline person::Pose PoseOf (Part p, const Doors &d, const Furniture &f)
 	}
 	if (p == PILOT) return Shift (_V(0, f.seat[1], f.seat[0]));   // (slid along, raised; its back's lean is left out)
 	if (p < ROOM || p == ROOM) return p == ROOM ? Shift (dgvliving::ORIGIN) : Pose ();
+	if (p >= SAFE_DOOR) return Moved (dgvsafety::MOVE, p - SAFE_DOOR, f.safe);
 	if (p >= SUIT) return Moved (dgvlockers::MOVE, p - SUIT, f.suit);
 	const Pose at = Shift (dgvliving::ORIGIN);
 	if (p >= MOVE) return Then (Moved (dgvliving::MOVE, p - MOVE, f.open), at);

@@ -1,5 +1,6 @@
 #include "DgvKnee.h"
 #include "DeltaGliderV.h"
+#include "DgvSafety.h"
 #include "DgvFit.h"
 #include "DgvLoose.h"
 #include <algorithm>
@@ -37,6 +38,7 @@ DgvKnee::DgvKnee (DeltaGliderV &s, const DgvFit &f, const DgvLoose &l) : ship (s
 	auto quiet = [this] { if (!ship.Host ().Active ()) return false; for (auto &a : ship.Host ().Sys ().Warn ().Active ()) if (a.level == osys::AlertLevel::Warning) return false; return true; };
 	auto view = [this] { double s, most = 0; for (const char *n : {"shade:L2", "shade:M", "shade:R2"}) if (fit.Get (n, s)) most = std::max (most, s); return most <= 0; };
 	auto ground = [this] { return ship.GroundContact (); };
+	auto fuses = [this] { for (const char *f : {"fuse_lamps", "fuse_fan", "fuse_heater", "fuse_gas", "fuse_module", "fuse_display"}) if (ship.Host ().Active () && ship.Host ().Sys ().Control (f) != osys::kFuseSound) return false; return true; };
 	const std::function<bool ()> hand;                      // (none: the pilot's)
 	list = {
 		{"BEFORE START", {{"Battery", "ON", on ({"bat"})}, {"Bus ties", "CLOSED", on ({"tie_ab", "tie_a_ess", "tie_b_ess"})}, {"Avionics, HUD, displays", "ON", on ({"avionics", "hud", "mfd_l", "mfd_r"})},
@@ -65,6 +67,12 @@ DgvKnee::DgvKnee (DeltaGliderV &s, const DgvFit &f, const DgvLoose &l) : ship (s
 		{"SPACEWALK BY THE NOSE", {{"Suit", "ON, SEALED", hand}, {"RCS", "OFF", rcs (0)}, {"Inner hatch behind you", "CLOSED", [this] { return ship.NoseHatch (osys::Airlock::INNER) <= 0; }}, {"Nose cone", "OPEN", wide (V::NOSE)},
 			{"Nose airlock", "VENTED", [air] { return air ("nose") < 1e3; }, true}, {"Outer hatch", "OPEN", [this] { return ship.NoseHatch (osys::Airlock::OUTER) >= 1; }, true}, {"Tether", "CLIPPED ON", hand},
 			{"Back in: outer hatch", "CLOSED", [this] { return ship.NoseHatch (osys::Airlock::OUTER) <= 0; }}, {"Nose airlock", "PRESSURISED", [air] { return air ("nose") > 70e3; }}}},
+		{"SMOKE OR FIRE", {{"Oxygen masks", "ON", on ({"masks"})}, {"The smoke's panel", "FOUND", hand}, {"Its fuse", "PULLED", hand}, {"Extinguisher", "IN HAND", [this] { return ship.Safety ().Extinguisher (); }, true}, {"Access panel", "OPEN", hand},
+			{"Fire", "OUT", off ({"fire_at"})}, {"Scrubber", "ON", on ({"scrubber"})}, {"Cabin air", "CLEAR", [this] { double s = 1; return ship.Safety ().Get ("smoke", s) && s < 0.03; }}, {"Fuses", "ALL SOUND", fuses}, {"Extinguisher", "STOWED", [this] { return !loose.Out (loose.Find ("ext")); }}, {"Oxygen masks", "STOWED", off ({"mask_drop"})}}},
+		{"CABIN LEAK", {{"Oxygen masks", "ON", on ({"masks"})}, {"O2 regulator", "ON", on ({"o2_reg"})}, {"Tape", "IN HAND", [this] { return loose.Held () == loose.Find ("tape"); }, true}, {"The hiss", "FOUND", hand}, {"Hole", "TAPED OVER", off ({"leak"})},
+			{"Cabin pressure", "STEADY", [air] { return air ("cabin") > 70e3; }}, {"Oxygen masks", "STOWED", off ({"mask_drop"})}}},
+		{"FUSES", {{"Fuse panel, over the airlock", "OPEN", [this] { return ship.Safety ().Open (0) > 0.9; }, true}, {"Red lamps", "FOUND", hand}, {"Fuses", "ALL SOUND", fuses}, {"Spare fuses", "TWO OR MORE", [this] { double n = 0; return ship.Safety ().Get ("spares", n) && n >= 2; }},
+			{"Fuse panel", "CLOSED", [this] { return ship.Safety ().Open (0) <= 0; }}}},
 	};
 }
 

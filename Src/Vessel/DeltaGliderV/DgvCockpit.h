@@ -10,6 +10,7 @@
 #include "DgvFit.h"
 #include "DgvKnee.h"
 #include "DgvComfort.h"
+#include "DgvSafety.h"
 #include <memory>
 #include <set>
 #include <string>
@@ -33,7 +34,7 @@ public:
 	bool Mouse (int id, int event, const VECTOR3 &p);
 	bool Redraw (int id, int event);
 	void VisualCreated (VISHANDLE vis);
-	void VisualDestroyed () { visual = nullptr; fit.VisualDestroyed (), knee.VisualDestroyed (), comfort.VisualDestroyed (); }
+	void VisualDestroyed () { visual = nullptr; fit.VisualDestroyed (), knee.VisualDestroyed (), comfort.VisualDestroyed (), safety.VisualDestroyed (); }
 	void KeysChanged () { if (shown && oapiGetPause ()) Draw (); }   // new legends on the displays' keys (Step sees them, but not in a pause)
 	bool Shown () const { return shown; }
 	int Touched () const { return touched; }            // tests: which control a click reached ...
@@ -52,6 +53,7 @@ public:
 	DgvFit &Fit () { return fit; }
 	DgvKnee &Knee () { return knee; }
 	DgvComfort &Comfort () { return comfort; }
+	DgvSafety &Safety () { return safety; }
 	bool Points () const { return shown && view >= SEAT; }   // in the 3D cockpit: things to click on
 	double FreeFor () const { return oapiGetSysTime () - freeAt; }
 	bool Walks () const { return roam.Walks (); }
@@ -89,6 +91,7 @@ private:
 	DgvFit fit;
 	DgvKnee knee;
 	DgvComfort comfort;
+	DgvSafety safety;
 	void Fittings (double own);                         // shades, visors, the seat, the kneeboard: a step on
 	int pax = 0;                                        // the passenger's seat: front left, front right, the two behind
 	double freeAt = -1e9;
@@ -102,9 +105,9 @@ private:
 	static bool TwoButtons (const char *name);          // a control on which the right button does something of its own
 	bool InReach (int p, int i, double u, double v);    // out of the seat: near enough, and nothing before it
 	void Pointer ();                                    // out of the seat: an area over the whole view, for the pointer's ray
-	struct Pick { DgvRoam::Seen seen; int page = -1, part = -1, loose = -1, fit = -1, drop = -1, key = -1; bool knee = false, held = false; double u = 0, v = 0; };   // (loose: one of the small things; held: the one in the hand; key: of an audio panel; drop: of water)
+	struct Pick { DgvRoam::Seen seen; int page = -1, part = -1, loose = -1, fit = -1, drop = -1, key = -1, safe = -1; bool knee = false, held = false; double u = 0, v = 0; };   // (loose: one of the small things; held: the one in the hand; key: of an audio panel; drop: of water; safe: DgvSafety's)
 	Pick At (double x, double y);
-	static bool Rack (const Pick &q) { return (q.seen.part == dgvcabin::RACK || q.seen.part == dgvcabin::COMFORT) && q.seen.dist < 1.3; }
+	static bool Rack (const Pick &q) { return (q.seen.part == dgvcabin::RACK || q.seen.part == dgvcabin::COMFORT || q.seen.part == dgvcabin::SAFE) && q.seen.dist < 1.3; }
 	bool OnQuad (int p, int i, const VECTOR3 &eye, const VECTOR3 &dir, double &u, double &v, double &dist) const;
 	bool Use (const std::string &thing);
 	void Small (double own);                            // the loose things and the overhead pod, a step on

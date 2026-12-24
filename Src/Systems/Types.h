@@ -36,5 +36,6 @@ constexpr double kR = 8.314462;           // gas constant [J/mol K]
 constexpr double kMolarO2 = 0.031999;     // [kg/mol]
 constexpr double kMolarCO2 = 0.04401;
 constexpr double kMolarInert = 0.028;
+constexpr double kFuseBlown = 0, kFuseSound = 1, kFusePulled = 2; // a fuse's control
 
 } // namespace osys

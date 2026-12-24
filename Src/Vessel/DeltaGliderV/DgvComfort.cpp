@@ -1,5 +1,6 @@
 #include "DgvComfort.h"
 #include "DeltaGliderV.h"
+#include "DgvSafety.h"
 #include "DgvPayloadMesh.h"
 #include "Vec.h"
 #include <cstdio>
@@ -640,7 +641,13 @@ CabinMfd::CabinMfd (DWORD w, DWORD h, VESSEL *v): MFD2 (w, h, v), dg ((DeltaGlid
 bool CabinMfd::Update (oapi::Sketchpad *skp)
 {
 	DgvComfort &c = dg->Comfort ();
-	if (photos) { c.DrawPhotos (skp, W, H, back); return true; }
+	if (page == PHOTOS) { c.DrawPhotos (skp, W, H, back); return true; }
+	if (page == SAFETY) {
+		Title (skp, "Cabin: safety");
+		DgvDraw s (skp, fonts, 0, 0, W, H, H / 540.0);
+		dg->Safety ().Draw (s);
+		return true;
+	}
 	Title (skp, "Cabin");
 	typedef DgvDraw D;
 	D d (skp, fonts, 0, 0, W, H, H / 540.0);
@@ -671,33 +678,45 @@ bool CabinMfd::Update (oapi::Sketchpad *skp)
 	return true;
 }
 
-namespace { const DWORD CABIN_KEY[8] = {OAPI_KEY_P, OAPI_KEY_B, OAPI_KEY_N, OAPI_KEY_S, OAPI_KEY_L, OAPI_KEY_C, OAPI_KEY_F, OAPI_KEY_F}; }
-
-char *CabinMfd::ButtonLabel (int bt)
-{
-	static char *music[7] = {(char*)"PLY", (char*)"PRV", (char*)"NXT", (char*)"VL-", (char*)"VL+", (char*)"CAL", (char*)"PHO"}, *pictures[7] = {0, (char*)"PRV", (char*)"NXT", 0, 0, 0, (char*)"BCK"};
-	return bt < 7 ? (photos ? pictures : music)[bt] : 0;
+namespace {
+struct Key { const char *label, *words; DWORD key; char sel; };
+const Key KEYS[3][8] = {
+	{{"PLY", "Play or stop", OAPI_KEY_P, 'P'}, {"PRV", "Previous piece", OAPI_KEY_B, 'B'}, {"NXT", "Next piece", OAPI_KEY_N, 'N'}, {"VL-", "Softer", OAPI_KEY_S, 'S'}, {"VL+", "Louder", OAPI_KEY_L, 'L'}, {"CAL", "Call the cabin", OAPI_KEY_C, 'C'},
+		{"PHO", "Photographs", OAPI_KEY_F, 'F'}, {"SAF", "Cabin safety", OAPI_KEY_Y, 'Y'}},
+	{{}, {"PRV", "Previous photograph", OAPI_KEY_B, 'B'}, {"NXT", "Next photograph", OAPI_KEY_N, 'N'}, {}, {}, {}, {"BCK", "Back", OAPI_KEY_F, 'F'}, {}},
+	{{"SIM", "Simulate cabin faults", OAPI_KEY_S, 'S'}, {"FLT", "A fault now", OAPI_KEY_N, 'N'}, {"MSK", "Oxygen masks", OAPI_KEY_O, 'O'}, {}, {}, {}, {}, {"BCK", "Back", OAPI_KEY_Y, 'Y'}},
+};
 }
+
+char *CabinMfd::ButtonLabel (int bt) { return bt < 8 ? (char*)KEYS[page][bt].label : 0; }
 
 int CabinMfd::ButtonMenu (const MFDBUTTONMENU **menu) const
 {
-	static const MFDBUTTONMENU music[7] = {{"Play or stop", 0, 'P'}, {"Previous piece", 0, 'B'}, {"Next piece", 0, 'N'}, {"Softer", 0, 'S'}, {"Louder", 0, 'L'}, {"Call the cabin", 0, 'C'}, {"Photographs", 0, 'F'}},
-		pictures[7] = {{0, 0, 0}, {"Previous photograph", 0, 'B'}, {"Next photograph", 0, 'N'}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {"Back", 0, 'F'}};
-	if (menu) *menu = photos ? pictures : music;
-	return 7;
+	static MFDBUTTONMENU m[3][8];
+	for (int i = 0; i < 8; i++) m[page][i] = {KEYS[page][i].words, 0, KEYS[page][i].sel};
+	if (menu) *menu = m[page];
+	return 8;
 }
 
 bool CabinMfd::ConsumeKeyBuffered (DWORD key)
 {
-	for (int i = 0; i < 7; i++) if (CABIN_KEY[i] == key) return ConsumeButton (i, PANEL_MOUSE_LBDOWN);
+	for (int i = 0; i < 8; i++) if (KEYS[page][i].label && KEYS[page][i].key == key) return ConsumeButton (i, PANEL_MOUSE_LBDOWN);
 	return false;
 }
 
 bool CabinMfd::ConsumeButton (int bt, int event)
 {
-	if (!(event & PANEL_MOUSE_LBDOWN) || bt > 6) return false;
-	if (bt == 6) photos = !photos, back = 0;
-	else if (photos) { if (bt == 1) back++; else if (bt == 2) back--; else return false; }
+	if (!(event & PANEL_MOUSE_LBDOWN) || bt > 7 || !KEYS[page][bt].label) return false;
+	if (page == PHOTOS) { if (bt == 6) page = MAIN; else back += bt == 1 ? 1 : -1; }
+	else if (page == SAFETY) {
+		DgvSafety &s = dg->Safety ();
+		if (bt == 0) dg->Host ().SetControl ("faults", s.Simulated () ? 0 : 1);
+		else if (bt == 1) { if (!s.Fault (0)) dg->Notice ("One fault at a time: deal with this one first"); }
+		else if (bt == 2) s.Masks ();
+		else page = MAIN;
+	}
+	else if (bt == 6) page = PHOTOS, back = 0;
+	else if (bt == 7) page = SAFETY;
 	else { static const int KEY[6] = {DgvComfort::PLAY, DgvComfort::PREV, DgvComfort::NEXT, DgvComfort::SOFTER, DgvComfort::LOUDER, DgvComfort::CALL}; dg->Comfort ().Press (KEY[bt]); }
 	InvalidateButtons (), InvalidateDisplay ();
 	return true;

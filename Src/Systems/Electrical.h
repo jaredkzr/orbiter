@@ -38,6 +38,7 @@ public:
 	FcState FuelCellState(const std::string& id) const;  // also for APUs
 	double FuelCellElapsed(const std::string& id) const;
 	void StartSourcesNow();                               // fuel cells and APUs skip their start time
+	std::vector<std::string> BlownLoads() const;          // loads switched on whose fuse has blown (its control at 0)
 	std::vector<std::string> ShedLoads() const;           // loads switched on but shed last step
 	void SetBatterySoc(const std::string& id, double soc);
 	double BatteryEnergy(const std::string& id) const;          // J (exact save state)
@@ -72,7 +73,7 @@ private:
 		// how long a manual start has been too fast, the node's heat capacity
 		double power = 0.03, core = 1, extra = 0, coolFlow = 0, fast = 0, nodeC = 0; bool manual = false;
 	};
-	struct Load { LoadDesc d; int bus; bool on = false, powered = false; double power = 0; };
+	struct Load { LoadDesc d; int bus; bool on = false, powered = false, blown = false; double power = 0; };
 	struct Tie { int a, b; std::string control; };
 
 	int BusIndex(const std::string& id) const;

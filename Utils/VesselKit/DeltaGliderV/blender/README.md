@@ -217,6 +217,10 @@ are modelled drawn down; the ship folds them up by moving their points (DgvFit).
     blender -b --factory-startup -P dgv_capybara.py -- <work>    # the mascot in full (furry) and its pictures: <work>/capybara.blend
     blender -b --factory-startup -P dgv_capybara_game.py -- <work>   # the light mesh, and the maps baked from the full one
 
+`dgv_safety.py` builds the fuse and access panels, the mask boxes, masks, a hole and its patch, and the quads for smoke, mist and flames
+(`dgvp_safety*.msh`, `dgvp_smoke.msh`, `loose_mask.msh` ..; `DgvSafetyMesh.h`); `dgv_safety_paint.py <work dir> <Textures dir>`, outside Blender, their
+textures (`dgvl_safety`, `dgvl_smoke`, `dgvl_flame`). The extinguisher is in `dgv_loose.py`.
+
 `dgv_loose.py` also builds what is in `dgv_comfort.py`: the camera, the meals, a drop of water, the second rack with its audio panel
 (`dgvp_comfort.msh`) and the photo board (`dgvp_board.msh`). `dgv_comfort_paint.py` paints their labels and the blank `dgvl_photo`,
 `dgvl_audio` and `dgvl_camera`, which the ship draws over (DgvComfort).
