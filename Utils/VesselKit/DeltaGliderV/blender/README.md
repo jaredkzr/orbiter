@@ -122,6 +122,14 @@ Behind the panes the pressure shell is opened and a plain cabin stands inside (`
 lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and exported last.
 `dgv_build.down_view ()` gives the pilot's view over the nose (17 degrees below the horizon).
 
+The radiator's panels move in steps (`dgv_build.radiator_motion`), written as `links` in `hinges.json` like the
+jacks: the outer panel is as wide as the inner one and swings round under its raised edge, which at the open
+angle of 42 degrees stands only 0.69 m over the deck. So the inner panel lifts to 82 degrees, the outer one swings
+out, and both settle to 42. Timing alone cannot clear the well's floor.
+
+`dgv_hull_h.py` leaves the engine bells out when it measures the moments of inertia: they are open sheets, and
+the raster would count their empty insides as solid.
+
 ## Textures
 
     dgv_build.build ()                       (unwraps: dgv_mech_uv.unwrap, dgv_tex.unwrap)
@@ -135,7 +143,7 @@ lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and
     out/assetvenv/bin/python dgv_mech_paint.py <work> <Orbiter dir>/Textures
     out/assetvenv/bin/python dgv_detail_tex.py <work> <Orbiter dir>/Textures
 
-Two atlases of 4096²: `dgvb_top` (the white upper skin, group Hull, 223 texels a metre) and `dgvb_low`
+Two atlases of 4096²: `dgvb_top` (the white upper skin, group Hull, 218 texels a metre) and `dgvb_low`
 (the heat shield, doors, panels, radiators, wells and engine bells, 195 texels a metre; the wells at 0.55
 of that). Each painted group is cut into islands of faces that look along the same axis and laid flat
 along it, so a texel's size on the ship is the same everywhere and the painter can draw in metres. The
@@ -143,10 +151,10 @@ islands are nested by their outlines (not their boxes) at the densest scale that
 remembered in `__pycache__/dgv_pack.json` for the same set of islands. The structure, tanks and
 reactors keep plain materials without a texture.
 
-A third atlas, `dgvb_mech` (4096², 380 texels a metre), holds the machinery and the cabin. A part and its
+A third atlas, `dgvb_mech` (4096², 316 texels a metre), holds the machinery and the cabin. A part and its
 mirror image share their texels (not the tyres: lettering); parts under 28 mm use a swatch of their finish.
 Its normal map is 4096² too, for the rounded edges and the lettering (22 MB; `NORM_DIV = 2` in
-`dgv_mech_paint.py` makes it 5.6 MB). All `dgvb_*` files together: 84 MB, mipmaps included.
+`dgv_mech_paint.py` makes it 5.6 MB). The two skin atlases' normal maps are 4096² as well (22 MB each). All `dgvb_*` files together: 128 MB, mipmaps included.
 
 `_detail` and `_detnorm` are found by the client next to the base texture and tile at 32 repeats an atlas
 (about 0.57 m on the hull). They must stay weak: a raking strobe shows a relief ten times stronger than noon.
@@ -155,7 +163,14 @@ The registration on the fin has a panel of its own (`dgv_build.REG`, `fin_plates
 (emission times texture) ends well before the group's edge.
 
 What the painter draws (`dgv_paint.py`, all from the baked position, shading normal and class of each
-texel): panel tone and gloss by panel; seams, their grooves and fastener rows round every cut part, found
+texel): the skin divided along its structure (`lay` in `paint`): white and black tiles of 20 cm in rings round the
+forward body and under the ship, blankets on the body behind the cabin and between the wing's ribs and spars, composite
+panels on the wing's rear part, nacelles, fairings and fins. Each division gives a texel the distance to its panel's
+edge (never let it leave the range of its `lines`: it clamps to zero, and the whole area is painted as a gap), its place
+from the middle and random numbers, from which come tone, gloss, gap, rounded edge and tilt. `Atlas.girth` (from
+`girth.npz`) gives the way round the body. Flush fasteners are 7 mm heads almost in the paint's colour: they must
+vanish beyond some 8 m. Access plates and louvres (`plate`); the placards' places come from `dgv_build.PLACARDS`;
+the windows' retainers are geometry (`dgv_build.STRIP_PROF`) and painted by their distance to the opening; seams (gaps, or the nacelle fairing's lap joints: the last column of `seams.npy`), their grooves and fastener rows round every cut part, found
 from the mesh itself (`dgv_tex.seams` -> object `Seams` -> `seams.npy`), so a new door gets its seam without
 a line in the painter; tiles in staggered courses (a plan grid below, level courses on the steep sides);
 carbon segments; streaks, soot at the ports; the bells (heat tint, hoops, coolant tubes); the registration
@@ -165,7 +180,11 @@ The livery's black/white line is one curve by position on the hull (`ld` in `pai
 group, chart and atlas, blended over two to three texels. The bake also writes ambient occlusion for the
 wells and the bells' insides (`dgv_tex._occlusion`: rays against the fixed parts only, so a well is lit as
 when open); the painter multiplies it into the colour. The docking tunnel has its own class (`blanket`).
-The rest of the fins' faces is unwrapped at 1.5 times the atlas's density (`FIN_DENSITY`) for the registration.
+The rest of the fins' faces is unwrapped at 1.1 times the atlas's density (`FIN_DENSITY`) for the registration.
+
+A door's thickness is known per texel (`dep` of the bake): its edge gets the section of its frame with the seal, its
+inner face stays a plain liner. The chamfer round a door is about one texel wide: paint nothing there that
+contrasts with the face beside it, or it shows as a dashed line.
 
 ## Shading normals
 

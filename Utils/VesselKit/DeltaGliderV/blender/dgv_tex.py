@@ -26,8 +26,9 @@ COLLECTION = 'DGV'
 CLASS = {'skin': 1, 'tps': 2, 'panel': 3, 'tps2': 4, 'rad': 5, 'inner': 6, 'blanket': 7}
 ATLAS = {'top': dict (size=4096, tex='DeltaGliderV/dgvb_top.dds'), 'low': dict (size=4096, tex='DeltaGliderV/dgvb_low.dds')}
 DENSITY = {'inner': 0.55}          # texel density relative to the atlas's (the wells need less)
-FIN_DENSITY = 1.5
-PATCH_DENSITY = 5.0                # the panel under the fins' registration (dgv_build.fin_plates)
+FIN_DENSITY = 1.1
+PATCH_DENSITY = 5.0                # the panel under the fins' registration (dgv_build.fin_plates): faces whose layer `fine` is 1
+                                   # (2 and more: that many times the atlas's density: placards, the panes' frames)
 PAD = 3                            # texels around each island
 DIRS = [Vector (d) for d in ((0, 1, 0), (0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1))]   # Orbiter axes
 
@@ -53,7 +54,7 @@ def _islands (bm):
 	fine = bm.faces.layers.int.get ('fine')          # (a patch with texels of its own: the registration)
 	if fine:
 		for f in bm.faces:
-			if f[fine]: fd[f] += 10
+			if f[fine]: fd[f] += 10 * f[fine]
 	seen = set (); out = []
 	for f in bm.faces:
 		if f in seen: continue
@@ -145,7 +146,7 @@ def unwrap (col=None):
 		ft = {}
 		for lt in bm.calc_loop_triangles (): ft.setdefault (lt[0].face.index, []).append ([l.vert.co for l in lt])
 		for d, faces in _islands (bm):
-			patch = d >= 10; d %= 10
+			patch = d // 10; d %= 10
 			pts = [_flat (B (v.co), d) for f in faces for v in f.verts]
 			lo = (min (p[0] for p in pts), min (p[1] for p in pts)); hi = (max (p[0] for p in pts), max (p[1] for p in pts))
 			tris = np.array ([[_flat (B (c), d) for c in t] for f in faces for t in ft.get (f.index, [])], np.float64).reshape (-1, 3, 2) - np.array (lo)
@@ -153,7 +154,7 @@ def unwrap (col=None):
 			sat = np.zeros ((m.shape[0] + 1, m.shape[1] + 1), np.int32); sat[1:, 1:] = m.cumsum (0).cumsum (1)
 			dens = DENSITY.get (o["dgv_mat"], 1.0)
 			if d in (2, 3) and min (abs (v.co.x) for f in faces for v in f.verts) > 8.0: dens = FIN_DENSITY
-			if patch: dens = PATCH_DENSITY
+			if patch: dens = PATCH_DENSITY if patch == 1 else float (patch)
 			items[atlas_of (o)].append ((o, d, [f.index for f in faces], lo, hi[0] - lo[0], hi[1] - lo[1], dens, sat))
 	ppm_of = {}
 	place = {}
@@ -229,6 +230,20 @@ def tex_material (key, name=None):
 	m["orb_tex"] = ATLAS[key]['tex']
 	return m
 
+BODY = {}
+
+def body (sol):
+	"""keep what the painter wants to know of the uncut body: GIRTH, the skin's place seen from the axis (x 0, y Y0) at
+	stations along the ship: r[station, angle], and the body itself (the depth of the doors' rims below the skin)"""
+	Y0, zs, an = -0.45, np.arange (-6.85, 10.36, 0.05), np.arange (-90.0, 90.5, 1.0)
+	r = np.zeros ((len (zs), len (an)), np.float32)
+	for i, z in enumerate (zs):
+		o = B ((0, Y0, float (z)))
+		for j, a in enumerate (an):
+			t = math.radians (a); h = sol.t.ray_cast (o, B ((max (math.cos (t), 1e-6), math.sin (t), 0)))
+			r[i, j] = h[3] if h[0] is not None else 0.0
+	BODY.update (sol=sol, y0=Y0, z=zs.astype (np.float32), a=an.astype (np.float32), r=r)
+
 def bake (out, col=None):
 	"""<out>/atlas_<key>.npz: per texel pos (Orbiter, as modelled), nrm, cls (0: empty), grp (index into names)"""
 	col = col or bpy.data.collections[COLLECTION]
@@ -243,10 +258,13 @@ def bake (out, col=None):
 		at = so.data.attributes.get ('arc')
 		if at is not None:
 			ar = np.zeros (len (sp), np.float32); at.data.foreach_get ('value', ar)
-			sp = np.concatenate ([sp, ar[:, None]], 1)
+			kd = np.zeros (len (sp), np.float32); so.data.attributes['kind'].data.foreach_get ('value', kd)
+			sp = np.concatenate ([sp, ar[:, None], kd[:, None]], 1)
 		np.save (os.path.join (out, 'seams.npy'), sp)
+	if BODY: np.savez (os.path.join (out, 'girth.npz'), **{k: v for k, v in BODY.items () if k != 'sol'})
 	for key, A in ATLAS.items ():
-		size = A['size']
+		size = A['size']; dep = np.zeros ((size, size), np.float16)
+		fil = np.zeros ((size, size), np.uint8)
 		pos = np.zeros ((size, size, 3), np.float32); nrm = np.zeros ((size, size, 3), np.float32)
 		cls = np.zeros ((size, size), np.uint8); grp = np.zeros ((size, size), np.uint8)
 		names = []
@@ -256,6 +274,9 @@ def bake (out, col=None):
 			me = o.data; me.calc_loop_triangles ()
 			uvl = me.uv_layers.active.data
 			c = int (o["dgv_class"])
+			below = [BODY['sol'].t.find_nearest (v.co)[3] for v in me.vertices] if BODY and "dgv_anim" in o else None
+			# (the nacelles' fillets: a fairing strip of its own on the skin)
+			gv = [any (L._key (v.co) in g for g in L.GIVEN) for v in me.vertices] if o.name in ('Hull', 'HullTps') else None
 			for t in me.loop_triangles:
 				SN = np.array ([B (s) for s in t.split_normals], np.float64)          # (the shading normals: smooth across the facets)
 				P = np.array ([B (me.vertices[v].co) for v in t.vertices], np.float64)
@@ -285,9 +306,12 @@ def bake (out, col=None):
 				nn /= np.maximum (np.linalg.norm (nn, axis=2, keepdims=True), 1e-9)
 				nrm[y0:y1, x0:x1][put] = nn[put]
 				sub_c[put] = c
+				if gv: fil[y0:y1, x0:x1][put] = all (gv[v] for v in t.vertices)
+				if below:
+					q = [below[v] for v in t.vertices]; dep[y0:y1, x0:x1][put] = (w0 * q[0] + w1 * q[1] + w2 * q[2])[put]
 				grp[y0:y1, x0:x1][put] = len (names)
 		ao = _occlusion (col, pos, nrm, cls)
-		np.savez_compressed (os.path.join (out, 'atlas_%s.npz' % key), pos=pos, nrm=nrm, cls=cls, grp=grp, ao=ao, names=np.array (names))
+		np.savez_compressed (os.path.join (out, 'atlas_%s.npz' % key), pos=pos, nrm=nrm, cls=cls, grp=grp, ao=ao, dep=dep, fil=fil, names=np.array (names))
 		res[key] = round (float ((cls > 0).mean ()), 3)
 	return res
 
@@ -351,7 +375,11 @@ def seams (col, ref, src, step=0.003):
 	(collection src), a point every `step` metres; bake () writes them for the painter, which draws the gaps
 	(and the fasteners beside them) by each texel's distance to the nearest."""
 	def key (p): return (round (p[0], 4), round (p[1], 4), round (p[2], 4))
-	fixed = {}
+	fixed = {}; soft = []
+	from mathutils.bvhtree import BVHTree
+	hb = L.bm_of (col.objects['Hull']); skin_t = BVHTree.FromBMesh (hb); hb.free ()
+	def given (p, g):          # (a coordinate halfway between two roundings may fall either way)
+		return any (L._key ((p[0] + i, p[1] + j, p[2] + k)) in g for i in (0, 4e-5, -4e-5) for j in (0, 4e-5, -4e-5) for k in (0, 4e-5, -4e-5))
 	for name in ('Hull', 'HullTps'):
 		ob = col.objects.get (name)
 		if ob is None: continue
@@ -359,7 +387,7 @@ def seams (col, ref, src, step=0.003):
 		for e in bm.edges:
 			if not e.is_boundary: continue
 			a, b = e.verts[0].co.copy (), e.verts[1].co.copy ()
-			if any (L._key (a) in g and L._key (b) in g for g in L.GIVEN): continue
+			if any (given (a, g) and given (b, g) for g in L.GIVEN): soft.append ((a, b)); continue          # (a fairing's own joint)
 			fixed.setdefault (key ((a + b) / 2), []).append ((name, a, b))
 		bm.free ()
 	segs = [v[0][1:] for v in fixed.values () if len ({n for n, a, b in v}) == 1]
@@ -369,7 +397,7 @@ def seams (col, ref, src, step=0.003):
 		bm = L.bm_of (ob)
 		fam = ob.name.replace ('_tps', '')
 		for e in bm.edges:
-			if len (e.link_faces) != 2 or e.calc_face_angle (0.0) < math.radians (50): continue
+			if len (e.link_faces) != 2 or e.calc_face_angle (0.0) < math.radians (36): continue          # (the rims are chamfered)
 			a, b = e.verts[0].co.copy (), e.verts[1].co.copy ()
 			m = (a + b) / 2
 			if ref.t.find_nearest (m)[3] > 0.004: continue
@@ -378,40 +406,46 @@ def seams (col, ref, src, step=0.003):
 	for v in rims.values ():
 		if len (v) > 1 and len ({f for f, n, a, b in v}) == 1 and len ({n for f, n, a, b in v}) > 1: continue   # (one petal in two groups)
 		segs.append (v[0][2:])
+	n_hard = len (segs); segs += soft
 	# the segments chained end to end, and the length along each chain kept with its points (scaled so a
 	# whole number of 9 cm pitches fits the chain): the painter spaces the fasteners evenly by it
 	ends = {}
 	for i, (a, b) in enumerate (segs):
-		for q in (a, b): ends.setdefault (key (q), []).append (i)
+		for q in (a, b): ends.setdefault (key (q) + (i >= n_hard,), []).append (i)
 	def far (i, k):
 		a, b = segs[i]
 		return b if key (a) == k else a
-	used = set (); pts = []; arcs = []
-	order = sorted (range (len (segs)), key=lambda i: (min (len (ends[key (segs[i][0])]), len (ends[key (segs[i][1])])) != 1, i))
+	used = set (); pts = []; arcs = []; kinds = []
+	order = sorted (range (len (segs)), key=lambda i: (min (len (ends[key (segs[i][0]) + (i >= n_hard,)]), len (ends[key (segs[i][1]) + (i >= n_hard,)])) != 1, i))
 	for i0 in order:
 		if i0 in used: continue
+		sf = (i0 >= n_hard,)
 		used.add (i0)
 		chain = list (segs[i0])
 		for front in (False, True):
 			k = key (chain[0] if front else chain[-1])
-			while len (ends[k]) == 2:
-				nx = [i for i in ends[k] if i not in used]
+			while len (ends[k + sf]) == 2:
+				nx = [i for i in ends[k + sf] if i not in used]
 				if not nx: break
 				used.add (nx[0]); q = far (nx[0], k); k = key (q)
 				if front: chain.insert (0, q)
 				else: chain.append (q)
+		if sf[0]:          # (a fairing's joint is a fair curve: the rim's own small waves are smoothed out)
+			for _ in range (60): chain = [chain[0]] + [(a + b * 2 + c) / 4 for a, b, c in zip (chain, chain[1:], chain[2:])] + [chain[-1]]
+			chain = [skin_t.find_nearest (q)[0] for q in chain]
 		total = sum ((b - a).length for a, b in zip (chain, chain[1:]))
 		k9 = max (1, round (total / 0.09)) * 0.09 / max (total, 1e-6)
 		s = 0.0
 		for a, b in zip (chain, chain[1:]):
 			ln = (b - a).length
 			n = max (1, int (math.ceil (ln / step)))
-			for i in range (n + 1): pts.append (a.lerp (b, i / n)); arcs.append ((s + ln * i / n) * k9 + 0.045)
+			for i in range (n + 1): pts.append (a.lerp (b, i / n)); arcs.append ((s + ln * i / n) * k9 + 0.045); kinds.append (float (i0 >= n_hard))
 			s += ln
 	old = bpy.data.objects.get (SEAMS)
 	if old: me = old.data; bpy.data.objects.remove (old, do_unlink=True); bpy.data.meshes.remove (me)
 	me = bpy.data.meshes.new (SEAMS)
 	me.from_pydata ([tuple (p) for p in pts], [], [])
 	me.attributes.new ('arc', 'FLOAT', 'POINT').data.foreach_set ('value', arcs)
+	me.attributes.new ('kind', 'FLOAT', 'POINT').data.foreach_set ('value', kinds)          # (1: a fairing's rim, no gap)
 	src.objects.link (bpy.data.objects.new (SEAMS, me))
 	return len (segs), len (pts)

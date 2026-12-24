@@ -744,15 +744,18 @@ static const Hinge h_nosehatch[] = {
 	{false, 0.000, 1.000, _V(-0.3400, -0.2442, 8.5200), _V(0.3827, 0.9239, 0.0000), -86.000, -1, g_nosehatch_6, 1},
 	{false, 0.000, 1.000, _V(-0.1408, -0.0450, 8.5200), _V(0.9239, 0.3827, 0.0000), -86.000, -1, g_nosehatch_7, 1},
 };
-static const UINT g_radiator_0[] = {G_Radiator1L_a, G_Radiator1L_a_mech, G_Radiator1L_b, G_Radiator1L_b_mech};
-static const UINT g_radiator_1[] = {G_Radiator1R_a, G_Radiator1R_a_mech, G_Radiator1R_b, G_Radiator1R_b_mech};
-static const UINT g_radiator_2[] = {G_Radiator2L_a, G_Radiator2L_a_mech, G_Radiator2L_b, G_Radiator2L_b_mech};
-static const UINT g_radiator_3[] = {G_Radiator2R_a, G_Radiator2R_a_mech, G_Radiator2R_b, G_Radiator2R_b_mech};
+static const UINT g_radiator_none[] = {0};
+static const UINT g_radiator_1[] = {G_Radiator1L_a, G_Radiator1L_a_mech, G_Radiator1L_b, G_Radiator1L_b_mech};
+static const UINT g_radiator_3[] = {G_Radiator1R_a, G_Radiator1R_a_mech, G_Radiator1R_b, G_Radiator1R_b_mech};
+static const UINT g_radiator_4[] = {G_Radiator2L_a, G_Radiator2L_a_mech, G_Radiator2L_b, G_Radiator2L_b_mech};
+static const UINT g_radiator_5[] = {G_Radiator2R_a, G_Radiator2R_a_mech, G_Radiator2R_b, G_Radiator2R_b_mech};
 static const Hinge h_radiator[] = {
-	{false, 0.000, 1.000, _V(-0.0300, 0.8621, -4.7500), _V(0.0000, 0.2317, 0.9728), -42.000, -1, g_radiator_0, 4},
-	{false, 0.000, 1.000, _V(0.0300, 0.8621, -4.7500), _V(0.0000, 0.2317, 0.9728), 42.000, -1, g_radiator_1, 4},
-	{false, 0.000, 1.000, _V(-1.0600, 0.8154, -4.7389), _V(0.0000, 0.2317, 0.9728), -180.000, 0, g_radiator_2, 4},
-	{false, 0.000, 1.000, _V(1.0600, 0.8154, -4.7389), _V(0.0000, 0.2317, 0.9728), 180.000, 1, g_radiator_3, 4},
+	{false, 0.000, 0.400, _V(-0.0300, 0.8621, -4.7500), _V(0.0000, 0.2317, 0.9728), -82.000, -1, g_radiator_none, 0},
+	{false, 0.800, 1.000, _V(-0.0300, 0.8621, -4.7500), _V(0.0000, 0.2317, 0.9728), 40.000, 0, g_radiator_1, 4},
+	{false, 0.000, 0.400, _V(0.0300, 0.8621, -4.7500), _V(0.0000, 0.2317, 0.9728), 82.000, -1, g_radiator_none, 0},
+	{false, 0.800, 1.000, _V(0.0300, 0.8621, -4.7500), _V(0.0000, 0.2317, 0.9728), -40.000, 2, g_radiator_3, 4},
+	{false, 0.300, 0.820, _V(-1.0600, 0.8154, -4.7389), _V(0.0000, 0.2317, 0.9728), -180.000, 1, g_radiator_4, 4},
+	{false, 0.300, 0.820, _V(1.0600, 0.8154, -4.7389), _V(0.0000, 0.2317, 0.9728), 180.000, 3, g_radiator_5, 4},
 };
 static const UINT g_retro_0[] = {G_RetroCoverL, G_RetroCoverL_mech};
 static const UINT g_retro_1[] = {G_RetroCoverR, G_RetroCoverR_mech};
@@ -778,7 +781,7 @@ static const Anim ANIMS[] = {
 	{"hover", h_hover, 6, 0.0, 0.0},
 	{"nose", h_nose, 48, 0.0, 0.0},
 	{"nosehatch", h_nosehatch, 8, 0.0, 0.0},
-	{"radiator", h_radiator, 4, 0.0, 0.0},
+	{"radiator", h_radiator, 6, 0.0, 0.0},
 	{"retro", h_retro, 2, 0.0, 0.0},
 	{"rudderL", h_rudderL, 1, -25.0, 25.0},
 	{"rudderR", h_rudderR, 1, -25.0, 25.0},
@@ -873,7 +876,7 @@ const VECTOR3 EYE = _V(0.0000, 1.1700, 5.7500);
 
 // ---- touchdown: the wheels (gear down) or the belly (gear up) first, then the hull's outermost points
 static const VECTOR3 WHEELS[3] = {_V(0.0000, -3.0700, 7.0000), _V(-3.0000, -3.0700, -0.6000), _V(3.0000, -3.0700, -0.6000)};
-static const VECTOR3 BELLY[3] = {_V(0.0000, -1.3700, 4.0560), _V(-1.0430, -1.3610, -2.0330), _V(1.0430, -1.3610, -2.0330)};
+static const VECTOR3 BELLY[3] = {_V(0.0040, -1.3700, 4.0560), _V(-1.0430, -1.3610, -2.0330), _V(1.0430, -1.3610, -2.0330)};
 static const VECTOR3 HULLPT[] = {
 	_V(0.0000, -0.5000, 10.4830),
 	_V(-2.6600, -0.0500, -8.4560),
@@ -895,11 +898,11 @@ static const VECTOR3 HULLPT[] = {
 const int NHULLPT = 16;
 
 // ---- measured from the mesh: the skin's cross-sections [m2] (seen along x, y, z), the principal moments
-// of inertia per unit mass [m2] of the hull as a uniform solid (its volume 130.3 m3, centroid [0.001, -0.128, -0.057]),
+// of inertia per unit mass [m2] of the hull as a uniform solid (its volume 130.2 m3, centroid [0.001, -0.128, -0.049]),
 // the bounding box
-const VECTOR3 CROSS_SECTIONS = _V(45.2000, 153.8000, 16.2000);
-const VECTOR3 PMI = _V(15.4300, 19.2700, 4.7300);
-const VECTOR3 BOX_MIN = _V(-9.0870, -3.0700, -8.4560), BOX_MAX = _V(9.0870, 2.0150, 10.4830);
+const VECTOR3 CROSS_SECTIONS = _V(45.2000, 153.7000, 16.2000);
+const VECTOR3 PMI = _V(15.3400, 19.1800, 4.7300);
+const VECTOR3 BOX_MIN = _V(-9.0870, -3.0700, -8.4600), BOX_MAX = _V(9.0870, 2.0150, 10.4830);
 
 // ---- navigation lights: on the wing tips, the tail, atop the fins
 const VECTOR3 LIGHT_LEFT = _V(-8.2700, -0.2480, -5.2880), LIGHT_RIGHT = _V(8.2700, -0.2480, -5.2880), LIGHT_TAIL = _V(-0.1500, -0.3780, -6.9000);
@@ -908,22 +911,22 @@ const VECTOR3 STROBE_LEFT = _V(-9.0130, 2.0150, -6.7860), STROBE_RIGHT = _V(9.01
 // ---- where the masses are along z (the centre of mass the aerodynamics turn about): the break parts that have
 // a mass of their own (Config/Damage/DeltaGliderV.cfg: their sum and its centre), the core part (the rest of
 // the empty mass) and the hydrogen tanks (the Tanks group)
-const double MASS_PARTS = 8580.0, MASS_PARTS_Z = -1.745, MASS_CORE_Z = 0.544, MASS_TANKS_Z = -0.838;
+const double MASS_PARTS = 8580.0, MASS_PARTS_Z = -1.751, MASS_CORE_Z = 0.541, MASS_TANKS_Z = -0.838;
 
 // ---- aerodynamics, measured from the hull (dgv_aero.py). Reference: the planform (the skin's shadow from
 // above): area S, span B, mean aerodynamic chord C, its centroid at z = ZC. Moments are Orbiter's (F x r,
 // about the origin): pitch positive nose up, per S C; yaw and roll per S B.
-const double AERO_S = 153.755, AERO_B = 18.150, AERO_C = 11.023, AERO_ZC = -1.740;
+const double AERO_S = 153.660, AERO_B = 18.150, AERO_C = 11.013, AERO_ZC = -1.737;
 // subsonic, a vortex lattice on the flat planform (Goethert rule for Mach): per radian of angle of attack the
 // lift CLa, acting at z = zac; per radian of both elevons (trailing edge down) the lift CLe at z = zce; per
 // radian of one elevon the rolling moment Cre
 struct AeroSub { double M, CLa, zac, CLe, zce, Cre; };
 static const AeroSub AERO_SUB[] = {
-	{0.00, 2.3910, -0.4772, 0.3256, -4.2151, 0.0407},
-	{0.30, 2.4278, -0.5006, 0.3340, -4.2560, 0.0416},
-	{0.60, 2.5578, -0.5853, 0.3660, -4.4098, 0.0449},
-	{0.80, 2.7428, -0.7135, 0.4196, -4.6562, 0.0504},
-	{0.90, 2.9081, -0.8377, 0.4794, -4.9052, 0.0564},
+	{0.00, 2.3924, -0.4772, 0.3258, -4.2151, 0.0407},
+	{0.30, 2.4293, -0.5006, 0.3342, -4.2560, 0.0416},
+	{0.60, 2.5594, -0.5853, 0.3662, -4.4098, 0.0450},
+	{0.80, 2.7445, -0.7135, 0.4199, -4.6562, 0.0505},
+	{0.90, 2.9099, -0.8377, 0.4797, -4.9052, 0.0564},
 };
 const int NAERO_SUB = 5;
 // hypersonic, Newtonian impact on the skin the flow reaches (Cp = 1.84 sin^2): over the angle of attack [deg]
@@ -931,64 +934,64 @@ const int NAERO_SUB = 5;
 // [deg] (Orbiter's beta, at zero angle of attack) the side force (+x), the axial force, yaw and roll
 struct AeroPitch { double alpha, CN, CA, Cm; };
 static const AeroPitch AERO_NEWTON[] = {
-	{-180, -0.0018, -0.0602, 0.0005},
-	{-170, -0.0692, -0.0636, 0.0241},
-	{-160, -0.2059, -0.0665, 0.0621},
-	{-150, -0.4037, -0.0676, 0.1105},
-	{-140, -0.6437, -0.0646, 0.1631},
-	{-130, -0.8934, -0.0547, 0.2109},
-	{-120, -1.1308, -0.0391, 0.2524},
-	{-110, -1.3228, -0.0227, 0.2795},
-	{-100, -1.4475, -0.0042, 0.2897},
-	{-90, -1.4896, 0.0122, 0.2805},
-	{-80, -1.4517, 0.0268, 0.2605},
-	{-70, -1.3251, 0.0399, 0.2232},
-	{-60, -1.1345, 0.0476, 0.1779},
-	{-50, -0.9014, 0.0502, 0.1295},
-	{-40, -0.6473, 0.0498, 0.0795},
-	{-30, -0.4092, 0.0459, 0.0377},
-	{-20, -0.2111, 0.0355, 0.0063},
-	{-10, -0.0780, 0.0244, -0.0084},
-	{0, -0.0120, 0.0167, -0.0058},
-	{10, 0.0577, 0.0146, -0.0002},
-	{20, 0.2067, 0.0182, -0.0115},
-	{30, 0.4262, 0.0203, -0.0388},
-	{40, 0.6952, 0.0258, -0.0799},
-	{50, 0.9795, 0.0228, -0.1261},
-	{60, 1.2479, 0.0205, -0.1735},
-	{70, 1.4660, 0.0138, -0.2158},
-	{80, 1.6114, 0.0064, -0.2497},
-	{90, 1.6610, -0.0031, -0.2697},
-	{100, 1.6175, -0.0139, -0.2792},
-	{110, 1.4775, -0.0255, -0.2683},
-	{120, 1.2638, -0.0390, -0.2424},
-	{130, 1.0003, -0.0508, -0.2047},
-	{140, 0.7165, -0.0601, -0.1584},
-	{150, 0.4481, -0.0694, -0.1096},
-	{160, 0.2245, -0.0663, -0.0633},
-	{170, 0.0736, -0.0616, -0.0257},
-	{180, -0.0018, -0.0602, 0.0005},
+	{-180, -0.0017, -0.0603, 0.0004},
+	{-170, -0.0698, -0.0632, 0.0245},
+	{-160, -0.2065, -0.0669, 0.0624},
+	{-150, -0.4043, -0.0684, 0.1107},
+	{-140, -0.6439, -0.0662, 0.1628},
+	{-130, -0.8930, -0.0562, 0.2109},
+	{-120, -1.1312, -0.0396, 0.2525},
+	{-110, -1.3228, -0.0231, 0.2794},
+	{-100, -1.4483, -0.0053, 0.2896},
+	{-90, -1.4898, 0.0109, 0.2805},
+	{-80, -1.4518, 0.0256, 0.2604},
+	{-70, -1.3240, 0.0393, 0.2225},
+	{-60, -1.1352, 0.0468, 0.1784},
+	{-50, -0.9008, 0.0497, 0.1297},
+	{-40, -0.6470, 0.0490, 0.0794},
+	{-30, -0.4086, 0.0455, 0.0378},
+	{-20, -0.2105, 0.0357, 0.0063},
+	{-10, -0.0776, 0.0242, -0.0084},
+	{0, -0.0117, 0.0171, -0.0056},
+	{10, 0.0572, 0.0147, -0.0001},
+	{20, 0.2065, 0.0182, -0.0112},
+	{30, 0.4262, 0.0197, -0.0388},
+	{40, 0.6950, 0.0256, -0.0799},
+	{50, 0.9802, 0.0222, -0.1263},
+	{60, 1.2483, 0.0196, -0.1739},
+	{70, 1.4682, 0.0136, -0.2172},
+	{80, 1.6130, 0.0062, -0.2507},
+	{90, 1.6620, -0.0033, -0.2706},
+	{100, 1.6185, -0.0140, -0.2800},
+	{110, 1.4778, -0.0258, -0.2687},
+	{120, 1.2627, -0.0395, -0.2423},
+	{130, 0.9999, -0.0525, -0.2046},
+	{140, 0.7165, -0.0612, -0.1583},
+	{150, 0.4479, -0.0697, -0.1095},
+	{160, 0.2245, -0.0670, -0.0631},
+	{170, 0.0733, -0.0609, -0.0255},
+	{180, -0.0017, -0.0603, 0.0004},
 };
 const int NAERO_NEWTON = 37;
 struct AeroSide { double beta, CY, CA, Cn, Cl; };
 static const AeroSide AERO_NEWTON_SIDE[] = {
-	{0, -0.0002, 0.0167, -0.0000, -0.0000},
-	{10, 0.0344, 0.0186, -0.0041, 0.0006},
-	{20, 0.0795, 0.0249, -0.0049, 0.0026},
-	{30, 0.1281, 0.0313, -0.0061, 0.0042},
-	{40, 0.1758, 0.0375, -0.0079, 0.0044},
-	{50, 0.2300, 0.0424, -0.0058, 0.0072},
-	{60, 0.2714, 0.0439, -0.0055, 0.0094},
-	{70, 0.3008, 0.0420, -0.0040, 0.0127},
-	{80, 0.3160, 0.0398, -0.0003, 0.0166},
-	{90, 0.2893, 0.0379, -0.0037, 0.0114},
+	{0, 0.0002, 0.0171, 0.0001, 0.0000},
+	{10, 0.0345, 0.0190, -0.0041, 0.0007},
+	{20, 0.0791, 0.0246, -0.0051, 0.0027},
+	{30, 0.1280, 0.0315, -0.0062, 0.0043},
+	{40, 0.1758, 0.0374, -0.0080, 0.0045},
+	{50, 0.2302, 0.0423, -0.0059, 0.0071},
+	{60, 0.2715, 0.0436, -0.0056, 0.0095},
+	{70, 0.3011, 0.0416, -0.0039, 0.0128},
+	{80, 0.3163, 0.0396, -0.0004, 0.0164},
+	{90, 0.2893, 0.0374, -0.0041, 0.0114},
 };
 const int NAERO_NEWTON_SIDE = 10;
 // a fin: its area [m2] (one face), span, cant from upright [deg], lift slope [/rad] (the wing an end plate at
 // its root) and its quarter chord's place; the body inboard of the fins: the apparent volume for a sideways
 // flow (sum of pi (h/2)^2 dz, h its height), its centre, its side area and that area's centre
 const double FIN_AREA = 7.255, FIN_SPAN = 2.784, FIN_CANT = 22.71, FIN_SLOPE = 2.2072, FIN_Z = -5.683, FIN_Y = 0.585;
-const double BODY_VLAT = 74.27, BODY_ZLAT = 1.460, BODY_SIDE = 40.28, BODY_SIDE_Z = 1.114;
+const double BODY_VLAT = 74.22, BODY_ZLAT = 1.472, BODY_SIDE = 40.25, BODY_SIDE_Z = 1.125;
 const double ELEVON_MAX = 30.0, ELEVON_AREA = 2.295;     // [deg] travel; [m2] one elevon, from above
 
 } // namespace dgvhull

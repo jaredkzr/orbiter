@@ -11,7 +11,7 @@ moving part carries its hinge as object properties (dgv_anim, dgv_ref, dgv_axis,
 
 Design numbers are in Orbiter's frame: x right, y up, z forward, metres, origin at the centre of mass."""
 
-import math, os, sys
+import json, math, os, sys
 import dgv_nosevessel as NV
 import bpy, bmesh
 import numpy as np
@@ -225,6 +225,7 @@ def refs (col):
 # ---------------------------------------------------------------- parts cut out of the skin
 
 SKIN, TPS, GLASS = 0, 1, 2
+EDGE = 0.0045       # the chamfer of the doors' outer edges
 PARTS = {}          # name: object
 
 def reg (ob): PARTS[ob.name] = ob; return ob
@@ -258,11 +259,26 @@ def windscreen_frames (bm):
 	# the frame's outline cut first, then the glass inside it, sunk a little: the frame between them
 	# slopes down to it
 	for o, inner, out, nb in panes:
+		STRIPS.append (dict (poly=o, n=out, kind='front'))
 		L.cut_patch (bm, o, out, reach=0.1)
 		g = L.cut_patch (bm, inner, out, reach=0.1)
 		for f in g: f.material_index = GLASS
 		for v in {v for f in g for v in f.verts}: v.co -= nb * w['sink']
 		print ('PANE: %.3f m2' % sum (f.calc_area () for f in g))
+
+STRIPS = []          # the panes' frames: outline of the opening (Orbiter), the way it faces, which windows
+
+# the retainer round each pane: a dark anodised strip that stands 4 mm proud of the skin, and inside it the reveal down to
+# the glass with its rubber seal. Section: (outward from the opening's edge, above the skin)
+STRIP_PROF = {'front': [(.0165, -.003), (.0145, .0025), (.0125, .004), (.0035, .004), (.0010, .0025), (-.0005, .0002), (-.0215, -.0128), (-.0250, -.0215)],
+              'side':  [(.0245, -.003), (.0225, .0025), (.0205, .004), (.0045, .004), (.0020, .0025), (.0005, -.001), (-.0050, -.0125), (-.0085, -.0215)]}
+
+def pane_strips (col):
+	"""the windows' retainer frames, over the skin's own edge"""
+	for s in STRIPS:
+		bm = L.ringed (s['poly'], s['n'], STRIP_PROF[s['kind']], r=.028 if s['kind'] == 'front' else .008)          # (the side panes' sharp corners: the opening's tip must stay under the frame)
+		L.new_object ('PaneStrip', bm, col, 'tps2', sharp=50.0)
+	INFO['strips'] = [dict (poly=[[round (c, 5) for c in p] for p in s['poly']], n=[round (c, 5) for c in s['n']], kind=s['kind']) for s in STRIPS]
 
 NOSEP = dict (z0=8.8, open=165, dock_y=-0.385, ring_r=0.55, bore=0.40, face=-0.06, travel=1.15, stage=0.55, well=1.02)
 
@@ -330,7 +346,7 @@ def cut_bay (bm, col):
 	for side, s in zip (L.split_side (tmp, ('BayDoorR', 'BayDoorL'), col), (1, -1)):
 		# (each door in two segments, as the game never cuts a mesh group under 3 m: a door breaks off whole)
 		for ob in L.split_plane (side, (0, 0, zm), (0, 0, 1), (side.name + '_a', side.name + '_b'), col):
-			reg (ob); L.thicken (ob, 0.05)
+			reg (ob); L.thicken (ob, 0.05, EDGE)
 			L.hinge (ob, 'bay', (s * b['hinge'], yh, 0), (0, 0, 1), 150, toward=(0, 1, 0))
 	# frames inside the bay, so the open bay reads as structure
 	for k in range (6):
@@ -339,7 +355,7 @@ def cut_bay (bm, col):
 			L.box ('BayFrame', col, 'inner', (min (s * b['half'], s * b['hinge']), b['floor'], z - 0.04), (max (s * b['half'], s * b['hinge']), min (yh - 0.08, 1.17), z + 0.04))
 	L.join ([o for o in col.objects if o.name.startswith ('BayFrame')], 'BayFrames')
 
-RAD = dict (z0=-6.75, z1=-2.75, x0=0.03, x1=1.06, t=0.04, open=42)
+RAD = dict (z0=-6.75, z1=-2.75, x0=0.03, x1=1.06, t=0.04, open=42, lift=82, up=(0.0, 0.40), out=(0.30, 0.82), down=(0.80, 1.0))
 
 def cut_radiator (bm, col):
 	"""the V radiator on the aft deck: each side is a panel hinged at the centre line (the skin itself)
@@ -364,19 +380,34 @@ def cut_radiator (bm, col):
 		# (each panel in two segments, as the game never cuts a mesh group under 3 m: a panel breaks off whole)
 		for p, first in ((p1, True), (p2, False)):
 			for ob in L.split_plane (p, (0, 0, zm), (0, 0, 1), (p.name + '_a', p.name + '_b'), col):
-				reg (ob); L.thicken (ob, r['t'])
+				reg (ob); L.thicken (ob, r['t'], EDGE)
 				if first: L.hinge (ob, 'radiator', (xa, ym, zm), ax, r['open'], toward=(0, 1, 0))
 				else: L.hinge (ob, 'radiator', Vector ((xb, ym, zm)) - n * (r['t'] + 0.008), ax, 180, toward=(0, -1, 0), parent='Radiator1' + side + '_a')
 	return area
+
+def radiator_motion (col):
+	"""the panels' way from folded to open. The outer panel is as wide as the inner one and swings round under its
+	raised edge: at the open angle (42 degrees) that edge stands .69 m over the deck, and the outer panel would go .34 m
+	through the well's floor whatever the timing. So the inner panel first lifts to `lift`, the outer one swings out
+	below it, then both settle to `open`. The ends are the hinges' own angles; written as steps, as the jacks' are"""
+	r = RAD
+	obs = [o for o in col.all_objects if o.get ("dgv_anim") == 'radiator' and "dgv_chain" not in o]
+	step = lambda o, t, deg: {'ref': list (o["dgv_ref"]), 'axis': list (o["dgv_axis"]), 't': [round (q, 4) for q in t], 'deg': [round (q, 3) for q in deg]}
+	def lift (o):
+		k = o["dgv_angle"] / r['open']
+		return [step (o, r['up'], (0.0, r['lift'] * k)), step (o, r['down'], (0.0, (r['open'] - r['lift']) * k))]
+	done = {}
+	for o in obs: done[o.name] = lift (bpy.data.objects[o["dgv_parent"]]) + [step (o, r['out'], (0.0, o["dgv_angle"]))] if "dgv_parent" in o else lift (o)
+	for o in obs: o["dgv_chain"] = json.dumps (done[o.name])
 
 def cut_hatch (bm, col):
 	surf = L.Surf (bm)
 	z, w = 4.75, 0.84
 	y = surf.top (0, z)
-	fs = L.cut_patch (bm, L.rounded_rect ((0, y, z), (1, 0, 0), (0, 0, 1), w, w, 0.16), (0, 1, 0), reach=0.3)
+	fs = L.cut_patch (bm, L.rounded_rect ((0, y, z), (1, 0, 0), (0, 0, 1), w, w, 0.16, k=7), (0, 1, 0), reach=0.3)
 	ob = reg (L.take (bm, fs, 'Hatch', col, 'panel'))
 	L.well (ob, 'HatchWell', col, (0, -0.11, 0), taper=0.05)          # (shallow: the cabin's pressure shell is 0.14 m under the skin)
-	L.thicken (ob, 0.05)
+	L.thicken (ob, 0.05, EDGE)
 	L.hinge (ob, 'hatch', (0, surf.top (0, z - w / 2), z - w / 2), (1, 0, 0), 110, toward=(0, 1, 0))
 
 # the side panes: slim parallelograms on the cabin's flat walls, their ends leaning back with the windscreen
@@ -385,7 +416,7 @@ SIDE_WIN = dict (at=((5.22, 1.02), (4.42, 1.04)), len=0.58, h=0.24, lean=1.3)
 def cut_side_windows (bm, col):
 	"""two framed panes on each of the cabin's flat side walls"""
 	surf = L.Surf (bm)
-	glass, frames = [], []
+	glass = []
 	for s in (1, -1):
 		for z, y in SIDE_WIN['at']:
 			p, n = surf.ray ((s * 4.0, y, z), (-s, 0, 0))
@@ -394,16 +425,12 @@ def cut_side_windows (bm, col):
 			def pane (a, b):          # a parallelogram leaning back with the windscreen
 				k = SIDE_WIN['lean']
 				return [p + u * (sx * a - k * sy * b) + v * (sy * b) for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+			STRIPS.append (dict (poly=pane (SIDE_WIN['len'] / 2, SIDE_WIN['h'] / 2), n=n, kind='side'))
 			fs = L.cut_patch (bm, pane (SIDE_WIN['len'] / 2, SIDE_WIN['h'] / 2), n, reach=0.25)
 			g = L.take (bm, fs, 'SideWindow', col, 'glass')
 			for vt in g.data.vertices: vt.co -= B (n) * 0.02
 			glass.append (g)
-			fs = L.cut_patch (bm, pane (SIDE_WIN['len'] / 2 + 0.06, SIDE_WIN['h'] / 2 + 0.05), n, reach=0.25)
-			f = L.take (bm, fs, 'SideFrame', col, 'tps2')
-			L.thicken (f, 0.03)
-			frames.append (f)
 	L.join (glass, 'SideWindows')
-	L.join (frames, 'SideWindowFrames')
 
 GEAR = dict (nose=dict (pivot=(0, -0.95, 7.0), axle=(0, -2.74, 7.0), r=0.33, w=0.14, track=0.135, well=(-0.33, 0.33, 4.75, 7.35), top=-0.42),
              main=dict (pivot=(3.0, -0.68, -0.6), axle=(3.0, -2.70, -0.6), r=0.37, w=0.155, track=0.145, well=(0.55, 3.15, -1.05, -0.15), split=1.75, top=-0.56))
@@ -415,7 +442,7 @@ def cut_gear_doors (bm, col):
 	L.well (tmp, 'GearWellNose', col, (0, 1, 0), floor=g['top'])
 	surf = L.Surf (L.bm_of (tmp))
 	for ob, s in zip (L.split_side (tmp, ('GearDoorNoseR', 'GearDoorNoseL'), col), (1, -1)):
-		reg (ob); L.thicken (ob, 0.03)
+		reg (ob); L.thicken (ob, 0.03, EDGE)
 		L.hinge (ob, 'gear', (s * x1, surf.bottom (s * (x1 - 0.01), 6.0), 6.0), (0, 0, 1), 92, toward=(0, -1, 0), t=(0.0, 0.3))
 	g = GEAR['main']; x0, x1, z0, z1 = g['well']
 	for s, side in ((1, 'R'), (-1, 'L')):
@@ -429,7 +456,7 @@ def cut_gear_doors (bm, col):
 		inner = [f for f in b2.faces if abs (f.calc_center_median ().x) < g['split']]
 		a = reg (L.take (b2, inner, 'GearDoorMainIn' + side, col, 'tps2'))
 		L.put (b2, tmp); b2.free (); tmp.name = 'GearDoorMainOut' + side; reg (tmp); L.shade (tmp)
-		L.thicken (a, 0.03); L.thicken (tmp, 0.03)
+		L.thicken (a, 0.03, EDGE); L.thicken (tmp, 0.03, EDGE)
 		L.hinge (a, 'gear', (s * x0, surf.bottom (s * (x0 + 0.01), zm), zm), (0, 0, 1), 95, toward=(0, -1, 0), t=(0.0, 0.3))
 		a["dgv_close"] = [0.8, 1.0]          # (the wheel door shuts again behind the lowered leg)
 		L.hinge (tmp, 'gear', (s * x1, surf.bottom (s * (x1 - 0.01), zm), zm), (0, 0, 1), 80, toward=(0, -1, 0), t=(0.0, 0.3))
@@ -453,7 +480,7 @@ def cut_hover (bm, col):
 		a = L.take (b2, right, 'HoverDoor%s_a' % name, col, 'tps2')
 		L.put (b2, tmp); b2.free (); tmp.name = 'HoverDoor%s_b' % name; L.shade (tmp)
 		for ob, sx in ((a, 1), (tmp, -1)):
-			reg (ob); L.thicken (ob, 0.03)
+			reg (ob); L.thicken (ob, 0.03, EDGE)
 			xe = x + sx * w / 2
 			L.hinge (ob, 'hover', (xe, surf.bottom (xe - sx * 0.01, z), z), (0, 0, 1), 95, toward=(0, -1, 0))
 		out.append ({'name': 'Hover' + name, 'pos': [x, round (y, 3), z], 'dir': [0, -1, 0]})
@@ -471,7 +498,7 @@ def cut_retro (bm, col):
 		L.well (ob, 'RetroWell' + side, col, -n * 0.3, taper=0.2)
 		d = Vector ((s * 0.25, -0.2, 0.95)).normalized ()
 		L.revolve ([(0.0, 0.0), (0.06, 0.0), (0.12, 0.22), (0.10, 0.22), (0.0, 0.05)], 'RetroNozzle' + side, col, 'dark', p - n * 0.24 - d * 0.1, n=16, axis=d)
-		L.thicken (ob, 0.025)
+		L.thicken (ob, 0.025, EDGE)
 		vv = v if v.y > 0 else -v                 # (hinged along the upper edge)
 		L.hinge (ob, 'retro', p + vv * 0.17, u, 100, toward=n)
 		INFO.setdefault ('retro_n', {})['Retro' + side] = n.copy ()
@@ -525,7 +552,7 @@ def engines (col, sol=None):
 		prof.append ((e['r'] * (1 - (1 - t) ** 2) ** 0.62, float (z)))
 	# (the fairing's tail is a collar round the bell's throat, open: the bell passes through it)
 	prof += [(e['r'], -5.6), (e['r'], -6.3), (0.77, -6.75), (0.66, -7.1), (0.50, -7.28), (0.36, -7.30), (0.27, -7.22)]
-	pod = L.revolve (prof, 'NacelleR', col, 'skin', (e['x'], e['y'], 0), n=48)
+	pod = L.revolve (prof, 'NacelleR', col, 'skin', (e['x'], e['y'], 0), n=72)
 	# the bell: outside (with a rolled lip), inside, the throat and the chamber behind it (inside the fairing)
 	out_p, in_p = [], []
 	for i in range (17):
@@ -696,6 +723,48 @@ def pane_ring (hull):
 	INFO['panes'] = [[list (B (a)), list (B (b))] for a, b in E]
 	L.put (bm, hull); bm.free ()
 
+# the placards on the skin, each on a small patch with finer texels of its own: name: (a point near the skin, the way it
+# faces, the lettering's up, width, height, both sides of the ship (mirrored places, not mirrored lettering), what it
+# says: [(line, height)] and its style, for the painter)
+PLACARDS = {
+	'rcs':     ((0.0, 0.6, 8.10), (0, 1, .25), (0, 0, -1), .30, .10, False, [('CAUTION', .026), ('RCS THRUSTERS - KEEP CLEAR 3 m', .0125)], 'caution'),
+	'hatch':   ((0.0, 1.8, 5.30), (0, 1, 0), (0, 0, -1), .30, .075, False, [('DORSAL HATCH', .024), ('PULL T-HANDLE - TURN 90° - LIFT', .0115)], 'red'),
+	'rescue':  ((1.30, .68, 4.02), (1, .25, 0), (0, 1, 0), .20, .13, True, [('RESCUE', .030), ('EXTERNAL HATCH RELEASE', .0115), ('PUSH FLAP - PULL HANDLE 2 m', .0105)], 'rescue'),
+	'ground':  ((2.0, .22, 2.40), (1, .45, 0), (0, 1, 0), .24, .085, True, [('GROUND POWER 270 V DC', .015), ('CHECK SHIP POWER OFF BEFORE MATING', .010)], 'plain'),
+	'lh2':     ((2.0, .22, -1.20), (1, .45, 0), (0, 1, 0), .24, .085, True, [('LH2 FILL / DRAIN', .019), ('GROUND THE SHIP BEFORE FUELLING', .0105)], 'caution'),
+	'reactor': ((2.40, .60, -4.58), (.62, .78, 0), (0, 0, 1), .30, .11, True, [('CAUTION  RADIATION', .020), ('REACTOR INSIDE - NO ENTRY WITHIN', .0115), ('10 m UNTIL 24 h AFTER SHUTDOWN', .0115)], 'trefoil'),
+	'static':  ((1.2, .30, 6.55), (1, .3, 0), (0, 1, 0), .17, .045, True, [('STATIC PORT', .0125), ('DO NOT PLUG OR DEFORM', .0095)], 'plain'),
+}
+PLACARD_FINE = 4
+
+def fine_details (col):
+	"""finer texels for the panes' frames and for the placards, whose patches are cut into the skin (its shape unchanged)"""
+	hull = bpy.data.objects['Hull']; bm = L.bm_of (hull); fine = bm.faces.layers.int.get ('fine') or bm.faces.layers.int.new ('fine')
+	out = []
+	for name, (at, face, up, w, h, both, text, style) in PLACARDS.items ():
+		for s in ((1, -1) if both else (1,)):
+			f = Vector ((s * face[0], face[1], face[2])).normalized (); surf = L.Surf (bm)
+			p, n = surf.ray (Vector ((s * at[0], at[1], at[2])) + f * 1.5, -f)
+			if p is None: print ('PLACARD: no skin for', name); continue
+			if n.dot (f) < 0: n = -n
+			u0 = Vector ((s * up[0], up[1], up[2])); v = (u0 - n * u0.dot (n)).normalized (); u = n.cross (v)
+			m = .006; q = [p + u * (a * (w / 2 + m)) + v * (b * (h / 2 + m)) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+			fs = L.cut_patch (bm, q, n, reach=.06, mind=.5)
+			for g in fs: g[fine] = PLACARD_FINE
+			if not fs: print ('PLACARD: nothing cut for', name); continue
+			out.append (dict (name=name + ('' if not both else 'R' if s > 0 else 'L'), p=[round (c, 4) for c in p], n=[round (c, 5) for c in n], u=[round (c, 5) for c in u], v=[round (c, 5) for c in v], w=w, h=h, text=text, style=style))
+	INFO['placards'] = out; L.put (bm, hull); bm.free ()
+	# the panes' frames
+	ob = next (o for o in col.objects if o.type == 'MESH' and "dgv_anim" not in o and o.data.materials and o.data.materials[0].name == 'tps2' and not o.get ('dgv_keep') and not o.get ('dgv_mech'))
+	bm = L.bm_of (ob); fine = bm.faces.layers.int.get ('fine') or bm.faces.layers.int.new ('fine'); k = 0
+	for s in STRIPS:
+		P = [B (p) for p in s['poly']]; n = B (s['n']); c = sum (P, Vector ()) / len (P); R = max ((p - c).length for p in P) + .06
+		for f in bm.faces:
+			d = f.calc_center_median () - c
+			if f[fine] or d.length > R or abs (d.dot (n)) > .024: continue
+			f[fine] = 2; k += 1
+	print ('FINE: %d placards, %d faces of the frames' % (len (out), k), ob.name); L.put (bm, ob); bm.free ()
+
 def thin ():
 	"""fewer facets on parts inside the hull that only a break-up shows: the reactors' round ones, and the pressure
 	shell's flat stretches joined (its shape stays). Not the tanks: the header reckons their centre from the mesh"""
@@ -832,7 +901,8 @@ def fins (col, sol=None):
 			for k in (1, 2, 3, 4, 5, 6):
 				p = secs[j][k]; up = k <= 3
 				h = sol.t.ray_cast (B ((p.x, 20.0 if up else -20.0, p.z)), Vector ((0, 0, -1.0 if up else 1.0)))
-				q = Vector ((p.x, (h[0].z if h[0] is not None else stn[1]) + (0.009 if up else -0.009), p.z))          # (clear of the wing's skin between the stations)
+				lift = (-.012, .003, .007, .009)[min (j, 3)]          # (clear of the wing's skin between the stations; the glove's own edge runs out into it)
+				q = Vector ((p.x, (h[0].z if h[0] is not None else stn[1]) + (lift if up else -lift), p.z))
 				secs[j][k] = q.lerp (p, u)
 	verts = [p for s in secs for p in s]
 	faces, mats = [], []
@@ -1028,7 +1098,7 @@ def down_view ():
 	return best
 
 def build (stage=99, save=True, merge=True):
-	PARTS.clear (); INFO.clear (); L.GIVEN.clear (); M.LAMPS.clear (); K.LINKS.clear ()
+	PARTS.clear (); INFO.clear (); STRIPS.clear (); L.GIVEN.clear (); M.LAMPS.clear (); K.LINKS.clear ()
 	L.reset_scene ()
 	src = L.collection ('Source'); ref = L.collection ('Refs'); col = L.collection ('DGV')
 	refs (ref); ref.hide_viewport = True; ref.hide_render = True
@@ -1041,13 +1111,14 @@ def build (stage=99, save=True, merge=True):
 	src.hide_viewport = True; src.hide_render = True
 	bm = L.bm_of (hull)
 	sol = L.Solid (bm.copy ())          # (the body before anything is cut out of it: fillets, the structure inside)
+	TX.body (sol)
 	if stage >= 1:
 		windscreen_frames (bm)
 		INFO['dock'] = cut_nose (bm, col)
 		cut_bay (bm, col)
 		INFO['radiatorArea'] = cut_radiator (bm, col)
 		cut_hatch (bm, col)
-		cut_side_windows (bm, col)
+		cut_side_windows (bm, col); pane_strips (col)
 	if stage >= 2:
 		cut_gear_doors (bm, col)
 		INFO['hover'] = cut_hover (bm, col)
@@ -1065,7 +1136,7 @@ def build (stage=99, save=True, merge=True):
 	if stage >= 3:
 		obs, INFO['structure'] = ST.build (col, sol, section, W, FIN_DENSE, POD_SOL)
 	if merge: merge_static (col)
-	if stage >= 3 and merge: fin_plates (bpy.data.objects['Hull']); pane_ring (bpy.data.objects['Hull'])
+	if stage >= 3 and merge: fin_plates (bpy.data.objects['Hull']); pane_ring (bpy.data.objects['Hull']); fine_details (col)
 	if stage >= 3 and merge:
 		cabin (col); M.cabin (col, shop, EYE); shop.finish (col)
 		INFO['lamps'] = [dict (l) for l in M.LAMPS]; INFO['links'] = list (K.LINKS); INFO['tally'] = {k: v for k, v in shop.tally.items () if k != '_'}
@@ -1079,6 +1150,7 @@ def build (stage=99, save=True, merge=True):
 	for o in [refob] + POD_REF:
 		me = o.data; bpy.data.objects.remove (o, do_unlink=True); bpy.data.meshes.remove (me)
 	POD_REF.clear ()
+	radiator_motion (col)
 	cameras ()
 	if save: bpy.ops.wm.save_as_mainfile (filepath=os.path.join (HERE, 'dgv.blend'))
 	return INFO
@@ -1086,7 +1158,7 @@ def build (stage=99, save=True, merge=True):
 def paint_info ():
 	"""the numbers the painter (dgv_paint.py) draws by (after build ())"""
 	return {'yle': YLE, 'plan': W_KEYS, 'bay': BAY, 'radiator': RAD, 'hatch': {'z': 4.75, 'w': 0.84}, 'surf': SURF, 'hinge': HINGE,
-	        'fin': [list (s) for s in FIN['st']], 'rcs': INFO.get ('rcs'), 'sideWindows': SIDE_WIN, 'registration': 'DGV-501', 'regAt': REG, 'panes': INFO.get ('panes'), 'tipz': TIPZ,
+	        'fin': [list (s) for s in FIN['st']], 'finBack': INFO.get ('finRootBack', 0), 'rcs': INFO.get ('rcs'), 'sideWindows': SIDE_WIN, 'registration': 'DGV-501', 'regAt': REG, 'panes': INFO.get ('panes'), 'strips': INFO.get ('strips'), 'placards': INFO.get ('placards'), 'sections': {str (k): [list (p) for p in v] for k, v in TOP_KEYS.items ()}, 'tipz': TIPZ,
 	        'eng': ENG, 'hover': INFO.get ('hover'), 'retro': INFO.get ('retro'), 'gear': {k: list (v['well']) for k, v in GEAR.items ()},
 	        'joints': {'z': [8.8, ST.Z_CAB, ST.Z_FWD, ST.Z_AFT, -6.0], 'x': [1.2, 2.8, 4.8, 7.6]}}
 

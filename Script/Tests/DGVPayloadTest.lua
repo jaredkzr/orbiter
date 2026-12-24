@@ -17,7 +17,7 @@ local function main()
 	local n0 = vessel.get_count()
 	local m0, cg0 = A:get_mass(), ch(A, "dgv:cg")
 	local own = 0.5 * 12900 + 600
-	local ship = 8580 * -1.745 + (m0 - own - 8580) * 0.544 + own * -0.838         -- (DgvHull.h MASS_*)
+	local ship = 8580 * -1.751 + (m0 - own - 8580) * 0.541 + own * -0.838         -- (DgvHull.h MASS_*)
 	check("empty", ch(A, "dgv:payloads") == 0 and near(m0, 11000 + own, 1) and near(cg0, ship / m0, 0.002),
 		string.format("no payload: %.1f kg, centre of mass at %.4f", m0, cg0))
 	check("doors shut", not A:do_action("payload:crate_small 0") and ch(A, "dgv:payloads") == 0, "nothing loaded with the bay doors shut")

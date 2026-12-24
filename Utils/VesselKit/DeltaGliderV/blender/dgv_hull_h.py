@@ -32,10 +32,12 @@ DAMAGE = os.path.join (REPO, 'Config', 'Damage', 'DeltaGliderV.cfg')
 INSIDE = {'Structure', 'Tanks', 'Reactors', 'CabinShell', 'CabinLining', 'CabinSeats', 'Inner', 'BayTub'}
 CELL = 0.05             # [m] the raster for the cross-sections and the solid
 
-def outer_triangles (m):
+BELLS = {'BellL', 'BellR', 'ThroatL', 'ThroatR'}          # open sheets, not a solid: the crossings of their two sides would fill them
+
+def outer_triangles (m, without=()):
 	tris = []
 	for g in m.groups:
-		if g.label in INSIDE or (g.flag & 0x100): continue
+		if g.label in INSIDE or g.label in without or (g.flag & 0x100): continue
 		v = np.array ([p[:3] for p in g.vtx], float)
 		t = np.array (g.tri, int)
 		if len (t): tris.append (v[t])
@@ -179,7 +181,7 @@ def measure (m):
 			if not any (np.linalg.norm (q - r) < 0.3 for r in belly + hull): hull.append (q)
 	# ---- cross-sections (x: seen from the side, y: from above, z: from ahead)
 	cs = [shadow_area (T, 1, 2), shadow_area (T, 0, 2), shadow_area (T, 0, 1)]
-	pmi, centroid, vol = solid_pmi (T)
+	pmi, centroid, vol = solid_pmi (outer_triangles (m, BELLS))
 	# ---- lights: red on the left wing's tip, green on the right's, white on the tail; strobes atop the fins
 	wing = V[V[:, 1] < 0.0]                    # (the wing's own tips, below the fins)
 	tipR = wing[np.argmax (wing[:, 0])]; tipL = wing[np.argmin (wing[:, 0])]
@@ -217,8 +219,8 @@ def header (H, M):
 	w ('struct Hinge { bool slide; double t0, t1; VECTOR3 ref, vec; double angle; int parent; const UINT *grp; UINT ngrp; };')
 	w ('struct Anim { const char *name; const Hinge *hinge; int n; double lo, hi; };   // lo, hi: a control surface\'s range [deg] (0, 0: none)')
 	anims = []
-	for name, comps in H['anims'].items ():
-		rows = []
+	for name in sorted (set (H['anims']) | set (H.get ('links', {}))):          # (the radiator's panels have steps only)
+		comps = H['anims'].get (name, []); rows = []
 		for c in comps:
 			g = '{%s}' % ', '.join ('G_%s' % x for x in c['groups'])
 			gname = 'g_%s_%d' % (name, len (rows))
@@ -265,7 +267,7 @@ def header (H, M):
 		for r in rows:
 			w ('\t{%s, %.3f, %.3f, %s, %s, %.3f, %d, %s, %d},' % ('true' if r[0] else 'false', r[1], r[2], v3 (r[3]), v3 (r[4]), r[5], r[6], r[7], r[8]))
 		w ('};')
-		rng = comps[0].get ('range', (0, 0))
+		rng = comps[0].get ('range', (0, 0)) if comps else (0, 0)
 		anims.append ('\t{"%s", h_%s, %d, %.1f, %.1f},' % (name, name, len (rows), rng[0], rng[1]))
 	w ('static const Anim ANIMS[] = {')
 	L.extend (anims)
