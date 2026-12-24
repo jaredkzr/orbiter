@@ -172,12 +172,11 @@ bool Reaches (LocalLight l, vec3 o, vec3 N)
 
 // the fewest samples a signal of this pixel has in the history it will be
 // given (rtlight_temporal.comp), of those in use
-uint LeastSamples (ivec2 p, float z, uint use)
+uint LeastSamples (ivec2 p, float z, vec3 N, uint use)
 {
 	if (pc.reset > 0.5) return 0u;
-	ivec2 q = ivec2 (floor ((vec2 (p) + 0.5) - texelFetch (velocity, p, 0).xy * pc.size));
-	if (any (lessThan (q, ivec2 (0))) || any (greaterThanEqual (q, ivec2 (pc.size)))) return 0u;
-	if (abs (texelFetch (histA, q, 0).w - z) >= 0.04 * z + 0.05) return 0u;
+	ivec2 q;
+	if (!LastPixel (velocity, histA, histN, p, z, N, q)) return 0u;
 	uint c = texelFetch (histN, q, 0).x, n = 15u;
 	for (int i = 0; i < 7; i++)
 		if ((use & (1u << i)) != 0u) n = min (n, (c >> (4 * i)) & 15u);
@@ -216,7 +215,7 @@ void Shared (ivec2 p, float z, vec3 N, vec3 P, vec3 o)
 	bool sunTurn = ((p.x + p.y + int (pc.frame)) & 1) != 0;
 	int first = sunUp && sunTurn ? 0 : 1, last = sunTurn || ns == 0 ? 0 : 1; // rays: 0: the sun's, 1..: the others'
 	if (NearMoving (P)) last = min (ns, first == 0 ? 1 : 2);
-	else if (LeastSamples (p, z, use) < SETTLED) first = sunUp ? 0 : 1, last = min (ns, 2);
+	else if (LeastSamples (p, z, texelFetch (prepass, p, 0).xyz, use) < SETTLED) first = sunUp ? 0 : 1, last = min (ns, 2);
 
 	for (int k = first; k <= last; k++) {
 		int s = -1;

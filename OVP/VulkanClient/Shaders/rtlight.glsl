@@ -72,3 +72,32 @@ vec3 ViewPos (vec2 pix, float z)
 	vec2 ndc = pix / pc.size * 2.0 - 1.0 - pc.jitter;
 	return vec3 (ndc.x * z / pc.focal.x, -ndc.y * z / pc.focal.y, z);
 }
+
+// The pixel q in the last frame of what is at p now (depth z, normal N), false
+// if that was not to be seen. Shared rays need a history of many frames: from
+// the nearest pixel, it would never follow a picture that moves by less than
+// half a pixel a frame, its shadows staying behind; so one of the neighbours,
+// by chance, as often as it is near: on average the history moves as the
+// picture does (at rest it is p). A surface that faces another way is not
+// taken for it, or the dark of a seam would spread (at rest it stays where it
+// is, and at edges, which the anti-aliasing's jitter moves, the test would fail
+// again and again)
+bool LastPixel (sampler2D velocity, sampler2D histA, usampler2D histN, ivec2 p, float z, vec3 N, out ivec2 q)
+{
+	vec2 motion = texelFetch (velocity, p, 0).xy * pc.size;
+	vec2 at = vec2 (p) - motion;
+	vec2 r = vec2 (0.5);
+	bool walk = pc.share > 0.5 && dot (motion, motion) > 0.02 * 0.02; // [pixels]
+	if (walk) {
+		float n = fract (52.9829189 * fract (dot (vec2 (p), vec2 (0.06711056, 0.00583715))));
+		r = clamp (fract (n + pc.frame * vec2 (0.75487767, 0.56984029)), 0.01, 0.99);
+	}
+	for (int i = walk ? 0 : 1; i < 2; i++) {
+		q = ivec2 (floor (at + (i == 0 ? r : vec2 (0.5))));
+		if (any (lessThan (q, ivec2 (0))) || any (greaterThanEqual (q, ivec2 (pc.size)))) continue;
+		// (the history's depth is that of the previous frame: a tolerance for motion)
+		if (abs (texelFetch (histA, q, 0).w - z) >= 0.04 * z + 0.05) continue;
+		if (!walk || dot (UnpackNormal (texelFetch (histN, q, 0).y), N) > 0.9) return true;
+	}
+	return false;
+}

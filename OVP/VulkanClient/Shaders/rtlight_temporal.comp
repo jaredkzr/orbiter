@@ -29,27 +29,27 @@ void main ()
 	uint counts = 0u, had = 0u;
 	vec4 ha = vec4 (1.0), hl = vec4 (1.0);
 	if (pc.reset < 0.5 && z > 0.0) {
-		vec2 uv = (vec2 (p) + 0.5) / pc.size - texelFetch (velocity, p, 0).xy;
-		ivec2 q = ivec2 (floor (uv * pc.size));
-		if (all (greaterThanEqual (q, ivec2 (0))) && all (lessThan (q, sz))) {
+		ivec2 q;
+		if (LastPixel (velocity, histA, histN, p, z, d.xyz, q)) {
 			ha = texelFetch (histA, q, 0);
 			hl = texelFetch (histL, q, 0);
-			// (the history's depth is that of the previous frame: a tolerance for motion)
-			if (abs (ha.w - z) < 0.04 * z + 0.05 && !any (isnan (ha)) && !any (isnan (hl)))
-				had = texelFetch (histN, q, 0).r;
+			if (!any (isnan (ha)) && !any (isnan (hl))) had = texelFetch (histN, q, 0).r;
 			if (had == 0u) ha = vec4 (1.0), hl = vec4 (1.0); // (NaN times 0 is NaN)
 		}
 	}
 	// (a young history is the mean of its samples: the first, all noise, had
 	// kept a share of it for some twenty)
-	// (the sun and the lamps have theirs seldom then: fewer of them kept, or the
-	// shadow of what moves would trail behind it)
-	float least = pc.share > 0.5 ? 0.2 : 0.1;
+	// (shared rays: each has its samples seldom. Fewer of the sun's are kept,
+	// whose patches wander as the ship turns, and of the lamps' near a thing
+	// that moves, or its shadow would trail behind it; the lamps themselves
+	// are fixed to the cabin: elsewhere more)
+	bool sharing = pc.share > 0.5;
+	float leastSun = sharing ? 0.2 : 0.1, leastLamp = !sharing ? 0.1 : z > 0.0 && NearMoving (ViewPos (vec2 (p) + 0.5, z)) ? 0.2 : 1.0 / 15.0;
 	for (int c = 0; c < 7; c++) {
 		uint n = (had >> (4 * c)) & 15u;
 		bool s = c < 3 ? sa[c] : sl[c - 3];
 		if (s) n = min (n + 1u, 15u);
-		float w = s ? max (1.0 / float (n), c == 0 || c > 2 ? least : 0.1) : 0.0;
+		float w = s ? max (1.0 / float (n), c == 0 ? leastSun : c > 2 ? leastLamp : 0.1) : 0.0;
 		if (c < 3) a[c] = n > 0u ? mix (ha[c], a[c], w) : 1.0;
 		else l[c - 3] = n > 0u ? mix (hl[c - 3], l[c - 3], w) : 1.0;
 		counts |= n << (4 * c);
