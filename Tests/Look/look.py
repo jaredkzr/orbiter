@@ -20,7 +20,7 @@ game: Tests/Look/look.lua. times.csv: the GPU and CPU time of the frames
 before each picture (after the view settled; from ORBITER_VK_FRAMETIMES).
 """
 
-import csv, importlib.util, os, statistics, sys, time
+import shutil, csv, importlib.util, os, statistics, sys, time
 
 HERE = os.path.dirname (os.path.abspath (__file__))
 ROOT = os.path.normpath (os.path.join (HERE, '..', '..'))
@@ -126,6 +126,10 @@ def pick (args):
 
 def shoot (run, groups, only, env):
 	d = os.path.join (OUT, run); os.makedirs (d, exist_ok=True)
+	kit = os.path.join (ROOT, 'Tests', 'Kit')  # (the test ships made of kit parts: the parked views use them)
+	for k in os.listdir (kit):
+		to = os.path.join (ROOT, 'out', 'build', 'linux-x64-headless-release', 'Vessels', k)
+		if os.path.isdir (os.path.join (kit, k)) and not os.path.exists (to): shutil.copytree (os.path.join (kit, k), to)
 	for g in groups:
 		grp = V.GROUPS[g]
 		views = [v for v in grp['views'] if not only or only in v[0]]

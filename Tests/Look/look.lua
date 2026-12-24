@@ -123,7 +123,12 @@ function L.fuel (name, level)
 		v:set_propellantmass (p, v:get_propellantmaxmass (p) * level)
 	end
 end
-function L.del (name) if H (name) then oapi.del_vessel (H (name)) end end
+function L.del () -- (every ship but OBS: stages and boosters are ships too)
+	for i = vessel.get_count () - 1, 0, -1 do
+		local h = vessel.get_handle (i)
+		if h ~= H ("OBS") then oapi.del_vessel (h) end
+	end
+end
 function L.focus (name) oapi.set_focusobject (H (name)) end
 function L.agl (name) return vessel.get_interface (name):get_altitude (1) end
 

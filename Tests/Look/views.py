@@ -53,14 +53,17 @@ def orbit (cls, d=(0.8, 0.35, 0.75), dist=2.0, fov=40, body='Earth', alt=400e3, 
 	return f
 
 
-SLF = (-80.6948, 28.6010)  # the Shuttle Landing Facility, on the runway
+SLF = (-80.6829961, 28.5974944)  # the Shuttle Landing Facility, on the runway
 
-def landed (cls, d=(0.8, 0.25, 0.75), dist=1.6, fov=45, at=('Earth',) + SLF, hdg=150, sun=35, side='pm', pre='', settle=6):
+def landed (cls, d=(0.8, 0.25, 0.75), dist=1.6, fov=45, at=('Earth',) + SLF, hdg=150, sun=35, side='pm', pre='', settle=6, up=0):
 	def f (g, shoot):
 		g.sun (at[0], at[1], at[2], sun, side)
 		g.lua ('LOOK.land ("S", "%s", "%s", %.6f, %.6f, %g)' % (cls, at[0], at[1], at[2], hdg)); g.wait (10)
 		if pre: g.lua (pre)
-		g.lua ('LOOK.about ("S", %g, %g, %g, %g, %g)' % (d + (dist, fov)))
+		if up:  # (standing on its tail: a ground camera, dist metres off to the south-east)
+			k = 1 / (RADIUS[at[0]] * math.cos (math.radians (at[2])))
+			g.lua ('LOOK.ground ("%s", %.7f, %.7f, 2, 315, %g, %g)' % (at[0], at[1] + math.degrees (0.707 * dist * k), at[2] - math.degrees (0.707 * dist / RADIUS[at[0]]), math.degrees (math.atan2 (up, dist)), fov))
+		else: g.lua ('LOOK.about ("S", %g, %g, %g, %g, %g)' % (d + (dist, fov)))
 		g.settle (settle); shoot (); g.lua ('LOOK.away ()'); g.lua ('LOOK.del ("S")'); g.wait (3)
 	return f
 
@@ -93,6 +96,7 @@ def plume (cls, group, d, dist, at=None, sun=40, fov=45, frames=45, level=1.0, n
 		else:
 			g.lua ('LOOK.orbit ("S", "%s", "Earth", 400e3, %g)' % (cls, sun)); g.wait (3); g.lua ('LOOK.turn ("S", "Earth", 0.6, 0.45, 0.65)')
 		g.lua ('LOOK.fuel ("S", 0.5)')
+		if cls == 'DeltaGliderV': g.lua ('vessel.get_interface ("S"):do_action ("quickstart")')
 		g.lua ('LOOK.about ("S", %g, %g, %g, %g, %g)' % (d + (dist, fov))); g.settle (4, 60) if not at else g.wait (2)
 		for gr in group.split (','): g.lua ('LOOK.hold ("S", "%s", %g)' % (gr, level))
 		if at: g.lua ('LOOK.keep ()')
@@ -320,12 +324,12 @@ GROUPS = {
 		('park_dg_low', landed ('DeltaGlider', (0.9, 0.06, 0.6), 0.9), 'stock DeltaGlider, low and close'),
 		('park_atlantis', landed ('Atlantis'), 'Atlantis on the SLF'),
 		('park_quad', landed ('Quadcopter'), 'quadcopter'),
-		('park_kitplane', landed ('KitPlane'), 'kit plane'),
-		('park_kitrocket', landed ('KitRocket', dist=1.3), 'kit rocket'),
-		('park_kitlander', landed ('KitLander', at=('Moon', -33.30, 41.20), sun=25), 'kit lander on the Moon'),
-		('park_kitkestrel', landed ('KitKestrel'), 'kit spaceplane'),
-		('park_kithall', landed ('KitHall'), 'kit: engine hall'),
-		('park_kitsixty', landed ('KitSixty'), 'kit ship of 60 parts'),
+		('park_dg_grass', landed ('DeltaGlider', at=('Earth', -80.6948, 28.6010)), 'stock DeltaGlider on the grass beside the SLF'),
+		('park_kitrocket', landed ('KitRocket', dist=45, up=14), 'kit rocket'),
+		('park_kitlander', landed ('KitLander', at=('Moon', -33.30, 41.20), sun=25, dist=20, up=4), 'kit lander on the Moon'),
+		('park_kitkestrel', landed ('KitKestrel', dist=70, up=24), 'kit launcher'),
+		('park_kithall', landed ('KitHall', dist=50, up=14), 'kit rocket, new engines'),
+		('park_kitsixty', landed ('KitSixty', dist=90, up=34), 'kit ship of 60 parts'),
 		('park_dgv_dusk', landed ('DeltaGliderV', sun=1), 'DeltaGlider V at sundown'),
 		('park_dg_night', landed ('DeltaGlider', sun=-25), 'stock DeltaGlider at night'),
 		('park_dgv_mars', landed ('DeltaGliderV', at=('Mars', 77.45, 18.45)), 'DeltaGlider V on Mars'),
@@ -343,12 +347,11 @@ GROUPS = {
 	]},
 	'plumes': {'about': 'engines', 'scn': BASE, 'views': [
 		('plume_dg_vac', plume ('DeltaGlider', 'MAIN', (0.75, 0.3, -0.8), 2.2), 'DG main engines, vacuum'),
-		('plume_dgv_vac', plume ('DeltaGliderV', 'MAIN', (0.75, 0.3, -0.8), 2.2), 'DG-V main engines, vacuum'),
+		('plume_dgv_vac', plume ('DeltaGliderV', 'MAIN', (0.75, 0.3, -0.8), 2.2, frames=240), 'DG-V main engines, vacuum'),
 		('plume_dg_air', plume ('DeltaGlider', 'MAIN', (0.75, 0.2, -0.8), 2.2, at=(-80.3, 28.5, 1500, 60, 10, 3, 220)), 'DG main engines, 1.5 km'),
 		('plume_dg_night', plume ('DeltaGlider', 'MAIN', (0.75, 0.2, -0.8), 2.2, at=(-80.3, 28.5, 1500, 60, 10, 3, 220), sun=-25), 'DG main engines at night'),
 		('plume_dg_hover', plume ('DeltaGlider', 'HOVER', (0.8, -0.2, 0.6), 2.0), 'DG hover engines, vacuum'),
 		('plume_dg_rcs', plume ('DeltaGlider', 'ATT_PITCHUP,ATT_YAWLEFT', (0.6, 0.4, 0.75), 1.4, frames=4), 'DG attitude jets'),
-		('plume_atlantis_oms', plume ('Atlantis', 'MAIN', (0.7, 0.4, -0.8), 2.0), 'Atlantis engines, vacuum'),
 		('plume_shuttlea', plume ('ShuttleA', 'MAIN', (0.75, 0.3, -0.8), 2.0), 'Shuttle-A main engines'),
 		('plume_contrail', plume ('DeltaGlider', 'MAIN', (0.6, 0.15, -0.9), 14, at=(-80.0, 28.5, 10500, 60, 2, 2, 240), frames=300), 'contrail, 10.5 km'),
 	]},
