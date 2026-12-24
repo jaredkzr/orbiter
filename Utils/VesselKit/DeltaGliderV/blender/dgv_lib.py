@@ -8,6 +8,7 @@ All design numbers are in Orbiter's frame (x right, y up, z forward, metres). Bl
 (x right, y forward, z up): B() converts a point, and the .msh exporter swaps y and z back."""
 
 import math
+import numpy as np
 import bpy, bmesh
 from mathutils import Vector, Matrix
 
@@ -409,9 +410,10 @@ def mirrored (ob, name, col):
 		if "dgv_parent" in ob: nb["dgv_parent"] = ob["dgv_parent"][:-1] + 'L' if ob["dgv_parent"].endswith ('R') else ob["dgv_parent"].replace ('R_', 'L_').replace ('R1', 'L1')
 	return nb
 
-def thicken (ob, t):
-	"""give a skin panel thickness t, inward"""
+def thicken (ob, t, edge=0.0):
+	"""give a skin panel thickness t, inward; edge: the outer rim's chamfer [m]"""
 	bm = bm_of (ob)
+	outer = {_key (v.co) for v in bm.verts}
 	c0 = sum ((f.calc_center_median () for f in bm.faces), Vector ()) / len (bm.faces)
 	n0 = sum ((f.normal * f.calc_area () for f in bm.faces), Vector ()).normalized ()
 	src = bm.copy ()
@@ -422,6 +424,11 @@ def thicken (ob, t):
 		bmesh.ops.solidify (bm, geom=list (bm.faces), thickness=-t)
 		bmesh.ops.recalc_face_normals (bm, faces=bm.faces)
 	else: src.free ()
+	if edge > 0:
+		bm.normal_update ()
+		rim = [e for e in bm.edges if len (e.link_faces) == 2 and e.calc_face_angle (0.0) > math.radians (55) and all (_key (v.co) in outer for v in e.verts)]
+		bmesh.ops.bevel (bm, geom=rim, offset=edge, segments=1, profile=0.5, affect='EDGES', clamp_overlap=True)
+		bmesh.ops.remove_doubles (bm, verts=bm.verts, dist=1e-5)
 	for f in bm.faces: f.smooth = True
 	put (bm, ob); bm.free ()
 	shade (ob)
@@ -734,12 +741,40 @@ def custom_normals (col, refs, tol=0.004, agree=0.55):
 			done += hit
 	return done
 
+def ringed (poly, n, prof, r=0.028, k=4):
+	"""a frame round the flat convex polygon `poly` (Orbiter points, facing n): the section prof [(d outward from the
+	polygon's edge, h along n)] carried round it, its corners rounded (radius r at d = 0). Returns a bmesh"""
+	P = [Vector (p) for p in poly]; n = Vector (n).normalized (); N = len (P); C = sum (P, Vector ()) / N
+	out = []          # (each edge's outward direction)
+	for i in range (N):
+		e = (P[(i + 1) % N] - P[i]).normalized (); o = e.cross (n)
+		out.append (o if o.dot (P[i] - C) > 0 else -o)
+	st = []          # (the stations round the corners: centre, direction)
+	for i in range (N):
+		a, b = out[i - 1], out[i]; c = P[i] - (a + b) * (r / (1.0 + a.dot (b)))
+		for j in range (k + 1):
+			t = j / k; ang = a.angle (b); w = math.sin (ang)
+			st.append ((c, (a * math.sin ((1 - t) * ang) + b * math.sin (t * ang)) / w if w > 1e-6 else a))
+	bm = bmesh.new ()
+	vs = [[bm.verts.new (B (c + d * max (0.0005, r + q) + n * h)) for q, h in prof] for c, d in st]
+	M = len (st)
+	for i in range (M):
+		a, b = vs[i], vs[(i + 1) % M]
+		for j in range (len (prof) - 1): bm.faces.new ((a[j], a[j + 1], b[j + 1], b[j]))
+	bm.normal_update ()
+	top = max (bm.faces, key=lambda f: abs (B (f.normal).dot (n)) * f.calc_area ())
+	if B (top.normal).dot (n) < 0: bmesh.ops.reverse_faces (bm, faces=bm.faces)
+	return bm
+
 def inside_polygon (P, r, n):
 	"""does r lie inside the convex polygon P (seen along n)"""
 	s = [(b - a).cross (r - a).dot (n) for a, b in zip (P, P[1:] + P[:1])]
 	return all (x > 1e-6 for x in s) or all (x < -1e-6 for x in s)
 
-def port (patch, name, col, p, n, mat='dark', collar=0.024, proud=0.005, depth=0.13):
+class _Pt:
+	def __init__ (self, co): self.co = co
+
+def port (patch, name, col, p, n, mat='dark', collar=0.024, proud=0.005, depth=0.13, sides=32):
 	"""a thruster port behind a round patch cut out of a skin (centre p, facing n, Orbiter frame): a collar
 	standing a little proud of the skin round the hole, a chamfered lip, and the nozzle's cone down to its
 	throat. Returns the object (the patch is left alone)."""
@@ -747,6 +782,12 @@ def port (patch, name, col, p, n, mat='dark', collar=0.024, proud=0.005, depth=0
 	P = B (p); N = B (n).normalized ()
 	nb = bmesh.new ()
 	for loop in boundary_loops (src):
+		# (the collar rounder than the hole it covers: `sides` points on the circle, at the height of the hole's rim there)
+		u0 = N.orthogonal ().normalized (); w0 = N.cross (u0); rim = []
+		for v in loop: d = v.co - P; rim.append ((math.atan2 (d.dot (w0), d.dot (u0)), d.dot (N), (d - N * d.dot (N)).length))
+		ccw = sum (((b[0] - a[0] + math.pi) % (2 * math.pi)) - math.pi for a, b in zip (rim, rim[1:] + rim[:1])) > 0
+		rr = max (q[2] for q in rim); rim.sort (); an = [q[0] for q in rim]; hs = [q[1] for q in rim]
+		if sides: loop = [_Pt (P + (u0 * math.cos (t) + w0 * math.sin (t)) * rr + N * float (np.interp (t, an, hs, period=2 * math.pi))) for t in [(2 * math.pi * i / sides) * (1 if ccw else -1) for i in range (sides)]]
 		def ring (f, dn, grow=0.0):
 			"""the loop's points drawn to the axis by factor f, moved dn along the normal (inward: negative), and
 			grow [m] outward"""
