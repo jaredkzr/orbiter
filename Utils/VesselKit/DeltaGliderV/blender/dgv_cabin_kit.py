@@ -71,7 +71,7 @@ def roll (h, r, drop=.004, n=6, e=2.0):
 	"""the edge of a cushion: rolled over"""
 	return [(0, -drop)] + [(r * (1 - math.cos (t)) ** 1.0, h * math.sin (t) ** (2 / e)) for t in np.linspace (0.12, math.pi / 2, n)]
 
-def panel (g, surf, pts, cls, prof=None, h=.006, b=.003, r=.012, holes=(), step=.06, puff=0.0, wide=.06, up=None, cut=.045, drop=.010, rim=.020, lines=(), rows=(), key=None, dir=(0, 0, 1), edgecls=None, n=5):
+def panel (g, surf, pts, cls, prof=None, h=.006, b=.003, r=.012, holes=(), step=.08, puff=0.0, wide=.06, up=None, cut=.045, drop=.010, rim=.020, lines=(), rows=(), key=None, dir=(0, 0, 1), edgecls=None, n=5):
 	"""a panel on a surface: surf (a, b) -> (place, way out); pts: its corners there; holes: outlines (already dense); prof: its edge, by
 	(inset, height), else a bevel; puff: how much higher at its middle, reached `wide` from the edge; up (a, b): more height; lines: polylines
 	(a, b) that need points (sewn seams); key: charts of the same key share their texels. Gives the function that places things on it"""
@@ -135,9 +135,10 @@ def strip (g, P, N, prof, cls, ends=True, closed=False, key=None, flip=False):
 			for a, b in zip (r, r[1:] + r[:1]): face (g, m, [q, a, b], d, cl[0], [f (q), f (a), f (b)], c2)
 	return R
 
-def web (g, P, N, w, t=.0022, cls='web', key=None):
+def web (g, P, N, w, t=.0028, cls='web', key=None):
 	"""webbing along P, lying with its back to -N: rounded selvedges"""
-	h = w / 2; return strip (g, P, N, [(-h, 0), (-h + .0004, t * .75), (-h + .0025, t), (0, t * 1.02), (h - .0025, t), (h - .0004, t * .75), (h, 0)], cls, key=key)
+	h = w / 2; strip (g, P, [-A (n) for n in N], [(-h + .0006, .0002), (h - .0006, .0002)], cls, ends=False)          # (its back, where it stands off)
+	return strip (g, P, N, [(-h, 0), (-h + .0004, t * .75), (-h + .0025, t), (0, t * 1.02), (h - .0025, t), (h - .0004, t * .75), (h, 0)], cls, key=key)
 
 def fast (g, p, n, r=.0042, kind='hex', turn=0.0, z=0.0, k=12):
 	"""a fastener's head: hex: a low button head; flush: countersunk in a washer; quarter: a slotted quarter-turn stud. All of a kind share their texels"""

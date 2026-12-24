@@ -94,9 +94,9 @@ class Lock:
 				for a in (-1, 1):
 					for b in (-1, 1): screw (P, r (a * (L / 2 - .075), b * ((y1 - y0) / 2 - .025), .012), f.z, .0055)
 				if y1 < .7: slab (P, Fr (r (0, (y1 - y0) / 2 - .10, .015), f.x, f.y, f.z), .11, .034, 0, .010, 'frame', .012, .003); slab (P, Fr (r (0, (y1 - y0) / 2 - .10, .025), f.x, f.y, f.z), .085, .014, -.004, .004, 'steel', .005, .002)          # (their latches)
-			e = lambda y, h: f (.0, y, h); tube (P, H.bent ([e (.70, .004), e (.70, .062), e (1.15, .062), e (1.15, .004)], .028), .0125, 'steel', 14)          # a grab rail upright
+			e = lambda y, h: f (.0, y, h); tube (P, H.bent ([e (.70, .004), e (.70, .062), e (1.15, .062), e (1.15, .004)], .028), .0125, 'placard', 14)          # a grab rail upright
 			for y in (.70, 1.15): turned (P, Fr (e (y, .015), f.x, f.y, f.z), [(.028, 0), (.028, .005), (.022, .008), (.012, .008)], 'frame', 20)
-			for z in (ZA + .035, ZF - .035): tube (P, [A3 (sx * (X - .035), y, z) for y in (LOW + .01, TOP - .01)], .013, 'steel', 10)          # (pipes in its corners)
+			for z in (ZA + .035, ZF - .035): tube (P, [A3 (sx * (X - .035), y, z) for y in (LOW + .01, TOP - .01)], .013, 'placard', 10)          # (pipes in its corners)
 		# beside each door, on the chamber's side, its valve: a wheel on a body
 		for d, z, w, x in ((IN, ZF, -1, .56), (OUT, ZA, 1, -.60)):
 			f = Fr ((x, .72, z), (w, 0, 0), (0, 1, 0), (0, 0, w)); slab (T, f, .17, .30, -.001, .030, 'plate', .02, .006); g = Fr (f (0, -.055, .030), f.x, f.y, f.z); turned (P, g, [(.030, 0), (.030, .012), (.013, .016), (.013, .042), (.018, .044), (.018, .052), (.010, .054)], 'steel', 24)
@@ -105,7 +105,7 @@ class Lock:
 			g = Fr (f (0, .080, .030), f.x, f.y, f.z); turned (P, g, [(.050, 0), (.050, .016), (.046, .020), (.040, .020), (.038, .014)], 'frame', 36, (0, 0)); turned (P, g, [(.0385, .0145), (.01, .0150)], 'lens', 36)          # (and its gauge)
 			for a in (-1, 1):
 				for b in (-1, 1): screw (P, f (a * .068, b * .133, .030), f.z, .005)
-			tube (P, H.bent ([f (0, -.145, .012), f (0, -.235, .012), f (.10, -.235, .012), f (.10, -1.10, .012)], .035), .009, 'steel', 12)
+			tube (P, H.bent ([f (0, -.145, .012), f (0, -.235, .012), f (.10, -.235, .012), f (.10, -1.10, .012)], .035), .009, 'placard', 12)
 			for y in (-.40, -.75): slab (P, Fr (f (.10, y, 0), f.x, f.y, f.z), .044, .016, -.001, .023, 'black', .006, .003)          # (its clips)
 		# a lamp across the ceiling
 		f = Fr ((0, TOP, zm), (1, 0, 0), (0, 0, -1), (0, -1, 0)); slab (T, f, 1.06, .16, -.001, .016, 'plate', .02, .005); a, b = .49, .055; i = len (s.lamp.v); q = [f (-a, -b, .0175), f (a, -b, .0175), f (a, b, .0175), f (-a, b, .0175)]; s.lamp.v += [unplace (p) for p in q]; n = np.cross (q[1] - q[0], q[2] - q[0]); k = [i, i + 1, i + 2, i + 3]; s.lamp.f.append ((k if n[1] > 0 else k[::-1], CLS['lens'], 0, 0))
