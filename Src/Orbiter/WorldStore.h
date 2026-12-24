@@ -42,6 +42,7 @@ struct SaveInfo {
 struct WorldInfo {
 	std::string name, dir;            // its name; its folder
 	std::string created, start, lastPlayed; // (as world.cfg has them)
+	int format = 2;                   // [start] (0: made before the worlds began anew, December 2026: not listed, left alone)
 };
 
 /// The worlds folder: ORBITER_WORLDS_DIR or "Worlds"
@@ -70,8 +71,6 @@ bool Duplicate (const std::string &root, const std::string &from, const std::str
 bool Branch (const std::string &root, const std::string &fromDir, const std::string &to, WorldInfo &out, std::string &err);
 /// A name not taken in root: base, else "base 2", "base 3", ...
 std::string FreeName (const std::string &root, const std::string &base);
-/// World folders that have saves but no world.cfg (lost or never written) get one again; returns their number
-int Repair (const std::string &root);
 
 /// Put a file written beside its place there: flushed to the disk, renamed over path.
 /// False: tmp is removed, path is as it was

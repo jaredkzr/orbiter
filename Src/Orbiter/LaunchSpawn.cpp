@@ -179,6 +179,39 @@ Result OnRunway (Planet *pl, const std::string &base, int rwy, int end, const st
 	return Make (cls, name, vs);
 }
 
+std::string GroundRefusal (Planet *pl, double lng, double lat, const std::string &cls)
+{
+	std::string err;
+	if (!Surface (pl, err)) return err;
+	if (oapiIsWater ((OBJHANDLE)pl, lng, lat)) return "that is water";
+	const double reach = 30.0 + (cls.empty () ? 0.0 : ClassSize (cls));
+	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+		const Vessel *v = g_psys->GetVessel (i);
+		const SurfParam *sp = v->GetSurfParam ();
+		if (!sp || sp->ref != pl || v->KillPending () || v->Destroyed () || sp->alt > v->Size () + 10.0) continue;
+		double dn = (sp->lat - lat) * pl->Size (), de = remainder (sp->lng - lng, 2.0 * PI) * pl->Size () * cos (lat);
+		if (std::hypot (dn, de) < reach + v->Size ()) return std::string ("too near ") + v->Name ();
+	}
+	if (!cls.empty () && !Vessel::ClassExists (cls.c_str ())) return "no vessel class " + cls;
+	return "";
+}
+
+Result OnGround (Planet *pl, double lng, double lat, double hdg, const std::string &cls, const std::string &name)
+{
+	Result r;
+	if (!(r.err = GroundRefusal (pl, lng, lat, cls)).empty ()) return r;
+	if (cls.empty ()) { r.err = "no vessel class"; return r; }
+	VESSELSTATUS2 vs;
+	memset (&vs, 0, sizeof (vs));
+	vs.version = 2;
+	vs.rbody = (OBJHANDLE)pl;
+	vs.status = 1;
+	vs.surf_lng = lng, vs.surf_lat = lat;
+	vs.surf_hdg = hdg < 0.0 ? hdg + 2.0 * PI : hdg;
+	vs.arot.x = 10.0; // (no orientation given: set down level)
+	return Make (cls, name, vs);
+}
+
 Result ToOrbit (Planet *pl, const OrbitRequest &q, const std::string &cls, const std::string &name)
 {
 	Result r;

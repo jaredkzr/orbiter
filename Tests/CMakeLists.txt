@@ -158,7 +158,8 @@ add_test(NAME Builder.Model COMMAND $<TARGET_FILE:Builder.Model>)
 set_tests_properties(Builder.Model PROPERTIES TIMEOUT 60)
 
 # [basebuilder] Worlds on disk (Src/Orbiter/WorldStore.h)
-add_executable(Worlds.Store Worlds.Store.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/WorldStore.cpp)
+add_executable(Worlds.Store Worlds.Store.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/WorldStore.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/WorldStart.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShipList.cpp)
 target_include_directories(Worlds.Store PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
 target_link_libraries(Worlds.Store Catch2::Catch2WithMain)
 set_target_properties(Worlds.Store PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")

@@ -332,9 +332,12 @@ public:
 	inline double ProxyAlt () const { return alt_proxy; }
 
 	void InitState (const char *scn, Body *default_target);
+	/// [start] As it was when Write made this text (a mode over the view hands it back)
+	void Restore (const std::string &text, Body *default_target);
 	// init camera state from scenario scn
 
-	bool Read (std::ifstream &ifs);
+	bool Read (std::istream &ifs);
+	void ApplyRead (); // (the state read, applied: InitState, Restore)
 	void Write (std::ostream &ofs) const;
 	// read/write camera status from/to stream
 

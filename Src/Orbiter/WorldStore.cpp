@@ -52,7 +52,7 @@ bool WriteCfg (const fs::path &dir, const WorldInfo &w)
 {
 	std::string err;
 	return WriteWhole ((dir / "world.cfg").string (), "Name = " + w.name + "\nCreated = " + w.created +
-		"\nStart = " + w.start + "\nLastPlayed = " + w.lastPlayed + "\n", err);
+		"\nStart = " + w.start + "\nLastPlayed = " + w.lastPlayed + "\n" + (w.format ? "Format = " + std::to_string (w.format) + "\n" : std::string ()), err);
 }
 
 std::time_t ToTimeT (fs::file_time_type t)
@@ -129,6 +129,7 @@ bool Read (const std::string &worldDir, WorldInfo &out)
 	if (!f) return false;
 	WorldInfo w;
 	w.dir = worldDir;
+	w.format = 0;
 	std::string line;
 	while (std::getline (f, line)) {
 		size_t eq = line.find ('=');
@@ -138,6 +139,7 @@ bool Read (const std::string &worldDir, WorldInfo &out)
 		else if (k == "Created") w.created = v;
 		else if (k == "Start") w.start = v;
 		else if (k == "LastPlayed") w.lastPlayed = v;
+		else if (k == "Format") w.format = std::atoi (v.c_str ());
 	}
 	if (w.name.empty ()) w.name = fs::path (worldDir).filename ().string ();
 	out = w;
@@ -151,7 +153,7 @@ std::vector<WorldInfo> List (const std::string &root)
 	for (const auto &e : fs::directory_iterator (root, ec)) {
 		if (!e.is_directory (ec)) continue;
 		WorldInfo w;
-		if (Read (e.path ().string (), w)) v.push_back (w);
+		if (Read (e.path ().string (), w) && w.format >= 2) v.push_back (w);
 	}
 	std::sort (v.begin (), v.end (), [](const WorldInfo &a, const WorldInfo &b) {
 		if (a.lastPlayed != b.lastPlayed) return a.lastPlayed > b.lastPlayed; // (YYYY-MM-DD HH:MM sorts as text)
@@ -291,23 +293,6 @@ std::string FreeName (const std::string &root, const std::string &base)
 		if (ValidName (s, root, err)) return s;
 	}
 	return base;
-}
-
-int Repair (const std::string &root)
-{
-	int n = 0;
-	std::error_code ec;
-	for (const auto &e : fs::directory_iterator (root, ec)) {
-		std::error_code e2;
-		if (!e.is_directory (e2) || fs::exists (e.path () / "world.cfg", e2)) continue;
-		if (Saves (e.path ().string ()).empty ()) continue;
-		WorldInfo w;
-		w.name = e.path ().filename ().string ();
-		w.created = w.lastPlayed = NowText ();
-		w.start = "unknown";
-		if (WriteCfg (e.path (), w)) n++;
-	}
-	return n;
 }
 
 bool CheckSave (const std::string &path, std::string &err)

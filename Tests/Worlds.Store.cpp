@@ -6,6 +6,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include "WorldStore.h"
+#include "WorldStart.h"
+#include "ShipList.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -326,16 +328,84 @@ TEST_CASE ("RenameKeepsSaves", "[worlds]")
 	CHECK (l[0].name == "two");
 }
 
-TEST_CASE ("NamesAndRepair", "[worlds]")
+TEST_CASE ("FreeNames", "[worlds]")
 {
 	TempRoot r;
 	CHECK (FreeName (r.str (), "My world") == "My world");
 	Make (r, "My world"), Make (r, "my World 2");
 	CHECK (FreeName (r.str (), "My world") == "My world 3");
-	fs::remove (r.dir / "My world" / "world.cfg");
-	fs::create_directories (r.dir / "Empty");
-	CHECK (List (r.str ()).size () == 1);
-	CHECK (Repair (r.str ()) == 1); // (a folder without saves is no world)
-	CHECK (List (r.str ()).size () == 2);
-	CHECK (Repair (r.str ()) == 0);
+}
+
+TEST_CASE ("OldWorldsIgnored", "[worlds]")
+{
+	TempRoot r;
+	Make (r, "New");
+	Touch (r.dir / "Old" / "world.cfg", "Name = Old\nCreated = 2026-12-10 10:00\nStart = fresh\nLastPlayed = 2026-12-10 10:00\n"); // (before Format)
+	Touch (r.dir / "Old" / "Saves" / "start.scn", GOOD);
+	auto l = List (r.str ());
+	REQUIRE (l.size () == 1);
+	CHECK (l[0].name == "New");
+	std::string err;
+	CHECK_FALSE (ValidName ("Old", r.str (), err)); // (its folder is left alone: the name is taken)
+}
+
+// ---- [start] a player's worlds: how one begins, which one opens -------------
+
+TEST_CASE ("PlayerStateKept", "[start]")
+{
+	TempRoot r;
+	worldstart::State s = worldstart::ReadState ((r.dir / "none").string ());
+	CHECK ((s.world.empty () && !s.opening));
+	s.world = "My world 2", s.opening = true;
+	worldstart::WriteState ((r.dir / "none").string (), s); // (the folder is made)
+	s = worldstart::ReadState ((r.dir / "none").string ());
+	CHECK ((s.world == "My world 2" && s.opening));
+	CHECK (List ((r.dir / "none").string ()).empty ()); // (no world itself)
+}
+
+TEST_CASE ("AWorldBeginsByDay", "[start]")
+{
+	TempRoot r;
+	for (const worldstart::Place &p : worldstart::Places ()) {
+		for (double mjd : { 61398.0, 61398.3, 61398.72, 61411.9 }) {
+			double t = worldstart::DayTime (p, mjd);
+			CHECK (t >= mjd);
+			CHECK (t < mjd + 30.0);
+			CHECK (std::fabs (worldstart::DayTime (p, t) - t) < 1e-9); // (day already: at once)
+		}
+		const std::string text = worldstart::Text (p, "Deltaglider", "GL-01", 61398.7);
+		std::string err;
+		Touch (r.dir / "s.scn", text);
+		INFO (p.id);
+		CHECK (CheckSave ((r.dir / "s.scn").string (), err));
+		CHECK (worldstart::SystemOf ((r.dir / "s.scn").string ()) == "Sol");
+		CHECK (text.find ("GL-01:Deltaglider\n  STATUS ") != std::string::npos);
+	}
+	// (at the Cape, 80.7 deg west: the morning is in the afternoon, UTC)
+	double t = worldstart::DayTime (worldstart::Places ()[0], 61398.0);
+	CHECK (t - std::floor (t) > 0.55);
+	CHECK (t - std::floor (t) < 0.80);
+}
+
+TEST_CASE ("ShipNames", "[start]")
+{
+	CHECK (worldstart::ShipName ("GL", {}) == "GL-01");
+	CHECK (worldstart::ShipName ("GL", { "gl-01", "GL-02" }) == "GL-03");
+	CHECK (worldstart::ShipName ("My ship:", {}) == "Myship-01"); // (a save could not read blanks and colons back)
+	CHECK (worldstart::ShipName ("", {}) == "Ship-01");
+}
+
+TEST_CASE ("PrebuiltShipsOnly", "[start]")
+{
+	std::istringstream is ("; a note\nShip = Deltaglider | GL | Delta-glider | A line | pad runway ground orbit\n"
+		"Ship = Gone | GO | Not installed | x | pad\nShip = broken\nHide = Wheel\nHide = DGV_*\n");
+	shiplist::Lists l = shiplist::Parse (is);
+	CHECK (l.ships.size () == 2);
+	auto s = shiplist::Offered (l, { "Addon/XR2", "deltaglider", "DGV_tank", "wheel" });
+	REQUIRE (s.size () == 2);
+	CHECK (s[0].title == "Delta-glider");
+	CHECK (s[0].where == (shiplist::PAD | shiplist::RUNWAY | shiplist::GROUND | shiplist::ORBIT));
+	CHECK ((s[1].title == "XR2" && s[1].addon && s[1].cls == "Addon/XR2"));
+	CHECK (shiplist::Find (s, "DELTAGLIDER") == &s[0]);
+	CHECK (shiplist::Find (s, "Gone") == nullptr);
 }

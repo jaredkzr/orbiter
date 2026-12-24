@@ -4,6 +4,7 @@
 #define STRICT 1
 #define OAPI_IMPLEMENTATION
 
+#include <sstream>
 #include <stdio.h>
 #include <iomanip>
 #include <algorithm>
@@ -1846,6 +1847,22 @@ void Camera::InitState (const char *scn, Body *default_target)
 		ifstream ifs (g_pOrbiter->ScnPath(scn));
 		if (ifs) Read (ifs);
 	}
+	ApplyRead ();
+}
+
+void Camera::Restore (const std::string &text, Body *default_target)
+{
+	ClearPresets (); // (the text has them)
+	target = default_target;
+	external_view = (target->Type() != OBJTP_VESSEL);
+	std::istringstream is (text);
+	Read (is);
+	ApplyRead ();
+	CancelBlend ();
+}
+
+void Camera::ApplyRead ()
+{
 	Body *newtgt = target; target = NULL;
 	int mode = (external_view ? 1:0); external_view = true;
 	Attach (newtgt, mode);
@@ -1909,7 +1926,7 @@ CameraMode *Camera::GetPreset (DWORD idx)
 	return preset[idx];
 }
 
-bool Camera::Read (ifstream &ifs)
+bool Camera::Read (istream &ifs)
 {
 	char cbuf[256] = "", ctrackmode[64] = "", cdirref[256] = "", * pc = NULL;
 	Body *tg = 0;

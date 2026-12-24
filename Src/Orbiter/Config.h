@@ -251,6 +251,7 @@ struct CFG_UIPRM {              // user interface options
 	bool   bSelVesselFlat;      // flat assemblies for vessel selection dialog
 	float  UIScale;             // interface size (1: 100 %), on top of the window's resolution
 	bool   bLaunchpadBackdrop;  // launchpad (posix): a live scene behind it
+	bool   bDeveloper;          // [start] the old launcher and ship building shown (Orbiter::Developer)
 };
 
 struct CFG_DEMOPRM {
@@ -312,6 +313,7 @@ struct CFG_CMDLINEPRM {
 	double MaxSimTime;          // Max session runtime (sim time). 0 = unlimited
 	std::string LaunchScenario; // if not empty, start scenario instantly without opening Launchpad
 	std::list<std::string> LoadPlugins; // list of plugins to load
+	bool   bDeveloper;          // [start] as CFG_UIPRM::bDeveloper, for this run
 };
 
 // =============================================================
