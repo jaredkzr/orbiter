@@ -202,6 +202,13 @@ It writes `Meshes/DeltaGliderV/Payloads/*.msh` and `Src/Vessel/DeltaGliderV/DgvP
 the inside). Sizes come from the payloads' json files; what sticks out of its place is reported. The displays' places are in
 SCREEN and again in `DgvPayload.cpp` (Screen), which draws them live.
 
+`dgv_payload_kit.py` holds what the payloads, the loose things, the safety equipment and the fittings are made of: MATS (material: texture,
+size of its tile) and the pieces: panels, tracks, fasteners, straps, cushions, latches, grilles, labels. `TOL` [m] is how far a round part may
+stand off its true curve; each script sets its own, so lower it for things held close to the eye. `dgv_payload_mats.py` paints the
+tiling materials and `dgvl_parts` (PART: fasteners, stitching, zips, seat track, wear, as decals with a normal map); `dgv_payload_labels.py` the
+printed labels (LABELS). Paint a few with their names: `dgv_payload_paint.py out/payload/tex Textures foil,labels`.
+Run `dgv_payloads.py`, `dgv_loose.py`, `dgv_safety.py`, `dgv_fittings.py` and `dgv_lockers.py` again after a change to the kit's shapes or MATS.
+
 ## The fittings
 
     blender -b --factory-startup -P dgv_fittings.py               # shades, visors, the seat's panel, the kneeboard and its arm
