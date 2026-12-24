@@ -83,7 +83,7 @@ protected:
 	bool havePrev = false;
 	int lastHitKind = 2;
 	/// set the prepass motion of this object (pose now and in the last frame)
-	void SetMotion () const;
+	void SetMotion (const Mat4 *moved = nullptr) const; // (moved: a part's own way back to where it was, in the object's frame)
 };
 
 // -----------------------------------------------------------------------
@@ -112,6 +112,8 @@ private:
 		VECTOR3 ofs{};
 		Mat4 xf = Mat4::Identity ();    // [parts] the mesh's placement in the vessel (offset, rotation, scale: VESSEL::GetMeshTransform)
 		Mat4 xfInv = Mat4::Identity (); // (its inverse)
+		Mat4 frameXf, prevXf;           // (the placement in this frame and the last: motion vectors)
+		bool haveXf = false;
 		bool mirrored = false;          // (xf mirrors: the mesh's triangles drawn turned over)
 		WORD visMode = MESHVIS_EXTERNAL;
 		std::vector<Mat4> grpTransform; // animation transforms per group

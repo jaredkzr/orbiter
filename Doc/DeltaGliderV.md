@@ -263,8 +263,8 @@ Things do not touch each other. They are saved with the flight (`LOOSE` lines), 
 The **capybara** in its space helmet hangs from the ceiling by the windscreen: it shows free fall, thrust and turns. A click gives it a nudge.
 
 The **overhead pod** has two reading lamps and two air outlets, also within the pilot's reach from the seat. A click on a lamp
-switches it; with the button held its light follows the pointer. A click on an outlet opens or shuts it: open, it hisses while the cabin
-pump runs, and helps clear a frosted windscreen (`POD` line).
+switches it; with the button held its light follows the pointer. A click on an outlet opens or shuts it: open, it hisses while the CO2
+SCRUBBER's fan runs, and helps clear a frosted windscreen (`POD` line).
 
 Channels: `dgv:loose:<pen, torch, tool, tape, drink, capybara>:<x, y, z, out, held>`, `dgv:pod_lamp_l`, `_r`, `dgv:pod_vent_l`, `_r`.
 
