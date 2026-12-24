@@ -106,21 +106,25 @@ MissionsWindow::Result MissionsWindow::Draw ()
 	ImGui::BeginChild ("##mrows", ImVec2 (0, 0));
 	const std::string flt = Lower (filter);
 	std::string folder;
-	bool open = true;
+	bool open = true, any = false;
 	for (const Mission &m : list) {
 		const std::string &s = m.rel;
 		if (!flt.empty () && Lower (s).find (flt) == std::string::npos) continue;
+		any = true;
 		const size_t sl = s.find_last_of ('/');
 		const std::string fo = sl == std::string::npos ? "Single flights" : s.substr (0, sl), name = s.substr (sl == std::string::npos ? 0 : sl + 1);
 		if (fo != folder) {
 			folder = fo;
+			ImGui::PushStyleColor (ImGuiCol_Header, ui::Col (ui::RAISED));
 			open = ImGui::CollapsingHeader ((fo + (flt.empty () ? "" : "##f")).c_str (), flt.empty () ? 0 : ImGuiTreeNodeFlags_DefaultOpen);
+			ImGui::PopStyleColor ();
 		}
 		if (!open) continue;
 		bool act = false;
 		if (ui::ListRow (("##m" + s).c_str (), m.recording ? ICON_LC_PLAY : ICON_LC_FLAG, name.c_str (), m.recording ? "Recording" : "", s == sel, &act)) sel = s;
 		if (act) res = FLY;
 	}
+	if (!any) ui::TextDim (list.empty () ? "No missions are installed." : "No mission of that name.");
 	ui::ScrollFade ();
 	ImGui::EndChild ();
 	ImGui::EndChild ();

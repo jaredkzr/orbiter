@@ -26,6 +26,15 @@ std::string When (std::time_t t)
 	return buf[0] == ' ' ? buf + 1 : buf;
 }
 
+/// a time as world.cfg has it ("2026-12-24 23:06", UTC), on the player's clock
+static std::string When (const std::string &utc)
+{
+	std::tm tm {};
+	if (sscanf (utc.c_str (), "%d-%d-%d %d:%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min) != 5) return utc;
+	tm.tm_year -= 1900, tm.tm_mon--;
+	return When (timegm (&tm));
+}
+
 const char *SaveLabel (const std::string &kind)
 {
 	return kind == "quick" ? "Saved by you" : kind == "autosave" ? "Autosave" : kind == "start" ? "The start" : "Save";
@@ -282,11 +291,11 @@ void WorldsWindow::DrawList ()
 	if (min > 0.0) snprintf (every, sizeof (every), "every %g minutes of flight, ", min);
 	snprintf (rule, sizeof (rule), "A world saves itself: %swhen you leave a ship for the map, and before anything else opens. "
 		"The last five of these are kept. \xE2\x80\x9CSave\xE2\x80\x9D (Ctrl+S) makes one that stays.", every);
-	const float ruleH = ImGui::CalcTextSize (rule, nullptr, false, ImGui::GetContentRegionAvail ().x).y + ui::Px (16);
+	const float ruleH = ImGui::CalcTextSize (rule, nullptr, false, ImGui::GetContentRegionAvail ().x).y + ui::Px (4) + 3.0f * ImGui::GetStyle ().ItemSpacing.y;
 	ImGui::BeginChild ("##wwl", ImVec2 (0, -ruleH));
 	for (const worlds::WorldInfo &wi : list) {
 		const std::string f = Folder (wi);
-		std::string when = wi.lastPlayed.size () >= 10 ? wi.lastPlayed.substr (0, 10) : wi.lastPlayed;
+		const std::string when = When (wi.lastPlayed);
 		bool hit = ui::ListRow (("##w" + f).c_str (), ICON_LC_GLOBE, wi.name.c_str (), IsOpen (wi) ? "open" : when.c_str (), f == sel && !making, nullptr,
 			IsOpen (wi) ? ui::ACCENT : ui::TEXT_DIM);
 		uianchor::SetItem (playerui::Anchor ("worlds.item." + f).c_str ());
@@ -314,7 +323,7 @@ void WorldsWindow::DrawWorld (Result &res)
 	const worlds::SaveInfo *save = si >= 0 ? &saves[si] : nullptr;
 
 	Title (wi->name);
-	ui::TextDim ("%sMade %s, last played %s", open ? "Open now. " : "", wi->created.c_str (), wi->lastPlayed.c_str ());
+	ui::TextDim ("%sMade %s, last played %s", open ? "Open now. " : "", When (wi->created).c_str (), When (wi->lastPlayed).c_str ());
 	ImGui::Dummy (ImVec2 (0, ui::Px (8)));
 	const float iw = ui::Px (320), bh = ImGui::GetFrameHeight () * 1.35f;
 	ImVec2 top = ImGui::GetCursorPos ();

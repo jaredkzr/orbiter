@@ -606,6 +606,7 @@ void WorldShell::Put (bool getIn)
 	Tell (k.title + " " + name + " is there: " + (site.kind == Site::ORBIT ? body + " orbit" : base.empty () ? "on the ground" : SiteName (site)) + ".");
 	if (const Base *b = TheBase ()) ChooseFirstFree (b);
 	else ship = name, card = SHIP;
+	if (site.kind == Site::ORBIT && !ground) Angles ((r.v->GPos () - pl->GPos ()).unit (), tphi, ttheta); // (turned to it)
 }
 
 void WorldShell::BuildBase ()
@@ -1259,6 +1260,7 @@ void WorldShell::DrawPut ()
 		ImGui::SetCursorScreenPos (ImVec2 (p.x + ui::Px (9), p.y + ui::Px (7)));
 		pics.Draw (s.picture, ui::Px (96), ui::Px (54), ICON_LC_ROCKET, ui::Px (5));
 		ImGui::SetCursorScreenPos (next);
+		ImGui::Dummy (ImVec2 (0, 0));
 		ui::PushFont (f.medium, ui::SIZE_BODY);
 		dl->AddText (ImVec2 (p.x + ui::Px (117), p.y + ui::Px (14)), ui::Col32 (ui::TEXT), s.title.c_str ());
 		ui::PopFont ();
