@@ -75,7 +75,7 @@ private:
 	void Loop (int &handle, const char *file, double loud, double pan);
 	void Group (UINT mesh, unsigned group, bool show);
 	void Lay (UINT mesh, const VECTOR3 &at, const VECTOR3 &x, const VECTOR3 &y, const VECTOR3 &z, double scale = 1);
-	void Hose (int i, const VECTOR3 &to, const VECTOR3 &side);
+	void Hose (int i, const VECTOR3 &to, const VECTOR3 &side, const VECTOR3 &end);
 	DeltaGliderV &ship;
 	DgvLoose &loose;
 	const int ext, tape;

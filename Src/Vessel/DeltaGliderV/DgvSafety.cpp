@@ -322,7 +322,7 @@ void DgvSafety::Hang (int i)
 	q.pose.t = q.hook - person::Apply ({{R[0], R[1], R[2], R[3], R[4], R[5], R[6], R[7], R[8]}, {}}, q.eye);
 }
 
-void DgvSafety::Hose (int i, const VECTOR3 &to, const VECTOR3 &side)
+void DgvSafety::Hose (int i, const VECTOR3 &to, const VECTOR3 &side, const VECTOR3 &end)   // (end: the way it leaves the mask; 0: any)
 {
 	const DEVMESHHANDLE dev = visual ? ship.GetDevMesh (visual, hoseMesh[i]) : nullptr;
 	const MESHHANDLE m = oapiLoadMeshGlobal ("DeltaGliderV\\loose_hose");
@@ -332,7 +332,8 @@ void DgvSafety::Hose (int i, const VECTOR3 &to, const VECTOR3 &side)
 	const double l = length (d), slack = std::max (0.0, CORD[i] + 0.05 - l), sag = std::sqrt (0.375 * std::max (l, 0.02) * slack + 0.25 * slack * slack);   // (the bow of a cord longer than its way)
 	const Vec w = loose.Around ().weight;
 	const VECTOR3 bow = person::Len (w) > 0.5 ? unit (W (w)) : side, mid = from + d * 0.5 + bow * (sag * 1.33);
-	auto at = [&](double s) { return from * ((1 - s) * (1 - s)) + mid * (2 * s * (1 - s)) + to * (s * s); };
+	const VECTOR3 c1 = from + (mid - from) * (2.0 / 3), c2 = to + (length (end) > 0.5 ? end * std::max (0.06, length (mid - to) * 0.6) : (mid - to) * (2.0 / 3));
+	auto at = [&](double s) { const double u = 1 - s; return from * (u * u * u) + c1 * (3 * s * u * u) + c2 * (3 * s * s * u) + to * (s * s * s); };
 	std::vector<NTVERTEX> v (g->Vtx, g->Vtx + g->nVtx);
 	for (auto &q : v) {
 		const double s = std::clamp (-(double)q.y, 0.0, 1.0);
@@ -362,11 +363,12 @@ void DgvSafety::MasksStep (const person::Space &rooms, const Eye &eye, double ow
 			const Vec z = {q.pose.R[2], q.pose.R[5], q.pose.R[8]};
 			const Vec to = i == NMASKS - 1 ? Vec {-0.4, 0, 1} : Vec {0, 0, 1};
 			q.spin = q.spin + person::Cross (z, to) * (1.5 * own);
+			if (person::Len (loose.Around ().weight) < 0.5) q.spin = q.spin + person::Cross ({q.pose.R[1], q.pose.R[4], q.pose.R[7]}, V (unit (W (q.hook - q.pose.t)))) * (3 * own);   // (weightless: its hose's end towards where the hose comes from)
 			person::StepLoose (q, rooms, loose.Around (), own);
 			const auto &R = q.pose.R;
 			Lay (maskMesh[i], W (q.pose.t), _V(R[0], R[3], R[6]), _V(R[1], R[4], R[7]), _V(R[2], R[5], R[8]));
-			Hose (i, W (person::Apply (q.pose, q.eye)), _V(i & 1 ? 0.8 : -0.8, 0, 0.6));
-		} else if (hose) Hose (i, eye.at - eye.up * 0.20 + eye.dir * 0.04 + eye.right * 0.10, unit (eye.right + eye.up * -0.4));
+			Hose (i, W (person::Apply (q.pose, q.eye)), _V(i & 1 ? 0.8 : -0.8, 0, 0.6), _V(q.pose.R[1], q.pose.R[4], q.pose.R[7]));
+		} else if (hose) Hose (i, eye.at - eye.up * 0.20 + eye.dir * 0.04 + eye.right * 0.10, unit (eye.right + eye.up * -0.4), _V(0, 0, 0));
 	}
 	ship.SetMeshVisibilityMode (rim, worn ? MESHVIS_VC : MESHVIS_NEVER);
 	if (worn) {                                            // (as large in the view whatever its angle)

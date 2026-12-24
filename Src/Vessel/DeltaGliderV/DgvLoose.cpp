@@ -95,6 +95,7 @@ void DgvLoose::Step (const person::Space &rooms, const VECTOR3 &eye, const VECTO
 		const bool cam = !std::strcmp (Name (held), "camera"), face = !std::strcmp (Name (held), "drink") || !std::strncmp (Name (held), "meal", 4);   // (its screen, its label to the eye)
 		q.hand = V (eye + dir * ((cam ? 0.31 : 0.42) - 0.10 * std::min (1.0, drawn)) + right * (cam ? 0.075 : 0.17) - up * (cam ? 0.085 : 0.13));
 		if (ext) q.hand = V (eye + dir * (0.50 - 0.10 * std::min (1.0, drawn)) + right * 0.20 - up * 0.25);
+		if (q.passes && KIND[held].home.z < 4.2) q.hand.z = std::max (q.hand.z, KIND[held].home.z + 0.20);   // (from the racks straight out first: not along the rack, nor into the bulkhead behind it, where it would stay)
 		// in the hand it points where the eye looks: a pen up, the torch ahead
 		VECTOR3 z = !std::strcmp (Name (held), "torch") ? dir : unit (up * 0.9 + dir * 0.4 - right * 0.15), x = unit (crossp (up * -1.0 + dir * 0.3, z)), y = crossp (z, x);
 		if (cam) x = right, y = up, z = dir;
