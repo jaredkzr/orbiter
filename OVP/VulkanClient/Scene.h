@@ -370,6 +370,8 @@ public:
 	TileRenderer *Tiles () { return tiles.get(); }
 	/// ray tracing scene, if enabled (geometry of the prepass goes into it)
 	class RTScene *RT () const;
+	/// counts of all that can grow, as they are now (the performance log)
+	void Levels (std::vector<std::pair<const char*, double>> &l) const;
 	AtmosphereRenderer *Atm () { return atm.get(); }
 	const MATRIX3 &CamRot () const { return camRot; }
 	double ProjX () const { return proj[0]; }   ///< horizontal focal factor fx
@@ -722,6 +724,7 @@ private:
 	// interstellar travel: named stars drawn as bodies, the light
 	struct NearStar { int index; uint32_t seed; VECTOR3 pos; double radius, teff, flux, dist; OBJHANDLE body; }; // (index: the star field's, -1: none)
 	std::vector<NearStar> nearStars;
+	size_t nLights = 0; // (lights in reach of the main view, before the cap: Levels)
 	StarLight light;
 	std::vector<StarLight> extraLights;
 	bool sunAsBody = true;

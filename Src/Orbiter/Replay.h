@@ -40,6 +40,7 @@ public:
 	double Now () const { return t; }
 
 	bool Active () const { return active_; }
+	size_t Frames () const { return frames.size (); } // recorded
 	bool Exporting () const { return exporting; }
 	void Toggle () { if (active_) Exit (); else Enter (); }
 	bool Enter ();

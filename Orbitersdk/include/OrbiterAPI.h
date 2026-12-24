@@ -3433,6 +3433,17 @@ OAPIFUNC void oapiGetGlobalOrigin (VECTOR3 *origin);
 OAPIFUNC void oapiGetCoreStepTimes (double *t);
 
 /**
+ * \brief The core's workload in parts, for performance logs
+ * \param name array of nmax receiving the parts' names (string literals)
+ * \param value array of nmax receiving their values: the wall-clock time spent
+ *  in the part since the program started [ms] (take differences), or for a name
+ *  beginning with '#' a count as it is now, with '+' a count since the start
+ * \param nmax the arrays' size
+ * \return number of parts written
+ */
+OAPIFUNC int oapiGetCoreStats (const char **name, double *value, int nmax);
+
+/**
  * \brief Where an observer sees an object: its place when it emitted the
  *  light now reaching the observer (light-time).
  * \param hObj object handle

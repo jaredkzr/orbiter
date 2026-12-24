@@ -52,6 +52,8 @@ namespace vkc {
 		uint32_t texUploads = 0;  // textures made (uploads)
 		uint32_t blas = 0;        // ray tracing bottom-level structures built
 		uint64_t blasTris = 0;    // their triangles
+		uint32_t wallBuilds = 0;  // break walls made for damaged vessels (VVessel::BuildWalls)
+		double wallMs = 0.0;      // [ms] time in them
 		uint32_t tilesDrawn = 0, tilesNew = 0, tilesFreed = 0; // terrain tiles (all planets and cloud layers)
 		uint32_t meshPlain = 0, meshGpu = 0; // terrain meshes made on the CPU, on the GPU
 		uint32_t meshApplied = 0, meshPending = 0; // asynchronous meshes applied this frame, still being made
@@ -217,6 +219,10 @@ namespace vkc {
 		/// where the device has it, else VMA's estimate); heap: the device-local
 		/// one (-1) or an index. False without an allocator
 		bool HeapBudget (uint64_t &usage, uint64_t &budget, int heap = -1) const;
+		/// all heaps' live allocations and memory blocks, and the bytes in blocks
+		void HeapCounts (uint32_t &allocations, uint32_t &blocks, uint64_t &blockBytes) const;
+		/// destroys waiting for the frames in flight
+		size_t DeferredPending () const { size_t n = 0; for (auto &f : frames) n += f.deferred.size (); return n; }
 		bool MemoryBudgetExt () const { return memoryBudget; }
 		/// the number of frames submitted (EndFrame), and that of the frame
 		/// whose GPU times LastGpuTimes holds
@@ -231,15 +237,18 @@ namespace vkc {
 
 		VkShaderModule CreateShaderModule (const unsigned char *code, size_t size);
 
-		/// GPU time profiling (ORBITER_VK_PROFILE=1): records a timestamp in
-		/// the current command buffer; the time since the previous mark is
-		/// attributed to `name` (a string literal) and averages are logged
-		/// periodically
+		/// GPU time profiling (gpuTiming, set before Init; ORBITER_VK_PROFILE=0
+		/// turns it off, =1 also logs averages periodically): records a
+		/// timestamp in the current command buffer; the time since the previous
+		/// mark is attributed to `name` (a string literal)
+		bool gpuTiming = false;
 		void GpuMark (const char *name);
 
 		/// The GPU times [ms] of the last frame whose timestamps were read
 		/// (profiling; a frame or two behind the one recorded), per mark
 		const std::vector<std::pair<const char*, double>> &LastGpuTimes () const { return lastMarks; }
+		/// [ms] of that, waited for the swapchain's next image and at the present call (the display)
+		void TakeDisplayWait (double &acquire, double &present) { acquire = acquireWait, present = presentWait; acquireWait = presentWait = 0.0; }
 		double TakeFenceWait () { double w = fenceWait; fenceWait = 0.0; return w; } // [ms] waited on frames in flight (and the swapchain) since the last call
 
 		/// CPU time per section (the frame-time log, cpuTiming): each
@@ -327,8 +336,9 @@ namespace vkc {
 		uint64_t frameSerial = 0, lastMarksSerial = 0;
 		bool memoryBudget = false; // VK_EXT_memory_budget enabled
 		static constexpr uint32_t MAX_MARKS = 64;
-		bool profiling = false;
+		bool profiling = false, profileLog = false;
 		double fenceWait = 0.0; // [ms]
+		double acquireWait = 0.0, presentWait = 0.0; // [ms] (parts of fenceWait)
 		double waitTotal = 0.0; // [ms] all waits on the GPU (CpuMark)
 		double cpuLast = 0.0, cpuLastWait = 0.0; // [ms] the last CPU mark: steady clock, waitTotal
 		std::vector<std::pair<const char*, double>> cpuMarks; // [ms]

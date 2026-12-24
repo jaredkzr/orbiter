@@ -57,6 +57,8 @@ public:
 	/// [rad]; out: first entry and count (as floats, for the push constants)
 	void ForTile (OBJHANDLE body, const VECTOR3 &ppos, const MATRIX3 &prot, const VECTOR3 &centreDir, double angRadius, float out[2]);
 
+	size_t Segments () const { return segs.size (); }
+
 private:
 	struct Seg { OBJHANDLE body; VECTOR3 a, b, n; double hw, depth; int kind; }; // (kind: as GpuSeg::up.w)
 	struct Point { OBJHANDLE body = nullptr; VECTOR3 last{}; bool contact = false; };

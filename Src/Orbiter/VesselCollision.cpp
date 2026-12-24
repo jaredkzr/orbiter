@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include "VesselCollision.h"
+#include "CoreStats.h"
 #include "Celbody.h"
 #include "Planet.h"
 #include "Base.h"
@@ -155,8 +156,11 @@ void VesselCollider::Resolve (double h)
 	std::vector<contact::Point> pts;
 	std::vector<VesselBase*> owner; // (points against a vessel at rest: that vessel)
 	// their ground contacts
+	corestats::Clock clk;
 	for (VesselBase *v : dynamic)
 		if (v->proxybody) v->CollectGroundContacts (v->StartState(), v->StartState(), index[v], h, pts);
+	clk.End (corestats::GROUND);
+	corestats::count[corestats::GROUND_POINTS] += pts.size();
 
 	// velocity of a point of a vessel at rest on the ground (global position g)
 	auto LandedVel = [](VesselBase *v, const Vector &g) {

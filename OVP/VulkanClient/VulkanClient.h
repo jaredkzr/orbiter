@@ -186,11 +186,16 @@ private:
 	void StreamFrame ();
 	void CloseVideo ();
 	FILE *frameTimes = nullptr;   // ORBITER_VK_FRAMETIMES: per frame, the wall-clock interval and GPU times
+	std::unique_ptr<class PerfLog> perfLog; // (always on: PerfLog.h)
+	bool Timing () const { return frameTimes || perfLog; }
+	void WritePerfLog ();
+	uint64_t PerfViewKey (std::string *text) const;
 	double lastFrameWall = -1.0;  // [s]
 	unsigned frameTimesCount = 0;
 	double renderStart = 0.0;     // [s] clbkRenderScene's start
 	double updateEnd = -1.0;      // [s] clbkUpdate's end
 	double displayEnd = -1.0;     // [s] clbkDisplayFrame's end (the frame submitted)
+	double displayWait = 0.0;     // [ms] the waits on the GPU up to then
 };
 
 #endif // !__VULKANCLIENT_H

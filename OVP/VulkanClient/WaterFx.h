@@ -41,6 +41,7 @@ public:
 	int Pack (OBJHANDLE body, const VECTOR3 &camPlanet, float hdr[4], float src[][4]) const;
 
 	bool Enabled () const { return enabled; }
+	size_t Count () const { return list.size (); }
 
 private:
 	void MakeRoom (double now); // retire one source when the list is full: the spent first, else the oldest

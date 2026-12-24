@@ -2320,6 +2320,30 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	subjectWeight = (float)w;
 }
 
+void Scene::Levels (std::vector<std::pair<const char*, double>> &l) const
+{
+	auto put = [&](const char *name, size_t n) { l.push_back ({ name, (double)n }); };
+	put ("visuals", visuals.size ());
+	put ("lights", nLights);
+	if (particles) {
+		const ParticlePool &p = particles->Slots ();
+		put ("particles", p.Allocated ()), put ("rings", p.Rings ()), put ("holes", p.Fragments ());
+	}
+	put ("streams", gc->ParticleStreams ().size ());
+	if (plumes) put ("plumes", plumes->Count ());
+	if (trails) put ("plasmatrails", trails->Count ());
+	if (tracks) put ("tracks", tracks->Segments ());
+	if (waterFx) put ("water", waterFx->Count ());
+	if (crashFires) put ("fires", crashFires->Count ());
+	if (fireballs) put ("fireballs", fireballs->Count ());
+	if (rt) {
+		size_t b, i, r, t;
+		rt->Counts (b, i, r, t);
+		put ("blaskept", b), put ("rtinst", i), put ("rtgeo", r), put ("rttex", t);
+	}
+	if (tiles) put ("tileloads", tiles->Loader ().Outstanding ());
+}
+
 RTScene *Scene::RT () const
 {
 	return rt && rt->Enabled () ? rt.get() : nullptr;
@@ -2965,6 +2989,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	}
 	int nl = (int)std::min (ls.size(), (size_t)(MAX_LIGHTS - ne));
 	fu.lightCount[0] = (float)(nl + ne);
+	if (!inProbe && !inView) nLights = ls.size () + ne;
 	if (rtl && !inProbe && !inView) rtl->outside = false;
 	for (int i = 0; i < nl; i++) {
 		const LightSource &l = ls[i];

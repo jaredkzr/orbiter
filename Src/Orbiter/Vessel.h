@@ -1292,6 +1292,10 @@ public:
 	DWORD HiddenTriangles (UINT mesh, DWORD grp, BYTE *mask, DWORD ntri) const;
 	// for each triangle of a group of a mesh: 0 shown, 1 not shown (its part
 	// broke off), 2 shown at the fracture. Returns the number not shown.
+	/// parts broken off; and the hulls of its remains looked for in the ground
+	/// each step (each corner of each: costly; none of a whole or a resting vessel)
+	size_t PartsLost () const { size_t n = 0; for (char c : part_lost) n += c != 0; return n; }
+	size_t GroundHulls () const { return part_lost.empty () || destroyed || fstatus != FLIGHTSTATUS_FREEFLIGHT ? 0 : Hulls ().size (); }
 	bool Destroyed () const { return destroyed; }
 	double DestroyedT () const { return destroyed_t; }           ///< [s] simulation time it was destroyed
 	const std::string &DestroyReason () const { return destroy_reason; }

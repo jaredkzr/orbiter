@@ -369,7 +369,8 @@ These are for testing and tuning (`1` turns a feature on, `0` off).
 | `ORBITER_VK_VIDEO_FILE=<file.mp4>` | stream every frame into ffmpeg, encoded to that file (H.264, on the GPU with VAAPI, else x264; `ORBITER_VK_VIDEO_CODEC=x264` forces it): no frames on disk, and offscreen (`ORBITER_VK_OFFSCREEN=1`) no screen needed. `ORBITER_VK_VIDEO_FPS` its frame rate (30). With `--fixedstep=0.0333333` a frame a step, and `ORBITER_AUDIO_RENDER` the game's sound alongside, to join to it |
 | `ORBITER_VK_VALIDATION=1` | Vulkan validation layer (messages in `Orbiter.log`) |
 | `ORBITER_VK_PROFILE=1` | GPU time per render pass, and other statistics, in `Orbiter.log` |
-| `ORBITER_VK_FRAMETIMES=<file>` | a line per frame: frame, sim time, wall time, GPU time (with `ORBITER_VK_PROFILE`, per pass), the client's CPU time and its wait on the GPU (`Tests/Bench/analyze.py`) |
+| `ORBITER_VK_PERFLOG=0` | no performance log. It is on by default: a line every 5 s (`ORBITER_VK_PERFLOG_S`) in `PerfLog/perf_<time>.log` beside `Orbiter.log`, one file per session, the last 20 kept (`test_*`: offscreen runs, the last 10): frame times, GPU time per pass, CPU time per section, the GPU's clock and power, video memory (ours, the card's, moved out), the other programs using the GPU, and counts of all that can grow. Frames 1.5 times longer than the same view took before write the last 400 frames to `perf_<time>_slowN.txt`. Read with `Utils/PerfLog/perflog.py` |
+| `ORBITER_VK_FRAMETIMES=<file>` | a line per frame: frame, sim time, wall time, GPU time (per pass), the client's CPU time and its wait on the GPU (`Tests/Bench/analyze.py`) |
 | `ORBITER_VK_TILE_DEBUG=1` | terrain tile statistics; mesh against core elevation |
 | `ORBITER_VK_MESH_CHECK=1` | compare GPU-built tile meshes with the CPU path |
 | `ORBITER_VK_RT=0` | no ray tracing (shadow maps, SSAO, screen-space reflections) |
