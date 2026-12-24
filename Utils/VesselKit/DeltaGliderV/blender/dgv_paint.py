@@ -729,17 +729,18 @@ def paint (A, S):
 	if edge_.any ():
 		mid = np.abs (A.dep / thick - .52) < .17
 		A.put (edge_, (134, 139, 131)); A.mat (edge_, .38, .1); A.put (edge_ & mid, (14, 14, 15)); A.smooth[edge_ & mid] = .22; A.dent (edge_ & mid, .002)
-		lipm = doors & (A.dep > .0004) & (A.dep < .0052) & (sd < .02); A.put (lipm & ~tile, S['skin']); A.put (lipm & tile, (40, 40, 42)); A.smooth[lipm] = .5; A.metal[lipm] = 0          # (the coat runs round the edge; one texel wide, so nothing that contrasts: it would show as a dashed line)
+		lipm = doors & (A.dep > .0004) & (A.dep < .0052) & (sd < .02); dk_ = np.isin (c, (TPS, TPS2)); A.put (lipm & ~dk_, S['skin']); A.put (lipm & dk_, (40, 40, 42)); A.put (edge_ & dk_ & ~mid & ~lipm, (84, 87, 83)); A.smooth[lipm] = .5; A.metal[lipm] = 0          # (the coat runs round the edge; one texel wide, so nothing that contrasts: it would show as a dashed line)
 		radm = edge_ & np.isin (A.g, [i for i, q in enumerate (A.names) if q.startswith ('Radiator')]); radm |= lipm & np.isin (A.g, [i for i, q in enumerate (A.names) if q.startswith ('Radiator')]); A.put (radm, (66, 68, 68))          # (the radiators' thin edge: one even member)
 
 	# ---- light use. Round the thrusters: a faint tan ring and a breath of it down the airflow
 	for t in D.get ('rcs') or []:
 		q = np.asarray (t['pos'], np.float32); dd = np.asarray (t['dir'], np.float32)
 		# (the port's mounting ring, let into the skin: a bare machined flange under the port's own bolts)
-		ii = np.nonzero ((np.abs (p - q) < .2).all (1) & hullc)[0]; al_ = (p[ii] - q) @ dd; rr_ = np.linalg.norm ((p[ii] - q) - al_[:, None] * dd, axis=1); cv = np.clip ((.142 + .5 * tm[ii] - rr_) / tm[ii], 0, 1)
+		ii = np.nonzero ((np.abs (p - q) < .2).all (1) & hullc)[0]; al_ = (p[ii] - q) @ dd; rr_ = np.linalg.norm ((p[ii] - q) - al_[:, None] * dd, axis=1); cv = smoothstep (.142 + .9 * tm[ii], .142 - .9 * tm[ii], rr_)
 		ringc = np.where (black[ii][:, None], np.float32 ((62, 62, 64)), np.float32 ((217, 218, 217))) * (.95 + .10 * vnoise (p[ii], .02, 91))[:, None]
 		A.rgb[ii] = A.rgb[ii] * (1 - cv[:, None]) + ringc * cv[:, None]; A.smooth[ii] = A.smooth[ii] * (1 - cv) + .52 * cv; A.metal[ii] = np.maximum (A.metal[ii], .35 * cv); A.h[ii] *= 1 - cv
-		dr_ = np.full (N, 1., np.float32); dr_[ii] = rr_ - .142; gr = line (dr_, .0016)[ii]; A.rgb[ii] = A.rgb[ii] * (1 - .45 * gr[:, None]) + 70 * .45 * gr[:, None]; A.h[ii] -= .0022 * gr
+		dr_ = np.full (N, 1., np.float32); dr_[ii] = rr_ - .142; gr = line (dr_, .0016, tm)[ii]          # (one width all round: by the gradient it frays on the slanted texels)
+		A.rgb[ii] = A.rgb[ii] * (1 - .45 * gr[:, None]) + 70 * .45 * gr[:, None]; A.h[ii] -= .0022 * gr
 		near = (np.abs (p - q) < 0.95).all (1); rel = p[near] - q; al = rel @ dd; perp = np.linalg.norm (rel - al[:, None] * dd, axis=1)
 		k = 0.34 * np.exp (-((np.linalg.norm (rel, axis=1) - 0.095) / 0.028) ** 2) * (0.5 + vnoise (rel, 0.03, 51))
 		w = np.hypot (rel[:, 0], rel[:, 1]); aft = -rel[:, 2]
