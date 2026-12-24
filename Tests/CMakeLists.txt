@@ -2360,6 +2360,9 @@ if (ORBITER_TEST_EXE)
 	if (TEST Damage.ScatterCollisionTest)
 		set_tests_properties(Damage.ScatterCollisionTest PROPERTIES TIMEOUT 300)
 	endif()
+	if (TEST Damage.DGVFlightTest) # (56 s on an idle machine)
+		set_tests_properties(Damage.DGVFlightTest PROPERTIES TIMEOUT 150)
+	endif()
 endif()
 
 # Every test runs with the damage model as it says, never as the build's
