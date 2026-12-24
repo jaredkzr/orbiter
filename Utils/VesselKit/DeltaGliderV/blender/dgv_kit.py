@@ -26,7 +26,13 @@ FINISH = {
 	'black':  ((9, 9, 10), 0.30, 0.0),      'panel':  ((70, 74, 80), 0.36, 0.0),    'orange': ((176, 92, 34), 0.30, 0.0),   'mirror': ((226, 228, 230), 0.95, 1.0),
 	'whitemark': ((238, 239, 238), 0.40, 0.0), 'silicone': ((120, 52, 40), 0.35, 0.0), 'pale': ((188, 190, 193), 0.50, 0.85),
 	'machined': ((168, 170, 173), 0.62, 1.0), 'nozzle': ((74, 70, 68), 0.45, 0.85), 'lining': ((150, 152, 148), 0.25, 0.0), 'seat': ((46, 50, 60), 0.25, 0.0),          # (for the plain materials of dgv_mech_uv.PLAIN)
+	# surfaces with a drawing of their own (dgv_mech_paint.py): beta cloth, machined frame, beaded sheet, radiator's face, foil blanket,
+	# the bell's tube wall, a placard (what it says: Kit.label), a braided hose, a cast forging, a lens's reflector
+	'quilt': ((206, 203, 194), 0.18, 0.0), 'web': ((150, 156, 128), 0.34, 0.0), 'sheet': ((112, 122, 86), 0.30, 0.0), 'honey': ((214, 215, 212), 0.46, 0.0),
+	'mli': ((190, 152, 88), 0.70, 0.9), 'jacket': ((128, 108, 84), 0.52, 1.0), 'placard': ((190, 190, 188), 0.40, 0.2), 'braid': ((120, 122, 124), 0.45, 0.8),
+	'cast': ((203, 204, 198), 0.46, 0.0), 'reflect': ((226, 228, 230), 0.96, 1.0),
 }
+LABELS = []          # the placards: {p, n, up, w, h, text} (Kit.label), painted by dgv_mech_paint.py
 CELL_OF = {n: i for i, n in enumerate (FINISH)}
 
 def mech_material ():
@@ -57,7 +63,7 @@ class Kit:
 	def __init__ (self):
 		self.bm = bmesh.new ()
 		self.uv = self.bm.loops.layers.uv.new ('UVMap')
-		self.fin = 'steel'
+		self.fin = 'steel'; self.thin = self.bm.faces.layers.int.new ('thin')          # (thin: a face of a line too slender for texels of its own)
 
 	def tris (self): return sum (len (f.verts) - 2 for f in self.bm.faces)
 
@@ -74,13 +80,19 @@ class Kit:
 	def V (self, p): return self.bm.verts.new (B (p))
 
 	# ---- turned parts
-	def turn (self, a, axis, prof, n=16, fin=None, closed=False, exact=False):
+	def turn (self, a, axis, prof, n=16, fin=None, closed=False, exact=False, fine=False, inward=False):
 		"""a turned part about the line from a along axis: prof = [(radius, distance along the axis [m][, finish of
-		the piece that ends here])]; closed: the profile is a loop (a hoop)"""
+		the piece that ends here])]; closed: the profile is a loop (a hoop); exact: n sides, whatever its size; fine: none of them saved; inward: an open barrel seen from its axis"""
 		a = Vector (a); d = Vector (axis).normalized (); u, v = ortho (d)
 		n = n if exact else min (n, self.sides (max (p[0] for p in prof)))
+		pts = [tuple (p) + (fin,) * (3 - len (p)) for p in prof]; big = max (p[0] for p in pts)
+		if big < .2 and n >= 12 and not fine: n = max (10, round (n * .82))
+		i = 1          # (a step nobody can see from a metre costs a whole ring)
+		while not closed and i < len (pts) - 1 and len (pts) > 3:
+			(r0, h0, _), (r, h, f), (r1, h1, f1) = pts[i - 1:i + 2]; ln = math.hypot (r1 - r0, h1 - h0)
+			if ln > 1e-9 and f == f1 and abs ((r - r0) * (h1 - h0) - (h - h0) * (r1 - r0)) / ln < min (.0012, .0005 + .012 * big): pts.pop (i)
+			else: i += 1
 		rows = []
-		pts = [tuple (p) + (fin,) * (3 - len (p)) for p in prof]
 		for r, h, _ in pts:
 			if r < 1e-6: rows.append ([self.V (a + d * h)] * n)
 			else: rows.append ([self.V (a + d * h + (u * math.cos (2 * math.pi * i / n) + v * math.sin (2 * math.pi * i / n)) * r) for i in range (n)])
@@ -97,6 +109,12 @@ class Kit:
 				f = self.face ([A[i], A[j], C[j], C[i]], pts[(k + 1) % m][2])
 				if f: new.append (f)
 		self._outward (new)
+		dome = pts[0][0] > 1e-6 and pts[-1][0] < 1e-6 and pts[-1][1] - pts[0][1] > .008 and pts[-1][1] >= max (p[1] for p in pts) - .003          # (a cap that rises along the axis from its open rim: likewise)
+		if inward or dome or not closed and pts[0][0] > 1e-6 and pts[-1][0] > 1e-6 and big > max (pts[0][0], pts[-1][0]) + 1e-6:          # (a body open at both ends is seen from outside)
+			f = 0.0
+			for q in new: q.normal_update (); c = q.calc_center_median () - B (a); w = B (d); f += q.calc_area () * q.normal.dot (w if dome and not inward else (c - w * c.dot (w)).normalized ())
+			if (f > 0) if inward else (f < 0):
+				for q in new: q.normal_flip ()
 		return self
 
 	@staticmethod
@@ -117,7 +135,7 @@ class Kit:
 	@staticmethod
 	def sides (r):
 		"""enough sides for a round part of this radius seen from a metre away"""
-		for lim, n in ((.006, 4), (.0095, 5), (.014, 6), (.024, 7), (.036, 9), (.055, 14), (.09, 16), (.16, 16), (.24, 20), (.36, 28)):
+		for lim, n in ((.0045, 5), (.0075, 6), (.0125, 8), (.018, 10), (.026, 12), (.040, 16), (.062, 24), (.09, 28), (.16, 32), (.24, 36), (.36, 44)):
 			if r <= lim: return n
 		return 64
 
@@ -132,7 +150,7 @@ class Kit:
 		return self.turn (a, b - a, [(0, 0), (r - c, 0), (r, c), (r1, h - c), (r1 - c, h), (0, h)], n, fin)
 
 	def hoop (self, c, axis, R, r, n=32, m=8, fin=None):
-		m = min (m, 4 if r < .0075 else 5 if r < .012 else 6 if r < .02 else 8)
+		m = min (m, 5 if r < .0075 else 6 if r < .012 else 8 if r < .02 else 10)
 		return self.turn (c, axis, [(R + r * math.cos (2 * math.pi * i / m), r * math.sin (2 * math.pi * i / m)) for i in range (m)], n, fin, closed=True)
 
 	def band (self, c, axis, r0, r1, h0, h1, n=32, fin=None, ch=0.002, inner=False, back=False):
@@ -146,7 +164,7 @@ class Kit:
 		"""a pipe through the points, its corners rounded (bend: their radius)"""
 		P = [Vector (p) for p in pts]
 		bend = 4 * r if bend is None else bend
-		n = min (n, 4 if r < .005 else 5 if r < .008 else 6 if r < .014 else 8 if r < .03 else 12); seg = min (seg, 3 if r > .012 or bend > .08 else 2)
+		n = min (n, 5 if r < .005 else 6 if r < .009 else 8 if r < .016 else 10 if r < .03 else 14); seg = min (seg, 4 if r > .012 or bend > .08 else 3)
 		path = [P[0]]
 		for a, b, c in zip (P, P[1:], P[2:]):
 			d0 = (b - a); d1 = (c - b)
@@ -174,6 +192,9 @@ class Kit:
 			for k in range (n): new.append (self.face ([A[k], A[(k + 1) % n], C[(k + 1) % n], C[k]], fin))
 		if caps: new += [self.face (rows[0][::-1], fin), self.face (rows[-1], fin)]
 		self._outward ([f for f in new if f])
+		if r < .0062:
+			for f in new:
+				if f: f[self.thin] = 1
 		return self
 
 	def strip (self, pts, ups, w, h, fin=None, ch=0.003, lip=0.0, ends=True, big=False):
@@ -209,8 +230,9 @@ class Kit:
 		return self
 
 	# ---- plates, boxes
-	def plate (self, outline, o, u, v, t, fin=None, holes=(), ch=0.002):
-		"""a flat plate: its outline (and holes) as points (a, b) at o + u a + v b, t thick about that plane"""
+	def plate (self, outline, o, u, v, t, fin=None, holes=(), ch=0.002, back=True):
+		"""a flat plate: its outline (and holes) as points (a, b) at o + u a + v b, t thick about that plane;
+		back: without it the face towards -u x v is left out (it lies against something)"""
 		o = Vector (o); u = Vector (u).normalized (); v = Vector (v).normalized (); n = u.cross (v)
 		loops = [[Vector ((a, b, 0)) for a, b in lp] for lp in [outline] + list (holes)]
 		def area (lp): return 0.5 * sum (p.x * q.y - q.x * p.y for p, q in zip (lp, lp[1:] + lp[:1]))
@@ -230,7 +252,9 @@ class Kit:
 		tri = tessellate_polygon (inl)
 		new = []
 		top = [W (p, t / 2) for p in flat]; bot = [W (p, -t / 2) for p in flat]
-		for a, b, c in tri: new.append (self.face ([top[a], top[b], top[c]], fin)); new.append (self.face ([bot[c], bot[b], bot[a]], fin))
+		for a, b, c in tri:
+			new.append (self.face ([top[a], top[b], top[c]], fin))
+			if back: new.append (self.face ([bot[c], bot[b], bot[a]], fin))
 		k0 = 0
 		for lp, il in zip (loops, inl):
 			m = len (lp)
@@ -240,9 +264,10 @@ class Kit:
 				if not ch: new.append (self.face ([bot[k0 + i], bot[k0 + j], top[k0 + j], top[k0 + i]], fin)); continue
 				new.append (self.face ([s0[i], s0[j], s1[j], s1[i]], fin))
 				new.append (self.face ([s1[i], s1[j], top[k0 + j], top[k0 + i]], fin))
-				new.append (self.face ([bot[k0 + i], bot[k0 + j], s0[j], s0[i]], fin))
+				if back: new.append (self.face ([bot[k0 + i], bot[k0 + j], s0[j], s0[i]], fin))
 			k0 += m
 		self._outward ([f for f in new if f])
+		if not back: self.bm.verts.index_update (); [self.bm.verts.remove (q) for q in bot + ([] if not ch else []) if q.is_valid and not q.link_faces]
 		return self
 
 	def box (self, c, size, fin=None, u=(1, 0, 0), v=(0, 1, 0), ch=0.004):
@@ -280,7 +305,7 @@ class Kit:
 	# ---- fittings
 	def bolt (self, p, n, r=0.007, h=0.005, fin='steel'):
 		p = Vector (p); n = Vector (n).normalized (); u, v = ortho (n)
-		m = 6 if r > .0085 else 5
+		m = 6
 		ring = lambda rr, hh: [self.V (p + n * hh + (u * math.cos (2 * math.pi / m * i) + v * math.sin (2 * math.pi / m * i)) * rr) for i in range (m)]
 		a, c = ring (r, -0.001), ring (r * .85, h)
 		new = [self.face ([a[i], a[(i + 1) % m], c[(i + 1) % m], c[i]], fin) for i in range (m)]
@@ -341,6 +366,61 @@ class Kit:
 		self.strip ([H + i * eye * .6] + q if straight else [H + i * eye * 1.2, H + i * (eye + h * 1.1) + (q[0] - H) * 0.25] + q, i, w, h, fin, ch=0.003)
 		for p in q[-1:]:
 			self.box (p + i * 0.004, (w * 3.2, 0.007, 0.05), fin, u=ax, v=i, ch=0.002)
+		return self
+
+	# ---- surfaces and marks
+	def pad (self, o, u, v, w, h, t, fin='quilt', bev=None, hole=None, n=None):
+		"""a low panel on a surface: w along u, h along v about o, t high, open below; n: the way it faces (else u x v);
+		hole: (a0, a1, b0, b1) left open in it, along u and v from o"""
+		o = Vector (o); u = Vector (u).normalized (); v = Vector (v).normalized (); n = u.cross (v).normalized () if n is None else Vector (n).normalized ()
+		bev = .3 * t if bev is None else bev
+		def rect (a0, a1, b0, b1, z): return [self.V (o + u * a + v * b + n * z) for a, b in ((a0, b0), (a1, b0), (a1, b1), (a0, b1))]
+		R = (-w / 2, w / 2, -h / 2, h / 2)
+		if hole is None: boxes = [R]
+		else: a0, a1, b0, b1 = hole; boxes = [(R[0], a0, R[2], R[3]), (a1, R[1], R[2], R[3]), (a0, a1, R[2], b0), (a0, a1, b1, R[3])]
+		for a0, a1, b0, b1 in boxes:
+			if a1 - a0 < 2 * bev + .002 or b1 - b0 < 2 * bev + .002: continue
+			lo = rect (a0, a1, b0, b1, 0); hi = rect (a0 + bev, a1 - bev, b0 + bev, b1 - bev, t); c = o + u * (a0 + a1) / 2 + v * (b0 + b1) / 2 - n * .01
+			for f in [self.face (hi, fin)] + [self.face ([lo[i], lo[(i + 1) % 4], hi[(i + 1) % 4], hi[i]], fin) for i in range (4)]: self._away (f, c)
+		return self
+
+	def shell (self, P, N, t, fin='honey', bev=.002):
+		"""a panel t high over a grid of points P[i][j] on a curved surface with its normals N, its edges closed down to it"""
+		m, n = len (P), len (P[0]); mid = lambda a, b: (a + b) / 2
+		top = [[self.V (P[i][j] + N[i][j] * t) for j in range (n)] for i in range (m)]; new = []
+		for i in range (m - 1):
+			for j in range (n - 1): f = self.face ([top[i][j], top[i][j + 1], top[i + 1][j + 1], top[i + 1][j]], fin); self._away (f, (P[i][j] + P[i + 1][j + 1]) / 2 - N[i][j] * .05)
+		c = sum ((p for r in P for p in r), Vector ()) / (m * n) - N[m // 2][n // 2] * .02
+		rim = [(i, 0) for i in range (m)] + [(m - 1, j) for j in range (1, n)] + [(i, n - 1) for i in range (m - 2, -1, -1)] + [(0, j) for j in range (n - 2, 0, -1)]
+		bot = [self.V (P[i][j]) for i, j in rim]
+		for a in range (len (rim)):
+			b = (a + 1) % len (rim); f = self.face ([bot[a], bot[b], top[rim[b][0]][rim[b][1]], top[rim[a][0]][rim[a][1]]], fin); self._away (f, c)
+		return self
+
+	def label (self, p, n, up, w, h, text, fg='black', bg='alu', frame=False):
+		"""a placard on a surface at p facing n, its top towards up; text: its lines. Painted the right way round on both sides of the ship"""
+		p = Vector (p); n = Vector (n).normalized (); up = Vector (up); up = (up - n * up.dot (n)).normalized (); s = n.cross (up)
+		f = self.face ([self.V (p + n * .0006 + s * a * w / 2 + up * b * h / 2) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], 'placard'); self._away (f, p - n)
+		LABELS.append (dict (p=list (p), n=list (n), up=list (up), w=w, h=h, text=list (text) if isinstance (text, (list, tuple)) else [text], fg=fg, bg=bg, frame=frame))
+		return self
+
+	def hose (self, pts, r, fin='braid', bend=None, end='steel', nut='blue', seg=4):
+		"""a flexible line with its swaged ends and nuts"""
+		P = [Vector (p) for p in pts]; self.pipe (P, r, 10, fin, bend=bend, seg=seg)
+		for a, b in ((P[0], P[1]), (P[-1], P[-2])):
+			d = (b - a).normalized (); self.turn (a, d, [(r * 1.05, -.2 * r), (r * 1.55, 0), (r * 1.55, 1.5 * r, nut), (r * 1.25, 1.6 * r), (r * 1.25, 4.2 * r, end), (r, 4.5 * r, end)], 8, nut)
+		return self
+
+	def pclip (self, p, d, n, r, fin='alu'):
+		"""a cushioned loop clamp round a pipe at p (its middle), its foot on the surface facing n; d: along the pipe"""
+		p = Vector (p); d = Vector (d).normalized (); n = Vector (n).normalized (); s = d.cross (n)
+		self.turn (p - d * .006, d, [(r * 1.02, 0), (r * 1.02 + .0028, 0), (r * 1.02 + .0028, .012), (r * 1.02, .012)], 10, fin)
+		q = p - n * (r + .0008) + s * (r * .6 + .011); self.box (q, (.026 + r * .8, .003, .012), fin, u=s, v=n, ch=0); self.bolt (q + s * .005 + n * .0015, n, .0042, .0035)
+		return self
+
+	def ribbed_hole (self, c, n, r, h=.006, w=.010, fin='web', dark='black', m=20):
+		"""a flanged lightening hole drawn on a sheet: a raised rim round a dark disc"""
+		c = Vector (c); self.turn (c, n, [(0, .0006, dark), (r, .0006, dark), (r + .001, h, fin), (r + w * .45, h, fin), (r + w, .0002, fin)], m, fin)
 		return self
 
 	# ----
