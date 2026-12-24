@@ -50,6 +50,7 @@ bool CandidateSolid (rayQueryEXT q)
 const uint MASK_ALL = 0xFFu, MASK_OBJECTS = 0x01u; // (terrain: 0x02)
 const float LIGHT_SHADOW_REACH = 1500.0; // local lights' shadows within this distance of the light [m]
 const float LIGHT_JITTER_PIXEL = 3.0;    // an extended source's shadow rays jittered per pixel within this of its point [m] (the rest per frame)
+const float LAMP_HOUSING = 0.06;         // what is this near a cabin's lamp casts no shadow of it [m]
 const float PI = 3.14159265;
 
 uvec4 Hash4 (uvec3 v)
@@ -278,6 +279,12 @@ void main ()
 		}
 		// (spot light emitters inside the hull: from where the beam leaves it)
 		vec3 lp = l.pos.xyz + (l.dir.w > 1.5 ? l.dir.xyz * l.spot.z : vec3 (0.0));
+		if (l.spot.w < -0.5) { // (a cabin's lamp hangs in the open, but for its housing: the first thing in the way will do, no need to ask each surface the ray meets for its side)
+			vec3 to = lp + j - o;
+			float far = length (to);
+			lv[i] = far > LAMP_HOUSING && Occluded (o, to / far, far - LAMP_HOUSING, MASK_OBJECTS) ? 0.0 : 1.0;
+			continue;
+		}
 		lv[i] = LightOccluded (lp + j, o, uint (l.spot.y + 0.5), 1.5 * rad) ? 0.0 : 1.0;
 	}
 	for (int i = 1; i < nl; i++) // (the shared rays' visibility)
