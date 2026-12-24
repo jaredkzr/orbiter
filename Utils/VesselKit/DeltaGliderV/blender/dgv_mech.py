@@ -37,9 +37,8 @@ def lamp_material (name):
 	m = bpy.data.materials.get (name)
 	if m: return m
 	m = bpy.data.materials.new (name); m.use_nodes = True
-	m.diffuse_color = (0.62, 0.64, 0.66, 1)
-	m["orb_mat_name"] = name
-	m["orb_mat_diffuse"] = [0.62, 0.64, 0.66, 1.0]; m["orb_mat_ambient"] = [0.62, 0.64, 0.66, 1.0]
+	c = [0.13, 0.145, 0.165, 1.0] if name in ('lamp_land', 'lamp_dock', 'lamp_flood') else [0.62, 0.64, 0.66, 1.0]          # (clear glass over its reflector looks dark until it is lit; the bars' is frosted)
+	m.diffuse_color = c; m["orb_mat_name"] = name; m["orb_mat_diffuse"] = c; m["orb_mat_ambient"] = list (c)
 	m["orb_mat_specular"] = [0.9, 0.9, 0.9, 1.0]; m["orb_mat_power"] = 80.0
 	m["orb_mat_emissive"] = [0.0, 0.0, 0.0, 1.0]
 	return m
@@ -50,12 +49,18 @@ def console_material ():
 	m["orb_tex"] = 'DeltaGliderV/dgvb_console.dds'
 	return m
 
-def round_lamp (h, l, p, d, r, depth, fin='dark', bezel='alu', n=20):
-	"""a round lamp: its housing in kit h, its lens (a shallow dome behind a bezel) in kit l"""
-	p = Vector (p); d = Vector (d).normalized ()
-	h.turn (p, d, [(0, -depth), (r * 0.45, -depth), (r * 0.72, -depth * 0.8), (r * 1.12, -depth * 0.25), (r * 1.18, -0.004), (r * 1.18, 0.004, fin), (r * 1.10, 0.008), (r * 0.98, 0.006), (r * 0.93, -0.006, bezel)], n, fin)
-	l.turn (p, d, [(r * 0.96, -0.005), (r * 0.80, 0.001), (r * 0.5, 0.005), (0, 0.007)], n)
-	for f in l.bm.faces: f.normal_update ()
+def round_lamp (h, l, p, d, r, depth, fin='dark', bezel='alu', n=26):
+	"""a round lamp: a finned can in kit h with a screwed bezel; behind it seven reflector cups in a dark plate, each with its
+	ribbed lens in kit l"""
+	p = Vector (p); d = Vector (d).normalized (); u, v = K.ortho (d)
+	h.turn (p, d, [(0, -depth, fin), (r * .42, -depth, fin), (r * .50, -depth * .94, fin), (r * .86, -depth * .52, fin), (r * 1.02, -depth * .46, fin), (r * 1.06, -.010, fin), (r * 1.20, -.008, bezel), (r * 1.20, .003, bezel), (r * 1.15, .007, bezel), (r * 1.01, .007, bezel),
+	               (r * .98, -.004, 'seal'), (0, -.004, 'black')], n, fin, exact=True, fine=True)
+	for i in range (2): h.band (p - d * depth * (.60 + .14 * i), d, r * (.70 - .12 * i), r * (.92 - .11 * i), 0, .0022, 18, fin)          # (cooling fins)
+	h.bolts (p + d * .007, d, r * 1.085, 6, .0034, .0018, 'steel', a0=.3)
+	for i in range (7):
+		a = math.pi / 3 * i; c = p + ((u * math.cos (a) + v * math.sin (a)) * r * .635 if i < 6 else Vector ()); q = r * .295
+		h.turn (c, d, [(q * 1.06, -.0035), (q * 1.02, .0005), (q * .90, -.0015)], 12, 'reflect', exact=True, fine=True)
+		l.turn (c, d, [(q * .94, -.0030), (q * .72, .0014), (0, .0030)], 12, exact=True, fine=True)
 
 def bar_lamp (h, l, p, d, u, length, w=0.034, depth=0.02):
 	"""a strip lamp: a channel with a lens, facing d, long along u"""
@@ -84,64 +89,92 @@ class Inner:
 			if q is not None: P.append (q + m * -0.0005); N.append (m)
 		return P, N
 
+def lined (k, I, at, us, ws, d, t, fin, lift=0.0):
+	"""a panel of the finish fin, t high, on a part's curved inner face: at (u, w) = a point before it, d = which way to look. Nothing
+	where the face ends"""
+	P, N = [], []
+	for u in us:
+		q = [I.at (at (u, w), d) for w in ws]
+		if any (p is None for p, _ in q): return False
+		P.append ([p + n * lift for p, n in q]); N.append ([n for _, n in q])
+	k.shell (P, N, t, fin); return True
+
+def steps (a, b, n): return [a + (b - a) * i / n for i in range (n + 1)]
+
 # ================================================================ the landing gear
 
 def wheel (k, t, c, r, w, out, brake):
-	"""a wheel: the tyre in kit t; rim, spokes, brake stack in kit k. out: +1 if its outer face looks to +x"""
-	c = Vector (c); X = Vector ((out, 0, 0))
-	g = 0.009; h = w / 2
-	half = [(0.62, .86), (0.80, 1.0), (0.90, .95), (0.965, .78), (0.992, .60)]
-	prof = [(r * a, h * b) for a, b in half]          # (then the tread's three grooves)
-	prof += [(r - g, h * .54), (r - g, h * .38), (r, h * .35), (r, h * .11), (r - g, h * .08)]
-	t.turn (c, (1, 0, 0), prof + [(a, -b) for a, b in prof[::-1]], 36, 'rubber', exact=True)
-	# the rim: outer flange, the well of the barrel, inner flange (a hoop, open inside)
-	a = [(0.655, .90), (0.60, .92), (0.565, .55), (0.55, -.55), (0.60, -.90), (0.655, -.90)]
-	k.turn (c, X, [(r * p, h * q) for p, q in a], 34, 'white', exact=True)
-	# the spoked disc and the hub
-	k.turn (c, X, [(0, h * .98, 'steel'), (r * .10, h * .98, 'steel'), (r * .115, h * .92, 'steel'), (r * .115, h * .66), (r * .17, h * .62), (r * .29, h * .50), (r * .29, h * .30)], 24, 'white')
-	u, v = Vector ((0, 1, 0)), Vector ((0, 0, 1))
-	for i in range (8):
-		a = 2 * math.pi * i / 8; d = u * math.cos (a) + v * math.sin (a); s = X.cross (d)
-		k.plate ([(r * .27, -r * .055), (r * .56, -r * .095), (r * .56, r * .095), (r * .27, r * .055)], c + X * h * .40, d, s, h * .22, 'white', ch=0)
-	k.bolts (c + X * h * .53, X, r * .225, 6, 0.0085, 0.008, 'steel', a0=math.pi / 9)
-	k.cyl (c + X * h * .5 + u * r * .47 + v * r * .16, c + X * h * .95 + u * r * .50 + v * r * .17, 0.004, 6, 'brass')          # (the valve)
+	"""a wheel: the tyre in kit t, standing on the ground (its foot pressed flat); rim, disc, tie bolts and brake in kit k.
+	out: +1 if its outer face looks to +x"""
+	c = Vector (c); X = Vector ((out, 0, 0)); u, v = Vector ((0, 1, 0)), Vector ((0, 0, 1))
+	h = w / 2
+	half = [(.640, .82), (.72, .975), (.80, 1.0), (.915, .905), (.985, .66)]
+	prof = [(r * a, h * b) for a, b in half]          # (then the tread; its four grooves are drawn)
+	prof += [(r, h * .36)]
+	n0 = len (t.bm.verts); t.turn (c, (1, 0, 0), prof + [(a, -b) for a, b in prof[::-1]], 48, 'rubber', exact=True)
+	t.bm.verts.ensure_lookup_table ()
+	for q in t.bm.verts[n0:]:          # (the foot: the tyre grows a little there and is laid flat on the ground, its walls bulging)
+		p = B (q.co) - c; rr = math.hypot (p.y, p.z); s = max (0.0, 1 - math.acos (max (-1.0, min (1.0, -p.y / rr))) / .62); s = s * s * (3 - 2 * s); f = max (0.0, (rr / r - .62) / .38)
+		k_ = 1 + .017 * s * f; q.co = B (c + Vector ((p.x * (1 + .075 * s * math.sin (math.pi * min (1.0, f * 1.15))), max (p.y * k_, -r), p.z * k_)))
+	# the rim: two half wheels with their flanges, open inside
+	k.turn (c, X, [(r * a, h * b) for a, b in ((.604, .905), (.655, .930), (.668, .880))][::-1] + [(r * .572, h * .22)], 48, 'cast', exact=True, inward=True)
+	k.turn (c, X, [(r * .572, h * .22), (r * .562, -h * .60), (r * .604, -h * .90), (r * .655, -h * .92)], 24, 'white', exact=True, inward=True)
+	# its disc: dished, with eight windows, and the ring of tie bolts that holds the halves together
+	win = [[((r * a) * math.cos (m + b), (r * a) * math.sin (m + b)) for a, b in ((.302, -.14), (.345, -.225), (.445, -.232), (.478, -.13), (.478, .13), (.445, .232), (.345, .225), (.302, .14))] for m in (math.pi / 4 * i for i in range (8))]
+	rim = [(r * .590 * math.cos (math.pi / 24 * i), r * .590 * math.sin (math.pi / 24 * i)) for i in range (48)]; hub = [(r * .150 * math.cos (math.pi / 6 * i), r * .150 * math.sin (math.pi / 6 * i)) for i in range (12)]
+	k.plate (rim, c + X * h * .40, u, X.cross (u), .018, 'cast', holes=win + [hub], ch=.0032, back=False)
+	def dish (rad): return 0.0
+	at = lambda a, rad: u * (rad * math.cos (a)) + v * (rad * math.sin (a))
+	for i in range (10):
+		a = 2 * math.pi * (i + .5) / 10; q = c + at (a, r * .527) + X * (h * .40 + .009 + dish (r * .527)); k.bolt (q, X, .0092, .0085)
+	# the hub: bearing housing, dust cover with its screws, the axle's end nut
+	z = h * .40 + dish (r * .15)
+	k.turn (c, X, [(r * .285, z + .008, 'cast'), (r * .215, z + .016, 'cast'), (r * .200, z + .020, 'cast'), (r * .172, z + .024, 'alu'), (r * .120, z + .030, 'alu'), (r * .110, z + .045, 'alu'), (0, z + .047, 'alu')], 20, 'cast', exact=True)
+	k.bolts (c + X * (z + .0275), X, r * .146, 6, .0050, .0040, 'steel', a0=.2)
+	k.turn (c + X * (z + .046), X, [(r * .046, 0), (r * .042, .010), (0, .012)], 6, 'steel', exact=True)
+	k.cyl (c + X * (h * .40) + at (.39, r * .500), c + X * (h * .40 + .034) + at (.39, r * .515), .0045, 8, 'brass'); k.cyl (c + X * (h * .40 + .030) + at (.39, r * .514), c + X * (h * .40 + .042) + at (.39, r * .518), .0062, 8, 'yellow')          # (the valve and its cap)
+	for a in (1.96, 3.53, 5.10): k.turn (c + at (a, r * .500) + X * (h * .40 + .009 + dish (r * .5)), X, [(.0090, -.002), (.0085, .003), (.0050, .003), (0, .0022, 'brass')], 10, 'steel')          # (fuse plugs: they let the tyre down before it bursts)
 	if brake:
-		# the stack: carbon discs with steel wear bands between them, glimpsed through the spokes
+		# the stack: carbon rotors and stators, their edges seen through the windows; drive keys along the barrel; the housing with its pistons inboard
 		pr = []
-		for i in range (2):
-			x = h * (.24 - .32 * i)
-			pr += [(r * .47, x, 'carbon'), (r * .47, x - h * .17, 'hot'), (r * .42, x - h * .17, 'carbon')]
-		k.turn (c, X, [(r * .2, h * .24)] + pr, 24, 'carbon')
-		k.band (c, X, r * .22, r * .50, -h * .98, -h * .66, 28, 'steel')
-		for i in range (5):
-			a = 2 * math.pi * (i + 0.5) / 5; q = c + (u * math.cos (a) + v * math.sin (a)) * r * .37
-			k.turn (q, -X, [(0.026, h * .9), (0.024, h * 1.10), (0, h * 1.10)], 12, 'alu')
-	else: k.turn (c, X, [(r * .56, -h * .10), (r * .3, -h * .16), (r * .12, -h * .3)], 32, 'white')
+		for i in range (4): x = h * (.20 - .20 * i); pr += [(r * .478, x, 'carbon'), (r * .478, x - h * .100, 'hot'), (r * .430, x - h * .102, 'carbon'), (r * .430, x - h * .160, 'carbon')]
+		k.turn (c, X, [(r * .20, h * .20, 'carbon')] + pr, 16, 'carbon', exact=True)
+		for i in range (8): a = 2 * math.pi * (i + .5) / 8; k.box (c + at (a, r * .520) - X * h * .22, (h * .92, .016, .026), 'steel', u=X, v=at (a, 1.0), ch=.002)
+		k.turn (c, X, [(r * .515, -h * .64, 'steel'), (r * .515, -h * .78, 'steel'), (r * .47, -h * .92, 'cast'), (r * .24, -h * .98, 'cast'), (r * .20, -h * .98, 'cast')], 24, 'cast', exact=True)
+		for i in range (7):
+			a = 2 * math.pi * (i + .5) / 7; q = c + at (a, r * .365); k.turn (q, -X, [(.0285, h * .92), (.0275, h * 1.13), (0, h * 1.13)], 10, 'alu', exact=True)
+		k.hoop (c - X * h * 1.02, X, r * .275, .0045, 16, 5, 'steel')
+	else:
+		k.turn (c, X, [(r * .56, -h * .10), (r * .3, -h * .16), (r * .16, -h * .34), (r * .16, -h * .80), (r * .10, -h * .84)], 24, 'white')
+		for i in range (8): a = 2 * math.pi * (i + .5) / 8; d = at (a, 1.0); k.strip ([c + d * r * .17 - X * h * .20, c + d * r * .53 - X * h * .13], -X, .010, .018, 'white')
 
-def torque_links (k, up, lo, knee, x0, x1, fin='white'):
+def torque_links (k, up, lo, knee, x0, x1, fin='cast'):
 	"""scissor links: two A-shaped forgings from the lugs `up` (on the cylinder) and `lo` (on the axle's collar), each
 	x0 wide there, to the knee, x1 wide"""
 	X = Vector ((1, 0, 0))
 	for a in (up, lo):
-		a = Vector (a); d = Vector (knee) - a; ln = d.length
-		k.plate ([(-x0, 0.0), (-x0, 0.018), (-x1, ln - 0.012), (-x1, ln + 0.008), (x1, ln + 0.008), (x1, ln - 0.012), (x0, 0.018), (x0, 0.0)], a, X, d, 0.017, fin,
-		         holes=[[(-x0 * .55, 0.035), (-x1 * .45, ln * .72), (x1 * .45, ln * .72), (x0 * .55, 0.035)]], ch=0.003)
-		for s in (1, -1): k.strip ([a + X * s * x0 * .88 + d * .06, a + X * s * x1 * .85 + d * .92], X.cross (d) * (1 if (Vector (knee) - Vector (up)).z * X.cross (d).z > 0 else -1), 0.008, 0.017, fin)
-		k.cyl (a - X * (x0 + 0.014), a + X * (x0 + 0.014), 0.013, 12, 'steel')
+		a = Vector (a); d = Vector (knee) - a; ln = d.length; e = d.normalized (); nn = X.cross (e)
+		k.plate ([(-x0, -.010), (-x0 * 1.02, .020), (-x0 * .80, ln * .36), (-x1 * 1.05, ln * .80), (-x1, ln + .010), (x1, ln + .010), (x1 * 1.05, ln * .80), (x0 * .80, ln * .36), (x0 * 1.02, .020), (x0, -.010)], a, X, d, .013, fin,
+		         holes=[[(-x0 * .56, .034), (-x0 * .50, ln * .36), (-x1 * .50, ln * .70), (0, ln * .75), (x1 * .50, ln * .70), (x0 * .50, ln * .36), (x0 * .56, .034), (0, .026)]], ch=.003)
+		for q in (1, -1):          # (the forging's flanges stand both ways)
+			for s in (1, -1): k.strip ([a + X * s * x0 * .93 + d * .03, a + X * s * x0 * .74 + d * .36, a + X * s * x1 * .96 + d * .80, a + X * s * x1 * .92 + d * .97], nn * q, .0075, .017, fin)
+		k.turn (a - X * (x0 + .004), X, [(0, 0), (.0215, 0), (.0225, .002), (.0225, .020), (.0215, .022)], 18, fin); k.turn (a + X * (x0 + .004), -X, [(0, 0), (.0215, 0), (.0225, .002), (.0225, .020), (.0215, .022)], 18, fin)
+		for s in (1, -1): k.turn (a + X * s * (x0 + .003), X * s, [(.017, 0), (.017, .003), (.0125, .003), (.0125, .012), (.0075, .012), (.0075, .017), (0, .017)], 6, 'steel', exact=True); k.cyl (a + X * s * (x0 + .017) - e * .010, a + X * s * (x0 + .017) + e * .010, .0014, 4, 'steel')
 	q = Vector (knee)
-	k.cyl (q - X * (x1 + 0.016), q + X * (x1 + 0.016), 0.015, 12, 'steel')
-	for s in (1, -1): k.cyl (q + X * s * (x1 + 0.013), q + X * s * (x1 + 0.024), 0.021, 6, 'steel')
+	k.turn (q - X * (x1 + .012), X, [(0, 0), (.0195, 0), (.0205, .0015), (.0205, 2 * x1 + .0225), (.0195, 2 * x1 + .024), (0, 2 * x1 + .024)], 18, 'steel')
+	for s in (1, -1): k.turn (q + X * s * (x1 + .012), X * s, [(.0175, 0), (.0175, .009), (.0090, .010), (.0090, .018), (0, .018)], 6, 'steel', exact=True)
+	k.cyl (q + X * .0 + Vector ((0, .0205, 0)), q + Vector ((0, .030, 0)), .0032, 6, 'brass')          # (its grease nipple)
 
 def link_maker (w, t, fin='white', zs=0.0, spring=False):
 	"""a brace link: an I-section arm with forked ends, thickness w along the pin"""
 	def make (k, a, b, ax):
 		o = ax * zs; a = a + o; b = b + o; d = (b - a); ln = d.length; d.normalize (); s = ax.cross (d)
-		k.eye (a, ax, t * .78, w * 1.7, fin); k.eye (b, ax, t * .78, w * 1.7, fin)
+		k.eye (a, ax, t * .78, w * 1.7, fin, n=12); k.eye (b, ax, t * .78, w * 1.7, fin, n=12)
 		k.cyl (a - ax * w * 1.4, a + ax * w * 1.4, t * .34, 10, 'steel'); k.cyl (b - ax * w * 1.4, b + ax * w * 1.4, t * .34, 10, 'steel')
 		k.box ((a + b) / 2, (ln - t * .9, t * .72, w * .5), fin, u=d, v=s, ch=0.002)
 		for q in (1, -1): k.box ((a + b) / 2 + s * (q * t * .40), (ln - t * 1.2, t * .2, w), fin, u=d, v=s, ch=0.002)
 		if spring:
-			for i in range (4): k.hoop (a + d * (ln * .30 + i * 0.028) + s * t * .95, d, 0.010, 0.0035, 6, 4, 'steel')
+			for i in range (3): k.hoop (a + d * (ln * .30 + i * 0.034) + s * t * .95, d, 0.010, 0.0035, 6, 4, 'steel')
 			k.cyl (a + d * ln * .24 + s * t * .95, a + d * (ln * .30 + 0.13) + s * t * .95, 0.0045, 8, 'steel')
 			for h in (ln * .24, ln * .30 + 0.13): k.box (a + d * h + s * t * .65, (0.012, t * .75, w * .8), fin, u=d, v=s, ch=0.002)
 	return make
@@ -163,52 +196,70 @@ def leg (col, name, g, main):
 	else:
 		d0, dj, dg, dc = -0.03, 0.42, 0.99, 1.40
 		R0, R1, Rp = 0.060, 0.062, 0.042
-	# --- the main fitting: cylinder with its forged rings, gland nut, the bright piston
-	k.turn (C (0), ax, [(0, d0), (R0 * .6, d0), (R0 * .95, d0 + .012), (R0, d0 + .03), (R0, dj - .10), (R1 * 1.16, dj - .04), (R1 * 1.16, dj + .04), (R1, dj + .09), (R1, dg - .22), (R1 * 1.13, dg - .205),
-	                    (R1 * 1.13, dg - .13), (R1, dg - .115), (R1, dg - .06), (R1 * 1.18, dg - .05, 'white'), (R1 * 1.18, dg - .005, 'steel'), (R1 * 1.05, dg, 'steel'), (R1 * .85, dg + .012, 'seal'), (Rp, dg + .012, 'seal')], 28, 'white')
-	k.turn (C (0), ax, [(Rp, dg - .01), (Rp, dc - .04, 'chrome'), (Rp * 1.12, dc - .035, 'steel'), (R1 * .98, dc - .01, 'white'), (R1 * .98, dc + .05, 'white'), (Rp * 1.18, dc + .08, 'white'), (Rp * 1.18, LN - .055, 'white'), (Rp * 1.3, LN - .035, 'white'),
-	                    (Rp * 1.3, LN + .035, 'white'), (Rp * .9, LN + .055, 'white'), (0, LN + .055, 'white')], 24, 'white')
-	k.bolts (C (dg - .028) , ax, R1 * 1.16, 0)
+	# --- the main fitting: a cast cylinder with its forged lands, the gland nut with its spanner slots, the bright piston
+	k.turn (C (0), ax, [(0, d0), (R0 * .55, d0), (R0 * .62, d0 + .004), (R0 * .62, d0 + .010), (R0 * .95, d0 + .014), (R0, d0 + .03), (R0, dj - .12), (R0 * 1.05, dj - .10), (R1 * 1.17, dj - .05), (R1 * 1.20, dj - .03), (R1 * 1.20, dj + .03), (R1 * 1.17, dj + .05), (R1 * 1.03, dj + .10), (R1, dj + .12),
+	                    (R1, dg - .235), (R1 * 1.05, dg - .228), (R1 * 1.14, dg - .205), (R1 * 1.14, dg - .130), (R1 * 1.05, dg - .107), (R1, dg - .100), (R1, dg - .062), (R1 * 1.06, dg - .060, 'alu'), (R1 * 1.20, dg - .052, 'alu'), (R1 * 1.20, dg - .010, 'alu'), (R1 * 1.12, dg, 'alu'), (R1 * .90, dg + .002, 'alu'), (R1 * .86, dg + .014, 'seal'), (Rp, dg + .016, 'seal')], 32, 'cast', exact=True)
+	for i in range (10):          # (the nut's slots, and its locking tab)
+		a = 2 * math.pi * i / 10; u_ = X * math.cos (a) + Z * math.sin (a); k.box (C (dg - .031) + u_ * R1 * 1.195, (.012, .040, .0035), 'dark', u=u_.cross (ax), v=ax, ch=0)
+	k.turn (C (0), ax, [(Rp, dg - .01), (Rp, dc - .040, 'chrome'), (Rp * 1.10, dc - .036, 'steel'), (Rp * 1.10, dc - .028, 'steel'), (R1 * .92, dc - .020), (R1 * 1.0, dc - .008), (R1 * 1.0, dc + .046), (R1 * .92, dc + .060), (Rp * 1.20, dc + .085), (Rp * 1.18, LN - .075), (Rp * 1.34, LN - .050),
+	                    (Rp * 1.40, LN - .030), (Rp * 1.40, LN + .030), (Rp * 1.2, LN + .050), (Rp * .60, LN + .058), (Rp * .55, LN + .066, 'steel'), (0, LN + .066, 'steel')], 28, 'cast', exact=True)
 	# the axle, through its lug
 	k.cyl (A - X * (g['track'] + w * .3), A + X * (g['track'] + w * .3), 0.030, 16, 'steel')
-	k.cyl (A - X * .062, A + X * .062, 0.052, 20, 'white')
+	k.turn (A - X * .070, X, [(.030, 0), (.050, .002), (.054, .008), (.054, .040), (.050, .050), (.050, .090), (.054, .100), (.054, .132), (.050, .138), (.030, .140)], 30, 'cast')
+	for s in (1, -1): k.turn (A + X * s * .070, X * s, [(.044, 0), (.044, .006), (.036, .007), (.036, .012), (.030, .012)], 18, 'steel')
 	# --- the trunnion and its arms
 	if main:
 		for s in (1, -1):
 			b = P + Z * (s * .32)
-			k.pipe ([b, b + Vector ((-.058, -.045, 0)), C (.20, 0, s * .20), C (dj, 0, s * .035)], 0.024, 12, 'white', bend=.05)
+			k.pipe ([b, b + Vector ((-.058, -.045, 0)), C (.20, 0, s * .20), C (dj, 0, s * .035)], 0.024, 14, 'cast', bend=.06, seg=5)
+			k.plate ([(.050, -.060), (.050, .125), (.085, .150), (.170, -.030), (.170, -.050), (.075, -.085)], C (.29), Z * s, Y, .009, 'cast', holes=[[(.078 + .017 * math.cos (q), .035 + .028 * math.sin (q)) for q in (math.tau * i / 10 for i in range (10))]], ch=0)          # (the web between arm and strut)
+			k.turn (C (.20, 0, s * .20) - ax * .028, ax, [(.024, 0), (.029, .004), (.029, .052), (.024, .056)], 16, 'cast')
 			k.cyl (P + Z * (s * .285), P + Z * (s * .455), 0.021, 16, 'steel')
-			k.cyl (P + Z * (s * .40), P + Z * (s * .43), 0.026, 16, 'white')
+			k.turn (P + Z * (s * .392), Z * s, [(.021, 0), (.029, .001), (.029, .012), (.024, .014), (.024, .030), (.029, .032), (.029, .040), (.021, .041)], 20, 'cast')
 		k.pipe ([C (.20, 0, -.20), C (.20, 0, .20)], 0.017, 10, 'white')
 	else:
-		k.cyl (P - X * .30, P + X * .30, 0.034, 20, 'white')
+		k.cyl (P - X * .30, P + X * .30, 0.034, 26, 'cast')
 		for s in (1, -1):
 			k.cyl (P + X * (s * .245), P + X * (s * .275), 0.046, 20, 'white'); k.cyl (P + X * (s * .28), P + X * (s * .322), 0.026, 16, 'steel')
-			k.pipe ([P + X * (s * .23), C (dj, s * .035)], 0.021, 12, 'white')
+			k.pipe ([P + X * (s * .23), C (dj, s * .035)], 0.021, 14, 'cast')
+			k.plate ([(.055, -.018), (.215, -.020), (.225, -.050), (.085, -.300), (.055, -.320)], C (0), X * s, Y, .010, 'cast', holes=[[(.088, -.050), (.170, -.052), (.176, -.066), (.094, -.200), (.085, -.200)]], ch=0)          # (the web between crossbeam, strut and brace)
+			k.turn (P + X * (s * .150), X * s, [(.034, 0), (.040, .003), (.040, .018), (.034, .021)], 22, 'cast')
 	# --- the torque links, opposite the lines
 	zl = -F
 	up = C (dg - .165, 0, zl * (R1 + .018)); lo = C (dc + .02, 0, zl * (R1 + .012)); knee = C ((dg - .165 + dc + .02) / 2 + .01, 0, zl * .235)
 	torque_links (k, up, lo, knee, 0.050, 0.022)
 	for q in (up, lo):
-		for s in (1, -1): k.box (q + Vector ((s * .030, 0, -zl * .012)), (.013, .034, .044), 'white', ch=.003)
-	# --- lines: two hydraulic pipes and a cable down the cylinder, a hose loop past the sliding part, on to the axle
-	for i, (x, rr, fin) in enumerate (((-.022, .0055, 'steel'), (0.0, .0055, 'steel'), (.022, .0045, 'orange'))):
-		z = F * math.sqrt (max (0.0, R1 * R1 - x * x)) + F * .009
-		top = C (dj + .13, x, z)
-		k.pipe ([C (dj + .10, x, F * (R1 * .9)), top, C (dg - .27, x, z)], rr, 7, fin)
-		k.cyl (C (dg - .275, x, z), C (dg - .245, x, z), .0085, 6, 'blue' if fin == 'steel' else 'dark')
+		for s in (1, -1): k.plate ([(-.026, -.022), (-.026, .022), (.004, .020), (.016, .009), (.016, -.009), (.004, -.020)], q + X * s * .029, Z * zl, Y, .013, 'cast', ch=.0025)
+	# --- lines: two hydraulic pipes and two cables down the cylinder, hoses past the sliding part, on to the axle
+	for i, (x, rr, fin) in enumerate (((-.027, .0055, 'steel'), (-.009, .0055, 'steel'), (.010, .0050, 'orange'), (.025, .0040, 'black'))):
+		z = F * math.sqrt (max (0.0, R1 * R1 - x * x)) + F * .010
+		k.pipe ([C (dj + .095 if main else .492, x, z), C (dg - .27, x, z)], rr, 8, fin)
+		if i < 3: k.turn (C (dg - .285, x, z), ax, [(rr, 0), (.0088, .002), (.0088, .012), (.0070, .013), (.0070, .020), (.0092, .021), (.0092, .034), (rr, .036)], 6, 'blue' if i < 2 else 'dark', exact=True)
 		if i < 2 or not main:          # (hose: slack enough for the strut's stroke)
-			k.pipe ([C (dg - .25, x, z), C (dg + .02, x * 1.8, F * .150), C ((dg + dc) / 2 + .08, x * 2.0, F * .150), C (dc - .02, x * 1.6, F * (R1 + .040)), C (dc + .02, x, F * (R1 + .008))], .0072, 8, 'rubber', bend=.12, seg=4)
-	for d in (dj + .19, dg - .30): k.box (C (d, 0, F * (R1 + .008)), (.066, .014, .022), 'dark', ch=.003)
-	k.box (C (dc + .02, 0, F * (R1 + .004)), (.062, .046, .024), 'alu', ch=.004)
+			P_ = [C (dg - .252, x, z), C (dg - .15, x * 1.15, z + F * .018), C (dg + .02, x * 1.9, F * .150), C ((dg + dc) / 2 + .08, x * 2.1, F * .150), C (dc - .02, x * 1.6, F * (R1 + .040)), C (dc + .02, x, F * (R1 + .010))]
+			if i < 2: k.hose (P_, .0070, 'braid', bend=.12, seg=3, end='steel', nut='blue')
+			else: k.pipe (P_, .0062 if i == 2 else .0045, 8, 'rubber', bend=.12, seg=5)
+	if main:          # (they come down the rear arm to a junction block)
+		k.box (C (dj + .085, 0, F * (R1 + .012)), (.080, .034, .036), 'alu', ch=.004); [k.bolt (C (dj + .085, x, F * (R1 + .030)), Z * F, .0045, .004) for x in (-.030, .033)]
+	for d in (dj + .175, dj + .29, dg - .315):          # (clamp blocks: two halves and their screws)
+		if d > dg - .30: continue
+		k.box (C (d, 0, F * (R1 + .009)), (.074, .016, .024), 'dark', ch=.003); [k.bolt (C (d, x, F * (R1 + .021)), Z * F, .0042, .004) for x in (-.018, .001, .033)]
+	k.box (C ((dg + dc) / 2 + .02, 0, F * .1505), (.082, .012, .018), 'dark', ch=0)          # (the hoses' spacer)
+	k.box (C (dc + .02, 0, F * (R1 + .006)), (.070, .050, .026), 'alu', ch=.004); [k.bolt (C (dc + .02 + b * .017, a_ * .028, F * (R1 + .019)), Z * F, .0045, .004) for a_ in (1, -1) for b in (1, -1)]
 	if main:
 		for s in (1, -1):          # (from the manifold round to each brake)
-			k.pipe ([C (dc + .04, s * .018, F * (R1 + .004)), C (dc + .12, s * .040, F * .058), Vector ((A.x + s * .050, A.y + .19, A.z + F * .05)), Vector ((A.x + s * .058, A.y + .135, A.z + F * .02))], .005, 7, 'steel')
-			k.cyl (Vector ((A.x + s * .046, A.y + .13, A.z + F * .02)), Vector ((A.x + s * .068, A.y + .13, A.z + F * .02)), .011, 8, 'blue')
-	# --- the charging valve, a data plate, the tow lug
-	k.cyl (C (dg - .09, R1 * .7, F * R1 * .7), C (dg - .09, R1 * 1.05, F * R1 * 1.05), .007, 6, 'brass')
-	k.box (C (dj + .20, -R1 - .001, 0), (.004, .07, .038), 'alu', ch=.001)
-	for s in (1, -1): k.plate ([(-.016, 0), (-.016, .03), (-.008, .043), (.008, .043), (.016, .03), (.016, 0)], A + Vector ((s * .017, -.045, 0)), Z, -Y, .009, 'steel')
+			k.pipe ([C (dc + .04, s * .018, F * (R1 + .004)), C (dc + .12, s * .040, F * .058), Vector ((A.x + s * .050, A.y + .19, A.z + F * .05)), Vector ((A.x + s * .058, A.y + .135, A.z + F * .02))], .0055, 8, 'steel')
+			k.turn (Vector ((A.x + s * .044, A.y + .133, A.z + F * .02)), X * s, [(0, 0), (.0115, 0), (.0115, .012), (.008, .013), (.008, .026), (0, .026)], 6, 'blue', exact=True)
+	# --- the charging valve in its guarded boss, the data plates, the jacking dome, the tow lug
+	b_ = C (dg - .168, R1 * .80, F * R1 * .80); e_ = (X + Z * F).normalized (); k.turn (b_, e_, [(.017, 0), (.016, .012), (.009, .013), (.009, .020), (.0065, .021), (.0065, .032), (0, .032)], 12, 'brass')
+	sd = -1 if main else 1          # (the side a reader stands on)
+	k.label (C (dj + .20, sd * (R1 + .0006), 0), X * sd, Y, .074, .046, ['MAIN LANDING GEAR' if main else 'NOSE LANDING GEAR', 'P/N 501-32-' + ('110' if main else '210'), 'S/N 0004  INSP 214'], bg='alu')
+	k.label (C (dg - .168, sd * (R1 * 1.14 + .0006), 0), X * sd, Y, .080, .042, ['STRUT: NITROGEN ONLY', '%s BAR EXTENDED' % ('124' if main else '86')], fg='white', bg='red')
+	k.label (C (dc + .02, sd * (R1 + .0008), 0), X * sd, Y, .066, .036, ['TYRE %s BAR' % ('14.5' if main else '11.0'), 'COLD, LOADED'], fg='black', bg='yellow')
+	for s in (1, -1): k.plate ([(-.018, 0), (-.018, .026), (-.010, .040), (.010, .040), (.018, .026), (.018, 0)], A + Vector ((s * .017, -.045, 0)), Z, -Y, .009, 'steel', holes=[[(.008 * math.cos (q), .024 + .008 * math.sin (q)) for q in (math.tau * i / 8 for i in range (8))]], ch=0)
+	if not main:          # (the tow bar's pins, ahead of the axle's lug)
+		for s in (1, -1): k.turn (A + Vector ((s * .056, .0, .040)), X * s, [(0, 0), (.013, 0), (.013, .010), (.009, .011), (.009, .016), (.014, .017), (.014, .020), (0, .020)], 14, 'steel')
+		k.box (A + Vector ((0, 0, .044)), (.112, .030, .034), 'cast', ch=.005)
 	# --- wheels
 	for s in (1, -1): wheel (k, t, A + X * (s * g['track']), r, w, s, main)
 	return k, t, C, dict (d0=d0, dj=dj, dg=dg, dc=dc, R1=R1, R0=R0, off=off, F=F)
@@ -219,28 +270,42 @@ def landing_gear (col, S, lens, GEAR):
 	g = GEAR['nose']
 	k, t, C, q = leg (col, 'GearNose', g, False)
 	P = Vector (g['pivot'])
-	# the steering: a collar with two push-pull rams
-	k.turn (C (.60), -Y, [(q['R1'], 0), (.082, .004), (.086, .010), (.086, .050), (.082, .056), (q['R1'], .060)], 28, 'alu')
-	k.bolts (C (.630), Y, .0835, 0)
+	# the steering: a toothed collar in two halves, turned by two push-pull rams with their valve block between them
+	R1 = q['R1']
+	k.turn (C (.592), -Y, [(R1, 0), (.078, .001), (.082, .005), (.082, .014), (.087, .016), (.087, .052), (.082, .054), (.082, .063), (.078, .067), (R1, .068)], 40, 'alu')
 	for s in (1, -1):
-		k.box (C (.63, s * .092, .010), (.030, .036, .030), 'alu', ch=.004)
-		a = C (.63, s * .098, .024); b = C (.63, s * .050, .118)
-		k.cyl (C (.655, s * .098, .020), C (.60, s * .098, .020), .009, 10, 'steel')
-		k.cyl (C (.615, s * .098, .020), C (.50, s * .078, .062), .007, 10, 'chrome'); k.cyl (C (.53, s * .083, .052), C (.36, s * .056, .070), .0165, 14, 'white'); k.cyl (C (.535, s * .084, .050), C (.52, s * .081, .055), .0185, 14, 'steel')
-		k.box (C (.35, s * .052, .058), (.022, .036, .034), 'white', ch=.004)
-	# the landing lamps: two on a crossbar, the taxi lamp between and above them
+		k.box (C (.626, s * .086, -.012), (.022, .040, .030), 'alu', ch=.004)
+		for w_ in (1, -1): k.bolt (C (.626 + w_ * .011, s * .0975, -.012), X * s, .0062, .006)
+		k.plate ([(-.020, -.016), (-.020, .016), (.020, .020), (.034, .010), (.034, -.010), (.020, -.020)], C (.626, s * .084, .010) , X * s, Z, .016, 'alu', ch=.003); k.turn (C (.644, s * .100, .012), Y, [(0, 0), (.0135, 0), (.0135, .005), (.0095, .006), (.0095, .036), (.0135, .037), (.0135, .042), (0, .042)], 8, 'steel')
+		u0 = C (.606, s * .100, .014); u1 = C (.350, s * .056, .072); d_ = u1 - u0; L_ = d_.length
+		k.eye (u0, Y, .015, .016, 'steel'); k.turn (u0, d_, [(.0095, .010), (.0095, .030, 'steel'), (.0078, .031), (.0078, .105, 'chrome')], 14, 'chrome')
+		k.turn (u0, d_, [(.0078, .092, 'seal'), (.0185, .092, 'alu'), (.0195, .095, 'alu'), (.0195, .112, 'alu'), (.0172, .114, 'alu'), (.0172, L_ - .050, 'white'), (.0195, L_ - .048, 'alu'), (.0195, L_ - .030, 'alu'), (.0120, L_ - .024, 'alu'), (.0120, L_ - .010, 'steel')], 20, 'alu')
+		k.eye (u1, Y, .015, .018, 'steel'); k.box (C (.35, s * .052, .050), (.026, .046, .030), 'cast', ch=.004); k.cyl (C (.327, s * .056, .072), C (.373, s * .056, .072), .0075, 8, 'steel')
+		sv = d_.normalized ().cross (Y).normalized ()
+		for f_ in (.120, L_ - .040): k.pipe ([u0 + d_.normalized () * f_ + Z * .018, u0 + d_.normalized () * f_ + Z * .032 - X * s * .012, C (.47, s * .024, .098)], .0040, 6, 'steel')
+	k.box (C (.47, 0, .092), (.060, .070, .034), 'alu', ch=.004); [k.bolt (C (.47 + a_ * .027, b_ * .023, .109), Z, .0045, .004) for a_ in (1, -1) for b_ in (1, -1)]; k.cyl (C (.47, 0, .108), C (.47, 0, .124), .012, 14, 'dark')
+	k.label (C (.47, 0, .1262), Z, Y, .028, .028, ['STEER'], fg='white', bg='black')
+	[k.label (C (.782, 0, 0) + (X * s * .82 - Z * .57).normalized () * (R1 + .0012), (X * s * .82 - Z * .57), Y, .084, .038, ['TOW LIMIT 60 DEG', 'STEERING OFF'], fg='white', bg='red') for s in (1, -1)]
+	# the landing lamps: two in yokes on a crossbar, the taxi lamp between and above them
 	yb = .845; l = lens.kit ('LampLand')
-	k.cyl (C (yb, -.150, .092), C (yb, .150, .092), .013, 12, 'white')
-	for s in (1, -1): k.box (C (yb, s * .026, .074), (.014, .040, .052), 'white', ch=.003)
+	k.cyl (C (yb, -.128, .092), C (yb, .128, .092), .0125, 16, 'cast')
+	k.turn (C (yb + .024), Y, [(R1, 0), (R1 + .012, .002), (R1 + .012, .046), (R1, .048)], 32, 'alu')          # (its clamp round the cylinder)
+	for s in (1, -1): k.box (C (yb, s * .030, .078), (.018, .044, .040), 'alu', ch=.003); k.bolt (C (yb - .012, s * .030, .098), Z, .005, .005); k.bolt (C (yb + .012, s * .030, .098), Z, .005, .005)
+	def yoke (p, d, r_, depth, at):          # (a fork round the lamp's can on a stem from `at`)
+		d = Vector (d).normalized (); sx = Y.cross (d).normalized (); up_ = d.cross (sx); b0 = p - d * (depth + .012)
+		for q_ in (1, -1): k.strip ([b0, b0 + up_ * q_ * r_ * .62, p - d * depth * .55 + up_ * q_ * (r_ * 1.12), p - d * .012 + up_ * q_ * (r_ * 1.12)], [-d, (-d + up_ * q_).normalized (), up_ * q_, up_ * q_], .020, .004, 'alu'); k.turn (p - d * .018 + up_ * q_ * r_ * 1.10, up_ * q_, [(.0085, 0), (.0085, .009), (0, .009)], 6, 'steel', exact=True)
+		k.turn (b0 + d * .004, -d, [(.013, 0), (.013, .012), (.009, .013), (.009, .022), (0, .022)], 12, 'steel')
+		e_ = b0 - d * .016; k.cyl (e_, Vector (at), .0095, 10, 'cast')
 	for s in (1, -1):
 		d = Vector ((s * .05, -.10, 1.0)); p = C (yb, s * .150, .150)
-		round_lamp (k, l, p, d, .056, .062, 'dark', 'chrome', 24)
-		k.box (C (yb, s * .150, .098), (.030, .030, .020), 'white', ch=.003)
+		round_lamp (k, l, p, d, .056, .058, 'dark', 'alu')
+		yoke (p, d, .056, .058, C (yb, s * .128, .092))
 		lamp ('Landing' + ('R' if s > 0 else 'L'), 'land', p, d, 'LampLand')
-		k.pipe ([p + Vector ((0, 0, -.058)), C (yb - .05, s * .12, .085), C (yb - .07, s * .03, .072)], .004, 6, 'rubber')
+		c_ = p + Vector ((-s * .030, .030, -.040)); k.turn (c_, Vector ((-s * .5, .5, -1)), [(.0085, -.004), (.0085, .012), (.0060, .014), (.0060, .024), (.0040, .026)], 8, 'dark')
+		k.pipe ([c_ + Vector ((-s * .010, .010, -.020)), C (yb - .055, s * .090, .095), C (yb - .075, s * .045, .082), C (yb - .12, s * .030, .072)], .0040, 7, 'black')
 	p = C (yb - .115, 0, .140); d = Vector ((0, -.22, 1.0))
-	round_lamp (k, l, p, d, .040, .045, 'dark', 'chrome', 20)
-	k.box (C (yb - .10, 0, .085), (.020, .050, .050), 'white', ch=.003)
+	round_lamp (k, l, p, d, .040, .042, 'dark', 'alu', 26); yoke (p, d, .040, .042, C (yb - .10, 0, .070))
+	k.box (C (yb - .10, 0, .072), (.040, .050, .020), 'alu', ch=.003)
 	lamp ('Taxi', 'land', p, d, 'LampLand')
 	m = k.object ('GearNose', col, flag=False); S.reg (m)
 	a = math.degrees (math.atan2 (1, 0))
@@ -256,7 +321,8 @@ def landing_gear (col, S, lens, GEAR):
 	mk.clevis ((0, -.525, 5.84), X, (0, .100, 0), r=.028, gap=.034, t=.011)
 	# (the lugs on the leg)
 	kk = Kit ()
-	kk.cyl (C (.70, -.150), C (.70, .150), .016, 14, 'steel'); kk.cyl (C (.70, -.105), C (.70, .105), .026, 16, 'white')
+	kk.cyl (C (.70, -.150), C (.70, .150), .016, 16, 'steel'); kk.turn (C (.70, -.108), X, [(.020, 0), (.026, .001), (.026, .030), (.034, .046), (.034, .170), (.026, .186), (.026, .215), (.020, .216)], 24, 'cast')
+	for s in (1, -1): kk.turn (C (.70, s * .150), X * s, [(.020, -.003), (.020, .002), (.0125, .002), (.0125, .010), (0, .010)], 6, 'steel', exact=True)
 	for s in (1, -1): kk.plate ([(-.02, .05), (-.022, .092), (-.010, .108), (.010, .108), (.022, .092), (.02, .05)], C (.30, s * .024), Y, -Z, .012, 'white')
 	kk.cyl (C (.30, -.034, -.088), C (.30, .034, -.088), .011, 10, 'steel')
 	S.join_into (m, kk)
@@ -299,8 +365,16 @@ def wells (col, S, GEAR, HOVER, EYE):
 	bot = lambda z: float (S.hull.bottom (0.345, z) or -1.25)
 	up = lambda z: min (top, NV.floor (z, NV.WALL)) if z > NV.Z0 else top          # (ahead the airlock's floor is its roof)
 	for z in (4.95, 5.30, 5.65, 6.02, 6.50, 6.72, 7.24):
-		k.strip ([(-.33, up (z), z), (.33, up (z), z)], -Y, .018, .032 if z > 5.7 else .020, 'primer', lip=.012)
-		for s in (1, -1): k.strip ([(s * .33, up (z), z), (s * .33, bot (z) + .09, z)], -X * s, .016, .024, 'primer', lip=.011)
+		hh = .032 if z > 5.7 else .020; y = up (z)
+		k.strip ([(-.33, y, z), (.33, y, z)], -Y, .005, hh, 'web'); k.strip ([(-.325, y - hh, z + .008), (.325, y - hh, z + .008)], -Y, .022, .003, 'web')
+		for s in (1, -1): k.strip ([(s * .33, up (z), z), (s * .33, bot (z) + .09, z)], -X * s, .005, .024, 'web'); k.strip ([(s * .306, up (z), z + .008), (s * .306, bot (z) + .095, z + .008)], -X * s, .020, .003, 'web')
+	zs = [4.755, 4.95, 5.30, 5.65, 6.02, 6.50, 6.72, 7.24, 7.345]          # (beaded sheets between them)
+	for a, b in zip (zs, zs[1:]):
+		if b < 6.8 and b - a > .1: k.pad ((0, top, (a + b) / 2), X, Z, .640, b - a - .012, .0022, 'sheet', n=-Y)
+		for s in (1, -1):
+			hi, lo = min (up (a + .01), up (b - .01)), max (bot (a), bot (b)) + .118
+			for y0, y1 in ((lo, -.788), (-.772, hi)):
+				if y1 - y0 > .05 and b - a > .1: k.pad ((s * .33, (y0 + y1) / 2, (a + b) / 2), Z, Y, b - a - .012, y1 - y0 - .008, .0022, 'sheet', n=-X * s)
 	for s in (1, -1):
 		k.strip ([(s * .33, -.78, 4.76), (s * .33, -.78, 6.90)], -X * s, .014, .017, 'primer', lip=.010)
 		k.strip ([(s * .33, bot (6.0) + .100, 4.76), (s * .33, bot (7.0) + .100, 7.34)], -X * s, .020, .014, 'alu')          # (the door's landing, with its seal)
@@ -316,7 +390,9 @@ def wells (col, S, GEAR, HOVER, EYE):
 	for i in range (4): k.cyl ((.01 + .06 * i, -.992, 7.322), (.01 + .06 * i, -.965, 7.322), .012, 10, 'dark' if i % 2 else 'brass')
 	k.box ((0, -.60, 4.775), (.30, .18, .044), 'grey', ch=.006); k.box ((0, -.60, 4.802), (.25, .13, .010), 'dark', ch=.003)
 	for i in range (3): k.pipe ([(-.09 + .09 * i, -.69, 4.785), (-.09 + .09 * i, -.86, 4.785), (-.20 + .09 * i, -1.0, 4.775)], .009, 8, 'black')
-	k.box ((.24, -.445, 5.05), (.10, .034, .16), 'yellow', ch=.004)          # (the uplock)
+	for q in (1, -1): k.plate ([(-.055, 0), (-.060, .030), (-.020, .060), (.040, .060), (.055, .030), (.050, 0)], (q * .024, -.422, 5.47), Z, -Y, .006, 'alu')          # (the uplock)
+	k.turn ((0, -.446, 5.40), -Z, [(0, 0), (.0135, 0), (.0145, .003), (.0145, .085), (.0135, .088), (.0065, .089), (.0065, .104), (0, .104)], 14, 'white')
+	k.label ((.18, -.4246, 5.14), -Y, Z, .150, .070, ['GEAR UPLOCK', 'RELEASE: PULL HANDLE'], fg='white', bg='red'); k.label ((-.327, -.90, 5.14), X, Y, .130, .046, ['HYD SYS B', '207 BAR'], fg='white', bg='blue'); k.label ((.327, -.90, 5.48), -X, Y, .130, .046, ['DOORS MOVE', 'STAND CLEAR'], fg='black', bg='yellow')
 	k.plate ([(-.02, 0), (-.025, .05), (0, .075), (.03, .06), (.02, .045), (.012, .05), (.02, 0)], (.0, -.445, 5.47), Z, -Y, .014, 'steel')
 	for s in (1, -1):
 		p = Vector ((s * .285, -.452, 6.62 if s > 0 else 5.45)); d = Vector ((-s * .45, -1, 0)); bar_lamp (k, lw, p, d, Z, .20)
@@ -326,20 +402,56 @@ def wells (col, S, GEAR, HOVER, EYE):
 	r = S.r
 	x0, x1, z0, z1 = GEAR['main']['well']; top = GEAR['main']['top']
 	mb = lambda x: float (S.hull.bottom (x, z0 - .02) or -.7)
-	for x in (.72, 1.42, 1.66, 2.42, 2.72):
-		r.strip ([(x, top, z0), (x, top, z1)], -Y, .016, .018 if x > 1.4 else .012, 'primer', lip=.011)
+	# (its lining: beaded sheets between the frames, on roof and walls)
+	fx = (.72, 1.08, 1.42, 1.66, 2.03, 2.38, 2.73); XE = [.56] + list (fx) + [3.14]
+	def tp (x): return -.6005 if x < 1.25 else top          # (inboard the payload bay's floor cuts across the well under its roof: the lining hangs below that)
+	XE = sorted (XE + [1.25])
+	for a, b in zip (XE, XE[1:]): r.pad (((a + b) / 2, tp ((a + b) / 2), (z0 + z1) / 2), Z, X, z1 - z0 - .012, b - a - .012, .0025, 'sheet', n=-Y)
+	r.strip ([(1.25, -.560, z0), (1.25, -.560, z1)], -Y, .010, .046, 'web')
+	for i, x in enumerate (fx):          # (the frames: a deep web with a cap, clipped to the roof)
+		hh = (.012, .012, .018, .020, .024, .024, .024)[i]; tx = tp (x)
+		r.strip ([(x, tx - .002, z0), (x, tx - .002, z1)], -Y, .005, hh, 'web'); r.strip ([(x + .008, tx - hh, z0 + .02), (x + .008, tx - hh, z1 - .02)], -Y, .022, .003, 'web')
+		for q in (.14, .33, .57, .76): r.box ((x - .010, tx - .008, z0 + q), (.018, .010, .030), 'alu', ch=0)
 	for z, n in ((z0, Z), (z1, -Z)):
-		for x in (.62, .90, 1.18, 1.46, 1.74, 2.02, 2.30):
-			r.strip ([(x, top, z), (x, mb (x) + .075, z)], n, .014, .020, 'primer', lip=.010)
-		pts = [(x, mb (x) + .085, z) for x in (.56, .9, 1.2, 1.5, 1.75, 2.0, 2.3, 2.6)]
-		r.strip (pts, n, .018, .012, 'alu')
-	for y in (-.80, -1.02, -1.20): r.strip ([(x0, y, z0), (x0, y, z1)], X, .014, .018, 'primer', lip=.010)
-	r.line ([(x0, -.70, z0 + .02), (x0, -.70, z1 - .02)], .010, X, 'alu', off=.030, every=.3)
-	r.line ([(.60, -.70, z1), (1.95, -.70, z1), (2.05, -.645, z1), (2.86, -.625, z1)], .0085, -Z, 'steel', off=.030)
-	r.line ([(.60, -.735, z1), (1.95, -.735, z1), (2.07, -.67, z1), (2.80, -.65, z1)], .0085, -Z, 'steel', off=.030)
-	r.line ([(.60, -.76, z1), (1.60, -.76, z1)], .006, -Z, 'orange', off=.028, every=.2)
-	r.line ([(.60, -.66, z0), (1.60, -.66, z0), (1.70, -.62, z0), (2.60, -.62, z0)], .012, Z, 'alu', off=.032)
-	r.line ([(.60, -.69, z0), (1.60, -.69, z0), (1.75, -.65, z0), (2.60, -.65, z0)], .006, Z, 'orange', off=.030, every=.2)
+		XS = [.62, .90, 1.18, 1.46, 1.74, 2.02, 2.30, 2.58]
+		for a, b in zip (XS, XS[1:]):
+			lo = max (mb (a), mb (b)) + .098
+			if top - lo > .06: r.pad (((a + b) / 2, (top + lo) / 2 - .003, z), X, Y, b - a - .010, top - lo - .012, .0022, 'sheet', n=n)
+		for x in XS[:-1]:
+			r.strip ([(x, top, z), (x, mb (x) + .075, z)], n, .005, .020, 'web'); r.strip ([(x + .007, top, z + n.z * .020), (x + .007, mb (x) + .080, z + n.z * .020)], n, .020, .003, 'web')
+		pts = [(x, mb (x) + .085, z) for x in (.56, .9, 1.2, 1.5, 1.75, 2.0, 2.3, 2.6, 2.85, 3.10)]
+		r.strip (pts, n, .020, .010, 'alu'); r.strip ([Vector (p) + n * .010 for p in pts], n, .010, .005, 'seal')
+	for a, b in ((-.60, -.795), (-.805, -1.015), (-1.025, -1.195)): r.pad ((x0, (a + b) / 2, (z0 + z1) / 2), Z, Y, z1 - z0 - .012, a - b, .0022, 'sheet', n=X)
+	for y in (-.80, -1.02, -1.20): r.strip ([(x0, y, z0), (x0, y, z1)], X, .005, .018, 'web'); r.strip ([(x0 + .018, y - .006, z0), (x0 + .018, y - .006, z1)], X, .018, .003, 'web')
+	# pressure and return lines along the front wall, the brakes' line and the harness aft
+	r.line ([(x0, -.70, z0 + .02), (x0, -.70, z1 - .02)], .010, X, 'alu', off=.034, every=.2)
+	r.line ([(.60, -.70, z1), (1.95, -.70, z1), (2.05, -.645, z1), (2.86, -.625, z1)], .0085, -Z, 'steel', off=.034, every=.22)
+	r.line ([(.60, -.735, z1), (1.95, -.735, z1), (2.07, -.67, z1), (2.80, -.65, z1)], .0085, -Z, 'steel', off=.034, every=.22)
+	r.line ([(.60, -.76, z1), (1.60, -.76, z1)], .006, -Z, 'orange', off=.030, every=.14)
+	r.line ([(.60, -.66, z0), (1.60, -.66, z0), (1.70, -.62, z0), (2.60, -.62, z0)], .012, Z, 'alu', off=.034, every=.22)
+	r.line ([(.60, -.69, z0), (1.60, -.69, z0), (1.75, -.65, z0), (2.60, -.65, z0)], .006, Z, 'orange', off=.032, every=.14)
+	# on the roof outboard, where the well stays open: the brakes' valve block with its lines, the harness with its connectors, the uplock
+	bx, bz = 2.21, -.485          # (behind the retraction jack's rod, which passes at z -.34)
+	r.box ((bx, top - .030, bz), (.150, .044, .110), 'alu', ch=.005); r.box ((bx, top - .008, bz), (.185, .008, .140), 'alu', ch=0)
+	for q in (1, -1):
+		for w in (1, -1): r.bolt ((bx + q * .082, top - .012, bz + w * .058), -Y, .0055, .005)
+	for i in range (3): r.turn ((bx - .045 + .045 * i, top - .052, bz + .012), -Y, [(0, 0), (.0155, 0), (.0155, .003), (.0125, .004), (.0125, .014), (.0070, .015), (0, .015)], 14, 'dark' if i % 2 else 'brass'); r.turn ((bx - .045 + .045 * i, top - .036, bz - .055), -Z, [(.0065, 0), (.0105, .001), (.0105, .012), (.0080, .013), (.0080, .022), (0, .022)], 6, 'blue', exact=True)
+	r.label ((bx, top - .0522, bz - .032), -Y, -Z, .090, .022, ['BRAKE METERING VALVE'], fg='black', bg='alu')
+	for i in range (3):
+		x = bx - .045 + .045 * i; zz = bz - .070; yy = top - .036
+		r.pipe ([(x, yy, zz), (x, yy, zz - .020 - .022 * (2 - i)), (2.62 + .022 * i, yy, zz - .020 - .022 * (2 - i)), (2.62 + .022 * i, yy, -.90)], .0060, 8, 'steel', bend=.03)
+		r.pclip ((2.62 + .022 * i, yy, -.80 - .02 * i), Z, -Y, .0060)
+	hp = [(1.80, top - .014, -.205), (2.06, top - .014, -.205), (2.10, top - .030, -.215), (2.80, top - .030, -.215), (2.88, top - .030, -.28)]
+	r.pipe (hp, .0105, 10, 'orange', bend=.04)
+	for x in (2.14, 2.38, 2.70): r.pclip ((x, top - .030, -.215), X, -Y, .0105)
+	r.box ((2.56, top - .024, -.300), (.120, .040, .075), 'grey', ch=.005); r.label ((2.56, top - .0446, -.300), -Y, -Z, .070, .034, ['J12 MLG', 'PROX / WOW'], fg='white', bg='black')
+	for i in range (2): r.turn ((2.535 + .05 * i, top - .024, -.262), Z, [(.012, 0), (.012, .010), (.010, .011), (.010, .024), (.0075, .026)], 12, 'dark')
+	r.pipe ([(2.535, top - .024, -.238), (2.535, top - .028, -.222), (2.50, top - .030, -.216)], .0060, 8, 'black', bend=.012); r.pipe ([(2.585, top - .024, -.238), (2.585, top - .028, -.222), (2.62, top - .030, -.216)], .0060, 8, 'black', bend=.012)
+	# (the uplock: two cheeks, the hook, its release cylinder)
+	for q in (1, -1): r.plate ([(-.050, 0), (-.055, .020), (-.020, .046), (.030, .046), (.050, .022), (.045, 0)], (1.90, top - .003, -.665 + q * .024), X, -Y, .006, 'alu')
+	r.plate ([(-.018, .010), (-.030, .034), (-.010, .056), (.022, .054), (.026, .040), (.004, .042), (-.008, .034), (.004, .010)], (1.90, top - .003, -.665), X, -Y, .016, 'steel'); r.cyl ((1.89, top - .022, -.700), (1.89, top - .022, -.630), .0065, 10, 'steel')
+	r.turn ((1.945, top - .024, -.665), X, [(0, 0), (.0135, 0), (.0145, .003), (.0145, .070), (.0135, .073), (.0065, .074), (.0065, .088), (0, .088)], 14, 'white')
+	r.label ((1.88, -.79, z1 - .0030), -Z, Y, .110, .046, ['DOOR SAFETY PIN', 'INSERT HERE'], fg='white', bg='red'); r.label ((1.88, -.76, z0 + .0030), Z, Y, .110, .046, ['HYD SYS A', '207 BAR'], fg='white', bg='blue')
 	# fairings over the propellant tank, whose shoulders come through the well's upper corners: behind, a folded
 	# cover with a flange screwed to roof and wall; in front, where it is 5 cm at most, a sloping strip
 	def cover (inside, *faces):
@@ -363,11 +475,11 @@ def wells (col, S, GEAR, HOVER, EYE):
 	for z, dz, xe, ya, yb in ((z0, .155, .90, -.755, -1.210), (z1, -.045, .635, -.705, -1.270)):
 		a, b, c, d = (x0, ya, z + dz), (x0, yb, z + dz), (xe, yb, z), (xe, ya, z)
 		cover ((x0 + .01, (ya + yb) / 2, z + dz * .1), (a, b, c, d), (a, d, (x0, ya, z)), (b, c, (x0, yb, z)))
-	r.box ((1.52, -.985, z0 + .040), (.18, .11, .066), 'alu', ch=.006)
+	r.box ((1.52, -.985, z0 + .040), (.18, .11, .066), 'alu', ch=.006); r.label ((1.52, -.965, z0 + .0735), Z, Y, .110, .030, ['SELECTOR VALVE'], fg='black', bg='alu')
+	for i in range (4): r.pipe ([(1.46 + .04 * i, -.930, z0 + .045), (1.46 + .04 * i, -.900 + .010 * i, z0 + .045), (1.36, -.880 + .012 * i, z0 + .038), (1.24 - .03 * i, -.86, z0 + .032), (1.24 - .03 * i, -.665, z0 + .032)], .0050, 7, 'steel', bend=.02)
 	for i in range (4): r.cyl ((1.46 + .04 * i, -1.040, z0 + .045), (1.46 + .04 * i, -1.080, z0 + .045), .012, 10, 'dark' if i % 2 else 'brass')
 	r.box ((1.56, -.90, z1 - .030), (.16, .12, .050), 'grey', ch=.005); r.bolts ((1.56, -.90, z1 - .055), -Z, .055, 4, .004, .003)
 	r.box ((x0 + .028, -.92, -.60), (.046, .13, .20), 'grey', u=X, ch=.006)
-	r.box ((1.62, -.578, -.60), (.10, .030, .10), 'yellow', ch=.004)
 	for x, zc in ((1.55, z1 - .035), (.80, z0 + .035)):
 		n = Vector ((0, -1, -.6 if zc > -.6 else .6)); p = Vector ((x, -.590, zc))
 		bar_lamp (r, S.rl, p, n, X, .18, w=.030)
@@ -401,6 +513,7 @@ def hover_doors (col, S, HOVER):
 			for zz in (-.25, .25):
 				P, N = I.run ((H.x - s * .07, H.y + .3, z + zz), (H.x - s * .27, H.y + .3, z + zz), -Y, 3)
 				if len (P) > 2: k.gooseneck ((H.x, H.y + .002, z + zz), Z, P, Y, w=.014, h=.022, eye=.010)
+			for a_, b_ in ((-.435, -.006), (.006, .435)): lined (k, I, lambda u, w: (H.x - s * w, H.y + .3, z + u), [a_, b_], (.045, .13, .23, .325), -Y, .0020, 'sheet')
 			for zz in (-.38, 0, .38):
 				P, N = I.run ((H.x - s * .05, H.y + .3, z + zz), (H.x - s * .325, H.y + .3, z + zz), -Y, 2)
 				if len (P) > 2: k.strip (P, N, .012, .013, 'alu', lip=.010)
@@ -429,7 +542,9 @@ def gear_doors (col, S, GEAR):
 			k.gooseneck ((H.x, H.y + .006, z), Z, P, Y, w=.018, h=.028, eye=.013)
 			ST.box ((s * .325, H.y + .075, z), (.012, .075, .066), 'alu', ch=.003)
 			for q in (1, -1): ST.plate ([(-.006, .05), (-.012, .0), (-.004, -.012), (.010, -.010), (.014, .05)], (H.x - s * .008, H.y + .018, z + q * .016), -X * s, Y, .007, 'alu')
-		for z in (4.82, 5.2, 5.48, 6.05, 6.35, 6.88, 7.04):
+		zz = [4.80, 5.2, 5.48, 6.05, 6.35, 6.88, 7.04, 7.31]
+		for a, b in zip (zz, zz[1:]): lined (k, I, lambda u, w: (s * w, H.y + .5, u), [a + .007, b - .007], (.022, .10, .20, .30), -Y, .0022, 'sheet')
+		for z in (5.2, 5.48, 6.05, 6.35, 6.88, 7.04):
 			P, N = I.run ((s * .30, H.y + .5, z), (s * .025, H.y + .5, z), -Y, 2)
 			if len (P) > 2: k.strip (P, N, .013, .015, 'alu', lip=.011)
 		P, N = I.run ((s * .165, H.y + .5, 4.79), (s * .165, H.y + .5, 7.31), -Y, 8); k.strip (P, N, .014, .017, 'alu', lip=.011)
@@ -451,7 +566,9 @@ def gear_doors (col, S, GEAR):
 		k.gooseneck ((H.x, H.y + .006, z), Z, P, Y, w=.018, h=.028, eye=.013)
 		r.box ((H.x + .006, H.y + .075, z), (.012, .075, .066), 'alu', ch=.003)
 		for q in (1, -1): r.plate ([(-.006, .05), (-.012, .0), (-.004, -.012), (.010, -.010), (.014, .05)], (H.x + .008, H.y + .018, z + q * .016), X, Y, .007, 'alu')
-	for z in (-1.02, -.80, -.70, -.50, -.40, -.18):
+	for a, b in ((-1.035, -.805), (-.795, -.705), (-.695, -.505), (-.495, -.405), (-.395, -.165)):
+		for q in ((.585, .72, .943), (.957, 1.15, 1.343), (1.357, 1.54, 1.722)): lined (k, I, lambda u, w: (w, H.y + .5, u), [a, b], steps (q[0], q[-1], 4), -Y, .0022, 'sheet', .0025)
+	for z in (-.80, -.70, -.50, -.40):
 		P, N = I.run ((H.x + .05, H.y + .5, z), (1.72, H.y + .5, z), -Y, 5); k.strip (P, N, .014, .016, 'alu', lip=.011)
 	for x in (.95, 1.35):
 		P, N = I.run ((x, H.y + .5, -1.03), (x, H.y + .5, -.17), -Y, 5); k.strip (P, N, .014, .016, 'alu', lip=.011)
@@ -466,7 +583,9 @@ def gear_doors (col, S, GEAR):
 		P, N = I.run ((H.x - .09, H.y + .13, z), (H.x - .33, H.y + .13, z), -Y, 3)
 		k.gooseneck ((H.x, H.y + .004, z), Z, P, Y, w=.016, h=.013, eye=.011)
 		r.box ((H.x - .008, H.y + .065, z), (.014, .06, .06), 'alu', ch=.003)
-	for z in (-1.02, -.84, -.60, -.36, -.18):
+	for a, b in ((-1.035, -.845), (-.835, -.605), (-.595, -.365), (-.355, -.165)):
+		for q in ((1.78, 1.92, 2.053), (2.067, 2.23, 2.40, 2.55), (2.56, 2.72, 2.88, 3.02)): lined (k, I, lambda u, w: (w, H.y + .13, u), [a, b], steps (q[0], q[-1], 5), -Y, .0020, 'sheet', .0025)
+	for z in (-.84, -.60, -.36):
 		P, N = I.run ((2.36, H.y + .12, z), (1.78, H.y + .12, z), -Y, 6); k.strip (P, N, .013, .013, 'alu', lip=.010)
 	P, N = I.run ((2.06, H.y + .12, -1.03), (2.06, H.y + .12, -.17), -Y, 4); k.strip (P, N, .013, .013, 'alu', lip=.010)
 	P, N = I.run ((1.765, H.y + .12, -1.03), (1.765, H.y + .12, -.17), -Y, 4); k.strip (P, N, .014, .012, 'seal')
@@ -484,6 +603,8 @@ def bay (col, S, BAY):
 	H = Vector (bpy.data.objects['BayDoorR_a']["dgv_ref"])
 	# the sill: longeron, torque tube with its drive units, the hinges' brackets
 	xt = xh - .070; yt = H.y - .165
+	fz = [z0 + (z1 - z0) * (i + .5) / 6 for i in range (6)]          # (the frames)
+	bay_lining (S, BAY, H, fz)
 	r.strip ([(xh, H.y - .078, z0 + .01), (xh, H.y - .078, z1 - .01)], -X, .030, .014, 'alu')          # (the seal's landing)
 	r.strip ([(xh - .014, H.y - .070, z0 + .01), (xh - .014, H.y - .070, z1 - .01)], -X, .012, .008, 'seal')
 	r.cyl ((xt, yt, z0 + .06), (xt, yt, z1 - .06), .0135, 14, 'steel')
@@ -503,54 +624,146 @@ def bay (col, S, BAY):
 	# lines along the wall under the tube
 	for y, rr, fin in ((yt - .10, .011, 'alu'), (yt - .135, .011, 'alu'), (yt - .165, .007, 'steel')):
 		for a, b in S.gaps (z0, z1): r.line ([(xh, y, a), (xh, y, b)], rr, -X, fin, off=.022, every=.8)
-	for y, rr, fin in ((-.10, .008, 'orange'), (-.13, .010, 'black')):
-		for a, b in S.gaps (z0, z1): r.line ([(xh, y, a), (xh, y, b)], rr, -X, fin, off=.016, every=.8)
-	# frames: caps and lightening rims; the payload's latches on the sills; the floor's rails
-	for i in range (6):
-		z = z0 + (z1 - z0) * (i + 0.5) / 6
-		r.strip ([(1.0, fl + .005, z), (1.0, min (H.y - .10, 1.17) - .015, z)], -X, .100, .006, 'primer', ch=.002)
-		if i in (1, 4):
-			r.box ((.965, .92, z), (.060, .075, .105), 'alu', ch=.006); r.cyl ((.945, .985, z - .045), (.945, .985, z + .045), .016, 14, 'steel')
-			for q in (1, -1): r.plate ([(-.025, -.03), (-.030, .06), (.0, .09), (.030, .075), (.020, .058), (.0, .062), (-.010, .045), (-.006, -.03)], (.945, .955, z + q * .036), X, Y, .012, 'yellow')
-	r.strip ([(.62, fl, z0 + .03), (.62, fl, z1 - .03)], Y, .050, .022, 'alu', lip=.02)
-	for i in range (6): r.bolt ((.585, fl + .003, z0 + .3 + i * .84), Y, .006, .005); r.bolt ((.655, fl + .003, z0 + .3 + i * .84), Y, .006, .005)
-	for i in range (4): r.turn ((.30, fl, z0 + .7 + i * 1.2), Y, [(.055, 0), (.050, .010), (.022, .010), (.020, .002), (0, .002)], 20, 'alu')
-	# the bulkheads: ribs, a utility panel aft, a hatch-like cover ahead
-	for z, n in ((z0, Z), (z1, -Z)):
-		for x in (.25, .75): r.strip ([(x, fl + .02, z), (x, 1.15, z)], n, .018, .028, 'primer', lip=.014)
-		r.strip ([(0.0, .25, z), (1.2, .25, z)], n, .018, .022, 'primer', lip=.014); r.strip ([(0.0, .80, z), (1.2, .80, z)], n, .018, .022, 'primer', lip=.014)
-	k.box ((-.49, .52, z0 + .030), (.40, .30, .055), 'grey', ch=.008)
-	for i in range (4): k.turn ((-.62 + .087 * i, .57, z0 + .055), Z, [(.028, 0), (.028, .016), (.022, .020), (.020, .006), (0, .006)], 16, 'alu' if i % 2 else 'brass')
-	for i in range (3): k.box ((-.60 + .11 * i, .45, z0 + .062), (.07, .05, .012), 'dark', ch=.003)
-	k.box ((-.36, .45, z0 + .062), (.05, .05, .014), 'yellow', ch=.003)
-	for i in range (3): k.pipe ([(-.60 + .11 * i, .37, z0 + .03), (-.60 + .11 * i, .27, z0 + .045), (-.60 + .11 * i, -.40, z0 + .045), (-.60 + .11 * i, fl + .03, z0 + .09)], .010, 8, ('steel', 'alu', 'black')[i], bend=.05)
-	k.box ((.49, .52, z1 - .016), (.42, .46, .026), 'white', ch=.006); [k.bolt ((.49 + x, .52 + y, z1 - .030), -Z, .006, .005) for x in (-.18, 0, .18) for y in (-.20, .20)]
-	k.pipe ([(.42, .56, z1 - .03), (.42, .56, z1 - .065), (.56, .56, z1 - .065), (.56, .56, z1 - .03)], .008, 8, 'yellow')
+	for a, b in S.gaps (z0, z1):          # (a cable tray: three bundles in a channel, tied down)
+		m = (a + b) / 2; r.pad ((xh, -.115, m), Z, Y, b - a, .118, .0030, 'web', n=-X)
+		for y in (-.170, -.060): r.strip ([(xh, y, a), (xh, y, b)], -X, .0035, .030, 'web')
+		for y, rr, fin in ((-.146, .0095, 'black'), (-.119, .0080, 'orange'), (-.092, .0110, 'black'), (-.072, .0055, 'orange')): r.pipe ([(xh - .003 - rr, y, a - .02), (xh - .003 - rr, y, b + .02)], rr, 8, fin)
+		n_ = max (1, int ((b - a) / .16))
+		for i in range (n_): zz = a + (b - a) * (i + .5) / n_; r.strip ([(xh - .024, -.172, zz), (xh - .024, -.058, zz)], -X, .014, .0035, 'alu')
+	# the frames: machined webs in pockets, caps; the payload's latches on them; the floor's rails
+	yt_ = min (H.y - .10, 1.17)
+	for i, z in enumerate (fz):
+		r.strip ([(1.0, fl + .005, z), (1.0, yt_ - .015, z)], -X, .100, .006, 'web', ch=.002)
+		r.pad ((1.118, yt_ + .0002, z), X, Z, .250, .084, .0030, 'web', n=Y)
+		for q in (1, -1):
+			n = Z * q; zf = z + q * .040
+			r.pad ((1.122, (fl + yt_) / 2, zf), Y, X, yt_ - fl - .012, .236, .0015, 'web', n=n)
+			r.strip ([(1.006, fl + .004, zf), (1.006, yt_ - .004, zf)], n, .010, .013, 'web')
+		r.label ((.9938, .30, z), -X, Y, .070, .034, ['FRAME %d' % (6 - i), 'STA %d' % (4100 + 833 * (5 - i))], fg='black', bg='alu')
+		if i in (1, 4): latch (r, z, BAY)
+	for a, b in ((z0 + .03, -1.075), (-.125, z1 - .03)):          # (they stop at the wheel well's cover)
+		r.strip ([(.62, fl, a), (.62, fl, b)], Y, .062, .006, 'alu', ch=.002)
+		for x in (.600, .640): r.strip ([(x, fl + .004, a), (x, fl + .004, b)], Y, .012, .018, 'alu', ch=.003)
+		for zz in (a, b): r.box ((.62, fl + .010, zz), (.074, .018, .030), 'steel', ch=.003)
+		n_ = int ((b - a) / .21)
+		for i in range (n_):
+			zz = a + (b - a) * (i + .5) / n_; r.box ((.62, fl + .0065, zz), (.024, .003, .030), 'dark', ch=0)
+	for i in range (4): r.turn ((.30, fl, z0 + .7 + i * 1.2), Y, [(.058, .0082), (.052, .0115), (.027, .0118), (.024, .0088), (0, .0088, 'dark')], 20, 'alu'); r.cyl ((.276, fl + .0105, z0 + .7 + i * 1.2), (.324, fl + .0105, z0 + .7 + i * 1.2), .0032, 6, 'steel')
+	for i, z in enumerate (fz):          # (the keel's fittings on the centre line)
+		k.pad ((0, fl, z), X, Z, .150, .220, .0100, 'web', n=Y); k.turn ((0, fl + .0100, z), Y, [(.050, 0), (.046, .0032), (.035, .0032), (.033, .0006, 'steel'), (0, .0006, 'black')], 24, 'steel')
+		for a_ in (1, -1):
+			for b_ in (1, -1): k.bolt ((a_ * .058, fl + .0100, z + b_ * .090), Y, .0070, .0030)
+	# the bulkheads: caps between their quilts, a utility panel aft, a junction box ahead beside the airlock's door
+	for x in (.25, .75): r.strip ([(x, fl + .02, z0), (x, 1.22, z0)], Z, .006, .028, 'web'); r.strip ([(x + .010, fl + .02, z0 + .026), (x + .010, 1.22, z0 + .026)], Z, .028, .003, 'web')
+	for y in (.25, .80): r.strip ([(0, y, z0), (1.2, y, z0)], Z, .006, .022, 'web'); r.strip ([(0, y + .008, z0 + .020), (1.2, y + .008, z0 + .020)], Z, .024, .003, 'web')
+	r.strip ([(.75, fl + .02, z1), (.75, 1.22, z1)], -Z, .006, .028, 'web'); r.strip ([(.760, fl + .02, z1 - .026), (.760, 1.22, z1 - .026)], -Z, .028, .003, 'web')
+	for y in (.25, .80): r.strip ([(.47, y, z1), (1.2, y, z1)], -Z, .006, .022, 'web'); r.strip ([(.47, y + .008, z1 - .020), (1.2, y + .008, z1 - .020)], -Z, .024, .003, 'web')
+	zp = z0 + .058; k.box ((-.49, .52, z0 + .030), (.40, .30, .055), 'grey', ch=.006)
+	for a_ in (1, -1):
+		for b_ in (1, -1): k.bolt ((-.49 + a_ * .185, .52 + b_ * .135, zp - .001), Z, .0055, .003)
+	for i in range (4): x = -.62 + .087 * i; k.turn ((x, .575, zp - .003), Z, [(.031, 0), (.031, .004), (.026, .005), (.026, .018), (.0225, .021), (.0205, .009), (0, .009, 'dark')], 20, 'alu' if i % 2 else 'brass')
+	for i, t_ in enumerate (('28V A', '28V B', 'DATA', 'COOLANT')): k.label ((-.62 + .087 * i, .632, zp - .0004), Z, Y, .062, .030, [t_], fg='white', bg='black')
+	for i in range (3): k.box ((-.60 + .11 * i, .455, zp + .002), (.074, .050, .010), 'dark', ch=.002); k.box ((-.60 + .11 * i, .455, zp + .010), (.012, .026, .010), 'whitemark', ch=0)
+	k.label ((-.49, .402, zp - .0004), Z, Y, .240, .030, ['PAYLOAD SERVICES'], fg='white', bg='black')
+	for i in range (3): k.pipe ([(-.60 + .11 * i, .38, z0 + .032), (-.60 + .11 * i, .27, z0 + .046), (-.60 + .11 * i, -.40, z0 + .046), (-.60 + .11 * i, fl + .03, z0 + .046)], .0095, 10, ('braid', 'braid', 'black')[i], bend=.05); [k.pclip ((-.60 + .11 * i, y, z0 + .046), Y, Z, .0095) for y in (.10, -.12, -.34)]
+	xb, yb = .985, .52; k.box ((xb, yb, z1 - .018), (.36, .42, .030), 'white', ch=.005); [k.bolt ((xb + x, yb + y, z1 - .0325), -Z, .0055, .003) for x in (-.16, 0, .16) for y in (-.19, .19)]
+	for y in (.10, -.10): k.turn ((xb - .188, yb + y - .025, z1 - .018), Y, [(0, 0), (.007, 0), (.007, .050), (0, .050)], 8, 'steel')
+	k.label ((xb, yb + .13, z1 - .0332), -Z, Y, .240, .060, ['BAY JUNCTION BOX', 'DISCONNECT BEFORE OPENING'], fg='black', bg='yellow'); k.pipe ([(xb - .07, yb - .02, z1 - .03), (xb - .07, yb - .02, z1 - .062), (xb + .07, yb - .02, z1 - .062), (xb + .07, yb - .02, z1 - .03)], .0075, 10, 'yellow')
+	# handholds on the walls, between the frames
+	for a, b in zip (fz, fz[1:]):
+		m = (a + b) / 2; r.pipe ([(xh - .010, .26, m - .17), (xh - .062, .26, m - .17), (xh - .062, .26, m + .17), (xh - .010, .26, m + .17)], .0095, 10, 'yellow', bend=.022)
+		for q in (1, -1): r.turn ((xh - .011, .26, m + q * .17), -X, [(.024, 0), (.022, .004), (.011, .008)], 12, 'alu')
 	# lamps: three each side, under the longeron, looking in and down
 	for i in (0, 2, 5):
 		z = z0 + (z1 - z0) * (i + (1.0 if i < 5 else 0.0)) / 6
-		p = Vector ((xh - .030, .62, z)); d = Vector ((-1, -.75, 0)); r.box ((xh - .012, .62, z), (.022, .09, .16), 'alu', ch=.004)
+		p = Vector ((xh - .030, .62, z)); d = Vector ((-1, -.75, 0)); r.box ((xh - .012, .62, z), (.022, .09, .16), 'alu', ch=.004); r.pipe ([(xh - .018, .665, z + .05), (xh - .018, .74, z + .05), (xh - .018, .80, z + .02), (xh - .018, .97, z + .02)], .0050, 7, 'black', bend=.03)
 		bar_lamp (r, lb, p + Vector ((-.012, 0, 0)), d, Z, .24, w=.050, depth=.026); S.lamp2 ('Bay%d' % (1 + (0, 2, 5).index (i)), 'bay', p + d * .03, d, 'LampBay')
-	# --- the doors: goosenecks, frames, the centre line's latches, the seal
+	# --- the doors: honeycomb panels between machined ribs, goosenecks, the centre line's latches, the seal
 	for seg, a, b in (('_a', zm, z1), ('_b', z0, zm)):
 		d = bpy.data.objects['BayDoorR' + seg]; I = Inner (d.name); g = Kit ()
+		n = 4; rz = [a + (b - a) * i / n for i in range (n + 1)]; rx = [.105, .62, 1.135]
+		at = lambda u, w: (w, H.y - .5, u)
+		for za, zb in zip (rz, rz[1:]):
+			ia, ib = za + (.030 if za == a else .013), zb - (.030 if zb == b else .013)
+			for xa, xb in zip (rx, rx[1:]): lined (g, I, at, [ia, ib], steps (xa + .013, xb - .013, 5), Y, .0100, 'honey')
+		for i, z in enumerate (rz):          # (the ribs: a web with a cap)
+			zz = z + (.016 if i == 0 else -.016 if i == n else 0)
+			P, N = I.run ((xh - .05, H.y - .5, zz), (.035, H.y - .5, zz), Y, 5); g.strip (P, N, .006, .020, 'web'); g.strip ([p + m * .019 for p, m in zip (P, N)], N, .026, .0035, 'web')
+		for x in rx:
+			P, N = I.run ((x, H.y - .5, a + .012), (x, H.y - .5, b - .012), Y, 6); g.strip (P, N, .022, .0130, 'web')
 		for z in hz:
 			if not a < z < b: continue
-			P, N = I.run ((xh - .10, H.y - .5, z), (xh - .50, H.y - .5, z), Y, 3)
-			g.gooseneck ((H.x, H.y - .004, z), Z, P, -Y, w=.024, h=.040, eye=.015)
-		n = 6
-		for i in range (n):
-			z = a + (b - a) * (i + .5) / n
-			if min (abs (z - q) for q in hz) < .06: z += .10
-			P, N = I.run ((xh - .05, H.y - .5, z), (.03, H.y - .5, z), Y, 6); g.strip (P, N, .016, .024, 'primer', lip=.014)
-		for x in (.42, .82):
-			P, N = I.run ((x, H.y - .5, a + .03), (x, H.y - .5, b - .03), Y, 6); g.strip (P, N, .014, .016, 'primer', lip=.012)
-		P, N = I.run ((.012, H.y - .5, a + .01), (.012, H.y - .5, b - .01), Y, 4); g.strip (P, N, .016, .010, 'seal')
-		for t in (.2, .5, .8):          # (latches: the hook's housing, a roller, the pushrod between them)
-			z = a + (b - a) * t; q, m = I.at ((.075, H.y - .5, z), Y)
-			g.box (q + m * .020, (.090, .040, .070), 'alu', ch=.005); g.cyl (q + m * .036 + Vector ((-.050, 0, -.040)), q + m * .036 + Vector ((-.050, 0, .040)), .010, 12, 'yellow')
-		P, N = I.run ((.11, H.y - .5, a + (b - a) * .2), (.11, H.y - .5, a + (b - a) * .8), Y, 3); g.pipe ([p + m * .044 for p, m in zip (P, N)], .007, 8, 'steel')
+			P, N = I.run ((xh - .10, H.y - .5, z), (xh - .50, H.y - .5, z), Y, 4)
+			g.gooseneck ((H.x, H.y - .004, z), Z, P, -Y, w=.024, h=.036, eye=.012)
+			g.eye ((H.x, H.y - .019, z), Z, .0125, .030, 'steel')
+			for q in (0, 1, 2):          # (its feet, bolted through the panel)
+				p, m = P[1 + q], N[1 + q]; g.box (p + m * .012, (.090, .006, .044), 'alu', u=Z, v=m, ch=.002)
+				for w in ((1, -1)[q % 2],): g.bolt (p + m * .015 + Z * w * .034, m, .0060, .0045)
+		P, N = I.run ((.012, H.y - .5, a + .01), (.012, H.y - .5, b - .01), Y, 4); g.strip (P, N, .016, .010, 'seal'); P, N = I.run ((.034, H.y - .5, a + .01), (.034, H.y - .5, b - .01), Y, 4); g.strip (P, N, .012, .0065, 'alu')
+		for t in (.2, .5, .8):          # (latches: a housing with its two rollers and hook, a bellcrank on the pushrod between them)
+			z = a + (b - a) * t; q, m = I.at ((.070, H.y - .5, z), Y); e = X
+			g.box (q + m * .0045, (.105, .007, .098), 'alu', u=e, v=m, ch=.002); [g.bolt (q + m * .008 + e * x_ + Z * z_, m, .0045, .003) for x_ in (-.042, .044) for z_ in (-.040, .040)]
+			for w in (1, -1): g.plate ([(-.048, .006), (-.050, .030), (-.036, .040), (.020, .040), (.040, .020), (.042, .006)], q + Z * w * .026, e, m, .006, 'alu')
+			g.cyl (q + m * .030 - e * .040 - Z * .034, q + m * .030 - e * .040 + Z * .034, .0055, 10, 'steel'); g.turn (q + m * .030 - e * .040 - Z * .014, Z, [(0, 0), (.0125, 0), (.0125, .028), (0, .028)], 14, 'yellow'); g.cyl (q + m * .026 + e * .016 - Z * .032, q + m * .026 + e * .016 + Z * .032, .0050, 10, 'steel')
+			g.plate ([(-.020, .016), (-.012, .036), (.016, .032), (.030, .038), (.034, .030), (.018, .018)], q + Z * .0, e, m, .012, 'steel')
+		P, N = I.run ((.094, H.y - .5, a + (b - a) * .2), (.094, H.y - .5, a + (b - a) * .8), Y, 3); g.pipe ([p + m * .036 for p, m in zip (P, N)], .0065, 10, 'steel')
+		for t in (.35, .65): q, m = I.at ((.094, H.y - .5, a + (b - a) * t), Y); g.box (q + m * .024, (.016, .028, .020), 'alu', u=X, v=m, ch=0); g.turn (q + m * .036 - Z * .012, Z, [(.0065, 0), (.0115, .001), (.0115, .023), (.0065, .024)], 12, 'alu')
+		q, m = I.at ((.36, H.y - .5, a + .14 * (b - a)), Y); g.label (q + m * .0102, m, X, .16, .060, ['NO HANDHOLD', 'RADIATOR COATING'], fg='red', bg='white')
 		S.reg (g.object (d.name + '_mech', col, like=d)); S.twin.append (bpy.data.objects[d.name + '_mech'])
+
+def bay_lining (S, BAY, H, fz):
+	"""the bay's lining: beta cloth quilts laced over walls, floor and bulkheads between the frames, the cover over the main wheel's well"""
+	X, Y, Z = Vector ((1, 0, 0)), Vector ((0, 1, 0)), Vector ((0, 0, 1)); r, k = S.r, S.k
+	z0, z1, xh, fl = BAY['z0'], BAY['z1'], BAY['hinge'], BAY['floor']; g = .006; T = .0085
+	def quilt (c, u, v, w, h, n, t=T): r.pad (c, u, v, w, h, t, 'quilt', n=n)
+	ed = [z0 + .006] + [q for f in fz for q in (f - .056, f + .056)] + [z1 - .006]; bays = list (zip (ed[::2], ed[1::2]))
+	for a, b in bays:          # (the walls)
+		m = (a + b) / 2
+		for lo, hi in ((-.586, -.180), (-.050, .440), (.448, .925)): quilt ((xh, (lo + hi) / 2, m), Z, Y, b - a, hi - lo, -X)
+		r.pad ((xh, 1.082, m), Z, Y, b - a, .285, .0022, 'web', n=-X); r.pad ((xh, 1.2735, m), Z, Y, b - a + .110, .056, .0022, 'web', n=-X)
+	wa, wb = -1.062, -.138          # (the wheel well comes up through the floor here: a sheet cover over it)
+	r.pad ((.895, fl, (wa + wb) / 2), Z, X, wb - wa, .702, .0445, 'sheet', n=Y, bev=.012)
+	r.label ((.80, fl + .0447, wa + .16), Y, X, .160, .060, ['MAIN GEAR WELL', 'NO STEP  NO LOAD'], fg='black', bg='yellow')
+	cells = [z0 + .006] + [f for f in fz] + [z1 - .006]
+	for i, (a, b) in enumerate (zip (cells, cells[1:])):          # (the floor: beside the keel, under the frames' feet and between them)
+		a_, b_ = a + (.114 if i else 0), b - (.114 if i < 6 else 0)
+		quilt ((.076 + .2515, fl, (a + b) / 2), Z, X, b - a - g, .497, Y)
+		k.pad ((0, fl, (a_ + b_) / 2), Z, X, b_ - a_, .140, T, 'quilt', n=Y)
+		for c, d in ((a, b),) if b < wa or a > wb else ((a, wa - .004),) if a < wa < b else ((wb + .004, b),) if a < wb < b else ():
+			if d - c > .06: quilt ((.658 + .163, fl, (c + d) / 2), Z, X, d - c - g, .326, Y)
+	for a, b in bays:
+		for c, d in ((a, b),) if b < wa or a > wb else ((a, min (b, wa - .004)), (max (a, wb + .004), b)):
+			if d - c > .06: quilt ((1.116, fl, (c + d) / 2), Z, X, d - c, .252, Y)
+	for lo, hi in ((-.586, .238), (.264, .788), (.814, 1.215)):          # (the bulkheads)
+		m, h = (lo + hi) / 2, hi - lo
+		k.pad ((0, m, z0), X, Y, .476, h, T, 'quilt', n=Z)
+		for a, b in ((.262, .738), (.774, 1.240)): quilt (((a + b) / 2, m, z0), X, Y, b - a, h, Z)
+		for a, b in ((.452, .738), (.774, 1.240)): quilt (((a + b) / 2, m, z1), X, Y, b - a, h, -Z)
+	for z, n in ((z0, Z), (z1, -Z)):          # (above the doors' hinges: up under their curve)
+		xs = [.004, .30, .60, .85, 1.05, 1.20]; tops = [S.deck_y (Vector ((x, 1.3, z + n.z * .05))) - .080 for x in xs]
+		P = [[Vector ((x, 1.232 + (max (t, 1.245) - 1.232) * f, z)) for x, t in zip (xs, tops)] for f in (0, 1)]; g_ = [[n] * len (xs)] * 2; r.shell (P, g_, T, 'quilt')
+		P = [[Vector ((x, max (t, 1.245) + h, z)) for x, t in zip (xs, tops)] for h in (.002, .040)]; r.shell (P, g_, .0015, 'web')          # (the doors' landing over them)
+	k.pad ((0, 1.158, z1), X, Y, .880, .114, T, 'quilt', n=-Z)
+	r.pad ((.4245, .318, z1), Y, X, 1.560, .047, .0045, 'web', n=-Z); k.pad ((0, 1.0845, z1), X, Y, .800, .027, .0045, 'web', n=-Z); k.pad ((0, -.529, z1), X, Y, .800, .130, .0045, 'web', n=-Z)          # (the airlock door's coaming)
+	for f in fz: r.pad ((xh, 1.205, f), Z, Y, .110, .080, .0020, 'web', n=-X)          # (the wall over the frames' heads)
+
+def latch (r, z, BAY):
+	"""a latch for a payload's trunnion on a frame's cap: base, two jaws round the roller bearing, its gearbox, the guides that lead the trunnion in"""
+	X, Y, Z = Vector ((1, 0, 0)), Vector ((0, 1, 0)), Vector ((0, 0, 1)); x = .955
+	r.box ((.978, .900, z), (.030, .170, .108), 'alu', ch=.005)
+	for a in (1, -1):
+		for b in (1, -1): r.bolt ((.9632, .900 + a * .072, z + b * .042), -X, .0065, .005)
+	circle = lambda y, q, a0, a1, n: [(q * math.cos (math.radians (a0 + (a1 - a0) * i / n)), y + q * math.sin (math.radians (a0 + (a1 - a0) * i / n))) for i in range (n + 1)]
+	r.plate (circle (.985, .044, 180, 360, 10) + circle (.985, .024, 0, -180, 8), (x, 0, z), Z, Y, .034, 'alu', ch=.003)          # (the cradle)
+	r.box ((x, .925, z), (.034, .050, .060), 'alu', ch=.004)
+	r.turn ((x - .0175, .985, z), X, [(.0235, 0), (.0235, .035), (.0175, .035), (.0175, 0)], 20, 'brass', closed=True)
+	for s in (1, -1):          # (the jaws, open; the ramps outside them)
+		r.plate ([(s * .026, .985), (s * .046, .985), (s * .049, 1.012), (s * .038, 1.036), (s * .026, 1.030), (s * .034, 1.008)], (x, 0, z), Z, Y, .016, 'steel', ch=.002)
+		r.plate ([(s * .036, .960), (s * .052, .960), (s * .054, 1.030), (s * .047, 1.043), (s * .043, 1.030)], (x + .015, 0, z), Z, Y, .007, 'yellow'); r.plate ([(s * .036, .960), (s * .052, .960), (s * .054, 1.030), (s * .047, 1.043), (s * .043, 1.030)], (x - .015, 0, z), Z, Y, .007, 'yellow')
+		r.cyl ((x - .018, .975, z + s * .040), (x + .018, .975, z + s * .040), .0065, 10, 'steel')
+	r.turn ((x + .006, .842, z - .046), Z, [(0, 0), (.017, 0), (.018, .002), (.018, .060), (.0145, .062), (.0145, .090), (0, .090)], 18, 'white'); r.box ((x + .006, .868, z), (.034, .044, .040), 'dark', ch=.003)
+	r.pipe ([(x + .006, .842, z - .046), (x + .006, .842, z - .068), (x + .016, .800, z - .066), (1.01, .760, z - .062)], .0050, 7, 'black', bend=.02)
+	r.label ((.9936, .780, z), -X, Y, .080, .032, ['PAYLOAD LATCH'], fg='white', bg='black')
 
 # ================================================================ the radiator
 
@@ -567,19 +780,26 @@ def radiator (col, S, RAD):
 	# in the well, under the folded panels: feed and return headers, cross ribs, the pump unit, the swivels at the hinge
 	fy = -.13
 	W = lambda x, z, h=0.0: at (Vector ((x, R1.y, R1.z)), z) + up * (fy + h)
+	IW = Inner ('RadiatorWellR')
+	def F (x, z, h=0.0):          # (on the well's own floor, which falls outboard: the folded panels and their blanket pass close above)
+		q, n = IW.at (W (x, z, .055), -up); w = W (x, z)
+		return (q if q is not None and abs ((q - w).dot (up)) < .09 else w) + up * (.0015 + h)
+	XW = steps (.05, xe - .05, 5)
 	for i in range (7):
 		z = z0 + .30 + i * (z1 - z0 - .6) / 6
-		r.strip ([W (.05, z), W (xe - .03, z)], up, .016, .014, 'primer', lip=.012)
+		r.strip ([F (x, z) for x in XW], up, .005, .012, 'web'); r.strip ([F (x, z + .007, .0115) for x in XW], up, .020, .0028, 'web')
+		if i < 6:          # (the well's floor between the ribs, sheeted)
+			zn = z + (z1 - z0 - .6) / 6; r.shell ([[F (x, w) for x in XW] for w in (z + .007, (z + zn) / 2, zn - .007)], [[up] * len (XW)] * 3, .0018, 'sheet')
 	for x, fin, rr in ((.19, 'copper', .0125), (.24, 'blue', .0125), (.62, 'alu', .009)):
-		r.pipe ([W (x, z0 + .06, rr + .001), W (x, z1 - .06, rr + .001)], rr, 10, fin)
-		for i in range (4): r.clamp (W (x, z0 + .40 + i * 1.05, rr), ax, up, rr, 'dark')
+		r.pipe ([F (x, w, rr + .001) for w in steps (z0 + .06, z1 - .06, 6)], rr, 10, fin)
+		for i in range (4): r.clamp (F (x, z0 + .40 + i * 1.05, rr), ax, up, rr, 'dark')
 	sw = [z0 + .20, (z0 + z1) / 2 - .16, (z0 + z1) / 2 + .16, z1 - .20]
 	for i, z in enumerate (sw):
 		fin = 'copper' if i % 2 else 'blue'; x = .19 if i % 2 else .24; sg = 1 if i in (0, 2) else -1
 		H = at (R1, z) - up * .012
 		r.turn (H, ax, [(0, -.026), (.0115, -.026), (.0115, -.012), (.0145, -.012), (.0145, .012, 'brass'), (.0115, .012), (.0115, .026), (0, .026)], 14, 'steel')
 		e = H - ax * (sg * .038)
-		r.pipe ([H - ax * (sg * .020), e, e - up * .070 + X * .010, W (x, z - sg * .038, .013)], .0075, 8, fin, bend=.02)
+		r.hose ([H - ax * (sg * .024), e, e - up * .104 + X * .004, F (x, z - sg * .038, .009)], .0070, 'braid', bend=.03, nut=fin, seg=2)
 	for z in (z0 + .55, z0 + 1.15, z0 + 1.55, z1 - 1.55, z1 - 1.15, z1 - .55):          # (hinge knuckles on the spine)
 		H = at (R1, z) - up * .010; r.cyl (H - ax * .045, H + ax * .045, .0105, 12, 'alu'); r.box (H - up * .045 + X * -.010, (.018, .070, .070), 'alu', u=X, v=up, ch=.003)
 	# --- on the panels: panel 1 swivel arms and manifolds on its under side, panel 2's on its upper (inner) side
@@ -609,17 +829,27 @@ def radiator (col, S, RAD):
 				q = at (Vector ((x0 + (x1 - x0) * i / 3, R1.y, R1.z)), za_ + (zb_ - za_) * i / 3) + up * .02; h, m = I2.at (q, -up)
 				if h is not None: P.append (h); N.append (m)
 			return P, N
-		for fn, kk in ((under1, a), (over2, b)):
-			for x in (.10, xe - .10):
-				P, N = fn (x, za + .05, x, zb - .05)
-				if len (P) > 2: kk.strip (P, N, .022, .0055, 'copper' if x < .5 else 'blue', ch=.002)
-			for i in range (6):
-				x = .20 + i * (xe - .36) / 5
-				P, N = fn (x, za + .07, x, zb - .07)
-				if len (P) > 2: kk.strip (P, N, .008, .0035, 'alu', ch=.001)
-			for z in (za + .035, zb - .035):
-				P, N = fn (.06, z, xe - .08, z)
-				if len (P) > 2: kk.strip (P, N, .030, .0050, 'white', ch=.002)
+		# (honeycomb panels on the two faces that look at each other when folded; a foil blanket on the back of the outer panel)
+		def grid (I, d, lift, x0, x1, za_, zb_, t, fin, kk, nx=5, off=.0022):
+			P, N = [], []
+			for z in steps (za_, zb_, 3):
+				for cut in range (12):          # (the panel's corners are drawn in)
+					q = [I.at (at (Vector ((x, R1.y, R1.z)), z) + up * lift, up * d) for x in steps (x0, x1 - .03 * cut, nx)]
+					if all (p is not None for p, _ in q): break
+				else: return
+				P.append ([p + m * off for p, m in q]); N.append ([m for _, m in q])          # (clear of the skin, which bows between these points)
+			kk.shell (P, N, t, fin)
+		zz = steps (za + .014, zb - .014, 2)
+		for z_, y_ in zip (zz, zz[1:]):
+			grid (I1, 1, -.20, .075, xe - .045, z_ + .006, y_ - .006, .0020, 'honey', a, 5, off=.0012); grid (I2, -1, .02, .075, xe - .045, z_ + .006, y_ - .006, .0020, 'honey', b, 5, off=.0012)
+			grid (I2, 1, -.30, .045, xe - .040, z_ + .003, y_ - .003, .0012, 'mli', b, off=.0014)
+		for fn, kk, xo, ho in ((under1, a, xe - .032, .0032), (over2, b, xe - .046, .0014)):          # (edge members: the manifolds along both sides, the closing strips)
+			for x in (.060, xo):
+				P, N = fn (x, za + .02, x, zb - .02)
+				if len (P) > 2: kk.strip (P, N, .016, ho, 'copper' if x < .5 else 'blue', ch=0)
+			for z in (za + .008, zb - .008):
+				P, N = fn (.06, z, xe - .02, z)
+				if len (P) > 2: kk.strip (P, N, .012, .0045, 'alu', ch=.001)
 		# the outer hinge: knuckles and a swivel, coaxial with it, in the slot between the panels' edges
 		for j, z in enumerate ((za + .30, za + .98, (za + zb) / 2 + .02, zb - .30)):
 			H = at (R2, z) - X * .004 - up * .0125          # (flush: nothing stands out of the closed panels)
@@ -707,6 +937,13 @@ def dock (col, S, NOSEP, W, YLE):
 	for i in range (24):
 		a = 2 * math.pi * (i + .5) / 24; q = C + rad (a) * (rw + .042)
 		if S.nose_room (q, .012): st.bolt (q, Z, .007, .006)
+	for i in range (24):          # (ribs out to the skin)
+		a = 2 * math.pi * i / 24; l_ = 0
+		while l_ < .30 and S.nose_room (C + rad (a) * (rw + .036 + l_ + .020), .022): l_ += .015
+		if l_ > .06: st.strip ([C + rad (a) * (rw + .030), C + rad (a) * (rw + .030 + l_)], Z, .005, .014, 'web')
+	for i in range (24):
+		q_ = [2 * math.pi * (i + j / 2) / 24 for j in range (3)]
+		if all (S.nose_room (C + rad (a) * (rw + .085), .028) for a in q_): st.pipe ([C + rad (a) * (rw + .075) + Z * .020 for a in q_], .0065, 6, 'orange', caps=False)
 	for i in range (8):          # (tracks along the tunnel's wall behind the stowed ring, with a guide block at the end)
 		a = 2 * math.pi * (i + .5) / 8
 		st.strip ([C + rad (a) * rw + Z * -.36, C + rad (a) * rw + Z * -.46], -rad (a), .030, .012, 'alu', lip=.010)
@@ -747,17 +984,28 @@ def dock (col, S, NOSEP, W, YLE):
 					k.cyl (b - ax * .044, b + ax * .046, .0050, 8, 'steel')
 				return make
 			S.twin += K.brace (col, 'NoseLinkR', pt, A, E, (0, 1, 0), .168, .168, -1, link (.010, 0), link (.008, -.012))
-		for z in (9.02, 9.42, 9.86, 10.18):
+		zr = (9.02, 9.42, 9.86, 10.18)
+		def rim (a, z, off=.012):          # (the petal's inner face at the angle a round the port's axis)
+			q, n = I.at (Vector ((s * .012, YLE, z)), (s * math.sin (a), math.cos (a), 0)); return (q, -Vector ((s * math.sin (a), math.cos (a), 0))) if q is not None and q.x * s > .008 else (None, None)
+		for z in zr:
 			P2, N2 = [], []
-			for i in range (11):
-				a = math.pi * (i + .5) / 11; q, n = I.at (Vector ((s * .012, YLE, z)), (s * math.sin (a), math.cos (a), 0))
-				if q is not None and q.x * s > .008: P2.append (q); N2.append (-Vector ((s * math.sin (a), math.cos (a), 0)))
-			if len (P2) > 3: g.strip (P2, N2, .014, .018 if z < 10 else .012, 'primer', lip=.011)
+			for i in range (15):
+				q, n = rim (math.pi * (i + .5) / 15, z)
+				if q is not None: P2.append (q); N2.append (n)
+			if len (P2) > 3: g.strip (P2, N2, .005, .018 if z < 10 else .012, 'web'); g.strip ([p + n * (.017 if z < 10 else .011) for p, n in zip (P2, N2)], N2, .020, .003, 'web')
+		for za, zb in zip ((8.95,) + zr, zr + (10.40,)):          # (blankets between the frames)
+			for i0 in range (1, 13, 3):
+				P2, N2 = [], []
+				for z in steps (za + .016, zb - .016, 2):
+					q = [rim (math.pi * (i0 + .10 + .933 * j) / 14, z) for j in range (4)]
+					if any (p is None for p, _ in q): break
+					P2.append ([p + n * .001 for p, n in q]); N2.append ([n for _, n in q])
+				if len (P2) == 3: g.shell (P2, N2, .006, 'quilt')
 		for z, up in ((9.10, 1), (9.62, 1), (9.10, -1), (9.62, -1)):
-			q, n = I.at (Vector ((s * .035, YLE, z)), (0, up, 0))
+			q, n = I.at (Vector ((s * .043, YLE, z)), (0, up, 0))
 			if q is None: continue
-			g.box (q - Y * up * .016, (.050, .032, .070), 'steel', ch=.004)
-			if s > 0: g.cyl (q - Y * up * .024 + Vector ((-s * .034, 0, -.02)), q - Y * up * .024 + Vector ((s * .0, 0, -.02)), .007, 10, 'yellow')
+			g.box (q - Y * up * .004, (.072, .008, .100), 'alu', ch=0); [g.plate ([(-.040, 0), (-.034, .030), (.020, .034), (.036, .020), (.040, 0)], q - Y * up * .008 + X * w * .019, Z, -Y * up, .008, 'alu') for w in (1, -1)]; [g.bolt (q - Y * up * .008 + X * w * .030 + Z * w2 * .040, -Y * up, .0045, .003) for w in (1, -1) for w2 in (1, -1)]; g.cyl (q - Y * up * .028 - X * .027 + Z * .006, q - Y * up * .028 + X * .027 + Z * .006, .006, 10, 'steel')
+			if s > 0: g.cyl (q - Y * up * .024 + Vector ((-s * .034, 0, -.02)), q - Y * up * .024 + Vector ((-s * .006, 0, -.02)), .007, 10, 'yellow')
 		q, n = I.at (Vector ((s * .02, YLE, 9.3)), (s, 0, 0))
 		g.pipe ([p for p in [I.at (Vector ((s * .02, YLE + .12, z)), (s, 0, 0))[0] - X * s * .012 for z in (8.98, 9.3, 9.6, 9.85)]], .006, 7, 'orange')
 		S.reg (g.object ('Nose%s_mech' % side, col, like=pt))
@@ -769,9 +1017,9 @@ def engines (col, S, ENG, HINGE, SURF, YLE, RCS_INFO, RETRO, FIN_DENSE, FIN):
 	r = S.r; e = ENG
 	c = Vector ((e['x'], e['y'], 0))
 	# --- the bells' manifolds, feeds, hoops and gimbal jacks; the thruster ports' liners, injectors and bolts (dgv_bells.py)
-	r.absorb (DB.bells (e), 'pale')
+	DB.bells (r, e)
 	skin = Inner (*[o.name for o in col.objects if o.type == 'MESH' and not o.get ('dgv_mech') and "dgv_anim" not in o and o.data.materials and o.data.materials[0].name in ('skin', 'tps', 'tps2', 'panel')])
-	S.k.absorb (DB.rcs ([(Vector (t['pos']), S.port_n[t['name']]) for t in RCS_INFO], skin.at), 'pale')
+	DB.rcs (S.k, [(Vector (t['pos']), S.port_n[t['name']]) for t in RCS_INFO], skin.at)
 	# --- the retro engines, behind their covers
 	for t in RETRO:
 		s = 1 if t['pos'][0] > 0 else -1; k = S.k
@@ -792,8 +1040,8 @@ def engines (col, S, ENG, HINGE, SURF, YLE, RCS_INFO, RETRO, FIN_DENSE, FIN):
 	def rotary (k, a, d, ln, R, fin='carbon', ends='dark'):
 		"""a geared rotary actuator, ln long about a along d"""
 		h = ln / 2 - .006
-		k.turn (a, d, [(R * .45, -h), (R * .94, -h, ends), (R, -h + .010, ends), (R, -h * .14), (R * .9, -h * .10, ends), (R * .9, h * .10, ends), (R, h * .14), (R, h - .010),
-		                (R * .94, h, ends), (R * .45, h, ends)], 28, fin)
+		k.turn (a, d, [(R * .45, -h), (R * .94, -h, ends), (R, -h + .010, ends), (R, -h * .14), (R, h - .010),
+		                (R * .94, h, ends), (R * .45, h, ends)], 16, fin)
 	for x in S.elevon_at: rotary (r, Vector ((x, YLE, HINGE)), X, .19, .078)
 	xa, xb = SURF['elevon']
 	for x in [xa + .10, (S.elevon_at[0] + S.elevon_at[1]) / 2, xb - .10]:
@@ -812,7 +1060,7 @@ def engines (col, S, ENG, HINGE, SURF, YLE, RCS_INFO, RETRO, FIN_DENSE, FIN):
 	# (the hinge's knuckles)
 	for i in range (7):
 		x = SURF['brake'][0] + .12 + i * (SURF['brake'][1] - SURF['brake'][0] - .24) / 6
-		for s in (1, -1): r.cyl ((x - .045, YLE + s * .0585, HINGE - .010), (x + .045, YLE + s * .0585, HINGE - .010), .0085, 10, 'steel')
+		for s in (1, -1): r.cyl ((x - .045, YLE + s * .0585, HINGE - .010), (x + .045, YLE + s * .0585, HINGE - .010), .0085, 6, 'steel')
 
 BRAKE_RAM = dict (r=.012, f=.035, m=.011, w=.026)          # the air brakes' rams: radius, their pins' distance from the parting plane (foot, eye), half the slot's width
 
@@ -930,6 +1178,58 @@ def cabin (col, S, EYE):
 
 # ================================================================ all of it
 
+def bell_skins (t0=.045, t1=.965):
+	"""the bells' own outer skin goes where the tube wall (dgv_bells) covers it"""
+	import dgv_build as D
+	n = 0; E = D.ENG
+	for q in 'LR':
+		o = bpy.data.objects['Bell' + q]; bm = bmesh.new (); bm.from_mesh (o.data); s = 1 if q == 'R' else -1; dead = []
+		for f in bm.faces:
+			p = [L.B (o.matrix_world @ v.co) - Vector ((s * E['x'], E['y'], 0)) for v in f.verts]; N = L.B (o.matrix_world.to_3x3 () @ f.normal); c = sum (p, Vector ()) / len (p)
+			t = [(v.z - E['throat']) / (E['exit'] - E['throat']) for v in p]
+			if min (t) > t0 - .03 and max (t) < t1 + .02 and N.x * c.x + N.y * c.y > 0 and min (math.hypot (v.x, v.y) - DB.bell_r (E, w) for v, w in zip (p, t)) > -.004: dead.append (f)
+		n += sum (len (f.verts) - 2 for f in dead); bmesh.ops.delete (bm, geom=dead, context='FACES'); bm.to_mesh (o.data); bm.free ()
+	return n
+
+def buried (col):
+	"""takes away the faces nobody can see: inside another solid, or lying on one (box bottoms, bolt heads' undersides, pipe ends).
+	The fixed parts are judged together with the hull, every door open and nothing in the wells: there a face from which no way
+	leads outside goes too. Each moving part is judged on its own. Before the unwrap, so that they cost no texels either"""
+	from mathutils.bvhtree import BVHTree
+	NEAR = .010; fixed = [o for o in col.objects if o.name.startswith ('Mech')]; rest = [o for o in col.objects if o.get ('dgv_mech') and o not in fixed and o.name.split ('_')[0] not in ('Console',)]
+	ga = math.pi * (3 - math.sqrt (5)); rays = [(math.sqrt (1 - z * z) * math.cos (ga * i), math.sqrt (1 - z * z) * math.sin (ga * i), z) for i in range (22) for z in ((i + .8) / 22.6,)][::-1]; n = 0; many = [(math.sqrt (1 - z * z) * math.cos (ga * i), math.sqrt (1 - z * z) * math.sin (ga * i), z) for i in range (90) for z in ((i + .6) / 91,)][::-1]; tot = {}
+	for group in [fixed] + [[o] for o in rest]:
+		if not group: continue
+		vs, ps = [], []
+		hide = [bpy.data.objects[n_] for n_ in (('Hull', 'HullTps', 'Inner', 'Tps2', 'BellL', 'BellR', 'Dark', 'ThroatL', 'ThroatR') if group is fixed else (group[0].get ('dgv_like', ''),)) if n_ in bpy.data.objects]          # (the skins they stand on)
+		for o in group + hide: k0 = len (vs); vs += [o.matrix_world @ v.co for v in o.data.vertices]; ps += [[k0 + i for i in p.vertices] for p in o.data.polygons if not (o.name == 'Inner' and abs (B (p.center).x) < 1.26 and -2.15 < B (p.center).z < 2.95 and max (B (o.data.vertices[i].co).y for i in p.vertices) < -.59 and p.normal.z > .9)]          # (the bay's floor cuts across the main wells under their roofs, and shows no back)
+		tree = BVHTree.FromPolygons (vs, ps, epsilon=0.0); i0 = 0
+		for o in group:
+			dead = []
+			for p in o.data.polygons:
+				q = [vs[i] for i in ps[i0 + p.index]]; c = sum (q, Vector ()) / len (q); N = (q[1] - q[0]).cross (q[2] - q[0])
+				if len (q) > 3: N = N + (q[2] - q[0]).cross (q[3] - q[0])
+				if N.length < 1e-14: dead.append (p.index); continue
+				N.normalize (); T = N.orthogonal ().normalized (); U = N.cross (T); pts = [c]
+				for a, b in zip (q, q[1:] + q[:1]): m = max (1, min (24, int ((b - a).length / .03))); pts += [a.lerp (b, j / m).lerp (c, .08) for j in range (m)]
+				def seen ():
+					for e in pts:
+						for x, y, z in rays:
+							d = T * x + U * y + N * z; h, hn, _, t = tree.ray_cast (e + N * .0003, d)
+							if h is None or (hn.dot (d) < 0 and t > NEAR): return True
+					return False
+				def open_ ():          # (a way out of the ship)
+					for e in pts:
+						for x, y, z in many:
+							if tree.ray_cast (e + N * .0003, T * x + U * y + N * z)[0] is None: return True
+					return False
+				if not seen () or (group is fixed and not open_ ()): dead.append (p.index); tot[o.name] = tot.get (o.name, 0) + len (q) - 2
+			i0 += len (o.data.polygons)
+			if dead:
+				bm = bmesh.new (); bm.from_mesh (o.data); bm.faces.ensure_lookup_table (); n += sum (len (bm.faces[i].verts) - 2 for i in dead)
+				bmesh.ops.delete (bm, geom=[bm.faces[i] for i in dead], context='FACES'); bm.to_mesh (o.data); bm.free ()
+	print ('buried', {k: v for k, v in tot.items () if v > 60}); return n
+
 class Shop:
 	"""what the builders share: the kits of the fixed parts (k: both sides as built; r: right, mirrored), the lenses,
 	the parts to mirror"""
@@ -1003,13 +1303,14 @@ class Shop:
 			o.data.materials.append (console_material () if name == 'Console' else lamp_material (LENS[name]))
 			if name in ('LampCabin', 'Console'): o["dgv_inside"] = 1
 			out.append (o)
+		print ('buried:', buried (col), 'under the jackets:', bell_skins ())
 		return out
 
 LENS = {'LampLand': 'lamp_land', 'LampDock': 'lamp_dock', 'LampFlood': 'lamp_flood', 'LampBay': 'lamp_bay', 'LampWell': 'lamp_well', 'LampCabin': 'lamp_cabin'}
 
 def build (S, D):
 	"""all the machinery (D: dgv_build). Before the fixed parts are merged; the cabin's after (cabin_parts)"""
-	col = S.col
+	col = S.col; K.LABELS.clear ()
 	for f, a in ((landing_gear, (S.lens, D.GEAR)), (wells, (D.GEAR, D.HOVER, D.EYE)), (gear_doors, (D.GEAR,)), (hover_doors, (D.HOVER,)), (bay, (D.BAY,)), (radiator, (D.RAD,)),
 	             (dock, (D.NOSEP, D.W, D.YLE)), (brake_faces, (D.SURF, D.HINGE, D.YLE)), (engines, (D.ENG, D.HINGE, D.SURF, D.YLE, D.INFO['rcs'], D.INFO['retro'], D.FIN_DENSE, D.FIN)), (hatch, ()), (floods, (S.sol,))):
 		n0 = {o.name for o in col.objects}
@@ -1058,15 +1359,10 @@ def split_bay (col, z0=-2.15, z1=2.95):
 	return n
 
 def airlock_opening (w=.80, y0=-.46, y1=1.07, z=2.82):
-	"""the outer airlock door's opening in the bay's front wall (its frame, dgv_lock.py, covers the cut's edges); the junction box
-	that hung there moves aside"""
+	"""the outer airlock door's opening in the bay's front wall (its frame, dgv_lock.py, covers the cut's edges)"""
 	n = {}
 	for name in ('BayTub', 'MechBay'):
 		o = bpy.data.objects[name]; M = o.matrix_world; inv = M.inverted (); bm = bmesh.new (); bm.from_mesh (o.data); P = lambda v: L.B (M @ v.co)
-		if name == 'MechBay':
-			for v in bm.verts:
-				p = P (v)
-				if p.z > z and .279 < p.x < .701 and .28 < p.y < .76 and not .22 < p.x < .2735: v.co = inv @ L.B (Vector ((p.x + .50, p.y, p.z)))
 		def near ():
 			out = []
 			for f in bm.faces:

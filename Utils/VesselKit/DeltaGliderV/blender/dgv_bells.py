@@ -135,47 +135,69 @@ def bell_r (E, t):
 	"""the bell's outer radius at t (0 at the throat, 1 at the exit)"""
 	return 0.22 + (E['exit_r'] - 0.22) * (1 - (1 - t) ** 2) ** 0.75
 
-def bells (E):
-	"""the right-hand bell's dressing"""
-	b = Bld ()
-	C = Vector ((E['x'], E['y'], 0)); Z = Vector ((0, 0, 1))
-	ln = E['exit'] - E['throat']
-	def at (t, deg, off=0.0):
-		a = math.radians (deg); R = bell_r (E, t) + off
-		return C + Vector ((R * math.cos (a), R * math.sin (a), E['throat'] + ln * t))
-	# the coolant manifold round the rim and its ring at the throat, two feeds down the bell between them
-	b.torus (C + Z * (E['throat'] + ln * 0.945), Z, bell_r (E, 0.945) + 0.03, 0.022, 32, 6)
-	b.torus (C + Z * (E['throat'] + ln * 0.13), Z, bell_r (E, 0.13) + 0.03, 0.017, 24, 6)
+def bells (k, E):
+	"""the right-hand bell's dressing, into a dgv_kit.Kit: the tube wall over its outside, the hoops brazed on it, the manifolds with their
+	joints, the feeds, the rolled exit, the gimbal's actuators"""
+	C = Vector ((E['x'], E['y'], 0)); Z = Vector ((0, 0, 1)); X = Vector ((1, 0, 0)); Y = Vector ((0, 1, 0))
+	ln = E['exit'] - E['throat']; W = .0045          # (W: how far the tube wall lies over the bell's own skin, whose 48 flats it hides)
+	zt = lambda t: E['throat'] + ln * t
+	rad = lambda deg: X * math.cos (math.radians (deg)) + Y * math.sin (math.radians (deg))
+	def at (t, deg, off=0.0): return C + rad (deg) * (bell_r (E, t) + W + off) + Z * zt (t)
+	T = [.03, .07, .13, .21, .31, .42, .54, .68, .83, .985]
+	k.turn (C, Z, [(bell_r (E, t) + W, zt (t)) for t in T], 72, 'jacket', exact=True)
+	re = bell_r (E, 1.0); z1 = E['exit']
+	k.turn (C, Z, [(re + W - .001, z1 + .024), (re + .022, z1 + .024), (re + .021, z1 - .004), (re + .008, z1 - .010), (re - .024, z1 - .008), (re - .0275, z1 + .014)], 72, 'pale', exact=True)          # (the rolled exit)
+	# --- the stiffening hoops: a hat section with feet brazed to the tubes, joined by a clamp
+	for t in (.336, .58, .82):
+		z = zt (t); r = lambda dz: bell_r (E, (z + dz - E['throat']) / ln) + W
+		k.turn (C, Z, [(r (.021) + .0010, z + .021), (r (.012) + .0036, z + .012), (r (.008) + .0165, z + .008), (r (-.008) + .0165, z - .008), (r (-.012) + .0036, z - .012), (r (-.021) + .0010, z - .021)], 44, 'pale', exact=True)
+		for deg in (22, 202):          # (its two halves' joint: lugs and a bolt)
+			d = rad (deg); s = Z.cross (d); q = C + d * (r (0) + .020) + Z * z
+			for w in (1, -1): k.box (q + s * w * .013, (.026, .009, .020), 'pale', u=d, v=s, ch=0)
+			k.cyl (q - s * .030, q + s * .030, .0045, 8, 'steel'); k.turn (q + s * .018, s, [(.0085, 0), (.0085, .007), (0, .007)], 6, 'steel', exact=True); k.turn (q - s * .018, -s, [(.0085, 0), (.0085, .007), (0, .007)], 6, 'steel', exact=True)
+	# --- the coolant manifolds: round the rim and round the throat, each on saddles, welded from arcs
+	for t, R, n, m, joints in ((.945, .0215, 48, 12, 4), (.130, .0165, 36, 8, 2)):
+		r0 = bell_r (E, t) + .031; z = zt (t); c = C + Z * z
+		k.turn (c, Z, [(r0 + R * math.cos (2 * math.pi * i / 8), R * math.sin (2 * math.pi * i / 8)) for i in range (8)], n, 'pale', closed=True, exact=True)
+		for i in range (joints):          # (weld beads)
+			a = 360 * (i + .5) / joints + 9; d = rad (a); k.band (c + d * r0, Z.cross (d), R - .001, R + .0018, -.0025, .0025, 10, 'steel')
+		for i in range (m):
+			a = 360 * i / m + 4; d = rad (a); s = Z.cross (d); b = bell_r (E, t) + W
+			k.plate ([(b - .004, -.020), (b - .004, .020), (r0 - R * .2, R * .95), (r0 + R * .55, R * .75), (r0 + R * .1, .0), (r0 + R * .55, -R * .75), (r0 - R * .2, -R * .95)], c, d, Z, .005, 'pale')
+	# --- two feeds down the bell between them, on standoffs, with a flanged joint and a bellows for the heat's growth
 	for deg in (70, 250):
-		b.pipe ([at (0.13 + 0.815 * k / 9, deg, 0.034) for k in range (10)], 0.012, 5, bend=0)
-		for t in (0.13, 0.945): b.lathe (at (t, deg, 0.034) - Z * 0.025, at (t, deg, 0.034) + Z * 0.025, [(0.018, 0.0), (0.018, 1.0)], 8)
-	# three stiffening hoops round the bell
-	for t in (0.336, 0.58, 0.82):
-		z = E['throat'] + ln * t
-		b.ringwall (C + Z * (z + 0.014), C + Z * (z - 0.014), bell_r (E, t - 0.012) - 0.006, bell_r (E, t + 0.012) + 0.012, 40, open=(3,))
-	# the gimbal's four jacks, from the fairing's tail ring to lugs on the bell's first hoop
+		q = [at (.13 + .815 * i / 14, deg, .0275) for i in range (15)]; k.pipe (q[:3] + q[4::2] + q[-1:], .0125, 10, 'pale', bend=0, caps=False)
+		for t in (.13, .945):
+			c = at (t, deg, .0275); k.turn (c - Z * .034, Z, [(.0125, 0), (.0190, .006), (.0190, .062), (.0125, .068)], 12, 'pale', exact=True)
+		for j, h in ((3, 1), (10, 0)):
+			a, b = q[j], q[j + 1]; d = (b - a).normalized (); c = (a + b) / 2
+			if h: k.turn (c - d * .010, d, [(.0125, 0), (.0225, .0005), (.0225, .0195), (.0125, .020)], 14, 'pale', exact=True); k.bolts (c + d * .010, d, .0175, 6, .0036, .0035, 'steel'); k.bolts (c - d * .010, -d, .0175, 6, .0036, .0035, 'steel')
+			else: k.turn (c - d * .030, d, [(.0125, 0)] + [(.0185 if i % 2 else .0145, .004 + .0074 * i) for i in range (8)] + [(.0125, .060)], 10, 'steel', exact=True)
+		for t in (.25, .44, .68, .76): c = at (t, deg, .0275); d = rad (deg); s = Z.cross (d); k.box (c - d * .012, (.012, .030, .016), 'pale', u=d, v=s, ch=0); k.band (c - Z * .008, Z, .0127, .0155, 0, .016, 14, 'steel', inner=False)
+	# --- instrument leads: a thin conduit with its probes
+	q = [at (.14 + .66 * i / 10, 128, .0045) for i in range (11)]; k.pipe (q, .0036, 6, 'steel', bend=0)
+	for t in (.27, .47, .70): c = at (t, 128, .004); d = rad (128); s = Z.cross (d); k.pipe ([c, c + s * .030, c + s * .050 - d * .003], .0028, 5, 'steel', bend=.01); k.turn (c + s * .050 - d * .006, d, [(.0075, 0), (.0075, .009), (.0045, .010), (.0045, .017), (0, .017)], 6, 'brass', exact=True)
+	# --- the gimbal's four actuators, from the fairing's tail ring to lugs on the bell's first hoop
 	for deg in (45, 135, 225, 315):
-		a = math.radians (deg); e = Vector ((math.cos (a), math.sin (a), 0))
-		p0 = C + e * 0.455 + Z * -7.285; p1 = at (0.336, deg, 0.045)
-		b.lathe (p0, p1, [(0.012, 0.0), (0.012, 0.05), (0.027, 0.08), (0.027, 0.52), (0.031, 0.53), (0.031, 0.58), (0.013, 0.60), (0.013, 0.93), (0.02, 0.95), (0.02, 1.0)], 8)
-		t = Z.cross (e)
-		for s in (1, -1): b.link (p1 + t * (0.016 * s), p1 - e * 0.04 + t * (0.016 * s), 0.02, 0.022, t * 0.008, Z)
-		b.tube (p1 - t * 0.026, p1 + t * 0.026, 0.008, 6)
-		b.ball (p0, 0.024, 6, 4)
-	return b
+		e = rad (deg); t = Z.cross (e); p0 = C + e * .455 + Z * -7.285; p1 = at (.336, deg, .0405); d = (p1 - p0).normalized (); L = (p1 - p0).length; n = d.cross (t).normalized ()
+		k.turn (p0, -d, [(0, -.019), (.014, -.013), (.0195, 0), (.014, .013)], 10, 'steel', exact=True)
+		k.turn (p0, d, [(.0110, .010), (.0225, .026, 'steel'), (.0215, .046, 'seal'), (.0270, .048, 'alu'), (.0270, .064, 'alu'), (.0245, .065, 'alu'), (.0245, L * .50, 'dark'), (.0275, L * .50 + .001, 'alu'), (.0275, L * .50 + .015, 'alu'), (.0165, L * .50 + .024, 'alu'), (.0118, L * .50 + .026, 'seal'), (.0118, L - .020, 'chrome'), (.0140, L - .012, 'steel')], 12, 'alu', exact=True)
+		k.eye (p1, t, .0175, .018, 'steel')
+		m = p0 + d * .072 + n * .030; k.turn (m, d, [(0, 0), (.0135, 0), (.0150, .002), (.0150, .040), (.0135, .042), (.0100, .043), (.0100, .052), (0, .052)], 10, 'dark')          # (its motor alongside)
+		k.box (p0 + d * .093 + n * .014, (.030, .022, .018), 'alu', u=d, v=n, ch=0)
+		for s in (1, -1): k.plate ([(-.024, -.022), (-.030, -.034), (.030, -.034), (.024, -.022), (.0175, .008), (.010, .0165), (-.010, .0165), (-.0175, .008)], p1 + t * (.0135 * s), Z, e, .0065, 'pale')
+		k.cyl (p1 - t * .020, p1 + t * .020, .0075, 10, 'steel'); k.turn (p1 + t * .017, t, [(.0125, 0), (.0125, .007), (.0065, .007), (.0065, .012), (0, .012)], 6, 'steel', exact=True); k.turn (p1 - t * .017, -t, [(.0125, 0), (.0125, .005), (0, .005)], 6, 'steel', exact=True)
 
-def rcs (ports, ray):
-	"""the thruster ports' liners, injector faces and flange bolts. ports: [(centre, normal)]; ray (o, d): the fixed skin"""
-	b = Bld ()
+def rcs (k, ports, ray):
+	"""the thruster ports: a coated nozzle with its lip and the injector's face, the flange's screws. ports: [(centre, normal)]; ray (o, d): the fixed skin"""
 	for p, n in ports:
 		p = V (p); n = V (n).normalized ()
 		u, w = frame (n)
-		for k in range (6):
-			a = 2 * math.pi * (k + 0.5) / 6; e = u * math.cos (a) + w * math.sin (a)
-			h, hn = ray (p + e * 0.122 + n * 0.08, -n)
+		for i in range (4):
+			a = 2 * math.pi * (i + .5) / 4; e = u * math.cos (a) + w * math.sin (a)
+			h, hn = ray (p + e * .1185 + n * .08, -n)
 			if h is None: continue
 			if hn.dot (n) < 0: hn = -hn
-			b.lathe (h - hn * 0.001, h + hn * 0.004, [(0.0065, 0.0), (0.0065, 1.0)], 5); del b.f[-2]
-		# (the nozzle's liner: a ring where the lip ends, and the injector's face at the throat)
-		b.ringwall (p - n * 0.034, p - n * 0.026, 0.050, 0.0615, 12, open=(0, 1))
-	return b
+			k.turn (h, hn, [(.0074, .0), (.0064, .0024), (0, .0024)], 6, 'steel', exact=True)
+		# (the nozzle proper stands inside the port's cone: its lip, wall, throat and the injector behind it)
+		k.turn (p, n, [(.0606, -.0070), (.0565, -.0058), (.0480, -.040), (.0170, -.106), (.0190, -.116, 'dark'), (0, -.116, 'black')], 16, 'nozzle', exact=True)

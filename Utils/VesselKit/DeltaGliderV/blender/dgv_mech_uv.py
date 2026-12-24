@@ -11,7 +11,7 @@ Each part is cut into islands of faces that look about the same way, each laid f
 turned to its longest side. A part and its mirror image share their texels (but the tyres do not: their marks
 would read backwards); bolts and the like, under 28 mm, share one small patch for each finish."""
 
-import math, os
+import json, math, os
 import bpy
 import numpy as np
 from mathutils import Vector
@@ -24,8 +24,10 @@ PAD = 2
 SMALL = 0.028          # parts under this size: a patch of plain finish
 SWATCH = 32            # texels: the patches, two for each finish (sides, tops), along the atlas's last rows
 REACH = 0.42           # an island's faces lie within this of its first [m]
+WHOLE = ('quilt', 'sheet', 'honey', 'mli', 'web')          # finishes drawn over a whole panel: it stays in one piece
 PLAIN = {'metal': 'machined', 'dark': 'nozzle', 'cabin': 'lining', 'seat': 'seat'}          # plain materials that move into the atlas
-DENSITY = {'primer': 0.6, 'copper': 0.7, 'blue': 0.7, 'orange': 0.8, 'lining': 0.38, 'seat': 0.5, 'nozzle': 0.7, 'pale': 0.8, 'panel': 0.8}
+DENSITY = {'primer': 0.6, 'copper': 0.7, 'blue': 0.7, 'orange': 0.8, 'lining': 0.3, 'seat': 0.4, 'nozzle': 0.6, 'pale': 0.8, 'panel': 0.8,
+           'quilt': 0.85, 'web': 0.8, 'sheet': 0.9, 'honey': 0.7, 'mli': 0.55, 'jacket': 3.0, 'alu': 0.85, 'placard': 2.8, 'reflect': 0.5}
 
 def _finishes (o):
 	"""each polygon's finish (index into dgv_kit.FINISH), kept on the mesh as the attribute `fin`"""
@@ -48,13 +50,14 @@ def parts (col):
 
 def _islands (o, fin):
 	"""[(faces, normal, small)]"""
-	me = o.data; P = me.polygons
+	me = o.data; P = me.polygons; names = list (K.FINISH)
 	co = [B (v.co) for v in me.vertices]
 	nb = {}
 	for p in P:
 		for e in p.edge_keys: nb.setdefault (e, []).append (p.index)
 	N = [B (p.normal) for p in P]; C = [B (p.center) for p in P]
-	seen = set (); comps = []
+	seen = set (); comps = []; th = me.attributes.get ('thin'); thin = np.zeros (len (P), np.int32)
+	if th is not None: th.data.foreach_get ('value', thin)
 	for p in P:
 		if p.index in seen: continue
 		seen.add (p.index); c = [p.index]
@@ -67,16 +70,19 @@ def _islands (o, fin):
 	for ci, c in enumerate (comps):
 		vs = {v for i in c for v in P[i].vertices}
 		ext = [max (co[v][k] for v in vs) - min (co[v][k] for v in vs) for k in range (3)]
-		if max (ext) < SMALL: out.append ((c, None, True, ci)); continue
+		if thin[c[0]]: out.append ((c, None, True, ci)); continue          # (a slender line: a plain patch)
+		if max (ext) < SMALL and fin[c[0]] != K.CELL_OF['placard']: out.append ((c, None, True, ci)); continue
 		left = set (c)
-		for s in sorted (c, key=lambda i: -P[i].area):
+		if fin[c[0]] == K.CELL_OF['jacket']: out += _sectors (co, P, c, ci); continue
+		for s in sorted (c, key=lambda i: (-round (P[i].area, 7), round (C[i].y, 3), round (C[i].z, 3), round (abs (C[i].x), 3))):
 			if s not in left: continue
-			left.discard (s); isl = [s]
+			left.discard (s); isl = [s]; one = names[fin[s]] in WHOLE
 			for i in isl:
 				for e in P[i].edge_keys:
 					for j in nb[e]:
-						if j in left and fin[j] == fin[s] and N[j].dot (N[s]) > .5 and (C[j] - C[s]).length < REACH: left.discard (j); isl.append (j)
+						if j in left and fin[j] == fin[s] and N[j].dot (N[s]) > .5 and (one or (C[j] - C[s]).length < REACH): left.discard (j); isl.append (j)
 			n = sum ((N[i] * P[i].area for i in isl), Vector ()).normalized ()
+			if one: out.append ((isl, n, False, ci)); continue
 			stack = [isl]
 			while stack:          # (an arc wastes its box: halved until it fills it better)
 				q = stack.pop (); vs = {v for i in q for v in P[i].vertices}
@@ -86,6 +92,22 @@ def _islands (o, fin):
 					if w * h > 1.1 * sum ((lambda f: f[3] * f[4]) (_flatten ([co[v] for v in {v for i in x for v in P[i].vertices}], n)) for x in (d[:m], d[m:])) + .012 * h: stack += [d[:m], d[m:]]; continue
 				out.append ((q, n, False, ci))
 	return out, co
+
+SECT = 12          # the bells' tube wall: so many equal sectors, all with the texels of one
+def _sector (p, k):
+	"""a point of either bell turned into the sector the texels are made for"""
+	import dgv_build as D
+	a = -2 * math.pi * k / SECT; c, s = math.cos (a), math.sin (a); x, y = abs (p.x) - D.ENG['x'], p.y - D.ENG['y']
+	return Vector ((D.ENG['x'] + x * c - y * s, D.ENG['y'] + x * s + y * c, p.z))
+
+def _sectors (co, P, c, ci):
+	"""the tube wall's faces as islands, one a sector and stretch of its length: [(faces, normal, sector, piece)]"""
+	import dgv_build as D
+	box = {}
+	for i in c:
+		m = sum ((co[v] for v in P[i].vertices), Vector ()) / len (P[i].vertices); a = math.atan2 (m.y - D.ENG['y'], abs (m.x) - D.ENG['x']) % (2 * math.pi)
+		z = [co[v].z for v in P[i].vertices]; box.setdefault ((int (a / (2 * math.pi) * SECT), round (min (z), 3)), []).append (i)
+	return [(f, None, ('sector', k, z), ci) for (k, z), f in sorted (box.items (), key=lambda q: ((q[0][0] - 5) % SECT, q[0][1]))]          # (sector 5 first: nothing but hoops crosses it)
 
 def _flatten (pts, n):
 	"""axes in the plane square to n, turned so that the points' box is smallest; (e1, e2, lo, w, h)"""
@@ -122,17 +144,23 @@ def unwrap (col):
 		if not o.data.uv_layers: o.data.uv_layers.new (name='UVMap')
 		one = o.name.endswith ('_tyre')
 		for faces, n, small, ci in isl:
+			if isinstance (small, tuple):
+				P = o.data.polygons; k = small[1]; turn = (lambda k: lambda p: _sector (p, k)) (k); vs = sorted ({v for i in faces for v in P[i].vertices}); key = ('jacket', round (small[2], 3))
+				if key in shared: plan.append ((o, faces, shared[key][0], shared[key][1] (k))); continue
+				n = sum ((B (P[i].normal) * P[i].area for i in faces), Vector ()).normalized (); e2 = Vector ((0, 0, 1)); e2 = (e2 - n * n.z).normalized (); e1 = n.cross (e2); q = [(co[v].dot (e1), co[v].dot (e2)) for v in vs]; lo = tuple (map (min, zip (*q))); hi = tuple (map (max, zip (*q)))
+				k0 = k; shared[key] = (len (todo), lambda k, k0=k0: (lambda p: _sector (p, k - k0))); plan.append ((o, faces, len (todo), False))
+				todo.append (dict (e1=e1, e2=e2, lo=lo, w=hi[0] - lo[0], h=hi[1] - lo[1], d=DENSITY['jacket'], fin='jacket', o=o.name, comp=ci)); continue
 			if small: plan.append ((o, faces, None, None)); continue
 			P = o.data.polygons
 			vs = sorted ({v for i in faces for v in P[i].vertices})
-			key = None if one else (names[fin[faces[0]]], tuple (sorted ((round (abs (co[v].x), 4), round (co[v].y, 4), round (co[v].z, 4)) for v in vs)), round (abs (n.x), 2), round (n.y, 2), round (n.z, 2))
+			key = None if one or names[fin[faces[0]]] == 'placard' else (names[fin[faces[0]]], tuple (sorted ((round (abs (co[v].x), 4), round (co[v].y, 4), round (co[v].z, 4)) for v in vs)), round (abs (n.x), 2), round (n.y, 2), round (n.z, 2))
 			x = sum (co[v].x for v in vs)
 			if key in shared:
 				i, x0 = shared[key]; plan.append ((o, faces, i, x * x0 < 0)); continue
 			e1, e2, lo, w, h = _flatten ([co[v] for v in vs], n)
 			if key is not None: shared[key] = (len (todo), x)
 			plan.append ((o, faces, len (todo), False))
-			todo.append (dict (e1=e1, e2=e2, lo=lo, w=w, h=h, d=DENSITY.get (names[fin[faces[0]]], 1.0), o=o.name, comp=ci))
+			todo.append (dict (e1=e1, e2=e2, lo=lo, w=w, h=h, d=DENSITY.get (names[fin[faces[0]]], 1.0), fin=names[fin[faces[0]]], o=o.name, comp=ci))
 	order = sorted (range (len (todo)), key=lambda i: (-todo[i]['h'] * todo[i]['d'], -todo[i]['w'], i))
 	boxes = [(todo[i]['w'], todo[i]['h'], todo[i]['d']) for i in order]
 	H = SIZE - SWATCH * (1 + 2 * len (names) // (SIZE // SWATCH) + 1)
@@ -149,7 +177,7 @@ def unwrap (col):
 		if i is None:
 			fin = me.attributes['fin'].data
 			vs = {v for f in faces for v in P[f].vertices}; c = sum ((me.vertices[v].co for v in vs), Vector ()) / len (vs)
-			big = max (P[f].area for f in faces)
+			big = 0 if (me.attributes.get ('thin') and me.attributes['thin'].data[faces[0]].value) else max (P[f].area for f in faces)
 			for f in faces:
 				k = 2 * fin[f].value + (1 if P[f].area > .9 * big else 0)
 				u = ((k % (SIZE // SWATCH)) + .5) * SWATCH; v = SIZE - (k // (SIZE // SWATCH) + .5) * SWATCH
@@ -161,7 +189,8 @@ def unwrap (col):
 			a_.data[f].value = i if first else -2 - i
 			for li in P[f].loop_indices:
 				p = B (me.vertices[me.loops[li].vertex_index].co)
-				if mir: p.x = -p.x
+				if callable (mir): p = mir (p)
+				elif mir: p.x = -p.x
 				px = t['at'][0] + PAD + .5 + (p.dot (t['e1']) - t['lo'][0]) * t['s']; py = t['at'][1] + PAD + .5 + (p.dot (t['e2']) - t['lo'][1]) * t['s']
 				uv[li].uv = (px / SIZE, 1.0 - py / SIZE)
 	for o in parts (col):
@@ -171,7 +200,7 @@ def unwrap (col):
 
 ISL = []
 
-def bake (out, col=None, ao_step=5, rays=28, reach=0.30):
+def bake (out, col=None, ao_step=5, rays=36, reach=0.34):
 	"""atlas_mech.npz: pos, nrm, tu and tv (the directions of the texture's axes), fin (finish + 1), part (a number for
 	each separate piece), ed and en (distance to the nearest outer edge and the normal beyond it), ei (to an inner
 	corner), ao; all in Orbiter's frame, as modelled"""
@@ -238,7 +267,9 @@ def bake (out, col=None, ao_step=5, rays=28, reach=0.30):
 	vs, fs = [], []
 	for o in col.all_objects:
 		if o.type != 'MESH' or o.name in ('Glass',): continue
-		n0 = len (vs); vs += [o.matrix_world @ v.co for v in o.data.vertices]; fs += [[n0 + i for i in p.vertices] for p in o.data.polygons]
+		n0 = len (vs); w = [o.matrix_world @ v.co for v in o.data.vertices]; vs += w; o.data.calc_loop_triangles (); t = [list (q.vertices) for q in o.data.loop_triangles]
+		if o.name == 'BayTub': t = [q for q in t if max (w[i].z for i in q) > -.59]          # (its floor cuts across the main wells close under their roofs)
+		fs += [[n0 + i for i in q] for q in t]
 	tree = BVHTree.FromPolygons (vs, fs)
 	pick = np.zeros ((S, S), bool); pick[2::ao_step, 2::ao_step] = True; pick &= own
 	have = np.unique (isl[pick]); ys, xs = np.nonzero (own & ~np.isin (isl, have))
@@ -262,5 +293,5 @@ def bake (out, col=None, ao_step=5, rays=28, reach=0.30):
 	E1 = np.array ([tuple (t['e1']) for t in ISL], np.float32); E2 = np.array ([tuple (t['e2']) for t in ISL], np.float32)
 	os.makedirs (out, exist_ok=True)
 	np.savez (os.path.join (out, 'atlas_mech.npz'), pos=pos, nrm=nrm, en=en, ed=ed, ei=ei, fin=fin, obj=obj, isl=isl, ao=ao, pick=pick, e1=E1, e2=E2, comp=np.array ([t['comp'] for t in ISL], np.int32),
-	          names=np.array (names), finish=np.array (list (K.FINISH)), scale=np.array ([t['s'] for t in ISL], np.float32))
+	          names=np.array (names), labels=np.array (json.dumps (K.LABELS)), finish=np.array (list (K.FINISH)), scale=np.array ([t['s'] for t in ISL], np.float32))
 	return {'mech': round (float (own.mean ()), 3), 'ao samples': int (pick.sum ())}
