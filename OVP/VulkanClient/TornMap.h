@@ -55,7 +55,7 @@ public:
 	/// The triangles that may share an edge with one of another kind: kind
 	/// (by the triangle's number: First + its index) has bit 0 for those
 	/// kept, bit 1 for those lost. near: set for them
-	void NearCut (const std::vector<uint8_t> &kind, std::vector<uint8_t> &near) const;
+	void NearCut (const std::vector<uint8_t> &kind, std::vector<uint8_t> &near, unsigned threads = 1) const;
 	uint32_t GroupCount (size_t mesh) const { return mesh < recs.size () ? (uint32_t)recs[mesh].grp.size () : 0; }
 	uint32_t GroupTriangles (size_t mesh, uint32_t grp) const { return recs[mesh].grp[grp].ntri; }
 	size_t First (size_t mesh, uint32_t grp) const { return recs[mesh].grp[grp].first; }

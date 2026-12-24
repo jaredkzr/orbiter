@@ -383,9 +383,10 @@ void VVessel::CutGroups ()
 		}
 	};
 	{
-		std::atomic<size_t> next{ 0 };
+		if (torn) fracture::Share (jobs.size (), [&] (size_t i) { cutGroup (jobs[i]); }); // (little left to cut)
+		std::atomic<size_t> next{ torn ? jobs.size () : 0 };
 		auto work = [&] { for (size_t i; (i = next++) < jobs.size (); ) cutGroup (jobs[i]); };
-		unsigned nt = std::min<size_t> (jobs.size (), std::max (1u, torn ? 4u : std::thread::hardware_concurrency ())); // (little left to cut with a map)
+		unsigned nt = std::min<size_t> (jobs.size (), std::max (1u, torn ? 1u : std::thread::hardware_concurrency ()));
 		std::vector<std::thread> pool;
 		for (unsigned t = 1; t < nt; t++) pool.emplace_back (work);
 		work ();
@@ -415,7 +416,7 @@ void VVessel::BuildWalls (bool skin)
 				for (uint32_t i = 0; i < nt; i++) k[i] = state && (*state)[i] ? 3 : rec.hidden[g][i] == 1 ? 2 : 1;
 			}
 		}
-		if (tm) tm->NearCut (kind, atCut);
+		if (tm) tm->NearCut (kind, atCut, 4);
 	}
 	tim.Mark ("near");
 	// the places near the gaps, where the inside of the skin shows (only
@@ -441,8 +442,9 @@ void VVessel::BuildWalls (bool skin)
 	};
 	std::vector<fracture::Tri> tris; // (the skin, vessel frame, as posed)
 	std::vector<std::pair<size_t, uint32_t>> srcs; // (mesh and group of each source)
-	struct InsideOf { VECTOR3 at; uint32_t src; DWORD tri; bool cut; }; // (tri: in the group, or the first corner in cutKeep)
-	std::vector<InsideOf> insideOf;                // (kept triangles that may show their inside)
+	struct InsideOf { VECTOR3 at; uint32_t src; DWORD tri; }; // (tri: the first corner in cutKeep)
+	std::vector<InsideOf> insideOf;                // (pieces kept that may show their inside)
+	std::vector<uint8_t> solids;                   // (by source: whether it has an inside to show)
 	bool cut = false;
 	for (size_t m = 0; m < meshes.size(); m++) {
 		MeshRec &rec = meshes[m];
@@ -465,6 +467,7 @@ void VVessel::BuildWalls (bool skin)
 			srcs.push_back ({ m, g });
 			const VkMesh::Group &vg = rec.mesh->GetGroup (g);
 			bool solid = skin && !vg.transparent && !(vg.usrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_ADDITIVE));
+			solids.push_back (solid);
 			const Mat4 &M = g < rec.grpTransform.size() ? rec.grpTransform[g] : Mat4::Identity();
 			const std::vector<uint8_t> *state = g < rec.cutState.size() && !rec.cutState[g].empty() ? &rec.cutState[g] : nullptr;
 			const uint8_t *edge = tm ? atCut.data() + tm->First (m, g) : nullptr;
@@ -475,11 +478,10 @@ void VVessel::BuildWalls (bool skin)
 				if (edge) {
 					const WORD *ix = mg->Idx + k * 3;
 					if (ix[0] >= mg->nVtx || ix[1] >= mg->nVtx || ix[2] >= mg->nVtx) continue;
-					if (skin && (!kept || solid)) {
+					if (skin && !kept) {
 						const NTVERTEX &a = mg->Vtx[ix[0]], &b = mg->Vtx[ix[1]], &c = mg->Vtx[ix[2]];
 						VECTOR3 ct = V.TransformPoint (_V((double)a.x + b.x + c.x, (double)a.y + b.y + c.y, (double)a.z + b.z + c.z) / 3.0);
-						if (!kept) addGap (ct);
-						else insideOf.push_back ({ ct, src, k, false });
+						addGap (ct);
 					}
 					if (!edge[k]) continue;
 				}
@@ -502,7 +504,6 @@ void VVessel::BuildWalls (bool skin)
 				if (edge) continue;
 				VECTOR3 ct = (t.p[0] + t.p[1] + t.p[2]) / 3.0;
 				if (!t.kept) addGap (ct);
-				else if (solid) insideOf.push_back ({ ct, src, k, false });
 			}
 			// the pieces of the triangles cut
 			if (state)
@@ -521,7 +522,7 @@ void VVessel::BuildWalls (bool skin)
 						tris.push_back (t);
 						VECTOR3 ct = (t.p[0] + t.p[1] + t.p[2]) / 3.0;
 						if (!t.kept) addGap (ct);
-						else if (solid) insideOf.push_back ({ ct, src, (DWORD)k, true });
+						else if (solid) insideOf.push_back ({ ct, src, (DWORD)k });
 					}
 				}
 		}
@@ -556,9 +557,24 @@ void VVessel::BuildWalls (bool skin)
 	std::vector<std::vector<DWORD>> whole (srcs.size());   // (the inside: by source)
 	std::vector<std::vector<NTVERTEX>> pieces (srcs.size());
 	const double ofs = 0.15 * fracture::WallDepth (size);
+	fracture::Share (srcs.size (), [&] (size_t s) { // (the triangles left whole near the gaps)
+		if (!solids[s]) return;
+		auto [m, g] = srcs[s];
+		const MeshRec &rec = meshes[m];
+		const MESHGROUP *mg = oapiMeshGroup (rec.mesh->Template (), g);
+		const std::vector<BYTE> &mask = rec.hidden[g];
+		const uint8_t *state = g < rec.cutState.size() && !rec.cutState[g].empty() ? rec.cutState[g].data() : nullptr;
+		const Mat4 V = rec.xf * (g < rec.grpTransform.size() ? rec.grpTransform[g] : Mat4::Identity());
+		for (DWORD k = 0; k < mg->nIdx / 3; k++) {
+			if ((state && state[k]) || (!mask.empty() && mask[k] == 1)) continue;
+			const WORD *ix = mg->Idx + k * 3;
+			if (ix[0] >= mg->nVtx || ix[1] >= mg->nVtx || ix[2] >= mg->nVtx) continue;
+			const NTVERTEX &a = mg->Vtx[ix[0]], &b = mg->Vtx[ix[1]], &c = mg->Vtx[ix[2]];
+			if (atGap (V.TransformPoint (_V((double)a.x + b.x + c.x, (double)a.y + b.y + c.y, (double)a.z + b.z + c.z) / 3.0))) whole[s].push_back (k);
+		}
+	});
 	for (const InsideOf &io : insideOf) {
 		if (!atGap (io.at)) continue;
-		if (!io.cut) { whole[io.src].push_back (io.tri); continue; }
 		const NTVERTEX *v = &meshes[srcs[io.src].first].cutKeep[srcs[io.src].second][io.tri];
 		fracture::AddInside (v[0], v[1], v[2], ofs, pieces[io.src]);
 	}

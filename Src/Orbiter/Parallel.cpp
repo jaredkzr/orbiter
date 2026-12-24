@@ -72,10 +72,14 @@ namespace {
 	};
 }
 
+static thread_local bool alone = false;
+
+void parallel::Alone () { alone = true; }
+
 void parallel::For (size_t n, size_t grain, const std::function<void (size_t, size_t)> &fn)
 {
 	grain = std::max<size_t> (grain, 1);
-	if (n > grain) {
+	if (n > grain && !alone) {
 		static Pool pool;
 		std::unique_lock<std::mutex> one (pool.use, std::try_to_lock);
 		if (one.owns_lock ()) { pool.For (n, grain, fn); return; }

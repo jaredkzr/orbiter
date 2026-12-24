@@ -3,7 +3,7 @@
 --   hard    into the ground at 90 m/s, 25 deg down (default)
 --   glance  80 m/s, 5 deg down, 25 deg of bank, gear up: a wing tip first, then sliding
 --   sea     70 m/s, 10 deg down, nose 4 deg up (DGVCrashSea.scn)
---   air     torn apart in the air: 1200 m up, 650 m/s, turned 50 deg across the flow
+--   air     torn apart in the air: 1200 m up, 650 m/s, thrown 50 deg across the flow after 2 s
 --   parts   one part broken off every 1.5 s, in orbit-free level flight (no destruction)
 -- CRASH_VIEW: ext (default, a free camera behind and aside, following it as a player's) or
 -- cockpit. Fixed or real steps; the run goes on to BENCH_AFTER [s] (default 14) after the first
@@ -17,7 +17,7 @@ local after = tonumber(os.getenv("BENCH_AFTER") or "14")
 local lead = tonumber(os.getenv("CRASH_LEAD") or "3") -- [s] of flight before it meets the ground
 local earth = oapi.get_objhandle("Earth")
 local A = vessel.get_interface("DV")
-local K = ({ hard = {90, 25, -12, 0}, glance = {80, 5, 2, 25}, sea = {70, 10, 4, 0}, air = {650, 0, 50, 0}, parts = {150, 0, 4, 0} })[kind]
+local K = ({ hard = {90, 25, -12, 0}, glance = {80, 5, 2, 25}, sea = {70, 10, 4, 0}, air = {650, 0, 2, 0}, parts = {150, 0, 4, 0} })[kind]
 local speed, dive, pitch, bank = K[1], math.rad(K[2]), math.rad(K[3]), math.rad(K[4])
 local alt = (kind == "air" and 1200) or (kind == "parts" and 3000) or (4 + speed * math.sin(dive) * lead + 4.9 * lead * lead * 0.0)
 local g = A:get_globalpos()
@@ -28,9 +28,12 @@ local yv = vec.crossp(z, x)
 if vec.dotp(yv, up) < 0 then yv = vec.mul(yv, -1) end
 local function lin(a, ka, b, kb) return vec.add(vec.mul(a, ka), vec.mul(b, kb)) end
 local path = lin(z, math.cos(dive), yv, -math.sin(dive))
-local zA, yA = lin(z, math.cos(pitch), yv, math.sin(pitch)), lin(yv, math.cos(pitch), z, -math.sin(pitch))
-local xA, yB = lin(x, math.cos(bank), yA, -math.sin(bank)), lin(yA, math.cos(bank), x, math.sin(bank))
-local R = {m11=xA.x, m12=yB.x, m13=zA.x, m21=xA.y, m22=yB.y, m23=zA.y, m31=xA.z, m32=yB.z, m33=zA.z}
+local function attitude(pitch)
+	local zA, yA = lin(z, math.cos(pitch), yv, math.sin(pitch)), lin(yv, math.cos(pitch), z, -math.sin(pitch))
+	local xA, yB = lin(x, math.cos(bank), yA, -math.sin(bank)), lin(yA, math.cos(bank), x, math.sin(bank))
+	return {m11=xA.x, m12=yB.x, m13=zA.x, m21=xA.y, m22=yB.y, m23=zA.y, m31=xA.z, m32=yB.z, m33=zA.z}
+end
+local R = attitude(pitch)
 local st = A:get_status(2)
 st.status = 0; st.vrot = {x=0, y=0, z=0}
 st.rpos = vec.add(st.rpos, vec.mul(up, alt))
@@ -61,8 +64,9 @@ while true do
 	proc.wait_frames(1)
 	local t = oapi.get_simtime()
 	local n = oapi.get_debriscount()
+	if kind == "air" and R and t >= t0 + 2 then A:set_rotationmatrix(attitude(math.rad(50))); R = nil end
 	-- (held as it comes in, until it touches)
-	if n == 0 and kind ~= "air" and not A:get_groundcontact() and not A:get_waterstate().wet then A:set_rotationmatrix(R); A:set_angvel({x=0, y=0, z=0}) end
+	if n == 0 and R and not A:get_groundcontact() and not A:get_waterstate().wet then A:set_rotationmatrix(R); A:set_angvel({x=0, y=0, z=0}) end
 	if kind == "parts" and t >= nextPart and part < 12 then
 		nextPart = t + 1.5
 		repeat part = part + 1 until part >= A:get_partcount() or A:break_part(A:get_partcount() - part, 0.5) > 0

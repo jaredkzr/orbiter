@@ -5249,6 +5249,19 @@ void Vessel::PreparePieces () const
 	for (size_t j = 1; j < structure_.Parts().size(); j++)
 		if (!PartLost ((int)j)) ps.push_back (PiecePrep::Beyond (structure_, (int)j, part_lost));
 	ps.insert (ps.end(), w.begin(), w.end());
+	// (and those with one of their parts broken off before them, as in the
+	// steps of a crash)
+	for (size_t j = 1; j < structure_.Parts().size(); j++) {
+		if (PartLost ((int)j)) continue;
+		std::vector<char> lost (part_lost);
+		lost.resize (structure_.Parts().size(), 0);
+		const std::vector<int> all (PiecePrep::Beyond (structure_, (int)j, lost));
+		for (size_t i = 1; i < all.size(); i++) {
+			lost[all[i]] = 1;
+			ps.push_back (PiecePrep::Beyond (structure_, (int)j, lost));
+			lost[all[i]] = 0;
+		}
+	}
 	// (low over a sea: what they show the water too)
 	const bool sea = proxyplanet && proxyplanet->GetSea () && sp.alt < 2e4;
 	piece_prep->Want (std::move (ps), sea);

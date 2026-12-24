@@ -187,15 +187,23 @@ double TornMap::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, doub
 	return best;
 }
 
-void TornMap::NearCut (const std::vector<uint8_t> &kind, std::vector<uint8_t> &near) const
+void TornMap::NearCut (const std::vector<uint8_t> &kind, std::vector<uint8_t> &near, unsigned threads) const
 {
 	Wait ();
 	near.assign (ntri, 0);
-	for (size_t c = 0; c + 1 < start.size (); c++) {
-		if (start[c + 1] - start[c] < 1) continue;
-		uint8_t k = 0;
-		for (uint32_t j = start[c]; j < start[c + 1] && k != 3; j++) k |= kind[items[j]];
-		if (k == 3)
+	if (start.empty ()) return;
+	const size_t cells = start.size () - 1, runs = threads > 1 ? threads * 4 : 1;
+	std::vector<std::vector<uint32_t>> found (runs); // (the cells with both)
+	auto run = [&] (size_t r) {
+		for (size_t c = cells * r / runs, c1 = cells * (r + 1) / runs; c < c1; c++) {
+			uint8_t k = 0;
+			for (uint32_t j = start[c]; j < start[c + 1] && k != 3; j++) k |= kind[items[j]];
+			if (k == 3) found[r].push_back ((uint32_t)c);
+		}
+	};
+	if (runs > 1) fracture::Share (runs, run, threads);
+	else run (0);
+	for (const auto &f : found)
+		for (uint32_t c : f)
 			for (uint32_t j = start[c]; j < start[c + 1]; j++) near[items[j]] = 1;
-	}
 }

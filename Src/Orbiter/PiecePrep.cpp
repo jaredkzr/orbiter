@@ -3,6 +3,7 @@
 
 #include "PiecePrep.h"
 #include "Mesh.h"
+#include "Parallel.h"
 #include <algorithm>
 
 namespace {
@@ -161,6 +162,7 @@ void PiecePrep::Want (std::vector<Piece> &&ps, bool water)
 void PiecePrep::Run ()
 {
 	struct Ended { std::atomic<bool> &e; ~Ended () { e = true; } } ended_{ ended };
+	parallel::Alone ();
 	Skins ();
 	for (;;) {
 		std::pair<Piece, bool> job;

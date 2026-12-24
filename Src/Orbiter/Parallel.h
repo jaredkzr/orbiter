@@ -19,6 +19,9 @@ namespace parallel {
 	/// thread alone. Not to be called from within fn, and from one thread
 	/// (others run the loop by themselves).
 	void For (size_t n, size_t grain, const std::function<void (size_t, size_t)> &fn);
+	/// This thread works ahead, in no hurry: it runs its loops by itself and
+	/// leaves the others to the step
+	void Alone ();
 }
 
 #endif // !__PARALLEL_H

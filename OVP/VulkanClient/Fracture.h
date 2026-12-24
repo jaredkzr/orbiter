@@ -88,6 +88,9 @@ namespace fracture {
 	/// asking, beside the frames
 	void Later (std::function<void ()> job);
 
+	/// fn (i) for all of 0..n-1 on a few threads, done on return
+	void Share (size_t n, const std::function<void (size_t)> &fn, unsigned threads = 4);
+
 	/// The points at which Cut asks for the side of a triangle: where one
 	/// side has them all, it is not cut
 	void Samples (const NTVERTEX *v, double h, const std::function<void (const VECTOR3 &)> &at);

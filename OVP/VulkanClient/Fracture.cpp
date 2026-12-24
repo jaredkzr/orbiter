@@ -3,6 +3,7 @@
 
 #include "Fracture.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -492,6 +493,16 @@ namespace {
 		std::condition_variable cv;
 		bool stop = false;
 	};
+}
+
+void Share (size_t n, const std::function<void (size_t)> &fn, unsigned threads)
+{
+	std::atomic<size_t> next{ 0 };
+	auto work = [&] { for (size_t i; (i = next++) < n; ) fn (i); };
+	std::vector<std::thread> pool;
+	for (unsigned t = 1; t < std::min<size_t> (threads, n); t++) pool.emplace_back (work);
+	work ();
+	for (auto &t : pool) t.join ();
 }
 
 void Later (std::function<void ()> job)
