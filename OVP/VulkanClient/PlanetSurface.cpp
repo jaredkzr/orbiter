@@ -700,6 +700,11 @@ std::unique_ptr<PlanetSurface> PlanetSurface::Create (OBJHANDLE hPlanet, Scene *
 	return ps;
 }
 
+size_t PlanetSurface::TileBytes ()
+{
+	return g_meshBytes;
+}
+
 PlanetSurface::PlanetSurface (OBJHANDLE h, Scene *s, std::shared_ptr<PlanetLayers> l, bool c)
 	: hPlanet(h), scene(s), layers(std::move (l)), clouds(c)
 {
