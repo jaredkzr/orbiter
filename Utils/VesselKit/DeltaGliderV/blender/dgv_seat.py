@@ -98,6 +98,10 @@ class Shell:
 		s.bvh = bvh; g = lambda n, m, tile=None, dens=None: s._g (n, m, tile, dens)
 		s.body, s.trim, s.cloth, s.dark, s.web, s.parts = s.own = [g ('Seat' + n, *q) for n, *q in KINDS]
 		s.pax = [g ('Pax' + n, *q) for n, *q in KINDS]          # (the passengers' seats: groups of their own)
+		s.pilot = {k: [g ('Pilot' + k + n, *q) for n, *q in KINDS] for k in ('Slide', 'Pan', 'Back')}          # (the pilot's: what slides on its rails, what rises on that, what leans back on that)
+	def use (s, k=None):
+		"""what is drawn next goes with this part: of the pilot's seat, or 'Pax'; None: the shell"""
+		s.body, s.trim, s.cloth, s.dark, s.web, s.parts = q = s.own if k is None else s.pax if k == 'Pax' else s.pilot[k]; return q
 	def _g (s, n, m, tile=None, dens=None):
 		g = Grp (n, m)
 		if tile: g.tile = tile
@@ -180,43 +184,48 @@ class Shell:
 
 	# ---------------------------------------------------------------- the seat
 	def seat (s, at, pilot=True):
-		AT[:] = at; FLOOR_ = FLOOR - at[1]; Pad.thin = 1.0 if pilot else .6; s.body, s.trim, s.cloth, s.dark, s.web, s.parts = s.own if pilot else s.pax
-		C, Dk, T, B, P = s.cloth, s.dark, s.trim, s.body, s.parts; t1, t2 = math.radians (5), math.radians (12)
+		AT[:] = at; FLOOR_ = FLOOR - at[1]; Pad.thin = 1.0 if pilot else .6
+		def part (k): nonlocal C, Dk, T, B, P; B, T, C, Dk, _, P = s.use (k if pilot else 'Pax')
+		C = Dk = T = B = P = None; part ('Pan'); t1, t2 = math.radians (5), math.radians (12)
 		pan = Fr ((0, .468, 5.415), (1, 0, 0), (0, math.sin (t1), math.cos (t1)), (0, math.cos (t1), -math.sin (t1))); bk = Fr ((0, .50, 5.165), (1, 0, 0), (0, math.cos (t2), -math.sin (t2)), (0, math.sin (t2), math.cos (t2)))
 		# shells
-		slab (B, pan, .53, .50, -.045, .004, 'plate', .05, .012, 4, 6, low=True, caps=(1, 1)); f = Fr (bk (0, .31, 0), bk.x, bk.y, -bk.z); slab (B, f, .53, .66, -.004, .050, 'plate', .07, .022, 4, 6, low=False, caps=(1, 1))
+		slab (B, pan, .53, .50, -.045, .004, 'plate', .05, .012, 4, 6, low=True, caps=(1, 1)); part ('Back'); f = Fr (bk (0, .31, 0), bk.x, bk.y, -bk.z); slab (B, f, .53, .66, -.004, .050, 'plate', .07, .022, 4, 6, low=False, caps=(1, 1))
 		slab (B, Fr (bk (0, .30, -.050), bk.x, bk.y, -bk.z), .34, .44, -.001, .012, 'plate', .04, .005)          # (a raised panel on its back)
 		for x in (-.145, .145):
 			for y in (-.19, .19): screw (P, f (x, y - .01, .062), -bk.z, .006)
+		part ('Pan')
 		for sx in (-1, 1):          # hinge plates
 			slab (T, Fr ((sx * .262, .500, 5.185), (0, 0, 1), (0, 1, 0), (sx, 0, 0)), .10, .15, 0, .010, 'plate', .035, .003); turned (P, Fr ((sx * .272, .490, 5.185), (0, 0, 1), (0, 1, 0), (sx, 0, 0)), [(.022, 0), (.021, .004), (.017, .006), (.010, .006), (.008, .003)], 'steel')
 		# base: rails, slides, a pedestal
 		for sx in (-1, 1):
-			slab (P, Fr ((sx * .175, 0, 5.36), (1, 0, 0), (0, 0, 1), (0, 1, 0)), .046, .86, FLOOR_, FLOOR_ + .022, 'frame', .004, .004)
-			slab (T, Fr ((sx * .175, 0, 5.40), (1, 0, 0), (0, 0, 1), (0, 1, 0)), .062, .40, FLOOR_ + .010, FLOOR_ + .048, 'plate', .01, .005)
+			part (None); slab (P, Fr ((sx * .175, 0, 5.36), (1, 0, 0), (0, 0, 1), (0, 1, 0)), .046, .86, FLOOR_, FLOOR_ + .022, 'frame', .004, .004); part ('Slide')
+			slab (T, Fr ((sx * .175, 0, 5.40), (1, 0, 0), (0, 0, 1), (0, 1, 0)), .062, .40, FLOOR_ + .010, FLOOR_ + .048, 'plate', .01, .005); part (None)
 			for z in (4.96, 5.10, 5.66, 5.77): screw (P, (sx * .175, FLOOR_ + .022, z), (0, 1, 0), .006)
-		f = lambda w, l, y: [A3 (x, y, 5.40 + z) for x, z in loop (w, l, .03) (0)]; solid (B, [f (.42, .40, FLOOR_ + .045), f (.46, .44, .43)], 'plate', (0, 0))
+		part ('Slide'); f = lambda w, l, y: [A3 (x, y, 5.40 + z) for x, z in loop (w, l, .03) (0)]; solid (B, [f (.42, .40, FLOOR_ + .045), f (.46, .44, .43)] if not pilot else [f (.42, .40, FLOOR_ + .045), f (.452, .432, .365), f (.440, .420, .365), f (.43, .41, FLOOR_ + .06)], 'plate', (0, 0)); part ('Pan')
+		if pilot: solid (B, [f (.41, .39, FLOOR_ + .10), f (.425, .405, .43)], 'plate', (0, 0))          # (the column that rises out of it)
 		tube (P, smooth ([(-.12, .425, 5.66), (-.12, .415, 5.70), (-.10, .413, 5.713), (.10, .413, 5.713), (.12, .415, 5.70), (.12, .425, 5.66)], 4), .007, 'steel', 8)          # (the bar that frees the slides)
 		# cushions
-		s.pan = Pad (Fr (pan (0, .0, .002), pan.x, pan.y, pan.z), .385, .47, .060, (-.075, .035, .135), .010, .010); s.pan.make (C, P); s.bk = Pad (Fr (bk (0, .328, .002), bk.x, bk.y, bk.z), .385, .585, .056, (-.17, -.08, .01, .10, .19), .010, .010); s.bk.make (C, P, nv=27)
+		part ('Pan'); s.pan = Pad (Fr (pan (0, .0, .002), pan.x, pan.y, pan.z), .385, .47, .060, (-.075, .035, .135), .010, .010); s.pan.make (C, P); part ('Back'); s.bk = Pad (Fr (bk (0, .328, .002), bk.x, bk.y, bk.z), .385, .585, .056, (-.17, -.08, .01, .10, .19), .010, .010); s.bk.make (C, P, nv=27)
 		for sx in (-1, 1):
-			q = Pad (Fr (pan (sx * .228, 0, 0), pan.x, pan.y, pan.z), .088, .47, .098, (), m=3.6, e=2.1, round=.30); q.make (Dk, P, 11, 17)
+			part ('Pan'); q = Pad (Fr (pan (sx * .228, 0, 0), pan.x, pan.y, pan.z), .088, .47, .098, (), m=3.6, e=2.1, round=.30); q.make (Dk, P, 11, 17)
 			if sx > 0: s.bol = q
+			part ('Back')
 			Pad (Fr (bk (sx * .226, .275, 0), unit (bk.x + bk.z * -.18 * sx), bk.y, unit (bk.z + bk.x * .18 * sx)), .092, .47, .112, (), m=3.6, e=2.1, round=.30).make (Dk, P, 11, 17)
 			Pad (Fr (bk (sx * .215, .568, 0), bk.x, bk.y, bk.z), .082, .108, .070, (), m=3.6, e=2.1, round=.30).make (Dk, P, 11, 11)
 		# headrest on its two posts
 		h = Fr (bk (0, .755, -.012), bk.x, bk.y, bk.z); slab (B, Fr (h.o, h.x, h.y, -h.z), .27, .175, -.004, .036, 'plate', .06, .018, 6, 10); Pad (h, .205, .165, .080, (), hollow=.012, m=3.4, round=.26).make (C, P, 23, 21)
 		for sx in (-1, 1): Pad (Fr (h (sx * .121, 0, -.002), unit (h.x - h.z * .35 * sx), h.y, unit (h.z + h.x * .35 * -sx)), .062, .165, .088, (), m=3.2, e=2.1, round=.40).make (Dk, P, 15, 21); tube (P, [bk (sx * .065, .55, -.026), bk (sx * .065, .70, -.026)], .0075, 'chrome', 12); turned (P, Fr (bk (sx * .065, .640, -.026), bk.x, bk.z, bk.y), [(.016, -.004), (.016, .006), (.013, .009), (.008, .009)], 'black', 16)
-		s.harness (bk)
+		s.harness (bk, part); part ('Pan')
 		for sx in (-1, 1): s.arm (sx, pilot)
-		AT[:] = 0; Pad.thin = 1.0; s.body, s.trim, s.cloth, s.dark, s.web, s.parts = s.own
-	def harness (s, bk):
-		G, P, bk_, pan = s.web, s.parts, s.bk, s.pan; cen = pan.at (0, -.105, .006); up = pan.fr.z
+		AT[:] = 0; Pad.thin = 1.0; s.use ()
+	def harness (s, bk, part):
+		bk_, pan = s.bk, s.pan; cen = pan.at (0, -.105, .006); up = pan.fr.z
 		for sx in (-1, 1):
+			part ('Back'); G, P = s.web, s.parts
 			q = [(sx * .070 - sx * .012 * t, .285 - .53 * t) for t in np.linspace (0, 1, 22)]; path = [bk (sx * .072, .56, -.0660), bk (sx * .072, .615, -.0640), bk (sx * .072, .640, -.0560), bk (sx * .072, .6480, -.040), bk (sx * .072, .6490, -.010), bk (sx * .071, .6450, .012)] + [bk_.at (x, y, .0022) for x, y in q]; nn = [-bk.z, -bk.z, bk.y - bk.z, bk.y, bk.y, bk.y + bk.z] + [bk.z] * len (q)
-			e = [pan.at (sx * .050, -.190, .012), pan.at (sx * .040, -.165, .004), pan.at (sx * .027, -.135, .006)]; path += e; nn += [unit (bk.z + up), up, up]; belt (G, path, nn, .044)
+			e = [pan.at (sx * .050, -.190, .012), pan.at (sx * .040, -.165, .004), pan.at (sx * .027, -.135, .006)]; ne = [unit (bk.z + up), up, up]; belt (G, path + e[:1], nn + ne[:1], .044); part ('Pan'); belt (s.web, path[-1:] + e, nn[-1:] + ne, .044); part ('Back')          # (one strap; it folds where the back leans away)
 			m = 17; d = unit (path[m + 1] - path[m - 1]); ad = Fr (path[m] + bk.z * .003, np.cross (d, bk.z), d, bk.z); s.ringbar (ad, .056, .036); belt (G, [path[m + 1] + bk.z * .004, path[m + 4] + bk.z * .006 + A3 (sx * .004, 0, 0), path[m + 6] + bk.z * .010 + A3 (sx * .012, 0, 0)], [bk.z] * 3, .040)          # (adjuster and the strap's loose end)
-			B2 = s.bol; w = lambda x, y, u=.0025: B2.fr (x, y, B2.hgt (x, y) + u); L = [w (.050, -.10, -.020), w (.040, -.10), w (.022, -.10), w (0, -.10), w (-.022, -.102), w (-.036, -.104)] + [pan.at (x, y, .003) for x, y in ((.165, -.106), (.12, -.107), (.075, -.107), (.032, -.106))]; n2 = [pan.fr.x] + [unit (up + pan.fr.x * k) for k in (1, .5, 0, -.5, -.8)] + [up] * 4
+			part ('Pan'); G, P = s.web, s.parts; B2 = s.bol; w = lambda x, y, u=.0025: B2.fr (x, y, B2.hgt (x, y) + u); L = [w (.050, -.10, -.020), w (.040, -.10), w (.022, -.10), w (0, -.10), w (-.022, -.102), w (-.036, -.104)] + [pan.at (x, y, .003) for x, y in ((.165, -.106), (.12, -.107), (.075, -.107), (.032, -.106))]; n2 = [pan.fr.x] + [unit (up + pan.fr.x * k) for k in (1, .5, 0, -.5, -.8)] + [up] * 4
 			mir = A3 (sx, 1, 1); L = [p * mir for p in L]; belt (G, L, [n * mir for n in n2], .046); ad = Fr (L[7] + up * .003, (0, 0, 1), (1, 0, 0), up); s.ringbar (ad, .058, .036)
 		L = [pan.at (0, y, .003) for y in (-.09, -.05, -.01, .03, .07, .095)]; belt (G, L + [pan.at (0, .108, -.012)], [up] * 7, .040); slab (P, Fr (pan.at (0, .106, -.006), pan.fr.x, pan.fr.y, up), .060, .020, 0, .009, 'black', .006, .002)
 		F = Fr (cen, pan.fr.x, pan.fr.y, up); turned (P, F, [(.034, 0), (.0345, .010), (.033, .0125), (.030, .0135), (.0285, .0135), (.027, .0125)], 'steel', 32, (0, 0)); turned (P, F, [(.0272, .0120), (.0268, .0175), (.0245, .0190), (.010, .0195)], 'guard', 32); slab (P, Fr (F (0, 0, .019), F.x, F.y, F.z), .046, .010, 0, .006, 'guard', .003, .002)
@@ -360,4 +369,6 @@ def seat_page (bvh):
 	p = Page ('seat'); s = Shell (bvh); p.places, p.dyn, p.inkn, p.cells = [], None, None, []
 	s.wing ('rx'); s.wing ('dock'); s.under (); s.seat (PILOT)
 	for q in PASSENGERS: s.seat (q, False)
-	s.door (); s.floor (); s.rails (); s.ribs (); s.overhead (); s.sides (); s.lamps (); return p
+	s.door (); s.floor (); s.rails (); s.ribs (); s.overhead (); s.sides (); s.lamps ()
+	for n in [n for n, g in p.groups.items () if not g.f]: del p.groups[n]
+	return p

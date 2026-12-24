@@ -549,7 +549,7 @@ wait 1
 lua got ("rx_page", 3031, "KeyGimbalCentre", 3031)
 lua all ("rx_page", 32)
 
-# bar, the page: 5 controls
+# bar, the page: 6 controls
 lua oapi.set_panel (0)
 wait 70
 click @vc.900
@@ -567,7 +567,10 @@ lua got ("bar_page", 4003, "KeyPageRx", 4003)
 click @vc.904
 wait 1
 lua got ("bar_page", 4004, "KeyPageSeat", 4004)
-lua all ("bar_page", 5)
+click @vc.905
+wait 1
+lua got ("bar_page", 4005, "KeyChecklist", 4005)
+lua all ("bar_page", 6)
 
 # main, from the seat: 69 controls
 lua oapi.set_panel (5)
@@ -1449,7 +1452,7 @@ wait 1
 lua got ("rx_seat", 3031, "KeyGimbalCentre", 3031)
 lua all ("rx_seat", 32)
 
-# bar, from the seat: 5 controls
+# bar, from the seat: 6 controls
 lua oapi.set_panel (5)
 wait 70
 lua at (-0.1706, 0.6896, 6.4025)
@@ -1477,5 +1480,10 @@ wait 2
 click @vc.904
 wait 1
 lua got ("bar_seat", 4004, "KeyPageSeat", 4004)
-lua all ("bar_seat", 5)
+lua at (0.3125, 0.6896, 6.4025)
+wait 2
+click @vc.905
+wait 1
+lua got ("bar_seat", 4005, "KeyChecklist", 4005)
+lua all ("bar_seat", 6)
 exit

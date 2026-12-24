@@ -365,6 +365,7 @@ def bar_page ():
 	for x0, x1 in ((-SIDE, -6), (1926, 1920 + SIDE)): p.plate (x0, 1084, x1, 1126, 'strip').pre = 'Side'          # (beyond the page: not in the 3D cockpit)
 	for x in (14, 1906): p.screw (x, 1105, 5.0, (25, 60, 110, 155)[x // 7 % 4])
 	for i, (n, l) in enumerate ((('Main', 'MAIN'), ('Sys', 'SYSTEMS'), ('Dock', 'DOCKING'), ('Rx', 'REACTORS'), ('Seat', 'SEAT'))): p.key ('KeyPage' + n, 960 + (i - 2) * 172, 1091, 150, 28, l, 12, KEYW)
+	p.key ('KeyChecklist', 1590, 1091, 150, 28, 'CHECKLIST', 12, KEYW)          # (the kneeboard: DgvKnee)
 	p.t (508, 1109.2, 'PAGE SELECT', 12, an='r'); p.finish ()
 	for g in p.groups.values (): g.v = [(x, y, h + BAR_H) for x, y, h in g.v]
 	up = lambda q: (q[0], q[1], q[2] - BAR_H * 1e-3); p.controls = [(n, g, up (v), a, t, [up (c) for c in q], st) for n, g, v, a, t, q, st in p.controls]; return p

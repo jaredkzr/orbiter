@@ -12,7 +12,7 @@ void DgvHint::Display ()
 {
 	const ImGuiIO &io = ImGui::GetIO ();
 	if (io.DisplaySize.x > 1 && io.DisplaySize.y > 1) cockpit.PointerAt (2 * io.MousePos.x / io.DisplaySize.x - 1, 1 - 2 * io.MousePos.y / io.DisplaySize.y);
-	if (oapiGetFocusObject () != ship.GetHandle () || !cockpit.Free () || !oapiCameraInternal ()) return;
+	if (oapiGetFocusObject () != ship.GetHandle () || !cockpit.Points () || !oapiCameraInternal ()) return;
 	const ImVec2 size = io.DisplaySize;
 	if (size.x < 1 || size.y < 1) return;
 	ImDrawList *dl = ImGui::GetBackgroundDrawList ();
@@ -24,7 +24,7 @@ void DgvHint::Display ()
 		dl->AddText (ImGui::GetFont (), font, p, Ink (TEXT, a), s.c_str ());
 	};
 	const double t = cockpit.FreeFor ();
-	if (t < 9) text (ImVec2 (size.x / 2, size.y - 70 * u), std::string ("W A S D  move     ") + (cockpit.Walks () ? "E  climb   Q  get down" : "E  up   Q  down") + "     right button  look     click  use     Alt+W  back to the seat", (float)std::clamp (9 - t, 0.0, 1.0));
+	if (cockpit.Free () && t < 9) text (ImVec2 (size.x / 2, size.y - 70 * u), std::string ("W A S D  move     ") + (cockpit.Walks () ? "E  climb   Q  get down" : "E  up   Q  down") + "     right button  look     click  use     Alt+W  back to the seat", (float)std::clamp (9 - t, 0.0, 1.0));
 	const ImVec2 m = io.MousePos;
 	if (io.WantCaptureMouse || io.MouseDown[1] || m.x < 0 || m.y < 0 || m.x >= size.x || m.y >= size.y) return;
 	const std::string s = cockpit.Under (2 * m.x / size.x - 1, 1 - 2 * m.y / size.y);

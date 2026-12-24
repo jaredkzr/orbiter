@@ -26,6 +26,7 @@ struct DgvDoor {
 };
 
 class DgvCockpit;
+class DgvFit;
 class DgvPayloadWindow;
 #include "DgvMove.h"
 class DgvGimbalPanel;
@@ -99,6 +100,7 @@ public:
 	bool gimbalLink = true;                             // (a control moves both engines)
 	bool GimbalPower () const { return Powered ("hydraulics"); }
 	DgvMoves &Suits () { return suits; }
+	const DgvFit &Fittings () const;                    // shades, visors, the pilot's seat
 	void Notice (const std::string &text) { Message (text); }
 	int CockpitView () const;                           // the page or seat looked from (-1: none of them)
 

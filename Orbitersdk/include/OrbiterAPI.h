@@ -2331,6 +2331,7 @@ typedef union {
 #define VMSG_CHANNEL_GET       0x0006 ///< a channel's value asked for (oapiVesselChannel on a module vessel): context a pointer to a VESSELCHANNEL; return 1 if known
 #define VMSG_CHANNEL_SET       0x0007 ///< a channel set (oapiSetVesselChannel on a module vessel): context a pointer to a VESSELCHANNEL; return 1 if set
 #define VMSG_ACTION            0x0008 ///< an action run (oapiVesselAction on a module vessel): context the action's name (const char*); return 1 if run
+#define VMSG_COCKPITCYCLE      0x0009 ///< the key that changes the cockpit mode (F8) pressed in the virtual cockpit; return 1 if the vessel went to another cockpit of its own (oapiSetPanel) instead of the next mode
 #define VMSG_USER              0x1000 ///< base index for user-defined messages
 //@}
 

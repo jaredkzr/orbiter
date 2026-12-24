@@ -31,6 +31,7 @@ MATS = {
 	'seat': ((.40, .47, .56), .12, 12, 0, 'dgvp_seat', .22), 'webbing': ((.13, .15, .18), .12, 12, 0, 'dgvp_seat', .22), 'linen': ((.95, .93, .88), .05, 8, 0, 'dgvp_lining', .12), 'bag': ((.62, .76, .88), .05, 8, 0, 'dgvp_lining', .10), 'strap': ((1.3, .85, .35), .05, 8, 0, 'dgvp_lining', .05), 'felt': ((1.05, 1.06, 1.06), .05, 8, 0, 'dgvp_lining', .24),
 	'glass': ((.02, .022, .026), .9, 80, 0, None, 1), 'suit': ((1.9, 1.86, 1.78), .08, 10, 0, 'dgvp_lining', .10), 'slate': ((.36, .41, .47), .15, 20, 0, 'dgvp_plate', .42), 'velcro': ((.10, .24, .62), .03, 6, 0, 'dgvp_lining', .05), 'rail': ((.16, .36, .78), .5, 40, 0, 'dgvp_plate', .42), 'pouch': ((.86, .88, .90), .7, 50, 0, None, 1), 'clear': ((.75, .82, .86), .9, 90, 0, None, 1), 'gold': ((.80, .52, .14), 1, 110, 0, None, 1), 'mirror': ((.16, .17, .18), 1, 120, 0, None, 1), 'water': ((.42, .58, .66), .95, 90, 0, None, 1), 'foodpack': ((1.75, 1.5, 1.0), .25, 25, 0, 'dgvp_lining', .20), 'redglass': ((.16, .012, .010), .8, 60, 0, None, 1), 'emer': ((.16, .012, .010), 0, 0, (1, .07, .04), None, 1), 'lamp': ((.02, .02, .02), 0, 0, 1, 'dgvp_seat_lamp', None), 'night': ((.02, .02, .02), 0, 0, .35, 'dgvp_seat_lamp', None), 'decal': ((1, 1, 1), .1, 12, 0, 'dgvl_decal', None), 'screen': ((.02, .02, .02), .3, 40, 1, 'dgvl_screen', None),
 }
+ALPHA = {'decal': .998, 'clear': .16}          # (the others are opaque)
 X, Y, Z = A3 (1, 0, 0), A3 (0, 1, 0), A3 (0, 0, 1)
 
 class Mesh:
@@ -471,14 +472,14 @@ EMER = .60, 1.96          # [z] the emergency lamps
 PX, KEYS = -.600, (-.135, 0, .135)          # the panel's three keys: day or night, the lamps, the emergency lamps
 FIRST = {'Body': 0}
 def export (M, name, shift, cabin=False):
-	m = om.MeshFile (); mats, texs = {}, {}; order = sorted (M.g.values (), key=lambda g: (g.mat in ('decal', 'clear'), g.mat == 'clear', g.part, g.mat)); ids = {}
+	m = om.MeshFile (); mats, texs = {}, {}; order = sorted (M.g.values (), key=lambda g: (g.mat in ALPHA, ALPHA.get (g.mat, 1) < .9, g.part, g.mat)); ids = {}
 	for g in order:
 		if not g.f: continue
 		P, N, uv, _ = arrays (g); P = P + shift; F = np.concatenate ([P.round (5), N.round (4), uv.round (5)], -1).reshape (-1, 8) + 0.0; q, ix = np.unique (F, axis=0, return_inverse=True); ix = ix.reshape (-1, 3); G = om.Group (); G.label = g.name; G.flag = 0x08000000 if cabin else 0
 		G.vtx = [tuple (map (float, v)) for v in q]; G.tri = [(int (a), int (c), int (b)) for a, b, c in ix if a != b and b != c and a != c]; assert len (G.vtx) < 65536, g.name
 		d, sp, pw, em, tex, _ = MATS[g.mat]
 		if g.mat not in mats:
-			a = om.Material (g.mat); a.diffuse = a.ambient = [*map (float, d), {'decal': .998, 'clear': .16}.get (g.mat, 1.0)]; a.specular = [float (sp)] * 3 + [1.0]; a.power = float (pw); a.emissive = [*map (float, em)] if isinstance (em, tuple) else [float (em)] * 3 + [1.0]; mats[g.mat] = len (m.materials); m.materials.append (a)
+			a = om.Material (g.mat); a.diffuse = a.ambient = [*map (float, d), ALPHA.get (g.mat, 1.0)]; a.specular = [float (sp)] * 3 + [1.0]; a.power = float (pw); a.emissive = [*map (float, em)] if isinstance (em, tuple) else [float (em)] * 3 + [1.0]; mats[g.mat] = len (m.materials); m.materials.append (a)
 		G.mat = mats[g.mat]
 		if tex:
 			tx = 'DeltaGliderV/%s.dds' % tex

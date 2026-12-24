@@ -421,6 +421,7 @@ void DeltaGliderV::Gimbals (double simdt, bool hydraulics)
 	}
 }
 
+const DgvFit &DeltaGliderV::Fittings () const { return cockpit->Fit (); }
 int DeltaGliderV::CockpitView () const { return cockpit && cockpit->Shown () ? cockpit->View () : -1; }
 
 // ==============================================================
@@ -837,7 +838,7 @@ void DeltaGliderV::clbkLoadStateEx (FILEHANDLE scn, void *status)
 		if (!std::strncmp (s, "SYS ", 4)) { host.ParseLine (s); continue; }
 		if (!std::strncmp (s, "CLOCK ", 6)) { std::sscanf (s + 6, "%lf %lf %lf", &metFrom, &swSum, &swFrom); continue; }
 		if (!std::strncmp (s, "FROST ", 6)) { std::sscanf (s + 6, "%lf %lf", &frost, &pane); frost = std::clamp (frost, 0.0, 1.0); continue; }
-		if (suits.ParseLine (s) || cockpit->Loose ().ParseLine (s)) continue;
+		if (suits.ParseLine (s) || cockpit->Loose ().ParseLine (s) || cockpit->Fit ().ParseLine (s) || cockpit->Knee ().ParseLine (s)) continue;
 		if (!std::strncmp (s, "POD ", 4)) {
 			int l[2], v[2];
 			VECTOR3 a[2];
@@ -906,7 +907,7 @@ void DeltaGliderV::clbkSaveState (FILEHANDLE scn)
 	if (!bay->Items ().empty ()) oapiWriteScenario_string (scn, (char*)"PAYLOAD", (char*)bay->Save ().c_str ());
 	for (auto &l : bay->SaveContents ()) oapiWriteScenario_string (scn, (char*)"PAYLOAD_LEFT", (char*)l.c_str ());
 	suits.Save (scn);
-	cockpit->Loose ().Save (scn);
+	cockpit->Loose ().Save (scn), cockpit->Fit ().Save (scn), cockpit->Knee ().Save (scn);
 	if (pod.lamp[0] || pod.lamp[1] || pod.vent[0] || pod.vent[1]) {
 		std::snprintf (buf, sizeof buf, "%d %d %d %d  %.3f %.3f %.3f  %.3f %.3f %.3f", pod.lamp[0], pod.lamp[1], pod.vent[0], pod.vent[1], pod.aim[0].x, pod.aim[0].y, pod.aim[0].z, pod.aim[1].x, pod.aim[1].y, pod.aim[1].z);
 		oapiWriteScenario_string (scn, (char*)"POD", buf);
@@ -1946,6 +1947,7 @@ void DeltaGliderV::PartsLost ()
 int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 {
 	if (msgid == VMSG_PARTLOST) { PartsLost (); return 0; }
+	if (msgid == VMSG_COCKPITCYCLE) return cockpit->Cycle () ? 1 : 0;
 	if (msgid == VMSG_CHANNEL_GET || msgid == VMSG_CHANNEL_SET) {
 		VESSELCHANNEL *c = (VESSELCHANNEL*)context;
 		std::string name = c->name;
@@ -1956,6 +1958,8 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			}
 		}
 		if (msgid == VMSG_CHANNEL_SET && name == "dgv:touch_only") { cockpit->TouchOnly (c->value != 0); return 1; }
+		if (!name.compare (0, 8, "dgv:fit:")) return (msgid == VMSG_CHANNEL_SET ? cockpit->Fit ().Set (name.substr (8), c->value) : cockpit->Fit ().Get (name.substr (8), c->value)) ? 1 : 0;   // dgv:fit:shade:L0, visor:L, seat:slide
+		if (!name.compare (0, 9, "dgv:knee:")) return (msgid == VMSG_CHANNEL_SET ? cockpit->Knee ().Set (name.substr (9), c->value) : cockpit->Knee ().Get (name.substr (9), c->value)) ? 1 : 0;
 		if (msgid == VMSG_CHANNEL_SET && name == "dgv:passengers") return Board ((int)std::lround (c->value)) ? 1 : 0;
 		if (msgid == VMSG_CHANNEL_SET && name == "sys:ctrl:rad_switch") return Command (RADIATOR, c->value > 0.5) ? 1 : 0; // (the dynamic-pressure check)
 		if (msgid == VMSG_CHANNEL_GET) {

@@ -1,5 +1,6 @@
 #include "DgvRoam.h"
 #include "DeltaGliderV.h"
+#include "DgvFit.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -44,9 +45,9 @@ void DgvRoam::Build ()
 	auto box = [&](const char *id, Part p, const VECTOR3 &c, double x, double y, double z, double reach) { things.all.push_back ({id, "", body[p], {c.x - x, c.y - y, c.z - z}, {c.x + x, c.y + y, c.z + z}, reach}); };
 	box ("lock_in", LOCK_WALLS, _V(0.56, 0.72, 3.90), 0.11, 0.17, 0.16, 1.2), box ("lock_out", LOCK_WALLS, _V(-0.60, 0.72, 2.95), 0.11, 0.17, 0.16, 1.2);   // (the doors' hand wheels)
 	box ("nose_in", NOSE_WALLS, _V(0.405, -0.34, 6.93), 0.08, 0.10, 0.10, 1.2);   // (the hatch's handle in the nose)
-	for (int i = 0; i < 2; i++) {                          // (the overhead pod: part of the seats' mesh)
-		box (("pod_lamp" + std::to_string (i)).c_str (), PILOT, W (dgvloose::LAMP_AT[i]), 0.035, 0.035, 0.035, 1.3);
-		box (("pod_vent" + std::to_string (i)).c_str (), PILOT, W (dgvloose::VENT_AT[i]), 0.040, 0.040, 0.040, 1.3);
+	for (int i = 0; i < 2; i++) {                          // (the overhead pod: part of the shell)
+		box (("pod_lamp" + std::to_string (i)).c_str (), SHELL, W (dgvloose::LAMP_AT[i]), 0.035, 0.035, 0.035, 1.3);
+		box (("pod_vent" + std::to_string (i)).c_str (), SHELL, W (dgvloose::VENT_AT[i]), 0.040, 0.040, 0.040, 1.3);
 	}
 	for (int i = 0; i < dgvlockers::NMOVE; i++) all (dgvlockers::MOVE[i].id, Part (SUIT + i), 1.2);
 	for (int i = 0; i < dgvliving::NMOVE; i++) { const auto &m = dgvliving::MOVE[i]; all ((std::string ("m:") + dgvliving::MOVE[m.on < 0 ? i : m.on].id).c_str (), Part (MOVE + i), 1.4); }
@@ -78,6 +79,8 @@ void DgvRoam::Doors ()
 	rooms.loose[0] = at ("CupA"), rooms.loose[1] = at ("CupB"), rooms.loose[2] = at ("Book");
 	for (int i = 0; i < dgvliving::NMOVE; i++) rooms.open[i] = at (dgvliving::MOVE[i].id);
 	for (int i = 0; i < dgvlockers::NMOVE; i++) rooms.suit[i] = ship.Suits ().At (i);
+	rooms.seat[0] = ship.Fittings ().Seat (DgvFit::SLIDE), rooms.seat[1] = ship.Fittings ().Seat (DgvFit::HEIGHT);
+	solids->Place (body[PILOT], PoseOf (PILOT, doors, rooms));
 	for (int p = ROOM; p < NPART; p++) {
 		solids->Place (body[p], PoseOf ((Part)p, doors, rooms));
 		if (InModule (p)) solids->Solid (body[p], module && (p < LOOSE || p >= LOOSE_END || rooms.table <= 0));

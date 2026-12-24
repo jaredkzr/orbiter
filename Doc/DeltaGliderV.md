@@ -221,10 +221,10 @@ tank at 20 kg/s (the auxiliary valves need power). Above 100x time acceleration 
 The guarded controls are not on the Systems MFD's list; they are on the panel's Reactors page and in the channels
 (`sys:ctrl:rx1_mode`; readings `sys:rxflux:`, `sys:rxcore:`, `sys:rxcool:`, `sys:rxlimit:<reactor>`). Test: `DGVReactorTest`.
 
-## The cockpit (F8: virtual cockpit view)
+## The cockpit (F8)
 
 The cabin seats a pilot, in the middle under the three-pane windscreen, and four passengers in two rows behind. Two ways
-to see the panels:
+to see the panels; F8 goes from the glass cockpit to the first, then to the second, then to the glass cockpit again:
 
 - **A page at a time**, filling the screen: **Main**, **Systems**, **Docking and bay**, **Reactors**. The PAGE SELECT keys under
   every page change them, or Ctrl and the arrow keys: from Main, up is Systems, down is Docking, right is Reactors.
@@ -265,6 +265,23 @@ The **capybara** in its space helmet hangs from the ceiling by the windscreen: i
 The **overhead pod** has two reading lamps and two air outlets, also within the pilot's reach from the seat. A click on a lamp
 switches it; with the button held its light follows the pointer. A click on an outlet opens or shuts it: open, it hisses while the CO2
 SCRUBBER's fan runs, and helps clear a frosted windscreen (`POD` line).
+
+**Shades and visors.** Each of the seven windows has a pleated shade, and two tinted visors hang above the panel. A click draws one
+all the way, or puts it away; with the button held it follows the pointer and stays where it is let go. From the pilot's seat the
+windscreen's three are in reach, from a passenger's seat and out of the seat the others. A shade keeps the sun out: the
+cabin gets darker as they close. From outside they hardly show behind the dark glass.
+
+**The pilot's seat** slides 10 cm back and 5 cm ahead, rises 4 cm and sinks 5, and leans back to 24 degrees: three rockers on the SEAT panel, on the
+slanted plate to the right of Main; hold them. The eye goes with it. The round button puts it back.
+
+**The kneeboard**: CHECKLIST, on the strip under every page, brings out an electronic page with ten checklists, from the start of the
+reactors to a spacewalk, and opens it at the one that fits the moment. An item with a ring ticks itself when the ship is so; one with
+a box is the pilot's, with a click. The next one due is marked. PREV, NEXT: other lists; RESET: this list's ticks off; STOW, or
+CHECKLIST again: away. In the 3D cockpit it is on an arm beside the seat, on the flat pages at the lower left.
+
+They are saved with the flight (`SEAT`, `VISORS`, `SHADES`, `KNEE` lines). Channels, to read and set: `dgv:fit:seat:slide`, `:height` [m], `:recline`
+[rad], `dgv:fit:visor:L`, `:R`, `dgv:fit:shade:<L0, L1, L2, M, R2, R1, R0>` (0 up .. 1 down; 0 the rearmost), `dgv:knee:open`, `:list`; to read:
+`dgv:knee:items`, `:done`, `:tick:<n>`. Tests: `Input.DGVFit`, `Input.DGVFitLoad`.
 
 Channels: `dgv:loose:<pen, torch, tool, tape, drink, capybara>:<x, y, z, out, held>`, `dgv:pod_lamp_l`, `_r`, `dgv:pod_vent_l`, `_r`.
 

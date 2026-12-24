@@ -25,20 +25,31 @@
 
 namespace dgvseat {
 
-const UINT NGRP = 13;
+const UINT NGRP = 24;
 const UINT G_SeatBody = 0;
 const UINT G_SeatTrim = 1;
-const UINT G_SeatPads = 2;
-const UINT G_SeatPadsDark = 3;
-const UINT G_SeatBelts = 4;
-const UINT G_SeatParts = 5;
-const UINT G_PaxBody = 6;
-const UINT G_PaxTrim = 7;
-const UINT G_PaxPads = 8;
-const UINT G_PaxPadsDark = 9;
-const UINT G_PaxBelts = 10;
-const UINT G_PaxParts = 11;
-const UINT G_LampCabin = 12;
+const UINT G_SeatPadsDark = 2;
+const UINT G_SeatParts = 3;
+const UINT G_PaxBody = 4;
+const UINT G_PaxTrim = 5;
+const UINT G_PaxPads = 6;
+const UINT G_PaxPadsDark = 7;
+const UINT G_PaxBelts = 8;
+const UINT G_PaxParts = 9;
+const UINT G_PilotSlideBody = 10;
+const UINT G_PilotSlideTrim = 11;
+const UINT G_PilotPanBody = 12;
+const UINT G_PilotPanTrim = 13;
+const UINT G_PilotPanPads = 14;
+const UINT G_PilotPanPadsDark = 15;
+const UINT G_PilotPanBelts = 16;
+const UINT G_PilotPanParts = 17;
+const UINT G_PilotBackBody = 18;
+const UINT G_PilotBackPads = 19;
+const UINT G_PilotBackPadsDark = 20;
+const UINT G_PilotBackBelts = 21;
+const UINT G_PilotBackParts = 22;
+const UINT G_LampCabin = 23;
 
 // textures (1-based, as in the mesh file)
 const UINT T_Dyn = 0;     // (no displays)

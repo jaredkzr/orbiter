@@ -23,7 +23,7 @@ enum MeshId { MAIN, SYS, DOCK, RX, BAR, SEAT, LOCK, NOSE, HULL, MODULE, LOCKERS,
 const char *const FILES[NMESH] = {"dgvp", "dgvp_sys", "dgvp_dock", "dgvp_rx", "dgvp_bar", "dgvp_seat", "dgvp_lock", "dgvp_nose", "dgvb", "Payloads/living_module_in", "dgvp_lockers", "dgvp_rack"};
 
 // the parts; those from LOCK_IN on have a place of their own
-enum Part { PANEL, PAGE_SYS, PAGE_DOCK, PAGE_RX, STRIP, PILOT, PAX, LOCK_WALLS, NOSE_WALLS, WINDOWS, SUITS, RACK, ROOM,
+enum Part { PANEL, PAGE_SYS, PAGE_DOCK, PAGE_RX, STRIP, SHELL, PILOT, PAX, LOCK_WALLS, NOSE_WALLS, WINDOWS, SUITS, RACK, ROOM,
 	LOCK_IN, LOCK_OUT, NOSE_IN, COLLAR, PORT, PETAL, PETAL_END = PETAL + 8,
 	TABLE_A = PETAL_END, TABLE_B, TABLE_LEG, BUNK_L, BUNK_R, EXT_L, EXT_R,
 	LOOSE, LOOSE_END = LOOSE + 3, MOVE = LOOSE_END, MOVE_END = MOVE + dgvliving::NMOVE,   // the module's cups and book; its drawers, lockers, the washroom's door
@@ -46,7 +46,9 @@ inline std::vector<Piece> Pieces ()
 	all (PAGE_DOCK, DOCK, dgvdock::NGRP, {dgvdock::SIDE_GRP[0], dgvdock::SIDE_GRP[1], dgvdock::G_Ink});
 	all (PAGE_RX, RX, dgvrx::NGRP, {dgvrx::SIDE_GRP[0], dgvrx::SIDE_GRP[1], dgvrx::G_Ink});
 	all (STRIP, BAR, dgvbar::NGRP, {dgvbar::G_Ink});
-	add (PILOT, SEAT, {dgvseat::G_SeatBody, dgvseat::G_SeatTrim, dgvseat::G_SeatPads, dgvseat::G_SeatPadsDark, dgvseat::G_SeatParts});
+	add (SHELL, SEAT, {dgvseat::G_SeatBody, dgvseat::G_SeatTrim, dgvseat::G_SeatPadsDark, dgvseat::G_SeatParts});   // (deck, walls, housings, the overhead pod)
+	add (PILOT, SEAT, {dgvseat::G_PilotSlideBody, dgvseat::G_PilotSlideTrim, dgvseat::G_PilotPanBody, dgvseat::G_PilotPanTrim, dgvseat::G_PilotPanPads, dgvseat::G_PilotPanPadsDark, dgvseat::G_PilotPanParts,
+		dgvseat::G_PilotBackBody, dgvseat::G_PilotBackPads, dgvseat::G_PilotBackPadsDark, dgvseat::G_PilotBackParts});
 	add (PAX, SEAT, {dgvseat::G_PaxBody, dgvseat::G_PaxTrim, dgvseat::G_PaxPads, dgvseat::G_PaxPadsDark, dgvseat::G_PaxParts});
 	add (LOCK_WALLS, LOCK, {dgvlock::G_LockWalls, dgvlock::G_LockTrim, dgvlock::G_LockParts});
 	add (LOCK_IN, LOCK, {dgvlock::G_DoorInBody, dgvlock::G_DoorInParts});
@@ -82,7 +84,7 @@ inline person::Pose Shift (const VECTOR3 &v, double k = 1) { person::Pose p; p.t
 // where the doors are: 0 shut .. 1 open; port: how far the docking ring is out
 struct Doors { double lockIn = 0, lockOut = 0, noseIn = 0, noseOut = 0, port = 0; };
 // the module's furniture, 0 day .. 1 night, each
-struct Furniture { double table = 0, bedL = 0, bedR = 0, loose[3] = {}, open[dgvliving::NMOVE] = {}, suit[dgvlockers::NMOVE] = {}; };   // (open: 0 shut .. 1)
+struct Furniture { double table = 0, bedL = 0, bedR = 0, loose[3] = {}, open[dgvliving::NMOVE] = {}, suit[dgvlockers::NMOVE] = {}, seat[2] = {}; };   // (open: 0 shut .. 1)
 
 inline person::Pose Moved (const dgvmove::Move *list, int i, const double *open)
 {
@@ -107,6 +109,7 @@ inline person::Pose PoseOf (Part p, const Doors &d, const Furniture &f)
 		const dgvhull::Hinge &h = dgvhull::h_nosehatch[p - PETAL];
 		return Then (Turned (V (h.ref), V (h.vec), h.angle * RAD * d.noseOut), Shift (_V(0, 0, 1.15), out));
 	}
+	if (p == PILOT) return Shift (_V(0, f.seat[1], f.seat[0]));   // (slid along, raised; its back's lean is left out)
 	if (p < ROOM || p == ROOM) return p == ROOM ? Shift (dgvliving::ORIGIN) : Pose ();
 	if (p >= SUIT) return Moved (dgvlockers::MOVE, p - SUIT, f.suit);
 	const Pose at = Shift (dgvliving::ORIGIN);

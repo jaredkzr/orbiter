@@ -202,6 +202,15 @@ It writes `Meshes/DeltaGliderV/Payloads/*.msh` and `Src/Vessel/DeltaGliderV/DgvP
 the inside). Sizes come from the payloads' json files; what sticks out of its place is reported. The displays' places are in
 SCREEN and again in `DgvPayload.cpp` (Screen), which draws them live.
 
+## The fittings
+
+    blender -b --factory-startup -P dgv_fittings.py               # shades, visors, the seat's panel, the kneeboard and its arm
+    out/assetvenv/bin/python dgv_fittings_paint.py <work> <Textures>   # the seat panel's lettering
+
+It writes `Meshes/DeltaGliderV/dgvp_shades.msh`, `dgvp_fit.msh`, `dgvp_knee.msh`, `dgvp_knee_arm.msh` and `Src/Vessel/DeltaGliderV/DgvFitMesh.h`. The shades
+are modelled drawn down; the ship folds them up by moving their points (DgvFit). The panes' corners are copied from the hull's glass
+(dgvb.msh `Glass`): after a change of the windows, `SIDE` and `MID` have to follow. The pilot's moving seat is in `dgv_seat.py` (groups `Pilot..`).
+
 ## The small things
 
     blender -b --factory-startup -P dgv_loose.py                 # pen, torch, multitool, tape, drink, cord, their rack, the pod's moving parts
