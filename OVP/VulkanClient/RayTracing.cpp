@@ -372,6 +372,7 @@ void RTScene::Add (uint64_t key, const Part *parts, const float (*offsets)[3], u
 	inst.accelerationStructureReference = b.addr;
 	memcpy ((VkAccelerationStructureInstanceKHR*)f.instances.mapped + nInst, &inst, sizeof(inst));
 	nInst++;
+
 	for (auto &s : src) {
 		const Material &mat = s.p->mat;
 		InstanceRecord rec{};

@@ -110,6 +110,10 @@ public:
 	/// groups that were ever drawn with an animation transform (separate
 	/// ray tracing instances)
 	mutable std::vector<uint8_t> rtAnimated;
+	/// (ray tracing, Scene::JoinRT) whether each group was drawn in the last
+	/// frame, the frames drawn so far, those since the vertices last changed
+	mutable std::vector<uint8_t> rtShown;
+	mutable uint32_t rtFrames = 0, rtSteady = 0, rtVersion = 0;
 
 
 	/// Triangles of a group not drawn (parts broken off a vessel): mask has

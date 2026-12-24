@@ -164,6 +164,11 @@ public:
 	void ObservedPos (OBJHANDLE h, VECTOR3 &p) const;
 	/// object-to-view transform for an object at global position gpos with rotation grot
 	Mat4 ModelView (const VECTOR3 &gpos, const MATRIX3 &grot) const;
+	/// An object's meshes drawn into the prepass from here to FlushRT: their
+	/// static groups in one structure for rays, where their model-view is mv
+	/// (a cabin's meshes fill the same space: a ray would search each)
+	void JoinRT (const Mat4 &mv);
+	void FlushRT ();
 	void DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass,
 		const std::vector<Mat4> *groupTransforms = nullptr, const std::vector<uint8_t> *groupVisible = nullptr,
 		const std::vector<GroupTexOverride> *texOverride = nullptr, const std::vector<Mat4> *prevGroupTransforms = nullptr);
@@ -589,6 +594,9 @@ private:
 	std::unique_ptr<class RTScene> rt;
 	std::unique_ptr<class RTLighting> rtl;
 	std::vector<RTScene::Part> rtParts; // static groups of the mesh being drawn into the prepass
+	std::vector<RTScene::Part> rtJoined; // ... of all meshes since JoinRT
+	Mat4 rtJoinMv;
+	bool rtJoin = false;
 	void WriteRTLightDescriptors ();
 	static void PlanetAlbedo (OBJHANDLE hp, float alb[3]);
 	/// Sunlight reflected by a planet (centre pp, radius R; s: the unit

@@ -22,25 +22,35 @@ void main ()
 	if (any (isnan (a)) || any (isinf (a))) a = vec4 (1.0);
 	if (any (isnan (l)) || any (isinf (l))) l = vec4 (1.0);
 	if (isnan (z) || isinf (z)) z = 0.0;
-	float w = 1.0, n = 1.0;
+	// (a signal without a sample in this frame keeps its history)
+	bvec3 sa = notEqual (a.xyz, vec3 (NO_SAMPLE));
+	bvec4 sl = greaterThan (abs (l - NO_SAMPLE_L), vec4 (0.1));
+	uint counts = 0u, had = 0u;
+	vec4 ha = vec4 (1.0), hl = vec4 (1.0);
 	if (pc.reset < 0.5 && z > 0.0) {
 		vec2 uv = (vec2 (p) + 0.5) / pc.size - texelFetch (velocity, p, 0).xy;
 		ivec2 q = ivec2 (floor (uv * pc.size));
 		if (all (greaterThanEqual (q, ivec2 (0))) && all (lessThan (q, sz))) {
-			vec4 ha = texelFetch (histA, q, 0);
-			vec4 hl = texelFetch (histL, q, 0);
+			ha = texelFetch (histA, q, 0);
+			hl = texelFetch (histL, q, 0);
 			// (the history's depth is that of the previous frame: a tolerance for motion)
-			if (abs (ha.w - z) < 0.04 * z + 0.05 && !any (isnan (ha)) && !any (isnan (hl))) {
-				// (a young history is the mean of its frames: the first, all noise,
-				// had kept a share of it for some twenty)
-				n = min (floor (texelFetch (histN, q, 0).r * 255.0 + 0.5) + 1.0, 255.0);
-				w = max (1.0 / n, 0.1);
-				a.xyz = mix (ha.xyz, a.xyz, w);
-				l = mix (hl, l, w);
-			}
+			if (abs (ha.w - z) < 0.04 * z + 0.05 && !any (isnan (ha)) && !any (isnan (hl)))
+				had = texelFetch (histN, q, 0).r;
+			if (had == 0u) ha = vec4 (1.0), hl = vec4 (1.0); // (NaN times 0 is NaN)
 		}
+	}
+	// (a young history is the mean of its samples: the first, all noise, had
+	// kept a share of it for some twenty)
+	for (int c = 0; c < 7; c++) {
+		uint n = (had >> (4 * c)) & 15u;
+		bool s = c < 3 ? sa[c] : sl[c - 3];
+		if (s) n = min (n + 1u, 15u);
+		float w = s ? max (1.0 / float (n), 0.1) : 0.0;
+		if (c < 3) a[c] = n > 0u ? mix (ha[c], a[c], w) : 1.0;
+		else l[c - 3] = n > 0u ? mix (hl[c - 3], l[c - 3], w) : 1.0;
+		counts |= n << (4 * c);
 	}
 	imageStore (accA, p, vec4 (a.xyz, z));
 	imageStore (accL, p, l);
-	imageStore (accN, p, vec4 (n / 255.0));
+	imageStore (accN, p, uvec4 (counts, 0u, 0u, 0u));
 }

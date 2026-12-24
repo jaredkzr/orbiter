@@ -649,6 +649,7 @@ void VVessel::Render (RenderPass pass)
 			ovr[hs->nmesh].push_back ({ hs->ngroup, (VkTexture*)hud, true });
 	}
 
+	if (pass == RenderPass::Depth) scene->JoinRT (mv);
 	for (size_t m = 0; m < meshes.size(); m++) {
 		MeshRec &rec = meshes[m];
 		if (!rec.mesh) continue;
@@ -672,6 +673,7 @@ void VVessel::Render (RenderPass pass)
 		}
 		if (moved) SetMotion ();
 	}
+	if (pass == RenderPass::Depth) scene->FlushRT ();
 	static const float noGlow[3] = { 0, 0, 0 };
 	scene->SetCabin (false);
 	scene->SetInside (false);

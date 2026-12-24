@@ -3841,6 +3841,8 @@ void Scene::KeepDisplays ()
 	displayDraws.clear ();
 }
 
+namespace { constexpr uint32_t RT_SETTLE = 30; } // [frames] a mesh drawn, and its vertices at rest, before its groups join others' in a structure for rays
+
 void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass,
 	const std::vector<Mat4> *groupTransforms, const std::vector<uint8_t> *groupVisible,
 	const std::vector<GroupTexOverride> *texOverride, const std::vector<Mat4> *prevGroupTransforms)
@@ -3859,10 +3861,20 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 	VkPipeline bound = VK_NULL_HANDLE;
 	VkDescriptorSet boundTex = VK_NULL_HANDLE, boundMaps = VK_NULL_HANDLE;
 	rtParts.clear ();
+	if (rtJoin) {
+		if (mesh->rtAnimated.size() != mesh->nGroup()) mesh->rtAnimated.assign (mesh->nGroup(), 0);
+		if (mesh->rtShown.size() != mesh->nGroup()) mesh->rtShown.assign (mesh->nGroup(), 0), mesh->rtFrames = 0;
+		mesh->rtFrames++, mesh->rtSteady++;
+		if (mesh->rtVersion != mesh->GeomVersion()) mesh->rtVersion = mesh->GeomVersion(), mesh->rtSteady = 0;
+	}
 	for (uint32_t g = 0; g < mesh->nGroup(); g++) {
 		const VkMesh::Group &grp = mesh->GetGroup (g);
-		if (!grp.nIndex || (grp.usrFlag & hiddenGroups)) continue;
-		if (groupVisible && g < groupVisible->size() && !(*groupVisible)[g]) continue;
+		const bool shown = grp.nIndex && !(grp.usrFlag & hiddenGroups) && !(groupVisible && g < groupVisible->size() && !(*groupVisible)[g]);
+		if (rtJoin && mesh->rtShown[g] != (uint8_t)shown) { // (comes and goes: not in the joined structure, which would be built anew each time)
+			mesh->rtShown[g] = shown;
+			if (mesh->rtFrames > RT_SETTLE) mesh->rtAnimated[g] = 1;
+		}
+		if (!shown) continue;
 		const GroupTexOverride *ovr = nullptr;
 		if (texOverride)
 			for (auto &o : *texOverride)
@@ -3988,7 +4000,26 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			}
 		}
 	}
-	if (!rtParts.empty()) rt->AddInstance (rtParts.data(), (uint32_t)rtParts.size(), modelView);
+	if (rtParts.empty()) return;
+	// (a mesh whose vertices change: on its own until they have rested)
+	if (rtJoin && mesh->rtSteady > RT_SETTLE && !memcmp (modelView.m, rtJoinMv.m, sizeof(modelView.m)))
+		rtJoined.insert (rtJoined.end(), rtParts.begin(), rtParts.end());
+	else rt->AddInstance (rtParts.data(), (uint32_t)rtParts.size(), modelView);
+}
+
+void Scene::JoinRT (const Mat4 &mv)
+{
+	static const bool on = !getenv ("ORBITER_VK_RT_JOIN") || atoi (getenv ("ORBITER_VK_RT_JOIN"));
+	rtJoin = on && rt && rt->Enabled ();
+	rtJoinMv = mv;
+	rtJoined.clear ();
+}
+
+void Scene::FlushRT ()
+{
+	rtJoin = false;
+	if (!rtJoined.empty()) rt->AddInstance (rtJoined.data(), (uint32_t)rtJoined.size(), rtJoinMv);
+	rtJoined.clear ();
 }
 
 void Scene::DrawMeshInstanced (const VkMesh *mesh, VkBuffer inst, VkDeviceSize instOfs, uint32_t count, RenderPass pass,
